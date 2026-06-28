@@ -1,0 +1,15 @@
+Projet Godot 4.7 RICOCHEY (remake de "The Light Corridor", Amiga 1990) dans le dossier courant.
+Architecture: core/ = logique pure deterministe (reutilisee pour un futur portage iOS 3D), render/+main.gd = rendu, platform/ = audio+storage, tests/ = garde-fous + golden bit-exact.
+NE MODIFIE RIEN (lecture seule). Reponds en FRANCAIS, Markdown structure.
+
+MISSION — Revue PROFONDE de la simulation principale `core/game.gd` (851 lignes, lis-le EN ENTIER), avec en support `core/ball.gd` et `core/paddle.gd`.
+Analyse: step/substep (pas fixe FIXED_DT), resolution des collisions (parois x/y, gates/murs a trou, obstacles, briques), logique d'avance (advance-gate), gestion vies/score/combo, power-ups, boss, aimants, mode 2 joueurs, continues, hit-stop, glue/catch, twin.
+
+Cherche en priorite:
+1. BUGS reels et edge-cases (division par zero, index hors borne, balle qui tunnel a travers un mur a haute vitesse vu MAX_VZ=3400 et FIXED_DT=1/120, etats incoherents, fuites de balles au-dela de MAX_BALLS, conditions de game-over ratees).
+2. Risques de NON-DETERMINISME / non-bit-exact (sin/cos/hypot, ordre d'iteration d'Array/Dictionary, conversions int/float, comparaisons flottantes).
+3. COUPLAGES CACHES avec le rendu ou des hypotheses 2D qui casseraient un portage 3D.
+4. Qualite/lisibilite des invariants (anti-coast, bornage des vitesses).
+
+Pour CHAQUE finding: severite (HAUTE/MOYENNE/BASSE), `fichier:ligne`, explication courte, correction suggeree concrete.
+Termine par un TOP 5 des choses a corriger dans game.gd avant de reprendre le dev.

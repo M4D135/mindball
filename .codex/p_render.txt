@@ -1,0 +1,12 @@
+Projet Godot 4.7 RICOCHEY (remake de "The Light Corridor", Amiga 1990) dans le dossier courant.
+render/ + main.gd = rendu pseudo-3D 2D de REFERENCE (projection perspective via _draw). Objectif: refaire ce rendu en VRAI 3D pour iOS en gardant le core. NE MODIFIE RIEN. Reponds en FRANCAIS, Markdown.
+
+MISSION — Revue du rendu pour preparer le portage 3D. Lis: `main.gd` (531 l, EN ENTIER), `render/projection.gd`, `render/floors.gd`, `render/obstacles.gd`, `render/fx.gd`, et `main.tscn`.
+
+Produis:
+1. LA MATH DE PROJECTION exacte (formules project()/compute_viewport(), point de fuite, FOCAL=600, mapping monde->ecran, frame elastique cover) — assez precise pour la reimplementer en 3D (camera reculee regardant -Z).
+2. LA PALETTE et le LOOK (parois pleines unshaded, jonctions blanches, trou noir des murs + lisere, themes synthwave qui cyclent, sols thymes animes, FX/juice: trail, squash&stretch, hit-stop, speed-lines, particules, vignette).
+3. COUPLAGES core<->render: quelles donnees main.gd lit-il du core (events, gates, obstacles, positions) ? Qu'est-ce qui est purement cosmetique vs logique ? Liste ce qui doit etre RECRIT en 3D vs garde tel quel.
+4. Un plan concret "rendu 2D -> rendu 3D Godot Forward Mobile/Metal": quels nodes 3D (quads de couloir, anneaux, murs+trou, sphere metal, cadre raquette), comment placer (x*S, -y*S, -zr*S), gestion du fog/profondeur, unshaded.
+
+Pour chaque risque: severite, `fichier:ligne`. Termine par un TOP 5 des pieges du portage rendu.

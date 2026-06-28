@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#03050b"/>
+      <stop offset="0.43" stop-color="#050713"/>
+      <stop offset="0.62" stop-color="#070b1f"/>
+      <stop offset="1" stop-color="#02040a"/>
+    </linearGradient>
+    <linearGradient id="floorShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#050819" stop-opacity="0.2"/>
+      <stop offset="0.45" stop-color="#07102a" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#02030a" stop-opacity="0.98"/>
+    </linearGradient>
+    <linearGradient id="leftWall" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#03040b"/>
+      <stop offset="0.62" stop-color="#061125"/>
+      <stop offset="1" stop-color="#07172e"/>
+    </linearGradient>
+    <linearGradient id="rightWall" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#03040b"/>
+      <stop offset="0.62" stop-color="#111029"/>
+      <stop offset="1" stop-color="#07172e"/>
+    </linearGradient>
+    <linearGradient id="ceiling" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#02040a" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#060a18" stop-opacity="0.46"/>
+      <stop offset="1" stop-color="#071124" stop-opacity="0.86"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.24" stop-color="#bffcff"/>
+      <stop offset="0.46" stop-color="#13f4ff"/>
+      <stop offset="0.74" stop-color="#ad21ff"/>
+      <stop offset="1" stop-color="#071124" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cyanLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#16f7ff"/>
+      <stop offset="1" stop-color="#b8ffff"/>
+    </linearGradient>
+    <linearGradient id="magentaLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff2eea"/>
+      <stop offset="1" stop-color="#ffd1fb"/>
+    </linearGradient>
+    <linearGradient id="floorCenter" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#19f6ff" stop-opacity="0"/>
+      <stop offset="0.48" stop-color="#19f6ff" stop-opacity="0.8"/>
+      <stop offset="0.52" stop-color="#ff35ea" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#ff35ea" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="floorClip">
+      <polygon points="540,905 1020,1920 60,1920"/>
+    </clipPath>
+    <clipPath id="leftClip">
+      <polygon points="0,1920 60,1920 540,905 170,820 0,980"/>
+    </clipPath>
+    <clipPath id="rightClip">
+      <polygon points="1080,1920 1020,1920 540,905 910,820 1080,980"/>
+    </clipPath>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1080" height="820" fill="#02040a" opacity="0.72"/>
+  <polygon points="170,820 910,820 540,905" fill="url(#ceiling)"/>
+  <polygon points="0,980 170,820 540,905 60,1920 0,1920" fill="url(#leftWall)"/>
+  <polygon points="1080,980 910,820 540,905 1020,1920 1080,1920" fill="url(#rightWall)"/>
+  <polygon points="540,905 1020,1920 60,1920" fill="url(#floorShade)"/>
+
+  <g clip-path="url(#leftClip)" fill="none" stroke-linecap="square">
+    <path d="M115 1052 L540 905" stroke="#0a3752" stroke-width="3"/>
+    <path d="M78 1195 L540 905" stroke="#0a3752" stroke-width="3"/>
+    <path d="M42 1348 L540 905" stroke="#0a3752" stroke-width="3"/>
+    <path d="M18 1525 L540 905" stroke="#0a3752" stroke-width="3"/>
+    <path d="M8 1735 L540 905" stroke="#0a3752" stroke-width="3"/>
+    <path d="M0 980 L170 820" stroke="#12f4ff" stroke-width="5"/>
+    <path d="M60 1920 L540 905" stroke="#14f8ff" stroke-width="5"/>
+    <path d="M0 1920 L540 905" stroke="#ff34e8" stroke-width="5"/>
+    <path d="M98 1135 L458 924" stroke="#13f6ff" stroke-width="2.5" opacity="0.82"/>
+    <path d="M47 1398 L500 914" stroke="#ff34e8" stroke-width="2.5" opacity="0.78"/>
+    <path d="M10 1664 L521 909" stroke="#13f6ff" stroke-width="2.5" opacity="0.72"/>
+  </g>
+
+  <g clip-path="url(#rightClip)" fill="none" stroke-linecap="square">
+    <path d="M965 1052 L540 905" stroke="#32134c" stroke-width="3"/>
+    <path d="M1002 1195 L540 905" stroke="#32134c" stroke-width="3"/>
+    <path d="M1038 1348 L540 905" stroke="#32134c" stroke-width="3"/>
+    <path d="M1062 1525 L540 905" stroke="#32134c" stroke-width="3"/>
+    <path d="M1072 1735 L540 905" stroke="#32134c" stroke-width="3"/>
+    <path d="M1080 980 L910 820" stroke="#ff35e8" stroke-width="5"/>
+    <path d="M1020 1920 L540 905" stroke="#ff35e8" stroke-width="5"/>
+    <path d="M1080 1920 L540 905" stroke="#15f6ff" stroke-width="5"/>
+    <path d="M982 1135 L622 924" stroke="#ff34e8" stroke-width="2.5" opacity="0.82"/>
+    <path d="M1033 1398 L580 914" stroke="#13f6ff" stroke-width="2.5" opacity="0.78"/>
+    <path d="M1070 1664 L559 909" stroke="#ff34e8" stroke-width="2.5" opacity="0.72"/>
+  </g>
+
+  <g clip-path="url(#floorClip)" fill="none" stroke-linecap="square">
+    <path d="M60 1920 L540 905" stroke="#19f6ff" stroke-width="6"/>
+    <path d="M1020 1920 L540 905" stroke="#ff36ec" stroke-width="6"/>
+    <path d="M180 1920 L540 905" stroke="#0fcde6" stroke-width="2.5" opacity="0.88"/>
+    <path d="M300 1920 L540 905" stroke="#16f7ff" stroke-width="3" opacity="0.95"/>
+    <path d="M420 1920 L540 905" stroke="#18f7ff" stroke-width="2.5" opacity="0.82"/>
+    <path d="M540 1920 L540 905" stroke="url(#floorCenter)" stroke-width="4" opacity="0.9"/>
+    <path d="M660 1920 L540 905" stroke="#ff37ec" stroke-width="2.5" opacity="0.82"/>
+    <path d="M780 1920 L540 905" stroke="#ff37ec" stroke-width="3" opacity="0.95"/>
+    <path d="M900 1920 L540 905" stroke="#db2cff" stroke-width="2.5" opacity="0.88"/>
+
+    <path d="M499.3 991 L580.7 991" stroke="#20f7ff" stroke-width="2"/>
+    <path d="M476.9 1038 L603.1 1038" stroke="#2bf7ff" stroke-width="2"/>
+    <path d="M450.8 1093 L629.2 1093" stroke="#3af8ff" stroke-width="2.2"/>
+    <path d="M419.5 1159 L660.5 1159" stroke="#56f7ff" stroke-width="2.5"/>
+    <path d="M381.4 1239 L698.6 1239" stroke="#74f7ff" stroke-width="2.8"/>
+    <path d="M334.1 1339 L745.9 1339" stroke="#9cfbff" stroke-width="3.2"/>
+    <path d="M273.3 1467 L806.7 1467" stroke="#d641ff" stroke-width="3.6"/>
+    <path d="M191.9 1639 L888.1 1639" stroke="#ff37ec" stroke-width="4.2"/>
+    <path d="M74.6 1887 L1005.4 1887" stroke="#ff37ec" stroke-width="5"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M170 820 L540 905 L910 820" stroke="#102c4a" stroke-width="10" opacity="0.7"/>
+    <path d="M170 820 L540 905" stroke="#14f6ff" stroke-width="4"/>
+    <path d="M540 905 L910 820" stroke="#ff34ea" stroke-width="4"/>
+    <path d="M170 820 L0 980" stroke="#14f6ff" stroke-width="4"/>
+    <path d="M910 820 L1080 980" stroke="#ff34ea" stroke-width="4"/>
+    <path d="M0 980 L60 1920" stroke="#0ef4ff" stroke-width="4"/>
+    <path d="M1080 980 L1020 1920" stroke="#ff34ea" stroke-width="4"/>
+    <path d="M0 1920 L540 905 L1080 1920" stroke="#18234e" stroke-width="12" opacity="0.55"/>
+    <path d="M0 1920 L540 905" stroke="#ff34ea" stroke-width="4"/>
+    <path d="M1080 1920 L540 905" stroke="#13f6ff" stroke-width="4"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square">
+    <path d="M145 872 H935" stroke="#0d213d" stroke-width="3" opacity="0.8"/>
+    <path d="M112 904 H968" stroke="#0d213d" stroke-width="3" opacity="0.72"/>
+    <path d="M75 941 H1005" stroke="#0d213d" stroke-width="3" opacity="0.64"/>
+    <path d="M30 988 H1050" stroke="#0d213d" stroke-width="3" opacity="0.56"/>
+    <path d="M145 872 L540 905 L935 872" stroke="#123556" stroke-width="2.5"/>
+    <path d="M112 904 L540 905 L968 904" stroke="#123556" stroke-width="2"/>
+    <path d="M75 941 L540 905 L1005 941" stroke="#123556" stroke-width="2"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square">
+    <path d="M213 842 L540 905 L867 842" stroke="#13f8ff" stroke-width="2.5" opacity="0.9"/>
+    <path d="M256 852 L540 905 L824 852" stroke="#ff34ea" stroke-width="2.2" opacity="0.86"/>
+    <path d="M302 862 L540 905 L778 862" stroke="#13f8ff" stroke-width="2" opacity="0.82"/>
+    <path d="M349 873 L540 905 L731 873" stroke="#ff34ea" stroke-width="1.8" opacity="0.78"/>
+  </g>
+
+  <g>
+    <circle cx="540" cy="905" r="84" fill="url(#core)" opacity="0.72"/>
+    <circle cx="540" cy="905" r="24" fill="#eaffff"/>
+    <circle cx="540" cy="905" r="13" fill="#ffffff"/>
+    <path d="M500 905 H580" stroke="#ffffff" stroke-width="3" stroke-linecap="square"/>
+    <path d="M540 865 V945" stroke="#bfffff" stroke-width="3" stroke-linecap="square"/>
+    <path d="M512 877 L568 933" stroke="#ffccfb" stroke-width="2" stroke-linecap="square"/>
+    <path d="M568 877 L512 933" stroke="#bfffff" stroke-width="2" stroke-linecap="square"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square" opacity="0.9">
+    <path d="M74 1887 H1006" stroke="#ffffff" stroke-width="1.4" opacity="0.55"/>
+    <path d="M191 1639 H889" stroke="#ffffff" stroke-width="1.1" opacity="0.38"/>
+    <path d="M273 1467 H807" stroke="#ffffff" stroke-width="0.9" opacity="0.32"/>
+    <path d="M334 1339 H746" stroke="#ffffff" stroke-width="0.8" opacity="0.28"/>
+    <path d="M381 1239 H699" stroke="#ffffff" stroke-width="0.75" opacity="0.22"/>
+    <path d="M60 1920 L540 905" stroke="#ffffff" stroke-width="1.1" opacity="0.4"/>
+    <path d="M1020 1920 L540 905" stroke="#ffffff" stroke-width="1.1" opacity="0.4"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square" opacity="0.72">
+    <path d="M164 1010 L239 971 L256 976 L176 1022 Z" stroke="#12f7ff" stroke-width="2"/>
+    <path d="M83 1310 L194 1195 L214 1202 L96 1333 Z" stroke="#ff34ea" stroke-width="2"/>
+    <path d="M919 1010 L841 971 L824 976 L904 1022 Z" stroke="#ff34ea" stroke-width="2"/>
+    <path d="M997 1310 L886 1195 L866 1202 L984 1333 Z" stroke="#12f7ff" stroke-width="2"/>
+  </g>
+
+  <g fill="none" stroke-linecap="square">
+    <path d="M230 1765 L540 905 L850 1765" stroke="#060914" stroke-width="36" opacity="0.32"/>
+    <path d="M230 1765 L540 905" stroke="#12f7ff" stroke-width="2.4" opacity="0.92"/>
+    <path d="M850 1765 L540 905" stroke="#ff34ea" stroke-width="2.4" opacity="0.92"/>
+  </g>
+
+  <g opacity="0.36">
+    <rect x="0" y="0" width="1080" height="1920" fill="none" stroke="#0a1230" stroke-width="12"/>
+    <path d="M0 820 H1080" stroke="#030611" stroke-width="5"/>
+  </g>
+</svg>

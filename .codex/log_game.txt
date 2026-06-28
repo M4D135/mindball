@@ -1,0 +1,2668 @@
+OpenAI Codex v0.142.3
+--------
+workdir: /Users/david/Projets/RICOCHEY_PACK
+model: gpt-5.5
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 019f09f7-5dac-7d33-80a5-98b66dc9f509
+--------
+user
+Projet Godot 4.7 RICOCHEY (remake de "The Light Corridor", Amiga 1990) dans le dossier courant.
+Architecture: core/ = logique pure deterministe (reutilisee pour un futur portage iOS 3D), render/+main.gd = rendu, platform/ = audio+storage, tests/ = garde-fous + golden bit-exact.
+NE MODIFIE RIEN (lecture seule). Reponds en FRANCAIS, Markdown structure.
+
+MISSION — Revue PROFONDE de la simulation principale `core/game.gd` (851 lignes, lis-le EN ENTIER), avec en support `core/ball.gd` et `core/paddle.gd`.
+Analyse: step/substep (pas fixe FIXED_DT), resolution des collisions (parois x/y, gates/murs a trou, obstacles, briques), logique d'avance (advance-gate), gestion vies/score/combo, power-ups, boss, aimants, mode 2 joueurs, continues, hit-stop, glue/catch, twin.
+
+Cherche en priorite:
+1. BUGS reels et edge-cases (division par zero, index hors borne, balle qui tunnel a travers un mur a haute vitesse vu MAX_VZ=3400 et FIXED_DT=1/120, etats incoherents, fuites de balles au-dela de MAX_BALLS, conditions de game-over ratees).
+2. Risques de NON-DETERMINISME / non-bit-exact (sin/cos/hypot, ordre d'iteration d'Array/Dictionary, conversions int/float, comparaisons flottantes).
+3. COUPLAGES CACHES avec le rendu ou des hypotheses 2D qui casseraient un portage 3D.
+4. Qualite/lisibilite des invariants (anti-coast, bornage des vitesses).
+
+Pour CHAQUE finding: severite (HAUTE/MOYENNE/BASSE), `fichier:ligne`, explication courte, correction suggeree concrete.
+Termine par un TOP 5 des choses a corriger dans game.gd avant de reprendre le dev.
+
+codex
+Je vais faire une revue en lecture seule, en commençant par lire `core/game.gd` intégralement avec numéros de ligne, puis `ball.gd` et `paddle.gd` pour vérifier les contrats autour des vitesses, collisions et états.
+exec
+/bin/zsh -lc "nl -ba core/game.gd | sed -n '221,440p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc 'wc -l core/game.gd core/ball.gd core/paddle.gd' in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "nl -ba core/game.gd | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ exited 1 in 0ms:
+wc: core/game.gd: open: No such file or directory
+wc: core/ball.gd: open: No such file or directory
+wc: core/paddle.gd: open: No such file or directory
+       0 total
+
+ succeeded in 0ms:
+nl: core/game.gd: No such file or directory
+
+ succeeded in 0ms:
+nl: core/game.gd: No such file or directory
+
+exec
+/bin/zsh -lc 'nl -ba core/paddle.gd' in /Users/david/Projets/RICOCHEY_PACK
+ exited 1 in 0ms:
+nl: core/paddle.gd: No such file or directory
+
+exec
+/bin/zsh -lc "nl -ba core/game.gd | sed -n '661,920p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+nl: core/game.gd: No such file or directory
+
+exec
+/bin/zsh -lc "nl -ba core/game.gd | sed -n '441,660p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+nl: core/game.gd: No such file or directory
+
+exec
+/bin/zsh -lc 'nl -ba core/ball.gd' in /Users/david/Projets/RICOCHEY_PACK
+ exited 1 in 0ms:
+nl: core/ball.gd: No such file or directory
+
+codex
+Les chemins annoncés ne correspondent pas directement au répertoire courant visible par le shell. Je vais localiser l’arborescence réelle du projet avant de poursuivre, toujours sans écrire.
+exec
+/bin/zsh -lc pwd in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+/Users/david/Projets/RICOCHEY_PACK
+
+exec
+/bin/zsh -lc ls in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc 'rg --files' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+README.md
+docs
+maquette_captures
+reference_captures_original
+source
+
+ exited 127 in 0ms:
+zsh:1: command not found: rg
+
+codex
+`rg` n’est pas disponible dans cet environnement, je bascule sur `find`. Le projet semble être sous `source/`, donc je vais relire les fichiers à partir de là.
+exec
+/bin/zsh -lc 'find source -maxdepth 4 -type f' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+source/godot/main.tscn
+source/godot/deploy-to-vps.sh
+source/godot/core/stagecode.gd.uid
+source/godot/core/level.gd
+source/godot/core/level.gd.uid
+source/godot/core/demo_bot.gd.uid
+source/godot/core/ball.gd
+source/godot/core/progression.gd.uid
+source/godot/core/rng.gd.uid
+source/godot/core/demo_bot.gd
+source/godot/core/._constants.gd.uid
+source/godot/core/paddle.gd.uid
+source/godot/core/._rng.gd.uid
+source/godot/core/input_state.gd
+source/godot/core/input_state.gd.uid
+source/godot/core/stagecode.gd
+source/godot/core/ball.gd.uid
+source/godot/core/constants.gd.uid
+source/godot/core/progression.gd
+source/godot/core/game.gd.uid
+source/godot/core/rng.gd
+source/godot/core/paddle.gd
+source/godot/core/game.gd
+source/godot/core/constants.gd
+source/godot/run-tests.sh
+source/godot/platform/storage.gd
+source/godot/platform/audio.gd
+source/godot/platform/storage.gd.uid
+source/godot/platform/audio.gd.uid
+source/godot/tests/test_storage.gd
+source/godot/tests/test_stagecode.gd.uid
+source/godot/tests/stagecode_ref.json
+source/godot/tests/test_stagecode.gd
+source/godot/tests/test_audio.gd.uid
+source/godot/tests/test_constants.gd
+source/godot/tests/shot.gd
+source/godot/tests/test_rng.gd.uid
+source/godot/tests/._test_constants.gd
+source/godot/tests/test_progression.gd.uid
+source/godot/tests/level_ref.json
+source/godot/tests/genref_stagecode.ts
+source/godot/tests/test_level.gd
+source/godot/tests/test_storage.gd.uid
+source/godot/tests/test_rng.gd
+source/godot/tests/test_constants.gd.uid
+source/godot/tests/test_level.gd.uid
+source/godot/tests/genref.ts
+source/godot/tests/shot.gd.uid
+source/godot/tests/test_game.gd
+source/godot/tests/test_audio.gd
+source/godot/tests/test_progression.gd
+source/godot/tests/test_game.gd.uid
+source/godot/tests/._test_rng.gd.uid
+source/godot/render/obstacles.gd
+source/godot/render/floors.gd.uid
+source/godot/render/floors.gd
+source/godot/render/fx.gd.uid
+source/godot/render/fx.gd
+source/godot/render/projection.gd
+source/godot/render/obstacles.gd.uid
+source/godot/render/projection.gd.uid
+source/godot/main.gd
+source/godot/PLAN.md
+source/godot/main.gd.uid
+source/godot/project.godot
+source/godot/export_presets.cfg
+source/godot/._.godot
+source/godot/._run-tests.sh
+source/godot/._core
+source/godot/._PLAN.md
+
+exec
+/bin/zsh -lc "find . -path '*core*' -type f" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+./source/godot/core/stagecode.gd.uid
+./source/godot/core/level.gd
+./source/godot/core/level.gd.uid
+./source/godot/core/demo_bot.gd.uid
+./source/godot/core/ball.gd
+./source/godot/core/progression.gd.uid
+./source/godot/core/rng.gd.uid
+./source/godot/core/demo_bot.gd
+./source/godot/core/._constants.gd.uid
+./source/godot/core/paddle.gd.uid
+./source/godot/core/._rng.gd.uid
+./source/godot/core/input_state.gd
+./source/godot/core/input_state.gd.uid
+./source/godot/core/stagecode.gd
+./source/godot/core/ball.gd.uid
+./source/godot/core/constants.gd.uid
+./source/godot/core/progression.gd
+./source/godot/core/game.gd.uid
+./source/godot/core/rng.gd
+./source/godot/core/paddle.gd
+./source/godot/core/game.gd
+./source/godot/core/constants.gd
+./source/godot/._core
+
+codex
+J’ai trouvé les sources sous `source/godot/`. Je lis maintenant `game.gd` en entier par blocs, avec `ball.gd` et `paddle.gd` en parallèle pour garder les numéros de ligne exploitables.
+exec
+/bin/zsh -lc 'wc -l source/godot/core/game.gd source/godot/core/ball.gd source/godot/core/paddle.gd' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     851 source/godot/core/game.gd
+      58 source/godot/core/ball.gd
+      30 source/godot/core/paddle.gd
+     939 total
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Game.gd — port de src/core/game.ts. Simulation pure (sans rendu/son). TUNNEL CONTINU INFINI :
+     2	## sections générées en streaming devant, purgées derrière. Passer un stage = un COMPTEUR (pas de
+     3	## reset de position). Le core n'émet que des événements (Array `events`).
+     4	##
+     5	## Vérifié par garde-fous STRUCTURELS (cf tests/test_game.gd) : pas de bit-exact sur longue durée
+     6	## (sin/cos/hypot divergent légèrement entre runtimes → chaos des rebonds), on teste des PROPRIÉTÉS
+     7	## (jouabilité, anti-coast, bornage) comme les garde-fous TS.
+     8	class_name Game
+     9	extends RefCounted
+    10	
+    11	const C := preload("res://core/constants.gd")
+    12	const RNG := preload("res://core/rng.gd")
+    13	const Level := preload("res://core/level.gd")
+    14	const Ball := preload("res://core/ball.gd")
+    15	const Paddle := preload("res://core/paddle.gd")
+    16	
+    17	const STUCK_UNBLOCK_S := 4.0
+    18	const PADDLE_MIN := 45.0
+    19	const PADDLE_MAX_W := 340.0
+    20	const PADDLE_MAX_H := 270.0
+    21	const DEF_HW := C.PADDLE_W / 2.0
+    22	const DEF_HH := C.PADDLE_H / 2.0
+    23	const MAX_BALLS := 6
+    24	const TWIN_TIME := 14.0
+    25	const CULL_BEHIND := 500.0
+    26	const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+    27	const GLUE_HOLD_S := 2.0
+    28	
+    29	# --- état joueur courant ---
+    30	var balls: Array = []
+    31	var paddle: Paddle = Paddle.new()
+    32	var twin: Paddle = Paddle.new()
+    33	var twinActive := false
+    34	var twinTtl := 0.0
+    35	var status := "intro"
+    36	var introT := 0.0
+    37	var stageBannerT := 0.0
+    38	var playerZ := 0.0
+    39	var lives := C.START_LIVES
+    40	var score := 0
+    41	var stageTime := float(C.STAGE_TIME)
+    42	var volleys := 0
+    43	var wallsBroken := 0
+    44	var combo := 0
+    45	var comboTimer := 0.0
+    46	var time := 0.0
+    47	var glue := false
+    48	var glueTtl := 0.0
+    49	var pierceT := 0.0
+    50	var shieldOn := false
+    51	var scoreMulT := 0.0
+    52	var fastT := 0.0
+    53	var fogT := 0.0
+    54	var lastLoot = null
+    55	var lootSeq := 0
+    56	var boostFx := false
+    57	var hitStopT := 0.0 # HIT-STOP (Nintendo) : gel d'image restant après un gros impact — lu par le rendu
+    58	var infiniteLives := false
+    59	var difficulty := 1
+    60	var continues := 3
+    61	var _electricCd := 0.0
+    62	var _blockWallZ := -1.0
+    63	var _blockT := 0.0
+    64	var _bossStuckT := 0.0
+    65	var _brickStuckT := 0.0
+    66	var glueHoldT := 0.0
+    67	var _pendingLaunch := false
+    68	var timeoutCount := 0
+    69	var events: Array = []
+    70	var seedText := "RICOCHEY"
+    71	var seedNum := RNG.hash_seed("RICOCHEY")
+    72	var numPlayers := 1
+    73	var active := 0
+    74	# champ continu (z absolu)
+    75	var gates: Array = []
+    76	var obstacles: Array = []
+    77	var powerups: Array = []
+    78	var magnets: Array = []
+    79	var _genTo := 0
+    80	var _prevStage := 1
+    81	var _fieldTick := 0
+    82	var _snaps: Array = []
+    83	var _acc := 0.0
+    84	var _scoreF := 0.0
+    85	
+    86	func _init() -> void:
+    87		balls = [Ball.new()]
+    88		balls[0].reset_on_paddle(0, 0, 0)
+    89	
+    90	func set_seed(text: String) -> void:
+    91		seedText = text
+    92		seedNum = RNG.hash_seed(text)
+    93	
+    94	# --- accesseurs (étaient des getters TS) ---
+    95	func stage() -> int:
+    96		return floori(playerZ / C.STAGE_SPAN) + 1
+    97	func level_number() -> int:
+    98		return stage()
+    99	func theme_index() -> int:
+   100		var n: int = C.THEMES.size()
+   101		return ((stage() - 1) % n + n) % n
+   102	func is_challenge() -> bool:
+   103		return Level.is_challenge_stage(stage() - 1)
+   104	func light_mode() -> String:
+   105		# Un PASSAGE thémé impose son ambiance lumineuse ; sinon ambiance déterministe normale.
+   106		var pt = passage_theme()
+   107		if pt != null:
+   108			if pt == "disco": return "disco"
+   109			if pt == "storm": return "strobe"
+   110			if pt == "void": return "dark"
+   111			if pt == "inferno": return "pulse"
+   112			return "normal"
+   113		return Level.stage_light(stage() - 1, seedNum)
+   114	## Niveau MORPH : index de forme imposé ce niveau (1=rond 2=losange 3=triangle 5=hexa) ou -1.
+   115	func shape_morph() -> int:
+   116		return Level.morph_shape_of(stage())
+   117	## Passage THÉMÉ de ce niveau (disco/ice/casino/inferno/storm/void) ou null.
+   118	func passage_theme():
+   119		return Level.passage_theme_of(stage())
+   120	func progress() -> float:
+   121		return fmod(playerZ, C.STAGE_SPAN) / C.STAGE_SPAN
+   122	func stage_code() -> String:
+   123		return _code_for(stage() - 1)
+   124	
+   125	func _code_for(i: int) -> String:
+   126		var SC = load("res://core/stagecode.gd")
+   127		if SC == null:
+   128			return ""
+   129		return SC.encode(seedNum, i)
+   130	
+   131	## Démarre au stage dont le code correspond (saut z absolu).
+   132	func start_at_code(code: String) -> bool:
+   133		var SC = load("res://core/stagecode.gd")
+   134		if SC == null:
+   135			return false
+   136		var i: int = SC.decode(seedNum, code)
+   137		if i < 0:
+   138			return false
+   139		start_game(numPlayers, i * C.STAGE_SPAN)
+   140		return true
+   141	
+   142	func _sp(b) -> float:
+   143		return sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+   144	
+   145	## HIT-STOP : fige le jeu quelques ms (max 80) après un gros impact → punch « Nintendo ». Le gel
+   146	## suspend TOUT (sim + timer) ; seul hitStopT décompte. Bref par design (sensation, pas une pause).
+   147	func _punch(s: float) -> void:
+   148		hitStopT = minf(0.08, maxf(hitStopT, s))
+   149	
+   150	## RETOUR DE PROXIMITÉ : un rebond sur un mur juste DEVANT le joueur renvoie la balle plus vite
+   151	## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
+   152	func _prox_return(speed: float, wallZ: float) -> float:
+   153		var ahead := wallZ - playerZ
+   154		if ahead <= 0:
+   155			return minf(C.MAX_VZ, speed)
+   156		var prox := maxf(0.0, 1.0 - ahead / C.PROX_REACT)
+   157		return minf(C.MAX_VZ, speed * (1.0 + C.PROX_RETURN * prox))
+   158	
+   159	func _emit(type: String, depth := 0.0, speed := 0.0, x := 0.0, y := 0.0, points := 0, mat := 0) -> void:
+   160		events.append({"type": type, "depth": depth, "speed": speed, "x": x, "y": y, "points": points, "mat": mat})
+   161	
+   162	func _find_first(arr: Array, pred: Callable) -> Variant:
+   163		for e in arr:
+   164			if pred.call(e):
+   165				return e
+   166		return null
+   167	
+   168	# --- champ continu : génère devant, purge derrière ---
+   169	func ensure_field() -> void:
+   170		var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
+   171		while _genTo * C.STAGE_SPAN < horizon:
+   172			var c := Level.gen_chunk(_genTo, seedNum)
+   173			gates.append_array(c["gates"])
+   174			obstacles.append_array(c["obstacles"])
+   175			powerups.append_array(c["powerups"])
+   176			magnets.append_array(c["magnets"])
+   177			_genTo += 1
+   178		var back := playerZ - CULL_BEHIND
+   179		if gates.size() and gates[0]["z"] < back:
+   180			gates = gates.filter(func(g): return g["z"] >= back)
+   181		_fieldTick += 1
+   182		if _fieldTick % 20 == 0:
+   183			obstacles = obstacles.filter(func(o): return o["z"] >= back and not o.get("broken"))
+   184			powerups = powerups.filter(func(p): return p["z"] >= back and not p.get("taken"))
+   185			magnets = magnets.filter(func(m): return m["z"] + m["zr"] >= back)
+   186	
+   187	## Régénère le champ avec les dimensions de monde COURANTES (changement d'orientation).
+   188	func rebuild_field() -> void:
+   189		var z0 := floori(playerZ / C.STAGE_SPAN) * C.STAGE_SPAN
+   190		gates = gates.filter(func(g): return g["z"] < z0)
+   191		obstacles = obstacles.filter(func(o): return o["z"] < z0)
+   192		powerups = powerups.filter(func(p): return p["z"] < z0)
+   193		magnets = magnets.filter(func(m): return m["z"] < z0)
+   194		_genTo = floori(z0 / C.STAGE_SPAN)
+   195		ensure_field()
+   196		if status == "playing" or status == "ready":
+   197			for b in balls:
+   198				b.reset_on_paddle(0, 0, playerZ)
+   199			status = "ready"
+   200	
+   201	func start_game(n := 1, startZ := 0.0) -> void:
+   202		numPlayers = int(clampi(n, 1, 2))
+   203		active = 0
+   204		time = 0.0
+   205		_acc = 0.0
+   206		_snaps = []
+   207		for p in range(numPlayers):
+   208			_snaps.append(_fresh_run(startZ))
+   209		_restore(_snaps[0])
+   210		continues = 3
+   211		status = "ready"
+   212		stageBannerT = 2.6
+   213	
+   214	## CONTINUE : reprend au stage courant avec vies pleines. False si plus de continue.
+   215	func continue_run() -> bool:
+   216		if continues <= 0 or numPlayers != 1:
+   217			return false
+   218		continues -= 1
+   219		lives = C.START_LIVES
+   220		combo = 0
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '221,440p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   221		comboTimer = 0.0
+   222		_serve_ready()
+   223		return true
+   224	
+   225	func scores() -> Array:
+   226		var out: Array = []
+   227		for p in range(numPlayers):
+   228			out.append(score if p == active else _snaps[p]["score"])
+   229		return out
+   230	
+   231	func lives_arr() -> Array:
+   232		var out: Array = []
+   233		for p in range(numPlayers):
+   234			out.append(lives if p == active else _snaps[p]["lives"])
+   235		return out
+   236	
+   237	func _fresh_run(startZ: float) -> Dictionary:
+   238		var b = Ball.new()
+   239		b.reset_on_paddle(0, 0, startZ)
+   240		return {
+   241			"lives": C.START_LIVES, "score": 0, "scoreF": 0.0, "playerZ": startZ,
+   242			"stageTime": C.stage_time_budget(floori(startZ / C.STAGE_SPAN) + 1),
+   243			"balls": [b], "glue": false, "glueTtl": 0.0, "volleys": 0, "wallsBroken": 0, "combo": 0, "comboTimer": 0.0,
+   244			"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": DEF_HW, "twinHH": DEF_HH,
+   245			"paddleHW": DEF_HW, "paddleHH": DEF_HH,
+   246			"gates": [], "obstacles": [], "powerups": [], "magnets": [],
+   247			"genTo": int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN))),
+   248			"prevStage": floori(startZ / C.STAGE_SPAN) + 1,
+   249			"timeoutCount": 0,
+   250			"pierceT": 0.0, "shieldOn": false, "scoreMulT": 0.0, "fastT": 0.0, "fogT": 0.0,
+   251			"time": 0.0, "stageBannerT": 0.0,
+   252		}
+   253	
+   254	func _capture() -> Dictionary:
+   255		return {
+   256			"lives": lives, "score": score, "scoreF": _scoreF, "playerZ": playerZ,
+   257			"stageTime": stageTime, "balls": balls, "glue": glue, "glueTtl": glueTtl, "volleys": volleys,
+   258			"wallsBroken": wallsBroken, "combo": combo, "comboTimer": comboTimer, "twinActive": twinActive, "twinTtl": twinTtl,
+   259			"twinX": twin.x, "twinY": twin.y, "twinHW": twin.halfW, "twinHH": twin.halfH,
+   260			"paddleHW": paddle.halfW, "paddleHH": paddle.halfH,
+   261			"gates": gates, "obstacles": obstacles, "powerups": powerups, "magnets": magnets,
+   262			"genTo": _genTo, "prevStage": _prevStage,
+   263			"timeoutCount": timeoutCount,
+   264			"pierceT": pierceT, "shieldOn": shieldOn, "scoreMulT": scoreMulT, "fastT": fastT, "fogT": fogT,
+   265			"time": time, "stageBannerT": stageBannerT,
+   266		}
+   267	
+   268	func _restore(s: Dictionary) -> void:
+   269		lives = s["lives"]; score = s["score"]; _scoreF = s["scoreF"]; playerZ = s["playerZ"]
+   270		stageTime = s["stageTime"]; balls = s["balls"]; glue = s["glue"]; glueTtl = s["glueTtl"]; volleys = s["volleys"]
+   271		wallsBroken = s["wallsBroken"]; combo = s["combo"]; comboTimer = s["comboTimer"]; twinActive = s["twinActive"]; twinTtl = s["twinTtl"]
+   272		twin.x = s["twinX"]; twin.y = s["twinY"]; twin.halfW = s["twinHW"]; twin.halfH = s["twinHH"]
+   273		paddle.halfW = s["paddleHW"]; paddle.halfH = s["paddleHH"]
+   274		gates = s["gates"]; obstacles = s["obstacles"]; powerups = s["powerups"]; magnets = s["magnets"]
+   275		_genTo = s["genTo"]; _prevStage = s["prevStage"]
+   276		timeoutCount = s["timeoutCount"]
+   277		pierceT = s["pierceT"]; shieldOn = s["shieldOn"]; scoreMulT = s["scoreMulT"]; fastT = s["fastT"]; fogT = s["fogT"]
+   278		time = s["time"]; stageBannerT = s["stageBannerT"]
+   279		ensure_field()
+   280	
+   281	func _launch_speed() -> float:
+   282		var s := stage()
+   283		var base: float
+   284		if s <= 3:
+   285			base = 1120.0 + (s - 1) * 40.0
+   286		elif s <= 8:
+   287			base = 1240.0 + (s - 3) * 40.0
+   288		else:
+   289			base = minf(1900.0, 1500.0 + (s - 8) * 20.0)
+   290		var spdMode := 0.8 if difficulty == 0 else (1.2 if difficulty == 2 else 1.0)
+   291		return base * spdMode * (1.0 + 0.01 * floori(s / 10.0))
+   292	
+   293	## Repose la balle SUR la raquette (statut "ready") — PAS de relance auto.
+   294	func _serve_ready() -> void:
+   295		var b = Ball.new()
+   296		b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   297		balls = [b]
+   298		_pendingLaunch = false
+   299		glueHoldT = 0.0
+   300		status = "ready"
+   301	
+   302	func step(dt: float, input) -> void:
+   303		if dt > 0.05:
+   304			dt = 0.05
+   305		events.clear()
+   306		paddle.set_from_normalized(input.paddleX, input.paddleY)
+   307	
+   308		if input.quit and (status == "playing" or status == "paused" or status == "ready"):
+   309			status = "title"
+   310	
+   311		if status == "intro":
+   312			introT += dt
+   313			if introT >= 2.0:
+   314				status = "title"
+   315		elif status == "title":
+   316			if input.menuStart > 0:
+   317				start_game(input.menuStart)
+   318		elif status == "gameover" or status == "win":
+   319			if input.restart:
+   320				if not continue_run():
+   321					status = "title"
+   322		elif status == "ready":
+   323			ensure_field()
+   324			balls[0].reset_on_paddle(paddle.x, paddle.y, playerZ)
+   325			if input.launch:
+   326				balls[0].launch(_launch_speed())
+   327				_emit("launch", 0.0, _launch_speed(), balls[0].x, balls[0].y)
+   328				status = "playing"
+   329		elif status == "paused":
+   330			if input.pauseToggle:
+   331				status = "playing"
+   332		else:
+   333			if input.pauseToggle:
+   334				status = "paused"
+   335			elif hitStopT > 0:
+   336				# HIT-STOP (Nintendo) : tout figé (sim + timer) quelques ms après un gros impact → punch.
+   337				hitStopT = maxf(0.0, hitStopT - dt)
+   338				if input.launch:
+   339					_pendingLaunch = true # ne pas perdre un tap de lancement pendant le gel
+   340			else:
+   341				if stageBannerT > 0:
+   342					stageBannerT = maxf(0.0, stageBannerT - dt)
+   343				stageTime -= dt
+   344				if stageTime <= 0:
+   345					stageTime = C.stage_time_budget(stage())
+   346					timeoutCount += 1
+   347					if stage() >= 3 or timeoutCount > 2:
+   348						_lose_life()
+   349				if twinActive:
+   350					twinTtl -= dt
+   351					if twinTtl <= 0:
+   352						twinActive = false
+   353				if pierceT > 0:
+   354					pierceT = maxf(0.0, pierceT - dt)
+   355				if scoreMulT > 0:
+   356					scoreMulT = maxf(0.0, scoreMulT - dt)
+   357				if fastT > 0:
+   358					fastT = maxf(0.0, fastT - dt)
+   359				if fogT > 0:
+   360					fogT = maxf(0.0, fogT - dt)
+   361				if input.launch:
+   362					_pendingLaunch = true
+   363				_acc += dt
+   364				while _acc >= C.FIXED_DT and status == "playing":
+   365					_acc -= C.FIXED_DT
+   366					_substep(C.FIXED_DT, input)
+   367	
+   368		input.launch = false
+   369		input.restart = false
+   370		input.pauseToggle = false
+   371		input.quit = false
+   372		input.menuStart = 0
+   373	
+   374	func _substep(dt: float, input) -> void:
+   375		time += dt
+   376		var padMode := 2.0 if difficulty == 0 else (0.5 if difficulty == 2 else 1.0)
+   377		paddle.levelScale = padMode * maxf(0.45, 1.0 - 0.01 * floori((stage() - 1) / 2.0))
+   378		_advance_forward(dt, input.throttle)
+   379		if combo > 0:
+   380			comboTimer -= dt
+   381			if comboTimer <= 0:
+   382				combo = 0
+   383		if twinActive:
+   384			_update_twin(dt)
+   385		ensure_field()
+   386	
+   387		if balls.any(func(b): return b.stuck):
+   388			glueHoldT += dt
+   389		else:
+   390			glueHoldT = 0.0
+   391		if glue:
+   392			glueTtl -= dt
+   393			if glueTtl <= 0:
+   394				glue = false
+   395				glueTtl = 0.0
+   396		var autoRelease := glueHoldT >= GLUE_HOLD_S
+   397	
+   398		var survivors: Array = []
+   399		for b in balls:
+   400			if b.stuck:
+   401				b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   402				if _pendingLaunch or autoRelease:
+   403					b.launch(_launch_speed())
+   404					_emit("launch", 0.0, _launch_speed(), b.x, b.y)
+   405					glueHoldT = 0.0
+   406					_pendingLaunch = false
+   407				survivors.append(b)
+   408				continue
+   409			var h = b.integrate(dt)
+   410			_apply_magnets(b, dt)
+   411			var depth = b.z - playerZ
+   412			if h["x"]:
+   413				_emit("wallX", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+   414			if h["y"]:
+   415				_emit("wallY", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+   416			_collide_gates(b)
+   417			_collide_obstacles(b)
+   418			if b.vz > 0 and b.z - playerZ > C.DRAW_DISTANCE:
+   419				b.z = playerZ + C.DRAW_DISTANCE
+   420				b.vz = -abs(b.vz)
+   421				_emit("far", b.z - playerZ, _sp(b), b.x, b.y)
+   422			if _resolve_ball(b):
+   423				continue
+   424			survivors.append(b)
+   425		balls = survivors
+   426		if not balls.any(func(b): return b.stuck):
+   427			_pendingLaunch = false
+   428	
+   429		_collect_powerups()
+   430		if balls.size() == 0 and status == "playing":
+   431			_lose_life()
+   432	
+   433		var st := stage()
+   434		if st > _prevStage:
+   435			score += floori(stageTime) * C.TIME_BONUS
+   436			stageTime = C.stage_time_budget(st) + min(12, max(0, floori(stageTime * 0.35)))
+   437			stageBannerT = 2.4
+   438			_prevStage = st
+   439			_emit("levelup", 0.0, 0.0, 0.0, 0.0)
+   440	
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '441,660p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   441	func _advance_forward(dt: float, throttle: float) -> void:
+   442		_electricCd = maxf(0.0, _electricCd - dt)
+   443		var speed := C.BASE_DRIFT + C.FORWARD_SPEED * maxf(0.0, throttle)
+   444		var fwdVz := INF
+   445		for b in balls:
+   446			if b.stuck or b.vz <= 0:
+   447				continue
+   448			var ahead = b.z - playerZ
+   449			if ahead > 0 and ahead < 320:
+   450				fwdVz = minf(fwdVz, b.vz)
+   451		if fwdVz != INF:
+   452			speed = minf(speed, fwdVz * 0.85)
+   453		var before := playerZ
+   454		var target := playerZ + speed * dt
+   455		var boss = _find_first(obstacles, func(o): return o.get("boss") != null and not o.get("broken") and o["z"] > playerZ)
+   456		if boss != null:
+   457			var capZ: float = boss["z"] - C.BOSS_MARGIN
+   458			if target > capZ:
+   459				target = capZ
+   460			if throttle > 0 and playerZ >= capZ - 4:
+   461				_bossStuckT += dt
+   462				if _bossStuckT > 6:
+   463					boss["broken"] = true
+   464					wallsBroken += 1
+   465					var gained = (5000 if boss["boss"] == 6 else 1500) + stage() * 40
+   466					score += gained
+   467					_emit("break", boss["z"] - playerZ, 0.0, boss["x"], boss["y"], gained)
+   468					gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > boss["z"] and g["z"] - boss["z"] < C.STAGE_SPAN))
+   469					_bossStuckT = 0.0
+   470			else:
+   471				_bossStuckT = 0.0
+   472		else:
+   473			_bossStuckT = 0.0
+   474		# MUR DE BRIQUES FORÇANT : bloque tant que < ~45 % cassé. Soupape : coincé >10 s → cède.
+   475		var bwall = _find_first(gates, func(g): return g.get("brickWall") != null and not g.get("cleared") and g["z"] > playerZ and g["z"] - playerZ < C.DRAW_DISTANCE)
+   476		if bwall != null:
+   477			var bcapZ: float = bwall["z"] - C.GATE_MARGIN
+   478			if target > bcapZ:
+   479				target = maxf(playerZ, bcapZ)
+   480			if throttle > 0 and playerZ >= bcapZ - 6:
+   481				_brickStuckT += dt
+   482				if _brickStuckT > 10:
+   483					bwall["cleared"] = true
+   484					bwall["flashAt"] = time
+   485					_brickStuckT = 0.0
+   486					_emit("levelup", bwall["z"] - playerZ, 0.0, 0.0, 0.0)
+   487			else:
+   488				_brickStuckT = 0.0
+   489		else:
+   490			_brickStuckT = 0.0
+   491		# Marque DÉFINITIVEMENT « franchi » tout mur qu'une balle a traversé (anti-yoyo).
+   492		for w in gates:
+   493			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null:
+   494				continue
+   495			for b in balls:
+   496				if not b.stuck and b.z >= w["z"]:
+   497					w["cleared"] = true
+   498					break
+   499		var wallZ := INF
+   500		for w in gates:
+   501			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
+   502				continue
+   503			if w["z"] < wallZ:
+   504				wallZ = w["z"]
+   505		if wallZ != INF:
+   506			var capZ := wallZ - C.GATE_MARGIN
+   507			var blocked := throttle > 0 and target > capZ and playerZ >= capZ - 2
+   508			if blocked and abs(wallZ - _blockWallZ) < 1:
+   509				_blockT += dt
+   510			else:
+   511				_blockWallZ = wallZ if blocked else -1.0
+   512				_blockT = 0.0
+   513			if _blockT > STUCK_UNBLOCK_S:
+   514				balls = balls.filter(func(b): return b.stuck)
+   515				target = maxf(target, wallZ + 2)
+   516				_blockWallZ = -1.0
+   517				_blockT = 0.0
+   518			elif target > capZ:
+   519				target = maxf(playerZ, capZ)
+   520		else:
+   521			_blockWallZ = -1.0
+   522			_blockT = 0.0
+   523		playerZ = target
+   524		boostFx = dt > 0 and (playerZ - before) / dt > C.FORWARD_SPEED * 1.3
+   525		if _electricCd <= 0:
+   526			for o in obstacles:
+   527				if not o.get("electric") or o.get("broken"):
+   528					continue
+   529				if before < o["z"] and playerZ >= o["z"] and Level.obstacle_active(o, time):
+   530					var ec := Level.obstacle_center(o, time)
+   531					if abs(paddle.y - ec["y"]) <= o["h"] / 2.0 + paddle.halfH:
+   532						paddle.halfW = maxf(PADDLE_MIN, paddle.halfW * 0.8)
+   533						paddle.halfH = maxf(PADDLE_MIN, paddle.halfH * 0.8)
+   534						_electricCd = 0.6
+   535						_emit("electric", o["z"] - playerZ, 0.0, paddle.x, paddle.y)
+   536						_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+   537						break
+   538		_scoreF += maxf(0.0, playerZ - before)
+   539		var pts := floori(_scoreF)
+   540		if pts > 0:
+   541			score += pts
+   542			_scoreF -= pts
+   543	
+   544	func _update_twin(dt: float) -> void:
+   545		var target = null
+   546		var best := INF
+   547		for b in balls:
+   548			if b.stuck:
+   549				continue
+   550			var d = b.z - playerZ
+   551			if d >= 0 and d < best:
+   552				best = d
+   553				target = b
+   554		var k := minf(1.0, dt * 5.0)
+   555		twin.x += ((target.x if target != null else 0.0) - twin.x) * k
+   556		twin.y += ((target.y if target != null else 0.0) - twin.y) * k
+   557	
+   558	func _collide_gates(b) -> void:
+   559		for g in gates:
+   560			if abs(g["z"] - b.z) > COLLIDE_BROAD and abs(g["z"] - b.prevZ) > COLLIDE_BROAD:
+   561				continue
+   562			var crossing = (b.prevZ < g["z"] and b.z >= g["z"]) or (b.prevZ > g["z"] and b.z <= g["z"])
+   563			if not crossing:
+   564				continue
+   565			var gap := Level.gate_gap(g, time)
+   566			var through = abs(b.x - gap["x"]) <= gap["hw"] - C.BALL_R and abs(b.y - gap["y"]) <= gap["hh"] - C.BALL_R
+   567			if through:
+   568				continue
+   569			if b.vz > 0:
+   570				b.vz = -_prox_return(abs(b.vz), g["z"])
+   571				b.z = g["z"] - 1
+   572			else:
+   573				b.vz = abs(b.vz)
+   574				b.z = g["z"] + 1
+   575			g["flashAt"] = time
+   576			_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
+   577	
+   578	func _apply_magnets(b, dt: float) -> void:
+   579		if magnets.size() == 0:
+   580			return
+   581		var touched := false
+   582		for m in magnets:
+   583			var dz: float = abs(b.z - m["z"])
+   584			if dz > m["zr"]:
+   585				continue
+   586			touched = true
+   587			var k: float = (1.0 - dz / m["zr"]) * m["strength"] * dt
+   588			if m["side"] == 0:
+   589				b.vx -= k
+   590			elif m["side"] == 1:
+   591				b.vx += k
+   592			elif m["side"] == 2:
+   593				b.vy -= k
+   594			else:
+   595				b.vy += k
+   596		if touched:
+   597			b.vx = clampf(b.vx, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   598			b.vy = clampf(b.vy, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   599	
+   600	func _gain(n: int) -> int:
+   601		return n * 2 if scoreMulT > 0 else n
+   602	
+   603	## Une brique d'un MUR forçant a été cassée : incrémente le compteur du gate et OUVRE (cleared) à ~45 %.
+   604	func _hit_brick_wall(group) -> void:
+   605		for g in gates:
+   606			if g.get("brickWall") != group or g.get("cleared"):
+   607				continue
+   608			var bc: int = (g["brokenCount"] if g.get("brokenCount") != null else 0) + 1
+   609			g["brokenCount"] = bc
+   610			if g.get("brickTotal") and float(bc) / float(g["brickTotal"]) >= 0.45:
+   611				g["cleared"] = true
+   612				g["flashAt"] = time
+   613				_emit("levelup", g["z"] - playerZ, 0.0, 0.0, 0.0)
+   614			return
+   615	
+   616	func _collide_obstacles(b) -> void:
+   617		for o in obstacles:
+   618			if o.get("broken"):
+   619				continue
+   620			if abs(o["z"] - b.z) > COLLIDE_BROAD and abs(o["z"] - b.prevZ) > COLLIDE_BROAD:
+   621				continue
+   622			var crossing = (b.prevZ < o["z"] and b.z >= o["z"]) or (b.prevZ > o["z"] and b.z <= o["z"])
+   623			if not crossing:
+   624				continue
+   625			if not Level.obstacle_active(o, time):
+   626				continue
+   627			var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
+   628			if not (abs(b.x - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(b.y - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
+   629				continue
+   630			if pierceT > 0 and o.get("boss") == null:
+   631				o["broken"] = true
+   632				wallsBroken += 1
+   633				if o.get("wallGroup") != null:
+   634					_hit_brick_wall(o["wallGroup"])
+   635				combo += 1
+   636				comboTimer = 3.0
+   637				var gained = C.POINTS_BRICK * min(combo, 20) if o.get("kind") == "brick" else 100
+   638				score += _gain(gained)
+   639				if o.get("drops") != null:
+   640					powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
+   641				_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   642				continue
+   643			if o.get("hp") != null:
+   644				o["hp"] -= 1
+   645				if o["hp"] <= 0:
+   646					o["broken"] = true
+   647					wallsBroken += 1
+   648					if o.get("wallGroup") != null:
+   649						_hit_brick_wall(o["wallGroup"])
+   650					if o.get("boss") != null:
+   651						var gained = (5000 if o["boss"] == 6 else 1500) + stage() * 40
+   652						score += _gain(gained)
+   653						lives = int(min(99, lives + 1))
+   654						_punch(0.08) # hit-stop ÉPAIS sur la mise à mort du boss (Nintendo)
+   655						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   656						_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+   657						gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > o["z"] and g["z"] - o["z"] < C.STAGE_SPAN))
+   658						continue # boss : pas de rebond (il gère son propre mur)
+   659					elif o.get("kind") == "brick":
+   660						combo += 1
+
+exec
+/bin/zsh -lc 'nl -ba source/godot/core/ball.gd' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Ball.gd — port de src/core/ball.ts. Bille métallique : position/vélocité 3D (z absolu).
+     2	## Rebonds parois x/y gérés ici ; collisions gates/obstacles/raquette = dans Game.
+     3	class_name Ball
+     4	extends RefCounted
+     5	
+     6	const C := preload("res://core/constants.gd")
+     7	
+     8	var x := 0.0
+     9	var y := 0.0
+    10	var z := 0.0
+    11	var vx := 0.0
+    12	var vy := 0.0
+    13	var vz := 0.0
+    14	var prevZ := 0.0
+    15	var stuck := true  # collée à la raquette tant qu'on n'a pas lancé
+    16	
+    17	func reset_on_paddle(px: float, py: float, pz: float) -> void:
+    18		x = px
+    19		y = py
+    20		z = pz
+    21		prevZ = pz
+    22		vx = 0.0
+    23		vy = 0.0
+    24		vz = 0.0
+    25		stuck = true
+    26	
+    27	func launch(lvz: float) -> void:
+    28		if stuck:
+    29			stuck = false
+    30			vx = 0.0
+    31			vy = 0.0
+    32			vz = lvz
+    33	
+    34	## Intègre le mouvement + rebonds latéraux/sol/plafond. PAS de mur du fond.
+    35	## Retourne {x:bool, y:bool} : quelles surfaces ont rebondi (pour le son par surface).
+    36	func integrate(dt: float) -> Dictionary:
+    37		prevZ = z
+    38		x += vx * dt
+    39		y += vy * dt
+    40		z += vz * dt
+    41		var hit := {"x": false, "y": false}
+    42		if x - C.BALL_R < -C.HALF_W:
+    43			x = -C.HALF_W + C.BALL_R
+    44			vx = abs(vx)
+    45			hit["x"] = true
+    46		elif x + C.BALL_R > C.HALF_W:
+    47			x = C.HALF_W - C.BALL_R
+    48			vx = -abs(vx)
+    49			hit["x"] = true
+    50		if y - C.BALL_R < -C.HALF_H:
+    51			y = -C.HALF_H + C.BALL_R
+    52			vy = abs(vy)
+    53			hit["y"] = true
+    54		elif y + C.BALL_R > C.HALF_H:
+    55			y = C.HALF_H - C.BALL_R
+    56			vy = -abs(vy)
+    57			hit["y"] = true
+    58		return hit
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '661,920p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   661						comboTimer = 3.0
+   662						var gained = C.POINTS_BRICK * min(combo, 20)
+   663						score += _gain(gained)
+   664						if o.get("drops") != null:
+   665							powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
+   666						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   667					else:
+   668						var gained = 100
+   669						score += _gain(gained)
+   670						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   671					# REBOND AU COUP FATAL : la brique disparaît mais renvoie la balle (pas de traversée).
+   672					if b.vz > 0:
+   673						b.vz = -abs(b.vz)
+   674						b.z = o["z"] - 1
+   675					else:
+   676						b.vz = abs(b.vz)
+   677						b.z = o["z"] + 1
+   678					continue
+   679			if o.get("kind") == "bumper":
+   680				var c2 := Level.obstacle_center(o, time)
+   681				var dx: float = b.x - c2["x"]
+   682				var dy: float = b.y - c2["y"]
+   683				var d: float = sqrt(dx * dx + dy * dy)
+   684				if d == 0.0:
+   685					d = 1.0
+   686				b.vx = (dx / d) * 600.0
+   687				b.vy = (dy / d) * 600.0
+   688				b.vz = (-1.0 if b.vz > 0 else 1.0) * minf(C.MAX_VZ, abs(b.vz) * 1.25 + 220.0)
+   689				b.z += 1 if b.vz > 0 else -1
+   690				score += 50
+   691				_emit("obstacle", o["z"] - playerZ, _sp(b), b.x, b.y)
+   692				continue
+   693			if b.vz > 0:
+   694				b.vz = -_prox_return(abs(b.vz), o["z"])
+   695				b.z = o["z"] - 1
+   696			else:
+   697				b.vz = abs(b.vz)
+   698				b.z = o["z"] + 1
+   699			_emit("electric" if o.get("electric") else "obstacle", o["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(o["z"]))
+   700	
+   701	func _collect_powerups() -> void:
+   702		for p in powerups:
+   703			if p.get("taken"):
+   704				continue
+   705			if playerZ >= p["z"] and paddle.covers(p["x"], p["y"], 30):
+   706				p["taken"] = true
+   707				score += C.POINTS_POWERUP
+   708				_emit("powerup", 0.0, 0.0, p["x"], p["y"], C.POINTS_POWERUP)
+   709				match p["kind"]:
+   710					"life":
+   711						lives = int(min(9, lives + 1))
+   712					"bigger":
+   713						paddle.halfW = minf(PADDLE_MAX_W, paddle.halfW * 1.3)
+   714						paddle.halfH = minf(PADDLE_MAX_H, paddle.halfH * 1.3)
+   715					"smaller":
+   716						paddle.halfW = maxf(PADDLE_MIN, paddle.halfW * 0.75)
+   717						paddle.halfH = maxf(PADDLE_MIN, paddle.halfH * 0.75)
+   718					"glue":
+   719						glue = true
+   720						glueTtl = 5.0
+   721					"slow":
+   722						for b in balls:
+   723							if not b.stuck:
+   724								b.vx *= 0.6
+   725								b.vy *= 0.6
+   726								b.vz *= 0.6
+   727					"multi":
+   728						_spawn_multi()
+   729					"twin":
+   730						twinActive = true
+   731						twinTtl = TWIN_TIME
+   732						twin.x = paddle.x
+   733						twin.y = paddle.y
+   734					"pierce":
+   735						pierceT = 7.0
+   736					"shield":
+   737						shieldOn = true
+   738					"x2":
+   739						scoreMulT = 12.0
+   740					"fast":
+   741						for b in balls:
+   742							if not b.stuck:
+   743								b.vz = clampf(b.vz * 1.4, -C.MAX_VZ, C.MAX_VZ)
+   744						fastT = 4.0
+   745					"fog":
+   746						fogT = 5.0
+   747				lastLoot = p["kind"]
+   748				lootSeq += 1
+   749	
+   750	func _spawn_multi() -> void:
+   751		var src = _find_first(balls, func(b): return not b.stuck)
+   752		if src == null:
+   753			return
+   754		var add: int = int(min(2, MAX_BALLS - balls.size()))
+   755		for k in range(add):
+   756			var nb = Ball.new()
+   757			nb.stuck = false
+   758			nb.x = src.x
+   759			nb.y = src.y
+   760			nb.z = src.z
+   761			nb.prevZ = src.prevZ
+   762			var ang := (k + 1) * 0.6
+   763			nb.vx = src.vx + cos(ang) * 200.0 * (-1.0 if k % 2 else 1.0)
+   764			nb.vy = src.vy + sin(ang) * 200.0
+   765			nb.vz = maxf(C.INITIAL_VZ * 0.6, abs(src.vz) if src.vz != 0.0 else C.INITIAL_VZ)
+   766			balls.append(nb)
+   767	
+   768	func _resolve_ball(b) -> bool:
+   769		if b.stuck or b.z > playerZ:
+   770			return false
+   771		if paddle.covers(b.x, b.y, C.BALL_R):
+   772			_hit_ball(b, paddle, false)
+   773			return false
+   774		if twinActive and twin.covers(b.x, b.y, C.BALL_R):
+   775			_hit_ball(b, twin, true)
+   776			return false
+   777		return true
+   778	
+   779	func _hit_ball(b, pad: Paddle, isTwin: bool) -> void:
+   780		volleys += 1
+   781		combo += 1
+   782		comboTimer = 3.0
+   783		var gained = C.POINTS_VOLLEY * min(combo, 20)
+   784		score += _gain(gained)
+   785		_emit("paddle", 0.0, _sp(b), b.x, b.y, gained)
+   786		if glue and not isTwin:
+   787			glue = false
+   788			b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   789			return
+   790		var offX = b.x - pad.x
+   791		var offY = b.y - pad.y
+   792		# CLUTCH (Nintendo juice) : rattrapage DE JUSTESSE au bord de la raquette → bonus + PERFECT +
+   793		# hit-stop. Récompense le skill (sauvetage in extremis), pas le jeu passif au centre.
+   794		if not isTwin and (abs(offX) > pad.eff_hw() * 0.78 or abs(offY) > pad.eff_hh() * 0.78):
+   795			var bonus := _gain(120)
+   796			score += bonus
+   797			_emit("perfect", 0.0, _sp(b), b.x, b.y, bonus)
+   798			_punch(0.05)
+   799		b.vx = clampf(offX * 6.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   800		b.vy = clampf(offY * 6.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   801		b.vz = minf(C.MAX_VZ, abs(b.vz) * C.SPEED_GAIN)
+   802		b.z = playerZ + 1
+   803		var aiming = abs(offX) > C.BALL_R * 0.5 or abs(offY) > C.BALL_R * 0.5
+   804		var g2 = _find_first(gates, func(g): return not g.get("cleared") and not g.get("bossWall") and g["z"] > playerZ)
+   805		var k := 0.9 if stage() <= 3 else (0.5 if stage() <= 8 else (0.2 if stage() <= 14 else 0.0))
+   806		if aiming and g2 != null and k > 0:
+   807			var dist: float = maxf(1.0, g2["z"] - b.z)
+   808			var needVx: float = ((g2["holeX"] - b.x) / dist) * b.vz
+   809			var needVy: float = ((g2["holeY"] - b.y) / dist) * b.vz
+   810			b.vx = clampf(b.vx * (1.0 - k) + needVx * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   811			b.vy = clampf(b.vy * (1.0 - k) + needVy * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   812	
+   813	func _lose_life() -> void:
+   814		if shieldOn:
+   815			shieldOn = false
+   816			_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+   817			_serve_ready()
+   818			return
+   819		combo = 0
+   820		_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+   821		if infiniteLives:
+   822			_serve_ready()
+   823			return
+   824		lives -= 1
+   825		if numPlayers == 2:
+   826			_snaps[active] = _capture()
+   827			var other := 1 if active == 0 else 0
+   828			if _snaps[other]["lives"] > 0:
+   829				active = other
+   830				_restore(_snaps[other])
+   831				combo = 0
+   832				comboTimer = 0.0
+   833				_acc = 0.0
+   834				_pendingLaunch = false
+   835				glueHoldT = 0.0
+   836				var b = Ball.new()
+   837				b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   838				balls = [b]
+   839				status = "ready"
+   840				return
+   841			if lives <= 0:
+   842				status = "gameover"
+   843				_emit("gameover")
+   844			else:
+   845				_serve_ready()
+   846		else:
+   847			if lives <= 0:
+   848				status = "gameover"
+   849				_emit("gameover")
+   850			else:
+   851				_serve_ready()
+
+exec
+/bin/zsh -lc 'nl -ba source/godot/core/paddle.gd' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Paddle.gd — port de src/core/paddle.ts. Raquette (carré transparent dans le plan x,y).
+     2	## Sa profondeur est portée par Game.playerZ.
+     3	class_name Paddle
+     4	extends RefCounted
+     5	
+     6	const C := preload("res://core/constants.gd")
+     7	
+     8	var x := 0.0
+     9	var y := 0.0
+    10	var halfW := C.PADDLE_W / 2.0
+    11	var halfH := C.PADDLE_H / 2.0
+    12	var levelScale := 1.0  # rétrécissement progressif (taille EFFECTIVE = halfW·levelScale)
+    13	
+    14	## Place la raquette depuis une cible normalisée [-1,1]. Portée du centre = ±(HALF-BALL_R).
+    15	func set_from_normalized(nx: float, ny: float) -> void:
+    16		var limX := C.HALF_W - C.BALL_R
+    17		var limY := C.HALF_H - C.BALL_R
+    18		x = clampf(nx * limX, -limX, limX)
+    19		y = clampf(ny * limY, -limY, limY)
+    20	
+    21	## Demi-tailles EFFECTIVES = base·levelScale, bornées à la section du tunnel.
+    22	func eff_hw() -> float:
+    23		return minf(C.HALF_W, halfW * levelScale)
+    24	
+    25	func eff_hh() -> float:
+    26		return minf(C.HALF_H, halfH * levelScale)
+    27	
+    28	## La raquette couvre-t-elle le point (bx,by) (+ rayon r) ?
+    29	func covers(bx: float, by: float, r: float) -> bool:
+    30		return abs(bx - x) <= eff_hw() + r and abs(by - y) <= eff_hh() + r
+
+codex
+Le cœur de la boucle est maintenant couvert. Je vais lire les constantes et la génération de niveaux, parce que plusieurs risques de collision et de déterminisme dépendent des formes exactes de `gate`, `obstacle`, `magnet` et des bornes de vitesse.
+exec
+/bin/zsh -lc 'nl -ba source/godot/core/constants.gd' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Constants.gd — port de src/core/constants.gd. Unités "monde" (x,y transverses, z profondeur).
+     2	## Monde transversal FIXE 360 ; HAUTEUR adaptative portrait(480)/paysage(260) via set_world_mode.
+     3	class_name C
+     4	extends RefCounted
+     5	
+     6	const HALF_W_PORTRAIT := 360
+     7	const HALF_H_PORTRAIT := 480
+     8	const HALF_H_WIDE := 260
+     9	static var HALF_W := HALF_W_PORTRAIT
+    10	static var HALF_H := HALF_H_PORTRAIT
+    11	
+    12	const FOCAL := 600.0
+    13	const STAGE_SPAN := 14400.0      # section/stage 3× plus longue (demande David)
+    14	const DRAW_DISTANCE := 3400.0
+    15	const PADDLE_W := 270.0          # raquette ÷2 (demande David)
+    16	const PADDLE_H := 210.0
+    17	const BALL_R := 26.0
+    18	const INITIAL_VZ := 1500.0
+    19	const MAX_VZ := 3400.0          # plafond ENCORE relevé (David « pas assez rapide ») — marge au retour de proximité
+    20	const MAX_SIDE_V := 720.0
+    21	const SPEED_GAIN := 1.0
+    22	## Retour de proximité (levier de vitesse fidèle à l'original) : rebond proche devant = retour boosté.
+    23	const PROX_REACT := 950.0
+    24	const PROX_RETURN := 0.55
+    25	const BASE_DRIFT := 0.0
+    26	const FORWARD_SPEED := 500.0     # relevé (David « on sent pas la vitesse »)
+    27	const FAST_FACTOR := 2.8
+    28	const GATE_MARGIN := 120.0
+    29	const BOSS_MARGIN := 380.0
+    30	const START_LIVES := 3
+    31	const STAGE_TIME := 60.0
+    32	const POINTS_VOLLEY := 50
+    33	const POINTS_POWERUP := 150
+    34	const POINTS_BRICK := 75
+    35	const TIME_BONUS := 100
+    36	const SEGMENT_LEN := 700.0
+    37	const FIXED_DT := 1.0 / 120.0
+    38	
+    39	## Palette synthwave 12 teintes (themeIndex = (stage-1) % 12).
+    40	const THEMES := [
+    41		Vector3i(255, 25, 140), Vector3i(0, 225, 255), Vector3i(160, 45, 255), Vector3i(255, 95, 70),
+    42		Vector3i(60, 55, 235), Vector3i(50, 255, 150), Vector3i(255, 185, 20), Vector3i(255, 30, 80),
+    43		Vector3i(150, 255, 40), Vector3i(30, 150, 255), Vector3i(255, 120, 20), Vector3i(0, 235, 200),
+    44	]
+    45	const ACCENTS := [
+    46		Vector3i(0, 240, 255), Vector3i(255, 45, 150), Vector3i(255, 90, 235), Vector3i(255, 215, 70),
+    47		Vector3i(130, 130, 255), Vector3i(190, 255, 120), Vector3i(150, 60, 255), Vector3i(40, 255, 220),
+    48		Vector3i(255, 40, 200), Vector3i(255, 150, 40), Vector3i(40, 220, 255), Vector3i(255, 70, 160),
+    49	]
+    50	
+    51	## Mode monde selon orientation + ratio écran (paysage : largeur suit le ratio, clamp 1.5..2.4).
+    52	static func set_world_mode(portrait: bool, screen_ratio := 1.6) -> void:
+    53		if portrait:
+    54			HALF_W = HALF_W_PORTRAIT
+    55			HALF_H = HALF_H_PORTRAIT
+    56		else:
+    57			HALF_H = HALF_H_WIDE
+    58			HALF_W = int(round(HALF_H_WIDE * clampf(screen_ratio, 1.5, 2.4)))
+    59	
+    60	## Budget de temps par stage (aplati : anti-idle au stage 1 + assez pour traverser un stage long).
+    61	static func stage_time_budget(stage: int) -> float:
+    62		if stage <= 1: return 140.0
+    63		if stage <= 3: return 135.0
+    64		if stage <= 8: return 130.0
+    65		return maxf(120.0, 135.0 - floor((stage - 8) / 4.0))
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/level.gd | sed -n '261,560p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   261					period = DOOR_PERIODS[int(rng.next() * DOOR_PERIODS.size())]; phase = rng.next() * PI * 2
+   262				elif kind == "iris":
+   263					axis = "x" if rng.next() < 0.5 else "y"
+   264					var sz: float = [0.9, 1.15, 1.45][int(rng.next() * 3)]
+   265					hw = maxf(holeW * sz, 250.0); hh = maxf(holeH * sz, 230.0)
+   266					hx = sgnX * limX * 0.25 * rng.next(); hy = sgnY * limY * 0.25 * rng.next()
+   267					period = DOOR_PERIODS[int(rng.next() * DOOR_PERIODS.size())]; phase = rng.next() * PI * 2
+   268				elif kind == "grow":
+   269					var sz: float = [0.95, 1.2, 1.5][int(rng.next() * 3)]
+   270					hw = maxf(holeW * sz, 210.0); hh = maxf(holeH * sz, 190.0)
+   271					hx = 0.0; hy = 0.0
+   272					period = DOOR_PERIODS[int(rng.next() * DOOR_PERIODS.size())]; phase = rng.next() * PI * 2
+   273				elif kind == "hole":
+   274					var hs: float = [0.8, 1.1, 1.5, 2.0][int(rng.next() * 4)]
+   275					hw = maxf(holeW * hs, 130.0); hh = maxf(holeH * hs, 130.0)
+   276			# MUR-BANNIÈRE « STAGE N » : 1er mur forcé en demi-mur ancré au bord HAUT (sans toucher la RNG).
+   277			if g == 0 and not tutorial:
+   278				kind = "edge"; axis = null; period = null; phase = null; amp = null
+   279				var BF := 0.42
+   280				hh = 2 * C.HALF_H * (1 - BF); hw = 2 * C.HALF_W; hy = C.HALF_H * BF; hx = 0.0
+   281			# Espacement varié : jitter DÉTERMINISTE (sinus de l'index), pas de RNG.
+   282			var slot: float = float(C.STAGE_SPAN) / (nGates + 1)
+   283			var jit: float = 0.0 if tutorial else slot * 0.3 * sin(g * 1.7 + s)
+   284			var holeShape: int = 0  # RECTANGULAIRE par défaut (David : tout ou rien) — seul le MORPH change tout
+   285			var label = ("STAGE %d" % (s + 1)) if g == 0 else null
+   286			gates.append(_gate({
+   287				"z": base + slot * (g + 1) + jit,
+   288				"holeX": hx, "holeY": hy, "holeW": hw, "holeH": hh,
+   289				"opaque": opaque, "kind": kind, "axis": axis, "period": period, "phase": phase, "amp": amp,
+   290				"holeShape": holeShape, "label": label,
+   291			}))
+   292	
+   293		# ANTI-COAST : ~1 mur sur 2 (hors bannière/boss) → ouverture décalée hors centre. Déterministe.
+   294		for i in range(gates.size()):
+   295			var w = gates[i]
+   296			if w.get("label") != null or w.get("bossWall") or i % 2 == 0:
+   297				continue
+   298			var BF := 0.58
+   299			var side := (i + s) % 4
+   300			w["kind"] = "edge"; w["axis"] = null; w["period"] = null; w["phase"] = null; w["amp"] = null; w["holeShape"] = 0
+   301			if side == 0:
+   302				w["holeW"] = 2 * C.HALF_W * (1 - BF); w["holeH"] = 2 * C.HALF_H; w["holeX"] = C.HALF_W * BF; w["holeY"] = 0.0
+   303			elif side == 1:
+   304				w["holeW"] = 2 * C.HALF_W * (1 - BF); w["holeH"] = 2 * C.HALF_H; w["holeX"] = -C.HALF_W * BF; w["holeY"] = 0.0
+   305			elif side == 2:
+   306				w["holeH"] = 2 * C.HALF_H * (1 - BF); w["holeW"] = 2 * C.HALF_W; w["holeY"] = C.HALF_H * BF; w["holeX"] = 0.0
+   307			else:
+   308				w["holeH"] = 2 * C.HALF_H * (1 - BF); w["holeW"] = 2 * C.HALF_W; w["holeY"] = -C.HALF_H * BF; w["holeX"] = 0.0
+   309	
+   310		# GRAPPES DE DENSITÉ (David « trop de couloirs vides, densifie !! ») : demi-murs (bord opposé)
+   311		# ~520 u après des murs intérieurs → enchaînements serrés. 2-3 grappes, tous les stages. Déterministe.
+   312		if not tutorial:
+   313			var interiors := []
+   314			for w in gates:
+   315				if w.get("label") == null and not w.get("bossWall") and w.get("brickWall") == null:
+   316					interiors.append(w)
+   317			var nClusters := 2 if easy else 3
+   318			for ci in range(min(nClusters, interiors.size())):
+   319				var anchor = interiors[(ci * 2) % interiors.size()]
+   320				var dside := (s + ci) % 4
+   321				var dEF := 0.5
+   322				var dhx := 0.0
+   323				var dhy := 0.0
+   324				var dhw := 2.0 * C.HALF_W
+   325				var dhh := 2.0 * C.HALF_H
+   326				if dside == 0:
+   327					dhw = 2 * C.HALF_W * (1 - dEF); dhx = C.HALF_W * dEF
+   328				elif dside == 1:
+   329					dhw = 2 * C.HALF_W * (1 - dEF); dhx = -C.HALF_W * dEF
+   330				elif dside == 2:
+   331					dhh = 2 * C.HALF_H * (1 - dEF); dhy = C.HALF_H * dEF
+   332				else:
+   333					dhh = 2 * C.HALF_H * (1 - dEF); dhy = -C.HALF_H * dEF
+   334				gates.append(_gate({"z": anchor["z"] + 520, "holeX": dhx, "holeY": dhy, "holeW": dhw, "holeH": dhh, "kind": "edge", "holeShape": 0}))
+   335	
+   336		# -- Obstacles : GROS blocs ancrés à un mur, espacés. Mobiles/électriques/pièges par paliers. --
+   337		var nObs := 0 if tutorial else int(min(14, 3 + s / 3))
+   338		var obstacles := []
+   339		var rspeed := func(): return [0.5, 1.0, 1.8, 3.0, 4.6][int(rng.next() * 5)]
+   340		var anchored := func(side, w, h, slide):
+   341			if side < 2:
+   342				var x = (-C.HALF_W + w / 2.0) if side == 0 else (C.HALF_W - w / 2.0)
+   343				var room = maxf(0.0, C.HALF_H - h / 2.0 - 8.0)
+   344				if slide:
+   345					return {"x": x, "y": 0.0, "axis": "y", "amp": room * (0.45 + 0.4 * rng.next())}
+   346				return {"x": x, "y": rand.call(-1, 1) * room, "axis": null, "amp": null}
+   347			else:
+   348				var y = (-C.HALF_H + h / 2.0) if side == 2 else (C.HALF_H - h / 2.0)
+   349				var room = maxf(0.0, C.HALF_W - w / 2.0 - 8.0)
+   350				if slide:
+   351					return {"x": 0.0, "y": y, "axis": "x", "amp": room * (0.45 + 0.4 * rng.next())}
+   352				return {"x": rand.call(-1, 1) * room, "y": y, "axis": null, "amp": null}
+   353	
+   354		for o in range(nObs):
+   355			var z: float = base + float(C.STAGE_SPAN) * ((o + 0.5) / (nObs + 1)) + rand.call(-100, 100)
+   356			var types := ["block", "block", "block"]
+   357			if has_f.call(F["bumper"]): types.append("bumper")
+   358			if has_f.call(F["guillo"]): types.append("guillotine")
+   359			if has_f.call(F["electric"]): types.append("electric")
+   360			var otype = types[int(rng.next() * types.size())]
+   361			if otype == "guillotine":
+   362				var vert := rng.next() < 0.5
+   363				if vert:
+   364					var _a := (C.HALF_W - 30) * (0.7 + 0.25 * rng.next())
+   365					var _s: float = 1.6 + rspeed.call() * 0.6
+   366					var _p := rng.next() * PI * 2
+   367					obstacles.append(_obs({"z": z, "w": 46.0, "h": 2 * C.HALF_H, "kind": "guillotine", "axis": "x", "amp": _a, "speed": _s, "phase": _p}))
+   368				else:
+   369					var _a := (C.HALF_H - 30) * (0.7 + 0.25 * rng.next())
+   370					var _s: float = 1.6 + rspeed.call() * 0.6
+   371					var _p := rng.next() * PI * 2
+   372					obstacles.append(_obs({"z": z, "w": 2 * C.HALF_W, "h": 46.0, "kind": "guillotine", "axis": "y", "amp": _a, "speed": _s, "phase": _p}))
+   373			elif otype == "electric":
+   374				var _bs := 1.8 + rng.next() * 1.4
+   375				var _a := (C.HALF_H - 70) * (0.55 + 0.2 * rng.next())
+   376				var _s := 0.6 + rng.next() * 1.4
+   377				var _p := rng.next() * PI * 2
+   378				obstacles.append(_obs({"z": z, "w": 2 * C.HALF_W, "h": 56.0, "blinkSpeed": _bs, "electric": true, "axis": "y", "amp": _a, "speed": _s, "phase": _p}))
+   379			elif otype == "bumper":
+   380				var side := int(rng.next() * 4)
+   381				var d := 160 + rng.next() * 110
+   382				var slide := rng.next() < 0.6
+   383				var a = anchored.call(side, d, d, slide)
+   384				var _spd = rspeed.call() if a.get("axis") != null else null
+   385				var _p := rng.next() * PI * 2
+   386				obstacles.append(_obs({"z": z, "x": a["x"], "y": a["y"], "w": d, "h": d, "kind": "bumper", "axis": a["axis"], "amp": a["amp"], "speed": _spd, "phase": _p}))
+   387			else:
+   388				var side := int(rng.next() * 4)
+   389				var w := 210 + rng.next() * 190
+   390				var h := 210 + rng.next() * 190
+   391				var slide := false
+   392				if stage >= 4:
+   393					slide = rng.next() < 0.45
+   394				var a = anchored.call(side, w, h, slide)
+   395				var breakable := rng.next() < 0.55
+   396				var _spd = rspeed.call() if a.get("axis") != null else null
+   397				var _p := rng.next() * PI * 2
+   398				var _drops = null
+   399				if breakable:
+   400					if rng.next() < 0.22:
+   401						_drops = GOOD_DROPS[int(rng.next() * GOOD_DROPS.size())]
+   402				obstacles.append(_obs({"z": z, "x": a["x"], "y": a["y"], "w": w, "h": h, "axis": a["axis"], "amp": a["amp"],
+   403					"speed": _spd, "phase": _p, "hp": (3 if breakable else null), "kind": ("brick" if breakable else null),
+   404					"oshape": 0, "drops": _drops}))
+   405	
+   406		# Dégage l'approche de chaque mur : retire les obstacles trop proches en z (déterministe).
+   407		for i in range(obstacles.size() - 1, -1, -1):
+   408			var oz = obstacles[i]["z"]
+   409			var near := false
+   410			for gt in gates:
+   411				if gt.get("bossWall"):
+   412					continue
+   413				if abs(gt["z"] - oz) < 230:
+   414					near = true
+   415					break
+   416			if near:
+   417				obstacles.remove_at(i)
+   418	
+   419		# -- Stage-défi tous les 4 : gauntlet / breaker / boss-bloc --
+   420		if is_challenge_stage(s) and not is_boss_stage(s):
+   421			var arch := (s / 4) % 3
+   422			var cz := base + float(C.STAGE_SPAN) * 0.5
+   423			if arch == 0:
+   424				var gh := clampf((s - 3) / 16.0, 0.0, 1.0)
+   425				var spacing := 460 - gh * 160
+   426				var gEcc := 0.45 + gh * 0.35
+   427				for k in range(3):
+   428					gates.append(_gate({
+   429						"z": cz - spacing + k * spacing,
+   430						"holeX": (1 if k % 2 else -1) * limX * gEcc,
+   431						"holeY": (-1 if k % 2 else 1) * limY * (gEcc * 0.7),
+   432						"holeW": holeW, "holeH": holeH,
+   433					}))
+   434			elif arch == 1:
+   435				# BREAKER : VRAI MUR DE BRIQUES forçant (gate bloquant derrière, ~45 % à casser).
+   436				_add_brick_wall(obstacles, gates, cz, 7, 4, int(round(cz)), 1 + (1 if s > 40 else 0), rng)
+   437			else:
+   438				obstacles.append(_obs({"z": cz, "x": 0.0, "y": 0.0, "w": 360.0, "h": 300.0,
+   439					"axis": "x", "amp": 170.0, "speed": 1.1, "phase": 0.0, "hp": 6 + s / 8}))
+   440	
+   441		# -- SALLE DE BOSS tous les 10 niveaux (MASTER tous les 100). Aucune RNG ici. --
+   442		var bossHelp = null
+   443		if is_boss_stage(s):
+   444			var master := (s + 1) % 100 == 0
+   445			var bossNum := (s + 1) / 10
+   446			var btype := 6 if master else ((((bossNum - 1) % 6) + 6) % 6)
+   447			obstacles.resize(min(obstacles.size(), 1))
+   448			var sz := 1.45 if master else 1.0
+   449			var bhp := 10 if master else 6
+   450			obstacles.append(_obs({
+   451				"z": base + float(C.STAGE_SPAN) * 0.6, "x": 0.0, "y": 0.0, "w": 320 * sz, "h": 250 * sz,
+   452				"axis": "x", "amp": 24 + bossNum, "speed": 0.5 + bossNum * 0.01, "phase": 0.0,
+   453				"hp": bhp, "hp0": bhp, "boss": btype,
+   454			}))
+   455			gates.append(_gate({"z": base + float(C.STAGE_SPAN) * 0.6 + 90, "holeX": 0.0, "holeY": 0.0,
+   456				"holeW": 2.0, "holeH": 2.0, "opaque": true, "bossWall": true}))
+   457			var BOSS_HELP := ["multi", "multi", "twin", "bigger", "multi", "glue"]
+   458			bossHelp = {"z": base + float(C.STAGE_SPAN) * 0.5, "x": 0.0, "y": 0.0, "kind": BOSS_HELP[bossNum % BOSS_HELP.size()], "taken": false}
+   459	
+   460		# Tri par z STABLE (V8 sort est stable ; on reproduit avec un tiebreak sur l'index d'origine).
+   461		var order := []
+   462		for i in range(gates.size()):
+   463			order.append(i)
+   464		order.sort_custom(func(i, j):
+   465			if gates[i]["z"] == gates[j]["z"]:
+   466				return i < j
+   467			return gates[i]["z"] < gates[j]["z"])
+   468		var sorted_gates := []
+   469		for i in order:
+   470			sorted_gates.append(gates[i])
+   471		gates = sorted_gates
+   472	
+   473		# -- Bonus --
+   474		var nPow := 1 + (1 if s % 3 == 0 else 0)
+   475		var powerups := []
+   476		if bossHelp != null:
+   477			powerups.append(_pow(bossHelp))
+   478		for p in range(nPow):
+   479			var _z := base + float(C.STAGE_SPAN) * (0.3 + 0.5 * rng.next())
+   480			var _x: float = rand.call(-1, 1) * 180
+   481			var _y: float = rand.call(-1, 1) * 150
+   482			var _k = POWER_KINDS[int(rng.next() * POWER_KINDS.size())]
+   483			powerups.append(_pow({"z": _z, "x": _x, "y": _y, "kind": _k, "taken": false}))
+   484	
+   485		# -- AIMANTS (stage >= 60) : bobines sur les bords qui dévient la bille. --
+   486		var magnets := []
+   487		if has_f.call(F["magnet"]) and not tutorial:
+   488			var nMag := 0
+   489			if rng.next() < 0.45:
+   490				nMag = 0
+   491			elif rng.next() < 0.82:
+   492				nMag = 1
+   493			else:
+   494				nMag = 2
+   495			for m in range(nMag):
+   496				var _z := base + float(C.STAGE_SPAN) * (0.18 + 0.64 * rng.next())
+   497				var _zr := 280 + rng.next() * 240
+   498				var _side := int(rng.next() * 4)
+   499				var _str := 520 + rng.next() * 620
+   500				magnets.append({"z": _z, "zr": _zr, "side": _side, "strength": _str})
+   501	
+   502		# -- NIVEAU MORPH (tous les 20) : impose UNE forme à tous les trous/obstacles (visuel, pas de RNG). --
+   503		var morph := morph_shape_of(stage)
+   504		if morph >= 0:
+   505			for g in gates:
+   506				if not g.get("bossWall") and g.get("brickWall") == null:
+   507					g["holeShape"] = morph
+   508			for o in obstacles:
+   509				if o.get("boss") == null:
+   510					o["oshape"] = morph
+   511	
+   512		# -- PASSAGE THÉMÉ (tous les 5, hors boss/morph) : injecte l'obstacle signature. r() ordre exact. --
+   513		var pt = passage_theme_of(stage)
+   514		if pt != null:
+   515			var cz := base + float(C.STAGE_SPAN) * 0.5
+   516			if pt == "disco":
+   517				_add_brick_wall(obstacles, gates, cz, 6, 3, int(round(cz)), 1, rng)
+   518			elif pt == "casino":
+   519				for k in range(4):
+   520					var d := 170 + rng.next() * 80
+   521					var pside := int(rng.next() * 4)
+   522					var pslide := rng.next() < 0.5
+   523					var a = anchored.call(pside, d, d, pslide)
+   524					var _spd = rspeed.call() if a.get("axis") != null else null
+   525					var _p := rng.next() * PI * 2
+   526					obstacles.append(_obs({"z": base + float(C.STAGE_SPAN) * (0.3 + 0.12 * k), "x": a["x"], "y": a["y"], "w": d, "h": d, "kind": "bumper", "axis": a["axis"], "amp": a["amp"], "speed": _spd, "phase": _p}))
+   527			elif pt == "inferno":
+   528				for k in range(2):
+   529					var pvert := rng.next() < 0.5
+   530					var pz := base + float(C.STAGE_SPAN) * (0.35 + 0.3 * k)
+   531					if pvert:
+   532						var _a := (C.HALF_W - 30) * 0.8
+   533						var _s: float = 1.6 + rspeed.call() * 0.6
+   534						var _ph := rng.next() * PI * 2
+   535						obstacles.append(_obs({"z": pz, "w": 46.0, "h": 2 * C.HALF_H, "kind": "guillotine", "axis": "x", "amp": _a, "speed": _s, "phase": _ph}))
+   536					else:
+   537						var _a := (C.HALF_H - 30) * 0.8
+   538						var _s: float = 1.6 + rspeed.call() * 0.6
+   539						var _ph := rng.next() * PI * 2
+   540						obstacles.append(_obs({"z": pz, "w": 2 * C.HALF_W, "h": 46.0, "kind": "guillotine", "axis": "y", "amp": _a, "speed": _s, "phase": _ph}))
+   541			elif pt == "storm":
+   542				for k in range(2):
+   543					var _bs := 1.8 + rng.next() * 1.4
+   544					var _a := (C.HALF_H - 70) * 0.6
+   545					var _s := 0.6 + rng.next() * 1.4
+   546					var _ph := rng.next() * PI * 2
+   547					obstacles.append(_obs({"z": base + float(C.STAGE_SPAN) * (0.35 + 0.3 * k), "w": 2 * C.HALF_W, "h": 56.0, "blinkSpeed": _bs, "electric": true, "axis": "y", "amp": _a, "speed": _s, "phase": _ph}))
+   548			elif pt == "void":
+   549				for k in range(2):
+   550					var _z := base + float(C.STAGE_SPAN) * (0.3 + 0.4 * k)
+   551					var _zr := 300 + rng.next() * 200
+   552					var _side := int(rng.next() * 4)
+   553					var _str := 600 + rng.next() * 500
+   554					magnets.append({"z": _z, "zr": _zr, "side": _side, "strength": _str})
+   555			# "ice" : pas d'obstacle signature.
+   556	
+   557		return {"gates": gates, "obstacles": obstacles, "powerups": powerups, "magnets": magnets}
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/level.gd | sed -n '1,260p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Level.gd — PORT de src/core/level.ts. Génération DÉTERMINISTE des stages.
+     2	## Règle d'or du port : chaque appel `r()` du TS = un `rng.next()` ici, MÊME ORDRE, et chaque
+     3	## court-circuit JS (`&&`, ternaires conditionnels) est répliqué — sinon la RNG se décale et tous
+     4	## les niveaux divergent. Vérifié bit-pour-bit contre le TS par tests/test_level.gd (level_ref.json).
+     5	##
+     6	## Les éléments (gate/obstacle/powerup/magnet) sont des Dictionary : un champ "undefined" du TS est
+     7	## représenté par la valeur `null` (équivaut à une clé absente côté JSON.stringify).
+     8	class_name Level
+     9	extends RefCounted
+    10	
+    11	const RNG := preload("res://core/rng.gd")
+    12	const C := preload("res://core/constants.gd")
+    13	
+    14	## Vitesses de PORTES (period en s) — du lent au super rapide (DOOR_PERIODS du TS).
+    15	const DOOR_PERIODS := [4.2, 3.0, 2.1, 1.4, 0.95]
+    16	## Flottants tirés au sort dans le tunnel (POWER_KINDS du TS : bonus + 2 malus).
+    17	const POWER_KINDS := ["life", "bigger", "twin", "pierce", "shield", "x2", "fast", "fog"]
+    18	## Bonus qu'une brique DORÉE peut lâcher (GOOD_DROPS du TS : que du bénéfique).
+    19	const GOOD_DROPS := ["life", "bigger", "glue", "slow", "multi", "twin", "pierce", "shield", "x2"]
+    20	## Thèmes de passage (PASSAGE_THEMES du TS).
+    21	const PASSAGE_THEMES := ["disco", "ice", "casino", "inferno", "storm", "void"]
+    22	
+    23	# ---------------------------------------------------------------------------
+    24	# Helpers déterministes (sans RNG)
+    25	# ---------------------------------------------------------------------------
+    26	
+    27	## Salle de boss tous les 10 niveaux ; MASTER tous les 100.
+    28	static func is_boss_stage(s: int) -> bool:
+    29		return (s + 1) % 10 == 0
+    30	
+    31	## Stage-défi tous les 4 (gauntlet/breaker/boss-bloc).
+    32	static func is_challenge_stage(s: int) -> bool:
+    33		return s % 4 == 3
+    34	
+    35	## NIVEAU MORPH (tous les 20) : index de forme imposé (1=rond 2=losange 3=triangle 5=hexa) ou -1.
+    36	## `stage` 1-based. Port de morphShapeOf.
+    37	static func morph_shape_of(stage: int) -> int:
+    38		if stage <= 0 or stage % 20 != 0:
+    39			return -1
+    40		return [1, 2, 3, 5][(stage / 20 - 1) % 4]
+    41	
+    42	## PASSAGE THÉMÉ (tous les 5, hors boss/morph) : thème ou null. `stage` 1-based. Port de passageThemeOf.
+    43	static func passage_theme_of(stage: int):
+    44		if stage <= 0 or stage % 5 != 0 or stage % 10 == 0 or stage % 20 == 0:
+    45			return null
+    46		# Stages qualifiants = 5,15,25,… (≡5 mod 10) → ordinal=(stage-5)/10 incrémente de 1 à chaque
+    47		# passage → TOUS les thèmes défilent (fix codex : floor(stage/5) ne tombait que sur des index
+    48		# pairs → ice/inferno/void inatteignables). Rotation : disco,ice,casino,inferno,storm,void.
+    49		return PASSAGE_THEMES[((stage - 5) / 10) % PASSAGE_THEMES.size()]
+    50	
+    51	## Construit un MUR DE BRIQUES forçant (grille + gate bloquant derrière). Port de addBrickWall.
+    52	## CONSOMME r() par brique : 1 appel pour le test 0.18, +1 pour l'index si lâché (court-circuit `and`).
+    53	static func _add_brick_wall(obstacles: Array, gates: Array, cz: float, cols: int, rows: int, gid: int, hpEach: int, rng, drops := true) -> void:
+    54		var bw := (2.0 * C.HALF_W * 0.92) / cols
+    55		var bh := (2.0 * C.HALF_H * 0.9) / rows
+    56		for cx in range(cols):
+    57			for cy in range(rows):
+    58				var _dr = null
+    59				if drops and rng.next() < 0.18:
+    60					_dr = GOOD_DROPS[int(rng.next() * GOOD_DROPS.size())]
+    61				obstacles.append(_obs({
+    62					"z": cz, "x": (cx - (cols - 1) / 2.0) * bw, "y": (cy - (rows - 1) / 2.0) * bh,
+    63					"w": bw - 8.0, "h": bh - 8.0, "hp": hpEach, "kind": "brick", "oshape": 0,
+    64					"wallGroup": gid, "drops": _dr,
+    65				}))
+    66		gates.append(_gate({
+    67			"z": cz + 100, "holeX": 0.0, "holeY": 0.0, "holeW": 2.0, "holeH": 2.0, "opaque": true,
+    68			"brickWall": gid, "brickTotal": cols * rows,
+    69		}))
+    70	
+    71	## Matériau (0-4) déterministe d'un mur d'après son z (bruit de rebond). Port de matOf.
+    72	## NB: en JS `* 2654435761 >>> 0` reste exact tant que le produit < 2^53 (vrai pour tout z sensé).
+    73	static func mat_of(z: float) -> int:
+    74		var p := (int(abs(round(z))) >> 6) * 2654435761
+    75		return (p & 0xFFFFFFFF) % 5
+    76	
+    77	## Ouverture EFFECTIVE (centre + demi-tailles) au temps t : anime iris/slide/grow. Port de gateGap.
+    78	static func gate_gap(g: Dictionary, t: float) -> Dictionary:
+    79		var x: float = g["holeX"]
+    80		var y: float = g["holeY"]
+    81		var hw: float = g["holeW"] / 2.0
+    82		var hh: float = g["holeH"] / 2.0
+    83		var kind = g.get("kind")
+    84		var axis = g.get("axis")
+    85		var period: float = g["period"] if g.get("period") != null else 0.0
+    86		var phase: float = g["phase"] if g.get("phase") != null else 0.0
+    87		var amp: float = g["amp"] if g.get("amp") != null else 0.0
+    88		if kind == "iris":
+    89			var u := 0.5 + 0.5 * sin((2.0 * PI / (period if period != 0.0 else 2.6)) * t + phase)
+    90			var f := 0.48 + 0.52 * u
+    91			if axis == "y": hh *= f
+    92			else: hw *= f
+    93		elif kind == "slide":
+    94			var o := amp * sin((2.0 * PI / (period if period != 0.0 else 3.0)) * t + phase)
+    95			if axis == "y": y += o
+    96			else: x += o
+    97		elif kind == "grow":
+    98			var u := 0.5 + 0.5 * sin((2.0 * PI / (period if period != 0.0 else 3.2)) * t + phase)
+    99			hw *= 1.0 - 0.5 * u
+   100			hh *= 1.0 - 0.5 * u
+   101		# FIDÉLITÉ : l'original n'a PAS de mur-fenêtre (trou central encadré de 4 côtés). Si l'ouverture
+   102		# flotte (ne touche aucun bord), on l'étend au bord le plus proche → mur partiel collé à un bord.
+   103		var HW: float = C.HALF_W
+   104		var HH: float = C.HALF_H
+   105		var gl: float = (x - hw) + HW
+   106		var gr: float = HW - (x + hw)
+   107		var gt: float = (y - hh) + HH
+   108		var gb: float = HH - (y + hh)
+   109		# (on NE touche PAS aux fenêtres dynamiques iris/slide/grow — variables/mobiles = voulues par David)
+   110		var dynamic_win: bool = kind == "iris" or kind == "slide" or kind == "grow"
+   111		if not dynamic_win and gl > 2.0 and gr > 2.0 and gt > 2.0 and gb > 2.0:
+   112			var mn: float = minf(minf(gl, gr), minf(gt, gb))
+   113			if mn == gl:
+   114				var r0: float = x + hw; x = (-HW + r0) * 0.5; hw = (r0 + HW) * 0.5
+   115			elif mn == gr:
+   116				var l0: float = x - hw; x = (l0 + HW) * 0.5; hw = (HW - l0) * 0.5
+   117			elif mn == gt:
+   118				var b0: float = y + hh; y = (-HH + b0) * 0.5; hh = (b0 + HH) * 0.5
+   119			else:
+   120				var t0: float = y - hh; y = (t0 + HH) * 0.5; hh = (HH - t0) * 0.5
+   121		return {"x": x, "y": y, "hw": hw, "hh": hh}
+   122	
+   123	## Centre d'un obstacle mobile au temps t. Port de obstacleCenter.
+   124	static func obstacle_center(o: Dictionary, t: float) -> Dictionary:
+   125		if o.get("axis") == null or o.get("amp") == null or o.get("speed") == null:
+   126			return {"x": o["x"], "y": o["y"]}
+   127		var off: float = o["amp"] * sin(o["speed"] * t + (o["phase"] if o.get("phase") != null else 0.0))
+   128		if o["axis"] == "x":
+   129			return {"x": o["x"] + off, "y": o["y"]}
+   130		return {"x": o["x"], "y": o["y"] + off}
+   131	
+   132	## Obstacle clignotant actif ? Port de obstacleActive.
+   133	static func obstacle_active(o: Dictionary, t: float) -> bool:
+   134		if o.get("blinkSpeed") == null:
+   135			return true
+   136		return sin(o["blinkSpeed"] * t) > 0.0
+   137	
+   138	## Ambiance lumineuse d'une section (déterministe par seed). Port de stageLight.
+   139	static func stage_light(s: int, seed: int) -> String:
+   140		var h := ((seed ^ RNG.imul(s + 1, 2246822519)) & 0xFFFFFFFF) % 100
+   141		if s >= 4 and h >= 88: return "disco"
+   142		if s >= 6 and h < 12: return "strobe"
+   143		if h < 28: return "dark"
+   144		if h < 42: return "pulse"
+   145		return "normal"
+   146	
+   147	# ---------------------------------------------------------------------------
+   148	# Normaliseurs : remplissent tous les champs (null/false par défaut) → fingerprint stable
+   149	# ---------------------------------------------------------------------------
+   150	
+   151	static func _gate(p: Dictionary) -> Dictionary:
+   152		var d := {"z": 0.0, "holeX": 0.0, "holeY": 0.0, "holeW": 0.0, "holeH": 0.0,
+   153			"opaque": false, "bossWall": false, "kind": null, "axis": null,
+   154			"period": null, "phase": null, "amp": null, "holeShape": null, "label": null, "mat": null}
+   155		for k in p: d[k] = p[k]
+   156		return d
+   157	
+   158	static func _obs(p: Dictionary) -> Dictionary:
+   159		var d := {"z": 0.0, "x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0, "axis": null, "amp": null,
+   160			"speed": null, "phase": null, "blinkSpeed": null, "electric": false, "track": false,
+   161			"hp": null, "broken": false, "kind": null, "oshape": null, "drops": null, "boss": null, "hp0": null}
+   162		for k in p: d[k] = p[k]
+   163		return d
+   164	
+   165	static func _pow(p: Dictionary) -> Dictionary:
+   166		var d := {"z": 0.0, "x": 0.0, "y": 0.0, "kind": null, "taken": false}
+   167		for k in p: d[k] = p[k]
+   168		return d
+   169	
+   170	# ---------------------------------------------------------------------------
+   171	# Génération d'une SECTION (stage) — port 1:1 de genChunk(s, seed)
+   172	# ---------------------------------------------------------------------------
+   173	
+   174	static func gen_chunk(s: int, seed: int = 0) -> Dictionary:
+   175		var rng: RNG = RNG.new((RNG.imul(s + 1, 1013904223) ^ seed) & 0xFFFFFFFF)
+   176		var rand := func(a, b): return a + rng.next() * (b - a)
+   177		var base := s * C.STAGE_SPAN
+   178	
+   179		var tutorial := s == 0
+   180		var easy := s <= 2
+   181		var ramp := clampf((s - 3) / 5.0, 0.0, 1.0)
+   182		var stage := s + 1
+   183		var F := {"slide": 3, "iris": 5, "grow": 8, "bumper": 30, "hole": 40, "guillo": 50, "magnet": 60, "electric": 70}
+   184		var has_f := func(at): return stage >= at
+   185	
+   186		var nGates := 3 if tutorial else (7 if easy else int(min(16, 8 + s / 3)))
+   187		var holeW := 500.0 if tutorial else (360.0 if easy else maxf(224.0, round(330.0 - ramp * 90.0 - max(0, s - 8) * 1.4)))
+   188		var holeH := 360.0 if tutorial else (280.0 if easy else maxf(188.0, round(270.0 - ramp * 70.0 - max(0, s - 8) * 1.2)))
+   189		var eccX := 0.25 + ramp * 0.35
+   190		var eccY := 0.24 + ramp * 0.31
+   191		var limX := C.HALF_W - holeW / 2.0 - 8.0
+   192		var limY := C.HALF_H - holeH / 2.0 - 8.0
+   193		var gates := []
+   194		var sgnX := 1 if rng.next() < 0.5 else -1
+   195		var sgnY := 1 if rng.next() < 0.5 else -1
+   196	
+   197		for g in range(nGates):
+   198			sgnX = -sgnX
+   199			sgnY = -sgnY
+   200			var hx: float
+   201			var hy: float
+   202			if tutorial:
+   203				hx = -30.0 + rng.next() * 60.0
+   204				hy = -30.0 + rng.next() * 60.0
+   205			elif easy:
+   206				hx = sgnX * limX * (0.12 + 0.18 * rng.next())
+   207				hy = sgnY * limY * (0.12 + 0.18 * rng.next())
+   208			else:
+   209				hx = sgnX * limX * (eccX * (0.5 + 0.5 * rng.next()))
+   210				hy = sgnY * limY * (eccY * (0.5 + 0.5 * rng.next()))
+   211			var hw := holeW
+   212			var hh := holeH
+   213			var kind = "hole"
+   214			var axis = null
+   215			var period = null
+   216			var phase = null
+   217			var amp = null
+   218			var opaque := false
+   219			if not tutorial and not easy:
+   220				opaque = rng.next() < 0.4
+   221			if not tutorial and not easy:
+   222				var bag := ["edge", "edge", "edge", "corner", "corner"]
+   223				if has_f.call(F["slide"]):
+   224					bag.append("slide"); bag.append("slide")
+   225				if has_f.call(F["iris"]):
+   226					bag.append("iris"); bag.append("iris")
+   227				if has_f.call(F["grow"]):
+   228					bag.append("grow")
+   229				if has_f.call(F["hole"]):
+   230					bag.append("hole")
+   231				kind = bag[int(rng.next() * bag.size())]
+   232				if kind == "edge":
+   233					# CONSOMME r() DANS LE MÊME ORDRE QUE LE TS : side d'abord, puis EF.
+   234					var side := int(rng.next() * 4)
+   235					var horiz := side < 2
+   236					var FRACS := [0.125, 0.25, 0.333, 0.5] if horiz else [0.125, 0.25, 0.333, 0.5, 0.75]
+   237					var maxFrac := 0.5 if easy else (0.5 if stage < 12 else (0.5 if horiz else 0.75))
+   238					var allowed := []
+   239					for fr in FRACS:
+   240						if fr <= maxFrac:
+   241							allowed.append(fr)
+   242					var EF: float = allowed[int(rng.next() * allowed.size())]
+   243					if side == 0:
+   244						hw = 2 * C.HALF_W * (1 - EF); hh = 2 * C.HALF_H; hx = C.HALF_W * EF; hy = 0.0
+   245					elif side == 1:
+   246						hw = 2 * C.HALF_W * (1 - EF); hh = 2 * C.HALF_H; hx = -C.HALF_W * EF; hy = 0.0
+   247					elif side == 2:
+   248						hh = 2 * C.HALF_H * (1 - EF); hw = 2 * C.HALF_W; hy = C.HALF_H * EF; hx = 0.0
+   249					else:
+   250						hh = 2 * C.HALF_H * (1 - EF); hw = 2 * C.HALF_W; hy = -C.HALF_H * EF; hx = 0.0
+   251				elif kind == "corner":
+   252					hw = C.HALF_W; hh = C.HALF_H
+   253					hx = sgnX * C.HALF_W / 2.0; hy = sgnY * C.HALF_H / 2.0
+   254				elif kind == "slide":
+   255					axis = "x" if rng.next() < 0.5 else "y"
+   256					var sz: float = [0.85, 1.1, 1.45][int(rng.next() * 3)]
+   257					hw = maxf(holeW * sz, 190.0); hh = maxf(holeH * sz, 170.0)
+   258					hx = 0.0; hy = 0.0
+   259					var room := (C.HALF_W - hw / 2.0 if axis == "x" else C.HALF_H - hh / 2.0) - 6.0
+   260					amp = maxf(0.0, room) * (0.55 + 0.35 * rng.next())
+
+exec
+/bin/zsh -lc "nl -ba source/godot/tests/test_game.gd | sed -n '1,260p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Test HEADLESS structurel du cœur de simulation (ball/paddle/game/demo_bot).
+     2	## Pas de bit-exact sur longue durée (sin/cos/hypot divergent légèrement entre runtimes → chaos des
+     3	## rebonds) : on vérifie des PROPRIÉTÉS, comme les garde-fous TS.
+     4	##   A) bot-progress : l'IA partagée traverse ≥ 8 stages, balles TOUJOURS bornées, pas de crash.
+     5	##   B) no-coast     : un joueur PASSIF (raquette centrée, lance tout droit) fait game-over ≤ stage 7.
+     6	## Lancer : ~/bin/godot --headless --path . --script res://tests/test_game.gd
+     7	extends SceneTree
+     8	
+     9	const Game := preload("res://core/game.gd")
+    10	const DemoBot := preload("res://core/demo_bot.gd")
+    11	const InputState := preload("res://core/input_state.gd")
+    12	const C := preload("res://core/constants.gd")
+    13	
+    14	var _ok := true
+    15	
+    16	func _fail(msg: String) -> void:
+    17		_ok = false
+    18		printerr("  ❌ " + msg)
+    19	
+    20	## Vérifie qu'aucune balle libre n'a quitté la section du tunnel (escape-probe).
+    21	func _check_bounds(g: Game, ctx: String) -> bool:
+    22		var lim_x := C.HALF_W + C.BALL_R + 2.0
+    23		var lim_y := C.HALF_H + C.BALL_R + 2.0
+    24		for b in g.balls:
+    25			if abs(b.x) > lim_x or abs(b.y) > lim_y:
+    26				_fail("%s : balle hors-bornes x=%.1f y=%.1f (lim %.0f/%.0f)" % [ctx, b.x, b.y, lim_x, lim_y])
+    27				return false
+    28		if g.balls.size() > 8:
+    29			_fail("%s : trop de balles (%d)" % [ctx, g.balls.size()])
+    30			return false
+    31		return true
+    32	
+    33	# ---------- A) bot-progress ----------
+    34	func _bot_progress(seed_text: String, target: int) -> void:
+    35		var g := Game.new()
+    36		g.set_seed(seed_text)
+    37		g.infiniteLives = true        # bot-to-100 : on prouve la NAVIGATION, pas la survie
+    38		g.start_game(1, 0.0)
+    39		var inp := InputState.new()
+    40		var max_steps := 200000
+    41		var reached := 1
+    42		for i in range(max_steps):
+    43			DemoBot.demo_input(g, inp)
+    44			g.step(C.FIXED_DT, inp)
+    45			if not _check_bounds(g, "bot[%s]@step%d" % [seed_text, i]):
+    46				return
+    47			reached = g.stage()
+    48			if reached >= target:
+    49				break
+    50		if reached < target:
+    51			_fail("bot[%s] bloqué au stage %d (cible %d) — l'IA n'avance pas" % [seed_text, reached, target])
+    52		else:
+    53			print("  ✓ bot[%s] atteint le stage %d (score %d, %d balle(s))" % [seed_text, reached, g.score, g.balls.size()])
+    54	
+    55	# ---------- B) no-coast ----------
+    56	func _no_coast(seed_text: String) -> void:
+    57		var g := Game.new()
+    58		g.set_seed(seed_text)
+    59		g.infiniteLives = false
+    60		g.start_game(1, 0.0)
+    61		var inp := InputState.new()
+    62		var max_steps := 200000
+    63		var coasted := false
+    64		for i in range(max_steps):
+    65			# joueur PASSIF : raquette centrée, pousse tout droit, relance dès que prêt.
+    66			inp.paddleX = 0.0
+    67			inp.paddleY = 0.0
+    68			inp.throttle = 1.0
+    69			inp.launch = g.status == "ready"
+    70			g.step(C.FIXED_DT, inp)
+    71			if g.status == "gameover":
+    72				break
+    73			if g.stage() > 7 and g.lives > 0 and g.status == "playing":
+    74				coasted = true
+    75				break
+    76		if coasted:
+    77			_fail("no-coast[%s] : joueur passif a COASTÉ au-delà du stage 7 (stage %d, %d vies)" % [seed_text, g.stage(), g.lives])
+    78		elif g.status != "gameover":
+    79			_fail("no-coast[%s] : ni game-over ni coast en %d steps (stage %d) — état indéterminé" % [seed_text, max_steps, g.stage()])
+    80		else:
+    81			print("  ✓ no-coast[%s] : game-over au stage %d (≤ 7) — il FAUT viser" % [seed_text, g.stage()])
+    82	
+    83	func _initialize() -> void:
+    84		print("A) bot-progress (navigation IA + bornage) :")
+    85		_bot_progress("RICOCHEY", 8)
+    86		_bot_progress("AMIGA1985", 8)
+    87		print("B) no-coast (anti-farm) :")
+    88		_no_coast("RICOCHEY")
+    89		if _ok:
+    90			print("✅ GAME GODOT OK (bot-progress + no-coast)")
+    91		else:
+    92			printerr("❌ GAME GUARDRAILS FAIL")
+    93		quit(0 if _ok else 1)
+
+exec
+/bin/zsh -lc 'nl -ba source/godot/core/input_state.gd' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## InputState — port de src/core/input.ts. Contrat d'entrée : la sim ne connaît ni souris ni tactile.
+     2	## Les adaptateurs plateforme remplissent cette structure ; le core lit puis remet à false les fronts.
+     3	class_name InputState
+     4	extends RefCounted
+     5	
+     6	var paddleX := 0.0
+     7	var paddleY := 0.0
+     8	var advance := false       # marche avant maintenue
+     9	var advanceFast := false   # marche rapide
+    10	var throttle := 0.0        # variateur analogique : 0=arrêt, 1=normal, ~2=boost
+    11	var launch := false        # front montant : lancer la balle
+    12	var restart := false       # front montant : rejouer
+    13	var muteToggle := false    # front montant : mute
+    14	var pauseToggle := false   # front montant : pause
+    15	var quit := false          # front montant : abandon
+    16	var menuStart := 0         # titre : 0=rien, 1=1 joueur, 2=2 joueurs
+
+codex
+Pour les couplages cachés, je vérifie maintenant les usages externes de ces champs côté rendu/tests. Cela permet de distinguer les bugs internes des comportements déjà assumés par `main.gd` ou les garde-fous.
+exec
+/bin/zsh -lc "find source -name 'game.ts' -o -name 'ball.ts' -o -name 'paddle.ts'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+exec
+/bin/zsh -lc "grep -R \"hitStopT\\|events\\|balls\\|paddle\\|twin\\|stageTime\\|playerZ\\|status\\|continue_run\\|start_game\\|rebuild_field\" -n source/godot/main.gd source/godot/render source/godot/tests | head -n 240" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+source/godot/main.gd:54:	game.start_game(1, 0.0)
+source/godot/main.gd:61:	_prevStatus = game.status
+source/godot/main.gd:90:		game.rebuild_field()
+source/godot/main.gd:95:	for ev in game.events:
+source/godot/main.gd:97:		if ev["type"] == "paddle" or ev["type"] == "perfect":
+source/godot/main.gd:99:	# FX (particules/trail/popups/vignette) : ingère les events de ce frame puis avance les pools.
+source/godot/main.gd:104:	if game.status == "gameover" and _prevStatus != "gameover" and not demo:
+source/godot/main.gd:107:	if game.status == "ready" and _prevStatus != "ready":
+source/godot/main.gd:108:		inp.paddleX = 0.0
+source/godot/main.gd:109:		inp.paddleY = 0.0
+source/godot/main.gd:114:	_prevStatus = game.status
+source/godot/main.gd:139:				_dragPad = Vector2(inp.paddleX, inp.paddleY)
+source/godot/main.gd:170:			inp.paddleX = clampf(_dragPad.x + (f.x - _dragFrom.x) / maxf(vp.x, 1.0) * 3.0, -1.0, 1.0)
+source/godot/main.gd:171:			inp.paddleY = clampf(_dragPad.y + (f.y - _dragFrom.y) / maxf(vp.y, 1.0) * 3.0, -1.0, 1.0)
+source/godot/main.gd:195:		inp.paddleX = clampf((m.x - _vt["cx"]) / (_vt["view"] * limX), -1.0, 1.0)
+source/godot/main.gd:196:		inp.paddleY = clampf((m.y - _vt["cy"]) / (_vt["view"] * limY), -1.0, 1.0)
+source/godot/main.gd:203:		inp.paddleX = _kbX
+source/godot/main.gd:204:		inp.paddleY = _kbY
+source/godot/main.gd:237:		"bigger", "twin": return Color(0.4, 0.9, 1.0)
+source/godot/main.gd:281:	var z := RING_SPACING - fmod(game.playerZ, RING_SPACING)
+source/godot/main.gd:296:	var pZ: float = g.playerZ
+source/godot/main.gd:338:		var octr := {"x": g.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, g.time)
+source/godot/main.gd:364:	var phw := g.paddle.eff_hw() * sqx
+source/godot/main.gd:365:	var phh := g.paddle.eff_hh() * sqy
+source/godot/main.gd:366:	var pc := _proj(g.paddle.x, g.paddle.y, 0.0)
+source/godot/main.gd:368:	var psx: float = absf(_proj(g.paddle.x + phw, g.paddle.y, 0.0)["sx"] - pc["sx"])
+source/godot/main.gd:369:	var psy: float = absf(_proj(g.paddle.x, g.paddle.y + phh, 0.0)["sy"] - pc["sy"])
+source/godot/main.gd:381:	for b in g.balls:
+source/godot/main.gd:484:	if g.twinActive: chips.append(["2e RAQ", Color(0.4, 0.9, 1)])
+source/godot/main.gd:494:	var st := g.status
+source/godot/render/obstacles.gd:16:##   paddlePath                 -> shape_path()         (0=rect 1=rond 2=losange 3=triangle 4=étoile 5=hexa)
+source/godot/render/obstacles.gd:73:## Points d'une forme paddlePath (écran), centrée (cx,cy), demi-tailles (hw,hh).
+source/godot/render/obstacles.gd:121:## Trace la FORME paddlePath (0=rect 1=rond 2=losange 3=triangle 4=étoile 5=hexa).
+source/godot/render/obstacles.gd:131:## Dispatch par type, modelé sur drawDepthItems. `center` = {x,y} (obstacle_center ou {paddle.x,o.y}
+source/godot/render/obstacles.gd:132:## si track) calculé par main.gd. `zr` = z - playerZ. base/acc = couleurs de thème.
+source/godot/render/obstacles.gd:447:		"bigger", "glue", "twin", "shield": return "cube"
+source/godot/render/obstacles.gd:458:		"twin": return Color(1.0, 170.0 / 255.0, 70.0 / 255.0, f)
+source/godot/render/obstacles.gd:473:		"twin": return "T"
+source/godot/render/floors.gd:11:## Tout est projeté à l'écran via corner()/project() EXACTEMENT comme tiledSkin (scroll = playerZ).
+source/godot/render/floors.gd:223:	var scroll: float = game.playerZ
+source/godot/render/fx.gd:7:##   ingest(game, vt)            — lit game.events + game.balls : spawn particules/floats/rings/trails,
+source/godot/render/fx.gd:54:## game.events = Array de Dictionary {type,depth,speed,x,y,points,mat}. Doit être appelé AVANT le
+source/godot/render/fx.gd:55:## prochain game.step() (qui vide events).
+source/godot/render/fx.gd:62:	for ev in game.events:
+source/godot/render/fx.gd:68:		elif typ == "paddle":
+source/godot/render/fx.gd:75:	# --- HIT-STOP : sur le FRONT montant (hitStopT 0 -> >0), claque flash + secousse ---
+source/godot/render/fx.gd:76:	if game.hitStopT > 0.0 and _prev_hit_stop <= 0.0:
+source/godot/render/fx.gd:79:	_prev_hit_stop = game.hitStopT
+source/godot/render/fx.gd:92:	# --- spawns (lus depuis events / balls) ---
+source/godot/render/fx.gd:105:	for b in game.balls:
+source/godot/render/fx.gd:108:		var d: float = b.z - game.playerZ
+source/godot/render/fx.gd:120:		if game.status == "playing":
+source/godot/render/fx.gd:129:	for ev in game.events:
+source/godot/render/fx.gd:178:	for b in game.balls:
+source/godot/render/fx.gd:181:		var zr: float = b.z - game.playerZ
+source/godot/render/fx.gd:201:	for ev in game.events:
+source/godot/render/fx.gd:227:		"paddle":
+source/godot/render/fx.gd:235:	for ev in game.events:
+source/godot/render/fx.gd:248:		if typ == "paddle":
+source/godot/tests/shot.gd:27:			if g.status == "gameover":
+source/godot/tests/shot.gd:29:		print("pré-avance : stage=%d score=%d balls=%d status=%s" % [g.stage(), g.score, g.balls.size(), g.status])
+source/godot/tests/test_level.gd:11:const PK := ["life", "bigger", "smaller", "glue", "slow", "multi", "twin", "pierce", "shield", "x2", "fast", "fog"]
+source/godot/tests/genref.ts:13:const PK = ["life", "bigger", "smaller", "glue", "slow", "multi", "twin", "pierce", "shield", "x2", "fast", "fog"];
+source/godot/tests/test_game.gd:1:## Test HEADLESS structurel du cœur de simulation (ball/paddle/game/demo_bot).
+source/godot/tests/test_game.gd:24:	for b in g.balls:
+source/godot/tests/test_game.gd:28:	if g.balls.size() > 8:
+source/godot/tests/test_game.gd:29:		_fail("%s : trop de balles (%d)" % [ctx, g.balls.size()])
+source/godot/tests/test_game.gd:38:	g.start_game(1, 0.0)
+source/godot/tests/test_game.gd:53:		print("  ✓ bot[%s] atteint le stage %d (score %d, %d balle(s))" % [seed_text, reached, g.score, g.balls.size()])
+source/godot/tests/test_game.gd:60:	g.start_game(1, 0.0)
+source/godot/tests/test_game.gd:66:		inp.paddleX = 0.0
+source/godot/tests/test_game.gd:67:		inp.paddleY = 0.0
+source/godot/tests/test_game.gd:69:		inp.launch = g.status == "ready"
+source/godot/tests/test_game.gd:71:		if g.status == "gameover":
+source/godot/tests/test_game.gd:73:		if g.stage() > 7 and g.lives > 0 and g.status == "playing":
+source/godot/tests/test_game.gd:78:	elif g.status != "gameover":
+source/godot/tests/test_audio.gd:13:	"electric", "paddle", "powerup", "levelup", "lose", "gameover", "win",
+source/godot/tests/test_audio.gd:53:		fx.play("paddle", 0, 700.0, 0.0, 0.0)
+source/godot/tests/test_progression.gd:49:	_check(int(d["paddleSkin"]) == 0, "default paddleSkin")
+source/godot/tests/test_progression.gd:259:	_check(P.buy_or_equip(p, "paddle", 1) == true, "achat paddle 1 ok (prix 150)")
+source/godot/tests/test_progression.gd:261:	_check(int(p["paddleSkin"]) == 1, "paddle 1 équipé")
+source/godot/tests/test_progression.gd:262:	_check(int(p["ballSkin"]) == 1, "ballSkin inchangé par achat paddle")
+
+exec
+/bin/zsh -lc "grep -R \"FIXED_DT\\|MAX_VZ\\|MAX_BALLS\\|SPEED_GAIN\\|FAST_FACTOR\\|advance\\|advanceFast\" -n source/godot" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+source/godot/core/demo_bot.gd:53:	inp.advance = true
+source/godot/core/demo_bot.gd:102:	inp.advanceFast = throttle > 1.2
+source/godot/core/input_state.gd:8:var advance := false       # marche avant maintenue
+source/godot/core/input_state.gd:9:var advanceFast := false   # marche rapide
+source/godot/core/game.gd:23:const MAX_BALLS := 6
+source/godot/core/game.gd:26:const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+source/godot/core/game.gd:151:## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
+source/godot/core/game.gd:155:		return minf(C.MAX_VZ, speed)
+source/godot/core/game.gd:157:	return minf(C.MAX_VZ, speed * (1.0 + C.PROX_RETURN * prox))
+source/godot/core/game.gd:364:			while _acc >= C.FIXED_DT and status == "playing":
+source/godot/core/game.gd:365:				_acc -= C.FIXED_DT
+source/godot/core/game.gd:366:				_substep(C.FIXED_DT, input)
+source/godot/core/game.gd:378:	_advance_forward(dt, input.throttle)
+source/godot/core/game.gd:441:func _advance_forward(dt: float, throttle: float) -> void:
+source/godot/core/game.gd:688:			b.vz = (-1.0 if b.vz > 0 else 1.0) * minf(C.MAX_VZ, abs(b.vz) * 1.25 + 220.0)
+source/godot/core/game.gd:743:							b.vz = clampf(b.vz * 1.4, -C.MAX_VZ, C.MAX_VZ)
+source/godot/core/game.gd:754:	var add: int = int(min(2, MAX_BALLS - balls.size()))
+source/godot/core/game.gd:801:	b.vz = minf(C.MAX_VZ, abs(b.vz) * C.SPEED_GAIN)
+source/godot/core/constants.gd:19:const MAX_VZ := 3400.0          # plafond ENCORE relevé (David « pas assez rapide ») — marge au retour de proximité
+source/godot/core/constants.gd:21:const SPEED_GAIN := 1.0
+source/godot/core/constants.gd:27:const FAST_FACTOR := 2.8
+source/godot/core/constants.gd:37:const FIXED_DT := 1.0 / 120.0
+source/godot/tests/shot.gd:26:			g.step(C.FIXED_DT, inp)
+source/godot/tests/test_game.gd:44:		g.step(C.FIXED_DT, inp)
+source/godot/tests/test_game.gd:70:		g.step(C.FIXED_DT, inp)
+source/godot/render/fx.gd:99:## Mesure la vélocité z RÉELLE de la balle la plus proche (vs MAX_VZ) → pilote l'intensité des
+source/godot/render/fx.gd:113:	_speed_target = minf(1.0, absf(nvz) / C.MAX_VZ) if has else 0.0
+source/godot/render/fx.gd:116:		ret = minf(1.0, (absf(nvz) / C.MAX_VZ) * (1.0 - nd / C.PROX_REACT) * 1.5)
+source/godot/render/fx.gd:176:## vitesse (|vz| vs MAX_VZ), blanchi en accélérant. acc = accent du thème (Vector3i 0..255).
+source/godot/render/fx.gd:184:		var frac := minf(1.0, absf(b.vz) / C.MAX_VZ)
+source/godot/main.gd:173:		inp.advance = nt >= 2
+source/godot/main.gd:174:		inp.advanceFast = boost
+source/godot/main.gd:175:		inp.throttle = (C.FAST_FACTOR if boost else 1.0) if nt >= 2 else 0.0
+source/godot/main.gd:182:		inp.advance = false
+source/godot/main.gd:183:		inp.advanceFast = false
+source/godot/main.gd:208:	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
+source/godot/main.gd:209:	inp.advance = go
+source/godot/main.gd:210:	inp.advanceFast = fast and go
+source/godot/PLAN.md:27:      `core/game.gd` (step/substep, collisions gates+obstacles, advance-gate, vies/score/combo,
+source/godot/PLAN.md:39:- [ ] **6 — Intégration** : scène principale + boucle `_process` (pas fixe FIXED_DT), assemblage.
+source/godot/export_presets.cfg:6:advanced_options=false
+source/godot/export_presets.cfg:36:advanced_options=false
+
+codex
+Les premiers signaux montrent que `advance`/`advanceFast` existent dans l’input mais que `game.gd` ne lit que `throttle`, et que le test accepte 8 balles alors que le core plafonne à 6. Je vais inspecter les zones de `main.gd` qui alimentent ces champs pour confirmer l’impact.
+exec
+/bin/zsh -lc "nl -ba source/godot/main.gd | sed -n '1,230p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## main.gd — Intégration (étape 6) + renderer fonctionnel (étape 4) + input (étape 5).
+     2	## Relie le CŒUR vérifié (Game) à l'affichage perspective et aux entrées clavier/souris.
+     3	## Renderer FONCTIONNEL (pas le port 1:1 des 1526 l de renderer.ts — polish visuel = passe ultérieure).
+     4	## Commandes : souris = raquette · clic gauche maintenu = avancer · clic droit = vite · Espace = lancer
+     5	##             R = rejouer · P = pause · D = démo (bot) · flèches/ZQSD = raquette.
+     6	extends Node2D
+     7	
+     8	const C := preload("res://core/constants.gd")
+     9	const Game := preload("res://core/game.gd")
+    10	const InputState := preload("res://core/input_state.gd")
+    11	const DemoBot := preload("res://core/demo_bot.gd")
+    12	const Persp := preload("res://render/projection.gd")
+    13	const Level := preload("res://core/level.gd")
+    14	const Progression := preload("res://core/progression.gd")
+    15	const Storage := preload("res://platform/storage.gd")
+    16	const AudioFx := preload("res://platform/audio.gd")
+    17	const Floors := preload("res://render/floors.gd")
+    18	const Fx := preload("res://render/fx.gd")
+    19	const Obs := preload("res://render/obstacles.gd")
+    20	
+    21	var game: Game
+    22	var inp: InputState
+    23	var audio: AudioFx
+    24	var fx
+    25	var profile: Dictionary
+    26	var _prevStatus := ""
+    27	var demo := false
+    28	var _prev := {}            # fronts montants clavier
+    29	var _prevML := false       # front montant clic GAUCHE (pour lancer aussi à la souris)
+    30	var _vt := {}              # viewport courant
+    31	var _kbX := 0.0            # cible raquette au clavier (fallback sans souris)
+    32	var _kbY := 0.0
+    33	var _font: Font
+    34	var _worldPortrait := true # mode monde courant (portrait/wide) — resync sur changement d'écran (comme le web)
+    35	var _worldRatio := 0.0
+    36	var _padHitT := -10.0       # instant du dernier renvoi → squash & stretch de la raquette
+    37	var _boostT := 0.0          # intensité (rampe) de l'effet de BOOST (avance rapide) — warp hyperspace
+    38	# --- MULTITOUCH (mobile + écran tactile PC) : 1 tap=lancer / 1 maintenu=raquette / 2=avance / 3=boost ---
+    39	var _touches := {}
+    40	var _firstTouch := -1
+    41	var _dragFrom := Vector2.ZERO
+    42	var _dragPad := Vector2.ZERO
+    43	var _tapT := 0.0
+    44	var _tapMoved := 0.0
+    45	var _pendingTap := false
+    46	var _touchMode := false
+    47	
+    48	func _ready() -> void:
+    49		C.set_world_mode(true, 1.6)   # portrait (360×480) ; resize non géré ici
+    50		profile = Storage.load_profile()   # profil persistant (user://) — toujours valide
+    51		game = Game.new()
+    52		game.set_seed("RICOCHEY")
+    53		game.difficulty = int(profile.get("difficulty", 1))
+    54		game.start_game(1, 0.0)
+    55		inp = InputState.new()
+    56		audio = AudioFx.new()
+    57		add_child(audio)
+    58		fx = Fx.new()
+    59		_font = ThemeDB.fallback_font
+    60		_setup_glow()  # BLOOM néon (post-process) — ce qui fait « claquer » le look web
+    61		_prevStatus = game.status
+    62	
+    63	## Bloom néon : WorldEnvironment avec glow additif sur les pixels brillants (HDR 2D activé dans project.godot).
+    64	func _setup_glow() -> void:
+    65		var env := Environment.new()
+    66		env.background_mode = Environment.BG_CANVAS
+    67		env.glow_enabled = true
+    68		env.glow_normalized = true
+    69		env.glow_intensity = 1.0
+    70		env.glow_strength = 1.15
+    71		env.glow_bloom = 0.18
+    72		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+    73		env.glow_hdr_threshold = 0.80
+    74		for i in range(7):
+    75			env.set_glow_level(i, 1.0 if i >= 1 and i <= 4 else 0.0)
+    76		var we := WorldEnvironment.new()
+    77		we.environment = env
+    78		add_child(we)
+    79	
+    80	func _process(dt: float) -> void:
+    81		var sz := get_viewport_rect().size
+    82		var portrait := sz.y >= sz.x
+    83		# MONDE ADAPTATIF (comme le web) : portrait 360×480, sinon WIDE (hauteur 260 + largeur = ratio écran).
+    84		# Sans ça, le monde restait figé en portrait → ratio écrasé en plein écran (le « carnage »).
+    85		var ratio := maxf(sz.x, sz.y) / maxf(1.0, minf(sz.x, sz.y))
+    86		if portrait != _worldPortrait or absf(ratio - _worldRatio) > 0.01:
+    87			C.set_world_mode(portrait, ratio)
+    88			_worldPortrait = portrait
+    89			_worldRatio = ratio
+    90			game.rebuild_field()
+    91		_vt = Persp.compute_viewport(sz.x, sz.y, portrait, Persp.HUD_BAND, Persp.HUD_BAND)
+    92		_gather_input(dt)
+    93		game.step(dt, inp)
+    94		# audio : joue les événements émis par la sim ce frame.
+    95		for ev in game.events:
+    96			audio.play_event(ev)
+    97			if ev["type"] == "paddle" or ev["type"] == "perfect":
+    98				_padHitT = game.time  # déclenche le squash de la raquette
+    99		# FX (particules/trail/popups/vignette) : ingère les events de ce frame puis avance les pools.
+   100		fx.ingest(game, _vt)
+   101		fx.update(dt)
+   102		_boostT += ((1.0 if game.boostFx else 0.0) - _boostT) * minf(1.0, dt * (12.0 if game.boostFx else 6.0))
+   103		# persistance : à la transition vers game-over (hors démo), enregistre la partie.
+   104		if game.status == "gameover" and _prevStatus != "gameover" and not demo:
+   105			Progression.apply_run(profile, {"score": game.score, "stageReached": game.stage(), "wallsBroken": game.wallsBroken})
+   106			Storage.save_profile(profile)
+   107		if game.status == "ready" and _prevStatus != "ready":
+   108			inp.paddleX = 0.0
+   109			inp.paddleY = 0.0
+   110			_kbX = 0.0
+   111			_kbY = 0.0
+   112			_firstTouch = -1
+   113			_dragPad = Vector2.ZERO
+   114		_prevStatus = game.status
+   115		queue_redraw()
+   116	
+   117	# ---------------------------------------------------------------- INPUT
+   118	func _just(code: int) -> bool:
+   119		var down := Input.is_key_pressed(code)
+   120		var was: bool = _prev.get(code, false)
+   121		_prev[code] = down
+   122		return down and not was
+   123	
+   124	## Front montant du clic GAUCHE → permet de LANCER la balle à la souris (et pas que Espace).
+   125	func _just_ml() -> bool:
+   126		var down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+   127		var was := _prevML
+   128		_prevML = down
+   129		return down and not was
+   130	
+   131	func _input(event: InputEvent) -> void:
+   132		if event is InputEventScreenTouch:
+   133			if event.pressed:
+   134				_touches[event.index] = event.position
+   135				_touchMode = true
+   136				if _firstTouch == -1:
+   137					_firstTouch = event.index
+   138					_dragFrom = event.position
+   139					_dragPad = Vector2(inp.paddleX, inp.paddleY)
+   140					_tapT = 0.0
+   141					_tapMoved = 0.0
+   142			else:
+   143				_touches.erase(event.index)
+   144				if event.index == _firstTouch:
+   145					if _tapT < 0.25 and _tapMoved < 20.0:
+   146						_pendingTap = true   # contact court + peu bougé = TAP = lancer
+   147					_firstTouch = -1
+   148		elif event is InputEventScreenDrag:
+   149			if _touches.has(event.index):
+   150				_touches[event.index] = event.position
+   151			if event.index == _firstTouch:
+   152				_tapMoved += event.relative.length()
+   153	
+   154	func _gather_input(dt: float) -> void:
+   155		if _just(KEY_D):
+   156			demo = not demo
+   157		if demo:
+   158			DemoBot.demo_input(game, inp)
+   159			if _just(KEY_R):
+   160				inp.restart = true
+   161			return
+   162		if _firstTouch != -1:
+   163			_tapT += dt
+   164		var nt: int = _touches.size()
+   165		if nt > 0:
+   166			# === TACTILE === 1 doigt = raquette (drag RELATIF, pas de téléport) ; 2 = avance ; 3 = boost
+   167			var vp := get_viewport_rect().size
+   168			if _firstTouch != -1 and _touches.has(_firstTouch):
+   169				var f: Vector2 = _touches[_firstTouch]
+   170				inp.paddleX = clampf(_dragPad.x + (f.x - _dragFrom.x) / maxf(vp.x, 1.0) * 3.0, -1.0, 1.0)
+   171				inp.paddleY = clampf(_dragPad.y + (f.y - _dragFrom.y) / maxf(vp.y, 1.0) * 3.0, -1.0, 1.0)
+   172			var boost: bool = nt >= 3
+   173			inp.advance = nt >= 2
+   174			inp.advanceFast = boost
+   175			inp.throttle = (C.FAST_FACTOR if boost else 1.0) if nt >= 2 else 0.0
+   176			if _pendingTap:
+   177				_pendingTap = false
+   178				inp.launch = true
+   179			return
+   180		if _touchMode:
+   181			# tactile relâché : on garde la raquette (pas de souris fantôme), pas d'avance ; tap résiduel = lancer
+   182			inp.advance = false
+   183			inp.advanceFast = false
+   184			inp.throttle = 0.0
+   185			if _pendingTap:
+   186				_pendingTap = false
+   187				inp.launch = true
+   188			return
+   189		# raquette : souris en priorité, sinon clavier.
+   190		var limX := C.HALF_W - C.BALL_R
+   191		var limY := C.HALF_H - C.BALL_R
+   192		var m := get_local_mouse_position()
+   193		var used_mouse := _vt.has("view")
+   194		if used_mouse:
+   195			inp.paddleX = clampf((m.x - _vt["cx"]) / (_vt["view"] * limX), -1.0, 1.0)
+   196			inp.paddleY = clampf((m.y - _vt["cy"]) / (_vt["view"] * limY), -1.0, 1.0)
+   197		# clavier (s'ajoute / fallback)
+   198		var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) else 0.0)
+   199		var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) else 0.0)
+   200		if kx != 0.0 or ky != 0.0:
+   201			_kbX = clampf(_kbX + kx * dt * 2.5, -1.0, 1.0)
+   202			_kbY = clampf(_kbY + ky * dt * 2.5, -1.0, 1.0)
+   203			inp.paddleX = _kbX
+   204			inp.paddleY = _kbY
+   205		# avance (souris gauche / droite, ou flèche haut maintenue déjà gérée par raquette → utilise Maj)
+   206		var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_SHIFT)
+   207		var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_ENTER)
+   208		inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
+   209		inp.advance = go
+   210		inp.advanceFast = fast and go
+   211		if _just(KEY_SPACE) or _just_ml():
+   212			inp.launch = true
+   213		if _just(KEY_R):
+   214			inp.restart = true
+   215		if _just(KEY_P):
+   216			inp.pauseToggle = true
+   217		if _just(KEY_M):
+   218			audio.set_muted(not audio.muted)
+   219		if _just(KEY_ESCAPE):
+   220			inp.quit = true
+   221	
+   222	# ---------------------------------------------------------------- RENDER
+   223	## Palette esprit 256 couleurs : teinte qui change tous les 4 niveaux, en boucle (fidèle Amiga).
+   224	func _cycle_color(accent := false) -> Color:
+   225		var blok: int = (maxi(1, game.stage()) - 1) / 4
+   226		var h: float = fmod(float(blok) * 0.137 + 0.58, 1.0)
+   227		return Color.from_hsv(h, 0.45, 1.0) if accent else Color.from_hsv(h, 0.62, 0.78)
+   228	
+   229	func _theme_color(i: int, accent := false) -> Color:
+   230		var t: Vector3i = (C.ACCENTS if accent else C.THEMES)[i]
+
+exec
+/bin/zsh -lc "nl -ba source/godot/main.gd | sed -n '280,410p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   280		# JONCTIONS BLANCHES (anneaux de segment) — comme l'original, pas de néon
+   281		var z := RING_SPACING - fmod(game.playerZ, RING_SPACING)
+   282		while z < far:
+   283			if z >= 1.0:
+   284				var ff := _fogA(z)
+   285				var ring := PackedVector2Array([_pc(-1, -1, z), _pc(1, -1, z), _pc(1, 1, z), _pc(-1, 1, z), _pc(-1, -1, z)])
+   286				draw_polyline(ring, Color(1, 1, 1, 0.55 * ff), 1.5)
+   287			z += RING_SPACING
+   288		# arêtes BLANCHES (4 coins, proche → loin)
+   289		for pr in [[ntl, ftl], [ntr, ftr], [nbr, fbr], [nbl, fbl]]:
+   290			draw_line(pr[0], pr[1], Color(1, 1, 1, 0.6), 1.5)
+   291	
+   292	func _draw() -> void:
+   293		if _vt.is_empty():
+   294			return
+   295		var g := game
+   296		var pZ: float = g.playerZ
+   297		var th := g.theme_index()
+   298		var col := _cycle_color()
+   299		var acc := _cycle_color(true)
+   300		# fond teinté par l'ambiance lumineuse (dark/pulse/strobe/disco) du stage.
+   301		var lm := g.light_mode()
+   302		var bg := Color(0.02, 0.02, 0.06)
+   303		if lm == "dark":
+   304			bg = Color(0.01, 0.01, 0.03)
+   305		elif lm == "pulse":
+   306			var pu := 0.5 + 0.5 * sin(g.time * 3.0)
+   307			bg = Color(0.02 + 0.05 * pu * col.r, 0.02 + 0.05 * pu * col.g, 0.06 + 0.05 * pu * col.b)
+   308		elif lm == "strobe":
+   309			bg = Color(0.10, 0.10, 0.14) if int(g.time * 12.0) % 2 == 0 else Color(0.01, 0.01, 0.02)
+   310		elif lm == "disco":
+   311			var dh := fmod(g.time * 0.3, 1.0)
+   312			bg = Color.from_hsv(dh, 0.5, 0.10)
+   313		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), bg, true)
+   314		# SCREEN-SHAKE : on secoue le MONDE (pas le fond ni le HUD) — décalage fourni par les FX.
+   315		draw_set_transform(fx.shake_offset(), 0.0, Vector2.ONE)
+   316	
+   317		# --- tunnel fidèle au web : 4 parois en dégradé + grille néon + arêtes (drawShell) ---
+   318		_shell(col, acc)
+   319		# --- sols thémés (disco/ice/inferno/casino/storm/void) ---
+   320		Floors.draw(self, g, _vt)
+   321	
+   322		# --- murs (gates) : cadre plein translucide percé d'un trou ---
+   323		for w in g.gates:
+   324			var gzr: float = w["z"] - pZ
+   325			if gzr < -40 or gzr > C.DRAW_DISTANCE:
+   326				continue
+   327			_draw_gate(w, maxf(gzr, 0.0), col)
+   328	
+   329		# --- obstacles (rendu fidèle : boss insecte / bumper / guillotine / éclair / brique / corner) ---
+   330		for o in g.obstacles:
+   331			if o.get("broken"):
+   332				continue
+   333			var ozr: float = o["z"] - pZ
+   334			if ozr < 0 or ozr > C.DRAW_DISTANCE:
+   335				continue
+   336			if not Level.obstacle_active(o, g.time):
+   337				continue
+   338			var octr := {"x": g.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, g.time)
+   339			Obs.draw_obstacle(self, o, octr, ozr, _vt, col, acc, g.time)
+   340	
+   341		# --- power-ups (polyèdre filaire néon + label) ---
+   342		for pw in g.powerups:
+   343			if pw.get("taken"):
+   344				continue
+   345			var wzr: float = pw["z"] - pZ
+   346			if wzr < 0 or wzr > C.DRAW_DISTANCE:
+   347				continue
+   348			Obs.draw_powerup(self, pw, wzr, _vt, _font)
+   349	
+   350		# --- aimants de bord (bobines + champ) ---
+   351		for m in g.magnets:
+   352			var mzr: float = m["z"] - pZ
+   353			if mzr < 0 or mzr > C.DRAW_DISTANCE:
+   354				continue
+   355			Obs.draw_magnet(self, m, mzr, _vt, g.time)
+   356	
+   357		# --- raquette (plan joueur, zr=0) : SQUASH&STRETCH à l'impact + forme MORPH + cadre néon ---
+   358		var dh := g.time - _padHitT
+   359		var sqx := 1.0; var sqy := 1.0
+   360		if dh >= 0.0 and dh < 0.24:
+   361			var osc := exp(-dh * 13.0) * sin(dh * 42.0)  # rebond amorti (s'aplatit puis ressort)
+   362			sqx = 1.0 + 0.18 * osc
+   363			sqy = 1.0 - 0.13 * osc
+   364		var phw := g.paddle.eff_hw() * sqx
+   365		var phh := g.paddle.eff_hh() * sqy
+   366		var pc := _proj(g.paddle.x, g.paddle.y, 0.0)
+   367		var pcen := Vector2(pc["sx"], pc["sy"])
+   368		var psx: float = absf(_proj(g.paddle.x + phw, g.paddle.y, 0.0)["sx"] - pc["sx"])
+   369		var psy: float = absf(_proj(g.paddle.x, g.paddle.y + phh, 0.0)["sy"] - pc["sy"])
+   370		var shp := g.shape_morph()
+   371		if shp >= 0:
+   372			Obs.shape_path(self, pcen.x, pcen.y, psx, psy, shp, Color(acc.r, acc.g, acc.b, 0.18), true)
+   373			Obs.shape_path(self, pcen.x, pcen.y, psx, psy, shp, Color(1, 1, 1, 0.95), false, 3.0)
+   374		else:
+   375			var prect := Rect2(pcen.x - psx, pcen.y - psy, psx * 2.0, psy * 2.0)
+   376			draw_rect(prect, Color(acc.r, acc.g, acc.b, 0.16), true)        # voile translucide
+   377			draw_rect(prect, Color(acc.r, acc.g, acc.b, 0.55), false, 6.0)  # glow épais (bloom)
+   378			draw_rect(prect, Color(1, 1, 1, 0.95), false, 2.0)             # cœur blanc néon
+   379	
+   380		# --- balles ---
+   381		for b in g.balls:
+   382			var bzr: float = b.z - pZ
+   383			if bzr < -10 or bzr > C.DRAW_DISTANCE:
+   384				continue
+   385			var bp := _proj(b.x, b.y, maxf(bzr, 0.0))
+   386			var rad: float = maxf(5.0, C.BALL_R * bp["scale"] * 1.25)  # plus GROSSE (demande David)
+   387			var bc := Vector2(bp["sx"], bp["sy"])
+   388			# BILLE D'ACIER (demande David) : halo thème + sphère métal OMBRÉE (dégradé par cercles
+   389			# décalés vers la source de lumière haut-gauche) + reflet néon du couloir + point spéculaire.
+   390			# BILLE D'ACIER CHROME (demande David) : métal qui REFLÈTE le décor néon — le SOL (couleur
+   391			# thème) se reflète dans l'hémisphère bas, le PLAFOND (accent) en haut, + point spéculaire.
+   392			var lit := bc + Vector2(-rad * 0.30, -rad * 0.36)            # source lumière haut-gauche
+   393			# (halo retiré — demande David : « pas de halo autour de la boule »)
+   394			draw_circle(bc, rad, Color(0.07, 0.08, 0.11))                               # chrome sombre (base ronde)
+   395			draw_circle(bc + Vector2(0, rad * 0.42), rad * 0.72, Color(col.r, col.g, col.b, 0.55))   # reflet du SOL néon (bas)
+   396			draw_circle(bc + Vector2(0, -rad * 0.46), rad * 0.58, Color(acc.r, acc.g, acc.b, 0.40))  # reflet du PLAFOND (haut)
+   397			draw_circle(lit, rad * 0.52, Color(0.72, 0.78, 0.88, 0.85))                 # métal éclairé
+   398			draw_circle(lit, rad * 0.30, Color(0.90, 0.94, 1.0))                        # haute lumière
+   399			draw_circle(lit, rad * 0.14, Color(1, 1, 1))                                # spéculaire (point chaud)
+   400			draw_arc(bc, rad * 0.86, 0.2, 1.6, 18, Color(col.r, col.g, col.b, 0.7), maxf(1.0, rad * 0.11)) # arête reflet thème
+   401			draw_circle(bc, rad, Color(0.80, 0.87, 1.0, 0.5), false, maxf(1.2, rad * 0.06))             # liseré chrome
+   402	
+   403		# --- BOOST : warp « hyperspace » radial depuis le point de fuite (demande David : meilleur effet) ---
+   404		_draw_boost(_boostT)
+   405		# --- FX par-dessus le monde (particules, popups PERFECT, vignette combo, speed-lines) ---
+   406		fx.draw(self, g, _vt, _font)
+   407		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)  # HUD non secoué
+   408		_draw_hud(g, col)
+   409	
+   410	func _draw_gate(w: Dictionary, zr: float, col: Color) -> void:
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/demo_bot.gd | sed -n '1,140p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## DemoBot.gd — port de src/core/demoBot.ts. IA partagée (démo attract + harnais de test).
+     2	## La raquette se TÉLÉPORTE à sa cible → prédire le point de chute = attraper à coup sûr.
+     3	class_name DemoBot
+     4	extends RefCounted
+     5	
+     6	const C := preload("res://core/constants.gd")
+     7	const Level := preload("res://core/level.gd")
+     8	
+     9	## Replie une position dans [-bound, bound] par réflexions (onde triangulaire).
+    10	static func _fold(p: float, bound: float) -> float:
+    11		var span := 4.0 * bound
+    12		var m := fmod(fmod(p + bound, span) + span, span)
+    13		if m > 2.0 * bound:
+    14			m = span - m
+    15		return m - bound
+    16	
+    17	## Prochain MUR non franchi devant le joueur, dans ]pZ, beforeZ[.
+    18	static func _next_gate(g, pZ: float, beforeZ: float):
+    19		var best = null
+    20		var bz := INF
+    21		for w in g.gates:
+    22			if w.get("cleared") or w.get("bossWall") or w["z"] <= pZ or w["z"] >= beforeZ:
+    23				continue
+    24			var threaded := false
+    25			for b in g.balls:
+    26				if not b.stuck and b.z >= w["z"]:
+    27					threaded = true
+    28					break
+    29			if not threaded and w["z"] < bz:
+    30				bz = w["z"]
+    31				best = w
+    32		return best
+    33	
+    34	## Remplit `inp` avec le coup de l'IA pour l'état courant de `g` (un Game).
+    35	static func demo_input(g, inp):
+    36		var pZ: float = g.playerZ
+    37		var ball = g.balls[0] if g.balls.size() > 0 else null
+    38		var best := INF
+    39		for b in g.balls:
+    40			if b.stuck:
+    41				continue
+    42			var d = b.z - pZ
+    43			if d >= -2.0 * C.BALL_R and d < best:
+    44				best = d
+    45				ball = b
+    46	
+    47		inp.launch = g.status == "ready" or g.status == "intro"
+    48		inp.restart = false
+    49		inp.menuStart = 0
+    50		inp.pauseToggle = false
+    51		inp.quit = false
+    52		inp.muteToggle = false
+    53		inp.advance = true
+    54	
+    55		var limX := C.HALF_W - C.BALL_R
+    56		var limY := C.HALF_H - C.BALL_R
+    57		var throttle := 0.5
+    58		if ball != null:
+    59			var landX: float = ball.x
+    60			var landY: float = ball.y
+    61			if ball.vz < -1:
+    62				var t: float = (ball.z - pZ) / -ball.vz
+    63				landX = _fold(ball.x + ball.vx * t, C.HALF_W - C.BALL_R)
+    64				landY = _fold(ball.y + ball.vy * t, C.HALF_H - C.BALL_R)
+    65			var boss = null
+    66			for o in g.obstacles:
+    67				if o.get("boss") != null and not o.get("broken") and o["z"] > pZ:
+    68					boss = o
+    69					break
+    70			var wall = _next_gate(g, pZ, boss["z"] if boss != null else INF)
+    71			var aimingBoss := wall == null and boss != null
+    72			var tgtX = null
+    73			var tgtY = null
+    74			if wall != null:
+    75				var gp := Level.gate_gap(wall, g.time)
+    76				tgtX = gp["x"]
+    77				tgtY = gp["y"]
+    78			elif boss != null:
+    79				tgtX = boss["x"]
+    80				tgtY = boss["y"]
+    81			var edgeX := (C.HALF_W - C.BALL_R) * 0.68
+    82			var edgeY := (C.HALF_H - C.BALL_R) * 0.68
+    83			var padX := landX
+    84			var padY := landY
+    85			if abs(landX) > edgeX or abs(landY) > edgeY:
+    86				if abs(landX) > edgeX:
+    87					padX = landX - signf(landX) * 75.0
+    88				if abs(landY) > edgeY:
+    89					padY = landY - signf(landY) * 75.0
+    90			elif tgtX != null and tgtY != null:
+    91				var wantVx: float = clampf((tgtX - landX) * 3.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+    92				var wantVy: float = clampf((tgtY - landY) * 3.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+    93				var okX: float = g.paddle.halfW * 0.85 if aimingBoss else 70.0
+    94				var okY: float = g.paddle.halfH * 0.85 if aimingBoss else 70.0
+    95				padX = landX - clampf(wantVx / 6.0, -okX, okX)
+    96				padY = landY - clampf(wantVy / 6.0, -okY, okY)
+    97			inp.paddleX = clampf(padX / limX, -1.0, 1.0)
+    98			inp.paddleY = clampf(padY / limY, -1.0, 1.0)
+    99			var ahead = ball.z - pZ
+   100			throttle = 1.5 if ahead > 600 else (1.0 if ahead > 150 else 0.6)
+   101		inp.throttle = throttle
+   102		inp.advanceFast = throttle > 1.2
+   103		return inp
+
+codex
+J’ai suffisamment de contexte pour formuler la revue. Je vais organiser les findings par sévérité avec corrections concrètes, puis terminer par un top 5 strictement centré sur `game.gd`.
+codex
+**Findings**
+
+- **HAUTE** — [core/game.gd:281](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:281), [core/ball.gd:27](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/ball.gd:27)  
+  `_launch_speed()` n’est jamais borné à `MAX_VZ`. À haut stage, le multiplicateur `+1% / 10 stages` peut dépasser `3400`, puis `Ball.launch()` accepte la vitesse telle quelle.  
+  **Correction :** retourner `minf(C.MAX_VZ, computed_speed)` et ajouter une normalisation centrale après chaque mutation de vitesse.
+
+- **HAUTE** — [core/game.gd:254](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:254), [core/game.gd:268](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:268), [core/game.gd:825](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:825)  
+  Le mode 2 joueurs ne capture/restaure pas plusieurs états transitoires : `_blockT`, `_bossStuckT`, `_brickStuckT`, `_electricCd`, `hitStopT`, `glueHoldT`, `_pendingLaunch`, `lastLoot`. Ces états peuvent fuiter d’un joueur vers l’autre.  
+  **Correction :** inclure ces champs dans `_capture/_restore` ou les réinitialiser explicitement au switch joueur.
+
+- **HAUTE** — [core/game.gd:5](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:5), [core/game.gd:762](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:762), [core/game.gd:142](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:142)  
+  Le fichier déclare lui-même que la longue durée n’est pas bit-exacte, et la simulation utilise `sqrt`, `sin/cos` et des flottants de gameplay. C’est incompatible avec un objectif golden bit-exact multi-plateforme.  
+  **Correction :** choisir clairement le contrat : propriétés seulement, ou bien LUT/fixed-point/ticks entiers pour toute logique de gameplay.
+
+- **MOYENNE** — [core/game.gd:558](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:558), [core/game.gd:616](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:616), [core/ball.gd:36](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/ball.gd:36)  
+  Les collisions gate/obstacle détectent bien le croisement en `z`, mais testent `x/y` à la position finale du substep, pas au plan d’impact. À haute vitesse latérale ou porte mobile, cela produit des faux passages/rebonds aux bords.  
+  **Correction :** calculer `alpha = (plane_z - prevZ) / (z - prevZ)`, interpoler `x/y`, et évaluer la porte au temps d’impact.
+
+- **MOYENNE** — [core/game.gd:364](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:364), [core/game.gd:653](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:653)  
+  Le hit-stop n’arrête pas les substeps déjà accumulés dans la frame courante. Un boss tué au premier substep peut laisser tourner plusieurs substeps avant le gel effectif.  
+  **Correction :** sortir de la boucle fixe dès que `hitStopT > 0`.
+
+- **MOYENNE** — [core/game.gd:750](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:750)  
+  `_spawn_multi()` ajoute `cos/sin * 200` sans re-clamper `vx/vy`. Des multi successifs peuvent dépasser `MAX_SIDE_V`, cassant l’invariant de bornage.  
+  **Correction :** `nb.vx = clampf(..., -C.MAX_SIDE_V, C.MAX_SIDE_V)` idem `vy`, et borner `vz`.
+
+- **MOYENNE** — [core/game.gd:804](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:804)  
+  L’aide à la visée cible `holeX/holeY` bruts, pas `Level.gate_gap()`. Pour `slide/iris/grow`, elle vise une ouverture différente de celle utilisée par la collision.  
+  **Correction :** viser le gap effectif, idéalement prédit au temps d’arrivée.
+
+- **MOYENNE** — [core/game.gd:565](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:565), [core/game.gd:627](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:627), [core/paddle.gd:29](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/paddle.gd:29)  
+  La physique reste AABB rectangulaire alors que le rendu expose `holeShape`, `oshape` et morph paddle. C’est un couplage caché rendu/sim, visible dès qu’une forme non-rectangle est censée être jouable.  
+  **Correction :** déplacer les primitives de collision shape-aware dans `core/`.
+
+- **MOYENNE** — [core/game.gd:455](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:455)  
+  Un boss peut être cassé en maintenant simplement l’avance 6 secondes au cap, avec score attribué, sans hit de balle.  
+  **Correction :** transformer cette soupape en déblocage sans score, ou exiger une condition de vrai blocage.
+
+- **MOYENNE** — [core/game.gd:513](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:513), [core/game.gd:430](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:430)  
+  Le déblocage d’un mur normal supprime toutes les balles libres puis peut déclencher une perte de vie immédiate. C’est brutal et peu lisible comme invariant.  
+  **Correction :** marquer le gate cleared et servir une balle contrôlée, ou ne pas supprimer les balles libres.
+
+- **MOYENNE** — [core/game.gd:302](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:302), [core/game.gd:341](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:341)  
+  Plusieurs timers gameplay décrémentent au `dt` externe, pas au tick fixe. À frame pacing différent, les frontières de bonus/timeout peuvent diverger.  
+  **Correction :** décrémenter `stageTime`, TTLs et hit-stop en ticks fixes ou en compteurs entiers.
+
+- **BASSE** — [core/game.gd:443](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:443)  
+  `throttle` n’est pas borné côté core. Un adaptateur ou replay invalide peut faire sauter `playerZ` trop loin et compresser les transitions de stage.  
+  **Correction :** `throttle = clampf(throttle, 0.0, C.FAST_FACTOR)` dans `_advance_forward`.
+
+- **BASSE** — [core/game.gd:639](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:639), [core/game.gd:664](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:664)  
+  Les drops d’obstacles mobiles utilisent `o["x"]/o["y"]`, pas le centre animé calculé pour la collision.  
+  **Correction :** générer le power-up à `c["x"]/c["y"]`.
+
+- **BASSE** — [core/game.gd:583](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:583)  
+  `_apply_magnets()` divise par `m["zr"]` sans garde. La génération actuelle évite zéro, mais le core n’est pas défensif.  
+  **Correction :** ignorer l’aimant si `zr <= EPS`.
+
+**Top 5 Avant Reprise Dev**
+
+1. Borner toutes les vitesses de balle, surtout `_launch_speed()` et `_spawn_multi()`.
+2. Rendre les collisions continues au plan d’impact avec interpolation `x/y/time`.
+3. Trancher le contrat déterministe : bit-exact réel ou garde-fous par propriétés.
+4. Corriger les snapshots 2 joueurs et les resets `start/continue/life loss`.
+5. Revoir les soupapes `advance-gate`/boss pour éviter score gratuit, suppression de balles et états opaques.
+tokens used
+74 994
+**Findings**
+
+- **HAUTE** — [core/game.gd:281](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:281), [core/ball.gd:27](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/ball.gd:27)  
+  `_launch_speed()` n’est jamais borné à `MAX_VZ`. À haut stage, le multiplicateur `+1% / 10 stages` peut dépasser `3400`, puis `Ball.launch()` accepte la vitesse telle quelle.  
+  **Correction :** retourner `minf(C.MAX_VZ, computed_speed)` et ajouter une normalisation centrale après chaque mutation de vitesse.
+
+- **HAUTE** — [core/game.gd:254](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:254), [core/game.gd:268](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:268), [core/game.gd:825](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:825)  
+  Le mode 2 joueurs ne capture/restaure pas plusieurs états transitoires : `_blockT`, `_bossStuckT`, `_brickStuckT`, `_electricCd`, `hitStopT`, `glueHoldT`, `_pendingLaunch`, `lastLoot`. Ces états peuvent fuiter d’un joueur vers l’autre.  
+  **Correction :** inclure ces champs dans `_capture/_restore` ou les réinitialiser explicitement au switch joueur.
+
+- **HAUTE** — [core/game.gd:5](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:5), [core/game.gd:762](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:762), [core/game.gd:142](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:142)  
+  Le fichier déclare lui-même que la longue durée n’est pas bit-exacte, et la simulation utilise `sqrt`, `sin/cos` et des flottants de gameplay. C’est incompatible avec un objectif golden bit-exact multi-plateforme.  
+  **Correction :** choisir clairement le contrat : propriétés seulement, ou bien LUT/fixed-point/ticks entiers pour toute logique de gameplay.
+
+- **MOYENNE** — [core/game.gd:558](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:558), [core/game.gd:616](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:616), [core/ball.gd:36](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/ball.gd:36)  
+  Les collisions gate/obstacle détectent bien le croisement en `z`, mais testent `x/y` à la position finale du substep, pas au plan d’impact. À haute vitesse latérale ou porte mobile, cela produit des faux passages/rebonds aux bords.  
+  **Correction :** calculer `alpha = (plane_z - prevZ) / (z - prevZ)`, interpoler `x/y`, et évaluer la porte au temps d’impact.
+
+- **MOYENNE** — [core/game.gd:364](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:364), [core/game.gd:653](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:653)  
+  Le hit-stop n’arrête pas les substeps déjà accumulés dans la frame courante. Un boss tué au premier substep peut laisser tourner plusieurs substeps avant le gel effectif.  
+  **Correction :** sortir de la boucle fixe dès que `hitStopT > 0`.
+
+- **MOYENNE** — [core/game.gd:750](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:750)  
+  `_spawn_multi()` ajoute `cos/sin * 200` sans re-clamper `vx/vy`. Des multi successifs peuvent dépasser `MAX_SIDE_V`, cassant l’invariant de bornage.  
+  **Correction :** `nb.vx = clampf(..., -C.MAX_SIDE_V, C.MAX_SIDE_V)` idem `vy`, et borner `vz`.
+
+- **MOYENNE** — [core/game.gd:804](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:804)  
+  L’aide à la visée cible `holeX/holeY` bruts, pas `Level.gate_gap()`. Pour `slide/iris/grow`, elle vise une ouverture différente de celle utilisée par la collision.  
+  **Correction :** viser le gap effectif, idéalement prédit au temps d’arrivée.
+
+- **MOYENNE** — [core/game.gd:565](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:565), [core/game.gd:627](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:627), [core/paddle.gd:29](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/paddle.gd:29)  
+  La physique reste AABB rectangulaire alors que le rendu expose `holeShape`, `oshape` et morph paddle. C’est un couplage caché rendu/sim, visible dès qu’une forme non-rectangle est censée être jouable.  
+  **Correction :** déplacer les primitives de collision shape-aware dans `core/`.
+
+- **MOYENNE** — [core/game.gd:455](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:455)  
+  Un boss peut être cassé en maintenant simplement l’avance 6 secondes au cap, avec score attribué, sans hit de balle.  
+  **Correction :** transformer cette soupape en déblocage sans score, ou exiger une condition de vrai blocage.
+
+- **MOYENNE** — [core/game.gd:513](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:513), [core/game.gd:430](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:430)  
+  Le déblocage d’un mur normal supprime toutes les balles libres puis peut déclencher une perte de vie immédiate. C’est brutal et peu lisible comme invariant.  
+  **Correction :** marquer le gate cleared et servir une balle contrôlée, ou ne pas supprimer les balles libres.
+
+- **MOYENNE** — [core/game.gd:302](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:302), [core/game.gd:341](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:341)  
+  Plusieurs timers gameplay décrémentent au `dt` externe, pas au tick fixe. À frame pacing différent, les frontières de bonus/timeout peuvent diverger.  
+  **Correction :** décrémenter `stageTime`, TTLs et hit-stop en ticks fixes ou en compteurs entiers.
+
+- **BASSE** — [core/game.gd:443](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:443)  
+  `throttle` n’est pas borné côté core. Un adaptateur ou replay invalide peut faire sauter `playerZ` trop loin et compresser les transitions de stage.  
+  **Correction :** `throttle = clampf(throttle, 0.0, C.FAST_FACTOR)` dans `_advance_forward`.
+
+- **BASSE** — [core/game.gd:639](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:639), [core/game.gd:664](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:664)  
+  Les drops d’obstacles mobiles utilisent `o["x"]/o["y"]`, pas le centre animé calculé pour la collision.  
+  **Correction :** générer le power-up à `c["x"]/c["y"]`.
+
+- **BASSE** — [core/game.gd:583](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:583)  
+  `_apply_magnets()` divise par `m["zr"]` sans garde. La génération actuelle évite zéro, mais le core n’est pas défensif.  
+  **Correction :** ignorer l’aimant si `zr <= EPS`.
+
+**Top 5 Avant Reprise Dev**
+
+1. Borner toutes les vitesses de balle, surtout `_launch_speed()` et `_spawn_multi()`.
+2. Rendre les collisions continues au plan d’impact avec interpolation `x/y/time`.
+3. Trancher le contrat déterministe : bit-exact réel ou garde-fous par propriétés.
+4. Corriger les snapshots 2 joueurs et les resets `start/continue/life loss`.
+5. Revoir les soupapes `advance-gate`/boss pour éviter score gratuit, suppression de balles et états opaques.

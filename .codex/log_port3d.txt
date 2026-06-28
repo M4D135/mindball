@@ -1,0 +1,1792 @@
+OpenAI Codex v0.142.3
+--------
+workdir: /Users/david/Projets/RICOCHEY_PACK
+model: gpt-5.5
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 019f09f7-a44f-7b13-90ed-22c300ff186e
+--------
+user
+Projet Godot 4.7 RICOCHEY (remake de "The Light Corridor") dans le dossier courant. Objectif FINAL: une version iOS en VRAI moteur 3D, en reutilisant le CORE deterministe (core/) et en refaisant le rendu en 3D. NE MODIFIE RIEN. Reponds en FRANCAIS, Markdown.
+
+MISSION — Produire un PLAN DE PORTAGE iOS 3D concret et argumente. Lis: `docs/DESIGN_DOC.md`, `docs/IOS_3D_BUILD_GUIDE.md`, `source/godot/PLAN.md`, `docs/MASTER_RICOCHEY.md`, et les en-tetes de `source/godot/core/game.gd` + `core/constants.gd` + `render/projection.gd`.
+
+Produis:
+1. DECISION D'ARCHITECTURE argumentee: (A) garder Godot 4.7 et basculer le renderer en Forward Mobile/Metal en gardant le core GDScript, vs (B) porter le core en Swift/SwiftUI+Metal natif, vs (C) Unity/Unreal. Donne le pour/contre de chaque pour CE projet (core pur reutilisable, taille ~5000 lignes, exigence de fidelite visuelle flat/unshaded, multitouch). Recommande-en UNE.
+2. La sequence d'etapes TESTABLES pour le portage rendu 3D (camera, 4 quads de couloir, anneaux blancs, murs+trou noir, sphere metal, cadre raquette, fog, unshaded) en s'appuyant sur la projection 2D existante comme spec.
+3. Les pieges iOS specifiques (Xcode/templates Godot iOS, signing, multitouch natif, perfs Metal, orientation portrait/paysage via set_world_mode).
+4. Comment GARDER la parite avec la maquette 2D pendant le portage (le golden + le determinisme de generation).
+
+Termine par une feuille de route ordonnee (etapes numerotees) et les 5 risques majeurs du portage.
+
+codex
+Je vais lire uniquement les documents et les en-têtes demandés, puis je synthétiserai un plan de portage sans toucher aux fichiers.
+exec
+/bin/zsh -lc "sed -n '1,260p' docs/IOS_3D_BUILD_GUIDE.md" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "sed -n '1,240p' docs/DESIGN_DOC.md" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+# 📱 Guide build iOS 3D — Ricochey
+
+Deux voies pour la version iOS 3D natif. La **voie A (Godot)** réutilise 100% du cœur fourni.
+
+---
+
+## Voie A — Godot 4.7 + renderer Mobile/Metal (RECOMMANDÉ, réutilise tout)
+Le cœur (`source/godot/core/`) et la logique sont déjà en Godot. On change juste le **renderer** et on **refait le rendu en 3D**.
+
+### Prérequis Mac
+- **Xcode** (App Store) — ouvre-le une fois.
+- **Godot 4.7** macOS — https://godotengine.org/download/macos/
+- Un **Apple ID** (gratuit OK pour tester sur ton iPhone ; payant 99$/an pour TestFlight/Store).
+
+### Étapes
+1. Copie `source/godot/` sur le Mac, ouvre `project.godot` dans Godot 4.7.
+2. **Renderer** : Project Settings → Rendering → Renderer → `mobile` pour le mobile (Metal). Desktop = `forward_plus`.
+3. **Refais le rendu 3D** (le `main.gd` 2D actuel = projection `_draw`) : crée une scène 3D (Camera3D + WorldEnvironment + meshes) qui lit `game.gd` et place les nœuds aux coords du §3 du DESIGN_DOC. Garde le look flat (§5) : parois unshaded, fond noir, fog léger, reflets seulement sur la bille.
+4. **Export → iOS** : Project → Export → preset iOS → Bundle ID `com.m4d135.ricochey` → renseigne ton **App Store Team ID** (Xcode → Settings → Accounts) → Export le **projet Xcode**.
+   - ⚠️ L'export iOS de Godot **doit se faire sur macOS** (échoue en headless/Linux). C'est pour ça qu'on passe le pack sur le Mac.
+   - Icônes : il faut au moins l'icône 1024×1024 (+ 120/152/167/180). Génère-les depuis un logo.
+5. **Xcode** : ouvre le `.xcodeproj` → onglet **Signing & Capabilities** → **Automatically manage signing** → choisis ton **Team**.
+6. Branche l'iPhone (USB), sélectionne-le, **▶ Run**. 1ère fois : Réglages iPhone → Général → VPN et gestion → fais confiance au certif dev.
+
+---
+
+## Voie B — Unity / Unreal (si tu veux un autre moteur)
+- **Porte le cœur** (`core/*.gd`) en C# (Unity) ou C++ (Unreal). C'est de la logique pure (pas d'API moteur) : faisable. Garde le **RNG bit-exact** (`rng.gd`) à l'identique.
+- Refais le rendu 3D selon le DESIGN_DOC.
+- Plus de boulot que la voie A (réécriture du cœur), mais accès aux features 3D haut de gamme.
+
+> ⚠️ **Le web n'est PAS une cible 3D** : les navigateurs tournent en WebGL (pas de Forward+/Vulkan), d'où le choix 2D pour le web. Le 3D, c'est natif (iOS/Steam/PC).
+
+---
+
+## Steam (bonus, depuis la même base Godot)
+- Export PC natif (Linux/Windows/Mac) en `forward_plus`. Intègre le SDK Steamworks (achievements, cloud).
+- Le rendu 3D fait pour iOS marche aussi sur desktop (Forward+).
+
+---
+
+## Checklist de fidélité (vs `reference_captures_original/`)
+- [ ] Parois pleines couleur unie, sol/plafond plus foncés
+- [ ] Jonctions blanches (anneaux + arêtes), pas de damier
+- [ ] Murs = dalles pleines + TROU NOIR rectangulaire + liseré blanc, collés à un bord (sauf iris/slide mobiles)
+- [ ] Palette qui cycle tous les 4 niveaux
+- [ ] Fond noir, bille métal, raquette translucide
+- [ ] 3 vies en billes métal, score LED rouge 7-seg
+- [ ] Murs multi-cartes + paddle ennemi (backlog)
+- [ ] Disco/thèmes animés + briques cassables (gardés)
+
+ succeeded in 0ms:
+# 🎮 RICOCHEY — Document de Design Complet (pour build iOS 3D)
+
+> Spec complète du jeu pour porter Ricochey en **moteur 3D natif iOS**. La maquette **web 2D** fournie
+> dans `source/godot/` est l'**implémentation de référence** : tout le CŒUR (physique, génération, règles)
+> y est, indépendant du rendu, et **réutilisable tel quel** ou comme spec exacte. Le rendu, lui, est à
+> refaire en 3D (le 2D de référence est de la projection perspective `_draw`).
+
+---
+
+## 1. Concept
+Clone de **The Light Corridor** (Infogrames 1990, Amiga). On lance une **bille métal** dans un **couloir
+qui file dans l'écran**, on **avance** à son rythme, on **franchit des ouvertures** dans des murs, et on
+**rattrape la bille au retour** avec une **raquette** dans le plan le plus proche. Rater = perdre une vie.
+Mélange **timing / franchissement / squash / casse-brique**. Cf `LIGHT_CORRIDOR_REFERENCE.md`.
+
+---
+
+## 2. Architecture (À RÉUTILISER tel quel)
+Le code est séparé **CŒUR (logique pure) ↔ RENDU**. Pour le build 3D, **garde le cœur, refais le rendu**.
+
+### Cœur (réutilisable, indépendant du moteur) — `source/godot/core/`
+| Fichier | Rôle |
+|---|---|
+| `game.gd` | Simulation pure : `step(dt, input)`, état (bille(s), raquette, vies, score, stage), tunnel continu généré en streaming, événements émis (Array `events`) consommés par le rendu/son. **Aucun rendu.** |
+| `level.gd` | Génération procédurale déterministe (`gen_chunk(stageIndex, seed)`) + `gate_gap(gate, t)` (ouverture courante, animée), types de murs/obstacles, briques. |
+| `constants.gd` | Toutes les constantes (dimensions monde, vitesses, vies, distances). Voir §11. |
+| `ball.gd`, `paddle.gd` | Entités. |
+| `rng.gd` | RNG déterministe **bit-exact** (même seed → même niveau partout). |
+| `input_state.gd` | Struct d'entrée : `paddleX/Y` (∈[-1,1]), `advance`, `advanceFast`(boost), `throttle`, `launch`, etc. |
+| `progression.gd`, `stagecode.gd` | Progression + codes de stage. |
+
+> **Le cœur est en GDScript mais c'est du calcul pur** : facile à porter en Swift/C#/C++ (pas d'API moteur).
+> Les **tests** (`source/godot/tests/`) valident le bit-exact vs la version TypeScript d'origine — garde-les comme spec.
+
+### Rendu (À REFAIRE en 3D) — `source/godot/main.gd` + `source/godot/render/`
+Le 2D de référence dessine en projection perspective (`_draw`). En 3D natif tu places de vrais nœuds 3D
+aux coordonnées que le cœur calcule (voir §3).
+
+---
+
+## 3. Système de coordonnées & projection
+- Monde : **section carrée** `x ∈ [-HALF_W, HALF_W]`, `y ∈ [-HALF_H, HALF_H]` (y vers le BAS positif), `z` = profondeur (depth) qui augmente vers le loin.
+- `playerZ` = position d'avance du joueur. Les objets ont un `z` absolu ; à l'écran on affiche `zr = z - playerZ` (profondeur relative).
+- La **raquette** est au plan joueur (zr=0). La **bille** vole en z. Les **murs** arrivent vers le joueur quand il avance.
+- **Projection 2D de réf** : `Projection.project(x, y, zr)` → point écran + échelle (point de fuite central, perspective forte).
+- **En 3D** : caméra reculée regardant -Z ; un objet à (x, y, zr) se place en `(x*S, -y*S, -zr*S)` avec une échelle S (ex 0.01). Le couloir = 4 quads (parois) de zr=0 à zr=DRAW_DISTANCE.
+
+---
+
+## 4. Boucle de jeu & mécaniques
+- **États** : `title → ready (bille collée à la raquette) → playing → (gameover|win)`. Pause possible.
+- **Lancer** : tap / clic / espace → la bille part. (Original : 2 vitesses lent/rapide ; ici tap = lancer.)
+- **Avancer** : le joueur fait défiler le couloir (2 doigts / clic maintenu / Entrée). **Boost** = avance rapide (3 doigts / Maj). On peut stopper pour s'aligner.
+- **Rebond** : la bille rebondit sur les parois (x/y) et sur les murs/obstacles au fond → **revient** vers le joueur.
+- **Franchir une ouverture** = la bille (et idéalement la raquette) passent par le TROU NOIR du mur → combo + points. Frôler le bord = bonus near-miss.
+- **Rattraper** : quand la bille revient au plan joueur, la **raquette** doit la couvrir, sinon **perte de vie** (bille ré-attachée, reprise au point d'arrêt).
+- **3 vies** (`START_LIVES=3`). Vies affichées en billes métal (HUD).
+- **Retour de proximité** : un rebond sur un mur JUSTE devant renvoie la bille plus vite (tension).
+- **Scoring** : points au franchissement, combos, frôlements, casse de briques.
+
+---
+
+## 5. Le LOOK (pseudo-3D solide façon Amiga) — voir `maquette_captures/`
+- **4 parois PLEINES couleur unie**, légèrement assombries vers le loin (dégradé proche→loin = profondeur). **Sol + plafond plus FONCÉS** que les parois latérales.
+- **Jonctions BLANCHES** : anneaux de segment (rectangles) qui reculent + 4 arêtes diagonales blanches.
+- **Cap du fond** : remplir le point de fuite d'une couleur très sombre (PAS de carré noir béant).
+- **Palette 256 qui cycle tous les 4 niveaux** (`_cycle_color` : HSV, `bloc = (stage-1)/4`).
+- **Murs** = dalles PLEINES OPAQUES couleur du thème + **TROU NOIR rectangulaire** + **liseré blanc** autour du trou.
+- **Fond NOIR**. Bille **métal brillante** (highlight). Raquette = cadre fin (squash&stretch à l'impact).
+- À ÉVITER : tunnel rond, damier sur parois, glow/bloom néon qui lave tout, GI qui éclaire les parois (en 3D : parois en **unshaded**/flat, pas de SDFGI qui inonde).
+
+---
+
+## 6. Catalogue des MURS / OBSTACLES (cf `level.gd` + `render/obstacles.gd`)
+**Murs à franchir** (un `gate` = mur plein + ouverture `gate_gap`) :
+- **Statique partiel** : ouverture collée à un bord (jamais un trou flottant central — voir l'edge-snap dans `gate_gap`).
+- **Iris** (`kind:"iris"`) : ouverture **variable en taille** (se ferme/ouvre).
+- **Slide** (`kind:"slide"`) : ouverture **mobile** (coulisse horizontale/verticale).
+- **Grow** (`kind:"grow"`) : ouverture qui grandit/rétrécit.
+- **Edge / border** : barre pleine-largeur ou pleine-hauteur, ouverture sur un côté (porte ascenseur).
+- **Banner** (`label`) : mur avec le **n° de STAGE peint** dessus (annonce).
+- **Boss wall** : mur du boss.
+
+**Obstacles** (`render/obstacles.gd`) : boss insecte-robot (6 types + MASTER), bumper néon, guillotine, barrière électrique, mur de coin, **briques cassables Arkanoid** (couleurs disco défilantes, HP), dalle générique.
+
+**Power-ups** : polyèdres wireframe tournants (vie, raquette+grande, +petite=malus, aimant/catch, 2e raquette, ×2 score, slow, pierce, shield, multi-balle, fog).
+
+**Aimants** : bobines qui dévient la bille.
+
+### ⚠️ BACKLOG à coder (demandes David, pas encore en 2D) :
+1. **Murs MULTI-CARTES** : grille (ex 4×3) de **plaques** qui **apparaissent/disparaissent** dans le temps ; la bille passe par les cases ouvertes, rebondit sur les plaques fermées. (Une API `gate_cell_open(g,col,row,t)` avait été prototypée en 3D — à refaire proprement avec un garde-fou de jouabilité : garantir un chemin ouvert.)
+2. **PADDLE ENNEMI** : une 2e raquette **adverse** apparaît à une profondeur quelques secondes, **suit/intercepte la bille** et la **renvoie** vers le joueur (pic de difficulté). Distinct du `twin` (qui est un helper).
+
+---
+
+## 7. Passages thémés & juice (présents, à GARDER — David aime)
+- **Passages thémés** tous les ~5 niveaux : disco / glace / inferno / casino / tempête / void. Chacun a un **sol thémé animé** (`render/floors.gd`) + une **ambiance lumineuse** (`light_mode` : disco/strobe/pulse/dark) qui anime le fond/le décor.
+- **Juice** : trail de bille, squash&stretch raquette à l'impact, hit-stop (gel d'image bref), énergie de combo, événement PERFECT, FOV punch, FX vitesse (speed-lines au boost = « warp »), particules de casse, vignette.
+- **Audio** procédural (`platform/audio.gd`) : SFX synthétisés par event (rebonds selon matériau, franchissement, frôlement cristallin, casse, zap, lancer, level-up, game-over) + **musique réactive** au combo/vitesse. (David : musique à l'écran titre, pas en jeu — à ajuster.)
+
+---
+
+## 8. HUD
+- Bandeau bas. **Vies = billes métal** à gauche. Score + stage.
+- **À FAIRE (fidélité)** : chiffres **LED rouges 7-segments** (score à droite, TIME). Annonce STAGE déjà peinte sur un mur.
+
+---
+
+## 9. Contrôles
+**Tactile (mobile + écran tactile) — `_input` + branche tactile de `_gather_input` dans `main.gd`** :
+- **1 doigt TAP** (court, peu bougé) = **lancer** la bille.
+- **1 doigt MAINTENU + glisse** = **bouger la raquette** (drag RELATIF, pas de téléport ; au relâchement elle gèle).
+- **2 doigts** = **avancer**. **3 doigts** = **boost** (avance rapide).
+- Anti-souris-fantôme (`_touchMode`). Raquette **recentrée** en entrant en "ready".
+
+**PC** : souris = raquette · clic gauche = lancer/avancer · Maj/clic-droit = boost · S/flèches = raquette · D = démo · P = pause · M = mute.
+> ⚠️ Trackpad laptop : les navigateurs n'exposent PAS le multitouch trackpad (events souris seulement). Mobile/écran tactile = multitouch complet.
+
+---
+
+## 10. Plateformes
+- **Web 2D** (maquette actuelle, déployée `ricochey.estrasse.fr`) : renderer gl_compatibility, ultra-léger.
+- **iOS 3D natif** (objectif David) : refaire le rendu en 3D (Godot Forward Mobile/Metal, Unity, Unreal, ou maison). Le cœur se réutilise. Reflets/ombres possibles en natif (sans la limite WebGL).
+- **Steam** : export PC natif possible depuis la même base.
+
+---
+
+## 11. Constantes clés (`core/constants.gd`)
+- `HALF_W`, `HALF_H` : demi-section du monde (adaptatif portrait/wide).
+- `START_LIVES := 3`
+- `INITIAL_VZ := 1500.0` (bille rapide façon flipper) · `MAX_VZ := 3400.0` (plafond) · `FAST_FACTOR := 2.8` (boost)
+- `DRAW_DISTANCE`, `STAGE_SPAN` (longueur d'un stage en z), `FIXED_DT` (pas de physique), `BALL_R`, `PADDLE_W/H`.
+- Génération : densité de murs/obstacles, grappes, espacement (réglés « pas assez rapide / trop de couloirs vides »).
+
+---
+
+## 12. Déterminisme & tests
+- **RNG bit-exact** : même seed (« RICOCHEY ») → même couloir partout. Crucial pour le port (un niveau testé en 2D = identique en 3D).
+- `source/godot/tests/` : garde-fous (jouabilité, anti-coast, bornage) + snapshot golden de génération (`level_ref.json`). **Si tu modifies la génération, régénère le golden** (`tests/regen_level_ref.gd`).
+
+---
+
+## 13. Conseils pour le port 3D (iOS)
+1. **Réutilise le cœur** (`game.gd`/`level.gd`/…) → porte-le en Swift/C#/C++ OU garde Godot et change juste le renderer en Forward Mobile (Metal).
+2. **Le rendu** : caméra reculée, 4 quads de couloir (parois pleines unshaded + couleur du thème), anneaux blancs, murs = quads opaques + trou noir, bille = sphère métal, raquette = cadre.
+3. **Garde le look flat** : parois en unshaded (pas de lumière qui les lave), fog léger pour la profondeur, fond noir. Reflets UNIQUEMENT sur la bille (sonde de réflexion / SSR).
+4. **Multitouch natif** = direct sur iOS (pas la limite navigateur).
+5. **Code les 2 features backlog** (multi-cartes + paddle ennemi) directement en 3D.
+
+---
+
+## 14. Captures
+- `reference_captures_original/` : 13 captures de l'**original** Light Corridor (la cible de fidélité).
+- `maquette_captures/` : le **look actuel** de la maquette 2D (parois pleines, jonctions blanches, trou noir, profondeur).
+
+exec
+/bin/zsh -lc "sed -n '1,260p' source/godot/PLAN.md" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "sed -n '1,260p' docs/MASTER_RICOCHEY.md" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+# Portage Ricochey → Godot 4.7 (gros projet, par étapes TESTABLES)
+
+Source de vérité = `../web/src/` (TypeScript, Canvas2D, qui marche : 16 tests verts, déployé
+web/iOS/Linux). On porte **par étapes**, chacune **vérifiée en headless** contre la version TS,
+pour ne JAMAIS avancer à l'aveugle. Lancer les tests : `./run-tests.sh`.
+
+Moteur : binaire Godot 4 (sur Luke/Linux : `~/bin/godot` → 4.4.1 stable ; sur le Mac :
+`/Applications/Godot.app/Contents/MacOS/Godot`). `run-tests.sh` auto-détecte le binaire
+(`$GODOT`, sinon `~/bin/godot`, sinon `godot`/`godot4` du PATH).
+Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/test_X.gd`.
+
+## Principe
+- Le **cœur** (logique pure : RNG, génération, physique, règles) se porte presque 1:1 (math/logique)
+  et se VÉRIFIE numériquement contre le TS (mêmes seeds → mêmes niveaux → mêmes positions).
+- Le **rendu** (Canvas2D → `CanvasItem._draw()` de Godot) et la **plateforme** (input/audio/storage)
+  sont des réécritures plus profondes, validées visuellement + tests de non-régression.
+
+## Étapes
+- [x] **1 — Fondation** : `core/rng.gd` (mulberry32 + hashSeed, BIT-EXACT ✅) · `core/constants.gd` ✅.
+- [x] **2 — Génération** : `core/level.gd` (genChunk complet : gates/obstacles/aimants/bonus/boss +
+      helpers gateGap/obstacleCenter/obstacleActive/matOf/stageLight/isBoss/isChallenge). VÉRIFIÉ
+      BIT-EXACT vs TS ✅ : `tests/test_level.gd` compare l'empreinte de 58 chunks (2 seeds × 29 stages
+      couvrant tutoriel/easy/rampe/tous les déblocages/archétypes défi/boss/master) = 11502 valeurs,
+      toutes identiques au vrai `level.ts` transpilé. Référence figée dans `tests/level_ref.json`
+      (régénérable via le bundle esbuild de `web/src/core/level.ts`, cf §Régénérer la référence).
+- [x] **3 — Physique & règles** : `core/ball.gd` · `core/paddle.gd` · `core/input_state.gd` ·
+      `core/game.gd` (step/substep, collisions gates+obstacles, advance-gate, vies/score/combo,
+      power-ups, boss, aimants, 2 joueurs, continues) · `core/demo_bot.gd` (IA) · `core/stagecode.gd`
+      (codes de stage, BIT-EXACT vs TS) · `core/progression.gd` (profil + sanitisation anti-corruption).
+      VÉRIFIÉ par garde-fous structurels `tests/test_game.gd` : le bot navigue ≥ 8 stages sur 2 seeds
+      (balles bornées, pas de crash) + un joueur PASSIF fait game-over ≤ stage 7 (no-coast/anti-farm).
+      `tests/test_stagecode.gd` (bit-exact) + `tests/test_progression.gd` (sanitisation). 6/6 verts.
+      NB : pas de bit-exact sur les trajectoires longues (sin/cos/hypot divergent légèrement entre
+      runtimes → chaos des rebonds) ; on teste des PROPRIÉTÉS, comme les garde-fous TS.
+- [ ] **4 — Rendu** : `render/` — projection perspective (project/corner/fade/fogA), tunnel, murs,
+      balle, raquette, boss, power-ups, **HUD docké**. Node de dessin custom (`_draw`).
+- [ ] **5 — Plateforme** : input (InputEvent : tactile/souris/clavier), audio (AudioStreamPlayer),
+      storage (`user://` ConfigFile), orientation.
+- [ ] **6 — Intégration** : scène principale + boucle `_process` (pas fixe FIXED_DT), assemblage.
+- [ ] **7 — Tests & export** : porter les 16 garde-fous en GDScript headless ; exports iOS/PC/web.
+
+- [~] **4 — Rendu** : `render/projection.gd` (project + computeViewport, port de projection.ts/
+      viewport.ts) + `main.gd::_draw` FONCTIONNEL : tunnel perspective (anneaux), murs avec trou
+      animé (gateGap), obstacles (boss/bumper/électrique colorés), power-ups, balle, raquette, HUD
+      (stage/score/vies + overlays ready/pause/gameover/démo). ✅ JOUABLE + validé visuellement
+      (capture headless via Xvfb/llvmpipe, stage 3 OK). ⏳ RESTE le port 1:1 du polish de
+      renderer.ts (1526 l) : bloom, FX/particules, dancefloor, HUD docké riche, formes de trous.
+- [x] **5 — Plateforme** : input clavier/souris → InputState ✅ · **audio** `platform/audio.gd`
+      (AudioFx : synthèse procédurale PCM, son par matériau métal/verre/bois/pierre/cristal, 14 SoundType,
+      pan/depth/speed) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
+      atomique, robuste corruption, branché à progression) câblé (charge au boot, sauve au game-over) ✅.
+      ⏳ RESTE : tactile, orientation/resize, écho/réverbe tunnel (bus DSP).
+- [x] **6 — Intégration** : `main.tscn` + `main.gd::_process` (boucle, pas fixe via Game.step) reliant
+      Game↔render↔input↔audio↔storage + mode démo (bot). Scène de lancement.
+- [~] **7 — Exports** : **PC Linux** (`build/ricochey.x86_64`, 70 Mo autonome) ✅ + **Web/wasm**
+      (`build-web/`) ✅, via `export_presets.cfg` + templates Godot 4.4.1. ⏳ RESTE : **iOS** (exige
+      Mac/Xcode) ; portage des 16 garde-fous restants en GDScript (8/16 faits : rng/constants/level/
+      game(playthrough+no-coast)/stagecode/progression/storage/audio).
+      Builds non versionnés (gitignore) — régénérer : `~/bin/godot --headless --path . --export-release "Linux" build/ricochey.x86_64`.
+
+Outil : `tests/shot.gd` = capture PNG headless du rendu (`xvfb-run ~/bin/godot --path . --script
+res://tests/shot.gd`), pour valider visuellement sans display.
+
+## État
+Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
+bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
+procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
+8/8 tests Godot verts. RESTE : iOS (Mac requis), tactile, polish renderer 1:1 (FX/bloom/dancefloor
+avancés), garde-fous 9-16. Lancer : `~/bin/godot --path godot/` ou `godot/build/ricochey.x86_64`.
+Commandes : souris=raquette, clic=avancer, clic droit=vite, Espace=lancer, R=rejouer, P=pause,
+M=mute, D=démo. Le jeu TS reste la référence + produit web livré (ricochey.estrasse.fr).
+
+## Régénérer la référence (`tests/level_ref.json`)
+Si `web/src/core/level.ts` change, régénérer l'empreinte de référence (sinon le test compare à
+l'ancienne version). Le générateur est versionné dans `tests/genref.ts` (import relatif du vrai
+`level.ts`) :
+```bash
+cd godot/tests
+npx --yes esbuild@0.21.5 genref.ts --bundle --platform=node --format=cjs --outfile=/tmp/gr.cjs
+node /tmp/gr.cjs > level_ref.json
+```
+`genref.ts` importe `genChunk`/`hashSeed` du vrai `level.ts` et sort, pour chaque (stage, seed), une
+empreinte numérique plate de tous les champs (gates/obstacles/powerups/magnets) — encodage IDENTIQUE
+côté GDScript dans `tests/test_level.gd::_fp` (mapping kind→code documenté aux deux endroits).
+Requiert juste `npx`/node (pas besoin du `node_modules` de `web/`).
+
+ succeeded in 0ms:
+# 🎮 MASTER — Ricochey (clone 3D de The Light Corridor, Godot)
+
+> ## 🔄 PIVOT FINAL 2026-06-27 (lire en premier — remplace le pivot précédent)
+> **Décision David** : on est REVENU à la **version committée 2D** (`git HEAD aa9412b`, `main.tscn`), qui était « le bon clone profond ». Tout le travail 3D/natif/iOS/streaming de la session est **sauvegardé dans `git stash@{0}`** (rien perdu). Le plan :
+> - **Phase 1 (en cours)** : maxer la **web 2D** → maquette fidèle + riche. Déployée sur `ricochey.estrasse.fr` (rsync `--rsync-path="sudo rsync"` vers `ddd@57.131.41.21:/srv/ricochey.estrasse.fr/public/` — le `deploy-to-vps.sh` a été stashé).
+> - **Phase 2** : je prépare un **pack iOS complet sur le Bureau** (projet + specs + assets + design doc).
+> - **Phase 3 (David)** : il fait la version **iOS moteur 3D** à partir du pack.
+>
+> **Look = pseudo-3D solide façon Amiga** (PAS de raycasting littéral — un couloir vu de face s'y prête mal ; c'est de la projection perspective `_draw`, ultra-léger, tourne partout). Le rendu est dans `main.gd` (`_shell()` = parois, `_draw_gate()` = murs, `_cycle_color()` = palette).
+>
+> **Fait sur la base committée (Phase 1)** :
+> - Parois PLEINES couleur unie (sol/plafond foncés) + jonctions BLANCHES + profondeur ; cap du fond (plus de carré noir au point de fuite).
+> - Palette **256 qui cycle tous les 4 niveaux** (`_cycle_color`, HSV).
+> - Murs = dalles PLEINES OPAQUES + **TROU NOIR** rectangulaire + liseré blanc (`_draw_gate`).
+> - **Pas de mur-fenêtre** flottant pour les murs STATIQUES (edge-snap dans `gate_gap`, golden intact) — MAIS on **garde** les fenêtres dynamiques iris/slide/grow (variables/mobiles = voulues).
+> - **3 vies** (`START_LIVES=3`), **balle pinball-rapide** (`INITIAL_VZ=1500`, `MAX_VZ=3400`), **vrai boost** (`FAST_FACTOR=2.8`).
+> - **Multitouch** ajouté dans `main.gd` (`_input` + branche tactile dans `_gather_input`) : 1 tap=lancer / 1 maintenu=raquette (drag relatif) / 2=avance / 3=boost ; anti-souris-fantôme (`_touchMode`) ; raquette CENTRÉE en entrant en "ready".
+> - **Déjà présent + gardé** (David aime) : disco/strobe/pulse + sols thémés (`floors.gd`, `light_mode`), briques cassables Arkanoid (`_add_brick_wall`, kind "brick"), fenêtres variables/mobiles (iris/slide/grow).
+>
+> **BACKLOG maquette (demandes David, à coder)** :
+> 1. **Murs MULTI-CARTES** : grille de plaques qui apparaissent/disparaissent (n'existe pas encore en 2D).
+> 2. **Paddle ENNEMI** : adversaire temporaire (quelques sec) qui renvoie la balle (l'infra `twin`=helper existe mais c'est pas ça — faire un ennemi qui renvoie). 
+> 3. HUD LED rouge 7-seg · annonce STAGE (l'annonce sur mur existe déjà via `label`).
+> 4. Puis pack iOS Bureau.
+>
+> ⚠️ Bumps vitesse/vies/boost = constantes, golden inchangé. Tests `./run-tests.sh` restent verts.
+
+
+
+> ## 🔀 PIVOT 2026-06-27 (lire en premier)
+> - **Web DROPPÉ** (David : « tout buggé, vire la »). Code gardé (rien supprimé), aucun deploy web. La version flat web (gl_compatibility) reste exportable mais hors focus.
+> - **FOCUS = NATIF Forward+ (PC/5090) + iOS natif (Metal)**. Le renderer premium est conditionné par `_is_forward_plus()` dans `main3d.gd` : Forward+/Mobile → sky+SSR(desktop)+SDFGI(desktop)+sonde réflexion+glow+MSAA4x+ombres ; gl_compatibility → flat.
+> - **Godot migré 4.4.1 → 4.7** (symlink `~/bin/godot` → `~/.local/godot47/...`, `project.godot` `rendering_method="forward_plus"` + `.mobile="mobile"`). Tests 100% verts en 4.7.
+> - **Binaire natif** : `build/ricochey.x86_64` (Forward+, plein écran, tourne sur la RTX 5090). Re-build : `godot --headless --path . --export-release "Linux" build/ricochey.x86_64`.
+> - **iOS** : projet iOS-ready (icônes `ios_icons/`, bundle `com.m4d135.ricochey`, preset configuré). ⚠️ **L'export iOS échoue en headless/Linux (blank config error — limite Godot)** → **faire l'export depuis l'éditeur Godot sur le MacBook** (`192.168.1.128`). ZIP source + `GUIDE_iOS_RICOCHEY.md` envoyés à David. Team ID placeholder `0000000000` dans le preset → mettre le vrai dans Xcode.
+> - **Cache web racine CORRIGÉ** : Caddyfile `header / Cache-Control "no-cache"` ajouté (le `/index.*` ne couvrait pas `/` → David restait bloqué sur r7 des heures).
+> - **Streaming premium (Sunshine+Tailscale)** : installés sur la 5090 (`app-dev.lizardbyte.app.Sunshine.service`, Tailscale `david-5090`=100.65.237.63). App « Ricochey » ajoutée. `sunshine.conf`: `csrf_allowed_origins` + `origin_web_ui_allowed=wan`. **Bloqué** : 5090 headless (pas d'écran à capturer) + Tailscale relais-only + PC de David = Windows pro (antivirus bloque). Utilisable plus tard depuis appareil perso.
+> - Bugs gameplay corrigés cette session : audio câblé dans main3d (était absent), raquette recentrée en « ready », collision murs (bord borné), **désync collision virée** (`is_dyn=false` : plus de toggling visuel qui matchait pas la physique → fini les rebonds sur trous), lag (loading ne pré-génère plus 100 stages → tableau petit), FPS affiché en gros, version right-alignée.
+> - **iOS = renderer Mobile** : SSR/SDFGI gardés desktop-only (`if not OS.has_feature("mobile")`), sinon Forward Mobile plante.
+
+
+
+> Doc de reprise complet. Dernière maj : **2026-06-27 ~14:45**. Version en ligne : **3D r22**.
+> Projet : `/home/david/dav/projects/tunnelball/godot` · **Godot 4.4.1** · **Godot-only**.
+> **En ligne : https://ricochey.estrasse.fr/** (build Godot Web déployé).
+
+---
+
+## ⚡ TL;DR pour reprendre vite
+- Le jeu est un **clone 3D de The Light Corridor** (Infogrames 1990, Amiga). On a **pivoté de la 2D vers la 3D** dans cette session (sur demande de David).
+- **Le rendu 3D = `main3d.gd`** (scène `main3d.tscn`, racine Node3D). Il **réutilise 100% du cœur `core/game.gd`** (physique/collisions/score/génération inchangés, testés). La 2D (`main.gd`/`main.tscn`) est **conservée dans le repo** (rien supprimé, règle #1) mais n'est plus la scène principale.
+- **Scène principale** = `res://main3d.tscn` (cf `project.godot` `run/main_scene`).
+- **Renderer = gl_compatibility** (forcé dans `project.godot`, indispensable pour la 3D sur le **web mobile**). ⚠️ En gl_compatibility : pas de ReflectionProbe, glow/MSAA chers → on rend **FLAT** (façon Amiga).
+- Tests : `./run-tests.sh` doit rester **100% vert**. Si on touche la **génération** (`core/level.gd`) → **régénérer le golden** : `/home/david/bin/godot --headless --path . --script tests/regen_level_ref.gd`.
+
+---
+
+## 🗂️ Fichiers clés (3D)
+| Fichier | Rôle |
+|---|---|
+| `main3d.gd` | **LE renderer 3D** : Camera3D + WorldEnvironment + meshes. Tunnel (parois pleines + grille blanche), murs (gates), balle, raquette, obstacles, power-ups, aimants. Input tactile + clavier. Page LOADING. |
+| `main3d.tscn` | Scène principale (Node3D + script). |
+| `render3d/hud3d.gd` | **HUD** (CanvasLayer) : bande noire du bas = billes-vies (g) · TIME orange (c) · SCORE LED rouge (d). + STAGE/BEST en haut-gauche, **VERSION en gros vert haut-droite**, COMBO, messages centraux (loading/title/ready/gameover). Afficheur **LED 7-segments** maison. |
+| `core/game.gd` | **Cœur** (réutilisé de la 2D) : sim pure, `step(dt, inp)`, gates/obstacles/powerups/magnets, `ensure_field()` (génération par **lots GEN_BATCH=30**), `pregen_step(k)` (pré-charge pour la page loading), pouvoirs stockés (shatter/reculer/smash), shatter (18 mini-billes). |
+| `core/level.gd` | Génération procédurale (`gen_chunk`) + **cellules de mur** : `GATE_COLS=4`, `GATE_ROWS=3`, `gate_cell_open(g,col,row,t)`, `gate_open_cells(g,t)` (état des plaques dynamiques). |
+| `core/constants.gd` | Dimensions/vitesses. `HALF_W/H`, `INITIAL_VZ=1050` (boule rapide), `START_LIVES=3`, `STAGE_SPAN`, `DRAW_DISTANCE`. |
+| `research/lc/LIGHT_CORRIDOR_REFERENCE.md` | **Réf sourcée de l'original** (équipe d'agents : WebSearch + 2 Claude + grok + qwen). À LIRE avant de toucher au look/gameplay. |
+
+---
+
+## 🎨 Look (fidélité Light Corridor — RÈGLES David, NON négociables)
+- **Couloir** = grandes **PAROIS PLEINES couleur unie** (flat, façon Amiga 16/256 couleurs) + **4 arêtes** + **anneaux espacés** (nested rectangles, `RING=900`). **PAS** de grille longitudinale sur les parois.
+- **Sol + plafond plus FONCÉS** que les parois latérales.
+- **Quadrillage blanc** = **SEULEMENT sur les murs DYNAMIQUES** (grille de plaques qui s'ouvrent/ferment). Les **murs pleins statiques** = panneau solide + ouverture, **AUCUNE ligne de grille**. (~1/4 des murs dynamiques, cf `is_dyn` dans `_rebuild_gates`.)
+- **Ouverture à franchir = TROU NOIR** rectangulaire (juste le contour).
+- **Palette qui cycle** : `lc_themes` = 24 teintes mono réparties (golden ratio), **change tous les 4 niveaux** (fidèle à l'esprit ; David voulait « plus de couleurs 256 qui bouclent »).
+- **HUD** = bande noire bas : **billes métal = vies** (g) · **TIME** LED orange (c) · **SCORE** LED rouge 7-seg (d).
+- **Fond** quasi-noir teinté. **Fog léger** (0.006) → on voit loin, la grille converge (plus de carré noir).
+- À ÉVITER (pas dans l'original) : glow/bloom néon, reflets temps réel, MSAA lourd, gradients modernes, tunnel rond, grille longitudinale sur parois pleines.
+
+---
+
+## ⚙️ Perf (CRUCIAL — « 3D Amiga simple, ça doit pas ramer »)
+- **Stripé** (r21) : **glow OFF**, **pas de ciel/radiance**, **MSAA OFF** (FXAA seul), **ReflectionProbe retiré**. → render flat léger, FPS multiplié.
+- Meshes dynamiques (murs/liserés/raquette) en **ImmediateMesh** (buffers réutilisés, pas de re-création/frame) + **PackedArrays**.
+- `RDIST=2800` (distance de rendu des murs) ; tunnel/corridor recolorés par **uniform `tint`** (pas de rebuild de mesh par stage).
+- **Page LOADING** : pré-charge **100 niveaux** (`LOAD_STAGES=100`, `pregen_step(8)`/frame) au démarrage → zéro saccade de génération en jeu. Au-delà, `ensure_field()` génère par lots de 30.
+
+---
+
+## 🕹️ Contrôles
+- **Tactile (web mobile)** : **1 doigt = raquette** (DRAG RELATIF — bouge du déplacement du doigt, pas de téléport ; au relâchement la raquette GÈLE, aucune réassignation à un autre doigt) · **2 doigts = avance** · **3 doigts = boost** · **4 doigts = pouvoir stocké** · **tap court = lancer/rejouer**.
+- **PC** : souris = raquette · **S = avancer** · **D = boost** · Shift/clic droit = boost · Espace/Entrée = avance/lancer.
+- Fullscreen demandé au 1er contact (où supporté ; iOS Safari limité).
+- Paysage → mode PC/wide (couloir s'élargit).
+
+---
+
+## 🚀 Déploiement + ⚠️ LE PIÈGE DU CACHE
+- `./deploy-to-vps.sh` (export Web + rsync vers amiga VPS `ddd@57.131.41.21:/srv/ricochey.estrasse.fr/public`). `--no-build` pour skip l'export.
+- Caddy sert en static avec **`Cache-Control: no-cache, must-revalidate`** sur `/index.*` (corrigé cette session).
+- **MAIS** : l'iPhone de David **cache quand même** l'ancienne version (Safari ignore le no-cache sur une page déjà cachée). **Preuve à chaque fois** : comparer `sha256` du `index.pck` local vs `curl https://ricochey.estrasse.fr/index.pck` → ils matchent = le VPS est à jour.
+- **SOLUTION pour David** : taper une URL NEUVE `ricochey.estrasse.fr/?vNN` (bump NN à chaque deploy). Le `?vNN` = URL inédite → Safari recharge du serveur. Le **numéro de VERSION s'affiche EN GROS (vert) en haut-droite** + sur l'écran titre pour vérifier qu'on est à jour.
+- TODO permanent : auto cache-bust (redir Caddy `/`→`/?v=N`, ou versionner les fichiers) pour ne plus dépendre du `?vNN` manuel.
+
+---
+
+## 🤖 Dreamteam (agents)
+- `codex` (CLI, `codex exec --dangerously-bypass-approvals-and-sandbox`), `grok` (CLI), `claude` (CLI), `qwen` local (`curl 127.0.0.1:8081`), + sous-agents Claude (Agent tool) + WebSearch.
+- Sessions tmux `ricochey-dt` (fenêtres codex/cells/density/…). Codex a fait : retrait casse-briques, densité, mode shatter, pouvoirs stockés, cellules de mur (`gate_cell_open`).
+- L'équipe a établi la **réf Light Corridor** (`research/lc/LIGHT_CORRIDOR_REFERENCE.md`).
+
+---
+
+## 📌 Faits gameplay importants (issus de la recherche sur l'original)
+- The Light Corridor = **jeu de FRANCHISSEMENT D'OUVERTURES, PAS un casse-briques** → casse-briques **retiré**. **3 vies.** 50 niveaux, couleur change tous les 4. Balle MÉTAL, raquette translucide, 2 vitesses de lancer. Obstacles : murs multi-plaques, portes ascenseur, panneaux qui suivent, barrières électriques, boss.
+
+---
+
+## ✅ Reste à faire (demandes David en attente)
+1. **Config des touches dans un menu** (S/D remappables).
+2. **Page de présentation** soignée (titre).
+3. **Loading masqué** : écran « STAGE COMPLETE » + comptage du score pendant qu'on charge le lot suivant (anti-saccade mid-jeu).
+4. **Annonce STAGE** = gros texte pixel-bloc peint sur un mur (l'original montre « STAGE 23 » sur une paroi).
+5. **Boss qui BOUGE** (créature au point de fuite, cf capture).
+6. **Portes ascenseur H/V** (plaques pleine-largeur/hauteur qui coulissent) + panneaux qui suivent la raquette.
+7. **Vraie collision multi-plaques** (actuellement collision = ouverture simple ; les cellules dynamiques sont VISUELLES. Pour rendre les plaques bloquantes : codex avait câblé `gate_cell_open` dans `game.gd` mais ça cassait le bot → reverté ; refaire avec un bot/garde-fou adapté).
+8. **Auto cache-bust** permanent (cf section déploiement).
+
+---
+
+## 🧪 Commandes utiles (depuis `godot/`)
+| Quoi | Commande |
+|---|---|
+| Tests (100% vert) | `./run-tests.sh` |
+| Régénérer golden (si gen change) | `/home/david/bin/godot --headless --path . --script tests/regen_level_ref.gd` |
+| Capture gameplay (Xvfb + bot) | `RICOCHEY_SHOT_PLAY=1 ./capture-shots.sh <dir> <N>` |
+| Export + deploy | `./deploy-to-vps.sh` (ou `--no-build`) |
+| Vérifier que le VPS est à jour | comparer `sha256sum build-web/index.pck` et `curl -s https://ricochey.estrasse.fr/index.pck \| sha256sum` |
+| Binaire Godot | `/home/david/bin/godot` |
+
+---
+
+## 🍏 iOS (en TOUT DERNIER, sur Mac)
+La 3D **brillera en natif** (vrais reflets/ombres, 0 lag — pas la limite gl_compatibility du web). Export iOS Godot → Xcode (compile que sur Mac). Monétisation simulée câblée (autoloads StoreManager/MonetizationManager/AdsManager). Doc : `monetization/IOS_NATIVE_SETUP.md`. Bundle : `com.m4d135.ricochey`.
+
+---
+
+## 📜 Historique des versions (3D, cette session)
+r1 1er rendu 3D · r4 uniform recolor (anti-hitch stage) · r6 reflets ciel + fil-de-fer viré · r7 ImmediateMesh + MSAA · r8 fix relâchement raquette · r10 jonctions restaurées + boule rapide · r11 HUD original · r12 multi-plaques + densité · r15 cellules visuelles · r16 grille blanche + voir loin · r19 parois pleines + anneaux espacés · r20 murs pleins sans grille · **r21 strip effets (flat Amiga rapide) + page loading 100 levels + touches S/D** · **r22 redeploy propre**.
+
+exec
+/bin/zsh -lc "sed -n '1,220p' source/godot/core/game.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+## Game.gd — port de src/core/game.ts. Simulation pure (sans rendu/son). TUNNEL CONTINU INFINI :
+## sections générées en streaming devant, purgées derrière. Passer un stage = un COMPTEUR (pas de
+## reset de position). Le core n'émet que des événements (Array `events`).
+##
+## Vérifié par garde-fous STRUCTURELS (cf tests/test_game.gd) : pas de bit-exact sur longue durée
+## (sin/cos/hypot divergent légèrement entre runtimes → chaos des rebonds), on teste des PROPRIÉTÉS
+## (jouabilité, anti-coast, bornage) comme les garde-fous TS.
+class_name Game
+extends RefCounted
+
+const C := preload("res://core/constants.gd")
+const RNG := preload("res://core/rng.gd")
+const Level := preload("res://core/level.gd")
+const Ball := preload("res://core/ball.gd")
+const Paddle := preload("res://core/paddle.gd")
+
+const STUCK_UNBLOCK_S := 4.0
+const PADDLE_MIN := 45.0
+const PADDLE_MAX_W := 340.0
+const PADDLE_MAX_H := 270.0
+const DEF_HW := C.PADDLE_W / 2.0
+const DEF_HH := C.PADDLE_H / 2.0
+const MAX_BALLS := 6
+const TWIN_TIME := 14.0
+const CULL_BEHIND := 500.0
+const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+const GLUE_HOLD_S := 2.0
+
+# --- état joueur courant ---
+var balls: Array = []
+var paddle: Paddle = Paddle.new()
+var twin: Paddle = Paddle.new()
+var twinActive := false
+var twinTtl := 0.0
+var status := "intro"
+var introT := 0.0
+var stageBannerT := 0.0
+var playerZ := 0.0
+var lives := C.START_LIVES
+var score := 0
+var stageTime := float(C.STAGE_TIME)
+var volleys := 0
+var wallsBroken := 0
+var combo := 0
+var comboTimer := 0.0
+var time := 0.0
+var glue := false
+var glueTtl := 0.0
+var pierceT := 0.0
+var shieldOn := false
+var scoreMulT := 0.0
+var fastT := 0.0
+var fogT := 0.0
+var lastLoot = null
+var lootSeq := 0
+var boostFx := false
+var hitStopT := 0.0 # HIT-STOP (Nintendo) : gel d'image restant après un gros impact — lu par le rendu
+var infiniteLives := false
+var difficulty := 1
+var continues := 3
+var _electricCd := 0.0
+var _blockWallZ := -1.0
+var _blockT := 0.0
+var _bossStuckT := 0.0
+var _brickStuckT := 0.0
+var glueHoldT := 0.0
+var _pendingLaunch := false
+var timeoutCount := 0
+var events: Array = []
+var seedText := "RICOCHEY"
+var seedNum := RNG.hash_seed("RICOCHEY")
+var numPlayers := 1
+var active := 0
+# champ continu (z absolu)
+var gates: Array = []
+var obstacles: Array = []
+var powerups: Array = []
+var magnets: Array = []
+var _genTo := 0
+var _prevStage := 1
+var _fieldTick := 0
+var _snaps: Array = []
+var _acc := 0.0
+var _scoreF := 0.0
+
+func _init() -> void:
+	balls = [Ball.new()]
+	balls[0].reset_on_paddle(0, 0, 0)
+
+func set_seed(text: String) -> void:
+	seedText = text
+	seedNum = RNG.hash_seed(text)
+
+# --- accesseurs (étaient des getters TS) ---
+func stage() -> int:
+	return floori(playerZ / C.STAGE_SPAN) + 1
+func level_number() -> int:
+	return stage()
+func theme_index() -> int:
+	var n: int = C.THEMES.size()
+	return ((stage() - 1) % n + n) % n
+func is_challenge() -> bool:
+	return Level.is_challenge_stage(stage() - 1)
+func light_mode() -> String:
+	# Un PASSAGE thémé impose son ambiance lumineuse ; sinon ambiance déterministe normale.
+	var pt = passage_theme()
+	if pt != null:
+		if pt == "disco": return "disco"
+		if pt == "storm": return "strobe"
+		if pt == "void": return "dark"
+		if pt == "inferno": return "pulse"
+		return "normal"
+	return Level.stage_light(stage() - 1, seedNum)
+## Niveau MORPH : index de forme imposé ce niveau (1=rond 2=losange 3=triangle 5=hexa) ou -1.
+func shape_morph() -> int:
+	return Level.morph_shape_of(stage())
+## Passage THÉMÉ de ce niveau (disco/ice/casino/inferno/storm/void) ou null.
+func passage_theme():
+	return Level.passage_theme_of(stage())
+func progress() -> float:
+	return fmod(playerZ, C.STAGE_SPAN) / C.STAGE_SPAN
+func stage_code() -> String:
+	return _code_for(stage() - 1)
+
+func _code_for(i: int) -> String:
+	var SC = load("res://core/stagecode.gd")
+	if SC == null:
+		return ""
+	return SC.encode(seedNum, i)
+
+## Démarre au stage dont le code correspond (saut z absolu).
+func start_at_code(code: String) -> bool:
+	var SC = load("res://core/stagecode.gd")
+	if SC == null:
+		return false
+	var i: int = SC.decode(seedNum, code)
+	if i < 0:
+		return false
+	start_game(numPlayers, i * C.STAGE_SPAN)
+	return true
+
+func _sp(b) -> float:
+	return sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+
+## HIT-STOP : fige le jeu quelques ms (max 80) après un gros impact → punch « Nintendo ». Le gel
+## suspend TOUT (sim + timer) ; seul hitStopT décompte. Bref par design (sensation, pas une pause).
+func _punch(s: float) -> void:
+	hitStopT = minf(0.08, maxf(hitStopT, s))
+
+## RETOUR DE PROXIMITÉ : un rebond sur un mur juste DEVANT le joueur renvoie la balle plus vite
+## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
+func _prox_return(speed: float, wallZ: float) -> float:
+	var ahead := wallZ - playerZ
+	if ahead <= 0:
+		return minf(C.MAX_VZ, speed)
+	var prox := maxf(0.0, 1.0 - ahead / C.PROX_REACT)
+	return minf(C.MAX_VZ, speed * (1.0 + C.PROX_RETURN * prox))
+
+func _emit(type: String, depth := 0.0, speed := 0.0, x := 0.0, y := 0.0, points := 0, mat := 0) -> void:
+	events.append({"type": type, "depth": depth, "speed": speed, "x": x, "y": y, "points": points, "mat": mat})
+
+func _find_first(arr: Array, pred: Callable) -> Variant:
+	for e in arr:
+		if pred.call(e):
+			return e
+	return null
+
+# --- champ continu : génère devant, purge derrière ---
+func ensure_field() -> void:
+	var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
+	while _genTo * C.STAGE_SPAN < horizon:
+		var c := Level.gen_chunk(_genTo, seedNum)
+		gates.append_array(c["gates"])
+		obstacles.append_array(c["obstacles"])
+		powerups.append_array(c["powerups"])
+		magnets.append_array(c["magnets"])
+		_genTo += 1
+	var back := playerZ - CULL_BEHIND
+	if gates.size() and gates[0]["z"] < back:
+		gates = gates.filter(func(g): return g["z"] >= back)
+	_fieldTick += 1
+	if _fieldTick % 20 == 0:
+		obstacles = obstacles.filter(func(o): return o["z"] >= back and not o.get("broken"))
+		powerups = powerups.filter(func(p): return p["z"] >= back and not p.get("taken"))
+		magnets = magnets.filter(func(m): return m["z"] + m["zr"] >= back)
+
+## Régénère le champ avec les dimensions de monde COURANTES (changement d'orientation).
+func rebuild_field() -> void:
+	var z0 := floori(playerZ / C.STAGE_SPAN) * C.STAGE_SPAN
+	gates = gates.filter(func(g): return g["z"] < z0)
+	obstacles = obstacles.filter(func(o): return o["z"] < z0)
+	powerups = powerups.filter(func(p): return p["z"] < z0)
+	magnets = magnets.filter(func(m): return m["z"] < z0)
+	_genTo = floori(z0 / C.STAGE_SPAN)
+	ensure_field()
+	if status == "playing" or status == "ready":
+		for b in balls:
+			b.reset_on_paddle(0, 0, playerZ)
+		status = "ready"
+
+func start_game(n := 1, startZ := 0.0) -> void:
+	numPlayers = int(clampi(n, 1, 2))
+	active = 0
+	time = 0.0
+	_acc = 0.0
+	_snaps = []
+	for p in range(numPlayers):
+		_snaps.append(_fresh_run(startZ))
+	_restore(_snaps[0])
+	continues = 3
+	status = "ready"
+	stageBannerT = 2.6
+
+## CONTINUE : reprend au stage courant avec vies pleines. False si plus de continue.
+func continue_run() -> bool:
+	if continues <= 0 or numPlayers != 1:
+		return false
+	continues -= 1
+	lives = C.START_LIVES
+	combo = 0
+
+exec
+/bin/zsh -lc "sed -n '1,220p' source/godot/core/constants.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+## Constants.gd — port de src/core/constants.gd. Unités "monde" (x,y transverses, z profondeur).
+## Monde transversal FIXE 360 ; HAUTEUR adaptative portrait(480)/paysage(260) via set_world_mode.
+class_name C
+extends RefCounted
+
+const HALF_W_PORTRAIT := 360
+const HALF_H_PORTRAIT := 480
+const HALF_H_WIDE := 260
+static var HALF_W := HALF_W_PORTRAIT
+static var HALF_H := HALF_H_PORTRAIT
+
+const FOCAL := 600.0
+const STAGE_SPAN := 14400.0      # section/stage 3× plus longue (demande David)
+const DRAW_DISTANCE := 3400.0
+const PADDLE_W := 270.0          # raquette ÷2 (demande David)
+const PADDLE_H := 210.0
+const BALL_R := 26.0
+const INITIAL_VZ := 1500.0
+const MAX_VZ := 3400.0          # plafond ENCORE relevé (David « pas assez rapide ») — marge au retour de proximité
+const MAX_SIDE_V := 720.0
+const SPEED_GAIN := 1.0
+## Retour de proximité (levier de vitesse fidèle à l'original) : rebond proche devant = retour boosté.
+const PROX_REACT := 950.0
+const PROX_RETURN := 0.55
+const BASE_DRIFT := 0.0
+const FORWARD_SPEED := 500.0     # relevé (David « on sent pas la vitesse »)
+const FAST_FACTOR := 2.8
+const GATE_MARGIN := 120.0
+const BOSS_MARGIN := 380.0
+const START_LIVES := 3
+const STAGE_TIME := 60.0
+const POINTS_VOLLEY := 50
+const POINTS_POWERUP := 150
+const POINTS_BRICK := 75
+const TIME_BONUS := 100
+const SEGMENT_LEN := 700.0
+const FIXED_DT := 1.0 / 120.0
+
+## Palette synthwave 12 teintes (themeIndex = (stage-1) % 12).
+const THEMES := [
+	Vector3i(255, 25, 140), Vector3i(0, 225, 255), Vector3i(160, 45, 255), Vector3i(255, 95, 70),
+	Vector3i(60, 55, 235), Vector3i(50, 255, 150), Vector3i(255, 185, 20), Vector3i(255, 30, 80),
+	Vector3i(150, 255, 40), Vector3i(30, 150, 255), Vector3i(255, 120, 20), Vector3i(0, 235, 200),
+]
+const ACCENTS := [
+	Vector3i(0, 240, 255), Vector3i(255, 45, 150), Vector3i(255, 90, 235), Vector3i(255, 215, 70),
+	Vector3i(130, 130, 255), Vector3i(190, 255, 120), Vector3i(150, 60, 255), Vector3i(40, 255, 220),
+	Vector3i(255, 40, 200), Vector3i(255, 150, 40), Vector3i(40, 220, 255), Vector3i(255, 70, 160),
+]
+
+## Mode monde selon orientation + ratio écran (paysage : largeur suit le ratio, clamp 1.5..2.4).
+static func set_world_mode(portrait: bool, screen_ratio := 1.6) -> void:
+	if portrait:
+		HALF_W = HALF_W_PORTRAIT
+		HALF_H = HALF_H_PORTRAIT
+	else:
+		HALF_H = HALF_H_WIDE
+		HALF_W = int(round(HALF_H_WIDE * clampf(screen_ratio, 1.5, 2.4)))
+
+## Budget de temps par stage (aplati : anti-idle au stage 1 + assez pour traverser un stage long).
+static func stage_time_budget(stage: int) -> float:
+	if stage <= 1: return 140.0
+	if stage <= 3: return 135.0
+	if stage <= 8: return 130.0
+	return maxf(120.0, 135.0 - floor((stage - 8) / 4.0))
+
+exec
+/bin/zsh -lc "sed -n '1,260p' source/godot/render/projection.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+## Projection.gd — port de render/projection.ts + render/viewport.ts.
+## Projection perspective à un point de fuite + « frame visible élastique » (cover, jamais de bandes
+## noires, jamais un trou rogné). Pur calcul (statique).
+## (pas de class_name : "Projection" est un type built-in Godot — accès via preload uniquement.)
+extends RefCounted
+
+const C := preload("res://core/constants.gd")
+
+const HUD_BAND := 72.0
+const HOLE_HALF_X := 214.0
+const HOLE_HALF_Y := 320.0
+
+## project(x,y,zr,vt) -> {sx,sy,scale}. vt = {cx,cy,view}.
+static func project(x: float, y: float, zr: float, vt: Dictionary) -> Dictionary:
+	var persp := C.FOCAL / (C.FOCAL + maxf(zr, 0.0))
+	var s: float = persp * vt["view"]
+	return {"sx": vt["cx"] + x * s, "sy": vt["cy"] + y * s, "scale": s}
+
+## compute_viewport(w,h,portrait,hudTop,hudBot) -> {cx,cy,view,rhw,rhh,hudTop,hudBot}.
+static func compute_viewport(w: float, h: float, portrait: bool, hudTop := 0.0, hudBot := 0.0) -> Dictionary:
+	var availW := w
+	var availH := maxf(1.0, h - hudTop - hudBot)
+	var cy := hudTop + availH / 2.0
+	if portrait:
+		var view := maxf(availW / (2.0 * C.HALF_W), availH / (2.0 * C.HALF_H))
+		view = minf(view, minf(availW / (2.0 * HOLE_HALF_X), availH / (2.0 * HOLE_HALF_Y)))
+		return {"cx": w / 2.0, "cy": cy, "view": view, "rhw": availW / (2.0 * view), "rhh": availH / (2.0 * view), "hudTop": hudTop, "hudBot": hudBot}
+	var view2 := maxf(availW / (2.0 * C.HALF_W), availH / (2.0 * C.HALF_H))
+	return {"cx": w / 2.0, "cy": cy, "view": view2, "rhw": availW / (2.0 * view2), "rhh": availH / (2.0 * view2), "hudTop": hudTop, "hudBot": hudBot}
+
+codex
+Les documents confirment que le cœur est déjà isolé et déterministe, et que la cible iOS prévue côté pack privilégie Godot + Forward Mobile/Metal. Je relève maintenant les lignes clés pour ancrer le plan sur les fichiers du projet.
+exec
+/bin/zsh -lc "rg -n \"Architecture|Cœur|Système de coordonnées|Le LOOK|Contrôles|Plateformes|Déterminisme|Conseils|Voie A|Voie B|iOS|Renderer|Export|Checklist|Principe|Étapes|État|PIVOT FINAL|Look =|Multitouch|BACKLOG|set_world_mode|project\\(|compute_viewport|class_name Game|ensure_field|rebuild_field|FIXED_DT|INITIAL_VZ|FAST_FACTOR|DRAW_DISTANCE|START_LIVES\" docs/DESIGN_DOC.md docs/IOS_3D_BUILD_GUIDE.md source/godot/PLAN.md docs/MASTER_RICOCHEY.md source/godot/core/game.gd source/godot/core/constants.gd source/godot/render/projection.gd" in /Users/david/Projets/RICOCHEY_PACK
+ exited 127 in 0ms:
+zsh:1: command not found: rg
+
+exec
+/bin/zsh -lc "rg --files source/godot | sed -n '1,200p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+zsh:1: command not found: rg
+
+exec
+/bin/zsh -lc 'git status --short' in /Users/david/Projets/RICOCHEY_PACK
+ exited 128 in 1118ms:
+2026-06-27 18:44:48.702 xcodebuild[3439:50106] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-5uKzJ5Eg' (errno=Operation not permitted)
+2026-06-27 18:44:48.997 xcodebuild[3441:50118]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-06-27 18:44:49.092 xcodebuild[3441:50117] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+fatal: not a git repository (or any of the parent directories): .git
+
+codex
+`rg` n’est pas installé dans cet environnement, donc je bascule sur `grep/find`. Le `git status` échoue aussi parce que ce pack n’est pas vu comme dépôt Git ici et que le sandbox est en lecture seule ; ce n’est pas bloquant pour une mission sans modification.
+exec
+/bin/zsh -lc pwd in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+/Users/david/Projets/RICOCHEY_PACK
+
+exec
+/bin/zsh -lc "find source/godot -maxdepth 3 -type f | sort | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+source/godot/._.godot
+source/godot/._PLAN.md
+source/godot/._core
+source/godot/._run-tests.sh
+source/godot/PLAN.md
+source/godot/core/._constants.gd.uid
+source/godot/core/._rng.gd.uid
+source/godot/core/ball.gd
+source/godot/core/ball.gd.uid
+source/godot/core/constants.gd
+source/godot/core/constants.gd.uid
+source/godot/core/demo_bot.gd
+source/godot/core/demo_bot.gd.uid
+source/godot/core/game.gd
+source/godot/core/game.gd.uid
+source/godot/core/input_state.gd
+source/godot/core/input_state.gd.uid
+source/godot/core/level.gd
+source/godot/core/level.gd.uid
+source/godot/core/paddle.gd
+source/godot/core/paddle.gd.uid
+source/godot/core/progression.gd
+source/godot/core/progression.gd.uid
+source/godot/core/rng.gd
+source/godot/core/rng.gd.uid
+source/godot/core/stagecode.gd
+source/godot/core/stagecode.gd.uid
+source/godot/deploy-to-vps.sh
+source/godot/export_presets.cfg
+source/godot/main.gd
+source/godot/main.gd.uid
+source/godot/main.tscn
+source/godot/platform/audio.gd
+source/godot/platform/audio.gd.uid
+source/godot/platform/storage.gd
+source/godot/platform/storage.gd.uid
+source/godot/project.godot
+source/godot/render/floors.gd
+source/godot/render/floors.gd.uid
+source/godot/render/fx.gd
+source/godot/render/fx.gd.uid
+source/godot/render/obstacles.gd
+source/godot/render/obstacles.gd.uid
+source/godot/render/projection.gd
+source/godot/render/projection.gd.uid
+source/godot/run-tests.sh
+source/godot/tests/._test_constants.gd
+source/godot/tests/._test_rng.gd.uid
+source/godot/tests/genref.ts
+source/godot/tests/genref_stagecode.ts
+source/godot/tests/level_ref.json
+source/godot/tests/shot.gd
+source/godot/tests/shot.gd.uid
+source/godot/tests/stagecode_ref.json
+source/godot/tests/test_audio.gd
+source/godot/tests/test_audio.gd.uid
+source/godot/tests/test_constants.gd
+source/godot/tests/test_constants.gd.uid
+source/godot/tests/test_game.gd
+source/godot/tests/test_game.gd.uid
+source/godot/tests/test_level.gd
+source/godot/tests/test_level.gd.uid
+source/godot/tests/test_progression.gd
+source/godot/tests/test_progression.gd.uid
+source/godot/tests/test_rng.gd
+source/godot/tests/test_rng.gd.uid
+source/godot/tests/test_stagecode.gd
+source/godot/tests/test_stagecode.gd.uid
+source/godot/tests/test_storage.gd
+source/godot/tests/test_storage.gd.uid
+
+exec
+/bin/zsh -lc "grep -nE \"Architecture|Cœur|Système de coordonnées|Le LOOK|Contrôles|Plateformes|Déterminisme|Conseils|Voie A|Voie B|iOS|Renderer|Export|Checklist|Principe|Étapes|État|PIVOT FINAL|Look =|Multitouch|BACKLOG|set_world_mode|project\\(|compute_viewport|class_name Game|ensure_field|rebuild_field|FIXED_DT|INITIAL_VZ|FAST_FACTOR|DRAW_DISTANCE|START_LIVES\" docs/DESIGN_DOC.md docs/IOS_3D_BUILD_GUIDE.md source/godot/PLAN.md docs/MASTER_RICOCHEY.md source/godot/core/game.gd source/godot/core/constants.gd source/godot/render/projection.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+docs/DESIGN_DOC.md:1:# 🎮 RICOCHEY — Document de Design Complet (pour build iOS 3D)
+docs/DESIGN_DOC.md:3:> Spec complète du jeu pour porter Ricochey en **moteur 3D natif iOS**. La maquette **web 2D** fournie
+docs/DESIGN_DOC.md:18:## 2. Architecture (À RÉUTILISER tel quel)
+docs/DESIGN_DOC.md:21:### Cœur (réutilisable, indépendant du moteur) — `source/godot/core/`
+docs/DESIGN_DOC.md:41:## 3. Système de coordonnées & projection
+docs/DESIGN_DOC.md:45:- **Projection 2D de réf** : `Projection.project(x, y, zr)` → point écran + échelle (point de fuite central, perspective forte).
+docs/DESIGN_DOC.md:46:- **En 3D** : caméra reculée regardant -Z ; un objet à (x, y, zr) se place en `(x*S, -y*S, -zr*S)` avec une échelle S (ex 0.01). Le couloir = 4 quads (parois) de zr=0 à zr=DRAW_DISTANCE.
+docs/DESIGN_DOC.md:51:- **États** : `title → ready (bille collée à la raquette) → playing → (gameover|win)`. Pause possible.
+docs/DESIGN_DOC.md:57:- **3 vies** (`START_LIVES=3`). Vies affichées en billes métal (HUD).
+docs/DESIGN_DOC.md:63:## 5. Le LOOK (pseudo-3D solide façon Amiga) — voir `maquette_captures/`
+docs/DESIGN_DOC.md:90:### ⚠️ BACKLOG à coder (demandes David, pas encore en 2D) :
+docs/DESIGN_DOC.md:109:## 9. Contrôles
+docs/DESIGN_DOC.md:121:## 10. Plateformes
+docs/DESIGN_DOC.md:123:- **iOS 3D natif** (objectif David) : refaire le rendu en 3D (Godot Forward Mobile/Metal, Unity, Unreal, ou maison). Le cœur se réutilise. Reflets/ombres possibles en natif (sans la limite WebGL).
+docs/DESIGN_DOC.md:130:- `START_LIVES := 3`
+docs/DESIGN_DOC.md:131:- `INITIAL_VZ := 1500.0` (bille rapide façon flipper) · `MAX_VZ := 3400.0` (plafond) · `FAST_FACTOR := 2.8` (boost)
+docs/DESIGN_DOC.md:132:- `DRAW_DISTANCE`, `STAGE_SPAN` (longueur d'un stage en z), `FIXED_DT` (pas de physique), `BALL_R`, `PADDLE_W/H`.
+docs/DESIGN_DOC.md:137:## 12. Déterminisme & tests
+docs/DESIGN_DOC.md:143:## 13. Conseils pour le port 3D (iOS)
+docs/DESIGN_DOC.md:147:4. **Multitouch natif** = direct sur iOS (pas la limite navigateur).
+docs/IOS_3D_BUILD_GUIDE.md:1:# 📱 Guide build iOS 3D — Ricochey
+docs/IOS_3D_BUILD_GUIDE.md:3:Deux voies pour la version iOS 3D natif. La **voie A (Godot)** réutilise 100% du cœur fourni.
+docs/IOS_3D_BUILD_GUIDE.md:7:## Voie A — Godot 4.7 + renderer Mobile/Metal (RECOMMANDÉ, réutilise tout)
+docs/IOS_3D_BUILD_GUIDE.md:15:### Étapes
+docs/IOS_3D_BUILD_GUIDE.md:17:2. **Renderer** : Project Settings → Rendering → Renderer → `mobile` pour le mobile (Metal). Desktop = `forward_plus`.
+docs/IOS_3D_BUILD_GUIDE.md:19:4. **Export → iOS** : Project → Export → preset iOS → Bundle ID `com.m4d135.ricochey` → renseigne ton **App Store Team ID** (Xcode → Settings → Accounts) → Export le **projet Xcode**.
+docs/IOS_3D_BUILD_GUIDE.md:20:   - ⚠️ L'export iOS de Godot **doit se faire sur macOS** (échoue en headless/Linux). C'est pour ça qu'on passe le pack sur le Mac.
+docs/IOS_3D_BUILD_GUIDE.md:27:## Voie B — Unity / Unreal (si tu veux un autre moteur)
+docs/IOS_3D_BUILD_GUIDE.md:32:> ⚠️ **Le web n'est PAS une cible 3D** : les navigateurs tournent en WebGL (pas de Forward+/Vulkan), d'où le choix 2D pour le web. Le 3D, c'est natif (iOS/Steam/PC).
+docs/IOS_3D_BUILD_GUIDE.md:37:- Export PC natif (Linux/Windows/Mac) en `forward_plus`. Intègre le SDK Steamworks (achievements, cloud).
+docs/IOS_3D_BUILD_GUIDE.md:38:- Le rendu 3D fait pour iOS marche aussi sur desktop (Forward+).
+docs/IOS_3D_BUILD_GUIDE.md:42:## Checklist de fidélité (vs `reference_captures_original/`)
+source/godot/PLAN.md:4:web/iOS/Linux). On porte **par étapes**, chacune **vérifiée en headless** contre la version TS,
+source/godot/PLAN.md:12:## Principe
+source/godot/PLAN.md:18:## Étapes
+source/godot/PLAN.md:39:- [ ] **6 — Intégration** : scène principale + boucle `_process` (pas fixe FIXED_DT), assemblage.
+source/godot/PLAN.md:40:- [ ] **7 — Tests & export** : porter les 16 garde-fous en GDScript headless ; exports iOS/PC/web.
+source/godot/PLAN.md:55:- [~] **7 — Exports** : **PC Linux** (`build/ricochey.x86_64`, 70 Mo autonome) ✅ + **Web/wasm**
+source/godot/PLAN.md:56:      (`build-web/`) ✅, via `export_presets.cfg` + templates Godot 4.4.1. ⏳ RESTE : **iOS** (exige
+source/godot/PLAN.md:64:## État
+source/godot/PLAN.md:65:Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
+source/godot/PLAN.md:68:8/8 tests Godot verts. RESTE : iOS (Mac requis), tactile, polish renderer 1:1 (FX/bloom/dancefloor
+docs/MASTER_RICOCHEY.md:3:> ## 🔄 PIVOT FINAL 2026-06-27 (lire en premier — remplace le pivot précédent)
+docs/MASTER_RICOCHEY.md:4:> **Décision David** : on est REVENU à la **version committée 2D** (`git HEAD aa9412b`, `main.tscn`), qui était « le bon clone profond ». Tout le travail 3D/natif/iOS/streaming de la session est **sauvegardé dans `git stash@{0}`** (rien perdu). Le plan :
+docs/MASTER_RICOCHEY.md:6:> - **Phase 2** : je prépare un **pack iOS complet sur le Bureau** (projet + specs + assets + design doc).
+docs/MASTER_RICOCHEY.md:7:> - **Phase 3 (David)** : il fait la version **iOS moteur 3D** à partir du pack.
+docs/MASTER_RICOCHEY.md:9:> **Look = pseudo-3D solide façon Amiga** (PAS de raycasting littéral — un couloir vu de face s'y prête mal ; c'est de la projection perspective `_draw`, ultra-léger, tourne partout). Le rendu est dans `main.gd` (`_shell()` = parois, `_draw_gate()` = murs, `_cycle_color()` = palette).
+docs/MASTER_RICOCHEY.md:16:> - **3 vies** (`START_LIVES=3`), **balle pinball-rapide** (`INITIAL_VZ=1500`, `MAX_VZ=3400`), **vrai boost** (`FAST_FACTOR=2.8`).
+docs/MASTER_RICOCHEY.md:17:> - **Multitouch** ajouté dans `main.gd` (`_input` + branche tactile dans `_gather_input`) : 1 tap=lancer / 1 maintenu=raquette (drag relatif) / 2=avance / 3=boost ; anti-souris-fantôme (`_touchMode`) ; raquette CENTRÉE en entrant en "ready".
+docs/MASTER_RICOCHEY.md:20:> **BACKLOG maquette (demandes David, à coder)** :
+docs/MASTER_RICOCHEY.md:24:> 4. Puis pack iOS Bureau.
+docs/MASTER_RICOCHEY.md:32:> - **FOCUS = NATIF Forward+ (PC/5090) + iOS natif (Metal)**. Le renderer premium est conditionné par `_is_forward_plus()` dans `main3d.gd` : Forward+/Mobile → sky+SSR(desktop)+SDFGI(desktop)+sonde réflexion+glow+MSAA4x+ombres ; gl_compatibility → flat.
+docs/MASTER_RICOCHEY.md:35:> - **iOS** : projet iOS-ready (icônes `ios_icons/`, bundle `com.m4d135.ricochey`, preset configuré). ⚠️ **L'export iOS échoue en headless/Linux (blank config error — limite Godot)** → **faire l'export depuis l'éditeur Godot sur le MacBook** (`192.168.1.128`). ZIP source + `GUIDE_iOS_RICOCHEY.md` envoyés à David. Team ID placeholder `0000000000` dans le preset → mettre le vrai dans Xcode.
+docs/MASTER_RICOCHEY.md:39:> - **iOS = renderer Mobile** : SSR/SDFGI gardés desktop-only (`if not OS.has_feature("mobile")`), sinon Forward Mobile plante.
+docs/MASTER_RICOCHEY.md:53:- **Renderer = gl_compatibility** (forcé dans `project.godot`, indispensable pour la 3D sur le **web mobile**). ⚠️ En gl_compatibility : pas de ReflectionProbe, glow/MSAA chers → on rend **FLAT** (façon Amiga).
+docs/MASTER_RICOCHEY.md:64:| `core/game.gd` | **Cœur** (réutilisé de la 2D) : sim pure, `step(dt, inp)`, gates/obstacles/powerups/magnets, `ensure_field()` (génération par **lots GEN_BATCH=30**), `pregen_step(k)` (pré-charge pour la page loading), pouvoirs stockés (shatter/reculer/smash), shatter (18 mini-billes). |
+docs/MASTER_RICOCHEY.md:66:| `core/constants.gd` | Dimensions/vitesses. `HALF_W/H`, `INITIAL_VZ=1050` (boule rapide), `START_LIVES=3`, `STAGE_SPAN`, `DRAW_DISTANCE`. |
+docs/MASTER_RICOCHEY.md:87:- **Page LOADING** : pré-charge **100 niveaux** (`LOAD_STAGES=100`, `pregen_step(8)`/frame) au démarrage → zéro saccade de génération en jeu. Au-delà, `ensure_field()` génère par lots de 30.
+docs/MASTER_RICOCHEY.md:91:## 🕹️ Contrôles
+docs/MASTER_RICOCHEY.md:94:- Fullscreen demandé au 1er contact (où supporté ; iOS Safari limité).
+docs/MASTER_RICOCHEY.md:138:| Export + deploy | `./deploy-to-vps.sh` (ou `--no-build`) |
+docs/MASTER_RICOCHEY.md:144:## 🍏 iOS (en TOUT DERNIER, sur Mac)
+docs/MASTER_RICOCHEY.md:145:La 3D **brillera en natif** (vrais reflets/ombres, 0 lag — pas la limite gl_compatibility du web). Export iOS Godot → Xcode (compile que sur Mac). Monétisation simulée câblée (autoloads StoreManager/MonetizationManager/AdsManager). Doc : `monetization/IOS_NATIVE_SETUP.md`. Bundle : `com.m4d135.ricochey`.
+source/godot/core/game.gd:8:class_name Game
+source/godot/core/game.gd:26:const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+source/godot/core/game.gd:39:var lives := C.START_LIVES
+source/godot/core/game.gd:169:func ensure_field() -> void:
+source/godot/core/game.gd:170:	var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
+source/godot/core/game.gd:188:func rebuild_field() -> void:
+source/godot/core/game.gd:195:	ensure_field()
+source/godot/core/game.gd:219:	lives = C.START_LIVES
+source/godot/core/game.gd:241:		"lives": C.START_LIVES, "score": 0, "scoreF": 0.0, "playerZ": startZ,
+source/godot/core/game.gd:279:	ensure_field()
+source/godot/core/game.gd:323:		ensure_field()
+source/godot/core/game.gd:364:			while _acc >= C.FIXED_DT and status == "playing":
+source/godot/core/game.gd:365:				_acc -= C.FIXED_DT
+source/godot/core/game.gd:366:				_substep(C.FIXED_DT, input)
+source/godot/core/game.gd:385:	ensure_field()
+source/godot/core/game.gd:418:		if b.vz > 0 and b.z - playerZ > C.DRAW_DISTANCE:
+source/godot/core/game.gd:419:			b.z = playerZ + C.DRAW_DISTANCE
+source/godot/core/game.gd:475:	var bwall = _find_first(gates, func(g): return g.get("brickWall") != null and not g.get("cleared") and g["z"] > playerZ and g["z"] - playerZ < C.DRAW_DISTANCE)
+source/godot/core/game.gd:501:		if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
+source/godot/core/game.gd:765:		nb.vz = maxf(C.INITIAL_VZ * 0.6, abs(src.vz) if src.vz != 0.0 else C.INITIAL_VZ)
+source/godot/core/constants.gd:2:## Monde transversal FIXE 360 ; HAUTEUR adaptative portrait(480)/paysage(260) via set_world_mode.
+source/godot/core/constants.gd:14:const DRAW_DISTANCE := 3400.0
+source/godot/core/constants.gd:18:const INITIAL_VZ := 1500.0
+source/godot/core/constants.gd:27:const FAST_FACTOR := 2.8
+source/godot/core/constants.gd:30:const START_LIVES := 3
+source/godot/core/constants.gd:37:const FIXED_DT := 1.0 / 120.0
+source/godot/core/constants.gd:52:static func set_world_mode(portrait: bool, screen_ratio := 1.6) -> void:
+source/godot/render/projection.gd:13:## project(x,y,zr,vt) -> {sx,sy,scale}. vt = {cx,cy,view}.
+source/godot/render/projection.gd:14:static func project(x: float, y: float, zr: float, vt: Dictionary) -> Dictionary:
+source/godot/render/projection.gd:19:## compute_viewport(w,h,portrait,hudTop,hudBot) -> {cx,cy,view,rhw,rhh,hudTop,hudBot}.
+source/godot/render/projection.gd:20:static func compute_viewport(w: float, h: float, portrait: bool, hudTop := 0.0, hudBot := 0.0) -> Dictionary:
+
+codex
+J’ai assez pour la décision d’architecture. Je vérifie encore deux points d’interface côté rendu 2D existant, surtout les fonctions qui servent de spécification visuelle et d’entrée tactile.
+exec
+/bin/zsh -lc "sed -n '1,180p' source/godot/tests/test_level.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+## Test HEADLESS : core/level.gd doit générer EXACTEMENT les mêmes chunks que le TS (level.ts).
+## Compare une EMPREINTE numérique de chaque chunk à la référence (tests/level_ref.json, produite
+## par le vrai level.ts transpilé). Lancer : Godot --headless --path . --script res://tests/test_level.gd
+extends SceneTree
+
+const Level := preload("res://core/level.gd")
+const RNG := preload("res://core/rng.gd")
+
+const BK := {"hole": 0, "edge": 1, "corner": 2, "iris": 3, "slide": 4, "grow": 5}
+const OK := {"brick": 0, "bumper": 1, "corner": 2, "guillotine": 3}
+const PK := ["life", "bigger", "smaller", "glue", "slow", "multi", "twin", "pierce", "shield", "x2", "fast", "fog"]
+
+static func _nv(v) -> float:
+	return -1.0 if v == null else float(v)
+
+static func _ax(a) -> float:
+	if a == null: return -1.0
+	return 0.0 if a == "x" else 1.0
+
+static func _bk(k) -> float:
+	return -1.0 if k == null else float(BK[k])
+
+static func _ok(k) -> float:
+	return -1.0 if k == null else float(OK[k])
+
+static func _pk(k) -> float:
+	return -1.0 if k == null else float(PK.find(k))
+
+## Empreinte d'un chunk — MÊME ordre de champs que genref.ts.
+static func _fp(c: Dictionary) -> Array:
+	var out := [c["gates"].size(), c["obstacles"].size(), c["powerups"].size(), c["magnets"].size()]
+	for g in c["gates"]:
+		out.append_array([g["z"], g["holeX"], g["holeY"], g["holeW"], g["holeH"],
+			1.0 if g["opaque"] else 0.0, 1.0 if g["bossWall"] else 0.0,
+			_bk(g["kind"]), _ax(g["axis"]), _nv(g["period"]), _nv(g["phase"]), _nv(g["amp"]),
+			_nv(g["holeShape"]), 1.0 if g["label"] != null else 0.0])
+	for o in c["obstacles"]:
+		out.append_array([o["z"], o["x"], o["y"], o["w"], o["h"], _ax(o["axis"]), _nv(o["amp"]),
+			_nv(o["speed"]), _nv(o["phase"]), _nv(o["blinkSpeed"]), 1.0 if o["electric"] else 0.0,
+			1.0 if o["track"] else 0.0, _nv(o["hp"]), _ok(o["kind"]), _nv(o["oshape"]),
+			_pk(o["drops"]), _nv(o["boss"]), _nv(o["hp0"])])
+	for p in c["powerups"]:
+		out.append_array([p["z"], p["x"], p["y"], _pk(p["kind"]), 1.0 if p["taken"] else 0.0])
+	for m in c["magnets"]:
+		out.append_array([m["z"], m["zr"], float(m["side"]), m["strength"]])
+	return out
+
+func _initialize() -> void:
+	var ok := true
+	var f := FileAccess.open("res://tests/level_ref.json", FileAccess.READ)
+	if f == null:
+		printerr("❌ level_ref.json introuvable")
+		quit(1)
+		return
+	var data: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	var cases: Array = data["cases"]
+	var checked := 0
+	var nums := 0
+	for case in cases:
+		var s: int = int(case["s"])
+		var seed: int = int(case["seed"])
+		var ref: Array = case["fp"]
+		var got: Array = _fp(Level.gen_chunk(s, seed))
+		checked += 1
+		if got.size() != ref.size():
+			ok = false
+			printerr("s=%d seed=%d : taille empreinte %d != %d (réf)" % [s, seed, got.size(), ref.size()])
+			# Aide au diagnostic : compteurs [gates,obs,pow,mag]
+			printerr("  counts got=%s ref=%s" % [str(got.slice(0, 4)), str(ref.slice(0, 4))])
+			continue
+		for i in ref.size():
+			nums += 1
+			if abs(float(got[i]) - float(ref[i])) > 1e-4:
+				ok = false
+				printerr("s=%d seed=%d : champ #%d = %.6f, attendu %.6f" % [s, seed, i, float(got[i]), float(ref[i])])
+				break
+	if ok:
+		print("✅ LEVEL GODOT == TS (%d chunks, %d valeurs comparées, bit-exact)" % [checked, nums])
+	else:
+		printerr("❌ LEVEL MISMATCH")
+	quit(0 if ok else 1)
+
+exec
+/bin/zsh -lc "grep -nE \"func _draw|func _shell|func _draw_gate|func _cycle_color|func _gather_input|func _input|func _process|func _set_world|set_world_mode|gate_gap|Projection\\.project|compute_viewport\" source/godot/main.gd" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "grep -nE \"func gate_gap|func gen_chunk|gate_cell_open|gate_open_cells|kind|iris|slide|grow|edge|banner|boss\" source/godot/core/level.gd | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+49:	C.set_world_mode(true, 1.6)   # portrait (360×480) ; resize non géré ici
+80:func _process(dt: float) -> void:
+87:		C.set_world_mode(portrait, ratio)
+91:	_vt = Persp.compute_viewport(sz.x, sz.y, portrait, Persp.HUD_BAND, Persp.HUD_BAND)
+131:func _input(event: InputEvent) -> void:
+154:func _gather_input(dt: float) -> void:
+224:func _cycle_color(accent := false) -> Color:
+270:func _shell(base: Color, acc: Color) -> void:
+292:func _draw() -> void:
+410:func _draw_gate(w: Dictionary, zr: float, col: Color) -> void:
+411:	var gap := Level.gate_gap(w, game.time)
+462:func _draw_hud(g: Game, col: Color) -> void:
+513:func _draw_boost(amt: float) -> void:
+
+ succeeded in 0ms:
+27:## Salle de boss tous les 10 niveaux ; MASTER tous les 100.
+28:static func is_boss_stage(s: int) -> bool:
+31:## Stage-défi tous les 4 (gauntlet/breaker/boss-bloc).
+42:## PASSAGE THÉMÉ (tous les 5, hors boss/morph) : thème ou null. `stage` 1-based. Port de passageThemeOf.
+63:				"w": bw - 8.0, "h": bh - 8.0, "hp": hpEach, "kind": "brick", "oshape": 0,
+77:## Ouverture EFFECTIVE (centre + demi-tailles) au temps t : anime iris/slide/grow. Port de gateGap.
+78:static func gate_gap(g: Dictionary, t: float) -> Dictionary:
+83:	var kind = g.get("kind")
+88:	if kind == "iris":
+93:	elif kind == "slide":
+97:	elif kind == "grow":
+109:	# (on NE touche PAS aux fenêtres dynamiques iris/slide/grow — variables/mobiles = voulues par David)
+110:	var dynamic_win: bool = kind == "iris" or kind == "slide" or kind == "grow"
+153:		"opaque": false, "bossWall": false, "kind": null, "axis": null,
+161:		"hp": null, "broken": false, "kind": null, "oshape": null, "drops": null, "boss": null, "hp0": null}
+166:	var d := {"z": 0.0, "x": 0.0, "y": 0.0, "kind": null, "taken": false}
+174:static func gen_chunk(s: int, seed: int = 0) -> Dictionary:
+183:	var F := {"slide": 3, "iris": 5, "grow": 8, "bumper": 30, "hole": 40, "guillo": 50, "magnet": 60, "electric": 70}
+213:		var kind = "hole"
+222:			var bag := ["edge", "edge", "edge", "corner", "corner"]
+223:			if has_f.call(F["slide"]):
+224:				bag.append("slide"); bag.append("slide")
+225:			if has_f.call(F["iris"]):
+226:				bag.append("iris"); bag.append("iris")
+227:			if has_f.call(F["grow"]):
+228:				bag.append("grow")
+231:			kind = bag[int(rng.next() * bag.size())]
+232:			if kind == "edge":
+251:			elif kind == "corner":
+254:			elif kind == "slide":
+262:			elif kind == "iris":
+268:			elif kind == "grow":
+273:			elif kind == "hole":
+278:			kind = "edge"; axis = null; period = null; phase = null; amp = null
+289:			"opaque": opaque, "kind": kind, "axis": axis, "period": period, "phase": phase, "amp": amp,
+293:	# ANTI-COAST : ~1 mur sur 2 (hors bannière/boss) → ouverture décalée hors centre. Déterministe.
+296:		if w.get("label") != null or w.get("bossWall") or i % 2 == 0:
+300:		w["kind"] = "edge"; w["axis"] = null; w["period"] = null; w["phase"] = null; w["amp"] = null; w["holeShape"] = 0
+315:			if w.get("label") == null and not w.get("bossWall") and w.get("brickWall") == null:
+334:			gates.append(_gate({"z": anchor["z"] + 520, "holeX": dhx, "holeY": dhy, "holeW": dhw, "holeH": dhh, "kind": "edge", "holeShape": 0}))
+340:	var anchored := func(side, w, h, slide):
+344:			if slide:
+350:			if slide:
+367:				obstacles.append(_obs({"z": z, "w": 46.0, "h": 2 * C.HALF_H, "kind": "guillotine", "axis": "x", "amp": _a, "speed": _s, "phase": _p}))
+372:				obstacles.append(_obs({"z": z, "w": 2 * C.HALF_W, "h": 46.0, "kind": "guillotine", "axis": "y", "amp": _a, "speed": _s, "phase": _p}))
+382:			var slide := rng.next() < 0.6
+383:			var a = anchored.call(side, d, d, slide)
+386:			obstacles.append(_obs({"z": z, "x": a["x"], "y": a["y"], "w": d, "h": d, "kind": "bumper", "axis": a["axis"], "amp": a["amp"], "speed": _spd, "phase": _p}))
+391:			var slide := false
+393:				slide = rng.next() < 0.45
+394:			var a = anchored.call(side, w, h, slide)
+403:				"speed": _spd, "phase": _p, "hp": (3 if breakable else null), "kind": ("brick" if breakable else null),
+411:			if gt.get("bossWall"):
+419:	# -- Stage-défi tous les 4 : gauntlet / breaker / boss-bloc --
+420:	if is_challenge_stage(s) and not is_boss_stage(s):
+442:	var bossHelp = null
+443:	if is_boss_stage(s):
+445:		var bossNum := (s + 1) / 10
+446:		var btype := 6 if master else ((((bossNum - 1) % 6) + 6) % 6)
+452:			"axis": "x", "amp": 24 + bossNum, "speed": 0.5 + bossNum * 0.01, "phase": 0.0,
+453:			"hp": bhp, "hp0": bhp, "boss": btype,
+456:			"holeW": 2.0, "holeH": 2.0, "opaque": true, "bossWall": true}))
+458:		bossHelp = {"z": base + float(C.STAGE_SPAN) * 0.5, "x": 0.0, "y": 0.0, "kind": BOSS_HELP[bossNum % BOSS_HELP.size()], "taken": false}
+476:	if bossHelp != null:
+477:		powerups.append(_pow(bossHelp))
+483:		powerups.append(_pow({"z": _z, "x": _x, "y": _y, "kind": _k, "taken": false}))
+506:			if not g.get("bossWall") and g.get("brickWall") == null:
+509:			if o.get("boss") == null:
+512:	# -- PASSAGE THÉMÉ (tous les 5, hors boss/morph) : injecte l'obstacle signature. r() ordre exact. --
+522:				var pslide := rng.next() < 0.5
+523:				var a = anchored.call(pside, d, d, pslide)
+526:				obstacles.append(_obs({"z": base + float(C.STAGE_SPAN) * (0.3 + 0.12 * k), "x": a["x"], "y": a["y"], "w": d, "h": d, "kind": "bumper", "axis": a["axis"], "amp": a["amp"], "speed": _spd, "phase": _p}))
+535:					obstacles.append(_obs({"z": pz, "w": 46.0, "h": 2 * C.HALF_H, "kind": "guillotine", "axis": "x", "amp": _a, "speed": _s, "phase": _ph}))
+540:					obstacles.append(_obs({"z": pz, "w": 2 * C.HALF_W, "h": 46.0, "kind": "guillotine", "axis": "y", "amp": _a, "speed": _s, "phase": _ph}))
+
+exec
+/bin/zsh -lc "sed -n '1,180p' source/godot/tests/test_game.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+## Test HEADLESS structurel du cœur de simulation (ball/paddle/game/demo_bot).
+## Pas de bit-exact sur longue durée (sin/cos/hypot divergent légèrement entre runtimes → chaos des
+## rebonds) : on vérifie des PROPRIÉTÉS, comme les garde-fous TS.
+##   A) bot-progress : l'IA partagée traverse ≥ 8 stages, balles TOUJOURS bornées, pas de crash.
+##   B) no-coast     : un joueur PASSIF (raquette centrée, lance tout droit) fait game-over ≤ stage 7.
+## Lancer : ~/bin/godot --headless --path . --script res://tests/test_game.gd
+extends SceneTree
+
+const Game := preload("res://core/game.gd")
+const DemoBot := preload("res://core/demo_bot.gd")
+const InputState := preload("res://core/input_state.gd")
+const C := preload("res://core/constants.gd")
+
+var _ok := true
+
+func _fail(msg: String) -> void:
+	_ok = false
+	printerr("  ❌ " + msg)
+
+## Vérifie qu'aucune balle libre n'a quitté la section du tunnel (escape-probe).
+func _check_bounds(g: Game, ctx: String) -> bool:
+	var lim_x := C.HALF_W + C.BALL_R + 2.0
+	var lim_y := C.HALF_H + C.BALL_R + 2.0
+	for b in g.balls:
+		if abs(b.x) > lim_x or abs(b.y) > lim_y:
+			_fail("%s : balle hors-bornes x=%.1f y=%.1f (lim %.0f/%.0f)" % [ctx, b.x, b.y, lim_x, lim_y])
+			return false
+	if g.balls.size() > 8:
+		_fail("%s : trop de balles (%d)" % [ctx, g.balls.size()])
+		return false
+	return true
+
+# ---------- A) bot-progress ----------
+func _bot_progress(seed_text: String, target: int) -> void:
+	var g := Game.new()
+	g.set_seed(seed_text)
+	g.infiniteLives = true        # bot-to-100 : on prouve la NAVIGATION, pas la survie
+	g.start_game(1, 0.0)
+	var inp := InputState.new()
+	var max_steps := 200000
+	var reached := 1
+	for i in range(max_steps):
+		DemoBot.demo_input(g, inp)
+		g.step(C.FIXED_DT, inp)
+		if not _check_bounds(g, "bot[%s]@step%d" % [seed_text, i]):
+			return
+		reached = g.stage()
+		if reached >= target:
+			break
+	if reached < target:
+		_fail("bot[%s] bloqué au stage %d (cible %d) — l'IA n'avance pas" % [seed_text, reached, target])
+	else:
+		print("  ✓ bot[%s] atteint le stage %d (score %d, %d balle(s))" % [seed_text, reached, g.score, g.balls.size()])
+
+# ---------- B) no-coast ----------
+func _no_coast(seed_text: String) -> void:
+	var g := Game.new()
+	g.set_seed(seed_text)
+	g.infiniteLives = false
+	g.start_game(1, 0.0)
+	var inp := InputState.new()
+	var max_steps := 200000
+	var coasted := false
+	for i in range(max_steps):
+		# joueur PASSIF : raquette centrée, pousse tout droit, relance dès que prêt.
+		inp.paddleX = 0.0
+		inp.paddleY = 0.0
+		inp.throttle = 1.0
+		inp.launch = g.status == "ready"
+		g.step(C.FIXED_DT, inp)
+		if g.status == "gameover":
+			break
+		if g.stage() > 7 and g.lives > 0 and g.status == "playing":
+			coasted = true
+			break
+	if coasted:
+		_fail("no-coast[%s] : joueur passif a COASTÉ au-delà du stage 7 (stage %d, %d vies)" % [seed_text, g.stage(), g.lives])
+	elif g.status != "gameover":
+		_fail("no-coast[%s] : ni game-over ni coast en %d steps (stage %d) — état indéterminé" % [seed_text, max_steps, g.stage()])
+	else:
+		print("  ✓ no-coast[%s] : game-over au stage %d (≤ 7) — il FAUT viser" % [seed_text, g.stage()])
+
+func _initialize() -> void:
+	print("A) bot-progress (navigation IA + bornage) :")
+	_bot_progress("RICOCHEY", 8)
+	_bot_progress("AMIGA1985", 8)
+	print("B) no-coast (anti-farm) :")
+	_no_coast("RICOCHEY")
+	if _ok:
+		print("✅ GAME GODOT OK (bot-progress + no-coast)")
+	else:
+		printerr("❌ GAME GUARDRAILS FAIL")
+	quit(0 if _ok else 1)
+
+exec
+/bin/zsh -lc "sed -n '77,125p' source/godot/core/level.gd" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "sed -n '80,180p' source/godot/main.gd" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "sed -n '270,450p' source/godot/main.gd" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+func _process(dt: float) -> void:
+	var sz := get_viewport_rect().size
+	var portrait := sz.y >= sz.x
+	# MONDE ADAPTATIF (comme le web) : portrait 360×480, sinon WIDE (hauteur 260 + largeur = ratio écran).
+	# Sans ça, le monde restait figé en portrait → ratio écrasé en plein écran (le « carnage »).
+	var ratio := maxf(sz.x, sz.y) / maxf(1.0, minf(sz.x, sz.y))
+	if portrait != _worldPortrait or absf(ratio - _worldRatio) > 0.01:
+		C.set_world_mode(portrait, ratio)
+		_worldPortrait = portrait
+		_worldRatio = ratio
+		game.rebuild_field()
+	_vt = Persp.compute_viewport(sz.x, sz.y, portrait, Persp.HUD_BAND, Persp.HUD_BAND)
+	_gather_input(dt)
+	game.step(dt, inp)
+	# audio : joue les événements émis par la sim ce frame.
+	for ev in game.events:
+		audio.play_event(ev)
+		if ev["type"] == "paddle" or ev["type"] == "perfect":
+			_padHitT = game.time  # déclenche le squash de la raquette
+	# FX (particules/trail/popups/vignette) : ingère les events de ce frame puis avance les pools.
+	fx.ingest(game, _vt)
+	fx.update(dt)
+	_boostT += ((1.0 if game.boostFx else 0.0) - _boostT) * minf(1.0, dt * (12.0 if game.boostFx else 6.0))
+	# persistance : à la transition vers game-over (hors démo), enregistre la partie.
+	if game.status == "gameover" and _prevStatus != "gameover" and not demo:
+		Progression.apply_run(profile, {"score": game.score, "stageReached": game.stage(), "wallsBroken": game.wallsBroken})
+		Storage.save_profile(profile)
+	if game.status == "ready" and _prevStatus != "ready":
+		inp.paddleX = 0.0
+		inp.paddleY = 0.0
+		_kbX = 0.0
+		_kbY = 0.0
+		_firstTouch = -1
+		_dragPad = Vector2.ZERO
+	_prevStatus = game.status
+	queue_redraw()
+
+# ---------------------------------------------------------------- INPUT
+func _just(code: int) -> bool:
+	var down := Input.is_key_pressed(code)
+	var was: bool = _prev.get(code, false)
+	_prev[code] = down
+	return down and not was
+
+## Front montant du clic GAUCHE → permet de LANCER la balle à la souris (et pas que Espace).
+func _just_ml() -> bool:
+	var down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var was := _prevML
+	_prevML = down
+	return down and not was
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+			_touchMode = true
+			if _firstTouch == -1:
+				_firstTouch = event.index
+				_dragFrom = event.position
+				_dragPad = Vector2(inp.paddleX, inp.paddleY)
+				_tapT = 0.0
+				_tapMoved = 0.0
+		else:
+			_touches.erase(event.index)
+			if event.index == _firstTouch:
+				if _tapT < 0.25 and _tapMoved < 20.0:
+					_pendingTap = true   # contact court + peu bougé = TAP = lancer
+				_firstTouch = -1
+	elif event is InputEventScreenDrag:
+		if _touches.has(event.index):
+			_touches[event.index] = event.position
+		if event.index == _firstTouch:
+			_tapMoved += event.relative.length()
+
+func _gather_input(dt: float) -> void:
+	if _just(KEY_D):
+		demo = not demo
+	if demo:
+		DemoBot.demo_input(game, inp)
+		if _just(KEY_R):
+			inp.restart = true
+		return
+	if _firstTouch != -1:
+		_tapT += dt
+	var nt: int = _touches.size()
+	if nt > 0:
+		# === TACTILE === 1 doigt = raquette (drag RELATIF, pas de téléport) ; 2 = avance ; 3 = boost
+		var vp := get_viewport_rect().size
+		if _firstTouch != -1 and _touches.has(_firstTouch):
+			var f: Vector2 = _touches[_firstTouch]
+			inp.paddleX = clampf(_dragPad.x + (f.x - _dragFrom.x) / maxf(vp.x, 1.0) * 3.0, -1.0, 1.0)
+			inp.paddleY = clampf(_dragPad.y + (f.y - _dragFrom.y) / maxf(vp.y, 1.0) * 3.0, -1.0, 1.0)
+		var boost: bool = nt >= 3
+		inp.advance = nt >= 2
+		inp.advanceFast = boost
+		inp.throttle = (C.FAST_FACTOR if boost else 1.0) if nt >= 2 else 0.0
+		if _pendingTap:
+			_pendingTap = false
+			inp.launch = true
+		return
+	if _touchMode:
+
+ succeeded in 0ms:
+func _shell(base: Color, acc: Color) -> void:
+	var far := C.DRAW_DISTANCE
+	var ntl := _pc(-1, -1, 0.0); var ntr := _pc(1, -1, 0.0); var nbr := _pc(1, 1, 0.0); var nbl := _pc(-1, 1, 0.0)
+	var ftl := _pc(-1, -1, far); var ftr := _pc(1, -1, far); var fbr := _pc(1, 1, far); var fbl := _pc(-1, 1, far)
+	draw_colored_polygon(PackedVector2Array([ftl, ftr, fbr, fbl]), _shade(base, 0.05))  # cap du fond → plus de carré NOIR au point de fuite
+	# PAROIS PLEINES couleur unie (sol/plafond plus FONCÉS) + léger assombrissement au loin = profondeur
+	_gquad(ntl, ntr, ftr, ftl, _shade(base, 0.42), _shade(base, 0.10)) # plafond (foncé)
+	_gquad(nbl, nbr, fbr, fbl, _shade(base, 0.34), _shade(base, 0.08)) # sol (plus foncé)
+	_gquad(ntl, nbl, fbl, ftl, _shade(base, 0.72), _shade(base, 0.16)) # gauche (paroi claire)
+	_gquad(ntr, nbr, fbr, ftr, _shade(base, 0.72), _shade(base, 0.16)) # droite
+	# JONCTIONS BLANCHES (anneaux de segment) — comme l'original, pas de néon
+	var z := RING_SPACING - fmod(game.playerZ, RING_SPACING)
+	while z < far:
+		if z >= 1.0:
+			var ff := _fogA(z)
+			var ring := PackedVector2Array([_pc(-1, -1, z), _pc(1, -1, z), _pc(1, 1, z), _pc(-1, 1, z), _pc(-1, -1, z)])
+			draw_polyline(ring, Color(1, 1, 1, 0.55 * ff), 1.5)
+		z += RING_SPACING
+	# arêtes BLANCHES (4 coins, proche → loin)
+	for pr in [[ntl, ftl], [ntr, ftr], [nbr, fbr], [nbl, fbl]]:
+		draw_line(pr[0], pr[1], Color(1, 1, 1, 0.6), 1.5)
+
+func _draw() -> void:
+	if _vt.is_empty():
+		return
+	var g := game
+	var pZ: float = g.playerZ
+	var th := g.theme_index()
+	var col := _cycle_color()
+	var acc := _cycle_color(true)
+	# fond teinté par l'ambiance lumineuse (dark/pulse/strobe/disco) du stage.
+	var lm := g.light_mode()
+	var bg := Color(0.02, 0.02, 0.06)
+	if lm == "dark":
+		bg = Color(0.01, 0.01, 0.03)
+	elif lm == "pulse":
+		var pu := 0.5 + 0.5 * sin(g.time * 3.0)
+		bg = Color(0.02 + 0.05 * pu * col.r, 0.02 + 0.05 * pu * col.g, 0.06 + 0.05 * pu * col.b)
+	elif lm == "strobe":
+		bg = Color(0.10, 0.10, 0.14) if int(g.time * 12.0) % 2 == 0 else Color(0.01, 0.01, 0.02)
+	elif lm == "disco":
+		var dh := fmod(g.time * 0.3, 1.0)
+		bg = Color.from_hsv(dh, 0.5, 0.10)
+	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), bg, true)
+	# SCREEN-SHAKE : on secoue le MONDE (pas le fond ni le HUD) — décalage fourni par les FX.
+	draw_set_transform(fx.shake_offset(), 0.0, Vector2.ONE)
+
+	# --- tunnel fidèle au web : 4 parois en dégradé + grille néon + arêtes (drawShell) ---
+	_shell(col, acc)
+	# --- sols thémés (disco/ice/inferno/casino/storm/void) ---
+	Floors.draw(self, g, _vt)
+
+	# --- murs (gates) : cadre plein translucide percé d'un trou ---
+	for w in g.gates:
+		var gzr: float = w["z"] - pZ
+		if gzr < -40 or gzr > C.DRAW_DISTANCE:
+			continue
+		_draw_gate(w, maxf(gzr, 0.0), col)
+
+	# --- obstacles (rendu fidèle : boss insecte / bumper / guillotine / éclair / brique / corner) ---
+	for o in g.obstacles:
+		if o.get("broken"):
+			continue
+		var ozr: float = o["z"] - pZ
+		if ozr < 0 or ozr > C.DRAW_DISTANCE:
+			continue
+		if not Level.obstacle_active(o, g.time):
+			continue
+		var octr := {"x": g.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, g.time)
+		Obs.draw_obstacle(self, o, octr, ozr, _vt, col, acc, g.time)
+
+	# --- power-ups (polyèdre filaire néon + label) ---
+	for pw in g.powerups:
+		if pw.get("taken"):
+			continue
+		var wzr: float = pw["z"] - pZ
+		if wzr < 0 or wzr > C.DRAW_DISTANCE:
+			continue
+		Obs.draw_powerup(self, pw, wzr, _vt, _font)
+
+	# --- aimants de bord (bobines + champ) ---
+	for m in g.magnets:
+		var mzr: float = m["z"] - pZ
+		if mzr < 0 or mzr > C.DRAW_DISTANCE:
+			continue
+		Obs.draw_magnet(self, m, mzr, _vt, g.time)
+
+	# --- raquette (plan joueur, zr=0) : SQUASH&STRETCH à l'impact + forme MORPH + cadre néon ---
+	var dh := g.time - _padHitT
+	var sqx := 1.0; var sqy := 1.0
+	if dh >= 0.0 and dh < 0.24:
+		var osc := exp(-dh * 13.0) * sin(dh * 42.0)  # rebond amorti (s'aplatit puis ressort)
+		sqx = 1.0 + 0.18 * osc
+		sqy = 1.0 - 0.13 * osc
+	var phw := g.paddle.eff_hw() * sqx
+	var phh := g.paddle.eff_hh() * sqy
+	var pc := _proj(g.paddle.x, g.paddle.y, 0.0)
+	var pcen := Vector2(pc["sx"], pc["sy"])
+	var psx: float = absf(_proj(g.paddle.x + phw, g.paddle.y, 0.0)["sx"] - pc["sx"])
+	var psy: float = absf(_proj(g.paddle.x, g.paddle.y + phh, 0.0)["sy"] - pc["sy"])
+	var shp := g.shape_morph()
+	if shp >= 0:
+		Obs.shape_path(self, pcen.x, pcen.y, psx, psy, shp, Color(acc.r, acc.g, acc.b, 0.18), true)
+		Obs.shape_path(self, pcen.x, pcen.y, psx, psy, shp, Color(1, 1, 1, 0.95), false, 3.0)
+	else:
+		var prect := Rect2(pcen.x - psx, pcen.y - psy, psx * 2.0, psy * 2.0)
+		draw_rect(prect, Color(acc.r, acc.g, acc.b, 0.16), true)        # voile translucide
+		draw_rect(prect, Color(acc.r, acc.g, acc.b, 0.55), false, 6.0)  # glow épais (bloom)
+		draw_rect(prect, Color(1, 1, 1, 0.95), false, 2.0)             # cœur blanc néon
+
+	# --- balles ---
+	for b in g.balls:
+		var bzr: float = b.z - pZ
+		if bzr < -10 or bzr > C.DRAW_DISTANCE:
+			continue
+		var bp := _proj(b.x, b.y, maxf(bzr, 0.0))
+		var rad: float = maxf(5.0, C.BALL_R * bp["scale"] * 1.25)  # plus GROSSE (demande David)
+		var bc := Vector2(bp["sx"], bp["sy"])
+		# BILLE D'ACIER (demande David) : halo thème + sphère métal OMBRÉE (dégradé par cercles
+		# décalés vers la source de lumière haut-gauche) + reflet néon du couloir + point spéculaire.
+		# BILLE D'ACIER CHROME (demande David) : métal qui REFLÈTE le décor néon — le SOL (couleur
+		# thème) se reflète dans l'hémisphère bas, le PLAFOND (accent) en haut, + point spéculaire.
+		var lit := bc + Vector2(-rad * 0.30, -rad * 0.36)            # source lumière haut-gauche
+		# (halo retiré — demande David : « pas de halo autour de la boule »)
+		draw_circle(bc, rad, Color(0.07, 0.08, 0.11))                               # chrome sombre (base ronde)
+		draw_circle(bc + Vector2(0, rad * 0.42), rad * 0.72, Color(col.r, col.g, col.b, 0.55))   # reflet du SOL néon (bas)
+		draw_circle(bc + Vector2(0, -rad * 0.46), rad * 0.58, Color(acc.r, acc.g, acc.b, 0.40))  # reflet du PLAFOND (haut)
+		draw_circle(lit, rad * 0.52, Color(0.72, 0.78, 0.88, 0.85))                 # métal éclairé
+		draw_circle(lit, rad * 0.30, Color(0.90, 0.94, 1.0))                        # haute lumière
+		draw_circle(lit, rad * 0.14, Color(1, 1, 1))                                # spéculaire (point chaud)
+		draw_arc(bc, rad * 0.86, 0.2, 1.6, 18, Color(col.r, col.g, col.b, 0.7), maxf(1.0, rad * 0.11)) # arête reflet thème
+		draw_circle(bc, rad, Color(0.80, 0.87, 1.0, 0.5), false, maxf(1.2, rad * 0.06))             # liseré chrome
+
+	# --- BOOST : warp « hyperspace » radial depuis le point de fuite (demande David : meilleur effet) ---
+	_draw_boost(_boostT)
+	# --- FX par-dessus le monde (particules, popups PERFECT, vignette combo, speed-lines) ---
+	fx.draw(self, g, _vt, _font)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)  # HUD non secoué
+	_draw_hud(g, col)
+
+func _draw_gate(w: Dictionary, zr: float, col: Color) -> void:
+	var gap := Level.gate_gap(w, game.time)
+	var fade := clampf(1.0 - zr / C.DRAW_DISTANCE, 0.0, 1.0)
+	# Le mur s'étend jusqu'aux PAROIS du tunnel = frame visible (±rhw/±rhh), comme le web → collé pile.
+	var W: float = _vt["rhw"]; var H: float = _vt["rhh"]
+	var hl: float = gap["x"] - gap["hw"]; var hr: float = gap["x"] + gap["hw"]
+	var ht: float = gap["y"] - gap["hh"]; var hb: float = gap["y"] + gap["hh"]
+	# Ouverture touchant le bord du MONDE → étendue jusqu'au bord du CADRE (aucun liseré, dalle pleine).
+	var snapped := false
+	var EPS := 0.5
+	if hl <= -C.HALF_W + EPS:
+		hl = -W; snapped = true
+	if hr >= C.HALF_W - EPS:
+		hr = W; snapped = true
+	if ht <= -C.HALF_H + EPS:
+		ht = -H; snapped = true
+	if hb >= C.HALF_H - EPS:
+		hb = H; snapped = true
+	var ftl := _proj(-W, -H, zr)
+	var fbr := _proj(W, H, zr)
+	var htl := _proj(hl, ht, zr)
+	var hbr := _proj(hr, hb, zr)
+	var fx0: float = ftl["sx"]; var fy0: float = ftl["sy"]; var fx1: float = fbr["sx"]; var fy1: float = fbr["sy"]
+	var hx0: float = htl["sx"]; var hy0: float = htl["sy"]; var hx1: float = hbr["sx"]; var hy1: float = hbr["sy"]
+	# MUR PLEIN OPAQUE couleur du thème (Amiga) — l'ouverture = TROU NOIR rectangulaire + liseré blanc.
+	var k := 0.32 + 0.55 * fade
+	var fr := col.r * k
+	var fg := col.g * k
+	var fb := col.b * k
+	if w.get("flashAt") != null and game.time - w["flashAt"] < 0.16:
+		var fl := maxf(0.0, 1.0 - (game.time - w["flashAt"]) / 0.16)
+		fr = fr + (1.0 - fr) * fl; fg = fg + (1.0 - fg) * fl; fb = fb + (1.0 - fb) * fl
+	var fill := Color(fr, fg, fb, fade)
+	# TROU NOIR (l'ouverture à franchir) — fond du trou
+	draw_rect(Rect2(hx0, hy0, hx1 - hx0, hy1 - hy0), Color(0, 0, 0, fade), true)
+	# 4 dalles PLEINES autour de l'ouverture
+	draw_rect(Rect2(fx0, fy0, fx1 - fx0, hy0 - fy0), fill, true)                 # haut
+	draw_rect(Rect2(fx0, hy1, fx1 - fx0, fy1 - hy1), fill, true)                 # bas
+	draw_rect(Rect2(fx0, hy0, hx0 - fx0, hy1 - hy0), fill, true)                 # gauche
+	draw_rect(Rect2(hx1, hy0, fx1 - hx1, hy1 - hy0), fill, true)                 # droite
+	# liseré BLANC de l'ouverture (jonction, comme l'original)
+
+ succeeded in 0ms:
+## Ouverture EFFECTIVE (centre + demi-tailles) au temps t : anime iris/slide/grow. Port de gateGap.
+static func gate_gap(g: Dictionary, t: float) -> Dictionary:
+	var x: float = g["holeX"]
+	var y: float = g["holeY"]
+	var hw: float = g["holeW"] / 2.0
+	var hh: float = g["holeH"] / 2.0
+	var kind = g.get("kind")
+	var axis = g.get("axis")
+	var period: float = g["period"] if g.get("period") != null else 0.0
+	var phase: float = g["phase"] if g.get("phase") != null else 0.0
+	var amp: float = g["amp"] if g.get("amp") != null else 0.0
+	if kind == "iris":
+		var u := 0.5 + 0.5 * sin((2.0 * PI / (period if period != 0.0 else 2.6)) * t + phase)
+		var f := 0.48 + 0.52 * u
+		if axis == "y": hh *= f
+		else: hw *= f
+	elif kind == "slide":
+		var o := amp * sin((2.0 * PI / (period if period != 0.0 else 3.0)) * t + phase)
+		if axis == "y": y += o
+		else: x += o
+	elif kind == "grow":
+		var u := 0.5 + 0.5 * sin((2.0 * PI / (period if period != 0.0 else 3.2)) * t + phase)
+		hw *= 1.0 - 0.5 * u
+		hh *= 1.0 - 0.5 * u
+	# FIDÉLITÉ : l'original n'a PAS de mur-fenêtre (trou central encadré de 4 côtés). Si l'ouverture
+	# flotte (ne touche aucun bord), on l'étend au bord le plus proche → mur partiel collé à un bord.
+	var HW: float = C.HALF_W
+	var HH: float = C.HALF_H
+	var gl: float = (x - hw) + HW
+	var gr: float = HW - (x + hw)
+	var gt: float = (y - hh) + HH
+	var gb: float = HH - (y + hh)
+	# (on NE touche PAS aux fenêtres dynamiques iris/slide/grow — variables/mobiles = voulues par David)
+	var dynamic_win: bool = kind == "iris" or kind == "slide" or kind == "grow"
+	if not dynamic_win and gl > 2.0 and gr > 2.0 and gt > 2.0 and gb > 2.0:
+		var mn: float = minf(minf(gl, gr), minf(gt, gb))
+		if mn == gl:
+			var r0: float = x + hw; x = (-HW + r0) * 0.5; hw = (r0 + HW) * 0.5
+		elif mn == gr:
+			var l0: float = x - hw; x = (l0 + HW) * 0.5; hw = (HW - l0) * 0.5
+		elif mn == gt:
+			var b0: float = y + hh; y = (-HH + b0) * 0.5; hh = (b0 + HH) * 0.5
+		else:
+			var t0: float = y - hh; y = (t0 + HH) * 0.5; hh = (HH - t0) * 0.5
+	return {"x": x, "y": y, "hw": hw, "hh": hh}
+
+## Centre d'un obstacle mobile au temps t. Port de obstacleCenter.
+static func obstacle_center(o: Dictionary, t: float) -> Dictionary:
+	if o.get("axis") == null or o.get("amp") == null or o.get("speed") == null:
+
+codex
+Aucune modification effectuée. Je me base sur le split cœur/rendu du design doc ([DESIGN_DOC.md](/Users/david/Projets/RICOCHEY_PACK/docs/DESIGN_DOC.md:18)), la projection 3D cible ([DESIGN_DOC.md](/Users/david/Projets/RICOCHEY_PACK/docs/DESIGN_DOC.md:41)), la voie iOS Godot recommandée ([IOS_3D_BUILD_GUIDE.md](/Users/david/Projets/RICOCHEY_PACK/docs/IOS_3D_BUILD_GUIDE.md:7)), et le cœur pur `Game`/constantes/projection ([game.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:1), [constants.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/constants.gd:1), [projection.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/render/projection.gd:1)).
+
+**Décision**
+Je recommande **A — garder Godot 4.7, passer en renderer Mobile/Metal pour iOS, et refaire seulement le rendu en vraie 3D**.
+
+| Option | Pour ce projet | Contre / risque |
+|---|---|---|
+| **A. Godot 4.7 + Forward Mobile/Metal + core GDScript** | Réutilise le cœur pur existant, déjà séparé du rendu et testé. Garde `Game.step(dt, input)`, `Level.gen_chunk`, `Level.gate_gap`, RNG et golden. Le look demandé est flat/unshaded, donc Godot suffit largement avec `Camera3D`, quads, meshes simples, shaders unshaded. Multitouch natif via `InputEventScreenTouch/Drag`. Même base exportable PC/Steam. | Il faut calibrer précisément la caméra 3D pour matcher la projection 2D. Export iOS dépend de Godot templates + Xcode + signing. Les effets desktop type SSR/SDFGI doivent rester désactivés sur Mobile. |
+| **B. Swift/SwiftUI + Metal natif** | Contrôle maximal iOS/Metal, intégration Apple propre, potentiel binaire plus ciblé. Bon choix si le jeu devenait un produit Apple-only avec moteur maison. | Mauvais rendement ici : il faut porter environ 5000 lignes de cœur/logique/tests, refaire RNG bit-exact, collision, génération, audio, HUD, sauvegarde. SwiftUI n’est pas le bon support pour la boucle temps réel : il faudrait plutôt `MetalKit/MTKView`. Gros risque de divergence avec la maquette 2D. |
+| **C. Unity / Unreal** | Outils 3D/iOS matures. Unity rendrait le port C# possible ; Unreal donne un rendu haut de gamme. | Réécriture du cœur obligatoire. Runtime plus lourd. Unreal est surdimensionné pour un couloir flat/unshaded façon Amiga. Unity ajoute complexité projet/licensing/build sans avantage net sur le rendu demandé. |
+
+Conclusion : **A est la seule option qui minimise le risque de gameplay**. Le projet n’a pas besoin d’un moteur plus puissant ; il a besoin d’une projection 3D fidèle au core déterministe.
+
+**Portage 3D Testable**
+1. **Geler la référence 2D**  
+   Lancer les tests core/golden avant toute 3D : génération bit-exacte, garde-fous `Game`, captures maquette. Ne pas toucher à `core/` sauf bug prouvé.
+
+2. **Créer une vraie scène 3D Godot**  
+   `Node3D` racine, `Camera3D`, `WorldEnvironment`, `CanvasLayer` HUD. La scène lit `Game` mais ne décide jamais la physique. Test : `Game.step` continue de piloter `playerZ`, `balls`, `gates`, `events`.
+
+3. **Calibrer la caméra contre `Projection.project`**  
+   Mapping cible : `(x, y, zr)` devient `(x*S, -y*S, -zr*S)`. Caméra reculée, regard vers `-Z`. La projection 2D existante devient le spec pixel : comparer coins du tunnel, anneaux à `z=0/700/1400/DRAW_DISTANCE`, centre et taille de la raquette. Test : overlay debug 2D/3D avec tolérance de quelques pixels.
+
+4. **Couloir : 4 quads unshaded**  
+   Quads plafond/sol/gauche/droite de `zr=0` à `DRAW_DISTANCE`. Sol/plafond plus foncés, parois latérales plus claires, fond sombre mais pas carré noir béant. Test visuel : capture stage 1 portrait + paysage.
+
+5. **Anneaux blancs + arêtes**  
+   Générer des cadres blancs aux multiples de `SEGMENT_LEN/RING_SPACING`, décalés par `playerZ`, plus les 4 arêtes du couloir. Test : les anneaux reculent exactement comme dans `_shell()` de `main.gd`.
+
+6. **Murs + trou noir**  
+   Pour chaque gate visible, appeler `Level.gate_gap(w, game.time)`. Construire 4 rectangles opaques autour du trou, plan noir dans l’ouverture, liseré blanc. Gérer `edge`, `iris`, `slide`, `grow` sans changer la génération. Test : snapshots déterministes sur stages couvrant statique, iris, slide, grow, boss/banner.
+
+7. **Bille métal**  
+   `SphereMesh` à la position core de la balle. Matériau métallique contrôlé, réflexion légère ou environnement simple, pas de halo. Test : rayon écran comparable à `BALL_R * Projection.scale`.
+
+8. **Raquette cadre**  
+   Cadre rectangulaire au plan joueur `zr=0`, taille `paddle.eff_hw/hh`, squash/stretch lu depuis les événements d’impact. Test : quand le core dit hit/miss, le visuel couvre exactement la même zone.
+
+9. **Fog et palette**  
+   Garder les murs/parois en **unshaded**. Fog léger par shader ou environnement, juste pour la profondeur. Couleur thème cyclée comme la maquette. Test : pas de bloom/glow qui lave les parois, fond noir lisible.
+
+10. **iOS input/HUD/perf**  
+   Reprendre le schéma tactile : 1 doigt drag relatif raquette, tap court lancer, 2 doigts avancer, 3 doigts boost. HUD en `CanvasLayer`, safe area iPhone, orientation via `C.set_world_mode(...)` puis `game.rebuild_field()`.
+
+**Pièges iOS**
+- **Templates/export** : utiliser Godot 4.7 + templates iOS de la même version. Export iOS depuis macOS/Godot Editor, pas headless/Linux. Le guide indique Xcode + projet exporté + Bundle ID `com.m4d135.ricochey`.
+- **Signing** : remplacer le Team ID placeholder, activer signing automatique dans Xcode, brancher l’iPhone, faire confiance au certificat dev sur l’appareil.
+- **Multitouch** : iOS natif donne les vrais touches, mais il faut garder l’index du premier doigt et bloquer la souris fantôme (`_touchMode` existe déjà côté 2D).
+- **Metal Mobile** : Forward Mobile seulement sur iOS. SSR/SDFGI/reflets lourds desktop-only ; meshes dynamiques réutilisés ; matériaux unshaded ; mesurer sur vrai iPhone, pas seulement simulateur.
+- **Orientation** : portrait/paysage change les dimensions monde via `set_world_mode`. Toute rotation doit recalculer viewport, caméra, HUD safe area, puis reconstruire le champ sans casser l’état joueur.
+
+**Parité 2D**
+La règle : **le rendu 3D ne devient jamais source de vérité**. Le core reste seul responsable de la génération, des collisions, du score et des événements.
+
+Garde-fous concrets :
+1. Garder `tests/level_ref.json` comme golden de génération.
+2. Lancer `./run-tests.sh` avant/après chaque étape touchant au core.
+3. Utiliser seed fixe `"RICOCHEY"` + stage/time fixes pour des captures 2D/3D comparables.
+4. Comparer les positions écran 3D avec `Projection.project(...)` pour coins, gates, balle, raquette.
+5. Ne jamais recréer `gate_gap` côté renderer : appeler la fonction existante.
+
+**Feuille De Route**
+1. Baseline : tests core + captures 2D de référence.
+2. Scène `main3d` minimale : caméra calibrée, fond noir, boucle `Game.step`.
+3. Tunnel 3D : 4 quads, cap fond, anneaux blancs, arêtes.
+4. Gates : murs opaques, trou noir, liseré blanc, animations `iris/slide/grow`.
+5. Entités : bille métal, raquette cadre, squash/stretch.
+6. Profondeur : fog léger, palette cyclée, matériaux unshaded.
+7. HUD + input iOS natif + orientation.
+8. Export iOS Godot vers Xcode, signing, test appareil.
+9. Polish : obstacles, power-ups, sols thémés, audio, FX sobres.
+10. Backlog : murs multi-cartes et paddle ennemi, après parité MVP.
+
+**5 Risques Majeurs**
+1. **Projection 3D pas alignée avec la 2D** : sensation de collision injuste.
+2. **Divergence du core** si on modifie génération/physique pendant le portage.
+3. **Effets trop lourds sur iOS Metal** : SSR/SDFGI/glow peuvent casser les perfs.
+4. **Signing/export iOS** : templates Godot, Xcode, Team ID et profils peuvent bloquer tard.
+5. **Multitouch/orientation** : mauvais mapping doigt/raquette ou rotation mal gérée peut rendre le jeu injouable.
+tokens used
+46 566
+Aucune modification effectuée. Je me base sur le split cœur/rendu du design doc ([DESIGN_DOC.md](/Users/david/Projets/RICOCHEY_PACK/docs/DESIGN_DOC.md:18)), la projection 3D cible ([DESIGN_DOC.md](/Users/david/Projets/RICOCHEY_PACK/docs/DESIGN_DOC.md:41)), la voie iOS Godot recommandée ([IOS_3D_BUILD_GUIDE.md](/Users/david/Projets/RICOCHEY_PACK/docs/IOS_3D_BUILD_GUIDE.md:7)), et le cœur pur `Game`/constantes/projection ([game.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/game.gd:1), [constants.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/core/constants.gd:1), [projection.gd](/Users/david/Projets/RICOCHEY_PACK/source/godot/render/projection.gd:1)).
+
+**Décision**
+Je recommande **A — garder Godot 4.7, passer en renderer Mobile/Metal pour iOS, et refaire seulement le rendu en vraie 3D**.
+
+| Option | Pour ce projet | Contre / risque |
+|---|---|---|
+| **A. Godot 4.7 + Forward Mobile/Metal + core GDScript** | Réutilise le cœur pur existant, déjà séparé du rendu et testé. Garde `Game.step(dt, input)`, `Level.gen_chunk`, `Level.gate_gap`, RNG et golden. Le look demandé est flat/unshaded, donc Godot suffit largement avec `Camera3D`, quads, meshes simples, shaders unshaded. Multitouch natif via `InputEventScreenTouch/Drag`. Même base exportable PC/Steam. | Il faut calibrer précisément la caméra 3D pour matcher la projection 2D. Export iOS dépend de Godot templates + Xcode + signing. Les effets desktop type SSR/SDFGI doivent rester désactivés sur Mobile. |
+| **B. Swift/SwiftUI + Metal natif** | Contrôle maximal iOS/Metal, intégration Apple propre, potentiel binaire plus ciblé. Bon choix si le jeu devenait un produit Apple-only avec moteur maison. | Mauvais rendement ici : il faut porter environ 5000 lignes de cœur/logique/tests, refaire RNG bit-exact, collision, génération, audio, HUD, sauvegarde. SwiftUI n’est pas le bon support pour la boucle temps réel : il faudrait plutôt `MetalKit/MTKView`. Gros risque de divergence avec la maquette 2D. |
+| **C. Unity / Unreal** | Outils 3D/iOS matures. Unity rendrait le port C# possible ; Unreal donne un rendu haut de gamme. | Réécriture du cœur obligatoire. Runtime plus lourd. Unreal est surdimensionné pour un couloir flat/unshaded façon Amiga. Unity ajoute complexité projet/licensing/build sans avantage net sur le rendu demandé. |
+
+Conclusion : **A est la seule option qui minimise le risque de gameplay**. Le projet n’a pas besoin d’un moteur plus puissant ; il a besoin d’une projection 3D fidèle au core déterministe.
+
+**Portage 3D Testable**
+1. **Geler la référence 2D**  
+   Lancer les tests core/golden avant toute 3D : génération bit-exacte, garde-fous `Game`, captures maquette. Ne pas toucher à `core/` sauf bug prouvé.
+
+2. **Créer une vraie scène 3D Godot**  
+   `Node3D` racine, `Camera3D`, `WorldEnvironment`, `CanvasLayer` HUD. La scène lit `Game` mais ne décide jamais la physique. Test : `Game.step` continue de piloter `playerZ`, `balls`, `gates`, `events`.
+
+3. **Calibrer la caméra contre `Projection.project`**  
+   Mapping cible : `(x, y, zr)` devient `(x*S, -y*S, -zr*S)`. Caméra reculée, regard vers `-Z`. La projection 2D existante devient le spec pixel : comparer coins du tunnel, anneaux à `z=0/700/1400/DRAW_DISTANCE`, centre et taille de la raquette. Test : overlay debug 2D/3D avec tolérance de quelques pixels.
+
+4. **Couloir : 4 quads unshaded**  
+   Quads plafond/sol/gauche/droite de `zr=0` à `DRAW_DISTANCE`. Sol/plafond plus foncés, parois latérales plus claires, fond sombre mais pas carré noir béant. Test visuel : capture stage 1 portrait + paysage.
+
+5. **Anneaux blancs + arêtes**  
+   Générer des cadres blancs aux multiples de `SEGMENT_LEN/RING_SPACING`, décalés par `playerZ`, plus les 4 arêtes du couloir. Test : les anneaux reculent exactement comme dans `_shell()` de `main.gd`.
+
+6. **Murs + trou noir**  
+   Pour chaque gate visible, appeler `Level.gate_gap(w, game.time)`. Construire 4 rectangles opaques autour du trou, plan noir dans l’ouverture, liseré blanc. Gérer `edge`, `iris`, `slide`, `grow` sans changer la génération. Test : snapshots déterministes sur stages couvrant statique, iris, slide, grow, boss/banner.
+
+7. **Bille métal**  
+   `SphereMesh` à la position core de la balle. Matériau métallique contrôlé, réflexion légère ou environnement simple, pas de halo. Test : rayon écran comparable à `BALL_R * Projection.scale`.
+
+8. **Raquette cadre**  
+   Cadre rectangulaire au plan joueur `zr=0`, taille `paddle.eff_hw/hh`, squash/stretch lu depuis les événements d’impact. Test : quand le core dit hit/miss, le visuel couvre exactement la même zone.
+
+9. **Fog et palette**  
+   Garder les murs/parois en **unshaded**. Fog léger par shader ou environnement, juste pour la profondeur. Couleur thème cyclée comme la maquette. Test : pas de bloom/glow qui lave les parois, fond noir lisible.
+
+10. **iOS input/HUD/perf**  
+   Reprendre le schéma tactile : 1 doigt drag relatif raquette, tap court lancer, 2 doigts avancer, 3 doigts boost. HUD en `CanvasLayer`, safe area iPhone, orientation via `C.set_world_mode(...)` puis `game.rebuild_field()`.
+
+**Pièges iOS**
+- **Templates/export** : utiliser Godot 4.7 + templates iOS de la même version. Export iOS depuis macOS/Godot Editor, pas headless/Linux. Le guide indique Xcode + projet exporté + Bundle ID `com.m4d135.ricochey`.
+- **Signing** : remplacer le Team ID placeholder, activer signing automatique dans Xcode, brancher l’iPhone, faire confiance au certificat dev sur l’appareil.
+- **Multitouch** : iOS natif donne les vrais touches, mais il faut garder l’index du premier doigt et bloquer la souris fantôme (`_touchMode` existe déjà côté 2D).
+- **Metal Mobile** : Forward Mobile seulement sur iOS. SSR/SDFGI/reflets lourds desktop-only ; meshes dynamiques réutilisés ; matériaux unshaded ; mesurer sur vrai iPhone, pas seulement simulateur.
+- **Orientation** : portrait/paysage change les dimensions monde via `set_world_mode`. Toute rotation doit recalculer viewport, caméra, HUD safe area, puis reconstruire le champ sans casser l’état joueur.
+
+**Parité 2D**
+La règle : **le rendu 3D ne devient jamais source de vérité**. Le core reste seul responsable de la génération, des collisions, du score et des événements.
+
+Garde-fous concrets :
+1. Garder `tests/level_ref.json` comme golden de génération.
+2. Lancer `./run-tests.sh` avant/après chaque étape touchant au core.
+3. Utiliser seed fixe `"RICOCHEY"` + stage/time fixes pour des captures 2D/3D comparables.
+4. Comparer les positions écran 3D avec `Projection.project(...)` pour coins, gates, balle, raquette.
+5. Ne jamais recréer `gate_gap` côté renderer : appeler la fonction existante.
+
+**Feuille De Route**
+1. Baseline : tests core + captures 2D de référence.
+2. Scène `main3d` minimale : caméra calibrée, fond noir, boucle `Game.step`.
+3. Tunnel 3D : 4 quads, cap fond, anneaux blancs, arêtes.
+4. Gates : murs opaques, trou noir, liseré blanc, animations `iris/slide/grow`.
+5. Entités : bille métal, raquette cadre, squash/stretch.
+6. Profondeur : fog léger, palette cyclée, matériaux unshaded.
+7. HUD + input iOS natif + orientation.
+8. Export iOS Godot vers Xcode, signing, test appareil.
+9. Polish : obstacles, power-ups, sols thémés, audio, FX sobres.
+10. Backlog : murs multi-cartes et paddle ennemi, après parité MVP.
+
+**5 Risques Majeurs**
+1. **Projection 3D pas alignée avec la 2D** : sensation de collision injuste.
+2. **Divergence du core** si on modifie génération/physique pendant le portage.
+3. **Effets trop lourds sur iOS Metal** : SSR/SDFGI/glow peuvent casser les perfs.
+4. **Signing/export iOS** : templates Godot, Xcode, Team ID et profils peuvent bloquer tard.
+5. **Multitouch/orientation** : mauvais mapping doigt/raquette ou rotation mal gérée peut rendre le jeu injouable.

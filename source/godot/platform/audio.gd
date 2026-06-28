@@ -1,0 +1,350 @@
+## platform/audio.gd — Couche audio PROCÉDURALE (port libre de web/src/platform/audio.ts).
+##
+## Synthèse 100% GDScript, zéro fichier : chaque SoundType est rendu en PCM 16-bit stéréo
+## (AudioStreamWAV) puis joué par un pool d'AudioStreamPlayer en round-robin. On NE clone pas
+## WebAudio à l'identique (pas de DSP temps-réel / convolver) — on reconstruit la « bille d'acier
+## Amiga » : tons + enveloppe attaque/décroissance exponentielle + bruit, timbre des rebonds variable
+## selon le MATÉRIAU (0=métal 1=verre 2=bois 3=pierre 4=cristal), pitch modulé par speed/depth,
+## panoramique stéréo selon X.
+##
+## Pourquoi AudioStreamWAV (PCM pré-rendu) plutôt qu'AudioStreamGenerator (push_buffer) :
+##  - robuste en HEADLESS (driver audio « Dummy ») : play() est un no-op sûr, pas de thread de mix
+##    ni de playback actif requis, donc aucun crash sans sortie audio ;
+##  - déterministe et simple : on calcule le buffer entier d'un coup.
+##
+## API publique (pour câblage dans main.gd) :
+##   var fx := AudioFx.new(); add_child(fx)              # le pool se crée dans _ready()
+##   fx.play_event(ev: Dictionary)                       # lit ev.type/mat/speed/depth/x
+##   fx.play(type: String, mat: int, speed: float, depth: float, x := 0.0)
+##   fx.set_muted(b: bool)  /  var muted: bool
+##   fx.set_material(m: String)                          # matière de la raquette (rebond "paddle")
+class_name AudioFx
+extends Node
+
+const C := preload("res://core/constants.gd")
+
+const SAMPLE_RATE := 22050      # ~résolution Amiga, suffisant et léger
+const POOL_SIZE := 16           # voix simultanées (multiball + combos)
+const DEBOUNCE_MS := 25         # anti-mitraillette : même type rejoué <25ms = ignoré
+const MASTER := 0.6             # gain master (monté pour l'iPhone)
+
+# Formes d'onde
+const W_SINE := 0
+const W_SQUARE := 1
+const W_TRI := 2
+const W_SAW := 3
+const W_NOISE := 4
+
+var muted := false
+var _material := "iron"         # fer/gold/wood/glass/gem/plasma → timbre du rebond raquette
+var _music: AudioStreamPlayer = null   # musique d'ambiance — écran TITRE UNIQUEMENT (règle David)
+
+var _pool: Array[AudioStreamPlayer] = []
+var _next := 0
+var _last := {}                 # type -> dernier Time.get_ticks_msec()
+
+func _ready() -> void:
+	_ensure_pool()
+	_setup_echo()
+
+## ÉCHO / RÉVERB DE TUNNEL sur le bus Master → les rebonds métal résonnent dans le couloir.
+func _setup_echo() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus < 0 or AudioServer.get_bus_effect_count(bus) > 0:
+		return
+	# SUBTIL : juste un soupçon de réverb tunnel — PAS de delay/feedback qui bouait le son sec de la raquette.
+	var rev := AudioEffectReverb.new()
+	rev.room_size = 0.55
+	rev.damping = 0.55
+	rev.spread = 0.5
+	rev.wet = 0.10        # très léger → le son SEC modal domine (celui que David aime)
+	rev.dry = 1.0
+	AudioServer.add_bus_effect(bus, rev)
+
+## Crée le pool d'AudioStreamPlayer à la demande (robuste quel que soit le timing de _ready,
+## notamment dans un SceneTree headless de test).
+func _ensure_pool() -> void:
+	if not _pool.is_empty():
+		return
+	for i in POOL_SIZE:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Master"
+		add_child(p)
+		_pool.append(p)
+
+# ───────────────────────────── API publique ─────────────────────────────
+
+func set_muted(b: bool) -> void:
+	muted = b
+	if b and _music != null and _music.playing:
+		_music.stop()
+
+func set_material(m: String) -> void:
+	_material = m
+
+## Musique = écran TITRE uniquement (règle David : pas de musique en jeu). status ∈ {title,intro} → joue.
+func set_music_mode(status: String) -> void:
+	_ensure_music()
+	if _music == null:
+		return
+	var want := (status == "title" or status == "intro") and not muted
+	if want:
+		if _music.is_inside_tree() and not _music.playing:
+			_music.play()
+	elif _music.playing:
+		_music.stop()
+
+func _ensure_music() -> void:
+	if _music != null:
+		return
+	_music = AudioStreamPlayer.new()
+	_music.bus = "Master"
+	_music.volume_db = -3.0
+	_music.stream = _build_music_loop()
+	add_child(_music)
+
+## Boucle synthwave procédurale (Am–F–C–G) : basse + arpège, rendue une fois en WAV bouclé.
+func _build_music_loop() -> AudioStreamWAV:
+	var step := 0.4
+	var n := int(16.0 * step * SAMPLE_RATE) + 1
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var chords := [
+		{"root": 55.0, "tones": [220.0, 261.63, 329.63]},   # Am
+		{"root": 43.65, "tones": [174.61, 220.0, 261.63]},  # F
+		{"root": 65.41, "tones": [261.63, 329.63, 392.0]},  # C
+		{"root": 49.0, "tones": [196.0, 246.94, 293.66]},   # G
+	]
+	var voices: Array = []
+	for bar in range(4):
+		var ch: Dictionary = chords[bar]
+		var t0 := float(bar) * 4.0 * step
+		voices.append({"f": ch["root"], "dur": step * 1.7, "wave": W_TRI, "vol": 0.5, "sweep": -1.0, "at": t0, "detune": 0.0})
+		voices.append({"f": ch["root"], "dur": step * 1.7, "wave": W_TRI, "vol": 0.42, "sweep": -1.0, "at": t0 + 2.0 * step, "detune": 0.0})
+		var tones: Array = ch["tones"]
+		for sidx in range(4):
+			voices.append({"f": float(tones[sidx % tones.size()]), "dur": step * 0.85, "wave": W_SINE, "vol": 0.2, "sweep": -1.0, "at": t0 + float(sidx) * step, "detune": 6.0})
+	for v in voices:
+		_mix_voice(buf, v)
+	var stream := _build_stream(buf, 0.0)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = n - 1
+	return stream
+
+func play_event(ev: Dictionary) -> void:
+	var t := String(ev.get("type", ""))
+	var mat := int(ev.get("mat", 0))
+	var speed := float(ev.get("speed", 0.0))
+	var depth := float(ev.get("depth", 0.0))
+	var x := float(ev.get("x", 0.0))
+	play(t, mat, speed, depth, x)
+
+func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
+	if muted or type == "":
+		return
+	var now := Time.get_ticks_msec()
+	if _last.has(type) and now - int(_last[type]) < DEBOUNCE_MS:
+		return
+	_last[type] = now
+
+	var at := clampf(1.0 - depth / C.DRAW_DISTANCE, 0.12, 1.0)        # atténuation distance
+	var sp := clampf(0.55 + speed / 2600.0, 0.55, 1.1)               # pitch/énergie selon vitesse
+	var pan := clampf(x / float(C.HALF_W), -1.0, 1.0)                # panoramique stéréo
+
+	var voices: Array = []
+	match type:
+		"wallX":    _bounce_mat(voices, mat, 112.0, 0.32 * at * sp)  # graves : acier profond
+		"wallY":    _bounce_mat(voices, mat, 98.0, 0.32 * at * sp)
+		"gate":     _bounce_mat(voices, mat, 84.0, 0.44 * at * sp)   # dalle, matériau variable
+		"obstacle": _bounce_mat(voices, mat, 124.0, 0.42 * at * sp)
+		"far":      _v(voices, 165.0, 0.22, W_TRI, 0.5 * at)
+		"break":    _crumble(voices, at)
+		"electric": _zap(voices, at)
+		"paddle":   _mat_bounce(voices)                              # timbre selon skin équipé
+		"perfect":  _arp(voices, [784.0, 1047.0, 1319.0], 0.06, W_SINE, 0.42)  # franchissement PARFAIT : carillon brillant
+		"launch":   _v(voices, 300.0, 0.18, W_SQUARE, 0.5, 880.0, 0.0, 9.0)
+		"powerup":  _arp(voices, [523.0, 659.0, 784.0], 0.07, W_TRI, 0.4)
+		"levelup":  _arp(voices, [523.0, 784.0, 1047.0], 0.08, W_SQUARE, 0.4)
+		"lose":     _v(voices, 400.0, 0.35, W_SAW, 0.45, 90.0)
+		"gameover": _arp(voices, [330.0, 247.0, 165.0, 110.0], 0.18, W_SAW, 0.42)
+		"win":      _arp(voices, [392.0, 523.0, 659.0, 784.0, 1047.0], 0.12, W_SQUARE, 0.42)
+		_:          return
+
+	_render_and_play(voices, pan)
+
+# ───────────────────────────── Timbres ─────────────────────────────
+
+## Rebond bille d'acier sur mur/obstacle de MATÉRIAU variable (cf bounceMat dans audio.ts).
+func _bounce_mat(voices: Array, mat: int, base: float, vol: float) -> void:
+	match mat:
+		1: # VERRE : ting cristallin aigu
+			_v(voices, base * 6.0, 0.10, W_SINE, vol * 0.8)
+			_v(voices, base * 9.0, 0.07, W_SINE, vol * 0.35)
+		2: # BOIS : thock mat, grave et court
+			_v(voices, base * 1.1, 0.05, W_TRI, vol, base * 0.7)
+			_v(voices, base * 2.0, 0.03, W_SINE, vol * 0.3)
+		3: # PIERRE : clac sec medium
+			_v(voices, base * 1.6, 0.045, W_SQUARE, vol * 0.9, base * 0.9)
+			_v(voices, base * 0.8, 0.06, W_TRI, vol * 0.5)
+		4: # CRISTAL : carillon brillant qui résonne
+			_v(voices, base * 4.0, 0.18, W_SINE, vol * 0.85)
+			_v(voices, base * 6.3, 0.14, W_SINE, vol * 0.4)
+		_: # 0 = MÉTAL / ACIER : impact MODAL (même caractère que la raquette, version courte) →
+			# clic métallique + modes inharmoniques d'une plaque (ratios 1 / 2.756 / 5.404).
+			_v(voices, base * 13.0, 0.0012, W_SINE, vol * 0.5, base * 8.0)   # clic dur
+			_v(voices, base, 0.34, W_SINE, vol, -1.0, 0.0, 3.0)             # mode 1 (fondamentale)
+			_v(voices, base * 2.756, 0.20, W_SINE, vol * 0.52)             # mode 2.756
+			_v(voices, base * 5.404, 0.11, W_SINE, vol * 0.28)            # mode 5.404
+
+## Rebond sur la raquette, timbre selon la MATIÈRE du skin (cf matBounce dans audio.ts).
+func _mat_bounce(voices: Array) -> void:
+	match _material:
+		"gold":
+			_v(voices, 320.0, 0.12, W_TRI, 0.55, 560.0, 0.0, 9.0)
+		"wood":
+			_v(voices, 160.0, 0.05, W_TRI, 0.5)
+		"glass":
+			_v(voices, 1150.0, 0.13, W_SINE, 0.44)
+			_v(voices, 1720.0, 0.10, W_SINE, 0.19)
+		"gem":
+			_v(voices, 880.0, 0.16, W_SINE, 0.47)
+		"plasma":
+			_v(voices, 200.0, 0.13, W_SAW, 0.55, 760.0, 0.0, 9.0)
+		_: # ACIER : impact MODAL réaliste (clic + burst d'attaque + modes inharmoniques d'une plaque
+			# métallique : ratios 1/2.756/5.404/8.933/13.34, décroissances par mode) — recette Codex.
+			_v(voices, 4200.0, 0.0012, W_SINE, 0.30, 2600.0)         # clic dur acier (pitch drop)
+			_v(voices, 0.0, 0.006, W_NOISE, 0.40)                    # burst d'attaque
+			_v(voices, 210.0, 1.30, W_SINE, 0.54, -1.0, 0.0, 3.0)    # mode 1 (fondamentale, décroît lent)
+			_v(voices, 579.0, 0.70, W_SINE, 0.30, -1.0, 0.001, 4.0)  # mode 2.756
+			_v(voices, 1135.0, 0.42, W_SINE, 0.19, -1.0, 0.001, 6.0) # mode 5.404
+			_v(voices, 1876.0, 0.24, W_SINE, 0.12, -1.0, 0.002, 5.0) # mode 8.933
+			_v(voices, 2801.0, 0.14, W_SINE, 0.07, -1.0, 0.002, 4.0) # mode 13.34
+
+func _crumble(voices: Array, at: float) -> void:
+	_v(voices, 0.0, 0.16, W_NOISE, 0.5 * at)   # bruit filtré (lowpass interne)
+	_v(voices, 90.0, 0.18, W_TRI, 0.35 * at)   # corps grave
+
+func _zap(voices: Array, at: float) -> void:
+	_v(voices, 0.0, 0.14, W_NOISE, 0.4 * at)
+	_v(voices, 110.0, 0.14, W_SQUARE, 0.2 * at)
+
+func _arp(voices: Array, freqs: Array, step: float, wave: int, vol: float) -> void:
+	for i in freqs.size():
+		_v(voices, float(freqs[i]), step * 0.95, wave, vol, -1.0, float(i) * step)
+
+## Ajoute une voix. sweep<0 = pas de glissando ; detune en cents (>0 ⇒ oscillateur jumeau "fat").
+func _v(voices: Array, f: float, dur: float, wave: int, vol: float, sweep := -1.0, at := 0.0, detune := 0.0) -> void:
+	voices.append({"f": f, "dur": dur, "wave": wave, "vol": vol, "sweep": sweep, "at": at, "detune": detune})
+
+# ───────────────────────────── Rendu PCM ─────────────────────────────
+
+func _render_and_play(voices: Array, pan: float) -> void:
+	if voices.is_empty():
+		return
+	var end := 0.0
+	for v in voices:
+		end = maxf(end, float(v["at"]) + float(v["dur"]))
+	var n := int(ceil(end * SAMPLE_RATE)) + 1
+	if n < 1:
+		return
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for v in voices:
+		_mix_voice(buf, v)
+	var stream := _build_stream(buf, pan)
+
+	_ensure_pool()
+	var p := _pool[_next]
+	_next = (_next + 1) % POOL_SIZE
+	p.stream = stream
+	# Headless / pas de sortie audio : le player n'est pas dans l'arbre → on prépare le stream
+	# mais on NE déclenche pas la lecture (évite l'erreur « Playback ... inside the scene tree »).
+	if p.is_inside_tree():
+		p.stop()
+		p.play()
+
+func _mix_voice(buf: PackedFloat32Array, v: Dictionary) -> void:
+	var f0 := float(v["f"])
+	var dur := float(v["dur"])
+	var wave := int(v["wave"])
+	var vol := float(v["vol"])
+	var sweep := float(v["sweep"])
+	var at := float(v["at"])
+	var detune := float(v["detune"])
+
+	var start := int(at * SAMPLE_RATE)
+	var count := int(dur * SAMPLE_RATE)
+	if count < 1:
+		return
+	var atk := maxi(1, int(0.005 * SAMPLE_RATE))
+	var det_ratio := pow(2.0, detune / 1200.0)
+	var twin := detune > 0.0 and wave != W_NOISE
+
+	var phase := 0.0
+	var phase2 := 0.0
+	var lp := 0.0
+	var size := buf.size()
+
+	for i in count:
+		var idx := start + i
+		if idx < 0 or idx >= size:
+			continue
+		# enveloppe : attaque linéaire 5ms puis décroissance exponentielle
+		var env := 0.0
+		if i < atk:
+			env = float(i) / float(atk)
+		else:
+			env = exp(-5.0 * float(i - atk) / float(maxi(1, count - atk)))
+		env *= vol
+		# fréquence (glissando exponentiel f0→sweep)
+		var t := float(i) / float(count)
+		var f := f0
+		if sweep > 0.0 and f0 > 0.0:
+			f = f0 * pow(sweep / f0, t)
+		# échantillon principal
+		var s := _osc(wave, phase, lp)
+		if wave == W_NOISE:
+			lp = s  # _osc renvoie l'état lowpass mis à jour pour le bruit
+		buf[idx] += s * env
+		phase = fposmod(phase + f / float(SAMPLE_RATE), 1.0)
+		# oscillateur jumeau désaccordé (corps métallique "fat")
+		if twin:
+			var s2 := _osc(wave, phase2, lp)
+			buf[idx] += s2 * env
+			phase2 = fposmod(phase2 + f * det_ratio / float(SAMPLE_RATE), 1.0)
+
+## Renvoie un échantillon -1..1. Pour le bruit, `lp_state` sert d'état lowpass 1-pôle (passé/retourné).
+func _osc(wave: int, phase: float, lp_state: float) -> float:
+	match wave:
+		W_SQUARE:
+			return 1.0 if phase < 0.5 else -1.0
+		W_TRI:
+			return 4.0 * absf(phase - 0.5) - 1.0
+		W_SAW:
+			return 2.0 * phase - 1.0
+		W_NOISE:
+			var nz := randf() * 2.0 - 1.0
+			return lp_state + 0.25 * (nz - lp_state)
+		_:
+			return sin(TAU * phase)
+
+func _build_stream(buf: PackedFloat32Array, pan: float) -> AudioStreamWAV:
+	var ln := buf.size()
+	var bytes := PackedByteArray()
+	bytes.resize(ln * 4)  # stéréo 16-bit entrelacé : 4 octets / frame
+	# pan équi-puissance : centre ⇒ gain 1.0 sur chaque canal
+	var lg := sqrt(0.5 * (1.0 - pan)) * 1.41421356
+	var rg := sqrt(0.5 * (1.0 + pan)) * 1.41421356
+	for i in ln:
+		var s := clampf(buf[i] * MASTER, -1.0, 1.0)
+		var l := int(clampf(s * lg, -1.0, 1.0) * 32767.0)
+		var r := int(clampf(s * rg, -1.0, 1.0) * 32767.0)
+		bytes.encode_s16(i * 4, l)
+		bytes.encode_s16(i * 4 + 2, r)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = true
+	stream.data = bytes
+	return stream

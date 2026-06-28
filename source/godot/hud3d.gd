@@ -1,0 +1,163 @@
+## hud3d.gd — HUD 2D (CanvasLayer/Control) par-dessus la scène 3D. Score/temps en LED rouge
+## 7-segments, vies en sphères métal, annonces (titre/ready/pause/gameover/win/démo). Fidélité Amiga.
+extends Control
+
+var game = null   # injecté par main3d.gd
+var demo := false
+var _font: Font
+var _fontB: Font           # variante GRASSE pour le logo titre
+var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
+const VERSION := "v1.0 · build 8"   # affichée en bas du titre — à BUMPER à chaque déploiement
+var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
+
+const _SEG := [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]  # masques 0..9 (a..g = bits 1..64)
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	var fb := FontVariation.new()
+	fb.base_font = ThemeDB.fallback_font
+	fb.variation_embolden = 0.85   # logo GRAS
+	_fontB = fb
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://title_art.svg"):
+		_titleArt = load("res://title_art.svg")
+
+func _process(_dt: float) -> void:
+	queue_redraw()
+
+func _led_w(n: int, h: float) -> float:
+	return float(n) * (h * 0.58 + h * 0.30)
+
+func _draw_led(px: float, py: float, text: String, h: float, col: Color) -> void:
+	var w := h * 0.58
+	var th := maxf(1.5, h * 0.16)
+	var gap := h * 0.30
+	var cx := px
+	var dim := Color(col.r, col.g, col.b, 0.10)
+	for ch in text:
+		if ch < "0" or ch > "9":
+			cx += w + gap
+			continue
+		var m: int = _SEG[ch.to_int()]
+		var x0 := cx
+		var y0 := py
+		var ym := py + h * 0.5
+		var y1 := py + h
+		var segs := [
+			[Vector2(x0, y0), Vector2(x0 + w, y0)], [Vector2(x0 + w, y0), Vector2(x0 + w, ym)],
+			[Vector2(x0 + w, ym), Vector2(x0 + w, y1)], [Vector2(x0, y1), Vector2(x0 + w, y1)],
+			[Vector2(x0, ym), Vector2(x0, y1)], [Vector2(x0, y0), Vector2(x0, ym)],
+			[Vector2(x0, ym), Vector2(x0 + w, ym)],
+		]
+		for i in range(7):
+			var on := (m & (1 << i)) != 0
+			draw_line(segs[i][0], segs[i][1], col if on else dim, th)
+		cx += w + gap
+
+## Mini BILLE CHROME (assortie à la balle du jeu) pour une vie : halo néon + corps métal dégradé + reflet.
+func _orb(c: Vector2, r: float, col: Color) -> void:
+	draw_circle(c, r * 1.55, Color(0.40, 0.65, 1.0, 0.16))                    # halo néon
+	draw_circle(c, r, Color(0.05, 0.07, 0.13))                               # bord sombre
+	draw_circle(c, r * 0.92, Color(0.42, 0.52, 0.74))                        # corps métal
+	draw_circle(c + Vector2(0, r * 0.34), r * 0.72, Color(0.15, 0.22, 0.42)) # bas plus sombre (volume)
+	draw_circle(c + Vector2(-r * 0.32, -r * 0.36), r * 0.44, Color(0.88, 0.94, 1.0))  # reflet
+	draw_circle(c + Vector2(-r * 0.34, -r * 0.38), r * 0.18, Color(1, 1, 1))          # point lumineux
+
+func _theme() -> Color:
+	var blok: int = (maxi(1, game.stage()) - 1) / 4
+	return Color.from_hsv(fmod(float(blok) * 0.137 + 0.58, 1.0), 0.62, 0.95)
+
+## Texte centré horizontalement à la position y (baseline), taille h.
+func _ctext(sz: Vector2, text: String, y: float, h: int, col: Color) -> void:
+	draw_string(_font, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, col)
+
+## Texte NÉON centré (police grasse) : halo dessiné main (copies décalées) + cœur net par-dessus.
+func _neon(sz: Vector2, text: String, y: float, h: int, core: Color, glow: Color) -> void:
+	for fr: float in [0.07, 0.045, 0.025]:
+		var o: float = fr * float(h)
+		for k in range(8):
+			var a := TAU * float(k) / 8.0
+			draw_string(_fontB, Vector2(cos(a) * o, y + sin(a) * o), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(glow.r, glow.g, glow.b, 0.13))
+	draw_string(_fontB, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, core)
+
+## ÉCRAN TITRE : la SCÈNE 3D live (grosse bille chrome dans le couloir, vue à l'épaule) sert de fond.
+## On assombrit juste le haut/bas pour poser le logo + le mode. PAS de sous-titre (« THE LIGHT CORRIDOR » = retiré).
+func _draw_title(sz: Vector2) -> void:
+	var t: float = game.time
+	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.30)), Color(0, 0, 0, 0.5), true)        # voile haut (logo)
+	draw_rect(Rect2(Vector2(0, sz.y * 0.84), Vector2(sz.x, sz.y * 0.16)), Color(0, 0, 0, 0.5), true)  # voile bas (mode)
+	_neon(sz, "RICOCHEY", sz.y * 0.15, int(sz.x * 0.165), Color(1.0, 0.45, 0.85), Color(1.0, 0.1, 0.6))
+	var pulse := 0.55 + 0.45 * sin(t * 3.0)
+	_ctext(sz, "TAP POUR JOUER", sz.y * 0.245, int(sz.x * 0.072), Color(1, 1, 1, pulse))
+	_ctext(sz, ("◂ ENDLESS ▸" if game.endless else "◂ CAMPAGNE 50 ▸"), sz.y * 0.91, int(sz.x * 0.050), Color(0.9, 0.92, 1.0))
+	_ctext(sz, VERSION, sz.y * 0.965, int(sz.x * 0.032), Color(0.62, 0.72, 0.88, 0.65))   # version en bas
+	if demo:
+		_ctext(sz, "DÉMO", sz.y * 0.06, int(sz.x * 0.040), Color(1, 1, 0.3))
+
+func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:
+	draw_string(_font, Vector2(0, sz.y / 2.0 + dy), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(1, 1, 1))
+
+func _draw() -> void:
+	if game == null or _font == null:
+		return
+	var sz := get_viewport_rect().size   # taille réelle de l'écran (le Control en CanvasLayer n'a pas de rect fiable)
+	if game.status == "title" or game.status == "intro":
+		_draw_title(sz)
+		_boot_fade(sz)
+		return
+	# SAFE-AREA : on décale TOUT le HUD sous la zone sûre (Dynamic Island / encoche / barre d'état).
+	var safe := DisplayServer.get_display_safe_area()
+	var topY: float = maxf(float(safe.position.y), sz.y * 0.012) + sz.y * 0.006
+	var mx := sz.x * 0.05
+	var silver := Color(0.85, 0.87, 0.95)   # HUD en argent (fidélité Amiga)
+	# STAGE (haut-gauche)
+	var hs := int(sz.y * 0.036)
+	draw_string(_font, Vector2(mx, topY + hs), "STAGE %d" % game.stage(), HORIZONTAL_ALIGNMENT_LEFT, -1, hs, silver)
+	# SCORE LED (haut-droite)
+	var sc := str(game.score)
+	var sch := sz.y * 0.050
+	_draw_led(sz.x - mx - _led_w(sc.length(), sch), topY, sc, sch, Color(1.0, 0.16, 0.10))
+	# TEMPS (sous le score, droite)
+	var tm := "%03d" % int(maxf(0.0, game.stageTime))
+	var tmh := sz.y * 0.032
+	_draw_led(sz.x - mx - _led_w(tm.length(), tmh), topY + sch + sz.y * 0.010, tm, tmh, Color(1.0, 0.55, 0.12))
+	# VIES = mini billes chrome, PACKÉES juste sous STAGE (à gauche) ; au-delà de 6 → « ×N ».
+	var lr := sz.y * 0.0145
+	var ly := topY + float(hs) + sz.y * 0.022 + lr
+	var shown: int = mini(game.lives, 6)
+	for i in range(shown):
+		_orb(Vector2(mx + lr + i * lr * 2.6, ly), lr, Color(0.80, 0.82, 0.90))
+	if game.lives > 6:
+		draw_string(_font, Vector2(mx + lr + shown * lr * 2.6 + lr, ly + lr * 0.6), "×%d" % game.lives, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz.y * 0.030), Color(0.85, 0.9, 1.0))
+	var st: String = game.status
+	if st == "ready":
+		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))
+	elif st == "paused":
+		_center("PAUSE", sz, 0, int(sz.x * 0.10))
+	elif st == "gameover":
+		_center("GAME OVER", sz, -sz.y * 0.03, int(sz.x * 0.11))
+		_center("TAP POUR REJOUER", sz, sz.y * 0.04, int(sz.x * 0.07))
+	elif st == "win":
+		_center("ULTIMATE LIGHT", sz, -sz.y * 0.03, int(sz.x * 0.095))
+		_center("VICTOIRE — TAP POUR REJOUER", sz, sz.y * 0.04, int(sz.x * 0.050))
+	if demo:
+		_ctext(sz, "DÉMO", sz.y * 0.965, int(sz.y * 0.032), Color(1, 1, 0.3))
+	_boot_fade(sz)
+
+## ÉCRAN DE CHARGEMENT : noir plein ~0.6s (le temps que la sonde de réflexion remplisse la bille chrome,
+## sinon boule mate moche), puis fondu de 0.55s → on n'affiche le jeu qu'une fois bien chargé.
+func _boot_fade(sz: Vector2) -> void:
+	if _bootMs < 0:
+		_bootMs = Time.get_ticks_msec()
+	var boot := float(Time.get_ticks_msec() - _bootMs) / 1000.0
+	if boot >= 1.15:
+		return
+	var a: float = 1.0 if boot < 0.6 else clampf(1.0 - (boot - 0.6) / 0.55, 0.0, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.02, 0.05, a))
+	var fnt: Font = _fontB if _fontB != null else _font
+	if fnt != null:
+		# (titre « RICOCHEY » retiré de l'écran de chargement — demandé par David ; on garde juste « chargement… »)
+		var dh := int(sz.y * 0.028)
+		var dw := fnt.get_string_size("chargement…", HORIZONTAL_ALIGNMENT_LEFT, -1, dh).x
+		draw_string(fnt, Vector2((sz.x - dw) * 0.5, sz.y * 0.56), "chargement…", HORIZONTAL_ALIGNMENT_LEFT, -1, dh, Color(0.5, 0.65, 0.85, a))

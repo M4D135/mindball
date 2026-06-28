@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+._*
+._*/
+
+# Godot — caches générés (le projet est le source, pas ces dossiers)
+source/godot/.godot/
+*.import
+
+# Build iOS — sorties Xcode / DerivedData (régénérées à l'export)
+source/godot/build-ios/dd/
+source/godot/build-ios/dd-sim/
+source/godot/build-ios/*.xcframework/**/*.dSYM/
+
+# Logs de sessions d'analyse (volumineux, non reproductibles)
+.codex_run.log
+.codex_run.log.*
+
+# Éditeurs
+.vscode/
+.idea/

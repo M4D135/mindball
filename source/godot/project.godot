@@ -1,0 +1,43 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="Ricochey"
+config/description="Light Corridor — breakout tunnel (port Godot)"
+run/main_scene="res://main3d.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=false
+config/icon="res://icon.png"
+
+[debug]
+
+gdscript/warnings/inference_on_variant=1
+
+[display]
+
+window/size/viewport_width=600
+window/size/viewport_height=1300
+window/handheld/orientation=1
+window/dpi/allow_hidpi=true
+window/stretch/mode="disabled"
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true
+viewport/hdr_2d=true
+anti_aliasing/quality/msaa_3d=2
+reflections/reflection_atlas/reflection_size=1024
+reflections/reflection_atlas/reflection_count=4

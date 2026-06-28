@@ -1,0 +1,13 @@
+Projet Godot 4.7 RICOCHEY dans le dossier courant. Le core deterministe est dans core/. NE MODIFIE RIEN (propose du DESIGN + pseudo-code, pas d'edition). Reponds en FRANCAIS, Markdown.
+
+MISSION — Concevoir en detail les 2 FEATURES BACKLOG demandees par David (voir docs/DESIGN_DOC.md section 6). Lis d'abord `core/level.gd`, `core/game.gd` (collisions/gates), `core/constants.gd` pour t'aligner sur l'API et le style existants.
+
+FEATURE 1 — MURS MULTI-CARTES: une grille (ex 4x3) de PLAQUES qui apparaissent/disparaissent dans le temps ; la bille passe par les cases ouvertes et rebondit sur les plaques fermees. Une API `gate_cell_open(g, col, row, t)` avait ete prototypee. Concois proprement:
+- structure de donnees du gate multi-cartes (deterministe, generee dans level.gd),
+- la fonction gate_cell_open(g,col,row,t) deterministe,
+- la collision dans game.gd (rebond sur plaque fermee, passage si ouverte),
+- LE GARDE-FOU DE JOUABILITE: garantir a tout instant t AU MOINS un chemin de cases ouvertes traversable par une bille de rayon BALL_R (sinon niveau injouable). Propose l'algorithme de garantie.
+
+FEATURE 2 — PADDLE ENNEMI: une 2e raquette ADVERSE apparait a une certaine profondeur quelques secondes, suit/intercepte la bille et la RENVOIE vers le joueur (pic de difficulte). Distincte du `twin` (helper allie existant). Concois: spawn deterministe (quand/ou), IA de poursuite (vitesse bornee, pas parfaite = jouable), collision/renvoi, fin de vie, et son rendu minimal.
+
+Pour chaque feature: structures de donnees, signatures de fonctions, pseudo-code des points cles, et comment l'integrer SANS casser le determinisme bit-exact de la generation ni les tests golden. Termine par un plan d'implementation ordonne + tests a ajouter.

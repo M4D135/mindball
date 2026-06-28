@@ -1,0 +1,36 @@
+## Paddle.gd — port de src/core/paddle.ts. Raquette (carré transparent dans le plan x,y).
+## Sa profondeur est portée par Game.playerZ.
+class_name Paddle
+extends RefCounted
+
+const C := preload("res://core/constants.gd")
+
+var x := 0.0
+var y := 0.0
+var vx := 0.0   # déplacement depuis le dernier set_from_normalized (≈ vitesse) → LIFT/effet
+var vy := 0.0
+var halfW := C.PADDLE_W / 2.0
+var halfH := C.PADDLE_H / 2.0
+var levelScale := 1.0  # rétrécissement progressif (taille EFFECTIVE = halfW·levelScale)
+
+## Place la raquette depuis une cible normalisée [-1,1]. Portée du centre = ±(HALF-BALL_R).
+func set_from_normalized(nx: float, ny: float) -> void:
+	var limX := C.HALF_W - C.BALL_R
+	var limY := C.HALF_H - C.BALL_R
+	var ox := x
+	var oy := y
+	x = clampf(nx * limX, -limX, limX)
+	y = clampf(ny * limY, -limY, limY)
+	vx = x - ox   # mouvement de la raquette ce frame → lift/effet au contact
+	vy = y - oy
+
+## Demi-tailles EFFECTIVES = base·levelScale, bornées à la section du tunnel.
+func eff_hw() -> float:
+	return minf(C.HALF_W, halfW * levelScale * C.PADDLE_W_SCALE)   # échelle largeur = HALF_W/360 (proportions fidèles)
+
+func eff_hh() -> float:
+	return minf(C.HALF_H, halfH * levelScale)
+
+## La raquette couvre-t-elle le point (bx,by) (+ rayon r) ?
+func covers(bx: float, by: float, r: float) -> bool:
+	return abs(bx - x) <= eff_hw() + r and abs(by - y) <= eff_hh() + r

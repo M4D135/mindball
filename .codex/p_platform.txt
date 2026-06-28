@@ -1,0 +1,9 @@
+Projet Godot 4.7 RICOCHEY dans le dossier courant. platform/ = audio + storage (a re-valider lors du portage iOS). NE MODIFIE RIEN. Reponds en FRANCAIS, Markdown.
+
+MISSION — Revue de la couche PLATEFORME. Lis: `platform/audio.gd` (273 l) et `platform/storage.gd` (86 l).
+
+Audio: synthese procedurale PCM, SFX par materiau (metal/verre/bois/pierre/cristal), ~14 SoundType, pan/depth/speed, cable sur game.events, musique reactive. Analyse: justesse de la synthese (clics/pops, clipping, normalisation), cout CPU (allocation par event ?), thread-safety, portabilite iOS (AudioStreamGenerator/PCM), et le point de design "musique a l'ecran titre pas en jeu" (demande David) — est-ce respecte/configurable ?
+
+Storage: persistance `user://` JSON atomique, robustesse a la corruption, branche a progression (charge au boot, sauve au game-over). Analyse: ecriture atomique reellement atomique ? gestion corruption/partiel ? migration de schema ? donnees sensibles ? portabilite iOS sandbox.
+
+Pour CHAQUE finding: severite (HAUTE/MOYENNE/BASSE), `fichier:ligne`, explication, correction. Termine par un TOP 5.

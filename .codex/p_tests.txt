@@ -1,0 +1,11 @@
+Projet Godot 4.7 RICOCHEY dans le dossier courant. tests/ = garde-fous + golden bit-exact. NE MODIFIE RIEN. Reponds en FRANCAIS, Markdown.
+
+MISSION — Audit du harnais de TESTS et de la strategie de determinisme. Lis: tout `tests/*.gd` (test_rng, test_constants, test_level, test_game, test_stagecode, test_progression, test_storage, test_audio, shot.gd), les golden `tests/level_ref.json` et `tests/stagecode_ref.json`, les generateurs `tests/genref.ts` et `tests/genref_stagecode.ts`, et `run-tests.sh`.
+
+Produis:
+1. INVENTAIRE exact des tests (le README dit "27 tests" / le PLAN dit "8/8" et "8/16 garde-fous portes" — etablis la VERITE: combien de fichiers, combien d'assertions, que couvre chacun).
+2. Comment marche le golden BIT-EXACT (genref.ts importe le vrai level.ts, sort une empreinte numerique plate ; test_level.gd::_fp doit encoder IDENTIQUEMENT). Le mapping kind->code est-il vraiment synchronise entre genref.ts et test_level.gd ? Risque de drift ?
+3. TROUS DE COUVERTURE: qu'est-ce qui n'est PAS teste et pourrait laisser un portage 3D diverger silencieusement du 2D de reference ? (rendu non teste, trajectoires longues non bit-exact, collisions, power-ups, boss).
+4. Comment etendre les tests pour GARANTIR la parite 2D<->3D lors du portage (golden de positions du core par seed/frame, etc.).
+
+Pour chaque finding: severite, `fichier:ligne`. Termine par un TOP 5 d'ameliorations de tests prioritaires.

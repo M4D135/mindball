@@ -1,0 +1,2683 @@
+OpenAI Codex v0.142.3
+--------
+workdir: /Users/david/Projets/RICOCHEY_PACK
+model: gpt-5.5
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 019f09f7-9889-7520-966a-c4f69c3c301e
+--------
+user
+Projet Godot 4.7 RICOCHEY dans le dossier courant. platform/ = audio + storage (a re-valider lors du portage iOS). NE MODIFIE RIEN. Reponds en FRANCAIS, Markdown.
+
+MISSION — Revue de la couche PLATEFORME. Lis: `platform/audio.gd` (273 l) et `platform/storage.gd` (86 l).
+
+Audio: synthese procedurale PCM, SFX par materiau (metal/verre/bois/pierre/cristal), ~14 SoundType, pan/depth/speed, cable sur game.events, musique reactive. Analyse: justesse de la synthese (clics/pops, clipping, normalisation), cout CPU (allocation par event ?), thread-safety, portabilite iOS (AudioStreamGenerator/PCM), et le point de design "musique a l'ecran titre pas en jeu" (demande David) — est-ce respecte/configurable ?
+
+Storage: persistance `user://` JSON atomique, robustesse a la corruption, branche a progression (charge au boot, sauve au game-over). Analyse: ecriture atomique reellement atomique ? gestion corruption/partiel ? migration de schema ? donnees sensibles ? portabilite iOS sandbox.
+
+Pour CHAQUE finding: severite (HAUTE/MOYENNE/BASSE), `fichier:ligne`, explication, correction. Termine par un TOP 5.
+
+codex
+Je vais faire une revue en lecture seule des deux fichiers demandés, avec numéros de lignes précis. Je ne modifierai rien.
+exec
+/bin/zsh -lc "nl -ba platform/storage.gd | sed -n '1,140p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "nl -ba platform/audio.gd | sed -n '1,320p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+nl: platform/storage.gd: No such file or directory
+
+ succeeded in 0ms:
+nl: platform/audio.gd: No such file or directory
+
+exec
+/bin/zsh -lc 'rg -n "Audio|Storage|audio|storage|play_music|music|save|load|SoundType|title|game_over|events" -S .' in /Users/david/Projets/RICOCHEY_PACK
+ exited 127 in 0ms:
+zsh:1: command not found: rg
+
+codex
+Les chemins indiqués ne sont pas trouvés directement depuis le dossier courant, et `rg` n’est pas installé dans cet environnement. Je vais localiser les fichiers avec les outils POSIX disponibles, toujours en lecture seule.
+exec
+/bin/zsh -lc pwd in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+/Users/david/Projets/RICOCHEY_PACK
+
+exec
+/bin/zsh -lc "find . -maxdepth 4 -type f -name 'audio.gd' -o -name 'storage.gd'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+./source/godot/platform/storage.gd
+./source/godot/platform/audio.gd
+
+exec
+/bin/zsh -lc 'find . -maxdepth 3 -type d' in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+.
+./maquette_captures
+./source
+./source/godot
+./source/godot/core
+./source/godot/platform
+./source/godot/tests
+./source/godot/render
+./reference_captures_original
+./docs
+./.codex
+
+exec
+/bin/zsh -lc "find . -maxdepth 4 -type f | sed -n '1,240p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+./.DS_Store
+./maquette_captures/cap3_cap.png
+./maquette_captures/amiga_amiga.png
+./maquette_captures/cap4_cap.png
+./source/godot/main.tscn
+./source/godot/deploy-to-vps.sh
+./source/godot/core/stagecode.gd.uid
+./source/godot/core/level.gd
+./source/godot/core/level.gd.uid
+./source/godot/core/demo_bot.gd.uid
+./source/godot/core/ball.gd
+./source/godot/core/progression.gd.uid
+./source/godot/core/rng.gd.uid
+./source/godot/core/demo_bot.gd
+./source/godot/core/._constants.gd.uid
+./source/godot/core/paddle.gd.uid
+./source/godot/core/._rng.gd.uid
+./source/godot/core/input_state.gd
+./source/godot/core/input_state.gd.uid
+./source/godot/core/stagecode.gd
+./source/godot/core/ball.gd.uid
+./source/godot/core/constants.gd.uid
+./source/godot/core/progression.gd
+./source/godot/core/game.gd.uid
+./source/godot/core/rng.gd
+./source/godot/core/paddle.gd
+./source/godot/core/game.gd
+./source/godot/core/constants.gd
+./source/godot/run-tests.sh
+./source/godot/platform/storage.gd
+./source/godot/platform/audio.gd
+./source/godot/platform/storage.gd.uid
+./source/godot/platform/audio.gd.uid
+./source/godot/tests/test_storage.gd
+./source/godot/tests/test_stagecode.gd.uid
+./source/godot/tests/stagecode_ref.json
+./source/godot/tests/test_stagecode.gd
+./source/godot/tests/test_audio.gd.uid
+./source/godot/tests/test_constants.gd
+./source/godot/tests/shot.gd
+./source/godot/tests/test_rng.gd.uid
+./source/godot/tests/._test_constants.gd
+./source/godot/tests/test_progression.gd.uid
+./source/godot/tests/level_ref.json
+./source/godot/tests/genref_stagecode.ts
+./source/godot/tests/test_level.gd
+./source/godot/tests/test_storage.gd.uid
+./source/godot/tests/test_rng.gd
+./source/godot/tests/test_constants.gd.uid
+./source/godot/tests/test_level.gd.uid
+./source/godot/tests/genref.ts
+./source/godot/tests/shot.gd.uid
+./source/godot/tests/test_game.gd
+./source/godot/tests/test_audio.gd
+./source/godot/tests/test_progression.gd
+./source/godot/tests/test_game.gd.uid
+./source/godot/tests/._test_rng.gd.uid
+./source/godot/render/obstacles.gd
+./source/godot/render/floors.gd.uid
+./source/godot/render/floors.gd
+./source/godot/render/fx.gd.uid
+./source/godot/render/fx.gd
+./source/godot/render/projection.gd
+./source/godot/render/obstacles.gd.uid
+./source/godot/render/projection.gd.uid
+./source/godot/main.gd
+./source/godot/PLAN.md
+./source/godot/main.gd.uid
+./source/godot/project.godot
+./source/godot/export_presets.cfg
+./source/godot/._.godot
+./source/godot/._run-tests.sh
+./source/godot/._core
+./source/godot/._PLAN.md
+./reference_captures_original/54801e97-2da4f2228058088ab62839fc6f3c80b018264db6.png
+./reference_captures_original/36e1cadb-570a4555747a42a826a9ae9ff52aae36113db230.png
+./reference_captures_original/fc4bfd18-4c11d18fc43f852c28caa16f4e30f0ceeae1d7fe.png
+./reference_captures_original/a7fb870d-569230b27f048326aaac8843c3a975ad75e67b92.png
+./reference_captures_original/5a0d0818-e0094ff9673694d2173141454257b9e5ffdc2cb7.png
+./reference_captures_original/c426813e-96ebcc167a451e2db3fe36afd3cea58cddfdf1de.png
+./reference_captures_original/5eca8320-d22eec8e7166489e6c57f2eff65da3fd7173ca2c.png
+./reference_captures_original/f5683524-e023945c47577e9c8bd9786723b95e11e985f9d2.png
+./reference_captures_original/77cd4847-3ec2526afc8266ccb8dcffda860601b4e0a22a63.png
+./reference_captures_original/3300bada-db628f0f61cd7557d98296e3912a8bd1f49d2c03.png
+./reference_captures_original/6c7b92aa-2014ff4e0db9e4e9b630356b78ac9e29b9530153.png
+./reference_captures_original/4ef17046-a8858270538f67a2d2e877cd5f14001eb3b7e4c3.png
+./reference_captures_original/7e0c7a84-2da4f2228058088ab62839fc6f3c80b018264db6.png
+./.codex_run.log
+./docs/IOS_3D_BUILD_GUIDE.md
+./docs/CONVERSATION_LOG.md
+./docs/MASTER_RICOCHEY.md
+./docs/DESIGN_DOC.md
+./docs/LIGHT_CORRIDOR_REFERENCE.md
+./README.md
+./.codex/p_rng.txt
+./.codex/p_convlog.txt
+./.codex/log_render.txt
+./.codex/log_port3d.txt
+./.codex/p_platform.txt
+./.codex/run_fleet.sh
+./.codex/log_tests.txt
+./.codex/p_level.txt
+./.codex/log_backlog.txt
+./.codex/p_game.txt
+./.codex/p_port3d.txt
+./.codex/p_tests.txt
+./.codex/p_render.txt
+./.codex/p_backlog.txt
+./.codex/log_platform.txt
+./.codex/log_level.txt
+./.codex/log_game.txt
+./.codex/log_rng.txt
+./.codex/log_convlog.txt
+
+codex
+Les fichiers sont sous `source/godot/platform/`. Je vais maintenant lire `audio.gd`, `storage.gd` et les tests/appels pertinents pour vérifier le câblage réel, notamment musique écran titre vs jeu et charge/sauvegarde progression.
+exec
+/bin/zsh -lc "nl -ba source/godot/platform/storage.gd | sed -n '1,140p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "nl -ba source/godot/platform/audio.gd | sed -n '1,340p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Storage.gd — couche de PERSISTANCE disque du profil (remplace storage.ts du web).
+     2	##
+     3	## Côté web : localStorage (synchrone) + miroir natif iOS. Côté Godot : un unique
+     4	## fichier JSON sous `user://` (équivalent multiplateforme, non purgé). Le MODÈLE
+     5	## (champs/défauts/sanitisation) vit dans core/progression.gd ; ici on ne fait QUE
+     6	## lire/écrire le Dictionary sur disque, de façon ROBUSTE :
+     7	##   - fichier absent / illisible / JSON invalide / contenu non-objet
+     8	##     -> on retombe TOUJOURS sur un profil valide (Progression.default_profile()),
+     9	##        JAMAIS d'exception, jamais de crash.
+    10	##   - écriture ATOMIQUE : on écrit dans un .tmp puis on rename par-dessus la cible,
+    11	##     pour ne jamais laisser un fichier à moitié écrit (crash / coupure en plein save).
+    12	##
+    13	## API publique (câblage main.gd) :
+    14	##   Storage.load_profile() -> Dictionary           # profil valide garanti
+    15	##   Storage.save_profile(p) -> bool                 # true si écrit sur disque
+    16	##   Storage.clear()                                  # supprime la sauvegarde
+    17	## Le paramètre `path` optionnel sert aux tests (isolation) ; main.gd n'y touche pas.
+    18	##
+    19	## ⚠️ "warnings = errors" : JSON.parse_string() renvoie un Variant -> on le type
+    20	## explicitement (jamais `:=` sur Variant), cf rng.gd / progression.gd.
+    21	class_name Storage
+    22	extends RefCounted
+    23	
+    24	const Progression := preload("res://core/progression.gd")
+    25	
+    26	## Emplacement canonique de la sauvegarde (résolu en chemin OS sous user://).
+    27	const PATH := "user://ricochey_profile.json"
+    28	
+    29	# =====================================================================
+    30	#  Lecture
+    31	# =====================================================================
+    32	
+    33	## Lit le profil depuis le disque et renvoie TOUJOURS un Dictionary valide.
+    34	## Absent / illisible / JSON cassé / non-objet -> Progression.default_profile().
+    35	## Jamais d'exception.
+    36	static func load_profile(path: String = PATH) -> Dictionary:
+    37		if not FileAccess.file_exists(path):
+    38			return Progression.default_profile()
+    39	
+    40		var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+    41		if f == null:
+    42			# Fichier présent mais illisible (droits, lock...) -> profil neuf valide.
+    43			return Progression.default_profile()
+    44		var text := f.get_as_text()
+    45		f.close()
+    46	
+    47		# JSON.parse_string -> Variant (null si invalide). from_dict/normalize_profile
+    48		# sanitise N'IMPORTE QUOI (null, string, array, dict vérolé) en profil valide.
+    49		var parsed: Variant = JSON.parse_string(text)
+    50		return Progression.from_dict(parsed)
+    51	
+    52	# =====================================================================
+    53	#  Écriture atomique
+    54	# =====================================================================
+    55	
+    56	## Sérialise Progression.to_dict(p) en JSON et l'écrit ATOMIQUEMENT (.tmp + rename).
+    57	## Renvoie true seulement si le fichier final a bien été posé sur disque.
+    58	static func save_profile(p: Dictionary, path: String = PATH) -> bool:
+    59		var snap := Progression.to_dict(p)
+    60		var text := JSON.stringify(snap)
+    61		var tmp_path := path + ".tmp"
+    62	
+    63		var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
+    64		if f == null:
+    65			return false
+    66		f.store_string(text)
+    67		f.close()  # flush + ferme avant le rename
+    68	
+    69		var da: DirAccess = DirAccess.open(path.get_base_dir())
+    70		if da == null:
+    71			return false
+    72		# rename écrase la cible existante -> remplacement atomique de l'ancien profil.
+    73		var err := da.rename(tmp_path, path)
+    74		return err == OK
+    75	
+    76	# =====================================================================
+    77	#  Suppression
+    78	# =====================================================================
+    79	
+    80	## Supprime la sauvegarde (et un éventuel .tmp orphelin). No-op si absent.
+    81	static func clear(path: String = PATH) -> void:
+    82		if FileAccess.file_exists(path):
+    83			DirAccess.remove_absolute(path)
+    84		var tmp_path := path + ".tmp"
+    85		if FileAccess.file_exists(tmp_path):
+    86			DirAccess.remove_absolute(tmp_path)
+
+ succeeded in 0ms:
+     1	## platform/audio.gd — Couche audio PROCÉDURALE (port libre de web/src/platform/audio.ts).
+     2	##
+     3	## Synthèse 100% GDScript, zéro fichier : chaque SoundType est rendu en PCM 16-bit stéréo
+     4	## (AudioStreamWAV) puis joué par un pool d'AudioStreamPlayer en round-robin. On NE clone pas
+     5	## WebAudio à l'identique (pas de DSP temps-réel / convolver) — on reconstruit la « bille d'acier
+     6	## Amiga » : tons + enveloppe attaque/décroissance exponentielle + bruit, timbre des rebonds variable
+     7	## selon le MATÉRIAU (0=métal 1=verre 2=bois 3=pierre 4=cristal), pitch modulé par speed/depth,
+     8	## panoramique stéréo selon X.
+     9	##
+    10	## Pourquoi AudioStreamWAV (PCM pré-rendu) plutôt qu'AudioStreamGenerator (push_buffer) :
+    11	##  - robuste en HEADLESS (driver audio « Dummy ») : play() est un no-op sûr, pas de thread de mix
+    12	##    ni de playback actif requis, donc aucun crash sans sortie audio ;
+    13	##  - déterministe et simple : on calcule le buffer entier d'un coup.
+    14	##
+    15	## API publique (pour câblage dans main.gd) :
+    16	##   var fx := AudioFx.new(); add_child(fx)              # le pool se crée dans _ready()
+    17	##   fx.play_event(ev: Dictionary)                       # lit ev.type/mat/speed/depth/x
+    18	##   fx.play(type: String, mat: int, speed: float, depth: float, x := 0.0)
+    19	##   fx.set_muted(b: bool)  /  var muted: bool
+    20	##   fx.set_material(m: String)                          # matière de la raquette (rebond "paddle")
+    21	class_name AudioFx
+    22	extends Node
+    23	
+    24	const C := preload("res://core/constants.gd")
+    25	
+    26	const SAMPLE_RATE := 22050      # ~résolution Amiga, suffisant et léger
+    27	const POOL_SIZE := 16           # voix simultanées (multiball + combos)
+    28	const DEBOUNCE_MS := 25         # anti-mitraillette : même type rejoué <25ms = ignoré
+    29	const MASTER := 0.3             # gain master (cf audio.ts)
+    30	
+    31	# Formes d'onde
+    32	const W_SINE := 0
+    33	const W_SQUARE := 1
+    34	const W_TRI := 2
+    35	const W_SAW := 3
+    36	const W_NOISE := 4
+    37	
+    38	var muted := false
+    39	var _material := "iron"         # fer/gold/wood/glass/gem/plasma → timbre du rebond raquette
+    40	
+    41	var _pool: Array[AudioStreamPlayer] = []
+    42	var _next := 0
+    43	var _last := {}                 # type -> dernier Time.get_ticks_msec()
+    44	
+    45	func _ready() -> void:
+    46		_ensure_pool()
+    47	
+    48	## Crée le pool d'AudioStreamPlayer à la demande (robuste quel que soit le timing de _ready,
+    49	## notamment dans un SceneTree headless de test).
+    50	func _ensure_pool() -> void:
+    51		if not _pool.is_empty():
+    52			return
+    53		for i in POOL_SIZE:
+    54			var p := AudioStreamPlayer.new()
+    55			p.bus = "Master"
+    56			add_child(p)
+    57			_pool.append(p)
+    58	
+    59	# ───────────────────────────── API publique ─────────────────────────────
+    60	
+    61	func set_muted(b: bool) -> void:
+    62		muted = b
+    63	
+    64	func set_material(m: String) -> void:
+    65		_material = m
+    66	
+    67	func play_event(ev: Dictionary) -> void:
+    68		var t := String(ev.get("type", ""))
+    69		var mat := int(ev.get("mat", 0))
+    70		var speed := float(ev.get("speed", 0.0))
+    71		var depth := float(ev.get("depth", 0.0))
+    72		var x := float(ev.get("x", 0.0))
+    73		play(t, mat, speed, depth, x)
+    74	
+    75	func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
+    76		if muted or type == "":
+    77			return
+    78		var now := Time.get_ticks_msec()
+    79		if _last.has(type) and now - int(_last[type]) < DEBOUNCE_MS:
+    80			return
+    81		_last[type] = now
+    82	
+    83		var at := clampf(1.0 - depth / C.DRAW_DISTANCE, 0.12, 1.0)        # atténuation distance
+    84		var sp := clampf(0.55 + speed / 2600.0, 0.55, 1.1)               # pitch/énergie selon vitesse
+    85		var pan := clampf(x / float(C.HALF_W), -1.0, 1.0)                # panoramique stéréo
+    86	
+    87		var voices: Array = []
+    88		match type:
+    89			"wallX":    _bounce_mat(voices, mat, 150.0, 0.30 * at * sp)
+    90			"wallY":    _bounce_mat(voices, mat, 132.0, 0.30 * at * sp)
+    91			"gate":     _bounce_mat(voices, mat, 108.0, 0.42 * at * sp)  # dalle, matériau variable
+    92			"obstacle": _bounce_mat(voices, mat, 165.0, 0.40 * at * sp)
+    93			"far":      _v(voices, 165.0, 0.22, W_TRI, 0.5 * at)
+    94			"break":    _crumble(voices, at)
+    95			"electric": _zap(voices, at)
+    96			"paddle":   _mat_bounce(voices)                              # timbre selon skin équipé
+    97			"launch":   _v(voices, 300.0, 0.18, W_SQUARE, 0.5, 880.0, 0.0, 9.0)
+    98			"powerup":  _arp(voices, [523.0, 659.0, 784.0], 0.07, W_TRI, 0.4)
+    99			"levelup":  _arp(voices, [523.0, 784.0, 1047.0], 0.08, W_SQUARE, 0.4)
+   100			"lose":     _v(voices, 400.0, 0.35, W_SAW, 0.45, 90.0)
+   101			"gameover": _arp(voices, [330.0, 247.0, 165.0, 110.0], 0.18, W_SAW, 0.42)
+   102			"win":      _arp(voices, [392.0, 523.0, 659.0, 784.0, 1047.0], 0.12, W_SQUARE, 0.42)
+   103			_:          return
+   104	
+   105		_render_and_play(voices, pan)
+   106	
+   107	# ───────────────────────────── Timbres ─────────────────────────────
+   108	
+   109	## Rebond bille d'acier sur mur/obstacle de MATÉRIAU variable (cf bounceMat dans audio.ts).
+   110	func _bounce_mat(voices: Array, mat: int, base: float, vol: float) -> void:
+   111		match mat:
+   112			1: # VERRE : ting cristallin aigu
+   113				_v(voices, base * 6.0, 0.10, W_SINE, vol * 0.8)
+   114				_v(voices, base * 9.0, 0.07, W_SINE, vol * 0.35)
+   115			2: # BOIS : thock mat, grave et court
+   116				_v(voices, base * 1.1, 0.05, W_TRI, vol, base * 0.7)
+   117				_v(voices, base * 2.0, 0.03, W_SINE, vol * 0.3)
+   118			3: # PIERRE : clac sec medium
+   119				_v(voices, base * 1.6, 0.045, W_SQUARE, vol * 0.9, base * 0.9)
+   120				_v(voices, base * 0.8, 0.06, W_TRI, vol * 0.5)
+   121			4: # CRISTAL : carillon brillant qui résonne
+   122				_v(voices, base * 4.0, 0.18, W_SINE, vol * 0.85)
+   123				_v(voices, base * 6.3, 0.14, W_SINE, vol * 0.4)
+   124			_: # 0 = MÉTAL / ACIER : clank grave (corps sweep ↓ + partiels inharmoniques)
+   125				_v(voices, base, 0.13, W_SQUARE, vol, base * 0.5, 0.0, 9.0)
+   126				_v(voices, base * 3.1, 0.06, W_SINE, vol * 0.32)
+   127				_v(voices, base * 5.3, 0.045, W_SINE, vol * 0.18)
+   128	
+   129	## Rebond sur la raquette, timbre selon la MATIÈRE du skin (cf matBounce dans audio.ts).
+   130	func _mat_bounce(voices: Array) -> void:
+   131		match _material:
+   132			"gold":
+   133				_v(voices, 320.0, 0.12, W_TRI, 0.55, 560.0, 0.0, 9.0)
+   134			"wood":
+   135				_v(voices, 160.0, 0.05, W_TRI, 0.5)
+   136			"glass":
+   137				_v(voices, 1150.0, 0.13, W_SINE, 0.44)
+   138				_v(voices, 1720.0, 0.10, W_SINE, 0.19)
+   139			"gem":
+   140				_v(voices, 880.0, 0.16, W_SINE, 0.47)
+   141			"plasma":
+   142				_v(voices, 200.0, 0.13, W_SAW, 0.55, 760.0, 0.0, 9.0)
+   143			_: # iron/acier : « zbowing » Amiga — triangle pitch-drop 420→120 + clic métallique
+   144				_v(voices, 420.0, 0.14, W_TRI, 0.55, 120.0, 0.0, 9.0)
+   145				_v(voices, 1600.0, 0.025, W_SQUARE, 0.12)
+   146	
+   147	func _crumble(voices: Array, at: float) -> void:
+   148		_v(voices, 0.0, 0.16, W_NOISE, 0.5 * at)   # bruit filtré (lowpass interne)
+   149		_v(voices, 90.0, 0.18, W_TRI, 0.35 * at)   # corps grave
+   150	
+   151	func _zap(voices: Array, at: float) -> void:
+   152		_v(voices, 0.0, 0.14, W_NOISE, 0.4 * at)
+   153		_v(voices, 110.0, 0.14, W_SQUARE, 0.2 * at)
+   154	
+   155	func _arp(voices: Array, freqs: Array, step: float, wave: int, vol: float) -> void:
+   156		for i in freqs.size():
+   157			_v(voices, float(freqs[i]), step * 0.95, wave, vol, -1.0, float(i) * step)
+   158	
+   159	## Ajoute une voix. sweep<0 = pas de glissando ; detune en cents (>0 ⇒ oscillateur jumeau "fat").
+   160	func _v(voices: Array, f: float, dur: float, wave: int, vol: float, sweep := -1.0, at := 0.0, detune := 0.0) -> void:
+   161		voices.append({"f": f, "dur": dur, "wave": wave, "vol": vol, "sweep": sweep, "at": at, "detune": detune})
+   162	
+   163	# ───────────────────────────── Rendu PCM ─────────────────────────────
+   164	
+   165	func _render_and_play(voices: Array, pan: float) -> void:
+   166		if voices.is_empty():
+   167			return
+   168		var end := 0.0
+   169		for v in voices:
+   170			end = maxf(end, float(v["at"]) + float(v["dur"]))
+   171		var n := int(ceil(end * SAMPLE_RATE)) + 1
+   172		if n < 1:
+   173			return
+   174		var buf := PackedFloat32Array()
+   175		buf.resize(n)
+   176		for v in voices:
+   177			_mix_voice(buf, v)
+   178		var stream := _build_stream(buf, pan)
+   179	
+   180		_ensure_pool()
+   181		var p := _pool[_next]
+   182		_next = (_next + 1) % POOL_SIZE
+   183		p.stream = stream
+   184		# Headless / pas de sortie audio : le player n'est pas dans l'arbre → on prépare le stream
+   185		# mais on NE déclenche pas la lecture (évite l'erreur « Playback ... inside the scene tree »).
+   186		if p.is_inside_tree():
+   187			p.stop()
+   188			p.play()
+   189	
+   190	func _mix_voice(buf: PackedFloat32Array, v: Dictionary) -> void:
+   191		var f0 := float(v["f"])
+   192		var dur := float(v["dur"])
+   193		var wave := int(v["wave"])
+   194		var vol := float(v["vol"])
+   195		var sweep := float(v["sweep"])
+   196		var at := float(v["at"])
+   197		var detune := float(v["detune"])
+   198	
+   199		var start := int(at * SAMPLE_RATE)
+   200		var count := int(dur * SAMPLE_RATE)
+   201		if count < 1:
+   202			return
+   203		var atk := maxi(1, int(0.005 * SAMPLE_RATE))
+   204		var det_ratio := pow(2.0, detune / 1200.0)
+   205		var twin := detune > 0.0 and wave != W_NOISE
+   206	
+   207		var phase := 0.0
+   208		var phase2 := 0.0
+   209		var lp := 0.0
+   210		var size := buf.size()
+   211	
+   212		for i in count:
+   213			var idx := start + i
+   214			if idx < 0 or idx >= size:
+   215				continue
+   216			# enveloppe : attaque linéaire 5ms puis décroissance exponentielle
+   217			var env := 0.0
+   218			if i < atk:
+   219				env = float(i) / float(atk)
+   220			else:
+   221				env = exp(-5.0 * float(i - atk) / float(maxi(1, count - atk)))
+   222			env *= vol
+   223			# fréquence (glissando exponentiel f0→sweep)
+   224			var t := float(i) / float(count)
+   225			var f := f0
+   226			if sweep > 0.0 and f0 > 0.0:
+   227				f = f0 * pow(sweep / f0, t)
+   228			# échantillon principal
+   229			var s := _osc(wave, phase, lp)
+   230			if wave == W_NOISE:
+   231				lp = s  # _osc renvoie l'état lowpass mis à jour pour le bruit
+   232			buf[idx] += s * env
+   233			phase = fposmod(phase + f / float(SAMPLE_RATE), 1.0)
+   234			# oscillateur jumeau désaccordé (corps métallique "fat")
+   235			if twin:
+   236				var s2 := _osc(wave, phase2, lp)
+   237				buf[idx] += s2 * env
+   238				phase2 = fposmod(phase2 + f * det_ratio / float(SAMPLE_RATE), 1.0)
+   239	
+   240	## Renvoie un échantillon -1..1. Pour le bruit, `lp_state` sert d'état lowpass 1-pôle (passé/retourné).
+   241	func _osc(wave: int, phase: float, lp_state: float) -> float:
+   242		match wave:
+   243			W_SQUARE:
+   244				return 1.0 if phase < 0.5 else -1.0
+   245			W_TRI:
+   246				return 4.0 * absf(phase - 0.5) - 1.0
+   247			W_SAW:
+   248				return 2.0 * phase - 1.0
+   249			W_NOISE:
+   250				var nz := randf() * 2.0 - 1.0
+   251				return lp_state + 0.25 * (nz - lp_state)
+   252			_:
+   253				return sin(TAU * phase)
+   254	
+   255	func _build_stream(buf: PackedFloat32Array, pan: float) -> AudioStreamWAV:
+   256		var ln := buf.size()
+   257		var bytes := PackedByteArray()
+   258		bytes.resize(ln * 4)  # stéréo 16-bit entrelacé : 4 octets / frame
+   259		# pan équi-puissance : centre ⇒ gain 1.0 sur chaque canal
+   260		var lg := sqrt(0.5 * (1.0 - pan)) * 1.41421356
+   261		var rg := sqrt(0.5 * (1.0 + pan)) * 1.41421356
+   262		for i in ln:
+   263			var s := clampf(buf[i] * MASTER, -1.0, 1.0)
+   264			var l := int(clampf(s * lg, -1.0, 1.0) * 32767.0)
+   265			var r := int(clampf(s * rg, -1.0, 1.0) * 32767.0)
+   266			bytes.encode_s16(i * 4, l)
+   267			bytes.encode_s16(i * 4 + 2, r)
+   268		var stream := AudioStreamWAV.new()
+   269		stream.format = AudioStreamWAV.FORMAT_16_BITS
+   270		stream.mix_rate = SAMPLE_RATE
+   271		stream.stereo = true
+   272		stream.data = bytes
+   273		return stream
+
+exec
+/bin/zsh -lc "nl -ba source/godot/tests/test_audio.gd | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Test HEADLESS structurel de la couche audio procédurale (platform/audio.gd).
+     2	## But = NON-RÉGRESSION : ça compile, ça s'instancie, ça joue TOUS les SoundType pour plusieurs
+     3	## matériaux / vitesses / profondeurs SANS exception et SANS crash. La QUALITÉ sonore n'est PAS
+     4	## testée (l'audio ne s'entend pas en headless : driver « Dummy »).
+     5	## Lancer : ~/bin/godot --headless --path . --script res://tests/test_audio.gd
+     6	extends SceneTree
+     7	
+     8	const AudioFx := preload("res://platform/audio.gd")
+     9	
+    10	# Tous les SoundType émis par le cœur (cf core/game.gd _emit + web SoundType).
+    11	var _types: Array[String] = [
+    12		"launch", "wallX", "wallY", "far", "gate", "obstacle", "break",
+    13		"electric", "paddle", "powerup", "levelup", "lose", "gameover", "win",
+    14	]
+    15	
+    16	func _initialize() -> void:
+    17		var fx := AudioFx.new()
+    18		get_root().add_child(fx)   # déclenche _ready() → création du pool d'AudioStreamPlayer
+    19	
+    20		# A) play() direct : tous les matériaux 0..4, en variant vitesse/profondeur/X.
+    21		#    On itère le MATÉRIAU à l'extérieur + délai 30ms entre passes pour contourner le debounce
+    22		#    (même type rejoué <25ms = ignoré) et exercer ainsi CHAQUE branche de timbre.
+    23		for mat in range(5):
+    24			var speed := 200.0 + float(mat) * 380.0    # 200..1720
+    25			var depth := float(mat) * 800.0            # 0..3200
+    26			var x := -300.0 + float(mat) * 150.0       # pan gauche→droite
+    27			for t in _types:
+    28				fx.play(t, mat, speed, depth, x)
+    29			OS.delay_msec(30)
+    30	
+    31		# B) cas limites de profondeur/vitesse (atténuation + pitch extrêmes).
+    32		for t in _types:
+    33			fx.play(t, 0, 0.0, 0.0, 0.0)
+    34			fx.play(t, 4, 1850.0, 3400.0, 360.0)
+    35			fx.play(t, 2, 9999.0, 9999.0, -9999.0)     # hors-bornes : doit rester clampé, pas crasher
+    36			OS.delay_msec(30)
+    37	
+    38		# C) play_event() avec la forme EXACTE du Dictionary émis par le cœur.
+    39		for t in _types:
+    40			var ev := {"type": t, "depth": 1200.0, "speed": 900.0, "x": 120.0, "y": 0.0, "points": 0, "mat": 3}
+    41			fx.play_event(ev)
+    42		OS.delay_msec(30)
+    43	
+    44		# D) garde muted : aucune lecture, aucune erreur.
+    45		fx.set_muted(true)
+    46		fx.play("wallX", 0, 500.0, 0.0, 0.0)
+    47		fx.play_event({"type": "gate", "depth": 0.0, "speed": 0.0, "x": 0.0, "y": 0.0, "points": 0, "mat": 1})
+    48		fx.set_muted(false)
+    49	
+    50		# E) timbres de raquette selon le skin équipé.
+    51		for m in ["iron", "gold", "wood", "glass", "gem", "plasma"]:
+    52			fx.set_material(m)
+    53			fx.play("paddle", 0, 700.0, 0.0, 0.0)
+    54			OS.delay_msec(30)
+    55	
+    56		# F) entrées dégénérées : type vide / inconnu / dict vide → no-op silencieux, pas de crash.
+    57		fx.play("", 0, 0.0, 0.0)
+    58		fx.play("inconnu_xyz", 0, 0.0, 0.0)
+    59		fx.play_event({})
+    60	
+    61		print("✅ AUDIO GODOT OK")
+    62		quit(0)
+
+exec
+/bin/zsh -lc "nl -ba source/godot/tests/test_storage.gd | sed -n '1,220p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Test HEADLESS : platform/storage.gd — persistance disque du profil sous user://.
+     2	## Vérifie : roundtrip save/load, fichier absent -> défaut, fichier corrompu -> défaut
+     3	## (pas de crash), et survie d'un profil modifié (bestStage/shards) au roundtrip.
+     4	## Tout passe par un chemin de TEST isolé, nettoyé avant et après.
+     5	## Lancer : Godot --headless --path . --script res://tests/test_storage.gd
+     6	extends SceneTree
+     7	
+     8	const S := preload("res://platform/storage.gd")
+     9	const P := preload("res://core/progression.gd")
+    10	
+    11	## Chemin isolé : ne touche JAMAIS la vraie sauvegarde Storage.PATH.
+    12	const TEST_PATH := "user://test_storage_profile.json"
+    13	
+    14	var _ok := true
+    15	
+    16	func _fail(msg: String) -> void:
+    17		_ok = false
+    18		printerr("  ✗ %s" % msg)
+    19	
+    20	func _check(cond: bool, msg: String) -> void:
+    21		if not cond:
+    22			_fail(msg)
+    23	
+    24	func _write_raw(path: String, content: String) -> void:
+    25		var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+    26		if f == null:
+    27			_fail("impossible d'écrire le fichier de test %s" % path)
+    28			return
+    29		f.store_string(content)
+    30		f.close()
+    31	
+    32	func _initialize() -> void:
+    33		S.clear(TEST_PATH)  # état propre garanti
+    34	
+    35		_test_missing_file()
+    36		_test_roundtrip()
+    37		_test_corruption()
+    38		_test_modified_survives()
+    39	
+    40		S.clear(TEST_PATH)  # nettoyage final
+    41		_check(not FileAccess.file_exists(TEST_PATH), "clear() supprime bien le fichier")
+    42	
+    43		if _ok:
+    44			print("✅ STORAGE GODOT OK")
+    45		else:
+    46			printerr("❌ STORAGE GODOT FAIL")
+    47		quit(0 if _ok else 1)
+    48	
+    49	# ------------------------------------------------------------------
+    50	## Fichier absent -> profil par défaut valide.
+    51	func _test_missing_file() -> void:
+    52		S.clear(TEST_PATH)
+    53		_check(not FileAccess.file_exists(TEST_PATH), "pré-condition : fichier absent")
+    54		var p := S.load_profile(TEST_PATH)
+    55		var def := P.default_profile()
+    56		_check(int(p["v"]) == 1, "absent -> v=1")
+    57		_check(int(p["difficulty"]) == 1, "absent -> difficulty=1 (défaut)")
+    58		_check(int(p["shards"]) == 0, "absent -> shards=0")
+    59		_check(int(p["bestStage"]) == 0, "absent -> bestStage=0")
+    60		_check(p["ownedBall"] == def["ownedBall"], "absent -> ownedBall défaut [0]")
+    61		_check((p["achievements"] as Array).is_empty(), "absent -> achievements vide")
+    62	
+    63	# ------------------------------------------------------------------
+    64	## save puis load = roundtrip : les champs clés survivent.
+    65	func _test_roundtrip() -> void:
+    66		# Profil non trivial : muté par une partie pour peupler worldStars/achievements.
+    67		var p := P.normalize_profile({"shards": 320, "ownedBall": [0, 2], "ballSkin": 2, "difficulty": 2})
+    68		P.apply_run(p, {"score": 3000, "stageReached": 5, "wallsBroken": 10})
+    69	
+    70		var saved := S.save_profile(p, TEST_PATH)
+    71		_check(saved == true, "save_profile renvoie true")
+    72		_check(FileAccess.file_exists(TEST_PATH), "save_profile crée le fichier")
+    73		# L'écriture atomique ne doit pas laisser de .tmp orphelin.
+    74		_check(not FileAccess.file_exists(TEST_PATH + ".tmp"), "save atomique : pas de .tmp résiduel")
+    75	
+    76		var back := S.load_profile(TEST_PATH)
+    77		_check(int(back["shards"]) == int(p["shards"]), "roundtrip shards")
+    78		_check(int(back["xp"]) == int(p["xp"]), "roundtrip xp")
+    79		_check(int(back["bestStage"]) == int(p["bestStage"]), "roundtrip bestStage")
+    80		_check(int(back["difficulty"]) == 2, "roundtrip difficulty=2")
+    81		_check(int(back["ballSkin"]) == 2, "roundtrip ballSkin=2")
+    82		_check(back["ownedBall"] == p["ownedBall"], "roundtrip ownedBall")
+    83		_check(int(back["totalScore"]) == int(p["totalScore"]), "roundtrip totalScore")
+    84		# worldStars : clés int sérialisées en string JSON, re-coercées par normalize.
+    85		_check(P.total_stars(back) == P.total_stars(p), "roundtrip totalStars (worldStars)")
+    86		_check(P.total_stars(back) > 0, "worldStars non vide après roundtrip")
+    87		# achievements préservés.
+    88		_check(back["achievements"].has("first"), "roundtrip achievement 'first'")
+    89		_check(back["achievements"].has("stage5"), "roundtrip achievement 'stage5'")
+    90	
+    91	# ------------------------------------------------------------------
+    92	## Fichier corrompu (JSON invalide, ou JSON valide mais pas un objet) -> défaut, pas de crash.
+    93	func _test_corruption() -> void:
+    94		# 1) JSON syntaxiquement invalide.
+    95		_write_raw(TEST_PATH, "{ ceci n'est : pas du JSON ,,, ")
+    96		var p1 := S.load_profile(TEST_PATH)
+    97		_check(int(p1["difficulty"]) == 1, "JSON invalide -> difficulty=1")
+    98		_check(int(p1["shards"]) == 0, "JSON invalide -> shards=0")
+    99		_check(p1["ownedBall"] == [0], "JSON invalide -> ownedBall=[0]")
+   100	
+   101		# 2) JSON valide mais pas un objet (array).
+   102		_write_raw(TEST_PATH, "[1, 2, 3]")
+   103		var p2 := S.load_profile(TEST_PATH)
+   104		_check(int(p2["difficulty"]) == 1, "JSON array -> difficulty=1")
+   105		_check(int(p2["shards"]) == 0, "JSON array -> shards=0")
+   106	
+   107		# 3) JSON valide mais scalaire ("null"/nombre brut).
+   108		_write_raw(TEST_PATH, "null")
+   109		var p3 := S.load_profile(TEST_PATH)
+   110		_check(int(p3["v"]) == 1, "JSON null -> profil valide v=1")
+   111	
+   112		# 4) Fichier vide.
+   113		_write_raw(TEST_PATH, "")
+   114		var p4 := S.load_profile(TEST_PATH)
+   115		_check(int(p4["bestStage"]) == 0, "fichier vide -> profil valide par défaut")
+   116	
+   117		# 5) Objet JSON vérolé (types faux) : doit être sanitisé, jamais crasher.
+   118		_write_raw(TEST_PATH, '{"shards": "boom", "bestStage": -99, "difficulty": 999, "ownedBall": "nope"}')
+   119		var p5 := S.load_profile(TEST_PATH)
+   120		_check(int(p5["shards"]) == 0, "objet vérolé -> shards=0")
+   121		_check(int(p5["bestStage"]) == 0, "objet vérolé -> bestStage borné à 0")
+   122		_check(int(p5["difficulty"]) == 2, "objet vérolé -> difficulty clampée à 2")
+   123		_check(p5["ownedBall"] == [0], "objet vérolé -> ownedBall=[0]")
+   124	
+   125	# ------------------------------------------------------------------
+   126	## Un profil modifié (bestStage=42, shards=999) survit intact au roundtrip.
+   127	func _test_modified_survives() -> void:
+   128		var p := P.normalize_profile({"bestStage": 42, "shards": 999, "xp": 13500, "wallsBroken": 77})
+   129		_check(int(p["bestStage"]) == 42, "pré : bestStage=42")
+   130		_check(int(p["shards"]) == 999, "pré : shards=999")
+   131	
+   132		var saved := S.save_profile(p, TEST_PATH)
+   133		_check(saved == true, "save profil modifié ok")
+   134	
+   135		var back := S.load_profile(TEST_PATH)
+   136		_check(int(back["bestStage"]) == 42, "modifié -> bestStage=42 survit")
+   137		_check(int(back["shards"]) == 999, "modifié -> shards=999 survit")
+   138		_check(int(back["xp"]) == 13500, "modifié -> xp=13500 survit")
+   139		_check(int(back["wallsBroken"]) == 77, "modifié -> wallsBroken=77 survit")
+   140		# Niveau dérivé cohérent (xp 13500 -> niveau >= 10).
+   141		_check(int(P.level_info(float(back["xp"]))["level"]) >= 10, "modifié -> niveau dérivé >= 10")
+
+codex
+Le fichier audio est en fait SFX pré-rendus via `AudioStreamWAV`, pas `AudioStreamGenerator`. Je lis maintenant `main.gd`, `game.gd` et `progression.gd` pour confirmer où les événements sont branchés et où la persistance est appelée.
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '1,360p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "nl -ba source/godot/main.gd | sed -n '1,360p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Game.gd — port de src/core/game.ts. Simulation pure (sans rendu/son). TUNNEL CONTINU INFINI :
+     2	## sections générées en streaming devant, purgées derrière. Passer un stage = un COMPTEUR (pas de
+     3	## reset de position). Le core n'émet que des événements (Array `events`).
+     4	##
+     5	## Vérifié par garde-fous STRUCTURELS (cf tests/test_game.gd) : pas de bit-exact sur longue durée
+     6	## (sin/cos/hypot divergent légèrement entre runtimes → chaos des rebonds), on teste des PROPRIÉTÉS
+     7	## (jouabilité, anti-coast, bornage) comme les garde-fous TS.
+     8	class_name Game
+     9	extends RefCounted
+    10	
+    11	const C := preload("res://core/constants.gd")
+    12	const RNG := preload("res://core/rng.gd")
+    13	const Level := preload("res://core/level.gd")
+    14	const Ball := preload("res://core/ball.gd")
+    15	const Paddle := preload("res://core/paddle.gd")
+    16	
+    17	const STUCK_UNBLOCK_S := 4.0
+    18	const PADDLE_MIN := 45.0
+    19	const PADDLE_MAX_W := 340.0
+    20	const PADDLE_MAX_H := 270.0
+    21	const DEF_HW := C.PADDLE_W / 2.0
+    22	const DEF_HH := C.PADDLE_H / 2.0
+    23	const MAX_BALLS := 6
+    24	const TWIN_TIME := 14.0
+    25	const CULL_BEHIND := 500.0
+    26	const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+    27	const GLUE_HOLD_S := 2.0
+    28	
+    29	# --- état joueur courant ---
+    30	var balls: Array = []
+    31	var paddle: Paddle = Paddle.new()
+    32	var twin: Paddle = Paddle.new()
+    33	var twinActive := false
+    34	var twinTtl := 0.0
+    35	var status := "intro"
+    36	var introT := 0.0
+    37	var stageBannerT := 0.0
+    38	var playerZ := 0.0
+    39	var lives := C.START_LIVES
+    40	var score := 0
+    41	var stageTime := float(C.STAGE_TIME)
+    42	var volleys := 0
+    43	var wallsBroken := 0
+    44	var combo := 0
+    45	var comboTimer := 0.0
+    46	var time := 0.0
+    47	var glue := false
+    48	var glueTtl := 0.0
+    49	var pierceT := 0.0
+    50	var shieldOn := false
+    51	var scoreMulT := 0.0
+    52	var fastT := 0.0
+    53	var fogT := 0.0
+    54	var lastLoot = null
+    55	var lootSeq := 0
+    56	var boostFx := false
+    57	var hitStopT := 0.0 # HIT-STOP (Nintendo) : gel d'image restant après un gros impact — lu par le rendu
+    58	var infiniteLives := false
+    59	var difficulty := 1
+    60	var continues := 3
+    61	var _electricCd := 0.0
+    62	var _blockWallZ := -1.0
+    63	var _blockT := 0.0
+    64	var _bossStuckT := 0.0
+    65	var _brickStuckT := 0.0
+    66	var glueHoldT := 0.0
+    67	var _pendingLaunch := false
+    68	var timeoutCount := 0
+    69	var events: Array = []
+    70	var seedText := "RICOCHEY"
+    71	var seedNum := RNG.hash_seed("RICOCHEY")
+    72	var numPlayers := 1
+    73	var active := 0
+    74	# champ continu (z absolu)
+    75	var gates: Array = []
+    76	var obstacles: Array = []
+    77	var powerups: Array = []
+    78	var magnets: Array = []
+    79	var _genTo := 0
+    80	var _prevStage := 1
+    81	var _fieldTick := 0
+    82	var _snaps: Array = []
+    83	var _acc := 0.0
+    84	var _scoreF := 0.0
+    85	
+    86	func _init() -> void:
+    87		balls = [Ball.new()]
+    88		balls[0].reset_on_paddle(0, 0, 0)
+    89	
+    90	func set_seed(text: String) -> void:
+    91		seedText = text
+    92		seedNum = RNG.hash_seed(text)
+    93	
+    94	# --- accesseurs (étaient des getters TS) ---
+    95	func stage() -> int:
+    96		return floori(playerZ / C.STAGE_SPAN) + 1
+    97	func level_number() -> int:
+    98		return stage()
+    99	func theme_index() -> int:
+   100		var n: int = C.THEMES.size()
+   101		return ((stage() - 1) % n + n) % n
+   102	func is_challenge() -> bool:
+   103		return Level.is_challenge_stage(stage() - 1)
+   104	func light_mode() -> String:
+   105		# Un PASSAGE thémé impose son ambiance lumineuse ; sinon ambiance déterministe normale.
+   106		var pt = passage_theme()
+   107		if pt != null:
+   108			if pt == "disco": return "disco"
+   109			if pt == "storm": return "strobe"
+   110			if pt == "void": return "dark"
+   111			if pt == "inferno": return "pulse"
+   112			return "normal"
+   113		return Level.stage_light(stage() - 1, seedNum)
+   114	## Niveau MORPH : index de forme imposé ce niveau (1=rond 2=losange 3=triangle 5=hexa) ou -1.
+   115	func shape_morph() -> int:
+   116		return Level.morph_shape_of(stage())
+   117	## Passage THÉMÉ de ce niveau (disco/ice/casino/inferno/storm/void) ou null.
+   118	func passage_theme():
+   119		return Level.passage_theme_of(stage())
+   120	func progress() -> float:
+   121		return fmod(playerZ, C.STAGE_SPAN) / C.STAGE_SPAN
+   122	func stage_code() -> String:
+   123		return _code_for(stage() - 1)
+   124	
+   125	func _code_for(i: int) -> String:
+   126		var SC = load("res://core/stagecode.gd")
+   127		if SC == null:
+   128			return ""
+   129		return SC.encode(seedNum, i)
+   130	
+   131	## Démarre au stage dont le code correspond (saut z absolu).
+   132	func start_at_code(code: String) -> bool:
+   133		var SC = load("res://core/stagecode.gd")
+   134		if SC == null:
+   135			return false
+   136		var i: int = SC.decode(seedNum, code)
+   137		if i < 0:
+   138			return false
+   139		start_game(numPlayers, i * C.STAGE_SPAN)
+   140		return true
+   141	
+   142	func _sp(b) -> float:
+   143		return sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+   144	
+   145	## HIT-STOP : fige le jeu quelques ms (max 80) après un gros impact → punch « Nintendo ». Le gel
+   146	## suspend TOUT (sim + timer) ; seul hitStopT décompte. Bref par design (sensation, pas une pause).
+   147	func _punch(s: float) -> void:
+   148		hitStopT = minf(0.08, maxf(hitStopT, s))
+   149	
+   150	## RETOUR DE PROXIMITÉ : un rebond sur un mur juste DEVANT le joueur renvoie la balle plus vite
+   151	## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
+   152	func _prox_return(speed: float, wallZ: float) -> float:
+   153		var ahead := wallZ - playerZ
+   154		if ahead <= 0:
+   155			return minf(C.MAX_VZ, speed)
+   156		var prox := maxf(0.0, 1.0 - ahead / C.PROX_REACT)
+   157		return minf(C.MAX_VZ, speed * (1.0 + C.PROX_RETURN * prox))
+   158	
+   159	func _emit(type: String, depth := 0.0, speed := 0.0, x := 0.0, y := 0.0, points := 0, mat := 0) -> void:
+   160		events.append({"type": type, "depth": depth, "speed": speed, "x": x, "y": y, "points": points, "mat": mat})
+   161	
+   162	func _find_first(arr: Array, pred: Callable) -> Variant:
+   163		for e in arr:
+   164			if pred.call(e):
+   165				return e
+   166		return null
+   167	
+   168	# --- champ continu : génère devant, purge derrière ---
+   169	func ensure_field() -> void:
+   170		var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
+   171		while _genTo * C.STAGE_SPAN < horizon:
+   172			var c := Level.gen_chunk(_genTo, seedNum)
+   173			gates.append_array(c["gates"])
+   174			obstacles.append_array(c["obstacles"])
+   175			powerups.append_array(c["powerups"])
+   176			magnets.append_array(c["magnets"])
+   177			_genTo += 1
+   178		var back := playerZ - CULL_BEHIND
+   179		if gates.size() and gates[0]["z"] < back:
+   180			gates = gates.filter(func(g): return g["z"] >= back)
+   181		_fieldTick += 1
+   182		if _fieldTick % 20 == 0:
+   183			obstacles = obstacles.filter(func(o): return o["z"] >= back and not o.get("broken"))
+   184			powerups = powerups.filter(func(p): return p["z"] >= back and not p.get("taken"))
+   185			magnets = magnets.filter(func(m): return m["z"] + m["zr"] >= back)
+   186	
+   187	## Régénère le champ avec les dimensions de monde COURANTES (changement d'orientation).
+   188	func rebuild_field() -> void:
+   189		var z0 := floori(playerZ / C.STAGE_SPAN) * C.STAGE_SPAN
+   190		gates = gates.filter(func(g): return g["z"] < z0)
+   191		obstacles = obstacles.filter(func(o): return o["z"] < z0)
+   192		powerups = powerups.filter(func(p): return p["z"] < z0)
+   193		magnets = magnets.filter(func(m): return m["z"] < z0)
+   194		_genTo = floori(z0 / C.STAGE_SPAN)
+   195		ensure_field()
+   196		if status == "playing" or status == "ready":
+   197			for b in balls:
+   198				b.reset_on_paddle(0, 0, playerZ)
+   199			status = "ready"
+   200	
+   201	func start_game(n := 1, startZ := 0.0) -> void:
+   202		numPlayers = int(clampi(n, 1, 2))
+   203		active = 0
+   204		time = 0.0
+   205		_acc = 0.0
+   206		_snaps = []
+   207		for p in range(numPlayers):
+   208			_snaps.append(_fresh_run(startZ))
+   209		_restore(_snaps[0])
+   210		continues = 3
+   211		status = "ready"
+   212		stageBannerT = 2.6
+   213	
+   214	## CONTINUE : reprend au stage courant avec vies pleines. False si plus de continue.
+   215	func continue_run() -> bool:
+   216		if continues <= 0 or numPlayers != 1:
+   217			return false
+   218		continues -= 1
+   219		lives = C.START_LIVES
+   220		combo = 0
+   221		comboTimer = 0.0
+   222		_serve_ready()
+   223		return true
+   224	
+   225	func scores() -> Array:
+   226		var out: Array = []
+   227		for p in range(numPlayers):
+   228			out.append(score if p == active else _snaps[p]["score"])
+   229		return out
+   230	
+   231	func lives_arr() -> Array:
+   232		var out: Array = []
+   233		for p in range(numPlayers):
+   234			out.append(lives if p == active else _snaps[p]["lives"])
+   235		return out
+   236	
+   237	func _fresh_run(startZ: float) -> Dictionary:
+   238		var b = Ball.new()
+   239		b.reset_on_paddle(0, 0, startZ)
+   240		return {
+   241			"lives": C.START_LIVES, "score": 0, "scoreF": 0.0, "playerZ": startZ,
+   242			"stageTime": C.stage_time_budget(floori(startZ / C.STAGE_SPAN) + 1),
+   243			"balls": [b], "glue": false, "glueTtl": 0.0, "volleys": 0, "wallsBroken": 0, "combo": 0, "comboTimer": 0.0,
+   244			"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": DEF_HW, "twinHH": DEF_HH,
+   245			"paddleHW": DEF_HW, "paddleHH": DEF_HH,
+   246			"gates": [], "obstacles": [], "powerups": [], "magnets": [],
+   247			"genTo": int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN))),
+   248			"prevStage": floori(startZ / C.STAGE_SPAN) + 1,
+   249			"timeoutCount": 0,
+   250			"pierceT": 0.0, "shieldOn": false, "scoreMulT": 0.0, "fastT": 0.0, "fogT": 0.0,
+   251			"time": 0.0, "stageBannerT": 0.0,
+   252		}
+   253	
+   254	func _capture() -> Dictionary:
+   255		return {
+   256			"lives": lives, "score": score, "scoreF": _scoreF, "playerZ": playerZ,
+   257			"stageTime": stageTime, "balls": balls, "glue": glue, "glueTtl": glueTtl, "volleys": volleys,
+   258			"wallsBroken": wallsBroken, "combo": combo, "comboTimer": comboTimer, "twinActive": twinActive, "twinTtl": twinTtl,
+   259			"twinX": twin.x, "twinY": twin.y, "twinHW": twin.halfW, "twinHH": twin.halfH,
+   260			"paddleHW": paddle.halfW, "paddleHH": paddle.halfH,
+   261			"gates": gates, "obstacles": obstacles, "powerups": powerups, "magnets": magnets,
+   262			"genTo": _genTo, "prevStage": _prevStage,
+   263			"timeoutCount": timeoutCount,
+   264			"pierceT": pierceT, "shieldOn": shieldOn, "scoreMulT": scoreMulT, "fastT": fastT, "fogT": fogT,
+   265			"time": time, "stageBannerT": stageBannerT,
+   266		}
+   267	
+   268	func _restore(s: Dictionary) -> void:
+   269		lives = s["lives"]; score = s["score"]; _scoreF = s["scoreF"]; playerZ = s["playerZ"]
+   270		stageTime = s["stageTime"]; balls = s["balls"]; glue = s["glue"]; glueTtl = s["glueTtl"]; volleys = s["volleys"]
+   271		wallsBroken = s["wallsBroken"]; combo = s["combo"]; comboTimer = s["comboTimer"]; twinActive = s["twinActive"]; twinTtl = s["twinTtl"]
+   272		twin.x = s["twinX"]; twin.y = s["twinY"]; twin.halfW = s["twinHW"]; twin.halfH = s["twinHH"]
+   273		paddle.halfW = s["paddleHW"]; paddle.halfH = s["paddleHH"]
+   274		gates = s["gates"]; obstacles = s["obstacles"]; powerups = s["powerups"]; magnets = s["magnets"]
+   275		_genTo = s["genTo"]; _prevStage = s["prevStage"]
+   276		timeoutCount = s["timeoutCount"]
+   277		pierceT = s["pierceT"]; shieldOn = s["shieldOn"]; scoreMulT = s["scoreMulT"]; fastT = s["fastT"]; fogT = s["fogT"]
+   278		time = s["time"]; stageBannerT = s["stageBannerT"]
+   279		ensure_field()
+   280	
+   281	func _launch_speed() -> float:
+   282		var s := stage()
+   283		var base: float
+   284		if s <= 3:
+   285			base = 1120.0 + (s - 1) * 40.0
+   286		elif s <= 8:
+   287			base = 1240.0 + (s - 3) * 40.0
+   288		else:
+   289			base = minf(1900.0, 1500.0 + (s - 8) * 20.0)
+   290		var spdMode := 0.8 if difficulty == 0 else (1.2 if difficulty == 2 else 1.0)
+   291		return base * spdMode * (1.0 + 0.01 * floori(s / 10.0))
+   292	
+   293	## Repose la balle SUR la raquette (statut "ready") — PAS de relance auto.
+   294	func _serve_ready() -> void:
+   295		var b = Ball.new()
+   296		b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   297		balls = [b]
+   298		_pendingLaunch = false
+   299		glueHoldT = 0.0
+   300		status = "ready"
+   301	
+   302	func step(dt: float, input) -> void:
+   303		if dt > 0.05:
+   304			dt = 0.05
+   305		events.clear()
+   306		paddle.set_from_normalized(input.paddleX, input.paddleY)
+   307	
+   308		if input.quit and (status == "playing" or status == "paused" or status == "ready"):
+   309			status = "title"
+   310	
+   311		if status == "intro":
+   312			introT += dt
+   313			if introT >= 2.0:
+   314				status = "title"
+   315		elif status == "title":
+   316			if input.menuStart > 0:
+   317				start_game(input.menuStart)
+   318		elif status == "gameover" or status == "win":
+   319			if input.restart:
+   320				if not continue_run():
+   321					status = "title"
+   322		elif status == "ready":
+   323			ensure_field()
+   324			balls[0].reset_on_paddle(paddle.x, paddle.y, playerZ)
+   325			if input.launch:
+   326				balls[0].launch(_launch_speed())
+   327				_emit("launch", 0.0, _launch_speed(), balls[0].x, balls[0].y)
+   328				status = "playing"
+   329		elif status == "paused":
+   330			if input.pauseToggle:
+   331				status = "playing"
+   332		else:
+   333			if input.pauseToggle:
+   334				status = "paused"
+   335			elif hitStopT > 0:
+   336				# HIT-STOP (Nintendo) : tout figé (sim + timer) quelques ms après un gros impact → punch.
+   337				hitStopT = maxf(0.0, hitStopT - dt)
+   338				if input.launch:
+   339					_pendingLaunch = true # ne pas perdre un tap de lancement pendant le gel
+   340			else:
+   341				if stageBannerT > 0:
+   342					stageBannerT = maxf(0.0, stageBannerT - dt)
+   343				stageTime -= dt
+   344				if stageTime <= 0:
+   345					stageTime = C.stage_time_budget(stage())
+   346					timeoutCount += 1
+   347					if stage() >= 3 or timeoutCount > 2:
+   348						_lose_life()
+   349				if twinActive:
+   350					twinTtl -= dt
+   351					if twinTtl <= 0:
+   352						twinActive = false
+   353				if pierceT > 0:
+   354					pierceT = maxf(0.0, pierceT - dt)
+   355				if scoreMulT > 0:
+   356					scoreMulT = maxf(0.0, scoreMulT - dt)
+   357				if fastT > 0:
+   358					fastT = maxf(0.0, fastT - dt)
+   359				if fogT > 0:
+   360					fogT = maxf(0.0, fogT - dt)
+
+ succeeded in 0ms:
+     1	## main.gd — Intégration (étape 6) + renderer fonctionnel (étape 4) + input (étape 5).
+     2	## Relie le CŒUR vérifié (Game) à l'affichage perspective et aux entrées clavier/souris.
+     3	## Renderer FONCTIONNEL (pas le port 1:1 des 1526 l de renderer.ts — polish visuel = passe ultérieure).
+     4	## Commandes : souris = raquette · clic gauche maintenu = avancer · clic droit = vite · Espace = lancer
+     5	##             R = rejouer · P = pause · D = démo (bot) · flèches/ZQSD = raquette.
+     6	extends Node2D
+     7	
+     8	const C := preload("res://core/constants.gd")
+     9	const Game := preload("res://core/game.gd")
+    10	const InputState := preload("res://core/input_state.gd")
+    11	const DemoBot := preload("res://core/demo_bot.gd")
+    12	const Persp := preload("res://render/projection.gd")
+    13	const Level := preload("res://core/level.gd")
+    14	const Progression := preload("res://core/progression.gd")
+    15	const Storage := preload("res://platform/storage.gd")
+    16	const AudioFx := preload("res://platform/audio.gd")
+    17	const Floors := preload("res://render/floors.gd")
+    18	const Fx := preload("res://render/fx.gd")
+    19	const Obs := preload("res://render/obstacles.gd")
+    20	
+    21	var game: Game
+    22	var inp: InputState
+    23	var audio: AudioFx
+    24	var fx
+    25	var profile: Dictionary
+    26	var _prevStatus := ""
+    27	var demo := false
+    28	var _prev := {}            # fronts montants clavier
+    29	var _prevML := false       # front montant clic GAUCHE (pour lancer aussi à la souris)
+    30	var _vt := {}              # viewport courant
+    31	var _kbX := 0.0            # cible raquette au clavier (fallback sans souris)
+    32	var _kbY := 0.0
+    33	var _font: Font
+    34	var _worldPortrait := true # mode monde courant (portrait/wide) — resync sur changement d'écran (comme le web)
+    35	var _worldRatio := 0.0
+    36	var _padHitT := -10.0       # instant du dernier renvoi → squash & stretch de la raquette
+    37	var _boostT := 0.0          # intensité (rampe) de l'effet de BOOST (avance rapide) — warp hyperspace
+    38	# --- MULTITOUCH (mobile + écran tactile PC) : 1 tap=lancer / 1 maintenu=raquette / 2=avance / 3=boost ---
+    39	var _touches := {}
+    40	var _firstTouch := -1
+    41	var _dragFrom := Vector2.ZERO
+    42	var _dragPad := Vector2.ZERO
+    43	var _tapT := 0.0
+    44	var _tapMoved := 0.0
+    45	var _pendingTap := false
+    46	var _touchMode := false
+    47	
+    48	func _ready() -> void:
+    49		C.set_world_mode(true, 1.6)   # portrait (360×480) ; resize non géré ici
+    50		profile = Storage.load_profile()   # profil persistant (user://) — toujours valide
+    51		game = Game.new()
+    52		game.set_seed("RICOCHEY")
+    53		game.difficulty = int(profile.get("difficulty", 1))
+    54		game.start_game(1, 0.0)
+    55		inp = InputState.new()
+    56		audio = AudioFx.new()
+    57		add_child(audio)
+    58		fx = Fx.new()
+    59		_font = ThemeDB.fallback_font
+    60		_setup_glow()  # BLOOM néon (post-process) — ce qui fait « claquer » le look web
+    61		_prevStatus = game.status
+    62	
+    63	## Bloom néon : WorldEnvironment avec glow additif sur les pixels brillants (HDR 2D activé dans project.godot).
+    64	func _setup_glow() -> void:
+    65		var env := Environment.new()
+    66		env.background_mode = Environment.BG_CANVAS
+    67		env.glow_enabled = true
+    68		env.glow_normalized = true
+    69		env.glow_intensity = 1.0
+    70		env.glow_strength = 1.15
+    71		env.glow_bloom = 0.18
+    72		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+    73		env.glow_hdr_threshold = 0.80
+    74		for i in range(7):
+    75			env.set_glow_level(i, 1.0 if i >= 1 and i <= 4 else 0.0)
+    76		var we := WorldEnvironment.new()
+    77		we.environment = env
+    78		add_child(we)
+    79	
+    80	func _process(dt: float) -> void:
+    81		var sz := get_viewport_rect().size
+    82		var portrait := sz.y >= sz.x
+    83		# MONDE ADAPTATIF (comme le web) : portrait 360×480, sinon WIDE (hauteur 260 + largeur = ratio écran).
+    84		# Sans ça, le monde restait figé en portrait → ratio écrasé en plein écran (le « carnage »).
+    85		var ratio := maxf(sz.x, sz.y) / maxf(1.0, minf(sz.x, sz.y))
+    86		if portrait != _worldPortrait or absf(ratio - _worldRatio) > 0.01:
+    87			C.set_world_mode(portrait, ratio)
+    88			_worldPortrait = portrait
+    89			_worldRatio = ratio
+    90			game.rebuild_field()
+    91		_vt = Persp.compute_viewport(sz.x, sz.y, portrait, Persp.HUD_BAND, Persp.HUD_BAND)
+    92		_gather_input(dt)
+    93		game.step(dt, inp)
+    94		# audio : joue les événements émis par la sim ce frame.
+    95		for ev in game.events:
+    96			audio.play_event(ev)
+    97			if ev["type"] == "paddle" or ev["type"] == "perfect":
+    98				_padHitT = game.time  # déclenche le squash de la raquette
+    99		# FX (particules/trail/popups/vignette) : ingère les events de ce frame puis avance les pools.
+   100		fx.ingest(game, _vt)
+   101		fx.update(dt)
+   102		_boostT += ((1.0 if game.boostFx else 0.0) - _boostT) * minf(1.0, dt * (12.0 if game.boostFx else 6.0))
+   103		# persistance : à la transition vers game-over (hors démo), enregistre la partie.
+   104		if game.status == "gameover" and _prevStatus != "gameover" and not demo:
+   105			Progression.apply_run(profile, {"score": game.score, "stageReached": game.stage(), "wallsBroken": game.wallsBroken})
+   106			Storage.save_profile(profile)
+   107		if game.status == "ready" and _prevStatus != "ready":
+   108			inp.paddleX = 0.0
+   109			inp.paddleY = 0.0
+   110			_kbX = 0.0
+   111			_kbY = 0.0
+   112			_firstTouch = -1
+   113			_dragPad = Vector2.ZERO
+   114		_prevStatus = game.status
+   115		queue_redraw()
+   116	
+   117	# ---------------------------------------------------------------- INPUT
+   118	func _just(code: int) -> bool:
+   119		var down := Input.is_key_pressed(code)
+   120		var was: bool = _prev.get(code, false)
+   121		_prev[code] = down
+   122		return down and not was
+   123	
+   124	## Front montant du clic GAUCHE → permet de LANCER la balle à la souris (et pas que Espace).
+   125	func _just_ml() -> bool:
+   126		var down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+   127		var was := _prevML
+   128		_prevML = down
+   129		return down and not was
+   130	
+   131	func _input(event: InputEvent) -> void:
+   132		if event is InputEventScreenTouch:
+   133			if event.pressed:
+   134				_touches[event.index] = event.position
+   135				_touchMode = true
+   136				if _firstTouch == -1:
+   137					_firstTouch = event.index
+   138					_dragFrom = event.position
+   139					_dragPad = Vector2(inp.paddleX, inp.paddleY)
+   140					_tapT = 0.0
+   141					_tapMoved = 0.0
+   142			else:
+   143				_touches.erase(event.index)
+   144				if event.index == _firstTouch:
+   145					if _tapT < 0.25 and _tapMoved < 20.0:
+   146						_pendingTap = true   # contact court + peu bougé = TAP = lancer
+   147					_firstTouch = -1
+   148		elif event is InputEventScreenDrag:
+   149			if _touches.has(event.index):
+   150				_touches[event.index] = event.position
+   151			if event.index == _firstTouch:
+   152				_tapMoved += event.relative.length()
+   153	
+   154	func _gather_input(dt: float) -> void:
+   155		if _just(KEY_D):
+   156			demo = not demo
+   157		if demo:
+   158			DemoBot.demo_input(game, inp)
+   159			if _just(KEY_R):
+   160				inp.restart = true
+   161			return
+   162		if _firstTouch != -1:
+   163			_tapT += dt
+   164		var nt: int = _touches.size()
+   165		if nt > 0:
+   166			# === TACTILE === 1 doigt = raquette (drag RELATIF, pas de téléport) ; 2 = avance ; 3 = boost
+   167			var vp := get_viewport_rect().size
+   168			if _firstTouch != -1 and _touches.has(_firstTouch):
+   169				var f: Vector2 = _touches[_firstTouch]
+   170				inp.paddleX = clampf(_dragPad.x + (f.x - _dragFrom.x) / maxf(vp.x, 1.0) * 3.0, -1.0, 1.0)
+   171				inp.paddleY = clampf(_dragPad.y + (f.y - _dragFrom.y) / maxf(vp.y, 1.0) * 3.0, -1.0, 1.0)
+   172			var boost: bool = nt >= 3
+   173			inp.advance = nt >= 2
+   174			inp.advanceFast = boost
+   175			inp.throttle = (C.FAST_FACTOR if boost else 1.0) if nt >= 2 else 0.0
+   176			if _pendingTap:
+   177				_pendingTap = false
+   178				inp.launch = true
+   179			return
+   180		if _touchMode:
+   181			# tactile relâché : on garde la raquette (pas de souris fantôme), pas d'avance ; tap résiduel = lancer
+   182			inp.advance = false
+   183			inp.advanceFast = false
+   184			inp.throttle = 0.0
+   185			if _pendingTap:
+   186				_pendingTap = false
+   187				inp.launch = true
+   188			return
+   189		# raquette : souris en priorité, sinon clavier.
+   190		var limX := C.HALF_W - C.BALL_R
+   191		var limY := C.HALF_H - C.BALL_R
+   192		var m := get_local_mouse_position()
+   193		var used_mouse := _vt.has("view")
+   194		if used_mouse:
+   195			inp.paddleX = clampf((m.x - _vt["cx"]) / (_vt["view"] * limX), -1.0, 1.0)
+   196			inp.paddleY = clampf((m.y - _vt["cy"]) / (_vt["view"] * limY), -1.0, 1.0)
+   197		# clavier (s'ajoute / fallback)
+   198		var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) else 0.0)
+   199		var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) else 0.0)
+   200		if kx != 0.0 or ky != 0.0:
+   201			_kbX = clampf(_kbX + kx * dt * 2.5, -1.0, 1.0)
+   202			_kbY = clampf(_kbY + ky * dt * 2.5, -1.0, 1.0)
+   203			inp.paddleX = _kbX
+   204			inp.paddleY = _kbY
+   205		# avance (souris gauche / droite, ou flèche haut maintenue déjà gérée par raquette → utilise Maj)
+   206		var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_SHIFT)
+   207		var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_ENTER)
+   208		inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
+   209		inp.advance = go
+   210		inp.advanceFast = fast and go
+   211		if _just(KEY_SPACE) or _just_ml():
+   212			inp.launch = true
+   213		if _just(KEY_R):
+   214			inp.restart = true
+   215		if _just(KEY_P):
+   216			inp.pauseToggle = true
+   217		if _just(KEY_M):
+   218			audio.set_muted(not audio.muted)
+   219		if _just(KEY_ESCAPE):
+   220			inp.quit = true
+   221	
+   222	# ---------------------------------------------------------------- RENDER
+   223	## Palette esprit 256 couleurs : teinte qui change tous les 4 niveaux, en boucle (fidèle Amiga).
+   224	func _cycle_color(accent := false) -> Color:
+   225		var blok: int = (maxi(1, game.stage()) - 1) / 4
+   226		var h: float = fmod(float(blok) * 0.137 + 0.58, 1.0)
+   227		return Color.from_hsv(h, 0.45, 1.0) if accent else Color.from_hsv(h, 0.62, 0.78)
+   228	
+   229	func _theme_color(i: int, accent := false) -> Color:
+   230		var t: Vector3i = (C.ACCENTS if accent else C.THEMES)[i]
+   231		return Color8(t.x, t.y, t.z)
+   232	
+   233	## Couleur d'un power-up : vert/cyan = bonus, rouge/orange = malus (fast/fog/smaller).
+   234	func _powerup_color(kind) -> Color:
+   235		match kind:
+   236			"life": return Color(0.3, 1.0, 0.4)
+   237			"bigger", "twin": return Color(0.4, 0.9, 1.0)
+   238			"glue": return Color(0.9, 0.8, 0.3)
+   239			"slow": return Color(0.5, 0.7, 1.0)
+   240			"multi": return Color(0.6, 1.0, 0.7)
+   241			"pierce": return Color(1.0, 0.6, 1.0)
+   242			"shield": return Color(0.7, 0.9, 1.0)
+   243			"x2": return Color(1.0, 0.9, 0.3)
+   244			"fast": return Color(1.0, 0.4, 0.3)
+   245			"fog": return Color(0.6, 0.5, 0.6)
+   246			"smaller": return Color(1.0, 0.3, 0.4)
+   247		return Color(0.5, 1.0, 0.6)
+   248	
+   249	func _proj(x: float, y: float, zr: float) -> Dictionary:
+   250		return Persp.project(x, y, zr, _vt)
+   251	
+   252	# --- helpers de rendu portés de renderer.ts (fondation tunnel fidèle au web) ---
+   253	const RING_SPACING := 220.0
+   254	func _fade(zr: float) -> float:
+   255		var t := clampf(1.0 - zr / C.DRAW_DISTANCE, 0.0, 1.0)
+   256		return t * t
+   257	func _fogA(zr: float) -> float:
+   258		return clampf((C.DRAW_DISTANCE - zr) / (C.DRAW_DISTANCE * 0.42), 0.0, 1.0)
+   259	func _shade(base: Color, k: float) -> Color:
+   260		return Color(base.r * k, base.g * k, base.b * k)
+   261	## corner(sx,sy,zr) du web : projette un coin de la FRAME VISIBLE (±rhw/±rhh) → Vector2 écran.
+   262	func _pc(sx: float, sy: float, zr: float) -> Vector2:
+   263		var p := Persp.project(sx * _vt["rhw"], sy * _vt["rhh"], zr, _vt)
+   264		return Vector2(p["sx"], p["sy"])
+   265	## Quad à dégradé (proche éclairé → loin sombre) via couleurs par sommet.
+   266	func _gquad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, cn: Color, cf: Color) -> void:
+   267		draw_polygon(PackedVector2Array([a, b, c, d]), PackedColorArray([cn, cn, cf, cf]))
+   268	
+   269	## TUNNEL (port de drawShell) : 4 parois en dégradé + anneaux de grille néon + arêtes longitudinales.
+   270	func _shell(base: Color, acc: Color) -> void:
+   271		var far := C.DRAW_DISTANCE
+   272		var ntl := _pc(-1, -1, 0.0); var ntr := _pc(1, -1, 0.0); var nbr := _pc(1, 1, 0.0); var nbl := _pc(-1, 1, 0.0)
+   273		var ftl := _pc(-1, -1, far); var ftr := _pc(1, -1, far); var fbr := _pc(1, 1, far); var fbl := _pc(-1, 1, far)
+   274		draw_colored_polygon(PackedVector2Array([ftl, ftr, fbr, fbl]), _shade(base, 0.05))  # cap du fond → plus de carré NOIR au point de fuite
+   275		# PAROIS PLEINES couleur unie (sol/plafond plus FONCÉS) + léger assombrissement au loin = profondeur
+   276		_gquad(ntl, ntr, ftr, ftl, _shade(base, 0.42), _shade(base, 0.10)) # plafond (foncé)
+   277		_gquad(nbl, nbr, fbr, fbl, _shade(base, 0.34), _shade(base, 0.08)) # sol (plus foncé)
+   278		_gquad(ntl, nbl, fbl, ftl, _shade(base, 0.72), _shade(base, 0.16)) # gauche (paroi claire)
+   279		_gquad(ntr, nbr, fbr, ftr, _shade(base, 0.72), _shade(base, 0.16)) # droite
+   280		# JONCTIONS BLANCHES (anneaux de segment) — comme l'original, pas de néon
+   281		var z := RING_SPACING - fmod(game.playerZ, RING_SPACING)
+   282		while z < far:
+   283			if z >= 1.0:
+   284				var ff := _fogA(z)
+   285				var ring := PackedVector2Array([_pc(-1, -1, z), _pc(1, -1, z), _pc(1, 1, z), _pc(-1, 1, z), _pc(-1, -1, z)])
+   286				draw_polyline(ring, Color(1, 1, 1, 0.55 * ff), 1.5)
+   287			z += RING_SPACING
+   288		# arêtes BLANCHES (4 coins, proche → loin)
+   289		for pr in [[ntl, ftl], [ntr, ftr], [nbr, fbr], [nbl, fbl]]:
+   290			draw_line(pr[0], pr[1], Color(1, 1, 1, 0.6), 1.5)
+   291	
+   292	func _draw() -> void:
+   293		if _vt.is_empty():
+   294			return
+   295		var g := game
+   296		var pZ: float = g.playerZ
+   297		var th := g.theme_index()
+   298		var col := _cycle_color()
+   299		var acc := _cycle_color(true)
+   300		# fond teinté par l'ambiance lumineuse (dark/pulse/strobe/disco) du stage.
+   301		var lm := g.light_mode()
+   302		var bg := Color(0.02, 0.02, 0.06)
+   303		if lm == "dark":
+   304			bg = Color(0.01, 0.01, 0.03)
+   305		elif lm == "pulse":
+   306			var pu := 0.5 + 0.5 * sin(g.time * 3.0)
+   307			bg = Color(0.02 + 0.05 * pu * col.r, 0.02 + 0.05 * pu * col.g, 0.06 + 0.05 * pu * col.b)
+   308		elif lm == "strobe":
+   309			bg = Color(0.10, 0.10, 0.14) if int(g.time * 12.0) % 2 == 0 else Color(0.01, 0.01, 0.02)
+   310		elif lm == "disco":
+   311			var dh := fmod(g.time * 0.3, 1.0)
+   312			bg = Color.from_hsv(dh, 0.5, 0.10)
+   313		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), bg, true)
+   314		# SCREEN-SHAKE : on secoue le MONDE (pas le fond ni le HUD) — décalage fourni par les FX.
+   315		draw_set_transform(fx.shake_offset(), 0.0, Vector2.ONE)
+   316	
+   317		# --- tunnel fidèle au web : 4 parois en dégradé + grille néon + arêtes (drawShell) ---
+   318		_shell(col, acc)
+   319		# --- sols thémés (disco/ice/inferno/casino/storm/void) ---
+   320		Floors.draw(self, g, _vt)
+   321	
+   322		# --- murs (gates) : cadre plein translucide percé d'un trou ---
+   323		for w in g.gates:
+   324			var gzr: float = w["z"] - pZ
+   325			if gzr < -40 or gzr > C.DRAW_DISTANCE:
+   326				continue
+   327			_draw_gate(w, maxf(gzr, 0.0), col)
+   328	
+   329		# --- obstacles (rendu fidèle : boss insecte / bumper / guillotine / éclair / brique / corner) ---
+   330		for o in g.obstacles:
+   331			if o.get("broken"):
+   332				continue
+   333			var ozr: float = o["z"] - pZ
+   334			if ozr < 0 or ozr > C.DRAW_DISTANCE:
+   335				continue
+   336			if not Level.obstacle_active(o, g.time):
+   337				continue
+   338			var octr := {"x": g.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, g.time)
+   339			Obs.draw_obstacle(self, o, octr, ozr, _vt, col, acc, g.time)
+   340	
+   341		# --- power-ups (polyèdre filaire néon + label) ---
+   342		for pw in g.powerups:
+   343			if pw.get("taken"):
+   344				continue
+   345			var wzr: float = pw["z"] - pZ
+   346			if wzr < 0 or wzr > C.DRAW_DISTANCE:
+   347				continue
+   348			Obs.draw_powerup(self, pw, wzr, _vt, _font)
+   349	
+   350		# --- aimants de bord (bobines + champ) ---
+   351		for m in g.magnets:
+   352			var mzr: float = m["z"] - pZ
+   353			if mzr < 0 or mzr > C.DRAW_DISTANCE:
+   354				continue
+   355			Obs.draw_magnet(self, m, mzr, _vt, g.time)
+   356	
+   357		# --- raquette (plan joueur, zr=0) : SQUASH&STRETCH à l'impact + forme MORPH + cadre néon ---
+   358		var dh := g.time - _padHitT
+   359		var sqx := 1.0; var sqy := 1.0
+   360		if dh >= 0.0 and dh < 0.24:
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/progression.gd | sed -n '1,360p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## Progression.gd — PORT 1:1 de la LOGIQUE PURE de src/core/progression.ts.
+     2	## Profil persistant (vies/best stage, éclats/shards, XP/niveau, skins, succès, difficulté)
+     3	## + sanitisation anti-corruption (un profil falsifié/purgé NE DOIT JAMAIS crasher).
+     4	## La persistance disque (user://) est une étape PLATEFORME, hors de ce module :
+     5	## ici on n'expose que to_dict()/from_dict() (sérialisation pure).
+     6	##
+     7	## ⚠️ Profil = Dictionary (mêmes champs/défauts que l'interface Profile du TS).
+     8	## Accès Dictionary -> Variant : on type explicitement / on wrappe int()/float() pour
+     9	## rester compatible "warnings = errors" (cf rng.gd / test_level.gd).
+    10	class_name Progression
+    11	extends RefCounted
+    12	
+    13	# --- Bornes de sécurité (identiques au TS) ---
+    14	const MAX_SCALAR := 1000000000000   # 1e12 : runs/totalScore/wallsBroken
+    15	const MAX_CURRENCY := 1000000000    # 1e9  : shards/xp (borne aussi la boucle de level_info)
+    16	const MAX_STAGE := 5000000          # 5e6
+    17	
+    18	# --- Boutique : skins achetables avec les éclats (sink de la monnaie) ---
+    19	const BALL_SKINS := [
+    20		{"name": "Acier", "color": [120, 150, 220], "price": 0, "material": "iron"},
+    21		{"name": "Or", "color": [230, 190, 90], "price": 200, "material": "gold"},
+    22		{"name": "Bois", "color": [170, 120, 70], "price": 300, "material": "wood"},
+    23		{"name": "Verre", "color": [150, 220, 235], "price": 450, "material": "glass"},
+    24		{"name": "Plasma", "color": [190, 110, 240], "price": 850, "material": "plasma"},
+    25	]
+    26	const PADDLE_SKINS := [
+    27		{"name": "Blanc", "color": [228, 228, 232], "price": 0, "material": "iron"},
+    28		{"name": "Cyan", "color": [120, 220, 255], "price": 150, "material": "glass"},
+    29		{"name": "Ambre", "color": [240, 180, 80], "price": 300, "material": "gold"},
+    30		{"name": "Bois", "color": [170, 120, 70], "price": 500, "material": "wood"},
+    31		{"name": "Vert", "color": [120, 240, 140], "price": 750, "material": "gem"},
+    32	]
+    33	
+    34	## Définitions des succès — ordre = ordre TS. La condition est portée dans _test_achievement.
+    35	const ACHIEVEMENT_DEFS := [
+    36		{"id": "first", "name": "Première lueur"},
+    37		{"id": "stage5", "name": "Stage 5"},
+    38		{"id": "stage10", "name": "Stage 10"},
+    39		{"id": "stage25", "name": "Stage 25"},
+    40		{"id": "stage50", "name": "Stage 50"},
+    41		{"id": "stage100", "name": "Palier 100"},
+    42		{"id": "stage1000", "name": "Palier 1000"},
+    43		{"id": "stage10000", "name": "Palier 10000"},
+    44		{"id": "breaker", "name": "Casseur (50 murs)"},
+    45		{"id": "rich", "name": "Collecteur (500 éclats)"},
+    46		{"id": "lvl10", "name": "Niveau 10"},
+    47	]
+    48	
+    49	# =====================================================================
+    50	#  Profil par défaut
+    51	# =====================================================================
+    52	
+    53	## Profil neuf (= defaultProfile() du TS).
+    54	static func default_profile() -> Dictionary:
+    55		return {
+    56			"v": 1, "bestStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
+    57			"wallsBroken": 0, "achievements": [], "worldStars": {}, "reduceFlash": false,
+    58			"ballSkin": 0, "paddleSkin": 0, "ownedBall": [0], "ownedPaddle": [0], "difficulty": 1,
+    59		}
+    60	
+    61	# =====================================================================
+    62	#  Helpers de coercition (émulent Number()/Math.floor()/Number.isFinite() de JS)
+    63	# =====================================================================
+    64	
+    65	## Émule JS Number(v) : null->0, bool->0/1, num->num, "12.5"->12.5, ""->0,
+    66	## "abc"->NaN, [x]->Number(x), []->0, [a,b]->NaN, objet->NaN.
+    67	static func _js_number(v: Variant) -> float:
+    68		match typeof(v):
+    69			TYPE_NIL:
+    70				return 0.0
+    71			TYPE_BOOL:
+    72				return 1.0 if v else 0.0
+    73			TYPE_INT:
+    74				return float(v)
+    75			TYPE_FLOAT:
+    76				return v
+    77			TYPE_STRING, TYPE_STRING_NAME:
+    78				var s := String(v).strip_edges()
+    79				if s == "":
+    80					return 0.0
+    81				if s.is_valid_float():
+    82					return s.to_float()
+    83				if s.is_valid_int():
+    84					return float(s.to_int())
+    85				return NAN
+    86			TYPE_ARRAY:
+    87				var arr: Array = v
+    88				if arr.size() == 0:
+    89					return 0.0
+    90				if arr.size() == 1:
+    91					return _js_number(arr[0])
+    92				return NAN
+    93			_:
+    94				return NAN
+    95	
+    96	## Entier borné (= intIn du TS) : floor(Number(v)) puis clamp[min,max], def si non fini.
+    97	static func _int_in(v: Variant, mn: int, mx: int, def: int) -> int:
+    98		var n: float = floor(_js_number(v))
+    99		if is_finite(n):
+   100			return clampi(int(n), mn, mx)
+   101		return def
+   102	
+   103	## Comme _int_in mais distingue clé ABSENTE (-> def, = `undefined` du TS) de clé null
+   104	## (-> Number(null)=0). Indispensable pour répliquer le comportement difficulty manquant=1.
+   105	static func _field(p: Dictionary, key: String, mn: int, mx: int, def: int) -> int:
+   106		if not p.has(key):
+   107			return def
+   108		return _int_in(p[key], mn, mx, def)
+   109	
+   110	## Ensemble d'entiers uniques bornés [0,maxIdx] + indices forcés, trié (= intSet du TS).
+   111	static func _int_set(v: Variant, max_idx: int, force: Array) -> Array[int]:
+   112		var seen := {}
+   113		for f in force:
+   114			seen[int(f)] = true
+   115		if v is Array:
+   116			for x in (v as Array):
+   117				var n: float = floor(_js_number(x))
+   118				if is_finite(n) and n >= 0.0 and n <= float(max_idx):
+   119					seen[int(n)] = true
+   120		var keys := seen.keys()
+   121		keys.sort()
+   122		var out: Array[int] = []
+   123		for k in keys:
+   124			out.append(int(k))
+   125		return out
+   126	
+   127	static func _achievement_ids() -> Array:
+   128		var ids: Array = []
+   129		for d in ACHIEVEMENT_DEFS:
+   130			ids.append(d["id"])
+   131		return ids
+   132	
+   133	# =====================================================================
+   134	#  Sanitisation : construit un profil VALIDE depuis des données arbitraires
+   135	# =====================================================================
+   136	
+   137	## = normalizeProfile() du TS. Types, bornes et tableaux garantis. Jamais d'exception.
+   138	static func normalize_profile(raw: Variant) -> Dictionary:
+   139		var p: Dictionary = raw if raw is Dictionary else {}
+   140	
+   141		# worldStars : Record<numéro de monde, étoiles 0..3>
+   142		var world_stars := {}
+   143		if p.has("worldStars") and p["worldStars"] is Dictionary:
+   144			var ws: Dictionary = p["worldStars"]
+   145			for k in ws.keys():
+   146				var w: float = floor(_js_number(k))
+   147				if is_finite(w) and w >= 0.0 and w <= float(MAX_STAGE):
+   148					world_stars[int(w)] = _int_in(ws[k], 0, 3, 0)
+   149	
+   150		# achievements : uniquement des ids connus
+   151		var valid_ids := _achievement_ids()
+   152		var ach: Array = []
+   153		if p.has("achievements") and p["achievements"] is Array:
+   154			for x in (p["achievements"] as Array):
+   155				if x is String and valid_ids.has(x):
+   156					ach.append(x)
+   157	
+   158		var owned_ball := _int_set(p.get("ownedBall"), BALL_SKINS.size() - 1, [0])
+   159		var owned_paddle := _int_set(p.get("ownedPaddle"), PADDLE_SKINS.size() - 1, [0])
+   160		var ball_skin := _field(p, "ballSkin", 0, BALL_SKINS.size() - 1, 0)
+   161		var paddle_skin := _field(p, "paddleSkin", 0, PADDLE_SKINS.size() - 1, 0)
+   162	
+   163		# reduceFlash : strict `=== true` (un 1 / "true" ne compte PAS).
+   164		var reduce_flash := p.has("reduceFlash") and p["reduceFlash"] is bool and bool(p["reduceFlash"])
+   165	
+   166		return {
+   167			"v": 1,
+   168			"bestStage": _field(p, "bestStage", 0, MAX_STAGE, 0),
+   169			"runs": _field(p, "runs", 0, MAX_SCALAR, 0),
+   170			"shards": _field(p, "shards", 0, MAX_CURRENCY, 0),
+   171			"xp": _field(p, "xp", 0, MAX_CURRENCY, 0),
+   172			"totalScore": _field(p, "totalScore", 0, MAX_SCALAR, 0),
+   173			"wallsBroken": _field(p, "wallsBroken", 0, MAX_SCALAR, 0),
+   174			"achievements": ach,
+   175			"worldStars": world_stars,
+   176			"reduceFlash": reduce_flash,
+   177			"ballSkin": ball_skin if owned_ball.has(ball_skin) else 0,
+   178			"paddleSkin": paddle_skin if owned_paddle.has(paddle_skin) else 0,
+   179			"ownedBall": owned_ball,
+   180			"ownedPaddle": owned_paddle,
+   181			"difficulty": _field(p, "difficulty", 0, 2, 1),
+   182		}
+   183	
+   184	# =====================================================================
+   185	#  Sérialisation pure (remplace l'accès localStorage du web)
+   186	# =====================================================================
+   187	
+   188	## Snapshot sérialisable d'un profil (copie profonde). La persistance disque est plateforme.
+   189	static func to_dict(p: Dictionary) -> Dictionary:
+   190		return p.duplicate(true)
+   191	
+   192	## Reconstruit un profil VALIDE depuis un snapshot/JSON arbitraire (= normalisation).
+   193	static func from_dict(d: Variant) -> Dictionary:
+   194		return normalize_profile(d)
+   195	
+   196	# =====================================================================
+   197	#  Boutique
+   198	# =====================================================================
+   199	
+   200	## Achète (si assez d'éclats) ou équipe un skin. MUTE le profil. true si action effectuée.
+   201	static func buy_or_equip(p: Dictionary, kind: String, idx: int) -> bool:
+   202		var cat: Array = BALL_SKINS if kind == "ball" else PADDLE_SKINS
+   203		if idx < 0 or idx >= cat.size():
+   204			return false
+   205		var owned: Array = p["ownedBall"] if kind == "ball" else p["ownedPaddle"]
+   206		if not owned.has(idx):
+   207			var skin: Dictionary = cat[idx]
+   208			var price := int(skin["price"])
+   209			if int(p["shards"]) < price:
+   210				return false
+   211			p["shards"] = int(p["shards"]) - price
+   212			owned.append(idx)
+   213		if kind == "ball":
+   214			p["ballSkin"] = idx
+   215		else:
+   216			p["paddleSkin"] = idx
+   217		return true
+   218	
+   219	# =====================================================================
+   220	#  Courbe de niveau (incassable : appelée chaque frame du titre)
+   221	# =====================================================================
+   222	
+   223	## XP cumulée pour atteindre le niveau L = 150*L*(L-1). Entrée non finie/<=0 -> niveau 1.
+   224	## Boucle bornée (L < 200000) -> jamais de freeze même avec xp géant. Retourne
+   225	## {level:int, frac:float (0..1), cur:float, next:float}.
+   226	static func level_info(xp: float) -> Dictionary:
+   227		if not is_finite(xp) or xp <= 0.0:
+   228			return {"level": 1, "frac": 0.0, "cur": 0.0, "next": 300.0}
+   229		var lv := 1
+   230		while 150 * (lv + 1) * lv <= xp and lv < 200000:
+   231			lv += 1
+   232		var cur := float(150 * lv * (lv - 1))
+   233		var nxt := float(150 * (lv + 1) * lv)
+   234		return {"level": lv, "frac": clampf((xp - cur) / (nxt - cur), 0.0, 1.0), "cur": cur, "next": nxt}
+   235	
+   236	## Condition d'un succès (porte les tests fléchés du TS).
+   237	static func _test_achievement(id: String, p: Dictionary) -> bool:
+   238		match id:
+   239			"first": return int(p["runs"]) >= 1
+   240			"stage5": return int(p["bestStage"]) >= 5
+   241			"stage10": return int(p["bestStage"]) >= 10
+   242			"stage25": return int(p["bestStage"]) >= 25
+   243			"stage50": return int(p["bestStage"]) >= 50
+   244			"stage100": return int(p["bestStage"]) >= 100
+   245			"stage1000": return int(p["bestStage"]) >= 1000
+   246			"stage10000": return int(p["bestStage"]) >= 10000
+   247			"breaker": return int(p["wallsBroken"]) >= 50
+   248			"rich": return int(p["shards"]) >= 500
+   249			"lvl10": return int(level_info(float(p["xp"]))["level"]) >= 10
+   250		return false
+   251	
+   252	# =====================================================================
+   253	#  Application d'une partie (= applyRun du TS) — MUTE le profil
+   254	# =====================================================================
+   255	
+   256	## run = {score:num, stageReached:int (1-based), wallsBroken:int}.
+   257	## Retourne {shards:int, xp:int, leveledFrom:int, leveledTo:int, newRecord:bool,
+   258	## newAchievements:Array[String] (noms)}.
+   259	static func apply_run(p: Dictionary, run: Dictionary) -> Dictionary:
+   260		var before := int(level_info(float(p["xp"]))["level"])
+   261		var score := int(_js_number(run.get("score")))
+   262		var stage_reached := int(_js_number(run.get("stageReached")))
+   263		var walls := int(_js_number(run.get("wallsBroken")))
+   264	
+   265		var shards := int(floor(float(score) / 300.0)) + stage_reached * 3
+   266		var xp_gain := int(floor(float(score) / 10.0)) + stage_reached * 20
+   267		var new_record := stage_reached > int(p["bestStage"])
+   268	
+   269		p["runs"] = int(p["runs"]) + 1
+   270		p["shards"] = int(p["shards"]) + shards
+   271		p["xp"] = int(p["xp"]) + xp_gain
+   272		p["totalScore"] = int(p["totalScore"]) + score
+   273		p["wallsBroken"] = int(p["wallsBroken"]) + walls
+   274		p["bestStage"] = maxi(int(p["bestStage"]), stage_reached)
+   275	
+   276		# étoiles par monde (un monde = 4 stages)
+   277		var ws: Dictionary = p["worldStars"]
+   278		var cur_world := int(floor(float(stage_reached - 1) / 4.0))
+   279		for w in range(0, cur_world + 1):
+   280			var stars := 3 if w < cur_world else mini(3, ((stage_reached - 1) % 4) + 1)
+   281			var existing := int(ws.get(w, 0))
+   282			ws[w] = maxi(existing, stars)
+   283	
+   284		var ach: Array = p["achievements"]
+   285		var new_achievements: Array[String] = []
+   286		for d in ACHIEVEMENT_DEFS:
+   287			var id: String = d["id"]
+   288			if not ach.has(id) and _test_achievement(id, p):
+   289				ach.append(id)
+   290				new_achievements.append(String(d["name"]))
+   291	
+   292		var after := int(level_info(float(p["xp"]))["level"])
+   293		return {
+   294			"shards": shards, "xp": xp_gain, "leveledFrom": before, "leveledTo": after,
+   295			"newRecord": new_record, "newAchievements": new_achievements,
+   296		}
+   297	
+   298	## Total des étoiles accumulées (= totalStars du TS).
+   299	static func total_stars(p: Dictionary) -> int:
+   300		var sum := 0
+   301		var ws: Dictionary = p["worldStars"]
+   302		for v in ws.values():
+   303			sum += int(v)
+   304		return sum
+
+exec
+/bin/zsh -lc "grep -RIn \"Storage\\|AudioFx\\|play_event\\|events\\|music\\|AudioStream\\|gameover\\|game_over\\|load_profile\\|save_profile\\|title\" source/godot | sed -n '1,260p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+source/godot/core/progression.gd:185:#  Sérialisation pure (remplace l'accès localStorage du web)
+source/godot/core/game.gd:3:## reset de position). Le core n'émet que des événements (Array `events`).
+source/godot/core/game.gd:69:var events: Array = []
+source/godot/core/game.gd:160:	events.append({"type": type, "depth": depth, "speed": speed, "x": x, "y": y, "points": points, "mat": mat})
+source/godot/core/game.gd:305:	events.clear()
+source/godot/core/game.gd:309:		status = "title"
+source/godot/core/game.gd:314:			status = "title"
+source/godot/core/game.gd:315:	elif status == "title":
+source/godot/core/game.gd:318:	elif status == "gameover" or status == "win":
+source/godot/core/game.gd:321:				status = "title"
+source/godot/core/game.gd:842:			status = "gameover"
+source/godot/core/game.gd:843:			_emit("gameover")
+source/godot/core/game.gd:848:			status = "gameover"
+source/godot/core/game.gd:849:			_emit("gameover")
+source/godot/platform/storage.gd:1:## Storage.gd — couche de PERSISTANCE disque du profil (remplace storage.ts du web).
+source/godot/platform/storage.gd:3:## Côté web : localStorage (synchrone) + miroir natif iOS. Côté Godot : un unique
+source/godot/platform/storage.gd:14:##   Storage.load_profile() -> Dictionary           # profil valide garanti
+source/godot/platform/storage.gd:15:##   Storage.save_profile(p) -> bool                 # true si écrit sur disque
+source/godot/platform/storage.gd:16:##   Storage.clear()                                  # supprime la sauvegarde
+source/godot/platform/storage.gd:21:class_name Storage
+source/godot/platform/storage.gd:36:static func load_profile(path: String = PATH) -> Dictionary:
+source/godot/platform/storage.gd:58:static func save_profile(p: Dictionary, path: String = PATH) -> bool:
+source/godot/platform/audio.gd:4:## (AudioStreamWAV) puis joué par un pool d'AudioStreamPlayer en round-robin. On NE clone pas
+source/godot/platform/audio.gd:10:## Pourquoi AudioStreamWAV (PCM pré-rendu) plutôt qu'AudioStreamGenerator (push_buffer) :
+source/godot/platform/audio.gd:16:##   var fx := AudioFx.new(); add_child(fx)              # le pool se crée dans _ready()
+source/godot/platform/audio.gd:17:##   fx.play_event(ev: Dictionary)                       # lit ev.type/mat/speed/depth/x
+source/godot/platform/audio.gd:21:class_name AudioFx
+source/godot/platform/audio.gd:41:var _pool: Array[AudioStreamPlayer] = []
+source/godot/platform/audio.gd:48:## Crée le pool d'AudioStreamPlayer à la demande (robuste quel que soit le timing de _ready,
+source/godot/platform/audio.gd:54:		var p := AudioStreamPlayer.new()
+source/godot/platform/audio.gd:67:func play_event(ev: Dictionary) -> void:
+source/godot/platform/audio.gd:101:		"gameover": _arp(voices, [330.0, 247.0, 165.0, 110.0], 0.18, W_SAW, 0.42)
+source/godot/platform/audio.gd:255:func _build_stream(buf: PackedFloat32Array, pan: float) -> AudioStreamWAV:
+source/godot/platform/audio.gd:268:	var stream := AudioStreamWAV.new()
+source/godot/platform/audio.gd:269:	stream.format = AudioStreamWAV.FORMAT_16_BITS
+source/godot/tests/test_storage.gd:11:## Chemin isolé : ne touche JAMAIS la vraie sauvegarde Storage.PATH.
+source/godot/tests/test_storage.gd:54:	var p := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:70:	var saved := S.save_profile(p, TEST_PATH)
+source/godot/tests/test_storage.gd:71:	_check(saved == true, "save_profile renvoie true")
+source/godot/tests/test_storage.gd:72:	_check(FileAccess.file_exists(TEST_PATH), "save_profile crée le fichier")
+source/godot/tests/test_storage.gd:76:	var back := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:96:	var p1 := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:103:	var p2 := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:109:	var p3 := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:114:	var p4 := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:119:	var p5 := S.load_profile(TEST_PATH)
+source/godot/tests/test_storage.gd:132:	var saved := S.save_profile(p, TEST_PATH)
+source/godot/tests/test_storage.gd:135:	var back := S.load_profile(TEST_PATH)
+source/godot/tests/shot.gd:27:			if g.status == "gameover":
+source/godot/tests/test_game.gd:71:		if g.status == "gameover":
+source/godot/tests/test_game.gd:78:	elif g.status != "gameover":
+source/godot/tests/test_audio.gd:8:const AudioFx := preload("res://platform/audio.gd")
+source/godot/tests/test_audio.gd:13:	"electric", "paddle", "powerup", "levelup", "lose", "gameover", "win",
+source/godot/tests/test_audio.gd:17:	var fx := AudioFx.new()
+source/godot/tests/test_audio.gd:18:	get_root().add_child(fx)   # déclenche _ready() → création du pool d'AudioStreamPlayer
+source/godot/tests/test_audio.gd:38:	# C) play_event() avec la forme EXACTE du Dictionary émis par le cœur.
+source/godot/tests/test_audio.gd:41:		fx.play_event(ev)
+source/godot/tests/test_audio.gd:47:	fx.play_event({"type": "gate", "depth": 0.0, "speed": 0.0, "x": 0.0, "y": 0.0, "points": 0, "mat": 1})
+source/godot/tests/test_audio.gd:59:	fx.play_event({})
+source/godot/render/fx.gd:7:##   ingest(game, vt)            — lit game.events + game.balls : spawn particules/floats/rings/trails,
+source/godot/render/fx.gd:54:## game.events = Array de Dictionary {type,depth,speed,x,y,points,mat}. Doit être appelé AVANT le
+source/godot/render/fx.gd:55:## prochain game.step() (qui vide events).
+source/godot/render/fx.gd:62:	for ev in game.events:
+source/godot/render/fx.gd:92:	# --- spawns (lus depuis events / balls) ---
+source/godot/render/fx.gd:129:	for ev in game.events:
+source/godot/render/fx.gd:201:	for ev in game.events:
+source/godot/render/fx.gd:235:	for ev in game.events:
+source/godot/main.gd:15:const Storage := preload("res://platform/storage.gd")
+source/godot/main.gd:16:const AudioFx := preload("res://platform/audio.gd")
+source/godot/main.gd:23:var audio: AudioFx
+source/godot/main.gd:50:	profile = Storage.load_profile()   # profil persistant (user://) — toujours valide
+source/godot/main.gd:56:	audio = AudioFx.new()
+source/godot/main.gd:95:	for ev in game.events:
+source/godot/main.gd:96:		audio.play_event(ev)
+source/godot/main.gd:99:	# FX (particules/trail/popups/vignette) : ingère les events de ce frame puis avance les pools.
+source/godot/main.gd:104:	if game.status == "gameover" and _prevStatus != "gameover" and not demo:
+source/godot/main.gd:106:		Storage.save_profile(profile)
+source/godot/main.gd:499:	elif st == "gameover":
+source/godot/main.gd:502:	elif st == "title":
+source/godot/PLAN.md:37:- [ ] **5 — Plateforme** : input (InputEvent : tactile/souris/clavier), audio (AudioStreamPlayer),
+source/godot/PLAN.md:45:      (stage/score/vies + overlays ready/pause/gameover/démo). ✅ JOUABLE + validé visuellement
+source/godot/PLAN.md:49:      (AudioFx : synthèse procédurale PCM, son par matériau métal/verre/bois/pierre/cristal, 14 SoundType,
+source/godot/PLAN.md:50:      pan/depth/speed) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
+
+codex
+Le câblage principal est simple : `main.gd` charge le profil au `_ready`, joue chaque `game.events` chaque frame, et sauvegarde à la transition vers `gameover`. Je complète avec les lignes d’émission d’événements et l’affichage des états pour ne pas confondre une absence de musique avec un état non rendu.
+exec
+/bin/zsh -lc "nl -ba source/godot/main.gd | sed -n '480,540p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "nl -ba source/godot/core/game.gd | sed -n '360,900p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+   480		var chips: Array = []
+   481		if g.pierceT > 0: chips.append(["PERCE", Color(1, 0.6, 1)])
+   482		if g.shieldOn: chips.append(["BOUCLIER", Color(0.7, 0.9, 1)])
+   483		if g.scoreMulT > 0: chips.append(["×2", Color(1, 0.9, 0.3)])
+   484		if g.twinActive: chips.append(["2e RAQ", Color(0.4, 0.9, 1)])
+   485		if g.glue: chips.append(["COLLE", Color(0.9, 0.8, 0.3)])
+   486		if g.fastT > 0: chips.append(["RAPIDE", Color(1, 0.4, 0.3)])
+   487		var cx := 14.0
+   488		for c in chips:
+   489			var label: String = c[0]
+   490			var w := label.length() * 9.0 + 12.0
+   491			draw_rect(Rect2(cx, sz.y - 34, w, 20), Color(c[1].r, c[1].g, c[1].b, 0.25), true)
+   492			draw_string(_font, Vector2(cx + 6, sz.y - 19), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c[1])
+   493			cx += w + 6.0
+   494		var st := g.status
+   495		if st == "ready":
+   496			_center(g, "ESPACE / clic = LANCER", sz, 0)
+   497		elif st == "paused":
+   498			_center(g, "PAUSE (P)", sz, 0)
+   499		elif st == "gameover":
+   500			_center(g, "GAME OVER", sz, -16)
+   501			_center(g, "R = rejouer", sz, 16)
+   502		elif st == "title":
+   503			_center(g, "RICOCHEY", sz, -16)
+   504			_center(g, "espace = jouer", sz, 16)
+   505		if demo:
+   506			draw_string(_font, Vector2(sz.x / 2 - 30, sz.y - 16), "DÉMO", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 0.3))
+   507	
+   508	func _center(g: Game, text: String, sz: Vector2, dy: float) -> void:
+   509		draw_string(_font, Vector2(sz.x / 2 - text.length() * 6.0, sz.y / 2 + dy), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
+   510	
+   511	## BOOST : traits de vitesse radiaux qui FUIENT vers l'extérieur depuis le point de fuite (effet
+   512	## hyperspace). Intensité = `amt` (rampe sur game.boostFx). Le bloom les fait briller.
+   513	func _draw_boost(amt: float) -> void:
+   514		if amt < 0.03:
+   515			return
+   516		var sz := get_viewport_rect().size
+   517		var ctr := Vector2(_vt["cx"], _vt["cy"])
+   518		var diag := sz.length() * 0.55
+   519		var t := game.time
+   520		var n := 30
+   521		for i in range(n):
+   522			var ang := TAU * (float(i) + 0.5) / n + sin(float(i) * 2.3) * 0.15
+   523			var dir := Vector2(cos(ang), sin(ang))
+   524			var ph := fmod(float(i) * 0.6180339 + t * (1.2 + 1.8 * amt), 1.0)  # fuite vers l'extérieur
+   525			var r0 := (0.14 + ph * 0.86) * diag
+   526			var seg := (28.0 + 150.0 * amt) * (0.5 + ph)
+   527			var p0 := ctr + dir * r0
+   528			var p1 := ctr + dir * (r0 + seg)
+   529			var a := (0.10 + 0.55 * amt) * (0.35 + 0.65 * ph)
+   530			draw_line(p0, p1, Color(0.75, 0.95, 1.0, a), 1.0 + 2.5 * amt)
+   531		draw_circle(ctr, diag * 0.05 * amt, Color(0.8, 0.95, 1.0, 0.12 * amt))  # cœur de vitesse
+
+ succeeded in 0ms:
+   360					fogT = maxf(0.0, fogT - dt)
+   361				if input.launch:
+   362					_pendingLaunch = true
+   363				_acc += dt
+   364				while _acc >= C.FIXED_DT and status == "playing":
+   365					_acc -= C.FIXED_DT
+   366					_substep(C.FIXED_DT, input)
+   367	
+   368		input.launch = false
+   369		input.restart = false
+   370		input.pauseToggle = false
+   371		input.quit = false
+   372		input.menuStart = 0
+   373	
+   374	func _substep(dt: float, input) -> void:
+   375		time += dt
+   376		var padMode := 2.0 if difficulty == 0 else (0.5 if difficulty == 2 else 1.0)
+   377		paddle.levelScale = padMode * maxf(0.45, 1.0 - 0.01 * floori((stage() - 1) / 2.0))
+   378		_advance_forward(dt, input.throttle)
+   379		if combo > 0:
+   380			comboTimer -= dt
+   381			if comboTimer <= 0:
+   382				combo = 0
+   383		if twinActive:
+   384			_update_twin(dt)
+   385		ensure_field()
+   386	
+   387		if balls.any(func(b): return b.stuck):
+   388			glueHoldT += dt
+   389		else:
+   390			glueHoldT = 0.0
+   391		if glue:
+   392			glueTtl -= dt
+   393			if glueTtl <= 0:
+   394				glue = false
+   395				glueTtl = 0.0
+   396		var autoRelease := glueHoldT >= GLUE_HOLD_S
+   397	
+   398		var survivors: Array = []
+   399		for b in balls:
+   400			if b.stuck:
+   401				b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   402				if _pendingLaunch or autoRelease:
+   403					b.launch(_launch_speed())
+   404					_emit("launch", 0.0, _launch_speed(), b.x, b.y)
+   405					glueHoldT = 0.0
+   406					_pendingLaunch = false
+   407				survivors.append(b)
+   408				continue
+   409			var h = b.integrate(dt)
+   410			_apply_magnets(b, dt)
+   411			var depth = b.z - playerZ
+   412			if h["x"]:
+   413				_emit("wallX", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+   414			if h["y"]:
+   415				_emit("wallY", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+   416			_collide_gates(b)
+   417			_collide_obstacles(b)
+   418			if b.vz > 0 and b.z - playerZ > C.DRAW_DISTANCE:
+   419				b.z = playerZ + C.DRAW_DISTANCE
+   420				b.vz = -abs(b.vz)
+   421				_emit("far", b.z - playerZ, _sp(b), b.x, b.y)
+   422			if _resolve_ball(b):
+   423				continue
+   424			survivors.append(b)
+   425		balls = survivors
+   426		if not balls.any(func(b): return b.stuck):
+   427			_pendingLaunch = false
+   428	
+   429		_collect_powerups()
+   430		if balls.size() == 0 and status == "playing":
+   431			_lose_life()
+   432	
+   433		var st := stage()
+   434		if st > _prevStage:
+   435			score += floori(stageTime) * C.TIME_BONUS
+   436			stageTime = C.stage_time_budget(st) + min(12, max(0, floori(stageTime * 0.35)))
+   437			stageBannerT = 2.4
+   438			_prevStage = st
+   439			_emit("levelup", 0.0, 0.0, 0.0, 0.0)
+   440	
+   441	func _advance_forward(dt: float, throttle: float) -> void:
+   442		_electricCd = maxf(0.0, _electricCd - dt)
+   443		var speed := C.BASE_DRIFT + C.FORWARD_SPEED * maxf(0.0, throttle)
+   444		var fwdVz := INF
+   445		for b in balls:
+   446			if b.stuck or b.vz <= 0:
+   447				continue
+   448			var ahead = b.z - playerZ
+   449			if ahead > 0 and ahead < 320:
+   450				fwdVz = minf(fwdVz, b.vz)
+   451		if fwdVz != INF:
+   452			speed = minf(speed, fwdVz * 0.85)
+   453		var before := playerZ
+   454		var target := playerZ + speed * dt
+   455		var boss = _find_first(obstacles, func(o): return o.get("boss") != null and not o.get("broken") and o["z"] > playerZ)
+   456		if boss != null:
+   457			var capZ: float = boss["z"] - C.BOSS_MARGIN
+   458			if target > capZ:
+   459				target = capZ
+   460			if throttle > 0 and playerZ >= capZ - 4:
+   461				_bossStuckT += dt
+   462				if _bossStuckT > 6:
+   463					boss["broken"] = true
+   464					wallsBroken += 1
+   465					var gained = (5000 if boss["boss"] == 6 else 1500) + stage() * 40
+   466					score += gained
+   467					_emit("break", boss["z"] - playerZ, 0.0, boss["x"], boss["y"], gained)
+   468					gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > boss["z"] and g["z"] - boss["z"] < C.STAGE_SPAN))
+   469					_bossStuckT = 0.0
+   470			else:
+   471				_bossStuckT = 0.0
+   472		else:
+   473			_bossStuckT = 0.0
+   474		# MUR DE BRIQUES FORÇANT : bloque tant que < ~45 % cassé. Soupape : coincé >10 s → cède.
+   475		var bwall = _find_first(gates, func(g): return g.get("brickWall") != null and not g.get("cleared") and g["z"] > playerZ and g["z"] - playerZ < C.DRAW_DISTANCE)
+   476		if bwall != null:
+   477			var bcapZ: float = bwall["z"] - C.GATE_MARGIN
+   478			if target > bcapZ:
+   479				target = maxf(playerZ, bcapZ)
+   480			if throttle > 0 and playerZ >= bcapZ - 6:
+   481				_brickStuckT += dt
+   482				if _brickStuckT > 10:
+   483					bwall["cleared"] = true
+   484					bwall["flashAt"] = time
+   485					_brickStuckT = 0.0
+   486					_emit("levelup", bwall["z"] - playerZ, 0.0, 0.0, 0.0)
+   487			else:
+   488				_brickStuckT = 0.0
+   489		else:
+   490			_brickStuckT = 0.0
+   491		# Marque DÉFINITIVEMENT « franchi » tout mur qu'une balle a traversé (anti-yoyo).
+   492		for w in gates:
+   493			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null:
+   494				continue
+   495			for b in balls:
+   496				if not b.stuck and b.z >= w["z"]:
+   497					w["cleared"] = true
+   498					break
+   499		var wallZ := INF
+   500		for w in gates:
+   501			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
+   502				continue
+   503			if w["z"] < wallZ:
+   504				wallZ = w["z"]
+   505		if wallZ != INF:
+   506			var capZ := wallZ - C.GATE_MARGIN
+   507			var blocked := throttle > 0 and target > capZ and playerZ >= capZ - 2
+   508			if blocked and abs(wallZ - _blockWallZ) < 1:
+   509				_blockT += dt
+   510			else:
+   511				_blockWallZ = wallZ if blocked else -1.0
+   512				_blockT = 0.0
+   513			if _blockT > STUCK_UNBLOCK_S:
+   514				balls = balls.filter(func(b): return b.stuck)
+   515				target = maxf(target, wallZ + 2)
+   516				_blockWallZ = -1.0
+   517				_blockT = 0.0
+   518			elif target > capZ:
+   519				target = maxf(playerZ, capZ)
+   520		else:
+   521			_blockWallZ = -1.0
+   522			_blockT = 0.0
+   523		playerZ = target
+   524		boostFx = dt > 0 and (playerZ - before) / dt > C.FORWARD_SPEED * 1.3
+   525		if _electricCd <= 0:
+   526			for o in obstacles:
+   527				if not o.get("electric") or o.get("broken"):
+   528					continue
+   529				if before < o["z"] and playerZ >= o["z"] and Level.obstacle_active(o, time):
+   530					var ec := Level.obstacle_center(o, time)
+   531					if abs(paddle.y - ec["y"]) <= o["h"] / 2.0 + paddle.halfH:
+   532						paddle.halfW = maxf(PADDLE_MIN, paddle.halfW * 0.8)
+   533						paddle.halfH = maxf(PADDLE_MIN, paddle.halfH * 0.8)
+   534						_electricCd = 0.6
+   535						_emit("electric", o["z"] - playerZ, 0.0, paddle.x, paddle.y)
+   536						_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+   537						break
+   538		_scoreF += maxf(0.0, playerZ - before)
+   539		var pts := floori(_scoreF)
+   540		if pts > 0:
+   541			score += pts
+   542			_scoreF -= pts
+   543	
+   544	func _update_twin(dt: float) -> void:
+   545		var target = null
+   546		var best := INF
+   547		for b in balls:
+   548			if b.stuck:
+   549				continue
+   550			var d = b.z - playerZ
+   551			if d >= 0 and d < best:
+   552				best = d
+   553				target = b
+   554		var k := minf(1.0, dt * 5.0)
+   555		twin.x += ((target.x if target != null else 0.0) - twin.x) * k
+   556		twin.y += ((target.y if target != null else 0.0) - twin.y) * k
+   557	
+   558	func _collide_gates(b) -> void:
+   559		for g in gates:
+   560			if abs(g["z"] - b.z) > COLLIDE_BROAD and abs(g["z"] - b.prevZ) > COLLIDE_BROAD:
+   561				continue
+   562			var crossing = (b.prevZ < g["z"] and b.z >= g["z"]) or (b.prevZ > g["z"] and b.z <= g["z"])
+   563			if not crossing:
+   564				continue
+   565			var gap := Level.gate_gap(g, time)
+   566			var through = abs(b.x - gap["x"]) <= gap["hw"] - C.BALL_R and abs(b.y - gap["y"]) <= gap["hh"] - C.BALL_R
+   567			if through:
+   568				continue
+   569			if b.vz > 0:
+   570				b.vz = -_prox_return(abs(b.vz), g["z"])
+   571				b.z = g["z"] - 1
+   572			else:
+   573				b.vz = abs(b.vz)
+   574				b.z = g["z"] + 1
+   575			g["flashAt"] = time
+   576			_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
+   577	
+   578	func _apply_magnets(b, dt: float) -> void:
+   579		if magnets.size() == 0:
+   580			return
+   581		var touched := false
+   582		for m in magnets:
+   583			var dz: float = abs(b.z - m["z"])
+   584			if dz > m["zr"]:
+   585				continue
+   586			touched = true
+   587			var k: float = (1.0 - dz / m["zr"]) * m["strength"] * dt
+   588			if m["side"] == 0:
+   589				b.vx -= k
+   590			elif m["side"] == 1:
+   591				b.vx += k
+   592			elif m["side"] == 2:
+   593				b.vy -= k
+   594			else:
+   595				b.vy += k
+   596		if touched:
+   597			b.vx = clampf(b.vx, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   598			b.vy = clampf(b.vy, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   599	
+   600	func _gain(n: int) -> int:
+   601		return n * 2 if scoreMulT > 0 else n
+   602	
+   603	## Une brique d'un MUR forçant a été cassée : incrémente le compteur du gate et OUVRE (cleared) à ~45 %.
+   604	func _hit_brick_wall(group) -> void:
+   605		for g in gates:
+   606			if g.get("brickWall") != group or g.get("cleared"):
+   607				continue
+   608			var bc: int = (g["brokenCount"] if g.get("brokenCount") != null else 0) + 1
+   609			g["brokenCount"] = bc
+   610			if g.get("brickTotal") and float(bc) / float(g["brickTotal"]) >= 0.45:
+   611				g["cleared"] = true
+   612				g["flashAt"] = time
+   613				_emit("levelup", g["z"] - playerZ, 0.0, 0.0, 0.0)
+   614			return
+   615	
+   616	func _collide_obstacles(b) -> void:
+   617		for o in obstacles:
+   618			if o.get("broken"):
+   619				continue
+   620			if abs(o["z"] - b.z) > COLLIDE_BROAD and abs(o["z"] - b.prevZ) > COLLIDE_BROAD:
+   621				continue
+   622			var crossing = (b.prevZ < o["z"] and b.z >= o["z"]) or (b.prevZ > o["z"] and b.z <= o["z"])
+   623			if not crossing:
+   624				continue
+   625			if not Level.obstacle_active(o, time):
+   626				continue
+   627			var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
+   628			if not (abs(b.x - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(b.y - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
+   629				continue
+   630			if pierceT > 0 and o.get("boss") == null:
+   631				o["broken"] = true
+   632				wallsBroken += 1
+   633				if o.get("wallGroup") != null:
+   634					_hit_brick_wall(o["wallGroup"])
+   635				combo += 1
+   636				comboTimer = 3.0
+   637				var gained = C.POINTS_BRICK * min(combo, 20) if o.get("kind") == "brick" else 100
+   638				score += _gain(gained)
+   639				if o.get("drops") != null:
+   640					powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
+   641				_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   642				continue
+   643			if o.get("hp") != null:
+   644				o["hp"] -= 1
+   645				if o["hp"] <= 0:
+   646					o["broken"] = true
+   647					wallsBroken += 1
+   648					if o.get("wallGroup") != null:
+   649						_hit_brick_wall(o["wallGroup"])
+   650					if o.get("boss") != null:
+   651						var gained = (5000 if o["boss"] == 6 else 1500) + stage() * 40
+   652						score += _gain(gained)
+   653						lives = int(min(99, lives + 1))
+   654						_punch(0.08) # hit-stop ÉPAIS sur la mise à mort du boss (Nintendo)
+   655						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   656						_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+   657						gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > o["z"] and g["z"] - o["z"] < C.STAGE_SPAN))
+   658						continue # boss : pas de rebond (il gère son propre mur)
+   659					elif o.get("kind") == "brick":
+   660						combo += 1
+   661						comboTimer = 3.0
+   662						var gained = C.POINTS_BRICK * min(combo, 20)
+   663						score += _gain(gained)
+   664						if o.get("drops") != null:
+   665							powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
+   666						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   667					else:
+   668						var gained = 100
+   669						score += _gain(gained)
+   670						_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+   671					# REBOND AU COUP FATAL : la brique disparaît mais renvoie la balle (pas de traversée).
+   672					if b.vz > 0:
+   673						b.vz = -abs(b.vz)
+   674						b.z = o["z"] - 1
+   675					else:
+   676						b.vz = abs(b.vz)
+   677						b.z = o["z"] + 1
+   678					continue
+   679			if o.get("kind") == "bumper":
+   680				var c2 := Level.obstacle_center(o, time)
+   681				var dx: float = b.x - c2["x"]
+   682				var dy: float = b.y - c2["y"]
+   683				var d: float = sqrt(dx * dx + dy * dy)
+   684				if d == 0.0:
+   685					d = 1.0
+   686				b.vx = (dx / d) * 600.0
+   687				b.vy = (dy / d) * 600.0
+   688				b.vz = (-1.0 if b.vz > 0 else 1.0) * minf(C.MAX_VZ, abs(b.vz) * 1.25 + 220.0)
+   689				b.z += 1 if b.vz > 0 else -1
+   690				score += 50
+   691				_emit("obstacle", o["z"] - playerZ, _sp(b), b.x, b.y)
+   692				continue
+   693			if b.vz > 0:
+   694				b.vz = -_prox_return(abs(b.vz), o["z"])
+   695				b.z = o["z"] - 1
+   696			else:
+   697				b.vz = abs(b.vz)
+   698				b.z = o["z"] + 1
+   699			_emit("electric" if o.get("electric") else "obstacle", o["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(o["z"]))
+   700	
+   701	func _collect_powerups() -> void:
+   702		for p in powerups:
+   703			if p.get("taken"):
+   704				continue
+   705			if playerZ >= p["z"] and paddle.covers(p["x"], p["y"], 30):
+   706				p["taken"] = true
+   707				score += C.POINTS_POWERUP
+   708				_emit("powerup", 0.0, 0.0, p["x"], p["y"], C.POINTS_POWERUP)
+   709				match p["kind"]:
+   710					"life":
+   711						lives = int(min(9, lives + 1))
+   712					"bigger":
+   713						paddle.halfW = minf(PADDLE_MAX_W, paddle.halfW * 1.3)
+   714						paddle.halfH = minf(PADDLE_MAX_H, paddle.halfH * 1.3)
+   715					"smaller":
+   716						paddle.halfW = maxf(PADDLE_MIN, paddle.halfW * 0.75)
+   717						paddle.halfH = maxf(PADDLE_MIN, paddle.halfH * 0.75)
+   718					"glue":
+   719						glue = true
+   720						glueTtl = 5.0
+   721					"slow":
+   722						for b in balls:
+   723							if not b.stuck:
+   724								b.vx *= 0.6
+   725								b.vy *= 0.6
+   726								b.vz *= 0.6
+   727					"multi":
+   728						_spawn_multi()
+   729					"twin":
+   730						twinActive = true
+   731						twinTtl = TWIN_TIME
+   732						twin.x = paddle.x
+   733						twin.y = paddle.y
+   734					"pierce":
+   735						pierceT = 7.0
+   736					"shield":
+   737						shieldOn = true
+   738					"x2":
+   739						scoreMulT = 12.0
+   740					"fast":
+   741						for b in balls:
+   742							if not b.stuck:
+   743								b.vz = clampf(b.vz * 1.4, -C.MAX_VZ, C.MAX_VZ)
+   744						fastT = 4.0
+   745					"fog":
+   746						fogT = 5.0
+   747				lastLoot = p["kind"]
+   748				lootSeq += 1
+   749	
+   750	func _spawn_multi() -> void:
+   751		var src = _find_first(balls, func(b): return not b.stuck)
+   752		if src == null:
+   753			return
+   754		var add: int = int(min(2, MAX_BALLS - balls.size()))
+   755		for k in range(add):
+   756			var nb = Ball.new()
+   757			nb.stuck = false
+   758			nb.x = src.x
+   759			nb.y = src.y
+   760			nb.z = src.z
+   761			nb.prevZ = src.prevZ
+   762			var ang := (k + 1) * 0.6
+   763			nb.vx = src.vx + cos(ang) * 200.0 * (-1.0 if k % 2 else 1.0)
+   764			nb.vy = src.vy + sin(ang) * 200.0
+   765			nb.vz = maxf(C.INITIAL_VZ * 0.6, abs(src.vz) if src.vz != 0.0 else C.INITIAL_VZ)
+   766			balls.append(nb)
+   767	
+   768	func _resolve_ball(b) -> bool:
+   769		if b.stuck or b.z > playerZ:
+   770			return false
+   771		if paddle.covers(b.x, b.y, C.BALL_R):
+   772			_hit_ball(b, paddle, false)
+   773			return false
+   774		if twinActive and twin.covers(b.x, b.y, C.BALL_R):
+   775			_hit_ball(b, twin, true)
+   776			return false
+   777		return true
+   778	
+   779	func _hit_ball(b, pad: Paddle, isTwin: bool) -> void:
+   780		volleys += 1
+   781		combo += 1
+   782		comboTimer = 3.0
+   783		var gained = C.POINTS_VOLLEY * min(combo, 20)
+   784		score += _gain(gained)
+   785		_emit("paddle", 0.0, _sp(b), b.x, b.y, gained)
+   786		if glue and not isTwin:
+   787			glue = false
+   788			b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   789			return
+   790		var offX = b.x - pad.x
+   791		var offY = b.y - pad.y
+   792		# CLUTCH (Nintendo juice) : rattrapage DE JUSTESSE au bord de la raquette → bonus + PERFECT +
+   793		# hit-stop. Récompense le skill (sauvetage in extremis), pas le jeu passif au centre.
+   794		if not isTwin and (abs(offX) > pad.eff_hw() * 0.78 or abs(offY) > pad.eff_hh() * 0.78):
+   795			var bonus := _gain(120)
+   796			score += bonus
+   797			_emit("perfect", 0.0, _sp(b), b.x, b.y, bonus)
+   798			_punch(0.05)
+   799		b.vx = clampf(offX * 6.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   800		b.vy = clampf(offY * 6.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   801		b.vz = minf(C.MAX_VZ, abs(b.vz) * C.SPEED_GAIN)
+   802		b.z = playerZ + 1
+   803		var aiming = abs(offX) > C.BALL_R * 0.5 or abs(offY) > C.BALL_R * 0.5
+   804		var g2 = _find_first(gates, func(g): return not g.get("cleared") and not g.get("bossWall") and g["z"] > playerZ)
+   805		var k := 0.9 if stage() <= 3 else (0.5 if stage() <= 8 else (0.2 if stage() <= 14 else 0.0))
+   806		if aiming and g2 != null and k > 0:
+   807			var dist: float = maxf(1.0, g2["z"] - b.z)
+   808			var needVx: float = ((g2["holeX"] - b.x) / dist) * b.vz
+   809			var needVy: float = ((g2["holeY"] - b.y) / dist) * b.vz
+   810			b.vx = clampf(b.vx * (1.0 - k) + needVx * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   811			b.vy = clampf(b.vy * (1.0 - k) + needVy * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+   812	
+   813	func _lose_life() -> void:
+   814		if shieldOn:
+   815			shieldOn = false
+   816			_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+   817			_serve_ready()
+   818			return
+   819		combo = 0
+   820		_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+   821		if infiniteLives:
+   822			_serve_ready()
+   823			return
+   824		lives -= 1
+   825		if numPlayers == 2:
+   826			_snaps[active] = _capture()
+   827			var other := 1 if active == 0 else 0
+   828			if _snaps[other]["lives"] > 0:
+   829				active = other
+   830				_restore(_snaps[other])
+   831				combo = 0
+   832				comboTimer = 0.0
+   833				_acc = 0.0
+   834				_pendingLaunch = false
+   835				glueHoldT = 0.0
+   836				var b = Ball.new()
+   837				b.reset_on_paddle(paddle.x, paddle.y, playerZ)
+   838				balls = [b]
+   839				status = "ready"
+   840				return
+   841			if lives <= 0:
+   842				status = "gameover"
+   843				_emit("gameover")
+   844			else:
+   845				_serve_ready()
+   846		else:
+   847			if lives <= 0:
+   848				status = "gameover"
+   849				_emit("gameover")
+   850			else:
+   851				_serve_ready()
+
+exec
+/bin/zsh -lc "nl -ba source/godot/core/input_state.gd | sed -n '1,140p'" in /Users/david/Projets/RICOCHEY_PACK
+exec
+/bin/zsh -lc "grep -RIn \"_emit(\\|perfect\\|music\\|title\\|menuStart\\|InputState\\|storage\\|Audio\" source/godot/core source/godot/main.gd source/godot/platform source/godot/render source/godot/tests | sed -n '1,320p'" in /Users/david/Projets/RICOCHEY_PACK
+ succeeded in 0ms:
+     1	## InputState — port de src/core/input.ts. Contrat d'entrée : la sim ne connaît ni souris ni tactile.
+     2	## Les adaptateurs plateforme remplissent cette structure ; le core lit puis remet à false les fronts.
+     3	class_name InputState
+     4	extends RefCounted
+     5	
+     6	var paddleX := 0.0
+     7	var paddleY := 0.0
+     8	var advance := false       # marche avant maintenue
+     9	var advanceFast := false   # marche rapide
+    10	var throttle := 0.0        # variateur analogique : 0=arrêt, 1=normal, ~2=boost
+    11	var launch := false        # front montant : lancer la balle
+    12	var restart := false       # front montant : rejouer
+    13	var muteToggle := false    # front montant : mute
+    14	var pauseToggle := false   # front montant : pause
+    15	var quit := false          # front montant : abandon
+    16	var menuStart := 0         # titre : 0=rien, 1=1 joueur, 2=2 joueurs
+
+ succeeded in 0ms:
+source/godot/core/demo_bot.gd:49:	inp.menuStart = 0
+source/godot/core/input_state.gd:1:## InputState — port de src/core/input.ts. Contrat d'entrée : la sim ne connaît ni souris ni tactile.
+source/godot/core/input_state.gd:3:class_name InputState
+source/godot/core/input_state.gd:16:var menuStart := 0         # titre : 0=rien, 1=1 joueur, 2=2 joueurs
+source/godot/core/game.gd:159:func _emit(type: String, depth := 0.0, speed := 0.0, x := 0.0, y := 0.0, points := 0, mat := 0) -> void:
+source/godot/core/game.gd:309:		status = "title"
+source/godot/core/game.gd:314:			status = "title"
+source/godot/core/game.gd:315:	elif status == "title":
+source/godot/core/game.gd:316:		if input.menuStart > 0:
+source/godot/core/game.gd:317:			start_game(input.menuStart)
+source/godot/core/game.gd:321:				status = "title"
+source/godot/core/game.gd:327:			_emit("launch", 0.0, _launch_speed(), balls[0].x, balls[0].y)
+source/godot/core/game.gd:372:	input.menuStart = 0
+source/godot/core/game.gd:404:				_emit("launch", 0.0, _launch_speed(), b.x, b.y)
+source/godot/core/game.gd:413:			_emit("wallX", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+source/godot/core/game.gd:415:			_emit("wallY", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
+source/godot/core/game.gd:421:			_emit("far", b.z - playerZ, _sp(b), b.x, b.y)
+source/godot/core/game.gd:439:		_emit("levelup", 0.0, 0.0, 0.0, 0.0)
+source/godot/core/game.gd:467:				_emit("break", boss["z"] - playerZ, 0.0, boss["x"], boss["y"], gained)
+source/godot/core/game.gd:486:				_emit("levelup", bwall["z"] - playerZ, 0.0, 0.0, 0.0)
+source/godot/core/game.gd:535:					_emit("electric", o["z"] - playerZ, 0.0, paddle.x, paddle.y)
+source/godot/core/game.gd:536:					_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+source/godot/core/game.gd:576:		_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
+source/godot/core/game.gd:613:			_emit("levelup", g["z"] - playerZ, 0.0, 0.0, 0.0)
+source/godot/core/game.gd:641:			_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+source/godot/core/game.gd:655:					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+source/godot/core/game.gd:656:					_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+source/godot/core/game.gd:666:					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+source/godot/core/game.gd:670:					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
+source/godot/core/game.gd:691:			_emit("obstacle", o["z"] - playerZ, _sp(b), b.x, b.y)
+source/godot/core/game.gd:699:		_emit("electric" if o.get("electric") else "obstacle", o["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(o["z"]))
+source/godot/core/game.gd:708:			_emit("powerup", 0.0, 0.0, p["x"], p["y"], C.POINTS_POWERUP)
+source/godot/core/game.gd:785:	_emit("paddle", 0.0, _sp(b), b.x, b.y, gained)
+source/godot/core/game.gd:797:		_emit("perfect", 0.0, _sp(b), b.x, b.y, bonus)
+source/godot/core/game.gd:816:		_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+source/godot/core/game.gd:820:	_emit("lose", 0.0, 0.0, paddle.x, paddle.y)
+source/godot/core/game.gd:843:			_emit("gameover")
+source/godot/core/game.gd:849:			_emit("gameover")
+source/godot/main.gd:10:const InputState := preload("res://core/input_state.gd")
+source/godot/main.gd:15:const Storage := preload("res://platform/storage.gd")
+source/godot/main.gd:16:const AudioFx := preload("res://platform/audio.gd")
+source/godot/main.gd:22:var inp: InputState
+source/godot/main.gd:23:var audio: AudioFx
+source/godot/main.gd:55:	inp = InputState.new()
+source/godot/main.gd:56:	audio = AudioFx.new()
+source/godot/main.gd:97:		if ev["type"] == "paddle" or ev["type"] == "perfect":
+source/godot/main.gd:502:	elif st == "title":
+source/godot/platform/storage.gd:1:## Storage.gd — couche de PERSISTANCE disque du profil (remplace storage.ts du web).
+source/godot/platform/audio.gd:4:## (AudioStreamWAV) puis joué par un pool d'AudioStreamPlayer en round-robin. On NE clone pas
+source/godot/platform/audio.gd:5:## WebAudio à l'identique (pas de DSP temps-réel / convolver) — on reconstruit la « bille d'acier
+source/godot/platform/audio.gd:10:## Pourquoi AudioStreamWAV (PCM pré-rendu) plutôt qu'AudioStreamGenerator (push_buffer) :
+source/godot/platform/audio.gd:16:##   var fx := AudioFx.new(); add_child(fx)              # le pool se crée dans _ready()
+source/godot/platform/audio.gd:21:class_name AudioFx
+source/godot/platform/audio.gd:41:var _pool: Array[AudioStreamPlayer] = []
+source/godot/platform/audio.gd:48:## Crée le pool d'AudioStreamPlayer à la demande (robuste quel que soit le timing de _ready,
+source/godot/platform/audio.gd:54:		var p := AudioStreamPlayer.new()
+source/godot/platform/audio.gd:255:func _build_stream(buf: PackedFloat32Array, pan: float) -> AudioStreamWAV:
+source/godot/platform/audio.gd:268:	var stream := AudioStreamWAV.new()
+source/godot/platform/audio.gd:269:	stream.format = AudioStreamWAV.FORMAT_16_BITS
+source/godot/render/fx.gd:72:		elif typ == "perfect":
+source/godot/render/fx.gd:142:		elif typ == "perfect":
+source/godot/render/fx.gd:164:		if typ == "perfect":
+source/godot/render/fx.gd:214:		if typ == "perfect":
+source/godot/render/fx.gd:229:		"perfect":
+source/godot/render/fx.gd:239:		if typ == "perfect":
+source/godot/tests/test_storage.gd:1:## Test HEADLESS : platform/storage.gd — persistance disque du profil sous user://.
+source/godot/tests/test_storage.gd:5:## Lancer : Godot --headless --path . --script res://tests/test_storage.gd
+source/godot/tests/test_storage.gd:8:const S := preload("res://platform/storage.gd")
+source/godot/tests/test_storage.gd:12:const TEST_PATH := "user://test_storage_profile.json"
+source/godot/tests/test_game.gd:11:const InputState := preload("res://core/input_state.gd")
+source/godot/tests/test_game.gd:39:	var inp := InputState.new()
+source/godot/tests/test_game.gd:61:	var inp := InputState.new()
+source/godot/tests/test_audio.gd:8:const AudioFx := preload("res://platform/audio.gd")
+source/godot/tests/test_audio.gd:17:	var fx := AudioFx.new()
+source/godot/tests/test_audio.gd:18:	get_root().add_child(fx)   # déclenche _ready() → création du pool d'AudioStreamPlayer
+
+web search: 
+web search: Godot 4.7 AudioStreamWAV iOS export PCM support official docs
+web search: 
+web search: site:docs.godotengine.org/en/stable/classes class_audiostreamwav Godot AudioStreamWAV format mix_rate stereo data
+web search: 
+web search: https://docs.godotengine.org/en/stable/classes/class_audiostreamwav.html
+web search: 
+web search: 'format = FORMAT_16_BITS' in https://docs.godotengine.org/en/stable/classes/class_audiostreamwav.html
+web search: 
+web search: site:docs.godotengine.org/en/stable/tutorials/io/data_paths.html user:// iOS Godot
+web search: 
+web search: https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html
+web search: 
+web search: 'user://' in https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html
+codex
+Lecture seule uniquement, aucun fichier modifié.
+
+**Findings**
+
+1. **MOYENNE** — `source/godot/platform/audio.gd:216`  
+   L’enveloppe attaque à 0, mais la fin ne revient jamais à 0 : à la dernière frame, l’exponentielle vaut encore environ `exp(-5)`. Le stream s’arrête donc sur un échantillon non nul, surtout audible sur `W_SQUARE`, `W_SAW` et bruit.  
+   **Correction :** ajouter une release courte, par exemple multiplier `env` par un fade-out sur les 5-10 dernières ms, ou garantir `buf[-N..] -> 0`.
+
+2. **MOYENNE** — `source/godot/platform/audio.gd:174`, `source/godot/platform/audio.gd:257`, `source/godot/platform/audio.gd:268`  
+   Chaque événement alloue un `PackedFloat32Array`, un `PackedByteArray` et un nouvel `AudioStreamWAV`. Sur mobile/iOS, les rafales de collisions peuvent créer du CPU/Garbage Collector sur le thread principal.  
+   **Correction :** pré-rendre/cacher par `type + matériau + buckets speed/depth/pan`, ou au moins cacher le mono PCM et ne recalculer que gain/pan.
+
+3. **BASSE** — `source/godot/platform/audio.gd:263`  
+   Le code clippe en dur après `MASTER`, sans normalisation ni limiteur global. Les sons unitaires semblent plutôt conservateurs, mais plusieurs `AudioStreamPlayer` simultanés peuvent clipper le bus Master.  
+   **Correction :** scanner le pic avant conversion PCM et appliquer un gain de sécurité, ou ajouter un limiteur/soft-clip sur bus audio.
+
+4. **MOYENNE** — `source/godot/platform/audio.gd:79`  
+   Le debounce est seulement par `type`. Deux impacts légitimes du même type en multiball, mais avec matériau/pan/depth différents, sont supprimés pendant 25 ms.  
+   **Correction :** clé de debounce plus fine (`type + mat + zone/pan`) ou limite par frame/voix au lieu d’ignorer tous les doublons.
+
+5. **BASSE** — `source/godot/platform/audio.gd:103`  
+   `game.gd` émet aussi `perfect`, mais `AudioFx` le laisse tomber silencieusement. Si c’est voulu, il manque un commentaire/test explicite ; sinon le feedback audio clutch est absent.  
+   **Correction :** mapper `perfect` vers un son dédié ou vers une variante de `paddle`.
+
+6. **MOYENNE** — `source/godot/platform/audio.gd:21`  
+   Il n’y a pas de musique dans `AudioFx`, seulement des SFX. La demande “musique à l’écran titre, pas en jeu” n’est donc pas réellement respectée ni configurable : il n’y a aucune musique titre, aucun état `title/playing`, aucun fade.  
+   **Correction :** ajouter une API claire `set_music_mode(status)` ou `set_title_music_enabled()`, appelée depuis `main.gd` sur changement de statut ; jouer uniquement en `title`/éventuellement `intro`, stop/fade en `ready/playing/gameover`.
+
+7. **BASSE** — `source/godot/platform/audio.gd:180`, `source/godot/platform/audio.gd:183`  
+   Thread-safety correcte dans l’usage actuel, car `main.gd` appelle depuis `_process`, mais `AudioFx` manipule des Nodes et `_pool` directement. Si le core passe un jour en worker thread, ce ne sera pas sûr.  
+   **Correction :** garder l’audio strictement main thread, ou faire une file d’événements consommée par `_process`.
+
+8. **HAUTE** — `source/godot/platform/storage.gd:49`  
+   En cas de JSON corrompu/partiel, `load_profile()` retourne un profil par défaut et ignore tout `.tmp` ou backup éventuel. La prochaine sauvegarde peut écraser définitivement la progression avec un profil neuf.  
+   **Correction :** garder un `.bak` validé, charger dans l’ordre `profile -> tmp/new validé -> bak`, puis mettre le fichier corrompu en quarantaine.
+
+9. **MOYENNE** — `source/godot/platform/storage.gd:63`, `source/godot/platform/storage.gd:73`  
+   Le pattern `.tmp + rename` est bon, et Godot documente que `rename()` écrase la destination si possible. Mais “réellement atomique” n’est pas garanti jusqu’au niveau crash/power-loss : `close()` flush le buffer, sans garantie fsync fichier + dossier.  
+   **Correction :** documenter “best effort”, ajouter backup + vérification post-écriture ; si la durabilité iOS devient critique, prévoir un wrapper natif/fsync.
+
+10. **MOYENNE** — `source/godot/platform/storage.gd:50`  
+   Pas de migration de schéma visible. `Progression` force `"v": 1`, mais il n’y a pas de chemin `v1 -> v2`.  
+   **Correction :** introduire `CURRENT_VERSION`, `migrate(raw)` avant `from_dict`, migrations séquentielles testées.
+
+11. **BASSE** — `source/godot/platform/storage.gd:58`, `source/godot/main.gd:106`  
+   `save_profile()` retourne `false`, mais `main.gd` ignore le résultat. Une erreur disque/sandbox passe silencieusement.  
+   **Correction :** journaliser l’échec, garder un flag dirty, réessayer au prochain frame/quit/background.
+
+12. **BASSE** — `source/godot/platform/storage.gd:27`  
+   Données non sensibles actuellement : score, shards, skins, difficulté. Le JSON est modifiable par l’utilisateur, mais sur iOS `user://` est dans le sandbox applicatif.  
+   **Correction :** ne jamais y stocker secret/IAP fiable ; si économie monétisée, ajouter validation serveur ou HMAC avec clé en Keychain.
+
+**TOP 5**
+
+1. Ajouter récupération corruption avec `.bak` validé avant d’écraser une progression.  
+2. Ajouter release fade-out audio pour supprimer les clicks/pops de fin.  
+3. Réduire les allocations audio par cache/prérendu, surtout pour iOS.  
+4. Clarifier/implémenter la musique titre uniquement, configurable et stoppée en jeu.  
+5. Ajouter vraie migration de schéma `Storage/Progression`.
+
+Références Godot vérifiées : `AudioStreamWAV` supporte PCM 16-bit/mix rate/stereo, `DirAccess.rename()` écrase la destination si possible, `FileAccess.close()` flush automatiquement, et `user://` est prévu pour les données persistantes et writable, avec dossier mobile propre à l’app.  
+Sources : https://docs.godotengine.org/en/stable/classes/class_audiostreamwav.html, https://docs.godotengine.org/en/stable/classes/class_diraccess.html, https://docs.godotengine.org/en/stable/classes/class_fileaccess.html, https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html.
+tokens used
+93 564
+Lecture seule uniquement, aucun fichier modifié.
+
+**Findings**
+
+1. **MOYENNE** — `source/godot/platform/audio.gd:216`  
+   L’enveloppe attaque à 0, mais la fin ne revient jamais à 0 : à la dernière frame, l’exponentielle vaut encore environ `exp(-5)`. Le stream s’arrête donc sur un échantillon non nul, surtout audible sur `W_SQUARE`, `W_SAW` et bruit.  
+   **Correction :** ajouter une release courte, par exemple multiplier `env` par un fade-out sur les 5-10 dernières ms, ou garantir `buf[-N..] -> 0`.
+
+2. **MOYENNE** — `source/godot/platform/audio.gd:174`, `source/godot/platform/audio.gd:257`, `source/godot/platform/audio.gd:268`  
+   Chaque événement alloue un `PackedFloat32Array`, un `PackedByteArray` et un nouvel `AudioStreamWAV`. Sur mobile/iOS, les rafales de collisions peuvent créer du CPU/Garbage Collector sur le thread principal.  
+   **Correction :** pré-rendre/cacher par `type + matériau + buckets speed/depth/pan`, ou au moins cacher le mono PCM et ne recalculer que gain/pan.
+
+3. **BASSE** — `source/godot/platform/audio.gd:263`  
+   Le code clippe en dur après `MASTER`, sans normalisation ni limiteur global. Les sons unitaires semblent plutôt conservateurs, mais plusieurs `AudioStreamPlayer` simultanés peuvent clipper le bus Master.  
+   **Correction :** scanner le pic avant conversion PCM et appliquer un gain de sécurité, ou ajouter un limiteur/soft-clip sur bus audio.
+
+4. **MOYENNE** — `source/godot/platform/audio.gd:79`  
+   Le debounce est seulement par `type`. Deux impacts légitimes du même type en multiball, mais avec matériau/pan/depth différents, sont supprimés pendant 25 ms.  
+   **Correction :** clé de debounce plus fine (`type + mat + zone/pan`) ou limite par frame/voix au lieu d’ignorer tous les doublons.
+
+5. **BASSE** — `source/godot/platform/audio.gd:103`  
+   `game.gd` émet aussi `perfect`, mais `AudioFx` le laisse tomber silencieusement. Si c’est voulu, il manque un commentaire/test explicite ; sinon le feedback audio clutch est absent.  
+   **Correction :** mapper `perfect` vers un son dédié ou vers une variante de `paddle`.
+
+6. **MOYENNE** — `source/godot/platform/audio.gd:21`  
+   Il n’y a pas de musique dans `AudioFx`, seulement des SFX. La demande “musique à l’écran titre, pas en jeu” n’est donc pas réellement respectée ni configurable : il n’y a aucune musique titre, aucun état `title/playing`, aucun fade.  
+   **Correction :** ajouter une API claire `set_music_mode(status)` ou `set_title_music_enabled()`, appelée depuis `main.gd` sur changement de statut ; jouer uniquement en `title`/éventuellement `intro`, stop/fade en `ready/playing/gameover`.
+
+7. **BASSE** — `source/godot/platform/audio.gd:180`, `source/godot/platform/audio.gd:183`  
+   Thread-safety correcte dans l’usage actuel, car `main.gd` appelle depuis `_process`, mais `AudioFx` manipule des Nodes et `_pool` directement. Si le core passe un jour en worker thread, ce ne sera pas sûr.  
+   **Correction :** garder l’audio strictement main thread, ou faire une file d’événements consommée par `_process`.
+
+8. **HAUTE** — `source/godot/platform/storage.gd:49`  
+   En cas de JSON corrompu/partiel, `load_profile()` retourne un profil par défaut et ignore tout `.tmp` ou backup éventuel. La prochaine sauvegarde peut écraser définitivement la progression avec un profil neuf.  
+   **Correction :** garder un `.bak` validé, charger dans l’ordre `profile -> tmp/new validé -> bak`, puis mettre le fichier corrompu en quarantaine.
+
+9. **MOYENNE** — `source/godot/platform/storage.gd:63`, `source/godot/platform/storage.gd:73`  
+   Le pattern `.tmp + rename` est bon, et Godot documente que `rename()` écrase la destination si possible. Mais “réellement atomique” n’est pas garanti jusqu’au niveau crash/power-loss : `close()` flush le buffer, sans garantie fsync fichier + dossier.  
+   **Correction :** documenter “best effort”, ajouter backup + vérification post-écriture ; si la durabilité iOS devient critique, prévoir un wrapper natif/fsync.
+
+10. **MOYENNE** — `source/godot/platform/storage.gd:50`  
+   Pas de migration de schéma visible. `Progression` force `"v": 1`, mais il n’y a pas de chemin `v1 -> v2`.  
+   **Correction :** introduire `CURRENT_VERSION`, `migrate(raw)` avant `from_dict`, migrations séquentielles testées.
+
+11. **BASSE** — `source/godot/platform/storage.gd:58`, `source/godot/main.gd:106`  
+   `save_profile()` retourne `false`, mais `main.gd` ignore le résultat. Une erreur disque/sandbox passe silencieusement.  
+   **Correction :** journaliser l’échec, garder un flag dirty, réessayer au prochain frame/quit/background.
+
+12. **BASSE** — `source/godot/platform/storage.gd:27`  
+   Données non sensibles actuellement : score, shards, skins, difficulté. Le JSON est modifiable par l’utilisateur, mais sur iOS `user://` est dans le sandbox applicatif.  
+   **Correction :** ne jamais y stocker secret/IAP fiable ; si économie monétisée, ajouter validation serveur ou HMAC avec clé en Keychain.
+
+**TOP 5**
+
+1. Ajouter récupération corruption avec `.bak` validé avant d’écraser une progression.  
+2. Ajouter release fade-out audio pour supprimer les clicks/pops de fin.  
+3. Réduire les allocations audio par cache/prérendu, surtout pour iOS.  
+4. Clarifier/implémenter la musique titre uniquement, configurable et stoppée en jeu.  
+5. Ajouter vraie migration de schéma `Storage/Progression`.
+
+Références Godot vérifiées : `AudioStreamWAV` supporte PCM 16-bit/mix rate/stereo, `DirAccess.rename()` écrase la destination si possible, `FileAccess.close()` flush automatiquement, et `user://` est prévu pour les données persistantes et writable, avec dossier mobile propre à l’app.  
+Sources : https://docs.godotengine.org/en/stable/classes/class_audiostreamwav.html, https://docs.godotengine.org/en/stable/classes/class_diraccess.html, https://docs.godotengine.org/en/stable/classes/class_fileaccess.html, https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html.

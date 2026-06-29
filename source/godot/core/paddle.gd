@@ -1,9 +1,11 @@
 ## Paddle.gd — port de src/core/paddle.ts. Raquette (carré transparent dans le plan x,y).
-## Sa profondeur est portée par Game.playerZ.
+## Sa profondeur est portée par Game.playerZ. Dimensions du monde INJECTÉES via WorldConfig
+## (découplé des globaux C.HALF_W/H — une run = un world figé, géométrie reproductible).
 class_name Paddle
 extends RefCounted
 
 const C := preload("res://core/constants.gd")
+const WorldConfig := preload("res://core/world_config.gd")
 
 var x := 0.0
 var y := 0.0
@@ -12,11 +14,12 @@ var vy := 0.0
 var halfW := C.PADDLE_W / 2.0
 var halfH := C.PADDLE_H / 2.0
 var levelScale := 1.0  # rétrécissement progressif (taille EFFECTIVE = halfW·levelScale)
+var world: WorldConfig = WorldConfig.portrait()
 
-## Place la raquette depuis une cible normalisée [-1,1]. Portée du centre = ±(HALF-BALL_R).
+## Place la raquette depuis une cible normalisée [-1,1]. Portée du centre = ±(HALF-BALL_R) du world.
 func set_from_normalized(nx: float, ny: float) -> void:
-	var limX := C.HALF_W - C.BALL_R
-	var limY := C.HALF_H - C.BALL_R
+	var limX := world.paddle_lim_x()
+	var limY := world.paddle_lim_y()
 	var ox := x
 	var oy := y
 	x = clampf(nx * limX, -limX, limX)
@@ -24,12 +27,11 @@ func set_from_normalized(nx: float, ny: float) -> void:
 	vx = x - ox   # mouvement de la raquette ce frame → lift/effet au contact
 	vy = y - oy
 
-## Demi-tailles EFFECTIVES = base·levelScale, bornées à la section du tunnel.
+## Demi-tailles EFFECTIVES = base·levelScale, bornées à la section du tunnel du world.
 func eff_hw() -> float:
-	return minf(C.HALF_W, halfW * levelScale * C.PADDLE_W_SCALE)   # échelle largeur = HALF_W/360 (proportions fidèles)
-
+	return minf(world.HALF_W, halfW * levelScale)
 func eff_hh() -> float:
-	return minf(C.HALF_H, halfH * levelScale)
+	return minf(world.HALF_H, halfH * levelScale)
 
 ## La raquette couvre-t-elle le point (bx,by) (+ rayon r) ?
 func covers(bx: float, by: float, r: float) -> bool:

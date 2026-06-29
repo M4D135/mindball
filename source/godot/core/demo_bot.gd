@@ -201,14 +201,14 @@ static func demo_input(g, inp):
 	inp.muteToggle = false
 	inp.advance = true
 
-	var limX := C.HALF_W - C.BALL_R
-	var limY := C.HALF_H - C.BALL_R
+	var limX: float = g.world.paddle_lim_x()
+	var limY: float = g.world.paddle_lim_y()
 	var throttle := 0.5
 	if ball != null:
 		var landX: float = ball.x
 		var landY: float = ball.y
 		if ball.vz < -1:
-			var land := _sim_landing(ball, pZ, float(C.HALF_W), float(C.HALF_H))
+			var land := _sim_landing(ball, pZ, g.world.HALF_W, g.world.HALF_H)
 			landX = land["x"]
 			landY = land["y"]
 		var boss = null
@@ -227,8 +227,8 @@ static func demo_input(g, inp):
 		elif boss != null:
 			tgtX = boss["x"]
 			tgtY = boss["y"]
-		var edgeX := (C.HALF_W - C.BALL_R) * 0.68
-		var edgeY := (C.HALF_H - C.BALL_R) * 0.68
+		var edgeX: float = g.world.paddle_lim_x() * 0.68
+		var edgeY: float = g.world.paddle_lim_y() * 0.68
 		var padX := landX
 		var padY := landY
 		if tgtX != null and tgtY != null:
@@ -262,7 +262,7 @@ static func demo_input(g, inp):
 					tgtY = (loY + hiY) * 0.5
 				# MUR MULTI-CARTES : viser une CELLULE OUVERTE (le placeholder 2x2 ci-dessus n'aide pas)
 				if wall.get("kind") == "multi":
-					var mt = _multi_target(wall, Level.tick_of(g.time + arrival), landX, landY, float(C.HALF_W), float(C.HALF_H))
+					var mt = _multi_target(wall, Level.tick_of(g.time + arrival), landX, landY, g.world.HALF_W, g.world.HALF_H)
 					if mt != null:
 						tgtX = mt["x"]
 						tgtY = mt["y"]
@@ -272,8 +272,8 @@ static func demo_input(g, inp):
 					tgtX = ft["x"]
 					tgtY = ft["y"]
 			# visée tenant compte des REBONDS sur parois (pré-image la plus proche → offset minimal).
-			var wantVx: float = _aim_v(landX, tgtX, dist_w, vz_post, C.HALF_W - C.BALL_R)
-			var wantVy: float = _aim_v(landY, tgtY, dist_w, vz_post, C.HALF_H - C.BALL_R)
+			var wantVx: float = _aim_v(landX, tgtX, dist_w, vz_post, g.world.paddle_lim_x())
+			var wantVy: float = _aim_v(landY, tgtY, dist_w, vz_post, g.world.paddle_lim_y())
 			padX = landX - wantVx / C.PAD_SIDE_MULT
 			padY = landY - wantVy / C.PAD_SIDE_MULT
 		else:

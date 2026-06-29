@@ -12,6 +12,11 @@ source/godot/build-ios/dd/
 source/godot/build-ios/dd-sim/
 source/godot/build-ios/*.xcframework/**/*.dSYM/
 
+# Binaires Godot compilés (gros, régénérés par l'export iOS) — on garde le .pck (source du projet)
+source/godot/build-ios/Ricochey.xcframework/
+source/godot/build-ios/MoltenVK.xcframework/
+source/godot/build-ios/libgodot_camera.*.xcframework/
+
 # Logs de sessions d'analyse (volumineux, non reproductibles)
 .codex_run.log
 .codex_run.log.*

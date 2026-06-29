@@ -14,6 +14,7 @@ const Level := preload("res://core/level.gd")
 const Ball := preload("res://core/ball.gd")
 const Paddle := preload("res://core/paddle.gd")
 const DemoBot := preload("res://core/demo_bot.gd")  # réutilisé par l'IA du paddle ennemi (_fold)
+const WorldConfig := preload("res://core/world_config.gd")
 
 const STUCK_DEATH_S := 9.0   # coince trop longtemps a un mur (balle qui ne franchit jamais) -> perte de vie (anti-boucle, pas de skip)
 const PADDLE_MIN := 45.0
@@ -32,6 +33,9 @@ const FINAL_STAGE := 50  # campagne finie : franchir le stage 50 = VICTOIRE ("Ul
 var balls: Array = []
 var paddle: Paddle = Paddle.new()
 var twin: Paddle = Paddle.new()
+## Dimensions physiques FIGÉES du tunnel pour cette run (découple le cœur des globaux C.HALF_W/H).
+## Fixée à start_game/rebuild_field ; jamais mutée pendant la simulation.
+var world: WorldConfig = WorldConfig.portrait()
 var twinActive := false
 var twinTtl := 0.0
 var status := "intro"
@@ -100,6 +104,13 @@ var _scoreF := 0.0
 func _init() -> void:
 	balls = [Ball.new()]
 	balls[0].reset_on_paddle(0, 0, 0)
+	_assign_world(paddle)
+	_assign_world(twin)
+	_assign_world(enemy)
+
+## Relie un paddle au WorldConfig de cette run (collision/eff_hw/set_from_normalized lisent world).
+func _assign_world(p: Paddle) -> void:
+	p.world = world
 
 func set_seed(text: String) -> void:
 	seedText = text
@@ -190,12 +201,12 @@ func _find_first(arr: Array, pred: Callable) -> Variant:
 func ensure_field() -> void:
 	var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
 	while _genTo * C.STAGE_SPAN < horizon:
-		var c := Level.gen_chunk(_genTo, seedNum, {"HALF_W": C.HALF_W, "HALF_H": C.HALF_H})
+		var c := Level.gen_chunk(_genTo, seedNum, world.dims())
 		gates.append_array(c["gates"])
 		if enableMultiWalls:
 			# Mur multi : ajoute SAUF s'il est colle a un mur de briques / boss (balle piegee ENTRE les
 			# deux plans = COINCE injuste). Dans ce cas on le laisse tomber (le mur multi est optionnel).
-			for mw in Level.gen_multi_gates(_genTo, seedNum, {"HALF_W": C.HALF_W, "HALF_H": C.HALF_H}):
+			for mw in Level.gen_multi_gates(_genTo, seedNum, world.dims()):
 				var tooClose := false
 				for o in c["obstacles"]:
 					if (o.get("kind") == "brick" or o.get("boss") != null) and absf(float(o["z"]) - float(mw["z"])) < 900.0:
@@ -204,7 +215,7 @@ func ensure_field() -> void:
 				if not tooClose:
 					gates.append(mw)
 		if enableEnemyPaddle:
-			enemyMarkers.append_array(Level.gen_enemy_paddles(_genTo, seedNum, {"HALF_W": C.HALF_W, "HALF_H": C.HALF_H}))
+			enemyMarkers.append_array(Level.gen_enemy_paddles(_genTo, seedNum, world.dims()))
 		obstacles.append_array(c["obstacles"])
 		powerups.append_array(c["powerups"])
 		magnets.append_array(c["magnets"])
@@ -453,7 +464,7 @@ func _substep(dt: float, input) -> void:
 				_pendingLaunch = false
 			survivors.append(b)
 			continue
-		var h = b.integrate(dt, float(C.HALF_W), float(C.HALF_H))  # dims INJECTÉES (découplé du global)
+		var h = b.integrate(dt, world.HALF_W, world.HALF_H)  # dims INJECTÉES (découplé du global)
 		_apply_magnets(b, dt)
 		var depth = b.z - playerZ
 		if h["x"]:
@@ -653,13 +664,13 @@ func _update_enemy(dt: float) -> void:
 	var tb = _outgoing_ball_for_enemy()
 	if tb != null:
 		var thit: float = (enemyZ - tb.z) / maxf(1.0, tb.vz)
-		var px: float = DemoBot._fold(tb.x + tb.vx * thit, C.HALF_W - C.BALL_R)
-		var py: float = DemoBot._fold(tb.y + tb.vy * thit, C.HALF_H - C.BALL_R)
+		var px: float = DemoBot._fold(tb.x + tb.vx * thit, world.paddle_lim_x())
+		var py: float = DemoBot._fold(tb.y + tb.vy * thit, world.paddle_lim_y())
 		var slot: int = int(time / C.FIXED_DT) / 24    # erreur déterministe par slots de ticks (pas randf)
 		px += sin(float(enemyId % 1000) * 0.013 + float(slot) * 1.7) * enemyErrorAmp
 		py += cos(float(enemyId % 997) * 0.017 + float(slot) * 1.3) * enemyErrorAmp
-		var limX: float = C.HALF_W - C.BALL_R
-		var limY: float = C.HALF_H - C.BALL_R
+		var limX: float = world.paddle_lim_x()
+		var limY: float = world.paddle_lim_y()
 		enemy.x = move_toward(enemy.x, clampf(px, -limX, limX), enemyMaxSpeed * dt)
 		enemy.y = move_toward(enemy.y, clampf(py, -limY, limY), enemyMaxSpeed * dt)
 	# RENVOI : une balle sortante traverse enemyZ et est couverte → repart vers le joueur (un seul coup)
@@ -708,7 +719,7 @@ func _collide_gates(b) -> void:
 			continue   # mur de briques : ce sont les BRIQUES (obstacles) qui bloquent, pas ce gate marqueur
 		if g.get("kind") == "multi":
 			# MUR MULTI-CARTES : passe si la bille ne heurte aucune plaque FERMÉE au tick courant.
-			if not Level.gate_multi_blocks_ball(g, b.x, b.y, Level.tick_of(time), C.BALL_R, {"HALF_W": C.HALF_W, "HALF_H": C.HALF_H}):
+			if not Level.gate_multi_blocks_ball(g, b.x, b.y, Level.tick_of(time), C.BALL_R, world.dims()):
 				continue
 			if b.vz > 0:
 				b.vz = -_prox_return(abs(b.vz), g["z"])

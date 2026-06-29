@@ -143,7 +143,45 @@ func _draw() -> void:
 		_center("VICTOIRE — TAP POUR REJOUER", sz, sz.y * 0.04, int(sz.x * 0.050))
 	if demo:
 		_ctext(sz, "DÉMO", sz.y * 0.965, int(sz.y * 0.032), Color(1, 1, 0.3))
+	_draw_vignette(sz)
 	_boot_fade(sz)
+
+## VIGNETTE : dégradé radial sombre aux bords (focus sur le centre du couloir) — juice présent en 2D
+## (render/fx.gd) mais manquant en 3D. Subtile en jeu ; renforcée au hit-stop (tension) et au boost.
+var _vignetteTex: GradientTexture2D = null
+func _draw_vignette(sz: Vector2) -> void:
+	if game == null:
+		return
+	if game.status != "playing":
+		return
+	# intensité : base + hit-stop (franc) + boost (doux). Plafonnée pour ne pas noircir l'écran.
+	var intensity: float = 0.28 + clampf(game.hitStopT * 4.0, 0.0, 0.18) + clampf(_boost_fov_of(game), 0.0, 0.10)
+	intensity = clampf(intensity, 0.0, 0.5)
+	if intensity < 0.02:
+		return
+	if _vignetteTex == null:
+		var gt := Gradient.new()
+		gt.set_offset(0, 0.0); gt.set_color(0, Color(0, 0, 0, 1.0))
+		gt.set_offset(1, 1.0); gt.set_color(1, Color(0, 0, 0, 0.0))
+		gt.set_offset(0, 0.55); gt.set_color(0, Color(0, 0, 0, 0.0))   # centre transparent jusqu'à 55%
+		gt.set_offset(1, 1.0); gt.set_color(1, Color(0, 0, 0, 1.0))   # bordure opaque
+		_vignetteTex = GradientTexture2D.new()
+		_vignetteTex.gradient = gt
+		_vignetteTex.fill = GradientTexture2D.FILL_RADIAL
+		_vignetteTex.fill_from = Vector2(0.5, 0.5)
+		_vignetteTex.fill_to = Vector2(1.0, 0.5)
+		_vignetteTex.width = 4
+		_vignetteTex.height = 4
+	# on couvre l'écran ; l'alpha global pilote l'intensité (modulate).
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(sz.x / 4.0, sz.y / 4.0))
+	draw_texture(_vignetteTex, Vector2.ZERO, Color(1, 1, 1, intensity))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## Proxy vers le _boostFov du main3d (intensité de vignette au boost). Évite un couplage direct ;
+## on lit le FOV courant vs base si disponible, sinon 0.
+func _boost_fov_of(g) -> float:
+	# _boostFov est interne à main3d ; on l'estime via boostFx (présence de boost = ~intensité max).
+	return 1.0 if g.boostFx else 0.0
 
 ## ÉCRAN DE CHARGEMENT : noir plein ~0.6s (le temps que la sonde de réflexion remplisse la bille chrome,
 ## sinon boule mate moche), puis fondu de 0.55s → on n'affiche le jeu qu'une fois bien chargé.

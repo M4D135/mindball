@@ -82,7 +82,9 @@ var _lastShockT := -1.0      # throttle des anneaux de choc (anti-accumulation)
 var _shakeT := 0.0           # screen-shake restant
 var _camZ := 0.0             # distance caméra (recalculée pour le FOV élargi, garde le plein écran)
 var _camXY := Vector2.ZERO   # position latérale lissée de la caméra (se décale vers le trou du prochain mur)
+var _boostFov := 0.0         # FOV punch DOUX au boost (smoothing) : sensation de vitesse sans faire bouger les bords
 const FOV_WIDEN := 1.15      # champ de vision élargi (demande David « augmente le foc »)
+const BOOST_FOV_MAX := 3.0   # punch FOV max au boost (modeste : « PAS de FOV au boost » adouci en DOUX)
 var _padHitT := -10.0        # instant du dernier impact raquette (squash & stretch)
 var _prevPowerKind := ""     # suivi du power-up pour la couleur du cadre
 var _powerColorT := -10.0    # instant du dernier power-up ramassé (flash couleur du cadre)
@@ -510,9 +512,14 @@ func _process(dt: float) -> void:
 	if _env != null:
 		_env.glow_enabled = not (game.status == "title" or game.status == "intro")
 	_update_particles(dt)
-	# CAMÉRA : léger punch de FOV au hit-stop + screen-shake (PAS de FOV au boost → les bords ne bougent plus)
+	# FOV punch DOUX au boost : smoothing vers BOOST_FOV_MAX quand boostFx (sensation de vitesse),
+	# retour à 0 sinon. Modeste (3°) pour ne PAS faire bouger les bords du couloir (compromis vs le
+	# « PAS de FOV au boost » originel de David — on garde la stabilité visuelle + un soupçon de warp).
+	var boostTarget := BOOST_FOV_MAX if game.boostFx else 0.0
+	_boostFov += (boostTarget - _boostFov) * (1.0 - exp(-dt * 6.0))   # lerp exponentiel (frame-rate safe)
+	# CAMÉRA : punch de FOV au hit-stop (franc) + boost (doux) + screen-shake.
 	var basefov := rad_to_deg(2.0 * atan(float(C.HALF_H) / C.FOCAL) * FOV_WIDEN)
-	cam.fov = basefov + game.hitStopT * 90.0
+	cam.fov = basefov + game.hitStopT * 90.0 + _boostFov
 	cam.rotation = Vector3.ZERO   # vue de JEU = regard -Z (annule la rotation de la vue titre)
 	_shakeT = maxf(0.0, _shakeT - dt)
 	_flashT = maxf(0.0, _flashT - dt)

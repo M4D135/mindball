@@ -100,6 +100,12 @@ var _fieldTick := 0
 var _snaps: Array = []
 var _acc := 0.0
 var _scoreF := 0.0
+var _ticks := 0   # compteurs de TICKS (déterminisme) : time = _ticks * FIXED_DT (calculé, pas accumulé)
+var _introTicks := 0   # intro en ticks (= introT en secondes / FIXED_DT)
+var _hitStopTicks := 0  # hit-stop en ticks restants (gel exact, indépendant du framerate)
+const INTRO_TICKS := 240   # 2.0 s à FIXED_DT (introT >= 2.0 → _introTicks >= 240)
+const MAX_HITSTOP_TICKS := 10   # ~0.083 s (garde-fou : un hit-stop ne dépasse jamais ~10 ticks)
+const MAX_SUBSTEPS := 8   # anti spiral-of-death : plafond de substeps/frame (au-delà, on droppe le reliquat)
 
 func _init() -> void:
 	balls = [Ball.new()]
@@ -175,9 +181,12 @@ func _sp(b) -> float:
 	return sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
 
 ## HIT-STOP : fige le jeu quelques ms (max 80) après un gros impact → punch « Nintendo ». Le gel
-## suspend TOUT (sim + timer) ; seul hitStopT décompte. Bref par design (sensation, pas une pause).
+## suspend TOUT (sim + timer) ; seul hitStopTicks décompte (en ticks EXACTS, indépendant du framerate).
+## hitStopT reste exposé au rendu (FOV punch) = reconverti depuis _hitStopTicks à chaque tick.
 func _punch(s: float) -> void:
-	hitStopT = minf(0.08, maxf(hitStopT, s))
+	var ticks: int = mini(MAX_HITSTOP_TICKS, int(ceil(s / C.FIXED_DT)))
+	_hitStopTicks = maxi(_hitStopTicks, ticks)
+	hitStopT = float(_hitStopTicks) * C.FIXED_DT
 
 ## RETOUR DE PROXIMITÉ : un rebond sur un mur juste DEVANT le joueur renvoie la balle plus vite
 ## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
@@ -248,6 +257,10 @@ func start_game(n := 1, startZ := 0.0) -> void:
 	numPlayers = int(clampi(n, 1, 2))
 	active = 0
 	time = 0.0
+	_ticks = 0          # temps reproductible : _ticks repart de 0 à chaque run
+	_introTicks = 0
+	_hitStopTicks = 0
+	hitStopT = 0.0
 	_acc = 0.0
 	_snaps = []
 	for p in range(numPlayers):
@@ -295,6 +308,7 @@ func _fresh_run(startZ: float) -> Dictionary:
 		"timeoutCount": 0,
 		"pierceT": 0.0, "shieldOn": false, "scoreMulT": 0.0, "fastT": 0.0, "fogT": 0.0,
 		"time": 0.0, "stageBannerT": 0.0,
+		"ticks": 0, "hitStopTicks": 0,
 		# transients par-run (sinon fuite d'un joueur à l'autre en 2P) — clés alignées capture/restore.
 		"electricCd": 0.0, "blockWallZ": -1.0, "blockT": 0.0, "bossStuckT": 0.0, "brickStuckT": 0.0,
 		"hitStopT": 0.0, "lastLoot": null, "lootSeq": 0,
@@ -312,6 +326,7 @@ func _capture() -> Dictionary:
 		"timeoutCount": timeoutCount,
 		"pierceT": pierceT, "shieldOn": shieldOn, "scoreMulT": scoreMulT, "fastT": fastT, "fogT": fogT,
 		"time": time, "stageBannerT": stageBannerT,
+		"ticks": _ticks, "hitStopTicks": _hitStopTicks,
 		"electricCd": _electricCd, "blockWallZ": _blockWallZ, "blockT": _blockT, "bossStuckT": _bossStuckT, "brickStuckT": _brickStuckT,
 		"hitStopT": hitStopT, "lastLoot": lastLoot, "lootSeq": lootSeq,
 	}
@@ -327,6 +342,7 @@ func _restore(s: Dictionary) -> void:
 	timeoutCount = s["timeoutCount"]
 	pierceT = s["pierceT"]; shieldOn = s["shieldOn"]; scoreMulT = s["scoreMulT"]; fastT = s["fastT"]; fogT = s["fogT"]
 	time = s["time"]; stageBannerT = s["stageBannerT"]
+	_ticks = int(s["ticks"]); _hitStopTicks = int(s["hitStopTicks"])
 	_electricCd = s["electricCd"]; _blockWallZ = s["blockWallZ"]; _blockT = s["blockT"]; _bossStuckT = s["bossStuckT"]; _brickStuckT = s["brickStuckT"]
 	hitStopT = s["hitStopT"]; lastLoot = s["lastLoot"]; lootSeq = s["lootSeq"]
 	enemyActive = false   # paddle ennemi (non snapshoté) : se désactive au switch/restore
@@ -355,6 +371,8 @@ func _serve_ready() -> void:
 	status = "ready"
 
 func step(dt: float, input) -> void:
+	# dt variable : clamp grossier (anti-spiral). Le découpage EXACT se fait par _acc/FIXED_DT ci-dessous,
+	# plafonné à MAX_SUBSTEPS/frame : si l'app lagge, on DROPPE le reliquat plutôt que de spiraliser.
 	if dt > 0.05:
 		dt = 0.05
 	events.clear()
@@ -364,8 +382,10 @@ func step(dt: float, input) -> void:
 		status = "title"
 
 	if status == "intro":
-		introT += dt
-		if introT >= 2.0:
+		# intro en TICKS EXACTS (introT dérive du compteur → indépendant du framerate).
+		_introTicks += 1
+		introT = float(_introTicks) * C.FIXED_DT
+		if _introTicks >= INTRO_TICKS:
 			status = "title"
 	elif status == "title":
 		if input.menuStart > 0:
@@ -387,20 +407,26 @@ func step(dt: float, input) -> void:
 	else:
 		if input.pauseToggle:
 			status = "paused"
-		elif hitStopT > 0:
-			# HIT-STOP (Nintendo) : tout figé (sim + timer) quelques ms après un gros impact → punch.
-			hitStopT = maxf(0.0, hitStopT - dt)
+		elif _hitStopTicks > 0:
+			# HIT-STOP (Nintendo) : tout figé quelques ticks après un gros impact → punch.
+			# Décompte en TICKS (pas en dt) → durée IDENTIQUE quel que soit le framerate.
+			_hitStopTicks = maxi(0, _hitStopTicks - 1)
+			hitStopT = float(_hitStopTicks) * C.FIXED_DT
 			if input.launch:
 				_pendingLaunch = true # ne pas perdre un tap de lancement pendant le gel
 		else:
-			# Timers gameplay (stageTime/TTL/banner) DÉPLACÉS dans _substep → cadencés FIXED_DT,
-			# donc identiques quel que soit le framerate (iOS qui droppe vs desktop).
+			# Simulation au PAS FIXE (accumulateur) : cadencée FIXED_DT → identique quel que soit le
+			# framerate (iOS qui droppe vs desktop). MAX_SUBSTEPS plafonne (anti spiral-of-death).
 			if input.launch:
 				_pendingLaunch = true
 			_acc += dt
-			while _acc >= C.FIXED_DT and status == "playing":
+			var n := 0
+			while _acc >= C.FIXED_DT and status == "playing" and n < MAX_SUBSTEPS:
 				_acc -= C.FIXED_DT
 				_substep(C.FIXED_DT, input)
+				n += 1
+			if n >= MAX_SUBSTEPS:
+				_acc = 0.0   # lag sévère : on abandonne le reliquat (pas de rattrapage qui figerait l'app)
 
 	input.launch = false
 	input.restart = false
@@ -409,7 +435,8 @@ func step(dt: float, input) -> void:
 	input.menuStart = 0
 
 func _substep(dt: float, input) -> void:
-	time += dt
+	_ticks += 1
+	time = float(_ticks) * C.FIXED_DT   # temps CALCULÉ (pas accumulé) → aucune dérive flottante
 	# Timers gameplay AU PAS FIXE (déplacés de step) : indépendants du framerate.
 	if stageBannerT > 0:
 		stageBannerT = maxf(0.0, stageBannerT - dt)

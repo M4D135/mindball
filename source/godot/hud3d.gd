@@ -81,6 +81,29 @@ func _neon(sz: Vector2, text: String, y: float, h: int, core: Color, glow: Color
 			draw_string(_fontB, Vector2(cos(a) * o, y + sin(a) * o), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(glow.r, glow.g, glow.b, 0.13))
 	draw_string(_fontB, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, core)
 
+## Écran d'OVERLAY stylisé (pause/game over/win) : voile sombre + bandeau NÉON + score/stage +
+## sous-titre pulsé « TAP POUR REJOUER ». Cohérent avec l'écran titre (même look néon).
+## `stage_reached` : -1 = pas affiché (pause) ; sinon stage atteint (game over/win).
+func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_reached: int) -> void:
+	# VOILE sombre plein écran (la scène 3D reste visible en transparence derrière).
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.62), true)
+	var t: float = game.time
+	var is_win: bool = title == "ULTIMATE LIGHT"
+	var is_pause: bool = title == "PAUSE"
+	# BANDEAU NÉON centré.
+	_neon(sz, title, sz.y * 0.42, int(sz.x * (0.115 if not is_win else 0.095)), core, glow)
+	# SOUS-TITRE : score + stage atteint (game over/win), ou indication (pause).
+	if not is_pause:
+		var sc := "SCORE %d" % game.score
+		_ctext(sz, sc, sz.y * 0.52, int(sz.x * 0.060), Color(0.9, 0.92, 1.0))
+		if stage_reached > 0:
+			var slabel := "STAGE %d" % stage_reached
+			_ctext(sz, slabel, sz.y * 0.57, int(sz.x * 0.045), Color(0.7, 0.78, 0.92))
+	# Sous-texte PULSÉ (rejouer / reprendre).
+	var pulse := 0.55 + 0.45 * sin(t * 3.5)
+	var sub := "TAP POUR REJOUER" if not is_pause else "TAP POUR REPRENDRE"
+	_ctext(sz, sub, sz.y * 0.66, int(sz.x * 0.058), Color(1, 1, 1, pulse))
+
 ## ÉCRAN TITRE : la SCÈNE 3D live (grosse bille chrome dans le couloir, vue à l'épaule) sert de fond.
 ## On assombrit juste le haut/bas pour poser le logo + le mode. PAS de sous-titre (« THE LIGHT CORRIDOR » = retiré).
 func _draw_title(sz: Vector2) -> void:
@@ -134,13 +157,11 @@ func _draw() -> void:
 	if st == "ready":
 		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))
 	elif st == "paused":
-		_center("PAUSE", sz, 0, int(sz.x * 0.10))
+		_draw_overlay(sz, "PAUSE", Color(0.4, 0.8, 1.0), Color(0.1, 0.5, 1.0), -1)
 	elif st == "gameover":
-		_center("GAME OVER", sz, -sz.y * 0.03, int(sz.x * 0.11))
-		_center("TAP POUR REJOUER", sz, sz.y * 0.04, int(sz.x * 0.07))
+		_draw_overlay(sz, "GAME OVER", Color(1.0, 0.3, 0.4), Color(1.0, 0.05, 0.2), game.stage())
 	elif st == "win":
-		_center("ULTIMATE LIGHT", sz, -sz.y * 0.03, int(sz.x * 0.095))
-		_center("VICTOIRE — TAP POUR REJOUER", sz, sz.y * 0.04, int(sz.x * 0.050))
+		_draw_overlay(sz, "ULTIMATE LIGHT", Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.05), game.stage())
 	if demo:
 		_ctext(sz, "DÉMO", sz.y * 0.965, int(sz.y * 0.032), Color(1, 1, 0.3))
 	_draw_vignette(sz)

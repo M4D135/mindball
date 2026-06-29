@@ -84,8 +84,12 @@ func _gate_hole_passthrough() -> void:
 		g._substep(C.FIXED_DT, InputState.new())
 	if b.vz <= 0.0 and b.z < float(g.gates[0]["z"]):
 		_fail("gate trou : bille rebondie alors qu'elle devait PASSER (vz=%.1f z=%.0f gate=%.0f)" % [b.vz, b.z, float(g.gates[0]["z"])])
+	elif not g.gates[0].get("cleared"):
+		_fail("gate trou : bille passée mais gate non marquée cleared")
+	elif float(g.gates[0]["z"]) - g.playerZ <= 0.0:
+		_fail("gate trou : gate cleared déjà derrière la caméra, impossible de vérifier le maintien rendu")
 	else:
-		print("  ✓ gate trou : la bille franchit l'ouverture (vz=%.1f, z=%.0f)" % [b.vz, b.z])
+		print("  ✓ gate trou : la bille franchit l'ouverture, gate cleared mais conservée devant la caméra (vz=%.1f, z=%.0f)" % [b.vz, b.z])
 
 func _gate_solid_rebound() -> void:
 	# Un gate PLEIN (trou minuscule hors axe) : la bille tirée au centre doit REBONDIR (vz < 0).
@@ -118,11 +122,14 @@ func _pierce_destroys_obstacle() -> void:
 	var walls_before := g.wallsBroken
 	for _i in range(80):
 		g._substep(C.FIXED_DT, InputState.new())
-	# L'obstacle est détruit puis PURGÉ par ensure_field → on lit le COMPTEUR wallsBroken (robuste).
+	# L'obstacle est détruit pour la PHYSIQUE, mais reste dans la liste tant qu'il n'est pas derrière :
+	# le rendu peut donc afficher une carcasse/fissure au lieu de le faire disparaître au loin.
 	if g.wallsBroken <= walls_before:
 		_fail("pierce : obstacle non détruit alors que pierceT>0 (wallsBroken=%d)" % g.wallsBroken)
+	elif g.obstacles.is_empty() or not g.obstacles[0].get("broken"):
+		_fail("pierce : obstacle cassé purgé trop tôt au lieu de rester visible jusqu'au passage caméra")
 	else:
-		print("  ✓ pierce : obstacle détruit en un passage (wallsBroken %d→%d)" % [walls_before, g.wallsBroken])
+		print("  ✓ pierce : obstacle détruit en un passage mais conservé pour le rendu (wallsBroken %d→%d)" % [walls_before, g.wallsBroken])
 
 func _brick_wall_breach() -> void:
 	# Propriété ciblée : une BRIQUE (kind brick, hp=N) perd 1 HP par coup de bille, et CASSE à hp<=0.
@@ -142,11 +149,27 @@ func _brick_wall_breach() -> void:
 	var walls_before := g.wallsBroken
 	for _i in range(4000):
 		g._substep(C.FIXED_DT, InputState.new())
-	# La brique est cassée puis PURGÉE → on lit le compteur wallsBroken (robuste aux purges).
 	if g.wallsBroken <= walls_before:
 		_fail("brick : brique non cassée après 4000 ticks (wallsBroken=%d, hp0=%d)" % [g.wallsBroken, hp0])
 	else:
 		print("  ✓ brick : brique HP=%d détruite (wallsBroken %d→%d)" % [hp0, walls_before, g.wallsBroken])
+
+func _brick_wall_marker_no_cap() -> void:
+	# Le gate brickWall est seulement un marqueur logique derrière les briques. S'il cape le scrolling,
+	# il se comporte comme une porte 2x2 invisible et peut bloquer le joueur au stage 5.
+	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
+	g.status = "playing"
+	g.playerZ = 0.0
+	g.gates = [Level._gate({"z": 300.0, "holeX": 0.0, "holeY": 0.0, "holeW": 2.0, "holeH": 2.0, "opaque": true, "brickWall": 1})]
+	g.obstacles = []; g.magnets = []; g.powerups = []
+	var inp := InputState.new()
+	inp.throttle = 1.0
+	for _i in range(100):
+		g._substep(C.FIXED_DT, inp)
+	if g.playerZ <= 300.0:
+		_fail("brickWall marker : cap invisible détecté (playerZ=%.1f, gate=300)" % g.playerZ)
+	else:
+		print("  ✓ brickWall marker : ne cape pas le scrolling (playerZ=%.0f > gate=300)" % g.playerZ)
 
 func _gate_iris_opens() -> void:
 	# gate iris : son ouverture VARIE dans le temps (gate_gap doit montrer hw/hh changeants).
@@ -212,6 +235,7 @@ func _initialize() -> void:
 	_gate_solid_rebound()
 	_pierce_destroys_obstacle()
 	_brick_wall_breach()
+	_brick_wall_marker_no_cap()
 	_gate_iris_opens()
 	print("C) Bornes hash_seed / stagecode :")
 	_hash_seed_bounds()

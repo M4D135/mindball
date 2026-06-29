@@ -64,7 +64,6 @@ var hitStopT := 0.0 # HIT-STOP (Nintendo) : gel d'image restant après un gros i
 var infiniteLives := false
 var enableMultiWalls := false  # backlog: murs MULTI-CARTES (gén. via RNG dérivé → golden intact)
 var enableEnemyPaddle := false # backlog: PADDLE ENNEMI (raquette adverse temporaire)
-var aimAssistEnabled := true   # aide à la visée (humain) : visée vers le trou mobile. Désactivée par le bot/démo (joue « honnête »).
 var endless := false           # false = campagne finie (→ "win" au stage FINAL_STAGE) ; true = arcade infini
 var enemyMarkers: Array = []   # marqueurs générés (RNG dérivé), comme le champ
 var enemy: Paddle = Paddle.new()
@@ -118,6 +117,26 @@ func _init() -> void:
 ## Relie un paddle au WorldConfig de cette run (collision/eff_hw/set_from_normalized lisent world).
 func _assign_world(p: Paddle) -> void:
 	p.world = world
+
+## Ajuste les dimensions physiques d'une run quand le rendu choisit un tunnel plus étroit/large.
+## Les tests headless gardent le monde portrait canonique ; le runtime 3D iPhone l'appelle avant start_game.
+func set_world_size(half_w: float, half_h: float) -> void:
+	world = WorldConfig.new(half_w, half_h)
+	_assign_world(paddle)
+	_assign_world(twin)
+	_assign_world(enemy)
+	var bhw := _base_paddle_hw()
+	var bhh := _base_paddle_hh()
+	paddle.halfW = bhw; paddle.halfH = bhh
+	twin.halfW = bhw; twin.halfH = bhh
+
+func _base_paddle_hw() -> float:
+	var sx := clampf(world.HALF_W / float(C.HALF_W_PORTRAIT), 0.55, 1.0)
+	return clampf(DEF_HW * sx, PADDLE_MIN, minf(PADDLE_MAX_W, world.HALF_W * 0.72))
+
+func _base_paddle_hh() -> float:
+	var sy := clampf(world.HALF_H / float(C.HALF_H_PORTRAIT), 0.55, 1.0)
+	return clampf(DEF_HH * sy, PADDLE_MIN, minf(PADDLE_MAX_H, world.HALF_H * 0.65))
 
 func set_seed(text: String) -> void:
 	seedText = text
@@ -189,14 +208,37 @@ func _punch(s: float) -> void:
 	_hitStopTicks = maxi(_hitStopTicks, ticks)
 	hitStopT = float(_hitStopTicks) * C.FIXED_DT
 
+## Plafond de vitesse de balle piloté par le stage : la balle accélère avec les niveaux, pas juste parce
+## qu'elle rebondit souvent. Le plafond global reste une sécurité technique/collision.
+func _ball_speed_cap(stage_num := -1) -> float:
+	var s := stage() if stage_num <= 0 else stage_num
+	var cap: float
+	if s <= 3:
+		cap = 1400.0 + float(s - 1) * 80.0
+	elif s <= 8:
+		cap = 1620.0 + float(s - 3) * 95.0
+	elif s <= 20:
+		cap = 2100.0 + float(s - 8) * 55.0
+	else:
+		cap = 2760.0 + float(s - 20) * 25.0
+	var spdMode := 0.90 if difficulty == 0 else (1.08 if difficulty == 2 else 1.0)
+	return clampf(cap * spdMode, C.INITIAL_VZ * 0.75, C.MAX_VZ)
+
+func _cap_ball_speed(vz: float) -> float:
+	var sgn := signf(vz)
+	if sgn == 0.0:
+		return 0.0
+	return sgn * minf(absf(vz), _ball_speed_cap())
+
 ## RETOUR DE PROXIMITÉ : un rebond sur un mur juste DEVANT le joueur renvoie la balle plus vite
-## (fidélité Light Corridor). Boost ∝ proximité, plafonné à MAX_VZ. Port de proxReturn.
+## (fidélité Light Corridor), mais seulement jusqu'au plafond du stage courant.
 func _prox_return(speed: float, wallZ: float) -> float:
+	var cap := _ball_speed_cap()
 	var ahead := wallZ - playerZ
 	if ahead <= 0:
-		return minf(C.MAX_VZ, speed)
+		return minf(cap, speed)
 	var prox := maxf(0.0, 1.0 - ahead / C.PROX_REACT)
-	return minf(C.MAX_VZ, speed * (1.0 + C.PROX_RETURN * prox))
+	return minf(cap, speed * (1.0 + C.PROX_RETURN * prox))
 
 func _emit(type: String, depth := 0.0, speed := 0.0, x := 0.0, y := 0.0, points := 0, mat := 0) -> void:
 	events.append({"type": type, "depth": depth, "speed": speed, "x": x, "y": y, "points": points, "mat": mat})
@@ -235,7 +277,7 @@ func ensure_field() -> void:
 		gates = gates.filter(func(g): return g["z"] >= back)
 	_fieldTick += 1
 	if _fieldTick % 20 == 0:
-		obstacles = obstacles.filter(func(o): return o["z"] >= back and not o.get("broken"))
+		obstacles = obstacles.filter(func(o): return o["z"] >= back)
 		powerups = powerups.filter(func(p): return p["z"] >= back and not p.get("taken"))
 		magnets = magnets.filter(func(m): return m["z"] + m["zr"] >= back)
 		enemyMarkers = enemyMarkers.filter(func(m): return m["z"] >= back)
@@ -301,8 +343,8 @@ func _fresh_run(startZ: float) -> Dictionary:
 		"lives": C.START_LIVES, "score": 0, "scoreF": 0.0, "playerZ": startZ,
 		"stageTime": C.stage_time_budget(floori(startZ / C.STAGE_SPAN) + 1),
 		"balls": [b], "glue": false, "glueTtl": 0.0, "volleys": 0, "wallsBroken": 0, "combo": 0, "comboTimer": 0.0,
-		"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": DEF_HW, "twinHH": DEF_HH,
-		"paddleHW": DEF_HW, "paddleHH": DEF_HH,
+		"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": _base_paddle_hw(), "twinHH": _base_paddle_hh(),
+		"paddleHW": _base_paddle_hw(), "paddleHH": _base_paddle_hh(),
 		"gates": [], "obstacles": [], "powerups": [], "magnets": [],
 		"enemyMarkers": [], "fieldTick": 0,
 		"genTo": int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN))),
@@ -368,8 +410,8 @@ func _launch_speed() -> float:
 	else:
 		base = minf(1900.0, 1500.0 + (s - 8) * 20.0)
 	var spdMode := 0.8 if difficulty == 0 else (1.2 if difficulty == 2 else 1.0)
-	# borné à MAX_VZ : l'event "launch" et la vitesse réelle de la balle restent cohérents (no-op aux stages normaux).
-	return minf(C.MAX_VZ, base * spdMode * (1.0 + 0.01 * floori(s / 10.0)))
+	# borné par le stage : la difficulté monte avec les niveaux, pas avec une série de rebonds.
+	return minf(_ball_speed_cap(s), base * spdMode * (1.0 + 0.01 * floori(s / 10.0)))
 
 ## Repose la balle SUR la raquette (statut "ready") — PAS de relance auto.
 func _serve_ready() -> void:
@@ -512,7 +554,7 @@ func _substep(dt: float, input) -> void:
 		_collide_obstacles(b)
 		if b.vz > 0 and b.z - playerZ > C.DRAW_DISTANCE:
 			b.z = playerZ + C.DRAW_DISTANCE
-			b.vz = -abs(b.vz)
+			b.vz = _cap_ball_speed(-abs(b.vz))
 			_emit("far", b.z - playerZ, _sp(b), b.x, b.y)
 		if _resolve_ball(b):
 			continue
@@ -572,12 +614,12 @@ func _advance_forward(dt: float, throttle: float) -> void:
 			_bossStuckT = 0.0
 	else:
 		_bossStuckT = 0.0
-	# MUR DE BRIQUES : plus de cap séparé ni de faux-clear. Le gate marqueur brickWall passe désormais par le
-	# cap NORMAL (ci-dessous) : bloque au plan des briques, se CLEAR quand la balle a percé un trou et l'a
-	# TRAVERSÉ, avec le filet anti-blocage honnête (coincé > STUCK_DEATH_S → perte de vie). Briques = seule barrière.
-	# Marque DÉFINITIVEMENT « franchi » tout mur qu'une balle a traversé (anti-yoyo).
+	# MUR DE BRIQUES : le gate brickWall est un MARQUEUR logique, pas un vrai mur rendu/collision.
+	# Les briques portent seules le blocage ; le marqueur se clear quand une balle a franchi le plan.
+	# Les gates normales/multi ne sont clearées que dans _collide_gates, au moment exact où la balle passe
+	# dans l'ouverture. Ici on ne garde que le marqueur brickWall, dont les briques portent la collision.
 	for w in gates:
-		if w.get("cleared") or w.get("bossWall"):   # brickWall: se clear quand la balle a TRAVERSÉ (percé)
+		if w.get("cleared") or w.get("bossWall") or w.get("brickWall") == null:
 			continue
 		for b in balls:
 			if not b.stuck and b.z >= w["z"]:
@@ -585,13 +627,13 @@ func _advance_forward(dt: float, throttle: float) -> void:
 				break
 	var wallZ := INF
 	for w in gates:
-		if w.get("cleared") or w.get("bossWall") or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
+		if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
 			continue
 		if w["z"] < wallZ:
 			wallZ = w["z"]
-	# ANTI-TRICHE (David) : le couloir ne DÉPASSE PAS un obstacle non cassé tant qu'AUCUNE balle n'a atteint
-	# son côté LOIN (= ne l'a franchi). La balle rebondit dessus → reste côté proche → le couloir attend.
-	# Dès qu'une balle passe (contourne/casse), le cap se lève. Filet STUCK_DEATH_S si jamais franchi.
+	# ANTI-TRICHE (David) : le couloir ne DÉPASSE PAS un obstacle non cassé tant qu'une balle active est
+	# encore côté proche DANS son empreinte. En multi-balles, une balle passée ne doit pas traîner les autres
+	# à travers le plein. Filet STUCK_DEATH_S si ça reste bloqué.
 	var obZ := INF
 	for o in obstacles:
 		if o.get("broken") or o.get("boss") != null:
@@ -601,12 +643,15 @@ func _advance_forward(dt: float, throttle: float) -> void:
 			continue
 		if not Level.obstacle_active(o, time):
 			continue
-		var passed := false
+		var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
+		var blocks_ball := false
 		for b in balls:
-			if not b.stuck and b.z > oz3 + C.BALL_R:
-				passed = true
+			if b.stuck or b.z > oz3 + C.BALL_R:
+				continue
+			if absf(b.x - float(c["x"])) <= float(o["w"]) / 2.0 + C.BALL_R and absf(b.y - float(c["y"])) <= float(o["h"]) / 2.0 + C.BALL_R:
+				blocks_ball = true
 				break
-		if not passed:
+		if blocks_ball:
 			obZ = oz3
 	if obZ < wallZ:
 		wallZ = obZ
@@ -706,8 +751,8 @@ func _update_enemy(dt: float) -> void:
 		var slot: int = int(time / C.FIXED_DT) / 24    # erreur déterministe par slots de ticks (pas randf)
 		px += sin(float(enemyId % 1000) * 0.013 + float(slot) * 1.7) * enemyErrorAmp
 		py += cos(float(enemyId % 997) * 0.017 + float(slot) * 1.3) * enemyErrorAmp
-		var limX: float = world.paddle_lim_x()
-		var limY: float = world.paddle_lim_y()
+		var limX: float = maxf(0.0, world.HALF_W - enemy.eff_hw())
+		var limY: float = maxf(0.0, world.HALF_H - enemy.eff_hh())
 		enemy.x = move_toward(enemy.x, clampf(px, -limX, limX), enemyMaxSpeed * dt)
 		enemy.y = move_toward(enemy.y, clampf(py, -limY, limY), enemyMaxSpeed * dt)
 	# RENVOI : une balle sortante traverse enemyZ et est couverte → repart vers le joueur (un seul coup)
@@ -715,7 +760,7 @@ func _update_enemy(dt: float) -> void:
 		if b.stuck or b.vz <= 0:
 			continue
 		if b.prevZ < enemyZ and b.z >= enemyZ and enemy.covers(b.x, b.y, C.BALL_R):
-			var speed: float = minf(C.MAX_VZ, maxf(abs(b.vz) * 1.05, C.INITIAL_VZ))
+			var speed: float = minf(_ball_speed_cap(), maxf(abs(b.vz) * 1.05, C.INITIAL_VZ))
 			var travel: float = maxf(0.2, (enemyZ - playerZ) / speed)
 			var es: int = int(time / C.FIXED_DT)
 			var tx: float = paddle.x + sin(float(enemyId) * 0.011 + float(es) * 0.07) * paddle.eff_hw() * 0.6
@@ -747,35 +792,45 @@ func _outgoing_ball_for_enemy():
 
 func _collide_gates(b) -> void:
 	for g in gates:
+		if g.get("cleared"):
+			continue
 		if abs(g["z"] - b.z) > COLLIDE_BROAD and abs(g["z"] - b.prevZ) > COLLIDE_BROAD:
 			continue
-		var crossing = (b.prevZ < g["z"] and b.z >= g["z"]) or (b.prevZ > g["z"] and b.z <= g["z"])
-		if not crossing:
+		var st := _swept_t(b.prevZ, b.z, float(g["z"]))
+		if st < 0.0:
 			continue
+		var fwd: bool = b.vz > 0.0   # direction avant rebond → cleared seulement si la bille AVANCE
+		# Position XY interpolée au franchissement (swept) → fini le tunneling latéral au bord du trou.
+		var hx: float = b.x + (b.x - b._prevX) * st
+		var hy: float = b.y + (b.y - b._prevY) * st
 		if g.get("brickWall") != null:
 			continue   # mur de briques : ce sont les BRIQUES (obstacles) qui bloquent, pas ce gate marqueur
 		if g.get("kind") == "multi":
 			# MUR MULTI-CARTES : passe si la bille ne heurte aucune plaque FERMÉE au tick courant.
-			if not Level.gate_multi_blocks_ball(g, b.x, b.y, Level.tick_of(time), C.BALL_R, world.dims()):
+			if not Level.gate_multi_blocks_ball(g, hx, hy, Level.tick_of(time), C.BALL_R, world.dims()):
+				if fwd:
+					g["cleared"] = true
 				continue
-			if b.vz > 0:
+			if fwd:
 				b.vz = -_prox_return(abs(b.vz), g["z"])
 				b.z = g["z"] - 1
 			else:
-				b.vz = abs(b.vz)
+				b.vz = _cap_ball_speed(abs(b.vz))
 				b.z = g["z"] + 1
 			g["flashAt"] = time
 			_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
 			continue
 		var gap := Level.gate_gap(g, time)
-		var through = abs(b.x - gap["x"]) <= gap["hw"] - C.BALL_R and abs(b.y - gap["y"]) <= gap["hh"] - C.BALL_R
+		var through = abs(hx - gap["x"]) <= gap["hw"] - C.BALL_R and abs(hy - gap["y"]) <= gap["hh"] - C.BALL_R
 		if through:
+			if fwd:
+				g["cleared"] = true
 			continue
-		if b.vz > 0:
+		if fwd:
 			b.vz = -_prox_return(abs(b.vz), g["z"])
 			b.z = g["z"] - 1
 		else:
-			b.vz = abs(b.vz)
+			b.vz = _cap_ball_speed(abs(b.vz))
 			b.z = g["z"] + 1
 		g["flashAt"] = time
 		_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
@@ -815,20 +870,42 @@ func _hit_brick_wall(group) -> void:
 		g["brokenCount"] = (g["brokenCount"] if g.get("brokenCount") != null else 0) + 1
 		return
 
+## Hit SWEPT : la bille traverse-t-elle le plan z=planeZ sur ce tick, et à quelle fraction ?
+## Retourne la fraction t∈[0,1] du segment [prevZ→z] où le plan est atteint, ou -1 si pas de franchissement.
+## Gère AUSSI le cas dégénéré où la bille est déjà PILE sur le plan (t=0) → pas de tunneling résiduel.
+static func _swept_t(prevZ: float, z: float, planeZ: float) -> float:
+	if prevZ < planeZ and z >= planeZ:
+		var dz := z - prevZ
+		return 0.0 if dz <= 0.0 else (planeZ - prevZ) / dz
+	if prevZ > planeZ and z <= planeZ:
+		var dz2 := prevZ - z
+		return 0.0 if dz2 <= 0.0 else (prevZ - planeZ) / dz2
+	# bille déjà à l'intérieur (obstacle apparu/déplacé sur elle, ou tick nul) → collision immédiate
+	if absf(z - planeZ) < 1.0:
+		return 0.0
+	return -1.0
+
 func _collide_obstacles(b) -> void:
 	for o in obstacles:
 		if o.get("broken"):
 			continue
 		if abs(o["z"] - b.z) > COLLIDE_BROAD and abs(o["z"] - b.prevZ) > COLLIDE_BROAD:
 			continue
-		var crossing = (b.prevZ < o["z"] and b.z >= o["z"]) or (b.prevZ > o["z"] and b.z <= o["z"])
-		if not crossing:
+		var st := _swept_t(b.prevZ, b.z, float(o["z"]))
+		if st < 0.0:
 			continue
+		var fwd: bool = b.vz > 0.0   # direction de franchissement (avant rebond) → sens du repositionnement
 		if not Level.obstacle_active(o, time):
 			continue
+		# Position XY de la bille AU MOMENT du franchissement (interpolation) → fini le tunneling
+		# quand la bille est rapide en latéral (elle était testée en fin de tick, à la mauvaise abscisse).
 		var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
-		if not (abs(b.x - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(b.y - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
-			continue
+		var hitX: float = b.x + (b.x - b._prevX) * st   # _prevX = position XY au tick précédent (cf Ball)
+		var hitY: float = b.y + (b.y - b._prevY) * st
+		if not (abs(hitX - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(hitY - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
+			# repli : teste aussi la position courante (balle lente / déjà au contact)
+			if not (abs(b.x - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(b.y - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
+				continue
 		if pierceT > 0 and o.get("boss") == null:
 			o["broken"] = true
 			wallsBroken += 1
@@ -871,11 +948,11 @@ func _collide_obstacles(b) -> void:
 					score += _gain(gained)
 					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
 				# REBOND AU COUP FATAL : la brique disparaît mais renvoie la balle (pas de traversée).
-				if b.vz > 0:
-					b.vz = -abs(b.vz)
+				if fwd:
+					b.vz = _cap_ball_speed(-abs(b.vz))
 					b.z = o["z"] - 1
 				else:
-					b.vz = abs(b.vz)
+					b.vz = _cap_ball_speed(abs(b.vz))
 					b.z = o["z"] + 1
 				continue
 		if o.get("kind") == "bumper":
@@ -887,16 +964,16 @@ func _collide_obstacles(b) -> void:
 				d = 1.0
 			b.vx = (dx / d) * 600.0
 			b.vy = (dy / d) * 600.0
-			b.vz = (-1.0 if b.vz > 0 else 1.0) * minf(C.MAX_VZ, abs(b.vz) * 1.25 + 220.0)
-			b.z = (o["z"] + 1.0) if b.vz > 0 else (o["z"] - 1.0)   # REPOSITIONNE avant/après l'obstacle (sinon la balle oscille À TRAVERS le bumper = la « traversée » signalée)
+			b.vz = _cap_ball_speed((-1.0 if fwd else 1.0) * (abs(b.vz) * 1.25 + 220.0))
+			b.z = (o["z"] - 1.0) if fwd else (o["z"] + 1.0)   # REPOSITIONNE côté origine du franchissement (anti double-rebond gate↔obstacle)
 			score += 50
 			_emit("obstacle", o["z"] - playerZ, _sp(b), b.x, b.y)
 			continue
-		if b.vz > 0:
+		if fwd:
 			b.vz = -_prox_return(abs(b.vz), o["z"])
 			b.z = o["z"] - 1
 		else:
-			b.vz = abs(b.vz)
+			b.vz = _cap_ball_speed(abs(b.vz))
 			b.z = o["z"] + 1
 		_emit("electric" if o.get("electric") else "obstacle", o["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(o["z"]))
 
@@ -943,7 +1020,7 @@ func _collect_powerups() -> void:
 				"fast":
 					for b in balls:
 						if not b.stuck:
-							b.vz = clampf(b.vz * 1.4, -C.MAX_VZ, C.MAX_VZ)
+							b.vz = _cap_ball_speed(b.vz * 1.4)
 					fastT = 4.0
 				"fog":
 					fogT = 5.0
@@ -965,7 +1042,7 @@ func _spawn_multi() -> void:
 		var ang := (k + 1) * 0.6
 		nb.vx = clampf(src.vx + cos(ang) * 200.0 * (-1.0 if k % 2 else 1.0), -C.MAX_SIDE_V, C.MAX_SIDE_V)
 		nb.vy = clampf(src.vy + sin(ang) * 200.0, -C.MAX_SIDE_V, C.MAX_SIDE_V)
-		nb.vz = minf(C.MAX_VZ, maxf(C.INITIAL_VZ * 0.6, abs(src.vz) if src.vz != 0.0 else C.INITIAL_VZ))
+		nb.vz = minf(_ball_speed_cap(), maxf(C.INITIAL_VZ * 0.6, abs(src.vz) if src.vz != 0.0 else C.INITIAL_VZ))
 		balls.append(nb)
 
 func _resolve_ball(b) -> bool:
@@ -1011,25 +1088,10 @@ func _hit_ball(b, pad: Paddle, isTwin: bool) -> void:
 	else:
 		b.spin = 0.0
 		b.spin_y = 0.0
-	b.vz = minf(C.MAX_VZ, abs(b.vz) * C.SPEED_GAIN)
+	b.vz = minf(_ball_speed_cap(), abs(b.vz) * C.SPEED_GAIN)
 	b.z = playerZ + 1
-	var aiming = abs(offX) > C.BALL_R * 0.5 or abs(offY) > C.BALL_R * 0.5
-	# AIDE À LA VISÉE : exclut les murs spéciaux (boss, mur de briques forçant) qui n'ont pas un trou
-	# visable, et VISE la position EFFECTIVE du trou via gate_gap (mobile : iris/slide/grow) au moment
-	# où la bille l'atteindra — cohérent avec _collide_gates qui teste gate_gap. Avant : visait le centre
-	# statique (holeX/holeY bruts) → l'aide tirait sur l'ancienne ouverture des portes animées.
-	var g2 = _find_first(gates, func(g): return not g.get("cleared") and not g.get("bossWall") and g.get("brickWall") == null and g["z"] > playerZ)
-	var k := 0.9 if stage() <= 3 else (0.5 if stage() <= 8 else (0.2 if stage() <= 14 else 0.0))
-	if not isTwin and aimAssistEnabled and aiming and g2 != null and k > 0:
-		var dist: float = maxf(1.0, g2["z"] - b.z)
-		var arrival: float = dist / maxf(1.0, abs(b.vz))   # instant où la bille atteint le mur
-		var gp := Level.gate_gap(g2, time + arrival)        # position du trou à cet instant (mobile)
-		var needVx: float = ((gp["x"] - b.x) / dist) * b.vz
-		var needVy: float = ((gp["y"] - b.y) / dist) * b.vz
-		b.vx = clampf(b.vx * (1.0 - k) + needVx * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
-		b.vy = clampf(b.vy * (1.0 - k) + needVy * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 	# CHANFREIN 45° au BORD de la raquette : taper avec le bord DÉVIE FORT la balle (jusqu'à ~45°,
-	# proportionnel à la vitesse) → permet de DÉGAGER la balle d'un blocage (prioritaire sur l'aide à
+	# proportionnel à la vitesse) → permet de DÉGAGER la balle d'un blocage + faire des effets.
 	# la visée) et de faire des effets. Au-delà de 72 % du bord, ça rampe jusqu'à un renvoi à ~45°.
 	var ex: float = offX / maxf(pad.eff_hw(), 1.0)
 	var ey: float = offY / maxf(pad.eff_hh(), 1.0)
@@ -1042,7 +1104,7 @@ func _hit_ball(b, pad: Paddle, isTwin: bool) -> void:
 		b.vy = clampf(b.vy + kcy, -maxf(C.MAX_SIDE_V, vzm), maxf(C.MAX_SIDE_V, vzm))
 	# ANTI-BLOCAGE : à vitesse MAX et balle quasi tout droit (volley sur place) → coup de côté
 	# déterministe → la balle PART dans un sens au lieu de rester coincée au centre.
-	if not isTwin and b.vz >= C.MAX_VZ * 0.985 and absf(b.vx) < 140.0 and absf(b.vy) < 140.0:
+	if not isTwin and b.vz >= _ball_speed_cap() * 0.985 and absf(b.vx) < 140.0 and absf(b.vy) < 140.0:
 		b.vx += (1.0 if volleys % 2 == 0 else -1.0) * 320.0
 
 func _lose_life() -> void:

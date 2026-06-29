@@ -105,18 +105,26 @@ func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_r
 	_ctext(sz, sub, sz.y * 0.66, int(sz.x * 0.058), Color(1, 1, 1, pulse))
 
 ## ÉCRAN TITRE : la SCÈNE 3D live (grosse bille chrome dans le couloir, vue à l'épaule) sert de fond.
-## On assombrit juste le haut/bas pour poser le logo + le mode. PAS de sous-titre (« THE LIGHT CORRIDOR » = retiré).
+## Logo propre, respiration centrale, mode lisible en bas. La scène 3D reste le vrai fond.
 func _draw_title(sz: Vector2) -> void:
 	var t: float = game.time
-	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.30)), Color(0, 0, 0, 0.5), true)        # voile haut (logo)
-	draw_rect(Rect2(Vector2(0, sz.y * 0.84), Vector2(sz.x, sz.y * 0.16)), Color(0, 0, 0, 0.5), true)  # voile bas (mode)
-	_neon(sz, "RICOCHEY", sz.y * 0.15, int(sz.x * 0.165), Color(1.0, 0.45, 0.85), Color(1.0, 0.1, 0.6))
-	var pulse := 0.55 + 0.45 * sin(t * 3.0)
-	_ctext(sz, "TAP POUR JOUER", sz.y * 0.245, int(sz.x * 0.072), Color(1, 1, 1, pulse))
-	_ctext(sz, ("◂ ENDLESS ▸" if game.endless else "◂ CAMPAGNE 50 ▸"), sz.y * 0.91, int(sz.x * 0.050), Color(0.9, 0.92, 1.0))
-	_ctext(sz, VERSION, sz.y * 0.965, int(sz.x * 0.032), Color(0.62, 0.72, 0.88, 0.65))   # version en bas
+	var accent := _theme()
+	var glow := Color(accent.r * 2.2, accent.g * 2.3, accent.b * 2.6)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.32)), Color(0.0, 0.0, 0.02, 0.62), true)
+	draw_rect(Rect2(Vector2(0, sz.y * 0.80), Vector2(sz.x, sz.y * 0.20)), Color(0.0, 0.0, 0.02, 0.66), true)
+	draw_line(Vector2(sz.x * 0.12, sz.y * 0.086), Vector2(sz.x * 0.88, sz.y * 0.086), Color(glow.r, glow.g, glow.b, 0.32), 2.0)
+	draw_line(Vector2(sz.x * 0.22, sz.y * 0.225), Vector2(sz.x * 0.78, sz.y * 0.225), Color(glow.r, glow.g, glow.b, 0.22), 2.0)
+	var logo_h := int(clampf(sz.x * 0.145, 54.0, sz.y * 0.090))
+	_neon(sz, "RICOCHEY", sz.y * 0.165, logo_h, Color(0.95, 0.98, 1.0), glow)
+	var pulse := 0.62 + 0.38 * sin(t * 3.0)
+	var cta_h := int(clampf(sz.x * 0.052, 22.0, sz.y * 0.038))
+	_ctext(sz, "TOUCHE POUR JOUER", sz.y * 0.275, cta_h, Color(1, 1, 1, pulse))
+	var mode := "ENDLESS" if game.endless else "CAMPAGNE 50"
+	_ctext(sz, mode, sz.y * 0.895, int(clampf(sz.x * 0.050, 22.0, sz.y * 0.042)), Color(0.92, 0.95, 1.0))
+	draw_line(Vector2(sz.x * 0.27, sz.y * 0.918), Vector2(sz.x * 0.73, sz.y * 0.918), Color(glow.r, glow.g, glow.b, 0.26), 2.0)
+	_ctext(sz, VERSION, sz.y * 0.965, int(clampf(sz.x * 0.030, 12.0, sz.y * 0.024)), Color(0.62, 0.72, 0.88, 0.65))   # version en bas
 	if demo:
-		_ctext(sz, "DÉMO", sz.y * 0.06, int(sz.x * 0.040), Color(1, 1, 0.3))
+		_ctext(sz, "DÉMO", sz.y * 0.055, int(clampf(sz.x * 0.036, 14.0, sz.y * 0.028)), Color(1, 1, 0.3))
 
 func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:
 	draw_string(_font, Vector2(0, sz.y / 2.0 + dy), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(1, 1, 1))

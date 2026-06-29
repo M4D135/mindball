@@ -55,6 +55,7 @@ var _ballMat: StandardMaterial3D # matériau de la bille (look modifié selon le
 var _ballMeshNormal: Mesh        # sphère lisse chrome (défaut)
 var _ballMeshDisco: Mesh         # sphère basse-réso = FACETTES (boule disco)
 var _ballcam := false            # mode gros-plan d'inspection de la bille (--ballcam)
+var _forceBoostShot := false     # debug/capture : maintient le FOV boost pendant --shot
 var _stageVP: SubViewport        # rend « STAGE N » en TEXTURE (pas d'overlay texte qui clignote)
 var _stageLbl: Label
 var _stageMesh: MeshInstance3D   # quad portant la texture, sur UN SEUL mur par stage (intégré)
@@ -84,7 +85,8 @@ var _camZ := 0.0             # distance caméra (recalculée pour le FOV élargi
 var _camXY := Vector2.ZERO   # position latérale lissée de la caméra (se décale vers le trou du prochain mur)
 var _boostFov := 0.0         # FOV punch DOUX au boost (smoothing) : sensation de vitesse sans faire bouger les bords
 const FOV_WIDEN := 1.15      # champ de vision élargi (demande David « augmente le foc »)
-const BOOST_FOV_MAX := 3.0   # punch FOV max au boost (modeste : « PAS de FOV au boost » adouci en DOUX)
+const BOOST_FOV_DEG := 120.0 # boost lisible : FOV total vise au moins 120° sans révéler les bords noirs
+const OBSTACLE_NEAR_KEEP_Z := 420.0 # garde les obstacles visibles jusqu'à passer vraiment devant la caméra
 var _padHitT := -10.0        # instant du dernier impact raquette (squash & stretch)
 var _prevPowerKind := ""     # suivi du power-up pour la couleur du cadre
 var _powerColorT := -10.0    # instant du dernier power-up ramassé (flash couleur du cadre)
@@ -100,6 +102,7 @@ func _ready() -> void:
 		C.HALF_W = clampi(int(round(float(C.HALF_H) * aspect)), 200, 360)
 	C.PADDLE_W_SCALE = float(C.HALF_W) / 360.0   # raquette ~37% de la largeur du couloir (comme l'original)
 	game = Game.new()
+	game.set_world_size(float(C.HALF_W), float(C.HALF_H))   # physique alignée sur le tunnel réellement affiché
 	game.set_seed("RICOCHEY")
 	game.enableMultiWalls = true
 	game.enableEnemyPaddle = true
@@ -124,6 +127,8 @@ func _ready() -> void:
 	var _uargs := OS.get_cmdline_user_args()
 	if "--ballcam" in _uargs:
 		_ballcam = true
+	if "--boost-shot" in _uargs:
+		_forceBoostShot = true
 	var startStage := 1
 	for a in _uargs:
 		if a.begins_with("--stage="):
@@ -134,9 +139,13 @@ func _ready() -> void:
 	for a in _uargs:
 		if a.begins_with("--shotz="):
 			_startZ = a.substr(8).to_float()   # placement DIRECT en z (pour capturer un mur précis)
-	if ("--demo" in _uargs or "--shot" in _uargs) and not ("--title" in _uargs):   # attract/capture
+	var forceTitleShot := "--title" in _uargs or "--title-screen" in _uargs
+	if ("--demo" in _uargs or "--shot" in _uargs) and not forceTitleShot:   # attract/capture
 		game.start_game(1, _startZ)
 		demo = true
+	elif forceTitleShot:
+		game.status = "title"
+		demo = false
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
@@ -424,7 +433,7 @@ func _update_stage_banner() -> void:
 	if st != _markerStage:
 		var nz: float = INF
 		for g in game.gates:
-			if g.get("bossWall"):
+			if g.get("bossWall") or g.get("cleared"):
 				continue
 			var gz: float = g["z"]
 			if gz > game.playerZ + 30.0 and gz < nz:
@@ -433,7 +442,12 @@ func _update_stage_banner() -> void:
 			_markerStage = st
 			_markerZ = nz
 	var zr: float = _markerZ - game.playerZ
-	if game.status == "playing" and _markerStage == st and zr > 8.0 and zr < DRAW * 0.95:
+	var marker_alive := false
+	for g in game.gates:
+		if absf(float(g["z"]) - _markerZ) < 1.0:
+			marker_alive = not g.get("cleared") and not g.get("bossWall")
+			break
+	if game.status == "playing" and marker_alive and _markerStage == st and zr > 8.0 and zr < DRAW * 0.95:
 		_stageMesh.visible = true
 		var want := "STAGE %d" % st
 		if _stageLbl.text != want:
@@ -501,6 +515,8 @@ func _process(dt: float) -> void:
 		inp.restart = true   # TAP = rejouer (pas de touche R sur iPhone)
 		inp.launch = false
 	game.step(dt, inp)
+	if _forceBoostShot:
+		game.boostFx = true
 	audio.set_material(_decor_mat(_decor()))   # SFX PAR AMBIANCE : timbre des rebonds selon le décor
 	for ev in game.events:
 		audio.play_event(ev)
@@ -512,21 +528,22 @@ func _process(dt: float) -> void:
 	if _env != null:
 		_env.glow_enabled = not (game.status == "title" or game.status == "intro")
 	_update_particles(dt)
-	# FOV punch DOUX au boost : smoothing vers BOOST_FOV_MAX quand boostFx (sensation de vitesse),
-	# retour à 0 sinon. Modeste (3°) pour ne PAS faire bouger les bords du couloir (compromis vs le
-	# « PAS de FOV au boost » originel de David — on garde la stabilité visuelle + un soupçon de warp).
-	var boostTarget := BOOST_FOV_MAX if game.boostFx else 0.0
+	# Boost : FOV total >= 120°. On rapproche la caméra à chaque frame pour garder le tunnel plein cadre,
+	# donc pas de bords noirs malgré le grand angle.
+	var basefov := rad_to_deg(2.0 * atan(float(C.HALF_H) / C.FOCAL) * FOV_WIDEN)
+	var boostTarget := maxf(BOOST_FOV_DEG - basefov, 0.0) if game.boostFx else 0.0
 	_boostFov += (boostTarget - _boostFov) * (1.0 - exp(-dt * 6.0))   # lerp exponentiel (frame-rate safe)
 	# CAMÉRA : punch de FOV au hit-stop (franc) + boost (doux) + screen-shake.
-	var basefov := rad_to_deg(2.0 * atan(float(C.HALF_H) / C.FOCAL) * FOV_WIDEN)
-	cam.fov = basefov + game.hitStopT * 90.0 + _boostFov
+	var activeFov := clampf(basefov + game.hitStopT * 90.0 + _boostFov, 45.0, 128.0)
+	cam.fov = activeFov
+	var camZNow := (float(C.HALF_H) * S) / tan(deg_to_rad(activeFov) * 0.5)
 	cam.rotation = Vector3.ZERO   # vue de JEU = regard -Z (annule la rotation de la vue titre)
 	_shakeT = maxf(0.0, _shakeT - dt)
 	_flashT = maxf(0.0, _flashT - dt)
 	if _shakeT > 0.0:
-		cam.position = Vector3(randf_range(-1.0, 1.0) * _shakeT * 0.25, randf_range(-1.0, 1.0) * _shakeT * 0.25, _camZ)
+		cam.position = Vector3(randf_range(-1.0, 1.0) * _shakeT * 0.25, randf_range(-1.0, 1.0) * _shakeT * 0.25, camZNow)
 	else:
-		cam.position = Vector3(0, 0, _camZ)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
+		cam.position = Vector3(0, 0, camZNow)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
 	_hud.demo = demo
 	# FOND : FIXE sur le titre (figé) ; void coloré qui cycle en jeu.
 	if _env != null:
@@ -557,8 +574,13 @@ func _process(dt: float) -> void:
 			_refProbe.global_position = _ball.global_position
 
 func _theme() -> Color:
-	var blok: int = (maxi(1, game.stage()) - 1) / 4
-	return Color.from_hsv(fmod(float(blok) * 0.137 + 0.58, 1.0), 0.62, 0.95)
+	var d := _decor()
+	var h: float
+	if d.get("rainbow"):
+		h = fmod(float(d.get("baseHue", d.get("hue", 0.58))) + game.time * float(d.get("hueSpeed", 0.0)), 1.0)
+	else:
+		h = float(d.get("hue", d.get("baseHue", 0.58)))
+	return Color.from_hsv(h, float(d.get("sat", 0.62)), 0.95)
 func _theme_v3() -> Vector3:
 	var c := _theme()
 	return Vector3(c.r, c.g, c.b)
@@ -794,17 +816,6 @@ func _build_world() -> void:
 
 	# (ancien carré d'ombre retiré — ombre RONDE douce gérée par _draw_shadows/_collect_blob)
 
-	# ÉCLAIRS en TEMPÊTE (storm) : zigzag lumineux HDR qui zèbre le tunnel, par à-coups
-	if d.get("floor") == "grid" and fmod(game.time * 1.3, 1.0) < 0.12:
-		var lx := sin(game.time * 7.0) * 0.5 * hw
-		var prevp := _p3(lx, -hh, 0.0)
-		for li in range(8):
-			var lz := DRAW * float(li + 1) / 8.0
-			var nx := lx + sin(float(li) * 2.3 + game.time * 20.0) * hw * 0.30
-			var np := _p3(nx, -hh, lz)
-			_seg(prevp, np, Color(3.2, 3.4, 4.0, 0.95))
-			prevp = np
-
 	# anneaux + arêtes NÉON (HDR → halotent), couleur du THÈME courant
 	var nn: Color = d["neon"]
 	var z := RING_SPACING - fmod(pZ, RING_SPACING)
@@ -823,18 +834,18 @@ func _build_world() -> void:
 		var gzr: float = w["z"] - pZ
 		if gzr < -40.0 or gzr > DRAW:
 			continue
+		# cleared = validé pour l'avancement, pas supprimé du décor : le mur reste fixe/visible
+		# jusqu'à ce que la caméra l'ait réellement dépassé.
 		_gate3d(w, maxf(gzr, 0.0), theme)
 
 	for o in game.obstacles:
-		if o.get("broken"):
-			continue
 		var ozr: float = o["z"] - pZ
-		if ozr < 0.0 or ozr > DRAW:
+		if ozr < -OBSTACLE_NEAR_KEEP_Z or ozr > DRAW:
 			continue
-		if not Level.obstacle_active(o, game.time):
-			continue
+		var obstacle_broken: bool = o.get("broken")
+		var obstacle_active := Level.obstacle_active(o, game.time)
 		var ctr := {"x": game.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, game.time)
-		_obstacle3d(o, ctr, ozr, d)
+		_obstacle3d(o, ctr, ozr, d, obstacle_active, obstacle_broken)
 
 	for pw in game.powerups:
 		if pw.get("taken"):
@@ -856,23 +867,23 @@ func _build_world() -> void:
 		if ezr > 0.0 and ezr < DRAW:
 			_frame(game.enemy.x, game.enemy.y, game.enemy.eff_hw(), game.enemy.eff_hh(), ezr, Color(3.2, 0.6, 0.4, 0.95))   # ennemi NÉON rouge
 
-	# ACCÉLÉRATION : traînées lumineuses qui FILENT le long des 4 PAROIS vers la caméra (centre
+	# ACCÉLÉRATION : traînées lumineuses qui FILENT sur les côtés/sol vers la caméra (centre
 	# DÉGAGÉ, on voit le couloir) → vraie sensation de vitesse 3D. + coup de FOV (cf _process).
 	if game.boostFx:
-		for bi in range(48):
+		for bi in range(36):
 			var sd := float(bi) * 0.61803398
-			var side := bi % 4                                   # 0=gauche 1=droite 2=plafond 3=sol
+			var side := bi % 3                                   # 0=gauche 1=droite 2=sol ; plafond retiré
 			var along := fmod(sd * 7.13, 1.0) * 2.0 - 1.0        # position le long de la paroi (-1..1)
 			var zc := DRAW * (1.0 - fmod(sd + game.time * 2.6, 1.0))   # défile vers la caméra
-			var ln := DRAW * (0.10 + 0.10 * fmod(sd * 3.7, 1.0))  # longueur de la traînée
+			var ln := DRAW * (0.07 + 0.07 * fmod(sd * 3.7, 1.0))  # longueur de la traînée
 			var ax := 0.0; var ay := 0.0; var bx := 0.0; var by := 0.0
 			match side:
 				0: ax = -hw; ay = along * hh; bx = -hw; by = along * hh
 				1: ax = hw; ay = along * hh; bx = hw; by = along * hh
-				2: ax = along * hw; ay = -hh; bx = along * hw; by = -hh
 				_: ax = along * hw; ay = hh; bx = along * hw; by = hh
 			var fade := clampf(1.0 - zc / DRAW, 0.0, 1.0)        # plus vif en se rapprochant
-			var c := Color(1.5, 2.0, 3.2, 0.3 + 0.7 * fade)      # blanc-bleu HDR
+			var bc: Color = d["neon"]
+			var c := Color(bc.r * 0.55, bc.g * 0.55, bc.b * 0.55, 0.12 + 0.32 * fade)
 			_seg(_p3(ax, ay, zc), _p3(bx, by, zc + ln), c)
 
 	# POUSSIÈRE DE PROFONDEUR (starfield/parallax) : fins traits qui DÉFILENT dans le volume → profondeur 3D
@@ -992,16 +1003,21 @@ func _build_world() -> void:
 			if tza > 0.0 and tzb > 0.0 and tza < DRAW:
 				_seg(_p3(_trail[ti].x, _trail[ti].y, tza), _p3(_trail[ti + 1].x, _trail[ti + 1].y, tzb), Color(tcol.r * 2.2 * f, tcol.g * 2.2 * f, tcol.b * 2.2 * f, f))
 
-	# PARTICULES (quads HDR qui s'estompent → glow)
+	# PARTICULES : étincelles filaires, pas de quads carrés qui pixelisent au rebond.
 	for p in _particles:
 		var pzr: float = p["p"].z - pZ
 		if pzr > 5.0 and pzr < DRAW:
 			var pf: float = clampf(p["life"] / 0.6, 0.0, 1.0)
-			var ps := 7.0
 			var pc: Color = p["col"]
 			var px: float = p["p"].x
 			var py: float = p["p"].y
-			_fq(_p3(px - ps, py - ps, pzr), _p3(px + ps, py - ps, pzr), _p3(px + ps, py + ps, pzr), _p3(px - ps, py + ps, pzr), Color(pc.r * 2.6 * pf, pc.g * 2.6 * pf, pc.b * 2.6 * pf))
+			var vel: Vector3 = p["v"]
+			var trail := vel.normalized() * clampf(vel.length() * 0.035, 10.0, 34.0)
+			var hot := Color(pc.r * 2.8, pc.g * 2.8, pc.b * 2.8, 0.72 * pf)
+			var dim := Color(pc.r * 1.4, pc.g * 1.4, pc.b * 1.4, 0.0)
+			_seg(_p3(px, py, pzr), _p3(px - trail.x, py - trail.y, pzr - trail.z), hot)
+			var s := 2.5 + 4.5 * pf
+			_fxtri(_p3(px - s, py, pzr), _p3(px + s, py, pzr), _p3(px, py - s * 0.55, pzr), hot, hot, dim)
 
 	# émission : seulement si non vide (sinon ImmediateMesh.surface_end() erreur)
 	var imf := ImmediateMesh.new()
@@ -1155,7 +1171,8 @@ func _walls_segmented(pZ: float, HW: float, HH: float, d: Dictionary) -> void:
 		_rim_light_segs(za, zb, HW, HH, d)
 		_ao_corners(za, zb, HW, HH)
 	# cap du fond
-	_fq(_p3(-HW, -HH, DRAW), _p3(HW, -HH, DRAW), _p3(HW, HH, DRAW), _p3(-HW, HH, DRAW), Color.from_hsv(fmod(float(d.get("baseHue", d.get("hue", 0.6))) + t * 0.05, 1.0), 0.6, 0.16))
+	var farHue := fmod((float(d.get("baseHue", d.get("hue", 0.6))) if d.get("rainbow") else float(d.get("hue", d.get("baseHue", 0.6)))) + t * float(d.get("hueSpeed", 0.0)), 1.0)
+	_fq(_p3(-HW, -HH, DRAW), _p3(HW, -HH, DRAW), _p3(HW, HH, DRAW), _p3(-HW, HH, DRAW), Color.from_hsv(farHue, sat * 0.75, 0.16 * valMul))
 	# (cadre proche néon retiré : « cadre blanc » moche autour de l'écran, signalé par David)
 
 ## Sol d'un segment, STYLE selon le thème (damier disco / glace scintillante / lave glowante / etc.).
@@ -1192,7 +1209,7 @@ func _cam_target() -> Vector2:
 	var best = null
 	var bz := INF
 	for w in game.gates:
-		if w.get("bossWall"):
+		if w.get("bossWall") or w.get("brickWall") != null:
 			continue
 		var gz: float = w["z"] - game.playerZ
 		if gz <= -30.0 or gz > 750.0:
@@ -1250,7 +1267,7 @@ func _gate3d(w: Dictionary, zr: float, theme: Color) -> void:
 		var e := 7.0
 		_loop([_p3(hl - e, ht - e, zr), _p3(hr + e, ht - e, zr), _p3(hr + e, hb + e, zr), _p3(hl - e, hb + e, zr)], Color(nf.r, nf.g, nf.b, 0.30 * fade))
 
-func _obstacle3d(o: Dictionary, ctr: Dictionary, zr: float, d: Dictionary) -> void:
+func _obstacle3d(o: Dictionary, ctr: Dictionary, zr: float, d: Dictionary, active := true, broken := false) -> void:
 	var fade := _fade(zr)
 	var w := float(o["w"]) / 2.0
 	var h := float(o["h"]) / 2.0
@@ -1258,21 +1275,38 @@ func _obstacle3d(o: Dictionary, ctr: Dictionary, zr: float, d: Dictionary) -> vo
 	# teinte du décor courant → obstacles cohérents avec l'ambiance
 	var dh: float = fmod((float(d["baseHue"]) if d.get("rainbow") else float(d["hue"])) + game.time * float(d.get("hueSpeed", 0.0)) + 1.0, 1.0)
 	var nn: Color = d["neon"]
-	var col: Color
-	if o.get("boss") != null:
-		col = Color(3.0, 0.4, 0.5)                          # boss = rouge néon HDR (danger iconique)
-	elif o.get("electric"):
-		col = Color(nn.r, nn.g, nn.b)                       # barrière électrique = néon (danger)
-	elif o.get("kind") == "guillotine":
-		col = Color(0.7, 0.72, 0.78, 1.0)                   # lame métal (danger)
-	elif o.get("kind") == "brick":
-		# brique cassable : COULEUR UNIE (teinte du thème). L'effet « fragilité » vient des FISSURES (plus bas).
-		col = Color.from_hsv(dh, float(d.get("sat", 0.8)), float(d.get("valK", 0.5)) * 1.1)
-	else:
-		# bloc / bumper = MÊME COULEUR QUE LES MURS (même teinte/sat/luminosité du thème).
-		col = Color.from_hsv(dh, float(d.get("sat", 0.8)), float(d.get("valK", 0.5)) * 1.15)
+	var sat: float = float(d.get("sat", 0.8))
+	var val: float = clampf(float(d.get("valK", 0.5)) * 1.18 + 0.08, 0.0, 1.0)
+	var col := Color.from_hsv(dh, sat, val)   # obstacles = même teinte que les murs, sans couleur étrangère
 	var f := Color(col.r * (0.4 + 0.6 * fade), col.g * (0.4 + 0.6 * fade), col.b * (0.4 + 0.6 * fade))
 	var p0 := _p3(cx - w, cy - h, zr); var p1 := _p3(cx + w, cy - h, zr); var p2 := _p3(cx + w, cy + h, zr); var p3 := _p3(cx - w, cy + h, zr)
+	if broken:
+		var core := Color(f.r * 0.62, f.g * 0.62, f.b * 0.62)
+		var hot := Color(minf(col.r * 2.4, 3.0), minf(col.g * 2.4, 3.0), minf(col.b * 2.4, 3.0), 0.85 * fade + 0.25)
+		var gap := 0.12
+		_fq(_p3(cx - w, cy - h, zr), _p3(cx - w * gap, cy - h, zr), _p3(cx - w * 0.18, cy - h * gap, zr), _p3(cx - w, cy - h * 0.18, zr), core)
+		_fq(_p3(cx + w * gap, cy - h, zr), _p3(cx + w, cy - h, zr), _p3(cx + w, cy - h * 0.18, zr), _p3(cx + w * 0.18, cy - h * gap, zr), core)
+		_fq(_p3(cx - w, cy + h * 0.18, zr), _p3(cx - w * 0.18, cy + h * gap, zr), _p3(cx - w * gap, cy + h, zr), _p3(cx - w, cy + h, zr), core)
+		_fq(_p3(cx + w * 0.18, cy + h * gap, zr), _p3(cx + w, cy + h * 0.18, zr), _p3(cx + w, cy + h, zr), _p3(cx + w * gap, cy + h, zr), core)
+		_loop([p0, p1, p2, p3], hot)
+		var seed := absf(float(o["x"])) * 0.017 + absf(float(o["y"])) * 0.013 + float(o["z"]) * 0.0009
+		var c0 := _p3(cx + sin(seed * 5.0) * w * 0.18, cy + cos(seed * 6.0) * h * 0.18, zr)
+		for i in range(7):
+			var a := seed * 3.0 + float(i) * 0.897
+			var rx := cx + cos(a) * w * (0.35 + 0.55 * fmod(seed + float(i) * 0.31, 1.0))
+			var ry := cy + sin(a) * h * (0.35 + 0.55 * fmod(seed + float(i) * 0.47, 1.0))
+			_seg(c0, _p3(rx, ry, zr), hot)
+		_seg(_p3(cx - w * 0.8, cy - h * 0.8, zr), _p3(cx + w * 0.8, cy + h * 0.8, zr), hot)
+		_seg(_p3(cx + w * 0.8, cy - h * 0.8, zr), _p3(cx - w * 0.8, cy + h * 0.8, zr), hot)
+		return
+	if not active:
+		var ghost_fill := Color(f.r * 0.34, f.g * 0.34, f.b * 0.34)
+		var ghost := Color(col.r * 1.6, col.g * 1.6, col.b * 1.6, 0.35 * fade + 0.12)
+		_fq(p0, p1, p2, p3, ghost_fill)
+		_loop([p0, p1, p2, p3], ghost)
+		var ins0 := 0.78
+		_loop([_p3(cx - w * ins0, cy - h * ins0, zr), _p3(cx + w * ins0, cy - h * ins0, zr), _p3(cx + w * ins0, cy + h * ins0, zr), _p3(cx - w * ins0, cy + h * ins0, zr)], ghost)
+		return
 	if o.get("kind") == "brick":
 		# COULEUR UNIE + EFFET FRAGILITÉ : remplissage uni puis fines FISSURES sombres en étoile (motif
 		# déterministe par brique → pas de scintillement) qui disent « cassable ». Contour sombre discret.
@@ -1287,19 +1321,14 @@ func _obstacle3d(o: Dictionary, ctr: Dictionary, zr: float, d: Dictionary) -> vo
 			_seg(_p3(fxp, fyp, zr), _p3(cx + cos(ea) * w * el, cy + sin(ea) * h * el, zr), dk)
 		_loop([p0, p1, p2, p3], Color(0, 0, 0, 0.3 * fade + 0.12))
 	else:
-		# BLOC SOLIDE : doit se LIRE comme une barrière PLEINE nettement distincte du mur. Sinon le
-		# contournement légitime de la balle paraît « traverser le mur » (plainte David, confirmée magenta).
-		# Teinte COMPLÉMENTAIRE saturée OPAQUE + arête noire (sépare du mur) + néon + barreaux = solide net.
-		var bh := fmod(dh + 0.5, 1.0)
-		var bcol := Color.from_hsv(bh, 0.8, 0.95)
-		var bf := Color(bcol.r * (0.62 + 0.38 * fade), bcol.g * (0.62 + 0.38 * fade), bcol.b * (0.62 + 0.38 * fade))
-		_fq(p0, p1, p2, p3, bf)
+		# BLOC SOLIDE : même couleur que les murs, séparé par valeur/contour et non par une autre teinte.
+		_fq(p0, p1, p2, p3, f)
 		_loop([p0, p1, p2, p3], Color(0, 0, 0, 0.5 * fade + 0.25))   # arête NOIRE : sépare du mur
 		var ins := 0.85
-		var ec := Color(minf(bcol.r * 2.2, 3.0), minf(bcol.g * 2.2, 3.0), minf(bcol.b * 2.2, 3.0), 0.92 * fade + 0.3)
+		var ec := Color(minf(col.r * 2.2, 3.0), minf(col.g * 2.2, 3.0), minf(col.b * 2.2, 3.0), 0.92 * fade + 0.3)
 		_loop([_p3(cx - w * ins, cy - h * ins, zr), _p3(cx + w * ins, cy - h * ins, zr), _p3(cx + w * ins, cy + h * ins, zr), _p3(cx - w * ins, cy + h * ins, zr)], ec)   # arête NÉON vive (panneau plein)
 	if o.get("boss") != null:
-		_seg(p0, p2, Color(1, 1, 1, 0.6)); _seg(p1, p3, Color(1, 1, 1, 0.6))
+		_seg(p0, p2, Color(nn.r, nn.g, nn.b, 0.45)); _seg(p1, p3, Color(nn.r, nn.g, nn.b, 0.45))
 
 func _powerup3d(pw: Dictionary, zr: float) -> void:
 	var col := _powerup_color(pw.get("kind"))
@@ -1343,7 +1372,7 @@ func _powerup_color(kind) -> Color:
 		"fog": return Color(0.6, 0.5, 0.6)
 	return Color(0.5, 1.0, 0.6)
 
-## Couleur HDR du cadre raquette : RAINBOW animé fun par défaut ; couleur du POWER-UP ramassé
+## Couleur HDR du cadre raquette : même teinte que le niveau par défaut ; couleur du POWER-UP ramassé
 ## pendant ~5 s (pulsée) après collecte.
 func _paddle_color() -> Color:
 	var t: float = game.time
@@ -1353,7 +1382,8 @@ func _paddle_color() -> Color:
 	if game.lastPowerKind != "" and t - _powerColorT < 5.0:
 		var pulse := 0.65 + 0.5 * sin(t * 12.0)
 		return _powerup_color(game.lastPowerKind) * (2.8 * pulse)   # ×2.8 → HDR (glow), pulsé
-	return Color.from_hsv(fmod(t * 0.18, 1.0), 0.85, 1.0) * 1.55    # rainbow animé (couleur VISIBLE + léger glow)
+	var pc := _theme()
+	return Color(pc.r * 1.75, pc.g * 1.75, pc.b * 1.75)             # raquette lisible, sans couleur étrangère au niveau
 
 ## ÉCRAN TITRE : vue À L'ÉPAULE d'une grosse bille chrome DANS le couloir. Caméra derrière + au-dessus,
 ## regard par-dessus la bille vers le fond → perspective 3e personne. La bille reflète le couloir néon.
@@ -1429,8 +1459,8 @@ func _update_paddle3d() -> void:
 		sqy = 1.0 - 0.13 * osc
 	hw *= sqx
 	hh *= sqy
-	var x := game.paddle.x
-	var y := game.paddle.y
+	var x := clampf(game.paddle.x, -maxf(0.0, float(C.HALF_W) - hw), maxf(0.0, float(C.HALF_W) - hw))
+	var y := clampf(game.paddle.y, -maxf(0.0, float(C.HALF_H) - hh), maxf(0.0, float(C.HALF_H) - hh))
 	var t := 7.0   # trait FIN façon original (l'épais faisait moche sur écran étroit)
 	var col := _paddle_color()
 	var im := ImmediateMesh.new()
@@ -1477,13 +1507,15 @@ func _update_ball() -> void:
 		_ball.visible = false
 		return
 	var b = game.balls[0]
+	var bx := clampf(b.x, -float(C.HALF_W) + float(C.BALL_R), float(C.HALF_W) - float(C.BALL_R))
+	var by := clampf(b.y, -float(C.HALF_H) + float(C.BALL_R), float(C.HALF_H) - float(C.BALL_R))
 	_ball.visible = true
 	_ball.scale = Vector3.ONE   # taille NORMALE en jeu (annule le scale de la vue titre)
-	_ball.position = _p3(b.x, b.y, maxf(0.0, b.z - game.playerZ))
+	_ball.position = _p3(bx, by, maxf(0.0, b.z - game.playerZ))
 	if _refProbe != null:
 		_refProbe.global_position = _ball.global_position   # la sonde suit la bille → reflets du couloir local
 	if not b.stuck:                                # trail : positions absolues récentes
-		_trail.append(Vector3(b.x, b.y, b.z))
+		_trail.append(Vector3(bx, by, b.z))
 		if _trail.size() > 14:
 			_trail.remove_at(0)
 	else:
@@ -1521,24 +1553,31 @@ func _react_event(ev: Dictionary) -> void:
 				_spawn_burst(ex, ey, game.playerZ + 30.0, Color(1.0, 0.9, 0.4), 10)
 				_shakeT = maxf(_shakeT, 0.30)
 				_flashT = maxf(_flashT, 0.16)
+		"wallX", "wallY":
+			var wc := _theme()
+			_spawn_burst(ex, ey, ez, Color(wc.r, wc.g, wc.b), 4)
 		"gate":
-			_spawn_burst(ex, ey, ez, Color(0.7, 0.9, 1.0), 6)
+			var gc := _theme()
+			_spawn_burst(ex, ey, ez, Color(gc.r, gc.g, gc.b), 6)
 		"break":
-			_spawn_burst(ex, ey, ez, Color(1.0, 0.6, 0.2), 12)
+			var bc := _theme()
+			_spawn_burst(ex, ey, ez, Color(bc.r, bc.g, bc.b), 12)
 			_shakeT = maxf(_shakeT, 0.40)
 			_flashT = maxf(_flashT, 0.18)
 		"powerup":
 			_spawn_burst(ex, ey, ez, Color(0.5, 1.0, 0.6), 8)
 		"obstacle":
-			_spawn_burst(ex, ey, ez, Color(1.0, 0.8, 0.9), 5)
+			var oc := _theme()
+			_spawn_burst(ex, ey, ez, Color(oc.r, oc.g, oc.b), 5)
 
 func _spawn_burst(x: float, y: float, z: float, col: Color, n: int) -> void:
 	for _i in range(n):
 		var ang := randf() * TAU
-		var sp := 50.0 + randf() * 160.0
-		_particles.append({"p": Vector3(x, y, z), "v": Vector3(cos(ang) * sp, sin(ang) * sp, (randf() - 0.5) * 240.0), "life": 0.45 + randf() * 0.25, "col": col})
-	if _particles.size() > 240:
-		_particles = _particles.slice(_particles.size() - 240)
+		var sp := 90.0 + randf() * 230.0
+		var vz := (randf() - 0.5) * 340.0
+		_particles.append({"p": Vector3(x, y, z), "v": Vector3(cos(ang) * sp, sin(ang) * sp, vz), "life": 0.26 + randf() * 0.20, "col": col})
+	if _particles.size() > 180:
+		_particles = _particles.slice(_particles.size() - 180)
 
 func _update_particles(dt: float) -> void:
 	for p in _particles:
@@ -1578,6 +1617,20 @@ func _input(event: InputEvent) -> void:
 		if event.index == _firstTouch:
 			_tapMoved += event.relative.length()
 
+func _drive_demo_input() -> void:
+	var old_human := DemoBot.human_speed
+	var old_avoid := DemoBot.avoid_obstacles
+	var old_speed: float = DemoBot.PAD_HUMAN_SPEED
+	DemoBot.human_speed = true
+	DemoBot.avoid_obstacles = true
+	DemoBot.PAD_HUMAN_SPEED = 2200.0
+	DemoBot.demo_input(game, inp)
+	inp.throttle = minf(inp.throttle, 1.0)
+	inp.advanceFast = false
+	DemoBot.human_speed = old_human
+	DemoBot.avoid_obstacles = old_avoid
+	DemoBot.PAD_HUMAN_SPEED = old_speed
+
 func _gather_input(dt: float) -> void:
 	if _just(KEY_D):
 		demo = not demo
@@ -1591,12 +1644,12 @@ func _gather_input(dt: float) -> void:
 			inp.quit = true            # → game.step repasse en "title"
 			_touches.clear()
 			return
-		DemoBot.demo_input(game, inp)
+		_drive_demo_input()
 		if game.status == "gameover" or game.status == "win":
 			game.start_game(1, 0.0)    # démo attract en BOUCLE
 		return
 	if demo:                            # démo --demo (ligne de commande)
-		DemoBot.demo_input(game, inp)
+		_drive_demo_input()
 		if _just(KEY_R):
 			inp.restart = true
 		if game.status == "gameover" or game.status == "win":

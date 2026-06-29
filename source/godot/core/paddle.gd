@@ -16,10 +16,10 @@ var halfH := C.PADDLE_H / 2.0
 var levelScale := 1.0  # rétrécissement progressif (taille EFFECTIVE = halfW·levelScale)
 var world: WorldConfig = WorldConfig.portrait()
 
-## Place la raquette depuis une cible normalisée [-1,1]. Portée du centre = ±(HALF-BALL_R) du world.
+## Place la raquette depuis une cible normalisée [-1,1]. Le cadre entier reste dans le tunnel.
 func set_from_normalized(nx: float, ny: float) -> void:
-	var limX := world.paddle_lim_x()
-	var limY := world.paddle_lim_y()
+	var limX := maxf(0.0, world.HALF_W - eff_hw())
+	var limY := maxf(0.0, world.HALF_H - eff_hh())
 	var ox := x
 	var oy := y
 	x = clampf(nx * limX, -limX, limX)

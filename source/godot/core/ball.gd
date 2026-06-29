@@ -12,6 +12,8 @@ var vx := 0.0
 var vy := 0.0
 var vz := 0.0
 var prevZ := 0.0
+var _prevX := 0.0   # position X au tick précédent → swept CCD latéral (anti-tunneling obstacles)
+var _prevY := 0.0   # idem Y
 var spin := 0.0    # EFFET (ping-pong) : courbe vx en vol (décroît)
 var spin_y := 0.0  # idem sur y
 var stuck := true  # collée à la raquette tant qu'on n'a pas lancé
@@ -21,6 +23,8 @@ func reset_on_paddle(px: float, py: float, pz: float) -> void:
 	y = py
 	z = pz
 	prevZ = pz
+	_prevX = px
+	_prevY = py
 	vx = 0.0
 	vy = 0.0
 	vz = 0.0
@@ -40,6 +44,8 @@ func launch(lvz: float) -> void:
 ## pour rétro-compat. Retourne {x:bool, y:bool} : quelles surfaces ont rebondi (son par surface).
 func integrate(dt: float, hw := float(C.HALF_W), hh := float(C.HALF_H)) -> Dictionary:
 	prevZ = z
+	_prevX = x   # mémorise la position XY d'avant intégration → swept CCD latéral
+	_prevY = y
 	if spin != 0.0 or spin_y != 0.0:   # EFFET : le spin courbe la trajectoire en vol, puis décroît
 		vx = clampf(vx + spin * dt, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 		vy = clampf(vy + spin_y * dt, -C.MAX_SIDE_V, C.MAX_SIDE_V)

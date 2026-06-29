@@ -33,3 +33,29 @@ La version web 2D tourne sur **ricochey.estrasse.fr** — joue-la pour le feel (
 
 ## Règle d'or
 **Garde le cœur déterministe** (RNG bit-exact). Même seed → même couloir. Ça te permet de tester que ton rendu 3D affiche EXACTEMENT le même niveau que la maquette 2D.
+
+---
+
+## État du projet (juin 2026)
+
+Le projet est **bien plus avancé** que ce que la structure ci-dessus suggère. La « maquette web 2D à porter » est devenue une **implémentation de référence**, et la **cible iOS 3D est en cours** :
+
+- **Cœur déterministe refactorisé** (`core/`) : dimensions découlées du rendu via `WorldConfig`, `step` tick-pur (temps calculé, pas accumulé), `hash_seed` bit-exact UTF-16, aim assist isolé au joueur humain. Reproductible (validé par `tests/test_robustness.gd`).
+- **Rendu 3D natif** (`main3d.gd`, ~1650 lignes) : couloir néon, bille chrome (reflection probe), bloom/SSR/god-rays, vignette, FOV punch, écrans stylisés. Renderer **Mobile (Metal)** pour iOS.
+- **Build iOS** (`build-ios/`) : `.pck` + `Ricochey.xcodeproj` régénérés depuis le code à jour. Bundle `com.m4d135.ricochey`, cible iPhone. Voir `docs/IOS_3D_BUILD_GUIDE.md` + le bloc signature ci-dessous.
+- **Tests** (`source/godot/run-tests.sh`) : 12 tests verts, dont le golden TS bit-exact et le golden étendu. Détails : `source/godot/tests/README.md`.
+
+### Lancer les tests
+```bash
+cd source/godot && ./run-tests.sh          # 12 tests verts
+./run-tests.sh --regen                      # recaler le golden étendu après un chgt de génération
+```
+
+### Signature iOS (l'étape qui demande une action manuelle)
+Le headless export ne peut PAS ajouter le compte Apple (auth interactive). Procédure :
+1. `open source/godot/build-ios/Ricochey.xcodeproj`
+2. Target **Ricochey → Signing & Capabilities → ✅ Automatically manage signing → Team = ciantemar@me.com (6HJRVKZU33)**
+3. Destination = iPhone branché → ▶ Run. 1re fois : iPhone → Réglages → Général → VPN & gestion → confiance développeur.
+
+> ⚠️ La slice simulateur de `libgodot` est x86_64-only (template Godot) → sur Mac Apple Silicon, tester sur **device** (slice arm64 ✓), pas sur simulateur.
+

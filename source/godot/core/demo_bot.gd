@@ -182,9 +182,6 @@ static func _free_margin_target(g, wall, gpf, landX: float, landY: float, arriva
 
 ## Remplit `inp` avec le coup de l'IA pour l'état courant de `g` (un Game).
 static func demo_input(g, inp):
-	# Le bot joue « honnête » : PAS d'aide à la visée (sinon elle parasiterait sa propre visée calculée
-	# dans cette fonction, et les garde-fous/goldens deviendraient instables). Le joueur humain la garde.
-	g.aimAssistEnabled = false
 	var pZ: float = g.playerZ
 	var ball = g.balls[0] if g.balls.size() > 0 else null
 	var best := INF
@@ -204,8 +201,10 @@ static func demo_input(g, inp):
 	inp.muteToggle = false
 	inp.advance = true
 
-	var limX: float = g.world.paddle_lim_x()
-	var limY: float = g.world.paddle_lim_y()
+	var ballLimX: float = g.world.paddle_lim_x()
+	var ballLimY: float = g.world.paddle_lim_y()
+	var limX: float = maxf(1.0, g.world.HALF_W - g.paddle.eff_hw())
+	var limY: float = maxf(1.0, g.world.HALF_H - g.paddle.eff_hh())
 	var throttle := 0.5
 	if ball != null:
 		var landX: float = ball.x
@@ -230,8 +229,8 @@ static func demo_input(g, inp):
 		elif boss != null:
 			tgtX = boss["x"]
 			tgtY = boss["y"]
-		var edgeX: float = g.world.paddle_lim_x() * 0.68
-		var edgeY: float = g.world.paddle_lim_y() * 0.68
+		var edgeX: float = ballLimX * 0.68
+		var edgeY: float = ballLimY * 0.68
 		var padX := landX
 		var padY := landY
 		if tgtX != null and tgtY != null:
@@ -240,7 +239,8 @@ static func demo_input(g, inp):
 			# enfiler un trou décentré → coincé. C'était LA cause des morts "coincé mur".
 			var aim_z: float = wall["z"] if wall != null else (boss["z"] if boss != null else pZ + 1500.0)
 			var dist_w: float = maxf(150.0, aim_z - pZ)
-			var vz_post: float = minf(C.MAX_VZ, maxf(C.INITIAL_VZ, absf(ball.vz)))
+			var vz_cap: float = g._ball_speed_cap() if g.has_method("_ball_speed_cap") else C.MAX_VZ
+			var vz_post: float = minf(vz_cap, maxf(C.INITIAL_VZ, absf(ball.vz)))
 			# ANTICIPATION du trou MOBILE : la balle met `arrival` s à atteindre le mur ; on vise où le
 			# trou SERA à cet instant (pas où il est). Indispensable avec les balles rapides.
 			var arrival: float = dist_w / vz_post
@@ -275,8 +275,8 @@ static func demo_input(g, inp):
 					tgtX = ft["x"]
 					tgtY = ft["y"]
 			# visée tenant compte des REBONDS sur parois (pré-image la plus proche → offset minimal).
-			var wantVx: float = _aim_v(landX, tgtX, dist_w, vz_post, g.world.paddle_lim_x())
-			var wantVy: float = _aim_v(landY, tgtY, dist_w, vz_post, g.world.paddle_lim_y())
+			var wantVx: float = _aim_v(landX, tgtX, dist_w, vz_post, ballLimX)
+			var wantVy: float = _aim_v(landY, tgtY, dist_w, vz_post, ballLimY)
 			padX = landX - wantVx / C.PAD_SIDE_MULT
 			padY = landY - wantVy / C.PAD_SIDE_MULT
 		else:
@@ -325,14 +325,14 @@ static func demo_input(g, inp):
 			# l'AUTRE côté, on ne peut pas la pousser au-delà du bord. On met la raquette du côté bord pour
 			# la renvoyer DANS le mur → elle rebondit vers le centre/trou (sinon vy/vx reste ~0 → pinnée).
 			if tgtY != null:
-				if landY > limY * 0.9 and float(tgtY) < landY - 120.0:
+				if landY > ballLimY * 0.9 and float(tgtY) < landY - 120.0:
 					padY = minf(landY - 70.0, limY)
-				elif landY < -limY * 0.9 and float(tgtY) > landY + 120.0:
+				elif landY < -ballLimY * 0.9 and float(tgtY) > landY + 120.0:
 					padY = maxf(landY + 70.0, -limY)
 			if tgtX != null:
-				if landX > limX * 0.9 and float(tgtX) < landX - 120.0:
+				if landX > ballLimX * 0.9 and float(tgtX) < landX - 120.0:
 					padX = minf(landX - 70.0, limX)
-				elif landX < -limX * 0.9 and float(tgtX) > landX + 120.0:
+				elif landX < -ballLimX * 0.9 and float(tgtX) > landX + 120.0:
 					padX = maxf(landX + 70.0, -limX)
 		var tgtPX: float = clampf(padX, -limX, limX)
 		var tgtPY: float = clampf(padY, -limY, limY)

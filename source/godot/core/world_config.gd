@@ -30,7 +30,7 @@ func _init(half_w: float = C.HALF_W_PORTRAIT, half_h: float = C.HALF_H_PORTRAIT)
 func dims() -> Dictionary:
 	return {"HALF_W": HALF_W, "HALF_H": HALF_H}
 
-## Limite de déplacement de la raquette (centre ne sort pas à moins d'un rayon de balle des parois).
+## Limite transverse de la bille (centre à un rayon des parois), utile pour les rebonds/prédictions.
 func paddle_lim_x() -> float:
 	return HALF_W - C.BALL_R
 func paddle_lim_y() -> float:

@@ -49,7 +49,7 @@ func _sweep_stage(stage: int) -> Dictionary:
 		var p_block: float = g._blockT
 		var bw_z := INF
 		for w in g.gates:
-			if w.get("cleared") or w.get("bossWall") or w["z"] <= g.playerZ or w["z"] - g.playerZ > 2000.0:
+			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= g.playerZ or w["z"] - g.playerZ > 2000.0:
 				continue
 			if w["z"] < bw_z:
 				bw_z = w["z"]

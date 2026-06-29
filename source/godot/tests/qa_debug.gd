@@ -29,7 +29,7 @@ func _initialize() -> void:
 		# gate qui cape
 		var capw = null; var cz := INF
 		for w in g.gates:
-			if w.get("cleared") or w.get("bossWall") or w["z"] <= g.playerZ or w["z"] - g.playerZ > 3000.0: continue
+			if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= g.playerZ or w["z"] - g.playerZ > 3000.0: continue
 			if w["z"] < cz: cz = w["z"]; capw = w
 		g.step(C.FIXED_DT, inp)
 		steps += 1

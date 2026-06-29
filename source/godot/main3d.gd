@@ -79,6 +79,7 @@ var _trail: Array = []   # historique des positions ABSOLUES de la bille (trail)
 var _particles: Array = []   # particules cosmétiques {p:Vector3 abs, v:Vector3, life:float, col:Color}
 var _shocks: Array = []      # anneaux de choc {x,y,z,t0,col} émis aux rebonds/casses
 var _flashT := 0.0           # flash d'impact (gros chocs)
+var _loseFlashT := 0.0       # flash ROUGE plein cadre à la perte de vie (distinct du flash blanc)
 var _lastShockT := -1.0      # throttle des anneaux de choc (anti-accumulation)
 var _shakeT := 0.0           # screen-shake restant
 var _camZ := 0.0             # distance caméra (recalculée pour le FOV élargi, garde le plein écran)
@@ -540,6 +541,7 @@ func _process(dt: float) -> void:
 	cam.rotation = Vector3.ZERO   # vue de JEU = regard -Z (annule la rotation de la vue titre)
 	_shakeT = maxf(0.0, _shakeT - dt)
 	_flashT = maxf(0.0, _flashT - dt)
+	_loseFlashT = maxf(0.0, _loseFlashT - dt)
 	if _shakeT > 0.0:
 		cam.position = Vector3(randf_range(-1.0, 1.0) * _shakeT * 0.25, randf_range(-1.0, 1.0) * _shakeT * 0.25, camZNow)
 	else:
@@ -930,6 +932,31 @@ func _build_world() -> void:
 				var r0 := float(C.BALL_R) * 1.2
 				_seg(_p3(hb.x + r0 * cos(ang2), hb.y + r0 * sin(ang2), hzr), _p3(hb.x + hr * cos(ang2), hb.y + hr * sin(ang2), hzr), Color(hcol.r * 2.0, hcol.g * 2.2, hcol.b * 2.6, 0.16 * ksp))
 
+	# RÉTICULE D'ARRIVÉE : la bille revient (vz<0) → on prédit son point d'impact au plan raquette et on
+	# dessine un anneau+croix au sol qui S'INTENSIFIE à l'approche. Indispensable sans aide à la visée :
+	# le joueur sait où se placer pour le rattrapage. (Extrapolation simple, ignore spin/aimants = cosmétique.)
+	if not game.balls.is_empty():
+		var rb = game.balls[0]
+		if not rb.stuck and rb.vz < -1.0 and rb.z > pZ + 20.0:
+			var t_hit: float = (rb.z - pZ) / maxf(1.0, -rb.vz)
+			if t_hit < 2.5:   # seulement si l'arrivée est proche (sinon le réticule est inutile/bruyant)
+				var lx: float = clampf(rb.x + rb.vx * t_hit, -hw, hw)
+				var ly: float = clampf(rb.y + rb.vy * t_hit, -hh, hh)
+				var prox: float = clampf(1.0 - t_hit / 2.5, 0.0, 1.0)   # 0 loin → 1 au contact
+				var pulse: float = 0.6 + 0.4 * sin(game.time * 10.0)
+				var rc: Color = _theme()
+				var a: float = (0.25 + 0.55 * prox) * pulse
+				var ringR: float = float(C.BALL_R) * (2.2 + 1.5 * (1.0 - prox))   # se resserre à l'approche
+				var ring: Array = []
+				for ri in range(20):
+					var ang := TAU * float(ri) / 20.0
+					ring.append(_p3(lx + ringR * cos(ang), ly + ringR * sin(ang), 0.5))
+				_loop(ring, Color(rc.r * 2.0, rc.g * 2.2, rc.b * 2.6, a))
+				# croix au centre du réticule
+				var cr: float = float(C.BALL_R) * 1.4
+				_seg(_p3(lx - cr, ly, 0.5), _p3(lx + cr, ly, 0.5), Color(rc.r * 2.0, rc.g * 2.2, rc.b * 2.6, a * 0.8))
+				_seg(_p3(lx, ly - cr, 0.5), _p3(lx, ly + cr, 0.5), Color(rc.r * 2.0, rc.g * 2.2, rc.b * 2.6, a * 0.8))
+
 	# WALL-BOUNCE LIGHT : la bille ILLUMINE les parois qu'elle frôle (glow néon additif)
 	if not game.balls.is_empty():
 		var wb = game.balls[0]
@@ -992,6 +1019,10 @@ func _build_world() -> void:
 	if _flashT > 0.0:
 		var fk: float = clampf(_flashT / 0.16, 0.0, 1.0)
 		_fxq(_p3(-hw, -hh, 2.5), _p3(hw, -hh, 2.5), _p3(hw, hh, 2.5), _p3(-hw, hh, 2.5), Color(0.45, 0.55, 0.8, 0.28 * fk))
+	# FLASH ROUGE de perte de vie : plein cadre saturé rouge (distinct du flash blanc d'impact)
+	if _loseFlashT > 0.0:
+		var lk: float = clampf(_loseFlashT / 0.30, 0.0, 1.0)
+		_fxq(_p3(-hw, -hh, 2.5), _p3(hw, -hh, 2.5), _p3(hw, hh, 2.5), _p3(-hw, hh, 2.5), Color(2.4, 0.15, 0.2, 0.45 * lk))
 
 	# TRAIL coloré de la bille (segments HDR qui s'estompent)
 	if _trail.size() >= 2:
@@ -1540,9 +1571,9 @@ func _react_event(ev: Dictionary) -> void:
 	var ez: float = game.playerZ + float(ev.get("depth", 0.0))
 	var ex: float = float(ev.get("x", 0.0))
 	var ey: float = float(ev.get("y", 0.0))
-	if et in ["break", "perfect"] and game.time - _lastShockT > 0.14:   # ANNEAU DE CHOC : GROS impacts seulement
+	if et in ["break", "perfect", "cleared"] and game.time - _lastShockT > 0.14:   # ANNEAU DE CHOC : GROS impacts seulement
 		_lastShockT = game.time
-		var scol := Color(2.4, 1.3, 0.5) if et == "break" else Color(2.4, 2.0, 0.9)
+		var scol := Color(2.4, 1.3, 0.5) if et == "break" else (Color(2.4, 2.0, 0.9) if et == "perfect" else Color(2.0, 2.4, 3.0))
 		_shocks.append({"x": ex, "y": ey, "z": ez, "t0": game.time, "col": scol})
 		if _shocks.size() > 2:
 			_shocks.pop_front()
@@ -1553,6 +1584,15 @@ func _react_event(ev: Dictionary) -> void:
 				_spawn_burst(ex, ey, game.playerZ + 30.0, Color(1.0, 0.9, 0.4), 10)
 				_shakeT = maxf(_shakeT, 0.30)
 				_flashT = maxf(_flashT, 0.16)
+		"cleared":
+			# FRANCHISSEMENT de mur : moment gratifiant — éclat blanc/thème + léger shake.
+			_spawn_burst(ex, ey, ez, Color(1.0, 1.0, 1.0), 10)
+			_shakeT = maxf(_shakeT, 0.18)
+		"lose":
+			# PERTE DE VIE : feedback FRANC — flash rouge plein cadre + secousse forte + éclat sur la raquette.
+			_spawn_burst(game.paddle.x, game.paddle.y, game.playerZ, Color(1.0, 0.15, 0.2), 16)
+			_shakeT = maxf(_shakeT, 0.45)
+			_loseFlashT = 0.30   # flash ROUGE dédié (distinct du flash blanc d'impact)
 		"wallX", "wallY":
 			var wc := _theme()
 			_spawn_burst(ex, ey, ez, Color(wc.r, wc.g, wc.b), 4)

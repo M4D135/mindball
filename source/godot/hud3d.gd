@@ -9,6 +9,8 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
 const VERSION := "v1.0 · build 8"   # affichée en bas du titre — à BUMPER à chaque déploiement
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
+var _scoreShown := 0        # score interpolé (cascade vers game.score)
+var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
 
 const _SEG := [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]  # masques 0..9 (a..g = bits 1..64)
 
@@ -23,11 +25,23 @@ func _ready() -> void:
 	if ResourceLoader.exists("res://title_art.svg"):
 		_titleArt = load("res://title_art.svg")
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	# SCORE cascade : interpole vers game.score (pop si gain) — juice sur le compteur LED.
+	if game != null:
+		var target := int(game.score) if game.score > _scoreShown else _scoreShown
+		if int(game.score) > _scoreShown:
+			_scorePopT = 0.22   # déclenche le pop à chaque gain
+		_scoreShown += ceili(float(target - _scoreShown) * (1.0 - exp(-dt * 12.0)))
+		_scoreShown = clampi(_scoreShown, 0, game.score)
+	_scorePopT = maxf(0.0, _scorePopT - dt)
 	queue_redraw()
 
 func _led_w(n: int, h: float) -> float:
 	return float(n) * (h * 0.58 + h * 0.30)
+
+## Largeur d'une chaîne avec la police grasse (pour aligner à droite le combo).
+func _str_w(text: String, h: int) -> float:
+	return _fontB.get_string_size(text, h).x
 
 func _draw_led(px: float, py: float, text: String, h: float, col: Color) -> void:
 	var w := h * 0.58
@@ -145,14 +159,32 @@ func _draw() -> void:
 	# STAGE (haut-gauche)
 	var hs := int(sz.y * 0.036)
 	draw_string(_font, Vector2(mx, topY + hs), "STAGE %d" % game.stage(), HORIZONTAL_ALIGNMENT_LEFT, -1, hs, silver)
-	# SCORE LED (haut-droite)
-	var sc := str(game.score)
+	# SCORE LED (haut-droite) — cascade + pop à chaque gain (scale + flash blanc bref).
+	var sc := str(_scoreShown)
 	var sch := sz.y * 0.050
-	_draw_led(sz.x - mx - _led_w(sc.length(), sch), topY, sc, sch, Color(1.0, 0.16, 0.10))
+	var popK: float = 1.0 + 0.14 * clampf(_scorePopT / 0.22, 0.0, 1.0)   # 1.0 idle → 1.14 au pop
+	var scCol := Color(1.0, 0.16, 0.10).lerp(Color(1.0, 0.9, 0.8), clampf(_scorePopT / 0.22, 0.0, 1.0) * 0.6)
+	draw_set_transform(Vector2(sz.x - mx, topY + sch), 0.0, Vector2(popK, popK))
+	_draw_led(-_led_w(sc.length(), sch), 0.0, sc, sch, scCol)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# TEMPS (sous le score, droite)
 	var tm := "%03d" % int(maxf(0.0, game.stageTime))
 	var tmh := sz.y * 0.032
 	_draw_led(sz.x - mx - _led_w(tm.length(), tmh), topY + sch + sz.y * 0.010, tm, tmh, Color(1.0, 0.55, 0.12))
+	# COMBO (sous le temps, droite) : « ×N » + barre de timer (comboTimer/3s) qui se vide. Visible si combo>1.
+	if game.combo > 1:
+		var clab := "×%d" % game.combo
+		var csize := int(sz.y * 0.028)
+		var cy := topY + sch + tmh + sz.y * 0.022
+		draw_string(_fontB, Vector2(sz.x - mx - _str_w(clab, csize), cy), clab, HORIZONTAL_ALIGNMENT_LEFT, -1, csize, Color(1.0, 0.7, 0.2))
+		# barre du timer de combo (se vide sur 3 s) sous le ×N
+		var barW := sz.x * 0.16
+		var barH := sz.y * 0.006
+		var barX := sz.x - mx - barW
+		var barY := cy + csize * 0.3
+		draw_rect(Rect2(barX, barY, barW, barH), Color(1.0, 0.7, 0.2, 0.25), true)
+		var frac: float = clampf(game.comboTimer / 3.0, 0.0, 1.0)
+		draw_rect(Rect2(barX, barY, barW * frac, barH), Color(1.0, 0.7, 0.2), true)
 	# VIES = mini billes chrome, PACKÉES juste sous STAGE (à gauche) ; au-delà de 6 → « ×N ».
 	var lr := sz.y * 0.0145
 	var ly := topY + float(hs) + sz.y * 0.022 + lr

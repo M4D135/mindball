@@ -810,6 +810,11 @@ func _collide_gates(b) -> void:
 			if not Level.gate_multi_blocks_ball(g, hx, hy, Level.tick_of(time), C.BALL_R, world.dims()):
 				if fwd:
 					g["cleared"] = true
+					combo += 1
+					comboTimer = 3.0
+					var gained_m: int = C.POINTS_VOLLEY * min(combo, 20)
+					score += _gain(gained_m)
+					_emit("cleared", g["z"] - playerZ, _sp(b), hx, hy, gained_m)
 				continue
 			if fwd:
 				b.vz = -_prox_return(abs(b.vz), g["z"])
@@ -825,6 +830,11 @@ func _collide_gates(b) -> void:
 		if through:
 			if fwd:
 				g["cleared"] = true
+				combo += 1
+				comboTimer = 3.0
+				var gained_g: int = C.POINTS_VOLLEY * min(combo, 20)
+				score += _gain(gained_g)
+				_emit("cleared", g["z"] - playerZ, _sp(b), hx, hy, gained_g)
 			continue
 		if fwd:
 			b.vz = -_prox_return(abs(b.vz), g["z"])

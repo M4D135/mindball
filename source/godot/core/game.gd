@@ -64,6 +64,7 @@ var hitStopT := 0.0 # HIT-STOP (Nintendo) : gel d'image restant après un gros i
 var infiniteLives := false
 var enableMultiWalls := false  # backlog: murs MULTI-CARTES (gén. via RNG dérivé → golden intact)
 var enableEnemyPaddle := false # backlog: PADDLE ENNEMI (raquette adverse temporaire)
+var aimAssistEnabled := true   # aide à la visée (humain) : visée vers le trou mobile. Désactivée par le bot/démo (joue « honnête »).
 var endless := false           # false = campagne finie (→ "win" au stage FINAL_STAGE) ; true = arcade infini
 var enemyMarkers: Array = []   # marqueurs générés (RNG dérivé), comme le champ
 var enemy: Paddle = Paddle.new()
@@ -1004,12 +1005,18 @@ func _hit_ball(b, pad: Paddle, isTwin: bool) -> void:
 	b.vz = minf(C.MAX_VZ, abs(b.vz) * C.SPEED_GAIN)
 	b.z = playerZ + 1
 	var aiming = abs(offX) > C.BALL_R * 0.5 or abs(offY) > C.BALL_R * 0.5
-	var g2 = _find_first(gates, func(g): return not g.get("cleared") and not g.get("bossWall") and g["z"] > playerZ)
+	# AIDE À LA VISÉE : exclut les murs spéciaux (boss, mur de briques forçant) qui n'ont pas un trou
+	# visable, et VISE la position EFFECTIVE du trou via gate_gap (mobile : iris/slide/grow) au moment
+	# où la bille l'atteindra — cohérent avec _collide_gates qui teste gate_gap. Avant : visait le centre
+	# statique (holeX/holeY bruts) → l'aide tirait sur l'ancienne ouverture des portes animées.
+	var g2 = _find_first(gates, func(g): return not g.get("cleared") and not g.get("bossWall") and g.get("brickWall") == null and g["z"] > playerZ)
 	var k := 0.9 if stage() <= 3 else (0.5 if stage() <= 8 else (0.2 if stage() <= 14 else 0.0))
-	if aiming and g2 != null and k > 0:
+	if not isTwin and aimAssistEnabled and aiming and g2 != null and k > 0:
 		var dist: float = maxf(1.0, g2["z"] - b.z)
-		var needVx: float = ((g2["holeX"] - b.x) / dist) * b.vz
-		var needVy: float = ((g2["holeY"] - b.y) / dist) * b.vz
+		var arrival: float = dist / maxf(1.0, abs(b.vz))   # instant où la bille atteint le mur
+		var gp := Level.gate_gap(g2, time + arrival)        # position du trou à cet instant (mobile)
+		var needVx: float = ((gp["x"] - b.x) / dist) * b.vz
+		var needVy: float = ((gp["y"] - b.y) / dist) * b.vz
 		b.vx = clampf(b.vx * (1.0 - k) + needVx * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 		b.vy = clampf(b.vy * (1.0 - k) + needVy * k, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 	# CHANFREIN 45° au BORD de la raquette : taper avec le bord DÉVIE FORT la balle (jusqu'à ~45°,

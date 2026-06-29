@@ -182,6 +182,9 @@ static func _free_margin_target(g, wall, gpf, landX: float, landY: float, arriva
 
 ## Remplit `inp` avec le coup de l'IA pour l'état courant de `g` (un Game).
 static func demo_input(g, inp):
+	# Le bot joue « honnête » : PAS d'aide à la visée (sinon elle parasiterait sa propre visée calculée
+	# dans cette fonction, et les garde-fous/goldens deviendraient instables). Le joueur humain la garde.
+	g.aimAssistEnabled = false
 	var pZ: float = g.playerZ
 	var ball = g.balls[0] if g.balls.size() > 0 else null
 	var best := INF

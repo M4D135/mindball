@@ -304,12 +304,14 @@ func _fresh_run(startZ: float) -> Dictionary:
 		"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": DEF_HW, "twinHH": DEF_HH,
 		"paddleHW": DEF_HW, "paddleHH": DEF_HH,
 		"gates": [], "obstacles": [], "powerups": [], "magnets": [],
+		"enemyMarkers": [], "fieldTick": 0,
 		"genTo": int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN))),
 		"prevStage": floori(startZ / C.STAGE_SPAN) + 1,
 		"timeoutCount": 0,
 		"pierceT": 0.0, "shieldOn": false, "scoreMulT": 0.0, "fastT": 0.0, "fogT": 0.0,
 		"time": 0.0, "stageBannerT": 0.0,
 		"ticks": 0, "hitStopTicks": 0,
+		"lastPowerKind": "",
 		# transients par-run (sinon fuite d'un joueur à l'autre en 2P) — clés alignées capture/restore.
 		"electricCd": 0.0, "blockWallZ": -1.0, "blockT": 0.0, "bossStuckT": 0.0, "brickStuckT": 0.0,
 		"hitStopT": 0.0, "lastLoot": null, "lootSeq": 0,
@@ -323,11 +325,13 @@ func _capture() -> Dictionary:
 		"twinX": twin.x, "twinY": twin.y, "twinHW": twin.halfW, "twinHH": twin.halfH,
 		"paddleHW": paddle.halfW, "paddleHH": paddle.halfH,
 		"gates": gates, "obstacles": obstacles, "powerups": powerups, "magnets": magnets,
+		"enemyMarkers": enemyMarkers.duplicate(), "fieldTick": _fieldTick,
 		"genTo": _genTo, "prevStage": _prevStage,
 		"timeoutCount": timeoutCount,
 		"pierceT": pierceT, "shieldOn": shieldOn, "scoreMulT": scoreMulT, "fastT": fastT, "fogT": fogT,
 		"time": time, "stageBannerT": stageBannerT,
 		"ticks": _ticks, "hitStopTicks": _hitStopTicks,
+		"lastPowerKind": lastPowerKind,
 		"electricCd": _electricCd, "blockWallZ": _blockWallZ, "blockT": _blockT, "bossStuckT": _bossStuckT, "brickStuckT": _brickStuckT,
 		"hitStopT": hitStopT, "lastLoot": lastLoot, "lootSeq": lootSeq,
 	}
@@ -339,14 +343,19 @@ func _restore(s: Dictionary) -> void:
 	twin.x = s["twinX"]; twin.y = s["twinY"]; twin.halfW = s["twinHW"]; twin.halfH = s["twinHH"]
 	paddle.halfW = s["paddleHW"]; paddle.halfH = s["paddleHH"]
 	gates = s["gates"]; obstacles = s["obstacles"]; powerups = s["powerups"]; magnets = s["magnets"]
+	enemyMarkers = s["enemyMarkers"].duplicate()   # copie propre (sinon aliasing entre joueurs)
+	_fieldTick = int(s["fieldTick"])
 	_genTo = s["genTo"]; _prevStage = s["prevStage"]
 	timeoutCount = s["timeoutCount"]
 	pierceT = s["pierceT"]; shieldOn = s["shieldOn"]; scoreMulT = s["scoreMulT"]; fastT = s["fastT"]; fogT = s["fogT"]
 	time = s["time"]; stageBannerT = s["stageBannerT"]
 	_ticks = int(s["ticks"]); _hitStopTicks = int(s["hitStopTicks"])
+	lastPowerKind = String(s["lastPowerKind"])
 	_electricCd = s["electricCd"]; _blockWallZ = s["blockWallZ"]; _blockT = s["blockT"]; _bossStuckT = s["bossStuckT"]; _brickStuckT = s["brickStuckT"]
 	hitStopT = s["hitStopT"]; lastLoot = s["lastLoot"]; lootSeq = s["lootSeq"]
-	enemyActive = false   # paddle ennemi (non snapshoté) : se désactive au switch/restore
+	# paddle ennemi (non snapshoté, dormant) : désactivé + champs reset au switch → pas de fuite d'état.
+	enemyActive = false; enemyZ = 0.0; enemyTtl = 0.0; enemyMaxSpeed = 0.0; enemyErrorAmp = 0.0; enemyId = 0
+	enemy.x = 0.0; enemy.y = 0.0
 	ensure_field()
 
 func _launch_speed() -> float:

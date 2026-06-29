@@ -96,20 +96,28 @@ func _two_player() -> void:
 	# NE DOIT PAS en hériter (ils doivent revenir aux valeurs fraîches de son snapshot).
 	g._bossStuckT = 5.0; g._blockT = 3.0; g._electricCd = 0.4
 	g._brickStuckT = 2.0; g.hitStopT = 0.05; g.lastLoot = "x2"; g.lootSeq = 7
+	# + champs 1.E : lastPowerKind (cosmétique), paddle ennemi (dormant), enemyMarkers/_fieldTick (partagés avant).
+	g.lastPowerKind = "bigger"
+	g.enemyActive = true; g.enemyZ = 1234.0; g.enemyTtl = 5.0; g.enemyMaxSpeed = 400.0; g.enemyId = 99
+	g.enemyMarkers = [{"z": 999.0, "used": true}]
+	g._fieldTick = 42
 	g._lose_life()  # capture J0 (avec les transients), bascule sur J1
 	if g.active != 1:
 		_fail("2P : le switch de joueur n'a pas eu lieu (active=%d)" % g.active)
 		return
 	var leaked := g._bossStuckT != 0.0 or g._blockT != 0.0 or g._electricCd != 0.0 \
-		or g._brickStuckT != 0.0 or g.hitStopT != 0.0 or g.lastLoot != null or g.lootSeq != 0
+		or g._brickStuckT != 0.0 or g.hitStopT != 0.0 or g.lastLoot != null or g.lootSeq != 0 \
+		or g.lastPowerKind != "" or g.enemyActive or g.enemyZ != 0.0 or g.enemyId != 0 \
+		or g.enemyMarkers.size() != 0 or g._fieldTick == 42   # fieldTick repart de 0 (puis ensure_field → 1), pas hérité de J0
 	if leaked:
-		_fail("2P : FUITE d'état J0->J1 (bossStuckT=%.1f blockT=%.1f lastLoot=%s)" % [g._bossStuckT, g._blockT, str(g.lastLoot)])
+		_fail("2P : FUITE d'état J0->J1 (bossStuckT=%.1f lastPowerKind=%s enemyActive=%s fieldTick=%d)" % [g._bossStuckT, g.lastPowerKind, g.enemyActive, g._fieldTick])
 		return
 	# le snapshot du joueur 0 a bien CAPTURÉ ses transients
-	if float(g._snaps[0]["bossStuckT"]) != 5.0 or int(g._snaps[0]["lootSeq"]) != 7:
-		_fail("2P : snapshot J0 n'a pas capturé les transients (bossStuckT/lootSeq)")
+	if float(g._snaps[0]["bossStuckT"]) != 5.0 or int(g._snaps[0]["lootSeq"]) != 7 \
+		or String(g._snaps[0]["lastPowerKind"]) != "bigger" or g._snaps[0]["enemyMarkers"].size() != 1:
+		_fail("2P : snapshot J0 n'a pas capturé les transients (bossStuckT/lootSeq/lastPowerKind/enemyMarkers)")
 		return
-	print("  ✓ 2P : snapshot complet (clés alignées) + aucune fuite J0→J1")
+	print("  ✓ 2P : snapshot complet (clés alignées) + aucune fuite J0→J1 (incl. enemy/paddle ennemi/lastPowerKind)")
 
 # ---------- D) campagne finie (WIN) vs endless ----------
 func _win_finite() -> void:

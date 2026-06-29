@@ -18,11 +18,18 @@ static func imul(a: int, b: int) -> int:
 	var bl := b & 0xFFFF
 	return (al * bl + ((((ah * bl + al * bh) & M) << 16) & M)) & M
 
-## FNV-1a (= hashSeed de JS) : texte → uint32. ASCII : unicode_at == charCodeAt.
+## FNV-1a (= hashSeed de JS) : texte → uint32. Bit-exact avec JS charCodeAt pour TOUT seed :
+## on itère les UNITÉS UTF-16 (to_utf16_buffer, little-endian 2 octets/unité) — pas les code-points
+## (unicode_at). Pour l'ASCII, code-point == unité UTF-16 → résultat IDENTIQUE au port précédent
+## (golden TS préservé). Pour un seed accentué/emoji, on boucle sur les mêmes unités que JS (paires
+## de substitution incluses) au lieu d'un seul code-point → divergence cross-runtime corrigée.
 static func hash_seed(text: String) -> int:
 	var h := 2166136261
-	for i in text.length():
-		h = (h ^ text.unicode_at(i)) & M
+	var bytes := text.to_utf16_buffer()
+	var n := bytes.size() / 2
+	for i in n:
+		var u := (int(bytes[i * 2 + 1]) << 8) | int(bytes[i * 2])   # UTF-16 LE unit
+		h = (h ^ u) & M
 		h = imul(h, 16777619)
 	return h & M
 

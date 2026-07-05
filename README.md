@@ -1,3 +1,7 @@
+# games-lab / Ricochey
+
+Jeux: prototypes, Godot, web games, exports sources.
+
 # 📦 RICOCHEY — PACK COMPLET (à transférer sur le Mac)
 
 Tout pour reprendre Ricochey et en faire la version **iOS moteur 3D**.
@@ -58,4 +62,3 @@ Le headless export ne peut PAS ajouter le compte Apple (auth interactive). Proc�
 3. Destination = iPhone branché → ▶ Run. 1re fois : iPhone → Réglages → Général → VPN & gestion → confiance développeur.
 
 > ⚠️ La slice simulateur de `libgodot` est x86_64-only (template Godot) → sur Mac Apple Silicon, tester sur **device** (slice arm64 ✓), pas sur simulateur.
-

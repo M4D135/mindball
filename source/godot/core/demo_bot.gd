@@ -32,7 +32,7 @@ static func _aim_v(land: float, tgt: float, dist: float, vz: float, lim: float) 
 ## SIMULATION du point de chute de la balle au plan raquette `pZ`, avec la MÊME physique que
 ## Ball.integrate (effet/spin qui courbe vx/vy + rebonds parois). Bien plus précis que le repli
 ## triangulaire (qui ignore le spin) → le bot rattrape les balles rapides et à effet sans les rater.
-static func _sim_landing(b, pZ: float, hw: float, hh: float) -> Dictionary:
+static func _sim_landing(g, b, pZ: float, hw: float, hh: float) -> Dictionary:
 	var x: float = b.x
 	var y: float = b.y
 	var z: float = b.z
@@ -54,6 +54,31 @@ static func _sim_landing(b, pZ: float, hw: float, hh: float) -> Dictionary:
 			vy = clampf(vy + spy * dt, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 			sp *= C.SPIN_DECAY
 			spy *= C.SPIN_DECAY
+		# AIMANTS : la vraie sim dévie la balle (_apply_magnets) — le bot prédit AVEC, sinon il rate
+		# systématiquement les rattrapages sur les niveaux à aimants (même formule, point ou paroi).
+		if g.magnets.size() > 0:
+			for m in g.magnets:
+				var mdz: float = absf(z - float(m["z"]))
+				if mdz > float(m["zr"]):
+					continue
+				var mk: float = (1.0 - mdz / float(m["zr"])) * float(m["strength"]) * dt
+				if m.has("x"):
+					var ddx: float = float(m["x"]) - x
+					var ddy: float = float(m["y"]) - y
+					var dl: float = sqrt(ddx * ddx + ddy * ddy)
+					if dl > 1.0:
+						vx += mk * ddx / dl
+						vy += mk * ddy / dl
+				elif int(m["side"]) == 0:
+					vx -= mk
+				elif int(m["side"]) == 1:
+					vx += mk
+				elif int(m["side"]) == 2:
+					vy -= mk
+				else:
+					vy += mk
+			vx = clampf(vx, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+			vy = clampf(vy, -C.MAX_SIDE_V, C.MAX_SIDE_V)
 		x += vx * dt
 		y += vy * dt
 		z += vz * dt
@@ -80,11 +105,13 @@ static func _next_gate(g, pZ: float, beforeZ: float):
 	var best = null
 	var bz := INF
 	for w in g.gates:
-		if w.get("cleared") or w.get("bossWall") or w["z"] <= pZ or w["z"] >= beforeZ:
+		# les murs CLEARED restent des CIBLES tant que la balle est de CE côté (elle doit re-passer
+		# par le trou — plus d'écrasement contre le plein, le bot re-vise au lieu de pousser).
+		if w.get("bossWall") or w["z"] <= pZ or w["z"] >= beforeZ:
 			continue
 		var threaded := false
 		for b in g.balls:
-			if not b.stuck and b.z >= w["z"]:
+			if not b.stuck and b.z >= w["z"] + maxf(0.0, float(w.get("thick", 0.0))):
 				threaded = true
 				break
 		if not threaded and w["z"] < bz:
@@ -180,6 +207,73 @@ static func _free_margin_target(g, wall, gpf, landX: float, landY: float, arriva
 		return {"x": (loX + hiX) * 0.5, "y": (loY + hiY) * 0.5}
 	return {"x": float(gpf["x"]), "y": float(gpf["y"])}
 
+## ANTI-TRICHE (bot HONNÊTE) : si un obstacle SOLIDE indestructible est sur la trajectoire rectiligne
+## balle→cible, on décale la cible pour que la balle le CONTOURNE. On ne pousse JAMAIS la balle dans un
+## solide (c'était la cause du « pousse jusqu'à traverser »). Les cassables/bumpers restent des cibles OK.
+static func _dodge_obstacles(g, landX: float, landY: float, tgtX: float, tgtY: float, aimZ: float, pZ: float, arrival: float) -> Dictionary:
+	var span: float = maxf(1.0, aimZ - pZ)
+	var best = null
+	var best_z: float = INF
+	for o in g.obstacles:
+		# on n'ÉVITE que le SOLIDE indestructible : les cassables (hp != null : briques, cubes cassables),
+		# bumpers et boss sont des cibles/renvois LÉGITIMES (le bot doit pouvoir les frapper).
+		if o.get("broken") or o.get("hp") != null or o.get("cassable") or o.get("boss") != null:
+			continue
+		if o.get("kind") == "bumper":
+			continue
+		var oz: float = float(o["z"])
+		if oz <= pZ + C.BALL_R or oz >= aimZ - C.BALL_R:
+			continue
+		if not Level.obstacle_active(o, g.time + arrival * ((oz - pZ) / span)):
+			continue
+		var f: float = (oz - pZ) / span
+		var oc := Level.obstacle_center(o, g.time + arrival * f)
+		var px: float = lerpf(landX, tgtX, f)
+		var py: float = lerpf(landY, tgtY, f)
+		var hw: float = float(o["w"]) * 0.5 + C.BALL_R + 6.0   # = empreinte de COLLISION réelle (BALL_R + COLLISION_SLOP=4) + marge
+		var hh: float = float(o["h"]) * 0.5 + C.BALL_R + 6.0
+		if absf(px - float(oc["x"])) < hw and absf(py - float(oc["y"])) < hh and oz < best_z:
+			best_z = oz
+			best = {"ocx": float(oc["x"]), "ocy": float(oc["y"]), "hw": hw, "hh": hh, "f": f, "px": px, "py": py}
+	if best == null:
+		return {"x": tgtX, "y": tgtY}
+	var f2: float = best["f"]
+	# obstacle TROP PRÈS du joueur (f2 petit) : /f2 amplifierait la visée jusqu'au bord du trou (marge nulle).
+	# On ne dodge pas ces cas (invisable de toute façon) → la balle rebondit honnêtement dessus si besoin.
+	if f2 < 0.28:
+		return {"x": tgtX, "y": tgtY}
+	# sortir l'interception de l'empreinte par le côté le PLUS PROCHE, reporté sur la cible via /f
+	var dxl: float = (best["ocx"] - best["hw"]) - best["px"]
+	var dxr: float = (best["ocx"] + best["hw"]) - best["px"]
+	var shift_x: float = dxr if absf(dxr) < absf(dxl) else dxl
+	var dyt: float = (best["ocy"] - best["hh"]) - best["py"]
+	var dyb: float = (best["ocy"] + best["hh"]) - best["py"]
+	var shift_y: float = dyb if absf(dyb) < absf(dyt) else dyt
+	if absf(shift_x) <= absf(shift_y):
+		return {"x": tgtX + shift_x / f2, "y": tgtY}
+	return {"x": tgtX, "y": tgtY + shift_y / f2}
+
+## MEILLEURE OUVERTURE d'un mur à trous (éditeur) au moment où la balle ARRIVERA : admissible
+## (formes, rotation, portes cycliques — via opening_admits, la MÊME vérité que la collision),
+## large, et proche du point de chute. Porte fermée à l'arrivée → on vise le créneau suivant
+## (la balle fera une volée de plus, le bot n'insiste pas contre du plein).
+static func _best_opening(wall, t_arr: float, ballX: float, ballY: float, dims: Dictionary):
+	var best = null
+	for dtk in [0.0, 0.45, 0.9, 1.5]:
+		var bestScore := -INF
+		for op in Level.gate_openings(wall, t_arr + dtk, dims):
+			var pc: Vector2 = Level.opening_pass_center(op)
+			if not Level.opening_admits(op, pc.x, pc.y, C.BALL_R + 2.0):
+				continue
+			var margin: float = minf(float(op["hw"]), float(op["hh"]))
+			var score: float = margin * 0.01 - (absf(pc.x - ballX) + absf(pc.y - ballY)) * 0.002
+			if score > bestScore:
+				bestScore = score
+				best = {"x": pc.x, "y": pc.y, "hw": float(op["hw"]), "hh": float(op["hh"])}
+		if best != null:
+			break   # un créneau plus TÔT vaut toujours mieux qu'un plus tard
+	return best
+
 ## Remplit `inp` avec le coup de l'IA pour l'état courant de `g` (un Game).
 static func demo_input(g, inp):
 	var pZ: float = g.playerZ
@@ -206,11 +300,36 @@ static func demo_input(g, inp):
 	var limX: float = maxf(1.0, g.world.HALF_W - g.paddle.eff_hw())
 	var limY: float = maxf(1.0, g.world.HALF_H - g.paddle.eff_hh())
 	var throttle := 0.5
+	if String(g.status) == "ready" and ball != null and ball.stuck:
+		var wall0 = _next_gate(g, pZ, INF)
+		var startX := 0.0
+		var startY := 0.0
+		if wall0 != null:
+			var bo0 = _best_opening(wall0, g.time, ball.x, ball.y, {"HALF_W": g.world.HALF_W, "HALF_H": g.world.HALF_H})
+			if bo0 != null:
+				startX = float(bo0["x"])
+				startY = float(bo0["y"])
+			else:
+				var gp0 := Level.gate_gap(wall0, g.time)
+				startX = float(gp0["x"])
+				startY = float(gp0["y"])
+		var launchX := clampf(startX, -limX, limX)
+		var launchY := clampf(startY, -limY, limY)
+		if human_speed:
+			var st0: float = PAD_HUMAN_SPEED * C.FIXED_DT
+			launchX = move_toward(g.paddle.x, launchX, st0)
+			launchY = move_toward(g.paddle.y, launchY, st0)
+		inp.paddleX = clampf(launchX / limX, -1.0, 1.0)
+		inp.paddleY = clampf(launchY / limY, -1.0, 1.0)
+		inp.throttle = 0.35
+		inp.advanceFast = false
+		inp.launch = absf(g.paddle.x - startX) <= 28.0 and absf(g.paddle.y - startY) <= 28.0
+		return inp
 	if ball != null:
 		var landX: float = ball.x
 		var landY: float = ball.y
 		if ball.vz < -1:
-			var land := _sim_landing(ball, pZ, g.world.HALF_W, g.world.HALF_H)
+			var land := _sim_landing(g, ball, pZ, g.world.HALF_W, g.world.HALF_H)
 			landX = land["x"]
 			landY = land["y"]
 		var boss = null
@@ -246,6 +365,12 @@ static func demo_input(g, inp):
 			var arrival: float = dist_w / vz_post
 			if wall != null:
 				var gpf := Level.gate_gap(wall, g.time + arrival)
+				# MURS ÉDITEUR (multi-ouvertures/formes/portes cycliques) : viser la MEILLEURE VRAIE
+				# ouverture au moment de l'arrivée — gate_gap legacy ne connaît pas `holes`.
+				if wall.get("holes") != null:
+					var bo = _best_opening(wall, g.time + arrival, landX, landY, {"HALF_W": g.world.HALF_W, "HALF_H": g.world.HALF_H})
+					if bo != null:
+						gpf = bo
 				tgtX = gpf["x"]
 				tgtY = gpf["y"]
 				# DOUBLE-MUR : plusieurs gates au MÊME plan (ex. edge + hole superposés au stage 49). On vise
@@ -274,6 +399,13 @@ static func demo_input(g, inp):
 					var ft = _free_margin_target(g, wall, gpf, landX, landY, arrival)
 					tgtX = ft["x"]
 					tgtY = ft["y"]
+					# ANTI-TRICHE : contourner un SOLIDE indestructible sur la trajectoire, MAIS en restant
+					# DANS le trou (clamp) → on ne pousse jamais la balle dans un solide sans perdre le passage.
+					var dg := _dodge_obstacles(g, landX, landY, float(tgtX), float(tgtY), float(wall["z"]), pZ, arrival)
+					var hhw: float = maxf(0.0, float(gpf["hw"]) - C.BALL_R)
+					var hhh: float = maxf(0.0, float(gpf["hh"]) - C.BALL_R)
+					tgtX = clampf(float(dg["x"]), float(gpf["x"]) - hhw, float(gpf["x"]) + hhw)
+					tgtY = clampf(float(dg["y"]), float(gpf["y"]) - hhh, float(gpf["y"]) + hhh)
 			# visée tenant compte des REBONDS sur parois (pré-image la plus proche → offset minimal).
 			var wantVx: float = _aim_v(landX, tgtX, dist_w, vz_post, ballLimX)
 			var wantVy: float = _aim_v(landY, tgtY, dist_w, vz_post, ballLimY)

@@ -223,8 +223,6 @@ func _gather_input(dt: float) -> void:
 		inp.restart = true
 	if _just(KEY_P):
 		inp.pauseToggle = true
-	if _just(KEY_E) and (game.status == "title" or game.status == "intro"):
-		game.endless = not game.endless   # bascule campagne finie / endless depuis le titre
 	if _just(KEY_M):
 		audio.set_muted(not audio.muted)
 		profile["muted"] = audio.muted          # persiste le réglage son
@@ -611,7 +609,6 @@ func _draw_hud(g: Game, col: Color) -> void:
 	elif st == "title":
 		_center(g, "RICOCHEY", sz, -16)
 		_center(g, "espace / tap = jouer", sz, 16)
-		_center(g, ("MODE : ENDLESS" if g.endless else "MODE : CAMPAGNE 50") + "   (E)", sz, 48)
 	if demo:
 		draw_string(_font, Vector2(sz.x / 2 - 30, sz.y - 16), "DÉMO", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 0.3))
 

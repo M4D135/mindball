@@ -28,9 +28,9 @@ gdscript/warnings/inference_on_variant=1
 
 [display]
 
-window/size/viewport_width=600
-window/size/viewport_height=1300
-window/handheld/orientation=1
+window/size/viewport_width=1300
+window/size/viewport_height=600
+window/handheld/orientation=4
 window/dpi/allow_hidpi=true
 window/stretch/mode="disabled"
 

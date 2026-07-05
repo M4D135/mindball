@@ -60,6 +60,12 @@ func _setup_echo() -> void:
 	rev.wet = 0.10        # très léger → le son SEC modal domine (celui que David aime)
 	rev.dry = 1.0
 	AudioServer.add_bus_effect(bus, rev)
+	# LIMITEUR de bus (anti-CLIPPING inter-sons) : plusieurs impacts simultanés ne saturent plus la sortie.
+	var lim := AudioEffectLimiter.new()
+	lim.ceiling_db = -0.5
+	lim.threshold_db = -3.0
+	lim.soft_clip_db = 2.0
+	AudioServer.add_bus_effect(bus, lim)
 
 ## Crée le pool d'AudioStreamPlayer à la demande (robuste quel que soit le timing de _ready,
 ## notamment dans un SceneTree headless de test).
@@ -163,10 +169,11 @@ func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
 		"electric": _zap(voices, at)
 		"paddle":   _mat_bounce(voices)                              # timbre selon skin équipé
 		"perfect":  _arp(voices, [784.0, 1047.0, 1319.0], 0.06, W_SINE, 0.42)  # franchissement PARFAIT : carillon brillant
-		"launch":   _v(voices, 300.0, 0.18, W_SQUARE, 0.5, 880.0, 0.0, 9.0)
+		"cleared":  _whoosh(voices, at)   # FRANCHISSEMENT d'une ouverture : le geste central devient audible
+		"launch":   _launch(voices)   # détente mécanique + ping métallique (même famille que la raquette)
 		"powerup":  _arp(voices, [523.0, 659.0, 784.0], 0.07, W_TRI, 0.4)
 		"levelup":  _arp(voices, [523.0, 784.0, 1047.0], 0.08, W_SQUARE, 0.4)
-		"lose":     _v(voices, 400.0, 0.35, W_SAW, 0.45, 90.0)
+		"lose":     _lose(voices)     # chute grave adoucie (le saw brut était agressif)
 		"gameover": _arp(voices, [330.0, 247.0, 165.0, 110.0], 0.18, W_SAW, 0.42)
 		"win":      _arp(voices, [392.0, 523.0, 659.0, 784.0, 1047.0], 0.12, W_SQUARE, 0.42)
 		_:          return
@@ -175,59 +182,60 @@ func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
 
 # ───────────────────────────── Timbres ─────────────────────────────
 
-## Rebond bille d'acier sur mur/obstacle de MATÉRIAU variable (cf bounceMat dans audio.ts).
-func _bounce_mat(voices: Array, mat: int, base: float, vol: float) -> void:
-	match mat:
-		1: # VERRE : ting cristallin aigu
-			_v(voices, base * 6.0, 0.10, W_SINE, vol * 0.8)
-			_v(voices, base * 9.0, 0.07, W_SINE, vol * 0.35)
-		2: # BOIS : thock mat, grave et court
-			_v(voices, base * 1.1, 0.05, W_TRI, vol, base * 0.7)
-			_v(voices, base * 2.0, 0.03, W_SINE, vol * 0.3)
-		3: # PIERRE : clac sec medium
-			_v(voices, base * 1.6, 0.045, W_SQUARE, vol * 0.9, base * 0.9)
-			_v(voices, base * 0.8, 0.06, W_TRI, vol * 0.5)
-		4: # CRISTAL : carillon brillant qui résonne
-			_v(voices, base * 4.0, 0.18, W_SINE, vol * 0.85)
-			_v(voices, base * 6.3, 0.14, W_SINE, vol * 0.4)
-		_: # 0 = MÉTAL / ACIER : impact MODAL (même caractère que la raquette, version courte) →
-			# clic métallique + modes inharmoniques d'une plaque (ratios 1 / 2.756 / 5.404).
-			_v(voices, base * 13.0, 0.0012, W_SINE, vol * 0.5, base * 8.0)   # clic dur
-			_v(voices, base, 0.34, W_SINE, vol, -1.0, 0.0, 3.0)             # mode 1 (fondamentale)
-			_v(voices, base * 2.756, 0.20, W_SINE, vol * 0.52)             # mode 2.756
-			_v(voices, base * 5.404, 0.11, W_SINE, vol * 0.28)            # mode 5.404
+## Rebond bille sur mur/obstacle : TOUJOURS l'impact MODAL acier (même caractère que la raquette,
+## version courte) — les variantes verre/bois/pierre/cristal par zone sont RETIRÉES (retour David
+## « nul ») : UN seul caractère sonore, seule la HAUTEUR (base) et le volume varient par type d'impact.
+func _bounce_mat(voices: Array, _mat: int, base: float, vol: float) -> void:
+	_v(voices, base * 13.0, 0.0012, W_SINE, vol * 0.5, base * 8.0)   # clic dur
+	_v(voices, base, 0.34, W_SINE, vol, -1.0, 0.0, 3.0)             # mode 1 (fondamentale)
+	_v(voices, base * 2.756, 0.20, W_SINE, vol * 0.52)             # mode 2.756
+	_v(voices, base * 5.404, 0.11, W_SINE, vol * 0.28)            # mode 5.404
 
-## Rebond sur la raquette, timbre selon la MATIÈRE du skin (cf matBounce dans audio.ts).
+## Rebond sur la raquette : TOUJOURS le TING MODAL acier (celui que David aime). Le timbre ne suit
+## PLUS la matière/le décor — c'était LA cause du « le bruit change en cours de jeu puis devient
+## pourri » : dès que l'ambiance changeait, set_material basculait vers des variantes pauvres.
 func _mat_bounce(voices: Array) -> void:
-	match _material:
-		"gold":
-			_v(voices, 320.0, 0.12, W_TRI, 0.55, 560.0, 0.0, 9.0)
-		"wood":
-			_v(voices, 160.0, 0.05, W_TRI, 0.5)
-		"glass":
-			_v(voices, 1150.0, 0.13, W_SINE, 0.44)
-			_v(voices, 1720.0, 0.10, W_SINE, 0.19)
-		"gem":
-			_v(voices, 880.0, 0.16, W_SINE, 0.47)
-		"plasma":
-			_v(voices, 200.0, 0.13, W_SAW, 0.55, 760.0, 0.0, 9.0)
-		_: # ACIER : impact MODAL réaliste (clic + burst d'attaque + modes inharmoniques d'une plaque
-			# métallique : ratios 1/2.756/5.404/8.933/13.34, décroissances par mode) — recette Codex.
-			_v(voices, 4200.0, 0.0012, W_SINE, 0.30, 2600.0)         # clic dur acier (pitch drop)
-			_v(voices, 0.0, 0.006, W_NOISE, 0.40)                    # burst d'attaque
-			_v(voices, 210.0, 1.30, W_SINE, 0.54, -1.0, 0.0, 3.0)    # mode 1 (fondamentale, décroît lent)
-			_v(voices, 579.0, 0.70, W_SINE, 0.30, -1.0, 0.001, 4.0)  # mode 2.756
-			_v(voices, 1135.0, 0.42, W_SINE, 0.19, -1.0, 0.001, 6.0) # mode 5.404
-			_v(voices, 1876.0, 0.24, W_SINE, 0.12, -1.0, 0.002, 5.0) # mode 8.933
-			_v(voices, 2801.0, 0.14, W_SINE, 0.07, -1.0, 0.002, 4.0) # mode 13.34
+	# ACIER : impact MODAL réaliste (clic + burst d'attaque + modes inharmoniques d'une plaque
+	# métallique : ratios 1/2.756/5.404/8.933/13.34, décroissances par mode) — recette Codex.
+	_v(voices, 4200.0, 0.0012, W_SINE, 0.30, 2600.0)         # clic dur acier (pitch drop)
+	_v(voices, 0.0, 0.006, W_NOISE, 0.40)                    # burst d'attaque
+	_v(voices, 210.0, 1.30, W_SINE, 0.54, -1.0, 0.0, 3.0)    # mode 1 (fondamentale, décroît lent)
+	_v(voices, 579.0, 0.70, W_SINE, 0.30, -1.0, 0.001, 4.0)  # mode 2.756
+	_v(voices, 1135.0, 0.42, W_SINE, 0.19, -1.0, 0.001, 6.0) # mode 5.404
+	_v(voices, 1876.0, 0.24, W_SINE, 0.12, -1.0, 0.002, 5.0) # mode 8.933
+	_v(voices, 2801.0, 0.14, W_SINE, 0.07, -1.0, 0.002, 4.0) # mode 13.34
+
+## WHOOSH du chas d'aiguille : souffle court + ping qui S'ÉLOIGNE (sweep descendant) — discret,
+## même famille sobre que le reste (pas de nouvelle « couleur » sonore, juste de l'air qui passe).
+func _whoosh(voices: Array, at: float) -> void:
+	_v(voices, 0.0, 0.12, W_NOISE, 0.20 * at)                      # souffle bref
+	_v(voices, 620.0, 0.16, W_SINE, 0.16 * at, -260.0)             # ping qui file au loin (descend)
+	_v(voices, 1240.0, 0.10, W_SINE, 0.08 * at, -420.0, 0.02)      # harmonique discrète
 
 func _crumble(voices: Array, at: float) -> void:
-	_v(voices, 0.0, 0.16, W_NOISE, 0.5 * at)   # bruit filtré (lowpass interne)
-	_v(voices, 90.0, 0.18, W_TRI, 0.35 * at)   # corps grave
+	_v(voices, 0.0, 0.05, W_NOISE, 0.38 * at)                     # attaque SÈCHE (le coup)
+	_v(voices, 0.0, 0.16, W_NOISE, 0.5 * at)                      # bruit filtré (lowpass interne)
+	_v(voices, 90.0, 0.18, W_TRI, 0.35 * at)                      # corps grave
+	_v(voices, 1135.0, 0.14, W_SINE, 0.24 * at, -1.0, 0.01, 5.0)  # ÉCLATS métalliques (mêmes modes que la raquette)
+	_v(voices, 1876.0, 0.10, W_SINE, 0.18 * at, -1.0, 0.02, 6.0)
 
 func _zap(voices: Array, at: float) -> void:
-	_v(voices, 0.0, 0.14, W_NOISE, 0.4 * at)
-	_v(voices, 110.0, 0.14, W_SQUARE, 0.2 * at)
+	_v(voices, 0.0, 0.12, W_NOISE, 0.42 * at)
+	_v(voices, 2400.0, 0.10, W_SAW, 0.16 * at, 300.0)             # décharge qui PLONGE (vraie étincelle)
+	_v(voices, 96.0, 0.10, W_SQUARE, 0.20 * at)                   # buzz grave bref
+
+## LANCEMENT : détente mécanique (souffle + thump court) + ping des modes de la raquette → cohérent.
+func _launch(voices: Array) -> void:
+	_v(voices, 0.0, 0.05, W_NOISE, 0.22)
+	_v(voices, 140.0, 0.09, W_TRI, 0.40, 60.0)
+	_v(voices, 579.0, 0.16, W_SINE, 0.30, -1.0, 0.01, 4.0)
+	_v(voices, 1135.0, 0.10, W_SINE, 0.15, -1.0, 0.015, 5.0)
+
+## PERTE DE VIE : chute grave (tri, moins criard que le saw) + choc sourd — triste sans être strident.
+func _lose(voices: Array) -> void:
+	_v(voices, 0.0, 0.10, W_NOISE, 0.26)
+	_v(voices, 220.0, 0.30, W_TRI, 0.5, 70.0)
+	_v(voices, 330.0, 0.22, W_SINE, 0.26, 110.0, 0.03)
 
 func _arp(voices: Array, freqs: Array, step: float, wave: int, vol: float) -> void:
 	for i in freqs.size():
@@ -252,6 +260,10 @@ func _render_and_play(voices: Array, pan: float) -> void:
 	buf.resize(n)
 	for v in voices:
 		_mix_voice(buf, v)
+	# LIMITEUR DOUX (anti-CLIPPING) : les voix s'additionnent (impacts simultanés → >1.0 = distorsion
+	# dure). tanh = compression progressive : transparent à faible niveau, arrondi propre quand ça tape.
+	for i in range(buf.size()):
+		buf[i] = tanh(buf[i] * 1.1) * 0.85
 	var stream := _build_stream(buf, pan)
 
 	_ensure_pool()

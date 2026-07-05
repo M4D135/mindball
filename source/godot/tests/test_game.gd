@@ -39,14 +39,26 @@ func _bot_progress(seed_text: String, target: int) -> void:
 	var inp := InputState.new()
 	var max_steps := 200000
 	var reached := 1
+	var old_human := DemoBot.human_speed
+	var old_avoid := DemoBot.avoid_obstacles
+	var old_speed := DemoBot.PAD_HUMAN_SPEED
+	DemoBot.human_speed = true
+	DemoBot.avoid_obstacles = true
+	DemoBot.PAD_HUMAN_SPEED = 2600.0
 	for i in range(max_steps):
 		DemoBot.demo_input(g, inp)
 		g.step(C.FIXED_DT, inp)
 		if not _check_bounds(g, "bot[%s]@step%d" % [seed_text, i]):
+			DemoBot.human_speed = old_human
+			DemoBot.avoid_obstacles = old_avoid
+			DemoBot.PAD_HUMAN_SPEED = old_speed
 			return
 		reached = g.stage()
 		if reached >= target:
 			break
+	DemoBot.human_speed = old_human
+	DemoBot.avoid_obstacles = old_avoid
+	DemoBot.PAD_HUMAN_SPEED = old_speed
 	if reached < target:
 		_fail("bot[%s] bloqué au stage %d (cible %d) — l'IA n'avance pas" % [seed_text, reached, target])
 	else:

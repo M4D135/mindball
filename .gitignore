@@ -11,6 +11,18 @@ source/godot/.godot/
 source/godot/build-ios/dd/
 source/godot/build-ios/dd-sim/
 source/godot/build-ios/*.xcframework/**/*.dSYM/
+source/godot/build-ios/*.ipa
+source/godot/build-ios/*.xcarchive/
+source/godot/build-ios/*-dev.xcarchive/
+source/godot/build-ios/export-dev-*/
+source/godot/build-ios/DistributionSummary.plist
+source/godot/build-ios/ExportOptions.plist
+source/godot/build-ios/Packaging.log
+
+# Build macOS — app exportée, régénérable depuis Godot.
+# On garde seulement le .gdignore pour éviter que Godot scanne le .app comme des ressources.
+source/godot/build-macos/*
+!source/godot/build-macos/.gdignore
 
 # Binaires Godot compilés (gros, régénérés par l'export iOS) — on garde le .pck (source du projet)
 source/godot/build-ios/Ricochey.xcframework/

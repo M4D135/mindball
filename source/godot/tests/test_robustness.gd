@@ -108,8 +108,80 @@ func _gate_solid_rebound() -> void:
 	else:
 		print("  ✓ gate plein : la bille rebondit (vz=%.1f, z=%.0f)" % [b.vz, b.z])
 
+func _cleared_gate_still_collides() -> void:
+	# Régression visuel/physique : un gate cleared reste rendu jusqu'au passage caméra ; tant qu'il est visible,
+	# il doit rester solide dans ses parties pleines. Sinon la bille traverse un mur dessiné.
+	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
+	g.status = "playing"
+	var b: Variant = g.balls[0]
+	b.stuck = false; b.x = 0.0; b.y = 0.0; b.z = g.playerZ + 10.0
+	b.vx = 0.0; b.vy = 0.0; b.vz = 1500.0
+	var wall := Level._gate({"z": g.playerZ + 800.0, "holeX": 300.0, "holeY": 300.0, "holeW": 60.0, "holeH": 60.0, "kind": "hole", "cleared": true})
+	g.gates = [wall]
+	g.obstacles = []; g.magnets = []; g.powerups = []
+	for _i in range(80):
+		g._substep(C.FIXED_DT, InputState.new())
+	if b.vz > 0.0 and b.z > float(wall["z"]):
+		_fail("gate cleared visible : bille a traversé le plein d'un mur encore rendu (vz=%.1f z=%.0f wall=%.0f)" % [b.vz, b.z, float(wall["z"])])
+	elif not wall.get("cleared"):
+		_fail("gate cleared visible : le statut cleared ne doit pas être perdu")
+	else:
+		print("  ✓ gate cleared visible : le plein reste solide, pas de traversée fantôme (vz=%.1f)" % b.vz)
+
+func _gate_swept_xy_rebound() -> void:
+	# Régression anti-tunnel : la bille traverse le plan du gate ENTRE deux ticks avec une forte vitesse X.
+	# Le test doit utiliser la position interpolée AU PLAN, pas une extrapolation depuis la position finale.
+	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
+	g.status = "playing"
+	g.gates = [Level._gate({"z": C.MAX_VZ * C.FIXED_DT * 0.5, "holeX": -35.0, "holeY": 0.0,
+		"holeW": 50.0, "holeH": 960.0, "kind": "slide", "axis": "x", "amp": 0.0, "period": 3.0})]
+	g.obstacles = []; g.magnets = []; g.powerups = []
+	var b: Variant = g.balls[0]
+	b.stuck = false; b.x = -50.0; b.y = 0.0; b.z = 0.0
+	b.vx = 1200.0; b.vy = 0.0; b.vz = C.MAX_VZ
+	g._substep(C.FIXED_DT, InputState.new())
+	if b.vz > 0.0 or g.gates[0].get("cleared"):
+		_fail("gate swept XY : bille passée par extrapolation latérale (x %.1f→%.1f, vz=%.1f, cleared=%s)" % [b._prevX, b.x, b.vz, str(g.gates[0].get("cleared"))])
+	else:
+		print("  ✓ gate swept XY : le plein rebondit malgré la vitesse latérale (vz=%.1f)" % b.vz)
+
+func _obstacle_swept_xy_rebound() -> void:
+	# Même garde-fou pour les obstacles : un contact par le rayon de la bille au milieu du tick ne doit pas
+	# être raté parce que la position finale est déjà sortie de l'empreinte.
+	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
+	g.status = "playing"
+	g.gates = []
+	g.obstacles = [Level._obs({"z": C.MAX_VZ * C.FIXED_DT * 0.5, "x": 0.0, "y": 0.0, "w": 2.0, "h": 400.0})]
+	g.magnets = []; g.powerups = []
+	var b: Variant = g.balls[0]
+	b.stuck = false; b.x = 15.5; b.y = 0.0; b.z = 0.0
+	b.vx = 1200.0; b.vy = 0.0; b.vz = C.MAX_VZ
+	g._substep(C.FIXED_DT, InputState.new())
+	if b.vz > 0.0 and b.z > float(g.obstacles[0]["z"]):
+		_fail("obstacle swept XY : bille a tunnelé l'obstacle fin (x %.1f→%.1f, z=%.1f, vz=%.1f)" % [b._prevX, b.x, b.z, b.vz])
+	else:
+		print("  ✓ obstacle swept XY : contact latéral interpolé, rebond OK (vz=%.1f)" % b.vz)
+
+func _obstacle_before_gate_same_tick() -> void:
+	# Obstacle et gate quasi collés dans le même substep : le gate derrière ne doit pas rebondir d'abord puis
+	# faire croire à l'obstacle que la bille revient depuis l'arrière, ce qui l'éjecterait côté fond.
+	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
+	g.status = "playing"
+	var oz := C.MAX_VZ * C.FIXED_DT * 0.66
+	g.obstacles = [Level._obs({"z": oz, "x": 0.0, "y": 0.0, "w": 500.0, "h": 500.0})]
+	g.gates = [Level._gate({"z": oz + 8.0, "holeX": 300.0, "holeY": 300.0, "holeW": 40.0, "holeH": 40.0, "kind": "slide", "axis": "x", "amp": 0.0, "period": 3.0})]
+	g.magnets = []; g.powerups = []
+	var b: Variant = g.balls[0]
+	b.stuck = false; b.x = 0.0; b.y = 0.0; b.z = 0.0
+	b.vx = 0.0; b.vy = 0.0; b.vz = C.MAX_VZ
+	g._substep(C.FIXED_DT, InputState.new())
+	if b.vz > 0.0 or b.z > oz:
+		_fail("double plan obstacle→gate : bille éjectée côté fond (z=%.1f oz=%.1f vz=%.1f)" % [b.z, oz, b.vz])
+	else:
+		print("  ✓ double plan obstacle→gate : l'obstacle garde la bille côté joueur (z=%.1f, vz=%.1f)" % [b.z, b.vz])
+
 func _pierce_destroys_obstacle() -> void:
-	# pierce actif : un obstacle (non-boss) doit être DÉTRUIT en un seul passage (broken=true).
+	# pierce actif : un obstacle (non-boss) doit être DÉTRUIT en un seul passage et disparaître du champ.
 	var g := Game.new(); g.set_seed("RICOCHEY"); g.start_game(1, 0.0)
 	g.status = "playing"
 	g.pierceT = 5.0
@@ -122,14 +194,12 @@ func _pierce_destroys_obstacle() -> void:
 	var walls_before := g.wallsBroken
 	for _i in range(80):
 		g._substep(C.FIXED_DT, InputState.new())
-	# L'obstacle est détruit pour la PHYSIQUE, mais reste dans la liste tant qu'il n'est pas derrière :
-	# le rendu peut donc afficher une carcasse/fissure au lieu de le faire disparaître au loin.
 	if g.wallsBroken <= walls_before:
 		_fail("pierce : obstacle non détruit alors que pierceT>0 (wallsBroken=%d)" % g.wallsBroken)
-	elif g.obstacles.is_empty() or not g.obstacles[0].get("broken"):
-		_fail("pierce : obstacle cassé purgé trop tôt au lieu de rester visible jusqu'au passage caméra")
+	elif not g.obstacles.is_empty():
+		_fail("pierce : obstacle détruit mais encore présent dans le champ/rendu (count=%d)" % g.obstacles.size())
 	else:
-		print("  ✓ pierce : obstacle détruit en un passage mais conservé pour le rendu (wallsBroken %d→%d)" % [walls_before, g.wallsBroken])
+		print("  ✓ pierce : obstacle détruit en un passage et retiré du champ (wallsBroken %d→%d)" % [walls_before, g.wallsBroken])
 
 func _brick_wall_breach() -> void:
 	# Propriété ciblée : une BRIQUE (kind brick, hp=N) perd 1 HP par coup de bille, et CASSE à hp<=0.
@@ -151,8 +221,10 @@ func _brick_wall_breach() -> void:
 		g._substep(C.FIXED_DT, InputState.new())
 	if g.wallsBroken <= walls_before:
 		_fail("brick : brique non cassée après 4000 ticks (wallsBroken=%d, hp0=%d)" % [g.wallsBroken, hp0])
+	elif not g.obstacles.is_empty():
+		_fail("brick : brique cassée mais encore présente dans le champ/rendu (count=%d)" % g.obstacles.size())
 	else:
-		print("  ✓ brick : brique HP=%d détruite (wallsBroken %d→%d)" % [hp0, walls_before, g.wallsBroken])
+		print("  ✓ brick : brique HP=%d détruite et retirée du champ (wallsBroken %d→%d)" % [hp0, walls_before, g.wallsBroken])
 
 func _brick_wall_marker_no_cap() -> void:
 	# Le gate brickWall est seulement un marqueur logique derrière les briques. S'il cape le scrolling,
@@ -233,6 +305,10 @@ func _initialize() -> void:
 	print("B) Collisions ciblées :")
 	_gate_hole_passthrough()
 	_gate_solid_rebound()
+	_cleared_gate_still_collides()
+	_gate_swept_xy_rebound()
+	_obstacle_swept_xy_rebound()
+	_obstacle_before_gate_same_tick()
 	_pierce_destroys_obstacle()
 	_brick_wall_breach()
 	_brick_wall_marker_no_cap()

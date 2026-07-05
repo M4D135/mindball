@@ -11,6 +11,7 @@ extends RefCounted
 const C := preload("res://core/constants.gd")
 const RNG := preload("res://core/rng.gd")
 const Level := preload("res://core/level.gd")
+const EditorLevel := preload("res://core/editor_level.gd")
 const Ball := preload("res://core/ball.gd")
 const Paddle := preload("res://core/paddle.gd")
 const DemoBot := preload("res://core/demo_bot.gd")  # réutilisé par l'IA du paddle ennemi (_fold)
@@ -26,6 +27,7 @@ const MAX_BALLS := 6
 const TWIN_TIME := 14.0
 const CULL_BEHIND := 500.0
 const COLLIDE_BROAD := C.MAX_VZ * C.FIXED_DT + 2.0 * C.BALL_R + 8.0
+const COLLISION_SLOP := 4.0
 const GLUE_HOLD_S := 2.0
 const FINAL_STAGE := 50  # campagne finie : franchir le stage 50 = VICTOIRE ("Ultimate Light"), sauf mode endless
 
@@ -93,6 +95,7 @@ var gates: Array = []
 var obstacles: Array = []
 var powerups: Array = []
 var magnets: Array = []
+var finishes: Array = []   # lignes d'arrivée (éditeur) : franchies par le couloir = win
 var lastPowerKind := ""   # dernier power-up ramassé → couleur du cadre raquette (rendu)
 var _genTo := 0
 var _prevStage := 1
@@ -100,6 +103,7 @@ var _fieldTick := 0
 var _snaps: Array = []
 var _acc := 0.0
 var _scoreF := 0.0
+var editorPack = null          # null = campagne procedurale; Dictionary = pack fait main par l'editeur
 var _ticks := 0   # compteurs de TICKS (déterminisme) : time = _ticks * FIXED_DT (calculé, pas accumulé)
 var _introTicks := 0   # intro en ticks (= introT en secondes / FIXED_DT)
 var _hitStopTicks := 0  # hit-stop en ticks restants (gel exact, indépendant du framerate)
@@ -149,8 +153,67 @@ func set_seed(text: String) -> void:
 			break
 	seedNum = RNG.hash_seed(text)
 
+func set_editor_pack(pack) -> void:
+	editorPack = null if pack == null else EditorLevel.normalize_pack(pack)
+	rebuild_field()
+
+func clear_editor_pack() -> void:
+	editorPack = null
+	rebuild_field()
+
+func editor_level_count() -> int:
+	if editorPack == null:
+		return 0
+	return int(editorPack["levels"].size())
+
+func current_editor_level():
+	if editorPack == null or editorPack["levels"].is_empty():
+		return null
+	var idx := clampi(stage() - 1, 0, editorPack["levels"].size() - 1)
+	return editorPack["levels"][idx]
+
+func editor_theme():
+	var lvl = current_editor_level()
+	return null if lvl == null else lvl["theme"]
+
+## Thème d'éditeur d'un STAGE PRÉCIS (pour la couleur PAR POSITION : le rendu colore chaque élément
+## selon SON niveau, pas le niveau courant — plus de bascule de décor au passage).
+func editor_theme_at(stage_num: int):
+	if editorPack == null or editorPack["levels"].is_empty():
+		return null
+	var idx := clampi(stage_num - 1, 0, editorPack["levels"].size() - 1)
+	return editorPack["levels"][idx]["theme"]
+
 # --- accesseurs (étaient des getters TS) ---
+## LONGUEURS DE NIVEAU VARIABLES (pack éditeur seulement — le procédural garde la formule = golden intact).
+func editor_level_span(idx: int) -> float:
+	if editorPack == null or idx < 0 or idx >= editorPack["levels"].size():
+		return C.STAGE_SPAN
+	return maxf(4800.0, float(editorPack["levels"][idx].get("span", C.STAGE_SPAN)))
+
+## Base z ABSOLUE du niveau idx = somme des longueurs des niveaux précédents.
+func editor_level_base(idx: int) -> float:
+	if editorPack == null:
+		return float(idx) * C.STAGE_SPAN
+	var b := 0.0
+	for i in range(mini(idx, editorPack["levels"].size())):
+		b += editor_level_span(i)
+	return b
+
+## Index (0-based) du niveau contenant z. Pack éditeur : segments cumulés ; sinon formule.
+func stage_index_at(z: float) -> int:
+	if editorPack == null:
+		return maxi(0, floori(z / C.STAGE_SPAN))
+	var b := 0.0
+	for i in range(editorPack["levels"].size()):
+		b += editor_level_span(i)
+		if z < b:
+			return i
+	return maxi(0, editorPack["levels"].size() - 1)
+
 func stage() -> int:
+	if editorPack != null:
+		return stage_index_at(playerZ) + 1
 	return floori(playerZ / C.STAGE_SPAN) + 1
 func level_number() -> int:
 	return stage()
@@ -160,6 +223,9 @@ func theme_index() -> int:
 func is_challenge() -> bool:
 	return Level.is_challenge_stage(stage() - 1)
 func light_mode() -> String:
+	var et = editor_theme()
+	if et != null:
+		return String(et.get("light", "normal"))
 	# Un PASSAGE thémé impose son ambiance lumineuse ; sinon ambiance déterministe normale.
 	var pt = passage_theme()
 	if pt != null:
@@ -176,6 +242,9 @@ func shape_morph() -> int:
 func passage_theme():
 	return Level.passage_theme_of(stage())
 func progress() -> float:
+	if editorPack != null:
+		var i := stage_index_at(playerZ)
+		return clampf((playerZ - editor_level_base(i)) / editor_level_span(i), 0.0, 1.0)
 	return fmod(playerZ, C.STAGE_SPAN) / C.STAGE_SPAN
 func stage_code() -> String:
 	return _code_for(stage() - 1)
@@ -213,14 +282,15 @@ func _punch(s: float) -> void:
 func _ball_speed_cap(stage_num := -1) -> float:
 	var s := stage() if stage_num <= 0 else stage_num
 	var cap: float
+	# RAMPE ADOUCIE (David « elle accélère trop, vite injouable ») : bases ~un cran plus bas + deltas ~-40 %.
 	if s <= 3:
-		cap = 1400.0 + float(s - 1) * 80.0
+		cap = 1300.0 + float(s - 1) * 50.0
 	elif s <= 8:
-		cap = 1620.0 + float(s - 3) * 95.0
+		cap = 1400.0 + float(s - 3) * 60.0
 	elif s <= 20:
-		cap = 2100.0 + float(s - 8) * 55.0
+		cap = 1700.0 + float(s - 8) * 40.0
 	else:
-		cap = 2760.0 + float(s - 20) * 25.0
+		cap = 2180.0 + float(s - 20) * 15.0
 	var spdMode := 0.90 if difficulty == 0 else (1.08 if difficulty == 2 else 1.0)
 	return clampf(cap * spdMode, C.INITIAL_VZ * 0.75, C.MAX_VZ)
 
@@ -252,10 +322,17 @@ func _find_first(arr: Array, pred: Callable) -> Variant:
 # --- champ continu : génère devant, purge derrière ---
 func ensure_field() -> void:
 	var horizon := playerZ + C.DRAW_DISTANCE + C.STAGE_SPAN
-	while _genTo * C.STAGE_SPAN < horizon:
-		var c := Level.gen_chunk(_genTo, seedNum, world.dims())
+	while true:
+		if editorPack != null:
+			if _genTo >= int(editorPack["levels"].size()) or editor_level_base(_genTo) >= horizon:
+				break
+		elif _genTo * C.STAGE_SPAN >= horizon:
+			break
+		var c = _editor_chunk(_genTo)
+		if c == null:
+			c = Level.gen_chunk(_genTo, seedNum, world.dims())
 		gates.append_array(c["gates"])
-		if enableMultiWalls:
+		if editorPack == null and enableMultiWalls:
 			# Mur multi : ajoute SAUF s'il est colle a un mur de briques / boss (balle piegee ENTRE les
 			# deux plans = COINCE injuste). Dans ce cas on le laisse tomber (le mur multi est optionnel).
 			for mw in Level.gen_multi_gates(_genTo, seedNum, world.dims()):
@@ -266,35 +343,78 @@ func ensure_field() -> void:
 						break
 				if not tooClose:
 					gates.append(mw)
-		if enableEnemyPaddle:
+		if editorPack == null and enableEnemyPaddle:
 			enemyMarkers.append_array(Level.gen_enemy_paddles(_genTo, seedNum, world.dims()))
 		obstacles.append_array(c["obstacles"])
 		powerups.append_array(c["powerups"])
 		magnets.append_array(c["magnets"])
+		finishes.append_array(c.get("finishes", []))   # lignes d'arrivée (chunks éditeur ; procédural = absent)
 		_genTo += 1
 	var back := playerZ - CULL_BEHIND
 	if gates.size() and gates[0]["z"] < back:
 		gates = gates.filter(func(g): return g["z"] >= back)
 	_fieldTick += 1
 	if _fieldTick % 20 == 0:
-		obstacles = obstacles.filter(func(o): return o["z"] >= back)
+		obstacles = obstacles.filter(func(o): return o["z"] >= back and not o.get("broken"))
 		powerups = powerups.filter(func(p): return p["z"] >= back and not p.get("taken"))
 		magnets = magnets.filter(func(m): return m["z"] + m["zr"] >= back)
 		enemyMarkers = enemyMarkers.filter(func(m): return m["z"] >= back)
 
+func _editor_chunk(stage_index: int):
+	if editorPack == null:
+		return null
+	if stage_index < 0 or stage_index >= editorPack["levels"].size():
+		return {"gates": [], "obstacles": [], "powerups": [], "magnets": [], "finishes": []}
+	# base EXPLICITE (somme des longueurs des niveaux précédents) → niveaux de longueur variable
+	return EditorLevel.level_to_chunk(editorPack["levels"][stage_index], stage_index, world.dims(), editor_level_base(stage_index))
+
 ## Régénère le champ avec les dimensions de monde COURANTES (changement d'orientation).
 func rebuild_field() -> void:
-	var z0 := floori(playerZ / C.STAGE_SPAN) * C.STAGE_SPAN
+	var chunk_idx := stage_index_at(playerZ) if editorPack != null else floori(playerZ / C.STAGE_SPAN)
+	var z0 := editor_level_base(chunk_idx) if editorPack != null else float(chunk_idx) * C.STAGE_SPAN
 	gates = gates.filter(func(g): return g["z"] < z0)
 	obstacles = obstacles.filter(func(o): return o["z"] < z0)
 	powerups = powerups.filter(func(p): return p["z"] < z0)
 	magnets = magnets.filter(func(m): return m["z"] < z0)
-	_genTo = floori(z0 / C.STAGE_SPAN)
+	_genTo = chunk_idx
 	ensure_field()
 	if status == "playing" or status == "ready":
 		for b in balls:
 			b.reset_on_paddle(0, 0, playerZ)
 		status = "ready"
+
+## ÉDITEUR LIVE : régénère TOUT le pack (tous les niveaux) en z absolu, SANS purge derrière.
+## Contrairement à ensure_field (streaming avant + cull), tout le pack reste présent en permanence
+## → on peut scruber playerZ librement en avant/arrière dans le couloir (mode construction 3D).
+## Aucun effet sur la campagne procédurale (appelé uniquement quand editorPack != null).
+func editor_rebuild() -> void:
+	gates.clear()
+	obstacles.clear()
+	powerups.clear()
+	magnets.clear()
+	finishes.clear()
+	enemyMarkers.clear()
+	if editorPack == null:
+		_genTo = 0
+		ensure_field()
+		return
+	var n := int(editorPack["levels"].size())
+	for i in range(n):
+		var c = _editor_chunk(i)
+		if c == null:
+			continue
+		gates.append_array(c["gates"])
+		obstacles.append_array(c["obstacles"])
+		powerups.append_array(c["powerups"])
+		magnets.append_array(c["magnets"])
+		finishes.append_array(c.get("finishes", []))
+	_genTo = n
+
+## Longueur totale (z) du pack éditeur = borne de scrub du curseur de construction.
+func editor_span() -> float:
+	if editorPack == null:
+		return C.STAGE_SPAN
+	return maxf(C.STAGE_SPAN, editor_level_base(editorPack["levels"].size()))
 
 func start_game(n := 1, startZ := 0.0) -> void:
 	numPlayers = int(clampi(n, 1, 2))
@@ -339,16 +459,18 @@ func lives_arr() -> Array:
 func _fresh_run(startZ: float) -> Dictionary:
 	var b = Ball.new()
 	b.reset_on_paddle(0, 0, startZ)
+	var start_idx := stage_index_at(maxf(0.0, startZ - CULL_BEHIND)) if editorPack != null else int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN)))
+	var prev_stage := stage_index_at(startZ) + 1 if editorPack != null else floori(startZ / C.STAGE_SPAN) + 1
 	return {
 		"lives": C.START_LIVES, "score": 0, "scoreF": 0.0, "playerZ": startZ,
-		"stageTime": C.stage_time_budget(floori(startZ / C.STAGE_SPAN) + 1),
+		"stageTime": C.stage_time_budget(prev_stage),
 		"balls": [b], "glue": false, "glueTtl": 0.0, "volleys": 0, "wallsBroken": 0, "combo": 0, "comboTimer": 0.0,
 		"twinActive": false, "twinTtl": 0.0, "twinX": 0.0, "twinY": 0.0, "twinHW": _base_paddle_hw(), "twinHH": _base_paddle_hh(),
 		"paddleHW": _base_paddle_hw(), "paddleHH": _base_paddle_hh(),
 		"gates": [], "obstacles": [], "powerups": [], "magnets": [],
 		"enemyMarkers": [], "fieldTick": 0,
-		"genTo": int(max(0, floori((startZ - CULL_BEHIND) / C.STAGE_SPAN))),
-		"prevStage": floori(startZ / C.STAGE_SPAN) + 1,
+		"genTo": start_idx,
+		"prevStage": prev_stage,
 		"timeoutCount": 0,
 		"pierceT": 0.0, "shieldOn": false, "scoreMulT": 0.0, "fastT": 0.0, "fogT": 0.0,
 		"time": 0.0, "stageBannerT": 0.0,
@@ -550,8 +672,8 @@ func _substep(dt: float, input) -> void:
 			_emit("wallX", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
 		if h["y"]:
 			_emit("wallY", depth, _sp(b), b.x, b.y, 0, Level.mat_of(b.z))
-		_collide_gates(b)
-		_collide_obstacles(b)
+		_collide_field(b)
+		_contain_in_volumes(b)   # volumes éditeur (cube profond / mur épais) : pas d'entrée latérale
 		if b.vz > 0 and b.z - playerZ > C.DRAW_DISTANCE:
 			b.z = playerZ + C.DRAW_DISTANCE
 			b.vz = _cap_ball_speed(-abs(b.vz))
@@ -576,6 +698,10 @@ func _substep(dt: float, input) -> void:
 		stageBannerT = 2.4
 		_prevStage = st
 		_emit("levelup", 0.0, 0.0, 0.0, 0.0)
+		if editorPack != null and st > editorPack["levels"].size():
+			status = "win"
+			_emit("win", 0.0, 0.0, 0.0, 0.0)
+			return
 		# CAMPAGNE FINIE : franchir le dernier stage = VICTOIRE ("Ultimate Light").
 		if not endless and st > FINAL_STAGE:
 			status = "win"
@@ -609,6 +735,7 @@ func _advance_forward(dt: float, throttle: float) -> void:
 				score += gained
 				_emit("break", boss["z"] - playerZ, 0.0, boss["x"], boss["y"], gained)
 				gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > boss["z"] and g["z"] - boss["z"] < C.STAGE_SPAN))
+				_remove_obstacle_ref(boss)
 				_bossStuckT = 0.0
 		else:
 			_bossStuckT = 0.0
@@ -616,7 +743,7 @@ func _advance_forward(dt: float, throttle: float) -> void:
 		_bossStuckT = 0.0
 	# MUR DE BRIQUES : le gate brickWall est un MARQUEUR logique, pas un vrai mur rendu/collision.
 	# Les briques portent seules le blocage ; le marqueur se clear quand une balle a franchi le plan.
-	# Les gates normales/multi ne sont clearées que dans _collide_gates, au moment exact où la balle passe
+	# Les gates normales/multi ne sont clearées que dans _collide_field, au moment exact où la balle passe
 	# dans l'ouverture. Ici on ne garde que le marqueur brickWall, dont les briques portent la collision.
 	for w in gates:
 		if w.get("cleared") or w.get("bossWall") or w.get("brickWall") == null:
@@ -626,37 +753,59 @@ func _advance_forward(dt: float, throttle: float) -> void:
 				w["cleared"] = true
 				break
 	var wallZ := INF
+	var capMargin := float(C.GATE_MARGIN)
 	for w in gates:
-		if w.get("cleared") or w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
+		if w.get("bossWall") or w.get("brickWall") != null or w["z"] <= playerZ or w["z"] - playerZ > C.DRAW_DISTANCE:
 			continue
+		if w.get("cleared"):
+			# LA « TRICHE » (David) se jouait ici : mur franchi = avance libérée SANS CONDITION → le
+			# couloir passait le plan pendant que la balle rebondissait encore DEVANT, et le clamp de
+			# rebond la TÉLÉPORTAIT à travers le plein (corrigé aussi dans _rebound_from_plane : une
+			# balle écrasée est PERDUE, jamais téléportée). Ici : on ne traverse pas un mur franchi
+			# tant qu'une balle COLLÉE (pas encore relancée) est de ce côté — sinon elle passerait
+			# le plein en riant, collée à la raquette. Une balle LIBRE devant = à toi de ne pas
+			# l'écraser (tu la perds, honnêtement) — le bot re-vise le trou sans bloquer le couloir.
+			var glued_near := false
+			var wfar: float = float(w["z"]) + maxf(0.0, float(w.get("thick", 0.0)))
+			for b in balls:
+				if b.stuck and b.z < wfar + C.BALL_R:
+					glued_near = true
+					break
+			if not glued_near:
+				continue
 		if w["z"] < wallZ:
 			wallZ = w["z"]
-	# ANTI-TRICHE (David) : le couloir ne DÉPASSE PAS un obstacle non cassé tant qu'une balle active est
-	# encore côté proche DANS son empreinte. En multi-balles, une balle passée ne doit pas traîner les autres
-	# à travers le plein. Filet STUCK_DEATH_S si ça reste bloqué.
+	# ANTI-TRICHE (David, DÉFINITIF) : le couloir ne DÉPASSE JAMAIS un obstacle plein non cassé tant qu'AUCUNE
+	# balle n'a franchi sa PROFONDEUR (passé son plan côté LOIN, z > oz+BALL_R). Peu importe la position X/Y de
+	# la balle : tant que rien n'est passé, cap DUR. La balle ne peut donc ni traverser (CCD), ni être « traînée »
+	# à travers par l'avance du couloir (c'était ça la triche : l'ancien cap lâchait dès que la balle sortait de
+	# l'empreinte). Filet STUCK_DEATH_S si ça reste bloqué (perte de vie honnête, jamais de skip).
 	var obZ := INF
 	for o in obstacles:
 		if o.get("broken") or o.get("boss") != null:
 			continue
-		var oz3: float = float(o["z"])
+		var ospan := _obs_z_span(o)   # étendue Z réelle (volume PIVOTÉ inclus)
+		var oz3: float = ospan.x
 		if oz3 <= playerZ or oz3 - playerZ > C.DRAW_DISTANCE or oz3 >= obZ:
 			continue
 		if not Level.obstacle_active(o, time):
 			continue
-		var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
-		var blocks_ball := false
+		var far3: float = ospan.y   # face ARRIÈRE du volume (cube profond / OBB incliné)
+		# TOUTES les balles doivent être passées (collées incluses) : une balle encore devant + avance
+		# = écrasement contre le volume → même téléportation que les murs. Une seule règle : on ne
+		# traverse RIEN tant qu'une balle est de ce côté.
+		var passed := true
 		for b in balls:
-			if b.stuck or b.z > oz3 + C.BALL_R:
-				continue
-			if absf(b.x - float(c["x"])) <= float(o["w"]) / 2.0 + C.BALL_R and absf(b.y - float(c["y"])) <= float(o["h"]) / 2.0 + C.BALL_R:
-				blocks_ball = true
+			if b.z <= far3 + C.BALL_R:
+				passed = false
 				break
-		if blocks_ball:
+		if not passed:
 			obZ = oz3
 	if obZ < wallZ:
 		wallZ = obZ
+		capMargin = float(C.GATE_MARGIN)
 	if wallZ != INF:
-		var capZ := wallZ - C.GATE_MARGIN
+		var capZ := wallZ - capMargin
 		if target > capZ:
 			target = maxf(playerZ, capZ)
 			# Plus AUCUN passage en force (anti-triche). MAIS anti-BOUCLE-INFINIE : coince trop longtemps
@@ -696,11 +845,23 @@ func _advance_forward(dt: float, throttle: float) -> void:
 					# (son de mort trompeur, signalé par l'audit Codex) ; l'event « electric » a déjà son retour.
 					_emit("electric", o["z"] - playerZ, 0.0, paddle.x, paddle.y)
 					break
+	# OBSTACLES DÉPASSÉS : dès que le couloir a franchi le plan d'un obstacle (ce qui, grâce au cap anti-triche,
+	# n'arrive QUE si une balle l'avait déjà franchi), il est DERRIÈRE le joueur → on le RETIRE. Ainsi une balle
+	# qui rebondit ne peut plus se retrouver « coincée » sur un obstacle situé derrière le joueur (fin de la triche).
+	if not obstacles.is_empty():
+		obstacles = obstacles.filter(func(o): return o.get("boss") != null or _obs_z_span(o).y > playerZ)
 	_scoreF += maxf(0.0, playerZ - before)
 	var pts := floori(_scoreF)
 	if pts > 0:
 		score += pts
 		_scoreF -= pts
+	# LIGNE D'ARRIVÉE (éditeur) : le couloir qui atteint son plan = campagne GAGNÉE.
+	if status == "playing" and not finishes.is_empty():
+		for fn in finishes:
+			if playerZ >= float(fn["z"]):
+				status = "win"
+				_emit("win", 0.0, 0.0, 0.0, 0.0)
+				break
 
 func _update_twin(dt: float) -> void:
 	var target = null
@@ -790,60 +951,356 @@ func _outgoing_ball_for_enemy():
 			best = b
 	return best
 
-func _collide_gates(b) -> void:
+func _collide_field(b) -> void:
+	var hits: Array = []
 	for g in gates:
-		if g.get("cleared"):
-			continue
-		if abs(g["z"] - b.z) > COLLIDE_BROAD and abs(g["z"] - b.prevZ) > COLLIDE_BROAD:
-			continue
-		var st := _swept_t(b.prevZ, b.z, float(g["z"]))
-		if st < 0.0:
-			continue
-		var fwd: bool = b.vz > 0.0   # direction avant rebond → cleared seulement si la bille AVANCE
-		# Position XY interpolée au franchissement (swept) → fini le tunneling latéral au bord du trou.
-		var hx: float = b.x + (b.x - b._prevX) * st
-		var hy: float = b.y + (b.y - b._prevY) * st
-		if g.get("brickWall") != null:
-			continue   # mur de briques : ce sont les BRIQUES (obstacles) qui bloquent, pas ce gate marqueur
-		if g.get("kind") == "multi":
-			# MUR MULTI-CARTES : passe si la bille ne heurte aucune plaque FERMÉE au tick courant.
-			if not Level.gate_multi_blocks_ball(g, hx, hy, Level.tick_of(time), C.BALL_R, world.dims()):
-				if fwd:
-					g["cleared"] = true
-					combo += 1
-					comboTimer = 3.0
-					var gained_m: int = C.POINTS_VOLLEY * min(combo, 20)
-					score += _gain(gained_m)
-					_emit("cleared", g["z"] - playerZ, _sp(b), hx, hy, gained_m)
-				continue
-			if fwd:
-				b.vz = -_prox_return(abs(b.vz), g["z"])
-				b.z = g["z"] - 1
-			else:
-				b.vz = _cap_ball_speed(abs(b.vz))
-				b.z = g["z"] + 1
-			g["flashAt"] = time
-			_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
-			continue
-		var gap := Level.gate_gap(g, time)
-		var through = abs(hx - gap["x"]) <= gap["hw"] - C.BALL_R and abs(hy - gap["y"]) <= gap["hh"] - C.BALL_R
-		if through:
-			if fwd:
-				g["cleared"] = true
-				combo += 1
-				comboTimer = 3.0
-				var gained_g: int = C.POINTS_VOLLEY * min(combo, 20)
-				score += _gain(gained_g)
-				_emit("cleared", g["z"] - playerZ, _sp(b), hx, hy, gained_g)
-			continue
-		if fwd:
-			b.vz = -_prox_return(abs(b.vz), g["z"])
-			b.z = g["z"] - 1
+		var gh = _gate_hit_candidate(b, g)
+		if gh != null:
+			hits.append(gh)
+	for o in obstacles:
+		var oh = _obstacle_hit_candidate(b, o)
+		if oh != null:
+			hits.append(oh)
+	if hits.is_empty():
+		return
+	hits.sort_custom(func(a, c): return _collision_hit_less(a, c))
+	for hit in hits:
+		if hit["type"] == "gate":
+			if _resolve_gate_hit(b, hit):
+				return
+		elif _resolve_obstacle_hit(b, hit):
+			return
+
+## CONTENTION LATÉRALE dans les VOLUMES (éditeur) : la CCD ne couvre que les faces avant/arrière ;
+## ici on interdit d'entrer/rester DANS un volume par le CÔTÉ. Cube profond → la balle est repoussée
+## hors de l'empreinte (rebond latéral). Mur épais → dans le tunnel d'une ouverture, la balle reste
+## DANS l'ouverture (parois du tunnel). Procédural : d/thick absents → boucle sautée (golden-safe).
+## Étendue Z MONDE d'un obstacle (pivoté ou non) : sert au cap d'avance et au retrait — un volume
+## incliné déborde de [z, z+d]. Non-pivoté → (z, z+d) exact (chemins procéduraux inchangés).
+func _obs_z_span(o: Dictionary) -> Vector2:
+	var od: float = maxf(0.0, float(o.get("d", 0.0)))
+	var oz: float = float(o["z"])
+	var rx: float = float(o.get("rx", 0.0))
+	var ry: float = float(o.get("ry", 0.0))
+	if rx == 0.0 and ry == 0.0:
+		return Vector2(oz, oz + od)
+	var B := Level.rot_basis(rx, ry, float(o.get("angle", 0.0)))
+	var hd: float = maxf(10.0, od) * 0.5
+	var cz: float = oz + hd
+	var ze: float = absf(B.x.z) * float(o["w"]) * 0.5 + absf(B.y.z) * float(o["h"]) * 0.5 + absf(B.z.z) * hd
+	return Vector2(cz - ze, cz + ze)
+
+## COLLISION OBB (objets pivotés 3 axes de l'éditeur) : test et poussée dans le repère LOCAL de la
+## boîte (base orthonormale → inverse = transposée), rebond = réflexion de la vitesse sur la normale
+## MONDE de la face la moins enfoncée. Étanche par construction : la balle parcourt < BALL_R par tick,
+## elle ne peut pas sauter par-dessus la coque élargie de +BALL_R.
+func _contain_in_obb(b, o: Dictionary, od: float) -> void:
+	if not Level.obstacle_active(o, time):
+		return
+	var hd: float = maxf(10.0, od) * 0.5 + C.BALL_R
+	var hw: float = float(o["w"]) * 0.5 + C.BALL_R
+	var hh: float = float(o["h"]) * 0.5 + C.BALL_R
+	var c = {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
+	var cz: float = float(o["z"]) + maxf(10.0, od) * 0.5
+	var dx: float = b.x - float(c["x"])
+	var dy: float = b.y - float(c["y"])
+	var dzc: float = b.z - cz
+	if dx * dx + dy * dy + dzc * dzc > hw * hw + hh * hh + hd * hd:
+		return   # broad phase : hors sphère englobante
+	var B := Level.rot_basis(float(o.get("rx", 0.0)), float(o.get("ry", 0.0)), float(o.get("angle", 0.0)))
+	var lp: Vector3 = B.transposed() * Vector3(dx, dy, dzc)
+	var shape := String(o.get("shape", "box"))
+	var nl := Vector3.ZERO   # normale LOCALE de sortie (remplie par le test de forme)
+	if shape == "sphere":
+		# ELLIPSOÏDE (demi-axes hw/hh/hd déjà élargis de BALL_R) : test/poussée en espace NORMALISÉ.
+		var u := Vector3(lp.x / hw, lp.y / hh, lp.z / hd)
+		var ul := u.length()
+		if ul >= 1.0 or ul < 0.0001:
+			return
+		lp = lp / ul   # ressort radialement SUR la coquille
+		nl = Vector3(u.x / hw, u.y / hh, u.z / hd).normalized()   # gradient = vraie normale
+	elif shape == "cylinder" or shape == "cone" or shape == "pyramid":
+		if absf(lp.z) >= hd:
+			return
+		# rayon local à cette profondeur : plein pour le cylindre, effilé vers -z (pointe) pour cône/pyramide
+		var kf := 1.0
+		if shape != "cylinder":
+			kf = clampf((lp.z + hd) / (2.0 * hd), 0.06, 1.0)
+		var rw := hw * kf
+		var rh := hh * kf
+		var inside_side := false
+		if shape == "pyramid":
+			inside_side = absf(lp.x) < rw and absf(lp.y) < rh
 		else:
-			b.vz = _cap_ball_speed(abs(b.vz))
-			b.z = g["z"] + 1
+			inside_side = (lp.x / rw) * (lp.x / rw) + (lp.y / rh) * (lp.y / rh) < 1.0
+		if not inside_side:
+			return
+		# sortie par le CAP z (face la moins enfoncée) ou par le FLANC
+		var pen_cap: float = hd - absf(lp.z)
+		var pen_side: float
+		if shape == "pyramid":
+			pen_side = minf(rw - absf(lp.x), rh - absf(lp.y))
+		else:
+			var rr := sqrt((lp.x / rw) * (lp.x / rw) + (lp.y / rh) * (lp.y / rh))
+			pen_side = (1.0 - rr) * minf(rw, rh)
+		if pen_cap < pen_side:
+			var sz: float = 1.0 if lp.z >= 0.0 else -1.0
+			lp.z = sz * hd
+			nl = Vector3(0.0, 0.0, sz)
+		elif shape == "pyramid":
+			if rw - absf(lp.x) <= rh - absf(lp.y):
+				var sx: float = 1.0 if lp.x >= 0.0 else -1.0
+				lp.x = sx * rw
+				nl = Vector3(sx, 0.0, 0.0)
+			else:
+				var sy: float = 1.0 if lp.y >= 0.0 else -1.0
+				lp.y = sy * rh
+				nl = Vector3(0.0, sy, 0.0)
+		else:
+			var rr2 := maxf(0.0001, sqrt((lp.x / rw) * (lp.x / rw) + (lp.y / rh) * (lp.y / rh)))
+			lp.x /= rr2
+			lp.y /= rr2
+			nl = Vector3(lp.x / (rw * rw), lp.y / (rh * rh), 0.0).normalized()
+	else:
+		# BOÎTE (OBB) : face la MOINS enfoncée → poussée dehors par là
+		if absf(lp.x) >= hw or absf(lp.y) >= hh or absf(lp.z) >= hd:
+			return
+		var penx: float = hw - absf(lp.x)
+		var peny: float = hh - absf(lp.y)
+		var penz: float = hd - absf(lp.z)
+		var ax := 0
+		var lim := hw
+		if peny < penx and peny <= penz:
+			ax = 1; lim = hh
+		elif penz < penx and penz < peny:
+			ax = 2; lim = hd
+		var sgn: float = 1.0 if lp[ax] >= 0.0 else -1.0
+		lp[ax] = sgn * lim
+		nl[ax] = sgn
+	var wp: Vector3 = B * lp
+	b.x = clampf(float(c["x"]) + wp.x, -C.HALF_W + C.BALL_R, C.HALF_W - C.BALL_R)
+	b.y = clampf(float(c["y"]) + wp.y, -C.HALF_H + C.BALL_R, C.HALF_H - C.BALL_R)
+	b.z = maxf(cz + wp.z, playerZ + 1.0)   # jamais derrière le plan joueur
+	var nrm: Vector3 = B * nl
+	var v := Vector3(b.vx, b.vy, b.vz)
+	var vn := v.dot(nrm)
+	if vn < 0.0:
+		v -= 2.0 * vn * nrm   # réflexion sur la face inclinée (|v| conservé)
+		# CASSABLE pivoté : chaque impact réel entame les PV (même règle que le chemin plan)
+		if o.get("hp") != null:
+			o["hp"] = int(o["hp"]) - 1
+			o["flashAt"] = time
+			if int(o["hp"]) <= 0:
+				_break_obstacle(o, b, {"x": b.x, "y": b.y, "z": b.z - playerZ}, true)
+	b.vx = clampf(v.x, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+	b.vy = clampf(v.y, -C.MAX_SIDE_V, C.MAX_SIDE_V)
+	b.vz = v.z
+	if absf(b.vz) < 300.0:
+		# garde anti-« rampe » : sur une face très inclinée la balle repart franchement en z,
+		# du côté où pointe la normale (sinon elle glisse le long du volume sans avancer).
+		if absf(nrm.z) > 0.001:
+			b.vz = 300.0 * (1.0 if nrm.z > 0.0 else -1.0)
+		elif b.vz == 0.0:
+			b.vz = -300.0
+		else:
+			b.vz = 300.0 * signf(b.vz)
+	if vn < 0.0:
+		_emit("obstacle", float(o["z"]) - playerZ, _sp(b), b.x, b.y)
+
+func _contain_in_volumes(b) -> void:
+	for o in obstacles:
+		var od: float = float(o.get("d", 0.0))
+		if o.get("broken") or o.get("boss") != null:
+			continue
+		if _uses_shape_collision(o):
+			_contain_in_obb(b, o, od)   # volume pivoté/formé : collision locale complète (seul chemin)
+			continue
+		if od <= 0.0:
+			continue
+		var oz: float = float(o["z"])
+		if b.z <= oz + 1.0 or b.z >= oz + od - 1.0:
+			continue
+		if not Level.obstacle_active(o, time):
+			continue
+		var c = {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
+		var hw: float = float(o["w"]) / 2.0 + C.BALL_R
+		var hh: float = float(o["h"]) / 2.0 + C.BALL_R
+		var dx: float = b.x - float(c["x"])
+		var dy: float = b.y - float(c["y"])
+		if absf(dx) >= hw or absf(dy) >= hh:
+			continue
+		var px: float = hw - absf(dx)   # pousse DEHORS par l'axe le moins enfoncé
+		var py: float = hh - absf(dy)
+		var sx: float = 1.0 if dx >= 0.0 else -1.0
+		var sy: float = 1.0 if dy >= 0.0 else -1.0
+		if px <= py:
+			b.x = float(c["x"]) + sx * hw
+			b.vx = absf(b.vx) * sx
+		else:
+			b.y = float(c["y"]) + sy * hh
+			b.vy = absf(b.vy) * sy
+		_emit("obstacle", oz - playerZ, _sp(b), b.x, b.y)
+	for g in gates:
+		var gt: float = float(g.get("thick", 0.0))
+		if gt <= 0.0 or g.get("broken") or g.get("brickWall") != null or g.get("bossWall") or g.get("kind") == "multi":
+			continue
+		var gz: float = float(g["z"])
+		if b.z <= gz + 1.0 or b.z >= gz + gt - 1.0:
+			continue
+		var ops := Level.gate_openings(g, time, world.dims())
+		if ops.is_empty():
+			continue
+		var best = null   # l'ouverture la plus proche = le tunnel emprunté
+		var bestd := 1e18
+		for op in ops:
+			var ddx: float = maxf(0.0, absf(b.x - float(op["x"])) - float(op["hw"]))
+			var ddy: float = maxf(0.0, absf(b.y - float(op["y"])) - float(op["hh"]))
+			var dd: float = ddx * ddx + ddy * ddy
+			if dd < bestd:
+				bestd = dd
+				best = op
+		var bsh := String(best.get("shape", "rect"))
+		if bsh != "rect" or float(best.get("rot", 0.0)) != 0.0:
+			# TUNNEL d'une ouverture FORMÉE/PIVOTÉE : guidage par cercle inscrit CONSERVATEUR (jamais
+			# dans le plein), centré au centre de passage (centroïde tourné pour le triangle).
+			var pc: Vector2 = Level.opening_pass_center(best)
+			var kf: float = 0.9 if bsh == "round" else (0.5 if bsh == "triangle" else 0.7)
+			var rr: float = maxf(10.0, minf(float(best["hw"]), float(best["hh"])) * kf - C.BALL_R)
+			var rx2: float = b.x - pc.x
+			var ry2: float = b.y - pc.y
+			var dl2: float = sqrt(rx2 * rx2 + ry2 * ry2)
+			if dl2 > rr:
+				b.x = pc.x + rx2 / dl2 * rr
+				b.y = pc.y + ry2 / dl2 * rr
+				if absf(rx2) > 0.1:
+					b.vx = -absf(b.vx) * signf(rx2)
+				if absf(ry2) > 0.1:
+					b.vy = -absf(b.vy) * signf(ry2)
+				_emit("gate", gz - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(gz))
+			continue
+		var lx: float = maxf(10.0, float(best["hw"]) - C.BALL_R)
+		var ly: float = maxf(10.0, float(best["hh"]) - C.BALL_R)
+		var ox: float = b.x - float(best["x"])
+		var oy: float = b.y - float(best["y"])
+		if absf(ox) > lx:
+			b.x = float(best["x"]) + signf(ox) * lx
+			b.vx = -absf(b.vx) * signf(ox)   # renvoi vers le centre du tunnel
+			_emit("gate", gz - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(gz))
+		if absf(oy) > ly:
+			b.y = float(best["y"]) + signf(oy) * ly
+			b.vy = -absf(b.vy) * signf(oy)
+
+func _collision_hit_less(a: Dictionary, c: Dictionary) -> bool:
+	var ta: float = float(a["t"])
+	var tc: float = float(c["t"])
+	if absf(ta - tc) > 0.0001:
+		return ta < tc
+	if a["type"] != c["type"]:
+		return a["type"] == "obstacle"
+	return float(a.get("z", 0.0)) < float(c.get("z", 0.0))
+
+func _gate_hit_candidate(b, g):
+	if g.get("brickWall") != null:
+		return null
+	if g.get("broken"):
+		return null   # mur cassable DÉTRUIT : ne collisionne plus (sinon rebond sur un mur invisible + re-score en PV négatifs)
+	var gz: float = float(g["z"])
+	# MUR ÉPAIS (éditeur) : le slab a une face AVANT (gz) et une face ARRIÈRE (gz+thick). On collisionne
+	# la face du côté d'où VIENT la balle (sinon un rebond arrière la posait DANS l'épaisseur → « traverse »).
+	# Procédural : thick absent → 0 → identique à avant (golden-safe).
+	var gthick: float = maxf(0.0, float(g.get("thick", 0.0)))
+	var gfar: float = gz + gthick
+	# CONTACT SUR LA SURFACE de la balle (± BALL_R), pas sur son centre : sinon la boule s'enfonce
+	# visiblement de tout son rayon dans le mur à chaque rebond (« elle traverse », flagrant à R=40).
+	var from_front: bool = b.prevZ <= (gz + gfar) * 0.5
+	var gplane: float = (gz - C.BALL_R) if from_front else (gfar + C.BALL_R)
+	if (b.z < gz - COLLIDE_BROAD or b.z > gfar + COLLIDE_BROAD) and (b.prevZ < gz - COLLIDE_BROAD or b.prevZ > gfar + COLLIDE_BROAD):
+		return null
+	var st: float = _swept_t(b.prevZ, b.z, gplane)
+	if st < 0.0:
+		# bille DÉJÀ dans la bande de contact (entre plan de contact et face) et qui va VERS le mur
+		# → contact immédiat (sinon elle finirait dans/à travers le plein : cas mur très proche du départ).
+		if from_front and b.prevZ > gplane and b.prevZ <= gfar and b.z >= b.prevZ:
+			st = 0.0
+		elif not from_front and b.prevZ < gplane and b.prevZ >= gz and b.z <= b.prevZ:
+			st = 0.0
+		else:
+			return null
+	var hit_time: float = maxf(0.0, time - (1.0 - st) * C.FIXED_DT)
+	var hx: float = b._prevX + (b.x - b._prevX) * st
+	var hy: float = b._prevY + (b.y - b._prevY) * st
+	# DÉCISION trou/plein AU PLAN DU MUR (pas au plan de contact 40 plus tôt) : une balle qui converge
+	# en diagonale vers le trou doit passer. Extrapolation linéaire dans le sous-pas si besoin (tw>1).
+	var wface: float = gz if from_front else gfar
+	var tw: float = _swept_t(b.prevZ, b.z, wface)
+	if tw < 0.0:
+		var dz: float = b.z - b.prevZ
+		tw = clampf((wface - b.prevZ) / dz, 0.0, 4.0) if absf(dz) > 0.0001 else st
+	var px: float = b._prevX + (b.x - b._prevX) * tw
+	var py: float = b._prevY + (b.y - b._prevY) * tw
+	var pass_time: float = maxf(0.0, time - (1.0 - minf(tw, 1.0)) * C.FIXED_DT)
+	var blocks := true
+	if g.get("kind") == "multi":
+		blocks = Level.gate_multi_blocks_ball(g, px, py, Level.tick_of(pass_time), C.BALL_R, world.dims())
+	else:
+		# passe si la balle est dans N'IMPORTE QUELLE ouverture (mur multi-ouvertures) ; legacy = 1 ouverture.
+		var passes := false
+		for op in Level.gate_openings(g, pass_time, world.dims()):
+			# FORME de l'ouverture incluse (rect/rond/triangle/losange) — même test que lint/aperçu
+			if Level.opening_admits(op, px, py, C.BALL_R):
+				passes = true
+				break
+		blocks = not passes
+	return {
+		"type": "gate",
+		"ref": g,
+		"t": st,
+		"z": gplane,   # face réellement touchée (avant OU arrière du slab) → rebond posé du BON côté
+		"x": hx,
+		"y": hy,
+		"time": hit_time,
+		"blocks": blocks,
+		"forward": _hit_forward(b, gplane),
+	}
+
+func _resolve_gate_hit(b, hit: Dictionary) -> bool:
+	var g: Dictionary = hit["ref"]
+	if gates.find(g) == -1:
+		return false
+	var gz: float = float(hit["z"])
+	var hx: float = float(hit["x"])
+	var hy: float = float(hit["y"])
+	var forward: bool = bool(hit["forward"])
+	if not bool(hit["blocks"]):
+		if forward and not g.get("cleared"):
+			g["cleared"] = true
+			combo += 1
+			comboTimer = 3.0
+			var gained: int = C.POINTS_VOLLEY * min(combo, 20)
+			score += _gain(gained)
+			_emit("cleared", gz - playerZ, _sp(b), hx, hy, gained)
+		return false
+	# MUR CASSABLE : la balle qui frappe le PLEIN entame ses PV ; à 0 le mur est DÉTRUIT (ne bloque plus).
+	if g.get("cassable") and g.get("hp") != null:
+		g["hp"] = int(g["hp"]) - 1
 		g["flashAt"] = time
-		_emit("gate", g["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(g["z"]))
+		if int(g["hp"]) <= 0:
+			g["cleared"] = true
+			g["broken"] = true
+			combo += 1
+			comboTimer = 3.0
+			var gained: int = C.POINTS_VOLLEY * min(combo, 20)
+			score += _gain(gained)
+			_emit("break", gz - playerZ, _sp(b), hx, hy, gained)
+			_rebound_from_plane(b, gz, forward, false)
+			return true
+		_rebound_from_plane(b, gz, forward, true)
+		_emit("gate", gz - playerZ, _sp(b), hx, hy, 0, Level.mat_of(gz))
+		return true
+	_rebound_from_plane(b, gz, forward, true)
+	g["flashAt"] = time
+	_emit("gate", gz - playerZ, _sp(b), hx, hy, 0, Level.mat_of(gz))
+	return true
 
 func _apply_magnets(b, dt: float) -> void:
 	if magnets.size() == 0:
@@ -855,7 +1312,16 @@ func _apply_magnets(b, dt: float) -> void:
 			continue
 		touched = true
 		var k: float = (1.0 - dz / m["zr"]) * m["strength"] * dt
-		if m["side"] == 0:
+		if m.has("x"):
+			# AIMANT LIBRE (éditeur) : attire vers SON POINT (x,y). Les aimants procéduraux (side
+			# seul, sans clé x) gardent l'attraction par paroi → golden/détecteurs intacts.
+			var ddx: float = float(m["x"]) - b.x
+			var ddy: float = float(m["y"]) - b.y
+			var dl: float = sqrt(ddx * ddx + ddy * ddy)
+			if dl > 1.0:
+				b.vx += k * ddx / dl
+				b.vy += k * ddy / dl
+		elif m["side"] == 0:
 			b.vx -= k
 		elif m["side"] == 1:
 			b.vx += k
@@ -895,97 +1361,178 @@ static func _swept_t(prevZ: float, z: float, planeZ: float) -> float:
 		return 0.0
 	return -1.0
 
-func _collide_obstacles(b) -> void:
-	for o in obstacles:
-		if o.get("broken"):
-			continue
-		if abs(o["z"] - b.z) > COLLIDE_BROAD and abs(o["z"] - b.prevZ) > COLLIDE_BROAD:
-			continue
-		var st := _swept_t(b.prevZ, b.z, float(o["z"]))
-		if st < 0.0:
-			continue
-		var fwd: bool = b.vz > 0.0   # direction de franchissement (avant rebond) → sens du repositionnement
-		if not Level.obstacle_active(o, time):
-			continue
-		# Position XY de la bille AU MOMENT du franchissement (interpolation) → fini le tunneling
-		# quand la bille est rapide en latéral (elle était testée en fin de tick, à la mauvaise abscisse).
-		var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, time)
-		var hitX: float = b.x + (b.x - b._prevX) * st   # _prevX = position XY au tick précédent (cf Ball)
-		var hitY: float = b.y + (b.y - b._prevY) * st
-		if not (abs(hitX - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(hitY - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
-			# repli : teste aussi la position courante (balle lente / déjà au contact)
-			if not (abs(b.x - c["x"]) <= o["w"] / 2.0 + C.BALL_R and abs(b.y - c["y"]) <= o["h"] / 2.0 + C.BALL_R):
-				continue
-		if pierceT > 0 and o.get("boss") == null:
-			o["broken"] = true
-			wallsBroken += 1
-			if o.get("wallGroup") != null:
-				_hit_brick_wall(o["wallGroup"])
+## Point (dx,dy) relatif au centre dans un rectangle TOURNÉ (demi-tailles hw/hh, rotation ca=cos/sa=sin) ?
+func _pt_in_rot(dx: float, dy: float, hw: float, hh: float, ca: float, sa: float) -> bool:
+	var lx: float = dx * ca + dy * sa
+	var ly: float = -dx * sa + dy * ca
+	return absf(lx) <= hw and absf(ly) <= hh
+
+## Cet obstacle passe-t-il par la collision VOLUME (OBB/forme, repère local) plutôt que plan-z ?
+## Pivoté (rx/ry), forme non-boîte (sphère/cône/…), ou cube roulé (angle) : le plan-z mentirait.
+func _uses_shape_collision(o: Dictionary) -> bool:
+	if float(o.get("rx", 0.0)) != 0.0 or float(o.get("ry", 0.0)) != 0.0:
+		return true
+	if String(o.get("shape", "box")) != "box":
+		return true
+	return bool(o.get("cube", false)) and float(o.get("angle", 0.0)) != 0.0
+
+func _obstacle_hit_candidate(b, o):
+	if o.get("broken"):
+		return null
+	# OBJET À VOLUME (pivoté / forme 3D / cube roulé, éditeur) : la collision plan-z ne s'applique
+	# pas — TOUT passe par le containment (_contain_in_obb : poussée + rebond sur la vraie normale).
+	if _uses_shape_collision(o):
+		return null
+	var oz: float = float(o["z"])
+	# CUBE PROFOND (éditeur) : volume [oz, oz+d]. Collision sur la face du côté d'où vient la balle
+	# (avant si elle arrive de devant, arrière si elle revient) → plus de rebond posé DANS le volume.
+	# Procédural : d absent → 0 → plan unique, identique à avant (golden-safe).
+	var od: float = maxf(0.0, float(o.get("d", 0.0)))
+	var ofar: float = oz + od
+	# CONTACT SUR LA SURFACE de la balle (± BALL_R) : la boule ne s'enfonce plus visiblement dans le bloc.
+	var o_from_front: bool = b.prevZ <= (oz + ofar) * 0.5
+	var oplane: float = (oz - C.BALL_R) if o_from_front else (ofar + C.BALL_R)
+	if (b.z < oz - COLLIDE_BROAD or b.z > ofar + COLLIDE_BROAD) and (b.prevZ < oz - COLLIDE_BROAD or b.prevZ > ofar + COLLIDE_BROAD):
+		return null
+	var st: float = _swept_t(b.prevZ, b.z, oplane)
+	if st < 0.0:
+		# bille DÉJÀ dans la bande de contact et qui va VERS le bloc → contact immédiat (cf. mur).
+		if o_from_front and b.prevZ > oplane and b.prevZ <= ofar and b.z >= b.prevZ:
+			st = 0.0
+		elif not o_from_front and b.prevZ < oplane and b.prevZ >= oz and b.z <= b.prevZ:
+			st = 0.0
+		else:
+			return null
+	var hit_time: float = maxf(0.0, time - (1.0 - st) * C.FIXED_DT)
+	if not Level.obstacle_active(o, hit_time):
+		return null
+	var c := {"x": paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, hit_time)
+	# EMPREINTE évaluée au PLAN DE LA FACE (pas au contact 40 plus tôt) : une balle en diagonale qui
+	# frôlerait le bloc au contact mais le manque à la face ne doit PAS rebondir (et inversement).
+	var oface: float = oz if o_from_front else ofar
+	var otw: float = _swept_t(b.prevZ, b.z, oface)
+	if otw < 0.0:
+		var odz: float = b.z - b.prevZ
+		otw = clampf((oface - b.prevZ) / odz, 0.0, 4.0) if absf(odz) > 0.0001 else st
+	var hitX: float = b._prevX + (b.x - b._prevX) * otw
+	var hitY: float = b._prevY + (b.y - b._prevY) * otw
+	var hw: float = float(o["w"]) / 2.0 + C.BALL_R + COLLISION_SLOP
+	var hh: float = float(o["h"]) / 2.0 + C.BALL_R + COLLISION_SLOP
+	var cx: float = float(c["x"])
+	var cy: float = float(c["y"])
+	# CONTENANCE (éventuellement TOURNÉE) : angle=0 pour les obstacles procéduraux → test axis-aligné identique.
+	var ang: float = deg_to_rad(float(o.get("angle", 0.0)))
+	var ca: float = cos(ang)
+	var sa: float = sin(ang)
+	if not _pt_in_rot(hitX - cx, hitY - cy, hw, hh, ca, sa):
+		if not _pt_in_rot(b.x - cx, b.y - cy, hw, hh, ca, sa):
+			return null
+		hitX = b.x
+		hitY = b.y
+		st = 1.0
+	return {
+		"type": "obstacle",
+		"ref": o,
+		"t": st,
+		"z": oplane,   # face réellement touchée (avant OU arrière du volume)
+		"x": hitX,
+		"y": hitY,
+		"cx": cx,
+		"cy": cy,
+		"time": hit_time,
+		"forward": _hit_forward(b, oplane),
+	}
+
+func _resolve_obstacle_hit(b, hit: Dictionary) -> bool:
+	var o: Dictionary = hit["ref"]
+	if obstacles.find(o) == -1 or o.get("broken"):
+		return false
+	var oz: float = float(hit["z"])
+	var hx: float = float(hit["x"])
+	var hy: float = float(hit["y"])
+	var forward: bool = bool(hit["forward"])
+	if pierceT > 0.0 and o.get("boss") == null:
+		_break_obstacle(o, b, hit, true)
+		return false
+	if o.get("hp") != null:
+		o["hp"] -= 1
+		if o["hp"] <= 0:
+			var was_boss := o.get("boss") != null
+			_break_obstacle(o, b, hit, false)
+			if was_boss:
+				return false
+			_rebound_from_plane(b, oz, forward, false)
+			return true
+	if o.get("kind") == "bumper":
+		var dx: float = hx - float(hit["cx"])
+		var dy: float = hy - float(hit["cy"])
+		var d: float = sqrt(dx * dx + dy * dy)
+		if d == 0.0:
+			d = 1.0
+		b.vx = (dx / d) * 600.0
+		b.vy = (dy / d) * 600.0
+		b.vz = _cap_ball_speed((-1.0 if forward else 1.0) * (absf(b.vz) * 1.12 + 150.0))
+		b.z = (oz - 1.0) if forward else (oz + 1.0)
+		score += 50
+		_emit("obstacle", oz - playerZ, _sp(b), hx, hy)
+		return true
+	_rebound_from_plane(b, oz, forward, true)
+	_emit("electric" if o.get("electric") else "obstacle", oz - playerZ, _sp(b), hx, hy, 0, Level.mat_of(oz))
+	return true
+
+func _break_obstacle(o: Dictionary, b, hit: Dictionary, combo_for_plain: bool) -> void:
+	if o.get("broken"):
+		return
+	o["broken"] = true
+	wallsBroken += 1
+	if o.get("wallGroup") != null:
+		_hit_brick_wall(o["wallGroup"])
+	var gained := 0
+	if o.get("boss") != null:
+		gained = (5000 if o["boss"] == 6 else 1500) + stage() * 40
+		score += _gain(gained)
+		lives = int(min(99, lives + 1))
+		_punch(0.08)
+		_emit("break", float(o["z"]) - playerZ, _sp(b), float(hit["x"]), float(hit["y"]), gained)
+		_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
+		gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > o["z"] and g["z"] - o["z"] < C.STAGE_SPAN))
+	else:
+		if o.get("kind") == "brick" or combo_for_plain:
 			combo += 1
 			comboTimer = 3.0
-			var gained = C.POINTS_BRICK * min(combo, 20) if o.get("kind") == "brick" else 100
-			score += _gain(gained)
-			if o.get("drops") != null:
-				powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
-			_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
-			continue
-		if o.get("hp") != null:
-			o["hp"] -= 1
-			if o["hp"] <= 0:
-				o["broken"] = true
-				wallsBroken += 1
-				if o.get("wallGroup") != null:
-					_hit_brick_wall(o["wallGroup"])
-				if o.get("boss") != null:
-					var gained = (5000 if o["boss"] == 6 else 1500) + stage() * 40
-					score += _gain(gained)
-					lives = int(min(99, lives + 1))
-					_punch(0.08) # hit-stop ÉPAIS sur la mise à mort du boss (Nintendo)
-					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
-					_emit("levelup", 0.0, 0.0, paddle.x, paddle.y)
-					gates = gates.filter(func(g): return not (g.get("bossWall") and g["z"] > o["z"] and g["z"] - o["z"] < C.STAGE_SPAN))
-					continue # boss : pas de rebond (il gère son propre mur)
-				elif o.get("kind") == "brick":
-					combo += 1
-					comboTimer = 3.0
-					var gained = C.POINTS_BRICK * min(combo, 20)
-					score += _gain(gained)
-					if o.get("drops") != null:
-						powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
-					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
-				else:
-					var gained = 100
-					score += _gain(gained)
-					_emit("break", o["z"] - playerZ, _sp(b), b.x, b.y, gained)
-				# REBOND AU COUP FATAL : la brique disparaît mais renvoie la balle (pas de traversée).
-				if fwd:
-					b.vz = _cap_ball_speed(-abs(b.vz))
-					b.z = o["z"] - 1
-				else:
-					b.vz = _cap_ball_speed(abs(b.vz))
-					b.z = o["z"] + 1
-				continue
-		if o.get("kind") == "bumper":
-			var c2 := Level.obstacle_center(o, time)
-			var dx: float = b.x - c2["x"]
-			var dy: float = b.y - c2["y"]
-			var d: float = sqrt(dx * dx + dy * dy)
-			if d == 0.0:
-				d = 1.0
-			b.vx = (dx / d) * 600.0
-			b.vy = (dy / d) * 600.0
-			b.vz = _cap_ball_speed((-1.0 if fwd else 1.0) * (abs(b.vz) * 1.25 + 220.0))
-			b.z = (o["z"] - 1.0) if fwd else (o["z"] + 1.0)   # REPOSITIONNE côté origine du franchissement (anti double-rebond gate↔obstacle)
-			score += 50
-			_emit("obstacle", o["z"] - playerZ, _sp(b), b.x, b.y)
-			continue
-		if fwd:
-			b.vz = -_prox_return(abs(b.vz), o["z"])
-			b.z = o["z"] - 1
-		else:
-			b.vz = _cap_ball_speed(abs(b.vz))
-			b.z = o["z"] + 1
-		_emit("electric" if o.get("electric") else "obstacle", o["z"] - playerZ, _sp(b), b.x, b.y, 0, Level.mat_of(o["z"]))
+		gained = C.POINTS_BRICK * min(combo, 20) if o.get("kind") == "brick" else 100
+		score += _gain(gained)
+		if o.get("drops") != null:
+			powerups.append(Level._pow({"z": o["z"], "x": o["x"], "y": o["y"], "kind": o["drops"], "taken": false}))
+		_emit("break", float(o["z"]) - playerZ, _sp(b), float(hit["x"]), float(hit["y"]), gained)
+	_remove_obstacle_ref(o)
+
+func _rebound_from_plane(b, planeZ: float, forward: bool, proximity: bool) -> void:
+	if forward:
+		var speed: float = _prox_return(absf(b.vz), planeZ) if proximity else _cap_ball_speed(absf(b.vz))
+		b.vz = -speed
+		# Mur COLLÉ au plan joueur (écart <= BALL_R) : petite remontée anti « relance fantôme ».
+		# MAIS jamais au-delà : si le couloir est PROFONDÉMENT derrière le plan (écrasement), la balle
+		# reste devant le plein et sera PERDUE honnêtement — plus de téléportation à travers le mur.
+		var zref: float = planeZ - 1.0
+		if playerZ + 1.0 > zref and playerZ + 1.0 - zref <= C.BALL_R:
+			zref = playerZ + 1.0
+		b.z = zref
+	else:
+		b.vz = _cap_ball_speed(absf(b.vz))
+		b.z = planeZ + 1.0
+
+func _hit_forward(b, planeZ: float) -> bool:
+	if b.prevZ < planeZ and b.z >= planeZ:
+		return true
+	if b.prevZ > planeZ and b.z <= planeZ:
+		return false
+	return b.vz > 0.0
+
+func _remove_obstacle_ref(o: Dictionary) -> void:
+	var idx := obstacles.find(o)
+	if idx != -1:
+		obstacles.remove_at(idx)
 
 func _collect_powerups() -> void:
 	for p in powerups:
@@ -1030,7 +1577,7 @@ func _collect_powerups() -> void:
 				"fast":
 					for b in balls:
 						if not b.stuck:
-							b.vz = _cap_ball_speed(b.vz * 1.4)
+							b.vz = _cap_ball_speed(b.vz * 1.2)
 					fastT = 4.0
 				"fog":
 					fogT = 5.0

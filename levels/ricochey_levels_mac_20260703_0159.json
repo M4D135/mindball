@@ -1,0 +1,106 @@
+{
+	"levels": [
+		{
+			"author_time": 0.0,
+			"finishes": [],
+			"gates": [
+				{
+					"cassable": false,
+					"color": "",
+					"cover": "plein",
+					"h": 960.0,
+					"holeShape": 0,
+					"holes": [
+						{
+							"amp": 160.0,
+							"axis": "x",
+							"close_t": 1.5,
+							"h": 260.0,
+							"mode": "fixed",
+							"open_t": 2.0,
+							"period": 3.0,
+							"phase": 0.0,
+							"rot": 0.0,
+							"shape": "rect",
+							"trans_t": 0.5,
+							"w": 260.0,
+							"x": 0.0,
+							"y": 0.0
+						}
+					],
+					"hp": 3,
+					"id": "g1",
+					"opaque": false,
+					"thick": 220.0,
+					"w": 720.0,
+					"x": 0.0,
+					"y": 0.0,
+					"z": 1900.0
+				}
+			],
+			"magnets": [
+				{
+					"id": "m1",
+					"locked": false,
+					"rx": 0.0,
+					"ry": 0.0,
+					"rz": -90.0,
+					"side": 1,
+					"size": 1.0,
+					"strength": 900.0,
+					"thick": 44.0,
+					"x": 360.0,
+					"y": 0.0,
+					"z": 620.0,
+					"zr": 400.0
+				}
+			],
+			"name": "LEVEL 01",
+			"obstacles": [
+				{
+					"amp": 0.0,
+					"angle": 0.0,
+					"cassable": false,
+					"color": "ff5f46",
+					"cube": true,
+					"d": 200.0,
+					"drop": "",
+					"h": 240.0,
+					"hp": 3,
+					"id": "o1",
+					"kind": "block",
+					"locked": false,
+					"mode": "fixed",
+					"pause_t": 0.5,
+					"phase": 0.0,
+					"rx": 0.0,
+					"ry": 0.0,
+					"shape": "box",
+					"speed": 1.0,
+					"travel_t": 2.0,
+					"w": 300.0,
+					"x": 0.0,
+					"x2": 0.0,
+					"y": 0.0,
+					"y2": 0.0,
+					"z": 900.0
+				}
+			],
+			"powerups": [],
+			"span": 14400.0,
+			"status": "brouillon",
+			"theme": {
+				"floor": "grid",
+				"hue": 0.58,
+				"light": "normal",
+				"rainbow": false,
+				"sat": 0.72,
+				"valK": 0.48
+			}
+		}
+	],
+	"library": [],
+	"recent_colors": [],
+	"title": "Ricochey editor pack",
+	"version": 1
+}

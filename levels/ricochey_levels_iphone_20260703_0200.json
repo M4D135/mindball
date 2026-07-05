@@ -1,0 +1,101 @@
+{
+	"levels": [
+		{
+			"author_time": 0.0,
+			"finishes": [],
+			"gates": [
+				{
+					"cassable": false,
+					"color": "",
+					"cover": "plein",
+					"h": 960.0,
+					"holeShape": 0,
+					"holes": [],
+					"hp": 3,
+					"id": "gate_31417_1",
+					"opaque": true,
+					"thick": 220.0,
+					"w": 720.0,
+					"x": 0.0,
+					"y": 0.0,
+					"z": 14280.0
+				}
+			],
+			"magnets": [],
+			"name": "LEVEL 01",
+			"obstacles": [
+				{
+					"amp": 0.0,
+					"angle": 0.0,
+					"cassable": false,
+					"color": "",
+					"cube": true,
+					"d": 74.0,
+					"drop": "",
+					"h": 120.0,
+					"hp": 3,
+					"id": "cube_38695_11",
+					"kind": "block",
+					"locked": false,
+					"mode": "fixed",
+					"pause_t": 0.5,
+					"phase": 0.0,
+					"rx": 0.0,
+					"ry": 0.0,
+					"shape": "box",
+					"speed": 1.0,
+					"travel_t": 2.0,
+					"w": 74.0,
+					"x": 111.0,
+					"x2": 111.0,
+					"y": 300.0,
+					"y2": 300.0,
+					"z": 14280.0
+				},
+				{
+					"amp": 0.0,
+					"angle": 0.530828641914923,
+					"cassable": false,
+					"color": "",
+					"cube": true,
+					"d": 900.0,
+					"drop": "",
+					"h": 542.912918498404,
+					"hp": 3,
+					"id": "cube_39060_12",
+					"kind": "block",
+					"locked": true,
+					"mode": "fixed",
+					"pause_t": 0.5,
+					"phase": 0.0,
+					"rx": 0.0,
+					"ry": 0.0,
+					"shape": "box",
+					"speed": 1.0,
+					"travel_t": 2.0,
+					"w": 334.796299740683,
+					"x": -8.64130020141602,
+					"x2": 37.0,
+					"y": -66.1270599365234,
+					"y2": 60.0,
+					"z": 14280.0
+				}
+			],
+			"powerups": [],
+			"span": 14400.0,
+			"status": "brouillon",
+			"theme": {
+				"floor": "grid",
+				"hue": 0.58,
+				"light": "normal",
+				"rainbow": false,
+				"sat": 0.72,
+				"valK": 0.48
+			}
+		}
+	],
+	"library": [],
+	"recent_colors": [],
+	"title": "Ricochey editor pack",
+	"version": 1
+}

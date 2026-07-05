@@ -6,16 +6,34 @@ const InputState := preload("res://core/input_state.gd")
 const C := preload("res://core/constants.gd")
 const Level := preload("res://core/level.gd")
 func _initialize() -> void:
+	if "--demo-mode" in OS.get_cmdline_user_args():
+		DemoBot.human_speed = true
+		DemoBot.avoid_obstacles = true
+		DemoBot.PAD_HUMAN_SPEED = 2200.0
+		print("(mode DÉMO appareil : human_speed=true @2200)")
 	var g := Game.new(); g.set_seed("RICOCHEY"); g.enableMultiWalls=true; g.enableEnemyPaddle=true
 	g.start_game(1, 0.0); g.lives = 60
 	var inp := InputState.new(); var steps := 0; var cheats := 0
+	var prevPZ := 0.0
 	while steps < 500000 and cheats < 25:
 		DemoBot.demo_input(g, inp); var thr := inp.throttle
+		prevPZ = g.playerZ
 		g.step(C.FIXED_DT, inp); steps += 1
 		for w in g.gates:
-			if w.get("cleared") or w.get("bossWall"): continue
-			if g.playerZ >= w["z"]:
-				cheats += 1; print("CHEAT GATE #%d stage %d z=%.0f>=%.0f" % [cheats,g.stage(),g.playerZ,w["z"]]); w["cleared"]=true; break
+			if w.get("bossWall") or w.get("brickWall") != null or w.get("broken"): continue
+			var gzw: float = float(w["z"])
+			# MUR CLEARED : le couloir ne doit pas franchir son PLAN avec une balle encore CÔTÉ JOUEUR
+			# (sinon elle est TRAÎNÉE à travers le plein = « il traverse les murs de force »).
+			if w.get("cleared"):
+				if prevPZ < gzw and g.playerZ >= gzw:
+					for b in g.balls:
+						if not b.stuck and b.z < gzw - C.BALL_R:
+							cheats += 1
+							print("CHEAT CLEARED-DRAG #%d stage %d : couloir franchit gz=%.0f avec balle côté joueur (b.z=%.0f)" % [cheats, g.stage(), gzw, b.z])
+							break
+				continue
+			if g.playerZ >= gzw:
+				cheats += 1; print("CHEAT GATE #%d stage %d z=%.0f>=%.0f" % [cheats,g.stage(),g.playerZ,gzw]); w["cleared"]=true; break
 		for o in g.obstacles:
 			if o.get("broken") or o.get("boss") != null or o.get("electric"): continue
 			if g.playerZ <= o["z"]: continue

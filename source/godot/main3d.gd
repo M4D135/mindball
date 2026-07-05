@@ -4,7 +4,7 @@
 ## brick) + obstacles (boss/bumper/guillotine/électrique/brique/coin) + power-ups filaires + aimants
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
-## Commandes : flèches/ZQSD = raquette · clic gauche/Entrée = avancer · Maj/clic droit = boost
+## Commandes : flèches/ZQSD = raquette · clic gauche/Entrée/trackpad 2 doigts = avancer · Maj/clic droit/pinch = boost
 ##             Espace = lancer · R = rejouer · P = pause · D = démo · E = mode (titre).
 extends Node3D
 
@@ -12,20 +12,32 @@ const C := preload("res://core/constants.gd")
 const Game := preload("res://core/game.gd")
 const Level := preload("res://core/level.gd")
 const InputState := preload("res://core/input_state.gd")
-const DemoBot := preload("res://core/demo_bot.gd")
+const DemoReplay := preload("res://core/demo_replay.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
+const EditorLevel := preload("res://core/editor_level.gd")
+const LevelEditorOverlay := preload("res://level_editor.gd")
+const Editor3D := preload("res://editor3d.gd")
+const OfficialLevels := preload("res://core/official_levels.gd")
 
 const S := 0.01
 const RING_SPACING := 220.0
-const DRAW := C.DRAW_DISTANCE * 1.55   # RENDU bien plus loin que le gameplay → tout est déjà dessiné au fond
+const WALL_THICK := 220.0     # ÉPAISSEUR des murs (slab) → les ouvertures deviennent des tunnels
+const DRAW := C.DRAW_DISTANCE * 2.35   # RENDU très loin du gameplay → obstacles visibles bien avant l'approche
                                        # (objets lointains sombres/petits), plus de pop-in/clipping qui apparaît.
+const TRACKPAD_PULSE_S := 0.55
+const WIDE_MIN_HALF_W := 360
+const WIDE_MAX_HALF_W := 720
+const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
+const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
 
 var game: Game
 var inp: InputState
 var demo := false
 var _titleSinceMs := -1   # horloge réelle (ms) d'entrée sur le titre oisif → bascule démo à +10s (attract arcade)
 var _attract := false     # true = démo lancée par inactivité (vs --demo en ligne de commande)
+var _savedEditorPack = null   # pack d'éditeur mis de côté pendant l'attract (qui joue la campagne procédurale)
+var _savedInfiniteLives := false
 var _prev := {}
 # --- MULTITOUCH (iPhone) : 1 tap=lancer · 1 doigt=raquette (drag relatif) · 2=avancer · 3=boost ---
 var _touches := {}
@@ -36,12 +48,22 @@ var _tapT := 0.0
 var _tapMoved := 0.0
 var _pendingTap := false
 var _touchMode := false
+# --- SOURIS DESKTOP (Mac) : la raquette SUIT la souris (Light Corridor original), clic court = lancer ---
+var _mousePos := Vector2.INF
+var _mouseMs := -100000
+var _lmbDown := false
+var _lmbMs := 0
+var _lmbMoved := 0.0
+var _trackpadAdvanceT := 0.0
+var _trackpadBoostT := 0.0
+var _trackpadHeat := 0.0
 
 var cam: Camera3D
 var _env: Environment
 var _corridor: MeshInstance3D
 var _corridor_mat: ShaderMaterial
 var _fills: MeshInstance3D
+var _tfills: MeshInstance3D   # fills transparents (fondu near-plane réel)
 var _lines: MeshInstance3D
 var _fxAdd: MeshInstance3D   # mesh ADDITIF (god-rays, wall-bounce, SSR, flash)
 var _aoMesh: MeshInstance3D  # mesh transparent SOMBRE (occlusion ambiante coins)
@@ -51,24 +73,38 @@ var _paddleMesh: MeshInstance3D    # cadre lumineux fin (outline)
 var _paddleGlass: MeshInstance3D   # vitre translucide teintée (on voit le couloir au travers)
 var _ball: MeshInstance3D
 var _refProbe: ReflectionProbe   # sonde de réflexion qui suit la bille → reflets du couloir néon
+var _probeTick := 0              # throttle de re-capture de la sonde (1 frame sur 5)
+var _probeStage := -1            # stage de la balle à la dernière capture → recapture immédiate au changement
+var _fpsFlag := false            # --fps : compteur permanent ; sinon visible seulement dans l'éditeur
+var _decorFrameCache := {}       # cache de _decor_at par index de stage, vidé chaque frame (2-3 calculs/frame au lieu de ~40)
 var _ballMat: StandardMaterial3D # matériau de la bille (look modifié selon le thème)
 var _ballMeshNormal: Mesh        # sphère lisse chrome (défaut)
 var _ballMeshDisco: Mesh         # sphère basse-réso = FACETTES (boule disco)
 var _ballcam := false            # mode gros-plan d'inspection de la bille (--ballcam)
 var _forceBoostShot := false     # debug/capture : maintient le FOV boost pendant --shot
-var _stageVP: SubViewport        # rend « STAGE N » en TEXTURE (pas d'overlay texte qui clignote)
-var _stageLbl: Label
-var _stageMesh: MeshInstance3D   # quad portant la texture, sur UN SEUL mur par stage (intégré)
-var _markerStage := -1           # stage dont on a fixé le mur-marqueur
-var _markerZ := 0.0              # z du mur unique portant le nom du stage
 var _banner: Label3D
 var _hud
 var audio
+var _editor: LevelEditorOverlay
+var _editor3d                 # couche 3D live de l'éditeur (gizmos + placement dans le couloir)
+var _editorQuitRequested := false
 var _prevStatus := ""
+var _officialPack: Dictionary = {}
+var _generatedPack: Dictionary = {}
+var _personalPack: Dictionary = {}
+var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; infinite = procédural; personal = niveaux joueur
+var _editorSlot := "personal"
+var _optionsOpen := false
+var _savedCampaignMode := ""      # restauration après la démo attract
+var _wasEditing := false
+var _demoReplay := DemoReplay.new()
+var _demoStepped := false
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
 var _fc := PackedColorArray()
+var _tv := PackedVector3Array()   # fills TRANSPARENTS (fondu near-plane RÉEL — l'alpha est IGNORÉ sur _fills opaque)
+var _tc := PackedColorArray()
 var _lv := PackedVector3Array()
 var _lc := PackedColorArray()
 var _xv := PackedVector3Array()
@@ -87,21 +123,38 @@ var _camXY := Vector2.ZERO   # position latérale lissée de la caméra (se déc
 var _boostFov := 0.0         # FOV punch DOUX au boost (smoothing) : sensation de vitesse sans faire bouger les bords
 const FOV_WIDEN := 1.15      # champ de vision élargi (demande David « augmente le foc »)
 const BOOST_FOV_DEG := 120.0 # boost lisible : FOV total vise au moins 120° sans révéler les bords noirs
-const OBSTACLE_NEAR_KEEP_Z := 420.0 # garde les obstacles visibles jusqu'à passer vraiment devant la caméra
+const OBSTACLE_NEAR_KEEP_Z := 680.0 # garde les obstacles visibles jusqu'à passer vraiment devant la caméra
+var _drawH: float = 0.0             # horizon de rendu EFFECTIF de la frame (ÉTENDU en mode édition)
+var _fadeFloor: float = 0.0         # plancher du fade distance (édition : les objets restent lisibles au loin)
 var _padHitT := -10.0        # instant du dernier impact raquette (squash & stretch)
 var _prevPowerKind := ""     # suivi du power-up pour la couleur du cadre
 var _powerColorT := -10.0    # instant du dernier power-up ramassé (flash couleur du cadre)
 
-func _ready() -> void:
-	C.set_world_mode(true, 1.6)
-	# PLEIN ÉCRAN : on adapte la LARGEUR du couloir au ratio réel de l'écran (sinon la section 3:4
-	# ne remplit pas un écran portrait très allongé → bandes / boîte au milieu). Avec la caméra cadrée
-	# hauteur, section = ratio écran ⟹ le couloir remplit tout l'écran, raquette entièrement visible.
-	var _vp := get_viewport().get_visible_rect().size
-	if _vp.y > 0.0:
-		var aspect: float = _vp.x / _vp.y
+
+func _configure_window_and_world(args: Array) -> void:
+	var os_name := OS.get_name()
+	if os_name == "macOS" and not Engine.is_editor_hint() and not ("--windowed" in args) and not ("--shot" in args):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	var vp := get_viewport().get_visible_rect().size
+	if os_name == "macOS" and DisplayServer.get_screen_count() > 0 and not ("--shot" in args):
+		var screen := DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+		if screen.y > 0:
+			vp = Vector2(screen)
+	var aspect := 16.0 / 9.0
+	if vp.y > 0.0:
+		aspect = maxf(0.45, vp.x / vp.y)
+	var force_wide := os_name in ["macOS", "iOS", "Android"] or "--wide" in args
+	if force_wide:
+		C.HALF_H = C.HALF_H_PORTRAIT
+		C.HALF_W = clampi(int(round(float(C.HALF_H) * maxf(aspect, 4.0 / 3.0))), WIDE_MIN_HALF_W, WIDE_MAX_HALF_W)
+	else:
+		C.set_world_mode(true, 1.6)
 		C.HALF_W = clampi(int(round(float(C.HALF_H) * aspect)), 200, 360)
-	C.PADDLE_W_SCALE = float(C.HALF_W) / 360.0   # raquette ~37% de la largeur du couloir (comme l'original)
+	C.PADDLE_W_SCALE = float(C.HALF_W) / 360.0   # compat rendu/anciens helpers ; la collision lit Game.world.
+
+func _ready() -> void:
+	var _uargs := OS.get_cmdline_user_args()
+	_configure_window_and_world(_uargs)
 	game = Game.new()
 	game.set_world_size(float(C.HALF_W), float(C.HALF_H))   # physique alignée sur le tunnel réellement affiché
 	game.set_seed("RICOCHEY")
@@ -113,11 +166,17 @@ func _ready() -> void:
 	_build_camera()
 	_build_dynamic()
 	_build_ball()
-	_build_stage_banner()
 	_build_hud()
+	_build_editor()
+	_generatedPack = OfficialLevels.pack()
+	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
+	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
+	_set_campaign_mode("generated")
 	# QUALITÉ : anti-aliasing 4x (bille/arêtes lisses) — rendu net façon 4k.
 	get_viewport().msaa_3d = Viewport.MSAA_4X
-	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA      # AA REMIS
+	# SMAA RETIRÉ : redondant par-dessus MSAA 4X (double passe AA = coût plein écran sur mobile) —
+	# gain fillrate direct pour tenir 60 fps, et l'image gagne même en netteté.
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	get_viewport().use_taa = false
 	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	get_viewport().scaling_3d_scale = 1.0                              # rendu 3D à 100 % (net)
@@ -125,9 +184,12 @@ func _ready() -> void:
 	add_child(audio)
 	audio.set_music_mode(game.status)   # musique titre
 	_prevStatus = game.status
-	var _uargs := OS.get_cmdline_user_args()
+	if "--editor" in _uargs and _editor != null:
+		_editor.toggle()
 	if "--ballcam" in _uargs:
 		_ballcam = true
+	if "--fps" in _uargs:
+		_fpsFlag = true   # compteur fps permanent (vert ≥58, orange sinon)
 	if "--boost-shot" in _uargs:
 		_forceBoostShot = true
 	var startStage := 1
@@ -150,6 +212,8 @@ func _ready() -> void:
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
+		if "--proc" in _uargs:      # campagne PROCÉDURALE (comme l'attract) au lieu du pack éditeur
+			game.clear_editor_pack()
 		game.start_game(1, _startZ)
 		demo = true
 		_record_loop()
@@ -164,6 +228,64 @@ func _shot_capture() -> void:
 		elif a.begins_with("--shotwait="):
 			wait = maxf(1.4, a.substr(11).to_float())   # >1.4s pour dépasser le fondu de chargement
 	await get_tree().create_timer(wait).timeout
+	if "--editor-shot" in OS.get_cmdline_user_args() and _editor != null:   # DEBUG : éditeur ouvert, cube sélectionné (inspecteur)
+		if not _editor.active:
+			_editor.toggle()
+		var EL2 := load("res://core/editor_level.gd")
+		_editor.pack = EL2.normalize_pack({"levels": [{
+			"obstacles": [{"id": "o1", "z": 900.0, "x": 0.0, "y": 0.0, "w": 300.0, "h": 240.0, "d": 200.0, "cube": true, "color": "ff5f46"}],
+			"gates": [{"id": "g1", "z": 1900.0, "holes": [{"x": 0.0, "y": 0.0, "w": 260.0, "h": 260.0}]}],
+			"magnets": [{"id": "m1", "z": 620.0, "side": 1, "zr": 400.0, "strength": 900.0}],
+		}]})
+		_editor._apply_pack()
+		_editor._tool = "select"
+		if "--hole-shot" in OS.get_cmdline_user_args():   # variante : panneau OUVERTURE dédié
+			_editor.set_selection(0, "gate", "g1")
+			_editor.set_hole_sel(0)
+		else:
+			_editor.set_selection(0, "obstacle", "o1")
+		game.playerZ = 80.0
+		_editor._refresh_all()
+		for _i in range(4):
+			await RenderingServer.frame_post_draw
+	if "--magnet-shot" in OS.get_cmdline_user_args():   # DEBUG : aimants fer-à-cheval rendus EN JEU (2 parois)
+		var EL3 := load("res://core/editor_level.gd")
+		game.set_editor_pack(EL3.normalize_pack({"levels": [{
+			"magnets": [
+				{"id": "m1", "z": 620.0, "side": 1, "zr": 400.0, "strength": 900.0},
+				{"id": "m2", "z": 820.0, "side": 3, "zr": 400.0, "strength": 900.0, "size": 1.5, "thick": 90.0},
+				{"id": "m3", "z": 1050.0, "side": 3, "x": 0.0, "y": 100.0, "rx": 90.0, "rz": 0.0, "zr": 400.0, "strength": 900.0, "size": 1.2, "thick": 60.0},
+			],
+			"finishes": [{"id": "f1", "z": 1900.0}],
+			"gates": [{"id": "gs", "z": 1200.0, "thick": 160.0, "holes": [
+				{"x": -220.0, "y": -240.0, "w": 260.0, "h": 260.0, "shape": "round"},
+				{"x": 180.0, "y": -240.0, "w": 260.0, "h": 280.0, "shape": "triangle", "rot": 180.0},
+				{"x": 200.0, "y": 300.0, "w": 300.0, "h": 120.0, "shape": "rect", "rot": 35.0},
+				{"x": 0.0, "y": 260.0, "w": 280.0, "h": 260.0, "shape": "losange"},
+			]}],
+			"obstacles": [
+				{"id": "o1", "z": 1500.0, "x": -120.0, "y": 120.0, "w": 380.0, "h": 300.0, "d": 120.0, "rx": 40.0, "ry": 25.0, "color": "ff8a2a"},
+				{"id": "s1", "z": 2100.0, "x": -220.0, "y": -200.0, "w": 260.0, "h": 260.0, "d": 260.0, "shape": "sphere", "color": "3fd0ff"},
+				{"id": "s2", "z": 2100.0, "x": 160.0, "y": -220.0, "w": 220.0, "h": 220.0, "d": 300.0, "shape": "cone", "color": "ffd23f"},
+				{"id": "s3", "z": 2600.0, "x": -180.0, "y": 240.0, "w": 220.0, "h": 220.0, "d": 300.0, "shape": "cylinder", "rx": 35.0, "color": "b06cff"},
+				{"id": "s4", "z": 2600.0, "x": 200.0, "y": 260.0, "w": 260.0, "h": 260.0, "d": 280.0, "shape": "pyramid", "color": "5fff8a"},
+			],
+		}]}))
+		demo = false
+		game.start_game(1, 0.0)
+		game.playerZ = 80.0
+		await RenderingServer.frame_post_draw
+	if "--proc-shot" in OS.get_cmdline_user_args():   # DEBUG : campagne PROCÉDURALE (ignore le pack éditeur)
+		demo = false
+		game.clear_editor_pack()
+		var pz := 12900.0
+		for a2 in OS.get_cmdline_user_args():
+			if a2.begins_with("--shotz="):
+				pz = a2.substr(8).to_float()
+		game.start_game(1, pz)
+		for b in game.balls:
+			b.stuck = false; b.vz = maxf(b.vz, 300.0); b.x = 220.0; b.y = 300.0
+		await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	if img != null:
@@ -200,10 +322,12 @@ func _build_environment() -> void:
 	# SKY procédural sombre coloré = base de réflexion GRATUITE pour le chrome (sinon centre noir).
 	# Toutes composantes < 1.0 → ne déclenche PAS le glow (seuil 1.0), le fond reste un void noir.
 	var skymat := ProceduralSkyMaterial.new()
-	skymat.sky_top_color = Color(0.20, 0.30, 0.55)        # ciel bleu lumineux (reflet brillant)
-	skymat.sky_horizon_color = Color(0.55, 0.35, 0.70)    # halo magenta clair
-	skymat.ground_bottom_color = Color(0.06, 0.06, 0.09)
-	skymat.ground_horizon_color = Color(0.30, 0.16, 0.42)
+	# CIEL NEUTRE (gris) : il ne sert que de reflet de SECOURS — un ciel bleu/magenta teintait la
+	# boule hors décor (« boule violette en décor jaune »). Les couleurs viennent de la SONDE locale.
+	skymat.sky_top_color = Color(0.30, 0.31, 0.34)
+	skymat.sky_horizon_color = Color(0.42, 0.42, 0.45)
+	skymat.ground_bottom_color = Color(0.05, 0.05, 0.06)
+	skymat.ground_horizon_color = Color(0.21, 0.21, 0.23)
 	skymat.sky_energy_multiplier = 1.8
 	skymat.ground_energy_multiplier = 1.0
 	var sky := Sky.new()
@@ -292,6 +416,9 @@ func _build_dynamic() -> void:
 	_fills = MeshInstance3D.new()
 	_fills.material_override = _unshaded_vc(false)
 	add_child(_fills)
+	_tfills = MeshInstance3D.new()
+	_tfills.material_override = _unshaded_vc(true)   # fills qui FONDENT (murs/cubes franchis)
+	add_child(_tfills)
 	_lines = MeshInstance3D.new()
 	_lines.material_override = _unshaded_vc(true)
 	add_child(_lines)
@@ -323,30 +450,29 @@ func _build_dynamic() -> void:
 	spm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_specMesh.material_override = spm
 	add_child(_specMesh)
-	# RAQUETTE-VITRE : pane de verre translucide teinté (transparence ALPHA, reflets/fresnel) DERRIÈRE
-	# le cadre lumineux. no_depth_test → toujours visible ; l'alpha laisse voir le couloir au travers.
+	# RAQUETTE-VITRE : pane très transparente. Pas de réfraction écran ici : sur iOS/Metal elle peut avaler
+	# les transparents déjà dessinés derrière (fissures de briques, particules de casse).
 	_paddleGlass = MeshInstance3D.new()
 	var gm := StandardMaterial3D.new()
 	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	gm.albedo_color = Color(0.45, 0.72, 1.0, 0.17)
-	gm.metallic = 0.6
-	gm.roughness = 0.06
-	gm.rim_enabled = true
-	gm.rim = 0.9
-	gm.rim_tint = 0.2
-	gm.emission_enabled = true
-	gm.emission = Color(0.3, 0.6, 1.0)
-	gm.emission_energy_multiplier = 0.10
+	gm.albedo_color = Color(0.55, 0.72, 0.95, 0.07)     # verre CLAIR : on voit net les effets cassés à travers
+	gm.metallic = 0.0
+	gm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED # PAS de reflet spéculaire → fini la LUEUR BLANCHE (glint du ciel) dans le coin
+	gm.roughness = 0.85
+	gm.rim_enabled = false
+	gm.refraction_enabled = false
 	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	gm.no_depth_test = true
+	gm.no_depth_test = true                             # toujours visible (jamais masquée par cadre/parois)
 	gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_paddleGlass.material_override = gm
 	add_child(_paddleGlass)
 	# RAQUETTE : matériau UNSHADED + no_depth_test → dessinée TOUJOURS au-dessus (jamais masquée).
+	# ALPHA activé → reflets de vitre translucides + éclairs électriques qui glow par-dessus le cadre.
 	_paddleMesh = MeshInstance3D.new()
 	var pm := StandardMaterial3D.new()
 	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pm.vertex_color_use_as_albedo = true
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	pm.no_depth_test = true
 	pm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
@@ -382,83 +508,12 @@ func _build_ball() -> void:
 	# SONDE DE RÉFLEXION qui suit la bille : capture le couloir néon autour d'elle → reflets chromés
 	# réels (sinon le métal ne reflète que le fond noir = blob terne). interior = on est dans un tunnel.
 	_refProbe = ReflectionProbe.new()
-	_refProbe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE   # re-capture THROTTLÉE (cf _update_ball) : ALWAYS = 6 faces/frame, trop cher mobile
 	_refProbe.interior = true
 	_refProbe.box_projection = true
 	_refProbe.intensity = 1.0
 	_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
 	add_child(_refProbe)
-
-## « STAGE N » = BANDEROLE rendue en TEXTURE (SubViewport : bandeau sombre + label), sur un quad qui
-## traverse le HAUT du couloir MUR À MUR au fond → jamais "en l'air" (touche les deux parois), in-world.
-func _build_stage_banner() -> void:
-	_stageVP = SubViewport.new()
-	_stageVP.size = Vector2i(1024, 176)
-	_stageVP.transparent_bg = true
-	_stageVP.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_stageLbl = Label.new()
-	_stageLbl.text = "STAGE 1"
-	var bold := FontVariation.new()                       # faux-BOLD (pas de fichier de police gras)
-	bold.base_font = ThemeDB.fallback_font
-	bold.variation_embolden = 0.7
-	_stageLbl.add_theme_font_override("font", bold)
-	_stageLbl.add_theme_font_size_override("font_size", 130)
-	_stageLbl.add_theme_color_override("font_color", Color(1, 1, 1))   # BLANC, sans cadre
-	_stageLbl.add_theme_constant_override("outline_size", 12)          # fin contour noir = lisibilité (pas un cadre)
-	_stageLbl.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	_stageLbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stageLbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_stageLbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_stageVP.add_child(_stageLbl)
-	add_child(_stageVP)
-	_stageMesh = MeshInstance3D.new()
-	_stageMesh.mesh = QuadMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_texture = _stageVP.get_texture()
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED   # PLAT, intégré au mur
-	mat.no_depth_test = false                                # DEPTH-TESTÉ = vraiment peint sur le mur
-	_stageMesh.material_override = mat
-	_stageMesh.visible = false
-	add_child(_stageMesh)
-
-## « STAGE N » = texture peinte sur UN SEUL mur du stage (le premier mur rencontré en y entrant),
-## intégrée (depth-testée, sur la face du mur). Pas sur chaque obstacle.
-func _update_stage_banner() -> void:
-	if _stageMesh == null:
-		return
-	var st := game.stage()
-	# à l'entrée d'un nouveau stage : on fixe LE mur-marqueur = le 1er gate devant (une seule fois).
-	if st != _markerStage:
-		var nz: float = INF
-		for g in game.gates:
-			if g.get("bossWall") or g.get("cleared"):
-				continue
-			var gz: float = g["z"]
-			if gz > game.playerZ + 30.0 and gz < nz:
-				nz = gz
-		if nz != INF:
-			_markerStage = st
-			_markerZ = nz
-	var zr: float = _markerZ - game.playerZ
-	var marker_alive := false
-	for g in game.gates:
-		if absf(float(g["z"]) - _markerZ) < 1.0:
-			marker_alive = not g.get("cleared") and not g.get("bossWall")
-			break
-	if game.status == "playing" and marker_alive and _markerStage == st and zr > 8.0 and zr < DRAW * 0.95:
-		_stageMesh.visible = true
-		var want := "STAGE %d" % st
-		if _stageLbl.text != want:
-			_stageLbl.text = want
-		var ww := 2.0 * float(C.HALF_W) * S * 0.78
-		(_stageMesh.mesh as QuadMesh).size = Vector2(ww, ww * 176.0 / 1024.0)
-		# sur la face AVANT du mur-marqueur (1 unité devant pour ne pas z-fighter), bande HAUTE (solide)
-		_stageMesh.position = _p3(0.0, -float(C.HALF_H) * 0.74, zr - 1.0)
-	else:
-		_stageMesh.visible = false
 
 ## Texte « STAGE N » en relief sur le mur-bannière (fidélité Amiga : gros caractères biseautés).
 func _build_banner() -> void:
@@ -501,21 +556,145 @@ func _build_hud() -> void:
 	_hud.game = game
 	layer.add_child(_hud)
 
+func _build_editor() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	_editor = LevelEditorOverlay.new()
+	layer.add_child(_editor)
+	_editor.setup(game)
+	_editor.pack_changed.connect(func(pack):
+		if _editorSlot == "official":
+			_officialPack = EditorLevel.normalize_pack(pack)
+		elif _editorSlot == "personal":
+			_personalPack = EditorLevel.normalize_pack(pack)
+		if _editor != null and (_editor.active or _campaignMode == _editorSlot):
+			game.set_editor_pack(pack)
+	)
+	_editor.quit_requested.connect(func(): _editorQuitRequested = true)
+	# COUCHE 3D LIVE : gizmos (plan de construction, sélection) + placement au tap DANS le couloir.
+	_editor3d = Editor3D.new()
+	add_child(_editor3d)
+	_editor3d.setup(self, _editor)
+
+func _editor_pack() -> Dictionary:
+	if _editor != null:
+		return _editor.get_pack()
+	return _personalPack
+
+func _pack_level_count(pack) -> int:
+	if typeof(pack) == TYPE_DICTIONARY and typeof(pack.get("levels")) == TYPE_ARRAY:
+		return int(pack["levels"].size())
+	return 0
+
+func _ensure_pack_min_levels(pack: Dictionary, title: String, min_levels := 1) -> Dictionary:
+	var out := EditorLevel.normalize_pack(pack)
+	while out["levels"].size() < maxi(1, int(min_levels)):
+		out["levels"].append(EditorLevel.default_level(out["levels"].size()))
+	out["title"] = title
+	return EditorLevel.normalize_pack(out)
+
+func _load_slot_pack(path: String, title: String, min_levels := 1) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		var fresh := EditorLevel.default_pack(min_levels)
+		fresh["title"] = title
+		return fresh
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		var fallback := EditorLevel.default_pack(min_levels)
+		fallback["title"] = title
+		return fallback
+	var parsed = JSON.parse_string(f.get_as_text())
+	if typeof(parsed) == TYPE_DICTIONARY:
+		return _ensure_pack_min_levels(parsed, title, min_levels)
+	var repaired := EditorLevel.default_pack(min_levels)
+	repaired["title"] = title
+	return repaired
+
+func _slot_path(mode: String) -> String:
+	return OFFICIAL_SAVE_PATH if mode == "official" else PERSONAL_SAVE_PATH
+
+func _slot_title(mode: String) -> String:
+	return "Ricochey Official" if mode == "official" else "Ricochey player levels"
+
+func _sync_editor_slot(mode: String) -> Dictionary:
+	if mode != "official" and mode != "personal":
+		return {}
+	_editorSlot = mode
+	if _editor != null:
+		var pack := _editor.set_slot(_slot_path(mode), _slot_title(mode), 50 if mode == "official" else 1)
+		if mode == "official":
+			_officialPack = _ensure_pack_min_levels(pack, _slot_title(mode), 50)
+		else:
+			_personalPack = EditorLevel.normalize_pack(pack)
+		return pack
+	if mode == "official":
+		return _officialPack
+	return _personalPack
+
+func _pack_for_mode(mode: String) -> Dictionary:
+	match mode:
+		"official":
+			return _officialPack
+		"personal":
+			return _personalPack
+	return _generatedPack
+
+func _set_campaign_mode(mode: String) -> void:
+	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal"] else "generated"
+	_optionsOpen = false
+	if _campaignMode == "official" or _campaignMode == "personal":
+		var pack := _sync_editor_slot(_campaignMode)
+		game.set_editor_pack(pack)
+		game.endless = false
+	elif _campaignMode == "infinite":
+		game.clear_editor_pack()
+		game.endless = true
+	else:
+		game.set_editor_pack(_generatedPack)
+		game.endless = false
+	game.editor_rebuild()
+	_titleSinceMs = Time.get_ticks_msec()
+
+func _start_campaign_mode(mode: String) -> void:
+	demo = false
+	_attract = false
+	_pendingTap = false
+	game.infiniteLives = false
+	_set_campaign_mode(mode)
+	game.start_game(1, 0.0)
+
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
+	_demoStepped = false
+	_decorFrameCache.clear()   # cache décor valable UNE frame (reste correct si un thème est édité en live)
 	_gather_input(dt)
+	# TEST DEPUIS L'ÉDITEUR : dès que le run se termine (fin de partie ou section franchie),
+	# retour AUTO à l'éditeur, contexte restauré à l'identique (caméra/outil/sélection).
+	if _editor != null and _editor.test_mode and not _editor.active:
+		# FANTÔME : trace de la balle enregistrée pendant le test (dessinée ensuite dans l'éditeur)
+		if game.status == "playing" and not game.balls.is_empty():
+			var gb = game.balls[0]
+			if not gb.stuck and (_editor.ghost.is_empty() or Vector3(gb.x, gb.y, gb.z).distance_to(_editor.ghost[_editor.ghost.size() - 1]) > 60.0):
+				_editor.ghost.append(Vector3(gb.x, gb.y, gb.z))
+				if _editor.ghost.size() > 3000:
+					_editor.ghost.pop_front()
+		if _editor.test_should_end():
+			_editor.resume_from_test(String(game.status) != "gameover" or _editor.test_loses == 0)
 	if (game.status == "title" or game.status == "intro") and inp.launch:
-		# tap dans la bande "MODE" (≈0.62–0.77 de la hauteur) = changer de mode ; ailleurs = jouer.
-		var _vh := get_viewport().get_visible_rect().size.y
-		if _touchMode and _dragFrom.y > _vh * 0.86 and _dragFrom.y < _vh * 0.97:
-			game.endless = not game.endless
-		else:
-			inp.menuStart = 1
+		inp.menuStart = 1   # tout tap sur le titre = lancer la campagne (plus de sélecteur de mode)
 		inp.launch = false
 	elif (game.status == "gameover" or game.status == "win") and inp.launch:
 		inp.restart = true   # TAP = rejouer (pas de touche R sur iPhone)
 		inp.launch = false
-	game.step(dt, inp)
+	var editing := _editor != null and _editor.active
+	if _wasEditing and not editing and (_editor == null or not _editor.test_mode):
+		_set_campaign_mode(_campaignMode)
+	_wasEditing = editing
+	if editing:
+		game.events.clear()   # sim GELÉE (pas de step → pas de purge du champ) : on scrube playerZ à la main
+	elif not _demoStepped:
+		game.step(dt, inp)
 	if _forceBoostShot:
 		game.boostFx = true
 	audio.set_material(_decor_mat(_decor()))   # SFX PAR AMBIANCE : timbre des rebonds selon le décor
@@ -525,17 +704,18 @@ func _process(dt: float) -> void:
 	if game.status != _prevStatus:
 		audio.set_music_mode(game.status)  # musique titre uniquement
 		_prevStatus = game.status
-	# GLOW coupé sur la PAGE TITRE (texte + artwork NETS, plus de bloom qui bave) ; plein dans le jeu.
 	if _env != null:
-		_env.glow_enabled = not (game.status == "title" or game.status == "intro")
+		_env.glow_enabled = true
 	_update_particles(dt)
 	# Boost : FOV total >= 120°. On rapproche la caméra à chaque frame pour garder le tunnel plein cadre,
 	# donc pas de bords noirs malgré le grand angle.
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT   # PLEIN ÉCRAN fit-hauteur — NE PLUS JAMAIS toucher (cadre noir sinon)
 	var basefov := rad_to_deg(2.0 * atan(float(C.HALF_H) / C.FOCAL) * FOV_WIDEN)
 	var boostTarget := maxf(BOOST_FOV_DEG - basefov, 0.0) if game.boostFx else 0.0
 	_boostFov += (boostTarget - _boostFov) * (1.0 - exp(-dt * 6.0))   # lerp exponentiel (frame-rate safe)
 	# CAMÉRA : punch de FOV au hit-stop (franc) + boost (doux) + screen-shake.
 	var activeFov := clampf(basefov + game.hitStopT * 90.0 + _boostFov, 45.0, 128.0)
+	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.fov = activeFov
 	var camZNow := (float(C.HALF_H) * S) / tan(deg_to_rad(activeFov) * 0.5)
 	cam.rotation = Vector3.ZERO   # vue de JEU = regard -Z (annule la rotation de la vue titre)
@@ -547,23 +727,28 @@ func _process(dt: float) -> void:
 	else:
 		cam.position = Vector3(0, 0, camZNow)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
 	_hud.demo = demo
-	# FOND : FIXE sur le titre (figé) ; void coloré qui cycle en jeu.
+	_hud.editor_active = _editor != null and _editor.active
+	_hud.campaign_mode = _campaignMode
+	_hud.official_count = _pack_level_count(_officialPack)
+	_hud.generated_count = _pack_level_count(_generatedPack)
+	_hud.personal_count = _pack_level_count(_personalPack)
+	_hud.options_open = _optionsOpen
+	_hud.difficulty = game.difficulty
+	# FPS visible en ÉDITEUR, en DÉMO et EN JEU (demande David) — jamais sur l'écran titre (build affiché là)
+	_hud.show_fps = _fpsFlag or _hud.editor_active or demo or String(game.status) in ["ready", "playing", "paused"]
+	# FOND : NEUTRE et FIXE, partout (David : « pas de changement du tout »). La couleur appartient aux
+	# MURS (décor par position) ; le fond/ambiant ne cycle plus et ne bascule plus au passage d'un niveau
+	# → la boule ne reflète QUE son environnement réel, jamais la couleur du niveau suivant.
 	if _env != null:
-		if game.status == "title" or game.status == "intro":
-			_env.background_color = Color(0.02, 0.02, 0.05)
-			_env.ambient_light_color = Color(0.12, 0.13, 0.18)
-		else:
-			var bh := fmod(float(maxi(1, game.stage()) - 1) * 0.137 + 0.58 + game.time * 0.10, 1.0)
-			_env.background_color = Color.from_hsv(bh, 0.55, 0.06)
-			_env.ambient_light_color = Color.from_hsv(bh, 0.35, 0.13)
+		_env.background_color = Color(0.02, 0.02, 0.05)
+		_env.ambient_light_color = Color(0.11, 0.12, 0.16)
 	_update_ball()
 	_build_world()
 	_draw_shadows()
 	_draw_specular()
 	_update_paddle3d()
-	_update_stage_banner()
 	# ÉCRAN TITRE : vue à l'épaule d'une grosse bille (APRÈS _update_ball qui sinon la cacherait au titre).
-	if (game.status == "title" or game.status == "intro") and not demo:
+	if (game.status == "title" or game.status == "intro") and not demo and not editing:
 		_title_view(dt)
 	if _ballMat != null and _ball != null and _ball.visible:
 		_apply_ball_theme()
@@ -574,6 +759,23 @@ func _process(dt: float) -> void:
 		_ball.visible = true
 		if _refProbe != null:
 			_refProbe.global_position = _ball.global_position
+	if editing:
+		_update_editor_frame(dt)
+	elif _editor3d != null:
+		_editor3d.update(dt)   # éditeur FERMÉ (test/jeu) : update masque les gizmos (sinon overlay GELÉ à l'écran)
+
+## Frame d'édition : on reste dans la VUE DE JEU (caméra droite déjà calée ci-dessus). On cache la bille
+## et la raquette (couloir propre), on lit le scrub clavier desktop et on met à jour la couche 3D live.
+func _update_editor_frame(dt: float) -> void:
+	var kdir := 0
+	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W): kdir = 1
+	elif Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S): kdir = -1
+	_editor.scrub_key = kdir
+	if _ball != null: _ball.visible = false
+	if _paddleMesh != null: _paddleMesh.visible = false
+	if _paddleGlass != null: _paddleGlass.visible = false
+	if _editor3d != null:
+		_editor3d.update(dt)
 
 func _theme() -> Color:
 	var d := _decor()
@@ -593,18 +795,52 @@ func _accent() -> Color:
 func _p3(x: float, y: float, zr: float) -> Vector3:
 	return Vector3(x * S, -y * S, -zr * S)
 func _fade(zr: float) -> float:
-	var t := clampf(1.0 - zr / DRAW, 0.0, 1.0)
-	return t * t
+	var t := clampf(1.0 - zr / (_drawH if _drawH > 0.0 else DRAW), 0.0, 1.0)
+	return maxf(t * t, _fadeFloor)
+
+func _farK(zr: float, feather: float = 1800.0) -> float:
+	var h := _drawH if _drawH > 0.0 else DRAW
+	return clampf((h - zr) / maxf(1.0, feather), 0.0, 1.0)
 
 # accumulateurs (au lieu d'immediate-mode direct → on émet seulement si non vide, pas d'erreur surface)
 func _fq(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
 	_fv.append(a); _fc.append(col); _fv.append(b); _fc.append(col); _fv.append(c); _fc.append(col)
 	_fv.append(a); _fc.append(col); _fv.append(c); _fc.append(col); _fv.append(d); _fc.append(col)
+func _tfq(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:   # quad fill TRANSPARENT
+	_tv.append(a); _tc.append(col); _tv.append(b); _tc.append(col); _tv.append(c); _tc.append(col)
+	_tv.append(a); _tc.append(col); _tv.append(c); _tc.append(col); _tv.append(d); _tc.append(col)
+## Router fill : alpha < 1 → mesh TRANSPARENT. L'alpha vertex est IGNORÉ par le mesh opaque _fills :
+## le « fondu » des murs franchis ne fondait RIEN → mur 100 % plein collé au plan raquette que la
+## balle semblait crever à chaque rebond (LA « triche » signalée en démo — la sim n'a jamais triché).
+func _wq(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
+	if col.a >= 0.999:
+		_fq(a, b, c, d, col)
+	else:
+		_tfq(a, b, c, d, col)
 func _loop(pts: Array, col: Color) -> void:
 	for i in range(pts.size()):
 		_lv.append(pts[i]); _lc.append(col); _lv.append(pts[(i + 1) % pts.size()]); _lc.append(col)
 func _seg(a: Vector3, b: Vector3, col: Color) -> void:
 	_lv.append(a); _lc.append(col); _lv.append(b); _lc.append(col)
+func _front_p(p: Vector3, amount := 0.9) -> Vector3:
+	return p + Vector3(0.0, 0.0, amount * S)
+## Trait ÉPAIS = quad additif brillant (perpendiculaire dans le plan écran). half = demi-épaisseur monde.
+func _seg_thick(a: Vector3, b: Vector3, col: Color, half: float) -> void:
+	var dir := b - a
+	var perp := Vector3(-dir.y, dir.x, 0.0)
+	if perp.length() < 1e-5:
+		perp = Vector3(0.0, -dir.z, dir.y)
+	if perp.length() < 1e-5:
+		return
+	perp = perp.normalized() * half
+	_fxq(a - perp, a + perp, b + perp, b - perp, col)
+func _crack_seg(a: Vector3, b: Vector3, groove: Color, glow: Color, half := 0.018) -> void:
+	var aa := _front_p(a)
+	var bb := _front_p(b)
+	_seg_thick(aa, bb, Color(glow.r, glow.g, glow.b, glow.a * 0.36), half * 2.8)
+	_seg_thick(aa, bb, glow, half)
+	_seg(aa, bb, groove)
+
 func _fxq(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:   # quad ADDITIF
 	_xv.append(a); _xc.append(col); _xv.append(b); _xc.append(col); _xv.append(c); _xc.append(col)
 	_xv.append(a); _xc.append(col); _xv.append(c); _xc.append(col); _xv.append(d); _xc.append(col)
@@ -770,7 +1006,8 @@ func _wall_blob(wx: float, wy: float, zr: float, k: float, col: Color, side: int
 		return
 	var r := float(C.BALL_R) * (2.0 + 3.2 * k)
 	var ctr := _p3(wx, wy, zr)
-	var c0 := Color(col.r, col.g, col.b, a)
+	# clamp anti-SATURATION : rebonds rapides successifs ne blanchissent plus la paroi (règle « pas de wash »)
+	var c0 := Color(minf(col.r, 3.0), minf(col.g, 3.0), minf(col.b, 3.0), a)
 	var ce := Color(col.r, col.g, col.b, 0.0)
 	for i in range(14):
 		var a0 := TAU * float(i) / 14.0
@@ -803,10 +1040,48 @@ func _collect_glow(verts: Array, x: float, zr: float, oy: float, HH: float, base
 		verts.append([_p3(x + r * cos(a0), fy, zr + r * sin(a0) * 1.3), edge])
 		verts.append([_p3(x + r * cos(a1), fy, zr + r * sin(a1) * 1.3), edge])
 
+## LIGNE D'ARRIVÉE : arche à DAMIER noir/blanc sur les 4 parois (bande de 2 rangées, façon course)
+## + arêtes HDR qui pulsent. Aucune collision : on la FRANCHIT, et la franchir = victoire (cœur).
+func _finish3d(zr: float, HW: float, HH: float) -> void:
+	var nk := clampf((zr - 10.0) / 80.0, 0.0, 1.0)
+	if nk <= 0.001:
+		return
+	var fd := _fade(zr)
+	var band := 45.0                    # profondeur d'UNE rangée de damier (2 rangées = 90)
+	var wcol := Color(0.92, 0.93, 0.95, nk)
+	var kcol := Color(0.05, 0.05, 0.07, nk)
+	var n := 10
+	for r in range(2):
+		var z0 := zr + band * r
+		var z1 := z0 + band
+		for i in range(n):
+			var t0 := float(i) / n
+			var t1 := float(i + 1) / n
+			var cchk := wcol if (i + r) % 2 == 0 else kcol
+			var cchk2 := kcol if (i + r) % 2 == 0 else wcol
+			# sol + plafond (damier le long de x) — DÉCOLLÉS de 4 unités des parois (zéro z-fighting)
+			_wq(_p3(-HW + 2.0 * HW * t0, HH - 4.0, z0), _p3(-HW + 2.0 * HW * t1, HH - 4.0, z0), _p3(-HW + 2.0 * HW * t1, HH - 4.0, z1), _p3(-HW + 2.0 * HW * t0, HH - 4.0, z1), cchk)
+			_wq(_p3(-HW + 2.0 * HW * t0, -HH + 4.0, z0), _p3(-HW + 2.0 * HW * t1, -HH + 4.0, z0), _p3(-HW + 2.0 * HW * t1, -HH + 4.0, z1), _p3(-HW + 2.0 * HW * t0, -HH + 4.0, z1), cchk2)
+			# parois gauche/droite (damier le long de y)
+			_wq(_p3(-HW + 4.0, -HH + 2.0 * HH * t0, z0), _p3(-HW + 4.0, -HH + 2.0 * HH * t1, z0), _p3(-HW + 4.0, -HH + 2.0 * HH * t1, z1), _p3(-HW + 4.0, -HH + 2.0 * HH * t0, z1), cchk)
+			_wq(_p3(HW - 4.0, -HH + 2.0 * HH * t0, z0), _p3(HW - 4.0, -HH + 2.0 * HH * t1, z0), _p3(HW - 4.0, -HH + 2.0 * HH * t1, z1), _p3(HW - 4.0, -HH + 2.0 * HH * t0, z1), cchk2)
+	# arêtes lumineuses qui PULSENT aux deux bords de l'arche
+	var pk := (0.65 + 0.35 * sin(game.time * 3.0)) * fd * nk
+	for zz in [zr, zr + band * 2.0]:
+		_loop([_p3(-HW, -HH, zz), _p3(HW, -HH, zz), _p3(HW, HH, zz), _p3(-HW, HH, zz)], Color(2.6 * pk, 2.6 * pk, 2.8 * pk, nk))
+
 func _build_world() -> void:
-	_fv.clear(); _fc.clear(); _lv.clear(); _lc.clear()
+	_fv.clear(); _fc.clear(); _tv.clear(); _tc.clear(); _lv.clear(); _lc.clear()
 	_xv.clear(); _xc.clear()
 	_av.clear(); _ac.clear()
+	# ÉDITEUR : horizon de rendu ÉTENDU + plancher de fade — reculer pour prendre du champ ne fait
+	# plus DISPARAÎTRE les objets (retour David), et ils restent lisibles au loin (pas noyés de noir).
+	var _editing_h := _editor != null and _editor.active
+	# ÉDITION : horizon = TOUT LE NIVEAU (revenir au début ne fait plus disparaître les objets posés
+	# loin devant — 2e signalement David). Le couloir lui-même s'arrête plus tôt (perf) : les objets
+	# lointains flottent dans la pénombre avec le plancher de fade, c'est voulu (vue d'ensemble).
+	_drawH = maxf(DRAW * 2.4, game.editor_span() + 600.0) if _editing_h else DRAW
+	_fadeFloor = 0.3 if _editing_h else 0.0
 	var theme := _theme()
 	var pZ: float = game.playerZ
 	var hw := float(C.HALF_W)
@@ -821,9 +1096,9 @@ func _build_world() -> void:
 	# anneaux + arêtes NÉON (HDR → halotent), couleur du THÈME courant
 	var nn: Color = d["neon"]
 	var z := RING_SPACING - fmod(pZ, RING_SPACING)
-	while z < DRAW:
+	while z < _drawH:
 		if z >= 1.0:
-			var a := clampf((DRAW - z) / (DRAW * 0.42), 0.0, 1.0) * 0.9
+			var a := clampf((_drawH - z) / (_drawH * 0.42), 0.0, 1.0) * 0.9
 			a *= clampf((z - 260.0) / 650.0, 0.0, 1.0)   # FADE les anneaux PROCHES → plus de cadre blanc au bord de l'écran
 			if a > 0.01:
 				_loop([_p3(-hw, -hh, z), _p3(hw, -hh, z), _p3(hw, hh, z), _p3(-hw, hh, z)], Color(nn.r, nn.g, nn.b, a))
@@ -834,32 +1109,41 @@ func _build_world() -> void:
 
 	for w in game.gates:
 		var gzr: float = w["z"] - pZ
-		if gzr < -40.0 or gzr > DRAW:
+		if gzr < -40.0 or gzr > _drawH:
+			continue
+		if w.get("broken"):   # mur CASSABLE détruit → disparu
 			continue
 		# cleared = validé pour l'avancement, pas supprimé du décor : le mur reste fixe/visible
 		# jusqu'à ce que la caméra l'ait réellement dépassé.
-		_gate3d(w, maxf(gzr, 0.0), theme)
+		_gate3d(w, gzr, theme)   # gzr RÉEL (peut être négatif) → fondu près caméra dans _gate3d
 
 	for o in game.obstacles:
-		var ozr: float = o["z"] - pZ
-		if ozr < -OBSTACLE_NEAR_KEEP_Z or ozr > DRAW:
+		if o.get("broken"):
 			continue
-		var obstacle_broken: bool = o.get("broken")
+		var ozr: float = o["z"] - pZ
+		if ozr < -OBSTACLE_NEAR_KEEP_Z or ozr > _drawH:
+			continue
 		var obstacle_active := Level.obstacle_active(o, game.time)
 		var ctr := {"x": game.paddle.x, "y": o["y"]} if o.get("track") else Level.obstacle_center(o, game.time)
-		_obstacle3d(o, ctr, ozr, d, obstacle_active, obstacle_broken)
+		_obstacle3d(o, ctr, ozr, _decor_at(float(o["z"])), obstacle_active, false)   # couleur de SA position
+
+	for fn in game.finishes:
+		var fzr: float = float(fn["z"]) - pZ
+		if fzr < -60.0 or fzr > _drawH:
+			continue
+		_finish3d(fzr, hw, hh)
 
 	for pw in game.powerups:
 		if pw.get("taken"):
 			continue
 		var wzr: float = pw["z"] - pZ
-		if wzr < 0.0 or wzr > DRAW:
+		if wzr < 0.0 or wzr > _drawH:
 			continue
 		_powerup3d(pw, wzr)
 
 	for m in game.magnets:
 		var mzr: float = m["z"] - pZ
-		if mzr < 0.0 or mzr > DRAW:
+		if mzr < 0.0 or mzr > _drawH:
 			continue
 		_magnet3d(m, mzr)
 
@@ -902,20 +1186,22 @@ func _build_world() -> void:
 	var _alive: Array = []
 	for sh in _shocks:
 		var age: float = game.time - float(sh["t0"])
-		if age < 0.0 or age > 0.45:
+		if age < 0.0 or age > 0.58:
 			continue
 		_alive.append(sh)
 		var szr: float = float(sh["z"]) - pZ
 		if szr < 0.0 or szr > DRAW:
 			continue
-		var rad: float = 18.0 + age * 650.0
-		var k: float = 1.0 - age / 0.45
+		var rad: float = 20.0 + age * 760.0
+		var k: float = 1.0 - age / 0.58
 		var sc: Color = sh["col"]
 		var ring: Array = []
 		for ri in range(20):
 			var ang := TAU * float(ri) / 20.0
 			ring.append(_p3(float(sh["x"]) + rad * cos(ang), float(sh["y"]) + rad * sin(ang), szr))
-		_loop(ring, Color(sc.r, sc.g, sc.b, k * 0.5))
+		for ri in range(ring.size()):
+			_seg_thick(ring[ri], ring[(ri + 1) % ring.size()], Color(sc.r, sc.g, sc.b, k * 0.34), float(sh.get("thick", 0.020)))
+		_loop(ring, Color(sc.r, sc.g, sc.b, k * 0.82))
 	_shocks = _alive
 
 	# HALO VOLUMÉTRIQUE de la bille : rayons néon tournants autour, + longs/intenses à grande vitesse / boost
@@ -970,33 +1256,7 @@ func _build_world() -> void:
 			if hh - wb.y < near: _wall_blob(wb.x, hh, wzr2, 1.0 - (hh - wb.y) / near, gcol, 2)
 			if hh + wb.y < near: _wall_blob(wb.x, -hh, wzr2, 1.0 - (hh + wb.y) / near, gcol, 3)
 
-	# GOD-RAYS : faisceaux néon qui rayonnent de l'ouverture du gate le plus proche vers la caméra
-	var grg = null
-	var grz := INF
-	for g in game.gates:
-		if g.get("cleared") or g.get("bossWall") or g.get("brickWall") != null or g.get("kind") == "multi":
-			continue
-		var gz: float = g["z"] - pZ
-		if gz > 80.0 and gz < grz and gz < DRAW * 0.65:
-			grz = gz; grg = g
-	if grg != null:
-		var gap := Level.gate_gap(grg, game.time)
-		var gx: float = gap["x"]; var gy: float = gap["y"]
-		var grr: float = maxf(float(gap["hw"]), float(gap["hh"])) * 0.5
-		var nn3: Color = _decor()["neon"]
-		var grf: float = _fade(grz) * 0.22
-		var src := Color(nn3.r * 0.5, nn3.g * 0.55, nn3.b * 0.65, grf)
-		var tip := Color(nn3.r * 0.5, nn3.g * 0.55, nn3.b * 0.65, 0.0)
-		var nearZ: float = maxf(3.0, grz * 0.22)
-		for i in range(12):
-			var ang := TAU * float(i) / 12.0 + game.time * 0.25
-			var r1 := grr
-			var r2 := grr * 2.0
-			var w := 9.0
-			var px := -sin(ang) * w; var py := cos(ang) * w
-			var ax := gx + cos(ang) * r1; var ay := gy + sin(ang) * r1
-			var bx := gx + cos(ang) * r2; var by := gy + sin(ang) * r2
-			_fxtri(_p3(ax + px, ay + py, grz), _p3(ax - px, ay - py, grz), _p3(bx, by, nearZ), src, src, tip)
+	# (GOD-RAYS retirés : le « soleil » radial autour du trou faisait aide-à-la-visée + look naff — David.)
 
 	# SSR : strie de reflet vertical (« sol mouillé ») sous la bille, étirée vers la caméra, additive
 	if not game.balls.is_empty():
@@ -1058,6 +1318,13 @@ func _build_world() -> void:
 			imf.surface_set_color(_fc[i]); imf.surface_add_vertex(_fv[i])
 		imf.surface_end()
 	_fills.mesh = imf
+	var imt := ImmediateMesh.new()
+	if _tv.size() > 0:
+		imt.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(_tv.size()):
+			imt.surface_set_color(_tc[i]); imt.surface_add_vertex(_tv[i])
+		imt.surface_end()
+	_tfills.mesh = imt
 	var iml := ImmediateMesh.new()
 	if _lv.size() > 0:
 		iml.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -1082,73 +1349,71 @@ func _build_world() -> void:
 
 ## DÉCOR du stage selon le PASSAGE THÉMÉ (disco/ice/casino/inferno/storm/void) ou normal.
 ## Chaque thème = palette + type de sol + néon distincts → les décors VARIENT à mesure qu'on avance.
+## Décor LOCAL (au joueur) : accents HUD, bursts, boule — la couleur de ce qui t'ENTOURE.
 func _decor() -> Dictionary:
-	# ÉCRAN TITRE : thème FIXE (pas d'animation de couleur) → titre figé, pas la scène de jeu qui cycle.
+	return _decor_at(game.playerZ)
+
+## LA COULEUR APPARTIENT À LA POSITION (z absolu), PAS au stage courant : chaque mur/segment/obstacle
+## est coloré selon SON niveau. Le décor lointain a DÉJÀ sa couleur → RIEN ne bascule au passage d'un
+## niveau, et la boule ne reflète que son environnement immédiat (demande David : « pas de changement »).
+func _decor_at(z_abs: float) -> Dictionary:
+	# ÉCRAN TITRE : palette fixe neon 80s, indépendante du stage atteint ou du dernier game over.
 	if game.status == "title" or game.status == "intro":
-		return {"rainbow": false, "hue": 0.58, "sat": 0.62, "valK": 0.42, "hueSpeed": 0.0, "hueSpread": 0.12, "floor": "grid", "neon": Color(1.8, 2.5, 3.6)}
-	var _s1 := maxi(1, game.stage())   # PREMIERS niveaux primaires, PRIORITAIRES sur les passages
-	# PREMIERS NIVEAUX (1-6) : COULEURS PRIMAIRES franches et UNIES (rouge, bleu, jaune, vert, orange,
-	# violet) — demandé par David. Épuré, sans animation ni dégradé. Cosmétique only.
-	if _s1 <= 6:
-		var prim := [
-			{"h": 0.0,  "s": 0.90, "v": 0.55, "fl": "checker_soft"},  # 1 ROUGE
-			{"h": 0.60, "s": 0.92, "v": 0.55, "fl": "grid"},          # 2 BLEU
-			{"h": 0.14, "s": 0.95, "v": 0.62, "fl": "checker_soft"},  # 3 JAUNE
-			{"h": 0.34, "s": 0.85, "v": 0.50, "fl": "grid"},          # 4 VERT
-			{"h": 0.07, "s": 0.95, "v": 0.60, "fl": "checker_soft"},  # 5 ORANGE
-			{"h": 0.78, "s": 0.82, "v": 0.52, "fl": "grid"},          # 6 VIOLET
-		]
-		var pc: Dictionary = prim[(_s1 - 1) % prim.size()]
-		var ph: float = float(pc["h"]); var ps: float = float(pc["s"])
-		var pcol := Color.from_hsv(ph, ps, 1.0)
+		return {"rainbow": false, "hue": 0.56, "sat": 0.86, "valK": 0.36, "hueSpeed": 0.0, "hueSpread": 0.18, "floor": "grid", "neon": Color(0.28, 2.4, 3.4)}
+	var sHere := game.stage_index_at(z_abs) + 1   # conscient des LONGUEURS PAR NIVEAU du pack éditeur
+	if _decorFrameCache.has(sHere):   # cache par frame : ~40 appels/frame (segments+murs+obstacles) → 2-3 calculs
+		return _decorFrameCache[sHere]
+	var dres := _decor_for_stage(sHere)
+	_decorFrameCache[sHere] = dres
+	return dres
+
+func _decor_for_stage(sHere: int) -> Dictionary:
+	var et = game.editor_theme_at(sHere)
+	if et != null:
+		var eh: float = float(et.get("hue", 0.58))
+		var es: float = float(et.get("sat", 0.72))
+		var ev: float = float(et.get("valK", 0.48))
+		var erainbow := bool(et.get("rainbow", false))
+		var n := Color.from_hsv(eh, 0.92, 1.0)
 		return {
-			"rainbow": false, "baseHue": ph, "hue": ph, "sat": ps, "valK": float(pc["v"]),
-			"hueSpeed": 0.0, "hueSpread": 0.0, "floor": String(pc["fl"]),
-			"neon": Color(0.5 + pcol.r * 2.3, 0.5 + pcol.g * 2.3, 0.5 + pcol.b * 2.3), "strobe": false,
+			"rainbow": erainbow,
+			"baseHue": eh,
+			"hue": eh,
+			"sat": (0.90 if erainbow else es),
+			"valK": ev,
+			"hueSpeed": (0.22 if erainbow else 0.0),
+			"hueSpread": (0.75 if erainbow else 0.06),
+			"floor": String(et.get("floor", "grid")),
+			"neon": Color(0.55 + n.r * 2.7, 0.55 + n.g * 2.7, 0.55 + n.b * 2.7),
+			"strobe": String(et.get("light", "normal")) == "strobe",
 		}
-	var pt = game.passage_theme()
-	var baseHue := fmod(float(maxi(1, game.stage()) - 1) * 0.137 + 0.58, 1.0)
-	match pt:
-		"disco":   return {"rainbow": true,  "baseHue": baseHue, "sat": 0.95, "valK": 0.55, "hueSpeed": 0.5,  "hueSpread": 1.0,  "floor": "disco",        "neon": Color(2.8, 2.2, 3.4)}
-		"ice":     return {"rainbow": false, "hue": 0.55,        "sat": 0.30, "valK": 0.72, "hueSpeed": 0.0,  "hueSpread": 0.0,  "floor": "ice",          "neon": Color(2.6, 3.2, 3.6)}
-		"casino":  return {"rainbow": false, "hue": 0.13,        "sat": 0.86, "valK": 0.72, "hueSpeed": 0.0,  "hueSpread": 0.0,  "floor": "casino",       "neon": Color(3.4, 2.6, 0.7)}
-		"inferno": return {"rainbow": false, "hue": 0.03,        "sat": 0.92, "valK": 0.46, "hueSpeed": 0.0,  "hueSpread": 0.04, "floor": "lava",         "neon": Color(3.4, 1.1, 0.25)}
-		"storm":   return {"rainbow": false, "hue": 0.60,        "sat": 0.45, "valK": 0.36, "hueSpeed": 0.0,  "hueSpread": 0.05, "floor": "grid",         "neon": Color(2.4, 2.8, 3.6), "strobe": true}
-		"void":    return {"rainbow": false, "hue": 0.78,        "sat": 0.65, "valK": 0.22, "hueSpeed": 0.02, "hueSpread": 0.10, "floor": "stars",        "neon": Color(2.4, 1.6, 3.4)}
-	# Stages NORMAUX : THÈME DISTINCT À CHAQUE NIVEAU en mélangeant TOUS les leviers (teinte, saturation,
-	# luminosité, vitesse d'animation, étalement de teinte, type de sol/effet) → chaque stage a son ambiance.
-	# Cosmétique only (n'affecte pas le gameplay/golden). Déterministe par numéro de stage (pas de RNG).
-	var sN := maxi(1, game.stage())
-	# 1 stage sur 5 = DÉCOR COULEUR UNIE simple et épurée (blanc / rouge / bleu / jaune / vert),
-	# sans animation ni dégradé → contraste reposant avec les stages aux thèmes riches.
-	if sN % 5 == 3:
-		var simples := [
-			{"h": 0.0,  "s": 0.0,  "v": 0.82, "fl": "grid"},          # BLANC
-			{"h": 0.0,  "s": 0.88, "v": 0.50, "fl": "checker_soft"},  # ROUGE
-			{"h": 0.60, "s": 0.88, "v": 0.52, "fl": "grid"},          # BLEU
-			{"h": 0.14, "s": 0.92, "v": 0.60, "fl": "checker_soft"},  # JAUNE
-			{"h": 0.33, "s": 0.85, "v": 0.50, "fl": "grid"},          # VERT
-		]
-		var sp: Dictionary = simples[(sN / 5) % simples.size()]
-		var sh: float = float(sp["h"]); var ss: float = float(sp["s"])
-		var scol := Color.from_hsv(sh, maxf(ss, 0.15), 1.0)
-		return {
-			"rainbow": false, "baseHue": sh, "hue": sh, "sat": ss, "valK": float(sp["v"]),
-			"hueSpeed": 0.0, "hueSpread": 0.0, "floor": String(sp["fl"]),
-			"neon": Color(0.5 + scol.r * 2.3, 0.5 + scol.g * 2.3, 0.5 + scol.b * 2.3), "strobe": false,
-		}
-	var hue: float = fmod(float(sN) * 0.2391 + 0.07, 1.0)                       # couleur bien distincte par stage
-	var sat: float = 0.52 + 0.44 * absf(sin(float(sN) * 1.27))                  # pastel ↔ vif selon le stage
-	var valK: float = 0.32 + 0.30 * absf(sin(float(sN) * 0.73 + 1.1))          # sombre ↔ clair selon le stage
+	var pt = Level.passage_theme_of(sHere)
+	# PASSAGES DYNAMIQUES (tous les 5, hors boss/morph) : ambiance dédiée, PRIORITAIRE sur la couleur
+	# du stage. On garde ces ambiances signature demandées par David (disco/glace/casino/inferno/tempête/void).
+	if pt != null:
+		match pt:
+			"disco":   return {"rainbow": true,  "baseHue": 0.58,    "sat": 0.95, "valK": 0.55, "hueSpeed": 0.5,  "hueSpread": 1.0,  "floor": "disco",  "neon": Color(2.8, 2.2, 3.4)}
+			"ice":     return {"rainbow": false, "hue": 0.55,       "sat": 0.30, "valK": 0.72, "hueSpeed": 0.0,  "hueSpread": 0.0,  "floor": "ice",    "neon": Color(2.6, 3.2, 3.6)}
+			"casino":  return {"rainbow": false, "hue": 0.13,       "sat": 0.86, "valK": 0.72, "hueSpeed": 0.0,  "hueSpread": 0.0,  "floor": "casino", "neon": Color(3.4, 2.6, 0.7)}
+			"inferno": return {"rainbow": false, "hue": 0.03,       "sat": 0.92, "valK": 0.46, "hueSpeed": 0.0,  "hueSpread": 0.04, "floor": "lava",   "neon": Color(3.4, 1.1, 0.25)}
+			"storm":   return {"rainbow": false, "hue": 0.60,       "sat": 0.45, "valK": 0.36, "hueSpeed": 0.0,  "hueSpread": 0.05, "floor": "grid",   "neon": Color(2.4, 2.8, 3.6), "strobe": true}
+			"void":    return {"rainbow": false, "hue": 0.78,       "sat": 0.65, "valK": 0.22, "hueSpeed": 0.02, "hueSpread": 0.10, "floor": "stars",  "neon": Color(2.4, 1.6, 3.4)}
+	# STAGES NORMAUX : 50 COULEURS DISTINCTES, démarrant au BLEU (level 1 = titre). Pas de palette figée
+	# de 6 : on parcourt TOUT le cercle chromatique via le nombre d'or (dispersion optimale) pour que
+	# chacun des 50 niveaux ait sa teinte sans répétition. Cosmétique only (pas de gameplay/golden).
+	var sN := sHere
+	# Bleu du titre (0.58) au stage 1, puis avance par pas ∝ nombre d'or (0.618) → 50 teintes bien espacées.
+	var hue: float = fmod(0.58 + float(sN - 1) * 0.61803398, 1.0)
+	var sat: float = 0.62 + 0.34 * absf(sin(float(sN) * 1.27))                  # pastel ↔ vif selon le stage
+	var valK: float = 0.34 + 0.28 * absf(sin(float(sN) * 0.73 + 1.1))          # sombre ↔ clair selon le stage
 	# ANTI-MARRON : une teinte orange/jaune (0..0.17) SOMBRE et désaturée vire au MARRON (boueux, moche).
 	# Dans cette plage on FORCE le vif (haute saturation + valeur) → orange/or franc, jamais marron.
 	if hue < 0.17:
 		sat = maxf(sat, 0.90)
 		valK = maxf(valK, 0.66)
-	# COULEUR COMMUNE (paroies = murs/portes = obstacles), FIXE par niveau, qui CHANGE à chaque stage.
-	# EXCEPTION : niveaux 10/20/30/40/50 → la couleur BOUCLE en arc-en-ciel pendant tout le niveau.
+	# PALIERS (10/20/30/40/50) : la couleur BOUCLE en arc-en-ciel pendant tout le niveau (effet milestone).
 	var milestone: bool = sN % 10 == 0
-	var floors := ["grid", "checker_soft", "stars", "casino", "ice"]           # « jungle » (bois marron) retiré
+	var floors := ["grid", "checker_soft", "stars", "casino", "ice"]
 	var fl: String = floors[sN % floors.size()]                                # type de sol qui change par stage
 	var nc := Color.from_hsv(hue, 0.92, 1.0)
 	var neon := Color(0.55 + nc.r * 2.7, 0.55 + nc.g * 2.7, 0.55 + nc.b * 2.7)  # néon HDR dérivé de la teinte
@@ -1171,8 +1436,6 @@ func _walls_segmented(pZ: float, HW: float, HH: float, d: Dictionary) -> void:
 		valMul = 1.0 if int(t * 12.0) % 2 == 0 else 0.35
 	elif lm == "dark":
 		valMul = 0.60
-	var sat: float = d["sat"]
-	var valK: float = d["valK"]
 	var bounds: Array = [0.0]
 	var z := RING_SPACING - fmod(pZ, RING_SPACING)
 	while z < DRAW:
@@ -1183,27 +1446,33 @@ func _walls_segmented(pZ: float, HW: float, HH: float, d: Dictionary) -> void:
 	for i in range(bounds.size() - 1):
 		var za: float = bounds[i]
 		var zb: float = bounds[i + 1]
+		# COULEUR PAR POSITION : chaque segment prend le décor de SON z absolu → un mur du niveau 7 est
+		# de la couleur du niveau 7, visible de loin, et RIEN ne bascule quand on franchit la frontière.
+		var sd := _decor_at(pZ + (za + zb) * 0.5)
+		var sat: float = sd["sat"]
+		var valK: float = sd["valK"]
 		var df := (za + zb) * 0.5 / DRAW
 		# FOG / PROFONDEUR : plus c'est LOIN, plus c'est FONCÉ (le fond se fond dans le noir). Courbe douce
 		# (pas de bandes) → on sent la profondeur du couloir, comme demandé.
 		var dsh := 0.22 + 0.78 * pow(clampf(1.0 - df, 0.0, 1.0), 0.9)
 		var hue: float
-		if d["rainbow"]:
-			hue = fmod(float(d["baseHue"]) + t * float(d["hueSpeed"]) + df * float(d["hueSpread"]) + 1.0, 1.0)
+		if sd["rainbow"]:
+			hue = fmod(float(sd["baseHue"]) + t * float(sd["hueSpeed"]) + df * float(sd["hueSpread"]) + 1.0, 1.0)
 		else:
-			hue = fmod(float(d["hue"]) + df * float(d["hueSpread"]) + t * float(d["hueSpeed"]) + 1.0, 1.0)
+			hue = fmod(float(sd["hue"]) + df * float(sd["hueSpread"]) + t * float(sd["hueSpeed"]) + 1.0, 1.0)
 		var v := dsh * valMul * valK
 		var cs := Color.from_hsv(hue, sat, v)
 		var cc := Color.from_hsv(hue, sat * 0.92, v * 0.50)
 		_fq(_p3(-HW, -HH, za), _p3(HW, -HH, za), _p3(HW, -HH, zb), _p3(-HW, -HH, zb), cc)   # plafond
 		_fq(_p3(-HW, -HH, za), _p3(-HW, HH, za), _p3(-HW, HH, zb), _p3(-HW, -HH, zb), cs)   # gauche
 		_fq(_p3(HW, -HH, za), _p3(HW, HH, za), _p3(HW, HH, zb), _p3(HW, -HH, zb), cs)        # droite
-		_floor_seg(d, za, zb, pZ, HW, HH, valMul * dsh, t, hue)
-		_rim_light_segs(za, zb, HW, HH, d)
+		_floor_seg(sd, za, zb, pZ, HW, HH, valMul * dsh, t, hue)
+		_rim_light_segs(za, zb, HW, HH, sd)
 		_ao_corners(za, zb, HW, HH)
-	# cap du fond
-	var farHue := fmod((float(d.get("baseHue", d.get("hue", 0.6))) if d.get("rainbow") else float(d.get("hue", d.get("baseHue", 0.6)))) + t * float(d.get("hueSpeed", 0.0)), 1.0)
-	_fq(_p3(-HW, -HH, DRAW), _p3(HW, -HH, DRAW), _p3(HW, HH, DRAW), _p3(-HW, HH, DRAW), Color.from_hsv(farHue, sat * 0.75, 0.16 * valMul))
+	# cap du fond : décor de LÀ-BAS (l'horizon a déjà la couleur du niveau qu'on y voit)
+	var fd := _decor_at(pZ + DRAW)
+	var farHue := fmod((float(fd.get("baseHue", fd.get("hue", 0.6))) if fd.get("rainbow") else float(fd.get("hue", fd.get("baseHue", 0.6)))) + t * float(fd.get("hueSpeed", 0.0)), 1.0)
+	_fq(_p3(-HW, -HH, DRAW), _p3(HW, -HH, DRAW), _p3(HW, HH, DRAW), _p3(-HW, HH, DRAW), Color.from_hsv(farHue, float(fd["sat"]) * 0.75, 0.16 * valMul))
 	# (cadre proche néon retiré : « cadre blanc » moche autour de l'écran, signalé par David)
 
 ## Sol d'un segment, STYLE selon le thème (damier disco / glace scintillante / lave glowante / etc.).
@@ -1211,14 +1480,33 @@ func _floor_seg(d: Dictionary, za: float, zb: float, pZ: float, HW: float, HH: f
 	var ringIdx := int(floor((pZ + (za + zb) * 0.5) / RING_SPACING))
 	var fm: String = d["floor"]
 	var nx := 6
+	# STYLES DE SOL (option « Sol » du thème) : tous restent dans LA teinte du niveau (pas de saut de
+	# couleur) — seuls contraste, luminosité, motif et accents changent. Choix d'auteur par niveau.
+	var vHi := 0.50; var vLo := 0.16; var satK := 0.82; var sparkStep := 4
+	match fm:
+		"disco":        satK = 0.95; sparkStep = 99             # dancefloor : couleurs vives, pas de sparkle
+		"checker_soft": vHi = 0.34; vLo = 0.24; sparkStep = 8   # damier doux, presque uni
+		"ice":          vHi = 0.64; vLo = 0.48; satK = 0.28; sparkStep = 2   # banquise claire qui scintille
+		"casino":       vHi = 0.58; vLo = 0.05; satK = 1.0      # cases riches sur noir profond
+		"lava":         vHi = 0.13; vLo = 0.07; sparkStep = 99  # dalles sombres, joints en fusion
+		"stars":        vHi = 0.055; vLo = 0.03; satK = 0.5; sparkStep = 99  # nuit étoilée (étoiles à part)
+	var fsat: float = float(d.get("sat", 0.8))
 	for cxi in range(nx):
 		var fx0 := -HW + 2.0 * HW * cxi / nx
 		var fx1 := -HW + 2.0 * HW * (cxi + 1) / nx
 		var checker := (cxi + ringIdx) % 2 == 0
-		# SOL = MÊMES TONS que les murs : damier clair/sombre de la TEINTE du stage (plus de couleur qui
-		# jure). On garde juste de discrets points brillants dans la même teinte pour la texture.
-		var fsat: float = float(d.get("sat", 0.8))
-		var col := Color.from_hsv(hue, fsat * 0.82, (0.50 if checker else 0.16) * baseV)
+		var chue := hue
+		var vTile := (vHi if checker else vLo)
+		if fm == "disco":   # PISTE DE DANSE : les dalles changent de couleur par PAS (~2 beats/s),
+			# certaines FLASHENT sur le beat puis retombent — du strobo de dancefloor, pas un fondu.
+			var beat := int(floor(t * 2.4))
+			var frac := t * 2.4 - float(beat)
+			var rr := (cxi * 31 + ringIdx * 17 + beat * 101) % 96
+			chue = fposmod(hue + float(rr % 8) / 8.0, 1.0)
+			vTile = 0.26 + 0.22 * float(rr % 3)          # 3 niveaux de base → damier vivant
+			if rr % 4 == 0:
+				vTile = 0.95 - 0.42 * frac               # flash qui retombe pendant le beat
+		var col := Color.from_hsv(chue, fsat * satK, vTile * baseV)
 		if not game.balls.is_empty():   # RIPPLE : le sol s'illumine en néon sous/autour de la bille
 			var _bb = game.balls[0]
 			var _dx: float = (fx0 + fx1) * 0.5 - _bb.x
@@ -1227,9 +1515,19 @@ func _floor_seg(d: Dictionary, za: float, zb: float, pZ: float, HW: float, HH: f
 			if _k > 0.01:
 				var _nn: Color = d["neon"]
 				col = Color(col.r + _nn.r * 0.42 * _k, col.g + _nn.g * 0.42 * _k, col.b + _nn.b * 0.42 * _k)
-		if checker and (cxi * 7 + ringIdx * 13) % 4 == 0:
+		if checker and (cxi * 7 + ringIdx * 13) % sparkStep == 0:
 			var gx := (fx0 + fx1) * 0.5; var gz := (za + zb) * 0.5
 			_seg(_p3(gx - 4, HH - 3, gz), _p3(gx + 4, HH - 3, gz), Color.from_hsv(hue, fsat * 0.4, 0.9 * baseV))
+		if fm == "stars" and (cxi * 11 + ringIdx * 17) % 3 != 0:   # étoiles : points quasi blancs épars
+			var sx := fx0 + (fx1 - fx0) * (0.15 + 0.7 * float((cxi * 13 + ringIdx * 29) % 10) / 10.0)
+			var sz := za + (zb - za) * (0.2 + 0.6 * float((cxi * 31 + ringIdx * 7) % 10) / 10.0)
+			var sv := 0.55 + 0.45 * sin(t * 1.4 + float(cxi * 5 + ringIdx * 3))   # scintillement
+			_seg(_p3(sx - 3, HH - 3, sz), _p3(sx + 3, HH - 3, sz), Color.from_hsv(hue, 0.15, (0.5 + 0.6 * sv) * baseV))
+		if fm == "lava":   # joints en fusion entre les dalles, pulsation lente façon coulée
+			var pulse := 0.5 + 0.5 * sin(t * 2.1 + float(ringIdx) * 1.7 + float(cxi) * 0.6)
+			var lc := Color.from_hsv(hue, minf(1.0, fsat * 1.05), 1.0)
+			var lk := (0.9 + 1.3 * pulse) * baseV
+			_seg(_p3(fx0 + 3, HH - 2, za), _p3(fx1 - 3, HH - 2, za), Color(lc.r * lk, lc.g * lk, lc.b * lk))
 		_fq(_p3(fx0, HH, za), _p3(fx1, HH, za), _p3(fx1, HH, zb), _p3(fx0, HH, zb), col)
 
 ## Cible latérale de la caméra : le TROU du mur le plus proche devant (pondéré par la proximité) → la
@@ -1250,23 +1548,72 @@ func _cam_target() -> Vector2:
 			best = w
 	if best == null:
 		return Vector2.ZERO
-	var gap := Level.gate_gap(best, game.time)
+	# VISER LE VRAI PASSAGE (fini « la caméra traverse le plein de force ») : cellule OUVERTE la plus
+	# proche du centre pour un mur MULTI, sinon la VRAIE ouverture (gate_openings = source de vérité,
+	# multi-trous éditeur inclus) — gate_gap legacy pointait au mauvais endroit sur ces murs.
+	var tx := 0.0
+	var ty := 0.0
+	if best.get("kind") == "multi":
+		var cols: int = int(best["gridCols"])
+		var rows: int = int(best["gridRows"])
+		var tick := Level.tick_of(game.time)
+		var HW := float(C.HALF_W)
+		var HH := float(C.HALF_H)
+		var bd := 1e18
+		for cc in range(cols):
+			for rr in range(rows):
+				if not Level.gate_cell_open(best, cc, rr, tick):
+					continue
+				var cxx := -HW + 2.0 * HW * (float(cc) + 0.5) / float(cols)
+				var cyy := -HH + 2.0 * HH * (float(rr) + 0.5) / float(rows)
+				var dd := cxx * cxx + cyy * cyy
+				if dd < bd:
+					bd = dd
+					tx = cxx
+					ty = cyy
+	else:
+		var bd2 := 1e18
+		for op in Level.gate_openings(best, game.time, world_dims()):
+			var dd2: float = float(op["x"]) * float(op["x"]) + float(op["y"]) * float(op["y"])
+			if dd2 < bd2:
+				bd2 = dd2
+				tx = float(op["x"])
+				ty = float(op["y"])
 	var wgt := clampf(1.0 - maxf(bz, 0.0) / 750.0, 0.0, 1.0)
 	wgt = wgt * wgt   # accentue à l'approche
-	return Vector2(float(gap["x"]) * S * wgt, -float(gap["y"]) * S * wgt)
+	return Vector2(tx * S * wgt, -ty * S * wgt)
+
+func world_dims() -> Dictionary:
+	return {"HALF_W": float(C.HALF_W), "HALF_H": float(C.HALF_H)}
 
 func _gate3d(w: Dictionary, zr: float, theme: Color) -> void:
 	if w.get("brickWall") != null:
 		return   # mur de briques : aucun mur marqueur dessiné (fini le « mur derrière »)
+	# FONDU near RÉEL : plein à zr>=100, DISPARU à zr<=10 — c.-à-d. AVANT le plan raquette. Un mur
+	# ACTIF ne descend jamais sous GATE_MARGIN (120, cap d'avance) → seul un mur FRANCHI fond. Et on
+	# dessine au zr RÉEL : fini le mur clampé à zr=0 qui restait collé au plan raquette et que la
+	# balle semblait crever à chaque rebond (LA « triche » vue en démo — la sim n'a jamais triché).
+	var nearK := clampf((zr - 10.0) / 90.0, 0.0, 1.0)
+	nearK *= _farK(zr)
+	if nearK <= 0.001:
+		return
 	var fade := _fade(zr)
-	# MUR/PORTE = MÊME couleur que les paroies (couloir), juste un peu plus clair (face caméra). Couleur
-	# COMMUNE pilotée par _decor() → fini « paroie marron + mur rose ». Arc-en-ciel aux paliers de 10.
-	var d := _decor()
+	# MUR/PORTE = couleur de SA POSITION (décor de son z) → un mur garde sa couleur, visible de loin,
+	# aucune bascule au passage de niveau. Même teinte que les paroies qui l'entourent.
+	var d := _decor_at(float(w["z"]))
 	var ghue: float = fmod(float(d["baseHue"]) + game.time * float(d.get("hueSpeed", 0.0)), 1.0) if d.get("rainbow") else float(d["hue"])
 	var k := clampf(float(d.get("valK", 0.5)) * (0.85 + 0.5 * fade) + 0.14, 0.0, 1.0)
-	var fill := Color.from_hsv(ghue, float(d.get("sat", 0.82)), k)
+	var fill: Color
+	var _gcs := String(w.get("color", ""))   # COULEUR PERSO du mur (éditeur/pipette) : prioritaire sur le décor
+	if _gcs != "":
+		var gc := Color.html(_gcs)
+		var k2 := clampf(0.32 + 0.60 * fade, 0.0, 1.0)   # même ombrage de profondeur que la teinte auto
+		fill = Color(gc.r * k2, gc.g * k2, gc.b * k2)
+	else:
+		fill = Color.from_hsv(ghue, float(d.get("sat", 0.82)), k)
 	var HW := float(C.HALF_W)
 	var HH := float(C.HALF_H)
+	fill.a *= nearK   # fondu near-plane : routé sur le mesh TRANSPARENT par _wq dès que alpha < 1
 	if w.get("kind") == "multi":
 		var tick := Level.tick_of(game.time)
 		var cols: int = int(w["gridCols"]); var rows: int = int(w["gridRows"])
@@ -1276,93 +1623,387 @@ func _gate3d(w: Dictionary, zr: float, theme: Color) -> void:
 					continue
 				var x0 := -HW + 2.0 * HW * cc / cols; var x1 := -HW + 2.0 * HW * (cc + 1) / cols
 				var y0 := -HH + 2.0 * HH * rr / rows; var y1 := -HH + 2.0 * HH * (rr + 1) / rows
-				_fq(_p3(x0, y0, zr), _p3(x1, y0, zr), _p3(x1, y1, zr), _p3(x0, y1, zr), fill)
-				_loop([_p3(x0, y0, zr), _p3(x1, y0, zr), _p3(x1, y1, zr), _p3(x0, y1, zr)], Color(1, 1, 1, 0.4 * fade + 0.1))
+				_wq(_p3(x0, y0, zr), _p3(x1, y0, zr), _p3(x1, y1, zr), _p3(x0, y1, zr), fill)
+				_loop([_p3(x0, y0, zr), _p3(x1, y0, zr), _p3(x1, y1, zr), _p3(x0, y1, zr)], Color(1, 1, 1, (0.4 * fade + 0.1) * nearK))
 		return
-	var gap := Level.gate_gap(w, game.time)
-	var hl := maxf(-HW, gap["x"] - gap["hw"]); var hr := minf(HW, gap["x"] + gap["hw"])
-	var ht := maxf(-HH, gap["y"] - gap["hh"]); var hb := minf(HH, gap["y"] + gap["hh"])
-	if ht > -HH + 1.0:
-		_fq(_p3(-HW, -HH, zr), _p3(HW, -HH, zr), _p3(HW, ht, zr), _p3(-HW, ht, zr), fill)
-	if hb < HH - 1.0:
-		_fq(_p3(-HW, hb, zr), _p3(HW, hb, zr), _p3(HW, HH, zr), _p3(-HW, HH, zr), fill)
-	if hl > -HW + 1.0:
-		_fq(_p3(-HW, ht, zr), _p3(hl, ht, zr), _p3(hl, hb, zr), _p3(-HW, hb, zr), fill)
-	if hr < HW - 1.0:
-		_fq(_p3(hr, ht, zr), _p3(HW, ht, zr), _p3(HW, hb, zr), _p3(hr, hb, zr), fill)
-	if hr - hl > 6.0 and hb - ht > 6.0:
-		# Cadre de l'OUVERTURE qui brille (couleur néon du thème) → lecture « porte/portail » nette, et le
-		# bord qui glisse rend le mouvement (porte ascenseur) visible. Double trait = halo.
-		var nf: Color = d["neon"]
-		_loop([_p3(hl, ht, zr), _p3(hr, ht, zr), _p3(hr, hb, zr), _p3(hl, hb, zr)], Color(nf.r, nf.g, nf.b, 0.75 * fade + 0.2))
-		var e := 7.0
-		_loop([_p3(hl - e, ht - e, zr), _p3(hr + e, ht - e, zr), _p3(hr + e, hb + e, zr), _p3(hl - e, hb + e, zr)], Color(nf.r, nf.g, nf.b, 0.30 * fade))
+	# MUR = plein MOINS l'union des ouvertures (1 pour un mur simple, N pour un mur multi-ouvertures).
+	# On dérive de Level.gate_openings (MÊME source que la collision) → la balle passe pile aux trous.
+	var openings := Level.gate_openings(w, game.time, {"HALF_W": HW, "HALF_H": HH})
+	var wneon: Color = d["neon"]
+	_wall_fill_holes(zr, fill, Color(wneon.r, wneon.g, wneon.b, nearK), openings, fade * nearK, HW, HH, float(w.get("thick", WALL_THICK)))
+	if w.get("cassable"):   # mur CASSABLE → fissures en étoile (comme les briques)
+		_crack_star(0.0, 0.0, zr, HW * 0.7, HH * 0.7, absf(float(w["z"])) * 0.0007, fade * nearK)
+
+## Remplit un mur plein MOINS des ouvertures rectangulaires (tessellation par bandes horizontales →
+## gère plusieurs trous, y compris au milieu, et les recouvrements). Cadre néon autour de chaque trou.
+## [xmin,xmax] (Vector2) d'un polygone CONVEXE coupé par la scanline y, ou null si hors forme.
+func _poly_xrange(pts: Array, yy: float):
+	var xmin := INF
+	var xmax := -INF
+	for i in range(pts.size()):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		if (a.y <= yy and b.y >= yy) or (a.y >= yy and b.y <= yy):
+			var dy := b.y - a.y
+			if absf(dy) < 0.0001:
+				xmin = minf(xmin, minf(a.x, b.x))
+				xmax = maxf(xmax, maxf(a.x, b.x))
+			else:
+				var xx: float = a.x + (b.x - a.x) * clampf((yy - a.y) / dy, 0.0, 1.0)
+				xmin = minf(xmin, xx)
+				xmax = maxf(xmax, xx)
+	if xmin == INF:
+		return null
+	return Vector2(xmin, xmax)
+
+func _wall_fill_holes(zr: float, fill: Color, neon: Color, openings: Array, fade: float, HW: float, HH: float, thick := WALL_THICK) -> void:
+	# bornes Y des bandes = bords haut/bas de chaque ouverture + bords du mur
+	var ys := [-HH, HH]
+	var aabbs: Array = []   # demi-étendues ALIGNÉES par ouverture (rotation incluse) → découpe des bandes
+	for op in openings:
+		var ab: Vector2 = Level.opening_aabb(op)
+		aabbs.append(ab)
+		ys.append(clampf(float(op["y"]) - ab.y, -HH, HH))
+		ys.append(clampf(float(op["y"]) + ab.y, -HH, HH))
+	ys.sort()
+	for i in range(ys.size() - 1):
+		var y0: float = ys[i]
+		var y1: float = ys[i + 1]
+		if y1 - y0 < 0.5:
+			continue
+		var ym := (y0 + y1) * 0.5
+		# intervalles X couverts par les ouvertures qui traversent cette bande (triés par début)
+		var covers: Array = []
+		for oi in range(openings.size()):
+			var op: Dictionary = openings[oi]
+			var ab: Vector2 = aabbs[oi]
+			if float(op["hw"]) <= 0.0 or float(op["hh"]) <= 0.0:
+				continue
+			if float(op["y"]) - ab.y <= ym and float(op["y"]) + ab.y >= ym:
+				covers.append([clampf(float(op["x"]) - ab.x, -HW, HW), clampf(float(op["x"]) + ab.x, -HW, HW)])
+		covers.sort_custom(func(a, b): return a[0] < b[0])
+		# remplit le COMPLÉMENT des intervalles couverts dans [-HW, HW]
+		var cx := -HW
+		for iv in covers:
+			if iv[0] > cx + 0.5:
+				_wq(_p3(cx, y0, zr), _p3(iv[0], y0, zr), _p3(iv[0], y1, zr), _p3(cx, y1, zr), fill)
+			cx = maxf(cx, iv[1])
+		if HW > cx + 0.5:
+			_wq(_p3(cx, y0, zr), _p3(HW, y0, zr), _p3(HW, y1, zr), _p3(cx, y1, zr), fill)
+	# OUVERTURES FORMÉES (rond/triangle/losange) : les bandes ci-dessus ont découpé le RECT ENGLOBANT ;
+	# on COMBLE l'anneau rect−forme (le mur reprend ses droits) — 16 quads radiaux depuis le contour.
+	for oi in range(openings.size()):
+		var op: Dictionary = openings[oi]
+		if String(op.get("shape", "rect")) == "rect" and float(op.get("rot", 0.0)) == 0.0:
+			continue   # rect droit : la découpe par bandes est déjà EXACTE
+		# COMBLEMENT AABB−forme par TRAPÈZES scanline : exact pour tout polygone CONVEXE (l'ancienne
+		# projection radiale coupait les coins du rect englobant → trous transparents + chevauchements).
+		var ab2: Vector2 = aabbs[oi]
+		var pts: Array = Level.opening_polygon(op, 24)
+		var ox0: float = float(op["x"])
+		var oy0: float = float(op["y"])
+		var aL: float = ox0 - ab2.x
+		var aR: float = ox0 + ab2.x
+		var NB := 18
+		for bi in range(NB):
+			var by0: float = oy0 - ab2.y + 2.0 * ab2.y * float(bi) / float(NB)
+			var by1: float = oy0 - ab2.y + 2.0 * ab2.y * float(bi + 1) / float(NB)
+			var r0 = _poly_xrange(pts, by0 + 0.02)
+			var r1 = _poly_xrange(pts, by1 - 0.02)
+			if r0 == null and r1 == null:
+				_wq(_p3(aL, by0, zr), _p3(aR, by0, zr), _p3(aR, by1, zr), _p3(aL, by1, zr), fill)
+				continue
+			if r0 == null:
+				r0 = r1
+			if r1 == null:
+				r1 = r0
+			var v0: Vector2 = r0
+			var v1: Vector2 = r1
+			if minf(v0.x, v1.x) > aL + 0.5:   # côté GAUCHE (trapèze qui suit l'arête)
+				_wq(_p3(aL, by0, zr), _p3(v0.x, by0, zr), _p3(v1.x, by1, zr), _p3(aL, by1, zr), fill)
+			if maxf(v0.y, v1.y) < aR - 0.5:   # côté DROIT
+				_wq(_p3(v0.y, by0, zr), _p3(aR, by0, zr), _p3(aR, by1, zr), _p3(v1.y, by1, zr), fill)
+	# ÉPAISSEUR : le mur est un SLAB (profondeur = `thick`, réglable par mur). Chaque ouverture = un TUNNEL.
+	var inner := Color(fill.r * 0.5, fill.g * 0.52, fill.b * 0.58, fill.a)     # garde l'alpha (fondu near-plane)
+	var inner2 := Color(fill.r * 0.66, fill.g * 0.68, fill.b * 0.74, fill.a)
+	for op in openings:
+		var hl := maxf(-HW, float(op["x"]) - float(op["hw"]))
+		var hr := minf(HW, float(op["x"]) + float(op["hw"]))
+		var ht := maxf(-HH, float(op["y"]) - float(op["hh"]))
+		var hb := minf(HH, float(op["y"]) + float(op["hh"]))
+		if hr - hl > 6.0 and hb - ht > 6.0 and (String(op.get("shape", "rect")) != "rect" or float(op.get("rot", 0.0)) != 0.0):
+			# TUNNEL d'une ouverture FORMÉE : manchon polygonal (un quad par segment du contour) + néon
+			var spts: Array = Level.opening_polygon(op, 16)
+			var innerS := Color(fill.r * 0.58, fill.g * 0.60, fill.b * 0.66, fill.a)
+			for i in range(spts.size()):
+				var sa: Vector2 = spts[i]
+				var sb: Vector2 = spts[(i + 1) % spts.size()]
+				_wq(_p3(sa.x, sa.y, zr), _p3(sb.x, sb.y, zr), _p3(sb.x, sb.y, zr + thick), _p3(sa.x, sa.y, zr + thick), innerS)
+			var nring: Array = []
+			for sp2 in spts:
+				nring.append(_p3(sp2.x, sp2.y, zr))
+			_loop(nring, Color(neon.r, neon.g, neon.b, (0.75 * fade + 0.2) * neon.a))
+			continue
+		if hr - hl > 6.0 and hb - ht > 6.0:
+			# tunnel : bords avant (zr) → bords arrière (zr+thick). On NE dessine QUE les bords INTÉRIEURS
+			# (un bord collé à une paroi du couloir serait coplanaire → z-fighting / clignotement).
+			var eps := 3.0
+			if ht > -HH + eps:
+				_wq(_p3(hl, ht, zr), _p3(hr, ht, zr), _p3(hr, ht, zr + thick), _p3(hl, ht, zr + thick), inner2)   # haut
+			if hb < HH - eps:
+				_wq(_p3(hl, hb, zr), _p3(hr, hb, zr), _p3(hr, hb, zr + thick), _p3(hl, hb, zr + thick), inner)    # bas
+			if hl > -HW + eps:
+				_wq(_p3(hl, ht, zr), _p3(hl, hb, zr), _p3(hl, hb, zr + thick), _p3(hl, ht, zr + thick), inner2)   # gauche
+			if hr < HW - eps:
+				_wq(_p3(hr, ht, zr), _p3(hr, hb, zr), _p3(hr, hb, zr + thick), _p3(hr, ht, zr + thick), inner2)   # droite
+			# cadre néon avant (neon.a porte le fondu near-plane)
+			_loop([_p3(hl, ht, zr), _p3(hr, ht, zr), _p3(hr, hb, zr), _p3(hl, hb, zr)], Color(neon.r, neon.g, neon.b, (0.75 * fade + 0.2) * neon.a))
+
+## offset local (dx le long de la largeur, dy le long de la hauteur) TOURNÉ de l'angle autour du centre.
+func _rp(cx: float, cy: float, dx: float, dy: float, ca: float, sa: float, zr: float) -> Vector3:
+	return _p3(cx + dx * ca - dy * sa, cy + dx * sa + dy * ca, zr)
+
+## Pseudo-aléatoire déterministe [0,1) depuis (seed, i) — pour des fissures stables mais irrégulières.
+func _hashf(seed: float, i: int) -> float:
+	return fmod(absf(sin(seed * 12.9898 + float(i) * 78.233) * 43758.5453), 1.0)
+
+## FISSURES FINES (déterministes) → signalent qu'un élément est CASSABLE. w/h = demi-tailles.
+## Sobre : quelques FILS fins sombres, irréguliers, avec un léger coude — pas de toile, pas d'éclat, pas de glow.
+func _crack_star(cx: float, cy: float, zr: float, w: float, h: float, seed: float, fade: float, ca := 1.0, sa := 0.0) -> void:
+	var groove := Color(0.02, 0.03, 0.05, 0.55 * fade + 0.30)         # fil sombre principal
+	var lite := Color(0.85, 0.90, 1.0, 0.10 * fade + 0.06)            # rehaut discret (relief)
+	var ofx := sin(seed * 9.0) * w * 0.14                              # départ légèrement décalé du centre
+	var ofy := cos(seed * 7.0) * h * 0.14
+	for i in range(5):
+		var r0 := _hashf(seed, i); var r1 := _hashf(seed, i + 37)
+		var ang := TAU * float(i) / 5.0 + (r0 - 0.5) * 0.9             # angles irréguliers
+		var ln := 0.55 + 0.4 * r1                                       # longueurs variables
+		var eex := ofx + cos(ang) * w * ln
+		var eey := ofy + sin(ang) * h * ln
+		var kmx := ofx + cos(ang + (r0 - 0.5) * 0.4) * w * ln * 0.5    # léger coude à mi-course (naturel)
+		var kmy := ofy + sin(ang + (r0 - 0.5) * 0.4) * h * ln * 0.5
+		var a := _front_p(_rp(cx, cy, ofx, ofy, ca, sa, zr))
+		var m := _front_p(_rp(cx, cy, kmx, kmy, ca, sa, zr))
+		var e := _front_p(_rp(cx, cy, eex, eey, ca, sa, zr))
+		_seg(a, m, groove); _seg(m, e, groove)                          # fil fin (1 px), rien d'autre
+		_seg(a + Vector3(0.004, 0.004, 0.0), m + Vector3(0.004, 0.004, 0.0), lite)   # rehaut décalé très léger
+
+## CUBE éditeur : vrai bloc 3D (case de grille pleine, look Minecraft). Faces d'épaisseur (z-buffer).
+func _cube3d(o: Dictionary, cx: float, cy: float, zr: float, d: Dictionary, fade: float, w: float, h: float) -> void:
+	var dep := float(o.get("d", w + h))   # PROFONDEUR Z réglable par obstacle (défaut ≈ taille d'une case)
+	var dh: float = fmod((float(d["baseHue"]) if d.get("rainbow") else float(d["hue"])) + game.time * float(d.get("hueSpeed", 0.0)) + 1.0, 1.0)
+	var _cs := String(o.get("color", ""))   # COULEUR PAR OBSTACLE : override hex de l'éditeur, sinon teinte du décor
+	var col := Color.html(_cs) if _cs != "" else Color.from_hsv(dh, float(d.get("sat", 0.8)), clampf(float(d.get("valK", 0.5)) * 1.18 + 0.08, 0.0, 1.0))
+	var f := Color(col.r * (0.4 + 0.6 * fade), col.g * (0.4 + 0.6 * fade), col.b * (0.4 + 0.6 * fade))
+	var nn: Color = d["neon"]
+	var nk := clampf((zr - 10.0) / 80.0, 0.0, 1.0) * _farK(zr)   # fondu near + apparition lointaine
+	if nk <= 0.001:
+		return
+	var f0 := _p3(cx - w, cy - h, zr); var f1 := _p3(cx + w, cy - h, zr); var f2 := _p3(cx + w, cy + h, zr); var f3 := _p3(cx - w, cy + h, zr)
+	var b0 := _p3(cx - w, cy - h, zr + dep); var b1 := _p3(cx + w, cy - h, zr + dep); var b2 := _p3(cx + w, cy + h, zr + dep); var b3 := _p3(cx - w, cy + h, zr + dep)
+	_wq(f0, f1, b1, b0, Color(f.r * 0.80, f.g * 0.80, f.b * 0.84, nk))   # face du haut
+	_wq(f3, f2, b2, b3, Color(f.r * 0.52, f.g * 0.52, f.b * 0.58, nk))   # face du bas
+	_wq(f0, f3, b3, b0, Color(f.r * 0.65, f.g * 0.65, f.b * 0.70, nk))   # face gauche
+	_wq(f1, f2, b2, b1, Color(f.r * 0.65, f.g * 0.65, f.b * 0.70, nk))   # face droite
+	_wq(f0, f1, f2, f3, Color(f.r, f.g, f.b, nk))                        # face avant (vive)
+	_loop([f0, f1, f2, f3], Color(minf(nn.r * 2.0, 3.0), minf(nn.g * 2.0, 3.0), minf(nn.b * 2.0, 3.0), (0.85 * fade + 0.25) * nk))   # arête néon
+	if o.get("cassable"):   # cube CASSABLE → fissures
+		_crack_star(cx, cy, zr, w, h, absf(float(o["x"])) * 0.013 + float(o["z"]) * 0.0007, fade)
+
+## BOÎTE PIVOTÉE 3 AXES (éditeur) : rendu par la MÊME base que la collision (Level.rot_basis) → le
+## visuel colle exactement au volume OBB que la balle percute. 6 faces ombrées + arêtes avant.
+func _rotbox3d(o: Dictionary, cx: float, cy: float, zr: float, d: Dictionary, fade: float, w: float, h: float, nearK: float) -> void:
+	var od: float = maxf(10.0, float(o.get("d", 200.0)))
+	var hd := od * 0.5
+	var B := Level.rot_basis(float(o.get("rx", 0.0)), float(o.get("ry", 0.0)), float(o.get("angle", 0.0)))
+	var czr := zr + hd
+	var dh: float = fmod((float(d["baseHue"]) if d.get("rainbow") else float(d["hue"])) + game.time * float(d.get("hueSpeed", 0.0)) + 1.0, 1.0)
+	var _cs := String(o.get("color", ""))
+	var col := Color.html(_cs) if _cs != "" else Color.from_hsv(dh, float(d.get("sat", 0.8)), clampf(float(d.get("valK", 0.5)) * 1.18 + 0.08, 0.0, 1.0))
+	var f := Color(col.r * (0.4 + 0.6 * fade), col.g * (0.4 + 0.6 * fade), col.b * (0.4 + 0.6 * fade))
+	var nn: Color = d["neon"]
+	# 8 coins : centre + B·(±w, ±h, ±hd) — indices bit0=x bit1=y bit2=z
+	var pts: Array = []
+	for i in range(8):
+		var lx: float = (w if (i & 1) else -w)
+		var ly: float = (h if (i & 2) else -h)
+		var lz: float = (hd if (i & 4) else -hd)
+		var wp: Vector3 = B * Vector3(lx, ly, lz)
+		pts.append(_p3(cx + wp.x, cy + wp.y, czr + wp.z))
+	var shades := {"front": 1.0, "back": 0.5, "top": 0.8, "bot": 0.52, "side": 0.65}
+	var faces := [
+		[0, 1, 3, 2, shades["front"]],   # -z (vers joueur)
+		[4, 5, 7, 6, shades["back"]],
+		[0, 1, 5, 4, shades["top"]],     # -y (haut écran)
+		[2, 3, 7, 6, shades["bot"]],
+		[0, 2, 6, 4, shades["side"]],
+		[1, 3, 7, 5, shades["side"]],
+	]
+	for fc in faces:
+		var k: float = fc[4]
+		_wq(pts[fc[0]], pts[fc[1]], pts[fc[2]], pts[fc[3]], Color(f.r * k, f.g * k, f.b * k, nearK))
+	_loop([pts[0], pts[1], pts[3], pts[2]], Color(minf(nn.r * 2.0, 3.0), minf(nn.g * 2.0, 3.0), minf(nn.b * 2.0, 3.0), (0.85 * fade + 0.25) * nearK))
+	if o.get("cassable"):   # fissures simples sur la face avant (repère pivoté)
+		var dkc := Color(0.02, 0.03, 0.05, (0.5 * fade + 0.28) * nearK)
+		_seg(pts[0].lerp(pts[3], 0.18), pts[0].lerp(pts[3], 0.82), dkc)
+		_seg(pts[1].lerp(pts[2], 0.22), pts[1].lerp(pts[2], 0.78), dkc)
+
+## FORMES 3D d'obstacle (éditeur) : sphère/cylindre/cône/pyramide — géométrie locale (demi-axes
+## w/h/od·½) tournée par la MÊME base que la collision. Ombrage simple par la hauteur locale.
+func _shape3d(o: Dictionary, cx: float, cy: float, zr: float, d: Dictionary, fade: float, w: float, h: float, nearK: float, shape: String) -> void:
+	var od: float = maxf(10.0, float(o.get("d", 200.0)))
+	var hd := od * 0.5
+	var B := Level.rot_basis(float(o.get("rx", 0.0)), float(o.get("ry", 0.0)), float(o.get("angle", 0.0)))
+	var czr := zr + hd
+	var dh: float = fmod((float(d["baseHue"]) if d.get("rainbow") else float(d["hue"])) + game.time * float(d.get("hueSpeed", 0.0)) + 1.0, 1.0)
+	var _cs := String(o.get("color", ""))
+	var col := Color.html(_cs) if _cs != "" else Color.from_hsv(dh, float(d.get("sat", 0.8)), clampf(float(d.get("valK", 0.5)) * 1.18 + 0.08, 0.0, 1.0))
+	var f := Color(col.r * (0.4 + 0.6 * fade), col.g * (0.4 + 0.6 * fade), col.b * (0.4 + 0.6 * fade))
+	var nn: Color = d["neon"]
+	var P := func(lx: float, ly: float, lz: float) -> Vector3:
+		var wp: Vector3 = B * Vector3(lx, ly, lz)
+		return _p3(cx + wp.x, cy + wp.y, czr + wp.z)
+	var SH := func(ly_norm: float) -> Color:   # ombrage : haut (y local -) clair, bas sombre
+		var k := 0.55 + 0.45 * clampf((0.5 - ly_norm * 0.5), 0.0, 1.0)
+		return Color(f.r * k, f.g * k, f.b * k, nearK)
+	match shape:
+		"sphere":
+			var LAT := 7
+			var LON := 12
+			for i in range(LAT):
+				var th0 := PI * float(i) / LAT
+				var th1 := PI * float(i + 1) / LAT
+				for j in range(LON):
+					var ph0 := TAU * float(j) / LON
+					var ph1 := TAU * float(j + 1) / LON
+					var cme := SH.call(-cos((th0 + th1) * 0.5))
+					_wq(
+						P.call(sin(th0) * cos(ph0) * w, -cos(th0) * h, sin(th0) * sin(ph0) * hd),
+						P.call(sin(th0) * cos(ph1) * w, -cos(th0) * h, sin(th0) * sin(ph1) * hd),
+						P.call(sin(th1) * cos(ph1) * w, -cos(th1) * h, sin(th1) * sin(ph1) * hd),
+						P.call(sin(th1) * cos(ph0) * w, -cos(th1) * h, sin(th1) * sin(ph0) * hd),
+						cme)
+		"cylinder", "cone":
+			var N := 14
+			var topK := 0.06 if shape == "cone" else 1.0   # cône : sommet quasi-pointe côté -z (vers le joueur)
+			for j in range(N):
+				var a0 := TAU * float(j) / N
+				var a1 := TAU * float(j + 1) / N
+				var shc := SH.call(sin((a0 + a1) * 0.5))
+				_wq(
+					P.call(cos(a0) * w * topK, sin(a0) * h * topK, -hd),
+					P.call(cos(a1) * w * topK, sin(a1) * h * topK, -hd),
+					P.call(cos(a1) * w, sin(a1) * h, hd),
+					P.call(cos(a0) * w, sin(a0) * h, hd),
+					shc)
+				# CAP arrière (base, +z) en éventail
+				_wq(P.call(0.0, 0.0, hd), P.call(cos(a0) * w, sin(a0) * h, hd), P.call(cos(a1) * w, sin(a1) * h, hd), P.call(0.0, 0.0, hd), Color(f.r * 0.5, f.g * 0.5, f.b * 0.55, nearK))
+				if shape == "cylinder":   # CAP avant (-z)
+					_wq(P.call(0.0, 0.0, -hd), P.call(cos(a0) * w, sin(a0) * h, -hd), P.call(cos(a1) * w, sin(a1) * h, -hd), P.call(0.0, 0.0, -hd), Color(f.r, f.g, f.b, nearK))
+		"pyramid":
+			var apex: Vector3 = P.call(0.0, 0.0, -hd)   # pointe vers le joueur
+			var bc := [P.call(-w, -h, hd), P.call(w, -h, hd), P.call(w, h, hd), P.call(-w, h, hd)]
+			var shp := [SH.call(-1.0), SH.call(0.3), SH.call(1.0), SH.call(0.3)]
+			for j in range(4):
+				_wq(apex, bc[j], bc[(j + 1) % 4], apex, shp[j])
+			_wq(bc[0], bc[1], bc[2], bc[3], Color(f.r * 0.5, f.g * 0.5, f.b * 0.55, nearK))
+	# arête néon : contour à mi-hauteur (équateur/base) pour la lisibilité au loin
+	var ring: Array = []
+	for j in range(12):
+		var a := TAU * float(j) / 12.0
+		ring.append(P.call(cos(a) * w, sin(a) * h, (hd if shape != "sphere" else 0.0)))
+	_loop(ring, Color(minf(nn.r * 1.7, 3.0), minf(nn.g * 1.7, 3.0), minf(nn.b * 1.7, 3.0), (0.6 * fade + 0.18) * nearK))
 
 func _obstacle3d(o: Dictionary, ctr: Dictionary, zr: float, d: Dictionary, active := true, broken := false) -> void:
-	var fade := _fade(zr)
+	# FONDU near RÉEL : disparu AVANT le plan raquette (un obstacle ACTIF est capé à GATE_MARGIN=120,
+	# donc seul un obstacle FRANCHI/éteint fond) — fini le plein fantôme que la balle semblait crever.
+	var nearK := clampf((zr - 10.0) / 80.0, 0.0, 1.0)
+	nearK *= _farK(zr)
+	if nearK <= 0.001:
+		return
+	var fade := _fade(maxf(zr, 0.0)) * nearK
 	var w := float(o["w"]) / 2.0
 	var h := float(o["h"]) / 2.0
 	var cx: float = ctr["x"]; var cy: float = ctr["y"]
+	var oshape := String(o.get("shape", "box"))
+	var orot: bool = float(o.get("rx", 0.0)) != 0.0 or float(o.get("ry", 0.0)) != 0.0 \
+		or (bool(o.get("cube", false)) and float(o.get("angle", 0.0)) != 0.0)
+	if (orot or oshape != "box") and active and not broken:
+		if oshape == "box":
+			_rotbox3d(o, cx, cy, zr, d, fade, w, h, nearK)   # boîte pivotée (même base que la collision)
+		else:
+			_shape3d(o, cx, cy, zr, d, fade, w, h, nearK, oshape)   # sphère/cylindre/cône/pyramide
+		return
+	if bool(o.get("cube", false)) and active and not broken:
+		_cube3d(o, cx, cy, zr, d, fade, w, h)   # CUBE éditeur = vrai bloc 3D (case pleine)
+		return
+	var ang := deg_to_rad(float(o.get("angle", 0.0)))   # ROTATION (roll écran) ; rebond sur le plan Z inchangé
+	var ca := cos(ang); var sa := sin(ang)
 	# teinte du décor courant → obstacles cohérents avec l'ambiance
 	var dh: float = fmod((float(d["baseHue"]) if d.get("rainbow") else float(d["hue"])) + game.time * float(d.get("hueSpeed", 0.0)) + 1.0, 1.0)
 	var nn: Color = d["neon"]
 	var sat: float = float(d.get("sat", 0.8))
 	var val: float = clampf(float(d.get("valK", 0.5)) * 1.18 + 0.08, 0.0, 1.0)
-	var col := Color.from_hsv(dh, sat, val)   # obstacles = même teinte que les murs, sans couleur étrangère
+	var _cs := String(o.get("color", ""))   # COULEUR PAR OBSTACLE : override hex de l'éditeur, sinon teinte du décor
+	var col := Color.html(_cs) if _cs != "" else Color.from_hsv(dh, sat, val)
 	var f := Color(col.r * (0.4 + 0.6 * fade), col.g * (0.4 + 0.6 * fade), col.b * (0.4 + 0.6 * fade))
-	var p0 := _p3(cx - w, cy - h, zr); var p1 := _p3(cx + w, cy - h, zr); var p2 := _p3(cx + w, cy + h, zr); var p3 := _p3(cx - w, cy + h, zr)
+	var p0 := _rp(cx, cy, -w, -h, ca, sa, zr); var p1 := _rp(cx, cy, w, -h, ca, sa, zr); var p2 := _rp(cx, cy, w, h, ca, sa, zr); var p3 := _rp(cx, cy, -w, h, ca, sa, zr)
 	if broken:
-		var core := Color(f.r * 0.62, f.g * 0.62, f.b * 0.62)
+		var core := Color(f.r * 0.62, f.g * 0.62, f.b * 0.62, nearK)
 		var hot := Color(minf(col.r * 2.4, 3.0), minf(col.g * 2.4, 3.0), minf(col.b * 2.4, 3.0), 0.85 * fade + 0.25)
 		var gap := 0.12
-		_fq(_p3(cx - w, cy - h, zr), _p3(cx - w * gap, cy - h, zr), _p3(cx - w * 0.18, cy - h * gap, zr), _p3(cx - w, cy - h * 0.18, zr), core)
-		_fq(_p3(cx + w * gap, cy - h, zr), _p3(cx + w, cy - h, zr), _p3(cx + w, cy - h * 0.18, zr), _p3(cx + w * 0.18, cy - h * gap, zr), core)
-		_fq(_p3(cx - w, cy + h * 0.18, zr), _p3(cx - w * 0.18, cy + h * gap, zr), _p3(cx - w * gap, cy + h, zr), _p3(cx - w, cy + h, zr), core)
-		_fq(_p3(cx + w * 0.18, cy + h * gap, zr), _p3(cx + w, cy + h * 0.18, zr), _p3(cx + w, cy + h, zr), _p3(cx + w * gap, cy + h, zr), core)
+		_wq(_rp(cx, cy, -w, -h, ca, sa, zr), _rp(cx, cy, -w * gap, -h, ca, sa, zr), _rp(cx, cy, -w * 0.18, -h * gap, ca, sa, zr), _rp(cx, cy, -w, -h * 0.18, ca, sa, zr), core)
+		_wq(_rp(cx, cy, w * gap, -h, ca, sa, zr), _rp(cx, cy, w, -h, ca, sa, zr), _rp(cx, cy, w, -h * 0.18, ca, sa, zr), _rp(cx, cy, w * 0.18, -h * gap, ca, sa, zr), core)
+		_wq(_rp(cx, cy, -w, h * 0.18, ca, sa, zr), _rp(cx, cy, -w * 0.18, h * gap, ca, sa, zr), _rp(cx, cy, -w * gap, h, ca, sa, zr), _rp(cx, cy, -w, h, ca, sa, zr), core)
+		_wq(_rp(cx, cy, w * 0.18, h * gap, ca, sa, zr), _rp(cx, cy, w, h * 0.18, ca, sa, zr), _rp(cx, cy, w, h, ca, sa, zr), _rp(cx, cy, w * gap, h, ca, sa, zr), core)
 		_loop([p0, p1, p2, p3], hot)
 		var seed := absf(float(o["x"])) * 0.017 + absf(float(o["y"])) * 0.013 + float(o["z"]) * 0.0009
-		var c0 := _p3(cx + sin(seed * 5.0) * w * 0.18, cy + cos(seed * 6.0) * h * 0.18, zr)
+		var czr := zr - 1.0   # fissures 1 unité DEVANT le fill → zéro z-fighting/shimmer à distance
+		var c0 := _rp(cx, cy, sin(seed * 5.0) * w * 0.18, cos(seed * 6.0) * h * 0.18, ca, sa, czr)
 		for i in range(7):
 			var a := seed * 3.0 + float(i) * 0.897
-			var rx := cx + cos(a) * w * (0.35 + 0.55 * fmod(seed + float(i) * 0.31, 1.0))
-			var ry := cy + sin(a) * h * (0.35 + 0.55 * fmod(seed + float(i) * 0.47, 1.0))
-			_seg(c0, _p3(rx, ry, zr), hot)
-		_seg(_p3(cx - w * 0.8, cy - h * 0.8, zr), _p3(cx + w * 0.8, cy + h * 0.8, zr), hot)
-		_seg(_p3(cx + w * 0.8, cy - h * 0.8, zr), _p3(cx - w * 0.8, cy + h * 0.8, zr), hot)
+			var rx := cos(a) * w * (0.35 + 0.55 * fmod(seed + float(i) * 0.31, 1.0))
+			var ry := sin(a) * h * (0.35 + 0.55 * fmod(seed + float(i) * 0.47, 1.0))
+			_crack_seg(c0, _rp(cx, cy, rx, ry, ca, sa, czr), Color(0, 0, 0, 0.82), hot, 0.026)
+		_crack_seg(_rp(cx, cy, -w * 0.8, -h * 0.8, ca, sa, czr), _rp(cx, cy, w * 0.8, h * 0.8, ca, sa, czr), Color(0, 0, 0, 0.82), hot, 0.026)
+		_crack_seg(_rp(cx, cy, w * 0.8, -h * 0.8, ca, sa, czr), _rp(cx, cy, -w * 0.8, h * 0.8, ca, sa, czr), Color(0, 0, 0, 0.82), hot, 0.026)
 		return
 	if not active:
-		var ghost_fill := Color(f.r * 0.34, f.g * 0.34, f.b * 0.34)
-		var ghost := Color(col.r * 1.6, col.g * 1.6, col.b * 1.6, 0.35 * fade + 0.12)
-		_fq(p0, p1, p2, p3, ghost_fill)
+		# ÉTEINT = visiblement PAS un mur : AUCUN remplissage (l'ancien fill « ghost » partait sur le
+		# mesh OPAQUE → barre 100 % pleine que la balle traversait légitimement = « il triche »).
+		# Contour + hachures transparentes : on lit « barrière hors tension », la balle peut passer.
+		var ghost := Color(col.r * 1.6, col.g * 1.6, col.b * 1.6, (0.35 * fade + 0.12) * nearK)
 		_loop([p0, p1, p2, p3], ghost)
 		var ins0 := 0.78
-		_loop([_p3(cx - w * ins0, cy - h * ins0, zr), _p3(cx + w * ins0, cy - h * ins0, zr), _p3(cx + w * ins0, cy + h * ins0, zr), _p3(cx - w * ins0, cy + h * ins0, zr)], ghost)
+		_loop([_rp(cx, cy, -w * ins0, -h * ins0, ca, sa, zr), _rp(cx, cy, w * ins0, -h * ins0, ca, sa, zr), _rp(cx, cy, w * ins0, h * ins0, ca, sa, zr), _rp(cx, cy, -w * ins0, h * ins0, ca, sa, zr)], ghost)
+		var hatch := Color(col.r, col.g, col.b, (0.16 * fade + 0.07) * nearK)
+		for hi in range(5):
+			var s := -1.0 + 2.0 * (float(hi) + 0.5) / 5.0
+			_seg(_rp(cx, cy, w * (s - 0.16), -h * 0.82, ca, sa, zr), _rp(cx, cy, w * (s + 0.16), h * 0.82, ca, sa, zr), hatch)
 		return
 	if o.get("kind") == "brick":
 		# COULEUR UNIE + EFFET FRAGILITÉ : remplissage uni puis fines FISSURES sombres en étoile (motif
 		# déterministe par brique → pas de scintillement) qui disent « cassable ». Contour sombre discret.
-		_fq(p0, p1, p2, p3, f)
-		var dk := Color(f.r * 0.4, f.g * 0.4, f.b * 0.45, 0.5 * fade + 0.22)
+		_wq(p0, p1, p2, p3, Color(f.r, f.g, f.b, nearK))
 		var se := absf(float(o["x"])) * 0.0131 + absf(float(o["y"])) * 0.0173 + float(o["z"]) * 0.0007
-		var fxp := cx + sin(se * 9.0) * w * 0.22
-		var fyp := cy + cos(se * 7.0) * h * 0.22
-		for ci in range(5):
-			var ea := se * 4.0 + float(ci) * 1.257
-			var el := 0.55 + 0.45 * fmod(se * 3.0 + float(ci), 1.0)
-			_seg(_p3(fxp, fyp, zr), _p3(cx + cos(ea) * w * el, cy + sin(ea) * h * el, zr), dk)
+		_crack_star(cx, cy, zr, w, h, se, fade, ca, sa)
 		_loop([p0, p1, p2, p3], Color(0, 0, 0, 0.3 * fade + 0.12))
 	else:
 		# BLOC SOLIDE : même couleur que les murs, séparé par valeur/contour et non par une autre teinte.
-		_fq(p0, p1, p2, p3, f)
+		_wq(p0, p1, p2, p3, Color(f.r, f.g, f.b, nearK))
 		_loop([p0, p1, p2, p3], Color(0, 0, 0, 0.5 * fade + 0.25))   # arête NOIRE : sépare du mur
 		var ins := 0.85
 		var ec := Color(minf(col.r * 2.2, 3.0), minf(col.g * 2.2, 3.0), minf(col.b * 2.2, 3.0), 0.92 * fade + 0.3)
-		_loop([_p3(cx - w * ins, cy - h * ins, zr), _p3(cx + w * ins, cy - h * ins, zr), _p3(cx + w * ins, cy + h * ins, zr), _p3(cx - w * ins, cy + h * ins, zr)], ec)   # arête NÉON vive (panneau plein)
+		_loop([_rp(cx, cy, -w * ins, -h * ins, ca, sa, zr), _rp(cx, cy, w * ins, -h * ins, ca, sa, zr), _rp(cx, cy, w * ins, h * ins, ca, sa, zr), _rp(cx, cy, -w * ins, h * ins, ca, sa, zr)], ec)   # arête NÉON vive
+		if o.get("cassable"):
+			_crack_star(cx, cy, zr, w, h, absf(float(o["x"])) * 0.0131 + absf(float(o["y"])) * 0.0173 + float(o["z"]) * 0.0007, fade, ca, sa)
 	if o.get("boss") != null:
 		_seg(p0, p2, Color(nn.r, nn.g, nn.b, 0.45)); _seg(p1, p3, Color(nn.r, nn.g, nn.b, 0.45))
 
 func _powerup3d(pw: Dictionary, zr: float) -> void:
 	var col := _powerup_color(pw.get("kind"))
+	var fd := _fade(zr)   # FADE distance : loin = tamisé, proche = vif (cohérent avec parois/obstacles)
+	col = Color(col.r * (0.4 + 0.6 * fd), col.g * (0.4 + 0.6 * fd), col.b * (0.4 + 0.6 * fd))
 	var sx := 42.0; var sy := 42.0
 	var t := game.time * 2.2
 	var x: float = pw["x"]; var y: float = pw["y"]
@@ -1371,28 +2012,92 @@ func _powerup3d(pw: Dictionary, zr: float) -> void:
 	for i in range(4):
 		var a := t + i * PI / 2.0
 		eq.append(_p3(x + cos(a) * sx, y, zr - sin(a) * sx))
+	# TRAITS ÉPAIS (David) : quads additifs brillants au lieu de lignes 1 px + halo doux derrière.
+	var glow := Color(col.r, col.g, col.b, 0.5 * fd + 0.1)
+	var th := 0.024
 	for i in range(4):
-		_seg(eq[i], eq[(i + 1) % 4], col)
-		_seg(eq[i], top, col)
-		_seg(eq[i], bot, col)
+		_seg_thick(eq[i], eq[(i + 1) % 4], col, th)
+		_seg_thick(eq[i], top, col, th)
+		_seg_thick(eq[i], bot, col, th)
+		_seg_thick(eq[i], eq[(i + 1) % 4], glow, th * 2.1)
+		_seg_thick(eq[i], top, glow, th * 2.1)
+		_seg_thick(eq[i], bot, glow, th * 2.1)
 
+## AIMANT = FER À CHEVAL rouge cartoon EN VOLUME (demande David : « pas une feuille ») : U extrudé
+## sur son axe local Y (épaisseur `thick` réglable), taille `size`, position LIBRE (x,y,z) et rotation
+## 3 axes — même base Level.rot_basis que le reste. Posé au sol sans rotation ; défauts dérivés de
+## `side` pour les aimants muraux existants et procéduraux. Embouts BLANCS côté joueur, pulse doux.
 func _magnet3d(m: Dictionary, zr: float) -> void:
-	var side: int = int(m["side"])
-	var HW := float(C.HALF_W); var HH := float(C.HALF_H)
-	var col := Color(0.6, 0.5, 1.0, 0.8)
-	var x := 0.0; var y := 0.0
-	if side == 0: x = -HW
-	elif side == 1: x = HW
-	elif side == 2: y = -HH
-	else: y = HH
-	for i in range(3):
-		var zz := zr + (i - 1) * 40.0
-		_loop([_p3(x - 24, y - 24, zz), _p3(x + 24, y - 24, zz), _p3(x + 24, y + 24, zz), _p3(x - 24, y + 24, zz)], col)
+	var HWl := float(C.HALF_W); var HHl := float(C.HALF_H)
+	var side: int = int(m.get("side", 3))
+	var defx := 0.0; var defy := 0.0; var defrz := 0.0
+	match side:
+		0: defx = -HWl; defrz = 90.0
+		1: defx = HWl; defrz = -90.0
+		2: defy = -HHl; defrz = 180.0
+		3: defy = HHl
+	var mx: float = float(m.get("x", defx))
+	var my: float = float(m.get("y", defy))
+	var B := Level.rot_basis(float(m.get("rx", 0.0)), float(m.get("ry", 0.0)), float(m.get("rz", defrz)))
+	var sizeK: float = float(m.get("size", 1.0))
+	var t2: float = float(m.get("thick", 44.0)) * 0.5
+	var fd := _fade(zr)
+	var nk := clampf((zr - 10.0) / 80.0, 0.0, 1.0)   # fondu near (cohérent obstacles)
+	if nk <= 0.001:
+		return
+	var pulse := 1.0 + 0.05 * sin(game.time * 2.5)
+	var R := 84.0 * sizeK * pulse       # rayon extérieur du U
+	var rI := 46.0 * sizeK * pulse      # rayon intérieur (branche épaisse)
+	var arm := 62.0 * sizeK * pulse     # branches vers le joueur
+	var tip := 26.0 * sizeK * pulse     # embouts blancs
+	var zc := 30.0 * sizeK              # centre de l'arc (côté fond)
+	var P := func(lx: float, ly: float, lz: float) -> Vector3:
+		var wp: Vector3 = B * Vector3(lx, ly, lz)
+		return _p3(mx + wp.x, my + wp.y, zr + wp.z)
+	var sh := 0.42 + 0.58 * fd
+	var RED := Color(0.93 * sh, 0.10 * sh, 0.10 * sh, nk)
+	var REDb := Color(RED.r * 0.55, RED.g * 0.55, RED.b * 0.55, nk)
+	var REDo := Color(RED.r * 0.82, RED.g * 0.82, RED.b * 0.82, nk)
+	var REDi := Color(RED.r * 0.62, RED.g * 0.62, RED.b * 0.62, nk)
+	var WHT := Color(0.93 * sh, 0.94 * sh, 1.00 * sh, nk)
+	var WHTb := Color(WHT.r * 0.62, WHT.g * 0.62, WHT.b * 0.62, nk)
+	var DARK := Color(0.02, 0.01, 0.01, (0.7 * fd + 0.2) * nk)
+	# BOÎTE locale x0..x1 × z0..z1, épaisseur ±t2 en Y local : 6 faces (branches + embouts)
+	var box := func(x0: float, x1: float, z0: float, z1: float, cf: Color, cb: Color, cw: Color) -> void:
+		_wq(P.call(x0, -t2, z0), P.call(x1, -t2, z0), P.call(x1, -t2, z1), P.call(x0, -t2, z1), cf)
+		_wq(P.call(x0, t2, z0), P.call(x1, t2, z0), P.call(x1, t2, z1), P.call(x0, t2, z1), cb)
+		_wq(P.call(x0, -t2, z0), P.call(x1, -t2, z0), P.call(x1, t2, z0), P.call(x0, t2, z0), cw)
+		_wq(P.call(x0, -t2, z1), P.call(x1, -t2, z1), P.call(x1, t2, z1), P.call(x0, t2, z1), cw)
+		_wq(P.call(x0, -t2, z0), P.call(x0, -t2, z1), P.call(x0, t2, z1), P.call(x0, t2, z0), cw)
+		_wq(P.call(x1, -t2, z0), P.call(x1, -t2, z1), P.call(x1, t2, z1), P.call(x1, t2, z0), cw)
+	# ARC du U (8 segments) : anneaux dessus/dessous + parois extérieure/intérieure = vrai tore carré
+	for i in range(8):
+		var a0 := PI * float(i) / 8.0
+		var a1 := PI * float(i + 1) / 8.0
+		var ox0 := cos(a0) * R; var oz0 := zc + sin(a0) * R
+		var ox1 := cos(a1) * R; var oz1 := zc + sin(a1) * R
+		var ix0 := cos(a0) * rI; var iz0 := zc + sin(a0) * rI
+		var ix1 := cos(a1) * rI; var iz1 := zc + sin(a1) * rI
+		_wq(P.call(ox0, -t2, oz0), P.call(ox1, -t2, oz1), P.call(ix1, -t2, iz1), P.call(ix0, -t2, iz0), RED)
+		_wq(P.call(ox0, t2, oz0), P.call(ox1, t2, oz1), P.call(ix1, t2, iz1), P.call(ix0, t2, iz0), REDb)
+		_wq(P.call(ox0, -t2, oz0), P.call(ox1, -t2, oz1), P.call(ox1, t2, oz1), P.call(ox0, t2, oz0), REDo)
+		_wq(P.call(ix0, -t2, iz0), P.call(ix1, -t2, iz1), P.call(ix1, t2, iz1), P.call(ix0, t2, iz0), REDi)
+		_seg(_front_p(P.call(ox0, -t2, oz0)), _front_p(P.call(ox1, -t2, oz1)), DARK)
+	# BRANCHES rouges + EMBOUTS blancs (boîtes extrudées) + contour cartoon
+	for sgn: float in [-1.0, 1.0]:
+		box.call(sgn * rI, sgn * R, zc - arm, zc, RED, REDb, REDo)
+		box.call(sgn * rI, sgn * R, zc - arm - tip, zc - arm, WHT, WHTb, Color(WHT.r * 0.8, WHT.g * 0.8, WHT.b * 0.8, nk))
+		_loop([_front_p(P.call(sgn * rI, -t2, zc)), _front_p(P.call(sgn * R, -t2, zc)), _front_p(P.call(sgn * R, -t2, zc - arm - tip)), _front_p(P.call(sgn * rI, -t2, zc - arm - tip))], DARK)
+		# étincelle d'attraction qui pulse au bout de chaque embout
+		var sx := sgn * (rI + R) * 0.5
+		var spark := Color(1.6, 1.5, 2.2, (0.3 + 0.3 * sin(game.time * 6.0 + sgn)) * fd * nk)
+		_seg_thick(P.call(sx, 0.0, zc - arm - tip - 8.0), P.call(sx, 0.0, zc - arm - tip - 24.0 - 10.0 * sizeK), spark, 0.02)
 
 func _powerup_color(kind) -> Color:
 	match kind:
 		"life": return Color(0.3, 1.0, 0.4)
-		"bigger", "twin": return Color(0.4, 0.9, 1.0)
+		"bigger": return Color(0.4, 0.9, 1.0)
+		"twin": return Color(1.0, 0.72, 0.35)   # ORANGE distinct (avant : même bleu que bigger, illisible)
 		"glue": return Color(0.9, 0.8, 0.3)
 		"slow": return Color(0.5, 0.7, 1.0)
 		"multi": return Color(0.6, 1.0, 0.7)
@@ -1403,18 +2108,35 @@ func _powerup_color(kind) -> Color:
 		"fog": return Color(0.6, 0.5, 0.6)
 	return Color(0.5, 1.0, 0.6)
 
-## Couleur HDR du cadre raquette : même teinte que le niveau par défaut ; couleur du POWER-UP ramassé
-## pendant ~5 s (pulsée) après collecte.
+## Options ACTIVES sur la raquette (une seule bordure les résume toutes par sa couleur/animation).
+func _paddle_active_powers() -> Array:
+	var a := []
+	if game.pierceT > 0.0: a.append("pierce")
+	if game.shieldOn: a.append("shield")
+	if game.scoreMulT > 0.0: a.append("x2")
+	if game.fastT > 0.0: a.append("fast")
+	if game.fogT > 0.0: a.append("fog")
+	if game.twinActive: a.append("twin")
+	if game.glue: a.append("glue")
+	return a
+
+## Couleur du cadre raquette : UNE bordure. Sans option = teinte du thème (léger frisson). Avec options =
+## couleur mélangée des options + DÉFILÉ arc-en-ciel dynamique + pulse (plus d'options = plus vif).
 func _paddle_color() -> Color:
 	var t: float = game.time
-	if game.lastPowerKind != _prevPowerKind:
-		_prevPowerKind = game.lastPowerKind
-		_powerColorT = t
-	if game.lastPowerKind != "" and t - _powerColorT < 5.0:
-		var pulse := 0.65 + 0.5 * sin(t * 12.0)
-		return _powerup_color(game.lastPowerKind) * (2.8 * pulse)   # ×2.8 → HDR (glow), pulsé
+	var powers := _paddle_active_powers()
+	if powers.size() > 0:
+		var mix := Color(0, 0, 0)
+		for k in powers:
+			mix += _powerup_color(k)
+		mix /= float(powers.size())
+		var h: float = fmod(mix.h + t * 0.22, 1.0)   # arc-en-ciel DYNAMIQUE : la teinte défile
+		var pulse: float = 0.80 + 0.20 * sin(t * 10.0)
+		var c := Color.from_hsv(h, clampf(mix.s + 0.15, 0.45, 1.0), 1.0) * pulse
+		return Color(minf(c.r, 1.0), minf(c.g, 1.0), minf(c.b, 1.0), 0.98)
 	var pc := _theme()
-	return Color(pc.r * 1.75, pc.g * 1.75, pc.b * 1.75)             # raquette lisible, sans couleur étrangère au niveau
+	var base := Color.from_hsv(fmod(pc.h + 0.02 * sin(t * 0.7), 1.0), pc.s, minf(pc.v * 1.18, 1.0))
+	return Color(minf(base.r, 1.0), minf(base.g, 1.0), minf(base.b, 1.0), 0.96)
 
 ## ÉCRAN TITRE : vue À L'ÉPAULE d'une grosse bille chrome DANS le couloir. Caméra derrière + au-dessus,
 ## regard par-dessus la bille vers le fond → perspective 3e personne. La bille reflète le couloir néon.
@@ -1431,44 +2153,22 @@ func _title_view(_dt: float) -> void:
 	cam.position = Vector3(float(C.HALF_W) * 0.28 * S, by + float(C.HALF_H) * 0.5 * S, bz + 3.0)
 	cam.look_at(Vector3(0.0, by * 0.4, bz - 8.0))   # regarde PAR-DESSUS la bille vers le fond du couloir
 
-## LOOK de la bille selon le THÈME : disco = boule à FACETTES arc-en-ciel ; feu (lave), givre (glace),
-## void (étoiles)… sinon chrome pur. Le matériau/mesh changent le temps du niveau.
+## LOOK de la bille : CHROME PUR partout — sa couleur vient des VRAIS reflets (sonde qui capture le
+## décor LOCAL de la balle), plus JAMAIS d'émission plaquée (la « boule violette en décor jaune » =
+## émission fixe du sol stars, indépendante de la teinte du niveau — supprimée, comme lava/ice/disco).
+## Seul le disco garde son mesh à FACETTES : c'est de la géométrie, pas une teinte.
 func _apply_ball_theme() -> void:
-	var fl := String(_decor().get("floor", ""))
-	match fl:
-		"disco":
-			if _ball.mesh != _ballMeshDisco:
-				_ball.mesh = _ballMeshDisco                              # FACETTES (boîte de nuit)
-			_ballMat.emission_enabled = true
-			_ballMat.emission = Color.from_hsv(fmod(game.time * 0.55, 1.0), 0.95, 1.0)  # arc-en-ciel qui tourne
-			_ballMat.emission_energy_multiplier = 0.85
-			_ballMat.roughness = 0.14
-		"lava":
-			if _ball.mesh != _ballMeshNormal:
-				_ball.mesh = _ballMeshNormal
-			_ballMat.emission_enabled = true
-			_ballMat.emission = Color(2.6, 0.6, 0.12)                    # boule de FEU
-			_ballMat.emission_energy_multiplier = 0.55
-			_ballMat.roughness = 0.06
-		"ice":
-			if _ball.mesh != _ballMeshNormal:
-				_ball.mesh = _ballMeshNormal
-			_ballMat.emission_enabled = true
-			_ballMat.emission = Color(0.5, 0.9, 1.3)                     # GIVRE froid
-			_ballMat.emission_energy_multiplier = 0.22
-			_ballMat.roughness = 0.0
-		"stars":
-			if _ball.mesh != _ballMeshNormal:
-				_ball.mesh = _ballMeshNormal
-			_ballMat.emission_enabled = true
-			_ballMat.emission = Color(0.7, 0.35, 1.4)                    # VOID violet
-			_ballMat.emission_energy_multiplier = 0.40
-			_ballMat.roughness = 0.02
-		_:
-			if _ball.mesh != _ballMeshNormal:
-				_ball.mesh = _ballMeshNormal
-			_ballMat.emission_enabled = false                           # chrome pur (défaut)
-			_ballMat.roughness = 0.0
+	var bz: float = game.balls[0].z if not game.balls.is_empty() else game.playerZ
+	var fl := String(_decor_at(bz).get("floor", ""))
+	if fl == "disco":
+		if _ball.mesh != _ballMeshDisco:
+			_ball.mesh = _ballMeshDisco                              # FACETTES (boîte de nuit)
+		_ballMat.roughness = 0.14
+	else:
+		if _ball.mesh != _ballMeshNormal:
+			_ball.mesh = _ballMeshNormal
+		_ballMat.roughness = 0.0
+	_ballMat.emission_enabled = false
 
 ## RAQUETTE : cadre à TRAIT ÉPAIS (4 barres pleines) au plan joueur, dans son mesh no_depth_test
 ## → toujours entièrement visible (jamais masquée par parois/cadre, jamais coupée hors écran).
@@ -1494,29 +2194,24 @@ func _update_paddle3d() -> void:
 	var y := clampf(game.paddle.y, -maxf(0.0, float(C.HALF_H) - hh), maxf(0.0, float(C.HALF_H) - hh))
 	var t := 7.0   # trait FIN façon original (l'épais faisait moche sur écran étroit)
 	var col := _paddle_color()
+	if game.status == "ready":
+		# ANTICIPATION du service : le cadre PULSE (cadence liée à la vitesse de lancement du stage).
+		var cad: float = 5.0 + game._launch_speed() / C.MAX_VZ * 2.0
+		col.a *= 0.3 + 0.7 * (0.5 + 0.5 * sin(game.time * cad))
 	var im := ImmediateMesh.new()
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	# UNE SEULE bordure (4 barres) — sa couleur/animation (arc-en-ciel selon options) suffit, PAS d'éclairs.
 	_pq(im, x - hw, y - hh, x + hw, y - hh + t, col)   # barre haut
 	_pq(im, x - hw, y + hh - t, x + hw, y + hh, col)   # barre bas
 	_pq(im, x - hw, y - hh, x - hw + t, y + hh, col)   # barre gauche
 	_pq(im, x + hw - t, y - hh, x + hw, y + hh, col)   # barre droite
-	# AURA BOUCLIER : champ MAGNÉTIQUE animé (anneaux cyan pulsés en expansion) autour de la raquette.
-	if game.shieldOn:
-		var pul: float = 0.5 + 0.5 * sin(game.time * 6.0)
-		for ring in range(3):
-			var e: float = 10.0 + float(ring) * 16.0 + pul * 12.0
-			var ta: float = 4.0 + 2.0 * pul
-			var ac := Color(0.4, 1.9, 2.7, (0.72 - float(ring) * 0.18) * (0.55 + 0.45 * pul))
-			_pq(im, x - hw - e, y - hh - e, x + hw + e, y - hh - e + ta, ac)
-			_pq(im, x - hw - e, y + hh + e - ta, x + hw + e, y + hh + e, ac)
-			_pq(im, x - hw - e, y - hh - e, x - hw - e + ta, y + hh + e, ac)
-			_pq(im, x + hw + e - ta, y - hh - e, x + hw + e, y + hh + e, ac)
 	im.surface_end()
 	_paddleMesh.mesh = im
-	# VITRE : un quad couvrant l'intérieur du cadre (verre translucide, on voit le couloir au travers)
+	# VITRE : simple pane intérieure avec NORMALE face caméra → c'est le MATÉRIAU verre (réfraction écran +
+	# spéculaire + fresnel de bord, cf _build_dynamic) qui fait le rendu réaliste, PAS un reflet dessiné.
 	var gi := ImmediateMesh.new()
 	gi.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	_pq(gi, x - hw + t, y - hh + t, x + hw - t, y + hh - t, col)
+	_pqn(gi, x - hw + t, y - hh + t, x + hw - t, y + hh - t)
 	gi.surface_end()
 	_paddleGlass.mesh = gi
 
@@ -1533,6 +2228,14 @@ func _pq(im: ImmediateMesh, x0: float, y0: float, x1: float, y1: float, col: Col
 	im.surface_set_color(col); im.surface_add_vertex(c)
 	im.surface_set_color(col); im.surface_add_vertex(d)
 
+## Quad de VITRE au plan joueur, avec NORMALE face caméra (0,0,1) → le matériau verre (réfraction/
+## spéculaire/fresnel) s'éclaire correctement. Couleur laissée au matériau (pas de vertex color).
+func _pqn(im: ImmediateMesh, x0: float, y0: float, x1: float, y1: float) -> void:
+	var n := Vector3(0.0, 0.0, 1.0)
+	var a := _p3(x0, y0, 0.0); var b := _p3(x1, y0, 0.0); var c := _p3(x1, y1, 0.0); var d := _p3(x0, y1, 0.0)
+	for v in [a, b, c, a, c, d]:
+		im.surface_set_normal(n); im.surface_add_vertex(v)
+
 func _update_ball() -> void:
 	if game.balls.is_empty():
 		_ball.visible = false
@@ -1545,6 +2248,14 @@ func _update_ball() -> void:
 	_ball.position = _p3(bx, by, maxf(0.0, b.z - game.playerZ))
 	if _refProbe != null:
 		_refProbe.global_position = _ball.global_position   # la sonde suit la bille → reflets du couloir local
+		# RE-CAPTURE THROTTLÉE (60 fps) : re-render de la sonde 1 frame sur 5 au lieu de chaque frame.
+		# + IMMÉDIATE quand la balle change de stage : le reflet montre le BON décor dès la frame
+		# suivante (sinon ~83 ms de couleurs de l'ancien niveau sur le chrome).
+		_probeTick += 1
+		var pstage: int = game.stage_index_at(b.z) if game.has_method("stage_index_at") else 0
+		if _probeTick % 5 == 0 or pstage != _probeStage:
+			_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE
+			_probeStage = pstage
 	if not b.stuck:                                # trail : positions absolues récentes
 		_trail.append(Vector3(bx, by, b.z))
 		if _trail.size() > 14:
@@ -1574,24 +2285,32 @@ func _react_event(ev: Dictionary) -> void:
 	if et in ["break", "perfect", "cleared"] and game.time - _lastShockT > 0.14:   # ANNEAU DE CHOC : GROS impacts seulement
 		_lastShockT = game.time
 		var scol := Color(2.4, 1.3, 0.5) if et == "break" else (Color(2.4, 2.0, 0.9) if et == "perfect" else Color(2.0, 2.4, 3.0))
-		_shocks.append({"x": ex, "y": ey, "z": ez, "t0": game.time, "col": scol})
+		var sthick := 0.032 if et == "break" and _cassable_gate_at(float(ev.get("depth", 0.0))) else 0.020   # casse cassable = ring épais
+		_shocks.append({"x": ex, "y": ey, "z": ez, "t0": game.time, "col": scol, "thick": sthick})
 		if _shocks.size() > 2:
 			_shocks.pop_front()
 	match et:
 		"paddle", "perfect":
 			_padHitT = game.time
 			if et == "perfect":
-				_spawn_burst(ex, ey, game.playerZ + 30.0, Color(1.0, 0.9, 0.4), 10)
+				_spawn_burst(ex, ey, game.playerZ + 30.0, Color(1.0, 0.9, 0.4), 14)   # clutch save = plus dense
 				_shakeT = maxf(_shakeT, 0.30)
-				_flashT = maxf(_flashT, 0.16)
+				_flashT = maxf(_flashT, 0.20)
 		"cleared":
-			# FRANCHISSEMENT de mur : moment gratifiant — éclat blanc/thème + léger shake.
-			_spawn_burst(ex, ey, ez, Color(1.0, 1.0, 1.0), 10)
+			# FRANCHISSEMENT de mur : gratifiant — éclat scalé au COMBO (points = POINTS_VOLLEY*combo, render-only).
+			var cmb := int(float(ev.get("points", 0)) / float(C.POINTS_VOLLEY))
+			_spawn_burst(ex, ey, ez, Color(1.0, 1.0, 1.0), clampi(10 + cmb * 2, 10, 18))
 			_shakeT = maxf(_shakeT, 0.18)
 		"lose":
-			# PERTE DE VIE : feedback FRANC — flash rouge plein cadre + secousse forte + éclat sur la raquette.
+			# PERTE DE VIE : feedback FRANC — flash rouge + secousse forte + WOBBLE de la raquette (mi-courbe).
+			if _editor != null and _editor.test_mode:
+				_editor.test_loses += 1   # verdict du test éditeur
+				if not game.balls.is_empty():
+					var _lb = game.balls[0]
+					_editor.ghost_losses.append(Vector3(_lb.x, _lb.y, _lb.z))   # croix rouge sur le fantôme
 			_spawn_burst(game.paddle.x, game.paddle.y, game.playerZ, Color(1.0, 0.15, 0.2), 16)
-			_shakeT = maxf(_shakeT, 0.45)
+			_shakeT = maxf(_shakeT, 0.55)
+			_padHitT = game.time - 0.12   # squash/stretch entamé à mi-course = tremblement distinct d'un catch
 			_loseFlashT = 0.30   # flash ROUGE dédié (distinct du flash blanc d'impact)
 		"wallX", "wallY":
 			var wc := _theme()
@@ -1599,9 +2318,15 @@ func _react_event(ev: Dictionary) -> void:
 		"gate":
 			var gc := _theme()
 			_spawn_burst(ex, ey, ez, Color(gc.r, gc.g, gc.b), 6)
+			# MUR CASSABLE entamé (PV restants) : étincelles orange au point d'impact — on sent le mur s'abîmer.
+			if _cassable_gate_at(float(ev.get("depth", 0.0))):
+				_spawn_burst(ex, ey, ez, Color(1.0, 0.4, 0.2), 5)
 		"break":
 			var bc := _theme()
-			_spawn_burst(ex, ey, ez, Color(bc.r, bc.g, bc.b), 12)
+			_spawn_burst(ex, ey, ez, Color(bc.r, bc.g, bc.b), 18)
+			_spawn_burst(ex, ey, ez, Color(1.0, 0.56, 0.16), 10)
+			if _cassable_gate_at(float(ev.get("depth", 0.0))):   # casse FINALE d'un mur cassable = débris en plus
+				_spawn_burst(ex, ey, ez, Color(0.8, 0.6, 0.4), 6)
 			_shakeT = maxf(_shakeT, 0.40)
 			_flashT = maxf(_flashT, 0.18)
 		"powerup":
@@ -1609,6 +2334,13 @@ func _react_event(ev: Dictionary) -> void:
 		"obstacle":
 			var oc := _theme()
 			_spawn_burst(ex, ey, ez, Color(oc.r, oc.g, oc.b), 5)
+
+## Y a-t-il un mur CASSABLE à cette profondeur relative ? (détection render-side, aucun champ d'événement core)
+func _cassable_gate_at(depth: float) -> bool:
+	for g in game.gates:
+		if g.get("cassable") and absf((float(g["z"]) - game.playerZ) - depth) < 1.0:
+			return true
+	return false
 
 func _spawn_burst(x: float, y: float, z: float, col: Color, n: int) -> void:
 	for _i in range(n):
@@ -1632,9 +2364,30 @@ func _just(code: int) -> bool:
 	_prev[code] = down
 	return down and not was
 
+func _is_real_touch_event(event: InputEvent) -> bool:
+	var os_name := OS.get_name()
+	if os_name == "iOS" or os_name == "Android" or os_name == "Web":
+		return true
+	# macOS trackpads can emit mouse-emulated ScreenTouch events. If accepted here,
+	# desktop controls stay stuck in "one finger" mode and wheel/pinch gestures are ignored.
+	return os_name != "macOS" and event.device != -1
+
+func _trackpad_pulse(strength: float, boost := false, seconds := TRACKPAD_PULSE_S) -> void:
+	_trackpadAdvanceT = maxf(_trackpadAdvanceT, seconds)
+	_trackpadHeat = clampf(_trackpadHeat + strength, 0.0, 1.0)
+	if boost or _trackpadHeat > 0.70:
+		_trackpadBoostT = maxf(_trackpadBoostT, seconds * 1.35)
+	_titleSinceMs = Time.get_ticks_msec()
+
 ## MULTITOUCH iPhone (porté de la version 2D) : tap court = lancer, drag relatif = raquette (gèle au lâcher).
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
+	# EN ÉDITION : on ne consomme rien ici → les Controls du HUD (GUI) reçoivent leurs taps, et les taps
+	# sur la vue 3D (hors HUD) retombent dans _unhandled_input pour le placement/sélection.
+	if _editor != null and _editor.active:
+		return
+	if _handle_hud_button_input(event):
+		return
+	if event is InputEventScreenTouch and _is_real_touch_event(event):
 		if event.pressed:
 			_touches[event.index] = event.position
 			_touchMode = true
@@ -1651,59 +2404,244 @@ func _input(event: InputEvent) -> void:
 				if _tapT < 0.25 and _tapMoved < 20.0:
 					_pendingTap = true   # contact court + peu bougé = TAP = lancer
 				_firstTouch = -1
-	elif event is InputEventScreenDrag:
+	elif event is InputEventScreenDrag and _is_real_touch_event(event):
 		if _touches.has(event.index):
 			_touches[event.index] = event.position
 		if event.index == _firstTouch:
 			_tapMoved += event.relative.length()
+	# SOURIS DESKTOP : device == -1 = souris ÉMULÉE iOS (déjà couverte par le tactile réel) → exclue.
+	elif event is InputEventMouseMotion and event.device != -1:
+		_mousePos = event.position
+		_mouseMs = Time.get_ticks_msec()
+		_titleSinceMs = Time.get_ticks_msec()   # bouger la souris repousse l'attract, comme le tactile
+		if _lmbDown:
+			_lmbMoved += event.relative.length()
+	elif event is InputEventPanGesture:
+		_trackpad_pulse(minf(0.65, event.delta.length() * 0.08 + 0.10), Input.is_key_pressed(KEY_SHIFT))
+	elif event is InputEventMagnifyGesture:
+		_trackpad_pulse(0.70, true, TRACKPAD_PULSE_S * 1.2)
+	# Trackpad Mac: un scroll deux doigts arrive souvent comme molette haute résolution plutôt que PanGesture.
+	elif event is InputEventMouseButton and event.device != -1 \
+		and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+		var wheel_strength := 0.24
+		if absf(event.factor) > 0.01:
+			wheel_strength = minf(0.65, absf(event.factor) * 0.22 + 0.08)
+		_trackpad_pulse(wheel_strength, Input.is_key_pressed(KEY_SHIFT))
+	elif event is InputEventMouseButton and event.device != -1 and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		# Secondary click/tap on a MacBook trackpad is the closest reliable "multi-finger" click event Godot exposes.
+		_trackpad_pulse(0.70, true, TRACKPAD_PULSE_S * 1.2)
+	elif event is InputEventMouseButton and event.device != -1 and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_lmbDown = true
+			_lmbMs = Time.get_ticks_msec()
+			_lmbMoved = 0.0
+			_titleSinceMs = Time.get_ticks_msec()
+		else:
+			if _lmbDown and Time.get_ticks_msec() - _lmbMs < 250 and _lmbMoved < 20.0:
+				_pendingTap = true   # clic court + peu bougé = TAP = lancer
+			_lmbDown = false
 
-func _drive_demo_input() -> void:
-	var old_human := DemoBot.human_speed
-	var old_avoid := DemoBot.avoid_obstacles
-	var old_speed: float = DemoBot.PAD_HUMAN_SPEED
-	DemoBot.human_speed = true
-	DemoBot.avoid_obstacles = true
-	DemoBot.PAD_HUMAN_SPEED = 2200.0
-	DemoBot.demo_input(game, inp)
-	inp.throttle = minf(inp.throttle, 1.0)
-	inp.advanceFast = false
-	DemoBot.human_speed = old_human
-	DemoBot.avoid_obstacles = old_avoid
-	DemoBot.PAD_HUMAN_SPEED = old_speed
+## Placement/sélection dans la vue 3D : ne reçoit que les taps NON consommés par le HUD (Controls STOP).
+func _unhandled_input(event: InputEvent) -> void:
+	if _editor != null and _editor.active and _editor3d != null:
+		if _editor3d.handle_touch(event):
+			get_viewport().set_input_as_handled()
+
+func _handle_hud_button_input(event: InputEvent) -> bool:
+	if _editor != null and _editor.active:
+		return false
+	var pos := Vector2.INF
+	if event is InputEventScreenTouch and event.pressed and _is_real_touch_event(event):
+		pos = event.position
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		pos = event.position
+	else:
+		return false
+	var sz := get_viewport().get_visible_rect().size
+	if String(game.status) in ["title", "intro"]:
+		if _optionsOpen:
+			for opt in ["easy", "normal", "hard"]:
+				if _hud_button_rect(opt, sz).has_point(pos):
+					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
+					get_viewport().set_input_as_handled()
+					return true
+		if _hud_button_rect("official", sz).has_point(pos):
+			_start_campaign_mode("official")
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("generated", sz).has_point(pos):
+			_start_campaign_mode("generated")
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("infinite", sz).has_point(pos):
+			_start_campaign_mode("infinite")
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("personal", sz).has_point(pos):
+			_start_campaign_mode("personal")
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("options", sz).has_point(pos):
+			_optionsOpen = not _optionsOpen
+			get_viewport().set_input_as_handled()
+			return true
+	if _hud_button_rect("editor", sz).has_point(pos):
+		if _editor != null:
+			if _editor.test_mode and not _editor.active:
+				_editor.resume_from_test(false)   # retour manuel pendant un test → contexte restauré
+			else:
+				if not _editor.active:
+					_sync_editor_slot(_campaignMode if _campaignMode in ["official", "personal"] else "personal")
+				_editor.toggle()
+		get_viewport().set_input_as_handled()
+		return true
+	if String(game.status) in ["ready", "playing", "paused"] and _hud_button_rect("quit", sz).has_point(pos):
+		_editorQuitRequested = true
+		get_viewport().set_input_as_handled()
+		return true
+	return false
+
+func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
+	var safe := DisplayServer.get_display_safe_area()
+	var safe_bottom := minf(sz.y, float(safe.position.y + safe.size.y))
+	if safe.size.y <= 0 or safe_bottom <= 0.0:
+		safe_bottom = sz.y
+	if which in ["official", "generated", "infinite", "personal"]:
+		var gap := 9.0
+		var h := 48.0
+		var w := minf(380.0, sz.x - 44.0)
+		var x0 := maxf(16.0, (sz.x - w) * 0.5)
+		var y0 := safe_bottom - 291.0
+		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
+		return Rect2(Vector2(x0, y0 + float(idx) * (h + gap)), Vector2(w, h))
+	if which in ["easy", "normal", "hard"]:
+		var gap2 := 8.0
+		var w2 := minf(118.0, (sz.x - 56.0) / 3.0)
+		var x2 := maxf(16.0, (sz.x - (w2 * 3.0 + gap2 * 2.0)) * 0.5)
+		var idx2: int = int({"easy": 0, "normal": 1, "hard": 2}[which])
+		return Rect2(Vector2(x2 + float(idx2) * (w2 + gap2), safe_bottom - 357.0), Vector2(w2, 42.0))
+	var y := safe_bottom - 68.0
+	if which == "quit":
+		return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
+	if which == "options":
+		return Rect2(Vector2(maxf(170.0, sz.x - 154.0), y), Vector2(138.0, 52.0))
+	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
+
+func _restart_demo_replay() -> void:
+	game.infiniteLives = false
+	game.start_game(1, 0.0)
+	_demoReplay.reset()
+
+func _drive_demo_input(dt: float) -> void:
+	_demoStepped = true
+	var n := maxi(1, int(round(maxf(dt, C.FIXED_DT) / C.FIXED_DT)))
+	var evs: Array = []
+	for _i in range(n):
+		if game.status == "gameover" or game.status == "win" or not _demoReplay.fill_input(game, inp, C.FIXED_DT):
+			_restart_demo_replay()
+			_demoReplay.fill_input(game, inp, C.FIXED_DT)
+		game.step(C.FIXED_DT, inp)
+		var demoLost := false
+		for ev in game.events:
+			if String(ev.get("type", "")) == "lose":
+				demoLost = true
+				break
+		evs.append_array(game.events)
+		if demoLost:
+			_restart_demo_replay()
+			if _demoReplay.fill_input(game, inp, C.FIXED_DT):
+				game.step(C.FIXED_DT, inp)
+				evs.append_array(game.events)
+			break
+	game.events = evs
 
 func _gather_input(dt: float) -> void:
+	if _just(KEY_F1) and _editor != null:
+		_editor.toggle()
+	if _editorQuitRequested:
+		inp.quit = true
+		_editorQuitRequested = false
+	if _editor != null and _editor.active:
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		return
 	if _just(KEY_D):
 		demo = not demo
 		_attract = false
+		if demo:
+			_savedCampaignMode = _campaignMode
+			_savedInfiniteLives = game.infiniteLives
+			_set_campaign_mode("generated")
+			_restart_demo_replay()
+		elif _savedCampaignMode != "":
+			game.infiniteLives = _savedInfiniteLives
+			_set_campaign_mode(_savedCampaignMode)
+			_savedCampaignMode = ""
+		else:
+			game.infiniteLives = _savedInfiniteLives
 	# MODE ATTRACT (arcade) : démo lancée par inactivité. Un VRAI toucher du joueur la quitte → retour titre.
 	if _attract and demo:
-		if _touches.size() > 0 or _just(KEY_SPACE):
+		# clic souris Mac : _pendingTap couvre le clic ÉCLAIR (press+release dans la même frame,
+		# _lmbDown déjà retombé quand on arrive ici) ; _lmbDown couvre le clic maintenu.
+		if _touches.size() > 0 or _just(KEY_SPACE) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
 			demo = false
 			_attract = false
 			_titleSinceMs = -1
 			inp.quit = true            # → game.step repasse en "title"
 			_touches.clear()
+			_lmbDown = false
+			_pendingTap = false
+			_trackpadAdvanceT = 0.0
+			_trackpadBoostT = 0.0
+			_trackpadHeat = 0.0
+			if _savedCampaignMode != "":
+				game.infiniteLives = _savedInfiniteLives
+				_set_campaign_mode(_savedCampaignMode)
+				_savedCampaignMode = ""
+			elif _savedEditorPack != null:   # compat ancien chemin : restaure le pack d'éditeur si besoin
+				game.infiniteLives = _savedInfiniteLives
+				game.set_editor_pack(_savedEditorPack)
+				_savedEditorPack = null
 			return
-		_drive_demo_input()
-		if game.status == "gameover" or game.status == "win":
-			game.start_game(1, 0.0)    # démo attract en BOUCLE
+		_drive_demo_input(dt)
 		return
 	if demo:                            # démo --demo (ligne de commande)
-		_drive_demo_input()
+		_drive_demo_input(dt)
 		if _just(KEY_R):
 			inp.restart = true
-		if game.status == "gameover" or game.status == "win":
-			game.start_game(1, 0.0)
 		return
 	# Écran titre inactif : au bout de 10 s RÉELLES sans toucher, on passe en DÉMO automatiquement (attract).
 	if game.status == "title":
+		if _just(KEY_1):
+			_start_campaign_mode("official")
+			return
+		if _just(KEY_2):
+			_start_campaign_mode("generated")
+			return
+		if _just(KEY_3):
+			_start_campaign_mode("infinite")
+			return
+		if _just(KEY_4):
+			_start_campaign_mode("personal")
+			return
 		if _titleSinceMs < 0:
 			_titleSinceMs = Time.get_ticks_msec()
 		elif Time.get_ticks_msec() - _titleSinceMs >= 10000:
 			_titleSinceMs = -1
 			demo = true
 			_attract = true
-			game.start_game(1, 0.0)
+			# La DÉMO attract joue toujours la campagne SEED 50 générée. Le choix courant du joueur
+			# (levels perso ou official) est restauré dès qu'il touche pour sortir de la démo.
+			# Démo = cassette d'inputs enregistrée, pas de bot live; elle boucle à la fin de la prise.
+			_savedCampaignMode = _campaignMode
+			_savedInfiniteLives = game.infiniteLives
+			_set_campaign_mode("generated")
+			_restart_demo_replay()
 			return
 	elif game.status != "intro":
 		_titleSinceMs = -1
@@ -1733,20 +2671,31 @@ func _gather_input(dt: float) -> void:
 			_pendingTap = false
 			inp.launch = true
 		return
+	_trackpadAdvanceT = maxf(0.0, _trackpadAdvanceT - dt)
+	_trackpadBoostT = maxf(0.0, _trackpadBoostT - dt)
+	_trackpadHeat = maxf(0.0, _trackpadHeat - dt * 1.7)
 	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) else 0.0)
 	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) else 0.0)
+	if _mousePos.is_finite() and Time.get_ticks_msec() - _mouseMs < 1500:
+		# La raquette suit la souris en ABSOLU (bords écran = bords couloir) ; le clavier reprend
+		# la main 1,5 s après le dernier mouvement souris (les deux cohabitent).
+		var vpm := get_viewport().get_visible_rect().size
+		inp.paddleX = clampf(_mousePos.x / maxf(vpm.x, 1.0) * 2.0 - 1.0, -1.0, 1.0)
+		inp.paddleY = clampf(_mousePos.y / maxf(vpm.y, 1.0) * 2.0 - 1.0, -1.0, 1.0)
 	inp.paddleX = clampf(inp.paddleX + kx * 0.04, -1.0, 1.0)
 	inp.paddleY = clampf(inp.paddleY + ky * 0.04, -1.0, 1.0)
-	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_SHIFT)
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_ENTER)
+	var trackpad_go := _trackpadAdvanceT > 0.0
+	var trackpad_fast := _trackpadBoostT > 0.0
+	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var fast := right_down or Input.is_key_pressed(KEY_SHIFT) or trackpad_fast
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or Input.is_key_pressed(KEY_ENTER) or trackpad_go
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go
-	if _just(KEY_SPACE):
+	if _just(KEY_SPACE) or _pendingTap:
+		_pendingTap = false
 		inp.launch = true
 	if _just(KEY_R):
 		inp.restart = true
 	if _just(KEY_P):
 		inp.pauseToggle = true
-	if _just(KEY_E) and (game.status == "title" or game.status == "intro"):
-		game.endless = not game.endless

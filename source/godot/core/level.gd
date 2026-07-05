@@ -124,14 +124,110 @@ static func gate_gap(g: Dictionary, t: float, dims: Dictionary = {}) -> Dictiona
 			var t0: float = y - hh; y = (t0 + HH) * 0.5; hh = (HH - t0) * 0.5
 	return {"x": x, "y": y, "hw": hw, "hh": hh}
 
+## Liste des OUVERTURES courantes d'un mur au temps t (chacune {x,y,hw,hh}).
+## - mur MULTI-OUVERTURES (éditeur) : g["holes"] = liste {x,y,w,h,kind,axis,period,phase,amp} → 1 ouverture / entrée.
+## - mur legacy/procédural (1 fenêtre) : [gate_gap(g,t)] (avec l'extension au bord = no-coast).
+## SOURCE DE VÉRITÉ UNIQUE : le rendu (main3d._gate3d) ET la collision (game._gate_hit_candidate) en dérivent
+## → la balle passe PILE là où le mur montre une ouverture (jamais de traversée du plein).
+static func gate_openings(g: Dictionary, t: float, dims: Dictionary = {}) -> Array:
+	var holes = g.get("holes")
+	if holes != null and typeof(holes) == TYPE_ARRAY:
+		# champ `holes` présent (même VIDE = mur PLEIN, aucune ouverture) → source de vérité
+		var HW: float = dims.get("HALF_W", C.HALF_W)
+		var HH: float = dims.get("HALF_H", C.HALF_H)
+		var out: Array = []
+		for h in holes:
+			out.append(_opening_rect(h, t, HW, HH))
+		return out
+	return [gate_gap(g, t, dims)]
+
+## Rectangle d'UNE ouverture au temps t (applique son mode dynamique). PAS d'extension au bord :
+## l'ouverture reste EXACTEMENT où l'éditeur l'a placée (milieu inclus). kind: hole(fixe)/iris/slide/grow.
+static func _opening_rect(h: Dictionary, t: float, HW: float, HH: float) -> Dictionary:
+	var x: float = h["x"]
+	var y: float = h["y"]
+	var hw: float = float(h["w"]) / 2.0
+	var hh: float = float(h["h"]) / 2.0
+	var kind = h.get("kind")
+	var axis = h.get("axis")
+	var period: float = h["period"] if h.get("period") != null else 0.0
+	var phase: float = h["phase"] if h.get("phase") != null else 0.0
+	var amp: float = h["amp"] if h.get("amp") != null else 0.0
+	# période EXACTE : cette fonction ne sert QUE les murs d'ÉDITEUR → la vitesse réglée par l'auteur
+	# est respectée (l'ancien facteur pseudo-aléatoire dérivé de x/y la rendait imprévisible).
+	var w: float = 2.0 * PI / (period if period != 0.0 else 3.0)
+	if kind == "iris":
+		var u := 0.5 + 0.5 * sin(w * t + phase)
+		var f := 0.08 + 0.92 * u
+		if axis == "y": hh *= f
+		else: hw *= f
+	elif kind == "slide":
+		var o := amp * sin(w * t + phase)
+		if axis == "y": y += o
+		else: x += o
+	elif kind == "grow":
+		var u := 0.5 + 0.5 * sin(w * t + phase)
+		hw *= 1.0 - 0.62 * u
+		hh *= 1.0 - 0.62 * u
+	elif kind == "door":
+		# PORTE CYCLIQUE réglable : OUVERT open_t s → se ferme (trans_t) → FERMÉ close_t s → se rouvre.
+		# phase = décalage (s) ; axis = SENS de fermeture (x = latérale, y = verticale). f=0 = vraiment
+		# fermée (demi-taille nulle → aucune balle ne passe, le plein reprend cet endroit).
+		var open_t: float = maxf(0.1, float(h.get("open_t", 2.0)))
+		var close_t: float = maxf(0.1, float(h.get("close_t", 1.5)))
+		var trans_t: float = maxf(0.05, float(h.get("trans_t", 0.5)))
+		var cycle := open_t + trans_t + close_t + trans_t
+		var ct := fmod(t + phase, cycle)
+		if ct < 0.0:
+			ct += cycle
+		var f2 := 1.0
+		if ct < open_t:
+			f2 = 1.0                                            # plateau OUVERT
+		elif ct < open_t + trans_t:
+			f2 = 1.0 - (ct - open_t) / trans_t                  # se FERME
+		elif ct < open_t + trans_t + close_t:
+			f2 = 0.0                                            # plateau FERMÉ
+		else:
+			f2 = (ct - open_t - trans_t - close_t) / trans_t    # se ROUVRE
+		f2 = smoothstep(0.0, 1.0, f2)                           # transitions douces
+		if axis == "y": hh *= f2
+		else: hw *= f2
+	return {"x": x, "y": y, "hw": hw, "hh": hh, "shape": String(h.get("shape", "rect")), "rot": float(h.get("rot", 0.0))}
+
 ## Centre d'un obstacle mobile au temps t. Port de obstacleCenter.
 static func obstacle_center(o: Dictionary, t: float) -> Dictionary:
+	# VA-ET-VIENT A→B (éditeur) : trajet linéaire (x,y)→(x2,y2), pauses aux extrémités, boucle —
+	# les « portes/ascenseurs » du Light Corridor original. Clé x2 absente du procédural → golden-safe.
+	if o.get("x2") != null:
+		var travel: float = maxf(0.1, float(o.get("travel_t", 2.0)))
+		var pause: float = maxf(0.0, float(o.get("pause_t", 0.5)))
+		var cycle: float = 2.0 * (travel + pause)
+		var ct: float = fmod(t + _num(o.get("phase"), 0.0), cycle)
+		if ct < 0.0:
+			ct += cycle
+		var k := 0.0
+		if ct < travel:
+			k = ct / travel                              # aller A→B
+		elif ct < travel + pause:
+			k = 1.0                                      # pause en B
+		elif ct < travel + pause + travel:
+			k = 1.0 - (ct - travel - pause) / travel     # retour B→A
+		k = smoothstep(0.0, 1.0, k)                      # départs/arrêts doux (ascenseur)
+		return {"x": lerpf(float(o["x"]), float(o["x2"]), k), "y": lerpf(float(o["y"]), float(o["y2"]), k)}
 	if o.get("axis") == null or o.get("amp") == null or o.get("speed") == null:
 		return {"x": o["x"], "y": o["y"]}
-	var off: float = o["amp"] * sin(o["speed"] * t + (o["phase"] if o.get("phase") != null else 0.0))
+	var off: float = float(o["amp"]) * sin(float(o["speed"]) * t + _num(o.get("phase"), 0.0))
 	if o["axis"] == "x":
 		return {"x": o["x"] + off, "y": o["y"]}
 	return {"x": o["x"], "y": o["y"] + off}
+
+static func _num(v, fallback: float = 0.0) -> float:
+	if v == null:
+		return fallback
+	var tv := typeof(v)
+	if tv == TYPE_INT or tv == TYPE_FLOAT:
+		return float(v)
+	return fallback
 
 ## Obstacle clignotant actif ? Port de obstacleActive.
 static func obstacle_active(o: Dictionary, t: float) -> bool:
@@ -761,9 +857,121 @@ static func gate_multi_blocks_ball(g: Dictionary, x: float, y: float, tick: int,
 				return true
 	return false
 
+## Une balle de rayon r centrée (px,py) PASSE-t-elle par cette ouverture, FORME incluse (rect par
+## défaut, round=ellipse inscrite, triangle=isocèle pointe en haut, losange) ? SOURCE DE VÉRITÉ
+## UNIQUE : la collision (game), le lint (éditeur) et l'aperçu (editor3d) en dérivent tous.
+static func opening_admits(op: Dictionary, px: float, py: float, r: float) -> bool:
+	var x: float = op["x"]
+	var y: float = op["y"]
+	var hw: float = op["hw"]
+	var hh: float = op["hh"]
+	var dx: float = px - x
+	var dy: float = py - y
+	var rot: float = float(op.get("rot", 0.0))
+	if rot != 0.0:
+		# ROTATION de l'ouverture : on tourne le POINT dans le repère de la forme (inverse)
+		var ra := deg_to_rad(-rot)
+		var ca := cos(ra)
+		var sa := sin(ra)
+		var tdx := dx * ca - dy * sa
+		dy = dx * sa + dy * ca
+		dx = tdx
+	match String(op.get("shape", "rect")):
+		"round":
+			var ax: float = hw - r
+			var ay: float = hh - r
+			if ax <= 0.0 or ay <= 0.0:
+				return false
+			return (dx * dx) / (ax * ax) + (dy * dy) / (ay * ay) <= 1.0
+		"triangle":
+			# isocèle inscrit, POINTE EN HAUT écran : A(x, y-hh) B(x+hw, y+hh) C(x-hw, y+hh)
+			if dy > hh - r:
+				return false
+			var el: float = sqrt(hw * hw + 4.0 * hh * hh)
+			if (-2.0 * hh * dx + hw * (dy + hh)) / el < r:
+				return false
+			if (2.0 * hh * dx + hw * (dy + hh)) / el < r:
+				return false
+			return true
+		"losange":
+			return absf(dx) * hh + absf(dy) * hw <= hw * hh - r * sqrt(hw * hw + hh * hh)
+		_:
+			return absf(dx) <= hw - r and absf(dy) <= hh - r
+
+## Contour (n points, sens horaire) d'une ouverture FORMÉE — pour le rendu (comblement rect−forme,
+## manchon d'épaisseur, cadre néon) et l'aperçu éditeur. rect → 4 coins exacts (n ignoré).
+static func opening_polygon(op: Dictionary, n := 16) -> Array:
+	var x: float = op["x"]
+	var y: float = op["y"]
+	var hw: float = op["hw"]
+	var hh: float = op["hh"]
+	var shape := String(op.get("shape", "rect"))
+	var rot: float = float(op.get("rot", 0.0))
+	var pts: Array = []
+	if shape == "round":
+		for i in range(n):
+			var a := TAU * float(i) / float(n)
+			pts.append(Vector2(x + cos(a) * hw, y + sin(a) * hh))
+		return _rot_pts(pts, x, y, rot)
+	var corners: Array
+	if shape == "triangle":
+		corners = [Vector2(x, y - hh), Vector2(x + hw, y + hh), Vector2(x - hw, y + hh)]
+	elif shape == "losange":
+		corners = [Vector2(x, y - hh), Vector2(x + hw, y), Vector2(x, y + hh), Vector2(x - hw, y)]
+	else:
+		corners = [Vector2(x - hw, y - hh), Vector2(x + hw, y - hh), Vector2(x + hw, y + hh), Vector2(x - hw, y + hh)]
+		if rot == 0.0:
+			return corners   # rect droit : 4 coins exacts, rien à échantillonner
+	# SUBDIVISION PAR ARÊTE (coins TOUJOURS inclus → contour EXACT, les cordes sont SUR les arêtes).
+	# L'ancienne marche au périmètre pouvait sauter les coins → quads qui coupaient les angles
+	# (le bug « ça bug pas mal la rotation dans les ouvertures »).
+	var per_edge: int = maxi(1, int(ceil(float(n) / corners.size())))
+	for i in range(corners.size()):
+		var a: Vector2 = corners[i]
+		var b: Vector2 = corners[(i + 1) % corners.size()]
+		for k in range(per_edge):
+			pts.append(a.lerp(b, float(k) / float(per_edge)))
+	return _rot_pts(pts, x, y, rot)
+
+static func _rot_pts(pts: Array, cx: float, cy: float, rot_deg: float) -> Array:
+	if rot_deg == 0.0:
+		return pts
+	var out: Array = []
+	var c := Vector2(cx, cy)
+	for p in pts:
+		out.append(c + ((p as Vector2) - c).rotated(deg_to_rad(rot_deg)))
+	return out
+
+## Centre de PASSAGE d'une ouverture (centroïde du triangle, tourné avec la forme) — lint/guidage/aperçu.
+static func opening_pass_center(op: Dictionary) -> Vector2:
+	var off := Vector2.ZERO
+	if String(op.get("shape", "rect")) == "triangle":
+		off = Vector2(0.0, float(op["hh"]) / 3.0)
+	var rot: float = float(op.get("rot", 0.0))
+	if rot != 0.0:
+		off = off.rotated(deg_to_rad(rot))
+	return Vector2(float(op["x"]), float(op["y"])) + off
+
+## Demi-étendues ALIGNÉES (AABB) d'une ouverture, rotation incluse — pour la découpe rect du rendu.
+static func opening_aabb(op: Dictionary) -> Vector2:
+	if float(op.get("rot", 0.0)) == 0.0:
+		return Vector2(float(op["hw"]), float(op["hh"]))
+	var c := Vector2(float(op["x"]), float(op["y"]))
+	var m := Vector2(1.0, 1.0)
+	for p in opening_polygon(op, 12):
+		m.x = maxf(m.x, absf((p as Vector2).x - c.x))
+		m.y = maxf(m.y, absf((p as Vector2).y - c.y))
+	return m
+
 ## Convertit un temps (s) en TICK FIXED_DT (entier déterministe) pour les fonctions multi-cartes.
 static func tick_of(t: float) -> int:
 	return int(round(t / C.FIXED_DT))
+
+## Base de ROTATION 3 AXES (degrés, coords JEU x droite / y bas / z fond) — SOURCE UNIQUE pour le
+## rendu ET la collision des objets pivotés de l'éditeur : le visuel colle exactement au volume OBB.
+## Ordre Z·Y·X (le roulis écran « angle » legacy = Z, appliqué en dernier). Éditeur-only (golden intact).
+static func rot_basis(rx_deg: float, ry_deg: float, rz_deg: float) -> Basis:
+	return Basis(Vector3(0, 0, 1), deg_to_rad(rz_deg)) * Basis(Vector3(0, 1, 0), deg_to_rad(ry_deg)) * Basis(Vector3(1, 0, 0), deg_to_rad(rx_deg))
 
 # ===========================================================================
 #  PADDLE ENNEMI (backlog David) — 2e raquette ADVERSE qui apparaît à une profondeur quelques

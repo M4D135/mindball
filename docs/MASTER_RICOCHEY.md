@@ -90,7 +90,7 @@
 
 ## 🕹️ Contrôles
 - **Tactile (web mobile)** : **1 doigt = raquette** (DRAG RELATIF — bouge du déplacement du doigt, pas de téléport ; au relâchement la raquette GÈLE, aucune réassignation à un autre doigt) · **2 doigts = avance** · **3 doigts = boost** · **4 doigts = pouvoir stocké** · **tap court = lancer/rejouer**.
-- **PC** : souris = raquette · **S = avancer** · **D = boost** · Shift/clic droit = boost · Espace/Entrée = avance/lancer.
+- **PC** : souris/flèches = raquette · **S = avancer** · **D = boost en jeu** · **D hors jeu = wide/portrait** · clic gauche avance/lance · clic droit boost.
 - Fullscreen demandé au 1er contact (où supporté ; iOS Safari limité).
 - Paysage → mode PC/wide (couloir s'élargit).
 

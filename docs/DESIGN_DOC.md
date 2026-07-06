@@ -50,7 +50,7 @@ aux coordonnées que le cœur calcule (voir §3).
 ## 4. Boucle de jeu & mécaniques
 - **États** : `title → ready (bille collée à la raquette) → playing → (gameover|win)`. Pause possible.
 - **Lancer** : tap / clic / espace → la bille part. (Original : 2 vitesses lent/rapide ; ici tap = lancer.)
-- **Avancer** : le joueur fait défiler le couloir (2 doigts / clic maintenu / Entrée). **Boost** = avance rapide (3 doigts / Maj). On peut stopper pour s'aligner.
+- **Avancer** : le joueur fait défiler le couloir (2 doigts / clic gauche maintenu / S). **Boost** = avance rapide (3 doigts / clic droit / D). On peut stopper pour s'aligner.
 - **Rebond** : la bille rebondit sur les parois (x/y) et sur les murs/obstacles au fond → **revient** vers le joueur.
 - **Franchir une ouverture** = la bille (et idéalement la raquette) passent par le TROU NOIR du mur → combo + points. Frôler le bord = bonus near-miss.
 - **Rattraper** : quand la bille revient au plan joueur, la **raquette** doit la couvrir, sinon **perte de vie** (bille ré-attachée, reprise au point d'arrêt).

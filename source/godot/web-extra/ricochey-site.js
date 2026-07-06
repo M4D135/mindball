@@ -82,7 +82,7 @@
 							<div class="rc-step"><strong>1 doigt</strong><span>viser avec la raquette relative</span></div>
 							<div class="rc-step"><strong>2 doigts</strong><span>avancer dans le tunnel</span></div>
 							<div class="rc-step"><strong>3 doigts</strong><span>boost temporaire</span></div>
-							<div class="rc-step"><strong>S / D</strong><span>avancer et booster sur clavier</span></div>
+							<div class="rc-step"><strong>S / D</strong><span>S avance, D boost. D hors jeu change la vue.</span></div>
 						</div>
 					</div>
 					<div class="rc-frame" aria-hidden="true"></div>

@@ -161,7 +161,7 @@ func _input(event: InputEvent) -> void:
 			_tapMoved += event.relative.length()
 
 func _gather_input(dt: float) -> void:
-	if _just(KEY_D):
+	if _just(KEY_F9):
 		demo = not demo
 	if demo:
 		DemoBot.demo_input(game, inp)
@@ -203,17 +203,17 @@ func _gather_input(dt: float) -> void:
 	if used_mouse:
 		inp.paddleX = clampf((m.x - _vt["cx"]) / (_vt["view"] * limX), -1.0, 1.0)
 		inp.paddleY = clampf((m.y - _vt["cy"]) / (_vt["view"] * limY), -1.0, 1.0)
-	# clavier (s'ajoute / fallback)
-	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) else 0.0)
-	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) else 0.0)
+	# clavier (s'ajoute / fallback) : flèches uniquement pour la raquette.
+	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) else 0.0)
 	if kx != 0.0 or ky != 0.0:
 		_kbX = clampf(_kbX + kx * dt * 2.5, -1.0, 1.0)
 		_kbY = clampf(_kbY + ky * dt * 2.5, -1.0, 1.0)
 		inp.paddleX = _kbX
 		inp.paddleY = _kbY
-	# avance (souris gauche / droite, ou flèche haut maintenue déjà gérée par raquette → utilise Maj)
-	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_SHIFT)
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_ENTER)
+	# avance : S ou clic gauche. Boost : D ou clic droit.
+	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_D)
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_S) or fast
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

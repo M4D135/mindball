@@ -29,7 +29,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "build 122-mobile-menu-xl"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 124-pc-keys-options"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -427,11 +427,43 @@ func quality_choice_rect(which: String, sz: Vector2) -> Rect2:
 func restore_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
 		var opt := quality_choice_rect("weak", sz)
-		var w2 := _compact_title_cap(sz, 260.0, 620.0, 96.0)
+		var gap2 := 7.0
+		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
+		var close_w := minf(total * 0.38, 230.0 if not _native_mobile() else 360.0)
+		var w2 := total - close_w - gap2
 		var h2 := _compact_choice_h(sz) if _title_compact(sz) else 34.0
-		return Rect2(Vector2((sz.x - w2) * 0.5, opt.position.y - h2 - 7.0), Vector2(w2, h2))
-	var w := minf(260.0, sz.x - 56.0)
-	return Rect2(Vector2(maxf(16.0, (sz.x - w) * 0.5), _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
+		var x2 := (sz.x - total) * 0.5
+		return Rect2(Vector2(x2, opt.position.y - h2 - 7.0), Vector2(w2, h2))
+	var gap := 10.0
+	var total_w := minf(360.0, sz.x - 56.0)
+	var close_w2 := minf(130.0, total_w * 0.36)
+	var w := total_w - close_w2 - gap
+	var x := maxf(16.0, (sz.x - total_w) * 0.5)
+	return Rect2(Vector2(x, _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
+
+func options_close_button_rect(sz: Vector2) -> Rect2:
+	var restore := restore_button_rect(sz)
+	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
+	if _title_compact(sz) or _phone_landscape(sz):
+		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
+		var close_w := total - restore.size.x - gap
+		return Rect2(Vector2(restore.position.x + restore.size.x + gap, restore.position.y), Vector2(close_w, restore.size.y))
+	var total_w := minf(360.0, sz.x - 56.0)
+	var close_w2 := total_w - restore.size.x - gap
+	return Rect2(Vector2(restore.position.x + restore.size.x + gap, restore.position.y), Vector2(close_w2, restore.size.y))
+
+func options_panel_rect(sz: Vector2) -> Rect2:
+	var restore_r := restore_button_rect(sz)
+	var close_r := options_close_button_rect(sz)
+	var hard_r := option_choice_rect("hard", sz)
+	var weak_r := quality_choice_rect("weak", sz)
+	var strong_r := quality_choice_rect("strong", sz)
+	var panel_left := minf(minf(minf(restore_r.position.x, close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
+	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(weak_r.position.y, strong_r.position.y)) - 12.0
+	var panel_right := maxf(maxf(maxf(restore_r.position.x + restore_r.size.x, close_r.position.x + close_r.size.x), hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
+	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
+	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
+	return panel.intersection(Rect2(Vector2(10.0, _safe_top(sz) + 6.0), Vector2(sz.x - 20.0, _mobile_web_bottom(sz) - _safe_top(sz) - 12.0)))
 
 func tutorial_try_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(340.0, sz.x - 72.0)
@@ -529,16 +561,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
 	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
-		var restore_r := restore_button_rect(sz)
-		var hard_r := option_choice_rect("hard", sz)
-		var weak_r := quality_choice_rect("weak", sz)
-		var strong_r := quality_choice_rect("strong", sz)
-		var panel_left := minf(minf(restore_r.position.x, hard_r.position.x), weak_r.position.x) - 14.0
-		var panel_top := minf(restore_r.position.y, minf(weak_r.position.y, strong_r.position.y)) - 12.0
-		var panel_right := maxf(maxf(restore_r.position.x + restore_r.size.x, hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
-		var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
-		var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
-		panel = panel.intersection(Rect2(Vector2(10.0, _safe_top(sz) + 6.0), Vector2(sz.x - 20.0, _mobile_web_bottom(sz) - _safe_top(sz) - 12.0)))
+		var panel := options_panel_rect(sz)
 		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
 		draw_rect(panel, Color(0.0, 0.0, 0.0, 0.92), true)
 		draw_rect(panel, Color(0.70, 0.74, 1.0, 0.88), false, 2.0)
@@ -556,7 +579,8 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(rr, labels[k], Color(0.72, 0.78, 1.0))
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
-		_draw_action_button(restore_button_rect(sz), "RESTORE" if _title_compact(sz) else "RESTORE ACHATS", Color(0.72, 1.0, 0.86))
+		_draw_action_button(restore_button_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+		_draw_action_button(options_close_button_rect(sz), "SORTIR", Color(1.0, 0.42, 0.62))
 
 func _draw_hud_buttons(sz: Vector2) -> void:
 	if editor_active:
@@ -688,7 +712,7 @@ func _draw_tutorial(sz: Vector2) -> void:
 		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
 		_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
 		_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
-		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S ou clic gauche avance", "D ou clic droit boost", Color(0.70, 0.76, 1.0), 2)
+		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2)
 	else:
 		var gap2 := 7.0 if compact else 9.0
 		var w2 := minf(420.0, sz.x - 36.0)
@@ -698,7 +722,7 @@ func _draw_tutorial(sz: Vector2) -> void:
 			["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
 			["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
 			["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
-			["PC/MAC", "S / clic gauche avance", "D / clic droit boost", Color(0.70, 0.76, 1.0), 2],
+			["PC/MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2],
 		]
 		if phone_land:
 			labels = labels.slice(0, 4)

@@ -4,8 +4,8 @@
 ## brick) + obstacles (boss/bumper/guillotine/électrique/brique/coin) + power-ups filaires + aimants
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
-## Commandes : flèches/A/W/Q/Z = raquette · clic gauche/S/Entrée/trackpad 2 doigts = avancer
-##             clic droit/D/Maj/pinch = boost · Espace = lancer · R = rejouer · P = pause · F9 = démo.
+## Commandes : souris/flèches = raquette · clic gauche/S/trackpad 2 doigts = avancer
+##             clic droit/D/pinch = boost en jeu · D hors jeu = wide/portrait · Espace = lancer.
 extends Node3D
 
 const C := preload("res://core/constants.gd")
@@ -1209,8 +1209,8 @@ func _process(dt: float) -> void:
 ## et la raquette (couloir propre), on lit le scrub clavier desktop et on met à jour la couche 3D live.
 func _update_editor_frame(dt: float) -> void:
 	var kdir := 0
-	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W): kdir = 1
-	elif Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S): kdir = -1
+	if Input.is_key_pressed(KEY_UP): kdir = 1
+	elif Input.is_key_pressed(KEY_DOWN): kdir = -1
 	_editor.scrub_key = kdir
 	if _ball != null: _ball.visible = false
 	if _paddleMesh != null: _paddleMesh.visible = false
@@ -2906,7 +2906,7 @@ func _input(event: InputEvent) -> void:
 		if _lmbDown:
 			_lmbMoved += event.relative.length()
 	elif event is InputEventPanGesture:
-		_trackpad_pulse(minf(0.65, event.delta.length() * 0.08 + 0.10), Input.is_key_pressed(KEY_SHIFT))
+		_trackpad_pulse(minf(0.65, event.delta.length() * 0.08 + 0.10), false)
 	elif event is InputEventMagnifyGesture:
 		_trackpad_pulse(0.70, true, TRACKPAD_PULSE_S * 1.2)
 	elif event is InputEventMouseButton and event.device != -1 and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
@@ -2918,7 +2918,7 @@ func _input(event: InputEvent) -> void:
 		var wheel_strength := 0.24
 		if absf(event.factor) > 0.01:
 			wheel_strength = minf(0.65, absf(event.factor) * 0.22 + 0.08)
-		_trackpad_pulse(wheel_strength, Input.is_key_pressed(KEY_SHIFT))
+		_trackpad_pulse(wheel_strength, false)
 	elif event is InputEventMouseButton and event.device != -1 and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		# Secondary click/tap on a MacBook trackpad is the closest reliable "multi-finger" click event Godot exposes.
 		_trackpad_pulse(0.70, true, TRACKPAD_PULSE_S * 1.2)
@@ -2980,6 +2980,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
+			if _hud_button_rect("options_close", sz).has_point(pos):
+				_optionsOpen = false
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
 			for q in ["quality_weak", "quality_strong"]:
 				if _hud_button_rect(q, sz).has_point(pos):
 					_set_render_quality(RENDER_QUALITY_WEAK if q == "quality_weak" else RENDER_QUALITY_STRONG)
@@ -2994,6 +2999,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 					return true
 			if _hud_button_rect("restore", sz).has_point(pos):
 				_restore_store_purchases()
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
+			if not _hud_button_rect("options_panel", sz).has_point(pos):
+				_optionsOpen = false
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -3079,6 +3089,10 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.paywall_close_rect(sz)
 			"restore":
 				return _hud.restore_button_rect(sz)
+			"options_close":
+				return _hud.options_close_button_rect(sz)
+			"options_panel":
+				return _hud.options_panel_rect(sz)
 			"quality_weak":
 				return _hud.quality_choice_rect("weak", sz)
 			"quality_strong":
@@ -3306,6 +3320,17 @@ func _gather_input(dt: float) -> void:
 		if _just(KEY_R):
 			inp.restart = true
 		return
+	if _just(KEY_D) and String(game.status) != "playing":
+		_toggle_layout_mode()
+		_titleSinceMs = Time.get_ticks_msec()
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		return
 	# Écran titre inactif : au bout de 10 s RÉELLES sans toucher, on passe en DÉMO automatiquement (attract).
 	if game.status == "title":
 		if _just(KEY_1):
@@ -3359,8 +3384,8 @@ func _gather_input(dt: float) -> void:
 	_trackpadAdvanceT = maxf(0.0, _trackpadAdvanceT - dt)
 	_trackpadBoostT = maxf(0.0, _trackpadBoostT - dt)
 	_trackpadHeat = maxf(0.0, _trackpadHeat - dt * 1.7)
-	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) else 0.0)
-	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) else 0.0)
+	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) else 0.0)
 	if _mousePos.is_finite() and Time.get_ticks_msec() - _mouseMs < 1500:
 		# La raquette suit la souris en ABSOLU (bords écran = bords couloir) ; le clavier reprend
 		# la main 1,5 s après le dernier mouvement souris (les deux cohabitent).
@@ -3374,8 +3399,8 @@ func _gather_input(dt: float) -> void:
 	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	var key_advance := Input.is_key_pressed(KEY_S)
 	var key_boost := Input.is_key_pressed(KEY_D)
-	var fast := right_down or key_boost or Input.is_key_pressed(KEY_SHIFT) or trackpad_fast
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or key_advance or key_boost or Input.is_key_pressed(KEY_ENTER) or trackpad_go
+	var fast := right_down or key_boost or trackpad_fast
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or key_advance or key_boost or trackpad_go
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

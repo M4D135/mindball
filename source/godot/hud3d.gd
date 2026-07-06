@@ -23,7 +23,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 112-web-mobile-ui"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 113-web-game-buttons"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -203,10 +203,16 @@ func _mobile_web_bottom(sz: Vector2) -> float:
 		b -= clampf(sz.y * 0.118, 86.0, 126.0)
 	return maxf(_safe_top(sz) + 360.0, b)
 
+func _mobile_game_bottom(sz: Vector2) -> float:
+	var b := _safe_bottom(sz)
+	if _title_compact(sz):
+		b -= clampf(sz.y * 0.012, 6.0, 10.0)
+	return b
+
 func editor_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz):
-		var h := 36.0
-		return Rect2(Vector2(10.0, _mobile_web_bottom(sz) - h), Vector2(106.0, h))
+		var h := 30.0
+		return Rect2(Vector2(8.0, _mobile_game_bottom(sz) - h), Vector2(96.0, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
 
@@ -215,9 +221,9 @@ func title_editor_button_rect(sz: Vector2) -> Rect2:
 
 func quit_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz):
-		var w := 82.0
-		var h := 36.0
-		return Rect2(Vector2(sz.x - w - 10.0, _mobile_web_bottom(sz) - h), Vector2(w, h))
+		var w := 70.0
+		var h := 30.0
+		return Rect2(Vector2(sz.x - w - 8.0, _mobile_game_bottom(sz) - h), Vector2(w, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
 

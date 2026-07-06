@@ -4,8 +4,8 @@
 ## brick) + obstacles (boss/bumper/guillotine/électrique/brique/coin) + power-ups filaires + aimants
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
-## Commandes : flèches/ZQSD = raquette · clic gauche/Entrée/trackpad 2 doigts = avancer · Maj/clic droit/pinch = boost
-##             Espace = lancer · R = rejouer · P = pause · D = démo · E = mode (titre).
+## Commandes : flèches/A/W/Q/Z = raquette · clic gauche/S/Entrée/trackpad 2 doigts = avancer
+##             clic droit/D/Maj/pinch = boost · Espace = lancer · R = rejouer · P = pause · F9 = démo.
 extends Node3D
 
 const C := preload("res://core/constants.gd")
@@ -33,6 +33,9 @@ const VIEWPORT_LAYOUT_EPS := 3.0
 const VIEWPORT_SETTLE_FRAMES := 4
 const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
 const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
+const LOCAL_SETTINGS_PATH := "user://ricochey_local_settings.json"
+const RENDER_QUALITY_WEAK := 0
+const RENDER_QUALITY_STRONG := 1
 
 var game: Game
 var inp: InputState
@@ -98,6 +101,7 @@ var _personalPack: Dictionary = {}
 var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; infinite = procédural; personal = niveaux joueur
 var _editorSlot := "personal"
 var _optionsOpen := false
+var _renderQuality := RENDER_QUALITY_STRONG
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -172,8 +176,57 @@ func _configure_window_and_world(args: Array) -> bool:
 	_layoutVp = vp
 	return old_hw != C.HALF_W or old_hh != C.HALF_H
 
+func _load_local_settings() -> void:
+	if not FileAccess.file_exists(LOCAL_SETTINGS_PATH):
+		return
+	var f: FileAccess = FileAccess.open(LOCAL_SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var text := f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		var d: Dictionary = parsed
+		_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
+
+func _save_local_settings() -> void:
+	var f: FileAccess = FileAccess.open(LOCAL_SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({"render_quality": _renderQuality}))
+	f.close()
+
+func _set_render_quality(q: int, persist := true) -> void:
+	_renderQuality = clampi(q, RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
+	_apply_render_quality()
+	if persist:
+		_save_local_settings()
+
+func _apply_render_quality() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		return
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = false
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	if _renderQuality == RENDER_QUALITY_WEAK:
+		vp.msaa_3d = Viewport.MSAA_2X
+		vp.scaling_3d_scale = 0.88
+		if _env != null:
+			_env.glow_enabled = true
+			_env.glow_intensity = 0.55
+			_env.glow_strength = 0.92
+	else:
+		vp.msaa_3d = Viewport.MSAA_4X
+		vp.scaling_3d_scale = 1.0
+		if _env != null:
+			_env.glow_enabled = true
+			_env.glow_intensity = 0.65
+			_env.glow_strength = 1.0
+
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
+	_load_local_settings()
 	_configure_window_and_world(_uargs)
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_queue_viewport_layout_refresh):
 		get_viewport().size_changed.connect(_queue_viewport_layout_refresh)
@@ -196,14 +249,8 @@ func _ready() -> void:
 	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
 	_set_campaign_mode("generated")
-	# Qualite originale. Cote Web, seul allow_hidpi.web=false evite le rendu Retina 2x.
-	get_viewport().msaa_3d = Viewport.MSAA_4X
-	# SMAA RETIRÉ : redondant par-dessus MSAA 4X (double passe AA = coût plein écran sur mobile) —
-	# gain fillrate direct pour tenir 60 fps, et l'image gagne même en netteté.
-	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-	get_viewport().use_taa = false
-	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	get_viewport().scaling_3d_scale = 1.0                              # rendu 3D à 100 % (net)
+	# Qualite originale par defaut; l'option PC FAIBLE baisse legerement le coût sans casser le look.
+	_apply_render_quality()
 	audio = AudioFx.new()
 	add_child(audio)
 	audio.set_music_mode(game.status)   # musique titre
@@ -891,6 +938,7 @@ func _process(dt: float) -> void:
 	_hud.personal_count = _pack_level_count(_personalPack)
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty
+	_hud.render_quality = _renderQuality
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
@@ -2353,15 +2401,6 @@ func _update_paddle3d() -> void:
 		return
 	var hw := game.paddle.eff_hw()
 	var hh := game.paddle.eff_hh()
-	var sqx := 1.0
-	var sqy := 1.0
-	var pdh := game.time - _padHitT
-	if pdh >= 0.0 and pdh < 0.24:
-		var osc := exp(-pdh * 13.0) * sin(pdh * 42.0)
-		sqx = 1.0 + 0.18 * osc
-		sqy = 1.0 - 0.13 * osc
-	hw *= sqx
-	hh *= sqy
 	var x := clampf(game.paddle.x, -maxf(0.0, float(C.HALF_W) - hw), maxf(0.0, float(C.HALF_W) - hw))
 	var y := clampf(game.paddle.y, -maxf(0.0, float(C.HALF_H) - hh), maxf(0.0, float(C.HALF_H) - hh))
 	var t := 7.0   # trait FIN façon original (l'épais faisait moche sur écran étroit)
@@ -2650,6 +2689,15 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			get_viewport().set_input_as_handled()
 			return true
 		if _optionsOpen:
+			if _hud_button_rect("options", sz).has_point(pos):
+				_optionsOpen = false
+				get_viewport().set_input_as_handled()
+				return true
+			for q in ["quality_weak", "quality_strong"]:
+				if _hud_button_rect(q, sz).has_point(pos):
+					_set_render_quality(RENDER_QUALITY_WEAK if q == "quality_weak" else RENDER_QUALITY_STRONG)
+					get_viewport().set_input_as_handled()
+					return true
 			for opt in ["easy", "normal", "hard"]:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
@@ -2659,6 +2707,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_restore_store_purchases()
 				get_viewport().set_input_as_handled()
 				return true
+			get_viewport().set_input_as_handled()
+			return true
 		if _hud_button_rect("tutorial", sz).has_point(pos):
 			_tutorialOpen = true
 			_optionsOpen = false
@@ -2732,6 +2782,10 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.paywall_close_rect(sz)
 			"restore":
 				return _hud.restore_button_rect(sz)
+			"quality_weak":
+				return _hud.quality_choice_rect("weak", sz)
+			"quality_strong":
+				return _hud.quality_choice_rect("strong", sz)
 			"easy", "normal", "hard":
 				return _hud.option_choice_rect(which, sz)
 			"options":
@@ -2859,7 +2913,7 @@ func _gather_input(dt: float) -> void:
 		inp.pauseToggle = false
 		inp.menuStart = 0
 		return
-	if _just(KEY_D):
+	if _just(KEY_F9):
 		demo = not demo
 		_attract = false
 		if demo:
@@ -2877,7 +2931,7 @@ func _gather_input(dt: float) -> void:
 	if _attract and demo:
 		# clic souris Mac : _pendingTap couvre le clic ÉCLAIR (press+release dans la même frame,
 		# _lmbDown déjà retombé quand on arrive ici) ; _lmbDown couvre le clic maintenu.
-		if _touches.size() > 0 or _just(KEY_SPACE) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
+		if _touches.size() > 0 or _just(KEY_SPACE) or _just(KEY_S) or _just(KEY_D) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
 			demo = false
 			_attract = false
 			_titleSinceMs = -1
@@ -2963,8 +3017,8 @@ func _gather_input(dt: float) -> void:
 	_trackpadAdvanceT = maxf(0.0, _trackpadAdvanceT - dt)
 	_trackpadBoostT = maxf(0.0, _trackpadBoostT - dt)
 	_trackpadHeat = maxf(0.0, _trackpadHeat - dt * 1.7)
-	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) else 0.0)
-	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) else 0.0)
+	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_Q) else 0.0)
+	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) else 0.0)
 	if _mousePos.is_finite() and Time.get_ticks_msec() - _mouseMs < 1500:
 		# La raquette suit la souris en ABSOLU (bords écran = bords couloir) ; le clavier reprend
 		# la main 1,5 s après le dernier mouvement souris (les deux cohabitent).
@@ -2976,8 +3030,10 @@ func _gather_input(dt: float) -> void:
 	var trackpad_go := _trackpadAdvanceT > 0.0
 	var trackpad_fast := _trackpadBoostT > 0.0
 	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var fast := right_down or Input.is_key_pressed(KEY_SHIFT) or trackpad_fast
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or Input.is_key_pressed(KEY_ENTER) or trackpad_go
+	var key_advance := Input.is_key_pressed(KEY_S)
+	var key_boost := Input.is_key_pressed(KEY_D)
+	var fast := right_down or key_boost or Input.is_key_pressed(KEY_SHIFT) or trackpad_fast
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or key_advance or key_boost or Input.is_key_pressed(KEY_ENTER) or trackpad_go
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

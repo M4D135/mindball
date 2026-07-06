@@ -35,8 +35,8 @@ const FINAL_STAGE := 50  # campagne finie : franchir le stage 50 = VICTOIRE ("Ul
 var balls: Array = []
 var paddle: Paddle = Paddle.new()
 var twin: Paddle = Paddle.new()
-## Dimensions physiques FIGÉES du tunnel pour cette run (découple le cœur des globaux C.HALF_W/H).
-## Fixée à start_game/rebuild_field ; jamais mutée pendant la simulation.
+## Dimensions physiques du tunnel courant (découple le cœur des globaux C.HALF_W/H).
+## Le runtime peut les recalculer sur rotation mobile sans relancer la balle.
 var world: WorldConfig = WorldConfig.portrait()
 var twinActive := false
 var twinTtl := 0.0
@@ -125,14 +125,23 @@ func _assign_world(p: Paddle) -> void:
 ## Ajuste les dimensions physiques d'une run quand le rendu choisit un tunnel plus étroit/large.
 ## Les tests headless gardent le monde portrait canonique ; le runtime 3D iPhone l'appelle avant start_game.
 func set_world_size(half_w: float, half_h: float) -> void:
+	var paddle_half := minf(paddle.halfW, paddle.halfH)
+	var twin_half := minf(twin.halfW, twin.halfH)
 	world = WorldConfig.new(half_w, half_h)
 	_assign_world(paddle)
 	_assign_world(twin)
 	_assign_world(enemy)
-	var bhw := _base_paddle_hw()
-	var bhh := _base_paddle_hh()
-	paddle.halfW = bhw; paddle.halfH = bhh
-	twin.halfW = bhw; twin.halfH = bhh
+	var max_side := minf(PADDLE_MAX_W, PADDLE_MAX_H)
+	max_side = minf(max_side, world.HALF_W * 0.72)
+	max_side = minf(max_side, world.HALF_H * 0.65)
+	if paddle_half <= 0.0:
+		paddle_half = _base_paddle_half()
+	if twin_half <= 0.0:
+		twin_half = _base_paddle_half()
+	paddle_half = clampf(paddle_half, PADDLE_MIN, max_side)
+	twin_half = clampf(twin_half, PADDLE_MIN, max_side)
+	paddle.halfW = paddle_half; paddle.halfH = paddle_half
+	twin.halfW = twin_half; twin.halfH = twin_half
 
 func _base_paddle_hw() -> float:
 	return _base_paddle_half()
@@ -383,10 +392,6 @@ func rebuild_field() -> void:
 	magnets = magnets.filter(func(m): return m["z"] < z0)
 	_genTo = chunk_idx
 	ensure_field()
-	if status == "playing" or status == "ready":
-		for b in balls:
-			b.reset_on_paddle(0, 0, playerZ)
-		status = "ready"
 
 ## ÉDITEUR LIVE : régénère TOUT le pack (tous les niveaux) en z absolu, SANS purge derrière.
 ## Contrairement à ensure_field (streaming avant + cull), tout le pack reste présent en permanence

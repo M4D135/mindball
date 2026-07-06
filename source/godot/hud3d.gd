@@ -11,6 +11,7 @@ var generated_count := 50
 var personal_count := 0
 var options_open := false
 var difficulty := 1
+var render_quality := 1
 var full_game_unlocked := false
 var editor_unlocked := false
 var free_stage_count := 5
@@ -23,7 +24,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 114-web-game-buttons-low"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 116-ios-web-quality"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -192,25 +193,36 @@ func _safe_top(_sz: Vector2) -> float:
 	return maxf(14.0, float(safe.position.y) + 12.0)
 
 func _title_grid(sz: Vector2) -> bool:
-	return sz.x >= 720.0 and sz.y >= 430.0
+	return not _title_compact(sz) and not _phone_landscape(sz) and sz.x >= 720.0 and sz.y >= 430.0
+
+func _touch_ui() -> bool:
+	var os_name := OS.get_name()
+	return OS.has_feature("web") or os_name == "iOS" or os_name == "Android"
+
+func _touch_small_controls(sz: Vector2) -> bool:
+	return _touch_ui() and minf(sz.x, sz.y) < 820.0
+
+func _phone_landscape(sz: Vector2) -> bool:
+	return _touch_ui() and sz.x > sz.y and sz.y < 430.0
 
 func _title_compact(sz: Vector2) -> bool:
-	return OS.has_feature("web") and sz.x < 560.0 and sz.y > sz.x * 1.15
+	return _touch_ui() and sz.x < 820.0 and sz.y > sz.x * 1.15
 
 func _mobile_web_bottom(sz: Vector2) -> float:
 	var b := _safe_bottom(sz)
 	if _title_compact(sz):
-		b -= clampf(sz.y * 0.118, 86.0, 126.0)
+		var reserve := clampf(sz.y * 0.118, 86.0, 126.0) if OS.has_feature("web") else clampf(sz.y * 0.032, 18.0, 34.0)
+		b -= reserve
 	return maxf(_safe_top(sz) + 360.0, b)
 
 func _mobile_game_bottom(sz: Vector2) -> float:
 	var b := _safe_bottom(sz)
-	if _title_compact(sz):
+	if _touch_small_controls(sz):
 		b -= 1.0
 	return b
 
 func editor_button_rect(sz: Vector2) -> Rect2:
-	if _title_compact(sz):
+	if _touch_small_controls(sz):
 		var h := 30.0
 		return Rect2(Vector2(8.0, _mobile_game_bottom(sz) - h), Vector2(96.0, h))
 	var y := _safe_bottom(sz) - 68.0
@@ -220,7 +232,7 @@ func title_editor_button_rect(sz: Vector2) -> Rect2:
 	return _title_secondary_button_rect(1, sz)
 
 func quit_button_rect(sz: Vector2) -> Rect2:
-	if _title_compact(sz):
+	if _touch_small_controls(sz):
 		var w := 70.0
 		var h := 30.0
 		return Rect2(Vector2(sz.x - w - 8.0, _mobile_game_bottom(sz) - h), Vector2(w, h))
@@ -228,6 +240,16 @@ func quit_button_rect(sz: Vector2) -> Rect2:
 	return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
 
 func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
+	if _phone_landscape(sz):
+		var gap0 := 7.0
+		var h0 := 42.0
+		var w0 := minf(280.0, (sz.x - 72.0 - gap0) * 0.5)
+		var total_w0 := w0 * 2.0 + gap0
+		var x00 := (sz.x - total_w0) * 0.5
+		var play0 := title_play_button_rect(sz)
+		var y00 := maxf(_safe_top(sz) + 118.0, play0.position.y - (h0 * 2.0 + gap0 + 10.0))
+		var idx0: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+		return Rect2(Vector2(x00 + float(idx0 % 2) * (w0 + gap0), y00 + float(idx0 / 2) * (h0 + gap0)), Vector2(w0, h0))
 	if _title_grid(sz):
 		var gap := clampf(sz.x * 0.016, 14.0, 22.0)
 		var h := clampf(sz.y * 0.112, 74.0, 92.0)
@@ -256,7 +278,7 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 
 func options_button_rect(sz: Vector2) -> Rect2:
-	if _title_compact(sz):
+	if _touch_small_controls(sz):
 		var w := 96.0
 		var h := 36.0
 		return Rect2(Vector2(sz.x - w - 10.0, _mobile_web_bottom(sz) - h), Vector2(w, h))
@@ -269,6 +291,11 @@ func title_tutorial_button_rect(sz: Vector2) -> Rect2:
 	return _title_secondary_button_rect(0, sz)
 
 func title_play_button_rect(sz: Vector2) -> Rect2:
+	if _phone_landscape(sz):
+		var w0 := minf(280.0, sz.x - 120.0)
+		var h0 := 42.0
+		var y0 := _safe_bottom(sz) - _title_secondary_h(sz) - 8.0 - h0
+		return Rect2(Vector2((sz.x - w0) * 0.5, y0), Vector2(w0, h0))
 	if _title_compact(sz):
 		var w2 := minf(330.0, sz.x - 72.0)
 		var h2 := clampf(sz.y * 0.056, 46.0, 52.0)
@@ -284,6 +311,8 @@ func _title_secondary_gap(sz: Vector2) -> float:
 	return clampf(sz.x * 0.018, 6.0, 8.0) if _title_compact(sz) else 10.0
 
 func _title_secondary_h(sz: Vector2) -> float:
+	if _phone_landscape(sz):
+		return 36.0
 	return clampf(sz.y * 0.041, 32.0, 36.0) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0)
 
 func _title_secondary_button_rect(idx: int, sz: Vector2) -> Rect2:
@@ -295,35 +324,68 @@ func _title_secondary_row(sz: Vector2) -> Vector4:
 	var safe_bottom := _mobile_web_bottom(sz) if _title_compact(sz) else _safe_bottom(sz)
 	var gap := _title_secondary_gap(sz)
 	var h := _title_secondary_h(sz)
-	var total := minf(500.0 if _title_compact(sz) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
+	var total := minf(500.0 if (_title_compact(sz) or _phone_landscape(sz)) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
 	var w := (total - gap * 2.0) / 3.0
 	var x := (sz.x - total) * 0.5
 	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - clampf(sz.y * 0.032, 18.0, 30.0)
 	return Vector4(x, y, w, h)
 
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
+	if _title_compact(sz) or _phone_landscape(sz):
+		var gap2 := 6.0
+		var h2 := 38.0 if _title_compact(sz) else 34.0
+		var total := minf(500.0, sz.x - 42.0)
+		var w2 := (total - gap2 * 2.0) / 3.0
+		var x2 := (sz.x - total) * 0.5
+		var idx2: int = int({"easy": 0, "normal": 1, "hard": 2}.get(which, 1))
+		var y2 := title_play_button_rect(sz).position.y - h2 - 8.0
+		return Rect2(Vector2(x2 + float(idx2) * (w2 + gap2), y2), Vector2(w2, h2))
 	var gap := 8.0
 	var w := minf(118.0, (sz.x - 56.0) / 3.0)
 	var x := maxf(16.0, (sz.x - (w * 3.0 + gap * 2.0)) * 0.5)
 	var idx: int = int({"easy": 0, "normal": 1, "hard": 2}.get(which, 1))
 	return Rect2(Vector2(x + float(idx) * (w + gap), _safe_bottom(sz) - 357.0), Vector2(w, 42.0))
 
+func quality_choice_rect(which: String, sz: Vector2) -> Rect2:
+	if _title_compact(sz) or _phone_landscape(sz):
+		var gap2 := 7.0
+		var h2 := 38.0 if _title_compact(sz) else 34.0
+		var total := minf(500.0, sz.x - 42.0)
+		var w2 := (total - gap2) * 0.5
+		var x2 := (sz.x - total) * 0.5
+		var idx2: int = int({"weak": 0, "strong": 1}.get(which, 1))
+		var opt := option_choice_rect("easy", sz)
+		return Rect2(Vector2(x2 + float(idx2) * (w2 + gap2), opt.position.y - h2 - 7.0), Vector2(w2, h2))
+	var gap := 10.0
+	var total_w := minf(360.0, sz.x - 56.0)
+	var w := (total_w - gap) * 0.5
+	var x := maxf(16.0, (sz.x - total_w) * 0.5)
+	var idx: int = int({"weak": 0, "strong": 1}.get(which, 1))
+	return Rect2(Vector2(x + float(idx) * (w + gap), _safe_bottom(sz) - 457.0), Vector2(w, 42.0))
+
 func restore_button_rect(sz: Vector2) -> Rect2:
+	if _title_compact(sz) or _phone_landscape(sz):
+		var opt := quality_choice_rect("weak", sz)
+		var w2 := minf(220.0, sz.x - 76.0)
+		var h2 := 38.0 if _title_compact(sz) else 34.0
+		return Rect2(Vector2((sz.x - w2) * 0.5, opt.position.y - h2 - 7.0), Vector2(w2, h2))
 	var w := minf(260.0, sz.x - 56.0)
 	return Rect2(Vector2(maxf(16.0, (sz.x - w) * 0.5), _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
 
 func tutorial_try_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(340.0, sz.x - 72.0)
-	var h := 48.0 if _title_compact(sz) else 52.0
+	var h := 42.0 if _phone_landscape(sz) else (48.0 if _title_compact(sz) else 52.0)
 	var x := (sz.x - w * 2.0 - 16.0) * 0.5
 	if sz.x < 560.0:
 		x = (sz.x - w) * 0.5
 	var y := (_mobile_web_bottom(sz) - h) if _title_compact(sz) else (_safe_bottom(sz) - 92.0)
+	if _phone_landscape(sz):
+		y = _safe_bottom(sz) - h - 14.0
 	return Rect2(Vector2(maxf(24.0, x), y), Vector2(w, h))
 
 func tutorial_close_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(220.0, sz.x - 72.0)
-	var h := 48.0 if _title_compact(sz) else 52.0
+	var h := 42.0 if _phone_landscape(sz) else (48.0 if _title_compact(sz) else 52.0)
 	var try_r := tutorial_try_button_rect(sz)
 	var x := try_r.position.x + try_r.size.x + 16.0
 	if sz.x < 560.0:
@@ -402,6 +464,19 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "ATELIER PRO"
 	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
+		if _title_compact(sz) or _phone_landscape(sz):
+			var restore_r := restore_button_rect(sz)
+			var hard_r := option_choice_rect("hard", sz)
+			var panel := Rect2(Vector2(14.0, restore_r.position.y - 8.0), Vector2(sz.x - 28.0, hard_r.position.y + hard_r.size.y - restore_r.position.y + 16.0))
+			draw_rect(panel, Color(0.003, 0.006, 0.018, 0.86), true)
+			draw_rect(panel, Color(0.70, 0.74, 1.0, 0.72), false, 2.0)
+		var quality_labels := {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
+		for q in ["weak", "strong"]:
+			var qr := quality_choice_rect(q, sz)
+			var qidx: int = int({"weak": 0, "strong": 1}[q])
+			_draw_action_button(qr, quality_labels[q], Color(0.20, 0.95, 1.0))
+			if render_quality == qidx:
+				draw_rect(qr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		var labels := {"easy": "COOL", "normal": "NORMAL", "hard": "DUR"}
 		for k in ["easy", "normal", "hard"]:
 			var rr := option_choice_rect(k, sz)
@@ -409,7 +484,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(rr, labels[k], Color(0.72, 0.78, 1.0))
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
-		_draw_action_button(restore_button_rect(sz), "RESTORE ACHATS", Color(0.72, 1.0, 0.86))
+		_draw_action_button(restore_button_rect(sz), "RESTORE" if _title_compact(sz) else "RESTORE ACHATS", Color(0.72, 1.0, 0.86))
 
 func _draw_hud_buttons(sz: Vector2) -> void:
 	if editor_active:
@@ -477,12 +552,14 @@ func _draw_tutorial(sz: Vector2) -> void:
 	var cyan := Color(0.05, 0.94, 1.0)
 	var pink := Color(1.0, 0.16, 0.78)
 	var compact := _title_compact(sz)
-	_neon(sz, "TUTORIEL", _safe_top(sz) + clampf(sz.y * (0.070 if compact else 0.080), 44.0, 76.0), int(clampf(sz.x * (0.070 if compact else 0.075), 30.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
-	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0), int(clampf(sz.x * (0.021 if compact else 0.024), 12.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
-	var top := _safe_top(sz) + clampf(sz.y * (0.165 if compact else 0.190), 112.0, 166.0)
-	var bottom_limit := (tutorial_close_button_rect(sz).position.y - 14.0) if compact else tutorial_try_button_rect(sz).position.y - 22.0
-	var area_h := maxf(240.0, bottom_limit - top)
-	if sz.x >= 760.0:
+	var phone_land := _phone_landscape(sz)
+	var title_y := _safe_top(sz) + (42.0 if phone_land else clampf(sz.y * (0.070 if compact else 0.080), 44.0, 76.0))
+	_neon(sz, "TUTORIEL", title_y, int(clampf(sz.x * (0.054 if phone_land else (0.070 if compact else 0.075)), 26.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
+	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + (72.0 if phone_land else clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0)), int(clampf(sz.x * (0.018 if phone_land else (0.021 if compact else 0.024)), 11.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
+	var top := _safe_top(sz) + (96.0 if phone_land else clampf(sz.y * (0.165 if compact else 0.190), 112.0, 166.0))
+	var bottom_limit := (tutorial_close_button_rect(sz).position.y - 14.0) if compact else tutorial_try_button_rect(sz).position.y - (10.0 if phone_land else 22.0)
+	var area_h := maxf(150.0 if (compact or phone_land) else 240.0, bottom_limit - top)
+	if sz.x >= 760.0 and sz.y >= 520.0:
 		var gap := 14.0
 		var w := minf(380.0, (sz.x - 72.0 - gap * 2.0) / 3.0)
 		var x0 := (sz.x - (w * 3.0 + gap * 2.0)) * 0.5
@@ -491,19 +568,21 @@ func _draw_tutorial(sz: Vector2) -> void:
 		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
 		_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
 		_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
-		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "MAC TRACKPAD", "souris vise / clic avance", "scroll 2 doigts, pinch boost", Color(0.70, 0.76, 1.0), 2)
+		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S ou clic gauche avance", "D ou clic droit boost", Color(0.70, 0.76, 1.0), 2)
 	else:
 		var gap2 := 7.0 if compact else 9.0
 		var w2 := minf(420.0, sz.x - 36.0)
 		var x2 := (sz.x - w2) * 0.5
-		var h2 := minf(76.0 if not compact else 70.0, (area_h - gap2 * 4.0) / 5.0)
 		var labels := [
 			["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
 			["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
 			["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
 			["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
-			["MAC", "clic avance, souris vise", "scroll / pinch trackpad", Color(0.70, 0.76, 1.0), 2],
+			["PC/MAC", "S / clic gauche avance", "D / clic droit boost", Color(0.70, 0.76, 1.0), 2],
 		]
+		if phone_land:
+			labels = labels.slice(0, 4)
+		var h2 := minf(76.0 if not compact else 70.0, (area_h - gap2 * float(labels.size() - 1)) / float(labels.size()))
 		for i in range(labels.size()):
 			var item: Array = labels[i]
 			_draw_tutorial_card(Rect2(Vector2(x2, top + float(i) * (h2 + gap2)), Vector2(w2, h2)), String(item[0]), String(item[1]), String(item[2]), item[3], int(item[4]))

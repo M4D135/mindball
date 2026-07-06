@@ -15,6 +15,7 @@ const InputState := preload("res://core/input_state.gd")
 const DemoReplay := preload("res://core/demo_replay.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
+const RicocheyCommerce := preload("res://platform/commerce.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
 const Editor3D := preload("res://editor3d.gd")
@@ -27,7 +28,9 @@ const DRAW := C.DRAW_DISTANCE * 2.35   # RENDU très loin du gameplay → obstac
                                        # (objets lointains sombres/petits), plus de pop-in/clipping qui apparaît.
 const TRACKPAD_PULSE_S := 0.55
 const WIDE_MIN_HALF_W := 360
-const WIDE_MAX_HALF_W := 720
+const WIDE_MAX_HALF_W := 960
+const VIEWPORT_LAYOUT_EPS := 3.0
+const VIEWPORT_SETTLE_FRAMES := 4
 const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
 const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
 
@@ -95,10 +98,22 @@ var _personalPack: Dictionary = {}
 var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; infinite = procédural; personal = niveaux joueur
 var _editorSlot := "personal"
 var _optionsOpen := false
+var commerce: RicocheyCommerce
+var _usingDemoPack := false
+var _paywallOpen := false
+var _paywallKind := ""
+var _paywallMessage := ""
+var _tutorialOpen := false
+var _tutorialMode := false
 var _savedCampaignMode := ""      # restauration après la démo attract
 var _wasEditing := false
 var _demoReplay := DemoReplay.new()
 var _demoStepped := false
+var _uargs: Array = []
+var _layoutVp := Vector2.ZERO
+var _layoutProbeVp := Vector2.ZERO
+var _layoutStableFrames := 0
+var _layoutDirty := false
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
@@ -131,30 +146,37 @@ var _prevPowerKind := ""     # suivi du power-up pour la couleur du cadre
 var _powerColorT := -10.0    # instant du dernier power-up ramassé (flash couleur du cadre)
 
 
-func _configure_window_and_world(args: Array) -> void:
+func _configure_window_and_world(args: Array) -> bool:
+	var old_hw := C.HALF_W
+	var old_hh := C.HALF_H
 	var os_name := OS.get_name()
-	if os_name == "macOS" and not Engine.is_editor_hint() and not ("--windowed" in args) and not ("--shot" in args):
+	if os_name in ["macOS", "iOS", "Android"] and not Engine.is_editor_hint() and not ("--windowed" in args) and not ("--shot" in args):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	var vp := get_viewport().get_visible_rect().size
 	if os_name == "macOS" and DisplayServer.get_screen_count() > 0 and not ("--shot" in args):
-		var screen := DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
-		if screen.y > 0:
-			vp = Vector2(screen)
+		var mac_screen := DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+		if mac_screen.y > 0:
+			vp = Vector2(mac_screen)
 	var aspect := 16.0 / 9.0
 	if vp.y > 0.0:
 		aspect = maxf(0.45, vp.x / vp.y)
-	var force_wide := os_name in ["macOS", "iOS", "Android"] or "--wide" in args
-	if force_wide:
-		C.HALF_H = C.HALF_H_PORTRAIT
-		C.HALF_W = clampi(int(round(float(C.HALF_H) * maxf(aspect, 4.0 / 3.0))), WIDE_MIN_HALF_W, WIDE_MAX_HALF_W)
+	var wide_layout := aspect >= 1.20 or "--wide" in args
+	if "--portrait" in args:
+		wide_layout = false
+	if wide_layout:
+		C.set_world_mode(false, aspect)
+		C.HALF_W = clampi(C.HALF_W, WIDE_MIN_HALF_W, WIDE_MAX_HALF_W)
 	else:
 		C.set_world_mode(true, 1.6)
-		C.HALF_W = clampi(int(round(float(C.HALF_H) * aspect)), 200, 360)
 	C.PADDLE_W_SCALE = float(C.HALF_W) / 360.0   # compat rendu/anciens helpers ; la collision lit Game.world.
+	_layoutVp = vp
+	return old_hw != C.HALF_W or old_hh != C.HALF_H
 
 func _ready() -> void:
-	var _uargs := OS.get_cmdline_user_args()
+	_uargs = OS.get_cmdline_user_args()
 	_configure_window_and_world(_uargs)
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_queue_viewport_layout_refresh):
+		get_viewport().size_changed.connect(_queue_viewport_layout_refresh)
 	game = Game.new()
 	game.set_world_size(float(C.HALF_W), float(C.HALF_H))   # physique alignée sur le tunnel réellement affiché
 	game.set_seed("RICOCHEY")
@@ -162,6 +184,8 @@ func _ready() -> void:
 	game.enableEnemyPaddle = true
 	game.status = "title"
 	inp = InputState.new()
+	commerce = RicocheyCommerce.new()
+	commerce.setup(_uargs)
 	_build_environment()
 	_build_camera()
 	_build_dynamic()
@@ -202,15 +226,19 @@ func _ready() -> void:
 	for a in _uargs:
 		if a.begins_with("--shotz="):
 			_startZ = a.substr(8).to_float()   # placement DIRECT en z (pour capturer un mur précis)
-	var forceTitleShot := "--title" in _uargs or "--title-screen" in _uargs
-	if ("--demo" in _uargs or "--shot" in _uargs) and not forceTitleShot:   # attract/capture
-		game.start_game(1, _startZ)
-		demo = true
-	elif forceTitleShot:
-		game.status = "title"
-		demo = false
-	if "--shot" in _uargs:
-		_shot_capture()
+		var forceTitleShot := "--title" in _uargs or "--title-screen" in _uargs
+		if ("--demo" in _uargs or "--shot" in _uargs) and not forceTitleShot:   # attract/capture
+			game.start_game(1, _startZ)
+			demo = true
+		elif forceTitleShot:
+			game.status = "title"
+			demo = false
+		if "--tutorial" in _uargs or "--tutorial-screen" in _uargs:
+			game.status = "title"
+			demo = false
+			_tutorialOpen = true
+		if "--shot" in _uargs:
+			_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
 		if "--proc" in _uargs:      # campagne PROCÉDURALE (comme l'attract) au lieu du pack éditeur
 			game.clear_editor_pack()
@@ -313,8 +341,50 @@ func _record_loop() -> void:
 				saved += 1
 				if saved % 60 == 0:
 					print("REC %d frames" % saved)
-	print("REC DONE %d" % saved)
-	get_tree().quit()
+		print("REC DONE %d" % saved)
+		get_tree().quit()
+
+func _queue_viewport_layout_refresh() -> void:
+	_layoutDirty = true
+	_layoutProbeVp = Vector2.ZERO
+	_layoutStableFrames = 0
+
+func _vp_close(a: Vector2, b: Vector2, eps := VIEWPORT_LAYOUT_EPS) -> bool:
+	return absf(a.x - b.x) < eps and absf(a.y - b.y) < eps
+
+func _refresh_viewport_layout() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return
+	if _layoutVp != Vector2.ZERO and _vp_close(vp, _layoutVp) and not _layoutDirty:
+		return
+	if _layoutProbeVp == Vector2.ZERO or not _vp_close(vp, _layoutProbeVp, 1.0):
+		_layoutProbeVp = vp
+		_layoutStableFrames = 0
+		return
+	_layoutStableFrames += 1
+	if _layoutStableFrames < VIEWPORT_SETTLE_FRAMES:
+		return
+	var old_vp := _layoutVp
+	var world_changed := _configure_window_and_world(_uargs)
+	var viewport_changed := old_vp == Vector2.ZERO or not _vp_close(vp, old_vp)
+	_layoutDirty = false
+	_layoutProbeVp = Vector2.ZERO
+	_layoutStableFrames = 0
+	if game != null:
+		if world_changed:
+			game.set_world_size(float(C.HALF_W), float(C.HALF_H))
+			game.rebuild_field()
+		elif viewport_changed:
+			game.set_world_size(float(C.HALF_W), float(C.HALF_H))
+	if _corridor != null:
+		_build_corridor()
+	if cam != null:
+		cam.keep_aspect = Camera3D.KEEP_HEIGHT
+		cam.far = _camZ + (C.FOCAL + DRAW) * S * 1.5
+	if _refProbe != null:
+		_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
+		_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE
 
 # --------------------------------------------------------------- SETUP
 func _build_environment() -> void:
@@ -378,11 +448,13 @@ func _corridor_shader() -> Shader:
 	return sh
 
 func _build_corridor() -> void:
-	_corridor_mat = ShaderMaterial.new()
-	_corridor_mat.shader = _corridor_shader()
-	_corridor = MeshInstance3D.new()
-	_corridor.material_override = _corridor_mat
-	add_child(_corridor)
+	if _corridor_mat == null:
+		_corridor_mat = ShaderMaterial.new()
+		_corridor_mat.shader = _corridor_shader()
+	if _corridor == null:
+		_corridor = MeshInstance3D.new()
+		_corridor.material_override = _corridor_mat
+		add_child(_corridor)
 	var hw := C.HALF_W * S
 	var hh := C.HALF_H * S
 	var depth := DRAW * S
@@ -643,31 +715,101 @@ func _pack_for_mode(mode: String) -> Dictionary:
 func _set_campaign_mode(mode: String) -> void:
 	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal"] else "generated"
 	_optionsOpen = false
+	_tutorialOpen = false
+	_usingDemoPack = false
 	if _campaignMode == "official" or _campaignMode == "personal":
 		var pack := _sync_editor_slot(_campaignMode)
+		if commerce != null and commerce.uses_demo_pack(_campaignMode):
+			pack = commerce.demo_pack(pack, "Ricochey Official Demo")
+			_usingDemoPack = true
 		game.set_editor_pack(pack)
 		game.endless = false
 	elif _campaignMode == "infinite":
 		game.clear_editor_pack()
 		game.endless = true
 	else:
-		game.set_editor_pack(_generatedPack)
+		var gpack: Dictionary = _generatedPack
+		if commerce != null and commerce.uses_demo_pack(_campaignMode):
+			gpack = commerce.demo_pack(_generatedPack, "Ricochey IA Demo")
+			_usingDemoPack = true
+		game.set_editor_pack(gpack)
 		game.endless = false
 	game.editor_rebuild()
 	_titleSinceMs = Time.get_ticks_msec()
 
 func _start_campaign_mode(mode: String) -> void:
+	if not _mode_is_startable(mode):
+		_open_paywall_for_mode(mode)
+		return
+	_tutorialOpen = false
+	_tutorialMode = false
 	demo = false
 	_attract = false
 	_pendingTap = false
+	_paywallOpen = false
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
 	game.start_game(1, 0.0)
+
+func _start_tutorial_run() -> void:
+	_tutorialOpen = false
+	_tutorialMode = true
+	demo = false
+	_attract = false
+	_pendingTap = false
+	_paywallOpen = false
+	game.infiniteLives = false
+	_set_campaign_mode("generated")
+	game.start_game(1, 0.0)
+
+func _mode_is_startable(mode: String) -> bool:
+	if commerce == null:
+		return true
+	return commerce.mode_is_startable(mode)
+
+func _open_paywall_for_mode(mode: String) -> void:
+	if commerce == null:
+		return
+	var entitlement := commerce.required_entitlement_for_mode(mode)
+	_open_paywall(entitlement, "")
+
+func _open_paywall(entitlement: String, message: String = "") -> void:
+	_paywallKind = entitlement
+	_paywallMessage = message
+	_paywallOpen = entitlement != ""
+	_optionsOpen = false
+	_pendingTap = false
+
+func _paywall_product() -> String:
+	if commerce == null:
+		return ""
+	return commerce.product_for_entitlement(_paywallKind)
+
+func _buy_paywall_product() -> void:
+	if commerce == null:
+		return
+	var product := _paywall_product()
+	if product == "":
+		return
+	if commerce.purchase_product(product):
+		_paywallMessage = commerce.last_message
+		_paywallOpen = false
+		_set_campaign_mode(_campaignMode)
+	else:
+		_paywallMessage = commerce.last_message
+
+func _restore_store_purchases() -> void:
+	if commerce == null:
+		return
+	commerce.restore_purchases()
+	_paywallMessage = commerce.last_message
+	_set_campaign_mode(_campaignMode)
 
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
 	_demoStepped = false
 	_decorFrameCache.clear()   # cache décor valable UNE frame (reste correct si un thème est édité en live)
+	_refresh_viewport_layout()
 	_gather_input(dt)
 	# TEST DEPUIS L'ÉDITEUR : dès que le run se termine (fin de partie ou section franchie),
 	# retour AUTO à l'éditeur, contexte restauré à l'identique (caméra/outil/sélection).
@@ -702,6 +844,12 @@ func _process(dt: float) -> void:
 		audio.play_event(ev)
 		_react_event(ev)                       # particules + shake + squash selon l'event
 	if game.status != _prevStatus:
+		if not demo and game.status == "gameover" and commerce != null:
+			commerce.note_gameover()
+		if game.status == "title":
+			_tutorialMode = false
+		if not demo and game.status == "win" and _usingDemoPack:
+			_open_paywall(RicocheyCommerce.ENTITLEMENT_FULL_GAME, "DEMO TERMINEE")
 		audio.set_music_mode(game.status)  # musique titre uniquement
 		_prevStatus = game.status
 	if _env != null:
@@ -734,6 +882,16 @@ func _process(dt: float) -> void:
 	_hud.personal_count = _pack_level_count(_personalPack)
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty
+	if commerce != null:
+		_hud.full_game_unlocked = commerce.has_full_game()
+		_hud.editor_unlocked = commerce.has_level_editor()
+		_hud.free_stage_count = RicocheyCommerce.FREE_STAGE_COUNT
+		_hud.store_message = commerce.last_message
+		_hud.paywall_open = _paywallOpen
+		_hud.paywall_kind = _paywallKind
+		_hud.paywall_message = _paywallMessage
+		_hud.tutorial_open = _tutorialOpen
+		_hud.tutorial_mode = _tutorialMode
 	# FPS visible en ÉDITEUR, en DÉMO et EN JEU (demande David) — jamais sur l'écran titre (build affiché là)
 	_hud.show_fps = _fpsFlag or _hud.editor_active or demo or String(game.status) in ["ready", "playing", "paused"]
 	# FOND : NEUTRE et FIXE, partout (David : « pas de changement du tout »). La couleur appartient aux
@@ -2458,27 +2616,59 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 	else:
 		return false
 	var sz := get_viewport().get_visible_rect().size
+	if _paywallOpen:
+		if _hud_button_rect("pay_buy", sz).has_point(pos):
+			_buy_paywall_product()
+		elif _hud_button_rect("pay_restore", sz).has_point(pos):
+			_restore_store_purchases()
+		elif _hud_button_rect("pay_close", sz).has_point(pos):
+			_paywallOpen = false
+			_paywallMessage = ""
+		get_viewport().set_input_as_handled()
+		return true
 	if String(game.status) in ["title", "intro"]:
+		if _tutorialOpen:
+			if _hud_button_rect("tutorial_try", sz).has_point(pos):
+				_start_tutorial_run()
+			elif _hud_button_rect("tutorial_close", sz).has_point(pos):
+				_tutorialOpen = false
+			get_viewport().set_input_as_handled()
+			return true
 		if _optionsOpen:
 			for opt in ["easy", "normal", "hard"]:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
 					get_viewport().set_input_as_handled()
 					return true
+			if _hud_button_rect("restore", sz).has_point(pos):
+				_restore_store_purchases()
+				get_viewport().set_input_as_handled()
+				return true
+		if _hud_button_rect("tutorial", sz).has_point(pos):
+			_tutorialOpen = true
+			_optionsOpen = false
+			_paywallOpen = false
+			_titleSinceMs = Time.get_ticks_msec()
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("play", sz).has_point(pos):
+			_start_campaign_mode(_campaignMode)
+			get_viewport().set_input_as_handled()
+			return true
 		if _hud_button_rect("official", sz).has_point(pos):
-			_start_campaign_mode("official")
+			_set_campaign_mode("official")
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("generated", sz).has_point(pos):
-			_start_campaign_mode("generated")
+			_set_campaign_mode("generated")
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("infinite", sz).has_point(pos):
-			_start_campaign_mode("infinite")
+			_set_campaign_mode("infinite")
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("personal", sz).has_point(pos):
-			_start_campaign_mode("personal")
+			_set_campaign_mode("personal")
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("options", sz).has_point(pos):
@@ -2486,6 +2676,10 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			get_viewport().set_input_as_handled()
 			return true
 	if _hud_button_rect("editor", sz).has_point(pos):
+		if commerce != null and not commerce.has_level_editor():
+			_open_paywall(RicocheyCommerce.ENTITLEMENT_LEVEL_EDITOR)
+			get_viewport().set_input_as_handled()
+			return true
 		if _editor != null:
 			if _editor.test_mode and not _editor.active:
 				_editor.resume_from_test(false)   # retour manuel pendant un test → contexte restauré
@@ -2502,29 +2696,85 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 	return false
 
 func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
+	if _hud != null:
+		match which:
+			"official", "generated", "infinite", "personal":
+				return _hud.title_mode_button_rect(which, sz)
+			"play":
+				return _hud.title_play_button_rect(sz)
+			"tutorial":
+				return _hud.title_tutorial_button_rect(sz)
+			"tutorial_try":
+				return _hud.tutorial_try_button_rect(sz)
+			"tutorial_close":
+				return _hud.tutorial_close_button_rect(sz)
+			"pay_buy":
+				return _hud.paywall_buy_rect(sz)
+			"pay_restore":
+				return _hud.paywall_restore_rect(sz)
+			"pay_close":
+				return _hud.paywall_close_rect(sz)
+			"restore":
+				return _hud.restore_button_rect(sz)
+			"easy", "normal", "hard":
+				return _hud.option_choice_rect(which, sz)
+			"options":
+				if String(game.status) in ["title", "intro"]:
+					return _hud.title_options_button_rect(sz)
+			"editor":
+				if String(game.status) in ["title", "intro"]:
+					return _hud.title_editor_button_rect(sz)
 	var safe := DisplayServer.get_display_safe_area()
 	var safe_bottom := minf(sz.y, float(safe.position.y + safe.size.y))
 	if safe.size.y <= 0 or safe_bottom <= 0.0:
 		safe_bottom = sz.y
+	var safe_top := maxf(14.0, float(safe.position.y) + 12.0)
 	if which in ["official", "generated", "infinite", "personal"]:
-		var gap := 9.0
-		var h := 48.0
-		var w := minf(380.0, sz.x - 44.0)
-		var x0 := maxf(16.0, (sz.x - w) * 0.5)
-		var y0 := safe_bottom - 291.0
-		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
-		return Rect2(Vector2(x0, y0 + float(idx) * (h + gap)), Vector2(w, h))
+		if sz.x >= 720.0 and sz.y >= 430.0:
+			var gap := clampf(sz.x * 0.018, 16.0, 24.0)
+			var h := clampf(sz.y * 0.088, 64.0, 78.0)
+			var margin := clampf(sz.x * 0.070, 46.0, 110.0)
+			var w := minf(540.0, (sz.x - margin * 2.0 - gap) * 0.5)
+			var total_w := w * 2.0 + gap
+			var x0 := (sz.x - total_w) * 0.5
+			var y0 := safe_bottom - (h * 2.0 + gap + 30.0)
+			var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
+			return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
+		var gap3 := 8.0
+		var h3 := 46.0
+		var w3 := minf(380.0, sz.x - 44.0)
+		var x3 := maxf(16.0, (sz.x - w3) * 0.5)
+		var idx3: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
+		return Rect2(Vector2(x3, safe_bottom - 270.0 + float(idx3) * (h3 + gap3)), Vector2(w3, h3))
 	if which in ["easy", "normal", "hard"]:
 		var gap2 := 8.0
 		var w2 := minf(118.0, (sz.x - 56.0) / 3.0)
 		var x2 := maxf(16.0, (sz.x - (w2 * 3.0 + gap2 * 2.0)) * 0.5)
 		var idx2: int = int({"easy": 0, "normal": 1, "hard": 2}[which])
 		return Rect2(Vector2(x2 + float(idx2) * (w2 + gap2), safe_bottom - 357.0), Vector2(w2, 42.0))
+	if which == "restore":
+		var wr := minf(260.0, sz.x - 56.0)
+		return Rect2(Vector2(maxf(16.0, (sz.x - wr) * 0.5), safe_bottom - 407.0), Vector2(wr, 42.0))
+	if which == "pay_buy":
+		var wb := minf(420.0, sz.x - 72.0)
+		return Rect2(Vector2(maxf(24.0, (sz.x - wb) * 0.5), sz.y * 0.62), Vector2(wb, 50.0))
+	if which == "pay_restore":
+		var wp := minf(200.0, (sz.x - 88.0) * 0.5)
+		var xp := maxf(24.0, (sz.x - (wp * 2.0 + 16.0)) * 0.5)
+		return Rect2(Vector2(xp, sz.y * 0.72), Vector2(wp, 46.0))
+	if which == "pay_close":
+		var wc := minf(200.0, (sz.x - 88.0) * 0.5)
+		var xc := maxf(24.0, (sz.x - (wc * 2.0 + 16.0)) * 0.5)
+		return Rect2(Vector2(xc + wc + 16.0, sz.y * 0.72), Vector2(wc, 46.0))
 	var y := safe_bottom - 68.0
 	if which == "quit":
 		return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
 	if which == "options":
+		if String(game.status) in ["title", "intro"]:
+			return Rect2(Vector2(maxf(176.0, sz.x - 162.0), safe_top), Vector2(144.0, 46.0))
 		return Rect2(Vector2(maxf(170.0, sz.x - 154.0), y), Vector2(138.0, 52.0))
+	if which == "editor" and String(game.status) in ["title", "intro"]:
+		return Rect2(Vector2(18.0, safe_top), Vector2(144.0, 46.0))
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
 
 func _restart_demo_replay() -> void:
@@ -2558,6 +2808,29 @@ func _drive_demo_input(dt: float) -> void:
 func _gather_input(dt: float) -> void:
 	if _just(KEY_F1) and _editor != null:
 		_editor.toggle()
+	if _paywallOpen:
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		return
+	if _tutorialOpen and String(game.status) in ["title", "intro"]:
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		_titleSinceMs = Time.get_ticks_msec()
+		if _just(KEY_ESCAPE):
+			_tutorialOpen = false
+		elif _just(KEY_ENTER) or _just(KEY_SPACE):
+			_start_tutorial_run()
+		return
 	if _editorQuitRequested:
 		inp.quit = true
 		_editorQuitRequested = false

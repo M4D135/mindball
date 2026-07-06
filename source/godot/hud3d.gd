@@ -11,10 +11,19 @@ var generated_count := 50
 var personal_count := 0
 var options_open := false
 var difficulty := 1
+var full_game_unlocked := false
+var editor_unlocked := false
+var free_stage_count := 5
+var paywall_open := false
+var paywall_kind := ""
+var paywall_message := ""
+var store_message := ""
+var tutorial_open := false
+var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 92"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 103"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -127,96 +136,219 @@ func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_r
 	var sub := "TAP POUR REJOUER" if not is_pause else "TAP POUR REPRENDRE"
 	_ctext(sz, sub, sz.y * 0.66, int(sz.x * 0.058), Color(1, 1, 1, pulse))
 
-## ÉCRAN TITRE : la SCÈNE 3D live (grosse bille chrome dans le couloir, vue à l'épaule) sert de fond.
-## Logo propre, respiration centrale, mode lisible en bas. La scène 3D reste le vrai fond.
+## ÉCRAN TITRE : synthwave 80s par-dessus la scène 3D live, avec menus larges et lisibles.
 func _draw_title(sz: Vector2) -> void:
 	var t: float = game.time
-	var cyan := Color(0.05, 0.92, 1.0)
-	var magenta := Color(1.0, 0.12, 0.78)
-	var violet := Color(0.56, 0.28, 1.0)
-	var glow := Color(0.20, 1.65, 2.45)
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.005, 0.006, 0.026, 0.28), true)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.34)), Color(0.0, 0.0, 0.025, 0.70), true)
-	draw_rect(Rect2(Vector2(0, sz.y * 0.78), Vector2(sz.x, sz.y * 0.22)), Color(0.0, 0.0, 0.020, 0.74), true)
-	for i in range(7):
-		var yy := sz.y * (0.62 + float(i) * 0.045)
-		var a := 0.19 - float(i) * 0.018
-		draw_line(Vector2(sz.x * 0.10, yy), Vector2(sz.x * 0.90, yy), Color(cyan.r, cyan.g, cyan.b, a), 1.0)
-	for side in [-1.0, 1.0]:
-		var side_f := float(side)
-		var x0: float = sz.x * (0.5 + side_f * 0.06)
-		var x1: float = sz.x * (0.5 + side_f * 0.43)
-		draw_line(Vector2(x0, sz.y * 0.63), Vector2(x1, sz.y * 0.95), Color(magenta.r, magenta.g, magenta.b, 0.18), 2.0)
-	draw_line(Vector2(sz.x * 0.10, sz.y * 0.088), Vector2(sz.x * 0.90, sz.y * 0.088), Color(cyan.r, cyan.g, cyan.b, 0.40), 2.0)
-	draw_line(Vector2(sz.x * 0.22, sz.y * 0.225), Vector2(sz.x * 0.78, sz.y * 0.225), Color(magenta.r, magenta.g, magenta.b, 0.34), 2.0)
-	var logo_h := int(clampf(sz.x * 0.145, 54.0, sz.y * 0.090))
-	for dx in [-3.0, 3.0]:
-		draw_string(_fontB, Vector2(dx, sz.y * 0.165), "RICOCHEY", HORIZONTAL_ALIGNMENT_CENTER, sz.x, logo_h, Color(magenta.r, magenta.g, magenta.b, 0.34))
-	_neon(sz, "RICOCHEY", sz.y * 0.165, logo_h, Color(0.96, 0.99, 1.0), glow)
-	draw_line(Vector2(sz.x * 0.30, sz.y * 0.188), Vector2(sz.x * 0.70, sz.y * 0.188), Color(violet.r, violet.g, violet.b, 0.28), 1.0)
-	var pulse := 0.62 + 0.38 * sin(t * 3.0)
-	var cta_h := int(clampf(sz.x * 0.052, 22.0, sz.y * 0.038))
-	_ctext(sz, "TOUCHE POUR JOUER", sz.y * 0.275, cta_h, Color(1, 1, 1, pulse))
+	var cyan := Color(0.05, 0.94, 1.0)
+	var magenta := Color(1.0, 0.10, 0.76)
+	var violet := Color(0.58, 0.25, 1.0)
+	var gold := Color(1.0, 0.78, 0.22)
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.002, 0.003, 0.018, 0.42), true)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.26)), Color(0.0, 0.0, 0.018, 0.76), true)
+	draw_rect(Rect2(Vector2(0, sz.y * 0.80), Vector2(sz.x, sz.y * 0.20)), Color(0.0, 0.0, 0.014, 0.82), true)
+	if _titleArt != null:
+		var art_h := sz.y * 1.08
+		var art_w := art_h * 1080.0 / 1920.0
+		var art_r := Rect2(Vector2((sz.x - art_w) * 0.5, sz.y * 0.08), Vector2(art_w, art_h))
+		draw_texture_rect(_titleArt, art_r, false, Color(1, 1, 1, 0.16))
+	var horizon := sz.y * 0.49
+	for i in range(9):
+		var k := float(i) / 8.0
+		var yy := lerpf(horizon, sz.y * 0.985, k * k)
+		var col := cyan.lerp(magenta, k)
+		draw_line(Vector2(sz.x * (0.06 + k * 0.06), yy), Vector2(sz.x * (0.94 - k * 0.06), yy), Color(col.r, col.g, col.b, 0.22 - k * 0.10), 1.0 + k * 2.0)
+	for side in [-1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0]:
+		var x0 := sz.x * 0.5
+		var x1 := sz.x * (0.5 + float(side) * 0.49)
+		var col2 := cyan if side <= 0.0 else magenta
+		draw_line(Vector2(x0, horizon), Vector2(x1, sz.y * 0.995), Color(col2.r, col2.g, col2.b, 0.18), 1.4)
+	for i in range(6):
+		var yscan := fmod(t * 48.0 + float(i) * 72.0, sz.y)
+		draw_line(Vector2(0, yscan), Vector2(sz.x, yscan), Color(0.7, 0.95, 1.0, 0.028), 1.0)
+	draw_line(Vector2(sz.x * 0.08, sz.y * 0.095), Vector2(sz.x * 0.92, sz.y * 0.095), Color(cyan.r, cyan.g, cyan.b, 0.34), 2.0)
+	draw_line(Vector2(sz.x * 0.20, sz.y * 0.225), Vector2(sz.x * 0.80, sz.y * 0.225), Color(magenta.r, magenta.g, magenta.b, 0.32), 2.0)
+	var logo_h := int(clampf(minf(sz.x * 0.130, sz.y * 0.150), 54.0, 122.0))
+	var logo_y := sz.y * 0.165
+	draw_string(_fontB, Vector2(-5.0, logo_y + 2.0), "RICOCHEY", HORIZONTAL_ALIGNMENT_CENTER, sz.x, logo_h, Color(cyan.r, cyan.g, cyan.b, 0.30))
+	draw_string(_fontB, Vector2(5.0, logo_y - 2.0), "RICOCHEY", HORIZONTAL_ALIGNMENT_CENTER, sz.x, logo_h, Color(magenta.r, magenta.g, magenta.b, 0.34))
+	_neon(sz, "RICOCHEY", logo_y, logo_h, Color(0.98, 1.0, 1.0), Color(0.22, 1.55, 2.25))
+	var bar_y := logo_y + float(logo_h) * 0.28
+	draw_line(Vector2(sz.x * 0.28, bar_y), Vector2(sz.x * 0.72, bar_y), Color(violet.r, violet.g, violet.b, 0.38), 2.0)
+	draw_line(Vector2(sz.x * 0.36, bar_y + 8.0), Vector2(sz.x * 0.64, bar_y + 8.0), Color(gold.r, gold.g, gold.b, 0.30), 1.0)
 	_draw_title_mode_buttons(sz)
-	_ctext(sz, VERSION, sz.y * 0.965, int(clampf(sz.x * 0.030, 12.0, sz.y * 0.024)), Color(0.62, 0.72, 0.88, 0.65))   # version en bas
+	_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
 	if demo:
-		_ctext(sz, "DÉMO", sz.y * 0.055, int(clampf(sz.x * 0.036, 14.0, sz.y * 0.028)), Color(1, 1, 0.3))
+		_ctext(sz, "DÉMO", sz.y * 0.060, int(clampf(sz.x * 0.034, 14.0, 22.0)), Color(1, 1, 0.3))
 
 func _safe_bottom(sz: Vector2) -> float:
 	var safe := DisplayServer.get_display_safe_area()
 	var b := minf(sz.y, float(safe.position.y + safe.size.y))
 	return sz.y if safe.size.y <= 0 or b <= 0.0 else b
 
+func _safe_top(_sz: Vector2) -> float:
+	var safe := DisplayServer.get_display_safe_area()
+	return maxf(14.0, float(safe.position.y) + 12.0)
+
+func _title_grid(sz: Vector2) -> bool:
+	return sz.x >= 720.0 and sz.y >= 430.0
+
 func editor_button_rect(sz: Vector2) -> Rect2:
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
+
+func title_editor_button_rect(sz: Vector2) -> Rect2:
+	var row := _title_secondary_row(sz)
+	return Rect2(Vector2(row.x + row.z + row.w, row.y), Vector2(row.z, row.w))
 
 func quit_button_rect(sz: Vector2) -> Rect2:
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
 
 func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
-	var gap := 9.0
-	var h := 48.0
-	var w := minf(380.0, sz.x - 44.0)
-	var x := maxf(16.0, (sz.x - w) * 0.5)
-	var idx := {"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0)
-	return Rect2(Vector2(x, _safe_bottom(sz) - 291.0 + float(idx) * (h + gap)), Vector2(w, h))
+	if _title_grid(sz):
+		var gap := clampf(sz.x * 0.016, 14.0, 22.0)
+		var h := clampf(sz.y * 0.112, 74.0, 92.0)
+		var margin := clampf(sz.x * 0.075, 44.0, 118.0)
+		var w := minf(520.0, (sz.x - margin * 2.0 - gap) * 0.5)
+		var total_w := w * 2.0 + gap
+		var x0 := (sz.x - total_w) * 0.5
+		var play := title_play_button_rect(sz)
+		var y0 := play.position.y - (h * 2.0 + gap + clampf(sz.y * 0.024, 14.0, 22.0))
+		y0 = maxf(sz.y * 0.335, y0)
+		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+		return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
+	var gap2 := 9.0
+	var h2 := 52.0
+	var w2 := minf(380.0, sz.x - 44.0)
+	var x := maxf(16.0, (sz.x - w2) * 0.5)
+	var idx2: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 
 func options_button_rect(sz: Vector2) -> Rect2:
 	return Rect2(Vector2(maxf(170.0, sz.x - 154.0), _safe_bottom(sz) - 68.0), Vector2(138.0, 52.0))
+
+func title_options_button_rect(sz: Vector2) -> Rect2:
+	var row := _title_secondary_row(sz)
+	return Rect2(Vector2(row.x + (row.z + row.w) * 2.0, row.y), Vector2(row.z, row.w))
+
+func title_tutorial_button_rect(sz: Vector2) -> Rect2:
+	var row := _title_secondary_row(sz)
+	return Rect2(Vector2(row.x, row.y), Vector2(row.z, row.w))
+
+func title_play_button_rect(sz: Vector2) -> Rect2:
+	var safe_bottom := _safe_bottom(sz)
+	var w := clampf(sz.x * 0.34, 260.0, 430.0)
+	var h := clampf(sz.y * 0.074, 54.0, 66.0)
+	var y := safe_bottom - h - clampf(sz.y * 0.118, 78.0, 108.0)
+	return Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+
+func _title_secondary_row(sz: Vector2) -> Vector4:
+	var safe_bottom := _safe_bottom(sz)
+	var gap := 10.0
+	var h := clampf(sz.y * 0.054, 40.0, 48.0)
+	var total := minf(620.0, sz.x - 36.0)
+	var w := (total - gap * 2.0) / 3.0
+	var x := (sz.x - total) * 0.5
+	var y := safe_bottom - h - clampf(sz.y * 0.032, 18.0, 30.0)
+	return Vector4(x, y, w, h)
 
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
 	var gap := 8.0
 	var w := minf(118.0, (sz.x - 56.0) / 3.0)
 	var x := maxf(16.0, (sz.x - (w * 3.0 + gap * 2.0)) * 0.5)
-	var idx := {"easy": 0, "normal": 1, "hard": 2}.get(which, 1)
+	var idx: int = int({"easy": 0, "normal": 1, "hard": 2}.get(which, 1))
 	return Rect2(Vector2(x + float(idx) * (w + gap), _safe_bottom(sz) - 357.0), Vector2(w, 42.0))
 
+func restore_button_rect(sz: Vector2) -> Rect2:
+	var w := minf(260.0, sz.x - 56.0)
+	return Rect2(Vector2(maxf(16.0, (sz.x - w) * 0.5), _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
+
+func tutorial_try_button_rect(sz: Vector2) -> Rect2:
+	var w := minf(340.0, sz.x - 72.0)
+	var h := 52.0
+	var x := (sz.x - w * 2.0 - 16.0) * 0.5
+	if sz.x < 560.0:
+		x = (sz.x - w) * 0.5
+	return Rect2(Vector2(maxf(24.0, x), _safe_bottom(sz) - 92.0), Vector2(w, h))
+
+func tutorial_close_button_rect(sz: Vector2) -> Rect2:
+	var w := minf(220.0, sz.x - 72.0)
+	var h := 52.0
+	var try_r := tutorial_try_button_rect(sz)
+	var x := try_r.position.x + try_r.size.x + 16.0
+	if sz.x < 560.0:
+		x = (sz.x - w) * 0.5
+		return Rect2(Vector2(x, try_r.position.y - h - 12.0), Vector2(w, h))
+	return Rect2(Vector2(x, try_r.position.y), Vector2(w, h))
+
+func paywall_buy_rect(sz: Vector2) -> Rect2:
+	var w := minf(420.0, sz.x - 72.0)
+	var x := maxf(24.0, (sz.x - w) * 0.5)
+	return Rect2(Vector2(x, sz.y * 0.62), Vector2(w, 50.0))
+
+func paywall_restore_rect(sz: Vector2) -> Rect2:
+	var w := minf(200.0, (sz.x - 88.0) * 0.5)
+	var x := maxf(24.0, (sz.x - (w * 2.0 + 16.0)) * 0.5)
+	return Rect2(Vector2(x, sz.y * 0.72), Vector2(w, 46.0))
+
+func paywall_close_rect(sz: Vector2) -> Rect2:
+	var w := minf(200.0, (sz.x - 88.0) * 0.5)
+	var x := maxf(24.0, (sz.x - (w * 2.0 + 16.0)) * 0.5)
+	return Rect2(Vector2(x + w + 16.0, sz.y * 0.72), Vector2(w, 46.0))
+
 func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
-	draw_rect(r, Color(0.015, 0.025, 0.040, 0.86), true)
-	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.82), false, 2.0)
-	draw_line(r.position + Vector2(8.0, 5.0), r.position + Vector2(r.size.x - 8.0, 5.0), Color(accent.r, accent.g, accent.b, 0.30), 1.0)
+	draw_rect(r.grow(4.0), Color(accent.r, accent.g, accent.b, 0.045), true)
+	draw_rect(r, Color(0.010, 0.017, 0.032, 0.90), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.84), false, 2.0)
+	draw_line(r.position + Vector2(8.0, 5.0), r.position + Vector2(r.size.x - 8.0, 5.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
+	draw_line(r.position + Vector2(8.0, r.size.y - 5.0), r.position + Vector2(r.size.x - 8.0, r.size.y - 5.0), Color(accent.r, accent.g, accent.b, 0.18), 1.0)
 	var h := int(maxf(18.0, r.size.y * 0.42))
 	draw_string(_fontB, Vector2(r.position.x, r.position.y + r.size.y * 0.64), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, h, Color(0.94, 0.98, 1.0))
+
+func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, locked := false, selected := false) -> void:
+	draw_rect(r.grow(9.0), Color(accent.r, accent.g, accent.b, 0.09 if selected else 0.045), true)
+	draw_rect(r, Color(0.008, 0.014, 0.030, 0.94), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 1.0 if selected else 0.72), false, 2.0 if not selected else 3.0)
+	if selected:
+		draw_rect(r.grow(3.0), Color(1.0, 1.0, 1.0, 0.68), false, 2.0)
+	draw_line(r.position + Vector2(10.0, 7.0), r.position + Vector2(r.size.x - 10.0, 7.0), Color(1, 1, 1, 0.22), 1.0)
+	draw_line(r.position + Vector2(10.0, r.size.y - 8.0), r.position + Vector2(r.size.x - 10.0, r.size.y - 8.0), Color(accent.r, accent.g, accent.b, 0.26), 1.0)
+	var title_h := int(clampf(r.size.y * 0.36, 20.0, 30.0))
+	var sub_h := int(clampf(r.size.y * 0.21, 12.0, 17.0))
+	var core := Color(0.98, 1.0, 1.0) if not locked else Color(0.86, 0.90, 0.98)
+	draw_string(_fontB, Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.42), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 72.0, title_h, core)
+	draw_string(_font, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.72), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 78.0, sub_h, Color(accent.r, accent.g, accent.b, 0.90))
+	if selected:
+		draw_string(_fontB, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.91), "PRET", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 80.0, sub_h, Color(1.0, 1.0, 1.0, 0.74))
+	if locked:
+		var lock_r := Rect2(r.position + Vector2(r.size.x - 55.0, 13.0), Vector2(28.0, 26.0))
+		draw_arc(lock_r.position + Vector2(14.0, 10.0), 8.0, PI, TAU, 18, Color(accent.r, accent.g, accent.b, 0.78), 2.0)
+		draw_rect(Rect2(lock_r.position + Vector2(5.0, 10.0), Vector2(18.0, 13.0)), Color(accent.r, accent.g, accent.b, 0.52), false, 2.0)
+	else:
+		var mark_x := r.position.x + r.size.x - 26.0
+		var mark_y := r.position.y + r.size.y * 0.50
+		draw_line(Vector2(mark_x - 8.0, mark_y - 7.0), Vector2(mark_x, mark_y), Color(accent.r, accent.g, accent.b, 0.90), 2.0)
+		draw_line(Vector2(mark_x, mark_y), Vector2(mark_x - 8.0, mark_y + 7.0), Color(accent.r, accent.g, accent.b, 0.90), 2.0)
 
 func _draw_title_mode_buttons(sz: Vector2) -> void:
 	var official := title_mode_button_rect("official", sz)
 	var generated := title_mode_button_rect("generated", sz)
 	var infinite := title_mode_button_rect("infinite", sz)
 	var personal := title_mode_button_rect("personal", sz)
-	_draw_action_button(official, "OFFICIAL %d" % official_count, Color(0.30, 0.95, 1.0))
-	_draw_action_button(generated, "IA %d" % generated_count, Color(0.52, 1.0, 0.35))
-	_draw_action_button(infinite, "INFINI", Color(0.92, 0.50, 1.0))
-	_draw_action_button(personal, "MES LEVELS %d" % personal_count, Color(1.0, 0.64, 0.22))
-	var active := official
-	if campaign_mode == "generated":
-		active = generated
-	elif campaign_mode == "infinite":
-		active = infinite
-	elif campaign_mode == "personal":
-		active = personal
-	draw_rect(active.grow(3.0), Color(1.0, 1.0, 1.0, 0.78), false, 2.0)
+	var official_sub := "%d LEVELS" % official_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, official_count))
+	var generated_sub := "%d LEVELS" % generated_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, generated_count))
+	var infinite_sub := "OUVERT" if full_game_unlocked else "ACHAT"
+	var personal_sub := "%d CREES" % personal_count if editor_unlocked else "ATELIER PRO"
+	_draw_mode_button(official, "OFFICIAL", official_sub, Color(0.30, 0.95, 1.0), false, campaign_mode == "official")
+	_draw_mode_button(generated, "IA 50", generated_sub, Color(0.52, 1.0, 0.35), false, campaign_mode == "generated")
+	_draw_mode_button(infinite, "INFINI", infinite_sub, Color(0.92, 0.50, 1.0), not full_game_unlocked, campaign_mode == "infinite")
+	_draw_mode_button(personal, "MES LEVELS", personal_sub, Color(1.0, 0.64, 0.22), not editor_unlocked, campaign_mode == "personal")
+	var play_label := "LANCER"
+	if campaign_mode == "infinite" and not full_game_unlocked:
+		play_label = "DEBLOQUER"
+	elif campaign_mode == "personal" and not editor_unlocked:
+		play_label = "ATELIER PRO"
+	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
 		var labels := {"easy": "COOL", "normal": "NORMAL", "hard": "DUR"}
 		for k in ["easy", "normal", "hard"]:
@@ -225,15 +357,105 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(rr, labels[k], Color(0.72, 0.78, 1.0))
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
+		_draw_action_button(restore_button_rect(sz), "RESTORE ACHATS", Color(0.72, 1.0, 0.86))
 
 func _draw_hud_buttons(sz: Vector2) -> void:
 	if editor_active:
 		return
-	_draw_action_button(editor_button_rect(sz), "ATELIER" if String(game.status) in ["title", "intro"] else "EDITEUR", Color(0.20, 0.85, 1.0))
+	var editor_label := ("ATELIER" if String(game.status) in ["title", "intro"] else "EDITEUR") if editor_unlocked else "ATELIER +"
 	if String(game.status) in ["title", "intro"]:
-		_draw_action_button(options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
+		_draw_action_button(title_tutorial_button_rect(sz), "TUTO", Color(0.98, 0.92, 0.35))
+		_draw_action_button(title_editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
+		_draw_action_button(title_options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
+	else:
+		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
 		_draw_action_button(quit_button_rect(sz), "QUIT", Color(1.0, 0.32, 0.24))
+
+func _draw_paywall(sz: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.015, 0.72), true)
+	var w := minf(560.0, sz.x - 44.0)
+	var h := minf(360.0, sz.y - 88.0)
+	var r := Rect2(Vector2((sz.x - w) * 0.5, (sz.y - h) * 0.5), Vector2(w, h))
+	var accent := Color(0.20, 0.95, 1.0) if paywall_kind == "full_game" else Color(1.0, 0.60, 0.20)
+	draw_rect(r.grow(9.0), Color(accent.r, accent.g, accent.b, 0.070), true)
+	draw_rect(r, Color(0.015, 0.020, 0.045, 0.96), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.92), false, 2.0)
+	draw_line(r.position + Vector2(14.0, 9.0), r.position + Vector2(r.size.x - 14.0, 9.0), Color(1.0, 0.10, 0.75, 0.38), 2.0)
+	var title := "JEU COMPLET" if paywall_kind == "full_game" else "ATELIER PRO"
+	_neon(sz, title, r.position.y + 58.0, int(clampf(sz.x * 0.060, 26.0, 46.0)), Color(0.98, 1.0, 1.0), accent)
+	var lines: Array[String] = []
+	if paywall_kind == "full_game":
+		lines = ["50 niveaux officiels + IA", "mode infini", "pubs coupees apres achat"]
+	else:
+		lines = ["creation de levels", "packs perso + partage", "test jouable integre"]
+	var lh := int(clampf(sz.x * 0.030, 15.0, 23.0))
+	for i in range(lines.size()):
+		_ctext(sz, lines[i], r.position.y + 112.0 + float(i) * 30.0, lh, Color(0.88, 0.93, 1.0, 0.92))
+	if paywall_message != "":
+		_ctext(sz, paywall_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
+	elif store_message != "":
+		_ctext(sz, store_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
+	_draw_action_button(paywall_buy_rect(sz), "ACHETER", accent)
+	_draw_action_button(paywall_restore_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+	_draw_action_button(paywall_close_rect(sz), "FERMER", Color(0.86, 0.86, 0.96))
+
+func _draw_finger(c: Vector2, scale: float, col: Color, count := 1) -> void:
+	for i in range(count):
+		var x := c.x + (float(i) - float(count - 1) * 0.5) * scale * 0.40
+		draw_circle(Vector2(x, c.y - scale * 0.18), scale * 0.16, Color(col.r, col.g, col.b, 0.26))
+		draw_line(Vector2(x, c.y - scale * 0.04), Vector2(x, c.y + scale * 0.34), Color(col.r, col.g, col.b, 0.92), maxf(2.0, scale * 0.055))
+
+func _draw_tutorial_card(r: Rect2, label: String, line1: String, line2: String, accent: Color, fingers := 1) -> void:
+	draw_rect(r.grow(6.0), Color(accent.r, accent.g, accent.b, 0.055), true)
+	draw_rect(r, Color(0.006, 0.012, 0.030, 0.94), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.78), false, 2.0)
+	var icon_c := r.position + Vector2(r.size.x * 0.18, r.size.y * 0.50)
+	_draw_finger(icon_c, clampf(r.size.y * 0.58, 34.0, 58.0), accent, fingers)
+	var title_h := int(clampf(r.size.y * 0.24, 18.0, 26.0))
+	var body_h := int(clampf(r.size.y * 0.17, 12.0, 17.0))
+	var tx := r.position.x + r.size.x * 0.34
+	var tw := r.size.x * 0.60
+	draw_string(_fontB, Vector2(tx, r.position.y + r.size.y * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, tw, title_h, Color(0.98, 1.0, 1.0))
+	draw_string(_font, Vector2(tx, r.position.y + r.size.y * 0.61), line1, HORIZONTAL_ALIGNMENT_LEFT, tw, body_h, Color(0.86, 0.93, 1.0, 0.94))
+	draw_string(_font, Vector2(tx, r.position.y + r.size.y * 0.80), line2, HORIZONTAL_ALIGNMENT_LEFT, tw, body_h, Color(accent.r, accent.g, accent.b, 0.92))
+
+func _draw_tutorial(sz: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.018, 0.86), true)
+	var cyan := Color(0.05, 0.94, 1.0)
+	var pink := Color(1.0, 0.16, 0.78)
+	_neon(sz, "TUTORIEL", _safe_top(sz) + clampf(sz.y * 0.080, 48.0, 76.0), int(clampf(sz.x * 0.075, 36.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
+	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + clampf(sz.y * 0.142, 88.0, 120.0), int(clampf(sz.x * 0.024, 14.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
+	var top := _safe_top(sz) + clampf(sz.y * 0.19, 126.0, 166.0)
+	var bottom_limit := tutorial_try_button_rect(sz).position.y - 22.0
+	var area_h := maxf(240.0, bottom_limit - top)
+	if sz.x >= 760.0:
+		var gap := 14.0
+		var w := minf(380.0, (sz.x - 72.0 - gap * 2.0) / 3.0)
+		var x0 := (sz.x - (w * 3.0 + gap * 2.0)) * 0.5
+		var h := minf(104.0, (area_h - gap) * 0.5)
+		_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1)
+		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
+		_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
+		_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
+		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "MAC TRACKPAD", "souris vise / clic avance", "scroll 2 doigts, pinch boost", Color(0.70, 0.76, 1.0), 2)
+	else:
+		var gap2 := 9.0
+		var w2 := minf(420.0, sz.x - 36.0)
+		var x2 := (sz.x - w2) * 0.5
+		var h2 := minf(76.0, (area_h - gap2 * 4.0) / 5.0)
+		var labels := [
+			["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
+			["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
+			["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
+			["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
+			["MAC", "clic avance, souris vise", "scroll / pinch trackpad", Color(0.70, 0.76, 1.0), 2],
+		]
+		for i in range(labels.size()):
+			var item: Array = labels[i]
+			_draw_tutorial_card(Rect2(Vector2(x2, top + float(i) * (h2 + gap2)), Vector2(w2, h2)), String(item[0]), String(item[1]), String(item[2]), item[3], int(item[4]))
+	_draw_action_button(tutorial_try_button_rect(sz), "ESSAYER", pink)
+	_draw_action_button(tutorial_close_button_rect(sz), "FERMER", Color(0.74, 0.82, 1.0))
 
 func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:
 	draw_string(_font, Vector2(0, sz.y / 2.0 + dy), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(1, 1, 1))
@@ -254,6 +476,10 @@ func _draw() -> void:
 	if game.status == "title" or game.status == "intro":
 		_draw_title(sz)
 		_draw_hud_buttons(sz)
+		if tutorial_open:
+			_draw_tutorial(sz)
+		if paywall_open:
+			_draw_paywall(sz)
 		_boot_fade(sz)
 		return
 	# SAFE-AREA : on décale TOUT le HUD sous la zone sûre (Dynamic Island / encoche / barre d'état).
@@ -309,6 +535,11 @@ func _draw() -> void:
 	var st: String = game.status
 	if st == "ready":
 		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))
+		if tutorial_mode:
+			_ctext(sz, "TAP COURT = LANCER", sz.y * 0.62, int(clampf(sz.x * 0.030, 16.0, 24.0)), Color(1.0, 0.92, 0.35, 0.92))
+	elif st == "playing" and tutorial_mode:
+		var hint_y := maxf(topY + hs + sz.y * 0.08, sz.y * 0.14)
+		_ctext(sz, "1 DOIGT VISE  /  2 DOIGTS AVANCE  /  3 DOIGTS BOOST", hint_y, int(clampf(sz.x * 0.024, 14.0, 21.0)), Color(0.92, 0.98, 1.0, 0.86))
 	elif st == "paused":
 		_draw_overlay(sz, "PAUSE", Color(0.4, 0.8, 1.0), Color(0.1, 0.5, 1.0), -1)
 	elif st == "gameover":
@@ -317,6 +548,8 @@ func _draw() -> void:
 		_draw_overlay(sz, "ULTIMATE LIGHT", Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.05), game.stage())
 	_draw_vignette(sz)
 	_draw_hud_buttons(sz)
+	if paywall_open:
+		_draw_paywall(sz)
 	_boot_fade(sz)
 
 ## VIGNETTE : dégradé radial sombre aux bords (focus sur le centre du couloir) — juice présent en 2D

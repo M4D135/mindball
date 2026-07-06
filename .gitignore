@@ -24,6 +24,9 @@ source/godot/build-ios/Packaging.log
 source/godot/build-macos/*
 !source/godot/build-macos/.gdignore
 
+# Build Linux/desktop — binaires lourds, régénérables depuis les presets Godot.
+source/godot/build/
+
 # Binaires Godot compilés (gros, régénérés par l'export iOS) — on garde le .pck (source du projet)
 source/godot/build-ios/Ricochey.xcframework/
 source/godot/build-ios/MoltenVK.xcframework/

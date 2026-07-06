@@ -34,6 +34,7 @@ const VIEWPORT_SETTLE_FRAMES := 4
 const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
 const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
 const LOCAL_SETTINGS_PATH := "user://ricochey_local_settings.json"
+const PRE_RELEASE_UNLOCK_ALL := true
 const RENDER_QUALITY_WEAK := 0
 const RENDER_QUALITY_STRONG := 1
 
@@ -239,6 +240,7 @@ func _ready() -> void:
 	inp = InputState.new()
 	commerce = RicocheyCommerce.new()
 	commerce.setup(_uargs)
+	_apply_pre_release_unlocks()
 	_build_environment()
 	_build_camera()
 	_build_dynamic()
@@ -706,6 +708,70 @@ func _pack_level_count(pack) -> int:
 		return int(pack["levels"].size())
 	return 0
 
+func _authored_level_count(pack) -> int:
+	if typeof(pack) != TYPE_DICTIONARY or typeof(pack.get("levels")) != TYPE_ARRAY:
+		return 0
+	var n := 0
+	for level in (pack["levels"] as Array):
+		if typeof(level) != TYPE_DICTIONARY:
+			continue
+		var l: Dictionary = level
+		if _level_array_size(l, "gates") > 0 \
+			or _level_array_size(l, "obstacles") > 0 \
+			or _level_array_size(l, "powerups") > 0 \
+			or _level_array_size(l, "magnets") > 0 \
+			or _level_array_size(l, "finishes") > 0:
+			n += 1
+	return n
+
+func _level_array_size(level: Dictionary, key: String) -> int:
+	var v = level.get(key, [])
+	return int(v.size()) if typeof(v) == TYPE_ARRAY else 0
+
+func _empty_campaign_opens_editor(mode: String) -> bool:
+	return (mode == "official" and _authored_level_count(_officialPack) <= 0) \
+		or (mode == "personal" and _authored_level_count(_personalPack) <= 0)
+
+func _open_editor_slot(mode: String) -> void:
+	_set_campaign_mode(mode)
+	_sync_editor_slot(mode)
+	if _editor != null and not _editor.active:
+		_editor.toggle()
+	_request_hud_refresh()
+
+func _apply_pre_release_unlocks() -> void:
+	if commerce == null or not PRE_RELEASE_UNLOCK_ALL:
+		return
+	commerce.full_game_unlocked = true
+	commerce.level_editor_unlocked = true
+	commerce.remove_ads = true
+	commerce.last_message = "Build test: tout ouvert"
+	_request_hud_refresh()
+
+func _request_hud_refresh() -> void:
+	if _hud == null:
+		return
+	_hud.demo = demo
+	_hud.editor_active = _editor != null and _editor.active
+	_hud.campaign_mode = _campaignMode
+	_hud.official_count = _authored_level_count(_officialPack)
+	_hud.generated_count = _pack_level_count(_generatedPack)
+	_hud.personal_count = _authored_level_count(_personalPack)
+	_hud.options_open = _optionsOpen
+	_hud.difficulty = game.difficulty if game != null else _hud.difficulty
+	_hud.render_quality = _renderQuality
+	_hud.paywall_open = _paywallOpen
+	_hud.paywall_kind = _paywallKind
+	_hud.paywall_message = _paywallMessage
+	_hud.tutorial_open = _tutorialOpen
+	_hud.tutorial_mode = _tutorialMode
+	if commerce != null:
+		_hud.full_game_unlocked = commerce.has_full_game()
+		_hud.editor_unlocked = commerce.has_level_editor()
+		_hud.free_stage_count = RicocheyCommerce.FREE_STAGE_COUNT
+		_hud.store_message = commerce.last_message
+	_hud.queue_redraw()
+
 func _ensure_pack_min_levels(pack: Dictionary, title: String, min_levels := 1) -> Dictionary:
 	var out := EditorLevel.normalize_pack(pack)
 	while out["levels"].size() < maxi(1, int(min_levels)):
@@ -783,8 +849,12 @@ func _set_campaign_mode(mode: String) -> void:
 		game.endless = false
 	game.editor_rebuild()
 	_titleSinceMs = Time.get_ticks_msec()
+	_request_hud_refresh()
 
 func _start_campaign_mode(mode: String) -> void:
+	if _empty_campaign_opens_editor(mode):
+		_open_editor_slot(mode)
+		return
 	if not _mode_is_startable(mode):
 		_open_paywall_for_mode(mode)
 		return
@@ -933,9 +1003,9 @@ func _process(dt: float) -> void:
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
 	_hud.campaign_mode = _campaignMode
-	_hud.official_count = _pack_level_count(_officialPack)
+	_hud.official_count = _authored_level_count(_officialPack)
 	_hud.generated_count = _pack_level_count(_generatedPack)
-	_hud.personal_count = _pack_level_count(_personalPack)
+	_hud.personal_count = _authored_level_count(_personalPack)
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty
 	_hud.render_quality = _renderQuality
@@ -2678,6 +2748,7 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		elif _hud_button_rect("pay_close", sz).has_point(pos):
 			_paywallOpen = false
 			_paywallMessage = ""
+		_request_hud_refresh()
 		get_viewport().set_input_as_handled()
 		return true
 	if String(game.status) in ["title", "intro"]:
@@ -2686,25 +2757,30 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_start_tutorial_run()
 			elif _hud_button_rect("tutorial_close", sz).has_point(pos):
 				_tutorialOpen = false
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _optionsOpen:
 			if _hud_button_rect("options", sz).has_point(pos):
 				_optionsOpen = false
+				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
 			for q in ["quality_weak", "quality_strong"]:
 				if _hud_button_rect(q, sz).has_point(pos):
 					_set_render_quality(RENDER_QUALITY_WEAK if q == "quality_weak" else RENDER_QUALITY_STRONG)
+					_request_hud_refresh()
 					get_viewport().set_input_as_handled()
 					return true
 			for opt in ["easy", "normal", "hard"]:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
+					_request_hud_refresh()
 					get_viewport().set_input_as_handled()
 					return true
 			if _hud_button_rect("restore", sz).has_point(pos):
 				_restore_store_purchases()
+				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
 			get_viewport().set_input_as_handled()
@@ -2714,6 +2790,7 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			_optionsOpen = false
 			_paywallOpen = false
 			_titleSinceMs = Time.get_ticks_msec()
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("play", sz).has_point(pos):
@@ -2722,22 +2799,27 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			return true
 		if _hud_button_rect("official", sz).has_point(pos):
 			_set_campaign_mode("official")
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("generated", sz).has_point(pos):
 			_set_campaign_mode("generated")
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("infinite", sz).has_point(pos):
 			_set_campaign_mode("infinite")
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("personal", sz).has_point(pos):
 			_set_campaign_mode("personal")
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("options", sz).has_point(pos):
 			_optionsOpen = not _optionsOpen
+			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 	if _hud_button_rect("editor", sz).has_point(pos):
@@ -2753,6 +2835,7 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				if not _editor.active:
 					_sync_editor_slot(_campaignMode if _campaignMode in ["official", "personal"] else "personal")
 				_editor.toggle()
+		_request_hud_refresh()
 		get_viewport().set_input_as_handled()
 		return true
 	if String(game.status) in ["ready", "playing", "paused"] and _hud_button_rect("quit", sz).has_point(pos):

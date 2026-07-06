@@ -24,7 +24,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 116-ios-web-quality"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 117-open-ia50-titlefix"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -449,19 +449,21 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 	var generated := title_mode_button_rect("generated", sz)
 	var infinite := title_mode_button_rect("infinite", sz)
 	var personal := title_mode_button_rect("personal", sz)
-	var official_sub := "%d LEVELS" % official_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, official_count))
+	var official_sub := "A CREER" if official_count <= 0 else ("%d LEVELS" % official_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, official_count)))
 	var generated_sub := "%d LEVELS" % generated_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, generated_count))
 	var infinite_sub := "OUVERT" if full_game_unlocked else "ACHAT"
-	var personal_sub := "%d CREES" % personal_count if editor_unlocked else "ATELIER PRO"
+	var personal_sub := ("A CREER" if personal_count <= 0 else "%d CREES" % personal_count) if editor_unlocked else "ATELIER PRO"
 	_draw_mode_button(official, "OFFICIAL", official_sub, Color(0.30, 0.95, 1.0), false, campaign_mode == "official")
 	_draw_mode_button(generated, "IA 50", generated_sub, Color(0.52, 1.0, 0.35), false, campaign_mode == "generated")
 	_draw_mode_button(infinite, "INFINI", infinite_sub, Color(0.92, 0.50, 1.0), not full_game_unlocked, campaign_mode == "infinite")
 	_draw_mode_button(personal, "MES LEVELS", personal_sub, Color(1.0, 0.64, 0.22), not editor_unlocked, campaign_mode == "personal")
 	var play_label := "LANCER"
-	if campaign_mode == "infinite" and not full_game_unlocked:
+	if campaign_mode == "official" and official_count <= 0:
+		play_label = "CREER"
+	elif campaign_mode == "infinite" and not full_game_unlocked:
 		play_label = "DEBLOQUER"
-	elif campaign_mode == "personal" and not editor_unlocked:
-		play_label = "ATELIER PRO"
+	elif campaign_mode == "personal":
+		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
 	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
 		if _title_compact(sz) or _phone_landscape(sz):

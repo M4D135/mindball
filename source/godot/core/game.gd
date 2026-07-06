@@ -380,7 +380,22 @@ func _editor_chunk(stage_index: int):
 	if stage_index < 0 or stage_index >= editorPack["levels"].size():
 		return {"gates": [], "obstacles": [], "powerups": [], "magnets": [], "finishes": []}
 	# base EXPLICITE (somme des longueurs des niveaux précédents) → niveaux de longueur variable
-	return EditorLevel.level_to_chunk(editorPack["levels"][stage_index], stage_index, world.dims(), editor_level_base(stage_index))
+	var c: Dictionary = EditorLevel.level_to_chunk(editorPack["levels"][stage_index], stage_index, world.dims(), editor_level_base(stage_index))
+	if stage_index == editorPack["levels"].size() - 1 and not _editor_pack_has_explicit_finish():
+		var z := editor_level_base(stage_index) + maxf(1200.0, editor_level_span(stage_index) - 650.0)
+		c["finishes"] = [{"z": z, "fallback": true}]
+	return c
+
+func _editor_pack_has_explicit_finish() -> bool:
+	if editorPack == null:
+		return false
+	for level in (editorPack["levels"] as Array):
+		if typeof(level) != TYPE_DICTIONARY:
+			continue
+		var finishes = (level as Dictionary).get("finishes", [])
+		if typeof(finishes) == TYPE_ARRAY and not finishes.is_empty():
+			return true
+	return false
 
 ## Régénère le champ avec les dimensions de monde COURANTES (changement d'orientation).
 func rebuild_field() -> void:

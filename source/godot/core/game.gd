@@ -135,12 +135,17 @@ func set_world_size(half_w: float, half_h: float) -> void:
 	twin.halfW = bhw; twin.halfH = bhh
 
 func _base_paddle_hw() -> float:
-	var sx := clampf(world.HALF_W / float(C.HALF_W_PORTRAIT), 0.55, 1.0)
-	return clampf(DEF_HW * sx, PADDLE_MIN, minf(PADDLE_MAX_W, world.HALF_W * 0.72))
+	return _base_paddle_half()
 
 func _base_paddle_hh() -> float:
-	var sy := clampf(world.HALF_H / float(C.HALF_H_PORTRAIT), 0.55, 1.0)
-	return clampf(DEF_HH * sy, PADDLE_MIN, minf(PADDLE_MAX_H, world.HALF_H * 0.65))
+	return _base_paddle_half()
+
+func _base_paddle_half() -> float:
+	var side := minf(DEF_HW, DEF_HH)
+	var max_side := minf(PADDLE_MAX_W, PADDLE_MAX_H)
+	max_side = minf(max_side, world.HALF_W * 0.72)
+	max_side = minf(max_side, world.HALF_H * 0.65)
+	return clampf(side, PADDLE_MIN, max_side)
 
 func set_seed(text: String) -> void:
 	seedText = text

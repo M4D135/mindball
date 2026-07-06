@@ -27,11 +27,15 @@ func set_from_normalized(nx: float, ny: float) -> void:
 	vx = x - ox   # mouvement de la raquette ce frame → lift/effet au contact
 	vy = y - oy
 
-## Demi-tailles EFFECTIVES = base·levelScale, bornées à la section du tunnel du world.
+## Demi-taille effective unique : rendu = collision = limites. Pas de hitbox cachee.
+func eff_half() -> float:
+	return minf(minf(world.HALF_W, world.HALF_H), minf(halfW, halfH) * levelScale)
+
+## Demi-tailles EFFECTIVES carrees, bornées à la section du tunnel du world.
 func eff_hw() -> float:
-	return minf(world.HALF_W, halfW * levelScale)
+	return eff_half()
 func eff_hh() -> float:
-	return minf(world.HALF_H, halfH * levelScale)
+	return eff_half()
 
 ## La raquette couvre-t-elle le point (bx,by) (+ rayon r) ?
 func covers(bx: float, by: float, r: float) -> bool:

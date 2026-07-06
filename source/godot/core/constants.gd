@@ -15,8 +15,8 @@ const EDITOR_GROWS := 8          # grille de l'éditeur : rangées de la section
 const FOCAL := 600.0
 const STAGE_SPAN := 14400.0      # REVENU à 14400 : 24000 espaçait trop les murs (début vide + balle qui vole) ; golden re-calé
 const DRAW_DISTANCE := 3400.0
-const PADDLE_W := 270.0          # largeur raquette de base (~37% du couloir à HALF_W=360)
-static var PADDLE_W_SCALE := 1.0 # = HALF_W/360 (réglé par main3d) → garde ~37% sur tout écran (appliqué dans eff_hw)
+const PADDLE_W := 210.0          # raquette carree : meme gameplay en portrait et en wide
+static var PADDLE_W_SCALE := 1.0 # compat anciens helpers ; la taille effective reste carree
 const PADDLE_H := 210.0
 const BALL_R := 40.0             # balle DOUBLÉE (David) — la génération (cellules multi-gate, nudge) suit ce rayon ; golden re-calé
 const INITIAL_VZ := 1350.0

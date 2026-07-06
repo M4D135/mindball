@@ -14,17 +14,17 @@ const C := preload("res://core/constants.gd")
 
 var HALF_W: float
 var HALF_H: float
-## Demi-largeur de raquette de BASE (collision), fraction FIXE du couloir (= PADDLE_W/2 sur monde 360).
-## Indépendante de l'aspect écran → taille gameplay reproductible. (levelScale s'applique en plus.)
+## Demi-taille de raquette de BASE (collision), carree et independante de l'aspect ecran.
+## (levelScale s'applique en plus.)
 var paddle_half_w_base: float
 var paddle_half_h_base: float
 
 func _init(half_w: float = C.HALF_W_PORTRAIT, half_h: float = C.HALF_H_PORTRAIT) -> void:
 	HALF_W = half_w
 	HALF_H = half_h
-	# Base = PADDLE_W/H bruts (sur monde portrait, C.PADDLE_W_SCALE valait 1.0 → comportement inchangé).
-	paddle_half_w_base = C.PADDLE_W / 2.0
-	paddle_half_h_base = C.PADDLE_H / 2.0
+	var paddle_half := minf(C.PADDLE_W, C.PADDLE_H) / 2.0
+	paddle_half_w_base = paddle_half
+	paddle_half_h_base = paddle_half
 
 ## Dictionnaire dims pour les appels Level.gen_chunk/gen_multi/gen_enemy (qui attendent {HALF_W,HALF_H}).
 func dims() -> Dictionary:

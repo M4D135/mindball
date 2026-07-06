@@ -114,7 +114,6 @@ var _layoutVp := Vector2.ZERO
 var _layoutProbeVp := Vector2.ZERO
 var _layoutStableFrames := 0
 var _layoutDirty := false
-var _webPerf := false
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
@@ -175,7 +174,6 @@ func _configure_window_and_world(args: Array) -> bool:
 
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
-	_webPerf = (OS.get_name() == "Web" or "--web-perf" in _uargs) and not ("--full-quality" in _uargs)
 	_configure_window_and_world(_uargs)
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_queue_viewport_layout_refresh):
 		get_viewport().size_changed.connect(_queue_viewport_layout_refresh)
@@ -198,14 +196,14 @@ func _ready() -> void:
 	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
 	_set_campaign_mode("generated")
-	# Web : profil perf automatique. Meme gameplay, moins de pixels/effects GPU.
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if _webPerf else Viewport.MSAA_4X
+	# Qualite originale. Cote Web, seul allow_hidpi.web=false evite le rendu Retina 2x.
+	get_viewport().msaa_3d = Viewport.MSAA_4X
 	# SMAA RETIRÉ : redondant par-dessus MSAA 4X (double passe AA = coût plein écran sur mobile) —
 	# gain fillrate direct pour tenir 60 fps, et l'image gagne même en netteté.
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	get_viewport().use_taa = false
 	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	get_viewport().scaling_3d_scale = 0.72 if _webPerf else 1.0
+	get_viewport().scaling_3d_scale = 1.0                              # rendu 3D à 100 % (net)
 	audio = AudioFx.new()
 	add_child(audio)
 	audio.set_music_mode(game.status)   # musique titre
@@ -415,7 +413,7 @@ func _build_environment() -> void:
 	env.fog_light_color = Color(0, 0, 0)
 	env.fog_density = 0.0
 	# GLOW / BLOOM néon : seuls les éléments HDR (>1 : anneaux/arêtes/cadre/bille) halotent.
-	env.glow_enabled = not _webPerf
+	env.glow_enabled = true
 	env.glow_intensity = 0.65        # GLOW/BLOOM néon desktop/mobile natif.
 	env.glow_strength = 1.0
 	env.glow_bloom = 0.08
@@ -558,8 +556,8 @@ func _build_ball() -> void:
 	var sm := SphereMesh.new()
 	sm.radius = C.BALL_R * S
 	sm.height = C.BALL_R * S * 2.0
-	sm.radial_segments = 32 if _webPerf else 96
-	sm.rings = 16 if _webPerf else 48
+	sm.radial_segments = 96     # haute résolution → sphère bien lisse (4k feel)
+	sm.rings = 48
 	_ball.mesh = sm
 	_ballMeshNormal = sm
 	# MESH DISCO : sphère BASSE RÉSO → facettes (boule à facettes de boîte de nuit) pour le passage disco.
@@ -571,9 +569,9 @@ func _build_ball() -> void:
 	_ballMeshDisco = dm
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.96, 0.97, 1.0)
-	mat.metallic = 0.55 if _webPerf else 1.0          # chrome plein natif ; Web allégé sans sonde.
+	mat.metallic = 1.0          # chrome plein
 	mat.metallic_specular = 1.0
-	mat.roughness = 0.28 if _webPerf else 0.0
+	mat.roughness = 0.0
 	mat.rim_enabled = false        # contour propre comme une vraie boule miroir
 	mat.emission_enabled = false   # pur miroir : aucune lueur qui salirait le reflet
 	_ballMat = mat
@@ -581,14 +579,13 @@ func _build_ball() -> void:
 	add_child(_ball)
 	# SONDE DE RÉFLEXION qui suit la bille : capture le couloir néon autour d'elle → reflets chromés
 	# réels (sinon le métal ne reflète que le fond noir = blob terne). interior = on est dans un tunnel.
-	if not _webPerf:
-		_refProbe = ReflectionProbe.new()
-		_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE   # re-capture THROTTLÉE (cf _update_ball) : ALWAYS = 6 faces/frame, trop cher mobile
-		_refProbe.interior = true
-		_refProbe.box_projection = true
-		_refProbe.intensity = 1.0
-		_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
-		add_child(_refProbe)
+	_refProbe = ReflectionProbe.new()
+	_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE   # re-capture THROTTLÉE (cf _update_ball) : ALWAYS = 6 faces/frame, trop cher mobile
+	_refProbe.interior = true
+	_refProbe.box_projection = true
+	_refProbe.intensity = 1.0
+	_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
+	add_child(_refProbe)
 
 ## Texte « STAGE N » en relief sur le mur-bannière (fidélité Amiga : gros caractères biseautés).
 func _build_banner() -> void:
@@ -856,7 +853,7 @@ func _process(dt: float) -> void:
 		audio.set_music_mode(game.status)  # musique titre uniquement
 		_prevStatus = game.status
 	if _env != null:
-		_env.glow_enabled = not _webPerf
+		_env.glow_enabled = true
 	_update_particles(dt)
 	# Boost : FOV total >= 120°. On rapproche la caméra à chaque frame pour garder le tunnel plein cadre,
 	# donc pas de bords noirs malgré le grand angle.
@@ -1016,9 +1013,6 @@ func _draw_specular() -> void:
 	# SPÉCULAIRE : point chaud brillant qui glisse à la surface de la bille chrome (highlight 3D mobile).
 	if _specMesh == null:
 		return
-	if _webPerf:
-		_specMesh.mesh = null
-		return
 	if game.status == "title" or game.status == "intro" or game.balls.is_empty():
 		_specMesh.mesh = null
 		return
@@ -1049,9 +1043,6 @@ func _draw_specular() -> void:
 ## OMBRES DE CONTACT : blobs sombres dégradés sur le SOL, sous la balle et les obstacles → grounding 3D.
 func _draw_shadows() -> void:
 	if _shadowMesh == null:
-		return
-	if _webPerf:
-		_shadowMesh.mesh = null
 		return
 	if game.status == "title" or game.status == "intro" or game.balls.is_empty():
 		_shadowMesh.mesh = null
@@ -1323,7 +1314,7 @@ func _build_world() -> void:
 	# ACCÉLÉRATION : traînées lumineuses qui FILENT sur les côtés/sol vers la caméra (centre
 	# DÉGAGÉ, on voit le couloir) → vraie sensation de vitesse 3D. + coup de FOV (cf _process).
 	if game.boostFx:
-		var boost_count := 18 if _webPerf else 36
+		var boost_count := 36
 		for bi in range(boost_count):
 			var sd := float(bi) * 0.61803398
 			var side := bi % 3                                   # 0=gauche 1=droite 2=sol ; plafond retiré
@@ -1341,7 +1332,7 @@ func _build_world() -> void:
 			_seg(_p3(ax, ay, zc), _p3(bx, by, zc + ln), c)
 
 	# POUSSIÈRE DE PROFONDEUR (starfield/parallax) : fins traits qui DÉFILENT dans le volume → profondeur 3D
-	var dust_count := 14 if _webPerf else 40
+	var dust_count := 40
 	for di in range(dust_count):
 		var sd := float(di) * 0.61803398
 		var dx := (fmod(sd * 5.73, 1.0) * 2.0 - 1.0) * hw * 0.92
@@ -1365,7 +1356,7 @@ func _build_world() -> void:
 		var k: float = 1.0 - age / 0.58
 		var sc: Color = sh["col"]
 		var ring: Array = []
-		var shock_n := 10 if _webPerf else 20
+		var shock_n := 20
 		for ri in range(shock_n):
 			var ang := TAU * float(ri) / float(shock_n)
 			ring.append(_p3(float(sh["x"]) + rad * cos(ang), float(sh["y"]) + rad * sin(ang), szr))
@@ -1383,7 +1374,7 @@ func _build_world() -> void:
 			var ksp: float = clampf(spd / float(C.MAX_VZ), 0.2, 1.0)
 			var hr: float = float(C.BALL_R) * (1.4 + 1.2 * ksp)
 			var hcol := _theme()
-			var halo_n := 4 if _webPerf else 8
+			var halo_n := 8
 			for hi in range(halo_n):
 				var ang2 := TAU * float(hi) / float(halo_n) + game.time * 1.5
 				var r0 := float(C.BALL_R) * 1.2
@@ -1405,7 +1396,7 @@ func _build_world() -> void:
 				var a: float = (0.25 + 0.55 * prox) * pulse
 				var ringR: float = float(C.BALL_R) * (2.2 + 1.5 * (1.0 - prox))   # se resserre à l'approche
 				var ring: Array = []
-				var reticle_n := 12 if _webPerf else 20
+				var reticle_n := 20
 				for ri in range(reticle_n):
 					var ang := TAU * float(ri) / float(reticle_n)
 					ring.append(_p3(lx + ringR * cos(ang), ly + ringR * sin(ang), 0.5))
@@ -1651,7 +1642,7 @@ func _walls_segmented(pZ: float, HW: float, HH: float, d: Dictionary) -> void:
 func _floor_seg(d: Dictionary, za: float, zb: float, pZ: float, HW: float, HH: float, baseV: float, t: float, hue: float) -> void:
 	var ringIdx := int(floor((pZ + (za + zb) * 0.5) / RING_SPACING))
 	var fm: String = d["floor"]
-	var nx := 4 if _webPerf else 6
+	var nx := 6
 	# STYLES DE SOL (option « Sol » du thème) : tous restent dans LA teinte du niveau (pas de saut de
 	# couleur) — seuls contraste, luminosité, motif et accents changent. Choix d'auteur par niveau.
 	var vHi := 0.50; var vLo := 0.16; var satK := 0.82; var sparkStep := 4
@@ -2515,14 +2506,12 @@ func _cassable_gate_at(depth: float) -> bool:
 	return false
 
 func _spawn_burst(x: float, y: float, z: float, col: Color, n: int) -> void:
-	if _webPerf:
-		n = maxi(1, int(ceil(float(n) * 0.40)))
 	for _i in range(n):
 		var ang := randf() * TAU
 		var sp := 90.0 + randf() * 230.0
 		var vz := (randf() - 0.5) * 340.0
 		_particles.append({"p": Vector3(x, y, z), "v": Vector3(cos(ang) * sp, sin(ang) * sp, vz), "life": 0.26 + randf() * 0.20, "col": col})
-	var cap := 64 if _webPerf else 180
+	var cap := 180
 	if _particles.size() > cap:
 		_particles = _particles.slice(_particles.size() - cap)
 

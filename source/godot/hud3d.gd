@@ -23,7 +23,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 113-web-game-buttons"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 114-web-game-buttons-low"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -206,7 +206,7 @@ func _mobile_web_bottom(sz: Vector2) -> float:
 func _mobile_game_bottom(sz: Vector2) -> float:
 	var b := _safe_bottom(sz)
 	if _title_compact(sz):
-		b -= clampf(sz.y * 0.012, 6.0, 10.0)
+		b -= 1.0
 	return b
 
 func editor_button_rect(sz: Vector2) -> Rect2:

@@ -29,7 +29,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "build 119-mobile-options-autoq"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 121-ios-demo-menu"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -226,8 +226,16 @@ func _touch_ui() -> bool:
 	var os_name := OS.get_name()
 	return OS.has_feature("web") or os_name == "iOS" or os_name == "Android"
 
+func _native_ios() -> bool:
+	return OS.get_name() == "iOS"
+
 func _touch_small_controls(sz: Vector2) -> bool:
 	return _touch_ui() and minf(sz.x, sz.y) < 820.0
+
+func _ios_title_scale(sz: Vector2) -> float:
+	if not _native_ios():
+		return 1.0
+	return 1.08 if sz.y > sz.x else 1.06
 
 func _phone_landscape(sz: Vector2) -> bool:
 	return _touch_ui() and sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
@@ -269,7 +277,7 @@ func quit_button_rect(sz: Vector2) -> Rect2:
 func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
 		var gap0 := 7.0
-		var h0 := 42.0
+		var h0 := 42.0 * _ios_title_scale(sz)
 		var w0 := minf(280.0, (sz.x - 72.0 - gap0) * 0.5)
 		var total_w0 := w0 * 2.0 + gap0
 		var x00 := (sz.x - total_w0) * 0.5
@@ -290,7 +298,7 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
 		return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
 	var gap2 := clampf(sz.y * 0.008, 6.0, 9.0) if _title_compact(sz) else 9.0
-	var h2 := clampf(sz.y * 0.052, 42.0, 48.0) if _title_compact(sz) else 52.0
+	var h2 := (clampf(sz.y * 0.052, 42.0, 48.0) if _title_compact(sz) else 52.0) * _ios_title_scale(sz)
 	var w2 := minf(380.0, sz.x - 44.0)
 	var x := maxf(16.0, (sz.x - w2) * 0.5)
 	var idx2: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
@@ -320,12 +328,12 @@ func title_tutorial_button_rect(sz: Vector2) -> Rect2:
 func title_play_button_rect(sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
 		var w0 := minf(280.0, sz.x - 120.0)
-		var h0 := 42.0
+		var h0 := 42.0 * _ios_title_scale(sz)
 		var y0 := _safe_bottom(sz) - _title_secondary_h(sz) - 8.0 - h0
 		return Rect2(Vector2((sz.x - w0) * 0.5, y0), Vector2(w0, h0))
 	if _title_compact(sz):
 		var w2 := minf(330.0, sz.x - 72.0)
-		var h2 := clampf(sz.y * 0.056, 46.0, 52.0)
+		var h2 := clampf(sz.y * 0.056, 46.0, 52.0) * _ios_title_scale(sz)
 		var y2 := _mobile_web_bottom(sz) - _title_secondary_h(sz) - clampf(sz.y * 0.014, 10.0, 14.0) - h2
 		return Rect2(Vector2((sz.x - w2) * 0.5, y2), Vector2(w2, h2))
 	var safe_bottom := _safe_bottom(sz)
@@ -339,8 +347,8 @@ func _title_secondary_gap(sz: Vector2) -> float:
 
 func _title_secondary_h(sz: Vector2) -> float:
 	if _phone_landscape(sz):
-		return 36.0
-	return clampf(sz.y * 0.041, 32.0, 36.0) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0)
+		return 36.0 * _ios_title_scale(sz)
+	return (clampf(sz.y * 0.041, 32.0, 36.0) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0)) * _ios_title_scale(sz)
 
 func _title_secondary_button_rect(idx: int, sz: Vector2) -> Rect2:
 	var row := _title_secondary_row(sz)
@@ -441,7 +449,7 @@ func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
 	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.84), false, 2.0)
 	draw_line(r.position + Vector2(8.0, 5.0), r.position + Vector2(r.size.x - 8.0, 5.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
 	draw_line(r.position + Vector2(8.0, r.size.y - 5.0), r.position + Vector2(r.size.x - 8.0, r.size.y - 5.0), Color(accent.r, accent.g, accent.b, 0.18), 1.0)
-	var max_h := maxf(18.0, r.size.y * 0.42)
+	var max_h := maxf(18.0, r.size.y * 0.46 if _native_ios() else r.size.y * 0.42)
 	var fit_h := r.size.x * 0.145 if text.length() >= 7 else max_h
 	var h := int(clampf(minf(max_h, fit_h), 13.0, max_h))
 	draw_string(_fontB, Vector2(r.position.x, r.position.y + r.size.y * 0.64), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, h, Color(0.94, 0.98, 1.0))
@@ -454,8 +462,8 @@ func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, lock
 		draw_rect(r.grow(3.0), Color(1.0, 1.0, 1.0, 0.68), false, 2.0)
 	draw_line(r.position + Vector2(10.0, 7.0), r.position + Vector2(r.size.x - 10.0, 7.0), Color(1, 1, 1, 0.22), 1.0)
 	draw_line(r.position + Vector2(10.0, r.size.y - 8.0), r.position + Vector2(r.size.x - 10.0, r.size.y - 8.0), Color(accent.r, accent.g, accent.b, 0.26), 1.0)
-	var title_h := int(clampf(r.size.y * 0.36, 20.0, 30.0))
-	var sub_h := int(clampf(r.size.y * 0.21, 12.0, 17.0))
+	var title_h := int(clampf(r.size.y * (0.39 if _native_ios() else 0.36), 20.0, 32.0))
+	var sub_h := int(clampf(r.size.y * (0.23 if _native_ios() else 0.21), 12.0, 18.0))
 	var core := Color(0.98, 1.0, 1.0) if not locked else Color(0.86, 0.90, 0.98)
 	draw_string(_fontB, Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.42), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 72.0, title_h, core)
 	draw_string(_font, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.72), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 78.0, sub_h, Color(accent.r, accent.g, accent.b, 0.90))
@@ -506,7 +514,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
 		draw_rect(panel, Color(0.0, 0.0, 0.0, 0.92), true)
 		draw_rect(panel, Color(0.70, 0.74, 1.0, 0.88), false, 2.0)
-		var quality_labels := {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
+		var quality_labels := {"weak": "FLUIDE", "strong": "QUALITE"} if _native_ios() else {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
 		for q in ["weak", "strong"]:
 			var qr := quality_choice_rect(q, sz)
 			var qidx: int = int({"weak": 0, "strong": 1}[q])
@@ -556,9 +564,9 @@ func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
 		var col := i - row * cols
 		_orb(Vector2(mx + lr + float(col) * gap, start_y + float(row) * gap), lr, Color(0.80, 0.82, 0.90))
 
-func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> void:
+func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> Rect2:
 	if game == null or not (String(game.status) in ["ready", "playing", "paused"]):
-		return
+		return Rect2()
 	var mode := String(game_layout_mode)
 	var pref := String(orientation_pref)
 	var meaningful := pref == "portrait" or pref == "wide"
@@ -569,7 +577,7 @@ func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> void:
 		accent = Color(1.0, 0.84, 0.28) if pref != mode else (Color(0.18, 1.0, 0.56) if pref == "wide" else Color(1.0, 0.36, 0.88))
 	var h := clampf(sz.y * 0.037, 26.0, 42.0)
 	var w := clampf(sz.x * 0.18, 118.0, 190.0)
-	var y := topY + float(hs) + sz.y * 0.018
+	var y := maxf(_safe_top(sz), topY + float(hs) * 0.08)
 	var r := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
 	draw_rect(r.grow(5.0), Color(accent.r, accent.g, accent.b, 0.07), true)
 	draw_rect(r, Color(0.003, 0.009, 0.024, 0.72), true)
@@ -581,6 +589,7 @@ func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> void:
 	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.22), true)
 	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.88), false, 2.0)
 	draw_string(_fontB, Vector2(r.position.x + 18.0 + icon_w, r.position.y + h * 0.66), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - icon_w - 24.0, int(clampf(h * 0.42, 14.0, 21.0)), Color(0.96, 1.0, 1.0, 0.94))
+	return r
 
 func _draw_paywall(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.015, 0.72), true)
@@ -705,8 +714,10 @@ func _draw() -> void:
 	# STAGE (haut-gauche)
 	var hs := int(sz.y * 0.036)
 	draw_string(_font, Vector2(mx, topY + hs), "STAGE %d" % game.stage(), HORIZONTAL_ALIGNMENT_LEFT, -1, hs, silver)
+	var orient_r := _draw_orientation_chip(sz, topY, hs)
 	if demo:
-		_ctext(sz, "DÉMO", topY + hs, int(clampf(sz.y * 0.030, 18.0, 34.0)), Color(1, 1, 0.3))
+		var demo_y := orient_r.position.y + orient_r.size.y + clampf(sz.y * 0.026, 15.0, 25.0)
+		_ctext(sz, "DÉMO", demo_y, int(clampf(sz.y * 0.024, 14.0, 24.0)), Color(1, 1, 0.3))
 	# TEMPS (haut-droite)
 	var tm := "%03d" % int(maxf(0.0, game.stageTime))
 	var tmh := sz.y * 0.035
@@ -741,7 +752,6 @@ func _draw() -> void:
 		draw_rect(Rect2(barX, barY, barW * frac, barH), barCol, true)
 	# VIES = toutes les billes chrome accumulées, jamais de multiplicateur caché.
 	_draw_lives(sz, mx, topY, hs)
-	_draw_orientation_chip(sz, topY, hs)
 	var st: String = game.status
 	if st == "ready":
 		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))

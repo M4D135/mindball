@@ -13,6 +13,7 @@ const Game := preload("res://core/game.gd")
 const Level := preload("res://core/level.gd")
 const InputState := preload("res://core/input_state.gd")
 const DemoReplay := preload("res://core/demo_replay.gd")
+const DemoBot := preload("res://core/demo_bot.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
@@ -37,6 +38,8 @@ const LOCAL_SETTINGS_PATH := "user://ricochey_local_settings.json"
 const PRE_RELEASE_UNLOCK_ALL := true
 const RENDER_QUALITY_WEAK := 0
 const RENDER_QUALITY_STRONG := 1
+const DEMO_ATTRACT_LEVELS := 20
+const DEMO_PAD_SPEED := 4200.0
 
 var game: Game
 var inp: InputState
@@ -380,8 +383,7 @@ func _ready() -> void:
 			_startZ = a.substr(8).to_float()   # placement DIRECT en z (pour capturer un mur précis)
 		var forceTitleShot := "--title" in _uargs or "--title-screen" in _uargs
 		if ("--demo" in _uargs or "--shot" in _uargs) and not forceTitleShot:   # attract/capture
-			game.start_game(1, _startZ)
-			demo = true
+			_begin_demo_session(false, _startZ)
 		elif forceTitleShot:
 			game.status = "title"
 			demo = false
@@ -1078,6 +1080,12 @@ func _unlock_web_demo_editor() -> bool:
 	_paywallMessage = commerce.last_message
 	_set_campaign_mode(_campaignMode)
 	return true
+
+func _web_site_covering_game() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var present = JavaScriptBridge.eval("!!document.getElementById('ricochey-site')", true)
+	return bool(present)
 
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
@@ -3136,19 +3144,66 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 		return Rect2(Vector2(18.0, safe_top), Vector2(144.0, 46.0))
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
 
+func _begin_demo_session(attract_mode := false, start_z := 0.0) -> void:
+	if _savedCampaignMode == "":
+		_savedCampaignMode = _campaignMode
+		_savedInfiniteLives = game.infiniteLives
+	demo = true
+	_attract = attract_mode
+	game.infiniteLives = false
+	_set_campaign_mode("infinite")
+	game.start_game(1, start_z)
+	_demoReplay.reset()
+
+func _return_demo_to_title() -> void:
+	demo = false
+	_attract = false
+	var restore_mode := _savedCampaignMode
+	var restore_lives := _savedInfiniteLives
+	_savedCampaignMode = ""
+	game.infiniteLives = restore_lives
+	if restore_mode != "":
+		_set_campaign_mode(restore_mode)
+	game.status = "title"
+	game.events.clear()
+	inp.launch = false
+	inp.restart = false
+	inp.quit = false
+	inp.advance = false
+	inp.advanceFast = false
+	inp.throttle = 0.0
+	_titleSinceMs = Time.get_ticks_msec()
+
 func _restart_demo_replay() -> void:
 	game.infiniteLives = false
+	_set_campaign_mode("infinite")
 	game.start_game(1, 0.0)
 	_demoReplay.reset()
 
 func _drive_demo_input(dt: float) -> void:
 	_demoStepped = true
+	if game.stage() > DEMO_ATTRACT_LEVELS:
+		_return_demo_to_title()
+		return
 	var n := maxi(1, int(round(maxf(dt, C.FIXED_DT) / C.FIXED_DT)))
 	var evs: Array = []
+	var old_human := DemoBot.human_speed
+	var old_avoid := DemoBot.avoid_obstacles
+	var old_speed := DemoBot.PAD_HUMAN_SPEED
+	DemoBot.human_speed = true
+	DemoBot.avoid_obstacles = true
+	DemoBot.PAD_HUMAN_SPEED = DEMO_PAD_SPEED
 	for _i in range(n):
-		if game.status == "gameover" or game.status == "win" or not _demoReplay.fill_input(game, inp, C.FIXED_DT):
+		if game.stage() > DEMO_ATTRACT_LEVELS:
+			DemoBot.human_speed = old_human
+			DemoBot.avoid_obstacles = old_avoid
+			DemoBot.PAD_HUMAN_SPEED = old_speed
+			game.events = evs
+			_return_demo_to_title()
+			return
+		if game.status == "gameover" or game.status == "win":
 			_restart_demo_replay()
-			_demoReplay.fill_input(game, inp, C.FIXED_DT)
+		DemoBot.demo_input(game, inp)
 		game.step(C.FIXED_DT, inp)
 		var demoLost := false
 		for ev in game.events:
@@ -3158,11 +3213,11 @@ func _drive_demo_input(dt: float) -> void:
 		evs.append_array(game.events)
 		if demoLost:
 			_restart_demo_replay()
-			if _demoReplay.fill_input(game, inp, C.FIXED_DT):
-				game.step(C.FIXED_DT, inp)
-				evs.append_array(game.events)
 			break
 	game.events = evs
+	DemoBot.human_speed = old_human
+	DemoBot.avoid_obstacles = old_avoid
+	DemoBot.PAD_HUMAN_SPEED = old_speed
 
 func _gather_input(dt: float) -> void:
 	if _just(KEY_F1) and _editor != null:
@@ -3202,43 +3257,37 @@ func _gather_input(dt: float) -> void:
 		inp.pauseToggle = false
 		inp.menuStart = 0
 		return
+	if _web_site_covering_game():
+		if _attract and demo:
+			_return_demo_to_title()
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		_titleSinceMs = Time.get_ticks_msec()
+		return
 	if _just(KEY_F9):
 		demo = not demo
 		_attract = false
 		if demo:
-			_savedCampaignMode = _campaignMode
-			_savedInfiniteLives = game.infiniteLives
-			_set_campaign_mode("generated")
-			_restart_demo_replay()
-		elif _savedCampaignMode != "":
-			game.infiniteLives = _savedInfiniteLives
-			_set_campaign_mode(_savedCampaignMode)
-			_savedCampaignMode = ""
+			_begin_demo_session(false)
 		else:
-			game.infiniteLives = _savedInfiniteLives
+			_return_demo_to_title()
 	# MODE ATTRACT (arcade) : démo lancée par inactivité. Un VRAI toucher du joueur la quitte → retour titre.
 	if _attract and demo:
 		# clic souris Mac : _pendingTap couvre le clic ÉCLAIR (press+release dans la même frame,
 		# _lmbDown déjà retombé quand on arrive ici) ; _lmbDown couvre le clic maintenu.
 		if _touches.size() > 0 or _just(KEY_SPACE) or _just(KEY_S) or _just(KEY_D) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
-			demo = false
-			_attract = false
-			_titleSinceMs = -1
-			inp.quit = true            # → game.step repasse en "title"
+			_return_demo_to_title()
 			_touches.clear()
 			_lmbDown = false
 			_pendingTap = false
 			_trackpadAdvanceT = 0.0
 			_trackpadBoostT = 0.0
 			_trackpadHeat = 0.0
-			if _savedCampaignMode != "":
-				game.infiniteLives = _savedInfiniteLives
-				_set_campaign_mode(_savedCampaignMode)
-				_savedCampaignMode = ""
-			elif _savedEditorPack != null:   # compat ancien chemin : restaure le pack d'éditeur si besoin
-				game.infiniteLives = _savedInfiniteLives
-				game.set_editor_pack(_savedEditorPack)
-				_savedEditorPack = null
 			return
 		_drive_demo_input(dt)
 		return
@@ -3265,15 +3314,9 @@ func _gather_input(dt: float) -> void:
 			_titleSinceMs = Time.get_ticks_msec()
 		elif Time.get_ticks_msec() - _titleSinceMs >= 10000:
 			_titleSinceMs = -1
-			demo = true
-			_attract = true
-			# La DÉMO attract joue toujours la campagne SEED 50 générée. Le choix courant du joueur
-			# (levels perso ou official) est restauré dès qu'il touche pour sortir de la démo.
-			# Démo = cassette d'inputs enregistrée, pas de bot live; elle boucle à la fin de la prise.
-			_savedCampaignMode = _campaignMode
-			_savedInfiniteLives = game.infiniteLives
-			_set_campaign_mode("generated")
-			_restart_demo_replay()
+			# La DÉMO attract joue l'infini pendant 20 stages, avec la vraie physique et retour titre.
+			# Le choix courant du joueur (levels perso ou official) est restauré dès qu'il touche.
+			_begin_demo_session(true)
 			return
 	elif game.status != "intro":
 		_titleSinceMs = -1

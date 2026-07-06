@@ -26,6 +26,9 @@ cd "$ROOT"
 if [[ "$NO_BUILD" -eq 0 ]]; then
 	"$GODOT_BIN" --headless --path "$ROOT" --export-release Web "$ROOT/build-web/index.html"
 fi
+if [[ -d "$ROOT/web-extra" ]]; then
+	rsync -a "$ROOT/web-extra/" "$ROOT/build-web/"
+fi
 
 rsync -az --delete -e "$RSYNC_SSH" --rsync-path="sudo rsync" "$ROOT/build-web/" "$REMOTE"
 

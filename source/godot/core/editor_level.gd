@@ -104,6 +104,8 @@ static func normalize_level(raw, index := 0) -> Dictionary:
 		# LONGUEUR du niveau (z) : réglable PAR NIVEAU dans l'éditeur (défaut = STAGE_SPAN standard).
 		# Le cœur (game.editor_level_base/span) cumule ces longueurs ; le procédural n'est PAS concerné.
 		"span": clampf(float(src.get("span", C.STAGE_SPAN)), 4800.0, 43200.0),
+		# Métadonnée HUD uniquement : conseille portrait/wide quand le layout aide vraiment.
+		"orientation": _normalize_orientation(src.get("orientation", {})),
 		"gates": [],
 		"obstacles": [],
 		"powerups": [],
@@ -121,6 +123,13 @@ static func normalize_level(raw, index := 0) -> Dictionary:
 	for i in range(_array(src, "finishes").size()):
 		out["finishes"].append(_normalize_finish(_array(src, "finishes")[i], i))
 	return out
+
+static func _normalize_orientation(raw) -> Dictionary:
+	var src: Dictionary = raw if typeof(raw) == TYPE_DICTIONARY else {}
+	return {
+		"pref": _one_of(String(src.get("pref", "neutral")), ["neutral", "portrait", "wide"], "neutral"),
+		"hint": String(src.get("hint", "")).left(64),
+	}
 
 ## POSITIONS PROPORTIONNELLES (compat iPad/iPhone, idée David) : les x du pack vivent en espace
 ## NOMINAL 360 ; au build du chunk on les met à l'échelle du couloir RÉEL (k = HALF_W/360), TAILLES

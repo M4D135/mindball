@@ -21,10 +21,15 @@ var paywall_message := ""
 var store_message := ""
 var tutorial_open := false
 var tutorial_mode := false
+var game_layout_mode := "portrait"
+var orientation_pref := "neutral"
+var orientation_hint := ""
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
-var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 117-open-ia50-titlefix"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+var _titleWide: Texture2D
+var _titlePortrait: Texture2D
+var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
+const VERSION := "build 119-mobile-options-autoq"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -39,6 +44,10 @@ func _ready() -> void:
 	_fontB = fb
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://assets/appstore/ricochey_title_wide.png"):
+		_titleWide = load("res://assets/appstore/ricochey_title_wide.png")
+	if ResourceLoader.exists("res://assets/appstore/ricochey_title_portrait.png"):
+		_titlePortrait = load("res://assets/appstore/ricochey_title_portrait.png")
 	if ResourceLoader.exists("res://title_art.svg"):
 		_titleArt = load("res://title_art.svg")
 
@@ -114,6 +123,17 @@ func _neon(sz: Vector2, text: String, y: float, h: int, core: Color, glow: Color
 			draw_string(_fontB, Vector2(cos(a) * o, y + sin(a) * o), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(glow.r, glow.g, glow.b, 0.13))
 	draw_string(_fontB, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, core)
 
+func _draw_cover_texture(tex: Texture2D, sz: Vector2, tint := Color(1, 1, 1, 1)) -> void:
+	if tex == null:
+		return
+	var ts := tex.get_size()
+	if ts.x <= 0.0 or ts.y <= 0.0 or sz.x <= 0.0 or sz.y <= 0.0:
+		return
+	var k := maxf(sz.x / ts.x, sz.y / ts.y)
+	var ds := ts * k
+	var pos := (sz - ds) * 0.5
+	draw_texture_rect(tex, Rect2(pos, ds), false, tint)
+
 ## Écran d'OVERLAY stylisé (pause/game over/win) : voile sombre + bandeau NÉON + score/stage +
 ## sous-titre pulsé « TAP POUR REJOUER ». Cohérent avec l'écran titre (même look néon).
 ## `stage_reached` : -1 = pas affiché (pause) ; sinon stage atteint (game over/win).
@@ -145,10 +165,17 @@ func _draw_title(sz: Vector2) -> void:
 	var magenta := Color(1.0, 0.10, 0.76)
 	var violet := Color(0.58, 0.25, 1.0)
 	var gold := Color(1.0, 0.78, 0.22)
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.002, 0.003, 0.018, 0.42), true)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.26)), Color(0.0, 0.0, 0.018, 0.76), true)
-	draw_rect(Rect2(Vector2(0, sz.y * 0.80), Vector2(sz.x, sz.y * 0.20)), Color(0.0, 0.0, 0.014, 0.82), true)
-	if _titleArt != null:
+	var art: Texture2D = _titlePortrait if sz.y > sz.x * 1.08 else _titleWide
+	if art != null:
+		_draw_cover_texture(art, sz)
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.018, 0.12), true)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * (0.34 if compact else 0.31))), Color(0.0, 0.0, 0.018, 0.44), true)
+		draw_rect(Rect2(Vector2(0, sz.y * 0.69), Vector2(sz.x, sz.y * 0.31)), Color(0.0, 0.0, 0.014, 0.44), true)
+	else:
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.002, 0.003, 0.018, 0.62), true)
+		draw_rect(Rect2(Vector2.ZERO, Vector2(sz.x, sz.y * 0.26)), Color(0.0, 0.0, 0.018, 0.76), true)
+		draw_rect(Rect2(Vector2(0, sz.y * 0.80), Vector2(sz.x, sz.y * 0.20)), Color(0.0, 0.0, 0.014, 0.82), true)
+	if art == null and _titleArt != null:
 		var art_h := sz.y * 1.08
 		var art_w := art_h * 1080.0 / 1920.0
 		var art_r := Rect2(Vector2((sz.x - art_w) * 0.5, sz.y * 0.08), Vector2(art_w, art_h))
@@ -158,12 +185,12 @@ func _draw_title(sz: Vector2) -> void:
 		var k := float(i) / 8.0
 		var yy := lerpf(horizon, sz.y * 0.985, k * k)
 		var col := cyan.lerp(magenta, k)
-		draw_line(Vector2(sz.x * (0.06 + k * 0.06), yy), Vector2(sz.x * (0.94 - k * 0.06), yy), Color(col.r, col.g, col.b, 0.22 - k * 0.10), 1.0 + k * 2.0)
+		draw_line(Vector2(sz.x * (0.06 + k * 0.06), yy), Vector2(sz.x * (0.94 - k * 0.06), yy), Color(col.r, col.g, col.b, 0.07 - k * 0.035), 1.0 + k * 1.4)
 	for side in [-1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0]:
 		var x0 := sz.x * 0.5
 		var x1 := sz.x * (0.5 + float(side) * 0.49)
 		var col2 := cyan if side <= 0.0 else magenta
-		draw_line(Vector2(x0, horizon), Vector2(x1, sz.y * 0.995), Color(col2.r, col2.g, col2.b, 0.18), 1.4)
+		draw_line(Vector2(x0, horizon), Vector2(x1, sz.y * 0.995), Color(col2.r, col2.g, col2.b, 0.055), 1.2)
 	for i in range(6):
 		var yscan := fmod(t * 48.0 + float(i) * 72.0, sz.y)
 		draw_line(Vector2(0, yscan), Vector2(sz.x, yscan), Color(0.7, 0.95, 1.0, 0.028), 1.0)
@@ -203,7 +230,7 @@ func _touch_small_controls(sz: Vector2) -> bool:
 	return _touch_ui() and minf(sz.x, sz.y) < 820.0
 
 func _phone_landscape(sz: Vector2) -> bool:
-	return _touch_ui() and sz.x > sz.y and sz.y < 430.0
+	return _touch_ui() and sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
 
 func _title_compact(sz: Vector2) -> bool:
 	return _touch_ui() and sz.x < 820.0 and sz.y > sz.x * 1.15
@@ -321,13 +348,13 @@ func _title_secondary_button_rect(idx: int, sz: Vector2) -> Rect2:
 	return Rect2(Vector2(row.x + float(idx) * (row.z + gap), row.y), Vector2(row.z, row.w))
 
 func _title_secondary_row(sz: Vector2) -> Vector4:
-	var safe_bottom := _mobile_web_bottom(sz) if _title_compact(sz) else _safe_bottom(sz)
+	var safe_bottom := _mobile_web_bottom(sz) if (_title_compact(sz) or _phone_landscape(sz)) else _safe_bottom(sz)
 	var gap := _title_secondary_gap(sz)
 	var h := _title_secondary_h(sz)
 	var total := minf(500.0 if (_title_compact(sz) or _phone_landscape(sz)) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
 	var w := (total - gap * 2.0) / 3.0
 	var x := (sz.x - total) * 0.5
-	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - clampf(sz.y * 0.032, 18.0, 30.0)
+	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - (8.0 if _phone_landscape(sz) else clampf(sz.y * 0.032, 18.0, 30.0))
 	return Vector4(x, y, w, h)
 
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
@@ -466,12 +493,19 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
 	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
-		if _title_compact(sz) or _phone_landscape(sz):
-			var restore_r := restore_button_rect(sz)
-			var hard_r := option_choice_rect("hard", sz)
-			var panel := Rect2(Vector2(14.0, restore_r.position.y - 8.0), Vector2(sz.x - 28.0, hard_r.position.y + hard_r.size.y - restore_r.position.y + 16.0))
-			draw_rect(panel, Color(0.003, 0.006, 0.018, 0.86), true)
-			draw_rect(panel, Color(0.70, 0.74, 1.0, 0.72), false, 2.0)
+		var restore_r := restore_button_rect(sz)
+		var hard_r := option_choice_rect("hard", sz)
+		var weak_r := quality_choice_rect("weak", sz)
+		var strong_r := quality_choice_rect("strong", sz)
+		var panel_left := minf(minf(restore_r.position.x, hard_r.position.x), weak_r.position.x) - 14.0
+		var panel_top := minf(restore_r.position.y, minf(weak_r.position.y, strong_r.position.y)) - 12.0
+		var panel_right := maxf(maxf(restore_r.position.x + restore_r.size.x, hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
+		var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
+		var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
+		panel = panel.intersection(Rect2(Vector2(10.0, _safe_top(sz) + 6.0), Vector2(sz.x - 20.0, _mobile_web_bottom(sz) - _safe_top(sz) - 12.0)))
+		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
+		draw_rect(panel, Color(0.0, 0.0, 0.0, 0.92), true)
+		draw_rect(panel, Color(0.70, 0.74, 1.0, 0.88), false, 2.0)
 		var quality_labels := {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
 		for q in ["weak", "strong"]:
 			var qr := quality_choice_rect(q, sz)
@@ -500,6 +534,53 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
 		_draw_action_button(quit_button_rect(sz), "QUIT", Color(1.0, 0.32, 0.24))
+
+func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
+	if game == null:
+		return
+	var total := maxi(0, int(game.lives))
+	if total <= 0:
+		return
+	var max_cols := 10 if sz.x >= 720.0 else 7
+	var rows := ceili(float(total) / float(max_cols))
+	rows = clampi(rows, 1, 4)
+	var cols := ceili(float(total) / float(rows))
+	var area_w := sz.x * (0.38 if sz.x >= 720.0 else 0.47)
+	var area_h := sz.y * (0.105 if sz.y >= 700.0 else 0.125)
+	var lr := minf(sz.y * 0.0145, minf(area_w / (float(cols) * 2.65 + 0.4), area_h / (float(rows) * 2.55 + 0.4)))
+	lr = maxf(4.0, lr)
+	var gap := lr * 2.55
+	var start_y := topY + float(hs) + sz.y * 0.022 + lr
+	for i in range(total):
+		var row := int(float(i) / float(cols))
+		var col := i - row * cols
+		_orb(Vector2(mx + lr + float(col) * gap, start_y + float(row) * gap), lr, Color(0.80, 0.82, 0.90))
+
+func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> void:
+	if game == null or not (String(game.status) in ["ready", "playing", "paused"]):
+		return
+	var mode := String(game_layout_mode)
+	var pref := String(orientation_pref)
+	var meaningful := pref == "portrait" or pref == "wide"
+	var label := "PORTRAIT" if mode == "portrait" else "WIDE"
+	var accent := Color(0.15, 0.96, 1.0) if mode == "wide" else Color(1.0, 0.48, 0.92)
+	if meaningful:
+		label = ("PORTRAIT +" if pref == "portrait" else "WIDE +")
+		accent = Color(1.0, 0.84, 0.28) if pref != mode else (Color(0.18, 1.0, 0.56) if pref == "wide" else Color(1.0, 0.36, 0.88))
+	var h := clampf(sz.y * 0.037, 26.0, 42.0)
+	var w := clampf(sz.x * 0.18, 118.0, 190.0)
+	var y := topY + float(hs) + sz.y * 0.018
+	var r := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	draw_rect(r.grow(5.0), Color(accent.r, accent.g, accent.b, 0.07), true)
+	draw_rect(r, Color(0.003, 0.009, 0.024, 0.72), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.78), false, 2.0)
+	var icon_w := h * (1.05 if mode == "portrait" else 1.45)
+	var icon_h := h * (1.45 if mode == "portrait" else 1.05)
+	var ix := r.position.x + 12.0
+	var iy := r.position.y + (h - icon_h) * 0.5
+	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.22), true)
+	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.88), false, 2.0)
+	draw_string(_fontB, Vector2(r.position.x + 18.0 + icon_w, r.position.y + h * 0.66), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - icon_w - 24.0, int(clampf(h * 0.42, 14.0, 21.0)), Color(0.96, 1.0, 1.0, 0.94))
 
 func _draw_paywall(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.015, 0.72), true)
@@ -658,14 +739,9 @@ func _draw() -> void:
 		draw_rect(Rect2(barX, barY, barW, barH), Color(barCol.r, barCol.g, barCol.b, 0.25), true)
 		var frac: float = clampf(game.comboTimer / 3.0, 0.0, 1.0)
 		draw_rect(Rect2(barX, barY, barW * frac, barH), barCol, true)
-	# VIES = mini billes chrome, PACKÉES juste sous STAGE (à gauche) ; au-delà de 6 → « ×N ».
-	var lr := sz.y * 0.0145
-	var ly := topY + float(hs) + sz.y * 0.022 + lr
-	var shown: int = mini(game.lives, 6)
-	for i in range(shown):
-		_orb(Vector2(mx + lr + i * lr * 2.6, ly), lr, Color(0.80, 0.82, 0.90))
-	if game.lives > 6:
-		draw_string(_font, Vector2(mx + lr + shown * lr * 2.6 + lr, ly + lr * 0.6), "×%d" % game.lives, HORIZONTAL_ALIGNMENT_LEFT, -1, int(sz.y * 0.030), Color(0.85, 0.9, 1.0))
+	# VIES = toutes les billes chrome accumulées, jamais de multiplicateur caché.
+	_draw_lives(sz, mx, topY, hs)
+	_draw_orientation_chip(sz, topY, hs)
 	var st: String = game.status
 	if st == "ready":
 		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))

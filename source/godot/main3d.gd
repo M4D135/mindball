@@ -64,6 +64,7 @@ var _lmbMoved := 0.0
 var _trackpadAdvanceT := 0.0
 var _trackpadBoostT := 0.0
 var _trackpadHeat := 0.0
+var _lastHapticMs := -100000
 
 var cam: Camera3D
 var _env: Environment
@@ -103,6 +104,7 @@ var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; 
 var _editorSlot := "personal"
 var _optionsOpen := false
 var _renderQuality := RENDER_QUALITY_STRONG
+var _renderQualityManual := false
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -119,6 +121,10 @@ var _layoutVp := Vector2.ZERO
 var _layoutProbeVp := Vector2.ZERO
 var _layoutStableFrames := 0
 var _layoutDirty := false
+var _layoutMode := "portrait"
+var _layoutOverride := ""
+var _lastTouchMs := -100000
+var _lastTouchPos := Vector2.INF
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
@@ -165,14 +171,23 @@ func _configure_window_and_world(args: Array) -> bool:
 	var aspect := 16.0 / 9.0
 	if vp.y > 0.0:
 		aspect = maxf(0.45, vp.x / vp.y)
-	var wide_layout := aspect >= 1.20 or "--wide" in args
-	if "--portrait" in args:
+	var forced := _layoutOverride
+	if "--wide" in args:
+		forced = "wide"
+	elif "--portrait" in args:
+		forced = "portrait"
+	var wide_layout := aspect >= 1.20
+	if forced == "wide":
+		wide_layout = true
+	elif forced == "portrait":
 		wide_layout = false
 	if wide_layout:
 		C.set_world_mode(false, aspect)
 		C.HALF_W = clampi(C.HALF_W, WIDE_MIN_HALF_W, WIDE_MAX_HALF_W)
+		_layoutMode = "wide"
 	else:
 		C.set_world_mode(true, 1.6)
+		_layoutMode = "portrait"
 	C.PADDLE_W_SCALE = float(C.HALF_W) / 360.0   # compat rendu/anciens helpers ; la collision lit Game.world.
 	_layoutVp = vp
 	return old_hw != C.HALF_W or old_hh != C.HALF_H
@@ -188,20 +203,96 @@ func _load_local_settings() -> void:
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
 		var d: Dictionary = parsed
-		_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
+		if d.has("render_quality"):
+			_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
+			_renderQualityManual = bool(d.get("render_quality_manual", true))
 
 func _save_local_settings() -> void:
 	var f: FileAccess = FileAccess.open(LOCAL_SETTINGS_PATH, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"render_quality": _renderQuality}))
+	f.store_string(JSON.stringify({"render_quality": _renderQuality, "render_quality_manual": true}))
 	f.close()
 
 func _set_render_quality(q: int, persist := true) -> void:
 	_renderQuality = clampi(q, RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
+	if persist:
+		_renderQualityManual = true
 	_apply_render_quality()
 	if persist:
 		_save_local_settings()
+
+func _apply_quality_args() -> void:
+	if "--quality-weak" in _uargs or "--pc-faible" in _uargs:
+		_renderQuality = RENDER_QUALITY_WEAK
+		_renderQualityManual = true
+	elif "--quality-strong" in _uargs or "--pc-costaud" in _uargs:
+		_renderQuality = RENDER_QUALITY_STRONG
+		_renderQualityManual = true
+
+func _os_string(method: String) -> String:
+	if OS.has_method(method):
+		var value: Variant = OS.call(method)
+		return str(value)
+	return ""
+
+func _first_number_after(text: String, marker: String) -> int:
+	var p := text.find(marker)
+	if p < 0:
+		return -1
+	p += marker.length()
+	var digits := ""
+	while p < text.length():
+		var ch := text.substr(p, 1)
+		if ch >= "0" and ch <= "9":
+			digits += ch
+		elif digits != "":
+			break
+		p += 1
+	return int(digits) if digits != "" else -1
+
+func _contains_any(text: String, words: Array) -> bool:
+	for w in words:
+		if text.find(String(w)) >= 0:
+			return true
+	return false
+
+func _apple_high_end_quality(profile: String, vp: Vector2) -> int:
+	var iphone_major := _first_number_after(profile, "iphone")
+	var ipad_major := _first_number_after(profile, "ipad")
+	var chip_a := _first_number_after(profile, "a")
+	var long_edge := maxf(vp.x, vp.y)
+	var short_edge := minf(vp.x, vp.y)
+	if _contains_any(profile, ["pro max", "pro", "max", "m1", "m2", "m3", "m4", "a17", "a18", "a19"]):
+		return RENDER_QUALITY_STRONG
+	if iphone_major >= 15 or ipad_major >= 13 or chip_a >= 16:
+		return RENDER_QUALITY_STRONG
+	if long_edge >= 1180.0 and short_edge >= 760.0:
+		return RENDER_QUALITY_STRONG
+	if OS.has_feature("web") and long_edge >= 780.0 and short_edge >= 390.0:
+		return RENDER_QUALITY_STRONG
+	return RENDER_QUALITY_WEAK
+
+func _auto_render_quality() -> int:
+	var os_name := OS.get_name()
+	var is_web := OS.has_feature("web")
+	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2.ZERO
+	if not is_web and DisplayServer.get_screen_count() > 0:
+		var screen := Vector2(DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()))
+		vp = Vector2(maxf(vp.x, screen.x), maxf(vp.y, screen.y))
+	var profile := (_os_string("get_model_name") + " " + _os_string("get_processor_name")).to_lower()
+	if os_name == "iOS":
+		return _apple_high_end_quality(profile, vp)
+	if is_web:
+		var small_touch_canvas := minf(vp.x, vp.y) < 700.0 and maxf(vp.x, vp.y) < 1400.0
+		if profile.find("iphone") >= 0 or profile.find("ipad") >= 0:
+			return _apple_high_end_quality(profile, vp)
+		if small_touch_canvas:
+			return RENDER_QUALITY_STRONG if _apple_high_end_quality(profile, vp) == RENDER_QUALITY_STRONG else RENDER_QUALITY_WEAK
+		return RENDER_QUALITY_STRONG
+	if os_name == "Android":
+		return RENDER_QUALITY_STRONG if _contains_any(profile, ["ultra", "pro", "pixel 8", "pixel 9", "s23", "s24", "s25", "snapdragon 8"]) else RENDER_QUALITY_WEAK
+	return RENDER_QUALITY_STRONG
 
 func _apply_render_quality() -> void:
 	var vp := get_viewport()
@@ -211,12 +302,15 @@ func _apply_render_quality() -> void:
 	vp.use_taa = false
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	if _renderQuality == RENDER_QUALITY_WEAK:
-		vp.msaa_3d = Viewport.MSAA_2X
-		vp.scaling_3d_scale = 0.88
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 0.62
 		if _env != null:
 			_env.glow_enabled = true
-			_env.glow_intensity = 0.55
-			_env.glow_strength = 0.92
+			_env.glow_intensity = 0.30
+			_env.glow_strength = 0.52
+			_env.glow_bloom = 0.032
+			for i in range(7):
+				_env.set_glow_level(i, 0.68 if (i >= 1 and i <= 2) else 0.0)
 	else:
 		vp.msaa_3d = Viewport.MSAA_4X
 		vp.scaling_3d_scale = 1.0
@@ -224,11 +318,20 @@ func _apply_render_quality() -> void:
 			_env.glow_enabled = true
 			_env.glow_intensity = 0.65
 			_env.glow_strength = 1.0
+			_env.glow_bloom = 0.08
+			for i in range(7):
+				_env.set_glow_level(i, 1.0 if (i >= 1 and i <= 4) else 0.0)
+
+func _render_depth() -> float:
+	return DRAW * (0.64 if _renderQuality == RENDER_QUALITY_WEAK else 1.0)
 
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
 	_load_local_settings()
 	_configure_window_and_world(_uargs)
+	_apply_quality_args()
+	if not _renderQualityManual:
+		_renderQuality = _auto_render_quality()
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_queue_viewport_layout_refresh):
 		get_viewport().size_changed.connect(_queue_viewport_layout_refresh)
 	game = Game.new()
@@ -286,8 +389,12 @@ func _ready() -> void:
 			game.status = "title"
 			demo = false
 			_tutorialOpen = true
-		if "--shot" in _uargs:
-			_shot_capture()
+		if "--options-screen" in _uargs:
+			game.status = "title"
+			demo = false
+			_optionsOpen = true
+	if "--shot" in _uargs:
+		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
 		if "--proc" in _uargs:      # campagne PROCÉDURALE (comme l'attract) au lieu du pack éditeur
 			game.clear_editor_pack()
@@ -430,10 +537,50 @@ func _refresh_viewport_layout() -> void:
 		_build_corridor()
 	if cam != null:
 		cam.keep_aspect = Camera3D.KEEP_HEIGHT
-		cam.far = _camZ + (C.FOCAL + DRAW) * S * 1.5
+		cam.far = _camZ + (C.FOCAL + _render_depth()) * S * 1.5
 	if _refProbe != null:
 		_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
 		_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE
+
+func _layout_toggle_allowed() -> bool:
+	var os_name := OS.get_name()
+	return OS.has_feature("web") or (os_name in ["macOS", "Windows", "Linux", "FreeBSD", "NetBSD", "OpenBSD", "BSD"])
+
+func _clamp_play_positions() -> void:
+	if game == null:
+		return
+	var lim_x := maxf(0.0, float(C.HALF_W) - game.paddle.eff_hw())
+	var lim_y := maxf(0.0, float(C.HALF_H) - game.paddle.eff_hh())
+	game.paddle.x = clampf(game.paddle.x, -lim_x, lim_x)
+	game.paddle.y = clampf(game.paddle.y, -lim_y, lim_y)
+	for b in game.balls:
+		b.x = clampf(b.x, -float(C.HALF_W) + float(C.BALL_R), float(C.HALF_W) - float(C.BALL_R))
+		b.y = clampf(b.y, -float(C.HALF_H) + float(C.BALL_R), float(C.HALF_H) - float(C.BALL_R))
+
+func _apply_layout_now() -> void:
+	_configure_window_and_world(_uargs)
+	if game != null:
+		game.set_world_size(float(C.HALF_W), float(C.HALF_H))
+		_clamp_play_positions()
+		game.rebuild_field()
+	if _corridor != null:
+		_build_corridor()
+	if cam != null:
+		cam.keep_aspect = Camera3D.KEEP_HEIGHT
+		cam.far = _camZ + (C.FOCAL + _render_depth()) * S * 1.5
+	if _refProbe != null:
+		_refProbe.size = Vector3(float(C.HALF_W) * 2.0 * S * 1.05, float(C.HALF_H) * 2.0 * S * 1.05, 20.0)
+		_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE
+	_request_hud_refresh()
+
+func _toggle_layout_mode() -> void:
+	if not _layout_toggle_allowed():
+		return
+	_layoutOverride = "portrait" if _layoutMode == "wide" else "wide"
+	_layoutDirty = false
+	_layoutProbeVp = Vector2.ZERO
+	_layoutStableFrames = 0
+	_apply_layout_now()
 
 # --------------------------------------------------------------- SETUP
 func _build_environment() -> void:
@@ -488,7 +635,7 @@ func _build_camera() -> void:
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
 	cam.fov = rad_to_deg(fov_rad)
 	cam.near = 0.02
-	cam.far = _camZ + (C.FOCAL + DRAW) * S * 1.5
+	cam.far = _camZ + (C.FOCAL + _render_depth()) * S * 1.5
 	add_child(cam)
 
 func _corridor_shader() -> Shader:
@@ -506,7 +653,7 @@ func _build_corridor() -> void:
 		add_child(_corridor)
 	var hw := C.HALF_W * S
 	var hh := C.HALF_H * S
-	var depth := DRAW * S
+	var depth := _render_depth() * S
 	var ntl := Vector3(-hw, hh, 0); var ntr := Vector3(hw, hh, 0); var nbr := Vector3(hw, -hh, 0); var nbl := Vector3(-hw, -hh, 0)
 	var ftl := Vector3(-hw, hh, -depth); var ftr := Vector3(hw, hh, -depth); var fbr := Vector3(hw, -hh, -depth); var fbl := Vector3(-hw, -hh, -depth)
 	var st := SurfaceTool.new()
@@ -760,6 +907,7 @@ func _request_hud_refresh() -> void:
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty if game != null else _hud.difficulty
 	_hud.render_quality = _renderQuality
+	_hud.game_layout_mode = _layoutMode
 	_hud.paywall_open = _paywallOpen
 	_hud.paywall_kind = _paywallKind
 	_hud.paywall_message = _paywallMessage
@@ -950,8 +1098,7 @@ func _process(dt: float) -> void:
 		if _editor.test_should_end():
 			_editor.resume_from_test(String(game.status) != "gameover" or _editor.test_loses == 0)
 	if (game.status == "title" or game.status == "intro") and inp.launch:
-		inp.menuStart = 1   # tout tap sur le titre = lancer la campagne (plus de sélecteur de mode)
-		inp.launch = false
+		inp.launch = false   # accueil piloté par boutons uniquement
 	elif (game.status == "gameover" or game.status == "win") and inp.launch:
 		inp.restart = true   # TAP = rejouer (pas de touche R sur iPhone)
 		inp.launch = false
@@ -1009,6 +1156,7 @@ func _process(dt: float) -> void:
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty
 	_hud.render_quality = _renderQuality
+	_hud.game_layout_mode = _layoutMode
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
@@ -1178,13 +1326,14 @@ func _draw_shadows() -> void:
 	var verts: Array = []
 	for b in game.balls:
 		_collect_blob(verts, b.x, maxf(0.0, b.z - game.playerZ), b.y, HH, C.BALL_R * 1.15)
-	for o in game.obstacles:
-		if o.get("broken") or o.get("electric") or o.get("boss") != null or o.get("kind") == "brick":
-			continue
-		var oz: float = o["z"] - game.playerZ
-		if oz < 20.0 or oz > 2400.0:
-			continue
-		_collect_blob(verts, float(o["x"]), oz, float(o["y"]) + float(o["h"]) * 0.5, HH, float(o["w"]) * 0.45)
+	if _renderQuality != RENDER_QUALITY_WEAK:
+		for o in game.obstacles:
+			if o.get("broken") or o.get("electric") or o.get("boss") != null or o.get("kind") == "brick":
+				continue
+			var oz: float = o["z"] - game.playerZ
+			if oz < 20.0 or oz > 2400.0:
+				continue
+			_collect_blob(verts, float(o["x"]), oz, float(o["y"]) + float(o["h"]) * 0.5, HH, float(o["w"]) * 0.45)
 	for b in game.balls:   # REFLET MIROIR de la bille au sol
 		_collect_reflection(verts, b.x, maxf(0.0, b.z - game.playerZ), b.y, HH, float(C.BALL_R) * 1.05)
 	# REFLET NÉON de la bille sur le sol (effet 3D : la bille éclaire le sol au contact)
@@ -1365,7 +1514,7 @@ func _build_world() -> void:
 	# ÉDITION : horizon = TOUT LE NIVEAU (revenir au début ne fait plus disparaître les objets posés
 	# loin devant — 2e signalement David). Le couloir lui-même s'arrête plus tôt (perf) : les objets
 	# lointains flottent dans la pénombre avec le plancher de fade, c'est voulu (vue d'ensemble).
-	_drawH = maxf(DRAW * 2.4, game.editor_span() + 600.0) if _editing_h else DRAW
+	_drawH = maxf(DRAW * 2.4, game.editor_span() + 600.0) if _editing_h else _render_depth()
 	_fadeFloor = 0.3 if _editing_h else 0.0
 	var theme := _theme()
 	var pZ: float = game.playerZ
@@ -1441,7 +1590,7 @@ func _build_world() -> void:
 	# ACCÉLÉRATION : traînées lumineuses qui FILENT sur les côtés/sol vers la caméra (centre
 	# DÉGAGÉ, on voit le couloir) → vraie sensation de vitesse 3D. + coup de FOV (cf _process).
 	if game.boostFx:
-		var boost_count := 36
+		var boost_count := 12 if _renderQuality == RENDER_QUALITY_WEAK else 36
 		for bi in range(boost_count):
 			var sd := float(bi) * 0.61803398
 			var side := bi % 3                                   # 0=gauche 1=droite 2=sol ; plafond retiré
@@ -1459,7 +1608,7 @@ func _build_world() -> void:
 			_seg(_p3(ax, ay, zc), _p3(bx, by, zc + ln), c)
 
 	# POUSSIÈRE DE PROFONDEUR (starfield/parallax) : fins traits qui DÉFILENT dans le volume → profondeur 3D
-	var dust_count := 40
+	var dust_count := 8 if _renderQuality == RENDER_QUALITY_WEAK else 40
 	for di in range(dust_count):
 		var sd := float(di) * 0.61803398
 		var dx := (fmod(sd * 5.73, 1.0) * 2.0 - 1.0) * hw * 0.92
@@ -2534,7 +2683,8 @@ func _update_ball() -> void:
 		# suivante (sinon ~83 ms de couleurs de l'ancien niveau sur le chrome).
 		_probeTick += 1
 		var pstage: int = game.stage_index_at(b.z) if game.has_method("stage_index_at") else 0
-		if _probeTick % 5 == 0 or pstage != _probeStage:
+		var probe_step := 14 if _renderQuality == RENDER_QUALITY_WEAK else 5
+		if _probeTick % probe_step == 0 or pstage != _probeStage:
 			_refProbe.update_mode = ReflectionProbe.UPDATE_ONCE
 			_probeStage = pstage
 	if not b.stuck:                                # trail : positions absolues récentes
@@ -2570,6 +2720,13 @@ func _react_event(ev: Dictionary) -> void:
 		_shocks.append({"x": ex, "y": ey, "z": ez, "t0": game.time, "col": scol, "thick": sthick})
 		if _shocks.size() > 2:
 			_shocks.pop_front()
+	match et:
+		"launch", "powerup", "levelup", "cleared":
+			_haptic("medium")
+		"lose", "break", "gameover", "win":
+			_haptic("heavy")
+		"paddle", "perfect", "wallX", "wallY", "gate", "obstacle", "electric":
+			_haptic("light")
 	match et:
 		"paddle", "perfect":
 			_padHitT = game.time
@@ -2629,7 +2786,7 @@ func _spawn_burst(x: float, y: float, z: float, col: Color, n: int) -> void:
 		var sp := 90.0 + randf() * 230.0
 		var vz := (randf() - 0.5) * 340.0
 		_particles.append({"p": Vector3(x, y, z), "v": Vector3(cos(ang) * sp, sin(ang) * sp, vz), "life": 0.26 + randf() * 0.20, "col": col})
-	var cap := 180
+	var cap := 42 if _renderQuality == RENDER_QUALITY_WEAK else 180
 	if _particles.size() > cap:
 		_particles = _particles.slice(_particles.size() - cap)
 
@@ -2654,12 +2811,50 @@ func _is_real_touch_event(event: InputEvent) -> bool:
 	# desktop controls stay stuck in "one finger" mode and wheel/pinch gestures are ignored.
 	return os_name != "macOS" and event.device != -1
 
+func _remember_touch(pos: Vector2) -> void:
+	_lastTouchMs = Time.get_ticks_msec()
+	_lastTouchPos = pos
+
+func _is_synthetic_mouse_after_touch(event: InputEvent) -> bool:
+	if not (event is InputEventMouseButton):
+		return false
+	if not (OS.has_feature("web") or OS.get_name() in ["iOS", "Android"]):
+		return false
+	var age := Time.get_ticks_msec() - _lastTouchMs
+	if age < 0 or age > 700:
+		return false
+	if not _lastTouchPos.is_finite():
+		return true
+	return event.position.distance_to(_lastTouchPos) < 96.0
+
 func _trackpad_pulse(strength: float, boost := false, seconds := TRACKPAD_PULSE_S) -> void:
 	_trackpadAdvanceT = maxf(_trackpadAdvanceT, seconds)
 	_trackpadHeat = clampf(_trackpadHeat + strength, 0.0, 1.0)
 	if boost or _trackpadHeat > 0.70:
 		_trackpadBoostT = maxf(_trackpadBoostT, seconds * 1.35)
 	_titleSinceMs = Time.get_ticks_msec()
+
+func _haptic(kind: String) -> void:
+	var os_name := OS.get_name()
+	if os_name != "iOS" and os_name != "Android":
+		return
+	var now := Time.get_ticks_msec()
+	var gap := 45
+	var duration := 22
+	match kind:
+		"heavy":
+			gap = 120
+			duration = 88
+		"medium":
+			gap = 80
+			duration = 46
+		"light":
+			gap = 40
+			duration = 18
+	if now - _lastHapticMs < gap:
+		return
+	_lastHapticMs = now
+	Input.vibrate_handheld(duration)
 
 ## MULTITOUCH iPhone (porté de la version 2D) : tap court = lancer, drag relatif = raquette (gèle au lâcher).
 func _input(event: InputEvent) -> void:
@@ -2669,8 +2864,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if _handle_hud_button_input(event):
 		return
+	if _is_synthetic_mouse_after_touch(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch and _is_real_touch_event(event):
 		if event.pressed:
+			_remember_touch(event.position)
 			_touches[event.index] = event.position
 			_touchMode = true
 			_titleSinceMs = Time.get_ticks_msec()   # toute activité tactile relance le compteur d'inactivité
@@ -2702,6 +2901,9 @@ func _input(event: InputEvent) -> void:
 		_trackpad_pulse(minf(0.65, event.delta.length() * 0.08 + 0.10), Input.is_key_pressed(KEY_SHIFT))
 	elif event is InputEventMagnifyGesture:
 		_trackpad_pulse(0.70, true, TRACKPAD_PULSE_S * 1.2)
+	elif event is InputEventMouseButton and event.device != -1 and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
+		_toggle_layout_mode()
+		get_viewport().set_input_as_handled()
 	# Trackpad Mac: un scroll deux doigts arrive souvent comme molette haute résolution plutôt que PanGesture.
 	elif event is InputEventMouseButton and event.device != -1 \
 		and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
@@ -2734,8 +2936,12 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		return false
 	var pos := Vector2.INF
 	if event is InputEventScreenTouch and event.pressed and _is_real_touch_event(event):
+		_remember_touch(event.position)
 		pos = event.position
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		if _is_synthetic_mouse_after_touch(event):
+			get_viewport().set_input_as_handled()
+			return true
 		pos = event.position
 	else:
 		return false

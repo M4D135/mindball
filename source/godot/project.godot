@@ -32,6 +32,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/handheld/orientation=6
 window/dpi/allow_hidpi=true
+window/dpi/allow_hidpi.web=false
 window/stretch/mode="disabled"
 window/stretch/aspect="expand"
 window/ios/hide_status_bar=true

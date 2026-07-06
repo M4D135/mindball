@@ -23,7 +23,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 104-web-square"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 105-web-fast"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)

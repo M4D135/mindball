@@ -805,6 +805,15 @@ func _restore_store_purchases() -> void:
 	_paywallMessage = commerce.last_message
 	_set_campaign_mode(_campaignMode)
 
+func _unlock_web_demo_editor() -> bool:
+	if commerce == null or commerce.has_level_editor() or not OS.has_feature("web"):
+		return false
+	commerce.grant_from_native(RicocheyCommerce.PRODUCT_LEVEL_EDITOR)
+	commerce.last_message = "Achat demo web valide"
+	_paywallMessage = commerce.last_message
+	_set_campaign_mode(_campaignMode)
+	return true
+
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
 	_demoStepped = false
@@ -2683,9 +2692,10 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			return true
 	if _hud_button_rect("editor", sz).has_point(pos):
 		if commerce != null and not commerce.has_level_editor():
-			_open_paywall(RicocheyCommerce.ENTITLEMENT_LEVEL_EDITOR)
-			get_viewport().set_input_as_handled()
-			return true
+			if not _unlock_web_demo_editor():
+				_open_paywall(RicocheyCommerce.ENTITLEMENT_LEVEL_EDITOR)
+				get_viewport().set_input_as_handled()
+				return true
 		if _editor != null:
 			if _editor.test_mode and not _editor.active:
 				_editor.resume_from_test(false)   # retour manuel pendant un test → contexte restauré

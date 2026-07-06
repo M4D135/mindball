@@ -23,7 +23,7 @@ var tutorial_mode := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleArt: Texture2D   # artwork synthwave de l'écran titre (SVG importé)
-const VERSION := "build 111-web-original"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 112-web-mobile-ui"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -139,6 +139,7 @@ func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_r
 ## ÉCRAN TITRE : synthwave 80s par-dessus la scène 3D live, avec menus larges et lisibles.
 func _draw_title(sz: Vector2) -> void:
 	var t: float = game.time
+	var compact := _title_compact(sz)
 	var cyan := Color(0.05, 0.94, 1.0)
 	var magenta := Color(1.0, 0.10, 0.76)
 	var violet := Color(0.58, 0.25, 1.0)
@@ -167,8 +168,8 @@ func _draw_title(sz: Vector2) -> void:
 		draw_line(Vector2(0, yscan), Vector2(sz.x, yscan), Color(0.7, 0.95, 1.0, 0.028), 1.0)
 	draw_line(Vector2(sz.x * 0.08, sz.y * 0.095), Vector2(sz.x * 0.92, sz.y * 0.095), Color(cyan.r, cyan.g, cyan.b, 0.34), 2.0)
 	draw_line(Vector2(sz.x * 0.20, sz.y * 0.225), Vector2(sz.x * 0.80, sz.y * 0.225), Color(magenta.r, magenta.g, magenta.b, 0.32), 2.0)
-	var logo_h := int(clampf(minf(sz.x * 0.130, sz.y * 0.150), 54.0, 122.0))
-	var logo_y := sz.y * 0.165
+	var logo_h := int(clampf(minf(sz.x * (0.155 if compact else 0.130), sz.y * (0.090 if compact else 0.150)), 44.0 if compact else 54.0, 82.0 if compact else 122.0))
+	var logo_y := _safe_top(sz) + clampf(sz.y * 0.115, 58.0, 96.0) if compact else sz.y * 0.165
 	draw_string(_fontB, Vector2(-5.0, logo_y + 2.0), "RICOCHEY", HORIZONTAL_ALIGNMENT_CENTER, sz.x, logo_h, Color(cyan.r, cyan.g, cyan.b, 0.30))
 	draw_string(_fontB, Vector2(5.0, logo_y - 2.0), "RICOCHEY", HORIZONTAL_ALIGNMENT_CENTER, sz.x, logo_h, Color(magenta.r, magenta.g, magenta.b, 0.34))
 	_neon(sz, "RICOCHEY", logo_y, logo_h, Color(0.98, 1.0, 1.0), Color(0.22, 1.55, 2.25))
@@ -176,7 +177,8 @@ func _draw_title(sz: Vector2) -> void:
 	draw_line(Vector2(sz.x * 0.28, bar_y), Vector2(sz.x * 0.72, bar_y), Color(violet.r, violet.g, violet.b, 0.38), 2.0)
 	draw_line(Vector2(sz.x * 0.36, bar_y + 8.0), Vector2(sz.x * 0.64, bar_y + 8.0), Color(gold.r, gold.g, gold.b, 0.30), 1.0)
 	_draw_title_mode_buttons(sz)
-	_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
+	if not compact:
+		_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
 	if demo:
 		_ctext(sz, "DÉMO", sz.y * 0.060, int(clampf(sz.x * 0.034, 14.0, 22.0)), Color(1, 1, 0.3))
 
@@ -192,15 +194,30 @@ func _safe_top(_sz: Vector2) -> float:
 func _title_grid(sz: Vector2) -> bool:
 	return sz.x >= 720.0 and sz.y >= 430.0
 
+func _title_compact(sz: Vector2) -> bool:
+	return OS.has_feature("web") and sz.x < 560.0 and sz.y > sz.x * 1.15
+
+func _mobile_web_bottom(sz: Vector2) -> float:
+	var b := _safe_bottom(sz)
+	if _title_compact(sz):
+		b -= clampf(sz.y * 0.118, 86.0, 126.0)
+	return maxf(_safe_top(sz) + 360.0, b)
+
 func editor_button_rect(sz: Vector2) -> Rect2:
+	if _title_compact(sz):
+		var h := 36.0
+		return Rect2(Vector2(10.0, _mobile_web_bottom(sz) - h), Vector2(106.0, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
 
 func title_editor_button_rect(sz: Vector2) -> Rect2:
-	var row := _title_secondary_row(sz)
-	return Rect2(Vector2(row.x + row.z + row.w, row.y), Vector2(row.z, row.w))
+	return _title_secondary_button_rect(1, sz)
 
 func quit_button_rect(sz: Vector2) -> Rect2:
+	if _title_compact(sz):
+		var w := 82.0
+		var h := 36.0
+		return Rect2(Vector2(sz.x - w - 10.0, _mobile_web_bottom(sz) - h), Vector2(w, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
 
@@ -217,39 +234,65 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 		y0 = maxf(sz.y * 0.335, y0)
 		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
 		return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
-	var gap2 := 9.0
-	var h2 := 52.0
+	var gap2 := clampf(sz.y * 0.008, 6.0, 9.0) if _title_compact(sz) else 9.0
+	var h2 := clampf(sz.y * 0.052, 42.0, 48.0) if _title_compact(sz) else 52.0
 	var w2 := minf(380.0, sz.x - 44.0)
 	var x := maxf(16.0, (sz.x - w2) * 0.5)
 	var idx2: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+	if _title_compact(sz):
+		w2 = minf(430.0, sz.x - 34.0)
+		x = maxf(14.0, (sz.x - w2) * 0.5)
+		var total_h := h2 * 4.0 + gap2 * 3.0
+		var play := title_play_button_rect(sz)
+		var y0 := play.position.y - total_h - clampf(sz.y * 0.020, 12.0, 18.0)
+		y0 = maxf(_safe_top(sz) + clampf(sz.y * 0.260, 188.0, 246.0), y0)
+		return Rect2(Vector2(x, y0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 
 func options_button_rect(sz: Vector2) -> Rect2:
+	if _title_compact(sz):
+		var w := 96.0
+		var h := 36.0
+		return Rect2(Vector2(sz.x - w - 10.0, _mobile_web_bottom(sz) - h), Vector2(w, h))
 	return Rect2(Vector2(maxf(170.0, sz.x - 154.0), _safe_bottom(sz) - 68.0), Vector2(138.0, 52.0))
 
 func title_options_button_rect(sz: Vector2) -> Rect2:
-	var row := _title_secondary_row(sz)
-	return Rect2(Vector2(row.x + (row.z + row.w) * 2.0, row.y), Vector2(row.z, row.w))
+	return _title_secondary_button_rect(2, sz)
 
 func title_tutorial_button_rect(sz: Vector2) -> Rect2:
-	var row := _title_secondary_row(sz)
-	return Rect2(Vector2(row.x, row.y), Vector2(row.z, row.w))
+	return _title_secondary_button_rect(0, sz)
 
 func title_play_button_rect(sz: Vector2) -> Rect2:
+	if _title_compact(sz):
+		var w2 := minf(330.0, sz.x - 72.0)
+		var h2 := clampf(sz.y * 0.056, 46.0, 52.0)
+		var y2 := _mobile_web_bottom(sz) - _title_secondary_h(sz) - clampf(sz.y * 0.014, 10.0, 14.0) - h2
+		return Rect2(Vector2((sz.x - w2) * 0.5, y2), Vector2(w2, h2))
 	var safe_bottom := _safe_bottom(sz)
 	var w := clampf(sz.x * 0.34, 260.0, 430.0)
 	var h := clampf(sz.y * 0.074, 54.0, 66.0)
 	var y := safe_bottom - h - clampf(sz.y * 0.118, 78.0, 108.0)
 	return Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
 
+func _title_secondary_gap(sz: Vector2) -> float:
+	return clampf(sz.x * 0.018, 6.0, 8.0) if _title_compact(sz) else 10.0
+
+func _title_secondary_h(sz: Vector2) -> float:
+	return clampf(sz.y * 0.041, 32.0, 36.0) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0)
+
+func _title_secondary_button_rect(idx: int, sz: Vector2) -> Rect2:
+	var row := _title_secondary_row(sz)
+	var gap := _title_secondary_gap(sz)
+	return Rect2(Vector2(row.x + float(idx) * (row.z + gap), row.y), Vector2(row.z, row.w))
+
 func _title_secondary_row(sz: Vector2) -> Vector4:
-	var safe_bottom := _safe_bottom(sz)
-	var gap := 10.0
-	var h := clampf(sz.y * 0.054, 40.0, 48.0)
-	var total := minf(620.0, sz.x - 36.0)
+	var safe_bottom := _mobile_web_bottom(sz) if _title_compact(sz) else _safe_bottom(sz)
+	var gap := _title_secondary_gap(sz)
+	var h := _title_secondary_h(sz)
+	var total := minf(500.0 if _title_compact(sz) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
 	var w := (total - gap * 2.0) / 3.0
 	var x := (sz.x - total) * 0.5
-	var y := safe_bottom - h - clampf(sz.y * 0.032, 18.0, 30.0)
+	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - clampf(sz.y * 0.032, 18.0, 30.0)
 	return Vector4(x, y, w, h)
 
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
@@ -265,20 +308,21 @@ func restore_button_rect(sz: Vector2) -> Rect2:
 
 func tutorial_try_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(340.0, sz.x - 72.0)
-	var h := 52.0
+	var h := 48.0 if _title_compact(sz) else 52.0
 	var x := (sz.x - w * 2.0 - 16.0) * 0.5
 	if sz.x < 560.0:
 		x = (sz.x - w) * 0.5
-	return Rect2(Vector2(maxf(24.0, x), _safe_bottom(sz) - 92.0), Vector2(w, h))
+	var y := (_mobile_web_bottom(sz) - h) if _title_compact(sz) else (_safe_bottom(sz) - 92.0)
+	return Rect2(Vector2(maxf(24.0, x), y), Vector2(w, h))
 
 func tutorial_close_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(220.0, sz.x - 72.0)
-	var h := 52.0
+	var h := 48.0 if _title_compact(sz) else 52.0
 	var try_r := tutorial_try_button_rect(sz)
 	var x := try_r.position.x + try_r.size.x + 16.0
 	if sz.x < 560.0:
 		x = (sz.x - w) * 0.5
-		return Rect2(Vector2(x, try_r.position.y - h - 12.0), Vector2(w, h))
+		return Rect2(Vector2(x, try_r.position.y - h - (10.0 if _title_compact(sz) else 12.0)), Vector2(w, h))
 	return Rect2(Vector2(x, try_r.position.y), Vector2(w, h))
 
 func paywall_buy_rect(sz: Vector2) -> Rect2:
@@ -302,7 +346,9 @@ func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
 	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.84), false, 2.0)
 	draw_line(r.position + Vector2(8.0, 5.0), r.position + Vector2(r.size.x - 8.0, 5.0), Color(1.0, 1.0, 1.0, 0.24), 1.0)
 	draw_line(r.position + Vector2(8.0, r.size.y - 5.0), r.position + Vector2(r.size.x - 8.0, r.size.y - 5.0), Color(accent.r, accent.g, accent.b, 0.18), 1.0)
-	var h := int(maxf(18.0, r.size.y * 0.42))
+	var max_h := maxf(18.0, r.size.y * 0.42)
+	var fit_h := r.size.x * 0.145 if text.length() >= 7 else max_h
+	var h := int(clampf(minf(max_h, fit_h), 13.0, max_h))
 	draw_string(_fontB, Vector2(r.position.x, r.position.y + r.size.y * 0.64), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, h, Color(0.94, 0.98, 1.0))
 
 func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, locked := false, selected := false) -> void:
@@ -424,10 +470,11 @@ func _draw_tutorial(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.018, 0.86), true)
 	var cyan := Color(0.05, 0.94, 1.0)
 	var pink := Color(1.0, 0.16, 0.78)
-	_neon(sz, "TUTORIEL", _safe_top(sz) + clampf(sz.y * 0.080, 48.0, 76.0), int(clampf(sz.x * 0.075, 36.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
-	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + clampf(sz.y * 0.142, 88.0, 120.0), int(clampf(sz.x * 0.024, 14.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
-	var top := _safe_top(sz) + clampf(sz.y * 0.19, 126.0, 166.0)
-	var bottom_limit := tutorial_try_button_rect(sz).position.y - 22.0
+	var compact := _title_compact(sz)
+	_neon(sz, "TUTORIEL", _safe_top(sz) + clampf(sz.y * (0.070 if compact else 0.080), 44.0, 76.0), int(clampf(sz.x * (0.070 if compact else 0.075), 30.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
+	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0), int(clampf(sz.x * (0.021 if compact else 0.024), 12.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
+	var top := _safe_top(sz) + clampf(sz.y * (0.165 if compact else 0.190), 112.0, 166.0)
+	var bottom_limit := (tutorial_close_button_rect(sz).position.y - 14.0) if compact else tutorial_try_button_rect(sz).position.y - 22.0
 	var area_h := maxf(240.0, bottom_limit - top)
 	if sz.x >= 760.0:
 		var gap := 14.0
@@ -440,10 +487,10 @@ func _draw_tutorial(sz: Vector2) -> void:
 		_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
 		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "MAC TRACKPAD", "souris vise / clic avance", "scroll 2 doigts, pinch boost", Color(0.70, 0.76, 1.0), 2)
 	else:
-		var gap2 := 9.0
+		var gap2 := 7.0 if compact else 9.0
 		var w2 := minf(420.0, sz.x - 36.0)
 		var x2 := (sz.x - w2) * 0.5
-		var h2 := minf(76.0, (area_h - gap2 * 4.0) / 5.0)
+		var h2 := minf(76.0 if not compact else 70.0, (area_h - gap2 * 4.0) / 5.0)
 		var labels := [
 			["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
 			["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],

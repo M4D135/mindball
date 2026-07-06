@@ -29,7 +29,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "build 121-ios-demo-menu"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "build 122-mobile-menu-xl"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -229,6 +229,10 @@ func _touch_ui() -> bool:
 func _native_ios() -> bool:
 	return OS.get_name() == "iOS"
 
+func _native_mobile() -> bool:
+	var os_name := OS.get_name()
+	return os_name == "iOS" or os_name == "Android"
+
 func _touch_small_controls(sz: Vector2) -> bool:
 	return _touch_ui() and minf(sz.x, sz.y) < 820.0
 
@@ -238,10 +242,30 @@ func _ios_title_scale(sz: Vector2) -> float:
 	return 1.08 if sz.y > sz.x else 1.06
 
 func _phone_landscape(sz: Vector2) -> bool:
+	if _native_mobile():
+		return sz.x > sz.y * 1.15 and minf(sz.x, sz.y) < 1550.0
 	return _touch_ui() and sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
 
 func _title_compact(sz: Vector2) -> bool:
+	if _native_mobile():
+		return sz.y > sz.x * 1.15 and minf(sz.x, sz.y) < 1550.0
 	return _touch_ui() and sz.x < 820.0 and sz.y > sz.x * 1.15
+
+func _compact_title_cap(sz: Vector2, css_cap: float, native_cap: float, margin: float) -> float:
+	var cap := native_cap if _native_mobile() else css_cap
+	return minf(cap, sz.x - margin)
+
+func _compact_mode_h(sz: Vector2) -> float:
+	return clampf(sz.y * 0.066, 58.0, 88.0)
+
+func _compact_play_h(sz: Vector2) -> float:
+	return clampf(sz.y * 0.062, 58.0, 82.0)
+
+func _compact_secondary_h(sz: Vector2) -> float:
+	return clampf(sz.y * 0.050, 46.0, 66.0)
+
+func _compact_choice_h(sz: Vector2) -> float:
+	return clampf(sz.y * 0.046, 44.0, 64.0)
 
 func _mobile_web_bottom(sz: Vector2) -> float:
 	var b := _safe_bottom(sz)
@@ -303,12 +327,14 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	var x := maxf(16.0, (sz.x - w2) * 0.5)
 	var idx2: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
 	if _title_compact(sz):
-		w2 = minf(430.0, sz.x - 34.0)
+		w2 = _compact_title_cap(sz, 430.0, 1120.0, 44.0)
 		x = maxf(14.0, (sz.x - w2) * 0.5)
+		h2 = _compact_mode_h(sz)
+		gap2 = clampf(sz.y * 0.010, 8.0, 14.0)
 		var total_h := h2 * 4.0 + gap2 * 3.0
 		var play := title_play_button_rect(sz)
 		var y0 := play.position.y - total_h - clampf(sz.y * 0.020, 12.0, 18.0)
-		y0 = maxf(_safe_top(sz) + clampf(sz.y * 0.260, 188.0, 246.0), y0)
+		y0 = maxf(_safe_top(sz) + clampf(sz.y * 0.235, 168.0, 286.0), y0)
 		return Rect2(Vector2(x, y0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 
@@ -332,9 +358,9 @@ func title_play_button_rect(sz: Vector2) -> Rect2:
 		var y0 := _safe_bottom(sz) - _title_secondary_h(sz) - 8.0 - h0
 		return Rect2(Vector2((sz.x - w0) * 0.5, y0), Vector2(w0, h0))
 	if _title_compact(sz):
-		var w2 := minf(330.0, sz.x - 72.0)
-		var h2 := clampf(sz.y * 0.056, 46.0, 52.0) * _ios_title_scale(sz)
-		var y2 := _mobile_web_bottom(sz) - _title_secondary_h(sz) - clampf(sz.y * 0.014, 10.0, 14.0) - h2
+		var w2 := _compact_title_cap(sz, 330.0, 780.0, 92.0)
+		var h2 := _compact_play_h(sz)
+		var y2 := _mobile_web_bottom(sz) - _title_secondary_h(sz) - clampf(sz.y * 0.016, 12.0, 18.0) - h2
 		return Rect2(Vector2((sz.x - w2) * 0.5, y2), Vector2(w2, h2))
 	var safe_bottom := _safe_bottom(sz)
 	var w := clampf(sz.x * 0.34, 260.0, 430.0)
@@ -348,7 +374,7 @@ func _title_secondary_gap(sz: Vector2) -> float:
 func _title_secondary_h(sz: Vector2) -> float:
 	if _phone_landscape(sz):
 		return 36.0 * _ios_title_scale(sz)
-	return (clampf(sz.y * 0.041, 32.0, 36.0) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0)) * _ios_title_scale(sz)
+	return _compact_secondary_h(sz) if _title_compact(sz) else clampf(sz.y * 0.054, 40.0, 48.0) * _ios_title_scale(sz)
 
 func _title_secondary_button_rect(idx: int, sz: Vector2) -> Rect2:
 	var row := _title_secondary_row(sz)
@@ -359,7 +385,7 @@ func _title_secondary_row(sz: Vector2) -> Vector4:
 	var safe_bottom := _mobile_web_bottom(sz) if (_title_compact(sz) or _phone_landscape(sz)) else _safe_bottom(sz)
 	var gap := _title_secondary_gap(sz)
 	var h := _title_secondary_h(sz)
-	var total := minf(500.0 if (_title_compact(sz) or _phone_landscape(sz)) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
+	var total := minf(_compact_title_cap(sz, 500.0, 980.0, 64.0) if (_title_compact(sz) or _phone_landscape(sz)) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
 	var w := (total - gap * 2.0) / 3.0
 	var x := (sz.x - total) * 0.5
 	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - (8.0 if _phone_landscape(sz) else clampf(sz.y * 0.032, 18.0, 30.0))
@@ -368,8 +394,8 @@ func _title_secondary_row(sz: Vector2) -> Vector4:
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
 		var gap2 := 6.0
-		var h2 := 38.0 if _title_compact(sz) else 34.0
-		var total := minf(500.0, sz.x - 42.0)
+		var h2 := _compact_choice_h(sz) if _title_compact(sz) else 34.0
+		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
 		var w2 := (total - gap2 * 2.0) / 3.0
 		var x2 := (sz.x - total) * 0.5
 		var idx2: int = int({"easy": 0, "normal": 1, "hard": 2}.get(which, 1))
@@ -384,8 +410,8 @@ func option_choice_rect(which: String, sz: Vector2) -> Rect2:
 func quality_choice_rect(which: String, sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
 		var gap2 := 7.0
-		var h2 := 38.0 if _title_compact(sz) else 34.0
-		var total := minf(500.0, sz.x - 42.0)
+		var h2 := _compact_choice_h(sz) if _title_compact(sz) else 34.0
+		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
 		var w2 := (total - gap2) * 0.5
 		var x2 := (sz.x - total) * 0.5
 		var idx2: int = int({"weak": 0, "strong": 1}.get(which, 1))
@@ -401,8 +427,8 @@ func quality_choice_rect(which: String, sz: Vector2) -> Rect2:
 func restore_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
 		var opt := quality_choice_rect("weak", sz)
-		var w2 := minf(220.0, sz.x - 76.0)
-		var h2 := 38.0 if _title_compact(sz) else 34.0
+		var w2 := _compact_title_cap(sz, 260.0, 620.0, 96.0)
+		var h2 := _compact_choice_h(sz) if _title_compact(sz) else 34.0
 		return Rect2(Vector2((sz.x - w2) * 0.5, opt.position.y - h2 - 7.0), Vector2(w2, h2))
 	var w := minf(260.0, sz.x - 56.0)
 	return Rect2(Vector2(maxf(16.0, (sz.x - w) * 0.5), _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
@@ -462,8 +488,10 @@ func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, lock
 		draw_rect(r.grow(3.0), Color(1.0, 1.0, 1.0, 0.68), false, 2.0)
 	draw_line(r.position + Vector2(10.0, 7.0), r.position + Vector2(r.size.x - 10.0, 7.0), Color(1, 1, 1, 0.22), 1.0)
 	draw_line(r.position + Vector2(10.0, r.size.y - 8.0), r.position + Vector2(r.size.x - 10.0, r.size.y - 8.0), Color(accent.r, accent.g, accent.b, 0.26), 1.0)
-	var title_h := int(clampf(r.size.y * (0.39 if _native_ios() else 0.36), 20.0, 32.0))
-	var sub_h := int(clampf(r.size.y * (0.23 if _native_ios() else 0.21), 12.0, 18.0))
+	var title_cap := 44.0 if _native_mobile() else 34.0
+	var sub_cap := 28.0 if _native_mobile() else 20.0
+	var title_h := int(clampf(r.size.y * (0.40 if _native_mobile() else 0.36), 20.0, title_cap))
+	var sub_h := int(clampf(r.size.y * (0.24 if _native_mobile() else 0.21), 12.0, sub_cap))
 	var core := Color(0.98, 1.0, 1.0) if not locked else Color(0.86, 0.90, 0.98)
 	draw_string(_fontB, Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.42), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 72.0, title_h, core)
 	draw_string(_font, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.72), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 78.0, sub_h, Color(accent.r, accent.g, accent.b, 0.90))

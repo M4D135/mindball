@@ -3062,11 +3062,11 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 	if _hud != null:
 		match which:
 			"official", "generated", "infinite", "personal":
-				return _hud.title_mode_button_rect(which, sz)
+				return _title_touch_hit_rect(which, _hud.title_mode_button_rect(which, sz), sz)
 			"play":
-				return _hud.title_play_button_rect(sz)
+				return _title_touch_hit_rect(which, _hud.title_play_button_rect(sz), sz)
 			"tutorial":
-				return _hud.title_tutorial_button_rect(sz)
+				return _title_touch_hit_rect(which, _hud.title_tutorial_button_rect(sz), sz)
 			"tutorial_try":
 				return _hud.tutorial_try_button_rect(sz)
 			"tutorial_close":
@@ -3087,10 +3087,10 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.option_choice_rect(which, sz)
 			"options":
 				if String(game.status) in ["title", "intro"]:
-					return _hud.title_options_button_rect(sz)
+					return _title_touch_hit_rect(which, _hud.title_options_button_rect(sz), sz)
 			"editor":
 				if String(game.status) in ["title", "intro"]:
-					return _hud.title_editor_button_rect(sz)
+					return _title_touch_hit_rect(which, _hud.title_editor_button_rect(sz), sz)
 	var safe := DisplayServer.get_display_safe_area()
 	var safe_bottom := minf(sz.y, float(safe.position.y + safe.size.y))
 	if safe.size.y <= 0 or safe_bottom <= 0.0:
@@ -3143,6 +3143,16 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 	if which == "editor" and String(game.status) in ["title", "intro"]:
 		return Rect2(Vector2(18.0, safe_top), Vector2(144.0, 46.0))
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
+
+func _title_touch_hit_rect(which: String, r: Rect2, sz: Vector2) -> Rect2:
+	if not (OS.has_feature("web") or OS.get_name() in ["iOS", "Android"]):
+		return r
+	if not (String(game.status) in ["title", "intro"]):
+		return r
+	var g := clampf(minf(sz.x, sz.y) * 0.018, 10.0, 26.0)
+	if which in ["tutorial", "editor", "options"]:
+		g = clampf(minf(sz.x, sz.y) * 0.024, 12.0, 34.0)
+	return r.grow(g)
 
 func _begin_demo_session(attract_mode := false, start_z := 0.0) -> void:
 	if _savedCampaignMode == "":

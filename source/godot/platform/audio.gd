@@ -27,6 +27,24 @@ const SAMPLE_RATE := 22050      # ~résolution Amiga, suffisant et léger
 const POOL_SIZE := 16           # voix simultanées (multiball + combos)
 const DEBOUNCE_MS := 25         # anti-mitraillette : même type rejoué <25ms = ignoré
 const MASTER := 0.6             # gain master (monté pour l'iPhone)
+const FADE_MS := 4.0            # fondu de fin de buffer (anti-clic/pop, imperceptible)
+
+# ── Cache anti-GC iOS ────────────────────────────────────────────────────────
+# Les AudioStreamWAV sont PRÉ-RENDUS puis MÉMORISÉS : rejouer un event ne réalloue plus de
+# PackedByteArray/PackedFloat32Array ni ne repasse par la synthèse (osc/exp/sin par échantillon).
+# Les paramètres CONTINUS (atténuation distance, énergie vitesse, panoramique) sont QUANTIFIÉS en
+# paliers fins (variation de volume/pan <1 dB, inaudible) pour rendre le cache réutilisable.
+# Les sons à composante ALÉATOIRE (bruit) gardent une petite banque de N variantes pré-rendues
+# (tirées au sort à la lecture) → on conserve la variation sans regénérer à chaque frappe.
+const SFX_VARIANTS := 4         # taille de la banque de variantes pour les sons à bruit
+const SFX_CACHE_MAX := 256      # borne mémoire : au-delà, on vide le cache (re-chauffe à la volée)
+const Q_AT := 0.1               # palier de quantification de l'atténuation distance
+const Q_SP := 0.05              # palier de quantification de l'énergie vitesse
+const Q_PAN := 0.2              # palier de quantification du panoramique stéréo
+# Types dont le timbre contient du BRUIT (randf) → banque de variantes plutôt qu'un rendu unique.
+const _NOISE_TYPES := {
+	"paddle": true, "cleared": true, "break": true, "electric": true, "launch": true, "lose": true,
+}
 
 # Formes d'onde
 const W_SINE := 0
@@ -42,6 +60,7 @@ var _music: AudioStreamPlayer = null   # musique d'ambiance — écran TITRE UNI
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _last := {}                 # type -> dernier Time.get_ticks_msec()
+var _sfx_cache := {}            # clé (type|matière|at|sp|pan|variante) -> AudioStreamWAV pré-rendu
 
 func _ready() -> void:
 	_ensure_pool()
@@ -154,10 +173,30 @@ func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
 		return
 	_last[type] = now
 
-	var at := clampf(1.0 - depth / C.DRAW_DISTANCE, 0.12, 1.0)        # atténuation distance
-	var sp := clampf(0.55 + speed / 2600.0, 0.55, 1.1)               # pitch/énergie selon vitesse
-	var pan := clampf(x / float(C.HALF_W), -1.0, 1.0)                # panoramique stéréo
+	# Quantification des paramètres CONTINUS → clés de cache réutilisables (écart de niveau <1 dB).
+	var at := snappedf(clampf(1.0 - depth / C.DRAW_DISTANCE, 0.12, 1.0), Q_AT)   # atténuation distance
+	var sp := snappedf(clampf(0.55 + speed / 2600.0, 0.55, 1.1), Q_SP)          # énergie selon vitesse
+	var pan := snappedf(clampf(x / float(C.HALF_W), -1.0, 1.0), Q_PAN)          # panoramique stéréo
 
+	# Les sons à bruit tirent une variante dans leur banque pré-rendue ; les autres sont déterministes.
+	var variant := (randi() % SFX_VARIANTS) if _NOISE_TYPES.has(type) else 0
+	# Seul "paddle" dépend de la matière (skin équipé) ; les autres timbres l'ignorent.
+	var mkey := _material if type == "paddle" else ""
+	var key := "%s|%s|%d|%d|%d|%d" % [type, mkey, roundi(at * 1000.0), roundi(sp * 1000.0), roundi(pan * 1000.0), variant]
+
+	var stream: AudioStreamWAV = _sfx_cache.get(key)
+	if stream == null:
+		var voices := _build_voices(type, mat, at, sp)
+		if voices.is_empty():
+			return
+		stream = _render_voices(voices, pan)
+		if stream == null:
+			return
+		_cache_put(key, stream)
+	_play_stream(stream)
+
+## Construit la liste de voix (recette de synthèse) d'un event. Retourne [] si le type est inconnu.
+func _build_voices(type: String, mat: int, at: float, sp: float) -> Array:
 	var voices: Array = []
 	match type:
 		"wallX":    _bounce_mat(voices, mat, 112.0, 0.32 * at * sp)  # graves : acier profond
@@ -176,9 +215,13 @@ func play(type: String, mat: int, speed: float, depth: float, x := 0.0) -> void:
 		"lose":     _lose(voices)     # chute grave adoucie (le saw brut était agressif)
 		"gameover": _arp(voices, [330.0, 247.0, 165.0, 110.0], 0.18, W_SAW, 0.42)
 		"win":      _arp(voices, [392.0, 523.0, 659.0, 784.0, 1047.0], 0.12, W_SQUARE, 0.42)
-		_:          return
+	return voices
 
-	_render_and_play(voices, pan)
+## Mémorise un stream, en vidant le cache s'il dépasse la borne mémoire (re-chauffe transparente).
+func _cache_put(key: String, stream: AudioStreamWAV) -> void:
+	if _sfx_cache.size() >= SFX_CACHE_MAX:
+		_sfx_cache.clear()
+	_sfx_cache[key] = stream
 
 # ───────────────────────────── Timbres ─────────────────────────────
 
@@ -247,15 +290,17 @@ func _v(voices: Array, f: float, dur: float, wave: int, vol: float, sweep := -1.
 
 # ───────────────────────────── Rendu PCM ─────────────────────────────
 
-func _render_and_play(voices: Array, pan: float) -> void:
+## Rend la liste de voix en un AudioStreamWAV (synthèse + limiteur doux + fondu anti-clic).
+## Ne joue RIEN : le stream est destiné à être mis en cache puis rejoué via _play_stream().
+func _render_voices(voices: Array, pan: float) -> AudioStreamWAV:
 	if voices.is_empty():
-		return
+		return null
 	var end := 0.0
 	for v in voices:
 		end = maxf(end, float(v["at"]) + float(v["dur"]))
 	var n := int(ceil(end * SAMPLE_RATE)) + 1
 	if n < 1:
-		return
+		return null
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	for v in voices:
@@ -264,8 +309,13 @@ func _render_and_play(voices: Array, pan: float) -> void:
 	# dure). tanh = compression progressive : transparent à faible niveau, arrondi propre quand ça tape.
 	for i in range(buf.size()):
 		buf[i] = tanh(buf[i] * 1.1) * 0.85
-	var stream := _build_stream(buf, pan)
+	# FONDU DE FIN (anti-clic) : la décroissance exponentielle s'arrête à ~0.7 % d'amplitude, pas à
+	# zéro → petit « pop » en fin de buffer. Un fondu de 4 ms ramène proprement à zéro, inaudible.
+	_apply_tail_fade(buf)
+	return _build_stream(buf, pan)
 
+## Rejoue un stream (mis en cache) via le pool round-robin. En headless (player hors arbre) : no-op sûr.
+func _play_stream(stream: AudioStreamWAV) -> void:
 	_ensure_pool()
 	var p := _pool[_next]
 	_next = (_next + 1) % POOL_SIZE
@@ -275,6 +325,13 @@ func _render_and_play(voices: Array, pan: float) -> void:
 	if p.is_inside_tree():
 		p.stop()
 		p.play()
+
+## Fondu linéaire sur les dernières FADE_MS du buffer → supprime le clic de coupure de fin d'enveloppe.
+func _apply_tail_fade(buf: PackedFloat32Array) -> void:
+	var fade := mini(buf.size(), maxi(1, int(FADE_MS / 1000.0 * SAMPLE_RATE)))
+	var base := buf.size() - fade
+	for i in fade:
+		buf[base + i] *= 1.0 - float(i) / float(fade)
 
 func _mix_voice(buf: PackedFloat32Array, v: Dictionary) -> void:
 	var f0 := float(v["f"])

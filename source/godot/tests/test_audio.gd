@@ -58,5 +58,22 @@ func _initialize() -> void:
 	fx.play("inconnu_xyz", 0, 0.0, 0.0)
 	fx.play_event({})
 
+	# G) ANTI-GC : le cache pré-rend un stream une seule fois puis le REJOUE (même objet, zéro
+	#    réallocation). Un son DÉTERMINISTE (sans bruit) rejoué à l'identique DOIT réutiliser le cache.
+	var fx2 := AudioFx.new()
+	get_root().add_child(fx2)
+	# "gate" est déterministe (pas de bruit) : mêmes paramètres → même clé → même AudioStreamWAV.
+	fx2.play("gate", 0, 800.0, 400.0, 40.0)
+	OS.delay_msec(30)
+	var cache: Dictionary = fx2._sfx_cache
+	assert(cache.size() == 1, "le 1er event doit peupler le cache (1 entrée)")
+	var keys := cache.keys()
+	var first_stream = cache[keys[0]]
+	fx2.play("gate", 0, 800.0, 400.0, 40.0)   # rejoué à l'identique
+	OS.delay_msec(30)
+	assert(cache.size() == 1, "un event identique ne DOIT PAS créer de 2e entrée (réutilisation)")
+	assert(cache[keys[0]] == first_stream, "le stream rejoué doit être le MÊME objet (aucune réallocation)")
+	assert(first_stream is AudioStreamWAV, "le cache doit contenir des AudioStreamWAV pré-rendus")
+
 	print("✅ AUDIO GODOT OK")
 	quit(0)

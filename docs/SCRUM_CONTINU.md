@@ -169,12 +169,38 @@ Objectif : rendre la progression de la campagne IA 50 compréhensible en un rega
 - Web 1280×720 et 390×844 : sélection verrouillée, fermeture et lancement `JOUER S1` validés ; 28/28 tests verts.
 - Prochaine boucle après validation : audit humain des dix premiers niveaux et courbe de difficulté.
 
+## Sprint 7 — Pacing des dix premiers niveaux
+
+Objectif : permettre à un nouveau joueur mobile de découvrir les dix premiers stages sans transformer les vies en péage ni supprimer la tension à l'intérieur d'un niveau.
+
+- [x] Banc novice reproductible : latence de réaction, visée quantifiée, bruit déterministe et vitesse de raquette finie.
+- [x] Audit statique des ouvertures, déplacements, obstacles, mouvements, hazards et bonus des niveaux 1–10.
+- [x] Comparaison en isolation et en run continu, en portrait mobile et difficulté normale.
+- [x] Récupération de deux vies après chaque stage 1–10 validé, puis une vie sur 11–20, plafonnée au socle de cinq.
+- [x] Retour au minimum de cinq vies à chaque chapitre terminé ; les vies bonus au-dessus de cinq ne sont jamais retirées.
+- [x] Aucune récupération automatique en mode Infini.
+- [x] Niveau 7 : bouclier de sécurité placé sur la trajectoire avant le pic tardif.
+- [x] Niveau 9 : dernière ouverture recentrée et légèrement élargie.
+- [x] Garde-fous anti-coast, audit structurel des 50 niveaux et sweep honnête 1–10 conservés verts.
+- [x] Export Web build 132, QA visuelle du toast de récupération et suite complète de 29 tests.
+- [ ] Playtest humain chronométré sur au moins cinq nouveaux joueurs et deux appareils tactiles.
+
+### Revue en cours du 10 juillet 2026
+
+- Avant tuning, le pilote novice atteignait le game over au stage 4 en 84 s malgré des niveaux isolément franchissables.
+- Après tuning, les profils novice léger et novice franchissent les dix stages d'une traite, avec quatre vies restantes au stage 11.
+- Le profil de stress extrême échoue encore au stage 6 : le jeu conserve une exigence et trois continues, sans passage automatique.
+- Les corrections ne modifient ni le golden procédural ni la logique d'Infini ; elles restent post-traitées et versionnées au-dessus du pack IA 50.
+- Le replay officiel a été réenregistré sur 640/720 avec une piste propre par largeur : 50 stages et zéro perte à l'enregistrement comme au playback.
+- Toast de chapitre validé en Metal et Web 1280×720 / 390×844, sans erreur navigateur ; 29/29 tests verts.
+- Prochaine boucle : validation humaine, puis audio/haptique et profilage 60 fps.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
 
 - [x] Tutoriel jouable en trois séquences courtes avec métriques de réussite locales.
-- Audit humain des dix premiers niveaux et checkpoints sur les runs longs.
+- [~] Audit automatisé des dix premiers niveaux terminé ; playtest humain et checkpoints de runs longs à faire.
 - [x] Contraste danger/bonus, option daltonisme et taille HUD.
 - [x] Reprise instantanée, sauvegarde de progression et crash recovery.
 - Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.

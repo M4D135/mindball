@@ -67,6 +67,7 @@ var infiniteLives := false
 var enableMultiWalls := false  # backlog: murs MULTI-CARTES (gén. via RNG dérivé → golden intact)
 var enableEnemyPaddle := false # backlog: PADDLE ENNEMI (raquette adverse temporaire)
 var endless := false           # false = campagne finie (→ "win" au stage FINAL_STAGE) ; true = arcade infini
+var campaignRecovery := false  # campagne finie : récupération saine entre stages/chapitres, jamais en Infini
 var enemyMarkers: Array = []   # marqueurs générés (RNG dérivé), comme le champ
 var enemy: Paddle = Paddle.new()
 var enemyActive := false
@@ -569,6 +570,29 @@ func _serve_ready() -> void:
 	glueHoldT = 0.0
 	status = "ready"
 
+static func campaign_stage_recovery(completed_stage: int) -> int:
+	if completed_stage <= 0:
+		return 0
+	if completed_stage <= 10:
+		return 2
+	if completed_stage <= 20:
+		return 1
+	return 0
+
+## Récompense une VALIDATION, jamais un simple stage atteint. Les vies bonus ramassées
+## au-delà de START_LIVES ne sont jamais supprimées.
+func _apply_campaign_recovery(completed_stage: int) -> Dictionary:
+	var chapter_complete := completed_stage > 0 and completed_stage % 4 == 0
+	if not campaignRecovery:
+		return {"gain": 0, "chapter": false}
+	var before := lives
+	var recovery := campaign_stage_recovery(completed_stage)
+	if recovery > 0 and lives < C.START_LIVES:
+		lives = mini(C.START_LIVES, lives + recovery)
+	if chapter_complete:
+		lives = maxi(lives, C.START_LIVES)
+	return {"gain": maxi(0, lives - before), "chapter": chapter_complete}
+
 func step(dt: float, input) -> void:
 	# dt variable : clamp grossier (anti-spiral). Le découpage EXACT se fait par _acc/FIXED_DT ci-dessous,
 	# plafonné à MAX_SUBSTEPS/frame : si l'app lagge, on DROPPE le reliquat plutôt que de spiraliser.
@@ -723,6 +747,11 @@ func _substep(dt: float, input) -> void:
 		stageBannerT = 2.4
 		_prevStage = st
 		_emit("levelup", 0.0, 0.0, 0.0, 0.0)
+		var recovery := _apply_campaign_recovery(st - 1)
+		var recovery_gain := int(recovery.get("gain", 0))
+		var chapter_complete := bool(recovery.get("chapter", false))
+		if chapter_complete or recovery_gain > 0:
+			_emit("chapter_recovery" if chapter_complete else "stage_recovery", 0.0, 0.0, 0.0, 0.0, recovery_gain)
 		if editorPack != null and st > editorPack["levels"].size():
 			status = "win"
 			_emit("win", 0.0, 0.0, 0.0, 0.0)

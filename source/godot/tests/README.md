@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-28 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+29 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -21,6 +21,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_run_checkpoint.gd` | Reprise de run atomique, bornage anti-corruption, état terminal idempotent et récupération depuis le backup. |
 | `test_performance_medals.gd` | Seuils temps/précision/ricochets, pénalité de mort, packing compact et fusion du meilleur rang par axe. |
 | `test_campaign_map.gd` | Découpage 50 stages/13 chapitres, prochain palier, verrous, relecture et agrégation des médailles du bon mode. |
+| `test_campaign_pacing.gd` | Récupération de vies après validation, plein de chapitre, isolation du mode Infini et tuning mesuré des niveaux 7/9. |
 
 ## Goldens & régénération
 
@@ -37,7 +38,7 @@ Deux goldens, deux rôles distincts :
 
 ## Outils QA (hors `test_*.gd`, ne sont PAS lancés par `run-tests.sh`)
 
-Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). Lancés ponctuellement en `--script`.
+Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). `qa_first10_novice.gd` ajoute latence, quantification et erreur déterministe pour comparer le pacing des dix premiers stages ; `qa_record_official_replay.gd` accepte `--pad-speeds=640:9000,720:12000` pour régénérer les pistes multi-largeurs. Lancés ponctuellement en `--script`.
 
 ## Convention
 

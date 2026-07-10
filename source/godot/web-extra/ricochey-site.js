@@ -88,6 +88,7 @@
 							<div class="rc-step"><strong>Reprise</strong><span>le dernier stage validé survit à la fermeture ou au crash</span></div>
 							<div class="rc-step"><strong>Médailles</strong><span>temps, précision et ricochets, avec meilleur score local</span></div>
 							<div class="rc-step"><strong>Carte</strong><span>13 chapitres reliés, progression et médailles visibles par stage</span></div>
+							<div class="rc-step"><strong>Récupération</strong><span>les stages validés rendent des vies, sans achat ni énergie</span></div>
 							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
 							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT</span></div>
 						</div>

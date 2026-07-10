@@ -60,10 +60,10 @@ func _decode_sample_value(v, q: float, raw_limit: float) -> float:
 	var f := float(v)
 	return f if absf(f) <= raw_limit else f / q
 
-func _record(world_w := -1.0, world_h := -1.0) -> Dictionary:
+func _record(world_w := -1.0, world_h := -1.0, pad_speed_override := -1.0) -> Dictionary:
 	var target_stage := int(_arg_value("--stages", "8"))
 	var sample_step := maxi(1, int(_arg_value("--sample-step", "4")))
-	var pad_speed := float(_arg_value("--pad-speed", "1700"))
+	var pad_speed := pad_speed_override if pad_speed_override > 0.0 else float(_arg_value("--pad-speed", "1700"))
 	var throttle_cap := float(_arg_value("--throttle", "0.72"))
 	var max_steps := int(_arg_value("--max-steps", "420000"))
 	var all_samples := _arg_has("--all-samples")
@@ -246,6 +246,14 @@ func _parse_world_widths() -> Array:
 			out.append(w)
 	return out
 
+func _pad_speed_for_width(width: float, fallback: float) -> float:
+	var raw := _arg_value("--pad-speeds", "")
+	for part in raw.split(",", false):
+		var pair := String(part).split(":", false, 1)
+		if pair.size() == 2 and absf(String(pair[0]).to_float() - width) < 0.5:
+			return maxf(100.0, String(pair[1]).to_float())
+	return fallback
+
 func _initialize() -> void:
 	var out := _arg_value("--out", "")
 	if out != "":
@@ -256,7 +264,8 @@ func _initialize() -> void:
 		var tracks: Array = []
 		var ok := true
 		for w in widths:
-			var data := _record(float(w), float(_arg_value("--world-h", str(C.HALF_H_PORTRAIT))))
+			var default_pad_speed := float(_arg_value("--pad-speed", "1700"))
+			var data := _record(float(w), float(_arg_value("--world-h", str(C.HALF_H_PORTRAIT))), _pad_speed_for_width(float(w), default_pad_speed))
 			var pb := _playback(data, float(w), float(data.get("world_h", C.HALF_H_PORTRAIT)))
 			tracks.append(data)
 			print("REC width=%.1f reached=%d losses=%d samples=%d steps=%d status=%s" % [float(w), data["reached_stage"], data["losses"], data["samples"].size(), data["steps"], data["status"]])

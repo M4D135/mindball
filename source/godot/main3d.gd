@@ -140,6 +140,8 @@ var _stageMetricStartTime := 0.0
 var _stageMetricHits := 0
 var _stageMetricPerfects := 0
 var _stageMetricDeaths := 0
+var _stageRecoveryGain := 0
+var _stageRecoveryChapter := false
 var _medalToastTitle := ""
 var _medalToastDetail := ""
 var _medalToastT := 0.0
@@ -600,6 +602,12 @@ func _web_map_requested() -> bool:
 	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('map') === '1'", true)
 	return bool(requested)
 
+func _web_recovery_requested() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('recovery') === '1'", true)
+	return bool(requested)
+
 func _web_site_overlay_active() -> bool:
 	if not OS.has_feature("web"):
 		return false
@@ -693,6 +701,15 @@ func _ready() -> void:
 		_medalToastTitle = "MEDAILLES STAGE 1  +8"
 		_medalToastDetail = "TEMPS OR  ·  PRECISION ARGENT  ·  RICOCHETS OR"
 		_medalToastT = 999.0
+	if "--recovery-screen" in _uargs:
+		demo = false
+		_attract = false
+		_set_campaign_mode("generated")
+		game.start_game(1, game.editor_level_base(4))
+		game.lives = C.START_LIVES
+		_medalToastTitle = "CHAPITRE 2  ·  VIES RESTAUREES"
+		_medalToastDetail = "TEMPS ARGENT  ·  PRECISION BRONZE  ·  RICOCHETS OR"
+		_medalToastT = 999.0
 	if "--chapter-map-screen" in _uargs:
 		demo = false
 		_attract = false
@@ -719,6 +736,15 @@ func _ready() -> void:
 		game.status = "title"
 		demo = false
 		_open_chapter_map()
+	if _web_recovery_requested():
+		demo = false
+		_attract = false
+		_set_campaign_mode("generated")
+		game.start_game(1, game.editor_level_base(4))
+		game.lives = C.START_LIVES
+		_medalToastTitle = "CHAPITRE 2  ·  VIES RESTAUREES"
+		_medalToastDetail = "TEMPS ARGENT  ·  PRECISION BRONZE  ·  RICOCHETS OR"
+		_medalToastT = 999.0
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
@@ -1401,6 +1427,8 @@ func _begin_stage_metrics(stage: int) -> void:
 	_stageMetricHits = 0
 	_stageMetricPerfects = 0
 	_stageMetricDeaths = 0
+	_stageRecoveryGain = 0
+	_stageRecoveryChapter = false
 
 func _track_stage_metric_event(event: Dictionary) -> void:
 	if _activeRunId == "" or demo or _tutorialMode:
@@ -1412,6 +1440,11 @@ func _track_stage_metric_event(event: Dictionary) -> void:
 			_stageMetricPerfects += 1
 		"lose":
 			_stageMetricDeaths += 1
+		"stage_recovery":
+			_stageRecoveryGain = maxi(_stageRecoveryGain, int(event.get("points", 0)))
+		"chapter_recovery":
+			_stageRecoveryGain = maxi(_stageRecoveryGain, int(event.get("points", 0)))
+			_stageRecoveryChapter = true
 
 func _rank_short(rank: int) -> String:
 	return ["—", "BRONZE", "ARGENT", "OR"][clampi(rank, PerformanceMedals.NONE, PerformanceMedals.GOLD)]
@@ -1440,6 +1473,10 @@ func _finalize_stage_metrics_if_needed() -> void:
 	if not Storage.save_profile(profile):
 		_progressionNotice = "MEDAILLES EN ATTENTE"
 	_medalToastTitle = "MEDAILLES STAGE %d%s" % [_stageMetricStage, "  +%d" % int(gain["delta"]) if int(gain["delta"]) > 0 else ""]
+	if _stageRecoveryChapter:
+		_medalToastTitle = "CHAPITRE %d  ·  VIES RESTAUREES" % int(ceili(float(stage_now) / 4.0))
+	elif _stageRecoveryGain > 0:
+		_medalToastTitle += "  ·  +%d VIE%s" % [_stageRecoveryGain, "S" if _stageRecoveryGain > 1 else ""]
 	_medalToastDetail = "TEMPS %s  ·  PRECISION %s  ·  RICOCHETS %s" % [
 		_rank_short(int(medals["time"])),
 		_rank_short(int(medals["precision"])),
@@ -1628,6 +1665,7 @@ func _set_campaign_mode(mode: String) -> void:
 			_usingDemoPack = true
 		game.set_editor_pack(gpack)
 		game.endless = false
+	game.campaignRecovery = _campaignMode != "infinite"
 	game.editor_rebuild()
 	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
 	_chapterSelected = maxi(1, int(map_model.get("current", 1)))
@@ -3481,7 +3519,7 @@ func _react_event(ev: Dictionary) -> void:
 		if _shocks.size() > 2:
 			_shocks.pop_front()
 	match et:
-		"launch", "powerup", "levelup", "cleared":
+		"launch", "powerup", "levelup", "cleared", "stage_recovery", "chapter_recovery":
 			_haptic("medium")
 		"lose", "break", "gameover", "win":
 			_haptic("heavy")

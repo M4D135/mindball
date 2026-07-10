@@ -36,12 +36,19 @@ var game_layout_mode := "portrait"
 var layout_toggle_visible := false
 var orientation_pref := "neutral"
 var orientation_hint := ""
+var resume_available := false
+var resume_stage := 1
+var resume_mode := ""
+var profile_level := 1
+var profile_best_stage := 0
+var profile_shards := 0
+var progression_notice := ""
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 128-accessibility"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 129-recovery"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -67,6 +74,8 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	# SCORE cascade : interpole vers game.score (pop si gain) — juice sur le compteur LED.
 	if game != null:
+		if int(game.score) < _scoreShown and String(game.status) in ["title", "intro", "ready"]:
+			_scoreShown = int(game.score)   # nouvelle partie/reprise : ne jamais garder le score du run précédent
 		var target := int(game.score) if game.score > _scoreShown else _scoreShown
 		if int(game.score) > _scoreShown:
 			_scorePopT = 0.22   # déclenche le pop à chaque gain
@@ -171,10 +180,12 @@ func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_r
 		if stage_reached > 0:
 			var slabel := "STAGE %d" % stage_reached
 			_ctext(sz, slabel, sz.y * 0.57, int(sz.x * 0.045), Color(0.7, 0.78, 0.92))
+		if progression_notice != "":
+			_ctext(sz, progression_notice, sz.y * 0.625, int(clampf(sz.x * 0.035, 15.0, 28.0)), Color(1.0, 0.84, 0.28))
 	# Sous-texte PULSÉ (rejouer / reprendre).
 	var pulse := 0.55 + 0.45 * sin(t * 3.5)
 	var sub := "TAP POUR REJOUER" if not is_pause else "TAP POUR REPRENDRE"
-	_ctext(sz, sub, sz.y * 0.66, int(sz.x * 0.058), Color(1, 1, 1, pulse))
+	_ctext(sz, sub, sz.y * (0.70 if not is_pause and progression_notice != "" else 0.66), int(sz.x * 0.058), Color(1, 1, 1, pulse))
 
 ## ÉCRAN TITRE : synthwave 80s par-dessus la scène 3D live, avec menus larges et lisibles.
 func _draw_title(sz: Vector2) -> void:
@@ -223,6 +234,9 @@ func _draw_title(sz: Vector2) -> void:
 	var bar_y := logo_y + float(logo_h) * 0.28
 	draw_line(Vector2(sz.x * 0.28, bar_y), Vector2(sz.x * 0.72, bar_y), Color(violet.r, violet.g, violet.b, 0.38), 2.0)
 	draw_line(Vector2(sz.x * 0.36, bar_y + 8.0), Vector2(sz.x * 0.64, bar_y + 8.0), Color(gold.r, gold.g, gold.b, 0.30), 1.0)
+	var profile_text := "NIV %d  ·  RECORD S%d  ·  %d ECLATS" % [profile_level, profile_best_stage, profile_shards]
+	var profile_y := bar_y + clampf(float(logo_h) * 0.43, 29.0, 43.0)
+	_ctext(sz, profile_text, profile_y, int(clampf(minf(sz.x, sz.y) * 0.025, 13.0, 20.0)), Color(0.84, 0.92, 1.0, 0.92))
 	_draw_title_mode_buttons(sz)
 	if not compact:
 		_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
@@ -390,7 +404,7 @@ func title_layout_button_rect(sz: Vector2) -> Rect2:
 	var margin := clampf(sz.x * 0.018, 16.0, 28.0)
 	return Rect2(Vector2(sz.x - w - margin, _safe_top(sz)), Vector2(w, h))
 
-func title_play_button_rect(sz: Vector2) -> Rect2:
+func _title_primary_full_rect(sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
 		var w0 := minf(280.0, sz.x - 120.0)
 		var h0 := 42.0 * _ios_title_scale(sz)
@@ -406,6 +420,21 @@ func title_play_button_rect(sz: Vector2) -> Rect2:
 	var h := clampf(sz.y * 0.074, 54.0, 66.0)
 	var y := safe_bottom - h - clampf(sz.y * 0.118, 78.0, 108.0)
 	return Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+
+func title_play_button_rect(sz: Vector2) -> Rect2:
+	var full := _title_primary_full_rect(sz)
+	if not resume_available:
+		return full
+	var gap := 10.0
+	return Rect2(full.position, Vector2((full.size.x - gap) * 0.5, full.size.y))
+
+func title_new_button_rect(sz: Vector2) -> Rect2:
+	var full := _title_primary_full_rect(sz)
+	if not resume_available:
+		return Rect2(full.end, Vector2.ZERO)
+	var gap := 10.0
+	var half_w := (full.size.x - gap) * 0.5
+	return Rect2(Vector2(full.position.x + half_w + gap, full.position.y), Vector2(half_w, full.size.y))
 
 func _title_secondary_gap(sz: Vector2) -> float:
 	return clampf(sz.x * 0.018, 6.0, 8.0) if _title_compact(sz) else 10.0
@@ -646,7 +675,12 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "DEBLOQUER"
 	elif campaign_mode == "personal":
 		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
-	_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
+	if resume_available:
+		var resume_label := ("REPRISE S%d" if _title_compact(sz) or _phone_landscape(sz) else "REPRENDRE S%d") % resume_stage
+		_draw_action_button(title_play_button_rect(sz), resume_label, Color(0.20, 1.0, 0.62))
+		_draw_action_button(title_new_button_rect(sz), "NOUVELLE" if play_label == "LANCER" else play_label, Color(0.98, 0.18, 0.74))
+	else:
+		_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
 		var panel := options_panel_rect(sz)
 		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)

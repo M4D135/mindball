@@ -95,6 +95,30 @@ Objectif : ne jamais faire dépendre une information de gameplay de la seule dis
 - 25 tests headless documentés ; capture Metal et QA Web responsive validées.
 - Prochaine boucle : reprise instantanée, sauvegarde de run et crash recovery.
 
+## Sprint 4 — Reprise de run et progression persistante
+
+Objectif : une fermeture d'onglet, une mise en veille mobile ou un crash ne doit plus effacer les stages déjà validés ni doubler une récompense.
+
+- [x] Profil `Progression` réellement raccordé au runtime 3D Web/iOS/macOS/Windows/Linux.
+- [x] Difficulté persistée dans le profil et rechargée au démarrage.
+- [x] Checkpoint au début du dernier stage validé, avec score, vies, murs et continues.
+- [x] Perte de vie persistée sans sauvegarder les points d'un demi-stage, pour éviter le save-scumming.
+- [x] Écriture atomique `.tmp` + backup `.bak` et récupération après JSON corrompu.
+- [x] Journal terminal et `lastRunId` : XP/éclats crédités une seule fois même après interruption pendant la sauvegarde.
+- [x] Boutons distincts `REPRENDRE Sx` et `NOUVELLE`, adaptés en `REPRISE Sx` sur petit écran.
+- [x] Niveau de profil, record et éclats visibles au titre ; gains affichés au game over.
+- [x] Export Web build 129 et contrat headless dédié.
+- [ ] Test réel « tuer l'app puis relancer » sur iPhone/iPad, macOS et Windows.
+
+### Revue du 10 juillet 2026
+
+- Desktop 1280×720 : création du checkpoint, retour titre, rechargement complet et reprise vérifiés dans le navigateur.
+- Mobile 390×844 : boutons Reprise/Nouvelle sans débordement ; le sélecteur D reste masqué en mode tactile réel.
+- La reprise revient au début du stage validé : elle protège le temps du joueur sans restaurer arbitrairement un état au milieu d'un obstacle.
+- Les continues ne recréditent que le score et les murs du nouveau segment, tout en conservant le record de stage absolu.
+- 26 tests headless documentés ; profil, checkpoint, corruption, scène 3D et export release validés.
+- Prochaine boucle : médailles de performance et carte de progression par chapitres.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -102,7 +126,7 @@ Objectif : ne jamais faire dépendre une information de gameplay de la seule dis
 - [x] Tutoriel jouable en trois séquences courtes avec métriques de réussite locales.
 - Audit humain des dix premiers niveaux et checkpoints sur les runs longs.
 - [x] Contraste danger/bonus, option daltonisme et taille HUD.
-- Reprise instantanée, sauvegarde de progression et crash recovery.
+- [x] Reprise instantanée, sauvegarde de progression et crash recovery.
 - Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.
 - Audio mixé, haptique réglable et mode silencieux respecté.
 

@@ -5,7 +5,7 @@
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
 ## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
-## · D = basculer WIDE/PORTRAIT sur Web desktop, macOS, Windows et Linux.
+## · D = basculer WIDE/PORTRAIT · C = reprendre · N = nouvelle partie au titre.
 ## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
@@ -19,6 +19,9 @@ const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
+const Progression := preload("res://core/progression.gd")
+const Storage := preload("res://platform/storage.gd")
+const RunCheckpoint := preload("res://platform/run_checkpoint.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
@@ -120,6 +123,14 @@ var _renderQualityManual := false
 var _reducedFx := false
 var _colorMode := Accessibility.COLOR_STANDARD
 var _hudSize := Accessibility.HUD_NORMAL
+var profile: Dictionary = {}
+var _runCheckpoint: Dictionary = {}
+var _activeRunId := ""
+var _lastCheckpointStage := 0
+var _runBaselineScore := 0
+var _runBaselineWalls := 0
+var _runBaselineStage := 1
+var _progressionNotice := ""
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -583,6 +594,8 @@ func _web_site_overlay_active() -> bool:
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
 	_load_local_settings()
+	profile = Storage.load_profile()
+	_runCheckpoint = RunCheckpoint.load()
 	_onboardingMetrics = OnboardingMetrics.load()
 	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
 	_configure_window_and_world(_uargs)
@@ -596,6 +609,7 @@ func _ready() -> void:
 	game = Game.new()
 	game.set_world_size(float(C.HALF_W), float(C.HALF_H))   # physique alignée sur le tunnel réellement affiché
 	game.set_seed("RICOCHEY")
+	game.difficulty = int(profile.get("difficulty", 1))
 	game.enableMultiWalls = true
 	game.enableEnemyPaddle = true
 	game.status = "title"
@@ -613,10 +627,12 @@ func _ready() -> void:
 	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
 	_set_campaign_mode("generated")
+	_prepare_run_checkpoint()
 	# Qualite originale par defaut; l'option PC FAIBLE baisse legerement le coût sans casser le look.
 	_apply_render_quality()
 	audio = AudioFx.new()
 	add_child(audio)
+	audio.set_muted(bool(profile.get("muted", false)))
 	audio.set_music_mode(game.status)   # musique titre
 	_prevStatus = game.status
 	if "--editor" in _uargs and _editor != null:
@@ -1196,12 +1212,215 @@ func _request_hud_refresh() -> void:
 	_hud.tutorial_failed = _tutorialFailed
 	_hud.tutorial_elapsed_ms = _tutorialElapsedMs
 	_hud.onboarding_summary = _onboardingSummary
+	_sync_progression_hud()
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
 		_hud.free_stage_count = RicocheyCommerce.FREE_STAGE_COUNT
 		_hud.store_message = commerce.last_message
 	_hud.queue_redraw()
+
+func _sync_progression_hud() -> void:
+	if _hud == null:
+		return
+	var resume := _checkpoint_can_resume(_runCheckpoint)
+	_hud.resume_available = resume
+	_hud.resume_stage = int(_runCheckpoint.get("stage", 1)) if resume else 1
+	_hud.resume_mode = String(_runCheckpoint.get("mode", "")) if resume else ""
+	var level_info := Progression.level_info(float(profile.get("xp", 0)))
+	_hud.profile_level = int(level_info.get("level", 1))
+	_hud.profile_best_stage = int(profile.get("bestStage", 0))
+	_hud.profile_shards = int(profile.get("shards", 0))
+	_hud.progression_notice = _progressionNotice
+
+func _new_run_id() -> String:
+	return "%d-%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
+
+func _checkpoint_stage_limit(mode: String) -> int:
+	if mode == "infinite":
+		return RunCheckpoint.MAX_STAGE
+	var pack := _pack_for_mode(mode)
+	var count := _pack_level_count(pack)
+	if mode in ["official", "personal"] and _authored_level_count(pack) <= 0:
+		return 0
+	if commerce != null and commerce.uses_demo_pack(mode):
+		count = mini(count, RicocheyCommerce.FREE_STAGE_COUNT)
+	return count
+
+func _checkpoint_can_resume(checkpoint: Dictionary) -> bool:
+	if checkpoint.is_empty() or String(checkpoint.get("status", "")) != "active":
+		return false
+	var mode := String(checkpoint.get("mode", ""))
+	var stage := int(checkpoint.get("stage", 0))
+	return mode in RunCheckpoint.MODES and _mode_is_startable(mode) \
+		and stage >= 1 and stage <= _checkpoint_stage_limit(mode)
+
+func _checkpoint_start_z(stage: int) -> float:
+	var index := maxi(0, stage - 1)
+	return game.editor_level_base(index) if game.editorPack != null else float(index) * C.STAGE_SPAN
+
+## Au boot, termine d'abord une récompense éventuellement interrompue, puis sélectionne
+## automatiquement le mode de la reprise active sans lancer la partie à la place du joueur.
+func _prepare_run_checkpoint() -> void:
+	if String(_runCheckpoint.get("status", "")) == "terminal":
+		_credit_terminal_checkpoint(_runCheckpoint)
+	if _checkpoint_can_resume(_runCheckpoint):
+		_set_campaign_mode(String(_runCheckpoint.get("mode", "generated")))
+	elif not _runCheckpoint.is_empty() and String(_runCheckpoint.get("status", "")) == "active":
+		RunCheckpoint.clear()
+		_runCheckpoint = {}
+
+func _active_checkpoint_state() -> Dictionary:
+	return {
+		"stage": game.stage(),
+		"score": maxi(0, game.score),
+		"lives": maxi(1, game.lives),
+		"walls_broken": maxi(0, game.wallsBroken),
+		"continues": clampi(game.continues, 0, RunCheckpoint.MAX_CONTINUES),
+		"difficulty": clampi(game.difficulty, 0, 2),
+		"stage_time": maxf(1.0, game.stageTime),
+		"baseline_score": _runBaselineScore,
+		"baseline_walls": _runBaselineWalls,
+		"baseline_stage": _runBaselineStage,
+	}
+
+func _save_active_checkpoint() -> bool:
+	if _activeRunId == "" or demo or _tutorialMode:
+		return false
+	var checkpoint := RunCheckpoint.make_active(_activeRunId, _campaignMode, _active_checkpoint_state())
+	if checkpoint.is_empty() or not RunCheckpoint.save(checkpoint):
+		_progressionNotice = "REPRISE NON SAUVEE"
+		return false
+	_runCheckpoint = checkpoint
+	_lastCheckpointStage = int(checkpoint.get("stage", game.stage()))
+	return true
+
+func _begin_active_run(mode: String, baseline_score: int, baseline_walls: int, baseline_stage: int) -> void:
+	if String(_runCheckpoint.get("status", "")) == "terminal" and not _credit_terminal_checkpoint(_runCheckpoint):
+		# Ne jamais écraser une récompense en attente. La nouvelle partie peut continuer,
+		# mais elle ne remplace le journal qu'une fois le profil à nouveau inscriptible.
+		_activeRunId = ""
+		return
+	_activeRunId = _new_run_id()
+	_runBaselineScore = maxi(0, baseline_score)
+	_runBaselineWalls = maxi(0, baseline_walls)
+	_runBaselineStage = maxi(1, baseline_stage)
+	_lastCheckpointStage = game.stage()
+	_progressionNotice = ""
+	_save_active_checkpoint()
+
+## Une vie perdue est persistée, mais le score du demi-stage reste celui de la frontière :
+## recharger ne rend donc ni la vie ni les points gagnés avant le crash.
+func _refresh_active_checkpoint_lives() -> void:
+	if not _checkpoint_can_resume(_runCheckpoint) or _activeRunId == "":
+		return
+	var checkpoint := _runCheckpoint.duplicate(true)
+	checkpoint["lives"] = maxi(1, game.lives)
+	checkpoint["continues"] = clampi(game.continues, 0, RunCheckpoint.MAX_CONTINUES)
+	checkpoint["difficulty"] = clampi(game.difficulty, 0, 2)
+	checkpoint = RunCheckpoint.normalize(checkpoint)
+	if RunCheckpoint.save(checkpoint):
+		_runCheckpoint = checkpoint
+
+func _checkpoint_stage_if_needed() -> void:
+	if _activeRunId == "" or demo or _tutorialMode:
+		return
+	var stage_now := game.stage()
+	if stage_now > _lastCheckpointStage:
+		_save_active_checkpoint()
+
+func _format_progression_notice(result: Dictionary) -> String:
+	var text := "+%d ECLATS  +%d XP" % [int(result.get("shards", 0)), int(result.get("xp", 0))]
+	if bool(result.get("newRecord", false)):
+		text += "  NOUVEAU RECORD"
+	var achievements: Array = result.get("newAchievements", [])
+	if not achievements.is_empty():
+		text += "  SUCCES"
+	return text
+
+## Crédite une terminaison une seule fois. lastRunId et le fichier terminal forment un
+## mini journal transactionnel : fermeture à n'importe quel point = reprise au prochain boot.
+func _credit_terminal_checkpoint(checkpoint: Dictionary) -> bool:
+	var run_id := String(checkpoint.get("run_id", ""))
+	if run_id == "":
+		return false
+	if String(profile.get("lastRunId", "")) == run_id:
+		RunCheckpoint.clear()
+		_runCheckpoint = {}
+		_activeRunId = ""
+		return true
+	var candidate := profile.duplicate(true)
+	var result := Progression.apply_run(candidate, {
+		"score": int(checkpoint.get("reward_score", 0)),
+		"stageReached": int(checkpoint.get("final_stage", 1)),
+		"rewardStage": int(checkpoint.get("reward_stage", 1)),
+		"wallsBroken": int(checkpoint.get("reward_walls", 0)),
+	})
+	candidate["lastRunId"] = run_id
+	candidate["difficulty"] = int(checkpoint.get("difficulty", candidate.get("difficulty", 1)))
+	if not Storage.save_profile(candidate):
+		_progressionNotice = "SAUVEGARDE PROFIL EN ATTENTE"
+		return false
+	profile = candidate
+	_progressionNotice = _format_progression_notice(result)
+	RunCheckpoint.clear()
+	_runCheckpoint = {}
+	_activeRunId = ""
+	return true
+
+func _finish_active_run() -> void:
+	if _activeRunId == "" or demo or _tutorialMode:
+		return
+	var active := _runCheckpoint
+	if active.is_empty() or String(active.get("run_id", "")) != _activeRunId:
+		active = RunCheckpoint.make_active(_activeRunId, _campaignMode, _active_checkpoint_state())
+	var final_stage := maxi(1, game.stage())
+	var terminal := RunCheckpoint.make_terminal(active, {
+		"final_score": maxi(0, game.score),
+		"final_walls": maxi(0, game.wallsBroken),
+		"final_stage": final_stage,
+		"reward_score": maxi(0, game.score - _runBaselineScore),
+		"reward_walls": maxi(0, game.wallsBroken - _runBaselineWalls),
+		"reward_stage": maxi(1, final_stage - _runBaselineStage + 1),
+	})
+	if terminal.is_empty() or not RunCheckpoint.save(terminal):
+		_progressionNotice = "SAUVEGARDE PROFIL EN ATTENTE"
+		return
+	_runCheckpoint = terminal
+	_credit_terminal_checkpoint(terminal)
+
+func _resume_checkpoint_run() -> bool:
+	if not _checkpoint_can_resume(_runCheckpoint):
+		return false
+	var checkpoint := _runCheckpoint.duplicate(true)
+	var mode := String(checkpoint.get("mode", "generated"))
+	_tutorialOpen = false
+	_tutorialMode = false
+	_tutorialComplete = false
+	_tutorialFailed = false
+	demo = false
+	_attract = false
+	_pendingTap = false
+	_touchBoostT = 0.0
+	_paywallOpen = false
+	game.infiniteLives = false
+	_set_campaign_mode(mode)
+	game.start_game(1, _checkpoint_start_z(int(checkpoint.get("stage", 1))))
+	game.score = int(checkpoint.get("score", 0))
+	game._scoreF = 0.0
+	game.wallsBroken = int(checkpoint.get("walls_broken", 0))
+	game.lives = int(checkpoint.get("lives", C.START_LIVES))
+	game.continues = int(checkpoint.get("continues", RunCheckpoint.MAX_CONTINUES))
+	game.difficulty = int(checkpoint.get("difficulty", profile.get("difficulty", 1)))
+	game.stageTime = float(checkpoint.get("stage_time", game.stageTime))
+	_activeRunId = String(checkpoint.get("run_id", ""))
+	_runBaselineScore = int(checkpoint.get("baseline_score", 0))
+	_runBaselineWalls = int(checkpoint.get("baseline_walls", 0))
+	_runBaselineStage = int(checkpoint.get("baseline_stage", game.stage()))
+	_lastCheckpointStage = int(checkpoint.get("stage", game.stage()))
+	_progressionNotice = ""
+	_begin_first_minute_tracking()
+	return true
 
 func _ensure_pack_min_levels(pack: Dictionary, title: String, min_levels := 1) -> Dictionary:
 	var out := EditorLevel.normalize_pack(pack)
@@ -1301,6 +1520,7 @@ func _start_campaign_mode(mode: String) -> void:
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
 	game.start_game(1, 0.0)
+	_begin_active_run(mode, 0, 0, 1)
 	_begin_first_minute_tracking()
 
 func _start_tutorial_run() -> void:
@@ -1405,6 +1625,7 @@ func _process(dt: float) -> void:
 		game.events.clear()   # sim GELÉE (pas de step → pas de purge du champ) : on scrube playerZ à la main
 	elif not _demoStepped:
 		game.step(dt, inp)
+	_checkpoint_stage_if_needed()
 	if _forceBoostShot:
 		game.boostFx = true
 	audio.set_material(_decor_mat(_decor()))   # SFX PAR AMBIANCE : timbre des rebonds selon le décor
@@ -1413,8 +1634,12 @@ func _process(dt: float) -> void:
 		_react_event(ev)                       # particules + shake + squash selon l'event
 	_track_onboarding_frame(game.events, dt)
 	if game.status != _prevStatus:
-		if not demo and not _tutorialMode and game.status == "ready" and _prevStatus in ["gameover", "win"]:
+		var player_run := not demo and not _tutorialMode and not (_editor != null and _editor.test_mode)
+		if player_run and game.status == "ready" and _prevStatus in ["gameover", "win"]:
+			_begin_active_run(_campaignMode, game.score, game.wallsBroken, game.stage())
 			_begin_first_minute_tracking()
+		elif player_run and game.status == "ready" and _prevStatus in ["playing", "paused"]:
+			_refresh_active_checkpoint_lives()
 		if _firstMinuteActive:
 			match String(game.status):
 				"gameover":
@@ -1430,6 +1655,8 @@ func _process(dt: float) -> void:
 				if not _tutorialSessionFinished:
 					_finish_tutorial_tracking("abandoned")
 				_tutorialMode = false
+		if player_run and String(game.status) in ["gameover", "win"]:
+			_finish_active_run()
 		if not demo and game.status == "gameover" and commerce != null:
 			commerce.note_gameover()
 		if not demo and game.status == "win" and _usingDemoPack:
@@ -1484,6 +1711,7 @@ func _process(dt: float) -> void:
 	_hud.tutorial_failed = _tutorialFailed
 	_hud.tutorial_elapsed_ms = _tutorialElapsedMs
 	_hud.onboarding_summary = _onboardingSummary
+	_sync_progression_hud()
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
@@ -3412,6 +3640,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			for opt in ["easy", "normal", "hard"]:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
+					profile["difficulty"] = game.difficulty
+					Storage.save_profile(profile)
 					_request_hud_refresh()
 					get_viewport().set_input_as_handled()
 					return true
@@ -3441,6 +3671,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("play", sz).has_point(pos):
+			if not _resume_checkpoint_run():
+				_start_campaign_mode(_campaignMode)
+			get_viewport().set_input_as_handled()
+			return true
+		if _checkpoint_can_resume(_runCheckpoint) and _hud_button_rect("new", sz).has_point(pos):
 			_start_campaign_mode(_campaignMode)
 			get_viewport().set_input_as_handled()
 			return true
@@ -3508,6 +3743,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _title_touch_hit_rect(which, _hud.title_mode_button_rect(which, sz), sz)
 			"play":
 				return _title_touch_hit_rect(which, _hud.title_play_button_rect(sz), sz)
+			"new":
+				return _title_touch_hit_rect(which, _hud.title_new_button_rect(sz), sz)
 			"tutorial":
 				return _title_touch_hit_rect(which, _hud.title_tutorial_button_rect(sz), sz)
 			"tutorial_try":
@@ -3615,6 +3852,8 @@ func _title_touch_hit_rect(which: String, r: Rect2, sz: Vector2) -> Rect2:
 	if not (String(game.status) in ["title", "intro"]):
 		return r
 	var g := clampf(minf(sz.x, sz.y) * 0.018, 10.0, 26.0)
+	if which in ["play", "new"]:
+		g = 4.0   # deux actions primaires côte à côte : ne jamais faire chevaucher leurs hitboxes
 	if which in ["tutorial", "editor", "options"]:
 		g = clampf(minf(sz.x, sz.y) * 0.024, 12.0, 34.0)
 	return r.grow(g)
@@ -3815,6 +4054,11 @@ func _gather_input(dt: float) -> void:
 		return
 	# Écran titre inactif : au bout de 10 s RÉELLES sans toucher, on passe en DÉMO automatiquement (attract).
 	if game.status == "title":
+		if _just(KEY_C) and _resume_checkpoint_run():
+			return
+		if _just(KEY_N) and _checkpoint_can_resume(_runCheckpoint):
+			_start_campaign_mode(_campaignMode)
+			return
 		if _just(KEY_T):
 			_tutorialOpen = true
 			_optionsOpen = false

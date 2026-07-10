@@ -56,6 +56,7 @@ static func default_profile() -> Dictionary:
 		"v": 1, "bestStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
 		"wallsBroken": 0, "achievements": [], "worldStars": {}, "reduceFlash": false, "muted": false,
 		"ballSkin": 0, "paddleSkin": 0, "ownedBall": [0], "ownedPaddle": [0], "difficulty": 1,
+		"lastRunId": "",
 	}
 
 # =====================================================================
@@ -112,6 +113,14 @@ static func _field(p: Dictionary, key: String, mn: int, mx: int, def: int) -> in
 	if not p.has(key):
 		return def
 	return _int_in(p[key], mn, mx, def)
+
+## Identifiant technique du dernier segment crédité. Il ne contient aucune donnée joueur et
+## empêche de doubler XP/éclats si l'app se ferme entre le profil et le nettoyage du checkpoint.
+static func _run_id(v: Variant) -> String:
+	if typeof(v) != TYPE_STRING:
+		return ""
+	var out := String(v).strip_edges()
+	return out.substr(0, 96) if out.length() > 96 else out
 
 ## Ensemble d'entiers uniques bornés [0,maxIdx] + indices forcés, trié (= intSet du TS).
 static func _int_set(v: Variant, max_idx: int, force: Array) -> Array[int]:
@@ -188,6 +197,7 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 		"ownedBall": owned_ball,
 		"ownedPaddle": owned_paddle,
 		"difficulty": _field(p, "difficulty", 0, 2, 1),
+		"lastRunId": _run_id(p.get("lastRunId", "")),
 	}
 
 # =====================================================================
@@ -269,10 +279,12 @@ static func apply_run(p: Dictionary, run: Dictionary) -> Dictionary:
 	var before := int(level_info(float(p["xp"]))["level"])
 	var score := int(_js_number(run.get("score")))
 	var stage_reached := int(_js_number(run.get("stageReached")))
+	var reward_stage := int(_js_number(run.get("rewardStage", stage_reached)))
 	var walls := int(_js_number(run.get("wallsBroken")))
+	reward_stage = maxi(1, reward_stage)
 
-	var shards := int(floor(float(score) / 300.0)) + stage_reached * 3
-	var xp_gain := int(floor(float(score) / 10.0)) + stage_reached * 20
+	var shards := int(floor(float(score) / 300.0)) + reward_stage * 3
+	var xp_gain := int(floor(float(score) / 10.0)) + reward_stage * 20
 	var new_record := stage_reached > int(p["bestStage"])
 
 	p["runs"] = int(p["runs"]) + 1

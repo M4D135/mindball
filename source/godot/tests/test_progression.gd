@@ -47,6 +47,7 @@ func _test_default() -> void:
 	_check(d["ownedPaddle"] == [0], "default ownedPaddle=[0]")
 	_check(int(d["ballSkin"]) == 0, "default ballSkin")
 	_check(int(d["paddleSkin"]) == 0, "default paddleSkin")
+	_check(String(d["lastRunId"]) == "", "default lastRunId vide")
 	# Normaliser le profil par défaut doit être idempotent.
 	var n := P.normalize_profile(P.default_profile())
 	_check(int(n["difficulty"]) == 1 and int(n["shards"]) == 0, "normalize(default) stable")
@@ -103,6 +104,8 @@ func _test_corruption() -> void:
 	# skin équipé possédé -> conservé
 	var sk2 := P.normalize_profile({"ballSkin": 1, "ownedBall": [0, 1]})
 	_check(int(sk2["ballSkin"]) == 1, "ballSkin 1 possédé -> 1")
+	_check(String(P.normalize_profile({"lastRunId": 123})["lastRunId"]) == "", "lastRunId non-string refuse")
+	_check(String(P.normalize_profile({"lastRunId": "run-abc"})["lastRunId"]) == "run-abc", "lastRunId valide conserve")
 
 	# worldStars corrompu : clamp 0..3, clés invalides ignorées
 	var wsp := P.normalize_profile({"worldStars": {"0": 5, "1": -2, "abc": 3, "2": 2}})
@@ -236,6 +239,13 @@ func _test_apply_run() -> void:
 	_check(int(r3["shards"]) == 3, "stage1 score0 -> shards 3")
 	_check(int(r3["xp"]) == 20, "stage1 score0 -> xp 20")
 	_check(int(p3["worldStars"].get(0, -1)) == 1, "stage1 -> worldStars[0]=1")
+
+	# Un continue peut atteindre un record absolu tout en ne récompensant que les stages du segment.
+	var p4 := P.default_profile()
+	var r4 := P.apply_run(p4, {"score": 300, "stageReached": 12, "rewardStage": 2, "wallsBroken": 1})
+	_check(int(r4["shards"]) == 7, "rewardStage: 1 score + 2*3 éclats")
+	_check(int(r4["xp"]) == 70, "rewardStage: 30 score + 2*20 XP")
+	_check(int(p4["bestStage"]) == 12, "rewardStage ne réduit pas le record absolu")
 
 # ------------------------------------------------------------------
 func _test_shop() -> void:

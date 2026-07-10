@@ -48,7 +48,8 @@ Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/t
 - [x] **5 — Plateforme** : input clavier/souris → InputState ✅ · **audio** `platform/audio.gd`
       (AudioFx : synthèse procédurale PCM, son par matériau métal/verre/bois/pierre/cristal, 14 SoundType,
       pan/depth/speed) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
-      atomique, robuste corruption, branché à progression) câblé (charge au boot, sauve au game-over) ✅.
+      atomique, robuste corruption, branché à progression) câblé dans le runtime 3D (profil, difficulté,
+      checkpoint de stage, reprise et crédit idempotent au game-over) ✅.
       Tactile SIMPLE/CLASSIC, orientation et resize responsive ✅. ⏳ RESTE : écho/réverbe tunnel (bus DSP).
 - [x] **6 — Intégration** : `main.tscn` + `main.gd::_process` (boucle, pas fixe via Game.step) reliant
       Game↔render↔input↔audio↔storage + mode démo (bot). Scène de lancement.
@@ -63,14 +64,15 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-25 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding et l'accessibilité. RESTE : playtests réels,
+26 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité et la reprise de run. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
 `godot/build/ricochey.x86_64`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, Espace=lancer,
-R=rejouer, P=pause. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
+R=rejouer, P=pause, C=reprendre et N=nouvelle partie au titre. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
 pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais
 le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux. Options visuelles :
-palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les plateformes.
+palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les plateformes. Le dernier
+stage validé peut être repris après fermeture ou crash sans doubler XP/éclats.
 
 ## Régénérer la référence (`tests/level_ref.json`)
 Si `web/src/core/level.ts` change, régénérer l'empreinte de référence (sinon le test compare à

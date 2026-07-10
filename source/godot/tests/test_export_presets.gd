@@ -1,0 +1,91 @@
+## Contrat des exports commerciaux : cinq cibles, chemins reproductibles,
+## identité commune, iOS App Store/arm64 et Windows avec PCK séparé.
+extends SceneTree
+
+var _ok := true
+var _cfg := ConfigFile.new()
+
+func _fail(message: String) -> void:
+	_ok = false
+	printerr("  ✗ %s" % message)
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_fail(message)
+
+func _value(section: String, key: String, fallback: Variant = null) -> Variant:
+	return _cfg.get_value(section, key, fallback)
+
+func _initialize() -> void:
+	var err := _cfg.load("res://export_presets.cfg")
+	_check(err == OK, "export_presets.cfg doit être lisible")
+	if err != OK:
+		_finish()
+		return
+
+	var expected := [
+		["Linux", "Linux", "build/ricochey.x86_64"],
+		["Web", "Web", "build-web/index.html"],
+		["iOS", "iOS", "build-ios/Ricochey.xcodeproj"],
+		["macOS", "macOS", "build-macos/Ricochey.app"],
+		["Windows", "Windows Desktop", "build/windows/Ricochey.exe"],
+	]
+	for index in range(expected.size()):
+		var section := "preset.%d" % index
+		var row: Array = expected[index]
+		_check(_cfg.has_section(section), "%s présent" % section)
+		_check(str(_value(section, "name")) == row[0], "%s nom %s" % [section, row[0]])
+		_check(str(_value(section, "platform")) == row[1], "%s plateforme %s" % [section, row[1]])
+		_check(str(_value(section, "export_path")) == row[2], "%s chemin stable" % row[0])
+		_check(int(_value(section, "script_export_mode", -1)) == 2, "%s compile les scripts" % row[0])
+		var excluded := str(_value(section, "exclude_filter"))
+		_check(excluded.contains("tests/*"), "%s exclut les tests" % row[0])
+		_check(excluded.contains("build-ios/**"), "%s exclut les sorties natives" % row[0])
+
+	var ios := "preset.2.options"
+	_check(str(_value(ios, "application/app_store_team_id")) == "6HJRVKZU33", "iOS utilise la bonne équipe Apple")
+	_check(str(_value(ios, "application/bundle_identifier")) == "com.m4d135.ricochey", "bundle iOS stable")
+	_check(str(_value(ios, "application/min_ios_version")) == "16.0", "iOS minimum 16")
+	_check(int(_value(ios, "application/export_method_release", -1)) == 0, "Release iOS cible l'App Store")
+	_check(bool(_value(ios, "application/export_project_only", false)), "iOS exporte un projet Xcode reproductible")
+	_check(bool(_value(ios, "application/delete_old_export_files_unconditionally", false)), "iOS remplace les anciens exports")
+	_check(int(_value(ios, "application/targeted_device_family", -1)) == 2, "iOS cible iPhone et iPad")
+	_check(str(_value(ios, "application/code_sign_identity_release")) == "Apple Distribution", "identité Release iOS explicite")
+	_check(bool(_value(ios, "capabilities/performance_a12", false)), "iOS annonce le socle A12")
+	_check(bool(_value(ios, "architectures/arm64", false)), "iOS exporte arm64")
+	_check(not bool(_value(ios, "modules/camera", true)), "module caméra iOS désactivé")
+	for key in [
+		"privacy/camera_usage_description",
+		"privacy/microphone_usage_description",
+		"privacy/photolibrary_usage_description",
+		"privacy/photos_library_usage_description",
+	]:
+		_check(not _cfg.has_section_key(ios, key), "permission inutile absente : %s" % key)
+
+	var macos := "preset.3.options"
+	_check(str(_value(macos, "binary_format/architecture")) == "universal", "macOS est universel arm64+x86_64")
+	_check(str(_value(macos, "application/bundle_identifier")) == "com.m4d135.ricochey", "bundle macOS commun")
+
+	var windows := "preset.4.options"
+	_check(not bool(_value(windows, "binary_format/embed_pck", true)), "Windows garde un PCK séparé pour la signature")
+	_check(str(_value(windows, "binary_format/architecture")) == "x86_64", "Windows cible x86_64")
+	_check(not bool(_value(windows, "codesign/enable", true)), "signature Windows reste explicite hors dépôt")
+
+	var linux := "preset.0.options"
+	_check(str(_value(linux, "binary_format/architecture")) == "x86_64", "Linux cible x86_64")
+
+	var icon_texture := load("res://icon.png") as Texture2D
+	_check(icon_texture != null, "icône principale importée")
+	if icon_texture != null:
+		var icon := icon_texture.get_image()
+		_check(icon.get_width() == 1024 and icon.get_height() == 1024, "icône Store 1024 × 1024")
+		_check(icon.detect_alpha() == Image.ALPHA_NONE, "icône Store sans transparence")
+
+	_finish()
+
+func _finish() -> void:
+	if _ok:
+		print("✅ EXPORT PRESETS NATIFS OK (Web + iOS + macOS + Windows + Linux)")
+	else:
+		printerr("❌ EXPORT PRESETS NATIFS FAIL")
+	quit(0 if _ok else 1)

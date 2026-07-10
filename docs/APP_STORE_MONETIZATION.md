@@ -1,6 +1,8 @@
 # Ricochey App Store / macOS monetization plan
 
-Last audit: 2026-07-06.
+Last audit: 2026-07-10.
+
+Native status: the iOS arm64 Release project now compiles unsigned through `source/godot/build-native.sh ios`; no StoreKit transaction is connected yet, so commerce remains a test facade and must not grant production ownership.
 
 ## Product model
 

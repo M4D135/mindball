@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-32 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+33 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -25,6 +25,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
 | `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
 | `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
+| `test_export_presets.gd` | Contrat des cinq cibles, chemins, bundle, iOS App Store/arm64/A12, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
 
 ## Goldens & régénération
 

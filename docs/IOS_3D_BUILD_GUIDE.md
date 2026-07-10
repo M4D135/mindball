@@ -1,50 +1,74 @@
-# 📱 Guide build iOS 3D — Ricochey
+# Build iOS/iPadOS 3D — Ricochey
 
-Deux voies pour la version iOS 3D natif. La **voie A (Godot)** réutilise 100% du cœur fourni.
+Ricochey n’a plus besoin d’être « refait en 3D ». La scène `source/godot/main3d.tscn`, le renderer Mobile/Metal, le gameplay, le HUD et les contrôles tactiles sont déjà communs au Web et aux exports natifs.
 
----
+## Configuration validée
 
-## Voie A — Godot 4.7 + renderer Mobile/Metal (RECOMMANDÉ, réutilise tout)
-Le cœur (`source/godot/core/`) et la logique sont déjà en Godot. On change juste le **renderer** et on **refait le rendu en 3D**.
+- Godot 4.7 stable avec templates d’export.
+- Xcode 26.6, compilation testée avec le SDK iOS 26.5.
+- Bundle ID : `com.m4d135.ricochey`.
+- Équipe Apple : `6HJRVKZU33`.
+- Déploiement minimum : iOS/iPadOS 16.0.
+- Appareils : iPhone et iPad, arm64, socle A12.
+- Méthode Release : App Store.
+- Icône : PNG RGB 1024 × 1024 sans transparence.
 
-### Prérequis Mac
-- **Xcode** (App Store) — ouvre-le une fois.
-- **Godot 4.7** macOS — https://godotengine.org/download/macos/
-- Un **Apple ID** (gratuit OK pour tester sur ton iPhone ; payant 99$/an pour TestFlight/Store).
+## Générer et contrôler le projet
 
-### Étapes
-1. Copie `source/godot/` sur le Mac, ouvre `project.godot` dans Godot 4.7.
-2. **Renderer** : Project Settings → Rendering → Renderer → `mobile` pour le mobile (Metal). Desktop = `forward_plus`.
-3. **Refais le rendu 3D** (le `main.gd` 2D actuel = projection `_draw`) : crée une scène 3D (Camera3D + WorldEnvironment + meshes) qui lit `game.gd` et place les nœuds aux coords du §3 du DESIGN_DOC. Garde le look flat (§5) : parois unshaded, fond noir, fog léger, reflets seulement sur la bille.
-4. **Export → iOS** : Project → Export → preset iOS → Bundle ID `com.m4d135.ricochey` → renseigne ton **App Store Team ID** (Xcode → Settings → Accounts) → Export le **projet Xcode**.
-   - ⚠️ L'export iOS de Godot **doit se faire sur macOS** (échoue en headless/Linux). C'est pour ça qu'on passe le pack sur le Mac.
-   - Icônes : il faut au moins l'icône 1024×1024 (+ 120/152/167/180). Génère-les depuis un logo.
-5. **Xcode** : ouvre le `.xcodeproj` → onglet **Signing & Capabilities** → **Automatically manage signing** → choisis ton **Team**.
-6. Branche l'iPhone (USB), sélectionne-le, **▶ Run**. 1ère fois : Réglages iPhone → Général → VPN et gestion → fais confiance au certif dev.
+Depuis la racine du dépôt :
 
----
+```bash
+cd source/godot
+./build-native.sh ios
+```
 
-## Voie B — Unity / Unreal (si tu veux un autre moteur)
-- **Porte le cœur** (`core/*.gd`) en C# (Unity) ou C++ (Unreal). C'est de la logique pure (pas d'API moteur) : faisable. Garde le **RNG bit-exact** (`rng.gd`) à l'identique.
-- Refais le rendu 3D selon le DESIGN_DOC.
-- Plus de boulot que la voie A (réécriture du cœur), mais accès aux features 3D haut de gamme.
+Cette commande :
 
-> ⚠️ **Le web n'est PAS une cible 3D** : les navigateurs tournent en WebGL (pas de Forward+/Vulkan), d'où le choix 2D pour le web. Le 3D, c'est natif (iOS/Steam/PC).
+1. lance les 33 tests headless ;
+2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
+3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
+4. valide le plist ;
+5. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app`.
 
----
+Pour répéter seulement l’export et la compilation :
 
-## Steam (bonus, depuis la même base Godot)
-- Export PC natif (Linux/Windows/Mac) en `forward_plus`. Intègre le SDK Steamworks (achievements, cloud).
-- Le rendu 3D fait pour iOS marche aussi sur desktop (Forward+).
+```bash
+./build-native.sh ios --skip-tests
+```
 
----
+Le binaire produit à cette étape est un contrôle technique. Il n’est ni signé ni envoyable sur l’App Store.
 
-## Checklist de fidélité (vs `reference_captures_original/`)
-- [ ] Parois pleines couleur unie, sol/plafond plus foncés
-- [ ] Jonctions blanches (anneaux + arêtes), pas de damier
-- [ ] Murs = dalles pleines + TROU NOIR rectangulaire + liseré blanc, collés à un bord (sauf iris/slide mobiles)
-- [ ] Palette qui cycle tous les 4 niveaux
-- [ ] Fond noir, bille métal, raquette translucide
-- [ ] 3 vies en billes métal, score LED rouge 7-seg
-- [ ] Murs multi-cartes + paddle ennemi (backlog)
-- [ ] Disco/thèmes animés + briques cassables (gardés)
+## Tester sur un iPhone ou un iPad
+
+1. Ouvrir `source/godot/build-ios/Ricochey.xcodeproj` dans Xcode.
+2. Sélectionner la target **Ricochey**, puis **Signing & Capabilities**.
+3. Activer **Automatically manage signing** et choisir l’équipe `ciantemar@me.com (6HJRVKZU33)`.
+4. Dans **Product → Scheme → Edit Scheme**, régler l’action **Run** sur **Debug** ; conserver **Archive** en **Release**.
+5. Brancher l’appareil, le sélectionner comme destination, puis lancer avec **Run**.
+6. Au premier essai, activer le mode développeur et approuver le certificat sur l’appareil si iOS le demande.
+
+Le test sur appareil physique est obligatoire pour valider Metal, les safe areas, les rotations, le mode silencieux, les vibrations, la chauffe et la mémoire réelle.
+
+## TestFlight et App Store
+
+Avant chaque upload :
+
+1. incrémenter la version marketing et surtout le numéro de build dans le preset iOS ;
+2. relancer `./build-native.sh ios` ;
+3. ouvrir le projet Xcode ;
+4. vérifier l’équipe, le certificat Apple Distribution et le profil App Store ;
+5. sélectionner **Any iOS Device (arm64)** ;
+6. lancer **Product → Archive** ;
+7. dans Organizer, choisir **Distribute App → App Store Connect → Upload**.
+
+Une adhésion Apple Developer active, un certificat de distribution valide et l’application créée dans App Store Connect sont nécessaires.
+
+## Prérequis commerciaux encore ouverts
+
+- Brancher un plugin StoreKit 2 sur la façade `platform/commerce.gd`.
+- Créer les deux achats non consommables dans App Store Connect et tester achat/restauration en sandbox.
+- Renseigner politique de confidentialité, URL de support, classification d’âge, App Privacy et notes de revue.
+- Produire captures iPhone/iPad et localisation boutique FR/EN.
+- Passer TestFlight interne puis externe sans crash ni perte de sauvegarde.
+
+Le détail et les blocages des autres plateformes sont suivis dans `NATIVE_RELEASE_AUDIT_2026-07-10.md`.

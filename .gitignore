@@ -10,6 +10,8 @@ source/godot/.godot/
 # Build iOS — sorties Xcode / DerivedData (régénérées à l'export)
 source/godot/build-ios/dd/
 source/godot/build-ios/dd-sim/
+source/godot/build-ios/dd-release/
+source/godot/build-ios/xcode-release.log
 source/godot/build-ios/*.xcframework/**/*.dSYM/
 source/godot/build-ios/*.ipa
 source/godot/build-ios/*.xcarchive/

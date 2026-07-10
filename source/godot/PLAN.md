@@ -53,9 +53,10 @@ Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/t
       Tactile SIMPLE/CLASSIC, orientation, resize responsive et réglages feedback persistants ✅.
 - [x] **6 — Intégration** : `main.tscn` + `main.gd::_process` (boucle, pas fixe via Game.step) reliant
       Game↔render↔input↔audio↔storage + mode démo (bot). Scène de lancement.
-- [~] **7 — Exports** : **Web/wasm** (`build-web/`) ✅ et presets communs macOS/iOS/Windows/Linux ✅.
-      ⏳ RESTE : validation, signature et packaging commercial de chaque cible native.
-      Builds non versionnés (gitignore) — régénérer : `~/bin/godot --headless --path . --export-release "Linux" build/ricochey.x86_64`.
+- [~] **7 — Exports** : **Web/wasm** (`build-web/`) ✅, pipeline natif commun ✅, Linux x86_64 ✅,
+      Windows x86_64 + PCK séparé ✅, macOS universel arm64/x86_64 ✅ et iOS arm64/Xcode App Store ✅.
+      Régénérer et contrôler : `./build-native.sh all`. ⏳ RESTE : certificats de distribution,
+      notarisation macOS, signature Windows, StoreKit/TestFlight et validation sur appareils réels.
 
 Outil : `tests/shot.gd` = capture PNG headless du rendu (`xvfb-run ~/bin/godot --path . --script
 res://tests/shot.gd`), pour valider visuellement sans display.
@@ -64,9 +65,9 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-32 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le feedback et les budgets de rendu. RESTE : playtests réels,
-polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
-`godot/build/ricochey.x86_64`.
+33 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le feedback, les budgets de rendu et les contrats d'export. RESTE : playtests réels,
+polish renderer 1:1, profilage mobile et signatures stores. Lancer : `~/bin/godot --path godot/` ou
+`./build-native.sh all` depuis `source/godot/`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, M=son, Espace=lancer,
 R=rejouer, P=pause, C=reprendre et N=nouvelle partie au titre. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
 pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais

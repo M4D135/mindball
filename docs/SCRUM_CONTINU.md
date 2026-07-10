@@ -237,6 +237,31 @@ Objectif : disposer d'une marge mesurable avant les builds iOS et éviter qu'un 
 - Les chiffres Mac servent de comparaison avant/après, pas de certification iPhone. La validation physique reste obligatoire.
 - Prochaine boucle : packaging natif reproductible et audit des presets/signatures/entitlements.
 
+## Sprint 10 — Packaging natif reproductible
+
+Objectif : prouver que la même révision Web produit de vrais binaires iOS, macOS, Windows et Linux, tout en séparant clairement compilation technique et publication signée.
+
+- [x] Pipeline unique `build-native.sh` avec cibles séparées et mode `all`.
+- [x] Presets de Release contrôlés par un test headless dédié.
+- [x] Projet iOS App Store : équipe correcte, iOS 16, iPhone+iPad, A12 minimum et arm64.
+- [x] Nettoyage automatique des permissions caméra/micro/photos vides avant compilation Xcode.
+- [x] Compilation iOS Release arm64 sans signature validée par Xcode.
+- [x] App macOS universelle arm64/x86_64 exportée, signature ad hoc vérifiée et démarrage headless réussi.
+- [x] Binaires Linux ELF x86_64 et Windows PE32+ x86_64 contrôlés.
+- [x] PCK Windows séparé, archives desktop propres et sommes SHA-256 générées.
+- [x] Documentation iOS et audit de distribution remis au niveau du code réel.
+- [x] Suite complète portée à 33 tests headless.
+- [ ] Certificats de distribution, notarisation, StoreKit, TestFlight et essais sur appareils réels.
+
+### Revue en cours du 10 juillet 2026
+
+- Les quatre cibles natives sont régénérables depuis un clone préparé, sans clic préalable dans Godot.
+- Le binaire iOS compile réellement pour arm64 avec le déploiement minimum 16.0 ; le projet généré emploie la méthode `app-store`.
+- L’app macOS contient bien les deux architectures. Sa signature ad hoc est correcte pour la QA locale, pas pour une distribution commerciale.
+- L’exécutable Windows n’embarque plus le PCK, ce qui permettra une signature Authenticode sans invalider les données du jeu.
+- Aucun paquet n’est qualifié « boutique » tant que les certificats et les essais physiques ne sont pas verts.
+- Prochaine boucle : raccord StoreKit 2 et parcours démo → achat → restauration, d’abord sous façade Web de test puis sandbox iOS.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -247,6 +272,7 @@ Objectif : disposer d'une marge mesurable avant les builds iOS et éviter qu'un 
 - [x] Reprise instantanée, sauvegarde de progression et crash recovery.
 - [~] Baseline et budget 60 fps automatisés ; validation iPhone d'entrée de gamme/WebKit encore requise.
 - [x] Audio mixé, haptique réglable et mode silencieux iOS respecté par configuration.
+- [~] Exports natifs reproductibles et architectures validées ; signatures boutique, notarisation et TestFlight encore requis.
 
 ### P1 — Rétention saine
 

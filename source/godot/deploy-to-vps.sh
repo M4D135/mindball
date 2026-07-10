@@ -53,6 +53,9 @@ if [[ -f "$ROOT/build/windows/Ricochey.exe" ]]; then
 	tmp_windows="$(mktemp -d)"
 	mkdir -p "$tmp_windows/Ricochey-windows-x86_64"
 	cp "$ROOT/build/windows/Ricochey.exe" "$tmp_windows/Ricochey-windows-x86_64/Ricochey.exe"
+	if [[ -f "$ROOT/build/windows/Ricochey.pck" ]]; then
+		cp "$ROOT/build/windows/Ricochey.pck" "$tmp_windows/Ricochey-windows-x86_64/Ricochey.pck"
+	fi
 	printf "Ricochey Windows x86_64\nLancez Ricochey.exe\n" > "$tmp_windows/Ricochey-windows-x86_64/README.txt"
 	ditto -c -k "$tmp_windows/Ricochey-windows-x86_64" "$DOWNLOADS/ricochey-windows-x86_64.zip"
 	rm -rf "$tmp_windows"

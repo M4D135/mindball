@@ -107,28 +107,27 @@ aux coordonnées que le cœur calcule (voir §3).
 ---
 
 ## 9. Contrôles
-**Tactile (mobile + écran tactile) — `_input` + branche tactile de `_gather_input` dans `main.gd`** :
-- **1 doigt TAP** (court, peu bougé) = **lancer** la bille.
-- **1 doigt MAINTENU + glisse** = **bouger la raquette** (drag RELATIF, pas de téléport ; au relâchement elle gèle).
-- **2 doigts** = **avancer**. **3 doigts** = **boost** (avance rapide).
-- Anti-souris-fantôme (`_touchMode`). Raquette **recentrée** en entrant en "ready".
 
-**PC** : souris = raquette · clic gauche = lancer/avancer · Maj/clic-droit = boost · S/flèches = raquette · D = démo · P = pause · M = mute.
-> ⚠️ Trackpad laptop : les navigateurs n'exposent PAS le multitouch trackpad (events souris seulement). Mobile/écran tactile = multitouch complet.
+**Tactile SIMPLE par défaut** : un doigt dirige la raquette, l’avance est automatique, un bouton ou un double tap déclenche le boost et un bouton dédié gère la pause. Le mode CLASSIQUE 2/3 doigts reste disponible dans Options. L’orientation suit l’appareil et le sélecteur manuel est masqué sur téléphone/tablette.
+
+**Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = WIDE/PORTRAIT · `M` = son · `P` = pause · `Espace` = lancer · `R` = rejouer.
+
+Le bouton d’orientation desktop reste visuellement discret mais conserve une grande zone cliquable. Les navigateurs n’exposent pas le multitouch du trackpad comme un écran tactile.
 
 ---
 
 ## 10. Plateformes
-- **Web 2D** (maquette actuelle, déployée `ricochey.estrasse.fr`) : renderer gl_compatibility, ultra-léger.
-- **iOS 3D natif** (objectif David) : refaire le rendu en 3D (Godot Forward Mobile/Metal, Unity, Unreal, ou maison). Le cœur se réutilise. Reflets/ombres possibles en natif (sans la limite WebGL).
-- **Steam** : export PC natif possible depuis la même base.
+- **Web 3D** : même scène `main3d.tscn`, renderer `gl_compatibility`, laboratoire responsive et de playtest.
+- **iOS/iPadOS 3D natif** : même scène, renderer Mobile/Metal, export arm64 iPhone+iPad.
+- **macOS/Windows/Linux** : même base Godot ; macOS est universel arm64/x86_64, Windows et Linux ciblent actuellement x86_64.
+- **Steam** : packaging et intégration Steamworks restent une étape de commercialisation, pas un portage du gameplay.
 
 ---
 
 ## 11. Constantes clés (`core/constants.gd`)
 - `HALF_W`, `HALF_H` : demi-section du monde (adaptatif portrait/wide).
-- `START_LIVES := 3`
-- `INITIAL_VZ := 1500.0` (bille rapide façon flipper) · `MAX_VZ := 3400.0` (plafond) · `FAST_FACTOR := 2.8` (boost)
+- `START_LIVES := 5`
+- `INITIAL_VZ := 1350.0` (bille rapide façon flipper) · `MAX_VZ := 2950.0` (plafond de lisibilité) · `FAST_FACTOR := 2.8` (boost)
 - `DRAW_DISTANCE`, `STAGE_SPAN` (longueur d'un stage en z), `FIXED_DT` (pas de physique), `BALL_R`, `PADDLE_W/H`.
 - Génération : densité de murs/obstacles, grappes, espacement (réglés « pas assez rapide / trop de couloirs vides »).
 
@@ -140,12 +139,13 @@ aux coordonnées que le cœur calcule (voir §3).
 
 ---
 
-## 13. Conseils pour le port 3D (iOS)
-1. **Réutilise le cœur** (`game.gd`/`level.gd`/…) → porte-le en Swift/C#/C++ OU garde Godot et change juste le renderer en Forward Mobile (Metal).
-2. **Le rendu** : caméra reculée, 4 quads de couloir (parois pleines unshaded + couleur du thème), anneaux blancs, murs = quads opaques + trou noir, bille = sphère métal, raquette = cadre.
-3. **Garde le look flat** : parois en unshaded (pas de lumière qui les lave), fog léger pour la profondeur, fond noir. Reflets UNIQUEMENT sur la bille (sonde de réflexion / SSR).
-4. **Multitouch natif** = direct sur iOS (pas la limite navigateur).
-5. **Code les 2 features backlog** (multi-cartes + paddle ennemi) directement en 3D.
+## 13. Architecture 3D actuelle
+
+1. `core/` porte la simulation déterministe commune à toutes les plateformes.
+2. `main3d.gd`, `hud3d.gd` et `render/` implémentent la caméra, le tunnel, les murs, la bille métal, le paddle, le fog et les effets.
+3. `platform/` isole tactile, audio, persistance, accessibilité, performance et façade commerciale.
+4. Le profil FLUIDE réduit géométrie et mémoire sur appareils tactiles inconnus ; QUALITÉ reste disponible manuellement.
+5. Les prochaines briques natives sont StoreKit/Game Center, signatures de distribution et validation physique, pas une réécriture du rendu.
 
 ---
 

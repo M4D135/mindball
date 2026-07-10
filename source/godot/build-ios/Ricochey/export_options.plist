@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>method</key>
-    <string>development</string>
+    <string>app-store</string>
 
     <key>teamID</key>
-    <string>GNXSSCX5F5</string>
+    <string>6HJRVKZU33</string>
 
     <key>provisioningProfiles</key>
     <dict>

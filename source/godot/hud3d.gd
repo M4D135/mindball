@@ -29,6 +29,9 @@ var paywall_open := false
 var paywall_kind := ""
 var paywall_message := ""
 var store_message := ""
+var paywall_buy_label := "ACHETER"
+var paywall_restore_label := "RESTAURER"
+var paywall_buy_enabled := true
 var tutorial_open := false
 var tutorial_mode := false
 var tutorial_step := 0
@@ -64,7 +67,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 134-performance"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 135-store"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -1114,8 +1117,9 @@ func _draw_paywall(sz: Vector2) -> void:
 		_ctext(sz, paywall_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
 	elif store_message != "":
 		_ctext(sz, store_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
-	_draw_action_button(paywall_buy_rect(sz), "ACHETER", accent)
-	_draw_action_button(paywall_restore_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+	var buy_accent := accent if paywall_buy_enabled else Color(0.38, 0.42, 0.50)
+	_draw_action_button(paywall_buy_rect(sz), paywall_buy_label, buy_accent)
+	_draw_action_button(paywall_restore_rect(sz), paywall_restore_label, Color(0.72, 1.0, 0.86))
 	_draw_action_button(paywall_close_rect(sz), "FERMER", Color(0.86, 0.86, 0.96))
 
 func _draw_finger(c: Vector2, scale: float, col: Color, count := 1) -> void:

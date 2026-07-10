@@ -156,6 +156,12 @@ build_ios() {
 	fi
 	test -x "$app/Ricochey"
 	/usr/bin/lipo "$app/Ricochey" -verify_arch arm64
+	/usr/bin/otool -L "$app/Ricochey" > "$derived/linked-libraries.txt"
+	/usr/bin/nm -gU "$app/Ricochey" > "$derived/exported-symbols.txt"
+	grep -q '/StoreKit.framework/StoreKit' "$derived/linked-libraries.txt"
+	grep -q '/usr/lib/swift/libswiftCore.dylib' "$derived/linked-libraries.txt"
+	grep -q 'register_godot_storekit2_types' "$derived/exported-symbols.txt"
+	printf 'StoreKit 2 et runtime Swift liés dans le binaire iOS.\n'
 	printf 'Projet Xcode et binaire iOS non signé validés : %s\n' "$app"
 }
 

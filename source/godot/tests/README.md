@@ -15,6 +15,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_rng.gd` / `test_stagecode.gd` | Bit-exact vs TS (mulberry32, FNV-1a UTF-16, codes de stage). |
 | `test_multi.gd` / `test_enemy.gd` | Déterminisme + jouabilité des features backlog (murs multi-cartes : chemin BFS garanti ; paddle ennemi : vitesse bornée). |
 | `test_audio.gd` / `test_storage.gd` / `test_progression.gd` / `test_constants.gd` | Unitaires (audio procédural, sauvegarde, progression shop, constantes). |
+| `test_commerce.gd` | Démo cinq stages, sandbox explicite, cache/backup, prix localisé et cycle StoreKit asynchrone jusqu’au remboursement/révocation. |
 | `test_mobile_controls.gd` | Contrat mobile : mode SIMPLE à un doigt, boost impulsionnel, mode CLASSIC 2/3 doigts et isolation du desktop. |
 | `test_onboarding.gd` | Tutoriel jouable en trois étapes, agrégats locaux de première minute, persistance atomique et récupération après corruption. |
 | `test_accessibility.gd` | Normalisation des réglages visuels, palette assistée bleu/orange et facteur HUD 100/124 %. |
@@ -25,7 +26,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
 | `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
 | `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
-| `test_export_presets.gd` | Contrat des cinq cibles, chemins, bundle, iOS App Store/arm64/A12, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
+| `test_export_presets.gd` | Contrat des cinq cibles, bundle, iOS App Store/arm64/A12/StoreKit 2 hashé, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
 
 ## Goldens & régénération
 

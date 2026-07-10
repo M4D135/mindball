@@ -54,6 +54,7 @@ func _initialize() -> void:
 	_check(bool(_value(ios, "capabilities/performance_a12", false)), "iOS annonce le socle A12")
 	_check(bool(_value(ios, "architectures/arm64", false)), "iOS exporte arm64")
 	_check(not bool(_value(ios, "modules/camera", true)), "module caméra iOS désactivé")
+	_check(bool(_value(ios, "plugins/godot-storekit2", false)), "plugin StoreKit 2 active dans l'export iOS")
 	for key in [
 		"privacy/camera_usage_description",
 		"privacy/microphone_usage_description",
@@ -80,6 +81,19 @@ func _initialize() -> void:
 		var icon := icon_texture.get_image()
 		_check(icon.get_width() == 1024 and icon.get_height() == 1024, "icône Store 1024 × 1024")
 		_check(icon.detect_alpha() == Image.ALPHA_NONE, "icône Store sans transparence")
+
+	var plugin_root := "res://ios/plugins/godot-storekit2/"
+	var plugin_config := ConfigFile.new()
+	_check(plugin_config.load(plugin_root + "godot-storekit2.gdip") == OK, "configuration StoreKit 2 lisible")
+	_check(str(plugin_config.get_value("config", "name", "")) == "godot-storekit2", "nom plugin StoreKit stable")
+	_check(bool(plugin_config.get_value("config", "use_swift_runtime", false)), "runtime Swift StoreKit inclus")
+	var systems: Variant = plugin_config.get_value("dependencies", "system", PackedStringArray())
+	var has_storekit := (systems as PackedStringArray).has("StoreKit.framework") if systems is PackedStringArray else (systems as Array).has("StoreKit.framework") if systems is Array else false
+	_check(has_storekit, "framework StoreKit lie")
+	var debug_lib := plugin_root + "godot-storekit2.debug.xcframework/ios-arm64/libgodot-storekit2.a"
+	var release_lib := plugin_root + "godot-storekit2.release.xcframework/ios-arm64/libgodot-storekit2.a"
+	_check(FileAccess.get_sha256(debug_lib) == "16c19ccaf42435daafca955d01733065f518b745b26eee509e626a2264c92f5a", "binaire StoreKit debug 4.7 verifie")
+	_check(FileAccess.get_sha256(release_lib) == "90c26ddd4965fe078ee45d79b1746c68b1fd186d4e0df553b43748108c9f508d", "binaire StoreKit release 4.7 verifie")
 
 	_finish()
 

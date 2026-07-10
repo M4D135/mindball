@@ -2,7 +2,7 @@
 
 Last audit: 2026-07-10.
 
-Native status: the iOS arm64 Release project now compiles unsigned through `source/godot/build-native.sh ios`; no StoreKit transaction is connected yet, so commerce remains a test facade and must not grant production ownership.
+Native status: the official StoreKit 2 plugin is compiled against Godot 4.7, enabled in the iOS preset, connected through an asynchronous adapter, and linked into the arm64 Release binary. Production ownership still requires App Store Connect products and a verified Apple sandbox/TestFlight transaction on physical hardware.
 
 ## Product model
 
@@ -49,11 +49,11 @@ The current Godot build contains the facade only. It does not show ads until a n
 - Direct distribution: notarize, harden runtime, and do not use external payment for iOS-only content parity claims.
 - Keep full-screen/wide defaults, but test windowed mode for review screenshots and accessibility.
 
-## Native plugin work still required
+## Native commerce work still required
 
-- Install/configure Godot StoreKit 2 plugin or a small native StoreKit bridge exposing `purchase(product_id)`, `restore_purchases()`, and callbacks into `RicocheyCommerce.grant_from_native(product_id)`.
+- Create/configure both App Store Connect products and validate purchase, pending approval, cancellation, restore and refund on physical iOS devices.
 - Install/configure AdMob or a native ad bridge exposing `show_interstitial`.
-- Wire plugin callbacks to the facade; never grant production purchases from local buttons without a StoreKit transaction.
+- Keep the Web simulator restricted to localhost; never grant production purchases from local buttons without a verified StoreKit transaction.
 
 ## References
 
@@ -62,7 +62,7 @@ The current Godot build contains the facade only. It does not show ads until a n
 - Apple App Privacy Details: https://developer.apple.com/app-store/app-privacy-details/
 - Apple privacy manifests: https://developer.apple.com/documentation/bundleresources/privacy-manifest-files
 - Apple App Review process: https://developer.apple.com/distribute/app-review/
-- Godot iOS plugins: https://docs.godotengine.org/en/4.4/tutorials/platform/ios/plugins_for_ios.html
+- Godot iOS plugins: https://docs.godotengine.org/en/stable/tutorials/platform/ios/ios_plugin.html
 - Godot StoreKit 2 plugin: https://github.com/godot-sdk-integrations/godot-storekit2
 - Godot iOS plugins repository: https://github.com/godot-sdk-integrations/godot-ios-plugins
 - Google AdMob iOS privacy strategies: https://developers.google.com/admob/ios/privacy/strategies

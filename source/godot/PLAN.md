@@ -56,7 +56,7 @@ Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/t
 - [~] **7 — Exports** : **Web/wasm** (`build-web/`) ✅, pipeline natif commun ✅, Linux x86_64 ✅,
       Windows x86_64 + PCK séparé ✅, macOS universel arm64/x86_64 ✅ et iOS arm64/Xcode App Store ✅.
       Régénérer et contrôler : `./build-native.sh all`. ⏳ RESTE : certificats de distribution,
-      notarisation macOS, signature Windows, StoreKit/TestFlight et validation sur appareils réels.
+      notarisation macOS, signature Windows, produits App Store Connect/TestFlight et validation sur appareils réels.
 
 Outil : `tests/shot.gd` = capture PNG headless du rendu (`xvfb-run ~/bin/godot --path . --script
 res://tests/shot.gd`), pour valider visuellement sans display.
@@ -65,7 +65,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-33 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le feedback, les budgets de rendu et les contrats d'export. RESTE : playtests réels,
+33 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le feedback, StoreKit asynchrone, les budgets de rendu et les contrats d'export. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et signatures stores. Lancer : `~/bin/godot --path godot/` ou
 `./build-native.sh all` depuis `source/godot/`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, M=son, Espace=lancer,

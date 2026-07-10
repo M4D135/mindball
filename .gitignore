@@ -35,6 +35,7 @@ source/godot/build-web/site/
 source/godot/build-ios/Ricochey.xcframework/
 source/godot/build-ios/MoltenVK.xcframework/
 source/godot/build-ios/libgodot_camera.*.xcframework/
+source/godot/build-ios/Ricochey/dylibs/
 
 # Logs de sessions d'analyse (volumineux, non reproductibles)
 .codex_run.log

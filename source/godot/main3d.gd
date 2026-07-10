@@ -46,10 +46,10 @@ const VIEWPORT_SETTLE_FRAMES := 4
 const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
 const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
 const LOCAL_SETTINGS_PATH := "user://ricochey_local_settings.json"
-const PRE_RELEASE_UNLOCK_ALL := true
 const RENDER_QUALITY_WEAK := PerformanceProfile.WEAK
 const RENDER_QUALITY_STRONG := PerformanceProfile.STRONG
 const DEMO_ATTRACT_LEVELS := 20
+const ATTRACT_IDLE_MS := 30000
 const DEMO_PAD_SPEED := 4200.0
 const FIRST_MINUTE_MS := 60000
 
@@ -158,6 +158,8 @@ var _medalToastTitle := ""
 var _medalToastDetail := ""
 var _medalToastT := 0.0
 var commerce: RicocheyCommerce
+var _lastCommerceFull := false
+var _lastCommerceEditor := false
 var _usingDemoPack := false
 var _paywallOpen := false
 var _paywallKind := ""
@@ -604,7 +606,7 @@ func _web_site_overlay_active() -> bool:
 	return _webSiteOverlayActive
 
 func _ready() -> void:
-	_uargs = OS.get_cmdline_user_args()
+	_uargs = _runtime_setup_args(OS.get_cmdline_user_args())
 	_load_local_settings()
 	profile = Storage.load_profile()
 	_hapticsEnabled = bool(profile.get("haptics", true))
@@ -629,7 +631,9 @@ func _ready() -> void:
 	inp = InputState.new()
 	commerce = RicocheyCommerce.new()
 	commerce.setup(_uargs)
-	_apply_pre_release_unlocks()
+	_lastCommerceFull = commerce.has_full_game()
+	_lastCommerceEditor = commerce.has_level_editor()
+	commerce.changed.connect(_on_commerce_changed)
 	_build_environment()
 	_build_camera()
 	_build_dynamic()
@@ -1263,15 +1267,6 @@ func _open_editor_slot(mode: String) -> void:
 		_editor.toggle()
 	_request_hud_refresh()
 
-func _apply_pre_release_unlocks() -> void:
-	if commerce == null or not PRE_RELEASE_UNLOCK_ALL:
-		return
-	commerce.full_game_unlocked = true
-	commerce.level_editor_unlocked = true
-	commerce.remove_ads = true
-	commerce.last_message = "Build test: tout ouvert"
-	_request_hud_refresh()
-
 func _request_hud_refresh() -> void:
 	if _hud == null:
 		return
@@ -1310,7 +1305,49 @@ func _request_hud_refresh() -> void:
 		_hud.editor_unlocked = commerce.has_level_editor()
 		_hud.free_stage_count = RicocheyCommerce.FREE_STAGE_COUNT
 		_hud.store_message = commerce.last_message
+		_hud.paywall_buy_label = commerce.purchase_label(_paywall_product())
+		_hud.paywall_restore_label = commerce.restore_label()
+		_hud.paywall_buy_enabled = commerce.is_store_available() and not commerce.is_busy()
 	_hud.queue_redraw()
+
+func _runtime_setup_args(args: Array) -> Array:
+	var out := args.duplicate()
+	if _web_local_store_flag("store-sandbox") and not out.has(RicocheyCommerce.WEB_LOCAL_SANDBOX_ARG):
+		out.append(RicocheyCommerce.WEB_LOCAL_SANDBOX_ARG)
+	if (out.has("--store-sandbox") or out.has(RicocheyCommerce.WEB_LOCAL_SANDBOX_ARG)) and not out.has("--no-attract"):
+		out.append("--no-attract")
+	if _web_local_store_flag("store-reset") and not out.has("--store-reset"):
+		out.append("--store-reset")
+	return out
+
+## Le simulateur achat Web est impossible sur le domaine public : il exige à la
+## fois localhost et le paramètre explicite ?store-sandbox=1.
+func _web_local_store_flag(parameter: String) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var safe_parameter := parameter.replace("'", "")
+	var script := "(() => { try { const h = location.hostname; return (h === 'localhost' || h === '127.0.0.1' || h === '::1') && new URLSearchParams(location.search).get('%s') === '1'; } catch (_) { return false; } })()" % safe_parameter
+	var enabled: Variant = JavaScriptBridge.eval(script, true)
+	return bool(enabled)
+
+func _on_commerce_changed() -> void:
+	if commerce == null:
+		return
+	var full := commerce.has_full_game()
+	var editor := commerce.has_level_editor()
+	var access_changed := full != _lastCommerceFull or editor != _lastCommerceEditor
+	_lastCommerceFull = full
+	_lastCommerceEditor = editor
+	if _paywallOpen:
+		_paywallMessage = commerce.last_message
+		if commerce.owns_entitlement(_paywallKind):
+			_paywallOpen = false
+			_set_campaign_mode(_campaignMode)
+			return
+	if access_changed and game != null and String(game.status) in ["title", "intro"]:
+		_set_campaign_mode(_campaignMode)
+		return
+	_request_hud_refresh()
 
 func _sync_progression_hud() -> void:
 	if _hud == null:
@@ -1771,7 +1808,7 @@ func _open_paywall_for_mode(mode: String) -> void:
 
 func _open_paywall(entitlement: String, message: String = "") -> void:
 	_paywallKind = entitlement
-	_paywallMessage = message
+	_paywallMessage = message if message != "" or commerce == null else commerce.availability_message()
 	_paywallOpen = entitlement != ""
 	_optionsOpen = false
 	_pendingTap = false
@@ -1787,28 +1824,20 @@ func _buy_paywall_product() -> void:
 	var product := _paywall_product()
 	if product == "":
 		return
-	if commerce.purchase_product(product):
-		_paywallMessage = commerce.last_message
+	commerce.purchase_product(product)
+	_paywallMessage = commerce.last_message
+	if commerce.owns_product(product):
 		_paywallOpen = false
 		_set_campaign_mode(_campaignMode)
-	else:
-		_paywallMessage = commerce.last_message
 
 func _restore_store_purchases() -> void:
 	if commerce == null:
 		return
 	commerce.restore_purchases()
 	_paywallMessage = commerce.last_message
-	_set_campaign_mode(_campaignMode)
-
-func _unlock_web_demo_editor() -> bool:
-	if commerce == null or commerce.has_level_editor() or not OS.has_feature("web"):
-		return false
-	commerce.grant_from_native(RicocheyCommerce.PRODUCT_LEVEL_EDITOR)
-	commerce.last_message = "Achat demo web valide"
-	_paywallMessage = commerce.last_message
-	_set_campaign_mode(_campaignMode)
-	return true
+	if commerce.owns_entitlement(_paywallKind):
+		_paywallOpen = false
+		_set_campaign_mode(_campaignMode)
 
 func _web_site_covering_game() -> bool:
 	if not OS.has_feature("web"):
@@ -3972,10 +4001,9 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		return true
 	if _hud_button_rect("editor", sz).has_point(pos):
 		if commerce != null and not commerce.has_level_editor():
-			if not _unlock_web_demo_editor():
-				_open_paywall(RicocheyCommerce.ENTITLEMENT_LEVEL_EDITOR)
-				get_viewport().set_input_as_handled()
-				return true
+			_open_paywall(RicocheyCommerce.ENTITLEMENT_LEVEL_EDITOR)
+			get_viewport().set_input_as_handled()
+			return true
 		if _editor != null:
 			if _editor.test_mode and not _editor.active:
 				_editor.resume_from_test(false)   # retour manuel pendant un test → contexte restauré
@@ -4234,6 +4262,14 @@ func _gather_input(dt: float) -> void:
 		inp.restart = false
 		inp.pauseToggle = false
 		inp.menuStart = 0
+		if _just(KEY_ESCAPE):
+			_paywallOpen = false
+			_paywallMessage = ""
+			_request_hud_refresh()
+		elif _just(KEY_ENTER) or _just(KEY_SPACE):
+			_buy_paywall_product()
+		elif _just(KEY_R):
+			_restore_store_purchases()
 		return
 	if _tutorialMode and (_tutorialComplete or _tutorialFailed):
 		_reset_onboarding_input()
@@ -4377,7 +4413,7 @@ func _gather_input(dt: float) -> void:
 			_titleSinceMs = Time.get_ticks_msec()
 		elif _titleSinceMs < 0:
 			_titleSinceMs = Time.get_ticks_msec()
-		elif Time.get_ticks_msec() - _titleSinceMs >= 10000:
+		elif not _uargs.has("--no-attract") and Time.get_ticks_msec() - _titleSinceMs >= ATTRACT_IDLE_MS:
 			_titleSinceMs = -1
 			# La DÉMO attract joue l'infini pendant 20 stages, avec la vraie physique et retour titre.
 			# Le choix courant du joueur (levels perso ou official) est restauré dès qu'il touche.

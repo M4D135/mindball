@@ -40,7 +40,7 @@
 				<div class="rc-hero__content">
 					<p class="rc-kicker">Arcade néon 80s / mobile / desktop / web</p>
 					<h1 class="rc-title">RICOCHEY</h1>
-					<p class="rc-lead">Une bille chrome, une raquette carrée et un tunnel qui se transforme. La maquette web prépare un seul jeu final pour iOS, macOS, Windows et Linux.</p>
+					<p class="rc-lead">Une bille chrome, une raquette carrée et un tunnel qui se transforme. Joue les cinq premiers stages de la maquette, issue de la même base que les versions iOS, macOS, Windows et Linux.</p>
 					<div class="rc-actions" id="play">
 						<button class="rc-btn rc-btn--primary" type="button" data-ricochey-play>Jouer maintenant</button>
 						<a class="rc-btn rc-btn--ghost" href="#downloads">Télécharger</a>
@@ -113,8 +113,8 @@
 			<section class="rc-section rc-section--band" id="downloads">
 				<div class="rc-wrap">
 					<p class="rc-kicker">Versions</p>
-					<h2>Web maintenant, natif ensuite.</h2>
-					<p>La version web sert de maquette et de terrain de playtest. La version finale partagera la même base sur iOS, macOS, Windows et Linux.</p>
+					<h2>Une base, cinq plateformes.</h2>
+					<p>La version web sert de démo et de terrain de playtest. Les builds natifs existent déjà et StoreKit 2 est relié sur iOS ; signatures boutique, produits Apple et validation sur appareils réels restent à finaliser.</p>
 					<div class="rc-downloads" style="margin-top:26px">
 						<a class="rc-download" href="downloads/ricochey-macos.zip">Mac</a>
 						<a class="rc-download" href="downloads/ricochey-windows-x86_64.zip">Windows</a>

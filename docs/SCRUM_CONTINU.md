@@ -251,7 +251,7 @@ Objectif : prouver que la même révision Web produit de vrais binaires iOS, mac
 - [x] PCK Windows séparé, archives desktop propres et sommes SHA-256 générées.
 - [x] Documentation iOS et audit de distribution remis au niveau du code réel.
 - [x] Suite complète portée à 33 tests headless.
-- [ ] Certificats de distribution, notarisation, StoreKit, TestFlight et essais sur appareils réels.
+- [ ] Certificats de distribution, notarisation, TestFlight et essais sur appareils réels.
 
 ### Revue en cours du 10 juillet 2026
 
@@ -260,7 +260,35 @@ Objectif : prouver que la même révision Web produit de vrais binaires iOS, mac
 - L’app macOS contient bien les deux architectures. Sa signature ad hoc est correcte pour la QA locale, pas pour une distribution commerciale.
 - L’exécutable Windows n’embarque plus le PCK, ce qui permettra une signature Authenticode sans invalider les données du jeu.
 - Aucun paquet n’est qualifié « boutique » tant que les certificats et les essais physiques ne sont pas verts.
-- Prochaine boucle : raccord StoreKit 2 et parcours démo → achat → restauration, d’abord sous façade Web de test puis sandbox iOS.
+- Boucle suivante exécutée au Sprint 11 : raccord StoreKit 2 et parcours démo → achat → restauration sous façade Web locale puis build iOS.
+
+## Sprint 11 — StoreKit 2 et droits commerciaux
+
+Objectif : supprimer les déverrouillages de préproduction et faire dépendre chaque droit payant d’un résultat Apple vérifié, tout en conservant une maquette Web testable sans débit.
+
+- [x] `PRE_RELEASE_UNLOCK_ALL` et l’achat Web automatique retirés du runtime.
+- [x] Plugin officiel Godot StoreKit 2 recompilé contre les headers exacts Godot 4.7.
+- [x] Bibliothèques debug/release arm64 versionnées avec licence, provenance et SHA-256.
+- [x] Plugin activé dans le preset iOS ; StoreKit.framework, Swift et symbole d’initialisation contrôlés après chaque build.
+- [x] Adaptateur `ClassDB` commun sans dépendance iOS au chargement Web/desktop.
+- [x] Prix localisé et état asynchrone affichables dans le paywall.
+- [x] États acheté, restauré, en attente, différé, annulé, échoué, expiré et remboursé traités.
+- [x] Remboursement/expiration révoquent le droit ; produit inconnu toujours refusé.
+- [x] Cache offline atomique avec backup et récupération après corruption.
+- [x] Sandbox Web limité à localhost, explicitement marqué « aucun débit » et réinitialisable.
+- [x] Arguments sandbox refusés dans les exports Release desktop ; marqueur Web local isolé et testé.
+- [x] Paywalls wide 1280×720 et portrait 390×844 validés sans erreur console.
+- [x] Build Web 135 et compilation iOS arm64 avec StoreKit liés.
+- [ ] Produits App Store Connect créés et transactions sandbox validées sur iPhone/iPad physiques.
+
+### Revue en cours du 10 juillet 2026
+
+- Le build boutique ne débloque plus rien par simple constante : la démo reste à cinq stages tant qu’Apple n’a pas confirmé le produit.
+- Une requête d’achat conserve le paywall jusqu’au callback ; `PENDING`/Ask to Buy n’accorde jamais le contenu trop tôt.
+- Le jeu complet et l’Atelier sont indépendants. La restauration d’un produit n’ouvre pas l’autre.
+- Le domaine Web public montre « achats disponibles dans l’app iOS » ; seul localhost accepte `?store-sandbox=1`.
+- Le plugin amont n’ayant pas d’archive Godot 4.7, sa reconstruction et l’unique include de compatibilité sont documentés et contrôlés par hash.
+- Prochaine boucle : créer les produits Apple, signer un build device et effectuer la matrice achat/restore/refund physique.
 
 ## Backlog priorisé
 
@@ -273,6 +301,7 @@ Objectif : prouver que la même révision Web produit de vrais binaires iOS, mac
 - [~] Baseline et budget 60 fps automatisés ; validation iPhone d'entrée de gamme/WebKit encore requise.
 - [x] Audio mixé, haptique réglable et mode silencieux iOS respecté par configuration.
 - [~] Exports natifs reproductibles et architectures validées ; signatures boutique, notarisation et TestFlight encore requis.
+- [~] StoreKit 2 relié et parcours asynchrone testé ; produits App Store Connect et transaction physique encore requis.
 
 ### P1 — Rétention saine
 
@@ -289,7 +318,7 @@ Objectif : prouver que la même révision Web produit de vrais binaires iOS, mac
 
 ### P3 — Commercialisation
 
-- Démo gratuite, achat unique du jeu complet, restauration des achats.
+- [~] Démo gratuite, achat unique du jeu complet et restauration implémentés ; validation Apple sandbox restante.
 - Aucun achat de vies, aucune énergie et aucune publicité pendant un run.
 - Pages boutique, captures, bande-annonce et localisation FR/EN.
 

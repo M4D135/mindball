@@ -28,7 +28,8 @@ Cette commande :
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
 4. valide le plist ;
-5. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app`.
+5. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
+6. vérifie que StoreKit 2, Swift et le symbole d’initialisation du plugin sont liés.
 
 Pour répéter seulement l’export et la compilation :
 
@@ -65,8 +66,7 @@ Une adhésion Apple Developer active, un certificat de distribution valide et l�
 
 ## Prérequis commerciaux encore ouverts
 
-- Brancher un plugin StoreKit 2 sur la façade `platform/commerce.gd`.
-- Créer les deux achats non consommables dans App Store Connect et tester achat/restauration en sandbox.
+- Créer les deux achats non consommables dans App Store Connect et tester achat, attente, restauration et remboursement en sandbox.
 - Renseigner politique de confidentialité, URL de support, classification d’âge, App Privacy et notes de revue.
 - Produire captures iPhone/iPad et localisation boutique FR/EN.
 - Passer TestFlight interne puis externe sans crash ni perte de sauvegarde.

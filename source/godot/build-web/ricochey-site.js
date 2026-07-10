@@ -33,6 +33,7 @@
 					<a href="#modes">Modes</a>
 					<a href="#controls">Contrôles</a>
 					<a href="#downloads">Téléchargements</a>
+					<a href="support.html">Support</a>
 					<a class="rc-nav__play" href="#play">Jouer</a>
 				</div>
 			</nav>
@@ -129,7 +130,7 @@
 				</div>
 			</section>
 			<footer class="rc-footer">
-				<div class="rc-wrap">Ricochey build web. Le jeu se lance sans quitter cette page.</div>
+				<div class="rc-wrap">Ricochey build web · <a href="support.html">Support</a> · <a href="privacy.html">Confidentialité / Privacy</a></div>
 			</footer>
 		`;
 		document.body.appendChild(site);

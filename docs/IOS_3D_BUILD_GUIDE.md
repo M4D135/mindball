@@ -24,12 +24,13 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 35 tests headless ;
+1. lance les 36 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
-4. valide le plist et l’entitlement `com.apple.developer.game-center` ;
-5. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
-6. vérifie que StoreKit 2, GameKit, Swift et les symboles d’initialisation des deux plugins sont liés.
+4. valide le plist, l’entitlement `com.apple.developer.game-center` et le manifeste de confidentialité sans tracking ni collecte déclarée ;
+5. vérifie les catégories d’API à motif obligatoire et leurs motifs attendus, puis l’identité du manifeste réellement empaqueté ;
+6. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
+7. vérifie que StoreKit 2, GameKit, Swift et les symboles d’initialisation des deux plugins sont liés.
 
 Pour répéter seulement l’export et la compilation :
 
@@ -68,8 +69,9 @@ Une adhésion Apple Developer active, un certificat de distribution valide et l�
 
 - Créer les deux achats non consommables dans App Store Connect et tester achat, attente, restauration et remboursement en sandbox.
 - Créer le leaderboard quotidien récurrent `com.m4d135.ricochey.daily`, l’associer à l’app et tester connexion, score, mode avion, reprise et changement de jour sur appareil signé.
-- Renseigner politique de confidentialité, URL de support, classification d’âge, App Privacy et notes de revue.
-- Produire captures iPhone/iPad et localisation boutique FR/EN.
+- Confirmer l’identité légale, activer `support@ricochey.estrasse.fr`, puis déployer les pages Support/Confidentialité préparées dans le build Web.
+- Reporter dans App Store Connect la réponse App Privacy candidate « Données non collectées », la classification d’âge et les notes de revue après audit du binaire signé.
+- Produire les captures iPhone/iPad selon la matrice et importer les métadonnées boutique FR/EN préparées.
 - Passer TestFlight interne puis externe sans crash ni perte de sauvegarde.
 
-Le détail et les blocages des autres plateformes sont suivis dans `NATIVE_RELEASE_AUDIT_2026-07-10.md`.
+Le dossier opérationnel se trouve dans `APP_STORE_SUBMISSION.md`. Le détail et les blocages des autres plateformes sont suivis dans `NATIVE_RELEASE_AUDIT_2026-07-10.md`.

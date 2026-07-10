@@ -4,15 +4,16 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web 137 jouable en wide et portrait, avec contrôles souris, clavier et tactiles.
+- Build Web 138 jouable en wide et portrait, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
-- 35 tests headless couvrant gameplay, goldens, mobile, persistance, accessibilité, pacing, commerce, défi quotidien, Game Center, performance et exports.
+- 36 tests headless couvrant gameplay, goldens, mobile, persistance, accessibilité, pacing, commerce, défi quotidien, Game Center, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
+- Pages Support/Confidentialité bilingues, métadonnées boutique FR/EN, matrice TestFlight et manifeste de confidentialité iOS contrôlés localement.
 
-Le projet est compilable sur toutes les cibles. Il n’est pas encore publiable en boutique : les certificats de distribution, la notarisation macOS, la signature Windows, les produits et le leaderboard App Store Connect ainsi que les essais physiques restent nécessaires.
+Le projet est compilable sur toutes les cibles. Il n’est pas encore publiable en boutique : l’identité légale et la boîte support doivent être confirmées, puis les certificats de distribution, la notarisation macOS, la signature Windows, les produits et le leaderboard App Store Connect ainsi que les essais physiques restent nécessaires.
 
 ## Démarrage rapide
 
@@ -55,6 +56,7 @@ Le script valide les architectures, compile le projet iOS sans signature, crée 
 - `docs/APP_STORE_MONETIZATION.md` : modèle achat unique, intégration StoreKit et validation Apple restante.
 - `docs/STOREKIT2_INTEGRATION.md` : contrat d’achat, sandbox local et validation Apple restante.
 - `docs/GAME_CENTER_INTEGRATION.md` : leaderboard quotidien, file hors ligne et validation Apple restante.
+- `docs/APP_STORE_SUBMISSION.md` : métadonnées, confidentialité, captures, matrice TestFlight et blocages de soumission.
 - `source/godot/PLAN.md` : architecture et état technique du portage.
 
 ## Principe de développement

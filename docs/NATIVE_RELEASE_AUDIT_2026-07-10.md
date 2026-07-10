@@ -23,16 +23,20 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le plugin Game Center modernisé est recompilé pour Godot 4.7/iOS 16 ; `GameKit.framework`, `gamekit`, l’entitlement et `register_gamecenter_types` sont présents dans l’export final.
 - Le runtime n’embarque plus aucun `unlock all` ; achat, attente, annulation, restauration et remboursement suivent un contrat asynchrone testé.
 - Les permissions caméra, micro et photothèque ne figurent plus dans le plist final.
+- Le manifeste iOS déclare le tracking désactivé, aucune donnée collectée par Ricochey et les motifs d’API requis ; le build vérifie le manifeste exporté puis empaqueté.
+- Les pages Support/Confidentialité bilingues, les métadonnées FR/EN et la matrice TestFlight sont préparées dans le dépôt pour revue avant publication.
 - L’icône boutique est un PNG RGB 1024 × 1024 sans alpha.
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Le contrat des presets est couvert par `tests/test_export_presets.gd` ; suite complète : 35 tests.
+- Les contrats des presets et du dossier de soumission sont couverts par `tests/test_export_presets.gd` et `tests/test_release_readiness.gd` ; suite complète : 36 tests.
 
 ## Limites externes à lever
 
 ### iOS/iPadOS
 
+- Confirmer le nom légal du vendeur, activer la boîte `support@ricochey.estrasse.fr` et déployer les URL Support/Confidentialité avant de les saisir dans App Store Connect.
+- Refaire l’audit App Privacy sur l’archive signée et confirmer la réponse candidate « Données non collectées » avant soumission.
 - Créer les produits `com.m4d135.ricochey.full_game` et `com.m4d135.ricochey.level_editor` dans App Store Connect.
 - Valider achat, attente/Ask to Buy, annulation, restauration et remboursement dans le sandbox Apple.
 - Activer Game Center sur l’App ID et créer le leaderboard récurrent `com.m4d135.ricochey.daily` dans App Store Connect.

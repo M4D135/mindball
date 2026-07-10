@@ -57,6 +57,12 @@ func _initialize() -> void:
 	_check(not bool(_value(ios, "modules/camera", true)), "module caméra iOS désactivé")
 	_check(bool(_value(ios, "plugins/godot-storekit2", false)), "plugin StoreKit 2 active dans l'export iOS")
 	_check(bool(_value(ios, "plugins/GameCenter", false)), "plugin Game Center active dans l'export iOS")
+	_check(not bool(_value(ios, "privacy/tracking_enabled", true)), "tracking iOS explicitement desactive")
+	_check(int(_value(ios, "privacy/file_timestamp_access_reasons", 0)) == 3, "raisons timestamp Godot verrouillees")
+	_check(int(_value(ios, "privacy/system_boot_time_access_reasons", 0)) == 1, "raison horloge Godot verrouillee")
+	_check(int(_value(ios, "privacy/disk_space_access_reasons", 0)) == 3, "raisons espace disque Godot verrouillees")
+	for data_type in ["gameplay_content", "user_id", "purchase_history", "product_interaction", "crash_data", "performance_data"]:
+		_check(not bool(_value(ios, "privacy/collected_data/%s/collected" % data_type, true)), "collecte desactivee : %s" % data_type)
 	for key in [
 		"privacy/camera_usage_description",
 		"privacy/microphone_usage_description",

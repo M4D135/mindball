@@ -342,6 +342,30 @@ Objectif : publier uniquement les vrais nouveaux records quotidiens sans rendre 
 - La limite assumée est saine : un score resté hors ligne après minuit demeure dans l’historique local mais n’est plus envoyé à l’occurrence Game Center du nouveau jour.
 - Prochaine boucle locale : préparation App Store (métadonnées, confidentialité, matrice TestFlight) et instrumentation locale opt-in ; les validations Game Center réelles dépendent d’App Store Connect et d’un appareil signé.
 
+## Sprint 14 — Dossier App Store, confidentialité et TestFlight
+
+Objectif : transformer l’état technique en dossier de soumission auditable sans prétendre que les opérations externes ont déjà été réalisées.
+
+- [x] Métadonnées App Store FR/EN structurées et contrôlées : nom, sous-titre, texte promotionnel, description, mots-clés et achats intégrés.
+- [x] Pages publiques bilingues Support et Confidentialité intégrées au build Web, avec liens de navigation et contact cible explicite.
+- [x] Politique cohérente avec le build actuel : aucun SDK publicitaire, tracking ou analytics tiers ; sauvegardes et métriques de jeu restent locales.
+- [x] Preset iOS explicite : tracking désactivé, aucune catégorie de donnée déclarée collectée et motifs d’API obligatoires renseignés.
+- [x] Garde-fou de build : manifeste plist valide, catégories/motifs exacts et copie empaquetée identique à la source exportée.
+- [x] Matrice captures iPhone/iPad, notes de revue, scénarios StoreKit/Game Center et tests TestFlight documentés.
+- [x] Build Web 138 contrôlé en 1280×720 et 390×844 ; pages légales sans débordement horizontal ni erreur navigateur.
+- [x] Compilation iOS Release arm64 non signée avec manifeste de confidentialité, GameKit, StoreKit 2 et Swift.
+- [x] Suite portée à 36/36 tests headless avec contrat de préparation à la soumission.
+- [ ] NOM LEGAL A CONFIRMER avant publication des pages et de la fiche vendeur.
+- [ ] BOITE SUPPORT A ACTIVER pour `support@ricochey.estrasse.fr` avant publication.
+- [ ] Créer l’app, les produits et le leaderboard dans App Store Connect, répondre à la conformité DSA et effectuer les tests sur appareils signés/TestFlight.
+
+### Revue du 10 juillet 2026
+
+- Le dépôt contient désormais un dossier de soumission reproductible ; il ne remplace ni la déclaration finale du vendeur ni l’audit de l’archive signée.
+- La réponse App Privacy « Données non collectées » est une candidate fondée sur le build actuel : les données locales ne quittent pas l’app et les services Apple ne sont pas des serveurs exploités par Ricochey.
+- Les URL et l’adresse support sont des cibles de publication. Aucune page externe, boîte mail ou configuration App Store Connect n’a été créée pendant ce sprint.
+- Prochaine boucle locale : télémétrie strictement opt-in, locale et exportable, puis production automatisée des captures boutique ; les validations commerciales restent externes.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -373,7 +397,7 @@ Objectif : publier uniquement les vrais nouveaux records quotidiens sans rendre 
 
 - [~] Démo gratuite, achat unique du jeu complet et restauration implémentés ; validation Apple sandbox restante.
 - Aucun achat de vies, aucune énergie et aucune publicité pendant un run.
-- Pages boutique, captures, bande-annonce et localisation FR/EN.
+- [~] Pages boutique et localisation FR/EN préparées ; identité légale, publication des URL, captures finales et bande-annonce restent à produire.
 
 ## Trajectoire plateformes
 

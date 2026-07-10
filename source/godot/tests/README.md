@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-35 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+36 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -29,6 +29,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
 | `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
 | `test_export_presets.gd` | Contrat des cinq cibles, bundle, iOS App Store/arm64/A12, StoreKit 2 et Game Center hashés/activés, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
+| `test_release_readiness.gd` | Pages Support/Confidentialité, contact public, manifeste iOS, garde-fous du build, limites de métadonnées FR/EN, achats intégrés et blocages de soumission. |
 
 ## Goldens & régénération
 

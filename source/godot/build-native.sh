@@ -126,6 +126,27 @@ remove_unused_ios_permissions() {
 	/usr/bin/plutil -lint "$plist"
 }
 
+validate_ios_privacy() {
+	local manifest="$ROOT/build-ios/PrivacyInfo.xcprivacy"
+	test -f "$manifest"
+	/usr/bin/plutil -lint "$manifest"
+	[[ "$(/usr/bin/plutil -extract NSPrivacyTracking raw -o - "$manifest")" == "false" ]]
+	if /usr/libexec/PlistBuddy -c 'Print :NSPrivacyCollectedDataTypes' "$manifest" >/dev/null 2>&1; then
+		printf 'Le build sans collecte ne doit pas déclarer NSPrivacyCollectedDataTypes.\n' >&2
+		exit 1
+	fi
+	if /usr/libexec/PlistBuddy -c 'Print :NSPrivacyTrackingDomains' "$manifest" >/dev/null 2>&1; then
+		printf 'Le build sans tracking ne doit pas déclarer de domaine de tracking.\n' >&2
+		exit 1
+	fi
+	for token in \
+		NSPrivacyAccessedAPICategoryFileTimestamp DDA9.1 C617.1 \
+		NSPrivacyAccessedAPICategorySystemBootTime 35F9.1 \
+		NSPrivacyAccessedAPICategoryDiskSpace E174.1 85F4.1; do
+		grep -q "$token" "$manifest"
+	done
+}
+
 build_ios() {
 	if [[ "$(uname -s)" != "Darwin" ]]; then
 		printf 'La cible iOS requiert macOS et Xcode.\n' >&2
@@ -133,6 +154,7 @@ build_ios() {
 	fi
 	export_release "iOS" "$ROOT/build-ios/Ricochey.xcodeproj"
 	remove_unused_ios_permissions
+	validate_ios_privacy
 	/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.game-center' "$ROOT/build-ios/Ricochey/Ricochey.entitlements" | grep -q true
 
 	local derived="$ROOT/build-ios/dd-release"
@@ -156,6 +178,8 @@ build_ios() {
 		exit 1
 	fi
 	test -x "$app/Ricochey"
+	test -f "$app/PrivacyInfo.xcprivacy"
+	cmp -s "$ROOT/build-ios/PrivacyInfo.xcprivacy" "$app/PrivacyInfo.xcprivacy"
 	/usr/bin/lipo "$app/Ricochey" -verify_arch arm64
 	/usr/bin/otool -L "$app/Ricochey" > "$derived/linked-libraries.txt"
 	# Le linker Xcode peut localiser les symboles C++ des plugins statiques. `nm -gU`

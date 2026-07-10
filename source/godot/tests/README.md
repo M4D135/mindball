@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-34 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+35 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -21,13 +21,14 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_accessibility.gd` | Normalisation des réglages visuels, palette assistée bleu/orange et facteur HUD 100/124 %. |
 | `test_run_checkpoint.gd` | Reprise de run atomique, bornage anti-corruption, état terminal idempotent et récupération depuis le backup. |
 | `test_daily_challenge.gd` | Date UTC, seed stable, sélection en cinq paliers, best/série locale, idempotence et checkpoint quotidien daté. |
+| `test_game_center.gd` | Initialisation optionnelle, file hors ligne atomique, coalescence du best, contexte jour/règles, retry et acquittement exact. |
 | `test_performance_medals.gd` | Seuils temps/précision/ricochets, pénalité de mort, packing compact et fusion du meilleur rang par axe. |
 | `test_campaign_map.gd` | Découpage 50 stages/13 chapitres, prochain palier, verrous, relecture et agrégation des médailles du bon mode. |
 | `test_campaign_pacing.gd` | Récupération de vies après validation, plein de chapitre, isolation du mode Infini et tuning mesuré des niveaux 7/9. |
 | `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
 | `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
 | `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
-| `test_export_presets.gd` | Contrat des cinq cibles, bundle, iOS App Store/arm64/A12/StoreKit 2 hashé, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
+| `test_export_presets.gd` | Contrat des cinq cibles, bundle, iOS App Store/arm64/A12, StoreKit 2 et Game Center hashés/activés, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
 
 ## Goldens & régénération
 

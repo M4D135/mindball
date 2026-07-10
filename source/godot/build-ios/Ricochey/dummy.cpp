@@ -34,16 +34,22 @@ void godot_apple_embedded_plugins_initialize();
 void godot_apple_embedded_plugins_deinitialize();
 // Exported Plugins
 
+// Plugin: GameCenter
+extern void register_gamecenter_types();
+extern void unregister_gamecenter_types();
+
 // Plugin: godot-storekit2
 extern void register_godot_storekit2_types();
 extern void unregister_godot_storekit2_types();
 
 // Use Plugins
 void godot_apple_embedded_plugins_initialize() {
+	register_gamecenter_types();
 	register_godot_storekit2_types();
 }
 
 void godot_apple_embedded_plugins_deinitialize() {
+	unregister_gamecenter_types();
 	unregister_godot_storekit2_types();
 }
 

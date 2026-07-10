@@ -52,9 +52,11 @@ func _initialize() -> void:
 	_check(int(_value(ios, "application/targeted_device_family", -1)) == 2, "iOS cible iPhone et iPad")
 	_check(str(_value(ios, "application/code_sign_identity_release")) == "Apple Distribution", "identité Release iOS explicite")
 	_check(bool(_value(ios, "capabilities/performance_a12", false)), "iOS annonce le socle A12")
+	_check(bool(_value(ios, "entitlements/game_center", false)), "entitlement Game Center actif")
 	_check(bool(_value(ios, "architectures/arm64", false)), "iOS exporte arm64")
 	_check(not bool(_value(ios, "modules/camera", true)), "module caméra iOS désactivé")
 	_check(bool(_value(ios, "plugins/godot-storekit2", false)), "plugin StoreKit 2 active dans l'export iOS")
+	_check(bool(_value(ios, "plugins/GameCenter", false)), "plugin Game Center active dans l'export iOS")
 	for key in [
 		"privacy/camera_usage_description",
 		"privacy/microphone_usage_description",
@@ -94,6 +96,21 @@ func _initialize() -> void:
 	var release_lib := plugin_root + "godot-storekit2.release.xcframework/ios-arm64/libgodot-storekit2.a"
 	_check(FileAccess.get_sha256(debug_lib) == "16c19ccaf42435daafca955d01733065f518b745b26eee509e626a2264c92f5a", "binaire StoreKit debug 4.7 verifie")
 	_check(FileAccess.get_sha256(release_lib) == "90c26ddd4965fe078ee45d79b1746c68b1fd186d4e0df553b43748108c9f508d", "binaire StoreKit release 4.7 verifie")
+
+	var gamecenter_root := "res://ios/plugins/gamecenter/"
+	var gamecenter_config := ConfigFile.new()
+	_check(gamecenter_config.load(gamecenter_root + "gamecenter.gdip") == OK, "configuration Game Center lisible")
+	_check(str(gamecenter_config.get_value("config", "name", "")) == "GameCenter", "nom plugin Game Center stable")
+	var gamecenter_systems: Variant = gamecenter_config.get_value("dependencies", "system", PackedStringArray())
+	var has_gamekit := (gamecenter_systems as PackedStringArray).has("GameKit.framework") if gamecenter_systems is PackedStringArray else (gamecenter_systems as Array).has("GameKit.framework") if gamecenter_systems is Array else false
+	_check(has_gamekit, "framework GameKit lie")
+	var capabilities: Variant = gamecenter_config.get_value("dependencies", "capabilities", PackedStringArray())
+	var has_gamekit_capability := (capabilities as PackedStringArray).has("gamekit") if capabilities is PackedStringArray else (capabilities as Array).has("gamekit") if capabilities is Array else false
+	_check(has_gamekit_capability, "capability Game Center declaree")
+	var gamecenter_debug := gamecenter_root + "gamecenter.debug.xcframework/ios-arm64/libgamecenter.arm64-ios.release_debug.a"
+	var gamecenter_release := gamecenter_root + "gamecenter.release.xcframework/ios-arm64/libgamecenter.arm64-ios.release.a"
+	_check(FileAccess.get_sha256(gamecenter_debug) == "414807b5548387fbc8463e57525fdb1d97eb21cdc1cd055af92a28de48b45ce4", "binaire Game Center debug 4.7 verifie")
+	_check(FileAccess.get_sha256(gamecenter_release) == "e46e373e274497a9c0a9def3b9e3bab1857da7997706c360794537fb4f573812", "binaire Game Center release 4.7 verifie")
 
 	_finish()
 

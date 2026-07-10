@@ -87,7 +87,7 @@
 							<div class="rc-step"><strong>Lisibilité</strong><span>palette daltonienne et HUD agrandi à 124 %</span></div>
 							<div class="rc-step"><strong>Reprise</strong><span>le dernier stage validé survit à la fermeture ou au crash</span></div>
 							<div class="rc-step"><strong>Médailles</strong><span>temps, précision et ricochets, avec meilleur score local</span></div>
-							<div class="rc-step"><strong>Défi du jour</strong><span>cinq stages déterministes, meilleur score et série locale sans énergie</span></div>
+							<div class="rc-step"><strong>Défi du jour</strong><span>cinq stages déterministes, série locale et classement Game Center iOS</span></div>
 							<div class="rc-step"><strong>Carte</strong><span>13 chapitres reliés, progression et médailles visibles par stage</span></div>
 							<div class="rc-step"><strong>Récupération</strong><span>les stages validés rendent des vies, sans achat ni énergie</span></div>
 							<div class="rc-step"><strong>Feedback</strong><span>son et vibrations se coupent séparément et restent mémorisés</span></div>
@@ -115,7 +115,7 @@
 				<div class="rc-wrap">
 					<p class="rc-kicker">Versions</p>
 					<h2>Une base, cinq plateformes.</h2>
-					<p>La version web sert de démo et de terrain de playtest. Les builds natifs existent déjà et StoreKit 2 est relié sur iOS ; signatures boutique, produits Apple et validation sur appareils réels restent à finaliser.</p>
+					<p>La version web sert de démo et de terrain de playtest. Les builds natifs existent déjà ; StoreKit 2 et Game Center sont reliés sur iOS. Signatures boutique, configuration App Store Connect et validation sur appareils réels restent à finaliser.</p>
 					<div class="rc-downloads" style="margin-top:26px">
 						<a class="rc-download" href="downloads/ricochey-macos.zip">Mac</a>
 						<a class="rc-download" href="downloads/ricochey-windows-x86_64.zip">Windows</a>

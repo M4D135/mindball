@@ -26,6 +26,7 @@ const CampaignMap := preload("res://core/campaign_map.gd")
 const Storage := preload("res://platform/storage.gd")
 const RunCheckpoint := preload("res://platform/run_checkpoint.gd")
 const DailyChallenge := preload("res://platform/daily_challenge.gd")
+const RicocheyGameCenter := preload("res://platform/game_center.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
@@ -163,6 +164,7 @@ var _medalToastTitle := ""
 var _medalToastDetail := ""
 var _medalToastT := 0.0
 var commerce: RicocheyCommerce
+var game_center: RicocheyGameCenter
 var _lastCommerceFull := false
 var _lastCommerceEditor := false
 var _usingDemoPack := false
@@ -639,6 +641,9 @@ func _ready() -> void:
 	_lastCommerceFull = commerce.has_full_game()
 	_lastCommerceEditor = commerce.has_level_editor()
 	commerce.changed.connect(_on_commerce_changed)
+	game_center = RicocheyGameCenter.new()
+	game_center.changed.connect(_request_hud_refresh)
+	game_center.setup()
 	_build_environment()
 	_build_camera()
 	_build_dynamic()
@@ -1400,6 +1405,7 @@ func _sync_progression_hud() -> void:
 	_hud.daily_attempts = int(daily_view.get("attempts", 0))
 	_hud.daily_streak = int(daily_view.get("streak", 0))
 	_hud.daily_cleared = bool(daily_view.get("cleared", false))
+	_hud.daily_online_status = game_center.status_label() if game_center != null else ""
 	var map_model := {"count": 0, "current": 0, "total_stages": 0, "chapters": []} \
 		if _campaignMode == "daily" else CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
 	var chapter_count := int(map_model.get("count", 0))
@@ -1623,6 +1629,15 @@ func _credit_terminal_checkpoint(checkpoint: Dictionary) -> bool:
 			_progressionNotice = "SAUVEGARDE DEFI EN ATTENTE"
 			return false
 		_dailyState = DailyChallenge.load_state()
+		# Le classement est une réplication best-effort : sa panne ne bloque jamais
+		# la sauvegarde du défi ni les récompenses locales.
+		if bool(daily_result.get("improved", false)) and game_center != null:
+			game_center.enqueue_daily(
+				run_id,
+				String(checkpoint.get("challenge_id", "")),
+				int(checkpoint.get("challenge_ruleset", 0)),
+				int(checkpoint.get("final_score", 0))
+			)
 	var candidate := profile.duplicate(true)
 	var result := Progression.apply_run(candidate, {
 		"score": int(checkpoint.get("reward_score", 0)),
@@ -1810,7 +1825,10 @@ func _set_campaign_mode(mode: String) -> void:
 
 func _open_chapter_map() -> void:
 	if _campaignMode == "daily":
-		_set_campaign_mode("generated")
+		if game_center != null:
+			game_center.show_daily_leaderboard()
+		_request_hud_refresh()
+		return
 	_optionsOpen = false
 	_tutorialOpen = false
 	_paywallOpen = false
@@ -1938,6 +1956,8 @@ func _web_site_covering_game() -> bool:
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
 	_demoStepped = false
+	if game_center != null:
+		game_center.poll()
 	_medalToastT = maxf(0.0, _medalToastT - dt)
 	_decorFrameCache.clear()   # cache décor valable UNE frame (reste correct si un thème est édité en live)
 	_refresh_viewport_layout()

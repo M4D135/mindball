@@ -24,12 +24,12 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 34 tests headless ;
+1. lance les 35 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
-4. valide le plist ;
+4. valide le plist et l’entitlement `com.apple.developer.game-center` ;
 5. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
-6. vérifie que StoreKit 2, Swift et le symbole d’initialisation du plugin sont liés.
+6. vérifie que StoreKit 2, GameKit, Swift et les symboles d’initialisation des deux plugins sont liés.
 
 Pour répéter seulement l’export et la compilation :
 
@@ -43,7 +43,7 @@ Le binaire produit à cette étape est un contrôle technique. Il n’est ni sig
 
 1. Ouvrir `source/godot/build-ios/Ricochey.xcodeproj` dans Xcode.
 2. Sélectionner la target **Ricochey**, puis **Signing & Capabilities**.
-3. Activer **Automatically manage signing** et choisir l’équipe `ciantemar@me.com (6HJRVKZU33)`.
+3. Activer **Automatically manage signing**, choisir l’équipe `ciantemar@me.com (6HJRVKZU33)` et confirmer que Game Center est autorisé pour l’App ID.
 4. Dans **Product → Scheme → Edit Scheme**, régler l’action **Run** sur **Debug** ; conserver **Archive** en **Release**.
 5. Brancher l’appareil, le sélectionner comme destination, puis lancer avec **Run**.
 6. Au premier essai, activer le mode développeur et approuver le certificat sur l’appareil si iOS le demande.
@@ -67,6 +67,7 @@ Une adhésion Apple Developer active, un certificat de distribution valide et l�
 ## Prérequis commerciaux encore ouverts
 
 - Créer les deux achats non consommables dans App Store Connect et tester achat, attente, restauration et remboursement en sandbox.
+- Créer le leaderboard quotidien récurrent `com.m4d135.ricochey.daily`, l’associer à l’app et tester connexion, score, mode avion, reprise et changement de jour sur appareil signé.
 - Renseigner politique de confidentialité, URL de support, classification d’âge, App Privacy et notes de revue.
 - Produire captures iPhone/iPad et localisation boutique FR/EN.
 - Passer TestFlight interne puis externe sans crash ni perte de sauvegarde.

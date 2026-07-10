@@ -305,14 +305,42 @@ Objectif : offrir un rendez-vous court et comparable sans énergie, récompense 
 - [x] Checkpoint de défi accepté seulement pour la même date UTC ; ancien défi actif purgé sans contaminer le nouveau.
 - [x] Médailles et meilleurs scores de campagne isolés du classement quotidien.
 - [x] Build Web 136 et suite portée à 34 tests headless.
-- [ ] Classement Game Center et validation d'authentification sur appareils Apple.
+- [~] Classement Game Center raccordé et compilé ; validation de l’initialisation sur appareils Apple encore requise.
 
 ### Revue en cours du 10 juillet 2026
 
 - Le défi gratuit expose chaque jour un échantillon progressif du pack complet sans ouvrir les campagnes payantes.
 - Une même date produit le même ordre de niveaux sur Web, iOS, macOS, Windows et Linux.
 - Le format local est déjà idempotent ; l’identifiant quotidien et le contexte `jour + ruleset` préparent une future soumission Game Center sans comparer deux versions incompatibles.
-- Prochaine boucle locale : contrat Game Center optionnel avec file d'attente offline ; validation réelle après signature Apple.
+- Boucle locale suivante exécutée au Sprint 13 : contrat Game Center optionnel, file offline et build iOS ; validation réelle après signature Apple.
+
+## Sprint 13 — Game Center quotidien et mode hors ligne
+
+Objectif : publier uniquement les vrais nouveaux records quotidiens sans rendre le jeu dépendant du réseau ou du compte Apple.
+
+- [x] Adaptateur `platform/game_center.gd` sans dépendance du cœur de gameplay.
+- [x] Initialisation du joueur au démarrage iOS ; Web, macOS, Windows et Linux restent jouables sans singleton natif.
+- [x] Seul un score positif améliorant le best du jour courant est mis en file.
+- [x] File JSON atomique avec backup, limite bornée, coalescence du meilleur score et retry exponentiel.
+- [x] Acquittement strict par `submission_id` ; événement tardif ou étranger ignoré.
+- [x] Contexte entier `date UTC + ruleset` transmis avec le score pour auditer les règles actives.
+- [x] Scores d’un ancien jour purgés au changement UTC afin de ne jamais contaminer l’occurrence courante.
+- [x] Échec Game Center non bloquant : défi, profil, XP, éclats et reprise restent locaux et autoritaires.
+- [x] Bouton `RANK` au titre en mode quotidien ; message explicite sur Web et dashboard natif sur iOS.
+- [x] Plugin Game Center recompilé arm64 contre Godot 4.7, API de score Apple moderne, patch et SHA-256 conservés.
+- [x] Preset iOS : plugin, `GameKit.framework`, exigence `gamekit` et entitlement `com.apple.developer.game-center` actifs.
+- [x] Build Web 137 validé en 1280×720 et 390×844 sans erreur console.
+- [x] Compilation iOS Release arm64 non signée avec GameKit, StoreKit 2, Swift et les deux symboles d’initialisation.
+- [x] Suite portée à 35/35 tests headless.
+- [ ] Créer dans App Store Connect le leaderboard quotidien récurrent `com.m4d135.ricochey.daily`.
+- [ ] Activer Game Center sur l’App ID et valider connexion, score, mode avion, retry et changement de jour sur iPhone/iPad signé.
+
+### Revue du 10 juillet 2026
+
+- Le classement distant améliore la rétention sans énergie ni récompense payante et ne peut jamais bloquer une sauvegarde locale.
+- La sécurité la plus importante est transactionnelle : un score ne disparaît qu’après l’accusé exact du plugin natif.
+- La limite assumée est saine : un score resté hors ligne après minuit demeure dans l’historique local mais n’est plus envoyé à l’occurrence Game Center du nouveau jour.
+- Prochaine boucle locale : préparation App Store (métadonnées, confidentialité, matrice TestFlight) et instrumentation locale opt-in ; les validations Game Center réelles dépendent d’App Store Connect et d’un appareil signé.
 
 ## Backlog priorisé
 
@@ -326,11 +354,12 @@ Objectif : offrir un rendez-vous court et comparable sans énergie, récompense 
 - [x] Audio mixé, haptique réglable et mode silencieux iOS respecté par configuration.
 - [~] Exports natifs reproductibles et architectures validées ; signatures boutique, notarisation et TestFlight encore requis.
 - [~] StoreKit 2 relié et parcours asynchrone testé ; produits App Store Connect et transaction physique encore requis.
+- [~] Game Center relié, file offline et entitlement validés ; leaderboard App Store Connect et test physique encore requis.
 
 ### P1 — Rétention saine
 
 - [x] Médailles temps/précision/rebonds et meilleur score local.
-- [~] Défi quotidien déterministe, best et série locale intégrés ; classement Game Center à raccorder.
+- [~] Défi quotidien, best, série et classement Game Center raccordés ; occurrence App Store Connect et appareil signé à valider.
 - [x] Carte de campagne en chapitres avec paliers visuels ; récompenses cosmétiques à concevoir.
 - Télémétrie locale opt-in pour abandon, décès et durée de niveau.
 

@@ -6,7 +6,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 
 | Cible | Résultat automatisé | État distribution |
 |---|---|---|
-| iOS/iPadOS | Projet Xcode App Store, iOS 16, iPhone+iPad, A12, arm64 ; StoreKit 2/Swift liés ; compilation Release sans signature réussie | Produits App Store Connect, transaction sandbox, signature, TestFlight et appareils physiques requis |
+| iOS/iPadOS | Projet Xcode App Store, iOS 16, iPhone+iPad, A12, arm64 ; StoreKit 2, GameKit, entitlement Game Center et Swift liés ; compilation Release sans signature réussie | Produits et leaderboard App Store Connect, transactions/scores sandbox, signature, TestFlight et appareils physiques requis |
 | macOS | `.app` universelle x86_64 + arm64 ; lancement headless et intégrité de signature ad hoc validés | Certificat Developer ID, hardened runtime et notarisation requis pour vente directe |
 | Windows | PE32+ x86_64 ; PCK séparé et inclus dans le ZIP | Certificat Authenticode et validation SmartScreen requis |
 | Linux | ELF x86_64 et archive exécutable générés | Essais Ubuntu/SteamOS et choix du format de distribution requis |
@@ -20,13 +20,14 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - L’export iOS utilise l’équipe `6HJRVKZU33`, la méthode `app-store` et l’identité Release `Apple Distribution`.
 - Le projet Xcode généré cible réellement `TARGETED_DEVICE_FAMILY = 1,2`, `IPHONEOS_DEPLOYMENT_TARGET = 16.0` et arm64.
 - Le plugin StoreKit 2 officiel est recompilé pour Godot 4.7 ; `StoreKit.framework`, Swift et `register_godot_storekit2_types` sont présents dans le binaire final.
+- Le plugin Game Center modernisé est recompilé pour Godot 4.7/iOS 16 ; `GameKit.framework`, `gamekit`, l’entitlement et `register_gamecenter_types` sont présents dans l’export final.
 - Le runtime n’embarque plus aucun `unlock all` ; achat, attente, annulation, restauration et remboursement suivent un contrat asynchrone testé.
 - Les permissions caméra, micro et photothèque ne figurent plus dans le plist final.
 - L’icône boutique est un PNG RGB 1024 × 1024 sans alpha.
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Le contrat des presets est couvert par `tests/test_export_presets.gd` ; suite complète : 34 tests.
+- Le contrat des presets est couvert par `tests/test_export_presets.gd` ; suite complète : 35 tests.
 
 ## Limites externes à lever
 
@@ -34,6 +35,8 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 
 - Créer les produits `com.m4d135.ricochey.full_game` et `com.m4d135.ricochey.level_editor` dans App Store Connect.
 - Valider achat, attente/Ask to Buy, annulation, restauration et remboursement dans le sandbox Apple.
+- Activer Game Center sur l’App ID et créer le leaderboard récurrent `com.m4d135.ricochey.daily` dans App Store Connect.
+- Valider sur appareil signé l’initialisation du joueur, le score, la file hors ligne, le retry, `RANK` et le passage UTC entre deux occurrences.
 - Disposer du certificat/profil Apple Distribution permettant une archive signée.
 - Tester sur au moins un iPhone A12/A13 et un iPad : 60 fps, chauffe 15 minutes, mémoire, vibration, silence, rotation et reprise après arrêt forcé.
 - Effectuer un cycle TestFlight interne avec collecte des crash logs.

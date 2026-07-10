@@ -53,11 +53,15 @@
 /* End PBXFileReference section */
 
 		589384010000000000000001 = {isa = PBXBuildFile; fileRef = 589384010000000000000002; };
-589384010000000000000002 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "godot-storekit2.xcframework"; path = "Ricochey/dylibs/ios/plugins/godot-storekit2/godot-storekit2.xcframework"; sourceTree = "<group>"; };
+589384010000000000000002 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "gamecenter.xcframework"; path = "Ricochey/dylibs/ios/plugins/gamecenter/gamecenter.xcframework"; sourceTree = "<group>"; };
 589384010000000000000003 = {isa = PBXBuildFile; fileRef = 589384010000000000000004; };
-589384010000000000000004 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "Foundation.framework"; path = "/System/Library/Frameworks/Foundation.framework"; sourceTree = "<group>"; };
+589384010000000000000004 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "godot-storekit2.xcframework"; path = "Ricochey/dylibs/ios/plugins/godot-storekit2/godot-storekit2.xcframework"; sourceTree = "<group>"; };
 589384010000000000000005 = {isa = PBXBuildFile; fileRef = 589384010000000000000006; };
-589384010000000000000006 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "StoreKit.framework"; path = "/System/Library/Frameworks/StoreKit.framework"; sourceTree = "<group>"; };
+589384010000000000000006 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "GameKit.framework"; path = "/System/Library/Frameworks/GameKit.framework"; sourceTree = "<group>"; };
+589384010000000000000007 = {isa = PBXBuildFile; fileRef = 589384010000000000000008; };
+589384010000000000000008 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "Foundation.framework"; path = "/System/Library/Frameworks/Foundation.framework"; sourceTree = "<group>"; };
+589384010000000000000009 = {isa = PBXBuildFile; fileRef = 58938401000000000000000A; };
+58938401000000000000000A = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "StoreKit.framework"; path = "/System/Library/Frameworks/StoreKit.framework"; sourceTree = "<group>"; };
 
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -70,7 +74,9 @@
 				
 				589384010000000000000001,
 589384010000000000000003,
-589384010000000000000005
+589384010000000000000005,
+589384010000000000000007,
+589384010000000000000009
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -106,7 +112,9 @@
 				
 				589384010000000000000002,
 589384010000000000000004,
-589384010000000000000006
+589384010000000000000006,
+589384010000000000000008,
+58938401000000000000000A
 			);
 			name = Frameworks;
 			sourceTree = "<group>";

@@ -146,7 +146,7 @@ Le bouton d’orientation desktop reste visuellement discret mais conserve une g
 2. `main3d.gd`, `hud3d.gd` et `render/` implémentent la caméra, le tunnel, les murs, la bille métal, le paddle, le fog et les effets.
 3. `platform/` isole tactile, audio, persistance, accessibilité, défi quotidien, performance et façade commerciale.
 4. Le profil FLUIDE réduit géométrie et mémoire sur appareils tactiles inconnus ; QUALITÉ reste disponible manuellement.
-5. Les prochaines briques natives sont la validation StoreKit sur produits réels, Game Center, les signatures de distribution et les essais physiques, pas une réécriture du rendu.
+5. StoreKit 2 et Game Center sont raccordés ; les prochaines briques natives sont leur configuration App Store Connect, les signatures de distribution et les essais physiques, pas une réécriture du rendu.
 
 ---
 

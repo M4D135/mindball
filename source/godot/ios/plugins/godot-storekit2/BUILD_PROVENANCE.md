@@ -3,7 +3,7 @@
 - Projet amont : `godot-sdk-integrations/godot-storekit2`.
 - Commit plugin : `beabb0464072175b59281cab825c9d23761fc237` (27 avril 2026).
 - API plugin : v0.2, classe dynamique `GodotStoreKit2`.
-- Source Godot utilisée pour les headers : tag `4.7-stable`, commit `5b4e0cb0f62db61addd4782a024f306f3648c25e`.
+- Source Godot utilisée pour les headers : tag `4.7-stable`, commit `5b4e0cb0fd279832bbdd69fed5354d4e5ad26f88`.
 - Outils : Xcode 26.6, SDK iPhoneOS 26.5, SCons 4.10.1.
 - Architectures produites : iOS arm64, debug et release.
 - Compatibilité 4.7 appliquée : ajout de `core/variant/type_info.h` au header du plugin afin de rendre `VARIANT_ENUM_CAST` explicite après la suppression de son include transitif.

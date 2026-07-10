@@ -55,6 +55,7 @@
 	<string>Launch Screen</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
+		<string>gamekit</string>
 		<string>iphone-ipad-minimum-performance-a12</string>
 	</array>
 	<key>UIRequiresFullScreen</key>

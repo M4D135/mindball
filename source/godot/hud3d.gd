@@ -17,6 +17,7 @@ var daily_best_stage := 0
 var daily_attempts := 0
 var daily_streak := 0
 var daily_cleared := false
+var daily_online_status := ""
 var options_open := false
 var difficulty := 1
 var render_quality := 1
@@ -73,7 +74,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 136-daily"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 137-gamecenter"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -984,6 +985,8 @@ func _draw_daily_button(sz: Vector2) -> void:
 		status = "BEST %d · S%d/5 · %d ESSAI%s" % [daily_best_score, maxi(1, daily_best_stage), daily_attempts, "S" if daily_attempts > 1 else ""]
 	if daily_streak > 0:
 		status += " · SERIE %d" % daily_streak
+	if daily_online_status != "":
+		status += " · %s" % daily_online_status
 	var title_h := int(clampf(r.size.y * 0.36, 14.0, 19.0))
 	var sub_h := int(clampf(r.size.y * 0.24, 10.0, 13.0))
 	draw_string(_fontB, r.position + Vector2(13.0, r.size.y * 0.43), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 42.0, title_h, Color(1.0, 0.98, 0.90))
@@ -1083,7 +1086,7 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 	var editor_label := ("ATELIER" if String(game.status) in ["title", "intro"] else "EDITEUR") if editor_unlocked else "ATELIER +"
 	if String(game.status) in ["title", "intro"]:
 		_draw_action_button(title_tutorial_button_rect(sz), "TUTO", Color(0.98, 0.92, 0.35))
-		_draw_action_button(title_map_button_rect(sz), "CARTE", Color(0.34, 1.0, 0.62))
+		_draw_action_button(title_map_button_rect(sz), "RANK" if campaign_mode == "daily" else "CARTE", Color(0.34, 1.0, 0.62))
 		_draw_action_button(title_editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 		_draw_action_button(title_options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
 		if layout_toggle_visible:

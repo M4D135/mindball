@@ -81,8 +81,13 @@ static func seed_for(challenge_id: String) -> int:
 ## Contexte portable pour un futur score distant. Incrémenter RULESET_VERSION si
 ## la sélection ou le contenu du pack quotidien change de façon incompatible.
 static func submission_context(challenge_id: String) -> int:
+	return submission_context_for(challenge_id, RULESET_VERSION)
+
+static func submission_context_for(challenge_id: String, ruleset: int) -> int:
 	var day := day_index(challenge_id)
-	return day * CONTEXT_RULESET_BASE + RULESET_VERSION if day >= 0 else -1
+	if day < 0 or ruleset <= 0 or ruleset >= CONTEXT_RULESET_BASE:
+		return -1
+	return day * CONTEXT_RULESET_BASE + ruleset
 
 static func _next_seed(seed: int) -> int:
 	return int((1664525 * seed + 1013904223) & 0xffffffff)
@@ -233,17 +238,22 @@ static func record_result(run_id: String, challenge_id: String, score: int, stag
 	var day := day_index(safe_id)
 	var safe_ruleset := _safe_int(ruleset, 0, CONTEXT_RULESET_BASE - 1, 0)
 	if safe_run == "" or safe_id == "" or day < 0 or safe_ruleset <= 0:
-		return {"ok": false, "duplicate": false}
+		return {"ok": false, "duplicate": false, "improved": false}
 	var state := load_state(path)
 	if String(state.get("last_run_id", "")) == safe_run:
 		var duplicate := view_for(state, safe_id)
 		duplicate["ok"] = true
 		duplicate["duplicate"] = true
+		duplicate["improved"] = false
 		return duplicate
 
 	var last_day := int(state.get("last_played_day", -1))
+	var same_context := String(state.get("current_id", "")) == safe_id \
+		and int(state.get("ruleset", 1)) == safe_ruleset
+	var previous_best := int(state.get("best_score", 0)) if same_context else 0
+	var improved := false
 	if day >= last_day:
-		if String(state.get("current_id", "")) != safe_id or int(state.get("ruleset", 1)) != safe_ruleset:
+		if not same_context:
 			state["current_id"] = safe_id
 			state["ruleset"] = safe_ruleset
 			state["best_score"] = 0
@@ -255,13 +265,16 @@ static func record_result(run_id: String, challenge_id: String, score: int, stag
 			state["best_streak"] = maxi(int(state.get("best_streak", 0)), int(state["streak"]))
 			state["last_played_day"] = day
 		state["attempts"] = mini(MAX_ATTEMPTS, int(state.get("attempts", 0)) + 1)
-		state["best_score"] = maxi(int(state.get("best_score", 0)), clampi(score, 0, MAX_SCORE))
+		var safe_score := clampi(score, 0, MAX_SCORE)
+		improved = safe_score > previous_best
+		state["best_score"] = maxi(int(state.get("best_score", 0)), safe_score)
 		state["best_stage"] = maxi(int(state.get("best_stage", 0)), clampi(stage, 0, MAX_STAGE))
 		state["cleared"] = bool(state.get("cleared", false)) or cleared
 	state["last_run_id"] = safe_run
 	if not save_state(state, path):
-		return {"ok": false, "duplicate": false}
+		return {"ok": false, "duplicate": false, "improved": false}
 	var out := view_for(state, safe_id)
 	out["ok"] = true
 	out["duplicate"] = false
+	out["improved"] = improved
 	return out

@@ -1,0 +1,95 @@
+diff --git a/SConstruct b/SConstruct
+index d9e5154..cdf5afb 100644
+--- a/SConstruct
++++ b/SConstruct
+@@ -63,2 +63,2 @@ if env['simulator']:
+-    env.Append(CCFLAGS=['-mios-simulator-version-min=12.0'])
+-    env.Append(LINKFLAGS=["-mios-simulator-version-min=12.0"])
++    env.Append(CCFLAGS=['-mios-simulator-version-min=16.0'])
++    env.Append(LINKFLAGS=["-mios-simulator-version-min=16.0"])
+@@ -67,2 +67,2 @@ else:
+-    env.Append(CCFLAGS=['-miphoneos-version-min=12.0'])
+-    env.Append(LINKFLAGS=["-miphoneos-version-min=12.0"])
++    env.Append(CCFLAGS=['-miphoneos-version-min=16.0'])
++    env.Append(LINKFLAGS=["-miphoneos-version-min=16.0"])
+diff --git a/plugins/gamecenter/game_center.mm b/plugins/gamecenter/game_center.mm
+index 102ec7f..f362254 100644
+--- a/plugins/gamecenter/game_center.mm
++++ b/plugins/gamecenter/game_center.mm
+@@ -114,5 +114 @@
+-				if (@available(iOS 13, *)) {
+-					ret["player_id"] = [player.teamPlayerID UTF8String];
+-				} else {
+-					ret["player_id"] = [player.playerID UTF8String];
+-				}
++				ret["player_id"] = [player.teamPlayerID UTF8String];
+@@ -141 +137,4 @@
+-	float score = p_score["score"];
++	ERR_FAIL_COND_V(!is_authenticated(), ERR_UNAUTHORIZED);
++	int64_t score = (int64_t)p_score["score"];
++	int64_t context_value = p_score.has("context") ? (int64_t)p_score["context"] : 0;
++	ERR_FAIL_COND_V(score < 0 || context_value < 0, ERR_INVALID_PARAMETER);
+@@ -142,0 +142,2 @@
++	String submission_id = p_score.has("submission_id") ? (String)p_score["submission_id"] : String();
++	ERR_FAIL_COND_V(category.is_empty(), ERR_INVALID_PARAMETER);
+@@ -145,7 +146,7 @@
+-	GKScore *reporter = [[GKScore alloc] initWithLeaderboardIdentifier:cat_str];
+-	reporter.value = score;
+-
+-	ERR_FAIL_COND_V([GKScore respondsToSelector:@selector(reportScores)], ERR_UNAVAILABLE);
+-
+-	[GKScore reportScores:@[ reporter ]
+-			withCompletionHandler:^(NSError *error) {
++	GKLocalPlayer *player = [GKLocalPlayer localPlayer];
++	[GKLeaderboard submitScore:(NSInteger)score
++					 context:(NSUInteger)context_value
++					  player:player
++			  leaderboardIDs:@[ cat_str ]
++			 completionHandler:^(NSError *error) {
++		dispatch_async(dispatch_get_main_queue(), ^{
+@@ -153,0 +155,4 @@
++				ret["submission_id"] = submission_id;
++				ret["category"] = category;
++				ret["score"] = score;
++				ret["context"] = context_value;
+@@ -163 +168,2 @@
+-			}];
++			});
++		}];
+@@ -320 +326,11 @@
+-	GKGameCenterViewController *controller = [[GKGameCenterViewController alloc] init];
++	GKGameCenterViewController *controller = nil;
++	if (view_state == GKGameCenterViewControllerStateLeaderboards && p_params.has("leaderboard_name")) {
++		String name = p_params["leaderboard_name"];
++		NSString *name_str = [[NSString alloc] initWithUTF8String:name.utf8().get_data()];
++		controller = [[GKGameCenterViewController alloc]
++				initWithLeaderboardID:name_str
++					 playerScope:GKLeaderboardPlayerScopeGlobal
++					   timeScope:GKLeaderboardTimeScopeAllTime];
++	} else {
++		controller = [[GKGameCenterViewController alloc] initWithState:view_state];
++	}
+@@ -327,9 +342,0 @@
+-	controller.viewState = view_state;
+-	if (view_state == GKGameCenterViewControllerStateLeaderboards) {
+-		controller.leaderboardIdentifier = nil;
+-		if (p_params.has("leaderboard_name")) {
+-			String name = p_params["leaderboard_name"];
+-			NSString *name_str = [[NSString alloc] initWithUTF8String:name.utf8().get_data()];
+-			controller.leaderboardIdentifier = name_str;
+-		}
+-	}
+@@ -355,5 +362 @@
+-			if (@available(iOS 13.5, *)) {
+-				ret["player_id"] = [player.teamPlayerID UTF8String];
+-			} else {
+-				ret["player_id"] = [player.playerID UTF8String];
+-			}
++			ret["player_id"] = [player.teamPlayerID UTF8String];
+@@ -369,5 +372 @@
+-	if (@available(iOS 13.5, *)) {
+-		[player fetchItemsForIdentityVerificationSignature:verificationSignatureHandler];
+-	} else {
+-		[player generateIdentityVerificationSignatureWithCompletionHandler:verificationSignatureHandler];
+-	}
++	[player fetchItemsForIdentityVerificationSignature:verificationSignatureHandler];

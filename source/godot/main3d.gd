@@ -5,7 +5,7 @@
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
 ## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
-## · D = basculer WIDE/PORTRAIT · C = reprendre · N = nouvelle partie au titre.
+## · D = basculer WIDE/PORTRAIT · M = son · C = reprendre · N = nouvelle partie au titre.
 ## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
@@ -82,6 +82,7 @@ var _trackpadAdvanceT := 0.0
 var _trackpadBoostT := 0.0
 var _trackpadHeat := 0.0
 var _lastHapticMs := -100000
+var _hapticsEnabled := true
 
 var cam: Camera3D
 var _env: Environment
@@ -322,6 +323,25 @@ func _set_hud_size(size: String, persist := true) -> void:
 	_hudSize = Accessibility.normalize_hud_size(size)
 	if persist:
 		_save_local_settings()
+	_request_hud_refresh()
+
+func _set_sound_enabled(enabled: bool, persist := true) -> void:
+	profile["muted"] = not enabled
+	if audio != null:
+		audio.set_muted(not enabled)
+		if game != null:
+			audio.set_music_mode(String(game.status))
+	if persist:
+		Storage.save_profile(profile)
+	_request_hud_refresh()
+
+func _set_haptics_enabled(enabled: bool, persist := true) -> void:
+	_hapticsEnabled = enabled
+	profile["haptics"] = enabled
+	if persist:
+		Storage.save_profile(profile)
+	if enabled:
+		_haptic("light")
 	_request_hud_refresh()
 
 func _save_onboarding_metrics() -> void:
@@ -621,6 +641,7 @@ func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
 	_load_local_settings()
 	profile = Storage.load_profile()
+	_hapticsEnabled = bool(profile.get("haptics", true))
 	_runCheckpoint = RunCheckpoint.load()
 	_onboardingMetrics = OnboardingMetrics.load()
 	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
@@ -1271,6 +1292,8 @@ func _request_hud_refresh() -> void:
 	_hud.reduced_fx = _reducedFx
 	_hud.color_mode = _colorMode
 	_hud.hud_size = _hudSize
+	_hud.sound_enabled = not bool(profile.get("muted", false))
+	_hud.haptics_enabled = _hapticsEnabled
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
@@ -1906,6 +1929,8 @@ func _process(dt: float) -> void:
 	_hud.reduced_fx = _reducedFx
 	_hud.color_mode = _colorMode
 	_hud.hud_size = _hudSize
+	_hud.sound_enabled = not bool(profile.get("muted", false))
+	_hud.haptics_enabled = _hapticsEnabled
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
@@ -3641,6 +3666,8 @@ func _trackpad_pulse(strength: float, boost := false, seconds := TRACKPAD_PULSE_
 	_titleSinceMs = Time.get_ticks_msec()
 
 func _haptic(kind: String) -> void:
+	if not _hapticsEnabled:
+		return
 	var os_name := OS.get_name()
 	if os_name != "iOS" and os_name != "Android":
 		return
@@ -3866,6 +3893,14 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 					_set_hud_size(Accessibility.HUD_LARGE if hud_choice == "hud_large" else Accessibility.HUD_NORMAL)
 					get_viewport().set_input_as_handled()
 					return true
+			if _hud_button_rect("sound_toggle", sz).has_point(pos):
+				_set_sound_enabled(bool(profile.get("muted", false)))
+				get_viewport().set_input_as_handled()
+				return true
+			if _hud_button_rect("haptics_toggle", sz).has_point(pos):
+				_set_haptics_enabled(not _hapticsEnabled)
+				get_viewport().set_input_as_handled()
+				return true
 			for opt in ["easy", "normal", "hard"]:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
@@ -4020,6 +4055,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.effects_choice_rect("neon", sz)
 			"color_standard", "color_assist", "hud_normal", "hud_large":
 				return _hud.accessibility_choice_rect(which, sz)
+			"sound_toggle", "haptics_toggle":
+				return _hud.feedback_choice_rect(which, sz)
 			"pause":
 				return _hud.pause_button_rect(sz)
 			"boost":
@@ -4194,6 +4231,8 @@ func _merge_hybrid_keyboard_input() -> void:
 func _gather_input(dt: float) -> void:
 	if _just(KEY_F1) and _editor != null:
 		_editor.toggle()
+	if _just(KEY_M):
+		_set_sound_enabled(bool(profile.get("muted", false)))
 	if _paywallOpen:
 		inp.advance = false
 		inp.advanceFast = false

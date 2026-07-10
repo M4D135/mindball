@@ -47,10 +47,10 @@ Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/t
       renderer.ts (1526 l) : bloom, FX/particules, dancefloor, HUD docké riche, formes de trous.
 - [x] **5 — Plateforme** : input clavier/souris → InputState ✅ · **audio** `platform/audio.gd`
       (AudioFx : synthèse procédurale PCM, son par matériau métal/verre/bois/pierre/cristal, 14 SoundType,
-      pan/depth/speed) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
+      pan/depth/speed, réverbe/limiteur, mute immédiat, haptique réglable et silence iOS) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
       atomique, robuste corruption, branché à progression) câblé dans le runtime 3D (profil, difficulté,
       checkpoint de stage, reprise et crédit idempotent au game-over) ✅.
-      Tactile SIMPLE/CLASSIC, orientation et resize responsive ✅. ⏳ RESTE : écho/réverbe tunnel (bus DSP).
+      Tactile SIMPLE/CLASSIC, orientation, resize responsive et réglages feedback persistants ✅.
 - [x] **6 — Intégration** : `main.tscn` + `main.gd::_process` (boucle, pas fixe via Game.step) reliant
       Game↔render↔input↔audio↔storage + mode démo (bot). Scène de lancement.
 - [~] **7 — Exports** : **Web/wasm** (`build-web/`) ✅ et presets communs macOS/iOS/Windows/Linux ✅.
@@ -64,13 +64,13 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-29 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte et le pacing de campagne. RESTE : playtests réels,
+30 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing et le feedback. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
 `godot/build/ricochey.x86_64`.
-Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, Espace=lancer,
+Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, M=son, Espace=lancer,
 R=rejouer, P=pause, C=reprendre et N=nouvelle partie au titre. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
 pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais
-le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux. Options visuelles :
+le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux. Options visuelles et sensorielles :
 palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les plateformes. Le dernier
 stage validé peut être repris après fermeture ou crash sans doubler XP/éclats. La carte CARTE expose
 13 chapitres, les trois médailles de chaque stage et le prochain palier jouable. Les validations

@@ -195,6 +195,27 @@ Objectif : permettre à un nouveau joueur mobile de découvrir les dix premiers 
 - Toast de chapitre validé en Metal et Web 1280×720 / 390×844, sans erreur navigateur ; 29/29 tests verts.
 - Prochaine boucle : validation humaine, puis audio/haptique et profilage 60 fps.
 
+## Sprint 8 — Son, vibrations et silence mobile
+
+Objectif : donner au joueur le contrôle immédiat des retours sensoriels et préparer une app iOS correcte dans les lieux où le silence est attendu.
+
+- [x] Bascule `SON OUI/NON` dans les options, avec arrêt immédiat de la musique et des SFX en cours.
+- [x] Bascule `VIBRE OUI/NON` indépendante ; toute vibration mobile passe désormais par ce garde-fou.
+- [x] Persistance des deux choix dans le profil et migration sûre des anciennes sauvegardes (`haptics=true` par défaut).
+- [x] Raccourci desktop `M` pour couper/rétablir le son sans ouvrir les options.
+- [x] Session iOS explicitement en catégorie `Ambient`, qui respecte l'interrupteur silencieux du téléphone.
+- [x] Composition compacte corrigée pour les fenêtres PC/Mac très basses et le paysage 844×390.
+- [x] Export Web build 133, QA wide/portrait/paysage, rechargement persistant et suite complète de 30 tests.
+- [ ] Validation des vibrations et du commutateur silencieux sur deux iPhone physiques, puis réglage fin des intensités.
+
+### Revue en cours du 10 juillet 2026
+
+- Wide 1280×720 : les deux bascules sont visibles sans diluer les réglages visuels existants.
+- Portrait 390×844 et paysage compact 844×390 : panneau entier à l'écran, cibles tactiles conservées et libellés lisibles.
+- Les états `NON` survivent à un rechargement complet du build Web, puis peuvent être réactivés indépendamment.
+- Un nouveau garde-fou couvre profil neuf, migration, corruption de types, roundtrip, coupure des voix audio et géométrie responsive.
+- Prochaine boucle : profilage 60 fps et budget mémoire/GPU sur cible mobile d'entrée de gamme.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -204,7 +225,7 @@ Objectif : permettre à un nouveau joueur mobile de découvrir les dix premiers 
 - [x] Contraste danger/bonus, option daltonisme et taille HUD.
 - [x] Reprise instantanée, sauvegarde de progression et crash recovery.
 - Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.
-- Audio mixé, haptique réglable et mode silencieux respecté.
+- [x] Audio mixé, haptique réglable et mode silencieux iOS respecté par configuration.
 
 ### P1 — Rétention saine
 

@@ -22,6 +22,11 @@ boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 config/icon="res://icon.png"
 
+[audio]
+
+# Ambient (0) respecte l'interrupteur silencieux iOS ; ne pas forcer Playback pour ce jeu.
+general/ios/session_category=0
+
 [debug]
 
 gdscript/warnings/inference_on_variant=1

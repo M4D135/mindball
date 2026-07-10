@@ -1,0 +1,75 @@
+## Garde-fous des réglages de retour joueur : son, vibrations, migration de profil et géométrie UI.
+extends SceneTree
+
+const Progression := preload("res://core/progression.gd")
+const Storage := preload("res://platform/storage.gd")
+const AudioFx := preload("res://platform/audio.gd")
+const Hud3D := preload("res://hud3d.gd")
+
+const TEST_PATH := "user://test_feedback_profile.json"
+
+var _ok := true
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_ok = false
+		printerr("  ✗ %s" % message)
+
+func _initialize() -> void:
+	Storage.clear(TEST_PATH)
+	_test_profile_defaults_and_migration()
+	_test_profile_roundtrip()
+	_test_audio_mute_is_immediate()
+	_test_options_geometry()
+	Storage.clear(TEST_PATH)
+	print("✅ FEEDBACK SETTINGS OK" if _ok else "❌ FEEDBACK SETTINGS FAIL")
+	quit(0 if _ok else 1)
+
+func _test_profile_defaults_and_migration() -> void:
+	var defaults := Progression.default_profile()
+	_check(not bool(defaults["muted"]), "profil neuf : son actif")
+	_check(bool(defaults["haptics"]), "profil neuf : vibrations actives")
+
+	var legacy := Progression.normalize_profile({"muted": true})
+	_check(bool(legacy["muted"]), "ancien profil : mute conservé")
+	_check(bool(legacy["haptics"]), "ancien profil : vibrations ajoutées actives")
+
+	var malformed := Progression.normalize_profile({"muted": "true", "haptics": "false"})
+	_check(not bool(malformed["muted"]), "mute non booléen rejeté")
+	_check(bool(malformed["haptics"]), "haptics non booléen revient au défaut sûr")
+
+func _test_profile_roundtrip() -> void:
+	var profile := Progression.normalize_profile({"muted": true, "haptics": false})
+	_check(Storage.save_profile(profile, TEST_PATH), "sauvegarde feedback")
+	var restored := Storage.load_profile(TEST_PATH)
+	_check(bool(restored["muted"]), "mute persiste au roundtrip")
+	_check(not bool(restored["haptics"]), "vibrations désactivées persistent au roundtrip")
+
+func _test_audio_mute_is_immediate() -> void:
+	var fx := AudioFx.new()
+	get_root().add_child(fx)
+	fx.play("gate", 0, 800.0, 100.0, 0.0)
+	var cached_before := fx._sfx_cache.size()
+	fx.set_muted(true)
+	_check(fx.muted, "état audio muté")
+	for player in fx._pool:
+		_check(not player.playing, "mute arrête chaque voix active")
+	fx.play("perfect", 0, 800.0, 100.0, 0.0)
+	_check(fx._sfx_cache.size() == cached_before, "aucun son n'est synthétisé pendant le mute")
+	fx.set_muted(false)
+	_check(not fx.muted, "son réactivable")
+	fx.free()
+
+func _test_options_geometry() -> void:
+	var hud := Hud3D.new()
+	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
+		var panel := hud.options_panel_rect(size)
+		for which in ["sound_toggle", "haptics_toggle"]:
+			var button := hud.feedback_choice_rect(which, size)
+			if not panel.encloses(button):
+				printerr("    panel=%s button=%s" % [panel, button])
+			_check(panel.encloses(button), "%s reste dans le panneau en %dx%d" % [which, int(size.x), int(size.y)])
+			_check(button.size.x >= 44.0 and button.size.y >= 34.0, "%s garde une cible lisible/tactile" % which)
+		_check(panel.position.x >= 0.0 and panel.position.y >= 0.0, "panneau visible en %dx%d" % [int(size.x), int(size.y)])
+		_check(panel.end.x <= size.x and panel.end.y <= size.y, "panneau borné en %dx%d" % [int(size.x), int(size.y)])
+	hud.free()

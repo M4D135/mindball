@@ -101,8 +101,12 @@ func _ensure_pool() -> void:
 
 func set_muted(b: bool) -> void:
 	muted = b
-	if b and _music != null and _music.playing:
-		_music.stop()
+	if b:
+		# Le bouton SON NON doit être instantané : coupe aussi les SFX déjà lancés.
+		for player in _pool:
+			player.stop()
+		if _music != null and _music.playing:
+			_music.stop()
 
 func set_material(m: String) -> void:
 	_material = m

@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-29 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+30 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -22,6 +22,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_performance_medals.gd` | Seuils temps/précision/ricochets, pénalité de mort, packing compact et fusion du meilleur rang par axe. |
 | `test_campaign_map.gd` | Découpage 50 stages/13 chapitres, prochain palier, verrous, relecture et agrégation des médailles du bon mode. |
 | `test_campaign_pacing.gd` | Récupération de vies après validation, plein de chapitre, isolation du mode Infini et tuning mesuré des niveaux 7/9. |
+| `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
 
 ## Goldens & régénération
 

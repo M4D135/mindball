@@ -18,6 +18,8 @@ var touch_controls := "simple"
 var reduced_fx := false
 var color_mode := "standard"
 var hud_size := "normal"
+var sound_enabled := true
+var haptics_enabled := true
 var touch_mode := false
 var touch_boost_active := false
 var full_game_unlocked := false
@@ -62,7 +64,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 132-pacing"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 133-feedback"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -294,7 +296,9 @@ func _ios_title_scale(sz: Vector2) -> float:
 func _phone_landscape(sz: Vector2) -> bool:
 	if _native_mobile():
 		return sz.x > sz.y * 1.15 and minf(sz.x, sz.y) < 1550.0
-	return _touch_ui() and sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
+	# Même composition compacte dans une fenêtre desktop très basse : le joueur peut forcer
+	# WIDE/PORTRAIT sur PC/Mac et redimensionner la maquette sans faire sortir les options de l'écran.
+	return sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
 
 func _title_compact(sz: Vector2) -> bool:
 	if _native_mobile():
@@ -545,9 +549,21 @@ func accessibility_choice_rect(which: String, sz: Vector2) -> Rect2:
 		Vector2(w, base.size.y)
 	)
 
+func feedback_choice_rect(which: String, sz: Vector2) -> Rect2:
+	var base := accessibility_choice_rect("color_standard", sz)
+	var right := accessibility_choice_rect("hud_large", sz).end.x
+	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
+	var total := right - base.position.x
+	var w := (total - gap) * 0.5
+	var idx: int = int({"sound_toggle": 0, "haptics_toggle": 1}.get(which, 0))
+	return Rect2(
+		Vector2(base.position.x + float(idx) * (w + gap), base.position.y - base.size.y - 7.0),
+		Vector2(w, base.size.y)
+	)
+
 func restore_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
-		var opt := accessibility_choice_rect("color_standard", sz)
+		var opt := feedback_choice_rect("sound_toggle", sz)
 		var gap2 := 7.0
 		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
 		var close_w := minf(total * 0.38, 230.0 if not _native_mobile() else 360.0)
@@ -560,8 +576,8 @@ func restore_button_rect(sz: Vector2) -> Rect2:
 	var close_w2 := minf(130.0, total_w * 0.36)
 	var w := total_w - close_w2 - gap
 	var x := maxf(16.0, (sz.x - total_w) * 0.5)
-	var accessibility := accessibility_choice_rect("color_standard", sz)
-	return Rect2(Vector2(x, accessibility.position.y - accessibility.size.y - 7.0), Vector2(w, 42.0))
+	var feedback := feedback_choice_rect("sound_toggle", sz)
+	return Rect2(Vector2(x, feedback.position.y - feedback.size.y - 7.0), Vector2(w, 42.0))
 
 func options_close_button_rect(sz: Vector2) -> Rect2:
 	var restore := restore_button_rect(sz)
@@ -582,8 +598,9 @@ func options_panel_rect(sz: Vector2) -> Rect2:
 	var strong_r := quality_choice_rect("strong", sz)
 	var comfort_r := effects_choice_rect("comfort", sz)
 	var accessibility_r := accessibility_choice_rect("color_standard", sz)
+	var feedback_r := feedback_choice_rect("sound_toggle", sz)
 	var panel_left := minf(minf(minf(restore_r.position.x, close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
-	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y)))) - 12.0
+	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(feedback_r.position.y, minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))))) - 12.0
 	var panel_right := maxf(maxf(maxf(restore_r.position.x + restore_r.size.x, close_r.position.x + close_r.size.x), hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
 	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
 	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
@@ -984,6 +1001,14 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			var selected := (color_mode == "assist") if a11y.begins_with("color_") else (hud_size == ("large" if a11y == "hud_large" else "normal"))
 			if selected:
 				draw_rect(ar.grow(2.0), Color(1.0, 1.0, 1.0, 0.82), false, 2.0)
+		for feedback in ["sound_toggle", "haptics_toggle"]:
+			var feedback_rect := feedback_choice_rect(feedback, sz)
+			var enabled := sound_enabled if feedback == "sound_toggle" else haptics_enabled
+			var feedback_label := ("SON OUI" if enabled else "SON NON") if feedback == "sound_toggle" else ("VIBRE OUI" if enabled else "VIBRE NON")
+			var feedback_color := Color(0.30, 1.0, 0.72) if enabled else Color(0.72, 0.74, 0.84)
+			_draw_action_button(feedback_rect, feedback_label, feedback_color)
+			if enabled:
+				draw_rect(feedback_rect.grow(2.0), Color(1.0, 1.0, 1.0, 0.78), false, 2.0)
 		var labels := {"easy": "COOL", "normal": "NORMAL", "hard": "DUR"}
 		for k in ["easy", "normal", "hard"]:
 			var rr := option_choice_rect(k, sz)

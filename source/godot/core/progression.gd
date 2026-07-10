@@ -58,6 +58,7 @@ static func default_profile() -> Dictionary:
 	return {
 		"v": 1, "bestStage": 0, "bestCompletedStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
 		"wallsBroken": 0, "achievements": [], "worldStars": {}, "reduceFlash": false, "muted": false,
+		"haptics": true,
 		"ballSkin": 0, "paddleSkin": 0, "ownedBall": [0], "ownedPaddle": [0], "difficulty": 1,
 		"lastRunId": "", "stageMedals": {},
 		"bestScores": {"official": 0, "generated": 0, "infinite": 0, "personal": 0},
@@ -208,6 +209,10 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 	var reduce_flash := p.has("reduceFlash") and p["reduceFlash"] is bool and bool(p["reduceFlash"])
 	# muted : réglage son persistant, strict bool comme reduceFlash.
 	var is_muted := p.has("muted") and p["muted"] is bool and bool(p["muted"])
+	# haptics : actif par défaut pour les anciens profils ; seuls de vrais booléens sont acceptés.
+	var haptics_enabled := true
+	if p.has("haptics") and p["haptics"] is bool:
+		haptics_enabled = bool(p["haptics"])
 	var stage_medals := _stage_medals(p.get("stageMedals", {}))
 	var best_stage := _field(p, "bestStage", 0, MAX_STAGE, 0)
 	# Migration sûre : bestStage était le stage atteint, donc bestStage-1 est
@@ -235,6 +240,7 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 		"worldStars": world_stars,
 		"reduceFlash": reduce_flash,
 		"muted": is_muted,
+		"haptics": haptics_enabled,
 		"ballSkin": ball_skin if owned_ball.has(ball_skin) else 0,
 		"paddleSkin": paddle_skin if owned_paddle.has(paddle_skin) else 0,
 		"ownedBall": owned_ball,

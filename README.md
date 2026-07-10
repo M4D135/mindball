@@ -47,13 +47,14 @@ Le projet est **bien plus avancé** que ce que la structure ci-dessus suggère. 
 - **Cœur déterministe refactorisé** (`core/`) : dimensions découlées du rendu via `WorldConfig`, `step` tick-pur (temps calculé, pas accumulé), `hash_seed` bit-exact UTF-16, aim assist isolé au joueur humain. Reproductible (validé par `tests/test_robustness.gd`).
 - **Rendu 3D natif** (`main3d.gd`, ~1650 lignes) : couloir néon, bille chrome (reflection probe), bloom/SSR/god-rays, vignette, FOV punch, écrans stylisés. Renderer **Mobile (Metal)** pour iOS.
 - **Build iOS** (`build-ios/`) : `.pck` + `Ricochey.xcodeproj` régénérés depuis le code à jour. Bundle `com.m4d135.ricochey`, cible iPhone. Voir `docs/IOS_3D_BUILD_GUIDE.md` + le bloc signature ci-dessous.
-- **Tests** (`source/godot/run-tests.sh`) : 27 garde-fous, dont le golden TS bit-exact, le tactile, l'onboarding, l'accessibilité, la reprise atomique et les médailles de performance. Détails : `source/godot/tests/README.md`.
+- **Tests** (`source/godot/run-tests.sh`) : 28 garde-fous, dont le golden TS bit-exact, le tactile, l'onboarding, l'accessibilité, la reprise atomique, les médailles et la carte de campagne. Détails : `source/godot/tests/README.md`.
 - **Continuité mobile** : profil 3D persistant, progression XP/éclats et reprise au dernier stage validé après fermeture ou crash, sans double récompense.
+- **Campagne lisible** : carte interactive de 13 chapitres, médailles par stage, prochain palier accessible et relecture des chapitres terminés.
 - **Scrum continu web-first** : backlog, Definition of Done et trajectoire macOS/iOS/Windows/Linux dans `docs/SCRUM_CONTINU.md`.
 
 ### Lancer les tests
 ```bash
-cd source/godot && ./run-tests.sh          # 27 tests verts
+cd source/godot && ./run-tests.sh          # 28 tests verts
 ./run-tests.sh --regen                      # recaler le golden étendu après un chgt de génération
 ```
 

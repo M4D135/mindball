@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-27 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+28 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -20,6 +20,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_accessibility.gd` | Normalisation des réglages visuels, palette assistée bleu/orange et facteur HUD 100/124 %. |
 | `test_run_checkpoint.gd` | Reprise de run atomique, bornage anti-corruption, état terminal idempotent et récupération depuis le backup. |
 | `test_performance_medals.gd` | Seuils temps/précision/ricochets, pénalité de mort, packing compact et fusion du meilleur rang par axe. |
+| `test_campaign_map.gd` | Découpage 50 stages/13 chapitres, prochain palier, verrous, relecture et agrégation des médailles du bon mode. |
 
 ## Goldens & régénération
 

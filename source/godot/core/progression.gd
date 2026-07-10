@@ -11,6 +11,7 @@ class_name Progression
 extends RefCounted
 
 const PerformanceMedals := preload("res://core/performance_medals.gd")
+const CampaignMap := preload("res://core/campaign_map.gd")
 
 # --- Bornes de sécurité (identiques au TS) ---
 const MAX_SCALAR := 1000000000000   # 1e12 : runs/totalScore/wallsBroken
@@ -55,7 +56,7 @@ const ACHIEVEMENT_DEFS := [
 ## Profil neuf (= defaultProfile() du TS).
 static func default_profile() -> Dictionary:
 	return {
-		"v": 1, "bestStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
+		"v": 1, "bestStage": 0, "bestCompletedStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
 		"wallsBroken": 0, "achievements": [], "worldStars": {}, "reduceFlash": false, "muted": false,
 		"ballSkin": 0, "paddleSkin": 0, "ownedBall": [0], "ownedPaddle": [0], "difficulty": 1,
 		"lastRunId": "", "stageMedals": {},
@@ -207,10 +208,24 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 	var reduce_flash := p.has("reduceFlash") and p["reduceFlash"] is bool and bool(p["reduceFlash"])
 	# muted : réglage son persistant, strict bool comme reduceFlash.
 	var is_muted := p.has("muted") and p["muted"] is bool and bool(p["muted"])
+	var stage_medals := _stage_medals(p.get("stageMedals", {}))
+	var best_stage := _field(p, "bestStage", 0, MAX_STAGE, 0)
+	# Migration sûre : bestStage était le stage atteint, donc bestStage-1 est
+	# nécessairement terminé. Une médaille prouve aussi la validation du stage.
+	var medal_completed := 0
+	for medal_key in stage_medals.keys():
+		var medal_parts := String(medal_key).split(":", false, 1)
+		if medal_parts.size() == 2:
+			medal_completed = maxi(medal_completed, String(medal_parts[1]).to_int())
+	var inferred_completed := maxi(maxi(0, best_stage - 1), medal_completed)
+	var best_completed := _field(p, "bestCompletedStage", 0, MAX_STAGE, inferred_completed)
+	best_completed = maxi(best_completed, medal_completed)
+	best_stage = maxi(best_stage, best_completed)
 
 	return {
 		"v": 1,
-		"bestStage": _field(p, "bestStage", 0, MAX_STAGE, 0),
+		"bestStage": best_stage,
+		"bestCompletedStage": best_completed,
 		"runs": _field(p, "runs", 0, MAX_SCALAR, 0),
 		"shards": _field(p, "shards", 0, MAX_CURRENCY, 0),
 		"xp": _field(p, "xp", 0, MAX_CURRENCY, 0),
@@ -226,7 +241,7 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 		"ownedPaddle": owned_paddle,
 		"difficulty": _field(p, "difficulty", 0, 2, 1),
 		"lastRunId": _run_id(p.get("lastRunId", "")),
-		"stageMedals": _stage_medals(p.get("stageMedals", {})),
+		"stageMedals": stage_medals,
 		"bestScores": _best_scores(p.get("bestScores", {})),
 	}
 
@@ -364,6 +379,9 @@ static func apply_stage_medals(p: Dictionary, mode: String, stage: int, code: in
 	var new_code := PerformanceMedals.best(old_code, code)
 	records[key] = new_code
 	p["stageMedals"] = records
+	if new_code > 0:
+		p["bestCompletedStage"] = maxi(int(p.get("bestCompletedStage", 0)), clampi(stage, 1, MAX_STAGE))
+		p["bestStage"] = maxi(int(p.get("bestStage", 0)), int(p["bestCompletedStage"]))
 	return {
 		"key": key,
 		"old": old_code,
@@ -394,9 +412,12 @@ static func total_medal_points(p: Dictionary) -> int:
 		total += PerformanceMedals.points(int(code))
 	return total
 
-## Un chapitre = quatre stages, comme worldStars. bestStage=0 garde le chapitre 1 visible.
+## Un chapitre = quatre stages. `current` désigne le chapitre du prochain stage jouable.
 static func chapter_info(p: Dictionary, total_stages := 50) -> Dictionary:
-	var count := maxi(1, ceili(float(maxi(1, total_stages)) / 4.0))
-	var best := clampi(int(p.get("bestStage", 0)), 0, maxi(1, total_stages))
-	var current := clampi(int(floor(float(maxi(1, best) - 1) / 4.0)) + 1, 1, count)
-	return {"current": current, "count": count, "best_stage": best}
+	var model := CampaignMap.build(p, "generated", maxi(0, total_stages))
+	return {
+		"current": int(model.get("current", 0)),
+		"count": int(model.get("count", 0)),
+		"best_stage": int(model.get("best_stage", 0)),
+		"best_completed_stage": int(model.get("best_completed_stage", 0)),
+	}

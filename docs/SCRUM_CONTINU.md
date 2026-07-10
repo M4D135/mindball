@@ -144,6 +144,31 @@ Objectif : donner un but de maîtrise après la découverte, sans énergie, acha
 - 27 tests headless documentés ; profils anciens migrés automatiquement avec zéro médaille et zéro meilleur score.
 - Prochaine boucle : carte de campagne interactive par chapitres.
 
+## Sprint 6 — Carte de campagne interactive
+
+Objectif : rendre la progression de la campagne IA 50 compréhensible en un regard et permettre de rejouer sans friction, sur écran tactile comme au clavier.
+
+- [x] Modèle pur 50 stages → 13 chapitres de quatre stages, avec dernier chapitre S49–50.
+- [x] Chapitre courant fondé sur le prochain stage jouable ; tous les stages précédents restent rejouables.
+- [x] Chemin en serpent lisible, cinq colonnes en wide et deux colonnes en portrait.
+- [x] Trois points de médaille visibles pour chaque stage, barre et total par chapitre.
+- [x] États distincts terminé, courant, accessible, sélectionné et verrouillé.
+- [x] Bouton `CARTE` ajouté à l'accueil sans supprimer Tuto, Atelier ni Options.
+- [x] Sélection tactile/souris et navigation clavier flèches, Entrée/Espace, Échap.
+- [x] Action `JOUER Sx` bornée au prochain stage réellement accessible.
+- [x] Export Web build 131, QA responsive et suite complète de 28 tests.
+- [ ] Validation tactile réelle sur iPhone/iPad et navigation clavier sur Windows/Linux.
+
+### Revue en cours du 10 juillet 2026
+
+- Le chemin ne simule aucune attente : un chapitre se débloque uniquement parce que le joueur a progressé.
+- Les médailles du mode choisi sont agrégées sans mélanger IA 50, Official et niveaux personnels.
+- Le record du stage atteint reste distinct du dernier stage réellement terminé : perdre au stage 5 ne débloque jamais le stage 6.
+- Infini affiche explicitement une carte sans fin ; un mode vide n'invente aucun faux stage.
+- Capture Metal 430×932 : les 13 chapitres, verrous et actions tiennent sur un écran sans défilement.
+- Web 1280×720 et 390×844 : sélection verrouillée, fermeture et lancement `JOUER S1` validés ; 28/28 tests verts.
+- Prochaine boucle après validation : audit humain des dix premiers niveaux et courbe de difficulté.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -159,7 +184,7 @@ Objectif : donner un but de maîtrise après la découverte, sans énergie, acha
 
 - [x] Médailles temps/précision/rebonds et meilleur score local.
 - Défi quotidien déterministe et classements Game Center à terme.
-- Carte de campagne en chapitres avec paliers visuels et récompenses cosmétiques.
+- [x] Carte de campagne en chapitres avec paliers visuels ; récompenses cosmétiques à concevoir.
 - Télémétrie locale opt-in pour abandon, décès et durée de niveau.
 
 ### P2 — Atelier et communauté

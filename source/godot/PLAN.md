@@ -64,7 +64,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-27 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise et les médailles de performance. RESTE : playtests réels,
+28 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles et la carte de campagne. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
 `godot/build/ricochey.x86_64`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, Espace=lancer,
@@ -72,7 +72,8 @@ R=rejouer, P=pause, C=reprendre et N=nouvelle partie au titre. Mobile SIMPLE : u
 pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais
 le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux. Options visuelles :
 palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les plateformes. Le dernier
-stage validé peut être repris après fermeture ou crash sans doubler XP/éclats.
+stage validé peut être repris après fermeture ou crash sans doubler XP/éclats. La carte CARTE expose
+13 chapitres, les trois médailles de chaque stage et le prochain palier jouable.
 
 ## Régénérer la référence (`tests/level_ref.json`)
 Si `web/src/core/level.ts` change, régénérer l'empreinte de référence (sinon le test compare à

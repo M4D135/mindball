@@ -21,6 +21,7 @@ const MobileControls := preload("res://platform/mobile_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const Progression := preload("res://core/progression.gd")
 const PerformanceMedals := preload("res://core/performance_medals.gd")
+const CampaignMap := preload("res://core/campaign_map.gd")
 const Storage := preload("res://platform/storage.gd")
 const RunCheckpoint := preload("res://platform/run_checkpoint.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
@@ -119,6 +120,8 @@ var _personalPack: Dictionary = {}
 var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; infinite = procédural; personal = niveaux joueur
 var _editorSlot := "personal"
 var _optionsOpen := false
+var _chapterMapOpen := false
+var _chapterSelected := 1
 var _renderQuality := RENDER_QUALITY_STRONG
 var _renderQualityManual := false
 var _reducedFx := false
@@ -591,6 +594,12 @@ func _web_tutorial_requested() -> bool:
 	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('tutorial') === '1'", true)
 	return bool(requested)
 
+func _web_map_requested() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('map') === '1'", true)
+	return bool(requested)
+
 func _web_site_overlay_active() -> bool:
 	if not OS.has_feature("web"):
 		return false
@@ -684,11 +693,32 @@ func _ready() -> void:
 		_medalToastTitle = "MEDAILLES STAGE 1  +8"
 		_medalToastDetail = "TEMPS OR  ·  PRECISION ARGENT  ·  RICOCHETS OR"
 		_medalToastT = 999.0
+	if "--chapter-map-screen" in _uargs:
+		demo = false
+		_attract = false
+		game.status = "title"
+		profile["bestStage"] = 18
+		profile["bestCompletedStage"] = 18
+		var qa_records: Dictionary = profile.get("stageMedals", {})
+		for stage in range(1, 19):
+			var time_rank := 3 if stage % 3 != 0 else 2
+			var precision_rank := 3 if stage % 4 == 0 else (2 if stage % 2 == 0 else 1)
+			var rebound_rank := 3 if stage % 5 == 0 else 2
+			qa_records[PerformanceMedals.record_key("generated", stage)] = PerformanceMedals.pack(time_rank, precision_rank, rebound_rank)
+		profile["stageMedals"] = qa_records
+		_set_campaign_mode("generated")
+		_chapterSelected = 5
+		_chapterMapOpen = true
+		_request_hud_refresh()
 	if _web_tutorial_requested():
 		game.status = "title"
 		demo = false
 		_tutorialOpen = true
 		_titleSinceMs = Time.get_ticks_msec()
+	if _web_map_requested():
+		game.status = "title"
+		demo = false
+		_open_chapter_map()
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
@@ -1249,10 +1279,20 @@ func _sync_progression_hud() -> void:
 	_hud.profile_best_stage = int(profile.get("bestStage", 0))
 	_hud.profile_shards = int(profile.get("shards", 0))
 	_hud.profile_medals = Progression.total_medal_points(profile)
-	var chapter := Progression.chapter_info(profile, 50)
-	_hud.profile_chapter = int(chapter.get("current", 1))
-	_hud.profile_chapter_count = int(chapter.get("count", 13))
+	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	var chapter_count := int(map_model.get("count", 0))
+	if chapter_count > 0:
+		_chapterSelected = clampi(_chapterSelected, 1, chapter_count)
+	else:
+		_chapterSelected = 1
+	_hud.profile_chapter = int(map_model.get("current", 0))
+	_hud.profile_chapter_count = chapter_count
 	_hud.profile_best_score = Progression.best_score(profile, _campaignMode)
+	_hud.chapter_map_open = _chapterMapOpen
+	_hud.chapter_map_mode = _campaignMode
+	_hud.chapter_map_total_stages = int(map_model.get("total_stages", 0))
+	_hud.chapter_map_selected = _chapterSelected
+	_hud.chapter_map_chapters = map_model.get("chapters", [])
 	_hud.progression_notice = _progressionNotice
 	_hud.medal_toast_title = _medalToastTitle
 	_hud.medal_toast_detail = _medalToastDetail
@@ -1556,10 +1596,20 @@ func _pack_for_mode(mode: String) -> Dictionary:
 			return _personalPack
 	return _generatedPack
 
+func _campaign_stage_count(mode: String) -> int:
+	if mode == "infinite":
+		return 0
+	var pack := _pack_for_mode(mode)
+	var count := _authored_level_count(pack) if mode in ["official", "personal"] else _pack_level_count(pack)
+	if commerce != null and commerce.uses_demo_pack(mode):
+		count = mini(count, RicocheyCommerce.FREE_STAGE_COUNT)
+	return maxi(0, count)
+
 func _set_campaign_mode(mode: String) -> void:
 	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal"] else "generated"
 	_optionsOpen = false
 	_tutorialOpen = false
+	_chapterMapOpen = false
 	_usingDemoPack = false
 	if _campaignMode == "official" or _campaignMode == "personal":
 		var pack := _sync_editor_slot(_campaignMode)
@@ -1579,10 +1629,36 @@ func _set_campaign_mode(mode: String) -> void:
 		game.set_editor_pack(gpack)
 		game.endless = false
 	game.editor_rebuild()
+	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	_chapterSelected = maxi(1, int(map_model.get("current", 1)))
 	_titleSinceMs = Time.get_ticks_msec()
 	_request_hud_refresh()
 
+func _open_chapter_map() -> void:
+	_optionsOpen = false
+	_tutorialOpen = false
+	_paywallOpen = false
+	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	_chapterSelected = maxi(1, int(map_model.get("current", 1)))
+	_chapterMapOpen = true
+	_titleSinceMs = Time.get_ticks_msec()
+	_request_hud_refresh()
+
+func _play_selected_chapter() -> bool:
+	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	var chapters: Array = map_model.get("chapters", [])
+	for raw in chapters:
+		if raw is Dictionary:
+			var selected_data := raw as Dictionary
+			if int(selected_data.get("chapter", 0)) == _chapterSelected and bool(selected_data.get("unlocked", false)):
+				_start_campaign_mode_at(_campaignMode, int(selected_data.get("recommended_stage", 1)))
+				return true
+	return false
+
 func _start_campaign_mode(mode: String) -> void:
+	_start_campaign_mode_at(mode, 1)
+
+func _start_campaign_mode_at(mode: String, requested_stage: int) -> void:
 	if _empty_campaign_opens_editor(mode):
 		_open_editor_slot(mode)
 		return
@@ -1600,8 +1676,16 @@ func _start_campaign_mode(mode: String) -> void:
 	_paywallOpen = false
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
-	game.start_game(1, 0.0)
-	_begin_active_run(mode, 0, 0, 1)
+	var stage_limit := _campaign_stage_count(mode)
+	var unlocked_through := maxi(1, int(profile.get("bestCompletedStage", 0)) + 1)
+	var safe_stage := maxi(1, requested_stage)
+	if stage_limit > 0:
+		safe_stage = clampi(safe_stage, 1, mini(stage_limit, unlocked_through))
+	else:
+		safe_stage = 1
+	var start_z := game.editor_level_base(safe_stage - 1) if game.editorPack != null else float(safe_stage - 1) * C.STAGE_SPAN
+	game.start_game(1, start_z)
+	_begin_active_run(mode, 0, 0, safe_stage)
 	_begin_first_minute_tracking()
 
 func _start_tutorial_run() -> void:
@@ -3684,6 +3768,29 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
+		if _chapterMapOpen:
+			if _hud_button_rect("map_close", sz).has_point(pos):
+				_chapterMapOpen = false
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
+			var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+			var chapters: Array = map_model.get("chapters", [])
+			if _hud_button_rect("map_play", sz).has_point(pos):
+				_play_selected_chapter()
+				get_viewport().set_input_as_handled()
+				return true
+			for raw in chapters:
+				if raw is Dictionary:
+					var chapter_data := raw as Dictionary
+					var chapter_number := int(chapter_data.get("chapter", 0))
+					if _hud.chapter_map_card_rect(chapter_number, sz).has_point(pos):
+						_chapterSelected = chapter_number
+						_request_hud_refresh()
+						get_viewport().set_input_as_handled()
+						return true
+			get_viewport().set_input_as_handled()
+			return true
 		if _optionsOpen:
 			if _hud_button_rect("options", sz).has_point(pos):
 				_optionsOpen = false
@@ -3752,6 +3859,10 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			_paywallOpen = false
 			_titleSinceMs = Time.get_ticks_msec()
 			_request_hud_refresh()
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("map", sz).has_point(pos):
+			_open_chapter_map()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("play", sz).has_point(pos):
@@ -3831,6 +3942,12 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _title_touch_hit_rect(which, _hud.title_new_button_rect(sz), sz)
 			"tutorial":
 				return _title_touch_hit_rect(which, _hud.title_tutorial_button_rect(sz), sz)
+			"map":
+				return _title_touch_hit_rect(which, _hud.title_map_button_rect(sz), sz)
+			"map_close":
+				return _hud.chapter_map_close_rect(sz)
+			"map_play":
+				return _hud.chapter_map_play_rect(sz)
 			"tutorial_try":
 				return _hud.tutorial_try_button_rect(sz)
 			"tutorial_close":
@@ -3938,8 +4055,8 @@ func _title_touch_hit_rect(which: String, r: Rect2, sz: Vector2) -> Rect2:
 	var g := clampf(minf(sz.x, sz.y) * 0.018, 10.0, 26.0)
 	if which in ["play", "new"]:
 		g = 4.0   # deux actions primaires côte à côte : ne jamais faire chevaucher leurs hitboxes
-	if which in ["tutorial", "editor", "options"]:
-		g = clampf(minf(sz.x, sz.y) * 0.024, 12.0, 34.0)
+	if which in ["tutorial", "map", "editor", "options"]:
+		g = 2.0   # quatre boutons côte à côte : conserver des zones tactiles distinctes
 	return r.grow(g)
 
 func _begin_demo_session(attract_mode := false, start_z := 0.0) -> void:
@@ -4124,6 +4241,30 @@ func _gather_input(dt: float) -> void:
 		_drive_demo_input(dt)
 		if _just(KEY_R):
 			inp.restart = true
+		return
+	if _chapterMapOpen and String(game.status) in ["title", "intro"]:
+		inp.advance = false
+		inp.advanceFast = false
+		inp.throttle = 0.0
+		inp.launch = false
+		inp.restart = false
+		inp.pauseToggle = false
+		inp.menuStart = 0
+		_titleSinceMs = Time.get_ticks_msec()
+		var previous_chapter := _just(KEY_LEFT)
+		previous_chapter = _just(KEY_UP) or previous_chapter
+		var next_chapter := _just(KEY_RIGHT)
+		next_chapter = _just(KEY_DOWN) or next_chapter
+		if _just(KEY_ESCAPE):
+			_chapterMapOpen = false
+			_request_hud_refresh()
+		elif _just(KEY_ENTER) or _just(KEY_SPACE):
+			_play_selected_chapter()
+		elif previous_chapter or next_chapter:
+			var chapter_count := CampaignMap.chapter_count(_campaign_stage_count(_campaignMode))
+			if chapter_count > 0:
+				_chapterSelected = clampi(_chapterSelected + (-1 if previous_chapter else 1), 1, chapter_count)
+				_request_hud_refresh()
 		return
 	if _just(KEY_D) and _layout_switch_visible():
 		_toggle_layout_mode()

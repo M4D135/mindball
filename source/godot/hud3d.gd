@@ -2,6 +2,8 @@
 ## 7-segments, vies en sphères métal, annonces (titre/ready/pause/gameover/win/démo). Fidélité Amiga.
 extends Control
 
+const PerformanceMedals := preload("res://core/performance_medals.gd")
+
 var game = null   # injecté par main3d.gd
 var demo := false
 var editor_active := false
@@ -46,6 +48,11 @@ var profile_medals := 0
 var profile_chapter := 1
 var profile_chapter_count := 13
 var profile_best_score := 0
+var chapter_map_open := false
+var chapter_map_mode := "generated"
+var chapter_map_total_stages := 50
+var chapter_map_selected := 1
+var chapter_map_chapters: Array = []
 var progression_notice := ""
 var medal_toast_title := ""
 var medal_toast_detail := ""
@@ -55,7 +62,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 130-medals"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 131-map"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -244,7 +251,8 @@ func _draw_title(sz: Vector2) -> void:
 	var profile_text := "NIV %d  ·  RECORD S%d  ·  %d ECLATS" % [profile_level, profile_best_stage, profile_shards]
 	var profile_y := bar_y + clampf(float(logo_h) * 0.43, 29.0, 43.0)
 	_ctext(sz, profile_text, profile_y, int(clampf(minf(sz.x, sz.y) * 0.025, 13.0, 20.0)), Color(0.84, 0.92, 1.0, 0.92))
-	var chapter_text := "MED %d  ·  CH %d/%d  ·  BEST %d" % [profile_medals, profile_chapter, profile_chapter_count, profile_best_score]
+	var chapter_label := "CH INF" if campaign_mode == "infinite" else ("CH —" if profile_chapter_count <= 0 else "CH %d/%d" % [profile_chapter, profile_chapter_count])
+	var chapter_text := "MED %d  ·  %s  ·  BEST %d" % [profile_medals, chapter_label, profile_best_score]
 	_ctext(sz, chapter_text, profile_y + clampf(minf(sz.x, sz.y) * 0.033, 18.0, 27.0), int(clampf(minf(sz.x, sz.y) * 0.021, 12.0, 17.0)), Color(1.0, 0.78, 0.28, 0.90))
 	_draw_title_mode_buttons(sz)
 	if not compact:
@@ -330,7 +338,7 @@ func editor_button_rect(sz: Vector2) -> Rect2:
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
 
 func title_editor_button_rect(sz: Vector2) -> Rect2:
-	return _title_secondary_button_rect(1, sz)
+	return _title_secondary_button_rect(2, sz)
 
 func quit_button_rect(sz: Vector2) -> Rect2:
 	if _touch_small_controls(sz):
@@ -402,16 +410,24 @@ func options_button_rect(sz: Vector2) -> Rect2:
 	return Rect2(Vector2(maxf(170.0, sz.x - 154.0), _safe_bottom(sz) - 68.0), Vector2(138.0, 52.0))
 
 func title_options_button_rect(sz: Vector2) -> Rect2:
-	return _title_secondary_button_rect(2, sz)
+	return _title_secondary_button_rect(3, sz)
 
 func title_tutorial_button_rect(sz: Vector2) -> Rect2:
 	return _title_secondary_button_rect(0, sz)
+
+func title_map_button_rect(sz: Vector2) -> Rect2:
+	return _title_secondary_button_rect(1, sz)
 
 func title_layout_button_rect(sz: Vector2) -> Rect2:
 	var h := clampf(sz.y * 0.062, 44.0, 54.0)
 	var w := clampf(sz.x * 0.185, 172.0, 236.0)
 	var margin := clampf(sz.x * 0.018, 16.0, 28.0)
-	return Rect2(Vector2(sz.x - w - margin, _safe_top(sz)), Vector2(w, h))
+	var y := _safe_top(sz)
+	# Sur une fenêtre desktop étroite, le logo occupe toute la largeur : on place
+	# le petit pictogramme sous les informations de profil pour ne jamais le barrer.
+	if sz.x < 620.0 and sz.y > sz.x * 1.15:
+		y += clampf(sz.y * 0.17, 126.0, 170.0)
+	return Rect2(Vector2(sz.x - w - margin, y), Vector2(w, h))
 
 func _title_primary_full_rect(sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
@@ -463,7 +479,7 @@ func _title_secondary_row(sz: Vector2) -> Vector4:
 	var gap := _title_secondary_gap(sz)
 	var h := _title_secondary_h(sz)
 	var total := minf(_compact_title_cap(sz, 500.0, 980.0, 64.0) if (_title_compact(sz) or _phone_landscape(sz)) else 620.0, sz.x - (42.0 if _title_compact(sz) else 36.0))
-	var w := (total - gap * 2.0) / 3.0
+	var w := (total - gap * 3.0) / 4.0
 	var x := (sz.x - total) * 0.5
 	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - (8.0 if _phone_landscape(sz) else clampf(sz.y * 0.032, 18.0, 30.0))
 	return Vector4(x, y, w, h)
@@ -657,6 +673,229 @@ func _draw_layout_toggle(hit: Rect2, target_mode: String, accent: Color, on_titl
 	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.08), true)
 	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.68), false, 1.0)
 
+func chapter_map_panel_rect(sz: Vector2) -> Rect2:
+	var compact := sz.x < 620.0
+	var margin := 10.0 if compact else 20.0
+	var safe_top := _safe_top(sz)
+	var safe_bottom := _safe_bottom(sz)
+	var available_h := maxf(420.0, safe_bottom - safe_top - margin)
+	var w := minf(1180.0, sz.x - margin * 2.0)
+	var h := available_h if compact else minf(680.0, available_h)
+	return Rect2(Vector2((sz.x - w) * 0.5, safe_top + (available_h - h) * 0.5), Vector2(w, h))
+
+func _chapter_map_header_h(sz: Vector2) -> float:
+	return 76.0 if sz.x < 620.0 else 88.0
+
+func _chapter_map_footer_h(sz: Vector2) -> float:
+	return 82.0 if sz.x < 620.0 else 84.0
+
+func _chapter_map_content_rect(sz: Vector2) -> Rect2:
+	var panel := chapter_map_panel_rect(sz)
+	var pad := 12.0 if sz.x < 620.0 else 16.0
+	var header := _chapter_map_header_h(sz)
+	var footer := _chapter_map_footer_h(sz)
+	return Rect2(
+		panel.position + Vector2(pad, header),
+		Vector2(panel.size.x - pad * 2.0, panel.size.y - header - footer - pad)
+	)
+
+func _chapter_map_columns(sz: Vector2, count: int) -> int:
+	if sz.x < 620.0:
+		return mini(2, maxi(1, count))
+	if sz.x < 980.0:
+		return mini(4, maxi(1, count))
+	return mini(5, maxi(1, count))
+
+## Rect public utilisé aussi par le routeur d'input de main3d.gd.
+func chapter_map_card_rect(chapter: int, sz: Vector2) -> Rect2:
+	var count := chapter_map_chapters.size()
+	if chapter < 1 or chapter > count:
+		return Rect2()
+	var content := _chapter_map_content_rect(sz)
+	var cols := _chapter_map_columns(sz, count)
+	var rows := ceili(float(count) / float(cols))
+	var gap := 6.0 if sz.x < 620.0 else 10.0
+	var card_w := (content.size.x - gap * float(cols - 1)) / float(cols)
+	var card_h := (content.size.y - gap * float(rows - 1)) / float(rows)
+	var row := int(floor(float(chapter - 1) / float(cols)))
+	var logical_col := (chapter - 1) % cols
+	# Chemin en serpent : le regard suit naturellement CH1 → CH13.
+	var col := logical_col if row % 2 == 0 else cols - 1 - logical_col
+	return Rect2(
+		content.position + Vector2(float(col) * (card_w + gap), float(row) * (card_h + gap)),
+		Vector2(card_w, card_h)
+	)
+
+func chapter_map_close_rect(sz: Vector2) -> Rect2:
+	var panel := chapter_map_panel_rect(sz)
+	var compact := sz.x < 620.0
+	var gap := 8.0 if compact else 12.0
+	var h := 44.0 if compact else 48.0
+	var total_w := panel.size.x - (20.0 if compact else 28.0)
+	var y := panel.end.y - h - (8.0 if compact else 10.0)
+	if chapter_map_chapters.is_empty():
+		var empty_w := minf(280.0, total_w)
+		return Rect2(Vector2(panel.position.x + (panel.size.x - empty_w) * 0.5, y), Vector2(empty_w, h))
+	var close_w := (total_w - gap) * 0.34
+	return Rect2(Vector2(panel.position.x + (panel.size.x - total_w) * 0.5, y), Vector2(close_w, h))
+
+func chapter_map_play_rect(sz: Vector2) -> Rect2:
+	if chapter_map_chapters.is_empty():
+		return Rect2()
+	var panel := chapter_map_panel_rect(sz)
+	var compact := sz.x < 620.0
+	var gap := 8.0 if compact else 12.0
+	var h := 44.0 if compact else 48.0
+	var total_w := panel.size.x - (20.0 if compact else 28.0)
+	var close_w := (total_w - gap) * 0.34
+	var y := panel.end.y - h - (8.0 if compact else 10.0)
+	return Rect2(
+		Vector2(panel.position.x + (panel.size.x - total_w) * 0.5 + close_w + gap, y),
+		Vector2(total_w - close_w - gap, h)
+	)
+
+func _chapter_data(chapter: int) -> Dictionary:
+	for raw in chapter_map_chapters:
+		if raw is Dictionary and int((raw as Dictionary).get("chapter", 0)) == chapter:
+			return raw as Dictionary
+	return {}
+
+func _chapter_mode_label(mode: String) -> String:
+	return String({
+		"official": "OFFICIAL",
+		"generated": "IA 50",
+		"infinite": "INFINI",
+		"personal": "MES LEVELS",
+	}.get(mode, "IA 50"))
+
+func _medal_rank_color(rank: int) -> Color:
+	match clampi(rank, 0, 3):
+		1:
+			return Color(0.78, 0.42, 0.20)
+		2:
+			return Color(0.76, 0.84, 0.96)
+		3:
+			return Color(1.0, 0.76, 0.18)
+	return Color(0.20, 0.25, 0.38)
+
+func _draw_chapter_lock(r: Rect2, col: Color) -> void:
+	var c := Vector2(r.end.x - 20.0, r.position.y + 20.0)
+	draw_arc(c, 7.0, PI, TAU, 14, col, 1.5)
+	draw_rect(Rect2(c + Vector2(-8.0, -1.0), Vector2(16.0, 12.0)), col, false, 1.5)
+
+func _draw_chapter_card(data: Dictionary, r: Rect2) -> void:
+	var unlocked := bool(data.get("unlocked", false))
+	var completed := bool(data.get("completed", false))
+	var current := bool(data.get("current", false))
+	var selected := int(data.get("chapter", 0)) == chapter_map_selected
+	var accent := Color(0.22, 0.96, 1.0)
+	if completed:
+		accent = Color(0.36, 1.0, 0.58)
+	elif current:
+		accent = Color(1.0, 0.42, 0.82)
+	elif not unlocked:
+		accent = Color(0.36, 0.40, 0.52)
+	draw_rect(r.grow(4.0), Color(accent.r, accent.g, accent.b, 0.10 if selected else 0.035), true)
+	draw_rect(r, Color(0.005, 0.010, 0.025, 0.95 if unlocked else 0.88), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 1.0 if selected else (0.72 if unlocked else 0.34)), false, 2.5 if selected else 1.5)
+	if selected:
+		draw_line(r.position + Vector2(7.0, 6.0), Vector2(r.end.x - 7.0, r.position.y + 6.0), Color(1, 1, 1, 0.56), 1.0)
+
+	var compact_card := r.size.y < 100.0
+	var title_h := int(clampf(r.size.y * 0.19, 13.0, 22.0))
+	var sub_h := int(clampf(r.size.y * 0.12, 10.0, 15.0))
+	var chapter := int(data.get("chapter", 0))
+	var first_stage := int(data.get("first_stage", 1))
+	var last_stage := int(data.get("last_stage", first_stage))
+	draw_string(_fontB, r.position + Vector2(9.0, 8.0 + float(title_h)), "CH %02d" % chapter, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18.0, title_h, Color(0.94, 0.98, 1.0, 0.94 if unlocked else 0.54))
+	var range_text := "S%d–%d" % [first_stage, last_stage]
+	draw_string(_font, r.position + Vector2(9.0, 12.0 + float(title_h + sub_h)), range_text, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18.0, sub_h, Color(accent.r, accent.g, accent.b, 0.84 if unlocked else 0.46))
+	if not unlocked:
+		_draw_chapter_lock(r, Color(accent.r, accent.g, accent.b, 0.58))
+
+	var stages: Array = data.get("stages", [])
+	if unlocked and not stages.is_empty():
+		var inner_w := r.size.x - 14.0
+		var step := inner_w / float(stages.size())
+		var pip_y := r.position.y + r.size.y * (0.69 if compact_card else 0.67)
+		var radius := clampf(minf(r.size.x, r.size.y) * 0.025, 1.8, 3.2)
+		for i in range(stages.size()):
+			var stage_data: Dictionary = stages[i]
+			var cx := r.position.x + 7.0 + step * (float(i) + 0.5)
+			var medals := PerformanceMedals.unpack(int(stage_data.get("code", 0)))
+			var ranks := [int(medals["time"]), int(medals["precision"]), int(medals["rebounds"])]
+			for axis in range(3):
+				var pip_col := _medal_rank_color(ranks[axis])
+				var pip_x := cx + (float(axis) - 1.0) * radius * 2.7
+				draw_circle(Vector2(pip_x, pip_y), radius, Color(pip_col.r, pip_col.g, pip_col.b, 0.95 if ranks[axis] > 0 else 0.40))
+				draw_arc(Vector2(pip_x, pip_y), radius, 0.0, TAU, 10, Color(1, 1, 1, 0.22), 0.7)
+			if not compact_card:
+				draw_string(_font, Vector2(cx - step * 0.5, pip_y - radius * 2.5), str(int(stage_data.get("stage", 0))), HORIZONTAL_ALIGNMENT_CENTER, step, sub_h, Color(0.72, 0.82, 0.94, 0.68))
+
+	var points := int(data.get("points", 0))
+	var max_points := maxi(1, int(data.get("max_points", 1)))
+	var bar := Rect2(Vector2(r.position.x + 8.0, r.end.y - 9.0), Vector2(r.size.x - 16.0, 3.0))
+	draw_rect(bar, Color(0.20, 0.26, 0.42, 0.58), true)
+	if points > 0:
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(points) / float(max_points), 0.0, 1.0), bar.size.y)), accent, true)
+	draw_string(_fontB, Vector2(r.position.x, r.end.y - 14.0), "%d/%d" % [points, max_points], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, sub_h, Color(0.84, 0.90, 1.0, 0.76 if unlocked else 0.34))
+
+func _draw_chapter_map(sz: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.012, 0.88), true)
+	var panel := chapter_map_panel_rect(sz)
+	var cyan := Color(0.16, 0.94, 1.0)
+	var magenta := Color(1.0, 0.28, 0.78)
+	draw_rect(panel.grow(7.0), Color(cyan.r, cyan.g, cyan.b, 0.055), true)
+	draw_rect(panel, Color(0.003, 0.007, 0.022, 0.975), true)
+	draw_rect(panel, Color(cyan.r, cyan.g, cyan.b, 0.76), false, 2.0)
+	draw_line(panel.position + Vector2(14.0, _chapter_map_header_h(sz) - 8.0), Vector2(panel.end.x - 14.0, panel.position.y + _chapter_map_header_h(sz) - 8.0), Color(magenta.r, magenta.g, magenta.b, 0.42), 1.0)
+
+	var title_h := 25 if sz.x < 620.0 else 32
+	var sub_h := 12 if sz.x < 620.0 else 15
+	draw_string(_fontB, Vector2(panel.position.x, panel.position.y + 31.0 if sz.x < 620.0 else panel.position.y + 37.0), "CARTE · %s" % _chapter_mode_label(chapter_map_mode), HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, title_h, Color(0.96, 1.0, 1.0))
+	var total_points := 0
+	for raw in chapter_map_chapters:
+		if raw is Dictionary:
+			total_points += int((raw as Dictionary).get("points", 0))
+	var header_sub := "%d CHAPITRES  ·  %d STAGES  ·  %d MED" % [chapter_map_chapters.size(), chapter_map_total_stages, total_points]
+	draw_string(_font, Vector2(panel.position.x, panel.position.y + 55.0 if sz.x < 620.0 else panel.position.y + 65.0), header_sub, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, sub_h, Color(0.72, 0.86, 1.0, 0.82))
+
+	if chapter_map_chapters.is_empty():
+		var empty_text := "CARTE SANS FIN" if chapter_map_mode == "infinite" else "AUCUN STAGE DANS CE MODE"
+		draw_string(_fontB, Vector2(panel.position.x, panel.position.y + panel.size.y * 0.48), empty_text, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, int(clampf(panel.size.x * 0.038, 18.0, 32.0)), Color(0.82, 0.90, 1.0, 0.84))
+		_draw_action_button(chapter_map_close_rect(sz), "FERMER", Color(0.72, 0.78, 1.0))
+		return
+
+	# Liaison néon avant les cartes : le chemin reste visible sans gêner les textes.
+	for chapter in range(1, chapter_map_chapters.size()):
+		var a := chapter_map_card_rect(chapter, sz).get_center()
+		var b := chapter_map_card_rect(chapter + 1, sz).get_center()
+		var path_col := cyan.lerp(magenta, float(chapter - 1) / float(maxi(1, chapter_map_chapters.size() - 1)))
+		draw_line(a, b, Color(path_col.r, path_col.g, path_col.b, 0.22), 3.0)
+		draw_line(a, b, Color(path_col.r, path_col.g, path_col.b, 0.42), 1.0)
+
+	for raw in chapter_map_chapters:
+		if raw is Dictionary:
+			var data := raw as Dictionary
+			_draw_chapter_card(data, chapter_map_card_rect(int(data.get("chapter", 0)), sz))
+
+	var selected := _chapter_data(chapter_map_selected)
+	if selected.is_empty():
+		selected = chapter_map_chapters[0]
+	var detail := "CH %02d  ·  S%d–%d  ·  %d/%d MED" % [
+		int(selected.get("chapter", 1)),
+		int(selected.get("first_stage", 1)),
+		int(selected.get("last_stage", 1)),
+		int(selected.get("points", 0)),
+		int(selected.get("max_points", 0)),
+	]
+	var close_r := chapter_map_close_rect(sz)
+	draw_string(_font, Vector2(panel.position.x, close_r.position.y - 9.0), detail, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, sub_h, Color(0.82, 0.90, 1.0, 0.86))
+	_draw_action_button(close_r, "FERMER", Color(0.72, 0.78, 1.0))
+	var can_play := bool(selected.get("unlocked", false))
+	var play_label := "JOUER S%d" % int(selected.get("recommended_stage", 1)) if can_play else "VERROUILLE"
+	_draw_action_button(chapter_map_play_rect(sz), play_label, Color(0.30, 1.0, 0.58) if can_play else Color(0.34, 0.38, 0.50))
+
 func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, locked := false, selected := false) -> void:
 	draw_rect(r.grow(9.0), Color(accent.r, accent.g, accent.b, 0.09 if selected else 0.045), true)
 	draw_rect(r, Color(0.008, 0.014, 0.030, 0.94), true)
@@ -763,6 +1002,7 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 	var editor_label := ("ATELIER" if String(game.status) in ["title", "intro"] else "EDITEUR") if editor_unlocked else "ATELIER +"
 	if String(game.status) in ["title", "intro"]:
 		_draw_action_button(title_tutorial_button_rect(sz), "TUTO", Color(0.98, 0.92, 0.35))
+		_draw_action_button(title_map_button_rect(sz), "CARTE", Color(0.34, 1.0, 0.62))
 		_draw_action_button(title_editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 		_draw_action_button(title_options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
 		if layout_toggle_visible:
@@ -1019,6 +1259,10 @@ func _draw() -> void:
 	var sz := get_viewport_rect().size   # taille réelle de l'écran (le Control en CanvasLayer n'a pas de rect fiable)
 	if game.status == "title" or game.status == "intro":
 		_draw_title(sz)
+		if chapter_map_open:
+			_draw_chapter_map(sz)
+			_boot_fade(sz)
+			return
 		_draw_hud_buttons(sz)
 		if tutorial_open:
 			_draw_tutorial(sz)

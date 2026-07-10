@@ -35,6 +35,7 @@ func _test_default() -> void:
 	var d := P.default_profile()
 	_check(int(d["v"]) == 1, "default v")
 	_check(int(d["bestStage"]) == 0, "default bestStage")
+	_check(int(d["bestCompletedStage"]) == 0, "default bestCompletedStage")
 	_check(int(d["runs"]) == 0, "default runs")
 	_check(int(d["shards"]) == 0, "default shards")
 	_check(int(d["xp"]) == 0, "default xp")
@@ -112,6 +113,9 @@ func _test_corruption() -> void:
 	var medal_safe := P.normalize_profile({"stageMedals": {"generated:2": 63, "hack:1": 63, "generated:nope": 12}})
 	_check(int((medal_safe["stageMedals"] as Dictionary).get("generated:2", 0)) == 63, "médaille valide conservée")
 	_check((medal_safe["stageMedals"] as Dictionary).size() == 1, "clés médaille hostiles filtrées")
+	_check(int(medal_safe["bestCompletedStage"]) == 2, "une médaille migre le stage terminé")
+	var legacy_reached := P.normalize_profile({"bestStage": 5})
+	_check(int(legacy_reached["bestCompletedStage"]) == 4, "ancien profil: stage atteint 5 = stage terminé 4")
 	var scores_safe: Dictionary = P.normalize_profile({"bestScores": {"generated": 9876, "hack": 999999}})["bestScores"]
 	_check(int(scores_safe["generated"]) == 9876 and not scores_safe.has("hack"), "bestScores modes connus seulement")
 
@@ -285,6 +289,7 @@ func _test_medals() -> void:
 	var first := P.apply_stage_medals(p, "generated", 3, 43) # temps OR, précision SILVER, rebonds SILVER
 	_check(bool(first["improved"]), "première médaille améliore")
 	_check(int(first["delta"]) == 7, "première médaille = 7 points")
+	_check(int(p["bestCompletedStage"]) == 3, "médaille valide le stage terminé")
 	# Deuxième passage : améliore uniquement précision vers OR, sans perdre les autres axes.
 	var second := P.apply_stage_medals(p, "generated", 3, 15)
 	_check(int(second["delta"]) == 1, "amélioration d'un axe = +1")

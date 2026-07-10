@@ -4,8 +4,8 @@
 ## brick) + obstacles (boss/bumper/guillotine/électrique/brique/coin) + power-ups filaires + aimants
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
-## Commandes : souris/flèches = raquette · clic gauche/S/trackpad 2 doigts = avancer
-##             clic droit/D/pinch = boost en jeu · D hors jeu = wide/portrait · Espace = lancer.
+## Commandes desktop : souris/flèches = raquette · clic gauche/S = avancer · clic droit/D = boost.
+## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
 const C := preload("res://core/constants.gd")
@@ -16,6 +16,7 @@ const DemoReplay := preload("res://core/demo_replay.gd")
 const DemoBot := preload("res://core/demo_bot.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
+const MobileControls := preload("res://platform/mobile_controls.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
@@ -58,6 +59,9 @@ var _tapT := 0.0
 var _tapMoved := 0.0
 var _pendingTap := false
 var _touchMode := false
+var _touchControls := MobileControls.MODE_SIMPLE
+var _touchBoostT := 0.0
+var _lastTapReleaseMs := -100000
 # --- SOURIS DESKTOP (Mac) : la raquette SUIT la souris (Light Corridor original), clic court = lancer ---
 var _mousePos := Vector2.INF
 var _mouseMs := -100000
@@ -108,6 +112,7 @@ var _editorSlot := "personal"
 var _optionsOpen := false
 var _renderQuality := RENDER_QUALITY_STRONG
 var _renderQualityManual := false
+var _reducedFx := false
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -209,12 +214,19 @@ func _load_local_settings() -> void:
 		if d.has("render_quality"):
 			_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
 			_renderQualityManual = bool(d.get("render_quality_manual", true))
+		_touchControls = MobileControls.normalize_mode(d.get("touch_controls", MobileControls.MODE_SIMPLE))
+		_reducedFx = bool(d.get("reduced_fx", false))
 
 func _save_local_settings() -> void:
 	var f: FileAccess = FileAccess.open(LOCAL_SETTINGS_PATH, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"render_quality": _renderQuality, "render_quality_manual": true}))
+	f.store_string(JSON.stringify({
+		"render_quality": _renderQuality,
+		"render_quality_manual": true,
+		"touch_controls": _touchControls,
+		"reduced_fx": _reducedFx,
+	}))
 	f.close()
 
 func _set_render_quality(q: int, persist := true) -> void:
@@ -224,6 +236,27 @@ func _set_render_quality(q: int, persist := true) -> void:
 	_apply_render_quality()
 	if persist:
 		_save_local_settings()
+
+func _set_touch_controls(mode: String, persist := true) -> void:
+	_touchControls = MobileControls.normalize_mode(mode)
+	_touchBoostT = 0.0
+	if persist:
+		_save_local_settings()
+	_request_hud_refresh()
+
+func _set_reduced_fx(enabled: bool, persist := true) -> void:
+	_reducedFx = enabled
+	if enabled:
+		_shakeT = minf(_shakeT, 0.08)
+		_flashT = minf(_flashT, 0.04)
+		_loseFlashT = minf(_loseFlashT, 0.10)
+		_particles = _particles.slice(maxi(0, _particles.size() - 24))
+		_shocks.clear()
+	_decorFrameCache.clear()
+	_apply_render_quality()
+	if persist:
+		_save_local_settings()
+	_request_hud_refresh()
 
 func _apply_quality_args() -> void:
 	if "--quality-weak" in _uargs or "--pc-faible" in _uargs:
@@ -324,14 +357,32 @@ func _apply_render_quality() -> void:
 			_env.glow_bloom = 0.08
 			for i in range(7):
 				_env.set_glow_level(i, 1.0 if (i >= 1 and i <= 4) else 0.0)
+	if _reducedFx and _env != null:
+		_env.glow_intensity = minf(_env.glow_intensity, 0.28)
+		_env.glow_strength = minf(_env.glow_strength, 0.48)
+		_env.glow_bloom = minf(_env.glow_bloom, 0.025)
 
 func _render_depth() -> float:
 	return DRAW * (0.64 if _renderQuality == RENDER_QUALITY_WEAK else 1.0)
+
+func _web_touch_capable() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var touch_capable = JavaScriptBridge.eval("navigator.maxTouchPoints > 0 || ('ontouchstart' in window)", true)
+	return bool(touch_capable)
+
+func _web_touch_forced() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var forced = JavaScriptBridge.eval("new URLSearchParams(window.location.search).has('touch')", true)
+	return bool(forced)
 
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
 	_load_local_settings()
 	_configure_window_and_world(_uargs)
+	_touchMode = OS.get_name() in ["iOS", "Android"] or "--touch-ui" in _uargs \
+		or _web_touch_capable() or _web_touch_forced()
 	_apply_quality_args()
 	if not _renderQualityManual:
 		_renderQuality = _auto_render_quality()
@@ -909,6 +960,10 @@ func _request_hud_refresh() -> void:
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty if game != null else _hud.difficulty
 	_hud.render_quality = _renderQuality
+	_hud.touch_controls = _touchControls
+	_hud.reduced_fx = _reducedFx
+	_hud.touch_mode = _touchMode
+	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
 	_hud.paywall_open = _paywallOpen
 	_hud.paywall_kind = _paywallKind
@@ -1013,6 +1068,7 @@ func _start_campaign_mode(mode: String) -> void:
 	demo = false
 	_attract = false
 	_pendingTap = false
+	_touchBoostT = 0.0
 	_paywallOpen = false
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
@@ -1024,6 +1080,7 @@ func _start_tutorial_run() -> void:
 	demo = false
 	_attract = false
 	_pendingTap = false
+	_touchBoostT = 0.0
 	_paywallOpen = false
 	game.infiniteLives = false
 	_set_campaign_mode("generated")
@@ -1140,10 +1197,12 @@ func _process(dt: float) -> void:
 	# donc pas de bords noirs malgré le grand angle.
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT   # PLEIN ÉCRAN fit-hauteur — NE PLUS JAMAIS toucher (cadre noir sinon)
 	var basefov := rad_to_deg(2.0 * atan(float(C.HALF_H) / C.FOCAL) * FOV_WIDEN)
-	var boostTarget := maxf(BOOST_FOV_DEG - basefov, 0.0) if game.boostFx else 0.0
+	var boost_fov_goal := 104.0 if _reducedFx else BOOST_FOV_DEG
+	var boostTarget := maxf(boost_fov_goal - basefov, 0.0) if game.boostFx else 0.0
 	_boostFov += (boostTarget - _boostFov) * (1.0 - exp(-dt * 6.0))   # lerp exponentiel (frame-rate safe)
 	# CAMÉRA : punch de FOV au hit-stop (franc) + boost (doux) + screen-shake.
-	var activeFov := clampf(basefov + game.hitStopT * 90.0 + _boostFov, 45.0, 128.0)
+	var hit_fov := game.hitStopT * (24.0 if _reducedFx else 90.0)
+	var activeFov := clampf(basefov + hit_fov + _boostFov, 45.0, 128.0)
 	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.fov = activeFov
 	var camZNow := (float(C.HALF_H) * S) / tan(deg_to_rad(activeFov) * 0.5)
@@ -1151,7 +1210,7 @@ func _process(dt: float) -> void:
 	_shakeT = maxf(0.0, _shakeT - dt)
 	_flashT = maxf(0.0, _flashT - dt)
 	_loseFlashT = maxf(0.0, _loseFlashT - dt)
-	if _shakeT > 0.0:
+	if _shakeT > 0.0 and not _reducedFx:
 		cam.position = Vector3(randf_range(-1.0, 1.0) * _shakeT * 0.25, randf_range(-1.0, 1.0) * _shakeT * 0.25, camZNow)
 	else:
 		cam.position = Vector3(0, 0, camZNow)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
@@ -1164,6 +1223,10 @@ func _process(dt: float) -> void:
 	_hud.options_open = _optionsOpen
 	_hud.difficulty = game.difficulty
 	_hud.render_quality = _renderQuality
+	_hud.touch_controls = _touchControls
+	_hud.reduced_fx = _reducedFx
+	_hud.touch_mode = _touchMode
+	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
@@ -1811,6 +1874,10 @@ func _decor_at(z_abs: float) -> Dictionary:
 	if _decorFrameCache.has(sHere):   # cache par frame : ~40 appels/frame (segments+murs+obstacles) → 2-3 calculs
 		return _decorFrameCache[sHere]
 	var dres := _decor_for_stage(sHere)
+	if _reducedFx:
+		dres = dres.duplicate()
+		dres["strobe"] = false
+		dres["hueSpeed"] = minf(float(dres.get("hueSpeed", 0.0)), 0.035)
 	_decorFrameCache[sHere] = dres
 	return dres
 
@@ -1877,7 +1944,9 @@ func _walls_segmented(pZ: float, HW: float, HH: float, d: Dictionary) -> void:
 	var t := game.time
 	var lm := game.light_mode()
 	var valMul := 1.0
-	if lm == "pulse":
+	if _reducedFx:
+		valMul = 0.72 if lm == "dark" else 0.88
+	elif lm == "pulse":
 		valMul = 0.65 + 0.35 * sin(t * 3.0)
 	elif lm == "strobe" or d.get("strobe", false):
 		valMul = 1.0 if int(t * 12.0) % 2 == 0 else 0.35
@@ -2780,6 +2849,12 @@ func _react_event(ev: Dictionary) -> void:
 		"obstacle":
 			var oc := _theme()
 			_spawn_burst(ex, ey, ez, Color(oc.r, oc.g, oc.b), 5)
+	if _reducedFx:
+		_shakeT = minf(_shakeT, 0.08)
+		_flashT = minf(_flashT, 0.04)
+		_loseFlashT = minf(_loseFlashT, 0.10)
+		if _shocks.size() > 1:
+			_shocks = _shocks.slice(_shocks.size() - 1)
 
 ## Y a-t-il un mur CASSABLE à cette profondeur relative ? (détection render-side, aucun champ d'événement core)
 func _cassable_gate_at(depth: float) -> bool:
@@ -2789,12 +2864,14 @@ func _cassable_gate_at(depth: float) -> bool:
 	return false
 
 func _spawn_burst(x: float, y: float, z: float, col: Color, n: int) -> void:
+	if _reducedFx:
+		n = mini(n, 4)
 	for _i in range(n):
 		var ang := randf() * TAU
 		var sp := 90.0 + randf() * 230.0
 		var vz := (randf() - 0.5) * 340.0
 		_particles.append({"p": Vector3(x, y, z), "v": Vector3(cos(ang) * sp, sin(ang) * sp, vz), "life": 0.26 + randf() * 0.20, "col": col})
-	var cap := 42 if _renderQuality == RENDER_QUALITY_WEAK else 180
+	var cap := 24 if _reducedFx else (42 if _renderQuality == RENDER_QUALITY_WEAK else 180)
 	if _particles.size() > cap:
 		_particles = _particles.slice(_particles.size() - cap)
 
@@ -2891,7 +2968,14 @@ func _input(event: InputEvent) -> void:
 			_touches.erase(event.index)
 			if event.index == _firstTouch:
 				if _tapT < 0.25 and _tapMoved < 20.0:
-					_pendingTap = true   # contact court + peu bougé = TAP = lancer
+					var release_ms := Time.get_ticks_msec()
+					if _touchControls == MobileControls.MODE_SIMPLE and game != null and String(game.status) == "playing" \
+						and MobileControls.is_double_tap(release_ms, _lastTapReleaseMs):
+						_touchBoostT = maxf(_touchBoostT, MobileControls.BOOST_SECONDS)
+						_haptic("light")
+					else:
+						_pendingTap = true   # contact court + peu bougé = TAP = lancer/rejouer
+					_lastTapReleaseMs = release_ms
 				_firstTouch = -1
 	elif event is InputEventScreenDrag and _is_real_touch_event(event):
 		if _touches.has(event.index):
@@ -2965,6 +3049,18 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		_request_hud_refresh()
 		get_viewport().set_input_as_handled()
 		return true
+	if _touchMode and String(game.status) in ["playing", "paused"]:
+		if _hud_button_rect("pause", sz).has_point(pos):
+			inp.pauseToggle = true
+			get_viewport().set_input_as_handled()
+			return true
+		if String(game.status) == "playing" and _touchControls == MobileControls.MODE_SIMPLE \
+			and _hud_button_rect("boost", sz).has_point(pos):
+			_touchBoostT = maxf(_touchBoostT, MobileControls.BOOST_SECONDS)
+			_haptic("light")
+			_request_hud_refresh()
+			get_viewport().set_input_as_handled()
+			return true
 	if String(game.status) in ["title", "intro"]:
 		if _tutorialOpen:
 			if _hud_button_rect("tutorial_try", sz).has_point(pos):
@@ -2989,6 +3085,16 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				if _hud_button_rect(q, sz).has_point(pos):
 					_set_render_quality(RENDER_QUALITY_WEAK if q == "quality_weak" else RENDER_QUALITY_STRONG)
 					_request_hud_refresh()
+					get_viewport().set_input_as_handled()
+					return true
+			for control in ["controls_simple", "controls_classic"]:
+				if _hud_button_rect(control, sz).has_point(pos):
+					_set_touch_controls(MobileControls.MODE_SIMPLE if control == "controls_simple" else MobileControls.MODE_CLASSIC)
+					get_viewport().set_input_as_handled()
+					return true
+			for fx in ["fx_comfort", "fx_neon"]:
+				if _hud_button_rect(fx, sz).has_point(pos):
+					_set_reduced_fx(fx == "fx_comfort")
 					get_viewport().set_input_as_handled()
 					return true
 			for opt in ["easy", "normal", "hard"]:
@@ -3097,6 +3203,18 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.quality_choice_rect("weak", sz)
 			"quality_strong":
 				return _hud.quality_choice_rect("strong", sz)
+			"controls_simple":
+				return _hud.controls_choice_rect("simple", sz)
+			"controls_classic":
+				return _hud.controls_choice_rect("classic", sz)
+			"fx_comfort":
+				return _hud.effects_choice_rect("comfort", sz)
+			"fx_neon":
+				return _hud.effects_choice_rect("neon", sz)
+			"pause":
+				return _hud.pause_button_rect(sz)
+			"boost":
+				return _hud.boost_button_rect(sz)
 			"easy", "normal", "hard":
 				return _hud.option_choice_rect(which, sz)
 			"options":
@@ -3355,9 +3473,11 @@ func _gather_input(dt: float) -> void:
 			return
 	elif game.status != "intro":
 		_titleSinceMs = -1
-	# === TACTILE === 1 doigt = raquette (drag RELATIF) · 2 = avance · 3 = boost · tap = lancer
+	# === TACTILE === SIMPLE : 1 doigt + avance auto + boost impulsionnel.
+	# CLASSIC reste disponible : 1 doigt vise · 2 avancent · 3 boostent.
 	if _firstTouch != -1:
 		_tapT += dt
+	_touchBoostT = maxf(0.0, _touchBoostT - dt)
 	var nt: int = _touches.size()
 	if nt > 0:
 		var vp := get_viewport().get_visible_rect().size
@@ -3365,18 +3485,19 @@ func _gather_input(dt: float) -> void:
 			var f: Vector2 = _touches[_firstTouch]
 			inp.paddleX = clampf(_dragPad.x + (f.x - _dragFrom.x) / maxf(vp.x, 1.0) * 3.0, -1.0, 1.0)
 			inp.paddleY = clampf(_dragPad.y + (f.y - _dragFrom.y) / maxf(vp.y, 1.0) * 3.0, -1.0, 1.0)
-		var boost: bool = nt >= 3
-		inp.advance = nt >= 2
-		inp.advanceFast = boost
-		inp.throttle = (C.FAST_FACTOR if boost else 1.0) if nt >= 2 else 0.0
+		var touch_drive: Dictionary = MobileControls.drive(_touchControls, _touchMode, String(game.status), nt, _touchBoostT, C.FAST_FACTOR)
+		inp.advance = bool(touch_drive.advance)
+		inp.advanceFast = bool(touch_drive.fast)
+		inp.throttle = float(touch_drive.throttle)
 		if _pendingTap:
 			_pendingTap = false
 			inp.launch = true
 		return
 	if _touchMode:
-		inp.advance = false
-		inp.advanceFast = false
-		inp.throttle = 0.0
+		var released_drive: Dictionary = MobileControls.drive(_touchControls, _touchMode, String(game.status), 0, _touchBoostT, C.FAST_FACTOR)
+		inp.advance = bool(released_drive.advance)
+		inp.advanceFast = bool(released_drive.fast)
+		inp.throttle = float(released_drive.throttle)
 		if _pendingTap:
 			_pendingTap = false
 			inp.launch = true

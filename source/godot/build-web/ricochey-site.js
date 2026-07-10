@@ -31,27 +31,27 @@
 				<a class="rc-brand" href="#top">RICOCHEY</a>
 				<div class="rc-nav__links">
 					<a href="#modes">Modes</a>
-					<a href="#controls">Controles</a>
-					<a href="#downloads">Downloads</a>
+					<a href="#controls">Contrôles</a>
+					<a href="#downloads">Téléchargements</a>
 					<a class="rc-nav__play" href="#play">Jouer</a>
 				</div>
 			</nav>
 			<section class="rc-hero" id="top">
 				<div class="rc-hero__content">
-					<p class="rc-kicker">Arcade neon 80s / mobile / desktop / web</p>
+					<p class="rc-kicker">Arcade néon 80s / mobile / desktop / web</p>
 					<h1 class="rc-title">RICOCHEY</h1>
-					<p class="rc-lead">Une bille chrome, une raquette carre, des tunnels qui changent entre portrait et wide, et des niveaux IA jouables direct dans le navigateur.</p>
+					<p class="rc-lead">Une bille chrome, une raquette carrée et un tunnel qui se transforme. La maquette web prépare un seul jeu final pour iOS, macOS, Windows et Linux.</p>
 					<div class="rc-actions" id="play">
 						<button class="rc-btn rc-btn--primary" type="button" data-ricochey-play>Jouer maintenant</button>
-						<a class="rc-btn rc-btn--ghost" href="#downloads">Telecharger</a>
+						<a class="rc-btn rc-btn--ghost" href="#downloads">Télécharger</a>
 					</div>
 				</div>
 			</section>
 			<section class="rc-section" id="modes">
 				<div class="rc-wrap">
 					<p class="rc-kicker">Choisis ton run</p>
-					<h2>Quatre facons de jouer.</h2>
-					<p>Official pour les niveaux faits main, IA 50 pour la campagne generee, Infini pour la session arcade, Mes Levels pour creer et partager.</p>
+					<h2>Quatre façons de jouer.</h2>
+					<p>Official pour les niveaux faits main, IA 50 pour la campagne générée, Infini pour la session arcade, Mes Levels pour créer et partager.</p>
 					<div class="rc-grid">
 						<article class="rc-panel">
 							<h3>Official</h3>
@@ -59,15 +59,15 @@
 						</article>
 						<article class="rc-panel">
 							<h3>IA 50</h3>
-							<p>50 niveaux generes et audites, avec obstacles, portes, formes et couleurs.</p>
+							<p>50 niveaux générés et audités, avec obstacles, portes, formes et couleurs.</p>
 						</article>
 						<article class="rc-panel">
 							<h3>Infini</h3>
-							<p>Le tunnel continue, le score monte, la demo sait y jouer longtemps.</p>
+							<p>Le tunnel continue, le score monte, la démo sait y jouer longtemps.</p>
 						</article>
 						<article class="rc-panel">
 							<h3>Mes levels</h3>
-							<p>Editeur, test immediat, partage avec les amis.</p>
+							<p>Éditeur, test immédiat, partage avec les amis.</p>
 						</article>
 					</div>
 				</div>
@@ -75,14 +75,16 @@
 			<section class="rc-section rc-section--band" id="controls">
 				<div class="rc-wrap rc-split">
 					<div>
-						<p class="rc-kicker">Controle precision</p>
-						<h2>Doigts, souris, clavier.</h2>
-						<p>Le meme gameplay partout : raquette carre, collision precise, pas de hitbox cachee.</p>
+						<p class="rc-kicker">Contrôle précis</p>
+						<h2>Un doigt suffit.</h2>
+						<p>Le mode Simple fait avancer automatiquement la bille. Tu gardes toute la précision de la raquette sans tenir deux ou trois doigts sur l’écran.</p>
 						<div class="rc-steps">
-							<div class="rc-step"><strong>1 doigt</strong><span>viser avec la raquette relative</span></div>
-							<div class="rc-step"><strong>2 doigts</strong><span>avancer dans le tunnel</span></div>
-							<div class="rc-step"><strong>3 doigts</strong><span>boost temporaire</span></div>
-							<div class="rc-step"><strong>S / D</strong><span>S avance, D boost. D hors jeu change la vue.</span></div>
+							<div class="rc-step"><strong>Glisser</strong><span>diriger la raquette avec un doigt</span></div>
+							<div class="rc-step"><strong>Boost</strong><span>bouton tactile ou double tap</span></div>
+							<div class="rc-step"><strong>Pause</strong><span>arrêter et reprendre immédiatement</span></div>
+							<div class="rc-step"><strong>Confort</strong><span>réduire flashs, stroboscope et secousses</span></div>
+							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
+							<div class="rc-step"><strong>PC / Mac</strong><span>S avance, D boost, souris ou flèches pour viser</span></div>
 						</div>
 					</div>
 					<div class="rc-frame" aria-hidden="true"></div>
@@ -94,7 +96,7 @@
 					<div>
 						<p class="rc-kicker">Atelier joueur</p>
 						<h2>Creer, tester, envoyer.</h2>
-						<p>L'editeur de niveaux reste integre au jeu : place murs, obstacles, formes, profondeurs, couleurs, puis lance un test immediat avant partage.</p>
+						<p>L’éditeur de niveaux reste intégré au jeu : place murs, obstacles, formes, profondeurs et couleurs, puis lance un test immédiat avant partage.</p>
 						<div class="rc-actions" style="margin-top:24px">
 							<button class="rc-btn" type="button" data-ricochey-play>Ouvrir le jeu</button>
 						</div>
@@ -104,14 +106,14 @@
 			<section class="rc-section rc-section--band" id="downloads">
 				<div class="rc-wrap">
 					<p class="rc-kicker">Versions</p>
-					<h2>Web, Mac, Windows, Linux.</h2>
-					<p>La version web est jouable ici. Les builds desktop sont disponibles en telechargement; iOS et Android arriveront plus tard en liens stores.</p>
+					<h2>Web maintenant, natif ensuite.</h2>
+					<p>La version web sert de maquette et de terrain de playtest. La version finale partagera la même base sur iOS, macOS, Windows et Linux.</p>
 					<div class="rc-downloads" style="margin-top:26px">
 						<a class="rc-download" href="downloads/ricochey-macos.zip">Mac</a>
 						<a class="rc-download" href="downloads/ricochey-windows-x86_64.zip">Windows</a>
 						<a class="rc-download" href="downloads/ricochey-linux-x86_64.zip">Linux</a>
-						<span class="rc-soon" aria-disabled="true">iOS bientot</span>
-						<span class="rc-soon" aria-disabled="true">Android bientot</span>
+						<span class="rc-soon" aria-disabled="true">iOS bientôt</span>
+						<span class="rc-soon" aria-disabled="true">Versions finales en préparation</span>
 					</div>
 					<div class="rc-actions" style="margin-top:28px">
 						<button class="rc-btn rc-btn--primary" type="button" data-ricochey-play>Lancer la version web</button>

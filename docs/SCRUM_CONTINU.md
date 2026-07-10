@@ -1,0 +1,87 @@
+# Ricochey — Scrum continu web-first
+
+## Vision produit
+
+Ricochey devient d'abord une maquette web jouable, mesurable et partageable. La même base Godot doit ensuite produire les versions commerciales macOS, iOS, Windows et Linux sans fork de gameplay.
+
+## Règles permanentes
+
+- Le cœur déterministe (`source/godot/core/`) reste commun à toutes les plateformes.
+- La génération et les goldens ne changent que sur décision de game design explicite.
+- Chaque incrément passe les tests Godot, un export Web et une vérification visuelle desktop + mobile.
+- Le Web sert de laboratoire ; les builds natifs existants ne sont pas remplacés avant validation.
+- Les commandes, réglages, sauvegardes et niveaux utilisent des contrats portables, sans logique spécifique cachée dans le rendu.
+- Une fonctionnalité n'est « terminée » que si elle est jouable, documentée, testée et réversible.
+
+## Definition of Done
+
+1. Aucun échec dans `source/godot/run-tests.sh`.
+2. Aucun avertissement de syntaxe ajouté et `git diff --check` propre.
+3. Export Web local démarrable sans service externe.
+4. Vérification visuelle en 1280×720, 390×844 et 844×390.
+5. Contrôles souris/clavier et tactiles non régressés.
+6. Réglages persistants et valeurs par défaut sûres.
+7. Backlog et journal de sprint mis à jour.
+
+## Sprint 1 — Mobile-first et accessibilité
+
+Objectif : rendre la première minute naturelle sur téléphone sans casser le mode arcade historique.
+
+- [x] Mode tactile SIMPLE par défaut : un doigt dirige, avance automatique.
+- [x] Boost impulsionnel par bouton ou double tap.
+- [x] Bouton pause/reprise visible sur tactile.
+- [x] Mode CLASSIQUE 2/3 doigts conservé dans Options.
+- [x] Réglage FX CONFORT : stroboscope neutralisé, shake/flash/FOV/particules réduits.
+- [x] Persistance locale des commandes et effets.
+- [x] Tutoriel et aide en jeu adaptés au mode choisi.
+- [x] Contrat tactile isolé et testé dans `platform/mobile_controls.gd`.
+- [x] Export Web et matrice visuelle finale du sprint.
+- [ ] Playtest humain iPhone/iPad de 10 minutes.
+
+### Revue du 10 juillet 2026
+
+- Export Web release généré et démarré localement.
+- Desktop 1280×720 : contrôles tactiles absents, rendu et menu Options vérifiés.
+- Mobile 390×844 : lancement au toucher, avance automatique, Boost, pause et reprise vérifiés.
+- Mobile 844×390 : accueil, titre, gameplay et pause vérifiés sans débordement.
+- Cibles tactiles de jeu portées à 44 px minimum en petit écran.
+- Prochaine boucle : playtest sur appareil réel, mesure de la première minute, puis tutoriel jouable en trois séquences.
+
+## Backlog priorisé
+
+### P0 — Vente mobile
+
+- Tutoriel jouable en trois séquences courtes avec métriques de réussite.
+- Audit humain des dix premiers niveaux et checkpoints sur les runs longs.
+- Contraste danger/bonus, option daltonisme et taille HUD.
+- Reprise instantanée, sauvegarde de progression et crash recovery.
+- Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.
+- Audio mixé, haptique réglable et mode silencieux respecté.
+
+### P1 — Rétention saine
+
+- Médailles temps/précision/rebonds et meilleur score local.
+- Défi quotidien déterministe et classements Game Center à terme.
+- Carte de campagne en chapitres avec paliers visuels et récompenses cosmétiques.
+- Télémétrie locale opt-in pour abandon, décès et durée de niveau.
+
+### P2 — Atelier et communauté
+
+- Codes de partage courts, import/export et validation serveur.
+- Filtres, favoris, difficulté déclarée et signalement.
+- Modération avant catalogue public.
+
+### P3 — Commercialisation
+
+- Démo gratuite, achat unique du jeu complet, restauration des achats.
+- Aucun achat de vies, aucune énergie et aucune publicité pendant un run.
+- Pages boutique, captures, bande-annonce et localisation FR/EN.
+
+## Trajectoire plateformes
+
+1. **Web** : boucle de prototypage, QA responsive, playtests rapides.
+2. **macOS** : validation native clavier/souris/trackpad et packaging.
+3. **iOS/iPadOS** : tactile, safe areas, haptique, StoreKit, Game Center, iCloud.
+4. **Windows/Linux** : manette/clavier, résolutions, packaging et performance GPU variée.
+
+Les quatre cibles finales restent des exports du même projet Godot. Toute divergence doit vivre derrière un adaptateur `platform/`, jamais dans le cœur de jeu.

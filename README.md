@@ -47,11 +47,12 @@ Le projet est **bien plus avancé** que ce que la structure ci-dessus suggère. 
 - **Cœur déterministe refactorisé** (`core/`) : dimensions découlées du rendu via `WorldConfig`, `step` tick-pur (temps calculé, pas accumulé), `hash_seed` bit-exact UTF-16, aim assist isolé au joueur humain. Reproductible (validé par `tests/test_robustness.gd`).
 - **Rendu 3D natif** (`main3d.gd`, ~1650 lignes) : couloir néon, bille chrome (reflection probe), bloom/SSR/god-rays, vignette, FOV punch, écrans stylisés. Renderer **Mobile (Metal)** pour iOS.
 - **Build iOS** (`build-ios/`) : `.pck` + `Ricochey.xcodeproj` régénérés depuis le code à jour. Bundle `com.m4d135.ricochey`, cible iPhone. Voir `docs/IOS_3D_BUILD_GUIDE.md` + le bloc signature ci-dessous.
-- **Tests** (`source/godot/run-tests.sh`) : 12 tests verts, dont le golden TS bit-exact et le golden étendu. Détails : `source/godot/tests/README.md`.
+- **Tests** (`source/godot/run-tests.sh`) : 23 garde-fous, dont le golden TS bit-exact, le golden étendu et le contrat tactile mobile. Détails : `source/godot/tests/README.md`.
+- **Scrum continu web-first** : backlog, Definition of Done et trajectoire macOS/iOS/Windows/Linux dans `docs/SCRUM_CONTINU.md`.
 
 ### Lancer les tests
 ```bash
-cd source/godot && ./run-tests.sh          # 12 tests verts
+cd source/godot && ./run-tests.sh          # 23 tests verts
 ./run-tests.sh --regen                      # recaler le golden étendu après un chgt de génération
 ```
 

@@ -12,6 +12,10 @@ var personal_count := 0
 var options_open := false
 var difficulty := 1
 var render_quality := 1
+var touch_controls := "simple"
+var reduced_fx := false
+var touch_mode := false
+var touch_boost_active := false
 var full_game_unlocked := false
 var editor_unlocked := false
 var free_stage_count := 5
@@ -29,7 +33,8 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "build 124-pc-keys-options"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 125-mobile-first"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
 var _scorePopT := 0.0       # timer du pop de score (0 = idle, >0 = animation scale/flash)
@@ -282,7 +287,7 @@ func _mobile_game_bottom(sz: Vector2) -> float:
 
 func editor_button_rect(sz: Vector2) -> Rect2:
 	if _touch_small_controls(sz):
-		var h := 30.0
+		var h := MOBILE_ACTION_H
 		return Rect2(Vector2(8.0, _mobile_game_bottom(sz) - h), Vector2(96.0, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(16.0, y), Vector2(138.0, 52.0))
@@ -293,10 +298,24 @@ func title_editor_button_rect(sz: Vector2) -> Rect2:
 func quit_button_rect(sz: Vector2) -> Rect2:
 	if _touch_small_controls(sz):
 		var w := 70.0
-		var h := 30.0
+		var h := MOBILE_ACTION_H
 		return Rect2(Vector2(sz.x - w - 8.0, _mobile_game_bottom(sz) - h), Vector2(w, h))
 	var y := _safe_bottom(sz) - 68.0
 	return Rect2(Vector2(maxf(170.0, sz.x - 132.0), y), Vector2(116.0, 52.0))
+
+func pause_button_rect(sz: Vector2) -> Rect2:
+	var h := MOBILE_ACTION_H if _touch_small_controls(sz) else 48.0
+	var w := 78.0 if _touch_small_controls(sz) else 108.0
+	var gap := 8.0 if _touch_small_controls(sz) else 12.0
+	var x := sz.x * 0.5 - w - gap * 0.5
+	return Rect2(Vector2(x, _mobile_game_bottom(sz) - h), Vector2(w, h))
+
+func boost_button_rect(sz: Vector2) -> Rect2:
+	var h := MOBILE_ACTION_H if _touch_small_controls(sz) else 48.0
+	var w := 78.0 if _touch_small_controls(sz) else 108.0
+	var gap := 8.0 if _touch_small_controls(sz) else 12.0
+	var x := sz.x * 0.5 + gap * 0.5
+	return Rect2(Vector2(x, _mobile_game_bottom(sz) - h), Vector2(w, h))
 
 func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
@@ -424,9 +443,25 @@ func quality_choice_rect(which: String, sz: Vector2) -> Rect2:
 	var idx: int = int({"weak": 0, "strong": 1}.get(which, 1))
 	return Rect2(Vector2(x + float(idx) * (w + gap), _safe_bottom(sz) - 457.0), Vector2(w, 42.0))
 
+func controls_choice_rect(which: String, sz: Vector2) -> Rect2:
+	var base := quality_choice_rect("weak", sz)
+	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
+	var total := (quality_choice_rect("strong", sz).position.x + quality_choice_rect("strong", sz).size.x) - base.position.x
+	var w := (total - gap) * 0.5
+	var idx: int = int({"simple": 0, "classic": 1}.get(which, 0))
+	return Rect2(Vector2(base.position.x + float(idx) * (w + gap), base.position.y - base.size.y - 7.0), Vector2(w, base.size.y))
+
+func effects_choice_rect(which: String, sz: Vector2) -> Rect2:
+	var base := controls_choice_rect("simple", sz)
+	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
+	var total := (controls_choice_rect("classic", sz).position.x + controls_choice_rect("classic", sz).size.x) - base.position.x
+	var w := (total - gap) * 0.5
+	var idx: int = int({"comfort": 0, "neon": 1}.get(which, 1))
+	return Rect2(Vector2(base.position.x + float(idx) * (w + gap), base.position.y - base.size.y - 7.0), Vector2(w, base.size.y))
+
 func restore_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
-		var opt := quality_choice_rect("weak", sz)
+		var opt := effects_choice_rect("comfort", sz)
 		var gap2 := 7.0
 		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
 		var close_w := minf(total * 0.38, 230.0 if not _native_mobile() else 360.0)
@@ -439,7 +474,8 @@ func restore_button_rect(sz: Vector2) -> Rect2:
 	var close_w2 := minf(130.0, total_w * 0.36)
 	var w := total_w - close_w2 - gap
 	var x := maxf(16.0, (sz.x - total_w) * 0.5)
-	return Rect2(Vector2(x, _safe_bottom(sz) - 407.0), Vector2(w, 42.0))
+	var effects := effects_choice_rect("comfort", sz)
+	return Rect2(Vector2(x, effects.position.y - effects.size.y - 7.0), Vector2(w, 42.0))
 
 func options_close_button_rect(sz: Vector2) -> Rect2:
 	var restore := restore_button_rect(sz)
@@ -458,8 +494,9 @@ func options_panel_rect(sz: Vector2) -> Rect2:
 	var hard_r := option_choice_rect("hard", sz)
 	var weak_r := quality_choice_rect("weak", sz)
 	var strong_r := quality_choice_rect("strong", sz)
+	var comfort_r := effects_choice_rect("comfort", sz)
 	var panel_left := minf(minf(minf(restore_r.position.x, close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
-	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(weak_r.position.y, strong_r.position.y)) - 12.0
+	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))) - 12.0
 	var panel_right := maxf(maxf(maxf(restore_r.position.x + restore_r.size.x, close_r.position.x + close_r.size.x), hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
 	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
 	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
@@ -572,6 +609,16 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(qr, quality_labels[q], Color(0.20, 0.95, 1.0))
 			if render_quality == qidx:
 				draw_rect(qr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
+		for control in ["simple", "classic"]:
+			var cr := controls_choice_rect(control, sz)
+			_draw_action_button(cr, "1 DOIGT" if control == "simple" else "CLASSIQUE", Color(0.52, 1.0, 0.35))
+			if touch_controls == control:
+				draw_rect(cr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
+		for fx in ["comfort", "neon"]:
+			var fr := effects_choice_rect(fx, sz)
+			_draw_action_button(fr, "FX CONFORT" if fx == "comfort" else "FX NEON", Color(1.0, 0.56, 0.84))
+			if reduced_fx == (fx == "comfort"):
+				draw_rect(fr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		var labels := {"easy": "COOL", "normal": "NORMAL", "hard": "DUR"}
 		for k in ["easy", "normal", "hard"]:
 			var rr := option_choice_rect(k, sz)
@@ -594,6 +641,11 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
 		_draw_action_button(quit_button_rect(sz), "QUIT", Color(1.0, 0.32, 0.24))
+	if touch_mode and String(game.status) in ["playing", "paused"]:
+		_draw_action_button(pause_button_rect(sz), "REPRENDRE" if String(game.status) == "paused" else "PAUSE", Color(0.38, 0.80, 1.0))
+		if String(game.status) == "playing" and touch_controls == "simple":
+			var boost_col := Color(1.0, 0.92, 0.28) if touch_boost_active else Color(1.0, 0.22, 0.74)
+			_draw_action_button(boost_button_rect(sz), "BOOST", boost_col)
 
 func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
 	if game == null:
@@ -699,7 +751,8 @@ func _draw_tutorial(sz: Vector2) -> void:
 	var phone_land := _phone_landscape(sz)
 	var title_y := _safe_top(sz) + (42.0 if phone_land else clampf(sz.y * (0.070 if compact else 0.080), 44.0, 76.0))
 	_neon(sz, "TUTORIEL", title_y, int(clampf(sz.x * (0.054 if phone_land else (0.070 if compact else 0.075)), 26.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
-	_ctext(sz, "APPRENDS LES GESTES, PUIS ESSAIE DIRECT", _safe_top(sz) + (72.0 if phone_land else clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0)), int(clampf(sz.x * (0.018 if phone_land else (0.021 if compact else 0.024)), 11.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
+	var tutorial_subtitle := "MODE 1 DOIGT · AVANCE AUTOMATIQUE" if touch_controls == "simple" else "MODE CLASSIQUE · VITESSE MANUELLE"
+	_ctext(sz, tutorial_subtitle, _safe_top(sz) + (72.0 if phone_land else clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0)), int(clampf(sz.x * (0.018 if phone_land else (0.021 if compact else 0.024)), 11.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
 	var top := _safe_top(sz) + (96.0 if phone_land else clampf(sz.y * (0.165 if compact else 0.190), 112.0, 166.0))
 	var bottom_limit := (tutorial_close_button_rect(sz).position.y - 14.0) if compact else tutorial_try_button_rect(sz).position.y - (10.0 if phone_land else 22.0)
 	var area_h := maxf(150.0 if (compact or phone_land) else 240.0, bottom_limit - top)
@@ -708,22 +761,39 @@ func _draw_tutorial(sz: Vector2) -> void:
 		var w := minf(380.0, (sz.x - 72.0 - gap * 2.0) / 3.0)
 		var x0 := (sz.x - (w * 3.0 + gap * 2.0)) * 0.5
 		var h := minf(104.0, (area_h - gap) * 0.5)
-		_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1)
-		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
-		_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
-		_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
-		_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2)
+		if touch_controls == "simple":
+			_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer instant", Color(1.0, 0.86, 0.25), 1)
+			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "avance automatique", cyan, 1)
+			_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "BOOST", "bouton en bas", "ou double tap", pink, 1)
+			_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "PAUSE", "bouton toujours visible", "reprends quand tu veux", Color(0.38, 0.80, 1.0), 1)
+			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "OPTIONS", "classique 2 / 3 doigts", "FX confort disponibles", Color(0.70, 0.76, 1.0), 2)
+		else:
+			_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1)
+			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
+			_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
+			_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
+			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2)
 	else:
 		var gap2 := 7.0 if compact else 9.0
 		var w2 := minf(420.0, sz.x - 36.0)
 		var x2 := (sz.x - w2) * 0.5
-		var labels := [
-			["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
-			["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
-			["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
-			["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
-			["PC/MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2],
-		]
+		var labels := []
+		if touch_controls == "simple":
+			labels = [
+				["TAP", "lancer / rejouer", "action instantanee", Color(1.0, 0.86, 0.25), 1],
+				["1 DOIGT", "glisser pour viser", "avance automatique", cyan, 1],
+				["BOOST", "bouton en bas", "ou double tap", pink, 1],
+				["PAUSE", "bouton en bas", "reprendre librement", Color(0.38, 0.80, 1.0), 1],
+				["OPTIONS", "classique + FX confort", "personnalise le jeu", Color(0.70, 0.76, 1.0), 2],
+			]
+		else:
+			labels = [
+				["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
+				["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
+				["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
+				["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
+				["PC/MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2],
+			]
 		if phone_land:
 			labels = labels.slice(0, 4)
 		var h2 := minf(76.0 if not compact else 70.0, (area_h - gap2 * float(labels.size() - 1)) / float(labels.size()))
@@ -811,7 +881,8 @@ func _draw() -> void:
 			_ctext(sz, "TAP COURT = LANCER", sz.y * 0.62, int(clampf(sz.x * 0.030, 16.0, 24.0)), Color(1.0, 0.92, 0.35, 0.92))
 	elif st == "playing" and tutorial_mode:
 		var hint_y := maxf(topY + hs + sz.y * 0.08, sz.y * 0.14)
-		_ctext(sz, "1 DOIGT VISE  /  2 DOIGTS AVANCE  /  3 DOIGTS BOOST", hint_y, int(clampf(sz.x * 0.024, 14.0, 21.0)), Color(0.92, 0.98, 1.0, 0.86))
+		var hint := "GLISSE POUR VISER  ·  AVANCE AUTO  ·  BOOST EN BAS" if touch_controls == "simple" else "1 DOIGT VISE  /  2 DOIGTS AVANCE  /  3 DOIGTS BOOST"
+		_ctext(sz, hint, hint_y, int(clampf(sz.x * 0.024, 14.0, 21.0)), Color(0.92, 0.98, 1.0, 0.86))
 	elif st == "paused":
 		_draw_overlay(sz, "PAUSE", Color(0.4, 0.8, 1.0), Color(0.1, 0.5, 1.0), -1)
 	elif st == "gameover":
@@ -833,7 +904,7 @@ func _draw_vignette(sz: Vector2) -> void:
 	if game.status != "playing":
 		return
 	# intensité : base + hit-stop (franc) + boost (doux). Plafonnée pour ne pas noircir l'écran.
-	var intensity: float = 0.28 + clampf(game.hitStopT * 4.0, 0.0, 0.18) + clampf(_boost_fov_of(game), 0.0, 0.10)
+	var intensity: float = (0.16 if reduced_fx else 0.28) + clampf(game.hitStopT * (1.2 if reduced_fx else 4.0), 0.0, 0.18) + clampf(_boost_fov_of(game), 0.0, 0.04 if reduced_fx else 0.10)
 	intensity = clampf(intensity, 0.0, 0.5)
 	if intensity < 0.02:
 		return

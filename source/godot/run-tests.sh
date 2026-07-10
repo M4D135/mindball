@@ -2,7 +2,7 @@
 # Lance tous les tests headless du cœur Ricochey. Chaque tests/test_*.gd doit print ✅ et quit(0).
 #
 # Usage :
-#   ./run-tests.sh            → lance les 12 tests (golden TS + étendu + robustesse + unitaires)
+#   ./run-tests.sh            → lance tous les test_*.gd (goldens + robustesse + UI/platforme)
 #   ./run-tests.sh --regen    → RECALCULE les goldens (level_ref_ext.json) AVANT de tester
 #                               (à lancer après un changement DÉLIBÉRÉ de la génération de niveaux)
 #   GODOT=/chemin/godot ./run-tests.sh
@@ -25,7 +25,7 @@ if [ "${1:-}" = "--regen" ]; then
 fi
 
 # Import (recompile les .gd) une fois pour toutes avant la boucle de tests.
-"$GODOT" --headless --path . --import >/dev/null 2>&1
+"$GODOT" --headless --path . --import --quit >/dev/null 2>&1
 
 fail=0
 pass=0

@@ -49,13 +49,11 @@ Test d'un fichier : `~/bin/godot --headless --path godot/ --script res://tests/t
       (AudioFx : synthèse procédurale PCM, son par matériau métal/verre/bois/pierre/cristal, 14 SoundType,
       pan/depth/speed) câblé sur `game.events` ✅ · **storage** `platform/storage.gd` (`user://` JSON
       atomique, robuste corruption, branché à progression) câblé (charge au boot, sauve au game-over) ✅.
-      ⏳ RESTE : tactile, orientation/resize, écho/réverbe tunnel (bus DSP).
+      Tactile SIMPLE/CLASSIC, orientation et resize responsive ✅. ⏳ RESTE : écho/réverbe tunnel (bus DSP).
 - [x] **6 — Intégration** : `main.tscn` + `main.gd::_process` (boucle, pas fixe via Game.step) reliant
       Game↔render↔input↔audio↔storage + mode démo (bot). Scène de lancement.
-- [~] **7 — Exports** : **PC Linux** (`build/ricochey.x86_64`, 70 Mo autonome) ✅ + **Web/wasm**
-      (`build-web/`) ✅, via `export_presets.cfg` + templates Godot 4.4.1. ⏳ RESTE : **iOS** (exige
-      Mac/Xcode) ; portage des 16 garde-fous restants en GDScript (8/16 faits : rng/constants/level/
-      game(playthrough+no-coast)/stagecode/progression/storage/audio).
+- [~] **7 — Exports** : **Web/wasm** (`build-web/`) ✅ et presets communs macOS/iOS/Windows/Linux ✅.
+      ⏳ RESTE : validation, signature et packaging commercial de chaque cible native.
       Builds non versionnés (gitignore) — régénérer : `~/bin/godot --headless --path . --export-release "Linux" build/ricochey.x86_64`.
 
 Outil : `tests/shot.gd` = capture PNG headless du rendu (`xvfb-run ~/bin/godot --path . --script
@@ -65,10 +63,13 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-8/8 tests Godot verts. RESTE : iOS (Mac requis), tactile, polish renderer 1:1 (FX/bloom/dancefloor
-avancés), garde-fous 9-16. Lancer : `~/bin/godot --path godot/` ou `godot/build/ricochey.x86_64`.
-Commandes : souris=raquette, clic=avancer, clic droit=vite, Espace=lancer, R=rejouer, P=pause,
-M=mute, D=démo. Le jeu TS reste la référence + produit web livré (ricochey.estrasse.fr).
+23 tests Godot couvrent le cœur, les goldens, les plateformes et le tactile. RESTE : playtests réels,
+polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
+`godot/build/ricochey.x86_64`.
+Commandes desktop : souris=raquette, clic/S=avancer, clic droit/D=boost, Espace=lancer,
+R=rejouer, P=pause. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
+pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais
+le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux.
 
 ## Régénérer la référence (`tests/level_ref.json`)
 Si `web/src/core/level.ts` change, régénérer l'empreinte de référence (sinon le test compare à

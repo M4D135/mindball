@@ -40,7 +40,7 @@
 				<div class="rc-hero__content">
 					<p class="rc-kicker">Arcade néon 80s / mobile / desktop / web</p>
 					<h1 class="rc-title">RICOCHEY</h1>
-					<p class="rc-lead">Une bille chrome, une raquette carrée et un tunnel qui se transforme. Joue les cinq premiers stages de la maquette, issue de la même base que les versions iOS, macOS, Windows et Linux.</p>
+					<p class="rc-lead">Une bille chrome, une raquette carrée et un tunnel qui se transforme. Joue les cinq premiers stages de la maquette et le même défi quotidien que tous les joueurs.</p>
 					<div class="rc-actions" id="play">
 						<button class="rc-btn rc-btn--primary" type="button" data-ricochey-play>Jouer maintenant</button>
 						<a class="rc-btn rc-btn--ghost" href="#downloads">Télécharger</a>
@@ -50,8 +50,8 @@
 			<section class="rc-section" id="modes">
 				<div class="rc-wrap">
 					<p class="rc-kicker">Choisis ton run</p>
-					<h2>Quatre façons de jouer.</h2>
-					<p>Official pour les niveaux faits main, IA 50 pour la campagne générée, Infini pour la session arcade, Mes Levels pour créer et partager.</p>
+					<h2>Quatre campagnes, un défi quotidien.</h2>
+					<p>Official pour les niveaux faits main, IA 50 pour la campagne générée, Infini pour la session arcade, Mes Levels pour créer — plus cinq stages UTC identiques pour tous chaque jour.</p>
 					<div class="rc-grid">
 						<article class="rc-panel">
 							<h3>Official</h3>
@@ -87,11 +87,12 @@
 							<div class="rc-step"><strong>Lisibilité</strong><span>palette daltonienne et HUD agrandi à 124 %</span></div>
 							<div class="rc-step"><strong>Reprise</strong><span>le dernier stage validé survit à la fermeture ou au crash</span></div>
 							<div class="rc-step"><strong>Médailles</strong><span>temps, précision et ricochets, avec meilleur score local</span></div>
+							<div class="rc-step"><strong>Défi du jour</strong><span>cinq stages déterministes, meilleur score et série locale sans énergie</span></div>
 							<div class="rc-step"><strong>Carte</strong><span>13 chapitres reliés, progression et médailles visibles par stage</span></div>
 							<div class="rc-step"><strong>Récupération</strong><span>les stages validés rendent des vies, sans achat ni énergie</span></div>
 							<div class="rc-step"><strong>Feedback</strong><span>son et vibrations se coupent séparément et restent mémorisés</span></div>
 							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
-							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT, M coupe le son</span></div>
+							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT, 5 lance le défi</span></div>
 						</div>
 					</div>
 					<div class="rc-frame" aria-hidden="true"></div>

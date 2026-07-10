@@ -25,6 +25,9 @@ func _initialize() -> void:
 	_check(Checkpoint.normalize(null).is_empty(), "null refuse")
 	_check(Checkpoint.normalize({"run_id": "", "mode": "generated"}).is_empty(), "id vide refuse")
 	_check(Checkpoint.normalize({"run_id": "x", "mode": "triche"}).is_empty(), "mode inconnu refuse")
+	_check(Checkpoint.normalize({"run_id": "daily-x", "mode": "daily"}).is_empty(), "defi sans date refuse")
+	_check(Checkpoint.normalize({"run_id": "daily-x", "mode": "daily", "challenge_id": "2026-02-30", "challenge_ruleset": 1}).is_empty(), "date defi invalide refusee")
+	_check(Checkpoint.normalize({"run_id": "daily-x", "mode": "daily", "challenge_id": "2026-07-10"}).is_empty(), "defi sans ruleset refuse")
 
 	var active := Checkpoint.make_active("run-42", "generated", {
 		"stage": 7,
@@ -82,6 +85,22 @@ func _initialize() -> void:
 	_check(int(bounded.get("continues", -1)) == 0, "continues bornes")
 	_check(int(bounded.get("difficulty", -1)) == 2, "difficulté bornée")
 	_check(is_equal_approx(float(bounded.get("stage_time", 0.0)), 60.0), "infini retombe sur défaut")
+
+	var daily := Checkpoint.make_active("daily-1", "daily", {
+		"challenge_id": "2026-07-10",
+		"challenge_ruleset": 1,
+		"stage": 4,
+		"score": 2200,
+		"difficulty": 1,
+	})
+	_check(not daily.is_empty() and String(daily.get("challenge_id", "")) == "2026-07-10", "checkpoint quotidien date")
+	_check(int(daily.get("challenge_ruleset", 0)) == 1, "checkpoint quotidien ruleset")
+	var daily_terminal := Checkpoint.make_terminal(daily, {
+		"final_score": 3200,
+		"final_stage": 5,
+		"challenge_complete": true,
+	})
+	_check(bool(daily_terminal.get("challenge_complete", false)), "victoire quotidienne terminale conservee")
 
 	Checkpoint.clear(TEST_PATH)
 	_check(not FileAccess.file_exists(TEST_PATH), "clear principal")

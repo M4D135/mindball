@@ -290,6 +290,30 @@ Objectif : supprimer les déverrouillages de préproduction et faire dépendre c
 - Le plugin amont n’ayant pas d’archive Godot 4.7, sa reconstruction et l’unique include de compatibilité sont documentés et contrôlés par hash.
 - Prochaine boucle : créer les produits Apple, signer un build device et effectuer la matrice achat/restore/refund physique.
 
+## Sprint 12 — Défi quotidien et rétention saine
+
+Objectif : offrir un rendez-vous court et comparable sans énergie, récompense forcée ni dépendance serveur, puis préparer la future remontée Game Center.
+
+- [x] Identifiant UTC canonique et seed stable commune à toutes les plateformes.
+- [x] Ruleset versionné et contexte numérique stable pour ne pas mélanger deux générations dans un futur classement.
+- [x] Cinq niveaux uniques choisis dans cinq paliers croissants du pack IA 50.
+- [x] Difficulté NORMAL verrouillée, aucun continue et replay libre pour une comparaison honnête.
+- [x] Bandeau or responsive au titre, sélection tactile et raccourci clavier `5`.
+- [x] Meilleur score, meilleur stage, tentatives, victoire et série de participation stockés localement.
+- [x] Série fondée sur la participation, pas sur la victoire ; aucun achat, énergie ou pénalité d'absence.
+- [x] Écriture atomique avec backup et idempotence par `run_id` après crash.
+- [x] Checkpoint de défi accepté seulement pour la même date UTC ; ancien défi actif purgé sans contaminer le nouveau.
+- [x] Médailles et meilleurs scores de campagne isolés du classement quotidien.
+- [x] Build Web 136 et suite portée à 34 tests headless.
+- [ ] Classement Game Center et validation d'authentification sur appareils Apple.
+
+### Revue en cours du 10 juillet 2026
+
+- Le défi gratuit expose chaque jour un échantillon progressif du pack complet sans ouvrir les campagnes payantes.
+- Une même date produit le même ordre de niveaux sur Web, iOS, macOS, Windows et Linux.
+- Le format local est déjà idempotent ; l’identifiant quotidien et le contexte `jour + ruleset` préparent une future soumission Game Center sans comparer deux versions incompatibles.
+- Prochaine boucle locale : contrat Game Center optionnel avec file d'attente offline ; validation réelle après signature Apple.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -306,7 +330,7 @@ Objectif : supprimer les déverrouillages de préproduction et faire dépendre c
 ### P1 — Rétention saine
 
 - [x] Médailles temps/précision/rebonds et meilleur score local.
-- Défi quotidien déterministe et classements Game Center à terme.
+- [~] Défi quotidien déterministe, best et série locale intégrés ; classement Game Center à raccorder.
 - [x] Carte de campagne en chapitres avec paliers visuels ; récompenses cosmétiques à concevoir.
 - Télémétrie locale opt-in pour abandon, décès et durée de niveau.
 

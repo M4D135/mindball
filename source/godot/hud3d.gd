@@ -11,6 +11,12 @@ var campaign_mode := "official"
 var official_count := 50
 var generated_count := 50
 var personal_count := 0
+var daily_id := ""
+var daily_best_score := 0
+var daily_best_stage := 0
+var daily_attempts := 0
+var daily_streak := 0
+var daily_cleared := false
 var options_open := false
 var difficulty := 1
 var render_quality := 1
@@ -67,7 +73,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 135-store"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 136-daily"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -408,6 +414,19 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 		y0 = maxf(_safe_top(sz) + clampf(sz.y * 0.235, 168.0, 286.0), y0)
 		return Rect2(Vector2(x, y0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
+
+func title_daily_button_rect(sz: Vector2) -> Rect2:
+	var first_mode := title_mode_button_rect("official", sz)
+	var h := clampf(first_mode.size.y * 0.52, 38.0, 48.0)
+	var w := minf(520.0, sz.x - 44.0)
+	if _title_compact(sz):
+		w = minf(first_mode.size.x, _compact_title_cap(sz, 430.0, 1120.0, 44.0))
+	elif _phone_landscape(sz):
+		w = minf(360.0, sz.x - 72.0)
+	elif not _title_grid(sz):
+		w = minf(420.0, first_mode.size.x)
+	var gap := clampf(sz.y * 0.014, 8.0, 13.0)
+	return Rect2(Vector2((sz.x - w) * 0.5, first_mode.position.y - h - gap), Vector2(w, h))
 
 func options_button_rect(sz: Vector2) -> Rect2:
 	if _touch_small_controls(sz):
@@ -786,6 +805,7 @@ func _chapter_mode_label(mode: String) -> String:
 		"generated": "IA 50",
 		"infinite": "INFINI",
 		"personal": "MES LEVELS",
+		"daily": "DEFI",
 	}.get(mode, "IA 50"))
 
 func _medal_rank_color(rank: int) -> Color:
@@ -943,7 +963,38 @@ func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, lock
 		draw_line(Vector2(mark_x - 8.0, mark_y - 7.0), Vector2(mark_x, mark_y), Color(accent.r, accent.g, accent.b, 0.90), 2.0)
 		draw_line(Vector2(mark_x, mark_y), Vector2(mark_x - 8.0, mark_y + 7.0), Color(accent.r, accent.g, accent.b, 0.90), 2.0)
 
+func _draw_daily_button(sz: Vector2) -> void:
+	var r := title_daily_button_rect(sz)
+	var accent := Color(1.0, 0.78, 0.20)
+	var selected := campaign_mode == "daily"
+	draw_rect(r.grow(6.0), Color(accent.r, accent.g, accent.b, 0.10 if selected else 0.045), true)
+	draw_rect(r, Color(0.010, 0.012, 0.026, 0.95), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 1.0 if selected else 0.76), false, 3.0 if selected else 1.5)
+	if selected:
+		draw_rect(r.grow(2.0), Color(1.0, 1.0, 1.0, 0.62), false, 1.5)
+	var date_label := "UTC"
+	var date_parts := daily_id.split("-", false)
+	if date_parts.size() == 3:
+		date_label = "%s.%s UTC" % [String(date_parts[2]), String(date_parts[1])]
+	var title := "DEFI DU JOUR · %s" % date_label
+	if daily_cleared:
+		title += " · TERMINE"
+	var status := "5 STAGES · NORMAL"
+	if daily_attempts > 0:
+		status = "BEST %d · S%d/5 · %d ESSAI%s" % [daily_best_score, maxi(1, daily_best_stage), daily_attempts, "S" if daily_attempts > 1 else ""]
+	if daily_streak > 0:
+		status += " · SERIE %d" % daily_streak
+	var title_h := int(clampf(r.size.y * 0.36, 14.0, 19.0))
+	var sub_h := int(clampf(r.size.y * 0.24, 10.0, 13.0))
+	draw_string(_fontB, r.position + Vector2(13.0, r.size.y * 0.43), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 42.0, title_h, Color(1.0, 0.98, 0.90))
+	draw_string(_font, r.position + Vector2(13.0, r.size.y * 0.79), status, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 42.0, sub_h, Color(accent.r, accent.g, accent.b, 0.92))
+	var mark_x := r.end.x - 16.0
+	var mark_y := r.position.y + r.size.y * 0.50
+	draw_line(Vector2(mark_x - 7.0, mark_y - 6.0), Vector2(mark_x, mark_y), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
+	draw_line(Vector2(mark_x, mark_y), Vector2(mark_x - 7.0, mark_y + 6.0), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
+
 func _draw_title_mode_buttons(sz: Vector2) -> void:
+	_draw_daily_button(sz)
 	var official := title_mode_button_rect("official", sz)
 	var generated := title_mode_button_rect("generated", sz)
 	var infinite := title_mode_button_rect("infinite", sz)
@@ -963,6 +1014,8 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "DEBLOQUER"
 	elif campaign_mode == "personal":
 		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
+	elif campaign_mode == "daily":
+		play_label = "DEFI DU JOUR"
 	if resume_available:
 		var resume_label := ("REPRISE S%d" if _title_compact(sz) or _phone_landscape(sz) else "REPRENDRE S%d") % resume_stage
 		_draw_action_button(title_play_button_rect(sz), resume_label, Color(0.20, 1.0, 0.62))

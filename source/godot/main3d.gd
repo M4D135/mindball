@@ -5,7 +5,7 @@
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
 ## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
-## · D = basculer WIDE/PORTRAIT · M = son · C = reprendre · N = nouvelle partie au titre.
+## · D = basculer WIDE/PORTRAIT · M = son · 5 = défi quotidien · C = reprendre · N = nouvelle partie au titre.
 ## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
@@ -25,6 +25,7 @@ const PerformanceMedals := preload("res://core/performance_medals.gd")
 const CampaignMap := preload("res://core/campaign_map.gd")
 const Storage := preload("res://platform/storage.gd")
 const RunCheckpoint := preload("res://platform/run_checkpoint.gd")
+const DailyChallenge := preload("res://platform/daily_challenge.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
@@ -129,7 +130,11 @@ var _prevStatus := ""
 var _officialPack: Dictionary = {}
 var _generatedPack: Dictionary = {}
 var _personalPack: Dictionary = {}
-var _campaignMode := "generated"   # official = tes niveaux; generated = IA 50; infinite = procédural; personal = niveaux joueur
+var _dailyPack: Dictionary = {}
+var _dailyId := ""
+var _dailyState: Dictionary = {}
+var _dailyClockProbeMs := -100000
+var _campaignMode := "generated"   # official, generated, infinite, personal ou daily
 var _editorSlot := "personal"
 var _optionsOpen := false
 var _chapterMapOpen := false
@@ -643,6 +648,9 @@ func _ready() -> void:
 	_generatedPack = OfficialLevels.pack()
 	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
+	_dailyId = DailyChallenge.current_id()
+	_dailyPack = DailyChallenge.build_pack(_generatedPack, _dailyId)
+	_dailyState = DailyChallenge.load_state()
 	_set_campaign_mode("generated")
 	_prepare_run_checkpoint()
 	# Qualite originale par defaut; l'option PC FAIBLE baisse legerement le coût sans casser le look.
@@ -1349,6 +1357,30 @@ func _on_commerce_changed() -> void:
 		return
 	_request_hud_refresh()
 
+func _refresh_daily_if_needed(force := false) -> bool:
+	var now := Time.get_ticks_msec()
+	if not force and now - _dailyClockProbeMs < 60000:
+		return false
+	_dailyClockProbeMs = now
+	var current := DailyChallenge.current_id()
+	if current == _dailyId:
+		return false
+	_dailyId = current
+	_dailyPack = DailyChallenge.build_pack(_generatedPack, _dailyId)
+	_dailyState = DailyChallenge.load_state()
+	if String(_runCheckpoint.get("status", "")) == "active" \
+		and String(_runCheckpoint.get("mode", "")) == "daily" \
+		and (String(_runCheckpoint.get("challenge_id", "")) != _dailyId \
+			or int(_runCheckpoint.get("challenge_ruleset", 0)) != DailyChallenge.RULESET_VERSION):
+		RunCheckpoint.clear()
+		_runCheckpoint = {}
+		_activeRunId = ""
+	if game != null and _campaignMode == "daily" and String(game.status) in ["title", "intro"]:
+		_set_campaign_mode("daily")
+	else:
+		_request_hud_refresh()
+	return true
+
 func _sync_progression_hud() -> void:
 	if _hud == null:
 		return
@@ -1361,7 +1393,15 @@ func _sync_progression_hud() -> void:
 	_hud.profile_best_stage = int(profile.get("bestStage", 0))
 	_hud.profile_shards = int(profile.get("shards", 0))
 	_hud.profile_medals = Progression.total_medal_points(profile)
-	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	var daily_view := DailyChallenge.view_for(_dailyState, _dailyId)
+	_hud.daily_id = _dailyId
+	_hud.daily_best_score = int(daily_view.get("best_score", 0))
+	_hud.daily_best_stage = int(daily_view.get("best_stage", 0))
+	_hud.daily_attempts = int(daily_view.get("attempts", 0))
+	_hud.daily_streak = int(daily_view.get("streak", 0))
+	_hud.daily_cleared = bool(daily_view.get("cleared", false))
+	var map_model := {"count": 0, "current": 0, "total_stages": 0, "chapters": []} \
+		if _campaignMode == "daily" else CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
 	var chapter_count := int(map_model.get("count", 0))
 	if chapter_count > 0:
 		_chapterSelected = clampi(_chapterSelected, 1, chapter_count)
@@ -1369,7 +1409,7 @@ func _sync_progression_hud() -> void:
 		_chapterSelected = 1
 	_hud.profile_chapter = int(map_model.get("current", 0))
 	_hud.profile_chapter_count = chapter_count
-	_hud.profile_best_score = Progression.best_score(profile, _campaignMode)
+	_hud.profile_best_score = int(daily_view.get("best_score", 0)) if _campaignMode == "daily" else Progression.best_score(profile, _campaignMode)
 	_hud.chapter_map_open = _chapterMapOpen
 	_hud.chapter_map_mode = _campaignMode
 	_hud.chapter_map_total_stages = int(map_model.get("total_stages", 0))
@@ -1399,8 +1439,10 @@ func _checkpoint_can_resume(checkpoint: Dictionary) -> bool:
 		return false
 	var mode := String(checkpoint.get("mode", ""))
 	var stage := int(checkpoint.get("stage", 0))
+	var challenge_matches := mode != "daily" or (String(checkpoint.get("challenge_id", "")) == _dailyId \
+		and int(checkpoint.get("challenge_ruleset", 0)) == DailyChallenge.RULESET_VERSION)
 	return mode in RunCheckpoint.MODES and _mode_is_startable(mode) \
-		and stage >= 1 and stage <= _checkpoint_stage_limit(mode)
+		and challenge_matches and stage >= 1 and stage <= _checkpoint_stage_limit(mode)
 
 func _checkpoint_start_z(stage: int) -> float:
 	var index := maxi(0, stage - 1)
@@ -1429,6 +1471,8 @@ func _active_checkpoint_state() -> Dictionary:
 		"baseline_score": _runBaselineScore,
 		"baseline_walls": _runBaselineWalls,
 		"baseline_stage": _runBaselineStage,
+		"challenge_id": _dailyId if _campaignMode == "daily" else "",
+		"challenge_ruleset": DailyChallenge.RULESET_VERSION if _campaignMode == "daily" else 0,
 	}
 
 func _save_active_checkpoint() -> bool:
@@ -1524,10 +1568,12 @@ func _finalize_stage_metrics_if_needed() -> void:
 		_stageMetricHits,
 		_stageMetricDeaths
 	)
-	var gain := Progression.apply_stage_medals(profile, _campaignMode, _stageMetricStage, int(medals["code"]))
-	Progression.note_best_score(profile, _campaignMode, game.score)
-	if not Storage.save_profile(profile):
-		_progressionNotice = "MEDAILLES EN ATTENTE"
+	var gain := {"delta": 0}
+	if _campaignMode != "daily":
+		gain = Progression.apply_stage_medals(profile, _campaignMode, _stageMetricStage, int(medals["code"]))
+		Progression.note_best_score(profile, _campaignMode, game.score)
+		if not Storage.save_profile(profile):
+			_progressionNotice = "MEDAILLES EN ATTENTE"
 	_medalToastTitle = "MEDAILLES STAGE %d%s" % [_stageMetricStage, "  +%d" % int(gain["delta"]) if int(gain["delta"]) > 0 else ""]
 	if _stageRecoveryChapter:
 		_medalToastTitle = "CHAPITRE %d  ·  VIES RESTAUREES" % int(ceili(float(stage_now) / 4.0))
@@ -1561,6 +1607,22 @@ func _credit_terminal_checkpoint(checkpoint: Dictionary) -> bool:
 		_runCheckpoint = {}
 		_activeRunId = ""
 		return true
+	var mode := String(checkpoint.get("mode", "generated"))
+	var daily_result: Dictionary = {}
+	if mode == "daily":
+		daily_result = DailyChallenge.record_result(
+			run_id,
+			String(checkpoint.get("challenge_id", "")),
+			int(checkpoint.get("final_score", 0)),
+			int(checkpoint.get("final_stage", 1)),
+			bool(checkpoint.get("challenge_complete", false)),
+			DailyChallenge.PATH,
+			int(checkpoint.get("challenge_ruleset", 0))
+		)
+		if not bool(daily_result.get("ok", false)):
+			_progressionNotice = "SAUVEGARDE DEFI EN ATTENTE"
+			return false
+		_dailyState = DailyChallenge.load_state()
 	var candidate := profile.duplicate(true)
 	var result := Progression.apply_run(candidate, {
 		"score": int(checkpoint.get("reward_score", 0)),
@@ -1569,13 +1631,16 @@ func _credit_terminal_checkpoint(checkpoint: Dictionary) -> bool:
 		"wallsBroken": int(checkpoint.get("reward_walls", 0)),
 	})
 	candidate["lastRunId"] = run_id
-	candidate["difficulty"] = int(checkpoint.get("difficulty", candidate.get("difficulty", 1)))
-	Progression.note_best_score(candidate, String(checkpoint.get("mode", "generated")), int(checkpoint.get("final_score", 0)))
+	if mode != "daily":
+		candidate["difficulty"] = int(checkpoint.get("difficulty", candidate.get("difficulty", 1)))
+		Progression.note_best_score(candidate, mode, int(checkpoint.get("final_score", 0)))
 	if not Storage.save_profile(candidate):
 		_progressionNotice = "SAUVEGARDE PROFIL EN ATTENTE"
 		return false
 	profile = candidate
 	_progressionNotice = _format_progression_notice(result)
+	if mode == "daily":
+		_progressionNotice += "  DEFI BEST %d  SERIE %d" % [int(daily_result.get("best_score", 0)), int(daily_result.get("streak", 0))]
 	RunCheckpoint.clear()
 	_runCheckpoint = {}
 	_activeRunId = ""
@@ -1595,6 +1660,7 @@ func _finish_active_run() -> void:
 		"reward_score": maxi(0, game.score - _runBaselineScore),
 		"reward_walls": maxi(0, game.wallsBroken - _runBaselineWalls),
 		"reward_stage": maxi(1, final_stage - _runBaselineStage + 1),
+		"challenge_complete": _campaignMode == "daily" and String(game.status) == "win",
 	})
 	if terminal.is_empty() or not RunCheckpoint.save(terminal):
 		_progressionNotice = "SAUVEGARDE PROFIL EN ATTENTE"
@@ -1687,6 +1753,8 @@ func _pack_for_mode(mode: String) -> Dictionary:
 			return _officialPack
 		"personal":
 			return _personalPack
+		"daily":
+			return _dailyPack
 	return _generatedPack
 
 func _campaign_stage_count(mode: String) -> int:
@@ -1699,7 +1767,13 @@ func _campaign_stage_count(mode: String) -> int:
 	return maxi(0, count)
 
 func _set_campaign_mode(mode: String) -> void:
-	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal"] else "generated"
+	var previous_mode := _campaignMode
+	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal", "daily"] else "generated"
+	if game != null:
+		if _campaignMode == "daily":
+			game.difficulty = DailyChallenge.DIFFICULTY
+		elif previous_mode == "daily":
+			game.difficulty = int(profile.get("difficulty", 1))
 	_optionsOpen = false
 	_tutorialOpen = false
 	_chapterMapOpen = false
@@ -1714,6 +1788,9 @@ func _set_campaign_mode(mode: String) -> void:
 	elif _campaignMode == "infinite":
 		game.clear_editor_pack()
 		game.endless = true
+	elif _campaignMode == "daily":
+		game.set_editor_pack(_dailyPack)
+		game.endless = false
 	else:
 		var gpack: Dictionary = _generatedPack
 		if commerce != null and commerce.uses_demo_pack(_campaignMode):
@@ -1723,12 +1800,17 @@ func _set_campaign_mode(mode: String) -> void:
 		game.endless = false
 	game.campaignRecovery = _campaignMode != "infinite"
 	game.editor_rebuild()
-	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
-	_chapterSelected = maxi(1, int(map_model.get("current", 1)))
+	if _campaignMode == "daily":
+		_chapterSelected = 1
+	else:
+		var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+		_chapterSelected = maxi(1, int(map_model.get("current", 1)))
 	_titleSinceMs = Time.get_ticks_msec()
 	_request_hud_refresh()
 
 func _open_chapter_map() -> void:
+	if _campaignMode == "daily":
+		_set_campaign_mode("generated")
 	_optionsOpen = false
 	_tutorialOpen = false
 	_paywallOpen = false
@@ -1753,6 +1835,12 @@ func _start_campaign_mode(mode: String) -> void:
 	_start_campaign_mode_at(mode, 1)
 
 func _start_campaign_mode_at(mode: String, requested_stage: int) -> void:
+	if mode == "daily":
+		_refresh_daily_if_needed(true)
+		if _pack_level_count(_dailyPack) <= 0:
+			_progressionNotice = "DEFI QUOTIDIEN INDISPONIBLE"
+			_request_hud_refresh()
+			return
 	if _empty_campaign_opens_editor(mode):
 		_open_editor_slot(mode)
 		return
@@ -1779,6 +1867,8 @@ func _start_campaign_mode_at(mode: String, requested_stage: int) -> void:
 		safe_stage = 1
 	var start_z := game.editor_level_base(safe_stage - 1) if game.editorPack != null else float(safe_stage - 1) * C.STAGE_SPAN
 	game.start_game(1, start_z)
+	if mode == "daily":
+		game.continues = 0
 	_begin_active_run(mode, 0, 0, safe_stage)
 	_begin_first_minute_tracking()
 
@@ -1851,6 +1941,8 @@ func _process(dt: float) -> void:
 	_medalToastT = maxf(0.0, _medalToastT - dt)
 	_decorFrameCache.clear()   # cache décor valable UNE frame (reste correct si un thème est édité en live)
 	_refresh_viewport_layout()
+	if String(game.status) in ["title", "intro"]:
+		_refresh_daily_if_needed()
 	_gather_input(dt)
 	# TEST DEPUIS L'ÉDITEUR : dès que le run se termine (fin de partie ou section franchie),
 	# retour AUTO à l'éditeur, contexte restauré à l'identique (caméra/outil/sélection).
@@ -3960,6 +4052,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			_open_chapter_map()
 			get_viewport().set_input_as_handled()
 			return true
+		if _hud_button_rect("daily", sz).has_point(pos):
+			_refresh_daily_if_needed(true)
+			_set_campaign_mode("daily")
+			get_viewport().set_input_as_handled()
+			return true
 		if _hud_button_rect("play", sz).has_point(pos):
 			if not _resume_checkpoint_run():
 				_start_campaign_mode(_campaignMode)
@@ -4030,6 +4127,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 					return _hud.game_layout_button_rect(sz)
 			"official", "generated", "infinite", "personal":
 				return _title_touch_hit_rect(which, _hud.title_mode_button_rect(which, sz), sz)
+			"daily":
+				return _title_touch_hit_rect(which, _hud.title_daily_button_rect(sz), sz)
 			"play":
 				return _title_touch_hit_rect(which, _hud.title_play_button_rect(sz), sz)
 			"new":
@@ -4408,6 +4507,9 @@ func _gather_input(dt: float) -> void:
 			return
 		if _just(KEY_4):
 			_start_campaign_mode("personal")
+			return
+		if _just(KEY_5):
+			_start_campaign_mode("daily")
 			return
 		if _web_site_overlay_active() or _optionsOpen or _tutorialOpen or _paywallOpen:
 			_titleSinceMs = Time.get_ticks_msec()

@@ -26,7 +26,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Le contrat des presets est couvert par `tests/test_export_presets.gd` ; suite complète : 33 tests.
+- Le contrat des presets est couvert par `tests/test_export_presets.gd` ; suite complète : 34 tests.
 
 ## Limites externes à lever
 

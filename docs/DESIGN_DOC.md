@@ -57,6 +57,7 @@ aux coordonnées que le cœur calcule (voir §3).
 - **3 vies** (`START_LIVES=3`). Vies affichées en billes métal (HUD).
 - **Retour de proximité** : un rebond sur un mur JUSTE devant renvoie la bille plus vite (tension).
 - **Scoring** : points au franchissement, combos, frôlements, casse de briques.
+- **Défi quotidien** : cinq niveaux IA tirés de cinq paliers croissants par une seed UTC commune, difficulté NORMAL et aucun continue. Le meilleur score et la série de participation restent locaux en attendant Game Center.
 
 ---
 
@@ -110,7 +111,7 @@ aux coordonnées que le cœur calcule (voir §3).
 
 **Tactile SIMPLE par défaut** : un doigt dirige la raquette, l’avance est automatique, un bouton ou un double tap déclenche le boost et un bouton dédié gère la pause. Le mode CLASSIQUE 2/3 doigts reste disponible dans Options. L’orientation suit l’appareil et le sélecteur manuel est masqué sur téléphone/tablette.
 
-**Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = WIDE/PORTRAIT · `M` = son · `P` = pause · `Espace` = lancer · `R` = rejouer.
+**Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = WIDE/PORTRAIT · `M` = son · `5` = défi quotidien · `P` = pause · `Espace` = lancer · `R` = rejouer.
 
 Le bouton d’orientation desktop reste visuellement discret mais conserve une grande zone cliquable. Les navigateurs n’exposent pas le multitouch du trackpad comme un écran tactile.
 
@@ -143,7 +144,7 @@ Le bouton d’orientation desktop reste visuellement discret mais conserve une g
 
 1. `core/` porte la simulation déterministe commune à toutes les plateformes.
 2. `main3d.gd`, `hud3d.gd` et `render/` implémentent la caméra, le tunnel, les murs, la bille métal, le paddle, le fog et les effets.
-3. `platform/` isole tactile, audio, persistance, accessibilité, performance et façade commerciale.
+3. `platform/` isole tactile, audio, persistance, accessibilité, défi quotidien, performance et façade commerciale.
 4. Le profil FLUIDE réduit géométrie et mémoire sur appareils tactiles inconnus ; QUALITÉ reste disponible manuellement.
 5. Les prochaines briques natives sont la validation StoreKit sur produits réels, Game Center, les signatures de distribution et les essais physiques, pas une réécriture du rendu.
 

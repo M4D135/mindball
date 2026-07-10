@@ -8,9 +8,11 @@
 class_name RunCheckpoint
 extends RefCounted
 
+const DailyChallenge := preload("res://platform/daily_challenge.gd")
+
 const PATH := "user://ricochey_run_checkpoint.json"
-const VERSION := 1
-const MODES := ["official", "generated", "infinite", "personal"]
+const VERSION := 2
+const MODES := ["official", "generated", "infinite", "personal", "daily"]
 const MAX_STAGE := 5000000
 const MAX_SCALAR := 1000000000000
 const MAX_LIVES := 99
@@ -62,12 +64,22 @@ static func normalize(value: Variant) -> Dictionary:
 	var status := String(raw.get("status", "active"))
 	if run_id == "" or not mode in MODES or not status in ["active", "terminal"]:
 		return {}
+	var challenge_id := DailyChallenge.normalize_id(raw.get("challenge_id", ""))
+	var challenge_ruleset := _int_in(raw.get("challenge_ruleset", 0), 0, 1000000, 0)
+	if mode == "daily" and (challenge_id == "" or challenge_ruleset <= 0):
+		return {}
+	if mode != "daily":
+		challenge_id = ""
+		challenge_ruleset = 0
 	var stage := _int_in(raw.get("stage", 1), 1, MAX_STAGE, 1)
 	return {
 		"v": VERSION,
 		"status": status,
 		"run_id": run_id,
 		"mode": mode,
+		"challenge_id": challenge_id,
+		"challenge_ruleset": challenge_ruleset,
+		"challenge_complete": mode == "daily" and raw.get("challenge_complete", false) is bool and bool(raw.get("challenge_complete", false)),
 		"stage": stage,
 		"score": _int_in(raw.get("score", 0), 0, MAX_SCALAR, 0),
 		"lives": _int_in(raw.get("lives", 1), 1, MAX_LIVES, 1),
@@ -101,7 +113,7 @@ static func make_terminal(active: Dictionary, final_state: Dictionary) -> Dictio
 	if raw.is_empty():
 		return {}
 	raw["status"] = "terminal"
-	for key in ["final_score", "final_walls", "final_stage", "reward_score", "reward_walls", "reward_stage"]:
+	for key in ["final_score", "final_walls", "final_stage", "reward_score", "reward_walls", "reward_stage", "challenge_complete"]:
 		if final_state.has(key):
 			raw[key] = final_state[key]
 	return normalize(raw)

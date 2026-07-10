@@ -71,13 +71,37 @@ Objectif : apprendre Ricochey en jouant et rendre le format du tunnel contrôlab
 - 24 tests headless, export release et démarrage de scène inclus dans la Definition of Done.
 - Prochaine boucle : contraste danger/bonus, daltonisme et taille du HUD.
 
+## Sprint 3 — Lisibilité et accessibilité visuelle
+
+Objectif : ne jamais faire dépendre une information de gameplay de la seule distinction rouge/vert.
+
+- [x] Palette STANDARD / DALTONIENNE dans Options.
+- [x] Danger orange en mode assisté : ennemi, aimants, perte de vie et actions critiques.
+- [x] Palette de bonus bleu/orange/jaune/magenta à luminance renforcée.
+- [x] Rune géométrique propre à chacun des douze types de bonus, visible dans les deux palettes.
+- [x] Taille HUD 100 % / 124 % pour stage, temps, score, combo et vies.
+- [x] Réglages persistants et arguments QA `--daltonien`, `--hud-large`.
+- [x] Panneau Options validé en 1280×720 et 390×844.
+- [x] Chronomètre attract suspendu tant que la page Web ou un panneau est ouvert.
+- [x] Export Web build 128 et contrat headless dédié.
+- [ ] Validation humaine avec filtres protanopie/deutéranopie/tritanopie sur appareils réels.
+
+### Revue du 10 juillet 2026
+
+- Le mode assisté reste fidèle au néon, mais donne au danger une signature orange stable.
+- Les bonus ne reposent plus sur leur couleur : plus, carré, doubles traits, croix, flèches et chevrons les différencient.
+- Le HUD 124 % reste dans les safe areas en portrait et en wide.
+- La page peut être lue plus de dix secondes sans lancer une démo cachée derrière elle.
+- 25 tests headless documentés ; capture Metal et QA Web responsive validées.
+- Prochaine boucle : reprise instantanée, sauvegarde de run et crash recovery.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
 
 - [x] Tutoriel jouable en trois séquences courtes avec métriques de réussite locales.
 - Audit humain des dix premiers niveaux et checkpoints sur les runs longs.
-- Contraste danger/bonus, option daltonisme et taille HUD.
+- [x] Contraste danger/bonus, option daltonisme et taille HUD.
 - Reprise instantanée, sauvegarde de progression et crash recovery.
 - Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.
 - Audio mixé, haptique réglable et mode silencieux respecté.

@@ -14,6 +14,8 @@ var difficulty := 1
 var render_quality := 1
 var touch_controls := "simple"
 var reduced_fx := false
+var color_mode := "standard"
+var hud_size := "normal"
 var touch_mode := false
 var touch_boost_active := false
 var full_game_unlocked := false
@@ -39,7 +41,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 127-onboarding"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 128-accessibility"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -120,6 +122,12 @@ func _theme() -> Color:
 		return Color.from_hsv(0.56, 0.86, 1.0)
 	var blok: int = (maxi(1, game.stage()) - 1) / 4
 	return Color.from_hsv(fmod(float(blok) * 0.137 + 0.58, 1.0), 0.62, 0.95)
+
+func _hud_k() -> float:
+	return 1.24 if hud_size == "large" else 1.0
+
+func _danger() -> Color:
+	return Color(1.0, 0.62, 0.10) if color_mode == "assist" else Color(1.0, 0.30, 0.40)
 
 ## Texte centré horizontalement à la position y (baseline), taille h.
 func _ctext(sz: Vector2, text: String, y: float, h: int, col: Color) -> void:
@@ -471,9 +479,21 @@ func effects_choice_rect(which: String, sz: Vector2) -> Rect2:
 	var idx: int = int({"comfort": 0, "neon": 1}.get(which, 1))
 	return Rect2(Vector2(base.position.x + float(idx) * (w + gap), base.position.y - base.size.y - 7.0), Vector2(w, base.size.y))
 
+func accessibility_choice_rect(which: String, sz: Vector2) -> Rect2:
+	var base := effects_choice_rect("comfort", sz)
+	var right := effects_choice_rect("neon", sz).end.x
+	var gap := 5.0 if (_title_compact(sz) or _phone_landscape(sz)) else 6.0
+	var total := right - base.position.x
+	var w := (total - gap * 3.0) / 4.0
+	var idx: int = int({"color_standard": 0, "color_assist": 1, "hud_normal": 2, "hud_large": 3}.get(which, 0))
+	return Rect2(
+		Vector2(base.position.x + float(idx) * (w + gap), base.position.y - base.size.y - 7.0),
+		Vector2(w, base.size.y)
+	)
+
 func restore_button_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
-		var opt := effects_choice_rect("comfort", sz)
+		var opt := accessibility_choice_rect("color_standard", sz)
 		var gap2 := 7.0
 		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
 		var close_w := minf(total * 0.38, 230.0 if not _native_mobile() else 360.0)
@@ -486,8 +506,8 @@ func restore_button_rect(sz: Vector2) -> Rect2:
 	var close_w2 := minf(130.0, total_w * 0.36)
 	var w := total_w - close_w2 - gap
 	var x := maxf(16.0, (sz.x - total_w) * 0.5)
-	var effects := effects_choice_rect("comfort", sz)
-	return Rect2(Vector2(x, effects.position.y - effects.size.y - 7.0), Vector2(w, 42.0))
+	var accessibility := accessibility_choice_rect("color_standard", sz)
+	return Rect2(Vector2(x, accessibility.position.y - accessibility.size.y - 7.0), Vector2(w, 42.0))
 
 func options_close_button_rect(sz: Vector2) -> Rect2:
 	var restore := restore_button_rect(sz)
@@ -507,8 +527,9 @@ func options_panel_rect(sz: Vector2) -> Rect2:
 	var weak_r := quality_choice_rect("weak", sz)
 	var strong_r := quality_choice_rect("strong", sz)
 	var comfort_r := effects_choice_rect("comfort", sz)
+	var accessibility_r := accessibility_choice_rect("color_standard", sz)
 	var panel_left := minf(minf(minf(restore_r.position.x, close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
-	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))) - 12.0
+	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y)))) - 12.0
 	var panel_right := maxf(maxf(maxf(restore_r.position.x + restore_r.size.x, close_r.position.x + close_r.size.x), hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
 	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
 	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
@@ -648,6 +669,19 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(fr, "FX CONFORT" if fx == "comfort" else "FX NEON", Color(1.0, 0.56, 0.84))
 			if reduced_fx == (fx == "comfort"):
 				draw_rect(fr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
+		var accessibility_labels := {
+			"color_standard": "COULEURS",
+			"color_assist": "DALTONIEN",
+			"hud_normal": "HUD 100%",
+			"hud_large": "HUD 124%",
+		}
+		for a11y in ["color_standard", "color_assist", "hud_normal", "hud_large"]:
+			var ar := accessibility_choice_rect(a11y, sz)
+			var a11y_col := Color(1.0, 0.62, 0.12) if a11y == "color_assist" else Color(0.30, 0.88, 1.0)
+			_draw_action_button(ar, accessibility_labels[a11y], a11y_col)
+			var selected := (color_mode == "assist") if a11y.begins_with("color_") else (hud_size == ("large" if a11y == "hud_large" else "normal"))
+			if selected:
+				draw_rect(ar.grow(2.0), Color(1.0, 1.0, 1.0, 0.82), false, 2.0)
 		var labels := {"easy": "COOL", "normal": "NORMAL", "hard": "DUR"}
 		for k in ["easy", "normal", "hard"]:
 			var rr := option_choice_rect(k, sz)
@@ -675,7 +709,7 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 	else:
 		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
-		_draw_action_button(quit_button_rect(sz), "QUIT", Color(1.0, 0.32, 0.24))
+		_draw_action_button(quit_button_rect(sz), "QUIT", _danger())
 	if touch_mode and String(game.status) in ["playing", "paused"]:
 		_draw_action_button(pause_button_rect(sz), "REPRENDRE" if String(game.status) == "paused" else "PAUSE", Color(0.38, 0.80, 1.0))
 		if String(game.status) == "playing" and touch_controls == "simple":
@@ -695,7 +729,7 @@ func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
 	var area_w := sz.x * (0.38 if sz.x >= 720.0 else 0.47)
 	var area_h := sz.y * (0.105 if sz.y >= 700.0 else 0.125)
 	var lr := minf(sz.y * 0.0145, minf(area_w / (float(cols) * 2.65 + 0.4), area_h / (float(rows) * 2.55 + 0.4)))
-	lr = maxf(4.0, lr)
+	lr = maxf(4.0, lr) * (1.12 if hud_size == "large" else 1.0)
 	var gap := lr * 2.55
 	var start_y := topY + float(hs) + sz.y * 0.022 + lr
 	for i in range(total):
@@ -706,7 +740,7 @@ func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
 func game_layout_button_rect(sz: Vector2) -> Rect2:
 	var safe := DisplayServer.get_display_safe_area()
 	var top_y: float = maxf(float(safe.position.y), sz.y * 0.012) + sz.y * 0.006
-	var hs := int(sz.y * 0.036)
+	var hs := int(sz.y * 0.036 * _hud_k())
 	var h := clampf(sz.y * 0.045, 34.0, 46.0)
 	var w := clampf(sz.x * 0.19, 132.0, 210.0)
 	var y := maxf(_safe_top(sz), top_y + float(hs) * 0.08)
@@ -889,7 +923,7 @@ func _draw_tutorial_coach(sz: Vector2) -> void:
 func _draw_tutorial_outcome(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.018, 0.86), true)
 	var success := tutorial_complete and not tutorial_failed
-	var accent := Color(0.18, 1.0, 0.55) if success else Color(1.0, 0.30, 0.42)
+	var accent := Color(0.18, 1.0, 0.55) if success else _danger()
 	var title := "PRÊT !" if success else "ON RÉESSAIE"
 	var title_y := _safe_top(sz) + clampf(sz.y * 0.24, 92.0, 210.0)
 	_neon(sz, title, title_y, int(clampf(sz.x * 0.105, 40.0, 92.0)), Color(0.98, 1.0, 1.0), accent)
@@ -931,7 +965,7 @@ func _draw() -> void:
 	var mx := sz.x * 0.05
 	var silver := Color(0.85, 0.87, 0.95)   # HUD en argent (fidélité Amiga)
 	# STAGE (haut-gauche)
-	var hs := int(sz.y * 0.036)
+	var hs := int(sz.y * 0.036 * _hud_k())
 	draw_string(_font, Vector2(mx, topY + hs), "STAGE %d" % game.stage(), HORIZONTAL_ALIGNMENT_LEFT, -1, hs, silver)
 	var orient_r := _draw_orientation_chip(sz, topY, hs)
 	if demo:
@@ -940,11 +974,11 @@ func _draw() -> void:
 		_ctext(sz, "DÉMO", demo_y, int(clampf(sz.y * 0.024, 14.0, 24.0)), Color(1, 1, 0.3))
 	# TEMPS (haut-droite)
 	var tm := "%03d" % int(maxf(0.0, game.stageTime))
-	var tmh := sz.y * 0.035
+	var tmh := sz.y * 0.035 * _hud_k()
 	_draw_led(sz.x - mx - _led_w(tm.length(), tmh), topY + sz.y * 0.003, tm, tmh, Color(1.0, 0.55, 0.12))
 	# SCORE LED (bas-centre) — cascade + pop à chaque gain (scale + flash blanc bref).
 	var sc := str(_scoreShown)
-	var sch := sz.y * 0.050
+	var sch := sz.y * 0.050 * _hud_k()
 	var popK: float = 1.0 + 0.14 * clampf(_scorePopT / 0.22, 0.0, 1.0)   # 1.0 idle → 1.14 au pop
 	var scCol := Color(1.0, 0.16, 0.10).lerp(Color(1.0, 0.9, 0.8), clampf(_scorePopT / 0.22, 0.0, 1.0) * 0.6)
 	var safeBottom := float(safe.position.y + safe.size.y)
@@ -957,7 +991,7 @@ func _draw() -> void:
 	# COMBO (sous le temps, droite) : « ×N » + barre de timer (comboTimer/3s) qui se vide. Visible si combo>1.
 	if game.combo > 1:
 		var clab := "×%d" % game.combo
-		var csize := int(sz.y * 0.028)
+		var csize := int(sz.y * 0.028 * _hud_k())
 		var cy := topY + tmh + sz.y * 0.030
 		draw_string(_fontB, Vector2(sz.x - mx - _str_w(clab, csize), cy), clab, HORIZONTAL_ALIGNMENT_LEFT, -1, csize, Color(1.0, 0.7, 0.2))
 		# barre du timer de combo (se vide sur 3 s) sous le ×N — vire OR → ROUGE sur les 1,5 dernières s (urgence)
@@ -984,7 +1018,8 @@ func _draw() -> void:
 	elif st == "paused":
 		_draw_overlay(sz, "PAUSE", Color(0.4, 0.8, 1.0), Color(0.1, 0.5, 1.0), -1)
 	elif st == "gameover":
-		_draw_overlay(sz, "GAME OVER", Color(1.0, 0.3, 0.4), Color(1.0, 0.05, 0.2), game.stage())
+		var danger := _danger()
+		_draw_overlay(sz, "GAME OVER", danger, Color(danger.r, danger.g * 0.72, danger.b * 0.72), game.stage())
 	elif st == "win":
 		_draw_overlay(sz, "ULTIMATE LIGHT", Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.05), game.stage())
 	_draw_vignette(sz)

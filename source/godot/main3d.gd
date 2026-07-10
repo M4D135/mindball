@@ -18,6 +18,7 @@ const DemoBot := preload("res://core/demo_bot.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
+const Accessibility := preload("res://platform/accessibility.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
@@ -117,6 +118,8 @@ var _optionsOpen := false
 var _renderQuality := RENDER_QUALITY_STRONG
 var _renderQualityManual := false
 var _reducedFx := false
+var _colorMode := Accessibility.COLOR_STANDARD
+var _hudSize := Accessibility.HUD_NORMAL
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -149,6 +152,8 @@ var _layoutMode := "portrait"
 var _layoutOverride := ""
 var _lastTouchMs := -100000
 var _lastTouchPos := Vector2.INF
+var _webSiteProbeMs := -100000
+var _webSiteOverlayActive := false
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
@@ -165,7 +170,7 @@ var _trail: Array = []   # historique des positions ABSOLUES de la bille (trail)
 var _particles: Array = []   # particules cosmétiques {p:Vector3 abs, v:Vector3, life:float, col:Color}
 var _shocks: Array = []      # anneaux de choc {x,y,z,t0,col} émis aux rebonds/casses
 var _flashT := 0.0           # flash d'impact (gros chocs)
-var _loseFlashT := 0.0       # flash ROUGE plein cadre à la perte de vie (distinct du flash blanc)
+var _loseFlashT := 0.0       # flash DANGER plein cadre à la perte de vie (rouge ou orange assisté)
 var _lastShockT := -1.0      # throttle des anneaux de choc (anti-accumulation)
 var _shakeT := 0.0           # screen-shake restant
 var _camZ := 0.0             # distance caméra (recalculée pour le FOV élargi, garde le plein écran)
@@ -232,6 +237,8 @@ func _load_local_settings() -> void:
 			_renderQualityManual = bool(d.get("render_quality_manual", true))
 			_touchControls = MobileControls.normalize_mode(d.get("touch_controls", MobileControls.MODE_SIMPLE))
 			_reducedFx = bool(d.get("reduced_fx", false))
+		_colorMode = Accessibility.normalize_color_mode(d.get("color_mode", Accessibility.COLOR_STANDARD))
+		_hudSize = Accessibility.normalize_hud_size(d.get("hud_size", Accessibility.HUD_NORMAL))
 		var saved_layout := String(d.get("layout_override", ""))
 		_layoutOverride = saved_layout if saved_layout in ["portrait", "wide"] else ""
 
@@ -244,6 +251,8 @@ func _save_local_settings() -> void:
 		"render_quality_manual": _renderQualityManual,
 		"touch_controls": _touchControls,
 		"reduced_fx": _reducedFx,
+		"color_mode": _colorMode,
+		"hud_size": _hudSize,
 		"layout_override": _layoutOverride,
 	}))
 	f.close()
@@ -273,6 +282,19 @@ func _set_reduced_fx(enabled: bool, persist := true) -> void:
 		_shocks.clear()
 	_decorFrameCache.clear()
 	_apply_render_quality()
+	if persist:
+		_save_local_settings()
+	_request_hud_refresh()
+
+func _set_color_mode(mode: String, persist := true) -> void:
+	_colorMode = Accessibility.normalize_color_mode(mode)
+	_decorFrameCache.clear()
+	if persist:
+		_save_local_settings()
+	_request_hud_refresh()
+
+func _set_hud_size(size: String, persist := true) -> void:
+	_hudSize = Accessibility.normalize_hud_size(size)
 	if persist:
 		_save_local_settings()
 	_request_hud_refresh()
@@ -411,6 +433,14 @@ func _apply_quality_args() -> void:
 	elif "--quality-strong" in _uargs or "--pc-costaud" in _uargs:
 		_renderQuality = RENDER_QUALITY_STRONG
 		_renderQualityManual = true
+	if "--color-assist" in _uargs or "--daltonien" in _uargs:
+		_colorMode = Accessibility.COLOR_ASSIST
+	elif "--color-standard" in _uargs:
+		_colorMode = Accessibility.COLOR_STANDARD
+	if "--hud-large" in _uargs:
+		_hudSize = Accessibility.HUD_LARGE
+	elif "--hud-normal" in _uargs:
+		_hudSize = Accessibility.HUD_NORMAL
 
 func _os_string(method: String) -> String:
 	if OS.has_method(method):
@@ -540,6 +570,15 @@ func _web_tutorial_requested() -> bool:
 		return false
 	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('tutorial') === '1'", true)
 	return bool(requested)
+
+func _web_site_overlay_active() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var now := Time.get_ticks_msec()
+	if now - _webSiteProbeMs >= 250:
+		_webSiteProbeMs = now
+		_webSiteOverlayActive = bool(JavaScriptBridge.eval("document.getElementById('ricochey-site') !== null", true))
+	return _webSiteOverlayActive
 
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
@@ -1141,6 +1180,8 @@ func _request_hud_refresh() -> void:
 	_hud.render_quality = _renderQuality
 	_hud.touch_controls = _touchControls
 	_hud.reduced_fx = _reducedFx
+	_hud.color_mode = _colorMode
+	_hud.hud_size = _hudSize
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
@@ -1430,6 +1471,8 @@ func _process(dt: float) -> void:
 	_hud.render_quality = _renderQuality
 	_hud.touch_controls = _touchControls
 	_hud.reduced_fx = _reducedFx
+	_hud.color_mode = _colorMode
+	_hud.hud_size = _hudSize
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
@@ -1867,7 +1910,8 @@ func _build_world() -> void:
 	if game.enemyActive:
 		var ezr: float = game.enemyZ - pZ
 		if ezr > 0.0 and ezr < DRAW:
-			_frame(game.enemy.x, game.enemy.y, game.enemy.eff_hw(), game.enemy.eff_hh(), ezr, Color(3.2, 0.6, 0.4, 0.95))   # ennemi NÉON rouge
+			var danger := Accessibility.danger_color(_colorMode)
+			_frame(game.enemy.x, game.enemy.y, game.enemy.eff_hw(), game.enemy.eff_hh(), ezr, Color(danger.r * 3.2, danger.g * 3.2, danger.b * 3.2, 0.95))
 
 	# ACCÉLÉRATION : traînées lumineuses qui FILENT sur les côtés/sol vers la caméra (centre
 	# DÉGAGÉ, on voit le couloir) → vraie sensation de vitesse 3D. + coup de FOV (cf _process).
@@ -2000,10 +2044,11 @@ func _build_world() -> void:
 	if _flashT > 0.0:
 		var fk: float = clampf(_flashT / 0.16, 0.0, 1.0)
 		_fxq(_p3(-hw, -hh, 2.5), _p3(hw, -hh, 2.5), _p3(hw, hh, 2.5), _p3(-hw, hh, 2.5), Color(0.45, 0.55, 0.8, 0.28 * fk))
-	# FLASH ROUGE de perte de vie : plein cadre saturé rouge (distinct du flash blanc d'impact)
+	# FLASH DANGER de perte de vie : rouge standard, orange en palette assistée.
 	if _loseFlashT > 0.0:
 		var lk: float = clampf(_loseFlashT / 0.30, 0.0, 1.0)
-		_fxq(_p3(-hw, -hh, 2.5), _p3(hw, -hh, 2.5), _p3(hw, hh, 2.5), _p3(-hw, hh, 2.5), Color(2.4, 0.15, 0.2, 0.45 * lk))
+		var danger_flash := Accessibility.danger_color(_colorMode)
+		_fxq(_p3(-hw, -hh, 2.5), _p3(hw, -hh, 2.5), _p3(hw, hh, 2.5), _p3(-hw, hh, 2.5), Color(danger_flash.r * 2.4, danger_flash.g * 2.4, danger_flash.b * 2.4, 0.45 * lk))
 
 	# TRAIL coloré de la bille (segments HDR qui s'estompent)
 	if _trail.size() >= 2:
@@ -2749,8 +2794,50 @@ func _powerup3d(pw: Dictionary, zr: float) -> void:
 		_seg_thick(eq[i], eq[(i + 1) % 4], glow, th * 2.1)
 		_seg_thick(eq[i], top, glow, th * 2.1)
 		_seg_thick(eq[i], bot, glow, th * 2.1)
+	_powerup_rune(String(pw.get("kind", "")), x, y, zr - 10.0, fd)
 
-## AIMANT = FER À CHEVAL rouge cartoon EN VOLUME (demande David : « pas une feuille ») : U extrudé
+func _powerup_rune(kind: String, x: float, y: float, zr: float, fade: float) -> void:
+	var s := 22.0
+	var ink := Color(2.8, 2.8, 2.8, 0.42 + 0.58 * fade)
+	var p := func(dx: float, dy: float) -> Vector3:
+		return _p3(x + dx, y + dy, zr)
+	var line := func(ax: float, ay: float, bx: float, by: float) -> void:
+		_seg_thick(p.call(ax, ay), p.call(bx, by), ink, 0.018)
+	match kind:
+		"life":
+			line.call(-s, 0.0, s, 0.0); line.call(0.0, -s, 0.0, s)
+		"bigger":
+			_loop([p.call(-s, -s), p.call(s, -s), p.call(s, s), p.call(-s, s)], ink)
+		"smaller":
+			var q := s * 0.55
+			_loop([p.call(-q, -q), p.call(q, -q), p.call(q, q), p.call(-q, q)], ink)
+		"twin":
+			line.call(-s * 0.45, -s, -s * 0.45, s); line.call(s * 0.45, -s, s * 0.45, s)
+		"glue":
+			line.call(-s, -s, s, s); line.call(s, -s, -s, s)
+		"slow":
+			line.call(-s, -s * 0.45, s, -s * 0.45); line.call(-s, s * 0.45, s, s * 0.45)
+		"multi":
+			line.call(-s, 0.0, s, 0.0); line.call(0.0, -s, 0.0, s)
+			line.call(-s * 0.72, -s * 0.72, s * 0.72, s * 0.72); line.call(s * 0.72, -s * 0.72, -s * 0.72, s * 0.72)
+		"pierce":
+			line.call(0.0, s, 0.0, -s); line.call(0.0, -s, -s * 0.7, -s * 0.25); line.call(0.0, -s, s * 0.7, -s * 0.25)
+		"shield":
+			_loop([p.call(0.0, -s), p.call(s, -s * 0.2), p.call(0.0, s), p.call(-s, -s * 0.2)], ink)
+		"x2":
+			line.call(-s, -s, 0.0, s); line.call(0.0, -s, -s, s)
+			line.call(s * 0.25, -s, s, -s); line.call(s, -s, s * 0.25, s); line.call(s * 0.25, s, s, s)
+		"fast":
+			line.call(-s, -s, 0.0, 0.0); line.call(0.0, 0.0, -s, s)
+			line.call(0.0, -s, s, 0.0); line.call(s, 0.0, 0.0, s)
+		"fog":
+			line.call(-s, -s * 0.65, s * 0.45, -s * 0.65)
+			line.call(-s * 0.45, 0.0, s, 0.0)
+			line.call(-s, s * 0.65, s * 0.45, s * 0.65)
+		_:
+			line.call(-s, 0.0, s, 0.0)
+
+## AIMANT = FER À CHEVAL danger cartoon EN VOLUME (rouge standard, orange assisté) : U extrudé
 ## sur son axe local Y (épaisseur `thick` réglable), taille `size`, position LIBRE (x,y,z) et rotation
 ## 3 axes — même base Level.rot_basis que le reste. Posé au sol sans rotation ; défauts dérivés de
 ## `side` pour les aimants muraux existants et procéduraux. Embouts BLANCS côté joueur, pulse doux.
@@ -2782,7 +2869,8 @@ func _magnet3d(m: Dictionary, zr: float) -> void:
 		var wp: Vector3 = B * Vector3(lx, ly, lz)
 		return _p3(mx + wp.x, my + wp.y, zr + wp.z)
 	var sh := 0.42 + 0.58 * fd
-	var RED := Color(0.93 * sh, 0.10 * sh, 0.10 * sh, nk)
+	var danger := Accessibility.danger_color(_colorMode)
+	var RED := Color(danger.r * sh, danger.g * sh, danger.b * sh, nk)
 	var REDb := Color(RED.r * 0.55, RED.g * 0.55, RED.b * 0.55, nk)
 	var REDo := Color(RED.r * 0.82, RED.g * 0.82, RED.b * 0.82, nk)
 	var REDi := Color(RED.r * 0.62, RED.g * 0.62, RED.b * 0.62, nk)
@@ -2821,19 +2909,7 @@ func _magnet3d(m: Dictionary, zr: float) -> void:
 		_seg_thick(P.call(sx, 0.0, zc - arm - tip - 8.0), P.call(sx, 0.0, zc - arm - tip - 24.0 - 10.0 * sizeK), spark, 0.02)
 
 func _powerup_color(kind) -> Color:
-	match kind:
-		"life": return Color(0.3, 1.0, 0.4)
-		"bigger": return Color(0.4, 0.9, 1.0)
-		"twin": return Color(1.0, 0.72, 0.35)   # ORANGE distinct (avant : même bleu que bigger, illisible)
-		"glue": return Color(0.9, 0.8, 0.3)
-		"slow": return Color(0.5, 0.7, 1.0)
-		"multi": return Color(0.6, 1.0, 0.7)
-		"pierce": return Color(1.0, 0.6, 1.0)
-		"shield": return Color(0.7, 0.9, 1.0)
-		"x2": return Color(1.0, 0.9, 0.3)
-		"fast": return Color(1.0, 0.4, 0.3)
-		"fog": return Color(0.6, 0.5, 0.6)
-	return Color(0.5, 1.0, 0.6)
+	return Accessibility.powerup_color(kind, _colorMode)
 
 ## Options ACTIVES sur la raquette (une seule bordure les résume toutes par sa couleur/animation).
 func _paddle_active_powers() -> Array:
@@ -3034,10 +3110,10 @@ func _react_event(ev: Dictionary) -> void:
 				if not game.balls.is_empty():
 					var _lb = game.balls[0]
 					_editor.ghost_losses.append(Vector3(_lb.x, _lb.y, _lb.z))   # croix rouge sur le fantôme
-			_spawn_burst(game.paddle.x, game.paddle.y, game.playerZ, Color(1.0, 0.15, 0.2), 16)
+			_spawn_burst(game.paddle.x, game.paddle.y, game.playerZ, Accessibility.danger_color(_colorMode), 16)
 			_shakeT = maxf(_shakeT, 0.55)
 			_padHitT = game.time - 0.12   # squash/stretch entamé à mi-course = tremblement distinct d'un catch
-			_loseFlashT = 0.30   # flash ROUGE dédié (distinct du flash blanc d'impact)
+			_loseFlashT = 0.30   # flash DANGER dédié (distinct du flash blanc d'impact)
 		"wallX", "wallY":
 			var wc := _theme()
 			_spawn_burst(ex, ey, ez, Color(wc.r, wc.g, wc.b), 4)
@@ -3249,6 +3325,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 	else:
 		return false
 	var sz := get_viewport().get_visible_rect().size
+	if game != null and String(game.status) in ["title", "intro"]:
+		_titleSinceMs = Time.get_ticks_msec()
 	if _paywallOpen:
 		if _hud_button_rect("pay_buy", sz).has_point(pos):
 			_buy_paywall_product()
@@ -3319,6 +3397,16 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			for fx in ["fx_comfort", "fx_neon"]:
 				if _hud_button_rect(fx, sz).has_point(pos):
 					_set_reduced_fx(fx == "fx_comfort")
+					get_viewport().set_input_as_handled()
+					return true
+			for color_choice in ["color_standard", "color_assist"]:
+				if _hud_button_rect(color_choice, sz).has_point(pos):
+					_set_color_mode(Accessibility.COLOR_ASSIST if color_choice == "color_assist" else Accessibility.COLOR_STANDARD)
+					get_viewport().set_input_as_handled()
+					return true
+			for hud_choice in ["hud_normal", "hud_large"]:
+				if _hud_button_rect(hud_choice, sz).has_point(pos):
+					_set_hud_size(Accessibility.HUD_LARGE if hud_choice == "hud_large" else Accessibility.HUD_NORMAL)
 					get_viewport().set_input_as_handled()
 					return true
 			for opt in ["easy", "normal", "hard"]:
@@ -3454,6 +3542,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.effects_choice_rect("comfort", sz)
 			"fx_neon":
 				return _hud.effects_choice_rect("neon", sz)
+			"color_standard", "color_assist", "hud_normal", "hud_large":
+				return _hud.accessibility_choice_rect(which, sz)
 			"pause":
 				return _hud.pause_button_rect(sz)
 			"boost":
@@ -3744,7 +3834,9 @@ func _gather_input(dt: float) -> void:
 		if _just(KEY_4):
 			_start_campaign_mode("personal")
 			return
-		if _titleSinceMs < 0:
+		if _web_site_overlay_active() or _optionsOpen or _tutorialOpen or _paywallOpen:
+			_titleSinceMs = Time.get_ticks_msec()
+		elif _titleSinceMs < 0:
 			_titleSinceMs = Time.get_ticks_msec()
 		elif Time.get_ticks_msec() - _titleSinceMs >= 10000:
 			_titleSinceMs = -1

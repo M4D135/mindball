@@ -79,12 +79,13 @@
 						<h2>Un doigt suffit.</h2>
 						<p>Le mode Simple fait avancer automatiquement la bille. Tu gardes toute la précision de la raquette sans tenir deux ou trois doigts sur l’écran.</p>
 						<div class="rc-steps">
+							<div class="rc-step"><strong>3 défis</strong><span>lancer, viser puis booster dans un tutoriel jouable</span></div>
 							<div class="rc-step"><strong>Glisser</strong><span>diriger la raquette avec un doigt</span></div>
 							<div class="rc-step"><strong>Boost</strong><span>bouton tactile ou double tap</span></div>
 							<div class="rc-step"><strong>Pause</strong><span>arrêter et reprendre immédiatement</span></div>
 							<div class="rc-step"><strong>Confort</strong><span>réduire flashs, stroboscope et secousses</span></div>
 							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
-							<div class="rc-step"><strong>PC / Mac</strong><span>S avance, D boost, souris ou flèches pour viser</span></div>
+							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT</span></div>
 						</div>
 					</div>
 					<div class="rc-frame" aria-hidden="true"></div>

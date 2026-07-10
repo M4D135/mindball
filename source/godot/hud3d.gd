@@ -25,7 +25,13 @@ var paywall_message := ""
 var store_message := ""
 var tutorial_open := false
 var tutorial_mode := false
+var tutorial_step := 0
+var tutorial_complete := false
+var tutorial_failed := false
+var tutorial_elapsed_ms := 0
+var onboarding_summary := ""
 var game_layout_mode := "portrait"
+var layout_toggle_visible := false
 var orientation_pref := "neutral"
 var orientation_hint := ""
 var _font: Font
@@ -33,7 +39,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 125-mobile-first"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 127-onboarding"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -370,6 +376,12 @@ func title_options_button_rect(sz: Vector2) -> Rect2:
 func title_tutorial_button_rect(sz: Vector2) -> Rect2:
 	return _title_secondary_button_rect(0, sz)
 
+func title_layout_button_rect(sz: Vector2) -> Rect2:
+	var h := clampf(sz.y * 0.062, 44.0, 54.0)
+	var w := clampf(sz.x * 0.185, 172.0, 236.0)
+	var margin := clampf(sz.x * 0.018, 16.0, 28.0)
+	return Rect2(Vector2(sz.x - w - margin, _safe_top(sz)), Vector2(w, h))
+
 func title_play_button_rect(sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
 		var w0 := minf(280.0, sz.x - 120.0)
@@ -523,6 +535,23 @@ func tutorial_close_button_rect(sz: Vector2) -> Rect2:
 		return Rect2(Vector2(x, try_r.position.y - h - (10.0 if _title_compact(sz) else 12.0)), Vector2(w, h))
 	return Rect2(Vector2(x, try_r.position.y), Vector2(w, h))
 
+func tutorial_primary_button_rect(sz: Vector2) -> Rect2:
+	var h := MOBILE_ACTION_H if _touch_small_controls(sz) else 52.0
+	var w := minf(300.0, sz.x - 48.0)
+	var y := _safe_bottom(sz) - h - 14.0
+	if sz.x < 560.0:
+		return Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	var gap := 14.0
+	var pair_w := minf(w, (sz.x - 64.0 - gap) * 0.5)
+	var x := (sz.x - pair_w * 2.0 - gap) * 0.5
+	return Rect2(Vector2(x, y), Vector2(pair_w, h))
+
+func tutorial_secondary_button_rect(sz: Vector2) -> Rect2:
+	var primary := tutorial_primary_button_rect(sz)
+	if sz.x < 560.0:
+		return Rect2(Vector2(primary.position.x, primary.position.y - primary.size.y - 10.0), primary.size)
+	return Rect2(Vector2(primary.position.x + primary.size.x + 14.0, primary.position.y), primary.size)
+
 func paywall_buy_rect(sz: Vector2) -> Rect2:
 	var w := minf(420.0, sz.x - 72.0)
 	var x := maxf(24.0, (sz.x - w) * 0.5)
@@ -632,11 +661,17 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 func _draw_hud_buttons(sz: Vector2) -> void:
 	if editor_active:
 		return
+	if tutorial_mode and (tutorial_complete or tutorial_failed):
+		return
 	var editor_label := ("ATELIER" if String(game.status) in ["title", "intro"] else "EDITEUR") if editor_unlocked else "ATELIER +"
 	if String(game.status) in ["title", "intro"]:
 		_draw_action_button(title_tutorial_button_rect(sz), "TUTO", Color(0.98, 0.92, 0.35))
 		_draw_action_button(title_editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 		_draw_action_button(title_options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
+		if layout_toggle_visible:
+			var target := "PORTRAIT" if game_layout_mode == "wide" else "WIDE"
+			var accent := Color(1.0, 0.48, 0.92) if target == "PORTRAIT" else Color(0.15, 0.96, 1.0)
+			_draw_action_button(title_layout_button_rect(sz), "D > " + target, accent)
 	else:
 		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
@@ -668,31 +703,39 @@ func _draw_lives(sz: Vector2, mx: float, topY: float, hs: int) -> void:
 		var col := i - row * cols
 		_orb(Vector2(mx + lr + float(col) * gap, start_y + float(row) * gap), lr, Color(0.80, 0.82, 0.90))
 
-func _draw_orientation_chip(sz: Vector2, topY: float, hs: int) -> Rect2:
+func game_layout_button_rect(sz: Vector2) -> Rect2:
+	var safe := DisplayServer.get_display_safe_area()
+	var top_y: float = maxf(float(safe.position.y), sz.y * 0.012) + sz.y * 0.006
+	var hs := int(sz.y * 0.036)
+	var h := clampf(sz.y * 0.045, 34.0, 46.0)
+	var w := clampf(sz.x * 0.19, 132.0, 210.0)
+	var y := maxf(_safe_top(sz), top_y + float(hs) * 0.08)
+	return Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+
+func _draw_orientation_chip(sz: Vector2, _topY: float, _hs: int) -> Rect2:
 	if game == null or not (String(game.status) in ["ready", "playing", "paused"]):
+		return Rect2()
+	if not layout_toggle_visible:
 		return Rect2()
 	var mode := String(game_layout_mode)
 	var pref := String(orientation_pref)
 	var meaningful := pref == "portrait" or pref == "wide"
-	var label := "PORTRAIT" if mode == "portrait" else "WIDE"
+	var label := "D > WIDE" if mode == "portrait" else "D > PORTRAIT"
 	var accent := Color(0.15, 0.96, 1.0) if mode == "wide" else Color(1.0, 0.48, 0.92)
 	if meaningful:
-		label = ("PORTRAIT +" if pref == "portrait" else "WIDE +")
 		accent = Color(1.0, 0.84, 0.28) if pref != mode else (Color(0.18, 1.0, 0.56) if pref == "wide" else Color(1.0, 0.36, 0.88))
-	var h := clampf(sz.y * 0.037, 26.0, 42.0)
-	var w := clampf(sz.x * 0.18, 118.0, 190.0)
-	var y := maxf(_safe_top(sz), topY + float(hs) * 0.08)
-	var r := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	var r := game_layout_button_rect(sz)
+	var h := r.size.y
 	draw_rect(r.grow(5.0), Color(accent.r, accent.g, accent.b, 0.07), true)
 	draw_rect(r, Color(0.003, 0.009, 0.024, 0.72), true)
-	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.78), false, 2.0)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.94), false, 2.0)
 	var icon_w := h * (1.05 if mode == "portrait" else 1.45)
 	var icon_h := h * (1.45 if mode == "portrait" else 1.05)
 	var ix := r.position.x + 12.0
 	var iy := r.position.y + (h - icon_h) * 0.5
 	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.22), true)
 	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.88), false, 2.0)
-	draw_string(_fontB, Vector2(r.position.x + 18.0 + icon_w, r.position.y + h * 0.66), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - icon_w - 24.0, int(clampf(h * 0.42, 14.0, 21.0)), Color(0.96, 1.0, 1.0, 0.94))
+	draw_string(_fontB, Vector2(r.position.x + 18.0 + icon_w, r.position.y + h * 0.66), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - icon_w - 24.0, int(clampf(h * 0.38, 13.0, 19.0)), Color(0.96, 1.0, 1.0, 0.94))
 	return r
 
 func _draw_paywall(sz: Vector2) -> void:
@@ -751,57 +794,111 @@ func _draw_tutorial(sz: Vector2) -> void:
 	var phone_land := _phone_landscape(sz)
 	var title_y := _safe_top(sz) + (42.0 if phone_land else clampf(sz.y * (0.070 if compact else 0.080), 44.0, 76.0))
 	_neon(sz, "TUTORIEL", title_y, int(clampf(sz.x * (0.054 if phone_land else (0.070 if compact else 0.075)), 26.0, 70.0)), Color(0.98, 1.0, 1.0), cyan)
-	var tutorial_subtitle := "MODE 1 DOIGT · AVANCE AUTOMATIQUE" if touch_controls == "simple" else "MODE CLASSIQUE · VITESSE MANUELLE"
+	var tutorial_subtitle := "3 DÉFIS JOUABLES · 45 SECONDES ENVIRON"
 	_ctext(sz, tutorial_subtitle, _safe_top(sz) + (72.0 if phone_land else clampf(sz.y * (0.125 if compact else 0.142), 78.0, 120.0)), int(clampf(sz.x * (0.018 if phone_land else (0.021 if compact else 0.024)), 11.0, 20.0)), Color(1.0, 0.82, 0.96, 0.92))
 	var top := _safe_top(sz) + (96.0 if phone_land else clampf(sz.y * (0.165 if compact else 0.190), 112.0, 166.0))
 	var bottom_limit := (tutorial_close_button_rect(sz).position.y - 14.0) if compact else tutorial_try_button_rect(sz).position.y - (10.0 if phone_land else 22.0)
 	var area_h := maxf(150.0 if (compact or phone_land) else 240.0, bottom_limit - top)
-	if sz.x >= 760.0 and sz.y >= 520.0:
+	var labels := [
+		[
+			"1 · LANCER",
+			"tap court" if touch_mode else "clic ou Espace",
+			"déclenche la bille",
+			Color(1.0, 0.86, 0.25),
+			1,
+		],
+		[
+			"2 · VISER",
+			"glisse la raquette" if touch_mode else "souris ou flèches",
+			"déplace-la sur le côté",
+			cyan,
+			1,
+		],
+		[
+			"3 · BOOST",
+			("bouton ou double tap" if touch_controls == "simple" else "trois doigts ou S") \
+				if touch_mode else "S ou clic droit",
+			"accélère au bon moment",
+			pink,
+			1 if touch_controls == "simple" else 3,
+		],
+	]
+	var cards_bottom := top
+	if sz.x >= 700.0:
 		var gap := 14.0
 		var w := minf(380.0, (sz.x - 72.0 - gap * 2.0) / 3.0)
 		var x0 := (sz.x - (w * 3.0 + gap * 2.0)) * 0.5
-		var h := minf(104.0, (area_h - gap) * 0.5)
-		if touch_controls == "simple":
-			_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer instant", Color(1.0, 0.86, 0.25), 1)
-			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "avance automatique", cyan, 1)
-			_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "BOOST", "bouton en bas", "ou double tap", pink, 1)
-			_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "PAUSE", "bouton toujours visible", "reprends quand tu veux", Color(0.38, 0.80, 1.0), 1)
-			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "OPTIONS", "classique 2 / 3 doigts", "FX confort disponibles", Color(0.70, 0.76, 1.0), 2)
-		else:
-			_draw_tutorial_card(Rect2(Vector2(x0, top), Vector2(w, h)), "TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1)
-			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top), Vector2(w, h)), "1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1)
-			_draw_tutorial_card(Rect2(Vector2(x0 + (w + gap) * 2.0, top), Vector2(w, h)), "2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2)
-			_draw_tutorial_card(Rect2(Vector2(x0, top + h + gap), Vector2(w, h)), "3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3)
-			_draw_tutorial_card(Rect2(Vector2(x0 + w + gap, top + h + gap), Vector2(w * 2.0 + gap, h)), "PC / MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2)
+		var h := minf(142.0, area_h)
+		for i in range(labels.size()):
+			var item: Array = labels[i]
+			_draw_tutorial_card(Rect2(Vector2(x0 + float(i) * (w + gap), top), Vector2(w, h)), String(item[0]), String(item[1]), String(item[2]), item[3], int(item[4]))
+		cards_bottom = top + h
 	else:
-		var gap2 := 7.0 if compact else 9.0
+		var gap2 := 9.0
 		var w2 := minf(420.0, sz.x - 36.0)
 		var x2 := (sz.x - w2) * 0.5
-		var labels := []
-		if touch_controls == "simple":
-			labels = [
-				["TAP", "lancer / rejouer", "action instantanee", Color(1.0, 0.86, 0.25), 1],
-				["1 DOIGT", "glisser pour viser", "avance automatique", cyan, 1],
-				["BOOST", "bouton en bas", "ou double tap", pink, 1],
-				["PAUSE", "bouton en bas", "reprendre librement", Color(0.38, 0.80, 1.0), 1],
-				["OPTIONS", "classique + FX confort", "personnalise le jeu", Color(0.70, 0.76, 1.0), 2],
-			]
-		else:
-			labels = [
-				["TAP", "lancer la bille", "rejouer / sortir demo", Color(1.0, 0.86, 0.25), 1],
-				["1 DOIGT", "glisser pour viser", "raquette relative", cyan, 1],
-				["2 DOIGTS", "maintenir avance", "controle la vitesse", Color(0.54, 1.0, 0.34), 2],
-				["3 DOIGTS", "boost temporaire", "a utiliser court", pink, 3],
-				["PC/MAC", "S avance / D boost", "D hors jeu change vue", Color(0.70, 0.76, 1.0), 2],
-			]
-		if phone_land:
-			labels = labels.slice(0, 4)
-		var h2 := minf(76.0 if not compact else 70.0, (area_h - gap2 * float(labels.size() - 1)) / float(labels.size()))
+		var h2 := minf(112.0, (area_h - gap2 * 2.0) / 3.0)
 		for i in range(labels.size()):
 			var item: Array = labels[i]
 			_draw_tutorial_card(Rect2(Vector2(x2, top + float(i) * (h2 + gap2)), Vector2(w2, h2)), String(item[0]), String(item[1]), String(item[2]), item[3], int(item[4]))
-	_draw_action_button(tutorial_try_button_rect(sz), "ESSAYER", pink)
+		cards_bottom = top + h2 * 3.0 + gap2 * 2.0
+	var summary_y := minf(tutorial_close_button_rect(sz).position.y - 10.0, cards_bottom + 24.0)
+	_ctext(sz, onboarding_summary, summary_y, int(clampf(sz.x * 0.020, 11.0, 16.0)), Color(0.72, 0.86, 1.0, 0.78))
+	_draw_action_button(tutorial_try_button_rect(sz), "COMMENCER", pink)
 	_draw_action_button(tutorial_close_button_rect(sz), "FERMER", Color(0.74, 0.82, 1.0))
+
+func _draw_tutorial_coach(sz: Vector2) -> void:
+	var step := clampi(tutorial_step, 0, 2)
+	var instructions := [
+		[
+			"1/3 · LANCE LA BILLE",
+			"tap court n'importe où" if touch_mode else "clic ou Espace",
+			Color(1.0, 0.86, 0.25),
+		],
+		[
+			"2/3 · GLISSE À CÔTÉ",
+			"déplace-la franchement" if touch_mode else "souris ou flèches",
+			Color(0.05, 0.94, 1.0),
+		],
+		[
+			"3/3 · BOOST !",
+			("bouton ou double tap" if touch_controls == "simple" else "trois doigts ou touche S") \
+				if touch_mode else "touche S ou clic droit",
+			Color(1.0, 0.16, 0.78),
+		],
+	]
+	var item: Array = instructions[step]
+	var accent: Color = item[2]
+	var h := 76.0 if _phone_landscape(sz) else 92.0
+	var w := minf(660.0, sz.x - 24.0)
+	var y := _safe_top(sz) + (44.0 if _phone_landscape(sz) else clampf(sz.y * 0.125, 72.0, 118.0))
+	var r := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	draw_rect(r.grow(6.0), Color(accent.r, accent.g, accent.b, 0.07), true)
+	draw_rect(r, Color(0.002, 0.008, 0.022, 0.88), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.86), false, 2.0)
+	var title_h := int(clampf(h * 0.28, 18.0, 26.0))
+	var body_h := int(clampf(h * 0.20, 13.0, 18.0))
+	draw_string(_fontB, Vector2(r.position.x + 18.0, r.position.y + h * 0.39), String(item[0]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 96.0, title_h, Color(0.98, 1.0, 1.0))
+	draw_string(_font, Vector2(r.position.x + 18.0, r.position.y + h * 0.72), String(item[1]), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 96.0, body_h, Color(accent.r, accent.g, accent.b, 0.94))
+	draw_string(_fontB, Vector2(r.end.x - 72.0, r.position.y + h * 0.56), "%02ds" % int(tutorial_elapsed_ms / 1000), HORIZONTAL_ALIGNMENT_CENTER, 58.0, body_h, Color(0.78, 0.88, 1.0, 0.82))
+	var dot_y := r.end.y - 9.0
+	for i in range(3):
+		var dot_col := Color(0.18, 1.0, 0.55) if i < step else (accent if i == step else Color(0.36, 0.42, 0.56))
+		draw_circle(Vector2(r.position.x + 22.0 + float(i) * 18.0, dot_y), 4.0, dot_col)
+
+func _draw_tutorial_outcome(sz: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.018, 0.86), true)
+	var success := tutorial_complete and not tutorial_failed
+	var accent := Color(0.18, 1.0, 0.55) if success else Color(1.0, 0.30, 0.42)
+	var title := "PRÊT !" if success else "ON RÉESSAIE"
+	var title_y := _safe_top(sz) + clampf(sz.y * 0.24, 92.0, 210.0)
+	_neon(sz, title, title_y, int(clampf(sz.x * 0.105, 40.0, 92.0)), Color(0.98, 1.0, 1.0), accent)
+	var message := "3/3 DÉFIS RÉUSSIS" if success else "LE TUNNEL T'A RATTRAPÉ"
+	_ctext(sz, message, title_y + clampf(sz.y * 0.11, 50.0, 88.0), int(clampf(sz.x * 0.034, 17.0, 28.0)), Color(accent.r, accent.g, accent.b, 0.96))
+	_ctext(sz, "TEMPS %02d S" % int(tutorial_elapsed_ms / 1000), title_y + clampf(sz.y * 0.18, 78.0, 132.0), int(clampf(sz.x * 0.027, 14.0, 22.0)), Color(0.88, 0.94, 1.0, 0.90))
+	_ctext(sz, onboarding_summary, title_y + clampf(sz.y * 0.235, 102.0, 172.0), int(clampf(sz.x * 0.019, 11.0, 16.0)), Color(0.72, 0.86, 1.0, 0.78))
+	_draw_action_button(tutorial_primary_button_rect(sz), "JOUER IA 50" if success else "REESSAYER", accent)
+	_draw_action_button(tutorial_secondary_button_rect(sz), "REFAIRE" if success else "QUITTER", Color(0.72, 0.82, 1.0))
 
 func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:
 	draw_string(_font, Vector2(0, sz.y / 2.0 + dy), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(1, 1, 1))
@@ -838,7 +935,8 @@ func _draw() -> void:
 	draw_string(_font, Vector2(mx, topY + hs), "STAGE %d" % game.stage(), HORIZONTAL_ALIGNMENT_LEFT, -1, hs, silver)
 	var orient_r := _draw_orientation_chip(sz, topY, hs)
 	if demo:
-		var demo_y := orient_r.position.y + orient_r.size.y + clampf(sz.y * 0.026, 15.0, 25.0)
+		var demo_y := orient_r.position.y + orient_r.size.y + clampf(sz.y * 0.026, 15.0, 25.0) \
+			if orient_r.size.y > 0.0 else topY + float(hs) + clampf(sz.y * 0.030, 18.0, 28.0)
 		_ctext(sz, "DÉMO", demo_y, int(clampf(sz.y * 0.024, 14.0, 24.0)), Color(1, 1, 0.3))
 	# TEMPS (haut-droite)
 	var tm := "%03d" % int(maxf(0.0, game.stageTime))
@@ -875,14 +973,14 @@ func _draw() -> void:
 	# VIES = toutes les billes chrome accumulées, jamais de multiplicateur caché.
 	_draw_lives(sz, mx, topY, hs)
 	var st: String = game.status
-	if st == "ready":
+	if tutorial_mode and (tutorial_complete or tutorial_failed):
+		_draw_tutorial_outcome(sz)
+	elif st == "ready":
 		_center("TOUCHE POUR LANCER", sz, 0, int(sz.x * 0.068))
 		if tutorial_mode:
-			_ctext(sz, "TAP COURT = LANCER", sz.y * 0.62, int(clampf(sz.x * 0.030, 16.0, 24.0)), Color(1.0, 0.92, 0.35, 0.92))
+			_draw_tutorial_coach(sz)
 	elif st == "playing" and tutorial_mode:
-		var hint_y := maxf(topY + hs + sz.y * 0.08, sz.y * 0.14)
-		var hint := "GLISSE POUR VISER  ·  AVANCE AUTO  ·  BOOST EN BAS" if touch_controls == "simple" else "1 DOIGT VISE  /  2 DOIGTS AVANCE  /  3 DOIGTS BOOST"
-		_ctext(sz, hint, hint_y, int(clampf(sz.x * 0.024, 14.0, 21.0)), Color(0.92, 0.98, 1.0, 0.86))
+		_draw_tutorial_coach(sz)
 	elif st == "paused":
 		_draw_overlay(sz, "PAUSE", Color(0.4, 0.8, 1.0), Color(0.1, 0.5, 1.0), -1)
 	elif st == "gameover":

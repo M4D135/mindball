@@ -47,11 +47,35 @@ Objectif : rendre la première minute naturelle sur téléphone sans casser le m
 - Cibles tactiles de jeu portées à 44 px minimum en petit écran.
 - Prochaine boucle : playtest sur appareil réel, mesure de la première minute, puis tutoriel jouable en trois séquences.
 
+## Sprint 2 — Première minute et contrôles desktop
+
+Objectif : apprendre Ricochey en jouant et rendre le format du tunnel contrôlable sur ordinateur.
+
+- [x] Tutoriel jouable en trois défis : lancer, viser, booster.
+- [x] Coaching contextuel, progression 1/3 à 3/3 et écran de réussite/reprise.
+- [x] Agrégats locaux de tutoriel et de première minute, sans identifiant ni envoi réseau.
+- [x] Sauvegarde atomique des métriques et récupération après fichier corrompu.
+- [x] Bouton WIDE/PORTRAIT visible sur Web desktop, macOS, Windows et Linux.
+- [x] Sélecteur disponible au titre et pendant une partie, choix mémorisé localement.
+- [x] Rotation automatique conservée sur téléphone/tablette, sans faux bouton inactif.
+- [x] Contrôles desktop unifiés : Q avance, S boost, D change la vue.
+- [x] Export Web build 127 et validation visuelle desktop/mobile.
+- [ ] Playtest humain de la première minute sur iPhone/iPad et ordinateur.
+
+### Revue du 10 juillet 2026
+
+- Desktop 1280×720 : bouton et touche D validés au titre, en attente de lancer et en pleine action.
+- Passage WIDE→PORTRAIT : monde, collisions, raquette et HUD recalculés sans redémarrer la partie.
+- Mobile 390×844 : mode automatique, tutoriel 3/3 terminé et écran « PRÊT ! » validé.
+- Mapping Q/S/D reporté dans le jeu, l'aide Web et la documentation.
+- 24 tests headless, export release et démarrage de scène inclus dans la Definition of Done.
+- Prochaine boucle : contraste danger/bonus, daltonisme et taille du HUD.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
 
-- Tutoriel jouable en trois séquences courtes avec métriques de réussite.
+- [x] Tutoriel jouable en trois séquences courtes avec métriques de réussite locales.
 - Audit humain des dix premiers niveaux et checkpoints sur les runs longs.
 - Contraste danger/bonus, option daltonisme et taille HUD.
 - Reprise instantanée, sauvegarde de progression et crash recovery.

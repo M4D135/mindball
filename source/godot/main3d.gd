@@ -4,7 +4,8 @@
 ## brick) + obstacles (boss/bumper/guillotine/électrique/brique/coin) + power-ups filaires + aimants
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
-## Commandes desktop : souris/flèches = raquette · clic gauche/S = avancer · clic droit/D = boost.
+## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
+## · D = basculer WIDE/PORTRAIT sur Web desktop, macOS, Windows et Linux.
 ## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
@@ -17,6 +18,8 @@ const DemoBot := preload("res://core/demo_bot.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
+const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
+const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
@@ -41,6 +44,7 @@ const RENDER_QUALITY_WEAK := 0
 const RENDER_QUALITY_STRONG := 1
 const DEMO_ATTRACT_LEVELS := 20
 const DEMO_PAD_SPEED := 4200.0
+const FIRST_MINUTE_MS := 60000
 
 var game: Game
 var inp: InputState
@@ -120,6 +124,18 @@ var _paywallKind := ""
 var _paywallMessage := ""
 var _tutorialOpen := false
 var _tutorialMode := false
+var _tutorialStep := OnboardingFlow.STEP_LAUNCH
+var _tutorialComplete := false
+var _tutorialFailed := false
+var _tutorialSessionFinished := false
+var _tutorialElapsedMs := 0
+var _tutorialStepElapsedMs := 0
+var _tutorialAimOrigin := Vector2.ZERO
+var _onboardingMetrics: Dictionary = {}
+var _onboardingSummary := ""
+var _firstMinuteActive := false
+var _firstMinuteElapsedMs := 0
+var _firstMinuteFlags: Dictionary = {}
 var _savedCampaignMode := ""      # restauration après la démo attract
 var _wasEditing := false
 var _demoReplay := DemoReplay.new()
@@ -214,8 +230,10 @@ func _load_local_settings() -> void:
 		if d.has("render_quality"):
 			_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
 			_renderQualityManual = bool(d.get("render_quality_manual", true))
-		_touchControls = MobileControls.normalize_mode(d.get("touch_controls", MobileControls.MODE_SIMPLE))
-		_reducedFx = bool(d.get("reduced_fx", false))
+			_touchControls = MobileControls.normalize_mode(d.get("touch_controls", MobileControls.MODE_SIMPLE))
+			_reducedFx = bool(d.get("reduced_fx", false))
+		var saved_layout := String(d.get("layout_override", ""))
+		_layoutOverride = saved_layout if saved_layout in ["portrait", "wide"] else ""
 
 func _save_local_settings() -> void:
 	var f: FileAccess = FileAccess.open(LOCAL_SETTINGS_PATH, FileAccess.WRITE)
@@ -223,9 +241,10 @@ func _save_local_settings() -> void:
 		return
 	f.store_string(JSON.stringify({
 		"render_quality": _renderQuality,
-		"render_quality_manual": true,
+		"render_quality_manual": _renderQualityManual,
 		"touch_controls": _touchControls,
 		"reduced_fx": _reducedFx,
+		"layout_override": _layoutOverride,
 	}))
 	f.close()
 
@@ -257,6 +276,133 @@ func _set_reduced_fx(enabled: bool, persist := true) -> void:
 	if persist:
 		_save_local_settings()
 	_request_hud_refresh()
+
+func _save_onboarding_metrics() -> void:
+	_onboardingMetrics = OnboardingMetrics.normalize(_onboardingMetrics)
+	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
+	OnboardingMetrics.save(_onboardingMetrics)
+
+func _begin_tutorial_tracking() -> void:
+	_tutorialStep = OnboardingFlow.STEP_LAUNCH
+	_tutorialComplete = false
+	_tutorialFailed = false
+	_tutorialSessionFinished = false
+	_tutorialElapsedMs = 0
+	_tutorialStepElapsedMs = 0
+	_tutorialAimOrigin = Vector2(inp.paddleX, inp.paddleY) if inp != null else Vector2.ZERO
+	_onboardingMetrics = OnboardingMetrics.tutorial_started(_onboardingMetrics)
+	_onboardingMetrics = OnboardingMetrics.tutorial_step_started(_onboardingMetrics, _tutorialStep)
+	_save_onboarding_metrics()
+
+func _finish_tutorial_tracking(outcome: String, show_failure := false) -> void:
+	if _tutorialSessionFinished:
+		return
+	_onboardingMetrics = OnboardingMetrics.tutorial_finished(_onboardingMetrics, outcome, _tutorialElapsedMs)
+	_tutorialSessionFinished = true
+	_tutorialFailed = show_failure and outcome != "completed"
+	_save_onboarding_metrics()
+	_request_hud_refresh()
+
+func _consume_tutorial_signal(event_name := "", boost_active := false) -> void:
+	if not _tutorialMode or _tutorialComplete or _tutorialFailed or _tutorialSessionFinished:
+		return
+	var next := OnboardingFlow.next_step(_tutorialStep, event_name, boost_active)
+	if next == _tutorialStep:
+		return
+	_onboardingMetrics = OnboardingMetrics.tutorial_step_completed(
+		_onboardingMetrics,
+		_tutorialStep,
+		_tutorialStepElapsedMs
+	)
+	_tutorialStep = next
+	if _tutorialStep >= OnboardingFlow.STEP_COMPLETE:
+		_tutorialComplete = true
+		_finish_tutorial_tracking("completed")
+		if game != null and String(game.status) in ["ready", "playing"]:
+			game.status = "paused"
+	else:
+		_tutorialStepElapsedMs = 0
+		if _tutorialStep == OnboardingFlow.STEP_AIM and inp != null:
+			_tutorialAimOrigin = Vector2(inp.paddleX, inp.paddleY)
+		_onboardingMetrics = OnboardingMetrics.tutorial_step_started(_onboardingMetrics, _tutorialStep)
+		_save_onboarding_metrics()
+	_request_hud_refresh()
+
+func _begin_first_minute_tracking() -> void:
+	if _firstMinuteActive:
+		_finish_first_minute_tracking("quit")
+	_firstMinuteActive = true
+	_firstMinuteElapsedMs = 0
+	_firstMinuteFlags = {"launch": false, "first_gate": false, "boost": false, "loss": false}
+	_onboardingMetrics = OnboardingMetrics.first_minute_started(_onboardingMetrics)
+	_save_onboarding_metrics()
+
+func _record_first_minute_event(event_name: String) -> void:
+	if not _firstMinuteActive or bool(_firstMinuteFlags.get(event_name, false)):
+		return
+	if _firstMinuteElapsedMs > FIRST_MINUTE_MS:
+		return
+	_firstMinuteFlags[event_name] = true
+	_onboardingMetrics = OnboardingMetrics.first_minute_event(_onboardingMetrics, event_name)
+	_save_onboarding_metrics()
+
+func _finish_first_minute_tracking(outcome: String) -> void:
+	if not _firstMinuteActive:
+		return
+	var elapsed := clampi(_firstMinuteElapsedMs, 0, FIRST_MINUTE_MS)
+	_onboardingMetrics = OnboardingMetrics.first_minute_finished(_onboardingMetrics, outcome, elapsed)
+	_firstMinuteActive = false
+	_save_onboarding_metrics()
+
+func _track_onboarding_frame(events: Array, dt: float) -> void:
+	var frame_ms := maxi(0, int(round(clampf(dt, 0.0, 0.25) * 1000.0)))
+	if _tutorialMode and not _tutorialSessionFinished:
+		_tutorialElapsedMs += frame_ms
+		_tutorialStepElapsedMs += frame_ms
+	if _firstMinuteActive:
+		_firstMinuteElapsedMs += frame_ms
+	for ev in events:
+		var event_name := String(ev.get("type", ""))
+		_consume_tutorial_signal(event_name, false)
+		match event_name:
+			"launch":
+				_record_first_minute_event("launch")
+			"cleared":
+				_record_first_minute_event("first_gate")
+			"lose":
+				_record_first_minute_event("loss")
+	if _tutorialMode and _tutorialStep == OnboardingFlow.STEP_AIM and inp != null:
+		var aim_now := Vector2(inp.paddleX, inp.paddleY)
+		if aim_now.distance_to(_tutorialAimOrigin) >= 0.22:
+			_consume_tutorial_signal("aim", false)
+	if inp != null and inp.advanceFast:
+		_consume_tutorial_signal("", true)
+		_record_first_minute_event("boost")
+	if _firstMinuteActive and _firstMinuteElapsedMs >= FIRST_MINUTE_MS:
+		_finish_first_minute_tracking("survived")
+
+func _reset_onboarding_input() -> void:
+	inp.advance = false
+	inp.advanceFast = false
+	inp.throttle = 0.0
+	inp.launch = false
+	inp.restart = false
+	inp.pauseToggle = false
+	inp.quit = false
+	inp.menuStart = 0
+
+func _exit_tutorial_to_title() -> void:
+	if _tutorialMode and not _tutorialSessionFinished:
+		_finish_tutorial_tracking("abandoned")
+	_tutorialMode = false
+	_tutorialOpen = false
+	_tutorialComplete = false
+	_tutorialFailed = false
+	_set_campaign_mode("generated")
+	game.status = "title"
+	game.events.clear()
+	_reset_onboarding_input()
+	_titleSinceMs = Time.get_ticks_msec()
 
 func _apply_quality_args() -> void:
 	if "--quality-weak" in _uargs or "--pc-faible" in _uargs:
@@ -374,12 +520,32 @@ func _web_touch_capable() -> bool:
 func _web_touch_forced() -> bool:
 	if not OS.has_feature("web"):
 		return false
-	var forced = JavaScriptBridge.eval("new URLSearchParams(window.location.search).has('touch')", true)
+	var forced = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('touch') === '1'", true)
 	return bool(forced)
+
+func _web_mobile_device() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	if _web_touch_forced():
+		return true
+	var mobile = JavaScriptBridge.eval(
+		"/(Android|webOS|iPhone|iPad|iPod|Mobile)/i.test(navigator.userAgent)" \
+		+ " || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)",
+		true
+	)
+	return bool(mobile)
+
+func _web_tutorial_requested() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('tutorial') === '1'", true)
+	return bool(requested)
 
 func _ready() -> void:
 	_uargs = OS.get_cmdline_user_args()
 	_load_local_settings()
+	_onboardingMetrics = OnboardingMetrics.load()
+	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
 	_configure_window_and_world(_uargs)
 	_touchMode = OS.get_name() in ["iOS", "Android"] or "--touch-ui" in _uargs \
 		or _web_touch_capable() or _web_touch_forced()
@@ -446,6 +612,11 @@ func _ready() -> void:
 			game.status = "title"
 			demo = false
 			_optionsOpen = true
+	if _web_tutorial_requested():
+		game.status = "title"
+		demo = false
+		_tutorialOpen = true
+		_titleSinceMs = Time.get_ticks_msec()
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
@@ -599,6 +770,13 @@ func _layout_toggle_allowed() -> bool:
 	var os_name := OS.get_name()
 	return OS.has_feature("web") or (os_name in ["macOS", "Windows", "Linux", "FreeBSD", "NetBSD", "OpenBSD", "BSD"])
 
+func _layout_switch_visible() -> bool:
+	if not _layout_toggle_allowed():
+		return false
+	# Sur téléphone/tablette, le viewport pilote automatiquement portrait/paysage.
+	# Un PC tactile reste desktop : il conserve donc le sélecteur manuel.
+	return not (OS.has_feature("web") and _web_mobile_device())
+
 func _clamp_play_positions() -> void:
 	if game == null:
 		return
@@ -633,6 +811,7 @@ func _toggle_layout_mode() -> void:
 	_layoutDirty = false
 	_layoutProbeVp = Vector2.ZERO
 	_layoutStableFrames = 0
+	_save_local_settings()
 	_apply_layout_now()
 
 # --------------------------------------------------------------- SETUP
@@ -965,11 +1144,17 @@ func _request_hud_refresh() -> void:
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
+	_hud.layout_toggle_visible = _layout_switch_visible()
 	_hud.paywall_open = _paywallOpen
 	_hud.paywall_kind = _paywallKind
 	_hud.paywall_message = _paywallMessage
 	_hud.tutorial_open = _tutorialOpen
 	_hud.tutorial_mode = _tutorialMode
+	_hud.tutorial_step = _tutorialStep
+	_hud.tutorial_complete = _tutorialComplete
+	_hud.tutorial_failed = _tutorialFailed
+	_hud.tutorial_elapsed_ms = _tutorialElapsedMs
+	_hud.onboarding_summary = _onboardingSummary
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
@@ -1065,6 +1250,8 @@ func _start_campaign_mode(mode: String) -> void:
 		return
 	_tutorialOpen = false
 	_tutorialMode = false
+	_tutorialComplete = false
+	_tutorialFailed = false
 	demo = false
 	_attract = false
 	_pendingTap = false
@@ -1073,6 +1260,7 @@ func _start_campaign_mode(mode: String) -> void:
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
 	game.start_game(1, 0.0)
+	_begin_first_minute_tracking()
 
 func _start_tutorial_run() -> void:
 	_tutorialOpen = false
@@ -1085,6 +1273,7 @@ func _start_tutorial_run() -> void:
 	game.infiniteLives = false
 	_set_campaign_mode("generated")
 	game.start_game(1, 0.0)
+	_begin_tutorial_tracking()
 
 func _mode_is_startable(mode: String) -> bool:
 	if commerce == null:
@@ -1181,11 +1370,27 @@ func _process(dt: float) -> void:
 	for ev in game.events:
 		audio.play_event(ev)
 		_react_event(ev)                       # particules + shake + squash selon l'event
+	_track_onboarding_frame(game.events, dt)
 	if game.status != _prevStatus:
+		if not demo and not _tutorialMode and game.status == "ready" and _prevStatus in ["gameover", "win"]:
+			_begin_first_minute_tracking()
+		if _firstMinuteActive:
+			match String(game.status):
+				"gameover":
+					_finish_first_minute_tracking("gameover")
+				"win":
+					_finish_first_minute_tracking("win")
+				"title":
+					_finish_first_minute_tracking("quit")
+		if _tutorialMode:
+			if game.status == "gameover" and not _tutorialSessionFinished:
+				_finish_tutorial_tracking("abandoned", true)
+			elif game.status == "title":
+				if not _tutorialSessionFinished:
+					_finish_tutorial_tracking("abandoned")
+				_tutorialMode = false
 		if not demo and game.status == "gameover" and commerce != null:
 			commerce.note_gameover()
-		if game.status == "title":
-			_tutorialMode = false
 		if not demo and game.status == "win" and _usingDemoPack:
 			_open_paywall(RicocheyCommerce.ENTITLEMENT_FULL_GAME, "DEMO TERMINEE")
 		audio.set_music_mode(game.status)  # musique titre uniquement
@@ -1228,6 +1433,14 @@ func _process(dt: float) -> void:
 	_hud.touch_mode = _touchMode
 	_hud.touch_boost_active = _touchBoostT > 0.0
 	_hud.game_layout_mode = _layoutMode
+	_hud.layout_toggle_visible = _layout_switch_visible()
+	_hud.tutorial_open = _tutorialOpen
+	_hud.tutorial_mode = _tutorialMode
+	_hud.tutorial_step = _tutorialStep
+	_hud.tutorial_complete = _tutorialComplete
+	_hud.tutorial_failed = _tutorialFailed
+	_hud.tutorial_elapsed_ms = _tutorialElapsedMs
+	_hud.onboarding_summary = _onboardingSummary
 	if commerce != null:
 		_hud.full_game_unlocked = commerce.has_full_game()
 		_hud.editor_unlocked = commerce.has_level_editor()
@@ -1236,8 +1449,6 @@ func _process(dt: float) -> void:
 		_hud.paywall_open = _paywallOpen
 		_hud.paywall_kind = _paywallKind
 		_hud.paywall_message = _paywallMessage
-		_hud.tutorial_open = _tutorialOpen
-		_hud.tutorial_mode = _tutorialMode
 	# FPS visible en ÉDITEUR, en DÉMO et EN JEU (demande David) — jamais sur l'écran titre (build affiché là)
 	_hud.show_fps = _fpsFlag or _hud.editor_active or demo or String(game.status) in ["ready", "playing", "paused"]
 	# FOND : NEUTRE et FIXE, partout (David : « pas de changement du tout »). La couleur appartient aux
@@ -3049,6 +3260,19 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		_request_hud_refresh()
 		get_viewport().set_input_as_handled()
 		return true
+	if _tutorialMode and (_tutorialComplete or _tutorialFailed):
+		if _hud_button_rect("tutorial_primary", sz).has_point(pos):
+			if _tutorialComplete:
+				_start_campaign_mode("generated")
+			else:
+				_start_tutorial_run()
+		elif _hud_button_rect("tutorial_secondary", sz).has_point(pos):
+			if _tutorialComplete:
+				_start_tutorial_run()
+			else:
+				_exit_tutorial_to_title()
+		get_viewport().set_input_as_handled()
+		return true
 	if _touchMode and String(game.status) in ["playing", "paused"]:
 		if _hud_button_rect("pause", sz).has_point(pos):
 			inp.pauseToggle = true
@@ -3115,6 +3339,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				return true
 			get_viewport().set_input_as_handled()
 			return true
+		if _layout_switch_visible() and _hud_button_rect("layout", sz).has_point(pos):
+			_toggle_layout_mode()
+			_titleSinceMs = Time.get_ticks_msec()
+			get_viewport().set_input_as_handled()
+			return true
 		if _hud_button_rect("tutorial", sz).has_point(pos):
 			_tutorialOpen = true
 			_optionsOpen = false
@@ -3152,6 +3381,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
+	if String(game.status) in ["ready", "playing", "paused"] \
+		and _layout_switch_visible() and _hud_button_rect("layout", sz).has_point(pos):
+		_toggle_layout_mode()
+		get_viewport().set_input_as_handled()
+		return true
 	if _hud_button_rect("editor", sz).has_point(pos):
 		if commerce != null and not commerce.has_level_editor():
 			if not _unlock_web_demo_editor():
@@ -3177,6 +3411,11 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 	if _hud != null:
 		match which:
+			"layout":
+				if String(game.status) in ["title", "intro"]:
+					return _hud.title_layout_button_rect(sz)
+				if String(game.status) in ["ready", "playing", "paused"]:
+					return _hud.game_layout_button_rect(sz)
 			"official", "generated", "infinite", "personal":
 				return _title_touch_hit_rect(which, _hud.title_mode_button_rect(which, sz), sz)
 			"play":
@@ -3187,6 +3426,10 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.tutorial_try_button_rect(sz)
 			"tutorial_close":
 				return _hud.tutorial_close_button_rect(sz)
+			"tutorial_primary":
+				return _hud.tutorial_primary_button_rect(sz)
+			"tutorial_secondary":
+				return _hud.tutorial_secondary_button_rect(sz)
 			"pay_buy":
 				return _hud.paywall_buy_rect(sz)
 			"pay_restore":
@@ -3361,6 +3604,25 @@ func _drive_demo_input(dt: float) -> void:
 	DemoBot.avoid_obstacles = old_avoid
 	DemoBot.PAD_HUMAN_SPEED = old_speed
 
+func _merge_hybrid_keyboard_input() -> void:
+	var kx := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) else 0.0)
+	inp.paddleX = clampf(inp.paddleX + kx * 0.04, -1.0, 1.0)
+	inp.paddleY = clampf(inp.paddleY + ky * 0.04, -1.0, 1.0)
+	if Input.is_key_pressed(KEY_S):
+		inp.advance = true
+		inp.advanceFast = true
+		inp.throttle = C.FAST_FACTOR
+	elif Input.is_key_pressed(KEY_Q):
+		inp.advance = true
+		inp.throttle = maxf(inp.throttle, 1.0)
+	if _just(KEY_SPACE):
+		inp.launch = true
+	if _just(KEY_P):
+		inp.pauseToggle = true
+	if _just(KEY_R):
+		inp.restart = true
+
 func _gather_input(dt: float) -> void:
 	if _just(KEY_F1) and _editor != null:
 		_editor.toggle()
@@ -3372,6 +3634,18 @@ func _gather_input(dt: float) -> void:
 		inp.restart = false
 		inp.pauseToggle = false
 		inp.menuStart = 0
+		return
+	if _tutorialMode and (_tutorialComplete or _tutorialFailed):
+		_reset_onboarding_input()
+		if _just(KEY_R):
+			_start_tutorial_run()
+		elif _just(KEY_ESCAPE):
+			_exit_tutorial_to_title()
+		elif _just(KEY_ENTER) or _just(KEY_SPACE):
+			if _tutorialComplete:
+				_start_campaign_mode("generated")
+			else:
+				_start_tutorial_run()
 		return
 	if _tutorialOpen and String(game.status) in ["title", "intro"]:
 		inp.advance = false
@@ -3422,7 +3696,7 @@ func _gather_input(dt: float) -> void:
 	if _attract and demo:
 		# clic souris Mac : _pendingTap couvre le clic ÉCLAIR (press+release dans la même frame,
 		# _lmbDown déjà retombé quand on arrive ici) ; _lmbDown couvre le clic maintenu.
-		if _touches.size() > 0 or _just(KEY_SPACE) or _just(KEY_S) or _just(KEY_D) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
+		if _touches.size() > 0 or _just(KEY_SPACE) or _just(KEY_Q) or _just(KEY_S) or _just(KEY_D) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
 			_return_demo_to_title()
 			_touches.clear()
 			_lmbDown = false
@@ -3438,7 +3712,7 @@ func _gather_input(dt: float) -> void:
 		if _just(KEY_R):
 			inp.restart = true
 		return
-	if _just(KEY_D) and String(game.status) != "playing":
+	if _just(KEY_D) and _layout_switch_visible():
 		_toggle_layout_mode()
 		_titleSinceMs = Time.get_ticks_msec()
 		inp.advance = false
@@ -3451,6 +3725,13 @@ func _gather_input(dt: float) -> void:
 		return
 	# Écran titre inactif : au bout de 10 s RÉELLES sans toucher, on passe en DÉMO automatiquement (attract).
 	if game.status == "title":
+		if _just(KEY_T):
+			_tutorialOpen = true
+			_optionsOpen = false
+			_paywallOpen = false
+			_titleSinceMs = Time.get_ticks_msec()
+			_request_hud_refresh()
+			return
 		if _just(KEY_1):
 			_start_campaign_mode("official")
 			return
@@ -3492,6 +3773,7 @@ func _gather_input(dt: float) -> void:
 		if _pendingTap:
 			_pendingTap = false
 			inp.launch = true
+		_merge_hybrid_keyboard_input()
 		return
 	if _touchMode:
 		var released_drive: Dictionary = MobileControls.drive(_touchControls, _touchMode, String(game.status), 0, _touchBoostT, C.FAST_FACTOR)
@@ -3501,6 +3783,7 @@ func _gather_input(dt: float) -> void:
 		if _pendingTap:
 			_pendingTap = false
 			inp.launch = true
+		_merge_hybrid_keyboard_input()
 		return
 	_trackpadAdvanceT = maxf(0.0, _trackpadAdvanceT - dt)
 	_trackpadBoostT = maxf(0.0, _trackpadBoostT - dt)
@@ -3518,8 +3801,8 @@ func _gather_input(dt: float) -> void:
 	var trackpad_go := _trackpadAdvanceT > 0.0
 	var trackpad_fast := _trackpadBoostT > 0.0
 	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var key_advance := Input.is_key_pressed(KEY_S)
-	var key_boost := Input.is_key_pressed(KEY_D)
+	var key_advance := Input.is_key_pressed(KEY_Q)
+	var key_boost := Input.is_key_pressed(KEY_S)
 	var fast := right_down or key_boost or trackpad_fast
 	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or key_advance or key_boost or trackpad_go
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0

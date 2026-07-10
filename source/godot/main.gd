@@ -211,9 +211,9 @@ func _gather_input(dt: float) -> void:
 		_kbY = clampf(_kbY + ky * dt * 2.5, -1.0, 1.0)
 		inp.paddleX = _kbX
 		inp.paddleY = _kbY
-	# avance : S ou clic gauche. Boost : D ou clic droit.
-	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_D)
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_S) or fast
+	# avance : Q ou clic gauche. Boost : S ou clic droit. D est réservé au changement de vue en 3D.
+	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_S)
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_Q) or fast
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

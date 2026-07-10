@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-23 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+24 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -16,6 +16,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_multi.gd` / `test_enemy.gd` | Déterminisme + jouabilité des features backlog (murs multi-cartes : chemin BFS garanti ; paddle ennemi : vitesse bornée). |
 | `test_audio.gd` / `test_storage.gd` / `test_progression.gd` / `test_constants.gd` | Unitaires (audio procédural, sauvegarde, progression shop, constantes). |
 | `test_mobile_controls.gd` | Contrat mobile : mode SIMPLE à un doigt, boost impulsionnel, mode CLASSIC 2/3 doigts et isolation du desktop. |
+| `test_onboarding.gd` | Tutoriel jouable en trois étapes, agrégats locaux de première minute, persistance atomique et récupération après corruption. |
 
 ## Goldens & régénération
 

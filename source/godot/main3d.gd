@@ -20,6 +20,7 @@ const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const Progression := preload("res://core/progression.gd")
+const PerformanceMedals := preload("res://core/performance_medals.gd")
 const Storage := preload("res://platform/storage.gd")
 const RunCheckpoint := preload("res://platform/run_checkpoint.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
@@ -131,6 +132,14 @@ var _runBaselineScore := 0
 var _runBaselineWalls := 0
 var _runBaselineStage := 1
 var _progressionNotice := ""
+var _stageMetricStage := 1
+var _stageMetricStartTime := 0.0
+var _stageMetricHits := 0
+var _stageMetricPerfects := 0
+var _stageMetricDeaths := 0
+var _medalToastTitle := ""
+var _medalToastDetail := ""
+var _medalToastT := 0.0
 var commerce: RicocheyCommerce
 var _usingDemoPack := false
 var _paywallOpen := false
@@ -667,6 +676,14 @@ func _ready() -> void:
 			game.status = "title"
 			demo = false
 			_optionsOpen = true
+	if "--medal-screen" in _uargs:
+		demo = false
+		_attract = false
+		_set_campaign_mode("generated")
+		game.start_game(1, C.STAGE_SPAN)
+		_medalToastTitle = "MEDAILLES STAGE 1  +8"
+		_medalToastDetail = "TEMPS OR  ·  PRECISION ARGENT  ·  RICOCHETS OR"
+		_medalToastT = 999.0
 	if _web_tutorial_requested():
 		game.status = "title"
 		demo = false
@@ -1231,7 +1248,15 @@ func _sync_progression_hud() -> void:
 	_hud.profile_level = int(level_info.get("level", 1))
 	_hud.profile_best_stage = int(profile.get("bestStage", 0))
 	_hud.profile_shards = int(profile.get("shards", 0))
+	_hud.profile_medals = Progression.total_medal_points(profile)
+	var chapter := Progression.chapter_info(profile, 50)
+	_hud.profile_chapter = int(chapter.get("current", 1))
+	_hud.profile_chapter_count = int(chapter.get("count", 13))
+	_hud.profile_best_score = Progression.best_score(profile, _campaignMode)
 	_hud.progression_notice = _progressionNotice
+	_hud.medal_toast_title = _medalToastTitle
+	_hud.medal_toast_detail = _medalToastDetail
+	_hud.medal_toast_t = _medalToastT
 
 func _new_run_id() -> String:
 	return "%d-%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec(), randi()]
@@ -1307,6 +1332,7 @@ func _begin_active_run(mode: String, baseline_score: int, baseline_walls: int, b
 	_runBaselineStage = maxi(1, baseline_stage)
 	_lastCheckpointStage = game.stage()
 	_progressionNotice = ""
+	_begin_stage_metrics(game.stage())
 	_save_active_checkpoint()
 
 ## Une vie perdue est persistée, mais le score du demi-stage reste celui de la frontière :
@@ -1328,6 +1354,59 @@ func _checkpoint_stage_if_needed() -> void:
 	var stage_now := game.stage()
 	if stage_now > _lastCheckpointStage:
 		_save_active_checkpoint()
+
+func _begin_stage_metrics(stage: int) -> void:
+	_stageMetricStage = maxi(1, stage)
+	_stageMetricStartTime = game.time
+	_stageMetricHits = 0
+	_stageMetricPerfects = 0
+	_stageMetricDeaths = 0
+
+func _track_stage_metric_event(event: Dictionary) -> void:
+	if _activeRunId == "" or demo or _tutorialMode:
+		return
+	match String(event.get("type", "")):
+		"paddle":
+			_stageMetricHits += 1
+		"perfect":
+			_stageMetricPerfects += 1
+		"lose":
+			_stageMetricDeaths += 1
+
+func _rank_short(rank: int) -> String:
+	return ["—", "BRONZE", "ARGENT", "OR"][clampi(rank, PerformanceMedals.NONE, PerformanceMedals.GOLD)]
+
+## Appelée après ingestion des events de la frame : les derniers ricochets du stage
+## appartiennent donc bien au stage terminé, jamais au suivant.
+func _finalize_stage_metrics_if_needed() -> void:
+	if _activeRunId == "" or demo or _tutorialMode:
+		return
+	var stage_now := game.stage()
+	if stage_now <= _stageMetricStage:
+		return
+	var elapsed_ms := maxi(0, int(round((game.time - _stageMetricStartTime) * 1000.0)))
+	var budget_ms := int(round(C.stage_time_budget(_stageMetricStage) * 1000.0))
+	var medals := PerformanceMedals.evaluate(
+		_stageMetricStage,
+		elapsed_ms,
+		budget_ms,
+		_stageMetricHits,
+		_stageMetricPerfects,
+		_stageMetricHits,
+		_stageMetricDeaths
+	)
+	var gain := Progression.apply_stage_medals(profile, _campaignMode, _stageMetricStage, int(medals["code"]))
+	Progression.note_best_score(profile, _campaignMode, game.score)
+	if not Storage.save_profile(profile):
+		_progressionNotice = "MEDAILLES EN ATTENTE"
+	_medalToastTitle = "MEDAILLES STAGE %d%s" % [_stageMetricStage, "  +%d" % int(gain["delta"]) if int(gain["delta"]) > 0 else ""]
+	_medalToastDetail = "TEMPS %s  ·  PRECISION %s  ·  RICOCHETS %s" % [
+		_rank_short(int(medals["time"])),
+		_rank_short(int(medals["precision"])),
+		_rank_short(int(medals["rebounds"])),
+	]
+	_medalToastT = 4.5
+	_begin_stage_metrics(stage_now)
 
 func _format_progression_notice(result: Dictionary) -> String:
 	var text := "+%d ECLATS  +%d XP" % [int(result.get("shards", 0)), int(result.get("xp", 0))]
@@ -1358,6 +1437,7 @@ func _credit_terminal_checkpoint(checkpoint: Dictionary) -> bool:
 	})
 	candidate["lastRunId"] = run_id
 	candidate["difficulty"] = int(checkpoint.get("difficulty", candidate.get("difficulty", 1)))
+	Progression.note_best_score(candidate, String(checkpoint.get("mode", "generated")), int(checkpoint.get("final_score", 0)))
 	if not Storage.save_profile(candidate):
 		_progressionNotice = "SAUVEGARDE PROFIL EN ATTENTE"
 		return false
@@ -1419,6 +1499,7 @@ func _resume_checkpoint_run() -> bool:
 	_runBaselineStage = int(checkpoint.get("baseline_stage", game.stage()))
 	_lastCheckpointStage = int(checkpoint.get("stage", game.stage()))
 	_progressionNotice = ""
+	_begin_stage_metrics(game.stage())
 	_begin_first_minute_tracking()
 	return true
 
@@ -1597,6 +1678,7 @@ func _web_site_covering_game() -> bool:
 # --------------------------------------------------------------- BOUCLE
 func _process(dt: float) -> void:
 	_demoStepped = false
+	_medalToastT = maxf(0.0, _medalToastT - dt)
 	_decorFrameCache.clear()   # cache décor valable UNE frame (reste correct si un thème est édité en live)
 	_refresh_viewport_layout()
 	_gather_input(dt)
@@ -1625,13 +1707,15 @@ func _process(dt: float) -> void:
 		game.events.clear()   # sim GELÉE (pas de step → pas de purge du champ) : on scrube playerZ à la main
 	elif not _demoStepped:
 		game.step(dt, inp)
-	_checkpoint_stage_if_needed()
 	if _forceBoostShot:
 		game.boostFx = true
 	audio.set_material(_decor_mat(_decor()))   # SFX PAR AMBIANCE : timbre des rebonds selon le décor
 	for ev in game.events:
+		_track_stage_metric_event(ev)
 		audio.play_event(ev)
 		_react_event(ev)                       # particules + shake + squash selon l'event
+	_finalize_stage_metrics_if_needed()
+	_checkpoint_stage_if_needed()
 	_track_onboarding_frame(game.events, dt)
 	if game.status != _prevStatus:
 		var player_run := not demo and not _tutorialMode and not (_editor != null and _editor.test_mode)

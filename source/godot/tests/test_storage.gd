@@ -68,6 +68,8 @@ func _test_roundtrip() -> void:
 	# Profil non trivial : muté par une partie pour peupler worldStars/achievements.
 	var p := P.normalize_profile({"shards": 320, "ownedBall": [0, 2], "ballSkin": 2, "difficulty": 2})
 	P.apply_run(p, {"score": 3000, "stageReached": 5, "wallsBroken": 10})
+	P.apply_stage_medals(p, "generated", 2, 43)
+	P.note_best_score(p, "generated", 3456)
 
 	var saved := S.save_profile(p, TEST_PATH)
 	_check(saved == true, "save_profile renvoie true")
@@ -89,6 +91,8 @@ func _test_roundtrip() -> void:
 	# achievements préservés.
 	_check(back["achievements"].has("first"), "roundtrip achievement 'first'")
 	_check(back["achievements"].has("stage5"), "roundtrip achievement 'stage5'")
+	_check(int((back["stageMedals"] as Dictionary).get("generated:2", 0)) == 43, "roundtrip médaille de stage")
+	_check(P.best_score(back, "generated") == 3456, "roundtrip meilleur score")
 
 # ------------------------------------------------------------------
 ## Fichier corrompu (JSON invalide, ou JSON valide mais pas un objet) -> défaut, pas de crash.

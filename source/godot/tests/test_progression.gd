@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_test_level_curve()
 	_test_apply_run()
 	_test_shop()
+	_test_medals()
 	if _ok:
 		print("✅ PROGRESSION GODOT OK")
 	else:
@@ -48,6 +49,8 @@ func _test_default() -> void:
 	_check(int(d["ballSkin"]) == 0, "default ballSkin")
 	_check(int(d["paddleSkin"]) == 0, "default paddleSkin")
 	_check(String(d["lastRunId"]) == "", "default lastRunId vide")
+	_check((d["stageMedals"] as Dictionary).is_empty(), "default stageMedals vide")
+	_check(int((d["bestScores"] as Dictionary)["generated"]) == 0, "default best score IA = 0")
 	# Normaliser le profil par défaut doit être idempotent.
 	var n := P.normalize_profile(P.default_profile())
 	_check(int(n["difficulty"]) == 1 and int(n["shards"]) == 0, "normalize(default) stable")
@@ -106,6 +109,11 @@ func _test_corruption() -> void:
 	_check(int(sk2["ballSkin"]) == 1, "ballSkin 1 possédé -> 1")
 	_check(String(P.normalize_profile({"lastRunId": 123})["lastRunId"]) == "", "lastRunId non-string refuse")
 	_check(String(P.normalize_profile({"lastRunId": "run-abc"})["lastRunId"]) == "run-abc", "lastRunId valide conserve")
+	var medal_safe := P.normalize_profile({"stageMedals": {"generated:2": 63, "hack:1": 63, "generated:nope": 12}})
+	_check(int((medal_safe["stageMedals"] as Dictionary).get("generated:2", 0)) == 63, "médaille valide conservée")
+	_check((medal_safe["stageMedals"] as Dictionary).size() == 1, "clés médaille hostiles filtrées")
+	var scores_safe: Dictionary = P.normalize_profile({"bestScores": {"generated": 9876, "hack": 999999}})["bestScores"]
+	_check(int(scores_safe["generated"]) == 9876 and not scores_safe.has("hack"), "bestScores modes connus seulement")
 
 	# worldStars corrompu : clamp 0..3, clés invalides ignorées
 	var wsp := P.normalize_profile({"worldStars": {"0": 5, "1": -2, "abc": 3, "2": 2}})
@@ -270,3 +278,19 @@ func _test_shop() -> void:
 	_check(int(p["shards"]) == 150, "shards 300-150 = 150")
 	_check(int(p["paddleSkin"]) == 1, "paddle 1 équipé")
 	_check(int(p["ballSkin"]) == 1, "ballSkin inchangé par achat paddle")
+
+# ------------------------------------------------------------------
+func _test_medals() -> void:
+	var p := P.default_profile()
+	var first := P.apply_stage_medals(p, "generated", 3, 43) # temps OR, précision SILVER, rebonds SILVER
+	_check(bool(first["improved"]), "première médaille améliore")
+	_check(int(first["delta"]) == 7, "première médaille = 7 points")
+	# Deuxième passage : améliore uniquement précision vers OR, sans perdre les autres axes.
+	var second := P.apply_stage_medals(p, "generated", 3, 15)
+	_check(int(second["delta"]) == 1, "amélioration d'un axe = +1")
+	_check(P.total_medal_points(p) == 8, "total médaille fusionné = 8")
+	_check(P.note_best_score(p, "generated", 5000), "nouveau meilleur score")
+	_check(not P.note_best_score(p, "generated", 4000), "score inférieur ignoré")
+	_check(P.best_score(p, "generated") == 5000, "meilleur score conservé")
+	var chapter := P.chapter_info({"bestStage": 9}, 50)
+	_check(int(chapter["current"]) == 3 and int(chapter["count"]) == 13, "stage 9 = chapitre 3/13")

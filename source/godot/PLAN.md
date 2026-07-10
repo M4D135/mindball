@@ -64,7 +64,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-26 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité et la reprise de run. RESTE : playtests réels,
+27 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise et les médailles de performance. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
 `godot/build/ricochey.x86_64`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, Espace=lancer,

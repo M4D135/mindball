@@ -119,6 +119,31 @@ Objectif : une fermeture d'onglet, une mise en veille mobile ou un crash ne doit
 - 26 tests headless documentés ; profil, checkpoint, corruption, scène 3D et export release validés.
 - Prochaine boucle : médailles de performance et carte de progression par chapitres.
 
+## Sprint 5 — Médailles de performance
+
+Objectif : donner un but de maîtrise après la découverte, sans énergie, achat de vies ni classement obligatoire.
+
+- [x] Trois médailles par stage terminé : temps, précision et efficacité en ricochets.
+- [x] Rangs Bronze/Argent/Or avec seuils purs, documentés et indépendants du framerate.
+- [x] Une vie perdue plafonne les rangs à Argent ; deux pertes les plafonnent à Bronze.
+- [x] Meilleur rang conservé séparément pour chaque axe : améliorer la vitesse ne peut pas effacer un ancien Or de précision.
+- [x] Records compacts par mode et stage, normalisés contre les profils corrompus.
+- [x] Meilleur score local séparé pour Official, IA 50, Infini et Mes Levels.
+- [x] Toast lisible à chaque stage franchi et résumé Médailles/Chapitre/Best au titre.
+- [x] Persistance immédiate au passage de stage et roundtrip de stockage testé.
+- [x] Export Web build 130 et contrat headless dédié.
+- [ ] Écran carte détaillé des 13 chapitres et des médailles de chaque stage.
+
+### Revue du 10 juillet 2026
+
+- Les trois axes évitent qu'une seule stratégie domine : aller vite, réussir des sauvetages au bord et limiter les échanges inutiles.
+- Les seuils s'assouplissent légèrement avec le numéro de stage pour ne pas rendre l'Or impossible dans les niveaux tardifs.
+- Le système récompense la maîtrise sans punir l'expérimentation : un stage terminé donne au minimum Bronze.
+- Captures Metal wide/portrait : toast à deux lignes lisible sans masquer le stage, le temps ni le sélecteur D.
+- Le sélecteur WIDE/PORTRAIT est réduit à un pictogramme `D › orientation` peu contrasté, tout en conservant une grande zone cliquable ; il reste masqué sur téléphone où la rotation est automatique.
+- 27 tests headless documentés ; profils anciens migrés automatiquement avec zéro médaille et zéro meilleur score.
+- Prochaine boucle : carte de campagne interactive par chapitres.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -132,7 +157,7 @@ Objectif : une fermeture d'onglet, une mise en veille mobile ou un crash ne doit
 
 ### P1 — Rétention saine
 
-- Médailles temps/précision/rebonds et meilleur score local.
+- [x] Médailles temps/précision/rebonds et meilleur score local.
 - Défi quotidien déterministe et classements Game Center à terme.
 - Carte de campagne en chapitres avec paliers visuels et récompenses cosmétiques.
 - Télémétrie locale opt-in pour abandon, décès et durée de niveau.

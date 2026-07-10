@@ -86,6 +86,7 @@
 							<div class="rc-step"><strong>Confort</strong><span>réduire flashs, stroboscope et secousses</span></div>
 							<div class="rc-step"><strong>Lisibilité</strong><span>palette daltonienne et HUD agrandi à 124 %</span></div>
 							<div class="rc-step"><strong>Reprise</strong><span>le dernier stage validé survit à la fermeture ou au crash</span></div>
+							<div class="rc-step"><strong>Médailles</strong><span>temps, précision et ricochets, avec meilleur score local</span></div>
 							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
 							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT</span></div>
 						</div>

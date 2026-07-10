@@ -10,6 +10,8 @@
 class_name Progression
 extends RefCounted
 
+const PerformanceMedals := preload("res://core/performance_medals.gd")
+
 # --- Bornes de sécurité (identiques au TS) ---
 const MAX_SCALAR := 1000000000000   # 1e12 : runs/totalScore/wallsBroken
 const MAX_CURRENCY := 1000000000    # 1e9  : shards/xp (borne aussi la boucle de level_info)
@@ -56,7 +58,8 @@ static func default_profile() -> Dictionary:
 		"v": 1, "bestStage": 0, "runs": 0, "shards": 0, "xp": 0, "totalScore": 0,
 		"wallsBroken": 0, "achievements": [], "worldStars": {}, "reduceFlash": false, "muted": false,
 		"ballSkin": 0, "paddleSkin": 0, "ownedBall": [0], "ownedPaddle": [0], "difficulty": 1,
-		"lastRunId": "",
+		"lastRunId": "", "stageMedals": {},
+		"bestScores": {"official": 0, "generated": 0, "infinite": 0, "personal": 0},
 	}
 
 # =====================================================================
@@ -121,6 +124,31 @@ static func _run_id(v: Variant) -> String:
 		return ""
 	var out := String(v).strip_edges()
 	return out.substr(0, 96) if out.length() > 96 else out
+
+static func _stage_medals(v: Variant) -> Dictionary:
+	var out := {}
+	if not v is Dictionary:
+		return out
+	var raw: Dictionary = v
+	for raw_key in raw.keys():
+		var key := String(raw_key)
+		var parts := key.split(":", false, 1)
+		if parts.size() != 2 or not String(parts[0]) in PerformanceMedals.MODES or not String(parts[1]).is_valid_int():
+			continue
+		var stage := clampi(String(parts[1]).to_int(), 1, MAX_STAGE)
+		var code := _int_in(raw[raw_key], 0, 63, 0)
+		if code > 0:
+			out[PerformanceMedals.record_key(String(parts[0]), stage)] = code
+	return out
+
+static func _best_scores(v: Variant) -> Dictionary:
+	var out := {"official": 0, "generated": 0, "infinite": 0, "personal": 0}
+	if not v is Dictionary:
+		return out
+	var raw: Dictionary = v
+	for mode in PerformanceMedals.MODES:
+		out[mode] = _field(raw, mode, 0, MAX_SCALAR, 0)
+	return out
 
 ## Ensemble d'entiers uniques bornés [0,maxIdx] + indices forcés, trié (= intSet du TS).
 static func _int_set(v: Variant, max_idx: int, force: Array) -> Array[int]:
@@ -198,6 +226,8 @@ static func normalize_profile(raw: Variant) -> Dictionary:
 		"ownedPaddle": owned_paddle,
 		"difficulty": _field(p, "difficulty", 0, 2, 1),
 		"lastRunId": _run_id(p.get("lastRunId", "")),
+		"stageMedals": _stage_medals(p.get("stageMedals", {})),
+		"bestScores": _best_scores(p.get("bestScores", {})),
 	}
 
 # =====================================================================
@@ -323,3 +353,50 @@ static func total_stars(p: Dictionary) -> int:
 	for v in ws.values():
 		sum += int(v)
 	return sum
+
+## Conserve le meilleur rang de CHAQUE axe pour un stage (un nouvel or ne peut jamais effacer
+## un ancien or d'une autre catégorie). Retourne le gain net de points de médaille.
+static func apply_stage_medals(p: Dictionary, mode: String, stage: int, code: int) -> Dictionary:
+	var safe_mode := mode if mode in PerformanceMedals.MODES else "generated"
+	var key := PerformanceMedals.record_key(safe_mode, stage)
+	var records: Dictionary = p.get("stageMedals", {})
+	var old_code := int(records.get(key, 0))
+	var new_code := PerformanceMedals.best(old_code, code)
+	records[key] = new_code
+	p["stageMedals"] = records
+	return {
+		"key": key,
+		"old": old_code,
+		"code": new_code,
+		"delta": PerformanceMedals.points(new_code) - PerformanceMedals.points(old_code),
+		"improved": new_code != old_code,
+	}
+
+static func note_best_score(p: Dictionary, mode: String, score: int) -> bool:
+	var safe_mode := mode if mode in PerformanceMedals.MODES else "generated"
+	var scores: Dictionary = p.get("bestScores", _best_scores({}))
+	var old_score := int(scores.get(safe_mode, 0))
+	var next_score := clampi(score, 0, MAX_SCALAR)
+	if next_score <= old_score:
+		return false
+	scores[safe_mode] = next_score
+	p["bestScores"] = scores
+	return true
+
+static func best_score(p: Dictionary, mode: String) -> int:
+	var scores: Dictionary = p.get("bestScores", {})
+	return int(scores.get(mode if mode in PerformanceMedals.MODES else "generated", 0))
+
+static func total_medal_points(p: Dictionary) -> int:
+	var total := 0
+	var records: Dictionary = p.get("stageMedals", {})
+	for code in records.values():
+		total += PerformanceMedals.points(int(code))
+	return total
+
+## Un chapitre = quatre stages, comme worldStars. bestStage=0 garde le chapitre 1 visible.
+static func chapter_info(p: Dictionary, total_stages := 50) -> Dictionary:
+	var count := maxi(1, ceili(float(maxi(1, total_stages)) / 4.0))
+	var best := clampi(int(p.get("bestStage", 0)), 0, maxi(1, total_stages))
+	var current := clampi(int(floor(float(maxi(1, best) - 1) / 4.0)) + 1, 1, count)
+	return {"current": current, "count": count, "best_stage": best}

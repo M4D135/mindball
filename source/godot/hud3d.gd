@@ -42,13 +42,20 @@ var resume_mode := ""
 var profile_level := 1
 var profile_best_stage := 0
 var profile_shards := 0
+var profile_medals := 0
+var profile_chapter := 1
+var profile_chapter_count := 13
+var profile_best_score := 0
 var progression_notice := ""
+var medal_toast_title := ""
+var medal_toast_detail := ""
+var medal_toast_t := 0.0
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 129-recovery"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 130-medals"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -237,6 +244,8 @@ func _draw_title(sz: Vector2) -> void:
 	var profile_text := "NIV %d  ·  RECORD S%d  ·  %d ECLATS" % [profile_level, profile_best_stage, profile_shards]
 	var profile_y := bar_y + clampf(float(logo_h) * 0.43, 29.0, 43.0)
 	_ctext(sz, profile_text, profile_y, int(clampf(minf(sz.x, sz.y) * 0.025, 13.0, 20.0)), Color(0.84, 0.92, 1.0, 0.92))
+	var chapter_text := "MED %d  ·  CH %d/%d  ·  BEST %d" % [profile_medals, profile_chapter, profile_chapter_count, profile_best_score]
+	_ctext(sz, chapter_text, profile_y + clampf(minf(sz.x, sz.y) * 0.033, 18.0, 27.0), int(clampf(minf(sz.x, sz.y) * 0.021, 12.0, 17.0)), Color(1.0, 0.78, 0.28, 0.90))
 	_draw_title_mode_buttons(sz)
 	if not compact:
 		_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
@@ -628,6 +637,26 @@ func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
 	var h := int(clampf(minf(max_h, fit_h), 13.0, max_h))
 	draw_string(_fontB, Vector2(r.position.x, r.position.y + r.size.y * 0.64), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, h, Color(0.94, 0.98, 1.0))
 
+## Sélecteur WIDE/PORTRAIT volontairement discret : la grande zone `hit` reste confortable,
+## mais le visuel n'est qu'une petite capsule fine avec D + silhouette de la vue cible.
+func _draw_layout_toggle(hit: Rect2, target_mode: String, accent: Color, on_title := false) -> void:
+	var visual_w := 92.0 if on_title else 76.0
+	var visual_h := 30.0 if on_title else 26.0
+	var visual_x := hit.end.x - visual_w if on_title else hit.position.x + (hit.size.x - visual_w) * 0.5
+	var r := Rect2(Vector2(visual_x, hit.position.y + (hit.size.y - visual_h) * 0.5), Vector2(visual_w, visual_h))
+	draw_rect(r, Color(0.003, 0.009, 0.024, 0.48), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.46), false, 1.0)
+	draw_string(_fontB, Vector2(r.position.x + 8.0, r.position.y + r.size.y * 0.68), "D", HORIZONTAL_ALIGNMENT_LEFT, 18.0, int(14.0 if on_title else 13.0), Color(0.92, 0.96, 1.0, 0.76))
+	var arrow_x := r.position.x + 31.0
+	var cy := r.position.y + r.size.y * 0.50
+	draw_line(Vector2(arrow_x - 3.0, cy - 3.0), Vector2(arrow_x, cy), Color(accent.r, accent.g, accent.b, 0.52), 1.0)
+	draw_line(Vector2(arrow_x, cy), Vector2(arrow_x - 3.0, cy + 3.0), Color(accent.r, accent.g, accent.b, 0.52), 1.0)
+	var icon_h := 17.0 if target_mode == "portrait" else 11.0
+	var icon_w := 11.0 if target_mode == "portrait" else 19.0
+	var icon := Rect2(Vector2(r.end.x - icon_w - 11.0, cy - icon_h * 0.5), Vector2(icon_w, icon_h))
+	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.08), true)
+	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.68), false, 1.0)
+
 func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, locked := false, selected := false) -> void:
 	draw_rect(r.grow(9.0), Color(accent.r, accent.g, accent.b, 0.09 if selected else 0.045), true)
 	draw_rect(r, Color(0.008, 0.014, 0.030, 0.94), true)
@@ -737,9 +766,9 @@ func _draw_hud_buttons(sz: Vector2) -> void:
 		_draw_action_button(title_editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 		_draw_action_button(title_options_button_rect(sz), "OPTIONS", Color(0.70, 0.74, 1.0))
 		if layout_toggle_visible:
-			var target := "PORTRAIT" if game_layout_mode == "wide" else "WIDE"
-			var accent := Color(1.0, 0.48, 0.92) if target == "PORTRAIT" else Color(0.15, 0.96, 1.0)
-			_draw_action_button(title_layout_button_rect(sz), "D > " + target, accent)
+			var target := "portrait" if game_layout_mode == "wide" else "wide"
+			var accent := Color(1.0, 0.48, 0.92) if target == "portrait" else Color(0.15, 0.96, 1.0)
+			_draw_layout_toggle(title_layout_button_rect(sz), target, accent, true)
 	else:
 		_draw_action_button(editor_button_rect(sz), editor_label, Color(0.20, 0.85, 1.0))
 	if String(game.status) in ["ready", "playing", "paused"]:
@@ -788,22 +817,12 @@ func _draw_orientation_chip(sz: Vector2, _topY: float, _hs: int) -> Rect2:
 	var mode := String(game_layout_mode)
 	var pref := String(orientation_pref)
 	var meaningful := pref == "portrait" or pref == "wide"
-	var label := "D > WIDE" if mode == "portrait" else "D > PORTRAIT"
+	var target := "wide" if mode == "portrait" else "portrait"
 	var accent := Color(0.15, 0.96, 1.0) if mode == "wide" else Color(1.0, 0.48, 0.92)
 	if meaningful:
 		accent = Color(1.0, 0.84, 0.28) if pref != mode else (Color(0.18, 1.0, 0.56) if pref == "wide" else Color(1.0, 0.36, 0.88))
 	var r := game_layout_button_rect(sz)
-	var h := r.size.y
-	draw_rect(r.grow(5.0), Color(accent.r, accent.g, accent.b, 0.07), true)
-	draw_rect(r, Color(0.003, 0.009, 0.024, 0.72), true)
-	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.94), false, 2.0)
-	var icon_w := h * (1.05 if mode == "portrait" else 1.45)
-	var icon_h := h * (1.45 if mode == "portrait" else 1.05)
-	var ix := r.position.x + 12.0
-	var iy := r.position.y + (h - icon_h) * 0.5
-	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.22), true)
-	draw_rect(Rect2(Vector2(ix, iy), Vector2(icon_w, icon_h)), Color(accent.r, accent.g, accent.b, 0.88), false, 2.0)
-	draw_string(_fontB, Vector2(r.position.x + 18.0 + icon_w, r.position.y + h * 0.66), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - icon_w - 24.0, int(clampf(h * 0.38, 13.0, 19.0)), Color(0.96, 1.0, 1.0, 0.94))
+	_draw_layout_toggle(r, target, accent, false)
 	return r
 
 func _draw_paywall(sz: Vector2) -> void:
@@ -971,6 +990,20 @@ func _draw_tutorial_outcome(sz: Vector2) -> void:
 func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:
 	draw_string(_font, Vector2(0, sz.y / 2.0 + dy), text, HORIZONTAL_ALIGNMENT_CENTER, sz.x, h, Color(1, 1, 1))
 
+func _draw_medal_toast(sz: Vector2, top_y: float) -> void:
+	if medal_toast_t <= 0.0 or medal_toast_title == "":
+		return
+	var alpha := clampf(medal_toast_t / 0.55, 0.0, 1.0)
+	var w := minf(720.0, sz.x - 24.0)
+	var h := clampf(sz.y * 0.092, 62.0, 82.0)
+	var y := top_y + clampf(sz.y * 0.092, 68.0, 96.0)
+	var panel := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	draw_rect(panel.grow(5.0), Color(1.0, 0.68, 0.12, 0.08 * alpha), true)
+	draw_rect(panel, Color(0.005, 0.010, 0.024, 0.92 * alpha), true)
+	draw_rect(panel, Color(1.0, 0.76, 0.22, 0.90 * alpha), false, 2.0)
+	draw_string(_fontB, Vector2(panel.position.x, panel.position.y + panel.size.y * 0.39), medal_toast_title, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, int(clampf(panel.size.y * 0.28, 16.0, 24.0)), Color(1.0, 0.94, 0.72, alpha))
+	draw_string(_font, Vector2(panel.position.x + 5.0, panel.position.y + panel.size.y * 0.75), medal_toast_detail, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x - 10.0, int(clampf(minf(panel.size.y * 0.22, panel.size.x * 0.030), 12.0, 18.0)), Color(0.92, 0.96, 1.0, alpha))
+
 var show_fps := false   # diagnostic --fps : compteur en haut au centre (vérifier le 60 fps sur device)
 
 func _draw() -> void:
@@ -1040,6 +1073,7 @@ func _draw() -> void:
 		draw_rect(Rect2(barX, barY, barW * frac, barH), barCol, true)
 	# VIES = toutes les billes chrome accumulées, jamais de multiplicateur caché.
 	_draw_lives(sz, mx, topY, hs)
+	_draw_medal_toast(sz, topY)
 	var st: String = game.status
 	if tutorial_mode and (tutorial_complete or tutorial_failed):
 		_draw_tutorial_outcome(sz)

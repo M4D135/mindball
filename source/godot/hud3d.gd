@@ -64,7 +64,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 133-feedback"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 134-performance"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -971,7 +971,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
 		draw_rect(panel, Color(0.0, 0.0, 0.0, 0.92), true)
 		draw_rect(panel, Color(0.70, 0.74, 1.0, 0.88), false, 2.0)
-		var quality_labels := {"weak": "FLUIDE", "strong": "QUALITE"} if _native_ios() else {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
+		var quality_labels := {"weak": "FLUIDE", "strong": "QUALITE"} if (_native_mobile() or touch_mode) else {"weak": "PC FAIBLE", "strong": "PC COSTAUD"}
 		for q in ["weak", "strong"]:
 			var qr := quality_choice_rect(q, sz)
 			var qidx: int = int({"weak": 0, "strong": 1}[q])

@@ -216,6 +216,27 @@ Objectif : donner au joueur le contrôle immédiat des retours sensoriels et pr�
 - Un nouveau garde-fou couvre profil neuf, migration, corruption de types, roundtrip, coupure des voix audio et géométrie responsive.
 - Prochaine boucle : profilage 60 fps et budget mémoire/GPU sur cible mobile d'entrée de gamme.
 
+## Sprint 9 — Budget 60 fps et profil FLUIDE
+
+Objectif : disposer d'une marge mesurable avant les builds iOS et éviter qu'un téléphone inconnu démarre avec le rendu le plus coûteux.
+
+- [x] Banc de rendu reproductible sur la vraie scène 3D, stage 8, avec warmup, p95/p99, draw calls, primitives et mémoire.
+- [x] Neuf `ImmediateMesh` persistants remplacent neuf créations de ressources par frame.
+- [x] Sphère chrome FLUIDE allégée de 96×48 à 32×16 segments ; QUALITÉ reste inchangée.
+- [x] Web tactile/iOS/Android inconnus démarrent prudemment en FLUIDE ; appareils haut de gamme reconnus et desktop gardent QUALITÉ.
+- [x] Libellés mobiles `FLUIDE / QUALITÉ`, choix manuel prioritaire et persistant.
+- [x] Budget automatique : p99 ≤ 20 ms, draw calls ≤ 70, FLUIDE ≤ 6 000 primitives et ≤ 200 Mo vidéo.
+- [x] Export Web build 134, QA 390×844 tactile (`D` masqué, FLUIDE sélectionné) et suite complète de 32 tests.
+- [ ] Profilage Xcode Instruments sur iPhone d'entrée de gamme et test thermique de 15 minutes.
+
+### Revue en cours du 10 juillet 2026
+
+- En 1280×720 FLUIDE, les primitives passent d'environ 13 532 à 5 210 (−61,5 %) et le p99 de 18,06 à 16,67 ms.
+- Le profil FLUIDE conserve environ 186 Mo vidéo contre 253 Mo en QUALITÉ sur le scénario desktop de référence.
+- En 390×844 FLUIDE : 116,8 fps de marge sur Mac M5, p99 11,46 ms, 61 draw calls, 5 127 primitives et 165,47 Mo vidéo ; budget vert.
+- Les chiffres Mac servent de comparaison avant/après, pas de certification iPhone. La validation physique reste obligatoire.
+- Prochaine boucle : packaging natif reproductible et audit des presets/signatures/entitlements.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -224,7 +245,7 @@ Objectif : donner au joueur le contrôle immédiat des retours sensoriels et pr�
 - [~] Audit automatisé des dix premiers niveaux terminé ; playtest humain et checkpoints de runs longs à faire.
 - [x] Contraste danger/bonus, option daltonisme et taille HUD.
 - [x] Reprise instantanée, sauvegarde de progression et crash recovery.
-- Profilage 60 fps sur iPhone d'entrée de gamme et WebKit.
+- [~] Baseline et budget 60 fps automatisés ; validation iPhone d'entrée de gamme/WebKit encore requise.
 - [x] Audio mixé, haptique réglable et mode silencieux iOS respecté par configuration.
 
 ### P1 — Rétention saine

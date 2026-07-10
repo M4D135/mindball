@@ -19,6 +19,7 @@ const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
+const PerformanceProfile := preload("res://platform/performance_profile.gd")
 const Progression := preload("res://core/progression.gd")
 const PerformanceMedals := preload("res://core/performance_medals.gd")
 const CampaignMap := preload("res://core/campaign_map.gd")
@@ -46,8 +47,8 @@ const OFFICIAL_SAVE_PATH := "user://ricochey_official_levels.json"
 const PERSONAL_SAVE_PATH := "user://ricochey_levels.json"
 const LOCAL_SETTINGS_PATH := "user://ricochey_local_settings.json"
 const PRE_RELEASE_UNLOCK_ALL := true
-const RENDER_QUALITY_WEAK := 0
-const RENDER_QUALITY_STRONG := 1
+const RENDER_QUALITY_WEAK := PerformanceProfile.WEAK
+const RENDER_QUALITY_STRONG := PerformanceProfile.STRONG
 const DEMO_ATTRACT_LEVELS := 20
 const DEMO_PAD_SPEED := 4200.0
 const FIRST_MINUTE_MS := 60000
@@ -97,6 +98,15 @@ var _specMesh: MeshInstance3D   # spéculaire bille (additif no_depth_test)
 var _shadowMesh: MeshInstance3D   # ombres de contact (blobs sombres sur le sol sous balle/obstacles)
 var _paddleMesh: MeshInstance3D    # cadre lumineux fin (outline)
 var _paddleGlass: MeshInstance3D   # vitre translucide teintée (on voit le couloir au travers)
+var _fillsGeometry: ImmediateMesh
+var _transparentGeometry: ImmediateMesh
+var _linesGeometry: ImmediateMesh
+var _shadowGeometry: ImmediateMesh
+var _fxGeometry: ImmediateMesh
+var _aoGeometry: ImmediateMesh
+var _specGeometry: ImmediateMesh
+var _paddleGeometry: ImmediateMesh
+var _paddleGlassGeometry: ImmediateMesh
 var _ball: MeshInstance3D
 var _refProbe: ReflectionProbe   # sonde de réflexion qui suit la bille → reflets du couloir néon
 var _probeTick := 0              # throttle de re-capture de la sonde (1 frame sur 5)
@@ -105,6 +115,7 @@ var _fpsFlag := false            # --fps : compteur permanent ; sinon visible se
 var _decorFrameCache := {}       # cache de _decor_at par index de stage, vidé chaque frame (2-3 calculs/frame au lieu de ~40)
 var _ballMat: StandardMaterial3D # matériau de la bille (look modifié selon le thème)
 var _ballMeshNormal: Mesh        # sphère lisse chrome (défaut)
+var _ballMeshWeak: Mesh          # sphère allégée pour Web/mobile FLUIDE
 var _ballMeshDisco: Mesh         # sphère basse-réso = FACETTES (boule disco)
 var _ballcam := false            # mode gros-plan d'inspection de la bille (--ballcam)
 var _forceBoostShot := false     # debug/capture : maintient le FOV boost pendant --shot
@@ -493,63 +504,12 @@ func _os_string(method: String) -> String:
 		return str(value)
 	return ""
 
-func _first_number_after(text: String, marker: String) -> int:
-	var p := text.find(marker)
-	if p < 0:
-		return -1
-	p += marker.length()
-	var digits := ""
-	while p < text.length():
-		var ch := text.substr(p, 1)
-		if ch >= "0" and ch <= "9":
-			digits += ch
-		elif digits != "":
-			break
-		p += 1
-	return int(digits) if digits != "" else -1
-
-func _contains_any(text: String, words: Array) -> bool:
-	for w in words:
-		if text.find(String(w)) >= 0:
-			return true
-	return false
-
-func _apple_high_end_quality(profile: String, vp: Vector2) -> int:
-	var iphone_major := _first_number_after(profile, "iphone")
-	var ipad_major := _first_number_after(profile, "ipad")
-	var chip_a := _first_number_after(profile, "a")
-	var long_edge := maxf(vp.x, vp.y)
-	var short_edge := minf(vp.x, vp.y)
-	if _contains_any(profile, ["pro max", "pro", "max", "m1", "m2", "m3", "m4", "a17", "a18", "a19"]):
-		return RENDER_QUALITY_STRONG
-	if iphone_major >= 15 or ipad_major >= 13 or chip_a >= 16:
-		return RENDER_QUALITY_STRONG
-	if long_edge >= 1180.0 and short_edge >= 760.0:
-		return RENDER_QUALITY_STRONG
-	if OS.has_feature("web") and long_edge >= 780.0 and short_edge >= 390.0:
-		return RENDER_QUALITY_STRONG
-	return RENDER_QUALITY_WEAK
-
 func _auto_render_quality() -> int:
 	var os_name := OS.get_name()
 	var is_web := OS.has_feature("web")
-	var vp := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2.ZERO
-	if not is_web and DisplayServer.get_screen_count() > 0:
-		var screen := Vector2(DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()))
-		vp = Vector2(maxf(vp.x, screen.x), maxf(vp.y, screen.y))
 	var profile := (_os_string("get_model_name") + " " + _os_string("get_processor_name")).to_lower()
-	if os_name == "iOS":
-		return _apple_high_end_quality(profile, vp)
-	if is_web:
-		var small_touch_canvas := minf(vp.x, vp.y) < 700.0 and maxf(vp.x, vp.y) < 1400.0
-		if profile.find("iphone") >= 0 or profile.find("ipad") >= 0:
-			return _apple_high_end_quality(profile, vp)
-		if small_touch_canvas:
-			return RENDER_QUALITY_STRONG if _apple_high_end_quality(profile, vp) == RENDER_QUALITY_STRONG else RENDER_QUALITY_WEAK
-		return RENDER_QUALITY_STRONG
-	if os_name == "Android":
-		return RENDER_QUALITY_STRONG if _contains_any(profile, ["ultra", "pro", "pixel 8", "pixel 9", "s23", "s24", "s25", "snapdragon 8"]) else RENDER_QUALITY_WEAK
-	return RENDER_QUALITY_STRONG
+	var touch_web := is_web and (_web_touch_capable() or _web_touch_forced())
+	return PerformanceProfile.choose(os_name, is_web, touch_web, profile)
 
 func _apply_render_quality() -> void:
 	var vp := get_viewport()
@@ -620,6 +580,12 @@ func _web_map_requested() -> bool:
 	if not OS.has_feature("web"):
 		return false
 	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('map') === '1'", true)
+	return bool(requested)
+
+func _web_options_requested() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var requested = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('options') === '1'", true)
 	return bool(requested)
 
 func _web_recovery_requested() -> bool:
@@ -757,6 +723,12 @@ func _ready() -> void:
 		game.status = "title"
 		demo = false
 		_open_chapter_map()
+	if _web_options_requested():
+		game.status = "title"
+		demo = false
+		_optionsOpen = true
+		_titleSinceMs = Time.get_ticks_msec()
+		_request_hud_refresh()
 	if _web_recovery_requested():
 		demo = false
 		_attract = false
@@ -1063,19 +1035,29 @@ func _unshaded_vc(transparent: bool) -> StandardMaterial3D:
 
 func _build_dynamic() -> void:
 	_fills = MeshInstance3D.new()
+	_fillsGeometry = ImmediateMesh.new()
+	_fills.mesh = _fillsGeometry
 	_fills.material_override = _unshaded_vc(false)
 	add_child(_fills)
 	_tfills = MeshInstance3D.new()
+	_transparentGeometry = ImmediateMesh.new()
+	_tfills.mesh = _transparentGeometry
 	_tfills.material_override = _unshaded_vc(true)   # fills qui FONDENT (murs/cubes franchis)
 	add_child(_tfills)
 	_lines = MeshInstance3D.new()
+	_linesGeometry = ImmediateMesh.new()
+	_lines.mesh = _linesGeometry
 	_lines.material_override = _unshaded_vc(true)
 	add_child(_lines)
 	_shadowMesh = MeshInstance3D.new()
+	_shadowGeometry = ImmediateMesh.new()
+	_shadowMesh.mesh = _shadowGeometry
 	_shadowMesh.material_override = _unshaded_vc(true)   # transparent → ombres douces, occultées par les murs
 	add_child(_shadowMesh)
 	# MESH ADDITIF (BLEND_ADD) : vrais glows néon qui AJOUTENT de la lumière (god-rays, wall-bounce, SSR, flash).
 	_fxAdd = MeshInstance3D.new()
+	_fxGeometry = ImmediateMesh.new()
+	_fxAdd.mesh = _fxGeometry
 	var am := StandardMaterial3D.new()
 	am.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	am.vertex_color_use_as_albedo = true
@@ -1086,9 +1068,13 @@ func _build_dynamic() -> void:
 	_fxAdd.material_override = am
 	add_child(_fxAdd)
 	_aoMesh = MeshInstance3D.new()
+	_aoGeometry = ImmediateMesh.new()
+	_aoMesh.mesh = _aoGeometry
 	_aoMesh.material_override = _unshaded_vc(true)   # alpha transparent (assombrit les coins)
 	add_child(_aoMesh)
 	_specMesh = MeshInstance3D.new()
+	_specGeometry = ImmediateMesh.new()
+	_specMesh.mesh = _specGeometry
 	var spm := StandardMaterial3D.new()
 	spm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spm.vertex_color_use_as_albedo = true
@@ -1102,6 +1088,8 @@ func _build_dynamic() -> void:
 	# RAQUETTE-VITRE : pane très transparente. Pas de réfraction écran ici : sur iOS/Metal elle peut avaler
 	# les transparents déjà dessinés derrière (fissures de briques, particules de casse).
 	_paddleGlass = MeshInstance3D.new()
+	_paddleGlassGeometry = ImmediateMesh.new()
+	_paddleGlass.mesh = _paddleGlassGeometry
 	var gm := StandardMaterial3D.new()
 	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gm.albedo_color = Color(0.55, 0.72, 0.95, 0.07)     # verre CLAIR : on voit net les effets cassés à travers
@@ -1118,6 +1106,8 @@ func _build_dynamic() -> void:
 	# RAQUETTE : matériau UNSHADED + no_depth_test → dessinée TOUJOURS au-dessus (jamais masquée).
 	# ALPHA activé → reflets de vitre translucides + éclairs électriques qui glow par-dessus le cadre.
 	_paddleMesh = MeshInstance3D.new()
+	_paddleGeometry = ImmediateMesh.new()
+	_paddleMesh.mesh = _paddleGeometry
 	var pm := StandardMaterial3D.new()
 	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pm.vertex_color_use_as_albedo = true
@@ -1137,6 +1127,12 @@ func _build_ball() -> void:
 	sm.rings = 48
 	_ball.mesh = sm
 	_ballMeshNormal = sm
+	var wm := SphereMesh.new()
+	wm.radius = C.BALL_R * S
+	wm.height = C.BALL_R * S * 2.0
+	wm.radial_segments = 32
+	wm.rings = 16
+	_ballMeshWeak = wm
 	# MESH DISCO : sphère BASSE RÉSO → facettes (boule à facettes de boîte de nuit) pour le passage disco.
 	var dm := SphereMesh.new()
 	dm.radius = C.BALL_R * S
@@ -2070,15 +2066,14 @@ func _frame(x: float, y: float, hw: float, hh: float, zr: float, col: Color) -> 
 
 func _draw_specular() -> void:
 	# SPÉCULAIRE : point chaud brillant qui glisse à la surface de la bille chrome (highlight 3D mobile).
-	if _specMesh == null:
+	if _specMesh == null or _specGeometry == null:
 		return
+	_specGeometry.clear_surfaces()
 	if game.status == "title" or game.status == "intro" or game.balls.is_empty():
-		_specMesh.mesh = null
 		return
 	var b = game.balls[0]
 	var zr: float = b.z - game.playerZ
 	if zr <= 0.0 or zr > DRAW:
-		_specMesh.mesh = null
 		return
 	var r := float(C.BALL_R)
 	var gx: float = b.x + sin(game.time * 1.3) * r * 0.32
@@ -2088,7 +2083,7 @@ func _draw_specular() -> void:
 	var c := Color(2.6, 2.8, 3.2, 0.95)
 	var ce := Color(2.6, 2.8, 3.2, 0.0)
 	var ctr := _p3(gx, gy, gzr)
-	var im := ImmediateMesh.new()
+	var im := _specGeometry
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(10):
 		var a0 := TAU * float(i) / 10.0
@@ -2097,14 +2092,13 @@ func _draw_specular() -> void:
 		im.surface_set_color(ce); im.surface_add_vertex(_p3(gx + sr * cos(a0), gy + sr * sin(a0), gzr))
 		im.surface_set_color(ce); im.surface_add_vertex(_p3(gx + sr * cos(a1), gy + sr * sin(a1), gzr))
 	im.surface_end()
-	_specMesh.mesh = im
 
 ## OMBRES DE CONTACT : blobs sombres dégradés sur le SOL, sous la balle et les obstacles → grounding 3D.
 func _draw_shadows() -> void:
-	if _shadowMesh == null:
+	if _shadowMesh == null or _shadowGeometry == null:
 		return
+	_shadowGeometry.clear_surfaces()
 	if game.status == "title" or game.status == "intro" or game.balls.is_empty():
-		_shadowMesh.mesh = null
 		return
 	var HH := float(C.HALF_H)
 	var verts: Array = []
@@ -2125,15 +2119,13 @@ func _draw_shadows() -> void:
 	for b in game.balls:
 		_collect_glow(verts, b.x, maxf(0.0, b.z - game.playerZ), b.y, HH, float(C.BALL_R), neon)
 	if verts.is_empty():
-		_shadowMesh.mesh = null
 		return
-	var im := ImmediateMesh.new()
+	var im := _shadowGeometry
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for v in verts:
 		im.surface_set_color(v[1])
 		im.surface_add_vertex(v[0])
 	im.surface_end()
-	_shadowMesh.mesh = im
 
 ## Un blob d'ombre (décagone dégradé centre opaque → bord transparent) sur le sol en (x, zr), assombri et
 ## RÉTRÉCI quand l'objet est près du sol, plus grand et plus pâle quand il est haut → vraie ombre de contact.
@@ -2536,41 +2528,41 @@ func _build_world() -> void:
 			_fxtri(_p3(px - s, py, pzr), _p3(px + s, py, pzr), _p3(px, py - s * 0.55, pzr), hot, hot, dim)
 
 	# émission : seulement si non vide (sinon ImmediateMesh.surface_end() erreur)
-	var imf := ImmediateMesh.new()
+	var imf := _fillsGeometry
+	imf.clear_surfaces()
 	if _fv.size() > 0:
 		imf.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 		for i in range(_fv.size()):
 			imf.surface_set_color(_fc[i]); imf.surface_add_vertex(_fv[i])
 		imf.surface_end()
-	_fills.mesh = imf
-	var imt := ImmediateMesh.new()
+	var imt := _transparentGeometry
+	imt.clear_surfaces()
 	if _tv.size() > 0:
 		imt.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 		for i in range(_tv.size()):
 			imt.surface_set_color(_tc[i]); imt.surface_add_vertex(_tv[i])
 		imt.surface_end()
-	_tfills.mesh = imt
-	var iml := ImmediateMesh.new()
+	var iml := _linesGeometry
+	iml.clear_surfaces()
 	if _lv.size() > 0:
 		iml.surface_begin(Mesh.PRIMITIVE_LINES)
 		for i in range(_lv.size()):
 			iml.surface_set_color(_lc[i]); iml.surface_add_vertex(_lv[i])
 		iml.surface_end()
-	_lines.mesh = iml
-	var imx := ImmediateMesh.new()
+	var imx := _fxGeometry
+	imx.clear_surfaces()
 	if _xv.size() > 0:
 		imx.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 		for i in range(_xv.size()):
 			imx.surface_set_color(_xc[i]); imx.surface_add_vertex(_xv[i])
 		imx.surface_end()
-	_fxAdd.mesh = imx
-	var ima := ImmediateMesh.new()
+	var ima := _aoGeometry
+	ima.clear_surfaces()
 	if _av.size() > 0:
 		ima.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 		for i in range(_av.size()):
 			ima.surface_set_color(_ac[i]); ima.surface_add_vertex(_av[i])
 		ima.surface_end()
-	_aoMesh.mesh = ima
 
 ## DÉCOR du stage selon le PASSAGE THÉMÉ (disco/ice/casino/inferno/storm/void) ou normal.
 ## Chaque thème = palette + type de sol + néon distincts → les décors VARIENT à mesure qu'on avance.
@@ -3427,8 +3419,9 @@ func _apply_ball_theme() -> void:
 			_ball.mesh = _ballMeshDisco                              # FACETTES (boîte de nuit)
 		_ballMat.roughness = 0.14
 	else:
-		if _ball.mesh != _ballMeshNormal:
-			_ball.mesh = _ballMeshNormal
+		var target_mesh := _ballMeshWeak if _renderQuality == RENDER_QUALITY_WEAK else _ballMeshNormal
+		if _ball.mesh != target_mesh:
+			_ball.mesh = target_mesh
 		_ballMat.roughness = 0.0
 	_ballMat.emission_enabled = false
 
@@ -3451,7 +3444,8 @@ func _update_paddle3d() -> void:
 		# ANTICIPATION du service : le cadre PULSE (cadence liée à la vitesse de lancement du stage).
 		var cad: float = 5.0 + game._launch_speed() / C.MAX_VZ * 2.0
 		col.a *= 0.3 + 0.7 * (0.5 + 0.5 * sin(game.time * cad))
-	var im := ImmediateMesh.new()
+	var im := _paddleGeometry
+	im.clear_surfaces()
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	# UNE SEULE bordure (4 barres) — sa couleur/animation (arc-en-ciel selon options) suffit, PAS d'éclairs.
 	_pq(im, x - hw, y - hh, x + hw, y - hh + t, col)   # barre haut
@@ -3459,14 +3453,13 @@ func _update_paddle3d() -> void:
 	_pq(im, x - hw, y - hh, x - hw + t, y + hh, col)   # barre gauche
 	_pq(im, x + hw - t, y - hh, x + hw, y + hh, col)   # barre droite
 	im.surface_end()
-	_paddleMesh.mesh = im
 	# VITRE : simple pane intérieure avec NORMALE face caméra → c'est le MATÉRIAU verre (réfraction écran +
 	# spéculaire + fresnel de bord, cf _build_dynamic) qui fait le rendu réaliste, PAS un reflet dessiné.
-	var gi := ImmediateMesh.new()
+	var gi := _paddleGlassGeometry
+	gi.clear_surfaces()
 	gi.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	_pqn(gi, x - hw + t, y - hh + t, x + hw - t, y + hh - t)
 	gi.surface_end()
-	_paddleGlass.mesh = gi
 
 ## Quad plein (au plan joueur zr=0) pour les barres de la raquette.
 func _pq(im: ImmediateMesh, x0: float, y0: float, x1: float, y1: float, col: Color) -> void:

@@ -64,7 +64,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-30 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing et le feedback. RESTE : playtests réels,
+32 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le feedback et les budgets de rendu. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et packaging stores. Lancer : `~/bin/godot --path godot/` ou
 `godot/build/ricochey.x86_64`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, M=son, Espace=lancer,
@@ -75,6 +75,8 @@ palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les pla
 stage validé peut être repris après fermeture ou crash sans doubler XP/éclats. La carte CARTE expose
 13 chapitres, les trois médailles de chaque stage et le prochain palier jouable. Les validations
 récupèrent progressivement des vies et chaque nouveau chapitre restaure le socle de cinq vies.
+Le profil FLUIDE est désormais le défaut prudent des appareils tactiles inconnus ; son banc stage 8
+borne p99, draw calls, primitives et mémoire vidéo avant chaque optimisation mobile.
 
 ## Régénérer la référence (`tests/level_ref.json`)
 Si `web/src/core/level.ts` change, régénérer l'empreinte de référence (sinon le test compare à

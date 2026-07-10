@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-30 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+32 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -23,6 +23,8 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_campaign_map.gd` | Découpage 50 stages/13 chapitres, prochain palier, verrous, relecture et agrégation des médailles du bon mode. |
 | `test_campaign_pacing.gd` | Récupération de vies après validation, plein de chapitre, isolation du mode Infini et tuning mesuré des niveaux 7/9. |
 | `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
+| `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
+| `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
 
 ## Goldens & régénération
 
@@ -39,7 +41,7 @@ Deux goldens, deux rôles distincts :
 
 ## Outils QA (hors `test_*.gd`, ne sont PAS lancés par `run-tests.sh`)
 
-Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). `qa_first10_novice.gd` ajoute latence, quantification et erreur déterministe pour comparer le pacing des dix premiers stages ; `qa_record_official_replay.gd` accepte `--pad-speeds=640:9000,720:12000` pour régénérer les pistes multi-largeurs. Lancés ponctuellement en `--script`.
+Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). `qa_first10_novice.gd` ajoute latence, quantification et erreur déterministe pour comparer le pacing des dix premiers stages ; `qa_record_official_replay.gd` accepte `--pad-speeds=640:9000,720:12000` pour régénérer les pistes multi-largeurs. `qa_render_profile.gd` mesure la vraie scène rendue et publie un `PERF_JSON` avec verdict de budget. Lancés ponctuellement en `--script`.
 
 ## Convention
 

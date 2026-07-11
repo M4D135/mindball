@@ -550,6 +550,33 @@ Objectif : sortir de la seule validation structurelle des exports desktop, exéc
 - Aucun déploiement Web, signature, upload boutique ou réglage App Store Connect n’a été effectué.
 - Prochaine boucle : recette macOS interactive locale, puis Windows natif sur david-pc lorsqu’un environnement Windows réel est disponible ; en parallèle, reprendre l’iPhone signé dès que Xcode 27 et le compte d’équipe sont opérationnels.
 
+## Sprint 22 — Fenêtrage et preuves Metal macOS
+
+Objectif : exécuter le vrai bundle Release sur macOS, corriger les écarts découverts dans le chemin natif et produire des preuves de rendu rejouables sans confondre clics équivalents et validation du clavier.
+
+- [x] Défaut natif reproduit : `--windowed` était présent dans les arguments moteur mais absent des seuls arguments utilisateur consultés, donc macOS forçait malgré tout le plein écran.
+- [x] Runtime corrigé pour reconnaître `--windowed` dans les deux canaux, tout en conservant le plein écran normal lorsqu’aucune demande fenêtrée n’existe ; contrat unitaire ajouté.
+- [x] Bundle Build 144 reconstruit, universel arm64/x86_64, bundle id `com.m4d135.ricochey`, signature ad hoc et SHA-256 `def51877faaf8d9f99e0f3249bf8140b73d65ebaa9738bb6e31ef8f9cdd09c05`.
+- [x] Vrai bundle observé en fenêtre 1280×720 avec Godot 4.7, Metal 4.0 et Apple M5 ; aucune erreur moteur ou script, seulement les deux conversions RGB8→RGBA8 déjà connues.
+- [x] Matrice de captures Metal verte en 800×600, 720×1280, 1280×720 et 2560×1080 ; dimensions exactes et inspection visuelle sans chevauchement, coupe ou mauvais centrage.
+- [x] Web public Build 144 réexporté après le correctif et contrôlé en 1280×720, 390×844 et 844×390 : canvas exact, responsive propre et aucun avertissement ou erreur navigateur.
+- [x] Scénario souris dans un HOME neuf : bouton D enregistré en portrait, Épisode 1 lancé, clic droit compté comme boost, checkpoint actif et `QUIT` revenu au titre.
+- [x] Persistance inter-processus : bundle fermé puis relancé avec le même profil QA ; `REPRENDRE S1` a restauré le même `run_id`, le stage 1 et les 4 vies.
+- [x] Script `qa/macos_native_capture.sh` ajouté avec profils isolés, watchdog, contrôle universel, preuve Metal, dimensions 1×/2× et rejet des erreurs ; ressource exclue et détectée dans les artefacts publics.
+- [ ] Clavier macOS Q/S/D/P/C, pause, plein écran et backing Retina : à rejouer humainement, l’injection clavier de l’outil local n’atteignant pas le canvas Godot.
+- [ ] Windows 10/11 natif : toujours non validé ; l’échec Wine reste hors verdict Windows.
+- [x] Suite conservée à 43/43 tests headless et vérification des ressources QA étendue au nouveau script macOS.
+
+### Revue du 11 juillet 2026
+
+- La recette a trouvé un vrai défaut de plateforme avant la documentation : un argument Godot valide était annulé par une décision plein écran prise trop tôt dans le jeu.
+- Les clics prouvent le routage souris, le changement de format, le boost et la reprise ; ils ne sont pas renommés artificiellement en preuves Q/S/D/P/C.
+- Les captures Godot sortent ici à l’échelle logique 1×. Le projet autorise HiDPI, mais la netteté Retina reste un contrôle visuel physique distinct.
+- Les profils de test vivent sous `/tmp`, sans contaminer la sauvegarde personnelle et sans embarquer leurs chemins dans le produit.
+- L’app est signée ad hoc pour QA locale : notarisation Developer ID, durcissement runtime et distribution commerciale restent à faire.
+- Aucun déploiement, upload boutique, certificat, service KBZA ou réglage App Store Connect n’a été modifié.
+- Prochaine boucle : contrôle humain clavier/Retina sur Mac, puis Windows natif et iPhone signé dès disponibilité des environnements réels.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

@@ -261,14 +261,18 @@ var _prevPowerKind := ""     # suivi du power-up pour la couleur du cadre
 var _powerColorT := -10.0    # instant du dernier power-up ramassé (flash couleur du cadre)
 
 
+func windowed_launch_requested(user_args: Array, engine_args: Array = OS.get_cmdline_args()) -> bool:
+	return "--windowed" in user_args or "--windowed" in engine_args
+
 func _configure_window_and_world(args: Array) -> bool:
 	var old_hw := C.HALF_W
 	var old_hh := C.HALF_H
 	var os_name := OS.get_name()
-	if os_name in ["macOS", "iOS", "Android"] and not Engine.is_editor_hint() and not ("--windowed" in args) and not ("--shot" in args):
+	var windowed_requested := windowed_launch_requested(args)
+	if os_name in ["macOS", "iOS", "Android"] and not Engine.is_editor_hint() and not windowed_requested and not ("--shot" in args):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	var vp := get_viewport().get_visible_rect().size
-	if os_name == "macOS" and DisplayServer.get_screen_count() > 0 and not ("--shot" in args):
+	if os_name == "macOS" and DisplayServer.get_screen_count() > 0 and not windowed_requested and not ("--shot" in args):
 		var mac_screen := DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
 		if mac_screen.y > 0:
 			vp = Vector2(mac_screen)

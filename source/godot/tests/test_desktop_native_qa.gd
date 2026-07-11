@@ -3,6 +3,7 @@
 extends SceneTree
 
 const Hud3D := preload("res://hud3d.gd")
+const Main3D := preload("res://main3d.gd")
 const MATRIX_PATH := "res://qa/desktop_native_matrix.tsv"
 
 var _ok := true
@@ -26,11 +27,21 @@ func _read(path: String) -> String:
 
 func _initialize() -> void:
 	_test_version_geometry()
+	_test_windowed_launch_contract()
 	_test_native_matrix()
 	_test_linux_smoke_contract()
+	_test_macos_capture_contract()
 	_test_documented_evidence()
-	print("✅ DESKTOP NATIVE QA: HUD sûr + Linux rejouable + matrice honnête" if _ok else "❌ DESKTOP NATIVE QA")
+	print("✅ DESKTOP NATIVE QA: HUD sûr + Linux rejouable + captures macOS" if _ok else "❌ DESKTOP NATIVE QA")
 	quit(0 if _ok else 1)
+
+
+func _test_windowed_launch_contract() -> void:
+	var main := Main3D.new()
+	_check(main.windowed_launch_requested(["--windowed"], []), "argument utilisateur windowed reconnu")
+	_check(main.windowed_launch_requested([], ["--windowed", "--resolution", "1280x720"]), "argument moteur windowed reconnu sur macOS")
+	_check(not main.windowed_launch_requested(["--no-attract"], ["--verbose"]), "plein écran conservé sans demande windowed")
+	main.free()
 
 
 func _test_version_geometry() -> void:
@@ -135,10 +146,33 @@ func _test_linux_smoke_contract() -> void:
 	_check(presets.count("qa/*,qa/**") == 6, "six presets excluent tout le dossier QA")
 
 
+func _test_macos_capture_contract() -> void:
+	var script := _read("res://qa/macos_native_capture.sh")
+	for token in [
+		"CFFIXED_USER_HOME",
+		"--windowed --resolution",
+		"--shot --title",
+		"800x600 720x1280 1280x720 2560x1080",
+		"lipo \"$BINARY\" -verify_arch arm64 x86_64",
+		"Metal [0-9].*Using Device",
+		"pixelWidth",
+		"pixelHeight",
+		"scale_x == scale_y",
+		"(SCRIPT )?ERROR:",
+		"MACOS_NATIVE_CAPTURE_OK",
+	]:
+		_check(script.contains(token), "capture macOS contient %s" % token)
+	for forbidden in ["/Users/david", "Desktop/RICOCHEY", "id_ed25519", "kbza"]:
+		_check(not script.to_lower().contains(forbidden.to_lower()), "capture macOS sans cible personnelle : %s" % forbidden)
+	var verifier := _read("res://verify-admin-artifact.sh")
+	_check(verifier.contains("macos_native_capture\\.sh"), "capture macOS absente des paquets publics")
+
+
 func _test_documented_evidence() -> void:
 	var docs_root := ProjectSettings.globalize_path("res://").path_join("../../docs").simplify_path()
 	var workflow := _read(docs_root.path_join("DESKTOP_NATIVE_QA.md"))
 	_check(workflow.contains("Linux natif : PASS") and workflow.contains("NVIDIA GeForce RTX 5090"), "preuve Linux native consignée")
 	_check(workflow.contains("Wine 9.0") and workflow.contains("ne valide ni n’invalide Windows natif"), "échec Wine correctement borné")
-	_check(workflow.contains("Windows natif : NON VALIDÉ") and workflow.contains("macOS natif interactif : À REJOUER"), "plateformes non testées non survendues")
+	_check(workflow.contains("Windows natif : NON VALIDÉ") and workflow.contains("Clavier macOS : NON VALIDÉ"), "limites natives non survendues")
+	_check(workflow.contains("Apple M5") and workflow.contains("def51877faaf8d9f99e0f3249bf8140b73d65ebaa9738bb6e31ef8f9cdd09c05"), "preuve macOS native consignée")
 	_check(workflow.contains("HOME/XDG isolés") and workflow.contains("même `run_id`"), "isolation et reprise documentées")

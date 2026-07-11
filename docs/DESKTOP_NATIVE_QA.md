@@ -2,15 +2,18 @@
 
 Cette recette valide les paquets commerciaux eux-mêmes, pas la scène Godot ouverte dans l’éditeur. Elle complète la QA Web responsive et ne remplace jamais un essai sur le système d’exploitation vendu.
 
-## État factuel du Sprint 21 — 11 juillet 2026
+## État factuel des Sprints 21–22 — 11 juillet 2026
 
 - **Linux natif : PASS.** Le paquet x86_64 a démarré sur david-pc sous Ubuntu 64 bits, avec Godot 4.7, Vulkan 1.4.329 et une NVIDIA GeForce RTX 5090. Le titre, D, Épisode 1, Espace, Q, S, P et C ont été exercés sur le vrai binaire Release.
 - **Persistance Linux : PASS.** D a enregistré le format portrait, le lancement et le boost sont présents dans les métriques locales, le checkpoint reste actif, puis C reprend le même `run_id` après redémarrage.
 - **Résolutions Linux Build 144 : PASS visuel.** Les rendus 800×600, 720×1280, 1280×720 et 2560×1080 ont les dimensions exactes, restent lisibles et ne produisent aucune ligne `ERROR:`. Le libellé interne qui passait derrière les boutons a été remplacé par `BUILD 144`, masqué quand il manque de place et séparé des commandes ailleurs.
 - **Web Build 144 : PASS responsive.** Le canvas a été contrôlé en 1280×720, 390×844 et 844×390 ; D bascule bien le monde, le titre reste complet une fois le remplissage initial terminé et la console navigateur ne contient ni erreur ni avertissement.
+- **macOS natif, rendu et souris : PASS.** Le vrai bundle universel Release a démarré dans un HOME isolé avec Godot 4.7, Metal 4.0 et une Apple M5. Le bouton D a enregistré le format portrait, Épisode 1 s’est lancé, le clic droit a enregistré un boost, `QUIT` a exposé la reprise et le même `run_id` actif a été restauré après fermeture complète puis second lancement du bundle.
+- **Résolutions macOS Build 144 : PASS visuel.** Le script natif a produit et contrôlé 800×600, 720×1280, 1280×720 et 2560×1080, sans chevauchement, bord coupé ni erreur moteur/script. Les quatre PNG sont sortis à l’échelle logique 1× ; `allow_hidpi` est actif, mais ces captures Godot ne suffisent pas à certifier seules le backing Retina physique.
+- **Lancement macOS fenêtré : CORRIGÉ.** Le runtime lisait auparavant seulement les arguments utilisateur et annulait le `--windowed` moteur en forçant le plein écran. Les deux canaux sont désormais reconnus ; le bundle corrigé a été observé dans une fenêtre standard 1280×720.
+- **Clavier macOS : NON VALIDÉ.** L’outil d’automatisation atteint les clics du canvas mais pas les frappes Godot. Q, S, D, P et C doivent encore être rejoués sur clavier local AZERTY, ainsi que le plein écran et le backing Retina ; aucun PASS clavier n’est déduit des clics équivalents.
 - **Probe Wine 9.0 : ÉCHEC DE COMPATIBILITÉ.** Le `.exe` s’arrête avant le log Godot avec `EXCEPTION_ACCESS_VIOLATION`, y compris en rendu OpenGL. Wine est une couche de compatibilité Linux : ce résultat **ne valide ni n’invalide Windows natif**.
 - **Windows natif : NON VALIDÉ.** Le paquet doit encore être exécuté sur Windows 10/11 réel avec les sept cas `WIN-*` et des preuves locales.
-- **macOS natif interactif : À REJOUER.** L’export universel arm64/x86_64 est contrôlé structurellement, mais les sept cas `MAC-*` restent `TODO` dans cette matrice.
 
 Les preuves finales Linux sont conservées dans l’espace QA isolé du poste de test :
 
@@ -18,6 +21,13 @@ Les preuves finales Linux sont conservées dans l’espace QA isolé du poste de
 - matrice : `matrix-800x600-hold/`, `matrix-720x1280-hold/` et `matrix-2560x1080-hold/` sous le même dossier `build-144/` ;
 - SHA-256 Linux : `03eb6e15b93edc59f9545ccce76e37ce824ca31762ce7cde2e35a10d450ec024` ;
 - SHA-256 Windows : `061c5eda1b6bb5b56ecc33204d8fb30d7930cb4ff093d8ea5378f7ef165d7f08`.
+
+Les preuves macOS du Sprint 22 sont locales au Mac de recette :
+
+- matrice Metal finale : `/tmp/ricochey-macos-qa/sprint-22/build-144/capture-matrix-v2/` avec `result.tsv`, quatre PNG et les logs associés ;
+- scénario souris et reprise inter-processus : `/tmp/ricochey-macos-qa/sprint-22/build-144/interactive-v3/` ;
+- checkpoint repris : `1783777880-76422572-2573551211`, actif au stage 1 avec 4 vies ;
+- SHA-256 macOS universel : `def51877faaf8d9f99e0f3249bf8140b73d65ebaa9738bb6e31ef8f9cdd09c05`.
 
 Ces chemins documentent le run courant ; ils ne sont ni embarqués dans le jeu ni utilisés par le script générique.
 
@@ -44,6 +54,21 @@ Les touches sont maintenues 180 ms pour traverser au moins une frame ; D, `1`, E
 
 Une session Xvfb valide le binaire, le moteur de rendu et le chemin clavier dans un affichage isolé. Elle ne remplace pas un essai humain sur écran réel, avec gestionnaire de fenêtres, clavier local, mise à l’échelle et GPU d’entrée de gamme.
 
+## Captures macOS reproductibles
+
+Prérequis : macOS, les outils système `lipo` et `sips`, et le bundle universel Ricochey déjà exporté.
+
+```bash
+cd source/godot
+./qa/macos_native_capture.sh \
+  --app build-macos/Ricochey.app \
+  --output /chemin/neuf/ricochey-macos-qa
+```
+
+Le script refuse un dossier de sortie non vide, confirme les architectures arm64 et x86_64, puis crée un HOME et un dossier temporaire distincts pour chaque format. Il lance le binaire Release en fenêtre sur Metal, attend `SHOT_OK`, refuse toute erreur moteur ou script, contrôle les dimensions PNG et accepte uniquement une échelle entière 1× ou 2×. Le bilan machine est écrit dans `result.tsv`.
+
+Cette recette prouve le démarrage, le renderer et la géométrie du titre en 800×600, 720×1280, 1280×720 et 2560×1080. Elle ne presse aucune touche et ne certifie donc ni Q/S/D/P/C, ni le plein écran, ni la netteté du backing Retina sur l’écran physique.
+
 ## Matrice de recette
 
 La source est `source/godot/qa/desktop_native_matrix.tsv`. Chaque OS possède les mêmes sept cas : boot, Q/S/D, pause, reprise, 800×600, 720×1280 et 2560×1080.
@@ -52,10 +77,10 @@ La matrice versionnée reste volontairement `TODO/PENDING` : une machine différ
 
 ## Frontière des paquets publics
 
-Le dossier `qa/` est exclu des six presets, y compris Web Admin. `verify-admin-artifact.sh` inspecte aussi les binaires/PCK et bloque la construction si la matrice ou le script Linux réapparaît dans un artefact public. Les captures, profils XDG et logs restent hors Git.
+Le dossier `qa/` est exclu des six presets, y compris Web Admin. `verify-admin-artifact.sh` inspecte aussi les binaires/PCK et bloque la construction si la matrice, le smoke Linux ou le script de capture macOS réapparaît dans un artefact public. Les captures, profils isolés et logs restent hors Git.
 
 ## Prochaine boucle
 
-1. Rejouer `WIN-*` sur Windows 10 puis Windows 11 natifs, avec GPU Intel ou AMD si possible.
-2. Rejouer `MAC-*` sur Apple Silicon et vérifier clavier AZERTY, plein écran, Retina et reprise.
+1. Rejouer Q/S/D/P/C sur clavier AZERTY macOS, puis contrôler plein écran, backing Retina et un playtest de 15 minutes.
+2. Rejouer `WIN-*` sur Windows 10 puis Windows 11 natifs, avec GPU Intel ou AMD si possible.
 3. Compléter par un playtest humain de 15 minutes sur chaque OS, puis profiler le GPU le plus faible disponible.

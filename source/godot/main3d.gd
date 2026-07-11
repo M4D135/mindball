@@ -19,6 +19,8 @@ const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
 const DesktopControls := preload("res://platform/desktop_controls.gd")
+const AdminAccess := preload("res://platform/admin_access.gd")
+const AdminPanel := preload("res://admin_panel.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const PerformanceProfile := preload("res://platform/performance_profile.gd")
 const Progression := preload("res://core/progression.gd")
@@ -129,6 +131,14 @@ var audio
 var _editor: LevelEditorOverlay
 var _editor3d                 # couche 3D live de l'éditeur (gizmos + placement dans le couloir)
 var _editorQuitRequested := false
+var _adminPanel
+var _adminActive := false
+var _adminSavedFull := false
+var _adminSavedEditor := false
+var _adminSavedNoAds := false
+var _adminSavedRunCheckpoint: Dictionary = {}
+var _adminSavedCampaignMode := "generated"
+var _adminSavedTitleSelection := "episode1"
 var _prevStatus := ""
 var _officialPack: Dictionary = {}
 var _generatedPack: Dictionary = {}
@@ -662,6 +672,7 @@ func _ready() -> void:
 	_build_ball()
 	_build_hud()
 	_build_editor()
+	_build_admin()
 	_generatedPack = EpisodeCatalog.pack("episode1")
 	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Episode Draft", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
@@ -1251,6 +1262,149 @@ func _build_editor() -> void:
 	add_child(_editor3d)
 	_editor3d.setup(self, _editor)
 
+func _build_admin() -> void:
+	var local_web_request := _web_local_admin_requested()
+	if not AdminAccess.runtime_allowed(OS.is_debug_build(), OS.has_feature("web"), local_web_request):
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	_adminPanel = AdminPanel.new()
+	layer.add_child(_adminPanel)
+	_adminPanel.code_submitted.connect(_admin_submit_code)
+	_adminPanel.test_stage_requested.connect(_admin_test_stage)
+	_adminPanel.edit_requested.connect(_admin_open_editor)
+	_adminPanel.infinite_lives_changed.connect(_admin_set_infinite_lives)
+	_adminPanel.deactivate_requested.connect(_admin_deactivate)
+	if local_web_request:
+		_adminPanel.call_deferred("open")
+
+func _admin_submit_code(code: String) -> void:
+	if _adminPanel == null:
+		return
+	if not AdminAccess.validate_code(code):
+		_adminPanel.reject_code()
+		return
+	if not _adminActive:
+		_adminSavedRunCheckpoint = _runCheckpoint.duplicate(true)
+		_adminSavedCampaignMode = _campaignMode
+		_adminSavedTitleSelection = _titleSelection
+		if commerce != null:
+			_adminSavedFull = commerce.full_game_unlocked
+			_adminSavedEditor = commerce.level_editor_unlocked
+			_adminSavedNoAds = commerce.remove_ads
+	_adminActive = true
+	# Isole immédiatement la session de test du journal de progression existant.
+	_activeRunId = ""
+	_runCheckpoint = {}
+	_firstMinuteActive = false
+	if commerce != null:
+		# Déverrouillage strictement en mémoire : aucun appel à save_state().
+		commerce.full_game_unlocked = true
+		commerce.level_editor_unlocked = true
+		commerce.remove_ads = true
+		_lastCommerceFull = true
+		_lastCommerceEditor = true
+	_admin_set_infinite_lives(_adminPanel.infinite_lives_enabled())
+	_adminPanel.unlock()
+	_progressionNotice = "ADMIN LOCAL · PROGRESSION NON SAUVEE"
+	_request_hud_refresh()
+
+func _admin_test_stage(stage: int) -> void:
+	if not _adminActive or game == null:
+		return
+	var stage_count := _pack_level_count(_generatedPack)
+	if stage_count <= 0:
+		return
+	var selected := clampi(stage, 1, stage_count)
+	demo = false
+	_attract = false
+	_tutorialOpen = false
+	_tutorialMode = false
+	_tutorialComplete = false
+	_tutorialFailed = false
+	_optionsOpen = false
+	_dataOptionsOpen = false
+	_chapterMapOpen = false
+	_paywallOpen = false
+	_pendingTap = false
+	_touchBoostT = 0.0
+	_set_campaign_mode("generated")
+	game.start_game(1, game.editor_level_base(selected - 1))
+	game.infiniteLives = _adminPanel.infinite_lives_enabled()
+	_activeRunId = ""
+	_runCheckpoint = {}
+	_firstMinuteActive = false
+	_progressionNotice = "ADMIN LOCAL · STAGE %d · NON SAUVE" % selected
+	_adminPanel.close()
+	_request_hud_refresh()
+
+func _admin_open_editor() -> void:
+	if not _adminActive or _editor == null:
+		return
+	var selected: int = int(_adminPanel.selected_stage()) if _adminPanel != null else 1
+	if not _seed_episode_draft_if_needed():
+		_progressionNotice = "ADMIN · CREATION DU BROUILLON IMPOSSIBLE"
+		_request_hud_refresh()
+		return
+	_adminPanel.close()
+	_set_campaign_mode("official")
+	_editor.select_level(selected - 1)
+	if not _editor.active:
+		_editor.toggle()
+	_progressionNotice = "ADMIN LOCAL · BROUILLON EPISODE 1"
+	_request_hud_refresh()
+
+func _seed_episode_draft_if_needed() -> bool:
+	if FileAccess.file_exists(OFFICIAL_SAVE_PATH):
+		return true
+	if _generatedPack.is_empty():
+		return false
+	var draft := EditorLevel.normalize_pack(_generatedPack.duplicate(true))
+	draft["title"] = "Ricochey Episode 1 Draft"
+	var file := FileAccess.open(OFFICIAL_SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(draft, "\t"))
+	file.close()
+	_officialPack = draft
+	return true
+
+func _admin_set_infinite_lives(enabled: bool) -> void:
+	if _adminActive and game != null:
+		game.infiniteLives = enabled
+	_request_hud_refresh()
+
+func _admin_deactivate() -> void:
+	if not _adminActive:
+		if _adminPanel != null:
+			_adminPanel.lock_and_close()
+		return
+	if _editor != null and _editor.active:
+		_editor.toggle()
+	_adminActive = false
+	if game != null:
+		game.infiniteLives = false
+		game.status = "title"
+	if commerce != null:
+		commerce.full_game_unlocked = _adminSavedFull
+		commerce.level_editor_unlocked = _adminSavedEditor
+		commerce.remove_ads = _adminSavedNoAds
+		_lastCommerceFull = commerce.has_full_game()
+		_lastCommerceEditor = commerce.has_level_editor()
+	_activeRunId = ""
+	_firstMinuteActive = false
+	_progressionNotice = ""
+	_runCheckpoint = _adminSavedRunCheckpoint.duplicate(true)
+	var restore_mode := _adminSavedCampaignMode
+	_set_campaign_mode(restore_mode)
+	if _adminSavedTitleSelection in ["episode1", "episode2", "episode3", "infinite", "daily"]:
+		_titleSelection = _adminSavedTitleSelection
+	_adminSavedRunCheckpoint = {}
+	if _adminPanel != null:
+		_adminPanel.lock_and_close()
+	_request_hud_refresh()
+
 func _editor_pack() -> Dictionary:
 	if _editor != null:
 		return _editor.get_pack()
@@ -1297,6 +1451,7 @@ func _request_hud_refresh() -> void:
 		return
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
+	_hud.admin_active = _adminActive
 	_hud.campaign_mode = _campaignMode
 	_hud.title_selection = _titleSelection
 	_hud.official_count = _authored_level_count(_officialPack)
@@ -1361,6 +1516,9 @@ func _web_local_store_flag(parameter: String) -> bool:
 	var script := "(() => { try { const h = location.hostname; return (h === 'localhost' || h === '127.0.0.1' || h === '::1') && new URLSearchParams(location.search).get('%s') === '1'; } catch (_) { return false; } })()" % safe_parameter
 	var enabled: Variant = JavaScriptBridge.eval(script, true)
 	return bool(enabled)
+
+func _web_local_admin_requested() -> bool:
+	return _web_local_store_flag("admin")
 
 func _on_commerce_changed() -> void:
 	if commerce == null:
@@ -2087,10 +2245,11 @@ func _process(dt: float) -> void:
 		inp.restart = true   # TAP = rejouer (pas de touche R sur iPhone)
 		inp.launch = false
 	var editing := _editor != null and _editor.active
+	var admin_panel_open: bool = _adminPanel != null and _adminPanel.visible
 	if _wasEditing and not editing and (_editor == null or not _editor.test_mode):
 		_set_campaign_mode(_campaignMode)
 	_wasEditing = editing
-	if editing:
+	if editing or admin_panel_open:
 		game.events.clear()   # sim GELÉE (pas de step → pas de purge du champ) : on scrube playerZ à la main
 	elif not _demoStepped:
 		game.step(dt, inp)
@@ -2105,7 +2264,7 @@ func _process(dt: float) -> void:
 	_checkpoint_stage_if_needed()
 	_track_onboarding_frame(game.events, dt)
 	if game.status != _prevStatus:
-		var player_run := not demo and not _tutorialMode and not (_editor != null and _editor.test_mode)
+		var player_run := not demo and not _tutorialMode and not _adminActive and not (_editor != null and _editor.test_mode)
 		if player_run and game.status == "ready" and _prevStatus in ["gameover", "win"]:
 			_begin_active_run(_campaignMode, game.score, game.wallsBroken, game.stage())
 			_begin_first_minute_tracking()
@@ -2131,7 +2290,7 @@ func _process(dt: float) -> void:
 			_record_local_stage_result(telemetry_outcome)
 		if player_run and String(game.status) in ["gameover", "win"]:
 			_finish_active_run()
-		if not demo and game.status == "gameover" and commerce != null:
+		if not demo and not _adminActive and game.status == "gameover" and commerce != null:
 			commerce.note_gameover()
 		if not demo and game.status == "win" and _usingDemoPack:
 			_open_paywall(RicocheyCommerce.ENTITLEMENT_FULL_GAME, "DEMO TERMINEE")
@@ -2163,6 +2322,7 @@ func _process(dt: float) -> void:
 		cam.position = Vector3(0, 0, camZNow)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
+	_hud.admin_active = _adminActive
 	_hud.campaign_mode = _campaignMode
 	_hud.official_count = _authored_level_count(_officialPack)
 	_hud.generated_count = _pack_level_count(_generatedPack)
@@ -3940,6 +4100,14 @@ func _haptic(kind: String) -> void:
 
 ## MULTITOUCH iPhone (porté de la version 2D) : tap court = lancer, drag relatif = raquette (gèle au lâcher).
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F8 and _adminPanel != null:
+		_adminPanel.toggle()
+		get_viewport().set_input_as_handled()
+		return
+	# Le panneau est un Control plein écran : laisser ses champs/boutons recevoir
+	# l'événement, sans déclencher les hitboxes du HUD placées derrière.
+	if _adminPanel != null and _adminPanel.visible:
+		return
 	# EN ÉDITION : on ne consomme rien ici → les Controls du HUD (GUI) reçoivent leurs taps, et les taps
 	# sur la vue 3D (hors HUD) retombent dans _unhandled_input pour le placement/sélection.
 	if _editor != null and _editor.active:
@@ -4540,6 +4708,10 @@ func _merge_hybrid_keyboard_input() -> void:
 		inp.restart = true
 
 func _gather_input(dt: float) -> void:
+	if _adminPanel != null and _adminPanel.visible:
+		_reset_onboarding_input()
+		_titleSinceMs = Time.get_ticks_msec()
+		return
 	if _just(KEY_F1) and _editor != null:
 		_editor.toggle()
 	if _just(KEY_M):

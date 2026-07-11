@@ -287,7 +287,9 @@ func _initialize() -> void:
 		if ok:
 			print("REPLAY_MATRIX_OK tracks=%d" % tracks.size())
 			quit(0)
+			return
 		quit(1)
+		return
 	var data := _record()
 	var pb := _playback(data)
 	_write_data(data, out, gd_out)

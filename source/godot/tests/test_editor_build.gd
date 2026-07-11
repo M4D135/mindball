@@ -147,6 +147,10 @@ func _initialize() -> void:
 	ed._apply_pack()
 	if absf(g.editor_span() - 2.0 * C.STAGE_SPAN) > 0.5:
 		_fail("editor_span faux pour 2 niveaux: %f" % g.editor_span())
+	ed.select_level(1)
+	if ed._level != 1 or absf(g.playerZ - C.STAGE_SPAN) > 0.5:
+		_fail("select_level : le niveau admin et sa caméra doivent rester synchronisés")
+	ed.select_level(0)
 	# place un cube dans le NIVEAU 2 (z absolu > STAGE_SPAN) → vérifie le rebuild en z absolu
 	ed._tool = "cube"
 	ed.place_at(C.STAGE_SPAN + 3000.0, 0.0, 0.0)
@@ -346,13 +350,26 @@ func _initialize() -> void:
 	var chB := EditorLevel.level_to_chunk(lvlB, 0, {"HALF_W": C.HALF_W_PORTRAIT, "HALF_H": C.HALF_H_PORTRAIT})
 	if JSON.stringify(chA) != JSON.stringify(chB):
 		_fail("status : la clé FUITE dans level_to_chunk (golden en danger)")
+	# Le niveau de banc d'essai contient volontairement plusieurs murs pleins :
+	# la validation doit désormais les refuser au lieu de certifier un niveau piégé.
+	ed._validate_level()
+	if String(ed._current_level().get("status", "")) == "valide":
+		_fail("Valider : un niveau avec passages rouges ne doit jamais être validé")
+	# Vérifie aussi le chemin positif sur une toile vierge temporaire.
+	var work_level := ed._level
+	ed.pack["levels"].append(EditorLevel.default_level(ed.pack["levels"].size()))
+	ed._level = ed.pack["levels"].size() - 1
+	ed._apply_pack()
 	ed._validate_level()
 	if String(ed._current_level().get("status", "")) != "valide":
-		_fail("Valider : statut non appliqué")
+		_fail("Valider : statut non appliqué sur un niveau sans erreur")
 	ed._tool = "cube"
-	ed.place_at(7600.0, 0.0, 0.0)   # édition → retour brouillon
+	ed.place_at(ed._level_base() + 1000.0, 0.0, 0.0)   # édition → retour brouillon
 	if String(ed._current_level().get("status", "")) != "brouillon":
 		_fail("statut : une édition devrait repasser le niveau en brouillon")
+	ed.pack["levels"].remove_at(ed._level)
+	ed._level = work_level
+	ed._apply_pack()
 
 	# --- P1.3 LINT : mur PLEIN = infranchissable signalé ; mur avec vrai trou = OK ---
 	ed._tool = "gate"

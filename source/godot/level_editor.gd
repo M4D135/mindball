@@ -13,6 +13,7 @@ signal quit_requested
 const C := preload("res://core/constants.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const Level := preload("res://core/level.gd")
+const PassageSafety := preload("res://core/passage_safety.gd")
 
 const SAVE_PATH := "user://ricochey_levels.json"
 
@@ -37,8 +38,9 @@ var _testCtx := {}       # {z, tool, sel, hole, level, from_here} sauvé au lanc
 var test_mode := false   # true pendant un run de test (main3d surveille la fin et rappelle resume_from_test)
 var test_loses := 0      # pertes de balle pendant le test (verdict)
 var _playDownMs := 0     # appui long sur ▶ = « play d'ici »
-# --- LINT de passabilité : murs qu'AUCUNE balle ne peut franchir (aucune ouverture ≥ BALL_R) ---
+# --- LINT : mur fermé OU ouverture trompeuse trop serrée / hors de portée ---
 var _lintBad := {}       # id de mur → z ABSOLU (pour le rendu rouge dans la vue)
+var _lintReason := {}    # id de mur → libellé court dans l'outliner
 # --- MULTI-SÉLECTION (marquee) : [{kind,id}] ; _selection reste l'élément PRINCIPAL (compat inspecteur) ---
 var _multiSel: Array = []
 # --- PEINTURE (drag-to-paint, outil Cube) : toute la session de glissé = UN SEUL cran d'undo ---
@@ -331,6 +333,17 @@ func set_slot(path: String, title: String, min_levels := 1) -> Dictionary:
 
 func get_pack() -> Dictionary:
 	return pack
+
+func select_level(index: int) -> void:
+	if pack.is_empty() or typeof(pack.get("levels", [])) != TYPE_ARRAY or pack["levels"].is_empty():
+		return
+	_level = clampi(index, 0, pack["levels"].size() - 1)
+	_selection = {"kind": "", "id": ""}
+	_holeSel = -1
+	_multiSel = []
+	if game != null:
+		game.playerZ = _level_base()
+	_refresh_all()
 
 func toggle() -> void:
 	# Ouverture NORMALE (pas un retour de test) : le fantôme du vieux run est du BRUIT → effacé.
@@ -1221,7 +1234,7 @@ func _rebuild_entity_list() -> void:
 		for e in lvl.get(pair[1], []):
 			var z := int(round(float(e.get("z", 0.0))))
 			_entityRows.append({"kind": kind, "id": String(e["id"])})
-			var lint := "  [!] INFRANCHISSABLE" if kind == "gate" and _lintBad.has(String(e["id"])) else ""
+			var lint := "  [!] %s" % String(_lintReason.get(String(e["id"]), "PASSAGE A CORRIGER")) if kind == "gate" and _lintBad.has(String(e["id"])) else ""
 			labels.append("%s  ·  z=%d  ·  %s%s" % [_tool_label(kind), z, String(e["id"]), lint])
 	if _entity_list == null:
 		return
@@ -2345,6 +2358,11 @@ func _build_hole_inspector(gate: Dictionary) -> void:
 
 ## Marque le niveau courant VALIDÉ (choix manuel de l'auteur ; toute édition le repasse en brouillon).
 func _validate_level() -> void:
+	_recompute_lint()
+	if not _lintBad.is_empty():
+		if _status != null:
+			_status.text = "VALIDATION REFUSEE : corriger les passages rouges"
+		return
 	push_undo()   # (repasse en brouillon, puis on valide → l'undo restaure l'ancien statut)
 	_current_level()["status"] = "valide"
 	_apply_pack()
@@ -2512,20 +2530,29 @@ func _notification(what: int) -> void:
 		if _dirty:
 			_write_save()
 
-## LINT DE PASSABILITÉ : un mur dont AUCUNE ouverture n'admet la balle (rayon inclus, à t=0) est signalé
-## en continu (rouge dans la vue + badge outliner) → plus d'aller-retour de test pour découvrir un trou
-## trop petit. Source de vérité = Level.gate_openings sur les murs CŒUR (même calcul que la collision).
+## LINT DE CONFORT : signale un mur fermé, mais aussi chaque ouverture qui ne
+## laisse aucune marge de visée ou oblige à coller la raquette au sol/plafond.
 func _recompute_lint() -> void:
 	_lintBad.clear()
+	_lintReason.clear()
 	if game == null:
 		return
 	var lvl := _current_level()
 	var base := _level_base()
-	var dims := {"HALF_W": float(C.HALF_W), "HALF_H": float(C.HALF_H)}
+	# Contrat auteur indépendant de la fenêtre courante : un niveau validé en wide
+	# doit aussi rester confortable sur l'écran portrait iPhone, le cas le plus serré.
+	var dims := {"HALF_W": float(C.HALF_W_PORTRAIT), "HALF_H": float(C.HALF_H_PORTRAIT)}
 	for eg in lvl["gates"]:
 		if String(eg.get("id", "")) == "":
 			continue
 		var zabs := base + float(eg["z"])
+		var raw_comfortable := true
+		for raw_hole in eg.get("holes", []):
+			if not raw_hole is Dictionary:
+				raw_comfortable = false
+				continue
+			if not PassageSafety.hole_is_comfortable(raw_hole as Dictionary, dims):
+				raw_comfortable = false
 		for cg in game.gates:
 			if absf(float(cg["z"]) - zabs) < 1.0:
 				if cg.get("kind") == "multi":
@@ -2543,6 +2570,10 @@ func _recompute_lint() -> void:
 						break
 				if not passable:
 					_lintBad[String(eg["id"])] = zabs
+					_lintReason[String(eg["id"])] = "INFRANCHISSABLE"
+				elif not raw_comfortable:
+					_lintBad[String(eg["id"])] = zabs
+					_lintReason[String(eg["id"])] = "TROP SERRE / TROP BAS"
 				break
 
 func _save_pack() -> void:

@@ -417,6 +417,36 @@ Objectif : remplacer les catégories techniques visibles par une offre compréhe
 - Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
 - Prochaine boucle locale : automatiser les captures App Store puis préparer les playtests signés iPhone/iPad.
 
+## Sprint 17 — Passages confortables et atelier admin local
+
+Objectif : supprimer les faux passages théoriquement possibles mais désagréables en jeu, puis donner à David un accès de développement rapide aux 50 stages et au brouillon éditorial sans exposer un contournement dans la version publique.
+
+- [x] Audit individuel des 395 ouvertures du pack Épisode 1 ; un grand trou ne peut plus masquer un petit triangle dangereux sur le même mur.
+- [x] Contrat commun `PassageSafety` : 64 unités de tolérance de visée et 90 unités de marge de raquette par rapport aux limites du tunnel.
+- [x] Les 90 triangles conservent une taille minimale de 400×360 et leur centroïde de passage reste décollé du sol/plafond.
+- [x] Les 70 sliders restent atteignables aux deux extrémités de leur course, avec une réserve supplémentaire au bord.
+- [x] Le lint de l’éditeur contrôle chaque ouverture contre le format portrait iPhone, même si l’auteur travaille en wide.
+- [x] Validation d’un niveau refusée tant qu’un mur est plein, trop serré ou trop proche d’un bord ; raison exacte affichée en rouge dans l’outliner.
+- [x] Mode admin protégé par hash : `?admin=1` accepté uniquement sur localhost Web et `F8` accepté uniquement dans une build native Debug.
+- [x] Mauvais code refusé ; aucun code en clair dans le runtime ou les ressources publiques Web.
+- [x] Saut direct vers n’importe quel stage 1–50, vies infinies optionnelles et badge `ADMIN LOCAL` persistant.
+- [x] Éditeur admin relié au brouillon Épisode 1, initialisé depuis le pack de production s’il n’existe pas, puis ouvert directement sur le stage choisi.
+- [x] Session admin isolée des scores, médailles, checkpoints, télémétrie et game over boutique ; droits temporaires uniquement en mémoire et checkpoint antérieur restauré à la sortie.
+- [x] Panneau responsive validé en 1280×720 et 390×844 ; contenu défilable en 844×390 pour garder Fermer/Quitter accessibles.
+- [x] Sweep intégral des 50 stages avec vies finies : 50/50 franchis ; pilote novice de référence : 10/10 franchis.
+- [x] Cassette attract régénérée sans perte sur deux largeurs et ramenée aux 20 stages réellement montrés, réduisant le PCK Web d’environ 15,7 à 11,3 Mo.
+- [x] Build Web 141 contrôlé sans erreur navigateur et compilation iOS Release arm64 non signée validée avec StoreKit 2 et Game Center.
+- [x] Suite portée à 40/40 tests headless.
+
+### Revue du 11 juillet 2026
+
+- Le défaut principal venait du contrat de validation : il cherchait seulement une ouverture possible par mur. La règle porte maintenant sur chaque forme visible et sur toute la course des ouvertures coulissantes.
+- Les réglages sont appliqués comme tuning versionné après le JSON généré ; le pack source reste traçable et les retouches pourront continuer à la main dans le brouillon.
+- Le code admin protège des ouvertures accidentelles, tandis que la vraie frontière reste le couple localhost explicite/build Debug. Les builds Web publics et natives Release n’instancient pas le panneau.
+- L’éditeur de niveaux autosauvegarde volontairement le brouillon ; aucune progression joueur n’est écrite pendant une session admin.
+- Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
+- Prochaine boucle : playtest humain ciblé des stages à triangles, validation tactile sur iPhone/iPad signé, puis captures App Store définitives.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

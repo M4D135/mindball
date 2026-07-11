@@ -76,12 +76,13 @@ var progression_notice := ""
 var medal_toast_title := ""
 var medal_toast_detail := ""
 var medal_toast_t := 0.0
+var admin_active := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 140-episodes"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 141-admin-safety"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -1405,6 +1406,7 @@ func _draw() -> void:
 	var sz := get_viewport_rect().size   # taille réelle de l'écran (le Control en CanvasLayer n'a pas de rect fiable)
 	if game.status == "title" or game.status == "intro":
 		_draw_title(sz)
+		_draw_admin_badge(sz, true)
 		if chapter_map_open:
 			_draw_chapter_map(sz)
 			_boot_fade(sz)
@@ -1482,9 +1484,22 @@ func _draw() -> void:
 		_draw_overlay(sz, "ULTIMATE LIGHT", Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.05), game.stage())
 	_draw_vignette(sz)
 	_draw_hud_buttons(sz)
+	_draw_admin_badge(sz, false)
 	if paywall_open:
 		_draw_paywall(sz)
 	_boot_fade(sz)
+
+func _draw_admin_badge(sz: Vector2, on_title: bool) -> void:
+	if not admin_active:
+		return
+	var w := clampf(sz.x * 0.18, 104.0, 132.0)
+	var h := 23.0
+	var y := _safe_top(sz) + (3.0 if on_title else 52.0)
+	var r := Rect2(Vector2((sz.x - w) * 0.5, y), Vector2(w, h))
+	var cyan := Color(0.15, 0.95, 1.0)
+	draw_rect(r, Color(0.005, 0.018, 0.045, 0.78), true)
+	draw_rect(r, Color(cyan.r, cyan.g, cyan.b, 0.72), false, 1.0)
+	draw_string(_fontB, Vector2(r.position.x, r.position.y + 16.0), "ADMIN LOCAL", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color(0.74, 0.98, 1.0, 0.92))
 
 ## VIGNETTE : dégradé radial sombre aux bords (focus sur le centre du couloir) — juice présent en 2D
 ## (render/fx.gd) mais manquant en 3D. Subtile en jeu ; renforcée au hit-stop (tension) et au boost.

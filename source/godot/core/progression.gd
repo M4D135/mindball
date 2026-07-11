@@ -18,6 +18,17 @@ const MAX_SCALAR := 1000000000000   # 1e12 : runs/totalScore/wallsBroken
 const MAX_CURRENCY := 1000000000    # 1e9  : shards/xp (borne aussi la boucle de level_info)
 const MAX_STAGE := 5000000          # 5e6
 
+# --- Budget de récompense par segment ---
+# Le score Ricochey est volontairement explosif (combo, rebonds, reprises). Il reste un
+# bonus de progression, mais sa contribution est plafonnée par stage pour empêcher de
+# farmer monnaie et niveaux en répétant volontairement un même passage.
+const SHARDS_PER_REWARD_STAGE := 6
+const SHARD_SCORE_STEP := 3000
+const SHARD_SCORE_CAP_PER_STAGE := 4
+const XP_PER_REWARD_STAGE := 40
+const XP_SCORE_STEP := 100
+const XP_SCORE_CAP_PER_STAGE := 80
+
 # --- Boutique : skins achetables avec les éclats (sink de la monnaie) ---
 const BALL_SKINS := [
 	{"name": "Acier", "color": [120, 150, 220], "price": 0, "material": "iron"},
@@ -269,6 +280,8 @@ static func from_dict(d: Variant) -> Dictionary:
 
 ## Achète (si assez d'éclats) ou équipe un skin. MUTE le profil. true si action effectuée.
 static func buy_or_equip(p: Dictionary, kind: String, idx: int) -> bool:
+	if not kind in ["ball", "paddle"]:
+		return false
 	var cat: Array = BALL_SKINS if kind == "ball" else PADDLE_SKINS
 	if idx < 0 or idx >= cat.size():
 		return false
@@ -326,23 +339,35 @@ static func _test_achievement(id: String, p: Dictionary) -> bool:
 ## run = {score:num, stageReached:int (1-based), wallsBroken:int}.
 ## Retourne {shards:int, xp:int, leveledFrom:int, leveledTo:int, newRecord:bool,
 ## newAchievements:Array[String] (noms)}.
+static func run_rewards(score: int, reward_stage: int) -> Dictionary:
+	var safe_score := clampi(score, 0, MAX_SCALAR)
+	var safe_stage := clampi(reward_stage, 1, MAX_STAGE)
+	var score_shards := mini(floori(float(safe_score) / float(SHARD_SCORE_STEP)), safe_stage * SHARD_SCORE_CAP_PER_STAGE)
+	var score_xp := mini(floori(float(safe_score) / float(XP_SCORE_STEP)), safe_stage * XP_SCORE_CAP_PER_STAGE)
+	return {
+		"shards": safe_stage * SHARDS_PER_REWARD_STAGE + score_shards,
+		"xp": safe_stage * XP_PER_REWARD_STAGE + score_xp,
+		"scoreShards": score_shards,
+		"scoreXp": score_xp,
+	}
+
+
 static func apply_run(p: Dictionary, run: Dictionary) -> Dictionary:
 	var before := int(level_info(float(p["xp"]))["level"])
-	var score := int(_js_number(run.get("score")))
-	var stage_reached := int(_js_number(run.get("stageReached")))
-	var reward_stage := int(_js_number(run.get("rewardStage", stage_reached)))
-	var walls := int(_js_number(run.get("wallsBroken")))
-	reward_stage = maxi(1, reward_stage)
-
-	var shards := int(floor(float(score) / 300.0)) + reward_stage * 3
-	var xp_gain := int(floor(float(score) / 10.0)) + reward_stage * 20
+	var score := _field(run, "score", 0, MAX_SCALAR, 0)
+	var stage_reached := _field(run, "stageReached", 1, MAX_STAGE, 1)
+	var reward_stage := _field(run, "rewardStage", 1, MAX_STAGE, stage_reached)
+	var walls := _field(run, "wallsBroken", 0, MAX_SCALAR, 0)
+	var rewards := run_rewards(score, reward_stage)
+	var shards := int(rewards["shards"])
+	var xp_gain := int(rewards["xp"])
 	var new_record := stage_reached > int(p["bestStage"])
 
-	p["runs"] = int(p["runs"]) + 1
-	p["shards"] = int(p["shards"]) + shards
-	p["xp"] = int(p["xp"]) + xp_gain
-	p["totalScore"] = int(p["totalScore"]) + score
-	p["wallsBroken"] = int(p["wallsBroken"]) + walls
+	p["runs"] = mini(MAX_SCALAR, int(p["runs"]) + 1)
+	p["shards"] = mini(MAX_CURRENCY, int(p["shards"]) + shards)
+	p["xp"] = mini(MAX_CURRENCY, int(p["xp"]) + xp_gain)
+	p["totalScore"] = mini(MAX_SCALAR, int(p["totalScore"]) + score)
+	p["wallsBroken"] = mini(MAX_SCALAR, int(p["wallsBroken"]) + walls)
 	p["bestStage"] = maxi(int(p["bestStage"]), stage_reached)
 
 	# étoiles par monde (un monde = 4 stages)

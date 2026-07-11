@@ -35,6 +35,15 @@ func _test_catalog_and_appearance() -> void:
 	_check(Cosmetics.skin(Cosmetics.KIND_BALL, 99).is_empty(), "index inconnu refusé")
 
 	var defaults := Progression.default_profile()
+	var first_goal := Cosmetics.next_goal(defaults)
+	_check(String(first_goal.get("kind", "")) == Cosmetics.KIND_PADDLE and int(first_goal.get("index", 0)) == 1, "Cyan est le premier objectif")
+	_check(int(first_goal.get("price", 0)) == 150 and int(first_goal.get("remaining", 0)) == 150, "objectif expose prix et reste")
+	var ready_goal := Cosmetics.next_goal(Progression.normalize_profile({"shards": 160}))
+	_check(bool(ready_goal.get("affordable", false)) and is_equal_approx(float(ready_goal.get("progress", 0.0)), 1.0), "objectif prêt borné à 100 %")
+	var second_goal := Cosmetics.next_goal(Progression.normalize_profile({"shards": 160, "ownedPaddle": [0, 1]}))
+	_check(String(second_goal.get("kind", "")) == Cosmetics.KIND_BALL and int(second_goal.get("price", 0)) == 200, "Or suit Cyan par prix")
+	var complete_goal := Cosmetics.next_goal(Progression.normalize_profile({"ownedBall": [0, 1, 2, 3, 4], "ownedPaddle": [0, 1, 2, 3, 4]}))
+	_check(complete_goal.is_empty(), "collection complète sans faux objectif")
 	var default_ball := Cosmetics.ball_appearance(defaults)
 	_check((default_ball.get("albedo", Color.BLACK) as Color).is_equal_approx(Color(0.96, 0.97, 1.0)), "acier conserve le chrome blanc")
 	_check(is_equal_approx(float(default_ball.get("metallic", 0.0)), 1.0), "bille toujours métallique")
@@ -56,6 +65,13 @@ func _test_catalog_and_appearance() -> void:
 
 func _test_touch_geometry() -> void:
 	var hud := Hud3D.new()
+	hud.profile_shards = 50
+	_check(hud.cosmetics_goal_text().contains("PROCHAIN CYAN") and hud.cosmetics_goal_text().contains("50/150"), "HUD annonce le prochain objectif")
+	hud.profile_shards = 160
+	_check(hud.cosmetics_goal_text().contains("CYAN DISPONIBLE"), "HUD annonce un style abordable")
+	hud.cosmetic_owned_ball = [0, 1, 2, 3, 4]
+	hud.cosmetic_owned_paddle = [0, 1, 2, 3, 4]
+	_check(hud.cosmetics_goal_text().contains("COLLECTION COMPLETE"), "HUD reconnaît la collection complète")
 	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
 		var viewport := Rect2(Vector2.ZERO, size)
 		var panel := hud.cosmetics_panel_rect(size)

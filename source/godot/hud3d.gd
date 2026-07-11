@@ -89,7 +89,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "BUILD 145"
+const VERSION := "BUILD 146"
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -1145,6 +1145,21 @@ func _cosmetic_owned(kind: String, index: int) -> bool:
 	return owned_items.has(index)
 
 
+func cosmetics_goal_text() -> String:
+	var goal := Cosmetics.next_goal({
+		"shards": profile_shards,
+		"ownedBall": cosmetic_owned_ball,
+		"ownedPaddle": cosmetic_owned_paddle,
+	})
+	if goal.is_empty():
+		return "COLLECTION COMPLETE · ECLATS GAGNES EN JOUANT"
+	var name := String(goal.get("name", "STYLE")).to_upper()
+	var price := int(goal.get("price", 0))
+	if bool(goal.get("affordable", false)):
+		return "%s DISPONIBLE · %d ECLATS · GAGNES EN JOUANT" % [name, price]
+	return "PROCHAIN %s · %d/%d · GAGNES EN JOUANT" % [name, profile_shards, price]
+
+
 func _draw_cosmetic_card(kind: String, index: int, r: Rect2) -> void:
 	var data := Cosmetics.skin(kind, index)
 	if data.is_empty() or r.size.x <= 0.0 or r.size.y <= 0.0:
@@ -1184,7 +1199,7 @@ func _draw_cosmetics(sz: Vector2) -> void:
 	var title_h := 19 if _phone_landscape(sz) else 24
 	var sub_h := 10 if _phone_landscape(sz) else 12
 	draw_string(_fontB, Vector2(panel.position.x, panel.position.y + 27.0), "STYLE · %d ECLATS" % profile_shards, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, title_h, Color(0.96, 1.0, 1.0))
-	var instruction := cosmetics_status if cosmetics_status != "" else "ECLATS GAGNES EN JOUANT · AUCUN ACHAT REEL"
+	var instruction := cosmetics_status if cosmetics_status != "" else cosmetics_goal_text()
 	draw_string(_font, Vector2(panel.position.x + 8.0, panel.position.y + (48.0 if _phone_landscape(sz) else 53.0)), instruction, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x - 16.0, sub_h, Color(1.0, 0.80, 0.32) if cosmetics_status != "" else Color(0.70, 0.86, 1.0, 0.82))
 	for kind in Cosmetics.KINDS:
 		var row := cosmetics_row_rect(kind, sz)

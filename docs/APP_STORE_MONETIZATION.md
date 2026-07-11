@@ -11,7 +11,7 @@ Use Apple in-app purchases for all digital unlocks.
 - `com.m4d135.ricochey.full_game`: non-consumable. Unlocks Episode 1 (a fixed pack of 50 generated, then hand-tuned stages), procedural Endless mode, and future published episode packs.
 - `com.m4d135.ricochey.level_editor`: non-consumable. Unlocks the level editor, personal packs, testing, export/import/share flows.
 
-Cosmetics are deliberately outside StoreKit. Five ball styles and five paddle styles are bought in `OPTIONS → STYLE` only with local shards earned through play. Ricochey does not sell shard packs, random rewards, paid lives, boosts, or gameplay advantages; equipped styles change surface tint, trail, paddle color, and paddle sound only.
+Cosmetics are deliberately outside StoreKit. Five ball styles and five paddle styles are bought in `OPTIONS → STYLE` only with local shards earned through play. The score contribution to shards and XP is capped per completed stage, so repeatedly farming one passage cannot inflate the local economy. Ricochey does not sell shard packs, random rewards, paid lives, boosts, or gameplay advantages; equipped styles change surface tint, trail, paddle color, and paddle sound only.
 
 Free build behavior:
 

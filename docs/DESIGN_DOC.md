@@ -99,13 +99,14 @@ aux coordonnées que le cœur calcule (voir §3).
 - **Juice** : trail de bille, squash&stretch raquette à l'impact, hit-stop (gel d'image bref), énergie de combo, événement PERFECT, FOV punch, FX vitesse (speed-lines au boost = « warp »), particules de casse, vignette.
 - **Audio** procédural (`platform/audio.gd`) : SFX synthétisés par event (rebonds selon matériau, franchissement, frôlement cristallin, casse, zap, lancer, level-up, game-over) et musique réservée à l’écran titre. Le timbre de la raquette suit son style équipé.
 - **Styles locaux** : cinq traitements de bille et cinq cadres de raquette. Ils s’achètent uniquement avec les éclats gagnés en jouant, sans monnaie payante ni hasard. La bille conserve les vrais reflets du tunnel ; seuls la teinte de surface, la traînée, la couleur de raquette et son timbre changent. Aucun effet sur collision, vitesse, score ou difficulté.
+- **Économie anti-farm** : chaque segment validé donne une base fixe de 6 éclats et 40 XP par stage récompensé. Le score ajoute au maximum 4 éclats et 80 XP par stage (`3000 points/éclat`, `100 points/XP`) ; rejouer volontairement un passage ne peut donc plus faire exploser la monnaie ou les niveaux.
 
 ---
 
 ## 8. HUD et méta-progression
 - **Vies = billes métal** à gauche, stage en haut à gauche, temps et score en **LED rouges 7-segments** à droite.
 - Le titre affiche niveau, éclats, médailles, chapitre et meilleur score sans masquer les quatre choix `ÉPISODE 1–3 / INFINI`.
-- `OPTIONS → STYLE` présente les deux rangées bille/raquette avec aperçu, prix en éclats, état acquis/équipé et sauvegarde atomique. Les commandes du titre sont masquées derrière le panneau afin d’éviter les doubles hitboxes en paysage compact.
+- `OPTIONS → STYLE` présente les deux rangées bille/raquette avec aperçu, prix en éclats, état acquis/équipé, prochain objectif et sauvegarde atomique. Les commandes du titre sont masquées derrière le panneau afin d’éviter les doubles hitboxes en paysage compact.
 
 ---
 

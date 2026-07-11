@@ -211,14 +211,14 @@ func _test_level_curve() -> void:
 func _test_apply_run() -> void:
 	var p := P.default_profile()
 	var r := P.apply_run(p, {"score": 3000, "stageReached": 5, "wallsBroken": 10})
-	# Gains : shards = floor(3000/300)+5*3 = 25 ; xp = floor(3000/10)+5*20 = 400.
-	_check(int(r["shards"]) == 25, "gain shards = 25 (got %d)" % int(r["shards"]))
-	_check(int(r["xp"]) == 400, "gain xp = 400 (got %d)" % int(r["xp"]))
+	# Budget : progression fixe + petite part du score, plafonnée par stage.
+	_check(int(r["shards"]) == 31, "gain shards = 31 (got %d)" % int(r["shards"]))
+	_check(int(r["xp"]) == 230, "gain xp = 230 (got %d)" % int(r["xp"]))
 	_check(bool(r["newRecord"]) == true, "newRecord true")
 	# État muté.
 	_check(int(p["runs"]) == 1, "runs -> 1")
-	_check(int(p["shards"]) == 25, "shards -> 25")
-	_check(int(p["xp"]) == 400, "xp -> 400")
+	_check(int(p["shards"]) == 31, "shards -> 31")
+	_check(int(p["xp"]) == 230, "xp -> 230")
 	_check(int(p["bestStage"]) == 5, "bestStage -> 5")
 	_check(int(p["totalScore"]) == 3000, "totalScore -> 3000")
 	_check(int(p["wallsBroken"]) == 10, "wallsBroken -> 10")
@@ -248,16 +248,29 @@ func _test_apply_run() -> void:
 	# Partie nulle (score 0, stage 1) : gains minimaux, jamais négatifs.
 	var p3 := P.default_profile()
 	var r3 := P.apply_run(p3, {"score": 0, "stageReached": 1, "wallsBroken": 0})
-	_check(int(r3["shards"]) == 3, "stage1 score0 -> shards 3")
-	_check(int(r3["xp"]) == 20, "stage1 score0 -> xp 20")
+	_check(int(r3["shards"]) == 6, "stage1 score0 -> shards 6")
+	_check(int(r3["xp"]) == 40, "stage1 score0 -> xp 40")
 	_check(int(p3["worldStars"].get(0, -1)) == 1, "stage1 -> worldStars[0]=1")
 
 	# Un continue peut atteindre un record absolu tout en ne récompensant que les stages du segment.
 	var p4 := P.default_profile()
 	var r4 := P.apply_run(p4, {"score": 300, "stageReached": 12, "rewardStage": 2, "wallsBroken": 1})
-	_check(int(r4["shards"]) == 7, "rewardStage: 1 score + 2*3 éclats")
-	_check(int(r4["xp"]) == 70, "rewardStage: 30 score + 2*20 XP")
+	_check(int(r4["shards"]) == 12, "rewardStage: 2*6 éclats, score sous le pas")
+	_check(int(r4["xp"]) == 83, "rewardStage: 2*40 XP + 3 XP de score")
 	_check(int(p4["bestStage"]) == 12, "rewardStage ne réduit pas le record absolu")
+
+	# Le score explosif reste utile, mais ne peut plus farmer l'économie ni les niveaux.
+	var capped := P.run_rewards(P.MAX_SCALAR, 5)
+	_check(int(capped["shards"]) == 50, "cinq stages plafonnent les éclats à 50")
+	_check(int(capped["xp"]) == 600, "cinq stages plafonnent l'XP à 600")
+	var hostile := P.default_profile()
+	var hostile_reward := P.apply_run(hostile, {"score": 1e100, "stageReached": 1, "rewardStage": 5, "wallsBroken": -99})
+	_check(int(hostile_reward["shards"]) == 50 and int(hostile_reward["xp"]) == 600, "run hostile borné avant conversion entière")
+	_check(int(hostile["bestStage"]) == 1 and int(hostile["wallsBroken"]) == 0, "scalaires hostiles bornés")
+	var saturated := P.normalize_profile({"shards": P.MAX_CURRENCY, "xp": P.MAX_CURRENCY, "totalScore": P.MAX_SCALAR, "wallsBroken": P.MAX_SCALAR, "runs": P.MAX_SCALAR})
+	P.apply_run(saturated, {"score": P.MAX_SCALAR, "stageReached": 5, "wallsBroken": P.MAX_SCALAR})
+	_check(int(saturated["shards"]) == P.MAX_CURRENCY and int(saturated["xp"]) == P.MAX_CURRENCY, "monnaies saturent sans overflow")
+	_check(int(saturated["totalScore"]) == P.MAX_SCALAR and int(saturated["wallsBroken"]) == P.MAX_SCALAR, "cumuls saturent sans overflow")
 
 # ------------------------------------------------------------------
 func _test_shop() -> void:
@@ -277,6 +290,8 @@ func _test_shop() -> void:
 	# Index invalide -> false.
 	_check(P.buy_or_equip(p, "ball", 99) == false, "idx 99 invalide")
 	_check(P.buy_or_equip(p, "ball", -1) == false, "idx -1 invalide")
+	var before_hostile := p.duplicate(true)
+	_check(P.buy_or_equip(p, "hostile", 1) == false and p == before_hostile, "type boutique inconnu refusé sans mutation")
 	# Paddle indépendant de ball.
 	_check(P.buy_or_equip(p, "paddle", 1) == true, "achat paddle 1 ok (prix 150)")
 	_check(int(p["shards"]) == 150, "shards 300-150 = 150")

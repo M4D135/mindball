@@ -592,7 +592,7 @@ Objectif : transformer les dix skins déjà présents dans la logique de progres
 - [x] Web public Build 145 contrôlé en 1280×720, 390×844 et 844×390, avec canvas exact, cartes tactiles distinctes, message d’éclats insuffisants et aucun avertissement/erreur navigateur.
 - [x] Export macOS Build 145 universel arm64/x86_64 et matrice Metal 800×600, 720×1280, 1280×720, 2560×1080 verts ; archive SHA-256 `37e076f30fd8b9c9673c16e3bd45dff2a7cd92a6f2700f080c17d61a07396f6f`.
 - [x] Suite portée à 44/44 tests headless avec contrat dédié : catalogues, apparences, timbre, géométrie tactile, achat, refus et persistance isolée.
-- [ ] Ajuster les prix après un playtest humain de cinq runs : mesurer le temps réel jusqu’au premier style sans accélérer artificiellement l’économie.
+- [~] Baseline automatisée de cinq runs ajoutée au Sprint 24 ; les prix restent à confirmer par cinq runs humains réels.
 
 ### Revue du 11 juillet 2026
 
@@ -603,6 +603,31 @@ Objectif : transformer les dix skins déjà présents dans la logique de progres
 - Le prochain risque est économique, pas technique : des prix trop hauts rendraient le panneau décoratif, des prix trop bas annuleraient la progression. Le playtest doit décider.
 - Aucun déploiement Web, achat App Store Connect, signature ou service externe n’a été modifié.
 - Prochaine boucle locale : mesurer cinq runs de démo et ajouter un aperçu de prochaine récompense seulement si les données de pacing le justifient.
+
+## Sprint 24 — Économie anti-farm et prochain objectif
+
+Objectif : mesurer la vitesse réelle de la méta-progression créée au Sprint 23, supprimer l’exploitation du score répété et donner une cible lisible sans modifier les prix sur une intuition.
+
+- [x] Banc `qa_cosmetic_economy.gd` ajouté : cinq runs déterministes de la démo exacte, avec latence, imprécision et vitesse de raquette progressives ; sortie machine `ECONOMY_JSON` et mention explicite `MODELISES`, jamais `HUMAINS`.
+- [x] Défaut mesuré avant correction : 110 442–112 235 points en 110,7–129,1 s donnaient 383–389 éclats par run ; le premier style coûtait moins d’un run, le profil atteignait le niveau 9 après un run et le niveau 19 après cinq.
+- [x] Cause corrigée dans le cœur : le score explosif de l’arcade alimentait directement monnaie et XP sans plafond, donc les reprises et rebonds répétés devenaient une stratégie de farming.
+- [x] Nouveau budget par stage récompensé : base de 6 éclats + 40 XP, bonus score limité à 4 éclats + 80 XP ; un stage produit au maximum 10 éclats et 120 XP, y compris avec un score hostile.
+- [x] Entrées de run durcies avant conversion entière et cumuls saturés à leurs bornes ; un score géant, un compteur négatif ou une boutique de type inconnu ne mutent plus le profil hors contrat.
+- [x] Prix conservés : les mêmes cinq runs donnent maintenant 50 éclats/600 XP chacun, soit 250 éclats et niveau 5 ; Cyan devient accessible au run 3 et Or au run 4 sans dépense préalable.
+- [x] `OPTIONS → STYLE` annonce le prochain style, la progression `courant/prix`, l’état disponible et la collection complète, tout en rappelant que les éclats sont gagnés en jouant.
+- [x] Contrat `test_economy_pacing.gd` ajouté : fenêtre cinq runs, route après achat, plancher sans score et caps anti-farm ; suite portée à 45/45 tests headless.
+- [x] Web public Build 146 contrôlé en 1280×720, 390×844 et 844×390 : canvas/buffer/viewport exacts, objectif lisible, aucune coupe et aucun avertissement/erreur navigateur.
+- [x] PCK public vérifié sans admin, PREVIEW ni ressources QA ; SHA-256 `56f9751bedf56654b854d42abd732dc8d05666a3d4cac6f366a93415b57f175c`.
+- [ ] Faire cinq runs humains chronométrés : noter score, stage, durée, morts, éclats ressentis et moment du premier achat avant toute nouvelle variation des constantes.
+
+### Revue du 11 juillet 2026
+
+- Le défaut n’était pas « les prix sont trop bas » : c’était une conversion score→monnaie incompatible avec un score arcade volontairement exponentiel. Multiplier tous les prix aurait seulement masqué l’exploitation et rendu les petits runs stériles.
+- La part fixe récompense l’avancée ; la part score conserve un intérêt au skill mais reste bornée par les stages réellement crédités, y compris après un continue.
+- Le joueur faible qui termine cinq fois la démo avec zéro point bonus atteint encore Cyan au cinquième run ; le profil modélisé plus performant l’atteint au troisième. Cette fourchette doit maintenant être confrontée à un humain.
+- Le prochain objectif est une information, pas une pression commerciale : aucune urgence, achat réel, pack d’éclats, hasard ou avantage gameplay n’a été ajouté.
+- Aucune build native 146, publication Web, signature, transaction, configuration App Store Connect ou action sur les services KBZA/david-pc n’est revendiquée.
+- Prochaine boucle : playtest humain local de cinq runs, puis ajustement éventuel d’une seule variable à la fois ; les QA Windows et iPhone restent dépendantes de leurs environnements réels.
 
 ## Backlog priorisé
 
@@ -623,6 +648,7 @@ Objectif : transformer les dix skins déjà présents dans la logique de progres
 - [x] Médailles temps/précision/rebonds et meilleur score local.
 - [~] Défi quotidien, best, série et classement Game Center raccordés ; occurrence App Store Connect et appareil signé à valider.
 - [x] Carte de campagne en chapitres avec paliers visuels et dix styles bille/raquette achetés en éclats locaux.
+- [x] Économie locale plafonnée par stage, prochain style visible et contrat cinq runs reproductible ; ressenti humain restant à confirmer.
 - [x] Mesures locales opt-in pour abandon, décès et durée de niveau, bornées, exportables et effaçables.
 
 ### P2 — Atelier et communauté

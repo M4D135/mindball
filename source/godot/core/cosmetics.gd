@@ -42,6 +42,34 @@ static func owned(profile: Dictionary, kind: String, index: int) -> bool:
 	return value is Array and (value as Array).has(index)
 
 
+## Prochain objectif déterministe : style non acquis le moins cher, avec sa progression.
+## Les égalités gardent l'ordre du catalogue pour ne jamais faire sauter la cible entre deux frames.
+static func next_goal(profile: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	for kind in KINDS:
+		for index in range(catalog(kind).size()):
+			if owned(profile, kind, index):
+				continue
+			var data := skin(kind, index)
+			var price := maxi(1, int(data.get("price", 0)))
+			if best.is_empty() or price < int(best.get("price", Progression.MAX_CURRENCY)):
+				best = {
+					"kind": kind,
+					"index": index,
+					"name": String(data.get("name", "STYLE")),
+					"price": price,
+				}
+	if best.is_empty():
+		return {}
+	var shards := clampi(int(profile.get("shards", 0)), 0, Progression.MAX_CURRENCY)
+	var target := int(best["price"])
+	best["shards"] = shards
+	best["remaining"] = maxi(0, target - shards)
+	best["affordable"] = shards >= target
+	best["progress"] = clampf(float(shards) / float(target), 0.0, 1.0)
+	return best
+
+
 static func color(kind: String, index: int) -> Color:
 	var data := skin(kind, index)
 	var raw = data.get("color", [255, 255, 255])

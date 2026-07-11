@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-44 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+45 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -16,6 +16,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_multi.gd` / `test_enemy.gd` | Déterminisme + jouabilité des features backlog (murs multi-cartes : chemin BFS garanti ; paddle ennemi : vitesse bornée). |
 | `test_audio.gd` / `test_storage.gd` / `test_progression.gd` / `test_constants.gd` | Unitaires (audio procédural, sauvegarde, progression shop, constantes). |
 | `test_cosmetics.gd` | Cinq styles bille + cinq styles raquette, traitements chrome, timbre audio, cartes tactiles et achat/équipement atomique en éclats locaux. |
+| `test_economy_pacing.gd` | Cinq runs de démo contractuels, premier style au run 3, route d’achat et plafonds anti-farm score/XP par stage. |
 | `test_commerce.gd` | Démo cinq stages, sandbox explicite, cache/backup, prix localisé et cycle StoreKit asynchrone jusqu’au remboursement/révocation. |
 | `test_mobile_controls.gd` | Contrat mobile : mode SIMPLE à un doigt, boost impulsionnel, mode CLASSIC 2/3 doigts et isolation du desktop. |
 | `test_onboarding.gd` | Tutoriel jouable en trois étapes, agrégats locaux de première minute, persistance atomique et récupération après corruption. |
@@ -54,7 +55,7 @@ Deux goldens, deux rôles distincts :
 
 ## Outils QA (hors `test_*.gd`, ne sont PAS lancés par `run-tests.sh`)
 
-Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). `qa_first10_novice.gd` ajoute latence, quantification et erreur déterministe pour comparer le pacing des dix premiers stages ; `qa_record_official_replay.gd` accepte `--pad-speeds=640:9000,720:12000` pour régénérer les pistes multi-largeurs. `qa_render_profile.gd` mesure la vraie scène rendue et publie un `PERF_JSON` avec verdict de budget. Lancés ponctuellement en `--script`.
+Scripts `qa_*.gd` d'investigation (détection de triche/tunneling, sweep de difficulté, dump de params de gate bloquant) et `shot.gd` (capture PNG de rendu). `qa_first10_novice.gd` ajoute latence, quantification et erreur déterministe pour comparer le pacing des dix premiers stages ; `qa_cosmetic_economy.gd` joue cinq runs modélisés de la démo et publie `ECONOMY_JSON`, sans se présenter comme un playtest humain ; `qa_record_official_replay.gd` accepte `--pad-speeds=640:9000,720:12000` pour régénérer les pistes multi-largeurs. `qa_render_profile.gd` mesure la vraie scène rendue et publie un `PERF_JSON` avec verdict de budget. Lancés ponctuellement en `--script`.
 
 ## Convention
 

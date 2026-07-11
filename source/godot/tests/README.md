@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-45 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+46 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -18,6 +18,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_cosmetics.gd` | Cinq styles bille + cinq styles raquette, traitements chrome, timbre audio, cartes tactiles et achat/équipement atomique en éclats locaux. |
 | `test_economy_pacing.gd` | Cinq runs de démo contractuels, premier style au run 3, route d’achat et plafonds anti-farm score/XP par stage. |
 | `test_commerce.gd` | Démo cinq stages, sandbox explicite, cache/backup, prix localisé et cycle StoreKit asynchrone jusqu’au remboursement/révocation. |
+| `test_demo_completion.gd` | Victoire et récompense visibles avant l’offre, achat en second geste, retour menu et paywall borné desktop/portrait/paysage. |
 | `test_mobile_controls.gd` | Contrat mobile : mode SIMPLE à un doigt, boost impulsionnel, mode CLASSIC 2/3 doigts et isolation du desktop. |
 | `test_onboarding.gd` | Tutoriel jouable en trois étapes, agrégats locaux de première minute, persistance atomique et récupération après corruption. |
 | `test_accessibility.gd` | Normalisation des réglages visuels, palette assistée bleu/orange et facteur HUD 100/124 %. |

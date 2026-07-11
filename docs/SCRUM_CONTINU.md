@@ -629,6 +629,30 @@ Objectif : mesurer la vitesse réelle de la méta-progression créée au Sprint 
 - Aucune build native 146, publication Web, signature, transaction, configuration App Store Connect ou action sur les services KBZA/david-pc n’est revendiquée.
 - Prochaine boucle : playtest humain local de cinq runs, puis ajustement éventuel d’une seule variable à la fois ; les QA Windows et iPhone restent dépendantes de leurs environnements réels.
 
+## Sprint 25 — Fin de démo et conversion respectueuse
+
+Objectif : préserver le pic de victoire et la valeur de la récompense avant de proposer le jeu complet, tout en gardant un achat permanent lisible, restaurable et sans déclenchement surprise.
+
+- [x] Défaut produit isolé : à la victoire du cinquième stage, la récompense était créditée et sauvegardée, mais le paywall s’ouvrait dans la même transition et masquait immédiatement `ULTIMATE LIGHT`, le score et les éclats/XP gagnés.
+- [x] Machine d’état `RicocheyDemoCompletionFlow` ajoutée : `CELEBRATION` puis `OFFER`, limitée aux vrais runs joueur terminant le pack gratuit ; attract, tutoriel, admin et test éditeur restent exclus.
+- [x] La victoire reste désormais affichée sans minuterie ni achat. Un tap/clic ou Entrée/Espace ouvre l’offre ; Échap permet de revenir directement au titre sur ordinateur.
+- [x] L’ouverture de l’offre ne débloque rien : le bouton d’achat/prix localisé constitue un second geste explicite. La restauration StoreKit reste disponible et Fermer termine proprement le parcours au menu.
+- [x] Succès d’achat ou de restauration recharge le pack selon le droit obtenu puis revient au titre, sans laisser un écran de victoire réarmable ni un état commercial résiduel.
+- [x] Panneau Jeu complet recomposé depuis une carte commune de 480 px maximum : achat, restauration et fermeture restent dans la carte et séparés en desktop, portrait et paysage bas.
+- [x] Contrat `test_demo_completion.gd` ajouté : exclusions, transitions, absence d’achat au premier geste, achat sandbox au second, retour titre et géométrie tactile ; suite portée à 46/46 tests headless.
+- [x] Web public Build 147 contrôlé en 1280×720, 390×844 et 844×390 : canvas/buffer/viewport exacts, aucun scroll, aucune coupe, fermeture fonctionnelle et aucune erreur/alerte console.
+- [x] PCK public vérifié sans admin, PREVIEW ni ressources QA ; SHA-256 `8d25c5eadf93736448a6836598543eda77550cca9d4aac2f6d3d7cd3acc7d9f1`.
+- [ ] Rejouer la fin des cinq stages avec un humain puis sur iPhone signé : vérifier temps de lecture de la récompense, compréhension du premier geste, prix localisé, annulation, achat et restauration sandbox réels.
+
+### Revue du 11 juillet 2026
+
+- Le problème n’était pas l’absence d’un paywall, mais son timing : vendre avant de laisser ressentir la réussite dévalorisait à la fois la récompense et l’offre.
+- Le premier geste signifie maintenant « voir la suite », jamais « acheter ». La transaction reste entièrement confiée à StoreKit et à son bouton explicite.
+- La sortie neutre est volontaire : Fermer revient au titre au lieu de remettre le joueur sur une victoire déjà terminée ou de rouvrir l’offre au tap suivant.
+- Le Web public sans StoreKit peut présenter la valeur de l’offre et la disponibilité iOS sans accorder de droit ; le sandbox d’achat reste limité à localhost.
+- Aucune build native 147, publication Web, transaction réelle, configuration App Store Connect, signature ou action sur KBZA/david-pc n’est revendiquée.
+- Prochaine boucle : playtest humain complet de la démo ; en parallèle, le clavier/Retina macOS, Windows natif et l’iPhone signé restent les validations externes prioritaires.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -660,7 +684,7 @@ Objectif : mesurer la vitesse réelle de la méta-progression créée au Sprint 
 
 ### P3 — Commercialisation
 
-- [~] Démo gratuite, achat unique du jeu complet et restauration implémentés ; validation Apple sandbox restante.
+- [~] Démo gratuite, victoire/récompense avant offre, achat unique en second geste et restauration implémentés ; validation Apple sandbox sur appareil restante.
 - Aucun achat de vies, aucune énergie et aucune publicité pendant un run.
 - [~] Pages boutique et localisation FR/EN préparées ; identité légale, publication des URL, captures finales et bande-annonce restent à produire.
 

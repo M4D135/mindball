@@ -33,6 +33,7 @@ const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const LocalTelemetry := preload("res://platform/local_telemetry.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
+const DemoCompletionFlow := preload("res://platform/demo_completion_flow.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const EpisodeCatalog := preload("res://core/episode_catalog.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
@@ -198,6 +199,7 @@ var _usingDemoPack := false
 var _paywallOpen := false
 var _paywallKind := ""
 var _paywallMessage := ""
+var _demoCompletion := DemoCompletionFlow.new()
 var _tutorialOpen := false
 var _tutorialMode := false
 var _tutorialStep := OnboardingFlow.STEP_LAUNCH
@@ -1541,6 +1543,7 @@ func _admin_test_stage(stage: int) -> void:
 	_dataOptionsOpen = false
 	_chapterMapOpen = false
 	_paywallOpen = false
+	_demoCompletion.clear()
 	_pendingTap = false
 	_touchBoostT = 0.0
 	_set_campaign_mode("generated")
@@ -1693,6 +1696,7 @@ func _request_hud_refresh() -> void:
 	_hud.paywall_open = _paywallOpen
 	_hud.paywall_kind = _paywallKind
 	_hud.paywall_message = _paywallMessage
+	_hud.demo_completion_celebrating = _demoCompletion.is_celebrating()
 	_hud.tutorial_open = _tutorialOpen
 	_hud.tutorial_mode = _tutorialMode
 	_hud.tutorial_step = _tutorialStep
@@ -1745,8 +1749,11 @@ func _on_commerce_changed() -> void:
 	if _paywallOpen:
 		_paywallMessage = commerce.last_message
 		if commerce.owns_entitlement(_paywallKind):
-			_paywallOpen = false
-			_set_campaign_mode(_campaignMode)
+			if _demoCompletion.is_offer():
+				_finish_demo_completion_to_title()
+			else:
+				_paywallOpen = false
+				_set_campaign_mode(_campaignMode)
 			return
 	if access_changed and game != null and String(game.status) in ["title", "intro"]:
 		_set_campaign_mode(_campaignMode)
@@ -2133,6 +2140,7 @@ func _resume_checkpoint_run() -> bool:
 	_pendingTap = false
 	_touchBoostT = 0.0
 	_paywallOpen = false
+	_demoCompletion.clear()
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
 	game.start_game(1, _checkpoint_start_z(int(checkpoint.get("stage", 1))))
@@ -2360,6 +2368,7 @@ func _start_campaign_mode_at(mode: String, requested_stage: int) -> void:
 	_pendingTap = false
 	_touchBoostT = 0.0
 	_paywallOpen = false
+	_demoCompletion.clear()
 	game.infiniteLives = false
 	_set_campaign_mode(mode)
 	var stage_limit := _campaign_stage_count(mode)
@@ -2384,6 +2393,7 @@ func _start_tutorial_run() -> void:
 	_pendingTap = false
 	_touchBoostT = 0.0
 	_paywallOpen = false
+	_demoCompletion.clear()
 	game.infiniteLives = false
 	_set_campaign_mode("generated")
 	game.start_game(1, 0.0)
@@ -2406,6 +2416,39 @@ func _open_paywall(entitlement: String, message: String = "") -> void:
 	_paywallOpen = entitlement != ""
 	_optionsOpen = false
 	_pendingTap = false
+	_request_hud_refresh()
+
+func _open_demo_completion_offer() -> void:
+	if commerce == null or not _demoCompletion.open_offer():
+		_finish_demo_completion_to_title()
+		return
+	_open_paywall(
+		RicocheyCommerce.ENTITLEMENT_FULL_GAME,
+		"DEMO TERMINEE · RECOMPENSE ACQUISE"
+	)
+
+func _finish_demo_completion_to_title() -> void:
+	_demoCompletion.clear()
+	_paywallOpen = false
+	_paywallKind = ""
+	_paywallMessage = ""
+	_pendingTap = false
+	_touchBoostT = 0.0
+	_reset_onboarding_input()
+	game.status = "title"
+	game.events.clear()
+	_set_campaign_mode(_campaignMode)
+	_titleSinceMs = Time.get_ticks_msec()
+	_request_hud_refresh()
+
+func _close_paywall() -> void:
+	if _demoCompletion.is_offer():
+		_finish_demo_completion_to_title()
+		return
+	_paywallOpen = false
+	_paywallKind = ""
+	_paywallMessage = ""
+	_request_hud_refresh()
 
 func _paywall_product() -> String:
 	if commerce == null:
@@ -2421,8 +2464,11 @@ func _buy_paywall_product() -> void:
 	commerce.purchase_product(product)
 	_paywallMessage = commerce.last_message
 	if commerce.owns_product(product):
-		_paywallOpen = false
-		_set_campaign_mode(_campaignMode)
+		if _demoCompletion.is_offer():
+			_finish_demo_completion_to_title()
+		else:
+			_paywallOpen = false
+			_set_campaign_mode(_campaignMode)
 
 func _restore_store_purchases() -> void:
 	if commerce == null:
@@ -2430,8 +2476,11 @@ func _restore_store_purchases() -> void:
 	commerce.restore_purchases()
 	_paywallMessage = commerce.last_message
 	if commerce.owns_entitlement(_paywallKind):
-		_paywallOpen = false
-		_set_campaign_mode(_campaignMode)
+		if _demoCompletion.is_offer():
+			_finish_demo_completion_to_title()
+		else:
+			_paywallOpen = false
+			_set_campaign_mode(_campaignMode)
 
 func _web_site_covering_game() -> bool:
 	if not OS.has_feature("web"):
@@ -2516,8 +2565,9 @@ func _process(dt: float) -> void:
 			_finish_active_run()
 		if not demo and not _adminActive and game.status == "gameover" and commerce != null:
 			commerce.note_gameover()
-		if not demo and game.status == "win" and _usingDemoPack:
-			_open_paywall(RicocheyCommerce.ENTITLEMENT_FULL_GAME, "DEMO TERMINEE")
+		if DemoCompletionFlow.should_arm(player_run, String(game.status), _usingDemoPack):
+			_demoCompletion.arm()
+			_request_hud_refresh()
 		audio.set_music_mode(game.status)  # musique titre uniquement
 		_prevStatus = game.status
 	if _env != null:
@@ -4428,9 +4478,9 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		elif _hud_button_rect("pay_restore", sz).has_point(pos):
 			_restore_store_purchases()
 		elif _hud_button_rect("pay_close", sz).has_point(pos):
-			_paywallOpen = false
-			_paywallMessage = ""
-		_request_hud_refresh()
+			_close_paywall()
+		else:
+			_request_hud_refresh()
 		get_viewport().set_input_as_handled()
 		return true
 	if _tutorialMode and (_tutorialComplete or _tutorialFailed):
@@ -4984,13 +5034,21 @@ func _gather_input(dt: float) -> void:
 		inp.pauseToggle = false
 		inp.menuStart = 0
 		if _just(KEY_ESCAPE):
-			_paywallOpen = false
-			_paywallMessage = ""
-			_request_hud_refresh()
+			_close_paywall()
 		elif _just(KEY_ENTER) or _just(KEY_SPACE):
 			_buy_paywall_product()
 		elif _just(KEY_R):
 			_restore_store_purchases()
+		return
+	if _demoCompletion.is_celebrating() and game != null and String(game.status) == "win":
+		_reset_onboarding_input()
+		var return_to_title := _just(KEY_ESCAPE)
+		var show_offer := _pendingTap or _just(KEY_ENTER) or _just(KEY_SPACE)
+		_pendingTap = false
+		if return_to_title:
+			_finish_demo_completion_to_title()
+		elif show_offer:
+			_open_demo_completion_offer()
 		return
 	if _tutorialMode and (_tutorialComplete or _tutorialFailed):
 		_reset_onboarding_input()

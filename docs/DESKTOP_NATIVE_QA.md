@@ -2,12 +2,12 @@
 
 Cette recette valide les paquets commerciaux eux-mêmes, pas la scène Godot ouverte dans l’éditeur. Elle complète la QA Web responsive et ne remplace jamais un essai sur le système d’exploitation vendu.
 
-## État factuel des Sprints 21–24 — 11 juillet 2026
+## État factuel des Sprints 21–25 — 11 juillet 2026
 
 - **Linux natif : PASS.** Le paquet x86_64 a démarré sur david-pc sous Ubuntu 64 bits, avec Godot 4.7, Vulkan 1.4.329 et une NVIDIA GeForce RTX 5090. Le titre, D, Épisode 1, Espace, Q, S, P et C ont été exercés sur le vrai binaire Release.
 - **Persistance Linux : PASS.** D a enregistré le format portrait, le lancement et le boost sont présents dans les métriques locales, le checkpoint reste actif, puis C reprend le même `run_id` après redémarrage.
 - **Résolutions Linux Build 144 : PASS visuel.** Les rendus 800×600, 720×1280, 1280×720 et 2560×1080 ont les dimensions exactes, restent lisibles et ne produisent aucune ligne `ERROR:`. Le libellé interne qui passait derrière les boutons a été remplacé par `BUILD 144`, masqué quand il manque de place et séparé des commandes ailleurs.
-- **Web Build 146 : PASS responsive.** Le canvas a été contrôlé en 1280×720, 390×844 et 844×390 ; le titre et le panneau STYLE restent complets, `PROCHAIN CYAN · 0/150` tient dans les trois formats, les commandes sous-jacentes sont masquées et la console navigateur ne contient ni erreur ni avertissement.
+- **Web Build 147 : PASS responsive.** Le canvas, son buffer et le viewport ont les dimensions exactes en 1280×720, 390×844 et 844×390. Le panneau Jeu complet reste entièrement borné, ses trois actions sont distinctes et la console ne contient ni erreur ni avertissement.
 - **macOS natif, rendu et souris : PASS.** Le vrai bundle universel Release a démarré dans un HOME isolé avec Godot 4.7, Metal 4.0 et une Apple M5. Le bouton D a enregistré le format portrait, Épisode 1 s’est lancé, le clic droit a enregistré un boost, `QUIT` a exposé la reprise et le même `run_id` actif a été restauré après fermeture complète puis second lancement du bundle.
 - **Résolutions macOS Build 145 : PASS visuel.** Le script natif a été rejoué après raccordement des cosmétiques et a produit 800×600, 720×1280, 1280×720 et 2560×1080, sans bord coupé ni erreur moteur/script. Les quatre PNG sont sortis à l’échelle logique 1× ; `allow_hidpi` est actif, mais ces captures Godot ne suffisent pas à certifier seules le backing Retina physique.
 - **Lancement macOS fenêtré : CORRIGÉ.** Le runtime lisait auparavant seulement les arguments utilisateur et annulait le `--windowed` moteur en forçant le plein écran. Les deux canaux sont désormais reconnus ; le bundle corrigé a été observé dans une fenêtre standard 1280×720.
@@ -40,6 +40,12 @@ Régression Web Build 146 après le Sprint 24 :
 - économie anti-farm et prochain objectif contrôlés en 1280×720, 390×844 et 844×390 ;
 - SHA-256 PCK Web : `56f9751bedf56654b854d42abd732dc8d05666a3d4cac6f366a93415b57f175c` ;
 - aucun paquet natif Build 146 n’est revendiqué : la dernière matrice macOS reste celle de la Build 145 ci-dessus.
+
+Régression Web Build 147 après le Sprint 25 :
+
+- offre Jeu complet contrôlée visuellement en 1280×720, 390×844 et 844×390, avec fermeture fonctionnelle et sans scroll ;
+- SHA-256 PCK Web : `8d25c5eadf93736448a6836598543eda77550cca9d4aac2f6d3d7cd3acc7d9f1` ;
+- aucun paquet natif Build 147 n’est revendiqué : la dernière matrice macOS reste celle de la Build 145 ci-dessus.
 
 Ces chemins documentent le run courant ; ils ne sont ni embarqués dans le jeu ni utilisés par le script générique.
 

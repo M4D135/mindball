@@ -45,7 +45,7 @@ func _test_windowed_launch_contract() -> void:
 
 
 func _test_version_geometry() -> void:
-	_check(Hud3D.VERSION == "BUILD 146", "libellé public court et versionné")
+	_check(Hud3D.VERSION == "BUILD 147", "libellé public court et versionné")
 	var source := _read("res://hud3d.gd")
 	_check(not source.contains("web sprint"), "aucun nom de sprint interne au titre")
 	var hud := Hud3D.new()

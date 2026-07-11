@@ -53,6 +53,7 @@ var store_message := ""
 var paywall_buy_label := "ACHETER"
 var paywall_restore_label := "RESTAURER"
 var paywall_buy_enabled := true
+var demo_completion_celebrating := false
 var tutorial_open := false
 var tutorial_mode := false
 var tutorial_step := 0
@@ -89,7 +90,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "BUILD 146"
+const VERSION := "BUILD 147"
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -225,8 +226,15 @@ func _draw_overlay(sz: Vector2, title: String, core: Color, glow: Color, stage_r
 			_ctext(sz, progression_notice, sz.y * 0.625, int(clampf(sz.x * 0.035, 15.0, 28.0)), Color(1.0, 0.84, 0.28))
 	# Sous-texte PULSÉ (rejouer / reprendre).
 	var pulse := 0.55 + 0.45 * sin(t * 3.5)
-	var sub := "TAP POUR REJOUER" if not is_pause else "TAP POUR REPRENDRE"
+	var sub := terminal_prompt(title)
 	_ctext(sz, sub, sz.y * (0.70 if not is_pause and progression_notice != "" else 0.66), int(sz.x * 0.058), Color(1, 1, 1, pulse))
+
+func terminal_prompt(title: String) -> String:
+	if title == "PAUSE":
+		return "TAP POUR REPRENDRE"
+	if title == "ULTIMATE LIGHT" and demo_completion_celebrating:
+		return "TOUCHE POUR LA SUITE"
+	return "TAP POUR REJOUER"
 
 ## ÉCRAN TITRE : synthwave 80s par-dessus la scène 3D live, avec menus larges et lisibles.
 func _draw_title(sz: Vector2) -> void:
@@ -804,20 +812,34 @@ func tutorial_secondary_button_rect(sz: Vector2) -> Rect2:
 		return Rect2(Vector2(primary.position.x, primary.position.y - primary.size.y - 10.0), primary.size)
 	return Rect2(Vector2(primary.position.x + primary.size.x + 14.0, primary.position.y), primary.size)
 
+func paywall_panel_rect(sz: Vector2) -> Rect2:
+	var margin := 22.0
+	var w := minf(560.0, sz.x - margin * 2.0)
+	var h := minf(480.0, sz.y - margin * 2.0)
+	return Rect2(Vector2((sz.x - w) * 0.5, (sz.y - h) * 0.5), Vector2(w, h))
+
 func paywall_buy_rect(sz: Vector2) -> Rect2:
-	var w := minf(420.0, sz.x - 72.0)
-	var x := maxf(24.0, (sz.x - w) * 0.5)
-	return Rect2(Vector2(x, sz.y * 0.62), Vector2(w, 50.0))
+	var panel := paywall_panel_rect(sz)
+	var compact := panel.size.y < 410.0
+	var w := minf(420.0, panel.size.x - 28.0)
+	var h := 44.0 if compact else 50.0
+	var secondary := paywall_restore_rect(sz)
+	return Rect2(Vector2((sz.x - w) * 0.5, secondary.position.y - h - (9.0 if compact else 12.0)), Vector2(w, h))
 
 func paywall_restore_rect(sz: Vector2) -> Rect2:
-	var w := minf(200.0, (sz.x - 88.0) * 0.5)
-	var x := maxf(24.0, (sz.x - (w * 2.0 + 16.0)) * 0.5)
-	return Rect2(Vector2(x, sz.y * 0.72), Vector2(w, 46.0))
+	var panel := paywall_panel_rect(sz)
+	var compact := panel.size.y < 410.0
+	var gap := 12.0 if compact else 16.0
+	var w := minf(200.0, (panel.size.x - 28.0 - gap) * 0.5)
+	var h := 42.0 if compact else 46.0
+	var x := (sz.x - (w * 2.0 + gap)) * 0.5
+	var y := panel.end.y - h - (17.0 if compact else 22.0)
+	return Rect2(Vector2(x, y), Vector2(w, h))
 
 func paywall_close_rect(sz: Vector2) -> Rect2:
-	var w := minf(200.0, (sz.x - 88.0) * 0.5)
-	var x := maxf(24.0, (sz.x - (w * 2.0 + 16.0)) * 0.5)
-	return Rect2(Vector2(x + w + 16.0, sz.y * 0.72), Vector2(w, 46.0))
+	var restore := paywall_restore_rect(sz)
+	var gap := 12.0 if paywall_panel_rect(sz).size.y < 410.0 else 16.0
+	return Rect2(Vector2(restore.end.x + gap, restore.position.y), restore.size)
 
 func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
 	draw_rect(r.grow(4.0), Color(accent.r, accent.g, accent.b, 0.045), true)
@@ -1394,28 +1416,31 @@ func _draw_orientation_chip(sz: Vector2, _topY: float, _hs: int) -> Rect2:
 
 func _draw_paywall(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.0, 0.0, 0.015, 0.72), true)
-	var w := minf(560.0, sz.x - 44.0)
-	var h := minf(360.0, sz.y - 88.0)
-	var r := Rect2(Vector2((sz.x - w) * 0.5, (sz.y - h) * 0.5), Vector2(w, h))
+	var r := paywall_panel_rect(sz)
+	var h := r.size.y
+	var compact := h < 410.0
 	var accent := Color(0.20, 0.95, 1.0) if paywall_kind == "full_game" else Color(1.0, 0.60, 0.20)
 	draw_rect(r.grow(9.0), Color(accent.r, accent.g, accent.b, 0.070), true)
 	draw_rect(r, Color(0.015, 0.020, 0.045, 0.96), true)
 	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.92), false, 2.0)
 	draw_line(r.position + Vector2(14.0, 9.0), r.position + Vector2(r.size.x - 14.0, 9.0), Color(1.0, 0.10, 0.75, 0.38), 2.0)
 	var title := "JEU COMPLET" if paywall_kind == "full_game" else "ATELIER PRO"
-	_neon(sz, title, r.position.y + 58.0, int(clampf(sz.x * 0.060, 26.0, 46.0)), Color(0.98, 1.0, 1.0), accent)
+	_neon(sz, title, r.position.y + (47.0 if compact else 58.0), int(clampf(sz.x * 0.060, 25.0, 46.0)), Color(0.98, 1.0, 1.0), accent)
 	var lines: Array[String] = []
 	if paywall_kind == "full_game":
 		lines = ["EPISODE 1 · 50 STAGES", "INFINI PROCEDURAL", "ACHAT UNIQUE PERMANENT"]
 	else:
 		lines = ["CREATION DE STAGES", "PACKS PERSO HORS LIGNE", "TEST JOUABLE INTEGRE"]
-	var lh := int(clampf(sz.x * 0.030, 15.0, 23.0))
+	var lh := int(clampf(sz.x * 0.030, 14.0, 23.0))
+	var line_start := r.position.y + (87.0 if compact else 112.0)
+	var line_step := 23.0 if compact else 30.0
 	for i in range(lines.size()):
-		_ctext(sz, lines[i], r.position.y + 112.0 + float(i) * 30.0, lh, Color(0.88, 0.93, 1.0, 0.92))
+		_ctext(sz, lines[i], line_start + float(i) * line_step, lh, Color(0.88, 0.93, 1.0, 0.92))
+	var message_y := paywall_buy_rect(sz).position.y - (15.0 if compact else 18.0)
 	if paywall_message != "":
-		_ctext(sz, paywall_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
+		_ctext(sz, paywall_message, message_y, int(clampf(sz.x * 0.025, 12.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
 	elif store_message != "":
-		_ctext(sz, store_message, r.position.y + h - 102.0, int(clampf(sz.x * 0.025, 13.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
+		_ctext(sz, store_message, message_y, int(clampf(sz.x * 0.025, 12.0, 19.0)), Color(1.0, 0.85, 0.45, 0.92))
 	var buy_accent := accent if paywall_buy_enabled else Color(0.38, 0.42, 0.50)
 	_draw_action_button(paywall_buy_rect(sz), paywall_buy_label, buy_accent)
 	_draw_action_button(paywall_restore_rect(sz), paywall_restore_label, Color(0.72, 1.0, 0.86))

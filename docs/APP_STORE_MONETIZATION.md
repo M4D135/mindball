@@ -21,6 +21,7 @@ Free build behavior:
 - Personal levels/editor opens the editor paywall.
 - Restore purchases is available from Options and from each paywall.
 - The same local cosmetic panel is available in the demo, so a free player can spend earned shards without creating an Apple transaction or account.
+- Completing stage 5 first leaves `ULTIMATE LIGHT` and the earned shards/XP visible. A separate player action opens the full-game offer; only a second action on the localized purchase button can start StoreKit. Closing that offer returns to the title, while Restore remains available.
 
 ## Ads policy
 

@@ -107,6 +107,7 @@ aux coordonnées que le cœur calcule (voir §3).
 - **Vies = billes métal** à gauche, stage en haut à gauche, temps et score en **LED rouges 7-segments** à droite.
 - Le titre affiche niveau, éclats, médailles, chapitre et meilleur score sans masquer les quatre choix `ÉPISODE 1–3 / INFINI`.
 - `OPTIONS → STYLE` présente les deux rangées bille/raquette avec aperçu, prix en éclats, état acquis/équipé, prochain objectif et sauvegarde atomique. Les commandes du titre sont masquées derrière le panneau afin d’éviter les doubles hitboxes en paysage compact.
+- **Fin de démo en deux temps** : après le stage 5, `ULTIMATE LIGHT`, le score et la récompense restent visibles jusqu’à une action explicite. Cette action ouvre l’offre Jeu complet sans acheter ; `ACHETER`/prix localisé constitue le second geste, `RESTAURER` reste disponible et `FERMER` revient au titre.
 
 ---
 

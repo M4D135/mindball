@@ -70,6 +70,8 @@ La répétition locale est automatisée par `source/godot/capture-store-previews
 
 ## Matrice TestFlight minimale
 
+La matrice opérationnelle versionnée se trouve dans `source/godot/qa/ios_device_matrix.tsv`. `source/godot/ios-device-qa.sh new-session` en crée une copie locale avec préflight, dossier de preuves et validation bloquante ; voir `IOS_DEVICE_QA.md`.
+
 | Axe | Cas à valider | Preuve attendue |
 |---|---|---|
 | Installation | installation neuve, mise à jour, réinstallation | lancement sans crash, sauvegarde conforme |

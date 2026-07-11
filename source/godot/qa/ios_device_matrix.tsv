@@ -1,0 +1,46 @@
+id	scope	priority	area	scenario	expected	status	evidence	notes
+IPH-001	iphone	P0	installation	Installation neuve puis premier lancement	Titre affiché sans crash ni permission inattendue	TODO	PENDING	-
+IPH-002	iphone	P0	reprise	Mise à jour par-dessus la build précédente	Profil et progression conservés sans migration visible	TODO	PENDING	-
+IPH-003	iphone	P0	orientation	Titre et jeu en portrait	HUD dans les safe areas sans chevauchement	TODO	PENDING	-
+IPH-004	iphone	P0	orientation	Titre et jeu en paysage wide	HUD dans les safe areas sans chevauchement	TODO	PENDING	-
+IPH-005	iphone	P0	orientation	Dix rotations portrait/paysage pendant titre pause et run	Aucun blocage entrée caméra ou bouton fantôme	TODO	PENDING	-
+IPH-006	iphone	P0	contrôles	Mode tactile 1 DOIGT sur trois stages	Direction avance automatique et boost restent fiables	TODO	PENDING	-
+IPH-007	iphone	P0	contrôles	Mode tactile CLASSIQUE à un deux puis trois doigts	Visée avance et boost sont distincts sans geste perdu	TODO	PENDING	-
+IPH-008	iphone	P0	contrôles	Pause reprise boost atelier et quit en portrait puis paysage	Chaque hitbox déclenche uniquement sa commande visible	TODO	PENDING	-
+IPH-009	iphone	P0	level-design	Parcourir les stages retouchés à triangles et passages bas	Aucun obstacle impassable ni ouverture à ras du sol	TODO	PENDING	-
+IPH-010	iphone	P0	sauvegarde	Force-quit pendant un run puis relance	Reprise exacte sans double XP éclats ou médaille	TODO	PENDING	-
+IPH-011	iphone	P0	audio	Mode silencieux volume zéro écouteurs et interruption	Aucune musique forcée et reprise audio propre	TODO	PENDING	-
+IPH-012	iphone	P1	haptique	Haptique activée puis désactivée	Impulsions utiles et réglage respecté après relance	TODO	PENDING	-
+IPH-013	iphone	P0	accessibilité	Effets réduits palette assistée et HUD 124 pour cent	Jeu lisible réglages persistants et aucune coupe	TODO	PENDING	-
+IPH-014	iphone	P0	performance	Run continu de quinze minutes profil FLUIDE	Cible 60 fps sans saccade longue ni dégradation progressive	TODO	PENDING	-
+IPH-015	iphone	P0	thermique	Relever mémoire batterie et état thermique après quinze minutes	Pas d'alerte mémoire ni chauffe rendant le jeu inconfortable	TODO	PENDING	-
+IPH-016	iphone	P0	réseau	Passer Wi-Fi cellulaire mode avion puis retour réseau	Progression locale intacte et services optionnels non bloquants	TODO	PENDING	-
+IPH-017	iphone	P0	sécurité	Lancer F8 et les arguments capture sur une build Release	Admin absent et mode capture refusé en Release	TODO	PENDING	-
+IPD-001	ipad	P0	installation	Installation neuve et lancement sur iPad	Titre affiché sans crash ni permission inattendue	TODO	PENDING	-
+IPD-002	ipad	P0	orientation	Portrait paysage et rotations répétées	HUD safe areas et caméra restent cohérents	TODO	PENDING	-
+IPD-003	ipad	P0	fenêtrage	Plein écran puis tailles de fenêtre iPad compatibles	Contenu utilisable sans bouton coupé ni zone morte	TODO	PENDING	-
+IPD-004	ipad	P0	contrôles	Modes tactiles 1 DOIGT et CLASSIQUE	Direction avance et boost répondent sans conflit	TODO	PENDING	-
+IPD-005	ipad	P0	clavier-souris	Clavier et souris iPad avec Q avancer S boost D orientation	Aucune collision de raccourci et indicateur discret	TODO	PENDING	-
+IPD-006	ipad	P0	level-design	Parcourir triangles ouvertures mobiles et passages bas	Toutes les formes visibles restent franchissables	TODO	PENDING	-
+IPD-007	ipad	P0	performance	Run continu de quinze minutes en paysage	Cible 60 fps mémoire stable et chauffe acceptable	TODO	PENDING	-
+IPD-008	ipad	P0	accessibilité	HUD 124 pour cent effets réduits palette assistée	Tous les panneaux restent lisibles et manipulables	TODO	PENDING	-
+IPD-009	ipad	P0	sauvegarde	Force-quit puis reprise d'un run	Checkpoint exact sans récompense dupliquée	TODO	PENDING	-
+IPD-010	ipad	P0	sécurité	Tester F8 sur le paquet public	Aucun panneau ni ressource admin accessible	TODO	PENDING	-
+SBX-001	sandbox	P0	StoreKit	Achat Jeu complet réussi avec compte sandbox	Droit accordé seulement après transaction vérifiée	TODO	PENDING	-
+SBX-002	sandbox	P0	StoreKit	Achat annulé puis transaction pending	Aucun droit prématuré et état expliqué au joueur	TODO	PENDING	-
+SBX-003	sandbox	P0	StoreKit	Restore après réinstallation	Droits non consommables restaurés une seule fois	TODO	PENDING	-
+SBX-004	sandbox	P0	StoreKit	Remboursement ou révocation sandbox	Droit retiré après mise à jour de transaction	TODO	PENDING	-
+SBX-005	sandbox	P0	Game Center	Compte absent puis authentification	Jeu local jamais bloqué et état joueur correct	TODO	PENDING	-
+SBX-006	sandbox	P0	Game Center	Envoi score mode avion puis reconnexion	File offline acquittée exactement une fois	TODO	PENDING	-
+SBX-007	sandbox	P0	Game Center	Ouvrir RANK après score accepté	Classement quotidien affiché sans écraser le best local	TODO	PENDING	-
+SBX-008	sandbox	P0	Game Center	Traverser minuit UTC entre deux défis	Occurrence et file de score utilisent le bon daily ID	TODO	PENDING	-
+CAP-001	capture	P0	capture	iphone-01-title portrait	PNG système iPhone opaque sans PREVIEW ni donnée trompeuse	TODO	PENDING	-
+CAP-002	capture	P0	capture	iphone-02-tunnel portrait	PNG système iPhone opaque sans chevauchement tactile	TODO	PENDING	-
+CAP-003	capture	P0	capture	iphone-03-boost paysage	PNG système iPhone opaque avec action lisible	TODO	PENDING	-
+CAP-004	capture	P0	capture	iphone-04-daily portrait	PNG système iPhone opaque avec date réelle	TODO	PENDING	-
+CAP-005	capture	P0	capture	iphone-05-editor paysage	PNG système iPhone opaque sans outil admin	TODO	PENDING	-
+CAP-006	capture	P0	capture	ipad-01-title portrait	PNG système iPad opaque sans PREVIEW ni donnée trompeuse	TODO	PENDING	-
+CAP-007	capture	P0	capture	ipad-02-tunnel paysage	PNG système iPad opaque sans chevauchement tactile	TODO	PENDING	-
+CAP-008	capture	P0	capture	ipad-03-map paysage	PNG système iPad opaque avec carte complète lisible	TODO	PENDING	-
+CAP-009	capture	P0	capture	ipad-04-editor paysage	PNG système iPad opaque sans outil admin	TODO	PENDING	-
+CAP-010	capture	P0	capture	ipad-05-accessibility portrait	PNG système iPad opaque avec options lisibles	TODO	PENDING	-

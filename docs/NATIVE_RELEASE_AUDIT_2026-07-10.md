@@ -6,7 +6,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 
 | Cible | Résultat automatisé | État distribution |
 |---|---|---|
-| iOS/iPadOS | Projet Xcode App Store, iOS 16, iPhone+iPad, A12, arm64 ; StoreKit 2, GameKit, entitlement Game Center et Swift liés ; compilation Release sans signature réussie | Produits et leaderboard App Store Connect, transactions/scores sandbox, signature, TestFlight et appareils physiques requis |
+| iOS/iPadOS | Projet Xcode App Store, iOS 16, iPhone+iPad, A12, arm64 ; StoreKit 2, GameKit, entitlement Game Center et Swift liés ; compilation Release sans signature réussie ; préflight appareil/signature et matrice de preuves automatisés | Compte Xcode de l'équipe à reconnecter, profil Ricochey à créer, Xcode compatible avec l'iOS 27 bêta de l'iPhone audité, produits/leaderboard App Store Connect, transactions/scores sandbox, TestFlight et recette physique requis |
 | macOS | `.app` universelle x86_64 + arm64 ; lancement headless et intégrité de signature ad hoc validés | Certificat Developer ID, hardened runtime et notarisation requis pour vente directe |
 | Windows | PE32+ x86_64 ; PCK séparé et inclus dans le ZIP | Certificat Authenticode et validation SmartScreen requis |
 | Linux | ELF x86_64 et archive exécutable générés | Essais Ubuntu/SteamOS et choix du format de distribution requis |
@@ -33,7 +33,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, des captures boutique, de la séparation physique des artefacts, du dossier de soumission et des données locales sont couverts par la suite complète de 41 tests.
+- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, des captures boutique, du pipeline QA appareil, de la séparation physique des artefacts, du dossier de soumission et des données locales sont couverts par la suite complète de 42 tests.
 
 ## Limites externes à lever
 

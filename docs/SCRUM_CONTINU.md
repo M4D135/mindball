@@ -496,6 +496,32 @@ Objectif : préparer une série App Store reproductible sans confondre maquette 
 - Aucun déploiement externe, upload App Store Connect ou validation sur appareil physique n’a été prétendu.
 - Prochaine boucle : installer la révision signée sur iPhone/iPad, exécuter la matrice tactile/thermique, remplacer les dix PREVIEW par les captures système puis ouvrir TestFlight interne.
 
+## Sprint 20 — Préflight iOS physique et recette à preuves
+
+Objectif : tenter honnêtement la première installation matérielle, séparer les blocages du projet de ceux du compte et de la toolchain Apple, puis rendre la reprise exécutable sans pouvoir déclarer un faux PASS.
+
+- [x] iPhone 15 Pro Max physique détecté et appairé ; modèle, OS, mode développeur, DDI et état de tunnel relevés par CoreDevice.
+- [x] Identité Apple Development `6HJRVKZU33` trouvée et configuration Xcode du bundle `com.m4d135.ricochey` auditée.
+- [x] Build signé tenté sans mutation, puis avec provisioning autorisé : absence de profil Ricochey et absence de compte Xcode de l’équipe prouvées par deux erreurs distinctes.
+- [x] Incompatibilité toolchain prouvée : iPhone sous iOS 27.0 bêta, Xcode 26.6/SDK iOS 26.5, services DDI indisponibles et tunnel non opérationnel.
+- [x] Pipeline `ios-device-qa.sh` ajouté : préflight JSON, build signé, installation, lancement et cadrage Debug, avec sorties locales ignorées par Git.
+- [x] Création/téléchargement de profil uniquement avec `--allow-provisioning-updates` ; enregistrement annuel d’appareil uniquement avec le second consentement `--allow-device-registration`.
+- [x] Matrice versionnée de 45 cas : 17 iPhone, 10 iPad, 8 StoreKit/Game Center sandbox et 10 captures système finales.
+- [x] Sessions QA locales avec environnement figé, statuts `TODO/PASS/FAIL/BLOCKED`, chemin de preuve obligatoire et validateur par scope ou global.
+- [x] Matrice et sorties QA exclues des six presets ; vérificateur binaire renforcé contre leur présence dans un paquet public.
+- [x] Procédure officielle Apple documentée pour sélectionner un Xcode compatible, reconnecter le compte d’équipe et décider explicitement d’un slot appareil.
+- [ ] Build signé, installation et recette physique : bloqués jusqu’à Xcode compatible iOS 27 et reconnexion du compte `6HJRVKZU33`.
+- [x] Suite portée à 42/42 tests headless avec contrat de sécurité et de preuve du pipeline matériel.
+
+### Revue du 11 juillet 2026
+
+- Le téléphone existe bien, mais « appairé » ne signifie ni prêt au debug ni signable. Les quatre axes code, signature, connexion et recette sont désormais rapportés séparément.
+- Aucun slot annuel d’appareil n’a été consommé automatiquement. Le script refuse l’enregistrement tant que les deux autorisations explicites ne sont pas présentes.
+- Aucune build signée, installation, session tactile, mesure thermique ou capture système n’est revendiquée : elles restent rouges dans la matrice jusqu’à présence d’une preuve locale.
+- Le code iOS Release arm64 reste validé sans signature ; les erreurs observées concernent le compte/profil et la compatibilité Xcode–iOS, pas la compilation Godot déjà verte.
+- Aucun upload App Store Connect, TestFlight ou réglage commercial n’a été effectué.
+- Prochaine boucle : sélectionner Xcode 27, reconnecter le compte d’équipe, relancer `preflight`, signer/installer puis exécuter d’abord le scope iPhone.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

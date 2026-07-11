@@ -12,7 +12,8 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 - Contrat de confort appliqué aux 395 ouvertures de l’Épisode 1 : triangles agrandis, passages décollés du sol/plafond et sliders atteignables sur toute leur course.
 - Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
 - Dix répétitions boutique iPhone/iPad reproductibles, marquées PREVIEW et distinctes des captures physiques finales ; leur audit a aussi séparé score, FPS et commandes tactiles en jeu.
-- 41 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
+- Préflight iOS physique sans mutation, pipeline signé opt-in et matrice de 45 cas exigeant une preuve pour chaque verdict iPhone, iPad, sandbox et capture finale.
+- 42 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, QA appareil, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
@@ -64,12 +65,20 @@ cd source/godot
 
 Le script valide les architectures, refuse toute ressource admin dans les paquets Release, compile le projet iOS sans signature, crée les archives desktop et écrit leurs SHA-256 dans `source/godot/build/packages/`. Voir `docs/IOS_3D_BUILD_GUIDE.md` et `docs/NATIVE_RELEASE_AUDIT_2026-07-10.md` pour les étapes de signature et de publication.
 
+Le diagnostic et la recette sur appareil commencent sans mutation par :
+
+```bash
+cd source/godot
+./ios-device-qa.sh preflight
+```
+
 ## Documents principaux
 
 - `docs/DESIGN_DOC.md` : design et identité du jeu.
 - `docs/SCRUM_CONTINU.md` : backlog et revues de sprint.
 - `docs/ADMIN_MODE.md` : accès local, outils, isolation et retrait du mode admin.
 - `docs/STORE_CAPTURE_WORKFLOW.md` : répétitions locales, formats Apple et passage aux captures iOS/iPadOS signées.
+- `docs/IOS_DEVICE_QA.md` : préflight Xcode/signature/appareil, build signé opt-in et matrice de recette à preuves.
 - `docs/PERFORMANCE_BASELINE_2026-07-10.md` : budget de rendu mesuré.
 - `docs/APP_STORE_MONETIZATION.md` : modèle achat unique, intégration StoreKit et validation Apple restante.
 - `docs/STOREKIT2_INTEGRATION.md` : contrat d’achat, sandbox local et validation Apple restante.

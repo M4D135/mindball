@@ -24,7 +24,7 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 41 tests headless ;
+1. lance les 42 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. inspecte le PCK et interrompt le build si le panneau ou le hash admin y sont présents ;
 4. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
@@ -42,6 +42,15 @@ Pour répéter seulement l’export et la compilation :
 Le binaire produit à cette étape est un contrôle technique. Il n’est ni signé ni envoyable sur l’App Store.
 
 ## Tester sur un iPhone ou un iPad
+
+Commencer par le préflight reproductible :
+
+```bash
+cd source/godot
+./ios-device-qa.sh preflight
+```
+
+Il sépare les blocages de code, compte Xcode, profil, OS/DDI et connexion appareil sans modifier le compte Apple. Le workflow complet de build signé, installation, lancement et matrice à preuves est décrit dans `docs/IOS_DEVICE_QA.md`.
 
 1. Ouvrir `source/godot/build-ios/Ricochey.xcodeproj` dans Xcode.
 2. Sélectionner la target **Ricochey**, puis **Signing & Capabilities**.

@@ -65,7 +65,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-41 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, le catalogue d'épisodes, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le défi quotidien, Game Center hors ligne, le feedback, StoreKit asynchrone, les mesures locales opt-in, les budgets de rendu, les captures boutique, les contrats d'export et le dossier App Store. Les pages Support/Confidentialité bilingues, les métadonnées FR/EN, la matrice TestFlight, les répétitions iPhone/iPad et le manifeste iOS sont prêts pour audit local. RESTE : playtests réels,
+42 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, le catalogue d'épisodes, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le défi quotidien, Game Center hors ligne, le feedback, StoreKit asynchrone, les mesures locales opt-in, les budgets de rendu, les captures boutique, la QA appareil, les contrats d'export et le dossier App Store. Les pages Support/Confidentialité bilingues, les métadonnées FR/EN, la matrice TestFlight à preuves, les répétitions iPhone/iPad et le manifeste iOS sont prêts pour audit local. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et signatures stores. Lancer : `~/bin/godot --path godot/` ou
 `./build-native.sh all` depuis `source/godot/`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=horizontal/vertical, M=son, Espace=lancer,

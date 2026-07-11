@@ -12,6 +12,9 @@ source/godot/build-ios/dd/
 source/godot/build-ios/dd-sim/
 source/godot/build-ios/dd-release/
 source/godot/build-ios/xcode-release.log
+source/godot/build-ios/dd-device-qa/
+source/godot/build-ios/xcode-device-qa.log
+source/godot/build-ios/device-qa/
 source/godot/build-ios/*.xcframework/**/*.dSYM/
 source/godot/build-ios/*.ipa
 source/godot/build-ios/*.xcarchive/

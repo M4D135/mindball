@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-42 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+43 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -36,6 +36,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_admin_access.gd` | Code hashé, garde localhost/debug+feature, panneau verrouillé, chargement optionnel et contrôles de retrait/inclusion des artefacts. |
 | `test_store_capture.gd` | Plan de dix captures iPhone/iPad aux pixels Apple exacts, mode Debug isolé, pipeline PREVIEW et séparation score/FPS/commandes tactiles. |
 | `test_ios_device_qa.gd` | Préflight Xcode/signature/DDI sans mutation, consentements Apple explicites, matrice iPhone/iPad/sandbox/captures et preuves obligatoires. |
+| `test_desktop_native_qa.gd` | Libellé de build sans chevauchement, smoke Linux isolé Q/S/D/reprise, matrice native et séparation des ressources QA. |
 
 ## Goldens & régénération
 

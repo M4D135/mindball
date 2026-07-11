@@ -522,6 +522,34 @@ Objectif : tenter honnêtement la première installation matérielle, séparer l
 - Aucun upload App Store Connect, TestFlight ou réglage commercial n’a été effectué.
 - Prochaine boucle : sélectionner Xcode 27, reconnecter le compte d’équipe, relancer `preflight`, signer/installer puis exécuter d’abord le scope iPhone.
 
+## Sprint 21 — Preuve desktop native et HUD de build sûr
+
+Objectif : sortir de la seule validation structurelle des exports desktop, exécuter le vrai paquet Release sur une seconde machine et transformer les constats en recette rejouable sans survendre Windows.
+
+- [x] Paquets Linux et Windows Build 144 reconstruits depuis la même base, archives contrôlées par checksum et transférées dans un espace QA isolé de david-pc.
+- [x] Vrai binaire Linux x86_64 lancé sous Ubuntu avec Godot 4.7, Vulkan 1.4.329 et NVIDIA GeForce RTX 5090 ; aucun `ERROR:` moteur ou script.
+- [x] Séquence desktop complète acquittée : D bascule le monde, `1`/Espace lance, Q avance, S booste, P met en pause et C reprend le même `run_id`.
+- [x] Réglage de format, lancement, boost, checkpoint actif et reprise validés depuis les fichiers locaux d’un HOME/XDG neuf, sans contaminer le profil du poste.
+- [x] Matrice native Build 144 verte en 800×600, 720×1280, 1280×720 et 2560×1080, avec dimensions PNG exactes et inspection visuelle.
+- [x] Défaut HUD corrigé : l’ancien texte interne `web sprint 143-store-capture` a disparu ; `BUILD 144` est discret, placé dans un espace calculé et masqué si nécessaire.
+- [x] Web Build 144 contrôlé en 1280×720, 390×844 et 844×390 ; D, canvas exact, responsive et console sans erreur ni avertissement.
+- [x] Script `qa/linux_native_smoke.sh` ajouté : Xvfb, focus vérifié, touches maintenues, acquittements persistants, logs Godot, captures et reprise.
+- [x] Matrice commune de 21 cas Linux/Windows/macOS ajoutée sans faux PASS ; les preuves d’une machine restent locales à sa session.
+- [x] Ressources QA desktop exclues des six presets et détectées par le vérificateur binaire si elles réapparaissent dans un artefact public.
+- [x] Probe Wine 9.0 documenté en échec `EXCEPTION_ACCESS_VIOLATION` avant le log Godot ; ce résultat ne valide ni n’invalide Windows natif.
+- [ ] Windows 10/11 natif et macOS interactif : à rejouer sur leurs OS avec la matrice et des preuves locales.
+- [x] Suite portée à 43/43 tests headless ; exports Linux/Windows et PCK Web publics validés sans admin, PREVIEW ou ressources QA.
+
+### Revue du 11 juillet 2026
+
+- Le premier bénéfice produit est visuel : le numéro de build reste disponible au support sans passer derrière les commandes ni exposer un nom de sprint interne.
+- Le premier bénéfice d’ingénierie est l’acquittement : la recette ne suppose plus qu’une frappe envoyée est une frappe reçue, notamment pendant la création du cache Vulkan.
+- Xvfb prouve le binaire, le renderer, le clavier et la persistance dans un environnement isolé ; il ne remplace pas un playtest humain avec gestionnaire de fenêtres et GPU d’entrée de gamme.
+- Le paquet Windows est intègre et correctement construit, mais Wine n’est pas Windows. Le verdict Windows reste explicitement `NON VALIDÉ` jusqu’au passage des cas `WIN-*` sur Windows réel.
+- Les règles KBZA ont guidé l’isolation : aucune installation de service, aucun LLM local et aucun arrêt des services mémoire de david-pc.
+- Aucun déploiement Web, signature, upload boutique ou réglage App Store Connect n’a été effectué.
+- Prochaine boucle : recette macOS interactive locale, puis Windows natif sur david-pc lorsqu’un environnement Windows réel est disponible ; en parallèle, reprendre l’iPhone signé dès que Xcode 27 et le compte d’équipe sont opérationnels.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

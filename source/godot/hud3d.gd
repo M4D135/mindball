@@ -82,7 +82,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 143-store-capture"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "BUILD 144"
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -275,8 +275,15 @@ func _draw_title(sz: Vector2) -> void:
 	var chapter_text := "MED %d  ·  %s  ·  BEST %d" % [profile_medals, chapter_label, profile_best_score]
 	_ctext(sz, chapter_text, profile_y + clampf(minf(sz.x, sz.y) * 0.033, 18.0, 27.0), int(clampf(minf(sz.x, sz.y) * 0.021, 12.0, 17.0)), Color(1.0, 0.78, 0.28, 0.90))
 	_draw_title_mode_buttons(sz)
-	if not compact:
-		_ctext(sz, VERSION, sz.y * 0.970, int(clampf(sz.x * 0.024, 11.0, 15.0)), Color(0.62, 0.72, 0.88, 0.65))
+	var version_layout := title_version_layout(sz)
+	if bool(version_layout.get("visible", false)):
+		_ctext(
+			sz,
+			VERSION,
+			float(version_layout.get("baseline", 0.0)),
+			int(version_layout.get("height", 11)),
+			Color(0.62, 0.72, 0.88, 0.58)
+		)
 	if demo:
 		_ctext(sz, "DÉMO", sz.y * 0.060, int(clampf(sz.x * 0.034, 14.0, 22.0)), Color(1, 1, 0.3))
 
@@ -533,6 +540,20 @@ func _title_secondary_row(sz: Vector2) -> Vector4:
 	var x := (sz.x - total) * 0.5
 	var y := safe_bottom - h if _title_compact(sz) else safe_bottom - h - (8.0 if _phone_landscape(sz) else clampf(sz.y * 0.032, 18.0, 30.0))
 	return Vector4(x, y, w, h)
+
+func title_version_layout(sz: Vector2) -> Dictionary:
+	var height := int(clampf(minf(sz.x, sz.y) * 0.018, 11.0, 15.0))
+	var secondary := _title_secondary_row(sz)
+	var primary := _title_primary_full_rect(sz)
+	var baseline := secondary.y - 4.0
+	var top := baseline - float(height)
+	var visible := top >= primary.end.y + 3.0
+	return {
+		"visible": visible,
+		"baseline": baseline,
+		"height": height,
+		"rect": Rect2(Vector2(0.0, top), Vector2(sz.x, float(height) + 2.0)) if visible else Rect2(),
+	}
 
 func option_choice_rect(which: String, sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):

@@ -1,0 +1,22 @@
+id	platform	priority	area	scenario	expected	status	evidence	notes
+LNX-001	linux	P0	boot	Lancer le paquet Release en 1280x720	Titre rendu et aucune erreur moteur	TODO	PENDING	OS Linux natif requis
+LNX-002	linux	P0	controls	Au titre presser D puis 1, Espace, Q et S	Format basculé, run lancé, avance et boost enregistrés	TODO	PENDING	Contrôler image, réglage et métriques
+LNX-003	linux	P0	pause	Presser P pendant le run	Overlay PAUSE lisible et jeu suspendu	TODO	PENDING	Capture obligatoire
+LNX-004	linux	P0	persistence	Fermer, relancer puis presser C	Format conservé et même run repris	TODO	PENDING	Run id et captures obligatoires
+LNX-005	linux	P1	compact	Lancer en 800x600	Titre et commandes sans chevauchement	TODO	PENDING	Capture exacte 800x600
+LNX-006	linux	P1	portrait	Lancer en 720x1280	Titre et commandes sans débordement	TODO	PENDING	Capture exacte 720x1280
+LNX-007	linux	P1	ultrawide	Lancer en 2560x1080	Contenu centré et lisible	TODO	PENDING	Capture exacte 2560x1080
+WIN-001	windows	P0	boot	Lancer le paquet Release en 1280x720	Titre rendu et aucune erreur moteur	TODO	PENDING	Windows natif requis, Wine ne valide pas ce cas
+WIN-002	windows	P0	controls	Au titre presser D puis 1, Espace, Q et S	Format basculé, run lancé, avance et boost enregistrés	TODO	PENDING	Contrôler image, réglage et métriques
+WIN-003	windows	P0	pause	Presser P pendant le run	Overlay PAUSE lisible et jeu suspendu	TODO	PENDING	Capture obligatoire
+WIN-004	windows	P0	persistence	Fermer, relancer puis presser C	Format conservé et même run repris	TODO	PENDING	Run id et captures obligatoires
+WIN-005	windows	P1	compact	Lancer en 800x600	Titre et commandes sans chevauchement	TODO	PENDING	Capture exacte 800x600
+WIN-006	windows	P1	portrait	Lancer en 720x1280	Titre et commandes sans débordement	TODO	PENDING	Capture exacte 720x1280
+WIN-007	windows	P1	ultrawide	Lancer en 2560x1080	Contenu centré et lisible	TODO	PENDING	Capture exacte 2560x1080
+MAC-001	macos	P0	boot	Lancer le paquet Release en 1280x720	Titre rendu et aucune erreur moteur	TODO	PENDING	macOS natif requis
+MAC-002	macos	P0	controls	Au titre presser D puis 1, Espace, Q et S	Format basculé, run lancé, avance et boost enregistrés	TODO	PENDING	Contrôler image, réglage et métriques
+MAC-003	macos	P0	pause	Presser P pendant le run	Overlay PAUSE lisible et jeu suspendu	TODO	PENDING	Capture obligatoire
+MAC-004	macos	P0	persistence	Fermer, relancer puis presser C	Format conservé et même run repris	TODO	PENDING	Run id et captures obligatoires
+MAC-005	macos	P1	compact	Lancer en 800x600	Titre et commandes sans chevauchement	TODO	PENDING	Capture exacte 800x600
+MAC-006	macos	P1	portrait	Lancer en 720x1280	Titre et commandes sans débordement	TODO	PENDING	Capture exacte 720x1280
+MAC-007	macos	P1	ultrawide	Lancer en 2560x1080	Contenu centré et lisible	TODO	PENDING	Capture exacte 2560x1080

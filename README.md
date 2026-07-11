@@ -4,7 +4,7 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web public 143 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web public 144 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
@@ -13,7 +13,7 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 - Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
 - Dix répétitions boutique iPhone/iPad reproductibles, marquées PREVIEW et distinctes des captures physiques finales ; leur audit a aussi séparé score, FPS et commandes tactiles en jeu.
 - Préflight iOS physique sans mutation, pipeline signé opt-in et matrice de 45 cas exigeant une preuve pour chaque verdict iPhone, iPad, sandbox et capture finale.
-- 42 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, QA appareil, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
+- 43 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, QA appareil, QA desktop native, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
@@ -72,12 +72,19 @@ cd source/godot
 ./ios-device-qa.sh preflight
 ```
 
+Le smoke test du paquet Linux s’exécute dans un profil et un affichage isolés :
+
+```bash
+./qa/linux_native_smoke.sh --app /chemin/vers/Ricochey --output /chemin/vers/preuves
+```
+
 ## Documents principaux
 
 - `docs/DESIGN_DOC.md` : design et identité du jeu.
 - `docs/SCRUM_CONTINU.md` : backlog et revues de sprint.
 - `docs/ADMIN_MODE.md` : accès local, outils, isolation et retrait du mode admin.
 - `docs/STORE_CAPTURE_WORKFLOW.md` : répétitions locales, formats Apple et passage aux captures iOS/iPadOS signées.
+- `docs/DESKTOP_NATIVE_QA.md` : recette Linux automatisée et matrice native macOS/Windows/Linux.
 - `docs/IOS_DEVICE_QA.md` : préflight Xcode/signature/appareil, build signé opt-in et matrice de recette à preuves.
 - `docs/PERFORMANCE_BASELINE_2026-07-10.md` : budget de rendu mesuré.
 - `docs/APP_STORE_MONETIZATION.md` : modèle achat unique, intégration StoreKit et validation Apple restante.

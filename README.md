@@ -4,17 +4,18 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web public 144 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web public 145 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
+- Dix styles de bille/raquette accessibles via `OPTIONS → STYLE`, achetés uniquement avec les éclats locaux gagnés en jouant ; teinte, traînée et timbre de raquette suivent l’équipement sans avantage de gameplay.
 - Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
 - Contrat de confort appliqué aux 395 ouvertures de l’Épisode 1 : triangles agrandis, passages décollés du sol/plafond et sliders atteignables sur toute leur course.
 - Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
 - Dix répétitions boutique iPhone/iPad reproductibles, marquées PREVIEW et distinctes des captures physiques finales ; leur audit a aussi séparé score, FPS et commandes tactiles en jeu.
 - Préflight iOS physique sans mutation, pipeline signé opt-in et matrice de 45 cas exigeant une preuve pour chaque verdict iPhone, iPad, sandbox et capture finale.
 - QA macOS native sur Metal : lancement fenêtré corrigé, matrice 800×600 à 2560×1080 et reprise inter-processus validées ; contrôle clavier/Retina humain encore requis.
-- 43 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, QA appareil, QA desktop native, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
+- 44 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, cosmétiques, admin local, accessibilité, captures boutique, QA appareil, QA desktop native, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.

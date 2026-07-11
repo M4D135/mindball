@@ -73,11 +73,11 @@ func _test_options_geometry() -> void:
 				printerr("    panel=%s button=%s" % [panel, button])
 			_check(panel.encloses(button), "%s reste dans le panneau en %dx%d" % [which, int(size.x), int(size.y)])
 			_check(button.size.x >= 44.0 and button.size.y >= 34.0, "%s garde une cible lisible/tactile" % which)
-		var actions := [hud.restore_button_rect(size), hud.data_options_button_rect(size), hud.options_close_button_rect(size)]
+		var actions := [hud.restore_button_rect(size), hud.cosmetics_options_button_rect(size), hud.data_options_button_rect(size), hud.options_close_button_rect(size)]
 		for action in actions:
 			_check(panel.encloses(action), "action Options dans le panneau en %dx%d" % [int(size.x), int(size.y)])
 			_check(action.size.x >= 44.0 and action.size.y >= 34.0, "action Options garde une cible tactile")
-		_check(not actions[0].intersects(actions[1]) and not actions[1].intersects(actions[2]), "RESTORE/DONNEES/SORTIR distincts")
+		_check(not actions[0].intersects(actions[1]) and not actions[1].intersects(actions[2]) and not actions[2].intersects(actions[3]), "RESTORE/STYLE/DONNEES/SORTIR distincts")
 		_check(panel.position.x >= 0.0 and panel.position.y >= 0.0, "panneau visible en %dx%d" % [int(size.x), int(size.y)])
 		_check(panel.end.x <= size.x and panel.end.y <= size.y, "panneau borné en %dx%d" % [int(size.x), int(size.y)])
 	hud.free()

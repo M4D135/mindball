@@ -22,6 +22,7 @@ const DesktopControls := preload("res://platform/desktop_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const PerformanceProfile := preload("res://platform/performance_profile.gd")
 const Progression := preload("res://core/progression.gd")
+const Cosmetics := preload("res://core/cosmetics.gd")
 const PerformanceMedals := preload("res://core/performance_medals.gd")
 const CampaignMap := preload("res://core/campaign_map.gd")
 const Storage := preload("res://platform/storage.gd")
@@ -156,6 +157,8 @@ var _titleSelection := "episode1"  # menu public : episode1, episode2, episode3,
 var _editorSlot := "personal"
 var _optionsOpen := false
 var _dataOptionsOpen := false
+var _cosmeticsOpen := false
+var _cosmeticsStatus := ""
 var _chapterMapOpen := false
 var _chapterSelected := 1
 var _renderQuality := RENDER_QUALITY_STRONG
@@ -396,6 +399,38 @@ func _set_haptics_enabled(enabled: bool, persist := true) -> void:
 	if enabled:
 		_haptic("light")
 	_request_hud_refresh()
+
+
+## Achète avec les éclats gagnés en jeu ou équipe un style déjà acquis.
+## Le profil est restauré à l'identique si l'écriture atomique échoue.
+func select_cosmetic(kind: String, index: int, save_path: String = Storage.PATH) -> bool:
+	if not kind in Cosmetics.KINDS:
+		_cosmeticsStatus = "STYLE INVALIDE"
+		_request_hud_refresh()
+		return false
+	var data := Cosmetics.skin(kind, index)
+	if data.is_empty():
+		_cosmeticsStatus = "STYLE INVALIDE"
+		_request_hud_refresh()
+		return false
+	var snapshot := profile.duplicate(true)
+	var already_owned := Cosmetics.owned(profile, kind, index)
+	if not Progression.buy_or_equip(profile, kind, index):
+		_cosmeticsStatus = "%d ECLATS REQUIS" % int(data.get("price", 0))
+		_request_hud_refresh()
+		return false
+	if not Storage.save_profile(profile, save_path):
+		profile.clear()
+		profile.merge(snapshot, true)
+		_cosmeticsStatus = "SAUVEGARDE IMPOSSIBLE"
+		_request_hud_refresh()
+		return false
+	var kind_label := "BILLE" if kind == Cosmetics.KIND_BALL else "RAQUETTE"
+	_cosmeticsStatus = "%s %s %s" % [kind_label, String(data.get("name", "")).to_upper(), "EQUIPEE" if already_owned else "ACHETEE"]
+	_haptic("light" if already_owned else "medium")
+	_request_hud_refresh()
+	return true
+
 
 func _save_onboarding_metrics() -> void:
 	_onboardingMetrics = OnboardingMetrics.normalize(_onboardingMetrics)
@@ -1755,6 +1790,12 @@ func _sync_progression_hud() -> void:
 	_hud.profile_level = int(level_info.get("level", 1))
 	_hud.profile_best_stage = int(profile.get("bestStage", 0))
 	_hud.profile_shards = int(profile.get("shards", 0))
+	_hud.cosmetics_open = _cosmeticsOpen
+	_hud.cosmetics_status = _cosmeticsStatus
+	_hud.cosmetic_ball_skin = Cosmetics.equipped_index(profile, Cosmetics.KIND_BALL)
+	_hud.cosmetic_paddle_skin = Cosmetics.equipped_index(profile, Cosmetics.KIND_PADDLE)
+	_hud.cosmetic_owned_ball = (profile.get("ownedBall", [0]) as Array).duplicate() if profile.get("ownedBall", [0]) is Array else [0]
+	_hud.cosmetic_owned_paddle = (profile.get("ownedPaddle", [0]) as Array).duplicate() if profile.get("ownedPaddle", [0]) is Array else [0]
 	_hud.profile_medals = Progression.total_medal_points(profile)
 	var daily_view := DailyChallenge.view_for(_dailyState, _dailyId)
 	_hud.daily_id = _dailyId
@@ -2438,7 +2479,7 @@ func _process(dt: float) -> void:
 		game.step(dt, inp)
 	if _forceBoostShot:
 		game.boostFx = true
-	audio.set_material(_decor_mat(_decor()))   # SFX PAR AMBIANCE : timbre des rebonds selon le décor
+	audio.set_material(Cosmetics.material(profile, Cosmetics.KIND_PADDLE))
 	for ev in game.events:
 		_track_stage_metric_event(ev)
 		audio.play_event(ev)
@@ -3102,7 +3143,8 @@ func _build_world() -> void:
 
 	# TRAIL coloré de la bille (segments HDR qui s'estompent)
 	if _trail.size() >= 2:
-		var tcol := Color.from_hsv(fmod(float(maxi(1, game.stage()) - 1) * 0.137 + 0.58 + game.time * 0.1, 1.0), 0.8, 1.0)
+		var stage_trail := Color.from_hsv(fmod(float(maxi(1, game.stage()) - 1) * 0.137 + 0.58 + game.time * 0.1, 1.0), 0.8, 1.0)
+		var tcol := Cosmetics.trail_color(profile, stage_trail)
 		for ti in range(_trail.size() - 1):
 			var f := float(ti) / float(_trail.size())
 			var tza: float = _trail[ti].z - pZ
@@ -3988,7 +4030,8 @@ func _paddle_color() -> Color:
 		var c := Color.from_hsv(h, clampf(mix.s + 0.15, 0.45, 1.0), 1.0) * pulse
 		return Color(minf(c.r, 1.0), minf(c.g, 1.0), minf(c.b, 1.0), 0.98)
 	var pc := _theme()
-	var base := Color.from_hsv(fmod(pc.h + 0.02 * sin(t * 0.7), 1.0), pc.s, minf(pc.v * 1.18, 1.0))
+	var coated := Cosmetics.paddle_color(profile, pc)
+	var base := Color.from_hsv(fmod(coated.h + 0.02 * sin(t * 0.7), 1.0), coated.s, minf(coated.v * 1.18, 1.0))
 	return Color(minf(base.r, 1.0), minf(base.g, 1.0), minf(base.b, 1.0), 0.96)
 
 ## ÉCRAN TITRE : vue À L'ÉPAULE d'une grosse bille chrome DANS le couloir. Caméra derrière + au-dessus,
@@ -4013,15 +4056,18 @@ func _title_view(_dt: float) -> void:
 func _apply_ball_theme() -> void:
 	var bz: float = game.balls[0].z if not game.balls.is_empty() else game.playerZ
 	var fl := String(_decor_at(bz).get("floor", ""))
-	if fl == "disco":
+	var disco := fl == "disco"
+	if disco:
 		if _ball.mesh != _ballMeshDisco:
 			_ball.mesh = _ballMeshDisco                              # FACETTES (boîte de nuit)
-		_ballMat.roughness = 0.14
 	else:
 		var target_mesh := _ballMeshWeak if _renderQuality == RENDER_QUALITY_WEAK else _ballMeshNormal
 		if _ball.mesh != target_mesh:
 			_ball.mesh = target_mesh
-		_ballMat.roughness = 0.0
+	var appearance := Cosmetics.ball_appearance(profile, disco)
+	_ballMat.albedo_color = appearance.get("albedo", Color(0.96, 0.97, 1.0))
+	_ballMat.metallic = float(appearance.get("metallic", 1.0))
+	_ballMat.roughness = float(appearance.get("roughness", 0.0))
 	_ballMat.emission_enabled = false
 
 ## RAQUETTE : cadre à TRAIT ÉPAIS (4 barres pleines) au plan joueur, dans son mesh no_depth_test
@@ -4110,18 +4156,6 @@ func _update_ball() -> void:
 		_trail.clear()
 
 # --------------------------------------------------------------- INPUT
-## Timbre des rebonds (paddle) selon le décor courant → SFX par ambiance (règle musique-titre respectée).
-func _decor_mat(d: Dictionary) -> String:
-	match d.get("floor", ""):
-		"ice": return "glass"
-		"lava": return "iron"
-		"casino": return "gold"
-		"jungle": return "wood"
-		"stars": return "gem"
-		"grid": return "plasma"
-		"disco": return "plasma"
-	return "iron"
-
 ## Réaction visuelle à un event du cœur : particules + shake + squash raquette.
 func _react_event(ev: Dictionary) -> void:
 	var et := String(ev.get("type", ""))
@@ -4460,6 +4494,27 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			if _hud_button_rect("options", sz).has_point(pos):
 				_optionsOpen = false
 				_dataOptionsOpen = false
+				_cosmeticsOpen = false
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
+			if _cosmeticsOpen:
+				if _hud_button_rect("cosmetics_back", sz).has_point(pos):
+					_cosmeticsOpen = false
+					_cosmeticsStatus = ""
+				else:
+					var cosmetic_selected := false
+					for kind in Cosmetics.KINDS:
+						for index in range(Cosmetics.catalog(kind).size()):
+							if _hud.cosmetic_card_rect(kind, index, sz).has_point(pos):
+								select_cosmetic(kind, index)
+								cosmetic_selected = true
+								break
+						if cosmetic_selected:
+							break
+					if not cosmetic_selected and not _hud_button_rect("cosmetics_panel", sz).has_point(pos):
+						_cosmeticsOpen = false
+						_cosmeticsStatus = ""
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4492,6 +4547,7 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			if _hud_button_rect("options_close", sz).has_point(pos):
 				_optionsOpen = false
 				_dataOptionsOpen = false
+				_cosmeticsOpen = false
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4542,8 +4598,16 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
+			if _hud_button_rect("cosmetics_options", sz).has_point(pos):
+				_cosmeticsOpen = true
+				_dataOptionsOpen = false
+				_cosmeticsStatus = ""
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
 			if _hud_button_rect("data_options", sz).has_point(pos):
 				_dataOptionsOpen = true
+				_cosmeticsOpen = false
 				_localTelemetryStatus = ""
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
@@ -4551,6 +4615,7 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			if not _hud_button_rect("options_panel", sz).has_point(pos):
 				_optionsOpen = false
 				_dataOptionsOpen = false
+				_cosmeticsOpen = false
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4611,6 +4676,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		if _hud_button_rect("options", sz).has_point(pos):
 			_optionsOpen = not _optionsOpen
 			_dataOptionsOpen = false
+			_cosmeticsOpen = false
+			_cosmeticsStatus = ""
 			_localTelemetryStatus = ""
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
@@ -4681,6 +4748,12 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.paywall_close_rect(sz)
 			"restore":
 				return _hud.restore_button_rect(sz)
+			"cosmetics_options":
+				return _hud.cosmetics_options_button_rect(sz)
+			"cosmetics_panel":
+				return _hud.cosmetics_panel_rect(sz)
+			"cosmetics_back":
+				return _hud.cosmetics_back_rect(sz)
 			"data_options":
 				return _hud.data_options_button_rect(sz)
 			"options_close":

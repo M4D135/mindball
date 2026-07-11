@@ -2,14 +2,14 @@
 
 Cette recette valide les paquets commerciaux eux-mêmes, pas la scène Godot ouverte dans l’éditeur. Elle complète la QA Web responsive et ne remplace jamais un essai sur le système d’exploitation vendu.
 
-## État factuel des Sprints 21–22 — 11 juillet 2026
+## État factuel des Sprints 21–23 — 11 juillet 2026
 
 - **Linux natif : PASS.** Le paquet x86_64 a démarré sur david-pc sous Ubuntu 64 bits, avec Godot 4.7, Vulkan 1.4.329 et une NVIDIA GeForce RTX 5090. Le titre, D, Épisode 1, Espace, Q, S, P et C ont été exercés sur le vrai binaire Release.
 - **Persistance Linux : PASS.** D a enregistré le format portrait, le lancement et le boost sont présents dans les métriques locales, le checkpoint reste actif, puis C reprend le même `run_id` après redémarrage.
 - **Résolutions Linux Build 144 : PASS visuel.** Les rendus 800×600, 720×1280, 1280×720 et 2560×1080 ont les dimensions exactes, restent lisibles et ne produisent aucune ligne `ERROR:`. Le libellé interne qui passait derrière les boutons a été remplacé par `BUILD 144`, masqué quand il manque de place et séparé des commandes ailleurs.
-- **Web Build 144 : PASS responsive.** Le canvas a été contrôlé en 1280×720, 390×844 et 844×390 ; D bascule bien le monde, le titre reste complet une fois le remplissage initial terminé et la console navigateur ne contient ni erreur ni avertissement.
+- **Web Build 145 : PASS responsive.** Le canvas a été contrôlé en 1280×720, 390×844 et 844×390 ; D bascule bien le monde, le titre et le nouveau panneau STYLE restent complets, les commandes sous-jacentes sont masquées et la console navigateur ne contient ni erreur ni avertissement.
 - **macOS natif, rendu et souris : PASS.** Le vrai bundle universel Release a démarré dans un HOME isolé avec Godot 4.7, Metal 4.0 et une Apple M5. Le bouton D a enregistré le format portrait, Épisode 1 s’est lancé, le clic droit a enregistré un boost, `QUIT` a exposé la reprise et le même `run_id` actif a été restauré après fermeture complète puis second lancement du bundle.
-- **Résolutions macOS Build 144 : PASS visuel.** Le script natif a produit et contrôlé 800×600, 720×1280, 1280×720 et 2560×1080, sans chevauchement, bord coupé ni erreur moteur/script. Les quatre PNG sont sortis à l’échelle logique 1× ; `allow_hidpi` est actif, mais ces captures Godot ne suffisent pas à certifier seules le backing Retina physique.
+- **Résolutions macOS Build 145 : PASS visuel.** Le script natif a été rejoué après raccordement des cosmétiques et a produit 800×600, 720×1280, 1280×720 et 2560×1080, sans bord coupé ni erreur moteur/script. Les quatre PNG sont sortis à l’échelle logique 1× ; `allow_hidpi` est actif, mais ces captures Godot ne suffisent pas à certifier seules le backing Retina physique.
 - **Lancement macOS fenêtré : CORRIGÉ.** Le runtime lisait auparavant seulement les arguments utilisateur et annulait le `--windowed` moteur en forçant le plein écran. Les deux canaux sont désormais reconnus ; le bundle corrigé a été observé dans une fenêtre standard 1280×720.
 - **Clavier macOS : NON VALIDÉ.** L’outil d’automatisation atteint les clics du canvas mais pas les frappes Godot. Q, S, D, P et C doivent encore être rejoués sur clavier local AZERTY, ainsi que le plein écran et le backing Retina ; aucun PASS clavier n’est déduit des clics équivalents.
 - **Probe Wine 9.0 : ÉCHEC DE COMPATIBILITÉ.** Le `.exe` s’arrête avant le log Godot avec `EXCEPTION_ACCESS_VIOLATION`, y compris en rendu OpenGL. Wine est une couche de compatibilité Linux : ce résultat **ne valide ni n’invalide Windows natif**.
@@ -28,6 +28,12 @@ Les preuves macOS du Sprint 22 sont locales au Mac de recette :
 - scénario souris et reprise inter-processus : `/tmp/ricochey-macos-qa/sprint-22/build-144/interactive-v3/` ;
 - checkpoint repris : `1783777880-76422572-2573551211`, actif au stage 1 avec 4 vies ;
 - SHA-256 macOS universel : `def51877faaf8d9f99e0f3249bf8140b73d65ebaa9738bb6e31ef8f9cdd09c05`.
+
+Régression Build 145 après le Sprint 23 :
+
+- matrice Metal : `/tmp/ricochey-macos-qa/sprint-23/build-145/capture-matrix-v1/` ;
+- SHA-256 macOS universel : `37e076f30fd8b9c9673c16e3bd45dff2a7cd92a6f2700f080c17d61a07396f6f` ;
+- SHA-256 PCK Web : `7c45d04a6f08fbd7d38e1effaf0a98a7af47e18a2bd7eeaaa2d4e3c5e0078fe4`.
 
 Ces chemins documentent le run courant ; ils ne sont ni embarqués dans le jeu ni utilisés par le script générique.
 

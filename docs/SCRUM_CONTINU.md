@@ -577,6 +577,33 @@ Objectif : exécuter le vrai bundle Release sur macOS, corriger les écarts déc
 - Aucun déploiement, upload boutique, certificat, service KBZA ou réglage App Store Connect n’a été modifié.
 - Prochaine boucle : contrôle humain clavier/Retina sur Mac, puis Windows natif et iPhone signé dès disponibilité des environnements réels.
 
+## Sprint 23 — Styles gagnés en jouant et méta-progression visible
+
+Objectif : transformer les dix skins déjà présents dans la logique de progression en une récompense réellement accessible, lisible sur mobile et strictement cosmétique, sans ajouter de monnaie payante ni encombrer le menu principal.
+
+- [x] Audit du système existant : achats en éclats et persistance étaient testés dans le cœur, mais aucun écran, rendu ou son du runtime ne consultait l’équipement.
+- [x] Entrée `STYLE` ajoutée dans Options, sans cinquième bouton au menu principal ; rangée d’actions rééquilibrée en `RESTORE / STYLE / DONNEES / SORTIR`.
+- [x] Panneau tactile avec cinq billes et cinq raquettes, aperçu coloré, prix, états `ACQUIS`/`EQUIPE`, solde d’éclats et retour explicite.
+- [x] Économie locale seulement : les éclats sont gagnés en jouant, aucun pack de monnaie, hasard, publicité, vie, boost ou avantage de gameplay n’est vendu.
+- [x] Achat et rééquipement reliés au profil atomique ; refus sans débit si le solde est insuffisant, rollback si la sauvegarde échoue et migration des anciens profils inchangée.
+- [x] Bille raccordée comme traitement léger du chrome et de la traînée, sans effacer les vrais reflets ; raquette teintée hors power-up et timbre de rebond calé sur sa matière équipée.
+- [x] Lisibilité gameplay protégée : couleurs animées des power-ups gardent la priorité sur le style de raquette ; collision, vitesse, score et difficulté restent inchangés.
+- [x] Défaut de calque trouvé en 844×390 puis corrigé : les commandes du titre et le bouton Lancer ne sont plus dessinés derrière Options/STYLE.
+- [x] Web public Build 145 contrôlé en 1280×720, 390×844 et 844×390, avec canvas exact, cartes tactiles distinctes, message d’éclats insuffisants et aucun avertissement/erreur navigateur.
+- [x] Export macOS Build 145 universel arm64/x86_64 et matrice Metal 800×600, 720×1280, 1280×720, 2560×1080 verts ; archive SHA-256 `37e076f30fd8b9c9673c16e3bd45dff2a7cd92a6f2700f080c17d61a07396f6f`.
+- [x] Suite portée à 44/44 tests headless avec contrat dédié : catalogues, apparences, timbre, géométrie tactile, achat, refus et persistance isolée.
+- [ ] Ajuster les prix après un playtest humain de cinq runs : mesurer le temps réel jusqu’au premier style sans accélérer artificiellement l’économie.
+
+### Revue du 11 juillet 2026
+
+- La valeur du sprint n’est pas d’ajouter dix objets : elle est de rendre visible une boucle de récompense qui existait déjà mais ne produisait aucun désir ni choix joueur.
+- `STYLE` reste derrière Options pour préserver la promesse de menu simple `ÉPISODE 1 / 2 / 3 / INFINI` demandée par David.
+- Le traitement chromé évite le piège du skin plat : Ricochey garde sa bille miroir et son identité néon, tout en rendant l’équipement perceptible par la traînée et le son.
+- La monnaie reste un compteur local sans valeur monétaire, serveur ou achat intégré. Les deux seuls produits StoreKit demeurent des déverrouillages permanents.
+- Le prochain risque est économique, pas technique : des prix trop hauts rendraient le panneau décoratif, des prix trop bas annuleraient la progression. Le playtest doit décider.
+- Aucun déploiement Web, achat App Store Connect, signature ou service externe n’a été modifié.
+- Prochaine boucle locale : mesurer cinq runs de démo et ajouter un aperçu de prochaine récompense seulement si les données de pacing le justifient.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -595,7 +622,7 @@ Objectif : exécuter le vrai bundle Release sur macOS, corriger les écarts déc
 
 - [x] Médailles temps/précision/rebonds et meilleur score local.
 - [~] Défi quotidien, best, série et classement Game Center raccordés ; occurrence App Store Connect et appareil signé à valider.
-- [x] Carte de campagne en chapitres avec paliers visuels ; récompenses cosmétiques à concevoir.
+- [x] Carte de campagne en chapitres avec paliers visuels et dix styles bille/raquette achetés en éclats locaux.
 - [x] Mesures locales opt-in pour abandon, décès et durée de niveau, bornées, exportables et effaçables.
 
 ### P2 — Atelier et communauté

@@ -90,7 +90,7 @@ Pour chaque anomalie : build, modèle, OS, orientation, mode, étapes, résultat
 
 ## Notes de revue
 
-Les notes anglaises prêtes à copier figurent dans le JSON. Aucun compte Ricochey n’est requis. Le reviewer doit utiliser un compte sandbox Apple pour les achats et Game Center, ouvrir `OPTIONS → RESTORE`, `INFINI` pour le paywall Jeu complet, `ATELIER +` pour l’Atelier et `DEFI DU JOUR → RANK` pour le leaderboard. `EPISODE 2` et `EPISODE 3` sont des emplacements `BIENTOT`, sans achat ni lancement possible. `OPTIONS → DONNEES` démontre que les mesures locales sont désactivées par défaut et contrôlées par le joueur.
+Les notes anglaises prêtes à copier figurent dans le JSON. Aucun compte Ricochey n’est requis. Le reviewer doit utiliser un compte sandbox Apple pour les achats et Game Center, ouvrir `OPTIONS → RESTORE`, `INFINI` pour le paywall Jeu complet, `ATELIER +` pour l’Atelier et `DEFI DU JOUR → RANK` pour le leaderboard. `EPISODE 2` et `EPISODE 3` sont des emplacements `BIENTOT`, sans achat ni lancement possible. `OPTIONS → STYLE` contient uniquement des cosmétiques achetés avec les éclats locaux gagnés en jouant, sans monnaie vendue ni avantage ; `OPTIONS → DONNEES` démontre que les mesures locales sont désactivées par défaut et contrôlées par le joueur.
 
 ## Go / no-go
 

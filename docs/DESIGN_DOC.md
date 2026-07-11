@@ -50,7 +50,7 @@ aux coordonnées que le cœur calcule (voir §3).
 ## 4. Boucle de jeu & mécaniques
 - **États** : `title → ready (bille collée à la raquette) → playing → (gameover|win)`. Pause possible.
 - **Lancer** : tap / clic / espace → la bille part. (Original : 2 vitesses lent/rapide ; ici tap = lancer.)
-- **Avancer** : le joueur fait défiler le couloir (2 doigts / clic gauche maintenu / S). **Boost** = avance rapide (3 doigts / clic droit / D). On peut stopper pour s'aligner.
+- **Avancer** : le joueur fait défiler le couloir (automatique en tactile SIMPLE, 2 doigts en CLASSIQUE, clic ou `Q` sur ordinateur). **Boost** = avance rapide (bouton/double tap en SIMPLE, 3 doigts en CLASSIQUE, clic droit ou `S` sur ordinateur). `D` bascule uniquement horizontal/vertical. On peut stopper pour s'aligner hors mode SIMPLE.
 - **Rebond** : la bille rebondit sur les parois (x/y) et sur les murs/obstacles au fond → **revient** vers le joueur.
 - **Franchir une ouverture** = la bille (et idéalement la raquette) passent par le TROU NOIR du mur → combo + points. Frôler le bord = bonus near-miss.
 - **Rattraper** : quand la bille revient au plan joueur, la **raquette** doit la couvrir, sinon **perte de vie** (bille ré-attachée, reprise au point d'arrêt).
@@ -97,13 +97,15 @@ aux coordonnées que le cœur calcule (voir §3).
 ## 7. Passages thémés & juice (présents, à GARDER — David aime)
 - **Passages thémés** tous les ~5 niveaux : disco / glace / inferno / casino / tempête / void. Chacun a un **sol thémé animé** (`render/floors.gd`) + une **ambiance lumineuse** (`light_mode` : disco/strobe/pulse/dark) qui anime le fond/le décor.
 - **Juice** : trail de bille, squash&stretch raquette à l'impact, hit-stop (gel d'image bref), énergie de combo, événement PERFECT, FOV punch, FX vitesse (speed-lines au boost = « warp »), particules de casse, vignette.
-- **Audio** procédural (`platform/audio.gd`) : SFX synthétisés par event (rebonds selon matériau, franchissement, frôlement cristallin, casse, zap, lancer, level-up, game-over) + **musique réactive** au combo/vitesse. (David : musique à l'écran titre, pas en jeu — à ajuster.)
+- **Audio** procédural (`platform/audio.gd`) : SFX synthétisés par event (rebonds selon matériau, franchissement, frôlement cristallin, casse, zap, lancer, level-up, game-over) et musique réservée à l’écran titre. Le timbre de la raquette suit son style équipé.
+- **Styles locaux** : cinq traitements de bille et cinq cadres de raquette. Ils s’achètent uniquement avec les éclats gagnés en jouant, sans monnaie payante ni hasard. La bille conserve les vrais reflets du tunnel ; seuls la teinte de surface, la traînée, la couleur de raquette et son timbre changent. Aucun effet sur collision, vitesse, score ou difficulté.
 
 ---
 
-## 8. HUD
-- Bandeau bas. **Vies = billes métal** à gauche. Score + stage.
-- **À FAIRE (fidélité)** : chiffres **LED rouges 7-segments** (score à droite, TIME). Annonce STAGE déjà peinte sur un mur.
+## 8. HUD et méta-progression
+- **Vies = billes métal** à gauche, stage en haut à gauche, temps et score en **LED rouges 7-segments** à droite.
+- Le titre affiche niveau, éclats, médailles, chapitre et meilleur score sans masquer les quatre choix `ÉPISODE 1–3 / INFINI`.
+- `OPTIONS → STYLE` présente les deux rangées bille/raquette avec aperçu, prix en éclats, état acquis/équipé et sauvegarde atomique. Les commandes du titre sont masquées derrière le panneau afin d’éviter les doubles hitboxes en paysage compact.
 
 ---
 

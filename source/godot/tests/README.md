@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-43 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+44 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -15,6 +15,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_rng.gd` / `test_stagecode.gd` | Bit-exact vs TS (mulberry32, FNV-1a UTF-16, codes de stage). |
 | `test_multi.gd` / `test_enemy.gd` | Déterminisme + jouabilité des features backlog (murs multi-cartes : chemin BFS garanti ; paddle ennemi : vitesse bornée). |
 | `test_audio.gd` / `test_storage.gd` / `test_progression.gd` / `test_constants.gd` | Unitaires (audio procédural, sauvegarde, progression shop, constantes). |
+| `test_cosmetics.gd` | Cinq styles bille + cinq styles raquette, traitements chrome, timbre audio, cartes tactiles et achat/équipement atomique en éclats locaux. |
 | `test_commerce.gd` | Démo cinq stages, sandbox explicite, cache/backup, prix localisé et cycle StoreKit asynchrone jusqu’au remboursement/révocation. |
 | `test_mobile_controls.gd` | Contrat mobile : mode SIMPLE à un doigt, boost impulsionnel, mode CLASSIC 2/3 doigts et isolation du desktop. |
 | `test_onboarding.gd` | Tutoriel jouable en trois étapes, agrégats locaux de première minute, persistance atomique et récupération après corruption. |

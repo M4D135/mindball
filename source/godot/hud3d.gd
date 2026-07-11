@@ -3,6 +3,7 @@
 extends Control
 
 const PerformanceMedals := preload("res://core/performance_medals.gd")
+const Cosmetics := preload("res://core/cosmetics.gd")
 
 var game = null   # injecté par main3d.gd
 var demo := false
@@ -23,6 +24,12 @@ var daily_cleared := false
 var daily_online_status := ""
 var options_open := false
 var data_options_open := false
+var cosmetics_open := false
+var cosmetics_status := ""
+var cosmetic_ball_skin := 0
+var cosmetic_paddle_skin := 0
+var cosmetic_owned_ball: Array = [0]
+var cosmetic_owned_paddle: Array = [0]
 var local_telemetry_enabled := false
 var local_telemetry_count := 0
 var local_telemetry_status := ""
@@ -82,7 +89,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "BUILD 144"
+const VERSION := "BUILD 145"
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -644,21 +651,25 @@ func _options_action_row_rect(sz: Vector2) -> Rect2:
 
 func _options_action_button_rect(index: int, sz: Vector2) -> Rect2:
 	var row := _options_action_row_rect(sz)
-	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
-	var width := (row.size.x - gap * 2.0) / 3.0
-	return Rect2(Vector2(row.position.x + float(clampi(index, 0, 2)) * (width + gap), row.position.y), Vector2(width, row.size.y))
+	var gap := 5.0 if (_title_compact(sz) or _phone_landscape(sz)) else 8.0
+	var width := (row.size.x - gap * 3.0) / 4.0
+	return Rect2(Vector2(row.position.x + float(clampi(index, 0, 3)) * (width + gap), row.position.y), Vector2(width, row.size.y))
 
 func restore_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(0, sz)
 
-func data_options_button_rect(sz: Vector2) -> Rect2:
+func cosmetics_options_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(1, sz)
 
-func options_close_button_rect(sz: Vector2) -> Rect2:
+func data_options_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(2, sz)
+
+func options_close_button_rect(sz: Vector2) -> Rect2:
+	return _options_action_button_rect(3, sz)
 
 func options_panel_rect(sz: Vector2) -> Rect2:
 	var restore_r := restore_button_rect(sz)
+	var cosmetics_r := cosmetics_options_button_rect(sz)
 	var data_r := data_options_button_rect(sz)
 	var close_r := options_close_button_rect(sz)
 	var hard_r := option_choice_rect("hard", sz)
@@ -667,12 +678,64 @@ func options_panel_rect(sz: Vector2) -> Rect2:
 	var comfort_r := effects_choice_rect("comfort", sz)
 	var accessibility_r := accessibility_choice_rect("color_standard", sz)
 	var feedback_r := feedback_choice_rect("sound_toggle", sz)
-	var panel_left := minf(minf(minf(minf(restore_r.position.x, data_r.position.x), close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
-	var panel_top := minf(minf(minf(restore_r.position.y, data_r.position.y), close_r.position.y), minf(feedback_r.position.y, minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))))) - 12.0
-	var panel_right := maxf(maxf(maxf(maxf(restore_r.end.x, data_r.end.x), close_r.end.x), hard_r.end.x), strong_r.end.x) + 14.0
+	var panel_left := minf(minf(minf(minf(minf(restore_r.position.x, cosmetics_r.position.x), data_r.position.x), close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
+	var panel_top := minf(minf(minf(minf(restore_r.position.y, cosmetics_r.position.y), data_r.position.y), close_r.position.y), minf(feedback_r.position.y, minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))))) - 12.0
+	var panel_right := maxf(maxf(maxf(maxf(maxf(restore_r.end.x, cosmetics_r.end.x), data_r.end.x), close_r.end.x), hard_r.end.x), strong_r.end.x) + 14.0
 	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
 	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
 	return panel.intersection(Rect2(Vector2(10.0, _safe_top(sz) + 6.0), Vector2(sz.x - 20.0, _mobile_web_bottom(sz) - _safe_top(sz) - 12.0)))
+
+
+func cosmetics_panel_rect(sz: Vector2) -> Rect2:
+	var top := _safe_top(sz) + 10.0
+	var bottom := _mobile_web_bottom(sz) - 10.0
+	var available_h := maxf(250.0, bottom - top)
+	var target_h := 340.0 if _phone_landscape(sz) else 420.0
+	var panel_h := minf(target_h, available_h)
+	var panel_w := minf(720.0, sz.x - 24.0)
+	return Rect2(Vector2((sz.x - panel_w) * 0.5, top + (available_h - panel_h) * 0.5), Vector2(panel_w, panel_h))
+
+
+func _cosmetics_header_h(sz: Vector2) -> float:
+	return 58.0 if _phone_landscape(sz) else 72.0
+
+
+func _cosmetics_footer_h(sz: Vector2) -> float:
+	return 50.0 if _phone_landscape(sz) else 58.0
+
+
+func cosmetics_row_rect(kind: String, sz: Vector2) -> Rect2:
+	var panel := cosmetics_panel_rect(sz)
+	var gap := 7.0
+	var available := panel.size.y - _cosmetics_header_h(sz) - _cosmetics_footer_h(sz) - gap
+	var row_h := maxf(72.0, available * 0.5)
+	var row_index := 0 if kind == Cosmetics.KIND_BALL else 1
+	return Rect2(
+		Vector2(panel.position.x + 12.0, panel.position.y + _cosmetics_header_h(sz) + float(row_index) * (row_h + gap)),
+		Vector2(panel.size.x - 24.0, row_h)
+	)
+
+
+func cosmetic_card_rect(kind: String, index: int, sz: Vector2) -> Rect2:
+	var row := cosmetics_row_rect(kind, sz)
+	var count := Cosmetics.catalog(kind).size()
+	if index < 0 or index >= count or count <= 0:
+		return Rect2()
+	var label_h := 17.0
+	var gap := 4.0
+	var width := (row.size.x - gap * float(count - 1)) / float(count)
+	return Rect2(
+		Vector2(row.position.x + float(index) * (width + gap), row.position.y + label_h),
+		Vector2(width, maxf(44.0, row.size.y - label_h))
+	)
+
+
+func cosmetics_back_rect(sz: Vector2) -> Rect2:
+	var panel := cosmetics_panel_rect(sz)
+	var h := 36.0 if _phone_landscape(sz) else 42.0
+	var w := minf(230.0, panel.size.x - 28.0)
+	return Rect2(Vector2(panel.get_center().x - w * 0.5, panel.end.y - h - 8.0), Vector2(w, h))
+
 
 func data_options_panel_rect(sz: Vector2) -> Rect2:
 	var top := _safe_top(sz) + 12.0
@@ -1072,6 +1135,66 @@ func _draw_daily_button(sz: Vector2) -> void:
 	draw_line(Vector2(mark_x - 7.0, mark_y - 6.0), Vector2(mark_x, mark_y), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
 	draw_line(Vector2(mark_x, mark_y), Vector2(mark_x - 7.0, mark_y + 6.0), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
 
+
+func _cosmetic_equipped(kind: String, index: int) -> bool:
+	return index == (cosmetic_ball_skin if kind == Cosmetics.KIND_BALL else cosmetic_paddle_skin)
+
+
+func _cosmetic_owned(kind: String, index: int) -> bool:
+	var owned_items := cosmetic_owned_ball if kind == Cosmetics.KIND_BALL else cosmetic_owned_paddle
+	return owned_items.has(index)
+
+
+func _draw_cosmetic_card(kind: String, index: int, r: Rect2) -> void:
+	var data := Cosmetics.skin(kind, index)
+	if data.is_empty() or r.size.x <= 0.0 or r.size.y <= 0.0:
+		return
+	var accent := Cosmetics.color(kind, index)
+	var equipped := _cosmetic_equipped(kind, index)
+	var owned := _cosmetic_owned(kind, index)
+	var price := int(data.get("price", 0))
+	var affordable := owned or profile_shards >= price
+	draw_rect(r.grow(3.0), Color(accent.r, accent.g, accent.b, 0.08 if equipped else 0.035), true)
+	draw_rect(r, Color(0.006, 0.012, 0.028, 0.96), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.96 if equipped else (0.68 if affordable else 0.30)), false, 2.5 if equipped else 1.4)
+	if equipped:
+		draw_rect(r.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 1.5)
+	var title_h := int(clampf(r.size.x * 0.16, 9.0, 13.0))
+	var status_h := int(clampf(r.size.x * 0.14, 8.0, 11.0))
+	draw_string(_fontB, Vector2(r.position.x, r.position.y + 15.0), String(data.get("name", "?")).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, title_h, Color(0.94, 0.98, 1.0, 0.94 if affordable else 0.56))
+	var visual_center := Vector2(r.get_center().x, r.position.y + r.size.y * 0.53)
+	if kind == Cosmetics.KIND_BALL:
+		var radius := clampf(minf(r.size.x, r.size.y) * 0.15, 7.0, 15.0)
+		draw_circle(visual_center, radius + 4.0, Color(accent.r, accent.g, accent.b, 0.10))
+		draw_circle(visual_center, radius, Color(accent.r, accent.g, accent.b, 0.88 if affordable else 0.40))
+		draw_circle(visual_center - Vector2(radius * 0.28, radius * 0.30), maxf(2.0, radius * 0.24), Color(1.0, 1.0, 1.0, 0.78 if affordable else 0.34))
+	else:
+		var sample := Rect2(visual_center - Vector2(minf(21.0, r.size.x * 0.31), 10.0), Vector2(minf(42.0, r.size.x * 0.62), 20.0))
+		draw_rect(sample.grow(3.0), Color(accent.r, accent.g, accent.b, 0.10), true)
+		draw_rect(sample, Color(accent.r, accent.g, accent.b, 0.88 if affordable else 0.40), false, 4.0)
+	var status := "EQUIPE" if equipped else ("ACQUIS" if owned else "%d E" % price)
+	draw_string(_fontB if equipped else _font, Vector2(r.position.x, r.end.y - 7.0), status, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, status_h, Color(1.0, 1.0, 1.0, 0.92 if affordable else 0.48))
+
+
+func _draw_cosmetics(sz: Vector2) -> void:
+	var panel := cosmetics_panel_rect(sz)
+	draw_rect(panel.grow(6.0), Color(0.18, 0.96, 1.0, 0.06), true)
+	draw_rect(panel, Color(0.0, 0.0, 0.012, 0.96), true)
+	draw_rect(panel, Color(0.30, 0.92, 1.0, 0.90), false, 2.0)
+	var title_h := 19 if _phone_landscape(sz) else 24
+	var sub_h := 10 if _phone_landscape(sz) else 12
+	draw_string(_fontB, Vector2(panel.position.x, panel.position.y + 27.0), "STYLE · %d ECLATS" % profile_shards, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x, title_h, Color(0.96, 1.0, 1.0))
+	var instruction := cosmetics_status if cosmetics_status != "" else "ECLATS GAGNES EN JOUANT · AUCUN ACHAT REEL"
+	draw_string(_font, Vector2(panel.position.x + 8.0, panel.position.y + (48.0 if _phone_landscape(sz) else 53.0)), instruction, HORIZONTAL_ALIGNMENT_CENTER, panel.size.x - 16.0, sub_h, Color(1.0, 0.80, 0.32) if cosmetics_status != "" else Color(0.70, 0.86, 1.0, 0.82))
+	for kind in Cosmetics.KINDS:
+		var row := cosmetics_row_rect(kind, sz)
+		var row_label := "BILLE" if kind == Cosmetics.KIND_BALL else "RAQUETTE"
+		draw_string(_fontB, Vector2(row.position.x, row.position.y + 13.0), row_label, HORIZONTAL_ALIGNMENT_LEFT, row.size.x, 12, Color(0.72, 0.90, 1.0, 0.86))
+		for index in range(Cosmetics.catalog(kind).size()):
+			_draw_cosmetic_card(kind, index, cosmetic_card_rect(kind, index, sz))
+	_draw_action_button(cosmetics_back_rect(sz), "RETOUR", Color(1.0, 0.42, 0.62))
+
+
 func _draw_data_options(sz: Vector2) -> void:
 	var panel := data_options_panel_rect(sz)
 	draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
@@ -1113,13 +1236,17 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 		play_label = "DEBLOQUER"
 	elif title_selection == "daily":
 		play_label = "DEFI DU JOUR"
-	if resume_available:
-		var resume_label := ("REPRISE S%d" if _title_compact(sz) or _phone_landscape(sz) else "REPRENDRE S%d") % resume_stage
-		_draw_action_button(title_play_button_rect(sz), resume_label, Color(0.20, 1.0, 0.62))
-		_draw_action_button(title_new_button_rect(sz), "NOUVELLE" if play_label == "LANCER" else play_label, Color(0.98, 0.18, 0.74))
-	else:
-		_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
+	if not options_open:
+		if resume_available:
+			var resume_label := ("REPRISE S%d" if _title_compact(sz) or _phone_landscape(sz) else "REPRENDRE S%d") % resume_stage
+			_draw_action_button(title_play_button_rect(sz), resume_label, Color(0.20, 1.0, 0.62))
+			_draw_action_button(title_new_button_rect(sz), "NOUVELLE" if play_label == "LANCER" else play_label, Color(0.98, 0.18, 0.74))
+		else:
+			_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
+		if cosmetics_open:
+			_draw_cosmetics(sz)
+			return
 		if data_options_open:
 			_draw_data_options(sz)
 			return
@@ -1173,11 +1300,14 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		_draw_action_button(restore_button_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+		_draw_action_button(cosmetics_options_button_rect(sz), "STYLE", Color(1.0, 0.72, 0.28))
 		_draw_action_button(data_options_button_rect(sz), "DONNEES", Color(0.30, 0.92, 1.0))
 		_draw_action_button(options_close_button_rect(sz), "SORTIR", Color(1.0, 0.42, 0.62))
 
 func _draw_hud_buttons(sz: Vector2) -> void:
 	if editor_active:
+		return
+	if options_open and String(game.status) in ["title", "intro"]:
 		return
 	if tutorial_mode and (tutorial_complete or tutorial_failed):
 		return

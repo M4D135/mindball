@@ -1,6 +1,6 @@
 # Ricochey App Store / macOS monetization plan
 
-Last audit: 2026-07-10.
+Last audit: 2026-07-11.
 
 Native status: the official StoreKit 2 plugin is compiled against Godot 4.7, enabled in the iOS preset, connected through an asynchronous adapter, and linked into the arm64 Release binary. Production ownership still requires App Store Connect products and a verified Apple sandbox/TestFlight transaction on physical hardware.
 
@@ -11,6 +11,8 @@ Use Apple in-app purchases for all digital unlocks.
 - `com.m4d135.ricochey.full_game`: non-consumable. Unlocks Episode 1 (a fixed pack of 50 generated, then hand-tuned stages), procedural Endless mode, and future published episode packs.
 - `com.m4d135.ricochey.level_editor`: non-consumable. Unlocks the level editor, personal packs, testing, export/import/share flows.
 
+Cosmetics are deliberately outside StoreKit. Five ball styles and five paddle styles are bought in `OPTIONS → STYLE` only with local shards earned through play. Ricochey does not sell shard packs, random rewards, paid lives, boosts, or gameplay advantages; equipped styles change surface tint, trail, paddle color, and paddle sound only.
+
 Free build behavior:
 
 - Episode 1 runs as a 5-stage demo out of its fixed 50-stage pack.
@@ -18,10 +20,11 @@ Free build behavior:
 - Infinite mode opens the full-game paywall.
 - Personal levels/editor opens the editor paywall.
 - Restore purchases is available from Options and from each paywall.
+- The same local cosmetic panel is available in the demo, so a free player can spend earned shards without creating an Apple transaction or account.
 
 ## Ads policy
 
-No advertising SDK ships in the current build. Ricochey launches as a free demo with permanent premium unlocks, without interstitial, rewarded-ad continue, energy timer, or paid lives. Any future ad experiment would require a separate product and privacy review before implementation.
+No advertising SDK ships in the current build. Ricochey launches as a free demo with permanent premium unlocks, without interstitial, rewarded-ad continue, energy timer, paid lives, paid currency, or loot boxes. Any future ad or currency experiment would require a separate product, economy, and privacy review before implementation.
 
 ## iOS App Store checklist
 

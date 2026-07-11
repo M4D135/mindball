@@ -24,7 +24,7 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 36 tests headless ;
+1. lance les 37 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
 4. valide le plist, l’entitlement `com.apple.developer.game-center` et le manifeste de confidentialité sans tracking ni collecte déclarée ;

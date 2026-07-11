@@ -167,7 +167,6 @@ var _level_name: LineEdit
 var _pack_title: LineEdit
 var _summary: Label
 var _json: TextEdit
-var _shareCode: LineEdit   # code de PARTAGE entre joueurs (envoyer/recevoir un pack via le serveur)
 var _entity_list: ItemList        # OUTLINER : liste des éléments du niveau courant
 var _entityRows: Array = []       # [{kind,id}] parallèle à _entity_list (index → sélection)
 
@@ -1298,7 +1297,7 @@ func _build_theme_tab() -> void:
 
 func _build_data_tab() -> void:
 	var tab := VBoxContainer.new()
-	tab.name = "Partager"
+	tab.name = "Export / Import"
 	tab.add_theme_constant_override("separation", 8)
 	_tabs.add_child(tab)
 	_json = TextEdit.new()
@@ -1312,17 +1311,6 @@ func _build_data_tab() -> void:
 	bar.add_theme_constant_override("h_separation", 8)
 	bar.add_theme_constant_override("v_separation", 8)
 	tab.add_child(bar)
-	# PARTAGE ENTRE JOUEURS : le pack part sur le serveur → CODE court à donner ; l'autre joueur
-	# entre le code et les niveaux s'AJOUTENT à la suite de son pack (non destructif, Undo dispo).
-	var share_row := HBoxContainer.new()
-	share_row.add_theme_constant_override("separation", 6)
-	share_row.add_child(_button("Partager à un ami", _share_pack, 190))
-	_shareCode = LineEdit.new()
-	_shareCode.placeholder_text = "CODE"
-	_shareCode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	share_row.add_child(_shareCode)
-	share_row.add_child(_button("Importer ami", _import_code, 160))
-	tab.add_child(share_row)
 	bar.add_child(_button("Export JSON", _export_json, 150))
 	bar.add_child(_button("Import JSON", _import_json, 150))
 	bar.add_child(_button("Save fichier", _save_pack, 150))
@@ -1337,7 +1325,7 @@ func _build_data_tab() -> void:
 	share.add_child(_button("Coller pack complet", _paste_clip, 230))
 	var hint := Label.new()
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.text = "Le code court envoie le pack via le serveur. Le pack complet marche hors-ligne par presse-papier."
+	hint.text = "Partage hors-ligne uniquement : copier/coller via le presse-papier. Aucun serveur."
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tab.add_child(hint)
 
@@ -2617,86 +2605,6 @@ func _import_json() -> void:
 		_refresh_all()
 		if _status != null:
 			_status.text = "JSON importé"
-
-const SHARE_BASE_DEFAULT := "https://brisca.estrasse.fr/ricochey"
-
-func _share_base() -> String:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--share-base="):
-			return String(a).substr(13)
-	return SHARE_BASE_DEFAULT
-
-func _mk_http() -> HTTPRequest:
-	var req := HTTPRequest.new()
-	req.timeout = 12.0
-	add_child(req)
-	return req
-
-## PARTAGER : envoie le pack (normalisé) au serveur → code court affiché + copié au presse-papiers.
-func _share_pack() -> void:
-	_apply_pack()
-	var body := JSON.stringify(EditorLevel.normalize_pack(pack))
-	if body.length() > 512 * 1024:
-		if _status != null:
-			_status.text = "Pack trop gros pour le partage (512 Ko max)"
-		return
-	var req := _mk_http()
-	if _status != null:
-		_status.text = "Envoi du pack..."
-	req.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, rbody: PackedByteArray):
-		req.queue_free()
-		if code == 200:
-			var resp = JSON.parse_string(rbody.get_string_from_utf8())
-			if typeof(resp) == TYPE_DICTIONARY and resp.has("code"):
-				var sc := String(resp["code"])
-				if _shareCode != null:
-					_shareCode.text = sc
-				DisplayServer.clipboard_set(sc)
-				if _status != null:
-					_status.text = "CODE DE PARTAGE : %s (copié — donne-le a un joueur)" % sc
-				return
-		if _status != null:
-			_status.text = "Partage impossible (serveur %d)" % code
-	, CONNECT_ONE_SHOT)
-	if req.request(_share_base() + "/api/levels", PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, body) != OK:
-		req.queue_free()
-		if _status != null:
-			_status.text = "Partage impossible (réseau)"
-
-## IMPORTER UN CODE : récupère le pack partagé et AJOUTE ses niveaux à la suite (Undo possible).
-func _import_code() -> void:
-	var code := _shareCode.text.strip_edges().to_upper().replace("RCHY-", "").replace("-", "")
-	if code.length() < 4:
-		if _status != null:
-			_status.text = "Entre un code de partage (ex: K4TZ9W)"
-		return
-	var req := _mk_http()
-	if _status != null:
-		_status.text = "Recuperation du pack %s..." % code
-	req.request_completed.connect(func(_r: int, rcode: int, _h: PackedStringArray, rbody: PackedByteArray):
-		req.queue_free()
-		if rcode == 200:
-			var parsed = JSON.parse_string(rbody.get_string_from_utf8())
-			if typeof(parsed) == TYPE_DICTIONARY:
-				push_undo()
-				var np := EditorLevel.normalize_pack(parsed)
-				var added: int = np["levels"].size()
-				for l in np["levels"]:
-					pack["levels"].append(l)
-				pack = EditorLevel.normalize_pack(pack)   # ré-unicité des ids inter-packs
-				_level = clampi(_level, 0, pack["levels"].size() - 1)
-				_apply_pack()
-				_refresh_all()
-				if _status != null:
-					_status.text = "%d niveau(x) importes A LA SUITE de ton pack (Undo possible)" % added
-				return
-		if _status != null:
-			_status.text = "Code introuvable ou serveur injoignable (%d)" % rcode
-	, CONNECT_ONE_SHOT)
-	if req.request(_share_base() + "/api/levels/" + code) != OK:
-		req.queue_free()
-		if _status != null:
-			_status.text = "Import impossible (réseau)"
 
 func _copy_clip() -> void:
 	DisplayServer.clipboard_set(JSON.stringify(EditorLevel.normalize_pack(pack)))

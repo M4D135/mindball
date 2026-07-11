@@ -29,6 +29,7 @@ const DailyChallenge := preload("res://platform/daily_challenge.gd")
 const RicocheyGameCenter := preload("res://platform/game_center.gd")
 const OnboardingFlow := preload("res://platform/onboarding_flow.gd")
 const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
+const LocalTelemetry := preload("res://platform/local_telemetry.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
@@ -138,6 +139,7 @@ var _dailyClockProbeMs := -100000
 var _campaignMode := "generated"   # official, generated, infinite, personal ou daily
 var _editorSlot := "personal"
 var _optionsOpen := false
+var _dataOptionsOpen := false
 var _chapterMapOpen := false
 var _chapterSelected := 1
 var _renderQuality := RENDER_QUALITY_STRONG
@@ -158,8 +160,14 @@ var _stageMetricStartTime := 0.0
 var _stageMetricHits := 0
 var _stageMetricPerfects := 0
 var _stageMetricDeaths := 0
+var _stageMetricBoosts := 0
+var _stageMetricFinalized := false
+var _previousBoostInput := false
 var _stageRecoveryGain := 0
 var _stageRecoveryChapter := false
+var _localTelemetry := LocalTelemetry.new()
+var _localTelemetryStatus := ""
+var _localTelemetryStatusT := 0.0
 var _medalToastTitle := ""
 var _medalToastDetail := ""
 var _medalToastT := 0.0
@@ -620,6 +628,7 @@ func _ready() -> void:
 	_runCheckpoint = RunCheckpoint.load()
 	_onboardingMetrics = OnboardingMetrics.load()
 	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
+	_localTelemetry.load()
 	_configure_window_and_world(_uargs)
 	_touchMode = OS.get_name() in ["iOS", "Android"] or "--touch-ui" in _uargs \
 		or _web_touch_capable() or _web_touch_forced()
@@ -1290,6 +1299,10 @@ func _request_hud_refresh() -> void:
 	_hud.generated_count = _pack_level_count(_generatedPack)
 	_hud.personal_count = _authored_level_count(_personalPack)
 	_hud.options_open = _optionsOpen
+	_hud.data_options_open = _dataOptionsOpen
+	_hud.local_telemetry_enabled = _localTelemetry.is_enabled()
+	_hud.local_telemetry_count = _localTelemetry.event_count()
+	_hud.local_telemetry_status = _localTelemetryStatus
 	_hud.difficulty = game.difficulty if game != null else _hud.difficulty
 	_hud.render_quality = _renderQuality
 	_hud.touch_controls = _touchControls
@@ -1533,6 +1546,8 @@ func _begin_stage_metrics(stage: int) -> void:
 	_stageMetricHits = 0
 	_stageMetricPerfects = 0
 	_stageMetricDeaths = 0
+	_stageMetricBoosts = 0
+	_stageMetricFinalized = false
 	_stageRecoveryGain = 0
 	_stageRecoveryChapter = false
 
@@ -1554,6 +1569,34 @@ func _track_stage_metric_event(event: Dictionary) -> void:
 
 func _rank_short(rank: int) -> String:
 	return ["—", "BRONZE", "ARGENT", "OR"][clampi(rank, PerformanceMedals.NONE, PerformanceMedals.GOLD)]
+
+func _track_local_boost_input() -> void:
+	var boost_now := inp != null and inp.advanceFast
+	if boost_now and not _previousBoostInput \
+		and _activeRunId != "" and not _stageMetricFinalized \
+		and not demo and not _tutorialMode and not (_editor != null and _editor.test_mode):
+		_stageMetricBoosts += 1
+	_previousBoostInput = boost_now
+
+func _record_local_stage_result(outcome: String) -> void:
+	if _stageMetricFinalized or _activeRunId == "" or not outcome in LocalTelemetry.ALLOWED_OUTCOMES:
+		return
+	if demo or _tutorialMode or (_editor != null and _editor.test_mode) or not _localTelemetry.is_enabled():
+		return
+	var elapsed_ms := maxi(0, int(round((game.time - _stageMetricStartTime) * 1000.0)))
+	if _localTelemetry.record_stage_result({
+		"mode": _campaignMode,
+		"stage": _stageMetricStage,
+		"difficulty": game.difficulty,
+		"outcome": outcome,
+		"duration_ms": elapsed_ms,
+		"hits": _stageMetricHits,
+		"perfects": _stageMetricPerfects,
+		"deaths": _stageMetricDeaths,
+		"boosts": _stageMetricBoosts,
+	}):
+		_stageMetricFinalized = true
+		_localTelemetry.save()
 
 ## Appelée après ingestion des events de la frame : les derniers ricochets du stage
 ## appartiennent donc bien au stage terminé, jamais au suivant.
@@ -1591,6 +1634,7 @@ func _finalize_stage_metrics_if_needed() -> void:
 		_rank_short(int(medals["rebounds"])),
 	]
 	_medalToastT = 4.5
+	_record_local_stage_result("cleared")
 	_begin_stage_metrics(stage_now)
 
 func _format_progression_notice(result: Dictionary) -> String:
@@ -1964,6 +2008,7 @@ func _process(dt: float) -> void:
 	if String(game.status) in ["title", "intro"]:
 		_refresh_daily_if_needed()
 	_gather_input(dt)
+	_track_local_boost_input()
 	# TEST DEPUIS L'ÉDITEUR : dès que le run se termine (fin de partie ou section franchie),
 	# retour AUTO à l'éditeur, contexte restauré à l'identique (caméra/outil/sélection).
 	if _editor != null and _editor.test_mode and not _editor.active:
@@ -2021,6 +2066,9 @@ func _process(dt: float) -> void:
 				if not _tutorialSessionFinished:
 					_finish_tutorial_tracking("abandoned")
 				_tutorialMode = false
+		var telemetry_outcome := LocalTelemetry.terminal_outcome(String(_prevStatus), String(game.status)) if player_run else ""
+		if telemetry_outcome != "":
+			_record_local_stage_result(telemetry_outcome)
 		if player_run and String(game.status) in ["gameover", "win"]:
 			_finish_active_run()
 		if not demo and game.status == "gameover" and commerce != null:
@@ -2060,6 +2108,13 @@ func _process(dt: float) -> void:
 	_hud.generated_count = _pack_level_count(_generatedPack)
 	_hud.personal_count = _authored_level_count(_personalPack)
 	_hud.options_open = _optionsOpen
+	_hud.data_options_open = _dataOptionsOpen
+	_hud.local_telemetry_enabled = _localTelemetry.is_enabled()
+	_hud.local_telemetry_count = _localTelemetry.event_count()
+	_localTelemetryStatusT = maxf(0.0, _localTelemetryStatusT - dt)
+	if _localTelemetryStatusT <= 0.0:
+		_localTelemetryStatus = ""
+	_hud.local_telemetry_status = _localTelemetryStatus
 	_hud.difficulty = game.difficulty
 	_hud.render_quality = _renderQuality
 	_hud.touch_controls = _touchControls
@@ -3993,11 +4048,39 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 		if _optionsOpen:
 			if _hud_button_rect("options", sz).has_point(pos):
 				_optionsOpen = false
+				_dataOptionsOpen = false
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
+			if _dataOptionsOpen:
+				if _hud_button_rect("data_back", sz).has_point(pos):
+					_dataOptionsOpen = false
+					_localTelemetryStatus = ""
+				elif _hud_button_rect("data_toggle", sz).has_point(pos):
+					if _localTelemetry.set_enabled(not _localTelemetry.is_enabled()):
+						_localTelemetry.save()
+					_localTelemetryStatus = ""
+				elif _hud_button_rect("data_copy", sz).has_point(pos):
+					DisplayServer.clipboard_set(_localTelemetry.export_json())
+					_localTelemetryStatus = "copied"
+					_localTelemetryStatusT = 3.0
+				elif _hud_button_rect("data_clear", sz).has_point(pos):
+					if _localTelemetryStatus == "confirm_clear":
+						_localTelemetry.clear()
+						_localTelemetryStatus = "cleared"
+						_localTelemetryStatusT = 3.0
+					else:
+						_localTelemetryStatus = "confirm_clear"
+						_localTelemetryStatusT = 8.0
+				elif not _hud_button_rect("data_panel", sz).has_point(pos):
+					_dataOptionsOpen = false
+					_localTelemetryStatus = ""
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
 			if _hud_button_rect("options_close", sz).has_point(pos):
 				_optionsOpen = false
+				_dataOptionsOpen = false
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4048,8 +4131,15 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
+			if _hud_button_rect("data_options", sz).has_point(pos):
+				_dataOptionsOpen = true
+				_localTelemetryStatus = ""
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
 			if not _hud_button_rect("options_panel", sz).has_point(pos):
 				_optionsOpen = false
+				_dataOptionsOpen = false
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4108,6 +4198,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			return true
 		if _hud_button_rect("options", sz).has_point(pos):
 			_optionsOpen = not _optionsOpen
+			_dataOptionsOpen = false
+			_localTelemetryStatus = ""
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
@@ -4177,10 +4269,22 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.paywall_close_rect(sz)
 			"restore":
 				return _hud.restore_button_rect(sz)
+			"data_options":
+				return _hud.data_options_button_rect(sz)
 			"options_close":
 				return _hud.options_close_button_rect(sz)
 			"options_panel":
 				return _hud.options_panel_rect(sz)
+			"data_panel":
+				return _hud.data_options_panel_rect(sz)
+			"data_toggle":
+				return _hud.data_toggle_rect(sz)
+			"data_copy":
+				return _hud.data_copy_rect(sz)
+			"data_clear":
+				return _hud.data_clear_rect(sz)
+			"data_back":
+				return _hud.data_back_rect(sz)
 			"quality_weak":
 				return _hud.quality_choice_rect("weak", sz)
 			"quality_strong":

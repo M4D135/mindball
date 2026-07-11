@@ -19,6 +19,10 @@ var daily_streak := 0
 var daily_cleared := false
 var daily_online_status := ""
 var options_open := false
+var data_options_open := false
+var local_telemetry_enabled := false
+var local_telemetry_count := 0
+var local_telemetry_status := ""
 var difficulty := 1
 var render_quality := 1
 var touch_controls := "simple"
@@ -74,7 +78,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 138-store-ready"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 139-local-data"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -584,37 +588,38 @@ func feedback_choice_rect(which: String, sz: Vector2) -> Rect2:
 		Vector2(w, base.size.y)
 	)
 
-func restore_button_rect(sz: Vector2) -> Rect2:
+func _options_action_row_rect(sz: Vector2) -> Rect2:
 	if _title_compact(sz) or _phone_landscape(sz):
 		var opt := feedback_choice_rect("sound_toggle", sz)
-		var gap2 := 7.0
 		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
-		var close_w := minf(total * 0.38, 230.0 if not _native_mobile() else 360.0)
-		var w2 := total - close_w - gap2
 		var h2 := _compact_choice_h(sz) if _title_compact(sz) else 34.0
 		var x2 := (sz.x - total) * 0.5
-		return Rect2(Vector2(x2, opt.position.y - h2 - 7.0), Vector2(w2, h2))
-	var gap := 10.0
+		var y2 := maxf(opt.position.y - h2 - 7.0, _safe_top(sz) + 6.0)
+		return Rect2(Vector2(x2, y2), Vector2(total, h2))
 	var total_w := minf(360.0, sz.x - 56.0)
-	var close_w2 := minf(130.0, total_w * 0.36)
-	var w := total_w - close_w2 - gap
 	var x := maxf(16.0, (sz.x - total_w) * 0.5)
 	var feedback := feedback_choice_rect("sound_toggle", sz)
-	return Rect2(Vector2(x, feedback.position.y - feedback.size.y - 7.0), Vector2(w, 42.0))
+	var y := maxf(feedback.position.y - feedback.size.y - 7.0, _safe_top(sz) + 6.0)
+	return Rect2(Vector2(x, y), Vector2(total_w, 42.0))
+
+func _options_action_button_rect(index: int, sz: Vector2) -> Rect2:
+	var row := _options_action_row_rect(sz)
+	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
+	var width := (row.size.x - gap * 2.0) / 3.0
+	return Rect2(Vector2(row.position.x + float(clampi(index, 0, 2)) * (width + gap), row.position.y), Vector2(width, row.size.y))
+
+func restore_button_rect(sz: Vector2) -> Rect2:
+	return _options_action_button_rect(0, sz)
+
+func data_options_button_rect(sz: Vector2) -> Rect2:
+	return _options_action_button_rect(1, sz)
 
 func options_close_button_rect(sz: Vector2) -> Rect2:
-	var restore := restore_button_rect(sz)
-	var gap := 7.0 if (_title_compact(sz) or _phone_landscape(sz)) else 10.0
-	if _title_compact(sz) or _phone_landscape(sz):
-		var total := _compact_title_cap(sz, 500.0, 940.0, 56.0)
-		var close_w := total - restore.size.x - gap
-		return Rect2(Vector2(restore.position.x + restore.size.x + gap, restore.position.y), Vector2(close_w, restore.size.y))
-	var total_w := minf(360.0, sz.x - 56.0)
-	var close_w2 := total_w - restore.size.x - gap
-	return Rect2(Vector2(restore.position.x + restore.size.x + gap, restore.position.y), Vector2(close_w2, restore.size.y))
+	return _options_action_button_rect(2, sz)
 
 func options_panel_rect(sz: Vector2) -> Rect2:
 	var restore_r := restore_button_rect(sz)
+	var data_r := data_options_button_rect(sz)
 	var close_r := options_close_button_rect(sz)
 	var hard_r := option_choice_rect("hard", sz)
 	var weak_r := quality_choice_rect("weak", sz)
@@ -622,12 +627,41 @@ func options_panel_rect(sz: Vector2) -> Rect2:
 	var comfort_r := effects_choice_rect("comfort", sz)
 	var accessibility_r := accessibility_choice_rect("color_standard", sz)
 	var feedback_r := feedback_choice_rect("sound_toggle", sz)
-	var panel_left := minf(minf(minf(restore_r.position.x, close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
-	var panel_top := minf(minf(restore_r.position.y, close_r.position.y), minf(feedback_r.position.y, minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))))) - 12.0
-	var panel_right := maxf(maxf(maxf(restore_r.position.x + restore_r.size.x, close_r.position.x + close_r.size.x), hard_r.position.x + hard_r.size.x), strong_r.position.x + strong_r.size.x) + 14.0
+	var panel_left := minf(minf(minf(minf(restore_r.position.x, data_r.position.x), close_r.position.x), hard_r.position.x), weak_r.position.x) - 14.0
+	var panel_top := minf(minf(minf(restore_r.position.y, data_r.position.y), close_r.position.y), minf(feedback_r.position.y, minf(accessibility_r.position.y, minf(comfort_r.position.y, minf(weak_r.position.y, strong_r.position.y))))) - 12.0
+	var panel_right := maxf(maxf(maxf(maxf(restore_r.end.x, data_r.end.x), close_r.end.x), hard_r.end.x), strong_r.end.x) + 14.0
 	var panel_bottom := hard_r.position.y + hard_r.size.y + 12.0
 	var panel := Rect2(Vector2(panel_left, panel_top), Vector2(panel_right - panel_left, panel_bottom - panel_top))
 	return panel.intersection(Rect2(Vector2(10.0, _safe_top(sz) + 6.0), Vector2(sz.x - 20.0, _mobile_web_bottom(sz) - _safe_top(sz) - 12.0)))
+
+func data_options_panel_rect(sz: Vector2) -> Rect2:
+	var top := _safe_top(sz) + 12.0
+	var bottom := _mobile_web_bottom(sz) - 12.0
+	var available_h := maxf(190.0, bottom - top)
+	var panel_h := minf(220.0 if _phone_landscape(sz) else 248.0, available_h)
+	var panel_w := minf(440.0, sz.x - 36.0)
+	return Rect2(Vector2((sz.x - panel_w) * 0.5, top + (available_h - panel_h) * 0.5), Vector2(panel_w, panel_h))
+
+func data_toggle_rect(sz: Vector2) -> Rect2:
+	var panel := data_options_panel_rect(sz)
+	var height := 34.0 if _phone_landscape(sz) else 42.0
+	var y := panel.position.y + (62.0 if _phone_landscape(sz) else 78.0)
+	return Rect2(Vector2(panel.position.x + 14.0, y), Vector2(panel.size.x - 28.0, height))
+
+func data_copy_rect(sz: Vector2) -> Rect2:
+	var toggle := data_toggle_rect(sz)
+	var gap := 8.0
+	var width := (toggle.size.x - gap) * 0.5
+	return Rect2(Vector2(toggle.position.x, toggle.end.y + 8.0), Vector2(width, toggle.size.y))
+
+func data_clear_rect(sz: Vector2) -> Rect2:
+	var copy := data_copy_rect(sz)
+	return Rect2(Vector2(copy.end.x + 8.0, copy.position.y), copy.size)
+
+func data_back_rect(sz: Vector2) -> Rect2:
+	var copy := data_copy_rect(sz)
+	var toggle := data_toggle_rect(sz)
+	return Rect2(Vector2(toggle.position.x, copy.end.y + 8.0), toggle.size)
 
 func tutorial_try_button_rect(sz: Vector2) -> Rect2:
 	var w := minf(340.0, sz.x - 72.0)
@@ -996,6 +1030,27 @@ func _draw_daily_button(sz: Vector2) -> void:
 	draw_line(Vector2(mark_x - 7.0, mark_y - 6.0), Vector2(mark_x, mark_y), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
 	draw_line(Vector2(mark_x, mark_y), Vector2(mark_x - 7.0, mark_y + 6.0), Color(accent.r, accent.g, accent.b, 0.92), 2.0)
 
+func _draw_data_options(sz: Vector2) -> void:
+	var panel := data_options_panel_rect(sz)
+	draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
+	draw_rect(panel, Color(0.0, 0.0, 0.0, 0.94), true)
+	draw_rect(panel, Color(0.30, 0.92, 1.0, 0.88), false, 2.0)
+	_ctext(sz, "DONNEES LOCALES", panel.position.y + 12.0, 18 if _phone_landscape(sz) else 21, Color(0.45, 0.96, 1.0))
+	_ctext(sz, "DESACTIVEES PAR DEFAUT · AUCUN ENVOI", panel.position.y + 37.0, 11 if _phone_landscape(sz) else 13, Color(0.78, 0.86, 0.92))
+	var count_y := panel.position.y + (50.0 if _phone_landscape(sz) else 56.0)
+	_ctext(sz, "%d / 256 RESUMES" % local_telemetry_count, count_y, 11 if _phone_landscape(sz) else 13, Color(1.0, 0.82, 0.30))
+	var toggle := data_toggle_rect(sz)
+	var toggle_label := "MESURES OUI" if local_telemetry_enabled else "MESURES NON"
+	var toggle_color := Color(0.30, 1.0, 0.72) if local_telemetry_enabled else Color(0.72, 0.74, 0.84)
+	_draw_action_button(toggle, toggle_label, toggle_color)
+	if local_telemetry_enabled:
+		draw_rect(toggle.grow(2.0), Color(1.0, 1.0, 1.0, 0.78), false, 2.0)
+	var copy_label := "COPIE OK" if local_telemetry_status == "copied" else "COPIER JSON"
+	var clear_label := "CONFIRMER" if local_telemetry_status == "confirm_clear" else ("EFFACE" if local_telemetry_status == "cleared" else "EFFACER")
+	_draw_action_button(data_copy_rect(sz), copy_label, Color(0.72, 0.78, 1.0))
+	_draw_action_button(data_clear_rect(sz), clear_label, Color(1.0, 0.52, 0.28))
+	_draw_action_button(data_back_rect(sz), "RETOUR", Color(1.0, 0.42, 0.62))
+
 func _draw_title_mode_buttons(sz: Vector2) -> void:
 	_draw_daily_button(sz)
 	var official := title_mode_button_rect("official", sz)
@@ -1026,6 +1081,9 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 	else:
 		_draw_action_button(title_play_button_rect(sz), play_label, Color(0.98, 0.18, 0.74))
 	if options_open:
+		if data_options_open:
+			_draw_data_options(sz)
+			return
 		var panel := options_panel_rect(sz)
 		draw_rect(panel.grow(5.0), Color(0.0, 0.0, 0.0, 0.32), true)
 		draw_rect(panel, Color(0.0, 0.0, 0.0, 0.92), true)
@@ -1076,6 +1134,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		_draw_action_button(restore_button_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+		_draw_action_button(data_options_button_rect(sz), "DONNEES", Color(0.30, 0.92, 1.0))
 		_draw_action_button(options_close_button_rect(sz), "SORTIR", Color(1.0, 0.42, 0.62))
 
 func _draw_hud_buttons(sz: Vector2) -> void:

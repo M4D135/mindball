@@ -34,6 +34,8 @@ Réponse candidate : **Data Not Collected** par le développeur, sous réserve d
 Justification actuelle :
 
 - progression, réglages, métriques d’onboarding, niveaux personnels et files offline restent sur l’appareil ;
+- les résumés de stage facultatifs sont désactivés par défaut, sans identifiant/date/score, plafonnés à 256, copiés ou effacés uniquement par une action du joueur ;
+- l'ancien partage de niveaux par code serveur a été retiré du build boutique ; seul le copier/coller hors-ligne reste disponible ;
 - aucun serveur développeur, SDK publicitaire, analytics tiers, IDFA, ATT ou domaine de tracking ;
 - StoreKit et Game Center transmettent directement à Apple ; le code actuel ne récupère pas ces données sur un serveur Ricochey ;
 - Apple précise que le développeur n’est pas responsable de déclarer les données collectées par Apple, mais doit déclarer celles qu’il récupère lui-même depuis des services Apple ;
@@ -77,13 +79,14 @@ Ne pas utiliser les screenshots Web comme preuves finales. Capturer la vraie app
 | StoreKit | achat, annulation, pending, restore, refund/revocation | aucun droit prématuré ou persistant à tort |
 | Game Center | compte absent, connexion, score, mode avion, retry, RANK, minuit UTC | local jamais bloqué, ack exact |
 | Accessibilité | effets réduits, palette assistée, HUD 124 % | réglages persistants et lisibles |
+| Données locales | défaut désactivé, activation, arrêt, export JSON, confirmation d’effacement | aucun fichier au boot, aucun envoi, FIFO 256, suppression main/tmp/backup |
 | Réseau | Wi-Fi, cellulaire, offline, changement réseau | aucune perte locale |
 
 Pour chaque anomalie : build, modèle, OS, orientation, mode, étapes, résultat attendu/réel, capture ou vidéo et fréquence.
 
 ## Notes de revue
 
-Les notes anglaises prêtes à copier figurent dans le JSON. Aucun compte Ricochey n’est requis. Le reviewer doit utiliser un compte sandbox Apple pour les achats et Game Center, ouvrir `OPTIONS → RESTORE`, `INFINI` pour le paywall Jeu complet, `MES LEVELS` pour l’Atelier et `DEFI DU JOUR → RANK` pour le leaderboard.
+Les notes anglaises prêtes à copier figurent dans le JSON. Aucun compte Ricochey n’est requis. Le reviewer doit utiliser un compte sandbox Apple pour les achats et Game Center, ouvrir `OPTIONS → RESTORE`, `INFINI` pour le paywall Jeu complet, `MES LEVELS` pour l’Atelier et `DEFI DU JOUR → RANK` pour le leaderboard. `OPTIONS → DONNEES` démontre que les mesures locales sont désactivées par défaut et contrôlées par le joueur.
 
 ## Go / no-go
 

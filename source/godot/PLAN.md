@@ -65,7 +65,7 @@ res://tests/shot.gd`), pour valider visuellement sans display.
 Étapes 1-6 FAITES + 7 partielle. Le port Godot est un **jeu complet jouable** : cœur vérifié
 bit-exact, rendu perspective (lumière/glow/HUD/boss/effets), input clavier+souris, **audio**
 procédural par matériau, **persistance** `user://`, **mode démo**, **exports PC Linux + Web**.
-36 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le défi quotidien, Game Center hors ligne, le feedback, StoreKit asynchrone, les budgets de rendu, les contrats d'export et le dossier App Store. Les pages Support/Confidentialité bilingues, les métadonnées FR/EN, la matrice TestFlight et le manifeste iOS sont prêts pour audit local. RESTE : playtests réels,
+37 tests Godot couvrent le cœur, les goldens, les plateformes, le tactile, l'onboarding, l'accessibilité, la reprise, les médailles, la carte, le pacing, le défi quotidien, Game Center hors ligne, le feedback, StoreKit asynchrone, les mesures locales opt-in, les budgets de rendu, les contrats d'export et le dossier App Store. Les pages Support/Confidentialité bilingues, les métadonnées FR/EN, la matrice TestFlight et le manifeste iOS sont prêts pour audit local. RESTE : playtests réels,
 polish renderer 1:1, profilage mobile et signatures stores. Lancer : `~/bin/godot --path godot/` ou
 `./build-native.sh all` depuis `source/godot/`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=WIDE/PORTRAIT, M=son, Espace=lancer,
@@ -76,7 +76,7 @@ palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les pla
 stage validé peut être repris après fermeture ou crash sans doubler XP/éclats. La carte CARTE expose
 13 chapitres, les trois médailles de chaque stage et le prochain palier jouable. Les validations
 récupèrent progressivement des vies et chaque nouveau chapitre restaure le socle de cinq vies.
-Le défi UTC sélectionne cinq niveaux dans cinq paliers IA, impose NORMAL sans continue et conserve localement best, tentatives et série de participation. Sur iOS, chaque nouveau best est répliqué vers un leaderboard Game Center via une file atomique ; Web et desktop restent entièrement locaux.
+Le défi UTC sélectionne cinq niveaux dans cinq paliers IA, impose NORMAL sans continue et conserve localement best, tentatives et série de participation. Sur iOS, chaque nouveau best est répliqué vers un leaderboard Game Center via une file atomique ; Web et desktop restent entièrement locaux. Les résumés d'équilibrage de stage sont désactivés par défaut, sans identifiant ni date, plafonnés à 256 et exportés uniquement sur geste du joueur.
 Le profil FLUIDE est désormais le défaut prudent des appareils tactiles inconnus ; son banc stage 8
 borne p99, draw calls, primitives et mémoire vidéo avant chaque optimisation mobile.
 

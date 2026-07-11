@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_profile_roundtrip()
 	_test_audio_mute_is_immediate()
 	_test_options_geometry()
+	_test_data_options_geometry()
 	Storage.clear(TEST_PATH)
 	print("✅ FEEDBACK SETTINGS OK" if _ok else "❌ FEEDBACK SETTINGS FAIL")
 	quit(0 if _ok else 1)
@@ -70,6 +71,23 @@ func _test_options_geometry() -> void:
 				printerr("    panel=%s button=%s" % [panel, button])
 			_check(panel.encloses(button), "%s reste dans le panneau en %dx%d" % [which, int(size.x), int(size.y)])
 			_check(button.size.x >= 44.0 and button.size.y >= 34.0, "%s garde une cible lisible/tactile" % which)
+		var actions := [hud.restore_button_rect(size), hud.data_options_button_rect(size), hud.options_close_button_rect(size)]
+		for action in actions:
+			_check(panel.encloses(action), "action Options dans le panneau en %dx%d" % [int(size.x), int(size.y)])
+			_check(action.size.x >= 44.0 and action.size.y >= 34.0, "action Options garde une cible tactile")
+		_check(not actions[0].intersects(actions[1]) and not actions[1].intersects(actions[2]), "RESTORE/DONNEES/SORTIR distincts")
 		_check(panel.position.x >= 0.0 and panel.position.y >= 0.0, "panneau visible en %dx%d" % [int(size.x), int(size.y)])
 		_check(panel.end.x <= size.x and panel.end.y <= size.y, "panneau borné en %dx%d" % [int(size.x), int(size.y)])
+	hud.free()
+
+func _test_data_options_geometry() -> void:
+	var hud := Hud3D.new()
+	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
+		var panel := hud.data_options_panel_rect(size)
+		var buttons := [hud.data_toggle_rect(size), hud.data_copy_rect(size), hud.data_clear_rect(size), hud.data_back_rect(size)]
+		_check(panel.position.x >= 0.0 and panel.position.y >= 0.0 and panel.end.x <= size.x and panel.end.y <= size.y, "panneau Données borné en %dx%d" % [int(size.x), int(size.y)])
+		for button in buttons:
+			_check(panel.encloses(button), "bouton Données dans le panneau en %dx%d" % [int(size.x), int(size.y)])
+			_check(button.size.x >= 44.0 and button.size.y >= 34.0, "bouton Données garde une cible tactile")
+		_check(not buttons[1].intersects(buttons[2]), "COPIER et EFFACER distincts")
 	hud.free()

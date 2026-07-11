@@ -24,12 +24,13 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le runtime n’embarque plus aucun `unlock all` ; achat, attente, annulation, restauration et remboursement suivent un contrat asynchrone testé.
 - Les permissions caméra, micro et photothèque ne figurent plus dans le plist final.
 - Le manifeste iOS déclare le tracking désactivé, aucune donnée collectée par Ricochey et les motifs d’API requis ; le build vérifie le manifeste exporté puis empaqueté.
+- Les mesures d'équilibrage restent sur l'appareil, sont désactivées par défaut, sans identifiant/date/score, bornées à 256 et exportées seulement par geste explicite. L'ancien partage serveur de niveaux est retiré du build boutique.
 - Les pages Support/Confidentialité bilingues, les métadonnées FR/EN et la matrice TestFlight sont préparées dans le dépôt pour revue avant publication.
 - L’icône boutique est un PNG RGB 1024 × 1024 sans alpha.
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Les contrats des presets et du dossier de soumission sont couverts par `tests/test_export_presets.gd` et `tests/test_release_readiness.gd` ; suite complète : 36 tests.
+- Les contrats des presets, du dossier de soumission et des données locales sont couverts par `tests/test_export_presets.gd`, `tests/test_release_readiness.gd` et `tests/test_local_telemetry.gd` ; suite complète : 37 tests.
 
 ## Limites externes à lever
 

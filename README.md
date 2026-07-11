@@ -4,10 +4,11 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web 138 jouable en wide et portrait, avec contrôles souris, clavier et tactiles.
+- Build Web 139 jouable en wide et portrait, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
-- 36 tests headless couvrant gameplay, goldens, mobile, persistance, accessibilité, pacing, commerce, défi quotidien, Game Center, performance, exports et préparation App Store.
+- Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
+- 37 tests headless couvrant gameplay, goldens, mobile, persistance, accessibilité, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.

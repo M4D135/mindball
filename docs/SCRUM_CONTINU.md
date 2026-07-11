@@ -366,6 +366,31 @@ Objectif : transformer l’état technique en dossier de soumission auditable sa
 - Les URL et l’adresse support sont des cibles de publication. Aucune page externe, boîte mail ou configuration App Store Connect n’a été créée pendant ce sprint.
 - Prochaine boucle locale : télémétrie strictement opt-in, locale et exportable, puis production automatisée des captures boutique ; les validations commerciales restent externes.
 
+## Sprint 15 — Données locales volontaires et partage hors ligne
+
+Objectif : obtenir des signaux d’équilibrage utiles sans identifiant ni collecte distante, et supprimer toute contradiction entre le jeu et sa politique de confidentialité.
+
+- [x] Audit croisé sur un snapshot isolé via trois rôles Claude Code dans tmux sur david-pc : confidentialité, implémentation Godot et revue de code.
+- [x] Suppression du partage réseau historique de l’éditeur, de `HTTPRequest` et des routes serveur associées.
+- [x] Import, export et presse-papier JSON hors ligne conservés ; la vitrine précise qu’aucun envoi serveur n’a lieu.
+- [x] Mesures de stage désactivées par défaut, sans création de fichier au démarrage et sans envoi automatique.
+- [x] Schéma fermé : mode, stage, difficulté, résultat, durée, contacts, réussites, morts et boosts uniquement ; aucun identifiant, date, score, position, nom ou contenu créé.
+- [x] Historique FIFO limité à 256 résumés, écriture atomique, backup dès la première sauvegarde, récupération après corruption et version inconnue refusée.
+- [x] Résultats terminaux `cleared`, `gameover` et `quit` déduits sans confondre une perte de vie avec un abandon.
+- [x] Panneau OPTIONS → DONNÉES : opt-in/out, compteur, copie JSON, effacement à double confirmation et retour.
+- [x] Politique de confidentialité, support et notes App Review FR/EN alignés sur le comportement réel.
+- [x] Build Web 139 validé en 1280×720, 390×844 et 844×390, sans chevauchement ni avertissement navigateur.
+- [x] Compilation iOS Release arm64 non signée avec le même cœur de données locales.
+- [x] Suite portée à 37/37 tests headless.
+
+### Revue du 11 juillet 2026
+
+- L’audit distant a trouvé un P0 réel : l’éditeur pouvait encore envoyer et récupérer des niveaux sur un serveur alors que la fiche de confidentialité promettait l’absence de serveur Ricochey. Le réseau a été retiré de ce sprint.
+- La proposition de l’agent d’implémentation a été relue puis intégrée sélectivement : chemins de test isolés, versionnement fail-closed, backup initial, transitions terminales et contraintes responsive ont été renforcés avant validation.
+- La candidate App Privacy reste « Données non collectées » tant qu’aucun résumé ne quitte l’appareil. Toute future synchronisation exigera une nouvelle revue de confidentialité et des déclarations adaptées avant activation.
+- Aucun déploiement externe, compte, boîte support ou réglage App Store Connect n’a été modifié.
+- Prochaine boucle locale : automatiser les captures App Store et organiser les playtests signés iPhone/iPad ; l’identité vendeur, le support et App Store Connect restent des dépendances externes.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile
@@ -385,11 +410,12 @@ Objectif : transformer l’état technique en dossier de soumission auditable sa
 - [x] Médailles temps/précision/rebonds et meilleur score local.
 - [~] Défi quotidien, best, série et classement Game Center raccordés ; occurrence App Store Connect et appareil signé à valider.
 - [x] Carte de campagne en chapitres avec paliers visuels ; récompenses cosmétiques à concevoir.
-- Télémétrie locale opt-in pour abandon, décès et durée de niveau.
+- [x] Mesures locales opt-in pour abandon, décès et durée de niveau, bornées, exportables et effaçables.
 
 ### P2 — Atelier et communauté
 
-- Codes de partage courts, import/export et validation serveur.
+- [x] Import/export JSON et presse-papier hors ligne.
+- [ ] Codes de partage courts et validation serveur, différés jusqu’à disposer d’un backend, d’une politique de confidentialité et d’une modération adaptés.
 - Filtres, favoris, difficulté déclarée et signalement.
 - Modération avant catalogue public.
 

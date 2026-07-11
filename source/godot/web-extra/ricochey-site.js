@@ -68,7 +68,7 @@
 						</article>
 						<article class="rc-panel">
 							<h3>Mes levels</h3>
-							<p>Éditeur, test immédiat, partage avec les amis.</p>
+							<p>Éditeur, test immédiat, export JSON hors ligne.</p>
 						</article>
 					</div>
 				</div>
@@ -104,8 +104,8 @@
 					<div class="rc-frame" aria-hidden="true"></div>
 					<div>
 						<p class="rc-kicker">Atelier joueur</p>
-						<h2>Creer, tester, envoyer.</h2>
-						<p>L’éditeur de niveaux reste intégré au jeu : place murs, obstacles, formes, profondeurs et couleurs, puis lance un test immédiat avant partage.</p>
+						<h2>Créer, tester, partager hors ligne.</h2>
+						<p>L’éditeur de niveaux reste intégré au jeu : place murs, obstacles, formes, profondeurs et couleurs, puis lance un test immédiat avant de copier ou d’exporter le JSON. Aucun envoi serveur.</p>
 						<div class="rc-actions" style="margin-top:24px">
 							<button class="rc-btn" type="button" data-ricochey-play>Ouvrir le jeu</button>
 						</div>

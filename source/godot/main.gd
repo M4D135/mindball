@@ -1,8 +1,8 @@
 ## main.gd — Intégration (étape 6) + renderer fonctionnel (étape 4) + input (étape 5).
 ## Relie le CŒUR vérifié (Game) à l'affichage perspective et aux entrées clavier/souris.
 ## Renderer FONCTIONNEL (pas le port 1:1 des 1526 l de renderer.ts — polish visuel = passe ultérieure).
-## Commandes : souris = raquette · clic gauche maintenu = avancer · clic droit = vite · Espace = lancer
-##             R = rejouer · P = pause · D = démo (bot) · flèches/ZQSD = raquette.
+## Commandes : souris = raquette · Q/clic gauche = avancer · S/clic droit = boost
+##             D = horizontal/vertical dans la version 3D · Espace = lancer · R = rejouer · P = pause.
 extends Node2D
 
 const C := preload("res://core/constants.gd")
@@ -14,6 +14,7 @@ const Level := preload("res://core/level.gd")
 const Progression := preload("res://core/progression.gd")
 const Storage := preload("res://platform/storage.gd")
 const AudioFx := preload("res://platform/audio.gd")
+const DesktopControls := preload("res://platform/desktop_controls.gd")
 const Floors := preload("res://render/floors.gd")
 const Fx := preload("res://render/fx.gd")
 const Obs := preload("res://render/obstacles.gd")
@@ -212,8 +213,12 @@ func _gather_input(dt: float) -> void:
 		inp.paddleX = _kbX
 		inp.paddleY = _kbY
 	# avance : Q ou clic gauche. Boost : S ou clic droit. D est réservé au changement de vue en 3D.
-	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_key_pressed(KEY_S)
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_Q) or fast
+	var keyboard_drive := DesktopControls.drive(
+		Input.is_key_pressed(DesktopControls.ADVANCE_KEY),
+		Input.is_key_pressed(DesktopControls.BOOST_KEY)
+	)
+	var fast := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or bool(keyboard_drive.get("fast", false))
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or bool(keyboard_drive.get("advance", false)) or fast
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

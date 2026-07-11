@@ -25,7 +25,7 @@ func _clean() -> void:
 
 func _event(overrides := {}) -> Dictionary:
 	var value := {
-		"mode": "official",
+		"mode": "episode1",
 		"stage": 3,
 		"difficulty": 1,
 		"outcome": "cleared",
@@ -94,12 +94,16 @@ func _test_whitelist_and_bounds() -> void:
 	})), "événement valide normalisé")
 	var events: Array = telemetry.snapshot().get("events", [])
 	var saved: Dictionary = events[0]
+	_check(String(saved.get("mode", "")) == "episode1", "mode public Épisode 1")
 	_check(int(saved.get("stage", 0)) == 999, "stage borné")
 	_check(int(saved.get("difficulty", 0)) == 2, "difficulté bornée")
 	_check(int(saved.get("duration_ms", 0)) == 600000, "durée bornée")
 	_check(int(saved.get("hits", 0)) == 9999 and int(saved.get("boosts", 0)) == 9999, "compteurs hauts bornés")
 	_check(int(saved.get("perfects", -1)) == 0 and int(saved.get("deaths", -1)) == 0, "compteurs bas bornés")
 	_check(not saved.has("device_id") and not saved.has("score"), "clés inconnues supprimées")
+	var migrated := telemetry.normalize({"v": 1, "enabled": true, "events": [_event({"type": "stage_result", "mode": "generated"})]})
+	var migrated_events: Array = migrated.get("events", [])
+	_check(migrated_events.size() == 1 and String((migrated_events[0] as Dictionary).get("mode", "")) == "episode1", "ancien mode migré sans fuite publique")
 
 
 func _test_fifo_and_unknown_version() -> void:

@@ -51,24 +51,24 @@
 			<section class="rc-section" id="modes">
 				<div class="rc-wrap">
 					<p class="rc-kicker">Choisis ton run</p>
-					<h2>Quatre campagnes, un défi quotidien.</h2>
-					<p>Official pour les niveaux faits main, IA 50 pour la campagne générée, Infini pour la session arcade, Mes Levels pour créer — plus cinq stages UTC identiques pour tous chaque jour.</p>
+					<h2>Trois épisodes, un Infini.</h2>
+					<p>Chaque épisode est un pack fixe de 50 stages : généré comme base, puis retravaillé et équilibré à la main. Infini reste entièrement procédural — plus cinq stages UTC identiques pour tous chaque jour.</p>
 					<div class="rc-grid">
 						<article class="rc-panel">
-							<h3>Official</h3>
-							<p>Le pack fait main, pret pour les niveaux definitifs.</p>
+							<h3>Épisode 1</h3>
+							<p>50 stages fixes, déjà audités et retravaillés.</p>
 						</article>
 						<article class="rc-panel">
-							<h3>IA 50</h3>
-							<p>50 niveaux générés et audités, avec obstacles, portes, formes et couleurs.</p>
+							<h3>Épisode 2</h3>
+							<p>Un nouveau pack de 50 stages, actuellement en préparation.</p>
+						</article>
+						<article class="rc-panel">
+							<h3>Épisode 3</h3>
+							<p>Un troisième pack de 50 stages réservé pour la suite.</p>
 						</article>
 						<article class="rc-panel">
 							<h3>Infini</h3>
-							<p>Le tunnel continue, le score monte, la démo sait y jouer longtemps.</p>
-						</article>
-						<article class="rc-panel">
-							<h3>Mes levels</h3>
-							<p>Éditeur, test immédiat, export JSON hors ligne.</p>
+							<p>Un tunnel procédural sans pack fixe ni dernier stage.</p>
 						</article>
 					</div>
 				</div>
@@ -93,7 +93,7 @@
 							<div class="rc-step"><strong>Récupération</strong><span>les stages validés rendent des vies, sans achat ni énergie</span></div>
 							<div class="rc-step"><strong>Feedback</strong><span>son et vibrations se coupent séparément et restent mémorisés</span></div>
 							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
-							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change WIDE/PORTRAIT, 5 lance le défi</span></div>
+							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change HORIZONTAL/VERTICAL, 5 lance le défi</span></div>
 						</div>
 					</div>
 					<div class="rc-frame" aria-hidden="true"></div>

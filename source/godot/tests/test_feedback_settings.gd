@@ -22,6 +22,8 @@ func _initialize() -> void:
 	_test_audio_mute_is_immediate()
 	_test_options_geometry()
 	_test_data_options_geometry()
+	_test_layout_toggle_discretion()
+	_test_episode_menu_geometry()
 	Storage.clear(TEST_PATH)
 	print("✅ FEEDBACK SETTINGS OK" if _ok else "❌ FEEDBACK SETTINGS FAIL")
 	quit(0 if _ok else 1)
@@ -90,4 +92,29 @@ func _test_data_options_geometry() -> void:
 			_check(panel.encloses(button), "bouton Données dans le panneau en %dx%d" % [int(size.x), int(size.y)])
 			_check(button.size.x >= 44.0 and button.size.y >= 34.0, "bouton Données garde une cible tactile")
 		_check(not buttons[1].intersects(buttons[2]), "COPIER et EFFACER distincts")
+	hud.free()
+
+func _test_layout_toggle_discretion() -> void:
+	var hud := Hud3D.new()
+	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
+		var hit := hud.title_layout_button_rect(size)
+		var visual := hud.layout_toggle_visual_rect(hit, true)
+		_check(hit.encloses(visual), "pictogramme orientation dans sa hitbox")
+		_check(visual.size.x <= 64.0 and visual.size.y <= 22.0, "pictogramme orientation discret")
+		_check(hit.size.x >= 44.0 and hit.size.y >= 44.0, "hitbox orientation accessible")
+	hud.free()
+
+func _test_episode_menu_geometry() -> void:
+	var hud := Hud3D.new()
+	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
+		var viewport := Rect2(Vector2.ZERO, size)
+		var cards: Array[Rect2] = []
+		for selection in ["episode1", "episode2", "episode3", "infinite"]:
+			var card := hud.title_mode_button_rect(selection, size)
+			cards.append(card)
+			_check(viewport.encloses(card), "%s visible en %dx%d" % [selection, int(size.x), int(size.y)])
+			_check(card.size.x >= 44.0 and card.size.y >= 42.0, "%s garde une cible lisible" % selection)
+		for left in range(cards.size()):
+			for right in range(left + 1, cards.size()):
+				_check(not cards[left].intersects(cards[right]), "cartes épisodes distinctes")
 	hud.free()

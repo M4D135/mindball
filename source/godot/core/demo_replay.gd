@@ -1,5 +1,5 @@
 ## DemoReplay -- lecteur de "cassette" d'inputs pour le mode démo.
-## Le jeu ne décide plus en live comme un bot: il rejoue une prise OFFICIAL enregistrée.
+## Le jeu ne décide plus en live comme un bot : il rejoue une prise Épisode 1 enregistrée.
 class_name DemoReplay
 extends RefCounted
 

@@ -6,7 +6,8 @@ extends RefCounted
 const PATH := "user://ricochey_local_telemetry.json"
 const VERSION := 1
 const MAX_EVENTS := 256
-const ALLOWED_MODES := ["official", "generated", "infinite", "personal", "daily"]
+const ALLOWED_MODES := ["episode1", "episode2", "episode3", "infinite", "personal", "daily"]
+const LEGACY_MODE_ALIASES := {"official": "episode1", "generated": "episode1"}
 const ALLOWED_OUTCOMES := ["cleared", "gameover", "quit"]
 
 var _path: String
@@ -155,6 +156,7 @@ func _normalize_event(raw_event: Variant) -> Dictionary:
 	if String(raw.get("type", "")) != "stage_result":
 		return {}
 	var mode := String(raw.get("mode", ""))
+	mode = String(LEGACY_MODE_ALIASES.get(mode, mode))
 	var outcome := String(raw.get("outcome", ""))
 	if not mode in ALLOWED_MODES or not outcome in ALLOWED_OUTCOMES:
 		return {}

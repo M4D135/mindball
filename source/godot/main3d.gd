@@ -5,7 +5,7 @@
 ## + bille métal + raquette/ennemi cadre + HUD LED. Profondeur correcte : remplissages OPAQUES
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
 ## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
-## · D = basculer WIDE/PORTRAIT · M = son · 5 = défi quotidien · C = reprendre · N = nouvelle partie au titre.
+## · D = basculer HORIZONTAL/VERTICAL · M = son · 5 = défi quotidien · C = reprendre · N = nouvelle partie au titre.
 ## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
 extends Node3D
 
@@ -18,6 +18,7 @@ const DemoBot := preload("res://core/demo_bot.gd")
 const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
+const DesktopControls := preload("res://platform/desktop_controls.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const PerformanceProfile := preload("res://platform/performance_profile.gd")
 const Progression := preload("res://core/progression.gd")
@@ -32,9 +33,9 @@ const OnboardingMetrics := preload("res://platform/onboarding_metrics.gd")
 const LocalTelemetry := preload("res://platform/local_telemetry.gd")
 const RicocheyCommerce := preload("res://platform/commerce.gd")
 const EditorLevel := preload("res://core/editor_level.gd")
+const EpisodeCatalog := preload("res://core/episode_catalog.gd")
 const LevelEditorOverlay := preload("res://level_editor.gd")
 const Editor3D := preload("res://editor3d.gd")
-const OfficialLevels := preload("res://core/official_levels.gd")
 
 const S := 0.01
 const RING_SPACING := 220.0
@@ -136,7 +137,8 @@ var _dailyPack: Dictionary = {}
 var _dailyId := ""
 var _dailyState: Dictionary = {}
 var _dailyClockProbeMs := -100000
-var _campaignMode := "generated"   # official, generated, infinite, personal ou daily
+var _campaignMode := "generated"   # identifiants internes compatibles avec les anciennes sauvegardes
+var _titleSelection := "episode1"  # menu public : episode1, episode2, episode3, infinite ou daily
 var _editorSlot := "personal"
 var _optionsOpen := false
 var _dataOptionsOpen := false
@@ -194,6 +196,7 @@ var _firstMinuteActive := false
 var _firstMinuteElapsedMs := 0
 var _firstMinuteFlags: Dictionary = {}
 var _savedCampaignMode := ""      # restauration après la démo attract
+var _savedTitleSelection := ""
 var _wasEditing := false
 var _demoReplay := DemoReplay.new()
 var _demoStepped := false
@@ -659,8 +662,8 @@ func _ready() -> void:
 	_build_ball()
 	_build_hud()
 	_build_editor()
-	_generatedPack = OfficialLevels.pack()
-	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Official", 50)
+	_generatedPack = EpisodeCatalog.pack("episode1")
+	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Episode Draft", 50)
 	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
 	_dailyId = DailyChallenge.current_id()
 	_dailyPack = DailyChallenge.build_pack(_generatedPack, _dailyId)
@@ -1295,9 +1298,12 @@ func _request_hud_refresh() -> void:
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
 	_hud.campaign_mode = _campaignMode
+	_hud.title_selection = _titleSelection
 	_hud.official_count = _authored_level_count(_officialPack)
 	_hud.generated_count = _pack_level_count(_generatedPack)
 	_hud.personal_count = _authored_level_count(_personalPack)
+	_hud.episode_two_available = EpisodeCatalog.is_available("episode2")
+	_hud.episode_three_available = EpisodeCatalog.is_available("episode3")
 	_hud.options_open = _optionsOpen
 	_hud.data_options_open = _dataOptionsOpen
 	_hud.local_telemetry_enabled = _localTelemetry.is_enabled()
@@ -1402,7 +1408,7 @@ func _refresh_daily_if_needed(force := false) -> bool:
 func _sync_progression_hud() -> void:
 	if _hud == null:
 		return
-	var resume := _checkpoint_can_resume(_runCheckpoint)
+	var resume := _title_can_resume_checkpoint()
 	_hud.resume_available = resume
 	_hud.resume_stage = int(_runCheckpoint.get("stage", 1)) if resume else 1
 	_hud.resume_mode = String(_runCheckpoint.get("mode", "")) if resume else ""
@@ -1419,8 +1425,9 @@ func _sync_progression_hud() -> void:
 	_hud.daily_streak = int(daily_view.get("streak", 0))
 	_hud.daily_cleared = bool(daily_view.get("cleared", false))
 	_hud.daily_online_status = game_center.status_label() if game_center != null else ""
+	var title_mode := _title_runtime_mode()
 	var map_model := {"count": 0, "current": 0, "total_stages": 0, "chapters": []} \
-		if _campaignMode == "daily" else CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+		if title_mode in ["", "daily", "infinite"] else CampaignMap.build(profile, title_mode, _campaign_stage_count(title_mode))
 	var chapter_count := int(map_model.get("count", 0))
 	if chapter_count > 0:
 		_chapterSelected = clampi(_chapterSelected, 1, chapter_count)
@@ -1428,9 +1435,9 @@ func _sync_progression_hud() -> void:
 		_chapterSelected = 1
 	_hud.profile_chapter = int(map_model.get("current", 0))
 	_hud.profile_chapter_count = chapter_count
-	_hud.profile_best_score = int(daily_view.get("best_score", 0)) if _campaignMode == "daily" else Progression.best_score(profile, _campaignMode)
+	_hud.profile_best_score = int(daily_view.get("best_score", 0)) if title_mode == "daily" else (Progression.best_score(profile, title_mode) if title_mode != "" else 0)
 	_hud.chapter_map_open = _chapterMapOpen
-	_hud.chapter_map_mode = _campaignMode
+	_hud.chapter_map_mode = title_mode if title_mode != "" else "generated"
 	_hud.chapter_map_total_stages = int(map_model.get("total_stages", 0))
 	_hud.chapter_map_selected = _chapterSelected
 	_hud.chapter_map_chapters = map_model.get("chapters", [])
@@ -1462,6 +1469,11 @@ func _checkpoint_can_resume(checkpoint: Dictionary) -> bool:
 		and int(checkpoint.get("challenge_ruleset", 0)) == DailyChallenge.RULESET_VERSION)
 	return mode in RunCheckpoint.MODES and _mode_is_startable(mode) \
 		and challenge_matches and stage >= 1 and stage <= _checkpoint_stage_limit(mode)
+
+func _title_can_resume_checkpoint() -> bool:
+	if not _checkpoint_can_resume(_runCheckpoint):
+		return false
+	return String(_runCheckpoint.get("mode", "")) == _title_runtime_mode()
 
 func _checkpoint_start_z(stage: int) -> float:
 	var index := maxi(0, stage - 1)
@@ -1585,7 +1597,7 @@ func _record_local_stage_result(outcome: String) -> void:
 		return
 	var elapsed_ms := maxi(0, int(round((game.time - _stageMetricStartTime) * 1000.0)))
 	if _localTelemetry.record_stage_result({
-		"mode": _campaignMode,
+		"mode": EpisodeCatalog.data_mode(_campaignMode),
 		"stage": _stageMetricStage,
 		"difficulty": game.difficulty,
 		"outcome": outcome,
@@ -1789,7 +1801,7 @@ func _slot_path(mode: String) -> String:
 	return OFFICIAL_SAVE_PATH if mode == "official" else PERSONAL_SAVE_PATH
 
 func _slot_title(mode: String) -> String:
-	return "Ricochey Official" if mode == "official" else "Ricochey player levels"
+	return "Ricochey Episode Draft" if mode == "official" else "Ricochey player levels"
 
 func _sync_editor_slot(mode: String) -> Dictionary:
 	if mode != "official" and mode != "personal":
@@ -1825,9 +1837,45 @@ func _campaign_stage_count(mode: String) -> int:
 		count = mini(count, RicocheyCommerce.FREE_STAGE_COUNT)
 	return maxi(0, count)
 
+func _title_runtime_mode() -> String:
+	if _titleSelection == "daily":
+		return "daily"
+	return EpisodeCatalog.runtime_mode(_titleSelection)
+
+func _select_title_mode(selection: String) -> void:
+	var normalized := EpisodeCatalog.normalize_selection(selection)
+	var runtime_mode := EpisodeCatalog.runtime_mode(normalized)
+	if runtime_mode != "":
+		_progressionNotice = ""
+		_set_campaign_mode(runtime_mode)
+		return
+	# Les futurs épisodes existent dans le catalogue et le menu, mais aucun faux
+	# contenu n'est lancé avant la génération, la retouche et la validation manuelles.
+	_set_campaign_mode("generated")
+	_titleSelection = normalized
+	_paywallOpen = false
+	_chapterMapOpen = false
+	_progressionNotice = EpisodeCatalog.unavailable_message(normalized)
+	_titleSinceMs = Time.get_ticks_msec()
+	_request_hud_refresh()
+
+func _start_title_selection() -> void:
+	var runtime_mode := _title_runtime_mode()
+	if runtime_mode == "":
+		_progressionNotice = EpisodeCatalog.unavailable_message(_titleSelection)
+		_request_hud_refresh()
+		return
+	_start_campaign_mode(runtime_mode)
+
 func _set_campaign_mode(mode: String) -> void:
 	var previous_mode := _campaignMode
 	_campaignMode = mode if mode in ["official", "generated", "infinite", "personal", "daily"] else "generated"
+	if _campaignMode == "daily":
+		_titleSelection = "daily"
+	elif _campaignMode in ["generated", "infinite"]:
+		_titleSelection = EpisodeCatalog.selection_for_runtime_mode(_campaignMode)
+	elif _campaignMode in ["official", "personal"]:
+		_titleSelection = "episode1"
 	if game != null:
 		if _campaignMode == "daily":
 			game.difficulty = DailyChallenge.DIFFICULTY
@@ -1840,7 +1888,7 @@ func _set_campaign_mode(mode: String) -> void:
 	if _campaignMode == "official" or _campaignMode == "personal":
 		var pack := _sync_editor_slot(_campaignMode)
 		if commerce != null and commerce.uses_demo_pack(_campaignMode):
-			pack = commerce.demo_pack(pack, "Ricochey Official Demo")
+			pack = commerce.demo_pack(pack, "Ricochey Episode Draft Demo")
 			_usingDemoPack = true
 		game.set_editor_pack(pack)
 		game.endless = false
@@ -1853,7 +1901,7 @@ func _set_campaign_mode(mode: String) -> void:
 	else:
 		var gpack: Dictionary = _generatedPack
 		if commerce != null and commerce.uses_demo_pack(_campaignMode):
-			gpack = commerce.demo_pack(_generatedPack, "Ricochey IA Demo")
+			gpack = commerce.demo_pack(_generatedPack, "Ricochey Episode 1 Demo")
 			_usingDemoPack = true
 		game.set_editor_pack(gpack)
 		game.endless = false
@@ -1868,28 +1916,40 @@ func _set_campaign_mode(mode: String) -> void:
 	_request_hud_refresh()
 
 func _open_chapter_map() -> void:
-	if _campaignMode == "daily":
+	if _titleSelection == "daily":
 		if game_center != null:
 			game_center.show_daily_leaderboard()
+		_request_hud_refresh()
+		return
+	var runtime_mode := _title_runtime_mode()
+	if runtime_mode == "":
+		_progressionNotice = EpisodeCatalog.unavailable_message(_titleSelection)
+		_request_hud_refresh()
+		return
+	if runtime_mode == "infinite":
+		_progressionNotice = "INFINI · PAS DE CARTE"
 		_request_hud_refresh()
 		return
 	_optionsOpen = false
 	_tutorialOpen = false
 	_paywallOpen = false
-	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	var map_model := CampaignMap.build(profile, runtime_mode, _campaign_stage_count(runtime_mode))
 	_chapterSelected = maxi(1, int(map_model.get("current", 1)))
 	_chapterMapOpen = true
 	_titleSinceMs = Time.get_ticks_msec()
 	_request_hud_refresh()
 
 func _play_selected_chapter() -> bool:
-	var map_model := CampaignMap.build(profile, _campaignMode, _campaign_stage_count(_campaignMode))
+	var runtime_mode := _title_runtime_mode()
+	if runtime_mode == "" or runtime_mode in ["daily", "infinite"]:
+		return false
+	var map_model := CampaignMap.build(profile, runtime_mode, _campaign_stage_count(runtime_mode))
 	var chapters: Array = map_model.get("chapters", [])
 	for raw in chapters:
 		if raw is Dictionary:
 			var selected_data := raw as Dictionary
 			if int(selected_data.get("chapter", 0)) == _chapterSelected and bool(selected_data.get("unlocked", false)):
-				_start_campaign_mode_at(_campaignMode, int(selected_data.get("recommended_stage", 1)))
+				_start_campaign_mode_at(runtime_mode, int(selected_data.get("recommended_stage", 1)))
 				return true
 	return false
 
@@ -4164,35 +4224,36 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 			return true
 		if _hud_button_rect("daily", sz).has_point(pos):
 			_refresh_daily_if_needed(true)
+			_progressionNotice = ""
 			_set_campaign_mode("daily")
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("play", sz).has_point(pos):
-			if not _resume_checkpoint_run():
-				_start_campaign_mode(_campaignMode)
+			if not (_title_can_resume_checkpoint() and _resume_checkpoint_run()):
+				_start_title_selection()
 			get_viewport().set_input_as_handled()
 			return true
-		if _checkpoint_can_resume(_runCheckpoint) and _hud_button_rect("new", sz).has_point(pos):
-			_start_campaign_mode(_campaignMode)
+		if _title_can_resume_checkpoint() and _hud_button_rect("new", sz).has_point(pos):
+			_start_title_selection()
 			get_viewport().set_input_as_handled()
 			return true
-		if _hud_button_rect("official", sz).has_point(pos):
-			_set_campaign_mode("official")
+		if _hud_button_rect("episode1", sz).has_point(pos):
+			_select_title_mode("episode1")
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
-		if _hud_button_rect("generated", sz).has_point(pos):
-			_set_campaign_mode("generated")
+		if _hud_button_rect("episode2", sz).has_point(pos):
+			_select_title_mode("episode2")
+			_request_hud_refresh()
+			get_viewport().set_input_as_handled()
+			return true
+		if _hud_button_rect("episode3", sz).has_point(pos):
+			_select_title_mode("episode3")
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
 		if _hud_button_rect("infinite", sz).has_point(pos):
-			_set_campaign_mode("infinite")
-			_request_hud_refresh()
-			get_viewport().set_input_as_handled()
-			return true
-		if _hud_button_rect("personal", sz).has_point(pos):
-			_set_campaign_mode("personal")
+			_select_title_mode("infinite")
 			_request_hud_refresh()
 			get_viewport().set_input_as_handled()
 			return true
@@ -4237,7 +4298,7 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 					return _hud.title_layout_button_rect(sz)
 				if String(game.status) in ["ready", "playing", "paused"]:
 					return _hud.game_layout_button_rect(sz)
-			"official", "generated", "infinite", "personal":
+			"episode1", "episode2", "episode3", "infinite":
 				return _title_touch_hit_rect(which, _hud.title_mode_button_rect(which, sz), sz)
 			"daily":
 				return _title_touch_hit_rect(which, _hud.title_daily_button_rect(sz), sz)
@@ -4318,7 +4379,7 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 	if safe.size.y <= 0 or safe_bottom <= 0.0:
 		safe_bottom = sz.y
 	var safe_top := maxf(14.0, float(safe.position.y) + 12.0)
-	if which in ["official", "generated", "infinite", "personal"]:
+	if which in ["episode1", "episode2", "episode3", "infinite"]:
 		if sz.x >= 720.0 and sz.y >= 430.0:
 			var gap := clampf(sz.x * 0.018, 16.0, 24.0)
 			var h := clampf(sz.y * 0.088, 64.0, 78.0)
@@ -4327,13 +4388,13 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 			var total_w := w * 2.0 + gap
 			var x0 := (sz.x - total_w) * 0.5
 			var y0 := safe_bottom - (h * 2.0 + gap + 30.0)
-			var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
+			var idx: int = int({"episode1": 0, "episode2": 1, "episode3": 2, "infinite": 3}[which])
 			return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
 		var gap3 := 8.0
 		var h3 := 46.0
 		var w3 := minf(380.0, sz.x - 44.0)
 		var x3 := maxf(16.0, (sz.x - w3) * 0.5)
-		var idx3: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}[which])
+		var idx3: int = int({"episode1": 0, "episode2": 1, "episode3": 2, "infinite": 3}[which])
 		return Rect2(Vector2(x3, safe_bottom - 270.0 + float(idx3) * (h3 + gap3)), Vector2(w3, h3))
 	if which in ["easy", "normal", "hard"]:
 		var gap2 := 8.0
@@ -4381,6 +4442,7 @@ func _title_touch_hit_rect(which: String, r: Rect2, sz: Vector2) -> Rect2:
 func _begin_demo_session(attract_mode := false, start_z := 0.0) -> void:
 	if _savedCampaignMode == "":
 		_savedCampaignMode = _campaignMode
+		_savedTitleSelection = _titleSelection
 		_savedInfiniteLives = game.infiniteLives
 	demo = true
 	_attract = attract_mode
@@ -4393,11 +4455,16 @@ func _return_demo_to_title() -> void:
 	demo = false
 	_attract = false
 	var restore_mode := _savedCampaignMode
+	var restore_selection := _savedTitleSelection
 	var restore_lives := _savedInfiniteLives
 	_savedCampaignMode = ""
+	_savedTitleSelection = ""
 	game.infiniteLives = restore_lives
 	if restore_mode != "":
 		_set_campaign_mode(restore_mode)
+	if restore_selection in ["episode2", "episode3"]:
+		_titleSelection = restore_selection
+		_request_hud_refresh()
 	game.status = "title"
 	game.events.clear()
 	inp.launch = false
@@ -4458,11 +4525,11 @@ func _merge_hybrid_keyboard_input() -> void:
 	var ky := (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0) - (1.0 if Input.is_key_pressed(KEY_UP) else 0.0)
 	inp.paddleX = clampf(inp.paddleX + kx * 0.04, -1.0, 1.0)
 	inp.paddleY = clampf(inp.paddleY + ky * 0.04, -1.0, 1.0)
-	if Input.is_key_pressed(KEY_S):
+	if Input.is_key_pressed(DesktopControls.BOOST_KEY):
 		inp.advance = true
 		inp.advanceFast = true
 		inp.throttle = C.FAST_FACTOR
-	elif Input.is_key_pressed(KEY_Q):
+	elif Input.is_key_pressed(DesktopControls.ADVANCE_KEY):
 		inp.advance = true
 		inp.throttle = maxf(inp.throttle, 1.0)
 	if _just(KEY_SPACE):
@@ -4555,7 +4622,7 @@ func _gather_input(dt: float) -> void:
 	if _attract and demo:
 		# clic souris Mac : _pendingTap couvre le clic ÉCLAIR (press+release dans la même frame,
 		# _lmbDown déjà retombé quand on arrive ici) ; _lmbDown couvre le clic maintenu.
-		if _touches.size() > 0 or _just(KEY_SPACE) or _just(KEY_Q) or _just(KEY_S) or _just(KEY_D) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
+		if _touches.size() > 0 or _just(KEY_SPACE) or _just(DesktopControls.ADVANCE_KEY) or _just(DesktopControls.BOOST_KEY) or _just(DesktopControls.LAYOUT_KEY) or _lmbDown or _pendingTap or _trackpadAdvanceT > 0.0 or _trackpadBoostT > 0.0:
 			_return_demo_to_title()
 			_touches.clear()
 			_lmbDown = false
@@ -4595,7 +4662,7 @@ func _gather_input(dt: float) -> void:
 				_chapterSelected = clampi(_chapterSelected + (-1 if previous_chapter else 1), 1, chapter_count)
 				_request_hud_refresh()
 		return
-	if _just(KEY_D) and _layout_switch_visible():
+	if _just(DesktopControls.LAYOUT_KEY) and _layout_switch_visible():
 		_toggle_layout_mode()
 		_titleSinceMs = Time.get_ticks_msec()
 		inp.advance = false
@@ -4608,10 +4675,10 @@ func _gather_input(dt: float) -> void:
 		return
 	# Écran titre inactif : au bout de 10 s RÉELLES sans toucher, on passe en DÉMO automatiquement (attract).
 	if game.status == "title":
-		if _just(KEY_C) and _resume_checkpoint_run():
+		if _just(KEY_C) and _title_can_resume_checkpoint() and _resume_checkpoint_run():
 			return
-		if _just(KEY_N) and _checkpoint_can_resume(_runCheckpoint):
-			_start_campaign_mode(_campaignMode)
+		if _just(KEY_N) and _title_can_resume_checkpoint():
+			_start_title_selection()
 			return
 		if _just(KEY_T):
 			_tutorialOpen = true
@@ -4621,16 +4688,18 @@ func _gather_input(dt: float) -> void:
 			_request_hud_refresh()
 			return
 		if _just(KEY_1):
-			_start_campaign_mode("official")
+			_select_title_mode("episode1")
+			_start_title_selection()
 			return
 		if _just(KEY_2):
-			_start_campaign_mode("generated")
+			_select_title_mode("episode2")
 			return
 		if _just(KEY_3):
-			_start_campaign_mode("infinite")
+			_select_title_mode("episode3")
 			return
 		if _just(KEY_4):
-			_start_campaign_mode("personal")
+			_select_title_mode("infinite")
+			_start_title_selection()
 			return
 		if _just(KEY_5):
 			_start_campaign_mode("daily")
@@ -4694,10 +4763,12 @@ func _gather_input(dt: float) -> void:
 	var trackpad_go := _trackpadAdvanceT > 0.0
 	var trackpad_fast := _trackpadBoostT > 0.0
 	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var key_advance := Input.is_key_pressed(KEY_Q)
-	var key_boost := Input.is_key_pressed(KEY_S)
-	var fast := right_down or key_boost or trackpad_fast
-	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or key_advance or key_boost or trackpad_go
+	var keyboard_drive := DesktopControls.drive(
+		Input.is_key_pressed(DesktopControls.ADVANCE_KEY),
+		Input.is_key_pressed(DesktopControls.BOOST_KEY)
+	)
+	var fast := right_down or bool(keyboard_drive.get("fast", false)) or trackpad_fast
+	var go := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or right_down or bool(keyboard_drive.get("advance", false)) or trackpad_go
 	inp.throttle = (C.FAST_FACTOR if fast else 1.0) if go else 0.0
 	inp.advance = go
 	inp.advanceFast = fast and go

@@ -1,7 +1,7 @@
 ## RicocheyDailyChallenge — défi UTC déterministe et suivi local sain.
 ##
 ## Tous les joueurs reçoivent les mêmes cinq niveaux pour une date donnée. Les
-## niveaux sont tirés dans cinq tranches croissantes du pack IA : le défi reste
+## niveaux sont tirés dans cinq tranches croissantes de l'Épisode 1 : le défi reste
 ## varié sans produire une courbe de difficulté incohérente. La série récompense
 ## une participation quotidienne, pas une victoire obligatoire.
 class_name RicocheyDailyChallenge

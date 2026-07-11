@@ -8,9 +8,12 @@ var game = null   # injecté par main3d.gd
 var demo := false
 var editor_active := false
 var campaign_mode := "official"
+var title_selection := "episode1"
 var official_count := 50
 var generated_count := 50
 var personal_count := 0
+var episode_two_available := false
+var episode_three_available := false
 var daily_id := ""
 var daily_best_score := 0
 var daily_best_stage := 0
@@ -78,7 +81,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 139-local-data"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 140-episodes"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -311,7 +314,7 @@ func _phone_landscape(sz: Vector2) -> bool:
 	if _native_mobile():
 		return sz.x > sz.y * 1.15 and minf(sz.x, sz.y) < 1550.0
 	# Même composition compacte dans une fenêtre desktop très basse : le joueur peut forcer
-	# WIDE/PORTRAIT sur PC/Mac et redimensionner la maquette sans faire sortir les options de l'écran.
+	# Horizontal/vertical sur PC/Mac sans faire sortir les options de l'écran.
 	return sz.x > sz.y and sz.y < 620.0 and sz.x < 1400.0
 
 func _title_compact(sz: Vector2) -> bool:
@@ -389,7 +392,7 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 		var x00 := (sz.x - total_w0) * 0.5
 		var play0 := title_play_button_rect(sz)
 		var y00 := maxf(_safe_top(sz) + 118.0, play0.position.y - (h0 * 2.0 + gap0 + 10.0))
-		var idx0: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+		var idx0: int = int({"episode1": 0, "episode2": 1, "episode3": 2, "infinite": 3}.get(which, 0))
 		return Rect2(Vector2(x00 + float(idx0 % 2) * (w0 + gap0), y00 + float(idx0 / 2) * (h0 + gap0)), Vector2(w0, h0))
 	if _title_grid(sz):
 		var gap := clampf(sz.x * 0.016, 14.0, 22.0)
@@ -401,13 +404,13 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 		var play := title_play_button_rect(sz)
 		var y0 := play.position.y - (h * 2.0 + gap + clampf(sz.y * 0.024, 14.0, 22.0))
 		y0 = maxf(sz.y * 0.335, y0)
-		var idx: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+		var idx: int = int({"episode1": 0, "episode2": 1, "episode3": 2, "infinite": 3}.get(which, 0))
 		return Rect2(Vector2(x0 + float(idx % 2) * (w + gap), y0 + float(idx / 2) * (h + gap)), Vector2(w, h))
 	var gap2 := clampf(sz.y * 0.008, 6.0, 9.0) if _title_compact(sz) else 9.0
 	var h2 := (clampf(sz.y * 0.052, 42.0, 48.0) if _title_compact(sz) else 52.0) * _ios_title_scale(sz)
 	var w2 := minf(380.0, sz.x - 44.0)
 	var x := maxf(16.0, (sz.x - w2) * 0.5)
-	var idx2: int = int({"official": 0, "generated": 1, "infinite": 2, "personal": 3}.get(which, 0))
+	var idx2: int = int({"episode1": 0, "episode2": 1, "episode3": 2, "infinite": 3}.get(which, 0))
 	if _title_compact(sz):
 		w2 = _compact_title_cap(sz, 430.0, 1120.0, 44.0)
 		x = maxf(14.0, (sz.x - w2) * 0.5)
@@ -421,7 +424,7 @@ func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	return Rect2(Vector2(x, title_play_button_rect(sz).position.y - 258.0 + float(idx2) * (h2 + gap2)), Vector2(w2, h2))
 
 func title_daily_button_rect(sz: Vector2) -> Rect2:
-	var first_mode := title_mode_button_rect("official", sz)
+	var first_mode := title_mode_button_rect("episode1", sz)
 	var h := clampf(first_mode.size.y * 0.52, 38.0, 48.0)
 	var w := minf(520.0, sz.x - 44.0)
 	if _title_compact(sz):
@@ -727,25 +730,27 @@ func _draw_action_button(r: Rect2, text: String, accent: Color) -> void:
 	var h := int(clampf(minf(max_h, fit_h), 13.0, max_h))
 	draw_string(_fontB, Vector2(r.position.x, r.position.y + r.size.y * 0.64), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, h, Color(0.94, 0.98, 1.0))
 
-## Sélecteur WIDE/PORTRAIT volontairement discret : la grande zone `hit` reste confortable,
-## mais le visuel n'est qu'une petite capsule fine avec D + silhouette de la vue cible.
-func _draw_layout_toggle(hit: Rect2, target_mode: String, accent: Color, on_title := false) -> void:
-	var visual_w := 92.0 if on_title else 76.0
-	var visual_h := 30.0 if on_title else 26.0
+## Grande hitbox conservée, mais pictogramme visuel réduit au strict minimum.
+func layout_toggle_visual_rect(hit: Rect2, on_title := false) -> Rect2:
+	var visual_w := 64.0 if on_title else 54.0
+	var visual_h := 22.0 if on_title else 20.0
 	var visual_x := hit.end.x - visual_w if on_title else hit.position.x + (hit.size.x - visual_w) * 0.5
-	var r := Rect2(Vector2(visual_x, hit.position.y + (hit.size.y - visual_h) * 0.5), Vector2(visual_w, visual_h))
-	draw_rect(r, Color(0.003, 0.009, 0.024, 0.48), true)
-	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.46), false, 1.0)
-	draw_string(_fontB, Vector2(r.position.x + 8.0, r.position.y + r.size.y * 0.68), "D", HORIZONTAL_ALIGNMENT_LEFT, 18.0, int(14.0 if on_title else 13.0), Color(0.92, 0.96, 1.0, 0.76))
-	var arrow_x := r.position.x + 31.0
+	return Rect2(Vector2(visual_x, hit.position.y + (hit.size.y - visual_h) * 0.5), Vector2(visual_w, visual_h))
+
+func _draw_layout_toggle(hit: Rect2, target_mode: String, accent: Color, on_title := false) -> void:
+	var r := layout_toggle_visual_rect(hit, on_title)
+	draw_rect(r, Color(0.003, 0.009, 0.024, 0.28), true)
+	draw_rect(r, Color(accent.r, accent.g, accent.b, 0.28), false, 1.0)
+	draw_string(_fontB, Vector2(r.position.x + 6.0, r.position.y + r.size.y * 0.70), "D", HORIZONTAL_ALIGNMENT_LEFT, 14.0, 11, Color(0.92, 0.96, 1.0, 0.58))
+	var arrow_x := r.position.x + 23.0
 	var cy := r.position.y + r.size.y * 0.50
-	draw_line(Vector2(arrow_x - 3.0, cy - 3.0), Vector2(arrow_x, cy), Color(accent.r, accent.g, accent.b, 0.52), 1.0)
-	draw_line(Vector2(arrow_x, cy), Vector2(arrow_x - 3.0, cy + 3.0), Color(accent.r, accent.g, accent.b, 0.52), 1.0)
-	var icon_h := 17.0 if target_mode == "portrait" else 11.0
-	var icon_w := 11.0 if target_mode == "portrait" else 19.0
-	var icon := Rect2(Vector2(r.end.x - icon_w - 11.0, cy - icon_h * 0.5), Vector2(icon_w, icon_h))
-	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.08), true)
-	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.68), false, 1.0)
+	draw_line(Vector2(arrow_x - 2.0, cy - 2.0), Vector2(arrow_x, cy), Color(accent.r, accent.g, accent.b, 0.36), 1.0)
+	draw_line(Vector2(arrow_x, cy), Vector2(arrow_x - 2.0, cy + 2.0), Color(accent.r, accent.g, accent.b, 0.36), 1.0)
+	var icon_h := 13.0 if target_mode == "portrait" else 8.0
+	var icon_w := 9.0 if target_mode == "portrait" else 14.0
+	var icon := Rect2(Vector2(r.end.x - icon_w - 7.0, cy - icon_h * 0.5), Vector2(icon_w, icon_h))
+	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.04), true)
+	draw_rect(icon, Color(accent.r, accent.g, accent.b, 0.48), false, 1.0)
 
 func chapter_map_panel_rect(sz: Vector2) -> Rect2:
 	var compact := sz.x < 620.0
@@ -836,12 +841,12 @@ func _chapter_data(chapter: int) -> Dictionary:
 
 func _chapter_mode_label(mode: String) -> String:
 	return String({
-		"official": "OFFICIAL",
-		"generated": "IA 50",
+		"official": "EPISODE 1",
+		"generated": "EPISODE 1",
 		"infinite": "INFINI",
-		"personal": "MES LEVELS",
+		"personal": "ATELIER",
 		"daily": "DEFI",
-	}.get(mode, "IA 50"))
+	}.get(mode, "EPISODE 1"))
 
 func _medal_rank_color(rank: int) -> Color:
 	match clampi(rank, 0, 3):
@@ -986,7 +991,7 @@ func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, lock
 	var core := Color(0.98, 1.0, 1.0) if not locked else Color(0.86, 0.90, 0.98)
 	draw_string(_fontB, Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.42), title, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 72.0, title_h, core)
 	draw_string(_font, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.72), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 78.0, sub_h, Color(accent.r, accent.g, accent.b, 0.90))
-	if selected:
+	if selected and not locked:
 		draw_string(_fontB, Vector2(r.position.x + 17.0, r.position.y + r.size.y * 0.91), "PRET", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 80.0, sub_h, Color(1.0, 1.0, 1.0, 0.74))
 	if locked:
 		var lock_r := Rect2(r.position + Vector2(r.size.x - 55.0, 13.0), Vector2(28.0, 26.0))
@@ -1001,7 +1006,7 @@ func _draw_mode_button(r: Rect2, title: String, sub: String, accent: Color, lock
 func _draw_daily_button(sz: Vector2) -> void:
 	var r := title_daily_button_rect(sz)
 	var accent := Color(1.0, 0.78, 0.20)
-	var selected := campaign_mode == "daily"
+	var selected := title_selection == "daily"
 	draw_rect(r.grow(6.0), Color(accent.r, accent.g, accent.b, 0.10 if selected else 0.045), true)
 	draw_rect(r, Color(0.010, 0.012, 0.026, 0.95), true)
 	draw_rect(r, Color(accent.r, accent.g, accent.b, 1.0 if selected else 0.76), false, 3.0 if selected else 1.5)
@@ -1053,26 +1058,23 @@ func _draw_data_options(sz: Vector2) -> void:
 
 func _draw_title_mode_buttons(sz: Vector2) -> void:
 	_draw_daily_button(sz)
-	var official := title_mode_button_rect("official", sz)
-	var generated := title_mode_button_rect("generated", sz)
+	var episode_one := title_mode_button_rect("episode1", sz)
+	var episode_two := title_mode_button_rect("episode2", sz)
+	var episode_three := title_mode_button_rect("episode3", sz)
 	var infinite := title_mode_button_rect("infinite", sz)
-	var personal := title_mode_button_rect("personal", sz)
-	var official_sub := "A CREER" if official_count <= 0 else ("%d LEVELS" % official_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, official_count)))
-	var generated_sub := "%d LEVELS" % generated_count if full_game_unlocked else "%d DEMO" % mini(free_stage_count, maxi(0, generated_count))
-	var infinite_sub := "OUVERT" if full_game_unlocked else "ACHAT"
-	var personal_sub := ("A CREER" if personal_count <= 0 else "%d CREES" % personal_count) if editor_unlocked else "ATELIER PRO"
-	_draw_mode_button(official, "OFFICIAL", official_sub, Color(0.30, 0.95, 1.0), false, campaign_mode == "official")
-	_draw_mode_button(generated, "IA 50", generated_sub, Color(0.52, 1.0, 0.35), false, campaign_mode == "generated")
-	_draw_mode_button(infinite, "INFINI", infinite_sub, Color(0.92, 0.50, 1.0), not full_game_unlocked, campaign_mode == "infinite")
-	_draw_mode_button(personal, "MES LEVELS", personal_sub, Color(1.0, 0.64, 0.22), not editor_unlocked, campaign_mode == "personal")
+	var episode_one_sub := "50 STAGES" if full_game_unlocked else "%d / 50 DEMO" % mini(free_stage_count, maxi(0, generated_count))
+	var episode_two_sub := "50 STAGES" if episode_two_available else "50 STAGES · BIENTOT"
+	var episode_three_sub := "50 STAGES" if episode_three_available else "50 STAGES · BIENTOT"
+	_draw_mode_button(episode_one, "EPISODE 1", episode_one_sub, Color(0.30, 0.95, 1.0), false, title_selection == "episode1")
+	_draw_mode_button(episode_two, "EPISODE 2", episode_two_sub, Color(0.52, 1.0, 0.35), not episode_two_available, title_selection == "episode2")
+	_draw_mode_button(episode_three, "EPISODE 3", episode_three_sub, Color(1.0, 0.64, 0.22), not episode_three_available, title_selection == "episode3")
+	_draw_mode_button(infinite, "INFINI", "PROCEDURAL", Color(0.92, 0.50, 1.0), not full_game_unlocked, title_selection == "infinite")
 	var play_label := "LANCER"
-	if campaign_mode == "official" and official_count <= 0:
-		play_label = "CREER"
-	elif campaign_mode == "infinite" and not full_game_unlocked:
+	if title_selection in ["episode2", "episode3"]:
+		play_label = "BIENTOT"
+	elif title_selection == "infinite" and not full_game_unlocked:
 		play_label = "DEBLOQUER"
-	elif campaign_mode == "personal":
-		play_label = "ATELIER PRO" if not editor_unlocked else ("CREER" if personal_count <= 0 else "LANCER")
-	elif campaign_mode == "daily":
+	elif title_selection == "daily":
 		play_label = "DEFI DU JOUR"
 	if resume_available:
 		var resume_label := ("REPRISE S%d" if _title_compact(sz) or _phone_landscape(sz) else "REPRENDRE S%d") % resume_stage
@@ -1222,9 +1224,9 @@ func _draw_paywall(sz: Vector2) -> void:
 	_neon(sz, title, r.position.y + 58.0, int(clampf(sz.x * 0.060, 26.0, 46.0)), Color(0.98, 1.0, 1.0), accent)
 	var lines: Array[String] = []
 	if paywall_kind == "full_game":
-		lines = ["50 niveaux officiels + IA", "mode infini", "pubs coupees apres achat"]
+		lines = ["EPISODE 1 · 50 STAGES", "INFINI PROCEDURAL", "ACHAT UNIQUE PERMANENT"]
 	else:
-		lines = ["creation de levels", "packs perso + partage", "test jouable integre"]
+		lines = ["CREATION DE STAGES", "PACKS PERSO HORS LIGNE", "TEST JOUABLE INTEGRE"]
 	var lh := int(clampf(sz.x * 0.030, 15.0, 23.0))
 	for i in range(lines.size()):
 		_ctext(sz, lines[i], r.position.y + 112.0 + float(i) * 30.0, lh, Color(0.88, 0.93, 1.0, 0.92))
@@ -1368,7 +1370,7 @@ func _draw_tutorial_outcome(sz: Vector2) -> void:
 	_ctext(sz, message, title_y + clampf(sz.y * 0.11, 50.0, 88.0), int(clampf(sz.x * 0.034, 17.0, 28.0)), Color(accent.r, accent.g, accent.b, 0.96))
 	_ctext(sz, "TEMPS %02d S" % int(tutorial_elapsed_ms / 1000), title_y + clampf(sz.y * 0.18, 78.0, 132.0), int(clampf(sz.x * 0.027, 14.0, 22.0)), Color(0.88, 0.94, 1.0, 0.90))
 	_ctext(sz, onboarding_summary, title_y + clampf(sz.y * 0.235, 102.0, 172.0), int(clampf(sz.x * 0.019, 11.0, 16.0)), Color(0.72, 0.86, 1.0, 0.78))
-	_draw_action_button(tutorial_primary_button_rect(sz), "JOUER IA 50" if success else "REESSAYER", accent)
+	_draw_action_button(tutorial_primary_button_rect(sz), "JOUER EPISODE 1" if success else "REESSAYER", accent)
 	_draw_action_button(tutorial_secondary_button_rect(sz), "REFAIRE" if success else "QUITTER", Color(0.72, 0.82, 1.0))
 
 func _center(text: String, sz: Vector2, dy: float, h := 24) -> void:

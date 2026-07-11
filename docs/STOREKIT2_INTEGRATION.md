@@ -39,7 +39,7 @@ App Store
 
 ## Produits
 
-- `com.m4d135.ricochey.full_game` : jeu complet, mode Infini, suppression des publicités.
+- `com.m4d135.ricochey.full_game` : Épisode 1 (pack fixe de 50 stages retravaillés), futurs épisodes publiés et mode Infini procédural.
 - `com.m4d135.ricochey.level_editor` : Atelier, packs personnels et partage.
 
 Ce sont deux achats non consommables indépendants. Acheter le jeu complet ne débloque pas automatiquement l’Atelier.

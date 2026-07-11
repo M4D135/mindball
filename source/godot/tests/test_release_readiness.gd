@@ -30,6 +30,10 @@ func _initialize() -> void:
 	var build_script := _read("res://build-native.sh")
 	var editor_source := _read("res://level_editor.gd")
 	var telemetry_source := _read("res://platform/local_telemetry.gd")
+	var episode_source := _read("res://core/episode_catalog.gd")
+	var desktop_source := _read("res://platform/desktop_controls.gd")
+	var main_source := _read("res://main3d.gd")
+	var hud_source := _read("res://hud3d.gd")
 
 	_check(privacy != "" and support != "" and dossier != "", "pages et dossier App Store presents")
 	_check(privacy.contains("AUCUN TRACKING") and privacy.contains("NO TRACKING"), "politique bilingue sans tracking")
@@ -41,6 +45,10 @@ func _initialize() -> void:
 	_check(privacy.contains("Game Center") and privacy.contains("StoreKit"), "services Apple expliques")
 	_check(support.contains("support@ricochey.estrasse.fr"), "contact support public present")
 	_check(site.contains("privacy.html") and site.contains("support.html"), "liens legaux accessibles depuis le site")
+	_check(site.contains("Épisode 1") and site.contains("Épisode 2") and site.contains("Épisode 3") and site.contains("procédural"), "site aligne sur trois épisodes fixes et Infini procédural")
+	_check(hud_source.contains('"EPISODE 1"') and hud_source.contains('"EPISODE 2"') and hud_source.contains('"EPISODE 3"') and hud_source.contains('"PROCEDURAL"'), "menu public épisodes complet")
+	for obsolete in ["Official", "OFFICIAL", "IA 50", "AI 50", "MES LEVELS"]:
+		_check(not site.contains(obsolete) and not metadata_text.contains(obsolete), "ancien nom public retiré : %s" % obsolete)
 	_check(manifest.contains("<false/>") and manifest.contains("NSPrivacyTracking"), "tracking false dans le manifeste")
 	_check(not manifest.contains("NSPrivacyCollectedDataTypes"), "aucune collecte declaree dans ce build")
 	for token in ["DDA9.1", "C617.1", "35F9.1", "E174.1", "85F4.1"]:
@@ -51,6 +59,10 @@ func _initialize() -> void:
 	_check(editor_source.contains("_copy_clip") and editor_source.contains("_paste_clip") and editor_source.contains("Aucun serveur"), "partage hors-ligne conserve")
 	_check(telemetry_source.contains("MAX_EVENTS := 256") and telemetry_source.contains("enabled\": false"), "contrat telemetry borne et opt-in")
 	_check(telemetry_source.contains("record_stage_result") and telemetry_source.contains("export_json") and telemetry_source.contains("func clear"), "API locale exportable et effacable")
+	_check(episode_source.contains("PACK_SIZE := 50") and episode_source.contains("generated_then_hand_tuned"), "packs épisodes 50 générés puis retouchés")
+	_check(episode_source.contains('"episode2"') and episode_source.contains('"available": false') and episode_source.contains('"runtime_mode": ""'), "épisodes futurs non lançables")
+	_check(desktop_source.contains("ADVANCE_KEY := KEY_Q") and desktop_source.contains("BOOST_KEY := KEY_S") and desktop_source.contains("LAYOUT_KEY := KEY_D"), "contrat desktop Q/S/D exact")
+	_check(main_source.contains("DesktopControls.LAYOUT_KEY") and not main_source.contains("_just(KEY_D)"), "D réservé au changement de vue")
 	_check(dossier.contains("https://ricochey.estrasse.fr/privacy.html") and dossier.contains("https://ricochey.estrasse.fr/support.html"), "URLs App Store exactes")
 	_check(dossier.contains("NOM LEGAL A CONFIRMER") and dossier.contains("BOITE SUPPORT A ACTIVER"), "blocages juridiques non masques")
 	_check(not metadata.is_empty(), "metadata JSON valide")
@@ -74,6 +86,7 @@ func _initialize() -> void:
 				_check(String(localized_product.get("description", "")).length() <= 45, "%s description IAP <= 45" % locale)
 	var review_notes := String(metadata.get("review_notes", ""))
 	_check(review_notes.contains("no ads, third-party or remote analytics") and review_notes.contains("disabled by default"), "notes de revue cohérentes avec les mesures locales")
+	_check(review_notes.contains("EPISODE 2") and review_notes.contains("BIENTOT"), "reviewer prévenu des packs futurs")
 
 	if _ok:
 		print("✅ APP STORE READINESS: privacy + support + metadata + TestFlight")

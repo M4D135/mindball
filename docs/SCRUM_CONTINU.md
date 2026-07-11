@@ -391,6 +391,32 @@ Objectif : obtenir des signaux d’équilibrage utiles sans identifiant ni colle
 - Aucun déploiement externe, compte, boîte support ou réglage App Store Connect n’a été modifié.
 - Prochaine boucle locale : automatiser les captures App Store et organiser les playtests signés iPhone/iPad ; l’identité vendeur, le support et App Store Connect restent des dépendances externes.
 
+## Sprint 16 — Épisodes fixes et commandes desktop sans ambiguïté
+
+Objectif : remplacer les catégories techniques visibles par une offre compréhensible, préserver les sauvegardes existantes et rendre le changement de format évident sans alourdir l’écran.
+
+- [x] Menu principal réduit à `ÉPISODE 1`, `ÉPISODE 2`, `ÉPISODE 3` et `INFINI` ; aucun libellé public IA ou Officiel.
+- [x] Contrat éditorial commun : chaque épisode contient 50 stages fixes, générés comme base puis retravaillés et validés manuellement.
+- [x] Épisode 1 relié au pack existant de 50 stages et renommé publiquement sans casser les médailles, checkpoints ou sauvegardes historiques.
+- [x] Épisodes 2 et 3 visibles comme `BIENTÔT`, non lançables et sans achat proposé tant que leurs contenus manuels n’existent pas.
+- [x] Aucun faux doublon de l’Épisode 1 utilisé pour remplir les futurs packs.
+- [x] Infini conservé comme génération procédurale à l’exécution, hors carte de campagne fixe.
+- [x] Anciennes clés `official`, `generated` et `personal` migrées vers l’Épisode 1 pour les données locales compatibles.
+- [x] Contrat desktop exclusif : `Q` avance, `S` booste et `D` bascule horizontal/vertical ; `D` ne peut plus activer le boost.
+- [x] Indicateur d’orientation réduit à 64×22 px au titre et 54×20 px en jeu, avec contraste atténué mais grande zone cliquable conservée.
+- [x] Site, paywall, métadonnées App Store, notes de revue et documentation alignés sur les épisodes et l’achat unique.
+- [x] Build Web 140 contrôlé en 1280×720, 390×844 et 844×390, sans chevauchement ni avertissement navigateur.
+- [x] Compilation iOS Release arm64 non signée avec le même catalogue d’épisodes.
+- [x] Suite portée à 38/38 tests headless, dont contrats du catalogue et des commandes desktop.
+
+### Revue du 11 juillet 2026
+
+- Le vocabulaire joueur décrit désormais le produit vendu, tandis que les anciens identifiants restent confinés à la compatibilité interne.
+- Le petit pictogramme `D` ne rivalise plus avec le HUD ; son hitbox reste confortable à la souris et le clic bascule immédiatement le monde horizontal/vertical.
+- Les futurs épisodes sont annoncés sans simuler de contenu ni déclencher de paywall prématuré.
+- Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
+- Prochaine boucle locale : automatiser les captures App Store puis préparer les playtests signés iPhone/iPad.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

@@ -4,11 +4,12 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web 139 jouable en wide et portrait, avec contrôles souris, clavier et tactiles.
+- Build Web 140 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
+- Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
 - Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
-- 37 tests headless couvrant gameplay, goldens, mobile, persistance, accessibilité, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
+- 38 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, accessibilité, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
@@ -31,7 +32,7 @@ La scène de démarrage est `main3d.tscn`.
 - Souris : déplacer la raquette.
 - `Q` ou clic : avancer/lancer.
 - `S` ou clic droit : boost.
-- `D` : basculer WIDE/PORTRAIT sur ordinateur.
+- `D` : basculer horizontal/vertical sur ordinateur.
 - `M` : son oui/non.
 - `5` : lancer le défi quotidien UTC.
 - `Espace` : lancer, `P` : pause, `R` : rejouer.

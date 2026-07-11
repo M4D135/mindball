@@ -8,26 +8,20 @@ Native status: the official StoreKit 2 plugin is compiled against Godot 4.7, ena
 
 Use Apple in-app purchases for all digital unlocks.
 
-- `com.m4d135.ricochey.full_game`: non-consumable. Unlocks the 50 official levels, the 50 IA levels, infinite mode, and removes ads.
+- `com.m4d135.ricochey.full_game`: non-consumable. Unlocks Episode 1 (a fixed pack of 50 generated, then hand-tuned stages), procedural Endless mode, and future published episode packs.
 - `com.m4d135.ricochey.level_editor`: non-consumable. Unlocks the level editor, personal packs, testing, export/import/share flows.
 
 Free build behavior:
 
-- Official and IA campaigns run as a 5-level demo.
+- Episode 1 runs as a 5-stage demo out of its fixed 50-stage pack.
+- Episode 2 and Episode 3 are visible as `BIENTOT` placeholders but cannot launch or trigger a purchase until their hand-tuned packs are ready.
 - Infinite mode opens the full-game paywall.
 - Personal levels/editor opens the editor paywall.
 - Restore purchases is available from Options and from each paywall.
 
 ## Ads policy
 
-Ads are allowed only for players without the full-game purchase.
-
-- Interstitials: only after game over or menu transitions, never mid-run.
-- Rewarded ads can be added later for an optional continue, but no forced rewarded ad should gate normal progress.
-- No ads in the editor flow.
-- Full-game purchase disables ads.
-
-The current Godot build contains the facade only. It does not show ads until a native AdMob plugin is installed and configured.
+No advertising SDK ships in the current build. Ricochey launches as a free demo with permanent premium unlocks, without interstitial, rewarded-ad continue, energy timer, or paid lives. Any future ad experiment would require a separate product and privacy review before implementation.
 
 ## iOS App Store checklist
 
@@ -52,7 +46,6 @@ The current Godot build contains the facade only. It does not show ads until a n
 ## Native commerce work still required
 
 - Create/configure both App Store Connect products and validate purchase, pending approval, cancellation, restore and refund on physical iOS devices.
-- Install/configure AdMob or a native ad bridge exposing `show_interstitial`.
 - Keep the Web simulator restricted to localhost; never grant production purchases from local buttons without a verified StoreKit transaction.
 
 ## References

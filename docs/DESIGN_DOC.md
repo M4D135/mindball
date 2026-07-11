@@ -111,9 +111,11 @@ aux coordonnées que le cœur calcule (voir §3).
 
 **Tactile SIMPLE par défaut** : un doigt dirige la raquette, l’avance est automatique, un bouton ou un double tap déclenche le boost et un bouton dédié gère la pause. Le mode CLASSIQUE 2/3 doigts reste disponible dans Options. L’orientation suit l’appareil et le sélecteur manuel est masqué sur téléphone/tablette.
 
-**Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = WIDE/PORTRAIT · `M` = son · `5` = défi quotidien · `P` = pause · `Espace` = lancer · `R` = rejouer.
+**Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = horizontal/vertical · `M` = son · `5` = défi quotidien · `P` = pause · `Espace` = lancer · `R` = rejouer. Q, S et D sont trois commandes exclusives couvertes par un contrat commun.
 
-Le bouton d’orientation desktop reste visuellement discret mais conserve une grande zone cliquable. Les navigateurs n’exposent pas le multitouch du trackpad comme un écran tactile.
+Le bouton d’orientation desktop reste un pictogramme miniature `D + silhouette`, mais conserve une grande zone cliquable. Les navigateurs n’exposent pas le multitouch du trackpad comme un écran tactile.
+
+**Structure des campagnes** : le menu principal propose uniquement `EPISODE 1`, `EPISODE 2`, `EPISODE 3` et `INFINI`. Chaque épisode publié est un pack immuable de 50 stages : génération de base, retouche manuelle, audit puis versionnement. Infini ne réutilise aucun pack fixe et génère la suite pendant la partie. Les anciens noms techniques restent uniquement dans la migration des sauvegardes.
 
 ---
 

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MobileControls := preload("res://platform/mobile_controls.gd")
+const DesktopControls := preload("res://platform/desktop_controls.gd")
 const C := preload("res://core/constants.gd")
 
 var failures := 0
@@ -35,8 +36,19 @@ func _init() -> void:
 	var classic_three: Dictionary = MobileControls.drive("classic", true, "playing", 3, 0.0, C.FAST_FACTOR)
 	check(classic_three.advance and classic_three.fast and classic_three.throttle == C.FAST_FACTOR, "classic trois doigts boost")
 
+	check(DesktopControls.ADVANCE_KEY == KEY_Q, "desktop Q avance")
+	check(DesktopControls.BOOST_KEY == KEY_S, "desktop S boost")
+	check(DesktopControls.LAYOUT_KEY == KEY_D, "desktop D change la vue")
+	check(DesktopControls.ADVANCE_KEY != DesktopControls.BOOST_KEY and DesktopControls.BOOST_KEY != DesktopControls.LAYOUT_KEY, "Q/S/D sans doublon")
+	var q_drive := DesktopControls.drive(true, false, false)
+	check(bool(q_drive.advance) and not bool(q_drive.fast) and not bool(q_drive.layout), "Q avance sans boost")
+	var s_drive := DesktopControls.drive(false, true, false)
+	check(bool(s_drive.advance) and bool(s_drive.fast) and not bool(s_drive.layout), "S avance en boost")
+	var d_drive := DesktopControls.drive(false, false, true)
+	check(not bool(d_drive.advance) and not bool(d_drive.fast) and bool(d_drive.layout), "D ne booste jamais")
+
 	if failures == 0:
-		print("✅ mobile controls: simple/classic + boost + desktop isolation")
+		print("✅ controls: mobile simple/classic + desktop Q/S/D")
 		quit(0)
 	else:
 		print("❌ mobile controls: %d échec(s)" % failures)

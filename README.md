@@ -1,64 +1,19 @@
-# games-lab / Ricochey
+# games-lab — archive RICOCHEY (dépôt gelé)
 
-Jeux: prototypes, Godot, web games, exports sources.
+⚠️ **Ce dépôt est un instantané historique, figé au 2026-07-06. Le développement de RICOCHEY continue dans [M4D135/ricochey-pack](https://github.com/M4D135/ricochey-pack) — c'est là qu'il faut aller pour le jeu à jour.**
 
-# 📦 RICOCHEY — PACK COMPLET (à transférer sur le Mac)
+## Ce que contient ce dépôt
 
-Tout pour reprendre Ricochey et en faire la version **iOS moteur 3D**.
+Il s'agit du « pack » RICOCHEY tel qu'il existait début juillet 2026, au moment de la migration du projet vers son dépôt dédié :
 
-## Contenu
-```
-RICOCHEY_PACK/
-├── README.md                          ← tu es ici
-├── docs/
-│   ├── DESIGN_DOC.md                  ← ⭐ LA grosse doc de design (lis ça en 1er)
-│   ├── LIGHT_CORRIDOR_REFERENCE.md    ← recherche sur l'original (cible de fidélité)
-│   ├── IOS_3D_BUILD_GUIDE.md          ← comment lancer le build iOS 3D
-│   ├── CONVERSATION_LOG.md            ← ⭐ TOUTE la conversation (92 retours David verbatim + décisions)
-│   └── MASTER_RICOCHEY.md             ← historique/journal complet du projet
-├── source/godot/                      ← le PROJET (maquette web 2D = implémentation de référence)
-│   ├── core/                          ← ⭐ CŒUR réutilisable (logique pure, déterministe, testé)
-│   ├── main.gd + render/              ← rendu 2D de réf (à refaire en 3D)
-│   └── tests/                         ← garde-fous + golden (bit-exact)
-├── reference_captures_original/       ← 13 captures de l'ORIGINAL (Amiga 1990)
-└── maquette_captures/                 ← le look actuel de la maquette 2D
-```
+- `source/godot/` — le jeu RICOCHEY (Godot 4.7) : cœur de simulation déterministe (`core/`), rendu 3D natif (`main3d.gd`), campagne de niveaux, bot de démo, tests (`run-tests.sh`, golden bit-exact).
+- `levels/` — les niveaux de la campagne au format JSON.
+- `server/` + `fetch-levels.sh` / `push-levels.sh` — petit serveur et scripts de synchronisation des niveaux.
+- `docs/` — design doc, guide de build iOS, journal du projet et notes de conception de l'époque.
+- `maquette_captures/`, `reference_captures_original/` — captures de référence visuelles.
 
-## Par où commencer (sur le Mac)
-1. Lis **`docs/DESIGN_DOC.md`** (spec complète) + **`docs/LIGHT_CORRIDOR_REFERENCE.md`** (la cible).
-2. Regarde **`reference_captures_original/`** (à reproduire) vs **`maquette_captures/`** (où on en est).
-3. Le **CŒUR** (`source/godot/core/`) est réutilisable tel quel (logique pure, déterministe) — porte-le ou garde Godot et change juste le renderer.
-4. Choisis ton moteur 3D (Godot Forward Mobile/Metal recommandé = réutilise 100% du cœur ; sinon Unity/Unreal = porter le cœur).
-5. Refais le **rendu en 3D** d'après §3 + §5 + §13 du DESIGN_DOC.
-6. Code les **2 features backlog** (murs multi-cartes + paddle ennemi) — §6 du DESIGN_DOC.
+## Pourquoi il est gelé
 
-## La maquette en ligne (référence vivante)
-La version web 2D tourne sur **ricochey.estrasse.fr** — joue-la pour le feel (contrôles, vitesse, look) avant de porter.
+Le contenu a été repris tel quel dans `ricochey-pack`, qui a continué à évoluer depuis (équilibrage de la campagne 50 niveaux, éditeur live 3D, effets de rendu, exports iOS, etc.). Ce dépôt-ci n'a plus reçu de commit depuis le 2026-07-06 et n'en recevra plus.
 
-## Règle d'or
-**Garde le cœur déterministe** (RNG bit-exact). Même seed → même couloir. Ça te permet de tester que ton rendu 3D affiche EXACTEMENT le même niveau que la maquette 2D.
-
----
-
-## État du projet (juin 2026)
-
-Le projet est **bien plus avancé** que ce que la structure ci-dessus suggère. La « maquette web 2D à porter » est devenue une **implémentation de référence**, et la **cible iOS 3D est en cours** :
-
-- **Cœur déterministe refactorisé** (`core/`) : dimensions découlées du rendu via `WorldConfig`, `step` tick-pur (temps calculé, pas accumulé), `hash_seed` bit-exact UTF-16, aim assist isolé au joueur humain. Reproductible (validé par `tests/test_robustness.gd`).
-- **Rendu 3D natif** (`main3d.gd`, ~1650 lignes) : couloir néon, bille chrome (reflection probe), bloom/SSR/god-rays, vignette, FOV punch, écrans stylisés. Renderer **Mobile (Metal)** pour iOS.
-- **Build iOS** (`build-ios/`) : `.pck` + `Ricochey.xcodeproj` régénérés depuis le code à jour. Bundle `com.m4d135.ricochey`, cible iPhone. Voir `docs/IOS_3D_BUILD_GUIDE.md` + le bloc signature ci-dessous.
-- **Tests** (`source/godot/run-tests.sh`) : 12 tests verts, dont le golden TS bit-exact et le golden étendu. Détails : `source/godot/tests/README.md`.
-
-### Lancer les tests
-```bash
-cd source/godot && ./run-tests.sh          # 12 tests verts
-./run-tests.sh --regen                      # recaler le golden étendu après un chgt de génération
-```
-
-### Signature iOS (l'étape qui demande une action manuelle)
-Le headless export ne peut PAS ajouter le compte Apple (auth interactive). Procédure :
-1. `open source/godot/build-ios/Ricochey.xcodeproj`
-2. Target **Ricochey → Signing & Capabilities → ✅ Automatically manage signing → Team = ciantemar@me.com (6HJRVKZU33)**
-3. Destination = iPhone branché → ▶ Run. 1re fois : iPhone → Réglages → Général → VPN & gestion → confiance développeur.
-
-> ⚠️ La slice simulateur de `libgodot` est x86_64-only (template Godot) → sur Mac Apple Silicon, tester sur **device** (slice arm64 ✓), pas sur simulateur.
+**Pour jouer, builder ou contribuer : utilisez `ricochey-pack`.** Ce dépôt n'est conservé que comme archive.

@@ -4,13 +4,13 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web 141 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web public 142 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
 - Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
 - Contrat de confort appliqué aux 395 ouvertures de l’Épisode 1 : triangles agrandis, passages décollés du sol/plafond et sliders atteignables sur toute leur course.
-- Mode admin local protégé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression.
+- Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
 - 40 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
@@ -28,6 +28,16 @@ cd source/godot
 ```
 
 La scène de démarrage est `main3d.tscn`.
+
+La variante Web locale avec les outils de test se construit séparément et ne doit jamais remplacer `build-web/` :
+
+```bash
+cd source/godot
+./build-web-admin.sh
+python3 -m http.server 8000 --directory build-web-admin
+```
+
+Puis ouvrir `http://127.0.0.1:8000/?admin=1`. Le code et les limites de cette variante sont documentés dans `docs/ADMIN_MODE.md`.
 
 ## Contrôles
 
@@ -51,7 +61,7 @@ cd source/godot
 ./build-native.sh ios --skip-tests
 ```
 
-Le script valide les architectures, compile le projet iOS sans signature, crée les archives desktop et écrit leurs SHA-256 dans `source/godot/build/packages/`. Voir `docs/IOS_3D_BUILD_GUIDE.md` et `docs/NATIVE_RELEASE_AUDIT_2026-07-10.md` pour les étapes de signature et de publication.
+Le script valide les architectures, refuse toute ressource admin dans les paquets Release, compile le projet iOS sans signature, crée les archives desktop et écrit leurs SHA-256 dans `source/godot/build/packages/`. Voir `docs/IOS_3D_BUILD_GUIDE.md` et `docs/NATIVE_RELEASE_AUDIT_2026-07-10.md` pour les étapes de signature et de publication.
 
 ## Documents principaux
 

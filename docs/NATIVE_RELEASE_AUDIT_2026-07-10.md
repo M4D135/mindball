@@ -16,6 +16,8 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Godot 4.7 stable et les templates Linux, Windows, macOS, iOS et Web sont installés.
 - `./build-native.sh all` reconstruit les cibles depuis `source/godot/`.
 - Les scripts GDScript sont compilés dans les exports ; les tests et anciens builds en sont exclus.
+- Les cinq presets commerciaux excluent physiquement `admin_panel` et `admin_access` ; le pipeline inspecte chaque PCK ou binaire et échoue si ces ressources réapparaissent.
+- La maquette `Web Admin` possède son propre preset, sa feature `admin_tools` et son répertoire ignoré `build-web-admin/` ; elle ne peut pas être confondue avec le paquet Web public.
 - Le bundle commun est `com.m4d135.ricochey` sur iOS et macOS.
 - L’export iOS utilise l’équipe `6HJRVKZU33`, la méthode `app-store` et l’identité Release `Apple Distribution`.
 - Le projet Xcode généré cible réellement `TARGETED_DEVICE_FAMILY = 1,2`, `IPHONEOS_DEPLOYMENT_TARGET = 16.0` et arm64.
@@ -30,7 +32,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, du dossier de soumission et des données locales sont couverts par la suite complète de 40 tests.
+- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, de la séparation physique des artefacts, du dossier de soumission et des données locales sont couverts par la suite complète de 40 tests.
 
 ## Limites externes à lever
 

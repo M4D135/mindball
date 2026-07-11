@@ -19,8 +19,6 @@ const Hud3D := preload("res://hud3d.gd")
 const AudioFx := preload("res://platform/audio.gd")
 const MobileControls := preload("res://platform/mobile_controls.gd")
 const DesktopControls := preload("res://platform/desktop_controls.gd")
-const AdminAccess := preload("res://platform/admin_access.gd")
-const AdminPanel := preload("res://admin_panel.gd")
 const Accessibility := preload("res://platform/accessibility.gd")
 const PerformanceProfile := preload("res://platform/performance_profile.gd")
 const Progression := preload("res://core/progression.gd")
@@ -58,6 +56,8 @@ const DEMO_ATTRACT_LEVELS := 20
 const ATTRACT_IDLE_MS := 30000
 const DEMO_PAD_SPEED := 4200.0
 const FIRST_MINUTE_MS := 60000
+const ADMIN_PANEL_PATH := "res://admin_panel.gd"
+const ADMIN_ACCESS_PATH := "res://platform/admin_access.gd"
 
 var game: Game
 var inp: InputState
@@ -132,6 +132,7 @@ var _editor: LevelEditorOverlay
 var _editor3d                 # couche 3D live de l'éditeur (gizmos + placement dans le couloir)
 var _editorQuitRequested := false
 var _adminPanel
+var _adminAccess
 var _adminActive := false
 var _adminSavedFull := false
 var _adminSavedEditor := false
@@ -1264,12 +1265,24 @@ func _build_editor() -> void:
 
 func _build_admin() -> void:
 	var local_web_request := _web_local_admin_requested()
-	if not AdminAccess.runtime_allowed(OS.is_debug_build(), OS.has_feature("web"), local_web_request):
+	var web_runtime := OS.has_feature("web")
+	var admin_feature := OS.has_feature("admin_tools")
+	var runtime_requested := (web_runtime and local_web_request and admin_feature) \
+		or (not web_runtime and OS.is_debug_build())
+	if not runtime_requested:
+		return
+	if not ResourceLoader.exists(ADMIN_ACCESS_PATH) or not ResourceLoader.exists(ADMIN_PANEL_PATH):
+		return
+	_adminAccess = load(ADMIN_ACCESS_PATH)
+	var panel_script = load(ADMIN_PANEL_PATH)
+	if _adminAccess == null or panel_script == null:
+		return
+	if not _adminAccess.runtime_allowed(OS.is_debug_build(), web_runtime, local_web_request, admin_feature):
 		return
 	var layer := CanvasLayer.new()
 	layer.layer = 50
 	add_child(layer)
-	_adminPanel = AdminPanel.new()
+	_adminPanel = panel_script.new()
 	layer.add_child(_adminPanel)
 	_adminPanel.code_submitted.connect(_admin_submit_code)
 	_adminPanel.test_stage_requested.connect(_admin_test_stage)
@@ -1282,7 +1295,7 @@ func _build_admin() -> void:
 func _admin_submit_code(code: String) -> void:
 	if _adminPanel == null:
 		return
-	if not AdminAccess.validate_code(code):
+	if _adminAccess == null or not _adminAccess.validate_code(code):
 		_adminPanel.reject_code()
 		return
 	if not _adminActive:

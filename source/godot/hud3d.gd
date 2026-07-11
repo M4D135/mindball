@@ -82,7 +82,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 141-admin-safety"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 142-admin-strip"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)

@@ -29,6 +29,7 @@ fi
 if [[ -d "$ROOT/web-extra" ]]; then
 	rsync -a "$ROOT/web-extra/" "$ROOT/build-web/"
 fi
+"$ROOT/verify-admin-artifact.sh" public "$ROOT/build-web/index.pck"
 mkdir -p "$ROOT/build-web/site"
 rsync -a \
 	"$ROOT/assets/appstore/ricochey_title_wide.png" \

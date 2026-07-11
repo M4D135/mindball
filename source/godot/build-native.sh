@@ -62,6 +62,10 @@ export_release() {
 	"$GODOT" --headless --quiet --path "$ROOT" --export-release "$preset" "$output"
 }
 
+verify_public_artifact() {
+	"$ROOT/verify-admin-artifact.sh" public "$1"
+}
+
 package_linux() {
 	local staging
 	staging="$(mktemp -d "${TMPDIR:-/tmp}/ricochey-linux.XXXXXX")"
@@ -94,6 +98,7 @@ package_windows() {
 
 build_linux() {
 	export_release "Linux" "$ROOT/build/ricochey.x86_64"
+	verify_public_artifact "$ROOT/build/ricochey.x86_64"
 	/usr/bin/file "$ROOT/build/ricochey.x86_64" | grep -q 'ELF 64-bit'
 	package_linux
 }
@@ -101,6 +106,7 @@ build_linux() {
 build_windows() {
 	export_release "Windows" "$ROOT/build/windows/Ricochey.exe"
 	test -s "$ROOT/build/windows/Ricochey.pck"
+	verify_public_artifact "$ROOT/build/windows/Ricochey.pck"
 	/usr/bin/file "$ROOT/build/windows/Ricochey.exe" | grep -q 'PE32+'
 	package_windows
 }
@@ -109,6 +115,7 @@ build_macos() {
 	export_release "macOS" "$ROOT/build-macos/Ricochey.app"
 	local binary="$ROOT/build-macos/Ricochey.app/Contents/MacOS/Ricochey"
 	test -x "$binary"
+	verify_public_artifact "$binary"
 	/usr/bin/lipo "$binary" -verify_arch x86_64 arm64
 	rm -f "$PACKAGES/Ricochey-macOS-universal.zip"
 	/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$ROOT/build-macos/Ricochey.app" "$PACKAGES/Ricochey-macOS-universal.zip"
@@ -153,6 +160,7 @@ build_ios() {
 		exit 2
 	fi
 	export_release "iOS" "$ROOT/build-ios/Ricochey.xcodeproj"
+	verify_public_artifact "$ROOT/build-ios/Ricochey.pck"
 	remove_unused_ios_permissions
 	validate_ios_privacy
 	/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.game-center' "$ROOT/build-ios/Ricochey/Ricochey.entitlements" | grep -q true

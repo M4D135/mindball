@@ -447,6 +447,29 @@ Objectif : supprimer les faux passages théoriquement possibles mais désagréab
 - Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
 - Prochaine boucle : playtest humain ciblé des stages à triangles, validation tactile sur iPhone/iPad signé, puis captures App Store définitives.
 
+## Sprint 18 — Frontière physique entre atelier et versions commerciales
+
+Objectif : conserver un atelier Web rapide pour les retouches tout en garantissant qu’aucun panneau, garde d’accès ou hash admin n’entre dans un paquet destiné au public.
+
+- [x] Dépendances admin retirées des `preload` de la scène principale ; chargement dynamique uniquement après validation du contexte d’exécution.
+- [x] Preset `Web Admin` séparé, marqué par la feature `admin_tools` et exporté dans `build-web-admin/`, répertoire ignoré par Git.
+- [x] Les presets Web public, iOS, macOS, Windows et Linux excluent physiquement `admin_panel.gd`, `admin_access.gd` et leurs ressources compilées.
+- [x] Le Web Admin exige à la fois localhost, `?admin=1`, la feature dédiée et le code hashé ; le Web public refuse l’accès même avec localhost et le paramètre.
+- [x] Vérificateur binaire `verify-admin-artifact.sh` branché sur les quatre builds natifs et avant tout déploiement Web public.
+- [x] Vérification inverse sur la maquette développeur : le build échoue si le panneau ou son garde manque.
+- [x] Preuve binaire : PCK Web public, ELF Linux, PCK Windows, binaire macOS et PCK iOS sans route admin ; PCK Web Admin contenant bien les deux ressources attendues.
+- [x] Validation navigateur en 1280×720 : Web public inerte avec `?admin=1` et F8, Web Admin verrouillé puis déverrouillé avec ses outils, aucune erreur ni aucun avertissement console.
+- [x] Build Web public 142 et compilation iOS Release arm64 non signée validés avec StoreKit 2, Game Center et runtime Swift.
+- [x] Suite maintenue à 40/40 tests headless avec contrats des presets et du pipeline renforcés.
+
+### Revue du 11 juillet 2026
+
+- La protection n’est plus seulement logique : les ressources sensibles sont absentes des artefacts commerciaux et leur réapparition bloque automatiquement le build ou le déploiement.
+- L’atelier reste volontairement local et reproductible avec une commande dédiée ; son répertoire et son preset sont distincts du Web public.
+- Le code admin n’est toujours pas présenté comme un secret de sécurité : il complète la séparation d’artefact, la feature d’export et la contrainte localhost.
+- Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
+- Prochaine boucle : playtest humain des passages retouchés sur iPhone/iPad signé, puis captures boutique et validation TestFlight.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

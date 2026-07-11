@@ -4,16 +4,17 @@ Le mode admin sert aux tests de stages et à la retouche du brouillon de l’Ép
 
 ## Accès Web local
 
-1. Exporter puis servir `source/godot/build-web/` sur localhost.
-2. Ouvrir `http://localhost:8000/?admin=1`.
-3. Fermer la couverture du site avec `Jouer maintenant` si elle est visible.
-4. Entrer le code `RICO-ADMIN-81`.
+1. Construire la variante dédiée avec `source/godot/build-web-admin.sh`.
+2. Servir `source/godot/build-web-admin/` sur localhost.
+3. Ouvrir `http://localhost:8000/?admin=1`.
+4. Fermer la couverture du site avec `Jouer maintenant` si elle est visible.
+5. Entrer le code `RICO-ADMIN-81`.
 
-Le paramètre seul ne suffit pas : le runtime vérifie aussi que l’hôte est exactement `localhost`, `127.0.0.1` ou `::1`.
+Le paramètre seul ne suffit pas : le runtime vérifie aussi que l’hôte est exactement `localhost`, `127.0.0.1` ou `::1` et que l’export porte la feature `admin_tools`. Le build Web public sous `build-web/` ne contient pas les scripts admin.
 
 ## Accès natif de développement
 
-Dans une build Debug macOS, Windows, Linux ou iOS, appuyer sur `F8`, puis entrer le même code. Une build native Release ne crée pas le panneau.
+En lançant le projet source dans une build Debug macOS, Windows, Linux ou iOS, appuyer sur `F8`, puis entrer le même code. Les cinq presets Release excluent physiquement le panneau et son garde d’accès.
 
 ## Outils disponibles
 
@@ -36,6 +37,6 @@ Pendant toute la session admin :
 
 L’autosauvegarde du brouillon de niveaux reste active par conception.
 
-## Sécurité et retrait final
+## Sécurité et séparation des artefacts
 
-Le code est une protection pratique contre une ouverture accidentelle, pas un secret de sécurité. La frontière réelle est le double garde-fou `localhost explicite` pour le Web et `Debug uniquement` pour les builds natives. Avant la candidate boutique finale, le panneau et ses preloads pourront être physiquement exclus si l’équipe décide de ne conserver aucun outil admin dans le paquet Release.
+Le code est une protection pratique contre une ouverture accidentelle, pas un secret de sécurité. La frontière réelle combine désormais trois couches : export Web Admin séparé, localhost explicite et code hashé. Pour les cibles commerciales, `verify-admin-artifact.sh` inspecte chaque PCK/binaire et fait échouer le build si `admin_panel` ou `admin_access` réapparaît.

@@ -41,6 +41,18 @@ func _initialize() -> void:
 		var excluded := str(_value(section, "exclude_filter"))
 		_check(excluded.contains("tests/*"), "%s exclut les tests" % row[0])
 		_check(excluded.contains("build-ios/**"), "%s exclut les sorties natives" % row[0])
+		_check(excluded.contains("admin_panel.gd"), "%s exclut physiquement le panneau admin" % row[0])
+		_check(excluded.contains("platform/admin_access.gd"), "%s exclut physiquement le hash admin" % row[0])
+
+	var web_admin := "preset.5"
+	_check(_cfg.has_section(web_admin), "preset Web Admin présent")
+	_check(str(_value(web_admin, "name")) == "Web Admin", "nom Web Admin stable")
+	_check(str(_value(web_admin, "platform")) == "Web", "Web Admin utilise le moteur Web")
+	_check(str(_value(web_admin, "export_path")) == "build-web-admin/index.html", "Web Admin reste hors du build public")
+	_check(str(_value(web_admin, "custom_features")) == "admin_tools", "feature admin_tools réservée au preset développeur")
+	var admin_excluded := str(_value(web_admin, "exclude_filter"))
+	_check(not admin_excluded.contains("admin_panel.gd"), "Web Admin embarque son panneau")
+	_check(not admin_excluded.contains("platform/admin_access.gd"), "Web Admin embarque son garde d’accès")
 
 	var ios := "preset.2.options"
 	_check(str(_value(ios, "application/app_store_team_id")) == "6HJRVKZU33", "iOS utilise la bonne équipe Apple")
@@ -122,7 +134,7 @@ func _initialize() -> void:
 
 func _finish() -> void:
 	if _ok:
-		print("✅ EXPORT PRESETS NATIFS OK (Web + iOS + macOS + Windows + Linux)")
+		print("✅ EXPORT PRESETS OK (5 publics sans admin + Web Admin séparé)")
 	else:
 		printerr("❌ EXPORT PRESETS NATIFS FAIL")
 	quit(0 if _ok else 1)

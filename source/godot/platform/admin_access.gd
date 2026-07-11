@@ -15,8 +15,7 @@ static func validate_code(value: String) -> bool:
 	return normalize_code(value).sha256_text() == CODE_HASH
 
 
-static func runtime_allowed(debug_build: bool, web_runtime: bool, local_web_request: bool) -> bool:
+static func runtime_allowed(debug_build: bool, web_runtime: bool, local_web_request: bool, admin_feature := false) -> bool:
 	if web_runtime:
-		return local_web_request
+		return local_web_request and admin_feature
 	return debug_build
-

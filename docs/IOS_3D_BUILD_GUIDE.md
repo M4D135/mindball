@@ -26,11 +26,12 @@ Cette commande :
 
 1. lance les 40 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
-3. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
-4. valide le plist, l’entitlement `com.apple.developer.game-center` et le manifeste de confidentialité sans tracking ni collecte déclarée ;
-5. vérifie les catégories d’API à motif obligatoire et leurs motifs attendus, puis l’identité du manifeste réellement empaqueté ;
-6. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
-7. vérifie que StoreKit 2, GameKit, Swift et les symboles d’initialisation des deux plugins sont liés.
+3. inspecte le PCK et interrompt le build si le panneau ou le hash admin y sont présents ;
+4. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
+5. valide le plist, l’entitlement `com.apple.developer.game-center` et le manifeste de confidentialité sans tracking ni collecte déclarée ;
+6. vérifie les catégories d’API à motif obligatoire et leurs motifs attendus, puis l’identité du manifeste réellement empaqueté ;
+7. compile une app Release arm64 sans signature dans `build-ios/dd-release/Build/Products/Release-iphoneos/Ricochey.app` ;
+8. vérifie que StoreKit 2, GameKit, Swift et les symboles d’initialisation des deux plugins sont liés.
 
 Pour répéter seulement l’export et la compilation :
 

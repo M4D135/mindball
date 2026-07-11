@@ -21,6 +21,12 @@ for artifact in "$@"; do
 		exit 1
 	fi
 	paths="$($STRINGS_BIN -a "$artifact" | grep -E 'res://admin_panel\.gd|admin_panel\.gdc|res://platform/admin_access\.gd|platform/admin_access\.gdc' || true)"
+	preview_paths="$($STRINGS_BIN -a "$artifact" | grep -E 'store_capture_plan\.tsv|build-store-previews/PREVIEW_ONLY' || true)"
+	if [[ -n "$preview_paths" ]]; then
+		printf 'Ressource de répétition boutique détectée dans %s :\n%s\n' "$artifact" "$preview_paths" >&2
+		exit 1
+	fi
+	printf 'PREVIEW-STRIP OK : %s\n' "$artifact"
 	if [[ "$MODE" == "public" ]]; then
 		if [[ -n "$paths" ]]; then
 			printf 'Ressource admin détectée dans le paquet public %s :\n%s\n' "$artifact" "$paths" >&2

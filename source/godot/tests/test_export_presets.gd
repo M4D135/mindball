@@ -41,6 +41,8 @@ func _initialize() -> void:
 		var excluded := str(_value(section, "exclude_filter"))
 		_check(excluded.contains("tests/*"), "%s exclut les tests" % row[0])
 		_check(excluded.contains("build-ios/**"), "%s exclut les sorties natives" % row[0])
+		_check(excluded.contains("build-store-previews/**"), "%s exclut les répétitions boutique" % row[0])
+		_check(excluded.contains("assets/appstore/store_capture_plan.tsv"), "%s exclut le plan de capture interne" % row[0])
 		_check(excluded.contains("admin_panel.gd"), "%s exclut physiquement le panneau admin" % row[0])
 		_check(excluded.contains("platform/admin_access.gd"), "%s exclut physiquement le hash admin" % row[0])
 
@@ -53,6 +55,7 @@ func _initialize() -> void:
 	var admin_excluded := str(_value(web_admin, "exclude_filter"))
 	_check(not admin_excluded.contains("admin_panel.gd"), "Web Admin embarque son panneau")
 	_check(not admin_excluded.contains("platform/admin_access.gd"), "Web Admin embarque son garde d’accès")
+	_check(admin_excluded.contains("build-store-previews/**") and admin_excluded.contains("store_capture_plan.tsv"), "Web Admin n'embarque pas les répétitions boutique")
 
 	var ios := "preset.2.options"
 	_check(str(_value(ios, "application/app_store_team_id")) == "6HJRVKZU33", "iOS utilise la bonne équipe Apple")

@@ -31,6 +31,7 @@ source/godot/build/
 source/godot/build-web/downloads/
 source/godot/build-web/site/
 source/godot/build-web-admin/
+source/godot/build-store-previews/
 
 # Binaires Godot compilés (gros, régénérés par l'export iOS) — on garde le .pck (source du projet)
 source/godot/build-ios/Ricochey.xcframework/

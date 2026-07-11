@@ -4,14 +4,15 @@ Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté
 
 ## État actuel
 
-- Build Web public 142 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web public 143 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
 - Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
 - Contrat de confort appliqué aux 395 ouvertures de l’Épisode 1 : triangles agrandis, passages décollés du sol/plafond et sliders atteignables sur toute leur course.
 - Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
-- 40 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
+- Dix répétitions boutique iPhone/iPad reproductibles, marquées PREVIEW et distinctes des captures physiques finales ; leur audit a aussi séparé score, FPS et commandes tactiles en jeu.
+- 41 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, admin local, accessibilité, captures boutique, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
@@ -68,6 +69,7 @@ Le script valide les architectures, refuse toute ressource admin dans les paquet
 - `docs/DESIGN_DOC.md` : design et identité du jeu.
 - `docs/SCRUM_CONTINU.md` : backlog et revues de sprint.
 - `docs/ADMIN_MODE.md` : accès local, outils, isolation et retrait du mode admin.
+- `docs/STORE_CAPTURE_WORKFLOW.md` : répétitions locales, formats Apple et passage aux captures iOS/iPadOS signées.
 - `docs/PERFORMANCE_BASELINE_2026-07-10.md` : budget de rendu mesuré.
 - `docs/APP_STORE_MONETIZATION.md` : modèle achat unique, intégration StoreKit et validation Apple restante.
 - `docs/STOREKIT2_INTEGRATION.md` : contrat d’achat, sandbox local et validation Apple restante.

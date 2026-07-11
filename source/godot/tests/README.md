@@ -4,7 +4,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 
 ## Vue d'ensemble
 
-40 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
+41 tests headless (`tests/test_*.gd`), lancés un par un via `--headless --script`. Chacun doit afficher `✅` et `quit(0)`.
 
 | Test | Rôle |
 |---|---|
@@ -34,6 +34,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_episode_catalog.gd` | Trois packs fixes de 50 stages, Épisode 1 disponible, futurs épisodes non lançables, migration des anciens noms et Infini procédural. |
 | `test_passage_safety.gd` | Audit individuel des 395 ouvertures : tolérance de visée, portée de raquette, triangles minimum et extrémités des sliders. |
 | `test_admin_access.gd` | Code hashé, garde localhost/debug+feature, panneau verrouillé, chargement optionnel et contrôles de retrait/inclusion des artefacts. |
+| `test_store_capture.gd` | Plan de dix captures iPhone/iPad aux pixels Apple exacts, mode Debug isolé, pipeline PREVIEW et séparation score/FPS/commandes tactiles. |
 
 ## Goldens & régénération
 

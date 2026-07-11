@@ -66,6 +66,8 @@ Apple exige 1 à 10 captures. Une série à la plus haute résolution peut être
 
 Ne pas utiliser les screenshots Web comme preuves finales. Capturer la vraie app iOS/iPadOS, sans données de test trompeuses et avec une composition cohérente FR/EN. Référence : [spécifications des captures](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications).
 
+La répétition locale est automatisée par `source/godot/capture-store-previews.sh` : dix compositions aux ratios logiques iPhone/iPad, mises aux dimensions Apple exactes et marquées visiblement `APERÇU LOCAL`. Elles servent uniquement à détecter les chevauchements et préparer le cadrage. Le passage aux fichiers physiques signés est décrit dans `STORE_CAPTURE_WORKFLOW.md` ; aucun PNG du dossier `build-store-previews/PREVIEW_ONLY/` n’est livrable.
+
 ## Matrice TestFlight minimale
 
 | Axe | Cas à valider | Preuve attendue |

@@ -1,0 +1,11 @@
+# id|device|orientation|logical_width|logical_height|scale|scene
+iphone-01-title|iphone-6.9|portrait|440|956|3|title
+iphone-02-tunnel|iphone-6.9|portrait|440|956|3|tunnel
+iphone-03-boost|iphone-6.9|landscape|956|440|3|boost
+iphone-04-daily|iphone-6.9|portrait|440|956|3|daily
+iphone-05-editor|iphone-6.9|landscape|956|440|3|editor
+ipad-01-title|ipad-13|portrait|1032|1376|2|title
+ipad-02-tunnel|ipad-13|landscape|1376|1032|2|tunnel
+ipad-03-map|ipad-13|landscape|1376|1032|2|map
+ipad-04-editor|ipad-13|landscape|1376|1032|2|editor
+ipad-05-accessibility|ipad-13|portrait|1032|1376|2|accessibility

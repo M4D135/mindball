@@ -24,7 +24,7 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 40 tests headless ;
+1. lance les 41 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. inspecte le PCK et interrompt le build si le panneau ou le hash admin y sont présents ;
 4. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
@@ -51,6 +51,8 @@ Le binaire produit à cette étape est un contrôle technique. Il n’est ni sig
 6. Au premier essai, activer le mode développeur et approuver le certificat sur l’appareil si iOS le demande.
 
 Le test sur appareil physique est obligatoire pour valider Metal, les safe areas, les rotations, le mode silencieux, les vibrations, la chauffe et la mémoire réelle.
+
+Avant ce test, `./capture-store-previews.sh` produit dix répétitions locales marquées PREVIEW afin de contrôler les compositions aux formats iPhone/iPad. Elles ne remplacent jamais les captures système de l’app signée. Voir `STORE_CAPTURE_WORKFLOW.md` pour les arguments Xcode Debug de cadrage et la procédure finale.
 
 ## TestFlight et App Store
 

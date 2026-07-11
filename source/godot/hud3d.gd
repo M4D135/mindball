@@ -82,7 +82,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "web sprint 142-admin-strip"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
+const VERSION := "web sprint 143-store-capture"   # bas de l'écran titre — juste le build (à BUMPER à chaque déploiement)
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -294,7 +294,7 @@ func _title_grid(sz: Vector2) -> bool:
 
 func _touch_ui() -> bool:
 	var os_name := OS.get_name()
-	return OS.has_feature("web") or os_name == "iOS" or os_name == "Android"
+	return touch_mode or OS.has_feature("web") or os_name == "iOS" or os_name == "Android"
 
 func _native_ios() -> bool:
 	return OS.get_name() == "iOS"
@@ -383,6 +383,21 @@ func boost_button_rect(sz: Vector2) -> Rect2:
 	var gap := 8.0 if _touch_small_controls(sz) else 12.0
 	var x := sz.x * 0.5 + gap * 0.5
 	return Rect2(Vector2(x, _mobile_game_bottom(sz) - h), Vector2(w, h))
+
+func game_action_row_top(sz: Vector2) -> float:
+	return minf(
+		minf(editor_button_rect(sz).position.y, quit_button_rect(sz).position.y),
+		minf(pause_button_rect(sz).position.y, boost_button_rect(sz).position.y)
+	)
+
+func game_score_rect(sz: Vector2, digits: int) -> Rect2:
+	var sch := sz.y * 0.050 * _hud_k()
+	var safe_bottom := _safe_bottom(sz)
+	var score_y := minf(safe_bottom - sz.y * 0.090, sz.y * 0.905)
+	if touch_mode:
+		score_y = minf(score_y, game_action_row_top(sz) - sch - 30.0)
+	var width := _led_w(maxi(1, digits), sch)
+	return Rect2(Vector2((sz.x - width) * 0.5, score_y), Vector2(width, sch))
 
 func title_mode_button_rect(which: String, sz: Vector2) -> Rect2:
 	if _phone_landscape(sz):
@@ -1400,7 +1415,10 @@ func _draw() -> void:
 		var fsz := get_viewport_rect().size
 		var fps := int(Engine.get_frames_per_second())
 		# EN BAS AU CENTRE (demande David) — tout au bord, sous le score, discret
-		draw_string(_fontB, Vector2(0, fsz.y - 8), "%d fps" % fps, HORIZONTAL_ALIGNMENT_CENTER, fsz.x, 16, Color(0.4, 1.0, 0.5) if fps >= 58 else Color(1.0, 0.5, 0.3))
+		var fps_y := fsz.y - 8.0
+		if touch_mode and String(game.status) in ["ready", "playing", "paused"]:
+			fps_y = minf(fps_y, game_action_row_top(fsz) - 7.0)
+		draw_string(_fontB, Vector2(0, fps_y), "%d fps" % fps, HORIZONTAL_ALIGNMENT_CENTER, fsz.x, 16, Color(0.4, 1.0, 0.5) if fps >= 58 else Color(1.0, 0.5, 0.3))
 	if editor_active:
 		return   # l'ÉDITEUR dessine son propre HUD (level_editor.gd) → on masque tout le HUD de jeu
 	var sz := get_viewport_rect().size   # taille réelle de l'écran (le Control en CanvasLayer n'a pas de rect fiable)
@@ -1437,15 +1455,11 @@ func _draw() -> void:
 	_draw_led(sz.x - mx - _led_w(tm.length(), tmh), topY + sz.y * 0.003, tm, tmh, Color(1.0, 0.55, 0.12))
 	# SCORE LED (bas-centre) — cascade + pop à chaque gain (scale + flash blanc bref).
 	var sc := str(_scoreShown)
-	var sch := sz.y * 0.050 * _hud_k()
 	var popK: float = 1.0 + 0.14 * clampf(_scorePopT / 0.22, 0.0, 1.0)   # 1.0 idle → 1.14 au pop
 	var scCol := Color(1.0, 0.16, 0.10).lerp(Color(1.0, 0.9, 0.8), clampf(_scorePopT / 0.22, 0.0, 1.0) * 0.6)
-	var safeBottom := float(safe.position.y + safe.size.y)
-	if safe.size.y <= 0:
-		safeBottom = sz.y
-	var scoreY := minf(safeBottom - sz.y * 0.090, sz.y * 0.905)
-	draw_set_transform(Vector2(sz.x * 0.5, scoreY), 0.0, Vector2(popK, popK))
-	_draw_led(-_led_w(sc.length(), sch) * 0.5, 0.0, sc, sch, scCol)
+	var score_rect := game_score_rect(sz, sc.length())
+	draw_set_transform(Vector2(score_rect.get_center().x, score_rect.position.y), 0.0, Vector2(popK, popK))
+	_draw_led(-score_rect.size.x * 0.5, 0.0, sc, score_rect.size.y, scCol)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# COMBO (sous le temps, droite) : « ×N » + barre de timer (comboTimer/3s) qui se vide. Visible si combo>1.
 	if game.combo > 1:

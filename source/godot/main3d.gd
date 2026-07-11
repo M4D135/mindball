@@ -58,6 +58,9 @@ const DEMO_PAD_SPEED := 4200.0
 const FIRST_MINUTE_MS := 60000
 const ADMIN_PANEL_PATH := "res://admin_panel.gd"
 const ADMIN_ACCESS_PATH := "res://platform/admin_access.gd"
+const STORE_CAPTURE_EDITOR_PATH := "user://ricochey_store_capture_levels.json"
+const STORE_CAPTURE_DAILY_ID := "2026-07-11"
+const STORE_CAPTURE_SCENES := ["title", "tunnel", "boost", "daily", "map", "editor", "accessibility"]
 
 var game: Game
 var inp: InputState
@@ -222,6 +225,10 @@ var _lastTouchMs := -100000
 var _lastTouchPos := Vector2.INF
 var _webSiteProbeMs := -100000
 var _webSiteOverlayActive := false
+var _storeCaptureMode := false
+var _storeCaptureScene := ""
+var _storeCaptureFrozen := false
+var _storeCaptureRehearsal := false
 
 # accumulateurs de géométrie (vidés/remplis chaque frame puis émis si non vides)
 var _fv := PackedVector3Array()
@@ -634,15 +641,43 @@ func _web_site_overlay_active() -> bool:
 		_webSiteOverlayActive = bool(JavaScriptBridge.eval("document.getElementById('ricochey-site') !== null", true))
 	return _webSiteOverlayActive
 
+func _requested_store_capture_scene(args: Array) -> String:
+	if not OS.is_debug_build() or not "--store-capture" in args:
+		return ""
+	for arg in args:
+		var value := String(arg)
+		if value.begins_with("--store-shot="):
+			var scene := value.substr(13).strip_edges().to_lower()
+			return scene if scene in STORE_CAPTURE_SCENES else ""
+	return ""
+
+func _cleanup_store_capture_files() -> void:
+	if not _storeCaptureMode:
+		return
+	for suffix in ["", ".tmp", ".bak"]:
+		var path: String = STORE_CAPTURE_EDITOR_PATH + String(suffix)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _exit_tree() -> void:
+	_cleanup_store_capture_files()
+
 func _ready() -> void:
 	_uargs = _runtime_setup_args(OS.get_cmdline_user_args())
-	_load_local_settings()
-	profile = Storage.load_profile()
+	_storeCaptureScene = _requested_store_capture_scene(_uargs)
+	_storeCaptureMode = _storeCaptureScene != ""
+	_storeCaptureRehearsal = _storeCaptureMode and "--capture-rehearsal" in _uargs
+	if "--store-capture" in _uargs and not _storeCaptureMode:
+		push_warning("Capture boutique refusée : build Debug et scène autorisée requis.")
+	if not _storeCaptureMode:
+		_load_local_settings()
+	profile = Progression.default_profile() if _storeCaptureMode else Storage.load_profile()
 	_hapticsEnabled = bool(profile.get("haptics", true))
-	_runCheckpoint = RunCheckpoint.load()
-	_onboardingMetrics = OnboardingMetrics.load()
+	_runCheckpoint = {} if _storeCaptureMode else RunCheckpoint.load()
+	_onboardingMetrics = OnboardingMetrics.default_data() if _storeCaptureMode else OnboardingMetrics.load()
 	_onboardingSummary = OnboardingMetrics.summary(_onboardingMetrics)
-	_localTelemetry.load()
+	if not _storeCaptureMode:
+		_localTelemetry.load()
 	_configure_window_and_world(_uargs)
 	_touchMode = OS.get_name() in ["iOS", "Android"] or "--touch-ui" in _uargs \
 		or _web_touch_capable() or _web_touch_forced()
@@ -660,13 +695,15 @@ func _ready() -> void:
 	game.status = "title"
 	inp = InputState.new()
 	commerce = RicocheyCommerce.new()
-	commerce.setup(_uargs)
+	if not _storeCaptureMode:
+		commerce.setup(_uargs)
 	_lastCommerceFull = commerce.has_full_game()
 	_lastCommerceEditor = commerce.has_level_editor()
 	commerce.changed.connect(_on_commerce_changed)
 	game_center = RicocheyGameCenter.new()
 	game_center.changed.connect(_request_hud_refresh)
-	game_center.setup()
+	if not _storeCaptureMode:
+		game_center.setup()
 	_build_environment()
 	_build_camera()
 	_build_dynamic()
@@ -675,11 +712,11 @@ func _ready() -> void:
 	_build_editor()
 	_build_admin()
 	_generatedPack = EpisodeCatalog.pack("episode1")
-	_officialPack = _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Episode Draft", 50)
-	_personalPack = _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
-	_dailyId = DailyChallenge.current_id()
+	_officialPack = _ensure_pack_min_levels(EditorLevel.default_pack(50), "Ricochey Episode Draft", 50) if _storeCaptureMode else _load_slot_pack(OFFICIAL_SAVE_PATH, "Ricochey Episode Draft", 50)
+	_personalPack = _ensure_pack_min_levels(EditorLevel.default_pack(1), "Ricochey player levels", 1) if _storeCaptureMode else _load_slot_pack(PERSONAL_SAVE_PATH, "Ricochey player levels")
+	_dailyId = STORE_CAPTURE_DAILY_ID if _storeCaptureRehearsal else DailyChallenge.current_id()
 	_dailyPack = DailyChallenge.build_pack(_generatedPack, _dailyId)
-	_dailyState = DailyChallenge.load_state()
+	_dailyState = DailyChallenge.default_state() if _storeCaptureMode else DailyChallenge.load_state()
 	_set_campaign_mode("generated")
 	_prepare_run_checkpoint()
 	# Qualite originale par defaut; l'option PC FAIBLE baisse legerement le coût sans casser le look.
@@ -779,6 +816,7 @@ func _ready() -> void:
 		_medalToastTitle = "CHAPITRE 2  ·  VIES RESTAUREES"
 		_medalToastDetail = "TEMPS ARGENT  ·  PRECISION BRONZE  ·  RICOCHETS OR"
 		_medalToastT = 999.0
+	_configure_store_capture_scene()
 	if "--shot" in _uargs:
 		_shot_capture()
 	if "--record" in _uargs:        # enregistre une suite de frames de la démo → GIF/vidéo (sans triche)
@@ -1247,6 +1285,10 @@ func _build_editor() -> void:
 	layer.layer = 20
 	add_child(layer)
 	_editor = LevelEditorOverlay.new()
+	if _storeCaptureMode:
+		_editor.save_path = STORE_CAPTURE_EDITOR_PATH
+		_editor.slot_title = "Ricochey store capture"
+		_editor.slot_min_levels = 1
 	layer.add_child(_editor)
 	_editor.setup(game)
 	_editor.pack_changed.connect(func(pack):
@@ -1291,6 +1333,126 @@ func _build_admin() -> void:
 	_adminPanel.deactivate_requested.connect(_admin_deactivate)
 	if local_web_request:
 		_adminPanel.call_deferred("open")
+
+func _build_store_capture_rehearsal_badge() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	add_child(layer)
+	var bar := ColorRect.new()
+	bar.color = Color(0.02, 0.025, 0.055, 0.94)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	bar.offset_bottom = 28.0
+	layer.add_child(bar)
+	var label := Label.new()
+	label.text = "APERÇU LOCAL · REMPLACER PAR UNE CAPTURE iOS"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.add_theme_color_override("font_color", Color(0.62, 0.95, 1.0))
+	label.add_theme_font_size_override("font_size", 11)
+	bar.add_child(label)
+
+func _prepare_store_gameplay(stage: int, boost: bool) -> void:
+	demo = false
+	_attract = false
+	_set_campaign_mode("generated")
+	var max_index := maxi(0, _pack_level_count(_generatedPack) - 1)
+	var level_index := clampi(stage - 1, 0, max_index)
+	game.start_game(1, game.editor_level_base(level_index) + 180.0)
+	# 1,2 s de jeu déterministe : assez pour lancer et animer la bille, mais le
+	# premier mur reste à moyenne distance pour une composition lisible.
+	for _tick in range(72):
+		DemoBot.demo_input(game, inp)
+		game.step(C.FIXED_DT, inp)
+		if String(game.status) in ["gameover", "win"]:
+			break
+	game.status = "playing"
+	game.events.clear()
+	_storeCaptureFrozen = true
+	_forceBoostShot = boost
+	game.boostFx = boost
+	_touchBoostT = 0.9 if boost else 0.0
+
+func _prepare_store_map() -> void:
+	demo = false
+	_attract = false
+	game.status = "title"
+	profile["bestStage"] = 18
+	profile["bestCompletedStage"] = 18
+	var capture_records: Dictionary = {}
+	for stage in range(1, 19):
+		var time_rank := 3 if stage % 3 != 0 else 2
+		var precision_rank := 3 if stage % 4 == 0 else (2 if stage % 2 == 0 else 1)
+		var rebound_rank := 3 if stage % 5 == 0 else 2
+		capture_records[PerformanceMedals.record_key("generated", stage)] = PerformanceMedals.pack(time_rank, precision_rank, rebound_rank)
+	profile["stageMedals"] = capture_records
+	_set_campaign_mode("generated")
+	_chapterSelected = 5
+	_chapterMapOpen = true
+
+func _prepare_store_editor() -> void:
+	if _editor == null:
+		return
+	if not _editor.active:
+		_editor.toggle()
+	_editor.pack = EditorLevel.normalize_pack({"title": "Episode 1 · brouillon", "levels": [{
+		"obstacles": [
+			{"id": "o1", "z": 900.0, "x": 0.0, "y": 0.0, "w": 300.0, "h": 240.0, "d": 200.0, "cube": true, "color": "ff5f46"},
+			{"id": "o2", "z": 1320.0, "x": -210.0, "y": 180.0, "w": 230.0, "h": 230.0, "d": 220.0, "shape": "sphere", "color": "3fd0ff"},
+		],
+		"gates": [{"id": "g1", "z": 1900.0, "holes": [{"x": 0.0, "y": 0.0, "w": 460.0, "h": 380.0}]}],
+		"magnets": [{"id": "m1", "z": 620.0, "side": 1, "zr": 400.0, "strength": 900.0}],
+	}]})
+	_editor._apply_pack()
+	_editor._tool = "select"
+	_editor.set_selection(0, "obstacle", "o1")
+	game.playerZ = 80.0
+	_editor._refresh_all()
+
+func _configure_store_capture_scene() -> void:
+	if not _storeCaptureMode:
+		return
+	_titleSinceMs = Time.get_ticks_msec()
+	_optionsOpen = false
+	_dataOptionsOpen = false
+	_chapterMapOpen = false
+	_paywallOpen = false
+	match _storeCaptureScene:
+		"title":
+			demo = false
+			_attract = false
+			_set_campaign_mode("generated")
+			_titleSelection = "episode1"
+			game.status = "title"
+		"tunnel":
+			_prepare_store_gameplay(2, false)
+		"boost":
+			_prepare_store_gameplay(5, true)
+		"daily":
+			demo = false
+			_attract = false
+			_set_campaign_mode("daily")
+			game.status = "title"
+		"map":
+			_prepare_store_map()
+		"editor":
+			_prepare_store_editor()
+		"accessibility":
+			demo = false
+			_attract = false
+			_set_campaign_mode("generated")
+			game.status = "title"
+			_optionsOpen = true
+			_set_touch_controls(MobileControls.MODE_SIMPLE, false)
+			_set_reduced_fx(true, false)
+			_set_color_mode(Accessibility.COLOR_ASSIST, false)
+			_set_hud_size(Accessibility.HUD_LARGE, false)
+	if _storeCaptureRehearsal:
+		_build_store_capture_rehearsal_badge()
+	_request_hud_refresh()
+	print("STORE_CAPTURE_READY scene=%s rehearsal=%s" % [_storeCaptureScene, _storeCaptureRehearsal])
 
 func _admin_submit_code(code: String) -> void:
 	if _adminPanel == null:
@@ -1553,6 +1715,8 @@ func _on_commerce_changed() -> void:
 	_request_hud_refresh()
 
 func _refresh_daily_if_needed(force := false) -> bool:
+	if _storeCaptureMode:
+		return false
 	var now := Time.get_ticks_msec()
 	if not force and now - _dailyClockProbeMs < 60000:
 		return false
@@ -2002,6 +2166,8 @@ func _pack_for_mode(mode: String) -> Dictionary:
 func _campaign_stage_count(mode: String) -> int:
 	if mode == "infinite":
 		return 0
+	if _storeCaptureMode and _storeCaptureScene == "map" and mode == "generated":
+		return _pack_level_count(_generatedPack)
 	var pack := _pack_for_mode(mode)
 	var count := _authored_level_count(pack) if mode in ["official", "personal"] else _pack_level_count(pack)
 	if commerce != null and commerce.uses_demo_pack(mode):
@@ -2262,7 +2428,7 @@ func _process(dt: float) -> void:
 	if _wasEditing and not editing and (_editor == null or not _editor.test_mode):
 		_set_campaign_mode(_campaignMode)
 	_wasEditing = editing
-	if editing or admin_panel_open:
+	if editing or admin_panel_open or _storeCaptureFrozen:
 		game.events.clear()   # sim GELÉE (pas de step → pas de purge du champ) : on scrube playerZ à la main
 	elif not _demoStepped:
 		game.step(dt, inp)
@@ -4547,6 +4713,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.pause_button_rect(sz)
 			"boost":
 				return _hud.boost_button_rect(sz)
+			"quit":
+				return _hud.quit_button_rect(sz)
 			"easy", "normal", "hard":
 				return _hud.option_choice_rect(which, sz)
 			"options":
@@ -4555,6 +4723,7 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 			"editor":
 				if String(game.status) in ["title", "intro"]:
 					return _title_touch_hit_rect(which, _hud.title_editor_button_rect(sz), sz)
+				return _hud.editor_button_rect(sz)
 	var safe := DisplayServer.get_display_safe_area()
 	var safe_bottom := minf(sz.y, float(safe.position.y + safe.size.y))
 	if safe.size.y <= 0 or safe_bottom <= 0.0:

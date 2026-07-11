@@ -470,6 +470,32 @@ Objectif : conserver un atelier Web rapide pour les retouches tout en garantissa
 - Aucun déploiement externe ni réglage App Store Connect n’a été effectué.
 - Prochaine boucle : playtest humain des passages retouchés sur iPhone/iPad signé, puis captures boutique et validation TestFlight.
 
+## Sprint 19 — Répétitions boutique et audit tactile en jeu
+
+Objectif : préparer une série App Store reproductible sans confondre maquette locale et preuve iOS finale, puis utiliser ces cadrages pour trouver les défauts tactiles encore invisibles dans les écrans de titre.
+
+- [x] Plan unique de dix compositions : cinq iPhone 6,9″ et cinq iPad 13″, en portrait/paysage selon le contenu présenté.
+- [x] Rendu local Mobile/Metal aux dimensions logiques iOS, puis production contrôlée aux pixels Apple exacts `1320×2868`, `2868×1320`, `2064×2752` et `2752×2064`.
+- [x] Chaque répétition est opaque, marquée `APERÇU LOCAL`, rangée sous `PREVIEW_ONLY` et explicitement interdite d’envoi à App Store Connect.
+- [x] Plan et sorties PREVIEW exclus des cinq paquets commerciaux ; le vérificateur binaire bloque leur réapparition comme il bloque déjà les ressources admin.
+- [x] Mode de cadrage limité aux builds Debug : profil/checkpoint vierges en mémoire, StoreKit et Game Center non initialisés, éditeur temporaire nettoyé à la sortie.
+- [x] Sept états reproductibles : titre, tunnel, boost, défi quotidien, carte 13 chapitres, atelier et accessibilité.
+- [x] La date quotidienne fixe reste réservée aux PREVIEW ; une capture signée affiche la date UTC réelle du lancement.
+- [x] Audit visuel complet des dix cadrages sur Metal ; carte complète, atelier, options d’accessibilité et compositions iPhone/iPad contrôlés.
+- [x] Défaut mobile corrigé : score et FPS sont désormais placés au-dessus de la rangée tactile, sans recouvrir `ATELIER +`, `PAUSE`, `BOOST` ou `QUIT`.
+- [x] Défaut d’interaction corrigé : l’ancienne hitbox large d’Atelier ne déborde plus sur Pause ; reprise tactile rejouée dans le Web public.
+- [x] Build Web public 143 validé en 390×844 et 1280×720 sans erreur ni avertissement console.
+- [x] Linux x86_64, Windows x86_64, macOS universel et iOS arm64 reconstruits sans ressources admin ; compilation iOS Release non signée avec StoreKit 2, Game Center et Swift validée.
+- [x] Suite portée à 41/41 tests headless, avec contrat des formats, de l’isolation, des hitboxes et du pipeline PREVIEW.
+
+### Revue du 11 juillet 2026
+
+- La répétition n’a pas été traitée comme une formalité marketing : elle a exposé deux P0 tactiles réels dans le HUD de jeu, ensuite reproduits et corrigés sur le Web public.
+- Les sorties locales ne peuvent pas être prises pour des captures finales : bandeau visible, dossier dédié, avertissement écrit et documentation de passage à l’app signée.
+- Les scènes de cadrage n’accordent aucun droit persistant et n’appellent aucun service commercial Apple ; achats et classement restent à tester séparément en sandbox réel.
+- Aucun déploiement externe, upload App Store Connect ou validation sur appareil physique n’a été prétendu.
+- Prochaine boucle : installer la révision signée sur iPhone/iPad, exécuter la matrice tactile/thermique, remplacer les dix PREVIEW par les captures système puis ouvrir TestFlight interne.
+
 ## Backlog priorisé
 
 ### P0 — Vente mobile

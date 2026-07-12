@@ -2,6 +2,14 @@
 
 Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté depuis la même base vers iOS/iPadOS, macOS, Windows et Linux. Le cœur de jeu est déterministe et séparé du rendu et des adaptateurs de plateforme.
 
+**Jouable en ligne : [ricochey.estrasse.fr](https://ricochey.estrasse.fr)** via le portail Estrasse Play.
+
+## Gameplay
+
+Le joueur renvoie une bille d’acier avec une raquette translucide dans un couloir néon continu. Il doit franchir des ouvertures fixes ou mobiles, casser les murs fragiles, éviter les guillotines et obstacles électriques, puis exploiter aimants, rebonds, multiball et power-ups sans laisser la bille s’échapper. Le déplacement de la raquette au contact imprime de l’effet à la trajectoire.
+
+Le contenu public ne présente que quatre choix : **Épisode 1**, **Épisode 2**, **Épisode 3** et **Infini**. Chaque épisode est un pack de 50 stages générés puis retravaillés à la main ; Infini reste procédural. L’éditeur et les outils de test appartiennent exclusivement à la build Admin locale.
+
 ## État actuel
 
 - Build Web public 147 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.

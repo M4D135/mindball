@@ -41,7 +41,7 @@
 
 
 > Doc de reprise complet. Dernière maj : **2026-06-27 ~14:45**. Version en ligne : **3D r22**.
-> Projet : `/home/david/dav/projects/tunnelball/godot` · **Godot 4.4.1** · **Godot-only**.
+> Projet : **Ricochey** (dépôt canonique `EstrasseMolle/ricochey-pack`) · **Godot 4.4.1** · **Godot-only**. L'ancien projet Tunnelball est retiré et ne doit plus être utilisé.
 > **En ligne : https://ricochey.estrasse.fr/** (build Godot Web déployé).
 
 ---

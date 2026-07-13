@@ -670,8 +670,7 @@ Objectif : supprimer toute avance subie en tactile, remettre le contrôle préci
 - [x] Suite finale 46/46 verte, dont contrôles mobiles, exports, passages, Admin, StoreKit/Game Center et readiness App Store.
 - [x] Web public Build 148 régénéré et contrôlé sans Admin ni ressources QA ; SHA-256 PCK `c37945527bb0a903b1e035da549940f09b726111a4636df97fd4c1cbe3025728`.
 - [x] macOS public universel et iOS public arm64 reconstruits ; le binaire iOS public conserve StoreKit 2, Game Center et le runtime Swift.
-- [x] App Admin corrigée signée Apple Development et réinstallée sur l’iPhone 15 Pro Max avant verrouillage de l’appareil.
-- [~] La dernière app signée étiquetée Build 148 est prête localement ; son remplacement final reste à relancer dès que l’iPhone réapparaît déverrouillé dans CoreDevice.
+- [x] App Admin **Build 148** signée Apple Development, installée puis lancée avec succès sur l’iPhone 15 Pro Max après reconnexion CoreDevice.
 
 ### Revue du 13 juillet 2026
 
@@ -679,6 +678,11 @@ Objectif : supprimer toute avance subie en tactile, remettre le contrôle préci
 - NORMAL est le choix commercial sûr, car la visée reste indépendante de la progression ; 1 DOIGT demeure une option de confort explicite.
 - La première réinstallation physique a prouvé signature et transport de l’app corrigée. Le lancement a été refusé appareil verrouillé, puis le tunnel DDI a disparu après déconnexion ; aucune validation humaine du ressenti tactile n’est donc inventée.
 - La Build 148 Web est locale et validée comme artefact, pas publiée sur le VPS dans cette boucle.
+
+### Clôture appareil du 14 juillet 2026
+
+- L’iPhone a retrouvé son tunnel DDI, l’app existante a été remplacée et `com.m4d135.ricochey.admin` a démarré réellement sur l’appareil.
+- Signature, installation et lancement sont validés ; le ressenti des gestes NORMAL/1 DOIGT reste volontairement un contrôle humain à effectuer sur l’écran.
 
 ## Backlog priorisé
 

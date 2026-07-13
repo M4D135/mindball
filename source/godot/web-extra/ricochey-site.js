@@ -78,7 +78,7 @@
 					<div>
 						<p class="rc-kicker">Contrôle précis</p>
 						<h2>Un doigt suffit.</h2>
-						<p>Le mode Simple fait avancer automatiquement la bille. Tu gardes toute la précision de la raquette sans tenir deux ou trois doigts sur l’écran.</p>
+						<p>Le mode Normal est activé par défaut : un doigt vise, deux avancent et trois boostent. En mode 1 Doigt, le contact dirige et fait avancer ; dès que tu relâches, le couloir s’arrête.</p>
 						<div class="rc-steps">
 							<div class="rc-step"><strong>3 défis</strong><span>lancer, viser puis booster dans un tutoriel jouable</span></div>
 							<div class="rc-step"><strong>Glisser</strong><span>diriger la raquette avec un doigt</span></div>
@@ -92,7 +92,7 @@
 							<div class="rc-step"><strong>Carte</strong><span>13 chapitres reliés, progression et médailles visibles par stage</span></div>
 							<div class="rc-step"><strong>Récupération</strong><span>les stages validés rendent des vies, sans achat ni énergie</span></div>
 							<div class="rc-step"><strong>Feedback</strong><span>son et vibrations se coupent séparément et restent mémorisés</span></div>
-							<div class="rc-step"><strong>Classique</strong><span>gestes 2/3 doigts toujours disponibles</span></div>
+							<div class="rc-step"><strong>Normal</strong><span>gestes précis 1/2/3 doigts, activés par défaut</span></div>
 							<div class="rc-step"><strong>PC / Mac</strong><span>Q avance, S boost, D change HORIZONTAL/VERTICAL, 5 lance le défi</span></div>
 						</div>
 					</div>

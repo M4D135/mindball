@@ -50,7 +50,7 @@ aux coordonnées que le cœur calcule (voir §3).
 ## 4. Boucle de jeu & mécaniques
 - **États** : `title → ready (bille collée à la raquette) → playing → (gameover|win)`. Pause possible.
 - **Lancer** : tap / clic / espace → la bille part. (Original : 2 vitesses lent/rapide ; ici tap = lancer.)
-- **Avancer** : le joueur fait défiler le couloir (automatique en tactile SIMPLE, 2 doigts en CLASSIQUE, clic ou `Q` sur ordinateur). **Boost** = avance rapide (bouton/double tap en SIMPLE, 3 doigts en CLASSIQUE, clic droit ou `S` sur ordinateur). `D` bascule uniquement horizontal/vertical. On peut stopper pour s'aligner hors mode SIMPLE.
+- **Avancer** : le joueur fait défiler le couloir (doigt maintenu en mode 1 DOIGT, 2 doigts en NORMAL, clic ou `Q` sur ordinateur). **Boost** = avance rapide (bouton/double tap en 1 DOIGT, 3 doigts en NORMAL, clic droit ou `S` sur ordinateur). `D` bascule uniquement horizontal/vertical. Sans contact ni commande, le couloir reste arrêté dans tous les modes.
 - **Rebond** : la bille rebondit sur les parois (x/y) et sur les murs/obstacles au fond → **revient** vers le joueur.
 - **Franchir une ouverture** = la bille (et idéalement la raquette) passent par le TROU NOIR du mur → combo + points. Frôler le bord = bonus near-miss.
 - **Rattraper** : quand la bille revient au plan joueur, la **raquette** doit la couvrir, sinon **perte de vie** (bille ré-attachée, reprise au point d'arrêt).
@@ -113,7 +113,7 @@ aux coordonnées que le cœur calcule (voir §3).
 
 ## 9. Contrôles
 
-**Tactile SIMPLE par défaut** : un doigt dirige la raquette, l’avance est automatique, un bouton ou un double tap déclenche le boost et un bouton dédié gère la pause. Le mode CLASSIQUE 2/3 doigts reste disponible dans Options. L’orientation suit l’appareil et le sélecteur manuel est masqué sur téléphone/tablette.
+**Tactile NORMAL par défaut** : un doigt dirige la raquette, deux doigts font avancer et trois déclenchent le boost. Le mode **1 DOIGT** regroupe visée et avance uniquement pendant le contact ; le relâchement stoppe le couloir, sans avance automatique. Son bouton ou un double tap déclenche le boost, et un bouton dédié gère la pause. L’orientation suit l’appareil et le sélecteur manuel est masqué sur téléphone/tablette.
 
 **Ordinateur** : souris = raquette · clic ou `Q` = lancer/avancer · clic droit ou `S` = boost · `D` = horizontal/vertical · `M` = son · `5` = défi quotidien · `P` = pause · `Espace` = lancer · `R` = rejouer. Q, S et D sont trois commandes exclusives couvertes par un contrat commun.
 

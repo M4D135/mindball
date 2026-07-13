@@ -6,8 +6,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="$ROOT/build-ios/Ricochey.xcodeproj"
 SCHEME="Ricochey"
-TEAM_ID="6HJRVKZU33"
+TEAM_ID="GNXSSCX5F5"
 BUNDLE_ID="com.m4d135.ricochey"
+APP_NAME="Ricochey"
+VARIANT="public"
+EXPORT_HINT="./build-native.sh ios --skip-tests"
 MATRIX_TEMPLATE="$ROOT/qa/ios_device_matrix.tsv"
 OUTPUT_ROOT="$ROOT/build-ios/device-qa"
 ACTION="preflight"
@@ -19,6 +22,8 @@ STORE_SHOT=""
 LAYOUT=""
 ALLOW_PROVISIONING=false
 ALLOW_REGISTRATION=false
+ADMIN_BUILD=false
+REQUIRE_GAME_CENTER=true
 
 usage() {
 	cat <<'USAGE'
@@ -40,6 +45,7 @@ Options :
   --scope iphone|ipad|sandbox|capture|all
   --store-shot SCENE              title|tunnel|boost|daily|map|editor|accessibility.
   --layout portrait|wide          Cadrage Debug pour une future capture système.
+  --admin                         Utilise le projet et le bundle iOS Admin Debug.
   --allow-provisioning-updates    Autorise Xcode à créer/télécharger un profil.
   --allow-device-registration     Autorise explicitement l'inscription de l'appareil.
 
@@ -90,6 +96,10 @@ while [[ $# -gt 0 ]]; do
 			LAYOUT="$2"
 			shift 2
 			;;
+		--admin)
+			ADMIN_BUILD=true
+			shift
+			;;
 		--allow-provisioning-updates)
 			ALLOW_PROVISIONING=true
 			shift
@@ -129,7 +139,18 @@ if [[ "$ALLOW_REGISTRATION" == true && "$ALLOW_PROVISIONING" != true ]]; then
 	die "--allow-device-registration exige aussi --allow-provisioning-updates"
 fi
 
-for command in xcodebuild xcrun security codesign jq plutil; do
+if [[ "$ADMIN_BUILD" == true ]]; then
+	PROJECT="$ROOT/build-ios-admin/RicocheyAdmin.xcodeproj"
+	SCHEME="RicocheyAdmin"
+	BUNDLE_ID="com.m4d135.ricochey.admin"
+	APP_NAME="RicocheyAdmin"
+	VARIANT="admin"
+	EXPORT_HINT="./build-native-admin.sh ios --skip-tests"
+	OUTPUT_ROOT="$ROOT/build-ios-admin/device-qa"
+	REQUIRE_GAME_CENTER=false
+fi
+
+for command in xcodebuild xcrun security codesign jq plutil openssl; do
 	command -v "$command" >/dev/null 2>&1 || die "commande requise absente : $command"
 done
 [[ "$(uname -s)" == "Darwin" ]] || die "la QA iOS physique exige macOS"
@@ -174,7 +195,7 @@ collect_device() {
 		WARNINGS+=("CoreDevice n'a pas pu énumérer les appareils")
 		return
 	fi
-	local selected count
+	local selected count selected_id details_json detailed
 	if [[ -n "$DEVICE_SELECTOR" ]]; then
 		count="$(jq --arg wanted "$DEVICE_SELECTOR" '[.result.devices[] | select(.hardwareProperties.platform == "iOS" and .hardwareProperties.reality == "physical") | select(.identifier == $wanted or .hardwareProperties.udid == $wanted or .deviceProperties.name == $wanted)] | length' "$devices_json")"
 		[[ "$count" == "1" ]] || die "--device doit désigner exactement un appareil physique iOS (trouvé : $count)"
@@ -183,6 +204,14 @@ collect_device() {
 		count="$(jq '[.result.devices[] | select(.hardwareProperties.platform == "iOS" and .hardwareProperties.reality == "physical")] | length' "$devices_json")"
 		[[ "$count" != "0" ]] || return
 		selected="$(jq -c '[.result.devices[] | select(.hardwareProperties.platform == "iOS" and .hardwareProperties.reality == "physical")] | sort_by(.connectionProperties.lastConnectionDate // "") | last' "$devices_json")"
+	fi
+	# `list devices` peut conserver un état DDI/tunnel périmé. La commande de
+	# détail réveille CoreDevice et fournit l'état réellement utilisable.
+	selected_id="$(jq -r '.identifier // empty' <<<"$selected")"
+	details_json="$TMP_WORK/device-details.json"
+	if [[ -n "$selected_id" ]] && xcrun devicectl device info details --device "$selected_id" --json-output "$details_json" >/dev/null 2>&1; then
+		detailed="$(jq -c '.result // empty' "$details_json")"
+		[[ -z "$detailed" ]] || selected="$detailed"
 	fi
 	DEVICE_KNOWN=true
 	DEVICE_NAME="$(jq -r '.deviceProperties.name // "inconnu"' <<<"$selected")"
@@ -197,9 +226,19 @@ collect_device() {
 }
 
 collect_signing() {
-	if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "($TEAM_ID)"; then
-		IDENTITY_OK=true
-	fi
+	local identity_line cert_name cert_path subject cert_team
+	while IFS= read -r identity_line; do
+		cert_name="$(sed -nE 's/.*"([^"]+)".*/\1/p' <<<"$identity_line")"
+		[[ -n "$cert_name" ]] || continue
+		cert_path="$TMP_WORK/signing-certificate.pem"
+		security find-certificate -c "$cert_name" -p > "$cert_path" 2>/dev/null || continue
+		subject="$(openssl x509 -in "$cert_path" -noout -subject -nameopt RFC2253 2>/dev/null || true)"
+		cert_team="$(sed -nE 's/.*OU=([^,]+).*/\1/p' <<<"$subject")"
+		if [[ "$cert_team" == "$TEAM_ID" ]]; then
+			IDENTITY_OK=true
+			break
+		fi
+	done < <(security find-identity -v -p codesigning 2>/dev/null | grep 'Apple Development:' || true)
 	local prefs="$HOME/Library/Preferences/com.apple.dt.Xcode.plist"
 	if [[ -f "$prefs" ]] && plutil -p "$prefs" 2>/dev/null | grep -Fq "$TEAM_ID"; then
 		ACCOUNT_OK=true
@@ -240,7 +279,7 @@ collect_readiness() {
 	if [[ "$PROFILE_OK" != true ]]; then
 		BLOCKERS+=("Profil iOS Development Ricochey absent")
 		[[ "$ACCOUNT_OK" == true ]] || BLOCKERS+=("Compte Xcode de l'équipe $TEAM_ID non connecté")
-	elif [[ "$PROFILE_GAME_CENTER" != true ]]; then
+	elif [[ "$REQUIRE_GAME_CENTER" == true && "$PROFILE_GAME_CENTER" != true ]]; then
 		BLOCKERS+=("Le profil Ricochey local ne porte pas l'entitlement Game Center")
 	fi
 	if [[ "$DEVICE_KNOWN" != true ]]; then
@@ -254,14 +293,14 @@ collect_readiness() {
 		local sdk_major="${SDK_VERSION%%.*}" device_major="${DEVICE_OS%%.*}"
 		if [[ "$sdk_major" =~ ^[0-9]+$ && "$device_major" =~ ^[0-9]+$ && "$device_major" -gt "$sdk_major" ]]; then
 			SDK_MISMATCH=true
-			BLOCKERS+=("OS appareil $DEVICE_OS plus récent que le SDK iOS $SDK_VERSION")
+			WARNINGS+=("OS appareil $DEVICE_OS plus récent que le SDK iOS $SDK_VERSION ; DDI/CoreDevice décide de la compatibilité réelle")
 		fi
 		[[ "$PROFILE_DEVICE_OK" == true ]] || BLOCKERS+=("Appareil absent du profil de développement Ricochey")
 	fi
-	if [[ "$IDENTITY_OK" == true && "$PROFILE_OK" == true && "$PROFILE_GAME_CENTER" == true ]]; then
+	if [[ "$IDENTITY_OK" == true && "$PROFILE_OK" == true && ( "$REQUIRE_GAME_CENTER" != true || "$PROFILE_GAME_CENTER" == true ) ]]; then
 		READY_SIGNED_BUILD=true
 	fi
-	if [[ "$READY_SIGNED_BUILD" == true && "$DEVICE_KNOWN" == true && "$PROFILE_DEVICE_OK" == true && "$DEVICE_MODE" == "enabled" && "$DEVICE_DDI" == true && "$SDK_MISMATCH" != true && "$DEVICE_TUNNEL" != "unavailable" && "$DEVICE_TUNNEL" != "disconnected" && "$DEVICE_TUNNEL" != "unknown" ]]; then
+	if [[ "$READY_SIGNED_BUILD" == true && "$DEVICE_KNOWN" == true && "$PROFILE_DEVICE_OK" == true && "$DEVICE_MODE" == "enabled" && "$DEVICE_DDI" == true && "$DEVICE_TUNNEL" != "unavailable" && "$DEVICE_TUNNEL" != "disconnected" && "$DEVICE_TUNNEL" != "unknown" ]]; then
 		READY_INSTALL=true
 	fi
 }
@@ -300,6 +339,7 @@ write_preflight_json() {
 		--arg sdk "$SDK_VERSION" \
 		--arg team "$TEAM_ID" \
 		--arg bundle "$BUNDLE_ID" \
+		--arg variant "$VARIANT" \
 		--arg profile_name "$PROFILE_NAME" \
 		--arg profile_file "$profile_file" \
 		--arg device_name "$DEVICE_NAME" \
@@ -322,12 +362,12 @@ write_preflight_json() {
 		--argjson ready_install "$READY_INSTALL" \
 		--argjson blockers "$blockers_json" \
 		--argjson warnings "$warnings_json" \
-		'{schema: 1, generated_at: $generated_at, project: {team_id: $team, bundle_id: $bundle}, toolchain: {xcode: $xcode, iphoneos_sdk: $sdk}, signing: {identity: $identity, xcode_account: $account, profile: $profile, profile_name: $profile_name, profile_file: $profile_file, game_center: $profile_game_center, selected_device_in_profile: $profile_device}, device: {known: $device_known, name: $device_name, model: $device_model, udid_suffix: $device_udid_suffix, os: $device_os, build: $device_build, release_type: $device_release, developer_mode: $developer_mode, ddi_services: $ddi, tunnel: $tunnel, sdk_mismatch: $sdk_mismatch}, readiness: {signed_build: $ready_build, install_and_launch: $ready_install}, blockers: $blockers, warnings: $warnings}' \
+		'{schema: 1, generated_at: $generated_at, project: {variant: $variant, team_id: $team, bundle_id: $bundle}, toolchain: {xcode: $xcode, iphoneos_sdk: $sdk}, signing: {identity: $identity, xcode_account: $account, profile: $profile, profile_name: $profile_name, profile_file: $profile_file, game_center: $profile_game_center, selected_device_in_profile: $profile_device}, device: {known: $device_known, name: $device_name, model: $device_model, udid_suffix: $device_udid_suffix, os: $device_os, build: $device_build, release_type: $device_release, developer_mode: $developer_mode, ddi_services: $ddi, tunnel: $tunnel, sdk_mismatch: $sdk_mismatch}, readiness: {signed_build: $ready_build, install_and_launch: $ready_install}, blockers: $blockers, warnings: $warnings}' \
 		> "$destination"
 }
 
 print_preflight() {
-	printf '\nRicochey · préflight iOS physique\n'
+	printf '\nRicochey · préflight iOS physique · %s\n' "$VARIANT"
 	printf '  Toolchain        %s  Xcode %s · SDK iOS %s\n' "$(bool_word true)" "$XCODE_VERSION" "$SDK_VERSION"
 	printf '  Identité         %s  équipe %s\n' "$(bool_word "$IDENTITY_OK")" "$TEAM_ID"
 	printf '  Compte Xcode     %s  équipe connectée\n' "$(bool_word "$ACCOUNT_OK")"
@@ -360,48 +400,52 @@ require_runtime_device() {
 	[[ "$DEVICE_KNOWN" == true ]] || die "aucun appareil physique sélectionné"
 	[[ "$DEVICE_MODE" == "enabled" ]] || die "mode développeur non activé"
 	[[ "$DEVICE_DDI" == true ]] || die "services DDI indisponibles ; utiliser un Xcode compatible avec iOS $DEVICE_OS"
-	[[ "$SDK_MISMATCH" != true ]] || die "SDK iOS $SDK_VERSION incompatible avec l'appareil iOS $DEVICE_OS"
 	[[ "$DEVICE_TUNNEL" != "unavailable" && "$DEVICE_TUNNEL" != "disconnected" && "$DEVICE_TUNNEL" != "unknown" ]] || die "connexion appareil non opérationnelle ($DEVICE_TUNNEL)"
 }
 
 build_signed() {
 	collect_all
-	[[ -d "$PROJECT" ]] || die "projet Xcode absent ; lancer d'abord ./build-native.sh ios --skip-tests"
+	[[ -d "$PROJECT" ]] || die "projet Xcode absent ; lancer d'abord $EXPORT_HINT"
 	[[ "$IDENTITY_OK" == true ]] || die "identité Apple Development absente pour $TEAM_ID"
 	if [[ "$PROFILE_OK" != true ]]; then
 		[[ "$ALLOW_PROVISIONING" == true ]] || die "profil Ricochey absent ; reconnecter le compte Xcode puis relancer avec --allow-provisioning-updates"
 		[[ "$ACCOUNT_OK" == true ]] || die "aucun compte Xcode connecté pour l'équipe $TEAM_ID"
 	fi
 	local destination='generic/platform=iOS'
-	local provisioning_args=()
+	# Bash 3.2 (encore livré par macOS) traite parfois l'expansion d'un tableau vide
+	# comme une variable non définie sous `set -u`. Le tableau Xcode reste toujours
+	# non vide grâce à -quiet, même sans option de provisioning.
+	local xcode_args=("-quiet")
 	if [[ "$ALLOW_PROVISIONING" == true ]]; then
-		provisioning_args+=("-allowProvisioningUpdates")
+		xcode_args+=("-allowProvisioningUpdates")
 	fi
 	if [[ "$ALLOW_REGISTRATION" == true ]]; then
 		require_runtime_device
 		destination="platform=iOS,id=$DEVICE_UDID"
-		provisioning_args+=("-allowProvisioningDeviceRegistration")
+		xcode_args+=("-allowProvisioningDeviceRegistration")
 	fi
 	local derived="$OUTPUT_ROOT/DerivedData"
 	local log="$OUTPUT_ROOT/xcode-debug.log"
-	local app="$derived/Build/Products/Debug-iphoneos/Ricochey.app"
+	local app="$derived/Build/Products/Debug-iphoneos/$APP_NAME.app"
 	mkdir -p "$OUTPUT_ROOT"
 	rm -rf "$derived"
 	printf '\nCompilation signée Debug · destination %s\n' "$destination"
+	xcode_args+=(
+		-project "$PROJECT"
+		-scheme "$SCHEME"
+		-configuration Debug
+		-sdk iphoneos
+		-destination "$destination"
+		-derivedDataPath "$derived"
+		build
+	)
 	set +e
-	xcodebuild -quiet \
-		"${provisioning_args[@]}" \
-		-project "$PROJECT" \
-		-scheme "$SCHEME" \
-		-configuration Debug \
-		-sdk iphoneos \
-		-destination "$destination" \
-		-derivedDataPath "$derived" \
-		build 2>&1 | tee "$log"
+	xcodebuild "${xcode_args[@]}" 2>&1 | tee "$log"
 	local build_status=${PIPESTATUS[0]}
 	set -e
 	[[ $build_status -eq 0 ]] || die "build Xcode signé en échec (voir $log)"
-	[[ -d "$app" && -x "$app/Ricochey" ]] || die "app Debug absente après build"
+	[[ -d "$app" && -x "$app/$APP_NAME" ]] || die "app Debug absente après build"
+	[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" == "$BUNDLE_ID" ]] || die "bundle inattendu dans l'app Debug"
 	codesign --verify --deep --strict "$app"
 	[[ -f "$app/embedded.mobileprovision" ]] || die "profil embarqué absent"
 	printf 'BUILD-SIGNED OK : %s\n' "$app"
@@ -416,7 +460,7 @@ embedded_profile_has_device() {
 install_app() {
 	collect_all
 	require_runtime_device
-	local app="$OUTPUT_ROOT/DerivedData/Build/Products/Debug-iphoneos/Ricochey.app"
+	local app="$OUTPUT_ROOT/DerivedData/Build/Products/Debug-iphoneos/$APP_NAME.app"
 	[[ -d "$app" ]] || die "app signée absente ; lancer l'action build"
 	codesign --verify --deep --strict "$app" || die "signature de l'app invalide"
 	embedded_profile_has_device "$app" || die "le profil embarqué n'autorise pas l'appareil sélectionné"
@@ -442,12 +486,21 @@ launch_app() {
 		launch_args+=("--wide")
 	fi
 	mkdir -p "$OUTPUT_ROOT"
-	xcrun devicectl device process launch \
-		--device "$DEVICE_UDID" \
-		--terminate-existing \
-		--json-output "$OUTPUT_ROOT/launch.json" \
-		--log-output "$OUTPUT_ROOT/launch.log" \
-		"$BUNDLE_ID" "${launch_args[@]}"
+	if [[ -n "$STORE_SHOT" || -n "$LAYOUT" ]]; then
+		xcrun devicectl device process launch \
+			--device "$DEVICE_UDID" \
+			--terminate-existing \
+			--json-output "$OUTPUT_ROOT/launch.json" \
+			--log-output "$OUTPUT_ROOT/launch.log" \
+			"$BUNDLE_ID" "${launch_args[@]}"
+	else
+		xcrun devicectl device process launch \
+			--device "$DEVICE_UDID" \
+			--terminate-existing \
+			--json-output "$OUTPUT_ROOT/launch.json" \
+			--log-output "$OUTPUT_ROOT/launch.log" \
+			"$BUNDLE_ID"
+	fi
 	printf 'LAUNCH-DEVICE OK : %s%s\n' "$BUNDLE_ID" "${STORE_SHOT:+ · scène $STORE_SHOT}"
 }
 

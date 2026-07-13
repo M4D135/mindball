@@ -116,7 +116,10 @@ build_ios_admin() {
 	verify_admin_artifact "$pck"
 	remove_unused_ios_permissions "$source_dir/RicocheyAdmin-Info.plist"
 	validate_ios_privacy "$output_root/PrivacyInfo.xcprivacy"
-	/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.game-center' "$source_dir/RicocheyAdmin.entitlements" | grep -q true
+	if /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.game-center' "$source_dir/RicocheyAdmin.entitlements" >/dev/null 2>&1; then
+		printf 'Le build iOS Admin local ne doit pas demander Game Center.\n' >&2
+		exit 1
+	fi
 
 	printf '\n==> Compilation Xcode Debug iOS Admin arm64 (sans signature)\n'
 	/usr/bin/xcodebuild -quiet \
@@ -144,11 +147,15 @@ build_ios_admin() {
 	[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" == "com.m4d135.ricochey.admin" ]]
 	/usr/bin/otool -L "$binary" > "$derived/linked-libraries.txt"
 	/usr/bin/nm "$binary" > "$derived/exported-symbols.txt"
-	grep -q '/StoreKit.framework/StoreKit' "$derived/linked-libraries.txt"
-	grep -q '/GameKit.framework/GameKit' "$derived/linked-libraries.txt"
-	grep -q '/usr/lib/swift/libswiftCore.dylib' "$derived/linked-libraries.txt"
-	grep -q 'register_godot_storekit2_types' "$derived/exported-symbols.txt"
-	grep -q 'register_gamecenter_types' "$derived/exported-symbols.txt"
+	if grep -Eq '/StoreKit\.framework/StoreKit|/GameKit\.framework/GameKit' "$derived/linked-libraries.txt"; then
+		printf 'Le build iOS Admin local ne doit pas lier les capacités commerciales Apple.\n' >&2
+		exit 1
+	fi
+	if grep -Eq 'register_godot_storekit2_types|register_gamecenter_types' "$derived/exported-symbols.txt"; then
+		printf 'Un plugin commercial Apple a été lié dans le build iOS Admin local.\n' >&2
+		exit 1
+	fi
+	printf 'StoreKit et Game Center restent réservés au build iOS public.\n'
 	printf 'App iOS Admin Debug non signée validée : %s\n' "$app"
 }
 

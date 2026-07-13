@@ -77,7 +77,7 @@ La matrice opérationnelle versionnée se trouve dans `source/godot/qa/ios_devic
 | Installation | installation neuve, mise à jour, réinstallation | lancement sans crash, sauvegarde conforme |
 | Appareils | iPhone A12/A13, iPhone récent, iPad | 60 fps cible, mémoire, chauffe 15 min |
 | Orientation | portrait, wide, rotation, fenêtrage iPad | HUD et safe areas sans chevauchement |
-| Contrôles | tactile Simple/Classique, clavier/souris iPad | aucune commande bloquée |
+| Contrôles | tactile 1 Doigt/Normal, clavier/souris iPad | aucune commande bloquée, aucun départ automatique |
 | Audio | silencieux, volume, écouteurs, interruption | aucune musique forcée |
 | Sauvegarde | force-quit en run, terminal, reprise | aucun double crédit XP/éclats |
 | StoreKit | achat, annulation, pending, restore, refund/revocation | aucun droit prématuré ou persistant à tort |

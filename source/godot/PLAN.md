@@ -69,8 +69,8 @@ procédural par matériau, **persistance** `user://`, **mode démo**, **exports 
 polish renderer 1:1, profilage mobile et signatures stores. Lancer : `~/bin/godot --path godot/` ou
 `./build-native.sh all` depuis `source/godot/`.
 Commandes desktop : souris=raquette, clic/Q=avancer, clic droit/S=boost, D=horizontal/vertical, M=son, Espace=lancer,
-R=rejouer, P=pause, C=reprendre, N=nouvelle partie et 5=défi quotidien au titre. Mobile SIMPLE : un doigt dirige avec avance automatique, bouton/double tap
-pour le boost et bouton pause ; le mode CLASSIC 2/3 doigts reste disponible. Le Web est désormais
+R=rejouer, P=pause, C=reprendre, N=nouvelle partie et 5=défi quotidien au titre. Mobile NORMAL par défaut : un doigt vise, deux avancent et trois boostent. En mode 1 DOIGT, le contact maintenu dirige et avance, tandis que le relâchement arrête le couloir ; bouton/double tap
+pour le boost et bouton pause. Le Web est désormais
 le laboratoire principal avant les exports finaux macOS, iOS, Windows et Linux. Options visuelles et sensorielles :
 palette DALTONIENNE, runes de bonus et HUD 124 %, persistants sur toutes les plateformes. Le dernier
 stage validé peut être repris après fermeture ou crash sans doubler XP/éclats. La carte CARTE expose

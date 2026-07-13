@@ -26,7 +26,7 @@ La première commande crée `build-macos-admin/RicocheyAdmin.app`. La seconde cr
 
 Dans l’app, ouvrir `OPTIONS → ADMIN`, puis entrer le même code. `F8` reste un raccourci direct sur macOS. Le projet source lancé depuis l’éditeur et toute build Debug native contenant les ressources Admin suivent le même contrat. Les cinq presets Release publics excluent physiquement le panneau et son garde d’accès.
 
-La variante iOS Admin sert au développement local et aux appareils de test autorisés. Elle ne doit être ni archivée pour l’App Store, ni envoyée sur TestFlight, ni substituée au projet public `build-ios/Ricochey.xcodeproj`.
+La variante iOS Admin sert au développement local et aux appareils de test autorisés. Pour rester signable par la Personal Team, elle n’embarque ni la capacité In-App Purchase ni Game Center ; ces intégrations restent actives et contrôlées dans le build iOS public. Elle ne doit être ni archivée pour l’App Store, ni envoyée sur TestFlight, ni substituée au projet public `build-ios/Ricochey.xcodeproj`.
 
 ## Outils disponibles
 

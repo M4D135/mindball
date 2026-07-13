@@ -6,7 +6,8 @@
 ## (z-buffer) ; lignes/wireframes TRANSPARENTS par-dessus (accumulés puis émis si non vides).
 ## Commandes desktop : souris/flèches = raquette · clic gauche/Q = avancer · clic droit/S = boost
 ## · D = basculer HORIZONTAL/VERTICAL · M = son · 5 = défi quotidien · C = reprendre · N = nouvelle partie au titre.
-## Mobile SIMPLE : un doigt dirige, avance auto, bouton/double tap = boost. CLASSIC 2/3 doigts en option.
+## Mobile CLASSIC par défaut : 1 doigt vise, 2 avancent, 3 boostent.
+## SIMPLE : le doigt maintenu vise et avance, sans mouvement automatique.
 extends Node3D
 
 const C := preload("res://core/constants.gd")
@@ -81,7 +82,7 @@ var _tapT := 0.0
 var _tapMoved := 0.0
 var _pendingTap := false
 var _touchMode := false
-var _touchControls := MobileControls.MODE_SIMPLE
+var _touchControls := MobileControls.MODE_CLASSIC
 var _touchBoostT := 0.0
 var _lastTapReleaseMs := -100000
 # --- SOURIS DESKTOP (Mac) : la raquette SUIT la souris (Light Corridor original), clic court = lancer ---
@@ -320,7 +321,7 @@ func _load_local_settings() -> void:
 		if d.has("render_quality"):
 			_renderQuality = clampi(int(d.get("render_quality", RENDER_QUALITY_STRONG)), RENDER_QUALITY_WEAK, RENDER_QUALITY_STRONG)
 			_renderQualityManual = bool(d.get("render_quality_manual", true))
-			_touchControls = MobileControls.normalize_mode(d.get("touch_controls", MobileControls.MODE_SIMPLE))
+			_touchControls = MobileControls.mode_from_settings(d)
 			_reducedFx = bool(d.get("reduced_fx", false))
 		_colorMode = Accessibility.normalize_color_mode(d.get("color_mode", Accessibility.COLOR_STANDARD))
 		_hudSize = Accessibility.normalize_hud_size(d.get("hud_size", Accessibility.HUD_NORMAL))
@@ -335,6 +336,7 @@ func _save_local_settings() -> void:
 		"render_quality": _renderQuality,
 		"render_quality_manual": _renderQualityManual,
 		"touch_controls": _touchControls,
+		"touch_controls_version": MobileControls.SETTINGS_VERSION,
 		"reduced_fx": _reducedFx,
 		"color_mode": _colorMode,
 		"hud_size": _hudSize,
@@ -1492,7 +1494,7 @@ func _configure_store_capture_scene() -> void:
 			_set_campaign_mode("generated")
 			game.status = "title"
 			_optionsOpen = true
-			_set_touch_controls(MobileControls.MODE_SIMPLE, false)
+			_set_touch_controls(MobileControls.MODE_CLASSIC, false)
 			_set_reduced_fx(true, false)
 			_set_color_mode(Accessibility.COLOR_ASSIST, false)
 			_set_hud_size(Accessibility.HUD_LARGE, false)
@@ -5259,8 +5261,8 @@ func _gather_input(dt: float) -> void:
 			return
 	elif game.status != "intro":
 		_titleSinceMs = -1
-	# === TACTILE === SIMPLE : 1 doigt + avance auto + boost impulsionnel.
-	# CLASSIC reste disponible : 1 doigt vise · 2 avancent · 3 boostent.
+	# === TACTILE === SIMPLE : 1 doigt maintenu vise + avance ; arrêt au relâchement hors boost explicite.
+	# CLASSIC par défaut : 1 doigt vise · 2 avancent · 3 boostent.
 	if _firstTouch != -1:
 		_tapT += dt
 	_touchBoostT = maxf(0.0, _touchBoostT - dt)

@@ -35,7 +35,7 @@ var local_telemetry_count := 0
 var local_telemetry_status := ""
 var difficulty := 1
 var render_quality := 1
-var touch_controls := "simple"
+var touch_controls := "classic"
 var reduced_fx := false
 var color_mode := "standard"
 var hud_size := "normal"
@@ -91,7 +91,7 @@ var _fontB: Font           # variante GRASSE pour le logo titre
 var _titleWide: Texture2D
 var _titlePortrait: Texture2D
 var _titleArt: Texture2D   # fallback synthwave de l'écran titre (SVG importé)
-const VERSION := "BUILD 147"
+const VERSION := "BUILD 148"
 const MOBILE_ACTION_H := 44.0   # cible tactile confortable en points CSS / logical pixels
 var _bootMs: int = -1       # horodatage 1er rendu → écran de chargement le temps que les reflets se remplissent
 var _scoreShown := 0        # score interpolé (cascade vers game.score)
@@ -1305,7 +1305,7 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 				draw_rect(qr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		for control in ["simple", "classic"]:
 			var cr := controls_choice_rect(control, sz)
-			_draw_action_button(cr, "1 DOIGT" if control == "simple" else "CLASSIQUE", Color(0.52, 1.0, 0.35))
+			_draw_action_button(cr, "1 DOIGT" if control == "simple" else "NORMAL", Color(0.52, 1.0, 0.35))
 			if touch_controls == control:
 				draw_rect(cr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
 		for fx in ["comfort", "neon"]:

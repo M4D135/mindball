@@ -64,8 +64,14 @@ func _initialize() -> void:
 	var script := _read("res://ios-device-qa.sh")
 	for token in [
 		"devicectl list devices --json-output",
+		"devicectl device info details",
 		"ddiServicesAvailable",
 		"security find-identity",
+		"openssl x509",
+		"GNXSSCX5F5",
+		"--admin",
+		"build-ios-admin/RicocheyAdmin.xcodeproj",
+		"com.m4d135.ricochey.admin",
 		"--allow-provisioning-updates",
 		"--allow-device-registration",
 		"--allow-device-registration exige aussi --allow-provisioning-updates",
@@ -74,16 +80,21 @@ func _initialize() -> void:
 		"PREUVE ABSENTE",
 		"--store-capture",
 		"--store-shot=$STORE_SHOT",
+		'if [[ -n "$STORE_SHOT" || -n "$LAYOUT" ]]',
 	]:
 		_check(script.contains(token), "pipeline contient %s" % token)
 	_check(script.contains("Par défaut, aucune écriture n'est faite dans le compte Apple"), "préflight annoncé sans mutation")
+	_check(script.contains('local xcode_args=("-quiet")') and not script.contains('"${provisioning_args[@]}"'), "build signé compatible Bash macOS sans tableau vide")
 	_check(not script.contains("00008130-"), "aucun UDID personnel codé en dur")
 	_check(not script.contains("--capture-rehearsal") and not script.contains('launch_args+=("--shot")'), "lancement physique sans faux mode PREVIEW")
 
 	var docs_root := ProjectSettings.globalize_path("res://").path_join("../../docs").simplify_path()
 	var workflow := _read(docs_root.path_join("IOS_DEVICE_QA.md"))
-	_check(workflow.contains("aucune build Ricochey signée, installée ou lancée"), "état physique non survendu")
-	_check(workflow.contains("Xcode `26.6`, SDK iOS `26.5`") and workflow.contains("iOS `27.0` bêta"), "incompatibilité locale tracée")
+	_check(workflow.contains("signé Apple Development et installé") and workflow.contains("aucune validation tactile ou thermique"), "signature/installation prouvées sans survendre la recette")
+	_check(workflow.contains("Xcode `26.6`, SDK iOS `26.5`") and workflow.contains("iOS `27.0` bêta"), "écart SDK/appareil tracé")
+	_check(workflow.contains("GNXSSCX5F5") and workflow.contains("Team ID"), "Team ID réelle tracée")
+	_check(workflow.contains("--admin") and workflow.contains("RicocheyAdmin"), "installation Admin documentée")
+	_check(workflow.contains("VPN et gestion de l’appareil") and workflow.contains("Faire confiance"), "approbation initiale du développeur documentée")
 	_check(workflow.contains("developer.apple.com/support/xcode/"), "support Xcode Apple cité")
 	_check(workflow.contains("limite le nombre d’appareils enregistrables"), "coût d'enregistrement appareil expliqué")
 	_check(workflow.contains("Un `TODO`, `FAIL`, `BLOCKED`, une preuve vide ou un chemin absent interdit le verdict final"), "go/no-go à preuves documenté")

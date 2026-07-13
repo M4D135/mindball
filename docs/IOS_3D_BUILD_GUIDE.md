@@ -7,7 +7,7 @@ Ricochey n’a plus besoin d’être « refait en 3D ». La scène `source/godot
 - Godot 4.7 stable avec templates d’export.
 - Xcode 26.6, compilation testée avec le SDK iOS 26.5.
 - Bundle ID : `com.m4d135.ricochey`.
-- Équipe Apple : `6HJRVKZU33`.
+- Team ID Apple vérifiée dans le certificat : `GNXSSCX5F5`.
 - Déploiement minimum : iOS/iPadOS 16.0.
 - Appareils : iPhone et iPad, arm64, socle A12.
 - Méthode Release : App Store.
@@ -52,7 +52,7 @@ cd source/godot
 
 La commande exporte `build-ios-admin/RicocheyAdmin.xcodeproj`, vérifie que les ressources Admin sont réellement dans le PCK, puis compile une app Debug arm64 non signée. Cette app utilise `com.m4d135.ricochey.admin`, afin de ne pas remplacer l’app publique `com.m4d135.ricochey` sur un appareil de développement.
 
-Cette variante est un outil local : ne pas l’archiver, ne pas l’envoyer sur TestFlight et ne jamais utiliser son projet pour une soumission App Store. L’app commerciale continue d’être générée exclusivement par `./build-native.sh ios` et son pipeline refuse toute ressource Admin.
+Cette variante est un outil local : elle retire les capacités In-App Purchase et Game Center pour être signable par la Personal Team. Ne pas l’archiver, ne pas l’envoyer sur TestFlight et ne jamais utiliser son projet pour une soumission App Store. L’app commerciale continue d’être générée exclusivement par `./build-native.sh ios`, conserve StoreKit/Game Center et refuse toute ressource Admin.
 
 ## Tester sur un iPhone ou un iPad
 
@@ -67,7 +67,7 @@ Il sépare les blocages de code, compte Xcode, profil, OS/DDI et connexion appar
 
 1. Ouvrir `source/godot/build-ios/Ricochey.xcodeproj` dans Xcode.
 2. Sélectionner la target **Ricochey**, puis **Signing & Capabilities**.
-3. Activer **Automatically manage signing**, choisir l’équipe `ciantemar@me.com (6HJRVKZU33)` et confirmer que Game Center est autorisé pour l’App ID.
+3. Activer **Automatically manage signing**, choisir la Personal Team `GNXSSCX5F5` du compte Apple connecté et confirmer que Game Center est autorisé pour l’App ID public.
 4. Dans **Product → Scheme → Edit Scheme**, régler l’action **Run** sur **Debug** ; conserver **Archive** en **Release**.
 5. Brancher l’appareil, le sélectionner comme destination, puis lancer avec **Run**.
 6. Au premier essai, activer le mode développeur et approuver le certificat sur l’appareil si iOS le demande.

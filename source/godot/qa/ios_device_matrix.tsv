@@ -4,8 +4,8 @@ IPH-002	iphone	P0	reprise	Mise à jour par-dessus la build précédente	Profil e
 IPH-003	iphone	P0	orientation	Titre et jeu en portrait	HUD dans les safe areas sans chevauchement	TODO	PENDING	-
 IPH-004	iphone	P0	orientation	Titre et jeu en paysage wide	HUD dans les safe areas sans chevauchement	TODO	PENDING	-
 IPH-005	iphone	P0	orientation	Dix rotations portrait/paysage pendant titre pause et run	Aucun blocage entrée caméra ou bouton fantôme	TODO	PENDING	-
-IPH-006	iphone	P0	contrôles	Mode tactile 1 DOIGT sur trois stages	Direction avance automatique et boost restent fiables	TODO	PENDING	-
-IPH-007	iphone	P0	contrôles	Mode tactile CLASSIQUE à un deux puis trois doigts	Visée avance et boost sont distincts sans geste perdu	TODO	PENDING	-
+IPH-006	iphone	P0	contrôles	Mode tactile 1 DOIGT sur trois stages	Le contact dirige et avance ; le relâchement stoppe sans dérive ; le boost reste fiable	TODO	PENDING	-
+IPH-007	iphone	P0	contrôles	Mode tactile NORMAL à un deux puis trois doigts	Visée avance et boost sont distincts sans geste perdu ; NORMAL est sélectionné au premier lancement	TODO	PENDING	-
 IPH-008	iphone	P0	contrôles	Pause reprise boost atelier et quit en portrait puis paysage	Chaque hitbox déclenche uniquement sa commande visible	TODO	PENDING	-
 IPH-009	iphone	P0	level-design	Parcourir les stages retouchés à triangles et passages bas	Aucun obstacle impassable ni ouverture à ras du sol	TODO	PENDING	-
 IPH-010	iphone	P0	sauvegarde	Force-quit pendant un run puis relance	Reprise exacte sans double XP éclats ou médaille	TODO	PENDING	-
@@ -19,7 +19,7 @@ IPH-017	iphone	P0	sécurité	Lancer F8 et les arguments capture sur une build Re
 IPD-001	ipad	P0	installation	Installation neuve et lancement sur iPad	Titre affiché sans crash ni permission inattendue	TODO	PENDING	-
 IPD-002	ipad	P0	orientation	Portrait paysage et rotations répétées	HUD safe areas et caméra restent cohérents	TODO	PENDING	-
 IPD-003	ipad	P0	fenêtrage	Plein écran puis tailles de fenêtre iPad compatibles	Contenu utilisable sans bouton coupé ni zone morte	TODO	PENDING	-
-IPD-004	ipad	P0	contrôles	Modes tactiles 1 DOIGT et CLASSIQUE	Direction avance et boost répondent sans conflit	TODO	PENDING	-
+IPD-004	ipad	P0	contrôles	Modes tactiles 1 DOIGT et NORMAL	Direction arrêt avance et boost répondent sans conflit	TODO	PENDING	-
 IPD-005	ipad	P0	clavier-souris	Clavier et souris iPad avec Q avancer S boost D orientation	Aucune collision de raccourci et indicateur discret	TODO	PENDING	-
 IPD-006	ipad	P0	level-design	Parcourir triangles ouvertures mobiles et passages bas	Toutes les formes visibles restent franchissables	TODO	PENDING	-
 IPD-007	ipad	P0	performance	Run continu de quinze minutes en paysage	Cible 60 fps mémoire stable et chauffe acceptable	TODO	PENDING	-

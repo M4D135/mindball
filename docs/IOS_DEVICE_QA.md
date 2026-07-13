@@ -21,46 +21,61 @@ Par défaut, le script :
 
 Un préflight bloqué sort avec le code `3`. C’est un résultat de diagnostic, pas un échec du gameplay.
 
-## État constaté le 11 juillet 2026
+## État constaté le 13 juillet 2026
 
 L’audit local a établi les points suivants sans prétendre à une validation physique :
 
 - Xcode `26.6`, SDK iOS `26.5` ;
 - iPhone 15 Pro Max appairé, iOS `27.0` bêta, mode développeur activé ;
-- services DDI indisponibles et tunnel CoreDevice déconnecté ;
-- identité `Apple Development` valide pour l’équipe `6HJRVKZU33` ;
-- aucun compte Xcode connecté pour cette équipe ;
-- aucun profil de développement local pour `com.m4d135.ricochey` ; le seul profil local trouvé concernait une autre équipe et une autre app ;
-- build Release arm64 non signé déjà vert, mais **aucune build Ricochey signée, installée ou lancée sur cet iPhone**.
+- services DDI disponibles et tunnel CoreDevice connecté après interrogation détaillée de l’appareil ; la liste CoreDevice simple peut conserver un état périmé ;
+- identité `Apple Development` valide dont le sujet de certificat porte `OU=GNXSSCX5F5` : c’est la Team ID réelle ; la valeur entre parenthèses dans le nom lisible du certificat n’est pas utilisée comme Team ID ;
+- compte Apple du propriétaire connecté dans Xcode à la Personal Team `GNXSSCX5F5` ;
+- profil `iOS Team Provisioning Profile: com.m4d135.ricochey.admin` créé pour la Personal Team, avec l’UDID de l’iPhone autorisé ;
+- build Release public arm64 non signé vert ; build `RicocheyAdmin.app` signé Apple Development et installé sur l’iPhone ;
+- développeur approuvé dans les Réglages iOS, lancement CoreDevice réussi et processus `RicocheyAdmin` confirmé actif ; aucune validation tactile ou thermique n’est encore revendiquée.
 
-Apple répertorie Xcode 26.6 avec le SDK iOS 26.5, tandis que la branche Xcode 27 fournit le SDK et le support d’appareil iOS 27. Utiliser un Xcode dont la colonne « Device Support » couvre l’OS réellement installé : [Xcode — support officiel](https://developer.apple.com/support/xcode/).
+Apple répertorie Xcode 26.6 avec le SDK iOS 26.5. L’iPhone sous iOS 27 bêta apparaît néanmoins comme destination Xcode et CoreDevice expose un DDI fonctionnel ; le pipeline traite donc l’écart de version comme un avertissement tant que DDI et tunnel sont opérationnels. En cas de régression de connexion, utiliser un Xcode dont la colonne « Device Support » couvre l’OS installé : [Xcode — support officiel](https://developer.apple.com/support/xcode/).
 
-## Lever les deux blocages Apple
+## Provisionnement reproductible
 
-1. Installer ou sélectionner Xcode 27 bêta 3 ou plus récent tant que l’iPhone reste sous iOS 27 bêta. Ne pas remplacer l’outil de production sans conserver Xcode 26.6 : les deux applications peuvent cohabiter et `xcode-select` permet de choisir explicitement celle du sprint.
-2. Dans **Xcode → Settings → Apple Accounts**, connecter le compte appartenant à l’équipe `6HJRVKZU33`. Apple exige un compte associé à l’équipe pour que la signature automatique crée les assets nécessaires : [exécuter sur appareil physique](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices).
-3. Brancher l’iPhone par câble, le déverrouiller, accepter **Trust** si demandé et attendre que Device Hub termine la préparation. Le mode développeur est déjà activé sur l’appareil audité.
-4. Relancer le préflight jusqu’à obtenir un profil Ricochey, `ddi_services: true`, un tunnel opérationnel et l’UDID présent dans le profil.
+1. Conserver le compte Apple du propriétaire connecté dans **Xcode → Settings → Apple Accounts** et vérifier la Personal Team `GNXSSCX5F5`.
+2. Garder l’iPhone déverrouillé et joignable par câble ou réseau local ; le mode développeur, DDI et le tunnel sont déjà opérationnels sur l’appareil audité.
+3. Autoriser explicitement Xcode à créer le profil, puis, si Xcode le demande, autoriser séparément l’inscription de l’appareil.
+4. Relancer le préflight jusqu’à obtenir un profil Ricochey et l’UDID présent dans ce profil.
 
 Apple limite le nombre d’appareils enregistrables par famille et par année. Le script ne déclenche donc jamais cette opération implicitement : [distribution aux appareils enregistrés](https://developer.apple.com/documentation/xcode/distributing-your-app-to-registered-devices).
 
 ## Build, inscription explicite et lancement
 
-Après reconnexion du compte :
+Pour créer ou rafraîchir le profil public :
 
 ```bash
 ./ios-device-qa.sh build --allow-provisioning-updates
+```
+
+Pour la variante locale avec `OPTIONS → ADMIN`, construire d’abord son projet puis utiliser le même pipeline avec `--admin` :
+
+```bash
+./build-native-admin.sh ios --skip-tests
+./ios-device-qa.sh build --admin --allow-provisioning-updates
 ```
 
 Si le portail ne connaît pas encore l’appareil, et seulement après avoir décidé d’utiliser un slot annuel :
 
 ```bash
 ./ios-device-qa.sh run \
+  --admin \
   --allow-provisioning-updates \
   --allow-device-registration
 ```
 
-`--allow-device-registration` est refusé sans `--allow-provisioning-updates`. Le build est Debug, local et signé Apple Development ; aucune archive de distribution n’est créée.
+`--allow-device-registration` est refusé sans `--allow-provisioning-updates`. Le build est Debug, local et signé Apple Development ; aucune archive de distribution n’est créée. La variante Admin utilise `RicocheyAdmin.app` et le bundle `com.m4d135.ricochey.admin`, distincts de l’app publique. Elle retire In-App Purchase et Game Center afin de rester provisionnable par la Personal Team ; le preset public conserve ces capacités pour le futur compte Apple Developer de distribution.
+
+À la toute première installation Personal Team, approuver le certificat sur l’iPhone dans **Réglages → Général → VPN et gestion de l’appareil → App du développeur → Faire confiance**, puis relancer :
+
+```bash
+./ios-device-qa.sh launch --admin
+```
 
 Pour répéter un cadrage sur la vraie app Debug, sans bandeau PREVIEW et sans écrire un faux PNG local :
 
@@ -100,7 +115,7 @@ Le scope `all` exige les lignes iPhone, iPad, sandbox StoreKit/Game Center et le
 
 - Quinze minutes de jeu continu en profil FLUIDE, puis mémoire, batterie, température ressentie et éventuels hangs.
 - Portrait, paysage, dix rotations, pause et reprise pendant le mouvement.
-- Modes tactiles **1 DOIGT** et **CLASSIQUE**, avec boost, Atelier, Pause et Quit.
+- Mode tactile **NORMAL** sélectionné par défaut (1 doigt vise, 2 avancent, 3 boostent) et mode **1 DOIGT** sans avance automatique, avec boost, Atelier, Pause et Quit.
 - Stages contenant petits triangles, ouvertures mobiles et passages bas ; toute collision impassable est P0.
 - Mode silencieux, écouteurs, interruption audio, haptique activée/désactivée.
 - Force-quit en run, reprise exacte, absence de double récompense.

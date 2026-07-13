@@ -6,7 +6,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 
 | Cible | Résultat automatisé | État distribution |
 |---|---|---|
-| iOS/iPadOS | Projet Xcode App Store, iOS 16, iPhone+iPad, A12, arm64 ; StoreKit 2, GameKit, entitlement Game Center et Swift liés ; compilation Release sans signature réussie ; préflight appareil/signature et matrice de preuves automatisés | Compte Xcode de l'équipe à reconnecter, profil Ricochey à créer, Xcode compatible avec l'iOS 27 bêta de l'iPhone audité, produits/leaderboard App Store Connect, transactions/scores sandbox, TestFlight et recette physique requis |
+| iOS/iPadOS | Projet public App Store arm64 avec StoreKit 2/Game Center/Swift ; variante Admin sans capacités commerciales signée par la Personal Team, profil créé, app installée et processus lancé sur l’iPhone 15 Pro Max | Recette tactile/thermique Admin ; adhésion Apple Developer, produits/leaderboard, sandbox, TestFlight et signature de distribution encore requis pour le public |
 | macOS | `.app` universelle x86_64 + arm64 ; lancement headless et intégrité de signature ad hoc validés | Certificat Developer ID, hardened runtime et notarisation requis pour vente directe |
 | Windows | PE32+ x86_64 ; PCK séparé et inclus dans le ZIP | Certificat Authenticode et validation SmartScreen requis |
 | Linux | ELF x86_64 et archive exécutable générés | Essais Ubuntu/SteamOS et choix du format de distribution requis |
@@ -22,7 +22,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le contrôle macOS public inspecte désormais `Contents/Resources/Ricochey.pck`, où se trouvent réellement les scripts compilés, plutôt que de se limiter à l’exécutable.
 - Le plan de cadrage et `build-store-previews/PREVIEW_ONLY/` sont exclus de tous les presets ; le même contrôle binaire qui protège l’admin refuse aussi ces ressources de répétition.
 - Le bundle commun est `com.m4d135.ricochey` sur iOS et macOS.
-- L’export iOS utilise l’équipe `6HJRVKZU33`, la méthode `app-store` et l’identité Release `Apple Distribution`.
+- L’export iOS utilise la Team ID certifiée `GNXSSCX5F5`, la méthode `app-store` et l’identité Release `Apple Distribution`.
 - Le projet Xcode généré cible réellement `TARGETED_DEVICE_FAMILY = 1,2`, `IPHONEOS_DEPLOYMENT_TARGET = 16.0` et arm64.
 - Le plugin StoreKit 2 officiel est recompilé pour Godot 4.7 ; `StoreKit.framework`, Swift et `register_godot_storekit2_types` sont présents dans le binaire final.
 - Le plugin Game Center modernisé est recompilé pour Godot 4.7/iOS 16 ; `GameKit.framework`, `gamekit`, l’entitlement et `register_gamecenter_types` sont présents dans l’export final.

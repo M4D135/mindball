@@ -27,10 +27,11 @@ Ricochey devient d'abord une maquette web jouable, mesurable et partageable. La 
 
 Objectif : rendre la première minute naturelle sur téléphone sans casser le mode arcade historique.
 
-- [x] Mode tactile SIMPLE par défaut : un doigt dirige, avance automatique.
+- [x] Mode tactile NORMAL par défaut : un doigt vise, deux avancent, trois boostent.
+- [x] Mode tactile 1 DOIGT : le contact maintenu dirige et avance, le relâchement stoppe sans dérive.
 - [x] Boost impulsionnel par bouton ou double tap.
 - [x] Bouton pause/reprise visible sur tactile.
-- [x] Mode CLASSIQUE 2/3 doigts conservé dans Options.
+- [x] Choix NORMAL / 1 DOIGT conservé dans Options et persisté avec migration de version.
 - [x] Réglage FX CONFORT : stroboscope neutralisé, shake/flash/FOV/particules réduits.
 - [x] Persistance locale des commandes et effets.
 - [x] Tutoriel et aide en jeu adaptés au mode choisi.
@@ -42,7 +43,7 @@ Objectif : rendre la première minute naturelle sur téléphone sans casser le m
 
 - Export Web release généré et démarré localement.
 - Desktop 1280×720 : contrôles tactiles absents, rendu et menu Options vérifiés.
-- Mobile 390×844 : lancement au toucher, avance automatique, Boost, pause et reprise vérifiés.
+- Mobile 390×844 : lancement au toucher, arrêt sans contact, maintien pour avancer, Boost, pause et reprise vérifiés.
 - Mobile 844×390 : accueil, titre, gameplay et pause vérifiés sans débordement.
 - Cibles tactiles de jeu portées à 44 px minimum en petit écran.
 - Prochaine boucle : playtest sur appareil réel, mesure de la première minute, puis tutoriel jouable en trois séquences.
@@ -66,7 +67,7 @@ Objectif : apprendre Ricochey en jouant et rendre le format du tunnel contrôlab
 
 - Desktop 1280×720 : bouton et touche D validés au titre, en attente de lancer et en pleine action.
 - Passage WIDE→PORTRAIT : monde, collisions, raquette et HUD recalculés sans redémarrer la partie.
-- Mobile 390×844 : mode automatique, tutoriel 3/3 terminé et écran « PRÊT ! » validé.
+- Mobile 390×844 : mode NORMAL, tutoriel 3/3 terminé et écran « PRÊT ! » validé.
 - Mapping Q/S/D reporté dans le jeu, l'aide Web et la documentation.
 - 24 tests headless, export release et démarrage de scène inclus dans la Definition of Done.
 - Prochaine boucle : contraste danger/bonus, daltonisme et taille du HUD.
@@ -503,26 +504,28 @@ Objectif : préparer une série App Store reproductible sans confondre maquette 
 Objectif : tenter honnêtement la première installation matérielle, séparer les blocages du projet de ceux du compte et de la toolchain Apple, puis rendre la reprise exécutable sans pouvoir déclarer un faux PASS.
 
 - [x] iPhone 15 Pro Max physique détecté et appairé ; modèle, OS, mode développeur, DDI et état de tunnel relevés par CoreDevice.
-- [x] Identité Apple Development `6HJRVKZU33` trouvée et configuration Xcode du bundle `com.m4d135.ricochey` auditée.
-- [x] Build signé tenté sans mutation, puis avec provisioning autorisé : absence de profil Ricochey et absence de compte Xcode de l’équipe prouvées par deux erreurs distinctes.
-- [x] Incompatibilité toolchain prouvée : iPhone sous iOS 27.0 bêta, Xcode 26.6/SDK iOS 26.5, services DDI indisponibles et tunnel non opérationnel.
+- [x] Identité Apple Development auditée par le sujet du certificat : Team ID réelle `GNXSSCX5F5`, configuration Xcode du bundle `com.m4d135.ricochey` corrigée.
+- [x] Faux Team ID isolé : le nom lisible du certificat induisait en erreur ; son sujet `OU=GNXSSCX5F5` et les préférences Xcode donnent la vraie équipe.
+- [x] État CoreDevice périmé corrigé : `device info details` confirme DDI disponible, tunnel connecté et iPhone iOS 27 présent dans les destinations Xcode 26.6.
 - [x] Pipeline `ios-device-qa.sh` ajouté : préflight JSON, build signé, installation, lancement et cadrage Debug, avec sorties locales ignorées par Git.
 - [x] Création/téléchargement de profil uniquement avec `--allow-provisioning-updates` ; enregistrement annuel d’appareil uniquement avec le second consentement `--allow-device-registration`.
 - [x] Matrice versionnée de 45 cas : 17 iPhone, 10 iPad, 8 StoreKit/Game Center sandbox et 10 captures système finales.
 - [x] Sessions QA locales avec environnement figé, statuts `TODO/PASS/FAIL/BLOCKED`, chemin de preuve obligatoire et validateur par scope ou global.
 - [x] Matrice et sorties QA exclues de tous les presets (huit aujourd’hui) ; vérificateur binaire renforcé contre leur présence dans un paquet public.
 - [x] Procédure officielle Apple documentée pour sélectionner un Xcode compatible, reconnecter le compte d’équipe et décider explicitement d’un slot appareil.
-- [ ] Build signé, installation et recette physique : bloqués jusqu’à Xcode compatible iOS 27 et reconnexion du compte `6HJRVKZU33`.
+- [x] Variante iOS Admin compatible Personal Team : StoreKit/Game Center restent dans le public mais sont retirés de l’outil local ; profil créé, iPhone inscrit, signature validée et app installée.
+- [x] Développeur approuvé sur l’iPhone, lancement CoreDevice réussi et processus `RicocheyAdmin` confirmé actif.
+- [ ] Recette tactile/thermique et preuves de la matrice iPhone restent à exécuter.
 - [x] Suite portée à 42/42 tests headless avec contrat de sécurité et de preuve du pipeline matériel.
 
 ### Revue du 11 juillet 2026
 
 - Le téléphone existe bien, mais « appairé » ne signifie ni prêt au debug ni signable. Les quatre axes code, signature, connexion et recette sont désormais rapportés séparément.
-- Aucun slot annuel d’appareil n’a été consommé automatiquement. Le script refuse l’enregistrement tant que les deux autorisations explicites ne sont pas présentes.
-- Aucune build signée, installation, session tactile, mesure thermique ou capture système n’est revendiquée : elles restent rouges dans la matrice jusqu’à présence d’une preuve locale.
-- Le code iOS Release arm64 reste validé sans signature ; les erreurs observées concernent le compte/profil et la compatibilité Xcode–iOS, pas la compilation Godot déjà verte.
+- L’iPhone n’a été inscrit qu’après autorisation explicite des deux options de provisioning ; le script conserve cette double barrière pour les prochains appareils.
+- La signature et l’installation Admin sont prouvées, mais aucune session tactile, mesure thermique ou capture système n’est revendiquée tant que la matrice n’a pas de preuves locales.
+- Le code iOS Release public arm64 reste validé sans signature avec StoreKit/Game Center ; la variante Personal Team est strictement locale et sans capacités commerciales.
 - Aucun upload App Store Connect, TestFlight ou réglage commercial n’a été effectué.
-- Prochaine boucle : sélectionner Xcode 27, reconnecter le compte d’équipe, relancer `preflight`, signer/installer puis exécuter d’abord le scope iPhone.
+- Prochaine boucle : exécuter le scope iPhone, relever fluidité/chauffe/rotations et joindre les preuves à la session QA.
 
 ## Sprint 21 — Preuve desktop native et HUD de build sûr
 
@@ -654,6 +657,28 @@ Objectif : préserver le pic de victoire et la valeur de la récompense avant de
 - Le Web public sans StoreKit peut présenter la valeur de l’offre et la disponibilité iOS sans accorder de droit ; le sandbox d’achat reste limité à localhost.
 - Aucune build native 147, publication Web, transaction réelle, configuration App Store Connect, signature ou action sur KBZA/david-pc n’est revendiquée.
 - Prochaine boucle : playtest humain complet de la démo ; en parallèle, le clavier/Retina macOS, Windows natif et l’iPhone signé restent les validations externes prioritaires.
+
+## Sprint 26 — Contrôle tactile volontaire et Build 148
+
+Objectif : supprimer toute avance subie en tactile, remettre le contrôle précis en défaut et répercuter le même contrat sur Web, macOS et iOS.
+
+- [x] Mode **NORMAL** sélectionné au premier lancement : un doigt vise, deux avancent et trois boostent.
+- [x] Mode **1 DOIGT** corrigé : le contact maintenu dirige et avance ; relâcher remet immédiatement l’avance et le throttle à zéro, hors impulsion BOOST déclenchée explicitement.
+- [x] Migration versionnée : l’ancien défaut SIMPLE automatique bascule une fois vers NORMAL, tandis qu’un nouveau choix 1 DOIGT reste persisté.
+- [x] Libellé Options, tutoriel, aide Web, métadonnées boutique, matrice iPhone/iPad et documentation alignés ; aucune promesse d’avance automatique ne subsiste.
+- [x] Pipeline iOS signé durci pour Bash 3.2 macOS : aucune expansion de tableau vide sous `set -u`, sans autorisation implicite de provisioning.
+- [x] Suite finale 46/46 verte, dont contrôles mobiles, exports, passages, Admin, StoreKit/Game Center et readiness App Store.
+- [x] Web public Build 148 régénéré et contrôlé sans Admin ni ressources QA ; SHA-256 PCK `c37945527bb0a903b1e035da549940f09b726111a4636df97fd4c1cbe3025728`.
+- [x] macOS public universel et iOS public arm64 reconstruits ; le binaire iOS public conserve StoreKit 2, Game Center et le runtime Swift.
+- [x] App Admin corrigée signée Apple Development et réinstallée sur l’iPhone 15 Pro Max avant verrouillage de l’appareil.
+- [~] La dernière app signée étiquetée Build 148 est prête localement ; son remplacement final reste à relancer dès que l’iPhone réapparaît déverrouillé dans CoreDevice.
+
+### Revue du 13 juillet 2026
+
+- « Un doigt » décrit maintenant un geste actif, pas un pilote automatique : le joueur peut s’arrêter pour lire un passage et reprendre par maintien.
+- NORMAL est le choix commercial sûr, car la visée reste indépendante de la progression ; 1 DOIGT demeure une option de confort explicite.
+- La première réinstallation physique a prouvé signature et transport de l’app corrigée. Le lancement a été refusé appareil verrouillé, puis le tunnel DDI a disparu après déconnexion ; aucune validation humaine du ressenti tactile n’est donc inventée.
+- La Build 148 Web est locale et validée comme artefact, pas publiée sur le VPS dans cette boucle.
 
 ## Backlog priorisé
 

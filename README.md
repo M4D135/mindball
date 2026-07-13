@@ -12,7 +12,7 @@ Le contenu public ne présente que quatre choix : **Épisode 1**, **Épisode 2**
 
 ## État actuel
 
-- Build Web public 147 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web public 148 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.
@@ -27,6 +27,7 @@ Le contenu public ne présente que quatre choix : **Épisode 1**, **Épisode 2**
 - 46 tests headless couvrant gameplay, goldens, mobile, persistance, épisodes, passages, économie/cosmétiques, fin de démo, admin local, accessibilité, captures boutique, QA appareil, QA desktop native, pacing, commerce, défi quotidien, Game Center, données locales, performance, exports et préparation App Store.
 - Exports Release vérifiés : Linux x86_64, Windows x86_64, macOS universel arm64/x86_64 et iOS arm64.
 - Projet Xcode configuré pour `com.m4d135.ricochey`, iOS 16, iPhone+iPad, A12 minimum et distribution App Store.
+- Variante iOS Admin signée par la Personal Team `GNXSSCX5F5`, profil appareil créé, app installée et processus lancé sur l’iPhone 15 Pro Max ; recette tactile et thermique encore à effectuer.
 - StoreKit 2 et Game Center compilés pour Godot 4.7, reliés au binaire iOS et protégés par des contrats asynchrones testés.
 - Pages Support/Confidentialité bilingues, métadonnées boutique FR/EN, matrice TestFlight et manifeste de confidentialité iOS contrôlés localement.
 
@@ -72,7 +73,7 @@ Elles utilisent le bundle isolé `com.m4d135.ricochey.admin`, compilent en Debug
 - `M` : son oui/non.
 - `5` : lancer le défi quotidien UTC.
 - `Espace` : lancer, `P` : pause, `R` : rejouer.
-- Mobile SIMPLE : un doigt dirige, avance automatique, bouton ou double tap pour booster.
+- Mobile NORMAL par défaut : un doigt vise, deux avancent, trois boostent. En mode 1 DOIGT, maintenir le contact dirige et avance ; relâcher arrête immédiatement le couloir. Bouton ou double tap pour booster.
 
 ## Exports natifs
 
@@ -93,6 +94,8 @@ Le diagnostic et la recette sur appareil commencent sans mutation par :
 cd source/godot
 ./ios-device-qa.sh preflight
 ```
+
+La variante iOS Admin peut ensuite être signée et lancée séparément avec `./ios-device-qa.sh run --admin --allow-provisioning-updates` ; l’inscription d’un nouvel appareil exige en plus l’option explicite `--allow-device-registration`.
 
 Le smoke test du paquet Linux s’exécute dans un profil et un affichage isolés :
 

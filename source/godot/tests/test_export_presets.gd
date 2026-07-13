@@ -84,7 +84,7 @@ func _initialize() -> void:
 		_check(excluded.contains("build-ios-admin/**") and excluded.contains("build-macos-admin/**"), "%s exclut les artefacts récursifs" % label)
 
 	var ios := "preset.2.options"
-	_check(str(_value(ios, "application/app_store_team_id")) == "6HJRVKZU33", "iOS utilise la bonne équipe Apple")
+	_check(str(_value(ios, "application/app_store_team_id")) == "GNXSSCX5F5", "iOS utilise la Team ID du certificat Apple")
 	_check(str(_value(ios, "application/bundle_identifier")) == "com.m4d135.ricochey", "bundle iOS stable")
 	_check(str(_value(ios, "application/min_ios_version")) == "16.0", "iOS minimum 16")
 	_check(int(_value(ios, "application/export_method_release", -1)) == 0, "Release iOS cible l'App Store")
@@ -121,11 +121,12 @@ func _initialize() -> void:
 	_check(str(_value(macos_admin, "application/bundle_identifier")) == "com.m4d135.ricochey.admin", "bundle macOS Admin isolé")
 
 	var ios_admin := "preset.7.options"
-	_check(str(_value(ios_admin, "application/app_store_team_id")) == "6HJRVKZU33", "iOS Admin utilise la bonne équipe Apple")
+	_check(str(_value(ios_admin, "application/app_store_team_id")) == "GNXSSCX5F5", "iOS Admin utilise la Team ID du certificat Apple")
 	_check(str(_value(ios_admin, "application/bundle_identifier")) == "com.m4d135.ricochey.admin", "bundle iOS Admin isolé")
 	_check(str(_value(ios_admin, "application/min_ios_version")) == "16.0", "iOS Admin conserve le minimum iOS 16")
 	_check(bool(_value(ios_admin, "application/export_project_only", false)), "iOS Admin exporte un projet Xcode")
-	_check(bool(_value(ios_admin, "plugins/godot-storekit2", false)) and bool(_value(ios_admin, "plugins/GameCenter", false)), "iOS Admin garde les vrais backends Apple")
+	_check(not bool(_value(ios_admin, "entitlements/game_center", true)), "iOS Admin local ne demande pas Game Center")
+	_check(not bool(_value(ios_admin, "plugins/godot-storekit2", true)) and not bool(_value(ios_admin, "plugins/GameCenter", true)), "iOS Admin local reste signable par une Personal Team")
 
 	var windows := "preset.4.options"
 	_check(not bool(_value(windows, "binary_format/embed_pck", true)), "Windows garde un PCK séparé pour la signature")

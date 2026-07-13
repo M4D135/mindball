@@ -66,6 +66,7 @@ func _test_audio_mute_is_immediate() -> void:
 func _test_options_geometry() -> void:
 	var hud := Hud3D.new()
 	for size in [Vector2(1280.0, 720.0), Vector2(390.0, 844.0), Vector2(844.0, 390.0)]:
+		hud.admin_available = false
 		var panel := hud.options_panel_rect(size)
 		for which in ["sound_toggle", "haptics_toggle"]:
 			var button := hud.feedback_choice_rect(which, size)
@@ -80,6 +81,14 @@ func _test_options_geometry() -> void:
 		_check(not actions[0].intersects(actions[1]) and not actions[1].intersects(actions[2]) and not actions[2].intersects(actions[3]), "RESTORE/STYLE/DONNEES/SORTIR distincts")
 		_check(panel.position.x >= 0.0 and panel.position.y >= 0.0, "panneau visible en %dx%d" % [int(size.x), int(size.y)])
 		_check(panel.end.x <= size.x and panel.end.y <= size.y, "panneau borné en %dx%d" % [int(size.x), int(size.y)])
+		hud.admin_available = true
+		var admin_panel := hud.options_panel_rect(size)
+		var admin_actions := [hud.restore_button_rect(size), hud.cosmetics_options_button_rect(size), hud.data_options_button_rect(size), hud.admin_options_button_rect(size), hud.options_close_button_rect(size)]
+		for action in admin_actions:
+			_check(admin_panel.encloses(action), "action Admin dans Options en %dx%d" % [int(size.x), int(size.y)])
+			_check(action.size.x >= 44.0 and action.size.y >= 34.0, "action Admin garde une cible tactile")
+		for index in range(admin_actions.size() - 1):
+			_check(not admin_actions[index].intersects(admin_actions[index + 1]), "RESTORE/STYLE/DONNEES/ADMIN/SORTIR distincts")
 	hud.free()
 
 func _test_data_options_geometry() -> void:

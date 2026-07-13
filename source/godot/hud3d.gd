@@ -84,6 +84,7 @@ var progression_notice := ""
 var medal_toast_title := ""
 var medal_toast_detail := ""
 var medal_toast_t := 0.0
+var admin_available := false
 var admin_active := false
 var _font: Font
 var _fontB: Font           # variante GRASSE pour le logo titre
@@ -660,8 +661,9 @@ func _options_action_row_rect(sz: Vector2) -> Rect2:
 func _options_action_button_rect(index: int, sz: Vector2) -> Rect2:
 	var row := _options_action_row_rect(sz)
 	var gap := 5.0 if (_title_compact(sz) or _phone_landscape(sz)) else 8.0
-	var width := (row.size.x - gap * 3.0) / 4.0
-	return Rect2(Vector2(row.position.x + float(clampi(index, 0, 3)) * (width + gap), row.position.y), Vector2(width, row.size.y))
+	var count := 5 if admin_available else 4
+	var width := (row.size.x - gap * float(count - 1)) / float(count)
+	return Rect2(Vector2(row.position.x + float(clampi(index, 0, count - 1)) * (width + gap), row.position.y), Vector2(width, row.size.y))
 
 func restore_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(0, sz)
@@ -672,8 +674,11 @@ func cosmetics_options_button_rect(sz: Vector2) -> Rect2:
 func data_options_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(2, sz)
 
-func options_close_button_rect(sz: Vector2) -> Rect2:
+func admin_options_button_rect(sz: Vector2) -> Rect2:
 	return _options_action_button_rect(3, sz)
+
+func options_close_button_rect(sz: Vector2) -> Rect2:
+	return _options_action_button_rect(4 if admin_available else 3, sz)
 
 func options_panel_rect(sz: Vector2) -> Rect2:
 	var restore_r := restore_button_rect(sz)
@@ -1336,9 +1341,14 @@ func _draw_title_mode_buttons(sz: Vector2) -> void:
 			_draw_action_button(rr, labels[k], Color(0.72, 0.78, 1.0))
 			if difficulty == idx:
 				draw_rect(rr.grow(2.0), Color(1.0, 1.0, 1.0, 0.72), false, 2.0)
-		_draw_action_button(restore_button_rect(sz), "RESTORE", Color(0.72, 1.0, 0.86))
+		_draw_action_button(restore_button_rect(sz), "RESTO" if admin_available else "RESTORE", Color(0.72, 1.0, 0.86))
 		_draw_action_button(cosmetics_options_button_rect(sz), "STYLE", Color(1.0, 0.72, 0.28))
-		_draw_action_button(data_options_button_rect(sz), "DONNEES", Color(0.30, 0.92, 1.0))
+		_draw_action_button(data_options_button_rect(sz), "DATA" if admin_available else "DONNEES", Color(0.30, 0.92, 1.0))
+		if admin_available:
+			var admin_rect := admin_options_button_rect(sz)
+			_draw_action_button(admin_rect, "ADMIN", Color(0.30, 1.0, 0.62) if admin_active else Color(0.30, 0.92, 1.0))
+			if admin_active:
+				draw_rect(admin_rect.grow(2.0), Color(1.0, 1.0, 1.0, 0.82), false, 2.0)
 		_draw_action_button(options_close_button_rect(sz), "SORTIR", Color(1.0, 0.42, 0.62))
 
 func _draw_hud_buttons(sz: Vector2) -> void:

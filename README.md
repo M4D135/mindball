@@ -50,7 +50,7 @@ cd source/godot
 python3 -m http.server 8000 --directory build-web-admin
 ```
 
-Puis ouvrir `http://127.0.0.1:8000/?admin=1`. Le code et les limites de cette variante sont documentés dans `docs/ADMIN_MODE.md`.
+Puis ouvrir `http://127.0.0.1:8000/?admin=1`, aller dans `OPTIONS → ADMIN` et saisir le code documenté dans `docs/ADMIN_MODE.md`.
 
 ## Contrôles
 
@@ -58,7 +58,7 @@ Puis ouvrir `http://127.0.0.1:8000/?admin=1`. Le code et les limites de cette va
 - `Q` ou clic : avancer/lancer.
 - `S` ou clic droit : boost.
 - `D` : basculer horizontal/vertical sur ordinateur.
-- `F8` : ouvrir le panneau admin dans une build de développement autorisée.
+- `OPTIONS → ADMIN` : ouvrir le panneau dans une build de développement autorisée (`F8` reste le raccourci).
 - `M` : son oui/non.
 - `5` : lancer le défi quotidien UTC.
 - `Espace` : lancer, `P` : pause, `R` : rejouer.

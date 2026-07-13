@@ -7,6 +7,7 @@ signal code_submitted(code: String)
 signal test_stage_requested(stage: int)
 signal edit_requested
 signal infinite_lives_changed(enabled: bool)
+signal title_requested
 signal deactivate_requested
 
 var _card: PanelContainer
@@ -84,6 +85,9 @@ func _build_ui() -> void:
 	var warning := _heading("OUTILS DE TEST · AUCUNE PROGRESSION SAUVEE", 13)
 	warning.add_theme_color_override("font_color", Color(1.0, 0.72, 0.24))
 	root.add_child(warning)
+	var access := _heading("DROITS COMPLETS · 50 STAGES · TOUS STYLES · EDITEUR", 12)
+	access.add_theme_color_override("font_color", Color(0.42, 1.0, 0.72))
+	root.add_child(access)
 	_status = _heading("Entrez le code de développement", 15)
 	root.add_child(_status)
 	_login = VBoxContainer.new()
@@ -118,12 +122,13 @@ func _build_ui() -> void:
 	_tools.add_child(stage_row)
 	_tools.add_child(_button("TESTER CE STAGE", func(): test_stage_requested.emit(int(_stage.value))))
 	_infinite = CheckButton.new()
-	_infinite.text = "VIES INFINIES PENDANT LE TEST"
+	_infinite.text = "GOD MODE · VIES INFINIES"
 	_infinite.button_pressed = true
 	_infinite.custom_minimum_size = Vector2(0.0, 48.0)
 	_infinite.toggled.connect(func(enabled: bool): infinite_lives_changed.emit(enabled))
 	_tools.add_child(_infinite)
 	_tools.add_child(_button("EDITER LE BROUILLON EPISODE 1", func(): edit_requested.emit()))
+	_tools.add_child(_button("RETOUR AU MENU COMPLET", func(): title_requested.emit()))
 	_tools.add_child(_button("FERMER LE PANNEAU (F8)", close))
 	_tools.add_child(_button("QUITTER LE MODE ADMIN", func(): deactivate_requested.emit()))
 
@@ -132,7 +137,7 @@ func _fit_card() -> void:
 	if _card == null:
 		return
 	var viewport_size := get_viewport_rect().size
-	var desired_height := 560.0 if _unlocked else 335.0
+	var desired_height := 660.0 if _unlocked else 370.0
 	_card.custom_minimum_size = Vector2(
 		clampf(viewport_size.x - 32.0, 280.0, 560.0),
 		minf(desired_height, maxf(260.0, viewport_size.y - 24.0))
@@ -190,6 +195,10 @@ func reject_code() -> void:
 
 func infinite_lives_enabled() -> bool:
 	return _infinite != null and _infinite.button_pressed
+
+
+func god_mode_enabled() -> bool:
+	return infinite_lives_enabled()
 
 
 func selected_stage() -> int:

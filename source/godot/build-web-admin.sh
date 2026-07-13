@@ -47,3 +47,4 @@ rsync -a \
 
 printf '\n✅ Web Admin local généré : %s\n' "$ROOT/build-web-admin/index.html"
 printf 'Servir localement puis ouvrir : http://127.0.0.1:8765/?admin=1\n'
+printf 'Dans le jeu : OPTIONS → ADMIN, puis saisir le code développeur.\n'

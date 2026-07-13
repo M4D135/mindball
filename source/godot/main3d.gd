@@ -142,6 +142,7 @@ var _adminActive := false
 var _adminSavedFull := false
 var _adminSavedEditor := false
 var _adminSavedNoAds := false
+var _adminSavedProfile: Dictionary = {}
 var _adminSavedRunCheckpoint: Dictionary = {}
 var _adminSavedCampaignMode := "generated"
 var _adminSavedTitleSelection := "episode1"
@@ -389,14 +390,14 @@ func _set_sound_enabled(enabled: bool, persist := true) -> void:
 		audio.set_muted(not enabled)
 		if game != null:
 			audio.set_music_mode(String(game.status))
-	if persist:
+	if persist and not _adminActive:
 		Storage.save_profile(profile)
 	_request_hud_refresh()
 
 func _set_haptics_enabled(enabled: bool, persist := true) -> void:
 	_hapticsEnabled = enabled
 	profile["haptics"] = enabled
-	if persist:
+	if persist and not _adminActive:
 		Storage.save_profile(profile)
 	if enabled:
 		_haptic("light")
@@ -421,6 +422,12 @@ func select_cosmetic(kind: String, index: int, save_path: String = Storage.PATH)
 		_cosmeticsStatus = "%d ECLATS REQUIS" % int(data.get("price", 0))
 		_request_hud_refresh()
 		return false
+	if _adminActive:
+		var admin_kind := "BILLE" if kind == Cosmetics.KIND_BALL else "RAQUETTE"
+		_cosmeticsStatus = "ADMIN · %s %s EQUIPEE" % [admin_kind, String(data.get("name", "")).to_upper()]
+		_haptic("light")
+		_request_hud_refresh()
+		return true
 	if not Storage.save_profile(profile, save_path):
 		profile.clear()
 		profile.merge(snapshot, true)
@@ -1371,9 +1378,8 @@ func _build_admin() -> void:
 	_adminPanel.test_stage_requested.connect(_admin_test_stage)
 	_adminPanel.edit_requested.connect(_admin_open_editor)
 	_adminPanel.infinite_lives_changed.connect(_admin_set_infinite_lives)
+	_adminPanel.title_requested.connect(_admin_return_to_title)
 	_adminPanel.deactivate_requested.connect(_admin_deactivate)
-	if local_web_request:
-		_adminPanel.call_deferred("open")
 
 func _build_store_capture_rehearsal_badge() -> void:
 	var layer := CanvasLayer.new()
@@ -1505,10 +1511,12 @@ func _admin_submit_code(code: String) -> void:
 		_adminSavedRunCheckpoint = _runCheckpoint.duplicate(true)
 		_adminSavedCampaignMode = _campaignMode
 		_adminSavedTitleSelection = _titleSelection
+		_adminSavedProfile = profile.duplicate(true)
 		if commerce != null:
 			_adminSavedFull = commerce.full_game_unlocked
 			_adminSavedEditor = commerce.level_editor_unlocked
 			_adminSavedNoAds = commerce.remove_ads
+	profile = _adminAccess.session_profile(profile, _pack_level_count(_generatedPack))
 	_adminActive = true
 	# Isole immédiatement la session de test du journal de progression existant.
 	_activeRunId = ""
@@ -1525,6 +1533,10 @@ func _admin_submit_code(code: String) -> void:
 	_adminPanel.unlock()
 	_progressionNotice = "ADMIN LOCAL · PROGRESSION NON SAUVEE"
 	_request_hud_refresh()
+
+
+func _admin_god_mode_enabled() -> bool:
+	return _adminActive and _adminPanel != null and _adminPanel.god_mode_enabled()
 
 func _admin_test_stage(stage: int) -> void:
 	if not _adminActive or game == null:
@@ -1592,6 +1604,27 @@ func _admin_set_infinite_lives(enabled: bool) -> void:
 		game.infiniteLives = enabled
 	_request_hud_refresh()
 
+
+func _admin_return_to_title() -> void:
+	if not _adminActive or game == null:
+		return
+	if _editor != null and _editor.active:
+		_editor.toggle()
+	demo = false
+	_attract = false
+	_optionsOpen = false
+	_dataOptionsOpen = false
+	_cosmeticsOpen = false
+	_chapterMapOpen = false
+	_paywallOpen = false
+	_set_campaign_mode("generated")
+	game.infiniteLives = _admin_god_mode_enabled()
+	game.status = "title"
+	_progressionNotice = "ADMIN LOCAL · TOUT DEBLOQUE · NON SAUVE"
+	_adminPanel.close()
+	_request_hud_refresh()
+
+
 func _admin_deactivate() -> void:
 	if not _adminActive:
 		if _adminPanel != null:
@@ -1609,6 +1642,14 @@ func _admin_deactivate() -> void:
 		commerce.remove_ads = _adminSavedNoAds
 		_lastCommerceFull = commerce.has_full_game()
 		_lastCommerceEditor = commerce.has_level_editor()
+	if not _adminSavedProfile.is_empty():
+		profile = _adminSavedProfile.duplicate(true)
+	_adminSavedProfile = {}
+	_hapticsEnabled = bool(profile.get("haptics", true))
+	if audio != null:
+		audio.set_muted(bool(profile.get("muted", false)))
+	if game != null:
+		game.difficulty = int(profile.get("difficulty", 1))
 	_activeRunId = ""
 	_firstMinuteActive = false
 	_progressionNotice = ""
@@ -1668,6 +1709,7 @@ func _request_hud_refresh() -> void:
 		return
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
+	_hud.admin_available = _adminPanel != null
 	_hud.admin_active = _adminActive
 	_hud.campaign_mode = _campaignMode
 	_hud.title_selection = _titleSelection
@@ -2141,7 +2183,7 @@ func _resume_checkpoint_run() -> bool:
 	_touchBoostT = 0.0
 	_paywallOpen = false
 	_demoCompletion.clear()
-	game.infiniteLives = false
+	game.infiniteLives = _admin_god_mode_enabled()
 	_set_campaign_mode(mode)
 	game.start_game(1, _checkpoint_start_z(int(checkpoint.get("stage", 1))))
 	game.score = int(checkpoint.get("score", 0))
@@ -2369,7 +2411,7 @@ func _start_campaign_mode_at(mode: String, requested_stage: int) -> void:
 	_touchBoostT = 0.0
 	_paywallOpen = false
 	_demoCompletion.clear()
-	game.infiniteLives = false
+	game.infiniteLives = _admin_god_mode_enabled()
 	_set_campaign_mode(mode)
 	var stage_limit := _campaign_stage_count(mode)
 	var unlocked_through := maxi(1, int(profile.get("bestCompletedStage", 0)) + 1)
@@ -2394,7 +2436,7 @@ func _start_tutorial_run() -> void:
 	_touchBoostT = 0.0
 	_paywallOpen = false
 	_demoCompletion.clear()
-	game.infiniteLives = false
+	game.infiniteLives = _admin_god_mode_enabled()
 	_set_campaign_mode("generated")
 	game.start_game(1, 0.0)
 	_begin_tutorial_tracking()
@@ -2596,6 +2638,7 @@ func _process(dt: float) -> void:
 		cam.position = Vector3(0, 0, camZNow)   # CAMÉRA FIXE au centre (écran stable, app iOS portrait)
 	_hud.demo = demo
 	_hud.editor_active = _editor != null and _editor.active
+	_hud.admin_available = _adminPanel != null
 	_hud.admin_active = _adminActive
 	_hud.campaign_mode = _campaignMode
 	_hud.official_count = _authored_level_count(_officialPack)
@@ -4639,7 +4682,8 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				if _hud_button_rect(opt, sz).has_point(pos):
 					game.difficulty = {"easy": 0, "normal": 1, "hard": 2}[opt]
 					profile["difficulty"] = game.difficulty
-					Storage.save_profile(profile)
+					if not _adminActive:
+						Storage.save_profile(profile)
 					_request_hud_refresh()
 					get_viewport().set_input_as_handled()
 					return true
@@ -4659,6 +4703,14 @@ func _handle_hud_button_input(event: InputEvent) -> bool:
 				_dataOptionsOpen = true
 				_cosmeticsOpen = false
 				_localTelemetryStatus = ""
+				_request_hud_refresh()
+				get_viewport().set_input_as_handled()
+				return true
+			if _adminPanel != null and _hud_button_rect("admin_options", sz).has_point(pos):
+				_optionsOpen = false
+				_dataOptionsOpen = false
+				_cosmeticsOpen = false
+				_adminPanel.open()
 				_request_hud_refresh()
 				get_viewport().set_input_as_handled()
 				return true
@@ -4806,6 +4858,8 @@ func _hud_button_rect(which: String, sz: Vector2) -> Rect2:
 				return _hud.cosmetics_back_rect(sz)
 			"data_options":
 				return _hud.data_options_button_rect(sz)
+			"admin_options":
+				return _hud.admin_options_button_rect(sz)
 			"options_close":
 				return _hud.options_close_button_rect(sz)
 			"options_panel":

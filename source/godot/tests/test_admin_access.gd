@@ -2,6 +2,7 @@ extends SceneTree
 
 const AdminAccess := preload("res://platform/admin_access.gd")
 const AdminPanel := preload("res://admin_panel.gd")
+const Progression := preload("res://core/progression.gd")
 
 const DEV_CODE := "RICO-ADMIN-81"
 
@@ -40,13 +41,21 @@ func _run() -> void:
 	_check(not AdminAccess.runtime_allowed(false, true, true, false), "Web public refuse même localhost")
 	_check(not AdminAccess.runtime_allowed(false, true, false, true), "Web Admin sans requête locale refusé")
 
+	var player_profile := Progression.default_profile()
+	var admin_profile := AdminAccess.session_profile(player_profile, 50)
+	_check(int(player_profile["bestCompletedStage"]) == 0, "profil joueur source jamais muté")
+	_check(int(admin_profile["bestCompletedStage"]) == 50, "les 50 stages sont ouverts en mémoire")
+	_check((admin_profile["ownedBall"] as Array).size() == Progression.BALL_SKINS.size(), "toutes les billes sont accessibles")
+	_check((admin_profile["ownedPaddle"] as Array).size() == Progression.PADDLE_SKINS.size(), "toutes les raquettes sont accessibles")
+	_check((admin_profile["achievements"] as Array).size() == Progression.ACHIEVEMENT_DEFS.size(), "tous les succès sont visibles pendant la session")
+
 	var panel = AdminPanel.new()
 	root.add_child(panel)
 	_check(not panel.visible, "panneau fermé au démarrage")
 	panel.open()
 	_check(panel.visible, "panneau ouvrable en runtime autorisé")
 	panel.unlock()
-	_check(panel.infinite_lives_enabled(), "vies infinies proposées par défaut")
+	_check(panel.infinite_lives_enabled() and panel.god_mode_enabled(), "God Mode proposé par défaut")
 	panel.lock_and_close()
 	_check(not panel.visible, "panneau reverrouillé à la sortie")
 	panel.queue_free()
@@ -57,6 +66,10 @@ func _run() -> void:
 	_check(main_source.contains("runtime_allowed(OS.is_debug_build(), web_runtime, local_web_request, admin_feature)"), "garde feature/localhost appliqué avant instanciation")
 	_check(not main_source.contains("preload(\"res://admin_panel.gd\")"), "aucune dépendance forte ne réinjecte le panneau public")
 	_check(main_source.contains("not _adminActive"), "session admin exclue de la progression et de la monétisation")
+	_check(main_source.contains("_hud.admin_available = _adminPanel != null"), "bouton Options exposé seulement si le panneau existe")
+	_check(main_source.contains("\"admin_options\"") and main_source.contains("_adminPanel.open()"), "Options ouvre le panneau Admin")
+	_check(main_source.contains("session_profile(profile"), "droits complets appliqués dans une copie volatile")
+	_check(main_source.contains("_adminSavedProfile") and main_source.contains("profile = _adminSavedProfile.duplicate(true)"), "profil exact restauré à la sortie")
 	_check(not main_source.contains(DEV_CODE), "code en clair absent du runtime")
 
 	for public_path in [
@@ -79,5 +92,5 @@ func _run() -> void:
 	_check(admin_build.contains("--export-release \"Web Admin\""), "la maquette admin utilise son preset dédié")
 	_check(admin_build.contains("verify-admin-artifact.sh\" admin"), "la maquette admin exige ses outils")
 
-	print("✅ ADMIN: accès local isolé et ressources retirées des paquets publics" if _ok else "❌ ADMIN")
+	print("✅ ADMIN: Options, God Mode, accès total volatile et retrait public" if _ok else "❌ ADMIN")
 	quit(0 if _ok else 1)

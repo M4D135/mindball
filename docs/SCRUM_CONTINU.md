@@ -453,11 +453,13 @@ Objectif : conserver un atelier Web rapide pour les retouches tout en garantissa
 
 - [x] Dépendances admin retirées des `preload` de la scène principale ; chargement dynamique uniquement après validation du contexte d’exécution.
 - [x] Preset `Web Admin` séparé, marqué par la feature `admin_tools` et exporté dans `build-web-admin/`, répertoire ignoré par Git.
+- [x] Presets `macOS Admin` et `iOS Admin` séparés, Debug uniquement, bundle `com.m4d135.ricochey.admin` et sorties locales ignorées par Git.
 - [x] Les presets Web public, iOS, macOS, Windows et Linux excluent physiquement `admin_panel.gd`, `admin_access.gd` et leurs ressources compilées.
 - [x] Le Web Admin exige à la fois localhost, `?admin=1`, la feature dédiée et le code hashé ; le Web public refuse l’accès même avec localhost et le paramètre.
 - [x] Vérificateur binaire `verify-admin-artifact.sh` branché sur les quatre builds natifs et avant tout déploiement Web public.
 - [x] Vérification inverse sur la maquette développeur : le build échoue si le panneau ou son garde manque.
-- [x] Preuve binaire : PCK Web public, ELF Linux, PCK Windows, binaire macOS et PCK iOS sans route admin ; PCK Web Admin contenant bien les deux ressources attendues.
+- [x] Vérification inverse étendue aux variantes macOS/iOS développeur via `build-native-admin.sh`, sans archive ni chemin de distribution.
+- [x] Preuve binaire : PCK Web public, ELF Linux, PCK Windows, PCK macOS et PCK iOS sans route admin ; PCK Web/macOS/iOS Admin contenant bien les deux ressources attendues.
 - [x] Validation navigateur en 1280×720 : Web public inerte avec `?admin=1` et F8, Web Admin verrouillé puis déverrouillé avec ses outils, aucune erreur ni aucun avertissement console.
 - [x] Build Web public 142 et compilation iOS Release arm64 non signée validés avec StoreKit 2, Game Center et runtime Swift.
 - [x] Suite maintenue à 40/40 tests headless avec contrats des presets et du pipeline renforcés.
@@ -508,7 +510,7 @@ Objectif : tenter honnêtement la première installation matérielle, séparer l
 - [x] Création/téléchargement de profil uniquement avec `--allow-provisioning-updates` ; enregistrement annuel d’appareil uniquement avec le second consentement `--allow-device-registration`.
 - [x] Matrice versionnée de 45 cas : 17 iPhone, 10 iPad, 8 StoreKit/Game Center sandbox et 10 captures système finales.
 - [x] Sessions QA locales avec environnement figé, statuts `TODO/PASS/FAIL/BLOCKED`, chemin de preuve obligatoire et validateur par scope ou global.
-- [x] Matrice et sorties QA exclues des six presets ; vérificateur binaire renforcé contre leur présence dans un paquet public.
+- [x] Matrice et sorties QA exclues de tous les presets (huit aujourd’hui) ; vérificateur binaire renforcé contre leur présence dans un paquet public.
 - [x] Procédure officielle Apple documentée pour sélectionner un Xcode compatible, reconnecter le compte d’équipe et décider explicitement d’un slot appareil.
 - [ ] Build signé, installation et recette physique : bloqués jusqu’à Xcode compatible iOS 27 et reconnexion du compte `6HJRVKZU33`.
 - [x] Suite portée à 42/42 tests headless avec contrat de sécurité et de preuve du pipeline matériel.
@@ -535,7 +537,7 @@ Objectif : sortir de la seule validation structurelle des exports desktop, exéc
 - [x] Web Build 144 contrôlé en 1280×720, 390×844 et 844×390 ; D, canvas exact, responsive et console sans erreur ni avertissement.
 - [x] Script `qa/linux_native_smoke.sh` ajouté : Xvfb, focus vérifié, touches maintenues, acquittements persistants, logs Godot, captures et reprise.
 - [x] Matrice commune de 21 cas Linux/Windows/macOS ajoutée sans faux PASS ; les preuves d’une machine restent locales à sa session.
-- [x] Ressources QA desktop exclues des six presets et détectées par le vérificateur binaire si elles réapparaissent dans un artefact public.
+- [x] Ressources QA desktop exclues de tous les presets (huit aujourd’hui) et détectées par le vérificateur binaire si elles réapparaissent dans un artefact public.
 - [x] Probe Wine 9.0 documenté en échec `EXCEPTION_ACCESS_VIOLATION` avant le log Godot ; ce résultat ne valide ni n’invalide Windows natif.
 - [ ] Windows 10/11 natif et macOS interactif : à rejouer sur leurs OS avec la matrice et des preuves locales.
 - [x] Suite portée à 43/43 tests headless ; exports Linux/Windows et PCK Web publics validés sans admin, PREVIEW ou ressources QA.

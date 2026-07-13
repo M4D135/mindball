@@ -86,11 +86,17 @@ func _run() -> void:
 
 	var native_build := _read("res://build-native.sh")
 	_check(native_build.count("verify_public_artifact") == 5, "les quatre exports natifs passent le contrôle de retrait")
+	_check(native_build.contains('Contents/Resources/Ricochey.pck') and native_build.contains('verify_public_artifact "$pck"'), "macOS public inspecte le vrai PCK")
 	var web_deploy := _read("res://deploy-to-vps.sh")
 	_check(web_deploy.contains("verify-admin-artifact.sh\" public"), "le déploiement Web refuse un paquet admin")
 	var admin_build := _read("res://build-web-admin.sh")
 	_check(admin_build.contains("--export-release \"Web Admin\""), "la maquette admin utilise son preset dédié")
 	_check(admin_build.contains("verify-admin-artifact.sh\" admin"), "la maquette admin exige ses outils")
+	var native_admin_build := _read("res://build-native-admin.sh")
+	_check(native_admin_build.contains('export_debug "macOS Admin"') and native_admin_build.contains('export_debug "iOS Admin"'), "macOS et iOS Admin utilisent leurs presets dédiés")
+	_check(native_admin_build.contains('--export-debug "$preset"') and not native_admin_build.contains("--export-release"), "les variantes Admin natives sont toujours Debug")
+	_check(native_admin_build.contains('verify-admin-artifact.sh\" admin'), "les variantes Admin natives exigent les deux ressources sensibles")
+	_check(native_admin_build.contains("-configuration Debug") and native_admin_build.contains("com.m4d135.ricochey.admin"), "iOS Admin compile en Debug sous un bundle isolé")
 
-	print("✅ ADMIN: Options, God Mode, accès total volatile et retrait public" if _ok else "❌ ADMIN")
+	print("✅ ADMIN: Web/macOS/iOS Debug séparés, accès total volatile et retrait public" if _ok else "❌ ADMIN")
 	quit(0 if _ok else 1)

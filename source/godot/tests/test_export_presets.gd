@@ -1,5 +1,5 @@
-## Contrat des exports commerciaux : cinq cibles, chemins reproductibles,
-## identité commune, iOS App Store/arm64 et Windows avec PCK séparé.
+## Contrat des exports : cinq cibles commerciales sans Admin et trois variantes
+## développeur séparées, avec identité App Store stable pour le public.
 extends SceneTree
 
 var _ok := true
@@ -41,6 +41,8 @@ func _initialize() -> void:
 		var excluded := str(_value(section, "exclude_filter"))
 		_check(excluded.contains("tests/*"), "%s exclut les tests" % row[0])
 		_check(excluded.contains("build-ios/**"), "%s exclut les sorties natives" % row[0])
+		_check(excluded.contains("build-ios-admin/**"), "%s exclut la sortie iOS Admin" % row[0])
+		_check(excluded.contains("build-macos-admin/**"), "%s exclut la sortie macOS Admin" % row[0])
 		_check(excluded.contains("build-store-previews/**"), "%s exclut les répétitions boutique" % row[0])
 		_check(excluded.contains("assets/appstore/store_capture_plan.tsv"), "%s exclut le plan de capture interne" % row[0])
 		_check(excluded.contains("qa/*") and excluded.contains("qa/**"), "%s exclut la matrice QA appareil" % row[0])
@@ -60,6 +62,26 @@ func _initialize() -> void:
 	_check(admin_excluded.contains("build-store-previews/**") and admin_excluded.contains("store_capture_plan.tsv"), "Web Admin n'embarque pas les répétitions boutique")
 	_check(admin_excluded.contains("qa/*") and admin_excluded.contains("qa/**"), "Web Admin n'embarque pas la matrice QA appareil")
 	_check(admin_excluded.contains("ios-device-qa.sh"), "Web Admin n'embarque pas le pipeline QA appareil")
+	_check(admin_excluded.contains("build-ios-admin/**") and admin_excluded.contains("build-macos-admin/**"), "Web Admin exclut les sorties Admin natives")
+
+	var native_admin_expected := [
+		["preset.6", "macOS Admin", "macOS", "build-macos-admin/RicocheyAdmin.app"],
+		["preset.7", "iOS Admin", "iOS", "build-ios-admin/RicocheyAdmin.xcodeproj"],
+	]
+	for row in native_admin_expected:
+		var section := str(row[0])
+		var label := str(row[1])
+		_check(_cfg.has_section(section), "%s présent" % label)
+		_check(str(_value(section, "name")) == label, "%s nom stable" % label)
+		_check(str(_value(section, "platform")) == str(row[2]), "%s plateforme native exacte" % label)
+		_check(str(_value(section, "export_path")) == str(row[3]), "%s reste hors du build public" % label)
+		_check(str(_value(section, "custom_features")) == "admin_tools", "%s porte la feature développeur" % label)
+		_check(int(_value(section, "script_export_mode", -1)) == 2, "%s compile les scripts" % label)
+		var excluded := str(_value(section, "exclude_filter"))
+		_check(not excluded.contains("admin_panel.gd"), "%s embarque son panneau" % label)
+		_check(not excluded.contains("platform/admin_access.gd"), "%s embarque son garde d'accès" % label)
+		_check(excluded.contains("qa/*") and excluded.contains("qa/**"), "%s exclut les ressources QA" % label)
+		_check(excluded.contains("build-ios-admin/**") and excluded.contains("build-macos-admin/**"), "%s exclut les artefacts récursifs" % label)
 
 	var ios := "preset.2.options"
 	_check(str(_value(ios, "application/app_store_team_id")) == "6HJRVKZU33", "iOS utilise la bonne équipe Apple")
@@ -93,6 +115,17 @@ func _initialize() -> void:
 	var macos := "preset.3.options"
 	_check(str(_value(macos, "binary_format/architecture")) == "universal", "macOS est universel arm64+x86_64")
 	_check(str(_value(macos, "application/bundle_identifier")) == "com.m4d135.ricochey", "bundle macOS commun")
+
+	var macos_admin := "preset.6.options"
+	_check(str(_value(macos_admin, "binary_format/architecture")) == "universal", "macOS Admin est universel arm64+x86_64")
+	_check(str(_value(macos_admin, "application/bundle_identifier")) == "com.m4d135.ricochey.admin", "bundle macOS Admin isolé")
+
+	var ios_admin := "preset.7.options"
+	_check(str(_value(ios_admin, "application/app_store_team_id")) == "6HJRVKZU33", "iOS Admin utilise la bonne équipe Apple")
+	_check(str(_value(ios_admin, "application/bundle_identifier")) == "com.m4d135.ricochey.admin", "bundle iOS Admin isolé")
+	_check(str(_value(ios_admin, "application/min_ios_version")) == "16.0", "iOS Admin conserve le minimum iOS 16")
+	_check(bool(_value(ios_admin, "application/export_project_only", false)), "iOS Admin exporte un projet Xcode")
+	_check(bool(_value(ios_admin, "plugins/godot-storekit2", false)) and bool(_value(ios_admin, "plugins/GameCenter", false)), "iOS Admin garde les vrais backends Apple")
 
 	var windows := "preset.4.options"
 	_check(not bool(_value(windows, "binary_format/embed_pck", true)), "Windows garde un PCK séparé pour la signature")
@@ -141,7 +174,7 @@ func _initialize() -> void:
 
 func _finish() -> void:
 	if _ok:
-		print("✅ EXPORT PRESETS OK (5 publics sans admin + Web Admin séparé)")
+		print("✅ EXPORT PRESETS OK (5 publics sans admin + Web/macOS/iOS Admin séparés)")
 	else:
 		printerr("❌ EXPORT PRESETS NATIFS FAIL")
 	quit(0 if _ok else 1)

@@ -14,7 +14,19 @@ Le paramètre seul ne suffit pas : le runtime vérifie aussi que l’hôte est e
 
 ## Accès natif de développement
 
-En lançant le projet source dans une build Debug macOS, Windows, Linux ou iOS, ouvrir `OPTIONS → ADMIN`, puis entrer le même code. `F8` reste un raccourci direct. Les cinq presets Release excluent physiquement le panneau et son garde d’accès.
+Depuis macOS, construire les variantes dédiées :
+
+```bash
+cd source/godot
+./build-native-admin.sh macos
+./build-native-admin.sh ios --skip-tests
+```
+
+La première commande crée `build-macos-admin/RicocheyAdmin.app`. La seconde crée le projet Xcode et compile une app Debug iOS non signée sous `build-ios-admin/dd-debug/`. Les deux utilisent le bundle distinct `com.m4d135.ricochey.admin` et leur pipeline échoue si le panneau ou son garde d’accès manque.
+
+Dans l’app, ouvrir `OPTIONS → ADMIN`, puis entrer le même code. `F8` reste un raccourci direct sur macOS. Le projet source lancé depuis l’éditeur et toute build Debug native contenant les ressources Admin suivent le même contrat. Les cinq presets Release publics excluent physiquement le panneau et son garde d’accès.
+
+La variante iOS Admin sert au développement local et aux appareils de test autorisés. Elle ne doit être ni archivée pour l’App Store, ni envoyée sur TestFlight, ni substituée au projet public `build-ios/Ricochey.xcodeproj`.
 
 ## Outils disponibles
 
@@ -42,4 +54,4 @@ L’autosauvegarde du brouillon de niveaux reste active par conception.
 
 ## Sécurité et séparation des artefacts
 
-Le code est une protection pratique contre une ouverture accidentelle, pas un secret de sécurité. La frontière réelle combine désormais trois couches : export Web Admin séparé, localhost explicite et code hashé. Pour les cibles commerciales, `verify-admin-artifact.sh` inspecte chaque PCK/binaire et fait échouer le build si `admin_panel` ou `admin_access` réapparaît.
+Le code est une protection pratique contre une ouverture accidentelle, pas un secret de sécurité. La frontière réelle combine des exports Admin séparés, Debug obligatoire sur les cibles natives, localhost explicite sur Web et code hashé. Pour les cibles commerciales, `verify-admin-artifact.sh` inspecte le vrai PCK de chaque export et fait échouer le build si `admin_panel` ou `admin_access` réapparaît. Le contrôle inverse bloque les variantes développeur si l’un des deux outils manque.

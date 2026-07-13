@@ -114,8 +114,10 @@ build_windows() {
 build_macos() {
 	export_release "macOS" "$ROOT/build-macos/Ricochey.app"
 	local binary="$ROOT/build-macos/Ricochey.app/Contents/MacOS/Ricochey"
+	local pck="$ROOT/build-macos/Ricochey.app/Contents/Resources/Ricochey.pck"
 	test -x "$binary"
-	verify_public_artifact "$binary"
+	test -s "$pck"
+	verify_public_artifact "$pck"
 	/usr/bin/lipo "$binary" -verify_arch x86_64 arm64
 	rm -f "$PACKAGES/Ricochey-macOS-universal.zip"
 	/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$ROOT/build-macos/Ricochey.app" "$PACKAGES/Ricochey-macOS-universal.zip"

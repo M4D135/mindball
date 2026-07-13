@@ -24,7 +24,7 @@ cd source/godot
 
 Cette commande :
 
-1. lance les 42 tests headless ;
+1. lance les 46 tests headless ;
 2. exporte `build-ios/Ricochey.xcodeproj` sans fabriquer une IPA prématurée ;
 3. inspecte le PCK et interrompt le build si le panneau ou le hash admin y sont présents ;
 4. retire du plist les clés caméra, micro et photos vides ajoutées par l’exporteur Godot alors que Ricochey ne demande aucune de ces permissions ;
@@ -40,6 +40,19 @@ Pour répéter seulement l’export et la compilation :
 ```
 
 Le binaire produit à cette étape est un contrôle technique. Il n’est ni signé ni envoyable sur l’App Store.
+
+## Construire l’app iOS Admin
+
+Pour tester God Mode, l’accès complet et l’éditeur directement dans la version native :
+
+```bash
+cd source/godot
+./build-native-admin.sh ios
+```
+
+La commande exporte `build-ios-admin/RicocheyAdmin.xcodeproj`, vérifie que les ressources Admin sont réellement dans le PCK, puis compile une app Debug arm64 non signée. Cette app utilise `com.m4d135.ricochey.admin`, afin de ne pas remplacer l’app publique `com.m4d135.ricochey` sur un appareil de développement.
+
+Cette variante est un outil local : ne pas l’archiver, ne pas l’envoyer sur TestFlight et ne jamais utiliser son projet pour une soumission App Store. L’app commerciale continue d’être générée exclusivement par `./build-native.sh ios` et son pipeline refuse toute ressource Admin.
 
 ## Tester sur un iPhone ou un iPad
 

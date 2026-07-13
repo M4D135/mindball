@@ -1,4 +1,4 @@
-# Audit des livrables natifs — 10 juillet 2026
+# Audit des livrables natifs — 10 juillet 2026, mis à jour le 13 juillet 2026
 
 ## Verdict
 
@@ -17,7 +17,9 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - `./build-native.sh all` reconstruit les cibles depuis `source/godot/`.
 - Les scripts GDScript sont compilés dans les exports ; les tests et anciens builds en sont exclus.
 - Les cinq presets commerciaux excluent physiquement `admin_panel` et `admin_access` ; le pipeline inspecte chaque PCK ou binaire et échoue si ces ressources réapparaissent.
-- La maquette `Web Admin` possède son propre preset, sa feature `admin_tools` et son répertoire ignoré `build-web-admin/` ; elle ne peut pas être confondue avec le paquet Web public.
+- Les variantes `Web Admin`, `macOS Admin` et `iOS Admin` possèdent leurs propres presets, la feature `admin_tools` et des répertoires locaux ignorés ; elles ne peuvent pas être confondues avec les paquets publics.
+- `build-native-admin.sh` exporte macOS et iOS en Debug, exige la présence des deux ressources Admin et utilise le bundle isolé `com.m4d135.ricochey.admin` ; il ne produit aucune archive de distribution.
+- Le contrôle macOS public inspecte désormais `Contents/Resources/Ricochey.pck`, où se trouvent réellement les scripts compilés, plutôt que de se limiter à l’exécutable.
 - Le plan de cadrage et `build-store-previews/PREVIEW_ONLY/` sont exclus de tous les presets ; le même contrôle binaire qui protège l’admin refuse aussi ces ressources de répétition.
 - Le bundle commun est `com.m4d135.ricochey` sur iOS et macOS.
 - L’export iOS utilise l’équipe `6HJRVKZU33`, la méthode `app-store` et l’identité Release `Apple Distribution`.
@@ -33,7 +35,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 - Le binaire macOS contient bien les slices arm64 et x86_64. Sa signature actuelle est ad hoc et valide sur disque.
 - Le binaire Windows conserve un PCK séparé, condition nécessaire pour pouvoir signer l’exécutable sans invalider les données embarquées.
 - Les archives desktop disposent d’un fichier `SHA256SUMS` reproductible.
-- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, des captures boutique, du pipeline QA appareil, de la séparation physique des artefacts, du dossier de soumission et des données locales sont couverts par la suite complète de 42 tests.
+- Les contrats des presets, des épisodes, des passages sûrs, du mode admin local, des captures boutique, du pipeline QA appareil, de la séparation physique des artefacts, du dossier de soumission et des données locales sont couverts par la suite complète de 46 tests.
 
 ## Limites externes à lever
 
@@ -74,6 +76,7 @@ La base unique Godot produit désormais les quatre familles natives sans fork de
 cd source/godot
 ./run-tests.sh
 ./build-native.sh all --skip-tests
+./build-native-admin.sh all --skip-tests
 ```
 
 Les archives locales sont créées sous `source/godot/build/packages/`. Elles sont ignorées par Git car elles sont régénérables et ne constituent pas des paquets signés de production.

@@ -28,6 +28,12 @@ source/godot/build-ios/Packaging.log
 # On garde seulement le .gdignore pour éviter que Godot scanne le .app comme des ressources.
 source/godot/build-macos/*
 !source/godot/build-macos/.gdignore
+source/godot/build-macos-admin/*
+!source/godot/build-macos-admin/.gdignore
+
+# Builds Admin natifs — Debug local uniquement, jamais distribués.
+source/godot/build-ios-admin/*
+!source/godot/build-ios-admin/.gdignore
 
 # Build Linux/desktop — binaires lourds, régénérables depuis les presets Godot.
 source/godot/build/

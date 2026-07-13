@@ -143,7 +143,7 @@ func _test_linux_smoke_contract() -> void:
 	var verifier := _read("res://verify-admin-artifact.sh")
 	_check(verifier.contains("desktop_native_matrix\\.tsv") and verifier.contains("linux_native_smoke\\.sh") and verifier.contains("DESKTOP-QA-STRIP OK"), "ressources desktop absentes des paquets publics")
 	var presets := _read("res://export_presets.cfg")
-	_check(presets.count("qa/*,qa/**") == 6, "six presets excluent tout le dossier QA")
+	_check(presets.count("qa/*,qa/**") == 8, "huit presets excluent tout le dossier QA")
 
 
 func _test_macos_capture_contract() -> void:

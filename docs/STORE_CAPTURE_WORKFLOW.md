@@ -12,7 +12,7 @@ Depuis `source/godot/` :
 
 Le script :
 
-- lance les 42 tests avant la génération, sauf avec `--skip-tests` ;
+- lance les 46 tests avant la génération, sauf avec `--skip-tests` ;
 - rend avec le renderer Mobile sur Metal aux dimensions logiques des appareils ;
 - produit cinq compositions iPhone 6,9″ et cinq compositions iPad 13″ ;
 - agrandit les répétitions aux dimensions Apple exactes et vérifie dimensions, format PNG et absence d’alpha ;

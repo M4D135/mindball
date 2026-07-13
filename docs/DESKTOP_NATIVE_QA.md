@@ -95,7 +95,7 @@ La matrice versionnée reste volontairement `TODO/PENDING` : une machine différ
 
 ## Frontière des paquets publics
 
-Le dossier `qa/` est exclu des six presets, y compris Web Admin. `verify-admin-artifact.sh` inspecte aussi les binaires/PCK et bloque la construction si la matrice, le smoke Linux ou le script de capture macOS réapparaît dans un artefact public. Les captures, profils isolés et logs restent hors Git.
+Le dossier `qa/` est exclu des huit presets, y compris Web Admin, macOS Admin et iOS Admin. `verify-admin-artifact.sh` inspecte aussi les binaires/PCK et bloque la construction si la matrice, le smoke Linux ou le script de capture macOS réapparaît dans un artefact. Les captures, profils isolés et logs restent hors Git.
 
 ## Prochaine boucle
 

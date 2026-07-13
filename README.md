@@ -20,7 +20,7 @@ Le contenu public ne présente que quatre choix : **Épisode 1**, **Épisode 2**
 - La fin des cinq stages gratuits montre d’abord la victoire et les récompenses ; un premier geste ouvre ensuite l’offre Jeu complet, et Fermer revient au menu sans achat automatique.
 - Mesures de stage locales strictement opt-in, bornées, exportables/effaçables ; partage de niveaux limité au presse-papier hors-ligne pour préserver le contrat de confidentialité.
 - Contrat de confort appliqué aux 395 ouvertures de l’Épisode 1 : triangles agrandis, passages décollés du sol/plafond et sliders atteignables sur toute leur course.
-- Export Web Admin local séparé pour sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
+- Exports Admin locaux séparés pour Web, macOS et iOS afin de sauter vers un stage, tester en vies infinies et retoucher le brouillon de l’Épisode 1 sans contaminer la progression ; les cinq paquets publics excluent physiquement ces ressources.
 - Dix répétitions boutique iPhone/iPad reproductibles, marquées PREVIEW et distinctes des captures physiques finales ; leur audit a aussi séparé score, FPS et commandes tactiles en jeu.
 - Préflight iOS physique sans mutation, pipeline signé opt-in et matrice de 45 cas exigeant une preuve pour chaque verdict iPhone, iPad, sandbox et capture finale.
 - QA macOS native sur Metal : lancement fenêtré corrigé, matrice 800×600 à 2560×1080 et reprise inter-processus validées ; contrôle clavier/Retina humain encore requis.
@@ -52,6 +52,16 @@ python3 -m http.server 8000 --directory build-web-admin
 
 Puis ouvrir `http://127.0.0.1:8000/?admin=1`, aller dans `OPTIONS → ADMIN` et saisir le code documenté dans `docs/ADMIN_MODE.md`.
 
+Les variantes développeur natives se construisent séparément sur macOS :
+
+```bash
+cd source/godot
+./build-native-admin.sh macos
+./build-native-admin.sh ios --skip-tests
+```
+
+Elles utilisent le bundle isolé `com.m4d135.ricochey.admin`, compilent en Debug et restent locales. Elles ne remplacent jamais les sorties publiques `build-macos/` et `build-ios/`.
+
 ## Contrôles
 
 - Souris : déplacer la raquette.
@@ -72,9 +82,10 @@ Depuis macOS :
 cd source/godot
 ./build-native.sh all
 ./build-native.sh ios --skip-tests
+./build-native-admin.sh all --skip-tests
 ```
 
-Le script valide les architectures, refuse toute ressource admin dans les paquets Release, compile le projet iOS sans signature, crée les archives desktop et écrit leurs SHA-256 dans `source/godot/build/packages/`. Voir `docs/IOS_3D_BUILD_GUIDE.md` et `docs/NATIVE_RELEASE_AUDIT_2026-07-10.md` pour les étapes de signature et de publication.
+`build-native.sh` valide les architectures, refuse toute ressource admin dans les paquets Release, compile le projet iOS public sans signature, crée les archives desktop et écrit leurs SHA-256 dans `source/godot/build/packages/`. `build-native-admin.sh` fait le contrôle inverse : les paquets macOS/iOS Debug doivent contenir les deux ressources Admin et conserver leur bundle distinct. Voir `docs/IOS_3D_BUILD_GUIDE.md` et `docs/NATIVE_RELEASE_AUDIT_2026-07-10.md` pour les étapes de signature et de publication.
 
 Le diagnostic et la recette sur appareil commencent sans mutation par :
 

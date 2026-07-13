@@ -31,7 +31,7 @@ Lancer tous les tests : `./run-tests.sh` (depuis `source/godot/`). Nécessite Go
 | `test_feedback_settings.gd` | Valeurs/migration son-vibrations, roundtrip de profil, mute immédiat et géométrie du panneau desktop/portrait/paysage compact. |
 | `test_performance_profile.gd` | Choix FLUIDE/QUALITÉ pour Web tactile, iOS, Android et desktop, y compris appareils reconnus haut de gamme. |
 | `test_performance_budget.gd` | Seuils p99, draw calls, primitives et mémoire vidéo appliqués au profil FLUIDE. |
-| `test_export_presets.gd` | Contrat des cinq cibles publiques sans ressources admin, preset Web Admin séparé, bundle, iOS App Store/arm64/A12, StoreKit 2 et Game Center hashés/activés, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
+| `test_export_presets.gd` | Contrat des cinq cibles publiques sans ressources admin, variantes Web/macOS/iOS Admin séparées, bundles isolés, iOS App Store/arm64/A12, StoreKit 2 et Game Center hashés/activés, macOS universel, PCK Windows séparé et icône 1024² sans alpha. |
 | `test_release_readiness.gd` | Pages Support/Confidentialité, contact public, manifeste iOS, garde-fous du build, limites de métadonnées FR/EN, achats intégrés et blocages de soumission. |
 | `test_local_telemetry.gd` | Opt-in désactivé par défaut, schéma minimisé, FIFO 256, chemins de test isolés, backup dès la première sauvegarde, export et effacement complet. |
 | `test_episode_catalog.gd` | Trois packs fixes de 50 stages, Épisode 1 disponible, futurs épisodes non lançables, migration des anciens noms et Infini procédural. |

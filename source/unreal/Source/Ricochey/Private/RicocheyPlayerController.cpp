@@ -371,6 +371,32 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
             LastMouseSample = Mouse;
         }
     }
+    // MOBILE : un TOUCHER compte aussi comme entrée. Sans souris, l'attract se
+    // déclenchait après 30 s ET ne pouvait pas être stoppé au doigt -> le jeu
+    // « avançait tout seul » sans reprise possible. Tout contact ré-arme le
+    // compte à rebours au titre et rend la main pendant la démo.
+    {
+        bool bAnyTouch = false;
+        for (int32 Finger = ETouchIndex::Touch1; Finger <= ETouchIndex::Touch10 && !bAnyTouch; ++Finger)
+        {
+            float TX = 0.0f;
+            float TY = 0.0f;
+            bool bTP = false;
+            GetInputTouchState(static_cast<ETouchIndex::Type>(Finger), TX, TY, bTP);
+            bAnyTouch = bAnyTouch || bTP;
+        }
+        if (bAnyTouch)
+        {
+            if (bDemoActive)
+            {
+                EndDemo();
+            }
+            else
+            {
+                NoteUserInput();
+            }
+        }
+    }
     // Progression : un changement de stage en cours de run signifie que le
     // stage precedent est termine ; le game over est consomme depuis le pawn.
     // Ni le pilote de QA ni la DEMO n'ecrivent la progression du joueur.
@@ -1488,27 +1514,30 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         int32 ViewWidth = 1;
         int32 ViewHeight = 1;
         GetViewportSize(ViewWidth, ViewHeight);
-        // Position normalisee du doigt dans l'espace raquette [-1,1].
-        const FVector2D TouchNorm(
-            FMath::Clamp((PrimaryTouch.X / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f, -1.0f, 1.0f),
-            FMath::Clamp(1.0f - (PrimaryTouch.Y / FMath::Max(1, ViewHeight)) * 2.0f, -1.0f, 1.0f));
-        const FVector2D CurrentPaddle = Tunnel->GetSimulationState().Paddle;
         if (!bTouchDragActive)
         {
-            // Nouveau contact : on ancre le glisse SANS bouger la raquette
-            // (interdit de la recentrer sous le tap).
-            PaddleInput = CurrentPaddle;
+            // Appui : on ANCRE le point de contact ET la raquette là où elle
+            // est. AUCUN déplacement sur l'appui — jamais de recentrage/téléport.
+            TouchDragStartScreen = PrimaryTouch;
+            TouchDragStartPaddle = Tunnel->GetSimulationState().Paddle;
+            bTouchDragActive = true;
+            PaddleInput = TouchDragStartPaddle;
         }
         else
         {
-            // Glisse : la raquette suit le DELTA du doigt depuis la frame
-            // precedente, module par la sensibilite. Cible absolue = position
-            // courante + deplacement, donc jamais de saut.
-            const FVector2D Delta = (TouchNorm - TouchDragLastNorm) * FRicocheyUserSettings::Sensitivity;
-            PaddleInput = CurrentPaddle + Delta;
+            // Glissé RELATIF fidèle à l'oracle Godot (main.gd:178) : raquette =
+            // ancre + (doigt - départ) / viewport x 3. X : glisser à droite =
+            // raquette à droite ; Y : glisser vers le bas = raquette vers le bas
+            // (repère raquette où +Y = haut, d'où le signe -). La sensibilité
+            // (menu Options) module le gain, défaut 3.
+            const float Gain = 3.0f * FRicocheyUserSettings::Sensitivity;
+            PaddleInput.X = FMath::Clamp(
+                TouchDragStartPaddle.X + (PrimaryTouch.X - TouchDragStartScreen.X) / FMath::Max(1, ViewWidth) * Gain,
+                -1.0f, 1.0f);
+            PaddleInput.Y = FMath::Clamp(
+                TouchDragStartPaddle.Y - (PrimaryTouch.Y - TouchDragStartScreen.Y) / FMath::Max(1, ViewHeight) * Gain,
+                -1.0f, 1.0f);
         }
-        TouchDragLastNorm = TouchNorm;
-        bTouchDragActive = true;
         bAbsolutePaddle = true;
     }
     else if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))

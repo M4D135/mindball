@@ -227,7 +227,10 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     PostProcess->Settings.bOverride_AutoExposureMethod = true;
     PostProcess->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
     PostProcess->Settings.bOverride_AutoExposureBias = true;
-    PostProcess->Settings.AutoExposureBias = 0.0f;
+    // Jeu « moins sombre » (David 17/07) : +0,9 EV ≈ 1,9× plus lumineux, tout
+    // en gardant l'ambiance synthwave (néons/contrastes). Lever unique, facile
+    // à réajuster si trop/pas assez clair.
+    PostProcess->Settings.AutoExposureBias = 0.9f;
     PostProcess->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
     PostProcess->Settings.AutoExposureApplyPhysicalCameraExposure = false;
     PostProcess->Settings.bOverride_VignetteIntensity = true;
@@ -1441,7 +1444,17 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
     {
         return;
     }
-    const bool bShowGlass = bRunActive && !bEditorActive;
+    // Vitre « Shufflepuck » (panneau devant la raquette + fissures par vie
+    // perdue + explosion d'éclats) RETIRÉE le 17/07 (jugée ratée par David).
+    // On force l'état OFF chaque frame : bShowGlass=false masque panneau+fissures
+    // (l.1464/1655) et on purge la file fissures/explosion pour que les éclats
+    // ne se déclenchent jamais. La vitre PROPRE de la raquette (PaddleGlass,
+    // cadre de l'oracle) n'est PAS concernée.
+    GlassShardInstances->SetVisibility(false);
+    bGlassCracksDirty = false;
+    bGlassShatterPending = false;
+    GlassShatterT = 0.0f;
+    const bool bShowGlass = false;
     const float PaneX = FMath::Max(60.0f, ViewOrigin - 24.0f);
     const float Proj = PaneX / FMath::Max(1.0f, ViewOrigin);
     const float PaneHalfW = HalfWidth * Proj;

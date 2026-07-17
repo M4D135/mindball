@@ -1569,10 +1569,12 @@ int32 SRicocheyMenuWidget::DrawOptions(
     };
     if (bTall)
     {
-        // Panneau agrandi : 4 rangees ajoutees (2 volumes, sensibilite, langue).
-        const float X = 321.0f;
+        // Panneau ÉLARGI en mobile (17/07) : occupait ~38% de la largeur (trop
+        // petit sur téléphone) ; porté à ~65% et fontes agrandies en conséquence.
+        // Layout horizontal ×1,7, recentré ; vertical inchangé (tient déjà).
+        const float X = 181.0f;
         const float Y = 662.0f;
-        const float W = 394.0f;
+        const float W = 670.0f;
         const float H = 576.0f;
         C.Box(X, Y, W, H, FLinearColor(0.0f, 0.005f, 0.012f, 0.98f));
         C.Border(X, Y, W, H, FLinearColor(0.34f, 0.46f, 1.0f), 2.0f);
@@ -1582,20 +1584,20 @@ int32 SRicocheyMenuWidget::DrawOptions(
         const int32 TabCount = bAdminAvailable ? 5 : 4;
 #endif
         const float TabGap = 5.0f;
-        const float TabWidth = (364.0f - TabGap * (TabCount - 1)) / TabCount;
+        const float TabWidth = (622.0f - TabGap * (TabCount - 1)) / TabCount;
         for (int32 Index = 0; Index < TabCount; ++Index)
         {
-            const float BX = X + 14.0f + Index * (TabWidth + TabGap);
+            const float BX = X + 24.0f + Index * (TabWidth + TabGap);
             const bool bRestore = Index == 0;
             const bool bStyle = Index == 1;
             const bool bData = Index == 2;
 #if UE_BUILD_SHIPPING
             const bool bClose = Index == 3;
-            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 44.0f,
+            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 46.0f,
                 Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
                     : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
-                bRestore ? Green : bStyle ? Orange : bData ? Cyan : Magenta, TabWidth < 80.0f ? 10 : 12);
-            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 44.0f),
+                bRestore ? Green : bStyle ? Orange : bData ? Cyan : Magenta, 15);
+            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 46.0f),
                 bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
                     : bData ? ERicocheyUiAction::OptionsData : ERicocheyUiAction::Close,
                 bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
@@ -1603,48 +1605,49 @@ int32 SRicocheyMenuWidget::DrawOptions(
 #else
             const bool bAdmin = bAdminAvailable && Index == 3;
             // ADMIN est un onglet dev (non Shipping) : libelle non localise.
-            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 44.0f,
+            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 46.0f,
                 bAdmin ? TEXT("ADMIN")
                     : Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
                         : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
-                bRestore ? Green : bStyle ? Orange : bData ? Cyan : bAdmin ? Green : Magenta, 10);
-            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 44.0f),
+                bRestore ? Green : bStyle ? Orange : bData ? Cyan : bAdmin ? Green : Magenta, TabCount > 4 ? 12 : 15);
+            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 46.0f),
                 bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
                     : bData ? ERicocheyUiAction::OptionsData : bAdmin ? ERicocheyUiAction::Admin : ERicocheyUiAction::Close,
                 bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
 #endif
         }
-        DrawOption(X + 14.0f, Y + 62.0f, 116.0f, 45.0f, Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff), Green, 12, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
-        DrawOption(X + 135.0f, Y + 62.0f, 116.0f, 45.0f, Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff), Green, 10, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
-        DrawOption(X + 256.0f, Y + 62.0f, 122.0f, 45.0f, Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff), Green, 12, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
-        DrawOption(X + 14.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::ColorStandardShort), Cyan, 10, ERicocheyOptionSetting::ColorStandard, !Owner->IsColorAssistEnabled());
-        DrawOption(X + 107.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::ColorAssistShort), Orange, 11, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
-        DrawOption(X + 200.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::HudNormal), Cyan, 11, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
-        DrawOption(X + 293.0f, Y + 112.0f, 85.0f, 45.0f, Str(ERicocheyText::HudLarge), Cyan, 10, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
-        DrawOption(X + 14.0f, Y + 162.0f, 178.0f, 45.0f, Str(ERicocheyText::FxComfort), Magenta, 16, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
-        DrawOption(X + 200.0f, Y + 162.0f, 178.0f, 45.0f, Str(ERicocheyText::FxNeon), Magenta, 16, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
-        DrawOption(X + 14.0f, Y + 212.0f, 178.0f, 45.0f, Str(ERicocheyText::ControlsOneFingerShort), Green, 17, ERicocheyOptionSetting::ControlsOneFinger, Owner->IsOneFingerControlsEnabled());
-        DrawOption(X + 200.0f, Y + 212.0f, 178.0f, 45.0f, Str(ERicocheyText::ControlsNormalShort), Green, 17, ERicocheyOptionSetting::ControlsNormal, !Owner->IsOneFingerControlsEnabled());
-        DrawOption(X + 14.0f, Y + 262.0f, 178.0f, 45.0f, Str(ERicocheyText::QualityFluid), Cyan, 17, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
-        DrawOption(X + 200.0f, Y + 262.0f, 178.0f, 45.0f, Str(ERicocheyText::QualityHigh), Cyan, 17, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+        DrawOption(X + 24.0f, Y + 62.0f, 197.0f, 46.0f, Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff), Green, 17, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+        DrawOption(X + 230.0f, Y + 62.0f, 197.0f, 46.0f, Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff), Green, 16, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+        DrawOption(X + 436.0f, Y + 62.0f, 210.0f, 46.0f, Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff), Green, 16, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+        DrawOption(X + 24.0f, Y + 116.0f, 150.0f, 46.0f, Str(ERicocheyText::ColorStandardShort), Cyan, 15, ERicocheyOptionSetting::ColorStandard, !Owner->IsColorAssistEnabled());
+        DrawOption(X + 182.0f, Y + 116.0f, 150.0f, 46.0f, Str(ERicocheyText::ColorAssistShort), Orange, 15, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
+        DrawOption(X + 340.0f, Y + 116.0f, 150.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 15, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
+        DrawOption(X + 498.0f, Y + 116.0f, 148.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 15, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
+        DrawOption(X + 24.0f, Y + 170.0f, 303.0f, 46.0f, Str(ERicocheyText::FxComfort), Magenta, 20, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
+        DrawOption(X + 343.0f, Y + 170.0f, 303.0f, 46.0f, Str(ERicocheyText::FxNeon), Magenta, 20, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
+        // Toggle « 1 doigt / Normal » RETIRÉ (17/07) : contrôle unique désormais
+        // (1 vise, 2 avancent, 3 boostent), plus de mode 1 doigt. La rangée
+        // Qualité remonte pour ne pas laisser de trou.
+        DrawOption(X + 24.0f, Y + 224.0f, 303.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 20, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+        DrawOption(X + 343.0f, Y + 224.0f, 303.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 20, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
         // Volumes separes + sensibilite (le maitre SON OUI/NON reste au-dessus).
-        DrawSlider(X + 14.0f, Y + 312.0f, 366.0f, 45.0f, ERicocheyText::SliderMusic,
+        DrawSlider(X + 24.0f, Y + 320.0f, 622.0f, 46.0f, ERicocheyText::SliderMusic,
             ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
-            FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 98.0f, 10);
-        DrawSlider(X + 14.0f, Y + 362.0f, 366.0f, 45.0f, ERicocheyText::SliderSfx,
+            FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 150.0f, 14);
+        DrawSlider(X + 24.0f, Y + 372.0f, 622.0f, 46.0f, ERicocheyText::SliderSfx,
             ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
-            FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 98.0f, 10);
-        DrawSlider(X + 14.0f, Y + 412.0f, 366.0f, 45.0f, ERicocheyText::SliderSensitivity,
+            FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 150.0f, 14);
+        DrawSlider(X + 24.0f, Y + 424.0f, 622.0f, 46.0f, ERicocheyText::SliderSensitivity,
             ERicocheyOptionSlider::Sensitivity, SensitivityFill,
-            FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 98.0f, 9);
+            FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 150.0f, 13);
         // Rappel : la sensibilite ne concerne que la visee relative.
-        C.Text(X + 14.0f, Y + 442.0f, Str(ERicocheyText::SensitivityHint), 7, Muted);
-        C.Text(X + 14.0f, Y + 476.0f, Str(ERicocheyText::LanguageLabel), 10,
+        C.Text(X + 24.0f, Y + 456.0f, Str(ERicocheyText::SensitivityHint), 10, Muted);
+        C.Text(X + 24.0f, Y + 486.0f, Str(ERicocheyText::LanguageLabel), 14,
             FLinearColor(0.72f, 0.90f, 1.0f), true);
-        DrawLanguageButtons(X + 112.0f, Y + 462.0f, 84.0f, 4.0f, 45.0f, 9);
-        DrawOption(X + 14.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
-        DrawOption(X + 139.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
-        DrawOption(X + 264.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+        DrawLanguageButtons(X + 190.0f, Y + 474.0f, 143.0f, 6.0f, 46.0f, 13);
+        DrawOption(X + 24.0f, Y + 524.0f, 197.0f, 46.0f, Str(ERicocheyText::DifficultyCool), Violet, 19, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+        DrawOption(X + 236.0f, Y + 524.0f, 197.0f, 46.0f, Str(ERicocheyText::DifficultyNormal), Violet, 19, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+        DrawOption(X + 449.0f, Y + 524.0f, 197.0f, 46.0f, Str(ERicocheyText::DifficultyHard), Violet, 19, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
         return C.Layer;
     }
 

@@ -1476,16 +1476,39 @@ void ARicocheyPlayerController::ApplyGameplayInput()
             ++TouchCount;
         }
     }
+    if (TouchCount == 0)
+    {
+        // Plus aucun doigt : le prochain contact re-ancrera le glisse.
+        bTouchDragActive = false;
+    }
     FVector2D PaddleInput(KeyboardPaddleX, KeyboardPaddleY);
     bool bAbsolutePaddle = false;
-    const bool bTouchActionHeld = bTouchAdvanceHeld || bTouchBoostHeld;
-    if (TouchCount > 0 && !(bOneFingerControlsEnabled && bTouchActionHeld))
+    if (TouchCount > 0)
     {
         int32 ViewWidth = 1;
         int32 ViewHeight = 1;
         GetViewportSize(ViewWidth, ViewHeight);
-        PaddleInput.X = FMath::Clamp((PrimaryTouch.X / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f, -1.0f, 1.0f);
-        PaddleInput.Y = FMath::Clamp(1.0f - (PrimaryTouch.Y / FMath::Max(1, ViewHeight)) * 2.0f, -1.0f, 1.0f);
+        // Position normalisee du doigt dans l'espace raquette [-1,1].
+        const FVector2D TouchNorm(
+            FMath::Clamp((PrimaryTouch.X / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f, -1.0f, 1.0f),
+            FMath::Clamp(1.0f - (PrimaryTouch.Y / FMath::Max(1, ViewHeight)) * 2.0f, -1.0f, 1.0f));
+        const FVector2D CurrentPaddle = Tunnel->GetSimulationState().Paddle;
+        if (!bTouchDragActive)
+        {
+            // Nouveau contact : on ancre le glisse SANS bouger la raquette
+            // (interdit de la recentrer sous le tap).
+            PaddleInput = CurrentPaddle;
+        }
+        else
+        {
+            // Glisse : la raquette suit le DELTA du doigt depuis la frame
+            // precedente, module par la sensibilite. Cible absolue = position
+            // courante + deplacement, donc jamais de saut.
+            const FVector2D Delta = (TouchNorm - TouchDragLastNorm) * FRicocheyUserSettings::Sensitivity;
+            PaddleInput = CurrentPaddle + Delta;
+        }
+        TouchDragLastNorm = TouchNorm;
+        bTouchDragActive = true;
         bAbsolutePaddle = true;
     }
     else if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
@@ -1509,10 +1532,10 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         // multiplier deplacerait la cible visee, jamais la vitesse — interdit.
         PaddleInput *= FRicocheyUserSettings::Sensitivity;
     }
-    // Normal (par defaut) : 1 doigt vise, 2 avancent, 3 boostent.
-    // Un doigt : glisser vise seulement; AVANCE/BOOST exigent un appui explicite.
-    const bool bTouchAdvance = !bOneFingerControlsEnabled && TouchCount >= 2;
-    const bool bTouchBoost = !bOneFingerControlsEnabled && TouchCount >= 3;
+    // Contrôle unique : 1 doigt VISE (glissé relatif), 2 doigts AVANCENT,
+    // 3 doigts BOOSTENT. Jamais d'auto-avance : sans 2e doigt, on n'avance pas.
+    const bool bTouchAdvance = TouchCount >= 2;
+    const bool bTouchBoost = TouchCount >= 3;
     Tunnel->SetPaddleInput(PaddleInput.X, PaddleInput.Y, bAbsolutePaddle);
     Tunnel->SetAdvancePressed(bAdvanceHeld || bTouchAdvanceHeld || bTouchAdvance);
     Tunnel->SetBoostPressed(bBoostHeld || bTouchBoostHeld || bTouchBoost);

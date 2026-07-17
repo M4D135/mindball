@@ -210,6 +210,11 @@ private:
     bool bBoostHeld = false;
     bool bTouchAdvanceHeld = false;
     bool bTouchBoostHeld = false;
+    // Visee tactile RELATIVE (« comme avant » / oracle Godot) : on suit le
+    // GLISSE du doigt a partir de la position courante de la raquette ; on NE
+    // recentre JAMAIS la raquette sous le tap.
+    bool bTouchDragActive = false;
+    FVector2D TouchDragLastNorm = FVector2D::ZeroVector;
     bool bFullGameUnlocked = true;
     bool bAdminActive = false;
     bool bGodMode = false;

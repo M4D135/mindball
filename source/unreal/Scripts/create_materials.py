@@ -1,0 +1,410 @@
+import unreal
+
+
+ROOT = "/Game/Materials"
+
+
+def reset_asset(name):
+    path = f"{ROOT}/{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        if not unreal.EditorAssetLibrary.delete_asset(path):
+            raise RuntimeError(f"Unable to replace {path}")
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name,
+        ROOT,
+        unreal.Material,
+        unreal.MaterialFactoryNew(),
+    )
+
+
+def vector_parameter(material, name, value, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionVectorParameter,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    expression.set_editor_property("parameter_name", name)
+    expression.set_editor_property("default_value", value)
+    return expression
+
+
+def scalar_parameter(material, name, value, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionScalarParameter,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    expression.set_editor_property("parameter_name", name)
+    expression.set_editor_property("default_value", value)
+    return expression
+
+
+def texture_parameter(material, name, texture, sampler_type, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionTextureSampleParameter2D,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    expression.set_editor_property("parameter_name", name)
+    expression.set_editor_property("texture", texture)
+    expression.set_editor_property("sampler_type", sampler_type)
+    return expression
+
+
+def multiply(material, a, a_output, b, b_output, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMultiply,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(a, a_output, expression, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(b, b_output, expression, "B")
+    return expression
+
+
+def connect_output(expression, output_name, material_property):
+    if not unreal.MaterialEditingLibrary.connect_material_property(
+        expression,
+        output_name,
+        material_property,
+    ):
+        raise RuntimeError(f"Unable to connect {material_property}")
+
+
+def connect_nodes(source, source_output, target, target_input):
+    if not unreal.MaterialEditingLibrary.connect_material_expressions(
+        source,
+        source_output,
+        target,
+        target_input,
+    ):
+        raise RuntimeError(
+            f"Unable to connect {source.get_name()}:{source_output} "
+            f"to {target.get_name()}:{target_input}"
+        )
+
+
+def add(material, a, a_output, b, b_output, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionAdd,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(a, a_output, expression, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(b, b_output, expression, "B")
+    return expression
+
+
+def create_neon():
+    material = reset_asset("M_RicocheyNeon")
+    material.set_editor_property("used_with_instanced_static_meshes", True)
+    material.set_editor_property("used_with_nanite", True)
+    # Default Lit conserve l'emission mais rend enfin la surface visible par
+    # Lumen Hit Lighting, les ombres RT et les reflets metalliques du couloir.
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    color = vector_parameter(
+        material,
+        "Color",
+        unreal.LinearColor(0.02, 0.75, 1.0, 1.0),
+        -700,
+        -80,
+    )
+    strength = scalar_parameter(material, "EmissiveStrength", 32.0, -700, 120)
+    multiply = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMultiply,
+        node_pos_x=-350,
+        node_pos_y=-40,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(color, "RGB", multiply, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(strength, "", multiply, "B")
+    connect_output(multiply, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    connect_output(
+        scalar_parameter(material, "Roughness", 0.055, -350, 180),
+        "",
+        unreal.MaterialProperty.MP_ROUGHNESS,
+    )
+    connect_output(
+        scalar_parameter(material, "Metallic", 0.50, -350, 270),
+        "",
+        unreal.MaterialProperty.MP_METALLIC,
+    )
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheyNeon: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+def create_ball():
+    """Polished chrome ball with real Lumen/HWRT corridor reflections."""
+    material = reset_asset("M_RicocheyBall")
+    material.set_editor_property("used_with_nanite", True)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    color = vector_parameter(
+        material,
+        "Color",
+        unreal.LinearColor(0.96, 0.975, 1.0, 1.0),
+        -420,
+        -120,
+    )
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    connect_output(
+        scalar_parameter(material, "Metallic", 1.0, -420, 20),
+        "",
+        unreal.MaterialProperty.MP_METALLIC,
+    )
+    connect_output(
+        scalar_parameter(material, "Roughness", 0.055, -420, 110),
+        "",
+        unreal.MaterialProperty.MP_ROUGHNESS,
+    )
+    connect_output(
+        scalar_parameter(material, "Specular", 1.0, -420, 200),
+        "",
+        unreal.MaterialProperty.MP_SPECULAR,
+    )
+    # Metallic materials have no diffuse response. A tiny neutral floor keeps
+    # the silhouette readable in the blackest tunnel sections without
+    # flattening the reflected neon and checkerboard environment.
+    ambient = scalar_parameter(material, "AmbientEmission", 0.022, -420, 300)
+    ambient_color = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMultiply,
+        node_pos_x=-120,
+        node_pos_y=290,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(color, "RGB", ambient_color, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(ambient, "", ambient_color, "B")
+
+    # A very low Fresnel edge lift is a stable substitute for a second specular
+    # lobe in UE 5.8's Python material API. The actual image still comes from
+    # the lit metallic BRDF and hardware-traced corridor reflections.
+    fresnel = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionFresnel,
+        node_pos_x=-360,
+        node_pos_y=430,
+    )
+    edge_strength = scalar_parameter(material, "EdgeLift", 0.016, -420, 540)
+    edge = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMultiply,
+        node_pos_x=-120,
+        node_pos_y=450,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(fresnel, "", edge, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(edge_strength, "", edge, "B")
+    readable_chrome = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionAdd,
+        node_pos_x=120,
+        node_pos_y=350,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(ambient_color, "", readable_chrome, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(edge, "", readable_chrome, "B")
+    connect_output(readable_chrome, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheyBall: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+def create_glass():
+    material = reset_asset("M_RicocheyGlass")
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    material.set_editor_property("two_sided", True)
+    material.set_editor_property("disable_depth_test", True)
+    color = vector_parameter(
+        material,
+        "Color",
+        unreal.LinearColor(0.55, 0.72, 0.95, 1.0),
+        -500,
+        -80,
+    )
+    opacity = scalar_parameter(material, "Opacity", 0.07, -500, 100)
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    connect_output(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    connect_output(
+        scalar_parameter(material, "Roughness", 0.85, -260, 180),
+        "",
+        unreal.MaterialProperty.MP_ROUGHNESS,
+    )
+    connect_output(
+        scalar_parameter(material, "Metallic", 0.0, -260, 260),
+        "",
+        unreal.MaterialProperty.MP_METALLIC,
+    )
+    connect_output(
+        scalar_parameter(material, "Specular", 0.0, -260, 340),
+        "",
+        unreal.MaterialProperty.MP_SPECULAR,
+    )
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheyGlass: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+def create_paddle():
+    material = reset_asset("M_RicocheyPaddle")
+    material.set_editor_property("used_with_nanite", True)
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("two_sided", True)
+    material.set_editor_property("disable_depth_test", True)
+    color = vector_parameter(
+        material,
+        "Color",
+        unreal.LinearColor(0.30, 0.748, 1.0, 1.0),
+        -500,
+        -80,
+    )
+    opacity = scalar_parameter(material, "Opacity", 0.96, -500, 100)
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    connect_output(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheyPaddle: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+def create_shell():
+    material = reset_asset("M_RicocheyShell")
+    material.set_editor_property("used_with_instanced_static_meshes", True)
+    material.set_editor_property("used_with_nanite", True)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    color = vector_parameter(
+        material,
+        "Color",
+        unreal.LinearColor(0.008, 0.018, 0.05, 1.0),
+        -700,
+        -80,
+    )
+    # Une emission tres basse garde la lisibilite du prototype dans le noir,
+    # sans court-circuiter l'eclairage et les reflets ray traces.
+    ambient = scalar_parameter(material, "AmbientEmission", 0.035, -700, 100)
+    multiply = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMultiply,
+        node_pos_x=-350,
+        node_pos_y=0,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(color, "RGB", multiply, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(ambient, "", multiply, "B")
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    connect_output(multiply, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    connect_output(
+        scalar_parameter(material, "Roughness", 0.075, -350, 180),
+        "",
+        unreal.MaterialProperty.MP_ROUGHNESS,
+    )
+    connect_output(
+        scalar_parameter(material, "Metallic", 0.96, -350, 270),
+        "",
+        unreal.MaterialProperty.MP_METALLIC,
+    )
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheyShell: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+def create_surface():
+    material = reset_asset("M_RicocheySurface")
+    material.set_editor_property("used_with_instanced_static_meshes", True)
+    material.set_editor_property("used_with_nanite", True)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+
+    default_color = unreal.load_asset("/Engine/EngineResources/DefaultTexture.DefaultTexture")
+    default_normal = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal.DefaultNormal")
+    default_white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture")
+    if not default_color or not default_normal or not default_white:
+        raise RuntimeError("Missing Unreal default textures for M_RicocheySurface")
+
+    coordinates = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionTextureCoordinate,
+        node_pos_x=-1150,
+        node_pos_y=-260,
+    )
+    uv_scale = vector_parameter(
+        material, "UVScale", unreal.LinearColor(1.0, 1.0, 0.0, 0.0), -1150, -410)
+    uv_scale_rg = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionComponentMask,
+        node_pos_x=-930,
+        node_pos_y=-410,
+    )
+    uv_scale_rg.set_editor_property("r", True)
+    uv_scale_rg.set_editor_property("g", True)
+    unreal.MaterialEditingLibrary.connect_material_expressions(uv_scale, "", uv_scale_rg, "Input")
+    scaled_axes = multiply(material, coordinates, "", uv_scale_rg, "", -920, -280)
+    pattern_scale = scalar_parameter(material, "PatternScale", 1.0, -1150, -120)
+    scaled_uv = multiply(material, scaled_axes, "", pattern_scale, "", -700, -260)
+    base_map = texture_parameter(
+        material, "BaseColorMap", default_color,
+        unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, -520)
+    normal_map = texture_parameter(
+        material, "NormalMap", default_normal,
+        unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -480, 80)
+    orme_map = texture_parameter(
+        material, "OrmeMap", default_white,
+        # WhiteSquareTexture is a color-class texture.  A Masks sampler makes
+        # Vulkan SM6 reject the whole material before a runtime ORME texture
+        # can replace it.  ORME imports are linear (sRGB off), so a color
+        # sampler still returns the packed channels unchanged.
+        unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -480, 430)
+    for sample in (base_map, normal_map, orme_map):
+        unreal.MaterialEditingLibrary.connect_material_expressions(scaled_uv, "", sample, "Coordinates")
+
+    tint = vector_parameter(
+        material, "Tint", unreal.LinearColor(1.0, 1.0, 1.0, 1.0), -700, -210)
+    tinted_base = multiply(material, base_map, "RGB", tint, "RGB", -390, -360)
+    connect_output(tinted_base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    connect_output(normal_map, "RGB", unreal.MaterialProperty.MP_NORMAL)
+
+    roughness_scale = scalar_parameter(material, "RoughnessScale", 1.0, -390, 330)
+    roughness = multiply(material, orme_map, "G", roughness_scale, "", -120, 310)
+    connect_output(roughness, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    metallic_scale = scalar_parameter(material, "MetallicScale", 1.0, -390, 470)
+    metallic = multiply(material, orme_map, "B", metallic_scale, "", -120, 450)
+    connect_output(metallic, "", unreal.MaterialProperty.MP_METALLIC)
+    connect_output(orme_map, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+
+    emissive_masked = multiply(material, tinted_base, "", orme_map, "A", -100, -210)
+    emissive_strength = scalar_parameter(material, "EmissiveStrength", 0.0, -390, -70)
+    emissive = multiply(material, emissive_masked, "", emissive_strength, "", 130, -180)
+    ambient_strength = scalar_parameter(material, "AmbientEmission", 0.012, -390, 70)
+    ambient = multiply(material, tinted_base, "", ambient_strength, "", -100, 10)
+    combined_emissive = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionAdd,
+        node_pos_x=370,
+        node_pos_y=-80,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(emissive, "", combined_emissive, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(ambient, "", combined_emissive, "B")
+    connect_output(combined_emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    errors = unreal.MaterialEditingLibrary.recompile_material(material)
+    if errors:
+        raise RuntimeError("M_RicocheySurface: " + " | ".join(errors))
+    unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
+
+
+unreal.EditorAssetLibrary.make_directory(ROOT)
+create_neon()
+create_ball()
+create_paddle()
+create_glass()
+create_shell()
+create_surface()
+unreal.log("RICOCHEY_MATERIALS_READY")

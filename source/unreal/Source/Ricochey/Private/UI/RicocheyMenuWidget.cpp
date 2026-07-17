@@ -1,0 +1,2488 @@
+#include "UI/RicocheyMenuWidget.h"
+
+#include "Brushes/SlateDynamicImageBrush.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformProperties.h"
+#include "InputCoreTypes.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Rendering/DrawElements.h"
+#include "RicocheyModeCatalog.h"
+#include "RicocheyPlayerController.h"
+#include "RicocheyProgress.h"
+#include "RicocheyStrings.h"
+#include "RicocheySynthMusic.h"
+#include "RicocheyUserSettings.h"
+#include "Styling/CoreStyle.h"
+
+namespace
+{
+// Numero de build affiche sur l'ecran titre : une seule source de verite.
+constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 176");
+
+// Raccourci local vers la table 3 langues (langue active du joueur).
+const TCHAR* Str(const ERicocheyText Text)
+{
+    return FRicocheyStrings::Get(Text);
+}
+}
+
+namespace
+{
+const FLinearColor Ink(0.88f, 0.96f, 1.00f, 1.00f);
+const FLinearColor Muted(0.42f, 0.57f, 0.72f, 1.00f);
+const FLinearColor Cyan(0.00f, 0.88f, 1.00f, 1.00f);
+const FLinearColor Green(0.05f, 0.96f, 0.28f, 1.00f);
+const FLinearColor Orange(1.00f, 0.50f, 0.00f, 1.00f);
+const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
+const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
+const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
+
+FSlateFontInfo Font(const int32 Size, const bool bBold = false)
+{
+    return FCoreStyle::GetDefaultFontStyle(bBold ? TEXT("Bold") : TEXT("Regular"), FMath::Max(6, Size));
+}
+
+struct FDrawCanvas
+{
+    const FGeometry& Geometry;
+    FSlateWindowElementList& Elements;
+    int32 Layer;
+    float ScaleX;
+    float ScaleY;
+    float FontScale;
+
+    FDrawCanvas(
+        const FGeometry& InGeometry,
+        FSlateWindowElementList& InElements,
+        const int32 InLayer,
+        const FVector2D& VirtualSize)
+        : Geometry(InGeometry)
+        , Elements(InElements)
+        , Layer(InLayer)
+        , ScaleX(InGeometry.GetLocalSize().X / FMath::Max(1.0, VirtualSize.X))
+        , ScaleY(InGeometry.GetLocalSize().Y / FMath::Max(1.0, VirtualSize.Y))
+        , FontScale(FMath::Min(ScaleX, ScaleY))
+    {
+    }
+
+    FVector2D Point(const float X, const float Y) const
+    {
+        return FVector2D(X * ScaleX, Y * ScaleY);
+    }
+
+    FVector2D Size(const float X, const float Y) const
+    {
+        return FVector2D(X * ScaleX, Y * ScaleY);
+    }
+
+    FSlateRect Rect(const float X, const float Y, const float W, const float H) const
+    {
+        const FVector2D P = Point(X, Y);
+        const FVector2D S = Size(W, H);
+        return FSlateRect(P.X, P.Y, P.X + S.X, P.Y + S.Y);
+    }
+
+    void Box(const float X, const float Y, const float W, const float H, const FLinearColor& Color, const FSlateBrush* Brush = nullptr)
+    {
+        const FVector2D P = Point(X, Y);
+        const FVector2D S = Size(W, H);
+        FSlateDrawElement::MakeBox(
+            Elements,
+            Layer++,
+            Geometry.ToPaintGeometry(
+                FVector2f(static_cast<float>(S.X), static_cast<float>(S.Y)),
+                FSlateLayoutTransform(FVector2f(static_cast<float>(P.X), static_cast<float>(P.Y)))),
+            Brush != nullptr ? Brush : FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")),
+            ESlateDrawEffect::None,
+            Color);
+    }
+
+    void Border(const float X, const float Y, const float W, const float H, const FLinearColor& Color, const float Thickness = 2.0f)
+    {
+        Box(X, Y, W, Thickness, Color);
+        Box(X, Y + H - Thickness, W, Thickness, Color);
+        Box(X, Y, Thickness, H, Color);
+        Box(X + W - Thickness, Y, Thickness, H, Color);
+    }
+
+    void Text(const float X, const float Y, const FString& Value, const int32 SizePx, const FLinearColor& Color, const bool bBold = false)
+    {
+        const FVector2D P = Point(X, Y);
+        const FSlateFontInfo Info = Font(FMath::RoundToInt(SizePx * FontScale), bBold);
+        FSlateDrawElement::MakeText(
+            Elements,
+            Layer++,
+            Geometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(static_cast<float>(P.X), static_cast<float>(P.Y)))),
+            Value,
+            Info,
+            ESlateDrawEffect::None,
+            Color);
+    }
+
+    void Centered(
+        const float X,
+        const float Y,
+        const float W,
+        const float H,
+        const FString& Value,
+        const int32 SizePx,
+        const FLinearColor& Color,
+        const bool bBold = false)
+    {
+        const FSlateFontInfo Info = Font(FMath::RoundToInt(SizePx * FontScale), bBold);
+        const FVector2D Measured = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, Info);
+        const FSlateRect R = Rect(X, Y, W, H);
+        const float PX = static_cast<float>((R.Left + R.Right - Measured.X) * 0.5);
+        const float PY = static_cast<float>((R.Top + R.Bottom - Measured.Y) * 0.5);
+        FSlateDrawElement::MakeText(
+            Elements,
+            Layer++,
+            Geometry.ToPaintGeometry(FSlateLayoutTransform(FVector2f(PX, PY))),
+            Value,
+            Info,
+            ESlateDrawEffect::None,
+            Color);
+    }
+
+    void Line(const TArray<FVector2D>& VirtualPoints, const FLinearColor& Color, const float Thickness = 1.0f)
+    {
+        TArray<FVector2f> Points;
+        Points.Reserve(VirtualPoints.Num());
+        for (const FVector2D& P : VirtualPoints)
+        {
+            const FVector2D Mapped = Point(P.X, P.Y);
+            Points.Add(FVector2f(static_cast<float>(Mapped.X), static_cast<float>(Mapped.Y)));
+        }
+        FSlateDrawElement::MakeLines(
+            Elements,
+            Layer++,
+            Geometry.ToPaintGeometry(),
+            Points,
+            ESlateDrawEffect::None,
+            Color,
+            true,
+            Thickness * FontScale);
+    }
+};
+
+void DrawFramedButton(
+    FDrawCanvas& C,
+    const float X,
+    const float Y,
+    const float W,
+    const float H,
+    const FString& Label,
+    const FLinearColor& Accent,
+    const int32 FontSize,
+    const bool bSelected = false,
+    const bool bEnabled = true)
+{
+    C.Box(X, Y, W, H, bSelected ? FLinearColor(Accent.R * 0.11f, Accent.G * 0.11f, Accent.B * 0.11f, 0.96f) : BlackPanel);
+    C.Border(X, Y, W, H, bEnabled ? Accent : FLinearColor(0.16f, 0.20f, 0.25f, 1.0f), bSelected ? 3.0f : 1.5f);
+    C.Box(X + 9.0f, Y + 5.0f, W - 18.0f, 1.0f, FLinearColor(0.72f, 0.84f, 0.94f, 0.55f));
+    C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
+}
+
+void DrawRicocheyLogo(
+    FDrawCanvas& C,
+    const float X,
+    const float Y,
+    const float W,
+    const float H,
+    const int32 FontSize,
+    const FLinearColor& CoreColor = Ink,
+    const FLinearColor& StrokeColor = FLinearColor(0.0f, 0.73f, 1.0f, 0.96f),
+    const FLinearColor& ShadowColor = FLinearColor(0.42f, 0.0f, 0.48f, 0.64f))
+{
+    // Slate n'a pas le contour de police du renderer Godot. Ces passes
+    // compactes recreent son ombre violette, son liseré cyan et son coeur
+    // blanc sans importer un second logo raster.
+    C.Centered(X + 6.0f, Y + 5.0f, W, H, TEXT("RICOCHEY"), FontSize,
+        ShadowColor, true);
+    const FVector2D StrokeOffsets[] = {
+        FVector2D(-3.0f, 0.0f), FVector2D(3.0f, 0.0f),
+        FVector2D(0.0f, -3.0f), FVector2D(0.0f, 3.0f),
+        FVector2D(-2.0f, -2.0f), FVector2D(2.0f, -2.0f),
+        FVector2D(-2.0f, 2.0f), FVector2D(2.0f, 2.0f),
+    };
+    for (const FVector2D& Offset : StrokeOffsets)
+    {
+        C.Centered(X + Offset.X, Y + Offset.Y, W, H, TEXT("RICOCHEY"), FontSize,
+            StrokeColor, true);
+    }
+    C.Centered(X, Y, W, H, TEXT("RICOCHEY"), FontSize, CoreColor, true);
+}
+
+float LedWidth(const int32 Digits, const float Height)
+{
+    return FMath::Max(1, Digits) * (Height * 0.58f + Height * 0.30f);
+}
+
+void DrawLedDigits(
+    FDrawCanvas& C,
+    const float X,
+    const float Y,
+    const FString& Value,
+    const float Height,
+    const FLinearColor& Color)
+{
+    static constexpr uint8 SegmentMasks[] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111};
+    const float Width = Height * 0.58f;
+    const float Gap = Height * 0.30f;
+    const float Thickness = FMath::Max(1.25f, Height * 0.10f);
+    float CursorX = X;
+    for (const TCHAR Character : Value)
+    {
+        if (Character < TEXT('0') || Character > TEXT('9'))
+        {
+            CursorX += Width + Gap;
+            continue;
+        }
+        const uint8 Mask = SegmentMasks[Character - TEXT('0')];
+        const float MiddleY = Y + Height * 0.5f;
+        const float BottomY = Y + Height;
+        const FVector2D Starts[] = {
+            FVector2D(CursorX, Y), FVector2D(CursorX + Width, Y), FVector2D(CursorX + Width, MiddleY),
+            FVector2D(CursorX, BottomY), FVector2D(CursorX, MiddleY), FVector2D(CursorX, Y), FVector2D(CursorX, MiddleY)};
+        const FVector2D Ends[] = {
+            FVector2D(CursorX + Width, Y), FVector2D(CursorX + Width, MiddleY), FVector2D(CursorX + Width, BottomY),
+            FVector2D(CursorX + Width, BottomY), FVector2D(CursorX, BottomY), FVector2D(CursorX, MiddleY), FVector2D(CursorX + Width, MiddleY)};
+        for (int32 Segment = 0; Segment < 7; ++Segment)
+        {
+            const bool bOn = (Mask & (1 << Segment)) != 0;
+            if (bOn)
+            {
+                C.Line({Starts[Segment], Ends[Segment]}, FLinearColor(Color.R, Color.G, Color.B, 0.14f), Thickness * 2.0f);
+            }
+            C.Line({Starts[Segment], Ends[Segment]}, bOn ? Color : FLinearColor(Color.R, Color.G, Color.B, 0.10f), Thickness);
+        }
+        CursorX += Width + Gap;
+    }
+}
+
+void DrawChromeOrb(FDrawCanvas& C, const float CenterX, const float CenterY, const float Radius, const bool bActive)
+{
+    const FLinearColor Halo = bActive ? FLinearColor(0.02f, 0.24f, 0.58f, 0.26f) : FLinearColor(0.05f, 0.07f, 0.12f, 0.18f);
+    const FLinearColor Body = bActive ? FLinearColor(0.035f, 0.10f, 0.24f) : FLinearColor(0.025f, 0.035f, 0.065f);
+    C.Centered(CenterX - Radius * 1.65f, CenterY - Radius * 1.65f, Radius * 3.3f, Radius * 3.3f, TEXT("●"), FMath::RoundToInt(Radius * 2.7f), Halo, true);
+    C.Centered(CenterX - Radius, CenterY - Radius, Radius * 2.0f, Radius * 2.0f, TEXT("●"), FMath::RoundToInt(Radius * 2.0f), FLinearColor(0.025f, 0.035f, 0.075f), true);
+    C.Centered(CenterX - Radius * 0.92f, CenterY - Radius * 0.92f, Radius * 1.84f, Radius * 1.84f, TEXT("●"), FMath::RoundToInt(Radius * 1.82f), Body, true);
+    if (bActive)
+    {
+        C.Centered(CenterX - Radius * 0.75f, CenterY - Radius * 0.82f, Radius * 0.48f, Radius * 0.48f, TEXT("●"), FMath::RoundToInt(Radius * 0.38f), FLinearColor(0.62f, 0.82f, 1.0f), true);
+    }
+}
+
+#if !UE_BUILD_SHIPPING
+FString ToolName(const ERicocheyEditorTool Tool)
+{
+    switch (Tool)
+    {
+    case ERicocheyEditorTool::Select: return TEXT("Selection");
+    case ERicocheyEditorTool::Cube: return TEXT("Cube");
+    case ERicocheyEditorTool::Wall: return TEXT("Mur");
+    case ERicocheyEditorTool::Opening: return TEXT("Ouverture");
+    case ERicocheyEditorTool::Loot: return TEXT("Loot");
+    case ERicocheyEditorTool::Magnet: return TEXT("Aimant");
+    case ERicocheyEditorTool::Finish: return TEXT("Arrivee");
+    case ERicocheyEditorTool::Eraser: return TEXT("Gomme");
+    default: return TEXT("Outil");
+    }
+}
+
+void DrawEditorToolIcon(
+    FDrawCanvas& C,
+    const ERicocheyEditorTool Tool,
+    const float X,
+    const float Y,
+    const float W,
+    const float H,
+    const FLinearColor& Color)
+{
+    const float CX = X + W * 0.5f;
+    const float CY = Y + H * 0.5f;
+    switch (Tool)
+    {
+    case ERicocheyEditorTool::Select:
+        C.Line({{CX - 12.0f, CY - 11.0f}, {CX - 12.0f, CY + 10.0f}, {CX - 5.0f, CY + 4.0f},
+            {CX + 2.0f, CY + 14.0f}}, Color, 2.4f);
+        C.Line({{CX - 12.0f, CY - 11.0f}, {CX + 5.0f, CY - 1.0f}, {CX - 5.0f, CY + 4.0f}}, Color, 2.4f);
+        break;
+    case ERicocheyEditorTool::Cube:
+        C.Line({{CX, CY - 13.0f}, {CX + 13.0f, CY - 5.0f}, {CX + 13.0f, CY + 9.0f},
+            {CX, CY + 15.0f}, {CX - 13.0f, CY + 8.0f}, {CX - 13.0f, CY - 5.0f}, {CX, CY - 13.0f}}, Color, 2.0f);
+        C.Line({{CX - 13.0f, CY - 5.0f}, {CX, CY + 2.0f}, {CX + 13.0f, CY - 5.0f}}, Color, 1.5f);
+        C.Line({{CX, CY + 2.0f}, {CX, CY + 15.0f}}, Color, 1.5f);
+        break;
+    case ERicocheyEditorTool::Wall:
+        C.Border(CX - 15.0f, CY - 12.0f, 30.0f, 25.0f, Color, 2.0f);
+        C.Line({{CX - 5.0f, CY - 12.0f}, {CX - 5.0f, CY + 13.0f}}, Color, 1.3f);
+        C.Line({{CX + 5.0f, CY - 12.0f}, {CX + 5.0f, CY + 13.0f}}, Color, 1.3f);
+        break;
+    case ERicocheyEditorTool::Opening:
+        C.Border(CX - 16.0f, CY - 13.0f, 32.0f, 27.0f, Color, 2.0f);
+        C.Border(CX - 7.0f, CY - 7.0f, 14.0f, 15.0f, Color, 1.5f);
+        break;
+    case ERicocheyEditorTool::Loot:
+        C.Line({{CX, CY - 14.0f}, {CX + 12.0f, CY}, {CX, CY + 14.0f},
+            {CX - 12.0f, CY}, {CX, CY - 14.0f}}, Color, 2.2f);
+        C.Line({{CX - 6.0f, CY}, {CX + 6.0f, CY}}, Color, 1.4f);
+        break;
+    case ERicocheyEditorTool::Magnet:
+        C.Line({{CX - 12.0f, CY - 11.0f}, {CX - 12.0f, CY + 3.0f}, {CX - 7.0f, CY + 11.0f},
+            {CX, CY + 14.0f}, {CX + 7.0f, CY + 11.0f}, {CX + 12.0f, CY + 3.0f}, {CX + 12.0f, CY - 11.0f}}, Color, 4.0f);
+        break;
+    case ERicocheyEditorTool::Finish:
+        C.Line({{CX - 9.0f, CY - 14.0f}, {CX - 9.0f, CY + 14.0f}}, Color, 2.4f);
+        C.Line({{CX - 8.0f, CY - 13.0f}, {CX + 12.0f, CY - 8.0f}, {CX - 8.0f, CY - 1.0f}}, Color, 2.0f);
+        C.Line({{CX - 15.0f, CY + 14.0f}, {CX + 2.0f, CY + 14.0f}}, Color, 2.0f);
+        break;
+    case ERicocheyEditorTool::Eraser:
+        C.Line({{CX - 13.0f, CY + 7.0f}, {CX - 3.0f, CY - 12.0f}, {CX + 14.0f, CY - 3.0f},
+            {CX + 4.0f, CY + 15.0f}, {CX - 13.0f, CY + 7.0f}}, Color, 2.4f);
+        C.Line({{CX - 5.0f, CY + 2.0f}, {CX + 5.0f, CY + 8.0f}}, Color, 1.5f);
+        break;
+    default:
+        break;
+    }
+}
+#endif
+
+#if !UE_BUILD_SHIPPING
+void DrawMenuIcon(FDrawCanvas& C, const float X, const float Y, const FLinearColor& Color)
+{
+    C.Box(X, Y, 23.0f, 2.5f, Color);
+    C.Box(X, Y + 8.0f, 23.0f, 2.5f, Color);
+    C.Box(X, Y + 16.0f, 23.0f, 2.5f, Color);
+}
+#endif
+
+void DrawPlayIcon(FDrawCanvas& C, const float X, const float Y, const FLinearColor& Color)
+{
+    C.Line({{X, Y}, {X + 18.0f, Y + 12.0f}, {X, Y + 24.0f}, {X, Y}}, Color, 2.8f);
+}
+
+void DrawLayoutSwitchIcon(FDrawCanvas& C, const float X, const float Y, const bool bPortrait, const FLinearColor& Color)
+{
+    if (bPortrait)
+    {
+        C.Border(X + 4.0f, Y, 9.0f, 18.0f, Color, 1.2f);
+        C.Box(X + 6.0f, Y + 3.0f, 5.0f, 1.2f, Color);
+        return;
+    }
+    C.Border(X, Y + 4.0f, 18.0f, 9.0f, Color, 1.2f);
+    C.Box(X + 3.0f, Y + 6.0f, 1.2f, 5.0f, Color);
+}
+
+#if !UE_BUILD_SHIPPING
+void DrawSaveIcon(FDrawCanvas& C, const float X, const float Y, const FLinearColor& Color)
+{
+    C.Line({{X + 10.0f, Y}, {X + 10.0f, Y + 17.0f}}, Color, 2.5f);
+    C.Line({{X + 3.0f, Y + 11.0f}, {X + 10.0f, Y + 18.0f}, {X + 17.0f, Y + 11.0f}}, Color, 2.5f);
+    C.Line({{X, Y + 24.0f}, {X, Y + 19.0f}, {X + 20.0f, Y + 19.0f}, {X + 20.0f, Y + 24.0f}}, Color, 2.0f);
+}
+
+void DrawCloseIcon(FDrawCanvas& C, const float X, const float Y, const FLinearColor& Color)
+{
+    C.Line({{X, Y}, {X + 20.0f, Y + 20.0f}}, Color, 3.0f);
+    C.Line({{X + 20.0f, Y}, {X, Y + 20.0f}}, Color, 3.0f);
+}
+#endif
+
+void DrawSynthwaveBackdrop(
+    FDrawCanvas& C,
+    const float Width,
+    const float Height,
+    const bool bPortrait,
+    const FLinearColor& Accent)
+{
+    const float HorizonY = bPortrait ? 300.0f : 190.0f;
+    const float SunCenterX = Width * 0.5f;
+    const float SunCenterY = bPortrait ? 146.0f : 102.0f;
+    const float SunRadius = bPortrait ? 116.0f : 96.0f;
+
+    // Etoiles pixelisees deterministes : l'accueil garde exactement la meme
+    // composition a chaque frame et ne scintille pas sous le texte.
+    for (int32 StarIndex = 0; StarIndex < (bPortrait ? 30 : 42); ++StarIndex)
+    {
+        const float X = FMath::Fmod(31.0f + StarIndex * 137.0f, Width - 28.0f) + 14.0f;
+        const float Y = FMath::Fmod(17.0f + StarIndex * 71.0f, HorizonY - 22.0f) + 8.0f;
+        const float Size = StarIndex % 7 == 0 ? 2.0f : 1.0f;
+        C.Box(X, Y, Size, Size, FLinearColor(0.66f, 0.86f, 1.0f, StarIndex % 5 == 0 ? 0.30f : 0.16f));
+    }
+
+    // Soleil a bandes original, construit en Slate. Il evoque une affiche VHS
+    // sans importer ni recopier une image stock.
+    const float StripStep = bPortrait ? 10.0f : 8.0f;
+    for (float Offset = -SunRadius; Offset <= SunRadius; Offset += StripStep)
+    {
+        const float HalfWidth = FMath::Sqrt(FMath::Max(0.0f, SunRadius * SunRadius - Offset * Offset));
+        const float Alpha = FMath::Lerp(0.10f, 0.24f, (Offset + SunRadius) / (SunRadius * 2.0f));
+        const FLinearColor SunColor(
+            1.0f,
+            FMath::Lerp(0.42f, 0.03f, (Offset + SunRadius) / (SunRadius * 2.0f)),
+            FMath::Lerp(0.03f, 0.58f, (Offset + SunRadius) / (SunRadius * 2.0f)),
+            Alpha);
+        C.Box(SunCenterX - HalfWidth, SunCenterY + Offset, HalfWidth * 2.0f,
+            bPortrait ? 5.0f : 4.0f, SunColor);
+    }
+
+    // Grille d'horizon : lignes de fuite espacees de facon non lineaire pour
+    // donner de la profondeur tout en restant derriere les panneaux opaques.
+    for (int32 RayIndex = -8; RayIndex <= 8; ++RayIndex)
+    {
+        const float EndX = Width * 0.5f + RayIndex * Width * 0.105f;
+        C.Line({FVector2D(Width * 0.5f, HorizonY), FVector2D(EndX, Height)},
+            FLinearColor(Accent.R, Accent.G, Accent.B, 0.10f), 0.75f);
+    }
+    for (int32 LineIndex = 0; LineIndex <= 11; ++LineIndex)
+    {
+        const float T = static_cast<float>(LineIndex) / 11.0f;
+        const float Y = HorizonY + FMath::Pow(T, 1.72f) * (Height - HorizonY);
+        C.Box(0.0f, Y, Width, LineIndex == 11 ? 2.0f : 1.0f,
+            FLinearColor(1.0f, 0.02f, 0.55f, LineIndex == 11 ? 0.22f : 0.09f));
+    }
+}
+}
+
+void SRicocheyMenuWidget::Construct(const FArguments& InArgs)
+{
+    PlayerController = InArgs._PlayerController;
+#if !UE_BUILD_SHIPPING
+    bEditorInspectorOpen = FParse::Param(FCommandLine::Get(), TEXT("RicocheyCaptureInspectorOpen"));
+#endif
+    const FString ArtRoot = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Ricochey/Art"));
+    WideTitleBrush = MakeShared<FSlateDynamicImageBrush>(
+        FName(*FPaths::Combine(ArtRoot, TEXT("ricochey_title_wide.png"))), FVector2D(1920.0f, 1080.0f));
+    PortraitTitleBrush = MakeShared<FSlateDynamicImageBrush>(
+        FName(*FPaths::Combine(ArtRoot, TEXT("ricochey_title_portrait.png"))), FVector2D(1080.0f, 1920.0f));
+    ChildSlot[SNullWidget::NullWidget];
+    SetCanTick(true);
+}
+
+void SRicocheyMenuWidget::Refresh()
+{
+    Invalidate(EInvalidateWidgetReason::PaintAndVolatility);
+}
+
+FVector2D SRicocheyMenuWidget::ComputeDesiredSize(float /*LayoutScaleMultiplier*/) const
+{
+    return FVector2D(1280.0f, 720.0f);
+}
+
+void SRicocheyMenuWidget::Tick(
+    const FGeometry& AllottedGeometry,
+    const double InCurrentTime,
+    const float InDeltaTime)
+{
+    SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+    DemoPulseTime = FMath::Fmod(DemoPulseTime + InDeltaTime, 1000.0f);
+    const FVector2D Size = AllottedGeometry.GetLocalSize();
+    const bool bNowPortrait = Size.Y > Size.X;
+    if (bNowPortrait != bPortrait)
+    {
+        bPortrait = bNowPortrait;
+        Refresh();
+    }
+    const float InstantFps = InDeltaTime > 0.0001f ? 1.0f / InDeltaTime : 120.0f;
+    SmoothedFps = FMath::Lerp(SmoothedFps, InstantFps, FMath::Clamp(InDeltaTime * 3.0f, 0.0f, 1.0f));
+
+    // Animations HUD : odometre de score, pulses, banniere de stage, fondu
+    // d'ecran. Lecture seule de la simulation, decroissances bornees.
+    ScorePulseT = FMath::Max(0.0f, ScorePulseT - InDeltaTime / 0.30f);
+    ComboPulseT = FMath::Max(0.0f, ComboPulseT - InDeltaTime / 0.35f);
+    StageBannerT = FMath::Max(0.0f, StageBannerT - InDeltaTime / 1.80f);
+    PerfectT = FMath::Max(0.0f, PerfectT - InDeltaTime / 0.90f);
+    ScreenFadeT = FMath::Max(0.0f, ScreenFadeT - InDeltaTime / 0.28f);
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner != nullptr)
+    {
+        const uint8 CurrentScreen = static_cast<uint8>(Owner->GetScreen());
+        if (CurrentScreen != LastScreen)
+        {
+            if (LastScreen != 255)
+            {
+                ScreenFadeT = 1.0f;
+            }
+            LastScreen = CurrentScreen;
+        }
+        if (const ARicocheyTunnelPawn* Tunnel = Owner->GetTunnelPawn())
+        {
+            const FRicocheySimulationState& State = Tunnel->GetSimulationState();
+            const bool bInRun = Owner->GetScreen() == ERicocheyScreen::Gameplay;
+            if (bInRun)
+            {
+                if (State.Score < HudLastScore)
+                {
+                    SmoothedScore = static_cast<float>(State.Score);
+                }
+                else if (State.Score > HudLastScore)
+                {
+                    ScorePulseT = 1.0f;
+                }
+                const float Gap = static_cast<float>(State.Score) - SmoothedScore;
+                SmoothedScore = Gap <= 0.0f
+                    ? static_cast<float>(State.Score)
+                    : FMath::Min(
+                        static_cast<float>(State.Score),
+                        SmoothedScore + (Gap * 7.0f + 240.0f) * InDeltaTime);
+                if (State.Combo > HudLastCombo)
+                {
+                    ComboPulseT = 1.0f;
+                }
+                if (HudLastStage >= 0 && State.Stage != HudLastStage && !Owner->IsGameOverActive())
+                {
+                    StageBannerT = 1.0f;
+                    BannerStage = State.Stage + 1;
+                }
+                if (Tunnel->GetCatchPulseAlpha() > 0.55f && Tunnel->WasLastCatchClutch())
+                {
+                    PerfectT = FMath::Max(PerfectT, 1.0f);
+                }
+                HudLastScore = State.Score;
+                HudLastCombo = State.Combo;
+                HudLastStage = State.Stage;
+            }
+            else
+            {
+                SmoothedScore = 0.0f;
+                HudLastScore = 0;
+                HudLastCombo = 0;
+                HudLastStage = -1;
+            }
+        }
+    }
+}
+
+int32 SRicocheyMenuWidget::OnPaint(
+    const FPaintArgs& Args,
+    const FGeometry& AllottedGeometry,
+    const FSlateRect& MyCullingRect,
+    FSlateWindowElementList& OutDrawElements,
+    const int32 LayerId,
+    const FWidgetStyle& InWidgetStyle,
+    const bool bParentEnabled) const
+{
+    HitRegions.Reset();
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return LayerId;
+    }
+    switch (Owner->GetScreen())
+    {
+    case ERicocheyScreen::Title: return DrawTitleParity(AllottedGeometry, OutDrawElements, LayerId);
+    case ERicocheyScreen::Gameplay: return DrawGameplay(AllottedGeometry, OutDrawElements, LayerId);
+    case ERicocheyScreen::Map: return DrawMap(AllottedGeometry, OutDrawElements, LayerId);
+    case ERicocheyScreen::Options: return DrawOptions(AllottedGeometry, OutDrawElements, LayerId);
+#if !UE_BUILD_SHIPPING
+    case ERicocheyScreen::Editor: return DrawEditor(AllottedGeometry, OutDrawElements, LayerId);
+    case ERicocheyScreen::Admin: return DrawAdmin(AllottedGeometry, OutDrawElements, LayerId);
+#endif
+    default: return LayerId;
+    }
+}
+
+int32 SRicocheyMenuWidget::DrawTitleBackground(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    const int32 Layer,
+    const float Shade) const
+{
+    FDrawCanvas C(Geometry, Elements, Layer, Geometry.GetLocalSize());
+    const FSlateBrush* Brush = bPortrait ? PortraitTitleBrush.Get() : WideTitleBrush.Get();
+    C.Box(0.0f, 0.0f, Geometry.GetLocalSize().X, Geometry.GetLocalSize().Y, FLinearColor::White, Brush);
+    C.Box(0.0f, 0.0f, Geometry.GetLocalSize().X, Geometry.GetLocalSize().Y, FLinearColor(0.0f, 0.0f, 0.0f, Shade));
+    return C.Layer;
+}
+
+int32 SRicocheyMenuWidget::DrawTitleParity(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    int32 Layer) const
+{
+    Layer = DrawTitleBackground(Geometry, Elements, Layer, bPortrait ? 0.14f : 0.18f);
+    ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return Layer;
+    }
+
+    const ERicocheyRunMode Selected = Owner->GetSelectedMode();
+    const FRicocheyModeDefinition& Mode = FRicocheyModeCatalog::Definition(Selected);
+    const TArray<FRicocheyModeDefinition>& MainModes = FRicocheyModeCatalog::MainModes();
+    const bool bCanStart = FRicocheyModeCatalog::CanStart(Selected, Owner->IsFullGameUnlocked());
+    const FRicocheyProgress& PlayerProgress = Owner->GetProgress();
+    const int32 Episode1Cleared = PlayerProgress.HighestStageCleared(ERicocheyRunMode::Episode1);
+    const int32 OverallRecord = FMath::Max(
+        FMath::Max3(
+            PlayerProgress.BestScore(ERicocheyRunMode::Episode1),
+            PlayerProgress.BestScore(ERicocheyRunMode::Episode2),
+            PlayerProgress.BestScore(ERicocheyRunMode::Episode3)),
+        PlayerProgress.BestScore(ERicocheyRunMode::Infinite));
+    const FString StatsLine1 = FString::Format(Str(ERicocheyText::RecordFormat), {OverallRecord});
+    const FString StatsLine2 = FString::Format(Str(ERicocheyText::TitleStatsFormat),
+        {Episode1Cleared, PlayerProgress.BestScore(ERicocheyRunMode::Infinite)});
+
+    // Contenu du mode selectionne (donnees reelles de progression). Les
+    // libelles viennent de la table 3 langues, le catalogue garde les regles.
+    const FString HubKicker = FRicocheyStrings::ModeKicker(Selected);
+    const FString HubTitle = FRicocheyStrings::ModeLabel(Selected);
+    FString HubDetail;
+    float Progress = -1.0f;
+    FString ProgressLabel;
+    switch (Selected)
+    {
+    case ERicocheyRunMode::Episode2:
+    case ERicocheyRunMode::Episode3:
+        HubDetail = Str(ERicocheyText::DetailInPreparation);
+        break;
+    case ERicocheyRunMode::Infinite:
+        HubDetail = Owner->IsFullGameUnlocked()
+            ? (PlayerProgress.BestScore(ERicocheyRunMode::Infinite) > 0
+                ? FString::Format(Str(ERicocheyText::DetailInfiniteRecordFormat),
+                    {PlayerProgress.BestScore(ERicocheyRunMode::Infinite)})
+                : FString(Str(ERicocheyText::DetailInfinite)))
+            : FString(Str(ERicocheyText::DetailFullGameOnly));
+        break;
+    case ERicocheyRunMode::Episode1:
+    default:
+        HubDetail = Episode1Cleared > 0
+            ? FString::Format(Str(ERicocheyText::DetailResumeFormat),
+                {FMath::Min(Episode1Cleared + 1, 50)})
+            : FString(Str(ERicocheyText::DetailAimOpenings));
+        Progress = FMath::Clamp(static_cast<float>(Episode1Cleared) / 50.0f, 0.0f, 1.0f);
+        ProgressLabel = FString::Printf(TEXT("%d / 50"), Episode1Cleared);
+        break;
+    }
+
+    // Palette de l'ecran titre refondu (spec dream team) : tout est centre
+    // sur l'axe, le carrousel remplace la rangee de chips.
+    const FLinearColor PanelFill(0.012f, 0.0f, 0.028f, 0.82f);
+    const FLinearColor ArrowFill(0.012f, 0.0f, 0.032f, 0.72f);
+    const FLinearColor LockedText(0.478f, 0.161f, 1.0f, 0.75f);
+    const FLinearColor MutedBuild(0.22f, 0.33f, 0.48f);
+    const int32 ModeCount = MainModes.Num();
+    int32 SelectedModeIndex = 0;
+    for (int32 Index = 0; Index < ModeCount; ++Index)
+    {
+        if (MainModes[Index].Mode == Selected)
+        {
+            SelectedModeIndex = Index;
+        }
+    }
+
+    // Chevron trace au trait : fiable quel que soit le jeu de glyphes.
+    auto DrawChevron = [](FDrawCanvas& C, const float X, const float Y, const float W,
+        const float H, const bool bLeft, const FLinearColor& Color)
+    {
+        const float TipX = bLeft ? X + W * 0.36f : X + W * 0.64f;
+        const float BaseX = bLeft ? X + W * 0.62f : X + W * 0.38f;
+        C.Line({
+            FVector2D(BaseX, Y + H * 0.28f),
+            FVector2D(TipX, Y + H * 0.50f),
+            FVector2D(BaseX, Y + H * 0.72f)}, Color, 3.0f);
+    };
+
+    auto DrawCarousel = [&](FDrawCanvas& C, const float CenterX,
+        const float ArrowLeftX, const float ArrowY, const float ArrowW, const float ArrowH,
+        const float PanelX, const float PanelY, const float PanelW, const float PanelH,
+        const int32 TitleFont, const float BadgeY)
+    {
+        // Fleche gauche
+        C.Box(ArrowLeftX, ArrowY, ArrowW, ArrowH, ArrowFill);
+        C.Border(ArrowLeftX, ArrowY, ArrowW, ArrowH, FLinearColor(0.0f, 0.88f, 1.0f, 0.70f), 2.0f);
+        DrawChevron(C, ArrowLeftX, ArrowY, ArrowW, ArrowH, true, Cyan);
+        AddHit(C.Rect(ArrowLeftX, ArrowY, ArrowW, ArrowH), ERicocheyUiAction::ModeStep, -1);
+        // Fleche droite (symetrique)
+        const float ArrowRightX = 2.0f * CenterX - ArrowLeftX - ArrowW;
+        C.Box(ArrowRightX, ArrowY, ArrowW, ArrowH, ArrowFill);
+        C.Border(ArrowRightX, ArrowY, ArrowW, ArrowH, FLinearColor(0.0f, 0.88f, 1.0f, 0.70f), 2.0f);
+        DrawChevron(C, ArrowRightX, ArrowY, ArrowW, ArrowH, false, Cyan);
+        AddHit(C.Rect(ArrowRightX, ArrowY, ArrowW, ArrowH), ERicocheyUiAction::ModeStep, 1);
+        // Panneau du mode
+        C.Box(PanelX, PanelY, PanelW, PanelH, PanelFill);
+        C.Border(PanelX, PanelY, PanelW, PanelH,
+            bCanStart ? Mode.Accent : FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
+        C.Centered(PanelX, PanelY, PanelW, PanelH, HubTitle, TitleFont,
+            bCanStart ? Ink : LockedText, true);
+        if (!bCanStart)
+        {
+            const float BadgeW = PanelW * 0.55f;
+            const float BadgeX = CenterX - BadgeW * 0.5f;
+            C.Box(BadgeX, BadgeY, BadgeW, 20.0f, FLinearColor(0.10f, 0.0f, 0.19f, 0.92f));
+            C.Border(BadgeX, BadgeY, BadgeW, 20.0f, FLinearColor(1.0f, 0.50f, 0.0f, 0.60f), 1.0f);
+            C.Centered(BadgeX, BadgeY, BadgeW, 20.0f, Str(ERicocheyText::Soon), 10, Orange, true);
+        }
+    };
+
+    auto DrawDots = [&](FDrawCanvas& C, const float CenterX, const float Y)
+    {
+        const float Spacing = 28.0f;
+        const float FirstCenter = CenterX - Spacing * (ModeCount - 1) * 0.5f;
+        for (int32 Index = 0; Index < ModeCount; ++Index)
+        {
+            const float DotCenter = FirstCenter + Index * Spacing;
+            const bool bActive = Index == SelectedModeIndex;
+            if (bActive)
+            {
+                C.Box(DotCenter - 7.0f, Y - 2.0f, 14.0f, 14.0f,
+                    FLinearColor(Mode.Accent.R, Mode.Accent.G, Mode.Accent.B, 0.30f));
+                C.Box(DotCenter - 5.0f, Y, 10.0f, 10.0f, Mode.Accent);
+            }
+            else
+            {
+                C.Box(DotCenter - 5.0f, Y, 10.0f, 10.0f, FLinearColor(0.02f, 0.01f, 0.06f, 0.85f));
+                C.Border(DotCenter - 5.0f, Y, 10.0f, 10.0f, FLinearColor(0.85f, 0.90f, 1.0f, 0.45f), 1.0f);
+            }
+            AddHit(C.Rect(DotCenter - 13.0f, Y - 8.0f, 26.0f, 26.0f), ERicocheyUiAction::Mode,
+                static_cast<int32>(MainModes[Index].Mode));
+        }
+    };
+
+    auto DrawCta = [&](FDrawCanvas& C, const float X, const float Y, const float W,
+        const float H, const int32 FontSize)
+    {
+        if (bCanStart)
+        {
+            // CTA dominant : halo accent, coeur sombre, texte blanc — le
+            // contraste tient meme sur les accents clairs (retour capture).
+            C.Box(X - 6.0f, Y - 6.0f, W + 12.0f, H + 12.0f,
+                FLinearColor(Mode.Accent.R, Mode.Accent.G, Mode.Accent.B, 0.32f));
+            C.Box(X, Y, W, H,
+                FLinearColor(Mode.Accent.R * 0.16f, Mode.Accent.G * 0.16f, Mode.Accent.B * 0.16f, 0.97f));
+            C.Border(X, Y, W, H, Mode.Accent, 2.5f);
+            C.Border(X + 4.0f, Y + 4.0f, W - 8.0f, H - 8.0f, FLinearColor(1.0f, 1.0f, 1.0f, 0.22f), 1.0f);
+            C.Centered(X, Y, W, H, Str(ERicocheyText::Play), FontSize, Ink, true);
+        }
+        else
+        {
+            C.Box(X, Y, W, H, FLinearColor(0.078f, 0.031f, 0.125f, 0.90f));
+            C.Border(X, Y, W, H, FLinearColor(0.478f, 0.161f, 1.0f, 0.50f), 2.0f);
+            C.Centered(X, Y, W, H, Str(ERicocheyText::Soon), FMath::Max(10, FontSize - 4), Orange, true);
+        }
+        // Pas de zone de clic sur BIENTOT : un mode verrouille ne doit ni
+        // sonner ni reagir (revue Codex).
+        if (bCanStart)
+        {
+            AddHit(C.Rect(X, Y, W, H), ERicocheyUiAction::Play);
+        }
+    };
+
+    auto DrawDetailBlock = [&](FDrawCanvas& C, const float CenterX, const float KickerY,
+        const float DetailY, const float TrackY, const float TrackW, const float LabelY,
+        const int32 KickerFont, const int32 DetailFont, const float ScrimW, const float ScrimBottom)
+    {
+        // Voile sombre : le texte et la progression restent lisibles sur
+        // l'artwork lumineux du fond (retour capture v23).
+        const float ScrimY = KickerY - 10.0f;
+        C.Box(CenterX - ScrimW * 0.5f, ScrimY, ScrimW, ScrimBottom - ScrimY,
+            FLinearColor(0.006f, 0.002f, 0.020f, 0.78f));
+        C.Border(CenterX - ScrimW * 0.5f, ScrimY, ScrimW, ScrimBottom - ScrimY,
+            FLinearColor(0.478f, 0.161f, 1.0f, 0.28f), 1.0f);
+        C.Centered(CenterX - 400.0f, KickerY, 800.0f, 18.0f, HubKicker, KickerFont, Magenta, true);
+        C.Centered(CenterX - 400.0f, DetailY, 800.0f, 24.0f, HubDetail, DetailFont,
+            FLinearColor(0.91f, 0.94f, 1.0f));
+        if (!bCanStart)
+        {
+            C.Centered(CenterX - 400.0f, TrackY, 800.0f, 18.0f,
+                Str(ERicocheyText::AvailableSoon), DetailFont, Orange, true);
+        }
+        else if (Progress >= 0.0f)
+        {
+            const float TrackX = CenterX - TrackW * 0.5f;
+            C.Box(TrackX, TrackY, TrackW, 12.0f, FLinearColor(0.07f, 0.03f, 0.16f, 0.9f));
+            C.Border(TrackX, TrackY, TrackW, 12.0f, FLinearColor(0.478f, 0.161f, 1.0f, 0.45f), 1.0f);
+            if (Progress > 0.0f)
+            {
+                C.Box(TrackX + 2.0f, TrackY + 2.0f,
+                    FMath::Max(2.0f, (TrackW - 4.0f) * Progress), 8.0f, Mode.Accent);
+            }
+            C.Centered(CenterX - 400.0f, LabelY, 800.0f, 18.0f, ProgressLabel, 13,
+                FLinearColor(0.91f, 0.94f, 1.0f, 0.85f));
+        }
+    };
+
+    auto DrawFooter = [this](FDrawCanvas& C, const float CenterX, const float Y,
+        const float Width, const float Gap, const float Height, const int32 FontSize)
+    {
+#if UE_BUILD_SHIPPING
+        const TCHAR* Labels[] = {Str(ERicocheyText::FooterTutorial), Str(ERicocheyText::FooterMap),
+            Str(ERicocheyText::FooterOptions)};
+        const FLinearColor Colors[] = {FLinearColor(0.95f, 0.86f, 0.0f), Green, FLinearColor(0.48f, 0.58f, 1.0f)};
+        constexpr int32 Count = 3;
+#else
+        // ATELIER + est un outil dev (non Shipping) : libelle non localise.
+        const TCHAR* Labels[] = {Str(ERicocheyText::FooterTutorial), Str(ERicocheyText::FooterMap),
+            TEXT("ATELIER +"), Str(ERicocheyText::FooterOptions)};
+        const FLinearColor Colors[] = {FLinearColor(0.95f, 0.86f, 0.0f), Green, Cyan, FLinearColor(0.48f, 0.58f, 1.0f)};
+        constexpr int32 Count = 4;
+#endif
+        const float StartX = CenterX - (Count * Width + (Count - 1) * Gap) * 0.5f;
+        for (int32 Index = 0; Index < Count; ++Index)
+        {
+            const float X = StartX + Index * (Width + Gap);
+            DrawFramedButton(C, X, Y, Width, Height, Labels[Index], Colors[Index],
+                Index == 2 && Count == 4 ? FMath::Max(8, FontSize - 3) : FontSize);
+            ERicocheyUiAction Action = ERicocheyUiAction::Options;
+            if (Index == 0)
+            {
+                Action = ERicocheyUiAction::Tutorial;
+            }
+            else if (Index == 1)
+            {
+                Action = ERicocheyUiAction::Map;
+            }
+#if !UE_BUILD_SHIPPING
+            else if (Index == 2)
+            {
+                Action = ERicocheyUiAction::Editor;
+            }
+#endif
+            AddHit(C.Rect(X, Y, Width, Height), Action);
+        }
+    };
+
+    if (bPortrait)
+    {
+        FDrawCanvas C(Geometry, Elements, Layer, FVector2D(440.0f, 956.0f));
+        DrawRicocheyLogo(C, 40.0f, 96.0f, 360.0f, 78.0f, 48);
+        C.Line({FVector2D(100.0f, 183.0f), FVector2D(340.0f, 183.0f)}, FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
+        C.Line({FVector2D(130.0f, 190.0f), FVector2D(310.0f, 190.0f)}, FLinearColor(1.0f, 0.50f, 0.0f, 0.40f), 1.0f);
+        C.Centered(20.0f, 208.0f, 400.0f, 20.0f, StatsLine1, 14, FLinearColor(0.91f, 0.94f, 1.0f, 0.92f));
+        C.Centered(20.0f, 230.0f, 400.0f, 18.0f, StatsLine2, 12, Orange);
+        if (FPlatformProperties::SupportsWindowedMode())
+        {
+            C.Box(358.0f, 254.0f, 64.0f, 24.0f, FLinearColor(0.0f, 0.02f, 0.04f, 0.72f));
+            C.Border(358.0f, 254.0f, 64.0f, 24.0f, FLinearColor(0.55f, 0.0f, 0.42f, 0.52f), 1.0f);
+            C.Text(365.0f, 258.0f, TEXT("D"), 9, Muted, true);
+            DrawLayoutSwitchIcon(C, 398.0f, 257.0f, true, FLinearColor(0.0f, 0.82f, 0.72f, 0.75f));
+            AddHit(C.Rect(358.0f, 254.0f, 64.0f, 24.0f), ERicocheyUiAction::Layout);
+        }
+
+        DrawCarousel(C, 220.0f,
+            8.0f, 322.0f, 72.0f, 80.0f,
+            92.0f, 314.0f, 256.0f, 96.0f,
+            24, 296.0f);
+        DrawDetailBlock(C, 220.0f, 432.0f, 454.0f, 488.0f, 300.0f, 510.0f, 11, 13, 396.0f, 572.0f);
+        DrawDots(C, 220.0f, 548.0f);
+        DrawCta(C, 40.0f, 600.0f, 360.0f, 72.0f, 28);
+        DrawFooter(C, 220.0f, 830.0f, 96.0f, 8.0f, 48.0f, 12);
+        C.Centered(0.0f, 920.0f, 440.0f, 14.0f, RicocheyBuildLabel, 10, MutedBuild);
+        return C.Layer;
+    }
+
+    FDrawCanvas C(Geometry, Elements, Layer, FVector2D(1280.0f, 720.0f));
+    DrawRicocheyLogo(C, 350.0f, 22.0f, 580.0f, 96.0f, 72);
+    C.Line({FVector2D(460.0f, 127.0f), FVector2D(820.0f, 127.0f)}, FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
+    C.Line({FVector2D(520.0f, 134.0f), FVector2D(760.0f, 134.0f)}, FLinearColor(1.0f, 0.50f, 0.0f, 0.40f), 1.0f);
+    C.Centered(140.0f, 152.0f, 1000.0f, 22.0f, StatsLine1, 16, FLinearColor(0.91f, 0.94f, 1.0f, 0.92f));
+    C.Centered(140.0f, 176.0f, 1000.0f, 20.0f, StatsLine2, 14, Orange);
+    if (FPlatformProperties::SupportsWindowedMode())
+    {
+        C.Box(1196.0f, 91.0f, 52.0f, 23.0f, FLinearColor(0.0f, 0.02f, 0.04f, 0.75f));
+        C.Border(1196.0f, 91.0f, 52.0f, 23.0f, FLinearColor(0.45f, 0.0f, 0.35f, 0.58f), 1.0f);
+        C.Text(1204.0f, 96.0f, TEXT("D"), 9, Muted, true);
+        DrawLayoutSwitchIcon(C, 1228.0f, 94.0f, false, FLinearColor(0.0f, 0.75f, 0.72f, 0.76f));
+        AddHit(C.Rect(1196.0f, 91.0f, 52.0f, 23.0f), ERicocheyUiAction::Layout);
+    }
+
+    DrawCarousel(C, 640.0f,
+        300.0f, 260.0f, 84.0f, 84.0f,
+        404.0f, 254.0f, 472.0f, 96.0f,
+        34, 236.0f);
+    DrawDetailBlock(C, 640.0f, 368.0f, 392.0f, 428.0f, 400.0f, 450.0f, 12, 18, 640.0f, 508.0f);
+    DrawDots(C, 640.0f, 484.0f);
+    DrawCta(C, 392.0f, 520.0f, 496.0f, 68.0f, 30);
+    DrawFooter(C, 640.0f, 620.0f, 180.0f, 16.0f, 48.0f, 14);
+    C.Centered(0.0f, 688.0f, 1280.0f, 16.0f, RicocheyBuildLabel, 11, MutedBuild);
+    return C.Layer;
+}
+
+int32 SRicocheyMenuWidget::DrawGameplay(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    const int32 Layer) const
+{
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    const ARicocheyTunnelPawn* Tunnel = Owner != nullptr ? Owner->GetTunnelPawn() : nullptr;
+    if (Tunnel == nullptr)
+    {
+        return Layer;
+    }
+    const FRicocheySimulationState& State = Tunnel->GetSimulationState();
+    const float HudScale = Owner->IsLargeHudEnabled() ? 1.20f : 1.0f;
+    const FVector2D Virtual = bPortrait ? FVector2D(440.0f, 956.0f) : FVector2D(956.0f, 440.0f);
+    FDrawCanvas C(Geometry, Elements, Layer, Virtual);
+    const float W = Virtual.X;
+    const float H = Virtual.Y;
+
+    // Flashs plein ecran pilotes par le pawn : impact positif (bleu),
+    // danger (rouge, orange en mode daltonien), white-out de stage.
+    const float ImpactFlash = Tunnel->GetImpactFlashAlpha();
+    if (ImpactFlash > 0.004f)
+    {
+        C.Box(0.0f, 0.0f, W, H, FLinearColor(0.45f, 0.62f, 1.0f, ImpactFlash));
+    }
+    const float DangerFlash = Tunnel->GetDangerFlashAlpha();
+    if (DangerFlash > 0.004f)
+    {
+        const FLinearColor DangerColor = Owner->IsColorAssistEnabled()
+            ? FLinearColor(1.0f, 0.55f, 0.05f, DangerFlash)
+            : FLinearColor(1.0f, 0.06f, 0.10f, DangerFlash);
+        C.Box(0.0f, 0.0f, W, H, DangerColor);
+    }
+    const float ClearFlash = Tunnel->GetStageClearFlashAlpha();
+    if (ClearFlash > 0.004f)
+    {
+        C.Box(0.0f, 0.0f, W, H, FLinearColor(0.92f, 0.97f, 1.0f, ClearFlash));
+    }
+    const float TopY = bPortrait ? 70.0f : 72.0f;
+    const float LeftMargin = bPortrait ? 22.0f : 48.0f;
+    const int32 StageFont = FMath::RoundToInt((bPortrait ? 30.0f : 14.0f) * HudScale);
+    C.Text(LeftMargin, TopY, FString::Format(Str(ERicocheyText::StageFormat), {State.Stage + 1}), StageFont,
+        bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
+    const float LifeRadius = (bPortrait ? 10.0f : 5.5f) * HudScale;
+    const float LifeY = TopY + StageFont + (bPortrait ? 34.0f : 16.0f);
+    const int32 ShownLives = FMath::Min(State.Lives, 9);
+    for (int32 Life = 0; Life < FMath::Max(5, ShownLives); ++Life)
+    {
+        DrawChromeOrb(C, LeftMargin + LifeRadius + Life * LifeRadius * 2.55f, LifeY, LifeRadius, Life < ShownLives);
+    }
+    if (State.bShield)
+    {
+        // Bouclier actif : lisere cyan protecteur autour de la rangee de vies.
+        const float ShieldWidth = FMath::Max(5, ShownLives) * LifeRadius * 2.55f + 6.0f;
+        C.Border(LeftMargin - 4.0f, LifeY - LifeRadius - 4.0f, ShieldWidth,
+            LifeRadius * 2.0f + 8.0f, FLinearColor(0.0f, 0.9f, 1.0f, 0.75f), 1.5f);
+    }
+    if (State.ScoreMultiplierTime > 0.0f)
+    {
+        // Bonus x2 : badge dore avec le temps restant.
+        const float BadgeY = LifeY + LifeRadius * 2.0f + 8.0f;
+        C.Box(LeftMargin, BadgeY, 76.0f, 20.0f, FLinearColor(0.12f, 0.08f, 0.0f, 0.85f));
+        C.Border(LeftMargin, BadgeY, 76.0f, 20.0f, FLinearColor(1.0f, 0.72f, 0.10f, 0.85f), 1.0f);
+        C.Centered(LeftMargin, BadgeY, 76.0f, 20.0f,
+            FString::Format(Str(ERicocheyText::MultiplierFormat),
+                {FMath::CeilToInt(State.ScoreMultiplierTime)}), 10,
+            FLinearColor(1.0f, 0.85f, 0.35f), true);
+    }
+
+    if (FPlatformProperties::SupportsWindowedMode())
+    {
+        const float LayoutX = (W - 54.0f) * 0.5f;
+        const float LayoutY = TopY + 16.0f;
+        C.Box(LayoutX, LayoutY, 54.0f, 22.0f, FLinearColor(0.01f, 0.01f, 0.06f, 0.56f));
+        C.Border(LayoutX, LayoutY, 54.0f, 22.0f, FLinearColor(0.44f, 0.0f, 0.38f, 0.46f), 1.0f);
+        C.Text(LayoutX + 8.0f, LayoutY + 5.0f, TEXT("D"), 8, Muted, true);
+        DrawLayoutSwitchIcon(C, LayoutX + 33.0f, LayoutY + 4.0f, bPortrait, FLinearColor(0.0f, 0.72f, 0.65f, 0.72f));
+        AddHit(C.Rect(LayoutX, LayoutY, 54.0f, 22.0f), ERicocheyUiAction::Layout);
+    }
+
+    // Timer : passe en alerte pulsee sous 10 secondes.
+    const FString Time = FString::Printf(TEXT("%03d"), FMath::Clamp(FMath::FloorToInt(State.StageTime), 0, 999));
+    const float TimerHeight = (bPortrait ? 34.0f : 18.0f) * HudScale;
+    const float TimerWidth = LedWidth(Time.Len(), TimerHeight);
+    const bool bTimerUrgent = State.StageTime < 10.0f;
+    const float UrgentPulse = bTimerUrgent
+        ? 0.5f + 0.5f * FMath::Sin(State.StageTime * 9.0f)
+        : 0.0f;
+    const FLinearColor TimerColor = bTimerUrgent
+        ? FMath::Lerp(FLinearColor(1.0f, 0.28f, 0.02f), FLinearColor(1.0f, 0.02f, 0.02f), UrgentPulse)
+        : FLinearColor(1.0f, 0.28f, 0.02f);
+    DrawLedDigits(C, W - (bPortrait ? 22.0f : 48.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
+    if (State.Combo > 1)
+    {
+        // Le multiplicateur gonfle a chaque prise et retombe doucement.
+        const int32 ComboFont = FMath::RoundToInt(16.0f * (1.0f + 0.45f * ComboPulseT));
+        const FLinearColor ComboColor = FMath::Lerp(Orange, FLinearColor(1.0f, 0.95f, 0.6f), ComboPulseT);
+        C.Text(W - 88.0f, TopY + TimerHeight + 18.0f, FString::Printf(TEXT("×%d"), State.Combo), ComboFont, ComboColor, true);
+    }
+
+    // Odometre : le score affiche court apres le score reel sans le depasser.
+    const int32 ShownScore = FMath::Min(State.Score, FMath::RoundToInt(SmoothedScore));
+    const FString Score = FString::Printf(TEXT("%03d"), FMath::Clamp(ShownScore, 0, 9999999));
+    const float ScoreHeight = (bPortrait ? 48.0f : 22.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
+    const float ScoreWidth = LedWidth(Score.Len(), ScoreHeight);
+    const float ScoreY = bPortrait ? H - 170.0f : 334.0f;
+    const FLinearColor ScoreColor = State.Speed > 900.0f ? FLinearColor(1.0f, 0.42f, 0.0f) : FLinearColor(1.0f, 0.10f, 0.06f);
+    DrawLedDigits(C, (W - ScoreWidth) * 0.5f, ScoreY, Score, ScoreHeight, ScoreColor);
+    if (PerfectT > 0.01f)
+    {
+        // Attrape PERFECT au bord du cadre : celebre sans bonus de score.
+        const float PerfectAlpha = FMath::Min(1.0f, PerfectT * 1.6f);
+        C.Centered((W - 260.0f) * 0.5f, bPortrait ? H * 0.36f : 130.0f, 260.0f, 30.0f,
+            Str(ERicocheyText::Perfect), FMath::RoundToInt(24.0f + 5.0f * PerfectT),
+            FLinearColor(1.0f, 0.95f, 0.55f, PerfectAlpha), true);
+    }
+    if (StageBannerT > 0.01f)
+    {
+        // Banniere de stage : entree rapide, sortie en fondu.
+        const float BannerIn = FMath::Clamp((1.0f - StageBannerT) * 6.0f, 0.0f, 1.0f);
+        const float BannerAlpha = FMath::Min(1.0f, StageBannerT * 2.6f) * BannerIn;
+        const float BannerY = (bPortrait ? H * 0.27f : 96.0f) - (1.0f - BannerIn) * 26.0f;
+        C.Centered((W - 340.0f) * 0.5f, BannerY, 340.0f, 44.0f,
+            FString::Format(Str(ERicocheyText::StageFormat), {BannerStage}), 34,
+            FLinearColor(0.85f, 0.94f, 1.0f, BannerAlpha), true);
+    }
+    // La vitre Shufflepuck est desormais un VRAI panneau 3D dans la scene
+    // (fissures en geometrie, explosion en eclats) — rendue par le pawn,
+    // plus rien a dessiner ici.
+
+    // Chips des bonus a duree (oracle main.gd:590-595) : COLLE quand la
+    // capture est armee ou la balle collee, PERCE et RAPIDE sur leur timer.
+    {
+        float ChipX = 16.0f;
+        const float ChipY = bPortrait ? 88.0f : 64.0f;
+        auto DrawChip = [&](const TCHAR* Label, const FLinearColor& ChipColor)
+        {
+            const float ChipWidth = 14.0f + 8.2f * FCString::Strlen(Label);
+            C.Box(ChipX, ChipY, ChipWidth, 22.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.62f));
+            C.Border(ChipX, ChipY, ChipWidth, 22.0f, ChipColor, 1.4f);
+            C.Centered(ChipX, ChipY + 4.0f, ChipWidth, 14.0f, Label, 11, ChipColor, true);
+            ChipX += ChipWidth + 8.0f;
+        };
+        if (State.GlueArmTime > 0.0f || State.bBallStuck)
+        {
+            DrawChip(Str(ERicocheyText::ChipGlue), FLinearColor(0.90f, 0.80f, 0.30f));
+        }
+        if (State.PierceTime > 0.0f)
+        {
+            DrawChip(Str(ERicocheyText::ChipPierce), FLinearColor(1.0f, 0.60f, 1.0f));
+        }
+        if (State.FastTime > 0.0f)
+        {
+            DrawChip(Str(ERicocheyText::ChipFast), FLinearColor(1.0f, 0.40f, 0.30f));
+        }
+        if (State.bTwinActive)
+        {
+            DrawChip(Str(ERicocheyText::ChipTwin), FLinearColor(1.0f, 0.72f, 0.35f));
+        }
+    }
+    if (Owner->IsDemoActive())
+    {
+        // Attract : bandeau DEMO clignotant, aucun bouton interactif — la
+        // moindre entree rend de toute facon la main au titre.
+        const float Blink = 0.55f + 0.45f * FMath::Sin(DemoPulseTime * 4.0f);
+        const float DemoW = 320.0f;
+        const float DemoX = (W - DemoW) * 0.5f;
+        const float DemoY = bPortrait ? H * 0.145f : 40.0f;
+        C.Box(DemoX, DemoY, DemoW, 62.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.55f));
+        C.Border(DemoX, DemoY, DemoW, 62.0f, FLinearColor(1.0f, 0.84f, 0.20f, Blink), 2.0f);
+        C.Centered(DemoX, DemoY + 4.0f, DemoW, 34.0f, Str(ERicocheyText::Demo), 28,
+            FLinearColor(1.0f, 0.84f, 0.20f, 0.35f + 0.65f * Blink), true);
+        C.Centered(DemoX, DemoY + 40.0f, DemoW, 18.0f, Str(ERicocheyText::DemoPressKey), 11,
+            FLinearColor(0.92f, 0.96f, 1.0f, 0.9f), true);
+        return C.Layer;
+    }
+#if !UE_BUILD_SHIPPING
+    C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
+        FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
+        SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
+#endif
+#if !UE_BUILD_SHIPPING
+    const FVector4 EditorButton = bPortrait ? FVector4(8.0f, H - 45.0f, 98.0f, 42.0f) : FVector4(15.0f, 372.0f, 140.0f, 53.0f);
+#endif
+    const FVector4 QuitButton = bPortrait ? FVector4(W - 78.0f, H - 45.0f, 70.0f, 42.0f) : FVector4(W - 133.0f, 372.0f, 118.0f, 53.0f);
+#if !UE_BUILD_SHIPPING
+    // Le build de travail Godot affichait toujours le raccourci Atelier. Le
+    // contrôleur garde la vraie barrière admin : sans code, le clic ne peut
+    // pas ouvrir l'éditeur; le Shipping retire entièrement ce bouton.
+    DrawFramedButton(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W, TEXT("ATELIER +"), Cyan, bPortrait ? 11 : 17);
+    AddHit(C.Rect(EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W), ERicocheyUiAction::GameplayEditor);
+#endif
+    DrawFramedButton(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W, Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 16 : 17);
+    AddHit(C.Rect(QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W), ERicocheyUiAction::GameplayQuit);
+    if (bPortrait)
+    {
+#if UE_BUILD_SHIPPING
+        constexpr float PauseX = 8.0f;
+        constexpr float PauseWidth = 100.0f;
+#else
+        const float PauseX = Owner->IsAdminActive() ? 137.0f : 8.0f;
+        const float PauseWidth = Owner->IsAdminActive() ? 82.0f : 100.0f;
+#endif
+        DrawFramedButton(C, PauseX, H - 45.0f, PauseWidth, 42.0f,
+            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+            FLinearColor(0.35f, 0.62f, 1.0f), Owner->IsGameplayPaused() ? 10 : 16);
+        AddHit(C.Rect(PauseX, H - 45.0f, PauseWidth, 42.0f), ERicocheyUiAction::GameplayPause);
+    }
+    else
+    {
+        const float PauseX = (W - 122.0f) * 0.5f;
+        DrawFramedButton(C, PauseX, 378.0f, 122.0f, 47.0f,
+            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+            FLinearColor(0.35f, 0.62f, 1.0f),
+            Owner->IsGameplayPaused() ? 12 : 17);
+        AddHit(C.Rect(PauseX, 378.0f, 122.0f, 47.0f), ERicocheyUiAction::GameplayPause);
+    }
+#if !UE_BUILD_SHIPPING
+    if (Owner->IsAdminActive())
+    {
+        C.Box(W - 122.0f, 16.0f, 105.0f, 24.0f, FLinearColor(0.0f, 0.08f, 0.12f, 0.85f));
+        C.Border(W - 122.0f, 16.0f, 105.0f, 24.0f, Cyan, 1.0f);
+        C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
+    }
+#endif
+    if (Owner->IsOneFingerControlsEnabled())
+    {
+        const float ActionWidth = bPortrait ? 94.0f : 108.0f;
+        const float ActionHeight = bPortrait ? 46.0f : 42.0f;
+        const float ActionX = W - ActionWidth - (bPortrait ? 10.0f : 18.0f);
+        const float AdvanceY = bPortrait ? H - 158.0f : 272.0f;
+        const float BoostY = AdvanceY - ActionHeight - 8.0f;
+        DrawFramedButton(C, ActionX, BoostY, ActionWidth, ActionHeight, Str(ERicocheyText::Boost), Magenta, bPortrait ? 13 : 12);
+        DrawFramedButton(C, ActionX, AdvanceY, ActionWidth, ActionHeight, Str(ERicocheyText::Advance), Cyan, bPortrait ? 12 : 11);
+        AddHit(C.Rect(ActionX, BoostY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayBoost);
+        AddHit(C.Rect(ActionX, AdvanceY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayAdvance);
+    }
+
+    // Ecran de victoire ULTIMATE LIGHT : l'episode entier est termine.
+    if (Owner->IsVictoryActive())
+    {
+        C.Box(0.0f, 0.0f, W, H, FLinearColor(0.01f, 0.005f, 0.0f, 0.86f));
+        AddHit(C.Rect(0.0f, 0.0f, W, H), ERicocheyUiAction::None);
+        const float PanelWidth = bPortrait ? 396.0f : 560.0f;
+        const float PanelHeight = bPortrait ? 340.0f : 300.0f;
+        const float PanelX = (W - PanelWidth) * 0.5f;
+        const float PanelY = (H - PanelHeight) * (bPortrait ? 0.40f : 0.44f);
+        C.Box(PanelX - 6.0f, PanelY - 6.0f, PanelWidth + 12.0f, PanelHeight + 12.0f,
+            FLinearColor(1.0f, 0.85f, 0.25f, 0.25f));
+        C.Box(PanelX, PanelY, PanelWidth, PanelHeight, FLinearColor(0.03f, 0.02f, 0.0f, 0.97f));
+        C.Border(PanelX, PanelY, PanelWidth, PanelHeight, FLinearColor(1.0f, 0.85f, 0.25f), 2.5f);
+        C.Centered(PanelX, PanelY + 20.0f, PanelWidth, 34.0f, Str(ERicocheyText::VictoryTitle), bPortrait ? 26 : 30,
+            FLinearColor(1.0f, 0.92f, 0.45f), true);
+        C.Centered(PanelX, PanelY + 64.0f, PanelWidth, 20.0f, Str(ERicocheyText::VictorySubtitle), 12,
+            FLinearColor(0.91f, 0.94f, 1.0f), true);
+        const FString WinScore = FString::Printf(TEXT("%03d"), FMath::Clamp(Owner->GetGameOverScore(), 0, 9999999));
+        const float WinHeight = 38.0f;
+        const float WinWidth = LedWidth(WinScore.Len(), WinHeight);
+        DrawLedDigits(C, PanelX + (PanelWidth - WinWidth) * 0.5f, PanelY + 98.0f, WinScore,
+            WinHeight, FLinearColor(1.0f, 0.72f, 0.10f));
+        C.Centered(PanelX, PanelY + 150.0f, PanelWidth, 20.0f,
+            Str(Owner->WasGameOverRecord() ? ERicocheyText::NewRecord : ERicocheyText::WellDone),
+            13, FLinearColor(1.0f, 0.85f, 0.25f), true);
+        const float WinButtonY = PanelY + PanelHeight - 74.0f;
+        const float WinButtonWidth = (PanelWidth - 54.0f) * 0.5f;
+        DrawFramedButton(C, PanelX + 18.0f, WinButtonY, WinButtonWidth, 52.0f, Str(ERicocheyText::Retry),
+            FLinearColor(0.10f, 1.0f, 0.45f), 16);
+        AddHit(C.Rect(PanelX + 18.0f, WinButtonY, WinButtonWidth, 52.0f), ERicocheyUiAction::GameOverRetry);
+        DrawFramedButton(C, PanelX + PanelWidth - WinButtonWidth - 18.0f, WinButtonY, WinButtonWidth, 52.0f,
+            Str(ERicocheyText::Menu), FLinearColor(0.42f, 0.55f, 1.0f), 16);
+        AddHit(C.Rect(PanelX + PanelWidth - WinButtonWidth - 18.0f, WinButtonY, WinButtonWidth, 52.0f),
+            ERicocheyUiAction::GameOverMenu);
+        return C.Layer;
+    }
+
+    // Ecran de fin de run : dessine en dernier, ses zones de clic priment
+    // (la resolution des hits part du dernier ajoute).
+    if (Owner->IsGameOverActive())
+    {
+        C.Box(0.0f, 0.0f, W, H, FLinearColor(0.0f, 0.0f, 0.02f, 0.84f));
+        AddHit(C.Rect(0.0f, 0.0f, W, H), ERicocheyUiAction::None);
+        const float PanelWidth = bPortrait ? 384.0f : 520.0f;
+        const float PanelHeight = bPortrait ? 320.0f : 288.0f;
+        const float PanelX = (W - PanelWidth) * 0.5f;
+        const float PanelY = (H - PanelHeight) * (bPortrait ? 0.42f : 0.46f);
+        C.Box(PanelX, PanelY, PanelWidth, PanelHeight, FLinearColor(0.008f, 0.004f, 0.03f, 0.97f));
+        C.Border(PanelX, PanelY, PanelWidth, PanelHeight, FLinearColor(1.0f, 0.05f, 0.30f), 2.5f);
+        C.Centered(PanelX, PanelY + 22.0f, PanelWidth, 40.0f, Str(ERicocheyText::GameOver), 34,
+            FLinearColor(1.0f, 0.12f, 0.28f), true);
+        C.Centered(PanelX, PanelY + 78.0f, PanelWidth, 22.0f,
+            FString::Format(Str(ERicocheyText::StageFormat), {Owner->GetGameOverStage() + 1}), 14,
+            FLinearColor(0.62f, 0.76f, 0.92f), true);
+        const FString FinalScore = FString::Printf(TEXT("%03d"), FMath::Clamp(Owner->GetGameOverScore(), 0, 9999999));
+        const float FinalHeight = 36.0f;
+        const float FinalWidth = LedWidth(FinalScore.Len(), FinalHeight);
+        DrawLedDigits(C, PanelX + (PanelWidth - FinalWidth) * 0.5f, PanelY + 108.0f, FinalScore,
+            FinalHeight, FLinearColor(1.0f, 0.10f, 0.06f));
+        const int32 BestScore = Owner->GetProgress().BestScore(Owner->GetSelectedMode());
+        C.Centered(PanelX, PanelY + 156.0f, PanelWidth, 20.0f,
+            Owner->WasGameOverRecord()
+                ? FString(Str(ERicocheyText::NewRecord))
+                : FString::Format(Str(ERicocheyText::RecordFormat), {BestScore}),
+            13,
+            Owner->WasGameOverRecord() ? FLinearColor(1.0f, 0.85f, 0.25f) : FLinearColor(0.52f, 0.64f, 0.82f),
+            true);
+        const float ButtonY = PanelY + PanelHeight - 74.0f;
+        const float ButtonWidth = (PanelWidth - 54.0f) * 0.5f;
+        DrawFramedButton(C, PanelX + 18.0f, ButtonY, ButtonWidth, 52.0f, Str(ERicocheyText::Retry),
+            FLinearColor(0.10f, 1.0f, 0.45f), 18);
+        AddHit(C.Rect(PanelX + 18.0f, ButtonY, ButtonWidth, 52.0f), ERicocheyUiAction::GameOverRetry);
+        DrawFramedButton(C, PanelX + PanelWidth - ButtonWidth - 18.0f, ButtonY, ButtonWidth, 52.0f,
+            Str(ERicocheyText::Menu), FLinearColor(0.42f, 0.55f, 1.0f), 18);
+        AddHit(C.Rect(PanelX + PanelWidth - ButtonWidth - 18.0f, ButtonY, ButtonWidth, 52.0f),
+            ERicocheyUiAction::GameOverMenu);
+    }
+    if (ScreenFadeT > 0.01f)
+    {
+        C.Box(0.0f, 0.0f, W, H, FLinearColor(0.0f, 0.0f, 0.0f, 0.75f * ScreenFadeT));
+    }
+    return C.Layer;
+}
+
+int32 SRicocheyMenuWidget::DrawMap(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    int32 Layer) const
+{
+    Layer = DrawTitleBackground(Geometry, Elements, Layer, 0.78f);
+    FDrawCanvas C(Geometry, Elements, Layer, FVector2D(1376.0f, 1032.0f));
+    DrawRicocheyLogo(C, 335.0f, 53.0f, 706.0f, 130.0f, 77,
+        FLinearColor(0.0f, 0.045f, 0.11f, 0.98f),
+        FLinearColor(0.0f, 0.20f, 0.52f, 0.88f),
+        FLinearColor(0.0f, 0.0f, 0.0f, 0.78f));
+    C.Box(91.0f, 198.0f, 1194.0f, 697.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.95f));
+    C.Border(97.0f, 205.0f, 1182.0f, 682.0f, Cyan, 2.0f);
+    C.Centered(370.0f, 213.0f, 636.0f, 45.0f, Str(ERicocheyText::MapTitle), 32, Ink, true);
+
+    // Donnees reelles : la carte reflete la progression sauvegardee.
+    const ARicocheyPlayerController* MapOwner = PlayerController.Get();
+    const int32 Cleared = MapOwner != nullptr
+        ? MapOwner->GetProgress().HighestStageCleared(ERicocheyRunMode::Episode1)
+        : 0;
+    const int32 NextStage = FMath::Min(Cleared, 49);
+    const int32 SelectedChapter = NextStage / 4;
+    C.Centered(430.0f, 258.0f, 516.0f, 20.0f,
+        FString::Format(Str(ERicocheyText::MapStatsFormat), {Cleared}),
+        13, FLinearColor(0.32f, 0.66f, 1.0f));
+    C.Box(112.0f, 284.0f, 1152.0f, 1.0f, FLinearColor(0.78f, 0.0f, 0.40f, 0.65f));
+    const float CardW = 223.0f;
+    const float CardH = 159.0f;
+    auto CardPosition = [](const int32 Chapter)
+    {
+        const int32 Row = Chapter / 5;
+        const int32 NaturalColumn = Chapter % 5;
+        const int32 Column = Row % 2 == 1 ? 4 - NaturalColumn : NaturalColumn;
+        return FVector2D(112.0f + Column * 232.0f, 293.0f + Row * 168.0f);
+    };
+    for (int32 Chapter = 0; Chapter < 12; ++Chapter)
+    {
+        const FVector2D Start = CardPosition(Chapter) + FVector2D(CardW * 0.5f, CardH * 0.5f);
+        const FVector2D End = CardPosition(Chapter + 1) + FVector2D(CardW * 0.5f, CardH * 0.5f);
+        const float Blend = static_cast<float>(Chapter) / 11.0f;
+        const FLinearColor Path = FMath::Lerp(Cyan, Magenta, Blend);
+        C.Line({Start, End}, FLinearColor(Path.R, Path.G, Path.B, 0.20f), 3.0f);
+        C.Line({Start, End}, FLinearColor(Path.R, Path.G, Path.B, 0.42f), 1.0f);
+    }
+    for (int32 Chapter = 0; Chapter < 13; ++Chapter)
+    {
+        const FVector2D Position = CardPosition(Chapter);
+        const float X = Position.X;
+        const float Y = Position.Y;
+        const int32 FirstIndex = Chapter * 4;
+        const int32 LastIndex = FMath::Min(49, FirstIndex + 3);
+        const int32 StageCount = LastIndex - FirstIndex + 1;
+        const int32 ChapterCleared = FMath::Clamp(Cleared - FirstIndex, 0, StageCount);
+        const bool bOpen = FirstIndex <= Cleared;
+        const bool bSelected = Chapter == SelectedChapter;
+        const FLinearColor Accent = bSelected ? Magenta : bOpen ? Green : FLinearColor(0.05f, 0.10f, 0.18f);
+        C.Box(X, Y, CardW, CardH, FLinearColor(0.0f, 0.005f, 0.01f, 0.92f));
+        C.Border(X, Y, CardW, CardH, Accent, bSelected ? 3.0f : 1.5f);
+        C.Text(X + 11.0f, Y + 10.0f,
+            FString::Format(Str(ERicocheyText::MapChapterFormat),
+                {FString::Printf(TEXT("%02d"), Chapter + 1)}),
+            21, bOpen ? Ink : FLinearColor(0.28f, 0.31f, 0.34f), true);
+        C.Text(X + 11.0f, Y + 39.0f, FString::Printf(TEXT("S%d–%d"), FirstIndex + 1, LastIndex + 1), 13, bOpen ? Green : FLinearColor(0.09f, 0.14f, 0.20f));
+        if (bOpen)
+        {
+            for (int32 Stage = 0; Stage < StageCount; ++Stage)
+            {
+                const float SX = X + 30.0f + Stage * 50.0f;
+                const bool bStageCleared = FirstIndex + Stage < Cleared;
+                const bool bStageNext = FirstIndex + Stage == NextStage;
+                C.Centered(SX, Y + 83.0f, 35.0f, 18.0f, FString::FromInt(FirstIndex + Stage + 1), 11,
+                    bStageCleared
+                        ? FLinearColor(0.38f, 0.90f, 0.55f)
+                        : bStageNext ? Ink : FLinearColor(0.38f, 0.56f, 0.80f));
+                C.Box(SX + 14.0f, Y + 104.0f, 7.0f, 7.0f,
+                    bStageCleared
+                        ? Orange
+                        : bStageNext ? Cyan : FLinearColor(0.12f, 0.15f, 0.20f));
+            }
+            C.Centered(X + 70.0f, Y + 126.0f, 100.0f, 18.0f,
+                FString::Printf(TEXT("%d/%d"), ChapterCleared, StageCount), 13,
+                FLinearColor(0.54f, 0.66f, 0.83f), true);
+            C.Box(X + 9.0f, Y + 149.0f, CardW - 18.0f, 4.0f, FLinearColor(0.02f, 0.05f, 0.10f));
+            C.Box(X + 9.0f, Y + 149.0f, (CardW - 18.0f) * ChapterCleared / FMath::Max(1, StageCount), 4.0f, Accent);
+        }
+        else
+        {
+            C.Border(X + CardW - 33.0f, Y + 18.0f, 17.0f, 15.0f, FLinearColor(0.12f, 0.18f, 0.27f), 1.5f);
+            C.Line({{X + CardW - 29.0f, Y + 18.0f}, {X + CardW - 29.0f, Y + 14.0f},
+                {X + CardW - 20.0f, Y + 14.0f}, {X + CardW - 20.0f, Y + 18.0f}},
+                FLinearColor(0.12f, 0.18f, 0.27f), 1.5f);
+            C.Centered(X + 65.0f, Y + 126.0f, 100.0f, 18.0f,
+                FString::Printf(TEXT("0/%d"), StageCount), 13, FLinearColor(0.15f, 0.22f, 0.32f), true);
+        }
+    }
+    const int32 BestEpisodeScore = MapOwner != nullptr
+        ? MapOwner->GetProgress().BestScore(ERicocheyRunMode::Episode1)
+        : 0;
+    C.Centered(515.0f, 800.0f, 346.0f, 22.0f,
+        FString::Format(Str(ERicocheyText::MapFooterFormat),
+            {FString::Printf(TEXT("%02d"), SelectedChapter + 1), NextStage + 1, BestEpisodeScore}),
+        13, FLinearColor(0.58f, 0.74f, 0.92f));
+    DrawFramedButton(C, 111.0f, 827.0f, 390.0f, 50.0f, Str(ERicocheyText::Close), FLinearColor(0.42f, 0.55f, 1.0f), 20);
+    DrawFramedButton(C, 510.0f, 827.0f, 754.0f, 50.0f,
+        FString::Format(Str(ERicocheyText::MapPlayFormat), {NextStage + 1}), Green, 20);
+    AddHit(C.Rect(111.0f, 827.0f, 390.0f, 50.0f), ERicocheyUiAction::Close);
+    AddHit(C.Rect(510.0f, 827.0f, 754.0f, 50.0f), ERicocheyUiAction::MapPlay);
+    return C.Layer;
+}
+
+int32 SRicocheyMenuWidget::DrawOptions(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    int32 Layer) const
+{
+    // Godot conserve le vrai menu titre sous les panneaux Options/Style/Data.
+    // Le fond reste donc lisible et les panneaux seuls portent l'opacité.
+    Layer = DrawTitleBackground(Geometry, Elements, Layer, 0.16f);
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return Layer;
+    }
+#if !UE_BUILD_SHIPPING
+    const bool bAdminAvailable = Owner->IsAdminAvailable();
+#endif
+    const bool bTall = Geometry.GetLocalSize().Y > Geometry.GetLocalSize().X;
+    const FVector2D Virtual = bTall ? FVector2D(1032.0f, 1376.0f) : FVector2D(1280.0f, 720.0f);
+    FDrawCanvas C(Geometry, Elements, Layer, Virtual);
+
+    // Sous-couche du menu titre, calée sur la capture Godot 1032 x 1376.
+    // Les hitboxes ne sont volontairement pas publiées tant qu'un panneau est ouvert.
+    if (bTall)
+    {
+        DrawRicocheyLogo(C, 160.0f, 92.0f, 712.0f, 150.0f, 96);
+        C.Line({{289.0f, 260.0f}, {743.0f, 260.0f}}, FLinearColor(0.38f, 0.16f, 1.0f, 0.58f), 2.0f);
+        C.Line({{372.0f, 268.0f}, {660.0f, 268.0f}}, FLinearColor(1.0f, 0.58f, 0.0f, 0.46f));
+        const FRicocheyProgress& UnderlayProgress = Owner->GetProgress();
+        const int32 UnderlayCleared = UnderlayProgress.HighestStageCleared(ERicocheyRunMode::Episode1);
+        const int32 UnderlayRecord = FMath::Max(
+            UnderlayProgress.BestScore(ERicocheyRunMode::Episode1),
+            UnderlayProgress.BestScore(ERicocheyRunMode::Infinite));
+        C.Centered(300.0f, 278.0f, 432.0f, 28.0f,
+            FString::Format(Str(ERicocheyText::RecordFormat), {UnderlayRecord}), 18,
+            FLinearColor(0.58f, 0.72f, 0.90f));
+        C.Centered(345.0f, 309.0f, 342.0f, 24.0f,
+            FString::Format(Str(ERicocheyText::UnderlayEpisodeFormat), {UnderlayCleared}), 15, Orange);
+
+        C.Box(143.0f, 993.0f, 746.0f, 190.0f, FLinearColor(0.002f, 0.008f, 0.015f, 0.94f));
+        C.Border(143.0f, 993.0f, 746.0f, 190.0f, Cyan, 2.0f);
+        C.Text(160.0f, 1004.0f, Str(ERicocheyText::KickerEpisode1), 9, Cyan, true);
+        C.Text(160.0f, 1027.0f, Str(ERicocheyText::ModeEpisode1), 24, Ink, true);
+        C.Text(160.0f, 1063.0f,
+            FString::Format(Str(ERicocheyText::UnderlayProgressFormat), {UnderlayCleared}),
+            10, FLinearColor(0.62f, 0.76f, 0.92f));
+        C.Text(160.0f, 1092.0f, Str(ERicocheyText::UnderlayHint), 9, Cyan, true);
+        const TCHAR* ModeLabels[] = {Str(ERicocheyText::ModeEpisode1), Str(ERicocheyText::ModeEpisode2),
+            Str(ERicocheyText::ModeEpisode3), Str(ERicocheyText::ModeInfinite)};
+        const FLinearColor ModeColors[] = {Cyan, Green, Orange, FLinearColor(0.70f, 0.18f, 0.92f)};
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            const float MX = 159.0f + Index * 181.0f;
+            C.Box(MX, 1120.0f, 174.0f, 47.0f, FLinearColor(0.002f, 0.008f, 0.015f, 0.92f));
+            C.Border(MX, 1120.0f, 174.0f, 47.0f, ModeColors[Index], Index == 0 ? 3.0f : 1.5f);
+            C.Centered(MX, 1120.0f, 174.0f, 47.0f, ModeLabels[Index], 12,
+                Index == 0 ? Ink : FLinearColor(0.52f, 0.56f, 0.60f), true);
+        }
+        C.Centered(466.0f, 1281.0f, 100.0f, 16.0f, RicocheyBuildLabel, 9, FLinearColor(0.22f, 0.33f, 0.48f));
+    }
+    else
+    {
+        DrawRicocheyLogo(C, 350.0f, 18.0f, 580.0f, 108.0f, 88);
+    }
+
+    if (bOptionsStyleOpen)
+    {
+        const float PanelW = bTall ? 720.0f : 720.0f;
+        const float PanelH = bTall ? 420.0f : 420.0f;
+        const float PanelX = (Virtual.X - PanelW) * 0.5f;
+        const float PanelY = (Virtual.Y - PanelH) * 0.5f;
+        C.Box(PanelX - 6.0f, PanelY - 6.0f, PanelW + 12.0f, PanelH + 12.0f,
+            FLinearColor(0.18f, 0.96f, 1.0f, 0.06f));
+        C.Box(PanelX, PanelY, PanelW, PanelH, FLinearColor(0.0f, 0.0f, 0.012f, 0.97f));
+        C.Border(PanelX, PanelY, PanelW, PanelH, FLinearColor(0.30f, 0.92f, 1.0f, 0.90f), 2.0f);
+        C.Centered(PanelX, PanelY + 12.0f, PanelW, 34.0f, Str(ERicocheyText::StyleTitle), 24, Ink, true);
+        C.Centered(PanelX + 8.0f, PanelY + 48.0f, PanelW - 16.0f, 18.0f,
+            Str(ERicocheyText::StyleNextHint), 12, FLinearColor(0.70f, 0.86f, 1.0f));
+
+        const TCHAR* BallNames[] = {Str(ERicocheyText::BallSteel), Str(ERicocheyText::BallGold),
+            Str(ERicocheyText::BallWood), Str(ERicocheyText::BallGlass), Str(ERicocheyText::BallPlasma)};
+        const TCHAR* PaddleNames[] = {Str(ERicocheyText::PaddleWhite), Str(ERicocheyText::PaddleCyan),
+            Str(ERicocheyText::PaddleAmber), Str(ERicocheyText::PaddleWood), Str(ERicocheyText::PaddleGreen)};
+        const int32 BallPrices[] = {0, 200, 300, 450, 850};
+        const int32 PaddlePrices[] = {0, 150, 300, 500, 750};
+        const FLinearColor BallColors[] = {
+            FLinearColor(0.47f, 0.59f, 0.86f), FLinearColor(0.90f, 0.74f, 0.35f),
+            FLinearColor(0.67f, 0.47f, 0.27f), FLinearColor(0.59f, 0.86f, 0.92f),
+            FLinearColor(0.75f, 0.43f, 0.94f)};
+        const FLinearColor PaddleColors[] = {
+            FLinearColor(0.89f, 0.89f, 0.91f), FLinearColor(0.47f, 0.86f, 1.0f),
+            FLinearColor(0.94f, 0.71f, 0.31f), FLinearColor(0.67f, 0.47f, 0.27f),
+            FLinearColor(0.47f, 0.94f, 0.55f)};
+        auto DrawCosmeticRow = [this, Owner, &C, PanelX, PanelY](const bool bBall, const float RowY,
+            const TCHAR* const* Names, const int32* Prices, const FLinearColor* Colors, const int32 Selected)
+        {
+            C.Text(PanelX + 12.0f, RowY,
+                Str(bBall ? ERicocheyText::StyleBall : ERicocheyText::StylePaddle), 12,
+                FLinearColor(0.72f, 0.90f, 1.0f), true);
+            constexpr float Gap = 4.0f;
+            constexpr float CardW = 136.0f;
+            constexpr float CardH = 105.0f;
+            for (int32 Index = 0; Index < 5; ++Index)
+            {
+                const float CardX = PanelX + 12.0f + Index * (CardW + Gap);
+                const float CardY = RowY + 17.0f;
+                const bool bOwned = Index == 0 || Owner->IsAdminActive();
+                const bool bSelected = Index == Selected;
+                const FLinearColor Border = bOwned ? Colors[Index] : FLinearColor(Colors[Index].R, Colors[Index].G, Colors[Index].B, 0.30f);
+                C.Box(CardX, CardY, CardW, CardH, FLinearColor(0.006f, 0.012f, 0.028f, 0.96f));
+                C.Border(CardX, CardY, CardW, CardH, Border, bSelected ? 2.5f : 1.4f);
+                if (bSelected)
+                {
+                    C.Border(CardX - 2.0f, CardY - 2.0f, CardW + 4.0f, CardH + 4.0f,
+                        FLinearColor(1.0f, 1.0f, 1.0f, 0.72f), 1.5f);
+                }
+                C.Centered(CardX, CardY + 7.0f, CardW, 18.0f, Names[Index], 12, bOwned ? Ink : Muted, true);
+                if (bBall)
+                {
+                    C.Centered(CardX, CardY + 27.0f, CardW, 46.0f, TEXT("●"), 38,
+                        bOwned ? Colors[Index] : FLinearColor(Colors[Index].R, Colors[Index].G, Colors[Index].B, 0.40f), true);
+                    C.Centered(CardX + 4.0f, CardY + 29.0f, CardW - 16.0f, 25.0f, TEXT("•"), 18,
+                        FLinearColor(1.0f, 1.0f, 1.0f, bOwned ? 0.78f : 0.30f), true);
+                }
+                else
+                {
+                    C.Border(CardX + 40.0f, CardY + 39.0f, 56.0f, 28.0f,
+                        bOwned ? Colors[Index] : FLinearColor(Colors[Index].R, Colors[Index].G, Colors[Index].B, 0.40f), 4.0f);
+                }
+                const FString Status = bSelected
+                    ? FString(Str(ERicocheyText::StyleEquipped))
+                    : (bOwned
+                        ? FString(Str(ERicocheyText::StyleOwned))
+                        : FString::Format(Str(ERicocheyText::StylePriceFormat), {Prices[Index]}));
+                C.Centered(CardX, CardY + 80.0f, CardW, 18.0f, Status, 10, bOwned ? Ink : Muted, bSelected);
+                AddHit(C.Rect(CardX, CardY, CardW, CardH), ERicocheyUiAction::OptionsCosmetic,
+                    (bBall ? 0 : 10) + Index);
+            }
+        };
+        DrawCosmeticRow(true, PanelY + 72.0f, BallNames, BallPrices, BallColors, Owner->GetCosmeticBallStyle());
+        DrawCosmeticRow(false, PanelY + 201.0f, PaddleNames, PaddlePrices, PaddleColors, Owner->GetCosmeticPaddleStyle());
+        DrawFramedButton(C, PanelX + 245.0f, PanelY + 370.0f, 230.0f, 42.0f, Str(ERicocheyText::Back), Magenta, 15);
+        AddHit(C.Rect(PanelX + 245.0f, PanelY + 370.0f, 230.0f, 42.0f), ERicocheyUiAction::OptionsBack);
+        return C.Layer;
+    }
+
+    if (bOptionsDataOpen)
+    {
+        constexpr float PanelW = 440.0f;
+        constexpr float PanelH = 248.0f;
+        const float PanelX = (Virtual.X - PanelW) * 0.5f;
+        const float PanelY = (Virtual.Y - PanelH) * 0.5f;
+        C.Box(PanelX - 5.0f, PanelY - 5.0f, PanelW + 10.0f, PanelH + 10.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.32f));
+        C.Box(PanelX, PanelY, PanelW, PanelH, FLinearColor(0.0f, 0.0f, 0.0f, 0.96f));
+        C.Border(PanelX, PanelY, PanelW, PanelH, FLinearColor(0.30f, 0.92f, 1.0f, 0.88f), 2.0f);
+        C.Centered(PanelX, PanelY + 10.0f, PanelW, 28.0f, Str(ERicocheyText::DataTitle), 21, FLinearColor(0.45f, 0.96f, 1.0f), true);
+        C.Centered(PanelX, PanelY + 38.0f, PanelW, 20.0f, Str(ERicocheyText::DataSubtitle), 13,
+            FLinearColor(0.78f, 0.86f, 0.92f));
+        C.Centered(PanelX, PanelY + 58.0f, PanelW, 18.0f, Str(ERicocheyText::DataCount), 13, FLinearColor(1.0f, 0.82f, 0.30f));
+        DrawFramedButton(C, PanelX + 14.0f, PanelY + 78.0f, PanelW - 28.0f, 42.0f,
+            Str(bLocalTelemetryEnabled ? ERicocheyText::DataMeasuresOn : ERicocheyText::DataMeasuresOff),
+            bLocalTelemetryEnabled ? Green : FLinearColor(0.72f, 0.74f, 0.84f), 15, bLocalTelemetryEnabled);
+        AddHit(C.Rect(PanelX + 14.0f, PanelY + 78.0f, PanelW - 28.0f, 42.0f), ERicocheyUiAction::OptionsDataToggle);
+        DrawFramedButton(C, PanelX + 14.0f, PanelY + 128.0f, 202.0f, 42.0f,
+            Str(bLocalTelemetryCopied ? ERicocheyText::DataCopied : ERicocheyText::DataCopyJson),
+            FLinearColor(0.72f, 0.78f, 1.0f), 14);
+        DrawFramedButton(C, PanelX + 224.0f, PanelY + 128.0f, 202.0f, 42.0f,
+            Str(bLocalTelemetryClearArmed ? ERicocheyText::DataConfirm : ERicocheyText::DataClear), Orange, 14);
+        AddHit(C.Rect(PanelX + 14.0f, PanelY + 128.0f, 202.0f, 42.0f), ERicocheyUiAction::OptionsDataCopy);
+        AddHit(C.Rect(PanelX + 224.0f, PanelY + 128.0f, 202.0f, 42.0f), ERicocheyUiAction::OptionsDataClear);
+        DrawFramedButton(C, PanelX + 14.0f, PanelY + 178.0f, PanelW - 28.0f, 42.0f, Str(ERicocheyText::Back), Magenta, 15);
+        AddHit(C.Rect(PanelX + 14.0f, PanelY + 178.0f, PanelW - 28.0f, 42.0f), ERicocheyUiAction::OptionsBack);
+        return C.Layer;
+    }
+
+    auto DrawOption = [this, &C](const float X, const float Y, const float W, const float H,
+        const FString& Label, const FLinearColor& Color, const int32 Font,
+        const ERicocheyOptionSetting Setting, const bool bSelected = false)
+    {
+        DrawFramedButton(C, X, Y, W, H, Label, Color, Font, bSelected);
+        AddHit(C.Rect(X, Y, W, H), ERicocheyUiAction::Option, static_cast<int32>(Setting));
+    };
+
+    // Valeurs courantes des sliders (statiques partagees, source unique).
+    const float SensitivityFill =
+        (FRicocheyUserSettings::Sensitivity - FRicocheyProgress::SensitivityMin)
+        / (FRicocheyProgress::SensitivityMax - FRicocheyProgress::SensitivityMin);
+    const int32 ActiveLanguage = FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2);
+
+    // Slider neon : libelle a gauche, barre cliquable (le clic fixe la valeur
+    // a la position) entre deux boutons -/+ au meme cadre que les options.
+    auto DrawSlider = [this, &C](const float X, const float Y, const float W, const float H,
+        const ERicocheyText Label, const ERicocheyOptionSlider Slider,
+        const float Fill, const int32 Percent, const float LabelW, const int32 LabelFont)
+    {
+        const int32 SliderIndex = static_cast<int32>(Slider);
+        C.Text(X, Y + H * 0.5f - LabelFont * 0.7f, Str(Label), LabelFont,
+            FLinearColor(0.72f, 0.90f, 1.0f), true);
+        constexpr float ButtonW = 34.0f;
+        const float MinusX = X + LabelW;
+        const float BarX = MinusX + ButtonW + 4.0f;
+        const float PlusX = X + W - ButtonW;
+        const float BarW = PlusX - 4.0f - BarX;
+        DrawFramedButton(C, MinusX, Y, ButtonW, H, TEXT("-"), Cyan, 16);
+        AddHit(C.Rect(MinusX, Y, ButtonW, H), ERicocheyUiAction::OptionSliderStep, SliderIndex * 2);
+        C.Box(BarX, Y, BarW, H, BlackPanel);
+        C.Border(BarX, Y, BarW, H, Cyan, 1.5f);
+        const float ClampedFill = FMath::Clamp(Fill, 0.0f, 1.0f);
+        if (ClampedFill > 0.0f)
+        {
+            C.Box(BarX + 3.0f, Y + 3.0f, (BarW - 6.0f) * ClampedFill, H - 6.0f,
+                FLinearColor(0.0f, 0.55f, 0.72f, 0.85f));
+        }
+        C.Centered(BarX, Y, BarW, H, FString::Printf(TEXT("%d%%"), Percent), 12, Ink, true);
+        AddHit(C.Rect(BarX, Y, BarW, H), ERicocheyUiAction::OptionSliderSet, SliderIndex);
+        DrawFramedButton(C, PlusX, Y, ButtonW, H, TEXT("+"), Cyan, 16);
+        AddHit(C.Rect(PlusX, Y, ButtonW, H), ERicocheyUiAction::OptionSliderStep, SliderIndex * 2 + 1);
+    };
+
+    // Selecteur de langue : trois boutons exclusifs, application immediate.
+    auto DrawLanguageButtons = [&DrawOption, ActiveLanguage](const float X, const float Y,
+        const float ButtonW, const float Gap, const float H, const int32 FontSize)
+    {
+        const ERicocheyText Labels[] = {ERicocheyText::LanguageFrench,
+            ERicocheyText::LanguageEnglish, ERicocheyText::LanguageSpanish};
+        const ERicocheyOptionSetting Settings[] = {ERicocheyOptionSetting::LanguageFrench,
+            ERicocheyOptionSetting::LanguageEnglish, ERicocheyOptionSetting::LanguageSpanish};
+        for (int32 Index = 0; Index < 3; ++Index)
+        {
+            DrawOption(X + Index * (ButtonW + Gap), Y, ButtonW, H, Str(Labels[Index]),
+                Orange, FontSize, Settings[Index], ActiveLanguage == Index);
+        }
+    };
+    if (bTall)
+    {
+        // Panneau agrandi : 4 rangees ajoutees (2 volumes, sensibilite, langue).
+        const float X = 321.0f;
+        const float Y = 662.0f;
+        const float W = 394.0f;
+        const float H = 576.0f;
+        C.Box(X, Y, W, H, FLinearColor(0.0f, 0.005f, 0.012f, 0.98f));
+        C.Border(X, Y, W, H, FLinearColor(0.34f, 0.46f, 1.0f), 2.0f);
+#if UE_BUILD_SHIPPING
+        constexpr int32 TabCount = 4;
+#else
+        const int32 TabCount = bAdminAvailable ? 5 : 4;
+#endif
+        const float TabGap = 5.0f;
+        const float TabWidth = (364.0f - TabGap * (TabCount - 1)) / TabCount;
+        for (int32 Index = 0; Index < TabCount; ++Index)
+        {
+            const float BX = X + 14.0f + Index * (TabWidth + TabGap);
+            const bool bRestore = Index == 0;
+            const bool bStyle = Index == 1;
+            const bool bData = Index == 2;
+#if UE_BUILD_SHIPPING
+            const bool bClose = Index == 3;
+            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 44.0f,
+                Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
+                    : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
+                bRestore ? Green : bStyle ? Orange : bData ? Cyan : Magenta, TabWidth < 80.0f ? 10 : 12);
+            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 44.0f),
+                bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
+                    : bData ? ERicocheyUiAction::OptionsData : ERicocheyUiAction::Close,
+                bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
+            static_cast<void>(bClose);
+#else
+            const bool bAdmin = bAdminAvailable && Index == 3;
+            // ADMIN est un onglet dev (non Shipping) : libelle non localise.
+            DrawFramedButton(C, BX, Y + 12.0f, TabWidth, 44.0f,
+                bAdmin ? TEXT("ADMIN")
+                    : Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
+                        : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
+                bRestore ? Green : bStyle ? Orange : bData ? Cyan : bAdmin ? Green : Magenta, 10);
+            AddHit(C.Rect(BX, Y + 12.0f, TabWidth, 44.0f),
+                bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
+                    : bData ? ERicocheyUiAction::OptionsData : bAdmin ? ERicocheyUiAction::Admin : ERicocheyUiAction::Close,
+                bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
+#endif
+        }
+        DrawOption(X + 14.0f, Y + 62.0f, 116.0f, 45.0f, Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff), Green, 12, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+        DrawOption(X + 135.0f, Y + 62.0f, 116.0f, 45.0f, Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff), Green, 10, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+        DrawOption(X + 256.0f, Y + 62.0f, 122.0f, 45.0f, Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff), Green, 12, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+        DrawOption(X + 14.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::ColorStandardShort), Cyan, 10, ERicocheyOptionSetting::ColorStandard, !Owner->IsColorAssistEnabled());
+        DrawOption(X + 107.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::ColorAssistShort), Orange, 11, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
+        DrawOption(X + 200.0f, Y + 112.0f, 88.0f, 45.0f, Str(ERicocheyText::HudNormal), Cyan, 11, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
+        DrawOption(X + 293.0f, Y + 112.0f, 85.0f, 45.0f, Str(ERicocheyText::HudLarge), Cyan, 10, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
+        DrawOption(X + 14.0f, Y + 162.0f, 178.0f, 45.0f, Str(ERicocheyText::FxComfort), Magenta, 16, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
+        DrawOption(X + 200.0f, Y + 162.0f, 178.0f, 45.0f, Str(ERicocheyText::FxNeon), Magenta, 16, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
+        DrawOption(X + 14.0f, Y + 212.0f, 178.0f, 45.0f, Str(ERicocheyText::ControlsOneFingerShort), Green, 17, ERicocheyOptionSetting::ControlsOneFinger, Owner->IsOneFingerControlsEnabled());
+        DrawOption(X + 200.0f, Y + 212.0f, 178.0f, 45.0f, Str(ERicocheyText::ControlsNormalShort), Green, 17, ERicocheyOptionSetting::ControlsNormal, !Owner->IsOneFingerControlsEnabled());
+        DrawOption(X + 14.0f, Y + 262.0f, 178.0f, 45.0f, Str(ERicocheyText::QualityFluid), Cyan, 17, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+        DrawOption(X + 200.0f, Y + 262.0f, 178.0f, 45.0f, Str(ERicocheyText::QualityHigh), Cyan, 17, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+        // Volumes separes + sensibilite (le maitre SON OUI/NON reste au-dessus).
+        DrawSlider(X + 14.0f, Y + 312.0f, 366.0f, 45.0f, ERicocheyText::SliderMusic,
+            ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 98.0f, 10);
+        DrawSlider(X + 14.0f, Y + 362.0f, 366.0f, 45.0f, ERicocheyText::SliderSfx,
+            ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 98.0f, 10);
+        DrawSlider(X + 14.0f, Y + 412.0f, 366.0f, 45.0f, ERicocheyText::SliderSensitivity,
+            ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+            FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 98.0f, 9);
+        // Rappel : la sensibilite ne concerne que la visee relative.
+        C.Text(X + 14.0f, Y + 442.0f, Str(ERicocheyText::SensitivityHint), 7, Muted);
+        C.Text(X + 14.0f, Y + 476.0f, Str(ERicocheyText::LanguageLabel), 10,
+            FLinearColor(0.72f, 0.90f, 1.0f), true);
+        DrawLanguageButtons(X + 112.0f, Y + 462.0f, 84.0f, 4.0f, 45.0f, 9);
+        DrawOption(X + 14.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+        DrawOption(X + 139.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+        DrawOption(X + 264.0f, Y + 517.0f, 116.0f, 45.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+        return C.Layer;
+    }
+
+    // Paysage : panneau elargi en deux colonnes — a gauche les options
+    // historiques inchangees, a droite volumes/sensibilite/langue.
+    const float X = 200.0f;
+    const float Y = 140.0f;
+    C.Box(X, Y, 880.0f, 500.0f, FLinearColor(0.0f, 0.004f, 0.01f, 0.98f));
+    C.Border(X, Y, 880.0f, 500.0f, FLinearColor(0.34f, 0.46f, 1.0f), 2.0f);
+    C.Centered(X, Y + 18.0f, 880.0f, 40.0f, Str(ERicocheyText::OptionsTitle), 28, Ink, true);
+#if UE_BUILD_SHIPPING
+    constexpr int32 TabCount = 4;
+#else
+    const int32 TabCount = bAdminAvailable ? 5 : 4;
+#endif
+    const float TabGap = 7.0f;
+    const float TabWidth = (524.0f - TabGap * (TabCount - 1)) / TabCount;
+    for (int32 Index = 0; Index < TabCount; ++Index)
+    {
+        const float BX = X + 18.0f + Index * (TabWidth + TabGap);
+        const bool bRestore = Index == 0;
+        const bool bStyle = Index == 1;
+        const bool bData = Index == 2;
+#if UE_BUILD_SHIPPING
+        DrawFramedButton(C, BX, Y + 70.0f, TabWidth, 42.0f,
+            Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
+                : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
+            bRestore ? Green : bStyle ? Orange : bData ? Cyan : Magenta, 10);
+        AddHit(C.Rect(BX, Y + 70.0f, TabWidth, 42.0f),
+            bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
+                : bData ? ERicocheyUiAction::OptionsData : ERicocheyUiAction::Close,
+            bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
+#else
+        const bool bAdmin = bAdminAvailable && Index == 3;
+        // ADMIN est un onglet dev (non Shipping) : libelle non localise.
+        DrawFramedButton(C, BX, Y + 70.0f, TabWidth, 42.0f,
+            bAdmin ? TEXT("ADMIN")
+                : Str(bRestore ? ERicocheyText::TabRestore : bStyle ? ERicocheyText::TabStyle
+                    : bData ? ERicocheyText::TabData : ERicocheyText::TabExit),
+            bRestore ? Green : bStyle ? Orange : bData ? Cyan : bAdmin ? Green : Magenta, 10);
+        AddHit(C.Rect(BX, Y + 70.0f, TabWidth, 42.0f),
+            bRestore ? ERicocheyUiAction::Option : bStyle ? ERicocheyUiAction::OptionsStyle
+                : bData ? ERicocheyUiAction::OptionsData : bAdmin ? ERicocheyUiAction::Admin : ERicocheyUiAction::Close,
+            bRestore ? static_cast<int32>(ERicocheyOptionSetting::ResetDefaults) : 0);
+#endif
+    }
+    DrawOption(X + 18.0f, Y + 128.0f, 160.0f, 46.0f, Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff), Green, 13, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+    DrawOption(X + 188.0f, Y + 128.0f, 160.0f, 46.0f, Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff), Green, 11, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+    DrawOption(X + 358.0f, Y + 128.0f, 160.0f, 46.0f, Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff), Green, 13, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+    DrawOption(X + 18.0f, Y + 185.0f, 255.0f, 46.0f, Str(ERicocheyText::ColorStandardLong), Cyan, 15, ERicocheyOptionSetting::ColorStandard, !Owner->IsColorAssistEnabled());
+    DrawOption(X + 285.0f, Y + 185.0f, 255.0f, 46.0f, Str(ERicocheyText::ColorAssistLong), Orange, 15, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
+    DrawOption(X + 18.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxComfort), Magenta, 16, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
+    DrawOption(X + 285.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxNeon), Magenta, 16, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
+    DrawOption(X + 18.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsOneFingerLong), Green, 15, ERicocheyOptionSetting::ControlsOneFinger, Owner->IsOneFingerControlsEnabled());
+    DrawOption(X + 285.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsNormalLong), Green, 15, ERicocheyOptionSetting::ControlsNormal, !Owner->IsOneFingerControlsEnabled());
+    DrawOption(X + 18.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 13, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
+    DrawOption(X + 149.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 13, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
+    DrawOption(X + 285.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 14, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+    DrawOption(X + 416.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 14, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+    DrawOption(X + 18.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+    DrawOption(X + 197.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+    DrawOption(X + 376.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+
+    // Colonne droite : separateur discret puis les nouveaux reglages.
+    const float RX = X + 560.0f;
+    C.Box(X + 551.0f, Y + 70.0f, 1.0f, 408.0f, FLinearColor(0.34f, 0.46f, 1.0f, 0.35f));
+    DrawSlider(RX, Y + 128.0f, 302.0f, 46.0f, ERicocheyText::SliderMusic,
+        ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 92.0f, 11);
+    DrawSlider(RX, Y + 185.0f, 302.0f, 46.0f, ERicocheyText::SliderSfx,
+        ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 92.0f, 11);
+    DrawSlider(RX, Y + 242.0f, 302.0f, 46.0f, ERicocheyText::SliderSensitivity,
+        ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+        FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 92.0f, 10);
+    // Rappel : la sensibilite ne touche que la visee relative clavier/manette,
+    // la souris et le tactile visent en absolu et restent intacts.
+    C.Centered(RX, Y + 293.0f, 302.0f, 16.0f, Str(ERicocheyText::SensitivityHint), 9, Muted);
+    C.Text(RX, Y + 320.0f, Str(ERicocheyText::LanguageLabel), 11,
+        FLinearColor(0.72f, 0.90f, 1.0f), true);
+    DrawLanguageButtons(RX, Y + 340.0f, 96.0f, 7.0f, 44.0f, 10);
+    return C.Layer;
+}
+
+#if !UE_BUILD_SHIPPING
+int32 SRicocheyMenuWidget::DrawEditor(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    const int32 Layer) const
+{
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    const ARicocheyTunnelPawn* Tunnel = Owner != nullptr ? Owner->GetTunnelPawn() : nullptr;
+    if (Tunnel == nullptr)
+    {
+        return Layer;
+    }
+    FDrawCanvas C(Geometry, Elements, Layer, FVector2D(1376.0f, 1032.0f));
+    C.Box(8.0f, 8.0f, 1360.0f, 66.0f, FLinearColor(0.002f, 0.012f, 0.024f, 0.96f));
+    C.Border(8.0f, 8.0f, 1360.0f, 66.0f, FLinearColor(0.12f, 0.30f, 0.38f, 0.88f), 1.0f);
+    DrawFramedButton(C, 19.0f, 18.0f, 49.0f, 46.0f, TEXT(""), FLinearColor(0.18f, 0.28f, 0.38f), 1);
+    DrawMenuIcon(C, 32.0f, 31.0f, Ink);
+    C.Centered(92.0f, 22.0f, 1080.0f, 38.0f, Tunnel->GetEditorSelectionDescription(), 11,
+        FLinearColor(0.48f, 0.70f, 0.86f));
+    DrawFramedButton(C, 1198.0f, 18.0f, 48.0f, 46.0f, TEXT(""), Green, 1, true);
+    DrawPlayIcon(C, 1214.0f, 29.0f, Ink);
+    DrawFramedButton(C, 1253.0f, 18.0f, 48.0f, 46.0f, TEXT(""), FLinearColor(0.42f, 0.56f, 0.72f), 1);
+    DrawSaveIcon(C, 1267.0f, 27.0f, Ink);
+    DrawFramedButton(C, 1308.0f, 18.0f, 48.0f, 46.0f, TEXT(""), FLinearColor(1.0f, 0.05f, 0.08f), 1, true);
+    DrawCloseIcon(C, 1322.0f, 31.0f, Ink);
+    AddHit(C.Rect(1198.0f, 18.0f, 48.0f, 46.0f), ERicocheyUiAction::EditorTest);
+    AddHit(C.Rect(1253.0f, 18.0f, 48.0f, 46.0f), ERicocheyUiAction::EditorSave);
+    AddHit(C.Rect(1308.0f, 18.0f, 48.0f, 46.0f), ERicocheyUiAction::Close);
+
+    const float BottomY = 827.0f;
+    C.Box(10.0f, BottomY, 1356.0f, 200.0f, FLinearColor(0.002f, 0.012f, 0.024f, 0.94f));
+    C.Border(10.0f, BottomY, 1356.0f, 200.0f, FLinearColor(0.18f, 0.34f, 0.42f, 0.85f), 1.0f);
+    const ERicocheyEditorTool Tools[] = {ERicocheyEditorTool::Select, ERicocheyEditorTool::Cube,
+        ERicocheyEditorTool::Wall, ERicocheyEditorTool::Opening, ERicocheyEditorTool::Loot,
+        ERicocheyEditorTool::Magnet, ERicocheyEditorTool::Finish, ERicocheyEditorTool::Eraser};
+    const float ToolW = 166.0f;
+    for (int32 Index = 0; Index < 8; ++Index)
+    {
+        const float X = 20.0f + Index * 167.5f;
+        const bool bSelected = Tunnel->GetEditorTool() == Tools[Index];
+        C.Box(X, BottomY + 11.0f, ToolW, 55.0f, bSelected ? FLinearColor(0.02f, 0.22f, 0.78f, 0.96f) : FLinearColor(0.03f, 0.07f, 0.10f, 0.94f));
+        DrawEditorToolIcon(C, Tools[Index], X, BottomY + 12.0f, ToolW, 32.0f, Ink);
+        C.Centered(X, BottomY + 44.0f, ToolW, 20.0f, ToolName(Tools[Index]), 10, bSelected ? Ink : FLinearColor(0.48f, 0.66f, 0.88f));
+        AddHit(C.Rect(X, BottomY + 11.0f, ToolW, 55.0f), ERicocheyUiAction::EditorTool, static_cast<int32>(Tools[Index]));
+    }
+    DrawFramedButton(C, 20.0f, BottomY + 82.0f, 88.0f, 48.0f, TEXT("<"), FLinearColor(0.25f, 0.38f, 0.48f), 24);
+    DrawFramedButton(C, 120.0f, BottomY + 82.0f, 50.0f, 48.0f, TEXT("|<"), FLinearColor(0.25f, 0.38f, 0.48f), 14);
+    AddHit(C.Rect(20.0f, BottomY + 82.0f, 88.0f, 48.0f), ERicocheyUiAction::EditorDepth, -300);
+    AddHit(C.Rect(120.0f, BottomY + 82.0f, 50.0f, 48.0f), ERicocheyUiAction::EditorDepth, -100000);
+    DrawFramedButton(C, 20.0f, BottomY + 144.0f, 50.0f, 42.0f, TEXT("UNDO"), FLinearColor(0.25f, 0.38f, 0.48f), 9);
+    DrawFramedButton(C, 75.0f, BottomY + 144.0f, 50.0f, 42.0f, TEXT("REDO"), FLinearColor(0.25f, 0.38f, 0.48f), 9);
+    AddHit(C.Rect(20.0f, BottomY + 144.0f, 50.0f, 42.0f), ERicocheyUiAction::EditorUndo);
+    AddHit(C.Rect(75.0f, BottomY + 144.0f, 50.0f, 42.0f), ERicocheyUiAction::EditorRedo);
+    C.Text(145.0f, BottomY + 154.0f, TEXT("Rapide"), 11, FLinearColor(0.58f, 0.63f, 0.68f));
+    C.Box(194.0f, BottomY + 160.0f, 7.0f, 7.0f, Green);
+    C.Centered(560.0f, BottomY + 89.0f, 260.0f, 28.0f,
+        FString::Printf(TEXT("Niv %d   z %.0f%s"), Tunnel->GetEditorStageIndex() + 1, Tunnel->GetEditorDepth(), Tunnel->IsEditorDirty() ? TEXT("  *") : TEXT("")),
+        13, Orange, true);
+    const FString& Passability = Tunnel->GetEditorPassabilitySummary();
+    const bool bPassable = Passability.StartsWith(TEXT("PASSAGE OK"));
+    C.Centered(500.0f, BottomY + 116.0f, 360.0f, 18.0f, Passability, 11,
+        bPassable ? Green : FLinearColor(1.0f, 0.12f, 0.08f), true);
+    C.Centered(870.0f, BottomY + 116.0f, 100.0f, 18.0f,
+        FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), 11, Green);
+    DrawFramedButton(C, 1003.0f, BottomY + 144.0f, 45.0f, 42.0f, TEXT("<"), FLinearColor(0.20f, 0.30f, 0.42f), 18);
+    DrawFramedButton(C, 1153.0f, BottomY + 144.0f, 45.0f, 42.0f, TEXT(">"), FLinearColor(0.20f, 0.30f, 0.42f), 18);
+    DrawFramedButton(C, 1207.0f, BottomY + 144.0f, 73.0f, 42.0f, TEXT("Niv -"), FLinearColor(0.20f, 0.30f, 0.42f), 13);
+    DrawFramedButton(C, 1286.0f, BottomY + 144.0f, 70.0f, 42.0f, TEXT("Niv +"), FLinearColor(0.20f, 0.30f, 0.42f), 13);
+    AddHit(C.Rect(1003.0f, BottomY + 144.0f, 45.0f, 42.0f), ERicocheyUiAction::EditorDepth, -300);
+    AddHit(C.Rect(1153.0f, BottomY + 144.0f, 45.0f, 42.0f), ERicocheyUiAction::EditorDepth, 300);
+    AddHit(C.Rect(1207.0f, BottomY + 144.0f, 73.0f, 42.0f), ERicocheyUiAction::EditorStage, -1);
+    AddHit(C.Rect(1286.0f, BottomY + 144.0f, 70.0f, 42.0f), ERicocheyUiAction::EditorStage, 1);
+    AddHit(C.Rect(0.0f, 74.0f, 1376.0f, BottomY - 74.0f), ERicocheyUiAction::EditorCanvas);
+
+    FRicocheyEditorSelectionSnapshot Selection;
+    if (Tunnel->GetEditorSelectionSnapshot(Selection))
+    {
+        const float InspectorX = 772.0f;
+        const float InspectorY = 84.0f;
+        const float InspectorW = 596.0f;
+        const float InspectorH = 731.0f;
+        const float PillX = bEditorInspectorOpen ? InspectorX - 40.0f : 1328.0f;
+        const FLinearColor PillColor = bEditorInspectorOpen ? FLinearColor(0.16f, 0.28f, 0.40f) : FLinearColor(1.0f, 0.70f, 0.08f);
+        DrawFramedButton(C, PillX, 459.0f, 40.0f, 114.0f, bEditorInspectorOpen ? TEXT(">") : TEXT("<"), PillColor, 20, !bEditorInspectorOpen);
+        AddHit(C.Rect(PillX, 459.0f, 40.0f, 114.0f), ERicocheyUiAction::EditorInspector);
+
+        if (bEditorInspectorOpen)
+        {
+            C.Box(InspectorX, InspectorY, InspectorW, InspectorH, FLinearColor(0.002f, 0.012f, 0.024f, 0.975f));
+            C.Border(InspectorX, InspectorY, InspectorW, InspectorH, FLinearColor(0.17f, 0.35f, 0.46f, 0.96f), 1.5f);
+            C.Text(InspectorX + 20.0f, InspectorY + 16.0f, TEXT("PROPRIETES"), 10, Muted, true);
+            C.Text(InspectorX + 20.0f, InspectorY + 38.0f, Selection.Title, 17, Ink, true);
+            C.Box(InspectorX + 20.0f, InspectorY + 68.0f, InspectorW - 40.0f, 1.0f, FLinearColor(0.18f, 0.34f, 0.44f));
+
+            float RowY = InspectorY + 82.0f;
+            auto DrawAdjustRow = [&](const FString& Label, const FString& Value,
+                const ERicocheyEditorAdjustment Minus, const ERicocheyEditorAdjustment Plus)
+            {
+                C.Text(InspectorX + 20.0f, RowY + 12.0f, Label, 11, FLinearColor(0.58f, 0.72f, 0.86f));
+                C.Centered(InspectorX + 194.0f, RowY + 5.0f, 178.0f, 36.0f, Value, 12, Ink, true);
+                DrawFramedButton(C, InspectorX + InspectorW - 128.0f, RowY + 4.0f, 51.0f, 38.0f, TEXT("-"), FLinearColor(0.22f, 0.38f, 0.50f), 18);
+                DrawFramedButton(C, InspectorX + InspectorW - 70.0f, RowY + 4.0f, 51.0f, 38.0f, TEXT("+"), FLinearColor(0.22f, 0.38f, 0.50f), 18);
+                AddHit(C.Rect(InspectorX + InspectorW - 128.0f, RowY + 4.0f, 51.0f, 38.0f), ERicocheyUiAction::EditorAdjust, static_cast<int32>(Minus));
+                AddHit(C.Rect(InspectorX + InspectorW - 70.0f, RowY + 4.0f, 51.0f, 38.0f), ERicocheyUiAction::EditorAdjust, static_cast<int32>(Plus));
+                RowY += 49.0f;
+            };
+
+            if (Selection.bHasX) DrawAdjustRow(TEXT("Position X"), FString::Printf(TEXT("%.0f"), Selection.X),
+                ERicocheyEditorAdjustment::MoveXNegative, ERicocheyEditorAdjustment::MoveXPositive);
+            if (Selection.bHasY) DrawAdjustRow(TEXT("Position Y"), FString::Printf(TEXT("%.0f"), Selection.Y),
+                ERicocheyEditorAdjustment::MoveYNegative, ERicocheyEditorAdjustment::MoveYPositive);
+            DrawAdjustRow(TEXT("Position Z"), FString::Printf(TEXT("%.0f"), Selection.Z),
+                ERicocheyEditorAdjustment::MoveZNegative, ERicocheyEditorAdjustment::MoveZPositive);
+            if (Selection.bHasSize)
+            {
+                DrawAdjustRow(TEXT("Largeur X"), FString::Printf(TEXT("%.0f"), Selection.Width),
+                    ERicocheyEditorAdjustment::WidthNegative, ERicocheyEditorAdjustment::WidthPositive);
+                DrawAdjustRow(TEXT("Hauteur Y"), FString::Printf(TEXT("%.0f"), Selection.Height),
+                    ERicocheyEditorAdjustment::HeightNegative, ERicocheyEditorAdjustment::HeightPositive);
+            }
+            if (Selection.bHasDepth) DrawAdjustRow(TEXT("Profondeur Z"), FString::Printf(TEXT("%.0f"), Selection.Depth),
+                ERicocheyEditorAdjustment::DepthNegative, ERicocheyEditorAdjustment::DepthPositive);
+            if (Selection.bHasRotation) DrawAdjustRow(TEXT("Rotation"), FString::Printf(TEXT("%.0f deg"), Selection.Rotation),
+                ERicocheyEditorAdjustment::RotationNegative, ERicocheyEditorAdjustment::RotationPositive);
+
+            if (Selection.bHasShape)
+            {
+                DrawFramedButton(C, InspectorX + 20.0f, RowY + 4.0f, InspectorW - 40.0f, 42.0f,
+                    FString::Printf(TEXT("FORME   %s"), *Selection.Shape.ToUpper()), Cyan, 12);
+                AddHit(C.Rect(InspectorX + 20.0f, RowY + 4.0f, InspectorW - 40.0f, 42.0f),
+                    ERicocheyUiAction::EditorAdjust, static_cast<int32>(ERicocheyEditorAdjustment::CycleShape));
+                RowY += 50.0f;
+            }
+            if (Selection.bHasLock)
+            {
+                DrawFramedButton(C, InspectorX + 20.0f, RowY + 4.0f, InspectorW - 40.0f, 42.0f,
+                    Selection.bLocked ? TEXT("DEVERROUILLER") : TEXT("VERROUILLER"),
+                    Selection.bLocked ? Orange : FLinearColor(0.35f, 0.52f, 0.72f), 12, Selection.bLocked);
+                AddHit(C.Rect(InspectorX + 20.0f, RowY + 4.0f, InspectorW - 40.0f, 42.0f),
+                    ERicocheyUiAction::EditorAdjust, static_cast<int32>(ERicocheyEditorAdjustment::ToggleLock));
+                RowY += 50.0f;
+            }
+
+            const float ActionsY = FMath::Min(RowY + 6.0f, InspectorY + InspectorH - 74.0f);
+            DrawFramedButton(C, InspectorX + 20.0f, ActionsY, 268.0f, 48.0f, TEXT("DUPLIQUER"), Green, 12);
+            DrawFramedButton(C, InspectorX + 308.0f, ActionsY, 268.0f, 48.0f, TEXT("SUPPRIMER"), FLinearColor(1.0f, 0.05f, 0.08f), 12);
+            AddHit(C.Rect(InspectorX + 20.0f, ActionsY, 268.0f, 48.0f), ERicocheyUiAction::EditorAdjust, static_cast<int32>(ERicocheyEditorAdjustment::Duplicate));
+            AddHit(C.Rect(InspectorX + 308.0f, ActionsY, 268.0f, 48.0f), ERicocheyUiAction::EditorAdjust, static_cast<int32>(ERicocheyEditorAdjustment::Delete));
+        }
+    }
+    return C.Layer;
+}
+
+int32 SRicocheyMenuWidget::DrawAdmin(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    int32 Layer) const
+{
+    Layer = DrawTitleBackground(Geometry, Elements, Layer, 0.82f);
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return Layer;
+    }
+    FDrawCanvas C(Geometry, Elements, Layer, FVector2D(1280.0f, 720.0f));
+    const bool bUnlocked = Owner->IsAdminActive();
+    const float X = 370.0f;
+    const float Y = bUnlocked ? 42.0f : 170.0f;
+    const float W = 540.0f;
+    const float H = bUnlocked ? 636.0f : 380.0f;
+    C.Box(X, Y, W, H, FLinearColor(0.002f, 0.008f, 0.022f, 0.99f));
+    C.Border(X, Y, W, H, Cyan, 2.0f);
+    C.Centered(X, Y + 22.0f, W, 48.0f, TEXT("ADMIN LOCAL"), 30, Ink, true);
+    C.Centered(X + 25.0f, Y + 73.0f, W - 50.0f, 24.0f, TEXT("OUTILS DE TEST · AUCUNE PROGRESSION SAUVEE"), 12, Orange, true);
+    C.Centered(X + 25.0f, Y + 99.0f, W - 50.0f, 24.0f, TEXT("DROITS COMPLETS · 50 STAGES · TOUS STYLES · EDITEUR"), 11, FLinearColor(0.38f, 1.0f, 0.68f), true);
+    if (!bUnlocked)
+    {
+        C.Centered(X + 20.0f, Y + 143.0f, W - 40.0f, 28.0f,
+            bAdminCodeRejected ? TEXT("CODE REFUSE") : TEXT("Entrez le code de developpement"), 14,
+            bAdminCodeRejected ? FLinearColor(1.0f, 0.25f, 0.32f) : Ink, true);
+        C.Box(X + 30.0f, Y + 190.0f, W - 60.0f, 52.0f, FLinearColor(0.01f, 0.03f, 0.06f));
+        C.Border(X + 30.0f, Y + 190.0f, W - 60.0f, 52.0f, bAdminCodeFocused ? Cyan : FLinearColor(0.24f, 0.35f, 0.48f), 2.0f);
+        const FString Bullets = AdminCodeInput.IsEmpty() ? TEXT("CODE ADMIN") : FString::ChrN(AdminCodeInput.Len(), TEXT('•'));
+        C.Text(X + 47.0f, Y + 204.0f, Bullets, 16, AdminCodeInput.IsEmpty() ? Muted : Ink, true);
+        AddHit(C.Rect(X + 30.0f, Y + 190.0f, W - 60.0f, 52.0f), ERicocheyUiAction::AdminCode);
+        DrawFramedButton(C, X + 30.0f, Y + 255.0f, W - 60.0f, 50.0f, TEXT("DEVERROUILLER"), Green, 17, true);
+        DrawFramedButton(C, X + 30.0f, Y + 314.0f, W - 60.0f, 45.0f, TEXT("FERMER"), FLinearColor(0.48f, 0.58f, 1.0f), 15);
+        AddHit(C.Rect(X + 30.0f, Y + 255.0f, W - 60.0f, 50.0f), ERicocheyUiAction::AdminUnlock);
+        AddHit(C.Rect(X + 30.0f, Y + 314.0f, W - 60.0f, 45.0f), ERicocheyUiAction::Close);
+        return C.Layer;
+    }
+
+    C.Centered(X + 30.0f, Y + 135.0f, W - 60.0f, 30.0f, TEXT("MODE ADMIN ACTIF"), 16, Green, true);
+    C.Text(X + 35.0f, Y + 188.0f, TEXT("STAGE"), 15, Ink, true);
+    DrawFramedButton(C, X + 260.0f, Y + 174.0f, 52.0f, 48.0f, TEXT("−"), Cyan, 24);
+    DrawFramedButton(C, X + 316.0f, Y + 174.0f, 112.0f, 48.0f, FString::FromInt(Owner->GetAdminStage()), Cyan, 19, true);
+    DrawFramedButton(C, X + 432.0f, Y + 174.0f, 52.0f, 48.0f, TEXT("+"), Cyan, 24);
+    AddHit(C.Rect(X + 260.0f, Y + 174.0f, 52.0f, 48.0f), ERicocheyUiAction::AdminStage, -1);
+    AddHit(C.Rect(X + 432.0f, Y + 174.0f, 52.0f, 48.0f), ERicocheyUiAction::AdminStage, 1);
+    DrawFramedButton(C, X + 30.0f, Y + 238.0f, W - 60.0f, 50.0f, TEXT("TESTER CE STAGE"), Green, 17, true);
+    DrawFramedButton(C, X + 30.0f, Y + 298.0f, W - 60.0f, 50.0f,
+        Owner->IsGodMode() ? TEXT("GOD MODE · VIES INFINIES  OUI") : TEXT("GOD MODE · VIES INFINIES  NON"),
+        Owner->IsGodMode() ? Green : Orange, 16, Owner->IsGodMode());
+    DrawFramedButton(C, X + 30.0f, Y + 358.0f, W - 60.0f, 50.0f, TEXT("EDITER LE BROUILLON EPISODE 1"), Cyan, 15);
+    DrawFramedButton(C, X + 30.0f, Y + 418.0f, W - 60.0f, 50.0f, TEXT("RETOUR AU MENU COMPLET"), FLinearColor(0.48f, 0.58f, 1.0f), 15);
+    DrawFramedButton(C, X + 30.0f, Y + 478.0f, W - 60.0f, 46.0f, TEXT("FERMER LE PANNEAU (F8)"), FLinearColor(0.48f, 0.58f, 1.0f), 14);
+    DrawFramedButton(C, X + 30.0f, Y + 534.0f, W - 60.0f, 46.0f, TEXT("QUITTER LE MODE ADMIN"), Magenta, 14);
+    AddHit(C.Rect(X + 30.0f, Y + 238.0f, W - 60.0f, 50.0f), ERicocheyUiAction::AdminTest);
+    AddHit(C.Rect(X + 30.0f, Y + 298.0f, W - 60.0f, 50.0f), ERicocheyUiAction::AdminGod);
+    AddHit(C.Rect(X + 30.0f, Y + 358.0f, W - 60.0f, 50.0f), ERicocheyUiAction::AdminEditor);
+    AddHit(C.Rect(X + 30.0f, Y + 418.0f, W - 60.0f, 50.0f), ERicocheyUiAction::AdminTitle);
+    AddHit(C.Rect(X + 30.0f, Y + 478.0f, W - 60.0f, 46.0f), ERicocheyUiAction::Close);
+    AddHit(C.Rect(X + 30.0f, Y + 534.0f, W - 60.0f, 46.0f), ERicocheyUiAction::AdminDeactivate);
+    return C.Layer;
+}
+#endif
+
+void SRicocheyMenuWidget::AddHit(const FSlateRect& Rect, const ERicocheyUiAction Action, const int32 Parameter) const
+{
+    if (Action != ERicocheyUiAction::None)
+    {
+        HitRegions.Add({Rect, Action, Parameter});
+    }
+}
+
+FReply SRicocheyMenuWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+    ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner != nullptr && Owner->ConsumeInputDuringDemo())
+    {
+        return FReply::Handled();
+    }
+    if (Owner != nullptr && Owner->GetScreen() == ERicocheyScreen::Gameplay)
+    {
+        const FKey Button = MouseEvent.GetEffectingButton();
+        if (Button == EKeys::LeftMouseButton)
+        {
+            // Les commandes PC historiques sont prioritaires sur les gros
+            // boutons tactiles. Les vrais boutons HUD restent cliquables.
+            const FVector2D Local = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+            for (int32 Index = HitRegions.Num() - 1; Index >= 0; --Index)
+            {
+                const FRicocheyHitRegion& Region = HitRegions[Index];
+                if (Region.Rect.ContainsPoint(Local)
+                    && Region.Action != ERicocheyUiAction::GameplayAdvance
+                    && Region.Action != ERicocheyUiAction::GameplayBoost)
+                {
+                    return ExecuteAction(
+                        Region,
+                        Local,
+                        MyGeometry.GetLocalSize(),
+                        INDEX_NONE,
+                        false);
+                }
+            }
+            // SANS CaptureMouse : la capture Slate privait le viewport des
+            // mouvements et GELAIT la raquette pendant le clic maintenu
+            // (David 16/07). Le curseur est confine a la fenetre en jeu, le
+            // relachement arrive donc toujours au HUD plein ecran.
+            bMouseAdvanceHeld = true;
+            PublishTouchActions();
+            return FReply::Handled();
+        }
+        if (Button == EKeys::RightMouseButton)
+        {
+            bMouseBoostHeld = true;
+            PublishTouchActions();
+            return FReply::Handled();
+        }
+    }
+    // Hors gameplay : seuls les clics gauches actionnent l'interface. Les
+    // clics droit/milieu sont ABSORBES pour ne jamais atteindre le viewport
+    // (sa capture souris ne se rend pas et « perdait » le pointeur).
+    if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+    {
+        return FReply::Handled();
+    }
+    return HandlePointer(MyGeometry, MouseEvent.GetScreenSpacePosition());
+}
+
+FReply SRicocheyMenuWidget::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+    // Un double-clic se comporte comme un clic : sans cette route, Slate
+    // envoyait l'evenement au viewport qui capturait la souris sans retour.
+    return OnMouseButtonDown(MyGeometry, MouseEvent);
+}
+
+FReply SRicocheyMenuWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+    static_cast<void>(MyGeometry);
+    const FKey Button = MouseEvent.GetEffectingButton();
+    bool bChanged = false;
+    if (Button == EKeys::LeftMouseButton && bMouseAdvanceHeld)
+    {
+        bMouseAdvanceHeld = false;
+        bChanged = true;
+    }
+    if (Button == EKeys::RightMouseButton && bMouseBoostHeld)
+    {
+        bMouseBoostHeld = false;
+        bChanged = true;
+    }
+    if (!bChanged)
+    {
+        return FReply::Unhandled();
+    }
+    PublishTouchActions();
+    return FReply::Handled();
+}
+
+FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
+{
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        if (Owner->ConsumeInputDuringDemo())
+        {
+            return FReply::Handled();
+        }
+    }
+    return HandlePointer(
+        MyGeometry,
+        InTouchEvent.GetScreenSpacePosition(),
+        InTouchEvent.GetPointerIndex(),
+        true);
+}
+
+FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
+{
+    ReleaseTouchPointer(InTouchEvent.GetPointerIndex());
+    return FReply::Handled();
+}
+
+void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+    CancelTouchActions();
+    SCompoundWidget::OnFocusLost(InFocusEvent);
+}
+
+void SRicocheyMenuWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+    CancelTouchActions();
+    SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+}
+
+void SRicocheyMenuWidget::CancelTouchActions()
+{
+    AdvanceTouchPointers.Reset();
+    BoostTouchPointers.Reset();
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
+}
+
+void SRicocheyMenuWidget::ReleaseTouchPointer(const int32 PointerIndex)
+{
+    AdvanceTouchPointers.Remove(PointerIndex);
+    BoostTouchPointers.Remove(PointerIndex);
+    PublishTouchActions();
+}
+
+void SRicocheyMenuWidget::PublishTouchActions() const
+{
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        Owner->SetTouchAdvancePressed(bMouseAdvanceHeld || !AdvanceTouchPointers.IsEmpty());
+        Owner->SetTouchBoostPressed(bMouseBoostHeld || !BoostTouchPointers.IsEmpty());
+    }
+}
+
+FReply SRicocheyMenuWidget::HandlePointer(
+    const FGeometry& Geometry,
+    const FVector2D& ScreenPosition,
+    const int32 PointerIndex,
+    const bool bTouchPointer)
+{
+    const FVector2D Local = Geometry.AbsoluteToLocal(ScreenPosition);
+    for (int32 Index = HitRegions.Num() - 1; Index >= 0; --Index)
+    {
+        const FRicocheyHitRegion& Region = HitRegions[Index];
+        if (Region.Rect.ContainsPoint(Local))
+        {
+            return ExecuteAction(
+                Region,
+                Local,
+                Geometry.GetLocalSize(),
+                PointerIndex,
+                bTouchPointer);
+        }
+    }
+#if !UE_BUILD_SHIPPING
+    bAdminCodeFocused = false;
+#endif
+    return FReply::Unhandled();
+}
+
+FReply SRicocheyMenuWidget::ExecuteAction(
+    const FRicocheyHitRegion& Region,
+    const FVector2D& LocalPosition,
+    const FVector2D& WidgetSize,
+    const int32 PointerIndex,
+    const bool bTouchPointer)
+{
+    ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return FReply::Unhandled();
+    }
+#if UE_BUILD_SHIPPING
+    // LocalPosition sert aux sliders Options dans toutes les configs,
+    // WidgetSize reste inutilisee ici.
+    static_cast<void>(WidgetSize);
+#endif
+    // Retour sonore des interactions : clic, confirmation ou retour selon
+    // l'action ; les zones continues (visee, canvas, saisie) restent muettes.
+    if (Region.Action != ERicocheyUiAction::None
+        && Region.Action != ERicocheyUiAction::GameplayAdvance
+        && Region.Action != ERicocheyUiAction::GameplayBoost
+        && Region.Action != ERicocheyUiAction::EditorCanvas
+        && Region.Action != ERicocheyUiAction::AdminCode)
+    {
+        if (ARicocheyTunnelPawn* Tunnel = Owner->GetTunnelPawn())
+        {
+            const bool bBack = Region.Action == ERicocheyUiAction::Close
+                || Region.Action == ERicocheyUiAction::OptionsBack
+                || Region.Action == ERicocheyUiAction::GameplayQuit
+                || Region.Action == ERicocheyUiAction::GameOverMenu;
+            const bool bConfirm = Region.Action == ERicocheyUiAction::Play
+                || Region.Action == ERicocheyUiAction::MapPlay
+                || Region.Action == ERicocheyUiAction::Tutorial
+                || Region.Action == ERicocheyUiAction::GameOverRetry;
+            Tunnel->PlayUiStinger(bBack
+                ? ERicocheyStinger::UiBack
+                : bConfirm ? ERicocheyStinger::UiConfirm : ERicocheyStinger::UiClick);
+        }
+    }
+    switch (Region.Action)
+    {
+    case ERicocheyUiAction::None:
+        // Voile bloquant de l'ecran de fin : absorbe le clic sans effet.
+        break;
+    case ERicocheyUiAction::GameOverRetry:
+        Owner->DismissGameOver(true);
+        break;
+    case ERicocheyUiAction::GameOverMenu:
+        Owner->DismissGameOver(false);
+        break;
+    case ERicocheyUiAction::ModeStep:
+        Owner->StepMode(Region.Parameter);
+        break;
+    case ERicocheyUiAction::Mode:
+        Owner->SelectMode(static_cast<ERicocheyRunMode>(Region.Parameter));
+        break;
+    case ERicocheyUiAction::Daily: Owner->SelectDaily(); break;
+    case ERicocheyUiAction::Tutorial: Owner->StartTutorial(); break;
+    case ERicocheyUiAction::Play: Owner->StartSelectedMode(); break;
+    case ERicocheyUiAction::Map: Owner->ShowMap(); break;
+#if !UE_BUILD_SHIPPING
+    case ERicocheyUiAction::Editor: Owner->ShowEditor(); break;
+#endif
+    case ERicocheyUiAction::Options:
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = false;
+        Owner->ShowOptions();
+        break;
+    case ERicocheyUiAction::OptionsStyle:
+        bOptionsStyleOpen = true;
+        bOptionsDataOpen = false;
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsData:
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = true;
+        bLocalTelemetryCopied = false;
+        bLocalTelemetryClearArmed = false;
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsBack:
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = false;
+        bLocalTelemetryCopied = false;
+        bLocalTelemetryClearArmed = false;
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsDataToggle:
+        bLocalTelemetryEnabled = !bLocalTelemetryEnabled;
+        bLocalTelemetryCopied = false;
+        bLocalTelemetryClearArmed = false;
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsDataCopy:
+        FPlatformApplicationMisc::ClipboardCopy(
+            bLocalTelemetryEnabled
+                ? TEXT("{\"version\":1,\"enabled\":true,\"summaries\":[],\"count\":0}")
+                : TEXT("{\"version\":1,\"enabled\":false,\"summaries\":[],\"count\":0}"));
+        bLocalTelemetryCopied = true;
+        bLocalTelemetryClearArmed = false;
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsDataClear:
+        if (bLocalTelemetryClearArmed)
+        {
+            bLocalTelemetryClearArmed = false;
+            bLocalTelemetryCopied = false;
+        }
+        else
+        {
+            bLocalTelemetryClearArmed = true;
+            bLocalTelemetryCopied = false;
+        }
+        Refresh();
+        break;
+    case ERicocheyUiAction::OptionsCosmetic:
+    {
+        const int32 StyleIndex = Region.Parameter % 10;
+        Owner->SelectCosmeticStyle(Region.Parameter < 10, StyleIndex);
+        break;
+    }
+    case ERicocheyUiAction::Option:
+        Owner->ApplyOption(static_cast<ERicocheyOptionSetting>(Region.Parameter));
+        break;
+    case ERicocheyUiAction::OptionSliderSet:
+    {
+        // Clic sur la barre : la position horizontale normalisee devient la
+        // valeur (meme principe que le canvas editeur).
+        const float T = static_cast<float>((LocalPosition.X - Region.Rect.Left)
+            / FMath::Max(1.0, Region.Rect.Right - Region.Rect.Left));
+        Owner->SetOptionSliderNormalized(static_cast<ERicocheyOptionSlider>(Region.Parameter), T);
+        break;
+    }
+    case ERicocheyUiAction::OptionSliderStep:
+        // Parameter = index slider * 2 + (0 moins / 1 plus), voir AddHit.
+        Owner->StepOptionSlider(static_cast<ERicocheyOptionSlider>(Region.Parameter / 2),
+            Region.Parameter % 2 == 0 ? -1 : 1);
+        break;
+    case ERicocheyUiAction::Layout: Owner->ToggleDesktopLayout(); break;
+    case ERicocheyUiAction::Close:
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = false;
+        Owner->CloseOverlay();
+        break;
+#if !UE_BUILD_SHIPPING
+    case ERicocheyUiAction::Admin: Owner->ShowAdmin(); break;
+#endif
+    case ERicocheyUiAction::MapPlay:
+        // La carte est celle de l'Episode 1 : le bouton JOUER y repart
+        // toujours, au premier stage non termine (reprise auto).
+        Owner->ReturnToMainMenu();
+        Owner->SelectMode(ERicocheyRunMode::Episode1);
+        Owner->StartSelectedMode();
+        break;
+#if !UE_BUILD_SHIPPING
+    case ERicocheyUiAction::EditorTool:
+        bEditorInspectorOpen = false;
+        Owner->ChooseEditorTool(static_cast<ERicocheyEditorTool>(Region.Parameter));
+        break;
+    case ERicocheyUiAction::EditorCanvas:
+    {
+        const float NX = static_cast<float>((LocalPosition.X - Region.Rect.Left) / FMath::Max(1.0, Region.Rect.Right - Region.Rect.Left));
+        const float NY = static_cast<float>((LocalPosition.Y - Region.Rect.Top) / FMath::Max(1.0, Region.Rect.Bottom - Region.Rect.Top));
+        Owner->EditorCanvasClick(FVector2D(NX, NY));
+        break;
+    }
+    case ERicocheyUiAction::EditorUndo: Owner->EditorUndo(); break;
+    case ERicocheyUiAction::EditorRedo: Owner->EditorRedo(); break;
+    case ERicocheyUiAction::EditorSave: Owner->EditorSave(); break;
+    case ERicocheyUiAction::EditorTest: Owner->TestEditorStage(); break;
+    case ERicocheyUiAction::EditorStage: Owner->EditorStepStage(Region.Parameter); break;
+    case ERicocheyUiAction::EditorDepth: Owner->EditorStepDepth(static_cast<float>(Region.Parameter)); break;
+    case ERicocheyUiAction::EditorInspector:
+        bEditorInspectorOpen = !bEditorInspectorOpen;
+        Refresh();
+        break;
+    case ERicocheyUiAction::EditorAdjust:
+        Owner->EditorAdjustSelection(static_cast<ERicocheyEditorAdjustment>(Region.Parameter));
+        if (static_cast<ERicocheyEditorAdjustment>(Region.Parameter) == ERicocheyEditorAdjustment::Delete)
+        {
+            bEditorInspectorOpen = false;
+        }
+        break;
+    case ERicocheyUiAction::AdminCode:
+        bAdminCodeFocused = true;
+        return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+    case ERicocheyUiAction::AdminUnlock:
+        bAdminCodeRejected = !Owner->SubmitAdminCode(AdminCodeInput);
+        if (!bAdminCodeRejected)
+        {
+            AdminCodeInput.Reset();
+            bAdminCodeFocused = false;
+        }
+        Refresh();
+        break;
+    case ERicocheyUiAction::AdminStage: Owner->StepAdminStage(Region.Parameter); break;
+    case ERicocheyUiAction::AdminTest: Owner->TestAdminStage(); break;
+    case ERicocheyUiAction::AdminGod: Owner->ToggleGodMode(); break;
+    case ERicocheyUiAction::AdminEditor: Owner->ShowEditor(); break;
+    case ERicocheyUiAction::AdminTitle: Owner->ReturnToMainMenu(); break;
+    case ERicocheyUiAction::AdminDeactivate: Owner->DeactivateAdmin(); break;
+    case ERicocheyUiAction::GameplayEditor: Owner->ShowEditor(); break;
+#endif
+    case ERicocheyUiAction::GameplayAdvance:
+        if (bTouchPointer)
+        {
+            AdvanceTouchPointers.Add(PointerIndex);
+        }
+        else
+        {
+            bMouseAdvanceHeld = true;
+        }
+        PublishTouchActions();
+        break;
+    case ERicocheyUiAction::GameplayBoost:
+        if (bTouchPointer)
+        {
+            BoostTouchPointers.Add(PointerIndex);
+        }
+        else
+        {
+            bMouseBoostHeld = true;
+        }
+        PublishTouchActions();
+        break;
+    case ERicocheyUiAction::GameplayPause: Owner->ToggleGameplayPause(); break;
+    case ERicocheyUiAction::GameplayQuit: Owner->ReturnToMainMenu(); break;
+    default: return FReply::Unhandled();
+    }
+    return FReply::Handled();
+}
+
+FReply SRicocheyMenuWidget::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)
+{
+#if UE_BUILD_SHIPPING
+    static_cast<void>(MyGeometry);
+    static_cast<void>(InCharacterEvent);
+    return FReply::Unhandled();
+#else
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr || Owner->GetScreen() != ERicocheyScreen::Admin || !bAdminCodeFocused || Owner->IsAdminActive())
+    {
+        return FReply::Unhandled();
+    }
+    const TCHAR Character = InCharacterEvent.GetCharacter();
+    if (Character >= 32 && Character < 127 && AdminCodeInput.Len() < 64)
+    {
+        AdminCodeInput.AppendChar(Character);
+        bAdminCodeRejected = false;
+        Refresh();
+        return FReply::Handled();
+    }
+    return FReply::Unhandled();
+#endif
+}
+
+FReply SRicocheyMenuWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+    ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return FReply::Unhandled();
+    }
+    if (Owner->ConsumeInputDuringDemo())
+    {
+        return FReply::Handled();
+    }
+#if !UE_BUILD_SHIPPING
+    if (Owner->GetScreen() == ERicocheyScreen::Admin && bAdminCodeFocused && !Owner->IsAdminActive())
+    {
+        if (InKeyEvent.GetKey() == EKeys::BackSpace)
+        {
+            if (!AdminCodeInput.IsEmpty())
+            {
+                AdminCodeInput.LeftChopInline(1);
+            }
+            bAdminCodeRejected = false;
+            Refresh();
+            return FReply::Handled();
+        }
+        if (InKeyEvent.GetKey() == EKeys::Enter)
+        {
+            bAdminCodeRejected = !Owner->SubmitAdminCode(AdminCodeInput);
+            if (!bAdminCodeRejected)
+            {
+                AdminCodeInput.Reset();
+                bAdminCodeFocused = false;
+            }
+            Refresh();
+            return FReply::Handled();
+        }
+    }
+    if (Owner->GetScreen() == ERicocheyScreen::Editor)
+    {
+        const FKey Key = InKeyEvent.GetKey();
+        if (InKeyEvent.IsControlDown() && Key == EKeys::Z)
+        {
+            Owner->EditorUndo();
+            return FReply::Handled();
+        }
+        if (InKeyEvent.IsControlDown() && Key == EKeys::Y)
+        {
+            Owner->EditorRedo();
+            return FReply::Handled();
+        }
+        if (InKeyEvent.IsControlDown() && Key == EKeys::S)
+        {
+            Owner->EditorSave();
+            return FReply::Handled();
+        }
+        if (InKeyEvent.IsControlDown() && Key == EKeys::D)
+        {
+            Owner->EditorAdjustSelection(ERicocheyEditorAdjustment::Duplicate);
+            return FReply::Handled();
+        }
+        if (Key == EKeys::Delete || Key == EKeys::BackSpace)
+        {
+            Owner->EditorAdjustSelection(ERicocheyEditorAdjustment::Delete);
+            bEditorInspectorOpen = false;
+            return FReply::Handled();
+        }
+        const FKey ToolKeys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four,
+            EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(ToolKeys); ++Index)
+        {
+            if (Key == ToolKeys[Index])
+            {
+                bEditorInspectorOpen = false;
+                Owner->ChooseEditorTool(static_cast<ERicocheyEditorTool>(Index));
+                return FReply::Handled();
+            }
+        }
+        if (Key == EKeys::Left)
+        {
+            Owner->EditorStepDepth(-300.0f);
+            return FReply::Handled();
+        }
+        if (Key == EKeys::Right)
+        {
+            Owner->EditorStepDepth(300.0f);
+            return FReply::Handled();
+        }
+        if (Key == EKeys::PageUp || Key == EKeys::PageDown)
+        {
+            Owner->EditorStepStage(Key == EKeys::PageUp ? 1 : -1);
+            return FReply::Handled();
+        }
+        if (Key == EKeys::Enter)
+        {
+            Owner->TestEditorStage();
+            return FReply::Handled();
+        }
+    }
+#endif
+    if (InKeyEvent.GetKey() == EKeys::Escape)
+    {
+        Owner->ReturnToMainMenu();
+        return FReply::Handled();
+    }
+    return FReply::Unhandled();
+}

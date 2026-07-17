@@ -2500,6 +2500,26 @@ void ARicocheyTunnelPawn::SetPaddleInput(const float X, const float Y, const boo
     CurrentInput.bPaddleAbsolute = bAbsolute;
 }
 
+bool ARicocheyTunnelPawn::GetPaddleGrabZone(APlayerController* PC, FVector2D& OutCenterPx, float& OutRadiusPx) const
+{
+    if (PC == nullptr || CachedPaddleWorldHalf <= 0.0f)
+    {
+        return false;
+    }
+    FVector2D CenterPx;
+    FVector2D EdgePx;
+    // Bord horizontal de la raquette (monde) = centre + demi-taille sur l'axe Y.
+    const FVector EdgeWorld = CachedPaddleWorldCenter + FVector(0.0f, CachedPaddleWorldHalf, 0.0f);
+    if (!PC->ProjectWorldLocationToScreen(CachedPaddleWorldCenter, CenterPx)
+        || !PC->ProjectWorldLocationToScreen(EdgeWorld, EdgePx))
+    {
+        return false;
+    }
+    OutCenterPx = CenterPx;
+    OutRadiusPx = FVector2D::Distance(CenterPx, EdgePx);
+    return OutRadiusPx > 1.0f;
+}
+
 void ARicocheyTunnelPawn::SetAdvancePressed(const bool bPressed)
 {
     CurrentInput.bAdvance = bPressed;
@@ -6094,6 +6114,10 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
         ViewOrigin + PaddleDepth,
         Paddle.X * FMath::Max(40.0f, HalfWidth - PaddleHalf),
         Paddle.Y * FMath::Max(40.0f, HalfHeight - PaddleHalf));
+    // Cache monde pour la zone-cible tactile (les pièces sont sous le root de
+    // l'acteur, donc monde = transform acteur x position relative).
+    CachedPaddleWorldCenter = GetActorTransform().TransformPosition(PaddleCenter);
+    CachedPaddleWorldHalf = PaddleHalf;
     const FVector PaddleOffsets[] = {
         FVector(0.0f, 0.0f, PaddleHalf - PaddleStroke * 0.5f),
         FVector(0.0f, 0.0f, -PaddleHalf + PaddleStroke * 0.5f),

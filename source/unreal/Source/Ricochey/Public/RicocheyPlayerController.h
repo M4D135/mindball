@@ -215,6 +215,7 @@ private:
     // glisse deplace la raquette = ancre + (doigt - depart) x gain. JAMAIS de
     // teleport/recentrage sous le tap.
     bool bTouchDragActive = false;
+    bool bTouchEvaluated = false; // séquence de contact déjà jugée (sur/hors raquette) ?
     FVector2D TouchDragStartScreen = FVector2D::ZeroVector;
     FVector2D TouchDragStartPaddle = FVector2D::ZeroVector;
     bool bFullGameUnlocked = true;

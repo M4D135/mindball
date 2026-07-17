@@ -199,6 +199,10 @@ public:
     void EditorAdjustSelection(ERicocheyEditorAdjustment Adjustment);
 
     const FRicocheySimulationState& GetSimulationState() const { return Simulation.GetState(); }
+    // Zone-cible ECRAN de la raquette (px) : centre + rayon projetés depuis sa
+    // position monde. Sert à n'engager la visée tactile QUE si le doigt part
+    // SUR la raquette. Vrai si la projection est valide.
+    bool GetPaddleGrabZone(class APlayerController* PC, FVector2D& OutCenterPx, float& OutRadiusPx) const;
     const FRicocheyLevelPack& GetLevelPack() const { return LevelPack; }
     int32 GetCurrentStageIndex() const { return CurrentStageIndex; }
     int32 GetEditorStageIndex() const { return EditorStageIndex; }
@@ -581,6 +585,10 @@ private:
     float EditorDepth = 900.0f;
     float LastWorldHalfWidth = 0.0f;
     float LastWorldHalfHeight = 0.0f;
+    // Position monde + demi-taille de la raquette au dernier rendu (pour la
+    // zone-cible tactile). Mises à jour dans ApplyVisualState.
+    FVector CachedPaddleWorldCenter = FVector::ZeroVector;
+    float CachedPaddleWorldHalf = 0.0f;
     float LastGateVisualUpdateTime = -1000.0f;
     int32 CurrentStageIndex = 0;
     int32 EditorStageIndex = 0;

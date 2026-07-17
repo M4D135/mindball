@@ -1504,8 +1504,9 @@ void ARicocheyPlayerController::ApplyGameplayInput()
     }
     if (TouchCount == 0)
     {
-        // Plus aucun doigt : le prochain contact re-ancrera le glisse.
+        // Plus aucun doigt : la prochaine séquence sera réévaluée.
         bTouchDragActive = false;
+        bTouchEvaluated = false;
     }
     FVector2D PaddleInput(KeyboardPaddleX, KeyboardPaddleY);
     bool bAbsolutePaddle = false;
@@ -1514,22 +1515,34 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         int32 ViewWidth = 1;
         int32 ViewHeight = 1;
         GetViewportSize(ViewWidth, ViewHeight);
-        if (!bTouchDragActive)
+        if (!bTouchEvaluated)
         {
-            // Appui : on ANCRE le point de contact ET la raquette là où elle
-            // est. AUCUN déplacement sur l'appui — jamais de recentrage/téléport.
-            TouchDragStartScreen = PrimaryTouch;
-            TouchDragStartPaddle = Tunnel->GetSimulationState().Paddle;
-            bTouchDragActive = true;
-            PaddleInput = TouchDragStartPaddle;
+            // Jugé UNE fois par séquence de contact : on n'engage la raquette
+            // QUE si le doigt PART sur elle (zone-cible projetée à l'écran, +
+            // marge). Un contact hors raquette (HUD, décor) ne la bouge pas.
+            bTouchEvaluated = true;
+            FVector2D GrabCenter(0.0f, 0.0f);
+            float GrabRadius = 0.0f;
+            const bool bZoneOk = Tunnel->GetPaddleGrabZone(this, GrabCenter, GrabRadius);
+            // Si la projection écran est indisponible, on AUTORISE (jamais de
+            // raquette morte) ; sinon on exige le contact dans la zone + marge.
+            const bool bOnPaddle = !bZoneOk
+                || FVector2D::Distance(PrimaryTouch, GrabCenter) <= GrabRadius * 1.35f;
+            if (bOnPaddle)
+            {
+                // Ancre : point de contact + raquette là où elle est. Aucun
+                // déplacement sur l'appui (jamais de recentrage/téléport).
+                TouchDragStartScreen = PrimaryTouch;
+                TouchDragStartPaddle = Tunnel->GetSimulationState().Paddle;
+                bTouchDragActive = true;
+            }
         }
-        else
+        if (bTouchDragActive)
         {
             // Glissé RELATIF fidèle à l'oracle Godot (main.gd:178) : raquette =
-            // ancre + (doigt - départ) / viewport x 3. X : glisser à droite =
-            // raquette à droite ; Y : glisser vers le bas = raquette vers le bas
-            // (repère raquette où +Y = haut, d'où le signe -). La sensibilité
-            // (menu Options) module le gain, défaut 3.
+            // ancre + (doigt - départ) / viewport x 3. X : droite = droite ;
+            // Y : bas = bas (repère raquette +Y = haut, d'où le signe -). La
+            // sensibilité (Options) module le gain, défaut 3.
             const float Gain = 3.0f * FRicocheyUserSettings::Sensitivity;
             PaddleInput.X = FMath::Clamp(
                 TouchDragStartPaddle.X + (PrimaryTouch.X - TouchDragStartScreen.X) / FMath::Max(1, ViewWidth) * Gain,
@@ -1537,8 +1550,10 @@ void ARicocheyPlayerController::ApplyGameplayInput()
             PaddleInput.Y = FMath::Clamp(
                 TouchDragStartPaddle.Y - (PrimaryTouch.Y - TouchDragStartScreen.Y) / FMath::Max(1, ViewHeight) * Gain,
                 -1.0f, 1.0f);
+            bAbsolutePaddle = true;
         }
-        bAbsolutePaddle = true;
+        // Contact hors raquette : bAbsolutePaddle reste faux et PaddleInput=0
+        // (clavier), donc la raquette NE BOUGE PAS ; l'avance 2/3 doigts marche.
     }
     else if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
     {

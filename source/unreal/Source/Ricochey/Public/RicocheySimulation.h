@@ -10,6 +10,9 @@ struct RICOCHEY_API FRicocheyInputFrame
     bool bPaddleAbsolute = false;
     bool bAdvance = false;
     bool bBoost = false;
+    // Impulsion distincte de l'avance : un tap court relance une balle collee
+    // sans faire avancer le joueur pendant une image.
+    bool bLaunch = false;
     bool bGodMode = false;
 };
 
@@ -30,6 +33,15 @@ enum class ERicocheySimEvent : uint8
     PowerUp,
     ShieldSave,
     Win,
+};
+
+// Qualité de contact purement présentative, transportée dans SimEvent.Aux.
+// Elle ne modifie ni trajectoire, ni score, ni fingerprint.
+enum class ERicocheyPaddleCatchQuality : int32
+{
+    Standard = 0,
+    CleanCenter = 1,
+    ClutchEdge = 2,
 };
 
 // Types de bonus portes de l'oracle Godot (vague 3 : multi-balle et twin).

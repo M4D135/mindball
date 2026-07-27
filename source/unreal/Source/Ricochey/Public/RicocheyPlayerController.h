@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "RicocheyMobileControls.h"
 #include "RicocheyModeCatalog.h"
 #include "RicocheyProgress.h"
 #include "RicocheyTunnelPawn.h"
@@ -63,6 +64,13 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void PlayerTick(float DeltaSeconds) override;
     virtual void SetupInputComponent() override;
+    virtual void FlushPressedKeys() override;
+    virtual bool InputTouch(
+        FTouchId TouchId,
+        ETouchType::Type Type,
+        const FVector2D& TouchLocation,
+        float Force,
+        uint64 Timestamp) override;
 
     ERicocheyRunMode GetSelectedMode() const { return SelectedMode; }
     ERicocheyScreen GetScreen() const { return Screen; }
@@ -147,11 +155,19 @@ public:
     void ToggleDesktopLayout();
     void SetTouchAdvancePressed(bool bPressed);
     void SetTouchBoostPressed(bool bPressed);
+    void NotifyTouchStarted(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition, bool bStartedOnUi);
+    void NotifyTouchFirstMove(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
+    void NotifyTouchMoved(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
+    void NotifyTouchEnded(int32 PointerIndex);
+    void NotifyTouchCaptureLost(int32 PointerIndex);
+    void ClearUiTouchPointers();
 
 private:
     void RefreshMenu();
     void ApplyScreenInputMode();
     bool IsLiveGameplayInput() const;
+    void ApplyTouchDriveImmediately();
+    void FlushTouchInputImmediately();
     void HandleMenuLeft();
     void HandleMenuRight();
     void HandleMenuConfirm();
@@ -161,9 +177,12 @@ private:
     void HandleAdvanceReleased();
     void HandleBoostPressed();
     void HandleBoostReleased();
+    FVector2D NormalizeViewportTouch(const FVector2D& Location) const;
     void ToggleAdminPanel();
     bool CanUseEditorTools() const;
     void ApplyGameplayInput();
+    void ResetTouchGameplayState(bool bStopTunnel = true);
+    void PlayHapticPulse(float Amplitude, float Seconds);
     void LoadOptions();
     void SaveOptions() const;
     void ApplyOptionsToRuntime();
@@ -210,14 +229,23 @@ private:
     bool bBoostHeld = false;
     bool bTouchAdvanceHeld = false;
     bool bTouchBoostHeld = false;
-    // Visee tactile RELATIVE (oracle Godot main.gd:178) : a l'appui on ANCRE
-    // la position ecran du doigt ET la position courante de la raquette ; le
-    // glisse deplace la raquette = ancre + (doigt - depart) x gain. JAMAIS de
-    // teleport/recentrage sous le tap.
-    bool bTouchDragActive = false;
-    bool bTouchEvaluated = false; // séquence de contact déjà jugée (sur/hors raquette) ?
-    FVector2D TouchDragStartScreen = FVector2D::ZeroVector;
-    FVector2D TouchDragStartPaddle = FVector2D::ZeroVector;
+    bool bLastAppliedTouchBoost = false;
+    void AddOrUpdateTouchSample(
+        const int32 PointerIndex,
+        const FVector2D& WidgetNormalizedPosition,
+        const bool bStartedThisFrame,
+        const bool bFirstMoveThisFrame,
+        const bool bMovedThisFrame);
+    FVector2D ConvertWidgetNormalizedToViewport(const FVector2D& WidgetNormalized) const;
+    // Automate tactile pur/teste : identite primaire stable, drag relatif,
+    // tap court et politique NORMAL / 1 DOIGT.
+    FRicocheyMobileTouchTracker MobileTouchTracker;
+    TMap<int32, FRicocheyMobileTouchSample> ActiveTouchSamples;
+    bool bTouchModeSeen = false; // un vrai tactile a ete vu -> souris synthetique ignoree
+    bool bApplyingImmediateTouchInput = false;
+    bool bDeferredTouchLaunchPulse = false;
+    double LastHapticSeconds = -1.0;
+    float LastHapticAmplitude = 0.0f;
     bool bFullGameUnlocked = true;
     bool bAdminActive = false;
     bool bGodMode = false;

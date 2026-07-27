@@ -227,14 +227,13 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     PostProcess->Settings.bOverride_AutoExposureMethod = true;
     PostProcess->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
     PostProcess->Settings.bOverride_AutoExposureBias = true;
-    // Jeu « moins sombre » (David 17/07) : +0,9 EV ≈ 1,9× plus lumineux, tout
-    // en gardant l'ambiance synthwave (néons/contrastes). Lever unique, facile
-    // à réajuster si trop/pas assez clair.
-    PostProcess->Settings.AutoExposureBias = 0.9f;
+    // Base claire mais non delavee. Le theme du stage ajuste ensuite
+    // l'exposition chaque image (ouverture lumineuse, stages dark plus denses).
+    PostProcess->Settings.AutoExposureBias = 0.55f;
     PostProcess->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
     PostProcess->Settings.AutoExposureApplyPhysicalCameraExposure = false;
     PostProcess->Settings.bOverride_VignetteIntensity = true;
-    PostProcess->Settings.VignetteIntensity = 0.18f;
+    PostProcess->Settings.VignetteIntensity = 0.10f;
     PostProcess->Settings.bOverride_SceneFringeIntensity = true;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     PostProcess->Settings.bOverride_LensFlareIntensity = true;
@@ -1165,27 +1164,37 @@ void ARicocheyTunnelPawn::ReactToSimEvent(const FRicocheySimEventRecord& Event)
             FName(TEXT("carbon_fiber")),
             BounceStrength);
         CatchPulseT = 1.0f;
-        bLastCatchClutch = Event.bClutch;
+        const ERicocheyPaddleCatchQuality CatchQuality =
+            static_cast<ERicocheyPaddleCatchQuality>(Event.Aux);
+        bLastCatchClutch = Event.bClutch
+            || CatchQuality == ERicocheyPaddleCatchQuality::ClutchEdge;
+        bLastCatchClean = !bLastCatchClutch
+            && CatchQuality == ERicocheyPaddleCatchQuality::CleanCenter;
         const FVector2D Ball = BallTransverseWorld(Event.Ball);
         const FVector Anchor(Simulation.GetState().Travel + Event.Depth, Ball.X, Ball.Y);
-        if (Event.bClutch)
+        if (bLastCatchClutch)
         {
             // Attrape PERFECT au bord du cadre : le moment signature du jeu.
             PlaySurfaceImpact(
                 ERicocheyImpactSound::Perfect,
                 ActiveStageSurfaceToken,
                 1.0f);
-            Punch(0.05f);
-            RequestShake(0.30f);
             RequestVibration(0.50f, 0.14f);
             SpawnSparks(Anchor, FLinearColor(0.95f, 0.98f, 1.0f), 16, 1.0f,
                 static_cast<uint32>(Simulation.GetState().Tick) * 5u);
         }
+        else if (bLastCatchClean)
+        {
+            // Contact central propre : réponse fraîche et précise, moins
+            // spectaculaire que le PERFECT afin de conserver sa rareté.
+            RequestVibration(0.38f, 0.07f);
+            SpawnSparks(Anchor, FLinearColor(0.35f, 1.0f, 0.74f), 11, 0.76f,
+                static_cast<uint32>(Simulation.GetState().Tick) * 5u);
+        }
         else
         {
-            Punch(0.02f);
-            RequestVibration(0.22f, 0.08f);
-            SpawnSparks(Anchor, Neon, 8, 0.6f,
+            RequestVibration(0.18f, 0.05f);
+            SpawnSparks(Anchor, Neon, 7, 0.58f,
                 static_cast<uint32>(Simulation.GetState().Tick) * 5u);
         }
         if (Event.Combo > 0 && Event.Combo % 5 == 0)
@@ -2300,6 +2309,7 @@ void ARicocheyTunnelPawn::Tick(const float DeltaSeconds)
 #endif
         }
         FixedAccumulator = FMath::Min(FixedAccumulator + static_cast<double>(DeltaSeconds), 0.25);
+        CurrentInput.bLaunch = bLaunchQueued;
         while (FixedAccumulator >= FRicocheySimulation::FixedDeltaSeconds)
         {
             // Hit-stop tick-exact : on consomme l'accumulateur sans avancer la
@@ -2313,6 +2323,11 @@ void ARicocheyTunnelPawn::Tick(const float DeltaSeconds)
             }
             const FRicocheySimulationState Previous = Simulation.GetState();
             Simulation.StepFixed(CurrentInput);
+            if (CurrentInput.bLaunch)
+            {
+                bLaunchQueued = false;
+                CurrentInput.bLaunch = false;
+            }
             const FRicocheySimulationState Current = Simulation.GetState();
             ProcessStageProgress(Previous, Current);
             FixedAccumulator -= FRicocheySimulation::FixedDeltaSeconds;
@@ -2401,6 +2416,7 @@ void ARicocheyTunnelPawn::SetRunActive(
     bEditorActive = false;
     FixedAccumulator = 0.0;
     CurrentInput = FRicocheyInputFrame{};
+    bLaunchQueued = false;
     CurrentMode = Mode;
     // Etat feel remis a neuf : aucun flash, gel ou tremblement ne survit a un
     // changement de run, et les captures QA demarrent toujours proprement.
@@ -2411,6 +2427,8 @@ void ARicocheyTunnelPawn::SetRunActive(
     DangerFlashT = 0.0f;
     StageClearT = 0.0f;
     CatchPulseT = 0.0f;
+    bLastCatchClutch = false;
+    bLastCatchClean = false;
     ImpactLightT = 0.0f;
     MusicDuck = 0.0f;
     SmoothedBoostAlpha = 0.0f;
@@ -2502,22 +2520,71 @@ void ARicocheyTunnelPawn::SetPaddleInput(const float X, const float Y, const boo
 
 bool ARicocheyTunnelPawn::GetPaddleGrabZone(APlayerController* PC, FVector2D& OutCenterPx, float& OutRadiusPx) const
 {
-    if (PC == nullptr || CachedPaddleWorldHalf <= 0.0f)
+    if (PC == nullptr)
     {
         return false;
     }
-    FVector2D CenterPx;
-    FVector2D EdgePx;
-    // Bord horizontal de la raquette (monde) = centre + demi-taille sur l'axe Y.
-    const FVector EdgeWorld = CachedPaddleWorldCenter + FVector(0.0f, CachedPaddleWorldHalf, 0.0f);
-    if (!PC->ProjectWorldLocationToScreen(CachedPaddleWorldCenter, CenterPx)
-        || !PC->ProjectWorldLocationToScreen(EdgeWorld, EdgePx))
+
+    int32 ViewWidth = 0;
+    int32 ViewHeight = 0;
+    PC->GetViewportSize(ViewWidth, ViewHeight);
+    if (ViewWidth <= 1 || ViewHeight <= 1)
     {
         return false;
     }
-    OutCenterPx = CenterPx;
-    OutRadiusPx = FVector2D::Distance(CenterPx, EdgePx);
-    return OutRadiusPx > 1.0f;
+
+    if (CachedPaddleWorldHalf > 0.0f)
+    {
+        FVector2D CenterPx;
+        FVector2D EdgeYPx;
+        FVector2D EdgeZPx;
+        const FVector EdgeYWorld =
+            CachedPaddleWorldCenter + FVector(0.0f, CachedPaddleWorldHalf, 0.0f);
+        const FVector EdgeZWorld =
+            CachedPaddleWorldCenter + FVector(0.0f, 0.0f, CachedPaddleWorldHalf);
+        if (PC->ProjectWorldLocationToScreen(CachedPaddleWorldCenter, CenterPx)
+            && PC->ProjectWorldLocationToScreen(EdgeYWorld, EdgeYPx)
+            && PC->ProjectWorldLocationToScreen(EdgeZWorld, EdgeZPx))
+        {
+            const float ProjectedRadius = FMath::Max(
+                FVector2D::Distance(CenterPx, EdgeYPx),
+                FVector2D::Distance(CenterPx, EdgeZPx));
+            if (FMath::IsFinite(CenterPx.X)
+                && FMath::IsFinite(CenterPx.Y)
+                && FMath::IsFinite(ProjectedRadius)
+                && ProjectedRadius > 1.0f)
+            {
+                OutCenterPx = CenterPx;
+                OutRadiusPx = ProjectedRadius;
+                return true;
+            }
+        }
+    }
+
+    // La projection peut etre indisponible pendant la toute premiere frame
+    // Metal. Reconstituer alors exactement le plan de jeu normalise evite le
+    // vieux fallback "toucher n'importe ou" qui recentrait la raquette.
+    const FVector2D Paddle = Simulation.GetState().Paddle;
+    if (LastWorldHalfWidth > 1.0f
+        && LastWorldHalfHeight > 1.0f
+        && CachedPaddleWorldHalf > 1.0f)
+    {
+        const float SpanX = FMath::Max(40.0f, LastWorldHalfWidth - CachedPaddleWorldHalf);
+        const float SpanY = FMath::Max(40.0f, LastWorldHalfHeight - CachedPaddleWorldHalf);
+        OutCenterPx = FVector2D(
+            ViewWidth * (0.5f + 0.5f * Paddle.X * SpanX / LastWorldHalfWidth),
+            ViewHeight * (0.5f - 0.5f * Paddle.Y * SpanY / LastWorldHalfHeight));
+        OutRadiusPx = FMath::Max(
+            CachedPaddleWorldHalf / LastWorldHalfWidth * ViewWidth * 0.5f,
+            CachedPaddleWorldHalf / LastWorldHalfHeight * ViewHeight * 0.5f);
+        return FMath::IsFinite(OutRadiusPx) && OutRadiusPx > 1.0f;
+    }
+
+    // Avant le premier rendu, la raquette neuve est au centre. La zone reste
+    // locale et volontairement petite ; jamais de prise plein ecran.
+    OutCenterPx = FVector2D(ViewWidth * 0.5f, ViewHeight * 0.5f);
+    OutRadiusPx = FMath::Min(ViewWidth, ViewHeight) * 0.12f;
+    return true;
 }
 
 void ARicocheyTunnelPawn::SetAdvancePressed(const bool bPressed)
@@ -2531,6 +2598,14 @@ void ARicocheyTunnelPawn::SetBoostPressed(const bool bPressed)
     if (bPressed)
     {
         CurrentInput.bAdvance = true;
+    }
+}
+
+void ARicocheyTunnelPawn::QueueLaunchTap()
+{
+    if (bRunActive)
+    {
+        bLaunchQueued = true;
     }
 }
 
@@ -2799,6 +2874,7 @@ void ARicocheyTunnelPawn::SetEditorActive(const bool bActive)
     bEditorActive = bActive;
     bRunActive = false;
     CurrentInput = FRicocheyInputFrame{};
+    bLaunchQueued = false;
     if (bActive)
     {
         const int32 TargetStageIndex = FMath::Clamp(CurrentStageIndex, 0, FMath::Max(0, LevelPack.Num() - 1));
@@ -4490,7 +4566,14 @@ void ARicocheyTunnelPawn::BuildCorridorSection(const int32 SectionSlot)
     // Godot attribue une teinte franche a tout le stage. Les textures PBR
     // restent visibles, mais elles ne doivent jamais reprendre le dessus au
     // point de transformer le stage bleu 1 en couloir d'acier gris.
-    const FLinearColor StageThemeTint = SaturatedThemeColor(Stage.Theme, 0.68f, 0.90f);
+    // Le tag `bright` est reserve aux stages d'accueil : texture claire,
+    // couleur lisible et reflets PBR visibles avant meme le premier depart.
+    // Les autres stages conservent exactement leur contraste historique.
+    const bool bBrightStage = Stage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase);
+    const FLinearColor StageThemeTint = SaturatedThemeColor(
+        Stage.Theme,
+        bBrightStage ? 0.78f : 0.68f,
+        bBrightStage ? 0.62f : 0.90f);
     const float ThemeBlend = FMath::Max(0.92f, StageSurface.ThemeInfluence);
     Section.SurfaceTint = FLinearColor(
         FMath::Lerp(1.0f, StageThemeTint.R, ThemeBlend),
@@ -5760,7 +5843,24 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
     const float DangerPulse = FMath::Clamp(DangerFlashT, 0.0f, 1.0f) * (bComfortFx ? 0.4f : 1.0f);
     PostProcess->Settings.VignetteIntensity = 0.18f + 0.30f * DangerPulse;
     PostProcess->Settings.SceneFringeIntensity = bComfortFx ? 0.0f : 2.4f * DangerPulse;
-    PostProcess->Settings.AutoExposureBias = 0.55f * StageClearT * StageClearT;
+    // L'ancienne valeur etait ecrasee ici a zero des la premiere image. On
+    // garde une base lumineuse permanente sans blanchir les reflets PBR.
+    float BaseExposureBias = 0.55f;
+    const int32 ExposureStageIndex = bEditorActive ? EditorStageIndex : CurrentStageIndex;
+    if (LevelPack.IsValidIndex(ExposureStageIndex))
+    {
+        const FRicocheyStageData& ExposureStage = LevelPack.Stage(ExposureStageIndex);
+        if (ExposureStage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase))
+        {
+            BaseExposureBias = 0.78f;
+        }
+        else if (ExposureStage.Theme.Light.Equals(TEXT("dark"), ESearchCase::IgnoreCase))
+        {
+            BaseExposureBias = 0.30f;
+        }
+    }
+    PostProcess->Settings.AutoExposureBias =
+        BaseExposureBias + 0.55f * StageClearT * StageClearT;
     // Motion blur calibre : plancher discret, montee avec la vitesse reelle
     // et le boost — la vitesse se sent dans les parois qui filent, jamais
     // sur la balle (bornage court MotionBlurMax). Coupe en mode confort.
@@ -5771,7 +5871,11 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
     Camera->PostProcessSettings = PostProcess->Settings;
     // Bonus fog de l'oracle : le couloir s'epaissit pendant 5 s (rendu pur).
     const float FogPenalty = FMath::Clamp(State.FogTime / 1.5f, 0.0f, 1.0f);
-    Fog->SetFogDensity(0.00030f * (1.0f + 9.0f * FogPenalty));
+    const bool bBrightExposureStage = LevelPack.IsValidIndex(ExposureStageIndex)
+        && LevelPack.Stage(ExposureStageIndex).Theme.Light.Equals(
+            TEXT("bright"), ESearchCase::IgnoreCase);
+    const float BaseFogDensity = bBrightExposureStage ? 0.00022f : 0.00030f;
+    Fog->SetFogDensity(BaseFogDensity * (1.0f + 9.0f * FogPenalty));
     const float ViewOrigin = HalfHeight / FMath::Tan(FMath::DegreesToRadians(ActiveVerticalFov) * 0.5f);
     const float Travel = bEditorActive ? FMath::Max(0.0f, EditorDepth - EditorBuildAhead)
         : bRunActive ? static_cast<float>(State.Travel) : FMath::Fmod(MenuTravel, 4400.0f);
@@ -6145,15 +6249,20 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
             FLinearColor(0.47f, 0.94f, 0.55f)};
         PaddleColor = FMath::Lerp(PaddleColor, PaddleTints[CosmeticPaddleStyle], 0.78f);
     }
-    // Pulse d'attrape : le cadre s'embrase brievement (blanc pur si PERFECT),
-    // sans jamais changer sa taille — le rendu reste egal a la hitbox.
+    // Pulse d'attrape : blanc pur si PERFECT, menthe sur contact central,
+    // couleur de stage sinon. La taille ne change jamais : rendu = hitbox.
     if (CatchPulseT > 0.0f)
     {
         const FLinearColor PulseTarget = bLastCatchClutch
             ? FLinearColor(1.0f, 1.0f, 1.0f)
-            : FMath::Lerp(PaddleColor, FLinearColor::White, 0.55f);
+            : bLastCatchClean
+                ? FLinearColor(0.35f, 1.0f, 0.74f)
+                : FMath::Lerp(PaddleColor, FLinearColor::White, 0.55f);
+        const float PulseStrength = bLastCatchClutch
+            ? 1.2f
+            : bLastCatchClean ? 0.9f : 0.65f;
         PaddleColor = FMath::Lerp(PaddleColor, PulseTarget, CatchPulseT)
-            * (1.0f + (bLastCatchClutch ? 1.2f : 0.7f) * CatchPulseT);
+            * (1.0f + PulseStrength * CatchPulseT);
     }
     for (int32 PieceIndex = 0; PieceIndex < PaddlePieces.Num(); ++PieceIndex)
     {

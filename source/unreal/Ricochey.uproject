@@ -3,6 +3,7 @@
   "EngineAssociation": "5.8",
   "Category": "Games",
   "Description": "Ricochey - native neon arcade game for macOS, Windows and iOS.",
+  "DisableEnginePluginsByDefault": true,
   "Modules": [
     {
       "Name": "Ricochey",
@@ -17,6 +18,10 @@
     },
     {
       "Name": "AndroidFileServer",
+      "Enabled": false
+    },
+    {
+      "Name": "OodleNetwork",
       "Enabled": false
     },
     {
@@ -73,6 +78,10 @@
       "PlatformAllowList": [
         "Win64"
       ]
+    },
+    {
+      "Name": "OnlineSubsystemIOS",
+      "Enabled": false
     }
   ]
 }

@@ -126,6 +126,11 @@ const FRicocheyTextRow GRicocheyTexts[] = {
     {TEXT("EFFETS"), TEXT("SFX"), TEXT("EFECTOS")},                                                  // SliderSfx
     {TEXT("SENSIBILITE"), TEXT("SENSITIVITY"), TEXT("SENSIBILIDAD")},                                // SliderSensitivity
     {TEXT("CLAVIER · MANETTE"), TEXT("KEYBOARD · GAMEPAD"), TEXT("TECLADO · MANDO")}, // SensitivityHint
+    {TEXT("GLISSE POUR VISER · MAINTIENS AVANCE OU BOOST"),
+        TEXT("DRAG TO AIM · HOLD FORWARD OR BOOST"),
+        TEXT("DESLIZA PARA APUNTAR · MANTEN AVANZA O BOOST")},                         // TouchOneFingerHint
+    {TEXT("1 DOIGT VISE · 2 AVANCE · 3 BOOST"), TEXT("1 FINGER AIMS · 2 ADVANCE · 3 BOOST"),
+        TEXT("1 DEDO APUNTA · 2 AVANZA · 3 BOOST")},                                    // TouchGestureHint
     {TEXT("LANGUE"), TEXT("LANGUAGE"), TEXT("IDIOMA")},                                              // LanguageLabel
     {TEXT("FRANCAIS"), TEXT("FRANCAIS"), TEXT("FRANCAIS")},                                          // LanguageFrench
     {TEXT("ENGLISH"), TEXT("ENGLISH"), TEXT("ENGLISH")},                                             // LanguageEnglish

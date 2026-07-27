@@ -696,7 +696,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         State.BallVelocity = FVector2D::ZeroVector;
         State.BallSpin = FVector2D::ZeroVector;
         State.StuckHoldTime += Dt;
-        const bool bLaunchTap = Input.bAdvance && !State.bAdvanceWasHeld;
+        const bool bLaunchTap = Input.bLaunch || (Input.bAdvance && !State.bAdvanceWasHeld);
         if (bLaunchTap || State.StuckHoldTime >= 2.0f)
         {
             State.bBallStuck = false;
@@ -802,15 +802,25 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.Score += Gain(50 * FMath::Min(State.Combo, 20));
             // Attrape in extremis pres du bord du cadre : seuil ET bonus de
             // l'oracle (game.gd:1683-1689, PERFECT = +120).
-            const bool bClutch = FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y)) > Coverage * 0.78f;
+            // Garder exactement le calcul double/float historique pour que le
+            // seuil PERFECT et les fingerprints restent bit-identiques.
+            const double ContactMagnitude =
+                FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y));
+            const bool bClutch = ContactMagnitude > Coverage * 0.78f;
             if (bClutch)
             {
                 State.Score += Gain(120);
             }
+            const ERicocheyPaddleCatchQuality CatchQuality = bClutch
+                ? ERicocheyPaddleCatchQuality::ClutchEdge
+                : ContactMagnitude <= Coverage * 0.20f
+                    ? ERicocheyPaddleCatchQuality::CleanCenter
+                    : ERicocheyPaddleCatchQuality::Standard;
             Emit(
                 ERicocheySimEvent::PaddleCatch,
                 FMath::Clamp(0.55f + FMath::Abs(State.BallDepthVelocity) / 5200.0f, 0.55f, 1.0f),
-                bClutch);
+                bClutch,
+                static_cast<int32>(CatchQuality));
         }
         else if (State.bTwinActive
             && PaddleCoversPoint(TwinWorldPosition(), BallWorldPosition()))

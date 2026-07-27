@@ -19,6 +19,9 @@ fi
 
 args=(
   BuildCookRun
+  # AutomationTool est mono-instance. Si un autre jeu termine son cook iOS,
+  # mettre Ricochey en file évite un faux échec et un relancement manuel.
+  -WaitForUATMutex
   -project="$PROJECT_DIR/Ricochey.uproject"
   -target=Ricochey
   -noP4
@@ -39,11 +42,29 @@ if [[ "${RICOCHEY_IOS_DISTRIBUTION:-0}" == "1" ]]; then
 fi
 
 mkdir -p "$ARCHIVE_DIR"
+# Ne jamais reutiliser silencieusement l'IPA du build precedent lorsque
+# UE/Xcode ne produit qu'une nouvelle .app.
+find "$ARCHIVE_DIR" -maxdepth 1 -type f -name '*.ipa' -delete
 "$UAT" "${args[@]}"
 
 IPA="$(find "$ARCHIVE_DIR" -type f -name '*.ipa' -print -quit)"
 if [[ -z "$IPA" ]]; then
-  print -u2 "IPA absente de $ARCHIVE_DIR. Verifier certificat, profil et Team Xcode."
-  exit 1
+  # Le workflow Xcode moderne d'UE 5.8 archive une .app iPhone signee mais ne
+  # cree plus toujours le conteneur IPA en Development. Une IPA est simplement
+  # cette app sous Payload/ ; conserver la signature interne intacte.
+  APP="$(find "$ARCHIVE_DIR" -maxdepth 1 -type d -name '*.app' -print -quit)"
+  if [[ -z "$APP" ]]; then
+    print -u2 "Ni IPA ni app iOS dans $ARCHIVE_DIR. Verifier certificat, profil et Team Xcode."
+    exit 1
+  fi
+  TMP_IPA="$(mktemp -d "${TMPDIR:-/tmp}/ricochey-ipa.XXXXXX")"
+  mkdir -p "$TMP_IPA/Payload"
+  ditto "$APP" "$TMP_IPA/Payload/${APP:t}"
+  IPA="$ARCHIVE_DIR/Ricochey-${CONFIGURATION}.ipa"
+  (
+    cd "$TMP_IPA"
+    /usr/bin/zip -qry "$IPA" Payload
+  )
+  find "$TMP_IPA" -depth -delete
 fi
 print "Archive iOS prete: $IPA"

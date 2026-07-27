@@ -108,6 +108,8 @@ enum class ERicocheyText : uint8
     SliderSfx,
     SliderSensitivity,
     SensitivityHint,
+    TouchOneFingerHint,
+    TouchGestureHint,
     LanguageLabel,
     LanguageFrench,
     LanguageEnglish,

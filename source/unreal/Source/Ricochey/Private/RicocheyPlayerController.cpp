@@ -3,6 +3,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -32,11 +33,32 @@ namespace
 constexpr const TCHAR* AdminCodeHash = TEXT("9ab4572156bc032ee44cf6bc84377eb3357c028582eb009c8bfc56b59138f1aa");
 #endif
 constexpr const TCHAR* OptionsSection = TEXT("Ricochey.Options");
+
+// Une capture tactile Slate déplace temporairement le focus hors du viewport.
+// Ce changement interne ne doit jamais purger le doigt qui vient de commencer.
+// Les vraies interruptions restent couvertes par OnMouseCaptureLost et par
+// ARicocheyPlayerController::FlushPressedKeys.
+struct FRicocheyInputModeGameAndUI final : public FInputModeGameAndUI
+{
+    virtual bool ShouldFlushInputOnViewportFocus() const override
+    {
+        return false;
+    }
+};
 }
 
 ARicocheyPlayerController::ARicocheyPlayerController()
 {
     PrimaryActorTick.bCanEverTick = true;
+    // Godot continue de recevoir les gestes tactiles sur les ecrans de fin.
+    // Unreal met le monde en pause : ce tick explicite permet au tap court
+    // n'importe ou hors HUD de conserver son role REJOUER.
+    PrimaryActorTick.bTickEvenWhenPaused = true;
+#if PLATFORM_IOS
+    // iOS emet aussi des evenements souris synthetiques. Attendre le premier
+    // toucher leur laissait une frame pour ramener la cible au centre.
+    bTouchModeSeen = true;
+#endif
     bEnableClickEvents = true;
     bEnableTouchEvents = true;
     bEnableMouseOverEvents = true;
@@ -187,10 +209,25 @@ void ARicocheyPlayerController::SetupInputComponent()
     {
         return;
     }
+#if PLATFORM_IOS
+    // Les actions Advance/Boost contiennent aussi LeftMouse/RightMouse pour le
+    // gameplay PC historique. Sur iOS, UIKit peut emettre leur Pressed sans
+    // Released apres un toucher. Lier directement Q/S conserve le clavier
+    // externe sans laisser une souris synthetique verrouiller la propulsion.
+    InputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ARicocheyPlayerController::HandleAdvancePressed);
+    InputComponent->BindKey(EKeys::Q, IE_Released, this, &ARicocheyPlayerController::HandleAdvanceReleased);
+    InputComponent->BindKey(EKeys::S, IE_Pressed, this, &ARicocheyPlayerController::HandleBoostPressed);
+    InputComponent->BindKey(EKeys::S, IE_Released, this, &ARicocheyPlayerController::HandleBoostReleased);
+#else
     InputComponent->BindAction(TEXT("Advance"), IE_Pressed, this, &ARicocheyPlayerController::HandleAdvancePressed);
     InputComponent->BindAction(TEXT("Advance"), IE_Released, this, &ARicocheyPlayerController::HandleAdvanceReleased);
     InputComponent->BindAction(TEXT("Boost"), IE_Pressed, this, &ARicocheyPlayerController::HandleBoostPressed);
     InputComponent->BindAction(TEXT("Boost"), IE_Released, this, &ARicocheyPlayerController::HandleBoostReleased);
+#endif
+    // Le tactile ne passe volontairement PAS par BindTouch : PlayerInput
+    // accumule les événements jusqu'au Tick et peut fusionner/perdre l'ordre
+    // START/MOVE/END d'un geste iOS rapide. InputTouch() ci-dessous est
+    // l'unique route gameplay et traite chaque événement du viewport aussitôt.
     InputComponent->BindAction(TEXT("ToggleLayout"), IE_Pressed, this, &ARicocheyPlayerController::ToggleDesktopLayout);
 #if !UE_BUILD_SHIPPING
     InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARicocheyPlayerController::ToggleAdminPanel);
@@ -203,9 +240,129 @@ void ARicocheyPlayerController::SetupInputComponent()
     InputComponent->BindAxis(TEXT("PaddleY"), this, &ARicocheyPlayerController::HandlePaddleY);
 }
 
+void ARicocheyPlayerController::FlushPressedKeys()
+{
+    const bool bPreserveActiveIosGesture =
+#if PLATFORM_IOS
+        Screen == ERicocheyScreen::Gameplay
+        && !bGameplayPaused
+        && !ActiveTouchSamples.IsEmpty()
+        && MenuWidget.IsValid()
+        && MenuWidget->HasCapturedGameplayTouches()
+        && FSlateApplication::IsInitialized()
+        && FSlateApplication::Get().IsActive();
+#else
+        false;
+#endif
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchReset] FlushPressedKeys screen=%d active=%d preserve=%d"),
+        static_cast<int32>(Screen),
+        ActiveTouchSamples.Num(),
+        bPreserveActiveIosGesture ? 1 : 0);
+#endif
+    Super::FlushPressedKeys();
+    if (bPreserveActiveIosGesture)
+    {
+        // Le changement de captor HUD/viewport ne doit pas tuer le doigt en
+        // cours. Les touches clavier externes sont tout de même relâchées par
+        // Super::FlushPressedKeys.
+        return;
+    }
+    // Vraie perte de focus du viewport (verrouillage, arrière-plan,
+    // interruption système) : aucun doigt ni bouton ne peut rester verrouillé.
+    ResetTouchGameplayState();
+    if (MenuWidget.IsValid())
+    {
+        MenuWidget->CancelTouchActions();
+    }
+}
+
+bool ARicocheyPlayerController::InputTouch(
+    const FTouchId TouchId,
+    const ETouchType::Type Type,
+    const FVector2D& TouchLocation,
+    const float Force,
+    const uint64 Timestamp)
+{
+    // Conserver l'état tactile standard d'Unreal (touch keys, hit tests), mais
+    // ne jamais lui déléguer le gameplay : aucune BindTouch n'est enregistrée.
+    const bool bSuperHandled = Super::InputTouch(
+        TouchId,
+        Type,
+        TouchLocation,
+        Force,
+        Timestamp);
+
+    const int32 PointerIndex = static_cast<int32>(TouchId.GetIndex());
+    if (PointerIndex < 0 || PointerIndex >= EKeys::NUM_TOUCH_KEYS)
+    {
+        return bSuperHandled;
+    }
+
+    const bool bEndScreenTap = bGameOverActive || bVictoryActive;
+    const bool bAcceptGameplayTouch = Screen == ERicocheyScreen::Gameplay
+        && (!bGameplayPaused || bEndScreenTap);
+    if (!bAcceptGameplayTouch)
+    {
+        return bSuperHandled;
+    }
+
+    const FVector2D Normalized = NormalizeViewportTouch(TouchLocation);
+    switch (Type)
+    {
+    case ETouchType::Began:
+        // Une réutilisation d'index ne doit jamais hériter de l'ancienne ancre.
+        if (ActiveTouchSamples.Contains(PointerIndex))
+        {
+            NotifyTouchCaptureLost(PointerIndex);
+        }
+        NotifyTouchStarted(PointerIndex, Normalized, false);
+        break;
+
+    case ETouchType::FirstMove:
+        NotifyTouchFirstMove(PointerIndex, Normalized);
+        break;
+
+    case ETouchType::Moved:
+    case ETouchType::ForceChanged:
+        NotifyTouchMoved(PointerIndex, Normalized);
+        break;
+
+    case ETouchType::Ended:
+        // UIKit peut joindre le dernier delta au END : l'appliquer avant de
+        // retirer le doigt évite une raquette qui s'arrête un cran trop tôt.
+        NotifyTouchMoved(PointerIndex, Normalized);
+        NotifyTouchEnded(PointerIndex);
+        break;
+
+    default:
+        break;
+    }
+
+    return true;
+}
+
 void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
 {
     Super::PlayerTick(DeltaSeconds);
+    // Une rotation iPhone change les dimensions avant le rendu suivant. On
+    // re-ancre alors tout contact encore pose sur la position ACTUELLE de la
+    // raquette : aucune ancienne coordonnee portrait ne fuit en paysage.
+    FIntPoint TouchViewportNow(0, 0);
+    if (GEngine != nullptr && GEngine->GameViewport != nullptr && GEngine->GameViewport->Viewport != nullptr)
+    {
+        TouchViewportNow = GEngine->GameViewport->Viewport->GetSizeXY();
+    }
+    if (Screen == ERicocheyScreen::Gameplay
+        && LastViewportSize != FIntPoint::ZeroValue
+        && TouchViewportNow != FIntPoint::ZeroValue
+        && TouchViewportNow != LastViewportSize)
+    {
+        ResetTouchGameplayState();
+    }
     if (Screen == ERicocheyScreen::Gameplay)
     {
         ApplyGameplayInput();
@@ -376,15 +533,7 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
     // « avançait tout seul » sans reprise possible. Tout contact ré-arme le
     // compte à rebours au titre et rend la main pendant la démo.
     {
-        bool bAnyTouch = false;
-        for (int32 Finger = ETouchIndex::Touch1; Finger <= ETouchIndex::Touch10 && !bAnyTouch; ++Finger)
-        {
-            float TX = 0.0f;
-            float TY = 0.0f;
-            bool bTP = false;
-            GetInputTouchState(static_cast<ETouchIndex::Type>(Finger), TX, TY, bTP);
-            bAnyTouch = bAnyTouch || bTP;
-        }
+        const bool bAnyTouch = !ActiveTouchSamples.IsEmpty();
         if (bAnyTouch)
         {
             if (bDemoActive)
@@ -475,15 +624,7 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
         }
         if (Amplitude > 0.02f)
         {
-            PlayDynamicForceFeedback(
-                Amplitude,
-                Seconds,
-                true,
-                true,
-                true,
-                true,
-                EDynamicForceFeedbackAction::Start,
-                FLatentActionInfo());
+            PlayHapticPulse(Amplitude, Seconds);
         }
     }
 }
@@ -569,6 +710,7 @@ void ARicocheyPlayerController::DismissGameOver(const bool bRetry)
         bGameplayPaused = false;
         SetPause(false);
         LastSeenStage = -1;
+        ResetTouchGameplayState();
         RefreshMenu();
     }
     else
@@ -662,6 +804,8 @@ void ARicocheyPlayerController::StartSelectedMode()
     bGameplayPaused = false;
     bGameOverActive = false;
     bVictoryActive = false;
+    bAdvanceHeld = false;
+    bBoostHeld = false;
     SetPause(false);
     Screen = ERicocheyScreen::Gameplay;
     // Reprise : l'episode redemarre au premier stage non termine plutot
@@ -680,6 +824,9 @@ void ARicocheyPlayerController::StartSelectedMode()
         Tunnel->SetGodMode(bGodMode);
         Tunnel->SetRunActive(true, SelectedMode, ResumeStage);
     }
+    // SetRunActive remet d'abord la simulation a neuf ; l'ancre tactile doit
+    // partir de CETTE raquette, jamais de la derniere frame du run precedent.
+    ResetTouchGameplayState();
     ApplyScreenInputMode();
     RefreshMenu();
 }
@@ -875,6 +1022,8 @@ void ARicocheyPlayerController::TestAdminStage()
     Screen = ERicocheyScreen::Gameplay;
     bTestingEditor = false;
     bGameplayPaused = false;
+    bAdvanceHeld = false;
+    bBoostHeld = false;
     SetPause(false);
     if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
     {
@@ -882,6 +1031,7 @@ void ARicocheyPlayerController::TestAdminStage()
         Tunnel->SetGodMode(bGodMode);
         Tunnel->SetRunActive(true, ERicocheyRunMode::Episode1, AdminStage - 1);
     }
+    ResetTouchGameplayState();
     ApplyScreenInputMode();
     RefreshMenu();
 }
@@ -1015,11 +1165,14 @@ void ARicocheyPlayerController::TestEditorStage()
     const int32 Stage = Tunnel->GetEditorStageIndex();
     bTestingEditor = true;
     bGameplayPaused = false;
+    bAdvanceHeld = false;
+    bBoostHeld = false;
     SetPause(false);
     Screen = ERicocheyScreen::Gameplay;
     Tunnel->SetEditorActive(false);
     Tunnel->SetRunActive(true, ERicocheyRunMode::Episode1, Stage);
     Tunnel->SetGodMode(bGodMode);
+    ResetTouchGameplayState();
     ApplyScreenInputMode();
     RefreshMenu();
 }
@@ -1033,6 +1186,7 @@ void ARicocheyPlayerController::ToggleGameplayPause()
     bGameplayPaused = !bGameplayPaused;
     if (bGameplayPaused)
     {
+        ResetTouchGameplayState();
         if (MenuWidget.IsValid())
         {
             MenuWidget->CancelTouchActions();
@@ -1055,6 +1209,23 @@ void ARicocheyPlayerController::LoadOptions()
     GConfig->GetBool(OptionsSection, TEXT("LargeHud"), bLargeHudEnabled, GGameUserSettingsIni);
     GConfig->GetBool(OptionsSection, TEXT("ComfortFx"), bComfortFxEnabled, GGameUserSettingsIni);
     GConfig->GetBool(OptionsSection, TEXT("OneFingerControls"), bOneFingerControlsEnabled, GGameUserSettingsIni);
+    int32 TouchControlsVersion = 0;
+    GConfig->GetInt(OptionsSection, TEXT("TouchControlsVersion"), TouchControlsVersion, GGameUserSettingsIni);
+    // Migration v3 : le mode 1 doigt n'entraine plus aucune propulsion par la
+    // visée et le boost n'est plus une impulsion temporisée. Une installation
+    // existante repart une fois en NORMAL afin de ne pas conserver l'ancien
+    // comportement ambigu.
+    if (TouchControlsVersion < FRicocheyMobileControls::SettingsVersion)
+    {
+        bOneFingerControlsEnabled = false;
+        GConfig->SetBool(OptionsSection, TEXT("OneFingerControls"), false, GGameUserSettingsIni);
+        GConfig->SetInt(
+            OptionsSection,
+            TEXT("TouchControlsVersion"),
+            FRicocheyMobileControls::SettingsVersion,
+            GGameUserSettingsIni);
+        GConfig->Flush(false, GGameUserSettingsIni);
+    }
     GConfig->GetBool(OptionsSection, TEXT("HighQuality"), bHighQualityEnabled, GGameUserSettingsIni);
     GConfig->GetInt(OptionsSection, TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
     GConfig->GetInt(OptionsSection, TEXT("BallStyle"), CosmeticBallStyle, GGameUserSettingsIni);
@@ -1077,6 +1248,11 @@ void ARicocheyPlayerController::SaveOptions() const
     GConfig->SetBool(OptionsSection, TEXT("LargeHud"), bLargeHudEnabled, GGameUserSettingsIni);
     GConfig->SetBool(OptionsSection, TEXT("ComfortFx"), bComfortFxEnabled, GGameUserSettingsIni);
     GConfig->SetBool(OptionsSection, TEXT("OneFingerControls"), bOneFingerControlsEnabled, GGameUserSettingsIni);
+    GConfig->SetInt(
+        OptionsSection,
+        TEXT("TouchControlsVersion"),
+        FRicocheyMobileControls::SettingsVersion,
+        GGameUserSettingsIni);
     GConfig->SetBool(OptionsSection, TEXT("HighQuality"), bHighQualityEnabled, GGameUserSettingsIni);
     GConfig->SetInt(OptionsSection, TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
     GConfig->SetInt(OptionsSection, TEXT("BallStyle"), CosmeticBallStyle, GGameUserSettingsIni);
@@ -1170,8 +1346,10 @@ void ARicocheyPlayerController::ApplyOption(const ERicocheyOptionSetting Setting
         bUserSettingsChanged = true;
         break;
     }
-    if (!bOneFingerControlsEnabled)
+    if (Setting == ERicocheyOptionSetting::ControlsOneFinger
+        || Setting == ERicocheyOptionSetting::ControlsNormal)
     {
+        ResetTouchGameplayState();
         if (MenuWidget.IsValid())
         {
             MenuWidget->CancelTouchActions();
@@ -1276,6 +1454,7 @@ void ARicocheyPlayerController::ApplyScreenInputMode()
     const bool bGameplay = Screen == ERicocheyScreen::Gameplay;
     if (!bGameplay)
     {
+        ResetTouchGameplayState();
         if (MenuWidget.IsValid())
         {
             MenuWidget->CancelTouchActions();
@@ -1290,16 +1469,10 @@ void ARicocheyPlayerController::ApplyScreenInputMode()
     // le HUD ne capture plus non plus (raquette gelee au clic maintenu).
     const bool bLive = IsLiveGameplayInput();
     bShowMouseCursor = !bLive;
-    if (GEngine != nullptr && GEngine->GameViewport != nullptr)
-    {
-        GEngine->GameViewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
-        GEngine->GameViewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
-        GEngine->GameViewport->SetHideCursorDuringCapture(false);
-    }
     // The gameplay HUD owns touch hit regions (pause/quit and the explicit
     // one-finger AVANCE/BOOST holds), so Slate must remain in the input route.
     // Unhandled keyboard/touch input still falls through to the game.
-    FInputModeGameAndUI InputMode;
+    FRicocheyInputModeGameAndUI InputMode;
     InputMode.SetHideCursorDuringCapture(false);
     InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
     if (MenuWidget.IsValid())
@@ -1307,6 +1480,22 @@ void ARicocheyPlayerController::ApplyScreenInputMode()
         InputMode.SetWidgetToFocus(MenuWidget);
     }
     SetInputMode(InputMode);
+
+    // FInputModeGameAndUI::ApplyInputMode force CaptureDuringMouseDown.
+    // NoCapture doit donc venir APRES SetInputMode. Sinon SViewport prend une
+    // capture globale au premier toucher et l'arrivée du deuxième doigt peut
+    // annuler ou geler le premier.
+    if (GEngine != nullptr && GEngine->GameViewport != nullptr)
+    {
+        GEngine->GameViewport->SetMouseCaptureMode(EMouseCaptureMode::NoCapture);
+        GEngine->GameViewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
+        GEngine->GameViewport->SetHideCursorDuringCapture(false);
+#if !UE_BUILD_SHIPPING
+        ensureAlwaysMsgf(
+            GEngine->GameViewport->GetMouseCaptureMode() == EMouseCaptureMode::NoCapture,
+            TEXT("Ricochey touch invariant: viewport capture must stay NoCapture"));
+#endif
+    }
     bLastLiveInputState = bLive;
 }
 
@@ -1455,12 +1644,364 @@ void ARicocheyPlayerController::ToggleDesktopLayout()
 
 void ARicocheyPlayerController::SetTouchAdvancePressed(const bool bPressed)
 {
+    // Le widget iOS absorbe ses clics souris synthétiques avant publication.
+    // Cette voie ne reçoit donc que le vrai bouton HUD maintenu (ou la souris
+    // desktop historique), et doit rester active jusqu'au relâchement.
     bTouchAdvanceHeld = bPressed && Screen == ERicocheyScreen::Gameplay;
+    ApplyTouchDriveImmediately();
 }
 
 void ARicocheyPlayerController::SetTouchBoostPressed(const bool bPressed)
 {
     bTouchBoostHeld = bPressed && Screen == ERicocheyScreen::Gameplay;
+    ApplyTouchDriveImmediately();
+}
+
+FVector2D ARicocheyPlayerController::NormalizeViewportTouch(const FVector2D& Location) const
+{
+    int32 ViewWidth = 1;
+    int32 ViewHeight = 1;
+    GetViewportSize(ViewWidth, ViewHeight);
+    return FVector2D(
+        FMath::Clamp(
+            static_cast<float>(Location.X) / static_cast<float>(FMath::Max(1, ViewWidth)),
+            0.0f,
+            1.0f),
+        FMath::Clamp(
+            static_cast<float>(Location.Y) / static_cast<float>(FMath::Max(1, ViewHeight)),
+            0.0f,
+            1.0f));
+}
+
+FVector2D ARicocheyPlayerController::ConvertWidgetNormalizedToViewport(const FVector2D& WidgetNormalized) const
+{
+    const float ClampedX = FMath::Clamp(WidgetNormalized.X, 0.0f, 1.0f);
+    const float ClampedY = FMath::Clamp(WidgetNormalized.Y, 0.0f, 1.0f);
+    int32 ViewWidth = 1;
+    int32 ViewHeight = 1;
+    GetViewportSize(ViewWidth, ViewHeight);
+    return FVector2D(
+        ClampedX * static_cast<float>(ViewWidth),
+        ClampedY * static_cast<float>(ViewHeight));
+}
+
+void ARicocheyPlayerController::AddOrUpdateTouchSample(
+    const int32 PointerIndex,
+    const FVector2D& WidgetNormalizedPosition,
+    const bool bStartedThisFrame,
+    const bool bFirstMoveThisFrame,
+    const bool bMovedThisFrame)
+{
+    if (PointerIndex == INDEX_NONE)
+    {
+        return;
+    }
+    if (!bStartedThisFrame && !ActiveTouchSamples.Contains(PointerIndex))
+    {
+        return;
+    }
+
+    FRicocheyMobileTouchSample& Sample = ActiveTouchSamples.FindOrAdd(
+        PointerIndex,
+        FRicocheyMobileTouchSample());
+    if (bStartedThisFrame)
+    {
+        Sample = FRicocheyMobileTouchSample();
+        Sample.FingerIndex = PointerIndex;
+    }
+
+    const FVector2D ViewportPosition = ConvertWidgetNormalizedToViewport(WidgetNormalizedPosition);
+    Sample.ScreenPosition = ViewportPosition;
+    if (bStartedThisFrame)
+    {
+        Sample.StartScreenPosition = ViewportPosition;
+        Sample.bHasStartScreenPosition = true;
+    }
+    // Plusieurs callbacks Slate peuvent arriver avant le Tick suivant. Aucun ne
+    // doit effacer START ou FIRST_MOVE posé plus tôt dans la même image.
+    Sample.bStartedThisFrame |= bStartedThisFrame;
+    Sample.bFirstMoveThisFrame |= bFirstMoveThisFrame;
+    Sample.bMovedThisFrame |= bMovedThisFrame;
+}
+
+void ARicocheyPlayerController::NotifyTouchStarted(
+    const int32 PointerIndex,
+    const FVector2D& WidgetNormalizedPosition,
+    const bool bStartedOnUi)
+{
+    if (PointerIndex == INDEX_NONE)
+    {
+        return;
+    }
+    AddOrUpdateTouchSample(PointerIndex, WidgetNormalizedPosition, true, false, false);
+    FRicocheyMobileTouchSample* Sample = ActiveTouchSamples.Find(PointerIndex);
+    if (Sample == nullptr)
+    {
+        return;
+    }
+    Sample->bUiTouch = bStartedOnUi;
+    int32 ViewWidth = 1;
+    int32 ViewHeight = 1;
+    GetViewportSize(ViewWidth, ViewHeight);
+    FVector2D PaddleGrabCenter = FVector2D::ZeroVector;
+    float PaddleGrabRadius = 0.0f;
+    bool bHasPaddleGrabZone = false;
+    float PaddleTouchSlop = 0.0f;
+    if (Sample->bUiTouch)
+    {
+        Sample->bCanAim = false;
+    }
+    else if (bGameOverActive || bVictoryActive)
+    {
+        // L'oracle Godot accepte un tap court n'importe où hors HUD pour
+        // rejouer. Le monde est arrêté : cette prise ne peut pas déplacer la
+        // raquette et sert uniquement à alimenter le détecteur de tap.
+        Sample->bCanAim = true;
+    }
+    else
+    {
+        bHasPaddleGrabZone = GetTunnelPawn() != nullptr
+            && GetTunnelPawn()->GetPaddleGrabZone(this, PaddleGrabCenter, PaddleGrabRadius);
+        PaddleTouchSlop = bHasPaddleGrabZone
+            ? FMath::Max(
+                PaddleGrabRadius * 1.75f,
+                static_cast<float>(FMath::Min(ViewWidth, ViewHeight)) * 0.10f)
+            : 0.0f;
+        Sample->bCanAim = bHasPaddleGrabZone
+            && FVector2D::Distance(Sample->ScreenPosition, PaddleGrabCenter) <= PaddleTouchSlop;
+    }
+    bTouchModeSeen = true;
+#if !UE_BUILD_SHIPPING
+    UE_LOG(LogTemp, Display,
+        TEXT("[TouchGrab] idx=%d ui=%d touch=(%.1f,%.1f) center=(%.1f,%.1f) radius=%.1f slop=%.1f aim=%d viewport=%dx%d"),
+        PointerIndex,
+        Sample->bUiTouch ? 1 : 0,
+        Sample->ScreenPosition.X,
+        Sample->ScreenPosition.Y,
+        PaddleGrabCenter.X,
+        PaddleGrabCenter.Y,
+        PaddleGrabRadius,
+        PaddleTouchSlop,
+        Sample->bCanAim ? 1 : 0,
+        ViewWidth,
+        ViewHeight);
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchGrab] idx=%d ui=%d touch=(%.1f,%.1f) center=(%.1f,%.1f) radius=%.1f slop=%.1f aim=%d viewport=%dx%d\n"),
+        PointerIndex,
+        Sample->bUiTouch ? 1 : 0,
+        Sample->ScreenPosition.X,
+        Sample->ScreenPosition.Y,
+        PaddleGrabCenter.X,
+        PaddleGrabCenter.Y,
+        PaddleGrabRadius,
+        PaddleTouchSlop,
+        Sample->bCanAim ? 1 : 0,
+        ViewWidth,
+        ViewHeight);
+#endif
+#endif
+    FlushTouchInputImmediately();
+}
+
+void ARicocheyPlayerController::NotifyTouchFirstMove(
+    const int32 PointerIndex,
+    const FVector2D& WidgetNormalizedPosition)
+{
+    AddOrUpdateTouchSample(PointerIndex, WidgetNormalizedPosition, false, true, true);
+    FlushTouchInputImmediately();
+}
+
+void ARicocheyPlayerController::NotifyTouchMoved(
+    const int32 PointerIndex,
+    const FVector2D& WidgetNormalizedPosition)
+{
+    AddOrUpdateTouchSample(PointerIndex, WidgetNormalizedPosition, false, false, true);
+    FlushTouchInputImmediately();
+}
+
+void ARicocheyPlayerController::NotifyTouchEnded(const int32 PointerIndex)
+{
+    if (PointerIndex == INDEX_NONE)
+    {
+        return;
+    }
+    if (ActiveTouchSamples.Remove(PointerIndex) == 0)
+    {
+        return;
+    }
+    const double NowSeconds = GetWorld() != nullptr
+        ? static_cast<double>(GetWorld()->GetRealTimeSeconds())
+        : FPlatformTime::Seconds();
+    MobileTouchTracker.NotifyReleased(PointerIndex, NowSeconds);
+    ApplyTouchDriveImmediately();
+}
+
+void ARicocheyPlayerController::NotifyTouchCaptureLost(const int32 PointerIndex)
+{
+    if (PointerIndex == INDEX_NONE)
+    {
+        return;
+    }
+    if (ActiveTouchSamples.Remove(PointerIndex) == 0)
+    {
+        return;
+    }
+    const double NowSeconds = GetWorld() != nullptr
+        ? static_cast<double>(GetWorld()->GetRealTimeSeconds())
+        : FPlatformTime::Seconds();
+    MobileTouchTracker.NotifyCaptureLost(PointerIndex, NowSeconds);
+    ApplyTouchDriveImmediately();
+}
+
+void ARicocheyPlayerController::FlushTouchInputImmediately()
+{
+    if (Screen != ERicocheyScreen::Gameplay || bApplyingImmediateTouchInput)
+    {
+        return;
+    }
+    ARicocheyTunnelPawn* Tunnel = GetTunnelPawn();
+    if (Tunnel == nullptr)
+    {
+        return;
+    }
+
+    // Cette voie est appelée pendant le routage direct du viewport : elle ne touche qu'à
+    // l'automate de glissé, à la cible de raquette et à l'état de propulsion.
+    // Les taps, menus, haptics et relances restent différés au PlayerTick.
+    TGuardValue<bool> GuardImmediateTouch(bApplyingImmediateTouchInput, true);
+    TArray<FRicocheyMobileTouchSample> TouchSamples;
+    TouchSamples.Reserve(ActiveTouchSamples.Num());
+    for (TPair<int32, FRicocheyMobileTouchSample>& Pair : ActiveTouchSamples)
+    {
+        FRicocheyMobileTouchSample& Sample = Pair.Value;
+        TouchSamples.Add(Sample);
+        Sample.bStartedThisFrame = false;
+        Sample.bFirstMoveThisFrame = false;
+        Sample.bMovedThisFrame = false;
+    }
+
+    const ERicocheyMobileControlMode TouchControlMode = bOneFingerControlsEnabled
+        ? ERicocheyMobileControlMode::OneFinger
+        : ERicocheyMobileControlMode::Normal;
+    const double NowSeconds = GetWorld() != nullptr
+        ? static_cast<double>(GetWorld()->GetRealTimeSeconds())
+        : FPlatformTime::Seconds();
+    int32 ViewWidth = 1;
+    int32 ViewHeight = 1;
+    GetViewportSize(ViewWidth, ViewHeight);
+    const FRicocheyMobileFrame TouchFrame = MobileTouchTracker.Update(
+        NowSeconds,
+        0.0f,
+        Tunnel->GetSimulationState().Paddle,
+        FVector2D(
+            static_cast<double>(FMath::Max(1, ViewWidth)),
+            static_cast<double>(FMath::Max(1, ViewHeight))),
+        TouchControlMode,
+        IsLiveGameplayInput(),
+        TouchSamples);
+    bDeferredTouchLaunchPulse |= TouchFrame.bLaunchPulse;
+    Tunnel->SetPaddleInput(TouchFrame.PaddleTarget.X, TouchFrame.PaddleTarget.Y, true);
+    ApplyTouchDriveImmediately();
+}
+
+void ARicocheyPlayerController::ApplyTouchDriveImmediately()
+{
+    ARicocheyTunnelPawn* Tunnel = GetTunnelPawn();
+    if (Tunnel == nullptr)
+    {
+        return;
+    }
+
+    int32 GameplayTouchCount = 0;
+    for (const TPair<int32, FRicocheyMobileTouchSample>& Pair : ActiveTouchSamples)
+    {
+        if (!Pair.Value.bUiTouch)
+        {
+            ++GameplayTouchCount;
+        }
+    }
+
+    const ERicocheyMobileControlMode TouchControlMode = bOneFingerControlsEnabled
+        ? ERicocheyMobileControlMode::OneFinger
+        : ERicocheyMobileControlMode::Normal;
+    const FRicocheyMobileDrive TouchDrive = FRicocheyMobileControls::Drive(
+        TouchControlMode,
+        IsLiveGameplayInput(),
+        GameplayTouchCount);
+    const FRicocheyMobileDrive FinalDrive = FRicocheyMobileControls::MergeHybridDrive(
+        TouchDrive,
+        bAdvanceHeld,
+        bBoostHeld,
+        bTouchAdvanceHeld,
+        bTouchBoostHeld);
+    Tunnel->SetAdvancePressed(FinalDrive.bAdvance);
+    Tunnel->SetBoostPressed(FinalDrive.bBoost);
+}
+
+void ARicocheyPlayerController::ClearUiTouchPointers()
+{
+    ActiveTouchSamples.Reset();
+    ResetTouchGameplayState();
+}
+
+void ARicocheyPlayerController::PlayHapticPulse(const float Amplitude, const float Seconds)
+{
+    if (!bVibrationEnabled || Amplitude <= 0.0f)
+    {
+        return;
+    }
+#if PLATFORM_IOS
+    constexpr bool bNativeTouchHaptics = true;
+#else
+    constexpr bool bNativeTouchHaptics = false;
+#endif
+    const FRicocheyHapticProfile Profile = FRicocheyMobileControls::TuneHaptic(
+        Amplitude,
+        Seconds,
+        bNativeTouchHaptics);
+    const double NowSeconds = FPlatformTime::Seconds();
+    if (!FRicocheyMobileControls::ShouldPlayHaptic(
+        NowSeconds,
+        LastHapticSeconds,
+        Profile.Amplitude,
+        LastHapticAmplitude,
+        Profile.MinimumGapSeconds))
+    {
+        return;
+    }
+    LastHapticSeconds = NowSeconds;
+    LastHapticAmplitude = Profile.Amplitude;
+    PlayDynamicForceFeedback(
+        Profile.Amplitude,
+        Profile.DurationSeconds,
+        true,
+        true,
+        true,
+        true,
+        EDynamicForceFeedbackAction::Start,
+        FLatentActionInfo());
+}
+
+void ARicocheyPlayerController::ResetTouchGameplayState(const bool bStopTunnel)
+{
+    FVector2D CurrentPaddle = FVector2D::ZeroVector;
+    ARicocheyTunnelPawn* Tunnel = GetTunnelPawn();
+    if (Tunnel != nullptr)
+    {
+        CurrentPaddle = Tunnel->GetSimulationState().Paddle;
+    }
+    MobileTouchTracker.Reset(CurrentPaddle);
+    ActiveTouchSamples.Reset();
+    bTouchAdvanceHeld = false;
+    bTouchBoostHeld = false;
+    bLastAppliedTouchBoost = false;
+    bDeferredTouchLaunchPulse = false;
+    if (bStopTunnel && Tunnel != nullptr)
+    {
+        Tunnel->SetAdvancePressed(false);
+        Tunnel->SetBoostPressed(false);
+    }
 }
 
 void ARicocheyPlayerController::ApplyDesktopResolution(const FIntPoint& TargetSize)
@@ -1485,65 +2026,90 @@ void ARicocheyPlayerController::ApplyGameplayInput()
     {
         return;
     }
-    int32 TouchCount = 0;
-    FVector2D PrimaryTouch = FVector2D::ZeroVector;
-    for (int32 Finger = ETouchIndex::Touch1; Finger <= ETouchIndex::Touch10; ++Finger)
+    const float Dt = GetWorld() != nullptr ? GetWorld()->GetDeltaSeconds() : 0.0f;
+    int32 ViewWidth = 1;
+    int32 ViewHeight = 1;
+    GetViewportSize(ViewWidth, ViewHeight);
+
+    // Source tactile événementielle unique : APlayerController::InputTouch
+    // reçoit directement Started / FirstMove / Moved / Ended de FSceneViewport.
+    // Slate n'intercepte que les vrais boutons HUD.
+    TArray<FRicocheyMobileTouchSample> TouchSamples;
+    TouchSamples.Reserve(ActiveTouchSamples.Num());
+    bool bAnyRealTouch = !ActiveTouchSamples.IsEmpty();
+    for (TPair<int32, FRicocheyMobileTouchSample>& Pair : ActiveTouchSamples)
     {
-        float X = 0.0f;
-        float Y = 0.0f;
-        bool bPressed = false;
-        GetInputTouchState(static_cast<ETouchIndex::Type>(Finger), X, Y, bPressed);
-        if (bPressed)
+        FRicocheyMobileTouchSample& Sample = Pair.Value;
+        TouchSamples.Add(Sample);
+        Sample.bStartedThisFrame = false;
+        Sample.bFirstMoveThisFrame = false;
+        Sample.bMovedThisFrame = false;
+    }
+    if (bAnyRealTouch)
+    {
+        bTouchModeSeen = true;
+        NoteUserInput();
+    }
+
+    const ERicocheyMobileControlMode TouchControlMode = bOneFingerControlsEnabled
+        ? ERicocheyMobileControlMode::OneFinger
+        : ERicocheyMobileControlMode::Normal;
+    const double NowSeconds = GetWorld() != nullptr
+        ? static_cast<double>(GetWorld()->GetRealTimeSeconds())
+        : FPlatformTime::Seconds();
+    const FRicocheyMobileFrame TouchFrame = MobileTouchTracker.Update(
+        NowSeconds,
+        Dt,
+        Tunnel->GetSimulationState().Paddle,
+        FVector2D(static_cast<double>(ViewWidth), static_cast<double>(ViewHeight)),
+        TouchControlMode,
+        IsLiveGameplayInput(),
+        TouchSamples);
+
+    // ================= MODE TACTILE (mobile) : oracle Godot exact ============
+    if (bTouchModeSeen)
+    {
+        // La cible persiste au relachement : pas de recentrage, pas de saut.
+        Tunnel->SetPaddleInput(TouchFrame.PaddleTarget.X, TouchFrame.PaddleTarget.Y, true);
+        const bool bLaunchPulse = TouchFrame.bLaunchPulse || bDeferredTouchLaunchPulse;
+        bDeferredTouchLaunchPulse = false;
+        if (bLaunchPulse)
         {
-            if (TouchCount == 0)
+            if (bGameOverActive || bVictoryActive)
             {
-                PrimaryTouch = FVector2D(X, Y);
+                DismissGameOver(true);
+                return;
             }
-            ++TouchCount;
+            Tunnel->QueueLaunchTap();
         }
+        FRicocheyMobileDrive TouchDrive;
+        TouchDrive.bAdvance = TouchFrame.bAdvance;
+        TouchDrive.bBoost = TouchFrame.bBoost;
+        const FRicocheyMobileDrive FinalDrive = FRicocheyMobileControls::MergeHybridDrive(
+            TouchDrive,
+            bAdvanceHeld,
+            bBoostHeld,
+            bTouchAdvanceHeld,
+            bTouchBoostHeld);
+        if (FinalDrive.bBoost && !bLastAppliedTouchBoost)
+        {
+            // Confirmation courte au front montant : aucun bourdonnement
+            // continu pendant le maintien.
+            PlayHapticPulse(0.24f, 0.03f);
+        }
+        bLastAppliedTouchBoost = FinalDrive.bBoost;
+        Tunnel->SetAdvancePressed(FinalDrive.bAdvance);
+        Tunnel->SetBoostPressed(FinalDrive.bBoost);
+        return;
     }
-    if (TouchCount == 0)
-    {
-        // Plus aucun doigt : le prochain contact re-ancre le glissé.
-        bTouchDragActive = false;
-    }
+
+    // ================= MODE DESKTOP (souris/clavier), inchangé ===============
     FVector2D PaddleInput(KeyboardPaddleX, KeyboardPaddleY);
     bool bAbsolutePaddle = false;
-    if (TouchCount > 0)
-    {
-        // MODÈLE GODOT EXACT (main.gd:178) : 1 doigt maintenu N'IMPORTE OÙ =
-        // raquette en glissé RELATIF. À l'appui on ancre (écran + raquette),
-        // puis raquette = ancre + (doigt - départ) / viewport x 3. Pas de zone
-        // de préhension, pas de téléport/recentrage.
-        int32 ViewWidth = 1;
-        int32 ViewHeight = 1;
-        GetViewportSize(ViewWidth, ViewHeight);
-        if (!bTouchDragActive)
-        {
-            TouchDragStartScreen = PrimaryTouch;
-            TouchDragStartPaddle = Tunnel->GetSimulationState().Paddle;
-            bTouchDragActive = true;
-            PaddleInput = TouchDragStartPaddle;
-        }
-        else
-        {
-            const float Gain = 3.0f * FRicocheyUserSettings::Sensitivity;
-            PaddleInput.X = FMath::Clamp(
-                TouchDragStartPaddle.X + (PrimaryTouch.X - TouchDragStartScreen.X) / FMath::Max(1, ViewWidth) * Gain,
-                -1.0f, 1.0f);
-            PaddleInput.Y = FMath::Clamp(
-                TouchDragStartPaddle.Y - (PrimaryTouch.Y - TouchDragStartScreen.Y) / FMath::Max(1, ViewHeight) * Gain,
-                -1.0f, 1.0f);
-        }
-        bAbsolutePaddle = true;
-    }
-    else if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
+    if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
     {
         float MouseX = 0.0f;
         float MouseY = 0.0f;
-        int32 ViewWidth = 1;
-        int32 ViewHeight = 1;
-        GetViewportSize(ViewWidth, ViewHeight);
         if (GetMousePosition(MouseX, MouseY))
         {
             PaddleInput.X = FMath::Clamp((MouseX / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f, -1.0f, 1.0f);
@@ -1553,18 +2119,14 @@ void ARicocheyPlayerController::ApplyGameplayInput()
     }
     if (!bAbsolutePaddle)
     {
-        // SENSIBILITE (menu Options) : multiplie UNIQUEMENT les axes RELATIFS
-        // clavier/manette. Souris et tactile sont des CIBLES absolues : les
-        // multiplier deplacerait la cible visee, jamais la vitesse — interdit.
+        // Sensibilité : uniquement sur les axes RELATIFS clavier/manette.
         PaddleInput *= FRicocheyUserSettings::Sensitivity;
     }
-    // Contrôle unique : 1 doigt VISE (glissé relatif), 2 doigts AVANCENT,
-    // 3 doigts BOOSTENT. Jamais d'auto-avance : sans 2e doigt, on n'avance pas.
-    const bool bTouchAdvance = TouchCount >= 2;
-    const bool bTouchBoost = TouchCount >= 3;
+    (void)Dt;
     Tunnel->SetPaddleInput(PaddleInput.X, PaddleInput.Y, bAbsolutePaddle);
-    Tunnel->SetAdvancePressed(bAdvanceHeld || bTouchAdvanceHeld || bTouchAdvance);
-    Tunnel->SetBoostPressed(bBoostHeld || bTouchBoostHeld || bTouchBoost);
+    Tunnel->SetAdvancePressed(bAdvanceHeld || bTouchAdvanceHeld);
+    Tunnel->SetBoostPressed(bBoostHeld || bTouchBoostHeld);
+    bLastAppliedTouchBoost = false;
 }
 
 #if !UE_BUILD_SHIPPING

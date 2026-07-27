@@ -78,6 +78,10 @@ public:
     void Construct(const FArguments& InArgs);
     void Refresh();
     void CancelTouchActions();
+    bool HasCapturedGameplayTouches() const
+    {
+        return !CapturedGameplayTouchPointers.IsEmpty();
+    }
 
     virtual bool SupportsKeyboardFocus() const override { return true; }
     virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
@@ -94,6 +98,8 @@ public:
     virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     virtual FReply OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
+    virtual FReply OnTouchFirstMove(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
+    virtual FReply OnTouchMoved(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
     virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
     virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
     virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
@@ -106,6 +112,10 @@ private:
         const FVector2D& ScreenPosition,
         int32 PointerIndex = INDEX_NONE,
         bool bTouchPointer = false);
+    FReply HandleTouchMove(
+        const FGeometry& Geometry,
+        const FPointerEvent& TouchEvent,
+        bool bFirstMove);
     FReply ExecuteAction(
         const FRicocheyHitRegion& Region,
         const FVector2D& LocalPosition,
@@ -113,6 +123,7 @@ private:
         int32 PointerIndex,
         bool bTouchPointer);
     void ReleaseTouchPointer(int32 PointerIndex);
+    void ReleaseGameplayTouchPointer(int32 PointerIndex, bool bCaptureLost);
     void PublishTouchActions() const;
 
     int32 DrawTitleParity(
@@ -153,6 +164,14 @@ private:
     TSharedPtr<FSlateDynamicImageBrush> WideTitleBrush;
     TSharedPtr<FSlateDynamicImageBrush> PortraitTitleBrush;
     mutable TArray<FRicocheyHitRegion> HitRegions;
+    // Le HUD plein écran est le premier hit-test Slate. Un événement
+    // "Unhandled" ne traverse pas les widgets frères placés dessous : seul le
+    // START était reproposé au SViewport sur iOS, puis MOVE/END disparaissaient.
+    // Les gestes gameplay restent donc dans une route Slate unique et sont
+    // transmis explicitement au contrôleur. Slate associe sa capture au couple
+    // utilisateur/index de pointeur, ce qui conserve le vrai multi-touch.
+    TSet<int32> CapturedUiTouchPointers;
+    TSet<int32> CapturedGameplayTouchPointers;
     TSet<int32> AdvanceTouchPointers;
     TSet<int32> BoostTouchPointers;
     bool bMouseAdvanceHeld = false;

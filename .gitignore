@@ -68,3 +68,6 @@ source/unreal/*.xcodeproj/
 source/unreal/*.xcworkspace/
 # Sorties de build + captures QA (paquets Linux/iOS, benches) : hors dépôt.
 out/
+
+# Sauvegardes locales de builds signés (IPA, provisioning, binaires).
+backups/

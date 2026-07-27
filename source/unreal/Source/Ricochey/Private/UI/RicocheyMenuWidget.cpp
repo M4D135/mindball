@@ -21,13 +21,14 @@
 namespace
 {
 // Numero de build affiche sur l'ecran titre : une seule source de verite.
-constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 176");
+constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 189");
 
 // Raccourci local vers la table 3 langues (langue active du joueur).
 const TCHAR* Str(const ERicocheyText Text)
 {
     return FRicocheyStrings::Get(Text);
 }
+
 }
 
 namespace
@@ -40,6 +41,25 @@ const FLinearColor Orange(1.00f, 0.50f, 0.00f, 1.00f);
 const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
 const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
+
+FVector2D NormalizeTouchPosition(
+    const FGeometry& Geometry,
+    const FVector2D& ScreenPosition)
+{
+    const FVector2D Local = Geometry.AbsoluteToLocal(ScreenPosition);
+    const FVector2D Size = Geometry.GetLocalSize();
+    return FVector2D(
+        FMath::Clamp(Local.X / FMath::Max(1.0, Size.X), 0.0, 1.0),
+        FMath::Clamp(Local.Y / FMath::Max(1.0, Size.Y), 0.0, 1.0));
+}
+
+#if !UE_BUILD_SHIPPING
+TMap<int32, int32>& PendingTouchCaptureChecks()
+{
+    static TMap<int32, int32> Checks;
+    return Checks;
+}
+#endif
 
 FSlateFontInfo Font(const int32 Size, const bool bBold = false)
 {
@@ -480,6 +500,19 @@ void SRicocheyMenuWidget::Tick(
     const float InDeltaTime)
 {
     SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+#if !UE_BUILD_SHIPPING
+    for (const TPair<int32, int32>& Check : PendingTouchCaptureChecks())
+    {
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[TouchCapture] idx=%d user=%d captured=%d"),
+            Check.Key,
+            Check.Value,
+            HasMouseCaptureByUser(Check.Value, Check.Key) ? 1 : 0);
+    }
+    PendingTouchCaptureChecks().Reset();
+#endif
     DemoPulseTime = FMath::Fmod(DemoPulseTime + InDeltaTime, 1000.0f);
     const FVector2D Size = AllottedGeometry.GetLocalSize();
     const bool bNowPortrait = Size.Y > Size.X;
@@ -1097,28 +1130,75 @@ int32 SRicocheyMenuWidget::DrawGameplay(
 #endif
     DrawFramedButton(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W, Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 16 : 17);
     AddHit(C.Rect(QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W), ERicocheyUiAction::GameplayQuit);
+    const bool bNativeTouchUi = !FPlatformProperties::SupportsWindowedMode();
+    const bool bShowSimpleControls = bNativeTouchUi
+        && Owner->IsOneFingerControlsEnabled()
+        && !Owner->IsGameplayPaused();
     if (bPortrait)
     {
-#if UE_BUILD_SHIPPING
-        constexpr float PauseX = 8.0f;
-        constexpr float PauseWidth = 100.0f;
-#else
-        const float PauseX = Owner->IsAdminActive() ? 137.0f : 8.0f;
-        const float PauseWidth = Owner->IsAdminActive() ? 82.0f : 100.0f;
-#endif
-        DrawFramedButton(C, PauseX, H - 45.0f, PauseWidth, 42.0f,
-            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-            FLinearColor(0.35f, 0.62f, 1.0f), Owner->IsGameplayPaused() ? 10 : 16);
-        AddHit(C.Rect(PauseX, H - 45.0f, PauseWidth, 42.0f), ERicocheyUiAction::GameplayPause);
+        if (bShowSimpleControls)
+        {
+            constexpr float ButtonW = 72.0f;
+            constexpr float Gap = 4.0f;
+            constexpr float GroupW = ButtonW * 3.0f + Gap * 2.0f;
+            const float GroupX = (W - GroupW) * 0.5f;
+            const float ButtonY = H - 45.0f;
+            const float AdvanceX = GroupX + ButtonW + Gap;
+            const float BoostX = AdvanceX + ButtonW + Gap;
+            DrawFramedButton(C, GroupX, ButtonY, ButtonW, 42.0f,
+                Str(ERicocheyText::Pause), FLinearColor(0.35f, 0.62f, 1.0f), 11);
+            AddHit(C.Rect(GroupX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayPause);
+            DrawFramedButton(C, AdvanceX, ButtonY, ButtonW, 42.0f,
+                Str(ERicocheyText::Advance), FLinearColor(0.10f, 1.0f, 0.45f), 10,
+                !AdvanceTouchPointers.IsEmpty());
+            AddHit(C.Rect(AdvanceX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayAdvance);
+            DrawFramedButton(C, BoostX, ButtonY, ButtonW, 42.0f,
+                Str(ERicocheyText::Boost), FLinearColor(1.0f, 0.18f, 0.68f), 11,
+                !BoostTouchPointers.IsEmpty());
+            AddHit(C.Rect(BoostX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayBoost);
+        }
+        else
+        {
+            constexpr float PauseWidth = 100.0f;
+            const float PauseX = (W - PauseWidth) * 0.5f;
+            DrawFramedButton(C, PauseX, H - 45.0f, PauseWidth, 42.0f,
+                Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+                FLinearColor(0.35f, 0.62f, 1.0f), Owner->IsGameplayPaused() ? 9 : 15);
+            AddHit(C.Rect(PauseX, H - 45.0f, PauseWidth, 42.0f), ERicocheyUiAction::GameplayPause);
+        }
     }
     else
     {
-        const float PauseX = (W - 122.0f) * 0.5f;
-        DrawFramedButton(C, PauseX, 378.0f, 122.0f, 47.0f,
-            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-            FLinearColor(0.35f, 0.62f, 1.0f),
-            Owner->IsGameplayPaused() ? 12 : 17);
-        AddHit(C.Rect(PauseX, 378.0f, 122.0f, 47.0f), ERicocheyUiAction::GameplayPause);
+        if (bShowSimpleControls)
+        {
+            constexpr float ButtonW = 112.0f;
+            constexpr float Gap = 8.0f;
+            constexpr float GroupW = ButtonW * 3.0f + Gap * 2.0f;
+            const float GroupX = (W - GroupW) * 0.5f;
+            const float AdvanceX = GroupX + ButtonW + Gap;
+            const float BoostX = AdvanceX + ButtonW + Gap;
+            DrawFramedButton(C, GroupX, 378.0f, ButtonW, 47.0f,
+                Str(ERicocheyText::Pause), FLinearColor(0.35f, 0.62f, 1.0f), 15);
+            AddHit(C.Rect(GroupX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayPause);
+            DrawFramedButton(C, AdvanceX, 378.0f, ButtonW, 47.0f,
+                Str(ERicocheyText::Advance), FLinearColor(0.10f, 1.0f, 0.45f), 14,
+                !AdvanceTouchPointers.IsEmpty());
+            AddHit(C.Rect(AdvanceX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayAdvance);
+            DrawFramedButton(C, BoostX, 378.0f, ButtonW, 47.0f,
+                Str(ERicocheyText::Boost), FLinearColor(1.0f, 0.18f, 0.68f), 15,
+                !BoostTouchPointers.IsEmpty());
+            AddHit(C.Rect(BoostX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayBoost);
+        }
+        else
+        {
+            constexpr float PauseWidth = 122.0f;
+            const float PauseX = (W - PauseWidth) * 0.5f;
+            DrawFramedButton(C, PauseX, 378.0f, PauseWidth, 47.0f,
+                Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+                FLinearColor(0.35f, 0.62f, 1.0f),
+                Owner->IsGameplayPaused() ? 12 : 17);
+            AddHit(C.Rect(PauseX, 378.0f, PauseWidth, 47.0f), ERicocheyUiAction::GameplayPause);
+        }
     }
 #if !UE_BUILD_SHIPPING
     if (Owner->IsAdminActive())
@@ -1128,17 +1208,17 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
     }
 #endif
-    if (Owner->IsOneFingerControlsEnabled())
+    // Rappel discret : NORMAL reste le defaut 1/2/3 doigts. En mode 1 DOIGT,
+    // le doigt vise seulement ; AVANCE et BOOST sont deux maintiens explicites.
+    if (bNativeTouchUi)
     {
-        const float ActionWidth = bPortrait ? 94.0f : 108.0f;
-        const float ActionHeight = bPortrait ? 46.0f : 42.0f;
-        const float ActionX = W - ActionWidth - (bPortrait ? 10.0f : 18.0f);
-        const float AdvanceY = bPortrait ? H - 158.0f : 272.0f;
-        const float BoostY = AdvanceY - ActionHeight - 8.0f;
-        DrawFramedButton(C, ActionX, BoostY, ActionWidth, ActionHeight, Str(ERicocheyText::Boost), Magenta, bPortrait ? 13 : 12);
-        DrawFramedButton(C, ActionX, AdvanceY, ActionWidth, ActionHeight, Str(ERicocheyText::Advance), Cyan, bPortrait ? 12 : 11);
-        AddHit(C.Rect(ActionX, BoostY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayBoost);
-        AddHit(C.Rect(ActionX, AdvanceY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayAdvance);
+        const float HintY = bPortrait ? H - 70.0f : H - 54.0f;
+        C.Centered(0.0f, HintY, W, 22.0f,
+            Owner->IsOneFingerControlsEnabled()
+                ? Str(ERicocheyText::TouchOneFingerHint)
+                : Str(ERicocheyText::TouchGestureHint),
+            bPortrait ? 11 : 10,
+            FLinearColor(0.62f, 0.80f, 0.92f, 0.50f), true);
     }
 
     // Ecran de victoire ULTIMATE LIGHT : l'episode entier est termine.
@@ -1959,6 +2039,23 @@ void SRicocheyMenuWidget::AddHit(const FSlateRect& Rect, const ERicocheyUiAction
 
 FReply SRicocheyMenuWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+    // Un toucher gameplay non géré par OnTouchStarted est reproposé comme
+    // événement souris tactile. Il doit continuer jusqu'au SViewport.
+    if (MouseEvent.IsTouchEvent())
+    {
+        return FReply::Unhandled();
+    }
+#if PLATFORM_IOS
+    // Slate/UIKit duplique parfois un toucher en clic souris mais ne livre pas
+    // toujours le MouseUp. Les gestes reels passent par OnTouchStarted/Ended :
+    // absorber cette copie evite tout bouton d'avance ou de boost verrouille.
+    static_cast<void>(MyGeometry);
+    static_cast<void>(MouseEvent);
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
+    return FReply::Handled();
+#else
     ARicocheyPlayerController* Owner = PlayerController.Get();
     if (Owner != nullptr && Owner->ConsumeInputDuringDemo())
     {
@@ -2010,6 +2107,7 @@ FReply SRicocheyMenuWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const
         return FReply::Handled();
     }
     return HandlePointer(MyGeometry, MouseEvent.GetScreenSpacePosition());
+#endif
 }
 
 FReply SRicocheyMenuWidget::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -2022,6 +2120,17 @@ FReply SRicocheyMenuWidget::OnMouseButtonDoubleClick(const FGeometry& MyGeometry
 FReply SRicocheyMenuWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
     static_cast<void>(MyGeometry);
+    if (MouseEvent.IsTouchEvent())
+    {
+        return FReply::Unhandled();
+    }
+#if PLATFORM_IOS
+    static_cast<void>(MouseEvent);
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
+    return FReply::Handled();
+#else
     const FKey Button = MouseEvent.GetEffectingButton();
     bool bChanged = false;
     if (Button == EKeys::LeftMouseButton && bMouseAdvanceHeld)
@@ -2040,44 +2149,211 @@ FReply SRicocheyMenuWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const F
     }
     PublishTouchActions();
     return FReply::Handled();
+#endif
 }
 
 FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return FReply::Unhandled();
+    }
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
         if (Owner->ConsumeInputDuringDemo())
         {
             return FReply::Handled();
         }
+        const FVector2D Local = MyGeometry.AbsoluteToLocal(InTouchEvent.GetScreenSpacePosition());
+        bool bStartsOnUi = false;
+        for (int32 Index = HitRegions.Num() - 1; Index >= 0; --Index)
+        {
+            if (HitRegions[Index].Rect.ContainsPoint(Local))
+            {
+                bStartsOnUi = true;
+                break;
+            }
+        }
+        // Le HUD est un frère du SViewport et le recouvre entièrement. Sur iOS,
+        // un START géré sans capture ne garantit ni MOVE ni END dès que le doigt
+        // quitte son chemin Slate initial. ProcessReply associe CaptureMouse au
+        // PointerIndex de l'événement : chaque doigt garde donc sa propre
+        // capture et le multi-touch reste indépendant.
+        if (!bStartsOnUi)
+        {
+            CapturedGameplayTouchPointers.Add(PointerIndex);
+#if !UE_BUILD_SHIPPING
+            PendingTouchCaptureChecks().Add(PointerIndex, InTouchEvent.GetUserIndex());
+#endif
+            Owner->NotifyTouchStarted(
+                PointerIndex,
+                NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()),
+                false);
+            return FReply::Handled()
+                .CaptureMouse(SharedThis(this))
+                .PreventThrottling();
+        }
+        CapturedUiTouchPointers.Add(PointerIndex);
+        FReply Reply = HandlePointer(
+            MyGeometry,
+            InTouchEvent.GetScreenSpacePosition(),
+            PointerIndex,
+            true);
+        if (Reply.IsEventHandled())
+        {
+            return Reply;
+        }
+        CapturedUiTouchPointers.Remove(PointerIndex);
     }
-    return HandlePointer(
-        MyGeometry,
-        InTouchEvent.GetScreenSpacePosition(),
-        InTouchEvent.GetPointerIndex(),
-        true);
+    return FReply::Unhandled();
+}
+
+FReply SRicocheyMenuWidget::OnTouchFirstMove(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent)
+{
+    return HandleTouchMove(MyGeometry, InTouchEvent, true);
+}
+
+FReply SRicocheyMenuWidget::OnTouchMoved(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent)
+{
+    return HandleTouchMove(MyGeometry, InTouchEvent, false);
+}
+
+FReply SRicocheyMenuWidget::HandleTouchMove(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent,
+    const bool bFirstMove)
+{
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return FReply::Unhandled();
+    }
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        if (ARicocheyPlayerController* Owner = PlayerController.Get())
+        {
+            const FVector2D Normalized = NormalizeTouchPosition(
+                MyGeometry,
+                InTouchEvent.GetScreenSpacePosition());
+            if (bFirstMove)
+            {
+                Owner->NotifyTouchFirstMove(PointerIndex, Normalized);
+            }
+            else
+            {
+                Owner->NotifyTouchMoved(PointerIndex, Normalized);
+            }
+        }
+        return FReply::Handled().PreventThrottling();
+    }
+    if (!CapturedUiTouchPointers.Contains(PointerIndex))
+    {
+        return FReply::Unhandled();
+    }
+    return FReply::Handled();
 }
 
 FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
-    ReleaseTouchPointer(InTouchEvent.GetPointerIndex());
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        if (ARicocheyPlayerController* Owner = PlayerController.Get())
+        {
+            // UIKit joint parfois le dernier delta à END. L'appliquer avant le
+            // retrait garantit une cible finale exacte et persistante.
+            Owner->NotifyTouchMoved(
+                PointerIndex,
+                NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
+        }
+        ReleaseGameplayTouchPointer(PointerIndex, false);
+        return FReply::Handled().ReleaseMouseCapture();
+    }
+    if (!CapturedUiTouchPointers.Contains(PointerIndex))
+    {
+        return FReply::Unhandled();
+    }
+    ReleaseTouchPointer(PointerIndex);
     return FReply::Handled();
 }
 
 void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
-    CancelTouchActions();
+    // Le focus Slate peut changer pendant un geste sans que l'application
+    // perde réellement le premier plan. Le contrôleur purge les gestes
+    // gameplay sur la vraie désactivation ; ici, seuls les boutons HUD sont
+    // relâchés afin de ne pas couper un glissé valide.
+    CapturedUiTouchPointers.Reset();
+    AdvanceTouchPointers.Reset();
+    BoostTouchPointers.Reset();
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
     SCompoundWidget::OnFocusLost(InFocusEvent);
 }
 
 void SRicocheyMenuWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
-    CancelTouchActions();
+    const int32 PointerIndex = CaptureLostEvent.PointerIndex;
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchCapture] LOST idx=%d user=%d gameplay=%d ui=%d"),
+        PointerIndex,
+        CaptureLostEvent.UserIndex,
+        CapturedGameplayTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0);
+#endif
+    if (PointerIndex == INDEX_NONE)
+    {
+        CancelTouchActions();
+        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+        return;
+    }
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        ReleaseGameplayTouchPointer(PointerIndex, true);
+        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+        return;
+    }
+    if (!CapturedUiTouchPointers.Contains(PointerIndex))
+    {
+        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+        return;
+    }
+    ReleaseTouchPointer(PointerIndex);
     SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
 void SRicocheyMenuWidget::CancelTouchActions()
 {
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchReset] CancelTouchActions gameplay=%d ui=%d advance=%d boost=%d"),
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        AdvanceTouchPointers.Num(),
+        BoostTouchPointers.Num());
+#endif
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        TArray<int32> GameplayPointers = CapturedGameplayTouchPointers.Array();
+        GameplayPointers.Sort();
+        for (const int32 PointerIndex : GameplayPointers)
+        {
+            Owner->NotifyTouchCaptureLost(PointerIndex);
+        }
+    }
+    CapturedGameplayTouchPointers.Reset();
+    CapturedUiTouchPointers.Reset();
     AdvanceTouchPointers.Reset();
     BoostTouchPointers.Reset();
     bMouseAdvanceHeld = false;
@@ -2087,9 +2363,31 @@ void SRicocheyMenuWidget::CancelTouchActions()
 
 void SRicocheyMenuWidget::ReleaseTouchPointer(const int32 PointerIndex)
 {
+    CapturedUiTouchPointers.Remove(PointerIndex);
     AdvanceTouchPointers.Remove(PointerIndex);
     BoostTouchPointers.Remove(PointerIndex);
     PublishTouchActions();
+}
+
+void SRicocheyMenuWidget::ReleaseGameplayTouchPointer(
+    const int32 PointerIndex,
+    const bool bCaptureLost)
+{
+    if (CapturedGameplayTouchPointers.Remove(PointerIndex) == 0)
+    {
+        return;
+    }
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        if (bCaptureLost)
+        {
+            Owner->NotifyTouchCaptureLost(PointerIndex);
+        }
+        else
+        {
+            Owner->NotifyTouchEnded(PointerIndex);
+        }
+    }
 }
 
 void SRicocheyMenuWidget::PublishTouchActions() const

@@ -137,6 +137,9 @@ public:
     void SetPaddleInput(float X, float Y, bool bAbsolute = false);
     void SetAdvancePressed(bool bPressed);
     void SetBoostPressed(bool bPressed);
+    // Latch jusqu'au prochain vrai pas fixe (un rendu 120/144 Hz ne perd pas
+    // le tap iPhone entre deux ticks de simulation).
+    void QueueLaunchTap();
 #if !UE_BUILD_SHIPPING
     void SetGodMode(bool bEnabled) { bGodMode = bEnabled; }
 #else
@@ -201,7 +204,8 @@ public:
     const FRicocheySimulationState& GetSimulationState() const { return Simulation.GetState(); }
     // Zone-cible ECRAN de la raquette (px) : centre + rayon projetés depuis sa
     // position monde. Sert à n'engager la visée tactile QUE si le doigt part
-    // SUR la raquette. Vrai si la projection est valide.
+    // SUR la raquette. Une reconstruction normalisee couvre la premiere frame
+    // Metal si la projection n'est pas encore disponible.
     bool GetPaddleGrabZone(class APlayerController* PC, FVector2D& OutCenterPx, float& OutRadiusPx) const;
     const FRicocheyLevelPack& GetLevelPack() const { return LevelPack; }
     int32 GetCurrentStageIndex() const { return CurrentStageIndex; }
@@ -576,6 +580,7 @@ private:
     int32 LoadedEpisode = 1;
     FRicocheySimulation Simulation;
     FRicocheyInputFrame CurrentInput;
+    bool bLaunchQueued = false;
     TArray<FRicocheyStageData> EditorUndoStack;
     TArray<FRicocheyStageData> EditorRedoStack;
     TMap<int32, TArray<FRicocheyStageData>> EditorUndoHistory;
@@ -679,6 +684,7 @@ private:
     float StageClearT = 0.0f;
     float CatchPulseT = 0.0f;
     bool bLastCatchClutch = false;
+    bool bLastCatchClean = false;
     float ImpactLightT = 0.0f;
     float ImpactLightStrength = 0.0f;
     FVector ImpactLightAnchor = FVector::ZeroVector;

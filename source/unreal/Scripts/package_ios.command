@@ -42,6 +42,12 @@ if [[ "${RICOCHEY_IOS_DISTRIBUTION:-0}" == "1" ]]; then
 fi
 
 mkdir -p "$ARCHIVE_DIR"
+# Xcode copie l'executable dans le bundle existant. Si un ancien bundle
+# contient deja un dossier portant le nom de l'executable, le nouveau binaire
+# est imbrique en Ricochey/Ricochey et codesign refuse l'app. Toujours repartir
+# d'un bundle vide ; les builds physiques conserves sont archives dans backups/.
+rm -rf -- "$PROJECT_DIR/Binaries/IOS/Ricochey.app"
+find "$ARCHIVE_DIR" -maxdepth 1 -type d -name '*.app' -prune -exec rm -rf -- {} +
 # Ne jamais reutiliser silencieusement l'IPA du build precedent lorsque
 # UE/Xcode ne produit qu'une nouvelle .app.
 find "$ARCHIVE_DIR" -maxdepth 1 -type f -name '*.ipa' -delete

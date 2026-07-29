@@ -66,10 +66,10 @@ bool FRicocheyMobilePolicyParityTest::RunTest(const FString& Parameters)
     const FRicocheyMobileDrive NormalThree = FRicocheyMobileControls::Drive(
         ERicocheyMobileControlMode::Normal, true, 3);
     TestFalse(TEXT("NORMAL: one finger aims only"), NormalOne.bAdvance);
-    TestTrue(TEXT("NORMAL: two fingers advance"), NormalTwo.bAdvance);
-    TestFalse(TEXT("NORMAL: two fingers do not boost"), NormalTwo.bBoost);
-    TestTrue(TEXT("NORMAL: three fingers advance"), NormalThree.bAdvance);
-    TestTrue(TEXT("NORMAL: three fingers boost"), NormalThree.bBoost);
+    TestFalse(TEXT("NORMAL: two aiming fingers never advance"), NormalTwo.bAdvance);
+    TestFalse(TEXT("NORMAL: two aiming fingers never boost"), NormalTwo.bBoost);
+    TestFalse(TEXT("NORMAL: three aiming fingers never advance"), NormalThree.bAdvance);
+    TestFalse(TEXT("NORMAL: three aiming fingers never boost"), NormalThree.bBoost);
 
     const FRicocheyMobileDrive SimpleReleased = FRicocheyMobileControls::Drive(
         ERicocheyMobileControlMode::OneFinger, true, 0);
@@ -82,6 +82,22 @@ bool FRicocheyMobilePolicyParityTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("ONE FINGER: aiming touch never boosts"), SimpleHeld.bBoost);
     TestFalse(TEXT("ONE FINGER: extra aiming touches still never advance"), SimpleSecond.bAdvance);
     TestFalse(TEXT("ONE FINGER: extra aiming touches still never boost"), SimpleSecond.bBoost);
+
+    const FRicocheyMobileDrive ThrottleIdle =
+        FRicocheyMobileControls::DriveFromThrottleLevel(true, 0);
+    const FRicocheyMobileDrive ThrottleAdvance =
+        FRicocheyMobileControls::DriveFromThrottleLevel(true, 1);
+    const FRicocheyMobileDrive ThrottleBoost =
+        FRicocheyMobileControls::DriveFromThrottleLevel(true, 2);
+    const FRicocheyMobileDrive ThrottlePaused =
+        FRicocheyMobileControls::DriveFromThrottleLevel(false, 2);
+    TestFalse(TEXT("Throttle idle is stopped"), ThrottleIdle.bAdvance);
+    TestTrue(TEXT("Throttle level 1 advances"), ThrottleAdvance.bAdvance);
+    TestFalse(TEXT("Throttle level 1 does not boost"), ThrottleAdvance.bBoost);
+    TestTrue(TEXT("Throttle level 2 advances"), ThrottleBoost.bAdvance);
+    TestTrue(TEXT("Throttle level 2 boosts"), ThrottleBoost.bBoost);
+    TestFalse(TEXT("Paused throttle cannot advance"), ThrottlePaused.bAdvance);
+    TestFalse(TEXT("Paused throttle cannot boost"), ThrottlePaused.bBoost);
 
     const FRicocheyMobileDrive ExplicitAdvance = FRicocheyMobileControls::MergeHybridDrive(
         SimpleHeld, false, false, true, false);
@@ -112,12 +128,120 @@ bool FRicocheyMobilePolicyParityTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Paused short tap never advances"), PausedTap.bAdvance);
     TestFalse(TEXT("Paused short tap never boosts"), PausedTap.bBoost);
 
-    TestEqual(TEXT("Touch settings schema migrates to explicit controls v3"),
-        FRicocheyMobileControls::SettingsVersion, 3);
+    TestEqual(TEXT("Touch settings schema migrates to virtual throttle v4"),
+        FRicocheyMobileControls::SettingsVersion, 4);
     TestFalse(TEXT("Gameplay touch end must reach the scene viewport"),
         FRicocheyMobileControls::ShouldConsumeTouchEnd(false));
     TestTrue(TEXT("HUD touch end remains consumed by Slate"),
         FRicocheyMobileControls::ShouldConsumeTouchEnd(true));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyMobileVirtualThrottleStylesTest,
+    "Ricochey.Input.Mobile.VirtualThrottleStyles",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyMobileVirtualThrottleStylesTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    TestEqual(TEXT("Ten selectable throttle styles"),
+        FRicocheyMobileControls::ThrottleStyleCount, 10);
+    TestEqual(TEXT("Three selectable throttle positions"),
+        FRicocheyMobileControls::ThrottlePositionCount, 3);
+    TestEqual(TEXT("Style clamps low"),
+        FRicocheyMobileControls::ClampThrottleStyle(-7), 0);
+    TestEqual(TEXT("Style clamps high"),
+        FRicocheyMobileControls::ClampThrottleStyle(99), 9);
+    TestEqual(TEXT("Position clamps low"),
+        FRicocheyMobileControls::ClampThrottlePosition(-2), 0);
+    TestEqual(TEXT("Position clamps high"),
+        FRicocheyMobileControls::ClampThrottlePosition(8), 2);
+    TestTrue(
+        TEXT("Slate capture flush preserves a throttle-only gesture"),
+        FRicocheyMobileControls::ShouldPreserveCapturedGesture(true, false, true, true));
+    TestFalse(
+        TEXT("Application deactivation still clears the throttle"),
+        FRicocheyMobileControls::ShouldPreserveCapturedGesture(true, false, true, false));
+    TestFalse(
+        TEXT("Pause still clears the throttle"),
+        FRicocheyMobileControls::ShouldPreserveCapturedGesture(true, true, true, true));
+    TestFalse(
+        TEXT("A flush without a captured gesture does not preserve stale input"),
+        FRicocheyMobileControls::ShouldPreserveCapturedGesture(true, false, false, true));
+
+    const FVector2D LowerPress(0.50, 0.76);
+    const FVector2D UpperPress(0.50, 0.18);
+    for (int32 Style = 0; Style < FRicocheyMobileControls::ThrottleStyleCount; ++Style)
+    {
+        const bool bRelative = FRicocheyMobileControls::IsRelativeThrottleStyle(Style);
+        int32 Level = FRicocheyMobileControls::ResolveThrottleLevel(
+            Style,
+            LowerPress,
+            LowerPress,
+            0,
+            true);
+        TestEqual(
+            *FString::Printf(TEXT("Style %d lower press starts ADVANCE"), Style),
+            Level,
+            static_cast<int32>(ERicocheyThrottleLevel::Advance));
+
+        if (bRelative)
+        {
+            Level = FRicocheyMobileControls::ResolveThrottleLevel(
+                Style,
+                LowerPress,
+                FVector2D(0.50, 0.44),
+                Level,
+                false);
+            TestEqual(
+                *FString::Printf(TEXT("Relative style %d upward slide reaches BOOST"), Style),
+                Level,
+                static_cast<int32>(ERicocheyThrottleLevel::Boost));
+            Level = FRicocheyMobileControls::ResolveThrottleLevel(
+                Style,
+                LowerPress,
+                FVector2D(0.50, 0.72),
+                Level,
+                false);
+            TestEqual(
+                *FString::Printf(TEXT("Relative style %d downward return reaches ADVANCE"), Style),
+                Level,
+                static_cast<int32>(ERicocheyThrottleLevel::Advance));
+        }
+        else
+        {
+            Level = FRicocheyMobileControls::ResolveThrottleLevel(
+                Style,
+                UpperPress,
+                UpperPress,
+                0,
+                true);
+            TestEqual(
+                *FString::Printf(TEXT("Split style %d upper press reaches BOOST"), Style),
+                Level,
+                static_cast<int32>(ERicocheyThrottleLevel::Boost));
+            Level = FRicocheyMobileControls::ResolveThrottleLevel(
+                Style,
+                UpperPress,
+                LowerPress,
+                Level,
+                false);
+            TestEqual(
+                *FString::Printf(TEXT("Split style %d lower zone returns ADVANCE"), Style),
+                Level,
+                static_cast<int32>(ERicocheyThrottleLevel::Advance));
+        }
+
+        const FRicocheyMobileDrive Released =
+            FRicocheyMobileControls::DriveFromThrottleLevel(true, 0);
+        TestFalse(
+            *FString::Printf(TEXT("Style %d release cannot latch advance"), Style),
+            Released.bAdvance);
+        TestFalse(
+            *FString::Printf(TEXT("Style %d release cannot latch boost"), Style),
+            Released.bBoost);
+    }
     return true;
 }
 
@@ -175,7 +299,7 @@ bool FRicocheyMobileTouchEventRegistryTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("2-finger sequence: second START"), E1.Num(), 1);
     if (E1.Num() > 0)
     {
-        CheckEvent(E1[0], ERicocheyMobileTouchTrackerEventType::Started, 1, false, true, 2, 0, true, false);
+        CheckEvent(E1[0], ERicocheyMobileTouchTrackerEventType::Started, 1, false, true, 2, 0, false, false);
     }
 
     Tracker.ClearEventLog();
@@ -214,9 +338,9 @@ bool FRicocheyMobileTouchEventRegistryTest::RunTest(const FString& Parameters)
     if (E4.Num() > 2)
     {
         // Tous les événements d'une même image publient son état final.
-        CheckEvent(E4[0], ERicocheyMobileTouchTrackerEventType::Started, 0, false, true, 3, 0, true, true);
-        CheckEvent(E4[1], ERicocheyMobileTouchTrackerEventType::Started, 1, false, true, 3, 0, true, true);
-        CheckEvent(E4[2], ERicocheyMobileTouchTrackerEventType::Started, 2, false, true, 3, 0, true, true);
+        CheckEvent(E4[0], ERicocheyMobileTouchTrackerEventType::Started, 0, false, true, 3, 0, false, false);
+        CheckEvent(E4[1], ERicocheyMobileTouchTrackerEventType::Started, 1, false, true, 3, 0, false, false);
+        CheckEvent(E4[2], ERicocheyMobileTouchTrackerEventType::Started, 2, false, true, 3, 0, false, false);
     }
 
     Tracker.ClearEventLog();
@@ -330,13 +454,13 @@ bool FRicocheyMobileNormalHumanSequenceTest::RunTest(const FString& Parameters)
     Frame = Tracker.Update(
         0.20, 0.10f, Frame.PaddleTarget, Viewport, Mode, true,
         {Touch(0, 600.0f, 450.0f), Touch(1, 760.0f, 700.0f)});
-    TestTrue(TEXT("Second finger starts advance"), Frame.bAdvance);
-    TestFalse(TEXT("Second finger still not boost"), Frame.bBoost);
+    TestFalse(TEXT("Second aiming finger never starts advance"), Frame.bAdvance);
+    TestFalse(TEXT("Second aiming finger never starts boost"), Frame.bBoost);
 
     Frame = Tracker.Update(
         0.30, 0.10f, Frame.PaddleTarget, Viewport, Mode, true,
         {Touch(0, 600.0f, 450.0f), Touch(1, 760.0f, 700.0f), Touch(2, 200.0f, 700.0f)});
-    TestTrue(TEXT("Third finger starts boost"), Frame.bBoost);
+    TestFalse(TEXT("Third aiming finger never starts boost"), Frame.bBoost);
 
     Frame = Tracker.Update(
         0.40, 0.10f, Frame.PaddleTarget, Viewport, Mode, true,
@@ -357,9 +481,9 @@ bool FRicocheyMobileNormalHumanSequenceTest::RunTest(const FString& Parameters)
         0.50, 0.05f, FrozenTarget, Viewport, Mode, true,
         {Touch(1, 100.0f, 100.0f), Touch(2, 400.0f, 400.0f)});
     TestEqual(TEXT("A genuinely new finger may become primary"), Frame.PrimaryFingerIndex, 2);
-    TestTrue(TEXT("Two gameplay fingers still advance"), Frame.bAdvance);
+    TestFalse(TEXT("Two gameplay fingers still never advance"), Frame.bAdvance);
 
-    // Un doigt PAUSE/QUIT/BOOST ne participe jamais au seuil 2/3 doigts.
+    // Un doigt HUD ne participe jamais au tracker de visee.
     Tracker.Reset(FVector2D::ZeroVector);
     Frame = Tracker.Update(
         1.00, 0.0f, FVector2D::ZeroVector, Viewport, Mode, true,
@@ -371,7 +495,7 @@ bool FRicocheyMobileNormalHumanSequenceTest::RunTest(const FString& Parameters)
         1.10, 0.10f, Frame.PaddleTarget, Viewport, Mode, true,
         {Touch(0, 50.0f, 950.0f, true), Touch(1, 500.0f, 500.0f), Touch(2, 800.0f, 500.0f)});
     TestEqual(TEXT("Only two real gameplay fingers counted"), Frame.GameplayTouchCount, 2);
-    TestTrue(TEXT("Two real fingers advance despite HUD contact"), Frame.bAdvance);
+    TestFalse(TEXT("Two real aiming fingers never advance"), Frame.bAdvance);
     TestFalse(TEXT("HUD contact never creates a false third-finger boost"), Frame.bBoost);
 
     // Rotation : reinitialiser sur la position courante puis revoir le doigt
@@ -432,8 +556,13 @@ bool FRicocheyMobileBoostReleaseRegressionTest::RunTest(const FString& Parameter
     FRicocheyMobileFrame Frame = Tracker.Update(
         0.00, 0.0f, FVector2D(0.42f, -0.18f), Viewport, Mode, true,
         {Touch(0, 500.0f, 900.0f), Touch(1, 850.0f, 1600.0f), Touch(2, 250.0f, 1900.0f)});
-    TestTrue(TEXT("Three fingers engage advance"), Frame.bAdvance);
-    TestTrue(TEXT("Three fingers engage boost"), Frame.bBoost);
+    TestFalse(TEXT("Three aiming fingers cannot engage advance"), Frame.bAdvance);
+    TestFalse(TEXT("Three aiming fingers cannot engage boost"), Frame.bBoost);
+
+    const FRicocheyMobileDrive HeldThrottleBoost =
+        FRicocheyMobileControls::DriveFromThrottleLevel(true, 2);
+    TestTrue(TEXT("Held virtual throttle engages advance"), HeldThrottleBoost.bAdvance);
+    TestTrue(TEXT("Held virtual throttle engages boost"), HeldThrottleBoost.bBoost);
 
     Tracker.NotifyReleased(2, 0.005);
     Frame = Tracker.Update(
@@ -442,8 +571,8 @@ bool FRicocheyMobileBoostReleaseRegressionTest::RunTest(const FString& Parameter
          Touch(1, 850.0f, 1600.0f, false, true, false)});
     TestEqual(TEXT("Releasing third finger leaves exactly two contacts"),
         Frame.GameplayTouchCount, 2);
-    TestTrue(TEXT("Three-to-two transition keeps advance held"), Frame.bAdvance);
-    TestFalse(TEXT("Three-to-two transition cuts boost immediately"), Frame.bBoost);
+    TestFalse(TEXT("Three-to-two aiming transition remains stopped"), Frame.bAdvance);
+    TestFalse(TEXT("Three-to-two aiming transition remains without boost"), Frame.bBoost);
 
     Tracker.NotifyReleased(1, 0.008);
     Frame = Tracker.Update(
@@ -479,6 +608,10 @@ bool FRicocheyMobileBoostReleaseRegressionTest::RunTest(const FString& Parameter
     TestFalse(TEXT("Boost cannot relatch without a new contact"), Frame.bBoost);
 
     FRicocheyMobileDrive StoppedTouch;
+    const FRicocheyMobileDrive ReleasedThrottle =
+        FRicocheyMobileControls::DriveFromThrottleLevel(true, 0);
+    TestFalse(TEXT("Virtual throttle END clears advance atomically"), ReleasedThrottle.bAdvance);
+    TestFalse(TEXT("Virtual throttle END clears boost atomically"), ReleasedThrottle.bBoost);
     const FRicocheyMobileDrive IosDrive = FRicocheyMobileControls::MergeHybridDrive(
         StoppedTouch,
         false,
@@ -561,8 +694,8 @@ bool FRicocheyMobilePaddleGrabRegressionTest::RunTest(const FString& Parameters)
             Touch(2, 800.0f, 2100.0f, false, false),
         });
     TestEqual(TEXT("Off-paddle fingers never steal aim"), Frame.PrimaryFingerIndex, INDEX_NONE);
-    TestTrue(TEXT("Two or more explicit fingers still advance"), Frame.bAdvance);
-    TestTrue(TEXT("Three explicit fingers still boost"), Frame.bBoost);
+    TestFalse(TEXT("Off-paddle fingers never advance"), Frame.bAdvance);
+    TestFalse(TEXT("Off-paddle fingers never boost"), Frame.bBoost);
 
     Tracker.NotifyReleased(0, 0.14);
     Tracker.NotifyReleased(1, 0.14);

@@ -244,13 +244,11 @@ void ARicocheyPlayerController::FlushPressedKeys()
 {
     const bool bPreserveActiveIosGesture =
 #if PLATFORM_IOS
-        Screen == ERicocheyScreen::Gameplay
-        && !bGameplayPaused
-        && !ActiveTouchSamples.IsEmpty()
-        && MenuWidget.IsValid()
-        && MenuWidget->HasCapturedGameplayTouches()
-        && FSlateApplication::IsInitialized()
-        && FSlateApplication::Get().IsActive();
+        FRicocheyMobileControls::ShouldPreserveCapturedGesture(
+            Screen == ERicocheyScreen::Gameplay,
+            bGameplayPaused,
+            MenuWidget.IsValid() && MenuWidget->HasCapturedTouchGesture(),
+            FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive());
 #else
         false;
 #endif
@@ -258,9 +256,10 @@ void ARicocheyPlayerController::FlushPressedKeys()
     UE_LOG(
         LogTemp,
         Display,
-        TEXT("[TouchReset] FlushPressedKeys screen=%d active=%d preserve=%d"),
+        TEXT("[TouchReset] FlushPressedKeys screen=%d gameplay=%d gesture=%d preserve=%d"),
         static_cast<int32>(Screen),
         ActiveTouchSamples.Num(),
+        MenuWidget.IsValid() && MenuWidget->HasCapturedTouchGesture() ? 1 : 0,
         bPreserveActiveIosGesture ? 1 : 0);
 #endif
     Super::FlushPressedKeys();
@@ -1211,10 +1210,8 @@ void ARicocheyPlayerController::LoadOptions()
     GConfig->GetBool(OptionsSection, TEXT("OneFingerControls"), bOneFingerControlsEnabled, GGameUserSettingsIni);
     int32 TouchControlsVersion = 0;
     GConfig->GetInt(OptionsSection, TEXT("TouchControlsVersion"), TouchControlsVersion, GGameUserSettingsIni);
-    // Migration v3 : le mode 1 doigt n'entraine plus aucune propulsion par la
-    // visée et le boost n'est plus une impulsion temporisée. Une installation
-    // existante repart une fois en NORMAL afin de ne pas conserver l'ancien
-    // comportement ambigu.
+    // Migration v4 : la visee ne propulse plus jamais par comptage des doigts.
+    // L'ancien choix 1 doigt/normal est neutralise au profit du levier HUD.
     if (TouchControlsVersion < FRicocheyMobileControls::SettingsVersion)
     {
         bOneFingerControlsEnabled = false;
@@ -1230,9 +1227,13 @@ void ARicocheyPlayerController::LoadOptions()
     GConfig->GetInt(OptionsSection, TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
     GConfig->GetInt(OptionsSection, TEXT("BallStyle"), CosmeticBallStyle, GGameUserSettingsIni);
     GConfig->GetInt(OptionsSection, TEXT("PaddleStyle"), CosmeticPaddleStyle, GGameUserSettingsIni);
+    GConfig->GetInt(OptionsSection, TEXT("ThrottleStyle"), ThrottleStyle, GGameUserSettingsIni);
+    GConfig->GetInt(OptionsSection, TEXT("ThrottlePosition"), ThrottlePosition, GGameUserSettingsIni);
     Difficulty = FMath::Clamp(Difficulty, 0, 2);
     CosmeticBallStyle = FMath::Clamp(CosmeticBallStyle, 0, 4);
     CosmeticPaddleStyle = FMath::Clamp(CosmeticPaddleStyle, 0, 4);
+    ThrottleStyle = FRicocheyMobileControls::ClampThrottleStyle(ThrottleStyle);
+    ThrottlePosition = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
 }
 
 void ARicocheyPlayerController::SaveOptions() const
@@ -1257,6 +1258,8 @@ void ARicocheyPlayerController::SaveOptions() const
     GConfig->SetInt(OptionsSection, TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
     GConfig->SetInt(OptionsSection, TEXT("BallStyle"), CosmeticBallStyle, GGameUserSettingsIni);
     GConfig->SetInt(OptionsSection, TEXT("PaddleStyle"), CosmeticPaddleStyle, GGameUserSettingsIni);
+    GConfig->SetInt(OptionsSection, TEXT("ThrottleStyle"), ThrottleStyle, GGameUserSettingsIni);
+    GConfig->SetInt(OptionsSection, TEXT("ThrottlePosition"), ThrottlePosition, GGameUserSettingsIni);
     GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -1310,6 +1313,8 @@ void ARicocheyPlayerController::ApplyOption(const ERicocheyOptionSetting Setting
         bComfortFxEnabled = false;
         bOneFingerControlsEnabled = false;
         bHighQualityEnabled = true;
+        ThrottleStyle = 0;
+        ThrottlePosition = 2;
         Difficulty = 1;
         FRicocheyUserSettings::MusicVolume = 1.0f;
         FRicocheyUserSettings::SfxVolume = 1.0f;
@@ -1436,6 +1441,40 @@ void ARicocheyPlayerController::SelectCosmeticStyle(const bool bBall, const int3
     if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
     {
         Tunnel->SetCosmeticStyles(CosmeticBallStyle, CosmeticPaddleStyle);
+    }
+    SaveOptions();
+    RefreshMenu();
+}
+
+void ARicocheyPlayerController::SetThrottleStyle(const int32 StyleIndex)
+{
+    const int32 Clamped = FRicocheyMobileControls::ClampThrottleStyle(StyleIndex);
+    if (ThrottleStyle == Clamped)
+    {
+        return;
+    }
+    ThrottleStyle = Clamped;
+    ResetTouchGameplayState();
+    if (MenuWidget.IsValid())
+    {
+        MenuWidget->CancelTouchActions();
+    }
+    SaveOptions();
+    RefreshMenu();
+}
+
+void ARicocheyPlayerController::SetThrottlePosition(const int32 PositionIndex)
+{
+    const int32 Clamped = FRicocheyMobileControls::ClampThrottlePosition(PositionIndex);
+    if (ThrottlePosition == Clamped)
+    {
+        return;
+    }
+    ThrottlePosition = Clamped;
+    ResetTouchGameplayState();
+    if (MenuWidget.IsValid())
+    {
+        MenuWidget->CancelTouchActions();
     }
     SaveOptions();
     RefreshMenu();
@@ -1654,6 +1693,17 @@ void ARicocheyPlayerController::SetTouchAdvancePressed(const bool bPressed)
 void ARicocheyPlayerController::SetTouchBoostPressed(const bool bPressed)
 {
     bTouchBoostHeld = bPressed && Screen == ERicocheyScreen::Gameplay;
+    ApplyTouchDriveImmediately();
+}
+
+void ARicocheyPlayerController::SetTouchThrottleLevel(const int32 Level)
+{
+    const FRicocheyMobileDrive Drive = FRicocheyMobileControls::DriveFromThrottleLevel(
+        IsLiveGameplayInput(),
+        Level);
+    // Ecriture atomique : aucune frame ne peut voir BOOST sans AVANCE.
+    bTouchAdvanceHeld = Drive.bAdvance;
+    bTouchBoostHeld = Drive.bBoost;
     ApplyTouchDriveImmediately();
 }
 

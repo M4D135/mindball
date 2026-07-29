@@ -29,6 +29,12 @@ const TCHAR* Str(const ERicocheyText Text)
     return FRicocheyStrings::Get(Text);
 }
 
+bool UseMobileTouchUi()
+{
+    return !FPlatformProperties::SupportsWindowedMode()
+        || FParse::Param(FCommandLine::Get(), TEXT("RicocheyMobileUiPreview"));
+}
+
 }
 
 namespace
@@ -205,6 +211,372 @@ void DrawFramedButton(
     C.Border(X, Y, W, H, bEnabled ? Accent : FLinearColor(0.16f, 0.20f, 0.25f, 1.0f), bSelected ? 3.0f : 1.5f);
     C.Box(X + 9.0f, Y + 5.0f, W - 18.0f, 1.0f, FLinearColor(0.72f, 0.84f, 0.94f, 0.55f));
     C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
+}
+
+const TCHAR* Localized(
+    const TCHAR* French,
+    const TCHAR* English,
+    const TCHAR* Spanish)
+{
+    switch (FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2))
+    {
+    case 1: return English;
+    case 2: return Spanish;
+    default: return French;
+    }
+}
+
+const TCHAR* ThrottleStyleName(const int32 StyleIndex)
+{
+    static constexpr const TCHAR* Names[10][3] = {
+        {TEXT("LEVIER NEON"), TEXT("NEON LEVER"), TEXT("PALANCA NEON")},
+        {TEXT("DOUBLE PAD"), TEXT("TWIN PAD"), TEXT("DOBLE PAD")},
+        {TEXT("SHIFT CHROME"), TEXT("CHROME SHIFT"), TEXT("CAMBIO CROMO")},
+        {TEXT("ARCADE"), TEXT("ARCADE"), TEXT("ARCADE")},
+        {TEXT("RAIL PLASMA"), TEXT("PLASMA RAIL"), TEXT("RIEL PLASMA")},
+        {TEXT("ROCKET"), TEXT("ROCKET"), TEXT("COHETE")},
+        {TEXT("MINIMAL"), TEXT("MINIMAL"), TEXT("MINIMAL")},
+        {TEXT("HOLOGRAMME"), TEXT("HOLOGRAM"), TEXT("HOLOGRAMA")},
+        {TEXT("TURBO GATE"), TEXT("TURBO GATE"), TEXT("PUERTA TURBO")},
+        {TEXT("RETRO 80"), TEXT("RETRO 80"), TEXT("RETRO 80")},
+    };
+    return Names[FRicocheyMobileControls::ClampThrottleStyle(StyleIndex)]
+        [FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2)];
+}
+
+const TCHAR* ThrottlePositionName(const int32 PositionIndex)
+{
+    switch (FRicocheyMobileControls::ClampThrottlePosition(PositionIndex))
+    {
+    case 0: return Localized(TEXT("GAUCHE"), TEXT("LEFT"), TEXT("IZQUIERDA"));
+    case 1: return Localized(TEXT("MILIEU"), TEXT("CENTER"), TEXT("CENTRO"));
+    default: return Localized(TEXT("DROITE"), TEXT("RIGHT"), TEXT("DERECHA"));
+    }
+}
+
+void DrawVirtualThrottle(
+    FDrawCanvas& C,
+    const float X,
+    const float Y,
+    const float W,
+    const float H,
+    const int32 StyleIndex,
+    const int32 Level,
+    const bool bShowName)
+{
+    const int32 Style = FRicocheyMobileControls::ClampThrottleStyle(StyleIndex);
+    const int32 SafeLevel = FMath::Clamp(Level, 0, 2);
+    static const FLinearColor Primary[10] = {
+        FLinearColor(0.00f, 0.92f, 1.00f), FLinearColor(0.12f, 1.00f, 0.42f),
+        FLinearColor(0.66f, 0.80f, 1.00f), FLinearColor(1.00f, 0.26f, 0.08f),
+        FLinearColor(0.66f, 0.20f, 1.00f), FLinearColor(1.00f, 0.58f, 0.05f),
+        FLinearColor(0.80f, 0.94f, 1.00f), FLinearColor(0.18f, 0.82f, 1.00f),
+        FLinearColor(0.15f, 1.00f, 0.48f), FLinearColor(1.00f, 0.18f, 0.70f),
+    };
+    static const FLinearColor Boost[10] = {
+        FLinearColor(1.00f, 0.08f, 0.72f), FLinearColor(1.00f, 0.18f, 0.52f),
+        FLinearColor(1.00f, 0.62f, 0.12f), FLinearColor(1.00f, 0.82f, 0.10f),
+        FLinearColor(1.00f, 0.14f, 0.66f), FLinearColor(1.00f, 0.10f, 0.08f),
+        FLinearColor(0.34f, 0.72f, 1.00f), FLinearColor(1.00f, 0.22f, 0.84f),
+        FLinearColor(1.00f, 0.18f, 0.52f), FLinearColor(1.00f, 0.62f, 0.08f),
+    };
+    const FLinearColor Main = Primary[Style];
+    const FLinearColor Turbo = Boost[Style];
+    const bool bRelative = FRicocheyMobileControls::IsRelativeThrottleStyle(Style);
+    const float NameH = bShowName ? 25.0f : 0.0f;
+    const float BodyY = Y + NameH;
+    const float BodyH = H - NameH;
+
+    const FLinearColor ActiveEdge = SafeLevel == 2 ? Turbo : Main;
+    C.Box(X - 5.0f, BodyY - 5.0f, W + 10.0f, BodyH + 10.0f,
+        FLinearColor(0.006f, 0.012f, 0.020f, 0.98f));
+    C.Border(X - 5.0f, BodyY - 5.0f, W + 10.0f, BodyH + 10.0f,
+        FLinearColor(0.24f, 0.33f, 0.42f, 0.96f), 2.0f);
+    C.Box(X, BodyY, W, BodyH, FLinearColor(0.014f, 0.026f, 0.040f, 0.98f));
+    C.Box(X + 5.0f, BodyY + 5.0f, W - 10.0f, 5.0f,
+        FLinearColor(0.18f, 0.24f, 0.30f, 0.92f));
+    C.Border(X, BodyY, W, BodyH, ActiveEdge, SafeLevel > 0 ? 2.6f : 1.4f);
+    C.Line({
+        FVector2D(X - 5.0f, BodyY + 16.0f),
+        FVector2D(X + 3.0f, BodyY + 8.0f),
+        FVector2D(X + W - 3.0f, BodyY + 8.0f),
+        FVector2D(X + W + 5.0f, BodyY + 16.0f)},
+        FLinearColor(ActiveEdge.R, ActiveEdge.G, ActiveEdge.B, SafeLevel > 0 ? 0.82f : 0.42f),
+        1.2f);
+    if (W >= 70.0f)
+    {
+        C.Box(X + 5.0f, BodyY + BodyH - 8.0f, 3.0f, 3.0f,
+            FLinearColor(0.58f, 0.68f, 0.76f, 0.90f));
+        C.Box(X + W - 8.0f, BodyY + BodyH - 8.0f, 3.0f, 3.0f,
+            FLinearColor(0.58f, 0.68f, 0.76f, 0.90f));
+    }
+    if (bShowName)
+    {
+        C.Centered(X - W * 0.35f, Y, W * 1.70f, NameH, ThrottleStyleName(Style), 10, Main, true);
+    }
+
+    if (bRelative)
+    {
+        const float TrackX = X + W * 0.44f;
+        const float TrackY = BodyY + 24.0f;
+        const float TrackH = BodyH - 48.0f;
+        C.Box(TrackX, TrackY, W * 0.12f, TrackH, FLinearColor(0.08f, 0.12f, 0.20f, 0.92f));
+        C.Border(TrackX - 2.0f, TrackY - 2.0f, W * 0.12f + 4.0f, TrackH + 4.0f,
+            FLinearColor(Main.R, Main.G, Main.B, 0.58f), 1.2f);
+        const float KnobY = SafeLevel == 2
+            ? TrackY + 5.0f
+            : SafeLevel == 1 ? TrackY + TrackH * 0.55f : TrackY + TrackH - 20.0f;
+        C.Box(X + W * 0.18f, KnobY, W * 0.64f, 20.0f,
+            SafeLevel == 2 ? Turbo : SafeLevel == 1 ? Main : FLinearColor(0.24f, 0.32f, 0.42f));
+        C.Border(X + W * 0.18f, KnobY, W * 0.64f, 20.0f,
+            SafeLevel > 0 ? Ink : Muted, 1.3f);
+        C.Centered(X, BodyY + 5.0f, W, 18.0f, Str(ERicocheyText::Boost), 9,
+            SafeLevel == 2 ? Turbo : FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.48f), true);
+        C.Centered(X, BodyY + BodyH - 23.0f, W, 18.0f, Str(ERicocheyText::Advance), 8,
+            SafeLevel == 1 ? Main : FLinearColor(Main.R, Main.G, Main.B, 0.58f), true);
+    }
+    else
+    {
+        const float Gap = 4.0f;
+        const float ZoneH = (BodyH - Gap - 8.0f) * 0.5f;
+        const float ZoneX = X + 5.0f;
+        const float ZoneW = W - 10.0f;
+        const float BoostY = BodyY + 4.0f;
+        const float AdvanceY = BoostY + ZoneH + Gap;
+        C.Box(ZoneX, BoostY, ZoneW, ZoneH,
+            SafeLevel == 2 ? FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.62f)
+                           : FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.09f));
+        C.Border(ZoneX, BoostY, ZoneW, ZoneH, Turbo, SafeLevel == 2 ? 2.5f : 1.0f);
+        C.Centered(ZoneX, BoostY, ZoneW, ZoneH, Str(ERicocheyText::Boost), 10,
+            SafeLevel == 2 ? Ink : Turbo, true);
+        C.Box(ZoneX, AdvanceY, ZoneW, ZoneH,
+            SafeLevel == 1 ? FLinearColor(Main.R, Main.G, Main.B, 0.52f)
+                           : FLinearColor(Main.R, Main.G, Main.B, 0.08f));
+        C.Border(ZoneX, AdvanceY, ZoneW, ZoneH, Main, SafeLevel == 1 ? 2.5f : 1.0f);
+        C.Centered(ZoneX, AdvanceY, ZoneW, ZoneH, Str(ERicocheyText::Advance), 9,
+            SafeLevel == 1 ? Ink : Main, true);
+    }
+
+    // Motifs propres aux dix habillages. Ils restent decoratifs : la logique
+    // d'entree ne depend que des deux familles ci-dessus.
+    switch (Style)
+    {
+    case 0:
+        C.Border(X + 5.0f, BodyY + 5.0f, W - 10.0f, BodyH - 10.0f,
+            FLinearColor(1.0f, 0.05f, 0.68f, 0.42f), 1.0f);
+        break;
+    case 1:
+        C.Box(X + 8.0f, BodyY + BodyH * 0.5f - 1.0f, W - 16.0f, 2.0f, Ink);
+        break;
+    case 2:
+        C.Box(X + 8.0f, BodyY + 14.0f, 4.0f, BodyH - 28.0f, FLinearColor(0.75f, 0.82f, 0.92f, 0.70f));
+        C.Box(X + W - 12.0f, BodyY + 14.0f, 4.0f, BodyH - 28.0f, FLinearColor(0.75f, 0.82f, 0.92f, 0.70f));
+        break;
+    case 3:
+        C.Centered(X + W - 28.0f, BodyY + 8.0f, 20.0f, 20.0f, TEXT("●"), 13, Turbo, true);
+        C.Centered(X + W - 28.0f, BodyY + BodyH - 28.0f, 20.0f, 20.0f, TEXT("●"), 13, Main, true);
+        break;
+    case 4:
+        for (int32 Scan = 0; Scan < 4; ++Scan)
+        {
+            C.Box(X + 7.0f, BodyY + 18.0f + Scan * (BodyH - 36.0f) / 3.0f,
+                W - 14.0f, 1.0f, FLinearColor(Main.R, Main.G, Main.B, 0.28f));
+        }
+        break;
+    case 5:
+        C.Centered(X, BodyY + BodyH * 0.5f - 13.0f, W, 26.0f, TEXT("▲"), 18,
+            SafeLevel == 2 ? Turbo : Main, true);
+        break;
+    case 6:
+        C.Box(X + W * 0.10f, BodyY + BodyH * 0.5f, W * 0.80f, 1.0f,
+            FLinearColor(Main.R, Main.G, Main.B, 0.32f));
+        break;
+    case 7:
+        for (int32 Scan = 0; Scan < 6; ++Scan)
+        {
+            C.Box(X + 4.0f, BodyY + 9.0f + Scan * (BodyH - 18.0f) / 5.0f,
+                W - 8.0f, 1.0f, FLinearColor(Main.R, Main.G, Main.B, 0.20f));
+        }
+        break;
+    case 8:
+        C.Centered(X, BodyY + BodyH * 0.34f, W, 22.0f, TEXT("▲"), 16, Turbo, true);
+        C.Centered(X, BodyY + BodyH * 0.58f, W, 22.0f, TEXT("▲"), 16, Main, true);
+        break;
+    case 9:
+        for (int32 Grid = 1; Grid < 4; ++Grid)
+        {
+            C.Box(X + Grid * W * 0.25f, BodyY + 5.0f, 1.0f, BodyH - 10.0f,
+                FLinearColor(1.0f, 0.32f, 0.72f, 0.22f));
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+struct FCockpitLayout
+{
+    float ConsoleTop = 0.0f;
+    FVector4 Throttle = FVector4::Zero();
+    FVector4 Pause = FVector4::Zero();
+    FVector4 Quit = FVector4::Zero();
+    FVector4 Editor = FVector4::Zero();
+};
+
+FCockpitLayout MakeCockpitLayout(
+    const bool bPortrait,
+    const float W,
+    const float H,
+    const int32 ThrottlePosition)
+{
+    FCockpitLayout Layout;
+    const int32 Position = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
+    if (bPortrait)
+    {
+        constexpr float ThrottleW = 94.0f;
+        constexpr float ThrottleH = 140.0f;
+        static constexpr float ThrottleX[3] = {22.0f, 173.0f, 324.0f};
+        Layout.ConsoleTop = 718.0f;
+        Layout.Throttle = FVector4(ThrottleX[Position], 758.0f, ThrottleW, ThrottleH);
+        Layout.Editor = FVector4(18.0f, 724.0f, 104.0f, 30.0f);
+        Layout.Pause = FVector4((W - 104.0f) * 0.5f, 724.0f, 104.0f, 30.0f);
+        Layout.Quit = FVector4(W - 108.0f, 724.0f, 90.0f, 30.0f);
+        return Layout;
+    }
+
+    constexpr float ThrottleW = 96.0f;
+    constexpr float ThrottleH = 126.0f;
+    const float ThrottleX[3] = {66.0f, (W - ThrottleW) * 0.5f, W - ThrottleW - 66.0f};
+    Layout.ConsoleTop = 304.0f;
+    Layout.Throttle = FVector4(ThrottleX[Position], 294.0f, ThrottleW, ThrottleH);
+    Layout.Editor = FVector4(18.0f, 18.0f, 108.0f, 34.0f);
+    Layout.Pause = FVector4((W - 108.0f) * 0.5f, 18.0f, 108.0f, 34.0f);
+    Layout.Quit = FVector4(W - 114.0f, 18.0f, 96.0f, 34.0f);
+    return Layout;
+}
+
+void DrawCockpitFrame(
+    FDrawCanvas& C,
+    const float W,
+    const float H,
+    const bool bPortrait,
+    const bool bTouchHud,
+    const int32 ThrottlePosition,
+    const int32 ThrottleLevel,
+    const FCockpitLayout& Layout)
+{
+    const FLinearColor HullBlack(0.004f, 0.010f, 0.018f, 0.90f);
+    const FLinearColor HullDark(0.018f, 0.035f, 0.055f, 0.94f);
+    const FLinearColor HullMid(0.075f, 0.105f, 0.135f, 0.94f);
+    const FLinearColor Steel(0.30f, 0.40f, 0.50f, 0.88f);
+    const FLinearColor Edge(0.00f, 0.70f, 0.92f, 0.80f);
+    const FLinearColor Hot(1.00f, 0.30f, 0.04f, 0.84f);
+    const float Top = bPortrait ? 54.0f : 6.0f;
+    const float TopH = bPortrait ? 76.0f : 58.0f;
+    const float Side = bPortrait ? 14.0f : 12.0f;
+    const float ConsoleTop = Layout.ConsoleTop;
+
+    // Coque supérieure : trois couches et une arête lumineuse donnent une
+    // vraie épaisseur de verrière plutôt qu'une barre HUD flottante.
+    C.Box(0.0f, Top, W, TopH, HullBlack);
+    C.Box(6.0f, Top + 7.0f, W - 12.0f, TopH - 14.0f, HullDark);
+    C.Box(18.0f, Top + 13.0f, W - 36.0f, 7.0f, HullMid);
+    C.Line({
+        FVector2D(0.0f, Top + TopH),
+        FVector2D(bPortrait ? 34.0f : 74.0f, Top + TopH + 18.0f),
+        FVector2D(W - (bPortrait ? 34.0f : 74.0f), Top + TopH + 18.0f),
+        FVector2D(W, Top + TopH)},
+        Steel, 5.0f);
+    C.Line({
+        FVector2D(8.0f, Top + TopH - 2.0f),
+        FVector2D(bPortrait ? 38.0f : 78.0f, Top + TopH + 14.0f),
+        FVector2D(W - (bPortrait ? 38.0f : 78.0f), Top + TopH + 14.0f),
+        FVector2D(W - 8.0f, Top + TopH - 2.0f)},
+        Edge, 1.7f);
+
+    // Montants latéraux et charnières. La partie centrale reste transparente :
+    // c'est la vitre et donc la zone de pilotage de la raquette.
+    C.Box(0.0f, Top + TopH, Side, ConsoleTop - Top - TopH, HullDark);
+    C.Box(W - Side, Top + TopH, Side, ConsoleTop - Top - TopH, HullDark);
+    C.Box(3.0f, Top + TopH + 8.0f, 3.0f, ConsoleTop - Top - TopH - 18.0f, Edge);
+    C.Box(W - 6.0f, Top + TopH + 8.0f, 3.0f, ConsoleTop - Top - TopH - 18.0f, Edge);
+    for (int32 Brace = 0; Brace < 3; ++Brace)
+    {
+        const float Y = Top + TopH + 62.0f + Brace * (bPortrait ? 150.0f : 60.0f);
+        C.Line({FVector2D(2.0f, Y), FVector2D(bPortrait ? 25.0f : 38.0f, Y + 18.0f)},
+            Steel, 4.0f);
+        C.Line({FVector2D(W - 2.0f, Y), FVector2D(W - (bPortrait ? 25.0f : 38.0f), Y + 18.0f)},
+            Steel, 4.0f);
+    }
+
+    // Console basse en trapèze suggéré par ses arêtes. Elle reçoit réellement
+    // le levier et les commandes : aucune boîte n'est simplement posée dessus.
+    C.Box(0.0f, ConsoleTop, W, H - ConsoleTop, HullBlack);
+    C.Box(8.0f, ConsoleTop + 12.0f, W - 16.0f, H - ConsoleTop - 12.0f, HullDark);
+    C.Line({
+        FVector2D(0.0f, ConsoleTop),
+        FVector2D(bPortrait ? 46.0f : 92.0f, ConsoleTop - 34.0f),
+        FVector2D(W - (bPortrait ? 46.0f : 92.0f), ConsoleTop - 34.0f),
+        FVector2D(W, ConsoleTop)},
+        Steel, 7.0f);
+    C.Line({
+        FVector2D(4.0f, ConsoleTop + 2.0f),
+        FVector2D(bPortrait ? 50.0f : 96.0f, ConsoleTop - 29.0f),
+        FVector2D(W - (bPortrait ? 50.0f : 96.0f), ConsoleTop - 29.0f),
+        FVector2D(W - 4.0f, ConsoleTop + 2.0f)},
+        Edge, 2.0f);
+
+    const float BayY = bPortrait ? 752.0f : 292.0f;
+    const float BayH = bPortrait ? 184.0f : 136.0f;
+    const float BayW = bPortrait ? 112.0f : 128.0f;
+    const float BayX[3] = {
+        bPortrait ? 13.0f : 50.0f,
+        (W - BayW) * 0.5f,
+        W - BayW - (bPortrait ? 13.0f : 50.0f),
+    };
+    const int32 SelectedBay = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
+    for (int32 Bay = 0; Bay < 3; ++Bay)
+    {
+        const bool bSelected = bTouchHud && Bay == SelectedBay;
+        C.Box(BayX[Bay], BayY, BayW, BayH,
+            bSelected
+                ? FLinearColor(0.018f, 0.075f, 0.105f, 0.98f)
+                : FLinearColor(0.010f, 0.020f, 0.032f, 0.98f));
+        C.Border(BayX[Bay], BayY, BayW, BayH,
+            bSelected ? Edge : FLinearColor(0.16f, 0.24f, 0.31f, 0.88f),
+            bSelected ? 2.2f : 1.3f);
+        C.Box(BayX[Bay] + 8.0f, BayY + 8.0f, BayW - 16.0f, 5.0f,
+            bSelected && ThrottleLevel == 2 ? Hot : HullMid);
+        if (!bSelected)
+        {
+            for (int32 Vent = 0; Vent < 5; ++Vent)
+            {
+                C.Box(
+                    BayX[Bay] + 14.0f,
+                    BayY + 30.0f + Vent * (bPortrait ? 23.0f : 17.0f),
+                    BayW - 28.0f,
+                    3.0f,
+                    Vent % 2 == 0
+                        ? FLinearColor(0.00f, 0.40f, 0.62f, 0.42f)
+                        : FLinearColor(0.82f, 0.18f, 0.03f, 0.32f));
+            }
+        }
+        C.Box(BayX[Bay] + 5.0f, BayY + 5.0f, 3.0f, 3.0f, Steel);
+        C.Box(BayX[Bay] + BayW - 8.0f, BayY + 5.0f, 3.0f, 3.0f, Steel);
+    }
+
+    // Quelques voyants asymétriques cassent l'aspect "cadres UI" et donnent
+    // une console de machine vécue.
+    const float LampY = bPortrait ? 944.0f : 430.0f;
+    for (int32 Lamp = 0; Lamp < 7; ++Lamp)
+    {
+        C.Box(
+            W * 0.5f - 42.0f + Lamp * 14.0f,
+            LampY,
+            7.0f,
+            3.0f,
+            Lamp == 3 ? Hot : FLinearColor(0.00f, 0.72f, 0.90f, 0.64f));
+    }
 }
 
 void DrawRicocheyLogo(
@@ -474,6 +846,7 @@ void SRicocheyMenuWidget::Construct(const FArguments& InArgs)
     PlayerController = InArgs._PlayerController;
 #if !UE_BUILD_SHIPPING
     bEditorInspectorOpen = FParse::Param(FCommandLine::Get(), TEXT("RicocheyCaptureInspectorOpen"));
+    bOptionsControlsOpen = FParse::Param(FCommandLine::Get(), TEXT("RicocheyCaptureControls"));
 #endif
     const FString ArtRoot = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Ricochey/Art"));
     WideTitleBrush = MakeShared<FSlateDynamicImageBrush>(
@@ -953,6 +1326,12 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     FDrawCanvas C(Geometry, Elements, Layer, Virtual);
     const float W = Virtual.X;
     const float H = Virtual.Y;
+    const bool bNativeTouchUi = UseMobileTouchUi();
+    const FCockpitLayout Cockpit = MakeCockpitLayout(
+        bPortrait,
+        W,
+        H,
+        Owner->GetThrottlePosition());
 
     // Flashs plein ecran pilotes par le pawn : impact positif (bleu),
     // danger (rouge, orange en mode daltonien), white-out de stage.
@@ -974,13 +1353,23 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     {
         C.Box(0.0f, 0.0f, W, H, FLinearColor(0.92f, 0.97f, 1.0f, ClearFlash));
     }
-    const float TopY = bPortrait ? 70.0f : 72.0f;
-    const float LeftMargin = bPortrait ? 22.0f : 48.0f;
-    const int32 StageFont = FMath::RoundToInt((bPortrait ? 30.0f : 14.0f) * HudScale);
+    DrawCockpitFrame(
+        C,
+        W,
+        H,
+        bPortrait,
+        bNativeTouchUi,
+        Owner->GetThrottlePosition(),
+        ActiveThrottleLevel,
+        Cockpit);
+
+    const float TopY = bPortrait ? 72.0f : 20.0f;
+    const float LeftMargin = bPortrait ? 22.0f : 142.0f;
+    const int32 StageFont = FMath::RoundToInt((bPortrait ? 20.0f : 14.0f) * HudScale);
     C.Text(LeftMargin, TopY, FString::Format(Str(ERicocheyText::StageFormat), {State.Stage + 1}), StageFont,
         bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
     const float LifeRadius = (bPortrait ? 10.0f : 5.5f) * HudScale;
-    const float LifeY = TopY + StageFont + (bPortrait ? 34.0f : 16.0f);
+    const float LifeY = TopY + StageFont + (bPortrait ? 25.0f : 15.0f);
     const int32 ShownLives = FMath::Min(State.Lives, 9);
     for (int32 Life = 0; Life < FMath::Max(5, ShownLives); ++Life)
     {
@@ -1027,7 +1416,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const FLinearColor TimerColor = bTimerUrgent
         ? FMath::Lerp(FLinearColor(1.0f, 0.28f, 0.02f), FLinearColor(1.0f, 0.02f, 0.02f), UrgentPulse)
         : FLinearColor(1.0f, 0.28f, 0.02f);
-    DrawLedDigits(C, W - (bPortrait ? 22.0f : 48.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
+    DrawLedDigits(C, W - (bPortrait ? 22.0f : 136.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
     if (State.Combo > 1)
     {
         // Le multiplicateur gonfle a chaque prise et retombe doucement.
@@ -1039,11 +1428,14 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     // Odometre : le score affiche court apres le score reel sans le depasser.
     const int32 ShownScore = FMath::Min(State.Score, FMath::RoundToInt(SmoothedScore));
     const FString Score = FString::Printf(TEXT("%03d"), FMath::Clamp(ShownScore, 0, 9999999));
-    const float ScoreHeight = (bPortrait ? 48.0f : 22.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
+    const float ScoreHeight = (bPortrait ? 26.0f : 18.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
     const float ScoreWidth = LedWidth(Score.Len(), ScoreHeight);
-    const float ScoreY = bPortrait ? H - 170.0f : 334.0f;
+    const float ScoreY = bPortrait ? 78.0f : 23.0f;
+    const float ScoreX = bPortrait
+        ? (W - ScoreWidth) * 0.5f
+        : W * 0.68f - ScoreWidth * 0.5f;
     const FLinearColor ScoreColor = State.Speed > 900.0f ? FLinearColor(1.0f, 0.42f, 0.0f) : FLinearColor(1.0f, 0.10f, 0.06f);
-    DrawLedDigits(C, (W - ScoreWidth) * 0.5f, ScoreY, Score, ScoreHeight, ScoreColor);
+    DrawLedDigits(C, ScoreX, ScoreY, Score, ScoreHeight, ScoreColor);
     if (PerfectT > 0.01f)
     {
         // Attrape PERFECT au bord du cadre : celebre sans bonus de score.
@@ -1070,7 +1462,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     // capture est armee ou la balle collee, PERCE et RAPIDE sur leur timer.
     {
         float ChipX = 16.0f;
-        const float ChipY = bPortrait ? 88.0f : 64.0f;
+        const float ChipY = bPortrait ? 150.0f : 78.0f;
         auto DrawChip = [&](const TCHAR* Label, const FLinearColor& ChipColor)
         {
             const float ChipWidth = 14.0f + 8.2f * FCString::Strlen(Label);
@@ -1118,87 +1510,61 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
 #endif
 #if !UE_BUILD_SHIPPING
-    const FVector4 EditorButton = bPortrait ? FVector4(8.0f, H - 45.0f, 98.0f, 42.0f) : FVector4(15.0f, 372.0f, 140.0f, 53.0f);
+    const FVector4 EditorButton = Cockpit.Editor;
 #endif
-    const FVector4 QuitButton = bPortrait ? FVector4(W - 78.0f, H - 45.0f, 70.0f, 42.0f) : FVector4(W - 133.0f, 372.0f, 118.0f, 53.0f);
+    const FVector4 QuitButton = Cockpit.Quit;
 #if !UE_BUILD_SHIPPING
     // Le build de travail Godot affichait toujours le raccourci Atelier. Le
     // contrôleur garde la vraie barrière admin : sans code, le clic ne peut
     // pas ouvrir l'éditeur; le Shipping retire entièrement ce bouton.
-    DrawFramedButton(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W, TEXT("ATELIER +"), Cyan, bPortrait ? 11 : 17);
+    DrawFramedButton(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W,
+        TEXT("ATELIER +"), Cyan, bPortrait ? 9 : 11);
     AddHit(C.Rect(EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W), ERicocheyUiAction::GameplayEditor);
 #endif
-    DrawFramedButton(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W, Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 16 : 17);
+    DrawFramedButton(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W,
+        Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 10 : 11);
     AddHit(C.Rect(QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W), ERicocheyUiAction::GameplayQuit);
-    const bool bNativeTouchUi = !FPlatformProperties::SupportsWindowedMode();
-    const bool bShowSimpleControls = bNativeTouchUi
-        && Owner->IsOneFingerControlsEnabled()
-        && !Owner->IsGameplayPaused();
-    if (bPortrait)
+    const bool bShowThrottle = bNativeTouchUi
+        && !Owner->IsGameplayPaused()
+        && !Owner->IsGameOverActive()
+        && !Owner->IsVictoryActive();
+    const FVector4 PauseButton = Cockpit.Pause;
+    DrawFramedButton(
+        C,
+        PauseButton.X,
+        PauseButton.Y,
+        PauseButton.Z,
+        PauseButton.W,
+        Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+        FLinearColor(0.35f, 0.62f, 1.0f),
+        Owner->IsGameplayPaused() ? 9 : bPortrait ? 10 : 11);
+    AddHit(
+        C.Rect(PauseButton.X, PauseButton.Y, PauseButton.Z, PauseButton.W),
+        ERicocheyUiAction::GameplayPause);
+
+    if (bShowThrottle)
     {
-        if (bShowSimpleControls)
-        {
-            constexpr float ButtonW = 72.0f;
-            constexpr float Gap = 4.0f;
-            constexpr float GroupW = ButtonW * 3.0f + Gap * 2.0f;
-            const float GroupX = (W - GroupW) * 0.5f;
-            const float ButtonY = H - 45.0f;
-            const float AdvanceX = GroupX + ButtonW + Gap;
-            const float BoostX = AdvanceX + ButtonW + Gap;
-            DrawFramedButton(C, GroupX, ButtonY, ButtonW, 42.0f,
-                Str(ERicocheyText::Pause), FLinearColor(0.35f, 0.62f, 1.0f), 11);
-            AddHit(C.Rect(GroupX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayPause);
-            DrawFramedButton(C, AdvanceX, ButtonY, ButtonW, 42.0f,
-                Str(ERicocheyText::Advance), FLinearColor(0.10f, 1.0f, 0.45f), 10,
-                !AdvanceTouchPointers.IsEmpty());
-            AddHit(C.Rect(AdvanceX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayAdvance);
-            DrawFramedButton(C, BoostX, ButtonY, ButtonW, 42.0f,
-                Str(ERicocheyText::Boost), FLinearColor(1.0f, 0.18f, 0.68f), 11,
-                !BoostTouchPointers.IsEmpty());
-            AddHit(C.Rect(BoostX, ButtonY, ButtonW, 42.0f), ERicocheyUiAction::GameplayBoost);
-        }
-        else
-        {
-            constexpr float PauseWidth = 100.0f;
-            const float PauseX = (W - PauseWidth) * 0.5f;
-            DrawFramedButton(C, PauseX, H - 45.0f, PauseWidth, 42.0f,
-                Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-                FLinearColor(0.35f, 0.62f, 1.0f), Owner->IsGameplayPaused() ? 9 : 15);
-            AddHit(C.Rect(PauseX, H - 45.0f, PauseWidth, 42.0f), ERicocheyUiAction::GameplayPause);
-        }
-    }
-    else
-    {
-        if (bShowSimpleControls)
-        {
-            constexpr float ButtonW = 112.0f;
-            constexpr float Gap = 8.0f;
-            constexpr float GroupW = ButtonW * 3.0f + Gap * 2.0f;
-            const float GroupX = (W - GroupW) * 0.5f;
-            const float AdvanceX = GroupX + ButtonW + Gap;
-            const float BoostX = AdvanceX + ButtonW + Gap;
-            DrawFramedButton(C, GroupX, 378.0f, ButtonW, 47.0f,
-                Str(ERicocheyText::Pause), FLinearColor(0.35f, 0.62f, 1.0f), 15);
-            AddHit(C.Rect(GroupX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayPause);
-            DrawFramedButton(C, AdvanceX, 378.0f, ButtonW, 47.0f,
-                Str(ERicocheyText::Advance), FLinearColor(0.10f, 1.0f, 0.45f), 14,
-                !AdvanceTouchPointers.IsEmpty());
-            AddHit(C.Rect(AdvanceX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayAdvance);
-            DrawFramedButton(C, BoostX, 378.0f, ButtonW, 47.0f,
-                Str(ERicocheyText::Boost), FLinearColor(1.0f, 0.18f, 0.68f), 15,
-                !BoostTouchPointers.IsEmpty());
-            AddHit(C.Rect(BoostX, 378.0f, ButtonW, 47.0f), ERicocheyUiAction::GameplayBoost);
-        }
-        else
-        {
-            constexpr float PauseWidth = 122.0f;
-            const float PauseX = (W - PauseWidth) * 0.5f;
-            DrawFramedButton(C, PauseX, 378.0f, PauseWidth, 47.0f,
-                Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-                FLinearColor(0.35f, 0.62f, 1.0f),
-                Owner->IsGameplayPaused() ? 12 : 17);
-            AddHit(C.Rect(PauseX, 378.0f, PauseWidth, 47.0f), ERicocheyUiAction::GameplayPause);
-        }
+        DrawVirtualThrottle(
+            C,
+            Cockpit.Throttle.X,
+            Cockpit.Throttle.Y,
+            Cockpit.Throttle.Z,
+            Cockpit.Throttle.W,
+            Owner->GetThrottleStyle(),
+            ActiveThrottleLevel,
+            false);
+        // La coque dessinée est précise, mais le pouce ne l'est pas. La zone
+        // utile déborde volontairement de 14 unités tout autour et reste dans
+        // la baie du cockpit, sans toucher Pause/Quit.
+        constexpr float TouchSlop = 14.0f;
+        const float TopSlop = bPortrait ? 0.0f : TouchSlop;
+        AddHit(
+            C.Rect(
+                Cockpit.Throttle.X - TouchSlop,
+                Cockpit.Throttle.Y - TopSlop,
+                Cockpit.Throttle.Z + TouchSlop * 2.0f,
+                Cockpit.Throttle.W + TopSlop + TouchSlop),
+            ERicocheyUiAction::GameplayThrottle);
     }
 #if !UE_BUILD_SHIPPING
     if (Owner->IsAdminActive())
@@ -1208,15 +1574,14 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
     }
 #endif
-    // Rappel discret : NORMAL reste le defaut 1/2/3 doigts. En mode 1 DOIGT,
-    // le doigt vise seulement ; AVANCE et BOOST sont deux maintiens explicites.
     if (bNativeTouchUi)
     {
-        const float HintY = bPortrait ? H - 70.0f : H - 54.0f;
+        const float HintY = Cockpit.ConsoleTop - 27.0f;
         C.Centered(0.0f, HintY, W, 22.0f,
-            Owner->IsOneFingerControlsEnabled()
-                ? Str(ERicocheyText::TouchOneFingerHint)
-                : Str(ERicocheyText::TouchGestureHint),
+            Localized(
+                TEXT("RAQUETTE : GLISSER  ·  LEVIER : MAINTENIR / MONTER"),
+                TEXT("PADDLE: DRAG  ·  THROTTLE: HOLD / SLIDE UP"),
+                TEXT("RAQUETA: DESLIZA  ·  PALANCA: MANTEN / SUBE")),
             bPortrait ? 11 : 10,
             FLinearColor(0.62f, 0.80f, 0.92f, 0.50f), true);
     }
@@ -1415,6 +1780,567 @@ int32 SRicocheyMenuWidget::DrawMap(
     return C.Layer;
 }
 
+int32 SRicocheyMenuWidget::DrawMobileOptions(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    const int32 Layer) const
+{
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return Layer;
+    }
+    const bool bTall = Geometry.GetLocalSize().Y > Geometry.GetLocalSize().X;
+    const FVector2D Virtual = bTall ? FVector2D(440.0f, 956.0f) : FVector2D(956.0f, 440.0f);
+    FDrawCanvas C(Geometry, Elements, Layer, Virtual);
+    const float W = Virtual.X;
+    const float H = Virtual.Y;
+
+    // Sur iPhone, Options est un vrai ecran : aucun petit panneau flottant,
+    // aucune zone du menu titre ne reste interactive derriere.
+    C.Box(0.0f, 0.0f, W, H, FLinearColor(0.001f, 0.004f, 0.013f, 0.995f));
+    C.Box(0.0f, 0.0f, W, bTall ? 64.0f : 54.0f, FLinearColor(0.015f, 0.025f, 0.075f, 0.98f));
+    C.Box(0.0f, bTall ? 62.0f : 52.0f, W, 2.0f, FLinearColor(0.0f, 0.82f, 1.0f, 0.74f));
+
+    auto DrawAction = [this, &C](
+        const float X,
+        const float Y,
+        const float ButtonW,
+        const float ButtonH,
+        const FString& Label,
+        const FLinearColor& Color,
+        const int32 FontSize,
+        const ERicocheyUiAction Action,
+        const int32 Parameter = 0,
+        const bool bSelected = false)
+    {
+        DrawFramedButton(C, X, Y, ButtonW, ButtonH, Label, Color, FontSize, bSelected);
+        AddHit(C.Rect(X, Y, ButtonW, ButtonH), Action, Parameter);
+    };
+    auto DrawOption = [&DrawAction](
+        const float X,
+        const float Y,
+        const float ButtonW,
+        const float ButtonH,
+        const FString& Label,
+        const FLinearColor& Color,
+        const int32 FontSize,
+        const ERicocheyOptionSetting Setting,
+        const bool bSelected = false)
+    {
+        DrawAction(
+            X,
+            Y,
+            ButtonW,
+            ButtonH,
+            Label,
+            Color,
+            FontSize,
+            ERicocheyUiAction::Option,
+            static_cast<int32>(Setting),
+            bSelected);
+    };
+    auto DrawHeader = [this, &C, &DrawAction, W, bTall](
+        const FString& Title,
+        const bool bSubPage)
+    {
+        const float HeaderH = bTall ? 64.0f : 54.0f;
+        C.Centered(62.0f, 7.0f, W - 124.0f, HeaderH - 14.0f, Title, bTall ? 25 : 23, Ink, true);
+        if (bSubPage)
+        {
+            DrawAction(
+                8.0f,
+                8.0f,
+                bTall ? 48.0f : 84.0f,
+                HeaderH - 16.0f,
+                TEXT("‹"),
+                Cyan,
+                26,
+                ERicocheyUiAction::OptionsBack);
+        }
+        DrawAction(
+            W - (bTall ? 56.0f : 92.0f),
+            8.0f,
+            bTall ? 48.0f : 84.0f,
+            HeaderH - 16.0f,
+            TEXT("×"),
+            Magenta,
+            24,
+            ERicocheyUiAction::Close);
+    };
+    auto DrawSlider = [this, &C](
+        const float X,
+        const float Y,
+        const float SliderW,
+        const float SliderH,
+        const FString& Label,
+        const ERicocheyOptionSlider Slider,
+        const float Fill,
+        const int32 Percent,
+        const float LabelW)
+    {
+        const int32 SliderIndex = static_cast<int32>(Slider);
+        C.Text(X, Y + SliderH * 0.32f, Label, SliderH >= 48.0f ? 13 : 11,
+            FLinearColor(0.72f, 0.90f, 1.0f), true);
+        const float ButtonW = SliderH;
+        const float MinusX = X + LabelW;
+        const float BarX = MinusX + ButtonW + 4.0f;
+        const float PlusX = X + SliderW - ButtonW;
+        const float BarW = FMath::Max(30.0f, PlusX - BarX - 4.0f);
+        DrawFramedButton(C, MinusX, Y, ButtonW, SliderH, TEXT("-"), Cyan, 17);
+        AddHit(C.Rect(MinusX, Y, ButtonW, SliderH),
+            ERicocheyUiAction::OptionSliderStep, SliderIndex * 2);
+        C.Box(BarX, Y, BarW, SliderH, BlackPanel);
+        C.Border(BarX, Y, BarW, SliderH, Cyan, 1.5f);
+        const float SafeFill = FMath::Clamp(Fill, 0.0f, 1.0f);
+        C.Box(BarX + 3.0f, Y + 3.0f, (BarW - 6.0f) * SafeFill, SliderH - 6.0f,
+            FLinearColor(0.0f, 0.58f, 0.78f, 0.86f));
+        C.Centered(BarX, Y, BarW, SliderH, FString::Printf(TEXT("%d%%"), Percent),
+            SliderH >= 48.0f ? 13 : 11, Ink, true);
+        AddHit(C.Rect(BarX, Y, BarW, SliderH),
+            ERicocheyUiAction::OptionSliderSet, SliderIndex);
+        DrawFramedButton(C, PlusX, Y, ButtonW, SliderH, TEXT("+"), Cyan, 17);
+        AddHit(C.Rect(PlusX, Y, ButtonW, SliderH),
+            ERicocheyUiAction::OptionSliderStep, SliderIndex * 2 + 1);
+    };
+
+    if (bOptionsControlsOpen)
+    {
+        DrawHeader(Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")), true);
+        const FString GestureHint = Localized(
+            TEXT("La raquette et le levier utilisent deux doigts independants."),
+            TEXT("Paddle and throttle use two independent fingers."),
+            TEXT("Raqueta y palanca usan dos dedos independientes."));
+        if (bTall)
+        {
+            C.Centered(12.0f, 70.0f, W - 24.0f, 20.0f, GestureHint, 10, Muted);
+            C.Text(16.0f, 98.0f, Localized(TEXT("POSITION"), TEXT("POSITION"), TEXT("POSICION")),
+                12, Cyan, true);
+            constexpr float PositionGap = 7.0f;
+            constexpr float PositionW = 131.0f;
+            for (int32 Position = 0; Position < FRicocheyMobileControls::ThrottlePositionCount; ++Position)
+            {
+                DrawAction(
+                    16.0f + Position * (PositionW + PositionGap),
+                    118.0f,
+                    PositionW,
+                    48.0f,
+                    ThrottlePositionName(Position),
+                    Green,
+                    13,
+                    ERicocheyUiAction::OptionsThrottlePosition,
+                    Position,
+                    Owner->GetThrottlePosition() == Position);
+            }
+            DrawVirtualThrottle(
+                C,
+                168.0f,
+                184.0f,
+                104.0f,
+                206.0f,
+                Owner->GetThrottleStyle(),
+                1,
+                true);
+            C.Centered(
+                18.0f,
+                394.0f,
+                W - 36.0f,
+                18.0f,
+                FRicocheyMobileControls::IsRelativeThrottleStyle(Owner->GetThrottleStyle())
+                    ? Localized(TEXT("Maintenir puis glisser vers le haut pour BOOST"),
+                        TEXT("Hold, then slide up for BOOST"),
+                        TEXT("Manten y sube para BOOST"))
+                    : Localized(TEXT("Zone basse AVANCE · zone haute BOOST"),
+                        TEXT("Lower zone ADVANCE · upper zone BOOST"),
+                        TEXT("Zona baja AVANZA · zona alta BOOST")),
+                10,
+                FLinearColor(0.70f, 0.84f, 0.96f));
+
+            constexpr float CardW = 198.0f;
+            constexpr float CardH = 72.0f;
+            for (int32 Style = 0; Style < FRicocheyMobileControls::ThrottleStyleCount; ++Style)
+            {
+                const int32 Column = Style % 2;
+                const int32 Row = Style / 2;
+                const float CardX = 16.0f + Column * 210.0f;
+                const float CardY = 422.0f + Row * 82.0f;
+                const bool bSelected = Owner->GetThrottleStyle() == Style;
+                C.Box(CardX, CardY, CardW, CardH,
+                    bSelected ? FLinearColor(0.02f, 0.12f, 0.24f, 0.98f) : BlackPanel);
+                C.Border(CardX, CardY, CardW, CardH, bSelected ? Cyan : FLinearColor(0.18f, 0.34f, 0.48f),
+                    bSelected ? 2.5f : 1.2f);
+                DrawVirtualThrottle(C, CardX + 8.0f, CardY + 8.0f, 34.0f, 56.0f, Style,
+                    bSelected ? 1 : 0, false);
+                C.Text(CardX + 50.0f, CardY + 16.0f, ThrottleStyleName(Style), 11,
+                    bSelected ? Ink : FLinearColor(0.64f, 0.76f, 0.88f), true);
+                C.Text(CardX + 50.0f, CardY + 41.0f,
+                    FRicocheyMobileControls::IsRelativeThrottleStyle(Style)
+                        ? Localized(TEXT("LEVIER GLISSE"), TEXT("SLIDE LEVER"), TEXT("PALANCA"))
+                        : Localized(TEXT("PAD 2 ZONES"), TEXT("2-ZONE PAD"), TEXT("PAD 2 ZONAS")),
+                    9,
+                    bSelected ? Green : Muted);
+                AddHit(C.Rect(CardX, CardY, CardW, CardH),
+                    ERicocheyUiAction::OptionsThrottleStyle, Style);
+            }
+        }
+        else
+        {
+            C.Centered(120.0f, 58.0f, W - 240.0f, 18.0f, GestureHint, 10, Muted);
+            C.Text(18.0f, 76.0f, Localized(TEXT("POSITION"), TEXT("POSITION"), TEXT("POSICION")),
+                11, Cyan, true);
+            for (int32 Position = 0; Position < FRicocheyMobileControls::ThrottlePositionCount; ++Position)
+            {
+                DrawAction(
+                    18.0f + Position * 126.0f,
+                    94.0f,
+                    118.0f,
+                    42.0f,
+                    ThrottlePositionName(Position),
+                    Green,
+                    11,
+                    ERicocheyUiAction::OptionsThrottlePosition,
+                    Position,
+                    Owner->GetThrottlePosition() == Position);
+            }
+            DrawVirtualThrottle(
+                C,
+                132.0f,
+                154.0f,
+                100.0f,
+                232.0f,
+                Owner->GetThrottleStyle(),
+                1,
+                true);
+            constexpr float CardW = 132.0f;
+            constexpr float CardH = 110.0f;
+            constexpr float CardGap = 8.0f;
+            for (int32 Style = 0; Style < FRicocheyMobileControls::ThrottleStyleCount; ++Style)
+            {
+                const int32 Column = Style % 5;
+                const int32 Row = Style / 5;
+                const float CardX = 258.0f + Column * (CardW + CardGap);
+                const float CardY = 94.0f + Row * 122.0f;
+                const bool bSelected = Owner->GetThrottleStyle() == Style;
+                C.Box(CardX, CardY, CardW, CardH,
+                    bSelected ? FLinearColor(0.02f, 0.12f, 0.24f, 0.98f) : BlackPanel);
+                C.Border(CardX, CardY, CardW, CardH, bSelected ? Cyan : FLinearColor(0.18f, 0.34f, 0.48f),
+                    bSelected ? 2.4f : 1.1f);
+                DrawVirtualThrottle(C, CardX + 8.0f, CardY + 8.0f, 34.0f, 74.0f, Style,
+                    bSelected ? 1 : 0, false);
+                C.Text(CardX + 48.0f, CardY + 22.0f, ThrottleStyleName(Style), 9,
+                    bSelected ? Ink : FLinearColor(0.64f, 0.76f, 0.88f), true);
+                C.Text(CardX + 48.0f, CardY + 55.0f,
+                    FRicocheyMobileControls::IsRelativeThrottleStyle(Style)
+                        ? Localized(TEXT("GLISSE"), TEXT("SLIDE"), TEXT("DESLIZA"))
+                        : Localized(TEXT("2 ZONES"), TEXT("2 ZONES"), TEXT("2 ZONAS")),
+                    8, bSelected ? Green : Muted);
+                AddHit(C.Rect(CardX, CardY, CardW, CardH),
+                    ERicocheyUiAction::OptionsThrottleStyle, Style);
+            }
+        }
+        return C.Layer;
+    }
+
+    if (bOptionsStyleOpen)
+    {
+        DrawHeader(Str(ERicocheyText::StyleTitle), true);
+        const TCHAR* BallNames[] = {Str(ERicocheyText::BallSteel), Str(ERicocheyText::BallGold),
+            Str(ERicocheyText::BallWood), Str(ERicocheyText::BallGlass), Str(ERicocheyText::BallPlasma)};
+        const TCHAR* PaddleNames[] = {Str(ERicocheyText::PaddleWhite), Str(ERicocheyText::PaddleCyan),
+            Str(ERicocheyText::PaddleAmber), Str(ERicocheyText::PaddleWood), Str(ERicocheyText::PaddleGreen)};
+        const FLinearColor BallColors[] = {
+            FLinearColor(0.47f, 0.59f, 0.86f), FLinearColor(0.90f, 0.74f, 0.35f),
+            FLinearColor(0.67f, 0.47f, 0.27f), FLinearColor(0.59f, 0.86f, 0.92f),
+            FLinearColor(0.75f, 0.43f, 0.94f)};
+        const FLinearColor PaddleColors[] = {
+            FLinearColor(0.89f, 0.89f, 0.91f), FLinearColor(0.47f, 0.86f, 1.0f),
+            FLinearColor(0.94f, 0.71f, 0.31f), FLinearColor(0.67f, 0.47f, 0.27f),
+            FLinearColor(0.47f, 0.94f, 0.55f)};
+        auto DrawCosmeticRow = [this, Owner, &C, bTall](
+            const bool bBall,
+            const float RowY,
+            const TCHAR* const* Names,
+            const FLinearColor* Colors,
+            const int32 Selected)
+        {
+            const float Margin = bTall ? 12.0f : 40.0f;
+            const float Gap = bTall ? 5.0f : 9.0f;
+            const float CardW = bTall ? 79.0f : 168.0f;
+            const float CardH = bTall ? 178.0f : 132.0f;
+            C.Text(Margin, RowY - 30.0f,
+                Str(bBall ? ERicocheyText::StyleBall : ERicocheyText::StylePaddle),
+                bTall ? 16 : 13, Cyan, true);
+            for (int32 Index = 0; Index < 5; ++Index)
+            {
+                const float CardX = Margin + Index * (CardW + Gap);
+                const bool bOwned = Index == 0 || Owner->IsAdminActive();
+                const bool bSelected = Index == Selected;
+                C.Box(CardX, RowY, CardW, CardH, BlackPanel);
+                C.Border(CardX, RowY, CardW, CardH,
+                    bOwned ? Colors[Index] : FLinearColor(0.20f, 0.24f, 0.30f),
+                    bSelected ? 2.8f : 1.2f);
+                C.Centered(CardX + 2.0f, RowY + 8.0f, CardW - 4.0f, 28.0f,
+                    Names[Index], bTall ? 8 : 10, bOwned ? Ink : Muted, true);
+                if (bBall)
+                {
+                    C.Centered(CardX, RowY + (bTall ? 43.0f : 34.0f), CardW,
+                        bTall ? 66.0f : 54.0f, TEXT("●"), bTall ? 50 : 42,
+                        bOwned ? Colors[Index] : FLinearColor(0.25f, 0.28f, 0.32f), true);
+                }
+                else
+                {
+                    C.Border(
+                        CardX + CardW * 0.20f,
+                        RowY + (bTall ? 60.0f : 48.0f),
+                        CardW * 0.60f,
+                        bTall ? 42.0f : 34.0f,
+                        bOwned ? Colors[Index] : FLinearColor(0.25f, 0.28f, 0.32f),
+                        bTall ? 4.0f : 3.0f);
+                }
+                C.Centered(CardX, RowY + CardH - 42.0f, CardW, 24.0f,
+                    bSelected ? Str(ERicocheyText::StyleEquipped)
+                              : bOwned ? Str(ERicocheyText::StyleOwned) : TEXT("🔒"),
+                    bTall ? 8 : 9, bSelected ? Green : Muted, bSelected);
+                AddHit(C.Rect(CardX, RowY, CardW, CardH), ERicocheyUiAction::OptionsCosmetic,
+                    (bBall ? 0 : 10) + Index);
+            }
+        };
+        if (bTall)
+        {
+            C.Centered(12.0f, 76.0f, W - 24.0f, 22.0f, Str(ERicocheyText::StyleNextHint), 11, Muted);
+            DrawCosmeticRow(true, 142.0f, BallNames, BallColors, Owner->GetCosmeticBallStyle());
+            DrawCosmeticRow(false, 410.0f, PaddleNames, PaddleColors, Owner->GetCosmeticPaddleStyle());
+        }
+        else
+        {
+            DrawCosmeticRow(true, 108.0f, BallNames, BallColors, Owner->GetCosmeticBallStyle());
+            DrawCosmeticRow(false, 280.0f, PaddleNames, PaddleColors, Owner->GetCosmeticPaddleStyle());
+        }
+        return C.Layer;
+    }
+
+    if (bOptionsDataOpen)
+    {
+        DrawHeader(Str(ERicocheyText::DataTitle), true);
+        const float PanelW = bTall ? W - 32.0f : 640.0f;
+        const float PanelH = bTall ? 420.0f : 294.0f;
+        const float PanelX = (W - PanelW) * 0.5f;
+        const float PanelY = bTall ? 170.0f : 88.0f;
+        C.Box(PanelX, PanelY, PanelW, PanelH, BlackPanel);
+        C.Border(PanelX, PanelY, PanelW, PanelH, Cyan, 2.0f);
+        C.Centered(PanelX, PanelY + 28.0f, PanelW, 30.0f, Str(ERicocheyText::DataSubtitle),
+            bTall ? 16 : 14, Ink, true);
+        C.Centered(PanelX, PanelY + 67.0f, PanelW, 22.0f, Str(ERicocheyText::DataCount),
+            bTall ? 14 : 12, Orange);
+        const float ButtonX = PanelX + (bTall ? 18.0f : 24.0f);
+        const float ButtonW = PanelW - (bTall ? 36.0f : 48.0f);
+        const float ButtonH = bTall ? 58.0f : 48.0f;
+        DrawAction(ButtonX, PanelY + 110.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryEnabled ? ERicocheyText::DataMeasuresOn : ERicocheyText::DataMeasuresOff),
+            bLocalTelemetryEnabled ? Green : Muted, bTall ? 16 : 14,
+            ERicocheyUiAction::OptionsDataToggle, 0, bLocalTelemetryEnabled);
+        DrawAction(ButtonX, PanelY + 182.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryCopied ? ERicocheyText::DataCopied : ERicocheyText::DataCopyJson),
+            Cyan, bTall ? 16 : 14, ERicocheyUiAction::OptionsDataCopy);
+        DrawAction(ButtonX, PanelY + 254.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryClearArmed ? ERicocheyText::DataConfirm : ERicocheyText::DataClear),
+            Orange, bTall ? 16 : 14, ERicocheyUiAction::OptionsDataClear);
+        return C.Layer;
+    }
+
+    DrawHeader(Str(ERicocheyText::OptionsTitle), false);
+    const float SensitivityFill =
+        (FRicocheyUserSettings::Sensitivity - FRicocheyProgress::SensitivityMin)
+        / (FRicocheyProgress::SensitivityMax - FRicocheyProgress::SensitivityMin);
+    const int32 ActiveLanguage = FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2);
+
+    if (bTall)
+    {
+        DrawAction(16.0f, 78.0f, 144.0f, 48.0f,
+            Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")),
+            Green, 13, ERicocheyUiAction::OptionsControls);
+        DrawAction(168.0f, 78.0f, 120.0f, 48.0f, Str(ERicocheyText::TabStyle),
+            Orange, 13, ERicocheyUiAction::OptionsStyle);
+        DrawAction(296.0f, 78.0f, 128.0f, 48.0f, Str(ERicocheyText::TabData),
+            Cyan, 13, ERicocheyUiAction::OptionsData);
+
+        DrawOption(16.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff),
+            Green, 14, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+        DrawOption(156.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff),
+            Green, 13, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+        DrawOption(296.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff),
+            Green, 12, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+
+        DrawOption(16.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsColorAssistEnabled() ? Str(ERicocheyText::ColorAssistShort)
+                                          : Str(ERicocheyText::ColorStandardShort),
+            Orange, 12,
+            Owner->IsColorAssistEnabled() ? ERicocheyOptionSetting::ColorStandard
+                                          : ERicocheyOptionSetting::ColorAssist,
+            Owner->IsColorAssistEnabled());
+        DrawOption(156.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsLargeHudEnabled() ? Str(ERicocheyText::HudLarge) : Str(ERicocheyText::HudNormal),
+            Cyan, 13,
+            Owner->IsLargeHudEnabled() ? ERicocheyOptionSetting::HudNormal : ERicocheyOptionSetting::HudLarge,
+            Owner->IsLargeHudEnabled());
+        DrawOption(296.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsComfortFxEnabled() ? Str(ERicocheyText::FxComfort) : Str(ERicocheyText::FxNeon),
+            Magenta, 12,
+            Owner->IsComfortFxEnabled() ? ERicocheyOptionSetting::FxNeon : ERicocheyOptionSetting::FxComfort,
+            Owner->IsComfortFxEnabled());
+
+        DrawOption(16.0f, 272.0f, 198.0f, 52.0f, Str(ERicocheyText::QualityFluid),
+            Cyan, 15, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+        DrawOption(226.0f, 272.0f, 198.0f, 52.0f, Str(ERicocheyText::QualityHigh),
+            Cyan, 15, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+        DrawOption(16.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyCool),
+            Violet, 14, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+        DrawOption(156.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyNormal),
+            Violet, 14, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+        DrawOption(296.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyHard),
+            Violet, 14, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+
+        DrawSlider(16.0f, 414.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderMusic),
+            ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 106.0f);
+        DrawSlider(16.0f, 474.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderSfx),
+            ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 106.0f);
+        DrawSlider(16.0f, 534.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderSensitivity),
+            ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+            FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 106.0f);
+
+        C.Text(16.0f, 606.0f, Str(ERicocheyText::LanguageLabel), 13, Cyan, true);
+        const ERicocheyOptionSetting LanguageSettings[] = {
+            ERicocheyOptionSetting::LanguageFrench,
+            ERicocheyOptionSetting::LanguageEnglish,
+            ERicocheyOptionSetting::LanguageSpanish};
+        const ERicocheyText LanguageLabels[] = {
+            ERicocheyText::LanguageFrench,
+            ERicocheyText::LanguageEnglish,
+            ERicocheyText::LanguageSpanish};
+        for (int32 Language = 0; Language < 3; ++Language)
+        {
+            DrawOption(106.0f + Language * 106.0f, 594.0f, 98.0f, 48.0f,
+                Str(LanguageLabels[Language]), Orange, 11,
+                LanguageSettings[Language], ActiveLanguage == Language);
+        }
+
+        C.Box(16.0f, 664.0f, 408.0f, 104.0f, FLinearColor(0.005f, 0.026f, 0.048f, 0.96f));
+        C.Border(16.0f, 664.0f, 408.0f, 104.0f, Green, 1.5f);
+        C.Text(30.0f, 678.0f,
+            FString::Printf(TEXT("%s · %s"), ThrottleStyleName(Owner->GetThrottleStyle()),
+                ThrottlePositionName(Owner->GetThrottlePosition())),
+            13, Ink, true);
+        C.Text(30.0f, 708.0f,
+            Localized(TEXT("1 doigt sur la raquette · 1 doigt sur le levier"),
+                TEXT("1 finger on paddle · 1 finger on throttle"),
+                TEXT("1 dedo en raqueta · 1 dedo en palanca")),
+            11, FLinearColor(0.64f, 0.82f, 0.92f));
+        DrawAction(286.0f, 718.0f, 124.0f, 38.0f,
+            Localized(TEXT("REGLER"), TEXT("SET UP"), TEXT("AJUSTAR")),
+            Green, 11, ERicocheyUiAction::OptionsControls);
+
+        DrawOption(16.0f, H - 96.0f, 196.0f, 52.0f, Str(ERicocheyText::TabRestore),
+            Green, 14, ERicocheyOptionSetting::ResetDefaults);
+#if !UE_BUILD_SHIPPING
+        if (Owner->IsAdminAvailable())
+        {
+            DrawAction(224.0f, H - 96.0f, 96.0f, 52.0f, TEXT("ADMIN"),
+                Green, 12, ERicocheyUiAction::Admin);
+            DrawAction(332.0f, H - 96.0f, 92.0f, 52.0f, Str(ERicocheyText::TabExit),
+                Magenta, 12, ERicocheyUiAction::Close);
+        }
+        else
+#endif
+        {
+            DrawAction(224.0f, H - 96.0f, 200.0f, 52.0f, Str(ERicocheyText::TabExit),
+                Magenta, 14, ERicocheyUiAction::Close);
+        }
+        return C.Layer;
+    }
+
+    // iPhone paysage : toujours plein ecran, avec deux colonnes larges.
+    DrawAction(16.0f, 64.0f, 150.0f, 42.0f,
+        Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")),
+        Green, 12, ERicocheyUiAction::OptionsControls);
+    DrawAction(174.0f, 64.0f, 118.0f, 42.0f, Str(ERicocheyText::TabStyle),
+        Orange, 12, ERicocheyUiAction::OptionsStyle);
+    DrawAction(300.0f, 64.0f, 118.0f, 42.0f, Str(ERicocheyText::TabData),
+        Cyan, 12, ERicocheyUiAction::OptionsData);
+    DrawOption(16.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff),
+        Green, 12, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+    DrawOption(164.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff),
+        Green, 11, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+    DrawOption(312.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff),
+        Green, 11, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+    DrawOption(16.0f, 180.0f, 212.0f, 46.0f,
+        Owner->IsComfortFxEnabled() ? Str(ERicocheyText::FxComfort) : Str(ERicocheyText::FxNeon),
+        Magenta, 13,
+        Owner->IsComfortFxEnabled() ? ERicocheyOptionSetting::FxNeon : ERicocheyOptionSetting::FxComfort,
+        Owner->IsComfortFxEnabled());
+    DrawOption(238.0f, 180.0f, 212.0f, 46.0f,
+        Owner->IsColorAssistEnabled() ? Str(ERicocheyText::ColorAssistLong) : Str(ERicocheyText::ColorStandardLong),
+        Orange, 12,
+        Owner->IsColorAssistEnabled() ? ERicocheyOptionSetting::ColorStandard : ERicocheyOptionSetting::ColorAssist,
+        Owner->IsColorAssistEnabled());
+    DrawOption(16.0f, 238.0f, 212.0f, 46.0f, Str(ERicocheyText::QualityFluid),
+        Cyan, 13, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+    DrawOption(238.0f, 238.0f, 212.0f, 46.0f, Str(ERicocheyText::QualityHigh),
+        Cyan, 13, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+    DrawOption(16.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyCool),
+        Violet, 12, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+    DrawOption(164.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyNormal),
+        Violet, 12, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+    DrawOption(312.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyHard),
+        Violet, 12, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+
+    DrawSlider(494.0f, 122.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderMusic),
+        ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 112.0f);
+    DrawSlider(494.0f, 180.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderSfx),
+        ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 112.0f);
+    DrawSlider(494.0f, 238.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderSensitivity),
+        ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+        FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 112.0f);
+    C.Text(494.0f, 306.0f, Str(ERicocheyText::LanguageLabel), 12, Cyan, true);
+    const ERicocheyOptionSetting LandscapeLanguageSettings[] = {
+        ERicocheyOptionSetting::LanguageFrench,
+        ERicocheyOptionSetting::LanguageEnglish,
+        ERicocheyOptionSetting::LanguageSpanish};
+    const ERicocheyText LandscapeLanguageLabels[] = {
+        ERicocheyText::LanguageFrench,
+        ERicocheyText::LanguageEnglish,
+        ERicocheyText::LanguageSpanish};
+    for (int32 Language = 0; Language < 3; ++Language)
+    {
+        DrawOption(602.0f + Language * 112.0f, 294.0f, 104.0f, 46.0f,
+            Str(LandscapeLanguageLabels[Language]), Orange, 10,
+            LandscapeLanguageSettings[Language], ActiveLanguage == Language);
+    }
+    DrawOption(16.0f, 362.0f, 202.0f, 46.0f, Str(ERicocheyText::TabRestore),
+        Green, 13, ERicocheyOptionSetting::ResetDefaults);
+#if !UE_BUILD_SHIPPING
+    if (Owner->IsAdminAvailable())
+    {
+        DrawAction(230.0f, 362.0f, 104.0f, 46.0f, TEXT("ADMIN"),
+            Green, 11, ERicocheyUiAction::Admin);
+    }
+#endif
+    C.Text(494.0f, 374.0f,
+        FString::Printf(TEXT("%s · %s"), ThrottleStyleName(Owner->GetThrottleStyle()),
+            ThrottlePositionName(Owner->GetThrottlePosition())),
+        12, Green, true);
+    return C.Layer;
+}
+
 int32 SRicocheyMenuWidget::DrawOptions(
     const FGeometry& Geometry,
     FSlateWindowElementList& Elements,
@@ -1427,6 +2353,10 @@ int32 SRicocheyMenuWidget::DrawOptions(
     if (Owner == nullptr)
     {
         return Layer;
+    }
+    if (UseMobileTouchUi())
+    {
+        return DrawMobileOptions(Geometry, Elements, Layer);
     }
 #if !UE_BUILD_SHIPPING
     const bool bAdminAvailable = Owner->IsAdminAvailable();
@@ -2167,11 +3097,13 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
         }
         const FVector2D Local = MyGeometry.AbsoluteToLocal(InTouchEvent.GetScreenSpacePosition());
         bool bStartsOnUi = false;
+        ERicocheyUiAction TouchAction = ERicocheyUiAction::None;
         for (int32 Index = HitRegions.Num() - 1; Index >= 0; --Index)
         {
             if (HitRegions[Index].Rect.ContainsPoint(Local))
             {
                 bStartsOnUi = true;
+                TouchAction = HitRegions[Index].Action;
                 break;
             }
         }
@@ -2202,6 +3134,13 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
             true);
         if (Reply.IsEventHandled())
         {
+            if (TouchAction == ERicocheyUiAction::GameplayThrottle
+                && ThrottleTouchPointer == PointerIndex)
+            {
+                return FReply::Handled()
+                    .CaptureMouse(SharedThis(this))
+                    .PreventThrottling();
+            }
             return Reply;
         }
         CapturedUiTouchPointers.Remove(PointerIndex);
@@ -2255,6 +3194,13 @@ FReply SRicocheyMenuWidget::HandleTouchMove(
     {
         return FReply::Unhandled();
     }
+    if (PointerIndex == ThrottleTouchPointer)
+    {
+        UpdateThrottlePointer(
+            MyGeometry.AbsoluteToLocal(InTouchEvent.GetScreenSpacePosition()),
+            false);
+        return FReply::Handled().PreventThrottling();
+    }
     return FReply::Handled();
 }
 
@@ -2278,8 +3224,11 @@ FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPoi
     {
         return FReply::Unhandled();
     }
+    const bool bWasThrottle = PointerIndex == ThrottleTouchPointer;
     ReleaseTouchPointer(PointerIndex);
-    return FReply::Handled();
+    return bWasThrottle
+        ? FReply::Handled().ReleaseMouseCapture()
+        : FReply::Handled();
 }
 
 void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
@@ -2291,6 +3240,7 @@ void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
     CapturedUiTouchPointers.Reset();
     AdvanceTouchPointers.Reset();
     BoostTouchPointers.Reset();
+    ResetThrottlePointer();
     bMouseAdvanceHeld = false;
     bMouseBoostHeld = false;
     PublishTouchActions();
@@ -2356,6 +3306,7 @@ void SRicocheyMenuWidget::CancelTouchActions()
     CapturedUiTouchPointers.Reset();
     AdvanceTouchPointers.Reset();
     BoostTouchPointers.Reset();
+    ResetThrottlePointer();
     bMouseAdvanceHeld = false;
     bMouseBoostHeld = false;
     PublishTouchActions();
@@ -2366,6 +3317,10 @@ void SRicocheyMenuWidget::ReleaseTouchPointer(const int32 PointerIndex)
     CapturedUiTouchPointers.Remove(PointerIndex);
     AdvanceTouchPointers.Remove(PointerIndex);
     BoostTouchPointers.Remove(PointerIndex);
+    if (PointerIndex == ThrottleTouchPointer)
+    {
+        ResetThrottlePointer();
+    }
     PublishTouchActions();
 }
 
@@ -2394,8 +3349,95 @@ void SRicocheyMenuWidget::PublishTouchActions() const
 {
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
-        Owner->SetTouchAdvancePressed(bMouseAdvanceHeld || !AdvanceTouchPointers.IsEmpty());
-        Owner->SetTouchBoostPressed(bMouseBoostHeld || !BoostTouchPointers.IsEmpty());
+        int32 Level = ActiveThrottleLevel;
+        if (bMouseAdvanceHeld || !AdvanceTouchPointers.IsEmpty())
+        {
+            Level = FMath::Max(Level, static_cast<int32>(ERicocheyThrottleLevel::Advance));
+        }
+        if (bMouseBoostHeld || !BoostTouchPointers.IsEmpty())
+        {
+            Level = static_cast<int32>(ERicocheyThrottleLevel::Boost);
+        }
+        Owner->SetTouchThrottleLevel(Level);
+    }
+}
+
+void SRicocheyMenuWidget::UpdateThrottlePointer(
+    const FVector2D& LocalPosition,
+    const bool bNewPress)
+{
+    if (ThrottleTouchPointer == INDEX_NONE)
+    {
+        return;
+    }
+    const float Width = FMath::Max(1.0f, ThrottleTouchRect.Right - ThrottleTouchRect.Left);
+    const float Height = FMath::Max(1.0f, ThrottleTouchRect.Bottom - ThrottleTouchRect.Top);
+    const FVector2D Current(
+        (LocalPosition.X - ThrottleTouchRect.Left) / Width,
+        (LocalPosition.Y - ThrottleTouchRect.Top) / Height);
+    if (bNewPress)
+    {
+        ThrottleTouchStart = Current;
+    }
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        ResetThrottlePointer();
+        PublishTouchActions();
+        return;
+    }
+    const int32 PreviousLevel = ActiveThrottleLevel;
+    ActiveThrottleLevel = FRicocheyMobileControls::ResolveThrottleLevel(
+        Owner->GetThrottleStyle(),
+        ThrottleTouchStart,
+        Current,
+        PreviousLevel,
+        bNewPress);
+#if !UE_BUILD_SHIPPING
+    if (bNewPress || PreviousLevel != ActiveThrottleLevel)
+    {
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[Throttle] pointer=%d style=%d previous=%d level=%d start=(%.3f,%.3f) current=(%.3f,%.3f)"),
+            ThrottleTouchPointer,
+            Owner->GetThrottleStyle(),
+            PreviousLevel,
+            ActiveThrottleLevel,
+            ThrottleTouchStart.X,
+            ThrottleTouchStart.Y,
+            Current.X,
+            Current.Y);
+    }
+#endif
+    PublishTouchActions();
+    if (PreviousLevel != ActiveThrottleLevel || bNewPress)
+    {
+        Refresh();
+    }
+}
+
+void SRicocheyMenuWidget::ResetThrottlePointer()
+{
+    const bool bWasActive = ThrottleTouchPointer != INDEX_NONE || ActiveThrottleLevel != 0;
+#if !UE_BUILD_SHIPPING
+    if (bWasActive)
+    {
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[Throttle] reset pointer=%d level=%d"),
+            ThrottleTouchPointer,
+            ActiveThrottleLevel);
+    }
+#endif
+    ThrottleTouchPointer = INDEX_NONE;
+    ThrottleTouchRect = FSlateRect(0.0f, 0.0f, 0.0f, 0.0f);
+    ThrottleTouchStart = FVector2D::ZeroVector;
+    ActiveThrottleLevel = static_cast<int32>(ERicocheyThrottleLevel::Idle);
+    if (bWasActive)
+    {
+        Refresh();
     }
 }
 
@@ -2447,6 +3489,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     if (Region.Action != ERicocheyUiAction::None
         && Region.Action != ERicocheyUiAction::GameplayAdvance
         && Region.Action != ERicocheyUiAction::GameplayBoost
+        && Region.Action != ERicocheyUiAction::GameplayThrottle
         && Region.Action != ERicocheyUiAction::EditorCanvas
         && Region.Action != ERicocheyUiAction::AdminCode)
     {
@@ -2490,16 +3533,25 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::Editor: Owner->ShowEditor(); break;
 #endif
     case ERicocheyUiAction::Options:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         Owner->ShowOptions();
         break;
+    case ERicocheyUiAction::OptionsControls:
+        bOptionsControlsOpen = true;
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = false;
+        Refresh();
+        break;
     case ERicocheyUiAction::OptionsStyle:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = true;
         bOptionsDataOpen = false;
         Refresh();
         break;
     case ERicocheyUiAction::OptionsData:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = true;
         bLocalTelemetryCopied = false;
@@ -2507,6 +3559,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         Refresh();
         break;
     case ERicocheyUiAction::OptionsBack:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         bLocalTelemetryCopied = false;
@@ -2547,6 +3600,12 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         Owner->SelectCosmeticStyle(Region.Parameter < 10, StyleIndex);
         break;
     }
+    case ERicocheyUiAction::OptionsThrottleStyle:
+        Owner->SetThrottleStyle(Region.Parameter);
+        break;
+    case ERicocheyUiAction::OptionsThrottlePosition:
+        Owner->SetThrottlePosition(Region.Parameter);
+        break;
     case ERicocheyUiAction::Option:
         Owner->ApplyOption(static_cast<ERicocheyOptionSetting>(Region.Parameter));
         break;
@@ -2566,6 +3625,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         break;
     case ERicocheyUiAction::Layout: Owner->ToggleDesktopLayout(); break;
     case ERicocheyUiAction::Close:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         Owner->CloseOverlay();
@@ -2650,6 +3710,17 @@ FReply SRicocheyMenuWidget::ExecuteAction(
             bMouseBoostHeld = true;
         }
         PublishTouchActions();
+        break;
+    case ERicocheyUiAction::GameplayThrottle:
+        if (bTouchPointer)
+        {
+            if (ThrottleTouchPointer == INDEX_NONE || ThrottleTouchPointer == PointerIndex)
+            {
+                ThrottleTouchPointer = PointerIndex;
+                ThrottleTouchRect = Region.Rect;
+                UpdateThrottlePointer(LocalPosition, true);
+            }
+        }
         break;
     case ERicocheyUiAction::GameplayPause: Owner->ToggleGameplayPause(); break;
     case ERicocheyUiAction::GameplayQuit: Owner->ReturnToMainMenu(); break;

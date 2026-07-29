@@ -107,6 +107,8 @@ public:
     bool IsComfortFxEnabled() const { return bComfortFxEnabled; }
     bool IsOneFingerControlsEnabled() const { return bOneFingerControlsEnabled; }
     bool IsHighQualityEnabled() const { return bHighQualityEnabled; }
+    int32 GetThrottleStyle() const { return ThrottleStyle; }
+    int32 GetThrottlePosition() const { return ThrottlePosition; }
     int32 GetDifficulty() const { return Difficulty; }
     int32 GetCosmeticBallStyle() const { return CosmeticBallStyle; }
     int32 GetCosmeticPaddleStyle() const { return CosmeticPaddleStyle; }
@@ -151,10 +153,13 @@ public:
     void SetOptionSliderNormalized(ERicocheyOptionSlider Slider, float NormalizedValue);
     void StepOptionSlider(ERicocheyOptionSlider Slider, int32 Direction);
     void SelectCosmeticStyle(bool bBall, int32 StyleIndex);
+    void SetThrottleStyle(int32 StyleIndex);
+    void SetThrottlePosition(int32 PositionIndex);
 
     void ToggleDesktopLayout();
     void SetTouchAdvancePressed(bool bPressed);
     void SetTouchBoostPressed(bool bPressed);
+    void SetTouchThrottleLevel(int32 Level);
     void NotifyTouchStarted(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition, bool bStartedOnUi);
     void NotifyTouchFirstMove(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
     void NotifyTouchMoved(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
@@ -258,6 +263,8 @@ private:
     bool bComfortFxEnabled = false;
     bool bOneFingerControlsEnabled = false;
     bool bHighQualityEnabled = true;
+    int32 ThrottleStyle = 0;
+    int32 ThrottlePosition = 2;
     int32 AdminStage = 1;
     int32 Difficulty = 1;
     int32 CosmeticBallStyle = 0;

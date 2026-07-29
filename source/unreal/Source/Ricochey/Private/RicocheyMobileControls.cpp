@@ -29,22 +29,131 @@ FRicocheyMobileDrive FRicocheyMobileControls::Drive(
     const bool bPlaying,
     const int32 GameplayTouchCount)
 {
+    static_cast<void>(Mode);
+    static_cast<void>(GameplayTouchCount);
     FRicocheyMobileDrive Result;
     if (!bPlaying)
     {
         return Result;
     }
 
-    if (Mode == ERicocheyMobileControlMode::OneFinger)
+    // Depuis la v4, aucun contact de visee ne propulse le tunnel. Le levier
+    // virtuel est une voie HUD distincte fusionnee par MergeHybridDrive().
+    return Result;
+}
+
+FRicocheyMobileDrive FRicocheyMobileControls::DriveFromThrottleLevel(
+    const bool bPlaying,
+    const int32 ThrottleLevel)
+{
+    FRicocheyMobileDrive Result;
+    if (!bPlaying)
     {
-        // Le doigt de visée ne propulse jamais le couloir. AVANCE et BOOST
-        // viennent exclusivement des boutons HUD maintenus, fusionnés plus bas.
         return Result;
     }
 
-    Result.bAdvance = GameplayTouchCount >= 2;
-    Result.bBoost = GameplayTouchCount >= 3;
+    const int32 Level = FMath::Clamp(
+        ThrottleLevel,
+        static_cast<int32>(ERicocheyThrottleLevel::Idle),
+        static_cast<int32>(ERicocheyThrottleLevel::Boost));
+    Result.bBoost = Level >= static_cast<int32>(ERicocheyThrottleLevel::Boost);
+    Result.bAdvance = Level >= static_cast<int32>(ERicocheyThrottleLevel::Advance)
+        || Result.bBoost;
     return Result;
+}
+
+int32 FRicocheyMobileControls::ClampThrottleStyle(const int32 StyleIndex)
+{
+    return FMath::Clamp(StyleIndex, 0, ThrottleStyleCount - 1);
+}
+
+int32 FRicocheyMobileControls::ClampThrottlePosition(const int32 PositionIndex)
+{
+    return FMath::Clamp(PositionIndex, 0, ThrottlePositionCount - 1);
+}
+
+bool FRicocheyMobileControls::IsRelativeThrottleStyle(const int32 StyleIndex)
+{
+    // Les styles pairs sont des leviers a glissement relatif. Les styles
+    // impairs sont des pads a deux zones. Le dessin peut changer librement :
+    // les deux familles partagent cette seule machine d'etat testable.
+    return ClampThrottleStyle(StyleIndex) % 2 == 0;
+}
+
+bool FRicocheyMobileControls::ShouldPreserveCapturedGesture(
+    const bool bGameplayScreen,
+    const bool bPaused,
+    const bool bHasCapturedGesture,
+    const bool bApplicationActive)
+{
+    return bGameplayScreen
+        && !bPaused
+        && bHasCapturedGesture
+        && bApplicationActive;
+}
+
+int32 FRicocheyMobileControls::ResolveThrottleLevel(
+    const int32 StyleIndex,
+    const FVector2D& Start,
+    const FVector2D& Current,
+    const int32 PreviousLevel,
+    const bool bNewPress)
+{
+    const int32 Style = ClampThrottleStyle(StyleIndex);
+    const int32 Previous = FMath::Clamp(
+        PreviousLevel,
+        static_cast<int32>(ERicocheyThrottleLevel::Idle),
+        static_cast<int32>(ERicocheyThrottleLevel::Boost));
+    const FVector2D SafeStart(
+        FMath::Clamp(Start.X, 0.0, 1.0),
+        FMath::Clamp(Start.Y, 0.0, 1.0));
+    const FVector2D SafeCurrent(
+        FMath::Clamp(Current.X, -0.25, 1.25),
+        FMath::Clamp(Current.Y, -0.25, 1.25));
+
+    if (IsRelativeThrottleStyle(Style))
+    {
+        // Un appui sur un levier commence toujours en AVANCE : le BOOST est un
+        // geste volontaire vers le haut. L'hysteresis permet de redescendre
+        // sans papillonnement autour du seuil.
+        if (bNewPress || Previous == static_cast<int32>(ERicocheyThrottleLevel::Idle))
+        {
+            return static_cast<int32>(ERicocheyThrottleLevel::Advance);
+        }
+        static constexpr float Thresholds[5] = {0.20f, 0.16f, 0.24f, 0.18f, 0.22f};
+        const float Threshold = Thresholds[Style / 2];
+        const float UpwardTravel = static_cast<float>(SafeStart.Y - SafeCurrent.Y);
+        const float ReleaseThreshold = FMath::Max(0.04f, Threshold - 0.07f);
+        if (Previous >= static_cast<int32>(ERicocheyThrottleLevel::Boost))
+        {
+            return UpwardTravel >= ReleaseThreshold
+                ? static_cast<int32>(ERicocheyThrottleLevel::Boost)
+                : static_cast<int32>(ERicocheyThrottleLevel::Advance);
+        }
+        return UpwardTravel >= Threshold
+            ? static_cast<int32>(ERicocheyThrottleLevel::Boost)
+            : static_cast<int32>(ERicocheyThrottleLevel::Advance);
+    }
+
+    // Pads a deux zones : la moitie haute est BOOST, la basse AVANCE. Une
+    // petite bande d'hysteresis stabilise le doigt qui repose sur la frontiere.
+    static constexpr float SplitThresholds[5] = {0.42f, 0.50f, 0.36f, 0.46f, 0.40f};
+    const float Split = SplitThresholds[Style / 2];
+    if (bNewPress)
+    {
+        return SafeCurrent.Y <= Split
+            ? static_cast<int32>(ERicocheyThrottleLevel::Boost)
+            : static_cast<int32>(ERicocheyThrottleLevel::Advance);
+    }
+    if (Previous >= static_cast<int32>(ERicocheyThrottleLevel::Boost))
+    {
+        return SafeCurrent.Y <= Split + 0.06f
+            ? static_cast<int32>(ERicocheyThrottleLevel::Boost)
+            : static_cast<int32>(ERicocheyThrottleLevel::Advance);
+    }
+    return SafeCurrent.Y <= Split - 0.03f
+        ? static_cast<int32>(ERicocheyThrottleLevel::Boost)
+        : static_cast<int32>(ERicocheyThrottleLevel::Advance);
 }
 
 FRicocheyMobileDrive FRicocheyMobileControls::MergeHybridDrive(

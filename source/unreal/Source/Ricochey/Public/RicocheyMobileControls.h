@@ -11,6 +11,15 @@ enum class ERicocheyMobileControlMode : uint8
     OneFinger,
 };
 
+// Commande de propulsion tactile explicite. Le doigt qui pilote cette
+// commande appartient au HUD et n'entre jamais dans le tracker de raquette.
+enum class ERicocheyThrottleLevel : uint8
+{
+    Idle = 0,
+    Advance = 1,
+    Boost = 2,
+};
+
 struct RICOCHEY_API FRicocheyMobileDrive
 {
     bool bAdvance = false;
@@ -85,14 +94,39 @@ public:
     static constexpr float DragGain = 3.0f;
     static constexpr float TapMaxSeconds = 0.25f;
     static constexpr float TapMaxTravelPixels = 20.0f;
-    // v3 force une dernière migration vers NORMAL et retire toute propulsion
-    // implicite/pulsée du mode 1 doigt.
-    static constexpr int32 SettingsVersion = 3;
+    static constexpr int32 ThrottleStyleCount = 10;
+    static constexpr int32 ThrottlePositionCount = 3;
+    // v4 supprime definitivement la propulsion par comptage des doigts et
+    // introduit la commande HUD atomique 0/1/2.
+    static constexpr int32 SettingsVersion = 4;
 
+    // Compatibilite du tracker historique : la visee tactile ne commande plus
+    // jamais la propulsion, quel que soit le nombre de doigts.
     static FRicocheyMobileDrive Drive(
         ERicocheyMobileControlMode Mode,
         bool bPlaying,
         int32 GameplayTouchCount);
+    static FRicocheyMobileDrive DriveFromThrottleLevel(
+        bool bPlaying,
+        int32 ThrottleLevel);
+    static int32 ClampThrottleStyle(int32 StyleIndex);
+    static int32 ClampThrottlePosition(int32 PositionIndex);
+    static bool IsRelativeThrottleStyle(int32 StyleIndex);
+    // Une capture Slate appelle FlushPressedKeys même si l'application reste
+    // active. Le geste courant (raquette OU levier) doit alors survivre.
+    static bool ShouldPreserveCapturedGesture(
+        bool bGameplayScreen,
+        bool bPaused,
+        bool bHasCapturedGesture,
+        bool bApplicationActive);
+    // Start/Current sont normalises dans la hitbox du levier (0..1).
+    // Le retour est toujours Advance ou Boost tant que le doigt est maintenu.
+    static int32 ResolveThrottleLevel(
+        int32 StyleIndex,
+        const FVector2D& Start,
+        const FVector2D& Current,
+        int32 PreviousLevel,
+        bool bNewPress);
     // Les actions explicites viennent des boutons HUD maintenus sur mobile ou
     // des clics historiques sur desktop. Le widget iOS absorbe séparément les
     // clics souris synthétiques de UIKit : ils n'entrent jamais ici.

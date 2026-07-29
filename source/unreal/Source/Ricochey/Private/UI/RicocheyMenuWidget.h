@@ -17,6 +17,7 @@ enum class ERicocheyUiAction : uint8
     Map,
     Editor,
     Options,
+    OptionsControls,
     OptionsStyle,
     OptionsData,
     OptionsBack,
@@ -24,6 +25,8 @@ enum class ERicocheyUiAction : uint8
     OptionsDataCopy,
     OptionsDataClear,
     OptionsCosmetic,
+    OptionsThrottleStyle,
+    OptionsThrottlePosition,
     Option,
     // Sliders Options : Set = clic sur la barre (position -> valeur),
     // Step = boutons -/+ (Parameter = index slider * 2 + (0 moins / 1 plus)).
@@ -54,6 +57,7 @@ enum class ERicocheyUiAction : uint8
     GameplayEditor,
     GameplayAdvance,
     GameplayBoost,
+    GameplayThrottle,
     GameplayPause,
     GameplayQuit,
     GameOverRetry,
@@ -78,9 +82,10 @@ public:
     void Construct(const FArguments& InArgs);
     void Refresh();
     void CancelTouchActions();
-    bool HasCapturedGameplayTouches() const
+    bool HasCapturedTouchGesture() const
     {
-        return !CapturedGameplayTouchPointers.IsEmpty();
+        return !CapturedGameplayTouchPointers.IsEmpty()
+            || ThrottleTouchPointer != INDEX_NONE;
     }
 
     virtual bool SupportsKeyboardFocus() const override { return true; }
@@ -125,6 +130,8 @@ private:
     void ReleaseTouchPointer(int32 PointerIndex);
     void ReleaseGameplayTouchPointer(int32 PointerIndex, bool bCaptureLost);
     void PublishTouchActions() const;
+    void UpdateThrottlePointer(const FVector2D& LocalPosition, bool bNewPress);
+    void ResetThrottlePointer();
 
     int32 DrawTitleParity(
         const FGeometry& Geometry,
@@ -139,6 +146,10 @@ private:
         FSlateWindowElementList& Elements,
         int32 Layer) const;
     int32 DrawOptions(
+        const FGeometry& Geometry,
+        FSlateWindowElementList& Elements,
+        int32 Layer) const;
+    int32 DrawMobileOptions(
         const FGeometry& Geometry,
         FSlateWindowElementList& Elements,
         int32 Layer) const;
@@ -174,6 +185,10 @@ private:
     TSet<int32> CapturedGameplayTouchPointers;
     TSet<int32> AdvanceTouchPointers;
     TSet<int32> BoostTouchPointers;
+    int32 ThrottleTouchPointer = INDEX_NONE;
+    FSlateRect ThrottleTouchRect = FSlateRect(0.0f, 0.0f, 0.0f, 0.0f);
+    FVector2D ThrottleTouchStart = FVector2D::ZeroVector;
+    int32 ActiveThrottleLevel = 0;
     bool bMouseAdvanceHeld = false;
     bool bMouseBoostHeld = false;
 #if !UE_BUILD_SHIPPING
@@ -182,6 +197,7 @@ private:
     bool bAdminCodeRejected = false;
     bool bEditorInspectorOpen = false;
 #endif
+    bool bOptionsControlsOpen = false;
     bool bOptionsStyleOpen = false;
     bool bOptionsDataOpen = false;
     bool bLocalTelemetryEnabled = false;

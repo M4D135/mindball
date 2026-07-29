@@ -1505,9 +1505,15 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         return C.Layer;
     }
 #if !UE_BUILD_SHIPPING
-    C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
-        FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
-        SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
+    // Sur l'iPhone de test, PAUSE occupe volontairement le centre de la
+    // traverse superieure. Le compteur de diagnostic n'apparait donc que
+    // lorsque l'admin est actif, afin de garder le cockpit normal propre.
+    if (!bNativeTouchUi || Owner->IsAdminActive())
+    {
+        C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
+            FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
+            SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
+    }
 #endif
 #if !UE_BUILD_SHIPPING
     const FVector4 EditorButton = Cockpit.Editor;

@@ -17,6 +17,21 @@ if [[ "$CONFIGURATION" != "Development" && "$CONFIGURATION" != "Shipping" ]]; th
   exit 2
 fi
 
+# Ces deux CVar read-only pilotent les permutations de vertex factories. Le
+# cooker iOS tourne dans un processus Mac et doit donc les lire depuis la
+# configuration commune, pas depuis un override IOS chargé seulement sur
+# l'appareil. Une divergence fait crasher les matériaux moteur au démarrage.
+if grep -Eq '^[[:space:]]*r\.(Mobile\.SupportGPUScene|InstancedStaticMeshes\.UseInstancedStaticMeshVertexFactory)=' \
+  "$PROJECT_DIR/Config/IOS/IOSEngine.ini"; then
+  print -u2 "CVar shader mobile interdite dans Config/IOS/IOSEngine.ini (divergence cook/runtime)."
+  exit 3
+fi
+if ! grep -Fqx 'r.Mobile.SupportGPUScene=1' "$PROJECT_DIR/Config/DefaultEngine.ini" \
+  || ! grep -Fqx 'r.InstancedStaticMeshes.UseInstancedStaticMeshVertexFactory=0' "$PROJECT_DIR/Config/DefaultEngine.ini"; then
+  print -u2 "Les CVar GPU Scene/ISM VF communes attendues manquent dans DefaultEngine.ini."
+  exit 3
+fi
+
 args=(
   BuildCookRun
   # AutomationTool est mono-instance. Si un autre jeu termine son cook iOS,

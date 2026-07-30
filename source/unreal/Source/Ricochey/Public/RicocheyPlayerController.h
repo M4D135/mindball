@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "RicocheyGamepadControls.h"
 #include "RicocheyMobileControls.h"
 #include "RicocheyModeCatalog.h"
 #include "RicocheyProgress.h"
@@ -107,6 +108,7 @@ public:
     bool IsComfortFxEnabled() const { return bComfortFxEnabled; }
     bool IsOneFingerControlsEnabled() const { return bOneFingerControlsEnabled; }
     bool IsHighQualityEnabled() const { return bHighQualityEnabled; }
+    bool IsGamepadInputActive() const { return bGamepadInputActive; }
     int32 GetThrottleStyle() const { return ThrottleStyle; }
     int32 GetThrottlePosition() const { return ThrottlePosition; }
     int32 GetDifficulty() const { return Difficulty; }
@@ -178,10 +180,19 @@ private:
     void HandleMenuConfirm();
     void HandlePaddleX(float Value);
     void HandlePaddleY(float Value);
+    void HandleGamepadPaddleX(float Value);
+    void HandleGamepadPaddleY(float Value);
     void HandleAdvancePressed();
     void HandleAdvanceReleased();
     void HandleBoostPressed();
     void HandleBoostReleased();
+    void HandleGamepadAdvancePressed();
+    void HandleGamepadAdvanceReleased();
+    void HandleGamepadBoostPressed();
+    void HandleGamepadBoostReleased();
+    void HandleGamepadPause();
+    void ActivateGamepadInput(bool bClaimPaddle);
+    void ResetGamepadGameplayState(bool bKeepInputSource);
     FVector2D NormalizeViewportTouch(const FVector2D& Location) const;
     void ToggleAdminPanel();
     bool CanUseEditorTools() const;
@@ -230,8 +241,12 @@ private:
     ERicocheyScreen ScreenBeforeAdmin = ERicocheyScreen::Options;
     float KeyboardPaddleX = 0.0f;
     float KeyboardPaddleY = 0.0f;
+    FVector2D RawGamepadPaddle = FVector2D::ZeroVector;
+    FVector2D SmoothedGamepadPaddle = FVector2D::ZeroVector;
     bool bAdvanceHeld = false;
     bool bBoostHeld = false;
+    FRicocheyGamepadDriveState GamepadDrive;
+    bool bGamepadInputActive = false;
     bool bTouchAdvanceHeld = false;
     bool bTouchBoostHeld = false;
     bool bLastAppliedTouchBoost = false;

@@ -2011,18 +2011,26 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
     }
 #endif
-    if (bNativeTouchUi && State.Stage == 0 && State.StageTime > 134.0f)
+    if ((bNativeTouchUi || Owner->IsGamepadInputActive())
+        && State.Stage == 0
+        && State.StageTime > 134.0f)
     {
+        const bool bGamepadHint = Owner->IsGamepadInputActive();
         const float HintY = Cockpit.ConsoleTop - 27.0f;
         const float HintW = bPortrait ? W - 32.0f : 520.0f;
         const float HintX = (W - HintW) * 0.5f;
         C.Box(HintX, HintY - 2.0f, HintW, 24.0f, FLinearColor(0.002f, 0.012f, 0.020f, 0.84f));
         C.Border(HintX, HintY - 2.0f, HintW, 24.0f, FLinearColor(0.00f, 0.56f, 0.72f, 0.38f), 1.0f);
         C.Centered(HintX, HintY, HintW, 20.0f,
-            Localized(
-                TEXT("GLISSER POUR PILOTER  ·  LEVIER : POUSSEE / BOOST"),
-                TEXT("DRAG TO STEER  ·  THROTTLE: DRIVE / BOOST"),
-                TEXT("DESLIZA PARA PILOTAR  ·  PALANCA: AVANCE / TURBO")),
+            bGamepadHint
+                ? Localized(
+                    TEXT("STICK PILOTE  ·  A / RT AVANCE  ·  B / LT BOOST"),
+                    TEXT("STICK STEERS  ·  A / RT DRIVE  ·  B / LT BOOST"),
+                    TEXT("STICK PILOTA  ·  A / RT AVANZA  ·  B / LT TURBO"))
+                : Localized(
+                    TEXT("GLISSER POUR PILOTER  ·  LEVIER : POUSSEE / BOOST"),
+                    TEXT("DRAG TO STEER  ·  THROTTLE: DRIVE / BOOST"),
+                    TEXT("DESLIZA PARA PILOTAR  ·  PALANCA: AVANCE / TURBO")),
             bPortrait ? 10 : 9,
             FLinearColor(0.62f, 0.84f, 0.94f, 0.66f), true);
     }

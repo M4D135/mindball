@@ -20,6 +20,7 @@
 #include "RHI.h"
 #include "RenderCore.h"
 #include "ShaderCompiler.h"
+#include "RicocheyGamepadControls.h"
 #include "RicocheyPerformanceProfile.h"
 #include "RicocheyUserSettings.h"
 #include "TimerManager.h"
@@ -224,6 +225,23 @@ void ARicocheyPlayerController::SetupInputComponent()
     InputComponent->BindAction(TEXT("Boost"), IE_Pressed, this, &ARicocheyPlayerController::HandleBoostPressed);
     InputComponent->BindAction(TEXT("Boost"), IE_Released, this, &ARicocheyPlayerController::HandleBoostReleased);
 #endif
+    // Manette : actions séparées des clics souris afin qu'iOS puisse accepter
+    // une vraie manette sans réintroduire les clics synthétiques UIKit.
+    InputComponent->BindAction(
+        TEXT("ControllerAdvance"), IE_Pressed,
+        this, &ARicocheyPlayerController::HandleGamepadAdvancePressed);
+    InputComponent->BindAction(
+        TEXT("ControllerAdvance"), IE_Released,
+        this, &ARicocheyPlayerController::HandleGamepadAdvanceReleased);
+    InputComponent->BindAction(
+        TEXT("ControllerBoost"), IE_Pressed,
+        this, &ARicocheyPlayerController::HandleGamepadBoostPressed);
+    InputComponent->BindAction(
+        TEXT("ControllerBoost"), IE_Released,
+        this, &ARicocheyPlayerController::HandleGamepadBoostReleased);
+    InputComponent->BindAction(
+        TEXT("ControllerPause"), IE_Pressed,
+        this, &ARicocheyPlayerController::HandleGamepadPause);
     // Le tactile ne passe volontairement PAS par BindTouch : PlayerInput
     // accumule les événements jusqu'au Tick et peut fusionner/perdre l'ordre
     // START/MOVE/END d'un geste iOS rapide. InputTouch() ci-dessous est
@@ -238,6 +256,10 @@ void ARicocheyPlayerController::SetupInputComponent()
     InputComponent->BindAction(TEXT("MenuBack"), IE_Pressed, this, &ARicocheyPlayerController::ReturnToMainMenu);
     InputComponent->BindAxis(TEXT("PaddleX"), this, &ARicocheyPlayerController::HandlePaddleX);
     InputComponent->BindAxis(TEXT("PaddleY"), this, &ARicocheyPlayerController::HandlePaddleY);
+    InputComponent->BindAxis(
+        TEXT("GamepadPaddleX"), this, &ARicocheyPlayerController::HandleGamepadPaddleX);
+    InputComponent->BindAxis(
+        TEXT("GamepadPaddleY"), this, &ARicocheyPlayerController::HandleGamepadPaddleY);
 }
 
 void ARicocheyPlayerController::FlushPressedKeys()
@@ -263,6 +285,14 @@ void ARicocheyPlayerController::FlushPressedKeys()
         bPreserveActiveIosGesture ? 1 : 0);
 #endif
     Super::FlushPressedKeys();
+    // Unreal purge ses FKey, mais nos latches applicatifs doivent être vidés
+    // explicitement. Sinon une gâchette relâchée hors focus pouvait rester
+    // bloquée jusqu'au prochain appui.
+    KeyboardPaddleX = 0.0f;
+    KeyboardPaddleY = 0.0f;
+    bAdvanceHeld = false;
+    bBoostHeld = false;
+    ResetGamepadGameplayState(false);
     if (bPreserveActiveIosGesture)
     {
         // Le changement de captor HUD/viewport ne doit pas tuer le doigt en
@@ -515,6 +545,11 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
             const FVector2D Mouse(MouseX, MouseY);
             if (LastMouseSample.X >= 0.0 && !Mouse.Equals(LastMouseSample, 4.0))
             {
+                // La souris ne reprend la raquette que lorsqu'elle bouge
+                // réellement. Un stick relâché reste donc immobile au lieu de
+                // sauter vers un ancien curseur invisible.
+                bGamepadInputActive = false;
+                SmoothedGamepadPaddle = FVector2D::ZeroVector;
                 if (bDemoActive)
                 {
                     EndDemo();
@@ -805,6 +840,7 @@ void ARicocheyPlayerController::StartSelectedMode()
     bVictoryActive = false;
     bAdvanceHeld = false;
     bBoostHeld = false;
+    ResetGamepadGameplayState(true);
     SetPause(false);
     Screen = ERicocheyScreen::Gameplay;
     // Reprise : l'episode redemarre au premier stage non termine plutot
@@ -872,6 +908,7 @@ void ARicocheyPlayerController::ReturnToMainMenu()
     Screen = ERicocheyScreen::Title;
     bAdvanceHeld = false;
     bBoostHeld = false;
+    ResetGamepadGameplayState(false);
     if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
     {
         Tunnel->SetAdvancePressed(false);
@@ -1023,6 +1060,7 @@ void ARicocheyPlayerController::TestAdminStage()
     bGameplayPaused = false;
     bAdvanceHeld = false;
     bBoostHeld = false;
+    ResetGamepadGameplayState(true);
     SetPause(false);
     if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
     {
@@ -1166,6 +1204,7 @@ void ARicocheyPlayerController::TestEditorStage()
     bGameplayPaused = false;
     bAdvanceHeld = false;
     bBoostHeld = false;
+    ResetGamepadGameplayState(true);
     SetPause(false);
     Screen = ERicocheyScreen::Gameplay;
     Tunnel->SetEditorActive(false);
@@ -1185,6 +1224,11 @@ void ARicocheyPlayerController::ToggleGameplayPause()
     bGameplayPaused = !bGameplayPaused;
     if (bGameplayPaused)
     {
+        KeyboardPaddleX = 0.0f;
+        KeyboardPaddleY = 0.0f;
+        bAdvanceHeld = false;
+        bBoostHeld = false;
+        ResetGamepadGameplayState(true);
         ResetTouchGameplayState();
         if (MenuWidget.IsValid())
         {
@@ -1602,6 +1646,14 @@ void ARicocheyPlayerController::HandlePaddleX(const float Value)
         KeyboardPaddleX = 0.0f;
         return;
     }
+    if (FMath::Abs(Value) > 0.01f)
+    {
+        // Une vraie touche clavier reprend la main à la manette. Le retour à
+        // zéro ne rend pas la main à la souris : celle-ci doit réellement
+        // bouger pour redevenir la source absolue.
+        bGamepadInputActive = false;
+        SmoothedGamepadPaddle = FVector2D::ZeroVector;
+    }
     KeyboardPaddleX = Value;
 }
 
@@ -1612,7 +1664,40 @@ void ARicocheyPlayerController::HandlePaddleY(const float Value)
         KeyboardPaddleY = 0.0f;
         return;
     }
+    if (FMath::Abs(Value) > 0.01f)
+    {
+        bGamepadInputActive = false;
+        SmoothedGamepadPaddle = FVector2D::ZeroVector;
+    }
     KeyboardPaddleY = Value;
+}
+
+void ARicocheyPlayerController::HandleGamepadPaddleX(const float Value)
+{
+    RawGamepadPaddle.X = FMath::Clamp(Value, -1.0f, 1.0f);
+    if (FRicocheyGamepadControls::HasDirectionalIntent(RawGamepadPaddle))
+    {
+        if (ConsumeInputDuringDemo())
+        {
+            RawGamepadPaddle = FVector2D::ZeroVector;
+            return;
+        }
+        ActivateGamepadInput(true);
+    }
+}
+
+void ARicocheyPlayerController::HandleGamepadPaddleY(const float Value)
+{
+    RawGamepadPaddle.Y = FMath::Clamp(Value, -1.0f, 1.0f);
+    if (FRicocheyGamepadControls::HasDirectionalIntent(RawGamepadPaddle))
+    {
+        if (ConsumeInputDuringDemo())
+        {
+            RawGamepadPaddle = FVector2D::ZeroVector;
+            return;
+        }
+        ActivateGamepadInput(true);
+    }
 }
 
 void ARicocheyPlayerController::HandleAdvancePressed()
@@ -1623,6 +1708,8 @@ void ARicocheyPlayerController::HandleAdvancePressed()
     }
     if (Screen == ERicocheyScreen::Gameplay)
     {
+        bGamepadInputActive = false;
+        SmoothedGamepadPaddle = FVector2D::ZeroVector;
         bAdvanceHeld = true;
     }
 }
@@ -1640,6 +1727,8 @@ void ARicocheyPlayerController::HandleBoostPressed()
     }
     if (Screen == ERicocheyScreen::Gameplay)
     {
+        bGamepadInputActive = false;
+        SmoothedGamepadPaddle = FVector2D::ZeroVector;
         bBoostHeld = true;
     }
 }
@@ -1647,6 +1736,71 @@ void ARicocheyPlayerController::HandleBoostPressed()
 void ARicocheyPlayerController::HandleBoostReleased()
 {
     bBoostHeld = false;
+}
+
+void ARicocheyPlayerController::HandleGamepadAdvancePressed()
+{
+    if (ConsumeInputDuringDemo())
+    {
+        return;
+    }
+    ActivateGamepadInput(ActiveTouchSamples.IsEmpty());
+    if (Screen == ERicocheyScreen::Gameplay)
+    {
+        GamepadDrive.SetAdvance(true);
+    }
+}
+
+void ARicocheyPlayerController::HandleGamepadAdvanceReleased()
+{
+    GamepadDrive.SetAdvance(false);
+}
+
+void ARicocheyPlayerController::HandleGamepadBoostPressed()
+{
+    if (ConsumeInputDuringDemo())
+    {
+        return;
+    }
+    ActivateGamepadInput(ActiveTouchSamples.IsEmpty());
+    if (Screen == ERicocheyScreen::Gameplay)
+    {
+        GamepadDrive.SetBoost(true);
+    }
+}
+
+void ARicocheyPlayerController::HandleGamepadBoostReleased()
+{
+    GamepadDrive.SetBoost(false);
+}
+
+void ARicocheyPlayerController::HandleGamepadPause()
+{
+    if (ConsumeInputDuringDemo())
+    {
+        return;
+    }
+    ActivateGamepadInput(ActiveTouchSamples.IsEmpty());
+    ToggleGameplayPause();
+}
+
+void ARicocheyPlayerController::ActivateGamepadInput(const bool bClaimPaddle)
+{
+    if (bClaimPaddle)
+    {
+        bGamepadInputActive = true;
+    }
+}
+
+void ARicocheyPlayerController::ResetGamepadGameplayState(const bool bKeepInputSource)
+{
+    RawGamepadPaddle = FVector2D::ZeroVector;
+    SmoothedGamepadPaddle = FVector2D::ZeroVector;
+    GamepadDrive.Reset();
+    if (!bKeepInputSource)
+    {
+        bGamepadInputActive = false;
+    }
 }
 
 void ARicocheyPlayerController::ToggleAdminPanel()
@@ -1790,6 +1944,11 @@ void ARicocheyPlayerController::NotifyTouchStarted(
         return;
     }
     Sample->bUiTouch = bStartedOnUi;
+    // Le contact courant reprend naturellement la visée. Les boutons de
+    // propulsion manette restent combinables, mais son stick ne peut plus
+    // arracher la raquette au doigt tant qu'il n'est pas rebougé.
+    bGamepadInputActive = false;
+    SmoothedGamepadPaddle = FVector2D::ZeroVector;
     int32 ViewWidth = 1;
     int32 ViewHeight = 1;
     GetViewportSize(ViewWidth, ViewHeight);
@@ -1981,8 +2140,8 @@ void ARicocheyPlayerController::ApplyTouchDriveImmediately()
         GameplayTouchCount);
     const FRicocheyMobileDrive FinalDrive = FRicocheyMobileControls::MergeHybridDrive(
         TouchDrive,
-        bAdvanceHeld,
-        bBoostHeld,
+        bAdvanceHeld || GamepadDrive.IsAdvanceHeld(),
+        bBoostHeld || GamepadDrive.IsBoostHeld(),
         bTouchAdvanceHeld,
         bTouchBoostHeld);
     Tunnel->SetAdvancePressed(FinalDrive.bAdvance);
@@ -2117,7 +2276,7 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         TouchSamples);
 
     // ================= MODE TACTILE (mobile) : oracle Godot exact ============
-    if (bTouchModeSeen)
+    if (bTouchModeSeen && !bGamepadInputActive)
     {
         // La cible persiste au relachement : pas de recentrage, pas de saut.
         Tunnel->SetPaddleInput(TouchFrame.PaddleTarget.X, TouchFrame.PaddleTarget.Y, true);
@@ -2137,8 +2296,8 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         TouchDrive.bBoost = TouchFrame.bBoost;
         const FRicocheyMobileDrive FinalDrive = FRicocheyMobileControls::MergeHybridDrive(
             TouchDrive,
-            bAdvanceHeld,
-            bBoostHeld,
+            bAdvanceHeld || GamepadDrive.IsAdvanceHeld(),
+            bBoostHeld || GamepadDrive.IsBoostHeld(),
             bTouchAdvanceHeld,
             bTouchBoostHeld);
         if (FinalDrive.bBoost && !bLastAppliedTouchBoost)
@@ -2153,29 +2312,51 @@ void ARicocheyPlayerController::ApplyGameplayInput()
         return;
     }
 
-    // ================= MODE DESKTOP (souris/clavier), inchangé ===============
-    FVector2D PaddleInput(KeyboardPaddleX, KeyboardPaddleY);
+    // ============== MODE MANETTE / DESKTOP : source explicite ===============
+    FVector2D PaddleInput = FVector2D::ZeroVector;
     bool bAbsolutePaddle = false;
-    if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
+    if (bGamepadInputActive)
     {
-        float MouseX = 0.0f;
-        float MouseY = 0.0f;
-        if (GetMousePosition(MouseX, MouseY))
+        const FVector2D TargetStick =
+            FRicocheyGamepadControls::ShapeStick(RawGamepadPaddle);
+        SmoothedGamepadPaddle = FRicocheyGamepadControls::SmoothStick(
+            SmoothedGamepadPaddle,
+            TargetStick,
+            Dt);
+        PaddleInput = SmoothedGamepadPaddle
+            * FRicocheyGamepadControls::MovementGain
+            * FRicocheyUserSettings::Sensitivity;
+    }
+    else
+    {
+        PaddleInput = FVector2D(KeyboardPaddleX, KeyboardPaddleY);
+        if (FMath::IsNearlyZero(KeyboardPaddleX) && FMath::IsNearlyZero(KeyboardPaddleY))
         {
-            PaddleInput.X = FMath::Clamp((MouseX / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f, -1.0f, 1.0f);
-            PaddleInput.Y = FMath::Clamp(1.0f - (MouseY / FMath::Max(1, ViewHeight)) * 2.0f, -1.0f, 1.0f);
-            bAbsolutePaddle = true;
+            float MouseX = 0.0f;
+            float MouseY = 0.0f;
+            if (GetMousePosition(MouseX, MouseY))
+            {
+                PaddleInput.X = FMath::Clamp(
+                    (MouseX / FMath::Max(1, ViewWidth)) * 2.0f - 1.0f,
+                    -1.0f,
+                    1.0f);
+                PaddleInput.Y = FMath::Clamp(
+                    1.0f - (MouseY / FMath::Max(1, ViewHeight)) * 2.0f,
+                    -1.0f,
+                    1.0f);
+                bAbsolutePaddle = true;
+            }
+        }
+        if (!bAbsolutePaddle)
+        {
+            PaddleInput *= FRicocheyUserSettings::Sensitivity;
         }
     }
-    if (!bAbsolutePaddle)
-    {
-        // Sensibilité : uniquement sur les axes RELATIFS clavier/manette.
-        PaddleInput *= FRicocheyUserSettings::Sensitivity;
-    }
-    (void)Dt;
     Tunnel->SetPaddleInput(PaddleInput.X, PaddleInput.Y, bAbsolutePaddle);
-    Tunnel->SetAdvancePressed(bAdvanceHeld || bTouchAdvanceHeld);
-    Tunnel->SetBoostPressed(bBoostHeld || bTouchBoostHeld);
+    Tunnel->SetAdvancePressed(
+        bAdvanceHeld || GamepadDrive.IsAdvanceHeld() || bTouchAdvanceHeld);
+    Tunnel->SetBoostPressed(
+        bBoostHeld || GamepadDrive.IsBoostHeld() || bTouchBoostHeld);
     bLastAppliedTouchBoost = false;
 }
 

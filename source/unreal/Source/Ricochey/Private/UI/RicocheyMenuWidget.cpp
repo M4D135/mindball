@@ -201,6 +201,19 @@ struct FDrawCanvas
         const FVector2D& D,
         const FLinearColor& Color)
     {
+        QuadGradient(A, B, C, D, Color, Color, Color, Color);
+    }
+
+    void QuadGradient(
+        const FVector2D& A,
+        const FVector2D& B,
+        const FVector2D& C,
+        const FVector2D& D,
+        const FLinearColor& ColorA,
+        const FLinearColor& ColorB,
+        const FLinearColor& ColorC,
+        const FLinearColor& ColorD)
+    {
         const FVector2D VirtualPoints[4] = {A, B, C, D};
         const FVector2D TexCoords[4] = {
             FVector2D(0.0f, 0.0f),
@@ -208,6 +221,7 @@ struct FDrawCanvas
             FVector2D(1.0f, 1.0f),
             FVector2D(0.0f, 1.0f),
         };
+        const FLinearColor Colors[4] = {ColorA, ColorB, ColorC, ColorD};
         TArray<FSlateVertex> Vertices;
         Vertices.SetNumZeroed(4);
         for (int32 Index = 0; Index < 4; ++Index)
@@ -219,7 +233,7 @@ struct FDrawCanvas
             Vertex.TexCoords[1] = static_cast<float>(TexCoords[Index].Y);
             Vertex.TexCoords[2] = 1.0f;
             Vertex.TexCoords[3] = 1.0f;
-            Vertex.Color = Color.ToFColor(false);
+            Vertex.Color = Colors[Index].ToFColor(false);
         }
         const TArray<SlateIndex> Indices = {0, 1, 2, 0, 2, 3};
         const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
@@ -232,6 +246,27 @@ struct FDrawCanvas
             nullptr,
             0,
             0);
+    }
+
+    void Circle(
+        const float CenterX,
+        const float CenterY,
+        const float Radius,
+        const int32 Segments,
+        const FLinearColor& Color,
+        const float Thickness = 1.0f)
+    {
+        TArray<FVector2D> Points;
+        const int32 SafeSegments = FMath::Max(8, Segments);
+        Points.Reserve(SafeSegments + 1);
+        for (int32 Segment = 0; Segment <= SafeSegments; ++Segment)
+        {
+            const float Angle = 2.0f * PI * static_cast<float>(Segment) / static_cast<float>(SafeSegments);
+            Points.Add(FVector2D(
+                CenterX + FMath::Cos(Angle) * Radius,
+                CenterY + FMath::Sin(Angle) * Radius));
+        }
+        Line(Points, Color, Thickness);
     }
 };
 
@@ -483,9 +518,9 @@ FCockpitLayout MakeCockpitLayout(
         static constexpr float ThrottleX[3] = {21.0f, 173.0f, 325.0f};
         Layout.ConsoleTop = 708.0f;
         Layout.Throttle = FVector4(ThrottleX[Position], 777.0f, ThrottleW, ThrottleH);
-        Layout.Editor = FVector4(16.0f, 719.0f, 106.0f, 32.0f);
-        Layout.Pause = FVector4((W - 106.0f) * 0.5f, 719.0f, 106.0f, 32.0f);
-        Layout.Quit = FVector4(W - 119.0f, 719.0f, 103.0f, 32.0f);
+        Layout.Editor = FVector4(16.0f, 719.0f, 72.0f, 32.0f);
+        Layout.Pause = FVector4((W - 72.0f) * 0.5f, 719.0f, 72.0f, 32.0f);
+        Layout.Quit = FVector4(W - 78.0f, 719.0f, 62.0f, 32.0f);
         return Layout;
     }
 
@@ -494,9 +529,9 @@ FCockpitLayout MakeCockpitLayout(
     const float ThrottleX[3] = {60.0f, (W - ThrottleW) * 0.5f, W - ThrottleW - 60.0f};
     Layout.ConsoleTop = 300.0f;
     Layout.Throttle = FVector4(ThrottleX[Position], 309.0f, ThrottleW, ThrottleH);
-    Layout.Editor = FVector4(18.0f, 14.0f, 108.0f, 36.0f);
-    Layout.Pause = FVector4((W - 108.0f) * 0.5f, 14.0f, 108.0f, 36.0f);
-    Layout.Quit = FVector4(W - 114.0f, 14.0f, 96.0f, 36.0f);
+    Layout.Editor = FVector4(16.0f, 16.0f, 76.0f, 32.0f);
+    Layout.Pause = FVector4((W - 72.0f) * 0.5f, 16.0f, 72.0f, 32.0f);
+    Layout.Quit = FVector4(W - 78.0f, 16.0f, 62.0f, 32.0f);
     return Layout;
 }
 
@@ -511,17 +546,19 @@ void DrawCockpitFrame(
     const float Speed,
     const bool bShield,
     const int32 Lives,
+    const float StageTime,
     const FCockpitLayout& Layout)
 {
-    const FLinearColor HullBlack(0.003f, 0.008f, 0.015f, 0.98f);
-    const FLinearColor HullDeep(0.010f, 0.023f, 0.038f, 0.98f);
-    const FLinearColor HullDark(0.025f, 0.050f, 0.070f, 0.98f);
-    const FLinearColor HullMid(0.085f, 0.125f, 0.155f, 0.98f);
-    const FLinearColor Steel(0.33f, 0.43f, 0.51f, 0.94f);
-    const FLinearColor Edge(0.00f, 0.76f, 0.96f, 0.92f);
-    const FLinearColor EdgeSoft(0.00f, 0.45f, 0.64f, 0.54f);
-    const FLinearColor Hot(1.00f, 0.30f, 0.04f, 0.92f);
-    const FLinearColor Amber(1.00f, 0.62f, 0.08f, 0.90f);
+    const FLinearColor HullBlack(0.004f, 0.006f, 0.009f, 0.99f);
+    const FLinearColor HullDeep(0.013f, 0.018f, 0.023f, 0.99f);
+    const FLinearColor HullDark(0.030f, 0.039f, 0.046f, 0.99f);
+    const FLinearColor HullMid(0.085f, 0.100f, 0.108f, 0.99f);
+    const FLinearColor Steel(0.28f, 0.32f, 0.34f, 0.96f);
+    const FLinearColor Titanium(0.52f, 0.57f, 0.58f, 0.88f);
+    const FLinearColor Edge(0.02f, 0.62f, 0.72f, 0.88f);
+    const FLinearColor EdgeSoft(0.03f, 0.30f, 0.36f, 0.52f);
+    const FLinearColor Hot(1.00f, 0.25f, 0.04f, 0.92f);
+    const FLinearColor Amber(1.00f, 0.57f, 0.08f, 0.90f);
     const float Top = bPortrait ? 50.0f : 4.0f;
     const float TopH = bPortrait ? 86.0f : 62.0f;
     const float ConsoleTop = Layout.ConsoleTop;
@@ -532,21 +569,28 @@ void DrawCockpitFrame(
 
     // Auvent supérieur facetté : les aplats trapézoïdaux font lire une
     // coque vue depuis le siège, pas une barre d'interface.
-    C.Quad(
+    C.QuadGradient(
         FVector2D(0.0f, Top),
         FVector2D(W, Top),
         FVector2D(W - 18.0f, Top + TopH),
         FVector2D(18.0f, Top + TopH),
-        HullBlack);
-    C.Quad(
+        HullMid, HullMid, HullBlack, HullBlack);
+    C.QuadGradient(
         FVector2D(8.0f, Top + 7.0f),
         FVector2D(W - 8.0f, Top + 7.0f),
         FVector2D(W - 28.0f, Top + TopH - 9.0f),
         FVector2D(28.0f, Top + TopH - 9.0f),
-        HullDark);
-    C.Box(18.0f, Top + 12.0f, W - 36.0f, 6.0f, HullMid);
+        HullDark, HullDark, HullDeep, HullDeep);
+    C.Box(18.0f, Top + 10.0f, W - 36.0f, 2.0f, Titanium);
+    C.Box(22.0f, Top + 13.0f, W - 44.0f, 4.0f, HullMid);
     C.Box(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, HullDeep);
     C.Border(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, EdgeSoft, 1.2f);
+    for (int32 Groove = 0; Groove < 5; ++Groove)
+    {
+        const float GrooveX = 34.0f + Groove * (W - 68.0f) / 5.0f;
+        C.Box(GrooveX, Top + 14.0f, (W - 68.0f) / 10.0f, 1.0f,
+            FLinearColor(0.68f, 0.72f, 0.72f, 0.16f));
+    }
     const float SplitLeft = bPortrait ? 137.0f : 338.0f;
     const float SplitRight = bPortrait ? 303.0f : 708.0f;
     C.Box(SplitLeft, Top + 23.0f, 2.0f, TopH - 44.0f, Steel);
@@ -559,60 +603,70 @@ void DrawCockpitFrame(
 
     // Traverse basse de la verrière, plus large aux coins et affinée vers
     // le champ de vision.
-    C.Quad(
+    C.QuadGradient(
         FVector2D(0.0f, Top + TopH - 13.0f),
         FVector2D(W, Top + TopH - 13.0f),
         FVector2D(W - Shoulder, GlassStart),
         FVector2D(Shoulder, GlassStart),
-        HullMid);
+        Steel, Steel, HullDeep, HullDeep);
+    C.Line({
+        FVector2D(3.0f, Top + TopH - 11.0f),
+        FVector2D(W - 3.0f, Top + TopH - 11.0f)},
+        Titanium, 1.0f);
     C.Line({
         FVector2D(8.0f, Top + TopH - 10.0f),
         FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
         FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f),
         FVector2D(W - 8.0f, Top + TopH - 10.0f)},
-        Edge, 2.0f);
+        EdgeSoft, 3.0f);
+    C.Line({
+        FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
+        FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f)},
+        Edge, 1.0f);
 
     // Montants de verrière épais, biseautés et convergents. Le centre reste
     // totalement transparent et conserve toute la zone tactile de raquette.
-    C.Quad(
+    C.QuadGradient(
         FVector2D(0.0f, Top + TopH - 10.0f),
         FVector2D(Shoulder, GlassStart),
         FVector2D(LowerInset, CowlTop + 3.0f),
         FVector2D(0.0f, ConsoleTop + 12.0f),
-        HullDark);
-    C.Quad(
+        HullMid, HullDark, HullDeep, HullBlack);
+    C.QuadGradient(
         FVector2D(W, Top + TopH - 10.0f),
         FVector2D(W, ConsoleTop + 12.0f),
         FVector2D(W - LowerInset, CowlTop + 3.0f),
         FVector2D(W - Shoulder, GlassStart),
-        HullDark);
-    C.Quad(
+        HullMid, HullBlack, HullDeep, HullDark);
+    C.QuadGradient(
         FVector2D(Shoulder - 9.0f, GlassStart),
         FVector2D(Shoulder, GlassStart),
         FVector2D(LowerInset, CowlTop + 3.0f),
         FVector2D(LowerInset - 10.0f, CowlTop + 12.0f),
-        Steel);
-    C.Quad(
+        Titanium, Steel, HullDark, HullDeep);
+    C.QuadGradient(
         FVector2D(W - Shoulder, GlassStart),
         FVector2D(W - Shoulder + 9.0f, GlassStart),
         FVector2D(W - LowerInset + 10.0f, CowlTop + 12.0f),
         FVector2D(W - LowerInset, CowlTop + 3.0f),
-        Steel);
+        Steel, Titanium, HullDeep, HullDark);
     C.Line({
         FVector2D(Shoulder + 1.0f, GlassStart + 2.0f),
         FVector2D(LowerInset + 1.0f, CowlTop)},
-        Edge, 2.0f);
+        Edge, 1.1f);
     C.Line({
         FVector2D(W - Shoulder - 1.0f, GlassStart + 2.0f),
         FVector2D(W - LowerInset - 1.0f, CowlTop)},
-        Edge, 2.0f);
+        Edge, 1.1f);
     for (int32 Brace = 0; Brace < 3; ++Brace)
     {
         const float T = (Brace + 1.0f) * 0.24f;
         const float Y = FMath::Lerp(GlassStart, CowlTop, T);
         const float InnerX = FMath::Lerp(Shoulder, LowerInset, T);
-        C.Line({FVector2D(3.0f, Y - 8.0f), FVector2D(InnerX - 3.0f, Y + 7.0f)}, Steel, 3.0f);
-        C.Line({FVector2D(W - 3.0f, Y - 8.0f), FVector2D(W - InnerX + 3.0f, Y + 7.0f)}, Steel, 3.0f);
+        C.Line({FVector2D(2.0f, Y - 8.0f), FVector2D(InnerX - 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
+        C.Line({FVector2D(W - 2.0f, Y - 8.0f), FVector2D(W - InnerX + 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
+        C.Line({FVector2D(4.0f, Y - 7.0f), FVector2D(InnerX - 5.0f, Y + 5.0f)}, Titanium, 1.4f);
+        C.Line({FVector2D(W - 4.0f, Y - 7.0f), FVector2D(W - InnerX + 5.0f, Y + 5.0f)}, Titanium, 1.4f);
     }
 
     // Reflets très légers sur la verrière : juste assez pour donner une
@@ -630,37 +684,42 @@ void DrawCockpitFrame(
     // produisent une profondeur de plusieurs plans autour du pare-brise.
     C.Box(0.0f, ConsoleTop, W, H - ConsoleTop, HullBlack);
     C.Box(8.0f, ConsoleTop + 12.0f, W - 16.0f, H - ConsoleTop - 12.0f, HullDeep);
-    C.Quad(
+    C.QuadGradient(
         FVector2D(0.0f, ConsoleTop + 12.0f),
         FVector2D(LowerInset, CowlTop),
         FVector2D(W - LowerInset, CowlTop),
         FVector2D(W, ConsoleTop + 12.0f),
-        HullMid);
-    C.Quad(
+        HullBlack, Steel, Steel, HullBlack);
+    C.QuadGradient(
         FVector2D(9.0f, ConsoleTop + 8.0f),
         FVector2D(LowerInset + 10.0f, CowlTop + 9.0f),
         FVector2D(W - LowerInset - 10.0f, CowlTop + 9.0f),
         FVector2D(W - 9.0f, ConsoleTop + 8.0f),
-        HullDark);
+        HullDeep, HullDark, HullDark, HullDeep);
     C.Line({
         FVector2D(4.0f, ConsoleTop + 7.0f),
         FVector2D(LowerInset + 8.0f, CowlTop + 6.0f),
         FVector2D(W - LowerInset - 8.0f, CowlTop + 6.0f),
         FVector2D(W - 4.0f, ConsoleTop + 7.0f)},
-        Edge, 2.2f);
+        Titanium, 1.5f);
+    C.Line({
+        FVector2D(LowerInset + 12.0f, CowlTop + 8.0f),
+        FVector2D(W - LowerInset - 12.0f, CowlTop + 8.0f)},
+        Edge, 1.0f);
     const float Center = W * 0.5f;
     const float ShroudHalf = bPortrait ? 62.0f : 106.0f;
-    C.Quad(
+    C.QuadGradient(
         FVector2D(Center - ShroudHalf, CowlTop + 8.0f),
         FVector2D(Center + ShroudHalf, CowlTop + 8.0f),
         FVector2D(Center + ShroudHalf * 0.78f, ConsoleTop + 10.0f),
         FVector2D(Center - ShroudHalf * 0.78f, ConsoleTop + 10.0f),
-        HullDeep);
+        HullDark, HullDark, HullBlack, HullBlack);
     C.Line({
         FVector2D(Center - ShroudHalf + 8.0f, CowlTop + 12.0f),
         FVector2D(Center + ShroudHalf - 8.0f, CowlTop + 12.0f)},
         Amber, 1.4f);
     const float Speed01 = FMath::Clamp(Speed / 1400.0f, 0.0f, 1.0f);
+    const float Life01 = FMath::Clamp(static_cast<float>(Lives) / 5.0f, 0.0f, 1.0f);
 
     // Bande de commandes encastrée. Les vrais boutons sont dessinés juste
     // après ce cadre et paraissent ainsi montés dans la console.
@@ -668,6 +727,20 @@ void DrawCockpitFrame(
     {
         C.Box(11.0f, 714.0f, W - 22.0f, 42.0f, HullBlack);
         C.Border(11.0f, 714.0f, W - 22.0f, 42.0f, Steel, 1.0f);
+        C.Text(24.0f, 724.0f, TEXT("FLIGHT"), 7, Titanium, true);
+        C.Text(67.0f, 722.0f, FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)), 10,
+            Speed01 > 0.68f ? Amber : Edge, true);
+        for (int32 Led = 0; Led < 3; ++Led)
+        {
+            C.Box(24.0f + Led * 13.0f, 744.0f, 8.0f, 3.0f,
+                Led <= FMath::RoundToInt(Speed01 * 2.0f) ? Edge : FLinearColor(0.16f, 0.20f, 0.21f));
+        }
+        C.Text(273.0f, 724.0f, bShield ? TEXT("SHIELD") : TEXT("ARMOR"), 7, Titanium, true);
+        C.Text(323.0f, 722.0f, bShield ? TEXT("ON") : TEXT("OK"), 9,
+            bShield ? Green : Amber, true);
+        C.Box(273.0f, 744.0f, 68.0f, 3.0f, FLinearColor(0.10f, 0.14f, 0.15f));
+        C.Box(273.0f, 744.0f, 68.0f * FMath::Max(0.12f, Life01), 3.0f,
+            Life01 < 0.4f ? Hot : bShield ? Green : Amber);
     }
     else
     {
@@ -736,26 +809,33 @@ void DrawCockpitFrame(
         W - BayW - (bPortrait ? 9.0f : 20.0f),
     };
     const int32 SelectedBay = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
-    const float Life01 = FMath::Clamp(static_cast<float>(Lives) / 5.0f, 0.0f, 1.0f);
     for (int32 Bay = 0; Bay < 3; ++Bay)
     {
         const bool bSelected = bTouchHud && Bay == SelectedBay;
         const float X = BayX[Bay];
-        C.Quad(
+        C.QuadGradient(
             FVector2D(X, BayY + 10.0f),
             FVector2D(X + 10.0f, BayY),
             FVector2D(X + BayW - 10.0f, BayY),
             FVector2D(X + BayW, BayY + 10.0f),
-            bSelected ? FLinearColor(0.02f, 0.12f, 0.16f, 0.99f) : HullMid);
-        C.Box(X, BayY + 10.0f, BayW, BayH - 10.0f,
-            bSelected
-                ? FLinearColor(0.012f, 0.060f, 0.082f, 0.99f)
-                : FLinearColor(0.006f, 0.017f, 0.028f, 0.99f));
+            bSelected ? EdgeSoft : Titanium,
+            bSelected ? EdgeSoft : Titanium,
+            bSelected ? HullDark : HullMid,
+            bSelected ? HullDark : HullMid);
+        C.QuadGradient(
+            FVector2D(X, BayY + 10.0f),
+            FVector2D(X + BayW, BayY + 10.0f),
+            FVector2D(X + BayW, BayY + BayH),
+            FVector2D(X, BayY + BayH),
+            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
+            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
+            HullBlack,
+            HullBlack);
         C.Border(X + 3.0f, BayY + 12.0f, BayW - 6.0f, BayH - 15.0f,
-            bSelected ? Edge : FLinearColor(0.16f, 0.24f, 0.31f, 0.88f),
-            bSelected ? 2.2f : 1.3f);
-        C.Box(X + 13.0f, BayY + 15.0f, BayW - 26.0f, 3.0f,
-            bSelected && ThrottleLevel == 2 ? Hot : HullMid);
+            bSelected ? Edge : FLinearColor(0.24f, 0.28f, 0.29f, 0.82f),
+            bSelected ? 1.4f : 1.0f);
+        C.Box(X + 13.0f, BayY + 15.0f, BayW - 26.0f, 2.0f,
+            bSelected && ThrottleLevel == 2 ? Hot : FLinearColor(0.42f, 0.47f, 0.48f, 0.44f));
         if (!bSelected)
         {
             const float LabelY = BayY + (bPortrait ? 21.0f : 17.0f);
@@ -763,76 +843,97 @@ void DrawCockpitFrame(
             const float ContentBottom = BayY + BayH - 13.0f;
             if (Bay == 0)
             {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("SYSTEMS"), bPortrait ? 8 : 9, EdgeSoft, true);
-                for (int32 Meter = 0; Meter < 5; ++Meter)
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("SHIP STATUS"), bPortrait ? 7 : 8, Titanium, true);
+                const TCHAR* MeterLabels[4] = {TEXT("HULL"), TEXT("SHLD"), TEXT("PWR"), TEXT("LINK")};
+                const float MeterValues[4] = {
+                    Life01,
+                    bShield ? 1.0f : 0.08f,
+                    FMath::Clamp(0.42f + Speed01 * 0.48f, 0.0f, 1.0f),
+                    FMath::Clamp(0.74f - Speed01 * 0.10f, 0.0f, 1.0f),
+                };
+                const float MeterStep = bPortrait ? 25.0f : 17.0f;
+                const float BarX = X + (bPortrait ? 43.0f : 54.0f);
+                const float BarW = X + BayW - 14.0f - BarX;
+                for (int32 Meter = 0; Meter < 4; ++Meter)
                 {
-                    const float MeterY = ContentTop + Meter * (bPortrait ? 22.0f : 14.0f);
-                    const float MeterValue = Meter == 0
-                        ? Life01
-                        : Meter == 1 ? (bShield ? 1.0f : 0.18f)
-                        : FMath::Clamp(0.32f + Speed01 * 0.58f - Meter * 0.05f, 0.12f, 1.0f);
-                    C.Box(X + 15.0f, MeterY, BayW - 30.0f, 5.0f, FLinearColor(0.02f, 0.08f, 0.11f, 1.0f));
-                    C.Box(X + 15.0f, MeterY, (BayW - 30.0f) * MeterValue, 5.0f,
-                        Meter == 1 && bShield ? Edge : Meter == 4 ? Amber : FLinearColor(0.00f, 0.66f, 0.82f, 0.82f));
-                    C.Box(X + 9.0f, MeterY + 1.0f, 3.0f, 3.0f, MeterValue > 0.45f ? Green : Hot);
+                    const float MeterY = ContentTop + Meter * MeterStep;
+                    C.Text(X + 11.0f, MeterY - 3.0f, MeterLabels[Meter], bPortrait ? 7 : 8,
+                        FLinearColor(0.48f, 0.57f, 0.59f, 0.88f), true);
+                    C.Box(BarX, MeterY, BarW, 5.0f, FLinearColor(0.018f, 0.035f, 0.040f, 1.0f));
+                    const FLinearColor MeterColor = Meter == 1 && bShield
+                        ? FLinearColor(0.12f, 0.88f, 0.68f)
+                        : Meter == 0 && MeterValues[Meter] < 0.4f ? Hot
+                        : Meter == 2 ? Amber : Edge;
+                    C.Box(BarX, MeterY, BarW * MeterValues[Meter], 5.0f, MeterColor);
+                    C.Box(X + BayW - 10.0f, MeterY + 1.0f, 2.0f, 3.0f,
+                        MeterValues[Meter] > 0.42f ? Green : Hot);
                 }
+                C.Centered(X, ContentBottom - 13.0f, BayW, 12.0f,
+                    FString::Printf(TEXT("L%02d  %s"), Lives, bShield ? TEXT("SHIELD") : TEXT("ARMOR")),
+                    bPortrait ? 7 : 8, FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
             }
             else if (Bay == 1)
             {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("NAV"), bPortrait ? 8 : 9, EdgeSoft, true);
-                const float RadarSize = FMath::Min(BayW - 40.0f, ContentBottom - ContentTop);
-                const float RadarX = X + (BayW - RadarSize) * 0.5f;
-                const float RadarY = ContentTop + (ContentBottom - ContentTop - RadarSize) * 0.5f;
-                C.Quad(
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY),
-                    FVector2D(RadarX + RadarSize, RadarY + RadarSize * 0.5f),
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY + RadarSize),
-                    FVector2D(RadarX, RadarY + RadarSize * 0.5f),
-                    FLinearColor(0.00f, 0.20f, 0.28f, 0.58f));
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("TACTICAL"), bPortrait ? 7 : 8, Titanium, true);
+                const float RadarRadius = FMath::Min((BayW - 42.0f) * 0.5f, (ContentBottom - ContentTop - 5.0f) * 0.5f);
+                const float RadarX = X + BayW * 0.5f;
+                const float RadarY = (ContentTop + ContentBottom) * 0.5f;
+                C.QuadGradient(
+                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY - RadarRadius - 7.0f),
+                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY - RadarRadius - 7.0f),
+                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY + RadarRadius + 7.0f),
+                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY + RadarRadius + 7.0f),
+                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
+                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
+                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f),
+                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f));
+                C.Circle(RadarX, RadarY, RadarRadius, 28, Edge, 1.1f);
+                C.Circle(RadarX, RadarY, RadarRadius * 0.52f, 24, EdgeSoft, 0.8f);
                 C.Line({
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY),
-                    FVector2D(RadarX + RadarSize, RadarY + RadarSize * 0.5f),
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY + RadarSize),
-                    FVector2D(RadarX, RadarY + RadarSize * 0.5f),
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY)},
-                    Edge, 1.2f);
+                    FVector2D(RadarX, RadarY - RadarRadius + 4.0f),
+                    FVector2D(RadarX, RadarY + RadarRadius - 4.0f)},
+                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
                 C.Line({
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY + 6.0f),
-                    FVector2D(RadarX + RadarSize * 0.5f, RadarY + RadarSize - 6.0f)},
-                    EdgeSoft, 1.0f);
+                    FVector2D(RadarX - RadarRadius + 4.0f, RadarY),
+                    FVector2D(RadarX + RadarRadius - 4.0f, RadarY)},
+                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
+                const float SweepAngle = StageTime * 0.85f;
                 C.Line({
-                    FVector2D(RadarX + 6.0f, RadarY + RadarSize * 0.5f),
-                    FVector2D(RadarX + RadarSize - 6.0f, RadarY + RadarSize * 0.5f)},
-                    EdgeSoft, 1.0f);
-                C.Box(RadarX + RadarSize * 0.62f, RadarY + RadarSize * 0.31f, 4.0f, 4.0f, Amber);
-                C.Box(RadarX + RadarSize * 0.35f, RadarY + RadarSize * 0.68f, 3.0f, 3.0f, Edge);
+                    FVector2D(RadarX, RadarY),
+                    FVector2D(
+                        RadarX + FMath::Cos(SweepAngle) * RadarRadius * 0.92f,
+                        RadarY + FMath::Sin(SweepAngle) * RadarRadius * 0.92f)},
+                    FLinearColor(0.18f, 0.96f, 0.74f, 0.72f), 1.1f);
+                C.Box(RadarX + RadarRadius * 0.43f, RadarY - RadarRadius * 0.36f, 4.0f, 4.0f, Amber);
+                C.Box(RadarX - RadarRadius * 0.38f, RadarY + RadarRadius * 0.48f, 3.0f, 3.0f, Edge);
+                C.Box(RadarX - 1.5f, RadarY - 1.5f, 3.0f, 3.0f, Green);
             }
             else
             {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("ENGINE"), bPortrait ? 8 : 9, EdgeSoft, true);
-                constexpr int32 Segments = 8;
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("PROPULSION"), bPortrait ? 7 : 8, Titanium, true);
+                C.Centered(X, ContentTop - 3.0f, BayW, 18.0f,
+                    FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)),
+                    bPortrait ? 12 : 13, Speed01 > 0.68f ? Amber : Ink, true);
+                constexpr int32 Segments = 7;
                 const int32 ActiveSegments = FMath::CeilToInt(Speed01 * Segments);
-                const float SegGap = bPortrait ? 4.0f : 3.0f;
-                const float SegH = (ContentBottom - ContentTop - (Segments - 1) * SegGap) / Segments;
+                const float MeterTop = ContentTop + (bPortrait ? 24.0f : 20.0f);
+                const float SegGap = bPortrait ? 5.0f : 3.0f;
+                const float SegH = (ContentBottom - MeterTop - (Segments - 1) * SegGap) / Segments;
                 for (int32 Segment = 0; Segment < Segments; ++Segment)
                 {
                     const int32 FromBottom = Segments - Segment;
                     const bool bActive = FromBottom <= ActiveSegments;
-                    const float SegmentY = ContentTop + Segment * (SegH + SegGap);
+                    const float SegmentY = MeterTop + Segment * (SegH + SegGap);
                     const FLinearColor SegmentColor = Segment < 2 ? Hot : Segment < 4 ? Amber : Edge;
-                    C.Box(X + 28.0f, SegmentY, BayW - 56.0f, SegH,
+                    const float SegmentInset = static_cast<float>(Segment) * (bPortrait ? 1.8f : 2.6f);
+                    C.Box(X + 22.0f + SegmentInset, SegmentY, BayW - 44.0f - SegmentInset * 2.0f, SegH,
                         bActive
                             ? FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.88f)
-                            : FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.10f));
+                            : FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.08f));
                 }
-                C.Line({
-                    FVector2D(X + 17.0f, ContentTop),
-                    FVector2D(X + 17.0f, ContentBottom)},
-                    EdgeSoft, 1.0f);
-                C.Line({
-                    FVector2D(X + BayW - 17.0f, ContentTop),
-                    FVector2D(X + BayW - 17.0f, ContentBottom)},
-                    EdgeSoft, 1.0f);
+                C.Centered(X, ContentBottom - 11.0f, BayW, 10.0f,
+                    Speed01 > 0.68f ? TEXT("BOOST ENVELOPE") : TEXT("THRUST NOMINAL"),
+                    bPortrait ? 6 : 7, Speed01 > 0.68f ? Hot : EdgeSoft, true);
             }
         }
         C.Box(X + 5.0f, BayY + 13.0f, 3.0f, 3.0f, Steel);
@@ -878,7 +979,7 @@ void DrawCockpitSwitch(
         FVector2D(X + 6.0f, Y),
         FVector2D(X + W - 6.0f, Y),
         FVector2D(X + W, Y + 4.0f),
-        FLinearColor(0.18f, 0.25f, 0.31f, 0.98f));
+        FLinearColor(0.18f, 0.21f, 0.22f, 0.98f));
     C.Box(X, Y + 4.0f, W, H - 8.0f, Face);
     C.Quad(
         FVector2D(X, Y + H - 4.0f),
@@ -1680,10 +1781,13 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         State.Speed,
         State.bShield,
         State.Lives,
+        State.StageTime,
         Cockpit);
 
     const float TopY = bPortrait ? 72.0f : 20.0f;
-    const float LeftMargin = bPortrait ? 22.0f : 142.0f;
+    const float LeftMargin = bPortrait
+        ? 22.0f
+        : Owner->IsAdminActive() ? 104.0f : 34.0f;
     const int32 StageFont = FMath::RoundToInt((bPortrait ? 20.0f : 14.0f) * HudScale);
     C.Text(LeftMargin, TopY, FString::Format(Str(ERicocheyText::StageFormat), {State.Stage + 1}), StageFont,
         bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
@@ -1735,7 +1839,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const FLinearColor TimerColor = bTimerUrgent
         ? FMath::Lerp(FLinearColor(1.0f, 0.28f, 0.02f), FLinearColor(1.0f, 0.02f, 0.02f), UrgentPulse)
         : FLinearColor(1.0f, 0.28f, 0.02f);
-    DrawLedDigits(C, W - (bPortrait ? 22.0f : 136.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
+    DrawLedDigits(C, W - (bPortrait ? 22.0f : 92.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
     if (State.Combo > 1)
     {
         // Le multiplicateur gonfle a chaque prise et retombe doucement.
@@ -1839,16 +1943,21 @@ int32 SRicocheyMenuWidget::DrawGameplay(
 #endif
     const FVector4 QuitButton = Cockpit.Quit;
 #if !UE_BUILD_SHIPPING
-    // Le build de travail Godot affichait toujours le raccourci Atelier. Le
-    // contrôleur garde la vraie barrière admin : sans code, le clic ne peut
-    // pas ouvrir l'éditeur; le Shipping retire entièrement ce bouton.
-    DrawCockpitSwitch(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W,
-        TEXT("ATELIER +"), Cyan, bPortrait ? 9 : 11);
-    AddHit(C.Rect(EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W), ERicocheyUiAction::GameplayEditor);
+    // L'atelier est une fonction admin, pas une commande de vol. Il ne
+    // pollue plus le cockpit normal et réapparaît sous forme de switch DEV
+    // après activation explicite du mode admin.
+    if (Owner->IsAdminActive())
+    {
+        DrawCockpitSwitch(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W,
+            TEXT("DEV"), Cyan, bPortrait ? 8 : 9, true);
+        AddHit(C.Rect(EditorButton.X - 6.0f, EditorButton.Y - 6.0f,
+            EditorButton.Z + 12.0f, EditorButton.W + 12.0f), ERicocheyUiAction::GameplayEditor);
+    }
 #endif
     DrawCockpitSwitch(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W,
-        Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 10 : 11);
-    AddHit(C.Rect(QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W), ERicocheyUiAction::GameplayQuit);
+        Str(ERicocheyText::Quit), FLinearColor(0.82f, 0.20f, 0.07f), bPortrait ? 9 : 10);
+    AddHit(C.Rect(QuitButton.X - 6.0f, QuitButton.Y - 6.0f,
+        QuitButton.Z + 12.0f, QuitButton.W + 12.0f), ERicocheyUiAction::GameplayQuit);
     const bool bShowThrottle = bNativeTouchUi
         && !Owner->IsGameplayPaused()
         && !Owner->IsGameOverActive()
@@ -1860,12 +1969,13 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         PauseButton.Y,
         PauseButton.Z,
         PauseButton.W,
-        Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
+        Owner->IsGameplayPaused() ? TEXT("RUN") : TEXT("II"),
         FLinearColor(0.35f, 0.62f, 1.0f),
-        Owner->IsGameplayPaused() ? 9 : bPortrait ? 10 : 11,
+        bPortrait ? 9 : 10,
         Owner->IsGameplayPaused());
     AddHit(
-        C.Rect(PauseButton.X, PauseButton.Y, PauseButton.Z, PauseButton.W),
+        C.Rect(PauseButton.X - 6.0f, PauseButton.Y - 6.0f,
+            PauseButton.Z + 12.0f, PauseButton.W + 12.0f),
         ERicocheyUiAction::GameplayPause);
 
     if (bShowThrottle)
@@ -1901,7 +2011,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
     }
 #endif
-    if (bNativeTouchUi)
+    if (bNativeTouchUi && State.Stage == 0 && State.StageTime > 134.0f)
     {
         const float HintY = Cockpit.ConsoleTop - 27.0f;
         const float HintW = bPortrait ? W - 32.0f : 520.0f;
@@ -1910,9 +2020,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Border(HintX, HintY - 2.0f, HintW, 24.0f, FLinearColor(0.00f, 0.56f, 0.72f, 0.38f), 1.0f);
         C.Centered(HintX, HintY, HintW, 20.0f,
             Localized(
-                TEXT("RAQUETTE : GLISSER  ·  LEVIER : MAINTENIR / MONTER"),
-                TEXT("PADDLE: DRAG  ·  THROTTLE: HOLD / SLIDE UP"),
-                TEXT("RAQUETA: DESLIZA  ·  PALANCA: MANTEN / SUBE")),
+                TEXT("GLISSER POUR PILOTER  ·  LEVIER : POUSSEE / BOOST"),
+                TEXT("DRAG TO STEER  ·  THROTTLE: DRIVE / BOOST"),
+                TEXT("DESLIZA PARA PILOTAR  ·  PALANCA: AVANCE / TURBO")),
             bPortrait ? 10 : 9,
             FLinearColor(0.62f, 0.84f, 0.94f, 0.66f), true);
     }

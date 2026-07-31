@@ -14,6 +14,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
@@ -34,6 +35,7 @@ namespace
 constexpr const TCHAR* AdminCodeHash = TEXT("9ab4572156bc032ee44cf6bc84377eb3357c028582eb009c8bfc56b59138f1aa");
 #endif
 constexpr const TCHAR* OptionsSection = TEXT("Ricochey.Options");
+constexpr double DemoAttractDelaySeconds = 5.0;
 
 // Une capture tactile Slate déplace temporairement le focus hors du viewport.
 // Ce changement interne ne doit jamais purger le doigt qui vient de commencer.
@@ -65,6 +67,18 @@ ARicocheyPlayerController::ARicocheyPlayerController()
     bEnableMouseOverEvents = true;
 }
 
+bool ARicocheyPlayerController::ShouldPlayAttractMusic(
+    const ERicocheyScreen CurrentScreen,
+    const bool bIsDemoActive,
+    const bool bUserMusicEnabled)
+{
+    // L'attract est la continuation animee de l'ecran titre. La musique doit
+    // donc traverser Title -> Demo sans coupure, mais s'arreter des qu'une
+    // vraie partie joueur commence.
+    return bUserMusicEnabled
+        && (CurrentScreen == ERicocheyScreen::Title || bIsDemoActive);
+}
+
 void ARicocheyPlayerController::BeginPlay()
 {
     Super::BeginPlay();
@@ -87,6 +101,14 @@ void ARicocheyPlayerController::BeginPlay()
         SAssignNew(MenuWidget, SRicocheyMenuWidget).PlayerController(this);
         GEngine->GameViewport->AddViewportWidgetContent(MenuWidget.ToSharedRef(), 100);
     }
+    ApplicationWillDeactivateHandle =
+        FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(
+            this,
+            &ARicocheyPlayerController::HandleApplicationDeactivated);
+    ApplicationWillEnterBackgroundHandle =
+        FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(
+            this,
+            &ARicocheyPlayerController::HandleApplicationDeactivated);
     Screen = ERicocheyScreen::Title;
     ApplyScreenInputMode();
 
@@ -192,6 +214,10 @@ void ARicocheyPlayerController::BeginPlay()
 
 void ARicocheyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(
+        ApplicationWillDeactivateHandle);
+    FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(
+        ApplicationWillEnterBackgroundHandle);
     if (MenuWidget.IsValid() && GEngine != nullptr && GEngine->GameViewport != nullptr)
     {
         GEngine->GameViewport->RemoveViewportWidgetContent(MenuWidget.ToSharedRef());
@@ -201,6 +227,34 @@ void ARicocheyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason
 #endif
     MenuWidget.Reset();
     Super::EndPlay(EndPlayReason);
+}
+
+void ARicocheyPlayerController::HandleApplicationDeactivated()
+{
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchReset] application deactivated gameplay=%d gesture=%d"),
+        ActiveTouchSamples.Num(),
+        MenuWidget.IsValid() && MenuWidget->HasCapturedTouchGesture() ? 1 : 0);
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchReset] application deactivated gameplay=%d gesture=%d\n"),
+        ActiveTouchSamples.Num(),
+        MenuWidget.IsValid() && MenuWidget->HasCapturedTouchGesture() ? 1 : 0);
+#endif
+#endif
+    KeyboardPaddleX = 0.0f;
+    KeyboardPaddleY = 0.0f;
+    bAdvanceHeld = false;
+    bBoostHeld = false;
+    ResetGamepadGameplayState(false);
+    ResetTouchGameplayState();
+    if (MenuWidget.IsValid())
+    {
+        MenuWidget->CancelTouchActions();
+    }
 }
 
 void ARicocheyPlayerController::SetupInputComponent()
@@ -495,16 +549,23 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
         }
     }
 #endif
-    // Attract : declenchement apres 30 s d'inactivite au titre ; la demo
+    // Attract : declenchement apres 5 s d'inactivite au titre ; la demo
     // rend la main au titre apres 45 s (et se re-armera d'elle-meme).
-    if (Screen == ERicocheyScreen::Title && !bDemoActive)
+    bool bAllowTitleAttract = true;
+#if !UE_BUILD_SHIPPING
+    // Les captures automatiques pilotent elles-memes les ecrans. Une demo
+    // declenchee a 5 s detournait la sequence avant son premier pas a 8 s.
+    bAllowTitleAttract = !bCaptureSetEnabled;
+#endif
+    if (bAllowTitleAttract && Screen == ERicocheyScreen::Title && !bDemoActive)
     {
         if (LastUserInputSeconds <= 0.0)
         {
             NoteUserInput();
         }
         else if (GetWorld() != nullptr
-            && GetWorld()->GetRealTimeSeconds() - LastUserInputSeconds > 30.0)
+            && GetWorld()->GetRealTimeSeconds() - LastUserInputSeconds
+                > DemoAttractDelaySeconds)
         {
             StartDemo();
         }
@@ -563,7 +624,7 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
         }
     }
     // MOBILE : un TOUCHER compte aussi comme entrée. Sans souris, l'attract se
-    // déclenchait après 30 s ET ne pouvait pas être stoppé au doigt -> le jeu
+    // déclenchait après son délai ET ne pouvait pas être stoppé au doigt -> le jeu
     // « avançait tout seul » sans reprise possible. Tout contact ré-arme le
     // compte à rebours au titre et rend la main pendant la démo.
     {
@@ -1332,7 +1393,10 @@ void ARicocheyPlayerController::ApplyOptionsToRuntime()
     if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
     {
         Tunnel->SetAudioEnabled(bSoundEnabled);
-        Tunnel->SetMusicEnabled(bMusicEnabled);
+        // Titre + demo attract forment une seule presentation musicale. Une
+        // partie joueur, elle, garde uniquement les bruitages.
+        Tunnel->SetMusicEnabled(
+            ShouldPlayAttractMusic(Screen, bDemoActive, bMusicEnabled));
         Tunnel->SetHighQuality(bHighQualityEnabled);
         Tunnel->SetColorAssist(bColorAssistEnabled);
         Tunnel->SetComfortFx(bComfortFxEnabled);
@@ -1535,6 +1599,11 @@ void ARicocheyPlayerController::RefreshMenu()
 void ARicocheyPlayerController::ApplyScreenInputMode()
 {
     const bool bGameplay = Screen == ERicocheyScreen::Gameplay;
+    if (ARicocheyTunnelPawn* Tunnel = GetTunnelPawn())
+    {
+        Tunnel->SetMusicEnabled(
+            ShouldPlayAttractMusic(Screen, bDemoActive, bMusicEnabled));
+    }
     if (!bGameplay)
     {
         ResetTouchGameplayState();
@@ -1856,6 +1925,23 @@ void ARicocheyPlayerController::SetTouchThrottleLevel(const int32 Level)
         IsLiveGameplayInput(),
         Level);
     // Ecriture atomique : aucune frame ne peut voir BOOST sans AVANCE.
+    bTouchAdvanceHeld = Drive.bAdvance;
+    bTouchBoostHeld = Drive.bBoost;
+    ApplyTouchDriveImmediately();
+}
+
+void ARicocheyPlayerController::SetTouchCockpitButtons(
+    const bool bAdvanceLeft,
+    const bool bBoost,
+    const bool bAdvanceRight)
+{
+    const FRicocheyMobileDrive Drive = FRicocheyMobileControls::DriveFromCockpitButtons(
+        IsLiveGameplayInput(),
+        bAdvanceLeft,
+        bBoost,
+        bAdvanceRight);
+    // Publication atomique des trois boutons : aucune frame intermediaire et
+    // aucun relachement lateral ne peut couper un autre doigt encore pose.
     bTouchAdvanceHeld = Drive.bAdvance;
     bTouchBoostHeld = Drive.bBoost;
     ApplyTouchDriveImmediately();

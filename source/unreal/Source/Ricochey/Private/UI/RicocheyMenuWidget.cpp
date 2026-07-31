@@ -2,8 +2,10 @@
 
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Fonts/FontMeasure.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
@@ -18,10 +20,79 @@
 #include "RicocheyUserSettings.h"
 #include "Styling/CoreStyle.h"
 
+// Les TouchStarted continuent d'être classés par le HUD visible. Une fois leur
+// rôle connu, MOVE et END passent ici avant le routage/focus Slate. Sur iOS,
+// cela garantit que lever le pouce AVANCER/BOOST est observé même si un autre
+// doigt reste posé sur la raquette.
+class FRicocheyTouchInputPreProcessor final : public IInputProcessor
+{
+public:
+    explicit FRicocheyTouchInputPreProcessor(
+        const TSharedRef<SRicocheyMenuWidget>& InWidget)
+        : Widget(InWidget)
+    {
+    }
+
+    virtual void Tick(
+        const float DeltaTime,
+        FSlateApplication& SlateApp,
+        TSharedRef<ICursor> Cursor) override
+    {
+        static_cast<void>(DeltaTime);
+        static_cast<void>(SlateApp);
+        static_cast<void>(Cursor);
+    }
+
+    virtual bool HandleMouseMoveEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        return MouseEvent.IsTouchEvent()
+            && Pinned.IsValid()
+            && Pinned->PreProcessTouchMoved(MouseEvent);
+    }
+
+    virtual bool HandleMouseButtonDownEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        if (MouseEvent.IsTouchEvent() && Pinned.IsValid())
+        {
+            // Nettoyage précoce d'un PointerIndex recyclé. START reste non
+            // consommé afin que le HUD visible choisisse son nouveau rôle.
+            Pinned->PreProcessTouchStarted(MouseEvent);
+        }
+        return false;
+    }
+
+    virtual bool HandleMouseButtonUpEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        return MouseEvent.IsTouchEvent()
+            && Pinned.IsValid()
+            && Pinned->PreProcessTouchEnded(MouseEvent);
+    }
+
+    virtual const TCHAR* GetDebugName() const override
+    {
+        return TEXT("RicocheyTouchRouter");
+    }
+
+private:
+    TWeakPtr<SRicocheyMenuWidget> Widget;
+};
+
 namespace
 {
 // Numero de build affiche sur l'ecran titre : une seule source de verite.
-constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 189");
+constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 196");
 
 // Raccourci local vers la table 3 langues (langue active du joueur).
 const TCHAR* Str(const ERicocheyText Text)
@@ -301,203 +372,99 @@ const TCHAR* Localized(
     }
 }
 
-const TCHAR* ThrottleStyleName(const int32 StyleIndex)
-{
-    static constexpr const TCHAR* Names[10][3] = {
-        {TEXT("LEVIER NEON"), TEXT("NEON LEVER"), TEXT("PALANCA NEON")},
-        {TEXT("DOUBLE PAD"), TEXT("TWIN PAD"), TEXT("DOBLE PAD")},
-        {TEXT("SHIFT CHROME"), TEXT("CHROME SHIFT"), TEXT("CAMBIO CROMO")},
-        {TEXT("ARCADE"), TEXT("ARCADE"), TEXT("ARCADE")},
-        {TEXT("RAIL PLASMA"), TEXT("PLASMA RAIL"), TEXT("RIEL PLASMA")},
-        {TEXT("ROCKET"), TEXT("ROCKET"), TEXT("COHETE")},
-        {TEXT("MINIMAL"), TEXT("MINIMAL"), TEXT("MINIMAL")},
-        {TEXT("HOLOGRAMME"), TEXT("HOLOGRAM"), TEXT("HOLOGRAMA")},
-        {TEXT("TURBO GATE"), TEXT("TURBO GATE"), TEXT("PUERTA TURBO")},
-        {TEXT("RETRO 80"), TEXT("RETRO 80"), TEXT("RETRO 80")},
-    };
-    return Names[FRicocheyMobileControls::ClampThrottleStyle(StyleIndex)]
-        [FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2)];
-}
-
-const TCHAR* ThrottlePositionName(const int32 PositionIndex)
-{
-    switch (FRicocheyMobileControls::ClampThrottlePosition(PositionIndex))
-    {
-    case 0: return Localized(TEXT("GAUCHE"), TEXT("LEFT"), TEXT("IZQUIERDA"));
-    case 1: return Localized(TEXT("MILIEU"), TEXT("CENTER"), TEXT("CENTRO"));
-    default: return Localized(TEXT("DROITE"), TEXT("RIGHT"), TEXT("DERECHA"));
-    }
-}
-
-void DrawVirtualThrottle(
+void DrawCockpitDriveButton(
     FDrawCanvas& C,
-    const float X,
-    const float Y,
-    const float W,
-    const float H,
-    const int32 StyleIndex,
-    const int32 Level,
-    const bool bShowName,
-    const bool bIntegrated = false)
+    const FVector4& Bounds,
+    const TCHAR* Label,
+    const FLinearColor& Accent,
+    const bool bPressed,
+    const bool bBoost)
 {
-    const int32 Style = FRicocheyMobileControls::ClampThrottleStyle(StyleIndex);
-    const int32 SafeLevel = FMath::Clamp(Level, 0, 2);
-    static const FLinearColor Primary[10] = {
-        FLinearColor(0.00f, 0.92f, 1.00f), FLinearColor(0.12f, 1.00f, 0.42f),
-        FLinearColor(0.66f, 0.80f, 1.00f), FLinearColor(1.00f, 0.26f, 0.08f),
-        FLinearColor(0.66f, 0.20f, 1.00f), FLinearColor(1.00f, 0.58f, 0.05f),
-        FLinearColor(0.80f, 0.94f, 1.00f), FLinearColor(0.18f, 0.82f, 1.00f),
-        FLinearColor(0.15f, 1.00f, 0.48f), FLinearColor(1.00f, 0.18f, 0.70f),
-    };
-    static const FLinearColor Boost[10] = {
-        FLinearColor(1.00f, 0.08f, 0.72f), FLinearColor(1.00f, 0.18f, 0.52f),
-        FLinearColor(1.00f, 0.62f, 0.12f), FLinearColor(1.00f, 0.82f, 0.10f),
-        FLinearColor(1.00f, 0.14f, 0.66f), FLinearColor(1.00f, 0.10f, 0.08f),
-        FLinearColor(0.34f, 0.72f, 1.00f), FLinearColor(1.00f, 0.22f, 0.84f),
-        FLinearColor(1.00f, 0.18f, 0.52f), FLinearColor(1.00f, 0.62f, 0.08f),
-    };
-    const FLinearColor Main = Primary[Style];
-    const FLinearColor Turbo = Boost[Style];
-    const bool bRelative = FRicocheyMobileControls::IsRelativeThrottleStyle(Style);
-    const float NameH = bShowName ? 25.0f : 0.0f;
-    const float BodyY = Y + NameH;
-    const float BodyH = H - NameH;
+    const float PressOffset = bPressed ? 3.0f : 0.0f;
+    const float X = Bounds.X + PressOffset;
+    const float Y = Bounds.Y + PressOffset;
+    const float W = Bounds.Z - PressOffset * 2.0f;
+    const float H = Bounds.W - PressOffset * 2.0f;
+    const FLinearColor Glow(Accent.R, Accent.G, Accent.B, bPressed ? 0.34f : 0.10f);
+    const FLinearColor Edge(Accent.R, Accent.G, Accent.B, bPressed ? 1.0f : 0.72f);
+    const FLinearColor FaceTop = bPressed
+        ? FLinearColor(Accent.R * 0.48f, Accent.G * 0.48f, Accent.B * 0.48f, 0.92f)
+        : FLinearColor(0.055f, 0.075f, 0.10f, 0.88f);
+    const FLinearColor FaceBottom = bPressed
+        ? FLinearColor(Accent.R * 0.20f, Accent.G * 0.20f, Accent.B * 0.20f, 0.92f)
+        : FLinearColor(0.010f, 0.018f, 0.030f, 0.84f);
 
-    const FLinearColor ActiveEdge = SafeLevel == 2 ? Turbo : Main;
-    if (!bIntegrated)
-    {
-        C.Box(X - 5.0f, BodyY - 5.0f, W + 10.0f, BodyH + 10.0f,
-            FLinearColor(0.006f, 0.012f, 0.020f, 0.98f));
-        C.Border(X - 5.0f, BodyY - 5.0f, W + 10.0f, BodyH + 10.0f,
-            FLinearColor(0.24f, 0.33f, 0.42f, 0.96f), 2.0f);
-    }
-    C.Box(X, BodyY, W, BodyH, FLinearColor(0.014f, 0.026f, 0.040f, 0.98f));
-    C.Box(X + 5.0f, BodyY + 5.0f, W - 10.0f, 5.0f,
-        FLinearColor(0.18f, 0.24f, 0.30f, 0.92f));
-    C.Border(X, BodyY, W, BodyH, ActiveEdge,
-        bIntegrated ? (SafeLevel > 0 ? 2.0f : 1.0f) : (SafeLevel > 0 ? 2.6f : 1.4f));
-    C.Line({
-        FVector2D(X - 5.0f, BodyY + 16.0f),
-        FVector2D(X + 3.0f, BodyY + 8.0f),
-        FVector2D(X + W - 3.0f, BodyY + 8.0f),
-        FVector2D(X + W + 5.0f, BodyY + 16.0f)},
-        FLinearColor(ActiveEdge.R, ActiveEdge.G, ActiveEdge.B, SafeLevel > 0 ? 0.82f : 0.42f),
-        1.2f);
-    if (W >= 70.0f)
-    {
-        C.Box(X + 5.0f, BodyY + BodyH - 8.0f, 3.0f, 3.0f,
-            FLinearColor(0.58f, 0.68f, 0.76f, 0.90f));
-        C.Box(X + W - 8.0f, BodyY + BodyH - 8.0f, 3.0f, 3.0f,
-            FLinearColor(0.58f, 0.68f, 0.76f, 0.90f));
-    }
-    if (bShowName)
-    {
-        C.Centered(X - W * 0.35f, Y, W * 1.70f, NameH, ThrottleStyleName(Style), 10, Main, true);
-    }
+    // Emboitement mécanique large : la zone visuelle correspond réellement
+    // à la zone tactile, sans petite poignée ni geste caché.
+    C.Box(X - 5.0f, Y - 5.0f, W + 10.0f, H + 10.0f,
+        FLinearColor(Glow.R, Glow.G, Glow.B, Glow.A * 0.55f));
+    C.QuadGradient(
+        FVector2D(X + 8.0f, Y),
+        FVector2D(X + W - 8.0f, Y),
+        FVector2D(X + W, Y + 9.0f),
+        FVector2D(X, Y + 9.0f),
+        FLinearColor(0.08f + Accent.R * 0.18f, 0.10f + Accent.G * 0.18f,
+            0.14f + Accent.B * 0.18f, 0.82f),
+        FLinearColor(0.08f + Accent.R * 0.18f, 0.10f + Accent.G * 0.18f,
+            0.14f + Accent.B * 0.18f, 0.82f),
+        FaceTop,
+        FaceTop);
+    C.QuadGradient(
+        FVector2D(X, Y + 9.0f),
+        FVector2D(X + W, Y + 9.0f),
+        FVector2D(X + W - 7.0f, Y + H),
+        FVector2D(X + 7.0f, Y + H),
+        FaceTop,
+        FaceTop,
+        FaceBottom,
+        FaceBottom);
+    C.Border(X + 2.0f, Y + 7.0f, W - 4.0f, H - 11.0f, Edge, bPressed ? 3.0f : 1.7f);
+    C.Box(X + 10.0f, Y + 12.0f, W - 20.0f, 3.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, bPressed ? 0.95f : 0.36f));
+    C.Box(X + 8.0f, Y + H - 10.0f, 4.0f, 4.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, 0.62f));
+    C.Box(X + W - 12.0f, Y + H - 10.0f, 4.0f, 4.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, 0.62f));
 
-    if (bRelative)
+    const float CenterX = X + W * 0.5f;
+    const float CenterY = Y + H * (bBoost ? 0.43f : 0.40f);
+    const float Radius = FMath::Min(W, H) * (bBoost ? 0.26f : 0.22f);
+    C.Circle(CenterX, CenterY, Radius + 8.0f, 36,
+        FLinearColor(Accent.R, Accent.G, Accent.B, bPressed ? 0.88f : 0.30f),
+        bPressed ? 3.2f : 1.4f);
+    C.Circle(CenterX, CenterY, Radius, 36, Edge, bPressed ? 4.0f : 2.2f);
+    if (bBoost)
     {
-        const float TrackX = X + W * 0.44f;
-        const float TrackY = BodyY + 24.0f;
-        const float TrackH = BodyH - 48.0f;
-        C.Box(TrackX, TrackY, W * 0.12f, TrackH, FLinearColor(0.08f, 0.12f, 0.20f, 0.92f));
-        C.Border(TrackX - 2.0f, TrackY - 2.0f, W * 0.12f + 4.0f, TrackH + 4.0f,
-            FLinearColor(Main.R, Main.G, Main.B, 0.58f), 1.2f);
-        const float KnobY = SafeLevel == 2
-            ? TrackY + 5.0f
-            : SafeLevel == 1 ? TrackY + TrackH * 0.55f : TrackY + TrackH - 20.0f;
-        C.Box(X + W * 0.18f, KnobY, W * 0.64f, 20.0f,
-            SafeLevel == 2 ? Turbo : SafeLevel == 1 ? Main : FLinearColor(0.24f, 0.32f, 0.42f));
-        C.Border(X + W * 0.18f, KnobY, W * 0.64f, 20.0f,
-            SafeLevel > 0 ? Ink : Muted, 1.3f);
-        C.Centered(X, BodyY + 5.0f, W, 18.0f, Str(ERicocheyText::Boost), 9,
-            SafeLevel == 2 ? Turbo : FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.48f), true);
-        C.Centered(X, BodyY + BodyH - 23.0f, W, 18.0f, Str(ERicocheyText::Advance), 8,
-            SafeLevel == 1 ? Main : FLinearColor(Main.R, Main.G, Main.B, 0.58f), true);
+        C.Circle(CenterX, CenterY, Radius * 0.58f, 30,
+            FLinearColor(1.0f, 0.84f, 0.36f, bPressed ? 1.0f : 0.62f),
+            bPressed ? 3.0f : 1.5f);
+        C.Centered(CenterX - Radius, CenterY - Radius * 0.72f,
+            Radius * 2.0f, Radius * 1.44f, TEXT("✦"), bPressed ? 22 : 19,
+            bPressed ? Ink : FLinearColor(1.0f, 0.68f, 0.20f), true);
     }
     else
     {
-        const float Gap = 4.0f;
-        const float ZoneH = (BodyH - Gap - 8.0f) * 0.5f;
-        const float ZoneX = X + 5.0f;
-        const float ZoneW = W - 10.0f;
-        const float BoostY = BodyY + 4.0f;
-        const float AdvanceY = BoostY + ZoneH + Gap;
-        C.Box(ZoneX, BoostY, ZoneW, ZoneH,
-            SafeLevel == 2 ? FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.62f)
-                           : FLinearColor(Turbo.R, Turbo.G, Turbo.B, 0.09f));
-        C.Border(ZoneX, BoostY, ZoneW, ZoneH, Turbo, SafeLevel == 2 ? 2.5f : 1.0f);
-        C.Centered(ZoneX, BoostY, ZoneW, ZoneH, Str(ERicocheyText::Boost), 10,
-            SafeLevel == 2 ? Ink : Turbo, true);
-        C.Box(ZoneX, AdvanceY, ZoneW, ZoneH,
-            SafeLevel == 1 ? FLinearColor(Main.R, Main.G, Main.B, 0.52f)
-                           : FLinearColor(Main.R, Main.G, Main.B, 0.08f));
-        C.Border(ZoneX, AdvanceY, ZoneW, ZoneH, Main, SafeLevel == 1 ? 2.5f : 1.0f);
-        C.Centered(ZoneX, AdvanceY, ZoneW, ZoneH, Str(ERicocheyText::Advance), 9,
-            SafeLevel == 1 ? Ink : Main, true);
+        for (int32 Chevron = 0; Chevron < 3; ++Chevron)
+        {
+            const float Offset = (Chevron - 1) * Radius * 0.42f;
+            C.Line({
+                FVector2D(CenterX - Radius * 0.55f, CenterY + Offset + Radius * 0.24f),
+                FVector2D(CenterX, CenterY + Offset - Radius * 0.24f),
+                FVector2D(CenterX + Radius * 0.55f, CenterY + Offset + Radius * 0.24f)},
+                bPressed ? Ink : Edge,
+                bPressed ? 3.6f : 2.1f);
+        }
     }
-
-    // Motifs propres aux dix habillages. Ils restent decoratifs : la logique
-    // d'entree ne depend que des deux familles ci-dessus.
-    switch (Style)
-    {
-    case 0:
-        C.Border(X + 5.0f, BodyY + 5.0f, W - 10.0f, BodyH - 10.0f,
-            FLinearColor(1.0f, 0.05f, 0.68f, 0.42f), 1.0f);
-        break;
-    case 1:
-        C.Box(X + 8.0f, BodyY + BodyH * 0.5f - 1.0f, W - 16.0f, 2.0f, Ink);
-        break;
-    case 2:
-        C.Box(X + 8.0f, BodyY + 14.0f, 4.0f, BodyH - 28.0f, FLinearColor(0.75f, 0.82f, 0.92f, 0.70f));
-        C.Box(X + W - 12.0f, BodyY + 14.0f, 4.0f, BodyH - 28.0f, FLinearColor(0.75f, 0.82f, 0.92f, 0.70f));
-        break;
-    case 3:
-        C.Centered(X + W - 28.0f, BodyY + 8.0f, 20.0f, 20.0f, TEXT("●"), 13, Turbo, true);
-        C.Centered(X + W - 28.0f, BodyY + BodyH - 28.0f, 20.0f, 20.0f, TEXT("●"), 13, Main, true);
-        break;
-    case 4:
-        for (int32 Scan = 0; Scan < 4; ++Scan)
-        {
-            C.Box(X + 7.0f, BodyY + 18.0f + Scan * (BodyH - 36.0f) / 3.0f,
-                W - 14.0f, 1.0f, FLinearColor(Main.R, Main.G, Main.B, 0.28f));
-        }
-        break;
-    case 5:
-        C.Centered(X, BodyY + BodyH * 0.5f - 13.0f, W, 26.0f, TEXT("▲"), 18,
-            SafeLevel == 2 ? Turbo : Main, true);
-        break;
-    case 6:
-        C.Box(X + W * 0.10f, BodyY + BodyH * 0.5f, W * 0.80f, 1.0f,
-            FLinearColor(Main.R, Main.G, Main.B, 0.32f));
-        break;
-    case 7:
-        for (int32 Scan = 0; Scan < 6; ++Scan)
-        {
-            C.Box(X + 4.0f, BodyY + 9.0f + Scan * (BodyH - 18.0f) / 5.0f,
-                W - 8.0f, 1.0f, FLinearColor(Main.R, Main.G, Main.B, 0.20f));
-        }
-        break;
-    case 8:
-        C.Centered(X, BodyY + BodyH * 0.34f, W, 22.0f, TEXT("▲"), 16, Turbo, true);
-        C.Centered(X, BodyY + BodyH * 0.58f, W, 22.0f, TEXT("▲"), 16, Main, true);
-        break;
-    case 9:
-        for (int32 Grid = 1; Grid < 4; ++Grid)
-        {
-            C.Box(X + Grid * W * 0.25f, BodyY + 5.0f, 1.0f, BodyH - 10.0f,
-                FLinearColor(1.0f, 0.32f, 0.72f, 0.22f));
-        }
-        break;
-    default:
-        break;
-    }
+    C.Centered(X + 5.0f, Y + H - 34.0f, W - 10.0f, 24.0f, Label,
+        bBoost ? 12 : 9, bPressed ? Ink : Edge, true);
 }
 
 struct FCockpitLayout
 {
     float ConsoleTop = 0.0f;
-    FVector4 Throttle = FVector4::Zero();
+    FVector4 AdvanceLeft = FVector4::Zero();
+    FVector4 Boost = FVector4::Zero();
+    FVector4 AdvanceRight = FVector4::Zero();
     FVector4 Pause = FVector4::Zero();
     FVector4 Quit = FVector4::Zero();
     FVector4 Editor = FVector4::Zero();
@@ -506,32 +473,28 @@ struct FCockpitLayout
 FCockpitLayout MakeCockpitLayout(
     const bool bPortrait,
     const float W,
-    const float H,
-    const int32 ThrottlePosition)
+    const float H)
 {
     FCockpitLayout Layout;
-    const int32 Position = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
     if (bPortrait)
     {
-        constexpr float ThrottleW = 94.0f;
-        constexpr float ThrottleH = 148.0f;
-        static constexpr float ThrottleX[3] = {21.0f, 173.0f, 325.0f};
-        Layout.ConsoleTop = 708.0f;
-        Layout.Throttle = FVector4(ThrottleX[Position], 777.0f, ThrottleW, ThrottleH);
-        Layout.Editor = FVector4(16.0f, 719.0f, 72.0f, 32.0f);
-        Layout.Pause = FVector4((W - 72.0f) * 0.5f, 719.0f, 72.0f, 32.0f);
-        Layout.Quit = FVector4(W - 78.0f, 719.0f, 62.0f, 32.0f);
+        Layout.ConsoleTop = 780.0f;
+        Layout.AdvanceLeft = FVector4(20.0f, 836.0f, 92.0f, 90.0f);
+        Layout.Boost = FVector4((W - 112.0f) * 0.5f, 824.0f, 112.0f, 108.0f);
+        Layout.AdvanceRight = FVector4(W - 112.0f, 836.0f, 92.0f, 90.0f);
+        Layout.Editor = FVector4(16.0f, 782.0f, 68.0f, 26.0f);
+        Layout.Pause = FVector4((W - 68.0f) * 0.5f, 782.0f, 68.0f, 26.0f);
+        Layout.Quit = FVector4(8.0f, 8.0f, 24.0f, 24.0f);
         return Layout;
     }
 
-    constexpr float ThrottleW = 96.0f;
-    constexpr float ThrottleH = 112.0f;
-    const float ThrottleX[3] = {60.0f, (W - ThrottleW) * 0.5f, W - ThrottleW - 60.0f};
-    Layout.ConsoleTop = 300.0f;
-    Layout.Throttle = FVector4(ThrottleX[Position], 309.0f, ThrottleW, ThrottleH);
-    Layout.Editor = FVector4(16.0f, 16.0f, 76.0f, 32.0f);
+    Layout.ConsoleTop = 348.0f;
+    Layout.AdvanceLeft = FVector4(24.0f, 360.0f, 140.0f, 66.0f);
+    Layout.Boost = FVector4((W - 150.0f) * 0.5f, 350.0f, 150.0f, 84.0f);
+    Layout.AdvanceRight = FVector4(W - 164.0f, 360.0f, 140.0f, 66.0f);
+    Layout.Editor = FVector4(48.0f, 16.0f, 76.0f, 32.0f);
     Layout.Pause = FVector4((W - 72.0f) * 0.5f, 16.0f, 72.0f, 32.0f);
-    Layout.Quit = FVector4(W - 78.0f, 16.0f, 62.0f, 32.0f);
+    Layout.Quit = FVector4(8.0f, 8.0f, 24.0f, 24.0f);
     return Layout;
 }
 
@@ -541,8 +504,9 @@ void DrawCockpitFrame(
     const float H,
     const bool bPortrait,
     const bool bTouchHud,
-    const int32 ThrottlePosition,
-    const int32 ThrottleLevel,
+    const bool bAdvanceLeftActive,
+    const bool bBoostActive,
+    const bool bAdvanceRightActive,
     const float Speed,
     const bool bShield,
     const int32 Lives,
@@ -566,6 +530,105 @@ void DrawCockpitFrame(
     const float CowlTop = ConsoleTop - (bPortrait ? 34.0f : 30.0f);
     const float Shoulder = bPortrait ? 30.0f : 76.0f;
     const float LowerInset = bPortrait ? 48.0f : 98.0f;
+
+    if (bTouchHud)
+    {
+        // HUD mobile allégé : la coque suggère toujours un cockpit, mais ne
+        // masque plus un quart de la piste. Les boutons sont dessinés après ce
+        // cadre ; leurs hitboxes restent plus grandes que leur façade.
+        const float SlimTop = bPortrait ? 52.0f : 5.0f;
+        const float SlimTopH = bPortrait ? 46.0f : 38.0f;
+        const FLinearColor RetroCyan(0.00f, 0.90f, 1.00f, 0.68f);
+        const FLinearColor RetroMagenta(1.00f, 0.04f, 0.66f, 0.54f);
+        const FLinearColor SlimDeep(0.003f, 0.007f, 0.018f, 0.46f);
+        const FLinearColor SlimMid(0.020f, 0.030f, 0.070f, 0.30f);
+
+        // Bandeau filaire, directement inspiré des afficheurs et cadres
+        // vectoriels du jeu de 1990, recoloré en synthwave cyan/magenta.
+        C.Box(0.0f, SlimTop, W, SlimTopH, SlimDeep);
+        C.Line({
+            FVector2D(8.0f, SlimTop + SlimTopH - 3.0f),
+            FVector2D(28.0f, SlimTop + SlimTopH + 3.0f),
+            FVector2D(W - 28.0f, SlimTop + SlimTopH + 3.0f),
+            FVector2D(W - 8.0f, SlimTop + SlimTopH - 3.0f)},
+            RetroCyan, 1.4f);
+        C.Line({
+            FVector2D(20.0f, SlimTop + SlimTopH + 1.0f),
+            FVector2D(34.0f, SlimTop + SlimTopH + 6.0f),
+            FVector2D(W - 34.0f, SlimTop + SlimTopH + 6.0f),
+            FVector2D(W - 20.0f, SlimTop + SlimTopH + 1.0f)},
+            RetroMagenta, 1.0f);
+
+        // Deux montants filaires, sans panneaux opaques : le tunnel reste
+        // visible jusque dans les coins et garde sa profondeur.
+        C.Line({
+            FVector2D(8.0f, SlimTop + SlimTopH - 2.0f),
+            FVector2D(13.0f, SlimTop + SlimTopH + 12.0f),
+            FVector2D(17.0f, ConsoleTop - 18.0f),
+            FVector2D(5.0f, ConsoleTop + 5.0f)},
+            RetroCyan, 1.2f);
+        C.Line({
+            FVector2D(W - 8.0f, SlimTop + SlimTopH - 2.0f),
+            FVector2D(W - 13.0f, SlimTop + SlimTopH + 12.0f),
+            FVector2D(W - 17.0f, ConsoleTop - 18.0f),
+            FVector2D(W - 5.0f, ConsoleTop + 5.0f)},
+            RetroMagenta, 1.2f);
+
+        C.QuadGradient(
+            FVector2D(0.0f, ConsoleTop + 8.0f),
+            FVector2D(42.0f, ConsoleTop - 7.0f),
+            FVector2D(W - 42.0f, ConsoleTop - 7.0f),
+            FVector2D(W, ConsoleTop + 8.0f),
+            FLinearColor(0.003f, 0.008f, 0.020f, 0.52f),
+            SlimMid, SlimMid,
+            FLinearColor(0.003f, 0.008f, 0.020f, 0.52f));
+        C.Box(0.0f, ConsoleTop + 8.0f, W, H - ConsoleTop - 8.0f,
+            FLinearColor(0.002f, 0.005f, 0.014f, 0.42f));
+        C.Line({
+            FVector2D(4.0f, ConsoleTop + 7.0f),
+            FVector2D(44.0f, ConsoleTop - 5.0f),
+            FVector2D(W - 44.0f, ConsoleTop - 5.0f),
+            FVector2D(W - 4.0f, ConsoleTop + 7.0f)},
+            RetroCyan, 1.4f);
+        C.Line({
+            FVector2D(18.0f, ConsoleTop + 11.0f),
+            FVector2D(50.0f, ConsoleTop + 1.0f),
+            FVector2D(W - 50.0f, ConsoleTop + 1.0f),
+            FVector2D(W - 18.0f, ConsoleTop + 11.0f)},
+            RetroMagenta, 1.0f);
+
+        const FVector4 Bays[3] = {
+            Layout.AdvanceLeft,
+            Layout.Boost,
+            Layout.AdvanceRight,
+        };
+        const bool ActiveBays[3] = {
+            bAdvanceLeftActive,
+            bBoostActive,
+            bAdvanceRightActive,
+        };
+        for (int32 Bay = 0; Bay < 3; ++Bay)
+        {
+            const FVector4& Bounds = Bays[Bay];
+            const FLinearColor BayEdge = ActiveBays[Bay]
+                ? (Bay == 1 ? Hot : Edge)
+                : (Bay == 1 ? RetroMagenta : RetroCyan);
+            C.Box(
+                Bounds.X - 7.0f,
+                Bounds.Y - 7.0f,
+                Bounds.Z + 14.0f,
+                Bounds.W + 14.0f,
+                FLinearColor(0.002f, 0.009f, 0.015f, 0.46f));
+            C.Border(
+                Bounds.X - 7.0f,
+                Bounds.Y - 7.0f,
+                Bounds.Z + 14.0f,
+                Bounds.W + 14.0f,
+                BayEdge,
+                ActiveBays[Bay] ? 1.8f : 1.0f);
+        }
+        return;
+    }
 
     // Auvent supérieur facetté : les aplats trapézoïdaux font lire une
     // coque vue depuis le siège, pas une barre d'interface.
@@ -808,10 +871,17 @@ void DrawCockpitFrame(
         (W - BayW) * 0.5f,
         W - BayW - (bPortrait ? 9.0f : 20.0f),
     };
-    const int32 SelectedBay = FRicocheyMobileControls::ClampThrottlePosition(ThrottlePosition);
+    const bool ActiveBays[3] = {
+        bAdvanceLeftActive,
+        bBoostActive,
+        bAdvanceRightActive,
+    };
     for (int32 Bay = 0; Bay < 3; ++Bay)
     {
-        const bool bSelected = bTouchHud && Bay == SelectedBay;
+        // Sur mobile, les trois baies sont de vraies commandes permanentes.
+        // Sur ordinateur, elles conservent les instruments de bord détaillés.
+        const bool bSelected = bTouchHud;
+        const bool bBayActive = bTouchHud && ActiveBays[Bay];
         const float X = BayX[Bay];
         C.QuadGradient(
             FVector2D(X, BayY + 10.0f),
@@ -832,10 +902,13 @@ void DrawCockpitFrame(
             HullBlack,
             HullBlack);
         C.Border(X + 3.0f, BayY + 12.0f, BayW - 6.0f, BayH - 15.0f,
-            bSelected ? Edge : FLinearColor(0.24f, 0.28f, 0.29f, 0.82f),
-            bSelected ? 1.4f : 1.0f);
+            bBayActive ? (Bay == 1 ? Hot : Edge)
+                    : bSelected ? EdgeSoft : FLinearColor(0.24f, 0.28f, 0.29f, 0.82f),
+            bBayActive ? 2.2f : bSelected ? 1.4f : 1.0f);
         C.Box(X + 13.0f, BayY + 15.0f, BayW - 26.0f, 2.0f,
-            bSelected && ThrottleLevel == 2 ? Hot : FLinearColor(0.42f, 0.47f, 0.48f, 0.44f));
+            bBayActive
+                ? Bay == 1 ? Hot : Edge
+                : FLinearColor(0.42f, 0.47f, 0.48f, 0.44f));
         if (!bSelected)
         {
             const float LabelY = BayY + (bPortrait ? 21.0f : 17.0f);
@@ -1258,6 +1331,17 @@ void DrawSynthwaveBackdrop(
 }
 }
 
+SRicocheyMenuWidget::~SRicocheyMenuWidget()
+{
+    if (TouchInputPreProcessor.IsValid()
+        && FSlateApplication::IsInitialized())
+    {
+        FSlateApplication::Get().UnregisterInputPreProcessor(
+            TouchInputPreProcessor);
+    }
+    TouchInputPreProcessor.Reset();
+}
+
 void SRicocheyMenuWidget::Construct(const FArguments& InArgs)
 {
     PlayerController = InArgs._PlayerController;
@@ -1290,6 +1374,21 @@ void SRicocheyMenuWidget::Tick(
     const float InDeltaTime)
 {
     SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+    if (!TouchInputPreProcessor.IsValid()
+        && FSlateApplication::IsInitialized())
+    {
+        const TSharedRef<FRicocheyTouchInputPreProcessor> Processor =
+            MakeShared<FRicocheyTouchInputPreProcessor>(SharedThis(this));
+        FInputPreprocessorRegistrationKey Registration;
+        Registration.Type = EInputPreProcessorType::PreGame;
+        Registration.Priority = 0;
+        if (FSlateApplication::Get().RegisterInputPreProcessor(
+            Processor,
+            Registration))
+        {
+            TouchInputPreProcessor = Processor;
+        }
+    }
 #if !UE_BUILD_SHIPPING
     for (const TPair<int32, int32>& Check : PendingTouchCaptureChecks())
     {
@@ -1744,11 +1843,13 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const float W = Virtual.X;
     const float H = Virtual.Y;
     const bool bNativeTouchUi = UseMobileTouchUi();
-    const FCockpitLayout Cockpit = MakeCockpitLayout(
-        bPortrait,
-        W,
-        H,
-        Owner->GetThrottlePosition());
+    const bool bAdvanceLeftActive = bMouseAdvanceHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft);
+    const bool bAdvanceRightActive = bMouseAdvanceHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight);
+    const bool bBoostActive = bMouseBoostHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost);
+    const FCockpitLayout Cockpit = MakeCockpitLayout(bPortrait, W, H);
 
     // Flashs plein ecran pilotes par le pawn : impact positif (bleu),
     // danger (rouge, orange en mode daltonien), white-out de stage.
@@ -1776,8 +1877,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         H,
         bPortrait,
         bNativeTouchUi,
-        Owner->GetThrottlePosition(),
-        ActiveThrottleLevel,
+        bAdvanceLeftActive,
+        bBoostActive,
+        bAdvanceRightActive,
         State.Speed,
         State.bShield,
         State.Lives,
@@ -1913,8 +2015,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     }
     if (Owner->IsDemoActive())
     {
-        // Attract : bandeau DEMO clignotant, aucun bouton interactif — la
-        // moindre entree rend de toute facon la main au titre.
+        // Attract : le bandeau DEMO se superpose au cockpit complet. Les
+        // commandes restent visibles comme pendant une vraie partie ; la
+        // moindre entrée rend néanmoins la main au titre avant toute action.
         const float Blink = 0.55f + 0.45f * FMath::Sin(DemoPulseTime * 4.0f);
         const float DemoW = 320.0f;
         const float DemoX = (W - DemoW) * 0.5f;
@@ -1925,7 +2028,6 @@ int32 SRicocheyMenuWidget::DrawGameplay(
             FLinearColor(1.0f, 0.84f, 0.20f, 0.35f + 0.65f * Blink), true);
         C.Centered(DemoX, DemoY + 40.0f, DemoW, 18.0f, Str(ERicocheyText::DemoPressKey), 11,
             FLinearColor(0.92f, 0.96f, 1.0f, 0.9f), true);
-        return C.Layer;
     }
 #if !UE_BUILD_SHIPPING
     // Sur l'iPhone de test, PAUSE occupe volontairement le centre de la
@@ -1954,11 +2056,26 @@ int32 SRicocheyMenuWidget::DrawGameplay(
             EditorButton.Z + 12.0f, EditorButton.W + 12.0f), ERicocheyUiAction::GameplayEditor);
     }
 #endif
-    DrawCockpitSwitch(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W,
-        Str(ERicocheyText::Quit), FLinearColor(0.82f, 0.20f, 0.07f), bPortrait ? 9 : 10);
+    // Sortie discrète façon macOS, éloignée des commandes de vol. La pastille
+    // reste minuscule mais sa zone tactile invisible est assez confortable.
+    const float QuitCenterX = QuitButton.X + QuitButton.Z * 0.5f;
+    const float QuitCenterY = QuitButton.Y + QuitButton.W * 0.5f;
+    C.Circle(QuitCenterX, QuitCenterY, QuitButton.Z * 0.5f - 1.0f, 28,
+        FLinearColor(0.36f, 0.004f, 0.008f, 0.98f), 4.0f);
+    C.Circle(QuitCenterX, QuitCenterY, QuitButton.Z * 0.25f, 28,
+        FLinearColor(1.0f, 0.18f, 0.16f, 1.0f), QuitButton.Z * 0.52f);
+    const float CrossRadius = QuitButton.Z * 0.22f;
+    C.Line({
+        FVector2D(QuitCenterX - CrossRadius, QuitCenterY - CrossRadius),
+        FVector2D(QuitCenterX + CrossRadius, QuitCenterY + CrossRadius)},
+        FLinearColor(0.035f, 0.010f, 0.012f, 0.96f), 2.0f);
+    C.Line({
+        FVector2D(QuitCenterX + CrossRadius, QuitCenterY - CrossRadius),
+        FVector2D(QuitCenterX - CrossRadius, QuitCenterY + CrossRadius)},
+        FLinearColor(0.035f, 0.010f, 0.012f, 0.96f), 2.0f);
     AddHit(C.Rect(QuitButton.X - 6.0f, QuitButton.Y - 6.0f,
         QuitButton.Z + 12.0f, QuitButton.W + 12.0f), ERicocheyUiAction::GameplayQuit);
-    const bool bShowThrottle = bNativeTouchUi
+    const bool bShowDriveButtons = bNativeTouchUi
         && !Owner->IsGameplayPaused()
         && !Owner->IsGameOverActive()
         && !Owner->IsVictoryActive();
@@ -1973,36 +2090,67 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         FLinearColor(0.35f, 0.62f, 1.0f),
         bPortrait ? 9 : 10,
         Owner->IsGameplayPaused());
+
+    if (bShowDriveButtons)
+    {
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.AdvanceLeft,
+            Str(ERicocheyText::Advance),
+            FLinearColor(0.00f, 0.86f, 1.00f),
+            bAdvanceLeftActive,
+            false);
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.Boost,
+            Str(ERicocheyText::Boost),
+            FLinearColor(1.00f, 0.24f, 0.62f),
+            bBoostActive,
+            true);
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.AdvanceRight,
+            Str(ERicocheyText::Advance),
+            FLinearColor(0.00f, 0.86f, 1.00f),
+            bAdvanceRightActive,
+            false);
+
+        // Les façades restent discrètes, mais les zones tactiles occupent la
+        // totalité de la console basse et débordent légèrement vers le haut en
+        // paysage. Les trois bandes sont continues : on peut maintenir le
+        // pouce sans viser le dessin exact du bouton.
+        const float DriveHitTop = bPortrait
+            ? Cockpit.ConsoleTop
+            : Cockpit.ConsoleTop - 28.0f;
+        const float LeftRightBoundary = W / 3.0f;
+        const float RightBoostBoundary = W * 2.0f / 3.0f;
+        AddHit(
+            C.Rect(0.0f, DriveHitTop, LeftRightBoundary, H - DriveHitTop),
+            ERicocheyUiAction::GameplayAdvance,
+            0);
+        AddHit(
+            C.Rect(
+                LeftRightBoundary,
+                DriveHitTop,
+                RightBoostBoundary - LeftRightBoundary,
+                H - DriveHitTop),
+            ERicocheyUiAction::GameplayBoost);
+        AddHit(
+            C.Rect(
+                RightBoostBoundary,
+                DriveHitTop,
+                W - RightBoostBoundary,
+                H - DriveHitTop),
+            ERicocheyUiAction::GameplayAdvance,
+            1);
+    }
+
+    // PAUSE est enregistré après les grandes bandes de pilotage : dans leur
+    // éventuel recouvrement (portrait), son petit switch garde la priorité.
     AddHit(
         C.Rect(PauseButton.X - 6.0f, PauseButton.Y - 6.0f,
             PauseButton.Z + 12.0f, PauseButton.W + 12.0f),
         ERicocheyUiAction::GameplayPause);
-
-    if (bShowThrottle)
-    {
-        DrawVirtualThrottle(
-            C,
-            Cockpit.Throttle.X,
-            Cockpit.Throttle.Y,
-            Cockpit.Throttle.Z,
-            Cockpit.Throttle.W,
-            Owner->GetThrottleStyle(),
-            ActiveThrottleLevel,
-            false,
-            true);
-        // La coque dessinée est précise, mais le pouce ne l'est pas. La zone
-        // utile déborde volontairement de 14 unités tout autour et reste dans
-        // la baie du cockpit, sans toucher Pause/Quit.
-        constexpr float TouchSlop = 14.0f;
-        const float TopSlop = bPortrait ? 0.0f : TouchSlop;
-        AddHit(
-            C.Rect(
-                Cockpit.Throttle.X - TouchSlop,
-                Cockpit.Throttle.Y - TopSlop,
-                Cockpit.Throttle.Z + TouchSlop * 2.0f,
-                Cockpit.Throttle.W + TopSlop + TouchSlop),
-            ERicocheyUiAction::GameplayThrottle);
-    }
 #if !UE_BUILD_SHIPPING
     if (Owner->IsAdminActive())
     {
@@ -2028,9 +2176,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
                     TEXT("STICK STEERS  ·  A / RT DRIVE  ·  B / LT BOOST"),
                     TEXT("STICK PILOTA  ·  A / RT AVANZA  ·  B / LT TURBO"))
                 : Localized(
-                    TEXT("GLISSER POUR PILOTER  ·  LEVIER : POUSSEE / BOOST"),
-                    TEXT("DRAG TO STEER  ·  THROTTLE: DRIVE / BOOST"),
-                    TEXT("DESLIZA PARA PILOTAR  ·  PALANCA: AVANCE / TURBO")),
+                    TEXT("GLISSER POUR PILOTER  ·  AVANCE SUR LES COTES  ·  BOOST AU CENTRE"),
+                    TEXT("DRAG TO STEER  ·  DRIVE ON EITHER SIDE  ·  BOOST IN THE CENTER"),
+                    TEXT("DESLIZA PARA PILOTAR  ·  AVANZA A LOS LADOS  ·  TURBO AL CENTRO")),
             bPortrait ? 10 : 9,
             FLinearColor(0.62f, 0.84f, 0.94f, 0.66f), true);
     }
@@ -2357,135 +2505,61 @@ int32 SRicocheyMenuWidget::DrawMobileOptions(
     {
         DrawHeader(Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")), true);
         const FString GestureHint = Localized(
-            TEXT("La raquette et le levier utilisent deux doigts independants."),
-            TEXT("Paddle and throttle use two independent fingers."),
-            TEXT("Raqueta y palanca usan dos dedos independientes."));
+            TEXT("Glissez la raquette d'un doigt. Maintenez un autre doigt sur une commande."),
+            TEXT("Drag the paddle with one finger. Hold another finger on a command."),
+            TEXT("Desliza la raqueta con un dedo. Manten otro dedo sobre un mando."));
         if (bTall)
         {
-            C.Centered(12.0f, 70.0f, W - 24.0f, 20.0f, GestureHint, 10, Muted);
-            C.Text(16.0f, 98.0f, Localized(TEXT("POSITION"), TEXT("POSITION"), TEXT("POSICION")),
-                12, Cyan, true);
-            constexpr float PositionGap = 7.0f;
-            constexpr float PositionW = 131.0f;
-            for (int32 Position = 0; Position < FRicocheyMobileControls::ThrottlePositionCount; ++Position)
-            {
-                DrawAction(
-                    16.0f + Position * (PositionW + PositionGap),
-                    118.0f,
-                    PositionW,
-                    48.0f,
-                    ThrottlePositionName(Position),
-                    Green,
-                    13,
-                    ERicocheyUiAction::OptionsThrottlePosition,
-                    Position,
-                    Owner->GetThrottlePosition() == Position);
-            }
-            DrawVirtualThrottle(
-                C,
-                168.0f,
-                184.0f,
-                104.0f,
-                206.0f,
-                Owner->GetThrottleStyle(),
-                1,
-                true);
-            C.Centered(
-                18.0f,
-                394.0f,
-                W - 36.0f,
-                18.0f,
-                FRicocheyMobileControls::IsRelativeThrottleStyle(Owner->GetThrottleStyle())
-                    ? Localized(TEXT("Maintenir puis glisser vers le haut pour BOOST"),
-                        TEXT("Hold, then slide up for BOOST"),
-                        TEXT("Manten y sube para BOOST"))
-                    : Localized(TEXT("Zone basse AVANCE · zone haute BOOST"),
-                        TEXT("Lower zone ADVANCE · upper zone BOOST"),
-                        TEXT("Zona baja AVANZA · zona alta BOOST")),
-                10,
-                FLinearColor(0.70f, 0.84f, 0.96f));
-
-            constexpr float CardW = 198.0f;
-            constexpr float CardH = 72.0f;
-            for (int32 Style = 0; Style < FRicocheyMobileControls::ThrottleStyleCount; ++Style)
-            {
-                const int32 Column = Style % 2;
-                const int32 Row = Style / 2;
-                const float CardX = 16.0f + Column * 210.0f;
-                const float CardY = 422.0f + Row * 82.0f;
-                const bool bSelected = Owner->GetThrottleStyle() == Style;
-                C.Box(CardX, CardY, CardW, CardH,
-                    bSelected ? FLinearColor(0.02f, 0.12f, 0.24f, 0.98f) : BlackPanel);
-                C.Border(CardX, CardY, CardW, CardH, bSelected ? Cyan : FLinearColor(0.18f, 0.34f, 0.48f),
-                    bSelected ? 2.5f : 1.2f);
-                DrawVirtualThrottle(C, CardX + 8.0f, CardY + 8.0f, 34.0f, 56.0f, Style,
-                    bSelected ? 1 : 0, false);
-                C.Text(CardX + 50.0f, CardY + 16.0f, ThrottleStyleName(Style), 11,
-                    bSelected ? Ink : FLinearColor(0.64f, 0.76f, 0.88f), true);
-                C.Text(CardX + 50.0f, CardY + 41.0f,
-                    FRicocheyMobileControls::IsRelativeThrottleStyle(Style)
-                        ? Localized(TEXT("LEVIER GLISSE"), TEXT("SLIDE LEVER"), TEXT("PALANCA"))
-                        : Localized(TEXT("PAD 2 ZONES"), TEXT("2-ZONE PAD"), TEXT("PAD 2 ZONAS")),
-                    9,
-                    bSelected ? Green : Muted);
-                AddHit(C.Rect(CardX, CardY, CardW, CardH),
-                    ERicocheyUiAction::OptionsThrottleStyle, Style);
-            }
+            C.Centered(12.0f, 76.0f, W - 24.0f, 34.0f, GestureHint, 11, Muted);
+            C.Box(12.0f, 124.0f, W - 24.0f, 384.0f, BlackPanel);
+            C.Border(12.0f, 124.0f, W - 24.0f, 384.0f, Cyan, 1.5f);
+            C.Centered(18.0f, 142.0f, W - 36.0f, 24.0f,
+                Localized(TEXT("PROPULSION DU COCKPIT"), TEXT("COCKPIT PROPULSION"),
+                    TEXT("PROPULSION DE CABINA")),
+                13, Ink, true);
+            DrawCockpitDriveButton(C, FVector4(24.0f, 206.0f, 106.0f, 132.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            DrawCockpitDriveButton(C, FVector4(151.0f, 184.0f, 138.0f, 176.0f),
+                Str(ERicocheyText::Boost), Magenta, false, true);
+            DrawCockpitDriveButton(C, FVector4(310.0f, 206.0f, 106.0f, 132.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            C.Centered(22.0f, 382.0f, W - 44.0f, 24.0f,
+                Localized(TEXT("AVANCER : bouton gauche OU bouton droit"),
+                    TEXT("DRIVE: left OR right button"),
+                    TEXT("AVANZAR: boton izquierdo O derecho")),
+                11, Cyan, true);
+            C.Centered(22.0f, 414.0f, W - 44.0f, 24.0f,
+                Localized(TEXT("BOOST central : acceleration maximale"),
+                    TEXT("Center BOOST: maximum acceleration"),
+                    TEXT("TURBO central: aceleracion maxima")),
+                11, Magenta, true);
+            C.Centered(22.0f, 462.0f, W - 44.0f, 22.0f,
+                Localized(TEXT("Les boutons restent actifs meme si le pouce derive."),
+                    TEXT("Buttons remain active if your thumb drifts."),
+                    TEXT("Los botones siguen activos si el pulgar se mueve.")),
+                10, Green);
         }
         else
         {
-            C.Centered(120.0f, 58.0f, W - 240.0f, 18.0f, GestureHint, 10, Muted);
-            C.Text(18.0f, 76.0f, Localized(TEXT("POSITION"), TEXT("POSITION"), TEXT("POSICION")),
-                11, Cyan, true);
-            for (int32 Position = 0; Position < FRicocheyMobileControls::ThrottlePositionCount; ++Position)
-            {
-                DrawAction(
-                    18.0f + Position * 126.0f,
-                    94.0f,
-                    118.0f,
-                    42.0f,
-                    ThrottlePositionName(Position),
-                    Green,
-                    11,
-                    ERicocheyUiAction::OptionsThrottlePosition,
-                    Position,
-                    Owner->GetThrottlePosition() == Position);
-            }
-            DrawVirtualThrottle(
-                C,
-                132.0f,
-                154.0f,
-                100.0f,
-                232.0f,
-                Owner->GetThrottleStyle(),
-                1,
-                true);
-            constexpr float CardW = 132.0f;
-            constexpr float CardH = 110.0f;
-            constexpr float CardGap = 8.0f;
-            for (int32 Style = 0; Style < FRicocheyMobileControls::ThrottleStyleCount; ++Style)
-            {
-                const int32 Column = Style % 5;
-                const int32 Row = Style / 5;
-                const float CardX = 258.0f + Column * (CardW + CardGap);
-                const float CardY = 94.0f + Row * 122.0f;
-                const bool bSelected = Owner->GetThrottleStyle() == Style;
-                C.Box(CardX, CardY, CardW, CardH,
-                    bSelected ? FLinearColor(0.02f, 0.12f, 0.24f, 0.98f) : BlackPanel);
-                C.Border(CardX, CardY, CardW, CardH, bSelected ? Cyan : FLinearColor(0.18f, 0.34f, 0.48f),
-                    bSelected ? 2.4f : 1.1f);
-                DrawVirtualThrottle(C, CardX + 8.0f, CardY + 8.0f, 34.0f, 74.0f, Style,
-                    bSelected ? 1 : 0, false);
-                C.Text(CardX + 48.0f, CardY + 22.0f, ThrottleStyleName(Style), 9,
-                    bSelected ? Ink : FLinearColor(0.64f, 0.76f, 0.88f), true);
-                C.Text(CardX + 48.0f, CardY + 55.0f,
-                    FRicocheyMobileControls::IsRelativeThrottleStyle(Style)
-                        ? Localized(TEXT("GLISSE"), TEXT("SLIDE"), TEXT("DESLIZA"))
-                        : Localized(TEXT("2 ZONES"), TEXT("2 ZONES"), TEXT("2 ZONAS")),
-                    8, bSelected ? Green : Muted);
-                AddHit(C.Rect(CardX, CardY, CardW, CardH),
-                    ERicocheyUiAction::OptionsThrottleStyle, Style);
-            }
+            C.Centered(118.0f, 58.0f, W - 236.0f, 20.0f, GestureHint, 10, Muted);
+            C.Box(18.0f, 88.0f, W - 36.0f, 298.0f, BlackPanel);
+            C.Border(18.0f, 88.0f, W - 36.0f, 298.0f, Cyan, 1.5f);
+            DrawCockpitDriveButton(C, FVector4(68.0f, 176.0f, 210.0f, 116.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            DrawCockpitDriveButton(C, FVector4((W - 210.0f) * 0.5f, 150.0f, 210.0f, 158.0f),
+                Str(ERicocheyText::Boost), Magenta, false, true);
+            DrawCockpitDriveButton(C, FVector4(W - 278.0f, 176.0f, 210.0f, 116.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            C.Centered(30.0f, 320.0f, W - 60.0f, 22.0f,
+                Localized(TEXT("AVANCER DES DEUX COTES  ·  BOOST AU CENTRE"),
+                    TEXT("DRIVE ON BOTH SIDES  ·  BOOST IN THE CENTER"),
+                    TEXT("AVANZA A AMBOS LADOS  ·  TURBO AL CENTRO")),
+                12, Ink, true);
+            C.Centered(30.0f, 350.0f, W - 60.0f, 20.0f,
+                Localized(TEXT("Maintenir = action continue · relacher = arret immediat"),
+                    TEXT("Hold = continuous action · release = immediate stop"),
+                    TEXT("Mantener = accion continua · soltar = parada inmediata")),
+                10, Green);
         }
         return C.Layer;
     }
@@ -2681,13 +2755,14 @@ int32 SRicocheyMenuWidget::DrawMobileOptions(
         C.Box(16.0f, 664.0f, 408.0f, 104.0f, FLinearColor(0.005f, 0.026f, 0.048f, 0.96f));
         C.Border(16.0f, 664.0f, 408.0f, 104.0f, Green, 1.5f);
         C.Text(30.0f, 678.0f,
-            FString::Printf(TEXT("%s · %s"), ThrottleStyleName(Owner->GetThrottleStyle()),
-                ThrottlePositionName(Owner->GetThrottlePosition())),
+            Localized(TEXT("3 BOUTONS · BOOST CENTRAL"),
+                TEXT("3 BUTTONS · CENTER BOOST"),
+                TEXT("3 BOTONES · TURBO CENTRAL")),
             13, Ink, true);
         C.Text(30.0f, 708.0f,
-            Localized(TEXT("1 doigt sur la raquette · 1 doigt sur le levier"),
-                TEXT("1 finger on paddle · 1 finger on throttle"),
-                TEXT("1 dedo en raqueta · 1 dedo en palanca")),
+            Localized(TEXT("Glisser la raquette · AVANCE des deux cotes"),
+                TEXT("Drag paddle · DRIVE on both sides"),
+                TEXT("Desliza raqueta · AVANZA a ambos lados")),
             11, FLinearColor(0.64f, 0.82f, 0.92f));
         DrawAction(286.0f, 718.0f, 124.0f, 38.0f,
             Localized(TEXT("REGLER"), TEXT("SET UP"), TEXT("AJUSTAR")),
@@ -2784,8 +2859,9 @@ int32 SRicocheyMenuWidget::DrawMobileOptions(
     }
 #endif
     C.Text(494.0f, 374.0f,
-        FString::Printf(TEXT("%s · %s"), ThrottleStyleName(Owner->GetThrottleStyle()),
-            ThrottlePositionName(Owner->GetThrottlePosition())),
+        Localized(TEXT("AVANCE GAUCHE · BOOST CENTRE · AVANCE DROITE"),
+            TEXT("LEFT DRIVE · CENTER BOOST · RIGHT DRIVE"),
+            TEXT("AVANZA IZQ. · TURBO CENTRO · AVANZA DER.")),
         12, Green, true);
     return C.Layer;
 }
@@ -3160,15 +3236,16 @@ int32 SRicocheyMenuWidget::DrawOptions(
     DrawOption(X + 285.0f, Y + 185.0f, 255.0f, 46.0f, Str(ERicocheyText::ColorAssistLong), Orange, 15, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
     DrawOption(X + 18.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxComfort), Magenta, 16, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
     DrawOption(X + 285.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxNeon), Magenta, 16, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
-    DrawOption(X + 18.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsOneFingerLong), Green, 15, ERicocheyOptionSetting::ControlsOneFinger, Owner->IsOneFingerControlsEnabled());
-    DrawOption(X + 285.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsNormalLong), Green, 15, ERicocheyOptionSetting::ControlsNormal, !Owner->IsOneFingerControlsEnabled());
-    DrawOption(X + 18.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 13, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
-    DrawOption(X + 149.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 13, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
-    DrawOption(X + 285.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 14, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
-    DrawOption(X + 416.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 14, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
-    DrawOption(X + 18.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
-    DrawOption(X + 197.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
-    DrawOption(X + 376.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+    // Le choix historique « un doigt / normal » n'a plus de sens : la
+    // raquette et les trois boutons fixes sont désormais deux voies
+    // indépendantes. On garde uniquement les réglages encore observables.
+    DrawOption(X + 18.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 13, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
+    DrawOption(X + 149.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 13, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
+    DrawOption(X + 285.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 14, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+    DrawOption(X + 416.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 14, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+    DrawOption(X + 18.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+    DrawOption(X + 197.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+    DrawOption(X + 376.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
 
     // Colonne droite : separateur discret puis les nouveaux reglages.
     const float RX = X + 560.0f;
@@ -3540,6 +3617,13 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
     }
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
+        // UIKit réutilise rapidement les indices 0/1. Si un ancien END avait
+        // été perdu, le nouveau START doit d'abord détruire son rôle périmé :
+        // un doigt de raquette ne peut ainsi jamais hériter de BOOST.
+        if (!TouchInputPreProcessor.IsValid())
+        {
+            ResetPointerForTouchStart(PointerIndex);
+        }
         if (Owner->ConsumeInputDuringDemo())
         {
             return FReply::Handled();
@@ -3556,26 +3640,58 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
                 break;
             }
         }
-        // Le HUD est un frère du SViewport et le recouvre entièrement. Sur iOS,
-        // un START géré sans capture ne garantit ni MOVE ni END dès que le doigt
-        // quitte son chemin Slate initial. ProcessReply associe CaptureMouse au
-        // PointerIndex de l'événement : chaque doigt garde donc sa propre
-        // capture et le multi-touch reste indépendant.
+        // Le HUD recouvre entièrement le viewport : il reçoit START/MOVE/END
+        // sans capture Slate. Chaque doigt est suivi uniquement par son
+        // PointerIndex ; poser le doigt de raquette ne peut donc jamais voler
+        // la capture ni couper un bouton AVANCER déjà maintenu.
         if (!bStartsOnUi)
         {
             CapturedGameplayTouchPointers.Add(PointerIndex);
+            GameplayTouchesAwaitingFirstMove.Add(PointerIndex);
 #if !UE_BUILD_SHIPPING
-            PendingTouchCaptureChecks().Add(PointerIndex, InTouchEvent.GetUserIndex());
+            UE_LOG(
+                LogTemp,
+                Display,
+                TEXT("[TouchRouter] START idx=%d route=paddle"),
+                PointerIndex);
+#endif
+#if !UE_BUILD_SHIPPING
+            if (FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                ERicocheySlateTouchRole::Paddle))
+            {
+                PendingTouchCaptureChecks().Add(PointerIndex, InTouchEvent.GetUserIndex());
+            }
 #endif
             Owner->NotifyTouchStarted(
                 PointerIndex,
                 NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()),
                 false);
-            return FReply::Handled()
-                .CaptureMouse(SharedThis(this))
-                .PreventThrottling();
+            FReply Reply = FReply::Handled().PreventThrottling();
+            if (FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                ERicocheySlateTouchRole::Paddle))
+            {
+                Reply = Reply.CaptureMouse(SharedThis(this));
+            }
+            return Reply;
         }
+        const bool bDriveControl =
+            TouchAction == ERicocheyUiAction::GameplayAdvance
+            || TouchAction == ERicocheyUiAction::GameplayBoost;
         CapturedUiTouchPointers.Add(PointerIndex);
+        if (bDriveControl)
+        {
+            CapturedDriveTouchPointers.Add(PointerIndex);
+#if !UE_BUILD_SHIPPING
+            UE_LOG(
+                LogTemp,
+                Display,
+                TEXT("[TouchRouter] START idx=%d route=drive action=%s"),
+                PointerIndex,
+                TouchAction == ERicocheyUiAction::GameplayBoost
+                    ? TEXT("boost")
+                    : TEXT("advance"));
+#endif
+        }
         FReply Reply = HandlePointer(
             MyGeometry,
             InTouchEvent.GetScreenSpacePosition(),
@@ -3583,16 +3699,17 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
             true);
         if (Reply.IsEventHandled())
         {
-            if (TouchAction == ERicocheyUiAction::GameplayThrottle
-                && ThrottleTouchPointer == PointerIndex)
+            if (bDriveControl
+                && !FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                    ERicocheySlateTouchRole::CockpitDrive))
             {
                 return FReply::Handled()
-                    .CaptureMouse(SharedThis(this))
                     .PreventThrottling();
             }
             return Reply;
         }
         CapturedUiTouchPointers.Remove(PointerIndex);
+        CapturedDriveTouchPointers.Remove(PointerIndex);
     }
     return FReply::Unhandled();
 }
@@ -3628,7 +3745,9 @@ FReply SRicocheyMenuWidget::HandleTouchMove(
             const FVector2D Normalized = NormalizeTouchPosition(
                 MyGeometry,
                 InTouchEvent.GetScreenSpacePosition());
-            if (bFirstMove)
+            const bool bWasAwaitingFirstMove =
+                GameplayTouchesAwaitingFirstMove.Remove(PointerIndex) > 0;
+            if (bFirstMove || bWasAwaitingFirstMove)
             {
                 Owner->NotifyTouchFirstMove(PointerIndex, Normalized);
             }
@@ -3643,14 +3762,9 @@ FReply SRicocheyMenuWidget::HandleTouchMove(
     {
         return FReply::Unhandled();
     }
-    if (PointerIndex == ThrottleTouchPointer)
-    {
-        UpdateThrottlePointer(
-            MyGeometry.AbsoluteToLocal(InTouchEvent.GetScreenSpacePosition()),
-            false);
-        return FReply::Handled().PreventThrottling();
-    }
-    return FReply::Handled();
+    // Un bouton de vol reste maintenu tant que son doigt n'est pas levé,
+    // même si le pouce dérive visuellement hors de sa façade.
+    return FReply::Handled().PreventThrottling();
 }
 
 FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
@@ -3667,29 +3781,48 @@ FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPoi
                 NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
         }
         ReleaseGameplayTouchPointer(PointerIndex, false);
-        return FReply::Handled().ReleaseMouseCapture();
+        return FReply::Handled().PreventThrottling();
     }
     if (!CapturedUiTouchPointers.Contains(PointerIndex))
     {
         return FReply::Unhandled();
     }
-    const bool bWasThrottle = PointerIndex == ThrottleTouchPointer;
     ReleaseTouchPointer(PointerIndex);
-    return bWasThrottle
-        ? FReply::Handled().ReleaseMouseCapture()
-        : FReply::Handled();
+    // Un bouton de propulsion n'a pas pris la capture Slate. La relâcher ici
+    // couperait la capture du doigt de raquette encore maintenu.
+    return FReply::Handled().PreventThrottling();
 }
 
 void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
-    // Le focus Slate peut changer pendant un geste sans que l'application
-    // perde réellement le premier plan. Le contrôleur purge les gestes
-    // gameplay sur la vraie désactivation ; ici, seuls les boutons HUD sont
-    // relâchés afin de ne pas couper un glissé valide.
-    CapturedUiTouchPointers.Reset();
-    AdvanceTouchPointers.Reset();
-    BoostTouchPointers.Reset();
-    ResetThrottlePointer();
+    const bool bApplicationActive = !FSlateApplication::IsInitialized()
+        || FSlateApplication::Get().IsActive();
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchFocus] LOST active=%d gameplay=%d ui=%d cockpit=%d"),
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        CockpitTouchState.NumPressed());
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchFocus] LOST active=%d gameplay=%d ui=%d cockpit=%d\n"),
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        CockpitTouchState.NumPressed());
+#endif
+#endif
+    // Un changement de focus interne n'est pas un TouchEnded. Les identités
+    // tactiles survivent donc tant que l'application reste au premier plan.
+    // La vraie désactivation est la seule transition autorisée à tout purger.
+    CockpitTouchState.HandleSlateTransition(bApplicationActive);
+    if (!bApplicationActive)
+    {
+        CancelTouchActions();
+    }
     bMouseAdvanceHeld = false;
     bMouseBoostHeld = false;
     PublishTouchActions();
@@ -3699,34 +3832,41 @@ void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 void SRicocheyMenuWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
     const int32 PointerIndex = CaptureLostEvent.PointerIndex;
+    const bool bApplicationActive = !FSlateApplication::IsInitialized()
+        || FSlateApplication::Get().IsActive();
 #if !UE_BUILD_SHIPPING
     UE_LOG(
         LogTemp,
         Display,
-        TEXT("[TouchCapture] LOST idx=%d user=%d gameplay=%d ui=%d"),
+        TEXT("[TouchCapture] LOST idx=%d user=%d active=%d gameplay=%d ui=%d cockpit=%d"),
         PointerIndex,
         CaptureLostEvent.UserIndex,
+        bApplicationActive ? 1 : 0,
         CapturedGameplayTouchPointers.Contains(PointerIndex) ? 1 : 0,
-        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0);
+        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CockpitTouchState.NumPressed());
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchCapture] LOST idx=%d active=%d gameplay=%d ui=%d cockpit=%d\n"),
+        PointerIndex,
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CockpitTouchState.NumPressed());
 #endif
-    if (PointerIndex == INDEX_NONE)
+#endif
+    // Une perte de capture interne n'est jamais un doigt levé. Le HUD ne
+    // demande plus de capture tactile, mais Slate peut encore notifier la
+    // perte d'une ancienne/synthétique capture. Ne purger que si l'app quitte
+    // réellement le premier plan.
+    CockpitTouchState.HandleSlateTransition(bApplicationActive);
+    if (!bApplicationActive)
     {
         CancelTouchActions();
-        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
-        return;
     }
-    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
-    {
-        ReleaseGameplayTouchPointer(PointerIndex, true);
-        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
-        return;
-    }
-    if (!CapturedUiTouchPointers.Contains(PointerIndex))
-    {
-        SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
-        return;
-    }
-    ReleaseTouchPointer(PointerIndex);
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
     SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
@@ -3739,8 +3879,9 @@ void SRicocheyMenuWidget::CancelTouchActions()
         TEXT("[TouchReset] CancelTouchActions gameplay=%d ui=%d advance=%d boost=%d"),
         CapturedGameplayTouchPointers.Num(),
         CapturedUiTouchPointers.Num(),
-        AdvanceTouchPointers.Num(),
-        BoostTouchPointers.Num());
+        CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft)
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight) ? 1 : 0,
+        CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost) ? 1 : 0);
 #endif
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
@@ -3752,10 +3893,10 @@ void SRicocheyMenuWidget::CancelTouchActions()
         }
     }
     CapturedGameplayTouchPointers.Reset();
+    GameplayTouchesAwaitingFirstMove.Reset();
     CapturedUiTouchPointers.Reset();
-    AdvanceTouchPointers.Reset();
-    BoostTouchPointers.Reset();
-    ResetThrottlePointer();
+    CapturedDriveTouchPointers.Reset();
+    CockpitTouchState.Reset();
     bMouseAdvanceHeld = false;
     bMouseBoostHeld = false;
     PublishTouchActions();
@@ -3764,12 +3905,8 @@ void SRicocheyMenuWidget::CancelTouchActions()
 void SRicocheyMenuWidget::ReleaseTouchPointer(const int32 PointerIndex)
 {
     CapturedUiTouchPointers.Remove(PointerIndex);
-    AdvanceTouchPointers.Remove(PointerIndex);
-    BoostTouchPointers.Remove(PointerIndex);
-    if (PointerIndex == ThrottleTouchPointer)
-    {
-        ResetThrottlePointer();
-    }
+    CapturedDriveTouchPointers.Remove(PointerIndex);
+    CockpitTouchState.Release(PointerIndex);
     PublishTouchActions();
 }
 
@@ -3781,6 +3918,7 @@ void SRicocheyMenuWidget::ReleaseGameplayTouchPointer(
     {
         return;
     }
+    GameplayTouchesAwaitingFirstMove.Remove(PointerIndex);
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
         if (bCaptureLost)
@@ -3794,99 +3932,157 @@ void SRicocheyMenuWidget::ReleaseGameplayTouchPointer(
     }
 }
 
+void SRicocheyMenuWidget::ResetPointerForTouchStart(
+    const int32 PointerIndex)
+{
+    const bool bHadGameplay =
+        CapturedGameplayTouchPointers.Contains(PointerIndex);
+    const bool bHadUi = CapturedUiTouchPointers.Contains(PointerIndex);
+    const bool bHadDrive =
+        CapturedDriveTouchPointers.Contains(PointerIndex);
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        ReleaseGameplayTouchPointer(PointerIndex, true);
+    }
+    GameplayTouchesAwaitingFirstMove.Remove(PointerIndex);
+    CapturedUiTouchPointers.Remove(PointerIndex);
+    CapturedDriveTouchPointers.Remove(PointerIndex);
+    CockpitTouchState.Release(PointerIndex);
+    PublishTouchActions();
+#if !UE_BUILD_SHIPPING
+    if (bHadGameplay || bHadUi || bHadDrive)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[TouchRouter] RECYCLE idx=%d oldGameplay=%d oldUi=%d oldDrive=%d"),
+            PointerIndex,
+            bHadGameplay ? 1 : 0,
+            bHadUi ? 1 : 0,
+            bHadDrive ? 1 : 0);
+    }
+#endif
+}
+
+void SRicocheyMenuWidget::PreProcessTouchStarted(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex != INDEX_NONE)
+    {
+        ResetPointerForTouchStart(PointerIndex);
+    }
+}
+
+bool SRicocheyMenuWidget::PreProcessTouchMoved(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return false;
+    }
+    if (CapturedDriveTouchPointers.Contains(PointerIndex))
+    {
+        // Un bouton reste tenu malgré une dérive du pouce. Seul END le coupe.
+        return true;
+    }
+    if (!CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        return false;
+    }
+
+    const bool bFirstMove =
+        GameplayTouchesAwaitingFirstMove.Contains(PointerIndex);
+    return HandleTouchMove(
+        GetCachedGeometry(),
+        TouchEvent,
+        bFirstMove).IsEventHandled();
+}
+
+bool SRicocheyMenuWidget::PreProcessTouchEnded(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return false;
+    }
+    if (CapturedDriveTouchPointers.Contains(PointerIndex))
+    {
+#if !UE_BUILD_SHIPPING
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[TouchRouter] END idx=%d route=drive"),
+            PointerIndex);
+#endif
+        ReleaseTouchPointer(PointerIndex);
+        return true;
+    }
+    if (!CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        return false;
+    }
+
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        const FVector2D Normalized = NormalizeTouchPosition(
+            GetCachedGeometry(),
+            TouchEvent.GetScreenSpacePosition());
+        if (GameplayTouchesAwaitingFirstMove.Remove(PointerIndex) > 0)
+        {
+            Owner->NotifyTouchFirstMove(PointerIndex, Normalized);
+        }
+        else
+        {
+            Owner->NotifyTouchMoved(PointerIndex, Normalized);
+        }
+    }
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchRouter] END idx=%d route=paddle"),
+        PointerIndex);
+#endif
+    ReleaseGameplayTouchPointer(PointerIndex, false);
+    return true;
+}
+
 void SRicocheyMenuWidget::PublishTouchActions() const
 {
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
-        int32 Level = ActiveThrottleLevel;
-        if (bMouseAdvanceHeld || !AdvanceTouchPointers.IsEmpty())
+        const bool bAdvanceLeft = bMouseAdvanceHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft);
+        const bool bBoost = bMouseBoostHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost);
+        const bool bAdvanceRight = bMouseAdvanceHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight);
+#if !UE_BUILD_SHIPPING && PLATFORM_IOS
+        if (!bHasPublishedTouchActions
+            || bAdvanceLeft != bLastPublishedAdvanceLeft
+            || bBoost != bLastPublishedBoost
+            || bAdvanceRight != bLastPublishedAdvanceRight)
         {
-            Level = FMath::Max(Level, static_cast<int32>(ERicocheyThrottleLevel::Advance));
+            FPlatformMisc::LowLevelOutputDebugStringf(
+                TEXT("[CockpitTouch] left=%d boost=%d right=%d ui=%d gameplay=%d\n"),
+                bAdvanceLeft ? 1 : 0,
+                bBoost ? 1 : 0,
+                bAdvanceRight ? 1 : 0,
+                CapturedUiTouchPointers.Num(),
+                CapturedGameplayTouchPointers.Num());
         }
-        if (bMouseBoostHeld || !BoostTouchPointers.IsEmpty())
-        {
-            Level = static_cast<int32>(ERicocheyThrottleLevel::Boost);
-        }
-        Owner->SetTouchThrottleLevel(Level);
-    }
-}
-
-void SRicocheyMenuWidget::UpdateThrottlePointer(
-    const FVector2D& LocalPosition,
-    const bool bNewPress)
-{
-    if (ThrottleTouchPointer == INDEX_NONE)
-    {
-        return;
-    }
-    const float Width = FMath::Max(1.0f, ThrottleTouchRect.Right - ThrottleTouchRect.Left);
-    const float Height = FMath::Max(1.0f, ThrottleTouchRect.Bottom - ThrottleTouchRect.Top);
-    const FVector2D Current(
-        (LocalPosition.X - ThrottleTouchRect.Left) / Width,
-        (LocalPosition.Y - ThrottleTouchRect.Top) / Height);
-    if (bNewPress)
-    {
-        ThrottleTouchStart = Current;
-    }
-    const ARicocheyPlayerController* Owner = PlayerController.Get();
-    if (Owner == nullptr)
-    {
-        ResetThrottlePointer();
-        PublishTouchActions();
-        return;
-    }
-    const int32 PreviousLevel = ActiveThrottleLevel;
-    ActiveThrottleLevel = FRicocheyMobileControls::ResolveThrottleLevel(
-        Owner->GetThrottleStyle(),
-        ThrottleTouchStart,
-        Current,
-        PreviousLevel,
-        bNewPress);
-#if !UE_BUILD_SHIPPING
-    if (bNewPress || PreviousLevel != ActiveThrottleLevel)
-    {
-        UE_LOG(
-            LogTemp,
-            Display,
-            TEXT("[Throttle] pointer=%d style=%d previous=%d level=%d start=(%.3f,%.3f) current=(%.3f,%.3f)"),
-            ThrottleTouchPointer,
-            Owner->GetThrottleStyle(),
-            PreviousLevel,
-            ActiveThrottleLevel,
-            ThrottleTouchStart.X,
-            ThrottleTouchStart.Y,
-            Current.X,
-            Current.Y);
-    }
 #endif
-    PublishTouchActions();
-    if (PreviousLevel != ActiveThrottleLevel || bNewPress)
-    {
-        Refresh();
-    }
-}
-
-void SRicocheyMenuWidget::ResetThrottlePointer()
-{
-    const bool bWasActive = ThrottleTouchPointer != INDEX_NONE || ActiveThrottleLevel != 0;
-#if !UE_BUILD_SHIPPING
-    if (bWasActive)
-    {
-        UE_LOG(
-            LogTemp,
-            Display,
-            TEXT("[Throttle] reset pointer=%d level=%d"),
-            ThrottleTouchPointer,
-            ActiveThrottleLevel);
-    }
-#endif
-    ThrottleTouchPointer = INDEX_NONE;
-    ThrottleTouchRect = FSlateRect(0.0f, 0.0f, 0.0f, 0.0f);
-    ThrottleTouchStart = FVector2D::ZeroVector;
-    ActiveThrottleLevel = static_cast<int32>(ERicocheyThrottleLevel::Idle);
-    if (bWasActive)
-    {
-        Refresh();
+        bHasPublishedTouchActions = true;
+        bLastPublishedAdvanceLeft = bAdvanceLeft;
+        bLastPublishedBoost = bBoost;
+        bLastPublishedAdvanceRight = bAdvanceRight;
+        Owner->SetTouchCockpitButtons(
+            bAdvanceLeft,
+            bBoost,
+            bAdvanceRight);
     }
 }
 
@@ -4141,7 +4337,18 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::GameplayAdvance:
         if (bTouchPointer)
         {
-            AdvanceTouchPointers.Add(PointerIndex);
+            if (Region.Parameter == 0)
+            {
+                CockpitTouchState.Press(
+                    PointerIndex,
+                    ERicocheyCockpitTouchButton::AdvanceLeft);
+            }
+            else
+            {
+                CockpitTouchState.Press(
+                    PointerIndex,
+                    ERicocheyCockpitTouchButton::AdvanceRight);
+            }
         }
         else
         {
@@ -4152,7 +4359,9 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::GameplayBoost:
         if (bTouchPointer)
         {
-            BoostTouchPointers.Add(PointerIndex);
+            CockpitTouchState.Press(
+                PointerIndex,
+                ERicocheyCockpitTouchButton::Boost);
         }
         else
         {
@@ -4161,15 +4370,8 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         PublishTouchActions();
         break;
     case ERicocheyUiAction::GameplayThrottle:
-        if (bTouchPointer)
-        {
-            if (ThrottleTouchPointer == INDEX_NONE || ThrottleTouchPointer == PointerIndex)
-            {
-                ThrottleTouchPointer = PointerIndex;
-                ThrottleTouchRect = Region.Rect;
-                UpdateThrottlePointer(LocalPosition, true);
-            }
-        }
+        // Conservé uniquement pour relire d'anciennes préférences. Aucun
+        // levier n'est désormais publié dans le HUD.
         break;
     case ERicocheyUiAction::GameplayPause: Owner->ToggleGameplayPause(); break;
     case ERicocheyUiAction::GameplayQuit: Owner->ReturnToMainMenu(); break;

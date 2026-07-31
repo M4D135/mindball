@@ -7,12 +7,14 @@
 #include "Components/MeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/SceneCaptureComponentCube.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTargetCube.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -23,7 +25,6 @@
 #include "RicocheyPerformanceProfile.h"
 #include "RicocheySurfaceCatalog.h"
 #include "RicocheySynthMusic.h"
-#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
@@ -46,6 +47,17 @@ constexpr uint8 GateBefore = 0;
 constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
 constexpr uint8 GateInsideReverse = 3;
+constexpr int32 ImpactAudioVoiceCount = 12;
+#if PLATFORM_IOS
+constexpr uint32 BallReflectionResolution = 128;
+constexpr float BallReflectionCaptureInterval = 3.0f;
+#elif PLATFORM_MAC
+constexpr uint32 BallReflectionResolution = 128;
+constexpr float BallReflectionCaptureInterval = 2.0f;
+#else
+constexpr uint32 BallReflectionResolution = 256;
+constexpr float BallReflectionCaptureInterval = 1.25f;
+#endif
 
 struct FSynthwavePalette
 {
@@ -217,31 +229,50 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     Camera->bOverrideAspectRatioAxisConstraint = true;
     Camera->SetAspectRatioAxisConstraint(EAspectRatioAxisConstraint::AspectRatio_MaintainXFOV);
 
+    BallReflectionCapture = CreateDefaultSubobject<USceneCaptureComponentCube>(
+        TEXT("BallReflectionCapture"));
+    BallReflectionCapture->SetupAttachment(SceneRoot);
+    BallReflectionCapture->bCaptureEveryFrame = false;
+    BallReflectionCapture->bCaptureOnMovement = false;
+    BallReflectionCapture->bAlwaysPersistRenderingState = false;
+    BallReflectionCapture->bCaptureRotation = false;
+    BallReflectionCapture->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+    BallReflectionCapture->MaxViewDistanceOverride = 5200.0f;
+    BallReflectionCapture->LODDistanceFactor = 1.5f;
+    BallReflectionCapture->bUseRayTracingIfEnabled = false;
+    // Une sonde miroir ne doit pas rendre six fois Lumen, les ombres, le
+    // brouillard et tout le post-process. Les couleurs/emissifs/lumieres
+    // directes suffisent pour une cubemap nette et evitent les gros hitches.
+    BallReflectionCapture->ShowFlags.DisableAdvancedFeatures();
+    BallReflectionCapture->ShowFlags.SetDynamicShadows(false);
+    BallReflectionCapture->ShowFlags.SetFog(false);
+    BallReflectionCapture->ShowFlags.SetPostProcessing(false);
+
     PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
     PostProcess->SetupAttachment(SceneRoot);
     PostProcess->bUnbound = true;
     PostProcess->Settings.bOverride_BloomIntensity = true;
-    PostProcess->Settings.BloomIntensity = 0.58f;
+    PostProcess->Settings.BloomIntensity = 0.66f;
     PostProcess->Settings.bOverride_BloomThreshold = true;
-    PostProcess->Settings.BloomThreshold = 0.95f;
+    PostProcess->Settings.BloomThreshold = 0.86f;
     PostProcess->Settings.bOverride_AutoExposureMethod = true;
     PostProcess->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
     PostProcess->Settings.bOverride_AutoExposureBias = true;
     // Base claire mais non delavee. Le theme du stage ajuste ensuite
     // l'exposition chaque image (ouverture lumineuse, stages dark plus denses).
-    PostProcess->Settings.AutoExposureBias = 0.55f;
+    PostProcess->Settings.AutoExposureBias = 0.82f;
     PostProcess->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
     PostProcess->Settings.AutoExposureApplyPhysicalCameraExposure = false;
     PostProcess->Settings.bOverride_VignetteIntensity = true;
-    PostProcess->Settings.VignetteIntensity = 0.10f;
+    PostProcess->Settings.VignetteIntensity = 0.06f;
     PostProcess->Settings.bOverride_SceneFringeIntensity = true;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     PostProcess->Settings.bOverride_LensFlareIntensity = true;
     PostProcess->Settings.LensFlareIntensity = 0.0f;
     PostProcess->Settings.bOverride_ColorSaturation = true;
-    PostProcess->Settings.ColorSaturation = FVector4(1.08f, 1.08f, 1.08f, 1.0f);
+    PostProcess->Settings.ColorSaturation = FVector4(1.16f, 1.16f, 1.16f, 1.0f);
     PostProcess->Settings.bOverride_ColorContrast = true;
-    PostProcess->Settings.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.0f);
+    PostProcess->Settings.ColorContrast = FVector4(1.02f, 1.02f, 1.02f, 1.0f);
     // Motion blur calibre : quasi nul en croisiere, il ne s'exprime qu'avec
     // la vitesse (piloté par tick dans ApplyVisualState) et reste borne court
     // pour ne jamais salir la lecture de la balle.
@@ -255,10 +286,10 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
 
     Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("TunnelFog"));
     Fog->SetupAttachment(SceneRoot);
-    Fog->FogDensity = 0.00030f;
+    Fog->FogDensity = 0.00022f;
     Fog->FogHeightFalloff = 0.01f;
     Fog->FogInscatteringLuminance = FLinearColor(0.004f, 0.001f, 0.012f);
-    Fog->FogMaxOpacity = 0.82f;
+    Fog->FogMaxOpacity = 0.62f;
     Fog->bEnableVolumetricFog = false;
     Fog->VolumetricFogScatteringDistribution = 0.72f;
     Fog->VolumetricFogAlbedo = FColor(86, 160, 208);
@@ -311,6 +342,18 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     BallRimLight->SetSourceRadius(48.0f);
     BallRimLight->SetSoftSourceRadius(92.0f);
     BallRimLight->SetCastShadows(false);
+
+    // Troisième reflet de studio, plus large et légèrement chaud. Il évite
+    // qu'une bille métallique devienne noire sur mobile quand les sondes de
+    // réflexion sont moins riches que Lumen/HWRT.
+    BallFillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BallFillLight"));
+    BallFillLight->SetupAttachment(SceneRoot);
+    BallFillLight->SetLightColor(FLinearColor(1.0f, 0.42f, 0.72f));
+    BallFillLight->SetIntensity(0.0f);
+    BallFillLight->SetAttenuationRadius(680.0f);
+    BallFillLight->SetSourceRadius(104.0f);
+    BallFillLight->SetSoftSourceRadius(168.0f);
+    BallFillLight->SetCastShadows(false);
 
     // Eclair bref au point de contact : vend l'impact sur le decor PBR sans
     // ajouter de lumiere permanente autour de la boule.
@@ -634,8 +677,8 @@ void ARicocheyTunnelPawn::BeginPlay()
     // Le rendu Godot final repose sur des lignes nettes et un bloom contenu.
     // Ultra conserve Lumen/ray tracing/PBR, mais ne doit pas transformer chaque
     // tube en aplat blanc ni ajouter une aberration chromatique absente de l'oracle.
-    PostProcess->Settings.BloomIntensity = bUltraEffects ? 0.58f : 0.48f;
-    PostProcess->Settings.BloomThreshold = bUltraEffects ? 0.95f : 1.02f;
+    PostProcess->Settings.BloomIntensity = bUltraEffects ? 0.66f : 0.54f;
+    PostProcess->Settings.BloomThreshold = bUltraEffects ? 0.86f : 0.96f;
     PostProcess->Settings.LensFlareIntensity = 0.0f;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     Camera->PostProcessSettings = PostProcess->Settings;
@@ -645,32 +688,41 @@ void ARicocheyTunnelPawn::BeginPlay()
     Fog->SetVolumetricFogDistance(7600.0f);
     Fog->SetVolumetricFogStartDistance(80.0f);
     Fog->SetVolumetricFogNearFadeInDistance(260.0f);
-    CyanLight->SetIntensity(bUltraEffects ? 2400.0f : 360.0f);
-    CyanLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.18f : 0.0f);
+    CyanLight->SetIntensity(bUltraEffects ? 1800.0f : 520.0f);
+    CyanLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.12f : 0.0f);
     CyanLight->SetCastShadows(bUltraEffects);
-    MagentaLight->SetIntensity(bUltraEffects ? 900.0f : 180.0f);
-    MagentaLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.08f : 0.0f);
+    MagentaLight->SetIntensity(bUltraEffects ? 620.0f : 210.0f);
+    MagentaLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     MagentaLight->SetCastShadows(bUltraEffects);
-    AccentLight->SetIntensity(bUltraEffects ? 1100.0f : 210.0f);
-    AccentLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.08f : 0.0f);
+    AccentLight->SetIntensity(bUltraEffects ? 720.0f : 240.0f);
+    AccentLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     AccentLight->SetCastShadows(bUltraEffects);
-    BallKeyLight->SetIntensity(bUltraEffects ? 1650.0f : 680.0f);
-    BallRimLight->SetIntensity(bUltraEffects ? 980.0f : 360.0f);
+    BallKeyLight->SetIntensity(bUltraEffects ? 2700.0f : 1050.0f);
+    BallRimLight->SetIntensity(bUltraEffects ? 1550.0f : 600.0f);
+    BallFillLight->SetIntensity(bUltraEffects ? 950.0f : 380.0f);
+
+    InitializeImpactAudioPool();
+    InitializeBallReflection();
 
     // Godot oracle: a smooth opaque chrome sphere; no geometric rings, lamp,
-    // halo or ghost trail. Unreal reproduces now its real local reflections
-    // through Lumen/HWRT instead of baking a false highlight into an unlit ball.
-    const FLinearColor BallColor(0.96f, 0.975f, 1.0f);
+    // halo or ghost trail. La cubemap locale donne maintenant un environnement
+    // reel a refleter sur iOS au lieu de dependre de Lumen/HWRT.
+    const FLinearColor BallColor(0.96f, 0.97f, 1.0f);
     if (BallMaterial != nullptr)
     {
         UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(BallMaterial, this);
         BallMesh->SetMaterial(0, Dynamic);
         Dynamic->SetVectorParameterValue(TEXT("Color"), BallColor);
         Dynamic->SetScalarParameterValue(TEXT("Metallic"), 1.0f);
-        Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.055f);
+        Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.006f);
         Dynamic->SetScalarParameterValue(TEXT("Specular"), 1.0f);
-        Dynamic->SetScalarParameterValue(TEXT("AmbientEmission"), 0.022f);
-        Dynamic->SetScalarParameterValue(TEXT("EdgeLift"), 0.016f);
+        Dynamic->SetScalarParameterValue(TEXT("AmbientEmission"), 0.0f);
+        Dynamic->SetScalarParameterValue(TEXT("EdgeLift"), 0.004f);
+        Dynamic->SetScalarParameterValue(TEXT("MirrorStrength"), 0.76f);
+        if (BallReflectionTarget != nullptr)
+        {
+            Dynamic->SetTextureParameterValue(TEXT("MirrorCube"), BallReflectionTarget);
+        }
     }
 
     const FSynthwavePalette PlayerPalette = ApplyColorAssist(
@@ -702,8 +754,15 @@ void ARicocheyTunnelPawn::BeginPlay()
             ExtraMesh->SetMaterial(0, Dynamic);
             Dynamic->SetVectorParameterValue(TEXT("Color"), BallColor);
             Dynamic->SetScalarParameterValue(TEXT("Metallic"), 1.0f);
-            Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.055f);
-            Dynamic->SetScalarParameterValue(TEXT("AmbientEmission"), 0.022f);
+            Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.006f);
+            Dynamic->SetScalarParameterValue(TEXT("Specular"), 1.0f);
+            Dynamic->SetScalarParameterValue(TEXT("AmbientEmission"), 0.0f);
+            Dynamic->SetScalarParameterValue(TEXT("EdgeLift"), 0.004f);
+            Dynamic->SetScalarParameterValue(TEXT("MirrorStrength"), 0.76f);
+            if (BallReflectionTarget != nullptr)
+            {
+                Dynamic->SetTextureParameterValue(TEXT("MirrorCube"), BallReflectionTarget);
+            }
         }
     }
     for (UStaticMeshComponent* TwinPiece : TwinPieces)
@@ -821,6 +880,15 @@ void ARicocheyTunnelPawn::BeginPlay()
 void ARicocheyTunnelPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     FViewport::ViewportResizedEvent.RemoveAll(this);
+    StopImpactAudioPool();
+    if (MusicComponent != nullptr)
+    {
+        MusicComponent->Stop();
+    }
+    if (MusicWave != nullptr)
+    {
+        MusicWave->ResetAudio();
+    }
     Super::EndPlay(EndPlayReason);
 }
 
@@ -946,7 +1014,7 @@ void ARicocheyTunnelPawn::ApplySurfaceMaterial(
         const bool bReferenceWorld = bRunActive || bEditorActive;
         Dynamic->SetScalarParameterValue(
             TEXT("AmbientEmission"),
-            bReferenceWorld ? (bUltraVisuals ? 0.92f : 0.80f) : (bUltraVisuals ? 0.18f : 0.09f));
+            bReferenceWorld ? (bUltraVisuals ? 1.04f : 0.92f) : (bUltraVisuals ? 0.18f : 0.09f));
     }
     else
     {
@@ -956,7 +1024,7 @@ void ARicocheyTunnelPawn::ApplySurfaceMaterial(
         const bool bReferenceWorld = bRunActive || bEditorActive;
         Dynamic->SetScalarParameterValue(
             TEXT("AmbientEmission"),
-            bReferenceWorld ? (bUltraVisuals ? 0.92f : 0.80f) : (bUltraVisuals ? 0.18f : 0.09f));
+            bReferenceWorld ? (bUltraVisuals ? 1.04f : 0.92f) : (bUltraVisuals ? 0.18f : 0.09f));
     }
 }
 
@@ -1025,6 +1093,58 @@ float ARicocheyTunnelPawn::AcousticChamberDepth() const
     return FMath::Clamp(Behind + Ahead, 600.0f, 12000.0f);
 }
 
+void ARicocheyTunnelPawn::InitializeImpactAudioPool()
+{
+    if (!ImpactAudioComponents.IsEmpty())
+    {
+        return;
+    }
+    ImpactAudioComponents.Reserve(ImpactAudioVoiceCount);
+    ImpactAudioWaves.Reserve(ImpactAudioVoiceCount);
+    for (int32 VoiceIndex = 0; VoiceIndex < ImpactAudioVoiceCount; ++VoiceIndex)
+    {
+        USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+        Wave->SetSampleRate(22050);
+        Wave->NumChannels = 1;
+        Wave->Duration = 1.5f;
+        Wave->bLooping = false;
+
+        UAudioComponent* Audio = NewObject<UAudioComponent>(this);
+        Audio->bAutoActivate = false;
+        Audio->bAutoDestroy = false;
+        Audio->bStopWhenOwnerDestroyed = true;
+        // L'echo et la matiere sont deja rendus dans le PCM. Une seconde
+        // attenuation 3D rendait les petits rebonds quasi muets quand la bille
+        // s'eloignait de la camera, surtout sur le mixer iOS.
+        Audio->bAllowSpatialization = false;
+        Audio->bIsUISound = true;
+        Audio->SetupAttachment(SceneRoot);
+        AddInstanceComponent(Audio);
+        Audio->RegisterComponent();
+        Audio->SetSound(Wave);
+        Audio->SetVolumeMultiplier(1.0f);
+
+        ImpactAudioWaves.Add(Wave);
+        ImpactAudioComponents.Add(Audio);
+    }
+}
+
+void ARicocheyTunnelPawn::StopImpactAudioPool()
+{
+    for (int32 VoiceIndex = 0; VoiceIndex < ImpactAudioComponents.Num(); ++VoiceIndex)
+    {
+        if (UAudioComponent* Audio = ImpactAudioComponents[VoiceIndex])
+        {
+            Audio->Stop();
+        }
+        if (ImpactAudioWaves.IsValidIndex(VoiceIndex) && ImpactAudioWaves[VoiceIndex] != nullptr)
+        {
+            ImpactAudioWaves[VoiceIndex]->ResetAudio();
+        }
+    }
+    NextImpactAudioVoice = 0;
+}
+
 void ARicocheyTunnelPawn::PlaySurfaceImpact(
     const ERicocheyImpactSound Sound,
     const FName SurfaceToken,
@@ -1058,33 +1178,36 @@ void ARicocheyTunnelPawn::PlaySurfaceImpact(
         return;
     }
 
-    USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+    if (ImpactAudioComponents.IsEmpty())
+    {
+        InitializeImpactAudioPool();
+    }
+    if (ImpactAudioComponents.IsEmpty() || ImpactAudioWaves.IsEmpty())
+    {
+        return;
+    }
+    const int32 VoiceIndex = NextImpactAudioVoice % ImpactAudioComponents.Num();
+    NextImpactAudioVoice = (NextImpactAudioVoice + 1) % ImpactAudioComponents.Num();
+    UAudioComponent* Audio = ImpactAudioComponents[VoiceIndex];
+    USoundWaveProcedural* Wave = ImpactAudioWaves.IsValidIndex(VoiceIndex)
+        ? ImpactAudioWaves[VoiceIndex]
+        : nullptr;
+    if (Audio == nullptr || Wave == nullptr)
+    {
+        return;
+    }
+
+    // Chaque voix repart d'un buffer vide. Il n'existe donc plus de sons
+    // anciens qui restent en file puis se liberent tous au GAME OVER.
+    Audio->Stop();
+    Wave->ResetAudio();
     Wave->SetSampleRate(Impact.SampleRate);
     Wave->NumChannels = 1;
     Wave->Duration = Impact.DurationSeconds();
-    Wave->bLooping = false;
     Wave->QueueAudio(
         reinterpret_cast<const uint8*>(Impact.Pcm.GetData()),
         Impact.Pcm.Num() * sizeof(int16));
-
-    UAudioComponent* Audio = NewObject<UAudioComponent>(this);
-    Audio->bAutoActivate = false;
-    Audio->bAutoDestroy = true;
-    Audio->bStopWhenOwnerDestroyed = true;
-    Audio->bAllowSpatialization = true;
-    Audio->bOverrideAttenuation = true;
-    FSoundAttenuationSettings Attenuation;
-    Attenuation.bAttenuate = true;
-    Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
-    Attenuation.AttenuationShape = EAttenuationShape::Sphere;
-    Attenuation.AttenuationShapeExtents = FVector(450.0f, 0.0f, 0.0f);
-    Attenuation.FalloffDistance = 7200.0f;
-    Audio->SetAttenuationOverrides(Attenuation);
     Audio->SetSound(Wave);
-    Audio->SetupAttachment(SceneRoot);
-    AddInstanceComponent(Audio);
-    Audio->RegisterComponent();
-    Audio->SetWorldLocation(BallMesh != nullptr ? BallMesh->GetComponentLocation() : GetActorLocation());
     Audio->Play();
 }
 
@@ -2097,6 +2220,75 @@ void ARicocheyTunnelPawn::UpdateJuiceFx(
     }
 }
 
+void ARicocheyTunnelPawn::InitializeBallReflection()
+{
+    if (BallReflectionCapture == nullptr || BallReflectionTarget != nullptr)
+    {
+        return;
+    }
+
+    BallReflectionTarget = NewObject<UTextureRenderTargetCube>(this);
+    BallReflectionTarget->ClearColor = FLinearColor(0.005f, 0.008f, 0.018f, 1.0f);
+    BallReflectionTarget->bHDR = true;
+    BallReflectionTarget->bForceLinearGamma = true;
+    // La bille est quasiment parfaite (roughness 0.006) : elle n'utilise pas
+    // de mip flou. Eviter leur generation retire un cout GPU inutile a chaque
+    // rafraichissement des six faces.
+    BallReflectionTarget->bAutoGenerateMips = false;
+    BallReflectionTarget->MipsSamplerFilter = TextureFilter::TF_Trilinear;
+    BallReflectionTarget->InitAutoFormat(BallReflectionResolution);
+    BallReflectionTarget->UpdateResourceImmediate(true);
+    BallReflectionCapture->TextureTarget = BallReflectionTarget;
+
+    // La bille ne doit jamais photographier sa propre surface. Les balles
+    // Multi partagent la meme cubemap et sont cachees elles aussi pour eviter
+    // toute boucle de feedback dans le render target.
+    if (BallMesh != nullptr)
+    {
+        BallReflectionCapture->HideComponent(BallMesh);
+    }
+    for (UStaticMeshComponent* ExtraMesh : ExtraBallMeshes)
+    {
+        if (ExtraMesh != nullptr)
+        {
+            BallReflectionCapture->HideComponent(ExtraMesh);
+        }
+    }
+}
+
+void ARicocheyTunnelPawn::UpdateBallReflection(
+    const float DeltaSeconds,
+    const FVector& BallLocation,
+    const bool bVisible)
+{
+    if (!bVisible || BallReflectionCapture == nullptr || BallReflectionTarget == nullptr)
+    {
+        return;
+    }
+    // Au titre, une capture suffit : le decor ne voyage pas. En jeu, la sonde
+    // suit la balle mais reste volontairement lente, car chaque capture cube
+    // represente six vues. Le reflet se deforme toujours naturellement avec
+    // ReflectionVectorWS entre deux mises a jour.
+    if (!bRunActive && bBallReflectionCaptured)
+    {
+        return;
+    }
+    BallReflectionCaptureAccumulator += FMath::Max(0.0f, DeltaSeconds);
+    const float Interval = bHighQualityRequested
+        ? BallReflectionCaptureInterval
+        : BallReflectionCaptureInterval * 2.0f;
+    if (bBallReflectionCaptured && BallReflectionCaptureAccumulator < Interval)
+    {
+        return;
+    }
+    BallReflectionCaptureAccumulator = 0.0f;
+    bBallReflectionCaptured = true;
+    BallReflectionCapture->SetRelativeLocation(BallLocation);
+    // Differe au prochain rendu principal : pas de stall synchrone de six
+    // faces dans le tick de gameplay.
+    BallReflectionCapture->CaptureSceneDeferred();
+}
+
 void ARicocheyTunnelPawn::UpdateMusic()
 {
     if (MusicComponent == nullptr || MusicWave == nullptr)
@@ -2147,9 +2339,45 @@ void ARicocheyTunnelPawn::UpdateMusic()
     MusicComponent->SetVolumeMultiplier(0.58f * Duck * (bRunActive ? 1.0f : 0.85f));
 }
 
+void ARicocheyTunnelPawn::SetAudioEnabled(const bool bEnabled)
+{
+    if (bAudioEnabled == bEnabled)
+    {
+        return;
+    }
+    bAudioEnabled = bEnabled;
+    if (!bAudioEnabled)
+    {
+        StopImpactAudioPool();
+        if (MusicComponent != nullptr)
+        {
+            MusicComponent->Stop();
+        }
+        if (MusicWave != nullptr)
+        {
+            MusicWave->ResetAudio();
+        }
+    }
+}
+
 void ARicocheyTunnelPawn::SetMusicEnabled(const bool bEnabled)
 {
+    if (bMusicEnabled == bEnabled)
+    {
+        return;
+    }
     bMusicEnabled = bEnabled;
+    if (!bMusicEnabled)
+    {
+        if (MusicComponent != nullptr)
+        {
+            MusicComponent->Stop();
+        }
+        if (MusicWave != nullptr)
+        {
+            MusicWave->ResetAudio();
+        }
+    }
 }
 
 void ARicocheyTunnelPawn::PlayUiStinger(const ERicocheyStinger Kind)
@@ -2634,17 +2862,18 @@ void ARicocheyTunnelPawn::SetHighQuality(const bool bEnabled)
     Fog->SetVolumetricFog(bUltraVisuals);
     Fog->SetVolumetricFogScatteringDistribution(0.72f);
     Fog->SetVolumetricFogExtinctionScale(bUltraVisuals ? 0.10f : 0.04f);
-    CyanLight->SetIntensity(bUltraVisuals ? 950.0f : 260.0f);
-    CyanLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.07f : 0.0f);
+    CyanLight->SetIntensity(bUltraVisuals ? 1800.0f : 520.0f);
+    CyanLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.12f : 0.0f);
     CyanLight->SetCastShadows(bUltraVisuals);
-    MagentaLight->SetIntensity(bUltraVisuals ? 180.0f : 70.0f);
-    MagentaLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.018f : 0.0f);
+    MagentaLight->SetIntensity(bUltraVisuals ? 620.0f : 210.0f);
+    MagentaLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
     MagentaLight->SetCastShadows(bUltraVisuals);
-    AccentLight->SetIntensity(bUltraVisuals ? 260.0f : 100.0f);
-    AccentLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.020f : 0.0f);
+    AccentLight->SetIntensity(bUltraVisuals ? 720.0f : 240.0f);
+    AccentLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
     AccentLight->SetCastShadows(bUltraVisuals);
-    BallKeyLight->SetIntensity(bUltraVisuals ? 1650.0f : 680.0f);
-    BallRimLight->SetIntensity(bUltraVisuals ? 980.0f : 360.0f);
+    BallKeyLight->SetIntensity(bUltraVisuals ? 2700.0f : 1050.0f);
+    BallRimLight->SetIntensity(bUltraVisuals ? 1550.0f : 600.0f);
+    BallFillLight->SetIntensity(bUltraVisuals ? 950.0f : 380.0f);
     // Reapplique toujours ce choix apres le profil graphique : le profil Ultra
     // ne doit jamais rallumer bloom/lens flare si CONFORT est persiste.
     SetComfortFx(bComfortFx);
@@ -2657,11 +2886,11 @@ void ARicocheyTunnelPawn::SetHighQuality(const bool bEnabled)
 void ARicocheyTunnelPawn::SetComfortFx(const bool bEnabled)
 {
     bComfortFx = bEnabled;
-    PostProcess->Settings.BloomIntensity = bComfortFx ? 0.28f : (bUltraVisuals ? 0.58f : 0.48f);
-    PostProcess->Settings.BloomThreshold = bComfortFx ? 1.08f : (bUltraVisuals ? 0.95f : 1.02f);
+    PostProcess->Settings.BloomIntensity = bComfortFx ? 0.30f : (bUltraVisuals ? 0.66f : 0.54f);
+    PostProcess->Settings.BloomThreshold = bComfortFx ? 1.04f : (bUltraVisuals ? 0.86f : 0.96f);
     PostProcess->Settings.LensFlareIntensity = 0.0f;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
-    PostProcess->Settings.VignetteIntensity = bComfortFx ? 0.08f : 0.18f;
+    PostProcess->Settings.VignetteIntensity = bComfortFx ? 0.04f : 0.06f;
     Camera->PostProcessSettings = PostProcess->Settings;
 }
 
@@ -2674,20 +2903,38 @@ void ARicocheyTunnelPawn::SetCosmeticStyles(const int32 BallStyle, const int32 P
         FLinearColor(0.47f, 0.59f, 0.86f), FLinearColor(0.90f, 0.74f, 0.35f),
         FLinearColor(0.67f, 0.47f, 0.27f), FLinearColor(0.59f, 0.86f, 0.92f),
         FLinearColor(0.75f, 0.43f, 0.94f)};
-    static const float Roughness[] = {0.085f, 0.055f, 0.16f, 0.035f, 0.075f};
-    const FLinearColor Chrome(0.82f, 0.86f, 0.94f);
+    static const float Roughness[] = {0.024f, 0.040f, 0.13f, 0.020f, 0.050f};
+    const FLinearColor Chrome(0.96f, 0.97f, 1.0f);
     const FLinearColor BallColor = CosmeticBallStyle == 0
         ? Chrome
         : FMath::Lerp(Chrome, BallTints[CosmeticBallStyle], 0.46f);
-    if (BallMesh != nullptr)
+    auto ApplyBallStyle = [this, &BallColor](UStaticMeshComponent* Mesh)
     {
-        if (UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(BallMesh->GetMaterial(0)))
+        if (Mesh != nullptr)
         {
-            Dynamic->SetVectorParameterValue(TEXT("Color"), BallColor);
-            Dynamic->SetVectorParameterValue(TEXT("Tint"), BallColor);
-            Dynamic->SetScalarParameterValue(TEXT("Metallic"), 1.0f);
-            Dynamic->SetScalarParameterValue(TEXT("Roughness"), Roughness[CosmeticBallStyle]);
+            if (UMaterialInstanceDynamic* Dynamic = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)))
+            {
+                Dynamic->SetVectorParameterValue(TEXT("Color"), BallColor);
+                Dynamic->SetVectorParameterValue(TEXT("Tint"), BallColor);
+                Dynamic->SetScalarParameterValue(TEXT("Metallic"), 1.0f);
+                Dynamic->SetScalarParameterValue(
+                    TEXT("Roughness"),
+                    FMath::Min(Roughness[CosmeticBallStyle], 0.012f));
+                Dynamic->SetScalarParameterValue(TEXT("Specular"), 1.0f);
+                Dynamic->SetScalarParameterValue(TEXT("AmbientEmission"), 0.0f);
+                Dynamic->SetScalarParameterValue(TEXT("EdgeLift"), 0.004f);
+                Dynamic->SetScalarParameterValue(TEXT("MirrorStrength"), 0.76f);
+                if (BallReflectionTarget != nullptr)
+                {
+                    Dynamic->SetTextureParameterValue(TEXT("MirrorCube"), BallReflectionTarget);
+                }
+            }
         }
+    };
+    ApplyBallStyle(BallMesh);
+    for (UStaticMeshComponent* ExtraMesh : ExtraBallMeshes)
+    {
+        ApplyBallStyle(ExtraMesh);
     }
     ApplyVisualState(0.0f);
 }
@@ -4440,6 +4687,10 @@ void ARicocheyTunnelPawn::RebuildStageVisuals()
     // complet des visuels de stage, logge en millisecondes.
     const double RebuildStart = FPlatformTime::Seconds();
 #endif
+    // Le nouveau stage doit fournir sa propre ambiance a la bille. La capture
+    // sera faite au prochain rendu, une fois tous ses meshes reconstruits.
+    bBallReflectionCaptured = false;
+    BallReflectionCaptureAccumulator = 0.0f;
     ClearStageVisuals();
     const int32 StageIndex = bEditorActive ? EditorStageIndex : CurrentStageIndex;
     if (!LevelPack.IsValidIndex(StageIndex))
@@ -4510,13 +4761,15 @@ void ARicocheyTunnelPawn::RebuildStageVisuals()
             FLinearColor(0.12f, 0.78f, 1.0f), StageNeon, 0.55f));
         AccentLight->SetLightColor(FMath::Lerp(StageNeon, FillLight, 0.30f));
         BallRimLight->SetLightColor(FMath::Lerp(StageNeon, FLinearColor(0.70f, 0.82f, 1.0f), 0.24f));
-        CyanLight->SetIntensity(bUltraVisuals ? 950.0f : 260.0f);
-        MagentaLight->SetIntensity(bUltraVisuals ? 180.0f : 70.0f);
-        AccentLight->SetIntensity(bUltraVisuals ? 260.0f : 100.0f);
-        CyanLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.07f : 0.0f);
-        MagentaLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.018f : 0.0f);
-        AccentLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.020f : 0.0f);
-        Fog->SetFogInscatteringColor(StageNeon * 0.009f);
+        BallFillLight->SetLightColor(FMath::Lerp(
+            FLinearColor(1.0f, 0.34f, 0.64f), StageNeon, 0.28f));
+        CyanLight->SetIntensity(bUltraVisuals ? 1800.0f : 520.0f);
+        MagentaLight->SetIntensity(bUltraVisuals ? 620.0f : 210.0f);
+        AccentLight->SetIntensity(bUltraVisuals ? 720.0f : 240.0f);
+        CyanLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.12f : 0.0f);
+        MagentaLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
+        AccentLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
+        Fog->SetFogInscatteringColor(StageNeon * 0.022f);
     }
 
     const FLinearColor Line = VisualPrimary;
@@ -4569,7 +4822,8 @@ void ARicocheyTunnelPawn::BuildCorridorSection(const int32 SectionSlot)
     // Le tag `bright` est reserve aux stages d'accueil : texture claire,
     // couleur lisible et reflets PBR visibles avant meme le premier depart.
     // Les autres stages conservent exactement leur contraste historique.
-    const bool bBrightStage = Stage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase);
+    const bool bBrightStage = Section.StageIndex == 0
+        || Stage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase);
     const FLinearColor StageThemeTint = SaturatedThemeColor(
         Stage.Theme,
         bBrightStage ? 0.78f : 0.68f,
@@ -4596,14 +4850,14 @@ void ARicocheyTunnelPawn::BuildCorridorSection(const int32 SectionSlot)
     UInstancedStaticMeshComponent* LightTiles = Section.VisualSet == 0
         ? FloorLightTiles.Get() : FloorLightTilesB.Get();
     const FLinearColor Dark(
-        0.004f + VisualPrimary.R * 0.028f,
-        0.006f + VisualPrimary.G * 0.028f,
-        0.012f + VisualPrimary.B * 0.038f,
+        0.016f + VisualPrimary.R * 0.070f,
+        0.020f + VisualPrimary.G * 0.070f,
+        0.030f + VisualPrimary.B * 0.090f,
         1.0f);
     const FLinearColor LightFloor(
-        0.008f + VisualPrimary.R * 0.075f,
-        0.010f + VisualPrimary.G * 0.075f,
-        0.016f + VisualPrimary.B * 0.095f,
+        0.040f + VisualPrimary.R * 0.160f,
+        0.046f + VisualPrimary.G * 0.160f,
+        0.060f + VisualPrimary.B * 0.200f,
         1.0f);
     ConfigureMesh(DarkTiles, Dark, false);
     // Le damier doit rester une surface metallique sombre. Les vraies lignes neon
@@ -5686,6 +5940,12 @@ void ARicocheyTunnelPawn::ProcessStageProgress(
         DangerFlashT = 1.0f;
         RequestShake(0.60f);
         RequestVibration(1.0f, 0.45f);
+        // La derniere balle emet deja LOSE via PaddleMiss/Timeout dans ce
+        // meme tick. Purger le pool retire ce doublon et garantit qu'aucun
+        // ancien rebond en attente ne se libere sous le GAME OVER.
+        StopImpactAudioPool();
+        LastImpactAudioClock = -10.0f;
+        ImpactAudioThisFrame = 0;
         PlayStingerInternal(ERicocheyStinger::GameOver);
         // La boule du dernier drame TRAVERSE la vitre vers la camera : le
         // fracas et l'explosion partent au CONTACT (choregraphie Shufflepuck
@@ -5841,22 +6101,24 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
     // Post-process reactif : vignette et frange montent au danger, le
     // white-out de stage passe par l'exposition pour exciter le bloom.
     const float DangerPulse = FMath::Clamp(DangerFlashT, 0.0f, 1.0f) * (bComfortFx ? 0.4f : 1.0f);
-    PostProcess->Settings.VignetteIntensity = 0.18f + 0.30f * DangerPulse;
+    PostProcess->Settings.VignetteIntensity =
+        (bComfortFx ? 0.04f : 0.06f) + 0.20f * DangerPulse;
     PostProcess->Settings.SceneFringeIntensity = bComfortFx ? 0.0f : 2.4f * DangerPulse;
     // L'ancienne valeur etait ecrasee ici a zero des la premiere image. On
     // garde une base lumineuse permanente sans blanchir les reflets PBR.
-    float BaseExposureBias = 0.55f;
+    float BaseExposureBias = 0.82f;
     const int32 ExposureStageIndex = bEditorActive ? EditorStageIndex : CurrentStageIndex;
     if (LevelPack.IsValidIndex(ExposureStageIndex))
     {
         const FRicocheyStageData& ExposureStage = LevelPack.Stage(ExposureStageIndex);
-        if (ExposureStage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase))
+        if (ExposureStageIndex == 0
+            || ExposureStage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase))
         {
-            BaseExposureBias = 0.78f;
+            BaseExposureBias = 1.05f;
         }
         else if (ExposureStage.Theme.Light.Equals(TEXT("dark"), ESearchCase::IgnoreCase))
         {
-            BaseExposureBias = 0.30f;
+            BaseExposureBias = 0.58f;
         }
     }
     PostProcess->Settings.AutoExposureBias =
@@ -5872,9 +6134,10 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
     // Bonus fog de l'oracle : le couloir s'epaissit pendant 5 s (rendu pur).
     const float FogPenalty = FMath::Clamp(State.FogTime / 1.5f, 0.0f, 1.0f);
     const bool bBrightExposureStage = LevelPack.IsValidIndex(ExposureStageIndex)
-        && LevelPack.Stage(ExposureStageIndex).Theme.Light.Equals(
-            TEXT("bright"), ESearchCase::IgnoreCase);
-    const float BaseFogDensity = bBrightExposureStage ? 0.00022f : 0.00030f;
+        && (ExposureStageIndex == 0
+            || LevelPack.Stage(ExposureStageIndex).Theme.Light.Equals(
+                TEXT("bright"), ESearchCase::IgnoreCase));
+    const float BaseFogDensity = bBrightExposureStage ? 0.00016f : 0.00022f;
     Fog->SetFogDensity(BaseFogDensity * (1.0f + 9.0f * FogPenalty));
     const float ViewOrigin = HalfHeight / FMath::Tan(FMath::DegreesToRadians(ActiveVerticalFov) * 0.5f);
     const float Travel = bEditorActive ? FMath::Max(0.0f, EditorDepth - EditorBuildAhead)
@@ -6338,7 +6601,8 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
         Ball.Y * FMath::Max(40.0f, HalfHeight - BallRadius));
     // Game over : la boule visuelle traverse la vitre et file derriere la
     // camera au lieu de reapparaitre sur la raquette du run remis a neuf.
-    BallMesh->SetRelativeLocation(BallCrashT > 0.0f ? BallCrashPos : BallLocation);
+    const FVector LitBallLocation = BallCrashT > 0.0f ? BallCrashPos : BallLocation;
+    BallMesh->SetRelativeLocation(LitBallLocation);
     BallMesh->SetRelativeScale3D(FVector(BallRadius / FRicocheyOriginalArtSpec::BallSourceRadius));
     BallMesh->SetRelativeRotation(FRotator::ZeroRotator);
     UpdateAimReticle(
@@ -6346,11 +6610,27 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
 
     const bool bShowBall = !bEditorActive;
     const bool bShowPaddle = bRunActive && !bEditorActive;
-    BallKeyLight->SetRelativeLocation(BallLocation + FVector(-155.0f, -112.0f, 126.0f));
-    BallRimLight->SetRelativeLocation(BallLocation + FVector(122.0f, 105.0f, -92.0f));
+    // Trois grands reflets de studio glissent très légèrement sur le chrome.
+    // La bille reste parfaitement stable : seules les sources spéculaires
+    // respirent, ce qui donne un acier poli vivant sans tremblement caméra.
+    const float GlintPhase = OpeningTime * 1.15f;
+    BallKeyLight->SetRelativeLocation(LitBallLocation + FVector(
+        -155.0f,
+        -112.0f + FMath::Sin(GlintPhase) * 28.0f,
+        126.0f + FMath::Cos(GlintPhase * 0.83f) * 20.0f));
+    BallRimLight->SetRelativeLocation(LitBallLocation + FVector(
+        122.0f,
+        105.0f + FMath::Cos(GlintPhase * 0.91f) * 24.0f,
+        -92.0f + FMath::Sin(GlintPhase * 1.07f) * 18.0f));
+    BallFillLight->SetRelativeLocation(LitBallLocation + FVector(
+        -28.0f,
+        150.0f + FMath::Cos(GlintPhase * 0.72f) * 30.0f,
+        -10.0f + FMath::Sin(GlintPhase * 0.76f) * 26.0f));
     BallKeyLight->SetVisibility(bShowBall, true);
     BallRimLight->SetVisibility(bShowBall, true);
+    BallFillLight->SetVisibility(bShowBall, true);
     BallMesh->SetVisibility(bShowBall, true);
+    UpdateBallReflection(DeltaSeconds, LitBallLocation, bShowBall);
     for (UStaticMeshComponent* Piece : PaddlePieces)
     {
         Piece->SetVisibility(bShowPaddle, true);

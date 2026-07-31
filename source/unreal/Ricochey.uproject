@@ -32,6 +32,13 @@
       ]
     },
     {
+      "Name": "EditorScriptingUtilities",
+      "Enabled": true,
+      "TargetAllowList": [
+        "Editor"
+      ]
+    },
+    {
       "Name": "DLSS",
       "Enabled": true,
       "Optional": true,

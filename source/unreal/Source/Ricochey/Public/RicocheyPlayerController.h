@@ -90,6 +90,10 @@ public:
     bool IsGameplayPaused() const { return bGameplayPaused; }
     bool IsSoundEnabled() const { return bSoundEnabled; }
     bool IsMusicEnabled() const { return bMusicEnabled; }
+    static bool ShouldPlayAttractMusic(
+        ERicocheyScreen Screen,
+        bool bDemoActive,
+        bool bUserMusicEnabled);
     bool IsVibrationEnabled() const { return bVibrationEnabled; }
     const FRicocheyProgress& GetProgress() const { return Progress; }
     bool IsGameOverActive() const { return bGameOverActive; }
@@ -98,7 +102,7 @@ public:
     bool WasGameOverRecord() const { return bGameOverRecord; }
     bool IsVictoryActive() const { return bVictoryActive; }
     void DismissGameOver(bool bRetry);
-    // Mode DEMO (attract) : apres 30 s d'inactivite au titre, le pilote
+    // Mode DEMO (attract) : apres 5 s d'inactivite au titre, le pilote
     // honnete joue tout seul ; la moindre entree rend la main.
     bool IsDemoActive() const { return bDemoActive; }
     void NoteUserInput();
@@ -162,6 +166,7 @@ public:
     void SetTouchAdvancePressed(bool bPressed);
     void SetTouchBoostPressed(bool bPressed);
     void SetTouchThrottleLevel(int32 Level);
+    void SetTouchCockpitButtons(bool bAdvanceLeft, bool bBoost, bool bAdvanceRight);
     void NotifyTouchStarted(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition, bool bStartedOnUi);
     void NotifyTouchFirstMove(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
     void NotifyTouchMoved(int32 PointerIndex, const FVector2D& WidgetNormalizedPosition);
@@ -238,6 +243,9 @@ private:
     FTimerHandle GameOverIntroTimer;
     void StartDemo();
     void EndDemo();
+    void HandleApplicationDeactivated();
+    FDelegateHandle ApplicationWillDeactivateHandle;
+    FDelegateHandle ApplicationWillEnterBackgroundHandle;
     ERicocheyScreen ScreenBeforeAdmin = ERicocheyScreen::Options;
     float KeyboardPaddleX = 0.0f;
     float KeyboardPaddleY = 0.0f;

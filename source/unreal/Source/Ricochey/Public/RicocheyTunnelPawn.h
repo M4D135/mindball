@@ -16,10 +16,12 @@ class UMeshComponent;
 class UPointLightComponent;
 class UPostProcessComponent;
 class UProceduralMeshComponent;
+class USceneCaptureComponentCube;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class USoundWaveProcedural;
+class UTextureRenderTargetCube;
 enum class ERicocheyImpactSound : uint8;
 enum class ERicocheyStinger : uint8;
 
@@ -149,7 +151,7 @@ public:
     void SetColorAssist(bool bEnabled);
     void SetComfortFx(bool bEnabled);
     void SetCosmeticStyles(int32 BallStyle, int32 PaddleStyle);
-    void SetAudioEnabled(bool bEnabled) { bAudioEnabled = bEnabled; }
+    void SetAudioEnabled(bool bEnabled);
     void SetMusicEnabled(bool bEnabled);
     void PlayUiStinger(ERicocheyStinger Kind);
     // Fin de run detectee par la simulation : le controleur consomme le score
@@ -316,6 +318,10 @@ private:
         float Strength,
         uint32 Seed);
     void UpdateJuiceFx(float DeltaSeconds, float ViewOrigin, const FLinearColor& StageNeon);
+    void InitializeImpactAudioPool();
+    void StopImpactAudioPool();
+    void InitializeBallReflection();
+    void UpdateBallReflection(float DeltaSeconds, const FVector& BallLocation, bool bVisible);
     void UpdateMusic();
     // Reapplique le profil de performance ADAPTATIF au redimensionnement :
     // sans cela, un passage en plein ecran natif gardait le TSR 200 % d'une
@@ -372,6 +378,9 @@ private:
     TObjectPtr<UPointLightComponent> BallRimLight;
 
     UPROPERTY()
+    TObjectPtr<UPointLightComponent> BallFillLight;
+
+    UPROPERTY()
     TObjectPtr<UPointLightComponent> ImpactLight;
 
     UPROPERTY()
@@ -414,6 +423,24 @@ private:
 
     UPROPERTY()
     TObjectPtr<USoundWaveProcedural> MusicWave;
+
+    // Pool fixe de voix procedurales 2D. Sur iOS, creer/detruire une voix
+    // spatialisee a chaque rebond finissait par affamer le mixer et retardait
+    // les sons jusqu'a la perte de vie.
+    UPROPERTY()
+    TArray<TObjectPtr<UAudioComponent>> ImpactAudioComponents;
+
+    UPROPERTY()
+    TArray<TObjectPtr<USoundWaveProcedural>> ImpactAudioWaves;
+
+    // Cubemap locale mise a jour autour de la bille. Le materiau l'echantillonne
+    // avec ReflectionVectorWS : vrai environnement reflechi aussi sur iOS, ou
+    // Lumen/HWRT n'est pas disponible.
+    UPROPERTY()
+    TObjectPtr<USceneCaptureComponentCube> BallReflectionCapture;
+
+    UPROPERTY()
+    TObjectPtr<UTextureRenderTargetCube> BallReflectionTarget;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> BallMesh;
@@ -700,6 +727,9 @@ private:
     TArray<FVector4> StreakLayout;
     float LastImpactAudioClock = -10.0f;
     int32 ImpactAudioThisFrame = 0;
+    int32 NextImpactAudioVoice = 0;
+    float BallReflectionCaptureAccumulator = 0.0f;
+    bool bBallReflectionCaptured = false;
     // Musique generative : file de mesures PCM alimentee au fil de l'eau.
     int32 MusicBarIndex = 0;
     int32 MusicIntensity = -1;

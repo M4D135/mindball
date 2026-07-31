@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Input/Reply.h"
+#include "RicocheyMobileControls.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ARicocheyPlayerController;
+class FRicocheyTouchInputPreProcessor;
+class IInputProcessor;
 struct FSlateDynamicImageBrush;
 
 enum class ERicocheyUiAction : uint8
@@ -79,13 +82,14 @@ public:
         SLATE_ARGUMENT(TWeakObjectPtr<ARicocheyPlayerController>, PlayerController)
     SLATE_END_ARGS()
 
+    virtual ~SRicocheyMenuWidget() override;
     void Construct(const FArguments& InArgs);
     void Refresh();
     void CancelTouchActions();
     bool HasCapturedTouchGesture() const
     {
         return !CapturedGameplayTouchPointers.IsEmpty()
-            || ThrottleTouchPointer != INDEX_NONE;
+            || CockpitTouchState.HasAnyPressed();
     }
 
     virtual bool SupportsKeyboardFocus() const override { return true; }
@@ -112,6 +116,12 @@ public:
     virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
+    friend class FRicocheyTouchInputPreProcessor;
+
+    void PreProcessTouchStarted(const FPointerEvent& TouchEvent);
+    bool PreProcessTouchMoved(const FPointerEvent& TouchEvent);
+    bool PreProcessTouchEnded(const FPointerEvent& TouchEvent);
+    void ResetPointerForTouchStart(int32 PointerIndex);
     FReply HandlePointer(
         const FGeometry& Geometry,
         const FVector2D& ScreenPosition,
@@ -130,8 +140,6 @@ private:
     void ReleaseTouchPointer(int32 PointerIndex);
     void ReleaseGameplayTouchPointer(int32 PointerIndex, bool bCaptureLost);
     void PublishTouchActions() const;
-    void UpdateThrottlePointer(const FVector2D& LocalPosition, bool bNewPress);
-    void ResetThrottlePointer();
 
     int32 DrawTitleParity(
         const FGeometry& Geometry,
@@ -182,15 +190,20 @@ private:
     // transmis explicitement au contrôleur. Slate associe sa capture au couple
     // utilisateur/index de pointeur, ce qui conserve le vrai multi-touch.
     TSet<int32> CapturedUiTouchPointers;
+    // Sous-ensemble des pointeurs UI qui maintiennent AVANCER ou BOOST. Le
+    // préprocesseur global ne consomme que ceux-ci et les doigts de raquette :
+    // les boutons de menu restent intégralement routés par Slate.
+    TSet<int32> CapturedDriveTouchPointers;
     TSet<int32> CapturedGameplayTouchPointers;
-    TSet<int32> AdvanceTouchPointers;
-    TSet<int32> BoostTouchPointers;
-    int32 ThrottleTouchPointer = INDEX_NONE;
-    FSlateRect ThrottleTouchRect = FSlateRect(0.0f, 0.0f, 0.0f, 0.0f);
-    FVector2D ThrottleTouchStart = FVector2D::ZeroVector;
-    int32 ActiveThrottleLevel = 0;
+    TSet<int32> GameplayTouchesAwaitingFirstMove;
+    FRicocheyCockpitTouchState CockpitTouchState;
+    TSharedPtr<IInputProcessor> TouchInputPreProcessor;
     bool bMouseAdvanceHeld = false;
     bool bMouseBoostHeld = false;
+    mutable bool bHasPublishedTouchActions = false;
+    mutable bool bLastPublishedAdvanceLeft = false;
+    mutable bool bLastPublishedBoost = false;
+    mutable bool bLastPublishedAdvanceRight = false;
 #if !UE_BUILD_SHIPPING
     FString AdminCodeInput;
     bool bAdminCodeFocused = false;

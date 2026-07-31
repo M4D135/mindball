@@ -24,6 +24,68 @@ const TCHAR* LexTouchEventType(const ERicocheyMobileTouchTrackerEventType Type)
 }
 }
 
+void FRicocheyCockpitTouchState::Press(
+    const int32 PointerIndex,
+    const ERicocheyCockpitTouchButton Button)
+{
+    if (PointerIndex != INDEX_NONE)
+    {
+        PointerRoles.Add(PointerIndex, Button);
+    }
+}
+
+void FRicocheyCockpitTouchState::Release(const int32 PointerIndex)
+{
+    PointerRoles.Remove(PointerIndex);
+}
+
+void FRicocheyCockpitTouchState::Reset()
+{
+    PointerRoles.Reset();
+}
+
+void FRicocheyCockpitTouchState::HandleSlateTransition(
+    const bool bApplicationActive)
+{
+    if (!bApplicationActive)
+    {
+        Reset();
+    }
+}
+
+bool FRicocheyCockpitTouchState::IsPressed(
+    const ERicocheyCockpitTouchButton Button) const
+{
+    for (const TPair<int32, ERicocheyCockpitTouchButton>& Pair : PointerRoles)
+    {
+        if (Pair.Value == Button)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FRicocheyCockpitTouchState::HasAnyPressed() const
+{
+    return !PointerRoles.IsEmpty();
+}
+
+int32 FRicocheyCockpitTouchState::NumPressed() const
+{
+    return PointerRoles.Num();
+}
+
+FRicocheyMobileDrive FRicocheyCockpitTouchState::ResolveDrive(
+    const bool bPlaying) const
+{
+    return FRicocheyMobileControls::DriveFromCockpitButtons(
+        bPlaying,
+        IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft),
+        IsPressed(ERicocheyCockpitTouchButton::Boost),
+        IsPressed(ERicocheyCockpitTouchButton::AdvanceRight));
+}
+
 FRicocheyMobileDrive FRicocheyMobileControls::Drive(
     const ERicocheyMobileControlMode Mode,
     const bool bPlaying,
@@ -37,8 +99,8 @@ FRicocheyMobileDrive FRicocheyMobileControls::Drive(
         return Result;
     }
 
-    // Depuis la v4, aucun contact de visee ne propulse le tunnel. Le levier
-    // virtuel est une voie HUD distincte fusionnee par MergeHybridDrive().
+    // Depuis la v4, aucun contact de visee ne propulse le tunnel. Depuis la
+    // v5, les trois boutons de cockpit forment une voie HUD indépendante.
     return Result;
 }
 
@@ -59,6 +121,23 @@ FRicocheyMobileDrive FRicocheyMobileControls::DriveFromThrottleLevel(
     Result.bBoost = Level >= static_cast<int32>(ERicocheyThrottleLevel::Boost);
     Result.bAdvance = Level >= static_cast<int32>(ERicocheyThrottleLevel::Advance)
         || Result.bBoost;
+    return Result;
+}
+
+FRicocheyMobileDrive FRicocheyMobileControls::DriveFromCockpitButtons(
+    const bool bPlaying,
+    const bool bAdvanceLeft,
+    const bool bBoost,
+    const bool bAdvanceRight)
+{
+    FRicocheyMobileDrive Result;
+    if (!bPlaying)
+    {
+        return Result;
+    }
+
+    Result.bBoost = bBoost;
+    Result.bAdvance = bAdvanceLeft || bAdvanceRight || bBoost;
     return Result;
 }
 
@@ -90,6 +169,15 @@ bool FRicocheyMobileControls::ShouldPreserveCapturedGesture(
         && !bPaused
         && bHasCapturedGesture
         && bApplicationActive;
+}
+
+bool FRicocheyMobileControls::UsesExclusiveSlateCapture(
+    const ERicocheySlateTouchRole Role)
+{
+    static_cast<void>(Role);
+    // Le widget recouvre tout l'écran : hit-test et MOVE restent sur lui sans
+    // capture. Ne jamais introduire une capture par doigt sur iOS.
+    return false;
 }
 
 int32 FRicocheyMobileControls::ResolveThrottleLevel(

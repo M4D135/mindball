@@ -1,3 +1,5 @@
+import os
+
 import unreal
 
 
@@ -54,6 +56,19 @@ def texture_parameter(material, name, texture, sampler_type, x, y):
     return expression
 
 
+def cube_texture_parameter(material, name, texture, sampler_type, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionTextureSampleParameterCube,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    expression.set_editor_property("parameter_name", name)
+    expression.set_editor_property("texture", texture)
+    expression.set_editor_property("sampler_type", sampler_type)
+    return expression
+
+
 def multiply(material, a, a_output, b, b_output, x, y):
     expression = unreal.MaterialEditingLibrary.create_material_expression(
         material,
@@ -92,6 +107,30 @@ def add(material, a, a_output, b, b_output, x, y):
     expression = unreal.MaterialEditingLibrary.create_material_expression(
         material,
         unreal.MaterialExpressionAdd,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(a, a_output, expression, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(b, b_output, expression, "B")
+    return expression
+
+
+def subtract(material, a, a_output, b, b_output, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionSubtract,
+        node_pos_x=x,
+        node_pos_y=y,
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(a, a_output, expression, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(b, b_output, expression, "B")
+    return expression
+
+
+def maximum(material, a, a_output, b, b_output, x, y):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionMax,
         node_pos_x=x,
         node_pos_y=y,
     )
@@ -142,14 +181,16 @@ def create_neon():
 
 
 def create_ball():
-    """Polished chrome ball with real Lumen/HWRT corridor reflections."""
+    """Polished mirror ball with a runtime cubemap path for mobile."""
     material = reset_asset("M_RicocheyBall")
     material.set_editor_property("used_with_nanite", True)
     material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     color = vector_parameter(
         material,
         "Color",
-        unreal.LinearColor(0.96, 0.975, 1.0, 1.0),
+        # Oracle Godot : chrome blanc, metallic 1, roughness 0. La cubemap
+        # mobile est traitee separement et ne doit pas teinter l'albedo PBR.
+        unreal.LinearColor(0.96, 0.97, 1.0, 1.0),
         -420,
         -120,
     )
@@ -160,7 +201,7 @@ def create_ball():
         unreal.MaterialProperty.MP_METALLIC,
     )
     connect_output(
-        scalar_parameter(material, "Roughness", 0.055, -420, 110),
+        scalar_parameter(material, "Roughness", 0.006, -420, 110),
         "",
         unreal.MaterialProperty.MP_ROUGHNESS,
     )
@@ -169,10 +210,9 @@ def create_ball():
         "",
         unreal.MaterialProperty.MP_SPECULAR,
     )
-    # Metallic materials have no diffuse response. A tiny neutral floor keeps
-    # the silhouette readable in the blackest tunnel sections without
-    # flattening the reflected neon and checkerboard environment.
-    ambient = scalar_parameter(material, "AmbientEmission", 0.022, -420, 300)
+    # Metallic materials have no diffuse response. This tiny floor only keeps
+    # the silhouette legible before the first runtime cube capture arrives.
+    ambient = scalar_parameter(material, "AmbientEmission", 0.0, -420, 300)
     ambient_color = unreal.MaterialEditingLibrary.create_material_expression(
         material,
         unreal.MaterialExpressionMultiply,
@@ -182,16 +222,15 @@ def create_ball():
     unreal.MaterialEditingLibrary.connect_material_expressions(color, "RGB", ambient_color, "A")
     unreal.MaterialEditingLibrary.connect_material_expressions(ambient, "", ambient_color, "B")
 
-    # A very low Fresnel edge lift is a stable substitute for a second specular
-    # lobe in UE 5.8's Python material API. The actual image still comes from
-    # the lit metallic BRDF and hardware-traced corridor reflections.
+    # A very low Fresnel edge lift keeps the contour readable without painting
+    # a fake white highlight over the environment reflection.
     fresnel = unreal.MaterialEditingLibrary.create_material_expression(
         material,
         unreal.MaterialExpressionFresnel,
         node_pos_x=-360,
         node_pos_y=430,
     )
-    edge_strength = scalar_parameter(material, "EdgeLift", 0.016, -420, 540)
+    edge_strength = scalar_parameter(material, "EdgeLift", 0.004, -420, 540)
     edge = unreal.MaterialEditingLibrary.create_material_expression(
         material,
         unreal.MaterialExpressionMultiply,
@@ -203,12 +242,95 @@ def create_ball():
     readable_chrome = unreal.MaterialEditingLibrary.create_material_expression(
         material,
         unreal.MaterialExpressionAdd,
-        node_pos_x=120,
+        node_pos_x=80,
         node_pos_y=350,
     )
     unreal.MaterialEditingLibrary.connect_material_expressions(ambient_color, "", readable_chrome, "A")
     unreal.MaterialEditingLibrary.connect_material_expressions(edge, "", readable_chrome, "B")
-    connect_output(readable_chrome, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    # iOS has neither Lumen nor HW ray tracing. A SceneCaptureCube follows the
+    # ball at runtime and replaces this engine fallback through MirrorCube.
+    # ReflectionVectorWS gives true spherical environment mapping; the result
+    # remains combined with the regular metallic BRDF on desktop.
+    default_cube = unreal.load_object(
+        None, "/Engine/EngineResources/DefaultTextureCube.DefaultTextureCube"
+    )
+    if not isinstance(default_cube, unreal.TextureCube):
+        default_cube = unreal.load_object(
+            None, "/Engine/Engine_MI_Shaders/T_Cubemap_01.T_Cubemap_01"
+        )
+    if not isinstance(default_cube, unreal.TextureCube):
+        raise RuntimeError("Default engine cubemap unavailable")
+    reflection = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionReflectionVectorWS,
+        node_pos_x=-700,
+        node_pos_y=720,
+    )
+    mirror_cube = cube_texture_parameter(
+        material,
+        "MirrorCube",
+        default_cube,
+        unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
+        -420,
+        700,
+    )
+    # MaterialEditingLibrary uses the graph's shortened pin label in UE 5.8.
+    connect_nodes(reflection, "", mirror_cube, "UVs")
+    mirror_tint_color = vector_parameter(
+        material,
+        "MirrorTint",
+        unreal.LinearColor(0.95, 0.97, 1.0, 1.0),
+        -420,
+        840,
+    )
+    mirror_tint = multiply(
+        material, mirror_cube, "RGB", mirror_tint_color, "RGB", -100, 700
+    )
+    # Lift the black point before increasing contrast. This prevents pale
+    # corridor walls from washing the whole sphere while preserving HDR neon.
+    mirror_black_point = scalar_parameter(
+        material, "MirrorBlackPoint", 0.12, -420, 980
+    )
+    mirror_floor = scalar_parameter(material, "MirrorFloor", 0.0, -420, 1080)
+    mirror_rebased = subtract(
+        material, mirror_tint, "", mirror_black_point, "", 120, 690
+    )
+    mirror_clamped = maximum(
+        material, mirror_rebased, "", mirror_floor, "", 330, 690
+    )
+    mirror_contrast = scalar_parameter(
+        material, "MirrorContrast", 1.35, -180, 980
+    )
+    mirror_contrasted = multiply(
+        material, mirror_clamped, "", mirror_contrast, "", 530, 700
+    )
+    # Une cubemap parfaite peut se confondre avec le fond et paraitre
+    # transparente. Le centre conserve 100 % du reflet ; le bord tombe a 42 %
+    # avant qu'un fin eclat PBR ne redessine la silhouette du chrome.
+    edge_falloff = scalar_parameter(
+        material, "MirrorEdgeFalloff", -0.58, 340, 1130
+    )
+    shaped_edge = multiply(
+        material, fresnel, "", edge_falloff, "", 550, 1050
+    )
+    shape_base = scalar_parameter(material, "MirrorShapeBase", 1.0, 550, 1190)
+    reflection_shape = add(
+        material, shaped_edge, "", shape_base, "", 750, 1030
+    )
+    mirror_shaped = multiply(
+        material, mirror_contrasted, "", reflection_shape, "", 760, 700
+    )
+    mirror_strength = scalar_parameter(
+        material, "MirrorStrength", 0.76, 790, 1180
+    )
+    mirror_color = multiply(
+        material, mirror_shaped, "", mirror_strength, "", 970, 720
+    )
+    final_chrome = add(
+        material, readable_chrome, "", mirror_color, "", 1170, 470
+    )
+    connect_output(final_chrome, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     errors = unreal.MaterialEditingLibrary.recompile_material(material)
     if errors:
@@ -401,10 +523,13 @@ def create_surface():
 
 
 unreal.EditorAssetLibrary.make_directory(ROOT)
-create_neon()
-create_ball()
-create_paddle()
-create_glass()
-create_shell()
-create_surface()
+if os.environ.get("RICOCHEY_MATERIAL_SCOPE", "").lower() == "ball":
+    create_ball()
+else:
+    create_neon()
+    create_ball()
+    create_paddle()
+    create_glass()
+    create_shell()
+    create_surface()
 unreal.log("RICOCHEY_MATERIALS_READY")

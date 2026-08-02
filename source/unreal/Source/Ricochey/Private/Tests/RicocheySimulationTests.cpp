@@ -104,24 +104,60 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FRicocheySimulationObstacleReflectionTest::RunTest(const FString& Parameters)
 {
+    // REGRESSION David 18/07 : « quand la balle rebondit sur un obstacle et
+    // qu'on avance, ca met un p'tit coup de ralenti comme si la balle tapait la
+    // raquette ». Cause : le rebond FORCAIT |vz| >= 1120 (plancher absent de
+    // l'oracle), donc un obstacle relancait la balle comme une prise de
+    // raquette. L'oracle (_rebound_from_plane + _prox_return, game.gd:1564/320)
+    // CONSERVE la vitesse et n'accelere que par proximite du plan.
     FRicocheySimulation Simulation;
     Simulation.Reset(TEXT("RICOCHEY-OBSTACLE-REFLECTION"), ERicocheyRunMode::Episode1);
+
+    // --- 1) Plan LOIN devant : la vitesse doit etre CONSERVEE telle quelle.
     Simulation.SetQaState(900.0, 500.0f, 100, 60.0f);
+    Simulation.SetQaPaddleCollisionState(
+        FVector2D(0.0f, 0.0f), FVector2D(0.0f, 0.0f), 500.0f, 700.0f);
     const int32 LivesBefore = Simulation.GetState().Lives;
     const int32 BouncesBefore = Simulation.GetState().Bounces;
-
-    Simulation.ResolveObstacleLongitudinalHit(1250.0, false, false);
-    TestTrue(TEXT("A solid obstacle reflects the ball backwards"),
-        Simulation.GetState().BallDepthVelocity <= -1120.0f);
+    Simulation.ResolveObstacleLongitudinalHit(2500.0, false, false);
+    const float FarSpeed = FMath::Abs(Simulation.GetState().BallDepthVelocity);
+    TestTrue(TEXT("A solid obstacle reflects the ball back towards the player"),
+        Simulation.GetState().BallDepthVelocity < 0.0f);
+    // LE test du correctif : plus aucun plancher artificiel a 1120.
+    TestTrue(TEXT("A far obstacle bounce preserves the ball speed (no 1120 floor)"),
+        FMath::IsNearlyEqual(FarSpeed, 700.0f, 1.0f));
     TestEqual(TEXT("An obstacle ricochet never consumes a life"), Simulation.GetState().Lives, LivesBefore);
     TestEqual(TEXT("An obstacle ricochet is counted as a bounce"),
         Simulation.GetState().Bounces, BouncesBefore + 1);
 
-    const float SolidSpeed = FMath::Abs(Simulation.GetState().BallDepthVelocity);
+    // --- 2) Plan PROCHE du joueur : retour de proximite de l'oracle.
+    Simulation.SetQaState(900.0, 500.0f, 100, 60.0f);
+    Simulation.SetQaPaddleCollisionState(
+        FVector2D(0.0f, 0.0f), FVector2D(0.0f, 0.0f), 500.0f, 700.0f);
+    Simulation.ResolveObstacleLongitudinalHit(1200.0, false, false);
+    const float NearSpeed = FMath::Abs(Simulation.GetState().BallDepthVelocity);
+    TestTrue(TEXT("A close obstacle bounce speeds the return up (proximity return)"),
+        NearSpeed > FarSpeed + 1.0f);
+    TestTrue(TEXT("The proximity return never exceeds the stage speed cap"),
+        NearSpeed <= 1300.0f + KINDA_SMALL_NUMBER);
+
+    // --- 3) Le combo N'EST PLUS casse par un obstacle (fidelite oracle).
+    Simulation.SetQaState(900.0, 500.0f, 100, 60.0f);
+    Simulation.SetQaPaddleCollisionState(
+        FVector2D(0.0f, 0.0f), FVector2D(0.0f, 0.0f), 500.0f, 700.0f);
+    Simulation.SetQaCombo(7);
+    Simulation.ResolveObstacleLongitudinalHit(2500.0, false, false);
+    TestEqual(TEXT("An obstacle bounce keeps the combo (only a miss breaks it)"),
+        Simulation.GetState().Combo, 7);
+
+    // --- 4) Bumper : boost dedie, toujours plus rapide hors saturation.
+    Simulation.SetQaState(900.0, 500.0f, 100, 60.0f);
+    Simulation.SetQaPaddleCollisionState(
+        FVector2D(0.0f, 0.0f), FVector2D(0.0f, 0.0f), 500.0f, 700.0f);
     const int32 ScoreBeforeBumper = Simulation.GetState().Score;
     Simulation.ResolveObstacleLongitudinalHit(1350.0, true, true);
-    TestTrue(TEXT("A bumper sends the ball forwards faster"),
-        Simulation.GetState().BallDepthVelocity > SolidSpeed);
+    TestTrue(TEXT("A bumper sends the ball forwards faster than it arrived"),
+        Simulation.GetState().BallDepthVelocity > 700.0f);
     TestEqual(TEXT("A bumper awards its direct-hit bonus"),
         Simulation.GetState().Score, ScoreBeforeBumper + 50);
     TestEqual(TEXT("A bumper also preserves lives"), Simulation.GetState().Lives, LivesBefore);

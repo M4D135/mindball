@@ -208,6 +208,18 @@ class RICOCHEY_API FRicocheyMobileTouchTracker
 {
 public:
     void Reset(const FVector2D& CurrentPaddle = FVector2D::ZeroVector);
+    // Recale la cible sur la raquette REELLE au moment ou le tactile reprend
+    // la main apres la manette/le clavier (sinon le premier contact ramene la
+    // raquette a une cible perimee = recentrage interdit). Sans effet pendant
+    // un glisse en cours : la visee active n'est jamais perturbee.
+    void SyncPaddleTarget(const FVector2D& CurrentPaddle)
+    {
+        if (PrimaryFingerIndex == INDEX_NONE)
+        {
+            PaddleTarget = CurrentPaddle;
+            DragAnchorPaddle = CurrentPaddle;
+        }
+    }
     // Route evenementielle utilisee avant le prochain poll iOS. Elle neutralise
     // immediatement la propulsion et empeche la reutilisation d'un index de
     // doigt de reprendre une ancienne ancre.

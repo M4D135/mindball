@@ -102,4 +102,64 @@ bool FRicocheySurfaceImpactAudioTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyImpactAudioNoHardClipTest,
+    "Ricochey.Audio.ImpactSoftLimiterHasNoHardClipping",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyImpactAudioNoHardClipTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    // REGRESSION 18/07 (David : « le son crepite / sature au bout d'un
+    // moment »). Le mastering ecretait EN DUR : les impacts forts partaient
+    // deja distordus. Le limiteur doux ne doit jamais produire de plateau a
+    // pleine echelle — un plateau = ecretage = crepitement.
+    const FRicocheySurfacePreset& Steel = FRicocheySurfaceCatalog::Resolve(TEXT("riveted_steel"));
+    // Espace le plus resonant : couloir ferme et profond, matiere reflechissante.
+    const FRicocheyAcousticSpace Loudest = FRicocheyImpactAudio::ComputeAcousticSpace(
+        Steel, FVector2D(360.0f, 480.0f), 3400.0f, 0.05f, true);
+
+    // On balaie les recettes ET les forces : l'ecretage n'apparaissait que sur
+    // les frappes fortes, ou la somme dry + 3 echos depasse le plein echelle.
+    const TArray<ERicocheyImpactSound> Sounds = {
+        ERicocheyImpactSound::WallX,
+        ERicocheyImpactSound::Paddle,
+        ERicocheyImpactSound::Gate,
+        ERicocheyImpactSound::Obstacle,
+        ERicocheyImpactSound::Break,
+        ERicocheyImpactSound::GameOver,
+    };
+    int32 WorstRun = 0;
+    for (const ERicocheyImpactSound Sound : Sounds)
+    {
+        for (const float Strength : {0.85f, 1.0f})
+        {
+            const FRicocheyImpactWave Wave = FRicocheyImpactAudio::BuildImpactWave(
+                Steel, Loudest, Sound, 0x12345678u, Strength, true);
+            if (Wave.Pcm.IsEmpty())
+            {
+                continue;
+            }
+            int32 Run = 0;
+            for (const int16 Sample : Wave.Pcm)
+            {
+                // >= 32700 : la zone ou un ecretage dur colle les echantillons
+                // au rail. Un limiteur doux peut l'effleurer, jamais s'y coller.
+                if (FMath::Abs(static_cast<int32>(Sample)) >= 32700)
+                {
+                    WorstRun = FMath::Max(WorstRun, ++Run);
+                }
+                else
+                {
+                    Run = 0;
+                }
+            }
+        }
+    }
+    TestTrue(
+        FString::Printf(TEXT("No hard-clipped plateau on loud impacts (longest run = %d samples)"), WorstRun),
+        WorstRun <= 3);
+    return true;
+}
+
 #endif

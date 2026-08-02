@@ -92,7 +92,7 @@ private:
 namespace
 {
 // Numero de build affiche sur l'ecran titre : une seule source de verite.
-constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 196");
+constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 200");
 
 // Raccourci local vers la table 3 langues (langue active du joueur).
 const TCHAR* Str(const ERicocheyText Text)
@@ -2116,12 +2116,16 @@ int32 SRicocheyMenuWidget::DrawGameplay(
             false);
 
         // Les façades restent discrètes, mais les zones tactiles occupent la
-        // totalité de la console basse et débordent légèrement vers le haut en
-        // paysage. Les trois bandes sont continues : on peut maintenir le
-        // pouce sans viser le dessin exact du bouton.
-        const float DriveHitTop = bPortrait
-            ? Cockpit.ConsoleTop
-            : Cockpit.ConsoleTop - 28.0f;
+        // totalité de la console basse. Les trois bandes sont continues : on
+        // peut maintenir le pouce sans viser le dessin exact du bouton.
+        //
+        // CORRECTIF 18/07 : en paysage les bandes débordaient de 28 px VERS LE
+        // HAUT, donc dans le terrain de jeu VISIBLE. Une raquette descendue
+        // dans cette frange était inattrapable : le doigt posé DESSUS était
+        // classé « UI », déclenchait AVANCE/BOOST et ne dirigeait pas — alors
+        // que la règle est « un doigt posé sur la raquette la déplace ».
+        // Les zones s'arrêtent maintenant au cowl dans les DEUX orientations.
+        const float DriveHitTop = Cockpit.ConsoleTop;
         const float LeftRightBoundary = W / 3.0f;
         const float RightBoostBoundary = W * 2.0f / 3.0f;
         AddHit(
@@ -3639,6 +3643,15 @@ FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FP
                 TouchAction = HitRegions[Index].Action;
                 break;
             }
+        }
+        // CORRECTIF 18/07 : EN PAUSE, aucun contact de gameplay ne doit passer.
+        // Rien n'absorbait les touches hors boutons : on pouvait glisser la
+        // raquette pendant la pause (et le geste reprenait au RUN). Les boutons
+        // PAUSE et QUITTER gardent leur priorite car ils sont testes AVANT
+        // (bStartsOnUi ci-dessus l'emporte sur ce garde).
+        if (!bStartsOnUi && Owner->IsGameplayPaused())
+        {
+            return FReply::Handled();
         }
         // Le HUD recouvre entièrement le viewport : il reçoit START/MOVE/END
         // sans capture Slate. Chaque doigt est suivi uniquement par son

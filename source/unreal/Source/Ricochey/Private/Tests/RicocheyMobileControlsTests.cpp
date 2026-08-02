@@ -912,4 +912,52 @@ bool FRicocheyMobileHapticCadenceTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyCockpitResetNoResurrectionTest,
+    "Ricochey.Input.Mobile.CockpitResetCannotResurrectDrive",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyCockpitResetNoResurrectionTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    // REGRESSION 18/07 : le controleur vidait ses verrous (rotation de l'ecran
+    // avec un pouce encore pose) SANS vider le latch du cockpit. Les deux etats
+    // divergeaient : le bouton restait dessine allume mais n'agissait plus, et
+    // le moindre evenement suivant — y compris le RELACHE d'un AUTRE doigt —
+    // republiait le role perime et RALLUMAIT la commande toute seule.
+    // Invariant vise : apres un Reset, plus rien ne peut ressusciter la
+    // commande sans un NOUVEL appui.
+    FRicocheyCockpitTouchState Cockpit;
+    Cockpit.Press(1, ERicocheyCockpitTouchButton::AdvanceLeft);
+    Cockpit.Press(2, ERicocheyCockpitTouchButton::Boost);
+    FRicocheyMobileDrive Drive = Cockpit.ResolveDrive(true);
+    TestTrue(TEXT("Two thumbs drive advance"), Drive.bAdvance);
+    TestTrue(TEXT("Two thumbs drive boost"), Drive.bBoost);
+
+    // Rotation : le correctif fait passer CancelTouchActions -> Reset().
+    Cockpit.Reset();
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Reset clears advance"), Drive.bAdvance);
+    TestFalse(TEXT("Reset clears boost"), Drive.bBoost);
+    TestFalse(TEXT("Reset leaves no pressed button"), Cockpit.HasAnyPressed());
+
+    // LE bug : relacher un doigt encore reference republiait le role restant.
+    Cockpit.Release(2);
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Releasing a stale finger cannot re-ignite advance"), Drive.bAdvance);
+    TestFalse(TEXT("Releasing a stale finger cannot re-ignite boost"), Drive.bBoost);
+
+    Cockpit.Release(1);
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Releasing the last stale finger stays inert"), Drive.bAdvance);
+    TestFalse(TEXT("Releasing the last stale finger stays inert (boost)"), Drive.bBoost);
+
+    // Seul un NOUVEL appui reactive la commande.
+    Cockpit.Press(3, ERicocheyCockpitTouchButton::AdvanceRight);
+    Drive = Cockpit.ResolveDrive(true);
+    TestTrue(TEXT("A fresh press re-arms advance"), Drive.bAdvance);
+    TestFalse(TEXT("A fresh advance press does not boost"), Drive.bBoost);
+    return true;
+}
+
 #endif

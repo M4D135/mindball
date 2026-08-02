@@ -1122,7 +1122,13 @@ void ARicocheyTunnelPawn::InitializeImpactAudioPool()
         AddInstanceComponent(Audio);
         Audio->RegisterComponent();
         Audio->SetSound(Wave);
-        Audio->SetVolumeMultiplier(1.0f);
+        // MARGE DE MIX (correctif 18/07) : 12 voix a 1.0 se sommaient sans
+        // aucune reserve. Des que les impacts se densifient (vitesse, stages
+        // avances), deux ou trois cretes simultanees saturaient le submix —
+        // exactement le « ca sature au bout d'un moment ». 0,62 laisse de quoi
+        // empiler ~1,6 impact plein sans ecreter ; le limiteur doux de
+        // RicocheyImpactAudio garde la frappe percutante malgre la reserve.
+        Audio->SetVolumeMultiplier(0.62f);
 
         ImpactAudioWaves.Add(Wave);
         ImpactAudioComponents.Add(Audio);
@@ -1186,8 +1192,27 @@ void ARicocheyTunnelPawn::PlaySurfaceImpact(
     {
         return;
     }
-    const int32 VoiceIndex = NextImpactAudioVoice % ImpactAudioComponents.Num();
-    NextImpactAudioVoice = (NextImpactAudioVoice + 1) % ImpactAudioComponents.Num();
+    // Choix de voix : on prend d'abord une voix LIBRE. Le tourniquet aveugle
+    // coupait une queue encore sonore (Stop() en plein milieu = discontinuite
+    // = clic), et ces clics repetes participaient au « crepitement ». On ne
+    // vole une voix occupee qu'en dernier recours, la plus ancienne.
+    int32 VoiceIndex = INDEX_NONE;
+    const int32 VoiceCount = ImpactAudioComponents.Num();
+    for (int32 Offset = 0; Offset < VoiceCount; ++Offset)
+    {
+        const int32 Candidate = (NextImpactAudioVoice + Offset) % VoiceCount;
+        const UAudioComponent* Component = ImpactAudioComponents[Candidate];
+        if (Component != nullptr && !Component->IsPlaying())
+        {
+            VoiceIndex = Candidate;
+            break;
+        }
+    }
+    if (VoiceIndex == INDEX_NONE)
+    {
+        VoiceIndex = NextImpactAudioVoice % VoiceCount;
+    }
+    NextImpactAudioVoice = (VoiceIndex + 1) % VoiceCount;
     UAudioComponent* Audio = ImpactAudioComponents[VoiceIndex];
     USoundWaveProcedural* Wave = ImpactAudioWaves.IsValidIndex(VoiceIndex)
         ? ImpactAudioWaves[VoiceIndex]
@@ -5933,10 +5958,9 @@ void ARicocheyTunnelPawn::ProcessStageProgress(
                 Simulation.GetState().Stage + 1, Simulation.GetState().Score);
         }
 #endif
-        // Capture du score final avant la remise a zero : le controleur
-        // affichera l'ecran GAME OVER et enregistrera le record.
-        PendingGameOverScore = Simulation.GetState().Score;
-        PendingGameOverStage = Simulation.GetState().Stage;
+        // Score final, capture AVANT ResetStage (qui remet l'etat a neuf).
+        const int32 FinalScore = Simulation.GetState().Score;
+        const int32 FinalStage = Simulation.GetState().Stage;
         DangerFlashT = 1.0f;
         RequestShake(0.60f);
         RequestVibration(1.0f, 0.45f);
@@ -5947,10 +5971,12 @@ void ARicocheyTunnelPawn::ProcessStageProgress(
         LastImpactAudioClock = -10.0f;
         ImpactAudioThisFrame = 0;
         PlayStingerInternal(ERicocheyStinger::GameOver);
-        // La boule du dernier drame TRAVERSE la vitre vers la camera : le
-        // fracas et l'explosion partent au CONTACT (choregraphie Shufflepuck
-        // dans UpdateGlassFx, panneau GAME OVER apres).
-        bBallCrashPending = true;
+        // SIMPLE (David 18/07 : « vire ce delire »). La choregraphie « boule
+        // qui traverse la vitre vers la camera » est SUPPRIMEE : perte de la
+        // derniere vie -> panneau GAME OVER, point. Pas d'animation, pas de
+        // sequencage, pas de gel de simulation.
+        PendingGameOverScore = FinalScore;
+        PendingGameOverStage = FinalStage;
         Simulation.ResetStage(CurrentStageIndex, false);
         ResetGateTraversalState();
     }

@@ -1335,6 +1335,16 @@ void ARicocheyPlayerController::LoadOptions()
     GConfig->GetInt(OptionsSection, TEXT("ThrottleStyle"), ThrottleStyle, GGameUserSettingsIni);
     GConfig->GetInt(OptionsSection, TEXT("ThrottlePosition"), ThrottlePosition, GGameUserSettingsIni);
     Difficulty = FMath::Clamp(Difficulty, 0, 2);
+#if !UE_BUILD_SHIPPING
+    // -RicocheyDifficulty=0|1|2 : force la difficulte pour les campagnes QA
+    // automatisees (le bot doit pouvoir couvrir COOL/NORMAL/DUR sans dependre
+    // des options sauvegardees de la machine). Development uniquement.
+    int32 ForcedDifficulty = -1;
+    if (FParse::Value(FCommandLine::Get(), TEXT("RicocheyDifficulty="), ForcedDifficulty))
+    {
+        Difficulty = FMath::Clamp(ForcedDifficulty, 0, 2);
+    }
+#endif
     CosmeticBallStyle = FMath::Clamp(CosmeticBallStyle, 0, 4);
     CosmeticPaddleStyle = FMath::Clamp(CosmeticPaddleStyle, 0, 4);
     ThrottleStyle = FRicocheyMobileControls::ClampThrottleStyle(ThrottleStyle);
@@ -2030,6 +2040,18 @@ void ARicocheyPlayerController::NotifyTouchStarted(
         return;
     }
     Sample->bUiTouch = bStartedOnUi;
+    // CORRECTIF 18/07 : la manette pilote la raquette en RELATIF sans jamais
+    // en informer le tracker tactile, dont la cible reste figee. Sans ce
+    // recalage, le premier doigt pose RAMENAIT la raquette a la vieille cible
+    // (teleport avant meme d'avoir bouge d'un pixel) et decalait tout le
+    // glisse suivant — exactement le recentrage interdit.
+    if (bGamepadInputActive)
+    {
+        if (const ARicocheyTunnelPawn* SyncTunnel = GetTunnelPawn())
+        {
+            MobileTouchTracker.SyncPaddleTarget(SyncTunnel->GetSimulationState().Paddle);
+        }
+    }
     // Le contact courant reprend naturellement la visée. Les boutons de
     // propulsion manette restent combinables, mais son stick ne peut plus
     // arracher la raquette au doigt tant qu'il n'est pas rebougé.
@@ -2292,6 +2314,22 @@ void ARicocheyPlayerController::ResetTouchGameplayState(const bool bStopTunnel)
     bTouchBoostHeld = false;
     bLastAppliedTouchBoost = false;
     bDeferredTouchLaunchPulse = false;
+    // CORRECTIF 18/07 : le HUD garde SA propre memoire des boutons enfonces
+    // (CockpitTouchState). Si on ne vide que les verrous du controleur, les
+    // deux etats DIVERGENT : le bouton reste dessine allume mais n'agit plus,
+    // puis le moindre evenement tactile (un nouveau doigt, ou meme le RELACHE
+    // d'un autre doigt) republie le role perime et RALLUME la commande toute
+    // seule — « avance auto » / « boost qui s'allume en levant un doigt ».
+    // Le cas reel : rotation de l'ecran avec un pouce encore sur la console
+    // (PlayerTick, changement de viewport) — un des 5 sites qui n'appariaient
+    // pas l'annulation. On centralise ici pour que la divergence soit
+    // structurellement impossible, quel que soit l'appelant.
+    // Sans reentrance : CancelTouchActions -> NotifyTouchCaptureLost /
+    // PublishTouchActions, qui ne rappellent jamais ResetTouchGameplayState.
+    if (MenuWidget.IsValid())
+    {
+        MenuWidget->CancelTouchActions();
+    }
     if (bStopTunnel && Tunnel != nullptr)
     {
         Tunnel->SetAdvancePressed(false);

@@ -2,8 +2,10 @@
 
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Fonts/FontMeasure.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
@@ -18,16 +20,92 @@
 #include "RicocheyUserSettings.h"
 #include "Styling/CoreStyle.h"
 
+// Les TouchStarted continuent d'être classés par le HUD visible. Une fois leur
+// rôle connu, MOVE et END passent ici avant le routage/focus Slate. Sur iOS,
+// cela garantit que lever le pouce AVANCER/BOOST est observé même si un autre
+// doigt reste posé sur la raquette.
+class FRicocheyTouchInputPreProcessor final : public IInputProcessor
+{
+public:
+    explicit FRicocheyTouchInputPreProcessor(
+        const TSharedRef<SRicocheyMenuWidget>& InWidget)
+        : Widget(InWidget)
+    {
+    }
+
+    virtual void Tick(
+        const float DeltaTime,
+        FSlateApplication& SlateApp,
+        TSharedRef<ICursor> Cursor) override
+    {
+        static_cast<void>(DeltaTime);
+        static_cast<void>(SlateApp);
+        static_cast<void>(Cursor);
+    }
+
+    virtual bool HandleMouseMoveEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        return MouseEvent.IsTouchEvent()
+            && Pinned.IsValid()
+            && Pinned->PreProcessTouchMoved(MouseEvent);
+    }
+
+    virtual bool HandleMouseButtonDownEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        if (MouseEvent.IsTouchEvent() && Pinned.IsValid())
+        {
+            // Nettoyage précoce d'un PointerIndex recyclé. START reste non
+            // consommé afin que le HUD visible choisisse son nouveau rôle.
+            Pinned->PreProcessTouchStarted(MouseEvent);
+        }
+        return false;
+    }
+
+    virtual bool HandleMouseButtonUpEvent(
+        FSlateApplication& SlateApp,
+        const FPointerEvent& MouseEvent) override
+    {
+        static_cast<void>(SlateApp);
+        const TSharedPtr<SRicocheyMenuWidget> Pinned = Widget.Pin();
+        return MouseEvent.IsTouchEvent()
+            && Pinned.IsValid()
+            && Pinned->PreProcessTouchEnded(MouseEvent);
+    }
+
+    virtual const TCHAR* GetDebugName() const override
+    {
+        return TEXT("RicocheyTouchRouter");
+    }
+
+private:
+    TWeakPtr<SRicocheyMenuWidget> Widget;
+};
+
 namespace
 {
 // Numero de build affiche sur l'ecran titre : une seule source de verite.
-constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 176");
+constexpr const TCHAR* RicocheyBuildLabel = TEXT("BUILD 200");
 
 // Raccourci local vers la table 3 langues (langue active du joueur).
 const TCHAR* Str(const ERicocheyText Text)
 {
     return FRicocheyStrings::Get(Text);
 }
+
+bool UseMobileTouchUi()
+{
+    return !FPlatformProperties::SupportsWindowedMode()
+        || FParse::Param(FCommandLine::Get(), TEXT("RicocheyMobileUiPreview"));
+}
+
 }
 
 namespace
@@ -40,6 +118,25 @@ const FLinearColor Orange(1.00f, 0.50f, 0.00f, 1.00f);
 const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
 const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
+
+FVector2D NormalizeTouchPosition(
+    const FGeometry& Geometry,
+    const FVector2D& ScreenPosition)
+{
+    const FVector2D Local = Geometry.AbsoluteToLocal(ScreenPosition);
+    const FVector2D Size = Geometry.GetLocalSize();
+    return FVector2D(
+        FMath::Clamp(Local.X / FMath::Max(1.0, Size.X), 0.0, 1.0),
+        FMath::Clamp(Local.Y / FMath::Max(1.0, Size.Y), 0.0, 1.0));
+}
+
+#if !UE_BUILD_SHIPPING
+TMap<int32, int32>& PendingTouchCaptureChecks()
+{
+    static TMap<int32, int32> Checks;
+    return Checks;
+}
+#endif
 
 FSlateFontInfo Font(const int32 Size, const bool bBold = false)
 {
@@ -167,6 +264,81 @@ struct FDrawCanvas
             true,
             Thickness * FontScale);
     }
+
+    void Quad(
+        const FVector2D& A,
+        const FVector2D& B,
+        const FVector2D& C,
+        const FVector2D& D,
+        const FLinearColor& Color)
+    {
+        QuadGradient(A, B, C, D, Color, Color, Color, Color);
+    }
+
+    void QuadGradient(
+        const FVector2D& A,
+        const FVector2D& B,
+        const FVector2D& C,
+        const FVector2D& D,
+        const FLinearColor& ColorA,
+        const FLinearColor& ColorB,
+        const FLinearColor& ColorC,
+        const FLinearColor& ColorD)
+    {
+        const FVector2D VirtualPoints[4] = {A, B, C, D};
+        const FVector2D TexCoords[4] = {
+            FVector2D(0.0f, 0.0f),
+            FVector2D(1.0f, 0.0f),
+            FVector2D(1.0f, 1.0f),
+            FVector2D(0.0f, 1.0f),
+        };
+        const FLinearColor Colors[4] = {ColorA, ColorB, ColorC, ColorD};
+        TArray<FSlateVertex> Vertices;
+        Vertices.SetNumZeroed(4);
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            const FVector2D Local = Point(VirtualPoints[Index].X, VirtualPoints[Index].Y);
+            FSlateVertex& Vertex = Vertices[Index];
+            Vertex.Position = FVector2f(Geometry.LocalToAbsolute(Local));
+            Vertex.TexCoords[0] = static_cast<float>(TexCoords[Index].X);
+            Vertex.TexCoords[1] = static_cast<float>(TexCoords[Index].Y);
+            Vertex.TexCoords[2] = 1.0f;
+            Vertex.TexCoords[3] = 1.0f;
+            Vertex.Color = Colors[Index].ToFColor(false);
+        }
+        const TArray<SlateIndex> Indices = {0, 1, 2, 0, 2, 3};
+        const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+        FSlateDrawElement::MakeCustomVerts(
+            Elements,
+            Layer++,
+            Brush->GetRenderingResource(),
+            Vertices,
+            Indices,
+            nullptr,
+            0,
+            0);
+    }
+
+    void Circle(
+        const float CenterX,
+        const float CenterY,
+        const float Radius,
+        const int32 Segments,
+        const FLinearColor& Color,
+        const float Thickness = 1.0f)
+    {
+        TArray<FVector2D> Points;
+        const int32 SafeSegments = FMath::Max(8, Segments);
+        Points.Reserve(SafeSegments + 1);
+        for (int32 Segment = 0; Segment <= SafeSegments; ++Segment)
+        {
+            const float Angle = 2.0f * PI * static_cast<float>(Segment) / static_cast<float>(SafeSegments);
+            Points.Add(FVector2D(
+                CenterX + FMath::Cos(Angle) * Radius,
+                CenterY + FMath::Sin(Angle) * Radius));
+        }
+        Line(Points, Color, Thickness);
+    }
 };
 
 void DrawFramedButton(
@@ -185,6 +357,716 @@ void DrawFramedButton(
     C.Border(X, Y, W, H, bEnabled ? Accent : FLinearColor(0.16f, 0.20f, 0.25f, 1.0f), bSelected ? 3.0f : 1.5f);
     C.Box(X + 9.0f, Y + 5.0f, W - 18.0f, 1.0f, FLinearColor(0.72f, 0.84f, 0.94f, 0.55f));
     C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
+}
+
+const TCHAR* Localized(
+    const TCHAR* French,
+    const TCHAR* English,
+    const TCHAR* Spanish)
+{
+    switch (FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2))
+    {
+    case 1: return English;
+    case 2: return Spanish;
+    default: return French;
+    }
+}
+
+void DrawCockpitDriveButton(
+    FDrawCanvas& C,
+    const FVector4& Bounds,
+    const TCHAR* Label,
+    const FLinearColor& Accent,
+    const bool bPressed,
+    const bool bBoost)
+{
+    const float PressOffset = bPressed ? 3.0f : 0.0f;
+    const float X = Bounds.X + PressOffset;
+    const float Y = Bounds.Y + PressOffset;
+    const float W = Bounds.Z - PressOffset * 2.0f;
+    const float H = Bounds.W - PressOffset * 2.0f;
+    const FLinearColor Glow(Accent.R, Accent.G, Accent.B, bPressed ? 0.34f : 0.10f);
+    const FLinearColor Edge(Accent.R, Accent.G, Accent.B, bPressed ? 1.0f : 0.72f);
+    const FLinearColor FaceTop = bPressed
+        ? FLinearColor(Accent.R * 0.48f, Accent.G * 0.48f, Accent.B * 0.48f, 0.92f)
+        : FLinearColor(0.055f, 0.075f, 0.10f, 0.88f);
+    const FLinearColor FaceBottom = bPressed
+        ? FLinearColor(Accent.R * 0.20f, Accent.G * 0.20f, Accent.B * 0.20f, 0.92f)
+        : FLinearColor(0.010f, 0.018f, 0.030f, 0.84f);
+
+    // Emboitement mécanique large : la zone visuelle correspond réellement
+    // à la zone tactile, sans petite poignée ni geste caché.
+    C.Box(X - 5.0f, Y - 5.0f, W + 10.0f, H + 10.0f,
+        FLinearColor(Glow.R, Glow.G, Glow.B, Glow.A * 0.55f));
+    C.QuadGradient(
+        FVector2D(X + 8.0f, Y),
+        FVector2D(X + W - 8.0f, Y),
+        FVector2D(X + W, Y + 9.0f),
+        FVector2D(X, Y + 9.0f),
+        FLinearColor(0.08f + Accent.R * 0.18f, 0.10f + Accent.G * 0.18f,
+            0.14f + Accent.B * 0.18f, 0.82f),
+        FLinearColor(0.08f + Accent.R * 0.18f, 0.10f + Accent.G * 0.18f,
+            0.14f + Accent.B * 0.18f, 0.82f),
+        FaceTop,
+        FaceTop);
+    C.QuadGradient(
+        FVector2D(X, Y + 9.0f),
+        FVector2D(X + W, Y + 9.0f),
+        FVector2D(X + W - 7.0f, Y + H),
+        FVector2D(X + 7.0f, Y + H),
+        FaceTop,
+        FaceTop,
+        FaceBottom,
+        FaceBottom);
+    C.Border(X + 2.0f, Y + 7.0f, W - 4.0f, H - 11.0f, Edge, bPressed ? 3.0f : 1.7f);
+    C.Box(X + 10.0f, Y + 12.0f, W - 20.0f, 3.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, bPressed ? 0.95f : 0.36f));
+    C.Box(X + 8.0f, Y + H - 10.0f, 4.0f, 4.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, 0.62f));
+    C.Box(X + W - 12.0f, Y + H - 10.0f, 4.0f, 4.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, 0.62f));
+
+    const float CenterX = X + W * 0.5f;
+    const float CenterY = Y + H * (bBoost ? 0.43f : 0.40f);
+    const float Radius = FMath::Min(W, H) * (bBoost ? 0.26f : 0.22f);
+    C.Circle(CenterX, CenterY, Radius + 8.0f, 36,
+        FLinearColor(Accent.R, Accent.G, Accent.B, bPressed ? 0.88f : 0.30f),
+        bPressed ? 3.2f : 1.4f);
+    C.Circle(CenterX, CenterY, Radius, 36, Edge, bPressed ? 4.0f : 2.2f);
+    if (bBoost)
+    {
+        C.Circle(CenterX, CenterY, Radius * 0.58f, 30,
+            FLinearColor(1.0f, 0.84f, 0.36f, bPressed ? 1.0f : 0.62f),
+            bPressed ? 3.0f : 1.5f);
+        C.Centered(CenterX - Radius, CenterY - Radius * 0.72f,
+            Radius * 2.0f, Radius * 1.44f, TEXT("✦"), bPressed ? 22 : 19,
+            bPressed ? Ink : FLinearColor(1.0f, 0.68f, 0.20f), true);
+    }
+    else
+    {
+        for (int32 Chevron = 0; Chevron < 3; ++Chevron)
+        {
+            const float Offset = (Chevron - 1) * Radius * 0.42f;
+            C.Line({
+                FVector2D(CenterX - Radius * 0.55f, CenterY + Offset + Radius * 0.24f),
+                FVector2D(CenterX, CenterY + Offset - Radius * 0.24f),
+                FVector2D(CenterX + Radius * 0.55f, CenterY + Offset + Radius * 0.24f)},
+                bPressed ? Ink : Edge,
+                bPressed ? 3.6f : 2.1f);
+        }
+    }
+    C.Centered(X + 5.0f, Y + H - 34.0f, W - 10.0f, 24.0f, Label,
+        bBoost ? 12 : 9, bPressed ? Ink : Edge, true);
+}
+
+struct FCockpitLayout
+{
+    float ConsoleTop = 0.0f;
+    FVector4 AdvanceLeft = FVector4::Zero();
+    FVector4 Boost = FVector4::Zero();
+    FVector4 AdvanceRight = FVector4::Zero();
+    FVector4 Pause = FVector4::Zero();
+    FVector4 Quit = FVector4::Zero();
+    FVector4 Editor = FVector4::Zero();
+};
+
+FCockpitLayout MakeCockpitLayout(
+    const bool bPortrait,
+    const float W,
+    const float H)
+{
+    FCockpitLayout Layout;
+    if (bPortrait)
+    {
+        Layout.ConsoleTop = 780.0f;
+        Layout.AdvanceLeft = FVector4(20.0f, 836.0f, 92.0f, 90.0f);
+        Layout.Boost = FVector4((W - 112.0f) * 0.5f, 824.0f, 112.0f, 108.0f);
+        Layout.AdvanceRight = FVector4(W - 112.0f, 836.0f, 92.0f, 90.0f);
+        Layout.Editor = FVector4(16.0f, 782.0f, 68.0f, 26.0f);
+        Layout.Pause = FVector4((W - 68.0f) * 0.5f, 782.0f, 68.0f, 26.0f);
+        Layout.Quit = FVector4(8.0f, 8.0f, 24.0f, 24.0f);
+        return Layout;
+    }
+
+    Layout.ConsoleTop = 348.0f;
+    Layout.AdvanceLeft = FVector4(24.0f, 360.0f, 140.0f, 66.0f);
+    Layout.Boost = FVector4((W - 150.0f) * 0.5f, 350.0f, 150.0f, 84.0f);
+    Layout.AdvanceRight = FVector4(W - 164.0f, 360.0f, 140.0f, 66.0f);
+    Layout.Editor = FVector4(48.0f, 16.0f, 76.0f, 32.0f);
+    Layout.Pause = FVector4((W - 72.0f) * 0.5f, 16.0f, 72.0f, 32.0f);
+    Layout.Quit = FVector4(8.0f, 8.0f, 24.0f, 24.0f);
+    return Layout;
+}
+
+void DrawCockpitFrame(
+    FDrawCanvas& C,
+    const float W,
+    const float H,
+    const bool bPortrait,
+    const bool bTouchHud,
+    const bool bAdvanceLeftActive,
+    const bool bBoostActive,
+    const bool bAdvanceRightActive,
+    const float Speed,
+    const bool bShield,
+    const int32 Lives,
+    const float StageTime,
+    const FCockpitLayout& Layout)
+{
+    const FLinearColor HullBlack(0.004f, 0.006f, 0.009f, 0.99f);
+    const FLinearColor HullDeep(0.013f, 0.018f, 0.023f, 0.99f);
+    const FLinearColor HullDark(0.030f, 0.039f, 0.046f, 0.99f);
+    const FLinearColor HullMid(0.085f, 0.100f, 0.108f, 0.99f);
+    const FLinearColor Steel(0.28f, 0.32f, 0.34f, 0.96f);
+    const FLinearColor Titanium(0.52f, 0.57f, 0.58f, 0.88f);
+    const FLinearColor Edge(0.02f, 0.62f, 0.72f, 0.88f);
+    const FLinearColor EdgeSoft(0.03f, 0.30f, 0.36f, 0.52f);
+    const FLinearColor Hot(1.00f, 0.25f, 0.04f, 0.92f);
+    const FLinearColor Amber(1.00f, 0.57f, 0.08f, 0.90f);
+    const float Top = bPortrait ? 50.0f : 4.0f;
+    const float TopH = bPortrait ? 86.0f : 62.0f;
+    const float ConsoleTop = Layout.ConsoleTop;
+    const float GlassStart = Top + TopH + (bPortrait ? 10.0f : 7.0f);
+    const float CowlTop = ConsoleTop - (bPortrait ? 34.0f : 30.0f);
+    const float Shoulder = bPortrait ? 30.0f : 76.0f;
+    const float LowerInset = bPortrait ? 48.0f : 98.0f;
+
+    if (bTouchHud)
+    {
+        // HUD mobile allégé : la coque suggère toujours un cockpit, mais ne
+        // masque plus un quart de la piste. Les boutons sont dessinés après ce
+        // cadre ; leurs hitboxes restent plus grandes que leur façade.
+        const float SlimTop = bPortrait ? 52.0f : 5.0f;
+        const float SlimTopH = bPortrait ? 46.0f : 38.0f;
+        const FLinearColor RetroCyan(0.00f, 0.90f, 1.00f, 0.68f);
+        const FLinearColor RetroMagenta(1.00f, 0.04f, 0.66f, 0.54f);
+        const FLinearColor SlimDeep(0.003f, 0.007f, 0.018f, 0.46f);
+        const FLinearColor SlimMid(0.020f, 0.030f, 0.070f, 0.30f);
+
+        // Bandeau filaire, directement inspiré des afficheurs et cadres
+        // vectoriels du jeu de 1990, recoloré en synthwave cyan/magenta.
+        C.Box(0.0f, SlimTop, W, SlimTopH, SlimDeep);
+        C.Line({
+            FVector2D(8.0f, SlimTop + SlimTopH - 3.0f),
+            FVector2D(28.0f, SlimTop + SlimTopH + 3.0f),
+            FVector2D(W - 28.0f, SlimTop + SlimTopH + 3.0f),
+            FVector2D(W - 8.0f, SlimTop + SlimTopH - 3.0f)},
+            RetroCyan, 1.4f);
+        C.Line({
+            FVector2D(20.0f, SlimTop + SlimTopH + 1.0f),
+            FVector2D(34.0f, SlimTop + SlimTopH + 6.0f),
+            FVector2D(W - 34.0f, SlimTop + SlimTopH + 6.0f),
+            FVector2D(W - 20.0f, SlimTop + SlimTopH + 1.0f)},
+            RetroMagenta, 1.0f);
+
+        // Deux montants filaires, sans panneaux opaques : le tunnel reste
+        // visible jusque dans les coins et garde sa profondeur.
+        C.Line({
+            FVector2D(8.0f, SlimTop + SlimTopH - 2.0f),
+            FVector2D(13.0f, SlimTop + SlimTopH + 12.0f),
+            FVector2D(17.0f, ConsoleTop - 18.0f),
+            FVector2D(5.0f, ConsoleTop + 5.0f)},
+            RetroCyan, 1.2f);
+        C.Line({
+            FVector2D(W - 8.0f, SlimTop + SlimTopH - 2.0f),
+            FVector2D(W - 13.0f, SlimTop + SlimTopH + 12.0f),
+            FVector2D(W - 17.0f, ConsoleTop - 18.0f),
+            FVector2D(W - 5.0f, ConsoleTop + 5.0f)},
+            RetroMagenta, 1.2f);
+
+        C.QuadGradient(
+            FVector2D(0.0f, ConsoleTop + 8.0f),
+            FVector2D(42.0f, ConsoleTop - 7.0f),
+            FVector2D(W - 42.0f, ConsoleTop - 7.0f),
+            FVector2D(W, ConsoleTop + 8.0f),
+            FLinearColor(0.003f, 0.008f, 0.020f, 0.52f),
+            SlimMid, SlimMid,
+            FLinearColor(0.003f, 0.008f, 0.020f, 0.52f));
+        C.Box(0.0f, ConsoleTop + 8.0f, W, H - ConsoleTop - 8.0f,
+            FLinearColor(0.002f, 0.005f, 0.014f, 0.42f));
+        C.Line({
+            FVector2D(4.0f, ConsoleTop + 7.0f),
+            FVector2D(44.0f, ConsoleTop - 5.0f),
+            FVector2D(W - 44.0f, ConsoleTop - 5.0f),
+            FVector2D(W - 4.0f, ConsoleTop + 7.0f)},
+            RetroCyan, 1.4f);
+        C.Line({
+            FVector2D(18.0f, ConsoleTop + 11.0f),
+            FVector2D(50.0f, ConsoleTop + 1.0f),
+            FVector2D(W - 50.0f, ConsoleTop + 1.0f),
+            FVector2D(W - 18.0f, ConsoleTop + 11.0f)},
+            RetroMagenta, 1.0f);
+
+        const FVector4 Bays[3] = {
+            Layout.AdvanceLeft,
+            Layout.Boost,
+            Layout.AdvanceRight,
+        };
+        const bool ActiveBays[3] = {
+            bAdvanceLeftActive,
+            bBoostActive,
+            bAdvanceRightActive,
+        };
+        for (int32 Bay = 0; Bay < 3; ++Bay)
+        {
+            const FVector4& Bounds = Bays[Bay];
+            const FLinearColor BayEdge = ActiveBays[Bay]
+                ? (Bay == 1 ? Hot : Edge)
+                : (Bay == 1 ? RetroMagenta : RetroCyan);
+            C.Box(
+                Bounds.X - 7.0f,
+                Bounds.Y - 7.0f,
+                Bounds.Z + 14.0f,
+                Bounds.W + 14.0f,
+                FLinearColor(0.002f, 0.009f, 0.015f, 0.46f));
+            C.Border(
+                Bounds.X - 7.0f,
+                Bounds.Y - 7.0f,
+                Bounds.Z + 14.0f,
+                Bounds.W + 14.0f,
+                BayEdge,
+                ActiveBays[Bay] ? 1.8f : 1.0f);
+        }
+        return;
+    }
+
+    // Auvent supérieur facetté : les aplats trapézoïdaux font lire une
+    // coque vue depuis le siège, pas une barre d'interface.
+    C.QuadGradient(
+        FVector2D(0.0f, Top),
+        FVector2D(W, Top),
+        FVector2D(W - 18.0f, Top + TopH),
+        FVector2D(18.0f, Top + TopH),
+        HullMid, HullMid, HullBlack, HullBlack);
+    C.QuadGradient(
+        FVector2D(8.0f, Top + 7.0f),
+        FVector2D(W - 8.0f, Top + 7.0f),
+        FVector2D(W - 28.0f, Top + TopH - 9.0f),
+        FVector2D(28.0f, Top + TopH - 9.0f),
+        HullDark, HullDark, HullDeep, HullDeep);
+    C.Box(18.0f, Top + 10.0f, W - 36.0f, 2.0f, Titanium);
+    C.Box(22.0f, Top + 13.0f, W - 44.0f, 4.0f, HullMid);
+    C.Box(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, HullDeep);
+    C.Border(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, EdgeSoft, 1.2f);
+    for (int32 Groove = 0; Groove < 5; ++Groove)
+    {
+        const float GrooveX = 34.0f + Groove * (W - 68.0f) / 5.0f;
+        C.Box(GrooveX, Top + 14.0f, (W - 68.0f) / 10.0f, 1.0f,
+            FLinearColor(0.68f, 0.72f, 0.72f, 0.16f));
+    }
+    const float SplitLeft = bPortrait ? 137.0f : 338.0f;
+    const float SplitRight = bPortrait ? 303.0f : 708.0f;
+    C.Box(SplitLeft, Top + 23.0f, 2.0f, TopH - 44.0f, Steel);
+    C.Box(SplitRight, Top + 23.0f, 2.0f, TopH - 44.0f, Steel);
+    for (int32 Screw = 0; Screw < 4; ++Screw)
+    {
+        const float ScrewX = Screw < 2 ? 12.0f + Screw * 14.0f : W - 26.0f + (Screw - 2) * 14.0f;
+        C.Box(ScrewX, Top + 9.0f, 4.0f, 4.0f, Steel);
+    }
+
+    // Traverse basse de la verrière, plus large aux coins et affinée vers
+    // le champ de vision.
+    C.QuadGradient(
+        FVector2D(0.0f, Top + TopH - 13.0f),
+        FVector2D(W, Top + TopH - 13.0f),
+        FVector2D(W - Shoulder, GlassStart),
+        FVector2D(Shoulder, GlassStart),
+        Steel, Steel, HullDeep, HullDeep);
+    C.Line({
+        FVector2D(3.0f, Top + TopH - 11.0f),
+        FVector2D(W - 3.0f, Top + TopH - 11.0f)},
+        Titanium, 1.0f);
+    C.Line({
+        FVector2D(8.0f, Top + TopH - 10.0f),
+        FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
+        FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f),
+        FVector2D(W - 8.0f, Top + TopH - 10.0f)},
+        EdgeSoft, 3.0f);
+    C.Line({
+        FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
+        FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f)},
+        Edge, 1.0f);
+
+    // Montants de verrière épais, biseautés et convergents. Le centre reste
+    // totalement transparent et conserve toute la zone tactile de raquette.
+    C.QuadGradient(
+        FVector2D(0.0f, Top + TopH - 10.0f),
+        FVector2D(Shoulder, GlassStart),
+        FVector2D(LowerInset, CowlTop + 3.0f),
+        FVector2D(0.0f, ConsoleTop + 12.0f),
+        HullMid, HullDark, HullDeep, HullBlack);
+    C.QuadGradient(
+        FVector2D(W, Top + TopH - 10.0f),
+        FVector2D(W, ConsoleTop + 12.0f),
+        FVector2D(W - LowerInset, CowlTop + 3.0f),
+        FVector2D(W - Shoulder, GlassStart),
+        HullMid, HullBlack, HullDeep, HullDark);
+    C.QuadGradient(
+        FVector2D(Shoulder - 9.0f, GlassStart),
+        FVector2D(Shoulder, GlassStart),
+        FVector2D(LowerInset, CowlTop + 3.0f),
+        FVector2D(LowerInset - 10.0f, CowlTop + 12.0f),
+        Titanium, Steel, HullDark, HullDeep);
+    C.QuadGradient(
+        FVector2D(W - Shoulder, GlassStart),
+        FVector2D(W - Shoulder + 9.0f, GlassStart),
+        FVector2D(W - LowerInset + 10.0f, CowlTop + 12.0f),
+        FVector2D(W - LowerInset, CowlTop + 3.0f),
+        Steel, Titanium, HullDeep, HullDark);
+    C.Line({
+        FVector2D(Shoulder + 1.0f, GlassStart + 2.0f),
+        FVector2D(LowerInset + 1.0f, CowlTop)},
+        Edge, 1.1f);
+    C.Line({
+        FVector2D(W - Shoulder - 1.0f, GlassStart + 2.0f),
+        FVector2D(W - LowerInset - 1.0f, CowlTop)},
+        Edge, 1.1f);
+    for (int32 Brace = 0; Brace < 3; ++Brace)
+    {
+        const float T = (Brace + 1.0f) * 0.24f;
+        const float Y = FMath::Lerp(GlassStart, CowlTop, T);
+        const float InnerX = FMath::Lerp(Shoulder, LowerInset, T);
+        C.Line({FVector2D(2.0f, Y - 8.0f), FVector2D(InnerX - 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
+        C.Line({FVector2D(W - 2.0f, Y - 8.0f), FVector2D(W - InnerX + 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
+        C.Line({FVector2D(4.0f, Y - 7.0f), FVector2D(InnerX - 5.0f, Y + 5.0f)}, Titanium, 1.4f);
+        C.Line({FVector2D(W - 4.0f, Y - 7.0f), FVector2D(W - InnerX + 5.0f, Y + 5.0f)}, Titanium, 1.4f);
+    }
+
+    // Reflets très légers sur la verrière : juste assez pour donner une
+    // surface, sans voiler les obstacles ni la balle.
+    C.Line({
+        FVector2D(Shoulder + 18.0f, GlassStart + 26.0f),
+        FVector2D(LowerInset + 42.0f, CowlTop - 24.0f)},
+        FLinearColor(0.55f, 0.94f, 1.0f, 0.10f), 1.0f);
+    C.Line({
+        FVector2D(W - Shoulder - 34.0f, GlassStart + 72.0f),
+        FVector2D(W - LowerInset - 18.0f, CowlTop - 80.0f)},
+        FLinearColor(0.55f, 0.94f, 1.0f, 0.08f), 1.0f);
+
+    // Face et casquette du tableau de bord. Les deux trapèzes successifs
+    // produisent une profondeur de plusieurs plans autour du pare-brise.
+    C.Box(0.0f, ConsoleTop, W, H - ConsoleTop, HullBlack);
+    C.Box(8.0f, ConsoleTop + 12.0f, W - 16.0f, H - ConsoleTop - 12.0f, HullDeep);
+    C.QuadGradient(
+        FVector2D(0.0f, ConsoleTop + 12.0f),
+        FVector2D(LowerInset, CowlTop),
+        FVector2D(W - LowerInset, CowlTop),
+        FVector2D(W, ConsoleTop + 12.0f),
+        HullBlack, Steel, Steel, HullBlack);
+    C.QuadGradient(
+        FVector2D(9.0f, ConsoleTop + 8.0f),
+        FVector2D(LowerInset + 10.0f, CowlTop + 9.0f),
+        FVector2D(W - LowerInset - 10.0f, CowlTop + 9.0f),
+        FVector2D(W - 9.0f, ConsoleTop + 8.0f),
+        HullDeep, HullDark, HullDark, HullDeep);
+    C.Line({
+        FVector2D(4.0f, ConsoleTop + 7.0f),
+        FVector2D(LowerInset + 8.0f, CowlTop + 6.0f),
+        FVector2D(W - LowerInset - 8.0f, CowlTop + 6.0f),
+        FVector2D(W - 4.0f, ConsoleTop + 7.0f)},
+        Titanium, 1.5f);
+    C.Line({
+        FVector2D(LowerInset + 12.0f, CowlTop + 8.0f),
+        FVector2D(W - LowerInset - 12.0f, CowlTop + 8.0f)},
+        Edge, 1.0f);
+    const float Center = W * 0.5f;
+    const float ShroudHalf = bPortrait ? 62.0f : 106.0f;
+    C.QuadGradient(
+        FVector2D(Center - ShroudHalf, CowlTop + 8.0f),
+        FVector2D(Center + ShroudHalf, CowlTop + 8.0f),
+        FVector2D(Center + ShroudHalf * 0.78f, ConsoleTop + 10.0f),
+        FVector2D(Center - ShroudHalf * 0.78f, ConsoleTop + 10.0f),
+        HullDark, HullDark, HullBlack, HullBlack);
+    C.Line({
+        FVector2D(Center - ShroudHalf + 8.0f, CowlTop + 12.0f),
+        FVector2D(Center + ShroudHalf - 8.0f, CowlTop + 12.0f)},
+        Amber, 1.4f);
+    const float Speed01 = FMath::Clamp(Speed / 1400.0f, 0.0f, 1.0f);
+    const float Life01 = FMath::Clamp(static_cast<float>(Lives) / 5.0f, 0.0f, 1.0f);
+
+    // Bande de commandes encastrée. Les vrais boutons sont dessinés juste
+    // après ce cadre et paraissent ainsi montés dans la console.
+    if (bPortrait)
+    {
+        C.Box(11.0f, 714.0f, W - 22.0f, 42.0f, HullBlack);
+        C.Border(11.0f, 714.0f, W - 22.0f, 42.0f, Steel, 1.0f);
+        C.Text(24.0f, 724.0f, TEXT("FLIGHT"), 7, Titanium, true);
+        C.Text(67.0f, 722.0f, FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)), 10,
+            Speed01 > 0.68f ? Amber : Edge, true);
+        for (int32 Led = 0; Led < 3; ++Led)
+        {
+            C.Box(24.0f + Led * 13.0f, 744.0f, 8.0f, 3.0f,
+                Led <= FMath::RoundToInt(Speed01 * 2.0f) ? Edge : FLinearColor(0.16f, 0.20f, 0.21f));
+        }
+        C.Text(273.0f, 724.0f, bShield ? TEXT("SHIELD") : TEXT("ARMOR"), 7, Titanium, true);
+        C.Text(323.0f, 722.0f, bShield ? TEXT("ON") : TEXT("OK"), 9,
+            bShield ? Green : Amber, true);
+        C.Box(273.0f, 744.0f, 68.0f, 3.0f, FLinearColor(0.10f, 0.14f, 0.15f));
+        C.Box(273.0f, 744.0f, 68.0f * FMath::Max(0.12f, Life01), 3.0f,
+            Life01 < 0.4f ? Hot : bShield ? Green : Amber);
+    }
+    else
+    {
+        // Les deux ailes et le piédestal central donnent au tableau de bord
+        // sa silhouette enveloppante en paysage. Les grappes AUX/COM occupent
+        // les anciens grands vides entre les trois commandes principales.
+        C.Quad(
+            FVector2D(0.0f, ConsoleTop + 15.0f),
+            FVector2D(24.0f, ConsoleTop + 4.0f),
+            FVector2D(206.0f, ConsoleTop + 4.0f),
+            FVector2D(242.0f, H),
+            HullDark);
+        C.Quad(
+            FVector2D(W, ConsoleTop + 15.0f),
+            FVector2D(W - 242.0f, H),
+            FVector2D(W - 206.0f, ConsoleTop + 4.0f),
+            FVector2D(W - 24.0f, ConsoleTop + 4.0f),
+            HullDark);
+        C.Quad(
+            FVector2D(360.0f, H),
+            FVector2D(388.0f, ConsoleTop + 4.0f),
+            FVector2D(W - 388.0f, ConsoleTop + 4.0f),
+            FVector2D(W - 360.0f, H),
+            FLinearColor(0.018f, 0.040f, 0.058f, 0.98f));
+        const float ClusterX[2] = {224.0f, W - 366.0f};
+        const TCHAR* ClusterLabel[2] = {TEXT("AUX"), TEXT("COM")};
+        for (int32 Cluster = 0; Cluster < 2; ++Cluster)
+        {
+            const float X = ClusterX[Cluster];
+            C.Quad(
+                FVector2D(X, 322.0f),
+                FVector2D(X + 9.0f, 314.0f),
+                FVector2D(X + 133.0f, 314.0f),
+                FVector2D(X + 142.0f, 322.0f),
+                HullMid);
+            C.Box(X, 322.0f, 142.0f, 98.0f, HullDeep);
+            C.Border(X + 2.0f, 322.0f, 138.0f, 98.0f, FLinearColor(0.16f, 0.24f, 0.31f), 1.0f);
+            C.Centered(X, 325.0f, 142.0f, 14.0f, ClusterLabel[Cluster], 8, EdgeSoft, true);
+            for (int32 Toggle = 0; Toggle < 6; ++Toggle)
+            {
+                const int32 Column = Toggle % 3;
+                const int32 Row = Toggle / 3;
+                const float ToggleX = X + 20.0f + Column * 39.0f;
+                const float ToggleY = 346.0f + Row * 30.0f;
+                C.Box(ToggleX, ToggleY, 20.0f, 16.0f, FLinearColor(0.004f, 0.012f, 0.020f, 1.0f));
+                C.Border(ToggleX, ToggleY, 20.0f, 16.0f, Steel, 1.0f);
+                C.Box(ToggleX + 4.0f, ToggleY + 4.0f, 12.0f, 4.0f,
+                    (Toggle + Cluster) % 3 == 0 ? Amber : EdgeSoft);
+                C.Box(ToggleX + 8.0f, ToggleY + 10.0f, 4.0f, 3.0f,
+                    Toggle == 1 && bShield ? Green : FLinearColor(0.24f, 0.34f, 0.42f));
+            }
+            for (int32 Vent = 0; Vent < 4; ++Vent)
+            {
+                C.Box(X + 20.0f + Vent * 27.0f, 407.0f, 17.0f, 2.0f,
+                    Vent == FMath::RoundToInt(Speed01 * 3.0f) ? Hot : FLinearColor(0.00f, 0.45f, 0.62f, 0.48f));
+            }
+        }
+    }
+
+    const float BayY = bPortrait ? 760.0f : 304.0f;
+    const float BayH = bPortrait ? 178.0f : 128.0f;
+    const float BayW = bPortrait ? 120.0f : 180.0f;
+    const float BayX[3] = {
+        bPortrait ? 9.0f : 20.0f,
+        (W - BayW) * 0.5f,
+        W - BayW - (bPortrait ? 9.0f : 20.0f),
+    };
+    const bool ActiveBays[3] = {
+        bAdvanceLeftActive,
+        bBoostActive,
+        bAdvanceRightActive,
+    };
+    for (int32 Bay = 0; Bay < 3; ++Bay)
+    {
+        // Sur mobile, les trois baies sont de vraies commandes permanentes.
+        // Sur ordinateur, elles conservent les instruments de bord détaillés.
+        const bool bSelected = bTouchHud;
+        const bool bBayActive = bTouchHud && ActiveBays[Bay];
+        const float X = BayX[Bay];
+        C.QuadGradient(
+            FVector2D(X, BayY + 10.0f),
+            FVector2D(X + 10.0f, BayY),
+            FVector2D(X + BayW - 10.0f, BayY),
+            FVector2D(X + BayW, BayY + 10.0f),
+            bSelected ? EdgeSoft : Titanium,
+            bSelected ? EdgeSoft : Titanium,
+            bSelected ? HullDark : HullMid,
+            bSelected ? HullDark : HullMid);
+        C.QuadGradient(
+            FVector2D(X, BayY + 10.0f),
+            FVector2D(X + BayW, BayY + 10.0f),
+            FVector2D(X + BayW, BayY + BayH),
+            FVector2D(X, BayY + BayH),
+            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
+            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
+            HullBlack,
+            HullBlack);
+        C.Border(X + 3.0f, BayY + 12.0f, BayW - 6.0f, BayH - 15.0f,
+            bBayActive ? (Bay == 1 ? Hot : Edge)
+                    : bSelected ? EdgeSoft : FLinearColor(0.24f, 0.28f, 0.29f, 0.82f),
+            bBayActive ? 2.2f : bSelected ? 1.4f : 1.0f);
+        C.Box(X + 13.0f, BayY + 15.0f, BayW - 26.0f, 2.0f,
+            bBayActive
+                ? Bay == 1 ? Hot : Edge
+                : FLinearColor(0.42f, 0.47f, 0.48f, 0.44f));
+        if (!bSelected)
+        {
+            const float LabelY = BayY + (bPortrait ? 21.0f : 17.0f);
+            const float ContentTop = BayY + (bPortrait ? 43.0f : 35.0f);
+            const float ContentBottom = BayY + BayH - 13.0f;
+            if (Bay == 0)
+            {
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("SHIP STATUS"), bPortrait ? 7 : 8, Titanium, true);
+                const TCHAR* MeterLabels[4] = {TEXT("HULL"), TEXT("SHLD"), TEXT("PWR"), TEXT("LINK")};
+                const float MeterValues[4] = {
+                    Life01,
+                    bShield ? 1.0f : 0.08f,
+                    FMath::Clamp(0.42f + Speed01 * 0.48f, 0.0f, 1.0f),
+                    FMath::Clamp(0.74f - Speed01 * 0.10f, 0.0f, 1.0f),
+                };
+                const float MeterStep = bPortrait ? 25.0f : 17.0f;
+                const float BarX = X + (bPortrait ? 43.0f : 54.0f);
+                const float BarW = X + BayW - 14.0f - BarX;
+                for (int32 Meter = 0; Meter < 4; ++Meter)
+                {
+                    const float MeterY = ContentTop + Meter * MeterStep;
+                    C.Text(X + 11.0f, MeterY - 3.0f, MeterLabels[Meter], bPortrait ? 7 : 8,
+                        FLinearColor(0.48f, 0.57f, 0.59f, 0.88f), true);
+                    C.Box(BarX, MeterY, BarW, 5.0f, FLinearColor(0.018f, 0.035f, 0.040f, 1.0f));
+                    const FLinearColor MeterColor = Meter == 1 && bShield
+                        ? FLinearColor(0.12f, 0.88f, 0.68f)
+                        : Meter == 0 && MeterValues[Meter] < 0.4f ? Hot
+                        : Meter == 2 ? Amber : Edge;
+                    C.Box(BarX, MeterY, BarW * MeterValues[Meter], 5.0f, MeterColor);
+                    C.Box(X + BayW - 10.0f, MeterY + 1.0f, 2.0f, 3.0f,
+                        MeterValues[Meter] > 0.42f ? Green : Hot);
+                }
+                C.Centered(X, ContentBottom - 13.0f, BayW, 12.0f,
+                    FString::Printf(TEXT("L%02d  %s"), Lives, bShield ? TEXT("SHIELD") : TEXT("ARMOR")),
+                    bPortrait ? 7 : 8, FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
+            }
+            else if (Bay == 1)
+            {
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("TACTICAL"), bPortrait ? 7 : 8, Titanium, true);
+                const float RadarRadius = FMath::Min((BayW - 42.0f) * 0.5f, (ContentBottom - ContentTop - 5.0f) * 0.5f);
+                const float RadarX = X + BayW * 0.5f;
+                const float RadarY = (ContentTop + ContentBottom) * 0.5f;
+                C.QuadGradient(
+                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY - RadarRadius - 7.0f),
+                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY - RadarRadius - 7.0f),
+                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY + RadarRadius + 7.0f),
+                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY + RadarRadius + 7.0f),
+                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
+                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
+                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f),
+                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f));
+                C.Circle(RadarX, RadarY, RadarRadius, 28, Edge, 1.1f);
+                C.Circle(RadarX, RadarY, RadarRadius * 0.52f, 24, EdgeSoft, 0.8f);
+                C.Line({
+                    FVector2D(RadarX, RadarY - RadarRadius + 4.0f),
+                    FVector2D(RadarX, RadarY + RadarRadius - 4.0f)},
+                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
+                C.Line({
+                    FVector2D(RadarX - RadarRadius + 4.0f, RadarY),
+                    FVector2D(RadarX + RadarRadius - 4.0f, RadarY)},
+                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
+                const float SweepAngle = StageTime * 0.85f;
+                C.Line({
+                    FVector2D(RadarX, RadarY),
+                    FVector2D(
+                        RadarX + FMath::Cos(SweepAngle) * RadarRadius * 0.92f,
+                        RadarY + FMath::Sin(SweepAngle) * RadarRadius * 0.92f)},
+                    FLinearColor(0.18f, 0.96f, 0.74f, 0.72f), 1.1f);
+                C.Box(RadarX + RadarRadius * 0.43f, RadarY - RadarRadius * 0.36f, 4.0f, 4.0f, Amber);
+                C.Box(RadarX - RadarRadius * 0.38f, RadarY + RadarRadius * 0.48f, 3.0f, 3.0f, Edge);
+                C.Box(RadarX - 1.5f, RadarY - 1.5f, 3.0f, 3.0f, Green);
+            }
+            else
+            {
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("PROPULSION"), bPortrait ? 7 : 8, Titanium, true);
+                C.Centered(X, ContentTop - 3.0f, BayW, 18.0f,
+                    FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)),
+                    bPortrait ? 12 : 13, Speed01 > 0.68f ? Amber : Ink, true);
+                constexpr int32 Segments = 7;
+                const int32 ActiveSegments = FMath::CeilToInt(Speed01 * Segments);
+                const float MeterTop = ContentTop + (bPortrait ? 24.0f : 20.0f);
+                const float SegGap = bPortrait ? 5.0f : 3.0f;
+                const float SegH = (ContentBottom - MeterTop - (Segments - 1) * SegGap) / Segments;
+                for (int32 Segment = 0; Segment < Segments; ++Segment)
+                {
+                    const int32 FromBottom = Segments - Segment;
+                    const bool bActive = FromBottom <= ActiveSegments;
+                    const float SegmentY = MeterTop + Segment * (SegH + SegGap);
+                    const FLinearColor SegmentColor = Segment < 2 ? Hot : Segment < 4 ? Amber : Edge;
+                    const float SegmentInset = static_cast<float>(Segment) * (bPortrait ? 1.8f : 2.6f);
+                    C.Box(X + 22.0f + SegmentInset, SegmentY, BayW - 44.0f - SegmentInset * 2.0f, SegH,
+                        bActive
+                            ? FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.88f)
+                            : FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.08f));
+                }
+                C.Centered(X, ContentBottom - 11.0f, BayW, 10.0f,
+                    Speed01 > 0.68f ? TEXT("BOOST ENVELOPE") : TEXT("THRUST NOMINAL"),
+                    bPortrait ? 6 : 7, Speed01 > 0.68f ? Hot : EdgeSoft, true);
+            }
+        }
+        C.Box(X + 5.0f, BayY + 13.0f, 3.0f, 3.0f, Steel);
+        C.Box(X + BayW - 8.0f, BayY + 13.0f, 3.0f, 3.0f, Steel);
+        C.Box(X + 5.0f, BayY + BayH - 8.0f, 3.0f, 3.0f, Steel);
+        C.Box(X + BayW - 8.0f, BayY + BayH - 8.0f, 3.0f, 3.0f, Steel);
+    }
+
+    // Ligne d'état du vaisseau, avec un voyant bouclier réellement relié à
+    // la simulation et un témoin orange au centre.
+    const float LampY = bPortrait ? 944.0f : 430.0f;
+    for (int32 Lamp = 0; Lamp < 7; ++Lamp)
+    {
+        C.Box(
+            W * 0.5f - 42.0f + Lamp * 14.0f,
+            LampY,
+            7.0f,
+            3.0f,
+            Lamp == 0 && bShield
+                ? Green
+                : Lamp == 3 ? Amber : FLinearColor(0.00f, 0.72f, 0.90f, 0.64f));
+    }
+}
+
+void DrawCockpitSwitch(
+    FDrawCanvas& C,
+    const float X,
+    const float Y,
+    const float W,
+    const float H,
+    const FString& Label,
+    const FLinearColor& Accent,
+    const int32 FontSize,
+    const bool bEngaged = false)
+{
+    const FLinearColor Socket(0.002f, 0.007f, 0.012f, 0.99f);
+    const FLinearColor Face = bEngaged
+        ? FLinearColor(Accent.R * 0.13f, Accent.G * 0.13f, Accent.B * 0.13f, 0.99f)
+        : FLinearColor(0.020f, 0.040f, 0.057f, 0.99f);
+    C.Box(X - 3.0f, Y - 3.0f, W + 6.0f, H + 6.0f, Socket);
+    C.Quad(
+        FVector2D(X, Y + 4.0f),
+        FVector2D(X + 6.0f, Y),
+        FVector2D(X + W - 6.0f, Y),
+        FVector2D(X + W, Y + 4.0f),
+        FLinearColor(0.18f, 0.21f, 0.22f, 0.98f));
+    C.Box(X, Y + 4.0f, W, H - 8.0f, Face);
+    C.Quad(
+        FVector2D(X, Y + H - 4.0f),
+        FVector2D(X + W, Y + H - 4.0f),
+        FVector2D(X + W - 6.0f, Y + H),
+        FVector2D(X + 6.0f, Y + H),
+        FLinearColor(0.006f, 0.014f, 0.022f, 1.0f));
+    C.Border(X + 2.0f, Y + 5.0f, W - 4.0f, H - 10.0f,
+        FLinearColor(Accent.R, Accent.G, Accent.B, bEngaged ? 0.95f : 0.54f), 1.0f);
+    C.Box(X + 7.0f, Y + 8.0f, 5.0f, 3.0f,
+        bEngaged ? Accent : FLinearColor(Accent.R, Accent.G, Accent.B, 0.42f));
+    C.Box(X + W - 12.0f, Y + 8.0f, 5.0f, 3.0f,
+        bEngaged ? Accent : FLinearColor(0.24f, 0.31f, 0.37f, 0.80f));
+    C.Centered(X, Y + 2.0f, W, H - 4.0f, Label, FontSize, Ink, true);
 }
 
 void DrawRicocheyLogo(
@@ -449,11 +1331,23 @@ void DrawSynthwaveBackdrop(
 }
 }
 
+SRicocheyMenuWidget::~SRicocheyMenuWidget()
+{
+    if (TouchInputPreProcessor.IsValid()
+        && FSlateApplication::IsInitialized())
+    {
+        FSlateApplication::Get().UnregisterInputPreProcessor(
+            TouchInputPreProcessor);
+    }
+    TouchInputPreProcessor.Reset();
+}
+
 void SRicocheyMenuWidget::Construct(const FArguments& InArgs)
 {
     PlayerController = InArgs._PlayerController;
 #if !UE_BUILD_SHIPPING
     bEditorInspectorOpen = FParse::Param(FCommandLine::Get(), TEXT("RicocheyCaptureInspectorOpen"));
+    bOptionsControlsOpen = FParse::Param(FCommandLine::Get(), TEXT("RicocheyCaptureControls"));
 #endif
     const FString ArtRoot = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Ricochey/Art"));
     WideTitleBrush = MakeShared<FSlateDynamicImageBrush>(
@@ -480,6 +1374,34 @@ void SRicocheyMenuWidget::Tick(
     const float InDeltaTime)
 {
     SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+    if (!TouchInputPreProcessor.IsValid()
+        && FSlateApplication::IsInitialized())
+    {
+        const TSharedRef<FRicocheyTouchInputPreProcessor> Processor =
+            MakeShared<FRicocheyTouchInputPreProcessor>(SharedThis(this));
+        FInputPreprocessorRegistrationKey Registration;
+        Registration.Type = EInputPreProcessorType::PreGame;
+        Registration.Priority = 0;
+        if (FSlateApplication::Get().RegisterInputPreProcessor(
+            Processor,
+            Registration))
+        {
+            TouchInputPreProcessor = Processor;
+        }
+    }
+#if !UE_BUILD_SHIPPING
+    for (const TPair<int32, int32>& Check : PendingTouchCaptureChecks())
+    {
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[TouchCapture] idx=%d user=%d captured=%d"),
+            Check.Key,
+            Check.Value,
+            HasMouseCaptureByUser(Check.Value, Check.Key) ? 1 : 0);
+    }
+    PendingTouchCaptureChecks().Reset();
+#endif
     DemoPulseTime = FMath::Fmod(DemoPulseTime + InDeltaTime, 1000.0f);
     const FVector2D Size = AllottedGeometry.GetLocalSize();
     const bool bNowPortrait = Size.Y > Size.X;
@@ -920,6 +1842,14 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     FDrawCanvas C(Geometry, Elements, Layer, Virtual);
     const float W = Virtual.X;
     const float H = Virtual.Y;
+    const bool bNativeTouchUi = UseMobileTouchUi();
+    const bool bAdvanceLeftActive = bMouseAdvanceHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft);
+    const bool bAdvanceRightActive = bMouseAdvanceHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight);
+    const bool bBoostActive = bMouseBoostHeld
+        || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost);
+    const FCockpitLayout Cockpit = MakeCockpitLayout(bPortrait, W, H);
 
     // Flashs plein ecran pilotes par le pawn : impact positif (bleu),
     // danger (rouge, orange en mode daltonien), white-out de stage.
@@ -941,13 +1871,30 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     {
         C.Box(0.0f, 0.0f, W, H, FLinearColor(0.92f, 0.97f, 1.0f, ClearFlash));
     }
-    const float TopY = bPortrait ? 70.0f : 72.0f;
-    const float LeftMargin = bPortrait ? 22.0f : 48.0f;
-    const int32 StageFont = FMath::RoundToInt((bPortrait ? 30.0f : 14.0f) * HudScale);
+    DrawCockpitFrame(
+        C,
+        W,
+        H,
+        bPortrait,
+        bNativeTouchUi,
+        bAdvanceLeftActive,
+        bBoostActive,
+        bAdvanceRightActive,
+        State.Speed,
+        State.bShield,
+        State.Lives,
+        State.StageTime,
+        Cockpit);
+
+    const float TopY = bPortrait ? 72.0f : 20.0f;
+    const float LeftMargin = bPortrait
+        ? 22.0f
+        : Owner->IsAdminActive() ? 104.0f : 34.0f;
+    const int32 StageFont = FMath::RoundToInt((bPortrait ? 20.0f : 14.0f) * HudScale);
     C.Text(LeftMargin, TopY, FString::Format(Str(ERicocheyText::StageFormat), {State.Stage + 1}), StageFont,
         bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
     const float LifeRadius = (bPortrait ? 10.0f : 5.5f) * HudScale;
-    const float LifeY = TopY + StageFont + (bPortrait ? 34.0f : 16.0f);
+    const float LifeY = TopY + StageFont + (bPortrait ? 25.0f : 15.0f);
     const int32 ShownLives = FMath::Min(State.Lives, 9);
     for (int32 Life = 0; Life < FMath::Max(5, ShownLives); ++Life)
     {
@@ -994,7 +1941,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const FLinearColor TimerColor = bTimerUrgent
         ? FMath::Lerp(FLinearColor(1.0f, 0.28f, 0.02f), FLinearColor(1.0f, 0.02f, 0.02f), UrgentPulse)
         : FLinearColor(1.0f, 0.28f, 0.02f);
-    DrawLedDigits(C, W - (bPortrait ? 22.0f : 48.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
+    DrawLedDigits(C, W - (bPortrait ? 22.0f : 92.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
     if (State.Combo > 1)
     {
         // Le multiplicateur gonfle a chaque prise et retombe doucement.
@@ -1006,11 +1953,14 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     // Odometre : le score affiche court apres le score reel sans le depasser.
     const int32 ShownScore = FMath::Min(State.Score, FMath::RoundToInt(SmoothedScore));
     const FString Score = FString::Printf(TEXT("%03d"), FMath::Clamp(ShownScore, 0, 9999999));
-    const float ScoreHeight = (bPortrait ? 48.0f : 22.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
+    const float ScoreHeight = (bPortrait ? 26.0f : 18.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
     const float ScoreWidth = LedWidth(Score.Len(), ScoreHeight);
-    const float ScoreY = bPortrait ? H - 170.0f : 334.0f;
+    const float ScoreY = bPortrait ? 78.0f : 23.0f;
+    const float ScoreX = bPortrait
+        ? (W - ScoreWidth) * 0.5f
+        : W * 0.68f - ScoreWidth * 0.5f;
     const FLinearColor ScoreColor = State.Speed > 900.0f ? FLinearColor(1.0f, 0.42f, 0.0f) : FLinearColor(1.0f, 0.10f, 0.06f);
-    DrawLedDigits(C, (W - ScoreWidth) * 0.5f, ScoreY, Score, ScoreHeight, ScoreColor);
+    DrawLedDigits(C, ScoreX, ScoreY, Score, ScoreHeight, ScoreColor);
     if (PerfectT > 0.01f)
     {
         // Attrape PERFECT au bord du cadre : celebre sans bonus de score.
@@ -1037,7 +1987,7 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     // capture est armee ou la balle collee, PERCE et RAPIDE sur leur timer.
     {
         float ChipX = 16.0f;
-        const float ChipY = bPortrait ? 88.0f : 64.0f;
+        const float ChipY = bPortrait ? 150.0f : 78.0f;
         auto DrawChip = [&](const TCHAR* Label, const FLinearColor& ChipColor)
         {
             const float ChipWidth = 14.0f + 8.2f * FCString::Strlen(Label);
@@ -1065,8 +2015,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     }
     if (Owner->IsDemoActive())
     {
-        // Attract : bandeau DEMO clignotant, aucun bouton interactif — la
-        // moindre entree rend de toute facon la main au titre.
+        // Attract : le bandeau DEMO se superpose au cockpit complet. Les
+        // commandes restent visibles comme pendant une vraie partie ; la
+        // moindre entrée rend néanmoins la main au titre avant toute action.
         const float Blink = 0.55f + 0.45f * FMath::Sin(DemoPulseTime * 4.0f);
         const float DemoW = 320.0f;
         const float DemoX = (W - DemoW) * 0.5f;
@@ -1077,49 +2028,133 @@ int32 SRicocheyMenuWidget::DrawGameplay(
             FLinearColor(1.0f, 0.84f, 0.20f, 0.35f + 0.65f * Blink), true);
         C.Centered(DemoX, DemoY + 40.0f, DemoW, 18.0f, Str(ERicocheyText::DemoPressKey), 11,
             FLinearColor(0.92f, 0.96f, 1.0f, 0.9f), true);
-        return C.Layer;
     }
 #if !UE_BUILD_SHIPPING
-    C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
-        FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
-        SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
-#endif
-#if !UE_BUILD_SHIPPING
-    const FVector4 EditorButton = bPortrait ? FVector4(8.0f, H - 45.0f, 98.0f, 42.0f) : FVector4(15.0f, 372.0f, 140.0f, 53.0f);
-#endif
-    const FVector4 QuitButton = bPortrait ? FVector4(W - 78.0f, H - 45.0f, 70.0f, 42.0f) : FVector4(W - 133.0f, 372.0f, 118.0f, 53.0f);
-#if !UE_BUILD_SHIPPING
-    // Le build de travail Godot affichait toujours le raccourci Atelier. Le
-    // contrôleur garde la vraie barrière admin : sans code, le clic ne peut
-    // pas ouvrir l'éditeur; le Shipping retire entièrement ce bouton.
-    DrawFramedButton(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W, TEXT("ATELIER +"), Cyan, bPortrait ? 11 : 17);
-    AddHit(C.Rect(EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W), ERicocheyUiAction::GameplayEditor);
-#endif
-    DrawFramedButton(C, QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W, Str(ERicocheyText::Quit), FLinearColor(1.0f, 0.05f, 0.25f), bPortrait ? 16 : 17);
-    AddHit(C.Rect(QuitButton.X, QuitButton.Y, QuitButton.Z, QuitButton.W), ERicocheyUiAction::GameplayQuit);
-    if (bPortrait)
+    // Sur l'iPhone de test, PAUSE occupe volontairement le centre de la
+    // traverse superieure. Le compteur de diagnostic n'apparait donc que
+    // lorsque l'admin est actif, afin de garder le cockpit normal propre.
+    if (!bNativeTouchUi || Owner->IsAdminActive())
     {
-#if UE_BUILD_SHIPPING
-        constexpr float PauseX = 8.0f;
-        constexpr float PauseWidth = 100.0f;
-#else
-        const float PauseX = Owner->IsAdminActive() ? 137.0f : 8.0f;
-        const float PauseWidth = Owner->IsAdminActive() ? 82.0f : 100.0f;
+        C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
+            FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
+            SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
+    }
 #endif
-        DrawFramedButton(C, PauseX, H - 45.0f, PauseWidth, 42.0f,
-            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-            FLinearColor(0.35f, 0.62f, 1.0f), Owner->IsGameplayPaused() ? 10 : 16);
-        AddHit(C.Rect(PauseX, H - 45.0f, PauseWidth, 42.0f), ERicocheyUiAction::GameplayPause);
-    }
-    else
+#if !UE_BUILD_SHIPPING
+    const FVector4 EditorButton = Cockpit.Editor;
+#endif
+    const FVector4 QuitButton = Cockpit.Quit;
+#if !UE_BUILD_SHIPPING
+    // L'atelier est une fonction admin, pas une commande de vol. Il ne
+    // pollue plus le cockpit normal et réapparaît sous forme de switch DEV
+    // après activation explicite du mode admin.
+    if (Owner->IsAdminActive())
     {
-        const float PauseX = (W - 122.0f) * 0.5f;
-        DrawFramedButton(C, PauseX, 378.0f, 122.0f, 47.0f,
-            Str(Owner->IsGameplayPaused() ? ERicocheyText::Resume : ERicocheyText::Pause),
-            FLinearColor(0.35f, 0.62f, 1.0f),
-            Owner->IsGameplayPaused() ? 12 : 17);
-        AddHit(C.Rect(PauseX, 378.0f, 122.0f, 47.0f), ERicocheyUiAction::GameplayPause);
+        DrawCockpitSwitch(C, EditorButton.X, EditorButton.Y, EditorButton.Z, EditorButton.W,
+            TEXT("DEV"), Cyan, bPortrait ? 8 : 9, true);
+        AddHit(C.Rect(EditorButton.X - 6.0f, EditorButton.Y - 6.0f,
+            EditorButton.Z + 12.0f, EditorButton.W + 12.0f), ERicocheyUiAction::GameplayEditor);
     }
+#endif
+    // Sortie discrète façon macOS, éloignée des commandes de vol. La pastille
+    // reste minuscule mais sa zone tactile invisible est assez confortable.
+    const float QuitCenterX = QuitButton.X + QuitButton.Z * 0.5f;
+    const float QuitCenterY = QuitButton.Y + QuitButton.W * 0.5f;
+    C.Circle(QuitCenterX, QuitCenterY, QuitButton.Z * 0.5f - 1.0f, 28,
+        FLinearColor(0.36f, 0.004f, 0.008f, 0.98f), 4.0f);
+    C.Circle(QuitCenterX, QuitCenterY, QuitButton.Z * 0.25f, 28,
+        FLinearColor(1.0f, 0.18f, 0.16f, 1.0f), QuitButton.Z * 0.52f);
+    const float CrossRadius = QuitButton.Z * 0.22f;
+    C.Line({
+        FVector2D(QuitCenterX - CrossRadius, QuitCenterY - CrossRadius),
+        FVector2D(QuitCenterX + CrossRadius, QuitCenterY + CrossRadius)},
+        FLinearColor(0.035f, 0.010f, 0.012f, 0.96f), 2.0f);
+    C.Line({
+        FVector2D(QuitCenterX + CrossRadius, QuitCenterY - CrossRadius),
+        FVector2D(QuitCenterX - CrossRadius, QuitCenterY + CrossRadius)},
+        FLinearColor(0.035f, 0.010f, 0.012f, 0.96f), 2.0f);
+    AddHit(C.Rect(QuitButton.X - 6.0f, QuitButton.Y - 6.0f,
+        QuitButton.Z + 12.0f, QuitButton.W + 12.0f), ERicocheyUiAction::GameplayQuit);
+    const bool bShowDriveButtons = bNativeTouchUi
+        && !Owner->IsGameplayPaused()
+        && !Owner->IsGameOverActive()
+        && !Owner->IsVictoryActive();
+    const FVector4 PauseButton = Cockpit.Pause;
+    DrawCockpitSwitch(
+        C,
+        PauseButton.X,
+        PauseButton.Y,
+        PauseButton.Z,
+        PauseButton.W,
+        Owner->IsGameplayPaused() ? TEXT("RUN") : TEXT("II"),
+        FLinearColor(0.35f, 0.62f, 1.0f),
+        bPortrait ? 9 : 10,
+        Owner->IsGameplayPaused());
+
+    if (bShowDriveButtons)
+    {
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.AdvanceLeft,
+            Str(ERicocheyText::Advance),
+            FLinearColor(0.00f, 0.86f, 1.00f),
+            bAdvanceLeftActive,
+            false);
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.Boost,
+            Str(ERicocheyText::Boost),
+            FLinearColor(1.00f, 0.24f, 0.62f),
+            bBoostActive,
+            true);
+        DrawCockpitDriveButton(
+            C,
+            Cockpit.AdvanceRight,
+            Str(ERicocheyText::Advance),
+            FLinearColor(0.00f, 0.86f, 1.00f),
+            bAdvanceRightActive,
+            false);
+
+        // Les façades restent discrètes, mais les zones tactiles occupent la
+        // totalité de la console basse. Les trois bandes sont continues : on
+        // peut maintenir le pouce sans viser le dessin exact du bouton.
+        //
+        // CORRECTIF 18/07 : en paysage les bandes débordaient de 28 px VERS LE
+        // HAUT, donc dans le terrain de jeu VISIBLE. Une raquette descendue
+        // dans cette frange était inattrapable : le doigt posé DESSUS était
+        // classé « UI », déclenchait AVANCE/BOOST et ne dirigeait pas — alors
+        // que la règle est « un doigt posé sur la raquette la déplace ».
+        // Les zones s'arrêtent maintenant au cowl dans les DEUX orientations.
+        const float DriveHitTop = Cockpit.ConsoleTop;
+        const float LeftRightBoundary = W / 3.0f;
+        const float RightBoostBoundary = W * 2.0f / 3.0f;
+        AddHit(
+            C.Rect(0.0f, DriveHitTop, LeftRightBoundary, H - DriveHitTop),
+            ERicocheyUiAction::GameplayAdvance,
+            0);
+        AddHit(
+            C.Rect(
+                LeftRightBoundary,
+                DriveHitTop,
+                RightBoostBoundary - LeftRightBoundary,
+                H - DriveHitTop),
+            ERicocheyUiAction::GameplayBoost);
+        AddHit(
+            C.Rect(
+                RightBoostBoundary,
+                DriveHitTop,
+                W - RightBoostBoundary,
+                H - DriveHitTop),
+            ERicocheyUiAction::GameplayAdvance,
+            1);
+    }
+
+    // PAUSE est enregistré après les grandes bandes de pilotage : dans leur
+    // éventuel recouvrement (portrait), son petit switch garde la priorité.
+    AddHit(
+        C.Rect(PauseButton.X - 6.0f, PauseButton.Y - 6.0f,
+            PauseButton.Z + 12.0f, PauseButton.W + 12.0f),
+        ERicocheyUiAction::GameplayPause);
 #if !UE_BUILD_SHIPPING
     if (Owner->IsAdminActive())
     {
@@ -1128,17 +2163,28 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         C.Centered(W - 122.0f, 16.0f, 105.0f, 24.0f, Owner->IsGodMode() ? TEXT("ADMIN · GOD") : TEXT("ADMIN LOCAL"), 9, Ink, true);
     }
 #endif
-    if (Owner->IsOneFingerControlsEnabled())
+    if ((bNativeTouchUi || Owner->IsGamepadInputActive())
+        && State.Stage == 0
+        && State.StageTime > 134.0f)
     {
-        const float ActionWidth = bPortrait ? 94.0f : 108.0f;
-        const float ActionHeight = bPortrait ? 46.0f : 42.0f;
-        const float ActionX = W - ActionWidth - (bPortrait ? 10.0f : 18.0f);
-        const float AdvanceY = bPortrait ? H - 158.0f : 272.0f;
-        const float BoostY = AdvanceY - ActionHeight - 8.0f;
-        DrawFramedButton(C, ActionX, BoostY, ActionWidth, ActionHeight, Str(ERicocheyText::Boost), Magenta, bPortrait ? 13 : 12);
-        DrawFramedButton(C, ActionX, AdvanceY, ActionWidth, ActionHeight, Str(ERicocheyText::Advance), Cyan, bPortrait ? 12 : 11);
-        AddHit(C.Rect(ActionX, BoostY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayBoost);
-        AddHit(C.Rect(ActionX, AdvanceY, ActionWidth, ActionHeight), ERicocheyUiAction::GameplayAdvance);
+        const bool bGamepadHint = Owner->IsGamepadInputActive();
+        const float HintY = Cockpit.ConsoleTop - 27.0f;
+        const float HintW = bPortrait ? W - 32.0f : 520.0f;
+        const float HintX = (W - HintW) * 0.5f;
+        C.Box(HintX, HintY - 2.0f, HintW, 24.0f, FLinearColor(0.002f, 0.012f, 0.020f, 0.84f));
+        C.Border(HintX, HintY - 2.0f, HintW, 24.0f, FLinearColor(0.00f, 0.56f, 0.72f, 0.38f), 1.0f);
+        C.Centered(HintX, HintY, HintW, 20.0f,
+            bGamepadHint
+                ? Localized(
+                    TEXT("STICK PILOTE  ·  A / RT AVANCE  ·  B / LT BOOST"),
+                    TEXT("STICK STEERS  ·  A / RT DRIVE  ·  B / LT BOOST"),
+                    TEXT("STICK PILOTA  ·  A / RT AVANZA  ·  B / LT TURBO"))
+                : Localized(
+                    TEXT("GLISSER POUR PILOTER  ·  AVANCE SUR LES COTES  ·  BOOST AU CENTRE"),
+                    TEXT("DRAG TO STEER  ·  DRIVE ON EITHER SIDE  ·  BOOST IN THE CENTER"),
+                    TEXT("DESLIZA PARA PILOTAR  ·  AVANZA A LOS LADOS  ·  TURBO AL CENTRO")),
+            bPortrait ? 10 : 9,
+            FLinearColor(0.62f, 0.84f, 0.94f, 0.66f), true);
     }
 
     // Ecran de victoire ULTIMATE LIGHT : l'episode entier est termine.
@@ -1335,6 +2381,495 @@ int32 SRicocheyMenuWidget::DrawMap(
     return C.Layer;
 }
 
+int32 SRicocheyMenuWidget::DrawMobileOptions(
+    const FGeometry& Geometry,
+    FSlateWindowElementList& Elements,
+    const int32 Layer) const
+{
+    const ARicocheyPlayerController* Owner = PlayerController.Get();
+    if (Owner == nullptr)
+    {
+        return Layer;
+    }
+    const bool bTall = Geometry.GetLocalSize().Y > Geometry.GetLocalSize().X;
+    const FVector2D Virtual = bTall ? FVector2D(440.0f, 956.0f) : FVector2D(956.0f, 440.0f);
+    FDrawCanvas C(Geometry, Elements, Layer, Virtual);
+    const float W = Virtual.X;
+    const float H = Virtual.Y;
+
+    // Sur iPhone, Options est un vrai ecran : aucun petit panneau flottant,
+    // aucune zone du menu titre ne reste interactive derriere.
+    C.Box(0.0f, 0.0f, W, H, FLinearColor(0.001f, 0.004f, 0.013f, 0.995f));
+    C.Box(0.0f, 0.0f, W, bTall ? 64.0f : 54.0f, FLinearColor(0.015f, 0.025f, 0.075f, 0.98f));
+    C.Box(0.0f, bTall ? 62.0f : 52.0f, W, 2.0f, FLinearColor(0.0f, 0.82f, 1.0f, 0.74f));
+
+    auto DrawAction = [this, &C](
+        const float X,
+        const float Y,
+        const float ButtonW,
+        const float ButtonH,
+        const FString& Label,
+        const FLinearColor& Color,
+        const int32 FontSize,
+        const ERicocheyUiAction Action,
+        const int32 Parameter = 0,
+        const bool bSelected = false)
+    {
+        DrawFramedButton(C, X, Y, ButtonW, ButtonH, Label, Color, FontSize, bSelected);
+        AddHit(C.Rect(X, Y, ButtonW, ButtonH), Action, Parameter);
+    };
+    auto DrawOption = [&DrawAction](
+        const float X,
+        const float Y,
+        const float ButtonW,
+        const float ButtonH,
+        const FString& Label,
+        const FLinearColor& Color,
+        const int32 FontSize,
+        const ERicocheyOptionSetting Setting,
+        const bool bSelected = false)
+    {
+        DrawAction(
+            X,
+            Y,
+            ButtonW,
+            ButtonH,
+            Label,
+            Color,
+            FontSize,
+            ERicocheyUiAction::Option,
+            static_cast<int32>(Setting),
+            bSelected);
+    };
+    auto DrawHeader = [this, &C, &DrawAction, W, bTall](
+        const FString& Title,
+        const bool bSubPage)
+    {
+        const float HeaderH = bTall ? 64.0f : 54.0f;
+        C.Centered(62.0f, 7.0f, W - 124.0f, HeaderH - 14.0f, Title, bTall ? 25 : 23, Ink, true);
+        if (bSubPage)
+        {
+            DrawAction(
+                8.0f,
+                8.0f,
+                bTall ? 48.0f : 84.0f,
+                HeaderH - 16.0f,
+                TEXT("‹"),
+                Cyan,
+                26,
+                ERicocheyUiAction::OptionsBack);
+        }
+        DrawAction(
+            W - (bTall ? 56.0f : 92.0f),
+            8.0f,
+            bTall ? 48.0f : 84.0f,
+            HeaderH - 16.0f,
+            TEXT("×"),
+            Magenta,
+            24,
+            ERicocheyUiAction::Close);
+    };
+    auto DrawSlider = [this, &C](
+        const float X,
+        const float Y,
+        const float SliderW,
+        const float SliderH,
+        const FString& Label,
+        const ERicocheyOptionSlider Slider,
+        const float Fill,
+        const int32 Percent,
+        const float LabelW)
+    {
+        const int32 SliderIndex = static_cast<int32>(Slider);
+        C.Text(X, Y + SliderH * 0.32f, Label, SliderH >= 48.0f ? 13 : 11,
+            FLinearColor(0.72f, 0.90f, 1.0f), true);
+        const float ButtonW = SliderH;
+        const float MinusX = X + LabelW;
+        const float BarX = MinusX + ButtonW + 4.0f;
+        const float PlusX = X + SliderW - ButtonW;
+        const float BarW = FMath::Max(30.0f, PlusX - BarX - 4.0f);
+        DrawFramedButton(C, MinusX, Y, ButtonW, SliderH, TEXT("-"), Cyan, 17);
+        AddHit(C.Rect(MinusX, Y, ButtonW, SliderH),
+            ERicocheyUiAction::OptionSliderStep, SliderIndex * 2);
+        C.Box(BarX, Y, BarW, SliderH, BlackPanel);
+        C.Border(BarX, Y, BarW, SliderH, Cyan, 1.5f);
+        const float SafeFill = FMath::Clamp(Fill, 0.0f, 1.0f);
+        C.Box(BarX + 3.0f, Y + 3.0f, (BarW - 6.0f) * SafeFill, SliderH - 6.0f,
+            FLinearColor(0.0f, 0.58f, 0.78f, 0.86f));
+        C.Centered(BarX, Y, BarW, SliderH, FString::Printf(TEXT("%d%%"), Percent),
+            SliderH >= 48.0f ? 13 : 11, Ink, true);
+        AddHit(C.Rect(BarX, Y, BarW, SliderH),
+            ERicocheyUiAction::OptionSliderSet, SliderIndex);
+        DrawFramedButton(C, PlusX, Y, ButtonW, SliderH, TEXT("+"), Cyan, 17);
+        AddHit(C.Rect(PlusX, Y, ButtonW, SliderH),
+            ERicocheyUiAction::OptionSliderStep, SliderIndex * 2 + 1);
+    };
+
+    if (bOptionsControlsOpen)
+    {
+        DrawHeader(Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")), true);
+        const FString GestureHint = Localized(
+            TEXT("Glissez la raquette d'un doigt. Maintenez un autre doigt sur une commande."),
+            TEXT("Drag the paddle with one finger. Hold another finger on a command."),
+            TEXT("Desliza la raqueta con un dedo. Manten otro dedo sobre un mando."));
+        if (bTall)
+        {
+            C.Centered(12.0f, 76.0f, W - 24.0f, 34.0f, GestureHint, 11, Muted);
+            C.Box(12.0f, 124.0f, W - 24.0f, 384.0f, BlackPanel);
+            C.Border(12.0f, 124.0f, W - 24.0f, 384.0f, Cyan, 1.5f);
+            C.Centered(18.0f, 142.0f, W - 36.0f, 24.0f,
+                Localized(TEXT("PROPULSION DU COCKPIT"), TEXT("COCKPIT PROPULSION"),
+                    TEXT("PROPULSION DE CABINA")),
+                13, Ink, true);
+            DrawCockpitDriveButton(C, FVector4(24.0f, 206.0f, 106.0f, 132.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            DrawCockpitDriveButton(C, FVector4(151.0f, 184.0f, 138.0f, 176.0f),
+                Str(ERicocheyText::Boost), Magenta, false, true);
+            DrawCockpitDriveButton(C, FVector4(310.0f, 206.0f, 106.0f, 132.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            C.Centered(22.0f, 382.0f, W - 44.0f, 24.0f,
+                Localized(TEXT("AVANCER : bouton gauche OU bouton droit"),
+                    TEXT("DRIVE: left OR right button"),
+                    TEXT("AVANZAR: boton izquierdo O derecho")),
+                11, Cyan, true);
+            C.Centered(22.0f, 414.0f, W - 44.0f, 24.0f,
+                Localized(TEXT("BOOST central : acceleration maximale"),
+                    TEXT("Center BOOST: maximum acceleration"),
+                    TEXT("TURBO central: aceleracion maxima")),
+                11, Magenta, true);
+            C.Centered(22.0f, 462.0f, W - 44.0f, 22.0f,
+                Localized(TEXT("Les boutons restent actifs meme si le pouce derive."),
+                    TEXT("Buttons remain active if your thumb drifts."),
+                    TEXT("Los botones siguen activos si el pulgar se mueve.")),
+                10, Green);
+        }
+        else
+        {
+            C.Centered(118.0f, 58.0f, W - 236.0f, 20.0f, GestureHint, 10, Muted);
+            C.Box(18.0f, 88.0f, W - 36.0f, 298.0f, BlackPanel);
+            C.Border(18.0f, 88.0f, W - 36.0f, 298.0f, Cyan, 1.5f);
+            DrawCockpitDriveButton(C, FVector4(68.0f, 176.0f, 210.0f, 116.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            DrawCockpitDriveButton(C, FVector4((W - 210.0f) * 0.5f, 150.0f, 210.0f, 158.0f),
+                Str(ERicocheyText::Boost), Magenta, false, true);
+            DrawCockpitDriveButton(C, FVector4(W - 278.0f, 176.0f, 210.0f, 116.0f),
+                Str(ERicocheyText::Advance), Cyan, false, false);
+            C.Centered(30.0f, 320.0f, W - 60.0f, 22.0f,
+                Localized(TEXT("AVANCER DES DEUX COTES  ·  BOOST AU CENTRE"),
+                    TEXT("DRIVE ON BOTH SIDES  ·  BOOST IN THE CENTER"),
+                    TEXT("AVANZA A AMBOS LADOS  ·  TURBO AL CENTRO")),
+                12, Ink, true);
+            C.Centered(30.0f, 350.0f, W - 60.0f, 20.0f,
+                Localized(TEXT("Maintenir = action continue · relacher = arret immediat"),
+                    TEXT("Hold = continuous action · release = immediate stop"),
+                    TEXT("Mantener = accion continua · soltar = parada inmediata")),
+                10, Green);
+        }
+        return C.Layer;
+    }
+
+    if (bOptionsStyleOpen)
+    {
+        DrawHeader(Str(ERicocheyText::StyleTitle), true);
+        const TCHAR* BallNames[] = {Str(ERicocheyText::BallSteel), Str(ERicocheyText::BallGold),
+            Str(ERicocheyText::BallWood), Str(ERicocheyText::BallGlass), Str(ERicocheyText::BallPlasma)};
+        const TCHAR* PaddleNames[] = {Str(ERicocheyText::PaddleWhite), Str(ERicocheyText::PaddleCyan),
+            Str(ERicocheyText::PaddleAmber), Str(ERicocheyText::PaddleWood), Str(ERicocheyText::PaddleGreen)};
+        const FLinearColor BallColors[] = {
+            FLinearColor(0.47f, 0.59f, 0.86f), FLinearColor(0.90f, 0.74f, 0.35f),
+            FLinearColor(0.67f, 0.47f, 0.27f), FLinearColor(0.59f, 0.86f, 0.92f),
+            FLinearColor(0.75f, 0.43f, 0.94f)};
+        const FLinearColor PaddleColors[] = {
+            FLinearColor(0.89f, 0.89f, 0.91f), FLinearColor(0.47f, 0.86f, 1.0f),
+            FLinearColor(0.94f, 0.71f, 0.31f), FLinearColor(0.67f, 0.47f, 0.27f),
+            FLinearColor(0.47f, 0.94f, 0.55f)};
+        auto DrawCosmeticRow = [this, Owner, &C, bTall](
+            const bool bBall,
+            const float RowY,
+            const TCHAR* const* Names,
+            const FLinearColor* Colors,
+            const int32 Selected)
+        {
+            const float Margin = bTall ? 12.0f : 40.0f;
+            const float Gap = bTall ? 5.0f : 9.0f;
+            const float CardW = bTall ? 79.0f : 168.0f;
+            const float CardH = bTall ? 178.0f : 132.0f;
+            C.Text(Margin, RowY - 30.0f,
+                Str(bBall ? ERicocheyText::StyleBall : ERicocheyText::StylePaddle),
+                bTall ? 16 : 13, Cyan, true);
+            for (int32 Index = 0; Index < 5; ++Index)
+            {
+                const float CardX = Margin + Index * (CardW + Gap);
+                const bool bOwned = Index == 0 || Owner->IsAdminActive();
+                const bool bSelected = Index == Selected;
+                C.Box(CardX, RowY, CardW, CardH, BlackPanel);
+                C.Border(CardX, RowY, CardW, CardH,
+                    bOwned ? Colors[Index] : FLinearColor(0.20f, 0.24f, 0.30f),
+                    bSelected ? 2.8f : 1.2f);
+                C.Centered(CardX + 2.0f, RowY + 8.0f, CardW - 4.0f, 28.0f,
+                    Names[Index], bTall ? 8 : 10, bOwned ? Ink : Muted, true);
+                if (bBall)
+                {
+                    C.Centered(CardX, RowY + (bTall ? 43.0f : 34.0f), CardW,
+                        bTall ? 66.0f : 54.0f, TEXT("●"), bTall ? 50 : 42,
+                        bOwned ? Colors[Index] : FLinearColor(0.25f, 0.28f, 0.32f), true);
+                }
+                else
+                {
+                    C.Border(
+                        CardX + CardW * 0.20f,
+                        RowY + (bTall ? 60.0f : 48.0f),
+                        CardW * 0.60f,
+                        bTall ? 42.0f : 34.0f,
+                        bOwned ? Colors[Index] : FLinearColor(0.25f, 0.28f, 0.32f),
+                        bTall ? 4.0f : 3.0f);
+                }
+                C.Centered(CardX, RowY + CardH - 42.0f, CardW, 24.0f,
+                    bSelected ? Str(ERicocheyText::StyleEquipped)
+                              : bOwned ? Str(ERicocheyText::StyleOwned) : TEXT("🔒"),
+                    bTall ? 8 : 9, bSelected ? Green : Muted, bSelected);
+                AddHit(C.Rect(CardX, RowY, CardW, CardH), ERicocheyUiAction::OptionsCosmetic,
+                    (bBall ? 0 : 10) + Index);
+            }
+        };
+        if (bTall)
+        {
+            C.Centered(12.0f, 76.0f, W - 24.0f, 22.0f, Str(ERicocheyText::StyleNextHint), 11, Muted);
+            DrawCosmeticRow(true, 142.0f, BallNames, BallColors, Owner->GetCosmeticBallStyle());
+            DrawCosmeticRow(false, 410.0f, PaddleNames, PaddleColors, Owner->GetCosmeticPaddleStyle());
+        }
+        else
+        {
+            DrawCosmeticRow(true, 108.0f, BallNames, BallColors, Owner->GetCosmeticBallStyle());
+            DrawCosmeticRow(false, 280.0f, PaddleNames, PaddleColors, Owner->GetCosmeticPaddleStyle());
+        }
+        return C.Layer;
+    }
+
+    if (bOptionsDataOpen)
+    {
+        DrawHeader(Str(ERicocheyText::DataTitle), true);
+        const float PanelW = bTall ? W - 32.0f : 640.0f;
+        const float PanelH = bTall ? 420.0f : 294.0f;
+        const float PanelX = (W - PanelW) * 0.5f;
+        const float PanelY = bTall ? 170.0f : 88.0f;
+        C.Box(PanelX, PanelY, PanelW, PanelH, BlackPanel);
+        C.Border(PanelX, PanelY, PanelW, PanelH, Cyan, 2.0f);
+        C.Centered(PanelX, PanelY + 28.0f, PanelW, 30.0f, Str(ERicocheyText::DataSubtitle),
+            bTall ? 16 : 14, Ink, true);
+        C.Centered(PanelX, PanelY + 67.0f, PanelW, 22.0f, Str(ERicocheyText::DataCount),
+            bTall ? 14 : 12, Orange);
+        const float ButtonX = PanelX + (bTall ? 18.0f : 24.0f);
+        const float ButtonW = PanelW - (bTall ? 36.0f : 48.0f);
+        const float ButtonH = bTall ? 58.0f : 48.0f;
+        DrawAction(ButtonX, PanelY + 110.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryEnabled ? ERicocheyText::DataMeasuresOn : ERicocheyText::DataMeasuresOff),
+            bLocalTelemetryEnabled ? Green : Muted, bTall ? 16 : 14,
+            ERicocheyUiAction::OptionsDataToggle, 0, bLocalTelemetryEnabled);
+        DrawAction(ButtonX, PanelY + 182.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryCopied ? ERicocheyText::DataCopied : ERicocheyText::DataCopyJson),
+            Cyan, bTall ? 16 : 14, ERicocheyUiAction::OptionsDataCopy);
+        DrawAction(ButtonX, PanelY + 254.0f, ButtonW, ButtonH,
+            Str(bLocalTelemetryClearArmed ? ERicocheyText::DataConfirm : ERicocheyText::DataClear),
+            Orange, bTall ? 16 : 14, ERicocheyUiAction::OptionsDataClear);
+        return C.Layer;
+    }
+
+    DrawHeader(Str(ERicocheyText::OptionsTitle), false);
+    const float SensitivityFill =
+        (FRicocheyUserSettings::Sensitivity - FRicocheyProgress::SensitivityMin)
+        / (FRicocheyProgress::SensitivityMax - FRicocheyProgress::SensitivityMin);
+    const int32 ActiveLanguage = FMath::Clamp(FRicocheyUserSettings::LanguageIndex, 0, 2);
+
+    if (bTall)
+    {
+        DrawAction(16.0f, 78.0f, 144.0f, 48.0f,
+            Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")),
+            Green, 13, ERicocheyUiAction::OptionsControls);
+        DrawAction(168.0f, 78.0f, 120.0f, 48.0f, Str(ERicocheyText::TabStyle),
+            Orange, 13, ERicocheyUiAction::OptionsStyle);
+        DrawAction(296.0f, 78.0f, 128.0f, 48.0f, Str(ERicocheyText::TabData),
+            Cyan, 13, ERicocheyUiAction::OptionsData);
+
+        DrawOption(16.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff),
+            Green, 14, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+        DrawOption(156.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff),
+            Green, 13, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+        DrawOption(296.0f, 144.0f, 128.0f, 52.0f,
+            Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff),
+            Green, 12, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+
+        DrawOption(16.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsColorAssistEnabled() ? Str(ERicocheyText::ColorAssistShort)
+                                          : Str(ERicocheyText::ColorStandardShort),
+            Orange, 12,
+            Owner->IsColorAssistEnabled() ? ERicocheyOptionSetting::ColorStandard
+                                          : ERicocheyOptionSetting::ColorAssist,
+            Owner->IsColorAssistEnabled());
+        DrawOption(156.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsLargeHudEnabled() ? Str(ERicocheyText::HudLarge) : Str(ERicocheyText::HudNormal),
+            Cyan, 13,
+            Owner->IsLargeHudEnabled() ? ERicocheyOptionSetting::HudNormal : ERicocheyOptionSetting::HudLarge,
+            Owner->IsLargeHudEnabled());
+        DrawOption(296.0f, 208.0f, 128.0f, 52.0f,
+            Owner->IsComfortFxEnabled() ? Str(ERicocheyText::FxComfort) : Str(ERicocheyText::FxNeon),
+            Magenta, 12,
+            Owner->IsComfortFxEnabled() ? ERicocheyOptionSetting::FxNeon : ERicocheyOptionSetting::FxComfort,
+            Owner->IsComfortFxEnabled());
+
+        DrawOption(16.0f, 272.0f, 198.0f, 52.0f, Str(ERicocheyText::QualityFluid),
+            Cyan, 15, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+        DrawOption(226.0f, 272.0f, 198.0f, 52.0f, Str(ERicocheyText::QualityHigh),
+            Cyan, 15, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+        DrawOption(16.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyCool),
+            Violet, 14, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+        DrawOption(156.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyNormal),
+            Violet, 14, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+        DrawOption(296.0f, 336.0f, 128.0f, 52.0f, Str(ERicocheyText::DifficultyHard),
+            Violet, 14, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+
+        DrawSlider(16.0f, 414.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderMusic),
+            ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 106.0f);
+        DrawSlider(16.0f, 474.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderSfx),
+            ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+            FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 106.0f);
+        DrawSlider(16.0f, 534.0f, 408.0f, 48.0f, Str(ERicocheyText::SliderSensitivity),
+            ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+            FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 106.0f);
+
+        C.Text(16.0f, 606.0f, Str(ERicocheyText::LanguageLabel), 13, Cyan, true);
+        const ERicocheyOptionSetting LanguageSettings[] = {
+            ERicocheyOptionSetting::LanguageFrench,
+            ERicocheyOptionSetting::LanguageEnglish,
+            ERicocheyOptionSetting::LanguageSpanish};
+        const ERicocheyText LanguageLabels[] = {
+            ERicocheyText::LanguageFrench,
+            ERicocheyText::LanguageEnglish,
+            ERicocheyText::LanguageSpanish};
+        for (int32 Language = 0; Language < 3; ++Language)
+        {
+            DrawOption(106.0f + Language * 106.0f, 594.0f, 98.0f, 48.0f,
+                Str(LanguageLabels[Language]), Orange, 11,
+                LanguageSettings[Language], ActiveLanguage == Language);
+        }
+
+        C.Box(16.0f, 664.0f, 408.0f, 104.0f, FLinearColor(0.005f, 0.026f, 0.048f, 0.96f));
+        C.Border(16.0f, 664.0f, 408.0f, 104.0f, Green, 1.5f);
+        C.Text(30.0f, 678.0f,
+            Localized(TEXT("3 BOUTONS · BOOST CENTRAL"),
+                TEXT("3 BUTTONS · CENTER BOOST"),
+                TEXT("3 BOTONES · TURBO CENTRAL")),
+            13, Ink, true);
+        C.Text(30.0f, 708.0f,
+            Localized(TEXT("Glisser la raquette · AVANCE des deux cotes"),
+                TEXT("Drag paddle · DRIVE on both sides"),
+                TEXT("Desliza raqueta · AVANZA a ambos lados")),
+            11, FLinearColor(0.64f, 0.82f, 0.92f));
+        DrawAction(286.0f, 718.0f, 124.0f, 38.0f,
+            Localized(TEXT("REGLER"), TEXT("SET UP"), TEXT("AJUSTAR")),
+            Green, 11, ERicocheyUiAction::OptionsControls);
+
+        DrawOption(16.0f, H - 96.0f, 196.0f, 52.0f, Str(ERicocheyText::TabRestore),
+            Green, 14, ERicocheyOptionSetting::ResetDefaults);
+#if !UE_BUILD_SHIPPING
+        if (Owner->IsAdminAvailable())
+        {
+            DrawAction(224.0f, H - 96.0f, 96.0f, 52.0f, TEXT("ADMIN"),
+                Green, 12, ERicocheyUiAction::Admin);
+            DrawAction(332.0f, H - 96.0f, 92.0f, 52.0f, Str(ERicocheyText::TabExit),
+                Magenta, 12, ERicocheyUiAction::Close);
+        }
+        else
+#endif
+        {
+            DrawAction(224.0f, H - 96.0f, 200.0f, 52.0f, Str(ERicocheyText::TabExit),
+                Magenta, 14, ERicocheyUiAction::Close);
+        }
+        return C.Layer;
+    }
+
+    // iPhone paysage : toujours plein ecran, avec deux colonnes larges.
+    DrawAction(16.0f, 64.0f, 150.0f, 42.0f,
+        Localized(TEXT("COMMANDES"), TEXT("CONTROLS"), TEXT("CONTROLES")),
+        Green, 12, ERicocheyUiAction::OptionsControls);
+    DrawAction(174.0f, 64.0f, 118.0f, 42.0f, Str(ERicocheyText::TabStyle),
+        Orange, 12, ERicocheyUiAction::OptionsStyle);
+    DrawAction(300.0f, 64.0f, 118.0f, 42.0f, Str(ERicocheyText::TabData),
+        Cyan, 12, ERicocheyUiAction::OptionsData);
+    DrawOption(16.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsSoundEnabled() ? ERicocheyText::SoundOn : ERicocheyText::SoundOff),
+        Green, 12, ERicocheyOptionSetting::ToggleSound, Owner->IsSoundEnabled());
+    DrawOption(164.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsMusicEnabled() ? ERicocheyText::MusicOn : ERicocheyText::MusicOff),
+        Green, 11, ERicocheyOptionSetting::ToggleMusic, Owner->IsMusicEnabled());
+    DrawOption(312.0f, 122.0f, 138.0f, 46.0f,
+        Str(Owner->IsVibrationEnabled() ? ERicocheyText::VibrationOn : ERicocheyText::VibrationOff),
+        Green, 11, ERicocheyOptionSetting::ToggleVibration, Owner->IsVibrationEnabled());
+    DrawOption(16.0f, 180.0f, 212.0f, 46.0f,
+        Owner->IsComfortFxEnabled() ? Str(ERicocheyText::FxComfort) : Str(ERicocheyText::FxNeon),
+        Magenta, 13,
+        Owner->IsComfortFxEnabled() ? ERicocheyOptionSetting::FxNeon : ERicocheyOptionSetting::FxComfort,
+        Owner->IsComfortFxEnabled());
+    DrawOption(238.0f, 180.0f, 212.0f, 46.0f,
+        Owner->IsColorAssistEnabled() ? Str(ERicocheyText::ColorAssistLong) : Str(ERicocheyText::ColorStandardLong),
+        Orange, 12,
+        Owner->IsColorAssistEnabled() ? ERicocheyOptionSetting::ColorStandard : ERicocheyOptionSetting::ColorAssist,
+        Owner->IsColorAssistEnabled());
+    DrawOption(16.0f, 238.0f, 212.0f, 46.0f, Str(ERicocheyText::QualityFluid),
+        Cyan, 13, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+    DrawOption(238.0f, 238.0f, 212.0f, 46.0f, Str(ERicocheyText::QualityHigh),
+        Cyan, 13, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+    DrawOption(16.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyCool),
+        Violet, 12, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+    DrawOption(164.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyNormal),
+        Violet, 12, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+    DrawOption(312.0f, 296.0f, 138.0f, 46.0f, Str(ERicocheyText::DifficultyHard),
+        Violet, 12, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+
+    DrawSlider(494.0f, 122.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderMusic),
+        ERicocheyOptionSlider::MusicVolume, FRicocheyUserSettings::MusicVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::MusicVolume * 100.0f), 112.0f);
+    DrawSlider(494.0f, 180.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderSfx),
+        ERicocheyOptionSlider::SfxVolume, FRicocheyUserSettings::SfxVolume,
+        FMath::RoundToInt(FRicocheyUserSettings::SfxVolume * 100.0f), 112.0f);
+    DrawSlider(494.0f, 238.0f, 446.0f, 46.0f, Str(ERicocheyText::SliderSensitivity),
+        ERicocheyOptionSlider::Sensitivity, SensitivityFill,
+        FMath::RoundToInt(FRicocheyUserSettings::Sensitivity * 100.0f), 112.0f);
+    C.Text(494.0f, 306.0f, Str(ERicocheyText::LanguageLabel), 12, Cyan, true);
+    const ERicocheyOptionSetting LandscapeLanguageSettings[] = {
+        ERicocheyOptionSetting::LanguageFrench,
+        ERicocheyOptionSetting::LanguageEnglish,
+        ERicocheyOptionSetting::LanguageSpanish};
+    const ERicocheyText LandscapeLanguageLabels[] = {
+        ERicocheyText::LanguageFrench,
+        ERicocheyText::LanguageEnglish,
+        ERicocheyText::LanguageSpanish};
+    for (int32 Language = 0; Language < 3; ++Language)
+    {
+        DrawOption(602.0f + Language * 112.0f, 294.0f, 104.0f, 46.0f,
+            Str(LandscapeLanguageLabels[Language]), Orange, 10,
+            LandscapeLanguageSettings[Language], ActiveLanguage == Language);
+    }
+    DrawOption(16.0f, 362.0f, 202.0f, 46.0f, Str(ERicocheyText::TabRestore),
+        Green, 13, ERicocheyOptionSetting::ResetDefaults);
+#if !UE_BUILD_SHIPPING
+    if (Owner->IsAdminAvailable())
+    {
+        DrawAction(230.0f, 362.0f, 104.0f, 46.0f, TEXT("ADMIN"),
+            Green, 11, ERicocheyUiAction::Admin);
+    }
+#endif
+    C.Text(494.0f, 374.0f,
+        Localized(TEXT("AVANCE GAUCHE · BOOST CENTRE · AVANCE DROITE"),
+            TEXT("LEFT DRIVE · CENTER BOOST · RIGHT DRIVE"),
+            TEXT("AVANZA IZQ. · TURBO CENTRO · AVANZA DER.")),
+        12, Green, true);
+    return C.Layer;
+}
+
 int32 SRicocheyMenuWidget::DrawOptions(
     const FGeometry& Geometry,
     FSlateWindowElementList& Elements,
@@ -1347,6 +2882,10 @@ int32 SRicocheyMenuWidget::DrawOptions(
     if (Owner == nullptr)
     {
         return Layer;
+    }
+    if (UseMobileTouchUi())
+    {
+        return DrawMobileOptions(Geometry, Elements, Layer);
     }
 #if !UE_BUILD_SHIPPING
     const bool bAdminAvailable = Owner->IsAdminAvailable();
@@ -1701,15 +3240,16 @@ int32 SRicocheyMenuWidget::DrawOptions(
     DrawOption(X + 285.0f, Y + 185.0f, 255.0f, 46.0f, Str(ERicocheyText::ColorAssistLong), Orange, 15, ERicocheyOptionSetting::ColorAssist, Owner->IsColorAssistEnabled());
     DrawOption(X + 18.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxComfort), Magenta, 16, ERicocheyOptionSetting::FxComfort, Owner->IsComfortFxEnabled());
     DrawOption(X + 285.0f, Y + 242.0f, 255.0f, 46.0f, Str(ERicocheyText::FxNeon), Magenta, 16, ERicocheyOptionSetting::FxNeon, !Owner->IsComfortFxEnabled());
-    DrawOption(X + 18.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsOneFingerLong), Green, 15, ERicocheyOptionSetting::ControlsOneFinger, Owner->IsOneFingerControlsEnabled());
-    DrawOption(X + 285.0f, Y + 299.0f, 255.0f, 46.0f, Str(ERicocheyText::ControlsNormalLong), Green, 15, ERicocheyOptionSetting::ControlsNormal, !Owner->IsOneFingerControlsEnabled());
-    DrawOption(X + 18.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 13, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
-    DrawOption(X + 149.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 13, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
-    DrawOption(X + 285.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 14, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
-    DrawOption(X + 416.0f, Y + 356.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 14, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
-    DrawOption(X + 18.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
-    DrawOption(X + 197.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
-    DrawOption(X + 376.0f, Y + 430.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
+    // Le choix historique « un doigt / normal » n'a plus de sens : la
+    // raquette et les trois boutons fixes sont désormais deux voies
+    // indépendantes. On garde uniquement les réglages encore observables.
+    DrawOption(X + 18.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::HudNormal), Cyan, 13, ERicocheyOptionSetting::HudNormal, !Owner->IsLargeHudEnabled());
+    DrawOption(X + 149.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::HudLarge), Cyan, 13, ERicocheyOptionSetting::HudLarge, Owner->IsLargeHudEnabled());
+    DrawOption(X + 285.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityFluid), Cyan, 14, ERicocheyOptionSetting::QualityFluid, !Owner->IsHighQualityEnabled());
+    DrawOption(X + 416.0f, Y + 299.0f, 124.0f, 46.0f, Str(ERicocheyText::QualityHigh), Cyan, 14, ERicocheyOptionSetting::QualityHigh, Owner->IsHighQualityEnabled());
+    DrawOption(X + 18.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyCool), Violet, 16, ERicocheyOptionSetting::DifficultyCool, Owner->GetDifficulty() == 0);
+    DrawOption(X + 197.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyNormal), Violet, 16, ERicocheyOptionSetting::DifficultyNormal, Owner->GetDifficulty() == 1);
+    DrawOption(X + 376.0f, Y + 373.0f, 166.0f, 50.0f, Str(ERicocheyText::DifficultyHard), Violet, 16, ERicocheyOptionSetting::DifficultyHard, Owner->GetDifficulty() == 2);
 
     // Colonne droite : separateur discret puis les nouveaux reglages.
     const float RX = X + 560.0f;
@@ -1959,6 +3499,23 @@ void SRicocheyMenuWidget::AddHit(const FSlateRect& Rect, const ERicocheyUiAction
 
 FReply SRicocheyMenuWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+    // Un toucher gameplay non géré par OnTouchStarted est reproposé comme
+    // événement souris tactile. Il doit continuer jusqu'au SViewport.
+    if (MouseEvent.IsTouchEvent())
+    {
+        return FReply::Unhandled();
+    }
+#if PLATFORM_IOS
+    // Slate/UIKit duplique parfois un toucher en clic souris mais ne livre pas
+    // toujours le MouseUp. Les gestes reels passent par OnTouchStarted/Ended :
+    // absorber cette copie evite tout bouton d'avance ou de boost verrouille.
+    static_cast<void>(MyGeometry);
+    static_cast<void>(MouseEvent);
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
+    return FReply::Handled();
+#else
     ARicocheyPlayerController* Owner = PlayerController.Get();
     if (Owner != nullptr && Owner->ConsumeInputDuringDemo())
     {
@@ -2010,6 +3567,7 @@ FReply SRicocheyMenuWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const
         return FReply::Handled();
     }
     return HandlePointer(MyGeometry, MouseEvent.GetScreenSpacePosition());
+#endif
 }
 
 FReply SRicocheyMenuWidget::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -2022,6 +3580,17 @@ FReply SRicocheyMenuWidget::OnMouseButtonDoubleClick(const FGeometry& MyGeometry
 FReply SRicocheyMenuWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
     static_cast<void>(MyGeometry);
+    if (MouseEvent.IsTouchEvent())
+    {
+        return FReply::Unhandled();
+    }
+#if PLATFORM_IOS
+    static_cast<void>(MouseEvent);
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
+    return FReply::Handled();
+#else
     const FKey Button = MouseEvent.GetEffectingButton();
     bool bChanged = false;
     if (Button == EKeys::LeftMouseButton && bMouseAdvanceHeld)
@@ -2040,46 +3609,307 @@ FReply SRicocheyMenuWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const F
     }
     PublishTouchActions();
     return FReply::Handled();
+#endif
 }
 
 FReply SRicocheyMenuWidget::OnTouchStarted(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return FReply::Unhandled();
+    }
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
+        // UIKit réutilise rapidement les indices 0/1. Si un ancien END avait
+        // été perdu, le nouveau START doit d'abord détruire son rôle périmé :
+        // un doigt de raquette ne peut ainsi jamais hériter de BOOST.
+        if (!TouchInputPreProcessor.IsValid())
+        {
+            ResetPointerForTouchStart(PointerIndex);
+        }
         if (Owner->ConsumeInputDuringDemo())
         {
             return FReply::Handled();
         }
+        const FVector2D Local = MyGeometry.AbsoluteToLocal(InTouchEvent.GetScreenSpacePosition());
+        bool bStartsOnUi = false;
+        ERicocheyUiAction TouchAction = ERicocheyUiAction::None;
+        for (int32 Index = HitRegions.Num() - 1; Index >= 0; --Index)
+        {
+            if (HitRegions[Index].Rect.ContainsPoint(Local))
+            {
+                bStartsOnUi = true;
+                TouchAction = HitRegions[Index].Action;
+                break;
+            }
+        }
+        // CORRECTIF 18/07 : EN PAUSE, aucun contact de gameplay ne doit passer.
+        // Rien n'absorbait les touches hors boutons : on pouvait glisser la
+        // raquette pendant la pause (et le geste reprenait au RUN). Les boutons
+        // PAUSE et QUITTER gardent leur priorite car ils sont testes AVANT
+        // (bStartsOnUi ci-dessus l'emporte sur ce garde).
+        if (!bStartsOnUi && Owner->IsGameplayPaused())
+        {
+            return FReply::Handled();
+        }
+        // Le HUD recouvre entièrement le viewport : il reçoit START/MOVE/END
+        // sans capture Slate. Chaque doigt est suivi uniquement par son
+        // PointerIndex ; poser le doigt de raquette ne peut donc jamais voler
+        // la capture ni couper un bouton AVANCER déjà maintenu.
+        if (!bStartsOnUi)
+        {
+            CapturedGameplayTouchPointers.Add(PointerIndex);
+            GameplayTouchesAwaitingFirstMove.Add(PointerIndex);
+#if !UE_BUILD_SHIPPING
+            UE_LOG(
+                LogTemp,
+                Display,
+                TEXT("[TouchRouter] START idx=%d route=paddle"),
+                PointerIndex);
+#endif
+#if !UE_BUILD_SHIPPING
+            if (FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                ERicocheySlateTouchRole::Paddle))
+            {
+                PendingTouchCaptureChecks().Add(PointerIndex, InTouchEvent.GetUserIndex());
+            }
+#endif
+            Owner->NotifyTouchStarted(
+                PointerIndex,
+                NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()),
+                false);
+            FReply Reply = FReply::Handled().PreventThrottling();
+            if (FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                ERicocheySlateTouchRole::Paddle))
+            {
+                Reply = Reply.CaptureMouse(SharedThis(this));
+            }
+            return Reply;
+        }
+        const bool bDriveControl =
+            TouchAction == ERicocheyUiAction::GameplayAdvance
+            || TouchAction == ERicocheyUiAction::GameplayBoost;
+        CapturedUiTouchPointers.Add(PointerIndex);
+        if (bDriveControl)
+        {
+            CapturedDriveTouchPointers.Add(PointerIndex);
+#if !UE_BUILD_SHIPPING
+            UE_LOG(
+                LogTemp,
+                Display,
+                TEXT("[TouchRouter] START idx=%d route=drive action=%s"),
+                PointerIndex,
+                TouchAction == ERicocheyUiAction::GameplayBoost
+                    ? TEXT("boost")
+                    : TEXT("advance"));
+#endif
+        }
+        FReply Reply = HandlePointer(
+            MyGeometry,
+            InTouchEvent.GetScreenSpacePosition(),
+            PointerIndex,
+            true);
+        if (Reply.IsEventHandled())
+        {
+            if (bDriveControl
+                && !FRicocheyMobileControls::UsesExclusiveSlateCapture(
+                    ERicocheySlateTouchRole::CockpitDrive))
+            {
+                return FReply::Handled()
+                    .PreventThrottling();
+            }
+            return Reply;
+        }
+        CapturedUiTouchPointers.Remove(PointerIndex);
+        CapturedDriveTouchPointers.Remove(PointerIndex);
     }
-    return HandlePointer(
-        MyGeometry,
-        InTouchEvent.GetScreenSpacePosition(),
-        InTouchEvent.GetPointerIndex(),
-        true);
+    return FReply::Unhandled();
+}
+
+FReply SRicocheyMenuWidget::OnTouchFirstMove(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent)
+{
+    return HandleTouchMove(MyGeometry, InTouchEvent, true);
+}
+
+FReply SRicocheyMenuWidget::OnTouchMoved(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent)
+{
+    return HandleTouchMove(MyGeometry, InTouchEvent, false);
+}
+
+FReply SRicocheyMenuWidget::HandleTouchMove(
+    const FGeometry& MyGeometry,
+    const FPointerEvent& InTouchEvent,
+    const bool bFirstMove)
+{
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return FReply::Unhandled();
+    }
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        if (ARicocheyPlayerController* Owner = PlayerController.Get())
+        {
+            const FVector2D Normalized = NormalizeTouchPosition(
+                MyGeometry,
+                InTouchEvent.GetScreenSpacePosition());
+            const bool bWasAwaitingFirstMove =
+                GameplayTouchesAwaitingFirstMove.Remove(PointerIndex) > 0;
+            if (bFirstMove || bWasAwaitingFirstMove)
+            {
+                Owner->NotifyTouchFirstMove(PointerIndex, Normalized);
+            }
+            else
+            {
+                Owner->NotifyTouchMoved(PointerIndex, Normalized);
+            }
+        }
+        return FReply::Handled().PreventThrottling();
+    }
+    if (!CapturedUiTouchPointers.Contains(PointerIndex))
+    {
+        return FReply::Unhandled();
+    }
+    // Un bouton de vol reste maintenu tant que son doigt n'est pas levé,
+    // même si le pouce dérive visuellement hors de sa façade.
+    return FReply::Handled().PreventThrottling();
 }
 
 FReply SRicocheyMenuWidget::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent)
 {
-    ReleaseTouchPointer(InTouchEvent.GetPointerIndex());
-    return FReply::Handled();
+    const int32 PointerIndex = InTouchEvent.GetPointerIndex();
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        if (ARicocheyPlayerController* Owner = PlayerController.Get())
+        {
+            // UIKit joint parfois le dernier delta à END. L'appliquer avant le
+            // retrait garantit une cible finale exacte et persistante.
+            Owner->NotifyTouchMoved(
+                PointerIndex,
+                NormalizeTouchPosition(MyGeometry, InTouchEvent.GetScreenSpacePosition()));
+        }
+        ReleaseGameplayTouchPointer(PointerIndex, false);
+        return FReply::Handled().PreventThrottling();
+    }
+    if (!CapturedUiTouchPointers.Contains(PointerIndex))
+    {
+        return FReply::Unhandled();
+    }
+    ReleaseTouchPointer(PointerIndex);
+    // Un bouton de propulsion n'a pas pris la capture Slate. La relâcher ici
+    // couperait la capture du doigt de raquette encore maintenu.
+    return FReply::Handled().PreventThrottling();
 }
 
 void SRicocheyMenuWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
-    CancelTouchActions();
+    const bool bApplicationActive = !FSlateApplication::IsInitialized()
+        || FSlateApplication::Get().IsActive();
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchFocus] LOST active=%d gameplay=%d ui=%d cockpit=%d"),
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        CockpitTouchState.NumPressed());
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchFocus] LOST active=%d gameplay=%d ui=%d cockpit=%d\n"),
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        CockpitTouchState.NumPressed());
+#endif
+#endif
+    // Un changement de focus interne n'est pas un TouchEnded. Les identités
+    // tactiles survivent donc tant que l'application reste au premier plan.
+    // La vraie désactivation est la seule transition autorisée à tout purger.
+    CockpitTouchState.HandleSlateTransition(bApplicationActive);
+    if (!bApplicationActive)
+    {
+        CancelTouchActions();
+    }
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
     SCompoundWidget::OnFocusLost(InFocusEvent);
 }
 
 void SRicocheyMenuWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
-    CancelTouchActions();
+    const int32 PointerIndex = CaptureLostEvent.PointerIndex;
+    const bool bApplicationActive = !FSlateApplication::IsInitialized()
+        || FSlateApplication::Get().IsActive();
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchCapture] LOST idx=%d user=%d active=%d gameplay=%d ui=%d cockpit=%d"),
+        PointerIndex,
+        CaptureLostEvent.UserIndex,
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CockpitTouchState.NumPressed());
+#if PLATFORM_IOS
+    FPlatformMisc::LowLevelOutputDebugStringf(
+        TEXT("[TouchCapture] LOST idx=%d active=%d gameplay=%d ui=%d cockpit=%d\n"),
+        PointerIndex,
+        bApplicationActive ? 1 : 0,
+        CapturedGameplayTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CapturedUiTouchPointers.Contains(PointerIndex) ? 1 : 0,
+        CockpitTouchState.NumPressed());
+#endif
+#endif
+    // Une perte de capture interne n'est jamais un doigt levé. Le HUD ne
+    // demande plus de capture tactile, mais Slate peut encore notifier la
+    // perte d'une ancienne/synthétique capture. Ne purger que si l'app quitte
+    // réellement le premier plan.
+    CockpitTouchState.HandleSlateTransition(bApplicationActive);
+    if (!bApplicationActive)
+    {
+        CancelTouchActions();
+    }
+    bMouseAdvanceHeld = false;
+    bMouseBoostHeld = false;
+    PublishTouchActions();
     SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
 void SRicocheyMenuWidget::CancelTouchActions()
 {
-    AdvanceTouchPointers.Reset();
-    BoostTouchPointers.Reset();
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchReset] CancelTouchActions gameplay=%d ui=%d advance=%d boost=%d"),
+        CapturedGameplayTouchPointers.Num(),
+        CapturedUiTouchPointers.Num(),
+        CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft)
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight) ? 1 : 0,
+        CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost) ? 1 : 0);
+#endif
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        TArray<int32> GameplayPointers = CapturedGameplayTouchPointers.Array();
+        GameplayPointers.Sort();
+        for (const int32 PointerIndex : GameplayPointers)
+        {
+            Owner->NotifyTouchCaptureLost(PointerIndex);
+        }
+    }
+    CapturedGameplayTouchPointers.Reset();
+    GameplayTouchesAwaitingFirstMove.Reset();
+    CapturedUiTouchPointers.Reset();
+    CapturedDriveTouchPointers.Reset();
+    CockpitTouchState.Reset();
     bMouseAdvanceHeld = false;
     bMouseBoostHeld = false;
     PublishTouchActions();
@@ -2087,17 +3917,185 @@ void SRicocheyMenuWidget::CancelTouchActions()
 
 void SRicocheyMenuWidget::ReleaseTouchPointer(const int32 PointerIndex)
 {
-    AdvanceTouchPointers.Remove(PointerIndex);
-    BoostTouchPointers.Remove(PointerIndex);
+    CapturedUiTouchPointers.Remove(PointerIndex);
+    CapturedDriveTouchPointers.Remove(PointerIndex);
+    CockpitTouchState.Release(PointerIndex);
     PublishTouchActions();
+}
+
+void SRicocheyMenuWidget::ReleaseGameplayTouchPointer(
+    const int32 PointerIndex,
+    const bool bCaptureLost)
+{
+    if (CapturedGameplayTouchPointers.Remove(PointerIndex) == 0)
+    {
+        return;
+    }
+    GameplayTouchesAwaitingFirstMove.Remove(PointerIndex);
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        if (bCaptureLost)
+        {
+            Owner->NotifyTouchCaptureLost(PointerIndex);
+        }
+        else
+        {
+            Owner->NotifyTouchEnded(PointerIndex);
+        }
+    }
+}
+
+void SRicocheyMenuWidget::ResetPointerForTouchStart(
+    const int32 PointerIndex)
+{
+    const bool bHadGameplay =
+        CapturedGameplayTouchPointers.Contains(PointerIndex);
+    const bool bHadUi = CapturedUiTouchPointers.Contains(PointerIndex);
+    const bool bHadDrive =
+        CapturedDriveTouchPointers.Contains(PointerIndex);
+    if (CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        ReleaseGameplayTouchPointer(PointerIndex, true);
+    }
+    GameplayTouchesAwaitingFirstMove.Remove(PointerIndex);
+    CapturedUiTouchPointers.Remove(PointerIndex);
+    CapturedDriveTouchPointers.Remove(PointerIndex);
+    CockpitTouchState.Release(PointerIndex);
+    PublishTouchActions();
+#if !UE_BUILD_SHIPPING
+    if (bHadGameplay || bHadUi || bHadDrive)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[TouchRouter] RECYCLE idx=%d oldGameplay=%d oldUi=%d oldDrive=%d"),
+            PointerIndex,
+            bHadGameplay ? 1 : 0,
+            bHadUi ? 1 : 0,
+            bHadDrive ? 1 : 0);
+    }
+#endif
+}
+
+void SRicocheyMenuWidget::PreProcessTouchStarted(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex != INDEX_NONE)
+    {
+        ResetPointerForTouchStart(PointerIndex);
+    }
+}
+
+bool SRicocheyMenuWidget::PreProcessTouchMoved(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return false;
+    }
+    if (CapturedDriveTouchPointers.Contains(PointerIndex))
+    {
+        // Un bouton reste tenu malgré une dérive du pouce. Seul END le coupe.
+        return true;
+    }
+    if (!CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        return false;
+    }
+
+    const bool bFirstMove =
+        GameplayTouchesAwaitingFirstMove.Contains(PointerIndex);
+    return HandleTouchMove(
+        GetCachedGeometry(),
+        TouchEvent,
+        bFirstMove).IsEventHandled();
+}
+
+bool SRicocheyMenuWidget::PreProcessTouchEnded(
+    const FPointerEvent& TouchEvent)
+{
+    const int32 PointerIndex = TouchEvent.GetPointerIndex();
+    if (PointerIndex == INDEX_NONE)
+    {
+        return false;
+    }
+    if (CapturedDriveTouchPointers.Contains(PointerIndex))
+    {
+#if !UE_BUILD_SHIPPING
+        UE_LOG(
+            LogTemp,
+            Display,
+            TEXT("[TouchRouter] END idx=%d route=drive"),
+            PointerIndex);
+#endif
+        ReleaseTouchPointer(PointerIndex);
+        return true;
+    }
+    if (!CapturedGameplayTouchPointers.Contains(PointerIndex))
+    {
+        return false;
+    }
+
+    if (ARicocheyPlayerController* Owner = PlayerController.Get())
+    {
+        const FVector2D Normalized = NormalizeTouchPosition(
+            GetCachedGeometry(),
+            TouchEvent.GetScreenSpacePosition());
+        if (GameplayTouchesAwaitingFirstMove.Remove(PointerIndex) > 0)
+        {
+            Owner->NotifyTouchFirstMove(PointerIndex, Normalized);
+        }
+        else
+        {
+            Owner->NotifyTouchMoved(PointerIndex, Normalized);
+        }
+    }
+#if !UE_BUILD_SHIPPING
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[TouchRouter] END idx=%d route=paddle"),
+        PointerIndex);
+#endif
+    ReleaseGameplayTouchPointer(PointerIndex, false);
+    return true;
 }
 
 void SRicocheyMenuWidget::PublishTouchActions() const
 {
     if (ARicocheyPlayerController* Owner = PlayerController.Get())
     {
-        Owner->SetTouchAdvancePressed(bMouseAdvanceHeld || !AdvanceTouchPointers.IsEmpty());
-        Owner->SetTouchBoostPressed(bMouseBoostHeld || !BoostTouchPointers.IsEmpty());
+        const bool bAdvanceLeft = bMouseAdvanceHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceLeft);
+        const bool bBoost = bMouseBoostHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::Boost);
+        const bool bAdvanceRight = bMouseAdvanceHeld
+            || CockpitTouchState.IsPressed(ERicocheyCockpitTouchButton::AdvanceRight);
+#if !UE_BUILD_SHIPPING && PLATFORM_IOS
+        if (!bHasPublishedTouchActions
+            || bAdvanceLeft != bLastPublishedAdvanceLeft
+            || bBoost != bLastPublishedBoost
+            || bAdvanceRight != bLastPublishedAdvanceRight)
+        {
+            FPlatformMisc::LowLevelOutputDebugStringf(
+                TEXT("[CockpitTouch] left=%d boost=%d right=%d ui=%d gameplay=%d\n"),
+                bAdvanceLeft ? 1 : 0,
+                bBoost ? 1 : 0,
+                bAdvanceRight ? 1 : 0,
+                CapturedUiTouchPointers.Num(),
+                CapturedGameplayTouchPointers.Num());
+        }
+#endif
+        bHasPublishedTouchActions = true;
+        bLastPublishedAdvanceLeft = bAdvanceLeft;
+        bLastPublishedBoost = bBoost;
+        bLastPublishedAdvanceRight = bAdvanceRight;
+        Owner->SetTouchCockpitButtons(
+            bAdvanceLeft,
+            bBoost,
+            bAdvanceRight);
     }
 }
 
@@ -2149,6 +4147,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     if (Region.Action != ERicocheyUiAction::None
         && Region.Action != ERicocheyUiAction::GameplayAdvance
         && Region.Action != ERicocheyUiAction::GameplayBoost
+        && Region.Action != ERicocheyUiAction::GameplayThrottle
         && Region.Action != ERicocheyUiAction::EditorCanvas
         && Region.Action != ERicocheyUiAction::AdminCode)
     {
@@ -2192,16 +4191,25 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::Editor: Owner->ShowEditor(); break;
 #endif
     case ERicocheyUiAction::Options:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         Owner->ShowOptions();
         break;
+    case ERicocheyUiAction::OptionsControls:
+        bOptionsControlsOpen = true;
+        bOptionsStyleOpen = false;
+        bOptionsDataOpen = false;
+        Refresh();
+        break;
     case ERicocheyUiAction::OptionsStyle:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = true;
         bOptionsDataOpen = false;
         Refresh();
         break;
     case ERicocheyUiAction::OptionsData:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = true;
         bLocalTelemetryCopied = false;
@@ -2209,6 +4217,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         Refresh();
         break;
     case ERicocheyUiAction::OptionsBack:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         bLocalTelemetryCopied = false;
@@ -2249,6 +4258,12 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         Owner->SelectCosmeticStyle(Region.Parameter < 10, StyleIndex);
         break;
     }
+    case ERicocheyUiAction::OptionsThrottleStyle:
+        Owner->SetThrottleStyle(Region.Parameter);
+        break;
+    case ERicocheyUiAction::OptionsThrottlePosition:
+        Owner->SetThrottlePosition(Region.Parameter);
+        break;
     case ERicocheyUiAction::Option:
         Owner->ApplyOption(static_cast<ERicocheyOptionSetting>(Region.Parameter));
         break;
@@ -2268,6 +4283,7 @@ FReply SRicocheyMenuWidget::ExecuteAction(
         break;
     case ERicocheyUiAction::Layout: Owner->ToggleDesktopLayout(); break;
     case ERicocheyUiAction::Close:
+        bOptionsControlsOpen = false;
         bOptionsStyleOpen = false;
         bOptionsDataOpen = false;
         Owner->CloseOverlay();
@@ -2334,7 +4350,18 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::GameplayAdvance:
         if (bTouchPointer)
         {
-            AdvanceTouchPointers.Add(PointerIndex);
+            if (Region.Parameter == 0)
+            {
+                CockpitTouchState.Press(
+                    PointerIndex,
+                    ERicocheyCockpitTouchButton::AdvanceLeft);
+            }
+            else
+            {
+                CockpitTouchState.Press(
+                    PointerIndex,
+                    ERicocheyCockpitTouchButton::AdvanceRight);
+            }
         }
         else
         {
@@ -2345,13 +4372,19 @@ FReply SRicocheyMenuWidget::ExecuteAction(
     case ERicocheyUiAction::GameplayBoost:
         if (bTouchPointer)
         {
-            BoostTouchPointers.Add(PointerIndex);
+            CockpitTouchState.Press(
+                PointerIndex,
+                ERicocheyCockpitTouchButton::Boost);
         }
         else
         {
             bMouseBoostHeld = true;
         }
         PublishTouchActions();
+        break;
+    case ERicocheyUiAction::GameplayThrottle:
+        // Conservé uniquement pour relire d'anciennes préférences. Aucun
+        // levier n'est désormais publié dans le HUD.
         break;
     case ERicocheyUiAction::GameplayPause: Owner->ToggleGameplayPause(); break;
     case ERicocheyUiAction::GameplayQuit: Owner->ReturnToMainMenu(); break;

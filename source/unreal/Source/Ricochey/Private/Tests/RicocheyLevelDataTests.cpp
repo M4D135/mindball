@@ -45,6 +45,16 @@ bool FRicocheyOfficialPackSafetyTest::RunTest(const FString& Parameters)
         return false;
     }
     TestEqual(TEXT("Episode 1 contains the 50 curated stages"), Pack.Num(), 50);
+    if (Pack.IsValidIndex(0))
+    {
+        const FRicocheyStageTheme& OpeningTheme = Pack.Stage(0).Theme;
+        TestEqual(TEXT("The opening stage uses the bright lighting profile"),
+            OpeningTheme.Light, FString(TEXT("bright")));
+        TestEqual(TEXT("The opening stage uses one coherent bright steel family"),
+            OpeningTheme.Wall, FString(TEXT("brushed_steel")));
+        TestTrue(TEXT("The opening stage remains colorful without starting in darkness"),
+            OpeningTheme.ValueScale >= 0.60f && OpeningTheme.Saturation >= 0.60f);
+    }
 
     int32 OpeningCount = 0;
     int32 SliderCount = 0;

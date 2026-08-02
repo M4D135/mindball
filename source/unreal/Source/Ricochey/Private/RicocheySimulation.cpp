@@ -696,7 +696,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         State.BallVelocity = FVector2D::ZeroVector;
         State.BallSpin = FVector2D::ZeroVector;
         State.StuckHoldTime += Dt;
-        const bool bLaunchTap = Input.bAdvance && !State.bAdvanceWasHeld;
+        const bool bLaunchTap = Input.bLaunch || (Input.bAdvance && !State.bAdvanceWasHeld);
         if (bLaunchTap || State.StuckHoldTime >= 2.0f)
         {
             State.bBallStuck = false;
@@ -802,15 +802,25 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.Score += Gain(50 * FMath::Min(State.Combo, 20));
             // Attrape in extremis pres du bord du cadre : seuil ET bonus de
             // l'oracle (game.gd:1683-1689, PERFECT = +120).
-            const bool bClutch = FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y)) > Coverage * 0.78f;
+            // Garder exactement le calcul double/float historique pour que le
+            // seuil PERFECT et les fingerprints restent bit-identiques.
+            const double ContactMagnitude =
+                FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y));
+            const bool bClutch = ContactMagnitude > Coverage * 0.78f;
             if (bClutch)
             {
                 State.Score += Gain(120);
             }
+            const ERicocheyPaddleCatchQuality CatchQuality = bClutch
+                ? ERicocheyPaddleCatchQuality::ClutchEdge
+                : ContactMagnitude <= Coverage * 0.20f
+                    ? ERicocheyPaddleCatchQuality::CleanCenter
+                    : ERicocheyPaddleCatchQuality::Standard;
             Emit(
                 ERicocheySimEvent::PaddleCatch,
                 FMath::Clamp(0.55f + FMath::Abs(State.BallDepthVelocity) / 5200.0f, 0.55f, 1.0f),
-                bClutch);
+                bClutch,
+                static_cast<int32>(CatchQuality));
         }
         else if (State.bTwinActive
             && PaddleCoversPoint(TwinWorldPosition(), BallWorldPosition()))
@@ -1017,15 +1027,18 @@ void FRicocheySimulation::ResetStage(const int32 StageIndex, const bool bKeepSco
 
 void FRicocheySimulation::RegisterGateHit(const bool /*bGodMode*/)
 {
-    // Fidelite oracle (game.gd) : toucher un mur NE COUTE PAS de vie — la
-    // balle rebondit et l'avance retombe a zero (le recul EST la sanction).
-    // L'ancienne penalite d'une vie par impact generait des game overs en
-    // serie (matrice AutoPilot 16/07 : 136 morts-porte, 27 game overs en
-    // 120 s). Les vies ne tombent que sur balle passee derriere soi,
-    // timeout, ou mecanique dediee.
-    State.Speed = 0.0f;
-    State.Combo = 0;
-    State.ComboTimer = 0.0f;
+    // Toucher un mur NE COUTE PAS de vie (les vies ne tombent que sur balle
+    // passee derriere soi, timeout, ou mecanique dediee).
+    //
+    // CORRECTIF 18/07 (David : « sur les murs quand il rebondit ca met un coup
+    // de stop a avancer »). On coupait ici l'avance du joueur (Speed = 0) et le
+    // combo. AUCUN des deux n'existe dans l'oracle : _resolve_gate_hit
+    // (game.gd:1320) se contente d'emettre l'evenement, et _advance_forward
+    // (game.gd:764) recalcule la vitesse depuis le throttle a CHAQUE frame —
+    // percuter un mur ne freine donc jamais le joueur. Le combo, lui, n'est
+    // remis a zero que sur perte de vie / expiration du timer / continue.
+    // Avec la rampe d'acceleration UE (1300 u/s^2), remettre Speed a 0 imposait
+    // ~0,38 s pour retrouver 500 : exactement le « coup de stop » ressenti.
     Emit(ERicocheySimEvent::GateHit, 1.0f);
 }
 
@@ -1174,6 +1187,22 @@ void FRicocheySimulation::ResolveExtraBallLongitudinalHit(
     Extra.BallDepthVelocity = bReflectForward ? Magnitude : -Magnitude;
 }
 
+float FRicocheySimulation::ProximityReturn(const float Speed, const double AbsolutePlaneDepth) const
+{
+    static constexpr float ProxReact = 950.0f;
+    static constexpr float ProxReturn = 0.32f;
+
+    // Reproduit l'oracle Godot _prox_return (game.gd:320).
+    const float Cap = BallSpeedCap(State.Stage);
+    const float Ahead = static_cast<float>(AbsolutePlaneDepth - State.Travel);
+    if (Ahead <= 0.0f)
+    {
+        return FMath::Min(Cap, Speed);
+    }
+    const float Prox = FMath::Max(0.0f, 1.0f - Ahead / ProxReact);
+    return FMath::Min(Cap, Speed * (1.0f + ProxReturn * Prox));
+}
+
 void FRicocheySimulation::ResolveObstacleLongitudinalHit(
     const double AbsoluteCenterDepth,
     const bool bReflectForward,
@@ -1181,14 +1210,37 @@ void FRicocheySimulation::ResolveObstacleLongitudinalHit(
 {
     State.BallDepth = FMath::Clamp(
         static_cast<float>(AbsoluteCenterDepth - State.Travel), 0.0f, 3400.0f);
-    float Magnitude = FMath::Max(1120.0f, FMath::Abs(State.BallDepthVelocity));
+    // CORRECTIF 18/07 (David : « ça met un p'tit coup de ralenti comme si la
+    // balle tapait la raquette »). L'ancien code FORCAIT la vitesse a au moins
+    // 1120 (plancher absent de l'oracle) : un rebond d'obstacle relancait donc
+    // la balle comme une prise de raquette. L'oracle (_rebound_from_plane,
+    // game.gd:1564) CONSERVE |vz| et applique seulement le retour de proximite
+    // quand le plan est proche du joueur.
+    // ATTENTION au sens : ici bReflectForward=true signifie que la balle repart
+    // VERS LE FOND (profondeur croissante) ; bReflectForward=false = elle revient
+    // VERS LE JOUEUR. C'est l'inverse du nom `forward` de l'oracle, ou forward
+    // veut dire « elle allait vers le fond et rebondit donc vers le joueur ».
+    // Le retour de proximite ne s'applique qu'au renvoi VERS LE JOUEUR.
+    const float Magnitude = FMath::Abs(State.BallDepthVelocity);
     if (bBumper)
     {
-        Magnitude = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
+        // Bumper : boost dedie de l'oracle (game.gd:1528), inchange.
+        const float Boosted = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
         State.Score += 50;
+        State.BallDepthVelocity = bReflectForward ? Boosted : -Boosted;
     }
-    State.BallDepthVelocity = bReflectForward ? Magnitude : -Magnitude;
-    State.Combo = 0;
+    else if (!bReflectForward)
+    {
+        // Vers le joueur = `forward` de l'oracle : proximite active.
+        State.BallDepthVelocity = -ProximityReturn(Magnitude, AbsoluteCenterDepth);
+    }
+    else
+    {
+        // Vers le fond : simple plafonnement, aucune relance (oracle l.1576).
+        State.BallDepthVelocity = FMath::Min(BallSpeedCap(State.Stage), Magnitude);
+    }
+    // Le combo n'est PLUS casse par un obstacle : l'oracle ne le fait pas
+    // (seule une balle ratee/porte le remet a zero).
     ++State.Bounces;
     Emit(bBumper ? ERicocheySimEvent::BumperHit : ERicocheySimEvent::ObstacleHit, bBumper ? 0.92f : 0.80f);
 }

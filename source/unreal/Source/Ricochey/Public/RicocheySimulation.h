@@ -10,6 +10,9 @@ struct RICOCHEY_API FRicocheyInputFrame
     bool bPaddleAbsolute = false;
     bool bAdvance = false;
     bool bBoost = false;
+    // Impulsion distincte de l'avance : un tap court relance une balle collee
+    // sans faire avancer le joueur pendant une image.
+    bool bLaunch = false;
     bool bGodMode = false;
 };
 
@@ -30,6 +33,15 @@ enum class ERicocheySimEvent : uint8
     PowerUp,
     ShieldSave,
     Win,
+};
+
+// Qualité de contact purement présentative, transportée dans SimEvent.Aux.
+// Elle ne modifie ni trajectoire, ni score, ni fingerprint.
+enum class ERicocheyPaddleCatchQuality : int32
+{
+    Standard = 0,
+    CleanCenter = 1,
+    ClutchEdge = 2,
 };
 
 // Types de bonus portes de l'oracle Godot (vague 3 : multi-balle et twin).
@@ -190,9 +202,14 @@ public:
     int32 GetDifficulty() const { return Difficulty; }
     // Rampes de vitesse par stage de l'oracle (_ball_speed_cap/_launch_speed).
     float BallSpeedCap(int32 StageIndex) const;
+    // Retour de proximite de l'oracle (_prox_return, game.gd:320) : un rebond
+    // sur un plan proche du joueur renvoie plus vite, borne par le plafond.
+    float ProximityReturn(float Speed, double AbsolutePlaneDepth) const;
     float LaunchSpeed(int32 StageIndex) const;
 #if !UE_BUILD_SHIPPING
     void SetQaState(double Travel, float BallDepth, int32 Score, float StageTime);
+    // Combo force (tests) : verifie qu'un rebond d'obstacle ne le casse pas.
+    void SetQaCombo(int32 Combo) { State.Combo = FMath::Max(0, Combo); }
     void SetQaPaddleCollisionState(
         const FVector2D& Ball,
         const FVector2D& Paddle,

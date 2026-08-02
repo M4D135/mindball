@@ -62,6 +62,7 @@ bool FRicocheySimEventStreamTest::RunTest(const FString& Parameters)
             || A.Depth != B.Depth
             || A.Strength != B.Strength
             || A.Combo != B.Combo
+            || A.Aux != B.Aux
             || A.bClutch != B.bClutch)
         {
             AddError(FString::Printf(TEXT("Event %d differs between identical replays"), Index));
@@ -107,16 +108,21 @@ bool FRicocheySimEventPaddleTest::RunTest(const FString& Parameters)
     Simulation.DrainEvents(Events);
     bool bSawCatch = false;
     bool bSawClutch = false;
+    int32 CenterCatchQuality = INDEX_NONE;
     for (const FRicocheySimEventRecord& Event : Events)
     {
         if (Event.Type == ERicocheySimEvent::PaddleCatch)
         {
             bSawCatch = true;
             bSawClutch |= Event.bClutch;
+            CenterCatchQuality = Event.Aux;
         }
     }
     TestTrue(TEXT("A covered ball emits PaddleCatch"), bSawCatch);
     TestFalse(TEXT("A centered catch is not a clutch"), bSawClutch);
+    TestEqual(TEXT("A centered catch carries the clean-center presentation tier"),
+        CenterCatchQuality,
+        static_cast<int32>(ERicocheyPaddleCatchQuality::CleanCenter));
 
     // Rate reel : PaddleMiss emis avec la vie consommee.
     Simulation.SetQaPaddleCollisionState(
@@ -144,16 +150,21 @@ bool FRicocheySimEventPaddleTest::RunTest(const FString& Parameters)
     Simulation.DrainEvents(Events);
     bool bSawEdgeCatch = false;
     bool bEdgeWasClutch = false;
+    int32 EdgeCatchQuality = INDEX_NONE;
     for (const FRicocheySimEventRecord& Event : Events)
     {
         if (Event.Type == ERicocheySimEvent::PaddleCatch)
         {
             bSawEdgeCatch = true;
             bEdgeWasClutch = Event.bClutch;
+            EdgeCatchQuality = Event.Aux;
         }
     }
     TestTrue(TEXT("An edge catch still emits PaddleCatch"), bSawEdgeCatch);
     TestTrue(TEXT("An extreme edge catch carries the clutch flag"), bEdgeWasClutch);
+    TestEqual(TEXT("An extreme edge catch carries the clutch presentation tier"),
+        EdgeCatchQuality,
+        static_cast<int32>(ERicocheyPaddleCatchQuality::ClutchEdge));
     TestEqual(TEXT("A clutch catch scores the combo plus the oracle PERFECT bonus of 120"),
         Simulation.GetState().Score,
         ScoreBefore + 50 * FMath::Min(ComboBefore + 1, 20) + 120);

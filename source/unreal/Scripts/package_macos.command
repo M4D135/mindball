@@ -29,7 +29,17 @@ mkdir -p "$ARCHIVE_DIR"
   -archivedirectory="$ARCHIVE_DIR" \
   -utf8output
 
-APP="$(find "$ARCHIVE_DIR" -maxdepth 4 -type d -name 'Ricochey.app' -print -quit)"
+STAGED_APP="$PROJECT_DIR/Saved/StagedBuilds/Mac/Ricochey-Mac-Shipping.app"
+ARCHIVED_APP="$ARCHIVE_DIR/Ricochey-Mac-Shipping.app"
+
+# Avec le workflow Xcode moderne d'UE 5.8, UAT peut archiver le bundle de
+# Binaries (exécutable seul) au lieu du bundle StagedBuilds qui contient les
+# Paks/IoStore. Recopier le bundle signé et complet avant toute validation.
+if [[ -d "$STAGED_APP/Contents" ]] && find "$STAGED_APP" -type f -name '*.utoc' -print -quit | grep -q .; then
+  ditto "$STAGED_APP" "$ARCHIVED_APP"
+fi
+
+APP="$(find "$ARCHIVE_DIR" -maxdepth 4 -type d \( -name 'Ricochey.app' -o -name 'Ricochey-Mac-Shipping.app' \) -print -quit)"
 if [[ -z "$APP" || ! -d "$APP/Contents" ]]; then
   print -u2 "Bundle Ricochey.app absent ou incomplet dans $ARCHIVE_DIR"
   exit 1

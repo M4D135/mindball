@@ -431,9 +431,26 @@ FRicocheyImpactWave FRicocheyImpactAudio::BuildImpactWave(
         {
             Sample += Dry[Index - DelayC] * Space.WetLevel * 0.18f;
         }
-        const float Mastered = FMath::Clamp(Sample * 0.60f * UserVolume, -1.0f, 1.0f);
+        // CORRECTIF 18/07 (David : « le son crepite / sature au bout d'un
+        // moment »). On ECRETAIT EN DUR ici : un impact fort auquel s'ajoutent
+        // ses trois echos depasse facilement 1.0, et le Clamp coupait la crete
+        // net — de la distorsion franche, donc le crepitement, a la SOURCE.
+        // Limiteur doux : transparent sous le seuil, puis approche 1.0 en
+        // exponentielle sans jamais couper. Le timbre est preserve (les tests
+        // audio comparent des relations entre matieres, pas un CRC fige).
+        const float Pre = Sample * 0.60f * UserVolume;
+        const float Magnitude = FMath::Abs(Pre);
+        constexpr float Knee = 0.72f;
+        float Mastered = Pre;
+        if (Magnitude > Knee)
+        {
+            constexpr float Headroom = 1.0f - Knee;
+            const float Over = Magnitude - Knee;
+            const float Shaped = Knee + Headroom * (1.0f - FMath::Exp(-Over / Headroom));
+            Mastered = (Pre < 0.0f ? -Shaped : Shaped);
+        }
         Result.Pcm[Index] = static_cast<int16>(FMath::RoundToInt(
-            Mastered * 32767.0f));
+            FMath::Clamp(Mastered, -1.0f, 1.0f) * 32767.0f));
     }
     return Result;
 }

@@ -150,6 +150,18 @@ bool IsOfficialEpisodeOnePack(const FString& PackTitle, const TArray<FRicocheySt
 
 void ApplyOfficialMobileFirstCorrections(TArray<FRicocheyStageData>& Stages)
 {
+    // Le premier contact avec Ricochey doit etre lumineux et rassurant.
+    // Cette correction reste strictement limitee au stage 1 officiel ; les
+    // stages suivants gardent leur progression de couleurs et de materiaux.
+    if (!Stages.IsEmpty())
+    {
+        FRicocheyStageTheme& OpeningTheme = Stages[0].Theme;
+        OpeningTheme.Saturation = 0.62f;
+        OpeningTheme.ValueScale = 0.62f;
+        OpeningTheme.Light = TEXT("bright");
+        OpeningTheme.Wall = TEXT("brushed_steel");
+    }
+
     auto PlaceSafeObstacle = [&Stages](
         const int32 StageIndex,
         const TCHAR* ObstacleId,

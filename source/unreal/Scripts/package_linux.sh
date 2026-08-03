@@ -208,6 +208,7 @@ FINAL_RELEASE_DIR="$RELEASES_DIR/$RELEASE_ID"
 mkdir -p -- "$RELEASES_DIR"
 WORK_RELEASE_DIR="$(mktemp -d "$RELEASES_DIR/.${RELEASE_ID}.incoming.XXXXXX")"
 WORK_ARCHIVE_DIR="$WORK_RELEASE_DIR/package"
+UAT_ARCHIVE_ROOT="$WORK_RELEASE_DIR/.uat-archive"
 WORK_SYMBOLS_DIR="$WORK_RELEASE_DIR/symbols"
 WORK_SMOKE_DIR="$WORK_RELEASE_DIR/qa/shipping-smoke"
 WORK_LOGS_DIR="$WORK_RELEASE_DIR/qa/logs"
@@ -230,7 +231,7 @@ cleanup_release()
 }
 trap cleanup_release EXIT
 
-mkdir -p -- "$WORK_ARCHIVE_DIR" "$WORK_SYMBOLS_DIR" "$WORK_LOGS_DIR"
+mkdir -p -- "$UAT_ARCHIVE_ROOT" "$WORK_SYMBOLS_DIR" "$WORK_LOGS_DIR"
 
 # Le verrou englobe generation, imports, tests, cook et smoke Shipping. Aucun
 # autre projet Unreal ne peut contaminer les preuves CPU/RSS/GPU de la machine.
@@ -336,9 +337,21 @@ reset_generated_directory "$PROJECT_DIR/Intermediate/Staging"
   -pak \
   -iostore \
   -archive \
-  -archivedirectory="$WORK_ARCHIVE_DIR" \
+  -archivedirectory="$UAT_ARCHIVE_ROOT" \
   -utf8output \
   2>&1 | tee "$BUILDCOOKRUN_LOG"
+
+# UAT ajoute toujours le FinalCookPlatform (Linux) au chemin d'archive.
+# Normaliser ce niveau dans package/ rend le launcher stable et refuse toute
+# autre sortie inattendue plutot que de chercher recursivement un vieux build.
+UAT_PLATFORM_ARCHIVE="$UAT_ARCHIVE_ROOT/Linux"
+[[ -d "$UAT_PLATFORM_ARCHIVE" ]] \
+  || die "archive UAT Linux fraiche absente: $UAT_PLATFORM_ARCHIVE"
+[[ ! -e "$WORK_ARCHIVE_DIR" ]] \
+  || die "destination package deja presente avant normalisation"
+mv -T -- "$UAT_PLATFORM_ARCHIVE" "$WORK_ARCHIVE_DIR"
+rmdir -- "$UAT_ARCHIVE_ROOT" \
+  || die "sortie UAT inattendue hors du sous-dossier Linux"
 
 LAUNCHER="$WORK_ARCHIVE_DIR/Ricochey.sh"
 EXECUTABLE="$WORK_ARCHIVE_DIR/Ricochey/Binaries/Linux/Ricochey-Linux-Shipping"

@@ -3,6 +3,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RHI.h"
@@ -17,6 +18,18 @@ bool SetIntIfAvailable(
     if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
     {
         Variable->Set(Value, Priority);
+        const int32 ResolvedValue = Variable->GetInt();
+        if (ResolvedValue != Value)
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("Ricochey profile rejected CVar %s=%d (resolved=%d)"),
+                Name,
+                Value,
+                ResolvedValue);
+            return false;
+        }
         return true;
     }
     return false;
@@ -30,6 +43,18 @@ bool SetFloatIfAvailable(
     if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
     {
         Variable->Set(Value, Priority);
+        const float ResolvedValue = Variable->GetFloat();
+        if (!FMath::IsNearlyEqual(ResolvedValue, Value, 0.01f))
+        {
+            UE_LOG(
+                LogTemp,
+                Warning,
+                TEXT("Ricochey profile rejected CVar %s=%.3f (resolved=%.3f)"),
+                Name,
+                Value,
+                ResolvedValue);
+            return false;
+        }
         return true;
     }
     return false;
@@ -157,6 +182,7 @@ bool FRicocheyPerformanceProfile::ApplyHighProfile()
         {TEXT("sg.EffectsQuality"), 3},
         {TEXT("sg.FoliageQuality"), 3},
         {TEXT("sg.ShadingQuality"), 3},
+        {TEXT("r.AntiAliasingMethod"), 4},
         {TEXT("r.DynamicGlobalIlluminationMethod"), 1},
         {TEXT("r.ReflectionMethod"), 1},
         {TEXT("r.Lumen.DiffuseIndirect.Allow"), 1},
@@ -206,6 +232,7 @@ void FRicocheyPerformanceProfile::ApplyFluidProfile()
         {TEXT("sg.EffectsQuality"), 1},
         {TEXT("sg.FoliageQuality"), 1},
         {TEXT("sg.ShadingQuality"), 1},
+        {TEXT("r.AntiAliasingMethod"), 2},
         {TEXT("r.DynamicGlobalIlluminationMethod"), 0},
         {TEXT("r.ReflectionMethod"), 0},
         {TEXT("r.Lumen.DiffuseIndirect.Allow"), 0},
@@ -264,6 +291,7 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
         {TEXT("sg.EffectsQuality"), 4},
         {TEXT("sg.FoliageQuality"), 4},
         {TEXT("sg.ShadingQuality"), 4},
+        {TEXT("r.AntiAliasingMethod"), 4},
         {TEXT("r.DynamicGlobalIlluminationMethod"), 1},
         {TEXT("r.ReflectionMethod"), 1},
         {TEXT("r.Lumen.DiffuseIndirect.Allow"), 1},
@@ -346,11 +374,57 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
     const bool bRayReconstruction = bDlssSuperResolution
         && SetIntIfAvailable(TEXT("r.NGX.DLSS.DenoiserMode"), 1);
 
-    UE_LOG(
-        LogTemp,
-        Display,
-        TEXT("Ricochey PC Ultra Max: %s | HWRT/Lumen Hit Lighting/RT shadows/TSR history %.0f%% @ %dx%d/fog %dx%d | DLSS SR=%s FG=%s Reflex=%s RR=%s"),
+    const auto ResolvedInt = [](const TCHAR* Name) -> int32
+    {
+        if (const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+        {
+            return Variable->GetInt();
+        }
+        return INDEX_NONE;
+    };
+    const auto ResolvedFloat = [](const TCHAR* Name) -> float
+    {
+        if (const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+        {
+            return Variable->GetFloat();
+        }
+        return -1.0f;
+    };
+
+    const int32 ResolvedAa = ResolvedInt(TEXT("r.AntiAliasingMethod"));
+    const int32 ResolvedGi = ResolvedInt(TEXT("r.DynamicGlobalIlluminationMethod"));
+    const int32 ResolvedReflections = ResolvedInt(TEXT("r.ReflectionMethod"));
+    const int32 ResolvedHwrt = ResolvedInt(TEXT("r.Lumen.HardwareRayTracing"));
+    const int32 ResolvedReflectionHwrt = ResolvedInt(
+        TEXT("r.Lumen.Reflections.HardwareRayTracing"));
+    const int32 ResolvedReflectionHitLighting = ResolvedInt(
+        TEXT("r.Lumen.Reflections.HardwareRayTracing.HitLighting"));
+    const int32 ResolvedRtShadows = ResolvedInt(TEXT("r.RayTracing.Shadows"));
+    const int32 ResolvedVsm = ResolvedInt(TEXT("r.Shadow.Virtual.Enable"));
+    const float ResolvedScreenPercentage = ResolvedFloat(TEXT("r.ScreenPercentage"));
+    const bool bUltraProfileResolved = ResolvedAa == 4
+        && ResolvedGi == 1
+        && ResolvedReflections == 1
+        && ResolvedHwrt == 1
+        && ResolvedReflectionHwrt == 1
+        && ResolvedReflectionHitLighting == 1
+        && ResolvedRtShadows == 1
+        && ResolvedVsm == 1
+        && ResolvedScreenPercentage >= 50.0f;
+
+    const FString UltraProfileStatus = FString::Printf(
+        TEXT("RICOCHEY_ULTRA_PROFILE_STATUS status=%s adapter=%s AA=%d GI=%d reflections=%d HWRT=%d reflectionHWRT=%d hitLighting=%d RTshadows=%d VSM=%d screen=%.1f%% TSRhistory=%.0f%% output=%dx%d fog=%dx%d DLSS=%s FG=%s Reflex=%s RR=%s"),
+        bUltraProfileResolved ? TEXT("OK") : TEXT("ERROR"),
         *AdapterName(),
+        ResolvedAa,
+        ResolvedGi,
+        ResolvedReflections,
+        ResolvedHwrt,
+        ResolvedReflectionHwrt,
+        ResolvedReflectionHitLighting,
+        ResolvedRtShadows,
+        ResolvedVsm,
+        ResolvedScreenPercentage,
         TsrHistoryPercentage,
         OutputResolution.X,
         OutputResolution.Y,
@@ -360,5 +434,16 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
         bFrameGeneration ? TEXT("on") : TEXT("plugin absent"),
         bReflex ? TEXT("on") : TEXT("plugin absent"),
         bRayReconstruction ? TEXT("on") : TEXT("plugin absent"));
-    return true;
+    UE_LOG(LogTemp, Display, TEXT("%s"), *UltraProfileStatus);
+#if UE_BUILD_SHIPPING
+    // Les logs UE sont desactives dans le binaire joueur. Exposer uniquement
+    // ce readback machine permet au smoke de prouver le profil reel sans
+    // activer la journalisation Shipping generale.
+    FPlatformMisc::LowLevelOutputDebugStringf(TEXT("%s\n"), *UltraProfileStatus);
+#endif
+    if (!bUltraProfileResolved)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Ricochey Ultra profile did not resolve to its required renderer state"));
+    }
+    return bUltraProfileResolved;
 }

@@ -108,6 +108,46 @@ bool FRicocheyMobilePolicyParityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("ONE FINGER: held BOOST action also advances"), ExplicitBoost.bAdvance);
     TestTrue(TEXT("ONE FINGER: held BOOST action boosts"), ExplicitBoost.bBoost);
 
+    const FRicocheyMobileDrive CockpitIdle =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, false, false, false);
+    const FRicocheyMobileDrive CockpitLeft =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, true, false, false);
+    const FRicocheyMobileDrive CockpitRight =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, false, false, true);
+    const FRicocheyMobileDrive CockpitBoth =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, true, false, true);
+    const FRicocheyMobileDrive CockpitBoost =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, false, true, false);
+    const FRicocheyMobileDrive CockpitLeftAndBoost =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, true, true, false);
+    const FRicocheyMobileDrive CockpitBoostReleasedButLeftHeld =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, true, false, false);
+    const FRicocheyMobileDrive CockpitAllReleased =
+        FRicocheyMobileControls::DriveFromCockpitButtons(true, false, false, false);
+    const FRicocheyMobileDrive CockpitPaused =
+        FRicocheyMobileControls::DriveFromCockpitButtons(false, true, true, true);
+    TestFalse(TEXT("Cockpit: no held button stays stopped"), CockpitIdle.bAdvance);
+    TestTrue(TEXT("Cockpit: left button advances"), CockpitLeft.bAdvance);
+    TestFalse(TEXT("Cockpit: left button does not boost"), CockpitLeft.bBoost);
+    TestTrue(TEXT("Cockpit: right button advances"), CockpitRight.bAdvance);
+    TestFalse(TEXT("Cockpit: right button does not boost"), CockpitRight.bBoost);
+    TestTrue(TEXT("Cockpit: both side buttons still advance"), CockpitBoth.bAdvance);
+    TestFalse(TEXT("Cockpit: both side buttons still do not boost"), CockpitBoth.bBoost);
+    TestTrue(TEXT("Cockpit: center boost also advances"), CockpitBoost.bAdvance);
+    TestTrue(TEXT("Cockpit: center button boosts"), CockpitBoost.bBoost);
+    TestTrue(TEXT("Cockpit: side and center can be held by independent fingers"),
+        CockpitLeftAndBoost.bAdvance && CockpitLeftAndBoost.bBoost);
+    TestTrue(TEXT("Cockpit: releasing center preserves the held side advance"),
+        CockpitBoostReleasedButLeftHeld.bAdvance);
+    TestFalse(TEXT("Cockpit: releasing center clears boost immediately"),
+        CockpitBoostReleasedButLeftHeld.bBoost);
+    TestFalse(TEXT("Cockpit: releasing every button cannot latch advance"),
+        CockpitAllReleased.bAdvance);
+    TestFalse(TEXT("Cockpit: releasing every button cannot latch boost"),
+        CockpitAllReleased.bBoost);
+    TestFalse(TEXT("Cockpit: paused buttons cannot advance"), CockpitPaused.bAdvance);
+    TestFalse(TEXT("Cockpit: paused buttons cannot boost"), CockpitPaused.bBoost);
+
     const FRicocheyMobileDrive Paused = FRicocheyMobileControls::Drive(
         ERicocheyMobileControlMode::OneFinger, false, 2);
     TestFalse(TEXT("Paused gameplay never advances"), Paused.bAdvance);
@@ -128,8 +168,8 @@ bool FRicocheyMobilePolicyParityTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Paused short tap never advances"), PausedTap.bAdvance);
     TestFalse(TEXT("Paused short tap never boosts"), PausedTap.bBoost);
 
-    TestEqual(TEXT("Touch settings schema migrates to virtual throttle v4"),
-        FRicocheyMobileControls::SettingsVersion, 4);
+    TestEqual(TEXT("Touch settings schema migrates to three cockpit buttons v5"),
+        FRicocheyMobileControls::SettingsVersion, 5);
     TestFalse(TEXT("Gameplay touch end must reach the scene viewport"),
         FRicocheyMobileControls::ShouldConsumeTouchEnd(false));
     TestTrue(TEXT("HUD touch end remains consumed by Slate"),
@@ -169,6 +209,57 @@ bool FRicocheyMobileVirtualThrottleStylesTest::RunTest(const FString& Parameters
     TestFalse(
         TEXT("A flush without a captured gesture does not preserve stale input"),
         FRicocheyMobileControls::ShouldPreserveCapturedGesture(true, false, false, true));
+    TestFalse(
+        TEXT("Paddle drag never takes exclusive Slate capture"),
+        FRicocheyMobileControls::UsesExclusiveSlateCapture(
+            ERicocheySlateTouchRole::Paddle));
+    TestFalse(
+        TEXT("AVANCER/BOOST never steals the paddle Slate capture"),
+        FRicocheyMobileControls::UsesExclusiveSlateCapture(
+            ERicocheySlateTouchRole::CockpitDrive));
+    TestFalse(
+        TEXT("A regular HUD switch never steals the paddle Slate capture"),
+        FRicocheyMobileControls::UsesExclusiveSlateCapture(
+            ERicocheySlateTouchRole::OtherHud));
+
+    FRicocheyCockpitTouchState TouchState;
+    TouchState.Press(11, ERicocheyCockpitTouchButton::AdvanceLeft);
+    TestTrue(
+        TEXT("AVANCER is held by its own pointer"),
+        TouchState.ResolveDrive(true).bAdvance);
+    TouchState.HandleSlateTransition(true);
+    TestTrue(
+        TEXT("Internal focus/capture transition preserves AVANCER"),
+        TouchState.ResolveDrive(true).bAdvance);
+    TouchState.Release(22);
+    TestTrue(
+        TEXT("Ending an unrelated paddle pointer cannot release AVANCER"),
+        TouchState.ResolveDrive(true).bAdvance);
+    TouchState.Press(22, ERicocheyCockpitTouchButton::Boost);
+    TestTrue(
+        TEXT("A second pointer can hold BOOST without replacing AVANCER"),
+        TouchState.ResolveDrive(true).bAdvance && TouchState.ResolveDrive(true).bBoost);
+    TouchState.Release(22);
+    TestTrue(
+        TEXT("Releasing BOOST preserves the independent AVANCER pointer"),
+        TouchState.ResolveDrive(true).bAdvance && !TouchState.ResolveDrive(true).bBoost);
+    TouchState.HandleSlateTransition(false);
+    TestFalse(
+        TEXT("Real application deactivation clears every cockpit pointer"),
+        TouchState.ResolveDrive(true).bAdvance || TouchState.ResolveDrive(true).bBoost);
+
+    FRicocheyCockpitTouchState RecycledPointerState;
+    RecycledPointerState.Press(7, ERicocheyCockpitTouchButton::Boost);
+    RecycledPointerState.Press(7, ERicocheyCockpitTouchButton::AdvanceRight);
+    TestTrue(
+        TEXT("A recycled pointer receives only its newest cockpit role"),
+        RecycledPointerState.ResolveDrive(true).bAdvance
+            && !RecycledPointerState.ResolveDrive(true).bBoost);
+    RecycledPointerState.Release(7);
+    TestFalse(
+        TEXT("The matching global END clears a recycled pointer"),
+        RecycledPointerState.ResolveDrive(true).bAdvance
+            || RecycledPointerState.ResolveDrive(true).bBoost);
 
     const FVector2D LowerPress(0.50, 0.76);
     const FVector2D UpperPress(0.50, 0.18);
@@ -818,6 +909,54 @@ bool FRicocheyMobileHapticCadenceTest::RunTest(const FString& Parameters)
         FRicocheyMobileControls::TuneHaptic(0.63f, 0.24f, false);
     TestEqual(TEXT("Desktop amplitude is preserved"), Desktop.Amplitude, 0.63f, 0.001f);
     TestEqual(TEXT("Desktop duration is preserved"), Desktop.DurationSeconds, 0.24f, 0.001f);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyCockpitResetNoResurrectionTest,
+    "Ricochey.Input.Mobile.CockpitResetCannotResurrectDrive",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyCockpitResetNoResurrectionTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    // REGRESSION 18/07 : le controleur vidait ses verrous (rotation de l'ecran
+    // avec un pouce encore pose) SANS vider le latch du cockpit. Les deux etats
+    // divergeaient : le bouton restait dessine allume mais n'agissait plus, et
+    // le moindre evenement suivant — y compris le RELACHE d'un AUTRE doigt —
+    // republiait le role perime et RALLUMAIT la commande toute seule.
+    // Invariant vise : apres un Reset, plus rien ne peut ressusciter la
+    // commande sans un NOUVEL appui.
+    FRicocheyCockpitTouchState Cockpit;
+    Cockpit.Press(1, ERicocheyCockpitTouchButton::AdvanceLeft);
+    Cockpit.Press(2, ERicocheyCockpitTouchButton::Boost);
+    FRicocheyMobileDrive Drive = Cockpit.ResolveDrive(true);
+    TestTrue(TEXT("Two thumbs drive advance"), Drive.bAdvance);
+    TestTrue(TEXT("Two thumbs drive boost"), Drive.bBoost);
+
+    // Rotation : le correctif fait passer CancelTouchActions -> Reset().
+    Cockpit.Reset();
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Reset clears advance"), Drive.bAdvance);
+    TestFalse(TEXT("Reset clears boost"), Drive.bBoost);
+    TestFalse(TEXT("Reset leaves no pressed button"), Cockpit.HasAnyPressed());
+
+    // LE bug : relacher un doigt encore reference republiait le role restant.
+    Cockpit.Release(2);
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Releasing a stale finger cannot re-ignite advance"), Drive.bAdvance);
+    TestFalse(TEXT("Releasing a stale finger cannot re-ignite boost"), Drive.bBoost);
+
+    Cockpit.Release(1);
+    Drive = Cockpit.ResolveDrive(true);
+    TestFalse(TEXT("Releasing the last stale finger stays inert"), Drive.bAdvance);
+    TestFalse(TEXT("Releasing the last stale finger stays inert (boost)"), Drive.bBoost);
+
+    // Seul un NOUVEL appui reactive la commande.
+    Cockpit.Press(3, ERicocheyCockpitTouchButton::AdvanceRight);
+    Drive = Cockpit.ResolveDrive(true);
+    TestTrue(TEXT("A fresh press re-arms advance"), Drive.bAdvance);
+    TestFalse(TEXT("A fresh advance press does not boost"), Drive.bBoost);
     return true;
 }
 

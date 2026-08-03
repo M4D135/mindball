@@ -20,10 +20,47 @@ enum class ERicocheyThrottleLevel : uint8
     Boost = 2,
 };
 
+// Le HUD Slate couvre tout le viewport et reçoit donc chaque MOVE sans capture.
+// Aucune commande tactile ne doit prendre la capture exclusive par utilisateur :
+// sur iOS, l'arrivée d'un second doigt ferait sinon perdre le premier.
+enum class ERicocheySlateTouchRole : uint8
+{
+    Paddle,
+    CockpitDrive,
+    OtherHud,
+};
+
 struct RICOCHEY_API FRicocheyMobileDrive
 {
     bool bAdvance = false;
     bool bBoost = false;
+};
+
+enum class ERicocheyCockpitTouchButton : uint8
+{
+    AdvanceLeft,
+    Boost,
+    AdvanceRight,
+};
+
+// Latch multi-touch du cockpit, indépendant de Slate. Chaque PointerIndex garde
+// son rôle jusqu'à son propre TouchEnded. Une transition interne de focus ou de
+// capture ne change rien ; seule une vraie désactivation de l'application vide
+// l'état. Cette classe pure permet de rejouer exactement les séquences iPhone.
+class RICOCHEY_API FRicocheyCockpitTouchState
+{
+public:
+    void Press(int32 PointerIndex, ERicocheyCockpitTouchButton Button);
+    void Release(int32 PointerIndex);
+    void Reset();
+    void HandleSlateTransition(bool bApplicationActive);
+    bool IsPressed(ERicocheyCockpitTouchButton Button) const;
+    bool HasAnyPressed() const;
+    int32 NumPressed() const;
+    FRicocheyMobileDrive ResolveDrive(bool bPlaying) const;
+
+private:
+    TMap<int32, ERicocheyCockpitTouchButton> PointerRoles;
 };
 
 struct RICOCHEY_API FRicocheyMobileTouchSample
@@ -96,9 +133,9 @@ public:
     static constexpr float TapMaxTravelPixels = 20.0f;
     static constexpr int32 ThrottleStyleCount = 10;
     static constexpr int32 ThrottlePositionCount = 3;
-    // v4 supprime definitivement la propulsion par comptage des doigts et
-    // introduit la commande HUD atomique 0/1/2.
-    static constexpr int32 SettingsVersion = 4;
+    // v5 remplace le levier tactile par trois boutons physiques de cockpit :
+    // AVANCE gauche, BOOST central, AVANCE droite.
+    static constexpr int32 SettingsVersion = 5;
 
     // Compatibilite du tracker historique : la visee tactile ne commande plus
     // jamais la propulsion, quel que soit le nombre de doigts.
@@ -109,16 +146,24 @@ public:
     static FRicocheyMobileDrive DriveFromThrottleLevel(
         bool bPlaying,
         int32 ThrottleLevel);
+    // Commande tactile v5. Les deux boutons lateraux sont equivalants et
+    // BOOST implique toujours AVANCE, comme un vrai afterburner.
+    static FRicocheyMobileDrive DriveFromCockpitButtons(
+        bool bPlaying,
+        bool bAdvanceLeft,
+        bool bBoost,
+        bool bAdvanceRight);
     static int32 ClampThrottleStyle(int32 StyleIndex);
     static int32 ClampThrottlePosition(int32 PositionIndex);
     static bool IsRelativeThrottleStyle(int32 StyleIndex);
-    // Une capture Slate appelle FlushPressedKeys même si l'application reste
-    // active. Le geste courant (raquette OU levier) doit alors survivre.
+    // Une transition Slate peut appeler FlushPressedKeys même si l'application
+    // reste active. Le geste courant (raquette OU bouton) doit alors survivre.
     static bool ShouldPreserveCapturedGesture(
         bool bGameplayScreen,
         bool bPaused,
         bool bHasCapturedGesture,
         bool bApplicationActive);
+    static bool UsesExclusiveSlateCapture(ERicocheySlateTouchRole Role);
     // Start/Current sont normalises dans la hitbox du levier (0..1).
     // Le retour est toujours Advance ou Boost tant que le doigt est maintenu.
     static int32 ResolveThrottleLevel(
@@ -163,6 +208,18 @@ class RICOCHEY_API FRicocheyMobileTouchTracker
 {
 public:
     void Reset(const FVector2D& CurrentPaddle = FVector2D::ZeroVector);
+    // Recale la cible sur la raquette REELLE au moment ou le tactile reprend
+    // la main apres la manette/le clavier (sinon le premier contact ramene la
+    // raquette a une cible perimee = recentrage interdit). Sans effet pendant
+    // un glisse en cours : la visee active n'est jamais perturbee.
+    void SyncPaddleTarget(const FVector2D& CurrentPaddle)
+    {
+        if (PrimaryFingerIndex == INDEX_NONE)
+        {
+            PaddleTarget = CurrentPaddle;
+            DragAnchorPaddle = CurrentPaddle;
+        }
+    }
     // Route evenementielle utilisee avant le prochain poll iOS. Elle neutralise
     // immediatement la propulsion et empeche la reutilisation d'un index de
     // doigt de reprendre une ancienne ancre.

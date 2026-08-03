@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
 #include "RicocheyPerformanceProfile.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -50,6 +51,28 @@ bool FRicocheyAdaptiveTsrHistoryTest::RunTest(const FString& Parameters)
         TEXT("4K fog keeps useful depth resolution"),
         FRicocheyPerformanceProfile::RecommendedFogGridSizeZ(FIntPoint(3840, 2160)),
         256);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyTsrProjectDefaultTest,
+    "Ricochey.Performance.TsrProjectDefault",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyTsrProjectDefaultTest::RunTest(const FString& Parameters)
+{
+    int32 AntiAliasingMethod = INDEX_NONE;
+    const bool bFound = GConfig != nullptr
+        && GConfig->GetInt(
+            TEXT("/Script/Engine.RendererSettings"),
+            TEXT("r.AntiAliasingMethod"),
+            AntiAliasingMethod,
+            GEngineIni);
+    TestTrue(TEXT("The project renderer config declares an anti-aliasing method"), bFound);
+    TestEqual(
+        TEXT("Linux master defaults to TSR (r.AntiAliasingMethod=4)"),
+        AntiAliasingMethod,
+        4);
     return true;
 }
 

@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "RicocheyPlayerController.h"
 #include "RicocheyProgress.h"
 #include "RicocheyStrings.h"
 #include "RicocheyUserSettings.h"
@@ -32,6 +33,31 @@ struct FScopedUserSettings
         FRicocheyUserSettings::LanguageIndex = Language;
     }
 };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyAttractMusicPolicyTest,
+    "Ricochey.Audio.AttractMusicPolicy",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyAttractMusicPolicyTest::RunTest(const FString& Parameters)
+{
+    TestTrue(TEXT("La musique joue au titre"),
+        ARicocheyPlayerController::ShouldPlayAttractMusic(
+            ERicocheyScreen::Title, false, true));
+    TestTrue(TEXT("La musique continue dans la demo attract"),
+        ARicocheyPlayerController::ShouldPlayAttractMusic(
+            ERicocheyScreen::Gameplay, true, true));
+    TestFalse(TEXT("La musique est coupee dans la partie joueur"),
+        ARicocheyPlayerController::ShouldPlayAttractMusic(
+            ERicocheyScreen::Gameplay, false, true));
+    TestFalse(TEXT("L'option utilisateur coupe titre et demo"),
+        ARicocheyPlayerController::ShouldPlayAttractMusic(
+            ERicocheyScreen::Gameplay, true, false));
+    TestFalse(TEXT("Les overlays ne relancent pas la musique"),
+        ARicocheyPlayerController::ShouldPlayAttractMusic(
+            ERicocheyScreen::Options, false, true));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

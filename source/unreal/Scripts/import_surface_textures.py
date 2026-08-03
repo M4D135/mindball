@@ -1,12 +1,24 @@
 """Import generated Ricochey PBR maps and enforce texture settings."""
 
+import sys
 from pathlib import Path
 
 import unreal
 
+SCRIPT_PATH = Path(__file__).resolve()
+SCRIPT_DIR = SCRIPT_PATH.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
-SOURCE_ROOT = Path(unreal.Paths.project_dir()) / "SourceAssets" / "Surfaces" / "Generated"
+from ricochey_asset_state import fingerprint_files, state_matches, write_state
+
+
+PROJECT_ROOT = Path(unreal.Paths.project_dir()).resolve()
+SOURCE_ROOT = PROJECT_ROOT / "SourceAssets" / "Surfaces" / "Generated"
 DESTINATION = "/Game/Ricochey/Art/Surfaces"
+DESTINATION_ROOT = PROJECT_ROOT / "Content" / "Ricochey" / "Art" / "Surfaces"
+STATE_FILE = PROJECT_ROOT / "SourceAssets" / "ImportState" / "surfaces.json"
+STATE_HELPER = SCRIPT_DIR / "ricochey_asset_state.py"
 
 
 def set_if_supported(value, name, setting):
@@ -50,19 +62,48 @@ def configure_texture(asset_path, suffix):
 if not SOURCE_ROOT.is_dir():
     raise RuntimeError(f"Missing generated surface directory: {SOURCE_ROOT}")
 
-tasks = []
-assets = []
+manifest = SOURCE_ROOT / "manifest.json"
+if not manifest.is_file():
+    raise RuntimeError(f"Missing generated surface manifest: {manifest}")
+
+specifications = []
+source_files = [manifest]
+output_files = []
 for style_dir in sorted(path for path in SOURCE_ROOT.iterdir() if path.is_dir()):
     destination = f"{DESTINATION}/{style_dir.name}"
-    unreal.EditorAssetLibrary.make_directory(destination)
     for suffix in ("BC", "N", "ORME"):
         source = style_dir / f"T_{style_dir.name}_{suffix}.png"
         if not source.is_file():
             raise RuntimeError(f"Missing generated map: {source}")
-        tasks.append(import_task(source, destination))
-        assets.append((f"{destination}/{source.stem}", suffix))
+        asset_path = f"{destination}/{source.stem}"
+        output_file = DESTINATION_ROOT / style_dir.name / f"{source.stem}.uasset"
+        specifications.append((source, destination, asset_path, suffix))
+        source_files.append(source)
+        output_files.append(output_file)
 
-unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
-for asset_path, suffix in assets:
-    configure_texture(asset_path, suffix)
-unreal.log(f"RICOCHEY_SURFACES_IMPORTED count={len(assets)}")
+input_identity = {
+    "asset_count": len(specifications),
+    "engine": unreal.SystemLibrary.get_engine_version(),
+    "fingerprint_sha256": fingerprint_files(
+        [SCRIPT_PATH, STATE_HELPER, *source_files],
+        PROJECT_ROOT,
+    ),
+    "importer": "RicocheySurfaces",
+    "schema": 1,
+}
+
+if state_matches(STATE_FILE, input_identity, output_files, PROJECT_ROOT):
+    unreal.log(f"RICOCHEY_SURFACES_UP_TO_DATE count={len(specifications)}")
+else:
+    tasks = []
+    assets = []
+    for source, destination, asset_path, suffix in specifications:
+        unreal.EditorAssetLibrary.make_directory(destination)
+        tasks.append(import_task(source, destination))
+        assets.append((asset_path, suffix))
+
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    for asset_path, suffix in assets:
+        configure_texture(asset_path, suffix)
+    write_state(STATE_FILE, input_identity, output_files, PROJECT_ROOT)
+    unreal.log(f"RICOCHEY_SURFACES_IMPORTED count={len(assets)}")

@@ -138,6 +138,7 @@ printf '%s\n' \
   "started_utc=$STARTED_UTC" \
   "display=$DISPLAY_VALUE" \
   "requested_resolution=${RES_X}x${RES_Y}" \
+  "window_mode=windowed_force_res" \
   "duration_seconds=$SMOKE_DURATION" \
   > "$METADATA"
 
@@ -149,7 +150,7 @@ fi
 (
   cd "$ARCHIVE_DIR"
   exec env DISPLAY="$DISPLAY_VALUE" setsid "$LAUNCHER" \
-    -fullscreen -ResX="$RES_X" -ResY="$RES_Y" \
+    -windowed -ForceRes -ResX="$RES_X" -ResY="$RES_Y" -WinX=0 -WinY=0 \
     -vulkan -RicocheyUltra -NoSplash \
     -abslog="$ENGINE_LOG"
 ) > "$STDOUT_LOG" 2>&1 &

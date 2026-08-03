@@ -3,6 +3,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RHI.h"
@@ -411,9 +412,7 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
         && ResolvedVsm == 1
         && ResolvedScreenPercentage >= 50.0f;
 
-    UE_LOG(
-        LogTemp,
-        Display,
+    const FString UltraProfileStatus = FString::Printf(
         TEXT("RICOCHEY_ULTRA_PROFILE_STATUS status=%s adapter=%s AA=%d GI=%d reflections=%d HWRT=%d reflectionHWRT=%d hitLighting=%d RTshadows=%d VSM=%d screen=%.1f%% TSRhistory=%.0f%% output=%dx%d fog=%dx%d DLSS=%s FG=%s Reflex=%s RR=%s"),
         bUltraProfileResolved ? TEXT("OK") : TEXT("ERROR"),
         *AdapterName(),
@@ -435,6 +434,13 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
         bFrameGeneration ? TEXT("on") : TEXT("plugin absent"),
         bReflex ? TEXT("on") : TEXT("plugin absent"),
         bRayReconstruction ? TEXT("on") : TEXT("plugin absent"));
+    UE_LOG(LogTemp, Display, TEXT("%s"), *UltraProfileStatus);
+#if UE_BUILD_SHIPPING
+    // Les logs UE sont desactives dans le binaire joueur. Exposer uniquement
+    // ce readback machine permet au smoke de prouver le profil reel sans
+    // activer la journalisation Shipping generale.
+    FPlatformMisc::LowLevelOutputDebugStringf(TEXT("%s\n"), *UltraProfileStatus);
+#endif
     if (!bUltraProfileResolved)
     {
         UE_LOG(LogTemp, Error, TEXT("Ricochey Ultra profile did not resolve to its required renderer state"));

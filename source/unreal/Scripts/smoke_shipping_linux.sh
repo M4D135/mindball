@@ -85,6 +85,10 @@ mkdir -p -- "$OUTPUT_DIR"
 
 xdpyinfo -display "$DISPLAY_VALUE" >/dev/null 2>&1 \
   || die "display X11 inaccessible: $DISPLAY_VALUE"
+# Le launcher recoit deja le display explicitement, mais xdotool et import
+# consultent DISPLAY. Sans cet export, un appel SSH peut valider :0 avec
+# xdpyinfo puis chercher la fenetre sur un display absent ou different.
+export DISPLAY="$DISPLAY_VALUE"
 
 STDOUT_LOG="$OUTPUT_DIR/stdout.log"
 ENGINE_LOG="$OUTPUT_DIR/RicocheyShipping.log"

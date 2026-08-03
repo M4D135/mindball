@@ -32,6 +32,20 @@ assert_repo_clean()
   fi
 }
 
+reset_generated_directory()
+{
+  local generated_dir="$1"
+  case "$generated_dir" in
+    "$PROJECT_DIR/Saved/Cooked/Linux"|"$PROJECT_DIR/Saved/StagedBuilds/Linux"|"$PROJECT_DIR/Intermediate/Staging")
+      ;;
+    *)
+      die "refus de nettoyer un chemin hors liste blanche: $generated_dir"
+      ;;
+  esac
+  [[ ! -L "$generated_dir" ]] || die "refus de nettoyer un lien symbolique genere: $generated_dir"
+  rm -rf -- "$generated_dir"
+}
+
 write_sha256_manifest()
 {
   local root="$1"
@@ -302,6 +316,13 @@ fi
 if [[ "$MASTER_RELEASE" == "1" ]]; then
   assert_repo_clean "apres generation/imports/tests"
 fi
+
+# Un ancien ue.projectstore Zen suffit a faire relire un oplog mort au staging,
+# meme si le cook courant n'utilise pas Zen. Le package est donc toujours bati
+# depuis des sorties Cook/Stage vides, explicitement bornees sous le projet.
+reset_generated_directory "$PROJECT_DIR/Saved/Cooked/Linux"
+reset_generated_directory "$PROJECT_DIR/Saved/StagedBuilds/Linux"
+reset_generated_directory "$PROJECT_DIR/Intermediate/Staging"
 
 "$UAT" BuildCookRun \
   -project="$PROJECT_DIR/Ricochey.uproject" \

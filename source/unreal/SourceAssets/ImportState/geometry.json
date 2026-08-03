@@ -1,0 +1,26 @@
+{
+  "input": {
+    "asset_count": 15,
+    "engine": "5.8.0-55116800+++UE5+Release-5.8",
+    "fingerprint_sha256": "c4c55b55a0547b58bbd5748e5ea7f8901562361c64b1feb9096db70b9834afe1",
+    "importer": "RicocheyGeometry",
+    "schema": 1
+  },
+  "outputs": {
+    "Content/Ricochey/Art/Production/SM_RicocheyBall.uasset": "e66fb21aa4fa8b07c88d4002d28112eeee0d3cddf2cee884782caed6e954c7b8",
+    "Content/Ricochey/Art/Production/SM_RicocheyBrick.uasset": "ba7fe36a5112789a54baf02704ed8535191a3cd885ebe927f8156144b38ba7d0",
+    "Content/Ricochey/Art/Production/SM_RicocheyBumper.uasset": "97769dd785cb1c5baf1838108d404c1411fbb296ae304d8cae7db663f235440c",
+    "Content/Ricochey/Art/Production/SM_RicocheyCone.uasset": "4f3379af5830dafbe562d0f3087570143b29a42741136c28206b623a11d18673",
+    "Content/Ricochey/Art/Production/SM_RicocheyCylinder.uasset": "d60b4f76bc88008f9b9b74f0e978a15afaa110e296eacbd2a7062f88a6ea6cad",
+    "Content/Ricochey/Art/Production/SM_RicocheyFinish.uasset": "301918ab34a0402a45c103f15430cf4b9fab5347b1afa0c649235c2f84e721a5",
+    "Content/Ricochey/Art/Production/SM_RicocheyMagnetBody.uasset": "238d7732ea60536506261a67e374549a6ab013a70cb47f366af7cea31b7604ba",
+    "Content/Ricochey/Art/Production/SM_RicocheyMagnetTips.uasset": "5b83136a128c3387dcf75f4f440eb7581d2998c8d0b7ace4cf84eec185ca927e",
+    "Content/Ricochey/Art/Production/SM_RicocheyPaddleBeam.uasset": "d60628fa2f1492d720441a89424e5b6c0445b95d305b1ccc7bb23a30accbe36f",
+    "Content/Ricochey/Art/Production/SM_RicocheyPickup.uasset": "48f23bc99e104cfe37c72a68d69a785df89194a1e26a73396fcc5d171ec7d668",
+    "Content/Ricochey/Art/Production/SM_RicocheyPickupGeneric.uasset": "eed585202449e61543388441901434497783a1d24a0729ba676d2190c017b52c",
+    "Content/Ricochey/Art/Production/SM_RicocheyPickupLife.uasset": "bec6d879466e7b6cc528471a18e59bd35f759db6b7883b9343f1099afcb86be0",
+    "Content/Ricochey/Art/Production/SM_RicocheyPickupShield.uasset": "d347c16a4c7c2bf60f6f8c7915c7bb357e1a6755dd3f40dbb9357b52a5a1c6e8",
+    "Content/Ricochey/Art/Production/SM_RicocheyPickupX2.uasset": "8b23f0063f9caf2196b35591022ae1c224e0f5d6109d61da50b0314e2c8d941f",
+    "Content/Ricochey/Art/Production/SM_RicocheyPyramid.uasset": "e98a073ef18df7a8738f3721061d0b9f0fef67cab95886a0b383d279c9114405"
+  }
+}

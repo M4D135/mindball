@@ -268,6 +268,8 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     PostProcess->Settings.bOverride_SceneFringeIntensity = true;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     PostProcess->Settings.bOverride_LensFlareIntensity = true;
+    // Le profil Ultra active deja la qualite lens flare. Une intensite basse
+    // rend les sources neon et le soleil lisibles en 4K sans voiler le HUD.
     PostProcess->Settings.LensFlareIntensity = 0.0f;
     PostProcess->Settings.bOverride_ColorSaturation = true;
     PostProcess->Settings.ColorSaturation = FVector4(1.16f, 1.16f, 1.16f, 1.0f);
@@ -679,7 +681,7 @@ void ARicocheyTunnelPawn::BeginPlay()
     // tube en aplat blanc ni ajouter une aberration chromatique absente de l'oracle.
     PostProcess->Settings.BloomIntensity = bUltraEffects ? 0.66f : 0.54f;
     PostProcess->Settings.BloomThreshold = bUltraEffects ? 0.86f : 0.96f;
-    PostProcess->Settings.LensFlareIntensity = 0.0f;
+    PostProcess->Settings.LensFlareIntensity = bUltraEffects ? 0.10f : 0.0f;
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     Camera->PostProcessSettings = PostProcess->Settings;
     Fog->SetVolumetricFog(bUltraEffects);
@@ -734,7 +736,10 @@ void ARicocheyTunnelPawn::BeginPlay()
             UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(PaddleMaterial, this);
             Piece->SetMaterial(0, Dynamic);
             Dynamic->SetVectorParameterValue(TEXT("Color"), PlayerPalette.Primary);
-            Dynamic->SetScalarParameterValue(TEXT("Opacity"), 0.96f);
+            Dynamic->SetScalarParameterValue(TEXT("EmissiveStrength"), 2.2f);
+            Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.055f);
+            Dynamic->SetScalarParameterValue(TEXT("Metallic"), 0.72f);
+            Dynamic->SetScalarParameterValue(TEXT("Specular"), 1.0f);
         }
     }
     if (PaddleGlass != nullptr && GlassMaterial != nullptr)
@@ -772,7 +777,10 @@ void ARicocheyTunnelPawn::BeginPlay()
             UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(PaddleMaterial, this);
             TwinPiece->SetMaterial(0, Dynamic);
             Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.72f, 0.35f));
-            Dynamic->SetScalarParameterValue(TEXT("Opacity"), 0.92f);
+            Dynamic->SetScalarParameterValue(TEXT("EmissiveStrength"), 2.2f);
+            Dynamic->SetScalarParameterValue(TEXT("Roughness"), 0.055f);
+            Dynamic->SetScalarParameterValue(TEXT("Metallic"), 0.72f);
+            Dynamic->SetScalarParameterValue(TEXT("Specular"), 1.0f);
         }
     }
 
@@ -2913,7 +2921,7 @@ void ARicocheyTunnelPawn::SetComfortFx(const bool bEnabled)
     bComfortFx = bEnabled;
     PostProcess->Settings.BloomIntensity = bComfortFx ? 0.30f : (bUltraVisuals ? 0.66f : 0.54f);
     PostProcess->Settings.BloomThreshold = bComfortFx ? 1.04f : (bUltraVisuals ? 0.86f : 0.96f);
-    PostProcess->Settings.LensFlareIntensity = 0.0f;
+    PostProcess->Settings.LensFlareIntensity = bComfortFx ? 0.0f : (bUltraVisuals ? 0.10f : 0.0f);
     PostProcess->Settings.SceneFringeIntensity = 0.0f;
     PostProcess->Settings.VignetteIntensity = bComfortFx ? 0.04f : 0.06f;
     Camera->PostProcessSettings = PostProcess->Settings;

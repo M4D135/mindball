@@ -56,6 +56,10 @@ source/godot/build-ios/Ricochey/dylibs/
 .vscode/
 .idea/
 
+# Bytecode Python généré par les commandlets Unreal.
+__pycache__/
+*.py[cod]
+
 # --- Unreal Engine (source/unreal) — ajouté 17/07 (1er commit Unreal) ---
 # Généré/reconstruit : jamais versionné (Intermediate seul = 1,3 Go).
 source/unreal/Binaries/

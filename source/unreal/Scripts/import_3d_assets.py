@@ -1,12 +1,24 @@
 """Import deterministic Blender meshes and enforce Unreal production settings."""
 
+import sys
 from pathlib import Path
 
 import unreal
 
+SCRIPT_PATH = Path(__file__).resolve()
+SCRIPT_DIR = SCRIPT_PATH.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
-SOURCE_ROOT = Path(unreal.Paths.project_dir()) / "SourceAssets" / "RicocheyKit" / "Generated"
+from ricochey_asset_state import fingerprint_files, state_matches, write_state
+
+
+PROJECT_ROOT = Path(unreal.Paths.project_dir()).resolve()
+SOURCE_ROOT = PROJECT_ROOT / "SourceAssets" / "RicocheyKit" / "Generated"
 DESTINATION = "/Game/Ricochey/Art/Production"
+DESTINATION_ROOT = PROJECT_ROOT / "Content" / "Ricochey" / "Art" / "Production"
+STATE_FILE = PROJECT_ROOT / "SourceAssets" / "ImportState" / "geometry.json"
+STATE_HELPER = SCRIPT_DIR / "ricochey_asset_state.py"
 ASSETS = (
     "SM_RicocheyBall",
     "SM_RicocheyPaddleBeam",
@@ -83,8 +95,30 @@ def enforce_mesh_settings(name):
     unreal.log(f"RICOCHEY_3D_IMPORTED {asset_path} extent={bounds.box_extent}")
 
 
-unreal.EditorAssetLibrary.make_directory(DESTINATION)
-unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([import_task(name) for name in ASSETS])
-for asset_name in ASSETS:
-    enforce_mesh_settings(asset_name)
-unreal.log("RICOCHEY_3D_IMPORT_READY")
+source_files = [SOURCE_ROOT / f"{name}.fbx" for name in ASSETS]
+for source_file in source_files:
+    if not source_file.is_file():
+        raise RuntimeError(f"Missing generated source mesh: {source_file}")
+output_files = [DESTINATION_ROOT / f"{name}.uasset" for name in ASSETS]
+input_identity = {
+    "asset_count": len(ASSETS),
+    "engine": unreal.SystemLibrary.get_engine_version(),
+    "fingerprint_sha256": fingerprint_files(
+        [SCRIPT_PATH, STATE_HELPER, *source_files],
+        PROJECT_ROOT,
+    ),
+    "importer": "RicocheyGeometry",
+    "schema": 1,
+}
+
+if state_matches(STATE_FILE, input_identity, output_files, PROJECT_ROOT):
+    unreal.log(f"RICOCHEY_3D_UP_TO_DATE count={len(ASSETS)}")
+else:
+    unreal.EditorAssetLibrary.make_directory(DESTINATION)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(
+        [import_task(name) for name in ASSETS]
+    )
+    for asset_name in ASSETS:
+        enforce_mesh_settings(asset_name)
+    write_state(STATE_FILE, input_identity, output_files, PROJECT_ROOT)
+    unreal.log("RICOCHEY_3D_IMPORT_READY")

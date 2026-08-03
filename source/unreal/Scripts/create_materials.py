@@ -1,10 +1,29 @@
 import os
+import sys
+from pathlib import Path
 
 import unreal
 
+SCRIPT_PATH = Path(__file__).resolve()
+SCRIPT_DIR = SCRIPT_PATH.parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
+from ricochey_asset_state import fingerprint_files, state_matches, write_state
+
+
+PROJECT_ROOT = Path(unreal.Paths.project_dir()).resolve()
 ROOT = "/Game/Materials"
-
+STATE_FILE = PROJECT_ROOT / "SourceAssets" / "ImportState" / "materials.json"
+STATE_HELPER = SCRIPT_DIR / "ricochey_asset_state.py"
+MATERIAL_NAMES = (
+    "M_RicocheyNeon",
+    "M_RicocheyBall",
+    "M_RicocheyPaddle",
+    "M_RicocheyGlass",
+    "M_RicocheyShell",
+    "M_RicocheySurface",
+)
 
 def reset_asset(name):
     path = f"{ROOT}/{name}"
@@ -343,7 +362,10 @@ def create_glass():
     material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     material.set_editor_property("two_sided", True)
-    material.set_editor_property("disable_depth_test", True)
+    # Le verre participe au depth test : il ne doit plus apparaitre par-dessus
+    # la raquette ou les portes situees devant lui. Son BRDF reste entierement
+    # eclaire et reflechissant sur la voie Linux Lumen/HWRT.
+    material.set_editor_property("disable_depth_test", False)
     color = vector_parameter(
         material,
         "Color",
@@ -351,11 +373,25 @@ def create_glass():
         -500,
         -80,
     )
-    opacity = scalar_parameter(material, "Opacity", 0.07, -500, 100)
     connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    connect_output(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+
+    opacity = scalar_parameter(material, "Opacity", 0.08, -500, 100)
+    fresnel = unreal.MaterialEditingLibrary.create_material_expression(
+        material,
+        unreal.MaterialExpressionFresnel,
+        node_pos_x=-500,
+        node_pos_y=450,
+    )
+    edge_opacity = scalar_parameter(material, "EdgeOpacity", 0.32, -500, 560)
+    fresnel_opacity = multiply(
+        material, fresnel, "", edge_opacity, "", -220, 450
+    )
+    shaped_opacity = add(
+        material, opacity, "", fresnel_opacity, "", 40, 270
+    )
+    connect_output(shaped_opacity, "", unreal.MaterialProperty.MP_OPACITY)
     connect_output(
-        scalar_parameter(material, "Roughness", 0.85, -260, 180),
+        scalar_parameter(material, "Roughness", 0.055, -260, 100),
         "",
         unreal.MaterialProperty.MP_ROUGHNESS,
     )
@@ -365,9 +401,14 @@ def create_glass():
         unreal.MaterialProperty.MP_METALLIC,
     )
     connect_output(
-        scalar_parameter(material, "Specular", 0.0, -260, 340),
+        scalar_parameter(material, "Specular", 1.0, -260, 260),
         "",
         unreal.MaterialProperty.MP_SPECULAR,
+    )
+    connect_output(
+        scalar_parameter(material, "Refraction", 1.02, -260, 360),
+        "",
+        unreal.MaterialProperty.MP_REFRACTION,
     )
     errors = unreal.MaterialEditingLibrary.recompile_material(material)
     if errors:
@@ -378,10 +419,10 @@ def create_glass():
 def create_paddle():
     material = reset_asset("M_RicocheyPaddle")
     material.set_editor_property("used_with_nanite", True)
-    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     material.set_editor_property("two_sided", True)
-    material.set_editor_property("disable_depth_test", True)
+    material.set_editor_property("disable_depth_test", False)
     color = vector_parameter(
         material,
         "Color",
@@ -389,9 +430,29 @@ def create_paddle():
         -500,
         -80,
     )
-    opacity = scalar_parameter(material, "Opacity", 0.96, -500, 100)
-    connect_output(color, "RGB", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    connect_output(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    connect_output(color, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    emissive_strength = scalar_parameter(
+        material, "EmissiveStrength", 2.2, -500, 100
+    )
+    emissive = multiply(
+        material, color, "RGB", emissive_strength, "", -180, 20
+    )
+    connect_output(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    connect_output(
+        scalar_parameter(material, "Roughness", 0.055, -500, 210),
+        "",
+        unreal.MaterialProperty.MP_ROUGHNESS,
+    )
+    connect_output(
+        scalar_parameter(material, "Metallic", 0.72, -500, 300),
+        "",
+        unreal.MaterialProperty.MP_METALLIC,
+    )
+    connect_output(
+        scalar_parameter(material, "Specular", 1.0, -500, 390),
+        "",
+        unreal.MaterialProperty.MP_SPECULAR,
+    )
     errors = unreal.MaterialEditingLibrary.recompile_material(material)
     if errors:
         raise RuntimeError("M_RicocheyPaddle: " + " | ".join(errors))
@@ -522,14 +583,33 @@ def create_surface():
     unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False)
 
 
+material_scope = os.environ.get("RICOCHEY_MATERIAL_SCOPE", "").lower()
 unreal.EditorAssetLibrary.make_directory(ROOT)
-if os.environ.get("RICOCHEY_MATERIAL_SCOPE", "").lower() == "ball":
+if material_scope == "ball":
     create_ball()
 else:
-    create_neon()
-    create_ball()
-    create_paddle()
-    create_glass()
-    create_shell()
-    create_surface()
+    output_files = [
+        PROJECT_ROOT / "Content" / "Materials" / f"{name}.uasset"
+        for name in MATERIAL_NAMES
+    ]
+    input_identity = {
+        "asset_count": len(MATERIAL_NAMES),
+        "engine": unreal.SystemLibrary.get_engine_version(),
+        "fingerprint_sha256": fingerprint_files(
+            [SCRIPT_PATH, STATE_HELPER],
+            PROJECT_ROOT,
+        ),
+        "importer": "RicocheyMaterials",
+        "schema": 1,
+    }
+    if state_matches(STATE_FILE, input_identity, output_files, PROJECT_ROOT):
+        unreal.log(f"RICOCHEY_MATERIALS_UP_TO_DATE count={len(MATERIAL_NAMES)}")
+    else:
+        create_neon()
+        create_ball()
+        create_paddle()
+        create_glass()
+        create_shell()
+        create_surface()
+        write_state(STATE_FILE, input_identity, output_files, PROJECT_ROOT)
 unreal.log("RICOCHEY_MATERIALS_READY")

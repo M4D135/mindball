@@ -7,14 +7,14 @@
         100.0
       ],
       "fbx": {
-        "bytes": 312028,
+        "bytes": 312156,
         "file": "SM_RicocheyBall.fbx",
-        "sha256": "1de002db7c3dfc2ee5ddf819722274b23bf327a97812ace34670e0017e61be9e"
+        "sha256": "a6006a0368768ccf07c3c3a73aac28652a43fc291daa8b447e15b808325c9ec0"
       },
       "glb": {
         "bytes": 207448,
         "file": "SM_RicocheyBall.glb",
-        "sha256": "9da6da0246fb43e73fdd5480dccd2255098a1735b20e360e305a54b4a12c31a2"
+        "sha256": "aa7d80f768a4033b254e969c970aa434840e2af1604890152f7999cc841365e8"
       },
       "materials": 1,
       "name": "SM_RicocheyBall",
@@ -30,7 +30,7 @@
       "fbx": {
         "bytes": 15452,
         "file": "SM_RicocheyPaddleBeam.fbx",
-        "sha256": "07f0f2ebd7305ba2c8f3993bb354a89417d6380b818c6cbea43ac9acd7af2e7f"
+        "sha256": "0c748b195fa5cc49720fff9e8434b8704f0b443bd16813d0319d7d684aa3a97f"
       },
       "glb": {
         "bytes": 2032,
@@ -49,9 +49,9 @@
         86.0
       ],
       "fbx": {
-        "bytes": 215228,
+        "bytes": 215180,
         "file": "SM_RicocheyPickup.fbx",
-        "sha256": "c619c5aecfd07ad0524e02446402b89ee9b7c156c136847bf0413ff76b218146"
+        "sha256": "7997b50dcdfb02fc441c8f121d262836578ad7ca6e84d75ee6d1235ea73883ca"
       },
       "glb": {
         "bytes": 150108,
@@ -72,7 +72,7 @@
       "fbx": {
         "bytes": 20924,
         "file": "SM_RicocheyCylinder.fbx",
-        "sha256": "69a607d9c3df9efad7c98986df93f9746edeb95e8f0104cf48d0ce7e414cc843"
+        "sha256": "55bb4962b84fce9217c236ce4aef5473bd2e1c004f2accae057c19b391e3e3e2"
       },
       "glb": {
         "bytes": 8600,
@@ -93,7 +93,7 @@
       "fbx": {
         "bytes": 17756,
         "file": "SM_RicocheyCone.fbx",
-        "sha256": "9a346695afc4437f6528c117a9b496fa9e07e1050c02519413ac9a71ab9ec39b"
+        "sha256": "0cbcae06de3479fe5f289b5f032638178bc79faf258e3d62cab9dafacf2c3a34"
       },
       "glb": {
         "bytes": 4904,
@@ -114,7 +114,7 @@
       "fbx": {
         "bytes": 15484,
         "file": "SM_RicocheyPyramid.fbx",
-        "sha256": "3cddc605b0abf0181b4bc72cf0d0d03a8f6707f76897c8ab63242be98c7f0183"
+        "sha256": "5d3903d373677896fbf2b30691e5a5bc3e93d4ccaab0b3cf98198ec426fe82b5"
       },
       "glb": {
         "bytes": 1732,
@@ -135,7 +135,7 @@
       "fbx": {
         "bytes": 47356,
         "file": "SM_RicocheyMagnetBody.fbx",
-        "sha256": "9decd177336bff83e8ba1894b7735d7a88acfa52031d2c6e9e25fc729c70d2d2"
+        "sha256": "633081e27539902f5d1c3758de2e0cb9f025741fcc4a056e5896eedaff5b464a"
       },
       "glb": {
         "bytes": 73948,
@@ -156,7 +156,7 @@
       "fbx": {
         "bytes": 25676,
         "file": "SM_RicocheyMagnetTips.fbx",
-        "sha256": "810189f5339c431a5c596b848476c3cdf6a1447adcea2fd88b7d6a1222fedea5"
+        "sha256": "43826c02025ceffcd1f77b167a26bea200a5a9889225d942c77a32be35f03654"
       },
       "glb": {
         "bytes": 28028,
@@ -177,7 +177,7 @@
       "fbx": {
         "bytes": 34588,
         "file": "SM_RicocheyPickupLife.fbx",
-        "sha256": "7bbe7dbaefe782430be80d52da38d2f9c1bd9fc7a15b760d706a717388e88f0f"
+        "sha256": "e6aed8a4fda951e3ea6cc06e06c9b8e6cd4bd20842594bc5d535f105ea1cd39f"
       },
       "glb": {
         "bytes": 41184,
@@ -198,7 +198,7 @@
       "fbx": {
         "bytes": 34188,
         "file": "SM_RicocheyPickupShield.fbx",
-        "sha256": "f7371e7237901ef0198bcc3bac8265757faddcfba98ef6779f3188f82170fd20"
+        "sha256": "c8cae6c2f33c0f4a63fa466a02a172441f77776bc7c70fd890e470d0d7480628"
       },
       "glb": {
         "bytes": 42940,
@@ -219,7 +219,7 @@
       "fbx": {
         "bytes": 32748,
         "file": "SM_RicocheyPickupX2.fbx",
-        "sha256": "906e2682e989a6f63314b859ef08e7c68a0343133abdeec00eeb8f080ded71a4"
+        "sha256": "52b3d92a1ae78b16cf57dd2bac2b7fb3aef1e8f17fffa494ddace80e5ef9e122"
       },
       "glb": {
         "bytes": 41496,
@@ -240,7 +240,7 @@
       "fbx": {
         "bytes": 21164,
         "file": "SM_RicocheyPickupGeneric.fbx",
-        "sha256": "ebcbf097c09b725dd82a8b3fe6195b0b02909d7f7c604334d8027260200276db"
+        "sha256": "3b8504f1500d6cef9397edb4476bbdceff673676d6a74254cd23b122405c6107"
       },
       "glb": {
         "bytes": 14720,
@@ -259,14 +259,14 @@
         100.0
       ],
       "fbx": {
-        "bytes": 171916,
+        "bytes": 171932,
         "file": "SM_RicocheyBumper.fbx",
-        "sha256": "f85e0db805b8720cfebfbef44c92d61cc57d4aa99c28449a8f23573ad996251b"
+        "sha256": "7d3cd1c20978cbbd2c6caab5c8336b206106b45f932947309b909c61c520baf9"
       },
       "glb": {
         "bytes": 115108,
         "file": "SM_RicocheyBumper.glb",
-        "sha256": "bc1fcc7c53c86e9ff6b28097ec01ebe276d7e880a2e1ee37e8276ec01b038dc5"
+        "sha256": "0b5833844c899d8fa02d3714caa0140d77155c4ff6a52ba84d150e2afbcea57c"
       },
       "materials": 1,
       "name": "SM_RicocheyBumper",
@@ -282,7 +282,7 @@
       "fbx": {
         "bytes": 37308,
         "file": "SM_RicocheyBrick.fbx",
-        "sha256": "2ea4e8633719242c08a196ef0e3c8eb52f8c6db0cfcc8a700bbde2141fdadb3a"
+        "sha256": "9391e782c7209b4d0ac5df0b6f2583857d0daa57f5e29b8d950acbaa2319455d"
       },
       "glb": {
         "bytes": 54940,
@@ -303,7 +303,7 @@
       "fbx": {
         "bytes": 30444,
         "file": "SM_RicocheyFinish.fbx",
-        "sha256": "f29e229f37d9130a51cae9362ab14dc200b9342bf425a34d2fad93ecdb24931a"
+        "sha256": "08cd826dd0baedc0168b3f9a46e6179279f321d4a64fb3483ce67f8b0fd053a7"
       },
       "glb": {
         "bytes": 41452,

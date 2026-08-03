@@ -2,286 +2,286 @@
   "generator": "Ricochey deterministic procedural PBR generator",
   "provenance": "Original mathematical textures; no source photograph is embedded or sampled.",
   "schema": 1,
-  "size": 1024,
+  "size": 4096,
   "styles": {
     "bamboo_slats": {
       "BC": {
         "file": "T_bamboo_slats_BC.png",
-        "sha256": "5e11e8e484263a26034eca0ca44b650a144d303c8782b6372bc9139500255e4c"
+        "sha256": "2a8a8adf50f30e1561c9421d53e437db2507c9647e3895224b00c9678f08557d"
       },
       "N": {
         "file": "T_bamboo_slats_N.png",
-        "sha256": "37a8b14d5fa6d17afb1c9f60c39bf0a3ba55e9b34f53715f131105f909ce101c"
+        "sha256": "439a11b3917df8cbda4a1f56271a1d8fc885b966319c4eb675a58e99db2b3a6a"
       },
       "ORME": {
         "file": "T_bamboo_slats_ORME.png",
-        "sha256": "c2d5662fcb41f31fe2af0be9f9e15bf65283a979e1071f4739f4979de1f9d0e5"
+        "sha256": "b9df13ed76a5004ad1a16b07a9ac98532541f488c96f26811b0ae12a15df76a4"
       }
     },
     "brushed_steel": {
       "BC": {
         "file": "T_brushed_steel_BC.png",
-        "sha256": "b6c235c2fc1b847c33ac587e1ac882058d5e3e3fb17ee8150c8b50f3bce21086"
+        "sha256": "dd798428c5cbb4a316825e71921f0e050762eb12eb17df8ddc18a9aac4cf519c"
       },
       "N": {
         "file": "T_brushed_steel_N.png",
-        "sha256": "2361a002276c6b09b7f95c57bff61c3b195aeca418c895f82b323849b2dbfb56"
+        "sha256": "c74dbaa60275aa8a542014e64c904e7a743e47f833315da4971ffac5024589eb"
       },
       "ORME": {
         "file": "T_brushed_steel_ORME.png",
-        "sha256": "83674c95fc1626f108a1f2d4dbdcd04c0c5546d62b3c8b69c075d03fc32b01ce"
+        "sha256": "cbdc5012b24813a2150f0f0ec2803fa50ece54fe567423de59de90dcc057a7f3"
       }
     },
     "carbon_fiber": {
       "BC": {
         "file": "T_carbon_fiber_BC.png",
-        "sha256": "8917725fb075f4590e42ab40693990ec96c2b63e5e9c7b381e699d7c64f57a4f"
+        "sha256": "668714b78227fb67412d3c43a3cd32dac1a1918bb00d9f081c5ac65811428496"
       },
       "N": {
         "file": "T_carbon_fiber_N.png",
-        "sha256": "8effa4851542e158c8bf504343ea17f76bb9531bf2f698318722c8c8904828d0"
+        "sha256": "56b98c7d11e3c52aa8e24b57e54f7126e25aa174682d6f82115e4bb0cb86628c"
       },
       "ORME": {
         "file": "T_carbon_fiber_ORME.png",
-        "sha256": "c6f84570f18f78c0f30c78c1b2ee15ac0255452b591d5279db057000fcec346a"
+        "sha256": "111f7e758c332cbaf06f476c5b33a39d348bcaefe4b035cb18c83ee7e0a0aa47"
       }
     },
     "ceramic_pearl": {
       "BC": {
         "file": "T_ceramic_pearl_BC.png",
-        "sha256": "2deea14072724a55d27af65fa0421cbad3849621e2a3ffae84cee1db88ead763"
+        "sha256": "b6d519283133c74600b79ddf9eec6123a1de3040e4851dc0bb40c25853c1df74"
       },
       "N": {
         "file": "T_ceramic_pearl_N.png",
-        "sha256": "6fa522da56eb3c794bb3a669af9383597a1ba61160ee0449b1dc1554a43f58aa"
+        "sha256": "28b547c10bcfc69e9f66e307b5b36676df60efdcc23411e865c0bb949c08ba28"
       },
       "ORME": {
         "file": "T_ceramic_pearl_ORME.png",
-        "sha256": "a8b860aa7eee0be53c3e25493ee4db109b5062cc7a1f623c457fe13b794bfded"
+        "sha256": "a48992d419e8a7416e73b8c45e4406201749a89b0e8c8569654f7d0c88fa4c1b"
       }
     },
     "chrome_panels": {
       "BC": {
         "file": "T_chrome_panels_BC.png",
-        "sha256": "80e30d412d3d7e9ece52161636e3e1757cd4ba123370c277c5e9de3307cf6681"
+        "sha256": "693ab1f6a62bba453543b51d914fa6c5c7aaf2b5d867b6ab9754482c308073bc"
       },
       "N": {
         "file": "T_chrome_panels_N.png",
-        "sha256": "2910031812a20cce95dc94ddc03e858dc8571b8411862ff860d3ef3a8064191d"
+        "sha256": "f48fe239392343724dc3eff784d5d3c12cdb8e8638e77ed183c0e1c6cd7e2423"
       },
       "ORME": {
         "file": "T_chrome_panels_ORME.png",
-        "sha256": "fe7691f0d141cb5bd15144162800a2f6d734edf3346901bf74cf8e3dff42885d"
+        "sha256": "4963334a8cdff30ab063fff7d1b82870632a6fd467496743604b1bf63ef2f5a1"
       }
     },
     "copper_patina": {
       "BC": {
         "file": "T_copper_patina_BC.png",
-        "sha256": "3aeeb8825f64a9b994838cb12847a87da362d748d24f5856a9ed10de7f75b52d"
+        "sha256": "a247cdda7aca471854849c61b8a0914474e7d333d4dbf3bf05a075eb4f4805ea"
       },
       "N": {
         "file": "T_copper_patina_N.png",
-        "sha256": "dbaee6da4659500a499ca0f97b2f9c79efdeb5c99f480616fcd24ae050ffcec8"
+        "sha256": "d71c94d14616a5d349466a4b87e26e629009cc09049120a9060c9afc92bbaa72"
       },
       "ORME": {
         "file": "T_copper_patina_ORME.png",
-        "sha256": "f7a61ef4700b099a896f3120c06d5113af0c11ce9342101c077d3b645755fd80"
+        "sha256": "e8b8dedf4f70f394855cbf805cf0f0bc5c1c63f053a2349d2936c34d08f992ca"
       }
     },
     "glazed_brick": {
       "BC": {
         "file": "T_glazed_brick_BC.png",
-        "sha256": "2d8bd04c5e80166143ee460bc0b8c9bf2b04d440d87d4dbad7c70b0040f1eb82"
+        "sha256": "0271923db8f7cf070f83c060bfc27f94ea767acc5617569d6e89fc8ca0cde147"
       },
       "N": {
         "file": "T_glazed_brick_N.png",
-        "sha256": "c1747f786ab8217fd4266b0ae1fbcc9b1073cae209c646938789b9ddfc0ef080"
+        "sha256": "80c0cccc6bfe890fc54e8788f791b55f6f7e0f30d25cc79e5b8172d66806fb4c"
       },
       "ORME": {
         "file": "T_glazed_brick_ORME.png",
-        "sha256": "e32b43922f052b2b2fedbced98bbb4145cd2ab88f41716ef19f2c2bf1db2222e"
+        "sha256": "e3b5440805fb40c89f459dccbc300112875325f1b483daf8650505faef3bd193"
       }
     },
     "gold_foil": {
       "BC": {
         "file": "T_gold_foil_BC.png",
-        "sha256": "e310fe240afa3e5802a8688b32f50a5c1f91cc4a2709e9a140993d29d482a7b9"
+        "sha256": "a384ba70e68874af631532bac4e398d98c9d672b1ad359333696fa125aa365b0"
       },
       "N": {
         "file": "T_gold_foil_N.png",
-        "sha256": "99b642eac8dda594fd4a74738efd8620100e04f3524e9e333d2677d2c2afd67c"
+        "sha256": "eb11898777f38ab531963faac6d0cc14a111352045ec81532df03540bada3c76"
       },
       "ORME": {
         "file": "T_gold_foil_ORME.png",
-        "sha256": "3c2425f0b914a581ffcc7ad5e29f079df5927136d2f5dcc0174aa8b436b539a3"
+        "sha256": "90fbd8887756287e48a7714d3d65af20402baf4c092c4021986e95bf0ed348ad"
       }
     },
     "gold_plaster": {
       "BC": {
         "file": "T_gold_plaster_BC.png",
-        "sha256": "e4c56c5e61dbe904a09a90d5b8e39e77397813f56f51ab3e2bd01eba97ccea2c"
+        "sha256": "5d733a665a6fbdd456bd44a7c5dea3033c681e5ef699ed5ac939c6e6c0abc1d9"
       },
       "N": {
         "file": "T_gold_plaster_N.png",
-        "sha256": "a077d27b4c6b75fdb034a7e311a57335b01e02743b2e08e6ebd66ad90532c0b4"
+        "sha256": "cac3c719a432c666918b462969b7bf7d26f7c47da4ed46ea2e63c4b530eb2f29"
       },
       "ORME": {
         "file": "T_gold_plaster_ORME.png",
-        "sha256": "d5bfca72c5145fe75b9568ad937c37697e764d9813a854065adcca0a17d39e4e"
+        "sha256": "658d7809cbce47cd77dd5b2cb66b38ff5f52772650c52d79aaa798bb6c04ed3e"
       }
     },
     "led_tiles": {
       "BC": {
         "file": "T_led_tiles_BC.png",
-        "sha256": "cc1d3f2e2283d72046bba7f501288a50cc1b1e0042d16007a42f15c007386239"
+        "sha256": "f6527870490878d39d18e11cf28abe07a44acebad59ac9eec50442a39f4d8888"
       },
       "N": {
         "file": "T_led_tiles_N.png",
-        "sha256": "5f9e7339d01639d42db376d329f6a90689e5788457ded85e01335f27c0be6288"
+        "sha256": "df356c08220e5bc6ef37d27fcc32b0f88709fa5bb5a3dc26327ff2a2d2e07810"
       },
       "ORME": {
         "file": "T_led_tiles_ORME.png",
-        "sha256": "873c692cfc188cb2c33587f307bb5c38fc7a18ec01645b1509a9f28a3d635559"
+        "sha256": "a4d499d85391359857acf4767859359f30d6f548fc314a3e4699bfb1582806c7"
       }
     },
     "molten_gold": {
       "BC": {
         "file": "T_molten_gold_BC.png",
-        "sha256": "44bdc57299ccab86fbf9f16b977884c7c6e007f9e132cbefe63b1c5e5908b7ec"
+        "sha256": "3ad433b77c5af11d9a4ecf75672a0bead2467922b4d65c8782dc07f7846658f5"
       },
       "N": {
         "file": "T_molten_gold_N.png",
-        "sha256": "13cb969c70d2495ebd0137291e5ba20c96170514fa35544b47ad0b5dbbd6deeb"
+        "sha256": "c2c5bf16fdacae2c7d34072e793e8a064368e5e3441c5d5983744ba98f4cb87f"
       },
       "ORME": {
         "file": "T_molten_gold_ORME.png",
-        "sha256": "b9e4c5da72f57c1e3f8f4f03404b1021ddafb5f2a0b89d54818f912c07e190a4"
+        "sha256": "5eb9f7417c6a9f48199494e6b446f0f111dc5a19323e6b0fa74b481b290d3308"
       }
     },
     "mosaic_glass": {
       "BC": {
         "file": "T_mosaic_glass_BC.png",
-        "sha256": "d17ff15ef5ecef4ca10dd3062913c960c696805ed1c6773b899f1b026a5ddb46"
+        "sha256": "ffa4fe0b466886134d2455b119f821f750db973205e00eb27d3e87e1e453edb2"
       },
       "N": {
         "file": "T_mosaic_glass_N.png",
-        "sha256": "259f0fb1625388dcbb2b496c43c143f3c013175ff3e99df12738036a4bb46ece"
+        "sha256": "1aa90e783007a44710dc6daa72f75e011102de9269ea29aad4b945547906594b"
       },
       "ORME": {
         "file": "T_mosaic_glass_ORME.png",
-        "sha256": "b01288336e9d0bc785358fb97f2c2396fac8e5e1af423ceea2d855a0cc80e430"
+        "sha256": "3966f7163634e8a4d9cff23ee3ef9f8b5ffbdcb051b968521341a380e2624fe3"
       }
     },
     "neon_liquid": {
       "BC": {
         "file": "T_neon_liquid_BC.png",
-        "sha256": "b508b2294df053a20e5d4fb5562d061c862bffd1e83f3afaf37a81a82de15b6b"
+        "sha256": "dee9b0d0dfe4b99b33260c16aa3557e8efd74cb839cc6d2dc59b7c8ea628c7d3"
       },
       "N": {
         "file": "T_neon_liquid_N.png",
-        "sha256": "4b159a35ed4713e76c4baf3abf698d6e6e9973198ad82ecac4a0468ba4a0e264"
+        "sha256": "1d0b54a2dd361f1ddb3bc6b06d4bbeedab56dfa5d8889c5c7723b05f005a11fa"
       },
       "ORME": {
         "file": "T_neon_liquid_ORME.png",
-        "sha256": "fee6a738445c94291aa151dca8a860fd558ccbb599865e36fa3cd37e251f35cb"
+        "sha256": "fe2b87e05a5aba803242fb70c88d2fdc623a55b5fa9f9294f9976e332f0afe41"
       }
     },
     "oak_planks": {
       "BC": {
         "file": "T_oak_planks_BC.png",
-        "sha256": "d3451c4e1ea5611179f4b4cbf173de5864062058234ab1df3f62e95feb764032"
+        "sha256": "7e4eba68e63527de58b626420ad021e8a215f2d58356ae1a237f9cc87b6eea27"
       },
       "N": {
         "file": "T_oak_planks_N.png",
-        "sha256": "4dbbfab13cbd8251270bf5ac7dfe523ed472d6bd4dd12c10b2bb4cfb93859a74"
+        "sha256": "c4c421ee1f183699181bef3cfd2eff1781b333b343aa1e2f1f3c84699f9dbeb2"
       },
       "ORME": {
         "file": "T_oak_planks_ORME.png",
-        "sha256": "e6484589c61f4ed1bed16048ea28490133347cdbedc2f7c0f53ebd2e76d8987f"
+        "sha256": "321af976cd5f28e541b9dc6f09f5ad1624a15e1aeddd1f39982dee35c3f0c62a"
       }
     },
     "obsidian_mirror": {
       "BC": {
         "file": "T_obsidian_mirror_BC.png",
-        "sha256": "189cbc41abb714dc13b566105754e00faa1450f0f39162173e2e1e82d5434f01"
+        "sha256": "1a36b1e489ccc3fd7e322c44fda2633b24b4fd6ba89043104a05870fb1384bdb"
       },
       "N": {
         "file": "T_obsidian_mirror_N.png",
-        "sha256": "206628ce753eb7c369a0e1f1aac3b568f8a657ac0514697ed7967c827181e65b"
+        "sha256": "ed621ff30fe67b837bbff35720cbb3bbf65468c1c06b334c20e000c9bb09fa95"
       },
       "ORME": {
         "file": "T_obsidian_mirror_ORME.png",
-        "sha256": "cb8bf07b4acccf2c058b4bf41454af2662d9af055d69234140eb74acb0a6e57b"
+        "sha256": "ef9ab643388fdef4a7ccfa6c85d88b819bc366e6a8da7fc5e449304ebba74aa9"
       }
     },
     "riveted_steel": {
       "BC": {
         "file": "T_riveted_steel_BC.png",
-        "sha256": "ca9d5508fca0623c4a0e63cda0f46cdabec5be2f3ca05cad6133b9e78f08c679"
+        "sha256": "071b1e2c9a67c760ccabfb3d20d5ae9a2cb70385926ed27594a933b9c7e805c6"
       },
       "N": {
         "file": "T_riveted_steel_N.png",
-        "sha256": "0682dd4d1f7916172039cc318409d77072183184690873320aa5e233e637df07"
+        "sha256": "f2236a6cfad92dc4a8f7b32c82f1240a6cf8f39b408d19331e4b2fcc6a401424"
       },
       "ORME": {
         "file": "T_riveted_steel_ORME.png",
-        "sha256": "6a486e2262e4793b58e40ee4ccb7b65e98c94b00493f513cedd38039344f63a7"
+        "sha256": "88c71cf54b0ea8406c5e867d2714fffa132a0a16077f2877c5173de85a49a018"
       }
     },
     "rusted_steel": {
       "BC": {
         "file": "T_rusted_steel_BC.png",
-        "sha256": "4752353ce90fd15d3930ca1a3ae8530ce000d4c7de6f65661ed9c756d8f6fb92"
+        "sha256": "f45b85777f31c478e72b217729a7277a0e7984cdda717cc0536c130cd98dcf4e"
       },
       "N": {
         "file": "T_rusted_steel_N.png",
-        "sha256": "67d34832dc1febde4705a78bf1116bfe42bf5a3d296d2f6f0d2ce3ba23efbd19"
+        "sha256": "6d0ec19d8dc42af0267bfeb98a5672eb060d87f6dd19da101cd9e623225b1b2b"
       },
       "ORME": {
         "file": "T_rusted_steel_ORME.png",
-        "sha256": "2505020cdddcd9f56c014e7b78891fc55a209885000b7ee3b532d5d4156894ae"
+        "sha256": "b3d1527c3431b2e8a5125d5b765cfe83e51b5f10162175ba4fdf23492bc71b96"
       }
     },
     "stained_glass": {
       "BC": {
         "file": "T_stained_glass_BC.png",
-        "sha256": "ea3e3ece4c6d44f868a65009c35800190836cd11fe3d4222271c727a3bcf64bd"
+        "sha256": "a6e2b35f7b6f093c20afd00b418081e00b4ffdae915f19ce862d6fe9298aef21"
       },
       "N": {
         "file": "T_stained_glass_N.png",
-        "sha256": "9f7ea2e4bc94edb0ef364e6af306f35f53ddadcb18043e93ae55e6f881e6f5c1"
+        "sha256": "5aa4c40e43e6cb1caf1e06d3aa985b232dc015eabee82802d2d80702d77eb289"
       },
       "ORME": {
         "file": "T_stained_glass_ORME.png",
-        "sha256": "591e8a4b5de6a753c19abd0a569bb43c81a11cc9311d3f02687a63cfa78a0c4c"
+        "sha256": "0138ab53b0f666db2c2c8adfb64dbc1aad81f58dc11d08cffcfce687b401f454"
       }
     },
     "walnut_planks": {
       "BC": {
         "file": "T_walnut_planks_BC.png",
-        "sha256": "a9605988375d0fc4d63c870e8af0afc243f1258696e8e66f7081ae210948c6da"
+        "sha256": "526a2a52fe7ca1496e54435e023e3257be5c81b9d185ae51831a294475312fe2"
       },
       "N": {
         "file": "T_walnut_planks_N.png",
-        "sha256": "848ce1e4fee1e02f9662e64d758a3aa52bca255a5f08f36334044ff32d033aa5"
+        "sha256": "d3b1374e5343c04d9e1accb7ffb4d3159ce4b14886308aa9419f76e4a90f01e2"
       },
       "ORME": {
         "file": "T_walnut_planks_ORME.png",
-        "sha256": "a0ba587b203d9277b81ad6644e727e842b147f0040c6e37d02e145ccc3a052ca"
+        "sha256": "925259c0f33189506afb32ffa71ae2a46aabc4c2d3f2b779ebec208dd65f21ed"
       }
     },
     "wet_concrete": {
       "BC": {
         "file": "T_wet_concrete_BC.png",
-        "sha256": "1a5faed0e89232d758c3b7f4db9c1a051e111292cd888de99bea9a73f99fcd43"
+        "sha256": "84f720e5297eef4e48df81abe2814f1d1df6851f5f307a19425b92f22c754a3e"
       },
       "N": {
         "file": "T_wet_concrete_N.png",
-        "sha256": "bdc6f6c012c07f09bd8096f13cbdfbe98679240ba5fdeaebd804ad139bbcbe52"
+        "sha256": "7b95686af182a112f814fb3f34245871db5c1c6c29f2c7147cc03617e05b70bb"
       },
       "ORME": {
         "file": "T_wet_concrete_ORME.png",
-        "sha256": "1a246de1875eb1496476fad8f9298bc8ec2fe7bd1143e6ab53916e0d2352ca7e"
+        "sha256": "b4408ad4128b6193fbd17bfbf8b95cd5ec2c9047dcdb7e6d276ffa60fd0fad44"
       }
     }
   }

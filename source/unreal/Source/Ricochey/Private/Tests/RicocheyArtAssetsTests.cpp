@@ -67,6 +67,58 @@ bool FRicocheyArtAssetsTest::RunTest(const FString& Parameters)
                 FHashedMaterialParameterInfo(TEXT("MirrorCube")), MirrorCube));
         TestNotNull(TEXT("Mirror cubemap fallback is valid"), MirrorCube);
     }
+    UMaterialInterface* PaddleMaterial = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/Materials/M_RicocheyPaddle.M_RicocheyPaddle"));
+    if (PaddleMaterial != nullptr)
+    {
+        float Roughness = 1.0f;
+        float Metallic = 0.0f;
+        float Specular = 0.0f;
+        float EmissiveStrength = 0.0f;
+        TestTrue(TEXT("Paddle exposes PBR roughness"),
+            PaddleMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Roughness")), Roughness));
+        TestTrue(TEXT("Paddle frame is polished"), Roughness <= 0.08f);
+        TestTrue(TEXT("Paddle exposes metallic response"),
+            PaddleMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Metallic")), Metallic));
+        TestTrue(TEXT("Paddle frame remains reflective"), Metallic >= 0.65f);
+        TestTrue(TEXT("Paddle exposes specular response"),
+            PaddleMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Specular")), Specular));
+        TestTrue(TEXT("Paddle specular is enabled"), Specular >= 0.9f);
+        TestTrue(TEXT("Paddle exposes restrained emissive lift"),
+            PaddleMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("EmissiveStrength")), EmissiveStrength));
+        TestTrue(TEXT("Paddle emission does not replace lighting"),
+            EmissiveStrength >= 1.0f && EmissiveStrength <= 3.0f);
+    }
+    UMaterialInterface* GlassMaterial = LoadObject<UMaterialInterface>(
+        nullptr, TEXT("/Game/Materials/M_RicocheyGlass.M_RicocheyGlass"));
+    if (GlassMaterial != nullptr)
+    {
+        float Roughness = 1.0f;
+        float Specular = 0.0f;
+        float Refraction = 1.0f;
+        float EdgeOpacity = 0.0f;
+        TestTrue(TEXT("Glass exposes PBR roughness"),
+            GlassMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Roughness")), Roughness));
+        TestTrue(TEXT("Glass stays polished"), Roughness <= 0.08f);
+        TestTrue(TEXT("Glass exposes specular response"),
+            GlassMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Specular")), Specular));
+        TestTrue(TEXT("Glass specular is enabled"), Specular >= 0.9f);
+        TestTrue(TEXT("Glass exposes refraction"),
+            GlassMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("Refraction")), Refraction));
+        TestTrue(TEXT("Glass refraction is physically plausible"),
+            Refraction > 1.0f && Refraction < 1.1f);
+        TestTrue(TEXT("Glass exposes Fresnel edge opacity"),
+            GlassMaterial->GetScalarParameterValue(
+                FHashedMaterialParameterInfo(TEXT("EdgeOpacity")), EdgeOpacity));
+        TestTrue(TEXT("Glass edge remains visible"), EdgeOpacity >= 0.25f);
+    }
     UStaticMesh* Ball = LoadObject<UStaticMesh>(
         nullptr, TEXT("/Game/Ricochey/Art/Production/SM_RicocheyBall.SM_RicocheyBall"));
     if (Ball != nullptr)

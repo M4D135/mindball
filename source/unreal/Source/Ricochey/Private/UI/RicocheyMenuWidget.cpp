@@ -102,8 +102,12 @@ const TCHAR* Str(const ERicocheyText Text)
 
 bool UseMobileTouchUi()
 {
+#if UE_BUILD_SHIPPING
+    return !FPlatformProperties::SupportsWindowedMode();
+#else
     return !FPlatformProperties::SupportsWindowedMode()
         || FParse::Param(FCommandLine::Get(), TEXT("RicocheyMobileUiPreview"));
+#endif
 }
 
 }

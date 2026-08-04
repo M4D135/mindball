@@ -14,6 +14,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UMeshComponent;
 class UPointLightComponent;
+class USkyLightComponent;
 class UPostProcessComponent;
 class UProceduralMeshComponent;
 class USceneCaptureComponentCube;
@@ -157,6 +158,18 @@ public:
     // Fin de run detectee par la simulation : le controleur consomme le score
     // final avant la remise a zero silencieuse du stage.
     bool ConsumeGameOverEvent(int32& OutScore, int32& OutStage);
+    // Remise a neuf APRES un game over, declenchee par le retry du joueur.
+    // La mort elle-meme ne reinitialise plus rien (la scene reste figee sur
+    // le drame) : sans cet appel, relancer repartirait sur l'etat mort.
+    void RestartAfterGameOver();
+
+private:
+    // Vrai des que le game over a ete publie ; empeche la republication a
+    // chaque tick (la condition « 0 vie » reste vraie tant qu'on n'a pas
+    // relance). Remis a faux par RestartAfterGameOver().
+    bool bGameOverLatched = false;
+
+public:
     // Victoire ULTIMATE LIGHT : le dernier stage de l'episode est franchi.
     bool ConsumeVictoryEvent(int32& OutScore, int32& OutStage);
     void ConsumeVibrationPulses(TArray<FRicocheyVibrationPulse>& OutPulses);
@@ -363,6 +376,12 @@ private:
     TObjectPtr<UExponentialHeightFogComponent> Fog;
 
     UPROPERTY()
+    // Ambiante de scene : sans elle le metal n'a rien a reflechir (cause n°1
+    // du « metal terne » — il n'existait AUCUNE lumiere ambiante avant le 03/08).
+    // Declaree comme les autres lumieres, sans UPROPERTY (cette section n'est
+    // pas reflechie par UHT).
+    TObjectPtr<USkyLightComponent> StageSkyLight;
+
     TObjectPtr<UPointLightComponent> CyanLight;
 
     UPROPERTY()

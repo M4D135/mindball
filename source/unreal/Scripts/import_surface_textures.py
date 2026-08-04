@@ -54,6 +54,17 @@ def configure_texture(asset_path, suffix):
         set_if_supported(texture, "srgb", False)
         set_if_supported(texture, "compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
     else:
+        # CORRECTIF 03/08 : les cartes BaseColor sont ecrites en valeurs
+        # LINEAIRES par generate_surface_textures.py (save_map fait
+        # simplement array * 255). Les importer en srgb=True faisait subir a
+        # ces valeurs un decodage sRGB->lineaire qu'elles n'auraient jamais du
+        # subir : l'acier ecrit a 0.50 etait echantillonne a 0.21, le chrome
+        # ecrit a 0.78 tombait a 0.57 au lieu de 0.95. A lui seul cet ecart
+        # coutait un facteur 2 a 3 sur la reflectance de TOUTES les familles
+        # metalliques — c'est la cause de fond du rendu pale et delave.
+        # REVERT 03/08 : passer les BaseColor en srgb=False a DELAVE
+        # l image au lieu de la corriger (murs quasi blancs). Le rendu pale
+        # ne venait donc pas de la, mais d une SUREXPOSITION accumulee.
         set_if_supported(texture, "srgb", True)
         set_if_supported(texture, "compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
     unreal.EditorAssetLibrary.save_loaded_asset(texture, only_if_is_dirty=False)

@@ -345,6 +345,16 @@ bool FRicocheyPerformanceProfile::ApplyForCurrentHardware()
         SetIntIfAvailable(Setting.Key, Setting.Value);
     }
 
+    // REFLETS METALLIQUES (David 03/08 : « je voulais plus du metallique avec
+    // joli reflets »). Lumen ne lance de VRAIS rayons de reflexion que sous
+    // r.Lumen.Reflections.MaxRoughnessToTrace, dont le defaut vaut 0.4 ;
+    // au-dessus il retombe sur le screen probe gather, tres basse resolution
+    // (aspect laiteux). Or les familles metalliques du jeu ont une rugosite
+    // effective de 0.45 a 0.86 : l'acier rivete, l'acier rouille, la feuille
+    // d'or et le cuivre patine ne recevaient donc AUCUN rayon malgre un
+    // metallic de 0.82 a 1.0. C'est LA raison du « metal terne ».
+    SetFloatIfAvailable(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), 0.85f);
+    SetFloatIfAvailable(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"), 0.85f);
     SetFloatIfAvailable(TEXT("r.ViewDistanceScale"), 3.0f);
     SetFloatIfAvailable(TEXT("r.Nanite.MaxPixelsPerEdge"), 0.25f);
     SetFloatIfAvailable(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), -2.5f);

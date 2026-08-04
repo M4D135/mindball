@@ -682,27 +682,24 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
         int32 FinalStage = 0;
         if (Tunnel->ConsumeGameOverEvent(FinalScore, FinalStage))
         {
-            // Choregraphie Shufflepuck : la boule TRAVERSE la vitre (0,35 s
-            // d'approche), fracas + explosion 3D, PUIS le panneau GAME OVER.
+            // CORRECTIF 03/08 (David : « on perd ca relance puis ca dit
+            // perdu, non, on perd on perd »). Il restait un timer de 1,6 s,
+            // vestige de la choregraphie supprimee : pendant ce delai le pawn
+            // avait DEJA remis le stage a neuf, donc le couloir REJOUAIT sous
+            // les yeux du joueur avant l'annonce. On gele et on annonce dans
+            // le MEME tick ; la remise a zero n'a lieu qu'au retry.
             bGameOverRecord = Progress.RegisterRunEnd(SelectedMode, FinalScore);
             Progress.Save();
             GameOverScore = FinalScore;
             GameOverStage = FinalStage;
-            GetWorldTimerManager().SetTimer(
-                GameOverIntroTimer,
-                FTimerDelegate::CreateWeakLambda(this, [this]()
-                {
-                    bGameOverActive = true;
-                    bGameplayPaused = true;
-                    SetPause(true);
-                    if (MenuWidget.IsValid())
-                    {
-                        MenuWidget->CancelTouchActions();
-                    }
-                    RefreshMenu();
-                }),
-                1.6f,
-                false);
+            bGameOverActive = true;
+            bGameplayPaused = true;
+            SetPause(true);
+            if (MenuWidget.IsValid())
+            {
+                MenuWidget->CancelTouchActions();
+            }
+            RefreshMenu();
         }
     }
     // Vibration : l'option VIBRE pilote enfin un vrai force feedback.
@@ -800,8 +797,13 @@ void ARicocheyPlayerController::DismissGameOver(const bool bRetry)
     bGameOverActive = false;
     if (bRetry)
     {
-        // La simulation a deja remis le stage a neuf (5 vies, score 0) :
-        // reprendre consiste simplement a lever la pause.
+        // La simulation n'est PLUS remise a neuf a la mort (elle reste gelee
+        // sur l'image du drame) : c'est ICI, au moment ou le joueur relance,
+        // qu'on repart proprement.
+        if (ARicocheyTunnelPawn* RetryTunnel = GetTunnelPawn())
+        {
+            RetryTunnel->RestartAfterGameOver();
+        }
         bGameplayPaused = false;
         SetPause(false);
         LastSeenStage = -1;

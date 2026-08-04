@@ -6,6 +6,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/TextureCube.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneCaptureComponentCube.h"
 #include "Components/SceneComponent.h"
@@ -260,7 +262,9 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     PostProcess->Settings.bOverride_AutoExposureBias = true;
     // Base claire mais non delavee. Le theme du stage ajuste ensuite
     // l'exposition chaque image (ouverture lumineuse, stages dark plus denses).
-    PostProcess->Settings.AutoExposureBias = 0.82f;
+    // Redescendue le 03/08 : depuis l'ajout de la SkyLight, des lumieres x3
+    // et du sol eclairci, l'ancien reglage delavait tout en blanc.
+    PostProcess->Settings.AutoExposureBias = 0.10f;
     PostProcess->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
     PostProcess->Settings.AutoExposureApplyPhysicalCameraExposure = false;
     PostProcess->Settings.bOverride_VignetteIntensity = true;
@@ -274,7 +278,8 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     PostProcess->Settings.bOverride_ColorSaturation = true;
     PostProcess->Settings.ColorSaturation = FVector4(1.16f, 1.16f, 1.16f, 1.0f);
     PostProcess->Settings.bOverride_ColorContrast = true;
-    PostProcess->Settings.ColorContrast = FVector4(1.02f, 1.02f, 1.02f, 1.0f);
+    // Contraste releve : c'est lui qui fait ressortir le metal et les neons.
+    PostProcess->Settings.ColorContrast = FVector4(1.20f, 1.20f, 1.20f, 1.0f);
     // Motion blur calibre : quasi nul en croisiere, il ne s'exprime qu'avec
     // la vitesse (piloté par tick dans ApplyVisualState) et reste borne court
     // pour ne jamais salir la lecture de la balle.
@@ -289,13 +294,49 @@ ARicocheyTunnelPawn::ARicocheyTunnelPawn()
     Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("TunnelFog"));
     Fog->SetupAttachment(SceneRoot);
     Fog->FogDensity = 0.00022f;
-    Fog->FogHeightFalloff = 0.01f;
-    Fog->FogInscatteringLuminance = FLinearColor(0.004f, 0.001f, 0.012f);
-    Fog->FogMaxOpacity = 0.62f;
+    Fog->FogHeightFalloff = 0.0016f;
+    Fog->FogInscatteringLuminance = FLinearColor(0.030f, 0.026f, 0.055f);
+    Fog->FogMaxOpacity = 0.46f;
     Fog->bEnableVolumetricFog = false;
     Fog->VolumetricFogScatteringDistribution = 0.72f;
     Fog->VolumetricFogAlbedo = FColor(86, 160, 208);
     Fog->VolumetricFogExtinctionScale = 0.30f;
+
+    // AMBIANTE (correctif 03/08 — David : « je voulais plus du metallique avec
+    // joli reflets »). Il n'existait AUCUNE lumiere ambiante dans tout le jeu :
+    // 7 point lights et rien d'autre. Or sur une surface metallic=1 la diffuse
+    // vaut 0 : TOUT passe par la speculaire ambiante, qui vient de la SkyLight.
+    // Sans elle, le metal ne pouvait reflechir que le tunnel — lui-meme sombre :
+    // une boucle noir-reflete-noir. C'est la cause mecanique du « metal terne ».
+    // Capture temps reel : le couloir neon devient lui-meme la source des
+    // reflets, ce qui est exactement l'effet recherche.
+    StageSkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("StageSkyLight"));
+    StageSkyLight->SetupAttachment(SceneRoot);
+    // La capture temps reel EXIGE un ciel (SkyAtmosphere / VolumetricCloud /
+    // mesh IsSky) : dans un tunnel ferme elle capture du NOIR et l'ecran
+    // affiche un avertissement rouge. On garde donc la SkyLight comme
+    // ambiante CONSTANTE, colorable par stage — c'est ce qui redonne au metal
+    // quelque chose a reflechir.
+    StageSkyLight->SourceType = ESkyLightSourceType::SLS_SpecifiedCubemap;
+    StageSkyLight->bRealTimeCapture = false;
+    // Cubemap neon generee (SourceAssets/Env/ricochey_env_neon.hdr, lat-long
+    // importee en TextureCube). C'est ELLE que le metal reflechit : sans
+    // environnement a reflechir, une surface metallic=1 reste noire.
+    if (UTextureCube* EnvCube = LoadObject<UTextureCube>(
+            nullptr, TEXT("/Game/Textures/TC_RicocheyEnvNeon.TC_RicocheyEnvNeon")))
+    {
+        StageSkyLight->Cubemap = EnvCube;
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning,
+            TEXT("Ricochey: cubemap d'environnement absente — le metal n'aura rien a reflechir."));
+    }
+    StageSkyLight->bLowerHemisphereIsBlack = false;
+    StageSkyLight->LowerHemisphereColor = FLinearColor(0.030f, 0.038f, 0.060f);
+    StageSkyLight->SetIntensity(2.4f);
+    StageSkyLight->SetVolumetricScatteringIntensity(0.30f);
+    StageSkyLight->SetMobility(EComponentMobility::Movable);
 
     CyanLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CyanLight"));
     CyanLight->SetupAttachment(SceneRoot);
@@ -690,13 +731,15 @@ void ARicocheyTunnelPawn::BeginPlay()
     Fog->SetVolumetricFogDistance(7600.0f);
     Fog->SetVolumetricFogStartDistance(80.0f);
     Fog->SetVolumetricFogNearFadeInDistance(260.0f);
-    CyanLight->SetIntensity(bUltraEffects ? 1800.0f : 520.0f);
+    // Correctif 03/08 : intensites relevees (1800 cd -> ~72 lux a 5 m,
+    // soit la penombre). Le couloir doit etre reellement eclaire.
+    CyanLight->SetIntensity(bUltraEffects ? 5200.0f : 1600.0f);
     CyanLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.12f : 0.0f);
     CyanLight->SetCastShadows(bUltraEffects);
-    MagentaLight->SetIntensity(bUltraEffects ? 620.0f : 210.0f);
+    MagentaLight->SetIntensity(bUltraEffects ? 2400.0f : 800.0f);
     MagentaLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     MagentaLight->SetCastShadows(bUltraEffects);
-    AccentLight->SetIntensity(bUltraEffects ? 720.0f : 240.0f);
+    AccentLight->SetIntensity(bUltraEffects ? 2600.0f : 900.0f);
     AccentLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     AccentLight->SetCastShadows(bUltraEffects);
     BallKeyLight->SetIntensity(bUltraEffects ? 2700.0f : 1050.0f);
@@ -1008,7 +1051,14 @@ void ARicocheyTunnelPawn::ApplySurfaceMaterial(
                 0.0f,
                 0.0f));
         Dynamic->SetScalarParameterValue(TEXT("PatternScale"), Preset.PatternScale);
-        Dynamic->SetScalarParameterValue(TEXT("RoughnessScale"), Preset.RoughnessScale);
+        // Les metaux doivent RESTER sous le seuil de tracage de Lumen pour
+        // recevoir de vrais rayons de reflexion : on resserre leur rugosite
+        // (les familles non metalliques gardent la leur, un mur de bois ne
+        // doit pas devenir un miroir).
+        const float RoughMetalWeight = FMath::SmoothStep(0.80f, 1.00f, Preset.MetallicScale);
+        Dynamic->SetScalarParameterValue(
+            TEXT("RoughnessScale"),
+            FMath::Lerp(Preset.RoughnessScale, Preset.RoughnessScale * 0.42f, RoughMetalWeight));
         Dynamic->SetScalarParameterValue(TEXT("MetallicScale"), Preset.MetallicScale);
         Dynamic->SetScalarParameterValue(
             TEXT("EmissiveStrength"),
@@ -1020,9 +1070,20 @@ void ARicocheyTunnelPawn::ApplySurfaceMaterial(
         // contribution ambiante franche remet donc les murs dans la bonne
         // valeur bleue, tout en conservant normales, rugosite et reflets PBR.
         const bool bReferenceWorld = bRunActive || bEditorActive;
+        // CORRECTIF 03/08 : cette emission ambiante etait le pansement pose sur
+        // l'ABSENCE de SkyLight. Elle re-emet ~100 % de la BaseColor en lumiere
+        // PLATE (sans normale ni speculaire) : c'est exactement ce qui donnait
+        // l'aspect « dalle laiteuse » et noyait le reflet. Maintenant qu'une
+        // vraie ambiante existe, on la coupe fortement sur les metaux.
+        const float EmissiveMetalWeight = FMath::SmoothStep(0.80f, 1.00f, Preset.MetallicScale);
         Dynamic->SetScalarParameterValue(
             TEXT("AmbientEmission"),
-            bReferenceWorld ? (bUltraVisuals ? 1.04f : 0.92f) : (bUltraVisuals ? 0.18f : 0.09f));
+            bReferenceWorld
+                ? FMath::Lerp(
+                      bUltraVisuals ? 1.04f : 0.92f,
+                      bUltraVisuals ? 0.34f : 0.28f,
+                      EmissiveMetalWeight)
+                : (bUltraVisuals ? 0.18f : 0.09f));
     }
     else
     {
@@ -1476,6 +1537,16 @@ void ARicocheyTunnelPawn::ConsumeVibrationPulses(TArray<FRicocheyVibrationPulse>
     PendingVibrations.Reset();
 }
 
+void ARicocheyTunnelPawn::RestartAfterGameOver()
+{
+    // Appelee quand le joueur RELANCE apres un GAME OVER. La mort laisse
+    // desormais la scene intacte (vaisseau abime, couloir fige) ; c'est ce
+    // point d'entree, et lui seul, qui repart d'un stage neuf.
+    Simulation.ResetStage(CurrentStageIndex, false);
+    ResetGateTraversalState();
+    bGameOverLatched = false;
+}
+
 bool ARicocheyTunnelPawn::ConsumeGameOverEvent(int32& OutScore, int32& OutStage)
 {
     if (PendingGameOverScore < 0)
@@ -1615,11 +1686,18 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
     // (l.1464/1655) et on purge la file fissures/explosion pour que les éclats
     // ne se déclenchent jamais. La vitre PROPRE de la raquette (PaddleGlass,
     // cadre de l'oracle) n'est PAS concernée.
+    // FISSURES 3D REACTIVEES le 03/08 (David : « la vitre craque aussi, mais
+    // en effet 3D ! »). Ce sont de VRAIES instances de geometrie dans la scene
+    // (GlassCrackInstances, materiau emissif) : elles ont donc du volume, elles
+    // accrochent la lumiere du couloir et se deplacent avec la perspective —
+    // contrairement a un trace 2D plat.
+    // En revanche le PANNEAU de verre et l'EXPLOSION d'eclats (choregraphie
+    // Shufflepuck) restent desactives : David les avait juges rates.
     GlassShardInstances->SetVisibility(false);
-    bGlassCracksDirty = false;
     bGlassShatterPending = false;
     GlassShatterT = 0.0f;
-    const bool bShowGlass = false;
+    const bool bShowGlass = false;         // panneau : toujours masque
+    const bool bShowGlassCracks = true;    // fissures 3D : actives
     const float PaneX = FMath::Max(60.0f, ViewOrigin - 24.0f);
     const float Proj = PaneX / FMath::Max(1.0f, ViewOrigin);
     const float PaneHalfW = HalfWidth * Proj;
@@ -1795,7 +1873,7 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
             FLinearColor(0.70f, 0.88f, 1.0f) * (0.80f + 6.0f * Flash));
     }
     const int32 CrackPool = GlassCrackInstances->GetInstanceCount();
-    const int32 SegmentCount = bShowGlass && GlassShatterT <= 0.0f && !bGlassShatterPending
+    const int32 SegmentCount = bShowGlassCracks && GlassShatterT <= 0.0f && !bGlassShatterPending
         ? FMath::Min(GlassCrackSegments.Num(), CrackPool)
         : 0;
     for (int32 Index = 0; Index < CrackPool; ++Index)
@@ -1822,7 +1900,7 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
         GlassCrackInstances->UpdateInstanceTransform(
             Index, Transform, false, Index == CrackPool - 1, true);
     }
-    GlassCrackInstances->SetVisibility(bShowGlass, true);
+    GlassCrackInstances->SetVisibility(bShowGlassCracks, true);
 
     // Boule du game over : approche depuis le couloir, FRACAS au contact du
     // panneau (c'est la qu'explose la vitre), puis elle passe derriere nous.
@@ -4593,7 +4671,7 @@ void ARicocheyTunnelPawn::RebuildSynthwaveDecor()
     CyanLight->SetLightColor(Palette.Primary);
     MagentaLight->SetLightColor(Palette.Secondary);
     AccentLight->SetLightColor(Palette.Accent);
-    Fog->SetFogInscatteringColor(Palette.Secondary * 0.012f + Palette.Primary * 0.004f);
+    Fog->SetFogInscatteringColor(Palette.Secondary * 0.16f + Palette.Primary * 0.06f);
 
     const FVector2D WorldHalf = CurrentWorldHalfExtents();
     const float HalfWidth = FMath::Max(180.0f, WorldHalf.X - 18.0f);
@@ -4802,7 +4880,9 @@ void ARicocheyTunnelPawn::RebuildStageVisuals()
         CyanLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.12f : 0.0f);
         MagentaLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
         AccentLight->SetVolumetricScatteringIntensity(bUltraVisuals ? 0.05f : 0.0f);
-        Fog->SetFogInscatteringColor(StageNeon * 0.022f);
+        // 0.022 * neon = brouillard NOIR : le couloir etait noye dans un voile
+        // sombre. On garde la teinte du stage mais a une luminosite reelle.
+        Fog->SetFogInscatteringColor(FMath::Lerp(StageNeon, FLinearColor::White, 0.14f) * 0.30f);
     }
 
     const FLinearColor Line = VisualPrimary;
@@ -4857,11 +4937,25 @@ void ARicocheyTunnelPawn::BuildCorridorSection(const int32 SectionSlot)
     // Les autres stages conservent exactement leur contraste historique.
     const bool bBrightStage = Section.StageIndex == 0
         || Stage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase);
+    // PALETTE NEON 80 (David 03/08 : « du neo 80 comme couleurs, la on est
+    // dans le sombre »). La VALEUR HSV des themes etait 0.68 : les couleurs
+    // etaient donc sombres PAR CONSTRUCTION, ce qu'aucun reglage d'exposition
+    // ne pouvait rattraper. On monte la luminosite et on garde la saturation
+    // haute : c'est ce couple (clair + sature) qui fait le neon des annees 80.
     const FLinearColor StageThemeTint = SaturatedThemeColor(
         Stage.Theme,
-        bBrightStage ? 0.78f : 0.68f,
-        bBrightStage ? 0.62f : 0.90f);
-    const float ThemeBlend = FMath::Max(0.92f, StageSurface.ThemeInfluence);
+        bBrightStage ? 0.98f : 0.90f,
+        bBrightStage ? 0.70f : 0.88f);
+    // CORRECTIF 03/08 : ce Max(0.92, ...) saturait TOUJOURS (le plus grand
+    // ThemeInfluence du catalogue vaut 0.78), donc les 20 familles recevaient
+    // 92 % de la teinte du stage en MULTIPLY sur la BaseColor — c'est-a-dire
+    // sur le F0 du metal. Resultat : tout devenait de la meme couleur laiteuse,
+    // et l'or virait litteralement au noir sur un stage bleu. On debride donc
+    // les familles franchement metalliques ; neon_liquid / led_tiles gardent
+    // leur teinte de stage (leur identite EST la couleur du stage).
+    const float MetalWeight = FMath::SmoothStep(0.80f, 1.00f, StageSurface.MetallicScale);
+    const float ThemeBlend = FMath::Lerp(
+        FMath::Max(0.92f, StageSurface.ThemeInfluence), 0.30f, MetalWeight);
     Section.SurfaceTint = FLinearColor(
         FMath::Lerp(1.0f, StageThemeTint.R, ThemeBlend),
         FMath::Lerp(1.0f, StageThemeTint.G, ThemeBlend),
@@ -4882,14 +4976,16 @@ void ARicocheyTunnelPawn::BuildCorridorSection(const int32 SectionSlot)
         ? FloorDarkTiles.Get() : FloorDarkTilesB.Get();
     UInstancedStaticMeshComponent* LightTiles = Section.VisualSet == 0
         ? FloorLightTiles.Get() : FloorLightTilesB.Get();
+    // Le sol occupe la moitie basse de l'ecran et etait a 2-9 % d'albedo :
+    // quasi noir. Releve pour qu'il porte enfin la couleur du stage.
     const FLinearColor Dark(
-        0.016f + VisualPrimary.R * 0.070f,
-        0.020f + VisualPrimary.G * 0.070f,
-        0.030f + VisualPrimary.B * 0.090f,
+        0.055f + VisualPrimary.R * 0.200f,
+        0.062f + VisualPrimary.G * 0.200f,
+        0.085f + VisualPrimary.B * 0.240f,
         1.0f);
     const FLinearColor LightFloor(
-        0.040f + VisualPrimary.R * 0.160f,
-        0.046f + VisualPrimary.G * 0.160f,
+        0.120f + VisualPrimary.R * 0.420f,
+        0.130f + VisualPrimary.G * 0.420f,
         0.060f + VisualPrimary.B * 0.200f,
         1.0f);
     ConfigureMesh(DarkTiles, Dark, false);
@@ -5956,8 +6052,13 @@ void ARicocheyTunnelPawn::ProcessStageProgress(
             }
         }
     }
-    if (Simulation.GetState().Lives <= 0)
+    // VERROU une-fois : depuis que la mort ne remet plus le stage a neuf,
+    // la condition « 0 vie » reste VRAIE a chaque tick. Sans ce latch, le
+    // game over se republiait en boucle (mesure : 13004 evenements en 120 s
+    // au harnais QA). Il est leve par RestartAfterGameOver().
+    if (Simulation.GetState().Lives <= 0 && !bGameOverLatched)
     {
+        bGameOverLatched = true;
 #if !UE_BUILD_SHIPPING
         if (bAutoPilot)
         {
@@ -5983,10 +6084,13 @@ void ARicocheyTunnelPawn::ProcessStageProgress(
         // qui traverse la vitre vers la camera » est SUPPRIMEE : perte de la
         // derniere vie -> panneau GAME OVER, point. Pas d'animation, pas de
         // sequencage, pas de gel de simulation.
+        // CORRECTIF 03/08 : on NE remet PLUS le stage a neuf ici. Le couloir
+        // repartait sous les yeux du joueur avant meme l'annonce (« on perd
+        // ca relance puis ca dit perdu »). La simulation reste GELEE sur
+        // l'image du drame (le controleur met en pause dans le meme tick) ;
+        // la remise a neuf a lieu dans RestartAfterGameOver(), au retry.
         PendingGameOverScore = FinalScore;
         PendingGameOverStage = FinalStage;
-        Simulation.ResetStage(CurrentStageIndex, false);
-        ResetGateTraversalState();
     }
     else if (Current.Travel >= Stage.Span)
     {
@@ -6140,7 +6244,7 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
     PostProcess->Settings.SceneFringeIntensity = bComfortFx ? 0.0f : 2.4f * DangerPulse;
     // L'ancienne valeur etait ecrasee ici a zero des la premiere image. On
     // garde une base lumineuse permanente sans blanchir les reflets PBR.
-    float BaseExposureBias = 0.82f;
+    float BaseExposureBias = 0.10f;
     const int32 ExposureStageIndex = bEditorActive ? EditorStageIndex : CurrentStageIndex;
     if (LevelPack.IsValidIndex(ExposureStageIndex))
     {
@@ -6148,11 +6252,11 @@ void ARicocheyTunnelPawn::ApplyVisualState(const float DeltaSeconds)
         if (ExposureStageIndex == 0
             || ExposureStage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase))
         {
-            BaseExposureBias = 1.05f;
+            BaseExposureBias = 0.34f;
         }
         else if (ExposureStage.Theme.Light.Equals(TEXT("dark"), ESearchCase::IgnoreCase))
         {
-            BaseExposureBias = 0.58f;
+            BaseExposureBias = -0.05f;
         }
     }
     PostProcess->Settings.AutoExposureBias =

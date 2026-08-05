@@ -463,6 +463,18 @@ void DrawCockpitDriveButton(
         bBoost ? 12 : 9, bPressed ? Ink : Edge, true);
 }
 
+// Bonus actifs lus dans la simulation et affiches par le cockpit.
+struct FRicocheyCockpitBonus
+{
+    bool bShield = false;
+    float ScoreMultiplierTime = 0.0f;
+    float PierceTime = 0.0f;
+    float FastTime = 0.0f;
+    float TwinTime = 0.0f;
+    bool bTwinActive = false;
+    int32 MultiBalls = 0;
+};
+
 struct FCockpitLayout
 {
     float ConsoleTop = 0.0f;
@@ -482,7 +494,8 @@ FCockpitLayout MakeCockpitLayout(
     FCockpitLayout Layout;
     if (bPortrait)
     {
-        Layout.ConsoleTop = 780.0f;
+        // Console ALLEGEE (David 03/08 : « un peu moins imposant »).
+        Layout.ConsoleTop = 858.0f;
         Layout.AdvanceLeft = FVector4(20.0f, 836.0f, 92.0f, 90.0f);
         Layout.Boost = FVector4((W - 112.0f) * 0.5f, 824.0f, 112.0f, 108.0f);
         Layout.AdvanceRight = FVector4(W - 112.0f, 836.0f, 92.0f, 90.0f);
@@ -492,7 +505,8 @@ FCockpitLayout MakeCockpitLayout(
         return Layout;
     }
 
-    Layout.ConsoleTop = 348.0f;
+    // Console ALLEGEE : elle mangeait ~30 % de la hauteur de jeu.
+    Layout.ConsoleTop = 392.0f;
     Layout.AdvanceLeft = FVector4(24.0f, 360.0f, 140.0f, 66.0f);
     Layout.Boost = FVector4((W - 150.0f) * 0.5f, 350.0f, 150.0f, 84.0f);
     Layout.AdvanceRight = FVector4(W - 164.0f, 360.0f, 140.0f, 66.0f);
@@ -515,6 +529,9 @@ void DrawCockpitFrame(
     const bool bShield,
     const int32 Lives,
     const float StageTime,
+    const int32 Combo,
+    const float GateDistance,
+    const FRicocheyCockpitBonus& Bonus,
     const FCockpitLayout& Layout)
 {
     const FLinearColor HullBlack(0.004f, 0.006f, 0.009f, 0.99f);
@@ -528,11 +545,15 @@ void DrawCockpitFrame(
     const FLinearColor Hot(1.00f, 0.25f, 0.04f, 0.92f);
     const FLinearColor Amber(1.00f, 0.57f, 0.08f, 0.90f);
     const float Top = bPortrait ? 50.0f : 4.0f;
-    const float TopH = bPortrait ? 86.0f : 62.0f;
+    const float TopH = bPortrait ? 74.0f : 52.0f;
     const float ConsoleTop = Layout.ConsoleTop;
     const float GlassStart = Top + TopH + (bPortrait ? 10.0f : 7.0f);
-    const float CowlTop = ConsoleTop - (bPortrait ? 34.0f : 30.0f);
-    const float Shoulder = bPortrait ? 30.0f : 76.0f;
+    const float CowlTop = ConsoleTop - (bPortrait ? 40.0f : 34.0f);
+    // CADRE PLUS EPAIS (David 03/08 : « reduis l'ecran de jeu a la taille du
+    // hud, ca doit pas continuer dessous »). Les montants et la casquette
+    // encadrent maintenant franchement la verriere : la vue 3D est une
+    // FENETRE nette, elle ne file plus jusqu'aux bords de l'ecran.
+    const float Shoulder = bPortrait ? 40.0f : 96.0f;
     const float LowerInset = bPortrait ? 48.0f : 98.0f;
 
     if (bTouchHud)
@@ -832,43 +853,131 @@ void DrawCockpitFrame(
             FVector2D(W - 388.0f, ConsoleTop + 4.0f),
             FVector2D(W - 360.0f, H),
             FLinearColor(0.018f, 0.040f, 0.058f, 0.98f));
-        const float ClusterX[2] = {224.0f, W - 366.0f};
-        const TCHAR* ClusterLabel[2] = {TEXT("AUX"), TEXT("COM")};
-        for (int32 Cluster = 0; Cluster < 2; ++Cluster)
+        // AUX/COM etaient PUREMENT DECORATIFS (leur etat venait de
+        // `(Toggle + Cluster) % 3`, un modulo de l'indice de boucle : aucune
+        // donnee de jeu). Remplaces le 03/08 par l'affichage des BONUS ACTIFS,
+        // avec leur temps restant : c'est la seule info que le joueur cherche
+        // vraiment du regard pendant une partie.
         {
-            const float X = ClusterX[Cluster];
-            C.Quad(
-                FVector2D(X, 322.0f),
-                FVector2D(X + 9.0f, 314.0f),
-                FVector2D(X + 133.0f, 314.0f),
-                FVector2D(X + 142.0f, 322.0f),
-                HullMid);
-            C.Box(X, 322.0f, 142.0f, 98.0f, HullDeep);
-            C.Border(X + 2.0f, 322.0f, 138.0f, 98.0f, FLinearColor(0.16f, 0.24f, 0.31f), 1.0f);
-            C.Centered(X, 325.0f, 142.0f, 14.0f, ClusterLabel[Cluster], 8, EdgeSoft, true);
-            for (int32 Toggle = 0; Toggle < 6; ++Toggle)
+            struct FBonusSlot { const TCHAR* Label; float Remaining; float Total; bool bOn; };
+            const FBonusSlot Slots[6] = {
+                {TEXT("SHIELD"), Bonus.bShield ? 1.0f : 0.0f, 1.0f,  Bonus.bShield},
+                {TEXT("SCORE X2"), Bonus.ScoreMultiplierTime, 12.0f,   Bonus.ScoreMultiplierTime > 0.0f},
+                {TEXT("PIERCE"),    Bonus.PierceTime,           8.0f,   Bonus.PierceTime > 0.0f},
+                {TEXT("FAST"),   Bonus.FastTime,             8.0f,   Bonus.FastTime > 0.0f},
+                {TEXT("TWIN"),  Bonus.TwinTime,            14.0f,   Bonus.bTwinActive},
+                {TEXT("MULTI"),    Bonus.MultiBalls > 0 ? 1.0f : 0.0f, 1.0f, Bonus.MultiBalls > 0},
+            };
+            // Bandeau place TOUT EN BAS : a ConsoleTop il passait DERRIERE
+            // les trois baies (qui commencent plus haut) et etait illisible.
+            // INTEGRE DANS LA CONSOLE (David 03/08 : « c'est trop laid ce
+            // bandeau, integre les dans le cockpit »). Plus de barre flottante
+            // en travers du jeu : les six temoins occupent les deux creux
+            // laisses libres ENTRE les baies (l'emplacement des anciennes
+            // grappes AUX/COM), au meme style que les panneaux du cockpit.
+            const float SlotBayW = bPortrait ? 120.0f : 180.0f;
+            const float SlotBayX0 = bPortrait ? 9.0f : 20.0f;
+            const float SlotBayY = bPortrait ? 792.0f : 338.0f;
+            const float SlotBayH = bPortrait ? 150.0f : 96.0f;
+            // Creux gauche (entre baie 0 et baie centrale) et creux droit.
+            const float GapL = SlotBayX0 + SlotBayW + (bPortrait ? 4.0f : 8.0f);
+            const float GapR = (W + SlotBayW) * 0.5f + (bPortrait ? 4.0f : 8.0f);
+            const float GapW = (W - SlotBayW) * 0.5f - SlotBayW - SlotBayX0 - (bPortrait ? 8.0f : 16.0f);
+            const float CellH = (SlotBayH - 10.0f) / 3.0f;
+            for (int32 Slot = 0; Slot < 6; ++Slot)
             {
-                const int32 Column = Toggle % 3;
-                const int32 Row = Toggle / 3;
-                const float ToggleX = X + 20.0f + Column * 39.0f;
-                const float ToggleY = 346.0f + Row * 30.0f;
-                C.Box(ToggleX, ToggleY, 20.0f, 16.0f, FLinearColor(0.004f, 0.012f, 0.020f, 1.0f));
-                C.Border(ToggleX, ToggleY, 20.0f, 16.0f, Steel, 1.0f);
-                C.Box(ToggleX + 4.0f, ToggleY + 4.0f, 12.0f, 4.0f,
-                    (Toggle + Cluster) % 3 == 0 ? Amber : EdgeSoft);
-                C.Box(ToggleX + 8.0f, ToggleY + 10.0f, 4.0f, 3.0f,
-                    Toggle == 1 && bShield ? Green : FLinearColor(0.24f, 0.34f, 0.42f));
-            }
-            for (int32 Vent = 0; Vent < 4; ++Vent)
-            {
-                C.Box(X + 20.0f + Vent * 27.0f, 407.0f, 17.0f, 2.0f,
-                    Vent == FMath::RoundToInt(Speed01 * 3.0f) ? Hot : FLinearColor(0.00f, 0.45f, 0.62f, 0.48f));
+                const FBonusSlot& B = Slots[Slot];
+                const bool bRightSide = Slot >= 3;
+                const float CX = (bRightSide ? GapR : GapL);
+                const float CY = SlotBayY + 5.0f + (Slot % 3) * CellH;
+                const FLinearColor Live = Slot == 0 ? Green : Slot == 1 ? Amber : Edge;
+                // Plaque encastree : fond sombre, liseré, et allumage franc
+                // quand le bonus est actif.
+                C.Box(CX, CY, GapW, CellH - 4.0f,
+                    B.bOn ? FLinearColor(Live.R * 0.14f, Live.G * 0.14f, Live.B * 0.14f, 0.97f)
+                          : FLinearColor(0.008f, 0.014f, 0.018f, 0.94f));
+                C.Border(CX, CY, GapW, CellH - 4.0f,
+                    B.bOn ? Live : FLinearColor(0.12f, 0.16f, 0.19f), B.bOn ? 1.5f : 1.0f);
+                // Diode d'etat a gauche, libelle a droite : lecture immediate.
+                C.Box(CX + 5.0f, CY + CellH * 0.5f - 5.0f, 5.0f, 5.0f,
+                    B.bOn ? Live : FLinearColor(0.18f, 0.22f, 0.25f));
+                C.Text(CX + 15.0f, CY + CellH * 0.5f - 8.0f, B.Label, bPortrait ? 7 : 8,
+                    B.bOn ? Live : FLinearColor(0.28f, 0.33f, 0.36f), true);
+                // Temps restant : fine jauge au pied de la plaque.
+                if (B.bOn && B.Total > 1.5f)
+                {
+                    const float Fill = FMath::Clamp(B.Remaining / B.Total, 0.0f, 1.0f);
+                    // 2 px etaient illisibles en jeu : barre epaissie et
+                    // posee sur un rail sombre pour la detacher.
+                    C.Box(CX + 3.0f, CY + CellH - 9.0f, GapW - 6.0f, 4.0f,
+                        FLinearColor(0.02f, 0.03f, 0.04f, 0.9f));
+                    C.Box(CX + 3.0f, CY + CellH - 9.0f, (GapW - 6.0f) * Fill, 4.0f, Live);
+                }
             }
         }
     }
 
-    const float BayY = bPortrait ? 760.0f : 304.0f;
-    const float BayH = bPortrait ? 178.0f : 128.0f;
+    // DEGATS VISIBLES SUR LE VAISSEAU (David 03/08 : « on casse le vaisseau,
+    // on l'abime quand on perd une vie »). Une balafre gravee par vie perdue,
+    // PERSISTANTE, sur les montants du cockpit. Deterministe, discrete, et
+    // sans revenir a la « vitre qui casse » deja rejetee comme ratee.
+    {
+        const int32 HullScars = FMath::Clamp(5 - Lives, 0, 5);
+        // DEGRADATION PROGRESSIVE (David 03/08 : « le vaisseau doit se degrader
+        // a force de perdre et se rapprocher de la fin »). Plus on perd, plus
+        // le cockpit s'abime : voile de suie qui s'epaissit, liseres d'alerte
+        // sur les montants, puis clignotement rouge quand la fin est proche.
+        const float Wear = static_cast<float>(HullScars) / 5.0f;
+        if (Wear > 0.0f)
+        {
+            // Suie / brulure sur le pourtour de la verriere : discrete au
+            // premier degat, franche au dernier.
+            const float Soot = 0.10f + Wear * 0.34f;
+            C.Box(0.0f, 0.0f, W, bPortrait ? 26.0f : 18.0f,
+                FLinearColor(0.05f, 0.01f, 0.0f, Soot * 0.55f));
+            C.Box(0.0f, bPortrait ? 12.0f : 8.0f, bPortrait ? 30.0f : 22.0f, H,
+                FLinearColor(0.06f, 0.01f, 0.0f, Soot * 0.45f));
+            C.Box(W - (bPortrait ? 30.0f : 22.0f), bPortrait ? 12.0f : 8.0f,
+                bPortrait ? 30.0f : 22.0f, H,
+                FLinearColor(0.06f, 0.01f, 0.0f, Soot * 0.45f));
+        }
+        if (HullScars >= 3)
+        {
+            // Fin proche : pulsation rouge sur tout le cadre, rythme cardiaque.
+            const float Pulse = 0.5f + 0.5f * FMath::Sin(StageTime * (2.2f + Wear * 4.5f));
+            const float Alarm = (0.10f + 0.26f * Wear) * Pulse;
+            C.Border(2.0f, 2.0f, W - 4.0f, H - 4.0f,
+                FLinearColor(1.0f, 0.12f, 0.06f, Alarm), 3.0f + 3.0f * Wear);
+        }
+        for (int32 Scar = 0; Scar < HullScars; ++Scar)
+        {
+            const bool bLeft = (Scar % 2) == 0;
+            const float ScarY = (bPortrait ? 250.0f : 130.0f) + Scar * (bPortrait ? 72.0f : 44.0f);
+            const float ScarW = bPortrait ? 28.0f : 52.0f;
+            const float ScarX = bLeft ? (bPortrait ? 10.0f : 22.0f) : W - ScarW - (bPortrait ? 10.0f : 22.0f);
+            C.Line({
+                FVector2D(ScarX, ScarY),
+                FVector2D(ScarX + ScarW * 0.42f, ScarY + 7.0f),
+                FVector2D(ScarX + ScarW * 0.68f, ScarY + 1.0f),
+                FVector2D(ScarX + ScarW, ScarY + 9.0f)},
+                FLinearColor(0.60f, 0.09f, 0.05f, 0.92f), 2.2f);
+            C.Line({
+                FVector2D(ScarX + 2.0f, ScarY + 2.5f),
+                FVector2D(ScarX + ScarW * 0.44f, ScarY + 9.0f)},
+                FLinearColor(1.0f, 0.40f, 0.14f, 0.50f), 1.0f);
+        }
+        if (HullScars >= 4)
+        {
+            C.Centered(0.0f, bPortrait ? 210.0f : 104.0f, W, 16.0f,
+                TEXT("HULL CRITICAL"), bPortrait ? 11 : 12,
+                FLinearColor(1.0f, 0.24f, 0.16f, 0.90f), true);
+        }
+    }
+
+    // HUD COMPACT (David 03/08) : baies raccourcies et descendues, la vue
+    // de jeu recupere la hauteur liberee.
+    const float BayY = bPortrait ? 792.0f : 338.0f;
+    const float BayH = bPortrait ? 150.0f : 96.0f;
     const float BayW = bPortrait ? 120.0f : 180.0f;
     const float BayX[3] = {
         bPortrait ? 9.0f : 20.0f,
@@ -916,19 +1025,28 @@ void DrawCockpitFrame(
         if (!bSelected)
         {
             const float LabelY = BayY + (bPortrait ? 21.0f : 17.0f);
-            const float ContentTop = BayY + (bPortrait ? 43.0f : 35.0f);
+            // Offsets resserres : le contenu doit tenir dans la baie
+            // compacte, sinon les lignes se chevauchent.
+            const float ContentTop = BayY + (bPortrait ? 34.0f : 28.0f);
             const float ContentBottom = BayY + BayH - 13.0f;
             if (Bay == 0)
             {
                 C.Centered(X, LabelY, BayW, 14.0f, TEXT("SHIP STATUS"), bPortrait ? 7 : 8, Titanium, true);
-                const TCHAR* MeterLabels[4] = {TEXT("HULL"), TEXT("SHLD"), TEXT("PWR"), TEXT("LINK")};
+                // CORRECTIF 03/08 (David : « le cockpit fais quelque chose de
+                // plus utile, fonctionnel, lie au jeu »). PWR et LINK etaient
+                // DECORATIFS : de simples formules sur la vitesse, sans aucun
+                // lien avec la partie. Remplaces par deux vraies mesures :
+                // le COMBO en cours et le TEMPS restant du stage.
+                const float Combo01 = FMath::Clamp(static_cast<float>(Combo) / 20.0f, 0.0f, 1.0f);
+                const float Time01 = FMath::Clamp(StageTime / 120.0f, 0.0f, 1.0f);
+                const TCHAR* MeterLabels[4] = {TEXT("HULL"), TEXT("SHLD"), TEXT("COMBO"), TEXT("TIME")};
                 const float MeterValues[4] = {
                     Life01,
                     bShield ? 1.0f : 0.08f,
-                    FMath::Clamp(0.42f + Speed01 * 0.48f, 0.0f, 1.0f),
-                    FMath::Clamp(0.74f - Speed01 * 0.10f, 0.0f, 1.0f),
+                    Combo01,
+                    Time01,
                 };
-                const float MeterStep = bPortrait ? 25.0f : 17.0f;
+                const float MeterStep = bPortrait ? 19.0f : 12.0f;
                 const float BarX = X + (bPortrait ? 43.0f : 54.0f);
                 const float BarW = X + BayW - 14.0f - BarX;
                 for (int32 Meter = 0; Meter < 4; ++Meter)
@@ -945,45 +1063,59 @@ void DrawCockpitFrame(
                     C.Box(X + BayW - 10.0f, MeterY + 1.0f, 2.0f, 3.0f,
                         MeterValues[Meter] > 0.42f ? Green : Hot);
                 }
-                C.Centered(X, ContentBottom - 13.0f, BayW, 12.0f,
-                    FString::Printf(TEXT("L%02d  %s"), Lives, bShield ? TEXT("SHIELD") : TEXT("ARMOR")),
-                    bPortrait ? 7 : 8, FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
+                // VAISSEAU ABIME (David : « on casse le vaisseau, on l'abime
+                // quand on perd une vie »). Chaque vie perdue grave une
+                // BRECHE rouge sur la jauge de coque, et l'alerte s'allume.
+                const int32 Damage = FMath::Clamp(5 - Lives, 0, 5);
+                for (int32 Breach = 0; Breach < Damage; ++Breach)
+                {
+                    const float BreachX = BarX + BarW * (1.0f - (Breach + 0.5f) / 5.0f);
+                    C.Box(BreachX - 2.0f, ContentTop - 1.0f, 4.0f, 7.0f,
+                        FLinearColor(1.00f, 0.16f, 0.06f, 0.95f));
+                    C.Line({
+                        FVector2D(BreachX - 3.0f, ContentTop - 2.0f),
+                        FVector2D(BreachX + 3.0f, ContentTop + 6.0f)},
+                        FLinearColor(1.00f, 0.42f, 0.10f, 0.85f), 1.0f);
+                }
+                C.Centered(X, ContentBottom - 8.0f, BayW, 10.0f,
+                    Damage > 0
+                        ? FString::Printf(TEXT("L%02d  HULL -%d"), Lives, Damage)
+                        : FString::Printf(TEXT("L%02d  %s"), Lives, bShield ? TEXT("SHIELD") : TEXT("ARMOR")),
+                    bPortrait ? 7 : 8,
+                    Damage > 0
+                        ? FLinearColor(1.00f, 0.38f, 0.16f, 0.92f)
+                        : FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
             }
             else if (Bay == 1)
             {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("TACTICAL"), bPortrait ? 7 : 8, Titanium, true);
-                const float RadarRadius = FMath::Min((BayW - 42.0f) * 0.5f, (ContentBottom - ContentTop - 5.0f) * 0.5f);
-                const float RadarX = X + BayW * 0.5f;
-                const float RadarY = (ContentTop + ContentBottom) * 0.5f;
-                C.QuadGradient(
-                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY - RadarRadius - 7.0f),
-                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY - RadarRadius - 7.0f),
-                    FVector2D(RadarX + RadarRadius + 7.0f, RadarY + RadarRadius + 7.0f),
-                    FVector2D(RadarX - RadarRadius - 7.0f, RadarY + RadarRadius + 7.0f),
-                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
-                    FLinearColor(0.01f, 0.06f, 0.07f, 0.88f),
-                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f),
-                    FLinearColor(0.00f, 0.02f, 0.025f, 0.96f));
-                C.Circle(RadarX, RadarY, RadarRadius, 28, Edge, 1.1f);
-                C.Circle(RadarX, RadarY, RadarRadius * 0.52f, 24, EdgeSoft, 0.8f);
-                C.Line({
-                    FVector2D(RadarX, RadarY - RadarRadius + 4.0f),
-                    FVector2D(RadarX, RadarY + RadarRadius - 4.0f)},
-                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
-                C.Line({
-                    FVector2D(RadarX - RadarRadius + 4.0f, RadarY),
-                    FVector2D(RadarX + RadarRadius - 4.0f, RadarY)},
-                    FLinearColor(EdgeSoft.R, EdgeSoft.G, EdgeSoft.B, 0.48f), 0.8f);
-                const float SweepAngle = StageTime * 0.85f;
-                C.Line({
-                    FVector2D(RadarX, RadarY),
-                    FVector2D(
-                        RadarX + FMath::Cos(SweepAngle) * RadarRadius * 0.92f,
-                        RadarY + FMath::Sin(SweepAngle) * RadarRadius * 0.92f)},
-                    FLinearColor(0.18f, 0.96f, 0.74f, 0.72f), 1.1f);
-                C.Box(RadarX + RadarRadius * 0.43f, RadarY - RadarRadius * 0.36f, 4.0f, 4.0f, Amber);
-                C.Box(RadarX - RadarRadius * 0.38f, RadarY + RadarRadius * 0.48f, 3.0f, 3.0f, Edge);
-                C.Box(RadarX - 1.5f, RadarY - 1.5f, 3.0f, 3.0f, Green);
+                // CORRECTIF 03/08 (David : « fais pas de choses inutiles »).
+                // Le radar « TACTICAL » etait DECORATIF : un balayage anime et
+                // deux blips a position FIXE, sans aucun lien avec la partie.
+                // Remplace par la seule lecture qui compte en jeu : la distance
+                // au prochain mur, avec une barre d'approche qui se remplit.
+                C.Centered(X, LabelY, BayW, 14.0f, TEXT("APPROACH"), bPortrait ? 7 : 8, Titanium, true);
+                const float GaugeX = X + 14.0f;
+                const float GaugeW = BayW - 28.0f;
+                // Offsets recalcules pour la baie COMPACTE : jauge, chiffre
+                // et etat s'empilaient l'un sur l'autre (0400 / WALL AHEAD).
+                const float GaugeY = ContentTop + (bPortrait ? 6.0f : 2.0f);
+                const float GaugeH = bPortrait ? 12.0f : 9.0f;
+                // 0 = mur colle au nez, 1 = horizon degage.
+                const float Approach01 = FMath::Clamp(GateDistance / 3000.0f, 0.0f, 1.0f);
+                const bool bImminent = Approach01 < 0.22f;
+                C.Box(GaugeX, GaugeY, GaugeW, GaugeH, FLinearColor(0.014f, 0.030f, 0.035f, 1.0f));
+                C.Box(GaugeX, GaugeY, GaugeW * (1.0f - Approach01), GaugeH,
+                    bImminent ? Hot : Approach01 < 0.5f ? Amber : Edge);
+                C.Border(GaugeX, GaugeY, GaugeW, GaugeH, EdgeSoft, 1.0f);
+                C.Centered(X, GaugeY + GaugeH + (bPortrait ? 4.0f : 2.0f), BayW, 15.0f,
+                    GateDistance > 0.0f
+                        ? FString::Printf(TEXT("%04d"), FMath::RoundToInt(GateDistance))
+                        : FString(TEXT("----")),
+                    bPortrait ? 11 : 12, bImminent ? Hot : Ink, true);
+                C.Centered(X, ContentBottom - 9.0f, BayW, 11.0f,
+                    bImminent ? TEXT("WALL AHEAD") : TEXT("CLEAR"),
+                    bPortrait ? 7 : 8,
+                    bImminent ? Hot : FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
             }
             else
             {
@@ -1152,14 +1284,53 @@ void DrawLedDigits(
 
 void DrawChromeOrb(FDrawCanvas& C, const float CenterX, const float CenterY, const float Radius, const bool bActive)
 {
-    const FLinearColor Halo = bActive ? FLinearColor(0.02f, 0.24f, 0.58f, 0.26f) : FLinearColor(0.05f, 0.07f, 0.12f, 0.18f);
-    const FLinearColor Body = bActive ? FLinearColor(0.035f, 0.10f, 0.24f) : FLinearColor(0.025f, 0.035f, 0.065f);
-    C.Centered(CenterX - Radius * 1.65f, CenterY - Radius * 1.65f, Radius * 3.3f, Radius * 3.3f, TEXT("●"), FMath::RoundToInt(Radius * 2.7f), Halo, true);
-    C.Centered(CenterX - Radius, CenterY - Radius, Radius * 2.0f, Radius * 2.0f, TEXT("●"), FMath::RoundToInt(Radius * 2.0f), FLinearColor(0.025f, 0.035f, 0.075f), true);
-    C.Centered(CenterX - Radius * 0.92f, CenterY - Radius * 0.92f, Radius * 1.84f, Radius * 1.84f, TEXT("●"), FMath::RoundToInt(Radius * 1.82f), Body, true);
+    // BILLES DE VIE (David 03/08 : « il les faut belles, grosses, reflet etc,
+    // comme celle du jeu, comme l'original »). Avant : trois glyphes « ● »
+    // empiles, donc un disque PLAT. Desormais une vraie bille chrome dessinee
+    // par anneaux concentriques : corps sombre, terminateur, remontee de
+    // lumiere par le bas (reflet du sol, comme la boule du jeu), eclat
+    // speculaire haut-gauche et lisere de bord — la signature du chrome.
+    // 44 segments (au lieu de 22) : a cette taille la silhouette etait
+    // visiblement facettee. Le cout reste negligeable (5 billes a l'ecran).
+    const int32 Segments = 44;
+
+    // Halo d'ambiance : la bille vivante irradie un peu sur le cockpit.
     if (bActive)
     {
-        C.Centered(CenterX - Radius * 0.75f, CenterY - Radius * 0.82f, Radius * 0.48f, Radius * 0.48f, TEXT("●"), FMath::RoundToInt(Radius * 0.38f), FLinearColor(0.62f, 0.82f, 1.0f), true);
+        C.Circle(CenterX, CenterY, Radius * 1.34f, Segments,
+            FLinearColor(0.10f, 0.62f, 1.0f, 0.20f), Radius * 0.42f);
+    }
+
+    // Corps : du sombre au bord vers un gris bleute au centre-bas.
+    const int32 Rings = 9;   // degrade du corps plus continu
+    for (int32 Ring = Rings; Ring >= 1; --Ring)
+    {
+        const float T = static_cast<float>(Ring) / static_cast<float>(Rings);
+        const float R = Radius * T;
+        const FLinearColor Shell = bActive
+            ? FMath::Lerp(FLinearColor(0.58f, 0.72f, 0.88f), FLinearColor(0.03f, 0.06f, 0.13f), T)
+            : FMath::Lerp(FLinearColor(0.16f, 0.18f, 0.22f), FLinearColor(0.02f, 0.03f, 0.05f), T);
+        C.Circle(CenterX, CenterY, R, Segments, Shell, FMath::Max(1.0f, Radius * 0.22f));
+    }
+
+    if (bActive)
+    {
+        // Remontee de lumiere par le bas : c'est le reflet du sol qui donne
+        // le volume, exactement comme sur la boule chrome du jeu.
+        C.Circle(CenterX, CenterY + Radius * 0.34f, Radius * 0.56f, Segments,
+            FLinearColor(0.20f, 0.52f, 0.86f, 0.55f), Radius * 0.26f);
+        // Eclat speculaire haut-gauche, petit et franc.
+        C.Circle(CenterX - Radius * 0.34f, CenterY - Radius * 0.36f, Radius * 0.20f, 20,
+            FLinearColor(0.96f, 0.99f, 1.0f, 0.95f), Radius * 0.22f);
+        // Lisere de bord : le chrome accroche toujours la lumiere au contour.
+        C.Circle(CenterX, CenterY, Radius * 0.97f, Segments,
+            FLinearColor(0.55f, 0.80f, 1.0f, 0.60f), FMath::Max(0.8f, Radius * 0.11f));
+    }
+    else
+    {
+        // Vie perdue : coque eteinte, juste un contour mat.
+        C.Circle(CenterX, CenterY, Radius * 0.95f, Segments,
+            FLinearColor(0.22f, 0.25f, 0.30f, 0.55f), FMath::Max(0.8f, Radius * 0.10f));
     }
 }
 
@@ -1875,6 +2046,35 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     {
         C.Box(0.0f, 0.0f, W, H, FLinearColor(0.92f, 0.97f, 1.0f, ClearFlash));
     }
+    // Distance au prochain mur NON FRANCHI, dans le repere du joueur : c'est
+    // la seule donnee tactique qui compte reellement en jeu (elle remplace le
+    // radar decoratif). -1 si plus aucun mur devant.
+    float CockpitGateDistance = -1.0f;
+    {
+        const FRicocheyLevelPack& Pack = Tunnel->GetLevelPack();
+        const int32 StageIdx = Tunnel->GetCurrentStageIndex();
+        if (Pack.IsValidIndex(StageIdx))
+        {
+            const FRicocheyStageData& CockpitStage = Pack.Stage(StageIdx);
+            for (const FRicocheyGateData& CockpitGate : CockpitStage.Gates)
+            {
+                const float Ahead = CockpitGate.Z - static_cast<float>(State.Travel);
+                if (Ahead > 0.0f)
+                {
+                    CockpitGateDistance = Ahead;
+                    break;
+                }
+            }
+        }
+    }
+    FRicocheyCockpitBonus CockpitBonus;
+    CockpitBonus.bShield = State.bShield;
+    CockpitBonus.ScoreMultiplierTime = State.ScoreMultiplierTime;
+    CockpitBonus.PierceTime = State.PierceTime;
+    CockpitBonus.FastTime = State.FastTime;
+    CockpitBonus.TwinTime = State.TwinTime;
+    CockpitBonus.bTwinActive = State.bTwinActive;
+    CockpitBonus.MultiBalls = State.ExtraBalls.Num();
     DrawCockpitFrame(
         C,
         W,
@@ -1888,6 +2088,9 @@ int32 SRicocheyMenuWidget::DrawGameplay(
         State.bShield,
         State.Lives,
         State.StageTime,
+        State.Combo,
+        CockpitGateDistance,
+        CockpitBonus,
         Cockpit);
 
     const float TopY = bPortrait ? 72.0f : 20.0f;
@@ -1897,17 +2100,17 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const int32 StageFont = FMath::RoundToInt((bPortrait ? 20.0f : 14.0f) * HudScale);
     C.Text(LeftMargin, TopY, FString::Format(Str(ERicocheyText::StageFormat), {State.Stage + 1}), StageFont,
         bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
-    const float LifeRadius = (bPortrait ? 10.0f : 5.5f) * HudScale;
+    const float LifeRadius = (bPortrait ? 15.0f : 9.0f) * HudScale;
     const float LifeY = TopY + StageFont + (bPortrait ? 25.0f : 15.0f);
     const int32 ShownLives = FMath::Min(State.Lives, 9);
     for (int32 Life = 0; Life < FMath::Max(5, ShownLives); ++Life)
     {
-        DrawChromeOrb(C, LeftMargin + LifeRadius + Life * LifeRadius * 2.55f, LifeY, LifeRadius, Life < ShownLives);
+        DrawChromeOrb(C, LeftMargin + LifeRadius + Life * LifeRadius * 2.16f, LifeY, LifeRadius, Life < ShownLives);
     }
     if (State.bShield)
     {
         // Bouclier actif : lisere cyan protecteur autour de la rangee de vies.
-        const float ShieldWidth = FMath::Max(5, ShownLives) * LifeRadius * 2.55f + 6.0f;
+        const float ShieldWidth = FMath::Max(5, ShownLives) * LifeRadius * 2.16f + 6.0f;
         C.Border(LeftMargin - 4.0f, LifeY - LifeRadius - 4.0f, ShieldWidth,
             LifeRadius * 2.0f + 8.0f, FLinearColor(0.0f, 0.9f, 1.0f, 0.75f), 1.5f);
     }
@@ -1945,7 +2148,15 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const FLinearColor TimerColor = bTimerUrgent
         ? FMath::Lerp(FLinearColor(1.0f, 0.28f, 0.02f), FLinearColor(1.0f, 0.02f, 0.02f), UrgentPulse)
         : FLinearColor(1.0f, 0.28f, 0.02f);
-    DrawLedDigits(C, W - (bPortrait ? 22.0f : 92.0f) - TimerWidth, TopY + 2.0f, Time, TimerHeight, TimerColor);
+    // BLOC DROIT STRUCTURE (David 03/08 : « en haut les score etc c mal foutu »).
+    // Score et chrono etaient poses a des positions arbitraires (W*0.68 et
+    // W-92) sans alignement ni libelle. Ils forment desormais un groupe cale
+    // sur la MEME marge droite, chacun sous son intitule.
+    const float RightMargin = bPortrait ? 22.0f : 26.0f;
+    const float TimerX = W - RightMargin - TimerWidth;
+    C.Text(TimerX, TopY - (bPortrait ? 12.0f : 9.0f), TEXT("TIME"), bPortrait ? 9 : 8,
+        FLinearColor(0.52f, 0.62f, 0.66f, 0.85f), true);
+    DrawLedDigits(C, TimerX, TopY + 2.0f, Time, TimerHeight, TimerColor);
     if (State.Combo > 1)
     {
         // Le multiplicateur gonfle a chaque prise et retombe doucement.
@@ -1960,10 +2171,26 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     const float ScoreHeight = (bPortrait ? 26.0f : 18.0f) * HudScale * (1.0f + 0.09f * ScorePulseT);
     const float ScoreWidth = LedWidth(Score.Len(), ScoreHeight);
     const float ScoreY = bPortrait ? 78.0f : 23.0f;
+    // Le score se cale a GAUCHE du chrono, meme ligne de base : les deux
+    // lectures forment un bloc, au lieu de flotter chacune de leur cote.
     const float ScoreX = bPortrait
         ? (W - ScoreWidth) * 0.5f
-        : W * 0.68f - ScoreWidth * 0.5f;
+        : TimerX - ScoreWidth - 34.0f;
     const FLinearColor ScoreColor = State.Speed > 900.0f ? FLinearColor(1.0f, 0.42f, 0.0f) : FLinearColor(1.0f, 0.10f, 0.06f);
+    // RECORD EN DIRECT (finition 03/08) : le meilleur score n'etait lu que
+    // dans le menu. Le joueur ne savait donc pas, MANETTE EN MAIN, qu'il etait
+    // en train de battre son record — le moment le plus fort d'un jeu d'arcade.
+    const int32 BestSoFar = Owner->GetProgress().BestScore(Owner->GetSelectedMode());
+    const bool bBeatingRecord = BestSoFar > 0 && State.Score > BestSoFar;
+    if (!bPortrait)
+    {
+        C.Text(ScoreX, ScoreY - 9.0f,
+            bBeatingRecord ? TEXT("NEW RECORD") : TEXT("SCORE"), 8,
+            bBeatingRecord
+                ? FMath::Lerp(FLinearColor(1.0f, 0.78f, 0.10f), FLinearColor(1.0f, 1.0f, 0.72f),
+                      0.5f + 0.5f * FMath::Sin(State.StageTime * 6.0f))
+                : FLinearColor(0.52f, 0.62f, 0.66f, 0.85f), true);
+    }
     DrawLedDigits(C, ScoreX, ScoreY, Score, ScoreHeight, ScoreColor);
     if (PerfectT > 0.01f)
     {
@@ -2039,8 +2266,12 @@ int32 SRicocheyMenuWidget::DrawGameplay(
     // lorsque l'admin est actif, afin de garder le cockpit normal propre.
     if (!bNativeTouchUi || Owner->IsAdminActive())
     {
-        C.Centered((W - 130.0f) * 0.5f, ScoreY + ScoreHeight + (bPortrait ? 10.0f : 0.0f), 130.0f, 18.0f,
-            FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 13 : 10,
+        // Deplace en bas a GAUCHE : centre, il se superposait au bouton PAUSE
+        // (qui occupe volontairement le centre de la traverse superieure).
+        // Sous la traverse haute, a gauche : zone vide, aucun chevauchement
+        // (en bas il tombait sur la baie SHIP STATUS).
+        C.Centered(6.0f, TopY + (bPortrait ? 96.0f : 62.0f), 120.0f, 14.0f,
+            FString::Printf(TEXT("%d fps"), FMath::RoundToInt(SmoothedFps)), bPortrait ? 10 : 9,
             SmoothedFps >= 58.0f ? FLinearColor(0.40f, 1.0f, 0.50f) : FLinearColor(1.0f, 0.50f, 0.30f), true);
     }
 #endif

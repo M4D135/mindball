@@ -113,7 +113,10 @@ bool FRicocheyOfficialPackSafetyTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("The official snapshot contains every opening"), OpeningCount, 395);
     TestEqual(TEXT("The official snapshot contains every triangle"), TriangleCount, 90);
-    TestEqual(TEXT("The official snapshot contains every slider"), SliderCount, 70);
+    // 70 sliders sont AUTHORES, mais le dosage progressif (ApplyProgressiveIntroduction,
+    // David 03/08) fige les trous mobiles en trop dans les premiers stages :
+    // 64 restent mobiles apres chargement. C'est le contrat voulu, pas une perte.
+    TestEqual(TEXT("The official snapshot keeps the curated sliders after ramping"), SliderCount, 64);
     TestTrue(TEXT("The pack exercises multi-opening wall rendering"), MaximumOpeningsPerGate > 1);
 
     if (Pack.Stage(0).Gates.IsValidIndex(0) && Pack.Stage(0).Gates[0].Holes.IsValidIndex(0))
@@ -434,6 +437,78 @@ bool FRicocheyObstacleMotionAndCollisionTest::RunTest(const FString& Parameters)
 // (Scripts/generate_episode.py) puis retouche a la main ; il ne vaut rien tant
 // que les 50 stages ne passent pas dans les 4 profils. Les rustines « official
 // mobile first » ne s'y appliquent pas (garde IsOfficialEpisodeOnePack).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyProgressiveDifficultyTest,
+    "Ricochey.Levels.ProgressiveDifficultyRamp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyProgressiveDifficultyTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    // REGRESSION 03/08 (David : « simplicite des premiers niveaux, on doit
+    // faire du progressif, pas difficile d'entree »). Mesure AVANT correctif :
+    // stages 1-5 identiques (0 mobile), puis le stage 6 lachait TROIS trous
+    // mobiles d'un coup sur quatre portes. Ce test verrouille le dosage.
+    FRicocheyLevelPack Pack;
+    if (!TestTrue(TEXT("Episode 1 loads"), Pack.LoadBundledEpisodeOne()))
+    {
+        return false;
+    }
+    for (int32 Index = 0; Index < Pack.Num(); ++Index)
+    {
+        const int32 StageNumber = Index + 1;
+        const FRicocheyStageData& Stage = Pack.Stage(Index);
+        int32 MovingHoles = 0;
+        for (const FRicocheyGateData& Gate : Stage.Gates)
+        {
+            for (const FRicocheyHoleData& Hole : Gate.Holes)
+            {
+                if (!Hole.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase))
+                {
+                    ++MovingHoles;
+                }
+            }
+        }
+        int32 MovingObstacles = 0;
+        for (const FRicocheyObstacleData& Obstacle : Stage.Obstacles)
+        {
+            if (!Obstacle.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase))
+            {
+                ++MovingObstacles;
+            }
+        }
+        const int32 HoleBudget = StageNumber <= 4 ? 0
+            : StageNumber <= 8 ? 1 : StageNumber <= 12 ? 2 : StageNumber <= 16 ? 3 : MAX_int32;
+        const int32 ObstacleBudget = StageNumber <= 6 ? 0
+            : StageNumber <= 10 ? 1 : StageNumber <= 14 ? 2 : MAX_int32;
+        TestTrue(
+            *FString::Printf(TEXT("Stage %d respects the moving-hole budget (%d <= %d)"),
+                StageNumber, MovingHoles, HoleBudget),
+            MovingHoles <= HoleBudget);
+        TestTrue(
+            *FString::Printf(TEXT("Stage %d respects the moving-obstacle budget (%d <= %d)"),
+                StageNumber, MovingObstacles, ObstacleBudget),
+            MovingObstacles <= ObstacleBudget);
+        if (StageNumber <= 9)
+        {
+            TestEqual(
+                *FString::Printf(TEXT("Stage %d introduces no magnet yet"), StageNumber),
+                Stage.Magnets.Num(), 0);
+        }
+        if (StageNumber <= 6)
+        {
+            // La montee visuelle bride l'agitation... sans jamais assombrir un
+            // stage volontairement clair (le stage d'ouverture est en bright).
+            TestFalse(
+                *FString::Printf(TEXT("Stage %d is not strobing this early"), StageNumber),
+                Stage.Theme.Light.Equals(TEXT("strobe"), ESearchCase::IgnoreCase));
+        }
+    }
+    TestTrue(TEXT("The opening stage keeps its deliberate bright profile"),
+        Pack.Stage(0).Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FRicocheyGeneratedEpisodesPassabilityAuditTest,
     "Ricochey.Levels.GeneratedEpisodesPassabilityAudit",

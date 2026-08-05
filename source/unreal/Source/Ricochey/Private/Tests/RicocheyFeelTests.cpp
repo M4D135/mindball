@@ -36,7 +36,11 @@ bool FRicocheySpeedRampTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Cap stage 50 normal"), Normal.BallSpeedCap(49), 2630.0f, 0.01f);
     TestEqual(TEXT("Launch stage 1 normal"), Normal.LaunchSpeed(0), 1120.0f, 0.01f);
     TestEqual(TEXT("Launch stage 8 normal"), Normal.LaunchSpeed(7), 1440.0f, 0.01f);
-    TestEqual(TEXT("Launch stage 50 plafonne"), Normal.LaunchSpeed(49), 1900.0f, 0.01f);
+    // 1900 est le plafond de la BASE ; l'oracle applique ensuite l'escalade par
+    // decennie (game.gd:562). Cette attente figeait un bug de portage : le terme
+    // manquait, donc la vitesse ne bougeait plus du stage 28 au stage 50.
+    TestEqual(TEXT("Launch stage 50 = base plafonnee x escalade decennie"),
+        Normal.LaunchSpeed(49), 1900.0f * 1.05f, 0.01f);
 
     FRicocheySimulation Cool = MakeFeelSimulation(0, 0);
     TestEqual(TEXT("Cap stage 50 cool = x0.90"), Cool.BallSpeedCap(49), 2630.0f * 0.90f, 0.01f);

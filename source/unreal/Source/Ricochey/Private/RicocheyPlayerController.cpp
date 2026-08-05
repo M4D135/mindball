@@ -476,6 +476,12 @@ void ARicocheyPlayerController::PlayerTick(const float DeltaSeconds)
         Tunnel->SetAutoPilot(true);
         Tunnel->SetAutoPilotSabotage(
             FParse::Param(FCommandLine::Get(), TEXT("RicocheyAutoPilotSabotage")));
+        int32 AutoPilotSeed = 0;
+        FParse::Value(FCommandLine::Get(), TEXT("RicocheyAutoPilotSeed="), AutoPilotSeed);
+        Tunnel->SetAutoPilotSeed(AutoPilotSeed);
+        float AutoPilotJitterAmplitude = 0.06f;
+        FParse::Value(FCommandLine::Get(), TEXT("RicocheyAutoPilotJitter="), AutoPilotJitterAmplitude);
+        Tunnel->SetAutoPilotJitterAmplitude(AutoPilotJitterAmplitude);
         Tunnel->SetAudioEnabled(false);
         Tunnel->SetMusicEnabled(false);
         UE_LOG(LogTemp, Display,

@@ -2,6 +2,13 @@
 
 #include "CoreMinimal.h"
 
+// Dosage de la montee en difficulte, expose pour que l'implementation ET les
+// tests partagent UNE SEULE table. Elle etait dupliquee des deux cotes : le
+// test recopiait les seuils, donc il validait sa propre copie et non le code.
+// Renvoie TNumericLimits<int32>::Max() quand plus rien n'est bride.
+RICOCHEY_API int32 RicocheyMovingHoleBudget(int32 StageNumber);
+RICOCHEY_API int32 RicocheyMovingObstacleBudget(int32 StageNumber);
+
 struct RICOCHEY_API FRicocheyHoleData
 {
     FString Shape = TEXT("rect");

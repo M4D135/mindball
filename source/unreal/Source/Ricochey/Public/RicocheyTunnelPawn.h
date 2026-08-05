@@ -194,6 +194,25 @@ public:
     // QA vitre : la raquette FUIT la balle (morts garanties aux positions
     // variees) pour photographier fissures et explosion. Jamais en Shipping.
     void SetAutoPilotSabotage(const bool bEnabled) { bAutoPilotSabotage = bEnabled; }
+    // QA statistiques : GRAINE de campagne. Sans elle le pilote est strictement
+    // deterministe — repeter un parcours redonnait le meme parcours au tick
+    // pres, donc « tester mille fois » ne mesurait qu'UNE partie. La graine
+    // applique un leger tremblement de visee (imprecision humaine) qui rend les
+    // parcours independants et les taux de mort exploitables. Jamais en Shipping.
+    void SetAutoPilotSeed(const int32 Seed)
+    {
+        AutoPilotJitter.Initialize(Seed);
+        bAutoPilotJitter = Seed != 0;
+    }
+    // AMPLITUDE du tremblement, en fraction de demi-couloir. C'est le reglage
+    // d'ADRESSE du pilote : a 0,06 il traverse les 50 stages sans mourir une
+    // seule fois (mesure sur 8 graines), donc il ne mesure plus rien. Ce
+    // parametre permet de le calibrer sur une adresse humaine avant d'en tirer
+    // la moindre conclusion sur la courbe de difficulte.
+    void SetAutoPilotJitterAmplitude(const float Amplitude)
+    {
+        AutoPilotJitterAmplitude = FMath::Max(0.0f, Amplitude);
+    }
     // Bench statique : le pilote joue mais n'AVANCE jamais, donc la balle
     // rallie dans un seul stage. Supprime les hitches de transition de stage
     // qui polluent la queue de latence (p99 / 1% low) a haute resolution.
@@ -656,6 +675,11 @@ private:
 #if !UE_BUILD_SHIPPING
     bool bAutoPilotSabotage = false;
     bool bAutoPilotHold = false;
+    bool bAutoPilotJitter = false;
+    FRandomStream AutoPilotJitter;
+    FVector2D AutoPilotJitterOffset = FVector2D::ZeroVector;
+    float AutoPilotJitterAge = 0.0f;
+    float AutoPilotJitterAmplitude = 0.06f;
 #endif
     FVector2D AutoPilotPaddle = FVector2D::ZeroVector;
     TArray<FRicocheyGlassCrack> GlassCracks;

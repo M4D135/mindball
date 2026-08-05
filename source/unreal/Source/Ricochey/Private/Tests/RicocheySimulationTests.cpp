@@ -221,4 +221,36 @@ bool FRicocheySimulationPaddleCollisionTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+// Parite oracle de la courbe de lancement (ajoute le 05/08 apres une campagne
+// de mesure de 18 parcours). Le portage avait PERDU le facteur d'escalade par
+// decennie de game.gd:562 : la vitesse de lancement restait donc figee du stage
+// 28 au stage 50 — mesure a l'appui, le bot n'y mourait plus JAMAIS. Aucun test
+// ne couvrait ce terme ; on le verrouille ici stage par stage.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRicocheyLaunchDecadeScaleTest,
+    "Ricochey.Feel.LaunchDecadeScaleParity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyLaunchDecadeScaleTest::RunTest(const FString& Parameters)
+{
+    FRicocheySimulation Simulation;
+    for (int32 Stage = 1; Stage <= 50; ++Stage)
+    {
+        // Transcription litterale de _launch_speed (game.gd:551-562).
+        float Base;
+        if (Stage <= 3)        { Base = 1120.0f + (Stage - 1) * 40.0f; }
+        else if (Stage <= 8)   { Base = 1240.0f + (Stage - 3) * 40.0f; }
+        else                   { Base = FMath::Min(1900.0f, 1500.0f + (Stage - 8) * 20.0f); }
+        const float Expected = FMath::Min(
+            Simulation.BallSpeedCap(Stage - 1),
+            Base * (1.0f + 0.01f * FMath::FloorToInt(Stage / 10.0f)));
+        TestEqual(FString::Printf(TEXT("Vitesse de lancement du stage %d conforme a l'oracle"), Stage),
+            Simulation.LaunchSpeed(Stage - 1), Expected, 0.01f);
+    }
+    // La propriete que le bug avait detruite : la fin de jeu doit encore monter.
+    TestTrue(TEXT("Le stage 50 se lance plus vite que le stage 30"),
+        Simulation.LaunchSpeed(49) > Simulation.LaunchSpeed(29));
+    return true;
+}
+
 #endif

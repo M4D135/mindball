@@ -113,7 +113,12 @@ bool FRicocheyOfficialPackSafetyTest::RunTest(const FString& Parameters)
     }
     TestEqual(TEXT("The official snapshot contains every opening"), OpeningCount, 395);
     TestEqual(TEXT("The official snapshot contains every triangle"), TriangleCount, 90);
-    TestEqual(TEXT("The official snapshot contains every slider"), SliderCount, 70);
+    // 70 sliders sont AUTHORES, mais le dosage progressif (ApplyProgressiveIntroduction)
+    // fige les trous mobiles en trop. 62 restent mobiles apres chargement.
+    // MAJ 05/08 : 64 -> 62. La rampe couvre desormais aussi les stages 17-29, ou
+    // la campagne de mesure relevait les pics de morts ; elle se retire au-dela.
+    // Les deux sliders concernes sont aux stages 22 et 28. Contrat voulu, pas une perte.
+    TestEqual(TEXT("The official snapshot keeps the curated sliders after ramping"), SliderCount, 62);
     TestTrue(TEXT("The pack exercises multi-opening wall rendering"), MaximumOpeningsPerGate > 1);
 
     if (Pack.Stage(0).Gates.IsValidIndex(0) && Pack.Stage(0).Gates[0].Holes.IsValidIndex(0))
@@ -435,6 +440,78 @@ bool FRicocheyObstacleMotionAndCollisionTest::RunTest(const FString& Parameters)
 // que les 50 stages ne passent pas dans les 4 profils. Les rustines « official
 // mobile first » ne s'y appliquent pas (garde IsOfficialEpisodeOnePack).
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyProgressiveDifficultyTest,
+    "Ricochey.Levels.ProgressiveDifficultyRamp",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyProgressiveDifficultyTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    // REGRESSION 03/08 (David : « simplicite des premiers niveaux, on doit
+    // faire du progressif, pas difficile d'entree »). Mesure AVANT correctif :
+    // stages 1-5 identiques (0 mobile), puis le stage 6 lachait TROIS trous
+    // mobiles d'un coup sur quatre portes. Ce test verrouille le dosage.
+    FRicocheyLevelPack Pack;
+    if (!TestTrue(TEXT("Episode 1 loads"), Pack.LoadBundledEpisodeOne()))
+    {
+        return false;
+    }
+    for (int32 Index = 0; Index < Pack.Num(); ++Index)
+    {
+        const int32 StageNumber = Index + 1;
+        const FRicocheyStageData& Stage = Pack.Stage(Index);
+        int32 MovingHoles = 0;
+        for (const FRicocheyGateData& Gate : Stage.Gates)
+        {
+            for (const FRicocheyHoleData& Hole : Gate.Holes)
+            {
+                if (!Hole.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase))
+                {
+                    ++MovingHoles;
+                }
+            }
+        }
+        int32 MovingObstacles = 0;
+        for (const FRicocheyObstacleData& Obstacle : Stage.Obstacles)
+        {
+            if (!Obstacle.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase))
+            {
+                ++MovingObstacles;
+            }
+        }
+        // Les seuils etaient RECOPIES ici : le test validait donc sa propre
+        // copie, pas le code. On interroge desormais la table partagee.
+        const int32 HoleBudget = RicocheyMovingHoleBudget(StageNumber);
+        const int32 ObstacleBudget = RicocheyMovingObstacleBudget(StageNumber);
+        TestTrue(
+            *FString::Printf(TEXT("Stage %d respects the moving-hole budget (%d <= %d)"),
+                StageNumber, MovingHoles, HoleBudget),
+            MovingHoles <= HoleBudget);
+        TestTrue(
+            *FString::Printf(TEXT("Stage %d respects the moving-obstacle budget (%d <= %d)"),
+                StageNumber, MovingObstacles, ObstacleBudget),
+            MovingObstacles <= ObstacleBudget);
+        if (StageNumber <= 9)
+        {
+            TestEqual(
+                *FString::Printf(TEXT("Stage %d introduces no magnet yet"), StageNumber),
+                Stage.Magnets.Num(), 0);
+        }
+        if (StageNumber <= 6)
+        {
+            // La montee visuelle bride l'agitation... sans jamais assombrir un
+            // stage volontairement clair (le stage d'ouverture est en bright).
+            TestFalse(
+                *FString::Printf(TEXT("Stage %d is not strobing this early"), StageNumber),
+                Stage.Theme.Light.Equals(TEXT("strobe"), ESearchCase::IgnoreCase));
+        }
+    }
+    TestTrue(TEXT("The opening stage keeps its deliberate bright profile"),
+        Pack.Stage(0).Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
     FRicocheyGeneratedEpisodesPassabilityAuditTest,
     "Ricochey.Levels.GeneratedEpisodesPassabilityAudit",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -615,6 +692,56 @@ bool FRicocheyOpeningGeometryTest::RunTest(const FString& Parameters)
     Dynamic.Phase = -0.25f;
     TestTrue(TEXT("Door phase is a time offset and wraps negative values"),
         FMath::IsNearlyEqual(FRicocheyLevelPack::EffectiveOpening(Dynamic, 0.0f).Width, 200.0f, 0.01f));
+    return true;
+}
+
+
+// Forme de la rampe de difficulte (05/08). Le dosage s'arretait au stage 16 et
+// passait a ILLIMITE : une marche d'escalier au stage 17, ou la mesure relevait
+// justement un pic de morts. Ce test ne regarde pas le contenu d'un pack mais
+// la FORME de la table elle-meme : elle doit monter, sans a-coup, jusqu'au bout.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+    FRicocheyRampNoCliffTest,
+    "Ricochey.Levels.RampHasNoCliff",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRicocheyRampNoCliffTest::RunTest(const FString& Parameters)
+{
+    static_cast<void>(Parameters);
+    for (int32 StageNumber = 2; StageNumber <= 50; ++StageNumber)
+    {
+        const int32 Holes = RicocheyMovingHoleBudget(StageNumber);
+        const int32 PrevHoles = RicocheyMovingHoleBudget(StageNumber - 1);
+        const int32 Obstacles = RicocheyMovingObstacleBudget(StageNumber);
+        const int32 PrevObstacles = RicocheyMovingObstacleBudget(StageNumber - 1);
+
+        TestTrue(*FString::Printf(TEXT("Stage %d : le budget de trous ne redescend pas"), StageNumber),
+            Holes >= PrevHoles);
+        TestTrue(*FString::Printf(TEXT("Stage %d : le budget d'obstacles ne redescend pas"), StageNumber),
+            Obstacles >= PrevObstacles);
+
+        // Pas de marche : tant que le budget est fini, il ne gagne qu'un cran.
+        if (Holes != TNumericLimits<int32>::Max())
+        {
+            TestTrue(*FString::Printf(TEXT("Stage %d : +1 trou mobile au plus (%d -> %d)"),
+                StageNumber, PrevHoles, Holes), Holes - PrevHoles <= 1);
+        }
+        if (Obstacles != TNumericLimits<int32>::Max())
+        {
+            TestTrue(*FString::Printf(TEXT("Stage %d : +1 obstacle mobile au plus (%d -> %d)"),
+                StageNumber, PrevObstacles, Obstacles), Obstacles - PrevObstacles <= 1);
+        }
+    }
+
+    // Le dosage doit couvrir la zone ou la mesure relevait les pics (17-29) ...
+    TestTrue(TEXT("Les trous mobiles sont encore doses au stage 28"),
+        RicocheyMovingHoleBudget(28) != TNumericLimits<int32>::Max());
+    // ... puis SE RETIRER : la fin de jeu ne tuait deja personne, la brider
+    // l'aurait rendue plus molle encore.
+    TestEqual(TEXT("Le pack reprend la main sur la fin de jeu"),
+        RicocheyMovingHoleBudget(35), TNumericLimits<int32>::Max());
+    TestEqual(TEXT("Idem pour les obstacles de fin de jeu"),
+        RicocheyMovingObstacleBudget(35), TNumericLimits<int32>::Max());
     return true;
 }
 

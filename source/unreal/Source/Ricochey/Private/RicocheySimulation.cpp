@@ -67,7 +67,12 @@ float FRicocheySimulation::LaunchSpeed(const int32 StageIndex) const
         Launch = FMath::Min(1900.0f, 1500.0f + (Stage - 8) * 20.0f);
     }
     const float DifficultyScale = Difficulty == 0 ? 0.8f : Difficulty == 2 ? 1.2f : 1.0f;
-    return FMath::Min(Launch * DifficultyScale, BallSpeedCap(StageIndex));
+    // CORRECTIF DE PORTAGE 05/08 : l'oracle multiplie aussi par une escalade
+    // « par decennie » (game.gd:562, `1.0 + 0.01 * floori(s / 10.0)`) que ce
+    // portage avait perdue. Sans elle, la vitesse de lancement restait FIGEE du
+    // stage 28 au stage 50 (mesure : zero mort du bot sur ces 22 stages).
+    const float DecadeScale = 1.0f + 0.01f * FMath::FloorToInt(Stage / 10.0f);
+    return FMath::Min(Launch * DifficultyScale * DecadeScale, BallSpeedCap(StageIndex));
 }
 
 float FRicocheySimulation::StageTimeBudget(const int32 StageIndex)

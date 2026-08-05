@@ -10,6 +10,42 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+// Rampe de montee en difficulte, partagee avec les tests (declaree dans le
+// header) pour qu'il n'existe qu'UNE table : elle etait recopiee des deux
+// cotes, si bien que le test validait sa propre copie et non le code.
+//
+// La rampe s'arretait au stage 16 et passait ensuite a ILLIMITE : une marche
+// d'escalier, pas une progression — le stage 17 lachait d'un coup tout ce que
+// le pack contenait, et la campagne de mesure y relevait justement les pics de
+// morts (stages 17-18, 20, 23, 28). Elle couvre desormais cette zone palier par
+// palier, puis SE RETIRE : au-dela du stage 29 le pack reprend la main. C'est
+// delibere — la meme campagne montre zero mort du bot du stage 30 au stage 50,
+// donc brider la fin de jeu l'aurait rendue plus molle encore.
+int32 RicocheyMovingHoleBudget(const int32 StageNumber)
+{
+    if (StageNumber <= 4)  { return 0; }
+    if (StageNumber <= 8)  { return 1; }
+    if (StageNumber <= 12) { return 2; }
+    if (StageNumber <= 16) { return 3; }
+    if (StageNumber <= 21) { return 4; }
+    if (StageNumber <= 25) { return 5; }
+    if (StageNumber <= 29) { return 6; }
+    return TNumericLimits<int32>::Max();
+}
+
+// Meme forme pour les obstacles. Sur l'episode 1 ce dosage ne mord nulle part
+// (le pack ne depasse jamais ces budgets) : il est la pour les episodes
+// generes, ou rien ne garantit la moderation des premiers stages.
+int32 RicocheyMovingObstacleBudget(const int32 StageNumber)
+{
+    if (StageNumber <= 6)  { return 0; }
+    if (StageNumber <= 10) { return 1; }
+    if (StageNumber <= 14) { return 2; }
+    if (StageNumber <= 19) { return 3; }
+    if (StageNumber <= 25) { return 4; }
+    return TNumericLimits<int32>::Max();
+}
+
 namespace
 {
 constexpr float PortraitHalfWidth = 360.0f;
@@ -146,6 +182,124 @@ bool IsOfficialEpisodeOnePack(const FString& PackTitle, const TArray<FRicocheySt
         && Stages.Num() == 50
         && Stages[8].Gates.Num() >= 5
         && Stages[8].Gates[4].Id.Equals(TEXT("l09_g04"), ESearchCase::CaseSensitive);
+}
+
+// COURBE DE DIFFICULTE PROGRESSIVE (David 03/08 : « simplicite des premiers
+// niveaux, on doit faire du progressif, pas difficile d'entree et lineaire »).
+//
+// Mesure sur l'Episode 1 AVANT correctif : les stages 1 a 5 sont rigoureusement
+// identiques (4 portes, 2 obstacles, 0 mobile), puis le stage 6 lache d'un coup
+// TROIS trous mobiles sur quatre portes, et le stage 8 en met quatre sur cinq.
+// Les mecaniques n'etaient donc pas dosees : elles arrivaient en bloc.
+//
+// Ce passage plafonne le NOMBRE de mecaniques avancees simultanees selon le
+// stage. Il ne supprime rien du level design : il neutralise seulement le
+// surplus (un trou mobile redevient fixe, un obstacle mobile se fige), et la
+// contrainte se leve completement passe la phase d'apprentissage.
+void ApplyProgressiveIntroduction(TArray<FRicocheyStageData>& Stages)
+{
+    for (int32 StageIndex = 0; StageIndex < Stages.Num(); ++StageIndex)
+    {
+        const int32 StageNumber = StageIndex + 1;
+        FRicocheyStageData& Stage = Stages[StageIndex];
+
+        const int32 MovingHoleBudget = RicocheyMovingHoleBudget(StageNumber);
+        const int32 MovingObstacleBudget = RicocheyMovingObstacleBudget(StageNumber);
+
+        if (MovingHoleBudget < TNumericLimits<int32>::Max())
+        {
+            int32 Used = 0;
+            for (FRicocheyGateData& Gate : Stage.Gates)
+            {
+                for (FRicocheyHoleData& Hole : Gate.Holes)
+                {
+                    const bool bMoving = !Hole.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase);
+                    if (!bMoving)
+                    {
+                        continue;
+                    }
+                    if (Used < MovingHoleBudget)
+                    {
+                        ++Used;
+                        continue;
+                    }
+                    // Au-dela du budget : le trou se fige (amplitude annulee).
+                    Hole.Mode = TEXT("fixed");
+                    Hole.Amplitude = 0.0f;
+                }
+            }
+        }
+
+        if (MovingObstacleBudget < TNumericLimits<int32>::Max())
+        {
+            int32 Used = 0;
+            for (FRicocheyObstacleData& Obstacle : Stage.Obstacles)
+            {
+                const bool bMoving = !Obstacle.Mode.Equals(TEXT("fixed"), ESearchCase::IgnoreCase);
+                if (!bMoving)
+                {
+                    continue;
+                }
+                if (Used < MovingObstacleBudget)
+                {
+                    ++Used;
+                    continue;
+                }
+                Obstacle.Mode = TEXT("fixed");
+                Obstacle.Amplitude = 0.0f;
+            }
+        }
+
+        // Les aimants sont une mecanique a part entiere : jamais avant le
+        // stage 10, pour ne pas brouiller l'apprentissage du rebond.
+        if (StageNumber <= 9)
+        {
+            Stage.Magnets.Reset();
+        }
+
+        // MONTEE VISUELLE (David 03/08 : « simple sobre au debut puis on part
+        // en delire petit a petit, disco etc »). L'ambiance suit la meme
+        // courbe que la difficulte : on commence lisible et sobre, puis le
+        // jeu se lache. Sans ca, un stage 2 pouvait deja tomber en STROBE.
+        if (StageNumber <= 6)
+        {
+            // Apprentissage : eclairage stable, sol calme, teinte posee.
+            // ATTENTION : « bright » est un choix DELIBERE du level design
+            // (stage d'ouverture volontairement le plus lisible du jeu). On ne
+            // rabat donc que les profils AGITES, jamais un profil plus clair.
+            if (!Stage.Theme.Light.Equals(TEXT("bright"), ESearchCase::IgnoreCase))
+            {
+                Stage.Theme.Light = TEXT("normal");
+            }
+            if (Stage.Theme.Floor.Equals(TEXT("disco"), ESearchCase::IgnoreCase)
+                || Stage.Theme.Floor.Equals(TEXT("casino"), ESearchCase::IgnoreCase)
+                || Stage.Theme.Floor.Equals(TEXT("lava"), ESearchCase::IgnoreCase))
+            {
+                Stage.Theme.Floor = TEXT("grid");
+            }
+            Stage.Theme.Saturation = FMath::Min(Stage.Theme.Saturation, 0.72f);
+            Stage.Theme.bRainbow = false;
+        }
+        else if (StageNumber <= 14)
+        {
+            // Montee : la pulsation arrive, mais pas encore le stroboscope.
+            if (Stage.Theme.Light.Equals(TEXT("strobe"), ESearchCase::IgnoreCase)
+                || Stage.Theme.Light.Equals(TEXT("disco"), ESearchCase::IgnoreCase))
+            {
+                Stage.Theme.Light = TEXT("pulse");
+            }
+            Stage.Theme.bRainbow = false;
+        }
+        else if (StageNumber <= 24)
+        {
+            // Le disco est autorise, le stroboscope reste reserve a la fin.
+            if (Stage.Theme.Light.Equals(TEXT("strobe"), ESearchCase::IgnoreCase))
+            {
+                Stage.Theme.Light = TEXT("disco");
+            }
+        }
+        // Stage 25+ : plus aucune bride, le jeu part en delire.
+    }
 }
 
 void ApplyOfficialMobileFirstCorrections(TArray<FRicocheyStageData>& Stages)
@@ -497,6 +651,11 @@ bool FRicocheyLevelPack::LoadFromFile(const FString& Path)
     if (IsOfficialEpisodeOnePack(LoadedTitle, ParsedStages))
     {
         ApplyOfficialMobileFirstCorrections(ParsedStages);
+    }
+    // Dosage progressif applique a TOUS les packs (Episode 1 comme packs
+    // generes) : la courbe d'apprentissage doit etre la meme partout.
+    ApplyProgressiveIntroduction(ParsedStages);
+    {
     }
     Title = LoadedTitle;
     Stages = MoveTemp(ParsedStages);

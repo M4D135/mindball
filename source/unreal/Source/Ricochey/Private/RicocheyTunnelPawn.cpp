@@ -731,15 +731,22 @@ void ARicocheyTunnelPawn::BeginPlay()
     Fog->SetVolumetricFogDistance(7600.0f);
     Fog->SetVolumetricFogStartDistance(80.0f);
     Fog->SetVolumetricFogNearFadeInDistance(260.0f);
-    // Correctif 03/08 : intensites relevees (1800 cd -> ~72 lux a 5 m,
-    // soit la penombre). Le couloir doit etre reellement eclaire.
-    CyanLight->SetIntensity(bUltraEffects ? 5200.0f : 1600.0f);
+    // REVERT 03/08 : j'avais releve ces intensites a 5200/2400/2600 pour
+    // combattre le rendu « sombre ». Deux erreurs :
+    //  1. DEUX AUTRES chemins (RebuildStageVisuals, ApplyVisualState) les
+    //     remettaient a 1800/620/720 -> l'eclairage devenait INCOHERENT selon
+    //     le code emprunte, ce qui est pire que trop sombre ;
+    //  2. le pipeline documente (import_surface_textures.py) conclut que le
+    //     rendu pale vient d'une SUREXPOSITION accumulee, pas d'un manque de
+    //     lumiere : en rajouter aggravait le delavage.
+    // On revient donc aux valeurs d'origine, identiques partout.
+    CyanLight->SetIntensity(bUltraEffects ? 1800.0f : 520.0f);
     CyanLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.12f : 0.0f);
     CyanLight->SetCastShadows(bUltraEffects);
-    MagentaLight->SetIntensity(bUltraEffects ? 2400.0f : 800.0f);
+    MagentaLight->SetIntensity(bUltraEffects ? 620.0f : 210.0f);
     MagentaLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     MagentaLight->SetCastShadows(bUltraEffects);
-    AccentLight->SetIntensity(bUltraEffects ? 2600.0f : 900.0f);
+    AccentLight->SetIntensity(bUltraEffects ? 720.0f : 240.0f);
     AccentLight->SetVolumetricScatteringIntensity(bUltraEffects ? 0.05f : 0.0f);
     AccentLight->SetCastShadows(bUltraEffects);
     BallKeyLight->SetIntensity(bUltraEffects ? 2700.0f : 1050.0f);
@@ -847,7 +854,11 @@ void ARicocheyTunnelPawn::BeginPlay()
     // 96 eclats (12 gros lisibles + pluie d'echardes).
     constexpr int32 MaxCrackSegments = 320;
     constexpr int32 MaxGlassShards = 96;
-    ConfigureMesh(GlassCrackInstances, FLinearColor(0.82f, 0.92f, 1.0f) * 1.6f, true);
+    // MATIERE VERRE (03/08) : c'etait un blanc emissif a 1.6, d'ou des
+    // « griffures blanches » posees sur l'image plutot que du verre fendu.
+    // Un eclat reel diffracte : teinte cyan tres froide, intensite CONTENUE,
+    // pour qu'il accroche la lumiere sans bruler le pixel.
+    ConfigureMesh(GlassCrackInstances, FLinearColor(0.46f, 0.72f, 0.92f) * 0.55f, true);
     for (int32 Index = 0; Index < MaxCrackSegments; ++Index)
     {
         GlassCrackInstances->AddInstance(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector));
@@ -1697,7 +1708,14 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
     bGlassShatterPending = false;
     GlassShatterT = 0.0f;
     const bool bShowGlass = false;         // panneau : toujours masque
-    const bool bShowGlassCracks = true;    // fissures 3D : actives
+    // DESACTIVEES le 03/08 apres verification en jeu (capture ap_0005) :
+    // epaissir la geometrie a transforme les traits fins en BATONS BLANCS
+    // opaques eparpilles sur tout l'ecran, qui masquent le terrain de jeu.
+    // Ce n'est pas du verre fendu, et c'est pire que la version 2D. Les degats
+    // du vaisseau passent par les balafres des montants + HULL CRITICAL, qui
+    // eux fonctionnent. A refaire proprement (traits FINS rayonnant depuis
+    // l'impact, translucides et refractifs) avant toute reactivation.
+    const bool bShowGlassCracks = true;   // eclat compact, traits fins
     const float PaneX = FMath::Max(60.0f, ViewOrigin - 24.0f);
     const float Proj = PaneX / FMath::Max(1.0f, ViewOrigin);
     const float PaneHalfW = HalfWidth * Proj;
@@ -1758,7 +1776,7 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
             // Progression : chaque mort fend PLUS LOIN vers l'interieur.
             const float Reach = FMath::Lerp(
                 0.42f, 0.95f, FMath::Min(1.0f, static_cast<float>(CrackIndex) / 3.0f));
-            const int32 SegmentBudget = FMath::Min(GlassCrackSegments.Num() + 80, PoolCap);
+            const int32 SegmentBudget = FMath::Min(GlassCrackSegments.Num() + 30, PoolCap);
             auto AddSegment = [this, &SegmentBudget, &Rng, HalfWidth, HalfHeight](
                 const FVector2D& RawA, const FVector2D& RawB, const float Width) -> bool
             {
@@ -1781,77 +1799,65 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
                 GlassCrackDepths.Add(Rng.FRandRange(-2.4f, 2.4f));
                 return true;
             };
-            // 1) MAITRESSES : trois longues fissures du coin vers l'interieur,
-            //    orientees entre le centre et le point d'impact du drame.
-            const FVector2D ToCenter = (-Corner).GetSafeNormal();
-            const FVector2D ToImpact = (Impact - Corner).GetSafeNormal();
-            const FVector2D MainDir = (ToCenter * 0.45f + ToImpact * 0.55f).GetSafeNormal();
-            const float Diagonal = 2.0f * FMath::Sqrt(HalfWidth * HalfWidth + HalfHeight * HalfHeight);
-            const float MainBase = FMath::Atan2(MainDir.Y, MainDir.X);
-            const int32 Masters = 3;
-            TArray<FVector2D> BranchBases;
-            for (int32 Master = 0; Master < Masters; ++Master)
+            // ECLAT DE PARE-BRISE (reecrit le 03/08). L'ancienne recette
+            // partait des QUATRE COINS en rotation avec 80 segments par mort :
+            // apres cinq morts l'ecran entier etait tisse de traits — verifie
+            // en capture (ap_0005), illisible. On dessine desormais UN eclat
+            // COMPACT centre sur le point d'impact reel, comme un gravillon
+            // dans un pare-brise : une petite etoile radiale + deux anneaux
+            // brises, traits FINS. Le relief vient de l'inclinaison par
+            // segment cote rendu, pas de la taille.
+            const FVector2D Origin(
+                FMath::Clamp(Impact.X, -HalfWidth * 0.82f, HalfWidth * 0.82f),
+                FMath::Clamp(Impact.Y, -HalfHeight * 0.82f, HalfHeight * 0.82f));
+            // L'eclat grossit legerement a chaque vie perdue, sans jamais
+            // envahir : il reste localise autour de son impact.
+            const float Spread = FMath::Lerp(16.0f, 30.0f, FMath::Min(1.0f, Reach));
+
+            // 1) Etoile radiale : 7 branches fines, legerement brisees.
+            const int32 Rays = 7;
+            const float RayBase = Rng.FRandRange(0.0f, 2.0f * PI);
+            for (int32 Ray = 0; Ray < Rays; ++Ray)
             {
-                float Angle = MainBase
-                    + (static_cast<float>(Master) - 1.0f) * Rng.FRandRange(0.24f, 0.38f)
-                    + Rng.FRandRange(-0.08f, 0.08f);
-                FVector2D Point = Corner;
-                const float TotalLen = Reach * Diagonal * Rng.FRandRange(0.42f, 0.55f);
-                const int32 Steps = 6;
+                float Angle = RayBase + (2.0f * PI * Ray) / Rays + Rng.FRandRange(-0.18f, 0.18f);
+                FVector2D Point = Origin;
+                const float TotalLen = Spread * Rng.FRandRange(0.75f, 1.35f);
+                const int32 Steps = 3;
                 for (int32 Step = 0; Step < Steps; ++Step)
                 {
                     const float T = static_cast<float>(Step) / (Steps - 1);
-                    const float SegLen = (TotalLen / Steps) * Rng.FRandRange(0.8f, 1.2f);
-                    Angle += Rng.FRandRange(-0.16f, 0.16f);
+                    Angle += Rng.FRandRange(-0.20f, 0.20f);
                     const FVector2D Next = Point
-                        + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * SegLen;
-                    if (!AddSegment(Point, Next, FMath::Lerp(1.7f, 0.45f, T)))
+                        + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * (TotalLen / Steps);
+                    // Largeur : nette au coeur, quasi nulle a la pointe.
+                    if (!AddSegment(Point, Next, FMath::Lerp(0.85f, 0.18f, T)))
                     {
                         break;
-                    }
-                    if (Step == 1 || Step == 3)
-                    {
-                        BranchBases.Add(Next);
                     }
                     Point = Next;
                 }
             }
-            // 2) TOILE du coin : arcs concentriques casses (quart de cercle,
-            //    l'angle interieur du panneau), denses pres du coin.
-            static constexpr float CornerRadius[] = {11.0f, 21.0f, 34.0f, 50.0f};
-            const float QuadStart = FMath::Atan2(-Corner.Y, -Corner.X) - 0.85f;
-            for (int32 Ring = 0; Ring < UE_ARRAY_COUNT(CornerRadius); ++Ring)
+
+            // 2) Deux anneaux brises autour du point d'impact.
+            const float RingRadius[2] = {Spread * 0.34f, Spread * 0.62f};
+            for (int32 Ring = 0; Ring < 2; ++Ring)
             {
-                const int32 ArcCount = 4 + Ring;
-                const float Radius = CornerRadius[Ring]
-                    * (0.8f + 0.5f * Reach) * Rng.FRandRange(0.90f, 1.10f);
+                const int32 ArcCount = 6 + Ring * 2;
                 for (int32 Arc = 0; Arc < ArcCount; ++Arc)
                 {
-                    if (Rng.FRand() < 0.22f)
+                    if (Rng.FRand() < 0.34f)
                     {
-                        continue;
+                        continue;   // anneau BRISE, jamais un cercle parfait
                     }
-                    const float A0 = QuadStart + 1.7f * Arc / ArcCount;
-                    const float A1 = QuadStart + 1.7f * (Arc + 0.85f) / ArcCount;
-                    const float R0 = Radius * Rng.FRandRange(0.92f, 1.08f);
-                    const float R1 = Radius * Rng.FRandRange(0.92f, 1.08f);
+                    const float A0 = (2.0f * PI * Arc) / ArcCount;
+                    const float A1 = (2.0f * PI * (Arc + 0.72f)) / ArcCount;
+                    const float R0 = RingRadius[Ring] * Rng.FRandRange(0.90f, 1.10f);
+                    const float R1 = RingRadius[Ring] * Rng.FRandRange(0.90f, 1.10f);
                     AddSegment(
-                        Corner + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R0,
-                        Corner + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R1,
-                        Ring == 0 ? 0.8f : 0.32f);
+                        Origin + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R0,
+                        Origin + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R1,
+                        Ring == 0 ? 0.42f : 0.24f);
                 }
-            }
-            // 3) Micro-branches le long des maitresses.
-            const int32 Branches = 5 + Rng.RandRange(0, 3);
-            for (int32 Branch = 0; Branch < Branches && !BranchBases.IsEmpty(); ++Branch)
-            {
-                const FVector2D Base = BranchBases[Rng.RandRange(0, BranchBases.Num() - 1)];
-                const float BranchAngle = Rng.FRandRange(0.0f, 2.0f * PI);
-                const float BranchLen = Rng.FRandRange(8.0f, 20.0f);
-                AddSegment(
-                    Base,
-                    Base + FVector2D(FMath::Cos(BranchAngle), FMath::Sin(BranchAngle)) * BranchLen,
-                    Rng.FRandRange(0.24f, 0.36f));
             }
             if (GlassCrackSegments.Num() >= PoolCap)
             {
@@ -1869,8 +1875,11 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
         // Flash quadratique violent mais court ; le reseau installe reste fin
         // et discret (recalibre apres captures : 1.25 rendait des batons blancs).
         const float Flash = MaxFlash * MaxFlash;
+        // Le flash reste vif A L'INSTANT de la casse, mais le reseau
+        // installe redescend bas : c'est ce plancher (0.80) qui laissait des
+        // traits blancs permanents en travers de l'ecran.
         Dynamic->SetVectorParameterValue(TEXT("Color"),
-            FLinearColor(0.70f, 0.88f, 1.0f) * (0.80f + 6.0f * Flash));
+            FLinearColor(0.52f, 0.76f, 0.96f) * (0.22f + 3.4f * Flash));
     }
     const int32 CrackPool = GlassCrackInstances->GetInstanceCount();
     const int32 SegmentCount = bShowGlassCracks && GlassShatterT <= 0.0f && !bGlassShatterPending
@@ -1892,10 +1901,28 @@ void ARicocheyTunnelPawn::UpdateGlassFx(
             // Parallaxe reelle : chaque segment vit a SA profondeur dans
             // l'epaisseur du verre (fini l'effet « sprite plat »).
             const float DepthJitter = GlassCrackDepths.IsValidIndex(Index) ? GlassCrackDepths[Index] : 0.0f;
+            // VRAI VOLUME 3D (David 03/08 : « les effets fissure 3D mal faites,
+            // on dirait de la 2D »). L'echelle en X valait 0.010, soit UNE
+            // unite d'epaisseur sur un cube de 100 : des lamelles de papier,
+            // toutes coplanaires — donc lues comme un trace 2D quoi qu'on
+            // fasse. On leur donne :
+            //  - une EPAISSEUR reelle dans l'axe de vue (eclat de verre),
+            //  - une INCLINAISON propre en tangage/lacet, deterministe par
+            //    index, pour qu'elles cessent d'etre dans le meme plan : c'est
+            //    la rupture de coplanarite qui fait lire le relief,
+            //  - un ecartement en profondeur amplifie (parallaxe visible).
+            const float Wobble = static_cast<float>((Index * 2654435761u) % 1000u) / 1000.0f;
+            const float Wobble2 = static_cast<float>((Index * 40503u + 17u) % 1000u) / 1000.0f;
+            const float PitchDeg = (Wobble - 0.5f) * 26.0f;
+            const float YawDeg = (Wobble2 - 0.5f) * 20.0f;
+            // Les eclats les plus larges sont aussi les plus epais.
+            // Fin : c'est l'INCLINAISON qui donne le relief, pas l'epaisseur.
+            // Version precedente (2,6 a 5 unites) = batons blancs opaques.
+            const float Thickness = (0.9f + Width * 0.8f) * (0.8f + 0.4f * Wobble);
             Transform = FTransform(
-                FRotator(0.0f, 0.0f, RollDeg).Quaternion(),
-                FVector(PaneX - 0.8f + DepthJitter, Mid.X, Mid.Y),
-                FVector(0.010f, Length / 100.0f, Width * Proj / 100.0f));
+                FRotator(PitchDeg, YawDeg, RollDeg).Quaternion(),
+                FVector(PaneX - 0.8f + DepthJitter * 3.2f + (Wobble2 - 0.5f) * 5.0f, Mid.X, Mid.Y),
+                FVector(Thickness / 100.0f, Length / 100.0f, Width * Proj / 100.0f));
         }
         GlassCrackInstances->UpdateInstanceTransform(
             Index, Transform, false, Index == CrackPool - 1, true);
@@ -2606,6 +2633,26 @@ void ARicocheyTunnelPawn::Tick(const float DeltaSeconds)
                 Brain.PaddleX = -FMath::Clamp(static_cast<float>(Simulation.GetState().Ball.X), -1.0f, 1.0f);
                 Brain.PaddleY = -FMath::Clamp(static_cast<float>(Simulation.GetState().Ball.Y), -1.0f, 1.0f);
                 Brain.bBoost = false;
+            }
+            if (bAutoPilotJitter)
+            {
+                // Imprecision humaine : un biais de visee tire au sort, tenu
+                // pendant un quart de seconde puis retire. Applique a la CIBLE,
+                // pas a chaque tick — un bruit par tick se moyennerait a zero
+                // et ne changerait rien au resultat.
+                AutoPilotJitterAge += DeltaSeconds;
+                if (AutoPilotJitterAge >= 0.25f)
+                {
+                    AutoPilotJitterAge = 0.0f;
+                    AutoPilotJitterOffset.X = AutoPilotJitter.FRandRange(
+                        -AutoPilotJitterAmplitude, AutoPilotJitterAmplitude);
+                    AutoPilotJitterOffset.Y = AutoPilotJitter.FRandRange(
+                        -AutoPilotJitterAmplitude, AutoPilotJitterAmplitude);
+                }
+                Brain.PaddleX = FMath::Clamp(
+                    Brain.PaddleX + static_cast<float>(AutoPilotJitterOffset.X), -1.0f, 1.0f);
+                Brain.PaddleY = FMath::Clamp(
+                    Brain.PaddleY + static_cast<float>(AutoPilotJitterOffset.Y), -1.0f, 1.0f);
             }
             if (bAutoPilotHold)
             {

@@ -1,8 +1,21 @@
 # Ricochey
 
+## Statut du projet
+
+**Statut au 8 septembre 2026 : projet Ricochey conservé.** L'ancien site
+Web public a été retiré ; les sources Godot, niveaux et outils d'export restent
+dans ce dépôt pour poursuivre le jeu.
+
+Aucun gameplay, niveau, achat intégré ni build n'a été modifié par ce rangement.
+Les résultats de tests, exports et essais appareils ci-dessous sont ceux déjà
+documentés dans les sources ; ils ne constituent pas une nouvelle recette ni
+une nouvelle publication.
+
+Sources : [david/ricochey-pack sur Forgejo](https://git.estrasse.fr/david/ricochey-pack).
+
 Ricochey est un jeu d’arcade 3D Godot 4.7, développé web-first puis exporté depuis la même base vers iOS/iPadOS, macOS, Windows et Linux. Le cœur de jeu est déterministe et séparé du rendu et des adaptateurs de plateforme.
 
-**Jouable en ligne : [ricochey.estrasse.fr](https://ricochey.estrasse.fr)** via le portail Estrasse Play.
+**Ancien site public retiré :** `ricochey.estrasse.fr`. Les sources et exports locaux restent conservés.
 
 ## Gameplay
 
@@ -10,9 +23,9 @@ Le joueur renvoie une bille d’acier avec une raquette translucide dans un coul
 
 Le contenu public ne présente que quatre choix : **Épisode 1**, **Épisode 2**, **Épisode 3** et **Infini**. Chaque épisode est un pack de 50 stages générés puis retravaillés à la main ; Infini reste procédural. L’éditeur et les outils de test appartiennent exclusivement à la build Admin locale.
 
-## État actuel
+## État des sources conservées
 
-- Build Web public 148 jouable en horizontal et vertical, avec contrôles souris, clavier et tactiles.
+- Build Web 148 documenté en horizontal et vertical, avec contrôles souris, clavier et tactiles ; son ancien hébergement public a été retiré.
 - Rendu 3D Mobile/Metal déjà implémenté dans `source/godot/main3d.gd`.
 - Menu public simplifié : Épisodes 1–3 en packs fixes de 50 stages retravaillés à la main, plus Infini procédural. L’Épisode 1 est jouable ; les deux suivants restent marqués `BIENTOT` jusqu’à leur validation.
 - Tutoriel, défi quotidien déterministe, classement Game Center optionnel, accessibilité, sauvegarde atomique, reprise de run, carte 50 stages, médailles, audio/haptique et profil FLUIDE intégrés.

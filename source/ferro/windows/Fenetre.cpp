@@ -1149,9 +1149,16 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
                 a.dessiner(0,false,false,true,true,teinte);
                 exige(a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,"Capture WARP même état, même raquette");
             };
-            const auto initial=a.effets;
+            const auto collecteReelle=a.effets;
+            // Comparer le volume, pas le flash direct de la collecte qui
+            // teinte temporairement la raquette. Garder identité, profil
+            // et état du jeu exacts, seuls les FX isolés varient.
+            auto initial=fx::Effets{};
+            initial.commencerVision(collecteReelle.capsuleSon,collecteReelle.visionRamassee);
+            a.effets={};
             captureVolume(L"Temoin");
             const auto camera=a.cadre.vue;
+            a.effets=initial;
             a.effets.avancer(1.6f,false);
             captureVolume(L"Volume",false);
             captureVolume(L"Teinte");
@@ -1161,8 +1168,8 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
                    "Le volume ne modifie pas l'oeil ni la focale");
             a.effets.avancer(12.f,false);captureVolume(L"Fin");
             SendMessageW(f,WM_KEYDOWN,'C',0);
-            a.effets=initial;captureVolume(L"Confort-Temoin");
-            a.effets.avancer(1.6f,true);captureVolume(L"Confort-Actif");
+            a.effets={};captureVolume(L"Confort-Temoin");
+            a.effets=initial;a.effets.avancer(1.6f,true);captureVolume(L"Confort-Actif");
             exige(a.jeu.sauvegardeVoyage()==etatCapsule,"Capture optique sans changement de jeu");
         }
     }

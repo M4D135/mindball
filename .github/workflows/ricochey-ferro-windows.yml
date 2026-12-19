@@ -100,6 +100,17 @@ jobs:
           if ((Get-FileHash build-parite/Capsule-Windows-Confort.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Confort-Repos.bmp).Hash) {
             throw 'Le mode Confort affiche encore la vision de capsule.'
           }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ricochey-windows-diagnostic-prive
+          path: |
+            build-parite/Transe-*.bmp
+            build-parite/Ricochey-Cockpit.txt
+            build-parite/Ricochey-Qualification.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Fabriquer le ZIP à partir de l’exécutable testé
         shell: pwsh
         run: |

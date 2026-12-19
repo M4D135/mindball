@@ -8,7 +8,10 @@ for fmt in ("Compact","Paysage"):
         def image(phase):
             return lire(d/f"Transe-{fmt}-{nom}-{phase}.bmp")
         temoin=image("Temoin")
-        assert image("Fin")==temoin and image("Confort-Actif")==image("Confort-Temoin")
+        fin=image("Fin")
+        ca,ct=image("Confort-Actif"),image("Confort-Temoin")
+        assert fin==temoin, (fmt,nom,"Fin",sum(a!=b for a,b in zip(fin[1],temoin[1])))
+        assert ca==ct, (fmt,nom,"Confort",sum(a!=b for a,b in zip(ca[1],ct[1])))
         w,h=temoin[0]
         def compter(a,b):
             return sum(max(abs(x-y) for x,y in zip(a[i:i+3],b[i:i+3]))>=28 for i in range(0,len(a),3))

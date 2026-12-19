@@ -29,15 +29,23 @@ public:
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
+    void sectionCoqueQA(const FRicocheyStageData& section){
+        LevelPack.Stage(CurrentStageIndex)=section;
+        ResetGateTraversalState();
+        PoseForcee=false;
+    }
     // Les mêmes paramètres que les captures de développement Unreal.
     void poseQA(double distance,float bille,int score,float temps){
         Simulation.SetQaState(distance,bille,score,temps);
+        PoseForcee=true;
         ResetGateTraversalState();
     }
 #endif
     // Vise et avance comme le pilote de démonstration du jeu.
     FRicocheyInputFrame pilote() const;
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
+    struct PointVue {double x=0,y=0,z=0;};
+    PointVue vueSecurisee() const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
@@ -70,6 +78,9 @@ public:
     const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
 
 private:
+    struct Route {double libre;FVector2D axe;int solide;};
+    Route navigation(double de,double a,float marge,FVector2D axe,float t) const;
+    bool PoseForcee=false;
     void ResetGateTraversalState();
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;

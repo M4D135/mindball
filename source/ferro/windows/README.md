@@ -1,12 +1,16 @@
 # Ricochey FERRO — candidat Windows x64
 
-Ce candidat est un hôte Win32/Direct3D 11 du port FERRO 0.1.2, et non
+Ce candidat est un hôte Win32/Direct3D 11 du port FERRO après la 0.1.2, et non
 l'export de l'ancien projet Godot ni un nouvel emballage du jeu Unreal. Il
 réutilise sans conversion la simulation à 120 Hz, les sections, la caméra, le
 contour des portes, les 12 maillages source, les capsules, les effets de jeu
-et le mixeur à transitions musicales. Les portes, obstacles et bonus restent
+et le mixeur à transitions musicales. Le logo multitailles est intégré à
+l’exécutable et à la fenêtre. Les portes, obstacles et bonus restent
 liés à la simulation. Le fondu utilise une prépasse de profondeur, sans
-modifier les collisions. Le mode confort conserve les silhouettes.
+modifier les collisions. Le vaisseau s’arrête devant une cloison entière,
+et la projection utilise la position (x, y, z) de l’œil qui contourne un
+obstacle ou rejoint la vraie ouverture. Le mode confort conserve les
+silhouettes et retire la distorsion appliquée à la matière.
 
 Le premier shader HLSL reproduit la projection, les teintes et le fondu,
 mais les textures et masques du Metal, la passe de réflexion et le halo HDR

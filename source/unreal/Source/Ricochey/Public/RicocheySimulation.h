@@ -14,6 +14,11 @@ struct RICOCHEY_API FRicocheyInputFrame
     // sans faire avancer le joueur pendant une image.
     bool bLaunch = false;
     bool bGodMode = false;
+#if defined(RICOCHEY_FERRO_CORE)
+    // Plafond physique facultatif du vaisseau, dans la section courante.
+    // Les trajectoires, impulsions et scores de l'oracle gardent leur défaut.
+    double TravelLimit = -1.0;
+#endif
 };
 
 // Evenements emis par la simulation pour la presentation (audio, FX, HUD,

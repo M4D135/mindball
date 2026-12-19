@@ -15,7 +15,7 @@ struct Pose {
     V centre, taille, angles, teinte, matiere;
     Passage ouvertures[2];
 };
-struct Camera { V projection, monde, ambiance, neon; };
+struct Camera { V projection, monde, ambiance, neon, oeil; };
 struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique; };
 static_assert(sizeof(Reflet)==208);
 struct ContactsSol {
@@ -26,7 +26,7 @@ struct ContactsSol {
     V compteur{};
     V appuis{}, poidsAppuis{}; // profondeurs et opacités des portes touchant la coque
 };
-static_assert(sizeof(Pose)==144 && sizeof(Camera)==64);
+static_assert(sizeof(Pose)==144 && sizeof(Camera)==80);
 struct Dessin { Pose pose; Forme forme; int secteur,porte=-1; };
 struct PorteActive { int cle; float largeur,hauteur,epaisseur; TArray<FRicocheyHoleData> trous; };
 struct Scene {
@@ -82,7 +82,7 @@ struct Scene {
     }
     void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere) {
         const float w=vue.monde.x,h=vue.monde.y;
-        const float camera=vue.monde.z-vue.projection.z;
+        const float camera=vue.oeil.z;
         const float lo=base-(slot==0?800.f:0.f), hi=base+s.Span;
         const float visible=std::max(camera+2.f,lo), loin=camera+11998.f;
         if(hi<=visible||lo>loin) return;
@@ -214,6 +214,7 @@ struct Scene {
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
+        const auto oeilSecurise=jeu.vueSecurisee();
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){
@@ -223,7 +224,8 @@ struct Scene {
         }
         vue={{largeur,hauteur,jeu.focale(),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
-             palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f)};
+             palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f),
+             {float(oeilSecurise.x),float(oeilSecurise.y),float(oeilSecurise.z),0}};
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
@@ -238,7 +240,7 @@ struct Scene {
             const V chassis{.095f,.13f,.25f,1}, cadmium{.31f,.36f,.52f,1};
             const V cyan{.09f,.78f,1.f,1}, ambre{1.f,.43f,.17f,1};
             const V menthe{.30f,1.f,.72f,1}, mauve{.57f,.29f,1.f,1};
-            const float oeil=vue.monde.z-vue.projection.z;
+            const float oeil=vue.oeil.z;
             for(float signe:{-1.f,1.f}){
                 const float x=signe;
                 for(int j=0;j<3;++j){
@@ -335,7 +337,7 @@ struct Scene {
         }
         if(effets&&!confort)for(const auto& p:effets->elements){
             if(p.reste<=0)continue;
-            const float distance=p.p.z-vue.monde.z+vue.projection.z;
+            const float distance=p.p.z-vue.oeil.z;
             if(distance<60||distance>9000)continue;
             const float f=p.reste/p.duree, t=p.taille*(.35f+.65f*f);
             poser(Bloc,Etincelle,{p.p.x,p.p.y,p.p.z},{t,t,t},
@@ -391,7 +393,7 @@ struct Scene {
                     const auto milieu=(trait.a+trait.b)*(.5f*proj);
                     const auto delta=(trait.b-trait.a)*proj;
                     const float a=((indice*2654435761u)%1000)/1000.f,b=((indice*40503u+17)%1000)/1000.f;
-                    auto& p=poser(Bloc,Fissure,{float(milieu.X),float(milieu.Y),float(e.Travel)+focale*(proj-1)
+                    auto& p=poser(Bloc,Fissure,{float(milieu.X)+vue.oeil.x,float(milieu.Y)+vue.oeil.y,vue.oeil.z+focale*proj
                         -.8f+trait.relief*3.2f+(b-.5f)*5},
                         {float(delta.Size()),trait.largeur*proj,(.9f+trait.largeur*.8f)*(.8f+.4f*a)},
                         {.52f*gain,.76f*gain,.96f*gain,alpha});

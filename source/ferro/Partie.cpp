@@ -120,6 +120,7 @@ bool Partie::demarrerArcade()
     LevelPack.Stages.Add(essaim);
     CurrentStageIndex=0;SalleArcade=true;SortieArcade=ChargeExpiree=false;OuvertureArcade=0;Victoire=false;Boost=0;
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
+    PoseForcee=false;
     Simulation.SetDifficulty(1);
     Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1);
     Simulation.SetWorldHalfExtents(DemiMonde);
@@ -146,6 +147,7 @@ void Partie::rejouer()
     ContactsVisuels.Reset();
     Simulation.ResetStage(CurrentStageIndex, false);
     PorteTouchee = ObstacleTouche = -1;
+    PoseForcee=false;
     ResetGateTraversalState();
 }
 
@@ -203,6 +205,144 @@ int Partie::obstructionDemo() const
     if(const int resultat=bloque(stage(),0,true))return resultat;
     if(const auto* apres=suivant())return bloque(*apres,stage().Span,false);
     return 0;
+}
+
+// Vaisseau sur rails : une ouverture réelle ou une voie latérale peut
+// guider le pilote. Sans voie libre, aucun franchissement en profondeur.
+// La bille conserve ses propres contacts (rebond, dégâts et bonus).
+Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t) const
+{
+    if(a<de)std::swap(a,de);
+    Route route{a,axe,0};
+    struct Tranche {const FRicocheyStageData* stage;double origine;};
+    const Tranche tranches[]={{&stage(),0.},{suivant(),stage().Span}};
+    const auto recoupe=[&](double z,double fin){return de<=fin+marge&&a>=z-marge;};
+    // Rayon longitudinal orienté : projeter dans les trois axes locaux du
+    // maillage. Une sphère enveloppante bloquerait des voies latérales réelles.
+    const auto toucheIncline=[&](const FRicocheyObstacleData& b,double centre,FVector2D p){
+        constexpr double rad=3.14159265358979323846/180.;
+        const double ax=b.RotationX*rad,ay=b.RotationY*rad,az=b.Angle*rad;
+        const double cx=std::cos(ax),sx=std::sin(ax),cy=std::cos(ay),sy=std::sin(ay),
+            cz=std::cos(az),sz=std::sin(az);
+        const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,t,monde());
+        const double x=p.X-c.X,y=p.Y-c.Y;
+        const double u=cz*x+sz*y,v=-sz*x+cz*y;
+        const double origine[]={cy*u,cx*v+sx*sy*u,-sx*v+cx*sy*u};
+        const double pente[]={-sy,sx*cy,cx*cy};
+        const double demi[]={b.Width*.5+marge,b.Height*.5+marge,b.Depth*.5+marge};
+        double lo=de-centre,hi=a-centre;
+        for(int i=0;i<3;++i){
+            if(std::abs(pente[i])<1.e-7){
+                if(std::abs(origine[i])>demi[i])return false;
+                continue;
+            }
+            const auto v1=(-demi[i]-origine[i])/pente[i],v2=(demi[i]-origine[i])/pente[i];
+            lo=std::max(lo,std::min(v1,v2));hi=std::min(hi,std::max(v1,v2));
+            if(lo>hi)return false;
+        }
+        return true;
+    };
+    auto borne=[&](double z,int genre){
+        const double lim=z-marge-2.;
+        if(lim<=route.libre){route.libre=lim;route.solide=genre;}
+    };
+    // Évalue si un même axe est libre sur l'intervalle entier. En sortie d'une
+    // cloison dynamique, le bord passé ne peut pas faire reculer la partie.
+    const auto libre=[&](FVector2D p){
+        if(std::abs(p.X)>monde().X-marge||std::abs(p.Y)>monde().Y-marge)return false;
+        for(const auto& tranche:tranches)if(tranche.stage){
+            for(const auto& g:tranche.stage->Gates){
+                const double z=tranche.origine+g.Z;
+                if(!recoupe(z,z+std::clamp(g.Thickness,40.f,700.f)))continue;
+                bool ouverture=false;
+                for(const auto& trou:g.Holes){
+                    const auto h=FRicocheyLevelPack::EffectiveOpening(trou,t,monde());
+                    if(FRicocheyLevelPack::OpeningAdmits(h,p,marge)){ouverture=true;break;}
+                }
+                if(!ouverture)return false;
+            }
+            for(int i=0;i<tranche.stage->Obstacles.Num();++i){
+                if(tranche.origine==0&&casse(i))continue;
+                const auto& b=tranche.stage->Obstacles[i];
+                const double z=tranche.origine+b.Z,centre=z+b.Depth*.5;
+                const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+                const double rayon=.5*std::hypot(b.Width,b.Height,b.Depth);
+                if(!recoupe(incline?centre-rayon:z,incline?centre+rayon:z+b.Depth))continue;
+                if(incline){
+                    if(toucheIncline(b,centre,p))return false;
+                }else if(FRicocheyLevelPack::ObstacleContainsBall(b,p,t,monde(),marge))return false;
+            }
+        }
+        return true;
+    };
+    if(libre(axe))return route;
+    double meilleur=1.e30;
+    auto candidat=[&](FVector2D p){
+        const auto d=p-axe;
+        const double prix=d.X*d.X+d.Y*d.Y;
+        if(prix>=meilleur||!libre(p))return;
+        route.axe=p;meilleur=prix;
+    };
+    for(const auto& tranche:tranches)if(tranche.stage){
+        for(const auto& g:tranche.stage->Gates){
+            const double z=tranche.origine+g.Z;
+            if(!recoupe(z,z+std::clamp(g.Thickness,40.f,700.f)))continue;
+            for(const auto& trou:g.Holes){
+                const auto h=FRicocheyLevelPack::EffectiveOpening(trou,t,monde());
+                // Les triangles sont plus larges sous leur centre.
+                candidat({h.X,h.Y});
+                if(h.Shape=="triangle")candidat({h.X,h.Y+h.Height*.20});
+                for(double x:{-.26,0.,.26})for(double y:{-.22,0.,.22})
+                    candidat({h.X+x*h.Width,h.Y+y*h.Height});
+            }
+            bool dansTrou=false;
+            for(const auto& trou:g.Holes)
+                if(FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(trou,t,monde()),axe,marge)){dansTrou=true;break;}
+            if(!dansTrou)borne(z,1);
+        }
+        for(int i=0;i<tranche.stage->Obstacles.Num();++i){
+            if(tranche.origine==0&&casse(i))continue;
+            const auto& b=tranche.stage->Obstacles[i];
+            const double z=tranche.origine+b.Z,centre=z+b.Depth*.5,rayon=.5*std::hypot(b.Width,b.Height,b.Depth);
+            const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+            const double entree=incline?centre-rayon:z;
+            if(!recoupe(entree,incline?centre+rayon:z+b.Depth))continue;
+            const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,t,monde());
+            const bool touche=incline?toucheIncline(b,centre,axe):
+                FRicocheyLevelPack::ObstacleContainsBall(b,axe,t,monde(),marge);
+            if(touche)borne(entree,2);
+            const double dx=(incline?rayon:b.Width*.5)+marge+4,dy=(incline?rayon:b.Height*.5)+marge+4;
+            candidat({c.X-dx,axe.Y});candidat({c.X+dx,axe.Y});
+            candidat({axe.X,c.Y-dy});candidat({axe.X,c.Y+dy});
+        }
+    }
+    candidat({0,0});
+    for(double x:{-.92,-.62,-.31,0.,.31,.62,.92})for(double y:{-.92,-.62,-.31,0.,.31,.62,.92})candidat({x*monde().X,y*monde().Y});
+    if(meilleur<1.e30)return {a,route.axe,0};
+    if(route.solide==0)return {de,axe,2};
+    return route;
+}
+Partie::PointVue Partie::vueSecurisee() const{
+    const double z=etat().Travel-focale();
+    if(PoseForcee)return {0,0,z};
+    constexpr float marge=18;
+    const auto proche=navigation(z-5,z+5,marge,{},temps());
+    if(proche.solide)return {0,0,std::min(z,proche.libre)};
+    if(proche.axe.X!=0||proche.axe.Y!=0)return {proche.axe.X,proche.axe.Y,z};
+    // Décalage annoncé avant l'ouverture ; retour au centre derrière elle.
+    // Les échantillons sont pris en espace monde, pas dans l'écran ou le fondu.
+    constexpr double portee=160;
+    for(const double d:{32.,64.,96.,128.,160.}){
+        for(const double sens:{1.,-1.}){
+            const double p=z+sens*d;
+            const auto loin=navigation(p,p,marge,{},temps());
+            if(!loin.solide&&(loin.axe.X!=0||loin.axe.Y!=0)){
+                const double u=std::clamp(1.-(d-24.)/portee,0.,1.);const double poids=u*u*(3.-2.*u);
+                return {loin.axe.X*poids,loin.axe.Y*poids,z};
+            }
+        }
+    }
+    return {0,0,z};
 }
 
 void Partie::dimensions(FVector2D demiMonde)
@@ -286,6 +426,10 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         ChargeExpiree=true;
         Simulation.SetStagePayload({},{});
     }
+    if(!PoseForcee){
+        const auto route=navigation(avant.Travel,avant.Travel+14.0,18.f,{},temps()+1.f/120.f);
+        if(route.solide)commandes.TravelLimit=std::max(avant.Travel,route.libre);
+    }
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
@@ -319,6 +463,7 @@ void Partie::AdvanceStage()
     Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
+    PoseForcee=false;
     ResetGateTraversalState();
 }
 

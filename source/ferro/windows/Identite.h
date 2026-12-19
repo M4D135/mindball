@@ -1,0 +1,4 @@
+#ifndef RICOCHEY_IDENTITE_H
+#define RICOCHEY_IDENTITE_H
+#define RICOCHEY_ICONE 101
+#endif

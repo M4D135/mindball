@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include "Direct3D.hpp"
+#include "Identite.h"
 #include "../Son.hpp"
 #include <chrono>
 #include <cstdio>
@@ -27,18 +28,17 @@ struct Application {
     fx::Effets effets;
     FRicocheyInputFrame entree{};
     bool pause=false,confort=false,muet=false,actif=false;
-    bool clic=false,droite=false,avance=false,avanceBis=false,boost=false;
+    bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
     int x=550,y=345;
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
-    unsigned precedent=0;
-    std::unique_ptr<win::Moteur> rendu;
-    void relacher(){clic=droite=avance=avanceBis=boost=false;}
+        std::unique_ptr<win::Moteur> rendu;
+    void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
     void commencer(int quoi){
         bool ok=quoi==Prisme?jeu.demarrerArcade():jeu.demarrer(
             quoi==Infini?ERicocheyRunMode::Infinite:ERicocheyRunMode::Episode1);
         if(!ok)return;
-        jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();precedent=0;
+        jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();
         son::lancer();
     }
     void action(int n){
@@ -53,7 +53,13 @@ struct Application {
         Partie::souris(entree,x,y,w,h);
         entree.bAdvance=clic||avance||avanceBis;
         entree.bBoost=droite||boost;
+        entree.bLaunch=lancer;lancer=false;
+        const int cibles=jeu.ciblesArcade(), salle=jeu.etat().Stage;
         jeu.pas(entree);
+        if(jeu.arcade()){
+            if(jeu.ciblesArcade()!=cibles)effets.bonus(ERicocheyPowerUpKind::X2);
+            else if(jeu.etat().Stage!=salle)effets.bonus(ERicocheyPowerUpKind::Shield);
+        }
         const auto n=scene::Scene::paletteNeon(jeu.stage().Theme,false);
         effets.pas(jeu,{n.x,n.y,n.z,n.w},confort);
         son::pas(jeu,entree.bBoost);
@@ -85,14 +91,16 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         case WM_COMMAND: a->action(LOWORD(wp));return 0;
         case WM_KILLFOCUS: case WM_CAPTURECHANGED: a->relacher();return 0;
         case WM_MOUSEMOVE: a->x=GET_X_LPARAM(lp);a->y=GET_Y_LPARAM(lp);return 0;
-        case WM_LBUTTONDOWN: SetCapture(f);a->clic=true;return 0;
+        case WM_LBUTTONDOWN: SetCapture(f);a->clic=true;a->lancer=true;return 0;
         case WM_RBUTTONDOWN: SetCapture(f);a->droite=true;return 0;
         case WM_LBUTTONUP: a->clic=false;if(!a->droite&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_RBUTTONUP: a->droite=false;if(!a->clic&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_KEYDOWN: case WM_KEYUP:{
             const bool actif=message==WM_KEYDOWN;
-            if(wp=='Q')a->avance=actif;
-            else if(wp==VK_SPACE)a->avanceBis=actif;
+            if(wp=='Q'||wp==VK_SPACE){
+                (wp=='Q'?a->avance:a->avanceBis)=actif;
+                if(actif&&(lp&(1LL<<30))==0)a->lancer=true;
+            }
             else if(wp=='S')a->boost=actif;
             else if(actif&&(lp&(1LL<<30))==0){
                 switch(wp){
@@ -135,6 +143,11 @@ int application(HINSTANCE programme,int montrer,bool warp){
     WNDCLASSEXW classe{};
     classe.cbSize=sizeof(classe);classe.style=CS_HREDRAW|CS_VREDRAW;classe.hInstance=programme;
     classe.lpszClassName=NomFenetre;classe.lpfnWndProc=traiter;classe.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
+    const auto icone=MAKEINTRESOURCEW(RICOCHEY_ICONE);
+    classe.hIcon=static_cast<HICON>(LoadImageW(programme,icone,IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON),GetSystemMetrics(SM_CYICON),LR_SHARED));
+    classe.hIconSm=static_cast<HICON>(LoadImageW(programme,icone,IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
     AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Prisme,L"Sas Prisme\t2");

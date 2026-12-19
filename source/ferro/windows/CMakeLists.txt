@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RicocheyFerroWindows LANGUAGES CXX)
+project(RicocheyFerroWindows LANGUAGES CXX RC)
 if(NOT WIN32)
     message(FATAL_ERROR "Utiliser construire.sh pour la compilation croisée depuis macOS/Linux.")
 endif()
@@ -12,10 +12,11 @@ set(PRIVE "${UE}/Source/Ricochey/Private")
 set(GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
 file(MAKE_DIRECTORY "${GEN}")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${FERRO}/niveaux.py" "${GEN}" COMMAND_ERROR_IS_FATAL ANY)
-add_executable(Ricochey WIN32 Fenetre.cpp Sortie.cpp
+add_executable(Ricochey WIN32 Fenetre.cpp Sortie.cpp Ricochey.rc
     "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
     "${FERRO}/Portes.cpp" "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
-target_include_directories(Ricochey PRIVATE "${FERRO}" "${GEN}" "${UE}/Source/Ricochey/Public")
+set_property(SOURCE Ricochey.rc APPEND PROPERTY OBJECT_DEPENDS "${FERRO}/ressources/Ricochey.ico")
+target_include_directories(Ricochey PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${FERRO}" "${GEN}" "${UE}/Source/Ricochey/Public")
 target_link_libraries(Ricochey PRIVATE d3d11 d3dcompiler dxgi winmm shell32 uuid)
 if(MSVC)
     target_compile_options(Ricochey PRIVATE /utf-8 /fp:strict /EHsc)

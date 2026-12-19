@@ -1,0 +1,2 @@
+#include "Identite.h"
+RICOCHEY_ICONE ICON "../ressources/Ricochey.ico"

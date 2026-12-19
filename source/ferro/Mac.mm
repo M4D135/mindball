@@ -810,7 +810,7 @@ struct PorteGPU {
                 partie.etat().Stage==int(departQA)&&partie.stage().Gates.Num()>0){
                 const auto& gate=partie.stage().Gates[0];
                 const float fin=gate.Z+std::clamp(gate.Thickness,40.f,700.f);
-                const float z=float(partie.etat().Travel),oeil=z-partie.focale();
+                const float z=float(partie.etat().Travel),oeil=sceneJeu.vue.oeil.z;
                 float alpha=-1.f;
                 for(const auto& o:sceneJeu.objets)if(o.porte>=0&&sceneJeu.portes[o.porte].cle==0){
                     alpha=o.pose.teinte.w;break;
@@ -952,10 +952,10 @@ struct PorteGPU {
             scene::V bille{.5f,.5f,0,0};
             for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::Chrome){
                 const auto& v=sceneJeu.vue;
-                const float z=std::max(2.f,o.pose.centre.z-v.monde.z+v.projection.z);
+                const float z=std::max(2.f,o.pose.centre.z-v.oeil.z);
                 const float focale=v.projection.z/(v.monde.y*z);
-                bille={.5f+.5f*o.pose.centre.x*focale*v.projection.y/v.projection.x,
-                       .5f+.5f*o.pose.centre.y*focale,0,0};
+                bille={.5f+.5f*(o.pose.centre.x-v.oeil.x)*focale*v.projection.y/v.projection.x,
+                       .5f+.5f*(o.pose.centre.y-v.oeil.y)*focale,0,0};
                 break;
             }
             float ecran=1.f;

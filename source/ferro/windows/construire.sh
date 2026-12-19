@@ -11,12 +11,16 @@ out="$(cd -- "$out" && pwd -P)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 p="$f/../unreal/Source/Ricochey"
+cxx="${CXX_WINDOWS:-x86_64-w64-mingw32-clang++}"
+windres="${WINDRES_WINDOWS:-${cxx%clang++}windres}"
+test -s "$f/ressources/Ricochey.ico"
+(cd "$f/windows" && "$windres" -I . -i Ricochey.rc -o "$tmp/icone.o" -O coff)
 python3 "$f/niveaux.py" "$tmp"
 python3 "$f/moteur/maillages.py" "$f/../unreal/SourceAssets/RicocheyKit/Generated" "$out/Ressources/Maillages"
 cp "$f/windows/Jeu.hlsl" "$out/Ressources/"
-"${CXX_WINDOWS:-x86_64-w64-mingw32-clang++}" -std=c++20 -O2 -ffp-contract=off -static -municode -mwindows -pthread \
+"$cxx" -std=c++20 -O2 -ffp-contract=off -static -municode -mwindows -pthread \
     -I"$f" -I"$tmp" -I"$p/Public" \
     "$f/windows/"{Fenetre,Sortie}.cpp "$f/"{Simulation,Niveaux,Partie,Portes,Son}.cpp \
-    "$p/Private/RicocheyAutoPilotBrain.cpp" \
+    "$p/Private/RicocheyAutoPilotBrain.cpp" "$tmp/icone.o" \
     -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -luuid \
     -o "$out/Ricochey.exe"

@@ -2,7 +2,7 @@
 using namespace metal;
 struct Passage {float4 cadre,rotation;};
 struct Pose {float4 centre,taille,angles,teinte,matiere;Passage ouvertures[2];};
-struct Camera {float4 projection,monde,ambiance,neon;};
+struct Camera {float4 projection,monde,ambiance,neon,oeil;};
 struct Lumiere {float4 position,teinte;};
 struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique;};
 struct ContactsSol {float4 empreintes[12],parametres[12],compteur,appuis,poidsAppuis;};
@@ -27,10 +27,10 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     const float4 tangente=porte?g[ig].tangente:float4(0);
     float3 q=p.centre.xyz+tourner(point.xyz*p.taille.xyz,a);
     float3 norm=normalize(tourner(normale.xyz/max(p.taille.xyz,float3(.01)),a));
-    float z=q.z-c.monde.z+c.projection.z;
+    float z=q.z-c.oeil.z;
     float aspect=c.projection.x/max(c.projection.y,1.f);
-    float x=q.x*c.projection.z/max(c.monde.y*aspect,1.f);
-    float vueY=plan.x>.5?2*plan.y-q.y:q.y;
+    float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);
+    float vueY=(plan.x>.5?2*plan.y-q.y:q.y)-c.oeil.y;
     float y=-vueY*c.projection.z/max(c.monde.y,1.f);
     return {float4(x,y,(z-2.f)*(12000.f/11998.f),z),q,norm,{point.w,normale.w},tangente};
 }
@@ -107,7 +107,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         const float stries=sin(v.monde.x*.16+v.monde.z*.007)*sin(v.monde.z*.19);
         const float rugosite=clamp((clair?.20:.14)+.022*stries+.20*couture,.08,.5);
         const float metal=clair?.58:.74;
-        const float3 vue=normalize(float3(v.monde.xy,v.monde.z-c.monde.z+c.projection.z));
+        const float3 vue=normalize(v.monde-c.oeil.xyz);
         const float3 F0=mix(float3(.04),sol,metal);
         const float F=pow(1-clamp(abs(dot(n,vue)),0.f,1.f),5.f);
         const float3 env=neons(hdr,reflect(vue,n),rugosite*7.f);
@@ -172,7 +172,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         const float3 base=couleur.sample(repeatTex,uv).rgb*p.teinte.rgb*eclairement;
         const float4 masque=orme.sample(repeatTex,uv);
         float2 coin=max(c.monde.xy-abs(v.monde.xy),0.f);
-        float3 versOeil=normalize(float3(-v.monde.xy,c.monde.z-c.projection.z-v.monde.z));
+        float3 versOeil=normalize(c.oeil.xyz-v.monde);
         const float poidsMetal=smoothstep(.8f,1.f,p.matiere.z);
         const float metal=clamp(masque.b*p.matiere.z,0.f,1.f);
         const float rugosite=clamp(masque.g*(mat==0?.68f:p.matiere.y*mix(1.f,.42f,poidsMetal)),.065f,1.f);
@@ -255,7 +255,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         // Rayon réfléchi du point visible vers les véritables dimensions du tunnel.
         // La bille et le plan du sol ont des reflets distincts. Sur la bille,
         // on échantillonne la matière réellement touchée par le rayon.
-        const float3 vue=normalize(float3(v.monde.xy,v.monde.z-c.monde.z+c.projection.z));
+        const float3 vue=normalize(v.monde-c.oeil.xyz);
         const float3 r=reflect(vue,n);
         float tx=abs(r.x)<.0001f?1e6f:((r.x<0?-1.f:1.f)*c.monde.x-v.monde.x)/r.x;
         float ty=abs(r.y)<.0001f?1e6f:((r.y<0?-1.f:1.f)*c.monde.y-v.monde.y)/r.y;
@@ -299,7 +299,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     } else if(mat==7){
         const bool capsule=p.matiere.x>.5f;
         const float2 uv=v.uvPorte;
-        const float3 V=normalize(float3(-v.monde.xy,c.monde.z-c.projection.z-v.monde.z));
+        const float3 V=normalize(c.oeil.xyz-v.monde);
         const float3 reflet=neons(hdr,reflect(-V,n),1.8f);
         const float NdotV=saturate(dot(n,V));
         const float limbe=1.f-NdotV;

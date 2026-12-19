@@ -631,6 +631,12 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         // cap from Game._advance_forward().
         State.Speed = FMath::Min(State.Speed, State.BallDepthVelocity * 0.85f);
     }
+#if defined(RICOCHEY_FERRO_CORE)
+    if(Input.TravelLimit>=0.0){
+        const double libre=FMath::Max(0.0, Input.TravelLimit-State.Travel);
+        State.Speed=FMath::Min(State.Speed,float(libre/FixedDeltaSeconds));
+    }
+#endif
     const double PreviousTravel = State.Travel;
     State.Travel += static_cast<double>(State.Speed) * FixedDeltaSeconds;
     // Score de distance de l'oracle : 1 point par unite parcourue, report

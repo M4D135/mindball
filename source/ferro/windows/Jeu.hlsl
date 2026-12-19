@@ -4,7 +4,7 @@ cbuffer Objet : register(b0) {
     float4 centre, taille, angles, teinte, matiere;
     Ouverture ouvertures[2];
 };
-cbuffer Vue : register(b1) {float4 projection, monde, ambiance, neon;};
+cbuffer Vue : register(b1) {float4 projection, monde, ambiance, neon, oeil;};
 cbuffer Lumiere : register(b2) {
     float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique;
 };
@@ -22,9 +22,9 @@ Sortie tunnel(Entree entree) {
     float3 q=centre.xyz+tourner(entree.point.xyz*taille.xyz,a);
     v.position=q;
     v.normale=normalize(tourner(entree.normale.xyz/max(taille.xyz,float3(.01f,.01f,.01f)),a));
-    float z=q.z-monde.z+projection.z;
+    float z=q.z-oeil.z;
     float aspect=projection.x/max(projection.y,1.f);
-    v.clip=float4(q.x*projection.z/max(monde.y*aspect,1.f),-q.y*projection.z/max(monde.y,1.f),
+    v.clip=float4((q.x-oeil.x)*projection.z/max(monde.y*aspect,1.f),-(q.y-oeil.y)*projection.z/max(monde.y,1.f),
         (z-2)*(12000.0f/11998.0f),z);
     v.uv=float2(entree.point.w,entree.normale.w);
     return v;
@@ -38,7 +38,7 @@ float4 surface(Sortie v) : SV_Target {
     const int secteur=(sections.y>.5f && v.position.z>=sections.x)?1:0;
     float3 q=v.position;
     float3 n=normalize(v.normale);
-    float3 vue=normalize(float3(0,0,monde.z-projection.z)-q);
+    float3 vue=normalize(oeil.xyz-q);
     float3 voisin=float3((q.x<0?-1:1)*max(monde.x-13.f,1.f),(q.y<0?-1:1)*max(monde.y-13.f,1.f),q.z+80);
     float3 l=normalize(voisin-q);
     float3 h=normalize(l+vue+float3(0,0,.001f));
@@ -48,11 +48,22 @@ float4 surface(Sortie v) : SV_Target {
     float3 c=teinte.rgb;
     if(mat<=2 || mat==3 || mat==8) {
         float2 uv = abs(n.x)>.7f?q.zy:abs(n.y)>.7f?q.xz:q.xy;
-        // Joints et stries industrielles : continus en coordonnées monde.
+        // Joints en espace monde. La phase de déplacement ne peut pas
+        // faire décoller un rail ; seule la matière se déforme avec le bonus.
+        float bord=smoothstep(.35f,.86f,max(abs(q.x-oeil.x)/max(monde.x,1.f),abs(q.y-oeil.y)/max(monde.y,1.f)));
+        if(arcade.x>.001f && mat<=2){
+            float phase=(q.z-oeil.z)*(.011f+abs(optique.x)*.028f)+arcade.z*optique.w*1.7f;
+            uv+=float2(sin(phase+uv.y*.017f)*optique.y,cos(phase+uv.x*.019f)*optique.z)
+                 *arcade.x*bord*37.f;
+        }
         float bandes=lerp(.82f,1.f,smoothstep(.03f,.07f,abs(frac(uv.x/520.0f)-.5f)));
         float stries=.93f+.07f*cos(uv.y*.63f+uv.x*.017f);
         c *= bandes*stries*(.15f+.36f*rail+.23f*saturate(dot(n,l)));
         c += .48f*rail*neons[secteur].rgb*spec;
+        if(mat==1){
+            float gres=.5f+.5f*sin(uv.y*.005f+sin(uv.x*.009f)*.38f);
+            c+=.11f*neons[secteur].rgb*pow(rail,1.3f)*(.18f+.38f*gres)*(.3f+.7f*g);
+        }
         if(mat==2) c+=.07f*g*neons[secteur].rgb;
     } else if(mat==4) {
         float3 r=reflect(-vue,n);
@@ -72,7 +83,7 @@ float4 surface(Sortie v) : SV_Target {
     } else {
         c *= .95f+rail*.22f;
     }
-    const float d=max(0.f,q.z-monde.z+projection.z);
+    const float d=max(0.f,q.z-oeil.z);
     const float brume=(1-exp(-d*.00021f))*.83f;
     float3 fond=float3(.009f,.014f,.026f)+.052f*neons[secteur].rgb;
     c=lerp(c,fond,brume);

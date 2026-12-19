@@ -279,7 +279,7 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true){
         if(!cible)return;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
@@ -375,7 +375,8 @@ public:
             // Une seule instanciation proche de l'œil, hors de la passe du
             // miroir et hors de la scène physique/collision.
             if(!miroir&&ferrures){
-                const auto p=cockpitmetal::montage(plan.vue,plan.vue.ambiance.w>.5f);
+                auto p=cockpitmetal::montage(plan.vue,plan.vue.ambiance.w>.5f);
+                p.matiere.w=eclairageCockpit?1.f:0.f;
                 const PoseGeometrie geom{p.centre,p.taille,{}};
                 commandes->UpdateSubresource(cb[0],0,nullptr,&p,0,0);
                 commandes->UpdateSubresource(cb[3],0,nullptr,&geom,0,0);

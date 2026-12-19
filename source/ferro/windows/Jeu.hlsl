@@ -135,7 +135,34 @@ float4 surface(Sortie v) : SV_Target {
         const float doux=ambiance.w>.5f?.57f:1.f;
         const float brosse=sin((q.y-oeil.y)*.93f+.13f*sin((q.x-oeil.x)*.42f));
         const float3 acierRendu=albedo*(clef+.023f*brosse)+min(reflet,float3(.64f,.64f,.64f))*fresnel*doux*(acier==3?.09f:.62f);
-        return float4(acierRendu,1.f);
+        if(matiere.w<.5f)return float4(acierRendu,1.f);
+        // Stries dans le repère du métal, filtrées avant de devenir sous-pixel.
+        const float3 piece=q-centre.xyz;
+        const float rainure=piece.y*1.32f+piece.x*.15f;
+        const float empreinte=length(float2(ddx(rainure),ddy(rainure)));
+        const float grain=(1.f-smoothstep(.70f,2.50f,empreinte))*sin(rainure+.18f*sin(piece.x*.79f));
+        const float traitement=acier==1?.17f:acier==2?.08f:acier==3?.01f:.12f;
+        const float3 cleAtelier=normalize(float3(-sign(piece.x)*.46f,-.58f,-.66f));
+        const float sol=saturate(dot(n,cleAtelier));
+        const float3 direction=reflect(-vue,n);
+        // Rails émis par Scene au centre de chaque coin (+/-monde moins 1).
+        const float cote=direction.x<0.f?-1.f:1.f;
+        const float trajet=max(0.f,(cote*(monde.x-1.f)-q.x)*cote)/max(.13f,abs(direction.x));
+        const float hauteur=q.y+direction.y*trajet;
+        const float proximite=min(abs(hauteur-monde.y+1.f),abs(hauteur+monde.y-1.f));
+        const float largeur=52.f+145.f*rugosite+trajet*.062f;
+        const float ligne=(1.f-smoothstep(.12f,1.22f,proximite/largeur))*
+            smoothstep(.06f,.31f,abs(direction.x))/(1.f+trajet*.00091f);
+        const float retour=.46f+.32f*(1.f-saturate(dot(n,vue)));
+        const float3 railCockpit=ambiance.w>.5f?float3(.15f,.17f,.19f):
+            min(neons[secteur].rgb,float3(1.38f,1.38f,1.38f))*.76f+float3(.08f,.095f,.13f);
+        const float metal=acier==1?1.f:acier==2?.84f:acier==3?.06f:.38f;
+        const float3 film=albedo*(.46f+sol*.52f+grain*traitement*doux);
+        const float3 cielCockpit=min(reflet,float3(.64f,.64f,.64f))*metal*(.255f+.245f*fresnel)*doux;
+        const float3 bordCockpit=railCockpit*(.235f+.19f*grain)*metal*ligne*retour*doux;
+        const float3 satine=railCockpit*metal*(acier==1?.116f:.048f)*
+            smoothstep(.15f,.83f,1.f-abs(dot(n,vue)))*doux;
+        return float4(film+cielCockpit+bordCockpit+satine,1.f);
     }
     float3 voisin=float3((q.x<0?-1:1)*max(monde.x-13.f,1.f),(q.y<0?-1:1)*max(monde.y-13.f,1.f),q.z+80);
     float3 l=normalize(voisin-q);

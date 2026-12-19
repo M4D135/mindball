@@ -264,7 +264,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -285,7 +285,7 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures);
+        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -873,6 +873,15 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     const auto photo=[&](const wchar_t* nom,bool avec){
         a.dessiner(0,avec,false);return a.rendu->couleurs(log.parent_path()/nom);
     };
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    const auto ferruresLumiere=[&](const std::wstring& forme,bool confort){
+        if(a.confort!=confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const auto nom=std::wstring(L"Ferrures-Lumiere-")+forme+(confort?L"-Confort":L"-Normal");
+        exige(photo((nom+L"-Actif.bmp").c_str(),true)>100,"Reflets des rails dans la vraie fenêtre");
+        a.dessiner(0,true,false,true,false);
+        exige(a.rendu->couleurs(log.parent_path()/(nom+L"-Temoin.bmp"))>100,"Même géométrie, illumination historique en témoin");
+    };
+#endif
     const auto avant=a.jeu.sauvegardeVoyage();
     const auto info=win::cockpitEtat(a.jeu,large(a.jeu.stage().Name),false,false,false,false);
     exige(info.voyage&&info.section==106&&info.cap==1&&info.armure&&info.vies==3&&info.score==43210,
@@ -891,12 +900,20 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     exige(photo(L"Ferrures-Portrait-Avec.bmp",true)>100,"Ferrures 3D visibles dans le client portrait");
     a.dessiner(0,true,false,false);
     a.rendu->couleurs(log.parent_path()/L"Ferrures-Portrait-Sans.bmp");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    ferruresLumiere(L"Portrait",false);
+    ferruresLumiere(L"Portrait",true);
+#endif
     SendMessageW(f,WM_KEYDOWN,'C',0);
     RECT large{0,0,1100,690};AdjustWindowRect(&large,WS_OVERLAPPEDWINDOW,TRUE);
     SetWindowPos(f,nullptr,0,0,large.right-large.left,large.bottom-large.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     exige(a.w==1100&&a.h==690&&photo(L"Ferrures-Paysage-Avec.bmp",true)>100,"Ferrures 3D dans le même client paysage");
     a.dessiner(0,true,false,false);
     a.rendu->couleurs(log.parent_path()/L"Ferrures-Paysage-Sans.bmp");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    ferruresLumiere(L"Paysage",true);
+    ferruresLumiere(L"Paysage",false);
+#endif
     SendMessageW(f,WM_KEYDOWN,'C',0);
     SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA

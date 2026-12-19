@@ -57,6 +57,8 @@ jobs:
           if ($status -ne 0) { exit $status }
           python source/ferro/windows/verifier_ferrures.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_lumiere_ferrures.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_cockpit.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Pose-Serre-D3D.bmp build-parite/Pose-Serre-sans-miroir-D3D.bmp --min-pixels 100

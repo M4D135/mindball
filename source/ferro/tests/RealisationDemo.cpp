@@ -9,7 +9,8 @@ int main(){
         Partie p,t;for(auto* j:{&p,&t}){j->fenetre(dims.X,dims.Y);assert(j->demarrerPresentation());}
         Realisateur film,confort,nonDemo; fx::Effets effets; int visions=0; std::array<int,4> plans{},pas{};
         auto avant=Genre::Cockpit;
-        int64 derniereCoupe=-100000;
+        int64 derniereCoupe=-100000, debutAngle=0;
+        std::array<int,4> longueurs{}; int plusCourt=100000; bool visionInjecteeVerifiee=false;
         double poste=0,cote=0;bool passageDevant=false;
         for(int i=0;i<120*Partie::secondesPresentation;++i){
             assert(!p.obstructionDemo()&&!t.obstructionDemo());
@@ -20,6 +21,13 @@ int main(){
             effets.avancer(1.f/120.f,false);effets.pas(p,{.18f,.44f,1.f,1.f},false);
             const bool vision=effets.doseCapsule(false)>.001f;
             visions+=vision;
+            if(film.plan&&!visionInjecteeVerifiee){
+                // Témoin indépendant de la variété de loot de la graine :
+                // le signal visuel doit rendre le cockpit au même pas.
+                auto temoinVision=film;
+                temoinVision.pas(p,true,false,dims.X,dims.Y,true);
+                assert(!temoinVision.plan);visionInjecteeVerifiee=true;
+            }
             film.pas(p,true,false,dims.X,dims.Y,vision);
             confort.pas(p,true,true,dims.X,dims.Y,false);
             nonDemo.pas(p,false,false,dims.X,dims.Y,false);
@@ -30,8 +38,14 @@ int main(){
                 if(plan){
                     printf(" coupe %lld secteur %d genre %d vue %.0fx%.0f\n",(long long)e.Tick,e.Stage+1,int(plan.genre),dims.X,dims.Y);
                     ++plans[int(plan.genre)];assert(e.Tick-derniereCoupe>=cockpitMinimum);
-                    poste=plan.oeil.z;cote=plan.oeil.x;
-                }else derniereCoupe=e.Tick;
+                    poste=plan.oeil.z;cote=plan.oeil.x;debutAngle=e.Tick;
+                }else {
+                    derniereCoupe=e.Tick;
+                    const int duree=int(e.Tick-debutAngle);
+                    longueurs[int(avant)]=std::max(longueurs[int(avant)],duree);
+                    plusCourt=std::min(plusCourt,duree);
+                    printf(" fin %lld genre %d durée %d pas\n",(long long)e.Tick,int(avant),duree);
+                }
             }
             if(plan){
                 assert(!vision&&!actionVisible(p)&&!rebondPorteur(p));
@@ -47,9 +61,14 @@ int main(){
         }
         printf("Plans %.0fx%.0f : poursuite %d/%d, lateral %d/%d, passage %d/%d ; cockpit %d pas.\n",
                dims.X,dims.Y,plans[1],pas[1],plans[2],pas[2],plans[3],pas[3],pas[0]);
-        if(format(dims.X,dims.Y))assert(plans[1]&&plans[2]&&plans[3]&&passageDevant);
+        if(format(dims.X,dims.Y)){
+            assert(plans[1]&&plans[2]&&plans[3]&&passageDevant&&visionInjecteeVerifiee);
+            printf("Vues les plus longues, poursuite=%d, latéral=%d, passage=%d ; plus courte=%d pas.\n",
+                   longueurs[1],longueurs[2],longueurs[3],plusCourt);
+            assert(longueurs[1]>=120&&longueurs[2]>=120&&longueurs[3]>=65&&plusCourt>=40);
+        }
         else assert(pas[0]==120*Partie::secondesPresentation);
-        assert(visions>0);printf("Vision réelle protégée : %d pas.\n",visions);
+        printf("Vision naturelle protégée : %d pas. Signal injecté dans un plan : %d.\n",visions,int(visionInjecteeVerifiee));
         assert(pas[0]>=120*Partie::secondesPresentation*.80);
     }
 }

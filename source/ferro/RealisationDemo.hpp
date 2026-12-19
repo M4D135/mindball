@@ -74,10 +74,34 @@ inline bool actionVisible(const Partie& p){
     default:break;
     }
     const auto& capsules=p.stage().PowerUps;
-    for(int i=0;i<capsules.Num();++i)if(!p.pris(i)&&
-        (std::abs(capsules[i].Z-e.Travel)<90.||std::abs(capsules[i].Z-e.BallDepth)<115.))return true;
+    for(int i=0;i<capsules.Num();++i)if(!p.pris(i)){
+        const auto z=capsules[i].Z;
+        if(std::abs(z-e.Travel)<90.||std::abs(z-(e.Travel+e.BallDepth))<115.)return true;
+        for(const auto& balle:e.ExtraBalls)if(std::abs(z-(e.Travel+balle.BallDepth))<115.)return true;
+    }
     return false;
 }
+inline bool actionBientot(const Partie& p,double secondes){
+    // Estimation conservatrice seulement pour **commencer** un plan.
+    // Les événements réels ont de toute façon priorité pendant le plan.
+    const auto& e=p.etat();
+    const double avance=std::max(90.,double(e.Speed))+70.;
+    const double echelle=.52+avance*.00022;
+    const auto prochain=[&](auto xy,auto vitesse,auto spin,double z,double vz){
+        const auto proche=[&](double position,double v,double s,double limite){
+            const auto estime=position+secondes*echelle*v;
+            return std::abs(estime)+std::abs(s)*.14>limite;
+        };
+        if(proche(xy.X,vitesse.X,spin.X,.90)||proche(xy.Y,vitesse.Y,spin.Y,.76))return true;
+        const double profondeur=z+secondes*(vz-avance);
+        return (vz<avance&&profondeur<140.)||(vz>avance&&profondeur>3330.);
+    };
+    if(prochain(e.Ball,e.BallVelocity,e.BallSpin,e.BallDepth,e.BallDepthVelocity))return true;
+    for(const auto& b:e.ExtraBalls)
+        if(prochain(b.Ball,b.BallVelocity,b.BallSpin,b.BallDepth,b.BallDepthVelocity))return true;
+    return false;
+}
+
 struct Realisateur {
     Plan plan{};
     int64 debut=0,prochain=70,jusque=0;
@@ -128,13 +152,16 @@ struct Realisateur {
             plan=prochaine;return;
         }
         if(tick<prochain||tick<jusque)return;
+        // Réserver d'abord un plan lisible, pas un aller-retour à l'image
+        // au premier rebond ou à la première face rencontrée.
+        if(actionBientot(p,.76))return;
         // Trois angles successifs. Un poste de bord existe avant le
         // vaisseau et ne se déplace pas quand il passe devant la caméra.
         constexpr std::array genres{Genre::Poursuite,Genre::Laterale,Genre::Passage};
         const auto genre=genres[index%genres.size()];
         const double fixe=e.Travel+100.;
         const auto essai=modele(genre,0,fixe);
-        if(!possible(essai,std::min(380.f,e.Speed*.48f)))return;
+        if(!possible(essai,std::min(570.f,e.Speed*.74f)))return;
         plan=essai;debut=tick;borneFixe=fixe;++index;
     }
 };

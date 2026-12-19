@@ -131,7 +131,9 @@ if(RICOCHEY_PARITE_QA)
     # téléportation ni modification de l’état du Voyage. -3 compact reste
     # disponible pour diagnostiquer l’ancien pilote (bloqué au sas 38).
     add_test(NAME voyage_complet_compact COMMAND ControleVoyage -20)
-    set_tests_properties(voyage_complet_paysage voyage_complet_compact PROPERTIES TIMEOUT 180)
+    # Le Voyage garde sa borne interne de 83 minutes à 120 Hz ; la
+    # machine MSVC hôte atteignait encore le 106e secteur à 180 s murales.
+    set_tests_properties(voyage_complet_paysage voyage_complet_compact PROPERTIES TIMEOUT 360)
     add_test(NAME bareme_ferro_duel_trajectoire COMMAND ControleVoyage -4)
     set_tests_properties(bareme_ferro_duel_trajectoire PROPERTIES TIMEOUT 90)
 endif()

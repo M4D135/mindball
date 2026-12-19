@@ -48,28 +48,61 @@ static float hashPixel(float2 p){
 fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)]],
                         texture2d<half> lumiere [[texture(1)]],
                         constant Reglage& r [[buffer(1)]]){
-    // L'image de jeu, la projection et les collisions restent exactes.
-    // On déforme uniquement la couche optique au-dessus, avant le HUD.
+    // Le viseur, la bille et le HUD ne servent jamais d'entrée au mirage.
+    // La scène HDR change seulement en bordure, avant le compositing du HUD.
     float3 c=float3(scene.sample(bord,f.uv).rgb);
     float3 lueur=float3(lumiere.sample(bord,f.uv).rgb)*.66f;
-    const float intensite=saturate(.9f*r.onde.x+.76f*r.onde.y);
+    const float intensite=saturate(.89f*r.onde.x+.61f*r.onde.y);
     float3 particules=0.f;
     if(intensite>.001f){
         const float2 q=f.uv-.5f;
-        const float distance=length(q*float2(1.12f,1.f));
-        const float exterieur=smoothstep(.31f,.64f,distance);
-        const float autourBille=smoothstep(.055f,.165f,length((f.uv-r.bille.xy)*float2(1.2f,1.f)));
+        const float distance=length(q*float2(1.05f,1.f));
+        const float exterieur=smoothstep(.300f,.590f,distance);
+        const float distanceBille=length((f.uv-r.bille.xy)*float2(1.15f,1.f));
+        const float autourBille=smoothstep(.075f,.192f,distanceBille);
         const float force=exterieur*autourBille*intensite;
         if(force>.001f){
             const float phase=r.onde.z;
-            const float2 tangent=float2(-q.y,q.x);
-            const float radial=.021f+.020f*r.bonus.x*r.onde.x;
-            const float torsion=.022f+.019f*r.bonus.y*r.onde.x;
-            const float densite=23.f+r.bonus.w*.40f*r.onde.x;
-            const float2 delta=(q*radial+tangent*torsion*sin(distance*densite-phase*1.7f))*force;
-            const float3 court=float3(lumiere.sample(bord,f.uv-delta).rgb);
-            const float3 longu=float3(lumiere.sample(bord,f.uv+delta).rgb);
-            lueur=mix(lueur,float3(longu.r,lueur.g/.66f,court.b)*.78f,(.66f+.18f*r.bonus.z*r.onde.x)*force);
+            const float2 normale=q/max(.001f,length(q));
+            const float2 tangent=float2(-normale.y,normale.x);
+            const float signature=saturate(r.onde.x);
+            const float autoroute=saturate(r.onde.y);
+            // Motifs distincts : respiration du dôme, plaques en cascade,
+            // lentilles jumelles ou courants d'air qui replient les parois.
+            const int motif=int(r.onde.w+.5f);
+            const float densite=13.f+.47f*r.bonus.w;
+            const float anneau=sin(distance*densite-phase*1.53f);
+            const float spirale=sin(dot(normale,float2(.69f,-.48f))*2.8f
+                +distance*(densite*.73f)+phase*1.37f);
+            const float plaques=sin(28.f*q.y+9.f*q.x-phase*1.65f);
+            const float jumeau=sin(16.f*q.x-17.f*q.y+phase*1.40f);
+            float pli=anneau,torsion=spirale;
+            if(motif==1){pli=plaques;torsion=jumeau*.48f;}
+            if(motif==2){pli=.61f*anneau+.39f*jumeau;torsion=spirale*q.x*2.f;}
+            if(motif==3){pli=.55f*spirale+.45f*plaques;torsion=anneau;}
+            const float radial=.020f*autoroute+signature*(.052f*r.bonus.x+.084f*pli);
+            const float axial=signature*(.060f*r.bonus.y*torsion)+.015f*autoroute*spirale;
+            float2 delta=(normale*radial+tangent*axial)*force;
+            // Une frange doit rester une frange, pas rééchantillonner la
+            // bille ou la copie du joueur éloignée dans le tunnel.
+            const float reserve=max(0.f,distanceBille-.075f)*.38f;
+            delta*=min(1.f,reserve/max(.0001f,length(delta)));
+            const float spectre=signature*(.018f+.037f*saturate(r.bonus.z))*force;
+            float2 divergence=(normale*.72f+tangent*.28f)*spectre;
+            divergence*=min(1.f,(reserve*.45f)/max(.0001f,length(divergence)));
+            const float2 uvReplie=f.uv+delta;
+            const float3 coeur=float3(scene.sample(bord,uvReplie).rgb);
+            const float3 ambre=float3(scene.sample(bord,uvReplie+divergence).rgb);
+            const float3 azur=float3(scene.sample(bord,uvReplie-divergence).rgb);
+            const float3 front=float3(ambre.r,coeur.g,azur.b);
+            const float3 echo=float3(scene.sample(bord,f.uv-delta*.74f).rgb);
+            // Deux images réellement distinctes mais gain convexe : pas
+            // d'ajout de blanc violent ni d'inversion brusque de luminosité.
+            const float fantome=signature*force*(motif==2?.43f:.31f);
+            c=mix(c,mix(front,echo,fantome),saturate(force*(.83f+.48f*signature)));
+            const float3 haloCourt=float3(lumiere.sample(bord,uvReplie-divergence).rgb);
+            const float3 haloLong=float3(lumiere.sample(bord,uvReplie+divergence).rgb);
+            lueur=mix(lueur,float3(haloLong.r,(haloLong.g+haloCourt.g)*.5f,haloCourt.b)*.71f,.81f*force);
             const float2 g=f.uv*float2(63.f,39.f);
             const float2 cellule=floor(g);
             const float h=hashPixel(cellule);
@@ -78,7 +111,8 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
             const float couronne=smoothstep(.12f,.19f,length(proche))*(1.f-smoothstep(.19f,.28f,length(proche)))*smoothstep(.92f,.996f,h);
             const float3 teinte=.61f+.39f*cos(float3(0,2.094f,4.189f)+phase*.9f+h*6.283f);
             const float interference=.54f+.46f*sin(phase*.89f+distance*38.f+q.x*q.y*16.f);
-            particules=teinte*force*(.62f*noyau+.24f*couronne+.16f*interference);
+            const float3 ondeContinue=.68f+.32f*cos(float3(0,2.094f,4.189f)+distance*18.f+phase*.9f);
+            particules=teinte*force*(.62f*noyau+.24f*couronne)+.105f*ondeContinue*force*interference;
         }
     }
     c+=lueur+particules;

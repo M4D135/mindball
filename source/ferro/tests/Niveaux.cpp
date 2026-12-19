@@ -13,14 +13,14 @@ template<class T> struct TSet {
     void Add(T value) { elements.insert(value); }
     bool Contains(T value) const { return elements.contains(value); }
 };
-#include "../../unreal/Source/Ricochey/Private/RicocheyTraversalValidator.cpp"
+#include "../heritage/moteur/Private/RicocheyTraversalValidator.cpp"
 
 FRicocheyPassabilityReport FRicocheyLevelPack::AuditStagePassability(
     const FRicocheyStageData& stage, const FVector2D& demiTaille) {
     return FRicocheyTraversalValidator::AuditStagePassability(stage, demiTaille);
 }
 
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyLevelDataTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyLevelDataTests.cpp"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(PacksFerro, "Ricochey.Ferro.Packs", 0)
 bool PacksFerro::RunTest(const FString&) {

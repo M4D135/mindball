@@ -9,7 +9,7 @@ enum class Ecran { Titre, Carte, Options, Aide, Jeu, Pause, Fin, Victoire };
 enum class Action {
     Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
-    Palette, PleinEcran, GrandHUD, Langue
+    Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini
 };
 struct Clic {
     Action action = Action::Aucune;

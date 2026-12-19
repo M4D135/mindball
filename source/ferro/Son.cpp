@@ -1,4 +1,5 @@
 #include "Son.hpp"
+#include "MirageSon.hpp"
 #include "HorlogeMusique.hpp"
 #include "Partie.hpp"
 #include <array>
@@ -12,10 +13,10 @@
 // Les recettes, le séquenceur et les données acoustiques sont ceux de la version
 // native. Les deux gains restent à 1 dans le synthé, ils sont réglés au mixage
 // pour prendre effet même sur la mesure en cours de lecture.
-#include "../unreal/Source/Ricochey/Private/RicocheyUserSettings.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheySurfaceCatalog.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheySynthMusic.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheyImpactAudio.cpp"
+#include "heritage/moteur/Private/RicocheyUserSettings.cpp"
+#include "heritage/moteur/Private/RicocheySurfaceCatalog.cpp"
+#include "heritage/moteur/Private/RicocheySynthMusic.cpp"
+#include "heritage/moteur/Private/RicocheyImpactAudio.cpp"
 
 namespace son {
 namespace {
@@ -76,8 +77,7 @@ struct Mixeur {
     std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0};
 #endif
     std::atomic<float> gainEffets{1}, gainMusique{1}, filtre{0};
-    float effetRadio=0,tenuG=0,tenuD=0;
-    unsigned horlogeRadio=0;
+    detail::MirageSon mirage;
     std::atomic<unsigned> generation{0};
     float retrait = 0; // uniquement sur le fil de sortie
     std::thread fil;
@@ -245,8 +245,8 @@ void ambiance(bool enJeu, bool boost, int vies,int arcade) {
     mix.intensite = !enJeu ? 0 : arcade>=0 ? (arcade>=4?3:arcade>=2?2:1) : vies<=2 ? 3 : boost ? 2 : 1;
 }
 
-void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse) {
-    mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse);
+void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse,int polarite) {
+    mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse,actif?polarite:0);
     mix.poussee=actif&&boost;
 }
 
@@ -366,7 +366,8 @@ void melanger(float* sortie, int trames) {
     }
     const float musique = mix.gainMusique.load()*0.58f*(mix.intensite==0 ? 0.85f : 1.f)/32768.f;
     int mesure = mix.lecture.load();
-    const float distorsion=mix.filtre.load(std::memory_order_relaxed);
+    const float distorsion=(musique>0.f||mix.gainEffets.load(std::memory_order_relaxed)>0.f)
+        ?mix.filtre.load(std::memory_order_relaxed):0.f;
     for (int i=0; i<trames; ++i) {
         auto& t = mix.mesures[mesure % mix.mesures.size()];
         if (musique>0 && t.pret.load(std::memory_order_acquire)) {
@@ -401,26 +402,11 @@ void melanger(float* sortie, int trames) {
             }
         }
         mix.retrait = std::max(0.f,mix.retrait-1.f/(0.6f*frequence));
-        // Une brève couleur radio sur le son du jeu : même limiteur et
-        // amplitude instantanée bornée, pas de réglage système touché.
-        mix.effetRadio+=(distorsion-mix.effetRadio)*.003f;
-        if(mix.effetRadio>.001f){
-            const unsigned periode=2+unsigned(21.f*mix.effetRadio);
-            if(mix.horlogeRadio++%periode==0){
-                mix.tenuG=sortie[i*2];mix.tenuD=sortie[i*2+1];
-            }
-            const auto radio=[f=mix.effetRadio](float sec,float tenu){
-                const float borne=std::abs(sec);
-                const float c=std::clamp(std::round(tenu*27.f)/27.f,-borne,borne);
-                return sec*(1.f-f)+c*f;
-            };
-            sortie[i*2]=radio(sortie[i*2],mix.tenuG);
-            sortie[i*2+1]=radio(sortie[i*2+1],mix.tenuD);
-        }else{
-            mix.horlogeRadio=0;
-        }
-        sortie[i*2] = limiter(sortie[i*2]);
-        sortie[i*2+1] = limiter(sortie[i*2+1]);
+        // Traitement local uniquement. Échos croisés et réfractions
+        // stéréo, puis le même limiteur de sortie que le signal sec.
+        const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence);
+        sortie[i*2] = limiter(humide.gauche);
+        sortie[i*2+1] = limiter(humide.droite);
     }
 }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA

@@ -6,7 +6,7 @@
 namespace musique {
 // Adaptation native du principe de Metal : le jeu décrit l'action,
 // le transport décide seul à quelle mesure l'arrangement peut changer.
-enum class Cue { Silence, Approche, Travail, Pression, Passage, Resonance, Essaim, Inversion, Arrivee };
+enum class Cue { Silence, Approche, Travail, Pression, Passage, Resonance, Essaim, Inversion, Arrivee, Observatoire, Azur, Ambre, Reacteur, Horizon };
 struct Plan { Cue depart=Cue::Silence, arrivee=Cue::Silence; bool pont=false; };
 struct Transport {
     Cue courant=Cue::Silence;
@@ -18,10 +18,13 @@ struct Transport {
         return {courant,demande,true};
     }
 };
-inline Cue intention(int cibles,int etape,bool arrivee,bool inverse=false) {
+inline Cue intention(int cibles,int etape,bool arrivee,bool inverse=false,int polarite=0) {
     if(arrivee)return Cue::Arrivee;
     if(cibles<0)return Cue::Silence;
-    if(etape>=2)return inverse?Cue::Inversion:Cue::Essaim;
+    if(etape>=6)return Cue::Horizon;
+    if(etape==5)return Cue::Reacteur;
+    if(etape>=3)return polarite<0?Cue::Azur:polarite>0?Cue::Ambre:Cue::Observatoire;
+    if(etape==2)return inverse?Cue::Inversion:Cue::Essaim;
     if(etape==1)return Cue::Resonance;
     if(cibles>=6)return Cue::Passage;
     if(cibles>=4)return Cue::Pression;
@@ -41,6 +44,11 @@ inline float gain(Cue c) {
         case Cue::Essaim:return .055f;
         case Cue::Inversion:return .091f;
         case Cue::Arrivee:return .080f;
+        case Cue::Observatoire:return .029f;
+        case Cue::Azur:return .040f;
+        case Cue::Ambre:return .060f;
+        case Cue::Reacteur:return .082f;
+        case Cue::Horizon:return .047f;
         default:return 0.f;
     }
 }
@@ -53,6 +61,11 @@ inline int degre(Cue c,int case8) {
     constexpr std::array<int,8> essaim{0,0,-1,2,0,-1,1,0};
     constexpr std::array<int,8> inversion{3,2,1,0,3,3,1,2};
     constexpr std::array<int,8> arrivee{0,1,2,3,2,-1,0,-1};
+    constexpr std::array<int,8> observatoire{0,-1,-1,-1,2,-1,-1,-1};
+    constexpr std::array<int,8> azur{0,-1,3,-1,2,-1,1,-1};
+    constexpr std::array<int,8> ambre{0,1,-1,2,0,3,-1,2};
+    constexpr std::array<int,8> reacteur{0,2,0,3,1,3,2,3};
+    constexpr std::array<int,8> horizon{0,-1,1,-1,2,-1,3,-1};
     const auto i=std::clamp(case8,0,7);
     switch(c){
         case Cue::Approche:return approche[i];
@@ -63,6 +76,11 @@ inline int degre(Cue c,int case8) {
         case Cue::Essaim:return essaim[i];
         case Cue::Inversion:return inversion[i];
         case Cue::Arrivee:return arrivee[i];
+        case Cue::Observatoire:return observatoire[i];
+        case Cue::Azur:return azur[i];
+        case Cue::Ambre:return ambre[i];
+        case Cue::Reacteur:return reacteur[i];
+        case Cue::Horizon:return horizon[i];
         default:return -1;
     }
 }

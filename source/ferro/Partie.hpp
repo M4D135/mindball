@@ -2,6 +2,7 @@
 
 #include "RicocheyLevelData.h"
 #include "RicocheySimulation.h"
+#include <array>
 
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
 // Les coordonnées normalisées de la simulation ont Y vers le haut. Les
@@ -21,23 +22,47 @@ public:
     bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
     void rejouer();
     bool demarrerArcade();
+    bool demarrerVoyage(int debutChapitre=0,int polarite=0);
+    int chapitreVoyage(int section) const;
+    bool ancreVoyage(int chapitre,int section) const {
+        return SalleArcade&&chapitre>=0&&chapitre<7&&AncresVoyage[chapitre]==section;
+    }
+    bool ancreVoyage(int chapitre) const {return ancreVoyage(chapitre,CurrentStageIndex);}
+    double longueurVoyage() const {return SalleArcade?LevelPack.TotalSpan():0.0;}
     bool arcade() const { return SalleArcade; }
     int ciblesArcade() const;
+    int polariteVoyage() const { return PolariteVoyage; }
+    int noyauxDetruits() const;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    const FRicocheyStageData& sectionVoyageQA(int i) const {return LevelPack.Stage(i);}
+#endif
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
-    bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex==2&&ChargeExpiree; }
-    bool chargePrise() const { return SalleArcade&&CurrentStageIndex==2&&Simulation.IsPowerUpTaken(0); }
+    bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex>=AncresVoyage[2]&&ChargeExpiree; }
+    bool chargePrise() const { return SalleArcade&&(ancreVoyage(2)?Simulation.IsPowerUpTaken(0):CurrentStageIndex>AncresVoyage[2]&&ChargePriseArchive); }
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
+        return demarrerInfini(graine,premiere,difficulte);
+    }
+    void collerBilleQA(){Simulation.SetQaGlue();}
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
+    void sectionCoqueQA(const FRicocheyStageData& section){
+        LevelPack.Stage(CurrentStageIndex)=section;
+        ResetGateTraversalState();
+        PoseForcee=false;
+    }
     // Les mêmes paramètres que les captures de développement Unreal.
     void poseQA(double distance,float bille,int score,float temps){
         Simulation.SetQaState(distance,bille,score,temps);
+        PoseForcee=true;
         ResetGateTraversalState();
     }
 #endif
     // Vise et avance comme le pilote de démonstration du jeu.
     FRicocheyInputFrame pilote() const;
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
+    struct PointVue {double x=0,y=0,z=0;};
+    PointVue vueSecurisee() const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
@@ -50,15 +75,20 @@ public:
     const FRicocheySimulationState& etat() const { return Simulation.GetState(); }
     const FRicocheyStageData& stage() const;
     const FRicocheyStageData* suivant() const;
+    int indiceSuivant() const; // le rendu et la section suivante partagent ce numéro
     int nbStages() const { return LevelPack.Num(); }
     FVector2D monde() const { return DemiMonde; }
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
     float focale() const;
     float boost() const { return Boost; }
+    float chocCoque() const {
+        return ChocCoqueTick>0?std::clamp(1.f-float(etat().Tick-ChocCoqueTick)/96.f,0.f,1.f):0.f;
+    }
 
     bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
-    bool pris(int i) const { return (i==0&&chargeExpiree())||Simulation.IsPowerUpTaken(i); }
+    bool pris(int i) const { return (i==0&&ancreVoyage(2)&&chargeExpiree())||
+        (ancreVoyage(3)&&BalisesRangees)||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
     bool perdu() const { return etat().Lives <= 0; }
 
@@ -70,11 +100,17 @@ public:
     const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
 
 private:
+    struct Route {double libre;FVector2D axe;int solide;};
+    Route navigation(double de,double a,float marge,FVector2D axe,float t) const;
+    bool PoseForcee=false;
     void ResetGateTraversalState();
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
     int prochaineSection() const;
+    bool demarrerInfini(uint64 graine,int premiere,int difficulte);
+    uint64 GraineInfini=0, PositionInfini=0;
+    int DifficulteInfini=1;
     void AdvanceStage();
 
     FRicocheyLevelPack LevelPack;
@@ -84,6 +120,11 @@ private:
     bool Victoire = false;
     bool SalleArcade=false,SortieArcade=false,ChargeExpiree=false;
     uint64 OuvertureArcade=0;
+    int64 ChocCoqueTick=0, OuvertureBossTick=0;
+    int PolariteVoyage=0;
+    std::array<int,7> AncresVoyage{0,1,2,3,4,5,6};
+    bool VoyageLong=false;
+    bool ChargePriseArchive=false, BalisesRangees=false;
     float Boost = 0;
     int PorteTouchee = -1;
     int ObstacleTouche = -1;

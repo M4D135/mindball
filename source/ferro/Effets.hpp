@@ -17,6 +17,8 @@ struct Effets {
     static constexpr unsigned Max=96;
     std::array<Etincelle,Max> elements{};
     Lumiere impact{};
+    V origineOnde{};
+    float ageOnde=1.f;
     std::vector<Fissure> fissures;
     FVector2D dernierePerte{};
     int vies=-1;
@@ -68,24 +70,31 @@ struct Effets {
     float deformationSon(bool confort) const{
         if(confort||arcade<=0)return 0;
         const float t=std::clamp(arcade,0.f,1.f);
-        return quantiteRadio*4.f*t*(1.f-t);
+        // Même montée douce que l'image, mais sortie anticipée : le
+        // signal redevient sec avant la fin du dernier reflet.
+        return quantiteRadio*lisse((1.f-t)/.24f)*lisse(t/.73f);
+    }
+    static float lisse(float u){
+        const float a=std::clamp(u,0.f,1.f);
+        return a*a*(3.f-2.f*a);
     }
     V intensiteArcade(float boost,bool confort) const {
         if(confort)return {};
         const float phase=1.f-std::clamp(arcade,0.f,1.f);
         // Un seul gonflement lisse, pas de stroboscope ni de flash de plein écran.
-        const float enveloppe=arcade<=0?0.f:4.f*phase*(1.f-phase);
+        const float enveloppe=lisse(phase/.20f)*lisse((1.f-phase)/.61f);
         const float vitesse=std::clamp(boost,0.f,1.f);
         return {enveloppe,vitesse*vitesse,phase,float(motif)};
     }
 
     void avancer(float dt,bool confort){
         tempsImpact=std::max(0.f,tempsImpact-dt/.28f);
+        ageOnde=std::min(1.f,ageOnde+dt/1.18f);
         danger=std::max(0.f,danger-dt/.30f);
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
         prise=std::max(0.f,prise-dt/.35f);
-        arcade=std::max(0.f,arcade-dt/1.15f);
+        arcade=std::max(0.f,arcade-dt/(1.22f+.24f*std::abs(signatureVision.y)));
         for(auto& f:fissures)f.flash=std::max(0.f,f.flash-dt/.14f);
         for(auto& e:elements){
             if(confort){e.reste=0;continue;}
@@ -118,9 +127,13 @@ struct Effets {
             e.taille=3.2f+5.f*std::abs(alea());e.c=c;
         }
     }
+    void amorcerOnde(V p){origineOnde=p;ageOnde=0.f;}
+    V onde(bool confort) const {
+        return confort||ageOnde>=1.f?V{}:V{origineOnde.x,origineOnde.y,origineOnde.z,.001f+ageOnde};
+    }
     void contact(V p,V c,int compte,float streng,uint32 t,bool confort){
         impact.position=p;impact.teinte=c*.65f+V{1,1,1,0}*.35f;
-        tempsImpact=1;force=std::clamp(streng,.2f,1.f);
+        tempsImpact=1;force=std::clamp(streng,.2f,1.f);amorcerOnde(p);
         ++generation;
         lancer(p,c,compte,streng,t*7u+13u,confort);
     }
@@ -135,6 +148,7 @@ struct Effets {
         if(franchi){
             for(auto& e:elements)if(e.reste>0)e.p.z-=decalage;
             impact.position.z-=decalage;
+            origineOnde.z-=decalage;
             passage=std::max(.4f,passage); // jamais de voile blanc au passage normal
         }
         ancien=a.Stage;spanAncien=j.stage().Span;
@@ -145,7 +159,7 @@ struct Effets {
         for(const auto& e:j.evenements()){
             auto p=position(e.Ball,a.Travel+e.Depth,monde);
             switch(e.Type){
-                case E::WallBounce:lancer(p,neon,5,.45f,t,confort);break;
+                case E::WallBounce:amorcerOnde(p);lancer(p,neon,5,.45f,t,confort);break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
                 case E::PaddleCatch:
                     prise=1;
@@ -161,7 +175,7 @@ struct Effets {
                 case E::PowerUp:
                     bonus(static_cast<ERicocheyPowerUpKind>(e.Aux));
                     prise=std::max(.8f,prise);passage=std::max(.5f,passage);
-                    p.z=float(a.Travel);lancer(p,{.35f,1,.52f,0},12,.8f,t*11u,confort);break;
+                    p.z=float(a.Travel);amorcerOnde(p);lancer(p,{.35f,1,.52f,0},12,.8f,t*11u,confort);break;
                 case E::ShieldSave:passage=1;break;
                 case E::Win:victoire=passage=1;break;
                 default:break;

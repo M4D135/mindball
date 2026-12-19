@@ -14,7 +14,7 @@ void volumes(float effets, float musique); // 0..1, y compris pendant la lecture
 void ambiance(bool enJeu, bool boost, int vies, int arcade=-1);
 void interface(ERicocheyStinger signal);
 void filtreBonus(float intensite);
-void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false);
+void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false,int polarite=0);
 void lancer();
 void pas(const Partie& jeu, bool boost); // une fois juste après chaque pas à 120 Hz
 

@@ -1,4 +1,5 @@
 #pragma once
+#define RICOCHEY_FERRO_CORE 1
 // Portable C++20 subset used by the original Ricochey gameplay sources.
 // No Unreal headers, runtime, object system or platform SDK are required.
 #include <algorithm>

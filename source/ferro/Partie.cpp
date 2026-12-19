@@ -2,11 +2,16 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#include "Infini.hpp"
+#include "BossVoyage.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <chrono>
+#include <random>
 #include <utility>
 
 namespace
@@ -17,21 +22,37 @@ constexpr uint8 GateScoredMask = 0x80;
 constexpr uint8 GateBefore = 0;
 constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
+uint64 nouvelleGraine(){
+    // Une source système au démarrage du processus puis une permutation
+    // bijective du compteur : deux départs du même processus sont distincts.
+    static const uint64 origine=[]{
+        try{
+            std::random_device r;
+            return (uint64(r())<<32)^uint64(r());
+        }catch(...){
+            return uint64(std::chrono::steady_clock::now().time_since_epoch().count());
+        }
+    }();
+    static std::atomic<uint64> numero{0};
+    infini::Tirage melange{origine+numero.fetch_add(1,std::memory_order_relaxed)};
+    return melange.lire();
+}
 constexpr uint8 GateInsideReverse = 3;
 }
 
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
+    if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
     FRicocheyLevelPack pack;
     if (!pack.LoadBundledEpisode(episode) || pack.Num() == 0) return false;
-    // Comme le pawn Unreal, Infini et Daily utilisent le pack de base.
-    // Daily change la graine de départ et garde les 50 sections.
+    // Daily change la graine de départ et garde les 50 sections du pack de base.
     LevelPack = std::move(pack);
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     CurrentStageIndex = std::clamp(premierStage, 0, LevelPack.Num() - 1);
     Boost = 0;
+    ChocCoqueTick=OuvertureBossTick=0;
     Victoire = false;
     PorteTouchee = ObstacleTouche = -1;
     Simulation.SetDifficulty(difficulte);
@@ -39,6 +60,29 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(CurrentStageIndex, false);
+    ResetGateTraversalState();
+    return true;
+}
+
+bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
+    GraineInfini=graine;
+    PositionInfini=uint64(std::clamp(premiere,0,1000000000));
+    DifficulteInfini=difficulte;
+    LevelPack=FRicocheyLevelPack{};
+    LevelPack.Title="Dérive";
+    // Deux emplacements fixes : promouvoir l'aperçu sans le remplacer
+    // ni le déplacer. Ensuite seulement préparer à nouveau l'autre slot.
+    LevelPack.Stages.Add(infini::secteur(PositionInfini,GraineInfini));
+    LevelPack.Stages.Add(infini::secteur(PositionInfini+1,GraineInfini));
+    CurrentStageIndex=0;
+    SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
+    Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;
+    ContactsVisuels.Reset();PoseForcee=false;
+    Simulation.SetDifficulty(difficulte);
+    Simulation.Reset(FString::Printf("DERIVE-%llu",static_cast<unsigned long long>(GraineInfini)),
+                     ERicocheyRunMode::Infinite);
+    Simulation.SetWorldHalfExtents(DemiMonde);
+    Simulation.ResetStage(int(PositionInfini),false);
     ResetGateTraversalState();
     return true;
 }
@@ -118,8 +162,71 @@ bool Partie::demarrerArcade()
     ecoutille.Holes.Add(travers);
     essaim.Gates.Add(ecoutille);
     LevelPack.Stages.Add(essaim);
+    // Respiration après l'essaim : deux lectures du même hublot, jamais
+    // deux téléporteurs. La balise choisie oriente le premier sas du secteur.
+    auto secteur=[](const char* nom,float span,float teinte,const char* paroi,const char* sol){
+        FRicocheyStageData a;a.Name=nom;a.Span=span;a.Theme.Hue=teinte;a.Theme.Saturation=.68f;
+        a.Theme.Light="dark";a.Theme.Wall=paroi;a.Theme.Floor=sol;return a;
+    };
+    auto porte=[](const char* id,float z,float ep,const char* forme,float w,float h,float x=0.f){
+        FRicocheyGateData g;g.Id=id;g.Z=z;g.Thickness=ep;
+        FRicocheyHoleData trou;trou.Shape=forme;trou.Width=w;trou.Height=h;trou.X=x;
+        g.Holes.Add(trou);return g;
+    };
+    auto observatoire=secteur("OBSERVATOIRE",3100.f,.54f,"obsidian_mirror","grid");
+    observatoire.Status="serre-voyage";
+    observatoire.Gates.Add(porte("polarites",2260.f,144.f,"rect",620,480));
+    for(int signe:{-1,1}){
+        FRicocheyPowerUpData balise;balise.Id=signe<0?"balise-azur":"balise-ambre";
+        balise.Kind=signe<0?"shield":"x2";balise.X=235.f*signe;balise.Z=960.f;
+        observatoire.PowerUps.Add(balise);
+    }
+    LevelPack.Stages.Add(observatoire);
+    // Casse-briques et rangées descendantes évoqués par le relief du sas,
+    // pas par des sprites : les lames laissent un vrai passage en vis-à-vis.
+    auto dephaseur=secteur("DÉPHASEUR",3940.f,.79f,"riveted_steel","checker_grid");
+    dephaseur.Gates.Add(porte("dephaseur-entree",930.f,122.f,"round",602,460));
+    for(int i=0;i<4;++i){
+        FRicocheyObstacleData barrette;barrette.Id=FString::Printf("dephaseur-%d",i);
+        barrette.Kind="block";barrette.Mode="move_y";barrette.Shape="box";
+        barrette.X=(i%2?-1.f:1.f)*288.f;barrette.Y=(i<2?-1.f:1.f)*127.f;
+        barrette.Z=1470.f+365.f*i;barrette.Width=146;barrette.Height=73;barrette.Depth=130;
+        barrette.Color=i%2?"56e5ff":"b486ff";barrette.Amplitude=48;
+        barrette.Speed=1.6f;barrette.Phase=.5f*i;
+        barrette.bBreakable=true;barrette.HitPoints=2;
+        dephaseur.Obstacles.Add(barrette);
+    }
+    dephaseur.Gates.Add(porte("dephaseur-sortie",3100.f,125.f,"rect",622,476));
+    LevelPack.Stages.Add(dephaseur);
+    // Le réacteur reprend le geste de la course arcade : viser, choisir
+    // quand relancer l'accélération et garder le point central lisible.
+    auto reacteur=secteur("VORTEX",4300.f,.10f,"brushed_steel","grid");
+    // Ce ne sont pas des cadres ajoutés à l'écran : chaque anneau est
+    // une ouverture traversable dans une vraie cloison circulaire/ovale.
+    constexpr float largeur[]={520,596,670,545,658,576};
+    constexpr float hauteur[]={510,510,425,512,439,512};
+    for(int i=0;i<6;++i){
+        const auto id=FString::Printf("vortex-%d",i+1);
+        auto boucle=porte(id.c_str(),760.f+580.f*i,114.f+(i%3)*15.0f,
+                         "round",largeur[i],hauteur[i]);
+        auto& trou=boucle.Holes[0];trou.Mode="slider";trou.Axis="x";
+        trou.Amplitude=28.f+5.f*i;trou.Period=3.1f+.29f*i;trou.Phase=.71f*i;
+        // La rotation inclinée est ensuite utilisée par le même contour
+        // aussi bien côté collisions que dans le maillage de la porte.
+        trou.Rotation=i%2==0?11.f*i:-8.f*i;
+        reacteur.Gates.Add(boucle);
+    }
+    LevelPack.Stages.Add(reacteur);
+    auto sortieLumiere=secteur("HORIZON",2900.f,.14f,"brushed_steel","checker");
+    sortieLumiere.Theme.Light="bright";
+    sortieLumiere.Gates.Add(porte("horizon-hublot",1280.f,144.f,"round",746,510));
+    LevelPack.Stages.Add(sortieLumiere);
+
     CurrentStageIndex=0;SalleArcade=true;SortieArcade=ChargeExpiree=false;OuvertureArcade=0;Victoire=false;Boost=0;
+    PolariteVoyage=0;ChargePriseArchive=BalisesRangees=false;ChocCoqueTick=OuvertureBossTick=0;
+    AncresVoyage={0,1,2,3,4,5,6};VoyageLong=false;
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
+    PoseForcee=false;
     Simulation.SetDifficulty(1);
     Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1);
     Simulation.SetWorldHalfExtents(DemiMonde);
@@ -128,6 +235,77 @@ bool Partie::demarrerArcade()
     return true;
 }
 
+int Partie::chapitreVoyage(int section) const{
+    if(!SalleArcade)return -1;
+    return std::clamp(int(std::upper_bound(AncresVoyage.begin(),AncresVoyage.end(),section)
+                          -AncresVoyage.begin())-1,0,6);
+}
+bool Partie::demarrerVoyage(int debutChapitre,int polarite){
+    if(!demarrerArcade())return false;
+    auto chapitres=std::move(LevelPack.Stages);
+    LevelPack.Stages.Reset();
+    std::array<FRicocheyLevelPack,3> episodes;
+    double brut=0;
+    for(int e=0;e<3;++e){
+        if(!episodes[e].LoadBundledEpisode(e+1)||episodes[e].Num()!=50)return false;
+        brut+=episodes[e].TotalSpan();
+    }
+    std::array<FRicocheyStageData,3> chefs{
+        bossvoyage::fabriquer(0),bossvoyage::fabriquer(1),bossvoyage::fabriquer(2)};
+    double ancre=0;for(const auto& chapitre:chapitres)ancre+=chapitre.Span;
+    for(const auto& chef:chefs)ancre+=chef.Span;
+    constexpr double longueur=60.0*60.0*500.0; // vitesse normale, sans boost ni arrêt
+    const float echelle=float((longueur-ancre)/brut);
+    double total=0;
+    for(int c=0;c<7;++c){
+        AncresVoyage[c]=LevelPack.Num();
+        total+=chapitres[c].Span;
+        LevelPack.Stages.Add(std::move(chapitres[c]));
+        if(c==6)break;
+        auto& episode=episodes[c/2];
+        for(int i=0;i<25;++i){
+            auto& stage=episode.Stage((c%2)*25+i);
+            // Contracter les espacements longitudinaux, jamais réduire ni
+            // décaler latéralement la géométrie des ouvertures.
+            stage.Span*=echelle;
+            for(auto& g:stage.Gates){g.Z*=echelle;g.Thickness*=echelle;}
+            for(auto& o:stage.Obstacles){o.Z*=echelle;o.Depth*=echelle;}
+            for(auto& o:stage.PowerUps)o.Z*=echelle;
+            for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
+            for(auto& o:stage.Finishes)o.Z*=echelle;
+            total+=stage.Span;
+            LevelPack.Stages.Add(std::move(stage));
+        }
+        if(c==1||c==3||c==5){
+            auto& chef=chefs[(c-1)/2];total+=chef.Span;LevelPack.Stages.Add(std::move(chef));
+        }
+    }
+    LevelPack.Stages.Last().Span+=float(longueur-total);
+    LevelPack.Title="Voyage Prisme";
+    VoyageLong=true;
+    debutChapitre=std::clamp(debutChapitre,0,6);
+    if(debutChapitre>0){
+        SortieArcade=true;
+        CurrentStageIndex=AncresVoyage[debutChapitre];
+        Simulation.ResetStage(CurrentStageIndex,false);
+        if(debutChapitre>3&&polarite!=0){
+            PolariteVoyage=polarite<0?-1:1;
+            auto& secteur=LevelPack.Stage(AncresVoyage[4]);
+            secteur.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+            secteur.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+        }
+    }
+    ResetGateTraversalState();
+    return true;
+}
+
+int Partie::noyauxDetruits() const{
+    if(!bossvoyage::estBoss(stage()))return 0;
+    int n=0;
+    for(int i=0;i<stage().Obstacles.Num();++i)
+        if(stage().Obstacles[i].bBreakable&&casse(i))++n;
+    return n;
+}
 int Partie::ciblesArcade() const
 {
     if(!SalleArcade)return 0;
@@ -139,13 +317,15 @@ int Partie::ciblesArcade() const
 
 void Partie::rejouer()
 {
-    if(SalleArcade){demarrerArcade();return;}
+    if(SalleArcade){if(VoyageLong)demarrerVoyage(Victoire?0:chapitreVoyage(CurrentStageIndex),PolariteVoyage);else demarrerArcade();return;}
+    if(etat().Mode==ERicocheyRunMode::Infinite){demarrerInfini(nouvelleGraine(),0,DifficulteInfini);return;}
     // RestartAfterGameOver conserve l'horloge, la difficulté et le générateur.
     if (Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
     Simulation.ClearEvents();
     ContactsVisuels.Reset();
     Simulation.ResetStage(CurrentStageIndex, false);
     PorteTouchee = ObstacleTouche = -1;
+    PoseForcee=false;
     ResetGateTraversalState();
 }
 
@@ -205,6 +385,144 @@ int Partie::obstructionDemo() const
     return 0;
 }
 
+// Vaisseau sur rails : une ouverture réelle ou une voie latérale peut
+// guider le pilote. Sans voie libre, aucun franchissement en profondeur.
+// La bille conserve ses propres contacts (rebond, dégâts et bonus).
+Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t) const
+{
+    if(a<de)std::swap(a,de);
+    Route route{a,axe,0};
+    struct Tranche {const FRicocheyStageData* stage;double origine;};
+    const Tranche tranches[]={{&stage(),0.},{suivant(),stage().Span}};
+    const auto recoupe=[&](double z,double fin){return de<=fin+marge&&a>=z-marge;};
+    // Rayon longitudinal orienté : projeter dans les trois axes locaux du
+    // maillage. Une sphère enveloppante bloquerait des voies latérales réelles.
+    const auto toucheIncline=[&](const FRicocheyObstacleData& b,double centre,FVector2D p){
+        constexpr double rad=3.14159265358979323846/180.;
+        const double ax=b.RotationX*rad,ay=b.RotationY*rad,az=b.Angle*rad;
+        const double cx=std::cos(ax),sx=std::sin(ax),cy=std::cos(ay),sy=std::sin(ay),
+            cz=std::cos(az),sz=std::sin(az);
+        const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,t,monde());
+        const double x=p.X-c.X,y=p.Y-c.Y;
+        const double u=cz*x+sz*y,v=-sz*x+cz*y;
+        const double origine[]={cy*u,cx*v+sx*sy*u,-sx*v+cx*sy*u};
+        const double pente[]={-sy,sx*cy,cx*cy};
+        const double demi[]={b.Width*.5+marge,b.Height*.5+marge,b.Depth*.5+marge};
+        double lo=de-centre,hi=a-centre;
+        for(int i=0;i<3;++i){
+            if(std::abs(pente[i])<1.e-7){
+                if(std::abs(origine[i])>demi[i])return false;
+                continue;
+            }
+            const auto v1=(-demi[i]-origine[i])/pente[i],v2=(demi[i]-origine[i])/pente[i];
+            lo=std::max(lo,std::min(v1,v2));hi=std::min(hi,std::max(v1,v2));
+            if(lo>hi)return false;
+        }
+        return true;
+    };
+    auto borne=[&](double z,int genre){
+        const double lim=z-marge-2.;
+        if(lim<=route.libre){route.libre=lim;route.solide=genre;}
+    };
+    // Évalue si un même axe est libre sur l'intervalle entier. En sortie d'une
+    // cloison dynamique, le bord passé ne peut pas faire reculer la partie.
+    const auto libre=[&](FVector2D p){
+        if(std::abs(p.X)>monde().X-marge||std::abs(p.Y)>monde().Y-marge)return false;
+        for(const auto& tranche:tranches)if(tranche.stage){
+            for(const auto& g:tranche.stage->Gates){
+                const double z=tranche.origine+g.Z;
+                if(!recoupe(z,z+std::clamp(g.Thickness,40.f,700.f)))continue;
+                bool ouverture=false;
+                for(const auto& trou:g.Holes){
+                    const auto h=FRicocheyLevelPack::EffectiveOpening(trou,t,monde());
+                    if(FRicocheyLevelPack::OpeningAdmits(h,p,marge)){ouverture=true;break;}
+                }
+                if(!ouverture)return false;
+            }
+            for(int i=0;i<tranche.stage->Obstacles.Num();++i){
+                if(tranche.origine==0&&casse(i))continue;
+                const auto& b=tranche.stage->Obstacles[i];
+                const double z=tranche.origine+b.Z,centre=z+b.Depth*.5;
+                const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+                const double rayon=.5*std::hypot(b.Width,b.Height,b.Depth);
+                if(!recoupe(incline?centre-rayon:z,incline?centre+rayon:z+b.Depth))continue;
+                if(incline){
+                    if(toucheIncline(b,centre,p))return false;
+                }else if(FRicocheyLevelPack::ObstacleContainsBall(b,p,t,monde(),marge))return false;
+            }
+        }
+        return true;
+    };
+    if(libre(axe))return route;
+    double meilleur=1.e30;
+    auto candidat=[&](FVector2D p){
+        const auto d=p-axe;
+        const double prix=d.X*d.X+d.Y*d.Y;
+        if(prix>=meilleur||!libre(p))return;
+        route.axe=p;meilleur=prix;
+    };
+    for(const auto& tranche:tranches)if(tranche.stage){
+        for(const auto& g:tranche.stage->Gates){
+            const double z=tranche.origine+g.Z;
+            if(!recoupe(z,z+std::clamp(g.Thickness,40.f,700.f)))continue;
+            for(const auto& trou:g.Holes){
+                const auto h=FRicocheyLevelPack::EffectiveOpening(trou,t,monde());
+                // Les triangles sont plus larges sous leur centre.
+                candidat({h.X,h.Y});
+                if(h.Shape=="triangle")candidat({h.X,h.Y+h.Height*.20});
+                for(double x:{-.26,0.,.26})for(double y:{-.22,0.,.22})
+                    candidat({h.X+x*h.Width,h.Y+y*h.Height});
+            }
+            bool dansTrou=false;
+            for(const auto& trou:g.Holes)
+                if(FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(trou,t,monde()),axe,marge)){dansTrou=true;break;}
+            if(!dansTrou)borne(z,1);
+        }
+        for(int i=0;i<tranche.stage->Obstacles.Num();++i){
+            if(tranche.origine==0&&casse(i))continue;
+            const auto& b=tranche.stage->Obstacles[i];
+            const double z=tranche.origine+b.Z,centre=z+b.Depth*.5,rayon=.5*std::hypot(b.Width,b.Height,b.Depth);
+            const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+            const double entree=incline?centre-rayon:z;
+            if(!recoupe(entree,incline?centre+rayon:z+b.Depth))continue;
+            const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,t,monde());
+            const bool touche=incline?toucheIncline(b,centre,axe):
+                FRicocheyLevelPack::ObstacleContainsBall(b,axe,t,monde(),marge);
+            if(touche)borne(entree,2);
+            const double dx=(incline?rayon:b.Width*.5)+marge+4,dy=(incline?rayon:b.Height*.5)+marge+4;
+            candidat({c.X-dx,axe.Y});candidat({c.X+dx,axe.Y});
+            candidat({axe.X,c.Y-dy});candidat({axe.X,c.Y+dy});
+        }
+    }
+    candidat({0,0});
+    for(double x:{-.92,-.62,-.31,0.,.31,.62,.92})for(double y:{-.92,-.62,-.31,0.,.31,.62,.92})candidat({x*monde().X,y*monde().Y});
+    if(meilleur<1.e30)return {a,route.axe,0};
+    if(route.solide==0)return {de,axe,2};
+    return route;
+}
+Partie::PointVue Partie::vueSecurisee() const{
+    const double z=etat().Travel-focale();
+    if(PoseForcee)return {0,0,z};
+    constexpr float marge=18;
+    const auto proche=navigation(z-5,z+5,marge,{},temps());
+    if(proche.solide)return {0,0,std::min(z,proche.libre)};
+    if(proche.axe.X!=0||proche.axe.Y!=0)return {proche.axe.X,proche.axe.Y,z};
+    // Décalage annoncé avant l'ouverture ; retour au centre derrière elle.
+    // Les échantillons sont pris en espace monde, pas dans l'écran ou le fondu.
+    constexpr double portee=160;
+    for(const double d:{32.,64.,96.,128.,160.}){
+        for(const double sens:{1.,-1.}){
+            const double p=z+sens*d;
+            const auto loin=navigation(p,p,marge,{},temps());
+            if(!loin.solide&&(loin.axe.X!=0||loin.axe.Y!=0)){
+                const double u=std::clamp(1.-(d-24.)/portee,0.,1.);const double poids=u*u*(3.-2.*u);
+                return {loin.axe.X*poids,loin.axe.Y*poids,z};
+            }
+        }
+    }
+    return {0,0,z};
+}
+
 void Partie::dimensions(FVector2D demiMonde)
 {
     if (!std::isfinite(demiMonde.X) || !std::isfinite(demiMonde.Y)
@@ -249,8 +567,14 @@ const FRicocheyStageData& Partie::stage() const
 int Partie::prochaineSection() const
 {
     if (LevelPack.Num() == 0) return -1;
-    if (etat().Mode == ERicocheyRunMode::Infinite) return (CurrentStageIndex + 7) % LevelPack.Num();
+    if (etat().Mode == ERicocheyRunMode::Infinite) return 1-CurrentStageIndex;
     return CurrentStageIndex + 1 < LevelPack.Num() ? CurrentStageIndex + 1 : -1;
+}
+
+int Partie::indiceSuivant() const{
+    if(etat().Mode==ERicocheyRunMode::Infinite)
+        return int(std::min<uint64>(PositionInfini+1,1000000000));
+    return prochaineSection();
 }
 
 const FRicocheyStageData* Partie::suivant() const
@@ -267,6 +591,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     if (perdu() || Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
     auto commandes = entree;
     commandes.bGodMode = false;
+    if(chocCoque()>.08f)commandes.bBoost=false;
     if(SalleArcade&&!SortieArcade&&etat().Travel>=1570.0){
         // Plateau d'adresse : on continue de renvoyer la bille, mais la
         // raquette ne peut pas dépasser les cibles encore fermées.
@@ -279,18 +604,61 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     const float cible = commandes.bBoost ? 1.0f : 0.0f;
     Boost += (cible - Boost) * (commandes.bBoost ? 6.0f : 3.2f) / 120.0f;
     const auto avant = etat();
-    if(SalleArcade&&CurrentStageIndex==2&&!ChargeExpiree&&!Simulation.IsPowerUpTaken(0)&&
+    if(ancreVoyage(2)&&!ChargeExpiree&&!Simulation.IsPowerUpTaken(0)&&
        etat().Travel>stage().PowerUps[0].Z+200.f){
         // L'option reste à l'entrée du secteur : pas de collecte invisible
         // après l'avoir dépassée. L'essaim n'a pas d'autre bonus ni d'aimants.
         ChargeExpiree=true;
         Simulation.SetStagePayload({},{});
     }
+    if(!PoseForcee){
+        const auto route=navigation(avant.Travel,avant.Travel+14.0,18.f,{},temps()+1.f/120.f);
+        if(route.solide){
+            commandes.TravelLimit=std::max(avant.Travel,route.libre);
+            if(!avant.bBallStuck&&avant.Speed>=380.f&&commandes.TravelLimit-avant.Travel<avant.Speed/120.0&&chocCoque()<=.08f){
+                ChocCoqueTick=avant.Tick+1;
+                Boost=0;
+            }
+        }
+        // Une bille collée ignore sa collision ordinaire : le vaisseau
+        // reste donc immobile tout le pas, même en appuyant sur turbo.
+        // On laisse l'impulsion de relance au moteur d'origine.
+        if(bossvoyage::estBoss(stage())&&
+           (OuvertureBossTick==0||avant.Tick-OuvertureBossTick<bossvoyage::dureeOuverture)){
+            const double limite=std::max(avant.Travel,double(bossvoyage::butVol));
+            if(commandes.TravelLimit<0||limite<commandes.TravelLimit)commandes.TravelLimit=limite;
+        }
+        if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
+    }
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
     const auto apres = etat();
+    if(ancreVoyage(3)&&!BalisesRangees){
+        if(Simulation.IsPowerUpTaken(0)||Simulation.IsPowerUpTaken(1))
+            PolariteVoyage=Simulation.IsPowerUpTaken(0)?-1:1;
+        if(PolariteVoyage!=0||apres.Travel>1200.f){
+            // Le défaut neutre reste accessible. Une seule balise par passage.
+            BalisesRangees=true;
+            Simulation.SetStagePayload({},{});
+            if(PolariteVoyage){
+                auto& observ=LevelPack.Stage(AncresVoyage[3]);
+                observ.Gates[0].Holes[0].X=136.f*PolariteVoyage;
+                // La voie se resserre après le choix mais garde la marge balle/coque.
+                observ.Gates[0].Holes[0].Width=530.f;
+                auto& suite=LevelPack.Stage(AncresVoyage[4]);
+                suite.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+                suite.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+            }
+        }
+    }
     ProcessStageProgress(avant, apres);
+    if(bossvoyage::estBoss(stage())&&noyauxDetruits()>=bossvoyage::requis(stage())){
+        if(!OuvertureBossTick)OuvertureBossTick=etat().Tick;
+        bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),noyauxDetruits(),
+            float(etat().Tick-OuvertureBossTick)/bossvoyage::dureeOuverture,monde());
+    }
+
     if(SalleArcade&&!SortieArcade&&ciblesArcade()==6){
         if(OuvertureArcade==0)OuvertureArcade=etat().Tick;
         // Le sas à deux vantaux s'écarte dans la vraie géométrie des portes.
@@ -315,10 +683,16 @@ void Partie::AdvanceStage()
         Victoire = true;
         return;
     }
+    if(ancreVoyage(2))ChargePriseArchive=Simulation.IsPowerUpTaken(0);
     CurrentStageIndex = prochain;
-    Simulation.AdvanceToStage(CurrentStageIndex);
+    if(etat().Mode==ERicocheyRunMode::Infinite){
+        ++PositionInfini;
+        Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
+        LevelPack.Stage(1-CurrentStageIndex)=infini::secteur(PositionInfini+1,GraineInfini);
+    }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
+    PoseForcee=false;
     ResetGateTraversalState();
 }
 

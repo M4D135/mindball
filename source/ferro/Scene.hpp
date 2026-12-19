@@ -1,23 +1,24 @@
 #pragma once
 #include "Partie.hpp"
 #include "Effets.hpp"
+#include "Serre.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
 #include <stdexcept>
 #include <array>
 
 namespace scene {
-enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, Nombre };
-enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube };
+enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, Nombre };
+enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {
     V centre, taille, angles, teinte, matiere;
     Passage ouvertures[2];
 };
-struct Camera { V projection, monde, ambiance, neon; };
-struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique; };
-static_assert(sizeof(Reflet)==208);
+struct Camera { V projection, monde, ambiance, neon, oeil; };
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde; };
+static_assert(sizeof(Reflet)==224);
 struct ContactsSol {
     static constexpr int Max=12;
     // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur
@@ -26,7 +27,7 @@ struct ContactsSol {
     V compteur{};
     V appuis{}, poidsAppuis{}; // profondeurs et opacités des portes touchant la coque
 };
-static_assert(sizeof(Pose)==144 && sizeof(Camera)==64);
+static_assert(sizeof(Pose)==144 && sizeof(Camera)==80);
 struct Dessin { Pose pose; Forme forme; int secteur,porte=-1; };
 struct PorteActive { int cle; float largeur,hauteur,epaisseur; TArray<FRicocheyHoleData> trous; };
 struct Scene {
@@ -82,7 +83,7 @@ struct Scene {
     }
     void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere) {
         const float w=vue.monde.x,h=vue.monde.y;
-        const float camera=vue.monde.z-vue.projection.z;
+        const float camera=vue.oeil.z;
         const float lo=base-(slot==0?800.f:0.f), hi=base+s.Span;
         const float visible=std::max(camera+2.f,lo), loin=camera+11998.f;
         if(hi<=visible||lo>loin) return;
@@ -113,11 +114,14 @@ struct Scene {
         reflet.neon[slot]=rail;
         reflet.neon[slot].w=s.Span;
         const bool damier=t.Floor.find("checker")!=FString::npos||t.Floor.find("disco")!=FString::npos||t.Floor.find("grid")!=FString::npos;
+        const bool hydro=s.Status=="serre-voyage";
+        const float retrait=hydro?serre::retrait:0.f;
         for(int i:{-1,1}) {
-            auto& mur=poser(Bloc,Paroi,{i*(w+2),0,z},{4,2*h,hi-lo},couleurMur,slot);
+            auto& mur=poser(Bloc,Paroi,{i*(w+retrait+2),0,z},{4,2*h,hi-lo},
+                            hydro?V{.067f,.24f,.16f,1.f}:couleurMur,slot);
             habiller(mur);
             mur.ouvertures[0].cadre.x=s.Span;
-            auto& dalle=poser(Bloc,i==1?Sol:Paroi,{0,i*(h+2)-(i==1?3.5f:0.f),z},{2*w,4,hi-lo},
+            auto& dalle=poser(Bloc,i==1?Sol:Paroi,{0,i*(h+2)-(i==1?3.5f:0.f),z},{2*(w+retrait),4,hi-lo},
                              i==1?neon:couleurMur,slot);
             habiller(dalle);
             dalle.ouvertures[0].cadre.x=s.Span;
@@ -126,6 +130,73 @@ struct Scene {
         for(int i:{-1,1})for(int j:{-1,1}){
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
+        }
+        if(hydro)serre::galerie(w,h,base,s.Span,visible,loin,[&](const serre::Decoration& d){
+            const auto v=[](serre::Pt p){return V{p.x,p.y,p.z,0};};
+            const auto p=v(d.centre),t=v(d.taille);
+            switch(d.sorte){
+                case serre::Tole:poser(Bloc,Fer,p,t,{.052f+d.teinte*.15f,.14f+d.teinte*.16f,.14f+d.teinte*.17f,1},slot);break;
+                case serre::Sol:poser(Bloc,Fer,p,t,{.087f,.114f,.064f,1},slot);break;
+                case serre::Verre:poser(Bloc,Verre,p,t,{.13f,.32f,.23f,.08f},slot);break;
+                case serre::Fibre:poser(Bloc,Ligne,p,t,d.teinte>.5f?V{.94f,1.22f,.69f,1}:V{.10f,.59f,.30f,1},slot);break;
+                case serre::Arbre:poser(ArbreSerre,Vegetal,p,t,{.20f+d.teinte*.14f,.63f,.19f,1},slot);break;
+                case serre::Fougere:poser(FougereSerre,Vegetal,p,t,{.10f,.51f+d.teinte*.25f,.37f,1},slot);break;
+            }
+        });
+        if(s.Status=="infini"){
+            // Le décor de service n'utilise pas de scènes répliquées.
+            // Le seed géométrique change aussi densité, motifs et volumes.
+            const uint32 cle=uint32(s.Theme.Hue*16777216.f)^uint32(s.Span*16.f)^uint32(index)*0x9e3779b9u;
+            auto hasard=[etat=cle?cle:1u]() mutable {
+                etat^=etat<<13;etat^=etat>>17;etat^=etat<<5;
+                return float(etat&65535u)/65535.f;
+            };
+            const int n=5+int(hasard()*6);
+            const V fer={.06f+neon.x*.10f,.07f+neon.y*.10f,.10f+neon.z*.10f,1};
+            const bool tube=hasard()>.53f;
+            for(int i=0;i<n;++i){
+                const float f=hasard(), q=hasard(), y=hasard(), d=hasard(), p=hasard();
+                const int signe=f>.5f?1:-1;
+                const float hauteur=24.f+q*65.f, longueur=88.f+d*280.f;
+                const float z0=base+(i+.26f+.42f*p)*s.Span/n;
+                if(z0+longueur<visible||z0-longueur>loin)continue;
+                const float x=signe*(w-11.f), dy=(y-.5f)*h*1.6f;
+                poser(tube?Cylindre:Bloc,Fer,{x,dy,z0},{10,hauteur,longueur},fer,slot);
+                poser(Bloc,Ligne,{signe*(w-17.f),dy,z0},{3.6f,2.4f,longueur*.80f},neon,slot);
+            }
+        }
+        const int vo=jeu.chapitreVoyage(index);
+        if(vo>=3&&jeu.ancreVoyage(vo,index)){
+            // Décor vissé aux parois : le joueur voit le prochain secteur
+            // avant le raccord. Les volumes restent en dehors du gabarit de vol.
+            const V azur{.14f,.72f,1.30f,1},ambre{1.46f,.58f,.13f,1},acier{.072f,.12f,.18f,1};
+            const V choix=jeu.polariteVoyage()>0?ambre:azur;
+            auto panneau=[&](float x,float y,float p,float hauteur,float profondeur,V tint){
+                const float z0=base+p;
+                if(z0+profondeur<visible||z0-profondeur>loin)return;
+                poser(Bloc,Fer,{x,y,z0},{11,hauteur,profondeur},acier,slot);
+                poser(Bloc,Ligne,{x*.983f,y,z0},{5,2.4f,profondeur*.88f},tint,slot);
+            };
+            if(vo==3){ // Deux observatoires optiques et chemin lumineux.
+                for(int cote:{-1,1}){
+                    const V tint=cote>0?ambre:azur;
+                    const float x=cote*(w-11.f);
+                    for(int i=0;i<4;++i)panneau(x,(i-1.5f)*36,1480,26,550,tint);
+                    poser(Bloc,Ligne,{cote*w*.57f,h-6.5f,base+1500.f},{4,3.8f,1180.f},tint,slot);
+                }
+            }else if(vo==4){ // Rubans de données à la manière d'un écran vectoriel.
+                for(int cote:{-1,1})for(int i=0;i<4;++i)
+                    panneau(cote*(w-11.f),(i-1.5f)*77,1100.f+470.f*i,55,175,choix);
+            }else if(vo==5){ // Dents froides et chaudes autour des anneaux du réacteur.
+                for(int cote:{-1,1})for(int i=0;i<5;++i){
+                    panneau(cote*(w-12.f),-h*.67f,690.f+710.f*i,38,172,i%2?azur:ambre);
+                    panneau(cote*(w-12.f), h*.67f,690.f+710.f*i,38,172,i%2?ambre:azur);
+                }
+            }else if(vo==6){ // Lumière fixe, sans flash de sortie.
+                for(int cote:{-1,1})for(int i=0;i<4;++i){
+                    panneau(cote*(w-9.f),(i-1.5f)*64,1720.f,51,770,{1.14f,1.02f,.78f,1});
+                }
+            }
         }
         for(int i=0;i<s.Gates.Num();++i){
             const auto& g=s.Gates[i];
@@ -164,7 +235,7 @@ struct Scene {
                     o.taille.x*.5f*std::abs(std::sin(a)) + o.taille.y*.5f*std::abs(std::sin(b)*std::cos(a));
                 o.teinte.w=opaciteObstacle(vue.monde.z,camera,o.centre.z-rayon,o.centre.z+rayon);
             }
-            if(jeu.arcade()&&index==2&&b.Kind=="drone"){
+            if(jeu.ancreVoyage(2,index)&&b.Kind=="drone"){
                 const bool inverse=jeu.etat().PierceTime>0;
                 const float a=o.teinte.w;
                 if(a>=1.f){
@@ -185,7 +256,7 @@ struct Scene {
             const bool capsule=profil.capsule;
             const auto forme=capsule?Capsule:Comprime;
             V p={b.X,b.Y,b.Z+base};
-            if(jeu.arcade()&&index==2&&b.Kind=="pierce"){
+            if(jeu.ancreVoyage(2,index)&&b.Kind=="pierce"){
                 c={.30f,1.f,.78f,1};
                 const float z=b.Z+base;
                 // Deux anneaux de signalisation latérale, pas d'obstacle.
@@ -214,6 +285,7 @@ struct Scene {
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
+        const auto oeilSecurise=jeu.vueSecurisee();
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){
@@ -223,13 +295,20 @@ struct Scene {
         }
         vue={{largeur,hauteur,jeu.focale(),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
-             palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f)};
+             palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f),
+             {float(oeilSecurise.x),float(oeilSecurise.y),float(oeilSecurise.z),0}};
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
+        if(jeu.arcade()&&!confort&&effets){
+            // Le réseau du vaisseau répond uniquement à un vrai impact.
+            // Pas d'animation calée sur l'écran : un anneau suit la profondeur.
+            const auto contact=effets->lumiere(false);
+            reflet.sections.z=contact.position.z;
+            reflet.sections.w=std::min(.85f,contact.position.w);
+        }
         section(jeu,s,e.Stage,0,0.f,fondu,repere);
-        if(auto* apres=jeu.suivant())section(jeu,*apres,e.Mode==ERicocheyRunMode::Infinite?
-            (e.Stage+7)%jeu.nbStages():e.Stage+1,1,s.Span,fondu,repere);
+        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;
         if(jeu.arcade()&&e.Stage==0){
             // Timonerie du vaisseau : écrans à tube encastrés, rails de
@@ -238,7 +317,7 @@ struct Scene {
             const V chassis{.095f,.13f,.25f,1}, cadmium{.31f,.36f,.52f,1};
             const V cyan{.09f,.78f,1.f,1}, ambre{1.f,.43f,.17f,1};
             const V menthe{.30f,1.f,.72f,1}, mauve{.57f,.29f,1.f,1};
-            const float oeil=vue.monde.z-vue.projection.z;
+            const float oeil=vue.oeil.z;
             for(float signe:{-1.f,1.f}){
                 const float x=signe;
                 for(int j=0;j<3;++j){
@@ -291,12 +370,30 @@ struct Scene {
             }
             c.w=FRicocheyOriginalArtSpec::PaddleGlassOpacity;
             poser(Bloc,Verre,{x,y,float(e.Travel)+d},{(a-b)*2,(a-b)*2,d},c);
+            const float choc=principale?jeu.chocCoque():0.f;
+            if(choc>.01f){
+                constexpr std::array<V,7> traits{
+                    V{-.76f,-.41f,-.38f,-.17f},V{-.38f,-.17f,-.21f,-.09f},
+                    V{-.38f,-.17f,-.35f,.13f},V{.72f,.67f,.33f,.38f},
+                    V{.33f,.38f,.17f,.17f},V{.33f,.38f,.45f,.68f},
+                    V{.33f,.38f,.63f,.22f}};
+                const float f=confort?.23f:.72f;
+                for(const auto& t:traits){
+                    const float ax=(t.z-t.x)*a,ay=(t.w-t.y)*a;
+                    auto& trait=poser(Bloc,Fissure,{x+(t.x+t.z)*.5f*a,y+(t.y+t.w)*.5f*a,float(e.Travel)+d*.48f},
+                                      {std::hypot(ax,ay),1.25f,1.f},{.64f,.77f,.94f,f*choc});
+                    trait.angles.z=std::atan2(ay,ax)*180.f/PI;
+                }
+            }
         };
         if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1},false);
-        V cadre=palette?V{1,.55f,.05f,1}:teinte(s.Theme,.86f,.99f,.065f);
+        // Raquette réelle : verre froid et liseré constant, distinct des couleurs des bonus.
+        V cadre=palette?V{.81f,.46f,.19f,1}:V{.14f,.57f,.72f,1};
         if(effets){
-            const auto c=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
-            cadre={c.x,c.y,c.z,c.w};
+            const auto verre=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
+            cadre.x=std::min(.82f,std::lerp(cadre.x,verre.x,.15f));
+            cadre.y=std::min(.83f,std::lerp(cadre.y,verre.y,.15f));
+            cadre.z=std::min(.91f,std::lerp(cadre.z,verre.z,.15f));
         }
         pad(e.Paddle,cadre,true);
         if(spectacle){
@@ -305,37 +402,20 @@ struct Scene {
             reflet.arcade={a.x,a.y,a.z,a.w};
             if(effets&&a.x>0){const auto v=effets->signatureVision;reflet.optique={v.x,v.y,v.z,v.w};}
             reflet.chroma=palette?V{.10f,.78f,1.f,1}:V{c.x,c.y,c.z,c.w};
-            // Cadres 3D proches de la coque. Pas de gabarit au centre,
-            // ni de géométrie ajoutée aux collisions.
-            if(a.x>.005f){
-                const bool rangee=int(a.w)==fx::Effets::Rangee;
-                const int anneaux=int(a.w)==fx::Effets::Orbites?2:1;
-                for(int k=0;k<anneaux;++k){
-                    const float z=float(e.Travel)+360.f+1050.f*a.z+230.f*k;
-                    const float distance=.89f+.08f*a.z;
-                    const float energie=a.x*(k?.85f:1.25f);
-                    V col={reflet.chroma.x*energie,reflet.chroma.y*energie,reflet.chroma.z*energie,1};
-                    for(float signe:{-1.f,1.f}){
-                        if(rangee){
-                            for(int j=0;j<6;++j){
-                                const float prog=j*.080f;
-                                const float reste=std::clamp((a.z-prog)*2.6f,0.f,1.f);
-                                const float x=(j-2.5f)*w*.29f;
-                                const float l=w*.25f*std::max(.02f,1.f-reste);
-                                if(l<3)continue;
-                                poser(Bloc,Ruban,{x,signe*h*distance,z},{l,4.5f,9.f},col);
-                            }
-                        }else{
-                            poser(Bloc,Ruban,{0,signe*h*distance,z},{1.71f*w,3.4f,8.f},col);
-                        }
-                        poser(Bloc,Ruban,{signe*w*distance,0,z},{3.4f,1.78f*h,8.f},col);
-                    }
+            // Le motif ne crée plus de cadre ou de cube détaché. La
+            // déformation est liée aux murs, indépendamment de la coque.
+            if(effets&&!confort){
+                auto o=effets->onde(false);
+                if(o.w==0.f&&a.x>.005f){
+                    const auto p=fx::Effets::position(e.Ball,e.Travel+e.BallDepth,jeu.monde());
+                    o={p.x,p.y,p.z,.001f+std::clamp(a.z,0.f,.99f)};
                 }
+                reflet.onde={o.x,o.y,o.z,o.w};
             }
         }
         if(effets&&!confort)for(const auto& p:effets->elements){
             if(p.reste<=0)continue;
-            const float distance=p.p.z-vue.monde.z+vue.projection.z;
+            const float distance=p.p.z-vue.oeil.z;
             if(distance<60||distance>9000)continue;
             const float f=p.reste/p.duree, t=p.taille*(.35f+.65f*f);
             poser(Bloc,Etincelle,{p.p.x,p.p.y,p.p.z},{t,t,t},
@@ -391,7 +471,7 @@ struct Scene {
                     const auto milieu=(trait.a+trait.b)*(.5f*proj);
                     const auto delta=(trait.b-trait.a)*proj;
                     const float a=((indice*2654435761u)%1000)/1000.f,b=((indice*40503u+17)%1000)/1000.f;
-                    auto& p=poser(Bloc,Fissure,{float(milieu.X),float(milieu.Y),float(e.Travel)+focale*(proj-1)
+                    auto& p=poser(Bloc,Fissure,{float(milieu.X)+vue.oeil.x,float(milieu.Y)+vue.oeil.y,vue.oeil.z+focale*proj
                         -.8f+trait.relief*3.2f+(b-.5f)*5},
                         {float(delta.Size()),trait.largeur*proj,(.9f+trait.largeur*.8f)*(.8f+.4f*a)},
                         {.52f*gain,.76f*gain,.96f*gain,alpha});

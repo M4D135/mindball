@@ -3,6 +3,7 @@
 // toile FERRO applique le facteur d'échelle de l'écran Retina.
 #include "Menu.hpp"
 #include "Partie.hpp"
+#include "BossVoyage.hpp"
 #include <CoreText/CoreText.h>
 #include <ImageIO/ImageIO.h>
 #include <cmath>
@@ -11,7 +12,7 @@
 #ifndef UE_ARRAY_COUNT
 #define UE_ARRAY_COUNT(x) std::size(x)
 #endif
-#include "../unreal/Source/Ricochey/Private/RicocheyStrings.cpp"
+#include "heritage/moteur/Private/RicocheyStrings.cpp"
 
 namespace ui {
 bool Etat::disponible() const {
@@ -223,507 +224,102 @@ void DrawFramedButton(
     C.Box(X + 9.0f, Y + 5.0f, W - 18.0f, 1.0f, FLinearColor(0.72f, 0.84f, 0.94f, 0.55f));
     C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
 }
-struct FRicocheyCockpitBonus
+// Assemblage de la verrière en aluminium anodisé. Aucune pièce nouvelle
+// n'entre dans le rectangle central [0,20 ; 0,80] × [0,15 ; 0,85].
+void DrawCockpitFrame(FDrawCanvas& c,float w,float h,bool portrait,
+                      float speed,bool boost,bool shield,bool comfort,bool palette)
 {
-    bool bShield = false;
-    float ScoreMultiplierTime = 0.0f;
-    float PierceTime = 0.0f;
-    float FastTime = 0.0f;
-    float TwinTime = 0.0f;
-    bool bTwinActive = false;
-    int32 MultiBalls = 0;
-};
-void DrawCockpitFrame(
-    FDrawCanvas& C,
-    const float W,
-    const float H,
-    const bool bPortrait,
-    const bool bAdvanceLeftActive,
-    const bool bBoostActive,
-    const bool bAdvanceRightActive,
-    const float Speed,
-    const bool bShield,
-    const int32 Lives,
-    const float StageTime,
-    const int32 Combo,
-    const float GateDistance,
-    const FRicocheyCockpitBonus& Bonus)
-{
-    const FLinearColor HullBlack(0.004f, 0.006f, 0.009f, 0.99f);
-    const FLinearColor HullDeep(0.013f, 0.018f, 0.023f, 0.99f);
-    const FLinearColor HullDark(0.030f, 0.039f, 0.046f, 0.99f);
-    const FLinearColor HullMid(0.085f, 0.100f, 0.108f, 0.99f);
-    const FLinearColor Steel(0.28f, 0.32f, 0.34f, 0.96f);
-    const FLinearColor Titanium(0.52f, 0.57f, 0.58f, 0.88f);
-    const FLinearColor Edge(0.02f, 0.62f, 0.72f, 0.88f);
-    const FLinearColor EdgeSoft(0.03f, 0.30f, 0.36f, 0.52f);
-    const FLinearColor Hot(1.00f, 0.25f, 0.04f, 0.92f);
-    const FLinearColor Amber(1.00f, 0.57f, 0.08f, 0.90f);
-    const float Top = bPortrait ? 50.0f : 4.0f;
-    const float TopH = bPortrait ? 74.0f : 52.0f;
-    const float ConsoleTop = bPortrait ? 858.0f : 392.0f;
-    const float GlassStart = Top + TopH + (bPortrait ? 10.0f : 7.0f);
-    const float CowlTop = ConsoleTop - (bPortrait ? 40.0f : 34.0f);
-
-    const float Shoulder = bPortrait ? 40.0f : 96.0f;
-    const float LowerInset = bPortrait ? 48.0f : 98.0f;
-
-    C.QuadGradient(
-        FVector2D(0.0f, Top),
-        FVector2D(W, Top),
-        FVector2D(W - 18.0f, Top + TopH),
-        FVector2D(18.0f, Top + TopH),
-        HullMid, HullMid, HullBlack, HullBlack);
-    C.QuadGradient(
-        FVector2D(8.0f, Top + 7.0f),
-        FVector2D(W - 8.0f, Top + 7.0f),
-        FVector2D(W - 28.0f, Top + TopH - 9.0f),
-        FVector2D(28.0f, Top + TopH - 9.0f),
-        HullDark, HullDark, HullDeep, HullDeep);
-    C.Box(18.0f, Top + 10.0f, W - 36.0f, 2.0f, Titanium);
-    C.Box(22.0f, Top + 13.0f, W - 44.0f, 4.0f, HullMid);
-    C.Box(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, HullDeep);
-    C.Border(24.0f, Top + 20.0f, W - 48.0f, TopH - 38.0f, EdgeSoft, 1.2f);
-    for (int32 Groove = 0; Groove < 5; ++Groove)
-    {
-        const float GrooveX = 34.0f + Groove * (W - 68.0f) / 5.0f;
-        C.Box(GrooveX, Top + 14.0f, (W - 68.0f) / 10.0f, 1.0f,
-            FLinearColor(0.68f, 0.72f, 0.72f, 0.16f));
-    }
-    const float SplitLeft = bPortrait ? 137.0f : 338.0f;
-    const float SplitRight = bPortrait ? 303.0f : 708.0f;
-    C.Box(SplitLeft, Top + 23.0f, 2.0f, TopH - 44.0f, Steel);
-    C.Box(SplitRight, Top + 23.0f, 2.0f, TopH - 44.0f, Steel);
-    for (int32 Screw = 0; Screw < 4; ++Screw)
-    {
-        const float ScrewX = Screw < 2 ? 12.0f + Screw * 14.0f : W - 26.0f + (Screw - 2) * 14.0f;
-        C.Box(ScrewX, Top + 9.0f, 4.0f, 4.0f, Steel);
-    }
-
-    C.QuadGradient(
-        FVector2D(0.0f, Top + TopH - 13.0f),
-        FVector2D(W, Top + TopH - 13.0f),
-        FVector2D(W - Shoulder, GlassStart),
-        FVector2D(Shoulder, GlassStart),
-        Steel, Steel, HullDeep, HullDeep);
-    C.Line({
-        FVector2D(3.0f, Top + TopH - 11.0f),
-        FVector2D(W - 3.0f, Top + TopH - 11.0f)},
-        Titanium, 1.0f);
-    C.Line({
-        FVector2D(8.0f, Top + TopH - 10.0f),
-        FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
-        FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f),
-        FVector2D(W - 8.0f, Top + TopH - 10.0f)},
-        EdgeSoft, 3.0f);
-    C.Line({
-        FVector2D(Shoulder + 4.0f, GlassStart - 3.0f),
-        FVector2D(W - Shoulder - 4.0f, GlassStart - 3.0f)},
-        Edge, 1.0f);
-
-    C.QuadGradient(
-        FVector2D(0.0f, Top + TopH - 10.0f),
-        FVector2D(Shoulder, GlassStart),
-        FVector2D(LowerInset, CowlTop + 3.0f),
-        FVector2D(0.0f, ConsoleTop + 12.0f),
-        HullMid, HullDark, HullDeep, HullBlack);
-    C.QuadGradient(
-        FVector2D(W, Top + TopH - 10.0f),
-        FVector2D(W, ConsoleTop + 12.0f),
-        FVector2D(W - LowerInset, CowlTop + 3.0f),
-        FVector2D(W - Shoulder, GlassStart),
-        HullMid, HullBlack, HullDeep, HullDark);
-    C.QuadGradient(
-        FVector2D(Shoulder - 9.0f, GlassStart),
-        FVector2D(Shoulder, GlassStart),
-        FVector2D(LowerInset, CowlTop + 3.0f),
-        FVector2D(LowerInset - 10.0f, CowlTop + 12.0f),
-        Titanium, Steel, HullDark, HullDeep);
-    C.QuadGradient(
-        FVector2D(W - Shoulder, GlassStart),
-        FVector2D(W - Shoulder + 9.0f, GlassStart),
-        FVector2D(W - LowerInset + 10.0f, CowlTop + 12.0f),
-        FVector2D(W - LowerInset, CowlTop + 3.0f),
-        Steel, Titanium, HullDeep, HullDark);
-    C.Line({
-        FVector2D(Shoulder + 1.0f, GlassStart + 2.0f),
-        FVector2D(LowerInset + 1.0f, CowlTop)},
-        Edge, 1.1f);
-    C.Line({
-        FVector2D(W - Shoulder - 1.0f, GlassStart + 2.0f),
-        FVector2D(W - LowerInset - 1.0f, CowlTop)},
-        Edge, 1.1f);
-    for (int32 Brace = 0; Brace < 3; ++Brace)
-    {
-        const float T = (Brace + 1.0f) * 0.24f;
-        const float Y = melange(GlassStart, CowlTop, T);
-        const float InnerX = melange(Shoulder, LowerInset, T);
-        C.Line({FVector2D(2.0f, Y - 8.0f), FVector2D(InnerX - 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
-        C.Line({FVector2D(W - 2.0f, Y - 8.0f), FVector2D(W - InnerX + 3.0f, Y + 7.0f)}, HullBlack, 7.0f);
-        C.Line({FVector2D(4.0f, Y - 7.0f), FVector2D(InnerX - 5.0f, Y + 5.0f)}, Titanium, 1.4f);
-        C.Line({FVector2D(W - 4.0f, Y - 7.0f), FVector2D(W - InnerX + 5.0f, Y + 5.0f)}, Titanium, 1.4f);
-    }
-
-    C.Line({
-        FVector2D(Shoulder + 18.0f, GlassStart + 26.0f),
-        FVector2D(LowerInset + 42.0f, CowlTop - 24.0f)},
-        FLinearColor(0.55f, 0.94f, 1.0f, 0.10f), 1.0f);
-    C.Line({
-        FVector2D(W - Shoulder - 34.0f, GlassStart + 72.0f),
-        FVector2D(W - LowerInset - 18.0f, CowlTop - 80.0f)},
-        FLinearColor(0.55f, 0.94f, 1.0f, 0.08f), 1.0f);
-
-    C.Box(0.0f, ConsoleTop, W, H - ConsoleTop, HullBlack);
-    C.Box(8.0f, ConsoleTop + 12.0f, W - 16.0f, H - ConsoleTop - 12.0f, HullDeep);
-    C.QuadGradient(
-        FVector2D(0.0f, ConsoleTop + 12.0f),
-        FVector2D(LowerInset, CowlTop),
-        FVector2D(W - LowerInset, CowlTop),
-        FVector2D(W, ConsoleTop + 12.0f),
-        HullBlack, Steel, Steel, HullBlack);
-    C.QuadGradient(
-        FVector2D(9.0f, ConsoleTop + 8.0f),
-        FVector2D(LowerInset + 10.0f, CowlTop + 9.0f),
-        FVector2D(W - LowerInset - 10.0f, CowlTop + 9.0f),
-        FVector2D(W - 9.0f, ConsoleTop + 8.0f),
-        HullDeep, HullDark, HullDark, HullDeep);
-    C.Line({
-        FVector2D(4.0f, ConsoleTop + 7.0f),
-        FVector2D(LowerInset + 8.0f, CowlTop + 6.0f),
-        FVector2D(W - LowerInset - 8.0f, CowlTop + 6.0f),
-        FVector2D(W - 4.0f, ConsoleTop + 7.0f)},
-        Titanium, 1.5f);
-    C.Line({
-        FVector2D(LowerInset + 12.0f, CowlTop + 8.0f),
-        FVector2D(W - LowerInset - 12.0f, CowlTop + 8.0f)},
-        Edge, 1.0f);
-    const float Center = W * 0.5f;
-    const float ShroudHalf = bPortrait ? 62.0f : 106.0f;
-    C.QuadGradient(
-        FVector2D(Center - ShroudHalf, CowlTop + 8.0f),
-        FVector2D(Center + ShroudHalf, CowlTop + 8.0f),
-        FVector2D(Center + ShroudHalf * 0.78f, ConsoleTop + 10.0f),
-        FVector2D(Center - ShroudHalf * 0.78f, ConsoleTop + 10.0f),
-        HullDark, HullDark, HullBlack, HullBlack);
-    C.Line({
-        FVector2D(Center - ShroudHalf + 8.0f, CowlTop + 12.0f),
-        FVector2D(Center + ShroudHalf - 8.0f, CowlTop + 12.0f)},
-        Amber, 1.4f);
-    const float Speed01 = FMath::Clamp(Speed / 1400.0f, 0.0f, 1.0f);
-    const float Life01 = FMath::Clamp(static_cast<float>(Lives) / 5.0f, 0.0f, 1.0f);
-
-    if (bPortrait)
-    {
-        C.Box(11.0f, 714.0f, W - 22.0f, 42.0f, HullBlack);
-        C.Border(11.0f, 714.0f, W - 22.0f, 42.0f, Steel, 1.0f);
-        C.Text(24.0f, 724.0f, TEXT("FLIGHT"), 7, Titanium, true);
-        C.Text(67.0f, 722.0f, FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)), 10,
-            Speed01 > 0.68f ? Amber : Edge, true);
-        for (int32 Led = 0; Led < 3; ++Led)
-        {
-            C.Box(24.0f + Led * 13.0f, 744.0f, 8.0f, 3.0f,
-                Led <= FMath::RoundToInt(Speed01 * 2.0f) ? Edge : FLinearColor(0.16f, 0.20f, 0.21f));
+    const FLinearColor noir(.003f,.006f,.011f,.99f), graphite(.022f,.038f,.050f,.98f);
+    const FLinearColor anthracite(.012f,.026f,.036f,.99f), acier(.18f,.25f,.31f,1);
+    const FLinearColor reflet(.35f,.48f,.55f,.83f);
+    const FLinearColor origine=palette?FLinearColor(.07f,.47f,.92f,.85f):FLinearColor(.025f,.76f,.72f,.94f);
+    const FLinearColor froid=comfort?melange(origine,acier,.63f):origine;
+    const FLinearColor cuivre=comfort?FLinearColor(.47f,.24f,.13f,.88f):FLinearColor(.98f,.32f,.048f,.94f);
+    const FLinearColor armure=comfort?FLinearColor(.11f,.39f,.21f,1):FLinearColor(.12f,.84f,.34f,1);
+    const float y=h*(portrait?.93f:.94f), aile=w*(portrait?.15f:.17f);
+    const float k=std::clamp(speed/1400.f,0.f,1.f);
+    auto v=[](float x,float yy){return FVector2D(x,yy);};
+    c.QuadGradient(v(0,y),v(w,y),v(w,h),v(0,h),acier,acier,noir,noir);
+    c.QuadGradient(v(w*.14f,y+2),v(w*.86f,y+2),v(w*.81f,h-2),v(w*.19f,h-2),
+                   graphite,graphite,noir,noir);
+    c.Line({v(w*.15f,y+1),v(w*.85f,y+1)},reflet,1);
+    c.Line({v(w*.25f,y+5),v(w*.75f,y+5)},FLinearColor(.02f,.21f,.27f,.86f),1);
+    for(int sens:{-1,1}){
+        auto x=[&](float a){return sens<0?a:w-a;};
+        auto q=[&](float a,float b){return v(x(a),b);};
+        // Vraies facettes de verrière, avec une sous-face et une bride rapportée.
+        c.QuadGradient(q(0,h*.45f),q(aile*.17f,h*.65f),q(aile,y),q(0,y+4),
+                       noir,acier,graphite,noir);
+        c.Quad(q(0,h*.65f),q(aile*.29f,y-9),q(aile*.80f,y+5),q(0,y+7),graphite);
+        c.QuadGradient(q(0,h*.60f),q(aile*.54f,y-44.f),q(aile*.40f,y-19.f),q(0,y-52.f),
+                       anthracite,acier,graphite,noir);
+        c.Line({q(1,h*.49f),q(aile*.19f,h*.68f),q(aile*.93f,y-1)},reflet,1.4);
+        c.Line({q(5,h*.70f),q(aile*.43f,y-4),q(aile*.66f,y-4)},froid,1.6);
+        c.Line({q(3,h*.75f),q(aile*.34f,y-5),q(aile*.67f,y-2)},anthracite,1.7);
+        c.QuadGradient(q(0,0),q(w*.19f,0),q(w*.12f,h*.025f),q(0,h*.13f),
+                       acier,graphite,noir,noir);
+        c.Quad(q(0,2),q(w*.116f,2),q(w*.081f,h*.033f),q(0,h*.093f),anthracite);
+        c.Line({q(2,h*.103f),q(w*.12f,h*.021f),q(w*.173f,1)},reflet,1.25);
+        for(int i=0;i<5;++i){
+            const float xx=aile*.33f+i*4.8f, yy=y+9.f+(i%2)*2.f;
+            c.Line({q(xx,yy),q(xx-2.f,yy+8.f)},FLinearColor(.33f,.43f,.50f,.68f),1.25);
         }
-        C.Text(273.0f, 724.0f, bShield ? TEXT("SHIELD") : TEXT("ARMOR"), 7, Titanium, true);
-        C.Text(323.0f, 722.0f, bShield ? TEXT("ON") : TEXT("OK"), 9,
-            bShield ? Green : Amber, true);
-        C.Box(273.0f, 744.0f, 68.0f, 3.0f, FLinearColor(0.10f, 0.14f, 0.15f));
-        C.Box(273.0f, 744.0f, 68.0f * FMath::Max(0.12f, Life01), 3.0f,
-            Life01 < 0.4f ? Hot : bShield ? Green : Amber);
-    }
-    else
-    {
-        C.Quad(
-            FVector2D(0.0f, ConsoleTop + 15.0f),
-            FVector2D(24.0f, ConsoleTop + 4.0f),
-            FVector2D(206.0f, ConsoleTop + 4.0f),
-            FVector2D(242.0f, H),
-            HullDark);
-        C.Quad(
-            FVector2D(W, ConsoleTop + 15.0f),
-            FVector2D(W - 242.0f, H),
-            FVector2D(W - 206.0f, ConsoleTop + 4.0f),
-            FVector2D(W - 24.0f, ConsoleTop + 4.0f),
-            HullDark);
-        C.Quad(
-            FVector2D(360.0f, H),
-            FVector2D(388.0f, ConsoleTop + 4.0f),
-            FVector2D(W - 388.0f, ConsoleTop + 4.0f),
-            FVector2D(W - 360.0f, H),
-            FLinearColor(0.018f, 0.040f, 0.058f, 0.98f));
+        // Traverses sombres et écrous : les pièces gardent la lecture en vision périphérique.
+        for(int i=0;i<3;++i){
+            const float t=float(i+1)/4.f;
+            const float gx=aile*(.19f+.35f*t),gy=h*.76f+t*(y-h*.76f-23.f);
+            c.Line({q(gx-8.f,gy+4.f),q(gx+3.f,gy)},noir,3.8);
+            c.Line({q(gx-8.f,gy+3.1f),q(gx+3.f,gy-.9f)},acier,1.15);
+        }
+        for(const auto& pt:{q(8,h*.098f),q(aile*.94f,y+8.f)}){
+            c.Circle(pt.X,pt.Y,3.f,12,acier,1.55);
+            c.Line({v(pt.X-1.6f,pt.Y+1.4f),v(pt.X+1.6f,pt.Y-1.4f)},reflet,.85);
+        }
 
-        {
-            struct FBonusSlot { const TCHAR* Label; float Remaining; float Total; bool bOn; };
-            const FBonusSlot Slots[6] = {
-                {TEXT("SHIELD"), Bonus.bShield ? 1.0f : 0.0f, 1.0f,  Bonus.bShield},
-                {TEXT("SCORE X2"), Bonus.ScoreMultiplierTime, 12.0f,   Bonus.ScoreMultiplierTime > 0.0f},
-                {TEXT("PIERCE"),    Bonus.PierceTime,           8.0f,   Bonus.PierceTime > 0.0f},
-                {TEXT("FAST"),   Bonus.FastTime,             8.0f,   Bonus.FastTime > 0.0f},
-                {TEXT("TWIN"),  Bonus.TwinTime,            14.0f,   Bonus.bTwinActive},
-                {TEXT("MULTI"),    Bonus.MultiBalls > 0 ? 1.0f : 0.0f, 1.0f, Bonus.MultiBalls > 0},
-            };
-
-            const float SlotBayW = bPortrait ? 120.0f : 180.0f;
-            const float SlotBayX0 = bPortrait ? 9.0f : 20.0f;
-            const float SlotBayY = bPortrait ? 792.0f : 338.0f;
-            const float SlotBayH = bPortrait ? 150.0f : 96.0f;
-
-            const float GapL = SlotBayX0 + SlotBayW + (bPortrait ? 4.0f : 8.0f);
-            const float GapR = (W + SlotBayW) * 0.5f + (bPortrait ? 4.0f : 8.0f);
-            const float GapW = (W - SlotBayW) * 0.5f - SlotBayW - SlotBayX0 - (bPortrait ? 8.0f : 16.0f);
-            const float CellH = (SlotBayH - 10.0f) / 3.0f;
-            for (int32 Slot = 0; Slot < 6; ++Slot)
-            {
-                const FBonusSlot& B = Slots[Slot];
-                const bool bRightSide = Slot >= 3;
-                const float CX = (bRightSide ? GapR : GapL);
-                const float CY = SlotBayY + 5.0f + (Slot % 3) * CellH;
-                const FLinearColor Live = Slot == 0 ? Green : Slot == 1 ? Amber : Edge;
-
-                C.Box(CX, CY, GapW, CellH - 4.0f,
-                    B.bOn ? FLinearColor(Live.R * 0.14f, Live.G * 0.14f, Live.B * 0.14f, 0.97f)
-                          : FLinearColor(0.008f, 0.014f, 0.018f, 0.94f));
-                C.Border(CX, CY, GapW, CellH - 4.0f,
-                    B.bOn ? Live : FLinearColor(0.12f, 0.16f, 0.19f), B.bOn ? 1.5f : 1.0f);
-
-                C.Box(CX + 5.0f, CY + CellH * 0.5f - 5.0f, 5.0f, 5.0f,
-                    B.bOn ? Live : FLinearColor(0.18f, 0.22f, 0.25f));
-                C.Text(CX + 15.0f, CY + CellH * 0.5f - 8.0f, B.Label, bPortrait ? 7 : 8,
-                    B.bOn ? Live : FLinearColor(0.28f, 0.33f, 0.36f), true);
-
-                if (B.bOn && B.Total > 1.5f)
-                {
-                    const float Fill = FMath::Clamp(B.Remaining / B.Total, 0.0f, 1.0f);
-
-                    C.Box(CX + 3.0f, CY + CellH - 9.0f, GapW - 6.0f, 4.0f,
-                        FLinearColor(0.02f, 0.03f, 0.04f, 0.9f));
-                    C.Box(CX + 3.0f, CY + CellH - 9.0f, (GapW - 6.0f) * Fill, 4.0f, Live);
-                }
-            }
+        // Les deux instruments sont cadrés strictement dans les 14 % latéraux.
+        // On n'éclaire que le texte et les diodes : aucun flash dans la verrière.
+        const float iw=w*(portrait?.124f:.119f);
+        const float ix=sens<0?w*.021f:w*.979f-iw;
+        const float iy=y-(portrait?52.f:55.f), ih=portrait?43.f:40.f;
+        c.Box(ix+2,iy+4,iw,ih,noir); // ombre portée de la console
+        c.QuadGradient(v(ix-2,iy),v(ix+iw+2,iy),v(ix+iw,iy+ih),v(ix,iy+ih),
+                       acier,acier,noir,noir);
+        c.Box(ix+3,iy+4,iw-6,ih-9,noir);
+        c.Line({v(ix+5,iy+6),v(ix+iw-5,iy+6)},reflet,.8f);
+        for(int ligne=0;ligne<5;++ligne){
+            c.Box(ix+4,iy+9+4.f*ligne,iw-8,1,
+                  FLinearColor(.14f,.22f,.30f,comfort?.09f:.15f));
+        }
+        if(sens<0){
+            c.Text(ix+7,iy+8,traduction("VITESSE","SPEED","VELOCIDAD"),portrait?5:7,reflet,true);
+            c.Text(ix+7,iy+17,FString::Printf("%04d",std::clamp(int(speed+.5f),0,9999)),
+                   portrait?12:14,froid,true);
+            if(!portrait)for(int j=0;j<4;++j)
+                c.Box(ix+iw-17.f+j*3.f,iy+26.f-j*3.f,2.f,7.f+j*3.f,k>(j+1)*.18f?froid:acier);
+        }else{
+            c.Text(ix+7,iy+8,traduction("BOUCLIER","SHIELD","ESCUDO"),portrait?5:7,reflet,true);
+            c.Text(ix+7,iy+17,shield?traduction("ACTIF","ON","ACTIVO"):traduction("COUPÉ","OFF","INACTIVO"),
+                   portrait?9:13,shield?armure:reflet,true);
+            if(!portrait){c.Box(ix+iw-14,iy+14,6,6,shield?armure:acier);c.Box(ix+iw-14,iy+26,6,3,froid);}
         }
     }
 
-    {
-        const int32 HullScars = FMath::Clamp(5 - Lives, 0, 5);
-
-        const float Wear = static_cast<float>(HullScars) / 5.0f;
-        if (Wear > 0.0f)
-        {
-            const float Soot = 0.10f + Wear * 0.34f;
-            C.Box(0.0f, 0.0f, W, bPortrait ? 26.0f : 18.0f,
-                FLinearColor(0.05f, 0.01f, 0.0f, Soot * 0.55f));
-            C.Box(0.0f, bPortrait ? 12.0f : 8.0f, bPortrait ? 30.0f : 22.0f, H,
-                FLinearColor(0.06f, 0.01f, 0.0f, Soot * 0.45f));
-            C.Box(W - (bPortrait ? 30.0f : 22.0f), bPortrait ? 12.0f : 8.0f,
-                bPortrait ? 30.0f : 22.0f, H,
-                FLinearColor(0.06f, 0.01f, 0.0f, Soot * 0.45f));
-        }
-        if (HullScars >= 3)
-        {
-            const float Pulse = 0.5f + 0.5f * FMath::Sin(StageTime * (2.2f + Wear * 4.5f));
-            const float Alarm = (0.10f + 0.26f * Wear) * Pulse;
-            C.Border(2.0f, 2.0f, W - 4.0f, H - 4.0f,
-                FLinearColor(1.0f, 0.12f, 0.06f, Alarm), 3.0f + 3.0f * Wear);
-        }
-        for (int32 Scar = 0; Scar < HullScars; ++Scar)
-        {
-            const bool bLeft = (Scar % 2) == 0;
-            const float ScarY = (bPortrait ? 250.0f : 130.0f) + Scar * (bPortrait ? 72.0f : 44.0f);
-            const float ScarW = bPortrait ? 28.0f : 52.0f;
-            const float ScarX = bLeft ? (bPortrait ? 10.0f : 22.0f) : W - ScarW - (bPortrait ? 10.0f : 22.0f);
-            C.Line({
-                FVector2D(ScarX, ScarY),
-                FVector2D(ScarX + ScarW * 0.42f, ScarY + 7.0f),
-                FVector2D(ScarX + ScarW * 0.68f, ScarY + 1.0f),
-                FVector2D(ScarX + ScarW, ScarY + 9.0f)},
-                FLinearColor(0.60f, 0.09f, 0.05f, 0.92f), 2.2f);
-            C.Line({
-                FVector2D(ScarX + 2.0f, ScarY + 2.5f),
-                FVector2D(ScarX + ScarW * 0.44f, ScarY + 9.0f)},
-                FLinearColor(1.0f, 0.40f, 0.14f, 0.50f), 1.0f);
-        }
-        if (HullScars >= 4)
-        {
-            C.Centered(0.0f, bPortrait ? 210.0f : 104.0f, W, 16.0f,
-                TEXT("HULL CRITICAL"), bPortrait ? 11 : 12,
-                FLinearColor(1.0f, 0.24f, 0.16f, 0.90f), true);
-        }
-    }
-
-    const float BayY = bPortrait ? 792.0f : 338.0f;
-    const float BayH = bPortrait ? 150.0f : 96.0f;
-    const float BayW = bPortrait ? 120.0f : 180.0f;
-    const float BayX[3] = {
-        bPortrait ? 9.0f : 20.0f,
-        (W - BayW) * 0.5f,
-        W - BayW - (bPortrait ? 9.0f : 20.0f),
-    };
-    const bool ActiveBays[3] = {
-        bAdvanceLeftActive,
-        bBoostActive,
-        bAdvanceRightActive,
-    };
-    for (int32 Bay = 0; Bay < 3; ++Bay)
-    {
-        constexpr bool bSelected = false;
-        const bool bBayActive = ActiveBays[Bay];
-        const float X = BayX[Bay];
-        C.QuadGradient(
-            FVector2D(X, BayY + 10.0f),
-            FVector2D(X + 10.0f, BayY),
-            FVector2D(X + BayW - 10.0f, BayY),
-            FVector2D(X + BayW, BayY + 10.0f),
-            bSelected ? EdgeSoft : Titanium,
-            bSelected ? EdgeSoft : Titanium,
-            bSelected ? HullDark : HullMid,
-            bSelected ? HullDark : HullMid);
-        C.QuadGradient(
-            FVector2D(X, BayY + 10.0f),
-            FVector2D(X + BayW, BayY + 10.0f),
-            FVector2D(X + BayW, BayY + BayH),
-            FVector2D(X, BayY + BayH),
-            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
-            bSelected ? FLinearColor(0.010f, 0.045f, 0.054f, 0.99f) : HullDeep,
-            HullBlack,
-            HullBlack);
-        C.Border(X + 3.0f, BayY + 12.0f, BayW - 6.0f, BayH - 15.0f,
-            bBayActive ? (Bay == 1 ? Hot : Edge)
-                    : bSelected ? EdgeSoft : FLinearColor(0.24f, 0.28f, 0.29f, 0.82f),
-            bBayActive ? 2.2f : bSelected ? 1.4f : 1.0f);
-        C.Box(X + 13.0f, BayY + 15.0f, BayW - 26.0f, 2.0f,
-            bBayActive
-                ? Bay == 1 ? Hot : Edge
-                : FLinearColor(0.42f, 0.47f, 0.48f, 0.44f));
-        if (!bSelected)
-        {
-            const float LabelY = BayY + (bPortrait ? 21.0f : 17.0f);
-
-            const float ContentTop = BayY + (bPortrait ? 34.0f : 28.0f);
-            const float ContentBottom = BayY + BayH - 13.0f;
-            if (Bay == 0)
-            {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("SHIP STATUS"), bPortrait ? 7 : 8, Titanium, true);
-
-                const float Combo01 = FMath::Clamp(static_cast<float>(Combo) / 20.0f, 0.0f, 1.0f);
-                const float Time01 = FMath::Clamp(StageTime / 120.0f, 0.0f, 1.0f);
-                const TCHAR* MeterLabels[4] = {TEXT("HULL"), TEXT("SHLD"), TEXT("COMBO"), TEXT("TIME")};
-                const float MeterValues[4] = {
-                    Life01,
-                    bShield ? 1.0f : 0.08f,
-                    Combo01,
-                    Time01,
-                };
-                const float MeterStep = bPortrait ? 19.0f : 12.0f;
-                const float BarX = X + (bPortrait ? 43.0f : 54.0f);
-                const float BarW = X + BayW - 14.0f - BarX;
-                for (int32 Meter = 0; Meter < 4; ++Meter)
-                {
-                    const float MeterY = ContentTop + Meter * MeterStep;
-                    C.Text(X + 11.0f, MeterY - 3.0f, MeterLabels[Meter], bPortrait ? 7 : 8,
-                        FLinearColor(0.48f, 0.57f, 0.59f, 0.88f), true);
-                    C.Box(BarX, MeterY, BarW, 5.0f, FLinearColor(0.018f, 0.035f, 0.040f, 1.0f));
-                    const FLinearColor MeterColor = Meter == 1 && bShield
-                        ? FLinearColor(0.12f, 0.88f, 0.68f)
-                        : Meter == 0 && MeterValues[Meter] < 0.4f ? Hot
-                        : Meter == 2 ? Amber : Edge;
-                    C.Box(BarX, MeterY, BarW * MeterValues[Meter], 5.0f, MeterColor);
-                    C.Box(X + BayW - 10.0f, MeterY + 1.0f, 2.0f, 3.0f,
-                        MeterValues[Meter] > 0.42f ? Green : Hot);
-                }
-
-                const int32 Damage = FMath::Clamp(5 - Lives, 0, 5);
-                for (int32 Breach = 0; Breach < Damage; ++Breach)
-                {
-                    const float BreachX = BarX + BarW * (1.0f - (Breach + 0.5f) / 5.0f);
-                    C.Box(BreachX - 2.0f, ContentTop - 1.0f, 4.0f, 7.0f,
-                        FLinearColor(1.00f, 0.16f, 0.06f, 0.95f));
-                    C.Line({
-                        FVector2D(BreachX - 3.0f, ContentTop - 2.0f),
-                        FVector2D(BreachX + 3.0f, ContentTop + 6.0f)},
-                        FLinearColor(1.00f, 0.42f, 0.10f, 0.85f), 1.0f);
-                }
-                C.Centered(X, ContentBottom - 8.0f, BayW, 10.0f,
-                    Damage > 0
-                        ? FString::Printf(TEXT("L%02d  HULL -%d"), Lives, Damage)
-                        : FString::Printf(TEXT("L%02d  %s"), Lives, bShield ? TEXT("SHIELD") : TEXT("ARMOR")),
-                    bPortrait ? 7 : 8,
-                    Damage > 0
-                        ? FLinearColor(1.00f, 0.38f, 0.16f, 0.92f)
-                        : FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
-            }
-            else if (Bay == 1)
-            {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("APPROACH"), bPortrait ? 7 : 8, Titanium, true);
-                const float GaugeX = X + 14.0f;
-                const float GaugeW = BayW - 28.0f;
-
-                const float GaugeY = ContentTop + (bPortrait ? 6.0f : 2.0f);
-                const float GaugeH = bPortrait ? 12.0f : 9.0f;
-
-                const float Approach01 = GateDistance <= 0 ? 1.f : FMath::Clamp(GateDistance / 3000.0f, 0.0f, 1.0f);
-                const bool bImminent = Approach01 < 0.22f;
-                C.Box(GaugeX, GaugeY, GaugeW, GaugeH, FLinearColor(0.014f, 0.030f, 0.035f, 1.0f));
-                C.Box(GaugeX, GaugeY, GaugeW * (1.0f - Approach01), GaugeH,
-                    bImminent ? Hot : Approach01 < 0.5f ? Amber : Edge);
-                C.Border(GaugeX, GaugeY, GaugeW, GaugeH, EdgeSoft, 1.0f);
-                C.Centered(X, GaugeY + GaugeH + (bPortrait ? 4.0f : 2.0f), BayW, 15.0f,
-                    GateDistance > 0.0f
-                        ? FString::Printf(TEXT("%04d"), FMath::RoundToInt(GateDistance))
-                        : FString(TEXT("----")),
-                    bPortrait ? 11 : 12, bImminent ? Hot : Ink, true);
-                C.Centered(X, ContentBottom - 9.0f, BayW, 11.0f,
-                    bImminent ? TEXT("WALL AHEAD") : TEXT("CLEAR"),
-                    bPortrait ? 7 : 8,
-                    bImminent ? Hot : FLinearColor(0.50f, 0.61f, 0.63f, 0.78f));
-            }
-            else
-            {
-                C.Centered(X, LabelY, BayW, 14.0f, TEXT("PROPULSION"), bPortrait ? 7 : 8, Titanium, true);
-                C.Centered(X, ContentTop - 3.0f, BayW, 18.0f,
-                    FString::Printf(TEXT("%04d"), FMath::RoundToInt(Speed)),
-                    bPortrait ? 12 : 13, Speed01 > 0.68f ? Amber : Ink, true);
-                constexpr int32 Segments = 7;
-                const int32 ActiveSegments = FMath::CeilToInt(Speed01 * Segments);
-                const float MeterTop = ContentTop + (bPortrait ? 24.0f : 20.0f);
-                const float SegGap = bPortrait ? 5.0f : 3.0f;
-                const float SegH = (ContentBottom - MeterTop - (Segments - 1) * SegGap) / Segments;
-                for (int32 Segment = 0; Segment < Segments; ++Segment)
-                {
-                    const int32 FromBottom = Segments - Segment;
-                    const bool bActive = FromBottom <= ActiveSegments;
-                    const float SegmentY = MeterTop + Segment * (SegH + SegGap);
-                    const FLinearColor SegmentColor = Segment < 2 ? Hot : Segment < 4 ? Amber : Edge;
-                    const float SegmentInset = static_cast<float>(Segment) * (bPortrait ? 1.8f : 2.6f);
-                    C.Box(X + 22.0f + SegmentInset, SegmentY, BayW - 44.0f - SegmentInset * 2.0f, SegH,
-                        bActive
-                            ? FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.88f)
-                            : FLinearColor(SegmentColor.R, SegmentColor.G, SegmentColor.B, 0.08f));
-                }
-                C.Centered(X, ContentBottom - 11.0f, BayW, 10.0f,
-                    Speed01 > 0.68f ? TEXT("BOOST ENVELOPE") : TEXT("THRUST NOMINAL"),
-                    bPortrait ? 6 : 7, Speed01 > 0.68f ? Hot : EdgeSoft, true);
-            }
-        }
-        C.Box(X + 5.0f, BayY + 13.0f, 3.0f, 3.0f, Steel);
-        C.Box(X + BayW - 8.0f, BayY + 13.0f, 3.0f, 3.0f, Steel);
-        C.Box(X + 5.0f, BayY + BayH - 8.0f, 3.0f, 3.0f, Steel);
-        C.Box(X + BayW - 8.0f, BayY + BayH - 8.0f, 3.0f, 3.0f, Steel);
-    }
-
-    const float LampY = bPortrait ? 944.0f : 430.0f;
-    for (int32 Lamp = 0; Lamp < 7; ++Lamp)
-    {
-        C.Box(
-            W * 0.5f - 42.0f + Lamp * 14.0f,
-            LampY,
-            7.0f,
-            3.0f,
-            Lamp == 0 && bShield
-                ? Green
-                : Lamp == 3 ? Amber : FLinearColor(0.00f, 0.72f, 0.90f, 0.64f));
-    }
+    const float cx=w*.5f, cw=w*(portrait?.50f:.36f);
+    const float panelY=y+5.f, panneauH=portrait?29.f:19.f;
+    const auto signal=boost?cuivre:froid;
+    c.QuadGradient(v(cx-cw*.5f-3,panelY),v(cx+cw*.5f+3,panelY),
+                   v(cx+cw*.5f,panelY+panneauH),v(cx-cw*.5f,panelY+panneauH),graphite,acier,noir,noir);
+    c.Box(cx-cw*.5f+5,panelY+3.f,cw-10,panneauH-5.f,noir);
+    const float barre=cw*(portrait?.60f:.73f), debut=cx-cw*.5f+8.f;
+    c.Box(debut,panelY+panneauH*.55f,barre,4.7f,anthracite);
+    const float seg=barre/16.f;
+    for(int n=0;n<16;++n)
+        c.Box(debut+n*seg,panelY+panneauH*.55f,seg-2.f,4.4f,
+              k>float(n)/16.f?signal:FLinearColor(.043f,.085f,.096f,.96f));
+    c.Centered(debut+barre+3,panelY+2.f,cw-13.f-barre,panneauH-4.f,
+               boost?traduction("TURBO","BOOST","TURBO"):traduction("POUSSÉE","THRUST","IMPULSO"),
+               portrait?8:7,boost?cuivre:reflet,true);
 }
-
 void DrawCockpitSwitch(
     FDrawCanvas& C,
     const float X,
@@ -886,231 +482,115 @@ void DrawLayoutSwitchIcon(FDrawCanvas& C, const float X, const float Y, const bo
     C.Box(X + 3.0f, Y + 6.0f, 1.2f, 5.0f, Color);
 }
 
-// Même géométrie de carrousel que DrawTitleParity, deux repères virtuels.
+// Composition d'accueil indépendante des anciens écrans-titres PNG. Aucun
+// libellé incrusté : le texte et les cibles de clic partagent le même repère.
 template<class Hit>
-void titre(FDrawCanvas& C, bool bPortrait, const Etat& etat, Hit AddHit) {
-    constexpr int ModeCount=4;
-    constexpr FLinearColor teintes[]={{.10f,.92f,1.f},{.42f,1.f,.28f},{1.f,.52f,.12f},{.82f,.30f,1.f}};
-    const int SelectedModeIndex = etat.mode == 4 ? 0 : std::clamp(etat.mode,0,3);
-    const auto Selected=static_cast<ERicocheyRunMode>(std::clamp(etat.mode,0,4));
-    const auto Accent=teintes[SelectedModeIndex];
-    const bool bCanStart = etat.disponible();
-    const int fin = std::clamp(etat.termines[0],0,50);
-    const int record = *std::max_element(etat.records.begin(),etat.records.begin()+4);
-    const auto StatsLine1=format(Str(T::RecordFormat),{chiffre(record)});
-    const auto StatsLine2=format(Str(T::TitleStatsFormat),{chiffre(fin),chiffre(etat.records[3])});
-    const auto HubKicker=FRicocheyStrings::ModeKicker(Selected);
-    const auto HubTitle=FRicocheyStrings::ModeLabel(Selected);
-    const auto HubDetail = etat.mode==4 ? format(Str(T::RecordFormat),{chiffre(etat.records[4])}) : SelectedModeIndex == 3
-        ? (!bCanStart ? FString(Str(T::DetailFullGameOnly)) : etat.records[3] > 0
-            ? format(Str(T::DetailInfiniteRecordFormat),{chiffre(etat.records[3])}) : FString(Str(T::DetailInfinite)))
-        : SelectedModeIndex > 0 ? FString(Str(T::DetailInPreparation))
-        : fin > 0 ? format(Str(T::DetailResumeFormat),{chiffre(std::min(50,fin+1))}) : FString(Str(T::DetailAimOpenings));
-    const float Progress = etat.mode == 0 ? fin / 50.f : -1.f;
-    const auto ProgressLabel = FString::Printf("%d / 50",fin);
-    const char* RicocheyBuildLabel = "RICOCHEY   ·   FERRO   ·   macOS";
-    const FLinearColor PanelFill(0.012f, 0.0f, 0.028f, 0.82f);
-    const FLinearColor ArrowFill(0.012f, 0.0f, 0.032f, 0.72f);
-    const FLinearColor LockedText(0.478f, 0.161f, 1.0f, 0.75f);
-    const FLinearColor MutedBuild(0.22f, 0.33f, 0.48f);
-    auto DrawChevron = [](FDrawCanvas& C, const float X, const float Y, const float W,
-        const float H, const bool bLeft, const FLinearColor& Color)
-    {
-        const float TipX = bLeft ? X + W * 0.36f : X + W * 0.64f;
-        const float BaseX = bLeft ? X + W * 0.62f : X + W * 0.38f;
-        C.Line({
-            FVector2D(BaseX, Y + H * 0.28f),
-            FVector2D(TipX, Y + H * 0.50f),
-            FVector2D(BaseX, Y + H * 0.72f)}, Color, 3.0f);
+void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
+    const float w=portrait?440:1280, h=portrait?956:720;
+    const FLinearColor nuit(.006f,.010f,.019f,1), acier(.018f,.033f,.050f,.98f);
+    const FLinearColor trait(.075f,.15f,.21f,.95f), calme(.43f,.62f,.72f,.95f);
+    const FLinearColor ion(.09f,.76f,.79f,1), prisme(.91f,.40f,.68f,1), ambre(.97f,.46f,.13f,.90f);
+    c.QuadGradient({0,0},{w,0},{w,h},{0,h},nuit,acier,nuit,nuit);
+    auto bouton=[&](float x,float y,float a,float b,const char* libelle,FLinearColor accent,
+                     int taille,Action action,int valeur=0,bool plein=false){
+        c.Box(x,y,a,b,plein?FLinearColor(.021f,.118f,.137f,.98f):nuit);
+        c.Border(x,y,a,b,accent,plein?2:1.2f);
+        c.Centered(x+3,y,a-6,b,libelle,taille,Ink,true);
+        hit(c.Rect(x,y,a,b),action,valeur);
     };
-
-    auto DrawCarousel = [&](FDrawCanvas& C, const float CenterX,
-        const float ArrowLeftX, const float ArrowY, const float ArrowW, const float ArrowH,
-        const float PanelX, const float PanelY, const float PanelW, const float PanelH,
-        const int32 TitleFont, const float BadgeY)
-    {
-        C.Box(ArrowLeftX, ArrowY, ArrowW, ArrowH, ArrowFill);
-        C.Border(ArrowLeftX, ArrowY, ArrowW, ArrowH, FLinearColor(0.0f, 0.88f, 1.0f, 0.70f), 2.0f);
-        DrawChevron(C, ArrowLeftX, ArrowY, ArrowW, ArrowH, true, Cyan);
-        AddHit(C.Rect(ArrowLeftX, ArrowY, ArrowW, ArrowH), Action::Mode, (SelectedModeIndex+3)%4);
-
-        const float ArrowRightX = 2.0f * CenterX - ArrowLeftX - ArrowW;
-        C.Box(ArrowRightX, ArrowY, ArrowW, ArrowH, ArrowFill);
-        C.Border(ArrowRightX, ArrowY, ArrowW, ArrowH, FLinearColor(0.0f, 0.88f, 1.0f, 0.70f), 2.0f);
-        DrawChevron(C, ArrowRightX, ArrowY, ArrowW, ArrowH, false, Cyan);
-        AddHit(C.Rect(ArrowRightX, ArrowY, ArrowW, ArrowH), Action::Mode, (SelectedModeIndex+1)%4);
-
-        C.Box(PanelX, PanelY, PanelW, PanelH, PanelFill);
-        C.Border(PanelX, PanelY, PanelW, PanelH,
-            bCanStart ? Accent : FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
-        C.Centered(PanelX, PanelY, PanelW, PanelH, HubTitle, TitleFont,
-            bCanStart ? Ink : LockedText, true);
-        if (!bCanStart)
-        {
-            const float BadgeW = PanelW * 0.55f;
-            const float BadgeX = CenterX - BadgeW * 0.5f;
-            C.Box(BadgeX, BadgeY, BadgeW, 20.0f, FLinearColor(0.10f, 0.0f, 0.19f, 0.92f));
-            C.Border(BadgeX, BadgeY, BadgeW, 20.0f, FLinearColor(1.0f, 0.50f, 0.0f, 0.60f), 1.0f);
-            C.Centered(BadgeX, BadgeY, BadgeW, 20.0f, Str(T::Soon), 10, Orange, true);
-        }
-    };
-
-    auto DrawDots = [&](FDrawCanvas& C, const float CenterX, const float Y)
-    {
-        const float Spacing = 28.0f;
-        const float FirstCenter = CenterX - Spacing * (ModeCount - 1) * 0.5f;
-        for (int32 Index = 0; Index < ModeCount; ++Index)
-        {
-            const float DotCenter = FirstCenter + Index * Spacing;
-            const bool bActive = Index == SelectedModeIndex;
-            if (bActive)
-            {
-                C.Box(DotCenter - 7.0f, Y - 2.0f, 14.0f, 14.0f,
-                    FLinearColor(Accent.R, Accent.G, Accent.B, 0.30f));
-                C.Box(DotCenter - 5.0f, Y, 10.0f, 10.0f, Accent);
-            }
-            else
-            {
-                C.Box(DotCenter - 5.0f, Y, 10.0f, 10.0f, FLinearColor(0.02f, 0.01f, 0.06f, 0.85f));
-                C.Border(DotCenter - 5.0f, Y, 10.0f, 10.0f, FLinearColor(0.85f, 0.90f, 1.0f, 0.45f), 1.0f);
-            }
-            AddHit(C.Rect(DotCenter - 13.0f, Y - 8.0f, 26.0f, 26.0f), Action::Mode,
-                Index);
-        }
-    };
-
-    auto DrawCta = [&](FDrawCanvas& C, const float X, const float Y, const float W,
-        const float H, const int32 FontSize)
-    {
-        if (bCanStart)
-        {
-            C.Box(X - 6.0f, Y - 6.0f, W + 12.0f, H + 12.0f,
-                FLinearColor(Accent.R, Accent.G, Accent.B, 0.32f));
-            C.Box(X, Y, W, H,
-                FLinearColor(Accent.R * 0.16f, Accent.G * 0.16f, Accent.B * 0.16f, 0.97f));
-            C.Border(X, Y, W, H, Accent, 2.5f);
-            C.Border(X + 4.0f, Y + 4.0f, W - 8.0f, H - 8.0f, FLinearColor(1.0f, 1.0f, 1.0f, 0.22f), 1.0f);
-            C.Centered(X, Y, W, H, Str(T::Play), FontSize, Ink, true);
-        }
-        else
-        {
-            C.Box(X, Y, W, H, FLinearColor(0.078f, 0.031f, 0.125f, 0.90f));
-            C.Border(X, Y, W, H, FLinearColor(0.478f, 0.161f, 1.0f, 0.50f), 2.0f);
-            C.Centered(X, Y, W, H, Str(T::Soon), FMath::Max(10, FontSize - 4), Orange, true);
-        }
-
-        if (bCanStart)
-        {
-            AddHit(C.Rect(X, Y, W, H), Action::Jouer);
-        }
-    };
-
-    auto DrawDetailBlock = [&](FDrawCanvas& C, const float CenterX, const float KickerY,
-        const float DetailY, const float TrackY, const float TrackW, const float LabelY,
-        const int32 KickerFont, const int32 DetailFont, const float ScrimW, const float ScrimBottom)
-    {
-        const float ScrimY = KickerY - 10.0f;
-        C.Box(CenterX - ScrimW * 0.5f, ScrimY, ScrimW, ScrimBottom - ScrimY,
-            FLinearColor(0.006f, 0.002f, 0.020f, 0.78f));
-        C.Border(CenterX - ScrimW * 0.5f, ScrimY, ScrimW, ScrimBottom - ScrimY,
-            FLinearColor(0.478f, 0.161f, 1.0f, 0.28f), 1.0f);
-        C.Centered(CenterX - 400.0f, KickerY, 800.0f, 18.0f, HubKicker, KickerFont, Magenta, true);
-        C.Centered(CenterX - 400.0f, DetailY, 800.0f, 24.0f, HubDetail, DetailFont,
-            FLinearColor(0.91f, 0.94f, 1.0f));
-        if (!bCanStart)
-        {
-            C.Centered(CenterX - 400.0f, TrackY, 800.0f, 18.0f,
-                Str(T::AvailableSoon), DetailFont, Orange, true);
-        }
-        else if (Progress >= 0.0f)
-        {
-            const float TrackX = CenterX - TrackW * 0.5f;
-            C.Box(TrackX, TrackY, TrackW, 12.0f, FLinearColor(0.07f, 0.03f, 0.16f, 0.9f));
-            C.Border(TrackX, TrackY, TrackW, 12.0f, FLinearColor(0.478f, 0.161f, 1.0f, 0.45f), 1.0f);
-            if (Progress > 0.0f)
-            {
-                C.Box(TrackX + 2.0f, TrackY + 2.0f,
-                    FMath::Max(2.0f, (TrackW - 4.0f) * Progress), 8.0f, Accent);
-            }
-            C.Centered(CenterX - 400.0f, LabelY, 800.0f, 18.0f, ProgressLabel, 13,
-                FLinearColor(0.91f, 0.94f, 1.0f, 0.85f));
-        }
-    };
-
-    auto DrawFooter = [&](FDrawCanvas& C, const float CenterX, const float Y,
-        const float Width, const float Gap, const float Height, const int32 FontSize)
-    {
-        const TCHAR* Labels[] = {Str(T::FooterTutorial), Str(T::FooterMap),
-            Str(T::FooterOptions)};
-        const FLinearColor Colors[] = {FLinearColor(0.95f, 0.86f, 0.0f), Green, FLinearColor(0.48f, 0.58f, 1.0f)};
-        constexpr int32 Count = 3;
-        const float StartX = CenterX - (Count * Width + (Count - 1) * Gap) * 0.5f;
-        for (int32 Index = 0; Index < Count; ++Index)
-        {
-            const float X = StartX + Index * (Width + Gap);
-
-            DrawFramedButton(C, X, Y, Width, Height, Labels[Index], Colors[Index], FontSize);
-            AddHit(C.Rect(X,Y,Width,Height),Index==0?Action::Aide:Index==1?Action::Carte:Action::Options);
-        }
-    };
-
-    auto DrawArcade=[&](float x,float y,float w,float h,int taille){
-        DrawFramedButton(C,x,y,w,h,"SAS PRISME   /   EFFACEMENT 6",{1.f,.39f,.66f},taille);
-        AddHit(C.Rect(x,y,w,h),Action::Arcade);
-    };
-    if (bPortrait)
-    {
-        DrawRicocheyLogo(C, 40.0f, 96.0f, 360.0f, 78.0f, 48);
-        C.Line({FVector2D(100.0f, 183.0f), FVector2D(340.0f, 183.0f)}, FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
-        C.Line({FVector2D(130.0f, 190.0f), FVector2D(310.0f, 190.0f)}, FLinearColor(1.0f, 0.50f, 0.0f, 0.40f), 1.0f);
-        C.Centered(20.0f, 208.0f, 400.0f, 20.0f, StatsLine1, 14, FLinearColor(0.91f, 0.94f, 1.0f, 0.92f));
-        C.Centered(20.0f, 230.0f, 400.0f, 18.0f, StatsLine2, 12, Orange);
-
-        {
-            C.Box(358.0f, 254.0f, 64.0f, 24.0f, FLinearColor(0.0f, 0.02f, 0.04f, 0.72f));
-            C.Border(358.0f, 254.0f, 64.0f, 24.0f, FLinearColor(0.55f, 0.0f, 0.42f, 0.52f), 1.0f);
-            C.Text(365.0f, 258.0f, TEXT("D"), 9, Muted, true);
-            DrawLayoutSwitchIcon(C, 398.0f, 257.0f, true, FLinearColor(0.0f, 0.82f, 0.72f, 0.75f));
-            AddHit(C.Rect(358.0f, 254.0f, 64.0f, 24.0f), Action::Orientation);
-        }
-
-        DrawCarousel(C, 220.0f,
-            8.0f, 322.0f, 72.0f, 80.0f,
-            92.0f, 314.0f, 256.0f, 96.0f,
-            24, 296.0f);
-        DrawDetailBlock(C, 220.0f, 432.0f, 454.0f, 488.0f, 300.0f, 510.0f, 11, 13, 396.0f, 572.0f);
-        DrawDots(C, 220.0f, 548.0f);
-        DrawCta(C, 40.0f, 600.0f, 360.0f, 72.0f, 28);
-        DrawArcade(40,720,360,54,18);
-        DrawFooter(C, 220.0f, 830.0f, 96.0f, 8.0f, 48.0f, 12);
-        C.Centered(0.0f, 920.0f, 440.0f, 14.0f, RicocheyBuildLabel, 10, MutedBuild);
-        return;
+    const float m=portrait?24:60, x=portrait?24:688, y=portrait?178:144;
+    const float aw=portrait?392:532, ah=portrait?193:464;
+    c.Box(x,y,aw,ah,nuit); c.Border(x,y,aw,ah,trait,2);
+    // Fenêtre d'observation orientée comme le tunnel en jeu. Les nervures
+    // convergent sur un seul point de fuite, et le disque en chrome donne l'échelle.
+    const float vx=x+aw*.61f,vy=y+ah*.51f;
+    const FVector2D pt(vx,vy);
+    auto point=[&](float a,float b){return FVector2D(x+a*aw,y+b*ah);};
+    auto ray=[&](FVector2D a,float t){return a+(pt-a)*t;};
+    const auto g=point(.027f,.15f), d=point(.974f,.15f), gb=point(.027f,.92f), db=point(.974f,.92f);
+    c.QuadGradient(g,d,ray(d,.97f),ray(g,.97f),acier,acier,nuit,nuit);
+    c.QuadGradient(g,ray(g,.97f),ray(gb,.97f),gb,FLinearColor(.04f,.073f,.09f),nuit,nuit,acier);
+    c.QuadGradient(d,db,ray(db,.97f),ray(d,.97f),acier,FLinearColor(.07f,.035f,.055f),nuit,nuit);
+    c.QuadGradient(gb,ray(gb,.97f),ray(db,.97f),db,acier,nuit,nuit,acier);
+    constexpr float anneaux[]={.08f,.30f,.50f,.65f,.75f,.83f,.90f,.943f,.971f};
+    for(float t:anneaux){
+        const auto a=ray(g,t),b=ray(d,t),cote=ray(db,t),bas=ray(gb,t);
+        c.Line({bas,a,b,cote,bas},melange(ion,prisme,t),t<.6f?2.3f:1.3f);
+        c.Line({(a+b)*.5f,FVector2D((a.X+b.X)*.5f,a.Y+ah*.015f*(1.f-t))},ambre,2);
     }
-    DrawRicocheyLogo(C, 350.0f, 22.0f, 580.0f, 96.0f, 72);
-    C.Line({FVector2D(460.0f, 127.0f), FVector2D(820.0f, 127.0f)}, FLinearColor(0.478f, 0.161f, 1.0f, 0.55f), 2.0f);
-    C.Line({FVector2D(520.0f, 134.0f), FVector2D(760.0f, 134.0f)}, FLinearColor(1.0f, 0.50f, 0.0f, 0.40f), 1.0f);
-    C.Centered(140.0f, 152.0f, 1000.0f, 22.0f, StatsLine1, 16, FLinearColor(0.91f, 0.94f, 1.0f, 0.92f));
-    C.Centered(140.0f, 176.0f, 1000.0f, 20.0f, StatsLine2, 14, Orange);
+    for(float k:{.18f,.39f,.66f,.84f}){
+        const auto rail=gb+(db-gb)*k;
+        c.Line({rail,ray(rail,.97f)},trait,k>.6f?2:1.3f);
+    }
+    DrawChromeOrb(c,x+aw*.57f,y+ah*.62f,ah*(portrait?.095f:.086f),true);
+    c.Text(x+13,y+8,traduction("CAM 01   /   AXE DE VOL","CAM 01   /   FLIGHT AXIS","CAM 01   /   EJE DE VUELO"),10,calme,true);
+    c.Box(x+aw-31,y+12,14,3,ion);
+    c.Text(m,portrait?17:33,traduction("POSTE DE VOL  /  NAVETTE R-01","FLIGHT DECK  /  SHUTTLE R-01","CABINA DE VUELO  /  NAVE R-01"),portrait?10:12,ion,true);
+    c.Line({{m,portrait?40.f:62.f},{w-m,portrait?40.f:62.f}},trait,1.3);
+    c.Text(m,portrait?54:77,"RICOCHEY",portrait?49:86,Ink,true);
+    c.Text(m,portrait?119:172,traduction("Un vaisseau éteint. Chaque ricochet le rallume.","A dark ship. Every ricochet wakes it.","Una nave apagada. Cada rebote la despierta."),portrait?13:18,calme);
+    const float ox=portrait?w-m-36:w-m-50, oy=portrait?11:22;
+    c.Border(ox,oy,portrait?36:50,25,trait,1);
+    c.Text(ox+5,oy+6,"D",9,calme,true);
+    DrawLayoutSwitchIcon(c,ox+(portrait?15:27),oy+3,portrait,ion);
+    hit(c.Rect(ox,oy,portrait?36:50,25),Action::Orientation);
 
-    {
-        C.Box(1196.0f, 91.0f, 52.0f, 23.0f, FLinearColor(0.0f, 0.02f, 0.04f, 0.75f));
-        C.Border(1196.0f, 91.0f, 52.0f, 23.0f, FLinearColor(0.45f, 0.0f, 0.35f, 0.58f), 1.0f);
-        C.Text(1204.0f, 96.0f, TEXT("D"), 9, Muted, true);
-        DrawLayoutSwitchIcon(C, 1228.0f, 94.0f, false, FLinearColor(0.0f, 0.75f, 0.72f, 0.76f));
-        AddHit(C.Rect(1196.0f, 91.0f, 52.0f, 23.0f), Action::Orientation);
+    const float cardY=portrait?397:231, cardW=portrait?392:572;
+    const float cardH=portrait?190:174;
+    c.Box(m,cardY,cardW,cardH,acier);c.Border(m,cardY,cardW,cardH,trait,1.25f);
+    c.Box(m,cardY,3,cardH,ion);
+    const bool choixInfini=e.mode==int(ERicocheyRunMode::Infinite);
+    const int mode=e.mode>=0&&e.mode<3?e.mode:0;
+    c.Text(m+18,cardY+12,traduction("01   /   ÉPISODES","01   /   EPISODES","01   /   EPISODIOS"),11,ion,true);
+    const bool jouable=FRicocheyModeCatalog::CanStart(ERicocheyRunMode(mode),e.infini);
+    const float ongW=(cardW-40)/3.f;
+    const char* onglets[]={"01","02","03"};
+    for(int j=0;j<3;++j)
+        bouton(m+18+j*(ongW+2),cardY+35,ongW,24,onglets[j],j==mode&&!choixInfini?ion:trait,11,Action::Mode,j,j==mode&&!choixInfini);
+    const bool premier=mode==0;
+    const int fin=std::clamp(e.termines[0],0,50);
+    const char* editions[]={"ÉPISODE 1","ÉPISODE 2","ÉPISODE 3"};
+    const char* nom=e.langue==0&&mode<3?editions[mode]:FRicocheyStrings::ModeLabel(static_cast<ERicocheyRunMode>(mode));
+    c.Text(m+18,cardY+69,nom,portrait?23:27,Ink,true);
+    c.Text(m+18,cardY+102,premier?FString::Printf("%d / 50   %s",fin,traduction("SECTIONS VALIDÉES","SECTIONS CLEARED","SECCIONES SUPERADAS")):
+           !jouable?FString(Str(T::AvailableSoon)):FString(),11,calme,true);
+    const float ctaW=portrait?cardW-36:230, ctaY=cardY+(portrait?135:122);
+    if(jouable) bouton(m+18,ctaY,ctaW,portrait?40:38,Str(T::Play),ion,17,Action::Jouer,mode+1,!choixInfini);
+    else{
+        c.Box(m+18,ctaY,ctaW,38,nuit);c.Border(m+18,ctaY,ctaW,38,trait,1);
+        c.Centered(m+18,ctaY,ctaW,38,Str(T::Soon),14,calme,true);
+    }
+    if(!portrait&&jouable) c.Text(m+264,ctaY+12,traduction("ENTRÉE POUR JOUER","ENTER TO PLAY","INTRO PARA JUGAR"),10,calme,true);
+
+    const float pY=portrait?605:422,pH=portrait?154:152;
+    c.Box(m,pY,cardW,pH,acier);c.Border(m,pY,cardW,pH,trait,1.25f);
+    c.Box(m,pY,3,pH,prisme);
+    c.Text(m+18,pY+12,traduction("02   /   VOYAGE CONÇU À LA MAIN","02   /   HANDCRAFTED JOURNEY","02   /   VIAJE ARTESANAL"),11,prisme,true);
+    c.Text(m+18,pY+37,traduction("VOYAGE · PRISME","JOURNEY · PRISM","VIAJE · PRISMA"),portrait?24:29,Ink,true);
+    c.Text(m+18,pY+70,traduction("Sept chapitres · environ une heure sans boost.","Seven chapters · around an hour without boost.","Siete capítulos · una hora sin turbo."),13,calme);
+    bouton(m+18,pY+102,portrait?cardW-36:230,38,
+           traduction("COMMENCER LE VOYAGE","START THE JOURNEY","EMPEZAR EL VIAJE"),prisme,portrait?13:14,Action::Arcade);
+    if(!portrait){
+        for(int k=0;k<3;++k){
+            const float kx=m+cardW-144+k*37;
+            c.Line({{kx,pY+119},{kx+9,pY+108},{kx+18,pY+119},{kx+9,pY+130},{kx,pY+119}},prisme,1.3);
+        }
     }
 
-    DrawCarousel(C, 640.0f,
-        300.0f, 260.0f, 84.0f, 84.0f,
-        404.0f, 254.0f, 472.0f, 96.0f,
-        34, 236.0f);
-    DrawDetailBlock(C, 640.0f, 368.0f, 392.0f, 428.0f, 400.0f, 450.0f, 12, 18, 640.0f, 508.0f);
-    DrawDots(C, 640.0f, 484.0f);
-    DrawCta(C, 392.0f, 520.0f, 496.0f, 68.0f, 30);
-    DrawFooter(C, 640.0f, 620.0f, 180.0f, 16.0f, 48.0f, 14);
-    DrawArcade(920,532,300,44,15);
-    C.Centered(0.0f, 688.0f, 1280.0f, 16.0f, RicocheyBuildLabel, 11, MutedBuild);
-    return;
+    const float ix=portrait?m:x, iy=portrait?774:625, iw=portrait?cardW:aw, ih=portrait?73:69;
+    if(e.infini){
+        c.Box(ix,iy,iw,ih,acier);c.Border(ix,iy,iw,ih,choixInfini?ambre:trait,1.3f);
+        c.Box(ix,iy,3,ih,ambre);
+        c.Text(ix+15,iy+11,traduction("INFINI PROCÉDURAL","PROCEDURAL ENDLESS","INFINITO PROCEDIMENTAL"),portrait?13:18,Ink,true);
+        c.Text(ix+15,iy+39,traduction("Nouvelle trajectoire à chaque partie.","A new route each run.","Una ruta nueva en cada partida."),portrait?9:12,calme);
+        const float iwB=portrait?117:161;
+        bouton(ix+iw-iwB-13,iy+15,iwB,ih-29,traduction("VOLER","FLY","VOLAR"),ambre,portrait?12:14,Action::Infini,0,choixInfini);
+    }
+    const float py=portrait?866:646, tw=portrait?126:147,gap=portrait?7:10;
+    bouton(m,py,tw,43,Str(T::FooterTutorial),trait,portrait?10:12,Action::Aide);
+    bouton(m+tw+gap,py,tw,43,Str(T::FooterMap),trait,portrait?10:12,Action::Carte);
+    bouton(m+2*(tw+gap),py,tw,43,Str(T::FooterOptions),trait,portrait?10:12,Action::Options);
+    c.Text(m,portrait?930:695,"RICOCHEY  /  FERRO",10,calme,true);
 }
 
 template<class Hit>
@@ -1210,103 +690,173 @@ void carte(FDrawCanvas& C, const Etat& etat, Hit AddHit) {
     AddHit(C.Rect(510.0f, 827.0f, 754.0f, 50.0f), Action::CarteJouer, NextStage);
 }
 
+// Commandes des écrans secondaires : contrôle, état, sélection. Un seul bouton
+// représente un réglage booléen ; tout son libellé est cliquable.
+const FLinearColor SurfaceUI(.018f,.033f,.050f,.99f), EncreUI(.004f,.010f,.022f,1);
+const FLinearColor RailUI(.085f,.17f,.22f,.95f), EtiquetteUI(.45f,.61f,.72f,.96f);
+const FLinearColor BaliseUI(.06f,.76f,.79f,1), PrismeUI(.91f,.40f,.68f,1);
 template<class Hit>
-void options(FDrawCanvas& c, bool portrait,const Etat& e, Hit hit) {
-    // Les rangées sont communes aux deux orientations, la colonne de
-    // réglage audio passe sous celle des commandes en fenêtre verticale.
-    const float x=portrait?34:200,y=portrait?260:140,w=portrait?604:880,h=portrait?840:500;
-    DrawRicocheyLogo(c,portrait?22:350,portrait?80:18,portrait?628:580,portrait?140:108,portrait?80:88);
-    c.Box(x,y,w,h,{0,.004f,.01f,.98f});
-    c.Border(x,y,w,h,{.34f,.46f,1.f},2);
-    c.Centered(x,y+18,w,40,e.ecran==Ecran::Aide?Str(T::FooterTutorial):Str(T::OptionsTitle),28,Ink,true);
-    auto bouton=[&](float bx,float by,float bw,float bh,const char* texte,FLinearColor col,
-                    int taille,Action action,int valeur=0,bool actif=false) {
-        DrawFramedButton(c,bx,by,bw,bh,texte,col,taille,actif);
-        hit(c.Rect(bx,by,bw,bh),action,valeur);
+void boutonUI(FDrawCanvas& c,Hit hit,float x,float y,float w,float h,const char* titre,
+              FLinearColor accent,int taille,Action action,int valeur=0,bool premier=false) {
+    c.Box(x,y,w,h,premier?melange(EncreUI,accent,.16f):EncreUI);
+    c.Border(x,y,w,h,premier?accent:RailUI,premier?1.8:1.2);
+    if(premier)c.Box(x,y,3,h,accent);
+    c.Centered(x+5,y,w-10,h,titre,taille,Ink,true);
+    hit(c.Rect(x,y,w,h),action,valeur);
+}
+template<class Hit>
+void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
+    const float w=portrait?672:1280,h=portrait?1210:720;
+    const float gx=portrait?32:60, cw=portrait?608:570, dx=portrait?gx:650;
+    const FLinearColor ambre(.91f,.43f,.12f,1);
+    c.QuadGradient({0,0},{w,0},{w,h},{0,h},EncreUI,SurfaceUI,EncreUI,EncreUI);
+    c.Line({{gx,132},{w-gx,132}},RailUI,1.3f);
+    c.Text(gx,26,traduction("NAVETTE R-01   /   CONSOLE","SHUTTLE R-01   /   CONSOLE","NAVE R-01   /   CONSOLA"),12,BaliseUI,true);
+    c.Text(gx,54,Str(e.ecran==Ecran::Aide?T::FooterTutorial:T::OptionsTitle),portrait?40:48,Ink,true);
+    boutonUI(c,hit,w-gx-154,53,154,43,traduction("RETOUR","BACK","VOLVER"),RailUI,14,Action::Retour);
+
+    auto panneau=[&](float x,float y,float largeur,float haut,const char* titre,FLinearColor accent) {
+        c.Box(x,y,largeur,haut,SurfaceUI);c.Border(x,y,largeur,haut,RailUI,1.2f);
+        c.Box(x,y,3,haut,accent);
+        c.Text(x+16,y+11,titre,13,accent,true);
     };
-    if (e.ecran==Ecran::Aide) {
-        const char* textes[] = {
-            traduction("SOURIS   ·   VISE LA BILLE", "MOUSE   ·   AIM FOR THE BALL", "RATON   ·   APUNTA A LA BOLA"),
-            traduction("CLIC OU Q   ·   AVANCE", "CLICK OR Q   ·   DRIVE", "CLIC O Q   ·   AVANZA"),
-            traduction("CLIC DROIT OU S   ·   BOOST", "RIGHT CLICK OR S   ·   BOOST", "CLIC DERECHO O S   ·   TURBO"),
-            traduction("D   ·   PAYSAGE / PORTRAIT", "D   ·   LANDSCAPE / PORTRAIT", "D   ·   HORIZONTAL / VERTICAL"),
-            "P   ·   PAUSE"
+    if(e.ecran==Ecran::Aide){
+        const float ax=gx, aw=w-2*gx, ay=164, pas=portrait?107:74;
+        panneau(ax,ay,aw,34+5*pas,traduction("COMMANDES DE VOL","FLIGHT CONTROLS","CONTROLES DE VUELO"),BaliseUI);
+        const char* nom[]={
+            traduction("Viser la bille","Aim at the ball","Apuntar a la bola"),
+            traduction("Avancer / relancer","Drive / serve","Avanzar / lanzar"),
+            traduction("Utiliser le turbo","Use boost","Usar el turbo"),
+            traduction("Changer l’orientation","Switch orientation","Cambiar la orientación"),
+            traduction("Mettre en pause","Pause the game","Pausar el juego")
         };
-        for(int i=0;i<5;++i)
-            c.Centered(x+14,y+90+i*(portrait?120:58),w-28,44,textes[i],20,i==0?Cyan:Ink,true);
-        bouton(x+18,y+h-80,w-36,52,Str(T::Close),Violet,18,Action::Retour);
+        const char* touche[]={
+            traduction("SOURIS","MOUSE","RATÓN"),traduction("CLIC / Q","CLICK / Q","CLIC / Q"),
+            traduction("CLIC DROIT / S","RIGHT CLICK / S","CLIC DERECHO / S"),"D",
+            traduction("ÉCHAP","ESC","ESC")
+        };
+        for(int i=0;i<5;++i){
+            const float xx=ax+17, yy=ay+37+i*pas, ww=aw-34, tw=portrait?198:230;
+            c.Box(xx,yy,ww,pas-8,EncreUI);c.Border(xx,yy,ww,pas-8,RailUI,1);
+            c.Text(xx+15,yy+(pas-8)*.29f,nom[i],portrait?17:20,Ink,true);
+            c.Centered(xx+ww-tw-8,yy+4,tw,pas-16,touche[i],portrait?12:14,EtiquetteUI,true);
+        }
         return;
     }
-    const float lx=x+(portrait?41:18);
-    bouton(lx,y+70,255,42,traduction("PLEIN ECRAN","FULL SCREEN","PANTALLA COMPLETA"),Orange,14,
-           Action::PleinEcran,!e.pleinEcran,e.pleinEcran);
-    bouton(lx+267,y+70,255,42,Str(T::TabExit),Magenta,14,Action::Retour);
-    bouton(lx,y+128,255,46,Str(e.sonActif?T::SoundOn:T::SoundOff),Green,14,Action::SonActif,!e.sonActif,e.sonActif);
-    bouton(lx+267,y+128,255,46,Str(e.musiqueActive?T::MusicOn:T::MusicOff),Green,14,Action::MusiqueActive,!e.musiqueActive,e.musiqueActive);
-    auto choix=[&](float dy,const char* a,const char* b,bool actif,FLinearColor ca,FLinearColor cb,Action action) {
-        bouton(lx,y+dy,255,46,a,ca,15,action,0,!actif);
-        bouton(lx+267,y+dy,255,46,b,cb,15,action,1,actif);
+    const float yAff=152,yPilot=portrait?450:444,ySon=portrait?652:152,yLangue=portrait?964:444;
+    panneau(gx,yAff,cw,277,traduction("AFFICHAGE & CONFORT","DISPLAY & COMFORT","PANTALLA Y COMODIDAD"),BaliseUI);
+    panneau(gx,yPilot,cw,portrait?181:179,traduction("PILOTAGE","FLIGHT CONTROL","PILOTAJE"),ambre);
+    panneau(dx,ySon,cw,portrait?284:277,traduction("AUDIO","AUDIO","AUDIO"),PrismeUI);
+    panneau(dx,yLangue,cw,portrait?124:179,traduction("LANGUE","LANGUAGE","IDIOMA"),BaliseUI);
+
+    auto interrupteur=[&](float x,float y,float largeur,int haut,const char* texte,const char* explication,
+                           bool actif,Action action,FLinearColor voyant){
+        c.Box(x,y,largeur,haut,EncreUI);c.Border(x,y,largeur,haut,RailUI,1);
+        c.Text(x+12,y+(explication?6:9),texte,16,Ink,true);
+        if(explication)c.Text(x+12,y+27,explication,11,EtiquetteUI);
+        const float tx=x+largeur-96, ty=y+(haut-22)*.5f;
+        c.Box(tx,ty,80,22,actif?melange(EncreUI,voyant,.16f):SurfaceUI);
+        c.Border(tx,ty,80,22,actif?voyant:RailUI,1);
+        c.Box(tx+(actif?66:7),ty+7,7,8,actif?voyant:EtiquetteUI);
+        const char* etat=actif?traduction("OUI","ON","SÍ"):traduction("NON","OFF","NO");
+        c.Centered(tx+16,ty,48,22,etat,11,actif?voyant:EtiquetteUI,true);
+        hit(c.Rect(x,y,largeur,haut),action,int(!actif));
     };
-    choix(185,Str(T::ColorStandardLong),Str(T::ColorAssistLong),e.palette,Cyan,Orange,Action::Palette);
-    choix(242,Str(T::FxComfort),Str(T::FxNeon),!e.confort,Magenta,Magenta,Action::Confort);
-    choix(299,Str(T::HudNormal),Str(T::HudLarge),e.grandHUD,Cyan,Cyan,Action::GrandHUD);
-    const T dif[]={T::DifficultyCool,T::DifficultyNormal,T::DifficultyHard};
-    for(int i=0;i<3;++i) bouton(lx+i*179,y+373,166,50,Str(dif[i]),Violet,16,Action::Difficulte,i,e.difficulte==i);
-    const float rx=portrait?lx:x+560, ry=y+(portrait?466:128), rw=portrait?522:302;
-    if (!portrait) c.Box(x+551,y+70,1,408,{.34f,.46f,1,.35f});
-    auto volume=[&](float vy,T titre,Action action,int valeur,int mini=0,int maxi=100){
-        const float fraction=float(valeur-mini)/(maxi-mini);
-        const float tx=rx+42,ty=vy+28,tw=rw-84;
-        c.Text(rx,vy,Str(titre),12,Ink,true);
-        c.Centered(rx+rw-76,vy,76,18,FString::Printf("%d %%",valeur),12,Cyan,true);
-        c.Box(tx,ty+8,tw,7,{.03f,.07f,.1f});
-        c.Box(tx,ty+8,tw*fraction,7,Cyan);
-        c.Box(tx+tw*fraction-2,ty+3,4,17,Ink);
-        hit(c.Rect(tx,ty-5,tw,34),action,-1);
-        bouton(rx,ty-5,32,34,"−",Violet,17,action,std::max(mini,valeur-5));
-        bouton(rx+rw-32,ty-5,32,34,"+",Violet,17,action,std::min(maxi,valeur+5));
+    const float xg=gx+16, xd=dx+16, largeur=cw-32;
+    interrupteur(xg,yAff+37,largeur,52,traduction("Mode confort","Comfort mode","Modo cómodo"),
+        traduction("Réduit les effets intenses et les distorsions.","Reduces intense effects and distortion.","Reduce los efectos intensos y la distorsión."),
+        e.confort,Action::Confort,BaliseUI);
+    interrupteur(xg,yAff+96,largeur,47,traduction("Contraste renforcé","High contrast","Contraste alto"),nullptr,
+        e.palette,Action::Palette,BaliseUI);
+    interrupteur(xg,yAff+149,largeur,47,traduction("Indicateurs agrandis","Larger HUD","Indicadores grandes"),nullptr,
+        e.grandHUD,Action::GrandHUD,BaliseUI);
+    interrupteur(xg,yAff+202,largeur,47,traduction("Plein écran","Full screen","Pantalla completa"),nullptr,
+        e.pleinEcran,Action::PleinEcran,BaliseUI);
+
+    auto curseur=[&](float x,float y,float ww,const char* legende,Action action,int valeur,int mini,int maxi,FLinearColor accent){
+        const float fraction=std::clamp(float(valeur-mini)/(maxi-mini),0.f,1.f);
+        const float sx=x+47, sw=ww-94, yy=y+26;
+        c.Text(x,y,legende,13,Ink,true);
+        c.Centered(x+ww-68,y-2,68,22,FString::Printf("%d %%",valeur),13,accent,true);
+        c.Box(sx,yy+13,sw,7,EncreUI);
+        c.Box(sx,yy+13,sw*fraction,7,accent);
+        c.Box(sx+sw*fraction-2,yy+8,4,17,Ink);
+        hit(c.Rect(sx,yy,sw,33),action,-1);
+        boutonUI(c,hit,x,yy,37,33,"−",accent,17,action,std::max(mini,valeur-5));
+        boutonUI(c,hit,x+ww-37,yy,37,33,"+",accent,17,action,std::min(maxi,valeur+5));
     };
-    volume(ry,T::SliderMusic,Action::Musique,e.musique);
-    volume(ry+81,T::SliderSfx,Action::Effets,e.effets);
-    volume(ry+162,T::SliderSensitivity,Action::Sensibilite,e.sensibilite,25,200);
-    c.Text(rx,ry+243,Str(T::LanguageLabel),13,Ink,true);
-    const T langues[]={T::LanguageFrench,T::LanguageEnglish,T::LanguageSpanish};
+    curseur(xg,yPilot+38,largeur,traduction("SENSIBILITÉ","SENSITIVITY","SENSIBILIDAD"),Action::Sensibilite,e.sensibilite,25,200,ambre);
+    c.Text(xg,yPilot+105,traduction("DIFFICULTÉ","DIFFICULTY","DIFICULTAD"),12,EtiquetteUI,true);
+    const char* niveau[]={traduction("Facile","Easy","Fácil"),traduction("Normal","Normal","Normal"),
+                           traduction("Difficile","Hard","Difícil")};
+    const float unit=(largeur-16)/3.f;
     for(int i=0;i<3;++i)
-        bouton(rx+i*(rw+7)/3,ry+270,(rw-14)/3,44,Str(langues[i]),Orange,portrait?14:10,Action::Langue,i,e.langue==i);
+        boutonUI(c,hit,xg+i*(unit+8),yPilot+128,unit,36,niveau[i],ambre,14,Action::Difficulte,i,e.difficulte==i);
+
+    interrupteur(xd,ySon+37,largeur,34,traduction("Musique","Music","Música"),nullptr,e.musiqueActive,Action::MusiqueActive,PrismeUI);
+    curseur(xd,ySon+82,largeur,traduction("VOLUME MUSICAL","MUSIC VOLUME","VOLUMEN DE MÚSICA"),Action::Musique,e.musique,0,100,PrismeUI);
+    interrupteur(xd,ySon+153,largeur,34,traduction("Effets sonores","Sound effects","Efectos de sonido"),nullptr,e.sonActif,Action::SonActif,PrismeUI);
+    curseur(xd,ySon+198,largeur,traduction("VOLUME DES EFFETS","EFFECTS VOLUME","VOLUMEN DE EFECTOS"),Action::Effets,e.effets,0,100,PrismeUI);
+    const char* langues[]={"Français","English","Español"};
+    for(int i=0;i<3;++i)
+        boutonUI(c,hit,xd+i*(unit+8),yLangue+42,unit,39,langues[i],BaliseUI,15,Action::Langue,i,e.langue==i);
+    if(!portrait)c.Text(xd,yLangue+104,traduction("Choisis la langue affichée dans le jeu.","Choose the language displayed in-game.",
+                                               "Elige el idioma que se muestra en el juego."),12,EtiquetteUI);
+    const float fy=portrait?1114:648;
+    c.Text(gx,fy+13,"RICOCHEY   /   FERRO",12,EtiquetteUI,true);
+    const float mw=portrait?292:300;
+    boutonUI(c,hit,w-gx-mw,fy,mw,44,traduction("MISE À JOUR  [U]","CHECK FOR UPDATES  [U]","ACTUALIZACIONES  [U]"),
+             BaliseUI,14,Action::MiseAJour,0,true);
 }
 
 template<class Hit>
 void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRicocheySimulationState& s,Hit hit,bool sas=false) {
     const bool pause=e.ecran==Ecran::Pause,victoire=e.ecran==Ecran::Victoire;
-    const float pw=victoire?(portrait?396:560):(portrait?384:520);
-    const float ph=victoire?(portrait?340:300):(portrait?320:288);
-    const float px=(w-pw)*.5f,py=(h-ph)*(victoire?(portrait?.40f:.44f):(portrait?.42f:.46f));
-    const FLinearColor orClair(1,.85f,.25f);
-    const auto accent=pause?Cyan:victoire?orClair:FLinearColor(1,.05f,.3f);
-    c.Box(0,0,w,h,{0,0,.02f,pause?.55f:.84f});
-    if(victoire) c.Box(px-6,py-6,pw+12,ph+12,{1,.85f,.25f,.25f});
-    c.Box(px,py,pw,ph,victoire?FLinearColor(.03f,.02f,0,.97f):FLinearColor(.008f,.004f,.03f,.97f));
-    c.Border(px,py,pw,ph,accent,2.5);
-    c.Centered(px,py+20,pw,40,
-        sas&&victoire?(e.langue==0?"TRAVERSÉE RÉUSSIE":"PASSAGE COMPLETE"):Str(pause?T::Pause:victoire?T::VictoryTitle:T::GameOver),
-        victoire?30:34,accent,true);
-    const bool defi=s.Mode==ERicocheyRunMode::Daily;
-    c.Centered(px,py+(victoire?64:78),pw,22,sas?FString("SAS PRISME") : victoire
-        ? FString(Str(defi?T::KickerDaily:T::VictorySubtitle))
-        : format(Str(T::StageFormat),{chiffre(s.Stage+1)}),14,{.62f,.76f,.92f},true);
-    const auto score=FString::Printf("%03d",std::clamp(s.Score,0,9999999));
-    const float hauteur=victoire?38:36;
-    DrawLedDigits(c,px+(pw-LedWidth(score.Len(),hauteur))*.5f,py+(victoire?98:108),
-                  score,hauteur,victoire?orClair:FLinearColor(1,.10f,.06f));
-    const int record=sas?0:e.records[std::clamp(e.mode,0,4)];
-    if(!sas||victoire)c.Centered(px,py+156,pw,20,e.nouveauRecord && !pause ? FString(Str(T::NewRecord))
-        : victoire ? FString(Str(T::WellDone)) : format(Str(T::RecordFormat),{chiffre(record)}),
-        13,victoire||e.nouveauRecord?orClair:Muted,true);
-    const float by=py+ph-74,bw=(pw-54)*.5f;
-    DrawFramedButton(c,px+18,by,bw,52,Str(pause?T::Resume:T::Retry),Green,18);
-    DrawFramedButton(c,px+pw-bw-18,by,bw,52,Str(T::Menu),{.42f,.55f,1},18);
-    hit(c.Rect(px+18,by,bw,52),pause?Action::Reprendre:Action::Rejouer);
-    hit(c.Rect(px+pw-bw-18,by,bw,52),Action::Menu);
+    const float pw=portrait?398:574, ph=portrait?292:266;
+    const float px=(w-pw)*.5f,py=(h-ph)*.5f;
+    const FLinearColor orClair(.95f,.65f,.15f,1), urgence(.91f,.21f,.31f,1);
+    const auto accent=pause?BaliseUI:victoire?orClair:urgence;
+    c.Box(0,0,w,h,{0,0,.02f,pause?.47f:.66f});
+    c.Box(px+6,py+8,pw,ph,{0,0,.009f,.50f});
+    c.Box(px,py,pw,ph,SurfaceUI);c.Border(px,py,pw,ph,RailUI,1.2);
+    c.Box(px,py,4,ph,accent);
+    const char* repere=sas?traduction("SAS PRISME","PRISM AIRLOCK","ESCLUSA PRISMA"):
+                           traduction("NAVETTE R-01","SHUTTLE R-01","NAVE R-01");
+    c.Text(px+22,py+15,repere,10,accent,true);
+    const char* titre=pause?Str(T::Pause):victoire?
+        (sas?traduction("Traversée réussie","Passage complete","Travesía completada"):
+             traduction("Mission accomplie","Mission complete","Misión cumplida")):
+             traduction("Fin du vol","Flight ended","Fin del vuelo");
+    c.Text(px+22,py+36,titre,portrait?25:32,Ink,true);
+    c.Line({{px+22,py+87},{px+pw-22,py+87}},RailUI,1.25f);
+
+    const auto section=FString::Printf("%s %d",traduction("SECTION","STAGE","SECCIÓN"),s.Stage+1);
+    if(pause){
+        c.Text(px+22,py+106,traduction("La partie est en attente.","Your run is paused.","La partida está en pausa."),portrait?16:18,Ink);
+        c.Text(px+22,py+140,traduction("Reprends là où tu en étais.","Continue where you left off.","Continúa donde lo dejaste."),13,EtiquetteUI);
+        c.Text(px+22,py+164,section,12,accent,true);
+    }else{
+        const auto score=FString::Printf("%03d",std::clamp(s.Score,0,9999999));
+        c.Text(px+22,py+102,traduction("SCORE FINAL","FINAL SCORE","PUNTUACIÓN FINAL"),11,EtiquetteUI,true);
+        const float taille=std::min(portrait?29.f:34.f,(pw*.49f)/(.88f*score.Len()));
+        DrawLedDigits(c,px+22,py+125,score,taille,accent);
+        if(!sas){
+            const int record=e.records[std::clamp(e.mode,0,4)];
+            const float col=px+pw*.58f;
+            c.Text(col,py+102,e.nouveauRecord?Str(T::NewRecord):traduction("RECORD","BEST SCORE","RÉCORD"),portrait?10:12,accent,true);
+            c.Text(col,py+125,FString::Printf("%d",record),21,Ink,true);
+            c.Text(col,py+155,section,12,EtiquetteUI);
+        }else{
+            c.Text(px+pw*.55f,py+125,victoire?traduction("ROUTE VALIDÉE","ROUTE CLEARED","RUTA COMPLETADA"):
+               section,portrait?11:13,EtiquetteUI,true);
+        }
+    }
+
+    const float by=py+ph-64,bw=(pw-56)*.5f;
+    boutonUI(c,hit,px+22,by,bw,43,Str(pause?T::Resume:T::Retry),accent,portrait?14:16,
+             pause?Action::Reprendre:Action::Rejouer,0,true);
+    boutonUI(c,hit,px+34+bw,by,bw,43,traduction("MENU PRINCIPAL","MAIN MENU","MENÚ PRINCIPAL"),
+             RailUI,portrait?12:14,Action::Menu);
 }
 } // namespace
 
@@ -1359,7 +909,6 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         debutStage=debutScore=debutCombo=debutParfait=-2;
         if(etat.ecran==Ecran::Titre) {
             FDrawCanvas c(ctx,largeur,hauteur,bPortrait?440:1280,bPortrait?956:720);
-            c.fond(bPortrait,largeur,hauteur,bPortrait?.14:.18);
             titre(c,bPortrait,etat,AddHit);
         } else if(etat.ecran==Ecran::Carte) {
             FDrawCanvas c(ctx,largeur,hauteur,1376,1032);
@@ -1367,7 +916,6 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             carte(c,etat,AddHit);
         } else {
             FDrawCanvas c(ctx,largeur,hauteur,bPortrait?672:1280,bPortrait?1210:720);
-            c.fond(bPortrait,largeur,hauteur,.16);
             options(c,bPortrait,etat,AddHit);
         }
         return;
@@ -1377,31 +925,46 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     const float W=bPortrait?440:956, H=bPortrait?956:440;
     FDrawCanvas C(ctx,largeur,hauteur,W,H);
     // Horloge de simulation : une pause gèle les effets de présentation.
+    DrawCockpitFrame(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette);
     if(jeu.arcade()){
         const float x=W*.5f-142.f,y=bPortrait?28.f:18.f;
         const FLinearColor accent(.98f,.38f,.70f);
         const int n=jeu.ciblesArcade();
+        const int chapitre=jeu.chapitreVoyage(State.Stage);
+        const bool ancre=jeu.ancreVoyage(chapitre);
+        const bool boss=bossvoyage::estBoss(jeu.stage());
         C.Box(x,y,284,84,{.036f,.010f,.062f,.93f});
         C.Border(x,y,284,84,accent,1.6f);
-        C.Centered(x,y+3,284,21,State.Stage==0?"EFFACEMENT 6":State.Stage==1?"RÉSONANCE":"ESSAIM",17,Ink,true);
+        const char* secteurs[]={"EFFACEMENT 6","RÉSONANCE","ESSAIM","OBSERVATOIRE","DÉPHASEUR","VORTEX","HORIZON"};
+        C.Centered(x,y+3,284,21,(boss?jeu.stage().Name.c_str():secteurs[std::clamp(chapitre,0,6)]),17,Ink,true);
+        C.Centered(x+237,y+5,43,16,FString::Printf("%d / %d",State.Stage+1,jeu.nbStages()),9,Muted,true);
         for(int k=0;k<6;++k){
-            if(State.Stage>=2)break;
+            if(chapitre!=0||!ancre)break;
             C.Box(x+31+k*38,y+31,30,13,k<n?accent:FLinearColor(.21f,.10f,.34f,1.f));
             C.Border(x+31+k*38,y+31,30,13,{.86f,.57f,.95f,.8f},1);
         }
         const bool fr=etat.langue==0;
-        const auto txt=State.Stage>=2?(State.PierceTime>0?(fr?"PERCÉE ACTIVE":"PIERCE ACTIVE"):
+        const auto txt=!ancre?traduction("RAMÈNE LA BILLE · OUVRE LE PASSAGE","RETURN THE BALL · FIND THE OPENING","DEVUELVE LA BOLA · BUSCA EL PASO"):
+            chapitre>=6?traduction("VERS LA LUMIÈRE","INTO THE LIGHT","HACIA LA LUZ"):
+            chapitre==5?traduction("SUIS LES ANNEAUX RONDS ET OVALES","THREAD THE ROUND AND OVAL RINGS","CRUZA LOS ANILLOS CIRCULARES Y OVALES"):
+            chapitre==4?(jeu.polariteVoyage()<0?traduction("VOIE AZUR","AZURE ROUTE","RUTA AZUL"):
+                jeu.polariteVoyage()>0?traduction("VOIE AMBRE","AMBER ROUTE","RUTA ÁMBAR"):traduction("VOIE NEUTRE","NEUTRAL ROUTE","RUTA NEUTRA")):
+            chapitre==3?traduction("AZUR À GAUCHE · AMBRE À DROITE","AZURE LEFT · AMBER RIGHT","AZUL IZQ. · ÁMBAR DER."):
+            chapitre==2?(State.PierceTime>0?(fr?"PERCÉE ACTIVE":"PIERCE ACTIVE"):
             (jeu.chargePrise()||jeu.chargeExpiree())?(fr?"FRANCHIS LA FORMATION":"THROUGH THE FORMATION"):
                         (fr?"CAPTE LA CHARGE AVEC LA RAQUETTE":"CATCH THE CHARGE WITH THE PADDLE")):
-            State.Stage==1?(fr?"SUIS LA BILLE":"FOLLOW THE BALL"):jeu.sortieArcade()?(fr?"SAS OUVERT · AVANCE":"AIRLOCK OPEN · GO"):
+            chapitre==1?(fr?"SUIS LA BILLE":"FOLLOW THE BALL"):jeu.sortieArcade()?(fr?"SAS OUVERT · AVANCE":"AIRLOCK OPEN · GO"):
             n==6?(fr?"OUVERTURE DU SAS":"AIRLOCK OPENING"):
             (fr?"BRISE LES SIX CIBLES":"BREAK ALL SIX TARGETS");
-        if(State.Stage>=2){
+        if(ancre&&chapitre==2){
             C.Box(x+30,y+33,224,6,{.13f,.23f,.28f,1.f});
             if(State.PierceTime>0)
                 C.Box(x+30,y+33,224.f*std::clamp(State.PierceTime/7.f,0.f,1.f),6,{.24f,1.f,.72f,1.f});
         }
-        C.Centered(x,y+49,284,26,txt,State.Stage>=2?11:13,jeu.sortieArcade()?Green:Ink,true);
+        if(boss){
+            const int a=jeu.noyauxDetruits(),b=bossvoyage::requis(jeu.stage());
+            C.Centered(x,y+49,284,26,a==b?FString("SAS · OUVERTURE"):FString::Printf("MODULES NEUTRALISÉS  %d / %d",a,b),11,Ink,true);
+        }else C.Centered(x,y+49,284,26,txt,State.Stage>=2?11:13,jeu.sortieArcade()?Green:Ink,true);
         if(etat.ecran!=Ecran::Jeu)bilan(C,bPortrait,etat,W,H,State,AddHit,true);
         return;
     }
@@ -1431,36 +994,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     const int BannerStage=State.Stage+1;
     const float SmoothedScore=score;
     const float HudScale=etat.grandHUD?1.20f:1.f;
-    float CockpitGateDistance=-1;
-    for(const auto& porte:jeu.stage().Gates) {
-        if(porte.Z>State.Travel) { CockpitGateDistance=float(porte.Z-State.Travel); break; }
-    }
     if (impact>0) C.Box(0,0,W,H,{.45f,.62f,1,(etat.confort?.10f:.26f)*impact});
     if (danger>0) C.Box(0,0,W,H,{1,etat.palette?.55f:.06f,etat.palette?.05f:.10f,(etat.confort?.16f:.42f)*danger});
     if (victoire>0) C.Box(0,0,W,H,{.92f,.97f,1,(etat.confort?.22f:.48f)*victoire*victoire});
-    FRicocheyCockpitBonus CockpitBonus;
-    CockpitBonus.bShield = State.bShield;
-    CockpitBonus.ScoreMultiplierTime = State.ScoreMultiplierTime;
-    CockpitBonus.PierceTime = State.PierceTime;
-    CockpitBonus.FastTime = State.FastTime;
-    CockpitBonus.TwinTime = State.TwinTime;
-    CockpitBonus.bTwinActive = State.bTwinActive;
-    CockpitBonus.MultiBalls = State.ExtraBalls.Num();
-    DrawCockpitFrame(
-        C,
-        W,
-        H,
-        bPortrait,
-        etat.avance,
-        etat.boost,
-        etat.avance,
-        State.Speed,
-        State.bShield,
-        State.Lives,
-        State.StageTime,
-        State.Combo,
-        CockpitGateDistance,
-        CockpitBonus);
 
     const float TopY = bPortrait ? 72.0f : 20.0f;
     const float LeftMargin = bPortrait
@@ -1516,7 +1052,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
 
     const float RightMargin = bPortrait ? 22.0f : 26.0f;
     const float TimerX = W - RightMargin - TimerWidth;
-    C.Text(TimerX, TopY - (bPortrait ? 12.0f : 9.0f), TEXT("TIME"), bPortrait ? 9 : 8,
+    C.Text(TimerX, TopY - (bPortrait ? 12.0f : 9.0f), traduction("TEMPS","TIME","TIEMPO"), bPortrait ? 9 : 8,
         FLinearColor(0.52f, 0.62f, 0.66f, 0.85f), true);
     DrawLedDigits(C, TimerX, TopY + 2.0f, Time, TimerHeight, TimerColor);
     if (State.Combo > 1)

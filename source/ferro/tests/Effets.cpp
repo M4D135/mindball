@@ -70,16 +70,11 @@ int main(){
         visible.construire(jeu,1100,690,false,false,&arcade);
         neutre.construire(jeu,1100,690,false,false,&arcade,true,true,true,false);
         assert(visible.vue.projection.z==neutre.vue.projection.z);
-        int rubans=0;
-        for(const auto& o:visible.objets)if(int(o.pose.centre.w)==scene::Ruban){
-            const float x=std::abs(o.pose.centre.x)/visible.vue.monde.x;
-            const float y=std::abs(o.pose.centre.y)/visible.vue.monde.y;
-            assert(std::max(x,y)>.88f);
-            ++rubans;
-        }
-        assert(rubans>0&&rubans<=14);
-        assert(visible.objets.size()==neutre.objets.size()+rubans);
-        for(const auto& o:neutre.objets)assert(int(o.pose.centre.w)!=scene::Ruban);
+        assert(visible.objets.size()==neutre.objets.size());
+        for(const auto& o:visible.objets)assert(int(o.pose.centre.w)!=scene::Ruban);
+        assert(visible.reflet.onde.w>0&&neutre.reflet.onde.w==0);
+        neutre.construire(jeu,1100,690,false,true,&arcade);
+        assert(neutre.reflet.onde.w==0);
         arcade.avancer(1.2f,false);
         assert(arcade.intensiteArcade(0,false).x==0);
     }
@@ -101,7 +96,7 @@ int main(){
     assert(gels>4&&pastilles>4&&radio>2&&radio<13);
     std::printf("Capsules : %u gélules, %u comprimés, 13 profils optiques, %u traitements radio bornés.\n",gels,pastilles,radio);
 
-    puts("Arcade : quatre motifs, remplissage borné, mode confort sans distorsion et aucun changement de caméra.");
+    puts("Arcade : quatre motifs, propagation dans les murs, aucun cadre flottant, confort sans distorsion et aucun changement de caméra.");
     Partie demonstration;
     assert(demonstration.demarrer(Mode::Episode1,4,1));
     demonstration.fenetre(1100,690);

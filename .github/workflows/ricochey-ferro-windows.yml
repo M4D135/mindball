@@ -62,6 +62,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Pose-Relief-D3D.bmp build-parite/Pose-Relief-plat-D3D.bmp --min-pixels 50
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Onde-Zero.bmp build-parite/Pose-Onde-Depart.bmp --min-pixels 30
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Onde-Depart.bmp build-parite/Pose-Onde-Partout.bmp --min-pixels 100
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Pose-Onde-Zero.bmp).Hash -ne (Get-FileHash build-parite/Pose-Onde-Hors-Portee.bmp).Hash) {
+            throw 'Une onde hors de portée change des pixels en avance.'
+          }
       - name: Fabriquer le ZIP à partir de l’exécutable testé
         shell: pwsh
         run: |
@@ -97,6 +104,7 @@ jobs:
             build-parite/Pose-Serre-sans-miroir-D3D.bmp
             build-parite/Pose-Relief-D3D.bmp
             build-parite/Pose-Relief-plat-D3D.bmp
+            build-parite/Pose-Onde-*.bmp
             build-parite/Ricochey-WARP.txt
             build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Accueil.txt

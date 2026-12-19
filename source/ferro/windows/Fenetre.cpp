@@ -388,6 +388,30 @@ int essai(bool warp,const std::filesystem::path& log){
     gpu.couleurs(log.parent_path()/L"Pose-Relief-plat-D3D.bmp");
     out<<"Relief : "<<pixelsRelief<<" pixels eclaires ; comparaison geometrique.\n";
     serre=serre&&couloir&&pixelsRelief>500;
+    const auto dimensions=image.vue.monde;
+    const auto masqueFaces=[&](scene::V onde){
+        unsigned masque=0;
+        for(const auto& o:image.objets)if(o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol){
+            const int f=reliefparoi::face(o.pose.centre,o.pose.taille,dimensions,onde);
+            if(f)masque|=1u<<(f+2);
+        }
+        return masque;
+    };
+    const scene::V depart{dimensions.x,0.f,1400.f,.035f};
+    auto horizontal=depart;horizontal.w=(dimensions.y+90.f)/reliefparoi::vitesse;
+    auto partout=depart;partout.w=(2.f*dimensions.x+95.f)/reliefparoi::vitesse;
+    const auto proche=masqueFaces(depart),milieu=masqueFaces(horizontal),toutes=masqueFaces(partout);
+    const bool ordre=proche==8u&&milieu==25u&&toutes==27u&&partout.w<1.f;
+    out<<"Onde causale : masques proche/milieu/toutes "<<proche<<"/"<<milieu<<"/"<<toutes
+       <<" ; +X puis sol/plafond puis -X "<<(ordre?"OK":"ECHEC")<<".\n";
+    for(const auto& [signal,nom]:std::array<std::pair<scene::V,const wchar_t*>,4>{{
+        {{},L"Pose-Onde-Zero.bmp"},{depart,L"Pose-Onde-Depart.bmp"},
+        {partout,L"Pose-Onde-Partout.bmp"},{{depart.x,0,40000,depart.w},L"Pose-Onde-Hors-Portee.bmp"}}}){
+        image.reflet.onde=signal;
+        gpu.rendre(image);
+        gpu.couleurs(log.parent_path()/nom);
+    }
+    serre=serre&&ordre;
 #endif
     const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre&&verifierImpactReel(out);
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini

@@ -321,13 +321,13 @@ public:
                 commandes->IASetVertexBuffers(0,1,&b,&maillage.pas,&zero);
                 commandes->Draw(maillage.sommets,0);
             };
-            if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)==scene::Paroi){
+            if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol){
                 int face=0;
                 reliefparoi::Intervalle zone{};
                 for(const auto onde:{plan.reflet.onde,plan.reflet.ondeBis}){
                     const int f=reliefparoi::face(o.pose.centre,o.pose.taille,plan.vue.monde,onde);
                     if(!f)continue;
-                    const auto z=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                    const auto z=reliefparoi::zone(o.pose.centre,o.pose.taille,f,onde);
                     if(face){zone.debut=std::min(zone.debut,z.debut);zone.fin=std::max(zone.fin,z.fin);}
                     else{zone=z;face=f;}
                 }

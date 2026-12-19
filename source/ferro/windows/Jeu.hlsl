@@ -36,18 +36,20 @@ static float3 profilParoi(float3 q,float3 axe,float2 st,float transversal,float 
     const float age=clamp(onde.w-.001f,0.f,1.f);
     const float3 delta=q-onde.xyz;
     const float dist=length(delta);
-    const float r=dist-2030.f*age;
-    const float t=(abs(r)-96.f)/306.f;
+    const float retard=2030.f*age-dist;
     const float b=(.5f-abs(st.x))*transversal/46.f;
     const float j=(.5f-abs(st.y))*longueur/52.f;
-    if(t>=1.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0,0,0);
+    if(retard<=0.f||retard>=295.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0,0,0);
+    const float avance=retard/58.f, sortie=(retard-88.f)/207.f;
+    const float entree=smoothstep(0.f,1.f,avance), fin=1.f-smoothstep(0.f,1.f,sortie);
     const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
-    const float amplitude=68.f*tempo*smoothstep(0.f,.065f,age)*(1.f-smoothstep(.56f,1.f,age));
-    const float phase=r*.0175f;
-    const float ondeLocale=.52f+.48f*cos(phase);
-    const float enveloppe=1.f-smoothstep(0.f,1.f,t);
+    const float amplitude=68.f*tempo*smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
+    const float phase=(retard-58.f)*.021f;
+    const float ondeLocale=.55f+.45f*cos(phase),enveloppe=entree*fin;
     const float d=amplitude*w*u*enveloppe*ondeLocale;
-    const float dr=amplitude*w*u*(-deriveeDouce(t)*sign(r)/306.f*ondeLocale-enveloppe*.48f*.0175f*sin(phase));
+    const float penteRadiale=-(deriveeDouce(avance)/58.f*fin-entree*deriveeDouce(sortie)/207.f)*ondeLocale
+        +enveloppe*.45f*.021f*sin(phase);
+    const float dr=amplitude*w*u*penteRadiale;
     const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*enveloppe*ondeLocale;
     const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*enveloppe*ondeLocale;
     return float3(d,du,dz);
@@ -105,6 +107,16 @@ float3 couleurFilm(float3 c) {
     c=max(c,float3(0,0,0));
     return saturate((c*(2.51f*c+.03f))/(c*(2.43f*c+.59f)+.14f));
 }
+static float4 intensiteImpact(float3 point,float4 source){
+    if(source.w<=0.f)return float4(0,0,0,0);
+    const float age=clamp(source.w-.001f,0.f,1.f);
+    const float retard=2030.f*age-length(point-source.xyz);
+    if(retard<=0.f||retard>=295.f)return float4(0,0,0,0);
+    const float enveloppe=smoothstep(0.f,58.f,retard)*(1.f-smoothstep(88.f,295.f,retard))*
+        smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
+    const float phase=(retard-58.f)*.021f;
+    return float4(sin(phase)*enveloppe, (.55f+.45f*cos(phase))*enveloppe,0,0);
+}
 float4 surface(Sortie v) : SV_Target {
     const int mat=(int)centre.w;
     if(miroir.x>.5f)clip(miroir.y+.015f-v.position.y);
@@ -119,6 +131,9 @@ float4 surface(Sortie v) : SV_Target {
     float spec=pow(max(.0001f,saturate(dot(n,h))),mat==4?16.0f:36.0f);
     float g=pow(1.f-saturate(dot(n,vue)),3.f);
     float3 c=teinte.rgb;
+    const float4 front=mat<=1&&ambiance.w<.5f
+        ?intensiteImpact(q,onde)+intensiteImpact(q,ondeBis):float4(0,0,0,0);
+    const float crete=saturate(front.y);
     if(mat==1){
         const float spanX=max(2.f*monde.x,1.f);
         const float2 grille=float2((q.x+monde.x)/spanX*6.f,(q.z-taille.w)/220.f);
@@ -153,6 +168,7 @@ float4 surface(Sortie v) : SV_Target {
             abris*=1.f-parametres[i].x*exp(-dot(u,u)*1.9f);
         }
         c=sol*(.54f+.016f*stries-.16f*couture)*abris+ref*(F0+(1.f-F0)*F)*.84f*lerp(.76f,1.f,abris);
+        c+=neons[secteur].rgb*(.28f*crete);
     } else if(mat<=3 || mat==8) {
         float2 uv = abs(n.x)>.7f?q.zy:abs(n.y)>.7f?q.xz:q.xy;
         // Joints en espace monde. La phase de déplacement ne peut pas
@@ -171,6 +187,10 @@ float4 surface(Sortie v) : SV_Target {
             (position+transversal)/(2.f*transversal)*max(1.f,2.f*transversal/520.f))/max(matiere.x,.1f):
             uv*max(.4f,matiere.x)/330.f;
         carteUV+=.0012f*(uv-(abs(n.x)>.7f?q.zy:abs(n.y)>.7f?q.xz:q.xy));
+        if(mat==0){
+            const float signature=.75f+.43f*clamp(optique.y,0.f,1.3f);
+            carteUV+=float2(.27f,.071f)*clamp(front.x,-1.f,1.f)*signature;
+        }
         const float3 pigment=couleur.Sample(repete,carteUV).rgb;
         const float3 normalMap=relief.Sample(repete,carteUV).xyz*2.f-1.f;
         const float3 axeU=mat<=1?float3(0,0,1):(cote?float3(0,0,1):float3(1,0,0));
@@ -178,7 +198,8 @@ float4 surface(Sortie v) : SV_Target {
         const float3 normale=normalize(n*max(.4f,normalMap.z)+.75f*(tangente*normalMap.x+cross(n,tangente)*normalMap.y));
         c *= pigment*(.24f+.42f*rail+.35f*saturate(dot(normale,l)));
         c += .49f*rail*neons[secteur].rgb*max(spec,pow(max(.0001f,saturate(dot(normale,h))),28.f));
-        if(mat==2) c+=.07f*g*neons[secteur].rgb;
+        if(mat==0)c+=lerp(neons[secteur].rgb,chroma.rgb,.30f*arcade.x)*crete*.52f;
+        if(mat==2)c+=.07f*g*neons[secteur].rgb;
     } else if(mat==14) {
         const float feuille=v.uv.x,nervure=saturate(v.uv.y);
         const float3 lampe=normalize(float3(.21f,-.89f,-.39f));
@@ -213,7 +234,7 @@ float4 surface(Sortie v) : SV_Target {
     if(impact.w>.0001f&&mat<10){
         const float3 delta=impact.xyz-q;
         const float distanceImpact=length(delta);
-        const float atteinte=max(0.f,1.f-distanceImpact/1500.f);
+        const float atteinte=1.f-smoothstep(18.f,125.f,distanceImpact);
         const float inclinaison=.18f+.82f*abs(dot(n,delta/max(distanceImpact,1.f)));
         const float attenuation=1.f+dot(delta,delta)/90000.f;
         c+=eclat.rgb*(impact.w*1.35f*atteinte*atteinte*inclinaison/attenuation);

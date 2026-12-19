@@ -72,7 +72,7 @@ struct GestesPad {
 class EvenementsPad {
     DWORD source=XUSER_MAX_COUNT;
     EntreePad ancien;
-    bool arme=false,bloqueA=false,bloqueB=false,bloqueRT=false,bloqueLT=false;
+    bool arme=false,bloqueA=false,bloqueB=false,bloqueRT=false,bloqueLT=false,bloqueVisee=false;
     int derniereDirection=0;
     static int direction(FVector2D v) {
         if(std::abs(v.X)>=std::abs(v.Y))return v.X>.55?1:v.X<-.55?-1:0;
@@ -82,6 +82,7 @@ public:
     void proteger(){
         bloqueA|=ancien.confirme;bloqueB|=ancien.retour;
         bloqueRT|=ancien.avanceBis;bloqueLT|=ancien.boostBis;
+        bloqueVisee|=FRicocheyGamepadControls::HasDirectionalIntent(ancien.axe);
     }
     GestesPad actualiser(const XINPUT_GAMEPAD& etat,DWORD id,bool active){
         using Pad=FRicocheyGamepadControls;
@@ -89,6 +90,7 @@ public:
         if(id>=XUSER_MAX_COUNT||!active||id!=source||!arme){
             source=id;arme=active&&id<XUSER_MAX_COUNT;ancien=p;
             bloqueA=p.confirme;bloqueB=p.retour;bloqueRT=p.avanceBis;bloqueLT=p.boostBis;
+            bloqueVisee=Pad::HasDirectionalIntent(p.axe);
             derniereDirection=direction(p.axe);
             return g;
         }
@@ -96,10 +98,11 @@ public:
         if(!p.retour)bloqueB=false;
         if(!p.avanceBis)bloqueRT=false;
         if(!p.boostBis)bloqueLT=false;
-        auto d=direction(p.axe);
-        if(!d&&std::max(std::abs(p.axe.X),std::abs(p.axe.Y))>.40)d=derniereDirection;
+        if(!Pad::HasDirectionalIntent(p.axe))bloqueVisee=false;
+        auto d=bloqueVisee?0:direction(p.axe);
+        if(!bloqueVisee&&!d&&std::max(std::abs(p.axe.X),std::abs(p.axe.Y))>.40)d=derniereDirection;
         g.direction=d&&d!=derniereDirection?d:0;
-        derniereDirection=d;g.disponible=true;g.axe=p.axe;
+        derniereDirection=d;g.disponible=true;g.axe=bloqueVisee?FVector2D{}:p.axe;
         g.nouveauA=p.confirme&&!ancien.confirme&&!bloqueA;
         g.nouveauB=p.retour&&!ancien.retour&&!bloqueB;
         g.nouveauMenu=p.menu&&!ancien.menu;
@@ -108,7 +111,7 @@ public:
         g.turbo=(p.retour&&!bloqueB)||(p.boostBis&&!bloqueLT);
         g.service=g.nouveauA||(p.avanceBis&&!ancien.avanceBis&&!bloqueRT);
         g.nouvelleAction=(p.avanceBis&&!ancien.avanceBis&&!bloqueRT)||(p.boostBis&&!ancien.boostBis&&!bloqueLT);
-        g.visee=Pad::HasDirectionalIntent(p.axe);
+        g.visee=Pad::HasDirectionalIntent(g.axe);
         g.nouvelleVisee=g.visee&&!Pad::HasDirectionalIntent(ancien.axe);
         ancien=p;
         return g;

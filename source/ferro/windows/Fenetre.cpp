@@ -852,9 +852,10 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     exige(a.rendu->couleurs(log.parent_path()/L"Manette-Windows-Pause.bmp")>500,"La vraie fenêtre rend la pause");
     envoyer();envoyer(XINPUT_GAMEPAD_B);envoyer(XINPUT_GAMEPAD_B);a.pas();
     exige(!a.pause&&!a.entree.bBoost,"B reprend sans transmettre un turbo maintenu");
-    envoyer(0,0,0,255,255,false);envoyer(0,0,0,255,255,true);envoyer(0,0,0,255,255,true);
+    envoyer(0,28000,0,255,255,false);envoyer(0,28000,0,255,255,true);envoyer(0,28000,0,255,255,true);
     a.pas();
-    exige(!a.entree.bAdvance&&!a.entree.bBoost&&!a.entree.bLaunch,"Le retour focus avec gâchettes tenues ne transmet aucun ancien geste");
+    exige(!a.viseePad&&!a.entree.bAdvance&&!a.entree.bBoost&&!a.entree.bLaunch,
+          "Le retour focus avec stick incliné et gâchettes tenues ne transmet aucun ancien geste");
     envoyer();envoyer(XINPUT_GAMEPAD_START);envoyer();envoyer(XINPUT_GAMEPAD_Y);
     exige(!a.actif&&!a.presentation&&!a.rendu,"Y depuis la pause rend le pont sans recréer de partie");
     envoyer();envoyer(XINPUT_GAMEPAD_DPAD_RIGHT);envoyer(); // Infini → Nouveau

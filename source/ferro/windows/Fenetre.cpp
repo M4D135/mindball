@@ -50,6 +50,7 @@ struct Application {
     explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
+    bool tailleCapture=false;
     int selection=Voyage;
     win::CibleAccueil focusTitre=win::CibleAccueil::Aucune;
     win::ImagePont pont;
@@ -215,6 +216,13 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
     }
     if(!a)return DefWindowProcW(f,message,wp,lp);
     switch(message){
+        case WM_GETMINMAXINFO:
+            if(a->tailleCapture){
+                const auto r=DefWindowProcW(f,message,wp,lp);
+                auto* info=reinterpret_cast<MINMAXINFO*>(lp);
+                info->ptMaxTrackSize={4096,4096};return r;
+            }
+            break;
         case WM_ERASEBKGND:return 1;
         case WM_DESTROY: PostQuitMessage(0);return 0;
         case WM_PRINTCLIENT: if(!a->actif)a->peindreAccueil(reinterpret_cast<HDC>(wp));return 0;
@@ -480,12 +488,18 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
         ~Nettoyer(){std::error_code e;std::filesystem::remove_all(dossier,e);}
     } nettoyage{provisoire};
     Application a(provisoire/L"Voyage-Prisme.sauve");
+    // Le bureau WARP hébergé peut être plus petit que la surface à comparer.
+    // La vraie fenêtre Win32 est masquée, mais garde ses dimensions clientes.
+    a.tailleCapture=true;
     const auto f=creerFenetre(programme,a);
     exige(!a.actif&&!a.point,"La fenetre normale attend le choix, sans partie lancee");
     const auto redimensionner=[&](int w,int h){
         RECT dims{0,0,w,h};AdjustWindowRect(&dims,WS_OVERLAPPEDWINDOW,TRUE);
         SetWindowPos(f,nullptr,0,0,dims.right-dims.left,dims.bottom-dims.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-        exige(int(a.w)==w&&int(a.h)==h,"Fenetre aux dimensions clientes exactes de comparaison Mac");
+        RECT calcule{};GetClientRect(f,&calcule);
+        out<<"Zone cliente "<<calcule.right<<"x"<<calcule.bottom<<" (attendu "<<w<<"x"<<h<<").\n";
+        exige(calcule.right==w&&calcule.bottom==h&&int(a.w)==w&&int(a.h)==h,
+              "Fenetre aux dimensions clientes exactes de comparaison Mac");
     };
     exige(a.pont.image()&&a.pont.image()->GetWidth()==1100&&a.pont.image()->GetHeight()==690,
           "Photo originale du pont chargée depuis les Ressources du jeu");

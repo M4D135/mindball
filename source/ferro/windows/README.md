@@ -1,0 +1,56 @@
+# Ricochey FERRO — candidat Windows x64
+
+Ce candidat est un hôte Win32/Direct3D 11 du port FERRO 0.1.2, et non
+l'export de l'ancien projet Godot ni un nouvel emballage du jeu Unreal. Il
+réutilise sans conversion la simulation à 120 Hz, les sections, la caméra, le
+contour des portes, les 12 maillages source, les capsules, les effets de jeu
+et le mixeur à transitions musicales. Les portes, obstacles et bonus restent
+liés à la simulation. Le fondu utilise une prépasse de profondeur, sans
+modifier les collisions. Le mode confort conserve les silhouettes.
+
+Le premier shader HLSL reproduit la projection, les teintes et le fondu,
+mais les textures et masques du Metal, la passe de réflexion et le halo HDR
+ne sont pas encore portés. Le menu natif (champ de jeu, score et vies dans la
+barre de titre) n'est pas le menu graphique Mac. La sauvegarde Mac, la manette,
+la démo d'accueil et le système de mise à jour ne sont pas inclus dans ce
+premier candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
+aucune écoute physique n'est encore validée.
+
+## Construire
+
+Windows : Visual Studio 2022 avec l'environnement C++ de bureau, CMake et
+Python 3. Depuis la racine du dépôt :
+
+```powershell
+cmake -S source/ferro/windows -B build-ricochey-win -A x64
+cmake --build build-ricochey-win --config Release
+ctest --test-dir build-ricochey-win -C Release --output-on-failure
+Get-Content build-ricochey-win/Ricochey-WARP.txt
+```
+
+Depuis macOS/Linux, avec LLVM-MinGW UCRT sur le PATH (ou `CXX_WINDOWS`) :
+
+```bash
+bash source/ferro/windows/construire.sh /tmp/Ricochey-Windows
+```
+
+Le paquet comprend `Ricochey.exe` et le dossier `Ressources` voisin. Aucun
+installateur ni administrateur requis. Le chemin de ressources vient du
+chemin de l'exécutable, pas du répertoire courant.
+
+## Qualifier sur un vrai PC
+
+- Faire le test WARP hors écran de CTest : compilation HLSL par D3DCompiler
+  47, vrai dessin Direct3D, lecture des pixels, 240 pas et événements de jeu.
+- Refaire sans `--warp` et vérifier que le journal dit `materiel` (sans quoi
+  le moteur a choisi WARP après indisponibilité du GPU).
+- Ouvrir `Ricochey.exe`, jouer avec la souris, clic/Espace/Q pour avancer,
+  clic droit/S pour booster, Échap pour mettre en pause. Le menu *Jouer*
+  ouvre Épisode 1, Sas Prisme et Infini. C désactive les distorsions ; M coupe
+  le jeu sans modifier le volume système. Qualifier focus, taille de fenêtre,
+  collision et fondu de près, puis écouter le son et traverser les trois salles.
+- Le test hors écran n'atteste ni la fluidité en fenêtre, ni la manette, ni
+  le son audible, ni la parité visuelle avec Mac/Unreal.
+
+La compilation croisée ne remplace pas ces essais. Ne pas publier ce
+candidat comme une version Windows finalisée.

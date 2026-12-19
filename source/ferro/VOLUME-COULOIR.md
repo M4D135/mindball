@@ -194,3 +194,32 @@ Aucune activation publique. La raquette du défi reste une plaque mince
 et les sas et obstacles mobiles en mouvement propre ne sont pas encore
 qualifiés. Pas de garantie pour une bille déjà pénétrante, un contact
 tangent persistant ou un passage complet du jeu final.
+
+### Entrée de l'application native, isolée du jeu
+
+Compiler avec `RICOCHEY_QA=1 source/ferro/construire.sh /tmp/defi-virages`,
+puis, depuis le binaire d'essai et jamais le binaire de distribution :
+
+```sh
+RICOCHEY_QA_DEFI_VOLUME=gauche /tmp/defi-virages/Ricochey.app/Contents/MacOS/Ricochey --essai
+```
+
+Directions disponibles : gauche, droite, haut, bas et droit. Espace ou
+clic gauche : avancer. Entrée ou clic droit : servir ou tenir pour prendre
+une balle sur un vrai retour. Souris/flèches : viser. Échap : pause et
+reprise. R : repartir du début du défi. Le décor et les sas sont ceux du
+banc existant. L'œil reçoit son repère exact, la raquette le sien, et le
+centre de la bille reçu par Metal est le vrai XYZ mondial, avec un repère
+identité pour la sphère, jamais un retour à (x,y,s). Les rafraîchissements
+du viewport n'altèrent pas la géométrie physique du défi (414×260 cm).
+
+En recette seulement : ajouter `RICOCHEY_QA_HORS_ECRAN=oui` et
+`RICOCHEY_QA_DEFI_RECETTE=prise` (ou `rate`; imposent direction gauche).
+La recette envoie de vrais événements souris/clavier aux mêmes méthodes
+de la vue que les commandes manuelles. Elle vérifie suspension/reprise,
+centre mondial au shader Metal, vraie prise ou vrai raté, absence de
+profil et terminaison des trames. Ajouter `RICOCHEY_CAPTURES` dans un
+dossier d'essai pour des lectures de texture. Aucun accès au profil ni
+à l'audio, aucun mode ajouté au produit. La fenêtre opt-in reste un
+défi partiel, pas une version du Voyage : pas de bonus, score ou portes
+animées en rotation supplémentaire, et aucun raccord à un profil réel.

@@ -135,8 +135,9 @@ bool Profil::sauverVoyageLoot(const voyage::loot::Point& p) const{
     if(!verrou)return false;
     bool invalide=false;
     const auto ancien=lireVoyageLoot(invalide);
-    if(invalide||(ancien&&(ancien->graine!=p.graine||ancien->reprise.section>p.reprise.section||
+    if(invalide||(ancien&&(ancien->graine!=p.graine||ancien->plan!=p.plan||ancien->reprise.section>p.reprise.section||
                             ancien->reprise.tick>p.reprise.tick)))return false;
+    if(!ancien&&p.plan!=voyage::loot::revision)return false;
     if(ancien&&ancien->reprise.terminee())return *ancien==p; // une fin n’est jamais réécrite
     return [[NSData dataWithBytes:octets.data() length:octets.size()] writeToFile:nom
         options:ancien?NSDataWritingAtomic:NSDataWritingWithoutOverwriting error:nil];
@@ -146,6 +147,7 @@ bool Profil::renouvelerVoyageLoot(const voyage::loot::Point& termine,const voyag
     const auto nom=cheminVoyageLoot(chemin);
     const auto octets=voyage::loot::encoder(neuf);
     if(!nom||octets.empty()||!termine.reprise.terminee()||termine.graine==neuf.graine||
+       neuf.plan!=voyage::loot::revision||
        neuf.reprise!=voyage::Reprise{.bareme=2})return false;
     const auto dossier=[nom stringByDeletingLastPathComponent];
     const VerrouVoyageV3 verrou(dossier);

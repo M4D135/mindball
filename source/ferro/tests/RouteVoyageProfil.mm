@@ -51,13 +51,55 @@ int main(int argc,char** argv){
         if(phase=="processus-relecture"){
             bool invalide=false;
             const auto v3=profil.lireVoyageLoot(invalide);
-            assert(!invalide&&v3&&(v3->graine==91||v3->graine==92)&&
+            assert(!invalide&&v3&&voyage::loot::autoriseRaquette(*v3)&&(v3->graine==91||v3->graine==92)&&
                    v3->reprise==voyage::Reprise{.bareme=2});
             assert(voyagelootui::lancer(profil,partie,0,33)&&partie.pointVoyageLoot()==v3);
             assert(octets(dossier/"Voyage-Prisme-Loot3-Archive-0000000000000058.sauve")==voyage::loot::encoder(termine));
             return 0;
         }
-        if(phase=="neuf"){
+        using namespace voyage::loot;
+        if(phase=="ancienne-v3"){
+            assert(profil.sauverVoyage(v1)&&profil.sauverVoyage(v2));
+            const voyage::loot::Point vierge{{.bareme=2},202,planBille};
+            assert(!profil.sauverVoyageLoot(vierge)); // pas de nouveau plan1 via le produit
+            const std::string ancien="RICOCHEY-PRISME-LOOT/3\n1,202\nRICOCHEY-PRISME/2\n0,0,0,5,0,0\n";
+            std::ofstream(nomV3,std::ios::binary)<<ancien;
+            Partie p1;
+            assert(voyagelootui::lancer(profil,p1,0,1)&&p1.pointVoyageLoot()==vierge&&
+                   !autoriseRaquette(*p1.pointVoyageLoot()));
+            assert(octets(nomV3)==ancien);
+            auto auSas=vierge;
+            auSas.reprise={5,0,1234,5,3000,false,2};
+            auto mutation=auSas;mutation.plan=planBilleEtRaquette;
+            assert(!profil.sauverVoyageLoot(mutation)&&octets(nomV3)==ancien);
+            assert(profil.sauverVoyageLoot(auSas));
+            assert(octets(nomV3).starts_with("RICOCHEY-PRISME-LOOT/3\n1,202\n"));
+        }else if(phase=="ancienne-v3-redemarrage"){
+            assert(voyagelootui::lancer(profil,partie,5,7));
+            const auto v3=*partie.pointVoyageLoot();
+            assert(v3.plan==planBille&&v3.graine==202&&!autoriseRaquette(v3)&&v3.reprise.score==1234);
+            auto plan2=v3;plan2.plan=planBilleEtRaquette;
+            Partie temoin;assert(temoin.reprendreVoyageLoot(plan2));
+            assert(partie.stage().Span==temoin.stage().Span&&
+                   partie.stage().PowerUps.Num()==temoin.stage().PowerUps.Num()&&partie.stage().PowerUps.Num()>0);
+            for(int i=0;i<partie.stage().PowerUps.Num();++i){
+                const auto& a=partie.stage().PowerUps[i];const auto& b=temoin.stage().PowerUps[i];
+                assert(a.Id==b.Id&&a.Kind==b.Kind&&a.X==b.X&&a.Y==b.Y&&a.Z==b.Z);
+            }
+            auto ancien=v3;ancien.reprise.section=voyage::sections;
+            assert(profil.sauverVoyageLoot(ancien));
+            const auto avant=contenus(dossier);
+            assert(voyagelootui::recommencer(profil,partie,ancien,true,203));
+            assert(partie.pointVoyageLoot()->plan==planBilleEtRaquette&&
+                   autoriseRaquette(*partie.pointVoyageLoot())&&partie.pointVoyageLoot()->graine==203);
+            auto apres=contenus(dossier);
+            assert(apres.at("Voyage-Prisme-Loot3-Archive-00000000000000ca.sauve")==avant.at(nomV3.filename().string()));
+            assert(apres.at(nomV3.filename().string()).starts_with("RICOCHEY-PRISME-LOOT/3\n2,203\n"));
+            apres.erase("Voyage-Prisme-Loot3-Archive-00000000000000ca.sauve");apres.erase(nomV3.filename().string());
+            auto voisins=avant;voisins.erase(nomV3.filename().string());
+            assert(apres==voisins);
+            puts("V3 plan 1 vierge et avancée conservées, mêmes placements que plan 2, ancienne archive exacte.");
+        }else if(phase=="neuf"){
             assert(profil.sauverVoyage(v1)&&profil.sauverVoyage(v2));
             assert(voyagelootui::etat(profil).nature==E::Absent);
             assert(routevoyage::orienter(true,E::Absent).principale==A::ReprendreAncien);
@@ -66,6 +108,7 @@ int main(int argc,char** argv){
             assert(!invalide&&v2relu==v2&&partie.reprendreVoyage(*v2relu)&&!partie.pointVoyageLoot()&&!partie.lootEnVol());
             const auto fichiersAnciens=contenus(dossier);
             assert(voyagelootui::lancer(profil,partie,-1,88)&&partie.pointVoyageLoot()&&partie.pointVoyageLoot()->graine==88);
+            assert(autoriseRaquette(*partie.pointVoyageLoot()));
             assert(!voyagelootui::lancer(profil,partie,-1,89));
             auto fichiersApres=contenus(dossier);
             assert(fichiersApres.erase(nomV3.filename().string())==1&&fichiersApres==fichiersAnciens);
@@ -121,10 +164,11 @@ int main(int argc,char** argv){
             assert(voyagelootui::etat(profil).nature==E::Invalide);
             assert(!voyagelootui::lancer(profil,partie,-1,89)&&std::filesystem::is_symlink(nomV3));
             std::filesystem::remove(nomV3);
-            std::ofstream(nomV3)<<"corruption";
+            const std::string futur="RICOCHEY-PRISME-LOOT/3\n3,202\nRICOCHEY-PRISME/2\n0,0,0,5,0,0\n";
+            std::ofstream(nomV3)<<futur;
             assert(voyagelootui::etat(profil).nature==E::Invalide);
             const auto avant=contenus(dossier);
-            assert(!voyagelootui::lancer(profil,partie,-1,89)&&octets(nomV3)=="corruption");
+            assert(!voyagelootui::lancer(profil,partie,-1,89)&&octets(nomV3)==futur);
             assert(!voyagelootui::recommencer(profil,partie,termine,true,90));
             assert(contenus(dossier)==avant);
         }else assert(false);

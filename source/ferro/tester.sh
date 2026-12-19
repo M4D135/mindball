@@ -103,6 +103,9 @@ if [[ $(uname -s) == Darwin ]]; then
     port=$(mktemp -d "$build/test-route-voyage.XXXXXXXX")
     "$build/test-RouteVoyageProfil" "$port/profil.plist" neuf && \
         "$build/test-RouteVoyageProfil" "$port/profil.plist" redemarrage || statut=1
+    ancien=$(mktemp -d "$build/test-ancien-v3.XXXXXXXX")
+    "$build/test-RouteVoyageProfil" "$ancien/profil.plist" ancienne-v3 && \
+        "$build/test-RouteVoyageProfil" "$ancien/profil.plist" ancienne-v3-redemarrage || statut=1
     exe="$build/test-Profil"
     "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Profil.mm" "$ferro/Sauvegarde.mm" \
         "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"

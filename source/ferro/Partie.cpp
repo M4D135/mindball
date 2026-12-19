@@ -433,9 +433,12 @@ bool Partie::demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine){
 }
 bool Partie::reprendreVoyageLoot(const voyage::loot::Point& p){
     if(voyage::loot::encoder(p).empty())return false;
-    if(p.reprise==voyage::Reprise{.bareme=2})
-        return demarrerVoyageLoot(true,false,p.graine);
-    if(!reprendreVoyage(p.reprise))return false;
+    if(p.reprise==voyage::Reprise{.bareme=2}){
+        // Une ancienne V3 vierge conserve sa première bille et son plan.
+        // Passer par le lanceur neuf substituerait la révision actuelle.
+        Bareme=ERicocheyBareme::Ferro;
+        if(!demarrerVoyage())return false;
+    }else if(!reprendreVoyage(p.reprise))return false;
     preparerVoyageLoot(p);
     return true;
 }

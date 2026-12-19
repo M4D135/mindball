@@ -7,14 +7,17 @@ int main(){
     using namespace voyage::loot;
     assert(!nouvelle(false,false,1)&&!nouvelle(true,true,1));
     for(auto g:{std::uint64_t(0),std::numeric_limits<std::uint64_t>::max()}){
-        auto p=nouvelle(true,false,g);assert(p);
+        auto p=nouvelle(true,false,g);assert(p&&p->plan==planBilleEtRaquette&&autoriseRaquette(*p));
         p->reprise.section=42;p->reprise.score=98765;p->reprise.tick=10000;
         auto charge=encoder(*p);
         assert(!voyage::decoder(charge)&&decoder(charge)==p);
         assert(!decoder(voyage::encoder({.bareme=1}))&&!decoder(voyage::encoder({.bareme=2})));
         assert(!decoder(charge+"x"));
-        auto revisionFuture=charge;revisionFuture[format.size()]='2';
+        auto revisionFuture=charge;revisionFuture[format.size()]='3';
         assert(!decoder(revisionFuture));
+        auto plan1=*p;plan1.plan=planBille;
+        auto ancienne=charge;ancienne[format.size()]='1';
+        assert(encoder(plan1)==ancienne&&decoder(ancienne)==plan1&&!autoriseRaquette(plan1));
         // Qualification du couple graine/indice du générateur actuellement
         // expérimenté ; ce n'est pas encore la fabrique de campagne.
         auto avant=infini::secteur(p->reprise.section,p->graine);

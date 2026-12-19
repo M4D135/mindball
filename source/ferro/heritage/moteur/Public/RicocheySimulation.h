@@ -21,6 +21,7 @@ struct RICOCHEY_API FRicocheyInputFrame
     // Sonde FERRO facultative, sans valeur sauvegardée. L'appelant détermine
     // l'occlusion avant son, volée, score ou modification d'une balle.
     bool (*ContactRaquette)(const void*,FVector2D,double,FVector2D,double)=nullptr;
+    bool (*SortieSphereLibre)(const void*,FVector2D,double)=nullptr;
     const void* ContexteRaquette=nullptr;
     // Déplacement tenu, avant publication de sa nouvelle position.
     bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D,double)=nullptr;

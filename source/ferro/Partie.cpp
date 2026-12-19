@@ -928,10 +928,76 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1);
         };
     }
+    if(!PoseForcee)commandes.SortieSphereLibre=[](const void* ctx,FVector2D q,double z){
+        const auto& p=*static_cast<const Partie*>(ctx);
+        const auto m=p.monde();
+        const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+        for(const auto& [niveau,origine]:{std::pair{&p.stage(),0.},std::pair{p.suivant(),double(p.stage().Span)}}){
+            if(!niveau)continue;
+            for(const auto& g:niveau->Gates){
+                if(g.bBreakable&&g.Holes.IsEmpty())continue;
+                const double devant=origine+g.Z,derriere=devant+std::clamp(g.Thickness,40.f,700.f);
+                const double distance=std::max({devant-z,z-derriere,0.});
+                if(distance>=BallRadius)continue;
+                const float section=float(std::sqrt(BallRadius*BallRadius-distance*distance));
+                bool libre=false;
+                for(const auto& h:g.Holes)
+                    libre|=FRicocheyLevelPack::OpeningAdmits(
+                        FRicocheyLevelPack::EffectiveOpening(h,p.temps(),m),xy,section);
+                if(!libre)return false;
+            }
+        }
+        return true;
+    };
     if(!PoseForcee&&avant.bBallStuck){
         commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
             return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
         };
+    }
+    // À bout portant, l'arrêt de la sphère peut précéder le débouché du
+    // vaisseau ce pas-ci. Laisser sa place au renvoi avant de valider le pas ;
+    // le contact et son événement sont toujours résolus par le parcours normal.
+    if(!PoseForcee&&!avant.bServiceDiffere&&!avant.bBallStuck&&
+       avant.BallDepthVelocity>0.f && avant.BallDepth<14.f){
+        const auto m=monde();
+        const double debut=avant.Travel+avant.BallDepth;
+        std::optional<FRicocheySimulationState> projet;
+        for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+            if(!niveau)continue;
+            const auto& masques=origine==0.?GateTraversalStates:Apercu.Portes;
+            for(int j=0;j<niveau->Gates.Num();++j){
+                const auto& g=niveau->Gates[j];
+                if(!masques.IsValidIndex(j)||(masques[j]&GateLocationMask)!=GateBefore)continue;
+                const double face=origine+g.Z, contact=face-BallRadius, arret=contact-.5;
+                if(debut>=contact||arret<avant.Travel||arret>avant.Travel+14.)continue;
+                if(!projet){
+                    auto copie=Simulation;
+                    copie.StepFixed(commandes);
+                    projet=copie.GetState();
+                }
+                const auto& v=*projet;
+                if(v.bBallStuck||v.bServiceDiffere||v.Travel<=arret||v.Travel+v.BallDepth<contact)continue;
+                const auto alpha=std::clamp(((origine!=0.?contact:face)-debut)/(v.Travel+v.BallDepth-debut),0.,1.);
+                const auto q=FMath::Lerp(avant.Ball,v.Ball,float(alpha));
+                const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+                const float t=float((double(avant.Tick)+alpha)*FRicocheySimulation::FixedDeltaSeconds);
+                if(BallFitsOpening(g,xy,t,m))continue;
+                const double limite=commandes.TravelLimit<0?arret:std::min(commandes.TravelLimit,arret);
+                // Le pas raccourci doit encore atteindre la face et la vraie
+                // ouverture doit rester opaque, sinon le frein serait fictif.
+                auto copie=Simulation;
+                auto test=commandes;test.TravelLimit=limite;
+                copie.StepFixed(test);
+                const auto& court=copie.GetState();
+                const double zCourt=court.Travel+court.BallDepth;
+                if(court.bServiceDiffere||court.bBallStuck||zCourt<contact)continue;
+                const auto f=std::clamp(((origine!=0.?contact:face)-debut)/(zCourt-debut),0.,1.);
+                const auto qc=FMath::Lerp(avant.Ball,court.Ball,float(f));
+                const FVector2D xc{qc.X*std::max(40.,m.X-BallRadius),-qc.Y*std::max(40.,m.Y-BallRadius)};
+                if(!BallFitsOpening(g,xc,float((double(avant.Tick)+f)*FRicocheySimulation::FixedDeltaSeconds),m))
+                    commandes.TravelLimit=limite;
+            }
+        }
     }
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans

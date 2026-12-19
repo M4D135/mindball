@@ -12,18 +12,21 @@ int main(){
     FRicocheyHoleData h;h.X=170;h.Width=110;h.Height=150;g.Holes.Add(h);
     s.Gates.Add(g);p.sectionCoqueQA(s);
     champraquette::Resultat r;
+    bool refus=false;
     for(int k=0;k<131;++k){
         const auto v=p.etat();
         auto in=p.pilote();in.bAdvance=in.bBoost=true;if(v.bBallStuck)in.bLaunch=true;
         if(v.Travel>=g.Z-350&&v.Travel<g.Z+730){in.PaddleX=-1.f;in.PaddleY=-.65f;}
         assert(!in.bGodMode);
         p.pas(in);champraquette::lire(r,p,v,s,"Contre-exemple pilote 29");
-        if(k==130){
+        if(p.etat().bServiceDiffere&&!refus){
+            refus=true;
+            assert(p.etat().Tick==102);
             assert(v.BallDepthVelocity<0&&p.etat().Volleys==v.Volleys);
             for(const auto& e:p.evenements())assert(e.Type!=E::PaddleCatch);
         }
     }
-    assert(r.vol==2&&r.avant==2&&r.opaque==0&&r.rebondsPorte==4);
+    assert(refus&&r.vol==1&&r.avant==1&&r.opaque==0&&r.rebondsPorte==3);
     // Bonus colle rendu par les mêmes règles et remise en jeu au
     // vrai trou après une demande refusée dans la matière.
     assert(p.demarrer(ERicocheyRunMode::Episode1,0,1));
@@ -54,5 +57,5 @@ int main(){
     // appui réaligné suffit, sans étape pour ressortir d'un mur.
     p.pas(in);
     assert(!p.etat().bBallStuck&&p.etat().Travel==z&&prises()==1&&p.etat().BallDepthVelocity>0.);
-    puts("Aucun faux PaddleCatch; deux reprises légales avant le sas, vrais GateHit; relance collée au trou, jamais dans la matière.");
+    puts("Aucun faux PaddleCatch; une reprise légale avant le sas, vrais GateHit; relance collée au trou, jamais dans la matière.");
 }

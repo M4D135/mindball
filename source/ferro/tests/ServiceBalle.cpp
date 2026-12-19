@@ -17,16 +17,27 @@ static void vraieDalle(){
     FRicocheyGateData g;g.Id="sas-excentre";g.Z=650;g.Thickness=700;
     FRicocheyHoleData h;h.X=170;h.Width=110;h.Height=150;g.Holes.Add(h);
     s.Gates.Add(g);p.sectionCoqueQA(s);
+    bool refus=false;
+    FRicocheySimulationState premier;
     for(int k=0;k<131;++k){
         auto in=p.pilote();in.bAdvance=in.bBoost=true;if(p.etat().bBallStuck)in.bLaunch=true;
         const double z=p.etat().Travel;
         if(z>=g.Z-350&&z<g.Z+730){in.PaddleX=-1.f;in.PaddleY=-.65f;}
         assert(!in.bGodMode);
         p.pas(in);
+        const auto& e=p.etat();
+        if(e.bServiceDiffere&&!refus){
+            refus=true;premier=e;
+            assert(e.Tick==102&&event(p,E::PaddleMiss)&&!event(p,E::PaddleCatch)&&!event(p,E::GateHit));
+            const double centre=e.Travel+e.BallDepth;
+            assert(centre<g.Z&&centre+FRicocheyOriginalArtSpec::BallGameplayRadius>g.Z);
+        }else if(refus){
+            assert(e.bServiceDiffere&&e.BallDepthVelocity==0.&&e.Lives==premier.Lives&&e.Volleys==premier.Volleys);
+            for(auto kind:{E::PaddleMiss,E::PaddleCatch,E::GateHit,E::GatePass})assert(!event(p,kind));
+        }
     }
     const auto debut=p.etat();
-    assert(debut.bServiceDiffere&&!debut.bBallStuck&&debut.BallDepthVelocity==0);
-    assert(event(p,E::PaddleMiss)&&!event(p,E::PaddleCatch)&&!event(p,E::GateHit));
+    assert(refus&&debut.bServiceDiffere&&!debut.bBallStuck&&debut.BallDepthVelocity==0);
     FRicocheyInputFrame in{};in.bPaddleAbsolute=true;in.PaddleX=-1.f;in.PaddleY=-.65f;
     for(int k=0;k<8;++k){
         p.pas(in);const auto e=p.etat();

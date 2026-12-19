@@ -787,7 +787,13 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     bool bPrimaryMissed = false;
     if (State.BallDepth <= 0.0f)
     {
-        const bool permis=ContactPermis(Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.);
+        bool decolleEnZoneLibre=true;
+#if defined(RICOCHEY_FERRO_CORE)
+        if(Input.SortieSphereLibre)decolleEnZoneLibre=Input.SortieSphereLibre(
+            Input.ContexteRaquette,State.Ball,State.Travel+1.);
+#endif
+        const bool permis=decolleEnZoneLibre&&ContactPermis(
+            Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.);
         if (permis && PaddleCoversBall() && State.GlueArmTime > 0.0f)
         {
             // COLLE consommee a la capture (game.gd:1677-1680) : la balle
@@ -1033,7 +1039,11 @@ void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)
 {
     const auto point=PositionServiceRaquette();
     const double z=State.Travel+1.;
-    if (ContactPermis(Input,point,z,point,z))
+    bool volumeLibre=true;
+#if defined(RICOCHEY_FERRO_CORE)
+    if(Input.SortieSphereLibre)volumeLibre=Input.SortieSphereLibre(Input.ContexteRaquette,point,z);
+#endif
+    if (volumeLibre&&ContactPermis(Input,point,z,point,z))
     {
         ResetBallOnPaddle();
         return;

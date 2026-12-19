@@ -7,6 +7,12 @@
 namespace realisationdemo {
 enum class Genre { Cockpit, Poursuite, Laterale, Passage };
 struct Point {float x=0,y=0,z=0;};
+// La raquette est à Travel. Le pilote reste au poste de pilotage situé
+// derrière elle ; placer l'origine de la coque sur la raquette la traverse.
+inline constexpr float reculNavette=195.f; // indépendant du zoom et du boost
+inline float positionNavette(const Partie& p){
+    return float(p.etat().Travel)-reculNavette;
+}
 struct Plan {
     Genre genre=Genre::Cockpit;
     Point oeil{};
@@ -127,7 +133,7 @@ struct Realisateur {
             if(tick>36){cockpit(tick);jusque=tick+repriseAction;}
             return;
         }
-        const float z=float(e.Travel),limite=float(p.monde().X)-52.f;
+        const float z=positionNavette(p),limite=float(p.monde().X)-52.f;
         if(limite<235.f){cockpit(tick);return;}
         const float aspect=float(largeur/hauteur), demi=float(p.monde().Y);
         auto modele=[&](Genre genre,int64 age,double fixe){
@@ -141,7 +147,7 @@ struct Realisateur {
         auto possible=[&](const Plan& q,float avant){
             return navetteCadree(q,z,aspect,demi)&&
                 volumeLibre(p.stage(),std::min<double>(z-146.f,q.oeil.z-36.f),
-                            std::max<double>(z+145.f+avant,q.oeil.z+36.f));
+                            std::max({double(z)+145.+avant,e.Travel+100.,double(q.oeil.z)+36.}));
         };
         if(plan){
             const auto prochaine=modele(plan.genre,tick-debut,borneFixe);
@@ -159,7 +165,7 @@ struct Realisateur {
         // vaisseau et ne se déplace pas quand il passe devant la caméra.
         constexpr std::array genres{Genre::Poursuite,Genre::Laterale,Genre::Passage};
         const auto genre=genres[index%genres.size()];
-        const double fixe=e.Travel+100.;
+        const double fixe=z+100.;
         const auto essai=modele(genre,0,fixe);
         if(!possible(essai,std::min(570.f,e.Speed*.74f)))return;
         plan=essai;debut=tick;borneFixe=fixe;++index;

@@ -2533,7 +2533,7 @@ struct PorteGPU {
             auto dessinerNavette=[&](size_t k){
                 const auto& m=navetter01::materiaux[k];
                 scene::Pose ext{};
-                ext.centre={0.f,0.f,float(partie.etat().Travel),21.f};
+                ext.centre={0.f,0.f,realisationdemo::positionNavette(partie),21.f};
                 ext.taille={1.f,1.f,1.f,0.f};
                 ext.teinte={m.couleur[0],m.couleur[1],m.couleur[2],m.couleur[3]};
                 ext.matiere={m.rugosite,m.metal,m.emission,float(k)};

@@ -1,10 +1,17 @@
 #include "RealisationDemo.hpp"
+#include "NavetteR01.hpp"
 #include "Effets.hpp"
 #include <cassert>
 #include <cstdio>
 
 int main(){
     using namespace realisationdemo;
+    struct Sommet {std::array<float,4> p,n;};
+    const auto maillage=navetter01::maillage<Sommet>();
+    float nez=0;
+    for(const auto& lot:maillage)for(const auto& sommet:lot)nez=std::max(nez,sommet.p[2]);
+    assert(nez>100.f&&nez<155.f);
+
     for(const auto dims:{FVector2D{1100,690},FVector2D{960,540},FVector2D{440,680}}){
         Partie p,t;for(auto* j:{&p,&t}){j->fenetre(dims.X,dims.Y);assert(j->demarrerPresentation());}
         Realisateur film,confort,nonDemo; fx::Effets effets; int visions=0; std::array<int,4> plans{},pas{};
@@ -49,12 +56,14 @@ int main(){
             }
             if(plan){
                 assert(!vision&&!actionVisible(p)&&!rebondPorteur(p));
-                assert(navetteCadree(plan,e.Travel,dims.X/dims.Y,p.monde().Y));
-                assert(volumeLibre(p.stage(),std::min(e.Travel-146.,double(plan.oeil.z)-36.),
-                                   std::max(e.Travel+235.,double(plan.oeil.z)+36.)));
+                const double coque=positionNavette(p);
+                assert(coque+nez+30.<e.Travel); // coque entière derrière le plan optique
+                assert(navetteCadree(plan,coque,dims.X/dims.Y,p.monde().Y));
+                assert(volumeLibre(p.stage(),std::min(coque-146.,double(plan.oeil.z)-36.),
+                                   std::max({coque+235.,e.Travel+100.,double(plan.oeil.z)+36.})));
                 if(plan.genre==Genre::Passage){
                     assert(poste==plan.oeil.z&&cote==plan.oeil.x);
-                    passageDevant|=e.Travel>=poste+45.;
+                    passageDevant|=coque>=poste+45.;
                 }
             }
             avant=plan.genre;

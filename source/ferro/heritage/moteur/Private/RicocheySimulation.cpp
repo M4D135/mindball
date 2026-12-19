@@ -254,7 +254,12 @@ void FRicocheySimulation::CollectPowerUps()
             continue;
         }
         const FRicocheySimPowerUp& Item = PowerUps[Index];
-        if (Item.bMasque || State.Travel < Item.Z)
+        // Un Multi a besoin d'une primaire réelle comme origine. Il
+        // reste ramassable après le service, sans engendrer d'extra fictive
+        // à l'emplacement en attente. Les bonus qui ne créent pas de
+        // bille et les extras déjà en vol ne sont pas suspendus.
+        if (Item.bMasque || State.Travel < Item.Z ||
+            (State.bServiceDiffere && Item.Kind == ERicocheyPowerUpKind::Multi))
         {
             continue;
         }
@@ -537,7 +542,18 @@ void FRicocheySimulation::PlainReturn(
     Emit(ERicocheySimEvent::PaddleCatch, Ball, BallDepth, 0.45f);
 }
 
-void FRicocheySimulation::StepExtraBalls(const float Dt)
+namespace {
+bool ContactPermis(const FRicocheyInputFrame& in,FVector2D avant,double z0,FVector2D point,double z1){
+#if defined(RICOCHEY_FERRO_CORE)
+    return !in.ContactRaquette||in.ContactRaquette(in.ContexteRaquette,avant,z0,point,z1);
+#else
+    (void)in;(void)avant;(void)z0;(void)point;(void)z1;
+    return true;
+#endif
+}
+}
+
+void FRicocheySimulation::StepExtraBalls(const float Dt,const FRicocheyInputFrame& Input,const double PreviousTravel)
 {
     if (State.ExtraBalls.IsEmpty())
     {
@@ -548,6 +564,8 @@ void FRicocheySimulation::StepExtraBalls(const float Dt)
     for (int32 Index = 0; Index < State.ExtraBalls.Num(); )
     {
         FRicocheySimExtraBall& Extra = State.ExtraBalls[Index];
+        const auto ancien=Extra.Ball;
+        const double z0=PreviousTravel+Extra.BallDepth;
         StepBallPhysics(
             Extra.Ball, Extra.BallVelocity, Extra.BallDepth,
             Extra.BallDepthVelocity, Extra.BallSpin, Dt);
@@ -557,7 +575,8 @@ void FRicocheySimulation::StepExtraBalls(const float Dt)
             continue;
         }
         const FVector2D BallWorld = BallWorldPositionOf(Extra.Ball);
-        if (PaddleCoversPoint(PaddleWorld, BallWorld))
+        const bool permis=ContactPermis(Input,ancien,z0,Extra.Ball,State.Travel+1.);
+        if (permis && PaddleCoversPoint(PaddleWorld, BallWorld))
         {
             // Raquette principale : renvoi NU. Pas de colle sur les extras
             // en phase A (l'oracle collerait via _hit_ball, choix documente
@@ -567,7 +586,7 @@ void FRicocheySimulation::StepExtraBalls(const float Dt)
                 Extra.BallDepthVelocity, Extra.BallSpin, PaddleWorld);
             ++Index;
         }
-        else if (State.bTwinActive && PaddleCoversPoint(TwinWorld, BallWorld))
+        else if (permis && State.bTwinActive && PaddleCoversPoint(TwinWorld, BallWorld))
         {
             // Twin (game.gd:1665-1666) : elle couvre avec la MEME
             // demi-raquette effective et ne colle jamais.
@@ -652,6 +671,8 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     }
 #endif
     const double PreviousTravel = State.Travel;
+    const double ancienneProfondeur=PreviousTravel+State.BallDepth;
+    const auto ancienneBalle=State.Ball;
     State.Travel += static_cast<double>(State.Speed) * FixedDeltaSeconds;
     // Même distance physique et même report; le barème FERRO compte les
     // mètres plutôt que les centimètres de l'oracle.
@@ -697,7 +718,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             // contre un mur a bout portant) survivait aux morts du timer.
             State.bBallStuck = false;
             State.StuckHoldTime = 0.0f;
-            ResetBallOnPaddle();
+            ServirEnZoneLibre(Input);
         }
     }
 
@@ -705,6 +726,17 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     // l'integration des balles et Y COMPRIS quand la primaire est collee —
     // l'oracle met la twin a jour hors de la boucle des balles.
     UpdateTwin(Dt);
+
+    if (State.bServiceDiffere)
+    {
+        ServirEnZoneLibre(Input);
+        State.bAdvanceWasHeld = Input.bAdvance;
+        // La pause du service concerne uniquement la principale :
+        // extras, jumelle, joueur et horloge poursuivent leur pas normal.
+        StepExtraBalls(Dt,Input,PreviousTravel);
+        CollectPowerUps();
+        return;
+    }
 
     if (State.bBallStuck)
     {
@@ -723,7 +755,8 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         State.BallSpin = FVector2D::ZeroVector;
         State.StuckHoldTime += Dt;
         const bool bLaunchTap = Input.bLaunch || (Input.bAdvance && !State.bAdvanceWasHeld);
-        if (bLaunchTap || State.StuckHoldTime >= 2.0f)
+        if ((bLaunchTap || State.StuckHoldTime >= 2.0f) &&
+            ContactPermis(Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.))
         {
             State.bBallStuck = false;
             State.StuckHoldTime = 0.0f;
@@ -734,7 +767,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         State.bAdvanceWasHeld = Input.bAdvance;
         // Les extras du bonus Multi continuent de voler pendant que la
         // primaire est collee (balles independantes dans l'oracle).
-        StepExtraBalls(Dt);
+        StepExtraBalls(Dt,Input,PreviousTravel);
         CollectPowerUps();
         return;
     }
@@ -751,7 +784,8 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     bool bPrimaryMissed = false;
     if (State.BallDepth <= 0.0f)
     {
-        if (PaddleCoversBall() && State.GlueArmTime > 0.0f)
+        const bool permis=ContactPermis(Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.);
+        if (permis && PaddleCoversBall() && State.GlueArmTime > 0.0f)
         {
             // COLLE consommee a la capture (game.gd:1677-1680) : la balle
             // se colle a la raquette AU LIEU du renvoi — pas de volley, pas
@@ -765,7 +799,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.BallSpin = FVector2D::ZeroVector;
             Emit(ERicocheySimEvent::PaddleCatch, 0.62f, true);
         }
-        else if (PaddleCoversBall())
+        else if (permis && PaddleCoversBall())
         {
             // Refonte fidele du catch de l'oracle (game.gd:1670-1719) :
             // biseau lineaire PAD_SIDE_MULT=10, lift PAD_LIFT=1.6, spin
@@ -848,7 +882,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
                 bClutch,
                 static_cast<int32>(CatchQuality));
         }
-        else if (State.bTwinActive
+        else if (permis && State.bTwinActive
             && PaddleCoversPoint(TwinWorldPosition(), BallWorldPosition()))
         {
             // Twin sur la primaire (game.gd:1665-1666) : renvoi NU meme si la
@@ -868,7 +902,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         }
     }
 
-    StepExtraBalls(Dt);
+    StepExtraBalls(Dt,Input,PreviousTravel);
 
     if (bPrimaryMissed)
     {
@@ -896,7 +930,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
                 State.Combo = 0;
                 State.ComboTimer = 0.0f;
             }
-            ResetBallOnPaddle();
+            ServirEnZoneLibre(Input);
             Emit(ERicocheySimEvent::PaddleMiss, 1.0f);
         }
     }
@@ -983,18 +1017,36 @@ bool FRicocheySimulation::PaddleCoversPoint(
     return FMath::Abs(Delta.X) <= Coverage && FMath::Abs(Delta.Y) <= Coverage;
 }
 
-void FRicocheySimulation::ResetBallOnPaddle()
+FVector2D FRicocheySimulation::PositionServiceRaquette() const
 {
     const FVector2D PaddleWorld = PaddleWorldPosition();
-    const float BallRadius = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    State.Ball.X = FMath::Clamp(
-        PaddleWorld.X / FMath::Max(40.0f, WorldHalfExtents.X - BallRadius),
-        -0.92f,
-        0.92f);
-    State.Ball.Y = FMath::Clamp(
-        PaddleWorld.Y / FMath::Max(40.0f, WorldHalfExtents.Y - BallRadius),
-        -0.78f,
-        0.78f);
+    const float r = FRicocheyOriginalArtSpec::BallGameplayRadius;
+    return FVector2D(
+        FMath::Clamp(PaddleWorld.X / FMath::Max(40.0f, WorldHalfExtents.X-r), -0.92f, 0.92f),
+        FMath::Clamp(PaddleWorld.Y / FMath::Max(40.0f, WorldHalfExtents.Y-r), -0.78f, 0.78f));
+}
+
+void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)
+{
+    const auto point=PositionServiceRaquette();
+    const double z=State.Travel+1.;
+    if (ContactPermis(Input,point,z,point,z))
+    {
+        ResetBallOnPaddle();
+        return;
+    }
+    State.bServiceDiffere=true;
+    State.Ball = point;
+    State.BallDepth = 1.0f;
+    State.BallDepthVelocity = 0.0f;
+    State.BallVelocity = FVector2D::ZeroVector;
+    State.BallSpin = FVector2D::ZeroVector;
+}
+
+void FRicocheySimulation::ResetBallOnPaddle()
+{
+    State.bServiceDiffere=false;
+    State.Ball = PositionServiceRaquette();
     State.BallVelocity = FVector2D(State.Lives % 2 == 0 ? -0.48f : 0.48f, 0.36f);
     State.BallDepth = 1.0f;
     State.BallDepthVelocity = LaunchSpeed(State.Stage);
@@ -1043,6 +1095,7 @@ void FRicocheySimulation::ResetStage(const int32 StageIndex, const bool bKeepSco
     }
     // La balle est reposee : elle ne peut pas rester collee.
     State.bBallStuck = false;
+    State.bServiceDiffere = false;
     State.StuckHoldTime = 0.0f;
     // Les balles sont reposees dans TOUS les cas : les extras du bonus Multi
     // ne survivent pas a un ResetStage direct. AdvanceToStage (enchainement
@@ -1113,6 +1166,7 @@ void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
     const int32 SavedCombo = State.Combo;
     const float SavedComboTimer = State.ComboTimer;
     const bool bSavedStuck = State.bBallStuck;
+    const bool bSavedService = State.bServiceDiffere;
     const float SavedStuckHold = State.StuckHoldTime;
     // Vague 3 : les extras traversent la frontiere en vol comme la primaire.
     // La twin (bTwinActive/TwinTime/TwinPaddle) n'est PAS touchee par
@@ -1143,6 +1197,7 @@ void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
     // ResetStage(bKeepScore=true) ; seule la balle collee est relachee par
     // le repositionnement, on lui rend son etat.
     State.bBallStuck = bSavedStuck;
+    State.bServiceDiffere = bSavedService;
     State.StuckHoldTime = SavedStuckHold;
     // Extras re-injectes avec le meme clamp de profondeur que la primaire :
     // le plafond du nouveau stage s'applique a toutes les balles.
@@ -1288,6 +1343,7 @@ void FRicocheySimulation::SetQaState(
     State.Speed = 0.0f;
     State.BallDepth = FMath::Clamp(BallDepth, 0.0f, 3400.0f);
     State.BallDepthVelocity = 1120.0f;
+    State.bServiceDiffere = false;
     State.Ball = FVector2D(0.02f, -0.015f);
     State.Paddle = FVector2D(0.03f, 0.26f);
     State.Score = FMath::Max(0, Score);
@@ -1306,6 +1362,7 @@ void FRicocheySimulation::SetQaPaddleCollisionState(
     State.BallVelocity = FVector2D::ZeroVector;
     State.BallDepth = BallDepth;
     State.BallDepthVelocity = BallDepthVelocity;
+    State.bServiceDiffere = false;
     State.Combo = 0;
 }
 #endif

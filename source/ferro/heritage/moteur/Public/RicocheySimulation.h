@@ -18,6 +18,10 @@ struct RICOCHEY_API FRicocheyInputFrame
     // Plafond physique facultatif du vaisseau, dans la section courante.
     // Les trajectoires, impulsions et scores de l'oracle gardent leur défaut.
     double TravelLimit = -1.0;
+    // Sonde FERRO facultative, sans valeur sauvegardée. L'appelant détermine
+    // l'occlusion avant son, volée, score ou modification d'une balle.
+    bool (*ContactRaquette)(const void*,FVector2D,double,FVector2D,double)=nullptr;
+    const void* ContexteRaquette=nullptr;
 #endif
 };
 
@@ -147,6 +151,7 @@ struct RICOCHEY_API FRicocheySimulationState
     float FastTime = 0.0f;
     float StuckHoldTime = 0.0f;
     bool bBallStuck = false;
+    bool bServiceDiffere = false; // Position d'attente, pas une bille en vol.
     bool bAdvanceWasHeld = false; // front montant d'AVANCE (relance collee)
     float PaddleBonusScale = 1.0f; // bigger/smaller (x1.3 / x0.75)
     float DistanceScoreCarry = 0.0f; // report fractionnaire du score distance
@@ -228,6 +233,12 @@ public:
     // Combo force (tests) : verifie qu'un rebond d'obstacle ne le casse pas.
     void SetQaCombo(int32 Combo) { State.Combo = FMath::Max(0, Combo); }
     void SetQaGlue(){State.bBallStuck=true;State.bAdvanceWasHeld=true;State.StuckHoldTime=0;}
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    void SetQaExtraBall(const FRicocheySimExtraBall& Extra){
+        State.ExtraBalls.Reset();
+        State.ExtraBalls.Add(Extra);
+    }
+#endif
     void SetQaPaddleCollisionState(
         const FVector2D& Ball,
         const FVector2D& Paddle,
@@ -294,7 +305,7 @@ private:
         float& BallDepthVelocity,
         FVector2D& BallSpin,
         const FVector2D& PaddleWorld);
-    void StepExtraBalls(float Dt);
+    void StepExtraBalls(float Dt,const FRicocheyInputFrame& Input,double PreviousTravel);
     void SpawnMultiBalls();
     void UpdateTwin(float Dt);
     FVector2D BallWorldPosition() const;
@@ -303,6 +314,8 @@ private:
     FVector2D TwinWorldPosition() const;
     bool PaddleCoversBall() const;
     bool PaddleCoversPoint(const FVector2D& PaddleWorld, const FVector2D& BallWorld) const;
+    FVector2D PositionServiceRaquette() const;
+    void ServirEnZoneLibre(const FRicocheyInputFrame& Input);
     void ResetBallOnPaddle();
 
     FRicocheySimulationState State;

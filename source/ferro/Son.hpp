@@ -43,6 +43,7 @@ void transmissionRelaisQA(bool active);
 // ce type au fil temps réel et aucun changement de rythme de production.
 bool musiquePreteQA(int trames);
 bool voixPreteQA();
+unsigned impactsDirectsQA();
 
 #endif
 }

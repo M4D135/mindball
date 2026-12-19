@@ -222,7 +222,7 @@ struct Scene {
         }
         for(int i=0;i<s.Obstacles.Num();++i) {
             const auto& b=s.Obstacles[i];
-            if((!slot&&jeu.casse(i))||b.Z+base+b.Depth<visible||b.Z+base>std::min(hi,loin))continue;
+            if(jeu.casse(i,slot!=0)||b.Z+base+b.Depth<visible||b.Z+base>std::min(hi,loin))continue;
             auto centre=FRicocheyLevelPack::EffectiveObstacleCenter(b,jeu.temps(),jeu.monde());
             auto forme=b.Kind.Equals("bumper",ESearchCase::IgnoreCase)?Rebond:b.Shape=="cylinder"?Cylindre:b.Shape=="sphere"?Bille:b.Shape=="cone"?Cone:
                        b.Shape=="pyramid"?Pyramide:Brique;
@@ -360,7 +360,8 @@ struct Scene {
         auto balle=[&](FVector2D b,float profondeur) {
             poser(Bille,Chrome,{float(b.X)*(w-r),-float(b.Y)*(h-r),float(e.Travel)+profondeur},{2*r,2*r,2*r},{1,1,1,1},jeu.suivant()&&float(e.Travel)+profondeur>=s.Span?1:0);
         };
-        balle(e.Ball,e.BallDepth);
+        // Une position d'attente n'est pas une bille en vol.
+        if(!e.bServiceDiffere)balle(e.Ball,e.BallDepth);
         for(auto& b:e.ExtraBalls)balle(b.Ball,b.BallDepth);
         auto pad=[&](FVector2D p,V c,bool principale) {
             float a=jeu.demiRaquette(), b=FRicocheyOriginalArtSpec::PaddleStroke;

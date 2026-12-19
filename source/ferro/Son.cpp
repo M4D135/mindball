@@ -98,6 +98,7 @@ struct Mixeur {
     musique::Action accent=musique::Action::Rien;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0},accents{0},gestesJoues{0},partitionsJouees{0};
+    unsigned impactsDirects=0; // uniquement le fil du jeu et les recettes
 #endif
     std::atomic<float> gainEffets{1}, gainMusique{1};
     std::atomic<unsigned> filtre{0}; // spectre et mélange publiés ensemble
@@ -226,15 +227,22 @@ float profondeur(const FRicocheyStageData& stage, double z) {
     return float(std::clamp(avant+arriere,600.,12000.));
 }
 
-float ouverture(const FRicocheyGateData& porte) {
-    float aire = 0;
-    for (const auto& h : porte.Holes) {
-        const auto forme = h.Shape.ToLower();
-        const float facteur = (forme=="round" || forme=="circle" || forme=="ellipse")
-            ? PI/4 : (forme=="triangle" || forme=="losange" || forme=="diamond") ? 0.5f : 1.f;
-        aire += facteur * std::max(0.f,h.Width*h.Height);
-    }
-    return float(std::clamp(aire / std::max(1.,4*lieu.monde.X*lieu.monde.Y),0.,0.92));
+void jouerImpact(const ContactVisuel& contact){
+    const auto& g=contact.origine;
+    const bool porte=contact.genre==ContactVisuel::Porte;
+    Ordre o;
+    o.surface=&Catalogue::Resolve(Catalogue::EffectiveToken("plein",g.matiere,g.secteur,0));
+    o.espace=FRicocheyImpactAudio::ComputeAcousticSpace(
+        *o.surface,lieu.monde,g.longueur,g.ouverture,true);
+    o.effet=porte?Son::Gate:g.electrique?Son::Electric:
+        contact.genre==ContactVisuel::Casse?Son::Break:Son::Obstacle;
+    o.force=porte?.94f:g.electrique?1.f:.86f;
+    o.retrait=1.f;
+    o.graine=HashCombineFast(uint32(g.secteur+1),uint32(lieu.tick));
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(mix.fil.joinable()&&mix.gainEffets>0.f)++mix.impactsDirects;
+#endif
+    envoyer(o);
 }
 
 void evenement(const FRicocheySimEventRecord& e, bool boost) {
@@ -366,7 +374,7 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
     musique::Capteurs c;
     c.actif=reactif&&!jeu.perdu();
     c.vitesse=etat.Speed;c.initial=nouveau;c.poussee=boost;
-    c.impact=jeu.impactPorte()>=0||jeu.impactObstacle()>=0;
+    c.impact=!jeu.contactsVisuels().IsEmpty();
     c.franchi=entre&&!nouveau;
     c.boss=bossvoyage::estBoss(stage);c.noyaux=jeu.noyauxDetruits();
     // Lire l'ouverture effective du verrou, jamais une échéance supposée.
@@ -401,16 +409,16 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
         interface(Signal::GameOver);
         return;
     }
-    const int porte = jeu.impactPorte(), obstacle = jeu.impactObstacle();
-    if (nouveau || porte>=0 || obstacle>=0 || !jeu.evenements().IsEmpty()) {
+    if (nouveau || !jeu.contactsVisuels().IsEmpty() || !jeu.evenements().IsEmpty())
         lieu.longueur = profondeur(stage,etat.Travel+etat.BallDepth);
-    }
-    if (stage.Gates.IsValidIndex(porte))
-        jouer(Son::Gate,0.94f,1,nullptr,ouverture(stage.Gates[porte]));
-    if (stage.Obstacles.IsValidIndex(obstacle)) {
-        const bool electrique = stage.Obstacles[obstacle].Kind.Equals("electric",ESearchCase::IgnoreCase);
-        jouer(electrique ? Son::Electric : jeu.casse(obstacle) ? Son::Break : Son::Obstacle,
-              electrique ? 1.f : 0.86f);
+    // Un seul chemin pour les vrais contacts, même si les indices affichés
+    // ont été remis à zéro au changement de secteur. Au plus un impact
+    // de sas et un d'obstacle par pas, comme pour les anciennes voix.
+    bool sasJoue=false,obstacleJoue=false;
+    for(const auto& contact:jeu.contactsVisuels()){
+        if(contact.origine.secteur<0)continue;
+        bool& joue=contact.genre==ContactVisuel::Porte?sasJoue:obstacleJoue;
+        if(!joue){jouerImpact(contact);joue=true;}
     }
     for (const auto& e : jeu.evenements()) evenement(e,boost);
     if (!nouveau && etat.Lives < lieu.vies) jouer(Son::GlassCrack,1,0,"chrome_panels");
@@ -439,7 +447,7 @@ void demarrer() {
     mix.elanLisse=0;mix.niveauFond=.85f;mix.gestes=0;mix.phaseJouee=0;
     mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.transmission={};lieu.boss=lieu.sasVoyage=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;
+    mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;mix.impactsDirects=0;
 #endif
     mix.retrait = 0;mix.dub={};
     for (auto& t : mix.mesures) t.pret=false;
@@ -592,6 +600,7 @@ bool musiquePreteQA(int trames){
     const auto& suivante=mix.mesures[(i+1)%mix.mesures.size()];
     return suivante.pret.load(std::memory_order_acquire)&&suivante.pcm.Num()/2>=trames-reste;
 }
+unsigned impactsDirectsQA(){return mix.impactsDirects;}
 bool voixPreteQA(){
     return std::any_of(mix.effets.begin(),mix.effets.end(),[](const auto& t){
         return t.pret.load(std::memory_order_acquire);

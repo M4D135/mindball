@@ -14,6 +14,14 @@ struct ContactVisuel {
     FVector2D bille; // Coordonnées normalisées x droite, y haut.
     double profondeur; // Centre de la bille au contact résolu.
     double surface=profondeur; // Point de contact sur la matière, pas le centre.
+    // Instantané géométrique de la source : l'ancien volume peut être
+    // recyclé le même pas (Infini), donc ne pas y conserver un pointeur.
+    struct Origine {
+        FString matiere;
+        int secteur=-1;
+        float longueur=3400.f,ouverture=.18f;
+        bool electrique=false;
+    } origine{};
 };
 
 class Partie
@@ -62,11 +70,24 @@ public:
         return demarrerInfini(graine,premiere,difficulte);
     }
     void collerBilleQA(){Simulation.SetQaGlue();}
+    bool validationSasQA(int i,bool apercu=false) const;
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
     void sectionCoqueQA(const FRicocheyStageData& section){
         LevelPack.Stage(CurrentStageIndex)=section;
         ResetGateTraversalState();
         PoseForcee=false;
+    }
+    bool sectionSuivanteCoqueQA(const FRicocheyStageData& section){
+        const int i=prochaineSection();
+        if(i<0||!LevelPack.IsValidIndex(i))return false;
+        LevelPack.Stage(i)=section;
+        preparerApercu(false);
+        return true;
+    }
+    void approcheRaquetteQA(FVector2D bille,FVector2D raquette,float profondeur,float vitesse){
+        Simulation.SetQaPaddleCollisionState(bille,raquette,profondeur,vitesse);
+        PoseForcee=false;
+        ResetGateTraversalState();
     }
     // Les mêmes paramètres que les captures de développement Unreal.
     void poseQA(double distance,float bille,int score,float temps,bool garderLaCasse=false){
@@ -103,7 +124,10 @@ public:
         return ChocCoqueTick>0?std::clamp(1.f-float(etat().Tick-ChocCoqueTick)/96.f,0.f,1.f):0.f;
     }
 
-    bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
+    bool casse(int i,bool apercu=false) const {
+        const auto& obstacles=apercu?Apercu.Casses:ObstacleBrokenStates;
+        return obstacles.IsValidIndex(i)&&obstacles[i];
+    }
     bool pris(int i) const { return (i==0&&ancreVoyage(2)&&chargeExpiree())||
         (ancreVoyage(3)&&BalisesRangees)||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
@@ -120,7 +144,9 @@ private:
     struct Route {double libre;FVector2D axe;int solide;};
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
+    bool champLibre(FVector2D a,double z0,FVector2D b,double z1) const;
     void ResetGateTraversalState();
+    void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
@@ -147,6 +173,12 @@ private:
     int PorteTouchee = -1;
     int ObstacleTouche = -1;
     TArray<ContactVisuel> ContactsVisuels;
+    struct EtatApercu {
+        int indice=-1;
+        TArray<uint8> Portes,Obstacles;
+        TArray<int32> Vies;
+        TArray<bool> Casses;
+    } Apercu;
     TArray<uint8> GateTraversalStates;
     TArray<uint8> ObstacleTraversalStates;
     TArray<int32> ObstacleHitPoints;

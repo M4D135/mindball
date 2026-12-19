@@ -289,3 +289,35 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME infini_syncope_geometrie_raccords COMMAND ControleSyncope)
     set_tests_properties(infini_syncope_geometrie_raccords PROPERTIES TIMEOUT 90)
 endif()
+
+# Le lot de contact est le même CPU que le pilote Mac. Les cas du menu
+# (Voyage et Infini) et la Démo continuent de passer par leurs recettes propres.
+if(RICOCHEY_PARITE_QA)
+    add_library(CoeurRaccordQA OBJECT "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp"
+        "${FERRO}/Partie.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+    foreach(banc RaccordBalle RaccordAudio ChampOpaque ServiceBalle SphereMobile VolumeBrique VolumeObstacle)
+        add_executable(Controle${banc} "${FERRO}/tests/${banc}.cpp" $<TARGET_OBJECTS:CoeurRaccordQA>)
+    endforeach()
+    target_sources(ControleServiceBalle PRIVATE "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    target_sources(ControleRaccordAudio PRIVATE "${FERRO}/Son.cpp")
+    target_link_libraries(ControleRaccordAudio PRIVATE winmm)
+    foreach(cible CoeurRaccordQA ControleRaccordBalle ControleRaccordAudio ControleChampOpaque
+                  ControleServiceBalle ControleSphereMobile ControleVolumeBrique ControleVolumeObstacle)
+        target_include_directories(${cible} PRIVATE "${FERRO}" "${FERRO}/tests" "${GEN}" "${MOTEUR}/Public")
+        target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+        if(MSVC)
+            target_compile_options(${cible} PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+        else()
+            target_compile_options(${cible} PRIVATE -UNDEBUG -ffp-contract=off)
+        endif()
+    endforeach()
+    add_test(NAME collisions_raccord_balle_colle COMMAND ControleRaccordBalle)
+    add_test(NAME collisions_raccord_audio_pcm COMMAND ControleRaccordAudio)
+    add_test(NAME collisions_champ_opaque_exact COMMAND ControleChampOpaque)
+    add_test(NAME collisions_service_differe COMMAND ControleServiceBalle)
+    add_test(NAME collisions_mobiles_exactes COMMAND ControleSphereMobile)
+    add_test(NAME collisions_brique_facettes COMMAND ControleVolumeBrique)
+    add_test(NAME collisions_obstacle_volume COMMAND ControleVolumeObstacle)
+    # Diagnostic historique (hors du menu) : exécuter manuellement
+    # ControleServiceBalle --legacy-episodes ; ne pas le présenter comme vert.
+endif()

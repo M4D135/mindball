@@ -23,6 +23,7 @@
 #include "../BossVoyage.hpp"
 #include "../PoseSerre.hpp"
 #include "RepriseLocale.hpp"
+#include "RepriseLootQA.hpp"
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -155,8 +156,20 @@ struct Application {
             DrawMenuBar(fenetre);
         }
     }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Seules les recettes internes initialisent ce dossier synthétique.
+    std::filesystem::path profilCapsulesQA;
+    bool dernierEnregistrementCapsulesQA=false;
+#endif
     void enregistrer(){
         if(!actif||presentation||!jeu.voyageLong())return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(jeu.pointVoyageLootQA()){
+            const auto& p=*jeu.pointVoyageLootQA();
+            dernierEnregistrementCapsulesQA=p.reprise.section>0&&win::sauverLootQA(profilCapsulesQA,p);
+            return; // aucune écriture transversale V1/V2
+        }
+#endif
         const auto candidate=jeu.sauvegardeVoyage();
         if(sauvegardes.proposer(candidate)){point=candidate;afficherPoint();}
     }
@@ -512,6 +525,45 @@ int essaiReprise(const std::filesystem::path& log){
     {std::ofstream f(fichier,std::ios::binary|std::ios::trunc);f<<corrompu;}
     exige(depot.lire().statut==win::LectureVoyage::Illisible&&!depot.sauver(suivant,std::nullopt)&&octets()==corrompu,
           "Checkpoint illisible preserve octet pour octet");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Repart d'un profil neuf. Les fichiers V1/V2 servent de témoins
+    // bornés en lecture seule ; le trajet QA seul produit l'ordre de vol.
+    const auto profil=provisoire/L"capsules";
+    exige(CreateDirectoryW(profil.c_str(),nullptr)!=0,"Profil capsules synthétique distinct");
+    const auto lire=[](const std::filesystem::path& nom){
+        std::ifstream f(nom,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f),{});
+    };
+    auto v1=voyage::encoder(memorisee),v2=voyage::encoder(ferro);
+    for(const auto& [nom,donnees]:{std::pair{fichier.filename(),v1},std::pair{fichierFerro.filename(),v2}}){
+        std::ofstream f(profil/nom,std::ios::binary);f<<donnees;
+        exige(bool(f),"Témoins classiques synthétiques écrits par la fixture");
+    }
+    Partie capsules;
+    constexpr uint64 graine=0x5ba9df300001ULL;
+    exige(capsules.demarrerVoyageLootQA(true,false,graine),"Démarrage explicite capsules QA");
+    capsules.fenetre(1100,690);
+    const auto dest=profil/L"Voyage-Prisme-Loot3.sauve";
+    exige(!std::filesystem::exists(dest),"Aucun V3 avant le passage");
+    for(int i=0;i<20000&&!capsules.perdu()&&capsules.etat().Stage==0;++i){
+        auto in=capsules.pilote();in.bAdvance=!capsules.etat().bBallStuck;in.bBoost=false;
+        in.bLaunch=capsules.etat().bBallStuck;capsules.pas(in);
+    }
+    const auto& vrai=capsules.pointVoyageLootQA();
+    exige(vrai&&vrai->reprise.section==1&&vrai->reprise.tick>0&&vrai->graine==graine&&
+          vrai->reprise==capsules.sauvegardeVoyage(),"Le vrai passage déclenche le point V3");
+    Application instance(std::filesystem::path{});
+    instance.actif=true;instance.profilCapsulesQA=profil;
+    instance.jeu=capsules;
+    instance.enregistrer();
+    exige(instance.dernierEnregistrementCapsulesQA,"Enregistrement atomique Win32 dans le seul fichier V3");
+    const auto charge=voyage::loot::decoder(lire(dest));
+    Partie capsuleRelue;
+    exige(charge==vrai&&capsuleRelue.reprendreVoyageLootQA(*charge)&&capsuleRelue.etat().Stage==1&&capsuleRelue.etat().Travel==0,
+          "Relance du noyau à l'ouverture du sas et graine V3 conservée");
+    exige(lire(profil/fichier.filename())==v1&&lire(profil/fichierFerro.filename())==v2,
+          "V1 et V2 inchangés octet pour octet après passage/enregistrement/relecture");
+#endif
     return 0;
 }
 bool verifierImpactReel(std::ostream& out){
@@ -1664,6 +1716,21 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         montrer(true,true,false,L"Confort-Actif");
         exige(a.jeu.trajectoireQA()==trajet,"A/B matière ne modifie pas le jeu");
     }
+    // Vrai routage Win32 : aucune commande n'est injectée tant que
+    // le joueur ne touche ni souris ni clavier.
+    a.revenirTitre();
+    exige(a.jeu.demarrerVoyageLootQA(true,false,0x5ba9df300001ULL),"Départ capsules QA isolé dans la vraie fenêtre");
+    a.actif=true;a.presentation=false;a.pause=false;
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    a.relacher();
+    for(int i=0;i<60;++i)a.pas();
+    exige(a.jeu.etat().Travel==0.f,"Capsules QA : aucun autopilote sans entrée Win32");
+    SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(a.w/2,a.h/2));
+    SendMessageW(f,WM_KEYDOWN,'Q',0);
+    for(int i=0;i<60;++i)a.pas();
+    SendMessageW(f,WM_KEYUP,'Q',0);
+    exige(a.jeu.etat().Travel>0.f&&photo(L"Capsules-QA-Pilotage.bmp",true)>100,
+          "Capsules QA : la vraie commande Q déplace le vaisseau et le cockpit est rendu");
 #endif
     DestroyWindow(f);
     return 0;

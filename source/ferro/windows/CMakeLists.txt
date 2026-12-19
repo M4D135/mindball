@@ -41,3 +41,18 @@ add_test(NAME reprise_voyage_windows COMMAND Ricochey --essai-reprise --journal 
 set_tests_properties(reprise_voyage_windows PROPERTIES TIMEOUT 20)
 add_test(NAME accueil_cockpit_windows COMMAND Ricochey --essai-accueil --journal "${CMAKE_CURRENT_BINARY_DIR}/Ricochey-Accueil.txt")
 set_tests_properties(accueil_cockpit_windows PROPERTIES TIMEOUT 20)
+if(RICOCHEY_PARITE_QA)
+    add_executable(ControleInfini "${FERRO}/tests/Infini.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+        "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+    target_include_directories(ControleInfini PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
+    target_compile_definitions(ControleInfini PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+    target_link_libraries(ControleInfini PRIVATE winmm)
+    if(MSVC)
+        target_compile_options(ControleInfini PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+    else()
+        target_compile_options(ControleInfini PRIVATE -UNDEBUG -ffp-contract=off)
+    endif()
+    add_test(NAME vol_infini_multigraines COMMAND ControleInfini)
+    set_tests_properties(vol_infini_multigraines PROPERTIES TIMEOUT 90)
+endif()

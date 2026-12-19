@@ -236,3 +236,42 @@ monde des primitives envoyées à Metal sont arrondis en float : la borne
 par image est la norme des trois demi-ULP, augmentée uniquement du
 résidu de calcul du repère en double. Les quatre directions passent par
 les mêmes surfaces, sas et repères que la pose FERRO existante.
+
+### Qualification isolée : ascenseur réel au milieu d'un raccord
+
+Le banc `SasMobileVirage` reprend la porte `derive-ascenseur` du
+quatrième secteur de la vraie Dérive (graine 0x47731). Il conserve le
+contour original, 145,869 cm d'épaisseur et la loi de l'ouverture
+verticale existante (`EffectiveOpening`). **Seul son placement** dans le
+volume témoin est adapté : la dalle chevauche la couture à l'arc 900
+cm. Le vrai maillage FERRO est recalculé à la phase interrogée et
+transformé par les deux repères. Ce n'est pas un niveau Dérive modifié.
+
+Chaque requête évalue la distance entre le centre mondial et les
+triangles matériels (faces, arêtes, sommets). Une borne basée sur la
+vitesse de la bille et la vitesse maximale du déplacement vertical de
+l'ouverture permet d'écarter les intervalles réellement libres. Un
+impact doit être encadré par du libre et un recouvrement mesuré ; une
+phase entre les images n'est pas déduite des seules poses extrêmes.
+Les résultats ambigus (arrondi flottant, borne temporelle trop large
+ou budget épuisé) restent explicitement indécidables. La borne ne
+couvre qu'un rectangle interne à l'ascenseur, vertical, sans rotation,
+sans casse et sans clipping du contour, pas des vantaux quelconques.
+
+Le même tir passe sans changement quand l'ascenseur ouvre, mais touche
+le linteau quand il est fermé, et un tir voisin frôle sans heurter. La
+fermeture en mouvement attrape réellement le bord au milieu de la dalle :
+centre à z=900,0001 cm, t=5,877123117 s (relecture à 8192 subdivisions du
+pas : [5,877122570, 5,877123588] s). Deux extrémités libres n'annulent
+donc pas le choc. Le témoin en 30 pas n'a qu'un seul impact, avec le
+même point que le segment long, et traverse la couture une fois. Le
+reste du pas est consommé après réflexion relative à la lèvre mobile ;
+le test démontre la séparation sur ce cas central, sans distance de
+grâce ni décalage caché.
+
+Aucun câblage dans le défi, aucun effet de jeu, rendu ou capacité de
+franchissement annoncés pour une autre porte. Avant intégration,
+mutualiser le maillage temporel avec le rendu, ordonner les contacts
+simultanés avec les murs et la raquette, éliminer les goulots de coût
+et certifier le modèle pour plusieurs variantes ou laisser hors
+périmètre celles qui ne passent pas.

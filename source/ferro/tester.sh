@@ -54,12 +54,12 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son PresentationLoot Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     case "$suite" in
         BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
-        Camera|CameraSasWin) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Camera|CameraSasWin|PresentationLoot) objets=("${jeu[@]}" "$build/Son.o") ;;
         Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
         SyncopeInfini) objets=("${jeu[@]}" "$build/Portes.o" "$build/Son.o") ;;
         Manette) objets=("$build/Manette.o") ;;
@@ -73,9 +73,13 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son PresentationLoot Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     printf '\n--- %s ---\n' "$suite"
-    "$build/test-$suite" || statut=1
+    if [[ $suite == PresentationLoot ]]; then
+        env -u RICOCHEY_QA_LOOT_EN_VOL RICOCHEY_QA_DEMO_LOOT=oui "$build/test-$suite" || statut=1
+    else
+        "$build/test-$suite" || statut=1
+    fi
 done
 if [[ $(uname -s) == Darwin ]]; then
     "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Accueil.mm" "$build/Son.o" "${jeu[@]}" \

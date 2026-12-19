@@ -26,6 +26,7 @@
 #include "RepriseLootQA.hpp"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <set>
 
@@ -188,7 +189,14 @@ struct Application {
         son::lancer();
     }
     void commencerDemo(){
-        if(actif||!jeu.demarrerPresentation())return;
+        if(actif)return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        // Échantillon du vrai cadre Win32 avant de composer le banc.
+        // La Démo ordinaire conserve l'ordre historique.
+        if(const auto* vitrine=std::getenv("RICOCHEY_QA_DEMO_LOOT");
+           vitrine&&std::string_view(vitrine)=="oui")jeu.fenetre(w,h);
+#endif
+        if(!jeu.demarrerPresentation())return;
         jeu.fenetre(w,h);effets={};pause=false;actif=presentation=true;relacher();
         focusTitre=win::CibleAccueil::Aucune;son::lancer();
     }

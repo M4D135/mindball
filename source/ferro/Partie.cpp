@@ -482,9 +482,10 @@ bool Partie::demarrerPresentation(){
     // règles temporelles et sonores. La Démo normale reste inchangée.
     if(const char* x=std::getenv("RICOCHEY_QA_DEMO_LOOT");x&&std::string_view(x)=="oui"){
         LootEnVol=VitrineDemoLoot=true;
+        LargeurVitrineQA=monde().Y==260.?int(monde().X):0;
         for(int i=0;i<LevelPack.Stages.Num();++i){
             lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
-            vitrinedemo::ajouter(LevelPack.Stages[i],int(PositionInfini)+i);
+            vitrinedemo::ajouter(LevelPack.Stages[i],int(PositionInfini)+i,LargeurVitrineQA);
         }
     }
 #endif
@@ -1371,7 +1372,7 @@ void Partie::AdvanceStage()
         futur=infini::secteur(PositionInfini+1,GraineInfini);
         if(LootEnVol)lootvol::placer(futur,GraineInfini,PositionInfini+1);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-        if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1));
+        if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrineQA);
 #endif
     }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.

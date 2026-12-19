@@ -14,11 +14,12 @@
 int main(){
     using E=ERicocheySimEvent;
     unsigned confirmations=0;
-    for(const auto dims:{FVector2D(1376,774),FVector2D(800,600),FVector2D(440,680)}){
+    for(const auto dims:{FVector2D(1376,774),FVector2D(800,600),FVector2D(440,680),FVector2D(1100,690),FVector2D(1080,690),FVector2D(1120,690),FVector2D(1100,670),FVector2D(1100,710)}){
         Partie p,temoin;
         p.fenetre(dims.X,dims.Y);temoin.fenetre(dims.X,dims.Y);
         assert(p.demarrerPresentation()&&p.lootEnVol());
         assert(temoin.demarrerPresentation()&&temoin.lootEnVol());
+        const auto plan=vitrinedemo::composition(p.monde().Y==260.?int(p.monde().X):0);
         champraquette::Resultat audit;
         unsigned prises=0, contacts=0, dernierCoup=0, differe=0, pouss=0;
         std::set<std::string> vues, genres;
@@ -57,8 +58,8 @@ int main(){
                         frappe=true;
                         assert(vues.insert(b.Id.c_str()).second);
                         genres.insert(b.Kind.c_str());
-                        for(std::size_t k=0;k<vitrinedemo::capsules.size();++k){
-                            const auto& attendu=vitrinedemo::capsules[k];
+                        for(std::size_t k=0;k<plan.size();++k){
+                            const auto& attendu=plan[k];
                             if(b.Id!=attendu.nom)continue;
                             assert(unsigned(v.Stage)==unsigned(attendu.section));
                             assert(b.X==attendu.x&&b.Y==attendu.y&&b.Z==attendu.z);
@@ -98,6 +99,13 @@ int main(){
             }
         }
         assert(p.etat().Stage>=10&&prises>=4&&genres.size()>=4&&contacts>30&&pouss>30&&differe<16);
+        if(dims.X==1100&&dims.Y==690){
+            assert(p.monde().X==414.&&p.monde().Y==260.);
+            const std::set<std::string> idAttendus{
+                "demo-ramassage-realite-bleue","demo-vitrine-voile","demo-vitrine-prisme","demo-vitrine-rouge"};
+            const std::set<std::string> genresAttendus{"realite-bleue","fog","x2","realite-rouge"};
+            assert(prises==4&&vues==idAttendus&&genres==genresAttendus);
+        }
         assert(moments[0]>=70*120&&moments[0]<=90*120);
         for(std::size_t k=1;k<moments.size();++k)
             assert(moments[k]>=moments[k-1]+30*120);
@@ -107,5 +115,5 @@ int main(){
                dims.X,dims.Y,(long long)p.etat().Tick,p.etat().Stage,p.etat().Lives,prises,dernierCoup,contacts,pouss,differe);
     }
     printf("Vrai PCM de confirmation lu après une prise, sans autre événement : %u captures.\n",confirmations);
-    assert(confirmations==3);
+    assert(confirmations==8);
 }

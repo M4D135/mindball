@@ -80,6 +80,8 @@ jobs:
           }
           python source/ferro/windows/verifier_refraction.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_obstacle_dub.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_dub_visuel.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_refraction.py build-parite DubRefraction
@@ -144,6 +146,7 @@ jobs:
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
             build-parite/DubVisuel-*.bmp
+            build-parite/ObstacleDub-*.bmp
             build-parite/DubRefraction-*.bmp
             build-parite/DubRefraction-*-Masques.txt
             build-parite/Refraction-*-Masques.txt
@@ -217,6 +220,7 @@ jobs:
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
             build-parite/DubVisuel-*.bmp
+            build-parite/ObstacleDub-*.bmp
             build-parite/DubRefraction-*.bmp
             build-parite/DubRefraction-*-Masques.txt
             build-parite/Refraction-*-Masques.txt

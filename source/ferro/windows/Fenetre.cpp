@@ -1610,6 +1610,44 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         capture(L"DubRefraction-",L"Confort-Temoin",false,true);
         capture(L"DubRefraction-",L"Confort-Actif",true,true);
         exige(a.jeu.trajectoireQA()==stable,"Le composeur Dub ne change ni pose ni collisions");
+        // Prolonger la vraie collecte sur un obstacle authored, à pose
+        // figée. L'essai travaille sur une copie de la scène, pas du jeu.
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        exige(a.jeu.reprendreVoyage(voyage::Reprise{36,0,0,5,0,false}),"Vrai secteur d'obstacles Voyage");
+        a.jeu.fenetre(W,H);
+        const auto& solides=a.jeu.stage().Obstacles;
+        exige(solides.Num()>0,"Obstacle authored, non injecté");
+        const auto candidat=std::min_element(solides.begin(),solides.end(),[](const auto& x,const auto& y){
+            return std::abs(x.X)+std::abs(x.Y)<std::abs(y.X)+std::abs(y.Y);
+        });
+        a.jeu.poseQA(std::max(0.f,candidat->Z-(compact?940.f:1160.f)),110.f,0.f,25.f);
+        a.effets=reserve;a.effets.avancer(1.6f,false);
+        const auto montrer=[&](bool calme,bool solide,bool omettre,const wchar_t* phase){
+            scene::Scene plan;
+            plan.construire(a.jeu,float(W),float(H),false,calme,&a.effets,true,true,true,true);
+            const auto o=std::min_element(plan.objets.begin(),plan.objets.end(),[&](const auto& x,const auto& y){
+                const auto note=[&](const auto& m){
+                    return int(m.pose.centre.w)==scene::Obstacle ? std::abs(m.pose.centre.z-candidat->Z) : 1.e9f;
+                };
+                return note(x)<note(y);
+            });
+            exige(o!=plan.objets.end()&&int(o->pose.centre.w)==scene::Obstacle,"Obstacle dans la vraie liste de dessins");
+            if(omettre)plan.objets.erase(o);
+            auto volume=win::volumeCapsule(plan,a.effets,calme);
+            volume.reglages.y=solide?0.f:1.f;
+            // Miroir et réfraction HDR désactivés dans toutes les vues :
+            // le delta sur l'obstacle vient de sa matière, pas d'un filtre.
+            a.rendu->rendre(plan,true,false,false,false,true,true,volume);
+            exige(a.rendu->couleurs(log.parent_path()/(L"ObstacleDub-"+fmt+phase+L".bmp"))>500,
+                  "Capture du même obstacle et de la même pose");
+        };
+        const auto trajet=a.jeu.trajectoireQA();
+        montrer(false,false,false,L"Temoin");
+        montrer(false,false,true,L"Omis");
+        montrer(false,true,false,L"Actif");
+        montrer(true,false,false,L"Confort-Temoin");
+        montrer(true,true,false,L"Confort-Actif");
+        exige(a.jeu.trajectoireQA()==trajet,"A/B matière ne modifie pas le jeu");
     }
 #endif
     DestroyWindow(f);

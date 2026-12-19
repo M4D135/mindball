@@ -544,7 +544,7 @@ float4 surface(Sortie v) : SV_Target {
     const bool cloisonVision=mat==2&&abs(n.z)>.999f&&
         min(abs(q.z-centre.z),abs(q.z-centre.z-angles.w))<.035f;
     const bool solideVision=mat==3||cloisonVision;
-    if((mat<=1||solideVision)&&visionDose.x>.001f&&int(visionDose.z)%8<4){
+    if((mat<=1||(solideVision&&visionReglages.y<.5f))&&visionDose.x>.001f&&int(visionDose.z)%8<4){
         const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
                                   float3(.49,.13,.98),float3(.10,.80,.62)};
         const float3 prismesB[4]={float3(.10,.50,1),float3(.46,.13,.87),

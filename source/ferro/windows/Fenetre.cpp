@@ -564,7 +564,7 @@ int essai(bool warp,const std::filesystem::path& log){
     // Le même contour mobile, au même instant, sert au rendu et à la simulation.
     for(const int secteur:{3,7}){
         if(!jeu.demarrerInfiniQA(2,secteur,1)||jeu.stage().Gates.IsEmpty()){serre=false;continue;}
-        const auto& g=jeu.stage().Gates[0];
+        const auto g=jeu.stage().Gates[0];
         jeu.fenetre(1100,690);gpu.dimensionner(1100,690);
         const auto& source=g.Holes[0];
         float min=1e6f,max=-1e6f,tmin=0,tmax=0;
@@ -577,7 +577,12 @@ int essai(bool warp,const std::filesystem::path& log){
         }
         bool phasesOK=max-min>(secteur==3?102.f:178.f);
         for(const auto& [t,haute]:std::array<std::pair<float,bool>,2>{{{tmin,false},{tmax,true}}}){
-            jeu.poseQA(g.Z-680.f,g.Z-40.f,0,t);
+            // Le délai de section de poseQA n'avance pas l'horloge physique.
+            // Faire les vrais pas à 120 Hz, sans avancer ni lancer la bille.
+            if(!jeu.demarrerInfiniQA(2,secteur,1)){phasesOK=false;continue;}
+            for(int i=0;i<int(std::lround(t*120.f));++i)jeu.pas({});
+            phasesOK=phasesOK&&std::abs(jeu.temps()-t)<.005f;
+            jeu.poseQA(g.Z-680.f,g.Z-40.f,0,90.f);
             image.construire(jeu,1100,690,false,false,nullptr,false,true,false,false);
             const auto montage=std::find_if(image.objets.begin(),image.objets.end(),[&](const auto& o){
                 return o.porte>=0&&std::abs(o.pose.centre.z-g.Z)<.1f;
@@ -585,7 +590,9 @@ int essai(bool warp,const std::filesystem::path& log){
             if(montage==image.objets.end()||image.portes[montage->porte].trous.IsEmpty()){phasesOK=false;continue;}
             const auto& h=image.portes[montage->porte].trous[0];
             const auto attendu=FRicocheyLevelPack::EffectiveOpening(source,jeu.temps(),jeu.monde());
-            phasesOK=phasesOK&&std::abs(h.Y-attendu.Y)<.001f&&std::abs(h.Height-attendu.Height)<.001f;
+            const float valeur=secteur==3?h.Y:h.Height;
+            phasesOK=phasesOK&&std::abs(h.Y-attendu.Y)<.001f&&std::abs(h.Height-attendu.Height)<.001f
+                &&std::abs(valeur-(haute?max:min))<.1f;
             image.vue.oeil={0,0,g.Z-680.f,0};
             gpu.lumiere(.15f,0,{},{});
             gpu.rendre(image);

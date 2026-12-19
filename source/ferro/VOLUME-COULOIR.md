@@ -76,3 +76,58 @@ que ci-dessus. Il y a huit captures numérotées prises pendant le mouvement.
 `volume-mobile-gauche` et `volume-mobile-haut` isolent un des axes.
 Le shader de vue transportée n’est compilé pendant l’exécution Metal que
 si l’option QA correspondante est active. Aucun accès aux sauvegardes joueur.
+
+## Bille libre : règle « droite dans le monde »
+
+Le rendu `volume-mobile` ne vérifie pas cette règle : dans `Mac.mm`, le
+banc projette ses billes de démonstration le long de la courbe. De même,
+`CollisionCouloir.hpp::balayer` suit un segment dans **(x local, y local,
+arc s)**. C'est utile pour approcher la coque pilotée, mais la droite locale
+devient une courbe dans le monde. Dans un vrai `StepFixed` sans renvoi,
+l'ancienne bille reste à x=0, y=0, z=1946,67 cm ; lui appliquer seulement
+le nouveau repère ferait déjà dévier cette bille de 107,85 cm à droite.
+
+Le test CPU `BilleMonde` (inclus dans `source/ferro/tester.sh`) rejoue les
+quatre directions sans tracer la trajectoire sur le rail. Pendant le vol
+libre en cm, `P(t)=P0+V0*t`. Le premier contact sphère/triangle est trouvé
+sur les faces, arêtes et sommets de la peau et du sas extraits de
+`VolumeCouloir.hpp`. Pas d'échantillonnage seul des extrémités, pas de
+collision contre la boîte englobante : elle sert juste à ignorer les
+triangles éloignés. Les murs de gauche/droite frappent après 1,9686 s, ceux
+de montée/descente après 3,7066 s ; mêmes points en un long segment ou à
+120 Hz. Le sas de 108 cm au raccord est testé dans les deux sens, avec
+ouverture libre et impasse matérielle. Une brique non convexe, vraiment
+transportée par le repère du niveau, est testée au contact et sur deux
+passages libres. Le rebond spéculaire sert d'oracle géométrique : la vitesse
+repart de la vraie normale pour consommer le reste du pas sans double
+frappe. Ce n'est pas une nouvelle loi de renvoi en production.
+
+Pour activer un jour cette règle, les endroits à séparer sont précis :
+
+1. **État.** `FRicocheySimulation::StepFixed`, les extras et le retour
+   raquette supposent `BallDepth` relatif à la coque et une avance selon Z.
+   Une bille libre courbe réclame position et vitesse **mondiales** ; s
+   et le repère restent des coordonnées auxiliaires de navette, d'index
+   de secteur et d'objets attachés. Une bille collée et le service
+   emploient au contraire le vrai repère instantané de la raquette.
+2. **Contacts et raccord.** `Partie.cpp` résout aujourd'hui le retour
+   longitudinal via `ResolveGateLongitudinalHit` et promeut l'aperçu avec
+   `AdvanceToStage`. Il faut un test monde continu pour sas/obstacle/raquette
+   mobiles, un ordre d'événements unique par temps du contact, et
+   continuer le reliquat. La promotion du secteur ne doit pas recaler une
+   bille au point (x,y) du nouveau repère ni tourner sa vitesse libre.
+   Gérer source sonore, bonus, départ masqué, Multi et reprise séparément.
+3. **Rendu/pilotage.** `Scene.hpp`/transformation du shader et caméra
+   conservent le repère local pour les parois, matériaux, sas, volumes
+   d'obstacles et projections. Une bille en vol doit en revanche être
+   dessinée à sa position monde, jamais repassée à travers `placer`. Le
+   pilote doit estimer ses futurs vrais contacts, pas présumer que le
+   virage emporte latéralement la bille. L'Infini et sa Démo doivent être
+   qualifiés par des commandes légitimes sur le même moteur.
+
+Le banc couvre des triangles **immobiles pendant le pas**, un départ
+sans pénétration, des contacts isolés, et le maillage CPU témoin (pas le
+tube analytique ni son rendu d'ombrage). Ne démontre pas des surfaces
+mobiles, collisions multiples, départ dans la matière, vraie raquette
+mobile, restitution de jeu, cadence GPU, jouabilité complète ou miroir
+courbe. Aucun rendu ni mode joueur n'est activé par ce test.

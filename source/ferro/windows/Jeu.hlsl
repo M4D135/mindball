@@ -260,9 +260,9 @@ static float2 pluieGravee(float3 q,float3 normale,float4 horloge){
     const float2 cellule=float2(frac(colonne),frac(ligne));
     const float2 grille=(cellule-float2(.18f,.12f))*float2(7.85f,6.6f);
     if(any(grille<0.f)||any(grille>=5.f))return float2(0,0);
-    const uint2 point=uint2(grille);
+    const uint2 pixelGlyphe=uint2(grille);
     const uint index=melangerGravure(id^asuint(int(floor(ligne))));
-    const uint empreinte=(alphabetParoi[index&7u]>>(point.x+5u*point.y))&1u;
+    const uint empreinte=(alphabetParoi[index&7u]>>(pixelGlyphe.x+5u*pixelGlyphe.y))&1u;
     const float2 carre=abs(frac(grille)-.5f);
     const float plein=1.f-smoothstep(.26f,.49f,max(carre.x,carre.y));
     const float queue=frac((ligne+float((id>>8u)&15u))*0.1124f);

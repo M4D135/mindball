@@ -16,6 +16,7 @@
 #include "CockpitMetal.hpp"
 #include "NavetteR01.hpp"
 #include "RealisationDemo.hpp"
+#include "FormatFenetre.hpp"
 #include "OptiqueBilles.hpp"
 #include "OptiquePassage.hpp"
 #include "VitrailVortex.hpp"
@@ -779,22 +780,24 @@ struct PorteGPU {
     const auto taille=self.bounds.size;
     if(portrait&&taille.width>taille.height)cadreLarge=win.frame;
     if(!portrait&&!NSIsEmptyRect(cadreLarge)&&NSContainsRect(visible,cadreLarge)){
-        [win setFrame:cadreLarge display:YES];
-        return;
+        const auto restaure=[win contentRectForFrameRect:cadreLarge].size;
+        if(restaure.width>restaure.height){
+            const auto min=formatfenetre::ajuster({400.,330.},{restaure.width,restaure.height});
+            win.contentMinSize=NSMakeSize(min.largeur,min.hauteur);
+            [win setFrame:cadreLarge display:YES];
+            return;
+        }
     }
     // Limiter la zone de contenu, en comptant la barre de titre dans le cadre.
     const NSRect disponible=[win contentRectForFrameRect:NSInsetRect(visible,10.,10.)];
-    if(disponible.size.width<1.||disponible.size.height<1.)return;
-    const CGFloat petit=std::min(taille.width,taille.height);
-    const CGFloat grand=std::max(taille.width,taille.height);
-    const CGFloat w=portrait?std::max<CGFloat>(440.,petit):std::max<CGFloat>(720.,grand);
-    const CGFloat h=portrait?std::max<CGFloat>(680.,grand):std::max<CGFloat>(440.,petit);
-    const CGFloat scale=std::min({1.,disponible.size.width/w,disponible.size.height/h});
-    const auto minimum=win.contentMinSize;
-    const CGFloat bw=std::min(disponible.size.width,std::max(minimum.width,std::floor(w*scale)));
-    const CGFloat bh=std::min(disponible.size.height,std::max(minimum.height,std::floor(h*scale)));
-    NSRect cadre=[win frameRectForContentRect:NSMakeRect(0.,0.,bw,bh)];
-    cadre.origin=NSMakePoint(NSMidX(visible)-NSWidth(cadre)*.5,NSMidY(visible)-NSHeight(cadre)*.5);
+    const auto cible=formatfenetre::proposer({taille.width,taille.height},
+        {disponible.size.width,disponible.size.height},portrait);
+    if(cible.contenu.largeur<2.||cible.contenu.hauteur<2.)return;
+    win.contentMinSize=NSMakeSize(cible.minimum.largeur,cible.minimum.hauteur);
+    NSRect cadre=[win frameRectForContentRect:NSMakeRect(0.,0.,cible.contenu.largeur,cible.contenu.hauteur)];
+    const auto place=formatfenetre::centrer({NSMinX(visible),NSMinY(visible)},
+        {NSWidth(visible),NSHeight(visible)},{NSWidth(cadre),NSHeight(cadre)});
+    cadre.origin=NSMakePoint(place.x,place.y);
     [win setFrame:cadre display:YES];
 }
 -(void)appliquerAudio {
@@ -1203,7 +1206,13 @@ struct PorteGPU {
     else if(e.keyCode==126)haut=NO;
     else [super keyUp:e];
 }
--(void)mtkView:(MTKView*)v drawableSizeWillChange:(CGSize)s{partie.fenetre(v.bounds.size.width,v.bounds.size.height);}
+-(void)mtkView:(MTKView*)v drawableSizeWillChange:(CGSize)s{
+    (void)s;
+    // Le rendu prend toujours les nouvelles dimensions, la simulation ne
+    // change de gabarit qu'en choisissant un nouveau vol, jamais à un rebond.
+    if(!formatfenetre::figeMonde(etat.ecran>=ui::Ecran::Jeu,etat.aideEnPause))
+        partie.fenetre(v.bounds.size.width,v.bounds.size.height);
+}
 -(NSArray<id<MTLTexture>>*)charger:(NSString*)nom{
     if(nom.length==0) nom=@"riveted_steel";
     if(surfaces[nom])return surfaces[nom];
@@ -1628,13 +1637,29 @@ struct PorteGPU {
             case 10:frappe(NO);exige(etat.ecran==E::Options&&NSEqualRects(orientationDepartQA,self.window.frame),"deuxième D dans Options");
                 [self agir:{A::Retour}];[self commencerArcade];break;
             case 14:{
-                const auto avant=partie.etat(); const auto trace=partie.trajectoireQA();
+                const auto avant=partie.etat();const auto trace=partie.trajectoireQA();
+                const auto monde=partie.monde();
                 frappe(NO);
                 exige(etat.ecran==E::Jeu&&cadreCorrect(),"D en Voyage : portrait");
                 frappe(NO);
                 exige(etat.ecran==E::Jeu&&NSEqualRects(orientationDepartQA,self.window.frame)&&
-                       partie.etat().Tick==avant.Tick&&partie.trajectoireQA()==trace,"D en Voyage : reversibilité sans changer la partie");
-                printf("ORIENTATION NATIVE : portrait %.0f×%.0f centré ; paysage %.0f×%.0f restauré ; clic et D, Option et Voyage ; répétition ignorée.\n",
+                       partie.etat().Tick==avant.Tick&&partie.trajectoireQA()==trace&&partie.monde()==monde,
+                       "D en Voyage : réversibilité sans changer la partie");
+                frappe(NO);
+                exige(cadreCorrect()&&partie.monde()==monde,"retour portrait pendant le vrai Voyage");
+                [self agir:{A::Confort}];
+                [self agir:{A::Pause}];
+                exige(etat.ecran==E::Pause&&etat.confort,"vraie Pause depuis le portrait");
+                break;
+            }
+            case 15:{
+                const auto trace=partie.trajectoireQA();const auto monde=partie.monde();
+                frappe(NO);
+                exige(etat.ecran==E::Pause&&NSEqualRects(orientationDepartQA,self.window.frame)&&
+                    partie.trajectoireQA()==trace&&partie.monde()==monde,"D en Pause Confort : monde inchangé");
+                [self agir:{A::Reprendre}];
+                exige(etat.ecran==E::Jeu&&etat.confort&&partie.monde()==monde,"vraie reprise en paysage");
+                printf("ORIENTATION NATIVE : portrait %.0f×%.0f centré ; paysage %.0f×%.0f restauré ; clic et D, Option et Voyage/Pause/Confort ; répétition ignorée.\n",
                        orientationPortraitQA.size.width,orientationPortraitQA.size.height,orientationDepartQA.size.width,orientationDepartQA.size.height);
                 exit(0);
             }
@@ -2111,7 +2136,8 @@ struct PorteGPU {
 #endif
             if(etat.demo||gele||etat.ecran==E::Titre)suiviSasMobile={};
             sceneJeu.construire(partie,a.width,a.height,etat.palette,etat.confort,effetsDuMonde,fondu,atmosphere,
-                repere,spectacle,condensation,galeries,lodAtelier,etat.demo||gele||etat.ecran==E::Titre?nullptr:&suiviSasMobile);
+                repere,spectacle,condensation,galeries,lodAtelier,etat.demo||gele||etat.ecran==E::Titre?nullptr:&suiviSasMobile,
+                !etat.demo&&!gele&&etat.ecran>=E::Jeu);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(test&&gele&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_MULTI"] isEqualToString:@"oui"]){
                 // Deux billes supplémentaires pour la photo app native :

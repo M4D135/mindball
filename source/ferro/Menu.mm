@@ -2,6 +2,7 @@
 // Les dimensions virtuelles servent au dessin et aux zones de clic. Seule la
 // toile FERRO applique le facteur d'échelle de l'écran Retina.
 #include "Menu.hpp"
+#include "FormatFenetre.hpp"
 #include "VerreUI.hpp"
 #include "Partie.hpp"
 #include "BossVoyage.hpp"
@@ -1304,7 +1305,8 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         const double z=State.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeil.z;
         if(z>2.){
             const auto demi=jeu.demiRaquette();
-            const auto f=jeu.focale(etat.confort)/(2.*z);
+            const auto f=formatfenetre::focaleAffichee(jeu.focale(etat.confort),largeur/hauteur,
+                monde.X,monde.Y,oeil.x,oeil.y,z)/(2.*z);
             const auto sx=f*W/std::max(1.,monde.Y*largeur/hauteur);
             const auto sy=f*H/std::max(1.,monde.Y);
             const auto visible=[&](FVector2D p){

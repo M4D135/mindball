@@ -1,4 +1,5 @@
 #pragma once
+#include "FormatFenetre.hpp"
 #include "Partie.hpp"
 #include "TrameAmiga.hpp"
 #include "Effets.hpp"
@@ -378,7 +379,7 @@ struct Scene {
             poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true,Partie::VueSasMobile* suiviSasMobile=nullptr){
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true,Partie::VueSasMobile* suiviSasMobile=nullptr,bool ajusterPortrait=false){
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
@@ -390,7 +391,9 @@ struct Scene {
             if(lumiere=="pulse"||lumiere=="disco"||lumiere=="strobe")
                 energie+=.14f*std::sin(jeu.temps()*(lumiere=="pulse"?3.f:7.f));
         }
-        vue={{largeur,hauteur,jeu.focale(confort),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
+        vue={{largeur,hauteur,ajusterPortrait?formatfenetre::focaleAffichee(jeu.focale(confort),
+             hauteur>0?double(largeur)/hauteur:1.,w,h,oeilSecurise.x,oeilSecurise.y,
+             e.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeilSecurise.z):jeu.focale(confort),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
              palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f),
              {float(oeilSecurise.x),float(oeilSecurise.y),float(oeilSecurise.z),0}};

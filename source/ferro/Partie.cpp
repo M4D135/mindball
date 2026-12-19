@@ -632,6 +632,10 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
                 const double u=std::clamp(1.-(d-24.)/portee,0.,1.);const double poids=u*u*(3.-2.*u);
                 // L'axe du sas anticipé est valide là-bas, pas forcément
                 // ici. Interdire à l'œil de pénétrer une caisse voisine.
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(TEMOIN_COQUE_CHEAT)
+                // Compilé uniquement dans le petit témoin QA, jamais dans le jeu.
+                return {loin.axe.X*poids,loin.axe.Y*poids,z};
+#else
                 const auto cible=loin.axe*poids;
                 if(!navigation(z-5,z+5,marge,cible,temps(),false).solide)
                     return {cible.X,cible.Y,z};
@@ -644,6 +648,7 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
                     else bon=f;
                 }
                 return {cible.X*bon,cible.Y*bon,z};
+#endif
             }
         }
     }

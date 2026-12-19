@@ -502,7 +502,12 @@ bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false
 }
 
 int main(int argc,char** argv){
+#ifdef _WIN32
+    // Le CRT Windows ne propose pas de tampon ligne portable.
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+#else
     std::setvbuf(stdout,nullptr,_IOLBF,0);
+#endif
     const int mode=argc>1?std::stoi(argv[1]):-2;
     const bool portrait=argc>2&&std::string(argv[2])=="compact";
     const char* trace=argc>3?argv[3]:nullptr;

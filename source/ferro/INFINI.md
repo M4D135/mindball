@@ -59,3 +59,16 @@ Compiler avec `RICOCHEY_QA=1` et créer le dossier de captures d'abord. Ce
 test natif cale le début juste avant le raccord ; ce n'est pas un vol manuel
 complet. Les sections parcourues au pilote sont les vrais pas du moteur,
 sans la pose forcée du test de rendu.
+
+## Syncope, les trois ateliers
+
+Certaines graines insèrent un triptyque Balance, Séquenceur, Échappée
+après le seizième secteur. Portiques décalés, ouvertures rondes à rythme
+régulier, puis losanges de plus en plus larges et espacés : ce sont des
+portes et des cargos physiques, sans changement de la simulation. Les
+ascenseurs, doubles guillotines et secteurs hors Syncope sont inchangés.
+
+Le contrôle Windows `infini_syncope_geometrie_raccords` et le test partagé
+`SyncopeInfini` vérifient 50 graines, quatre formats et quatre vols
+continus de 64 raccords sans boost. Les portes et leurs cargos passent
+par le maillage commun déjà utilisé par Direct3D, sans shader spécifique.

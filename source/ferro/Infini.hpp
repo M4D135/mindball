@@ -1,9 +1,11 @@
 #pragma once
 #include "RicocheyLevelData.h"
+#include "SyncopeInfini.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cmath>
+#include <utility>
 
 namespace infini {
 // Grammaire du vaisseau, pas une permutation des 150 stages. Chaque élément
@@ -42,7 +44,7 @@ inline int atelierDuSecteur(uint64_t index,uint64_t graine){
     return ordre[index%6];
 }
 
-inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
+inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine,bool syncope=true){
     struct Atelier {const char* nom;const char* mur;const char* sol;const char* couleur;float ton;};
     constexpr Atelier ateliers[]={
         {"QUAI NEON","brushed_steel","grid","69e2ff",.54f},
@@ -162,6 +164,9 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
         colis.Id="derive-ravitaillement";colis.Kind="life";colis.Z=935.f;
         s.PowerUps.Add(colis);
     }
+    if(syncope)
+        if(const int salle=salleSyncope(index,graine);salle>=0)
+            return construireSyncope(std::move(s),salle,index,graine);
     return s;
 }
 }

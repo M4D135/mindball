@@ -54,13 +54,14 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     case "$suite" in
         BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
         Camera) objets=("${jeu[@]}" "$build/Son.o") ;;
         Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
+        SyncopeInfini) objets=("${jeu[@]}" "$build/Portes.o" "$build/Son.o") ;;
         Manette) objets=("$build/Manette.o") ;;
         Attract|Horloge|Serre|ReliefParoi) objets=() ;;
         Effets|Arcade|Coque|Infini|Voyage|PlaytestVoyage) objets=("${jeu[@]}" "$build/Son.o") ;;
@@ -72,7 +73,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done

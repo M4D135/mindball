@@ -351,14 +351,24 @@ FRicocheyHoleData FRicocheyLevelPack::AdaptOpeningToWorld(
     const float HalfWorldWidth = static_cast<float>(WorldHalf.X);
     const float HalfWorldHeight = static_cast<float>(WorldHalf.Y);
     const float Scale = HalfWorldWidth / PortraitHalfWidth;
-    const float HalfOpeningWidth = Hole.Width * 0.5f;
-    const float HalfOpeningHeight = Hole.Height * 0.5f;
-    const float MaximumCenterX = FMath::Max(
-        0.0f,
-        HalfWorldWidth - FMath::Min(HalfOpeningWidth, HalfWorldWidth));
-    const float MaximumCenterY = FMath::Max(
-        0.0f,
-        HalfWorldHeight - FMath::Min(HalfOpeningHeight, HalfWorldHeight));
+    float LimiteX = HalfWorldWidth, LimiteY = HalfWorldHeight;
+    float DemiX = Hole.Width * 0.5f, DemiY = Hole.Height * 0.5f;
+    if(Hole.bContourEntier && DemiX > 0.f && DemiY > 0.f &&
+        HalfWorldWidth > 100.f && HalfWorldHeight > 100.f){
+        // Ne pas faire buter un quart de découpe contre le plafond ou les
+        // côtés. On conserve une forme entière et le même rapport de forme,
+        // y compris si un ancien pack a écrit un rectangle très haut.
+        constexpr float rive=38.f;
+        const float angle=FMath::DegreesToRadians(Hole.Rotation);
+        const float c=FMath::Abs(FMath::Cos(angle)),s=FMath::Abs(FMath::Sin(angle));
+        const float contourX=DemiX*c+DemiY*s,contourY=DemiY*c+DemiX*s;
+        LimiteX-=rive;LimiteY-=rive;
+        const float remise=FMath::Min(1.f,FMath::Min(LimiteX/contourX,LimiteY/contourY));
+        Adapted.Width*=remise;Adapted.Height*=remise;
+        DemiX=contourX*remise;DemiY=contourY*remise;
+    }
+    const float MaximumCenterX = FMath::Max(0.f,LimiteX-DemiX);
+    const float MaximumCenterY = FMath::Max(0.f,LimiteY-DemiY);
     Adapted.X = FMath::Clamp(Hole.X * Scale, -MaximumCenterX, MaximumCenterX);
     Adapted.Y = FMath::Clamp(Hole.Y, -MaximumCenterY, MaximumCenterY);
     if (Hole.Axis.Equals(TEXT("x"), ESearchCase::IgnoreCase))
@@ -842,6 +852,17 @@ bool FRicocheyLevelPack::LoadBundledEpisode(int32 numero) {
         Stage.Gates.Sort([](const FRicocheyGateData& A, const FRicocheyGateData& B) { return A.Z < B.Z; });
         Stage.Obstacles.Sort([](const FRicocheyObstacleData& A, const FRicocheyObstacleData& B) { return A.Z < B.Z; });
         ApplyPassageComfort(Stage);
+        for(auto& Porte:Stage.Gates){
+            if(Porte.Holes.Num()!=1)continue;
+            auto& Coupe=Porte.Holes[0];
+            Coupe.bContourEntier=OpeningCornerRadius(Coupe)>0.f&&
+                Coupe.Mode.Equals(TEXT("fixed"),ESearchCase::IgnoreCase);
+            if(Coupe.bContourEntier&&FMath::Abs(Coupe.Y)+Coupe.Height*.5f>235.f){
+                // Une dalle amincie, pas un tunnel supplémentaire projeté
+                // comme un montant saillant au bord de l'ouverture.
+                Porte.Thickness=FMath::Min(Porte.Thickness,86.f);
+            }
+        }
         ParsedStages.Add(MoveTemp(Stage));
     }
 

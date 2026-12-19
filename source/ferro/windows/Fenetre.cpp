@@ -561,6 +561,34 @@ int essai(bool warp,const std::filesystem::path& log){
             }else serre=false;
         }else serre=false;
     }else serre=false;
+    // Rejouer la porte du niveau 5 signalée depuis le Mac, dans deux formats.
+    for(const bool portrait:{false,true}){
+        if(!jeu.demarrer(ERicocheyRunMode::Episode1,4)||jeu.stage().Gates.IsEmpty()){serre=false;continue;}
+        const auto& g=jeu.stage().Gates[0];
+        const int largeur=portrait?440:1100, hauteur=portrait?956:690;
+        jeu.fenetre(largeur,hauteur);gpu.dimensionner(largeur,hauteur);
+        jeu.poseQA(g.Z-700.f,g.Z-40.f,0,90.f);
+        image.construire(jeu,largeur,hauteur,false,false,nullptr,false,true,false,false);
+        const auto montage=std::find_if(image.objets.begin(),image.objets.end(),[&](const auto& o){
+            return o.porte>=0&&std::abs(o.pose.centre.z-g.Z)<.1f;
+        });
+        if(montage==image.objets.end()||image.portes[montage->porte].trous.IsEmpty()){serre=false;continue;}
+        const auto& p=image.portes[montage->porte];
+        const auto& h=p.trous[0];
+        const auto angle=FMath::DegreesToRadians(h.Rotation);
+        const float cc=std::abs(std::cos(angle)),ss=std::abs(std::sin(angle));
+        const auto mur=p.largeur-std::abs(h.X)-.5f*(h.Width*cc+h.Height*ss);
+        const auto plafond=p.hauteur-std::abs(h.Y)-.5f*(h.Height*cc+h.Width*ss);
+        const bool entier=g.Id=="l05_g00"&&h.bContourEntier&&mur>=37.9f&&plafond>=37.9f
+            &&p.epaisseur<=86.f&&FRicocheyLevelPack::OpeningAdmits(h,{h.X,h.Y},64.f);
+        image.vue.oeil={0,0,g.Z-900.f,0};
+        gpu.lumiere(.15f,0,{},{});
+        gpu.rendre(image);
+        const auto pixels=gpu.couleurs(log.parent_path()/(portrait?L"Pose-Porte-Entiere-Portrait.bmp":L"Pose-Porte-Entiere-Paysage.bmp"));
+        serre=serre&&entier&&pixels>500;
+        out<<"Porte fixe secteur 5 "<<(portrait?"portrait":"paysage")<<" : rive "<<mur<<"/"<<plafond
+           <<" cm, chant "<<p.epaisseur<<" cm, contour et passage "<<(entier?"OK":"ECHEC")<<".\n";
+    }
     // Le même contour mobile, au même instant, sert au rendu et à la simulation.
     for(const int secteur:{3,7}){
         if(!jeu.demarrerInfiniQA(2,secteur,1)||jeu.stage().Gates.IsEmpty()){serre=false;continue;}

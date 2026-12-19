@@ -25,6 +25,7 @@ struct RICOCHEY_API FRicocheyHoleData
     float OpenTime = 2.55f;
     float CloseTime = 0.78f;
     float TransitionTime = 0.42f;
+    bool bContourEntier = false; // Ouverture unique fixe des packs restaurés.
 };
 
 struct RICOCHEY_API FRicocheyGateData

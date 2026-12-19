@@ -185,7 +185,11 @@ struct Application {
             case win::CibleAccueil::Nouveau:action(Nouveau);break;
             case win::CibleAccueil::Demo:action(Demo);break;
             case win::CibleAccueil::Aide:
-                MessageBoxW(fenetre,L"Dirige la raquette à la souris.\nClic gauche ou Espace : lancer et avancer.\nClic droit ou S : turbo.\nÉchap : pause.",L"Ricochey · Aide",MB_OK|MB_ICONINFORMATION);break;
+                MessageBoxW(fenetre,win::traduire(langueAide,
+                    L"Dirige la raquette à la souris.\nClic gauche ou Espace : lancer et avancer.\nClic droit ou S : turbo.\nÉchap : pause.",
+                    L"Move the paddle with the mouse.\nLeft click or Space: serve and move.\nRight click or S: boost.\nEscape: pause.",
+                    L"Mueve la pala con el ratón.\nClic izquierdo o Espacio: saca y avanza.\nClic derecho o S: turbo.\nEsc: pausa."),
+                    win::traduire(langueAide,L"Ricochey · Aide",L"Ricochey · Help",L"Ricochey · Ayuda"),MB_OK|MB_ICONINFORMATION);break;
             case win::CibleAccueil::Options:{
                 const auto options=GetSubMenu(GetMenu(fenetre),1);
                 POINT p{mx,my};ClientToScreen(fenetre,&p);
@@ -213,9 +217,15 @@ struct Application {
         if(n==Voyage||n==Infini)commencer(n);
         if(n==Nouveau){
             if(point&&!point->terminee()&&MessageBoxW(fenetre,
-                point->bareme==1?L"Le Voyage classique sera conservé. Commencer un nouveau Voyage FERRO 2 ?":
-                L"Le point de reprise FERRO 2 sera remplacé. Recommencer à partir du premier sas ?",
-                L"Nouveau Voyage",MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+                point->bareme==1?win::traduire(langueAide,
+                    L"Le Voyage classique sera conservé. Commencer un nouveau Voyage FERRO 2 ?",
+                    L"The classic Journey will be kept. Start a new FERRO 2 Journey?",
+                    L"Se conservará el Viaje clásico. ¿Empezar un nuevo Viaje FERRO 2?"):
+                win::traduire(langueAide,
+                    L"Le point de reprise FERRO 2 sera remplacé. Recommencer à partir du premier sas ?",
+                    L"This will replace your FERRO 2 checkpoint. Start from the first airlock?",
+                    L"Se sustituirá tu punto de control FERRO 2. ¿Empezar desde la primera esclusa?"),
+                win::traduire(langueAide,L"Nouveau Voyage",L"New Journey",L"Nuevo Viaje"),MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
             commencer(Voyage,true);
         }
         if(n==Rejouer&&actif){

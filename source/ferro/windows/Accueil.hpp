@@ -99,11 +99,25 @@ struct Accueil {
             SelectObject(dc,old);DeleteObject(p);
         };
         auto texte=[&](Rect r,const wchar_t* t,int taille,COLORREF couleur,bool fort,bool centre=false){
-            const auto police=CreateFontW(-std::max(1,int(std::min(sx(),sy())*taille)),0,0,0,fort?FW_BOLD:FW_NORMAL,
-                FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
-            const auto old=SelectObject(dc,police);SetTextColor(dc,couleur);SetBkMode(dc,TRANSPARENT);
             RECT rr{X(r.x),Y(r.y),X(r.x+r.w),Y(r.y+r.h)};
+            // Un client portrait raccourci ne doit pas rapetisser les
+            // petites lettres autant que ses panneaux. Ajuster à la boîte
+            // et au vrai texte, surtout pour les traductions longues.
+            const float echelle=v&&taille<=19?std::min(sx(),std::max(.82f,sy())):std::min(sx(),sy());
+            const int pixel=std::max(1,std::min(int(std::lround(echelle*taille)),int(rr.bottom-rr.top-2)));
+            const auto creer=[&](int size){
+                return CreateFontW(-size,0,0,0,fort?FW_BOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
+            };
+            auto police=creer(pixel);
+            const auto old=SelectObject(dc,police);
+            SIZE mesure{};
+            GetTextExtentPoint32W(dc,t,lstrlenW(t),&mesure);
+            if(mesure.cx>rr.right-rr.left&&mesure.cx>0){
+                const auto ajustee=creer(std::max(1,int(pixel*(rr.right-rr.left)/mesure.cx)));
+                SelectObject(dc,ajustee);DeleteObject(police);police=ajustee;
+            }
+            SetTextColor(dc,couleur);SetBkMode(dc,TRANSPARENT);
             DrawTextW(dc,t,-1,&rr,DT_SINGLELINE|DT_NOPREFIX|DT_VCENTER|DT_END_ELLIPSIS|(centre?DT_CENTER:DT_LEFT));
             SelectObject(dc,old);DeleteObject(police);
         };
@@ -160,7 +174,7 @@ struct Accueil {
         ligne(m,64,W-m,64,rail);
         boite({m,22,25,4},cyan);boite({m+29,22,6,4},ambre);
         texte({m,27,105,24},L"FERRO   /   R-01",v?13:14,calme,true);
-        const auto plaque=version.empty()?std::wstring{}:L"VERSION "+version;
+        const auto plaque=version.empty()?std::wstring{}:tr(L"VERSION ",L"VERSION ",L"VERSIÓN ")+version;
         texte({v?151.f:540.f,17,v?198.f:336.f,30},plaque.c_str(),v?13:15,calme,true,true);
         texte({m-2,v?78.f:105.f,v?398.f:495.f,v?71.f:93.f},L"RICOCHEY",v?53:69,encre,true);
         boite({m,v?151.f:200.f,33,3},cyan);boite({m+37,v?151.f:200.f,12,3},ambre);

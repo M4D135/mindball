@@ -103,6 +103,16 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
                 trou.Y*=.60f;
                 trou.Amplitude*=.55f;
             }
+            // Le premier obstacle enseigne l'alignement avant les écarts
+            // du parcours. Les trois premiers secteurs gardent une fenêtre
+            // de rattrapage autour de l'axe, y compris au sommet des triangles.
+            if(index<3&&k==0){
+                trou.Width=forme==3?865.f+.22f*(trou.Width-650.f):std::max(trou.Width,650.f);
+                trou.Height=forme==3?555.f+.22f*(trou.Height-447.f):std::max(trou.Height,420.f);
+                trou.X*=.35f;
+                trou.Y*=.35f;
+                trou.Amplitude*=forme==3?.22f:.42f;
+            }
             cloison.Holes.Add(trou);s.Gates.Add(cloison);
         }else{
             // Les formations se déplacent latéralement derrière les bords

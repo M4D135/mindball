@@ -24,11 +24,19 @@ la texture et la phase du prochain obstacle ne changent pas en franchissant
 la frontière ; le numéro du HUD augmente, sans retour au premier secteur
 tous les 50.
 
-Les tests couvrent 8 320 variantes géométriques (128 graines) et trois
-formats. Ils échantillonnent l'axe réellement libre par ouverture et pose
-cargo, vérifient 15 360 raccords entre groupes sur 1 024 graines, rejouent
-12 transitions à l'identique avec la même graine et suivent au pilote
-256 transitions depuis quatre profondeurs du parcours. Ils vérifient la
+Dans les trois premiers secteurs, le premier sas laisse une fenêtre
+autour de l'axe pour rattraper une visée un peu décalée, y compris si le
+vantail coulisse. Les autres sas, cargos et paliers sont inchangés.
+
+Les tests couvrent 8 320 variantes géométriques (128 graines) et quatre
+formats jusqu'au 2,4:1. Ils échantillonnent l'axe réellement libre par
+ouverture et pose cargo, vérifient 15 360 raccords entre groupes sur
+1 024 graines et rejouent 12 transitions à l'identique. En plus, un pilote
+sans boost franchit 2 048 raccords sur 256 graines en partant de quatre
+profondeurs. Les trois premiers sas sont vérifiés sur 4 096 graines,
+quatre formats et 32 phases, dont une fenêtre de visée décalée de 80 cm
+latéralement et 60 cm verticalement pour une marge de bille de 40 cm.
+Ce banc ne mesure ni le niveau des joueurs ni leur taux de réussite. Ils vérifient la
 graine changée au lancement normal et à « Rejouer ». Le test natif peut
 prendre le chemin de départ du titre puis capturer le premier raccord :
 

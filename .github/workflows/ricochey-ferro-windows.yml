@@ -76,6 +76,9 @@ jobs:
           New-Item -ItemType Directory -Path livraison | Out-Null
           Copy-Item 'source/ferro/windows/README.md' "$bin/Lisez-moi.md"
           Copy-Item 'source/ferro/INFINI.md' "$bin/Infini.md"
+          if ((Get-FileHash 'source/ferro/ressources/Pont-R01.jpg').Hash -ne (Get-FileHash "$bin/Ressources/Pont-R01.jpg").Hash) {
+            throw 'La photo originale du pont a changé pendant le paquet.'
+          }
           $zip = 'livraison/Ricochey-Windows-x64.zip'
           Compress-Archive -Path "$bin/Ricochey.exe","$bin/Ressources","$bin/Lisez-moi.md","$bin/Infini.md" -DestinationPath $zip
           Expand-Archive $zip livraison-controle
@@ -115,5 +118,6 @@ jobs:
             build-parite/Accueil-Windows-Voyage.bmp
             build-parite/Accueil-Windows-Infini.bmp
             build-parite/Accueil-Windows-Portrait.bmp
+            build-parite/Accueil-Windows-Portrait-Reprise.bmp
           if-no-files-found: error
           retention-days: 10

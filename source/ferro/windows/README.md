@@ -34,7 +34,7 @@ Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
 - **Infini** (`2`) prépare uniquement le secteur courant et le suivant.
   Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
   ne sont pas un recyclage des épisodes.
-Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Aide et Options restent accessibles depuis le pont.
+Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Tab et Maj+Tab parcourent les commandes du pont. Aide et Options restent accessibles depuis le pont. La verrière utilise la pose originale de la Serre du Mac, recadrée avec le même ancrage dans les deux orientations. Sans image, la coursive de secours reste disponible.
 
 **Démo · 3 min** (bouton du pont, raccourci `D` au titre) lance un aperçu
 guidé, sur la même graine que le Mac, sans turbo ni passe-droit au contact

@@ -17,7 +17,7 @@ add_executable(Ricochey WIN32 Fenetre.cpp Sortie.cpp Ricochey.rc
     "${FERRO}/Portes.cpp" "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
 set_property(SOURCE Ricochey.rc APPEND PROPERTY OBJECT_DEPENDS "${FERRO}/ressources/Ricochey.ico")
 target_include_directories(Ricochey PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${FERRO}" "${GEN}" "${MOTEUR}/Public")
-target_link_libraries(Ricochey PRIVATE d3d11 d3dcompiler dxgi winmm shell32 ole32 windowscodecs uuid gdi32)
+target_link_libraries(Ricochey PRIVATE d3d11 d3dcompiler dxgi winmm shell32 ole32 windowscodecs uuid gdi32 gdiplus)
 if(MSVC)
     target_compile_options(Ricochey PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/fp:strict> $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
     set_property(TARGET Ricochey PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

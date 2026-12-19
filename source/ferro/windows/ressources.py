@@ -16,3 +16,4 @@ textures.mkdir(parents=True, exist_ok=True)
 for fichier in sorted((racine / "Surfaces").rglob("*.png")):
     if fichier.name.endswith(("_BC.png", "_N.png")):
         shutil.copyfile(fichier, textures / fichier.name)
+shutil.copyfile(ferro / "ressources" / "Pont-R01.jpg", sortie / "Pont-R01.jpg")

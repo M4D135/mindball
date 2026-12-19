@@ -133,11 +133,20 @@ void sphere(std::vector<Vert>& a,Point c){
     }
 }
 }
-int main(){
+int main(int argc,char** argv){
     try{
         using D=DirectionBanc;
-        challenger::Defi d(414,260,D::gauche);
-        const auto plan=defirecette::plan(D::gauche).value();
+        struct Parcours {const char* option;const char* titre;D sens;};
+        constexpr Parcours parcours[]={
+            {"gauche","Gauche",D::gauche},{"droite","Droite",D::droite},
+            {"monte","Montee",D::monte},{"descend","Descente",D::descend}
+        };
+        require(argc==2,"Specifier un sens");
+        const auto choix=std::find_if(std::begin(parcours),std::end(parcours),
+            [&](const auto& sens){return std::strcmp(argv[1],sens.option)==0;});
+        require(choix!=std::end(parcours),"Sens inconnu");
+        challenger::Defi d(414,260,choix->sens);
+        const auto plan=defirecette::plan(choix->sens).value();
         std::vector<Vert> volume;
         for(const auto& face:peau(d.piste(),414,260,coupesBanc()))for(const auto& s:face)
             volume.push_back({s.p[0],s.p[1],s.p[2],1});
@@ -149,11 +158,21 @@ int main(){
         }
         GPU gpu;
         unsigned prises=0,images=0;
-        double prochainArc=905.;
-        for(unsigned t=0;t<=plan.prise;++t){
+        double prochainArc=plan.vertical()?3105.:905.;
+        for(unsigned t=0;t<plan.prise;++t){
+            const auto avantPas=d.etat();
             d.pas(defirecette::commandes(plan,t,false));
-            for(const auto& c:d.contacts())prises+=c.genre==challenger::Event::Prise;
+            for(const auto& contact:d.contacts())if(contact.genre==challenger::Event::Prise){
+                require(d.etat().tick==plan.prise&&std::abs(contact.t-plan.heure)<challenger::dt/65536.,
+                    "Prise ni au pas ni a la phase attendus");
+                ++prises;
+            }
             const auto& e=d.etat();const auto p=enVue(e.oeil,e.bille);
+            if(!avantPas.tenue&&!e.tenue&&d.contacts().empty()){
+                const auto erreur=e.bille-(avantPas.bille+avantPas.vitesse*challenger::dt);
+                require(std::sqrt(dot(erreur,erreur))<1.e-7&&e.vitesse==avantPas.vitesse,
+                    "Le changement de repere ne doit pas transporter la bille libre");
+            }
             require(e.oeil.origine==d.piste()(e.arc).origine,"La camera doit suivre le repere integral");
             const auto r=d.piste()(e.arc+challenger::distanceRaquette);
             require(e.raquette.x==r.x&&e.raquette.y==r.y&&
@@ -183,7 +202,7 @@ int main(){
             const auto ex=W*.5+p.x/p.z*2.1*H*.5;
             const auto ey=H*.5+p.y/p.z*2.1*H*.5;
             require(std::hypot(sx/bille-ex,sy/bille-ey)<12.,"Projection WARP de la bille incompatible avec XYZ natif");
-            const auto nom=std::string("Virage-Gauche-")+std::to_string(e.tick)+".ppm";
+            const auto nom=std::string("Virage-")+choix->titre+"-"+std::to_string(e.tick)+".ppm";
             std::ofstream out(nom,std::ios::binary);
             out<<"P6\n"<<W<<" "<<H<<"\n255\n";out.write(reinterpret_cast<const char*>(image.data()),image.size());
             require(bool(out),"Ecriture capture");

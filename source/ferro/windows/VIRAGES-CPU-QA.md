@@ -47,10 +47,9 @@ ctest --test-dir build-virages -C Release -R '^virages_warp_' -V
 
 La peau et les cinq sas, le fond, les deux repères et le XYZ monde de
 la bille proviennent des mêmes sources. Le HLSL transforme les positions
-monde sur les trois axes, avec test de profondeur réel. Trois PPM dans le
-virage gauche montrent les quatre classes au même instant (peau, sas,
+monde sur les trois axes, avec test de profondeur réel. Trois PPM par virage (gauche, droite, montée, descente) montrent les quatre classes au même instant (peau, sas,
 raquette, bille). Le témoin sans bille vérifie que peindre la bille ne
 modifie pas les autres pixels ; le centre de sa silhouette est comparé à
-la projection du XYZ monde. Le banc exige aussi la vraie prise. Il ne
+la projection du XYZ monde. Le banc exige aussi la vraie prise (tick et phase), et vérifie que le changement de repère ne transporte jamais une bille libre loin d’un contact. Il ne
 qualifie ni les périphériques physiques ni les états Ascenseur/Perte dans
 le pipeline D3D ; ces états restent couverts séparément sur CPU.

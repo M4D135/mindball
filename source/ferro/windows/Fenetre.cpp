@@ -59,6 +59,8 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
 struct Application {
     Partie jeu;
     scene::Scene cadre;
+    Partie::VueSasMobile suiviSasMobile;
+    FVector2D gabaritSasMobile{};
     win::Cockpit cockpit;
     fx::Effets effets;
     FRicocheyInputFrame entree{};
@@ -174,6 +176,7 @@ struct Application {
         if(sauvegardes.proposer(candidate)){point=candidate;afficherPoint();}
     }
     void commencer(int quoi,bool neuf=false){
+        suiviSasMobile={};
         const bool reprendre=quoi==Voyage&&!neuf&&point&&!point->terminee();
         if(quoi==Infini)jeu=Partie{ERicocheyBareme::Ferro};
         const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf):jeu.demarrer(ERicocheyRunMode::Infinite);
@@ -330,7 +333,10 @@ struct Application {
     void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true,bool gravure=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
-        cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
+        const bool jeuNormal=actif&&!presentation;
+        if(!jeuNormal||gabaritSasMobile!=jeu.monde())suiviSasMobile={};
+        gabaritSasMobile=jeu.monde();
+        cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true,jeuNormal?&suiviSasMobile:nullptr);
         const auto audio=son::phaseMusicale();
         const bool vibre=audio.audible&&actif&&!muet&&!pause&&!confort&&!jeu.victoire()&&!jeu.perdu();
         if(vibre){dernierTemps=audio.phaseTemps;derniereMesure=audio.phaseMesure;}

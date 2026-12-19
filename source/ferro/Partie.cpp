@@ -835,6 +835,68 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
     return {0,0,z};
 }
 
+Partie::PointVue Partie::vueJeuSecurisee(VueSasMobile& suivi,bool confort) const{
+    const auto brute=vueSecurisee(confort);
+    const auto tick=etat().Tick;
+    const auto section=etat().Stage;
+    const auto z=etat().Travel-focale(confort);
+    // Garder les autres familles et les plans de présentation à
+    // l'identique. La détente vérifiée ici ne concerne qu'un ascenseur
+    // rectangulaire isolé de la scène effectivement parcourue.
+    const FRicocheyGateData* porte=nullptr;
+    double face=-1.,dos=-1.;
+    if(!PoseForcee)for(const auto& g:stage().Gates){
+        const auto fin=g.Z+std::clamp(g.Thickness,40.f,700.f);
+        if(z<g.Z-265.||z>fin+265.||g.Holes.Num()!=1||g.Holes[0].Shape!="rect"||
+            g.Holes[0].Mode!="elevator"||g.Holes[0].Rotation!=0.f)continue;
+        if(porte){porte=nullptr;break;}
+        porte=&g;face=g.Z;dos=fin;
+    }
+    if(porte)for(const auto& o:stage().Obstacles){
+        // Ne pas substituer une seule fenêtre au planificateur si un
+        // obstacle réel peut aussi affecter le segment.
+        const auto c=o.Z+o.Depth*.5;
+        const auto r=.5*std::hypot(o.Width,o.Height,o.Depth);
+        if(c+r>face-265.&&c-r<dos+265.){porte=nullptr;break;}
+    }
+    if(porte)for(const auto& g:stage().Gates)if(&g!=porte&&
+        g.Z+std::clamp(g.Thickness,40.f,700.f)>face-265.&&g.Z<dos+265.){porte=nullptr;break;}
+    if(!porte){suivi={};return brute;}
+    if(suivi.section!=section||suivi.face!=face||suivi.confort!=confort||tick<suivi.tick||tick-suivi.tick>24){
+        suivi={brute,tick,section,face,confort};return brute;
+    }
+    if(tick==suivi.tick)return suivi.pose;
+    const double pas=tick-suivi.tick;
+    const auto avant=suivi.pose;
+    const auto h=FRicocheyLevelPack::EffectiveOpening(porte->Holes[0],temps(),monde());
+    constexpr double marge=18., tampon=marge+5.+1.e-3;
+    const auto lisse=[](double u){u=std::clamp(u,0.,1.);return u*u*(3.-2.*u);};
+    const double poids=avant.z<face?
+        lisse((z-(face-240.))/(240.-tampon)):
+        avant.z>dos?lisse((dos+240.-avant.z)/(240.-tampon)):1.;
+    PointVue cible=brute;
+    cible.x=h.X*poids;cible.y=h.Y*poids;
+    // Rattraper le déplacement longitudinal réel sur plusieurs pas
+    // au lieu de sauter directement au Travel après réouverture.
+    cible.z=avant.z+std::clamp(cible.z-avant.z,-13.*pas,13.*pas);
+    auto dx=cible.x-avant.x,dy=cible.y-avant.y;
+    const auto fraction=std::min(1.,10.*pas/std::max(.0001,std::hypot(dx,dy)));
+    cible.x=avant.x+dx*fraction;cible.y=avant.y+dy*fraction;
+    auto libre=[&](PointVue o){
+        return !navigation(o.z-5.,o.z+5.,marge,{o.x,o.y},temps(),false).solide;
+    };
+    // Orienter l'œil devant la dalle, puis reprendre la progression
+    // seulement si l'enveloppe de l'œil rentre vraiment dans le trou.
+    if(!libre(cible)&&avant.z<=face-tampon){
+        cible.z=std::min(cible.z,face-tampon);
+    }
+    if(!libre(cible)){
+        if(libre(avant))cible=avant;
+        else cible=brute; // jamais de lissage en matière si le sas se referme
+    }
+    suivi={cible,tick,section,face,confort};
+    return cible;
+}
 void Partie::dimensions(FVector2D demiMonde)
 {
     if (!std::isfinite(demiMonde.X) || !std::isfinite(demiMonde.Y)

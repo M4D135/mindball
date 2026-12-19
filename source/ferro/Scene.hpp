@@ -295,11 +295,11 @@ struct Scene {
             poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true){
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,Partie::VueSasMobile* suiviSasMobile=nullptr){
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
-        const auto oeilSecurise=jeu.vueSecurisee(confort);
+        const auto oeilSecurise=suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){

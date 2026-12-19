@@ -106,6 +106,14 @@ public:
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
     struct PointVue {double x=0,y=0,z=0;};
     PointVue vueSecurisee(bool confort=false) const;
+    struct VueSasMobile {
+        PointVue pose;
+        int64 tick=-1;
+        int section=-1;
+        double face=-1.;
+        bool confort=false;
+    };
+    PointVue vueJeuSecurisee(VueSasMobile& suivi,bool confort=false) const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.

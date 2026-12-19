@@ -1280,6 +1280,13 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     const float W=bPortrait?440:956, H=bPortrait?956:440;
     FDrawCanvas C(ctx,largeur,hauteur,W,H);
     C.solide=etat.confort||etat.reduireTransparence;
+    auto badgeDemo=[&]{
+        const float w=bPortrait?280.f:258.f,h=bPortrait?28.f:24.f,x=(W-w)*.5f,y=H-h-12.f;
+        C.Verre(x,y,w,h,12,FLinearColor(.68f,.71f,.79f),false,.73f);
+        C.Centered(x+5,y,w-10,h,traduction("DÉMO · Échap ou clic pour quitter",
+            "DEMO · Esc or click to exit","DEMO · Esc o clic para salir"),bPortrait?14:12,Ink,true);
+    };
+    if(etat.demo&&etat.planExterieurDemo){badgeDemo();return;}
     // Horloge de simulation : une pause gèle les effets de présentation.
     DrawCockpitFrame(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette);
     auto consigne=[&](int code,const char* libelle){
@@ -1592,24 +1599,18 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         consigne(102,traduction("Viser : souris · Avancer : Espace","Aim: mouse · Drive: Space","Apuntar: ratón · Avanzar: Espacio"));
     else consigne(0,nullptr);
 
-    C.Circle(20,20,11,28,{.36f,.004f,.008f,.98f},4);
-    C.Circle(20,20,6,28,{1,.18f,.16f,1},12.48f);
-    C.Line({{14.72,14.72},{25.28,25.28}},{.035f,.010f,.012f,.96f},2);
-    C.Line({{25.28,14.72},{14.72,25.28}},{.035f,.010f,.012f,.96f},2);
-    AddHit(C.Rect(2,2,36,36),Action::Menu);
-    const float px=bPortrait?186.f:442.f, py=bPortrait?782.f:16.f;
-    const float pw=bPortrait?68.f:72.f, ph=bPortrait?26.f:32.f;
-    DrawCockpitSwitch(C,px,py,pw,ph,"II",{.35f,.62f,1.f},10);
-    AddHit(C.Rect(px-6,py-6,pw+12,ph+12),Action::Pause);
-    if(etat.demo) {
-        const float intensite=etat.confort?.9f:.55f+.45f*std::sin(float(maintenant)*4.f);
-        const float x=(W-320)*.5f, y=bPortrait?H*.145f:40.f;
-        C.Box(x,y,320,62,{0,0,0,.55f});
-        C.Border(x,y,320,62,{1,.84f,.2f,intensite},2);
-        C.Centered(x,y+4,320,34,Str(T::Demo),28,{1,.84f,.2f,.35f+.65f*intensite},true);
-        C.Centered(x,y+40,320,18,traduction("Échap ou clic pour quitter","Esc or click to exit","Esc o clic para salir"),11,Ink,true);
-        zones.clear();
-    } else if(etat.ecran!=Ecran::Jeu) {
+    if(!etat.demo){
+        C.Circle(20,20,11,28,{.36f,.004f,.008f,.98f},4);
+        C.Circle(20,20,6,28,{1,.18f,.16f,1},12.48f);
+        C.Line({{14.72,14.72},{25.28,25.28}},{.035f,.010f,.012f,.96f},2);
+        C.Line({{25.28,14.72},{14.72,25.28}},{.035f,.010f,.012f,.96f},2);
+        AddHit(C.Rect(2,2,36,36),Action::Menu);
+        const float px=bPortrait?186.f:442.f, py=bPortrait?782.f:16.f;
+        const float pw=bPortrait?68.f:72.f, ph=bPortrait?26.f:32.f;
+        DrawCockpitSwitch(C,px,py,pw,ph,"II",{.35f,.62f,1.f},10);
+        AddHit(C.Rect(px-6,py-6,pw+12,ph+12),Action::Pause);
+    }else badgeDemo();
+    if(!etat.demo&&etat.ecran!=Ecran::Jeu){
         // Aucun clic ne peut traverser un écran de fin ou de pause.
         zones.clear();
         bilan(C,bPortrait,etat,W,H,State,AddHit);

@@ -389,6 +389,33 @@ int main(int argc,char** argv){
             }
         }
         printf("Options, mise à jour, langues, reprise, rejouer et retour : 3 langues contrôlées.\n");
+        Partie vueDemo;
+        vueDemo.fenetre(t.w,t.h);assert(vueDemo.demarrerPresentation());
+        etat.ecran=E::Jeu;etat.demo=true;
+        for(int langue=0;langue<3;++langue){
+            etat.langue=langue;
+            etat.planExterieurDemo=true;
+            CGContextClearRect(ctx,CGRectMake(0,0,t.w,t.h));
+            menu.dessiner(ctx,t.w,t.h,etat,vueDemo);
+            const std::vector<unsigned char> badge(pixels,pixels+t.w*t.h*4);
+            size_t encre=0;
+            for(int i=0;i<t.w*t.h;++i)encre+=badge[i*4+3]>0;
+            assert(encre>50&&encre<double(t.w*t.h)*.04);
+            menu.tempsEffets(.37f);
+            CGContextClearRect(ctx,CGRectMake(0,0,t.w,t.h));
+            menu.dessiner(ctx,t.w,t.h,etat,vueDemo);
+            assert(memcmp(badge.data(),pixels,badge.size())==0);
+            if(argc>1&&t.w==1280)sortirImage(ctx,std::string(argv[1])+"/Demo-Badge-"+std::to_string(langue)+".png");
+            etat.planExterieurDemo=false;
+            menu.dessiner(ctx,t.w,t.h,etat,vueDemo);
+            assert(clicBilan(20,20).action==A::Aucune);
+            assert(clicBilan(t.portrait?220:478,t.portrait?795:32).action==A::Aucune);
+        }
+        etat.demo=false;
+        menu.dessiner(ctx,t.w,t.h,etat,vueDemo);
+        assert(clicBilan(20,20).action==A::Menu);
+        assert(clicBilan(t.portrait?220:478,t.portrait?795:32).action==A::Pause);
+        puts("Démo : badge stable et borné en trois langues, aucun faux bouton ; HUD joueur intact.");
         CGContextRelease(ctx);
     }
 }

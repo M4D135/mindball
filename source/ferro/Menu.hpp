@@ -29,7 +29,7 @@ struct Etat {
     bool sonActif=true,musiqueActive=true;
     bool confort = false, palette = false, pleinEcran = false, grandHUD = false;
     bool nouveauRecord = false, infini = true, avance = false, boost = false;
-    bool demo = false, croisiereRapide = false;
+    bool demo = false, croisiereRapide = false, planExterieurDemo = false;
     bool reduireTransparence = false, aideEnPause = false;
     int repriseVoyage=-1;
     bool voyageNonSauve=false;

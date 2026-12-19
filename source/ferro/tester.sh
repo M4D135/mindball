@@ -54,11 +54,11 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation RealisationDemo Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
     case "$suite" in
         BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
-        Partie|Presentation|OuvertureNavette|VitrailVortex|TrajetCouloir|CollisionCouloir|CoqueDecalage|ChampOpaque|SphereMobile|RaccordBalle|ColleSolide|BilleLibreSas) objets=("${jeu[@]}") ;;
+        Partie|Presentation|RealisationDemo|OuvertureNavette|VitrailVortex|TrajetCouloir|CollisionCouloir|CoqueDecalage|ChampOpaque|SphereMobile|RaccordBalle|ColleSolide|BilleLibreSas) objets=("${jeu[@]}") ;;
         OeilSas|RamureSas|ServiceBalle) objets=("${jeu[@]}" "$ricochey/Private/RicocheySurfaceCatalog.cpp") ;;
         Camera|GalerieVitree|ObjetsBonus|ChoixRealite) objets=("${jeu[@]}" "$build/Son.o") ;;
         DubRespiration) objets=("${jeu[@]}" "$build/Son.o") ;;
@@ -77,7 +77,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation RealisationDemo Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done

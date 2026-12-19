@@ -15,7 +15,7 @@
 #include "Scene.hpp"
 #include "CockpitMetal.hpp"
 #include "NavetteR01.hpp"
-#include "NavetteOuverture.hpp"
+#include "RealisationDemo.hpp"
 #include "OptiqueBilles.hpp"
 #include "OptiquePassage.hpp"
 #include "VitrailVortex.hpp"
@@ -187,7 +187,7 @@ struct PorteGPU {
     bool partieProfil;
     bool retourSansEcritureDemo;
     demo::Cycle attract;
-    navetteouverture::UnPlan planExterieur;
+    realisationdemo::Realisateur realisateurDemo;
     id<MTLBuffer> lotsNavette[navetter01::Nombre];
     NSUInteger sommetsNavette[navetter01::Nombre];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -619,7 +619,7 @@ struct PorteGPU {
     etat.baremeScore=int(partie.bareme());
     retourSansEcritureDemo=true;
     etat.mode=int(ERicocheyRunMode::Infinite);
-    planExterieur.nouveau();
+    realisateurDemo.nouveau();
     partieProfil=false;dernierStageProfil=-1;
     etat.ecran=ui::Ecran::Jeu;etat.demo=true;effetsVisuels={};
     etat.nouveauRecord=false;reste=0;
@@ -1901,6 +1901,10 @@ struct PorteGPU {
                 const auto teinte=scene::Scene::paletteNeon(partie.stage().Theme,etat.palette);
                 collecteVision.avancer(partie);
                 effetsVisuels.pas(partie,{teinte.x,teinte.y,teinte.z,teinte.w},etat.confort);
+                if(attract.presentation())
+                    realisateurDemo.pas(partie,true,etat.confort||basculePleinEcran,
+                        a.width,a.height,effetsVisuels.doseCapsule(etat.confort)>.001f);
+
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 if(captureFrontQA&&!departFrontQA){
                     const auto& ev=partie.evenements();
@@ -2009,29 +2013,22 @@ struct PorteGPU {
         auto cmd=[file commandBuffer];
         const bool enJeu=etat.ecran>=E::Jeu;
         const float rect[4]={0,0,1,1};
-        const bool presentation=etat.ecran==E::Jeu&&etat.demo&&attract.presentation()&&
-                                partie.etat().Stage==0&&!partieProfil;
-        const auto tickNavette=partie.etat().Tick;
-        const bool cadreNavette=navetteouverture::format(a.width,a.height,
-                                  sortieQA.width,sortieQA.height);
-        const bool possibleNavette=presentation&&tickNavette>=navetteouverture::premier&&
-            tickNavette<=navetteouverture::dernier&&!partie.obstructionDemo()&&
-            partie.chocCoque()<=.001f&&!partie.etat().bBallStuck&&
-            navetteouverture::libre(partie.stage(),partie.etat().Travel);
-        const bool navetteExterieure=planExterieur.lire(presentation,
-            cadreNavette&&!etat.confort&&!basculePleinEcran,possibleNavette,partie.etat().Tick);
-        // Une allocation statique de ~420 Kio, au tout début de la
-        // présentation qualifiée et jamais au premier plan extérieur.
-        if(presentation&&cadreNavette&&!etat.confort&&tickNavette<navetteouverture::premier&&!lotsNavette[0]){
+        const bool presentation=etat.ecran==E::Jeu&&etat.demo&&attract.presentation()&&!partieProfil;
+        const bool cadreNavette=realisationdemo::format(a.width,a.height)&&!etat.confort&&!basculePleinEcran;
+        const auto plan=realisateurDemo.plan;
+        // Préparer le véritable vaisseau aussi tôt que possible ; aucune
+        // géométrie ajoutée lors de la simulation ou de la coupe.
+        if(presentation&&cadreNavette&&!lotsNavette[0]){
             const auto maille=navetter01::maillage<Sommet>();
             for(size_t k=0;k<maille.size();++k){
                 lotsNavette[k]=[self.device newBufferWithBytes:maille[k].data()
                     length:maille[k].size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
                 sommetsNavette[k]=maille[k].size();
-                if(!lotsNavette[k]){planExterieur.clos=true;break;}
+                if(!lotsNavette[k])break;
             }
         }
-        const bool montrerNavette=navetteExterieure&&lotsNavette[navetter01::Verriere]!=nil;
+        const bool montrerNavette=presentation&&cadreNavette&&bool(plan)&&
+                                   lotsNavette[navetter01::Verriere]!=nil;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* verificationNavette=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_OUVERTURE_NAVETTE"]:nil;
         NSString* photoNavette=nil;
@@ -2042,7 +2039,7 @@ struct PorteGPU {
                 printf("DÉMO NAVETTE : extérieur au tick %lld, trajet %.3f, vue %.0fx%.0f (%zux%zu GPU), profil=%d.\n",
                   (long long)e.Tick,e.Travel,a.width,a.height,sortieQA.width,sortieQA.height,int(partieProfil));
             }
-            if(!navetteCockpitQA&&!montrerNavette&&e.Tick>=118){
+            if(!navetteCockpitQA&&!montrerNavette&&navetteImagesQA>0){
                 photoNavette=@"Navette-Cockpit.png";navetteCockpitQA=true;
                 printf("DÉMO NAVETTE : cockpit au tick %lld, trajet %.3f.\n",(long long)e.Tick,e.Travel);
             }
@@ -2107,8 +2104,8 @@ struct PorteGPU {
             }
 #endif
             if(montrerNavette){
-                sceneJeu.vue.oeil={-206.f,-119.f,-126.f,0.f};
-                sceneJeu.vue.projection.z=437.f;
+                sceneJeu.vue.oeil={plan.oeil.x,plan.oeil.y,plan.oeil.z,0.f};
+                sceneJeu.vue.projection.z=plan.focale;
             }
             const auto sonVisible=son::phaseMusicale();
             bool vibre=!gele&&sonVisible.audible&&etat.musiqueActive&&etat.musique>0&&
@@ -2318,7 +2315,7 @@ struct PorteGPU {
                 }
                 const float plan[4]={miroir?1.f:0.f,solY,reflets&&!miroir?float(w):0.f,reflets&&!miroir?float(h):0.f};
                 [enc setVertexBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
-                const float planNavette[]{-1.f,plan[1],.421f,.208f};
+                const float planNavette[]{-1.f,plan[1],realisateurDemo.plan.lacet,realisateurDemo.plan.tangage};
                 [enc setVertexBytes:montrerNavette&&!miroir?planNavette:plan length:sizeof plan atIndex:3];
                 const scene::V fronts[]={sceneJeu.reflet.onde,sceneJeu.reflet.ondeBis};
                 [enc setVertexBytes:fronts length:sizeof fronts atIndex:4];
@@ -2764,10 +2761,12 @@ struct PorteGPU {
             [enc setFragmentTexture:sceneHDR atIndex:0];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
-        if(!sansTableauQA&&!montrerNavette){
+        if(!sansTableauQA){
         const int w=int(std::max(1.,std::round(a.width))), h=int(std::max(1.,std::round(a.height)));
         auto image=toile.ouvrir(self.device,w,h,1);
-        menu.dessiner(toile.ctx,a.width,a.height,etat,partie);
+        auto affichage=etat;
+        affichage.planExterieurDemo=montrerNavette;
+        menu.dessiner(toile.ctx,a.width,a.height,affichage,partie);
         [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:CGBitmapContextGetData(toile.ctx) bytesPerRow:w*4];
         [enc setRenderPipelineState:tableau];[enc setDepthStencilState:sansProfondeur];
         [enc setVertexBytes:rect length:sizeof rect atIndex:0];

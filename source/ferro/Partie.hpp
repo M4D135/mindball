@@ -40,7 +40,8 @@ public:
     void rejouer();
     // Démo publique : entrée séparée, même moteur, route qualifiée et sans profil.
     static constexpr unsigned secondesPresentation=180;
-    bool demarrerPresentation();
+    static constexpr uint64 grainePresentation=0x47731ULL;
+    bool demarrerPresentation(int difficulte=1,bool rapide=false);
     void croisiereRapide(bool active){Simulation.SetCroisiereRapide(active);}
     FRicocheyInputFrame pilotePresentation() const;
 
@@ -75,6 +76,7 @@ public:
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool demarrerPresentationTemoinQA(){return demarrerPresentationInterne(false);}
+    bool demarrerPresentationMiseEnSceneQA(){return demarrerPresentationInterne(true);}
     bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
         return demarrerInfini(graine,premiere,difficulte);
     }
@@ -169,7 +171,10 @@ private:
     bool LootEnVol=false;
     int LargeurVitrine=0;
     bool VitrineDemoLoot=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool demarrerPresentationInterne(bool capsules);
+    bool JournalPresentationQA=false;
+#endif
     std::optional<voyage::loot::Point> PointVoyageLoot;
     void preparerVoyageLoot(const voyage::loot::Point&);
     bool sectionVoyageLoot(int) const;

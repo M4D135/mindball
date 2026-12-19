@@ -185,6 +185,7 @@ struct PorteGPU {
 #endif
     int dernierStageProfil;
     bool partieProfil;
+    bool retourSansEcritureDemo;
     demo::Cycle attract;
     navetteouverture::UnPlan planExterieur;
     id<MTLBuffer> lotsNavette[navetter01::Nombre];
@@ -606,7 +607,18 @@ struct PorteGPU {
     if(!attract.lancerPresentation(CACurrentMediaTime()))return;
     // La mise en scène fixe son gabarit d'après la fenêtre à son départ.
     partie.fenetre(self.bounds.size.width,self.bounds.size.height);
-    if(!partie.demarrerPresentation()){[self gesteAttract];return;}
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    const bool bandeAnnonce=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_OUVERTURE_NAVETTE"]!=nil;
+    if(!(bandeAnnonce?partie.demarrerPresentationMiseEnSceneQA():
+                      partie.demarrerPresentation(etat.difficulte,etat.croisiereRapide))){
+#else
+    if(!partie.demarrerPresentation(etat.difficulte,etat.croisiereRapide)){
+#endif
+        [self gesteAttract];return;
+    }
+    etat.baremeScore=int(partie.bareme());
+    retourSansEcritureDemo=true;
+    etat.mode=int(ERicocheyRunMode::Infinite);
     planExterieur.nouveau();
     partieProfil=false;dernierStageProfil=-1;
     etat.ecran=ui::Ecran::Jeu;etat.demo=true;effetsVisuels={};
@@ -853,7 +865,7 @@ struct PorteGPU {
 }
 -(void)fermerPartie{
     if(fileVoyage)dispatch_sync(fileVoyage,^{});
-    if(etat.demo||partie.arcade())return;
+    if(etat.demo||partie.arcade()||(retourSansEcritureDemo&&etat.ecran==ui::Ecran::Titre))return;
     if(partieProfil)[self terminerPartie:NO];
     else [self enregistrerProfil];
 }
@@ -887,6 +899,7 @@ struct PorteGPU {
     if(!partie.demarrer(mode,stage,etat.difficulte))return;
 #endif
     if(mode==ERicocheyRunMode::Infinite)partie.croisiereRapide(etat.croisiereRapide);
+    retourSansEcritureDemo=false;
     dernierStageProfil=partie.etat().Stage;partieProfil=bool(profil);etat.nouveauRecord=false;effetsVisuels={};
     partie.fenetre(self.bounds.size.width,self.bounds.size.height);
     [self entreesClavierRelachees]; lisse={};etat.ecran=ui::Ecran::Jeu;reste=0;
@@ -1982,6 +1995,7 @@ struct PorteGPU {
                 timestamp:t windowNumber:self.window.windowNumber context:nil characters:@"\r"
                 charactersIgnoringModifiers:@"\r" isARepeat:YES keyCode:36];
             [self keyDown:rep];
+            [self fermerPartie]; // quitter après un retour titre ne récrit pas le profil.
             auto chemin=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_PROFIL"];
             const bool inchange=profilAvantDemo==profil->progression.ToCompactString()&&
                 [octetsAvantDemo isEqualToData:[NSData dataWithContentsOfFile:chemin]];

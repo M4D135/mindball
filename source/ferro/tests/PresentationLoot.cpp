@@ -18,8 +18,8 @@ int main(){
     for(const auto dims:{FVector2D(1376,774),FVector2D(800,600),FVector2D(440,680),FVector2D(1100,690),FVector2D(1080,690),FVector2D(1120,690),FVector2D(1100,670),FVector2D(1100,710)}){
         Partie p,temoin;
         p.fenetre(dims.X,dims.Y);temoin.fenetre(dims.X,dims.Y);
-        assert(p.demarrerPresentation()&&p.lootEnVol());
-        assert(temoin.demarrerPresentation()&&temoin.lootEnVol());
+        assert(p.demarrerPresentationMiseEnSceneQA()&&p.lootEnVol());
+        assert(temoin.demarrerPresentationMiseEnSceneQA()&&temoin.lootEnVol());
         const auto plan=vitrinedemo::composition(p.monde().Y==260.?int(p.monde().X):0);
         champraquette::Resultat audit;
         unsigned prises=0, contacts=0, dernierCoup=0, differe=0, pouss=0;

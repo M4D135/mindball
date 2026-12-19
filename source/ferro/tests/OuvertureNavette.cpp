@@ -21,7 +21,7 @@ int main(){
     assert(plan.lire(true,true,true,52)&&!plan.lire(false,true,true,54)&&!plan.lire(true,true,true,55));
     for(auto res:{FVector2D(960,540),FVector2D(1100,690)}){
         Partie p,q; p.fenetre(res.X,res.Y);q.fenetre(res.X,res.Y);
-        assert(p.demarrerPresentation()&&q.demarrerPresentation());
+        assert(p.demarrerPresentationMiseEnSceneQA()&&q.demarrerPresentationMiseEnSceneQA());
         UnPlan camera;camera.nouveau();
         unsigned plans=0;
         double garde=1.e6;

@@ -88,6 +88,8 @@ done
 "$build/test-LootRaquette" || statut=1
 "$cxx" "${options[@]}" "$ferro/tests/PresentationLoot.cpp" "$build/Son.o" "${jeu[@]}" -o "$build/test-PresentationLoot"
 "$build/test-PresentationLoot" || statut=1
+"$cxx" "${options[@]}" "$ferro/tests/PresentationFidele.cpp" "${jeu[@]}" -o "$build/test-PresentationFidele"
+"$build/test-PresentationFidele" || statut=1
 "$cxx" "${options[@]}" "$ferro/tests/RepriseLootVol.cpp" "$build/Niveaux.o" -o "$build/test-RepriseLootVol"
 "$build/test-RepriseLootVol" || statut=1
 "$cxx" "${options[@]}" "$ferro/tests/RouteVoyage.cpp" -o "$build/test-RouteVoyage"

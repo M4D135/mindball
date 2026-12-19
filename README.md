@@ -34,8 +34,13 @@ Ricochey dans Applications et lancer le jeu. Préversion non notariée.
 - Souris ou manette : viser.
 - Clic gauche, **Q** ou **Espace** : relancer / avancer.
 - Clic droit ou **S** : boost. **Échap** : pause. **D** : portrait ou paysage.
-- Dans Options, **Croisière rapide** est facultative ; Voyage et Infini
-  gardent la vitesse standard par défaut. La Démo reste à vitesse standard.
+- Dans Options, **Croisière rapide** est facultative. La Démo reprend
+  ce réglage et la difficulté d'Infini.
+
+**Démo** filme trois minutes d'une vraie partie d'Infini, avec des retours
+au cockpit pour les impacts et les visions. Elle n'ajoute pas d'obstacles
+ou de bonus et ne modifie ni le score du joueur ni ses sauvegardes. Les
+plans extérieurs n'apparaissent pas en portrait ni en mode Confort.
 
 Le port Windows x64 est suivi sur la [branche Windows](https://github.com/M4D135/ricochey-pack/tree/codex/ricochey-ferro-windows).
 Ne pas confondre une compilation avec une qualification sur GPU matériel.

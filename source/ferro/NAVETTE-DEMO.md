@@ -1,40 +1,38 @@
-# Premier plan de la Démo volontaire
+# Réalisation de la Démo Ricochey
 
-La R-01 apparaît seulement après avoir cliqué volontairement sur « Démo ».
-Le plan est strictement limité aux pas 52–116 du premier secteur (environ
-une demi-seconde), puis reprend le cockpit. Le mode d'attente et le jeu
-normal n'arment pas ce plan. Le modèle est un dessin seul, attaché à la
-position avant réelle de la navette ; aucune nouvelle entrée, force,
-collision, sauvegarde ou génération de circuit.
+Le bouton Démo lance la partie Infini normale depuis une graine fixe. Le
+réalisateur lit ce vol après chaque pas : cockpit, poursuite, caméra
+latérale puis poste de passage ancré dans le couloir. Il ne pilote ni la
+bille ni le vaisseau et ne touche pas aux collisions ou aux points.
 
-La vue extérieure est abandonnée pour le reste de la Démo si Confort,
-pause, transition de secteur ou de plein écran, obstruction de la caméra
-de référence, choc coque, bille collée ou insuffisance du dégagement.
-Seuls les deux formats paysage testés 960×540 et 1100×690 (tailles
-logiques, rendu 1×/2× correspondant) ont cette vue. La projection
-ordinaire ainsi que la présentation et sa garde préexistantes sont
-conservées en dehors de ce plan.
+Les impacts, les rebonds, les ramassages et les visions reprennent la
+priorité au cockpit. Une coupe est refusée si la navette sort du cadre ou
+si une porte ou un obstacle peut masquer le vaisseau. Les plans extérieurs
+sont réservés au paysage ; en portrait ou Confort, le cockpit reste stable.
 
-La recette `tests/OuvertureNavette.cpp` donne les états et empreintes
-du parcours dans les deux formats, avec les cas annulés. En Metal QA :
+La coque extérieure est placée 195 cm derrière la vitre de jeu (la
+raquette). La distance reste fixe même quand le boost change la focale.
+Les garde-fous utilisent la boîte réelle du modèle. En cockpit on ne
+dessine pas de seconde navette devant le joueur.
+
+Tests CPU : PresentationFidele compare chaque pas à un vrai Infini avec
+les mêmes entrées ; RealisationDemo compare des vols avec et sans caméra,
+vérifie l'enveloppe derrière la vitre, les trois angles en paysage et le
+repli. OuvertureNavette conserve le témoin historique de l'ancien plan.
+
+Pour vérifier une vraie présentation sur Metal, dans une session de test
+ouverte, compilez la version QA puis lancez le vrai bouton par la recette :
+
 ```sh
 RICOCHEY_QA=1 source/ferro/construire.sh /tmp/r01-demo
-for mode in paysage hd confort portrait; do
-    mkdir -p "/tmp/vues-r01/$mode"
-    RICOCHEY_QA_OUVERTURE_NAVETTE="$mode" RICOCHEY_QA_CHOIX_VOL=demo \
-      RICOCHEY_QA_DEMO_ENTREE=clic RICOCHEY_CAPTURES="/tmp/vues-r01/$mode" \
-      /tmp/r01-demo/Ricochey.app/Contents/MacOS/Ricochey --essai
-done
+mkdir -p /tmp/vues-r01
+RICOCHEY_QA_FILM_VRAI=oui RICOCHEY_QA_CHOIX_VOL=demo \
+  RICOCHEY_QA_DEMO_ENTREE=clic RICOCHEY_QA_DEMO_COMPLETE=oui \
+  RICOCHEY_CAPTURES=/tmp/vues-r01 \
+  /tmp/r01-demo/Ricochey.app/Contents/MacOS/Ricochey --essai
 ```
-Le banc ouvre le pont réel, trouve le vrai bouton par hit-test, émet
-un clic natif puis la touche Échap. Confort et portrait attendent
-zéro plan extérieur mais le retour cockpit/titre. Le profil de
-l'utilisateur et les niveaux ne sont jamais modifiés.
 
-Vérification Metal à la souris : le premier plan est parti aux pas 53
-et 52 en paysage et HD Retina, puis la coupe cockpit au pas 118. Dans
-les deux contrôles négatifs, aucune image extérieure n'a été affichée.
-Les quatre sorties Échap retournent au titre. La simulation indépendante
-garde au moins 565 cm entre le nez du modèle et le premier sas pendant
-la fenêtre autorisée. Ces essais courts n'incluent pas un nouveau contrôle
-en temps réel des 180 secondes ni la cadence de chaque GPU.
+Le son de recette est muet ; aucun profil joueur n'est ouvert. Le journal
+indique les coupes, le retour au titre après 21 600 pas et la capture de
+chaque angle dans Film-0.png à Film-3.png. Cette recette visuelle n'est pas
+un test de cadence.

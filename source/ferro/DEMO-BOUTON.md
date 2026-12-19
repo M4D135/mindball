@@ -1,6 +1,6 @@
 # Démo du bouton : 180 secondes sans sortie passive
 
-Le bouton « Démo » lance le parcours de présentation à 120 pas/s,
+Le bouton « Démo » lance une vraie Dérive à graine fixe et 120 pas/s,
 plafonné à 21 600 pas. Il est distinct de l’ancien cycle d’attente
 (45 secondes, rotation des niveaux Unreal), qui n’est pas déclenché
 automatiquement au titre de production.
@@ -19,3 +19,10 @@ murs, les rebonds, la perte éventuelle de vie et le temps du parcours
 ne changent pas. Une perte/fin réelle de partie ou un blocage de la
 garde conserve la sortie de sécurité. Ni invulnérabilité ni virages
 ajoutés. L’ancien cycle d’attente conserve ses gestes d’arrêt.
+
+
+La graine fixe rend le film reproductible pour une même difficulté, une
+même croisière et les mêmes entrées. Le pilote automatique passe par les
+commandes usuelles : collision, effet, puissance ou score ne sont pas
+réglés par la réalisation. Les portes et ravitaillements du générateur
+Infini sont inchangés. Voir [la réalisation](NAVETTE-DEMO.md).

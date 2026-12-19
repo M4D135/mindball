@@ -35,7 +35,7 @@ Ricochey dans Applications et lancer le jeu. Préversion non notariée.
 - Clic gauche, **Q** ou **Espace** : relancer / avancer.
 - Clic droit ou **S** : boost. **Échap** : pause.
 
-Le port Windows x64 est suivi sur la [branche Windows](../../tree/codex/ricochey-ferro-windows).
+Le port Windows x64 est suivi sur la [branche Windows](https://github.com/M4D135/ricochey-pack/tree/codex/ricochey-ferro-windows).
 Ne pas confondre une compilation avec une qualification sur GPU matériel.
 
 ## Construire

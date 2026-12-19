@@ -15,6 +15,6 @@ Il ne faut ni Unreal Engine, ni éditeur, ni paquet de projet externe.
 Le projet Unreal autonome, l’éditeur, leurs configurations, scripts,
 fichiers d’import et assets spécifiques ne sont pas maintenus dans la
 branche native. Ils sont récupérables par l’historique Git, sans réécrire
-les anciennes versions : `git show 8fba872:source/unreal/README.md`, ou
-`git worktree add --detach /chemin/vers/ricochey-historique 8fba872`.
+les anciennes versions : `git show ferro-mac-v0.1.2:source/unreal/README.md`, ou
+`git worktree add --detach /chemin/vers/ricochey-historique ferro-mac-v0.1.2`.
 Ce témoin n’est pas une dépendance du jeu ou des tests actuels.

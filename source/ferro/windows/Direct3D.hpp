@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
+#include "Surfaces.hpp"
 #undef TEXT
 #undef interface
 #include "../Maillages.hpp"
@@ -55,6 +56,28 @@ class Moteur {
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
     std::map<int,Porte> portesActives;
+    std::filesystem::path ressources;
+    Surfaces surfaces;
+    using Cartes=std::array<ComPtr<ID3D11ShaderResourceView>,2>;
+    struct EntreeSurface {Cartes images;uint64_t dernier=0;};
+    std::map<std::string,EntreeSurface> textures;
+    uint64_t horlogeTextures=0;
+    ComPtr<ID3D11SamplerState> repete;
+    const Cartes& chargerSurface(std::string nom){
+        if(nom.empty())nom="riveted_steel";
+        if(const auto i=textures.find(nom);i!=textures.end()){
+            i->second.dernier=++horlogeTextures;return i->second.images;
+        }
+        auto fichier=ressources/L"Surfaces";
+        Cartes result;
+        result[0]=surfaces.png(gpu.Get(),commandes.Get(),fichier/("T_"+nom+"_BC.png"),true);
+        result[1]=surfaces.png(gpu.Get(),commandes.Get(),fichier/("T_"+nom+"_N.png"),false);
+        // Huit jeux restent en mémoire, même après de longues parties Infini.
+        // std::map préserve les références du secteur courant pendant l'ajout du suivant.
+        if(textures.size()>=8)textures.erase(std::min_element(textures.begin(),textures.end(),
+            [](const auto& a,const auto& b){return a.second.dernier<b.second.dernier;}));
+        return textures.emplace(std::move(nom),EntreeSurface{std::move(result),++horlogeTextures}).first->second.images;
+    }
     bool logiciel=false;
     UINT largeur=0, hauteur=0;
     template<class T> Maillage charger(const std::vector<T>& data){
@@ -77,7 +100,7 @@ class Moteur {
         return code;
     }
 public:
-    Moteur(HWND fenetre,bool warp,const std::filesystem::path& ressources){
+    Moteur(HWND fenetre,bool warp,const std::filesystem::path& racine):ressources(racine){
         const auto initialiser=[&](D3D_DRIVER_TYPE type){
             constexpr D3D_FEATURE_LEVEL niveau[]={D3D_FEATURE_LEVEL_11_0};
             if(!fenetre)
@@ -120,7 +143,7 @@ public:
             verifier(gpu->CreateBlendState(&blend,&melanges[i]),"État de transparence");
         }
         const wchar_t* noms[]={L"Ball",nullptr,L"Cylinder",L"Cone",L"Pyramid",L"Brick",L"MagnetBody",L"MagnetTips",
-            L"Bumper",L"PickupLife",L"PickupShield",L"PickupX2",L"PickupGeneric",nullptr,nullptr};
+            L"Bumper",L"PickupLife",L"PickupShield",L"PickupX2",L"PickupGeneric",nullptr,nullptr,nullptr,nullptr};
         static_assert(std::size(noms)==scene::Nombre);
         for(int i=0;i<scene::Nombre;++i){
             if(!noms[i])continue;
@@ -135,6 +158,13 @@ public:
         formes[scene::Bloc]=charger(cube());
         formes[scene::Capsule]=charger(pilule(true));
         formes[scene::Comprime]=charger(pilule(false));
+        formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
+        formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
+        D3D11_SAMPLER_DESC samp{};
+        samp.Filter=D3D11_FILTER_ANISOTROPIC;
+        samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
+        samp.MaxAnisotropy=4;samp.ComparisonFunc=D3D11_COMPARISON_NEVER;samp.MaxLOD=D3D11_FLOAT32_MAX;
+        verifier(gpu->CreateSamplerState(&samp,&repete),"Filtrage des surfaces");
     }
     bool warp() const {return logiciel;}
     void dimensionner(UINT w,UINT h){
@@ -172,6 +202,10 @@ public:
         commandes->VSSetConstantBuffers(0,3,cb);commandes->PSSetConstantBuffers(0,3,cb);
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);
+        const auto& cartes0=chargerSurface(plan.textures[0].c_str());
+        const auto& cartes1=plan.reflet.sections.y>.5f?chargerSurface(plan.textures[1].c_str()):cartes0;
+        ID3D11SamplerState* sampler=repete.Get();commandes->PSSetSamplers(0,1,&sampler);
+        int secteurCharge=-1;
         std::vector<const scene::Dessin*> fondus;
         const auto etats=[&](int depth,int blend){
             commandes->OMSetDepthStencilState(profondeurEtats[depth].Get(),0);
@@ -188,6 +222,11 @@ public:
                 g=&p.maille;
             }
             if(!g->sommets)return;
+            if(secteurCharge!=o.secteur){
+                secteurCharge=o.secteur;const auto& cartes=o.secteur?cartes1:cartes0;
+                ID3D11ShaderResourceView* maps[]={cartes[0].Get(),cartes[1].Get()};
+                commandes->PSSetShaderResources(0,2,maps);
+            }
             commandes->UpdateSubresource(cb[0],0,nullptr,&o.pose,0,0);
             ID3D11Buffer* b=g->buffer.Get();UINT zero=0;
             commandes->IASetVertexBuffers(0,1,&b,&g->pas,&zero);
@@ -214,7 +253,7 @@ public:
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à
     // partir de la seule construction de l'appareil Direct3D.
-    unsigned couleurs() {
+    unsigned couleurs(const std::filesystem::path& bmp={}) {
         D3D11_TEXTURE2D_DESC d{};texture->GetDesc(&d);
         d.Usage=D3D11_USAGE_STAGING;d.BindFlags=0;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> lecture;
@@ -228,7 +267,25 @@ public:
             const auto* p=image+y*m.RowPitch+x*4;
             if(p[0]>35||p[1]>36||p[2]>42)++dif;
         }
+        std::vector<unsigned char> bgra;
+        if(!bmp.empty()){
+            bgra.resize(size_t(largeur)*hauteur*4);
+            for(UINT y=0;y<hauteur;++y)for(UINT x=0;x<largeur;++x){
+                const auto* p=image+y*m.RowPitch+x*4;
+                auto* q=bgra.data()+(size_t(y)*largeur+x)*4;
+                q[0]=p[2];q[1]=p[1];q[2]=p[0];q[3]=p[3];
+            }
+        }
         commandes->Unmap(lecture.Get(),0);
+        if(!bmp.empty()){
+            BITMAPFILEHEADER f{};BITMAPINFOHEADER h{};
+            f.bfType=0x4d42;f.bfOffBits=sizeof(f)+sizeof(h);f.bfSize=f.bfOffBits+DWORD(bgra.size());
+            h.biSize=sizeof(h);h.biWidth=static_cast<LONG>(largeur);h.biHeight=-static_cast<LONG>(hauteur);
+            h.biPlanes=1;h.biBitCount=32;h.biCompression=BI_RGB;h.biSizeImage=DWORD(bgra.size());
+            std::ofstream out(bmp,std::ios::binary);
+            if(!out.write(reinterpret_cast<const char*>(&f),sizeof(f)).write(reinterpret_cast<const char*>(&h),sizeof(h))
+                .write(reinterpret_cast<const char*>(bgra.data()),bgra.size()))throw std::runtime_error("Capture D3D illisible");
+        }
         return dif;
     }
 };

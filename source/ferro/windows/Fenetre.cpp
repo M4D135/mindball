@@ -9,6 +9,7 @@
 #include "Identite.h"
 #include "../Son.hpp"
 #include "../BossVoyage.hpp"
+#include "../PoseSerre.hpp"
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -155,9 +156,28 @@ int essai(bool warp,const std::filesystem::path& log){
     for(unsigned i=0;i<22000&&jeu.etat().Stage==0&&!jeu.perdu();++i)jeu.pas(jeu.pilote());
     image.construire(jeu,w,h,false,false);gpu.rendre(image);
     const auto pixelsInfini=gpu.couleurs();
-    const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&jeu.etat().Stage==1&&!jeu.victoire()&&pixelsInfini>500;
+    const int secteurInfini=jeu.etat().Stage;
+    const bool infiniContinue=!jeu.victoire()&&!jeu.perdu();
+    bool serre=true;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    serre=poseserre::ouvrir(jeu);
+    gpu.dimensionner(poseserre::Largeur,poseserre::Hauteur);
+    image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false);
+    poseserre::rapport(jeu,image);
+    const auto plantes=std::count_if(image.objets.begin(),image.objets.end(),
+        [](const auto& o){return o.forme==scene::ArbreSerre||o.forme==scene::FougereSerre;});
+    gpu.rendre(image);
+    const auto pixelsSerre=gpu.couleurs(log.parent_path()/L"Pose-Serre-D3D.bmp");
+    image.objets.erase(std::remove_if(image.objets.begin(),image.objets.end(),
+        [](const auto& o){return o.forme==scene::ArbreSerre||o.forme==scene::FougereSerre;}),image.objets.end());
+    gpu.rendre(image);
+    gpu.couleurs(log.parent_path()/L"Pose-Serre-sans-plantes-D3D.bmp");
+    out<<"Serre : "<<plantes<<" plantes triangulees, "<<pixelsSerre<<" pixels eclaires.\n";
+    serre=serre&&plantes>10&&pixelsSerre>500;
+#endif
+    const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre;
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini
-       <<" pixels eclaires, secteur "<<jeu.etat().Stage+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
+       <<" pixels eclaires, secteur "<<secteurInfini+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
     return ok?0:4;
 }
 int application(HINSTANCE programme,int montrer,bool warp){

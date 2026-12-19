@@ -6,8 +6,11 @@ cbuffer Objet : register(b0) {
 };
 cbuffer Vue : register(b1) {float4 projection, monde, ambiance, neon, oeil;};
 cbuffer Lumiere : register(b2) {
-    float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique;
+    float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde;
 };
+Texture2D couleur : register(t0);
+Texture2D relief : register(t1);
+SamplerState repete : register(s0);
 struct Entree {float4 positionLocale : POSITION; float4 normale : NORMAL;};
 struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2;};
 float3 tourner(float3 p,float3 a) {
@@ -56,15 +59,34 @@ float4 surface(Sortie v) : SV_Target {
             uv+=float2(sin(phase+uv.y*.017f)*optique.y,cos(phase+uv.x*.019f)*optique.z)
                  *arcade.x*bord*37.f;
         }
-        float bandes=lerp(.82f,1.f,smoothstep(.03f,.07f,abs(frac(uv.x/520.0f)-.5f)));
-        float stries=.93f+.07f*cos(uv.y*.63f+uv.x*.017f);
-        c *= bandes*stries*(.15f+.36f*rail+.23f*saturate(dot(n,l)));
-        c += .48f*rail*neons[secteur].rgb*spec;
+        const bool cote=abs(n.x)>.7f;
+        const float transversal=cote?monde.y:monde.x;
+        const float position=cote?q.y:q.x;
+        const float span=max(ouvertures[0].cadre.x,1.f);
+        float2 carteUV=(mat<=1)?float2((q.z-taille.w)/span*clamp(span/520.f,2.f,48.f),
+            (position+transversal)/(2.f*transversal)*max(1.f,2.f*transversal/520.f))/max(matiere.x,.1f):
+            uv*max(.4f,matiere.x)/330.f;
+        carteUV+=.0012f*(uv-(abs(n.x)>.7f?q.zy:abs(n.y)>.7f?q.xz:q.xy));
+        const float3 pigment=couleur.Sample(repete,carteUV).rgb;
+        const float3 normalMap=relief.Sample(repete,carteUV).xyz*2.f-1.f;
+        const float3 axeU=mat<=1?float3(0,0,1):(cote?float3(0,0,1):float3(1,0,0));
+        const float3 tangente=normalize(axeU-n*dot(n,axeU)+float3(.00001f,0,0));
+        const float3 normale=normalize(n*max(.4f,normalMap.z)+.75f*(tangente*normalMap.x+cross(n,tangente)*normalMap.y));
+        c *= pigment*(.24f+.42f*rail+.35f*saturate(dot(normale,l)));
+        c += .49f*rail*neons[secteur].rgb*max(spec,pow(max(.0001f,saturate(dot(normale,h))),28.f));
         if(mat==1){
             float gres=.5f+.5f*sin(uv.y*.005f+sin(uv.x*.009f)*.38f);
             c+=.11f*neons[secteur].rgb*pow(rail,1.3f)*(.18f+.38f*gres)*(.3f+.7f*g);
         }
         if(mat==2) c+=.07f*g*neons[secteur].rgb;
+    } else if(mat==14) {
+        const float feuille=v.uv.x,nervure=saturate(v.uv.y);
+        const float3 lampe=normalize(float3(.21f,-.89f,-.39f));
+        const float soleil=.43f+.59f*abs(dot(n,lampe));
+        const float3 tige=float3(.21f,.105f,.041f)*(.66f+.18f*abs(n.y));
+        const float3 cire=lerp(c*.57f,c*1.23f,nervure);
+        c=lerp(tige,cire*(.93f+.13f*max(0.f,-dot(n,lampe))),feuille)*soleil;
+        c+=float3(.07f,.13f,.012f)*feuille*nervure*nervure;
     } else if(mat==4) {
         float3 r=reflect(-vue,n);
         float panneau=smoothstep(.74f,.97f,abs(r.x)*.65f+abs(r.y)*.65f);

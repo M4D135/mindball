@@ -2,7 +2,7 @@ name: Ricochey FERRO Windows — Direct3D WARP
 on:
   push:
     branches: ['codex/ricochey-ferro-windows']
-    paths: ['source/ferro/**', 'source/unreal/**', '.github/workflows/ricochey-ferro-windows.yml']
+    paths: ['source/ferro/**', '.github/workflows/ricochey-ferro-windows.yml']
 permissions:
   contents: read
 concurrency:
@@ -18,9 +18,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             source/ferro
-            source/unreal/Source/Ricochey
-            source/unreal/Content/Ricochey/Data
-            source/unreal/SourceAssets/RicocheyKit/Generated
       - name: Construire Ricochey Windows x64
         shell: pwsh
         run: |
@@ -40,6 +37,19 @@ jobs:
           if (-not (Select-String -Quiet -SimpleMatch 'resultat OK' build-ricochey/Ricochey-WARP.txt)) {
             throw 'Le journal du jeu ne confirme pas le test Direct3D.'
           }
+      - name: Vérifier la serre Direct3D depuis la pose de référence
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-parite -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-parite --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build-parite -C Release --verbose
+          $status = $LASTEXITCODE
+          if (Test-Path build-parite/Ricochey-WARP.txt) { Get-Content build-parite/Ricochey-WARP.txt }
+          if ($status -ne 0) { exit $status }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Serre-D3D.bmp build-parite/Pose-Serre-sans-plantes-D3D.bmp --min-pixels 50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Fabriquer le ZIP à partir de l’exécutable testé
         shell: pwsh
         run: |
@@ -63,5 +73,15 @@ jobs:
         with:
           name: ricochey-windows-x64-warp
           path: livraison/
+          if-no-files-found: error
+          retention-days: 10
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ricochey-windows-serre-parite
+          path: |
+            build-parite/Pose-Serre-D3D.bmp
+            build-parite/Pose-Serre-sans-plantes-D3D.bmp
+            build-parite/Ricochey-WARP.txt
           if-no-files-found: error
           retention-days: 10

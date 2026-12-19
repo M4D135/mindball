@@ -5,6 +5,7 @@
 #include "Menu.hpp"
 #include "MiseAJour.hpp"
 #include "Scene.hpp"
+#include "PoseSerre.hpp"
 #include "Son.hpp"
 #include "Portes.hpp"
 #include "Profil.hpp"
@@ -184,7 +185,7 @@ struct PorteGPU {
     int ancienneDirection;
     FVector2D brut,lisse;
     GCController* manette;
-    BOOL audio;
+    BOOL audio,poseSerre;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     BOOL poseUnreal,profilTest,demoTest,demoObstacleTest,effetsTest,fissureTest,raccordTest,stressArcade;
     unsigned imageImpact;
@@ -266,6 +267,7 @@ struct PorteGPU {
     fissureTest=effetsTest&&[env[@"RICOCHEY_QA_FX"] isEqualToString:@"fissure"];
     if(effetsTest)etat.confort=[env[@"RICOCHEY_QA_FX"] isEqualToString:@"confort"];
     poseUnreal=test&&env[@"RICOCHEY_QA_POSE"]!=nil;
+    poseSerre=poseUnreal&&[env[@"RICOCHEY_QA_POSE"] isEqualToString:@"serre"];
     raccordTest=test&&!poseUnreal&&[env[@"RICOCHEY_QA_RACCORD"] isEqualToString:@"oui"];
     stressArcade=test&&!poseUnreal&&[env[@"RICOCHEY_QA_STRESS_ARCADE"] isEqualToString:@"oui"];
     if(test&&env[@"RICOCHEY_QA_TRACE_ARCADE"]){
@@ -281,7 +283,7 @@ struct PorteGPU {
     }
     if(poseUnreal){
         niveauUnreal=std::clamp([env[@"RICOCHEY_QA_STAGE"] intValue],1,50);
-        auto s=[env[@"RICOCHEY_QA_POSE"] isEqualToString:@"chrome"]?CGSizeMake(1376,774):CGSizeMake(956,440);
+        auto s=poseSerre?CGSizeMake(poseserre::Largeur,poseserre::Hauteur):[env[@"RICOCHEY_QA_POSE"] isEqualToString:@"chrome"]?CGSizeMake(1376,774):CGSizeMake(956,440);
         self.frame=NSMakeRect(0,0,s.width,s.height);
         self.autoResizeDrawable=NO;self.drawableSize=s;
     }
@@ -663,6 +665,10 @@ struct PorteGPU {
                 &&etat.effets==44&&etat.sensibilite==170?0:5);
         }
         if(poseUnreal&&images==1){
+            if(poseSerre){
+                bitume::verifier(poseserre::ouvrir(partie),"Pose Serre indisponible");
+                partieProfil=NO;etat.ecran=E::Jeu;etat.demo=NO;
+            }else{
             [self commencer:niveauUnreal-1];
             NSString* pose=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"];
             if([pose isEqualToString:@"chrome"])
@@ -682,6 +688,7 @@ struct PorteGPU {
                 effetsVisuels.bonus([arcade isEqualToString:@"rangee"]?B::X2:
                     [arcade isEqualToString:@"orbites"]?B::Multi:B::Shield);
                 effetsVisuels.avancer(.39f,etat.confort);
+            }
             }
         }
         const bool gele=poseUnreal;
@@ -1115,7 +1122,10 @@ struct PorteGPU {
         // Seule une lecture CPU de la texture de capture est bloquante.
         if(pixels||attenteGPU)[cmd waitUntilCompleted];
         if(pixels){
-            auto fichier=photoVoyage?:imageArcade?(arcadeGagne?@"Arcade-Victoire.png":imageResonance?@"Arcade-Résonance.png":imageEssaim?@"Arcade-Essaim.png":imageCapsule?@"Arcade-Capsule.png":images==20?@"Arcade-Entree.png":@"Arcade-Rangée.png"):imageRaccord==1?@"Raccord-Avant.png":imageRaccord==2?@"Raccord-Apres.png":imageFissure?@"Fissure.png":imageFx?@"Impact.png":imageDemo?@"Demo.png":gele?@"Pose-Unreal.png":clipImage?[NSString stringWithFormat:@"Avance-%04u.png",images]:(images==3?@"Menu.png":@"Tunnel.png");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(poseSerre)poseserre::rapport(partie,sceneJeu);
+#endif
+            auto fichier=photoVoyage?:imageArcade?(arcadeGagne?@"Arcade-Victoire.png":imageResonance?@"Arcade-Résonance.png":imageEssaim?@"Arcade-Essaim.png":imageCapsule?@"Arcade-Capsule.png":images==20?@"Arcade-Entree.png":@"Arcade-Rangée.png"):imageRaccord==1?@"Raccord-Avant.png":imageRaccord==2?@"Raccord-Apres.png":imageFissure?@"Fissure.png":imageFx?@"Impact.png":imageDemo?@"Demo.png":gele?(poseSerre?@"Pose-Serre-Metal.png":@"Pose-Unreal.png"):clipImage?[NSString stringWithFormat:@"Avance-%04u.png",images]:(images==3?@"Menu.png":@"Tunnel.png");
             if(png(pixels,tex.width,tex.height,stride,[dossier stringByAppendingPathComponent:fichier])&&!clipImage)++captures;
         }
         ++images;

@@ -117,4 +117,80 @@ inline Resultat avancer(const volumecouloir::PoseBanc& piste,const sasmobilemond
     const auto cause=ds==0.&&vers==0.?Type::Pincement:Type::Bord;
     return {cause,corps,possible,preuve,q(possible)};
 }
+enum class Signal { Bord, Perte, Suspendu };
+struct Notification {Signal genre;double temps;Position dernierePose;};
+// Politique explicite du banc, indépendante de la simulation de bille.
+// Bord = commande retenue jusqu'à relâchement. Pincement = perte réelle
+// du vaisseau du défi ; aucune réapparition automatique ni téléportation.
+class Tentative {
+    const volumecouloir::PoseBanc& piste;
+    const sasmobilemonde::Ascenseur& porte;
+    Position position;
+    double heure;
+    bool viseEnBut=false,perdue_=false,suspendue_=false;
+    std::optional<Notification> signal_;
+    bool avantTouteMatiere(Position p)const{
+        const auto f=piste(porte.front()),sortie=piste(porte.front()+porte.epaisseur());
+        const auto n=volumecouloir::avant(f);
+        if(n.x!=0.||n.y!=0.||n.z!=1.)return false;
+        const double z=float(f.origine.z);
+        for(double x:{-porte.demiLargeur(),porte.demiLargeur()})
+        for(double y:{-porte.demiHauteur(),porte.demiHauteur()})
+            if(float(sortie.placer(x,y).z)<z)return false;
+        const auto v=poser(piste,p);
+        const auto r=v.raquette;
+        const double extent=demiRaquette*(std::abs(r.x.z)+std::abs(r.y.z))+
+             demiEpaisseur*std::abs(volumecouloir::avant(r).z);
+        return std::max(v.coque.z+rayonCoque,r.origine.z+extent)<z;
+    }
+    void appliquerIssue(Resultat impact){
+        position=impact.realisee;
+        if(impact.type==Type::Pincement){
+            perdue_=true;
+            signal_=Notification{Signal::Perte,impact.preuve,position};
+        }else if(impact.type==Type::Incertain){
+            suspendue_=true;
+            signal_=Notification{Signal::Suspendu,impact.dernierLibre,position};
+        }
+    }
+public:
+    Tentative(const volumecouloir::PoseBanc& p,const sasmobilemonde::Ascenseur& m,Position arrivee,double t)
+        :piste(p),porte(m),position(arrivee),heure(t){}
+    void pas(bool pousse){
+        signal_.reset();
+        const auto debut=heure;heure+=ascenseurrecette::dt;
+        if(perdue_||suspendue_)return;
+        if(!pousse)viseEnBut=false;
+        if(pousse&&!viseEnBut){
+            auto cible=position;cible.s+=500.*ascenseurrecette::dt;
+            const auto propose=avancer(piste,porte,position,cible,debut,heure);
+            if(propose.type==Type::Libre){position=propose.realisee;return;}
+            if(propose.type==Type::Bord){
+                position=propose.realisee;
+                // Un bord fixe devant n'est pas un pincement et ne
+                // blesse pas la bille. Sur un bord mobile latéral, il
+                // faut aussi certifier le reliquat de ce même pas.
+                if(!avantTouteMatiere(position)){
+                    const auto reste=avancer(piste,porte,position,position,propose.dernierLibre,heure);
+                    appliquerIssue(reste);
+                    if(signal_)return;
+                }
+                viseEnBut=true;
+                signal_=Notification{Signal::Bord,propose.preuve,position};
+                return;
+            }
+            appliquerIssue(propose);return;
+        }
+        // Un joueur déjà arrêté n'est pas invulnérable si la porte
+        // continue de fermer sur sa raquette dans le vrai contour.
+        if(!avantTouteMatiere(position))
+            appliquerIssue(avancer(piste,porte,position,position,debut,heure));
+    }
+    bool perdue()const{return perdue_;}
+    bool suspendue()const{return suspendue_;}
+    const auto& signal()const{return signal_;}
+    Position pose()const{return position;}
+    double temps()const{return heure;}
+};
+
 }

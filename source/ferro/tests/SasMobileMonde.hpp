@@ -66,6 +66,8 @@ public:
         vitesseBord=std::abs(fixe.Amplitude)*omega;
     }
     double front()const{return s;}
+    float demiLargeur()const{return w;}
+    float demiHauteur()const{return h;}
     float epaisseur()const{return std::clamp(g.Thickness,40.f,700.f);}
     double vitesseMax()const{return vitesseBord;}
     const FRicocheyHoleData& porteOriginale()const{return g.Holes[0];}

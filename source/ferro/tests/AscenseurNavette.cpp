@@ -100,5 +100,60 @@ void fermetureSansAvance(){
     std::printf("Pincement stationnaire : intervalle [%.9f, %.9f] s, relecture [%.9f, %.9f] s ; pose suspendue avant intersection.\n",
                 choc.dernierLibre,choc.preuve,gauche,droite);
 }
+void politique(){
+    Banc x;
+    const Position initial{390.,x.asc.ouverture(0.).X,-80.};
+    Tentative devant(x.piste,x.asc,initial,x.instant(.5*std::numbers::pi));
+    unsigned alertes=0;
+    for(int k=0;k<150;++k){
+        devant.pas(true);
+        assert(!devant.perdue()&&!devant.suspendue());
+        if(devant.signal()){assert(devant.signal()->genre==Signal::Bord);++alertes;}
+    }
+    const auto bloque=devant.pose();
+    assert(alertes==1&&bloque.s+decalage+demiEpaisseur<x.asc.front());
+    // Même si le mécanisme rouvre, maintenir la pression ne rejoue
+    // ni l'avance ni le choc. Relâcher autorise un nouveau geste.
+    for(int k=0;k<400&&x.asc.ouverture(devant.temps()).Y> -32.;++k){
+        devant.pas(true);assert(!devant.signal()&&devant.pose().s==bloque.s);
+    }
+    assert(x.asc.ouverture(devant.temps()).Y<=-32.);
+    devant.pas(false);
+    for(int k=0;k<144;++k){devant.pas(true);assert(!devant.signal()&&!devant.perdue()&&!devant.suspendue());}
+    assert(devant.pose().s>x.asc.front()+x.asc.epaisseur());
+
+    Tentative dedans(x.piste,x.asc,initial,x.instant(1.5*std::numbers::pi));
+    while(dedans.pose().s<900.-decalage){
+        dedans.pas(true);assert(!dedans.signal()&&!dedans.perdue()&&!dedans.suspendue());
+    }
+    const auto arretee=dedans.pose();
+    assert(arretee.s+decalage>x.asc.front()&&arretee.s+decalage<x.asc.front()+x.asc.epaisseur());
+    // Même bille distante et libre, indépendante du corps; la perte
+    // ne touche ni sa position, ni son horloge, ni sa vitesse.
+    V bille{10.,0.,1700.};
+    const V v{0.,0.,1120.};
+    unsigned pertes=0,pas=0;
+    double impact=0.;
+    const auto t0=dedans.temps();
+    for(;pas<560;++pas){
+        dedans.pas(dedans.perdue());
+        const auto a=t0+pas*dt;
+        const auto tir=x.asc.balayage(bille,v,a,a+dt,40.);
+        assert(tir.type==sasmobilemonde::Resultat::Libre);
+        bille=bille+v*dt;
+        assert(!dedans.suspendue()&&dedans.pose().s==arretee.s);
+        if(dedans.signal()){
+            const auto signal=*dedans.signal();
+            assert(signal.genre==Signal::Perte&&dedans.perdue());
+            assert(!pertes++&&signal.dernierePose.s==arretee.s);
+            impact=signal.temps;
+        }
+    }
+    assert(pertes==1&&dedans.perdue());
+    assert(norme(bille-(V{10.,0.,1700.}+v*(pas*dt)))<1e-8);
+    assert(std::abs(dedans.temps()-(t0+pas*dt))<1e-8);
+    std::printf("Politique isolée : 1 bord pendant le maintien, relâcher puis avancer réussi ; 1 perte en fermeture interne à %.9f s ; bille distante intacte %u pas.\n",impact,pas);
 }
-int main(){navigation();fermetureSansAvance();}
+
+}
+int main(){navigation();fermetureSansAvance();politique();}

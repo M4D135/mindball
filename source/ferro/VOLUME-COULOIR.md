@@ -343,3 +343,25 @@ continuer l'horloge de jeu de manière cohérente, et à ordonner
 avec collisions du reste du tunnel et de la raquette. Aucune
 variante Windows/Mac publique, règle de renvoi ou publication
 n'est introduite par ce banc.
+
+#### Réponse minimale du banc : distinguer bord et pincement
+
+La politique de test `Tentative` ne réutilise pas les événements de la
+bille. Un bord devant la navette bloque au dernier état libre et ne
+déclenche qu'un seul signal : maintenir la commande ne « retape » pas
+la porte. Relâcher permet un nouvel essai. Le cas témoin attend une vraie
+réouverture et franchit ensuite toute la dalle sous la nouvelle commande.
+Si le linteau au contraire attrape le plateau arrêté à l'intérieur, le
+corps de navette est perdu au premier intervalle d'intersection prouvé.
+Sa dernière pose libre reste en diagnostic, sans réapparition automatique.
+Le défi natif n'adopte pas encore ces effets, états ou commandes.
+
+Le scénario a réellement fait entrer le plateau avant de s'arrêter :
+première perte à 5,759219391 s (borne haute de la preuve), un seul
+signal malgré le maintien après la perte. La bille indépendante reste
+sur sa trajectoire mondiale originale pendant l'intégralité des 560 pas,
+horloge comprise. Une demande indécidable suspend explicitement le
+corps au lieu de déclarer un passage réussi. Il reste à raccorder cette
+politique de perte ou une manœuvre de dégagement au vrai jeu, à décider
+du statut de la navette/partie après perte et à qualifier les interactions
+simultanées ailleurs qu'à cette porte.

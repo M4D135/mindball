@@ -1,4 +1,5 @@
 #include "ChampRaquetteAudit.hpp"
+#include "FormatFenetre.hpp"
 #include "Partie.hpp"
 #include "Effets.hpp"
 #include <array>
@@ -91,13 +92,22 @@ int main(){
                 trace.open(std::string(dossier)+"/"+std::to_string(int(g.X))+".trace");
                 assert(trace);trace<<std::setprecision(9);
             }
+        const auto gabarit=demo.monde();
+        auto cadre=g;
         unsigned boosts=0, prises=0, impacts=0;
         uint64 empreinte=0x9e3779b97f4a7c15ULL;
         champraquette::Resultat audit;
         fx::Effets imagesDemo,imagesInfini;
         comparer(demo,infini);
         for(unsigned t=0;t<120*Partie::secondesPresentation;++t){
-            if(redimensionne&&t==10800){demo.fenetre(1100,690);infini.fenetre(1100,690);}
+            if(redimensionne&&t==10800){
+                // Simuler le même nouveau client qu'en Win32 sans en
+                // déduire une nouvelle géométrie de collisions.
+                cadre={1100,690};
+                const auto f=demo.focale(false);
+                assert(formatfenetre::focaleAffichee(f,cadre.X/cadre.Y,gabarit.X,gabarit.Y,0,0,500)==f);
+            }
+            assert(demo.monde()==gabarit&&infini.monde()==gabarit);
             assert(!demo.obstructionDemo());
             const auto v=demo.etat();
             auto s=demo.stage();
@@ -123,7 +133,7 @@ int main(){
         printf("Démo=Infini %gx%g d%d rapide=%d : %lld pas, %d raccords, %d vies, %u prise(s), %u impacts, %u boost ; score %d, empreinte %016llx.\n",
                g.X,g.Y,d,rapide,(long long)demo.etat().Tick,demo.etat().Stage,demo.etat().Lives,prises,impacts,boosts,
                demo.etat().Score,(unsigned long long)empreinte);
-        if(redimensionne)printf("   Portrait → paysage à 90 s, mêmes entrées.\n");
+        if(redimensionne)printf("   Portrait → paysage à 90 s, mêmes entrées et monde du départ inchangé.\n");
         ++scenarios;
     }
     assert(scenarios==20);

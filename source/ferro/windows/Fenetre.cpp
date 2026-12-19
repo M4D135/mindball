@@ -54,10 +54,12 @@ const std::filesystem::path executable(){
 const std::filesystem::path ressources(){
     return executable().parent_path()/L"Ressources";
 }
-bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool neuf){
-    if(!neuf&&reprise&&!reprise->terminee())return jeu.reprendreVoyage(*reprise);
-    jeu=Partie{ERicocheyBareme::Ferro};
-    return jeu.demarrerVoyage();
+bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool neuf,double w=0.,double h=0.){
+    Partie prochaine{ERicocheyBareme::Ferro};
+    prochaine.fenetre(w,h);
+    const bool ok=!neuf&&reprise&&!reprise->terminee()?prochaine.reprendreVoyage(*reprise):prochaine.demarrerVoyage();
+    if(ok)jeu=std::move(prochaine);
+    return ok;
 }
 struct Application {
     Partie jeu;
@@ -222,18 +224,18 @@ struct Application {
     void commencer(int quoi,bool neuf=false){
         suiviSasMobile={};
         const bool reprendre=quoi==Voyage&&!neuf&&point&&!point->terminee();
-        if(quoi==Infini)jeu=Partie{ERicocheyBareme::Ferro};
-        const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf):jeu.demarrer(ERicocheyRunMode::Infinite);
+        if(quoi==Infini){jeu=Partie{ERicocheyBareme::Ferro};jeu.fenetre(w,h);}
+        const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf,w,h):jeu.demarrer(ERicocheyRunMode::Infinite);
         if(!ok)return;
         jeu.croisiereRapide(croisiere);
-        jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;focusTitre=win::CibleAccueil::Aucune;
+        effets={};pause=false;actif=true;relacher();selection=quoi;focusTitre=win::CibleAccueil::Aucune;
         if(quoi==Voyage&&!reprendre)enregistrer();
         son::filtreBonus(0.f);
         son::lancer();
     }
     void activerVoyage(){
         suiviSasMobile={};
-        jeu.croisiereRapide(croisiere);jeu.fenetre(w,h);
+        jeu.croisiereRapide(croisiere);
         effets={};pause=false;actif=true;relacher();selection=Voyage;
         focusTitre=win::CibleAccueil::Aucune;afficherPoint();
         son::filtreBonus(0.f);son::lancer();
@@ -243,9 +245,11 @@ struct Application {
         lectureV3=depotV3.lire();
         if(!routevoyage::autorise(routes(),choix))return false;
         if(choix==R::ReprendreAncien){
-            if(!point||!jeu.reprendreVoyage(*point))return false;
+            if(!point||!lancerVoyage(jeu,point,false,w,h))return false;
         }else if(choix==R::ReprendreCapsules){
-            if(!lectureV3.point||!jeu.reprendreVoyageLoot(*lectureV3.point))return false;
+            Partie reprise;reprise.fenetre(w,h);
+            if(!lectureV3.point||!reprise.reprendreVoyageLoot(*lectureV3.point))return false;
+            jeu=std::move(reprise);
         }else{
             if(choix==R::RecommencerCapsules&&(!confirme||!confirmePoint||lectureV3.point!=confirmePoint))return false;
             if(!graine){
@@ -253,7 +257,7 @@ struct Application {
                 graine=(uint64(hasard())<<32)|hasard();
                 if(!graine)graine=1;
             }
-            Partie neuf;
+            Partie neuf;neuf.fenetre(w,h);
             if(!neuf.demarrerVoyageLoot(true,false,graine))return false;
             const auto& p=*neuf.pointVoyageLoot();
             bool ok=choix==R::CreerCapsules?depotV3.sauver(p,{}):depotV3.renouveler(*confirmePoint,p,true);
@@ -386,7 +390,9 @@ struct Application {
             if(jeu.voyageLong()&&routeProduit){
                 actionVoyageProduit(jeu.pointVoyageLoot()?(jeu.victoire()?R::RecommencerCapsules:R::ReprendreCapsules):R::ReprendreAncien);
             }else if(jeu.voyageLong())commencer(Voyage);
-            else {jeu.rejouer();effets={};pause=false;relacher();}
+            else if(jeu.etat().Mode==ERicocheyRunMode::Infinite){
+                commencer(Infini); // Nouveau vol : seul endroit où le format redevient physique.
+            }else {jeu.rejouer();effets={};pause=false;relacher();}
         }
         if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
         if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
@@ -442,11 +448,13 @@ struct Application {
     }
     void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true,bool gravure=true){
         rendu->dimensionner(w,h);
-        jeu.fenetre(w,h);
+        // Le client DXGI/HUD change de taille ; l'enveloppe physique est
+        // celle du départ, y compris si l'image est en Pause ou au Bilan.
         const bool jeuNormal=actif&&!presentation;
         if(!jeuNormal||gabaritSasMobile!=jeu.monde())suiviSasMobile={};
         gabaritSasMobile=jeu.monde();
-        cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true,jeuNormal?&suiviSasMobile:nullptr);
+        cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true,
+                         jeuNormal?&suiviSasMobile:nullptr,false,jeuNormal);
         const auto audio=son::phaseMusicale();
         const bool vibre=audio.audible&&actif&&!muet&&!pause&&!confort&&!jeu.victoire()&&!jeu.perdu();
         if(vibre){dernierTemps=audio.phaseTemps;derniereMesure=audio.phaseMesure;}
@@ -517,9 +525,8 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         }
         case WM_SIZE:
             a->w=LOWORD(lp);a->h=HIWORD(lp);
-            // Les pas précèdent le rendu. Appliquer le profil du client avant
-            // sa première nouvelle entrée (même si DXGI attend la prochaine image).
-            if(a->actif&&a->w&&a->h)a->jeu.fenetre(a->w,a->h);
+            // Taille client seulement : rendu et visée normalisée utilisent
+            // w/h, la simulation ne change de gabarit qu'au nouveau départ.
             a->repeindre();return 0;
         case WM_COMMAND: a->action(LOWORD(wp));return 0;
         case WM_KILLFOCUS: a->relacher();return 0;
@@ -2091,6 +2098,9 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     std::set<int> types;
     double vitesseMax=0;
     bool portrait=false,paysage=false;
+    Partie sansResize; sansResize.fenetre(440,680);
+    exige(sansResize.demarrerPresentation(1,true),"Témoin Démo vraie sans redimensionnement, mêmes commandes");
+    bool memeSimulation=true;
     const auto limite=debut+std::chrono::seconds(196);
     while(a.presentation&&Temps::now()<limite){
         MSG message;
@@ -2103,7 +2113,16 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
         ancien=maintenant;
         while(a.presentation&&cadence.prelever()){
             const auto secteur=a.jeu.etat().Stage;
-            a.pas();raccords+=a.jeu.etat().Stage!=secteur;
+            a.pas();sansResize.pas(a.entree);raccords+=a.jeu.etat().Stage!=secteur;
+            const auto& A=a.jeu.etat();const auto& B=sansResize.etat();
+            memeSimulation&=A.Tick==B.Tick&&A.Travel==B.Travel&&A.Stage==B.Stage&&A.Speed==B.Speed&&
+                A.Paddle==B.Paddle&&A.Ball==B.Ball&&A.BallDepth==B.BallDepth&&A.BallVelocity==B.BallVelocity&&
+                A.BallDepthVelocity==B.BallDepthVelocity&&A.Score==B.Score&&A.Lives==B.Lives&&A.bBallStuck==B.bBallStuck&&
+                a.jeu.monde()==sansResize.monde()&&a.jeu.evenements().Num()==sansResize.evenements().Num();
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            memeSimulation&=a.jeu.trajectoireQA()==sansResize.trajectoireQA();
+#endif
+
             poussees+=a.entree.bBoost;
             vitesseMax=std::max(vitesseMax,double(a.jeu.etat().Speed));
             for(const auto& e:a.jeu.evenements()){
@@ -2120,8 +2139,8 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
             }
             if(tick==10800){
                 taille(1100,690);
-                exige(a.presentation&&a.jeu.etat().Tick==tick&&a.jeu.monde()==FVector2D(414,260),
-                      "Le retour large adapte le monde avant le rendu et ne recrée pas la démo");
+                exige(a.presentation&&a.jeu.etat().Tick==tick&&a.jeu.monde()==FVector2D(360,480),
+                      "Le retour large change seulement le client, le monde de départ reste 360x480");
                 capture(L"Demo-Windows-D-Large.bmp");paysage=true;
             }
         }
@@ -2139,6 +2158,36 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
           poussees>30&&vitesseMax>700.,
           "Retour au titre après trois minutes de la vraie Dérive, même après redimensionnement");
     if(tempsReel)exige(duree>=179.97&&duree<=195.,"180 s mesurées à l’horloge monotone du client Windows");
+    exige(memeSimulation,"21600 pas et événements identiques au témoin Démo non redimensionné");
+    // Examiner l'autre branche: un vrai joueur conserve le monde paysage en
+    // pause et en vol, mais reprend le nouveau format au départ suivant.
+    taille(1100,690);
+    SendMessageW(f,WM_KEYDOWN,'2',0);
+    exige(a.actif&&!a.presentation&&a.jeu.monde()==FVector2D(414,260),"Vrai départ Infini paysage");
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
+    const auto etatPause=a.jeu.etat();
+    taille(440,680);
+    capture(L"Resize-Windows-Portrait-Pause.bmp");
+    exige(a.pause&&!a.pas()&&a.jeu.monde()==FVector2D(414,260)&&
+          a.jeu.etat().Tick==etatPause.Tick&&a.jeu.etat().Travel==etatPause.Travel&&a.jeu.etat().Ball==etatPause.Ball,
+          "WM_SIZE et rendu pendant Pause préservent monde, tick et positions");
+    exige(a.cadre.vue.projection.z<a.jeu.focale(a.confort),"Vrai rendu portrait : focale élargie, œil physique conservé");
+    SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
+    for(const int x:{11,429})for(const int y:{17,663}){
+        SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+        for(int i=0;i<50;++i)a.pas();
+        const auto p=a.jeu.etat().Paddle;
+        exige(a.jeu.monde()==FVector2D(414,260)&&std::abs(p.X)>.85&&std::abs(p.Y)>.85&&
+              (p.X>0.)==(x>220)&&(p.Y>0.)==(y<340),
+              "Même visée normalisée aux quatre coins du nouveau client");
+    }
+    capture(L"Resize-Windows-Portrait-Vol.bmp");
+    SendMessageW(f,WM_KEYDOWN,'T',0);
+    SendMessageW(f,WM_KEYDOWN,'2',0);
+    exige(a.actif&&!a.presentation&&a.jeu.etat().Tick==0&&a.jeu.monde()==FVector2D(360,480),
+          "Un nouveau vol lancé en portrait adopte enfin 360x480");
+
     a.sauvegardes.fermer();
     std::ifstream sauvegarde(fichier,std::ios::binary);
     exige(a.point&&a.point->section==105&&std::filesystem::last_write_time(fichier)==maintenant&&

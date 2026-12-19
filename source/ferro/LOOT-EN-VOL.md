@@ -1,15 +1,16 @@
 # Capsules en vol
 
-Nouveaux Voyages et Infini : la bille libre doit toucher la capsule. La
-raquette seule, la bille collée et un saut de position causé par une
-collision ou un raccord ne ramassent rien. La Démo met en scène quatre
-prises réellement jouées ; Infini varie les positions par graine.
+Dans Infini, dans la Démo et dans un Nouveau Voyage, on ramasse une
+capsule au contact de la bille libre **ou** de la raquette. Un seul effet
+est crédité si les deux touchent au même instant. Aucun ramassage ne
+traverse un obstacle ; un trajet interrompu ou un raccord ne prolonge
+pas artificiellement la prise.
 
-Un ancien Voyage peut être repris dans ses anciennes règles. La V3 garde
-une sauvegarde distincte avec graine et révision de placement. Relancer
-un Voyage V3 terminé demande confirmation et conserve une archive exacte.
-Une V3 illisible est signalée sans remplacement. Les anciens formats
-ne sont pas migrés ni écrasés par le nouveau Voyage.
+Les Voyages déjà commencés gardent leur règle. Le format V3 conserve la
+graine et le placement de l'ancienne partie et ne modifie pas les
+sauvegardes V1/V2. Rejouer après un Voyage V3 terminé demande confirmation
+et conserve une archive exacte. Une sauvegarde illisible est signalée
+sans être remplacée.
 
 ## Historique du prototype
 

@@ -29,7 +29,9 @@ xcrun clang++ ${qa[@]+"${qa[@]}"} -arch arm64 -std=c++20 -O2 -ffp-contract=off -
     -o "$app/MacOS/Ricochey"
 cp "$f/ressources/Ricochey.icns" "$app/Resources/"
 cp "$f/moteur/"{Jeu,Composition}.metal "$app/Resources/"
-cp "$heritage/ressources/Titres/"ricochey_title_{wide,portrait}.png "$app/Resources/"
+# Les ZIP et les mises à jour sont produits dans un dossier de compilation
+# neuf ; ne réintroduire aucun titre ancien si la sortie existait déjà.
+rm -f -- "$app/Resources/ricochey_title_wide.png" "$app/Resources/ricochey_title_portrait.png"
 mkdir -p "$app/Resources/Surfaces"
 find "$heritage/ressources/Surfaces" -type f \( -name '*_BC.png' -o -name '*_N.png' \) -print0 |
 while IFS= read -r -d '' image; do
@@ -44,7 +46,7 @@ while IFS= read -r -d '' image; do
     [ -s "$dest" ] && [ "$dest" -nt "$image" ] && [ "$dest" -nt "$f/moteur/Masques.cpp" ] || "$obj/masques" "$image" "$dest"
 done
 python3 "$f/moteur/maillages.py" "$heritage/ressources/Maillages" "$app/Resources/Maillages"
-python3 "$f/moteur/environnement.py" "$heritage/ressources/Environnement/ricochey_env_neon.hdr" "$app/Resources/Neons.rgba16f"
+python3 "$f/moteur/environnement.py" "$app/Resources/Neons.rgba16f"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

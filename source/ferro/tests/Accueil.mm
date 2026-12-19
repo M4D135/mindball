@@ -1,6 +1,7 @@
 // Ce test dessine sans AppKit ni surface Metal. Il vérifie les zones logiques
 // de l'accueil et les pixels réellement produits par la verrière.
 #include "../Menu.mm"
+#include <ImageIO/ImageIO.h>
 #include <cassert>
 #include <cstdio>
 

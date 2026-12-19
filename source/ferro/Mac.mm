@@ -321,10 +321,10 @@ struct PorteGPU {
     dernierStageGPU=-1;
     auto hdr=[[NSBundle mainBundle] URLForResource:@"Neons" withExtension:@"rgba16f"];
     auto pixels=hdr?[NSData dataWithContentsOfURL:hdr]:nil;
-    bitume::verifier(pixels.length>8,"Environnement HDR Unreal absent");
+    bitume::verifier(pixels.length>8,"Environnement HDR Ricochey absent");
     uint32_t wh[2];std::memcpy(wh,pixels.bytes,sizeof wh);
     const NSUInteger w=wh[0],h=wh[1];
-    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR Unreal invalide");
+    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR Ricochey invalide");
     auto td=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:YES];
     td.storageMode=MTLStorageModeShared;td.usage=MTLTextureUsageShaderRead;
     lumiereHDR=[gpu newTextureWithDescriptor:td];

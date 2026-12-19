@@ -5,7 +5,6 @@
 #include "Partie.hpp"
 #include "BossVoyage.hpp"
 #include <CoreText/CoreText.h>
-#include <ImageIO/ImageIO.h>
 #include <cmath>
 #include <iterator>
 
@@ -58,22 +57,8 @@ const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
 const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
 
-// Les deux écrans titres sont les PNG du jeu. Le HUD, bille de vie et
-// afficheurs compris, est redessiné avec les données de la simulation.
-struct Illustration {
-    CGImageRef image = nullptr;
-    explicit Illustration(CFStringRef nom) {
-        CFURLRef url = CFBundleCopyResourceURL(CFBundleGetMainBundle(),nom,CFSTR("png"),nullptr);
-        if (!url) return;
-        CGImageSourceRef source = CGImageSourceCreateWithURL(url,nullptr);
-        CFRelease(url);
-        if (source) {
-            image = CGImageSourceCreateImageAtIndex(source,0,nullptr);
-            CFRelease(source);
-        }
-    }
-    ~Illustration() { if(image) CGImageRelease(image); }
-};
+// Le menu, le HUD, la bille de vie et les
+// afficheurs sont dessinés avec les données de la simulation.
 struct Polices {
     CTFontRef cache[2][257] = {};
     CTFontRef charger(double taille,bool gras) {
@@ -98,18 +83,17 @@ struct FDrawCanvas {
     CGRect Rect(double x,double y,double w,double h) const {
         return CGRectMake(x*sx,y*sy,w*sx,h*sy);
     }
-    void fond(bool portrait,double w,double h,double ombre) {
-        static const Illustration paysage(CFSTR("ricochey_title_wide")), vertical(CFSTR("ricochey_title_portrait"));
-        const auto image = portrait ? vertical.image : paysage.image;
-        CGContextSaveGState(ctx);
-        if(image) {
-            CGContextTranslateCTM(ctx,0,h);
-            CGContextScaleCTM(ctx,1,-1);
-            CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
-            CGContextSetRGBFillColor(ctx,0,0,0,ombre);
-        } else CGContextSetRGBFillColor(ctx,.024,.018,.076,1);
-        CGContextFillRect(ctx,CGRectMake(0,0,w,h));
-        CGContextRestoreGState(ctx);
+    void fondCarte(double w,double h) {
+        // Fond de navigation dessiné en coordonnées locales : aucune image
+        // externe. Discret pour laisser la carte et ses libellés lisibles.
+        const FLinearColor bas(.006f,.012f,.026f,1),rideau(.019f,.029f,.054f,1);
+        for(int i=0;i<24;++i){
+            const float p=float(i)/23.f;
+            const auto c=FLinearColor(std::lerp(rideau.R,bas.R,p),std::lerp(rideau.G,bas.G,p),
+                                      std::lerp(rideau.B,bas.B,p),1);
+            encre(c);
+            CGContextFillRect(ctx,CGRectMake(0,i*h/24,w,h/24+1));
+        }
     }
     void encre(FLinearColor c) {
         CGContextSetRGBFillColor(ctx,srgb(c.R),srgb(c.G),srgb(c.B),c.A);
@@ -919,7 +903,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             titre(c,bPortrait,etat,AddHit);
         } else if(etat.ecran==Ecran::Carte) {
             FDrawCanvas c(ctx,largeur,hauteur,1376,1032);
-            c.fond(bPortrait,largeur,hauteur,.78);
+            c.fondCarte(largeur,hauteur);
             carte(c,etat,AddHit);
         } else {
             FDrawCanvas c(ctx,largeur,hauteur,bPortrait?672:1280,bPortrait?1210:720);

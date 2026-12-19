@@ -92,4 +92,5 @@ if [[ $(uname -s) == Darwin ]]; then
         "$exe" "$essai/corrompu.plist" corruption || statut=1
 fi
 python3 "$ferro/tests/Masques.py" "$cxx" || statut=1
+python3 "$ferro/tests/Environnement.py" || statut=1
 exit "$statut"

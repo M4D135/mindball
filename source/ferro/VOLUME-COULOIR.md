@@ -131,3 +131,36 @@ tube analytique ni son rendu d'ombrage). Ne démontre pas des surfaces
 mobiles, collisions multiples, départ dans la matière, vraie raquette
 mobile, restitution de jeu, cadence GPU, jouabilité complète ou miroir
 courbe. Aucun rendu ni mode joueur n'est activé par ce test.
+
+## Défi QA partiel, avec commandes
+
+`ChallengerVirages` démarre réellement du pont avec la bille tenue, reçoit
+`FRicocheyInputFrame`, avance et vise, puis libère la bille selon le repère
+physique de la raquette. Le même volume QA et les cinq sas partagent
+`ouvertureBanc` avec le rendu existant. Les positions et vitesses de la
+bille en vol restent en monde. Le premier impact matériel est ordonné
+avec celui de la raquette ; il reste un seul budget de 1/120 s. Tenir la
+commande de service lors d'un vrai retour sur la face déclenche la prise ;
+la relâcher puis la presser remet en jeu, sans rejoindre artificiellement
+le centre. Rater la plaque constitue une fin d'essai.
+
+Le défi vérifie une relance depuis chacun des quatre virages, un premier
+vrai choc avec des centaines de pas droits, une avance en vol sur une
+portion sans rotation (navette et raquette translatées, bille inchangée),
+et un aller-retour, une capture puis une relance. La raquette peut recevoir
+des commandes latérales pendant le vol ; elle ne tourne pas encore en
+pleine avance dans une courbe. Cette branche d'essai retient alors
+l'avance du vaisseau plutôt que d'inventer une rotation sûre. Ce n'est
+pas le contrôle du jeu final. Le test du premier mouvement tient compte
+des surfaces statiques et d'une enveloppe conservative de raquette : pas
+de certification du balayage en rotation ou des obstacles mobiles.
+
+On peut donner des commandes au même exécutable CPU, sans lancer l'app :
+`test-ChallengerVirages --commandes gauche` (ou droite/haut/bas/droit),
+puis une ligne par pas `x y avancer servir/attraper`. Les axes vont de
+−1 à 1, les deux derniers champs valent 0 ou 1. Par exemple, plusieurs
+centaines de lignes `0 0 1 0` avancent bille tenue, puis `0 0 0 1`
+libère la bille. L'exécutable imprime la position, la vitesse et les
+contacts. Il ne conduit pas automatiquement et ne touche aucun profil.
+Ce défi est un point de départ pour le vrai adaptateur moteur, non un
+mode livré ni un test Metal/D3D.

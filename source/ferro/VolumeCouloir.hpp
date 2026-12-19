@@ -23,6 +23,12 @@ inline constexpr double finBanc=6700.;
 inline constexpr double portesBanc[]{870.,1650.,2750.,3900.,5230.};
 inline constexpr double raccordsBanc[]{900.,2500.,3100.,4600.};
 inline constexpr double epaisseurBanc=108.;
+inline TArray<FRicocheyHoleData> ouvertureBanc(std::size_t i,float w,float h){
+    FRicocheyHoleData ouverture;
+    ouverture.Shape=i%2==1?"round":"rect";
+    ouverture.Width=w*1.50f;ouverture.Height=h*1.72f;
+    return {ouverture};
+}
 enum class DirectionBanc { droite, gauche, monte, descend, combine, ligne };
 inline Point transposer(trajet_couloir::V p){return {p.x,-p.y,p.z};}
 struct PoseBanc {

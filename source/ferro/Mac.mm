@@ -2444,12 +2444,9 @@ struct PorteGPU {
                         surfacesBanc[i]={m,mesh.size()};
                     };
                     for(int i=0;i<4;++i)charger(i,tube[i]);
-                    for(int j=0;j<int(std::size(volume::portesBanc));++j){
-                        FRicocheyHoleData ouverture;
-                        ouverture.Shape=j%2==1?"round":"rect";
-                        ouverture.Width=w*1.50f;ouverture.Height=h*1.72f;
-                        charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),volume::portesBanc[j],{ouverture}));
-                    }
+                    for(int j=0;j<int(std::size(volume::portesBanc));++j)
+                        charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
+                            volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
                     charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
                         volume::finBanc-volume::epaisseurBanc,{}));
                     printf("VOLUME : 4 parois et %zu sas maillés ; trajet partagé ; reflets plans exclus.\n",std::size(volume::portesBanc));

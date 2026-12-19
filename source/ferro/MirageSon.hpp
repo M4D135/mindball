@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace son::detail {
-enum class Spectre:unsigned { Verre, Etirement, Repli, Traine, Prisme, Jumeau };
+enum class Spectre:unsigned { Verre, Etirement, Repli, Traine, Prisme, Jumeau, RealiteRouge, RealiteBleue };
 
 struct MirageSon {
     // Réfraction et échos sans réinjection. Le tampon ne contient que le sec
@@ -12,13 +12,15 @@ struct MirageSon {
     static constexpr unsigned Taille=65536,Masque=Taille-1;
     struct Stereo { float gauche=0,droite=0; };
     struct Profil {float mouvement,retard,excursion,echo,croise,cloche,radio;};
-    static constexpr std::array<Profil,6> profils{{
+    static constexpr std::array<Profil,8> profils{{
         {.84f,.021f,.020f,.50f,.53f,.44f,.14f}, // Verre : reflets clairs et croisés
         {.44f,.072f,.051f,.75f,.36f,.25f,.03f}, // Glue : inflexion lente, longue traîne
         {2.35f,.012f,.026f,.25f,.38f,.76f,.64f}, // Fast : découpe granulaire syncopée
         {.30f,.094f,.036f,1.0f,.26f,.13f,.06f}, // Slow : registre plus feutré, rappel sur le temps
         {1.46f,.017f,.012f,.375f,.44f,.91f,.31f}, // Pierce : résonance étroite et fraction pointée
-        {1.16f,.034f,.028f,.625f,.68f,.40f,.17f} // Twin : réponses dédoublées
+        {1.16f,.034f,.028f,.625f,.68f,.40f,.17f}, // Twin : réponses dédoublées
+        {2.86f,.008f,.018f,.25f,.31f,.88f,.72f}, // Rouge : éclats courts et granules
+        {.26f,.061f,.047f,.875f,.88f,.19f,.01f}  // Bleu : échos amples et croisés
     }};
     std::array<Stereo,Taille> historique{};
     unsigned index=0,decompte=0;

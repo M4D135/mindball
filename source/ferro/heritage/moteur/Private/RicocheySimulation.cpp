@@ -265,6 +265,17 @@ void FRicocheySimulation::CollectPowerUps()
             continue;
         }
         PowerUpTaken[Index] = true;
+        // La paire authored est exclusive : ni création de chemin, ni
+        // changement de déplacement, ni deuxième récompense.
+        if (Item.Kind == ERicocheyPowerUpKind::RealiteRouge ||
+            Item.Kind == ERicocheyPowerUpKind::RealiteBleue)
+        {
+            for (int32 J = 0; J < PowerUps.Num(); ++J)
+                if (J != Index && PowerUps[J].Z == Item.Z &&
+                    (PowerUps[J].Kind == ERicocheyPowerUpKind::RealiteRouge ||
+                     PowerUps[J].Kind == ERicocheyPowerUpKind::RealiteBleue))
+                    PowerUpTaken[J] = true;
+        }
         State.Score += Gain(ScoreFerro() ? 10 : 150);
         switch (Item.Kind)
         {

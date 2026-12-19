@@ -224,7 +224,10 @@ if(RICOCHEY_PARITE_QA)
         "${PRIVE}/RicocheyAutoPilotBrain.cpp")
     target_link_libraries(RenduMiragesWindows PRIVATE winmm)
     add_executable(ControleConte "${FERRO}/tests/TranseConte.cpp")
-    foreach(cible ControleGanja RenduMiragesWindows ControleConte)
+    add_executable(ControleChoix "${FERRO}/tests/ChoixRealite.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    foreach(cible ControleGanja RenduMiragesWindows ControleConte ControleChoix)
         target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
         target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
         if(MSVC)
@@ -234,6 +237,10 @@ if(RICOCHEY_PARITE_QA)
         endif()
     endforeach()
     add_test(NAME conte_arche_ouverture_physique COMMAND ControleConte)
+    add_test(NAME choix_exclusif_section_75 COMMAND ControleChoix)
+    add_test(NAME choix_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/verifier_choix_pcm.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(choix_exclusif_section_75 choix_pcm_mixeur_windows PROPERTIES TIMEOUT 90)
     add_test(NAME ganja_collecte_parite_slow COMMAND ControleGanja)
     add_test(NAME ganja_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/verifier_dub.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")

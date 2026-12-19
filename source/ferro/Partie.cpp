@@ -279,6 +279,14 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
             for(auto& o:stage.PowerUps)o.Z*=echelle;
             for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
             for(auto& o:stage.Finishes)o.Z*=echelle;
+            // Une paire hors axe au début de la section 75, bien avant
+            // le premier panneau et assez tôt pour vivre les 10 s de vision.
+            if(c==2&&i==20)for(int signe:{-1,1}){
+                FRicocheyPowerUpData choix;
+                choix.Id=signe<0?"realite-rouge":"realite-bleue";
+                choix.Kind=choix.Id;choix.X=208.f*signe;choix.Y=-34.f;choix.Z=960.f*echelle;
+                stage.PowerUps.Add(choix);
+            }
             if(LevelPack.Num()==cloisonbriques::sectionPrisme)
                 cloisonbriques::ajouterPrisme(stage);
             total+=stage.Span;
@@ -807,6 +815,8 @@ void Partie::ResetGateTraversalState()
             : Item.Kind.Equals(TEXT("shield"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Shield
             : Item.Kind.Equals(TEXT("fog"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fog
             : Item.Kind.Equals(TEXT("glue"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Glue
+            : Item.Kind.Equals(TEXT("realite-rouge"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::RealiteRouge
+            : Item.Kind.Equals(TEXT("realite-bleue"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::RealiteBleue
             : Item.Kind.Equals(TEXT("ganja"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Ganja
             : Item.Kind.Equals(TEXT("slow"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Slow
             : Item.Kind.Equals(TEXT("fast"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fast

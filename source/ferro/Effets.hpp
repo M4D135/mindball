@@ -38,6 +38,8 @@ struct Effets {
         if(k.Equals("glue",ESearchCase::IgnoreCase))return B::Glue;if(k.Equals("slow",ESearchCase::IgnoreCase))return B::Slow;if(k.Equals("fast",ESearchCase::IgnoreCase))return B::Fast;
         if(k.Equals("pierce",ESearchCase::IgnoreCase))return B::Pierce;if(k.Equals("multi",ESearchCase::IgnoreCase))return B::Multi;if(k.Equals("twin",ESearchCase::IgnoreCase))return B::Twin;
         if(k.Equals("ganja",ESearchCase::IgnoreCase))return B::Ganja;
+        if(k.Equals("realite-rouge",ESearchCase::IgnoreCase))return B::RealiteRouge;
+        if(k.Equals("realite-bleue",ESearchCase::IgnoreCase))return B::RealiteBleue;
         return B::Other;
     }
     static Capsule profilCapsule(ERicocheyPowerUpKind k){
@@ -57,7 +59,9 @@ struct Effets {
             {{.55f,.24f,1,1},{ .53f, .88f,.89f,26.f},0,Orbites,true},   // multibille
             {{.35f,.90f,1,1},{-.33f,-.86f,.74f,29.f},.21f,Orbites,false},// jumeau
             {{1,.19f,.67f,1},{ .39f, .60f,.70f,17.f},0,Prisme,true},
-            {{.43f,.98f,.30f,1},{ .34f,-.35f,.31f,8.f},.34f,Courant,true} // Ganja : traînée verte, dub
+            {{.43f,.98f,.30f,1},{ .34f,-.35f,.31f,8.f},.34f,Courant,true},// Ganja : traînée verte, dub
+            {{1.f,.17f,.09f,1},{-.21f,.31f,.29f,13.f},.32f,Rangee,true}, // Rouge : prismes plissés
+            {{.09f,.57f,1.f,1},{ .53f,.12f,.18f,9.f},.32f,Orbites,true}  // Bleu : caustique ample
         };
         const unsigned i=unsigned(k);
         return profils[i<std::size(profils)?i:std::size(profils)-1];
@@ -70,7 +74,7 @@ struct Effets {
     unsigned bonusVisuels=0;
     static float dureeCapsule(ERicocheyPowerUpKind type){
         // Durées de mise en scène, indépendantes des bonus de simulation.
-        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f,9.f};
+        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f,9.f,10.f,10.f};
         const auto i=unsigned(type);
         return durees[i<std::size(durees)?i:std::size(durees)-1];
     }

@@ -1216,6 +1216,54 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets.avancer(1.6f,true);captureConte(L"Confort-Actif",false);
         exige(a.jeu.trajectoireQA()==memoire,"Le Conte ne change pas la physique ni la trajectoire");
     }
+    for(const bool compact:{false,true})for(const int sens:{-1,1}){
+        using B=ERicocheyPowerUpKind;
+        const auto type=sens<0?B::RealiteRouge:B::RealiteBleue;
+        a.revenirTitre();a.selection=Voyage;
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        a.point=voyage::Reprise{74,0,0,5,0,false};
+        SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+        exige(a.actif&&a.jeu.etat().Stage==74&&a.jeu.voyageLong(),"Le vrai Pont reprend au choix de la section 75");
+        a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+        const auto& objets=a.jeu.stage().PowerUps;
+        exige(objets.Num()==4&&objets[2].Kind=="realite-rouge"&&objets[3].Kind=="realite-bleue",
+              "Deux choix authorés, disponibles côte à côte avant la collecte");
+        const auto z=objets[2].Z;
+        a.jeu.poseQA(z+1.f,60,1000,25);
+        a.effets={};
+        int prises=0;
+        for(int i=0;i<120;++i){
+            FRicocheyInputFrame in{};in.bPaddleAbsolute=true;
+            const auto demi=a.jeu.monde();
+            in.PaddleX=(i<60?1.f:-1.f)*sens*208.f/demi.X;
+            in.PaddleY=34.f/demi.Y;
+            a.jeu.pas(in);
+            for(const auto& e:a.jeu.evenements())if(e.Type==ERicocheySimEvent::PowerUp)++prises;
+            a.effets.pas(a.jeu,{.4f,.82f,1,1},false);
+        }
+        exige(prises==1&&a.jeu.pris(2)&&a.jeu.pris(3)&&a.effets.capsuleActive()&&a.effets.capsuleSon==type,
+              "Le côté choisi disparaît avec son alternative jamais prise");
+        const auto memoire=a.jeu.trajectoireQA();
+        fx::Effets reserve;reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
+        const auto nom=std::wstring(L"Choix-")+(compact?L"Compact-":L"Paysage-")+(sens<0?L"Rouge-":L"Bleu-");
+        const auto captureChoix=[&](const wchar_t* phase,bool teinte=true){
+            a.dessiner(0,false,false,true,true,teinte);
+            exige(a.rendu->archesDessinees()==0&&
+                  a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
+                  "Ni arche Glue, ni capture vide dans ce choix");
+        };
+        a.effets={};captureChoix(L"Temoin");
+        a.effets=reserve;a.effets.avancer(1.6f,false);
+        captureChoix(L"Volume",false);captureChoix(L"Vision");
+        a.effets.avancer(12.f,false);captureChoix(L"Fin");
+        SendMessageW(f,WM_KEYDOWN,'C',0);
+        a.effets={};captureChoix(L"Confort-Temoin");
+        a.effets=reserve;a.effets.avancer(1.6f,true);captureChoix(L"Confort-Actif");
+        exige(a.jeu.trajectoireQA()==memoire,"Les deux visions de réalité laissent la trajectoire intacte");
+    }
 #endif
     DestroyWindow(f);
     return 0;

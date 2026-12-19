@@ -89,7 +89,15 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
-    if(dose.z>=8.f){
+    if(dose.z>=24.f){
+        const float bulbe=sin(z*.69f-t*.66f+2.25f*(u*u+v*v));
+        lobes=float2(.74f*bulbe+.26f*sin(z*1.03f-t+.82f*v),
+                     .68f*bulbe+.32f*cos(z*.76f+t-.98f*u));
+    }else if(dose.z>=16.f){
+        const float a=sin(z*1.48f-t*1.12f+4.4f*u-1.6f*v);
+        const float b=sin(z*1.24f-t*.93f-3.8f*v+1.6f*u);
+        lobes=2.f*sqrt(.035f+.965f*float2(a*a,b*b))-1.f;
+    }else if(dose.z>=8.f){
         const float courbe=sin(5.2f*u+z*2.36f-t*1.50f+1.6f*v*v);
         const float pli=2.f*sqrt(.035f+.965f*courbe*courbe)-1.f;
         const float bas=smoothstep(.35f,.86f,v);
@@ -397,7 +405,12 @@ float4 surface(Sortie v) : SV_Target {
                                   float3(.12,.83,.94),float3(.71,.91,.16)};
         const int genre=clamp(int(visionDose.z)%4,0,3);
         const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
-        const float3 pigment=visionDose.z>=8.f?lerp(float3(.14,.08,.23),float3(1,.80,.65),flux):
+        const bool bleu=visionDose.z>=24.f;
+        const bool rouge=visionDose.z>=16.f&&!bleu;
+        const bool conte=visionDose.z>=8.f&&!rouge&&!bleu;
+        const float3 pigment=bleu?lerp(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):
+            rouge?lerp(float3(.43,.025,.048),float3(1.,.47,.075),flux*flux):
+            conte?lerp(float3(.14,.08,.23),float3(1,.80,.65),flux):
             lerp(prismesA[genre],prismesB[genre],flux);
         const float niveau=clamp(dot(max(c,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
         const float irisation=.47f+.25f*abs(n.z)+.18f*flux;

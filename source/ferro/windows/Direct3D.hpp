@@ -48,7 +48,10 @@ inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& eff
         *it=valeur;
     }
     for(size_t i=0;i<compte;++i)volume.sas[i]=repere[i].second;
-    volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)+(effets.capsuleSon==ERicocheyPowerUpKind::Glue?8:0)),float(compte)};
+    using Type=ERicocheyPowerUpKind;
+    const auto type=effets.capsuleSon;
+    const int variante=type==Type::RealiteRouge?16:type==Type::RealiteBleue?24:type==Type::Glue?8:0;
+    volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)+variante),float(compte)};
     return volume;
 }
 struct CibleHDR {
@@ -419,7 +422,7 @@ public:
                 commandes->IASetVertexBuffers(0,1,&b,&ferruresCockpit.pas,&zero);
                 commandes->Draw(ferruresCockpit.sommets,0);
             }
-            if(!miroir&&volume.dose.x>.001f&&volume.dose.z>=8.f){
+            if(!miroir&&volume.dose.x>.001f&&volume.dose.z>=8.f&&volume.dose.z<16.f){
                 etats(2,2);
                 for(const auto& o:plan.objets)if(o.porte>=0){
                     const auto& porte=plan.portes[o.porte];

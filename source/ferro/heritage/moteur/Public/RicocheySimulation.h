@@ -66,6 +66,8 @@ enum class ERicocheyPowerUpKind : uint8
     Twin,
     Other,
     Ganja, // identité de collecte ; règle de simulation identique à Slow
+    RealiteRouge, // effets seulement, même score de collecte
+    RealiteBleue,
 };
 
 struct RICOCHEY_API FRicocheySimEventRecord

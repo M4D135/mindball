@@ -14,7 +14,7 @@ int main(int argc,char** argv){
     using E=ERicocheySimEvent;
     if(argc!=4)return 2;
     const std::string_view nom=argv[1],mode=argv[2];
-    const auto kind=nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:B::Fog;
+    const auto kind=nom=="realite-rouge"?B::RealiteRouge:nom=="realite-bleue"?B::RealiteBleue:nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:B::Fog;
     const bool confort=mode=="confort"||mode=="dub-confort",sec=mode=="sec";
     const bool dub=mode=="dub"||mode=="dub-confort";
     if(!confort&&!sec&&!dub&&mode!="actif")return 2;
@@ -37,7 +37,7 @@ int main(int argc,char** argv){
     partie.fenetre(1100,690);
     FRicocheyStageData secteur;secteur.Span=8000;
     FRicocheyPowerUpData objet;
-    objet.Id="miroir-capsule";objet.Kind=nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":"fog";objet.Z=0.f;
+    objet.Id="miroir-capsule";objet.Kind=nom.starts_with("realite-")?nom.data():nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":"fog";objet.Z=0.f;
     secteur.PowerUps.Add(objet);partie.sectionCoqueQA(secteur);
     // Conserve la vraie collecte de la simulation, et non un appel direct
     // au filtre à dosage fixe. La scène est un seul sas contrôlé.

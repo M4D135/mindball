@@ -304,7 +304,8 @@ void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule v
     const bool ganja=capsule==B::Ganja;
     if(ganja)capsule=B::Slow; // même filtre, arrangement uniquement sur la vraie variante
     const auto spectre=capsule==B::Glue?S::Etirement:capsule==B::Slow?S::Traine:
-        capsule==B::Fast?S::Repli:capsule==B::Pierce?S::Prisme:capsule==B::Twin?S::Jumeau:S::Verre;
+        capsule==B::Fast?S::Repli:capsule==B::Pierce?S::Prisme:capsule==B::Twin?S::Jumeau:
+        capsule==B::RealiteRouge?S::RealiteRouge:capsule==B::RealiteBleue?S::RealiteBleue:S::Verre;
     const auto dose=confort?0u:unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);
     const auto arrangement=capsule==B::Slow&&(ganja||variante==VarianteCapsule::Ganja)&&dose>0?dubGanja:0u;
     mix.filtre.store((unsigned(spectre)<<16)|dose|arrangement|(confort?dubConfort:0u),std::memory_order_relaxed);

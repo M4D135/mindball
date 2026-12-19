@@ -62,22 +62,27 @@ int main(int argc,char** argv){
     Partie jeu;
     assert(jeu.demarrerArcade());
     jeu.fenetre(1100,690);
-    assert(jeu.arcade()&&jeu.suivant()&&jeu.nbStages()==3);
+    assert(jeu.arcade()&&jeu.suivant()&&jeu.nbStages()==7);
     assert(jeu.ciblesArcade()==0&&!jeu.sortieArcade()&&jeu.stage().Gates[0].Holes.Num()==0);
     std::ofstream trace;
     if(argc>=2)trace.open(argv[1],std::ios::trunc);
     unsigned entrees=0;int precedent=0;bool tenu=false,animation=false;int raccords=0;
+    int dronesBrises=0;
     bool contourner=argc>=3&&std::string(argv[2])=="sans-charge";
-    for(;entrees<7200&&!jeu.victoire()&&!jeu.perdu();++entrees){
+    for(;entrees<13000&&!jeu.victoire()&&!jeu.perdu();++entrees){
         auto in=jouer(jeu,jeu.etat().Volleys);
         if(jeu.etat().Stage==2&&jeu.etat().Travel>=605.f&&jeu.etat().Travel<(contourner?843.f:674.f)){
             in.PaddleX=contourner?.78f:0.f;in.PaddleY=0.f;
         }
-        if(!contourner&&jeu.chargePrise()&&jeu.etat().PierceTime>0.0f&&touchesEssaim(jeu)==0&&jeu.etat().Travel<900.f)
+        if(jeu.etat().Stage==3&&jeu.etat().Travel>=835.f&&jeu.etat().Travel<1080.f){
+            in.PaddleX=contourner?.80f:-.80f;in.PaddleY=0.f;
+        }
+        if(!contourner&&jeu.etat().Stage==2&&jeu.chargePrise()&&jeu.etat().PierceTime>0.0f&&touchesEssaim(jeu)==0&&jeu.etat().Travel<900.f)
             in.bAdvance=false;
         if(trace)trace<<std::setprecision(9)<<in.PaddleX<<' '<<in.PaddleY<<' '<<in.bAdvance<<'\n';
         const auto avant=jeu.etat();
         jeu.pas(in);
+        if(jeu.etat().Stage==2)dronesBrises=std::max(dronesBrises,touchesEssaim(jeu));
         if(jeu.etat().Stage!=avant.Stage){
             assert(jeu.etat().Stage==avant.Stage+1&&jeu.etat().Tick==avant.Tick+1);
             assert(jeu.etat().Lives==avant.Lives&&std::abs(jeu.etat().BallDepth-avant.BallDepth)<250);
@@ -100,10 +105,10 @@ int main(int argc,char** argv){
     }
     printf("Arcade : %u entrées normales, victoire %d, vies %d, retenue du plateau %d.\n",
         entrees,int(jeu.victoire()),jeu.etat().Lives,int(tenu));
-    assert(tenu&&animation&&raccords==2&&jeu.victoire()&&jeu.sortieArcade());
-    assert(contourner?jeu.chargeExpiree()&&!jeu.chargePrise():jeu.chargePrise()&&!jeu.chargeExpiree()&&touchesEssaim(jeu)>0);
-    printf("Essaim : %s, %d drone(s) brisé(s), %d raccords sans remise à zéro.\n",
-        contourner?"voie sans capsule validée":"capsule prise naturellement",touchesEssaim(jeu),raccords);
+    assert(tenu&&animation&&raccords==6&&jeu.polariteVoyage()==(contourner?1:-1)&&jeu.victoire()&&jeu.sortieArcade());
+    assert(contourner?jeu.chargeExpiree()&&!jeu.chargePrise():jeu.chargePrise()&&!jeu.chargeExpiree()&&dronesBrises>0);
+    printf("Voyage : %s, %d drone(s) brisé(s), %d raccords sans remise à zéro ; polarité %d.\n",
+        contourner?"voie sans capsule validée":"capsule prise naturellement",dronesBrises,raccords,jeu.polariteVoyage());
     jeu.rejouer();
     assert(jeu.arcade()&&jeu.ciblesArcade()==0&&!jeu.sortieArcade()&&!jeu.perdu());
     assert(jeu.demarrer(ERicocheyRunMode::Episode1)&&!jeu.arcade()&&jeu.nbStages()==50);

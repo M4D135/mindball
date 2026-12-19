@@ -320,6 +320,13 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte=p.teinte.rgb;
     } else if(mat==9||mat==5) {
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
+        if(mat==9&&environnement.sections.w>.001f){
+            const float amplitude=environnement.sections.w;
+            const float distance=abs(v.monde.z-environnement.sections.z);
+            const float onde=310.f*(1.f-sqrt(amplitude));
+            const float remanence=(1.f-smoothstep(36.f,160.f,abs(distance-onde)))*amplitude;
+            teinte+=neon*(.43f*remanence);
+        }
     } else {
         teinte*=.42+.58*abs(dot(n,normalize(float3(-.5,-.7,-.6))));
     }

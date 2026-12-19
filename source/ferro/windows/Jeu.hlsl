@@ -82,6 +82,11 @@ float4 surface(Sortie v) : SV_Target {
         c *= .4f+.7f*g;
     } else {
         c *= .95f+rail*.22f;
+        if(mat==9&&sections.w>.001f){
+            float anneau=310.f*(1.f-sqrt(sections.w));
+            float remanence=(1.f-smoothstep(36.f,160.f,abs(abs(q.z-sections.z)-anneau)))*sections.w;
+            c+=neons[secteur].rgb*(.43f*remanence);
+        }
     }
     const float d=max(0.f,q.z-oeil.z);
     const float brume=(1-exp(-d*.00021f))*.83f;

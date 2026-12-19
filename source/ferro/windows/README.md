@@ -20,6 +20,16 @@ la démo d'accueil et le système de mise à jour ne sont pas inclus dans ce
 premier candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
 aucune écoute physique n'est encore validée.
 
+## Modes
+
+- **Voyage** (`2`) relie sept salles scénarisées, du sas à la sortie, avec
+  embranchement Azur/Ambre et motifs musicaux associés. On ne retourne pas
+  au titre entre les salles.
+- **Infini** (`3`) prépare uniquement le secteur courant et le suivant.
+  Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
+  ne sont pas un recyclage des épisodes.
+- **Épisode 1** (`1`) reste l'itinéraire fixe distinct.
+
 ## Construire
 
 Windows : Visual Studio 2022 avec l'environnement C++ de bureau, CMake et
@@ -45,14 +55,15 @@ chemin de l'exécutable, pas du répertoire courant.
 ## Qualifier sur un vrai PC
 
 - Faire le test WARP hors écran de CTest : compilation HLSL par D3DCompiler
-  47, vrai dessin Direct3D, lecture des pixels, 240 pas et événements de jeu.
+  47, lecture des vrais pixels dans les trois modes, 240 pas dans l’épisode
+  et vérification du premier raccord d’Infini.
 - Refaire sans `--warp` et vérifier que le journal dit `materiel` (sans quoi
   le moteur a choisi WARP après indisponibilité du GPU).
 - Ouvrir `Ricochey.exe`, jouer avec la souris, clic/Espace/Q pour avancer,
   clic droit/S pour booster, Échap pour mettre en pause. Le menu *Jouer*
-  ouvre Épisode 1, Sas Prisme et Infini. C désactive les distorsions ; M coupe
+  ouvre Épisode 1, Voyage et Infini. C désactive les distorsions ; M coupe
   le jeu sans modifier le volume système. Qualifier focus, taille de fenêtre,
-  collision et fondu de près, puis écouter le son et traverser les trois salles.
+  collision et fondu de près, puis écouter le son et traverser les sept salles.
 - Le test hors écran n'atteste ni la fluidité en fenêtre, ni la manette, ni
   le son audible, ni la parité visuelle avec Mac/Unreal.
 

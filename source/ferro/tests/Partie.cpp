@@ -98,7 +98,7 @@ bool Fenetres::RunTest(const FString&)
     if (!jeu.demarrer(Mode::Episode1, 100)) return false;
     TestTrue("Fin de campagne sans 51e stage",jeu.etat().Stage == 49 && !jeu.suivant());
     if (!jeu.demarrer(Mode::Infinite,43)) return false;
-    TestTrue("Section suivante par pas de sept", jeu.suivant() && jeu.suivant()->Name == premier);
+    TestTrue("Infini, indice monotone et aperçu généré", jeu.suivant() && jeu.suivant()->Name != premier && jeu.indiceSuivant()==44);
     return true;
 }
 
@@ -112,15 +112,15 @@ bool Parcours::RunTest(const FString&)
     {
         Partie jeu;
         jeu.fenetre(1280,720);
-        if (!jeu.demarrer(mode)) return false;
         const bool infini = mode == Mode::Infinite;
+        if (!(infini?jeu.demarrerInfiniQA(0xa417c077b862905dULL):jeu.demarrer(mode))) return false;
         std::array<bool,50> vus{};
         int transitions = 0, portes = 0, obstacles = 0, casses = 0, passages = 0, victoires = 0;
         while (!jeu.perdu() && !jeu.victoire() && transitions < 52 && jeu.etat().Tick < 1500000)
         {
             const auto& e = jeu.etat();
-            if (e.Stage < 0 || e.Stage >= 50) return false;
-            vus[e.Stage] = true;
+            if (e.Stage < 0 || (!infini && e.Stage >= 50)) return false;
+            if(e.Stage<50)vus[e.Stage] = true;
             const int precedent = e.Stage;
             const auto* prochain = jeu.suivant();
             jeu.pas(jeu.pilote());
@@ -131,7 +131,7 @@ bool Parcours::RunTest(const FString&)
             {
                 ++transitions;
                 TestTrue("Section jouée identique à la prévisualisation", prochain == &jeu.stage());
-                TestEqual("Ordre des sections", e.Stage, (precedent + (infini ? 7 : 1)) % 50);
+                TestEqual("Ordre des sections", e.Stage, precedent+1);
             }
             if (jeu.impactPorte() >= 0)
             {

@@ -54,7 +54,7 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini; do
     case "$suite" in
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
@@ -62,7 +62,7 @@ for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets 
         Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
         Manette) objets=("$build/Manette.o") ;;
         Attract|Horloge) objets=() ;;
-        Effets|Arcade|Coque) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Effets|Arcade|Coque|Infini) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
     "$cxx" "${options[@]}" "$ferro/tests/$suite.cpp" ${objets[@]+"${objets[@]}"} -o "$build/test-$suite" &
@@ -71,7 +71,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done

@@ -245,8 +245,8 @@ void ambiance(bool enJeu, bool boost, int vies,int arcade) {
     mix.intensite = !enJeu ? 0 : arcade>=0 ? (arcade>=4?3:arcade>=2?2:1) : vies<=2 ? 3 : boost ? 2 : 1;
 }
 
-void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse) {
-    mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse);
+void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse,int polarite) {
+    mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse,actif?polarite:0);
     mix.poussee=actif&&boost;
 }
 

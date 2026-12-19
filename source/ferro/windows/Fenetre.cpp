@@ -14,7 +14,16 @@
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
-constexpr int Episode=101,Prisme=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107;
+constexpr int Episode=101,Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107;
+std::wstring large(std::string_view texte){
+    if(texte.empty())return {};
+    const auto taille=static_cast<int>(texte.size());
+    const auto compte=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,texte.data(),taille,nullptr,0);
+    if(compte<=0)return L"Secteur";
+    std::wstring l(compte,0);
+    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,texte.data(),taille,l.data(),compte);
+    return l;
+}
 const std::filesystem::path ressources(){
     std::wstring chemin(32768,0);
     const auto n=GetModuleFileNameW(nullptr,chemin.data(),static_cast<DWORD>(chemin.size()));
@@ -35,14 +44,14 @@ struct Application {
         std::unique_ptr<win::Moteur> rendu;
     void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
     void commencer(int quoi){
-        bool ok=quoi==Prisme?jeu.demarrerArcade():jeu.demarrer(
+        bool ok=quoi==Voyage?jeu.demarrerArcade():jeu.demarrer(
             quoi==Infini?ERicocheyRunMode::Infinite:ERicocheyRunMode::Episode1);
         if(!ok)return;
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();
         son::lancer();
     }
     void action(int n){
-        if(n==Episode||n==Prisme||n==Infini)commencer(n);
+        if(n==Episode||n==Voyage||n==Infini)commencer(n);
         if(n==Rejouer&&actif){jeu.rejouer();effets={};pause=false;relacher();}
         if(n==Pause&&actif){pause=!pause;relacher();}
         if(n==Confort){confort=!confort;CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
@@ -65,7 +74,7 @@ struct Application {
         son::pas(jeu,entree.bBoost);
         son::filtreBonus(effets.deformationSon(confort));
         son::voyage(jeu.arcade(),jeu.ciblesArcade(),jeu.etat().Stage,jeu.victoire(),
-                    jeu.boost()>.38f,jeu.etat().PierceTime>0);
+                    jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
         return true;
     }
     void dessiner(){
@@ -105,7 +114,7 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
             else if(actif&&(lp&(1LL<<30))==0){
                 switch(wp){
                     case '1':a->action(Episode);break;
-                    case '2':a->action(Prisme);break;
+                    case '2':a->action(Voyage);break;
                     case '3':a->action(Infini);break;
                     case 'R':a->action(Rejouer);break;
                     case 'C':a->action(Confort);break;
@@ -130,12 +139,22 @@ int essai(bool warp,const std::filesystem::path& log){
         if(i%12==0){image.construire(jeu,w,h,false,false);gpu.rendre(image);}
     }
     pixels=gpu.couleurs();
-    const auto ok=pixels>500&&image.objets.size()>20&&jeu.etat().Tick==240&&jeu.etat().Travel>1&&contacts>0;
+    const auto episode=pixels>500&&image.objets.size()>20&&jeu.etat().Tick==240&&jeu.etat().Travel>1&&contacts>0;
     std::ofstream out(log);
     if(!out)throw std::runtime_error("Impossible d’écrire le journal d’essai");
     out<<"Direct3D11 "<<(gpu.warp()?"WARP":"materiel")<<" ; 240 pas ; "
        <<pixels<<" pixels eclaires ; "<<image.objets.size()<<" objets ; "
-       <<contacts<<" evenements ; distance "<<jeu.etat().Travel<<"; resultat "<<(ok?"OK":"ECHEC")<<"\n";
+       <<contacts<<" evenements ; episode "<<(episode?"OK":"ECHEC")<<'\n';
+    const bool voyage=jeu.demarrerArcade()&&jeu.arcade()&&jeu.nbStages()==7&&jeu.suivant();
+    image.construire(jeu,w,h,false,false);gpu.rendre(image);
+    const auto pixelsVoyage=gpu.couleurs();
+    const bool infini=jeu.demarrer(ERicocheyRunMode::Infinite)&&!jeu.arcade()&&jeu.suivant();
+    for(unsigned i=0;i<22000&&jeu.etat().Stage==0&&!jeu.perdu();++i)jeu.pas(jeu.pilote());
+    image.construire(jeu,w,h,false,false);gpu.rendre(image);
+    const auto pixelsInfini=gpu.couleurs();
+    const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&jeu.etat().Stage==1&&!jeu.victoire()&&pixelsInfini>500;
+    out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini
+       <<" pixels eclaires, secteur "<<jeu.etat().Stage+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
     return ok?0:4;
 }
 int application(HINSTANCE programme,int montrer,bool warp){
@@ -150,8 +169,8 @@ int application(HINSTANCE programme,int montrer,bool warp){
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
-    AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Prisme,L"Sas Prisme\t2");
-    AppendMenuW(partie,MF_STRING,Infini,L"Infini\t3");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
+    AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Voyage,L"Voyage · du sas à la sortie\t2");
+    AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t3");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
     AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
     AppendMenuW(reglages,MF_STRING,Confort,L"Mode confort\tC");AppendMenuW(reglages,MF_STRING,Muet,L"Couper le son\tM");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
@@ -185,7 +204,8 @@ int application(HINSTANCE programme,int montrer,bool warp){
             const auto& e=a.jeu.etat();
             auto nom=std::wstring(L"Ricochey FERRO · ")+
               (a.pause?L"PAUSE · ":a.jeu.victoire()?L"VICTOIRE · ":a.jeu.perdu()?L"FIN · ":L"")+
-              (a.jeu.arcade()?L"Sas Prisme":L"Couloir")+L" · "+std::to_wstring(e.Stage+1)+
+              (a.jeu.arcade()?L"Voyage":e.Mode==ERicocheyRunMode::Infinite?L"Infini":L"Épisode 1")+L" · "+
+              large(a.jeu.stage().Name)+L" · "+std::to_wstring(e.Stage+1)+
               L" · Score "+std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
               (a.rendu->warp()?L" · WARP":L" · Direct3D");
             SetWindowTextW(f,nom.c_str());

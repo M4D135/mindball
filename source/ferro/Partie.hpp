@@ -23,11 +23,15 @@ public:
     bool demarrerArcade();
     bool arcade() const { return SalleArcade; }
     int ciblesArcade() const;
+    int polariteVoyage() const { return PolariteVoyage; }
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
-    bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex==2&&ChargeExpiree; }
-    bool chargePrise() const { return SalleArcade&&CurrentStageIndex==2&&Simulation.IsPowerUpTaken(0); }
+    bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex>=2&&ChargeExpiree; }
+    bool chargePrise() const { return SalleArcade&&(CurrentStageIndex==2?Simulation.IsPowerUpTaken(0):CurrentStageIndex>2&&ChargePriseArchive); }
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
+        return demarrerInfini(graine,premiere,difficulte);
+    }
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
     void sectionCoqueQA(const FRicocheyStageData& section){
         LevelPack.Stage(CurrentStageIndex)=section;
@@ -58,6 +62,7 @@ public:
     const FRicocheySimulationState& etat() const { return Simulation.GetState(); }
     const FRicocheyStageData& stage() const;
     const FRicocheyStageData* suivant() const;
+    int indiceSuivant() const; // le rendu et la section suivante partagent ce numéro
     int nbStages() const { return LevelPack.Num(); }
     FVector2D monde() const { return DemiMonde; }
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
@@ -66,7 +71,8 @@ public:
     float boost() const { return Boost; }
 
     bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
-    bool pris(int i) const { return (i==0&&chargeExpiree())||Simulation.IsPowerUpTaken(i); }
+    bool pris(int i) const { return (i==0&&CurrentStageIndex==2&&chargeExpiree())||
+        (SalleArcade&&CurrentStageIndex==3&&BalisesRangees)||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
     bool perdu() const { return etat().Lives <= 0; }
 
@@ -86,6 +92,9 @@ private:
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
     int prochaineSection() const;
+    bool demarrerInfini(uint64 graine,int premiere,int difficulte);
+    uint64 GraineInfini=0, PositionInfini=0;
+    int DifficulteInfini=1;
     void AdvanceStage();
 
     FRicocheyLevelPack LevelPack;
@@ -95,6 +104,8 @@ private:
     bool Victoire = false;
     bool SalleArcade=false,SortieArcade=false,ChargeExpiree=false;
     uint64 OuvertureArcade=0;
+    int PolariteVoyage=0;
+    bool ChargePriseArchive=false, BalisesRangees=false;
     float Boost = 0;
     int PorteTouchee = -1;
     int ObstacleTouche = -1;

@@ -2,11 +2,15 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#include "Infini.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <chrono>
+#include <random>
 #include <utility>
 
 namespace
@@ -17,17 +21,32 @@ constexpr uint8 GateScoredMask = 0x80;
 constexpr uint8 GateBefore = 0;
 constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
+uint64 nouvelleGraine(){
+    // Une source système au démarrage du processus puis une permutation
+    // bijective du compteur : deux départs du même processus sont distincts.
+    static const uint64 origine=[]{
+        try{
+            std::random_device r;
+            return (uint64(r())<<32)^uint64(r());
+        }catch(...){
+            return uint64(std::chrono::steady_clock::now().time_since_epoch().count());
+        }
+    }();
+    static std::atomic<uint64> numero{0};
+    infini::Tirage melange{origine+numero.fetch_add(1,std::memory_order_relaxed)};
+    return melange.lire();
+}
 constexpr uint8 GateInsideReverse = 3;
 }
 
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
+    if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
     FRicocheyLevelPack pack;
     if (!pack.LoadBundledEpisode(episode) || pack.Num() == 0) return false;
-    // Comme le pawn Unreal, Infini et Daily utilisent le pack de base.
-    // Daily change la graine de départ et garde les 50 sections.
+    // Daily change la graine de départ et garde les 50 sections du pack de base.
     LevelPack = std::move(pack);
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     CurrentStageIndex = std::clamp(premierStage, 0, LevelPack.Num() - 1);
@@ -39,6 +58,29 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(CurrentStageIndex, false);
+    ResetGateTraversalState();
+    return true;
+}
+
+bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
+    GraineInfini=graine;
+    PositionInfini=uint64(std::clamp(premiere,0,1000000000));
+    DifficulteInfini=difficulte;
+    LevelPack=FRicocheyLevelPack{};
+    LevelPack.Title="Dérive";
+    // Deux emplacements fixes : promouvoir l'aperçu sans le remplacer
+    // ni le déplacer. Ensuite seulement préparer à nouveau l'autre slot.
+    LevelPack.Stages.Add(infini::secteur(PositionInfini,GraineInfini));
+    LevelPack.Stages.Add(infini::secteur(PositionInfini+1,GraineInfini));
+    CurrentStageIndex=0;
+    SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
+    Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;
+    ContactsVisuels.Reset();PoseForcee=false;
+    Simulation.SetDifficulty(difficulte);
+    Simulation.Reset(FString::Printf("DERIVE-%llu",static_cast<unsigned long long>(GraineInfini)),
+                     ERicocheyRunMode::Infinite);
+    Simulation.SetWorldHalfExtents(DemiMonde);
+    Simulation.ResetStage(int(PositionInfini),false);
     ResetGateTraversalState();
     return true;
 }
@@ -118,7 +160,59 @@ bool Partie::demarrerArcade()
     ecoutille.Holes.Add(travers);
     essaim.Gates.Add(ecoutille);
     LevelPack.Stages.Add(essaim);
+    // Respiration après l'essaim : deux lectures du même hublot, jamais
+    // deux téléporteurs. La balise choisie oriente le premier sas du secteur.
+    auto secteur=[](const char* nom,float span,float teinte,const char* paroi,const char* sol){
+        FRicocheyStageData a;a.Name=nom;a.Span=span;a.Theme.Hue=teinte;a.Theme.Saturation=.68f;
+        a.Theme.Light="dark";a.Theme.Wall=paroi;a.Theme.Floor=sol;return a;
+    };
+    auto porte=[](const char* id,float z,float ep,const char* forme,float w,float h,float x=0.f){
+        FRicocheyGateData g;g.Id=id;g.Z=z;g.Thickness=ep;
+        FRicocheyHoleData trou;trou.Shape=forme;trou.Width=w;trou.Height=h;trou.X=x;
+        g.Holes.Add(trou);return g;
+    };
+    auto observatoire=secteur("OBSERVATOIRE",3100.f,.54f,"obsidian_mirror","grid");
+    observatoire.Gates.Add(porte("polarites",2260.f,144.f,"rect",620,480));
+    for(int signe:{-1,1}){
+        FRicocheyPowerUpData balise;balise.Id=signe<0?"balise-azur":"balise-ambre";
+        balise.Kind=signe<0?"shield":"x2";balise.X=235.f*signe;balise.Z=960.f;
+        observatoire.PowerUps.Add(balise);
+    }
+    LevelPack.Stages.Add(observatoire);
+    // Casse-briques et rangées descendantes évoqués par le relief du sas,
+    // pas par des sprites : les lames laissent un vrai passage en vis-à-vis.
+    auto dephaseur=secteur("DÉPHASEUR",3940.f,.79f,"riveted_steel","checker_grid");
+    dephaseur.Gates.Add(porte("dephaseur-entree",930.f,122.f,"round",602,460));
+    for(int i=0;i<4;++i){
+        FRicocheyObstacleData barrette;barrette.Id=FString::Printf("dephaseur-%d",i);
+        barrette.Kind="block";barrette.Mode="move_y";barrette.Shape="box";
+        barrette.X=(i%2?-1.f:1.f)*288.f;barrette.Y=(i<2?-1.f:1.f)*127.f;
+        barrette.Z=1470.f+365.f*i;barrette.Width=146;barrette.Height=73;barrette.Depth=130;
+        barrette.Color=i%2?"56e5ff":"b486ff";barrette.Amplitude=48;
+        barrette.Speed=1.6f;barrette.Phase=.5f*i;
+        barrette.bBreakable=true;barrette.HitPoints=2;
+        dephaseur.Obstacles.Add(barrette);
+    }
+    dephaseur.Gates.Add(porte("dephaseur-sortie",3100.f,125.f,"rect",622,476));
+    LevelPack.Stages.Add(dephaseur);
+    // Le réacteur reprend le geste de la course arcade : viser, choisir
+    // quand relancer l'accélération et garder le point central lisible.
+    auto reacteur=secteur("RÉACTEUR",4300.f,.09f,"brushed_steel","grid");
+    for(int i=0;i<3;++i){
+        auto boucle=porte(i==0?"rotor-a":i==1?"rotor-b":"rotor-c",1100.f+980.f*i,132.f,
+                         "round",630.f-42.f*i,495.f-25.f*i);
+        auto& trou=boucle.Holes[0];trou.Mode="slider";trou.Axis="x";
+        trou.Amplitude=58.f+9.f*i;trou.Period=3.15f+.32f*i;
+        reacteur.Gates.Add(boucle);
+    }
+    LevelPack.Stages.Add(reacteur);
+    auto sortieLumiere=secteur("HORIZON",2900.f,.14f,"brushed_steel","checker");
+    sortieLumiere.Theme.Light="bright";
+    sortieLumiere.Gates.Add(porte("horizon-hublot",1280.f,144.f,"round",746,510));
+    LevelPack.Stages.Add(sortieLumiere);
+
     CurrentStageIndex=0;SalleArcade=true;SortieArcade=ChargeExpiree=false;OuvertureArcade=0;Victoire=false;Boost=0;
+    PolariteVoyage=0;ChargePriseArchive=BalisesRangees=false;
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
     PoseForcee=false;
     Simulation.SetDifficulty(1);
@@ -141,6 +235,7 @@ int Partie::ciblesArcade() const
 void Partie::rejouer()
 {
     if(SalleArcade){demarrerArcade();return;}
+    if(etat().Mode==ERicocheyRunMode::Infinite){demarrerInfini(nouvelleGraine(),0,DifficulteInfini);return;}
     // RestartAfterGameOver conserve l'horloge, la difficulté et le générateur.
     if (Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
     Simulation.ClearEvents();
@@ -389,8 +484,14 @@ const FRicocheyStageData& Partie::stage() const
 int Partie::prochaineSection() const
 {
     if (LevelPack.Num() == 0) return -1;
-    if (etat().Mode == ERicocheyRunMode::Infinite) return (CurrentStageIndex + 7) % LevelPack.Num();
+    if (etat().Mode == ERicocheyRunMode::Infinite) return 1-CurrentStageIndex;
     return CurrentStageIndex + 1 < LevelPack.Num() ? CurrentStageIndex + 1 : -1;
+}
+
+int Partie::indiceSuivant() const{
+    if(etat().Mode==ERicocheyRunMode::Infinite)
+        return int(std::min<uint64>(PositionInfini+1,1000000000));
+    return prochaineSection();
 }
 
 const FRicocheyStageData* Partie::suivant() const
@@ -434,6 +535,24 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
     const auto apres = etat();
+    if(SalleArcade&&CurrentStageIndex==3&&!BalisesRangees){
+        if(Simulation.IsPowerUpTaken(0)||Simulation.IsPowerUpTaken(1))
+            PolariteVoyage=Simulation.IsPowerUpTaken(0)?-1:1;
+        if(PolariteVoyage!=0||apres.Travel>1200.f){
+            // Le défaut neutre reste accessible. Une seule balise par passage.
+            BalisesRangees=true;
+            Simulation.SetStagePayload({},{});
+            if(PolariteVoyage){
+                auto& observ=LevelPack.Stage(3);
+                observ.Gates[0].Holes[0].X=136.f*PolariteVoyage;
+                // La voie se resserre après le choix mais garde la marge balle/coque.
+                observ.Gates[0].Holes[0].Width=530.f;
+                auto& suite=LevelPack.Stage(4);
+                suite.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+                suite.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+            }
+        }
+    }
     ProcessStageProgress(avant, apres);
     if(SalleArcade&&!SortieArcade&&ciblesArcade()==6){
         if(OuvertureArcade==0)OuvertureArcade=etat().Tick;
@@ -459,8 +578,13 @@ void Partie::AdvanceStage()
         Victoire = true;
         return;
     }
+    if(SalleArcade&&CurrentStageIndex==2)ChargePriseArchive=Simulation.IsPowerUpTaken(0);
     CurrentStageIndex = prochain;
-    Simulation.AdvanceToStage(CurrentStageIndex);
+    if(etat().Mode==ERicocheyRunMode::Infinite){
+        ++PositionInfini;
+        Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
+        LevelPack.Stage(1-CurrentStageIndex)=infini::secteur(PositionInfini+1,GraineInfini);
+    }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
     PoseForcee=false;

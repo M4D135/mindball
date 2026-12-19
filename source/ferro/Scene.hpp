@@ -127,6 +127,38 @@ struct Scene {
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
         }
+        if(jeu.arcade()&&index>=3){
+            // Décor vissé aux parois : le joueur voit le prochain secteur
+            // avant le raccord. Les volumes restent en dehors du gabarit de vol.
+            const V azur{.14f,.72f,1.30f,1},ambre{1.46f,.58f,.13f,1},acier{.072f,.12f,.18f,1};
+            const V choix=jeu.polariteVoyage()>0?ambre:azur;
+            auto panneau=[&](float x,float y,float p,float hauteur,float profondeur,V tint){
+                const float z0=base+p;
+                if(z0+profondeur<visible||z0-profondeur>loin)return;
+                poser(Bloc,Fer,{x,y,z0},{11,hauteur,profondeur},acier,slot);
+                poser(Bloc,Ligne,{x*.983f,y,z0},{5,2.4f,profondeur*.88f},tint,slot);
+            };
+            if(index==3){ // Deux observatoires optiques et chemin lumineux.
+                for(int cote:{-1,1}){
+                    const V tint=cote>0?ambre:azur;
+                    const float x=cote*(w-11.f);
+                    for(int i=0;i<4;++i)panneau(x,(i-1.5f)*36,1480,26,550,tint);
+                    poser(Bloc,Ligne,{cote*w*.57f,h-6.5f,base+1500.f},{4,3.8f,1180.f},tint,slot);
+                }
+            }else if(index==4){ // Rubans de données à la manière d'un écran vectoriel.
+                for(int cote:{-1,1})for(int i=0;i<4;++i)
+                    panneau(cote*(w-11.f),(i-1.5f)*77,1100.f+470.f*i,55,175,choix);
+            }else if(index==5){ // Dents froides et chaudes autour des anneaux du réacteur.
+                for(int cote:{-1,1})for(int i=0;i<5;++i){
+                    panneau(cote*(w-12.f),-h*.67f,690.f+710.f*i,38,172,i%2?azur:ambre);
+                    panneau(cote*(w-12.f), h*.67f,690.f+710.f*i,38,172,i%2?ambre:azur);
+                }
+            }else if(index==6){ // Lumière fixe, sans flash de sortie.
+                for(int cote:{-1,1})for(int i=0;i<4;++i){
+                    panneau(cote*(w-9.f),(i-1.5f)*64,1720.f,51,770,{1.14f,1.02f,.78f,1});
+                }
+            }
+        }
         for(int i=0;i<s.Gates.Num();++i){
             const auto& g=s.Gates[i];
             float debut=base+g.Z, epaisseur=std::clamp(g.Thickness,40.f,700.f);
@@ -229,9 +261,15 @@ struct Scene {
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
+        if(jeu.arcade()&&!confort&&effets){
+            // Le réseau du vaisseau répond uniquement à un vrai impact.
+            // Pas d'animation calée sur l'écran : un anneau suit la profondeur.
+            const auto contact=effets->lumiere(false);
+            reflet.sections.z=contact.position.z;
+            reflet.sections.w=std::min(.85f,contact.position.w);
+        }
         section(jeu,s,e.Stage,0,0.f,fondu,repere);
-        if(auto* apres=jeu.suivant())section(jeu,*apres,e.Mode==ERicocheyRunMode::Infinite?
-            (e.Stage+7)%jeu.nbStages():e.Stage+1,1,s.Span,fondu,repere);
+        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;
         if(jeu.arcade()&&e.Stage==0){
             // Timonerie du vaisseau : écrans à tube encastrés, rails de

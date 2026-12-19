@@ -32,3 +32,19 @@ Pour le témoin Metal, lancer l’exécutable QA avec `RICOCHEY_QA_POSE=briques`
 et `RICOCHEY_CAPTURES`. La variante `RICOCHEY_QA_BRIS=oui` reproduit
 les rebonds du jeu et élimine deux briques puis recadre l’image au même point,
 sans réinitialiser la casse. Cette pose n’existe pas dans le binaire public.
+
+## Alternateur (section 138, après le Vortex)
+
+Le parcours normal contient aussi une voie haute, qui reste ouverte si on
+choisit la vitesse, et une voie basse derrière quatre cellules de céramique
+cuivrée (les extrémités prennent deux rebonds). Ouvrir les cellules centrales
+donne accès au multibille et au score doublé, jamais sans la casse
+correspondante. La traverse entre les deux voies reste pleine. Trois
+diffuseurs arrondis rythment ensuite la traversée. Cette section prend la
+place d'une section longue à durée nominale inchangée et ne touche ni au
+Déphaseur ni à Infini.
+
+La recette reprend la vraie sauvegarde du Voyage au départ de la section,
+pilote la raquette et valide la destruction et le ramassage aux deux
+formats. Elle rejoue en compact la dérivation haute sans toucher aux briques
+et vérifie aussi le blocage de la voie basse intacte en très grand angle.

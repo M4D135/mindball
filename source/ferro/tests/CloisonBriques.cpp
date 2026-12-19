@@ -2,6 +2,69 @@
 #include <cassert>
 #include <cstdio>
 
+// Une reprise valide du vrai Voyage, suivie d'entrées à la raquette :
+// aucun téléport, bris injecté, invulnérabilité ni sortie forcée.
+static void alternateur(FVector2D format,bool recolter){
+    Partie p;p.fenetre(format.X,format.Y);
+    using namespace cloisonbriques;
+    const bool compact=format.X<format.Y;
+    assert(p.reprendreVoyage({sectionPrisme,0,0,5,0,false})&&prisme(p.stage()));
+    const auto& s=p.stage();
+    assert(s.Gates[0].Holes.Num()==2&&s.Obstacles.Num()==casesPrisme);
+    int axes=0;
+    for(const auto monde:{p.monde(),FVector2D{900,260}}){
+        const auto voieBasse=FRicocheyLevelPack::EffectiveOpening(s.Gates[0].Holes[1],0.f,monde);
+        for(float x=-float(monde.X);x<monde.X;x+=4.f)
+            for(float y=-float(monde.Y);y<monde.Y;y+=4.f){
+                if(!FRicocheyLevelPack::OpeningAdmits(voieBasse,{x,y},18.f))continue;
+                bool occupe=false;
+                for(const auto& b:s.Obstacles)
+                    occupe|=FRicocheyLevelPack::ObstacleContainsBall(b,{x,y},0.f,monde,18.f);
+                assert(occupe);++axes;
+            }
+        for(const int cell:{1,2}){
+            const auto v=FRicocheyLevelPack::EffectiveObstacleCenter(s.Obstacles[cell],0.f,monde);
+            assert(FRicocheyLevelPack::OpeningAdmits(voieBasse,v,40.f));
+            for(int j=0;j<casesPrisme;++j)
+                assert(FRicocheyLevelPack::ObstacleContainsBall(s.Obstacles[j],v,0.f,monde,40.f)==(j==cell));
+        }
+    }
+    assert(axes>9500);
+    const auto voieHaute=FRicocheyLevelPack::EffectiveOpening(s.Gates[0].Holes[0],0.f,p.monde());
+    assert(FRicocheyLevelPack::OpeningAdmits(voieHaute,{0,voieHaute.Y},40.f));
+    for(const auto& b:s.Obstacles)
+        assert(!FRicocheyLevelPack::ObstacleContainsBall(b,{0,voieHaute.Y},0.f,p.monde(),40.f));
+    int bris=0,contacts=0,prises=0;
+    for(int tick=0;tick<120*34&&p.etat().Stage==sectionPrisme&&!p.perdu();++tick){
+        auto in=p.pilote();in.bBoost=false;in.bAdvance=true;
+        if(p.etat().bBallStuck){in.bLaunch=true;in.bAdvance=false;}
+        if(recolter){
+            if(tick<=18){in.PaddleX=in.PaddleY=0.f;in.bAdvance=false;in.bLaunch=tick==18;}
+            if(compact&&p.etat().Travel>1550.f&&tick<520)in.bAdvance=false;
+            if(p.etat().Travel>2100.f&&p.etat().Travel<3550.f&&p.casse(2)&&p.etat().BallDepth>600.f){
+                in.PaddleX=75.f/std::max(40.,p.monde().X-p.demiRaquette());
+                in.PaddleY=-yPrisme/std::max(40.,p.monde().Y-p.demiRaquette());
+            }
+        }
+        p.pas(in);
+        if(p.etat().Stage!=sectionPrisme)break;
+        contacts+=p.impactObstacle()>=0;
+        int n=0;for(int j=0;j<casesPrisme;++j)n+=p.casse(j);
+        bris=std::max(n,bris);
+        for(const auto& ev:p.evenements())if(ev.Type==ERicocheySimEvent::PowerUp){
+            using K=ERicocheyPowerUpKind;
+            assert((ev.Aux==int(K::Multi)&&p.casse(dependance(s,0)))||
+                   (ev.Aux==int(K::X2)&&p.casse(dependance(s,1))));
+            ++prises;
+        }
+    }
+    assert(p.etat().Stage==sectionPrisme+1&&p.etat().Lives==5);
+    if(recolter)assert(bris>0&&contacts>0&&prises>0);
+    else assert(!bris&&!prises); // vraie dérivation haute intacte en compact
+    printf("Alternateur %gx%g : %d axes étanches en bas ; %d contacts, %d cellules retirées, %d capsule(s), passage sans perte.\n",
+           format.X,format.Y,axes,contacts,bris,prises);
+}
+
 int main(){
     using B=ERicocheySimEvent;
     // Même si un passage voisin permet d'arriver à la capsule, elle ne
@@ -77,4 +140,7 @@ int main(){
             format.X,format.Y,echantillons,contacts,briquesCassees,local);
     }
     assert(collectes>=1);
+    alternateur({440,680},false);
+    alternateur({1100,690},true);
+    alternateur({440,680},true);
 }

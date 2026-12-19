@@ -256,6 +256,15 @@ float4 surface(Sortie v) : SV_Target {
             c+=neons[secteur].rgb*(.43f*remanence);
         }
     }
+    if(mat==3&&ouvertures[1].rotation.w>.5f){
+        const float3 local=(q-centre.xyz)/max(taille.xyz,float3(1.f,1.f,1.f));
+        const float e=max(abs(local.x),abs(local.y));
+        const float joint=smoothstep(.417f,.492f,e)*abs(n.z);
+        const float gravure=smoothstep(.26f,.275f,e)*(1.f-smoothstep(.293f,.305f,e))*abs(n.z);
+        const float biseautage=smoothstep(.395f,.429f,e)*(1.f-smoothstep(.455f,.484f,e))*abs(n.z);
+        c*=1.f-.46f*joint-.18f*gravure;
+        c+=teinte.rgb*(.16f*biseautage+.085f*gravure);
+    }
     if(impact.w>.0001f&&mat<10){
         const float3 delta=impact.xyz-q;
         const float distanceImpact=length(delta);

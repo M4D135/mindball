@@ -181,3 +181,18 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME premier_sas_detache_reconstruit COMMAND ControleNiveaux)
     set_tests_properties(premier_sas_detache_reconstruit PROPERTIES TIMEOUT 240)
 endif()
+
+if(RICOCHEY_PARITE_QA)
+    add_executable(ControleCloison "${FERRO}/tests/CloisonBriques.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    target_include_directories(ControleCloison PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
+    target_compile_definitions(ControleCloison PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+    if(MSVC)
+        target_compile_options(ControleCloison PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+    else()
+        target_compile_options(ControleCloison PRIVATE -UNDEBUG -ffp-contract=off)
+    endif()
+    add_test(NAME cloisons_briques_capsules_routes COMMAND ControleCloison)
+    set_tests_properties(cloisons_briques_capsules_routes PROPERTIES TIMEOUT 90)
+endif()

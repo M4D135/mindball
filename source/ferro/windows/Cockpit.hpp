@@ -3,6 +3,7 @@
 #include "../Partie.hpp"
 #include "../BossVoyage.hpp"
 #include "../ConsigneVoyage.hpp"
+#include "../CloisonBriques.hpp"
 #include "../Son.hpp"
 #include <algorithm>
 #include <cmath>
@@ -18,7 +19,7 @@ enum class LangueAide { Francais, Anglais, Espagnol };
 inline const wchar_t* traduire(LangueAide langue,const wchar_t* fr,const wchar_t* en,const wchar_t* es){
     return langue==LangueAide::Anglais?en:langue==LangueAide::Espagnol?es:fr;
 }
-inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,bool boss){
+inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,bool boss,bool alternateur){
     using P=consignevoyage::Phase;
     switch(phase){
         case P::Viser:return traduire(langue,L"SUIS LA BILLE · SOURIS / STICK",L"TRACK THE BALL · MOUSE / STICK",L"SIGUE LA BOLA · RATÓN / STICK");
@@ -27,6 +28,10 @@ inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,b
         case P::Avancer:return boss?traduire(langue,L"AVANCE · ESPACE OU A",L"DRIVE · SPACE OR A",L"AVANZA · ESPACIO O A"):
             traduire(langue,L"SAS OUVERT · ESPACE OU A",L"AIRLOCK OPEN · SPACE OR A",L"ESCLUSA ABIERTA · ESPACIO O A");
         case P::Duel:return traduire(langue,L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS");
+        case P::MurBriques:case P::Breche:
+            if(alternateur)return traduire(langue,L"PASSE EN HAUT · BONUS SOUS LES BRIQUES",L"GO HIGH · BONUSES BELOW",L"PASA ARRIBA · BONOS ABAJO");
+            if(phase==P::Breche)return traduire(langue,L"PASSE PAR LA BRÈCHE",L"THROUGH THE BREACH",L"CRUZA POR LA BRECHA");
+            return traduire(langue,L"CASSE LES BRIQUES",L"BREAK THE BRICKS",L"ROMPE LOS LADRILLOS");
         default:return L"";
     }
 }
@@ -36,7 +41,7 @@ struct EtatCockpit {
     std::wstring nom;
     LangueAide langue;
     consignevoyage::Phase phase;
-    bool passageBoss;
+    bool passageBoss,alternateur;
     bool operator==(const EtatCockpit&)const=default;
 };
 inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false,LangueAide langue=LangueAide::Francais){
@@ -45,13 +50,19 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
     const bool boss=bossvoyage::estBoss(j.stage());
     const int requis=boss?bossvoyage::requis(j.stage()):0,cibles=j.ciblesArcade(),sceaux=j.noyauxDetruits();
     const bool passage=boss&&son::detail::passageBoss(j.stage(),j.monde(),j.temps());
+    const bool alternateur=cloisonbriques::prisme(j.stage());
+    const float z=alternateur?cloisonbriques::zPrisme:cloisonbriques::z;
+    const bool mur=cloisonbriques::presente(j.stage())&&e.Travel>z-2600.f&&e.Travel<z+cloisonbriques::epaisseur;
+    bool breche=false;
+    if(mur)for(int i=0;i<j.stage().Obstacles.Num();++i)
+        if(cloisonbriques::estBrique(j.stage().Obstacles[i])&&j.casse(i)){breche=true;break;}
     const auto phase=consignevoyage::lire({e.bBallStuck,ch==0&&j.ancreVoyage(ch),j.sortieArcade(),
-        boss,passage,boss?sceaux:cibles,e.Volleys,requis});
+        boss,passage,boss?sceaux:cibles,e.Volleys,requis,mur,breche});
     return {e.Stage+1,ch,j.nbStages(),cibles,sceaux,requis,j.polariteVoyage(),
         int(std::clamp(e.PierceTime/7.f,0.f,1.f)*32),int(std::max(e.Speed,0.f)/10)*10,
         e.Lives,e.Score,e.Combo,demo?std::max(0,int(Partie::secondesPresentation)-int(e.Tick/120)):-1,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
         j.chargePrise()||j.chargeExpiree(),e.bBallStuck,turbo,e.bShield,confort,
-        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom),langue,phase,passage};
+        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom),langue,phase,passage,alternateur};
 }
 class Cockpit {
     HDC dc=nullptr;
@@ -179,7 +190,7 @@ public:
                 e.sortie?tr(L"SAS OUVERT · AVANCE",L"AIRLOCK OPEN · GO",L"ESCLUSA ABIERTA · AVANZA"):
                 e.cibles==6?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):
                 tr(L"BRISE LES SIX CIBLES",L"BREAK ALL SIX TARGETS",L"ROMPE LOS SEIS BLANCOS");
-            aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0);
+            aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0,e.alternateur);
             if(e.nbSceaux){
                 const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
                     e.sceaux==e.nbSceaux?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):

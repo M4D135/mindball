@@ -126,6 +126,7 @@ jobs:
             build-parite/Pose-Porte-Arrondie-*.bmp
             build-parite/Pose-Mobile-*.bmp
             build-parite/Pose-Porte-Entiere-*.bmp
+            build-parite/Pose-Cloison-*.bmp
             build-parite/Ricochey-WARP.txt
             build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Accueil.txt

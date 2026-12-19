@@ -623,6 +623,46 @@ int essai(bool warp,const std::filesystem::path& log){
         out<<"Porte fixe secteur 5 "<<(portrait?"portrait":"paysage")<<" : rive "<<mur<<"/"<<plafond
            <<" cm, chant "<<p.epaisseur<<" cm, contour et passage "<<(entier?"OK":"ECHEC")<<".\n";
     }
+    using PhaseCloison=consignevoyage::Phase;
+    win::Cockpit cockpitCloison;
+    for(const bool alternateur:{false,true}){
+        const bool depart=alternateur?jeu.reprendreVoyage({cloisonbriques::sectionPrisme,0,0,5,0,false}):jeu.demarrerVoyage(4);
+        if(!depart||!cloisonbriques::presente(jeu.stage())){serre=false;continue;}
+        const float profondeur=alternateur?cloisonbriques::zPrisme:cloisonbriques::z;
+        const int largeur=alternateur?440:1100,hauteur=alternateur?956:690;
+        const int cellules=alternateur?cloisonbriques::casesPrisme:int(cloisonbriques::cases);
+        jeu.fenetre(largeur,hauteur);gpu.dimensionner(largeur,hauteur);
+        FRicocheyInputFrame servir{};servir.bLaunch=true;jeu.pas(servir);
+        jeu.poseQA(profondeur-1030.f,810.f,0,90.f);
+        image.construire(jeu,largeur,hauteur,false,false);
+        const auto n=std::count_if(image.objets.begin(),image.objets.end(),[](const auto& o){
+            return o.secteur==0&&int(o.pose.centre.w)==scene::Obstacle&&o.pose.ouvertures[1].rotation.w>.5f&&o.pose.teinte.w==1.f;
+        });
+        const bool cache=std::none_of(image.objets.begin(),image.objets.end(),[](const auto& o){
+            return o.secteur==0&&int(o.pose.centre.w)==scene::Bonus;
+        });
+        bool langues=n==cellules&&cache;
+        const std::array<win::LangueAide,3> codes{win::LangueAide::Francais,win::LangueAide::Anglais,win::LangueAide::Espagnol};
+        const std::array<const wchar_t*,3> dephaseur{L"CASSE LES BRIQUES",L"BREAK THE BRICKS",L"ROMPE LOS LADRILLOS"};
+        const std::array<const wchar_t*,3> hautBas{L"PASSE EN HAUT · BONUS SOUS LES BRIQUES",L"GO HIGH · BONUSES BELOW",L"PASA ARRIBA · BONOS ABAJO"};
+        for(unsigned i=0;i<codes.size();++i){
+            const auto e=win::cockpitEtat(jeu,L"Cloison",alternateur,false,false,false,false,codes[i]);
+            cockpitCloison.tracer(e);
+            langues=langues&&e.phase==PhaseCloison::MurBriques&&e.alternateur==alternateur&&cockpitCloison.aideComplete()
+                &&cockpitCloison.aideAffichee()==(alternateur?hautBas[i]:dephaseur[i]);
+        }
+        // Capture finale en français sur le même moteur et affichage réel.
+        cockpitCloison.tracer(win::cockpitEtat(jeu,L"Cloison",alternateur,false,false,false));
+        gpu.chargerCockpit(cockpitCloison.largeur(),cockpitCloison.hauteur(),cockpitCloison.octets());
+        gpu.lumiere(.15f,0,{},{});
+        gpu.rendre(image,true,true,true);
+        const auto nPixels=gpu.couleurs(log.parent_path()/(alternateur?L"Pose-Cloison-Alternateur.bmp":L"Pose-Cloison-Dephaseur.bmp"));
+        serre=serre&&langues&&nPixels>500;
+        out<<"Cloison "<<(alternateur?"Alternateur":"Déphaseur")<<" : "<<n<<" briques opaques, capsule masquée "
+           <<cache<<", HUD FR/EN/ES complet "<<langues<<".\n";
+    }
+    const bool brecheOK=std::wstring(win::aideVoyage(PhaseCloison::Breche,win::LangueAide::Francais,false,false))==L"PASSE PAR LA BRÈCHE";
+    serre=serre&&brecheOK;
     // Le même contour mobile, au même instant, sert au rendu et à la simulation.
     for(const int secteur:{3,7}){
         if(!jeu.demarrerInfiniQA(2,secteur,1)||jeu.stage().Gates.IsEmpty()){serre=false;continue;}

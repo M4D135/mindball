@@ -275,6 +275,8 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
             for(auto& o:stage.PowerUps)o.Z*=echelle;
             for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
             for(auto& o:stage.Finishes)o.Z*=echelle;
+            if(LevelPack.Num()==cloisonbriques::sectionPrisme)
+                cloisonbriques::ajouterPrisme(stage);
             total+=stage.Span;
             LevelPack.Stages.Add(std::move(stage));
         }

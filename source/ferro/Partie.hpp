@@ -144,7 +144,7 @@ private:
     struct Route {double libre;FVector2D axe;int solide;};
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
-    bool champLibre(FVector2D a,double z0,FVector2D b,double z1) const;
+    bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
     void ResetGateTraversalState();
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);

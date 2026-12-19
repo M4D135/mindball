@@ -1,3 +1,4 @@
+#include "RicocheyOriginalArtSpec.h"
 #include "ChampRaquetteAudit.hpp"
 #include <cassert>
 #include <cstdio>
@@ -34,13 +35,24 @@ int main(){
     }
     const auto z=p.etat().Travel;
     assert(z>=850&&z<g.Z+g.Thickness);
+    const auto o=FRicocheyLevelPack::EffectiveOpening(s.Gates[0].Holes[0],p.temps(),p.monde());
+    const auto raquette=FVector2D(o.X/(p.monde().X-p.demiRaquette()),-o.Y/(p.monde().Y-p.demiRaquette()));
+    constexpr double rBille=FRicocheyOriginalArtSpec::BallGameplayRadius;
+    const auto retenue=FVector2D(o.X/(p.monde().X-rBille),-o.Y/(p.monde().Y-rBille));
+    // Le dispositif commence au vrai point libre, pas avec une
+    // bille arbitrairement attachée au sein d'un mur.
+    p.approcheRaquetteQA(retenue,raquette,1.f,0.f);
     p.collerBilleQA();
     FRicocheyInputFrame in{};in.bPaddleAbsolute=in.bBoost=in.bAdvance=in.bLaunch=true;in.PaddleX=-1.f;
     auto prises=[&](){int n=0;for(auto e:p.evenements())n+=e.Type==E::PaddleCatch;return n;};
-    for(int k=0;k<10;++k){p.pas(in);assert(p.etat().bBallStuck&&p.etat().Travel==z&&!prises());}
-    const auto o=FRicocheyLevelPack::EffectiveOpening(s.Gates[0].Holes[0],p.temps(),p.monde());
-    in.PaddleX=float(o.X/(p.monde().X-p.demiRaquette()));in.PaddleY=float(-o.Y/(p.monde().Y-p.demiRaquette()));
-    p.pas(in);assert(p.etat().bBallStuck&&p.etat().Travel==z&&!prises());
-    p.pas(in);assert(!p.etat().bBallStuck&&p.etat().Travel==z&&prises()==1&&p.etat().BallDepthVelocity>0.);
+    for(int k=0;k<10;++k){
+        p.pas(in);
+        assert(p.etat().bBallStuck&&p.etat().Travel==z&&!prises()&&p.etat().Ball==retenue);
+    }
+    in.PaddleX=float(raquette.X);in.PaddleY=float(raquette.Y);
+    // La vraie bille n'est jamais entrée dans la matière : le premier
+    // appui réaligné suffit, sans étape pour ressortir d'un mur.
+    p.pas(in);
+    assert(!p.etat().bBallStuck&&p.etat().Travel==z&&prises()==1&&p.etat().BallDepthVelocity>0.);
     puts("Aucun faux PaddleCatch; deux reprises légales avant le sas, vrais GateHit; relance collée au trou, jamais dans la matière.");
 }

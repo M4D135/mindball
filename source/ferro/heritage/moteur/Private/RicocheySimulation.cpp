@@ -740,22 +740,25 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     if (State.bBallStuck)
     {
-        // Balle COLLEE (glue, game.gd:695-714) : elle suit la raquette et
-        // ignore toute la physique ; relance sur APPUI d'avance (front
-        // montant) ou automatiquement apres 2 s de maintien (GLUE_HOLD_S).
-        const float StuckBallR = FRicocheyOriginalArtSpec::BallGameplayRadius;
-        const FVector2D StuckPaddle = PaddleWorldPosition();
-        State.Ball.X = FMath::Clamp(
-            StuckPaddle.X / FMath::Max(40.0f, WorldHalfExtents.X - StuckBallR), -0.92f, 0.92f);
-        State.Ball.Y = FMath::Clamp(
-            StuckPaddle.Y / FMath::Max(40.0f, WorldHalfExtents.Y - StuckBallR), -0.78f, 0.78f);
+        // La raquette peut toujours bouger, mais elle ne peut pas faire
+        // traverser une paroi à la bille tenue. Tester avant de publier
+        // la position : tester seulement à la relance ouvrait un passage
+        // en laissant la bille franchir la matière au tick précédent.
+        const auto voulue=PositionServiceRaquette();
+        bool deplacementLibre=true;
+#if defined(RICOCHEY_FERRO_CORE)
+        if(Input.ContactBilleCollee)
+            deplacementLibre=Input.ContactBilleCollee(Input.ContexteRaquette,
+                ancienneBalle,ancienneProfondeur,voulue,State.Travel+1.);
+#endif
+        if(deplacementLibre)State.Ball=voulue;
         State.BallDepth = 1.0f;
         State.BallDepthVelocity = 0.0f;
         State.BallVelocity = FVector2D::ZeroVector;
         State.BallSpin = FVector2D::ZeroVector;
         State.StuckHoldTime += Dt;
         const bool bLaunchTap = Input.bLaunch || (Input.bAdvance && !State.bAdvanceWasHeld);
-        if ((bLaunchTap || State.StuckHoldTime >= 2.0f) &&
+        if ((bLaunchTap || State.StuckHoldTime >= 2.0f) && deplacementLibre &&
             ContactPermis(Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.))
         {
             State.bBallStuck = false;

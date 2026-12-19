@@ -715,7 +715,7 @@ const FRicocheyStageData* Partie::suivant() const
     return index < 0 ? nullptr : &LevelPack.Stage(index);
 }
 
-bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1) const{
+bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee) const{
     const auto m=monde();
     const auto mondeXY=[&](FVector2D p){
         return FVector2D(p.X*std::max(40.,m.X-BallRadius),-p.Y*std::max(40.,m.Y-BallRadius));
@@ -737,16 +737,39 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1) const{
             if(g.bBreakable&&g.Holes.IsEmpty())continue; // Forme historique sans contrat de profondeur.
             const auto z=origine+g.Z;
             double lo=0.,hi=1.;
-            if(!coupe(z,z+std::clamp(g.Thickness,40.f,700.f),lo,hi))continue;
+            const double fond=z+std::clamp(g.Thickness,40.f,700.f);
+            if(!coupe(z,fond,lo,hi))continue;
             // Une frontière seule abandonnée ne constitue pas un trajet
             // à travers une épaisseur. Les points intérieurs, si.
             if(hi-lo<eps)continue;
-            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
+            const auto ouverte=[&](const FRicocheyHoleData& h,double f){
                 const auto p=a+(b-a)*f;
+                return FRicocheyLevelPack::OpeningAdmits(
+                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,0.f);
+            };
+            if(collee){
+                // Deux ouvertures disjointes ne permettent pas un saut
+                // de souris à travers le montant qui les sépare. On peut
+                // cependant passer d'un trou à l'autre là où ils se
+                // chevauchent vraiment. Le mouvement de la porte lit
+                // la même phase que le rendu au milieu de l'intervalle.
+                const auto lie=[&](const auto& soi,double u,double v,unsigned niveau){
+                    const double milieu=(u+v)*.5;
+                    bool avant=false,pendant=false,apres=false;
+                    for(const auto& h:g.Holes){
+                        const bool aa=ouverte(h,u),bb=ouverte(h,milieu),cc=ouverte(h,v);
+                        if(aa&&bb&&cc)return true;
+                        avant|=aa;pendant|=bb;apres|=cc;
+                    }
+                    if(niveau==6||!avant||!pendant||!apres)return false;
+                    return soi(soi,u,milieu,niveau+1)&&soi(soi,milieu,v,niveau+1);
+                };
+                if(!lie(lie,lo,hi,0))return false;
+                continue;
+            }
+            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
                 bool libre=false;
-                for(const auto& h:g.Holes)
-                    libre|=FRicocheyLevelPack::OpeningAdmits(
-                        FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,0.f);
+                for(const auto& h:g.Holes)libre|=ouverte(h,f);
                 if(!libre)return false;
             }
         }
@@ -755,7 +778,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1) const{
             if(casse(k,origine!=0.))continue;
             double lo=0.,hi=1.;const auto z=origine+o.Z;
             const bool incline=std::abs(o.RotationX)>.01||std::abs(o.RotationY)>.01;
-            if(incline){
+            if(incline||collee){
                 using namespace volume_obstacle;
                 // La silhouette du bumper n'est jamais celle de son
                 // champ Shape : Scene lui donne son propre maillage.
@@ -784,6 +807,23 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1) const{
                 if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile)continue;
                 const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
                 if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
+                if(collee&&o.Mode!="fixed"){
+                    const auto dedans=[&](P p){
+                        return forme?volume_obstacle::coupe(*forme,p,p):
+                            o.Shape=="sphere"?volume_obstacle::coupe(Forme::sphere,p,p):volume_brique::dedans(p);
+                    };
+                    // Vérifier le terminus et divers points physiques
+                    // avant de raffiner : un budget épuisé à l'entrée
+                    // ne doit pas faire oublier ce terminus prouvé.
+                    auto exact=[&](double f){
+                        const auto p=a+(b-a)*f;
+                        return dedans(local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
+                                             centre,{p.X,p.Y,std::lerp(z0,z1,f)}));
+                    };
+                    if(exact(hi))return false;
+                    for(double h:{.5,.25,.75,.125,.375,.625,.875})
+                        if(exact(std::lerp(lo,hi,h)))return false;
+                }
                 if(sphereMobile){
                     const double temps0=(double(etat().Tick)-1.)*dt;
                     const auto mobile=sphere_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
@@ -806,6 +846,21 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1) const{
                 if(o.Mode=="fixed"){
                     const auto a=versLocal(lo),b=versLocal(hi);
                     if(briqueFixe?volume_brique::coupe(a,b):volume_obstacle::coupe(*forme,a,b))return false;
+                }else if(collee&&forme){
+                    // Une cible absolue peut sauter d'un bord à l'autre
+                    // en un seul pas. Pour les silhouettes mobiles
+                    // convexes, chercher aussi dans les sous-intervalles
+                    // de la vraie corde relative.
+                    const auto enveloppe=[](P a,P b,double marge){
+                        const double e=1./(1.+2.*(marge+4.e-6));
+                        const auto dilater=[&](P p){return P{p.x*e,p.y*e,p.z*e};};
+                        return volume_obstacle::coupe(Forme::boite,dilater(a),dilater(b));
+                    };
+                    const auto dedans=[&](P p){return volume_obstacle::coupe(*forme,p,p);};
+                    const double debut=(double(etat().Tick)-1.)*dt;
+                    const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                        debut,double(etat().Tick)*dt,lo,hi,false,enveloppe,dedans);
+                    if(mobile.contact)return false;
                 }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
                     const auto p=versLocal(f);
                     if(volume_obstacle::coupe(*forme,p,p))return false;
@@ -871,6 +926,11 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         commandes.ContexteRaquette=this;
         commandes.ContactRaquette=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
             return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1);
+        };
+    }
+    if(!PoseForcee&&avant.bBallStuck){
+        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
+            return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
         };
     }
     Simulation.StepFixed(commandes);

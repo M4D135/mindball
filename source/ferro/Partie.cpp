@@ -122,7 +122,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool prese
     // ni le déplacer. Ensuite seulement préparer à nouveau l'autre slot.
     LevelPack.Stages.Add(infini::secteur(PositionInfini,GraineInfini));
     LevelPack.Stages.Add(infini::secteur(PositionInfini+1,GraineInfini));
-    if(LootEnVol)for(int i=0;i<2;++i)lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
+    if(LootEnVol)for(int i=0;i<2;++i)lootvol::placerInfini(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
     CurrentStageIndex=0;
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;
@@ -1424,7 +1424,10 @@ void Partie::AdvanceStage()
         Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
         auto& futur=LevelPack.Stage(1-CurrentStageIndex);
         futur=infini::secteur(PositionInfini+1,GraineInfini);
-        if(LootEnVol)lootvol::placer(futur,GraineInfini,PositionInfini+1);
+        if(LootEnVol){
+            if(VitrineDemoLoot)lootvol::placer(futur,GraineInfini,PositionInfini+1);
+            else lootvol::placerInfini(futur,GraineInfini,PositionInfini+1);
+        }
         if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrine);
     }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.

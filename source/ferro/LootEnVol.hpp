@@ -51,4 +51,20 @@ inline void placer(FRicocheyStageData& s,uint64_t graine,uint64_t section){
         if(place)++i;else s.PowerUps.RemoveAt(i);
     }
 }
+// Contrat de placement Infini : conserver les ravitaillements du premier
+// profil ; les capsules nouvelles occupent uniquement le secteur suivant.
+// Le tirage du type est indépendant du tirage de géométrie et de position.
+inline void placerInfini(FRicocheyStageData& s,uint64_t graine,uint64_t section){
+    if(section%6==1&&s.PowerUps.IsEmpty()){
+        constexpr const char* types[]={"fog","ganja","shield"};
+        infini::Tirage hasard{graine^(0xcf8bb52d160ef3e9ULL+section*0x157e7e9bcac85a61ULL)};
+        FRicocheyPowerUpData objet;
+        objet.Kind=types[hasard.entier(int(sizeof(types)/sizeof(*types)))];
+        objet.Id=FString::Printf("derive-capsule-%s",*objet.Kind);
+        objet.Z=935.f;
+        s.PowerUps.Add(objet);
+    }
+    placer(s,graine,section);
+}
+
 }

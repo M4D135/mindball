@@ -104,6 +104,12 @@ static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
 // Aucun vertex ne se rapproche de la zone de jeu. Les colliers des sas
 // restent au repos à leur profondeur réelle, indépendamment de la phase.
 struct TranseVolume {float4 dose;float4 sas[4];};
+// Les mêmes deux rubans en espace tunnel pilotent la coque et la lumière
+// sur le solide. Ils ne suivent ni l'écran ni la texture d'une porte.
+static float2 phaseTresseDub(float u,float v,float k){
+    return float2(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u),
+                  k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+}
 static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     const float2 normalise=q.xy/max(demi,float2(1.f));
     const float u=normalise.x,v=normalise.y;
@@ -139,8 +145,8 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
         // Dub : deux nappes sculptées se croisent comme les anneaux
         // d'une canopée. Le relief reste dans la matière de la coque.
         const float k=.91f*z-.56f*t;
-        const float ruban=sin(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u));
-        const float contre=sin(k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+        const float2 rubans=sin(phaseTresseDub(u,v,k));
+        const float ruban=rubans.x,contre=rubans.y;
         const float fibres=.5f+.5f*cos(2.2f*k+4.4f*u*v);
         const float creux=smoothstep(.15f,.93f,ruban*.55f+.45f);
         const float torsion=smoothstep(.15f,.92f,contre*.55f+.45f);
@@ -1348,8 +1354,16 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float3 q=v.monde;
             const float d=distance(q,c.oeil.xyz);
             const float visible=smoothstep(85.f,250.f,d)*(1.f-smoothstep(4300.f,6800.f,d));
-            const float a=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*vision.dose.y;
-            const float b=q.y*.027f-q.x*.011f-q.z*.009f+.72f*vision.dose.y;
+            float a=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*vision.dose.y;
+            float b=q.y*.027f-q.x*.011f-q.z*.009f+.72f*vision.dose.y;
+            if(dub){
+                const float2 uv=q.xy/max(c.monde.xy,float2(1.f));
+                const float k=.91f*(q.z*.0037f)-.56f*(vision.dose.y*.91f);
+                const float2 rubans=phaseTresseDub(uv.x,uv.y,k);
+                // Double tresse à échelle du passage, avec une cannelure
+                // plus fine dans la matière. Aucun volume ajouté aux sas.
+                a=2.4f*rubans.x;b=2.4f*rubans.y;
+            }
             const float t=sin(a)*.56f+sin(b)*.29f+sin(a*2.07f+b*.62f)*.15f;
             const float S=saturate(vision.dose.x*visible);
             const float3 tangent=normalize(float3(1.f,.10f,.23f)-n*dot(n,float3(1.f,.10f,.23f))+.001f);
@@ -1357,7 +1371,20 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float3 nv=normalize(n+S*(tangent*cos(a)*.48f+bitangent*cos(b)*.31f));
             const float lampe=.35f+.65f*abs(dot(nv,normalize(float3(-.41f,-.37f,-.83f))));
             const float ombre=.54f+.44f*smoothstep(-.8f,.78f,t);
-            const float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            if(dub){
+                // Une seule créne­lure claire et une ombre sur son revers,
+                // éclairées depuis un côté du vrai passage. Renforcer le
+                // contraste local sans relever l'exposition ni ajouter
+                // d'oscillation, de decal ou de déplacement de bord.
+                const float relief=smoothstep(-.44f,.56f,t);
+                const float rasant=smoothstep(.22f,.80f,lampe);
+                const float crete=relief*(.37f+.63f*rasant);
+                const float3 ombreDub=pigment*(.18f+.36f*niveau);
+                const float3 lumiereDub=mix(pigment,float3(.60f,.76f,.34f),.30f)*
+                    (.54f+.59f*niveau);
+                pierre=mix(ombreDub,lumiereDub,crete);
+            }
             teinte=mix(teinte,pierre,S*(cloisonVision?.69f:.81f));
         }
     }

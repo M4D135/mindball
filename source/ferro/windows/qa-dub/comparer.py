@@ -26,6 +26,6 @@ for fmt,expected in (("Compact",(440,680)),("Paysage",(1100,690))):
         and all(masque0[i+j+k*width] for j,k in ((2,0),(-2,0),(0,2),(0,-2)))]
     assert len(masque)>=100,(fmt,"vraie face trop peu visible",len(masque))
     touches=sum(delta(a,b,i)>=28 for i in masque)
-    print(f"{fmt} : {touches}/{len(masque)} pixels de face = {100*touches/len(masque):.3f}% à ≥28 ; avant, fin, Confort exacts.")
+    print(f"{fmt} : {touches}/{len(masque)} pixels de face = {100*touches/len(masque):.3f}% à >=28 ; avant, fin, Confort exacts.")
     assert touches*100 >= len(masque),(fmt,"contraste de face inférieur à 1 %")
 print("Visualisé sur WARP logiciel ; aucune mesure de FPS ou de coût GPU réel.")

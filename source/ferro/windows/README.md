@@ -46,7 +46,7 @@ les indications du parcours, ainsi que l’état de la propulsion et des vies.
 `C` adoucit les accents de la console, sans déplacer ni masquer les informations.
 Le Voyage indique quoi faire avant la première volée, pendant un duel ou à la réouverture physique du sas. Le menu Options → Langue de l’aide en vol permet de lire ces conseils en français, anglais ou espagnol pour la session.
 Le jeu compose cette couche après le rendu 3D : les effets de lumière n’altèrent
-pas les textes. Le style et les informations suivent le Mac, mais le rendu des
+pas les textes. Les ferrures latérales partagent le maillage 3D du Mac, en une passe distincte du reflet du tunnel. Leurs matériaux bronzés, sombres et aluminium répondent à la lumière du décor ; le mode Confort annule leur parallaxe. Le style et les informations suivent le Mac, mais le rendu des
 facettes et la typographie ne cherchent pas encore une égalité pixel par pixel.
 
 **Nouveau Voyage** (bouton sur la carte Voyage, `N` ou menu *Jouer*) demande confirmation avant de

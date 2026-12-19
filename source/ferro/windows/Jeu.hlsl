@@ -124,6 +124,19 @@ float4 surface(Sortie v) : SV_Target {
     float3 q=v.position;
     float3 n=normalize(v.normale);
     float3 vue=normalize(oeil.xyz-q);
+    if(mat==15){
+        const int acier=int(v.uv.x+.5f);
+        const float3 albedo=acier==1?float3(.092f,.112f,.135f):acier==2?float3(.205f,.154f,.098f):
+            acier==3?float3(.021f,.029f,.038f):float3(.055f,.071f,.086f);
+        const float rugosite=clamp(v.uv.y,.23f,.84f);
+        const float3 reflet=ciel(reflect(-vue,n),1.2f+rugosite*6.f);
+        const float clef=.32f+.68f*abs(dot(n,normalize(float3(-.44f,-.55f,-.71f))));
+        const float fresnel=.1f+.5f*pow(1.f-abs(dot(vue,n)),4.f);
+        const float doux=ambiance.w>.5f?.57f:1.f;
+        const float brosse=sin((q.y-oeil.y)*.93f+.13f*sin((q.x-oeil.x)*.42f));
+        const float3 acierRendu=albedo*(clef+.023f*brosse)+min(reflet,float3(.64f,.64f,.64f))*fresnel*doux*(acier==3?.09f:.62f);
+        return float4(acierRendu,1.f);
+    }
     float3 voisin=float3((q.x<0?-1:1)*max(monde.x-13.f,1.f),(q.y<0?-1:1)*max(monde.y-13.f,1.f),q.z+80);
     float3 l=normalize(voisin-q);
     float3 h=normalize(l+vue+float3(0,0,.001f));

@@ -12,6 +12,7 @@
 #include "../Maillages.hpp"
 #include "../Portes.hpp"
 #include "../ReliefParoi.hpp"
+#include "../CockpitMetal.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -74,7 +75,7 @@ class Moteur {
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
-    Maillage grilleOnde;
+    Maillage grilleOnde,ferruresCockpit;
     std::map<int,Porte> portesActives;
     std::filesystem::path ressources;
     Surfaces surfaces;
@@ -226,6 +227,7 @@ public:
         formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
         formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
         grilleOnde=charger(reliefparoi::maillage<Sommet>());
+        ferruresCockpit=charger(cockpitmetal::maillage<Sommet>());
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_ANISOTROPIC;
         samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
@@ -277,7 +279,7 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false){
         if(!cible)return;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
@@ -369,6 +371,17 @@ public:
                 if(mat==scene::Verre||mat==scene::Fissure||(miroir&&(mat==scene::Sol||mat==scene::Cadre)))continue;
                 if(o.pose.teinte.w<1){fondus.push_back(&o);continue;}
                 dessin(o);
+            }
+            // Une seule instanciation proche de l'œil, hors de la passe du
+            // miroir et hors de la scène physique/collision.
+            if(!miroir&&ferrures){
+                const auto p=cockpitmetal::montage(plan.vue,plan.vue.ambiance.w>.5f);
+                const PoseGeometrie geom{p.centre,p.taille,{}};
+                commandes->UpdateSubresource(cb[0],0,nullptr,&p,0,0);
+                commandes->UpdateSubresource(cb[3],0,nullptr,&geom,0,0);
+                ID3D11Buffer* b=ferruresCockpit.buffer.Get();UINT zero=0;
+                commandes->IASetVertexBuffers(0,1,&b,&ferruresCockpit.pas,&zero);
+                commandes->Draw(ferruresCockpit.sommets,0);
             }
             std::sort(fondus.begin(),fondus.end(),[](auto a,auto b){return a->pose.centre.z>b->pose.centre.z;});
             for(const auto* o:fondus){

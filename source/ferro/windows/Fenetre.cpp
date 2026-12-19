@@ -189,7 +189,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -210,7 +210,7 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        rendu->rendre(cadre,true,true,avecCockpit,presenter);
+        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -605,6 +605,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         if(!ok)throw std::runtime_error(preuve);
     };
     Application a(std::filesystem::path{});
+    a.tailleCapture=true;
     const auto f=creerFenetre(programme,a);
     a.point=voyage::Reprise{105,1,43210,3,8712,true};
     SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
@@ -629,6 +630,17 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
           "Vraie petite fenêtre portrait avec Confort et HUD");
     exige(a.w==409&&a.h==606&&a.cockpit.compteurComplet(),
           "409x606 : les glyphes complets de 106 / 160 entrent dans la colonne, sans ellipse");
+    exige(photo(L"Ferrures-Portrait-Avec.bmp",true)>100,"Ferrures 3D visibles dans le client portrait");
+    a.dessiner(0,true,false,false);
+    a.rendu->couleurs(log.parent_path()/L"Ferrures-Portrait-Sans.bmp");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    RECT large{0,0,1100,690};AdjustWindowRect(&large,WS_OVERLAPPEDWINDOW,TRUE);
+    SetWindowPos(f,nullptr,0,0,large.right-large.left,large.bottom-large.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    exige(a.w==1100&&a.h==690&&photo(L"Ferrures-Paysage-Avec.bmp",true)>100,"Ferrures 3D dans le même client paysage");
+    a.dessiner(0,true,false,false);
+    a.rendu->couleurs(log.parent_path()/L"Ferrures-Paysage-Sans.bmp");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     using Phase=consignevoyage::Phase;
     exige(info.phase==Phase::Duel&&!info.passageBoss,"Le boss fermé conseille de viser les modules");
     const wchar_t* langues[]={L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS"};

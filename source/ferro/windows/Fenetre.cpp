@@ -1194,6 +1194,40 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     SendMessageW(f,WM_COMMAND,Croisiere,0);
     relue.lireCroisiere();
     exige(!relue.croisiere,"Revenir aux 500 reste persistant après relecture");
+    {
+        const auto dossier=provisoire/L"voyage-produit-acheve";
+        exige(CreateDirectoryW(dossier.c_str(),nullptr)!=0,"Profil du dialogue V3 isolé");
+        const auto classique=dossier/L"Voyage-Prisme.sauve";
+        const auto v2=win::destinationFerro2(classique);
+        const auto v3=dossier/L"Voyage-Prisme-Loot3.sauve";
+        const auto octetsV2=voyage::encoder({.section=12,.score=812,.tick=8712,.bareme=2});
+        {std::ofstream fichier(v2,std::ios::binary);fichier<<octetsV2;exige(bool(fichier),"Point V2 témoin");}
+        win::DepotVoyageV3 disque(dossier);
+        const voyage::loot::Point debut{{.bareme=2},0x125690ULL};
+        auto fin=debut;fin.reprise.section=160;fin.reprise.tick=139000;
+        exige(disque.sauver(debut,{})&&disque.sauver(fin,debut),"Point V3 terminé synthétique");
+        const auto archive=disque.archive(debut.graine);
+        const auto octets=[](const auto& chemin){std::ifstream f(chemin,std::ios::binary);return std::string(std::istreambuf_iterator<char>(f),{});};
+        const auto octetsFin=octets(v3);
+        Application produit(classique,true);produit.tailleCapture=true;
+        const HWND titre=creerFenetre(programme,produit);
+        produit.afficherPoint();
+        const auto accueil=produit.accueil();const auto bouton=accueil.nouveau();
+        const int x=int((bouton.x+bouton.w*.5f)*accueil.sx()),y=int((bouton.y+bouton.h*.5f)*accueil.sy());
+        exige(accueil.cible(x,y)==win::CibleAccueil::Nouveau&&
+              produit.routes().secondaire==routevoyage::Action::RecommencerCapsules,"Vrai hitbox Recommencer à côté de l'ancien Voyage");
+        const auto hook=SetWindowsHookExW(WH_CBT,repondreNouveauQA,nullptr,GetCurrentThreadId());
+        exige(hook!=nullptr,"Observation du vrai dialogue de confirmation de reprise V3");
+        reponseNouveauQA=IDNO;SendMessageW(titre,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+        exige(!reponseNouveauQA&&!produit.actif&&octets(v3)==octetsFin&&!std::filesystem::exists(archive),
+              "Clic et Non dans le vrai dialogue : partie non démarrée, aucun changement disque");
+        reponseNouveauQA=IDYES;SendMessageW(titre,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+        UnhookWindowsHookEx(hook);
+        exige(!reponseNouveauQA&&produit.actif&&produit.jeu.etat().Stage==0&&
+              produit.jeu.pointVoyageLoot()==disque.lire().point&&octets(archive)==octetsFin&&octets(v2)==octetsV2,
+              "Clic et Oui : vrai départ V3, point écrit et ancien terminé archivé, V2 intact");
+        DestroyWindow(titre);
+    }
 #endif
     DestroyWindow(f);
     return 0;

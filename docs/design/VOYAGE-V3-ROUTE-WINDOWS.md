@@ -32,3 +32,10 @@ Le lien cassé est créé si le système et le compte le permettent. Les codes
 d'interdiction sont journalisés comme SKIP explicite pour ce seul cas, jamais
 comme un test réussi. Les fautes inattendues et un processus bloqué font échouer
 le CTest. Il reste à faire tourner le PE sur le runner Windows.
+
+Le CTest `accueil_cockpit_windows` en mode QA essaie en plus le vrai écran du
+profil arrivé : zone cliquable Recommencer à côté de l'ancien Voyage, puis
+dialogue Win32 via Clic/Non et Clic/Oui. Non laisse le disque et la partie
+intacts. Oui doit lancer le sas initial, enregistrer le nouveau point et
+établir l'archive exacte, sans changer V2. Pas de modification du menu livré
+dans ce complément.

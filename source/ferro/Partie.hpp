@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RepriseLootVol.hpp"
 #include "RicocheyLevelData.h"
 #include "RicocheySimulation.h"
 #include "RepriseVoyage.hpp"
@@ -59,7 +60,13 @@ public:
     int ciblesArcade() const;
     int polariteVoyage() const { return PolariteVoyage; }
     int noyauxDetruits() const;
+    bool demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine);
+    bool reprendreVoyageLoot(const voyage::loot::Point&);
+    const std::optional<voyage::loot::Point>& pointVoyageLoot() const{return PointVoyageLoot;}
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine){return demarrerVoyageLoot(choisie,slotOccupe,graine);}
+    bool reprendreVoyageLootQA(const voyage::loot::Point& p){return reprendreVoyageLoot(p);}
+    const std::optional<voyage::loot::Point>& pointVoyageLootQA() const{return pointVoyageLoot();}
     const FRicocheyStageData& sectionVoyageQA(int i) const {return LevelPack.Stage(i);}
 #endif
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
@@ -67,6 +74,7 @@ public:
     bool chargePrise() const { return SalleArcade&&(ancreVoyage(2)?Simulation.IsPowerUpTaken(0):CurrentStageIndex>AncresVoyage[2]&&ChargePriseArchive); }
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerPresentationTemoinQA(){return demarrerPresentationInterne(false);}
     bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
         return demarrerInfini(graine,premiere,difficulte);
     }
@@ -102,6 +110,14 @@ public:
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
     struct PointVue {double x=0,y=0,z=0;};
     PointVue vueSecurisee(bool confort=false) const;
+    struct VueSasMobile {
+        PointVue pose;
+        int64 tick=-1;
+        int section=-1;
+        double face=-1.;
+        bool confort=false;
+    };
+    PointVue vueJeuSecurisee(VueSasMobile& suivi,bool confort=false) const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
@@ -117,6 +133,7 @@ public:
     int indiceSuivant() const; // le rendu et la section suivante partagent ce numéro
     int nbStages() const { return LevelPack.Num(); }
     FVector2D monde() const { return DemiMonde; }
+    bool lootEnVol() const;
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
     float focale(bool confort=false) const;
@@ -147,12 +164,20 @@ private:
     bool PoseForcee=false;
     bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
     void ResetGateTraversalState();
+    bool LootEnVol=false;
+    int LargeurVitrine=0;
+    bool VitrineDemoLoot=false;
+    bool demarrerPresentationInterne(bool capsules);
+    std::optional<voyage::loot::Point> PointVoyageLoot;
+    void preparerVoyageLoot(const voyage::loot::Point&);
+    bool sectionVoyageLoot(int) const;
+    void collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision);
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
     int prochaineSection() const;
-    bool demarrerInfini(uint64 graine,int premiere,int difficulte);
+    bool demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation=false);
     uint64 GraineInfini=0, PositionInfini=0;
     int DifficulteInfini=1;
     void AdvanceStage();

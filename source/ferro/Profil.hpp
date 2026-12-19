@@ -2,6 +2,7 @@
 #include "RicocheyProgress.h"
 #include "RicocheyUserSettings.h"
 #include "RepriseVoyage.hpp"
+#include "RepriseLootVol.hpp"
 #include <string>
 
 struct OptionsMac {
@@ -22,6 +23,13 @@ public:
     const std::string& destination() const {return chemin;}
     std::optional<voyage::Reprise> lireVoyage(bool& corrompu) const;
     bool sauverVoyage(const voyage::Reprise&) const;
+    std::optional<voyage::loot::Point> lireVoyageLoot(bool& corrompu) const;
+    bool sauverVoyageLoot(const voyage::loot::Point&) const;
+    bool renouvelerVoyageLoot(const voyage::loot::Point& termine,const voyage::loot::Point& neuf) const;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    std::optional<voyage::loot::Point> lireVoyageLootQA(bool& corrompu) const{return lireVoyageLoot(corrompu);}
+    bool sauverVoyageLootQA(const voyage::loot::Point& p) const{return sauverVoyageLoot(p);}
+#endif
 private:
     std::string chemin;
     bool interdit=false, recordsInterdits=false;

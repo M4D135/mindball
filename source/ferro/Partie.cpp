@@ -8,6 +8,11 @@
 #include "VolumeBriqueMobile.hpp"
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
+#include "LootEnVol.hpp"
+#include "VitrineDemo.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include <cstdio>
+#endif
 #include "BossVoyage.hpp"
 #include "TrameAmiga.hpp"
 #include <cstdlib>
@@ -74,6 +79,8 @@ constexpr uint8 GateInsideReverse = 3;
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
+    PointVoyageLoot.reset();
+    LootEnVol=VitrineDemoLoot=false;
     if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
     FRicocheyLevelPack pack;
@@ -95,8 +102,11 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     return true;
 }
 
-bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
+bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation){
     GraineInfini=graine;
+    PointVoyageLoot.reset();
+    VitrineDemoLoot=false;
+    LootEnVol=!presentation;
     PositionInfini=uint64(std::clamp(premiere,0,1000000000));
     DifficulteInfini=difficulte;
     LevelPack=FRicocheyLevelPack{};
@@ -105,6 +115,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
     // ni le déplacer. Ensuite seulement préparer à nouveau l'autre slot.
     LevelPack.Stages.Add(infini::secteur(PositionInfini,GraineInfini));
     LevelPack.Stages.Add(infini::secteur(PositionInfini+1,GraineInfini));
+    if(LootEnVol)for(int i=0;i<2;++i)lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
     CurrentStageIndex=0;
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;
@@ -120,6 +131,8 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
 
 bool Partie::demarrerArcade()
 {
+    PointVoyageLoot.reset();
+    LootEnVol=VitrineDemoLoot=false;
     // Pack neuf, uniquement en RAM : ne charge ni ne modifie la campagne.
     LevelPack=FRicocheyLevelPack{};
     LevelPack.Title="Effacement 6";
@@ -384,6 +397,44 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
             std::clamp<int64>(e.Tick,0,1000000000),e.bShield,int(Bareme)};
 }
 
+bool Partie::lootEnVol() const{
+    if(PointVoyageLoot&&sectionVoyageLoot(CurrentStageIndex))return true;
+    return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
+}
+
+bool Partie::sectionVoyageLoot(int section) const{
+    if(!voyageLong()||!LevelPack.IsValidIndex(section)||
+       std::find(AncresVoyage.begin(),AncresVoyage.end(),section)!=AncresVoyage.end())return false;
+    const auto& s=LevelPack.Stage(section);
+    if(bossvoyage::estBoss(s)||cloisonbriques::presente(s))return false;
+    for(const auto& item:s.PowerUps)if(item.Kind=="realite-rouge"||item.Kind=="realite-bleue")return false;
+    return true;
+}
+void Partie::preparerVoyageLoot(const voyage::loot::Point& point){
+    PointVoyageLoot=point;
+    for(int i=0;i<LevelPack.Num();++i)
+        if(sectionVoyageLoot(i))lootvol::placer(LevelPack.Stage(i),point.graine,uint64(i));
+    ResetGateTraversalState();
+}
+bool Partie::demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine){
+    const auto p=voyage::loot::nouvelle(choisie,slotOccupe,graine);
+    if(!p)return false;
+    Bareme=ERicocheyBareme::Ferro;
+    // Un départ neuf ne rejoue pas le ResetStage d'une reprise :
+    // il doit conserver la première bille de la campagne ordinaire.
+    if(!demarrerVoyage())return false;
+    preparerVoyageLoot(*p);
+    return true;
+}
+bool Partie::reprendreVoyageLoot(const voyage::loot::Point& p){
+    if(voyage::loot::encoder(p).empty())return false;
+    if(p.reprise==voyage::Reprise{.bareme=2})
+        return demarrerVoyageLoot(true,false,p.graine);
+    if(!reprendreVoyage(p.reprise))return false;
+    preparerVoyageLoot(p);
+    return true;
+}
+
 int Partie::noyauxDetruits() const{
     if(!bossvoyage::estBoss(stage()))return 0;
     int n=0;
@@ -401,12 +452,16 @@ int Partie::ciblesArcade() const
 }
 
 bool Partie::demarrerPresentation(){
+    return demarrerPresentationInterne(true);
+}
+
+bool Partie::demarrerPresentationInterne(bool capsules){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
-    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1))return false;
+    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1,true))return false;
     croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
-    // Ravitaillements réels du parcours de présentation, visibles avant
-    // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
+    // Ravitaillements de la mise en scène, que l'Infini ne reçoit pas.
+    // Les capsules du parcours moderne ne se prennent que par la bille.
     auto& secteur=LevelPack.Stage(CurrentStageIndex);
     for(const auto& [nom,z]:std::array<std::pair<const char*,float>,3>{{
             {"shield",1220.f},{"realite-bleue",1870.f},{"x2",2650.f}}}){
@@ -414,6 +469,14 @@ bool Partie::demarrerPresentation(){
         objet.Id=FString::Printf("demo-ramassage-%s",nom);
         objet.Kind=nom;objet.Z=z;
         secteur.PowerUps.Add(objet);
+    }
+    if(capsules){
+        LootEnVol=VitrineDemoLoot=true;
+        LargeurVitrine=monde().Y==260.?int(monde().X):0;
+        for(int i=0;i<LevelPack.Stages.Num();++i){
+            lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
+            vitrinedemo::ajouter(LevelPack.Stages[i],int(PositionInfini)+i,LargeurVitrine);
+        }
     }
     ResetGateTraversalState();
     return true;
@@ -756,6 +819,69 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
         }
     }
     return {0,0,z};
+}
+
+Partie::PointVue Partie::vueJeuSecurisee(VueSasMobile& suivi,bool confort) const{
+    const auto brute=vueSecurisee(confort);
+    const auto tick=etat().Tick;
+    const auto section=etat().Stage;
+    const auto z=etat().Travel-focale(confort);
+    // Garder les autres familles et les plans de présentation à
+    // l'identique. La détente vérifiée ici ne concerne qu'un ascenseur
+    // rectangulaire isolé de la scène effectivement parcourue.
+    const FRicocheyGateData* porte=nullptr;
+    double face=-1.,dos=-1.;
+    if(!PoseForcee)for(const auto& g:stage().Gates){
+        const auto fin=g.Z+std::clamp(g.Thickness,40.f,700.f);
+        if(z<g.Z-265.||z>fin+265.||g.Holes.Num()!=1||g.Holes[0].Shape!="rect"||
+            g.Holes[0].Mode!="elevator"||g.Holes[0].Rotation!=0.f)continue;
+        if(porte){porte=nullptr;break;}
+        porte=&g;face=g.Z;dos=fin;
+    }
+    if(porte)for(const auto& o:stage().Obstacles){
+        // Ne pas substituer une seule fenêtre au planificateur si un
+        // obstacle réel peut aussi affecter le segment.
+        const auto c=o.Z+o.Depth*.5;
+        const auto r=.5*std::hypot(o.Width,o.Height,o.Depth);
+        if(c+r>face-265.&&c-r<dos+265.){porte=nullptr;break;}
+    }
+    if(porte)for(const auto& g:stage().Gates)if(&g!=porte&&
+        g.Z+std::clamp(g.Thickness,40.f,700.f)>face-265.&&g.Z<dos+265.){porte=nullptr;break;}
+    if(!porte){suivi={};return brute;}
+    if(suivi.section!=section||suivi.face!=face||suivi.confort!=confort||tick<suivi.tick||tick-suivi.tick>24){
+        suivi={brute,tick,section,face,confort};return brute;
+    }
+    if(tick==suivi.tick)return suivi.pose;
+    const double pas=tick-suivi.tick;
+    const auto avant=suivi.pose;
+    const auto h=FRicocheyLevelPack::EffectiveOpening(porte->Holes[0],temps(),monde());
+    constexpr double marge=18., tampon=marge+5.+1.e-3;
+    const auto lisse=[](double u){u=std::clamp(u,0.,1.);return u*u*(3.-2.*u);};
+    const double poids=avant.z<face?
+        lisse((z-(face-240.))/(240.-tampon)):
+        avant.z>dos?lisse((dos+240.-avant.z)/(240.-tampon)):1.;
+    PointVue cible=brute;
+    cible.x=h.X*poids;cible.y=h.Y*poids;
+    // Rattraper le déplacement longitudinal réel sur plusieurs pas
+    // au lieu de sauter directement au Travel après réouverture.
+    cible.z=avant.z+std::clamp(cible.z-avant.z,-13.*pas,13.*pas);
+    auto dx=cible.x-avant.x,dy=cible.y-avant.y;
+    const auto fraction=std::min(1.,10.*pas/std::max(.0001,std::hypot(dx,dy)));
+    cible.x=avant.x+dx*fraction;cible.y=avant.y+dy*fraction;
+    auto libre=[&](PointVue o){
+        return !navigation(o.z-5.,o.z+5.,marge,{o.x,o.y},temps(),false).solide;
+    };
+    // Orienter l'œil devant la dalle, puis reprendre la progression
+    // seulement si l'enveloppe de l'œil rentre vraiment dans le trou.
+    if(!libre(cible)&&avant.z<=face-tampon){
+        cible.z=std::min(cible.z,face-tampon);
+    }
+    if(!libre(cible)){
+        if(libre(avant))cible=avant;
+        else cible=brute; // jamais de lissage en matière si le sas se referme
+    }
+    suivi={cible,tick,section,face,confort};
+    return cible;
 }
 
 void Partie::dimensions(FVector2D demiMonde)
@@ -1124,7 +1250,13 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             }
         }
     }
+    const int sectionAvant=CurrentStageIndex;
     ProcessStageProgress(avant, apres);
+    // Seulement au raccord : les prises après l'entrée ne peuvent pas à la
+    // fois compter au score et réapparaître en rechargeant ce secteur.
+    if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
+        PointVoyageLoot->reprise=sauvegardeVoyage();
+    if(CurrentStageIndex==sectionAvant&&lootEnVol())collecterEnVol(avant,apres);
     if(cloisonbriques::presente(stage())){
         for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
             if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
@@ -1150,6 +1282,55 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
 }
 
+void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision){
+    const auto& apres=etat();
+    if(avant.Stage!=apres.Stage||
+       avant.Lives!=apres.Lives||avant.ExtraBalls.Num()!=apres.ExtraBalls.Num())return;
+    if(!ContactsVisuels.IsEmpty())return;
+    // Aucun chord ne doit relier l'entrée et la sortie d'un rebond, ni
+    // un service à la position précédente. L'essai omet ces pas ambigus.
+    using E=ERicocheySimEvent;
+    for(const auto& evt:evenements())switch(evt.Type){
+        case E::PaddleCatch: case E::PaddleMiss: case E::WallBounce:
+        case E::FarBounce: case E::Timeout: case E::GateHit:
+        case E::ObstacleHit: case E::BumperHit: return;
+        default: break;
+    }
+    const auto m=monde();
+    auto xyz=[&](FVector2D q,double z){return lootvol::P{
+        q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius),z};};
+    const auto& objets=stage().PowerUps;
+    double contact=2.;int selection=-1;
+    auto balayer=[&](FVector2D a,float za,FVector2D b,float zb){
+        const auto debut=xyz(a,avant.Travel+za),fin=xyz(b,apres.Travel+zb);
+        for(int i=0;i<objets.Num();++i){
+            if(pris(i))continue;
+            const auto& v=objets[i];
+            if((apres.bServiceDiffere||apres.bBallStuck)&&v.Kind=="multi")continue;
+            const double t=lootvol::premierContact(debut,fin,{v.X,v.Y,v.Z},BallRadius+lootvol::rayonObjet);
+            if(t<contact){contact=t;selection=i;}
+        }
+    };
+    if(!avant.bBallStuck&&!preCollision.bBallStuck&&!avant.bServiceDiffere&&!preCollision.bServiceDiffere)
+        balayer(avant.Ball,avant.BallDepth,apres.Ball,apres.BallDepth);
+    for(int k=0;k<apres.ExtraBalls.Num();++k){
+        const auto& a=avant.ExtraBalls[k]; const auto& b=apres.ExtraBalls[k];
+        balayer(a.Ball,a.BallDepth,b.Ball,b.BallDepth);
+    }
+    if(selection>=0){
+        Simulation.RamasserBille(selection);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        // Le journal n'annonce rien avant la confirmation du moteur.
+        if(VitrineDemoLoot&&pris(selection)&&std::getenv("RICOCHEY_QA_JOURNAL_LOOT")){
+            const auto& item=objets[selection];
+            std::printf("DÉMO CAPSULE : t%lld, secteur %d, %s %s, XYZ %.3f %.3f %.3f, contact %.5f.\n",
+                        static_cast<long long>(etat().Tick),etat().Stage+1,item.Id.c_str(),item.Kind.c_str(),
+                        item.X,item.Y,item.Z,contact);
+        }
+#endif
+    }
+}
+
 void Partie::AdvanceStage()
 {
     const int prochain = prochaineSection();
@@ -1171,7 +1352,10 @@ void Partie::AdvanceStage()
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;
         Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
-        LevelPack.Stage(1-CurrentStageIndex)=infini::secteur(PositionInfini+1,GraineInfini);
+        auto& futur=LevelPack.Stage(1-CurrentStageIndex);
+        futur=infini::secteur(PositionInfini+1,GraineInfini);
+        if(LootEnVol)lootvol::placer(futur,GraineInfini,PositionInfini+1);
+        if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrine);
     }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
@@ -1287,6 +1471,7 @@ void Partie::ResetGateTraversalState()
         Magnet.Strength = Item.Strength;
         SimMagnets.Add(Magnet);
     }
+    Simulation.SetRamassageBille(lootEnVol());
     Simulation.SetStagePayload(SimPowerUps, SimMagnets);
 
     GateTraversalStates.SetNumUninitialized(Stage.Gates.Num());

@@ -246,6 +246,68 @@ int main(int argc,char** argv){
         menu.dessiner(ctx,t.w,t.h,etat,jeu);
         assert(memcmp(sansFocus.data(),pixels,sansFocus.size())!=0); // anneau stationnaire réel
         if(argc>1)sortirImage(ctx,std::string(argv[1])+"/"+formatAccueil+"Titre-Focus-Options.png");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        // Ce sont les zones CoreGraphics effectivement produites, pas un
+        // deuxième calcul au niveau du test.
+        auto bateau=[&](float x,float y){return menu.clic(x*t.w/(t.portrait?440.:1280.),
+                                                       y*t.h/(t.portrait?956.:720.));};
+        const auto candidat=[&](){return bateau(t.portrait?225:980,t.portrait?864:631);};
+        assert(candidat().action==A::Aucune);
+        etat.proposerVoyageV3=true;etat.vol=V::Voyage;
+        for(int langue=0;langue<3;++langue){
+            etat.langue=langue;
+            for(int sas:{-1,12}){
+                etat.repriseVoyageV3=sas;
+                menu.effacerFocus();
+                menu.dessiner(ctx,t.w,t.h,etat,jeu);
+                assert(candidat().action==A::VoyageV3&&candidat().valeur==sas);
+                assert(bateau(t.portrait?170:200,t.portrait?500:308).action==A::Arcade);
+                assert(etat.confirmerVol().action==A::Arcade);
+                assert(menu.confirmerFocus(E::Titre).action==A::Aucune);
+                assert(menu.tabuler(E::Titre,1,V::Voyage)&&menu.confirmerFocus(E::Titre).action==A::Arcade);
+                assert(menu.tabuler(E::Titre,-1,V::Voyage)&&menu.confirmerFocus(E::Titre).action==A::VoyageV3);
+                assert(menu.confirmerFocus(E::Titre).valeur==sas);
+                if(argc>1&&sas==12&&((t.w==440&&t.h==680)||t.w==1280)){
+                    menu.dessiner(ctx,t.w,t.h,etat,jeu);
+                    sortirImage(ctx,std::string(argv[1])+"/"+formatAccueil+"Reprise-Capsules-"+std::to_string(langue)+".png");
+                }
+            }
+        }
+        etat.proposerVoyageV3=false;
+        menu.effacerFocus();menu.dessiner(ctx,t.w,t.h,etat,jeu);
+        assert(candidat().action==A::Aucune);
+#endif
+        using Route=routevoyage::Action;
+        using V3=routevoyage::EtatV3;
+        etat.routeVoyageV3=true;etat.vol=V::Voyage;
+        auto choixAuPont=[&](float x,float y){return menu.clic(x*t.w/(t.portrait?440.:1280.),
+                                                       y*t.h/(t.portrait?956.:720.));};
+        const auto principale=[&]{return choixAuPont(175,t.portrait?515:309);};
+        const auto annexe=[&]{return choixAuPont(340,t.portrait?587:376);};
+        for(int langue=0;langue<3;++langue){
+            etat.langue=langue;etat.repriseVoyage=4;etat.sasVoyageV3=-1;
+            etat.natureVoyageV3=V3::Absent;menu.effacerFocus();menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().valeur==int(Route::ReprendreAncien)&&etat.confirmerVol().valeur==int(Route::ReprendreAncien));
+            assert(annexe().action==A::NouveauVoyage&&annexe().valeur==int(Route::CreerCapsules));
+            etat.natureVoyageV3=V3::Actif;etat.sasVoyageV3=5;menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().valeur==int(Route::ReprendreCapsules)&&etat.confirmerVol().valeur==int(Route::ReprendreCapsules));
+            assert(annexe().action==A::NouveauVoyage&&annexe().valeur==int(Route::ReprendreAncien));
+            assert(menu.tabuler(E::Titre,1,V::Voyage)&&menu.confirmerFocus(E::Titre).valeur==int(Route::ReprendreCapsules));
+            assert(menu.tabuler(E::Titre,1,V::Voyage)&&menu.confirmerFocus(E::Titre).valeur==int(Route::ReprendreAncien));
+            if(argc>1&&t.w==440&&t.h==680)sortirImage(ctx,std::string(argv[1])+"/Reprises-V2-V3-"+std::to_string(langue)+".png");
+            etat.natureVoyageV3=V3::Termine;etat.sasVoyageV3=-1;
+            menu.effacerFocus();menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().valeur==int(Route::ReprendreAncien));
+            assert(annexe().action==A::NouveauVoyage&&annexe().valeur==int(Route::RecommencerCapsules));
+            etat.repriseVoyage=-1;menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().valeur==int(Route::RecommencerCapsules));
+            assert(etat.confirmerVol().valeur==int(Route::RecommencerCapsules));
+            etat.natureVoyageV3=V3::Invalide;etat.repriseVoyage=-1;menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().action==A::Aucune&&etat.confirmerVol().action==A::Aucune);
+            etat.natureVoyageV3=V3::Absent;menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(principale().valeur==int(Route::CreerCapsules));
+        }
+        etat.routeVoyageV3=false;
         etat.repriseVoyage=-1;
         printf("%d×%d : Voyage, Infini, Démo ; aucun ancien épisode cliquable, clavier/manette ; %.1f %% de verrière.\n",
                t.w,t.h,100.*silhouette/(t.w*t.h));

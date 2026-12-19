@@ -1,3 +1,8 @@
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#include <cerrno>
+#include <sys/stat.h>
 #import <Foundation/Foundation.h>
 #include "Profil.hpp"
 
@@ -84,6 +89,90 @@ bool Profil::sauverVoyage(const voyage::Reprise& r) const{
     return !s.empty()&&[[NSData dataWithBytes:s.data() length:s.size()] writeToFile:chemin options:NSDataWritingAtomic error:nil];
 }
 
+
+static NSString* cheminVoyageLoot(const std::string& profil){
+    if(profil.empty())return nil;
+    const auto base=[NSString stringWithUTF8String:profil.c_str()];
+    const auto nom=[NSString stringWithUTF8String:voyage::loot::fichier.data()];
+    return [[base stringByDeletingLastPathComponent] stringByAppendingPathComponent:nom];
+}
+namespace {
+struct VerrouVoyageV3 {
+    // Verrou sur le dossier : aucune entrée .lock à créer, ni à supprimer.
+    int fd=-1;
+    explicit VerrouVoyageV3(NSString* dossier){
+        const int ouvert=open(dossier.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        if(ouvert<0)return;
+        if(flock(ouvert,LOCK_EX|LOCK_NB)==0)fd=ouvert;
+        else close(ouvert);
+    }
+    VerrouVoyageV3(const VerrouVoyageV3&)=delete;
+    ~VerrouVoyageV3(){if(fd>=0)close(fd);}
+    explicit operator bool() const{return fd>=0;}
+};
+}
+std::optional<voyage::loot::Point> Profil::lireVoyageLoot(bool& corrompu) const{
+    corrompu=false;
+    const auto nom=cheminVoyageLoot(chemin);
+    if(!nom){corrompu=true;return {};}
+    struct stat information{};
+    if(lstat(nom.fileSystemRepresentation,&information)!=0){corrompu=errno!=ENOENT;return {};}
+    if(!S_ISREG(information.st_mode)||information.st_size<=0||information.st_size>180){corrompu=true;return {};}
+    NSData* b=[NSData dataWithContentsOfFile:nom];
+    if(!b||b.length==0||b.length>180){corrompu=true;return {};}
+    auto point=voyage::loot::decoder({static_cast<const char*>(b.bytes),b.length});
+    corrompu=!point;
+    return point;
+}
+bool Profil::sauverVoyageLoot(const voyage::loot::Point& p) const{
+    const auto nom=cheminVoyageLoot(chemin);
+    const auto octets=voyage::loot::encoder(p);
+    if(!nom||octets.empty())return false;
+    const auto dossier=[nom stringByDeletingLastPathComponent];
+    if(![NSFileManager.defaultManager createDirectoryAtPath:dossier
+                               withIntermediateDirectories:YES attributes:nil error:nil])return false;
+    const VerrouVoyageV3 verrou(dossier);
+    if(!verrou)return false;
+    bool invalide=false;
+    const auto ancien=lireVoyageLoot(invalide);
+    if(invalide||(ancien&&(ancien->graine!=p.graine||ancien->reprise.section>p.reprise.section||
+                            ancien->reprise.tick>p.reprise.tick)))return false;
+    if(ancien&&ancien->reprise.terminee())return *ancien==p; // une fin n’est jamais réécrite
+    return [[NSData dataWithBytes:octets.data() length:octets.size()] writeToFile:nom
+        options:ancien?NSDataWritingAtomic:NSDataWritingWithoutOverwriting error:nil];
+}
+
+bool Profil::renouvelerVoyageLoot(const voyage::loot::Point& termine,const voyage::loot::Point& neuf) const{
+    const auto nom=cheminVoyageLoot(chemin);
+    const auto octets=voyage::loot::encoder(neuf);
+    if(!nom||octets.empty()||!termine.reprise.terminee()||termine.graine==neuf.graine||
+       neuf.reprise!=voyage::Reprise{.bareme=2})return false;
+    const auto dossier=[nom stringByDeletingLastPathComponent];
+    const VerrouVoyageV3 verrou(dossier);
+    if(!verrou)return false;
+    bool invalide=false;
+    const auto actuel=lireVoyageLoot(invalide);
+    if(invalide||!actuel||*actuel!=termine)return false;
+    // Un lien dur conserve les octets exacts et ne remplace jamais une
+    // archive préexistante. Une reprise après interruption peut réutiliser
+    // uniquement l'archive qui est encore le même inode que la source.
+    const auto archive=[dossier stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"Voyage-Prisme-Loot3-Archive-%016llx.sauve",
+            static_cast<unsigned long long>(termine.graine)]];
+    const char* source=nom.fileSystemRepresentation;
+    const char* cible=archive.fileSystemRepresentation;
+    if(link(source,cible)!=0){
+        if(errno!=EEXIST)return false;
+        struct stat a{},b{};
+        if(lstat(source,&a)!=0||lstat(cible,&b)!=0||!S_ISREG(b.st_mode)||
+           a.st_dev!=b.st_dev||a.st_ino!=b.st_ino)return false;
+    }
+    if(fsync(verrou.fd)!=0)return false; // l’entrée d’archive précède le remplacement
+    // Remplacement atomique : une panne garde soit les deux liens vers
+    // l'ancienne V3, soit l'archive et le début du nouveau Voyage.
+    return [[NSData dataWithBytes:octets.data() length:octets.size()] writeToFile:nom
+        options:NSDataWritingAtomic error:nil];
+}
 
 // Fichier séparé : une ancienne version peut encore ouvrir son profil
 // sans supprimer ni convertir les records de la nouvelle échelle.

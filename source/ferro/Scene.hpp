@@ -359,7 +359,8 @@ struct Scene {
                 for(float signe:{-1.f,1.f})
                     poser(Bloc,Ligne,{signe*w*.66f,-h+21.f,z},{52,4,12},c,slot);
             }
-            auto& o=poser(forme,Bonus,p,{objet.x,objet.y,objet.z},c,slot);
+            const float tailleLoot=jeu.lootEnVol()?.74f:1.f;
+            auto& o=poser(forme,Bonus,p,{objet.x*tailleLoot,objet.y*tailleLoot,objet.z*tailleLoot},c,slot);
             o.angles={18,-jeu.temps()*75,25};
             o.matiere={forme==Capsule?1.f:0.f,float(kind),temoin?0.f:1.f+float(objet.forme),0};
         }
@@ -377,11 +378,11 @@ struct Scene {
             poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true){
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true,Partie::VueSasMobile* suiviSasMobile=nullptr){
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
-        const auto oeilSecurise=jeu.vueSecurisee(confort);
+        const auto oeilSecurise=suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){

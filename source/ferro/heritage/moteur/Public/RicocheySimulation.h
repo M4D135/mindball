@@ -195,6 +195,8 @@ public:
     void RegisterRunWin();
     // Degats de brique (75 pts) et casse (100 pts), scores via x2.
     void RegisterBrickDamage(bool bBroken);
+    void SetRamassageBille(bool actif){ RamassageBille=actif; }
+    void RamasserBille(int32 index){ CollectPowerUps(index); }
     void SetStagePayload(
         const TArray<FRicocheySimPowerUp>& InPowerUps,
         const TArray<FRicocheySimMagnet>& InMagnets);
@@ -289,7 +291,8 @@ private:
         int32 Aux = 0);
     void LoseLifeGuarded();
     void ApplyMagnets(float Dt);
-    void CollectPowerUps();
+    void CollectPowerUps(int32 contact=-1);
+    bool RamassageBille=false;
     int32 Gain(int32 Points) const { return State.ScoreMultiplierTime > 0.0f ? Points * 2 : Points; }
     uint32 NextRandom();
     float NextSignedUnit();

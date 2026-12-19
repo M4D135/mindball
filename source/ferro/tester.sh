@@ -81,12 +81,26 @@ for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Present
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done
+# Les deux entrées publiques et le codec d’essai Voyage sont vérifiés séparément.
+"$cxx" "${options[@]}" "$ferro/tests/LootEnVol.cpp" "${jeu[@]}" -o "$build/test-LootEnVol"
+"$build/test-LootEnVol" || statut=1
+"$cxx" "${options[@]}" "$ferro/tests/PresentationLoot.cpp" "$build/Son.o" "${jeu[@]}" -o "$build/test-PresentationLoot"
+"$build/test-PresentationLoot" || statut=1
+"$cxx" "${options[@]}" "$ferro/tests/RepriseLootVol.cpp" "$build/Niveaux.o" -o "$build/test-RepriseLootVol"
+"$build/test-RepriseLootVol" || statut=1
+"$cxx" "${options[@]}" "$ferro/tests/RouteVoyage.cpp" -o "$build/test-RouteVoyage"
+"$build/test-RouteVoyage" || statut=1
 if [[ $(uname -s) == Darwin ]]; then
     "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Accueil.mm" "$build/Son.o" "${jeu[@]}" \
         "$ricochey/Private/RicocheyModeCatalog.cpp" \
         -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO \
         -o "$build/test-Accueil"
     "$build/test-Accueil" || statut=1
+    "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/RouteVoyageProfil.mm" "$ferro/Sauvegarde.mm" \
+        "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$build/test-RouteVoyageProfil"
+    port=$(mktemp -d "$build/test-route-voyage.XXXXXXXX")
+    "$build/test-RouteVoyageProfil" "$port/profil.plist" neuf && \
+        "$build/test-RouteVoyageProfil" "$port/profil.plist" redemarrage || statut=1
     exe="$build/test-Profil"
     "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Profil.mm" "$ferro/Sauvegarde.mm" \
         "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"
@@ -97,6 +111,11 @@ if [[ $(uname -s) == Darwin ]]; then
         "$exe" "$essai/profil.plist" voyage-coexistence &&
         "$exe" "$essai/profil.plist" voyage-corrompu &&
         "$exe" "$essai/corrompu.plist" corruption || statut=1
+    "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/VoyageLoot.mm" "$ferro/Sauvegarde.mm" \
+        "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$build/test-VoyageLoot"
+    essai=$(mktemp -d "$build/test-voyage-loot.XXXXXXXX")
+    "$build/test-VoyageLoot" "$essai/profil.plist" ecrire &&
+        "$build/test-VoyageLoot" "$essai/profil.plist" relire || statut=1
 fi
 python3 "$ferro/tests/Masques.py" "$cxx" || statut=1
 python3 "$ferro/tests/Environnement.py" || statut=1

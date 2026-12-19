@@ -27,6 +27,7 @@
 #include "VolumeCouloir.hpp"
 #endif
 #include "Profil.hpp"
+#include "VoyageLootUI.hpp"
 #include "Attract.hpp"
 #include "RicocheyGamepadControls.h"
 #include "RicocheyUserSettings.h"
@@ -180,7 +181,7 @@ struct PorteGPU {
     dispatch_queue_t fileVoyage;
     bool voyageInvalide;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    bool repriseVoyageQA, ecritureVoyageQA;
+    bool repriseVoyageQA, ecritureVoyageQA, choixVoyageLootQA;
 #endif
     int dernierStageProfil;
     bool partieProfil;
@@ -205,6 +206,7 @@ struct PorteGPU {
     std::shared_ptr<std::atomic_bool> erreurGPU;
     bool attenteGPU;
     scene::Scene sceneJeu;
+    Partie::VueSasMobile suiviSasMobile;
     id<MTLCommandQueue> file;
     id<MTLRenderPipelineState> rendu, transparent, renduReflet, refletTransparent, masqueObstacle, masqueReflet, tableau, etalonnage, verrePanneau;
     id<MTLRenderPipelineState> renduMatiere[3], refletMatiere[3];
@@ -220,6 +222,7 @@ struct PorteGPU {
     NSUInteger echantillons;
     bool sansRefletQA,sansTableauQA,sansAAQA,mesureQA,finMesurePlanifiee;
     std::shared_ptr<MesureJeu> mesureJeu;
+    id<MTLTexture> couleurQAHorsEcran,profondeurQAHorsEcran;
     unsigned limiteQA,departQA;
     double cadenceMaxQA;
     NSMutableDictionary<NSString*,NSArray<id<MTLTexture>>*>* surfaces;
@@ -287,20 +290,33 @@ struct PorteGPU {
             demoTest=demoObstacleTest||[action isEqualToString:@"demo"];
             repriseVoyageQA=[action isEqualToString:@"voyage-reprise"];
             ecritureVoyageQA=[action isEqualToString:@"voyage-ecriture"];
+            choixVoyageLootQA=[action isEqualToString:@"voyage-capsules"];
             if(ecritureVoyageQA)limiteQA=3600; // Laisser le pilote atteindre le premier sas.
-            profilTest=!demoTest&&!repriseVoyageQA&&!ecritureVoyageQA&&
+            profilTest=!demoTest&&!repriseVoyageQA&&!ecritureVoyageQA&&!choixVoyageLootQA&&
                 ![action isEqualToString:@"croisiere"];
             cheminProfil=fichier.path;
             if(demoTest)octetsAvantDemo=[NSData dataWithContentsOfURL:fichier];
         }
     }
 #endif
+    etat.routeVoyageV3=!test;
+    if(etat.routeVoyageV3&&!cheminProfil)etat.natureVoyageV3=routevoyage::EtatV3::Invalide;
     if(cheminProfil){
         profil.emplace(cheminProfil.UTF8String);
         fileVoyage=dispatch_queue_create("fr.estrasse.ricochey.voyage",DISPATCH_QUEUE_SERIAL);
         pointVoyage=profil->lireVoyage(voyageInvalide);
         etat.repriseVoyage=pointVoyage&&!pointVoyage->terminee()?pointVoyage->section:-1;
+        if(etat.routeVoyageV3){
+            const auto sauvegarde=voyagelootui::etat(*profil);
+            etat.natureVoyageV3=sauvegarde.nature;etat.sasVoyageV3=sauvegarde.section;
+        }
         etat.voyageNonSauve=voyageInvalide;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(choixVoyageLootQA){
+            etat.repriseVoyageV3=voyagelootui::choix(*profil);
+            etat.proposerVoyageV3=etat.repriseVoyageV3!=-2;
+        }
+#endif
         if(profil&&!profil->lire())fprintf(stderr,"Ricochey : profil illisible, original conservé.\n");
         if(profil){
             if(!profil->lireRecordsFerro())fprintf(stderr,"Ricochey : records FERRO illisibles, original conservé.\n");
@@ -588,10 +604,11 @@ struct PorteGPU {
 }
 -(void)demarrerPresentation {
     if(!attract.lancerPresentation(CACurrentMediaTime()))return;
+    // La mise en scène fixe son gabarit d'après la fenêtre à son départ.
+    partie.fenetre(self.bounds.size.width,self.bounds.size.height);
     if(!partie.demarrerPresentation()){[self gesteAttract];return;}
     planExterieur.nouveau();
     partieProfil=false;dernierStageProfil=-1;
-    partie.fenetre(self.bounds.size.width,self.bounds.size.height);
     etat.ecran=ui::Ecran::Jeu;etat.demo=true;effetsVisuels={};
     etat.nouveauRecord=false;reste=0;
     [self entreesClavierRelachees];lisse={};
@@ -785,8 +802,24 @@ struct PorteGPU {
     if(!profil->sauver())fprintf(stderr,"Ricochey : sauvegarde non écrite.\n");
 }
 -(void)enregistrerPointVoyage{
+    if(etat.routeVoyageV3&&partie.pointVoyageLoot()){
+        if(etat.demo||!profil)return;
+        if(!profil->sauverVoyageLoot(*partie.pointVoyageLoot()))etat.voyageNonSauve=true;
+        const auto sauvegarde=voyagelootui::etat(*profil);
+        etat.natureVoyageV3=sauvegarde.nature;etat.sasVoyageV3=sauvegarde.section;
+        return; // le codec V1/V2 ne reçoit aucun point V3
+    }
     bool ecritureAutorisee=!test;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(choixVoyageLootQA&&partie.pointVoyageLootQA()){
+        if(!test||etat.demo||!profil)return;
+        const auto& point=*partie.pointVoyageLootQA();
+        if(profil->sauverVoyageLootQA(point)){
+            etat.repriseVoyageV3=point.reprise.section;
+            etat.proposerVoyageV3=!point.reprise.terminee();
+        }else fprintf(stderr,"Ricochey : point de l’essai capsules non écrit.\n");
+        return; // ne jamais transmettre ce point au codec V1/V2
+    }
     ecritureAutorisee|=ecritureVoyageQA;
 #endif
     if(!ecritureAutorisee||etat.demo||!partie.voyageLong()||!profil||!fileVoyage||voyageInvalide)return;
@@ -863,7 +896,7 @@ struct PorteGPU {
     if([self gesteAttract])return;
     bool voyageLong=!test;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(test&&(repriseVoyageQA||ecritureVoyageQA||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"]||
+    if(test&&(repriseVoyageQA||ecritureVoyageQA||choixVoyageLootQA||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"]||
               [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"] isEqualToString:@"voyage"]))voyageLong=true;
 #endif
     const bool reprendre=voyageLong&&!neuf&&pointVoyage&&!pointVoyage->terminee();
@@ -895,6 +928,62 @@ struct PorteGPU {
         if(r==NSAlertSecondButtonReturn)[vue commencerVoyageNeuf:YES];
     }];
 }
+-(void)lireEtatVoyageCapsules{
+    const auto etatDisque=voyagelootui::etat(*profil);
+    etat.natureVoyageV3=etatDisque.nature;etat.sasVoyageV3=etatDisque.section;
+}
+-(void)entrerVoyageCapsules{
+    [self lireEtatVoyageCapsules];
+    etat.vol=ui::Vol::Voyage;etat.baremeScore=int(partie.bareme());
+    partie.croisiereRapide(etat.croisiereRapide);
+    partieProfil=false;dernierStageProfil=-1;etat.nouveauRecord=false;effetsVisuels={};
+    partie.fenetre(self.bounds.size.width,self.bounds.size.height);
+    [self entreesClavierRelachees];lisse={};etat.ecran=ui::Ecran::Jeu;reste=0;
+    son::lancer();
+}
+-(void)confirmerRejeuVoyageCapsules{
+    if(self.window.attachedSheet||!profil||etat.ecran!=ui::Ecran::Titre)return;
+    bool invalide=false;
+    const auto termine=profil->lireVoyageLoot(invalide);
+    if(invalide||!termine||!termine->reprise.terminee()){[self lireEtatVoyageCapsules];return;}
+    const int l=etat.langue;
+    auto dialogue=[NSAlert new];
+    dialogue.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
+    dialogue.informativeText=l==1?@"Your completed Journey will be archived. Your older Journey is not changed.":
+        l==2?@"Se archivará el viaje terminado. Tu viaje anterior no cambiará.":
+        @"Le Voyage terminé sera archivé. Ton ancien Voyage reste intact.";
+    [dialogue addButtonWithTitle:l==1?@"Cancel":l==2?@"Cancelar":@"Annuler"].keyEquivalent=@"\r";
+    [dialogue addButtonWithTitle:l==1?@"New Journey":l==2?@"Nuevo viaje":@"Nouveau Voyage"].keyEquivalent=@"";
+    __weak Jeu* vue=self;
+    [dialogue beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse reponse){
+        if(reponse!=NSAlertSecondButtonReturn)return;
+        Jeu* jeu=vue;
+        if(!jeu||!jeu->profil||jeu->etat.ecran!=ui::Ecran::Titre)return;
+        uint64 graine=0;arc4random_buf(&graine,sizeof(graine));
+        if(voyagelootui::recommencer(*jeu->profil,jeu->partie,*termine,true,graine))
+            [jeu entrerVoyageCapsules];
+        else{
+            [jeu lireEtatVoyageCapsules];
+            jeu->etat.voyageNonSauve=true;
+        }
+    }];
+}
+-(void)choisirVoyage:(routevoyage::Action)choix{
+    using R=routevoyage::Action;using E=ui::Ecran;
+    if(!etat.routeVoyageV3||!profil||etat.ecran!=E::Titre)return;
+    if(fileVoyage)dispatch_sync(fileVoyage,^{});
+    pointVoyage=profil->lireVoyage(voyageInvalide);
+    etat.repriseVoyage=pointVoyage&&!pointVoyage->terminee()?pointVoyage->section:-1;
+    [self lireEtatVoyageCapsules];
+    if(!routevoyage::autorise(etat.porteVoyage(),choix))return;
+    if(choix==R::ReprendreAncien){[self commencerArcade];return;}
+    if(choix==R::RecommencerCapsules){[self confirmerRejeuVoyageCapsules];return;}
+    uint64 graine=0;arc4random_buf(&graine,sizeof(graine));
+    if(!voyagelootui::lancer(*profil,partie,choix==R::CreerCapsules?-1:etat.sasVoyageV3,graine)){
+        [self lireEtatVoyageCapsules];etat.voyageNonSauve=true;return;
+    }
+    [self entrerVoyageCapsules];
+}
 -(void)agir:(ui::Clic)c{
     using A=ui::Action;using E=ui::Ecran;
     if(c.action==A::Aucune)return;
@@ -910,8 +999,28 @@ struct PorteGPU {
             if(!etat.infini)break;
             etat.vol=ui::Vol::Infini;etat.mode=int(ERicocheyRunMode::Infinite);[self commencer:-1];break;
         case A::Demonstration:if(etat.ecran==E::Titre)[self demarrerPresentation];break;
-        case A::Arcade:etat.vol=ui::Vol::Voyage;[self commencerArcade];break;
-        case A::NouveauVoyage:etat.vol=ui::Vol::Voyage;[self confirmerNouveauVoyage];break;
+        case A::Arcade:etat.vol=ui::Vol::Voyage;
+            if(etat.routeVoyageV3)[self choisirVoyage:static_cast<routevoyage::Action>(c.valeur)];
+            else [self commencerArcade];break;
+        case A::VoyageV3:
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(test&&choixVoyageLootQA&&etat.ecran==E::Titre&&etat.proposerVoyageV3&&profil){
+                if(voyagelootui::lancer(*profil,partie,c.valeur,arc4random())){
+                    etat.vol=ui::Vol::Voyage;etat.baremeScore=int(partie.bareme());
+                    partieProfil=false;dernierStageProfil=-1;etat.nouveauRecord=false;effetsVisuels={};
+                    partie.fenetre(self.bounds.size.width,self.bounds.size.height);
+                    [self entreesClavierRelachees];lisse={};etat.ecran=E::Jeu;reste=0;
+                    son::lancer();
+                }else{
+                    etat.repriseVoyageV3=voyagelootui::choix(*profil);
+                    etat.proposerVoyageV3=etat.repriseVoyageV3!=-2;
+                }
+            }
+#endif
+            break;
+        case A::NouveauVoyage:etat.vol=ui::Vol::Voyage;
+            if(etat.routeVoyageV3)[self choisirVoyage:static_cast<routevoyage::Action>(c.valeur)];
+            else [self confirmerNouveauVoyage];break;
         case A::CarteJouer:etat.mode=int(ERicocheyRunMode::Episode1);[self commencer:c.valeur];break;
         case A::Carte:etat.ecran=E::Carte;break;
         case A::Options:etat.ecran=E::Options;break;
@@ -929,6 +1038,17 @@ struct PorteGPU {
         case A::Pause:etat.ecran=E::Pause;[self entreesClavierRelachees];break;
         case A::Reprendre:etat.ecran=E::Jeu;break;
         case A::Rejouer:
+            if(etat.routeVoyageV3&&partie.pointVoyageLoot()){
+                const bool perdu=etat.ecran==E::Fin;
+                [self agir:{A::Menu}];
+                [self choisirVoyage:perdu?routevoyage::Action::ReprendreCapsules:routevoyage::Action::RecommencerCapsules];
+                break;
+            }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(choixVoyageLootQA&&partie.pointVoyageLootQA()){
+                [self agir:{A::Menu}];break;
+            }
+#endif
             if(partie.voyageLong()||(partie.arcade()&&etat.ecran==E::Victoire))[self commencerArcade];
             else if(etat.ecran==E::Victoire)[self commencer:0];
             else{partie.rejouer();effetsVisuels={};[self entreesClavierRelachees];reste=0;
@@ -1098,11 +1218,41 @@ struct PorteGPU {
     @autoreleasepool {
         if(finMesurePlanifiee)return;
         if(erreurGPU->load())throw std::runtime_error("La file de rendu Metal a échoué.");
-        auto drawable=self.currentDrawable;
-        auto pass=self.currentRenderPassDescriptor;
-        if(!pass||!drawable)return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        const bool horsEcran=test&&std::getenv("RICOCHEY_QA_HORS_ECRAN")!=nullptr;
+#else
+        constexpr bool horsEcran=false;
+#endif
         auto a=self.bounds.size;
         if(a.width<1||a.height<1)return;
+        id<CAMetalDrawable> drawable=nil;
+        id<MTLTexture> sortieQA=nil;
+        MTLRenderPassDescriptor* pass=nil;
+        if(horsEcran){
+            const auto largeur=NSUInteger(a.width*2),hauteur=NSUInteger(a.height*2);
+            if(!couleurQAHorsEcran||couleurQAHorsEcran.width!=largeur||couleurQAHorsEcran.height!=hauteur){
+                auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
+                                width:largeur height:hauteur mipmapped:NO];
+                d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModePrivate;
+                couleurQAHorsEcran=[self.device newTextureWithDescriptor:d];
+                d.pixelFormat=MTLPixelFormatDepth32Float;
+                profondeurQAHorsEcran=[self.device newTextureWithDescriptor:d];
+            }
+            sortieQA=couleurQAHorsEcran;
+            pass=[MTLRenderPassDescriptor renderPassDescriptor];
+            pass.colorAttachments[0].texture=sortieQA;
+            pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+            pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+            pass.colorAttachments[0].clearColor=MTLClearColorMake(.002,.003,.008,1);
+            pass.depthAttachment.texture=profondeurQAHorsEcran;
+            pass.depthAttachment.clearDepth=1;
+            pass.depthAttachment.loadAction=MTLLoadActionClear;
+            pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+        }else{
+            drawable=self.currentDrawable;pass=self.currentRenderPassDescriptor;
+            if(!pass||!drawable)return;
+            sortieQA=drawable.texture;
+        }
         if(dispatch_semaphore_wait(fileImages,DISPATCH_TIME_NOW)!=0){
             if(mesureQA)++mesureJeu->filePleine;
             return;
@@ -1338,7 +1488,7 @@ struct PorteGPU {
         if(images==1&&captureParoiQA&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CAPTURE_FRONT"] isEqualToString:@"compact"])
             [self.window setContentSize:NSMakeSize(440,680)];
 #else
-        constexpr bool choixTitreQA=false;
+        constexpr bool choixTitreQA=false,choixVoyageLootQA=false;
 #endif
         bool verifierClavier=false,verifierManette=false,manetteCompacte=false;
         bool verifierCroisiere=false;
@@ -1520,7 +1670,75 @@ struct PorteGPU {
             }
         }
 #endif
-        if(test&&!verifierClavier&&!verifierManette&&!gele&&!verifierDemo&&!verifierFissure&&!conteVolQA&&images==12){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        NSString* entreeV3=horsEcran&&choixVoyageLootQA?
+            NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"]:nil;
+        if(entreeV3){
+            using A=ui::Action;
+            auto exige=[&](bool ok,const char* raison){
+                if(!ok){fprintf(stderr,"V3 NATIVE image %u : %s\n",images,raison);exit(63);}
+            };
+            auto clic=[&](NSEventType type,NSPoint cible){
+                return [NSEvent mouseEventWithType:type
+                    location:[self convertPoint:cible toView:nil] modifierFlags:0 timestamp:t
+                    windowNumber:self.window.windowNumber context:nil eventNumber:31 clickCount:1 pressure:1.f];
+            };
+            auto frappe=[&](NSEventType type,unsigned short code,NSString* libelle,NSEventModifierFlags mod=0){
+                auto e=[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:mod
+                    timestamp:t windowNumber:self.window.windowNumber context:nil characters:libelle
+                    charactersIgnoringModifiers:libelle isARepeat:NO keyCode:code];
+                if(type==NSEventTypeKeyDown)[self keyDown:e];else [self keyUp:e];
+            };
+            const auto& e=partie.etat();
+            const BOOL clavier=[entreeV3 isEqualToString:@"clavier"];
+            switch(images){
+            case 5:{
+                exige(etat.ecran==E::Titre&&etat.proposerVoyageV3&&etat.repriseVoyage==4&&
+                      etat.confirmerVol().action==A::Arcade,"Voyage normal reste la reprise par défaut du titre");
+                exige(etat.repriseVoyageV3==(clavier?5:-1),"libellé chargé du bon fichier");
+                if(clavier){
+                    frappe(NSEventTypeKeyDown,48,@"\t",NSEventModifierFlagShift);
+                    exige(menu.confirmerFocus(E::Titre).action==A::VoyageV3,"Maj+Tab sélectionne l’essai capsules");
+                    frappe(NSEventTypeKeyDown,36,@"\r");
+                }else{
+                    NSPoint cible=NSZeroPoint;bool trouve=false;
+                    for(double y=4;y<a.height&&!trouve;y+=4)
+                        for(double x=4;x<a.width&&!trouve;x+=4)
+                            if(menu.clic(x,y).action==A::VoyageV3){cible=NSMakePoint(x,y);trouve=true;}
+                    exige(trouve,"bonne zone de clic");
+                    [self mouseDown:clic(NSEventTypeLeftMouseDown,cible)];
+                    [self mouseUp:clic(NSEventTypeLeftMouseUp,cible)];
+                }
+                exige(etat.ecran==E::Jeu&&!partieProfil&&partie.pointVoyageLootQA()&&e.Stage==(clavier?5:0)&&
+                      e.Score==(clavier?1234:0)&&e.Travel==0.,"la vraie action lance la bonne partie");
+                printf("DÉPART V3 %s : section %d, score %d, pas %lld ; profil joueur=%d.\n",
+                  clavier?"Maj+Tab+Entrée":"clic",e.Stage+1,e.Score,(long long)e.Tick,int(partieProfil));
+                break;
+            }
+            case 15:
+                exige(e.Travel==0.&&e.Tick>=(clavier?3020:20),"dix images au repos sans pousser");
+                [self mouseMoved:clic(NSEventTypeMouseMoved,NSMakePoint(a.width*.77,a.height*.52))];
+                frappe(NSEventTypeKeyDown,49,@" ");
+                break;
+            case 44:
+                exige(e.Travel>1.&&std::abs(e.Paddle.X)>.05,"visée souris et poussée Espace effectivement appliquées");
+                frappe(NSEventTypeKeyUp,49,@" ");
+                printf("PILOTAGE V3 : 20 pas sans poussée, puis trajet %.2f, raquette %.3f, pas %lld.\n",
+                  e.Travel,e.Paddle.X,(long long)e.Tick);
+                break;
+            case 45:
+                frappe(NSEventTypeKeyDown,53,@"\033");
+                exige(etat.ecran==E::Pause,"Échap met en pause");
+                break;
+            case 46:
+                exige(e.Travel>1.&&etat.ecran==E::Pause&&!avanceTouche&&!partieProfil&&!erreurGPU->load(),"pause finale sans pousser");
+                printf("PORT V3 : vrai hit-test, geste et pause ; aucune présentation AppKit. correct=1\n");
+                fflush(stdout);exit(0);
+            default:break;
+            }
+        }
+#endif
+        if(test&&!verifierClavier&&!verifierManette&&!gele&&!verifierDemo&&!verifierFissure&&!conteVolQA&&!choixVoyageLootQA&&images==12){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if([choixTitreQA isEqualToString:@"demo"]){
                 NSString* entree=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEMO_ENTREE"];
@@ -1623,7 +1841,7 @@ struct PorteGPU {
                     }
                 }
                 FRicocheyInputFrame in{};
-                if(etat.demo||(test&&!verifierManette)){
+                if(voyagelootui::pilotageAuto(etat.demo,test,verifierManette,choixVoyageLootQA)){
                     in=attract.presentation()?partie.pilotePresentation():partie.pilote();
                     if(etat.demo&&!attract.presentation()&&partie.etat().bBallStuck){
                         // Entrée normale de relance ; la démo ne garde pas
@@ -1781,7 +1999,7 @@ struct PorteGPU {
                                 partie.etat().Stage==0&&!partieProfil;
         const auto tickNavette=partie.etat().Tick;
         const bool cadreNavette=navetteouverture::format(a.width,a.height,
-                                  drawable.texture.width,drawable.texture.height);
+                                  sortieQA.width,sortieQA.height);
         const bool possibleNavette=presentation&&tickNavette>=navetteouverture::premier&&
             tickNavette<=navetteouverture::dernier&&!partie.obstructionDemo()&&
             partie.chocCoque()<=.001f&&!partie.etat().bBallStuck&&
@@ -1808,7 +2026,7 @@ struct PorteGPU {
             if(montrerNavette&&navetteImagesQA++==0){
                 photoNavette=@"Navette-Dehors.png";
                 printf("DÉMO NAVETTE : extérieur au tick %lld, trajet %.3f, vue %.0fx%.0f (%zux%zu GPU), profil=%d.\n",
-                  (long long)e.Tick,e.Travel,a.width,a.height,drawable.texture.width,drawable.texture.height,int(partieProfil));
+                  (long long)e.Tick,e.Travel,a.width,a.height,sortieQA.width,sortieQA.height,int(partieProfil));
             }
             if(!navetteCockpitQA&&!montrerNavette&&e.Tick>=118){
                 photoNavette=@"Navette-Cockpit.png";navetteCockpitQA=true;
@@ -1817,7 +2035,7 @@ struct PorteGPU {
         }
 #endif
         if(enJeu){
-            const auto w=drawable.texture.width,h=drawable.texture.height;
+            const auto w=sortieQA.width,h=sortieQA.height;
             if(!sceneHDR||sceneHDR.width!=w||sceneHDR.height!=h){
                 auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:NO];
                 d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
@@ -1857,7 +2075,9 @@ struct PorteGPU {
             if(test&&gele&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_AGE"])
                 effetsDuMonde=nullptr;
 #endif
-            sceneJeu.construire(partie,a.width,a.height,etat.palette,etat.confort,effetsDuMonde,fondu,atmosphere,repere,spectacle,condensation,galeries,lodAtelier);
+            if(etat.demo||gele||etat.ecran==E::Titre)suiviSasMobile={};
+            sceneJeu.construire(partie,a.width,a.height,etat.palette,etat.confort,effetsDuMonde,fondu,atmosphere,
+                repere,spectacle,condensation,galeries,lodAtelier,etat.demo||gele||etat.ecran==E::Titre?nullptr:&suiviSasMobile);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(test&&gele&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_MULTI"] isEqualToString:@"oui"]){
                 // Deux billes supplémentaires pour la photo app native :
@@ -2519,7 +2739,7 @@ struct PorteGPU {
             const auto panneau=verreui::dialogue(portrait);
             const float w=portrait?440.f:956.f,h=portrait?956.f:440.f;
             const float cadre[]{panneau.x/w,panneau.y/h,panneau.w/w,panneau.h/h};
-            const float sx=float(drawable.texture.width)/w,sy=float(drawable.texture.height)/h;
+            const float sx=float(sortieQA.width)/w,sy=float(sortieQA.height)/h;
             const auto& theme=partie.stage().Theme.Light;
             const float exposition=partie.arcade()?-.20f:partie.etat().Stage==0||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
             const float mesures[]{panneau.w*sx,panneau.h*sy,panneau.rayon*std::min(sx,sy),exposition};
@@ -2543,7 +2763,7 @@ struct PorteGPU {
         [enc endEncoding];
         NSString* dossier=NSProcessInfo.processInfo.environment[@"RICOCHEY_CAPTURES"];
         id<MTLBuffer> pixels=nil;
-        const auto tex=drawable.texture;
+        const auto tex=sortieQA;
         const NSUInteger stride=(tex.width*4+255)&~NSUInteger(255);
         const bool clip=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_CLIP"]!=nil;
         const bool clipImage=clip&&images>=12&&images%4==0;
@@ -2665,7 +2885,8 @@ struct PorteGPU {
             }
             dispatch_semaphore_signal(libre);
         }];
-        [cmd presentDrawable:drawable];[cmd commit];
+        if(!horsEcran)[cmd presentDrawable:drawable];[cmd commit];
+        if(horsEcran)[cmd waitUntilCompleted];
         // Seule une lecture CPU de la texture de capture est bloquante.
         if(pixels||attenteGPU)[cmd waitUntilCompleted];
         if(pixels){
@@ -2858,7 +3079,7 @@ struct PorteGPU {
             if(mesureQA){
                 finMesurePlanifiee=true;self.paused=YES;
                 auto m=mesureJeu;
-                const auto w=drawable.texture.width,h=drawable.texture.height;
+                const auto w=sortieQA.width,h=sortieQA.height;
                 const auto aa=echantillons;
                 const unsigned total=limiteQA-30;const double limiteCadence=cadenceMaxQA;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
@@ -2903,6 +3124,15 @@ int main(int argc,char** argv){
             auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter Ricochey" action:@selector(terminate:) keyEquivalent:@"q"];application.submenu=commandes;app.mainMenu=barre;
             win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@"Ricochey · FERRO";
             win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(essai&&std::getenv("RICOCHEY_QA_HORS_ECRAN")){
+                printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
+                const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
+                if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
+                for(unsigned i=0;i<64;++i)[vue drawInMTKView:vue];
+                return 95;
+            }
+#endif
             if(vue.frame.size.height>vue.frame.size.width)[vue dimensionnerFenetre:YES];
             [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue];
             if(!essai){

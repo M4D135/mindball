@@ -1,6 +1,7 @@
 #pragma once
 #include <CoreGraphics/CoreGraphics.h>
 #include "ConsigneVoyage.hpp"
+#include "RouteVoyage.hpp"
 #include <array>
 #include <vector>
 class Partie;
@@ -11,7 +12,7 @@ enum class Vol { Voyage, Infini };
 enum class Action {
     Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
-    Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini, NouveauVoyage, Demonstration, CroisiereRapide
+    Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini, NouveauVoyage, Demonstration, CroisiereRapide, VoyageV3
 };
 struct Clic {
     Action action = Action::Aucune;
@@ -32,13 +33,26 @@ struct Etat {
     bool reduireTransparence = false, aideEnPause = false;
     int repriseVoyage=-1;
     bool voyageNonSauve=false;
+    bool routeVoyageV3=false;
+    routevoyage::EtatV3 natureVoyageV3=routevoyage::EtatV3::Absent;
+    int sasVoyageV3=-1;
+    routevoyage::Porte porteVoyage() const{return routevoyage::orienter(repriseVoyage>=0,natureVoyageV3);}
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Le port d'essai ne participe ni au choix par défaut, ni au slot publié.
+    bool proposerVoyageV3=false;
+    int repriseVoyageV3=-1;
+#endif
     bool disponible() const;
     void orienterVol(int direction) {
         if(direction<0)vol=Vol::Voyage;
         if(direction>0&&infini)vol=Vol::Infini;
     }
     Clic confirmerVol() const {
-        return {vol==Vol::Infini&&infini?Action::Infini:Action::Arcade};
+        if(vol==Vol::Infini&&infini)return {Action::Infini};
+        if(!routeVoyageV3)return {Action::Arcade};
+        const auto choix=porteVoyage().principale;
+        return {choix==routevoyage::Action::Aucune?Action::Aucune:Action::Arcade,int(choix)};
     }
     // À gauche/en haut : Voyage. À droite/en bas : Infini.
     static int directionVol(double x,double y) {

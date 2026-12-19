@@ -39,10 +39,10 @@ Clic Menu::clic(double x, double y) const {
 
 bool Menu::clavier(const Clic& c) const {
     using A=Action;using E=Ecran;
-    if(c.action==A::Aucune||c.valeur==-1)return false; // les boutons −/+ couvrent les curseurs
+    if(c.action==A::Aucune||(c.valeur==-1&&c.action!=A::VoyageV3))return false; // les boutons −/+ couvrent les curseurs
     switch(ecranZones){
     case E::Titre:return c.action==A::Arcade||c.action==A::NouveauVoyage||c.action==A::Infini||
-                         c.action==A::Demonstration||c.action==A::Aide||c.action==A::Options||c.action==A::Orientation;
+                         c.action==A::Demonstration||c.action==A::Aide||c.action==A::Options||c.action==A::Orientation||c.action==A::VoyageV3;
     case E::Options:return true;
     case E::Aide:return c.action==A::Retour;
     case E::Carte:return c.action==A::Retour||c.action==A::CarteJouer;
@@ -68,6 +68,7 @@ bool Menu::tabuler(Ecran courant,int direction,Vol vol){
         case Action::Demonstration:return 3;
         case Action::Aide:return 4;
         case Action::Options:return 5;
+        case Action::VoyageV3:return 7;
         default:return 6;
         }
     };
@@ -834,8 +835,13 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     // Le tunnel reste dans sa propre verrière, hors du matériau UI.
     const Vol choix=e.infini?e.vol:Vol::Voyage;
     auto destination=[&](float p,bool infini){
-        const bool actif=choix==(infini?Vol::Infini:Vol::Voyage),jouable=!infini||e.infini;
-        const bool reprise=!infini&&e.repriseVoyage>=0;
+        using R=routevoyage::Action;
+        using V3=routevoyage::EtatV3;
+        const bool actif=choix==(infini?Vol::Infini:Vol::Voyage), moderne=!infini&&e.routeVoyageV3;
+        const auto porte=e.porteVoyage();
+        const bool jouable=infini?e.infini:!moderne||porte.principale!=R::Aucune;
+        const int sas=moderne&&porte.principale==R::ReprendreCapsules?e.sasVoyageV3:e.repriseVoyage;
+        const bool reprise=!infini&&sas>=0;
         const auto accent=infini?aqua:ambre;
         const float band=portrait?57.f:68.f,txt=x+band+14.f;
         c.Verre(x,p,cw,ch,portrait?22:25,accent,actif,.87f);
@@ -856,23 +862,37 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
         c.Text(txt,p+8,infini?traduction("Infini","Endless","Infinito"):traduction("Voyage","Journey","Viaje"),portrait?31:35,Ink,true);
         c.Text(txt,p+49,infini?
             traduction("Parcours sans fin, généré à chaque vol","A new endless route on each flight","Ruta sin fin, distinta en cada vuelo"):
-            reprise?FString::Printf(traduction("Reprise au sas %d / 160","Resume at airlock %d / 160","Continuar en esclusa %d / 160"),e.repriseVoyage+1):
+            moderne&&porte.capsules==V3::Invalide?
+            FString(traduction("Sauvegarde capsules illisible","Capsule save unreadable","Guardado de cápsulas ilegible")):
+            moderne&&porte.capsules==V3::Termine?
+            FString(traduction("Voyage terminé · sauvegarde conservée","Journey complete · save kept","Viaje terminado · partida conservada")):
+            reprise?FString::Printf(
+                moderne&&porte.principale==R::ReprendreAncien?
+                traduction("Ancien Voyage · sas %d / 160","Previous Journey · airlock %d / 160","Viaje anterior · esclusa %d / 160"):
+                traduction("Reprise au sas %d / 160","Resume at airlock %d / 160","Continuar en esclusa %d / 160"),sas+1):
             FString(traduction("Campagne · 160 sections · 3 boss","Campaign · 160 stages · 3 bosses","Campaña · 160 tramos · 3 jefes")),portrait?14:15,claire);
         const float by=p+ch-38,bw=reprise?147.f:188.f;
-        if(actif){
+        if(actif&&jouable){
             auto place=c.Rect(txt,by,bw,28);
             auto forme=CGPathCreateWithRoundedRect(place,12*c.k,12*c.k,nullptr);
             c.encre(accent);CGContextAddPath(c.ctx,forme);CGContextFillPath(c.ctx);CGPathRelease(forme);
         }
         const char* commande=jouable?(infini?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):reprise?
-             traduction("REPRENDRE","CONTINUE","CONTINUAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
-        c.Centered(txt+6,by,bw-12,28,commande,portrait?14:15,actif?nuit:Ink,true);
-        if(jouable)hit(c.Rect(x,p,cw,ch),infini?Action::Infini:Action::Arcade,0);
-        if(reprise){
+             traduction("REPRENDRE","CONTINUE","CONTINUAR"):
+             moderne&&porte.principale==R::RecommencerCapsules?traduction("NOUVEAU","NEW RUN","NUEVA"):
+             traduction("COMMENCER","BEGIN","EMPEZAR")):
+            moderne?(porte.capsules==V3::Termine?traduction("TERMINÉ","COMPLETE","TERMINADO"):
+            traduction("INDISPONIBLE","UNAVAILABLE","NO DISPONIBLE")):Str(T::Soon);
+        c.Centered(txt+6,by,bw-12,28,commande,portrait?14:15,actif&&jouable?nuit:Ink,true);
+        if(jouable)hit(c.Rect(x,p,cw,ch),infini?Action::Infini:Action::Arcade,moderne?int(porte.principale):0);
+        if((!moderne&&reprise)||(moderne&&porte.secondaire!=R::Aucune)){
             const float bx=txt+bw+10,nbw=cw-(bx-x)-14;
             c.Verre(bx,by,nbw,28,13,accent);
-            c.Centered(bx+4,by,nbw-8,28,traduction("NOUVEAU","NEW RUN","NUEVA"),portrait?13:14,Ink,true);
-            hit(c.Rect(bx,by,nbw,28),Action::NouveauVoyage,0);
+            const auto texte=moderne&&porte.secondaire==R::ReprendreAncien?
+                traduction("ANCIEN VOYAGE","PREVIOUS JOURNEY","VIAJE ANTERIOR"):
+                traduction("NOUVEAU","NEW RUN","NUEVA");
+            c.Centered(bx+4,by,nbw-8,28,texte,portrait?12:13,Ink,true);
+            hit(c.Rect(bx,by,nbw,28),Action::NouveauVoyage,moderne?int(porte.secondaire):0);
         }
     };
     destination(y,false);destination(y+pas,true);
@@ -894,6 +914,20 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     hit(c.Rect(dx,boutonY,demoW,hauteur),Action::Demonstration,0);
     borne(dx+demoW+9,portrait?80.f:126.f,traduction("Aide","Help","Ayuda"),Action::Aide);
     borne(dx+demoW+(portrait?98.f:144.f),portrait?90.f:143.f,Str(T::FooterOptions),Action::Options);
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(e.proposerVoyageV3){
+        const float bx=portrait?m:755.f, by=portrait?851.f:603.f;
+        const float bw=portrait?cw:445.f, bh=portrait?35.f:52.f;
+        const auto reprendre=e.repriseVoyageV3>=0;
+        const auto libelle=reprendre?FString::Printf(
+            traduction("Reprendre les capsules · sas %d","Resume capsule trial · airlock %d","Retomar cápsulas · esclusa %d"),
+            e.repriseVoyageV3+1):FString(traduction("Essai · capsules en vol","Trial · capsules in flight","Prueba · cápsulas en vuelo"));
+        c.Verre(bx,by,bw,bh,13,froid);
+        c.Centered(bx+8,by,bw-16,bh,libelle,portrait?15:16,Ink,true);
+        hit(c.Rect(bx,by,bw,bh),Action::VoyageV3,e.repriseVoyageV3);
+    }
+#endif
 
     c.Text(m,portrait?885:684,traduction("TAB / CROIX : CHOISIR   ·   ENTRÉE / A : OUVRIR",
             "TAB / D-PAD: SELECT   ·   ENTER / A: OPEN","TAB / CRUCETA: ELEGIR   ·   INTRO / A: ABRIR"),portrait?12:12,claire,true);

@@ -80,6 +80,11 @@ static void reliefParoi(inout float3 q,inout float3 n,float2 st,int face,
     q-=n*d;
     n=normalize(n+axe*pente.x+float3(0,0,pente.y));
 }
+// Mêmes phases monde que la coque et la lumière du pilote Mac.
+static float2 phaseTresseDub(float u,float v,float k){
+    return float2(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u),
+                  k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+}
 static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     const float2 normalise=q.xy/max(demi,float2(1.f,1.f));
     const float u=normalise.x,v=normalise.y;
@@ -114,8 +119,8 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     }
     if(dose.z>=40.f){
         const float k=.91f*z-.56f*t;
-        const float ruban=sin(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u));
-        const float contre=sin(k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+        const float2 rubans=sin(phaseTresseDub(u,v,k));
+        const float ruban=rubans.x,contre=rubans.y;
         const float fibres=.5f+.5f*cos(2.2f*k+4.4f*u*v);
         const float creux=smoothstep(.15f,.93f,ruban*.55f+.45f);
         const float torsion=smoothstep(.15f,.92f,contre*.55f+.45f);
@@ -575,8 +580,14 @@ float4 surface(Sortie v) : SV_Target {
         else {
             const float distanceSurface=length(q-oeil.xyz);
             const float visible=smoothstep(85.f,250.f,distanceSurface)*(1.f-smoothstep(4300.f,6800.f,distanceSurface));
-            const float phaseA=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*visionDose.y;
-            const float phaseB=q.y*.027f-q.x*.011f-q.z*.009f+.72f*visionDose.y;
+            float phaseA=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*visionDose.y;
+            float phaseB=q.y*.027f-q.x*.011f-q.z*.009f+.72f*visionDose.y;
+            if(dub){
+                const float2 uv=q.xy/max(monde.xy,float2(1.f,1.f));
+                const float k=.91f*(q.z*.0037f)-.56f*(visionDose.y*.91f);
+                const float2 rubans=phaseTresseDub(uv.x,uv.y,k);
+                phaseA=2.4f*rubans.x;phaseB=2.4f*rubans.y;
+            }
             const float vague=sin(phaseA)*.56f+sin(phaseB)*.29f+sin(phaseA*2.07f+phaseB*.62f)*.15f;
             const float forceSurface=saturate(visionDose.x*visible);
             const float3 axeSurface=float3(1.f,.10f,.23f);
@@ -584,7 +595,16 @@ float4 surface(Sortie v) : SV_Target {
             const float3 normaleVision=normalize(n+forceSurface*(tangenteVision*cos(phaseA)*.48f+cross(n,tangenteVision)*cos(phaseB)*.31f));
             const float lampe=.35f+.65f*abs(dot(normaleVision,normalize(float3(-.41f,-.37f,-.83f))));
             const float ombre=.54f+.44f*smoothstep(-.8f,.78f,vague);
-            const float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            if(dub){
+                const float relief=smoothstep(-.44f,.56f,vague);
+                const float rasant=smoothstep(.22f,.80f,lampe);
+                const float crete=relief*(.37f+.63f*rasant);
+                const float3 ombreDub=pigment*(.18f+.36f*niveau);
+                const float3 lumiereDub=lerp(pigment,float3(.60f,.76f,.34f),.30f)*
+                    (.54f+.59f*niveau);
+                pierre=lerp(ombreDub,lumiereDub,crete);
+            }
             c=lerp(c,pierre,forceSurface*(cloisonVision?.69f:.81f));
         }
     }

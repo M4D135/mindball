@@ -1,5 +1,6 @@
 #pragma once
 #include "RaquetteContinue.hpp"
+#include "AscenseurVolumeRecette.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySimulation.h"
 #include <cassert>
@@ -17,7 +18,7 @@ using billemonde::Impact;
 inline constexpr double R=FRicocheyOriginalArtSpec::BallGameplayRadius;
 inline constexpr double dt=FRicocheySimulation::FixedDeltaSeconds;
 inline constexpr double distanceRaquette=382., vitesseService=1120., largeurRaquette=105.;
-enum class Event { Service, MurOuSas, Raquette, Prise, Sortie, Budget };
+enum class Event { Service, MurOuSas, Raquette, Prise, Sortie, Budget, Ascenseur };
 struct Contact {Event genre;double t;V position,normale;};
 struct Etat {
     unsigned tick=0;
@@ -31,6 +32,8 @@ class Defi {
     const float w,h;
     const PoseBanc trajet;
     std::vector<Triangle> triangles;
+    std::optional<sasmobilemonde::Ascenseur> ascenseur;
+    double origineTemps=0.;
     Etat e;
     std::vector<Contact> journal;
     Repere poserRaquette(double arc,double x,double y)const{
@@ -45,11 +48,21 @@ class Defi {
         journal.push_back({genre,temps,e.bille,normale});
     }
 public:
-    Defi(float demiL,float demiH,volumecouloir::DirectionBanc direction)
+    Defi(const Defi&)=delete; // l'ascenseur référence le trajet de ce défi
+    Defi& operator=(const Defi&)=delete;
+    Defi(float demiL,float demiH,volumecouloir::DirectionBanc direction,
+         std::optional<ascenseurrecette::Phase> variante={})
         :w(demiL),h(demiH),trajet(w,h,direction){
         using namespace volumecouloir;
         for(const auto& face:peau(trajet,w,h,coupesBanc()))billemonde::ajouter(triangles,face);
-        for(std::size_t i=0;i<std::size(portesBanc);++i)
+        if(variante){
+            if(direction!=DirectionBanc::gauche)throw std::invalid_argument("Ascenseur : défi gauche uniquement");
+            auto g=ascenseurrecette::porte();
+            const auto front=ascenseurrecette::couture-g.Thickness*.5;
+            ascenseur.emplace(trajet,w,h,front,std::move(g));
+            origineTemps=ascenseurrecette::origine(*variante,*ascenseur);
+        }
+        for(std::size_t i=ascenseur?1:0;i<std::size(portesBanc);++i)
             billemonde::ajouter(triangles,porte(trajet,w,h,float(epaisseurBanc),
                                   portesBanc[i],ouvertureBanc(i,w,h)));
         billemonde::ajouter(triangles,porte(trajet,w,h,float(epaisseurBanc),finBanc-epaisseurBanc,{}));
@@ -60,6 +73,12 @@ public:
     const Etat& etat()const{return e;}
     const auto& contacts()const{return journal;}
     const auto& piste()const{return trajet;}
+    const auto& porteMobile()const{return ascenseur;}
+    double tempsPorte()const{return origineTemps+e.tick*dt;}
+    double arcMaxMobile()const{
+        return ascenseur?ascenseur->front()-distanceRaquette-2.*R-6.:
+            volumecouloir::finBanc-volumecouloir::epaisseurBanc-distanceRaquette-2.*R-4.;
+    }
     // BLaunch = service de la bille déjà tenue ; sur un vrai retour,
     // maintien de bLaunch = prise. Sans maintenir : renvoi sur la plaque.
     void pas(FRicocheyInputFrame in){
@@ -80,7 +99,7 @@ public:
         const auto ancien=e.raquette;
         if(e.tenue){
             const auto arc=std::min(e.arc+double(in.bAdvance)*volumecouloir::vitesseBanc*dt,
-                     volumecouloir::finBanc-volumecouloir::epaisseurBanc-distanceRaquette-2.*R-4.);
+                     arcMaxMobile());
             const auto demande=poserRaquette(arc,x,y);
             if(deplacementTenu(demande)){
                 e.arc=arc;e.x=x;e.y=y;
@@ -99,7 +118,9 @@ public:
             const auto oeil=trajet(prochaine);
             // Rayon extérieur + longueur max du petit écart à la corde.
             const double marge=normeMaxCoque(debutPas.arc,prochaine,x,y);
-            if(in.bAdvance&&prochaine+distanceRaquette<volumecouloir::finBanc-volumecouloir::epaisseurBanc&&
+            const bool dansVolume=ascenseur?prochaine<=arcMaxMobile():
+                prochaine+distanceRaquette<volumecouloir::finBanc-volumecouloir::epaisseurBanc;
+            if(in.bAdvance&&dansVolume&&
                !billemonde::balayer(ancien.origine,ancien.origine+delta,largeurRaquette*std::sqrt(2.)+marge,triangles)&&
                !billemonde::balayer(e.oeil.origine,oeil.origine,18.+marge,triangles)){
                 e.arc=prochaine;e.oeil=oeil;
@@ -124,8 +145,25 @@ public:
             const auto duree=dt-temps;
             const auto position=e.bille;
             const auto cible=position+e.vitesse*duree;
-            const auto matiere=billemonde::balayer(position,cible,R,triangles);
-            const auto limite=matiere?temps+matiere->t*duree:dt;
+            auto matiere=billemonde::balayer(position,cible,R,triangles);
+            auto limite=matiere?temps+matiere->t*duree:dt;
+            const double phasePas=origineTemps+debutPas.tick*dt;
+            bool mobileAvant=false;
+            if(ascenseur&&limite>temps){
+                const auto q=position+e.vitesse*(limite-temps);
+                if(ascenseur->peutToucher(position,q,R)&&!ascenseur->quitteFaceAvant(position,q,R)&&
+                   !ascenseur->quitteLevreHaute(position,q,phasePas+temps,phasePas+limite,R)){
+                    const auto m=ascenseur->balayage(position,e.vitesse,phasePas+temps,phasePas+limite,R);
+                    if(m.type==sasmobilemonde::Resultat::Incertain){
+                        e=debutPas;e.termine=true;journal.clear();ajouter(Event::Budget,temps);return;
+                    }
+                    if(m.type==sasmobilemonde::Resultat::Contact){
+                        limite=m.t-phasePas;
+                        matiere=Impact{(limite-temps)/duree,m.centre,m.point,m.normale};
+                        mobileAvant=true;
+                    }
+                }
+            }
             const auto pose=f(temps);
             const auto delta=position-pose.origine;
             const auto n=avant(pose);
@@ -171,6 +209,7 @@ public:
                 return;
             }
             V vitesseMateriau{};
+            if(porteAvant&&mobileAvant)vitesseMateriau=ascenseur->vitesseMatiere(contact->point,phasePas+temps);
             if(!porteAvant){
                 const auto p=volumecouloir::enVue(auContact,contact->point);
                 const auto a=std::max(0.,temps-1e-6),b=std::min(dt,temps+1e-6);
@@ -178,7 +217,7 @@ public:
             }
             const auto vrel=e.vitesse-vitesseMateriau;
             e.vitesse=e.vitesse-contact->normale*(2.*dot(vrel,contact->normale));
-            ajouter(porteAvant?Event::MurOuSas:Event::Raquette,temps,contact->normale);
+            ajouter(porteAvant?(mobileAvant?Event::Ascenseur:Event::MurOuSas):Event::Raquette,temps,contact->normale);
             // Pas de décalage d'artifice : le sweep ignore le contact
             // au temps zéro seulement s'il est déjà séparant.
         }

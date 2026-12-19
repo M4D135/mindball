@@ -275,3 +275,29 @@ mutualiser le maillage temporel avec le rendu, ordonner les contacts
 simultanés avec les murs et la raquette, éliminer les goulots de coût
 et certifier le modèle pour plusieurs variantes ou laisser hors
 périmètre celles qui ne passent pas.
+
+### Ascenseur facultatif dans le vrai banc Metal
+
+`RICOCHEY_QA_DEFI_VOLUME=gauche RICOCHEY_QA_ASCENSEUR_VOLUME=libre`
+(ou `ferme` / `fermeture`) et `--essai` activent une version indépendante
+du défi. Seul le premier sas statique est retiré, du dessin **et** des
+collisions ; l'ascenseur partagé le remplace sur les mêmes deux repères.
+Le vrai contour découle de la même fonction de maillage dans Metal et
+dans le balayage CPU. La phase est `origine + tick / 120` au rendu ; le
+choc évalué dans le même tick utilise cette origine et son temps
+fractionnaire exact. Aucun effet de vitesse de navette n'entre dans la
+bille en vol. Dans cette seule variante, la navette est retenue en amont :
+le passage de la coque et la raquette à travers le mécanisme mobile
+n'ont pas été qualifiés.
+
+Pour la preuve native, ajouter `RICOCHEY_QA_HORS_ECRAN=oui` et
+`RICOCHEY_QA_ASCENSEUR_RECETTE=oui`. Les trois essais envoient les **mêmes
+NSEvent** ; seule l'origine de phase change. Les 68 pas d'avance tenue,
+le service au pas 69 et la visée latérale après le service sont vérifiés
+contre `AscenseurDefi`. Libre : ni choc ni fantôme, z 1153,333 cm.
+Fermé : un seul vrai impact au pas 77 à la face, puis sortie 99.
+Fermeture : impact à z 900,000063 au pas 89 et continuation en z,
+sans choc statique ni doublon. Une capture du pas 74 permet de comparer
+la lèvre visible à caméra et commandes identiques avec
+`RICOCHEY_CAPTURES`. Ce lot n'active ni les doubles portes ni d'autres
+obstacles mobiles et ne qualifie aucune version de distribution.

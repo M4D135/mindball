@@ -72,10 +72,35 @@ public:
     FRicocheyHoleData ouverture(double temps)const{
         return FRicocheyLevelPack::EffectiveOpening(g.Holes[0],float(temps),{w,h});
     }
+    auto maillage(double t)const{
+        return volumecouloir::porte(pose,w,h,epaisseur(),s,{ouverture(t)});
+    }
     std::vector<Triangle> triangles(double t)const{
         std::vector<Triangle> m;
-        billemonde::ajouter(m,volumecouloir::porte(pose,w,h,epaisseur(),s,{ouverture(t)}));
+        billemonde::ajouter(m,maillage(t));
         assert(m.size()>10);return m;
+    }
+    bool peutToucher(V a,V b,double r)const{
+        double lo=std::numeric_limits<double>::infinity(),hi=-lo;
+        for(double profondeur:{front(),front()+epaisseur()}){
+            const auto f=pose(profondeur);
+            for(double x:{-w,w})for(double y:{-h,h}){
+                const auto z=f.placer(x,y).z;
+                lo=std::min(lo,z);hi=std::max(hi,z);
+            }
+        }
+        // L'extérieur de la dalle et ses sommets aux deux extrémités
+        // contiennent tous les sommets du contour quel que soit t.
+        return std::min(a.z,b.z)<hi+r+.001&&std::max(a.z,b.z)>lo-r-.001;
+    }
+    V vitesseMatiere(V p,double temps)const{
+        const auto trou=ouverture(temps);
+        // Les faces de devant/derrière ne se translatent pas ; seule
+        // la lèvre/paroi intérieure verticale est mobile. En courbe
+        // horizontale, son y reste un plan fixe dans x et z.
+        const auto coin=std::abs(std::abs(p.y-trou.Y)-trou.Height*.5);
+        const auto eps=4.*std::numeric_limits<float>::epsilon()*std::max(1.,std::abs(p.y));
+        return coin<=eps?V{0.,vitesseLevre(temps),0.}:V{};
     }
     Ecart mesurer(V p,double t)const{
         Ecart e;
@@ -89,6 +114,19 @@ public:
     double vitesseLevre(double t)const{
         return fixe.Amplitude*omega*std::cos(omega*t+g.Holes[0].Phase);
     }
+    bool quitteFaceAvant(V a,V b,double r)const{
+        const auto f=pose(front());
+        // Uniquement le plan avant rectiligne qualifié. Toute matière de
+        // la porte se trouve en aval de ce plan, quelle que soit sa phase.
+        const auto n=volumecouloir::avant(f);
+        const auto suite=pose(front()+epaisseur());
+        if(n.x!=0.||n.y!=0.||n.z!=1.)return false;
+        const auto z=float(f.origine.z);
+        for(double x:{-w,w})for(double y:{-h,h})
+            if(float(suite.placer(x,y).z)<z)return false;
+        const auto erreur=32.*std::numeric_limits<double>::epsilon()*std::max(1.,std::abs(a.z));
+        return a.z<=z-r+erreur&&b.z<a.z;
+    }
     // Cas de séparation justifié pour la face haute de l'ouverture
     // en virage horizontal : elle reste une plane Y=constante. Les
     // deux plans du sas et les flancs sont hors de portée de la bille
@@ -100,7 +138,8 @@ public:
         if(norme(fa.y-vertical)>1e-8||norme(fb.y-vertical)>1e-8)return false;
         const auto ouverture0=ouverture(debut);
         const auto bord=ouverture0.Y-ouverture0.Height*.5;
-        if(std::abs(a.y-bord-r)>2e-6)return false;
+        const auto eps=4.*std::numeric_limits<float>::epsilon()*std::max(1.,std::abs(a.y));
+        if(std::abs(a.y-bord-r)>eps||mesurer(a,debut).distance<r-1e-8)return false;
         // Distance aux faces avant/arrière. Le segment est affine, les
         // extrêmes d'un produit scalaire sont à ses deux extrémités.
         if(std::min(dot(a-fa.origine,volumecouloir::avant(fa)),dot(b-fa.origine,volumecouloir::avant(fa)))<=r||

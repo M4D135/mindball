@@ -264,6 +264,10 @@ struct PorteGPU {
     unsigned defiImagesQA,defiTickPauseQA,defiEvenementQA,defiRotationsQA;
     double defiTempsQA,defiErreurMaxQA;
     int defiRecetteQA; // 1 prise ; 2 raté. Seulement en hors écran.
+    std::optional<ascenseurrecette::Phase> ascenseurPhaseQA;
+    bool ascenseurRecetteQA;
+    unsigned ascenseurImpactsQA,ascenseurTickQA,ascenseurImagesQA;
+    double ascenseurTempsQA;
 
     double horlogeVolume;
     BOOL poseUnreal,profilTest,demoTest,demoObstacleTest,effetsTest,fissureTest,raccordTest,stressArcade;
@@ -301,10 +305,20 @@ struct PorteGPU {
             defiRecetteQA=[essaiDefi isEqualToString:@"prise"]?1:[essaiDefi isEqualToString:@"rate"]?2:0;
             bitume::verifier(defiRecetteQA,"Recette de défi inconnue");
         }
+        if(NSString* phase=envDefi[@"RICOCHEY_QA_ASCENSEUR_VOLUME"]){
+            using A=ascenseurrecette::Phase;
+            bitume::verifier(defiDirectionQA==D::gauche&&!defiRecetteQA,"Ascenseur isolé : défi gauche uniquement");
+            if([phase isEqualToString:@"libre"])ascenseurPhaseQA=A::Libre;
+            else if([phase isEqualToString:@"ferme"])ascenseurPhaseQA=A::Fermee;
+            else if([phase isEqualToString:@"fermeture"])ascenseurPhaseQA=A::Fermeture;
+            else bitume::verifier(false,"Phase ascenseur inconnue");
+            ascenseurRecetteQA=[envDefi[@"RICOCHEY_QA_ASCENSEUR_RECETTE"] isEqualToString:@"oui"];
+            if(ascenseurRecetteQA)bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil,"Recette ascenseur hors écran uniquement");
+        }
         bitume::verifier(!envDefi[@"RICOCHEY_QA_PROFIL"]&&!envDefi[@"RICOCHEY_QA_POSE"]&&
                          !envDefi[@"RICOCHEY_QA_CHOIX_VOL"],"Le défi QA est indépendant des profils et autres recettes");
         self.frame=NSMakeRect(0,0,1100,690);
-        if(defiRecetteQA)self.frame=NSMakeRect(0,0,640,414);
+        if(defiRecetteQA||ascenseurRecetteQA)self.frame=NSMakeRect(0,0,640,414);
     }
 #endif
     NSString* cheminProfil=nil;
@@ -1357,7 +1371,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(defiAutoriseQA&&!defiQA){
             bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Support de matériaux du défi indisponible");
-            defiQA=std::make_unique<challenger::Defi>(414,260,defiDirectionQA);
+            defiQA=std::make_unique<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA);
             etat.ecran=E::Jeu;etat.confort=true;partieProfil=false;
             printf("DÉFI VOLUME : vrai banc Metal ; profil=%d ; production inchangée.\n",int(bool(profil)));
             if(!horsEcran)self.window.title=@"Ricochey · Défi des virages (QA)";
@@ -1929,7 +1943,7 @@ struct PorteGPU {
                     charactersIgnoringModifiers:libelle isARepeat:NO keyCode:code];
                 if(type==NSEventTypeKeyDown)[self keyDown:evt];else [self keyUp:evt];
             };
-            if(defiRecetteQA){
+            if(defiRecetteQA||ascenseurRecetteQA){
                 if(images==4){
                     defiTickPauseQA=defiQA->etat().tick;
                     frappe(NSEventTypeKeyDown,53,@"\033");
@@ -1943,10 +1957,24 @@ struct PorteGPU {
             }
             if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
                 const auto planDefi=defiRecetteQA?defirecette::plan(defiDirectionQA):std::nullopt;
-                defiTempsQA+=planDefi?(planDefi->vertical()?32.:16.)*challenger::dt:dt;
+                defiTempsQA+=ascenseurRecetteQA?(defiQA->etat().tick<64?8.:1.)*challenger::dt:
+                          planDefi?(planDefi->vertical()?32.:16.)*challenger::dt:dt;
                 while(defiTempsQA>=challenger::dt&&!defiQA->etat().termine){
                     const auto avant=defiQA->etat();
-                    if(planDefi){
+                    if(ascenseurRecetteQA){
+                        if(avant.tick==0||avant.tick==ascenseurrecette::service+1){
+                            const auto ordre=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
+                            const auto p=[self convertPoint:NSMakePoint(a.width*(.5+.5*ordre.PaddleX),
+                                       a.height*(.5-.5*ordre.PaddleY)) toView:nil];
+                            auto evt=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                            [self mouseMoved:evt];
+                        }
+                        if(avant.tick==0)frappe(NSEventTypeKeyDown,49,@" ");
+                        else if(avant.tick==ascenseurrecette::service){
+                            frappe(NSEventTypeKeyUp,49,@" ");frappe(NSEventTypeKeyDown,36,@"\r");
+                        }else if(avant.tick==ascenseurrecette::service+1)frappe(NSEventTypeKeyUp,36,@"\r");
+                    }else if(planDefi){
                         if(avant.tick==0)frappe(NSEventTypeKeyDown,49,@" ");
                         if(avant.tick==planDefi->service)frappe(NSEventTypeKeyDown,36,@"\r");
                         else if(avant.tick==planDefi->service+1)frappe(NSEventTypeKeyUp,36,@"\r");
@@ -1973,6 +2001,13 @@ struct PorteGPU {
                             in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
                             "Défi : les commandes AppKit diffèrent de la trace CPU");
                     }
+                    if(ascenseurRecetteQA){
+                        const auto temoin=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Ascenseur : commandes AppKit et CPU différentes");
+                    }
                     defiQA->pas(in);defiTempsQA-=challenger::dt;
                     const auto& apres=defiQA->etat();
                     if(planDefi&&!avant.tenue&&!apres.tenue&&defiQA->contacts().empty()){
@@ -1982,6 +2017,17 @@ struct PorteGPU {
                     for(const auto& evt:defiQA->contacts()){
                         if(evt.genre==challenger::Event::Prise)defiPriseQA=true;
                         if(evt.genre==challenger::Event::Sortie)defiPerduQA=true;
+                        if(ascenseurRecetteQA){
+                            bitume::verifier(evt.genre!=challenger::Event::Budget&&evt.genre!=challenger::Event::MurOuSas,
+                                             "Ascenseur : état indécidable ou faux ancien sas statique");
+                            if(evt.genre==challenger::Event::Ascenseur){
+                                ++ascenseurImpactsQA;ascenseurTickQA=apres.tick;
+                                ascenseurTempsQA=defiQA->tempsPorte()-challenger::dt+evt.t;
+                                printf("ASCENSEUR CHOC : tick %u temps %.9f XYZ=(%.8f %.8f %.8f) Y=%.9f.\n",
+                                    apres.tick,ascenseurTempsQA,evt.position.x,evt.position.y,evt.position.z,
+                                    defiQA->porteMobile()->ouverture(ascenseurTempsQA).Y);
+                            }
+                        }
                         if(planDefi){
                             bitume::verifier(evt.genre!=challenger::Event::Budget,"Défi : résultat de collision indécidable");
                             if(evt.genre==challenger::Event::Prise||evt.genre==challenger::Event::Sortie){
@@ -2604,7 +2650,7 @@ struct PorteGPU {
                         surfacesBanc[i]={m,mesh.size()};
                     };
                     for(int i=0;i<4;++i)charger(i,tube[i]);
-                    for(int j=0;j<int(std::size(volume::portesBanc));++j)
+                    for(int j=ascenseurPhaseQA?1:0;j<int(std::size(volume::portesBanc));++j)
                         charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
                             volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
                     charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
@@ -2636,11 +2682,35 @@ struct PorteGPU {
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
                 };
                 for(int i=0;i<int(surfacesBanc.size());++i){
+                    if(i==4&&ascenseurPhaseQA)continue; // remplacer, ne jamais superposer l'ancien sas
                     scene::Pose p{};
                     p.centre.w=i>=4?scene::Porte:i==3?scene::Sol:scene::Paroi;
                     p.taille={1,1,1,0};p.teinte=i==fond?scene::V{.11f,.15f,.27f,1}:i>=4?sas[(i-4)%3]:teintes[i];p.matiere={.3f,.6f,.2f,i==3?2.f:0.f};
                     if(i==3)p.ouvertures[0].rotation.w=1.f;
                     emitter(p,surfacesBanc[i].buffer,surfacesBanc[i].compte,identite);
+                }
+                if(defiActif&&defiQA->porteMobile()){
+                    const auto& asc=*defiQA->porteMobile();
+                    const auto phase=defiQA->tempsPorte();
+                    const auto mesh=asc.maillage(phase);  // source du balayage CPU, pas une deuxième loi
+                    auto buffer=[self.device newBufferWithBytes:mesh.data()
+                        length:mesh.size()*sizeof(mesh[0]) options:MTLResourceStorageModeShared];
+                    bitume::verifier(buffer&&mesh.size()>30,"Ascenseur : géométrie Metal vide");
+                    scene::Pose p{};
+                    p.centre.w=scene::Porte;p.taille={1,1,1,0};
+                    p.teinte={.43f,.57f,.72f,1};p.matiere={.3f,.6f,.2f,0};
+                    emitter(p,buffer,mesh.size(),identite);
+                    if(ascenseurRecetteQA){
+                        ++ascenseurImagesQA;
+                        const auto e=defiQA->etat();
+                        const auto y=asc.ouverture(phase).Y;
+                        const bool choc=e.tick==ascenseurTickQA&&ascenseurImpactsQA>0;
+                        if(choc)bitume::verifier(std::abs(y-asc.ouverture(ascenseurTempsQA).Y)<=
+                            asc.vitesseMax()*(phase-ascenseurTempsQA)+.001,
+                            "Ascenseur : phase rendue incompatible avec le choc du pas");
+                        printf("ASCENSEUR METAL : tick %u temps %.9f Y=%.9f ; %zu triangles ; choc=%d.\n",
+                              e.tick,phase,y,mesh.size()/3,int(choc));
+                    }
                 }
                 if(defiActif){
                     const auto& e=defiQA->etat();
@@ -3042,6 +3112,11 @@ struct PorteGPU {
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* photoClavier=photoNavette;
+        if(ascenseurRecetteQA&&dossier&&defiQA){
+            const auto tick=defiQA->etat().tick;
+            if(tick==74||tick==89||tick==ascenseurrecette::fin||defiPerduQA)
+                photoClavier=[NSString stringWithFormat:@"Ascenseur-%d-%03u.png",int(*ascenseurPhaseQA),tick];
+        }
         if(defiRecetteQA&&dossier&&(images==3||images==19||defiPriseQA||defiPerduQA))
             photoClavier=[NSString stringWithFormat:@"Defi-%s-%02u.png",defiRecetteQA==1?"prise":"rate",images];
 
@@ -3140,6 +3215,19 @@ struct PorteGPU {
         }
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(defiActif&&ascenseurRecetteQA&&(defiQA->etat().tick>=ascenseurrecette::fin||defiPerduQA||images>=100)){
+            using P=ascenseurrecette::Phase;
+            const auto phase=*ascenseurPhaseQA;
+            const auto& e=defiQA->etat();
+            const auto attentes=phase==P::Libre?(ascenseurImpactsQA==0&&!defiPerduQA&&e.bille.z>1100.):
+                phase==P::Fermee?(ascenseurImpactsQA==1&&ascenseurTickQA==77&&defiPerduQA&&e.tick==99):
+                    (ascenseurImpactsQA==1&&ascenseurTickQA==89&&!defiPerduQA&&e.bille.z>1100.&&e.vitesse.y>100.);
+            const bool ok=attentes&&defiPauseVerifieeQA&&!profil&&ascenseurImagesQA>15&&
+                cmd.status==MTLCommandBufferStatusCompleted;
+            printf("ASCENSEUR FERRO HORS ÉCRAN : phase %d, tick %u, images %u, impacts %u à %u, pause=%d correct=%d.\n",
+                    int(phase),e.tick,ascenseurImagesQA,ascenseurImpactsQA,ascenseurTickQA,int(defiPauseVerifieeQA),int(ok));
+            fflush(stdout);exit(ok?0:62);
+        }
         if(defiActif&&defiRecetteQA&&(defiPriseQA||defiPerduQA||images>=48)){
             const bool ok=defiBilleVueQA&&defiPauseVerifieeQA&&defiImagesQA>10&&defiRotationsQA>=25&&!profil&&
                 cmd.status==MTLCommandBufferStatusCompleted&&
@@ -3389,7 +3477,8 @@ int main(int argc,char** argv){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                for(unsigned i=0;i<64;++i)[vue drawInMTKView:vue];
+                const unsigned limite=std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")?128:64;
+                for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }
 #endif

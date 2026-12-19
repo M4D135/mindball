@@ -1,0 +1,35 @@
+name: Ricochey Windows — Qualification CPU virages
+on:
+  push:
+    branches: ['codex/ricochey-win-virages-cpu-qa']
+permissions:
+  contents: read
+jobs:
+  virages-cpu:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler uniquement les neuf bancs CPU MSVC x64
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-virages-cpu -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-virages-cpu --config Release --target ControlesViragesCPU --parallel 3
+          exit $LASTEXITCODE
+      - name: Exécuter les neuf bancs et garder les résultats phase et XYZ
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preuves-virages | Out-Null
+          ctest --test-dir build-virages-cpu -C Release -R '^virages_cpu_' --timeout 40 -V --output-junit "$PWD/preuves-virages/ctest.xml" 2>&1 | Tee-Object -FilePath preuves-virages/ctest.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-virages-cpu-msvc
+          path: preuves-virages
+          retention-days: 7
+          if-no-files-found: warn

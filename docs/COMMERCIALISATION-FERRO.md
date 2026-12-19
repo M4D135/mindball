@@ -20,3 +20,22 @@ Cet audit ne vaut pas certification. Les fichiers d'essai ne sont pas les paquet
 - **Déclarations d'accessibilité vérifiées.** [Apple, critères Reduced Motion](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/reduced-motion-evaluation-criteria/) et [Microsoft, photosensibilité et effets visuels](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/118). Ne revendiquer ni protection médicale ni conformité au vu du seul bouton Confort.
 
 Ordre conseillé : qualification locale des paquets et sauvegardes → tests réels graphiques, commandes et confort → dossier de preuve des droits et fiches de confidentialité → validation en distribution privée → décision de mise en vente.
+
+## Contrôle exécutable du paquet direct Mac
+
+Le chemin de développement reste signé ad hoc. Le script de construction
+accepte une identité locale sélectionnée par la variable
+RICOCHEY_DEVELOPER_ID : il rejette les builds QA dans ce mode, vérifie le
+type de certificat, applique Hardened Runtime et l’horodatage sécurisé.
+L'envoi à Apple et le stapling ne sont pas déclenchés automatiquement.
+
+Après la notarisation et l’ajout du ticket, lancer :
+
+    bash source/ferro/verifier-distribution-mac.sh "/chemin/Ricochey.app"
+
+Ce contrôle exige signature Developer ID, Team ID, Hardened Runtime,
+horodatage, examen Gatekeeper et ticket joint. Le paquet aperçu doit être
+rejeté, pas déclassé silencieusement. La mise à jour interne d’une version
+signée vérifie aussi l’exigence désignée de la version déjà installée et
+l’évaluation système du paquet candidat. Garder la build expérimentale
+séparée jusqu’à validation de la chaîne commerciale réelle.

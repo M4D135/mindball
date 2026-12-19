@@ -10,7 +10,7 @@ enum class Vol { Voyage, Infini };
 enum class Action {
     Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
-    Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini
+    Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini, NouveauVoyage
 };
 struct Clic {
     Action action = Action::Aucune;
@@ -27,6 +27,8 @@ struct Etat {
     bool confort = false, palette = false, pleinEcran = false, grandHUD = false;
     bool nouveauRecord = false, infini = true, avance = false, boost = false;
     bool demo = false;
+    int repriseVoyage=-1;
+    bool voyageNonSauve=false;
     bool disponible() const;
     void orienterVol(int direction) {
         if(direction<0)vol=Vol::Voyage;

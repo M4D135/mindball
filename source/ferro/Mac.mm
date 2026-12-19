@@ -154,6 +154,12 @@ struct PorteGPU {
     int photosVoyage;
     Partie partie;
     std::optional<Profil> profil;
+    std::optional<voyage::Reprise> pointVoyage;
+    dispatch_queue_t fileVoyage;
+    bool voyageInvalide;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool repriseVoyageQA;
+#endif
     int dernierStageProfil;
     bool partieProfil;
     demo::Cycle attract;
@@ -229,13 +235,18 @@ struct PorteGPU {
             NSString* action=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ACTION"];
             demoObstacleTest=[action isEqualToString:@"demo-obstacle"];
             demoTest=demoObstacleTest||[action isEqualToString:@"demo"];
-            profilTest=!demoTest;cheminProfil=fichier.path;
+            repriseVoyageQA=[action isEqualToString:@"voyage-reprise"];
+            profilTest=!demoTest&&!repriseVoyageQA;cheminProfil=fichier.path;
             if(demoTest)octetsAvantDemo=[NSData dataWithContentsOfURL:fichier];
         }
     }
 #endif
     if(cheminProfil){
         profil.emplace(cheminProfil.UTF8String);
+        fileVoyage=dispatch_queue_create("fr.estrasse.ricochey.voyage",DISPATCH_QUEUE_SERIAL);
+        pointVoyage=profil->lireVoyage(voyageInvalide);
+        etat.repriseVoyage=pointVoyage&&!pointVoyage->terminee()?pointVoyage->section:-1;
+        etat.voyageNonSauve=voyageInvalide;
         if(profil&&!profil->lire())fprintf(stderr,"Ricochey : profil illisible, original conservé.\n");
         if(profil){
             const auto& op=profil->options;
@@ -312,10 +323,10 @@ struct PorteGPU {
     dernierStageGPU=-1;
     auto hdr=[[NSBundle mainBundle] URLForResource:@"Neons" withExtension:@"rgba16f"];
     auto pixels=hdr?[NSData dataWithContentsOfURL:hdr]:nil;
-    bitume::verifier(pixels.length>8,"Environnement HDR Unreal absent");
+    bitume::verifier(pixels.length>8,"Environnement HDR Ricochey absent");
     uint32_t wh[2];std::memcpy(wh,pixels.bytes,sizeof wh);
     const NSUInteger w=wh[0],h=wh[1];
-    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR Unreal invalide");
+    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR Ricochey invalide");
     auto td=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:YES];
     td.storageMode=MTLStorageModeShared;td.usage=MTLTextureUsageShaderRead;
     lumiereHDR=[gpu newTextureWithDescriptor:td];
@@ -472,7 +483,25 @@ struct PorteGPU {
         etat.grandHUD,self.bounds.size.height>self.bounds.size.width,etat.pleinEcran,etat.difficulte};
     if(!profil->sauver())fprintf(stderr,"Ricochey : sauvegarde non écrite.\n");
 }
+-(void)enregistrerPointVoyage{
+    if(test||etat.demo||!partie.voyageLong()||!profil||!fileVoyage||voyageInvalide)return;
+    const auto point=partie.sauvegardeVoyage();
+    const auto fichier=profil->destination();
+    pointVoyage=point;
+    etat.repriseVoyage=point.terminee()?-1:point.section;
+    __weak Jeu* vue=self;
+    dispatch_async(fileVoyage,^{
+        const Profil cible(fichier);
+        if(cible.sauverVoyage(point))return;
+        dispatch_async(dispatch_get_main_queue(),^{
+            Jeu* jeu=vue;
+            if(jeu)jeu->etat.voyageNonSauve=true;
+            fprintf(stderr,"Ricochey : point de Voyage non écrit.\n");
+        });
+    });
+}
 -(void)terminerPartie:(BOOL)victoire{
+    if(partie.voyageLong()&&victoire)[self enregistrerPointVoyage];
     if(!profil||!partieProfil)return;
     auto mode=partie.etat().Mode;
     const int score=partie.etat().Score;
@@ -482,6 +511,7 @@ struct PorteGPU {
     [self rafraichirProgression];[self enregistrerProfil];
 }
 -(void)fermerPartie{
+    if(fileVoyage)dispatch_sync(fileVoyage,^{});
     if(etat.demo||partie.arcade())return;
     if(partieProfil)[self terminerPartie:NO];
     else [self enregistrerProfil];
@@ -501,19 +531,37 @@ struct PorteGPU {
     [self entreesClavierRelachees]; lisse={};etat.ecran=ui::Ecran::Jeu;reste=0;
     son::lancer();
 }
--(void)commencerArcade{
+-(void)commencerVoyageNeuf:(BOOL)neuf {
     if([self gesteAttract])return;
     bool voyageLong=!test;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(test&&([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"]||
+    if(test&&(repriseVoyageQA||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"]||
               [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"] isEqualToString:@"voyage"]))voyageLong=true;
 #endif
-    if(!(voyageLong?partie.demarrerVoyage():partie.demarrerArcade()))return;
+    const bool reprendre=voyageLong&&!neuf&&pointVoyage&&!pointVoyage->terminee();
+    if(!(voyageLong?(reprendre?partie.reprendreVoyage(*pointVoyage):partie.demarrerVoyage()):partie.demarrerArcade()))return;
+    if(voyageLong&&!reprendre&&neuf)[self enregistrerPointVoyage];
     if(voyageLong&&test)printf("VOYAGE LONG : %d sections, %.2f km à vitesse normale.\n",partie.nbStages(),partie.longueurVoyage()/100000.);
     partieProfil=false;dernierStageProfil=-1;etat.nouveauRecord=false;effetsVisuels={};
     partie.fenetre(self.bounds.size.width,self.bounds.size.height);
     [self entreesClavierRelachees];lisse={};etat.ecran=ui::Ecran::Jeu;reste=0;
     son::lancer();
+}
+-(void)commencerArcade{[self commencerVoyageNeuf:NO];}
+-(void)confirmerNouveauVoyage{
+    if(test||!pointVoyage||pointVoyage->terminee()){[self commencerVoyageNeuf:YES];return;}
+    if(self.window.attachedSheet)return;
+    const int l=etat.langue;
+    auto al=[NSAlert new];
+    al.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
+    al.informativeText=l==1?@"This replaces the current Journey checkpoint.":
+        l==2?@"Esto reemplaza el punto de guardado del viaje.":@"Le point de reprise actuel sera remplacé.";
+    [al addButtonWithTitle:l==1?@"Keep my Journey":l==2?@"Conservar mi viaje":@"Garder mon Voyage"];
+    [al addButtonWithTitle:l==1?@"Start over":l==2?@"Empezar de nuevo":@"Recommencer"];
+    __weak Jeu* vue=self;
+    [al beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r){
+        if(r==NSAlertSecondButtonReturn)[vue commencerVoyageNeuf:YES];
+    }];
 }
 -(void)agir:(ui::Clic)c{
     using A=ui::Action;using E=ui::Ecran;
@@ -530,6 +578,7 @@ struct PorteGPU {
             if(!etat.infini)break;
             etat.vol=ui::Vol::Infini;etat.mode=int(ERicocheyRunMode::Infinite);[self commencer:-1];break;
         case A::Arcade:etat.vol=ui::Vol::Voyage;[self commencerArcade];break;
+        case A::NouveauVoyage:etat.vol=ui::Vol::Voyage;[self confirmerNouveauVoyage];break;
         case A::CarteJouer:etat.mode=int(ERicocheyRunMode::Episode1);[self commencer:c.valeur];break;
         case A::Carte:etat.ecran=E::Carte;break;
         case A::Options:etat.ecran=E::Options;break;
@@ -539,7 +588,7 @@ struct PorteGPU {
         case A::Pause:etat.ecran=E::Pause;[self entreesClavierRelachees];break;
         case A::Reprendre:etat.ecran=E::Jeu;break;
         case A::Rejouer:
-            if(partie.arcade()&&etat.ecran==E::Victoire)[self commencerArcade];
+            if(partie.voyageLong()||(partie.arcade()&&etat.ecran==E::Victoire))[self commencerArcade];
             else if(etat.ecran==E::Victoire)[self commencer:0];
             else{partie.rejouer();effetsVisuels={};[self entreesClavierRelachees];reste=0;
                  dernierStageProfil=partie.etat().Stage;partieProfil=bool(profil)&&!partie.arcade();
@@ -665,6 +714,15 @@ struct PorteGPU {
         auto t=CACurrentMediaTime();
         const double dt=ancien?std::min(t-ancien,.1):0;ancien=t;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(repriseVoyageQA&&images==6){
+            [self agir:{ui::Action::Arcade}];
+            const auto v=partie.etat();
+            const bool ok=partie.voyageLong()&&v.Stage==105&&v.Score==43210&&v.Lives==3&&v.Tick==8712&&
+                v.bShield&&partie.polariteVoyage()==1;
+            printf("REPRISE VOYAGE NATIVE : section=%d score=%d vies=%d polarité=%d bouclier=%d ; correct=%d.\n",
+                   v.Stage+1,v.Score,v.Lives,partie.polariteVoyage(),int(v.bShield),int(ok));
+            exit(ok?0:16);
+        }
         if(profilTest&&images==6){
             const bool modifier=[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ACTION"] isEqualToString:@"modifier"];
             if(modifier){
@@ -819,6 +877,7 @@ struct PorteGPU {
                     if(ev.Type==ERicocheySimEvent::GateHit||ev.Type==ERicocheySimEvent::ObstacleHit||ev.Type==ERicocheySimEvent::BumperHit)++impacts;
                 }
                 reste-=1./120.;
+                if(partie.voyageLong()&&!partie.victoire()&&partie.etat().Stage!=ancienneSalle)[self enregistrerPointVoyage];
                 if(partieProfil&&dernierStageProfil>=0&&partie.etat().Stage!=dernierStageProfil){
                     profil->progression.RegisterStageClear(partie.etat().Mode,dernierStageProfil,partie.etat().Score);
                     dernierStageProfil=partie.etat().Stage;

@@ -5,7 +5,6 @@
 #include "Partie.hpp"
 #include "BossVoyage.hpp"
 #include <CoreText/CoreText.h>
-#include <ImageIO/ImageIO.h>
 #include <cmath>
 #include <iterator>
 
@@ -58,22 +57,8 @@ const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
 const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
 
-// Les deux écrans titres sont les PNG du jeu. Le HUD, bille de vie et
-// afficheurs compris, est redessiné avec les données de la simulation.
-struct Illustration {
-    CGImageRef image = nullptr;
-    explicit Illustration(CFStringRef nom) {
-        CFURLRef url = CFBundleCopyResourceURL(CFBundleGetMainBundle(),nom,CFSTR("png"),nullptr);
-        if (!url) return;
-        CGImageSourceRef source = CGImageSourceCreateWithURL(url,nullptr);
-        CFRelease(url);
-        if (source) {
-            image = CGImageSourceCreateImageAtIndex(source,0,nullptr);
-            CFRelease(source);
-        }
-    }
-    ~Illustration() { if(image) CGImageRelease(image); }
-};
+// Le menu, le HUD, la bille de vie et les
+// afficheurs sont dessinés avec les données de la simulation.
 struct Polices {
     CTFontRef cache[2][257] = {};
     CTFontRef charger(double taille,bool gras) {
@@ -98,18 +83,17 @@ struct FDrawCanvas {
     CGRect Rect(double x,double y,double w,double h) const {
         return CGRectMake(x*sx,y*sy,w*sx,h*sy);
     }
-    void fond(bool portrait,double w,double h,double ombre) {
-        static const Illustration paysage(CFSTR("ricochey_title_wide")), vertical(CFSTR("ricochey_title_portrait"));
-        const auto image = portrait ? vertical.image : paysage.image;
-        CGContextSaveGState(ctx);
-        if(image) {
-            CGContextTranslateCTM(ctx,0,h);
-            CGContextScaleCTM(ctx,1,-1);
-            CGContextDrawImage(ctx,CGRectMake(0,0,w,h),image);
-            CGContextSetRGBFillColor(ctx,0,0,0,ombre);
-        } else CGContextSetRGBFillColor(ctx,.024,.018,.076,1);
-        CGContextFillRect(ctx,CGRectMake(0,0,w,h));
-        CGContextRestoreGState(ctx);
+    void fondCarte(double w,double h) {
+        // Fond de navigation dessiné en coordonnées locales : aucune image
+        // externe. Discret pour laisser la carte et ses libellés lisibles.
+        const FLinearColor bas(.006f,.012f,.026f,1),rideau(.019f,.029f,.054f,1);
+        for(int i=0;i<24;++i){
+            const float p=float(i)/23.f;
+            const auto c=FLinearColor(std::lerp(rideau.R,bas.R,p),std::lerp(rideau.G,bas.G,p),
+                                      std::lerp(rideau.B,bas.B,p),1);
+            encre(c);
+            CGContextFillRect(ctx,CGRectMake(0,i*h/24,w,h/24+1));
+        }
     }
     void encre(FLinearColor c) {
         CGContextSetRGBFillColor(ctx,srgb(c.R),srgb(c.G),srgb(c.B),c.A);
@@ -539,6 +523,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     auto route=[&](float x,float p,bool infinie){
         const Vol vol=infinie?Vol::Infini:Vol::Voyage;
         const bool actif=choix==vol,jouable=!infinie||e.infini;
+        const bool reprise=!infinie&&e.repriseVoyage>=0;
         const auto accent=infinie?turquoise:rose;
         c.Box(x,p,cw,ch,actif?melange(acier,accent,.088f):acier);
         c.Border(x,p,cw,ch,actif?accent:trait,actif?2:1.2);
@@ -553,9 +538,10 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                portrait?11:14,calme);
         if(!infinie){
             c.Text(x+16,p+(portrait?93:108),
-                   traduction("≈ 1 h sans turbo   ·   160 sections   ·   3 boss",
+                   reprise?FString::Printf(traduction("REPRISE AU SAS   %d / 160","RESUME AT AIRLOCK   %d / 160","REANUDAR EN ESCLUSA   %d / 160"),e.repriseVoyage+1):
+                   FString(traduction("≈ 1 h sans turbo   ·   160 sections   ·   3 boss",
                               "≈ 1 h without boost   ·   160 stages   ·   3 bosses",
-                              "≈ 1 h sin turbo   ·   160 secciones   ·   3 jefes"),
+                              "≈ 1 h sin turbo   ·   160 secciones   ·   3 jefes")),
                    portrait?10:13,actif?accent:calme,true);
         }else {
             c.Text(x+16,p+(portrait?93:108),
@@ -565,13 +551,21 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                    portrait?10:13,actif?accent:calme,true);
         }
         const float btnY=p+ch-50;
-        const float btnW=portrait?cw-32:cw*.52f;
+        const float btnW=portrait?(reprise?(cw-42)*.59f:cw-32):cw*.52f;
         c.Box(x+16,btnY,btnW,35,actif?melange(nuit,accent,.30f):nuit);
         c.Border(x+16,btnY,btnW,35,actif?accent:trait,1.25);
-        const char* action=jouable? (infinie?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
+        const char* action=jouable? (infinie?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):
+            reprise?traduction("REPRENDRE","CONTINUE","CONTINUAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
         c.Centered(x+22,btnY,btnW-12,35,action,portrait?12:14,Ink,true);
-        if(actif&&!portrait)c.Text(x+btnW+30,btnY+11,traduction("ENTRÉE / A","ENTER / A","INTRO / A"),10,accent,true);
+        if(actif&&!portrait&&!reprise)c.Text(x+btnW+30,btnY+11,traduction("ENTRÉE / A","ENTER / A","INTRO / A"),10,accent,true);
         if(jouable)hit(c.Rect(x,p,cw,ch),infinie?Action::Infini:Action::Arcade,0);
+        if(reprise){
+            const float bx=x+26+btnW,bw=cw-42-btnW;
+            c.Box(bx,btnY,bw,35,nuit);
+            c.Border(bx,btnY,bw,35,trait,1.1);
+            c.Centered(bx+4,btnY,bw-8,35,traduction("NOUVEAU","NEW RUN","NUEVA"),portrait?10:12,Ink,true);
+            hit(c.Rect(bx,btnY,bw,35),Action::NouveauVoyage,0);
+        }
     };
     route(m,y,false);
     route(portrait?m:m+cw+20,portrait?y+ch+15:y,true);
@@ -584,7 +578,10 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                                       "ARROWS / D-PAD: SELECT  ·  ENTER / A: START",
                                       "FLECHAS / CRUCETA: ELEGIR  ·  INTRO / A: INICIAR"),
            portrait?9:10,calme,true);
-    c.Text(m,portrait?922:697,"RICOCHEY   /   FERRO",portrait?8:9,calme,true);
+    c.Text(m,portrait?922:711,"RICOCHEY   /   FERRO",portrait?8:9,calme,true);
+    if(e.voyageNonSauve)c.Text(m,portrait?896:693,
+        traduction("Sauvegarde Voyage indisponible","Journey save unavailable","Guardado de viaje no disponible"),
+        portrait?9:10,rose,true);
 }
 
 template<class Hit>
@@ -906,7 +903,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             titre(c,bPortrait,etat,AddHit);
         } else if(etat.ecran==Ecran::Carte) {
             FDrawCanvas c(ctx,largeur,hauteur,1376,1032);
-            c.fond(bPortrait,largeur,hauteur,.78);
+            c.fondCarte(largeur,hauteur);
             carte(c,etat,AddHit);
         } else {
             FDrawCanvas c(ctx,largeur,hauteur,bPortrait?672:1280,bPortrait?1210:720);

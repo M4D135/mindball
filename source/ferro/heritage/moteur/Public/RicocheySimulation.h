@@ -222,6 +222,11 @@ public:
         float BallDepth,
         float BallDepthVelocity);
 #endif
+#if defined(RICOCHEY_FERRO_CORE)
+    void RestaurerDebutVoyage(int32 Score,int32 Vies,int64 Tick,bool Bouclier){
+        State.Score=Score;State.Lives=Vies;State.Tick=Tick;State.bShield=Bouclier;
+    }
+#endif
     const FRicocheySimulationState& GetState() const { return State; }
     uint64 Fingerprint() const;
     // Fingerprint restreint a la trajectoire pure : stable quand seuls le

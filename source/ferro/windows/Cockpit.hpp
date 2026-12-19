@@ -13,18 +13,18 @@
 
 namespace win {
 struct EtatCockpit {
-    int section,chapitre,total,cibles,sceaux,nbSceaux,cap,percee,vitesse,vies,score,combo;
+    int section,chapitre,total,cibles,sceaux,nbSceaux,cap,percee,vitesse,vies,score,combo,secondesDemo;
     bool portrait,voyage,ancre,sortie,charge,lancer,turbo,armure,confort,link,alerte,pause;
     std::wstring nom;
     bool operator==(const EtatCockpit&)const=default;
 };
-inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause){
+inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false){
     const auto& e=j.etat();
     const auto ch=j.chapitreVoyage(e.Stage);
     return {e.Stage+1,ch,j.nbStages(),j.ciblesArcade(),j.noyauxDetruits(),
         bossvoyage::estBoss(j.stage())?bossvoyage::requis(j.stage()):0,j.polariteVoyage(),
         int(std::clamp(e.PierceTime/7.f,0.f,1.f)*32),int(std::max(e.Speed,0.f)/10)*10,
-        e.Lives,e.Score,e.Combo,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
+        e.Lives,e.Score,e.Combo,demo?std::max(0,int(Partie::secondesPresentation)-int(e.Tick/120)):-1,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
         j.chargePrise()||j.chargeExpiree(),e.bBallStuck,turbo,e.bShield,confort,
         e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom)};
 }
@@ -44,6 +44,8 @@ public:
     Cockpit(const Cockpit&)=delete;
     Cockpit& operator=(const Cockpit&)=delete;
     ~Cockpit(){fermer();}
+    void invalider(){precedent.reset();}
+
     unsigned largeur()const{return w;}
     unsigned hauteur()const{return h;}
     const void* octets()const{return pixels;}
@@ -127,8 +129,10 @@ public:
             texte(x+4,top+49,276,26,txt,11,e.sortie?vert:encre,true);
         }else{
             cadre(w/2-105,18,210,41,noir,cyan);
-            texte(w/2-101,20,202,18,L"INFINI   ·   SECTEUR "+std::to_wstring(e.section),13,encre,true);
-            texte(w/2-101,38,202,17,L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
+            const bool tuto=e.secondesDemo>=0;
+            texte(w/2-101,20,202,18,(tuto?L"DÉMO":L"INFINI")+std::wstring(L"   ·   SECTEUR ")+std::to_wstring(e.section),13,encre,true);
+            texte(w/2-101,38,202,17,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
+                L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
         if(e.pause){cadre(w/2-100,h/2-26,200,52,noir,cyan);texte(w/2-96,h/2-22,192,44,L"PAUSE · ÉCHAP POUR REPRENDRE",12,encre,true);}
         GdiFlush();

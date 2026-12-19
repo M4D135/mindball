@@ -339,6 +339,24 @@ int Partie::ciblesArcade() const
     return n;
 }
 
+bool Partie::demarrerPresentation(){
+    // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
+    // stable, indépendante de la graine des vraies parties Infini.
+    return demarrerInfini(0x90b8742cf3ae619dULL,0,1);
+}
+
+FRicocheyInputFrame Partie::pilotePresentation() const{
+    auto commande=pilote();
+    // Laisser les matières, ouvertures et réactions de la bille à l'écran
+    // à la vitesse de marche. Lancer via la même action que le joueur.
+    commande.bBoost=false;
+    if(etat().bBallStuck){
+        commande.bAdvance=false;
+        commande.bLaunch=true;
+    }
+    return commande;
+}
+
 void Partie::rejouer()
 {
     if(SalleArcade){if(VoyageLong)demarrerVoyage(Victoire?0:chapitreVoyage(CurrentStageIndex),PolariteVoyage);else demarrerArcade();return;}

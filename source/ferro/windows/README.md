@@ -36,6 +36,11 @@ Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
   ne sont pas un recyclage des épisodes.
 Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Aide et Options restent accessibles depuis le pont.
 
+**Démo · 3 min** (bouton du pont, raccourci `D` au titre) lance un aperçu
+guidé, sur la même graine que le Mac, sans turbo ni passe-droit au contact
+des murs, portes ou obstacles. Elle ne démarre pas seule et ne modifie pas
+la sauvegarde du Voyage. Échap, une touche ou un clic retourne au pont.
+
 En jeu, le cockpit affiche le chapitre, la section, les cibles ou sceaux et
 les indications du parcours, ainsi que l’état de la propulsion et des vies.
 `C` adoucit les accents de la console, sans déplacer ni masquer les informations.

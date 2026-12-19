@@ -23,6 +23,11 @@ public:
     // démarrer une autre campagne à l'insu du joueur.
     bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
     void rejouer();
+    // Démo publique : entrée séparée, même moteur, route qualifiée et sans profil.
+    static constexpr unsigned secondesPresentation=180;
+    bool demarrerPresentation();
+    FRicocheyInputFrame pilotePresentation() const;
+
     bool demarrerArcade();
     bool demarrerVoyage(int debutChapitre=0,int polarite=0);
     bool reprendreVoyage(const voyage::Reprise& reprise);

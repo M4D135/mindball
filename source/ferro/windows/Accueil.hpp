@@ -5,7 +5,7 @@
 #include <string>
 
 namespace win {
-enum class CibleAccueil { Aucune, Voyage, Infini, Nouveau, Aide, Options };
+enum class CibleAccueil { Aucune, Voyage, Infini, Nouveau, Aide, Options, Demo };
 struct Accueil {
     int w,h;
     bool reprise,infiniChoisi,avertissement;
@@ -23,6 +23,7 @@ struct Accueil {
     }
     Rect aide()const{return vertical()?Rect{24,810,124,43}:Rect{60,608,152,43};}
     Rect options()const{auto r=aide();r.x+=r.w+12;return r;}
+    Rect demo()const{auto r=options();r.x+=r.w+12;if(vertical())r.w=112;return r;}
     CibleAccueil cible(int x,int y)const{
         if(echelle()<=0)return CibleAccueil::Aucune;
         const int a=int(std::floor((x-ox())/echelle())),b=int(std::floor((y-oy())/echelle()));
@@ -31,6 +32,7 @@ struct Accueil {
         if(carte(true).contient(a,b))return CibleAccueil::Infini;
         if(aide().contient(a,b))return CibleAccueil::Aide;
         if(options().contient(a,b))return CibleAccueil::Options;
+        if(demo().contient(a,b))return CibleAccueil::Demo;
         return CibleAccueil::Aucune;
     }
     void dessiner(HDC dc,int sas)const{
@@ -114,7 +116,7 @@ struct Accueil {
         }
         auto bouton=[&](Rect r,const wchar_t* t){cadre(r,nuit,trait);texte(r,t,14,encre,true,true);};
         ligne(m,aide().y-16,limite,aide().y-16,trait);
-        bouton(aide(),L"AIDE");bouton(options(),L"OPTIONS");
+        bouton(aide(),L"AIDE");bouton(options(),L"OPTIONS");bouton(demo(),L"DÉMO · 3 MIN");
         texte({m,v?865:665,v?392:650,18},L"FLÈCHES : CHOISIR  ·  ENTRÉE : LANCER",12,calme,true);
         if(avertissement)texte({m,v?890:688,440,18},L"Sauvegarde Voyage indisponible",12,rose,true);
         texte({m,v?915:699,230,18},L"RICOCHEY   /   FERRO",10,calme,true);

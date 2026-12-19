@@ -83,6 +83,11 @@ public:
         sections.push_back(q);bout=fin;total+=longueur;
     }
     std::size_t nombre()const{return sections.size();}
+    double courbureMax()const{
+        double k=0.;
+        for(const auto& section:sections)k=std::max(k,1.875*std::abs(section.angle)/section.longueur);
+        return k;
+    }
     double longueur()const{return total;}
     double longueur(std::size_t section)const{return sections.at(section).longueur;}
     double abscisse(Curseur c)const{

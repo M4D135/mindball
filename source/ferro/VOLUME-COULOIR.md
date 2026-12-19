@@ -147,13 +147,10 @@ le centre. Rater la plaque constitue une fin d'essai.
 Le défi vérifie une relance depuis chacun des quatre virages, un premier
 vrai choc avec des centaines de pas droits, une avance en vol sur une
 portion sans rotation (navette et raquette translatées, bille inchangée),
-et un aller-retour, une capture puis une relance. La raquette peut recevoir
-des commandes latérales pendant le vol ; elle ne tourne pas encore en
-pleine avance dans une courbe. Cette branche d'essai retient alors
-l'avance du vaisseau plutôt que d'inventer une rotation sûre. Ce n'est
-pas le contrôle du jeu final. Le test du premier mouvement tient compte
-des surfaces statiques et d'une enveloppe conservative de raquette : pas
-de certification du balayage en rotation ou des obstacles mobiles.
+et un aller-retour, une capture puis une relance. Dans ce premier jalon, la raquette recevait des commandes latérales
+pendant le vol ; l'avance qui aurait tourné la plaque était retenue
+plutôt que supposée sûre. La suite ci-dessous remplace cette limite
+dans le défi uniquement, pas dans le contrôle du jeu final.
 
 On peut donner des commandes au même exécutable CPU, sans lancer l'app :
 `test-ChallengerVirages --commandes gauche` (ou droite/haut/bas/droit),
@@ -164,3 +161,36 @@ libère la bille. L'exécutable imprime la position, la vitesse et les
 contacts. Il ne conduit pas automatiquement et ne touche aucun profil.
 Ce défi est un point de départ pour le vrai adaptateur moteur, non un
 mode livré ni un test Metal/D3D.
+
+### Suite du défi : avancer aussi dans le virage pendant le vol
+
+Le blocage de l'avance en vol décrit au jalon précédent a été retiré du
+défi CPU seulement. Chaque instant du pas obtient sa pose exacte du
+trajet : l'arc évolue en continu et les axes de raquette sont interpolés
+sur ce repère. Le test utilise la distance du centre de la bille au
+rectangle orienté, avec son vrai rayon, et une borne majorante calculée
+sur chaque pas : vitesse de bille, translation et courbure du repère
+(majorant analytique du profil 15/8), rayon maximal du rectangle et
+déplacement latéral. Une branche ne peut être écartée qu'en prouvant
+que sa distance reste libre. Une prise ou un renvoi exige une vraie
+entrée dans le volume balayé. En cas d'incertitude numérique ou de
+budget dépassé, le pas est annulé : pas de bille qui traverse la plaque
+par défaut et pas de mouvement forcé. Le pas d'impact utilise le point et
+la normale à son heure, puis le reste du pas. Le rebond du banc utilise
+la vitesse locale du point de plaque ; aucun changement de vitesse sur
+les pas libres. Le contact séparant normal est écarté par une borne
+inférieure de dérivée par rapport au plan, pas par un délai arbitraire.
+
+Exemple vérifié : au tournant à gauche, avec le même départ et la même
+avance, visée centrée = 217 pas de vol libre pendant la rotation, puis
+prise à 4,321248 ms au cours du pas ; visée décentrée = 131 pas libres
+en rotation, aucune prise et une vraie sortie. La même approche sans
+commande de prise produit un seul renvoi et consomme le reliquat sans
+événement au pas suivant. Cas géométrique de coin : extrémités libres,
+contact à 2,522512 ms, confirmé indépendamment par les 65 536
+sous-intervalles à [2,522405, 2,522532] ms ; la ligne voisine est libre.
+Aucune activation publique. La raquette du défi reste une plaque mince
+à face utile unique, le pavillon de navette est borné conservativement,
+et les sas et obstacles mobiles en mouvement propre ne sont pas encore
+qualifiés. Pas de garantie pour une bille déjà pénétrante, un contact
+tangent persistant ou un passage complet du jeu final.

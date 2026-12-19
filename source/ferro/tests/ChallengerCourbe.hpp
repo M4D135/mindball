@@ -1,12 +1,12 @@
 #pragma once
-#include "BalayageBilleMonde.hpp"
+#include "RaquetteContinue.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySimulation.h"
 #include <cassert>
 
 // Passerelle QA de commandes, sans intégration à l'application.
-// Avance avec la bille tenue. En vol, centre de raquette mobile dans
-// un seul plan droit par pas : aucun calcul de balayage rotatif inventé.
+// En vol, l’œil et la raquette se déplacent et tournent sur le repère
+// réel. La bille en vol reste dans le monde, sans transport par le rail.
 namespace challenger {
 using V=billemonde::V;
 using volumecouloir::dot;
@@ -38,11 +38,6 @@ class Defi {
         f.origine=f.placer(x,y);
         return f;
     }
-    static auto plaque(Repere f){
-        const auto m=largeurRaquette;
-        const auto a=f.placer(-m,-m),b=f.placer(m,-m),c=f.placer(m,m),d=f.placer(-m,m);
-        return std::array<Triangle,2>{{{a,b,c},{a,c,d}}};
-    }
     bool deplacementTenu(Repere h)const{
         return !billemonde::balayer(e.bille,h.placer(tenueX,tenueY)+avant(h)*R,R,triangles);
     }
@@ -69,6 +64,7 @@ public:
     // maintien de bLaunch = prise. Sans maintenir : renvoi sur la plaque.
     void pas(FRicocheyInputFrame in){
         journal.clear();if(e.termine)return;
+        const auto debutPas=e;
         ++e.tick;
         const bool frontService=in.bLaunch&&!launchPresse;
         launchPresse=in.bLaunch;
@@ -95,38 +91,63 @@ public:
             e.tenue=false;e.vitesse=avant(e.raquette)*vitesseService;
             ajouter(Event::Service,0.,avant(e.raquette));
         }else{
-            // Les droites permettent le vrai déplacement simultané :
-            // plaque et oeil translatés de la géométrie native; la bille
-            // ne reçoit aucun terme de vitesse de navette.
+            // Tester l’enveloppe de navette sur la vraie géométrie :
+            // l’orientation autorisée n’influence jamais la bille libre.
             const auto prochaine=e.arc+volumecouloir::vitesseBanc*dt;
             const auto futur=poserRaquette(prochaine,x,y);
             const auto delta=futur.origine-ancien.origine;
             const auto oeil=trajet(prochaine);
-            const auto orientation=avant(futur)-avant(ancien);
+            // Rayon extérieur + longueur max du petit écart à la corde.
+            const double marge=normeMaxCoque(debutPas.arc,prochaine,x,y);
             if(in.bAdvance&&prochaine+distanceRaquette<volumecouloir::finBanc-volumecouloir::epaisseurBanc&&
-               dot(orientation,orientation)<1e-22&&
-               !billemonde::balayer(ancien.origine,ancien.origine+delta,largeurRaquette*std::sqrt(2.),triangles)&&
-               !billemonde::balayer(e.oeil.origine,oeil.origine,18.,triangles)){
+               !billemonde::balayer(ancien.origine,ancien.origine+delta,largeurRaquette*std::sqrt(2.)+marge,triangles)&&
+               !billemonde::balayer(e.oeil.origine,oeil.origine,18.+marge,triangles)){
                 e.arc=prochaine;e.oeil=oeil;
             }
             e.x=x;e.y=y;e.raquette=poserRaquette(e.arc,x,y);
         }
-        // Le pas du service débute à la position exacte de libération.
-        // En vol, la plaque est translatée, jamais tournée en cachette.
         const bool service=!journal.empty()&&journal.back().genre==Event::Service;
-        const auto base=service?e.raquette:ancien;
-        const auto mouvement=e.raquette.origine-base.origine;
-        const auto plate=plaque(base);
+        const auto depart=service?e:debutPas;
+        const auto fin=e;
+        const auto f=[&](double t){
+            const auto u=t/dt;
+            return poserRaquette(std::lerp(depart.arc,fin.arc,u),std::lerp(depart.x,fin.x,u),std::lerp(depart.y,fin.y,u));
+        };
+        const double ds=(fin.arc-depart.arc)/dt;
+        const double k=trajet.trajet.courbureMax();
+        const double decalage=std::max(std::abs(depart.x),std::abs(fin.x))+
+                              std::max(std::abs(depart.y),std::abs(fin.y));
+        const double lateral=std::hypot(fin.x-depart.x,fin.y-depart.y)/dt;
+        const double Lpad=ds*(1.+k*(decalage+2.*largeurRaquette))+lateral;
         double temps=0.;
         for(int i=0;i<8&&temps<dt;++i){
             const auto duree=dt-temps;
             const auto position=e.bille;
             const auto cible=position+e.vitesse*duree;
             const auto matiere=billemonde::balayer(position,cible,R,triangles);
-            // Changer seulement l'observateur du test plaque: on retire
-            // la translation de chaque extrémité, pas à l'état de bille.
-            auto raquette=billemonde::balayer(position-mouvement*(temps/dt),cible-mouvement,R,plate);
-            if(raquette&&dot(raquette->normale,avant(base))<.5)raquette.reset();
+            const auto limite=matiere?temps+matiere->t*duree:dt;
+            const auto pose=f(temps);
+            const auto delta=position-pose.origine;
+            const auto n=avant(pose);
+            const double v=std::sqrt(dot(e.vitesse,e.vitesse));
+            const double rotation=ds*k;
+            // Prouver la séparation d'une balle sur la face qui repart
+            // vers l'avant : borne de dérivée de (P-centre) . normale,
+            // valable même pendant la rotation du plan sur ce pas.
+            const double baisse=v*rotation*duree+ds*(1.+decalage*k)+
+                (std::sqrt(dot(delta,delta))+(v+Lpad)*duree)*rotation;
+            const bool separe=dot(delta,n)>=R-1e-9&&dot(e.vitesse,n)>baisse+1e-8;
+            raquettecontinue::Resultat r;
+            if(!separe&&limite>temps)
+                r=raquettecontinue::balayer(position,e.vitesse,temps,limite,largeurRaquette,R,v+Lpad,f);
+            if(r.statut==raquettecontinue::Resultat::Incertain){
+                // Conserver l'état avant le pas : rien ne traverse une
+                // raquette sur un résultat numériquement indécidable.
+                e=debutPas;e.termine=true;journal.clear();ajouter(Event::Budget,temps);return;
+            }
+            auto raquette=r.statut==raquettecontinue::Resultat::Contact?
+                std::optional<Impact>{{(r.t-temps)/duree,r.centre,r.point,r.normale}}:std::nullopt;
+            if(raquette&&dot(raquette->normale,avant(f(r.t)))<.5)raquette.reset();
             const auto porteAvant=matiere&&(!raquette||matiere->t<=raquette->t+1e-10);
             const auto contact=porteAvant?matiere:raquette;
             if(!contact){
@@ -138,21 +159,25 @@ public:
             }
             temps+=contact->t*duree;
             e.bille=position+(cible-position)*contact->t;
-            if(!porteAvant&&in.bLaunch&&std::abs(dot(avant(base),(e.bille-(base.origine+mouvement*(temps/dt))))-R)<1e-6){
-                // Fixer à l'endroit touché; pas de téléportation vers le
-                // centre de la raquette au moment du contact.
-                auto f=base;f.origine=f.origine+mouvement*(temps/dt);
-                const auto local=volumecouloir::enVue(f,e.bille);
+            const auto auContact=f(temps);
+            const auto local=volumecouloir::enVue(auContact,e.bille);
+            if(!porteAvant&&in.bLaunch&&std::abs(local.z-R)<1e-6){
                 tenueX=local.x;tenueY=local.y;
-                e.x=dot(f.origine-trajet(e.arc+distanceRaquette).origine,f.x);
-                e.y=dot(f.origine-trajet(e.arc+distanceRaquette).origine,f.y);
-                e.raquette=f;
+                e.arc=std::lerp(depart.arc,fin.arc,temps/dt);
+                e.x=std::lerp(depart.x,fin.x,temps/dt);e.y=std::lerp(depart.y,fin.y,temps/dt);
+                e.oeil=trajet(e.arc);e.raquette=auContact;
                 e.tenue=true;e.vitesse={};
                 ajouter(Event::Prise,temps,contact->normale);
                 return;
             }
-            const auto v=e.vitesse;
-            e.vitesse=v-contact->normale*(2.*dot(v,contact->normale));
+            V vitesseMateriau{};
+            if(!porteAvant){
+                const auto p=volumecouloir::enVue(auContact,contact->point);
+                const auto a=std::max(0.,temps-1e-6),b=std::min(dt,temps+1e-6);
+                if(b>a)vitesseMateriau=(f(b).placer(p.x,p.y)-f(a).placer(p.x,p.y))*(1./(b-a));
+            }
+            const auto vrel=e.vitesse-vitesseMateriau;
+            e.vitesse=e.vitesse-contact->normale*(2.*dot(vrel,contact->normale));
             ajouter(porteAvant?Event::MurOuSas:Event::Raquette,temps,contact->normale);
             // Pas de décalage d'artifice : le sweep ignore le contact
             // au temps zéro seulement s'il est déjà séparant.
@@ -160,6 +185,12 @@ public:
         if(temps<dt){ajouter(Event::Budget,temps);e.termine=true;return;}
     }
 private:
+    double normeMaxCoque(double ancien,double fin,double x,double y)const{
+        // La distance à la corde est au plus le plus court trajet
+        // depuis une extrémité : 1/2 du majorant de longueur du chemin.
+        const auto ep=std::max(std::abs(e.x),std::abs(x))+std::max(std::abs(e.y),std::abs(y));
+        return .5*((fin-ancien)*(1.+ep*trajet.trajet.courbureMax())+std::hypot(x-e.x,y-e.y));
+    }
     double tenueX=0.,tenueY=0.;
     bool launchPresse=false;
 };

@@ -1,4 +1,5 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #undef UNICODE
 #undef _UNICODE
 #include <windows.h>

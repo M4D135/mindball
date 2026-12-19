@@ -1113,7 +1113,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             constant Passage& trou=p.ouvertures[1];
             // Joint satiné usiné dans les deux vrais vantaux. Ne rien
             // dessiner dans le vide, sur les retours ni sur la face de sortie.
-            if(p.ouvertures[0].rotation.x>.5f&&proche>0.f&&
+            if(c.ambiance.w<.5f&&p.ouvertures[0].rotation.x>.5f&&proche>0.f&&
                min(trou.cadre.z,trou.cadre.w)>5.f&&!manche&&
                n.z<-.35f&&abs(v.monde.z-p.centre.z)<1.f){
                 const float bord=distanceDecoupe(v.monde.xy,trou);
@@ -1121,7 +1121,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
                 // Lecture par contraste chaud/froid déterminée par l'état,
                 // estompée avec la distance ; pas d'émission ajoutée.
                 const float3 satin=mix(float3(.21f,.31f,.35f),float3(.37f,.23f,.16f),fermeture);
-                teinte=mix(teinte,satin,acier*proche*(c.ambiance.w>.5f?.43f:.63f));
+                teinte=mix(teinte,satin,acier*proche*.63f);
             }
             if((tempo.z+abs(tempo.w))>.002f&&proche>0.f&&min(trou.cadre.z,trou.cadre.w)>5.f){
                 const float2 q=v.monde.xy-trou.cadre.xy;

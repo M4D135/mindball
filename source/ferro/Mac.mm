@@ -3,6 +3,7 @@
 #import <GameController/GameController.h>
 #import <ImageIO/ImageIO.h>
 #include "Menu.hpp"
+#include "MiseAJour.hpp"
 #include "Scene.hpp"
 #include "Son.hpp"
 #include "Portes.hpp"
@@ -19,8 +20,47 @@
 #include <fstream>
 #include <atomic>
 
-#include "Maillages.hpp"
-
+struct Sommet {scene::V p,n;};
+static std::vector<Sommet> cube(){
+    std::vector<Sommet> m;
+    for(int axe=0;axe<3;++axe) for(float s:{-1.f,1.f})for(int i:{0,1,2,0,2,3}){
+        float p[3]{},n[3]{};
+        p[axe]=.5f*s;n[axe]=s;
+        p[(axe+1)%3]=(i==1||i==2)?.5f:-.5f; p[(axe+2)%3]=(i>=2)?.5f:-.5f;
+        m.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]}});
+    }
+    return m;
+}
+// Deux silhouettes originales lues à distance : gélule et comprimé
+// biseauté. Le format de sommet existant porte le marquage de la surface.
+static std::vector<Sommet> pilule(bool capsule){
+    struct Anneau{float axe,rayon,nAxial,nRadial;};
+    std::vector<Anneau> profil;
+    if(capsule){
+        for(int demi:{-1,1})for(int r=0;r<=6;++r){
+            const float angle=PI*.5f*(float(r)/6.f+(demi<0?-1.f:0.f));
+            const float t=std::sin(angle),u=std::cos(angle);
+            profil.push_back({demi*.255f+.245f*t,.245f*std::max(0.f,u),t,u});
+        }
+    }else{
+        profil={{-.171f,0,-1,0},{-.171f,.376f,-1,0},{-.128f,.48f,-.63f,.7766f},
+                {.128f,.48f,.63f,.7766f},{.171f,.376f,1,0},{.171f,0,1,0}};
+    }
+    constexpr int faces=28;
+    auto sommet=[&](size_t r,int i){
+        const auto a=profil[r];
+        const float g=i*(2.f*PI/faces),c=std::cos(g),s=std::sin(g);
+        const float x=a.rayon*c,z=a.rayon*s,nx=a.nRadial*c,nz=a.nRadial*s;
+        if(capsule)return Sommet{{x,a.axe,z,a.axe},{nx,a.nAxial,nz,x}};
+        return Sommet{{x,z,a.axe,x},{nx,nz,a.nAxial,z}};
+    };
+    std::vector<Sommet> mesh;mesh.reserve((profil.size()-1)*faces*6);
+    for(size_t r=0;r+1<profil.size();++r)for(int i=0;i<faces;++i){
+        const auto a=sommet(r,i),b=sommet(r,i+1),c=sommet(r+1,i+1),d=sommet(r+1,i);
+        mesh.insert(mesh.end(),{a,b,c,a,c,d});
+    }
+    return mesh;
+}
 static bool png(id<MTLBuffer> buffer,NSUInteger w,NSUInteger h,NSUInteger stride,NSString* nom){
     auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     auto contexte=CGBitmapContextCreate(buffer.contents,w,h,8,stride,espace,
@@ -103,6 +143,7 @@ struct PorteGPU {
 @end
 
 @implementation Jeu {
+    int photosVoyage;
     Partie partie;
     std::optional<Profil> profil;
     int dernierStageProfil;
@@ -287,8 +328,9 @@ struct PorteGPU {
     NSArray* ressources=@[@"Ball",@"",@"Cylinder",@"Cone",@"Pyramid",@"Brick",@"MagnetBody",@"MagnetTips",@"Bumper",
                            @"PickupLife",@"PickupShield",@"PickupX2",@"PickupGeneric"];
     for(int i=0;i<scene::Nombre;++i){
-        if(i==scene::Bloc||i==scene::Capsule||i==scene::Comprime){
-            auto m=i==scene::Bloc?cube():pilule(i==scene::Capsule);
+        if(i==scene::Bloc||i==scene::Capsule||i==scene::Comprime||i==scene::ArbreSerre||i==scene::FougereSerre){
+            auto m=i==scene::Bloc?cube():(i==scene::ArbreSerre||i==scene::FougereSerre)?
+                serre::maillage<Sommet>(i==scene::FougereSerre):pilule(i==scene::Capsule);
             nb[i]=m.size();formes[i]=[gpu newBufferWithBytes:m.data() length:m.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
         }else{
             auto url=[[NSBundle mainBundle] URLForResource:ressources[i] withExtension:@"sommets" subdirectory:@"Maillages"];
@@ -447,7 +489,12 @@ struct PorteGPU {
 }
 -(void)commencerArcade{
     if([self gesteAttract])return;
-    if(!partie.demarrerArcade())return;
+    bool voyageLong=!test;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"])voyageLong=true;
+#endif
+    if(!(voyageLong?partie.demarrerVoyage():partie.demarrerArcade()))return;
+    if(voyageLong&&test)printf("VOYAGE LONG : %d sections, %.2f km à vitesse normale.\n",partie.nbStages(),partie.longueurVoyage()/100000.);
     partieProfil=false;dernierStageProfil=-1;etat.nouveauRecord=false;effetsVisuels={};
     partie.fenetre(self.bounds.size.width,self.bounds.size.height);
     [self entreesClavierRelachees];lisse={};etat.ecran=ui::Ecran::Jeu;reste=0;
@@ -461,20 +508,24 @@ struct PorteGPU {
     bool reglage=false;
     switch(c.action){
         case A::Mode:etat.mode=c.valeur;break;
-        case A::Jouer:[self commencer:-1];break;
+        case A::Jouer:
+            if(c.valeur>=1&&c.valeur<=3)etat.mode=c.valeur-1;
+            [self commencer:-1];break;
+        case A::Infini:etat.mode=int(ERicocheyRunMode::Infinite);[self commencer:-1];break;
         case A::Arcade:[self commencerArcade];break;
         case A::CarteJouer:etat.mode=int(ERicocheyRunMode::Episode1);[self commencer:c.valeur];break;
         case A::Carte:etat.ecran=E::Carte;break;
         case A::Options:etat.ecran=E::Options;break;
         case A::Aide:etat.ecran=E::Aide;break;
+        case A::MiseAJour:if(!test&&(etat.ecran==E::Titre||etat.ecran==E::Options))miseajour::ouvrir(self.window,etat.langue);break;
         case A::Retour:case A::Menu:[self terminerPartie:NO];etat.ecran=E::Titre;[self entreesClavierRelachees];break;
         case A::Pause:etat.ecran=E::Pause;[self entreesClavierRelachees];break;
         case A::Reprendre:etat.ecran=E::Jeu;break;
         case A::Rejouer:
-            if(partie.arcade())[self commencerArcade];
+            if(partie.arcade()&&etat.ecran==E::Victoire)[self commencerArcade];
             else if(etat.ecran==E::Victoire)[self commencer:0];
             else{partie.rejouer();effetsVisuels={};[self entreesClavierRelachees];reste=0;
-                 dernierStageProfil=partie.etat().Stage;partieProfil=bool(profil);
+                 dernierStageProfil=partie.etat().Stage;partieProfil=bool(profil)&&!partie.arcade();
                  etat.nouveauRecord=false;etat.ecran=E::Jeu;son::lancer();}
             break;
         case A::Difficulte:etat.difficulte=c.valeur;reglage=true;break;
@@ -509,7 +560,12 @@ struct PorteGPU {
 -(void)rightMouseUp:(NSEvent*)e{boost=NO;}
 -(void)keyDown:(NSEvent*)e{
     if(e.keyCode==toucheDemo&&e.isARepeat)return;
-    if([self gesteAttract]){toucheDemo=e.keyCode;return;}
+    if([self gesteAttract]){
+        toucheDemo=e.keyCode;
+        if(!e.isARepeat&&[e.charactersIgnoringModifiers.lowercaseString isEqualToString:@"u"])
+            [self agir:{ui::Action::MiseAJour}];
+        return;
+    }
     using E=ui::Ecran;
     switch(e.keyCode){
         case 53:
@@ -528,6 +584,7 @@ struct PorteGPU {
             if([k isEqualToString:@"q"]&&etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
             else if([k isEqualToString:@"s"]&&etat.ecran==E::Jeu)boostTouche=YES;
             else if([k isEqualToString:@"d"]&&!e.isARepeat)[self agir:{ui::Action::Orientation}];
+            else if([k isEqualToString:@"u"]&&!e.isARepeat)[self agir:{ui::Action::MiseAJour}];
             else [super keyDown:e];break;
         }
     }
@@ -636,7 +693,8 @@ struct PorteGPU {
 #endif
         if(test&&!gele&&!verifierDemo&&!verifierFissure&&images==12){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-            if(!traceArcade.empty())[self agir:{ui::Action::Arcade}];
+            if(!traceArcade.empty()||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"])
+                [self agir:{ui::Action::Arcade}];
             else
 #endif
             [self commencer:int(departQA)];
@@ -709,10 +767,12 @@ struct PorteGPU {
 #endif
                 etat.avance=in.bAdvance;etat.boost=in.bBoost;
                 const int ancienArcade=partie.ciblesArcade(), ancienneSalle=partie.etat().Stage;
-                partie.pas(in);menu.pas(partie);son::pas(partie,in.bBoost);
+                partie.pas(in);
+                etat.boost=in.bBoost&&partie.boost()>.02f&&partie.chocCoque()<=.08f&&!partie.etat().bBallStuck;
+                menu.pas(partie);son::pas(partie,etat.boost);
                 if(partie.arcade()){
                     if(partie.ciblesArcade()!=ancienArcade)effetsVisuels.bonus(ERicocheyPowerUpKind::X2);
-                    else if(partie.etat().Stage!=ancienneSalle)effetsVisuels.bonus(ERicocheyPowerUpKind::Shield);
+                    else if(partie.chapitreVoyage(partie.etat().Stage)!=partie.chapitreVoyage(ancienneSalle))effetsVisuels.bonus(ERicocheyPowerUpKind::Shield);
                 }
                 const auto teinte=scene::Scene::paletteNeon(partie.stage().Theme,etat.palette);
                 effetsVisuels.pas(partie,{teinte.x,teinte.y,teinte.z,teinte.w},etat.confort);
@@ -741,7 +801,7 @@ struct PorteGPU {
         son::filtreBonus(etat.ecran==E::Jeu&&!etat.demo?effetsVisuels.deformationSon(etat.confort):0.f);
         if(etat.ecran!=E::Pause){
             const bool voyage=partie.arcade()&&(etat.ecran==E::Jeu||etat.ecran==E::Victoire);
-            son::voyage(voyage,partie.ciblesArcade(),partie.etat().Stage,etat.ecran==E::Victoire,partie.boost()>.38f,partie.etat().PierceTime>0);
+            son::voyage(voyage,partie.ciblesArcade(),partie.chapitreVoyage(partie.etat().Stage),etat.ecran==E::Victoire,partie.boost()>.38f,partie.etat().PierceTime>0,partie.polariteVoyage());
         }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(demoTest&&!demoObstacleTest&&etat.demo&&partie.etat().Tick>=60){
@@ -993,6 +1053,7 @@ struct PorteGPU {
         bool imageFx=false;
         int imageRaccord=0;
         bool imageArcade=false,arcadeGagne=false,imageResonance=false,imageEssaim=false,imageCapsule=false;
+        NSString* photoVoyage=nil;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         arcadeGagne=!traceArcade.empty()&&partie.arcade()&&partie.victoire()&&etat.ecran==E::Victoire;
         imageResonance=!traceArcade.empty()&&partie.etat().Stage==1&&!deuxiemeArcadeCapturee&&partie.etat().Travel>380;
@@ -1001,7 +1062,15 @@ struct PorteGPU {
         if(imageEssaim)troisiemeArcadeCapturee=true;
         imageCapsule=!traceArcade.empty()&&partie.etat().Stage==2&&!capsuleCapturee&&partie.etat().Travel>270;
         if(imageCapsule)capsuleCapturee=true;
-        imageArcade=!traceArcade.empty()&&(images==20||images==300||arcadeGagne||imageResonance||imageEssaim||imageCapsule);
+        if(!traceArcade.empty()&&partie.etat().Stage>=3&&partie.etat().Stage<=6&&partie.etat().Travel>1250){
+            const int bit=1<<partie.etat().Stage;
+            if(!(photosVoyage&bit)){
+                photosVoyage|=bit;
+                NSArray<NSString*>* noms=@[@"Observatoire",@"Dephaseur",@"Reacteur",@"Horizon"];
+                photoVoyage=[noms[partie.etat().Stage-3] stringByAppendingPathExtension:@"png"];
+            }
+        }
+        imageArcade=!traceArcade.empty()&&(images==20||images==300||arcadeGagne||imageResonance||imageEssaim||imageCapsule||photoVoyage);
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(verifierRaccord&&etat.ecran==E::Jeu&&dossier){
@@ -1046,15 +1115,15 @@ struct PorteGPU {
         // Seule une lecture CPU de la texture de capture est bloquante.
         if(pixels||attenteGPU)[cmd waitUntilCompleted];
         if(pixels){
-            auto fichier=imageArcade?(arcadeGagne?@"Arcade-Victoire.png":imageResonance?@"Arcade-Résonance.png":imageEssaim?@"Arcade-Essaim.png":imageCapsule?@"Arcade-Capsule.png":images==20?@"Arcade-Entree.png":@"Arcade-Rangée.png"):imageRaccord==1?@"Raccord-Avant.png":imageRaccord==2?@"Raccord-Apres.png":imageFissure?@"Fissure.png":imageFx?@"Impact.png":imageDemo?@"Demo.png":gele?@"Pose-Unreal.png":clipImage?[NSString stringWithFormat:@"Avance-%04u.png",images]:(images==3?@"Menu.png":@"Tunnel.png");
+            auto fichier=photoVoyage?:imageArcade?(arcadeGagne?@"Arcade-Victoire.png":imageResonance?@"Arcade-Résonance.png":imageEssaim?@"Arcade-Essaim.png":imageCapsule?@"Arcade-Capsule.png":images==20?@"Arcade-Entree.png":@"Arcade-Rangée.png"):imageRaccord==1?@"Raccord-Avant.png":imageRaccord==2?@"Raccord-Apres.png":imageFissure?@"Fissure.png":imageFx?@"Impact.png":imageDemo?@"Demo.png":gele?@"Pose-Unreal.png":clipImage?[NSString stringWithFormat:@"Avance-%04u.png",images]:(images==3?@"Menu.png":@"Tunnel.png");
             if(png(pixels,tex.width,tex.height,stride,[dossier stringByAppendingPathComponent:fichier])&&!clipImage)++captures;
         }
         ++images;
         if(arcadeGagne){
             const bool ok=partie.ciblesArcade()==6&&partie.sortieArcade()&&!partieProfil;
-            printf("ARCADE NATIVE : cibles=%d, sas=%d, victoire=%d, score=%d, vies=%d, pas=%llu, profil isolé=%d, charge=%d, charge expirée=%d.\n",
+            printf("ARCADE NATIVE : cibles=%d, sas=%d, victoire=%d, score=%d, vies=%d, pas=%llu, profil isolé=%d, charge=%d, charge expirée=%d, polarité=%d.\n",
                 partie.ciblesArcade(),partie.etat().Stage+1,int(partie.victoire()),partie.etat().Score,partie.etat().Lives,
-                (unsigned long long)partie.etat().Tick,int(!partieProfil),int(partie.chargePrise()),int(partie.chargeExpiree()));
+                (unsigned long long)partie.etat().Tick,int(!partieProfil),int(partie.chargePrise()),int(partie.chargeExpiree()),partie.polariteVoyage());
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             const auto musique=son::detail::mesuresVoyage();
             printf("MUSIQUE NATIVE : ponts=%u, scenes=%u.\n",musique.ponts,musique.cues);

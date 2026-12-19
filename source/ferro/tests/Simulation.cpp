@@ -8,25 +8,25 @@
 
 // Each source file has private helpers, some sharing the same name.
 namespace simulation {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheySimulationTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheySimulationTests.cpp"
 }
 namespace feel {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyFeelTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyFeelTests.cpp"
 }
 namespace basics {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyGameplayBasesTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyGameplayBasesTests.cpp"
 }
 namespace multiball {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyMultiBallTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyMultiBallTests.cpp"
 }
 namespace powers {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyPhase2PowerUpTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyPhase2PowerUpTests.cpp"
 }
 namespace events {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheySimEventTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheySimEventTests.cpp"
 }
 namespace art {
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyOriginalArtParityTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyOriginalArtParityTests.cpp"
 }
 
 int main() { return runRicocheyTests(); }

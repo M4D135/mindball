@@ -18,7 +18,7 @@ namespace musique {
 namespace FMemory {
 inline int Memcmp(const void* a,const void* b,size_t n) { return std::memcmp(a,b,n); }
 }
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheySynthMusicTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheySynthMusicTests.cpp"
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(Timbres,"FERRO.Audio.Impacts",0)

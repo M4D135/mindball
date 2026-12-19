@@ -8,7 +8,7 @@
 #if !WITH_DEV_AUTOMATION_TESTS || UE_BUILD_SHIPPING
 #error "Build tests with -DWITH_DEV_AUTOMATION_TESTS=1 -DUE_BUILD_SHIPPING=0"
 #endif
-#include "../../unreal/Source/Ricochey/Private/Tests/RicocheyAutoPilotBrainTests.cpp"
+#include "../heritage/moteur/Private/Tests/RicocheyAutoPilotBrainTests.cpp"
 
 using Mode = ERicocheyRunMode;
 using Evenement = ERicocheySimEvent;

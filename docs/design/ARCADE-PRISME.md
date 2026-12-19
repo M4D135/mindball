@@ -165,3 +165,45 @@ distorsion supplémentaire de l'image ni du son. L'effet radio passe
 par une enveloppe bornée, sans changement du volume système ni pic
 plus fort. Ce sont des accessoires et des effets fictifs, pas des
 reproductions ni des noms de produits réels.
+
+## Voyage Prisme : rallumer le vaisseau
+
+Le protagoniste ne tire pas. La bille remet le vaisseau sous tension :
+le dernier impact propage une rémanence le long des rails, en espace
+monde. Pas de flash ni de déformation ajoutée en confort. Les références
+restent des gestes reconnaissables : casser une rangée, lire une formation,
+préparer le rebond ou accélérer entre des anneaux. Aucun sprite ou morceau
+musical de ces références n'entre dans le vaisseau.
+
+1. **Effacement 6** : arracher six tuiles d'alimentation pour ouvrir le sas.
+2. **Résonance** : lire le diaphragme et continuer dans le même couloir.
+3. **Essaim** : contourner les files ou ramasser la Percée et détruire un drone.
+4. **Observatoire** : reprendre son souffle, puis choisir Azur ou Ambre à
+   la raquette. La décision décale une ouverture réelle et fait basculer le
+   circuit couleur/musique. Sans balise, le passage neutre reste accessible.
+5. **Déphaseur** : lames colorées latérales et seconde porte réglée sur la voie.
+6. **Vortex** : traverser six anneaux physiques, ronds puis ovales, en trouvant son rythme de boost.
+7. **Horizon** : dernière traversée dans la lumière fixe et arrivée.
+
+Il s'agit d'une suite fermée, dans cet ordre. Les six raccords conservent
+la bille, le score, les vies et l'horloge musicale. Infini est un autre
+mode, avec son propre générateur et une autre graine à chaque tentative.
+\n### Édition longue
+
+Les sept temps forts relient les 150 sections des trois épisodes dans leur
+ordre, plus trois affrontements verrouillés : Sentinelle, Nautile et Cœur
+Spectral. Soit 160 sections. Les positions dans l'axe du vaisseau sont mises à
+l'échelle sans rétrécir les ouvertures latéralement. Distance totale : 18 km à
+5 m/s, soit 60 minutes de vol sans boost ni arrêt. Le temps réel inclut les
+rebonds, sas et boss ; ce n'est pas un chronométrage intégral. En cas d'échec,
+Rejouer reprend au début du chapitre de la partie en cours.
+
+Bille collée : le moteur laisse la relance active mais plafonne le déplacement
+à la position du pas précédent. Une cloison pleine freine la coque ; un choc
+rapide interrompt la poussée et marque brièvement la raquette. Le pilote de
+démo, le clavier et la manette utilisent ce même pas de simulation.
+
+Les cadres et briques d'effet qui flottaient auparavant ne sont plus dessinés.
+L'impact, l'enlèvement d'un bonus ou son réveil visuel amorce une onde radiale
+au point réel dans le décor ; elle se propage sur les parois, y déforme matières
+et normales puis s'éteint. Elle ne modifie aucun contour de collision.

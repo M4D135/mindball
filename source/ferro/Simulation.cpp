@@ -7,5 +7,5 @@
 // C++ leaves argument evaluation order unspecified. List initialization enforces
 // X then Y, matching the original golden replays on both Clang and GCC.
 #define FVector2D(...) FVector2D{__VA_ARGS__}
-#include "../unreal/Source/Ricochey/Private/RicocheySimulation.cpp"
+#include "heritage/moteur/Private/RicocheySimulation.cpp"
 #undef FVector2D

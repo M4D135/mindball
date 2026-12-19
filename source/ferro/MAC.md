@@ -33,8 +33,10 @@ boost ; Échap : pause ; D : orientation. Les menus permettent de couper le son.
 
 ## Vérifier
 `./tester.sh` exécute les suites de simulation, de rendu et de logique, ainsi que les tests de profil sur Mac.
-`python3 tests/parite.py` compare le comportement à la logique de collision du pawn Unreal,
-sans lancer Unreal. Sur le Mac M5 : 6 018 950 pas comparés, sans divergence.
+Le projet Unreal autonome n’est plus fourni. Voir [la provenance des sources
+et des ressources conservées](heritage/README.md). L’ancienne comparaison
+au pawn (6 018 950 pas mesurés pour le prototype initial) reste un résultat
+historique : ni le Voyage, ni le mode Infini actuel ne dépendent de ce banc.
 `Ricochey.app/Contents/MacOS/Ricochey --essai` ouvre une fenêtre Metal, affiche le menu puis
 joue avec le pilote automatique ; programmé pour quitter après la séquence de 240 images.
 La variable d’environnement RICOCHEY_CAPTURES peut désigner un dossier de captures existant.
@@ -434,3 +436,41 @@ inchangées. 6 signatures sur 13 ajoutent un échantillonnage radio
 confort garde les objets sans ces distorsions. Tests de profils,
 audio et simulation verts ; pas d'écoute subjective certifiée.
 Binaire et journaux dans Essaim/ du dossier d'essai. Rien publié.
+
+## 0.1.3 en essai : mise à jour interne
+
+Depuis le titre : **Options → Mise à jour**, ou **U**. La recherche est
+manuelle ; aucun accès réseau au démarrage ni pendant une partie. Le jeu
+ne retient que les versions macOS plus récentes du dépôt de diffusion et
+le ZIP exact qui leur correspond. L’installation demande confirmation.
+L’archive est contrôlée par taille et par SHA-256 publié par GitHub ; le
+bundle extrait doit avoir la version attendue, l’identifiant Ricochey
+et une signature locale valide. L’authenticité repose sur le dépôt de
+diffusion HTTPS : la signature actuelle est ad hoc, pas une signature
+éditeur indépendante ni une notarisation Apple.
+
+L’ancienne application reste en secours après l’échange atomique. Si
+macOS refuse la relance, le jeu tente l’échange inverse. Les réglages
+et la progression restent dans Application Support. Une copie non
+inscriptible n’est pas écrasée ; installer d’abord dans Applications
+ou dans le dossier Applications du compte. Tests de sélection,
+intégrité, échange et restauration : tests/MiseAJour.sh.
+
+### 0.1.3 build 5 : accueil, cockpit et coque
+
+Accueil natif simplifié avec deux entrées principales (campagne et Sas
+Prisme) et les commandes visibles. Le cockpit habille le pourtour sans
+toucher la zone centrale protégée (test à trois tailles). La projection
+utilise désormais la position réelle de l'œil sur le rail sécurisé ;
+le décalage d'approche ne change ni les ouvertures ni leur animation.
+
+La limite d'avance est posée avant le pas de simulation : un mur
+plein ou un obstacle impossible à contourner retient le vaisseau,
+même en boost. Le corridor prend un axe réellement libre pour passer
+une ouverture décentrée ou contourner un obstacle, au lieu de passer
+par sa matière. Le fondu reste uniquement graphique. Les rayons
+sur obstacles inclinés sont testés dans les axes du maillage.
+Les quatre trajectoires de référence du moteur inchangé conservent
+leurs empreintes ; les trois campagnes complètes et 52 transitions
+Infini passent avec la protection active. Le test Coque vérifie
+l'arrêt de part et d'autre du plein, puis l'ouverture et le contour.

@@ -174,6 +174,7 @@ bool Partie::demarrerArcade()
         g.Holes.Add(trou);return g;
     };
     auto observatoire=secteur("OBSERVATOIRE",3100.f,.54f,"obsidian_mirror","grid");
+    observatoire.Status="serre-voyage";
     observatoire.Gates.Add(porte("polarites",2260.f,144.f,"rect",620,480));
     for(int signe:{-1,1}){
         FRicocheyPowerUpData balise;balise.Id=signe<0?"balise-azur":"balise-ambre";
@@ -199,12 +200,20 @@ bool Partie::demarrerArcade()
     LevelPack.Stages.Add(dephaseur);
     // Le réacteur reprend le geste de la course arcade : viser, choisir
     // quand relancer l'accélération et garder le point central lisible.
-    auto reacteur=secteur("RÉACTEUR",4300.f,.09f,"brushed_steel","grid");
-    for(int i=0;i<3;++i){
-        auto boucle=porte(i==0?"rotor-a":i==1?"rotor-b":"rotor-c",1100.f+980.f*i,132.f,
-                         "round",630.f-42.f*i,495.f-25.f*i);
+    auto reacteur=secteur("VORTEX",4300.f,.10f,"brushed_steel","grid");
+    // Ce ne sont pas des cadres ajoutés à l'écran : chaque anneau est
+    // une ouverture traversable dans une vraie cloison circulaire/ovale.
+    constexpr float largeur[]={520,596,670,545,658,576};
+    constexpr float hauteur[]={510,510,425,512,439,512};
+    for(int i=0;i<6;++i){
+        const auto id=FString::Printf("vortex-%d",i+1);
+        auto boucle=porte(id.c_str(),760.f+580.f*i,114.f+(i%3)*15.0f,
+                         "round",largeur[i],hauteur[i]);
         auto& trou=boucle.Holes[0];trou.Mode="slider";trou.Axis="x";
-        trou.Amplitude=58.f+9.f*i;trou.Period=3.15f+.32f*i;
+        trou.Amplitude=28.f+5.f*i;trou.Period=3.1f+.29f*i;trou.Phase=.71f*i;
+        // La rotation inclinée est ensuite utilisée par le même contour
+        // aussi bien côté collisions que dans le maillage de la porte.
+        trou.Rotation=i%2==0?11.f*i:-8.f*i;
         reacteur.Gates.Add(boucle);
     }
     LevelPack.Stages.Add(reacteur);

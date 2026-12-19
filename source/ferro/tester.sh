@@ -11,7 +11,7 @@ if (( $# > 1 )) || [[ ${1-} == -h || ${1-} == --help ]]; then
 fi
 
 ferro=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-ricochey="$ferro/../unreal/Source/Ricochey"
+ricochey="$ferro/heritage/moteur"
 if [[ -n ${1-} ]]; then
     # Garder les objets de test séparés de ceux du jeu livré.
     mkdir -p -- "$1/tests-ferro"
@@ -54,15 +54,15 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage Serre; do
     case "$suite" in
+        BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
         Camera) objets=("${jeu[@]}" "$build/Son.o") ;;
         Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
-        BossVoyage) objets=("$build/Niveaux.o") ;;
         Manette) objets=("$build/Manette.o") ;;
-        Attract|Horloge) objets=() ;;
+        Attract|Horloge|Serre) objets=() ;;
         Effets|Arcade|Coque|Infini|Voyage) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
@@ -72,11 +72,16 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage Serre; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done
 if [[ $(uname -s) == Darwin ]]; then
+    "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Accueil.mm" "$build/Son.o" "${jeu[@]}" \
+        "$ricochey/Private/RicocheyModeCatalog.cpp" \
+        -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO \
+        -o "$build/test-Accueil"
+    "$build/test-Accueil" || statut=1
     exe="$build/test-Profil"
     "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Profil.mm" "$ferro/Sauvegarde.mm" \
         "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"

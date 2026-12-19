@@ -13,10 +13,10 @@
 // Les recettes, le séquenceur et les données acoustiques sont ceux de la version
 // native. Les deux gains restent à 1 dans le synthé, ils sont réglés au mixage
 // pour prendre effet même sur la mesure en cours de lecture.
-#include "../unreal/Source/Ricochey/Private/RicocheyUserSettings.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheySurfaceCatalog.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheySynthMusic.cpp"
-#include "../unreal/Source/Ricochey/Private/RicocheyImpactAudio.cpp"
+#include "heritage/moteur/Private/RicocheyUserSettings.cpp"
+#include "heritage/moteur/Private/RicocheySurfaceCatalog.cpp"
+#include "heritage/moteur/Private/RicocheySynthMusic.cpp"
+#include "heritage/moteur/Private/RicocheyImpactAudio.cpp"
 
 namespace son {
 namespace {

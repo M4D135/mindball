@@ -1,14 +1,15 @@
 #pragma once
 #include "Partie.hpp"
 #include "Effets.hpp"
+#include "Serre.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
 #include <stdexcept>
 #include <array>
 
 namespace scene {
-enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, Nombre };
-enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube };
+enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, Nombre };
+enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {
@@ -16,8 +17,8 @@ struct Pose {
     Passage ouvertures[2];
 };
 struct Camera { V projection, monde, ambiance, neon, oeil; };
-struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique; };
-static_assert(sizeof(Reflet)==208);
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde; };
+static_assert(sizeof(Reflet)==224);
 struct ContactsSol {
     static constexpr int Max=12;
     // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur
@@ -113,11 +114,14 @@ struct Scene {
         reflet.neon[slot]=rail;
         reflet.neon[slot].w=s.Span;
         const bool damier=t.Floor.find("checker")!=FString::npos||t.Floor.find("disco")!=FString::npos||t.Floor.find("grid")!=FString::npos;
+        const bool hydro=s.Status=="serre-voyage";
+        const float retrait=hydro?serre::retrait:0.f;
         for(int i:{-1,1}) {
-            auto& mur=poser(Bloc,Paroi,{i*(w+2),0,z},{4,2*h,hi-lo},couleurMur,slot);
+            auto& mur=poser(Bloc,Paroi,{i*(w+retrait+2),0,z},{4,2*h,hi-lo},
+                            hydro?V{.067f,.24f,.16f,1.f}:couleurMur,slot);
             habiller(mur);
             mur.ouvertures[0].cadre.x=s.Span;
-            auto& dalle=poser(Bloc,i==1?Sol:Paroi,{0,i*(h+2)-(i==1?3.5f:0.f),z},{2*w,4,hi-lo},
+            auto& dalle=poser(Bloc,i==1?Sol:Paroi,{0,i*(h+2)-(i==1?3.5f:0.f),z},{2*(w+retrait),4,hi-lo},
                              i==1?neon:couleurMur,slot);
             habiller(dalle);
             dalle.ouvertures[0].cadre.x=s.Span;
@@ -127,6 +131,18 @@ struct Scene {
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
         }
+        if(hydro)serre::galerie(w,h,base,s.Span,visible,loin,[&](const serre::Decoration& d){
+            const auto v=[](serre::Pt p){return V{p.x,p.y,p.z,0};};
+            const auto p=v(d.centre),t=v(d.taille);
+            switch(d.sorte){
+                case serre::Tole:poser(Bloc,Fer,p,t,{.052f+d.teinte*.15f,.14f+d.teinte*.16f,.14f+d.teinte*.17f,1},slot);break;
+                case serre::Sol:poser(Bloc,Fer,p,t,{.087f,.114f,.064f,1},slot);break;
+                case serre::Verre:poser(Bloc,Verre,p,t,{.13f,.32f,.23f,.08f},slot);break;
+                case serre::Fibre:poser(Bloc,Ligne,p,t,d.teinte>.5f?V{.94f,1.22f,.69f,1}:V{.10f,.59f,.30f,1},slot);break;
+                case serre::Arbre:poser(ArbreSerre,Vegetal,p,t,{.20f+d.teinte*.14f,.63f,.19f,1},slot);break;
+                case serre::Fougere:poser(FougereSerre,Vegetal,p,t,{.10f,.51f+d.teinte*.25f,.37f,1},slot);break;
+            }
+        });
         if(s.Status=="infini"){
             // Le décor de service n'utilise pas de scènes répliquées.
             // Le seed géométrique change aussi densité, motifs et volumes.
@@ -371,10 +387,13 @@ struct Scene {
             }
         };
         if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1},false);
-        V cadre=palette?V{1,.55f,.05f,1}:teinte(s.Theme,.86f,.99f,.065f);
+        // Raquette réelle : verre froid et liseré constant, distinct des couleurs des bonus.
+        V cadre=palette?V{.81f,.46f,.19f,1}:V{.14f,.57f,.72f,1};
         if(effets){
-            const auto c=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
-            cadre={c.x,c.y,c.z,c.w};
+            const auto verre=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
+            cadre.x=std::min(.82f,std::lerp(cadre.x,verre.x,.15f));
+            cadre.y=std::min(.83f,std::lerp(cadre.y,verre.y,.15f));
+            cadre.z=std::min(.91f,std::lerp(cadre.z,verre.z,.15f));
         }
         pad(e.Paddle,cadre,true);
         if(spectacle){
@@ -383,32 +402,15 @@ struct Scene {
             reflet.arcade={a.x,a.y,a.z,a.w};
             if(effets&&a.x>0){const auto v=effets->signatureVision;reflet.optique={v.x,v.y,v.z,v.w};}
             reflet.chroma=palette?V{.10f,.78f,1.f,1}:V{c.x,c.y,c.z,c.w};
-            // Cadres 3D proches de la coque. Pas de gabarit au centre,
-            // ni de géométrie ajoutée aux collisions.
-            if(a.x>.005f){
-                const bool rangee=int(a.w)==fx::Effets::Rangee;
-                const int anneaux=int(a.w)==fx::Effets::Orbites?2:1;
-                for(int k=0;k<anneaux;++k){
-                    const float z=float(e.Travel)+360.f+1050.f*a.z+230.f*k;
-                    const float distance=.89f+.08f*a.z;
-                    const float energie=a.x*(k?.85f:1.25f);
-                    V col={reflet.chroma.x*energie,reflet.chroma.y*energie,reflet.chroma.z*energie,1};
-                    for(float signe:{-1.f,1.f}){
-                        if(rangee){
-                            for(int j=0;j<6;++j){
-                                const float prog=j*.080f;
-                                const float reste=std::clamp((a.z-prog)*2.6f,0.f,1.f);
-                                const float x=(j-2.5f)*w*.29f;
-                                const float l=w*.25f*std::max(.02f,1.f-reste);
-                                if(l<3)continue;
-                                poser(Bloc,Ruban,{x,signe*h*distance,z},{l,4.5f,9.f},col);
-                            }
-                        }else{
-                            poser(Bloc,Ruban,{0,signe*h*distance,z},{1.71f*w,3.4f,8.f},col);
-                        }
-                        poser(Bloc,Ruban,{signe*w*distance,0,z},{3.4f,1.78f*h,8.f},col);
-                    }
+            // Le motif ne crée plus de cadre ou de cube détaché. La
+            // déformation est liée aux murs, indépendamment de la coque.
+            if(effets&&!confort){
+                auto o=effets->onde(false);
+                if(o.w==0.f&&a.x>.005f){
+                    const auto p=fx::Effets::position(e.Ball,e.Travel+e.BallDepth,jeu.monde());
+                    o={p.x,p.y,p.z,.001f+std::clamp(a.z,0.f,.99f)};
                 }
+                reflet.onde={o.x,o.y,o.z,o.w};
             }
         }
         if(effets&&!confort)for(const auto& p:effets->elements){

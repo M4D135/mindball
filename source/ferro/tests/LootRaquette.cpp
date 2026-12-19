@@ -111,6 +111,20 @@ int main(){
         assert(p.pointVoyageLoot()&&p.pointVoyageLoot()->plan==plan);
     }
     puts("Voyage repris : même capsule, plan 1 bille seule ; plan 2 prise par raquette.");
+    {
+      // Même pas, objets différents : l'ordre du conteneur ne décide pas.
+      auto q=s;q.PowerUps.Add(objet(0,0,1040,"bille-plus-tard"));
+      q.PowerUps.Add(objet(0,0,901,"raquette-deja-au-contact"));
+      auto p=construire(q);
+      p.approcheRaquetteQA({},{},70.f,2950.f);
+      p.pas({});assert(!p.pris(0)&&p.pris(1)&&prises(p)==1);
+      q=s;q.PowerUps.Add(objet(0,0,901,"raquette-plus-tard"));
+      q.PowerUps.Add(objet(0,0,970,"bille-deja-au-contact"));
+      p=construire(q,{-.95,0});
+      p.approcheRaquetteQA({},{-.95,0},70.f,1120.f);
+      p.pas(couper(.95));assert(!p.pris(0)&&p.pris(1)&&prises(p)==1);
+      puts("Priorité au premier instant, balle ou raquette, indépendamment de l’ordre des capsules.");
+    }
     Partie voyage;assert(voyage.demarrerVoyage()&&!voyage.collecteRaquette());
     Partie demo;assert(demo.demarrerPresentation()&&demo.collecteRaquette());
 }

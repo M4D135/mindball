@@ -30,7 +30,7 @@ options=(
 echo "Préparation des packs de niveaux"
 python3 "$ferro/niveaux.py" "$build"
 
-# Les quatre suites ont chacune un main. Elles partagent les objets de jeu.
+# Les cinq suites ont chacune un main. Elles partagent les objets de jeu.
 echo "Compilation des tests avec $cxx"
 pids=()
 for unite in Simulation Niveaux Partie Son; do
@@ -51,10 +51,11 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son; do
+for suite in Simulation Niveaux Partie Son Camera; do
     case "$suite" in
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
+        Camera) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
     "$cxx" "${options[@]}" "$ferro/tests/$suite.cpp" "${objets[@]}" -o "$build/test-$suite" &
@@ -63,7 +64,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son; do
+for suite in Simulation Niveaux Partie Son Camera; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done

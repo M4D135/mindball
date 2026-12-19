@@ -152,6 +152,7 @@ jobs:
             build-parite/Retour-Lumiere-*.bmp
             build-parite/Onde-Reelle-*.bmp
             build-parite/Coque-Windows-*.bmp
+            build-parite/Dub-Windows/*
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
             build-parite/Ricochey-Manette.txt

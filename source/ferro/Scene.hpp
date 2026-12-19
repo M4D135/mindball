@@ -269,7 +269,7 @@ struct Scene {
                 for(float signe:{-1.f,1.f})
                     poser(Bloc,Ligne,{signe*w*.66f,-h+21.f,z},{52,4,12},c,slot);
             }
-            auto& o=poser(forme,Bonus,p,capsule?V{130,113,130}:V{96,96,96},c,slot);
+            auto& o=poser(forme,Bonus,p,kind==B::Ganja?V{75,74,75}:capsule?V{130,113,130}:V{96,96,96},c,slot);
             o.angles={18,-jeu.temps()*75,25};
             o.matiere={capsule?1.f:0.f,float(kind),0,0};
         }

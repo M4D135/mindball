@@ -192,9 +192,25 @@ int main(){
         assert(arcade.doseCapsule(false)>.9f);
         arcade.avancer(fx::Effets::dureeCapsule(type)-1.0f,false);
         assert(arcade.doseCapsule(false)>0.f&&arcade.doseCapsule(false)<.3f);
-        assert(arcade.deformationSon(false)==0);
-        arcade.avancer(1.f,false);
-        assert(!arcade.capsuleActive());
+        // L'audio prolonge volontairement sa descente : à ~520 ms de
+        // la fin, il reste un retour faible avant les 120 ms sèches.
+        const float debutQueue=arcade.deformationSon(false);
+        if(p.radio>0.f)assert(debutQueue>p.radio*.50f&&debutQueue<p.radio*.65f);
+        else assert(debutQueue==0.f);
+        float dernier=debutQueue;
+        for(int pas=1;pas<=52;++pas){
+            arcade.avancer(.010f,false);
+            const float audio=arcade.deformationSon(false);
+            assert(std::isfinite(audio)&&audio>=0.f&&audio<=dernier+1.e-6f);
+            assert(arcade.deformationSon(true)==0.f);
+            if(pas==25&&p.radio>0.f)assert(audio>p.radio*.09f&&audio<p.radio*.14f);
+            // 100 ms avant le dernier reflet, le vrai état de capsule est
+            // encore actif mais l'enveloppe qui pilote le mixeur est sèche.
+            if(pas==42)assert(arcade.capsuleActive()&&audio==0.f);
+            dernier=audio;
+        }
+        arcade.avancer(.05f,false); // après l'expiration, même au pas suivant
+        assert(!arcade.capsuleActive()&&arcade.deformationSon(false)==0.f&&arcade.deformationSon(true)==0.f);
     }
     assert(gels>4&&pastilles>4&&radio>2&&radio<13);
     std::printf("Capsules : %u gélules, %u comprimés, 13 profils optiques, %u traitements radio bornés.\n",gels,pastilles,radio);

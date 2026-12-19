@@ -275,7 +275,8 @@ struct Application {
         const bool turbo=entree.bBoost&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!jeu.etat().bBallStuck;
         son::ambiance(true,turbo,jeu.etat().Lives,jeu.arcade()?jeu.ciblesArcade():-1);
         son::pas(jeu,turbo);
-        son::filtreBonus(jeu.victoire()||jeu.perdu()?0.f:effets.deformationSon(confort),effets.capsuleSon);
+        son::filtreBonus(jeu.victoire()||jeu.perdu()?0.f:effets.deformationSon(confort),effets.capsuleSon,
+                         son::VarianteCapsule::Classique,confort);
         musiqueJeu();
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;

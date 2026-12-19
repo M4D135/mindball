@@ -3,9 +3,11 @@
 #include "Son.hpp"
 #include "BossVoyage.hpp"
 #include "MirageSon.hpp"
+#include "DubGanja.hpp"
 #include "Partie.hpp"
 #include "RicocheyImpactAudio.h"
 #include <array>
+#include <memory>
 #include <chrono>
 #include <thread>
 
@@ -152,7 +154,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(Spectres,"FERRO.Audio.CapsulesDistinctes",0)
 bool Spectres::RunTest(const FString&){
     using DSP=son::detail::MirageSon;
     using S=son::detail::Spectre;
-    DSP verre,traine,repli,change,dry;
+    auto essais=std::make_unique<std::array<DSP,5>>();
+    auto& [verre,traine,repli,change,dry]=*essais;
     constexpr int hz=48000;
     float differentVT=0,differentVR=0,differentTR=0;
     bool borne=true,bypass=true;
@@ -178,6 +181,46 @@ bool Spectres::RunTest(const FString&){
         std::min({differentVT,differentVR,differentTR})/31000.f>.05f);
     TestTrue("Niveaux bornés, y compris au remplacement d'une capsule",borne);
     TestTrue("Aucun résidu après la fin et en mode confort",bypass);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(EchoTempo,"FERRO.Audio.EchosAuTempo",0)
+bool EchoTempo::RunTest(const FString&){
+    using DSP=son::detail::MirageSon;
+    using S=son::detail::Spectre;
+    constexpr int hz=48000, impulsion=12000;
+    for(const float temps:{.42f,.57f}){
+        auto x=std::make_unique<DSP>();
+        const int attendu=impulsion+int(temps*hz+.5f);
+        float echo=0.f,hors=0.f,attaque=0.f;
+        for(int i=0;i<attendu+360;++i){
+            const auto sec=i==impulsion?.4f:0.f;
+            const float beat=std::fmod(i/(temps*hz),1.f);
+            const auto sortie=x->pas({sec,0},.36f,hz,S::Traine,beat,temps,sec,0);
+            if(i==impulsion)attaque=sortie.gauche;
+            if(std::abs(i-attendu)<=2)echo=std::max(echo,std::abs(sortie.droite));
+            if(i>attendu-360&&i<attendu-12)hors=std::max(hors,std::abs(sortie.droite));
+        }
+        TestEqual("Attaque de contrôle présente au même échantillon",attaque,.4f);
+        TestTrue("Écho croisé exactement au temps musical, pas dans les 7 ms qui précèdent",echo>.024f&&hors<.001f);
+    }
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(DubTempo,"FERRO.Audio.DubDeclencheAuTemps",0)
+bool DubTempo::RunTest(const FString&){
+    constexpr int hz=48000, mesure=96000;
+    const std::array<float,4> accord{330.f,440.f,493.88f,660.f};
+    son::detail::DubGanja dub;
+    float basse=0,contretemps=0;
+    for(int i=0;i<mesure;++i){
+        const bool declenche=i>=8000;
+        const auto x=dub.pas(i,mesure,hz,accord,declenche,false);
+        if(i<24000)TestEqual("Aucune activation entre les temps",x.gauche,0.f);
+        if(i>49000&&i<53500)basse=std::max(basse,std::abs(x.gauche));
+        if(i>36000&&i<40400)contretemps=std::max(contretemps,std::abs(x.gauche-x.droite));
+    }
+    TestTrue("Réponse grave et stéréo après le pont",basse>.005f&&contretemps>.002f);
+    const auto sec=dub.pas(0,mesure,hz,accord,true,true);
+    TestTrue("Confort immédiat et neutre",sec.gauche==0.f&&sec.droite==0.f);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(SasAudible,"FERRO.Audio.SasBossFranchissable",0)

@@ -291,6 +291,7 @@ void FRicocheySimulation::CollectPowerUps()
             // (game.gd:1609-1611), fenetre de 5 s.
             State.GlueArmTime = 5.0f;
             break;
+        case ERicocheyPowerUpKind::Ganja:
         case ERicocheyPowerUpKind::Slow:
             // Ponctuel et definitif : x0.6 sur les trois composantes
             // (game.gd:1612-1617) ; la vitesse remonte par les renvois.

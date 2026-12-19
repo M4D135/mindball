@@ -1,6 +1,7 @@
 #include "Son.hpp"
 #include "BossVoyage.hpp"
 #include "MirageSon.hpp"
+#include "DubGanja.hpp"
 #include "HorlogeMusique.hpp"
 #include "PartitionArcade.hpp"
 #include "Partie.hpp"
@@ -29,6 +30,7 @@ using Evenement = ERicocheySimEvent;
 using Synth = FRicocheySynthMusic;
 using Catalogue = FRicocheySurfaceCatalog;
 using detail::frequence;
+constexpr unsigned dubGanja=1u<<24u, dubConfort=1u<<25u;
 
 // Chaque tampon a exactement un propriétaire. Le synthétiseur publie le PCM
 // puis seul le fil AudioQueue le lit, jusqu'à la restitution du tampon.
@@ -84,6 +86,7 @@ struct Mixeur {
     std::atomic<uint64> phaseJouee{0};
     // Propriétaire unique : le callback de sortie.
     musique::Transport transport;
+    musique::BassesJouees analyseBasses;
     musique::Plan plan;
     std::array<float,4> accord{};
     int passage=-1,division=-1;
@@ -95,6 +98,7 @@ struct Mixeur {
     std::atomic<float> gainEffets{1}, gainMusique{1};
     std::atomic<unsigned> filtre{0}; // spectre et mélange publiés ensemble
     detail::MirageSon mirage;
+    detail::DubGanja dub;
     std::atomic<unsigned> generation{0};
     float retrait = 0; // uniquement sur le fil de sortie
     std::thread fil;
@@ -278,7 +282,8 @@ PhaseMusicale phaseMusicale(){
     if(mix.gainMusique.load(std::memory_order_relaxed)<=0.f)return {};
     const uint64 q=mix.phaseJouee.load(std::memory_order_relaxed);
     if(!(q&(uint64(1)<<32)))return {};
-    return {float(q&65535u)*(1.f/65536.f),float((q>>16)&65535u)*(1.f/65536.f),true};
+    return {float(q&65535u)*(1.f/65536.f),float((q>>16)&65535u)*(1.f/65536.f),
+        float((q>>40)&255u)*(1.f/255.f),true};
 }
 
 void ambiance(bool enJeu, bool boost, int vies,int arcade) {
@@ -293,13 +298,16 @@ void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse
 
 void infini(int atelier){ mix.cap=musique::intentionInfini(atelier); }
 
-void filtreBonus(float intensite, ERicocheyPowerUpKind capsule) {
+void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule variante,bool confort) {
     using B=ERicocheyPowerUpKind;
     using S=detail::Spectre;
-    const auto spectre=capsule==B::Slow||capsule==B::Glue?S::Etirement:
-        capsule==B::Fast||capsule==B::Pierce||capsule==B::Twin?S::Repli:S::Verre;
-    const auto dose=unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);
-    mix.filtre.store((unsigned(spectre)<<16)|dose,std::memory_order_relaxed);
+    const bool ganja=capsule==B::Ganja;
+    if(ganja)capsule=B::Slow; // même filtre, arrangement uniquement sur la vraie variante
+    const auto spectre=capsule==B::Glue?S::Etirement:capsule==B::Slow?S::Traine:
+        capsule==B::Fast?S::Repli:capsule==B::Pierce?S::Prisme:capsule==B::Twin?S::Jumeau:S::Verre;
+    const auto dose=confort?0u:unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);
+    const auto arrangement=capsule==B::Slow&&(ganja||variante==VarianteCapsule::Ganja)&&dose>0?dubGanja:0u;
+    mix.filtre.store((unsigned(spectre)<<16)|dose|arrangement|(confort?dubConfort:0u),std::memory_order_relaxed);
 }
 
 void lancer() { jouer(Son::Launch); }
@@ -399,13 +407,13 @@ void demarrer() {
     if (mix.fil.joinable()) return;
     mix.fin = false;
     mix.lecture = 0;
-    mix.transport={};mix.plan={};mix.passage=mix.division=-1;mix.accent=musique::Action::Rien;
+    mix.transport={};mix.analyseBasses={};mix.plan={};mix.passage=mix.division=-1;mix.accent=musique::Action::Rien;
     mix.elanLisse=0;mix.niveauFond=.85f;mix.gestes=0;mix.phaseJouee=0;
     mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.boss=lieu.sasVoyage=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;
 #endif
-    mix.retrait = 0;
+    mix.retrait = 0;mix.dub={};
     for (auto& t : mix.mesures) t.pret=false;
     for (auto& t : mix.effets) t.pret=false;
     mix.fil = std::thread(synthetiser);
@@ -458,13 +466,15 @@ uint64 melanger(float* sortie, int trames) {
     const float musique = mix.gainMusique.load()*0.58f/32768.f;
     const float fond=mix.intensite.load(std::memory_order_relaxed)==0?.85f:1.f;
     const float elan=mix.elan.load(std::memory_order_relaxed);
-    if(musique<=0)mix.gestes=0;
+    if(musique<=0){mix.gestes=0;mix.analyseBasses={};mix.dub={};}
     int mesure = mix.lecture.load();
     const unsigned filtre=(musique>0.f||mix.gainEffets.load(std::memory_order_relaxed)>0.f)
         ?mix.filtre.load(std::memory_order_relaxed):0u;
     const float distorsion=float(filtre&65535u)*(.45f/65535.f);
-    const auto spectre=Spectre(filtre>>16);
+    const auto spectre=Spectre((filtre>>16)&255u);
     for (int i=0; i<trames; ++i) {
+        const float jeuGauche=sortie[i*2],jeuDroite=sortie[i*2+1];
+        float tempsFiltre=-1.f, periodeFiltre=.49f;
         auto& t = mix.mesures[mesure % mix.mesures.size()];
         if (musique>0 && t.pret.load(std::memory_order_acquire)) {
             mix.niveauFond+=(fond-mix.niveauFond)*.00072f;
@@ -472,6 +482,10 @@ uint64 melanger(float* sortie, int trames) {
             const float gain = musique*mix.niveauFond*(1-0.45f*mix.retrait);
             const int p = int(t.position)*2;
             const int index=int(t.position), tramesBar=t.pcm.Num()/2;
+            if(distorsion>0.f){
+                tempsFiltre=float((index*4)%tramesBar)/float(tramesBar);
+                periodeFiltre=float(tramesBar)/float(4*frequence);
+            }
             if(mix.passage!=mesure){
                 mix.passage=mesure;mix.division=-1;
                 const auto combat=mix.surcouche.load(std::memory_order_relaxed);
@@ -492,10 +506,14 @@ uint64 melanger(float* sortie, int trames) {
                 return k<0?float(t.pcm[p+canal]):
                     t.partitions[k][p+canal]*.98f+t.pcm[p+canal]*.19f;
             };
+            float signalMusical=0.f;
             for(int canal=0;canal<2;++canal){
                 const float avant=partition(ancienne,canal);
-                sortie[i*2+canal]+=gain*(pont>0.f?std::lerp(avant,partition(nouvelle,canal),pont):avant);
+                const float sample=pont>0.f?std::lerp(avant,partition(nouvelle,canal),pont):avant;
+                sortie[i*2+canal]+=gain*sample;
+                signalMusical+=sample;
             }
+            const float energieBasses=mix.analyseBasses.pas(signalMusical*(.5f/32768.f));
             const auto grille=musique::subdivision(index,tramesBar);
             if(mix.division!=grille.index){
                 mix.division=grille.index;
@@ -512,11 +530,15 @@ uint64 melanger(float* sortie, int trames) {
             const float ajustement=.88f*gain*32768.f;
             sortie[i*2]+=(accompagnement*.92f+ponctuation)*ajustement;
             sortie[i*2+1]+=(accompagnement+ponctuation*.91f)*ajustement;
+            const auto dub=mix.dub.pas(index,tramesBar,frequence,mix.accord,(filtre&dubGanja)!=0,(filtre&dubConfort)!=0);
+            sortie[i*2]+=dub.gauche*ajustement;
+            sortie[i*2+1]+=dub.droite*ajustement;
             // Phase quantifiée sur 16 bits par champ, au dernier
             // échantillon calculé. La sortie la publie après lecture.
             const uint64 sousMesure=(uint64(index)*65536u)/unsigned(tramesBar);
             const uint64 sousTemps=((uint64(index)*4u%unsigned(tramesBar))*65536u)/unsigned(tramesBar);
-            phase=(uint64(1)<<32)|(sousMesure<<16)|sousTemps;
+            phase=(uint64(std::clamp(energieBasses,0.f,1.f)*255.f+.5f)<<40)|
+                (uint64(1)<<32)|(sousMesure<<16)|sousTemps;
             if (++t.position >= t.pcm.Num()/2) {
                 t.pret.store(false,std::memory_order_release);
                 mix.lecture = ++mesure;
@@ -525,13 +547,28 @@ uint64 melanger(float* sortie, int trames) {
         mix.retrait = std::max(0.f,mix.retrait-1.f/(0.6f*frequence));
         // Traitement local uniquement. Échos croisés et réfractions
         // stéréo, puis le même limiteur de sortie que le signal sec.
-        const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence,spectre);
+        const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence,spectre,
+            tempsFiltre,periodeFiltre,jeuGauche,jeuDroite);
         sortie[i*2] = limiter(humide.gauche);
         sortie[i*2+1] = limiter(humide.droite);
     }
     return phase;
 }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+bool musiquePreteQA(int trames){
+    const int i=mix.lecture.load();
+    auto& t=mix.mesures[i%mix.mesures.size()];
+    if(!t.pret.load(std::memory_order_acquire))return false;
+    const auto reste=t.pcm.Num()/2-int(t.position);
+    if(reste>=trames)return true;
+    const auto& suivante=mix.mesures[(i+1)%mix.mesures.size()];
+    return suivante.pret.load(std::memory_order_acquire)&&suivante.pcm.Num()/2>=trames-reste;
+}
+bool voixPreteQA(){
+    return std::any_of(mix.effets.begin(),mix.effets.end(),[](const auto& t){
+        return t.pret.load(std::memory_order_acquire);
+    });
+}
 MesuresVoyage mesuresVoyage(){
     return {mix.pontsVoyage.load(std::memory_order_relaxed),mix.cuesVoyage.load(std::memory_order_relaxed),
         mix.accents.load(std::memory_order_relaxed),mix.gestesJoues.load(std::memory_order_relaxed),

@@ -4,67 +4,97 @@
 #include <cmath>
 
 namespace son::detail {
-enum class Spectre:unsigned { Verre, Etirement, Repli };
+enum class Spectre:unsigned { Verre, Etirement, Repli, Traine, Prisme, Jumeau };
 
 struct MirageSon {
-    // Réverbération de verre sans boucle : le tampon n'enregistre que le
-    // signal sec et n'alloue jamais depuis le fil de rendu audio.
-    static constexpr unsigned Taille=8192,Masque=Taille-1;
+    // Réfraction et échos sans réinjection. Le tampon ne contient que le sec
+    // et appartient au rappel de sortie : pas de verrou, allocation ou FFT.
+    static constexpr unsigned Taille=65536,Masque=Taille-1;
     struct Stereo { float gauche=0,droite=0; };
+    struct Profil {float mouvement,retard,excursion,echo,croise,cloche,radio;};
+    static constexpr std::array<Profil,6> profils{{
+        {.84f,.021f,.020f,.50f,.53f,.44f,.14f}, // Verre : reflets clairs et croisés
+        {.44f,.072f,.051f,.75f,.36f,.25f,.03f}, // Glue : inflexion lente, longue traîne
+        {2.35f,.012f,.026f,.25f,.38f,.76f,.64f}, // Fast : découpe granulaire syncopée
+        {.30f,.094f,.036f,1.0f,.26f,.13f,.06f}, // Slow : registre plus feutré, rappel sur le temps
+        {1.46f,.017f,.012f,.375f,.44f,.91f,.31f}, // Pierce : résonance étroite et fraction pointée
+        {1.16f,.034f,.028f,.625f,.68f,.40f,.17f} // Twin : réponses dédoublées
+    }};
     std::array<Stereo,Taille> historique{};
     unsigned index=0,decompte=0;
-    float fondu=0,phase=0,traine=0,repli=0;
-    Stereo radio{};
+    float fondu=0,phase=0,phaseSecours=0,transitoire=0;
+    Profil courant=profils[0];
+    Stereo radio{},sombre{},moyen{};
     Stereo etat(float retard) const {
         const auto plein=static_cast<unsigned>(retard);
         const float fraction=retard-float(plein);
         const auto a=historique[(index-plein)&Masque],b=historique[(index-plein-1)&Masque];
         return {std::lerp(a.gauche,b.gauche,fraction),std::lerp(a.droite,b.droite,fraction)};
     }
-    Stereo pas(Stereo sec,float intention,int hz,Spectre texture=Spectre::Verre){
-        // Bypass bit à bit, y compris au moment d'activer Confort.
-        // On continue de mémoriser le sec pour éviter les attaques à blanc.
+    static float liquide(float x){
+        x-=std::floor(x);
+        const float t=1.f-2.f*std::abs(x-.5f);
+        return t*t*(3.f-2.f*t);
+    }
+    Stereo pas(Stereo sec,float intention,int hz,Spectre texture=Spectre::Verre,
+               float tempo=-1.f,float periode=.49f,float jeuGauche=0.f,float jeuDroite=0.f){
+        // Bypass bit à bit (y compris changement de Confort à chaud).
+        // Le sec reste en mémoire et ne repart pas d'un tampon vide.
         historique[index]=sec;
         auto sortie=sec;
         if(intention<=0.f||hz<1){
-            fondu=0;phase=0;traine=repli=0;decompte=0;radio={};
+            fondu=phase=phaseSecours=transitoire=0.f;decompte=0;radio=sombre=moyen={};
+            courant=profils[unsigned(texture)%profils.size()];
         }else{
             const float f=std::clamp(intention,0.f,.45f);
             fondu+=(f-fondu)*.0028f;
-            traine+=(float(texture==Spectre::Etirement)-traine)*.0015f;
-            repli+=(float(texture==Spectre::Repli)-repli)*.0015f;
-            phase+=(.48f-.22f*traine+.90f*repli)/float(hz);
+            const auto& cible=profils[unsigned(texture)%profils.size()];
+            const auto suivre=[](float& actuel,float v){actuel+=(v-actuel)*.00125f;};
+            suivre(courant.mouvement,cible.mouvement);suivre(courant.retard,cible.retard);
+            suivre(courant.excursion,cible.excursion);suivre(courant.echo,cible.echo);
+            suivre(courant.croise,cible.croise);suivre(courant.cloche,cible.cloche);suivre(courant.radio,cible.radio);
+            phase+=courant.mouvement/float(hz);
             if(phase>=1.f)phase-=1.f;
-            const auto liquide=[](float x){
-                x-=std::floor(x);
-                const float t=1.f-2.f*std::abs(x-.5f);
-                return t*t*(3.f-2.f*t);
+            const float batt=std::clamp(periode,.28f,.76f);
+            phaseSecours+=1.f/(float(hz)*batt);
+            if(phaseSecours>=1.f)phaseSecours-=1.f;
+            const float temps=tempo>=0.f?tempo:phaseSecours;
+            const float pulsation=liquide(temps+.46f);
+            const auto tap=[&](float secondes){return etat(std::clamp(secondes*float(hz),1.f,float(Taille-2)));};
+            const auto l=tap(courant.retard+courant.excursion*liquide(phase));
+            const auto r=tap(courant.retard*1.16f+courant.excursion*liquide(phase+.39f));
+            const auto premier=tap(batt*courant.echo);
+            const auto second=tap(batt*std::min(1.38f,courant.echo*1.5f+.125f));
+            const Stereo choir{std::lerp(l.gauche,r.droite,courant.croise),std::lerp(r.droite,l.gauche,courant.croise)};
+            const auto colorer=[&](float x,float& bas,float& centre){
+                bas+=(x-bas)*.014f;
+                centre+=(x-centre)*.142f;
+                return std::lerp(x,.52f*centre+.72f*(centre-bas),courant.cloche*.63f);
             };
-            const auto tap=[&](float secondes){
-                return std::clamp(secondes*float(hz),1.f,float(Taille-2));
-            };
-            const auto gauche=etat(tap(.013f+.045f*traine-.009f*repli+(.022f+.018f*traine)*liquide(phase)));
-            const auto droite=etat(tap(.015f+.056f*traine-.010f*repli+(.025f+.022f*traine)*liquide(phase+.37f)));
-            const auto reflexion=etat(tap(.073f+.040f*traine-.038f*repli+.012f*liquide(phase+.72f)));
+            const Stereo couleur{colorer(choir.gauche,sombre.gauche,moyen.gauche),
+                                 colorer(choir.droite,sombre.droite,moyen.droite)};
             if(decompte==0){
-                const float crans=19.f-10.f*repli+25.f*traine;
+                const float crans=47.f-31.f*courant.radio;
                 const auto convertir=[crans](float x){return std::round(x*crans)/crans;};
-                radio={convertir(sec.gauche),convertir(sec.droite)};
-                decompte=2u+unsigned(fondu*(38.f+26.f*repli));
+                radio={convertir(couleur.gauche),convertir(couleur.droite)};
+                decompte=2u+unsigned(courant.radio*(13.f+pulsation*20.f));
             }
             --decompte;
-            // Une seule mémoire stéréo, quatre poids dont la somme est 1.
-            // Le retour oppose légèrement les canaux, sans modifier le
-            // volume utilisateur ou déplacer les impacts dans le jeu.
-            const float mix=std::clamp(fondu*1.36f,0.f,.61f);
-            const float propre=.45f-.09f*traine-.16f*repli;
-            const float croise=.19f+.20f*repli;
-            const float reflet=.17f+.21f*traine-.07f*repli;
-            const float tenu=1.f-propre-croise-reflet;
-            sortie.gauche=std::lerp(sec.gauche,gauche.gauche*propre
-                +droite.droite*croise+reflexion.droite*reflet+radio.gauche*tenu,mix);
-            sortie.droite=std::lerp(sec.droite,droite.droite*propre
-                +gauche.gauche*croise+reflexion.gauche*reflet+radio.droite*tenu,mix);
+            const float echo=.26f+.17f*pulsation,grains=.16f*courant.radio;
+            const float matiere=1.f-echo-grains;
+            const Stereo humide{
+                couleur.gauche*matiere+echo*(.68f*premier.droite+.32f*second.gauche)+radio.gauche*grains,
+                couleur.droite*matiere+echo*(.68f*premier.gauche+.32f*second.droite)+radio.droite*grains};
+            // Les attaques utiles (service, impact) restent surtout sèches
+            // sur ~60 ms ; leur environnement et la musique restent traités.
+            transitoire=std::max(std::max(std::abs(jeuGauche),std::abs(jeuDroite)),transitoire*.99965f);
+            const float garde=1.f-.52f*std::clamp((transitoire-.08f)*2.65f,0.f,1.f);
+            const float mix=std::min(.73f,fondu*(1.85f+.22f*pulsation))*garde;
+            // Le bout direct d'un son de jeu n'est jamais diminué par
+            // le dosage. Un filet du fond sec retient la note de départ.
+            const float mG=sec.gauche-jeuGauche,mD=sec.droite-jeuDroite;
+            sortie={sec.gauche+mix*(humide.gauche-.81f*mG),
+                    sec.droite+mix*(humide.droite-.81f*mD)};
         }
         index=(index+1)&Masque;
         return sortie;

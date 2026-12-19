@@ -107,6 +107,19 @@ static_assert(unsigned(Cue::Halo)<32);
 inline float lisse(float a){
     a=std::clamp(a,0.f,1.f);return a*a*(3.f-2.f*a);
 }
+struct BassesJouees {
+    float grave=0,sub=0,enveloppe=0,fond=0;
+    float pas(float musique){
+        // Deux pôles autour de 120 Hz et une enveloppe rapide. L'écart
+        // au fond lent privilégie les coups de basse, pas le volume continu.
+        grave+=(musique-grave)*.016f;
+        sub+=(grave-sub)*.016f;
+        const float amplitude=std::abs(sub);
+        enveloppe+=(amplitude-enveloppe)*(amplitude>enveloppe?.0028f:.00019f);
+        fond+=(enveloppe-fond)*.000025f;
+        return lisse((enveloppe-fond*.70f-.004f)*6.f);
+    }
+};
 inline float gain(Cue c) {
     switch(c){
         case Cue::Approche:return .036f;

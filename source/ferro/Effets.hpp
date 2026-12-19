@@ -37,6 +37,7 @@ struct Effets {
         if(k.Equals("x2",ESearchCase::IgnoreCase))return B::X2;if(k.Equals("shield",ESearchCase::IgnoreCase))return B::Shield;if(k.Equals("fog",ESearchCase::IgnoreCase))return B::Fog;
         if(k.Equals("glue",ESearchCase::IgnoreCase))return B::Glue;if(k.Equals("slow",ESearchCase::IgnoreCase))return B::Slow;if(k.Equals("fast",ESearchCase::IgnoreCase))return B::Fast;
         if(k.Equals("pierce",ESearchCase::IgnoreCase))return B::Pierce;if(k.Equals("multi",ESearchCase::IgnoreCase))return B::Multi;if(k.Equals("twin",ESearchCase::IgnoreCase))return B::Twin;
+        if(k.Equals("ganja",ESearchCase::IgnoreCase))return B::Ganja;
         return B::Other;
     }
     static Capsule profilCapsule(ERicocheyPowerUpKind k){
@@ -55,7 +56,8 @@ struct Effets {
             {{.19f,1,.60f,1},{ .42f, .15f,1.f,40.f},.31f,Rangee,true}, // coupe
             {{.55f,.24f,1,1},{ .53f, .88f,.89f,26.f},0,Orbites,true},   // multibille
             {{.35f,.90f,1,1},{-.33f,-.86f,.74f,29.f},.21f,Orbites,false},// jumeau
-            {{1,.19f,.67f,1},{ .39f, .60f,.70f,17.f},0,Prisme,true}
+            {{1,.19f,.67f,1},{ .39f, .60f,.70f,17.f},0,Prisme,true},
+            {{.43f,.98f,.30f,1},{ .34f,-.35f,.31f,8.f},.34f,Courant,true} // Ganja : traînée verte, dub
         };
         const unsigned i=unsigned(k);
         return profils[i<std::size(profils)?i:std::size(profils)-1];
@@ -68,7 +70,7 @@ struct Effets {
     unsigned bonusVisuels=0;
     static float dureeCapsule(ERicocheyPowerUpKind type){
         // Durées de mise en scène, indépendantes des bonus de simulation.
-        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f};
+        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f,9.f};
         const auto i=unsigned(type);
         return durees[i<std::size(durees)?i:std::size(durees)-1];
     }
@@ -92,8 +94,8 @@ struct Effets {
         if(confort||!capsuleActive()||quantiteRadio<=0.f)return 0;
         const float age=(1.f-arcade)*dureeVision;
         const float reste=dureeVision*arcade;
-        // Le son se dissipe un peu avant le dernier reflet.
-        return quantiteRadio*lisse(age/.82f)*lisse((reste-.62f)/1.95f);
+        // Audio seul : entrée brève et queue encore lisible jusqu'au dernier reflet.
+        return quantiteRadio*lisse(age/.28f)*lisse((reste-.12f)/.72f);
     }
     static float lisse(float u){
         const float a=std::clamp(u,0.f,1.f);

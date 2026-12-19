@@ -128,6 +128,10 @@ bool Partie::demarrerArcade()
     ouverture.Mode="slider";ouverture.Axis="x";ouverture.Amplitude=66;ouverture.Period=3.8f;
     diaphragme.Holes.Add(ouverture);
     resonance.Gates.Add(diaphragme);
+    // Une seule rencontre : à droite après le diaphragme, hors axe de traversée.
+    FRicocheyPowerUpData ganja;ganja.Id="capsule-ganja";ganja.Kind="ganja";
+    ganja.X=176.f;ganja.Y=-48.f;ganja.Z=2400.f;
+    resonance.PowerUps.Add(ganja);
     LevelPack.Stages.Add(resonance);
     // Pont de maintenance : la formation a deux lignes et laisse un
     // couloir central. La capsule est un choix, pas une clé obligatoire.
@@ -803,6 +807,7 @@ void Partie::ResetGateTraversalState()
             : Item.Kind.Equals(TEXT("shield"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Shield
             : Item.Kind.Equals(TEXT("fog"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fog
             : Item.Kind.Equals(TEXT("glue"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Glue
+            : Item.Kind.Equals(TEXT("ganja"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Ganja
             : Item.Kind.Equals(TEXT("slow"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Slow
             : Item.Kind.Equals(TEXT("fast"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fast
             : Item.Kind.Equals(TEXT("pierce"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Pierce

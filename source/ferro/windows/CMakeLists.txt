@@ -215,3 +215,25 @@ if(RICOCHEY_PARITE_QA)
           "$<TARGET_FILE:ControleCoque>" "$<TARGET_FILE:ControleCoqueTemoin>")
     set_tests_properties(coque_camera_trace_ancienne_identique PROPERTIES TIMEOUT 90)
 endif()
+if(RICOCHEY_PARITE_QA)
+    add_executable(ControleGanja "${FERRO}/tests/GanjaWindows.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    add_executable(RenduMiragesWindows "${FERRO}/tests/RenduMirages.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Son.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+    target_link_libraries(RenduMiragesWindows PRIVATE winmm)
+    foreach(cible ControleGanja RenduMiragesWindows)
+        target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
+        target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+        if(MSVC)
+            target_compile_options(${cible} PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+        else()
+            target_compile_options(${cible} PRIVATE -UNDEBUG -ffp-contract=off)
+        endif()
+    endforeach()
+    add_test(NAME ganja_collecte_parite_slow COMMAND ControleGanja)
+    add_test(NAME ganja_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/verifier_dub.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(ganja_collecte_parite_slow ganja_pcm_mixeur_windows PROPERTIES TIMEOUT 90)
+endif()

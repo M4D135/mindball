@@ -1,0 +1,42 @@
+name: Ricochey FERRO Windows — Démo en temps réel
+on:
+  push:
+    branches: ['codex/ricochey-ferro-windows']
+    paths:
+      - 'source/ferro/windows/HorlogePas.hpp'
+      - '.github/workflows/ricochey-windows-commandes.yml'
+permissions:
+  contents: read
+jobs:
+  demo-reelle:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l’exécutable de production
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-demo -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-demo --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Départ D en portrait, retour large, trois minutes mesurées
+        shell: pwsh
+        run: |
+          $preuve = "$PWD/build-demo/Ricochey-Demo-Reelle.txt"
+          $p = Start-Process -FilePath "$PWD/build-demo/Release/Ricochey.exe" -ArgumentList @('--essai-demo-temps-reel','--warp','--journal',"`"$preuve`"") -PassThru -Wait
+          if (Test-Path $preuve) { Get-Content $preuve }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-demo-reelle
+          path: |
+            build-demo/Ricochey-Demo-Reelle.txt
+            build-demo/Demo-Windows-D-*.bmp
+          if-no-files-found: warn
+          retention-days: 7

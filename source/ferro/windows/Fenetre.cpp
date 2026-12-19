@@ -7,6 +7,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include "Direct3D.hpp"
+#include "HorlogePas.hpp"
 #include "Accueil.hpp"
 #include "Cockpit.hpp"
 #include "Manette.hpp"
@@ -72,7 +73,7 @@ struct Application {
     win::EvenementsPad clavierPad;
     FVector2D axePad{},lissePad{};
     bool viseePad=false,avancePad=false,turboPad=false,servicePad=false;
-    bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
+    bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false,lancerClic=false;
     float tempo=0.f, dernierTemps=0.f, derniereMesure=0.f;
     int x=550,y=345;
     UINT w=1100,h=690;
@@ -82,7 +83,7 @@ struct Application {
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
     void peindreAccueil(HDC dc)const{accueil().dessiner(dc,point?point->section+1:0,pont.image());}
     void relacher(){
-        clic=droite=avance=avanceBis=boost=lancer=false;
+        clic=droite=avance=avanceBis=boost=lancer=lancerClic=false;
         viseePad=avancePad=turboPad=servicePad=false;axePad=lissePad={};
         clavierPad.proteger();
     }
@@ -261,7 +262,7 @@ struct Application {
             }else Partie::souris(entree,x,y,w,h);
             entree.bAdvance=clic||avance||avanceBis||avancePad;
             entree.bBoost=droite||boost||turboPad;
-            entree.bLaunch=lancer||servicePad;lancer=servicePad=false;
+            entree.bLaunch=lancer||lancerClic||servicePad;lancer=lancerClic=servicePad=false;
         }
         const int cibles=jeu.ciblesArcade(), salle=jeu.etat().Stage;
         jeu.pas(entree);
@@ -340,16 +341,27 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
             }
             EndPaint(f,&ps);return 0;
         }
-        case WM_SIZE: a->w=LOWORD(lp);a->h=HIWORD(lp);a->repeindre();return 0;
+        case WM_SIZE:
+            a->w=LOWORD(lp);a->h=HIWORD(lp);
+            // Les pas précèdent le rendu. Appliquer le profil du client avant
+            // sa première nouvelle entrée (même si DXGI attend la prochaine image).
+            if(a->actif&&a->w&&a->h)a->jeu.fenetre(a->w,a->h);
+            a->repeindre();return 0;
         case WM_COMMAND: a->action(LOWORD(wp));return 0;
-        case WM_KILLFOCUS: case WM_CAPTURECHANGED: a->relacher();return 0;
+        case WM_KILLFOCUS: a->relacher();return 0;
+        case WM_CAPTURECHANGED:
+            // La perte de capture ne concerne que le pointeur. Un relâchement
+            // volontaire après un clic bref doit laisser son service au prochain pas.
+            if(a->clic||a->droite)a->lancerClic=false;
+            a->clic=a->droite=false;
+            return 0;
         case WM_MOUSEMOVE:{
             const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
             if(std::abs(x-a->x)>4||std::abs(y-a->y)>4){a->viseePad=false;a->lissePad={};}
             a->x=x;a->y=y;return 0;
         }
         case WM_LBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif){const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
-            a->agirAccueil(a->accueil().cible(x,y),x,y);return 0;} SetCapture(f);a->clic=true;a->lancer=true;return 0;
+            a->agirAccueil(a->accueil().cible(x,y),x,y);return 0;} SetCapture(f);a->clic=true;a->lancerClic=true;return 0;
         case WM_RBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif)return 0; SetCapture(f);a->droite=true;return 0;
         case WM_LBUTTONUP: a->clic=false;if(!a->droite&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_RBUTTONUP: a->droite=false;if(!a->clic&&GetCapture()==f)ReleaseCapture();return 0;
@@ -1314,7 +1326,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     DestroyWindow(f);
     return 0;
 }
-int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log){
+int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,bool tempsReel){
     const auto provisoire=std::filesystem::temp_directory_path()/
         (L"Ricochey-demo-test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
     if(!CreateDirectoryW(provisoire.c_str(),nullptr))throw std::runtime_error("Dossier d'essai non isolé");
@@ -1353,21 +1365,69 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log){
     exige(a.rendu->couleurs(log.parent_path()/L"Demo-Windows.bmp")>500,"La vraie fenêtre rend la démonstration sous D3D");
     SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
     exige(!a.actif&&!a.presentation&&!a.rendu,"Échap rend le pont et libère la surface DXGI");
+    const auto taille=[&](int w,int h){
+        RECT dimension{0,0,w,h};AdjustWindowRect(&dimension,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,dimension.right-dimension.left,dimension.bottom-dimension.top,
+                     SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        exige(int(a.w)==w&&int(a.h)==h,"Démarche Win32 : format client exact");
+    };
+    taille(440,680);
+    SendMessageW(f,WM_KEYDOWN,'C',0);
     SendMessageW(f,WM_KEYDOWN,'D',0);
-    exige(a.presentation&&a.jeu.etat().Tick==0,"D redémarre la même graine depuis le début");
+    exige(a.presentation&&a.jeu.etat().Tick==0&&a.confort&&a.jeu.monde()==FVector2D(360,480),
+          "D démarre en portrait, en Confort, sans changer de graine ni lancer Voyage");
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    const auto capture=[&](const wchar_t* nom){
+        a.dessiner(0,true,false);
+        exige(a.rendu->couleurs(log.parent_path()/nom)>500,"Image réelle D3D à ce point de la démo");
+    };
+    using Temps=std::chrono::steady_clock;
+    const auto debut=Temps::now();
+    auto ancien=debut;
+    win::HorlogePas cadence;
     unsigned bonus=0,contacts=0,raccords=0;
-    for(unsigned i=0;i<120*Partie::secondesPresentation&&a.presentation;++i){
-        const auto secteur=a.jeu.etat().Stage;
-        a.pas();raccords+=a.jeu.etat().Stage!=secteur;
-        for(const auto& e:a.jeu.evenements()){
-            bonus+=e.Type==ERicocheySimEvent::PowerUp;
-            contacts+=e.Type==ERicocheySimEvent::GateHit||e.Type==ERicocheySimEvent::ObstacleHit;
+    bool portrait=false,paysage=false;
+    const auto limite=debut+std::chrono::seconds(196);
+    while(a.presentation&&Temps::now()<limite){
+        MSG message;
+        while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+            if(message.message==WM_QUIT)throw std::runtime_error("La fenêtre de démo a fermé avant la fin");
+            TranslateMessage(&message);DispatchMessageW(&message);
         }
+        const auto maintenant=Temps::now();
+        cadence.ajouter(tempsReel?std::chrono::duration<double>(maintenant-ancien).count():win::HorlogePas::pas);
+        ancien=maintenant;
+        while(a.presentation&&cadence.prelever()){
+            const auto secteur=a.jeu.etat().Stage;
+            a.pas();raccords+=a.jeu.etat().Stage!=secteur;
+            for(const auto& e:a.jeu.evenements()){
+                bonus+=e.Type==ERicocheySimEvent::PowerUp;
+                contacts+=e.Type==ERicocheySimEvent::GateHit||e.Type==ERicocheySimEvent::ObstacleHit;
+            }
+            const auto tick=a.jeu.etat().Tick;
+            if(tick==240){
+                capture(L"Demo-Windows-D-Portrait.bmp");portrait=true;
+                SendMessageW(f,WM_KEYDOWN,'D',1LL<<30); // répétition d’un D déjà tenu.
+                SendMessageW(f,WM_KEYUP,'D',1LL<<30);
+                SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(100,50));
+                exige(a.presentation,"Ni la répétition de D ni le mouvement souris ne coupent la démo");
+            }
+            if(tick==10800){
+                taille(1100,690);
+                exige(a.presentation&&a.jeu.etat().Tick==tick&&a.jeu.monde()==FVector2D(414,260),
+                      "Le retour large adapte le monde avant le rendu et ne recrée pas la démo");
+                capture(L"Demo-Windows-D-Large.bmp");paysage=true;
+            }
+        }
+        if(tempsReel)Sleep(1);
     }
-    out<<"Démo fenêtre : "<<a.jeu.etat().Tick<<" pas ; "<<raccords<<" raccords ; "<<bonus<<" bonus ; "<<contacts<<" contacts.\n";
-    exige(!a.presentation&&!a.actif&&!a.jeu.perdu()&&!a.jeu.victoire()&&
+    const auto duree=std::chrono::duration<double>(Temps::now()-debut).count();
+    out<<"Démo fenêtre : "<<a.jeu.etat().Tick<<" pas ; "<<raccords<<" raccords ; "<<bonus<<" bonus ; "<<contacts<<" contacts ; "
+       <<duree<<" s monotones ("<<(tempsReel?"temps réel":"horloge accélérée")<<").\n";
+    exige(!a.presentation&&!a.actif&&!a.jeu.perdu()&&!a.jeu.victoire()&&portrait&&paysage&&a.confort&&
           a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&bonus&&contacts,
-          "Retour au titre après exactement trois minutes de simulation, sans raccourci de collision");
+          "Retour au titre après exactement trois minutes du même jeu, sans raccourci de collision");
+    if(tempsReel)exige(duree>=179.97&&duree<=195.,"180 s mesurées à l’horloge monotone du client Windows");
     a.sauvegardes.fermer();
     std::ifstream sauvegarde(fichier,std::ios::binary);
     exige(a.point&&a.point->section==105&&std::filesystem::last_write_time(fichier)==maintenant&&
@@ -1450,6 +1510,32 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     envoyer(XINPUT_GAMEPAD_A,0,0,0,0,true,1);
     envoyer(XINPUT_GAMEPAD_A,0,0,0,0,true,1);
     exige(!a.actif,"Un autre contrôleur peut se rebrancher sans valider A maintenu");
+    SendMessageW(f,WM_KEYDOWN,'2',0);
+    exige(a.actif&&!a.presentation,"Le parcours pointeur utilise le même Infini Win32");
+    SendMessageW(f,WM_KEYDOWN,VK_SPACE,0);
+    SendMessageW(f,WM_KEYDOWN,'S',0);
+    SendMessageW(f,WM_RBUTTONDOWN,MK_RBUTTON,MAKELPARAM(120,140));
+    SendMessageW(f,WM_RBUTTONUP,0,MAKELPARAM(120,140));
+    SendMessageW(f,WM_CAPTURECHANGED,0,0);
+    a.pas();
+    exige(a.entree.bAdvance&&a.entree.bBoost&&a.entree.bLaunch,
+          "La libération de la capture souris conserve Espace/S tenus et leur impulsion");
+    SendMessageW(f,WM_KEYUP,VK_SPACE,0);
+    SendMessageW(f,WM_KEYUP,'S',0);
+    SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(120,140));
+    SendMessageW(f,WM_LBUTTONUP,0,MAKELPARAM(120,140));
+    SendMessageW(f,WM_CAPTURECHANGED,0,0);
+    a.pas();
+    exige(!a.entree.bAdvance&&!a.entree.bBoost&&a.entree.bLaunch,
+          "Un clic bref fini entre deux pas sert la bille une seule fois");
+    a.pas();exige(!a.entree.bLaunch,"Le clic bref ne se répète pas");
+    SendMessageW(f,WM_KEYDOWN,VK_SPACE,0);
+    SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(120,140));
+    SendMessageW(f,WM_KILLFOCUS,0,0);
+    a.pas();
+    exige(!a.entree.bLaunch&&!a.entree.bAdvance&&!a.entree.bBoost,"La vraie perte de focus efface toutes les sources");
+    if(GetCapture()==f)ReleaseCapture();
+    a.revenirTitre();
     a.sauvegardes.fermer();
     std::ifstream sauvegarde(fichier,std::ios::binary);
     exige(a.point&&a.point->section==105&&std::string(std::istreambuf_iterator<char>(sauvegarde),{})==fixture,
@@ -1526,8 +1612,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
     ShowWindow(f,montrer);UpdateWindow(f);
     using Horloge=std::chrono::steady_clock;
     auto ancien=Horloge::now(), titre=ancien;
-    double attente=0;
-    constexpr double dt=1./120;
+    win::HorlogePas cadence;
     for(;;){
         MSG message;
         while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
@@ -1539,7 +1624,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
         const auto pad=manette.echantillon(source);
         a.routerPad(pad,source,GetForegroundWindow()==f&&!IsIconic(f));
         if(!a.w||!a.h||!a.actif){
-            attente=0;ancien=maintenant;
+            cadence.reinitialiser();ancien=maintenant;
             if(manette.supportee())
                 MsgWaitForMultipleObjectsEx(0,nullptr,manette.branchee()?16:125,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             else WaitMessage();
@@ -1547,9 +1632,9 @@ int application(HINSTANCE programme,int montrer,bool warp){
         }
         if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
         const auto elapsed=std::chrono::duration<double>(maintenant-ancien).count();
-        attente=std::min(.10,attente+elapsed);
+        cadence.ajouter(elapsed);
         ancien=maintenant;
-        while(attente>=dt&&a.actif){a.pas();attente-=dt;}
+        while(a.actif&&cadence.prelever())a.pas();
         if(!a.actif)continue;
         if(maintenant-titre>=std::chrono::milliseconds(200)){
             titre=maintenant;
@@ -1576,7 +1661,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,manetteTest=false,musiqueTest=false;
+    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,demoTempsReel=false,manetteTest=false,musiqueTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -1587,6 +1672,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--essai-accueil")accueilTest=true;
         else if(ac==L"--essai-cockpit")cockpitTest=true;
         else if(ac==L"--essai-demo")demoTest=true;
+        else if(ac==L"--essai-demo-temps-reel")demoTest=demoTempsReel=true;
         else if(ac==L"--essai-manette")manetteTest=true;
         else if(ac==L"--essai-musique-infini")musiqueTest=true;
         else if(ac==L"--warp")warp=true;
@@ -1599,7 +1685,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #else
         if(musiqueTest)return 2;
 #endif
-        return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+        return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log,demoTempsReel):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
         if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';

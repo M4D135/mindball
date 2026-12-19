@@ -183,6 +183,7 @@ jobs:
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
+            build-parite/Demo-Windows-D-*.bmp
             build-parite/Ricochey-Manette.txt
             build-parite/Ricochey-Qualification.xml
             build-parite/Ricochey-Partitions.txt

@@ -550,10 +550,14 @@ int essai(bool warp,const std::filesystem::path& log){
                 const bool oeilFranchissable=FRicocheyLevelPack::OpeningAdmits(h,{image.vue.oeil.x,image.vue.oeil.y},12.f);
                 gpu.rendre(image);
                 const auto passage=gpu.couleurs(log.parent_path()/L"Pose-Porte-Arrondie-Traversee.bmp");
+                const auto mur=p.largeur-std::abs(h.X)-h.Width*.5f;
+                const auto plafond=p.hauteur-std::abs(h.Y)-h.Height*.5f;
+                const bool detache=p.epaisseur==60.f&&mur>=50.f&&plafond>=50.f;
                 out<<"Porte arrondie réelle : rayon "<<rayon<<" cm, épaisseur "<<p.epaisseur
-                   <<" cm, "<<n<<" sommets de tranche ; vues avant/traversée "
-                   <<avant<<"/"<<passage<<" pixels éclairés ; oeil dans l'ouverture "<<oeilFranchissable<<".\n";
-                serre=serre&&rayon>0&&n>=48&&avant>500&&passage>500&&oeilFranchissable;
+                   <<" cm, "<<n<<" sommets de tranche, marges mur/plafond "<<mur<<"/"<<plafond
+                   <<" cm ; vues avant/traversée "<<avant<<"/"<<passage
+                   <<" pixels éclairés ; oeil dans l'ouverture "<<oeilFranchissable<<".\n";
+                serre=serre&&rayon>0&&n>=48&&avant>500&&passage>500&&oeilFranchissable&&detache;
             }else serre=false;
         }else serre=false;
     }else serre=false;

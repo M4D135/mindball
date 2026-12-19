@@ -128,10 +128,10 @@ bool FRicocheyOfficialPackSafetyTest::RunTest(const FString& Parameters)
             FMath::IsNearlyEqual(Snapshot.Width, 376.94f, 0.001f));
         TestTrue(TEXT("Rectangles do not receive an invented minimum height"),
             FMath::IsNearlyEqual(Snapshot.Height, 356.36f, 0.001f));
-        TestTrue(TEXT("Comfort tuning preserves an already reachable X"),
-            FMath::IsNearlyEqual(Snapshot.X, -158.73f, 0.001f));
-        TestTrue(TEXT("Comfort tuning preserves an already reachable Y"),
-            FMath::IsNearlyEqual(Snapshot.Y, -162.15f, 0.001f));
+        TestTrue(TEXT("The first gate keeps the repositioned opening without a left return"),
+            FMath::IsNearlyEqual(Snapshot.X, -96.0f, 0.001f));
+        TestTrue(TEXT("The first gate leaves a visible margin from the ceiling"),
+            FMath::IsNearlyEqual(Snapshot.Y, -25.0f, 0.001f));
     }
     else
     {

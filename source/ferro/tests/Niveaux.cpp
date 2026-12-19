@@ -67,4 +67,25 @@ bool PacksFerro::RunTest(const FString&) {
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(PremierSasDecale, "Ricochey.Ferro.PremierSasDecale", 0)
+bool PremierSasDecale::RunTest(const FString&) {
+    FRicocheyLevelPack pack;
+    if(!TestTrue("Premier pack",pack.LoadBundledEpisode(1)))return false;
+    const auto& g=pack.Stage(0).Gates[0];
+    if(!TestTrue("Premier sas identifié",g.Id=="l01_g00"&&g.Holes.Num()==1))return false;
+    TestTrue("Chant court",g.Thickness==60.f);
+    for(const auto w:{FVector2D{624,260},FVector2D{390,260},FVector2D{360,480}}){
+        const auto h=FRicocheyLevelPack::EffectiveOpening(g.Holes[0],0.f,w);
+        TestTrue("Ouverture détachée du mur et du plafond",
+            w.X-std::abs(h.X)-h.Width*.5f>=50.f&&w.Y-std::abs(h.Y)-h.Height*.5f>=50.f);
+        TestTrue("Même ouverture accessible à la bille",
+            FRicocheyLevelPack::OpeningAdmits(h,{h.X,h.Y},40.f));
+        const auto ancien=FRicocheyLevelPack::EffectiveOpening(
+            [] (FRicocheyHoleData a){a.X=-158.73f;a.Y=-162.15f;return a;}(g.Holes[0]),0.f,w);
+        TestTrue("Le haut de l'ancienne découpe redevient solide",
+            !FRicocheyLevelPack::OpeningAdmits(h,{ancien.X,ancien.Y-ancien.Height*.5f+6.f},0.f));
+    }
+    return true;
+}
+
 int main() { return runRicocheyTests(); }

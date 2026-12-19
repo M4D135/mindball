@@ -156,3 +156,6 @@ sortie WaveOut ou d’une écoute sur le PC.
 Les visions des capsules durent entre 5,5 et 9,5 secondes selon leur type ;
 les pouvoirs, collisions et vitesses de la simulation ne changent pas.
 Confort masque les visions et leur traitement audio.
+
+La première ouverture d’Épisode 1 partage les nouveaux décalages X/Y du
+pilote ; son chant de 60 cm reste détaché du plafond et de la paroi.

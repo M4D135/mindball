@@ -177,6 +177,18 @@ void ApplyOfficialMobileFirstCorrections(TArray<FRicocheyStageData>& Stages)
         OpeningTheme.ValueScale = 0.62f;
         OpeningTheme.Light = TEXT("bright");
         OpeningTheme.Wall = TEXT("brushed_steel");
+        // Premier sas du pack 1 : le contour ne doit plus se confondre
+        // avec l'angle toit/panneau. Déplacer ensemble l'ouverture et son
+        // passage réel ; le chant plus court ne forme plus un retour visuel.
+        auto* Entree=Stages[0].Gates.FindByPredicate([](const FRicocheyGateData& Porte){
+            return Porte.Id.Equals(TEXT("l01_g00"),ESearchCase::CaseSensitive);
+        });
+        if(Entree&&Entree->Holes.Num()==1){
+            auto& Coupe=Entree->Holes[0];
+            Coupe.X=-96.f;
+            Coupe.Y=-25.f;
+            Entree->Thickness=60.f;
+        }
     }
 
     auto PlaceSafeObstacle = [&Stages](

@@ -57,3 +57,17 @@ encore la variante : il reste à installer un troisième fichier
 atomique, brancher ses actions séparées et tester démarrage/retour/
 reprise depuis le vrai accueil. La Démo ordinaire reste inchangée ;
 seule la recette QA utilise `RICOCHEY_QA_DEMO_LOOT=oui`.
+
+### Candidat produit Windows
+
+Les vraies entrées Infini et Démo activent la collecte par bille, sans
+variable de test. L'édition de la vitrine lit le gabarit Win32 avant
+démarrage, comme le Mac. Changer la taille pendant la Démo ne remplace ni
+le niveau ni les capsules déjà prévues pour le gabarit de départ. Le
+banc fixe exige quatre prises sur chacun de ses huit formats ; la
+recette fenêtre redimensionnée vérifie la continuité, notamment les
+prises Bouclier et Brume avant le changement à 90 s.
+
+Le Voyage de production et ses reprises V1/V2 restent au système
+classique. Voyage V3 et ancienne Démo témoin restent QA, sans nouveau
+menu, aucune migration, aucun accès supplémentaire aux fichiers existants.

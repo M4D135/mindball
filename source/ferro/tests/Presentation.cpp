@@ -39,7 +39,7 @@ int main(){
         Partie demo, temoin;
         demo.fenetre(dims.X,dims.Y);temoin.fenetre(dims.X,dims.Y);
         demo.croisiereRapide(true); // réglage d'une partie précédente
-        assert(demo.demarrerPresentation()&&temoin.demarrerPresentation());
+        assert(demo.demarrerPresentationTemoinQA()&&temoin.demarrerPresentationTemoinQA());
         unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0,poussees=0,serviceDiffere=0;
         std::set<int> identites; double maxVitesse=0;
         double premierVolume=demo.stage().Span;

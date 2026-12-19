@@ -95,7 +95,7 @@ int main(){
       assert(casse&&renvoi&&p.pris(0));
       puts("Brique : pas de prise au choc de casse ; vrai renvoi puis collecte derrière la brique détruite.");
     }
-    { Partie demo;assert(demo.demarrerPresentation()&&!demo.lootEnVol()); }
+    { Partie demo;assert(demo.demarrerPresentationTemoinQA()&&!demo.lootEnVol()); }
     {
       Partie p;assert(p.demarrerInfiniQA(seed,0));p.fenetre(1100,690);
       FRicocheyStageData s;s.Span=6000.f;
@@ -114,5 +114,5 @@ int main(){
       assert(p.pris(1)&&p.pris(2)&&prises==1&&p.etat().ExtraBalls.Num()==2);
       puts("Bille supplémentaire : une seule récompense sur deux réalités exclusives ; la primaire reste à l'écart.");
     }
-    printf("Infini opt-in: %d placements sûrs, %d variations inter-graines ; raquette et colle refusées, vol rapide et sas testés.\n",positions,differentes);
+    printf("Infini : %d placements sûrs, %d variations inter-graines ; raquette et colle refusées, vol rapide et sas testés.\n",positions,differentes);
 }

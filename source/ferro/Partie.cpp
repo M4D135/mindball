@@ -9,8 +9,8 @@
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
 #include "LootEnVol.hpp"
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VitrineDemo.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include <cstdio>
 #endif
 #include "BossVoyage.hpp"
@@ -81,8 +81,8 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     using Mode = ERicocheyRunMode;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-    VitrineDemoLoot=false;
 #endif
+    LootEnVol=VitrineDemoLoot=false;
     if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
     FRicocheyLevelPack pack;
@@ -106,12 +106,11 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 
 bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation){
     GraineInfini=graine;
-    (void)presentation;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-    VitrineDemoLoot=false;
-    LootEnVol=!presentation&&std::getenv("RICOCHEY_QA_LOOT_EN_VOL");
 #endif
+    VitrineDemoLoot=false;
+    LootEnVol=!presentation;
     PositionInfini=uint64(std::clamp(premiere,0,1000000000));
     DifficulteInfini=difficulte;
     LevelPack=FRicocheyLevelPack{};
@@ -138,8 +137,8 @@ bool Partie::demarrerArcade()
 {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-    VitrineDemoLoot=false;
 #endif
+    LootEnVol=VitrineDemoLoot=false;
     // Pack neuf, uniquement en RAM : ne charge ni ne modifie la campagne.
     LevelPack=FRicocheyLevelPack{};
     LevelPack.Title="Effacement 6";
@@ -463,12 +462,16 @@ int Partie::ciblesArcade() const
 }
 
 bool Partie::demarrerPresentation(){
+    return demarrerPresentationInterne(true);
+}
+
+bool Partie::demarrerPresentationInterne(bool capsules){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
     if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1,true))return false;
     croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
-    // Ravitaillements réels du parcours de présentation, visibles avant
-    // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
+    // Ravitaillements de la mise en scène, que l'Infini ne reçoit pas.
+    // Les capsules du parcours moderne ne se prennent que par la bille.
     auto& secteur=LevelPack.Stage(CurrentStageIndex);
     for(const auto& [nom,z]:std::array<std::pair<const char*,float>,3>{{
             {"shield",1220.f},{"realite-bleue",1870.f},{"x2",2650.f}}}){
@@ -477,18 +480,14 @@ bool Partie::demarrerPresentation(){
         objet.Kind=nom;objet.Z=z;
         secteur.PowerUps.Add(objet);
     }
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-    // Option de banc uniquement : même circuit, même collision, mêmes
-    // règles temporelles et sonores. La Démo normale reste inchangée.
-    if(const char* x=std::getenv("RICOCHEY_QA_DEMO_LOOT");x&&std::string_view(x)=="oui"){
+    if(capsules){
         LootEnVol=VitrineDemoLoot=true;
-        LargeurVitrineQA=monde().Y==260.?int(monde().X):0;
+        LargeurVitrine=monde().Y==260.?int(monde().X):0;
         for(int i=0;i<LevelPack.Stages.Num();++i){
             lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
-            vitrinedemo::ajouter(LevelPack.Stages[i],int(PositionInfini)+i,LargeurVitrineQA);
+            vitrinedemo::ajouter(LevelPack.Stages[i],int(PositionInfini)+i,LargeurVitrine);
         }
     }
-#endif
     ResetGateTraversalState();
     return true;
 }
@@ -1371,9 +1370,7 @@ void Partie::AdvanceStage()
         auto& futur=LevelPack.Stage(1-CurrentStageIndex);
         futur=infini::secteur(PositionInfini+1,GraineInfini);
         if(LootEnVol)lootvol::placer(futur,GraineInfini,PositionInfini+1);
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-        if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrineQA);
-#endif
+        if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrine);
     }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;

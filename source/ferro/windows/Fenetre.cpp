@@ -190,14 +190,10 @@ struct Application {
     }
     void commencerDemo(){
         if(actif)return;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-        // Échantillon du vrai cadre Win32 avant de composer le banc.
-        // La Démo ordinaire conserve l'ordre historique.
-        if(const auto* vitrine=std::getenv("RICOCHEY_QA_DEMO_LOOT");
-           vitrine&&std::string_view(vitrine)=="oui")jeu.fenetre(w,h);
-#endif
+        // Figer la vitrine à partir du format véritable du premier rendu.
+        jeu.fenetre(w,h);
         if(!jeu.demarrerPresentation())return;
-        jeu.fenetre(w,h);effets={};pause=false;actif=presentation=true;relacher();
+        effets={};pause=false;actif=presentation=true;relacher();
         focusTitre=win::CibleAccueil::Aucune;son::lancer();
     }
     void revenirTitre(){
@@ -1864,7 +1860,11 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     out<<'\n';
     exige(!a.presentation&&!a.actif&&!a.jeu.perdu()&&!a.jeu.victoire()&&portrait&&paysage&&a.confort&&
           a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&bonus&&contacts&&
-          poussees>30&&vitesseMax>700.&&types.size()>=3,
+          poussees>30&&vitesseMax>700.&&
+          // Le gabarit des capsules reste celui du départ, comme sur Mac.
+          // Redimensionner après les prises 1 et 2 change le reste du
+          // trajet ; les trois formats fixes vérifient quatre vraies prises.
+          types.contains(int(ERicocheyPowerUpKind::Shield))&&types.contains(int(ERicocheyPowerUpKind::Fog)),
           "Retour au titre après exactement trois minutes du même jeu, sans raccourci de collision");
     if(tempsReel)exige(duree>=179.97&&duree<=195.,"180 s mesurées à l’horloge monotone du client Windows");
     a.sauvegardes.fermer();

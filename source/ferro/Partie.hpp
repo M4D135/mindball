@@ -71,6 +71,7 @@ public:
     bool chargePrise() const { return SalleArcade&&(ancreVoyage(2)?Simulation.IsPowerUpTaken(0):CurrentStageIndex>AncresVoyage[2]&&ChargePriseArchive); }
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerPresentationTemoinQA(){return demarrerPresentationInterne(false);}
     bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
         return demarrerInfini(graine,premiere,difficulte);
     }
@@ -161,9 +162,10 @@ private:
     bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
     void ResetGateTraversalState();
     bool LootEnVol=false;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-    int LargeurVitrineQA=0;
+    int LargeurVitrine=0;
     bool VitrineDemoLoot=false;
+    bool demarrerPresentationInterne(bool capsules);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
     std::optional<voyage::loot::Point> PointVoyageLoot;
     void preparerVoyageLoot(const voyage::loot::Point&);
     bool sectionVoyageLoot(int) const;

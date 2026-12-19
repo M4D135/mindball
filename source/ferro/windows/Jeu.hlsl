@@ -8,7 +8,7 @@ cbuffer Vue : register(b1) {float4 projection, monde, ambiance, neon, oeil;};
 cbuffer Lumiere : register(b2) {
     float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique;
 };
-struct Entree {float4 point : POSITION; float4 normale : NORMAL;};
+struct Entree {float4 positionLocale : POSITION; float4 normale : NORMAL;};
 struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2;};
 float3 tourner(float3 p,float3 a) {
     float3 c=cos(a), s=sin(a);
@@ -19,14 +19,14 @@ float3 tourner(float3 p,float3 a) {
 Sortie tunnel(Entree entree) {
     Sortie v;
     float3 a=radians(angles.xyz);
-    float3 q=centre.xyz+tourner(entree.point.xyz*taille.xyz,a);
+    float3 q=centre.xyz+tourner(entree.positionLocale.xyz*taille.xyz,a);
     v.position=q;
     v.normale=normalize(tourner(entree.normale.xyz/max(taille.xyz,float3(.01f,.01f,.01f)),a));
     float z=q.z-oeil.z;
     float aspect=projection.x/max(projection.y,1.f);
     v.clip=float4((q.x-oeil.x)*projection.z/max(monde.y*aspect,1.f),-(q.y-oeil.y)*projection.z/max(monde.y,1.f),
         (z-2)*(12000.0f/11998.0f),z);
-    v.uv=float2(entree.point.w,entree.normale.w);
+    v.uv=float2(entree.positionLocale.w,entree.normale.w);
     return v;
 }
 float3 couleurFilm(float3 c) {

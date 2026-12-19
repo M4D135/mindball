@@ -8,13 +8,18 @@ using challenger::Event;
 inline constexpr double arrivee=6000.;
 enum class Issue { EnCours, Arrivee, Rate, Indecidable };
 class Parcours {
-    std::unique_ptr<Defi> jeu=creer();
+    const bool mobile;
+    std::shared_ptr<Defi> jeu;
     Issue resultat_=Issue::EnCours;
     unsigned reprises_=0;
-    static std::unique_ptr<Defi> creer(){
-        return std::make_unique<Defi>(414,260,volumecouloir::DirectionBanc::combine);
+    std::shared_ptr<Defi> creer()const{
+        if(mobile)return std::make_shared<Defi>(414,260,volumecouloir::DirectionBanc::combine,
+            std::nullopt,navetterecette::Cas::Ouvert);
+        return std::make_shared<Defi>(414,260,volumecouloir::DirectionBanc::combine);
     }
 public:
+    explicit Parcours(bool ascenseur=false):mobile(ascenseur),jeu(creer()){}
+    std::shared_ptr<Defi> instance()const{return jeu;}
     const Defi& defi()const{return *jeu;}
     Issue resultat()const{return resultat_;}
     unsigned reprises()const{return reprises_;}
@@ -73,6 +78,44 @@ struct Pilote {
             if(evt.genre==Event::Service){++services;tenu=0;}
             if(evt.genre==Event::Prise)tenu=0;
         }
+    }
+};
+struct Passe {
+    using Position=navetteascenseur::Position;
+    // Un test de bord indépendant du rayon conservateur du pilote :
+    // vrais triangles des portes et tube, vraie plaque et coque,
+    // majorant du mouvement continu entre deux commandes.
+    const Defi& d;
+    std::vector<billemonde::Triangle> matiere;
+    unsigned certificats=0;
+    explicit Passe(const Defi& jeu):d(jeu){
+        using namespace volumecouloir;
+        const auto& p=d.piste();
+        for(const auto& f:peau(p,414,260,coupesBanc()))billemonde::ajouter(matiere,f);
+        for(unsigned j=d.porteMobile()?1:0;j<std::size(portesBanc);++j)
+            billemonde::ajouter(matiere,porte(p,414,260,epaisseurBanc,portesBanc[j],ouvertureBanc(j,414,260)));
+        billemonde::ajouter(matiere,porte(p,414,260,epaisseurBanc,finBanc-epaisseurBanc,{}));
+    }
+    bool verifier(const challenger::Etat& a,const challenger::Etat& b){
+        if(d.porteMobile()){
+            const auto t=d.tempsPorte();
+            const auto r=navetteascenseur::avancer(d.piste(),*d.porteMobile(),
+                {a.arc,a.x,a.y},{b.arc,b.x,b.y},t-challenger::dt,t);
+            if(r.type!=navetteascenseur::Type::Libre)return false;
+        }
+        const auto k=d.piste().trajet.courbureMax();
+        const auto decalage=std::max(std::abs(a.x),std::abs(b.x))+std::max(std::abs(a.y),std::abs(b.y));
+        const auto vitesse=std::abs(a.arc-b.arc)*(1.+k*(decalage+214.))+
+            std::hypot(a.x-b.x,a.y-b.y);
+        auto verifier=[&](auto&& self,double lo,double hi,unsigned profondeur)->bool{
+            const auto t=(lo+hi)*.5;
+            const Position p{std::lerp(a.arc,b.arc,t),std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t)};
+            const auto marge=navetteascenseur::marge(navetteascenseur::poser(d.piste(),p),matiere).marge;
+            if(marge>vitesse*(hi-lo)*.5+.001){++certificats;return true;}
+            if(profondeur>=16||marge<0.)return false;
+            return self(self,lo,t,profondeur+1)&&self(self,t,hi,profondeur+1);
+        };
+        return verifier(verifier,0.,1.,0);
     }
 };
 }

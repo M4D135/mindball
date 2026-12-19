@@ -1,0 +1,62 @@
+name: Ricochey raccord mobile QA
+on:
+  push:
+    branches: ['codex/ricochey-raccord-ascenseur-qa']
+    paths: ['source/ferro/**', '.github/workflows/ricochey-raccord-qa.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - run: |
+          cmake -S source/ferro/windows/virages -B build -DRICOCHEY_VIRAGES_CPU_QA=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target ControleViragesRaccordQA --parallel 3
+          ./build/ControleViragesRaccordQA > mac.log
+          tail -1 mac.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-mac
+          path: mac.log
+  windows:
+    needs: reference
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - uses: actions/download-artifact@v4
+        with:
+          name: reference-mac
+      - shell: pwsh
+        run: |
+          cmake -S source/ferro/windows/virages -B build -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --target ControlesViragesCPU ControleViragesWARP --parallel 3
+          exit $LASTEXITCODE
+      - shell: pwsh
+        run: |
+          ctest --test-dir build -C Release --timeout 90 --output-on-failure --output-junit "$PWD/ctest.xml"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./build/Release/ControleViragesWARP.exe raccord > win.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Select-String -Path win.log -Pattern '^PASS|^Virage-'
+          python source/ferro/tests/ComparerRaccord.py mac.log win.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raccord-qa
+          path: |
+            ctest.xml
+            win.log
+            mac.log
+            build/Virage-*.ppm
+          retention-days: 14

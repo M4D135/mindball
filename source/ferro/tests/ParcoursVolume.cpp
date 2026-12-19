@@ -10,38 +10,6 @@ namespace {
 using namespace parcoursvolume;
 using V=billemonde::V;
 double norme(V p){return sasmobilemonde::norme(p);}
-struct Passe {
-    using Position=navetteascenseur::Position;
-    // Un test de bord indépendant du rayon conservateur du pilote :
-    // vrais triangles des portes et tube, vraie plaque et coque,
-    // majorant du mouvement continu entre deux commandes.
-    const Defi& d;
-    std::vector<billemonde::Triangle> matiere;
-    unsigned certificats=0;
-    explicit Passe(const Defi& jeu):d(jeu){
-        using namespace volumecouloir;
-        const auto& p=d.piste();
-        for(const auto& f:peau(p,414,260,coupesBanc()))billemonde::ajouter(matiere,f);
-        for(unsigned j=0;j<std::size(portesBanc);++j)
-            billemonde::ajouter(matiere,porte(p,414,260,epaisseurBanc,portesBanc[j],ouvertureBanc(j,414,260)));
-        billemonde::ajouter(matiere,porte(p,414,260,epaisseurBanc,finBanc-epaisseurBanc,{}));
-    }
-    bool verifier(const challenger::Etat& a,const challenger::Etat& b){
-        const auto k=d.piste().trajet.courbureMax();
-        const auto decalage=std::max(std::abs(a.x),std::abs(b.x))+std::max(std::abs(a.y),std::abs(b.y));
-        const auto vitesse=std::abs(a.arc-b.arc)*(1.+k*(decalage+214.))+
-            std::hypot(a.x-b.x,a.y-b.y);
-        auto verifier=[&](auto&& self,double lo,double hi,unsigned profondeur)->bool{
-            const auto t=(lo+hi)*.5;
-            const Position p{std::lerp(a.arc,b.arc,t),std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t)};
-            const auto marge=navetteascenseur::marge(navetteascenseur::poser(d.piste(),p),matiere).marge;
-            if(marge>vitesse*(hi-lo)*.5+.001){++certificats;return true;}
-            if(profondeur>=16||marge<0.)return false;
-            return self(self,lo,t,profondeur+1)&&self(self,t,hi,profondeur+1);
-        };
-        return verifier(verifier,0.,1.,0);
-    }
-};
 struct Image {
     challenger::Etat e;
     std::vector<challenger::Contact> contacts;

@@ -34,6 +34,7 @@ class Defi {
     std::vector<Triangle> triangles;
     std::optional<sasmobilemonde::Ascenseur> ascenseur;
     std::optional<navetteascenseur::Tentative> navette;
+    bool parcoursMobile=false;
     double origineTemps=0.;
     Etat e;
     std::vector<Contact> journal;
@@ -57,7 +58,8 @@ public:
         using namespace volumecouloir;
         for(const auto& face:peau(trajet,w,h,coupesBanc()))billemonde::ajouter(triangles,face);
         if(variante||varianteNavette){
-            if(direction!=DirectionBanc::gauche)throw std::invalid_argument("Ascenseur : défi gauche uniquement");
+            parcoursMobile=direction==DirectionBanc::combine&&varianteNavette.has_value();
+            if(!parcoursMobile&&direction!=DirectionBanc::gauche)throw std::invalid_argument("Ascenseur : défi gauche uniquement");
             auto g=ascenseurrecette::porte();
             const auto front=ascenseurrecette::couture-g.Thickness*.5;
             ascenseur.emplace(trajet,w,h,front,std::move(g));
@@ -80,7 +82,7 @@ public:
     bool coqueVisible()const{return !navette||!navette->perdue();}
     double tempsPorte()const{return origineTemps+e.tick*dt;}
     double arcMaxMobile()const{
-        return ascenseur?ascenseur->front()-distanceRaquette-2.*R-6.:
+        return ascenseur&&(!parcoursMobile||navette)?ascenseur->front()-distanceRaquette-2.*R-6.:
             volumecouloir::finBanc-volumecouloir::epaisseurBanc-distanceRaquette-2.*R-4.;
     }
     // BLaunch = service de la bille déjà tenue ; sur un vrai retour,
@@ -104,6 +106,12 @@ public:
         const bool avantPerte=coqueVisible();
         double tempsPerte=avantPerte?dt:0.;
         bool service=false;
+        // Passé le dos de la porte et le rayon de la coque, la suite
+        // réutilise les contrôles des quatre sas fixes. La bille conserve
+        // le balayage de l'ascenseur, même sur une trajectoire de retour.
+        if(parcoursMobile&&navette&&coqueVisible()&&!navette->suspendue()&&
+           e.arc>ascenseur->front()+ascenseur->epaisseur()+navetteascenseur::rayonCoque+20.)
+            navette.reset();
         if(navette){
             navette->pas(in.bAdvance&&e.arc+volumecouloir::vitesseBanc*dt<(e.tenue?arcMaxMobile():navetterecette::cap),x,y);
             const auto pose=navette->pose();
@@ -147,7 +155,7 @@ public:
             const auto oeil=trajet(prochaine);
             // Rayon extérieur + longueur max du petit écart à la corde.
             const double marge=normeMaxCoque(debutPas.arc,prochaine,x,y);
-            const bool dansVolume=ascenseur?prochaine<=arcMaxMobile():
+            const bool dansVolume=ascenseur&&!parcoursMobile?prochaine<=arcMaxMobile():
                 prochaine+distanceRaquette<volumecouloir::finBanc-volumecouloir::epaisseurBanc;
             if(in.bAdvance&&dansVolume&&
                !billemonde::balayer(ancien.origine,ancien.origine+delta,largeurRaquette*std::sqrt(2.)+marge,triangles)&&

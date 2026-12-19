@@ -26,6 +26,7 @@
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VolumeCouloir.hpp"
 #include "tests/DefiVolumeRecette.hpp"
+#include "tests/RaccordQA.hpp"
 #endif
 #include "Profil.hpp"
 #include "VoyageLootUI.hpp"
@@ -258,7 +259,8 @@ struct PorteGPU {
     int orientationApresPleinEcran; // 0 aucune, 1 portrait, 2 paysage
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     id<MTLRenderPipelineState> renduVolume;
-    std::unique_ptr<challenger::Defi> defiQA;
+    std::shared_ptr<challenger::Defi> defiQA;
+    std::unique_ptr<raccordqa::Sequence> raccordVolumeQA;
     volumecouloir::DirectionBanc defiDirectionQA;
     bool defiAutoriseQA,defiServiceQA,defiPerduQA,defiPriseQA,defiBilleVueQA,defiPauseVerifieeQA;
     unsigned defiImagesQA,defiTickPauseQA,defiEvenementQA,defiRotationsQA;
@@ -300,6 +302,11 @@ struct PorteGPU {
         else if([directionDefi isEqualToString:@"haut"])defiDirectionQA=D::monte;
         else if([directionDefi isEqualToString:@"bas"])defiDirectionQA=D::descend;
         else if([directionDefi isEqualToString:@"droit"])defiDirectionQA=D::ligne;
+        else if([directionDefi isEqualToString:@"raccord"]){
+            bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil,"Raccord hors écran uniquement");
+            defiDirectionQA=D::combine;
+            raccordVolumeQA=std::make_unique<raccordqa::Sequence>();
+        }
         else bitume::verifier(false,"Direction de défi QA invalide");
         NSString* essaiDefi=envDefi[@"RICOCHEY_QA_DEFI_RECETTE"];
         if(essaiDefi){
@@ -330,7 +337,7 @@ struct PorteGPU {
         bitume::verifier(!envDefi[@"RICOCHEY_QA_PROFIL"]&&!envDefi[@"RICOCHEY_QA_POSE"]&&
                          !envDefi[@"RICOCHEY_QA_CHOIX_VOL"],"Le défi QA est indépendant des profils et autres recettes");
         self.frame=NSMakeRect(0,0,1100,690);
-        if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA)self.frame=NSMakeRect(0,0,640,414);
+        if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA||raccordVolumeQA)self.frame=NSMakeRect(0,0,640,414);
     }
 #endif
     NSString* cheminProfil=nil;
@@ -1215,7 +1222,12 @@ struct PorteGPU {
             case 126:haut=YES;return;
             default:
                 if(!e.isARepeat&&[e.charactersIgnoringModifiers.lowercaseString isEqualToString:@"r"]){
-                    defiQA.reset();[self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
+                    if(raccordVolumeQA){
+                        if(!raccordVolumeQA->perdu())return;
+                        raccordVolumeQA->reprendre();
+                        defiQA=raccordVolumeQA->course.instance();
+                    }else defiQA.reset();
+                    [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
                 }return;
         }
     }
@@ -1383,7 +1395,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(defiAutoriseQA&&!defiQA){
             bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Support de matériaux du défi indisponible");
-            defiQA=std::make_unique<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA,navetteVolumeQA);
+            defiQA=raccordVolumeQA?raccordVolumeQA->course.instance():std::make_shared<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA,navetteVolumeQA);
             etat.ecran=E::Jeu;etat.confort=true;partieProfil=false;
             printf("DÉFI VOLUME : vrai banc Metal ; profil=%d ; production inchangée.\n",int(bool(profil)));
             if(!horsEcran)self.window.title=@"Ricochey · Défi des virages (QA)";
@@ -1598,7 +1610,7 @@ struct PorteGPU {
         }
         const bool gele=poseUnreal&&(!conteVolQA||ageDubQA!=nil);
         NSString* volumeQA=test&&gele?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"]:nil;
-        const bool defiActif=bool(defiQA);
+        const bool defiActif=bool(defiQA),capturesRaccord=bool(raccordVolumeQA);
         const bool bancVolume=defiActif||[volumeQA hasPrefix:@"volume-"];
         const bool volumeMobile=[volumeQA hasPrefix:@"volume-mobile"];
         if(volumeMobile&&images<=2)horlogeVolume=t;
@@ -1608,7 +1620,7 @@ struct PorteGPU {
         if(verifierFissure&&images==16)partie.poseQA(0,700,0,.001f);
 #else
         const bool gele=false,verifierDemo=false,verifierEffets=false,verifierFissure=false,verifierRaccord=false;
-        constexpr bool volumeMobile=false,conteVolQA=false,defiActif=false;
+        constexpr bool volumeMobile=false,conteVolQA=false,defiActif=false,capturesRaccord=false;
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* choixTitreQA=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"]:nil;
@@ -1967,7 +1979,24 @@ struct PorteGPU {
                     frappe(NSEventTypeKeyDown,49,@" ");
                 }
             }
-            if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
+            if(raccordVolumeQA){
+                auto& seq=*raccordVolumeQA;
+                if(seq.perdu())frappe(NSEventTypeKeyDown,15,@"r");
+                for(int i=0;i<32&&!seq.fin()&&!seq.perdu();++i){
+                    const auto o=seq.commande();
+                    const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
+                    auto souris=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
+                        timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                    [self mouseMoved:souris];
+                    if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
+                    if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                    FRicocheyInputFrame in{};
+                    Partie::souris(in,position.x,position.y,1,1);
+                    in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA;
+                    seq.pas(o,in);
+                    if(seq.photo())break;
+                }
+            }else if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
                 const auto planDefi=defiRecetteQA?defirecette::plan(defiDirectionQA):std::nullopt;
                 const auto tick=defiQA->etat().tick;
                 const bool captureNavette=(tick>=96&&tick<112)||tick>=260;
@@ -3181,6 +3210,8 @@ struct PorteGPU {
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* photoClavier=photoNavette;
+        if(raccordVolumeQA&&dossier&&raccordVolumeQA->photo())
+            photoClavier=[NSString stringWithFormat:@"Raccord-%u-%04u.png",raccordVolumeQA->course.reprises(),defiQA->etat().tick];
         if(navetteVolumeQA&&dossier&&defiQA){
             const auto tick=defiQA->etat().tick;
             if(tick==106||tick==271||tick==272||tick==navetterecette::fin)
@@ -3242,7 +3273,7 @@ struct PorteGPU {
             if(images==20)photoClavier=@"Clavier-Pause.png";
             if(images==34)photoClavier=@"Clavier-Instruments.png";
         }
-            if(test&&dossier&&(photoClavier||(!verifierClavier&&!verifierManette&&
+            if(test&&dossier&&(photoClavier||(!capturesRaccord&&!verifierClavier&&!verifierManette&&
            (imageArcade||imageRaccord||imageFissure||imageFx||imageDemo||
             (gele?(!volumeMobile&&!retoursQA&&images==8):images==3||images==(verifierRaccord?12u:170u)||clipImage))))){
             pixels=[self.device newBufferWithLength:stride*tex.height options:MTLResourceStorageModeShared];
@@ -3289,6 +3320,11 @@ struct PorteGPU {
         }
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(raccordVolumeQA&&raccordVolumeQA->fin()){
+            raccordVolumeQA->valider();
+            bitume::verifier(!profil&&(!dossier||captures==8),"Raccord : profil ou captures incorrects");
+            exit(0);
+        }
         if(defiActif&&navetteVolumeQA&&(defiQA->etat().tick>=navetterecette::fin||images>=115||defiQA->etat().termine)){
             using N=navetterecette::Cas;
             const auto cas=*navetteVolumeQA;
@@ -3567,7 +3603,7 @@ int main(int argc,char** argv){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                const unsigned limite=(std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
+                const unsigned limite=([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
                 for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }

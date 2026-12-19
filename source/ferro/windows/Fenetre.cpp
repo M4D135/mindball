@@ -1295,12 +1295,14 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             a.dessiner(0,false,false);
             std::array<int,loot::Nombre> compte{};
             int objets=0;
-            for(const auto& o:a.cadre.objets)if(int(o.pose.centre.w)==scene::Bonus){
+            // Le décor de la salle suivante est déjà soumis au rendu.
+            // Le seul catalogue d'essai est le sas courant, pas son aperçu.
+            for(const auto& o:a.cadre.objets)if(o.secteur==0&&int(o.pose.centre.w)==scene::Bonus){
                 const int i=int(o.pose.matiere.z)-1;
                 if(i>=0&&i<loot::Nombre)++compte[i];
                 ++objets;
             }
-            exige(objets==5,"Cinq objets visibles dans la vraie scène WARP");
+            exige(objets==5,"Cinq objets du sas courant rendus dans la vraie scène WARP");
             if(!temoin)for(int n:compte)exige(n==1,"Chaque silhouette partagée a été dessinée");
             const auto nom=std::wstring(L"Objets-")+(compact?L"Compact-":L"Paysage-")+(temoin?L"Temoin.bmp":L"Cinq.bmp");
             exige(a.rendu->couleurs(log.parent_path()/nom)>500,"Cinq objets, rendu Direct3D non vide");

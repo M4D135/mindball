@@ -233,9 +233,9 @@ if(RICOCHEY_PARITE_QA)
         "${PRIVE}/RicocheyAutoPilotBrain.cpp")
     target_link_libraries(RenduRelaisWindows PRIVATE winmm)
     add_executable(ControlePrisme "${FERRO}/tests/PrismeFractal.cpp")
-    add_executable(ControleOptique "${FERRO}/tests/OptiquePassage.cpp")
+    add_executable(ControleOptique "${FERRO}/tests/OptiquePassage.cpp" "${FERRO}/Portes.cpp")
     add_executable(ControleConte "${FERRO}/tests/TranseConte.cpp")
-    add_executable(ControleOeilSas "${FERRO}/tests/OeilSas.cpp"
+    add_executable(ControleOeilSas "${FERRO}/tests/OeilSas.cpp" "${FERRO}/Portes.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
     add_executable(ControleChoix "${FERRO}/tests/ChoixRealite.cpp"

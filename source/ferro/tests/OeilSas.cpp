@@ -1,10 +1,35 @@
 #include "OeilSas.hpp"
+#include "Portes.hpp"
 #include <cassert>
 #include <cstdio>
 
 int main(){
     using B=ERicocheyPowerUpKind;
     using E=ERicocheySimEvent;
+    // Point.Y -> -Z Unreal -> +Y FERRO. Contrôler l'emplacement
+    // du motif sur les vraies lèvres, pas sur un inverse du même signe.
+    for(float signe:{-1.f,1.f}){
+        scene::Scene s;
+        s.vue.monde={420,260,0,0};s.vue.projection={1100,690,510,0};
+        s.poser(scene::Bloc,scene::Porte,{0,0,960},{1,1,1},{1,1,1,1});s.objets.back().porte=0;
+        FRicocheyHoleData ouverture;
+        ouverture.Shape="rect";ouverture.Width=228.f;ouverture.Height=184.f;
+        ouverture.X=-53.f;ouverture.Y=signe*122.f;ouverture.Rotation=signe*13.f;
+        s.portes.push_back({0,420,260,178,{ouverture}});
+        fx::Effets e;e.commencerVision(B::RealiteBleue,true);e.avancer(1.6f,false);
+        const auto motif=oeilsas::construire(s,e,false);
+        assert(motif.nombre==oeilsas::Maximum);
+        const auto m=portes::maillage(420,260,178,{ouverture});
+        float haut=1.e7f,bas=-1.e7f;unsigned levres=0;
+        for(const auto& v:m)if(v.t[3]>.5f){
+            haut=std::min(haut,v.p[1]);bas=std::max(bas,v.p[1]);++levres;
+        }
+        assert(levres>8);
+        for(unsigned i=0;i<motif.nombre;++i){
+            const auto& t=motif.traits[i];
+            assert(haut<t.centre.y&&t.centre.y<bas&&signe*t.centre.y>0);
+        }
+    }
     for(const bool compact:{false,true})for(const int choix:{-1,0,1}){
         Partie p;
         assert(p.reprendreVoyage({.section=74,.vies=5,.bareme=2}));
@@ -50,7 +75,7 @@ int main(){
                         t.centre.z<o.pose.centre.z+s.portes[o.porte].epaisseur){
                         const auto& gate=s.portes[o.porte];
                         if(gate.trous.Num()!=1)continue;
-                        entre|=FRicocheyLevelPack::OpeningAdmits(gate.trous[0],{t.centre.x,-t.centre.y},6.f);
+                        entre|=FRicocheyLevelPack::OpeningAdmits(gate.trous[0],{t.centre.x,t.centre.y},6.f);
                     }
                 assert(entre);
             }

@@ -45,9 +45,9 @@ inline Motif construire(const scene::Scene& s,const fx::Effets& e,bool confort){
     const auto tracer=[&](FVector2D a,FVector2D b,float profondeur,float force,float ep){
         const auto delta=b-a;
         auto& p=m.traits[m.nombre++];
-        p.centre={float((a.X+b.X)*.5),float(-(a.Y+b.Y)*.5),z+profondeur,float(scene::Ligne)};
+        p.centre={float((a.X+b.X)*.5),float((a.Y+b.Y)*.5),z+profondeur,float(scene::Ligne)};
         p.taille={float(delta.Size())+.7f,ep,2.4f,0};
-        p.angles.z=float(-std::atan2(delta.Y,delta.X)*(180./std::numbers::pi));
+        p.angles.z=float(std::atan2(delta.Y,delta.X)*(180./std::numbers::pi));
         // Bleu ardoise et vert minéral, pas de lueur blanche/stroboscope.
         p.teinte={.19f,.43f,.48f,amplitude*force};
     };

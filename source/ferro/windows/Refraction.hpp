@@ -23,7 +23,7 @@ inline Refraction refraction(const scene::Scene& plan,const Partie& jeu,const fx
     r.profil={dose,float(jeu.temps()),float(e.motif+variante),float(masques.nombre)};
     r.signature={e.signatureVision.x,e.signatureVision.y,e.signatureVision.z,e.signatureVision.w};
     r.billes=masques.zones;
-    r.sas=optiquepassage::construire(plan,true);
+    r.sas=optiquepassage::construire(plan);
     const auto& simulation=jeu.etat();
     const float a=jeu.demiRaquette();
     const float d=float(simulation.Travel)+FRicocheyOriginalArtSpec::PaddleDepth-c.oeil.z;

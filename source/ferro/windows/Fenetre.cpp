@@ -247,8 +247,8 @@ struct Application {
         jeu.pas(entree);
         if(jeu.voyageLong()&&(jeu.etat().Stage!=salle||jeu.victoire()))enregistrer();
         if(jeu.arcade()){
-            if(jeu.ciblesArcade()!=cibles)effets.bonus(ERicocheyPowerUpKind::X2);
-            else if(jeu.chapitreVoyage(jeu.etat().Stage)!=jeu.chapitreVoyage(salle))effets.bonus(ERicocheyPowerUpKind::Shield);
+            if(jeu.ciblesArcade()!=cibles)effets.accentArcade(ERicocheyPowerUpKind::X2);
+            else if(jeu.chapitreVoyage(jeu.etat().Stage)!=jeu.chapitreVoyage(salle))effets.accentArcade(ERicocheyPowerUpKind::Shield);
         }
         const auto n=scene::Scene::paletteNeon(jeu.stage().Theme,false);
         effets.pas(jeu,{n.x,n.y,n.z,n.w},confort);
@@ -748,6 +748,30 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     a.rendu->couleurs(log.parent_path()/L"Ferrures-Paysage-Sans.bmp");
     SendMessageW(f,WM_KEYDOWN,'C',0);
     SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    using B=ERicocheyPowerUpKind;
+    float minCapsule=100.f,maxCapsule=0.f;
+    for(unsigned k=0;k<13;++k){
+        const auto d=fx::Effets::dureeCapsule(B(k));minCapsule=std::min(d,minCapsule);maxCapsule=std::max(d,maxCapsule);
+    }
+    exige(minCapsule==5.5f&&maxCapsule==9.5f,"13 visions de 5,5 à 9,5 s, durée indépendante du pouvoir");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    photo(L"Capsule-Windows-Repos.bmp",true);
+    a.effets.bonus(B::Fog);a.effets.avancer(6.f,false);
+    a.effets.accentArcade(B::Shield);
+    exige(a.effets.capsuleActive()&&a.effets.capsuleSon==B::Fog&&a.effets.doseCapsule(false)>.7f&&
+          photo(L"Capsule-Windows-Apres-6s.bmp",true)>100,
+          "À six secondes, Fog est visible et un accent du Voyage ne l’écrase pas");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    photo(L"Capsule-Windows-Confort.bmp",true);
+    a.effets.avancer(3.5f+1.f/120.f,true);
+    exige(!a.effets.capsuleActive()&&a.effets.doseCapsule(false)==0.f&&a.effets.deformationSon(false)==0.f,
+          "À la première image après 9,5 secondes, la vision est éteinte et le son sec");
+    photo(L"Capsule-Windows-Confort-Repos.bmp",true);
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    photo(L"Capsule-Windows-Fin.bmp",true);
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+#endif
     using Phase=consignevoyage::Phase;
     exige(info.phase==Phase::Duel&&!info.passageBoss,"Le boss fermé conseille de viser les modules");
     const wchar_t* langues[]={L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS"};

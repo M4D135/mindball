@@ -72,6 +72,14 @@ jobs:
           if ((Get-FileHash build-parite/Pose-Onde-Zero.bmp).Hash -ne (Get-FileHash build-parite/Pose-Onde-Hors-Portee.bmp).Hash) {
             throw 'Une onde hors de portée change des pixels en avance.'
           }
+          python source/ferro/windows/comparer_captures.py build-parite/Capsule-Windows-Repos.bmp build-parite/Capsule-Windows-Apres-6s.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Capsule-Windows-Repos.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Fin.bmp).Hash) {
+            throw 'La capsule laisse des pixels après sa fin.'
+          }
+          if ((Get-FileHash build-parite/Capsule-Windows-Confort.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Confort-Repos.bmp).Hash) {
+            throw 'Le mode Confort affiche encore la vision de capsule.'
+          }
       - name: Fabriquer le ZIP à partir de l’exécutable testé
         shell: pwsh
         run: |
@@ -118,6 +126,7 @@ jobs:
             build-parite/Ricochey-Cockpit.txt
             build-parite/Cockpit-Windows-*.bmp
             build-parite/Cockpit-Aide-*.bmp
+            build-parite/Capsule-Windows-*.bmp
             build-parite/Ferrures-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp

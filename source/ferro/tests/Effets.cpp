@@ -95,10 +95,23 @@ int main(){
         assert(visible.reflet.onde.w==0&&neutre.reflet.onde.w==0); // Un bonus seul n'amorce pas d'onde.
         neutre.construire(jeu,1100,690,false,true,&arcade);
         assert(neutre.reflet.onde.w==0);
-        arcade.avancer(1.2f,false);
-        assert(arcade.intensiteArcade(0,false).x==0);
+        assert(arcade.capsuleActive());
+        const auto capsu=arcade.capsuleSon;
+        const auto compte=arcade.bonusVisuels;
+        arcade.accentArcade(B::Shield);
+        assert(arcade.capsuleSon==capsu&&arcade.bonusVisuels==compte);
+        arcade.avancer(3.0f,false);
+        assert(arcade.doseCapsule(false)>.7f&&arcade.doseCapsule(true)==0);
+        arcade.avancer(fx::Effets::dureeCapsule(bonus[i]),false);
+        assert(!arcade.capsuleActive()&&arcade.intensiteArcade(0,false).x==0);
+
     }
     assert(arcade.bonusVisuels==4);
+    arcade.accentArcade(B::Fog);arcade.avancer(.36f,false);
+    assert(arcade.intensiteArcade(0,false).x>0.f&&!arcade.capsuleActive());
+    assert(arcade.doseCapsule(false)==0.f&&arcade.deformationSon(false)==0.f);
+    arcade.avancer(1.35f,false);
+    assert(arcade.intensiteArcade(0,false).x==0.f);
     unsigned gels=0,pastilles=0,radio=0;
     for(unsigned i=0;i<13;++i){
         const auto type=static_cast<B>(i);const auto p=fx::Effets::profilCapsule(type);
@@ -110,8 +123,12 @@ int main(){
         arcade.bonus(type);arcade.avancer(.48f,false);
         assert((arcade.deformationSon(false)>0)==(p.radio>0));
         assert(arcade.deformationSon(false)<=.45f&&arcade.deformationSon(true)==0);
-        arcade.avancer(1.3f,false);
+        assert(arcade.doseCapsule(false)>.9f);
+        arcade.avancer(fx::Effets::dureeCapsule(type)-1.0f,false);
+        assert(arcade.doseCapsule(false)>0.f&&arcade.doseCapsule(false)<.3f);
         assert(arcade.deformationSon(false)==0);
+        arcade.avancer(1.f,false);
+        assert(!arcade.capsuleActive());
     }
     assert(gels>4&&pastilles>4&&radio>2&&radio<13);
     std::printf("Capsules : %u gélules, %u comprimés, 13 profils optiques, %u traitements radio bornés.\n",gels,pastilles,radio);

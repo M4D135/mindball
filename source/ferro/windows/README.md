@@ -152,3 +152,7 @@ Infini choisit l’arrangement de l’atelier ; trois partitions originales
 s’enchaînent sur la mesure sans redémarrage du fond musical. La qualification
 vérifie la production PCM par le vrai mélangeur, distincte d’une mesure de
 sortie WaveOut ou d’une écoute sur le PC.
+
+Les visions des capsules durent entre 5,5 et 9,5 secondes selon leur type ;
+les pouvoirs, collisions et vitesses de la simulation ne changent pas.
+Confort masque les visions et leur traitement audio.

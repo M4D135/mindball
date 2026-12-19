@@ -58,33 +58,55 @@ struct Effets {
         const unsigned i=unsigned(k);
         return profils[i<std::size(profils)?i:std::size(profils)-1];
     }
-    float arcade=0,quantiteRadio=0;
+    float arcade=0,quantiteRadio=0,dureeVision=0;
+    bool visionRamassee=false;
     ERicocheyPowerUpKind capsuleSon=ERicocheyPowerUpKind::Other;
     int motif=Prisme;
     V couleurArcade{},signatureVision{};
     unsigned bonusVisuels=0;
-    void bonus(ERicocheyPowerUpKind kind){
+    static float dureeCapsule(ERicocheyPowerUpKind type){
+        // Durées de mise en scène, indépendantes des bonus de simulation.
+        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f};
+        const auto i=unsigned(type);
+        return durees[i<std::size(durees)?i:std::size(durees)-1];
+    }
+    void commencerVision(ERicocheyPowerUpKind kind, bool ramassee){
         const auto p=profilCapsule(kind);
-        motif=p.motif;couleurArcade=p.couleur;signatureVision=p.vision;quantiteRadio=p.radio;
-        capsuleSon=kind;
+        motif=p.motif;couleurArcade=p.couleur;signatureVision=p.vision;
+        quantiteRadio=ramassee?p.radio:0.f;
+        capsuleSon=kind;visionRamassee=ramassee;
+        dureeVision=ramassee?dureeCapsule(kind):1.34f;
         arcade=1;++bonusVisuels;
     }
+    void bonus(ERicocheyPowerUpKind kind){commencerVision(kind,true);}
+    bool capsuleActive() const{return visionRamassee&&arcade>0.f;}
+    void accentArcade(ERicocheyPowerUpKind kind){
+        if(!capsuleActive())commencerVision(kind,false);
+    }
+    float doseCapsule(bool confort) const{
+        return !confort&&capsuleActive()?doseVision():0.f;
+    }
     float deformationSon(bool confort) const{
-        if(confort||arcade<=0)return 0;
-        const float t=std::clamp(arcade,0.f,1.f);
-        // Même montée douce que l'image, mais sortie anticipée : le
-        // signal redevient sec avant la fin du dernier reflet.
-        return quantiteRadio*lisse((1.f-t)/.24f)*lisse(t/.73f);
+        if(confort||!capsuleActive()||quantiteRadio<=0.f)return 0;
+        const float age=(1.f-arcade)*dureeVision;
+        const float reste=dureeVision*arcade;
+        // Le son se dissipe un peu avant le dernier reflet.
+        return quantiteRadio*lisse(age/.82f)*lisse((reste-.62f)/1.95f);
     }
     static float lisse(float u){
         const float a=std::clamp(u,0.f,1.f);
         return a*a*(3.f-2.f*a);
     }
+    float doseVision() const{
+        if(arcade<=0.f)return 0.f;
+        const float age=(1.f-arcade)*dureeVision, reste=arcade*dureeVision;
+        return lisse(age/(visionRamassee?.43f:.25f))*lisse(reste/(visionRamassee?2.45f:.80f));
+    }
     V intensiteArcade(float boost,bool confort) const {
         if(confort)return {};
         const float phase=1.f-std::clamp(arcade,0.f,1.f);
         // Un seul gonflement lisse, pas de stroboscope ni de flash de plein écran.
-        const float enveloppe=lisse(phase/.20f)*lisse((1.f-phase)/.61f);
+        const float enveloppe=doseVision();
         const float vitesse=std::clamp(boost,0.f,1.f);
         return {enveloppe,vitesse*vitesse,phase,float(motif)};
     }
@@ -96,7 +118,7 @@ struct Effets {
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
         prise=std::max(0.f,prise-dt/.35f);
-        arcade=std::max(0.f,arcade-dt/(1.22f+.24f*std::abs(signatureVision.y)));
+        if(arcade>0.f)arcade=std::max(0.f,arcade-dt/dureeVision);
         for(auto& f:fissures)f.flash=std::max(0.f,f.flash-dt/.14f);
         for(auto& e:elements){
             if(confort){e.reste=0;continue;}

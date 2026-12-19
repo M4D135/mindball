@@ -199,7 +199,7 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     return .17f+.135f*lobes+.028f*contre;
 }
 static float2 champCapsule(float3 q,float2 demi,float4 dose,float attache){
-    return q.xy*(1.f+dose.x*attache*gonflementCapsule(q,demi,dose));
+    return q.xy*(1.f+1.14f*dose.x*attache*gonflementCapsule(q,demi,dose));
 }
 static void transeParoi(thread float3& q,thread float3& n,int face,
                        constant Camera& c,constant TranseVolume& vision){
@@ -1306,7 +1306,9 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte*=mix(1.f,atmos.z,recul*reculLigne);
         air=mix(air,.008f+neon*.055f,recul*.72f);
     }
-    if(mat<=1&&vision.dose.x>.001f&&int(vision.dose.z)%8<4){
+    const bool cloisonVision=mat==2&&v.tangentePorte.w<.49f;
+    const bool solideVision=mat==3||cloisonVision;
+    if((mat<=1||solideVision)&&vision.dose.x>.001f&&int(vision.dose.z)%8<4){
         // Nouvelle lumière en espace monde. Pas de voile posé sur l’écran :
         // la profondeur, les normales déplacées et les matières la modulent.
         const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
@@ -1336,7 +1338,28 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             mix(prismesA[genre],prismesB[genre],flux);
         const float niveau=clamp(dot(max(teinte,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
         const float irisation=.47f+.25f*abs(n.z)+.18f*flux;
-        teinte=mix(teinte,pigment*(.28f+niveau*1.35f),saturate(vision.dose.x*irisation));
+        if(!solideVision){
+            teinte=mix(teinte,pigment*(.28f+niveau*1.35f),saturate(vision.dose.x*irisation));
+        }else{
+            // Vagues de relief éclairées sur la matière à sa profondeur
+            // réelle. Pas de changement du clip/stencil, ni du chanfrein
+            // intérieur du sas, donc l'ouverture, le contact et la boule
+            // occultée sont vrais même au maximum du mirage.
+            const float3 q=v.monde;
+            const float d=distance(q,c.oeil.xyz);
+            const float visible=smoothstep(85.f,250.f,d)*(1.f-smoothstep(4300.f,6800.f,d));
+            const float a=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*vision.dose.y;
+            const float b=q.y*.027f-q.x*.011f-q.z*.009f+.72f*vision.dose.y;
+            const float t=sin(a)*.56f+sin(b)*.29f+sin(a*2.07f+b*.62f)*.15f;
+            const float S=saturate(vision.dose.x*visible);
+            const float3 tangent=normalize(float3(1.f,.10f,.23f)-n*dot(n,float3(1.f,.10f,.23f))+.001f);
+            const float3 bitangent=cross(n,tangent);
+            const float3 nv=normalize(n+S*(tangent*cos(a)*.48f+bitangent*cos(b)*.31f));
+            const float lampe=.35f+.65f*abs(dot(nv,normalize(float3(-.41f,-.37f,-.83f))));
+            const float ombre=.54f+.44f*smoothstep(-.8f,.78f,t);
+            const float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            teinte=mix(teinte,pierre,S*(cloisonVision?.69f:.81f));
+        }
     }
     if(trace.x>.001f){
         // Seulement paroi/voûte. La tôle, la pénombre et le miroir restent

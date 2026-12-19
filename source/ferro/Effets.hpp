@@ -89,11 +89,15 @@ struct Effets {
     int motif=Prisme;
     V couleurArcade{},signatureVision{};
     unsigned bonusVisuels=0;
-    static float dureeCapsule(ERicocheyPowerUpKind type){
+    static float dureeAudio(ERicocheyPowerUpKind type){
         // Durées de mise en scène, indépendantes des bonus de simulation.
         constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f,9.f,10.f,10.f};
         const auto i=unsigned(type);
         return durees[i<std::size(durees)?i:std::size(durees)-1];
+    }
+    static float dureeCapsule(ERicocheyPowerUpKind type){
+        // Seulement la durée visuelle : ni acquisition ni lois du bonus.
+        return dureeAudio(type)+3.5f;
     }
     void commencerVision(ERicocheyPowerUpKind kind, bool ramassee){
         const auto p=profilCapsule(kind);
@@ -114,7 +118,7 @@ struct Effets {
     float deformationSon(bool confort) const{
         if(confort||!capsuleActive()||quantiteRadio<=0.f)return 0;
         const float age=(1.f-arcade)*dureeVision;
-        const float reste=dureeVision*arcade;
+        const float reste=dureeAudio(capsuleSon)-age;
         // Audio seul : entrée brève et queue encore lisible jusqu'au dernier reflet.
         return quantiteRadio*lisse(age/.28f)*lisse((reste-.12f)/.72f);
     }
@@ -125,7 +129,7 @@ struct Effets {
     float doseVision() const{
         if(arcade<=0.f)return 0.f;
         const float age=(1.f-arcade)*dureeVision, reste=arcade*dureeVision;
-        return lisse(age/(visionRamassee?.43f:.25f))*lisse(reste/(visionRamassee?2.45f:.80f));
+        return lisse(age/(visionRamassee?.43f:.25f))*lisse(reste/(visionRamassee?3.2f:.80f));
     }
     V intensiteArcade(float boost,bool confort) const {
         if(confort)return {};

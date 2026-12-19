@@ -58,7 +58,7 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
     if(intensite>.001f){
         const float2 q=f.uv-.5f;
         const float distance=length(q*float2(1.05f,1.f));
-        const float exterieur=smoothstep(.300f,mix(.590f,.525f,capsule),distance);
+        const float exterieur=smoothstep(mix(.300f,.226f,capsule),mix(.590f,.477f,capsule),distance);
         // Les six sphères partagent la réserve : un côté du prisme
         // ne peut pas récupérer la silhouette d'une autre bille.
         float marge=1.f;
@@ -166,11 +166,11 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
             const float biais=variante>=16?1.f:-1.f;
             const float etirement=distorsion*.082f*sin(9.f*q.y+6.f*q.x+phase*.91f);
             float2 delta=(normale*(radial*(1.f+.70f*distorsion)+etirement*biais)+
-                          tangent*(axial*(1.f+1.21f*distorsion)-etirement*.71f))*force;
+                          tangent*(axial*(1.f+1.21f*distorsion)-etirement*.71f))*force*(1.f+.42f*capsule);
             // Même en additionnant les trois canaux, on parcourt moins
             // que la distance libre vers n'importe quel disque protégé.
-            // .56*(1+.45) < 1/1.15, même pour le masque elliptique des billes.
-            const float reserve=max(0.f,marge)*mix(.38f,.56f,distorsion);
+            // .59*(1+.45) < 1/1.15, même pour le masque elliptique des billes.
+            const float reserve=max(0.f,marge)*mix(.38f,.59f,max(distorsion,capsule*.81f));
             delta*=min(1.f,reserve/max(.0001f,length(delta)));
             const float spectre=signature*(.018f+.037f*saturate(r.bonus.z)+.037f*distorsion)*force;
             float2 divergence=(normale*.72f+tangent*.28f)*spectre;

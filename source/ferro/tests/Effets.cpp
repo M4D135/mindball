@@ -249,8 +249,8 @@ int main(){
         assert((arcade.deformationSon(false)>0)==(p.radio>0));
         assert(arcade.deformationSon(false)<=.45f&&arcade.deformationSon(true)==0);
         assert(arcade.doseCapsule(false)>.9f);
-        arcade.avancer(fx::Effets::dureeCapsule(type)-1.0f,false);
-        assert(arcade.doseCapsule(false)>0.f&&arcade.doseCapsule(false)<.3f);
+        arcade.avancer(fx::Effets::dureeAudio(type)-1.0f,false);
+        assert(arcade.doseCapsule(false)>.98f); // la vision se prolonge après le retour sonore
         // L'audio prolonge volontairement sa descente : à ~520 ms de
         // la fin, il reste un retour faible avant les 120 ms sèches.
         const float debutQueue=arcade.deformationSon(false);
@@ -268,7 +268,11 @@ int main(){
             if(pas==42)assert(arcade.capsuleActive()&&audio==0.f);
             dernier=audio;
         }
-        arcade.avancer(.05f,false); // après l'expiration, même au pas suivant
+        arcade.avancer(.05f,false);
+        assert(arcade.doseCapsule(false)>.98f&&arcade.deformationSon(false)==0.f);
+        arcade.avancer(2.5f,false);
+        assert(arcade.doseCapsule(false)>0.f&&arcade.doseCapsule(false)<.25f);
+        arcade.avancer(1.05f,false); // après l'expiration, même au pas suivant
         assert(!arcade.capsuleActive()&&arcade.deformationSon(false)==0.f&&arcade.deformationSon(true)==0.f);
     }
     assert(gels>4&&pastilles>4&&radio>2&&radio<13);

@@ -283,7 +283,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -305,7 +305,8 @@ struct Application {
         const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule);
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
         const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
-        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif);
+        const auto optique=refracter?win::refraction(cadre,jeu,effets,confort):win::Refraction{};
+        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif,optique);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -1160,7 +1161,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             const auto etatCapsule=a.jeu.sauvegardeVoyage();
             const auto nom=std::wstring(L"Transe-")+(compact?L"Compact-":L"Paysage-")+(lent?L"Slow-":L"Bigger-");
             const auto captureVolume=[&](const wchar_t* phase,bool teinte=true){
-                a.dessiner(0,false,false,true,true,teinte);
+                a.dessiner(0,false,false,true,true,teinte,true,false);
                 exige(a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,"Capture WARP même état, même raquette");
             };
             const auto collecteReelle=a.effets;
@@ -1214,7 +1215,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};
         const auto nom=std::wstring(L"Conte-")+(compact?L"Compact-":L"Paysage-");
         const auto captureConte=[&](const wchar_t* phase,bool actif){
-            a.dessiner(0,false,false);
+            a.dessiner(0,false,false,true,true,true,true,false);
             const auto n=a.rendu->archesDessinees();
             exige((n>0)==actif&&a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
                   "Arches réellement dessinées seulement en phase active du Conte");
@@ -1257,7 +1258,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};
         const auto nom=std::wstring(L"Prisme-")+(compact?L"Compact-":L"Paysage-");
         const auto capturePrisme=[&](const wchar_t* phase,bool actif){
-            a.dessiner(0,false,false);
+            a.dessiner(0,false,false,true,true,true,true,false);
             const auto n=a.rendu->veinesDessinees();
             exige((n>0)==actif&&n<=prismefractal::limite&&
                   a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
@@ -1308,7 +1309,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         fx::Effets reserve;reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
         const auto nom=std::wstring(L"Choix-")+(compact?L"Compact-":L"Paysage-")+(sens<0?L"Rouge-":L"Bleu-");
         const auto captureChoix=[&](const wchar_t* phase,bool teinte=true){
-            a.dessiner(0,false,false,true,true,teinte,false);
+            a.dessiner(0,false,false,true,true,teinte,false,false);
             exige(a.rendu->archesDessinees()==0&&
                   a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
                   "Ni arche Glue, ni capture vide dans ce choix");
@@ -1317,7 +1318,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets=reserve;a.effets.avancer(1.6f,false);
         captureChoix(L"Volume",false);captureChoix(L"Vision");
         const auto comparerOeil=[&](bool actif){
-            a.dessiner(0,false,false,true,true,true,actif);
+            a.dessiner(0,false,false,true,true,true,actif,false);
             const auto traits=a.rendu->traitsOeilDessines();
             exige(traits==(actif&&type==B::RealiteBleue?oeilsas::Maximum:0u),
                   "Œil de 20 traits uniquement dans un vrai sas du choix bleu");
@@ -1334,6 +1335,42 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.dessiner(0,false,false);
         exige(a.rendu->traitsOeilDessines()==0,"Le choix bleu ne laisse pas de symbole en Confort");
         exige(a.jeu.trajectoireQA()==memoire,"Les deux visions de réalité laissent la trajectoire intacte");
+        if(type==B::RealiteBleue){
+            SendMessageW(f,WM_KEYDOWN,'C',0);
+            a.effets=reserve;a.effets.avancer(1.6f,false);
+            const auto panneau=a.jeu.stage().Gates[0].Z;
+            win::Refraction zones;
+            // Une vraie ouverture mise près du bord de la réserve optique,
+            // sans injecter de porte ou de forme dans le niveau publié.
+            for(float avant:{475.f,360.f,265.f,185.f}){
+                const float distance=panneau-avant;
+                a.jeu.poseQA(distance,distance+150.f,0,25.f);
+                a.cadre.construire(a.jeu,float(W),float(H),false,false,&a.effets,true,true,true,true);
+                zones=win::refraction(a.cadre,a.jeu,a.effets,false);
+                if(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f)break;
+            }
+            exige(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f,
+                  "Masques réels du sas, de la bille et du cadre simultanément présents");
+            const auto nom=std::wstring(L"Refraction-")+(compact?L"Compact-":L"Paysage-");
+            const auto capture=[&](const wchar_t* phase,bool active){
+                a.dessiner(0,false,false,true,true,true,false,active);
+                exige(a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
+                      "Pixels Direct3D de réfraction au même pas figé");
+            };
+            const auto stable=a.jeu.trajectoireQA();
+            capture(L"Volume-seul",false);capture(L"Actif",true);
+            std::ofstream regions(log.parent_path()/(nom+L"Masques.txt"));
+            exige(regions.good(),"Masques projetés du vrai rendu écrits");
+            const auto noter=[&](const char* genre,const scene::V& p){
+                if(p.z>0.f)regions<<genre<<' '<<p.x<<' '<<p.y<<' '<<p.z<<' '<<p.w<<'\n';
+            };
+            for(const auto& p:zones.billes)noter("bille",p);
+            for(const auto& p:zones.cadres)noter("cadre",p);
+            for(const auto& p:zones.sas)noter("sas",p);
+            SendMessageW(f,WM_KEYDOWN,'C',0);
+            capture(L"Confort-Temoin",false);capture(L"Confort-Actif",true);
+            exige(a.jeu.trajectoireQA()==stable,"Le passage couleur ne touche ni caméra ni physique");
+        }
     }
     for(const bool compact:{false,true}){
         a.revenirTitre();a.point.reset();a.selection=Voyage;

@@ -16,6 +16,7 @@
 #include "../TranseConte.hpp"
 #include "../PrismeFractal.hpp"
 #include "../OeilSas.hpp"
+#include "Refraction.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -98,7 +99,7 @@ class Moteur {
     scene::V impact{},eclat{};
     ComPtr<ID3D11InputLayout> disposition;
     ComPtr<ID3D11RasterizerState> raster;
-    std::array<ComPtr<ID3D11Buffer>,7> constantes;
+    std::array<ComPtr<ID3D11Buffer>,8> constantes;
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
@@ -223,8 +224,8 @@ public:
         D3D11_RASTERIZER_DESC d{};
         d.FillMode=D3D11_FILL_SOLID;d.CullMode=D3D11_CULL_NONE;d.DepthClipEnable=TRUE;
         verifier(gpu->CreateRasterizerState(&d,&raster),"Rasterizer D3D11");
-        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol),sizeof(Passe),sizeof(TranseVolume)};
-        for(unsigned i=0;i<7;++i){
+        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol),sizeof(Passe),sizeof(TranseVolume),sizeof(Refraction)};
+        for(unsigned i=0;i<std::size(tailles);++i){
             D3D11_BUFFER_DESC b{};
             b.ByteWidth=tailles[i];b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             verifier(gpu->CreateBuffer(&b,nullptr,&constantes[i]),"Constantes de rendu");
@@ -320,7 +321,7 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={},const oeilsas::Motif& oeil={}){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={},const oeilsas::Motif& oeil={},const Refraction& vision={}){
         if(!cible)return;
         archesVisible=0;veinesVisibles=0;
         traitsOeilVisibles=0;
@@ -330,6 +331,9 @@ public:
         commandes->VSSetShader(vertex.Get(),nullptr,0); commandes->PSSetShader(pixel.Get(),nullptr,0);
         ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get(),constantes[5].Get(),constantes[6].Get()};
         commandes->VSSetConstantBuffers(0,7,cb);commandes->PSSetConstantBuffers(0,7,cb);
+        ID3D11Buffer* optique=constantes[7].Get();
+        commandes->PSSetConstantBuffers(7,1,&optique);
+        commandes->UpdateSubresource(optique,0,nullptr,&vision,0,0);
         commandes->UpdateSubresource(cb[6],0,nullptr,&volume,0,0);
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);

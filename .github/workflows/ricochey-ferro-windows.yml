@@ -69,6 +69,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_choix.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_refraction.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($format in @('Compact','Paysage')) {
             python source/ferro/windows/comparer_captures.py "build-parite/Oeil-Sas-$format-Temoin.bmp" "build-parite/Oeil-Sas-$format-Actif.bmp" --min-pixels 20
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -124,6 +126,8 @@ jobs:
             build-parite/Prisme-*.bmp
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
+            build-parite/Refraction-*.bmp
+            build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Cockpit.txt
             build-parite/Ricochey-Qualification.xml
@@ -190,6 +194,8 @@ jobs:
             build-parite/Prisme-*.bmp
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
+            build-parite/Refraction-*.bmp
+            build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp

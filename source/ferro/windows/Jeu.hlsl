@@ -12,6 +12,10 @@ cbuffer Geometrie : register(b3) {float4 centreMaillage, tailleMaillage, command
 cbuffer EmpreintesSol : register(b4) {float4 empreintes[12], parametres[12], compteur, appuis, poidsAppuis;};
 cbuffer ParametresPasse : register(b5) {float4 miroir, composition, impact, eclat;};
 cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];};
+cbuffer RefractionCapsule : register(b7) {
+    float4 refractionProfil, refractionSignature;
+    float4 refractionBilles[6], refractionCadres[2], refractionSas[4];
+};
 Texture2D couleur : register(t0);
 Texture2D relief : register(t1);
 Texture2D environnement : register(t2);
@@ -504,10 +508,163 @@ float4 halo(CompositionVert v) : SV_Target {
     }
     return float4(c/poids,1.f);
 }
+static float hashPixel(float2 p){
+    float3 v=frac(float3(p.xyx)*.1031f);
+    v+=dot(v,v.yzx+33.33f);
+    return frac((v.x+v.y)*v.z);
+}
 float4 etalonnage(CompositionVert v) : SV_Target {
-    const float3 c=sceneHDR.SampleLevel(bordTexture,v.uv,0).rgb;
-    const float3 haloCourt=haloHDR.SampleLevel(bordTexture,v.uv,0).rgb*.19f;
-    return float4(couleurFilm(c+haloCourt),1.f);
+    // Le viseur, la bille et le HUD ne servent jamais d'entrée au mirage.
+    // La scène HDR change seulement en bordure, avant le compositing du HUD.
+    float3 c=float3(sceneHDR.SampleLevel(bordTexture,v.uv,0).rgb);
+    float3 lueur=float3(haloHDR.SampleLevel(bordTexture,v.uv,0).rgb)*.19f;
+    const float capsule=saturate(refractionProfil.x);
+    const float intensite=saturate(.98f*capsule);
+    float3 particules=0.f;
+    if(intensite>.001f){
+        const float2 q=v.uv-.5f;
+        const float distance=length(q*float2(1.05f,1.f));
+        const float exterieur=smoothstep(.300f,lerp(.590f,.525f,capsule),distance);
+        // Les six sphères partagent la réserve : un côté du prisme
+        // ne peut pas récupérer la silhouette d'une autre bille.
+        float marge=1.f;
+        if(exterieur>.001f){
+            for(int i=0;i<min(6,int(refractionProfil.w));++i){
+                const float4 b=refractionBilles[i];
+                const float distance=length((v.uv-b.xy)*float2(1.15f,1.f));
+                marge=min(marge,distance-b.z);
+                if(marge<=0.f)break;
+            }
+            // Le contour de visée garde sa position et ses pixels jusque
+            // dans la bande externe. Ne pas protéger toute la vitre.
+            if(refractionProfil.x>.001f)for(int i=0;i<2;++i){
+                const float4 b=refractionCadres[i];
+                if(b.z<=0.f)break;
+                const float2 d=abs(v.uv-b.xy)-b.zw;
+                const float bordure=abs(max(d.x,d.y))-.019f;
+                marge=min(marge,bordure);
+            }
+            if(capsule>.001f)for(int i=0;i<4;++i){
+                const float4 b=refractionSas[i];
+                if(b.z<=0.f)break;
+                const float2 d=abs(v.uv-b.xy)-b.zw;
+                // Toute l'ouverture et son contour restent lisibles.
+                // Cette distance borne aussi les lectures des traînées.
+                marge=min(marge,max(d.x,d.y)-.018f);
+            }
+        }
+        const float force=exterieur*smoothstep(0.f,.117f,marge)*intensite;
+        if(force>.001f){
+            const float phase=refractionProfil.y;
+            const float2 normale=q/max(.001f,length(q));
+            const float2 tangent=float2(-normale.y,normale.x);
+            const float signature=.96f*capsule;
+            // La capsule seule pilote la réfraction Win32.
+            // Motifs distincts : respiration du dôme, plaques en cascade,
+            // lentilles jumelles ou courants d'air qui replient les parois.
+            const int motif=int(refractionProfil.z+.5f);
+            const float densite=13.f+.47f*refractionSignature.w;
+            const float anneau=sin(distance*densite-phase*1.53f);
+            const float spirale=sin(dot(normale,float2(.69f,-.48f))*2.8f
+                +distance*(densite*.73f)+phase*1.37f);
+            const float plaques=sin(28.f*q.y+9.f*q.x-phase*1.65f);
+            const float jumeau=sin(16.f*q.x-17.f*q.y+phase*1.40f);
+            float pli=anneau,torsion=spirale;
+            if(motif==1){pli=plaques;torsion=jumeau*.48f;}
+            if(motif==2){pli=.61f*anneau+.39f*jumeau;torsion=spirale*q.x*2.f;}
+            if(motif==3){pli=.55f*spirale+.45f*plaques;torsion=anneau;}
+            // Les capsules (pas la poussée, ni l’accent de chapitre) ouvrent
+            // quatre visions. Trois octaves lisses, aucun découpage stroboscopique.
+            float figure=0.f;
+            float3 pigment=0.f;
+            if(capsule>.001f){
+                const float theta=atan2(q.y,q.x);
+                const float vivant=phase*1.38f;
+                const float expansion=distance*26.f-vivant;
+                float motifBas=0.f,motifHaut=0.f;
+                switch(motif){
+                    case 1:{ // Décalages VHS, balayage diagonal ambre et fuchsia.
+                        const float x=q.y*39.f+q.x*13.f-vivant;
+                        const float y=q.x*18.f-vivant*.31f;
+                        motifBas=sin(x+1.40f*sin(y));
+                        motifHaut=sin(x*2.08f+.73f*sin(y*2.1f));
+                        pigment=lerp(float3(.92f,.075f,.39f),float3(1.f,.67f,.14f),.5f+.5f*sin(x*.31f));
+                        break;
+                    }
+                    case 2:{ // Yeux jumelés : les deux champs s’enroulent sans objets fictifs.
+                        const float2 a=q-float2(.19f,-.085f),b=q+float2(.19f,-.085f);
+                        const float u=length(a)*37.f-vivant,v=length(b)*35.f-vivant*.83f;
+                        motifBas=sin(u)*cos(v);
+                        motifHaut=cos(u*2.1f+v*.45f)*sin(v*1.9f);
+                        pigment=lerp(float3(.59f,.16f,.97f),float3(.12f,.88f,.95f),.5f+.5f*cos(u-v));
+                        break;
+                    }
+                    case 3:{ // Filaments biologiques bleu-vert à double torsade.
+                        const float x=17.f*q.x+19.f*q.y+sin(q.y*13.f-vivant)*2.65f;
+                        const float y=21.f*q.y-10.f*q.x+sin(q.x*12.f+vivant)*2.25f;
+                        motifBas=sin(x)*sin(y);
+                        motifHaut=sin(x*2.13f+.45f*y)*cos(y*1.94f);
+                        pigment=lerp(float3(.046f,.74f,.85f),float3(.61f,.93f,.18f),.5f+.5f*sin(x*.42f-y*.36f));
+                        break;
+                    }
+                    default:{ // Kaléidoscope prismatique, six pétales à octaves imbriquées.
+                        const float pliage=cos(theta*6.f-vivant*.58f);
+                        motifBas=cos(expansion+pliage*2.48f);
+                        motifHaut=cos(expansion*2.f+2.f*cos(theta*12.f+vivant*.63f));
+                        pigment=.55f+.40f*cos(float3(0,2.0944f,4.1888f)+theta*3.f+distance*8.f-vivant*.8f);
+                        break;
+                    }
+                }
+                figure=.67f*motifBas+.24f*motifHaut+.09f*sin(2.f*motifBas+expansion*3.1f);
+                pli=lerp(pli,figure,.82f*capsule);
+                torsion=lerp(torsion,motifHaut,.75f*capsule);
+            }
+            const float radial=signature*(.052f*refractionSignature.x+(.084f+.115f*capsule)*pli);
+            const float axial=signature*((.060f+.088f*capsule)*refractionSignature.y*torsion);
+            float2 delta=(normale*radial+tangent*axial)*force;
+            // Même en additionnant les trois canaux, on parcourt moins
+            // que la distance libre vers n'importe quel disque protégé.
+            const float reserve=max(0.f,marge)*.38f;
+            delta*=min(1.f,reserve/max(.0001f,length(delta)));
+            const float spectre=signature*(.018f+.037f*saturate(refractionSignature.z))*force;
+            float2 divergence=(normale*.72f+tangent*.28f)*spectre;
+            divergence*=min(1.f,(reserve*.45f)/max(.0001f,length(divergence)));
+            const float2 uvReplie=v.uv+delta;
+            const float3 coeur=float3(sceneHDR.SampleLevel(bordTexture,uvReplie,0).rgb);
+            const float3 ambre=float3(sceneHDR.SampleLevel(bordTexture,uvReplie+divergence,0).rgb);
+            const float3 azur=float3(sceneHDR.SampleLevel(bordTexture,uvReplie-divergence,0).rgb);
+            const float3 front=float3(ambre.r,coeur.g,azur.b);
+            const float3 echo=float3(sceneHDR.SampleLevel(bordTexture,v.uv-delta*.74f,0).rgb);
+            // Deux images réellement distinctes mais gain convexe : pas
+            // d'ajout de blanc violent ni d'inversion brusque de luminosité.
+            const float fantome=signature*force*(motif==2?lerp(.43f,.55f,capsule):lerp(.31f,.41f,capsule));
+            c=lerp(c,lerp(front,echo,fantome),saturate(force*(.83f+.48f*signature+.64f*capsule)));
+            if(capsule>.001f){
+                // Pigmentation liée au motif (pas un filtre uniforme). Mélange
+                // convexe en HDR, aucun clignotement noir/blanc ni gain global.
+                const float cretes=smoothstep(.15f,.82f,figure);
+                const float creux=smoothstep(.19f,.81f,-figure);
+                const float niveau=clamp(dot(c,float3(.2126f,.7152f,.0722f)),.07f,.80f);
+                const float3 prisme=pigment*(.31f+.91f*niveau);
+                c=lerp(c*(1.f-.19f*force*capsule*creux),prisme,.77f*force*capsule*cretes);
+            }
+            const float3 haloCourt=float3(haloHDR.SampleLevel(bordTexture,uvReplie-divergence,0).rgb);
+            const float3 haloLong=float3(haloHDR.SampleLevel(bordTexture,uvReplie+divergence,0).rgb);
+            lueur=lerp(lueur,float3(haloLong.r,(haloLong.g+haloCourt.g)*.5f,haloCourt.b)*.20439394f,.81f*force);
+            const float2 g=v.uv*float2(63.f,39.f);
+            const float2 cellule=floor(g);
+            const float h=hashPixel(cellule);
+            const float2 proche=frac(g)-.5f-.23f*float2(sin(phase*1.9f+h*62.f),cos(phase*1.4f+h*42.f));
+            const float noyau=(1.f-smoothstep(.040f,.19f,length(proche)))*smoothstep(.75f,.96f,h);
+            const float couronne=smoothstep(.12f,.19f,length(proche))*(1.f-smoothstep(.19f,.28f,length(proche)))*smoothstep(.92f,.996f,h);
+            const float3 teinte=.61f+.39f*cos(float3(0,2.094f,4.189f)+phase*.9f+h*6.283f);
+            const float interference=.54f+.46f*sin(phase*.89f+distance*38.f+q.x*q.y*16.f);
+            const float3 ondeContinue=.68f+.32f*cos(float3(0,2.094f,4.189f)+distance*18.f+phase*.9f);
+            particules=(1.f-.83f*capsule)*(teinte*force*(.62f*noyau+.24f*couronne)+
+                       .105f*ondeContinue*force*interference);
+        }
+    }
+    return float4(couleurFilm(c+lueur+particules),1.f);
 }
 
 // Le cockpit s'affiche après la lumière et le halo du vaisseau : ni la

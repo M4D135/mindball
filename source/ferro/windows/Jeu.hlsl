@@ -107,10 +107,10 @@ float3 couleurFilm(float3 c) {
     c=max(c,float3(0,0,0));
     return saturate((c*(2.51f*c+.03f))/(c*(2.43f*c+.59f)+.14f));
 }
-static float4 intensiteImpact(float3 point,float4 source){
+static float4 intensiteImpact(float3 surfaceLocale,float4 source){
     if(source.w<=0.f)return float4(0,0,0,0);
     const float age=clamp(source.w-.001f,0.f,1.f);
-    const float retard=2030.f*age-length(point-source.xyz);
+    const float retard=2030.f*age-length(surfaceLocale-source.xyz);
     if(retard<=0.f||retard>=295.f)return float4(0,0,0,0);
     const float enveloppe=smoothstep(0.f,58.f,retard)*(1.f-smoothstep(88.f,295.f,retard))*
         smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));

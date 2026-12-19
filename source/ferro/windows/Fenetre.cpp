@@ -1173,6 +1173,49 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             exige(a.jeu.sauvegardeVoyage()==etatCapsule,"Capture optique sans changement de jeu");
         }
     }
+    for(const bool compact:{false,true}){
+        a.revenirTitre();a.selection=Voyage;
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        a.point=voyage::Reprise{11,0,0,5,0,false};
+        SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+        exige(a.actif&&a.jeu.etat().Stage==11&&a.jeu.voyageLong(),"Le vrai Pont reprend au niveau 12 pour le Conte");
+        a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+        const auto& objets=a.jeu.stage().PowerUps;
+        const auto choix=std::find_if(objets.begin(),objets.end(),[](const auto& b){return b.Kind=="glue";});
+        exige(choix!=objets.end(),"Conte : le vrai Glue authored appartient à ce niveau");
+        const auto demi=a.jeu.monde();
+        const auto r=a.jeu.demiRaquette();
+        FRicocheyInputFrame in{};in.bPaddleAbsolute=true;
+        in.PaddleX=std::clamp(choix->X/std::max(40.f,float(demi.X)-r),-1.f,1.f);
+        in.PaddleY=std::clamp(-choix->Y/std::max(40.f,float(demi.Y)-r),-1.f,1.f);
+        a.jeu.poseQA(choix->Z+2.f,500.f,0,90.f);
+        a.jeu.pas(in);a.effets={};a.effets.pas(a.jeu,{.4f,.82f,1,1},false);
+        exige(a.effets.capsuleActive()&&a.effets.capsuleSon==ERicocheyPowerUpKind::Glue,"Collecte Glue réelle sans ajouter d'objet au niveau");
+        const auto memoire=a.jeu.trajectoireQA();
+        fx::Effets reserve;
+        reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
+        a.effets={};
+        const auto nom=std::wstring(L"Conte-")+(compact?L"Compact-":L"Paysage-");
+        const auto captureConte=[&](const wchar_t* phase,bool actif){
+            a.dessiner(0,false,false);
+            const auto n=a.rendu->archesDessinees();
+            exige((n>0)==actif&&a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
+                  "Arches réellement dessinées seulement en phase active du Conte");
+            if(actif)out<<"Conte WARP "<<W<<"x"<<H<<": "<<n<<" arches au sas, collecte authored.\n";
+        };
+        captureConte(L"Temoin",false);
+        a.effets=reserve;
+        a.effets.avancer(1.6f,false);captureConte(L"Actif",true);
+        a.effets.avancer(12.f,false);captureConte(L"Fin",false);
+        SendMessageW(f,WM_KEYDOWN,'C',0);
+        a.effets={};captureConte(L"Confort-Temoin",false);
+        a.effets=reserve;
+        a.effets.avancer(1.6f,true);captureConte(L"Confort-Actif",false);
+        exige(a.jeu.trajectoireQA()==memoire,"Le Conte ne change pas la physique ni la trajectoire");
+    }
 #endif
     DestroyWindow(f);
     return 0;

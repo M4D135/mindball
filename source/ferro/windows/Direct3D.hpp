@@ -13,6 +13,7 @@
 #include "../Portes.hpp"
 #include "../ReliefParoi.hpp"
 #include "../CockpitMetal.hpp"
+#include "../TranseConte.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -47,7 +48,7 @@ inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& eff
         *it=valeur;
     }
     for(size_t i=0;i<compte;++i)volume.sas[i]=repere[i].second;
-    volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)),float(compte)};
+    volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)+(effets.capsuleSon==ERicocheyPowerUpKind::Glue?8:0)),float(compte)};
     return volume;
 }
 struct CibleHDR {
@@ -97,6 +98,8 @@ class Moteur {
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
     Maillage grilleOnde,peauCapsule,ferruresCockpit;
+    std::array<Maillage,2> archesConte;
+    unsigned archesVisible=0;
     std::map<int,Porte> portesActives;
     std::filesystem::path ressources;
     Surfaces surfaces;
@@ -250,6 +253,7 @@ public:
         grilleOnde=charger(reliefparoi::maillage<Sommet>());
         peauCapsule=charger(reliefparoi::maillage<Sommet>(14,72));
         ferruresCockpit=charger(cockpitmetal::maillage<Sommet>());
+        for(int i=0;i<2;++i)archesConte[i]=charger(transeconte::maillage<Sommet>(i!=0));
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_ANISOTROPIC;
         samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
@@ -262,6 +266,7 @@ public:
         chargerEnvironnement();
     }
     bool warp() const {return logiciel;}
+    unsigned archesDessinees()const{return archesVisible;}
     void lumiere(scene::V p,scene::V c){impact=p;eclat=c;}
     void dimensionner(UINT w,UINT h){
         if(!w||!h||(w==largeur&&h==hauteur))return;
@@ -303,6 +308,7 @@ public:
     }
     void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={}){
         if(!cible)return;
+        archesVisible=0;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -412,6 +418,22 @@ public:
                 ID3D11Buffer* b=ferruresCockpit.buffer.Get();UINT zero=0;
                 commandes->IASetVertexBuffers(0,1,&b,&ferruresCockpit.pas,&zero);
                 commandes->Draw(ferruresCockpit.sommets,0);
+            }
+            if(!miroir&&volume.dose.x>.001f&&volume.dose.z>=8.f){
+                etats(2,2);
+                for(const auto& o:plan.objets)if(o.porte>=0){
+                    const auto& porte=plan.portes[o.porte];
+                    const auto p=transeconte::montage(o,porte,plan.vue,volume.dose.x);
+                    if(p.teinte.w<=.001f)continue;
+                    const auto& arche=archesConte[porte.trous[0].Shape=="round"?1:0];
+                    const PoseGeometrie geom{p.centre,p.taille,{}};
+                    commandes->UpdateSubresource(cb[0],0,nullptr,&p,0,0);
+                    commandes->UpdateSubresource(cb[3],0,nullptr,&geom,0,0);
+                    ID3D11Buffer* b=arche.buffer.Get();UINT zero=0;
+                    commandes->IASetVertexBuffers(0,1,&b,&arche.pas,&zero);
+                    commandes->Draw(arche.sommets,0);
+                    ++archesVisible;
+                }
             }
             std::sort(fondus.begin(),fondus.end(),[](auto a,auto b){return a->pose.centre.z>b->pose.centre.z;});
             for(const auto* o:fondus){

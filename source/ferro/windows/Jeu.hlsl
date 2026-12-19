@@ -89,6 +89,13 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    if(dose.z>=8.f){
+        const float courbe=sin(5.2f*u+z*2.36f-t*1.50f+1.6f*v*v);
+        const float pli=2.f*sqrt(.035f+.965f*courbe*courbe)-1.f;
+        const float bas=smoothstep(.35f,.86f,v);
+        lobes.y=lerp(lobes.y,pli,bas*.89f);
+        lobes.x=lerp(lobes.x,sin(2.7f*v-z*1.9f+t+.55f*pli),.63f);
+    }
     return .17f+.135f*lobes+.028f*contre;
 }
 static float2 champCapsule(float3 q,float2 demi,float4 dose,float attache){
@@ -136,6 +143,12 @@ Sortie tunnel(Entree entree) {
         const float souffle=sin(6.28318530718f*rythme.y+q.z*.005f);
         q.z+=haut*rythme.z*5.f*souffle;
         q.x+=haut*2.7f*battement(rythme)*sign(q.x);
+    }
+    if((int)centre.w==8&&matiere.w< -30.f){
+        // Reprojection sur le plan du vrai sas, pas d'intrusion à l'écran
+        // par les volumes plus proches/lointains de cette arche optique.
+        const float k=(q.z-oeil.z)/max(1.f,taille.w-oeil.z);
+        q.xy=oeil.xy+(q.xy-oeil.xy)*k;
     }
     v.position=q;
     v.normale=n;
@@ -224,6 +237,15 @@ float4 surface(Sortie v) : SV_Target {
         return float4(film+cielCockpit+bordCockpit+satine,1.f);
     }
     float3 voisin=float3((q.x<0?-1:1)*max(monde.x-13.f,1.f),(q.y<0?-1:1)*max(monde.y-13.f,1.f),q.z+80);
+    if(mat==8&&matiere.w< -30.f){
+        const float3 lampe=normalize(float3(-.25f,-.41f,-.91f));
+        const float speculaire=pow(saturate(dot(n,normalize(lampe+vue))),18.f);
+        const float ton=.5f+.5f*sin(v.uv.x*13.f+visionDose.y*.7f);
+        const float3 ceramique=(.38f+.52f*abs(dot(n,lampe)))*lerp(float3(.20,.05,.27),float3(1.02,.37,.62),ton)
+            +speculaire*float3(.88,.52,.33);
+        const float alpha=saturate(teinte.a);
+        return float4(ceramique*alpha,alpha);
+    }
     float3 l=normalize(voisin-q);
     float3 h=normalize(l+vue+float3(0,0,.001f));
     float rail=1/(1+dot(voisin.xy-q.xy,voisin.xy-q.xy)/56000);
@@ -368,14 +390,15 @@ float4 surface(Sortie v) : SV_Target {
         float onde=.5f+.5f*sin(q.z*(.013f+abs(optique.x)*.027f)+q.y*.025f-arcade.z*21);
         c+=chroma.rgb*bord*onde*arcade.x*.32f;
     }
-    if(mat<=1&&visionDose.x>.001f&&visionDose.z<4.f){
+    if(mat<=1&&visionDose.x>.001f&&int(visionDose.z)%8<4){
         const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
                                   float3(.49,.13,.98),float3(.10,.80,.62)};
         const float3 prismesB[4]={float3(.10,.50,1),float3(.46,.13,.87),
                                   float3(.12,.83,.94),float3(.71,.91,.16)};
-        const int genre=clamp(int(visionDose.z),0,3);
+        const int genre=clamp(int(visionDose.z)%4,0,3);
         const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
-        const float3 pigment=lerp(prismesA[genre],prismesB[genre],flux);
+        const float3 pigment=visionDose.z>=8.f?lerp(float3(.14,.08,.23),float3(1,.80,.65),flux):
+            lerp(prismesA[genre],prismesB[genre],flux);
         const float niveau=clamp(dot(max(c,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
         const float irisation=.47f+.25f*abs(n.z)+.18f*flux;
         c=lerp(c,pigment*(.28f+niveau*1.35f),saturate(visionDose.x*irisation));

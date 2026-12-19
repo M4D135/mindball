@@ -32,15 +32,20 @@ inline Dessin dessinV37(ERicocheyPowerUpKind genre,bool capsule,bool temoin=fals
 }
 
 // Encombrement visuel uniquement, commun à Metal et Direct3D.
-inline Dessin dessin(ERicocheyPowerUpKind genre,bool capsule,bool temoin=false){
-    auto d=dessinV37(genre,capsule,temoin);
-    if(!temoin){ d.x*=.82f; d.y*=.82f; d.z*=.82f; }
-    return d;
-}
-
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 inline bool temoin=false;
+inline bool temoinV43=false;
 #endif
+
+inline Dessin dessin(ERicocheyPowerUpKind genre,bool capsule,bool ancien=false){
+    auto d=dessinV37(genre,capsule,ancien);
+    float facteur=.59f;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(temoinV43)facteur=.82f;
+#endif
+    if(!ancien){ d.x*=facteur; d.y*=facteur; d.z*=facteur; }
+    return d;
+}
 
 template<class Sommet> std::vector<Sommet> maillage(Silhouette forme){
     struct Anneau {float axe,rayon,nAxial,nRadial;};

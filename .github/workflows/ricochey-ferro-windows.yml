@@ -84,6 +84,8 @@ jobs:
           foreach ($format in @('Compact','Paysage')) {
             python source/ferro/windows/comparer_captures.py "build-parite/Objets-$format-Temoin.bmp" "build-parite/Objets-$format-Cinq.bmp" --min-pixels 1500
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python source/ferro/windows/comparer_captures.py "build-parite/Objets-Taille-$format-V43.bmp" "build-parite/Objets-Taille-$format-V59.bmp" --min-pixels 500
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Temoin.bmp build-parite/Onde-Reelle-Proche.bmp --min-pixels 80
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

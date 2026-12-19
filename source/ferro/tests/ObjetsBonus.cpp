@@ -11,10 +11,14 @@ int main(){
         const bool gelule=fx::Effets::profilCapsule(genre).capsule;
         const auto a=loot::dessin(genre,gelule,true),b=loot::dessin(genre,gelule);
         const auto v37=loot::dessinV37(genre,gelule);
+        loot::temoinV43=true;
+        const auto v43=loot::dessin(genre,gelule);
+        loot::temoinV43=false;
+        assert(b.forme==v43.forme);
         assert(a.forme==loot::dessinV37(genre,gelule,true).forme);
         assert(b.forme==v37.forme);
-        assert(std::abs(b.x/v37.x-.82f)<.00001f&&std::abs(b.y/v37.y-.82f)<.00001f&&
-               std::abs(b.z/v37.z-.82f)<.00001f);
+        assert(std::abs(b.x/v37.x-.59f)<.00001f&&std::abs(b.y/v37.y-.59f)<.00001f&&
+               std::abs(b.z/v37.z-.59f)<.00001f);
         const auto diametre=[](loot::Dessin v){
             const auto maille=loot::maillage<Sommet>(v.forme);
             assert(maille.size()>60&&maille.size()<2400&&maille.size()%3==0);
@@ -29,7 +33,8 @@ int main(){
             return 2*std::max({maxx,maxy,maxz});
         };
         const auto ratio=diametre(b)/diametre(a);
-        assert(ratio>=.44f&&ratio<=.71f);
+        assert(ratio>=.31f&&ratio<=.52f);
+        assert(std::abs(diametre(b)/diametre(v43)-.59f/.82f)<.00001f);
         if(i<=unsigned(E::Other)){
             const auto historique=diametre(v37)/diametre(a);
             assert(historique>=.75f&&historique<=.85f);
@@ -47,7 +52,7 @@ int main(){
         p.poseQA(967,42,1000,25);q.poseQA(967,42,1000,25);
         scene::Scene moderne,reference;
         loot::temoin=false;moderne.construire(p,compact?440:1100,compact?680:690,false,false);
-        loot::temoin=true;reference.construire(q,compact?440:1100,compact?680:690,false,false);
+        loot::temoinV43=true;reference.construire(q,compact?440:1100,compact?680:690,false,false);loot::temoinV43=false;
         const auto bonus=[](const scene::Scene& s){
             std::vector<scene::V> centres;
             for(const auto& x:s.objets)if(int(x.pose.centre.w)==scene::Bonus)centres.push_back(x.pose.centre);
@@ -117,5 +122,5 @@ int main(){
         assert(ganja.dureeVision==ordinaire.dureeVision&&ganja.deformationSon(false)==ordinaire.deformationSon(false));
     }
     loot::temoin=false;
-    std::puts("Objets bonus : cinq vraies silhouettes, 16 types, diamètres à 82 % du build 37, quatre collectes Voyage (2 formats), physique et événements à l'identique. Ganja : collecte vérifiée dans la Chambre de résonance aux deux formats, 120 ticks identiques au Slow sauf l'identité.");
+    std::puts("Objets bonus : cinq vraies silhouettes, 16 types, diamètres réduits de 28 % par rapport au build 43, quatre collectes Voyage (2 formats), physique et événements à l'identique. Ganja : collecte vérifiée dans la Chambre de résonance aux deux formats, 120 ticks identiques au Slow sauf l'identité.");
 }

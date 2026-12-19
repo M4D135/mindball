@@ -39,3 +39,13 @@ build 37. Toutes les silhouettes sont conservées, y compris Ganja et les
 deux variantes du choix rouge/bleu. Les dimensions du système de
 ramassage n'utilisent pas ce catalogue. Les parcours existants vérifient
 les mêmes centres, collectes, événements, trajectoires et scores.
+
+
+### Réduction de 28 % après le pilote 43
+
+Le catalogue garde ses cinq maillages et leurs centres. Le coefficient visuel
+commun Metal/D3D passe de 0,82 à 0,59, soit 28 % de diamètre de moins.
+L'option QA `temoinV43` rend l'ancienne taille avec les mêmes matériaux.
+Le banc natif Windows prend les deux images au même pas et vérifie le rapport
+0,59/0,82 sur les trois axes de chacun des cinq objets réellement soumis au rendu.
+Aucune aire de collecte, physique de bille ou règle d'activation ne change.

@@ -1444,6 +1444,33 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             exige(a.rendu->couleurs(log.parent_path()/nom)>500,"Cinq objets, rendu Direct3D non vide");
         }
         loot::temoin=false;
+        std::array<scene::V,16> tailles43{};
+        std::array<scene::V,16> centres43{};
+        std::array<scene::Forme,16> formes43{};
+        for(const bool ancien:{true,false}){
+            loot::temoinV43=ancien;
+            a.dessiner(0,false,false);
+            unsigned mesurees=0;
+            for(const auto& o:a.cadre.objets)if(o.secteur==0&&int(o.pose.centre.w)==scene::Bonus){
+                const auto type=unsigned(o.pose.matiere.y);
+                exige(type<tailles43.size(),"Type de loot du banc visuel connu");
+                auto& d=tailles43[type];
+                const auto& c=o.pose.centre;
+                if(ancien){d=o.pose.taille;centres43[type]=c;formes43[type]=o.forme;}
+                else exige(d.x>0.f&&d.y>0.f&&d.z>0.f&&formes43[type]==o.forme&&
+                           centres43[type].x==c.x&&centres43[type].y==c.y&&centres43[type].z==c.z&&
+                           std::abs(o.pose.taille.x/d.x-.59f/.82f)<.00001f&&
+                           std::abs(o.pose.taille.y/d.y-.59f/.82f)<.00001f&&
+                           std::abs(o.pose.taille.z/d.z-.59f/.82f)<.00001f,
+                           "Taille seule réduite, type et centre immobiles dans les trois axes");
+                ++mesurees;
+            }
+            exige(mesurees==5,"Cinq tailles mesurées dans le même sas");
+            const auto nom=std::wstring(L"Objets-Taille-")+(compact?L"Compact-":L"Paysage-")+
+                           (ancien?L"V43.bmp":L"V59.bmp");
+            exige(a.rendu->couleurs(log.parent_path()/nom)>500,"Taille précédente et réduite visibles dans la même pose");
+        }
+        loot::temoinV43=false;
         exige(a.jeu.trajectoireQA()==trajectoire,"Maillage des bonus sans effet sur la simulation");
     }
     for(const bool compact:{false,true}){

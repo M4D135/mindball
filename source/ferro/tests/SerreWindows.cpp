@@ -13,7 +13,7 @@ int main(){
             joueur.construire(jeu,dims.X,dims.Y,false,false);
             pose.construire(jeu,dims.X,dims.Y,false,false,nullptr,true,true,true,true,nullptr,true);
             const auto vaisseau=[](const scene::Dessin& d){
-                return d.forme==scene::Bille||d.pose.centre.w==scene::Cadre;
+                return d.forme==scene::Bille||d.pose.centre.w==float(scene::Cadre);
             };
             const auto plantes=[](const scene::Scene& s){
                 return std::count_if(s.objets.begin(),s.objets.end(),[](const auto& d){
@@ -21,11 +21,11 @@ int main(){
             };
             const auto verreGalerie=[](const scene::Scene& s){
                 return std::count_if(s.objets.begin(),s.objets.end(),[&](const auto& d){
-                    return d.pose.centre.w==scene::Verre&&std::abs(d.pose.centre.x)>=s.vue.monde.x;});
+                    return d.pose.centre.w==float(scene::Verre)&&std::abs(d.pose.centre.x)>=s.vue.monde.x;});
             };
             const auto cloisons=[](const scene::Scene& s,float retrait){
                 return std::count_if(s.objets.begin(),s.objets.end(),[&](const auto& d){
-                    return d.secteur==0&&d.pose.centre.w==scene::Paroi
+                    return d.secteur==0&&d.pose.centre.w==float(scene::Paroi)
                         &&std::abs(std::abs(d.pose.centre.x)-(s.vue.monde.x+retrait+2.f))<.001f;});
             };
             assert(plantes(joueur)==0&&verreGalerie(joueur)==0&&cloisons(joueur,0.f)==2);
@@ -40,7 +40,7 @@ int main(){
                 return a.size()==b.size()&&!a.empty()&&!std::memcmp(a.data(),b.data(),a.size()*sizeof(scene::Pose));
             };
             assert(idem(vaisseau)&&idem([](const scene::Dessin& d){return d.porte>=0;})&&
-                   idem([](const scene::Dessin& d){return d.pose.centre.w==scene::Bonus;}));
+                   idem([](const scene::Dessin& d){return d.pose.centre.w==float(scene::Bonus);}));
             std::printf("S%d %.0fx%.0f Joueur: %zu plantes / %zu verres, QA: %zu plantes / %zu verres; portes, vaisseau, loot, textures inchangés.\n",
                         jeu.etat().Stage+1,dims.X,dims.Y,size_t(plantes(joueur)),size_t(verreGalerie(joueur)),
                         size_t(plantes(pose)),size_t(verreGalerie(pose)));

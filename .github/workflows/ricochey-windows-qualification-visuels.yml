@@ -1,0 +1,53 @@
+name: Ricochey Windows — Qualification Observatoire et Dub
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-visuels']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-windows-visuels-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  observatoire-dub:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l’exécutable Win32 et le banc géométrique
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-visuels -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-visuels --config Release --target Ricochey ControleSerreWindows --parallel 3
+          exit $LASTEXITCODE
+      - name: Tester le vol joueur, la maquette explicite et le Dub dans le vrai exécutable
+        shell: pwsh
+        run: |
+          ctest --test-dir build-visuels -C Release --verbose --no-tests=error --output-junit "$PWD/build-visuels/Visuels.xml" -R '^(observatoire_vitrine_qa_seulement|hud_cockpit_windows)$'
+          exit $LASTEXITCODE
+      - name: Vérifier différence visible à S80, matière Dub et Confort inchangé
+        shell: pwsh
+        run: |
+          python source/ferro/windows/comparer_captures.py build-visuels/Observatoire-S80-Joueur.bmp build-visuels/Observatoire-S80-Maquette-QA.bmp --min-pixels 150
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_obstacle_dub.py build-visuels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_dub_visuel.py build-visuels
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-observatoire-dub
+          path: |
+            build-visuels/Visuels.xml
+            build-visuels/Testing/Temporary/LastTest.log
+            build-visuels/Ricochey-Cockpit.txt
+            build-visuels/Observatoire-S80-*.bmp
+            build-visuels/ObstacleDub-*.bmp
+            build-visuels/DubVisuel-*.bmp
+          if-no-files-found: warn
+          retention-days: 7

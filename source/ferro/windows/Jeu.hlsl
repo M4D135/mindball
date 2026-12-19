@@ -260,3 +260,14 @@ float4 etalonnage(CompositionVert v) : SV_Target {
     const float3 haloCourt=haloHDR.SampleLevel(bordTexture,v.uv,0).rgb*.19f;
     return float4(couleurFilm(c+haloCourt),1.f);
 }
+
+// Le cockpit s'affiche après la lumière et le halo du vaisseau : ni la
+// distorsion lumineuse ni l'exposition ne modifient ses indications.
+Texture2D cockpitGDI : register(t6);
+float4 surimpression(CompositionVert v) : SV_Target {
+    uint w,h;cockpitGDI.GetDimensions(w,h);
+    const int2 p=min(int2(saturate(v.uv)*float2(w,h)),int2(w-1,h-1));
+    const float3 c=cockpitGDI.Load(int3(p,0)).rgb;
+    if(max(c.r,max(c.g,c.b))==0.f)discard;
+    return float4(c,1.f);
+}

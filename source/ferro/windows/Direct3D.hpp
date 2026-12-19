@@ -59,7 +59,10 @@ class Moteur {
     ComPtr<ID3D11RenderTargetView> cible;
     ComPtr<ID3D11DepthStencilView> profondeur;
     ComPtr<ID3D11VertexShader> vertex;
-    ComPtr<ID3D11PixelShader> pixel,haloPixel,etalonnagePixel;
+    ComPtr<ID3D11PixelShader> pixel,haloPixel,etalonnagePixel,cockpitPixel;
+    ComPtr<ID3D11Texture2D> cockpitTexture;
+    ComPtr<ID3D11ShaderResourceView> cockpitVue;
+    UINT cockpitW=0,cockpitH=0;
     ComPtr<ID3D11VertexShader> pleinEcran;
     CibleHDR sceneHDR,refletHDR,haloHDR;
     float exposition=0.f;
@@ -178,6 +181,9 @@ public:
         verifier(gpu->CreateVertexShader(projection->GetBufferPointer(),projection->GetBufferSize(),nullptr,&pleinEcran),"Sommet composition");
         verifier(gpu->CreatePixelShader(h->GetBufferPointer(),h->GetBufferSize(),nullptr,&haloPixel),"Extraction halo");
         verifier(gpu->CreatePixelShader(e->GetBufferPointer(),e->GetBufferSize(),nullptr,&etalonnagePixel),"Étalonnage HDR");
+        auto surimpression=compiler(chemin,"surimpression", "ps_5_0");
+        verifier(gpu->CreatePixelShader(surimpression->GetBufferPointer(),surimpression->GetBufferSize(),nullptr,&cockpitPixel),
+                 "Composition cockpit");
         const D3D11_INPUT_ELEMENT_DESC format[]={{"POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
             {"NORMAL",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,16,D3D11_INPUT_PER_VERTEX_DATA,0}};
         verifier(gpu->CreateInputLayout(format,2,v->GetBufferPointer(),v->GetBufferSize(),&disposition),"Format des sommets");
@@ -259,7 +265,19 @@ public:
         haloHDR=creerHDR(std::max(1u,w/4),std::max(1u,h/4),false,false);
         largeur=w;hauteur=h;
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true){
+    void chargerCockpit(UINT w,UINT h,const void* image){
+        if(!image||!w||!h)return;
+        if(!cockpitTexture||w!=cockpitW||h!=cockpitH){
+            D3D11_TEXTURE2D_DESC t{};
+            t.Width=w;t.Height=h;t.ArraySize=1;t.MipLevels=1;t.Format=DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+            t.SampleDesc.Count=1;t.Usage=D3D11_USAGE_DEFAULT;t.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            verifier(gpu->CreateTexture2D(&t,nullptr,cockpitTexture.ReleaseAndGetAddressOf()),"Texture cockpit");
+            verifier(gpu->CreateShaderResourceView(cockpitTexture.Get(),nullptr,cockpitVue.ReleaseAndGetAddressOf()),"Vue cockpit");
+            cockpitW=w;cockpitH=h;
+        }
+        commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
+    }
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true){
         if(!cible)return;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
@@ -391,7 +409,13 @@ public:
             commandes->PSSetShader(etalonnagePixel.Get(),nullptr,0);commandes->Draw(3,0);
         }
         commandes->PSSetShaderResources(3,3,vide);
-        if(chaine)verifier(chaine->Present(1,0),"Présentation DXGI");
+        if(cockpit&&cockpitVue){
+            ID3D11ShaderResourceView* encre=cockpitVue.Get();
+            commandes->PSSetShaderResources(6,1,&encre);
+            commandes->PSSetShader(cockpitPixel.Get(),nullptr,0);commandes->Draw(3,0);
+            commandes->PSSetShaderResources(6,1,vide);
+        }
+        if(chaine&&presenter)verifier(chaine->Present(1,0),"Présentation DXGI");
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à
     // partir de la seule construction de l'appareil Direct3D.

@@ -36,6 +36,13 @@ Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
   ne sont pas un recyclage des épisodes.
 Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Aide et Options restent accessibles depuis le pont.
 
+En jeu, le cockpit affiche le chapitre, la section, les cibles ou sceaux et
+les indications du parcours, ainsi que l’état de la propulsion et des vies.
+`C` adoucit les accents de la console, sans déplacer ni masquer les informations.
+Le jeu compose cette couche après le rendu 3D : les effets de lumière n’altèrent
+pas les textes. Le style et les informations suivent le Mac, mais le rendu des
+facettes et la typographie ne cherchent pas encore une égalité pixel par pixel.
+
 **Nouveau Voyage** (bouton sur la carte Voyage, `N` ou menu *Jouer*) demande confirmation avant de
 remplacer une partie. `R` reprend au dernier sas pendant un Voyage.
 Au lancement, les flèches choisissent un vol et Entrée valide le choix ;

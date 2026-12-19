@@ -8,6 +8,7 @@
 #include <shlobj.h>
 #include "Direct3D.hpp"
 #include "Accueil.hpp"
+#include "Cockpit.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
 #include "../BossVoyage.hpp"
@@ -42,6 +43,7 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
 struct Application {
     Partie jeu;
     scene::Scene cadre;
+    win::Cockpit cockpit;
     fx::Effets effets;
     FRicocheyInputFrame entree{};
     win::FileRepriseLocale sauvegardes;
@@ -134,7 +136,7 @@ struct Application {
                     jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
         return true;
     }
-    void dessiner(float a){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -149,7 +151,13 @@ struct Application {
         rendu->lumiere(expo+.55f*effets.victoire*effets.victoire,(confort?.4f:1.f)*effets.danger,
             {lampe.position.x,lampe.position.y,lampe.position.z,lampe.position.w},
             {lampe.teinte.x,lampe.teinte.y,lampe.teinte.z,lampe.teinte.w});
-        rendu->rendre(cadre);
+        if(avecCockpit){
+            const auto& e=jeu.etat();
+            const bool turbo=(droite||boost)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
+            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause)))
+                rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
+        }
+        rendu->rendre(cadre,true,true,avecCockpit,presenter);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -449,6 +457,41 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     DestroyWindow(f);
     return 0;
 }
+int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log){
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal cockpit inaccessible");
+    const auto exige=[&](bool ok,const char* preuve){
+        out<<(ok?"OK ":"ECHEC ")<<preuve<<'\n';out.flush();
+        if(!ok)throw std::runtime_error(preuve);
+    };
+    Application a(std::filesystem::path{});
+    const auto f=creerFenetre(programme,a);
+    a.point=voyage::Reprise{105,1,43210,3,8712,true};
+    SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+    exige(a.actif&&a.jeu.etat().Stage==105,"Entree au pont : vrai Voyage repris au sas 106");
+    SetWindowPos(f,nullptr,0,0,800,540,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    const auto photo=[&](const wchar_t* nom,bool avec){
+        a.dessiner(0,avec,false);return a.rendu->couleurs(log.parent_path()/nom);
+    };
+    const auto avant=a.jeu.sauvegardeVoyage();
+    const auto info=win::cockpitEtat(a.jeu,large(a.jeu.stage().Name),false,false,false,false);
+    exige(info.voyage&&info.section==106&&info.cap==1&&info.armure&&info.vies==3&&info.score==43210,
+          "Télémétrie du HUD lue depuis la simulation");
+    exige(photo(L"Cockpit-Windows-Voyage.bmp",true)>100&&photo(L"Cockpit-Windows-sans-HUD.bmp",false)>100,
+          "Même pose de la vraie fenêtre D3D avec et sans HUD");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    exige(a.confort,"Touche C active réellement le mode Confort");
+    SetWindowPos(f,nullptr,0,0,425,665,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    exige(a.h>a.w&&photo(L"Cockpit-Windows-Confort.bmp",true)>100&&
+                     photo(L"Cockpit-Windows-Confort-sans-HUD.bmp",false)>100,
+          "Vraie petite fenêtre portrait avec Confort et HUD");
+    SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
+    exige(a.pause&&photo(L"Cockpit-Windows-Pause.bmp",true)>100,"Échap met en pause et peint le bandeau");
+    exige(a.jeu.sauvegardeVoyage()==avant,"Le rendu et le redimensionnement sont sans effet sur la progression");
+    DestroyWindow(f);
+    return 0;
+}
 int application(HINSTANCE programme,int montrer,bool warp){
     Application a(win::destinationVoyage());
     const auto f=creerFenetre(programme,a);
@@ -499,7 +542,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false,repriseTest=false,accueilTest=false;
+    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -508,13 +551,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(ac==L"--essai")test=true;
         else if(ac==L"--essai-reprise")repriseTest=true;
         else if(ac==L"--essai-accueil")accueilTest=true;
+        else if(ac==L"--essai-cockpit")cockpitTest=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
-    try {return accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+    try {return cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test||repriseTest||accueilTest){
+        if(test||repriseTest||accueilTest||cockpitTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;

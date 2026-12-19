@@ -112,6 +112,18 @@ struct Effets {
         constexpr float r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         return {float(balle.X*std::max(40.,monde.X-r)),float(-balle.Y*std::max(40.,monde.Y-r)),float(profondeur),0};
     }
+    static V impactParoi(const FRicocheySimEventRecord& e,double travel,FVector2D monde){
+        auto p=position(e.Ball,travel+e.Depth,monde);
+        // Aux donne les axes effectivement heurtés, plutôt qu'une
+        // déduction de la couleur du décor ou de la caméra.
+        constexpr float rayon=FRicocheyOriginalArtSpec::BallGameplayRadius;
+        // Point de la sphère sur l'axe du rebond simulé. Le bord visuel
+        // du tunnel est parfois en retrait de ce plan de jeu historique :
+        // ne pas téléporter la source sur ce décor.
+        if(e.Aux&1)p.x=std::clamp(p.x+std::copysign(rayon,p.x),-float(monde.X),float(monde.X));
+        if(e.Aux&2)p.y=std::clamp(p.y+std::copysign(rayon,p.y),-float(monde.Y),float(monde.Y));
+        return p;
+    }
     void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){
         if(confort)return;
         uint32 s=graine?graine:1;
@@ -160,12 +172,14 @@ struct Effets {
         ancien=a.Stage;spanAncien=j.stage().Span;
         for(const auto& c:j.contactsVisuels()){
             const bool porte=c.genre==ContactVisuel::Porte,casse=c.genre==ContactVisuel::Casse;
-            contact(position(c.bille,c.profondeur-decalage,monde),neon,porte?16:casse?26:10,porte||casse?1:.75f,t,confort);
+            contact(position(c.bille,c.surface-decalage,monde),neon,porte?16:casse?26:10,porte||casse?1:.75f,t,confort);
         }
         for(const auto& e:j.evenements()){
             auto p=position(e.Ball,a.Travel+e.Depth,monde);
             switch(e.Type){
-                case E::WallBounce:amorcerOnde(p);lancer(p,neon,5,.45f,t,confort);break;
+                case E::WallBounce:
+                    p=impactParoi(e,a.Travel,monde);
+                    amorcerOnde(p);lancer(p,neon,5,.45f,t,confort);break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
                 case E::PaddleCatch:
                     prise=1;
@@ -181,7 +195,7 @@ struct Effets {
                 case E::PowerUp:
                     bonus(static_cast<ERicocheyPowerUpKind>(e.Aux));
                     prise=std::max(.8f,prise);passage=std::max(.5f,passage);
-                    p.z=float(a.Travel);amorcerOnde(p);lancer(p,{.35f,1,.52f,0},12,.8f,t*11u,confort);break;
+                    p.z=float(a.Travel);lancer(p,{.35f,1,.52f,0},12,.8f,t*11u,confort);break;
                 case E::ShieldSave:passage=1;break;
                 case E::Win:victoire=passage=1;break;
                 default:break;

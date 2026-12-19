@@ -925,7 +925,8 @@ void Partie::ProcessStageProgress(
                 Simulation.RegisterGateHit(false);
                 PorteTouchee = GateIndex;
                 const double alpha=FMath::Clamp((ContactDepth-PreviousAbsoluteDepth)/DepthDelta,0.0,1.0);
-                ContactsVisuels.Add({ContactVisuel::Porte,FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth});
+                const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
+                ContactsVisuels.Add({ContactVisuel::Porte,FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface});
                 bResolvedHit = true;
             };
 
@@ -1064,7 +1065,10 @@ void Partie::ProcessStageProgress(
             auto ResolveObstacleHit = [&](const double ContactDepth, const bool bReflectForward)
             {
                 ObstacleTouche = ObstacleIndex;
-                const ContactVisuel contact{ContactVisuel::Obstacle,Current.Ball,ContactDepth};
+                const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
+                const double alpha=FMath::Clamp((ContactDepth-PreviousAbsoluteDepth)/DepthDelta,0.0,1.0);
+                const ContactVisuel contact{ContactVisuel::Obstacle,
+                    FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface};
                 // Le bonus perce détruit les obstacles ordinaires sans rebond.
                 if (Simulation.GetState().PierceTime > 0.0f
                     && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
@@ -1072,7 +1076,7 @@ void Partie::ProcessStageProgress(
                     ObstacleHitPoints[ObstacleIndex] = 0;
                     ObstacleBrokenStates[ObstacleIndex] = true;
                     Simulation.RegisterBrickDamage(true);
-                    ContactsVisuels.Add({ContactVisuel::Casse,contact.bille,contact.profondeur});
+                    ContactsVisuels.Add({ContactVisuel::Casse,contact.bille,contact.profondeur,contact.surface});
                     SetLocation(bForward ? GateAfter : GateBefore);
                     bResolvedHit = true;
                     return;
@@ -1091,7 +1095,7 @@ void Partie::ProcessStageProgress(
                     bReflectForward,
                     Obstacle.Kind.Equals(TEXT("bumper"), ESearchCase::IgnoreCase));
                 SetLocation(bReflectForward ? GateAfter : GateBefore);
-                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:contact.genre,contact.bille,contact.profondeur});
+                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:contact.genre,contact.bille,contact.profondeur,contact.surface});
                 bResolvedHit = true;
             };
 
@@ -1217,7 +1221,7 @@ void Partie::ProcessStageProgress(
                     if (PorteTouchee < 0) PorteTouchee = GateIndex;
                     auto touche=ExtraPointAt(Plane);
                     ContactsVisuels.Add({ContactVisuel::Porte,{touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
-                        -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane});
+                        -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane,bFwd?Front:Back});
                     bResolvedExtra = true;
                 }
             }
@@ -1252,7 +1256,7 @@ void Partie::ProcessStageProgress(
                     ObstacleHitPoints[ObstacleIndex] = 0;
                     ObstacleBrokenStates[ObstacleIndex] = true;
                     Simulation.RegisterBrickDamage(true);
-                    ContactsVisuels.Add({ContactVisuel::Casse,bille,Plane});
+                    ContactsVisuels.Add({ContactVisuel::Casse,bille,Plane,bFwd?Front:Back});
                     bResolvedExtra = true;
                     continue;
                 }
@@ -1265,7 +1269,7 @@ void Partie::ProcessStageProgress(
                     bJustBroken = ObstacleBrokenStates[ObstacleIndex];
                     Simulation.RegisterBrickDamage(bJustBroken);
                 }
-                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane});
+                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane,bFwd?Front:Back});
                 Simulation.ResolveExtraBallLongitudinalHit(
                     ExtraIndex,
                     bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,

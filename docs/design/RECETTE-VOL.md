@@ -114,3 +114,16 @@ raccord sauté. Le test calculé en mode non graphique passe en environ
 0,8–1,1 s murale par parcours sur le Mac M5 ; il ne rend pas une heure
 d'images ni de son. Des jeux avec un public neuf, une manette physique et
 des machines Windows restent nécessaires pour la lisibilité et la fluidité.
+
+### Onde d’impact
+
+Le bonus et la musique n’amorcent plus un front sur une position
+arbitraire. Le test vérifie les axes réellement percutés, la projection
+du point de contact sur la sphère le long de l’axe du rebond (sans le déplacer
+artificiellement sur le bord décoratif du tunnel), ainsi que
+les points de contact des faces de portes et d’obstacles. En mode Confort,
+aucune déformation ne part. Le moteur de collision reste à pas fixe.
+
+Sur Mac, le diagnostic natif RICOCHEY_QA_ONDE_IMPACT=oui, pour le binaire
+QA, affiche la source en coordonnées monde lorsque la première onde se
+propage. Le diagnostic ne fabrique pas un impact de test.

@@ -405,11 +405,7 @@ struct Scene {
             // Le motif ne crée plus de cadre ou de cube détaché. La
             // déformation est liée aux murs, indépendamment de la coque.
             if(effets&&!confort){
-                auto o=effets->onde(false);const auto deux=effets->onde(false,1);
-                if(o.w==0.f&&deux.w==0.f&&a.x>.005f){
-                    const auto p=fx::Effets::position(e.Ball,e.Travel+e.BallDepth,jeu.monde());
-                    o={p.x,p.y,p.z,.001f+std::clamp(a.z,0.f,.99f)};
-                }
+                const auto o=effets->onde(false);const auto deux=effets->onde(false,1);
                 reflet.onde={o.x,o.y,o.z,o.w};
                 reflet.ondeBis={deux.x,deux.y,deux.z,deux.w};
             }

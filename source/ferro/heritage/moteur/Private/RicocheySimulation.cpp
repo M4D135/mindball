@@ -462,24 +462,24 @@ void FRicocheySimulation::StepBallPhysics(
     }
     const float BallScale = 0.52f + State.Speed * 0.00022f;
     Ball += BallVelocity * (BallScale * Dt);
-    bool bBounced = false;
+    int32 AxesMur = 0;
     if (Ball.X < -0.92f || Ball.X > 0.92f)
     {
         Ball.X = FMath::Clamp(Ball.X, -0.92f, 0.92f);
         BallVelocity.X *= -1.0f;
-        bBounced = true;
+        AxesMur |= 1;
     }
     if (Ball.Y < -0.78f || Ball.Y > 0.78f)
     {
         Ball.Y = FMath::Clamp(Ball.Y, -0.78f, 0.78f);
         BallVelocity.Y *= -1.0f;
-        bBounced = true;
+        AxesMur |= 2;
     }
-    if (bBounced)
+    if (AxesMur!=0)
     {
         ++State.Bounces;
         Emit(ERicocheySimEvent::WallBounce, Ball, BallDepth,
-            FMath::Clamp(0.30f + State.Speed / 2800.0f, 0.30f, 0.85f));
+            FMath::Clamp(0.30f + State.Speed / 2800.0f, 0.30f, 0.85f), false, AxesMur);
     }
 
     // BallDepth est RELATIF au joueur ; BallDepthVelocity est absolue, on

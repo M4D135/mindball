@@ -61,6 +61,17 @@ int main(){
     fronts.avancer(1.0f,false);
     assert(fronts.onde(false).w==0&&fronts.onde(false,1).w>0);
     puts("Deux fronts se croisent sans réinitialiser une onde encore visible.");
+    FRicocheySimEventRecord collision{};
+    collision.Type=ERicocheySimEvent::WallBounce;
+    collision.Ball={-.92,.25};collision.Depth=480;collision.Aux=1;
+    const auto gauche=fx::Effets::impactParoi(collision,140,{462,260});
+    assert(std::abs(gauche.x+428.24f)<.01f&&gauche.y==-55&&gauche.z==620);
+    collision.Ball={.25,.78};collision.Aux=2;
+    const auto haut=fx::Effets::impactParoi(collision,140,{462,260});
+    assert(haut.x==105.5f&&std::abs(haut.y+211.6f)<.01f&&haut.z==620);
+    fx::Effets origine;origine.amorcerOnde(haut);
+    assert(origine.onde(false).x==haut.x&&origine.onde(false).y==haut.y&&origine.onde(false).z==haut.z);
+    puts("Onde de choc : seules les collisions déclenchent ; son origine est la surface touchée par la bille.");
     using B=ERicocheyPowerUpKind;
     fx::Effets arcade;
     const auto repos=arcade.intensiteArcade(0,false);
@@ -81,7 +92,7 @@ int main(){
         assert(visible.vue.projection.z==neutre.vue.projection.z);
         assert(visible.objets.size()==neutre.objets.size());
         for(const auto& o:visible.objets)assert(int(o.pose.centre.w)!=scene::Ruban);
-        assert(visible.reflet.onde.w>0&&neutre.reflet.onde.w==0);
+        assert(visible.reflet.onde.w==0&&neutre.reflet.onde.w==0); // Un bonus seul n'amorce pas d'onde.
         neutre.construire(jeu,1100,690,false,true,&arcade);
         assert(neutre.reflet.onde.w==0);
         arcade.avancer(1.2f,false);

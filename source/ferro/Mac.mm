@@ -202,6 +202,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     BOOL poseUnreal,profilTest,demoTest,demoObstacleTest,effetsTest,fissureTest,raccordTest,stressArcade;
     unsigned imageImpact;
+    bool ondeImpactVerifieeQA;
     bool deuxiemeArcadeCapturee,troisiemeArcadeCapturee,capsuleCapturee;
     std::vector<FRicocheyInputFrame> traceArcade;
     std::string profilAvantDemo;
@@ -968,6 +969,14 @@ struct PorteGPU {
             }
             intensiteTempo=etat.confort?0.f:std::lerp(intensiteTempo,vibre?1.f:0.f,float(std::min(1.,dt*8.)));
             sceneJeu.reflet.rythme={dernierTempsMusical,derniereMesureMusicale,intensiteTempo,0};
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(test&&!ondeImpactVerifieeQA&&sceneJeu.reflet.onde.w>.16f&&
+               [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ONDE_IMPACT"] isEqualToString:@"oui"]){
+                const auto o=sceneJeu.reflet.onde;
+                printf("ONDE IMPACT NATIVE : source monde (%.2f,%.2f,%.2f), progression %.3f.\n",o.x,o.y,o.z,o.w-.001f);
+                ondeImpactVerifieeQA=true;
+            }
+#endif
 
             std::vector<const scene::Dessin*> fondus;
             for(const auto& o:sceneJeu.objets)
@@ -1317,6 +1326,8 @@ struct PorteGPU {
                        phasesAudioQA,passagesTempsQA,intensiteTempo);
                 ok=ok&&(etat.confort?(phasesAudioQA==0&&intensiteTempo==0.f):(phasesAudioQA>30&&passagesTempsQA>=2));
             }
+            if([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ONDE_IMPACT"] isEqualToString:@"oui"])
+                ok=ok&&(etat.confort?!ondeImpactVerifieeQA:ondeImpactVerifieeQA);
             if(stressArcade)printf("Stress arcade : %u déclenchements, distance %.3f, score %d, vies %d.\n",
                 effetsVisuels.bonusVisuels,partie.etat().Travel,partie.etat().Score,partie.etat().Lives);
 #endif

@@ -12,7 +12,8 @@ struct ContactVisuel {
     enum Genre {Porte,Obstacle,Casse};
     Genre genre;
     FVector2D bille; // Coordonnées normalisées x droite, y haut.
-    double profondeur; // Même repère de scène que la porte.
+    double profondeur; // Centre de la bille au contact résolu.
+    double surface=profondeur; // Point de contact sur la matière, pas le centre.
 };
 
 class Partie

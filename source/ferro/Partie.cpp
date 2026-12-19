@@ -399,6 +399,8 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
 }
 
 bool Partie::collecteRaquette() const{
+    if(PointVoyageLoot)
+        return sectionVoyageLoot(CurrentStageIndex)&&voyage::loot::autoriseRaquette(*PointVoyageLoot);
     return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
 }
 

@@ -95,6 +95,22 @@ int main(){
       p.pas(avance);assert(p.pris(0)&&prises(p)==1);
       puts("Raccord : aucune corde téléportée ; le vrai pas suivant prend l’objet du nouveau secteur.");
     }
+    // Même partie, même graine et même capsule, seule la règle de reprise change.
+    for(const auto plan:{voyage::loot::planBille,voyage::loot::planBilleEtRaquette}){
+        Partie p{ERicocheyBareme::Ferro};
+        const voyage::loot::Point point{{.section=5,.bareme=2},314,plan};
+        assert(p.reprendreVoyageLoot(point)&&p.lootEnVol());
+        const bool nouveau=plan==voyage::loot::planBilleEtRaquette;
+        assert(p.collecteRaquette()==nouveau);
+        p.fenetre(1100,690);p.poseQA(900.,100,0,45.);
+        auto q=s;q.PowerUps.Add(objet(60,0,901));
+        p.sectionCoqueQA(q);
+        p.approcheRaquetteQA({.8,.7},{},200.,1120.f);
+        p.pas({});
+        assert(p.pris(0)==nouveau && prises(p)==unsigned(nouveau));
+        assert(p.pointVoyageLoot()&&p.pointVoyageLoot()->plan==plan);
+    }
+    puts("Voyage repris : même capsule, plan 1 bille seule ; plan 2 prise par raquette.");
     Partie voyage;assert(voyage.demarrerVoyage()&&!voyage.collecteRaquette());
     Partie demo;assert(demo.demarrerPresentation()&&demo.collecteRaquette());
 }

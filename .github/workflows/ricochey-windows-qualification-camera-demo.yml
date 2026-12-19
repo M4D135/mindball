@@ -1,0 +1,54 @@
+name: Ricochey Windows — Qualification caméra Démo
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-camera-demo']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-windows-camera-demo-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  camera:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l’exécutable QA et la vérification CPU
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-camera -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-camera --config Release --target Ricochey ControleCameraDemoWindows --parallel 3
+          exit $LASTEXITCODE
+      - name: Vérifier projections et vraies poses Direct3D WARP
+        shell: pwsh
+        run: |
+          ctest --test-dir build-camera -C Release --verbose --no-tests=error --output-junit "$PWD/build-camera/Camera-Demo-QA.xml" -R '^(camera_demo_perspective_et_repli|rendu_direct3d_warp)$'
+          $status = $LASTEXITCODE
+          if (Test-Path build-camera/Ricochey-WARP.txt) { Get-Content build-camera/Ricochey-WARP.txt }
+          exit $status
+      - name: Vérifier les pixels du plan fixe, suivi et repli
+        shell: pwsh
+        run: |
+          python source/ferro/windows/comparer_captures.py build-camera/Camera-Demo-QA-Originale.bmp build-camera/Camera-Demo-QA-Fixe.bmp --min-pixels 150
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-camera/Camera-Demo-QA-Fixe.bmp build-camera/Camera-Demo-QA-Suivi.bmp --min-pixels 150
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-camera/Camera-Demo-QA-Originale.bmp).Hash -ne (Get-FileHash build-camera/Camera-Demo-QA-Repli.bmp).Hash) {
+            throw 'Le repli cockpit avec son miroir diffère de la pose historique.'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-camera-demo-journaux
+          path: |
+            build-camera/Camera-Demo-QA.xml
+            build-camera/Camera-Demo-QA-*.bmp
+            build-camera/Ricochey-WARP.txt
+            build-camera/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 7

@@ -301,3 +301,45 @@ sans choc statique ni doublon. Une capture du pas 74 permet de comparer
 la lèvre visible à caméra et commandes identiques avec
 `RICOCHEY_CAPTURES`. Ce lot n'active ni les doubles portes ni d'autres
 obstacles mobiles et ne qualifie aucune version de distribution.
+
+### Preuve CPU de passage pour la navette et sa raquette
+
+`AscenseurNavette` ne change pas la variante native précédente : son
+blocage amont reste en place. Ce banc isolé prend le même ascenseur
+mobile, les mêmes triangles et le même temps que `AscenseurDefi`.
+Il représente la coque de sécurité par le rayon FERRO de 18 cm à
+l'œil, et la raquette par son vrai volume orienté de 210×210×8 cm
+à l'arc de la raquette. Le volume dessiné intégral de la navette
+et les ailes ne sont pas un nouveau collider affirmé ici.
+
+Le test de séparation triangle/boîte orientée emploie les axes
+séparateurs de la boîte et du triangle, y compris les axes
+arête-arête. Une marge calculée à la pose médiane ne rejette
+l'intervalle que si elle excède le mouvement maximal possible des
+deux corps. Le rectangle n'est pas remplacé par une boule ou une
+enveloppe exagérée. L'heure de première intersection est bornée
+par une pose encore libre et une pose pénétrante réellement
+contrôlée. Une vérification qui ne tranche pas renvoie un état
+indécidable et ne fait avancer personne.
+
+Avec les mêmes commandes à x constant/y=-80, la phase ouverte
+laisse passer la raquette puis la coque jusqu'à s1015 cm. La phase
+fermée arrête le nez de la raquette à z827,064046 cm, avant le vrai
+bord z827,065369 cm ; le témoin suivant est bien dans la matière.
+Ce dernier essai ne prétend pas heurter la coque centrée : c'est
+la raquette qui est trop haute pour le trou à cette phase. Le
+même tir indépendant de 150 pas passe sans rebond dans les deux
+phases ; renvoi physique de navette et renvoi de bille ne sont
+pas confondus. La fermeture sur un plateau déjà immobile dans la
+dalle signale séparément un pincement, après relecture fine :
+[5,759160414, 5,759220839] s, intersection à l'intérieur de
+[5,759173842, 5,759200698] s. La pose retournée est le dernier état
+libre certifié et le banc **n'exécute pas la phase suivante** sur
+cette navette. Un départ déjà pénétrant est refusé.
+
+Ce n'est pas une stratégie pour sortir d'un vrai pincement :
+il reste à décider blocage, avertissement ou retrait, à faire
+continuer l'horloge de jeu de manière cohérente, et à ordonner
+avec collisions du reste du tunnel et de la raquette. Aucune
+variante Windows/Mac publique, règle de renvoi ou publication
+n'est introduite par ce banc.

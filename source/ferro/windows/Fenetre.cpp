@@ -278,9 +278,10 @@ struct Application {
     }
     void commencerDemo(){
         if(actif)return;
-        // Figer la vitrine à partir du format véritable du premier rendu.
+        // Comme Infini : dimensions physiques et réglage de croisière réel.
+        jeu=Partie{ERicocheyBareme::Ferro};
         jeu.fenetre(w,h);
-        if(!jeu.demarrerPresentation())return;
+        if(!jeu.demarrerPresentation(1,croisiere))return;
         effets={};pause=false;actif=presentation=true;relacher();
         focusTitre=win::CibleAccueil::Aucune;son::lancer();
     }
@@ -2015,6 +2016,10 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
               "Démarche Win32 : format client exact");
     };
     taille(440,680);
+    // Exercer le vrai réglage menu. Cette Application de test n'active
+    // pas la persistance du registre (le profil joueur n'est jamais lu).
+    SendMessageW(f,WM_COMMAND,Croisiere,0);
+    exige(a.croisiere&&!a.profilVitesse,"Le réglage rapide du menu est actif dans le profil isolé");
     SendMessageW(f,WM_KEYDOWN,'C',0);
     SendMessageW(f,WM_KEYDOWN,'D',0);
     exige(a.presentation&&a.jeu.etat().Tick==0&&a.confort&&a.jeu.monde()==FVector2D(360,480),
@@ -2076,13 +2081,9 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     for(int type:types)out<<" "<<type;
     out<<'\n';
     exige(!a.presentation&&!a.actif&&!a.jeu.perdu()&&!a.jeu.victoire()&&portrait&&paysage&&a.confort&&
-          a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&bonus&&contacts&&
-          poussees>30&&vitesseMax>700.&&
-          // Le gabarit des capsules reste celui du départ, comme sur Mac.
-          // Redimensionner après les prises 1 et 2 change le reste du
-          // trajet ; les trois formats fixes vérifient quatre vraies prises.
-          types.contains(int(ERicocheyPowerUpKind::Shield))&&types.contains(int(ERicocheyPowerUpKind::Fog)),
-          "Retour au titre après exactement trois minutes du même jeu, sans raccourci de collision");
+          a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&contacts&&
+          poussees>30&&vitesseMax>700.,
+          "Retour au titre après trois minutes de la vraie Dérive, même après redimensionnement");
     if(tempsReel)exige(duree>=179.97&&duree<=195.,"180 s mesurées à l’horloge monotone du client Windows");
     a.sauvegardes.fermer();
     std::ifstream sauvegarde(fichier,std::ios::binary);

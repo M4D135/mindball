@@ -80,6 +80,9 @@ constexpr uint8 GateInsideReverse = 3;
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    JournalPresentationQA=false;
+#endif
     PointVoyageLoot.reset();
     LootEnVol=VitrineDemoLoot=false;
     if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
@@ -105,6 +108,9 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 
 bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation){
     GraineInfini=graine;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    JournalPresentationQA=false;
+#endif
     PointVoyageLoot.reset();
     VitrineDemoLoot=false;
     LootEnVol=!presentation;
@@ -132,6 +138,9 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool prese
 
 bool Partie::demarrerArcade()
 {
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    JournalPresentationQA=false;
+#endif
     PointVoyageLoot.reset();
     LootEnVol=VitrineDemoLoot=false;
     // Pack neuf, uniquement en RAM : ne charge ni ne modifie la campagne.
@@ -461,15 +470,23 @@ int Partie::ciblesArcade() const
     return n;
 }
 
-bool Partie::demarrerPresentation(){
-    return demarrerPresentationInterne(true);
+bool Partie::demarrerPresentation(int difficulte,bool rapide){
+    Bareme=ERicocheyBareme::Ferro;
+    if(!demarrerInfini(grainePresentation,0,difficulte))return false;
+    croisiereRapide(rapide);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    JournalPresentationQA=true;
+#endif
+    return true;
 }
 
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
 bool Partie::demarrerPresentationInterne(bool capsules){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
     if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1,true))return false;
-    croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
+    JournalPresentationQA=true;
+    croisiereRapide(false); // Ancien témoin isolé, sans réglage de profil.
     // Ravitaillements de la mise en scène, que l'Infini ne reçoit pas.
     // Les capsules du parcours moderne ne se prennent que par la bille.
     auto& secteur=LevelPack.Stage(CurrentStageIndex);
@@ -491,6 +508,8 @@ bool Partie::demarrerPresentationInterne(bool capsules){
     ResetGateTraversalState();
     return true;
 }
+
+#endif
 
 FRicocheyInputFrame Partie::pilotePresentation() const{
     auto commande=pilote();
@@ -1375,7 +1394,7 @@ void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicoche
         Simulation.RamasserBille(selection);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         // Le journal n'annonce rien avant la confirmation du moteur.
-        if(VitrineDemoLoot&&pris(selection)&&std::getenv("RICOCHEY_QA_JOURNAL_LOOT")){
+        if(JournalPresentationQA&&pris(selection)&&std::getenv("RICOCHEY_QA_JOURNAL_LOOT")){
             const auto& item=objets[selection];
             std::printf("DÉMO CAPSULE : t%lld, secteur %d, %s %s, XYZ %.3f %.3f %.3f, contact %.5f source=%s.\n",
                         static_cast<long long>(etat().Tick),etat().Stage+1,item.Id.c_str(),item.Kind.c_str(),

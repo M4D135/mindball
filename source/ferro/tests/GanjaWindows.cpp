@@ -18,9 +18,11 @@ int main(){
         p.poseQA(objet.Z+1,42,1000,25);q.poseQA(objet.Z+1,42,1000,25);
         scene::Scene chambre;chambre.construire(p,w,h,false,false);
         bool modele=false;
+        const auto attendu=loot::dessin(B::Ganja,true);
         for(const auto& o:chambre.objets)
             if(int(o.pose.centre.w)==scene::Bonus&&o.forme==scene::Capsule&&o.pose.matiere.y==float(B::Ganja))
-                modele=o.pose.taille.x==75&&o.pose.taille.y==74&&o.pose.teinte.y>o.pose.teinte.x;
+                modele=o.pose.taille.x==attendu.x&&o.pose.taille.y==attendu.y&&
+                       o.pose.taille.z==attendu.z&&o.pose.teinte.y>o.pose.teinte.x;
         assert(modele);
         fx::Effets ganja,ordinaire;
         bool prise=false;

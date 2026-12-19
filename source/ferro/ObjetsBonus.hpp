@@ -7,7 +7,7 @@
 namespace loot {
 enum Silhouette { Gelule, Cachet, Pastille, Fiole, Cristal, Nombre };
 struct Dessin { Silhouette forme; float x,y,z; };
-inline Dessin dessin(ERicocheyPowerUpKind genre,bool capsule,bool temoin=false){
+inline Dessin dessinV37(ERicocheyPowerUpKind genre,bool capsule,bool temoin=false){
     using E=ERicocheyPowerUpKind;
     if(temoin)return capsule?Dessin{Gelule,130,113,130}:Dessin{Cachet,96,96,96};
     if(genre==E::Ganja)return {Gelule,75.f,74.f,75.f};
@@ -29,6 +29,13 @@ inline Dessin dessin(ERicocheyPowerUpKind genre,bool capsule,bool temoin=false){
     if(forme==Fiole)return {forme,d,d*1.03f,d};
     if(forme==Cristal)return {forme,d,d*1.03f,d};
     return {forme,d,d,d};
+}
+
+// Encombrement visuel uniquement, commun à Metal et Direct3D.
+inline Dessin dessin(ERicocheyPowerUpKind genre,bool capsule,bool temoin=false){
+    auto d=dessinV37(genre,capsule,temoin);
+    if(!temoin){ d.x*=.82f; d.y*=.82f; d.z*=.82f; }
+    return d;
 }
 
 #if defined(RICOCHEY_QA) && RICOCHEY_QA

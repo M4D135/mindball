@@ -188,6 +188,11 @@ struct PorteGPU {
     bool retourSansEcritureDemo;
     demo::Cycle attract;
     realisationdemo::Realisateur realisateurDemo;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    unsigned plansDemoQA;
+    int dernierPlanDemoQA;
+    int64 debutPlanDemoQA;
+#endif
     id<MTLBuffer> lotsNavette[navetter01::Nombre];
     NSUInteger sommetsNavette[navetter01::Nombre];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -294,7 +299,7 @@ struct PorteGPU {
             choixVoyageLootQA=[action isEqualToString:@"voyage-capsules"];
             if(ecritureVoyageQA)limiteQA=3600; // Laisser le pilote atteindre le premier sas.
             profilTest=!demoTest&&!repriseVoyageQA&&!ecritureVoyageQA&&!choixVoyageLootQA&&
-                ![action isEqualToString:@"croisiere"];
+                ![action isEqualToString:@"croisiere"]&&![action isEqualToString:@"film"];
             cheminProfil=fichier.path;
             if(demoTest)octetsAvantDemo=[NSData dataWithContentsOfURL:fichier];
         }
@@ -368,7 +373,7 @@ struct PorteGPU {
     fissureTest=effetsTest&&[env[@"RICOCHEY_QA_FX"] isEqualToString:@"fissure"];
     if(effetsTest)etat.confort=[env[@"RICOCHEY_QA_FX"] isEqualToString:@"confort"];
     NSString* QAouverture=test?env[@"RICOCHEY_QA_OUVERTURE_NAVETTE"]:nil;
-    if(QAouverture)etat.sonActif=etat.musiqueActive=false;
+    if(QAouverture||[env[@"RICOCHEY_QA_FILM_VRAI"] isEqualToString:@"oui"])etat.sonActif=etat.musiqueActive=false;
     if([QAouverture isEqualToString:@"confort"])etat.confort=true;
     if([QAouverture isEqualToString:@"portrait"])self.frame=NSMakeRect(0,0,440,680);
     if([QAouverture isEqualToString:@"hd"])self.frame=NSMakeRect(0,0,960,540);
@@ -620,6 +625,9 @@ struct PorteGPU {
     retourSansEcritureDemo=true;
     etat.mode=int(ERicocheyRunMode::Infinite);
     realisateurDemo.nouveau();
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    plansDemoQA=0;dernierPlanDemoQA=-1;debutPlanDemoQA=0;
+#endif
     partieProfil=false;dernierStageProfil=-1;
     etat.ecran=ui::Ecran::Jeu;etat.demo=true;effetsVisuels={};
     etat.nouveauRecord=false;reste=0;
@@ -2032,6 +2040,21 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* verificationNavette=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_OUVERTURE_NAVETTE"]:nil;
         NSString* photoNavette=nil;
+        const bool verifierFilm=test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_FILM_VRAI"] isEqualToString:@"oui"];
+        if(verifierFilm&&presentation){
+            const auto tick=partie.etat().Tick;
+            const int genre=montrerNavette?int(plan.genre):0;
+            if(genre!=dernierPlanDemoQA){
+                printf("FILM VRAI : pas %lld secteur %d angle %d précédent %lld pas.\n",
+                    (long long)tick,partie.etat().Stage+1,genre,
+                    (long long)(tick-debutPlanDemoQA));
+                dernierPlanDemoQA=genre;debutPlanDemoQA=tick;
+            }
+            if(tick-debutPlanDemoQA>=30&&!(plansDemoQA&(1u<<genre))){
+                photoNavette=[NSString stringWithFormat:@"Film-%d.png",genre];
+                plansDemoQA|=1u<<genre;
+            }
+        }
         if(verificationNavette&&presentation){
             const auto& e=partie.etat();
             if(montrerNavette&&navetteImagesQA++==0){
@@ -3000,6 +3023,10 @@ struct PorteGPU {
             const auto tick=partie.etat().Tick;
             const bool fini=etat.ecran==E::Titre&&!partieProfil&&partie.etat().Stage>=6&&
                 tick==120*Partie::secondesPresentation&&!partie.perdu()&&!partie.victoire();
+            if(verifierFilm&&profil){
+                [self fermerPartie];
+                printf("FILM VRAI : fermeture du profil de recette.\n");
+            }
             printf("DÉMONSTRATION NATIVE COMPLÈTE : %lld pas, secteur %d, retour au titre=%d.\n",
                 static_cast<long long>(tick),partie.etat().Stage+1,int(fini));
             if(mesureQA){

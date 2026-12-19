@@ -214,7 +214,7 @@ identité pour la sphère, jamais un retour à (x,y,s). Les rafraîchissements
 du viewport n'altèrent pas la géométrie physique du défi (414×260 cm).
 
 En recette seulement : ajouter `RICOCHEY_QA_HORS_ECRAN=oui` et
-`RICOCHEY_QA_DEFI_RECETTE=prise` (ou `rate`; imposent direction gauche).
+`RICOCHEY_QA_DEFI_RECETTE=prise` (ou `rate`; dans les quatre directions).
 La recette envoie de vrais événements souris/clavier aux mêmes méthodes
 de la vue que les commandes manuelles. Elle vérifie suspension/reprise,
 centre mondial au shader Metal, vraie prise ou vrai raté, absence de
@@ -223,3 +223,16 @@ dossier d'essai pour des lectures de texture. Aucun accès au profil ni
 à l'audio, aucun mode ajouté au produit. La fenêtre opt-in reste un
 défi partiel, pas une version du Voyage : pas de bonus, score ou portes
 animées en rotation supplémentaire, et aucun raccord à un profil réel.
+
+
+Recettes quatre sens : commandes strictement identiques au témoin CPU,
+incluant 840 pas d'avance tenue avant le service en montée/descente. La
+prise survient au pas 351 à gauche/droite et 1232 en haut/bas ; les sorties
+sont 403 / 401 / 1286 / 1286. Décentrer suscite une vraie sortie à commandes
+égales jusqu'à l'armement. Le contrôle vérifie tick/temps de chaque
+événement contre le témoin et exige de vrais pas de vol libre avec une
+raquette en rotation, pas une simple vérification du signe. Les centres
+monde des primitives envoyées à Metal sont arrondis en float : la borne
+par image est la norme des trois demi-ULP, augmentée uniquement du
+résidu de calcul du repère en double. Les quatre directions passent par
+les mêmes surfaces, sas et repères que la pose FERRO existante.

@@ -1,4 +1,4 @@
-#include "ChallengerCourbe.hpp"
+#include "DefiVolumeRecette.hpp"
 #include <cassert>
 #include <cstdio>
 #include <iostream>
@@ -163,6 +163,45 @@ void renvoiDansVirage(){
     }
     assert(false&&"Le vrai retour n'a pas rencontré la raquette en rotation");
 }
+void recettesNatives(){
+    for(const auto sens:{D::gauche,D::droite,D::monte,D::descend})
+    for(const bool rater:{false,true}){
+        const auto plan=defirecette::plan(sens);
+        assert(plan);
+        Defi d(414,260,sens);
+        unsigned contacts=0, prises=0, sorties=0, rotationLibre=0;
+        const auto attendu=rater?plan->rate:plan->prise;
+        for(unsigned t=0;t<attendu;++t){
+            const auto e=d.etat();
+            d.pas(defirecette::commandes(*plan,t,rater));
+            const auto& a=d.etat();
+            if(d.contacts().empty()&&!a.tenue){
+                egal(a.vitesse,e.vitesse);egal(a.bille,e.bille+e.vitesse*dt);
+                if(norme(avant(a.raquette)-avant(e.raquette))>1.e-6)++rotationLibre;
+            }
+            const auto f=a.oeil;
+            egal(f.origine,d.piste()(a.arc).origine);
+            const auto pad=d.piste()(a.arc+distanceRaquette);
+            egal(a.raquette.origine,pad.placer(a.x,a.y));egal(avant(a.raquette),avant(pad));
+            const float x=a.bille.x,y=a.bille.y,z=a.bille.z;
+            assert(norme(V{x,y,z}-a.bille)<=defirecette::borneFlottant(x,y,z));
+            for(const auto& evt:d.contacts()){
+                assert(evt.genre!=Event::Budget);
+                if(evt.genre==Event::MurOuSas)++contacts;
+                if(evt.genre==Event::Prise||evt.genre==Event::Sortie){
+                    assert(a.tick==attendu);
+                    prises+=evt.genre==Event::Prise;sorties+=evt.genre==Event::Sortie;
+                    if(!rater)assert(std::abs(evt.t-plan->heure)<=dt/65536.);
+                    egal(evt.position,a.bille);
+                }
+            }
+        }
+        assert(contacts>=1&&rotationLibre>=25);
+        assert(rater?(prises==0&&sorties==1&&d.etat().termine): (prises==1&&sorties==0&&d.etat().tenue));
+        std::printf("Recette native sens %d, %s : tick %u, %u chocs décor, %u pas en rotation libre, XYZ=(%.6f %.6f %.6f).\n",
+             int(sens),rater?"raté":"prise",attendu,contacts,rotationLibre,d.etat().bille.x,d.etat().bille.y,d.etat().bille.z);
+    }
+}
 void captureEtLiberation(){
     Defi d(414,260,D::ligne);
     d.pas(ordre(false,true));
@@ -229,5 +268,5 @@ int main(int argc,char** argv){
     if(argc!=1)return 2;
     for(auto sens:{D::gauche,D::droite,D::monte,D::descend})serviceCourbe(sens);
     avanceEtVol();captureEtLiberation();
-    rotationIntermediaire();commandesDansVirage();renvoiDansVirage();
+    rotationIntermediaire();commandesDansVirage();renvoiDansVirage();recettesNatives();
 }

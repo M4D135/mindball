@@ -25,7 +25,7 @@
 #include "Portes.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VolumeCouloir.hpp"
-#include "tests/ChallengerCourbe.hpp"
+#include "tests/DefiVolumeRecette.hpp"
 #endif
 #include "Profil.hpp"
 #include "VoyageLootUI.hpp"
@@ -261,8 +261,8 @@ struct PorteGPU {
     std::unique_ptr<challenger::Defi> defiQA;
     volumecouloir::DirectionBanc defiDirectionQA;
     bool defiAutoriseQA,defiServiceQA,defiPerduQA,defiPriseQA,defiBilleVueQA,defiPauseVerifieeQA;
-    unsigned defiImagesQA,defiTickPauseQA;
-    double defiTempsQA;
+    unsigned defiImagesQA,defiTickPauseQA,defiEvenementQA,defiRotationsQA;
+    double defiTempsQA,defiErreurMaxQA;
     int defiRecetteQA; // 1 prise ; 2 raté. Seulement en hors écran.
 
     double horlogeVolume;
@@ -296,8 +296,8 @@ struct PorteGPU {
         else bitume::verifier(false,"Direction de défi QA invalide");
         NSString* essaiDefi=envDefi[@"RICOCHEY_QA_DEFI_RECETTE"];
         if(essaiDefi){
-            bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&defiDirectionQA==D::gauche,
-                             "Recette de défi : gauche, uniquement hors écran");
+            bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&defirecette::plan(defiDirectionQA).has_value(),
+                             "Recette de défi : un des quatre virages, uniquement hors écran");
             defiRecetteQA=[essaiDefi isEqualToString:@"prise"]?1:[essaiDefi isEqualToString:@"rate"]?2:0;
             bitume::verifier(defiRecetteQA,"Recette de défi inconnue");
         }
@@ -1942,17 +1942,19 @@ struct PorteGPU {
                 }
             }
             if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
-                defiTempsQA+=defiRecetteQA?16.*challenger::dt:dt;
+                const auto planDefi=defiRecetteQA?defirecette::plan(defiDirectionQA):std::nullopt;
+                defiTempsQA+=planDefi?(planDefi->vertical()?32.:16.)*challenger::dt:dt;
                 while(defiTempsQA>=challenger::dt&&!defiQA->etat().termine){
                     const auto avant=defiQA->etat();
-                    if(defiRecetteQA){
-                        if(avant.tick==0){
-                            frappe(NSEventTypeKeyDown,49,@" ");frappe(NSEventTypeKeyDown,36,@"\r");
-                        }else if(avant.tick==1)frappe(NSEventTypeKeyUp,36,@"\r");
-                        else if(avant.tick==255){
+                    if(planDefi){
+                        if(avant.tick==0)frappe(NSEventTypeKeyDown,49,@" ");
+                        if(avant.tick==planDefi->service)frappe(NSEventTypeKeyDown,36,@"\r");
+                        else if(avant.tick==planDefi->service+1)frappe(NSEventTypeKeyUp,36,@"\r");
+                        else if(avant.tick==planDefi->arme){
                             frappe(NSEventTypeKeyDown,36,@"\r");
                             if(defiRecetteQA==2){
-                                const auto p=[self convertPoint:NSMakePoint(a.width*.5,0) toView:nil];
+                                const auto p=[self convertPoint:NSMakePoint(a.width*(.5+.5*planDefi->eviterX),
+                                     a.height*(.5-.5*planDefi->eviterY)) toView:nil];
                                 auto souris=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
                                    timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
                                 [self mouseMoved:souris];
@@ -1964,12 +1966,31 @@ struct PorteGPU {
                         in.PaddleX=int(right)-int(left);in.PaddleY=int(haut)-int(bas);
                     }else Partie::souris(in,position.x,position.y,1,1);
                     in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA;
+                    if(planDefi){
+                        const auto temoin=defirecette::commandes(*planDefi,avant.tick,defiRecetteQA==2);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Défi : les commandes AppKit diffèrent de la trace CPU");
+                    }
                     defiQA->pas(in);defiTempsQA-=challenger::dt;
+                    const auto& apres=defiQA->etat();
+                    if(planDefi&&!avant.tenue&&!apres.tenue&&defiQA->contacts().empty()){
+                        const auto dm=volumecouloir::avant(apres.raquette)-volumecouloir::avant(avant.raquette);
+                        if(volumecouloir::dot(dm,dm)>1.e-12)++defiRotationsQA;
+                    }
                     for(const auto& evt:defiQA->contacts()){
                         if(evt.genre==challenger::Event::Prise)defiPriseQA=true;
                         if(evt.genre==challenger::Event::Sortie)defiPerduQA=true;
-                        if(defiRecetteQA){
+                        if(planDefi){
                             bitume::verifier(evt.genre!=challenger::Event::Budget,"Défi : résultat de collision indécidable");
+                            if(evt.genre==challenger::Event::Prise||evt.genre==challenger::Event::Sortie){
+                                defiEvenementQA=apres.tick;
+                                const bool prise=evt.genre==challenger::Event::Prise;
+                                bitume::verifier(prise? (apres.tick==planDefi->prise&&
+                                    std::abs(evt.t-planDefi->heure)<=challenger::dt/65536.):apres.tick==planDefi->rate,
+                                    "Défi : le contact diverge de son témoin CPU");
+                            }
                             printf("DÉFI CONTACT : %u %d t=%.9f XYZ=(%.6f %.6f %.6f).\n",
                                    defiQA->etat().tick,int(evt.genre),evt.t,evt.position.x,evt.position.y,evt.position.z);
                         }
@@ -2635,8 +2656,14 @@ struct PorteGPU {
                             const auto p=volume::enVue(oeil,e.bille);
                             const auto inv=volume::enVue(oeil,{b.centre.x,b.centre.y,b.centre.z});
                             const auto erreur=std::hypot(inv.x-p.x,inv.y-p.y,inv.z-p.z);
-                            bitume::verifier(erreur<.001,"Le rendu n'a pas reçu XYZ monde");
-                            defiBilleVueQA|=e.arc>1000&&p.z>100&&std::abs(p.x)>10;
+                            const auto borne=defirecette::borneFlottant(b.centre.x,b.centre.y,b.centre.z);
+                            const auto residu=32.*std::numeric_limits<double>::epsilon()*
+                                std::max({1.,std::abs(e.bille.x),std::abs(e.bille.y),std::abs(e.bille.z)});
+                            bitume::verifier(erreur<=borne+residu,"Le rendu n'a pas reçu XYZ monde");
+                            defiErreurMaxQA=std::max(defiErreurMaxQA,erreur);
+                            const auto plan=defirecette::plan(defiDirectionQA);
+                            defiBilleVueQA|=!e.tenue&&e.arc>(plan->vertical()?3100.:900.)&&p.z>100&&
+                                          std::abs(plan->vertical()?p.y:p.x)>10.;
                             ++defiImagesQA;
                             printf("DÉFI POSE METAL : %u arc=%.6f XYZ=(%.6f %.6f %.6f) vue=(%.6f %.6f %.6f) éc=%.9f.\n",
                                    e.tick,e.arc,b.centre.x,b.centre.y,b.centre.z,inv.x,inv.y,inv.z,erreur);
@@ -3113,12 +3140,13 @@ struct PorteGPU {
         }
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-        if(defiActif&&defiRecetteQA&&(defiPriseQA||defiPerduQA||images>=42)){
-            const bool ok=defiBilleVueQA&&defiPauseVerifieeQA&&defiImagesQA>10&&!profil&&
+        if(defiActif&&defiRecetteQA&&(defiPriseQA||defiPerduQA||images>=48)){
+            const bool ok=defiBilleVueQA&&defiPauseVerifieeQA&&defiImagesQA>10&&defiRotationsQA>=25&&!profil&&
                 cmd.status==MTLCommandBufferStatusCompleted&&
                 (defiRecetteQA==1?defiPriseQA&&!defiPerduQA:defiPerduQA&&!defiPriseQA);
-            printf("DÉFI METAL HORS ÉCRAN : images=%u pas=%u prise=%d raté=%d pause=%d XYZ=%d correct=%d.\n",
-                    defiImagesQA,defiQA->etat().tick,int(defiPriseQA),int(defiPerduQA),int(defiPauseVerifieeQA),int(defiBilleVueQA),int(ok));
+            printf("DÉFI METAL HORS ÉCRAN : sens=%d images=%u pas=%u événement=%u rotation=%u prise=%d raté=%d pause=%d XYZ=%d écart_cm=%.9f correct=%d.\n",
+                    int(defiDirectionQA),defiImagesQA,defiQA->etat().tick,defiEvenementQA,defiRotationsQA,
+                    int(defiPriseQA),int(defiPerduQA),int(defiPauseVerifieeQA),int(defiBilleVueQA),defiErreurMaxQA,int(ok));
             fflush(stdout);exit(ok?0:61);
         }
 #endif

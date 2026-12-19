@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RepriseLootVol.hpp"
 #include "RicocheyLevelData.h"
 #include "RicocheySimulation.h"
 #include "RepriseVoyage.hpp"
@@ -60,6 +61,9 @@ public:
     int polariteVoyage() const { return PolariteVoyage; }
     int noyauxDetruits() const;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine);
+    bool reprendreVoyageLootQA(const voyage::loot::Point&);
+    const std::optional<voyage::loot::Point>& pointVoyageLootQA() const{return PointVoyageLoot;}
     const FRicocheyStageData& sectionVoyageQA(int i) const {return LevelPack.Stage(i);}
 #endif
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
@@ -117,6 +121,7 @@ public:
     int indiceSuivant() const; // le rendu et la section suivante partagent ce numéro
     int nbStages() const { return LevelPack.Num(); }
     FVector2D monde() const { return DemiMonde; }
+    bool lootEnVol() const;
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
     float focale(bool confort=false) const;
@@ -147,12 +152,19 @@ private:
     bool PoseForcee=false;
     bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
     void ResetGateTraversalState();
+    bool LootEnVol=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    std::optional<voyage::loot::Point> PointVoyageLoot;
+    void preparerVoyageLoot(const voyage::loot::Point&);
+    bool sectionVoyageLoot(int) const;
+#endif
+    void collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision);
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
     int prochaineSection() const;
-    bool demarrerInfini(uint64 graine,int premiere,int difficulte);
+    bool demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation=false);
     uint64 GraineInfini=0, PositionInfini=0;
     int DifficulteInfini=1;
     void AdvanceStage();

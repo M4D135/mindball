@@ -237,8 +237,9 @@ void FRicocheySimulation::ApplyMagnets(const float Dt)
     }
 }
 
-void FRicocheySimulation::CollectPowerUps()
+void FRicocheySimulation::CollectPowerUps(int32 contact)
 {
+    if(RamassageBille!=(contact>=0))return;
     if (PowerUps.IsEmpty())
     {
         return;
@@ -249,7 +250,7 @@ void FRicocheySimulation::CollectPowerUps()
     const FVector2D PaddleWorld = PaddleWorldPosition();
     for (int32 Index = 0; Index < PowerUps.Num(); ++Index)
     {
-        if (PowerUpTaken[Index])
+        if ((contact>=0 && Index!=contact)||PowerUpTaken[Index])
         {
             continue;
         }
@@ -258,14 +259,14 @@ void FRicocheySimulation::CollectPowerUps()
         // reste ramassable après le service, sans engendrer d'extra fictive
         // à l'emplacement en attente. Les bonus qui ne créent pas de
         // bille et les extras déjà en vol ne sont pas suspendus.
-        if (Item.bMasque || State.Travel < Item.Z ||
+        if (Item.bMasque || (contact<0&&State.Travel<Item.Z) ||
             (State.bServiceDiffere && Item.Kind == ERicocheyPowerUpKind::Multi))
         {
             continue;
         }
         const float Coverage = PaddleHalf + 30.0f;
-        if (FMath::Abs(PaddleWorld.X - Item.X) > Coverage
-            || FMath::Abs(PaddleWorld.Y - (-Item.Y)) > Coverage)
+        if (contact<0&&(FMath::Abs(PaddleWorld.X - Item.X) > Coverage
+            || FMath::Abs(PaddleWorld.Y - (-Item.Y)) > Coverage))
         {
             continue;
         }

@@ -276,7 +276,8 @@ struct Scene {
                 for(float signe:{-1.f,1.f})
                     poser(Bloc,Ligne,{signe*w*.66f,-h+21.f,z},{52,4,12},c,slot);
             }
-            auto& o=poser(forme,Bonus,p,{objet.x,objet.y,objet.z},c,slot);
+            const float tailleLoot=jeu.lootEnVol()?.74f:1.f;
+            auto& o=poser(forme,Bonus,p,{objet.x*tailleLoot,objet.y*tailleLoot,objet.z*tailleLoot},c,slot);
             o.angles={18,-jeu.temps()*75,25};
             o.matiere={forme==Capsule?1.f:0.f,float(kind),temoin?0.f:1.f+float(objet.forme),0};
         }

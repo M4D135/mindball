@@ -8,6 +8,7 @@
 #include "VolumeBriqueMobile.hpp"
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
+#include "LootEnVol.hpp"
 #include "BossVoyage.hpp"
 #include "TrameAmiga.hpp"
 #include <cstdlib>
@@ -74,6 +75,9 @@ constexpr uint8 GateInsideReverse = 3;
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    PointVoyageLoot.reset();
+#endif
     if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
     FRicocheyLevelPack pack;
@@ -95,8 +99,13 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     return true;
 }
 
-bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
+bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation){
     GraineInfini=graine;
+    (void)presentation;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    PointVoyageLoot.reset();
+    LootEnVol=!presentation&&std::getenv("RICOCHEY_QA_LOOT_EN_VOL");
+#endif
     PositionInfini=uint64(std::clamp(premiere,0,1000000000));
     DifficulteInfini=difficulte;
     LevelPack=FRicocheyLevelPack{};
@@ -105,6 +114,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
     // ni le déplacer. Ensuite seulement préparer à nouveau l'autre slot.
     LevelPack.Stages.Add(infini::secteur(PositionInfini,GraineInfini));
     LevelPack.Stages.Add(infini::secteur(PositionInfini+1,GraineInfini));
+    if(LootEnVol)for(int i=0;i<2;++i)lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
     CurrentStageIndex=0;
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;
@@ -120,6 +130,9 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
 
 bool Partie::demarrerArcade()
 {
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    PointVoyageLoot.reset();
+#endif
     // Pack neuf, uniquement en RAM : ne charge ni ne modifie la campagne.
     LevelPack=FRicocheyLevelPack{};
     LevelPack.Title="Effacement 6";
@@ -384,6 +397,48 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
             std::clamp<int64>(e.Tick,0,1000000000),e.bShield,int(Bareme)};
 }
 
+bool Partie::lootEnVol() const{
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(PointVoyageLoot&&sectionVoyageLoot(CurrentStageIndex))return true;
+#endif
+    return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
+}
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+bool Partie::sectionVoyageLoot(int section) const{
+    if(!voyageLong()||!LevelPack.IsValidIndex(section)||
+       std::find(AncresVoyage.begin(),AncresVoyage.end(),section)!=AncresVoyage.end())return false;
+    const auto& s=LevelPack.Stage(section);
+    if(bossvoyage::estBoss(s)||cloisonbriques::presente(s))return false;
+    for(const auto& item:s.PowerUps)if(item.Kind=="realite-rouge"||item.Kind=="realite-bleue")return false;
+    return true;
+}
+void Partie::preparerVoyageLoot(const voyage::loot::Point& point){
+    PointVoyageLoot=point;
+    for(int i=0;i<LevelPack.Num();++i)
+        if(sectionVoyageLoot(i))lootvol::placer(LevelPack.Stage(i),point.graine,uint64(i));
+    ResetGateTraversalState();
+}
+bool Partie::demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine){
+    const auto p=voyage::loot::nouvelle(choisie,slotOccupe,graine);
+    if(!p)return false;
+    Bareme=ERicocheyBareme::Ferro;
+    // Un départ neuf ne rejoue pas le ResetStage d'une reprise :
+    // il doit conserver la première bille de la campagne ordinaire.
+    if(!demarrerVoyage())return false;
+    preparerVoyageLoot(*p);
+    return true;
+}
+bool Partie::reprendreVoyageLootQA(const voyage::loot::Point& p){
+    if(voyage::loot::encoder(p).empty())return false;
+    if(p.reprise==voyage::Reprise{.bareme=2})
+        return demarrerVoyageLootQA(true,false,p.graine);
+    if(!reprendreVoyage(p.reprise))return false;
+    preparerVoyageLoot(p);
+    return true;
+}
+#endif
+
 int Partie::noyauxDetruits() const{
     if(!bossvoyage::estBoss(stage()))return 0;
     int n=0;
@@ -403,7 +458,7 @@ int Partie::ciblesArcade() const
 bool Partie::demarrerPresentation(){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
-    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1))return false;
+    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1,true))return false;
     croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
     // Ravitaillements réels du parcours de présentation, visibles avant
     // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
@@ -415,6 +470,15 @@ bool Partie::demarrerPresentation(){
         objet.Kind=nom;objet.Z=z;
         secteur.PowerUps.Add(objet);
     }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Option de banc uniquement : même circuit, même collision, mêmes
+    // règles temporelles et sonores. La Démo normale reste inchangée.
+    if(const char* x=std::getenv("RICOCHEY_QA_DEMO_LOOT");x&&std::string_view(x)=="oui"){
+        LootEnVol=true;
+        for(int i=0;i<LevelPack.Stages.Num();++i)
+            lootvol::placer(LevelPack.Stages[i],GraineInfini,PositionInfini+i);
+    }
+#endif
     ResetGateTraversalState();
     return true;
 }
@@ -1128,7 +1192,15 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             }
         }
     }
+    const int sectionAvant=CurrentStageIndex;
     ProcessStageProgress(avant, apres);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Seulement au raccord : les prises après l'entrée ne peuvent pas à la
+    // fois compter au score et réapparaître en rechargeant ce secteur.
+    if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
+        PointVoyageLoot->reprise=sauvegardeVoyage();
+#endif
+    if(CurrentStageIndex==sectionAvant&&lootEnVol())collecterEnVol(avant,apres);
     if(cloisonbriques::presente(stage())){
         for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
             if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
@@ -1154,6 +1226,44 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
 }
 
+void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision){
+    const auto& apres=etat();
+    if(avant.Stage!=apres.Stage||
+       avant.Lives!=apres.Lives||avant.ExtraBalls.Num()!=apres.ExtraBalls.Num())return;
+    if(!ContactsVisuels.IsEmpty())return;
+    // Aucun chord ne doit relier l'entrée et la sortie d'un rebond, ni
+    // un service à la position précédente. L'essai omet ces pas ambigus.
+    using E=ERicocheySimEvent;
+    for(const auto& evt:evenements())switch(evt.Type){
+        case E::PaddleCatch: case E::PaddleMiss: case E::WallBounce:
+        case E::FarBounce: case E::Timeout: case E::GateHit:
+        case E::ObstacleHit: case E::BumperHit: return;
+        default: break;
+    }
+    const auto m=monde();
+    auto xyz=[&](FVector2D q,double z){return lootvol::P{
+        q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius),z};};
+    const auto& objets=stage().PowerUps;
+    double contact=2.;int selection=-1;
+    auto balayer=[&](FVector2D a,float za,FVector2D b,float zb){
+        const auto debut=xyz(a,avant.Travel+za),fin=xyz(b,apres.Travel+zb);
+        for(int i=0;i<objets.Num();++i){
+            if(pris(i))continue;
+            const auto& v=objets[i];
+            if((apres.bServiceDiffere||apres.bBallStuck)&&v.Kind=="multi")continue;
+            const double t=lootvol::premierContact(debut,fin,{v.X,v.Y,v.Z},BallRadius+lootvol::rayonObjet);
+            if(t<contact){contact=t;selection=i;}
+        }
+    };
+    if(!avant.bBallStuck&&!preCollision.bBallStuck&&!avant.bServiceDiffere&&!preCollision.bServiceDiffere)
+        balayer(avant.Ball,avant.BallDepth,apres.Ball,apres.BallDepth);
+    for(int k=0;k<apres.ExtraBalls.Num();++k){
+        const auto& a=avant.ExtraBalls[k]; const auto& b=apres.ExtraBalls[k];
+        balayer(a.Ball,a.BallDepth,b.Ball,b.BallDepth);
+    }
+    if(selection>=0)Simulation.RamasserBille(selection);
+}
+
 void Partie::AdvanceStage()
 {
     const int prochain = prochaineSection();
@@ -1175,7 +1285,9 @@ void Partie::AdvanceStage()
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;
         Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
-        LevelPack.Stage(1-CurrentStageIndex)=infini::secteur(PositionInfini+1,GraineInfini);
+        auto& futur=LevelPack.Stage(1-CurrentStageIndex);
+        futur=infini::secteur(PositionInfini+1,GraineInfini);
+        if(LootEnVol)lootvol::placer(futur,GraineInfini,PositionInfini+1);
     }else Simulation.AdvanceToStage(CurrentStageIndex);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
@@ -1291,6 +1403,7 @@ void Partie::ResetGateTraversalState()
         Magnet.Strength = Item.Strength;
         SimMagnets.Add(Magnet);
     }
+    Simulation.SetRamassageBille(lootEnVol());
     Simulation.SetStagePayload(SimPowerUps, SimMagnets);
 
     GateTraversalStates.SetNumUninitialized(Stage.Gates.Num());

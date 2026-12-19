@@ -224,6 +224,9 @@ struct Scene {
             if(repere&&g.Holes.Num()==1){
                 o.ouvertures[0].cadre=tempo(g.Holes[0],choix.trous[0],jeu.temps(),jeu.monde());
                 o.ouvertures[1]=passage(choix.trous[0]);
+                // Marque de matière, jamais utilisée par le maillage ni les collisions.
+                if(g.Cover=="amiga-volets"&&g.Holes[0].Mode=="double_guillotine")
+                    o.ouvertures[0].rotation.x=1.f;
             }
         }
         for(int i=0;i<s.Obstacles.Num();++i) {

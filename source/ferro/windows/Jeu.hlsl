@@ -485,6 +485,28 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
             c+=.49f*rail*neons[secteur].rgb*max(spec,pow(max(.0001f,saturate(dot(normale,h))),28.f));
             if(mat==2)c+=.07f*g*neons[secteur].rgb;
         }
+        // Même joint que sur Metal, limité à la vraie face d'entrée.
+        // Aucun fragment créé dans l'ouverture ni sur son retour.
+        if(mat==2&&ambiance.w<.5f&&ouvertures[0].rotation.x>.5f&&
+           !manche&&n.z<-.35f&&abs(q.z-centre.z)<1.f){
+            const Ouverture trou=ouvertures[1];
+            const float proche=1.f-smoothstep(1700.f,4900.f,max(0.f,q.z-monde.z));
+            if(proche>0.f&&min(trou.cadre.z,trou.cadre.w)>5.f){
+                const float2 delta=q.xy-trou.cadre.xy;
+                const float2 d=float2(dot(delta,trou.rotation.xy),dot(delta,float2(-trou.rotation.y,trou.rotation.x)));
+                const float2 a=abs(d);
+                const float2 r=max(trou.cadre.zw,1.f);
+                const float2 arc=a-r+trou.rotation.w;
+                const float rect=max(a.x-r.x,a.y-r.y);
+                const float premiere=max(dot(arc,float2(.98078528f,.195090322f)),dot(arc,float2(.195090322f,.98078528f)));
+                const float seconde=max(dot(arc,float2(.831469612f,.555570233f)),dot(arc,float2(.555570233f,.831469612f)));
+                const float bord=trou.rotation.w>0.f?max(rect,max(premiere,seconde)-.98078528f*trou.rotation.w):rect;
+                const float acier=1.f-smoothstep(3.f,23.f,abs(bord));
+                const float fermeture=max(-ouvertures[0].cadre.w,0.f);
+                const float3 satin=lerp(float3(.21f,.31f,.35f),float3(.37f,.23f,.16f),fermeture);
+                c=lerp(c,satin,acier*proche*.63f);
+            }
+        }
         if(mat==0)c+=lerp(neons[secteur].rgb,chroma.rgb,.30f*arcade.x)*crete*.52f;
     } else if(mat==14) {
         const float feuille=v.uv.x,nervure=saturate(v.uv.y);

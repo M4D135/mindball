@@ -40,7 +40,7 @@ int main(){
         demo.fenetre(dims.X,dims.Y);temoin.fenetre(dims.X,dims.Y);
         demo.croisiereRapide(true); // réglage d'une partie précédente
         assert(demo.demarrerPresentation()&&temoin.demarrerPresentation());
-        unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0,poussees=0;
+        unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0,poussees=0,serviceDiffere=0;
         std::set<int> identites; double maxVitesse=0;
         double premierVolume=demo.stage().Span;
         for(const auto& g:demo.stage().Gates)premierVolume=std::min(premierVolume,double(g.Z));
@@ -58,6 +58,7 @@ int main(){
             const auto& e=demo.etat();
             const auto prochaine=e.Stage;
             secteurs.insert(demo.stage().Name.c_str());
+            serviceDiffere+=e.bServiceDiffere;
             const bool collee=e.bBallStuck;
             const auto commande=demo.pilotePresentation();
             poussees+=commande.bBoost;
@@ -92,6 +93,8 @@ int main(){
         putchar('\n');
         printf("  Premier volume physique à %.1f cm, tronçon 72–690 cm du pas %u au %u.\n",premierVolume,entreePlan,sortiePlan);
         assert(premierVolume>1000&&entreePlan&&sortiePlan>entreePlan);
+        printf("  Service différé %u pas au total.\n",serviceDiffere);
+        assert(serviceDiffere<=15); // pas de longue attente d'une balle invisible
         assert(raccords>=6&&premierService&&rebonds&&bonus&&contacts&&poussees>30&&maxVitesse>700&&identites.size()>=3);
     }
 }

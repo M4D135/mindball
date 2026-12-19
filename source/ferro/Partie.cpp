@@ -428,6 +428,55 @@ FRicocheyInputFrame Partie::pilotePresentation() const{
         commande.bLaunch=true;
         return commande;
     }
+    if(e.bServiceDiffere){
+        // Sans bille visible à suivre, viser une ouverture réelle plutôt
+        // que poursuivre l'ancien point de renvoi pendant toute la démo.
+        const auto m=monde();
+        const double r=demiRaquette();
+        const double rx=std::max(40.,m.X-r),ry=std::max(40.,m.Y-r);
+        const FVector2D depart{e.Paddle.X*rx,-e.Paddle.Y*ry};
+        const auto z=e.Travel+1.;
+        const float t=temps()+1.f/120.f;
+        double proche=1.e30;FVector2D cible=depart;
+        auto sonder=[&](FVector2D q){
+            const double bx=std::max(40.,m.X-BallRadius),by=std::max(40.,m.Y-BallRadius);
+            if(std::abs(q.X)>std::min(rx,.92*bx)||std::abs(q.Y)>std::min(ry,.78*by))return;
+            const double distance=std::hypot(q.X-depart.X,q.Y-depart.Y);
+            if(distance>=proche||!champLibre({q.X/bx,-q.Y/by},z,{q.X/bx,-q.Y/by},z))return;
+            for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+                if(!niveau)continue;
+                for(const auto& g:niveau->Gates){
+                    if(g.bBreakable&&g.Holes.IsEmpty())continue;
+                    const double a=origine+g.Z,b=a+std::clamp(g.Thickness,40.f,700.f);
+                    const double d=std::max({a-z,z-b,0.});
+                    if(d>=BallRadius)continue;
+                    bool libre=false;
+                    const float disque=float(std::sqrt(BallRadius*BallRadius-d*d));
+                    for(auto& h:g.Holes)
+                        libre|=FRicocheyLevelPack::OpeningAdmits(
+                            FRicocheyLevelPack::EffectiveOpening(h,t,m),q,disque);
+                    if(!libre)return;
+                }
+            }
+            proche=distance;cible=q;
+        };
+        for(const auto& g:stage().Gates){
+            if(z<g.Z-BallRadius||z>g.Z+std::clamp(g.Thickness,40.f,700.f)+BallRadius)continue;
+            for(const auto& h:g.Holes){
+                const auto f=FRicocheyLevelPack::EffectiveOpening(h,t,m);
+                sonder(FRicocheyLevelPack::OpeningPassCenter(f));
+            }
+        }
+        // Une caisse latérale peut aussi barrer le service : un axe
+        // alternatif reste une commande normale, jamais un déplacement forcé.
+        for(double x:{-.7,-.35,0.,.35,.7})for(double y:{-.7,-.35,0.,.35,.7})sonder({x*rx,y*ry});
+        if(proche<1.e29){
+            const double pas=.60*FRicocheyAutoPilotBrain::HumanPaddleSpeed*FRicocheySimulation::FixedDeltaSeconds;
+            commande.PaddleX=float((depart.X+std::clamp(cible.X-depart.X,-pas,pas))/rx);
+            commande.PaddleY=float(-(depart.Y+std::clamp(cible.Y-depart.Y,-pas,pas))/ry);
+        }
+        return commande;
+    }
     // Une poussée courte en début d'atelier, puis décélération normale.
     // L'espace complet est libre et pas seulement le centre d'un trou :
     // un cadrage qui s'élargit sous poussée ne découvre aucun volume caché.

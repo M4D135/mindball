@@ -10,6 +10,12 @@ struct DubGanja {
     int ancienTemps=-1;
     bool relais=false;
     float gain=0.f;
+    float poids() const { return musique::lisse(gain); }
+    // Accord et phase ne changent pas : on cède graduellement la place
+    // du premier plan au contretemps, sans couper les repères utiles.
+    float fond() const { return 1.f-.54f*poids(); }
+    float accompagnement() const { return 1.f-.45f*poids(); }
+
 
     Stereo pas(int index,int total,int hz,const std::array<float,4>& accord,
                bool demande,bool confort){
@@ -19,9 +25,9 @@ struct DubGanja {
         if(!relais&&gain<=0.f)return {};
         const float tempo=float(total)/float(4*hz);
         const float phase=float((4LL*index)%total)/float(total);
-        const float delta=4.f/(float(total)*.33f); // pont d'un tiers de temps
+        const float delta=4.f/(float(total)*(relais?.33f:.74f)); // retour moins abrupt
         gain=std::clamp(gain+(relais?delta:-delta),0.f,1.f);
-        const float enveloppe=musique::lisse(gain);
+        const float enveloppe=poids();
         const auto amorti=[](float t,float attaque,float fin){
             return musique::lisse(t/attaque)*(1.f-musique::lisse(t/fin));
         };

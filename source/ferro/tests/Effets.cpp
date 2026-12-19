@@ -74,6 +74,53 @@ int main(){
     fx::Effets origine;origine.amorcerOnde(haut);
     assert(origine.onde(false).x==haut.x&&origine.onde(false).y==haut.y&&origine.onde(false).z==haut.z);
     puts("Onde de choc : seules les collisions déclenchent ; son origine est la surface touchée par la bille.");
+    // Vérifier l'activation par le vrai contact : le mode Confort n'a
+    // pas à mémoriser une onde qui apparaîtrait en quittant ce mode.
+    for(const auto dims:{FVector2D{1100,690},FVector2D{440,680}}){
+        Partie jeu{ERicocheyBareme::Ferro};
+        jeu.fenetre(dims.X,dims.Y);
+        assert(jeu.demarrerVoyage());
+        bool mur=false,face=false;
+        for(int tick=0;tick<15000&&!jeu.perdu()&&(!mur||!face);++tick){
+            auto in=jeu.pilote();in.bBoost=false;in.bAdvance=true;
+            if(jeu.etat().bBallStuck){in.bAdvance=false;in.bLaunch=true;}
+            const int secteur=jeu.etat().Stage;
+            jeu.pas(in);
+            if(secteur!=jeu.etat().Stage)continue;
+            const auto parcours=jeu.trajectoireQA();
+            const auto confronter=[&](fx::V point){
+                fx::Effets effet;
+                effet.pas(jeu,neon,false);
+                bool trouve=false;
+                for(int n:{0,1}){
+                    const auto o=effet.onde(false,n);
+                    trouve|=o.w>0 && std::abs(o.x-point.x)<.001f&&
+                        std::abs(o.y-point.y)<.001f&&std::abs(o.z-point.z)<.001f;
+                }
+                assert(trouve);
+                effet.avancer(1.f/120.f,true);
+                assert(effet.onde(false,0).w==0.f&&effet.onde(false,1).w==0.f);
+                effet.pas(jeu,neon,true);
+                effet.avancer(1.f/120.f,false);
+                assert(effet.onde(false,0).w==0.f&&effet.onde(false,1).w==0.f);
+                assert(jeu.trajectoireQA()==parcours);
+            };
+            for(const auto& evt:jeu.evenements())if(!mur&&evt.Type==ERicocheySimEvent::WallBounce){
+                confronter(fx::Effets::impactParoi(evt,jeu.etat().Travel,jeu.monde()));
+                printf("Contact latéral vrai %.0fx%.0f s%d t%lld axes %d.\n",dims.X,dims.Y,secteur+1,
+                    (long long)jeu.etat().Tick,evt.Aux);
+                mur=true;
+            }
+            for(const auto& c:jeu.contactsVisuels())if(!face&&c.genre==ContactVisuel::Porte){
+                assert(std::abs(c.surface-c.profondeur)>1.f);
+                confronter(fx::Effets::position(c.bille,c.surface,jeu.monde()));
+                printf("Contact de dalle vrai %.0fx%.0f s%d t%lld (surface %.3f, centre %.3f).\n",dims.X,dims.Y,
+                    secteur+1,(long long)jeu.etat().Tick,c.surface,c.profondeur);
+                face=true;
+            }
+        }
+        assert(mur&&face);
+    }
     // Collision à chaque pas pendant 3 s, bien plus dense qu'un rebond
     // normal : seules des enveloppes lissées et espacées restent visibles.
     fx::Effets cadence;
@@ -179,7 +226,8 @@ int main(){
     arcade.avancer(1.35f,false);
     assert(arcade.intensiteArcade(0,false).x==0.f);
     using R=fx::Effets::Relief;
-    for(const auto [type,relief]:{std::pair{B::Life,R::Conte},std::pair{B::Multi,R::Cristaux},std::pair{B::Bigger,R::Dub}}){
+    for(const auto [type,relief]:{std::pair{B::Life,R::Conte},std::pair{B::Multi,R::Cristaux},std::pair{B::Bigger,R::Dub},
+                                 std::pair{B::Shield,R::Voute},std::pair{B::X2,R::Damier}}){
         assert(fx::Effets::reliefCapsule(type)==relief&&fx::Effets::reliefCapsule(type,false)==R::Optique);
         arcade=fx::Effets{};
         arcade.accentArcade(type);arcade.avancer(.5f,false);

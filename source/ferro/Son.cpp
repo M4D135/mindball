@@ -543,14 +543,20 @@ uint64 melanger(float* sortie, int trames) {
                 return k<0?float(t.pcm[p+canal]):
                     t.partitions[k][p+canal]*.98f+t.pcm[p+canal]*.19f;
             };
+            const auto dub=mix.dub.pas(index,tramesBar,frequence,mix.accord,(filtre&dubGanja)!=0,(filtre&dubConfort)!=0);
+            const float fondDub=mix.dub.fond();
             float signalMusical=0.f;
             for(int canal=0;canal<2;++canal){
                 const float avant=partition(ancienne,canal);
                 const float sample=pont>0.f?std::lerp(avant,partition(nouvelle,canal),pont):avant;
-                sortie[i*2+canal]+=gain*sample;
+                sortie[i*2+canal]+=gain*sample*fondDub;
                 signalMusical+=sample;
             }
-            const float energieBasses=mix.analyseBasses.pas(signalMusical*(.5f/32768.f));
+            // Le décor suit le grave vraiment joué : niveau du lit en
+            // retrait et basse Dub, pas la seule musique de la file PCM.
+            const float spectreJoue=signalMusical*(.5f/32768.f)*fondDub+
+                                     .44f*(dub.gauche+dub.droite);
+            const float energieBasses=mix.analyseBasses.pas(spectreJoue);
             const auto grille=musique::subdivision(index,tramesBar);
             if(mix.division!=grille.index){
                 mix.division=grille.index;
@@ -562,12 +568,11 @@ uint64 melanger(float* sortie, int trames) {
                 }
 #endif
             }
-            const float accompagnement=musique::mixe(mix.plan,index,tramesBar,frequence,mix.accord,mix.elanLisse);
+            const float accompagnement=musique::mixe(mix.plan,index,tramesBar,frequence,mix.accord,mix.elanLisse)*mix.dub.accompagnement();
             const float ponctuation=musique::accent(mix.accent,grille,frequence,mix.accord);
             const float ajustement=.88f*gain*32768.f;
             sortie[i*2]+=(accompagnement*.92f+ponctuation)*ajustement;
             sortie[i*2+1]+=(accompagnement+ponctuation*.91f)*ajustement;
-            const auto dub=mix.dub.pas(index,tramesBar,frequence,mix.accord,(filtre&dubGanja)!=0,(filtre&dubConfort)!=0);
             sortie[i*2]+=dub.gauche*ajustement;
             sortie[i*2+1]+=dub.droite*ajustement;
             // Phase quantifiée sur 16 bits par champ, au dernier

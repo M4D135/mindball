@@ -219,8 +219,16 @@ bool DubTempo::RunTest(const FString&){
         if(i>36000&&i<40400)contretemps=std::max(contretemps,std::abs(x.gauche-x.droite));
     }
     TestTrue("Réponse grave et stéréo après le pont",basse>.005f&&contretemps>.002f);
+    TestTrue("Le lit techno fait place au Dub",dub.fond()<.47f&&dub.accompagnement()<.56f);
+    float precedent=dub.fond();
+    for(int i=0;i<24000;++i){
+        dub.pas(i,mesure,hz,accord,false,false);
+        TestTrue("Retour musical monotone, sans saut dans le lit",dub.fond()>=precedent&&dub.fond()-precedent<.0002f);
+        precedent=dub.fond();
+    }
+    TestTrue("Retour exact au lit musique et accompagnement",dub.fond()==1.f&&dub.accompagnement()==1.f);
     const auto sec=dub.pas(0,mesure,hz,accord,true,true);
-    TestTrue("Confort immédiat et neutre",sec.gauche==0.f&&sec.droite==0.f);
+    TestTrue("Confort immédiat et neutre",sec.gauche==0.f&&sec.droite==0.f&&dub.fond()==1.f&&dub.accompagnement()==1.f);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(SasAudible,"FERRO.Audio.SasBossFranchissable",0)

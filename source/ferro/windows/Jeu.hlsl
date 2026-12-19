@@ -93,6 +93,25 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    if(dose.z>=56.f){
+        // Multiplicateur : le damier se détache en deux trains de
+        // carreaux aux phases opposées, sans modifier la voie vide.
+        const float local=abs(u)>.99f?v:u;
+        const float pli=sin(local*5.2f+.18f*t);
+        const float pentes=2.f*sqrt(.052f+.948f*pli*pli)-1.f;
+        const float train=sin(2.42f*z-1.10f*t+.74f*pentes);
+        const float trainBis=cos(2.36f*z+1.04f*t-.69f*pentes);
+        return .235f+.14f*float2(train*train,trainBis*trainBis)+.06f*pentes;
+    }
+    if(dose.z>=48.f){
+        // Bouclier : des nervures ogivales traversent la matière,
+        // comme un plafond de cathédrale sans panneau ni emblème.
+        const float crete=abs(u)>.99f?v:u;
+        const float voute=1.72f*z-.81f*t+2.35f*sqrt(.042f+crete*crete);
+        const float ogive=smoothstep(.04f,.93f,.5f+.5f*cos(voute));
+        const float pierre=.5f+.5f*cos(3.44f*z-.58f*t-2.1f*u*v);
+        return float2(.073f+.31f*ogive+.05f*pierre,.105f+.38f*ogive+.027f*pierre);
+    }
     if(dose.z>=40.f){
         const float k=.91f*z-.56f*t;
         const float ruban=sin(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u));
@@ -527,13 +546,17 @@ float4 surface(Sortie v) : SV_Target {
                                   float3(.12,.83,.94),float3(.71,.91,.16)};
         const int genre=clamp(int(visionDose.z)%4,0,3);
         const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
-        const bool dub=visionDose.z>=40.f;
+        const bool damier=visionDose.z>=56.f;
+        const bool voute=visionDose.z>=48.f&&!damier;
+        const bool dub=visionDose.z>=40.f&&!voute&&!damier;
         const bool fractal=visionDose.z>=32.f&&!dub;
         const bool bleu=visionDose.z>=24.f&&!fractal;
         const bool rouge=visionDose.z>=16.f&&!bleu;
         const bool conte=visionDose.z>=8.f&&!rouge&&!bleu;
         const float tresse=.5f+.5f*cos(q.z*.0061f+7.4f*q.y/max(monde.y,1.f)-visionDose.y*.64f);
-        const float3 pigment=dub?lerp(float3(.025f,.43f,.12f),float3(.65f,.91f,.17f),
+        const float3 pigment=damier?lerp(float3(.45f,.13f,.01f),float3(1.f,.67f,.18f),flux):
+            voute?lerp(float3(.055f,.19f,.32f),float3(.70f,.89f,.99f),.51f*flux+.49f*tresse):
+            dub?lerp(float3(.025f,.43f,.12f),float3(.65f,.91f,.17f),
                                      smoothstep(.20f,.90f,.65f*tresse+.35f*flux)):
             fractal?lerp(float3(.016f,.47f,.44f),float3(.77f,.89f,.40f),flux):
             bleu?lerp(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):

@@ -66,13 +66,15 @@ struct Effets {
         const unsigned i=unsigned(k);
         return profils[i<std::size(profils)?i:std::size(profils)-1];
     }
-    enum Relief { Optique=0, Conte=8, Cassure=16, Caustique=24, Cristaux=32, Dub=40 };
+    enum Relief { Optique=0, Conte=8, Cassure=16, Caustique=24, Cristaux=32, Dub=40, Voute=48, Damier=56 };
     static constexpr Relief reliefCapsule(ERicocheyPowerUpKind genre,bool fortunes=true){
         using B=ERicocheyPowerUpKind;
         switch(genre){
             case B::Life: return fortunes?Conte:Optique;
             case B::Multi: return fortunes?Cristaux:Optique;
             case B::Bigger: return fortunes?Dub:Optique;
+            case B::Shield: return fortunes?Voute:Optique;
+            case B::X2: return fortunes?Damier:Optique;
             case B::Glue: return Conte;
             case B::Fog: return Cristaux;
             case B::Ganja: return Dub;
@@ -136,7 +138,9 @@ struct Effets {
 
     void avancer(float dt,bool confort){
         ageImpact=confort?attenteImpact:std::min(attenteImpact,ageImpact+dt);
-        for(auto& f:fronts)f.age=std::min(1.f,f.age+dt/1.18f);
+        // En Confort on abandonne les fronts en cours, au lieu de les
+        // masquer puis de les faire réapparaître en quittant ce mode.
+        for(auto& f:fronts)f.age=confort?1.f:std::min(1.f,f.age+dt/1.18f);
         danger=std::max(0.f,danger-dt/.30f);
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
@@ -201,7 +205,7 @@ struct Effets {
             impact.position=p;impact.teinte=c*.74f+V{1,1,1,0}*.26f;
             ageImpact=0;force=std::clamp(streng,.2f,1.f);
         }
-        amorcerOnde(p);
+        if(!confort)amorcerOnde(p);
         ++generation;
         lancer(p,c,compte,streng,t*7u+13u,confort);
     }
@@ -229,7 +233,8 @@ struct Effets {
             switch(e.Type){
                 case E::WallBounce:
                     p=impactParoi(e,a.Travel,monde);
-                    amorcerOnde(p);lancer(p,neon,5,.45f,t,confort);break;
+                    if(!confort)amorcerOnde(p);
+                    lancer(p,neon,5,.45f,t,confort);break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
                 case E::PaddleCatch:
                     prise=1;

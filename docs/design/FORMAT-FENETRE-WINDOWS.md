@@ -18,3 +18,10 @@ initiale et vitesse, et vérifie le cadrage de la bille/raquette aux coins.
 La QA native redimensionne réellement la fenêtre pendant le vol et la Pause,
 compare 21600 pas de Démo avec une partie témoin non redimensionnée, vérifie
 la visée aux quatre coins du nouveau client et un nouveau départ portrait.
+
+## Candidat Windows 0.1.9 (54)
+La CI intégrale utilise une branche de staging distincte de la branche qui
+a produit 0.1.8. Elle valide l'exécutable livré et ses ressources avant de
+construire le ZIP, puis contrôle en plus les captures de S80 et les 21600 pas
+du vrai client redimensionné. Les sas et rails restent ceux du jeu 0.1.8 :
+aucun autre correctif visuel de sas n'est inclus dans cette version.

@@ -1036,7 +1036,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                     const auto dedans=[&](P p){return volume_bumper::dedans(p,compte);};
                     const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
                         temps0,temps1,lo,hi,true,volume_bumper::peutContenir,dedans);
-                    if(mobile.contact)return false;
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 const auto forme=o.Shape=="pyramid"?std::optional{Forme::pyramide}:
@@ -1074,13 +1074,13 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                 if(sphereMobile){
                     const auto mobile=sphere_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
                         temps0,temps1,lo,hi);
-                    if(mobile.contact)return false;
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 if(briqueMobile){
                     const auto mobile=brique_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
                         temps0,temps1,lo,hi);
-                    if(mobile.contact)return false;
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 const auto versLocal=[&](double f){
@@ -1104,7 +1104,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                     const auto dedans=[&](P p){return volume_obstacle::coupe(*forme,p,p);};
                     const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
                         temps0,temps1,lo,hi,false,enveloppe,dedans);
-                    if(mobile.contact)return false;
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                 }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
                     const auto p=versLocal(f);
                     if(volume_obstacle::coupe(*forme,p,p))return false;

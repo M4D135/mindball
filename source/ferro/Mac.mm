@@ -557,7 +557,8 @@ struct PorteGPU {
     }
     position=CGPointMake(.5,.5);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN")&&std::getenv("RICOCHEY_QA_SAS_PHASE")))
+    if(!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN")&&
+         (std::getenv("RICOCHEY_QA_SAS_PHASE")||repriseVoyageQA||ecritureVoyageQA)))
 #endif
         audio=son::ouvrir();
     [self appliquerAudio];
@@ -3220,7 +3221,10 @@ int main(int argc,char** argv){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                for(unsigned i=0;i<64;++i)[vue drawInMTKView:vue];
+                // Le pilote de reprise doit pouvoir atteindre le premier sas.
+                const bool ecriture=[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ACTION"] isEqualToString:@"voyage-ecriture"];
+                const unsigned limite=ecriture?3600u:64u;
+                for(unsigned i=0;i<limite;++i)@autoreleasepool { [vue drawInMTKView:vue]; }
                 return 95;
             }
 #endif

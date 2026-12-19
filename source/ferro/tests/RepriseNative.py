@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 
-def verifier(executable):
+def verifier(executable, hors_ecran=False):
     with tempfile.TemporaryDirectory(prefix="ricochey-profil-ui.", dir="/tmp") as dossier:
         profil = Path(dossier) / "Profil.plist"
         ancien = profil.with_name("Voyage-Prisme.sauve")
@@ -16,6 +16,12 @@ def verifier(executable):
                if not k.startswith("RICOCHEY_QA_") and k != "RICOCHEY_CAPTURES"}
         env["RICOCHEY_QA_PROFIL"] = str(profil)
 
+        if hors_ecran:
+            binary = Path(executable).read_bytes()
+            if b"RICOCHEY_QA_HORS_ECRAN" not in binary or b"voyage-ecriture" not in binary:
+                raise SystemExit("Binaire QA hors écran requis")
+            env["RICOCHEY_QA_HORS_ECRAN"] = "1"
+
         def jouer(action):
             return subprocess.run([executable, "--essai"],
                                   env={**env, "RICOCHEY_QA_ACTION": action},
@@ -23,6 +29,8 @@ def verifier(executable):
 
         def resultat(essai, code, marqueur):
             print(essai.stdout, end="")
+            if hors_ecran and "QA HORS ÉCRAN" not in essai.stdout:
+                raise SystemExit(f"Mode hors écran non confirmé : {essai.stderr}")
             if essai.returncode != code or marqueur not in essai.stdout:
                 sys.stderr.write(essai.stderr)
                 raise SystemExit(f"Échec de la qualification de la reprise : {essai.returncode}")
@@ -56,6 +64,7 @@ def verifier(executable):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit(f"Usage : {sys.argv[0]} /chemin/Ricochey.app/Contents/MacOS/Ricochey")
-    verifier(str(Path(sys.argv[1]).resolve(strict=True)))
+    hors_ecran = sys.argv[1:2] == ["--hors-ecran"]
+    if len(sys.argv) != 2 + int(hors_ecran):
+        raise SystemExit(f"Usage : {sys.argv[0]} [--hors-ecran] /chemin/Ricochey.app/Contents/MacOS/Ricochey")
+    verifier(str(Path(sys.argv[-1]).resolve(strict=True)), hors_ecran)

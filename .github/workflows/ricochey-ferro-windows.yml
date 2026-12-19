@@ -58,7 +58,7 @@ jobs:
           "Commit : $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii
           Copy-Item 'build-ricochey/Ricochey-WARP.txt' livraison/
           Get-Content livraison/SHA256.txt
-          "Windows x64, WARP vert. SHA256 du ZIP : `$hash`" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Windows x64, WARP vert. SHA256 du ZIP : $hash" | Out-File $env:GITHUB_STEP_SUMMARY -Append
       - uses: actions/upload-artifact@v4
         with:
           name: ricochey-windows-x64-warp

@@ -19,10 +19,10 @@ set_property(SOURCE Ricochey.rc APPEND PROPERTY OBJECT_DEPENDS "${FERRO}/ressour
 target_include_directories(Ricochey PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${FERRO}" "${GEN}" "${UE}/Source/Ricochey/Public")
 target_link_libraries(Ricochey PRIVATE d3d11 d3dcompiler dxgi winmm shell32 uuid)
 if(MSVC)
-    target_compile_options(Ricochey PRIVATE /utf-8 /fp:strict /EHsc)
+    target_compile_options(Ricochey PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/fp:strict> $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
     set_property(TARGET Ricochey PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 elseif(MINGW)
-    target_compile_options(Ricochey PRIVATE -ffp-contract=off)
+    target_compile_options(Ricochey PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
     target_link_options(Ricochey PRIVATE -municode -static)
 endif()
 add_custom_command(TARGET Ricochey POST_BUILD

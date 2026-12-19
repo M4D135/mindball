@@ -233,12 +233,19 @@ bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false
 }
 
 int main(int argc,char** argv){
+#ifdef _WIN32
+    // UCRT refuse la taille nulle pour un flux tamponné. Ne pas quitter
+    // en fast-fail avant le tout premier pas du banc.
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+#else
     std::setvbuf(stdout,nullptr,_IOLBF,0);
+#endif
     const int mode=argc>1?std::stoi(argv[1]):-2;
     const bool portrait=argc>2&&std::string(argv[2])=="compact";
     const char* trace=argc>3?argv[3]:nullptr;
     const int w=portrait?440:1100,h=portrait?680:690;
     const bool relire=argc>4&&std::string(argv[4])=="rejouer";
+    printf("Qualification Voyage : mode %d, cadre %dx%d.\n",mode,w,h);
     if(mode==-1||mode==-3)return chapitre(w,h,trace,relire,mode==-3)?0:1;
     if(mode>=0&&mode<3)return arene(mode,w,h,trace,relire)?0:1;
     bool ok=true;

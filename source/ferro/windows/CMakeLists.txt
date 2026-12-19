@@ -157,7 +157,7 @@ endif()
 if(RICOCHEY_PARITE_QA)
     add_executable(ControleCapsules "${FERRO}/tests/Effets.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
-        "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+        "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheyGamepadControls.cpp")
     target_include_directories(ControleCapsules PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
     target_compile_definitions(ControleCapsules PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
     if(MSVC)

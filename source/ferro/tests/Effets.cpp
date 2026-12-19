@@ -1,4 +1,5 @@
 #include "Scene.hpp"
+#include "RicocheyGamepadControls.h"
 #include <cassert>
 #include <cstdio>
 
@@ -25,14 +26,12 @@ int main(){
     }
     assert(contacts&&contacts==vif.generation&&max);
     const auto f=vif.lumiere(false), r=confort.lumiere(true);
-    assert(f.position.x==r.position.x&&f.position.y==r.position.y&&f.position.z==r.position.z);
-    assert(r.position.w<=f.position.w*.28001f);
+    assert(f.position.w>=0.f&&f.position.w<=.84f&&r.position.w==0.f);
     const auto palette=vif.teintePalette({.4f,.3f,.2f,1});
     assert(palette.w==1);
     vif.avancer(1,false);
     assert(vif.nombre()==0&&vif.lumiere(false).position.w==0);
-    // Contrôle séparé : la fin d'une section utilise un flash court,
-    // jamais le voile réservé à la victoire.
+    // Le passage garde son événement, distinct de la victoire.
     const int stage=jeu.etat().Stage;
     if(!jeu.perdu()&&stage<48){
         jeu.poseQA(jeu.stage().Span-0.1,100,330,60);
@@ -49,8 +48,11 @@ int main(){
         assert(std::abs(t.a.X)<=462&&std::abs(t.b.Y)<=260&&std::abs(t.relief)<=2.4);
         assert(t.largeur>=.18f&&t.largeur<=.85f);
     }
-    verre.avancer(.16f,false);
+    verre.avancer(.21f,false);
     assert(verre.fissures.front().flash==0);
+    verre.fissures.front().flash=1.f;
+    verre.avancer(1.f/120.f,true);
+    assert(verre.fissures.front().flash==0.f);
     verre.pertes(5,363);assert(verre.fissures.empty());
     fx::Effets fronts;
     fronts.amorcerOnde({420,90,1200,0});fronts.avancer(.25f,false);
@@ -72,12 +74,76 @@ int main(){
     fx::Effets origine;origine.amorcerOnde(haut);
     assert(origine.onde(false).x==haut.x&&origine.onde(false).y==haut.y&&origine.onde(false).z==haut.z);
     puts("Onde de choc : seules les collisions déclenchent ; son origine est la surface touchée par la bille.");
+    // Collision à chaque pas pendant 3 s, bien plus dense qu'un rebond
+    // normal : seules des enveloppes lissées et espacées restent visibles.
+    fx::Effets cadence;
+    int departs=0, dernier=-1000;
+    float maxLumiere=0, precedente=0;
+    for(int tick=0;tick<360;++tick){
+        cadence.avancer(1.f/120.f,false);
+        cadence.contact({float(tick),1,1000,0},neon,3,1.f,tick,false);
+        if(cadence.ageImpact==0.f){
+            assert(tick-dernier>=int(std::ceil(.56f*120.f)));
+            dernier=tick;++departs;
+        }
+        const float lumiere=cadence.lumiere(false).position.w;
+        assert(std::abs(lumiere-precedente)<.15f&&lumiere>=0.f&&lumiere<=.84f);
+        precedente=lumiere;maxLumiere=std::max(maxLumiere,lumiere);
+        assert(cadence.lumiere(true).position.w==0.f);
+    }
+    assert(departs==6&&maxLumiere>.78f&&cadence.generation==360);
+    cadence.avancer(1.f/120.f,true);
+    assert(cadence.lumiere(false).position.w==0.f);
+    puts("Agressivité : 360 contacts en 3 s, 6 départs visuels au plus, démarrage lissé ; Confort sans impulsion.");
     using B=ERicocheyPowerUpKind;
     fx::Effets arcade;
     const auto repos=arcade.intensiteArcade(0,false);
     assert(repos.x==0&&repos.y==0);
     assert(arcade.intensiteArcade(1,false).y==1);
     assert(arcade.intensiteArcade(1,true).y==0);
+    for(const auto dims:{std::pair{1100.f,690.f},std::pair{440.f,680.f}}){
+        for(const bool souris:{true,false}){
+            Partie vol;
+            assert(vol.demarrer(Mode::Episode1,0,1));
+            vol.fenetre(dims.first,dims.second);
+            vol.poseQA(0,1250,0,139);
+            FRicocheyInputFrame in{};
+            if(souris)Partie::souris(in,.68,.39,1,1);
+            FVector2D lisse{};
+            for(int i=0;i<24;++i){
+                if(!souris){
+                    using Pad=FRicocheyGamepadControls;
+                    lisse=Pad::SmoothStick(lisse,Pad::ShapeStick({.58,.41}),1.f/120);
+                    in.PaddleX=lisse.X*Pad::MovementGain;
+                    in.PaddleY=lisse.Y*Pad::MovementGain;
+                }
+                vol.pas(in);
+            }
+            const auto poseRaquette=vol.etat().Paddle;
+            assert(poseRaquette.X>.05&&std::abs(poseRaquette.Y)>.05);
+            scene::Scene fixe,pousse,vifAvant,vifApres;
+            fixe.construire(vol,dims.first,dims.second,false,true);
+            vifAvant.construire(vol,dims.first,dims.second,false,false);
+            vol.boostVisuelQA(1.f);
+            pousse.construire(vol,dims.first,dims.second,false,true);
+            vifApres.construire(vol,dims.first,dims.second,false,false);
+            assert(fixe.vue.projection.z==pousse.vue.projection.z&&fixe.vue.oeil.z==pousse.vue.oeil.z);
+            assert(vifAvant.vue.projection.z>vifApres.vue.projection.z+30&&vifAvant.vue.oeil.z<vifApres.vue.oeil.z-30);
+            assert(vol.etat().Paddle==poseRaquette);
+            auto projetee=[](const scene::Scene& s){
+                const auto o=std::find_if(s.objets.begin(),s.objets.end(),
+                    [](const auto& a){return int(a.pose.centre.w)==scene::Verre;});
+                assert(o!=s.objets.end());
+                const auto& c=s.vue;
+                const auto q=o->pose.centre;
+                const float f=c.projection.z/((q.z-c.oeil.z)*c.monde.y);
+                return std::pair{(q.x-c.oeil.x)*f*c.projection.y/c.projection.x,
+                                (q.y-c.oeil.y)*-f};
+            };
+            assert(projetee(fixe)==projetee(pousse));
+        }
+    }
+    puts("Poussée : cadrage et raquette projetée inchangés en Confort (souris/stick, deux formats) ; zoom intact en Normal.");
     const std::array<B,4> bonus{B::Shield,B::X2,B::Multi,B::Fast};
     scene::Scene visible,neutre;
     for(int i=0;i<4;++i){

@@ -79,7 +79,7 @@ public:
     FRicocheyInputFrame pilote() const;
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
     struct PointVue {double x=0,y=0,z=0;};
-    PointVue vueSecurisee() const;
+    PointVue vueSecurisee(bool confort=false) const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
@@ -97,7 +97,7 @@ public:
     FVector2D monde() const { return DemiMonde; }
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
-    float focale() const;
+    float focale(bool confort=false) const;
     float boost() const { return Boost; }
     float chocCoque() const {
         return ChocCoqueTick>0?std::clamp(1.f-float(etat().Tick-ChocCoqueTick)/96.f,0.f,1.f):0.f;

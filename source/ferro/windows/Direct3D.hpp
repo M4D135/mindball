@@ -66,8 +66,6 @@ class Moteur {
     UINT cockpitW=0,cockpitH=0;
     ComPtr<ID3D11VertexShader> pleinEcran;
     CibleHDR sceneHDR,refletHDR,haloHDR;
-    float exposition=0.f;
-    float danger=0.f;
     scene::V impact{},eclat{};
     ComPtr<ID3D11InputLayout> disposition;
     ComPtr<ID3D11RasterizerState> raster;
@@ -240,7 +238,7 @@ public:
         chargerEnvironnement();
     }
     bool warp() const {return logiciel;}
-    void lumiere(float expo,float d,scene::V p,scene::V c){exposition=expo;danger=d;impact=p;eclat=c;}
+    void lumiere(scene::V p,scene::V c){impact=p;eclat=c;}
     void dimensionner(UINT w,UINT h){
         if(!w||!h||(w==largeur&&h==hauteur))return;
         commandes->OMSetRenderTargets(0,nullptr,nullptr);
@@ -363,7 +361,7 @@ public:
             commandes->ClearDepthStencilView(z,D3D11_CLEAR_DEPTH,1,0);
             const Passe reglages{{miroir?1.f:0.f,zSol,miroirActif&&!miroir?float(largeur):0.f,
                 miroirActif&&!miroir?float(hauteur):0.f},
-                {exposition,(plan.vue.ambiance.w>.5f?.04f:.06f)+.20f*danger,float(largeur),float(hauteur)},impact,eclat};
+                {0,0,float(largeur),float(hauteur)},impact,eclat};
             commandes->UpdateSubresource(cb[5],0,nullptr,&reglages,0,0);
             etats(0,0);fondus.clear();
             for(const auto& o:plan.objets){

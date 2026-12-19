@@ -548,8 +548,8 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
     if(route.solide==0)return {de,axe,2};
     return route;
 }
-Partie::PointVue Partie::vueSecurisee() const{
-    const double z=etat().Travel-focale();
+Partie::PointVue Partie::vueSecurisee(bool confort) const{
+    const double z=etat().Travel-focale(confort);
     if(PoseForcee)return {0,0,z};
     constexpr float marge=18;
     const auto proche=navigation(z-5,z+5,marge,{},temps());
@@ -596,13 +596,13 @@ void Partie::souris(FRicocheyInputFrame& entree, double x, double y, double larg
     entree.PaddleY = static_cast<float>(std::clamp(1 - y / hauteur * 2, -1.0, 1.0));
 }
 
-float Partie::focale() const
+float Partie::focale(bool confort) const
 {
     constexpr float degre = 0.01745329252f;
     const float h = static_cast<float>(DemiMonde.Y);
     const float base = 2.0f * std::atan(h / 600.0f) * 1.15f / degre;
     const float vitesse = 4.0f * std::clamp(etat().Speed / 1400.0f, 0.0f, 1.0f) * (1 - Boost);
-    const float angle = std::clamp(base + (93.0f - base) * Boost + vitesse, 30.0f, 132.0f);
+    const float angle = std::clamp(confort?base:base + (93.0f - base) * Boost + vitesse, 30.0f, 132.0f);
     return h / std::tan(angle * degre * 0.5f);
 }
 

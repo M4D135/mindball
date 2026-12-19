@@ -22,7 +22,9 @@ struct Effets {
     std::vector<Fissure> fissures;
     FVector2D dernierePerte{};
     int vies=-1;
-    float tempsImpact=0,danger=0,passage=0,victoire=0,prise=0,force=0;
+    // La lumière locale a un fondu et un intervalle entre deux départs.
+    static constexpr float dureeImpact=.42f, attenteImpact=.56f, monteeImpact=.075f;
+    float ageImpact=attenteImpact,danger=0,passage=0,victoire=0,prise=0,force=0;
     int qualite=0,ancien=-1;
     float spanAncien=0;
     unsigned curseur=0;
@@ -112,14 +114,14 @@ struct Effets {
     }
 
     void avancer(float dt,bool confort){
-        tempsImpact=std::max(0.f,tempsImpact-dt/.28f);
+        ageImpact=confort?attenteImpact:std::min(attenteImpact,ageImpact+dt);
         for(auto& f:fronts)f.age=std::min(1.f,f.age+dt/1.18f);
         danger=std::max(0.f,danger-dt/.30f);
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
         prise=std::max(0.f,prise-dt/.35f);
         if(arcade>0.f)arcade=std::max(0.f,arcade-dt/dureeVision);
-        for(auto& f:fissures)f.flash=std::max(0.f,f.flash-dt/.14f);
+        for(auto& f:fissures)f.flash=confort?0.f:std::max(0.f,f.flash-dt/.20f);
         for(auto& e:elements){
             if(confort){e.reste=0;continue;}
             if(e.reste<=0)continue;
@@ -174,8 +176,11 @@ struct Effets {
         return confort||f.age>=1.f?V{}:V{f.origine.x,f.origine.y,f.origine.z,.001f+f.age};
     }
     void contact(V p,V c,int compte,float streng,uint32 t,bool confort){
-        impact.position=p;impact.teinte=c*.65f+V{1,1,1,0}*.35f;
-        tempsImpact=1;force=std::clamp(streng,.2f,1.f);amorcerOnde(p);
+        if(!confort&&ageImpact>=attenteImpact){
+            impact.position=p;impact.teinte=c*.74f+V{1,1,1,0}*.26f;
+            ageImpact=0;force=std::clamp(streng,.2f,1.f);
+        }
+        amorcerOnde(p);
         ++generation;
         lancer(p,c,compte,streng,t*7u+13u,confort);
     }
@@ -278,7 +283,8 @@ struct Effets {
     }
     Lumiere lumiere(bool confort) const{
         auto l=impact;
-        l.position.w=force*tempsImpact*tempsImpact*(confort?.28f:1.f);
+        l.position.w=confort?0.f:.84f*force*lisse(ageImpact/monteeImpact)*
+            lisse((dureeImpact-ageImpact)/(dureeImpact-monteeImpact));
         return l;
     }
     V teintePalette(V base) const{

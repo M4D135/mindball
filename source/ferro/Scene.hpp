@@ -291,7 +291,7 @@ struct Scene {
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
-        const auto oeilSecurise=jeu.vueSecurisee();
+        const auto oeilSecurise=jeu.vueSecurisee(confort);
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){
@@ -299,7 +299,7 @@ struct Scene {
             if(lumiere=="pulse"||lumiere=="disco"||lumiere=="strobe")
                 energie+=.14f*std::sin(jeu.temps()*(lumiere=="pulse"?3.f:7.f));
         }
-        vue={{largeur,hauteur,jeu.focale(),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
+        vue={{largeur,hauteur,jeu.focale(confort),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
              palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f),
              {float(oeilSecurise.x),float(oeilSecurise.y),float(oeilSecurise.z),0}};
@@ -395,7 +395,7 @@ struct Scene {
         if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1},false);
         // Raquette réelle : verre froid et liseré constant, distinct des couleurs des bonus.
         V cadre=palette?V{.81f,.46f,.19f,1}:V{.14f,.57f,.72f,1};
-        if(effets){
+        if(effets&&!confort){
             const auto verre=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
             cadre.x=std::min(.82f,std::lerp(cadre.x,verre.x,.15f));
             cadre.y=std::min(.83f,std::lerp(cadre.y,verre.y,.15f));
@@ -467,7 +467,7 @@ struct Scene {
             unsigned indice=0;
             for(size_t i=0;i<effets->fissures.size();++i){
                 const auto& f=effets->fissures[i];
-                const float flash=confort?.18f:3.4f;
+                const float flash=confort?0.f:.68f;
                 const float alpha=(confort?.45f:.84f);
                 const float gain=.22f+flash*f.flash*f.flash;
                 for(const auto& trait:fx::Effets::segments(f,int(i),{w,h})){

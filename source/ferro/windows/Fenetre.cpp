@@ -274,9 +274,7 @@ struct Application {
         tempo=confort?0.f:std::lerp(tempo,vibre?1.f:0.f,std::clamp(a*8.f,0.f,1.f));
         cadre.reflet.rythme={dernierTemps,derniereMesure,tempo,0.f};
         const auto lampe=effets.lumiere(confort);
-        const auto& theme=jeu.stage().Theme.Light;
-        const float expo=jeu.arcade()?-.20f:jeu.etat().Stage==0||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
-        rendu->lumiere(expo+.55f*effets.victoire*effets.victoire,(confort?.4f:1.f)*effets.danger,
+        rendu->lumiere(
             {lampe.position.x,lampe.position.y,lampe.position.z,lampe.position.w},
             {lampe.teinte.x,lampe.teinte.y,lampe.teinte.z,lampe.teinte.w});
         if(avecCockpit){
@@ -509,7 +507,7 @@ int essai(bool warp,const std::filesystem::path& log){
     gpu.dimensionner(poseserre::Largeur,poseserre::Hauteur);
     image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false);
     poseserre::rapport(jeu,image);
-    gpu.lumiere(-.20f,0,{},{ });
+    gpu.lumiere({},{});
     const auto plantes=std::count_if(image.objets.begin(),image.objets.end(),
         [](const auto& o){return o.forme==scene::ArbreSerre||o.forme==scene::FougereSerre;});
     gpu.rendre(image);
@@ -573,7 +571,7 @@ int essai(bool warp,const std::filesystem::path& log){
                 const auto rayon=FRicocheyLevelPack::OpeningCornerRadius(h);
                 const auto maillage=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
                 const auto n=std::count_if(maillage.begin(),maillage.end(),[](auto& v){return v.t[3]!=0.f;});
-                gpu.lumiere(.15f,0,{},{});
+                gpu.lumiere({},{});
                 // Portes.cpp a déjà converti le signe de Y du maillage Unreal.
                 // L'œil de la recette doit passer dans le même contour que la bille.
                 image.vue.oeil={h.X,h.Y,g.Z-540.f,0.f};
@@ -616,7 +614,7 @@ int essai(bool warp,const std::filesystem::path& log){
         const bool entier=g.Id=="l05_g00"&&h.bContourEntier&&mur>=37.9f&&plafond>=37.9f
             &&p.epaisseur<=86.f&&FRicocheyLevelPack::OpeningAdmits(h,{h.X,h.Y},64.f);
         image.vue.oeil={0,0,g.Z-900.f,0};
-        gpu.lumiere(.15f,0,{},{});
+        gpu.lumiere({},{});
         gpu.rendre(image);
         const auto pixels=gpu.couleurs(log.parent_path()/(portrait?L"Pose-Porte-Entiere-Portrait.bmp":L"Pose-Porte-Entiere-Paysage.bmp"));
         serre=serre&&entier&&pixels>500;
@@ -654,7 +652,7 @@ int essai(bool warp,const std::filesystem::path& log){
         // Capture finale en français sur le même moteur et affichage réel.
         cockpitCloison.tracer(win::cockpitEtat(jeu,L"Cloison",alternateur,false,false,false));
         gpu.chargerCockpit(cockpitCloison.largeur(),cockpitCloison.hauteur(),cockpitCloison.octets());
-        gpu.lumiere(.15f,0,{},{});
+        gpu.lumiere({},{});
         gpu.rendre(image,true,true,true);
         const auto nPixels=gpu.couleurs(log.parent_path()/(alternateur?L"Pose-Cloison-Alternateur.bmp":L"Pose-Cloison-Dephaseur.bmp"));
         serre=serre&&langues&&nPixels>500;
@@ -696,7 +694,7 @@ int essai(bool warp,const std::filesystem::path& log){
             phasesOK=phasesOK&&std::abs(h.Y-attendu.Y)<.001f&&std::abs(h.Height-attendu.Height)<.001f
                 &&std::abs(valeur-(haute?max:min))<.1f;
             image.vue.oeil={0,0,g.Z-680.f,0};
-            gpu.lumiere(.15f,0,{},{});
+            gpu.lumiere({},{});
             gpu.rendre(image);
             const auto nom=std::wstring(L"Pose-Mobile-")+(secteur==3?L"Ascenseur":L"Guillotine")+(haute?L"-Max.bmp":L"-Min.bmp");
             phasesOK=phasesOK&&gpu.couleurs(log.parent_path()/nom)>500;
@@ -913,6 +911,37 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     ferruresLumiere(L"Paysage",true);
     ferruresLumiere(L"Paysage",false);
+    // Le même pont et le même moteur de rendu qu'en jeu. On ne change
+    // que le stimulus visuel, jamais les commandes ni l'état de la bille.
+    const auto etatTemoin=a.jeu.sauvegardeVoyage();
+    const auto retour=[&](const std::wstring& format,bool confort){
+        if(a.confort!=confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const auto nom=std::wstring(L"Retour-Lumiere-")+format+(confort?L"-Confort":L"-Normal");
+        a.effets={};a.jeu.boostVisuelQA(0);
+        photo((nom+L"-Repos.bmp").c_str(),true);
+        const auto base=a.cadre.vue;
+        a.jeu.boostVisuelQA(1);
+        photo((nom+L"-Poussee.bmp").c_str(),true);
+        const auto pousse=a.cadre.vue;
+        exige(confort?(base.projection.z==pousse.projection.z&&base.oeil.z==pousse.oeil.z):
+                       (base.projection.z>pousse.projection.z+30&&base.oeil.z<pousse.oeil.z-30),
+              "Focale et oeil fixes en Confort, recul de poussée réel en Normal");
+        for(int i=1;i<=5;++i){
+            a.effets.avancer(1.f/30.f,confort);
+            const float x=float(a.jeu.monde().X)-25.f;
+            const float z=float(a.jeu.etat().Travel)+980.f;
+            a.effets.contact({x,0,z,0},{.4f,.82f,1,1},2,1,i,confort);
+            if(i==1)a.effets.bonus(ERicocheyPowerUpKind::Multi);
+            a.effets.danger=a.effets.victoire=1.f;
+            if(i>=2)photo((nom+L"-Phase-"+std::to_wstring(i)+L".bmp").c_str(),true);
+        }
+        a.effets={};a.jeu.boostVisuelQA(0);
+        exige(a.jeu.sauvegardeVoyage()==etatTemoin,"Aucun changement de la simulation par le stimulus optique");
+    };
+    retour(L"Paysage",false);retour(L"Paysage",true);
+    SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    retour(L"Portrait",false);retour(L"Portrait",true);
+    SendMessageW(f,WM_KEYDOWN,'C',0); // rebascule sur Normal avant la suite existante
 #endif
     SendMessageW(f,WM_KEYDOWN,'C',0);
     SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);

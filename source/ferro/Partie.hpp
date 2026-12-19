@@ -1,0 +1,67 @@
+#pragma once
+
+#include "RicocheyLevelData.h"
+#include "RicocheySimulation.h"
+
+// Le pas fixe et le rendu lisent les mêmes sections et le même repère.
+// Les coordonnées normalisées de la simulation ont Y vers le haut. Les
+// coordonnées d'auteur des trous et des obstacles ont Y vers le bas.
+class Partie
+{
+public:
+    // Le menu décide des déverrouillages. Un pack absent ne doit jamais
+    // démarrer une autre campagne à l'insu du joueur.
+    bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
+    void rejouer();
+    // Vise et avance comme le pilote de démonstration du jeu.
+    FRicocheyInputFrame pilote() const;
+
+    // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
+    void pas(const FRicocheyInputFrame& entree);
+    void dimensions(FVector2D demiMonde);
+    void fenetre(double largeur, double hauteur);
+    // Coordonnées de la souris depuis le coin supérieur gauche de la vue.
+    static void souris(FRicocheyInputFrame& entree, double x, double y, double largeur, double hauteur);
+
+    const FRicocheySimulationState& etat() const { return Simulation.GetState(); }
+    const FRicocheyStageData& stage() const;
+    const FRicocheyStageData* suivant() const;
+    int nbStages() const { return LevelPack.Num(); }
+    FVector2D monde() const { return DemiMonde; }
+    float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
+    float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
+    float focale() const;
+    float boost() const { return Boost; }
+
+    bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
+    bool pris(int i) const { return Simulation.IsPowerUpTaken(i); }
+    bool victoire() const { return Victoire; }
+    bool perdu() const { return etat().Lives <= 0; }
+
+    // Les impacts localisés incluent les destructions par perce et les balles
+    // secondaires, qui ne produisent pas toutes un événement de simulation.
+    int impactPorte() const { return PorteTouchee; }
+    int impactObstacle() const { return ObstacleTouche; }
+    const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
+
+private:
+    void ResetGateTraversalState();
+    void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
+    bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
+    bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
+    int prochaineSection() const;
+    void AdvanceStage();
+
+    FRicocheyLevelPack LevelPack;
+    FRicocheySimulation Simulation;
+    FVector2D DemiMonde{462.0, 260.0};
+    int CurrentStageIndex = 0;
+    bool Victoire = false;
+    float Boost = 0;
+    int PorteTouchee = -1;
+    int ObstacleTouche = -1;
+    TArray<uint8> GateTraversalStates;
+    TArray<uint8> ObstacleTraversalStates;
+    TArray<int32> ObstacleHitPoints;
+    TArray<bool> ObstacleBrokenStates;
+};

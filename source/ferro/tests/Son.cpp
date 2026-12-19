@@ -1,0 +1,125 @@
+// Tests du synthé natif, sans périphérique de sortie ni SDK Apple.
+#include "Misc/AutomationTest.h"
+#include "Son.hpp"
+#include "Partie.hpp"
+#include "RicocheyImpactAudio.h"
+#include <array>
+#include <chrono>
+#include <thread>
+
+#ifndef WITH_DEV_AUTOMATION_TESTS
+#define WITH_DEV_AUTOMATION_TESTS 1
+#endif
+#if !WITH_DEV_AUTOMATION_TESTS
+#error "Les tests originaux nécessitent WITH_DEV_AUTOMATION_TESTS=1"
+#endif
+namespace musique {
+namespace FMemory {
+inline int Memcmp(const void* a,const void* b,size_t n) { return std::memcmp(a,b,n); }
+}
+#include "../../unreal/Source/Ricochey/Private/Tests/RicocheySynthMusicTests.cpp"
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(Timbres,"FERRO.Audio.Impacts",0)
+bool Timbres::RunTest(const FString&) {
+    using A = FRicocheyImpactAudio;
+    using C = FRicocheySurfaceCatalog;
+    using S = ERicocheyImpactSound;
+    TestEqual("Nombre de surfaces",C::Tokens().Num(),20);
+    TestEqual("Finale",C::EffectiveToken("plein","auto",49,0),FString("molten_gold"));
+    const auto acier = C::Resolve("riveted_steel");
+    const auto bois = C::Resolve("bois");
+    const auto ferme = A::ComputeAcousticSpace(acier,{360,480},6200,0.08f,true);
+    const auto ouvert = A::ComputeAcousticSpace(acier,{360,480},1800,0.80f,true);
+    TestTrue("Écho dans la chambre fermée",ferme.WetLevel>ouvert.WetLevel && ferme.WetLevel<=0.18f);
+    TestTrue("Décroissance",ferme.TailSeconds>ouvert.TailSeconds);
+    for (int i=0; i<=int(S::GlassShatter); ++i) {
+        auto a = A::BuildImpactWave(acier,ferme,S(i),123u,1,true,0);
+        auto b = A::BuildImpactWave(bois,ferme,S(i),123u,1,true,0);
+        TestEqual("Timbre sec indépendant du matériau",a.Pcm,b.Pcm);
+        TestEqual("Fréquence d'origine",a.SampleRate,22050);
+        TestTrue("Durée",a.DurationSeconds()>=0.14f && a.DurationSeconds()<=1.5f);
+        int pic=0, ecretes=0;
+        for (int x : a.Pcm) {
+            pic=std::max(pic,std::abs(x));
+            ecretes+=std::abs(x)>=32767;
+        }
+        TestTrue("Signal non muet, sans saturation",pic>500 && ecretes==0);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(Mixage,"FERRO.Audio.Mixage",0)
+bool Mixage::RunTest(const FString&) {
+    using namespace std::chrono_literals;
+    using namespace son;
+    std::array<float,512> bloc{};
+    auto lire = [&]() {
+        detail::melanger(bloc.data(),int(bloc.size()/2));
+        float pic = 0;
+        for (const float x : bloc) {
+            if (!std::isfinite(x) || std::abs(x)>1) { AddError("Sortie invalide"); break; }
+            pic=std::max(pic,std::abs(x));
+        }
+        return pic;
+    };
+    auto attendreSignal = [&]() {
+        for (int n=0; n<1500; ++n) {
+            if (lire()>0.0001f) return true;
+            std::this_thread::sleep_for(1ms);
+        }
+        return false;
+    };
+    Partie partie;
+    TestTrue("Démarrage de l'épisode",partie.demarrer(ERicocheyRunMode::Episode1));
+    volumes(1,0);
+    detail::demarrer();
+    TestEqual("Silence au repos",lire(),0.f);
+    lancer();
+    TestTrue("Son de lancement",attendreSignal());
+    for (std::size_t i=0;i<bloc.size();i+=2) TestEqual("Mono centré",bloc[i],bloc[i+1]);
+    volumes(0,0);
+    TestEqual("Coupure immédiate",lire(),0.f);
+    volumes(1,0);
+    TestEqual("Les voix coupées restent arrêtées",lire(),0.f);
+    for (int i=0;i<900 && !partie.perdu();++i) {
+        FRicocheyInputFrame entree;
+        entree.bAdvance = true;
+        entree.bBoost = i>200;
+        partie.pas(entree);
+        pas(partie,entree.bBoost);
+    }
+    TestTrue("Retour des collisions",attendreSignal());
+    // Le compteur des ticks survit à la défaite. Vérifier que le verrou
+    // anti-répétition du game over ne rend pas la partie suivante muette.
+    volumes(0,0);
+    for (int i=0; i<150000 && !partie.perdu(); ++i) {
+        partie.pas({});
+        pas(partie,false);
+    }
+    TestTrue("Fin de partie",partie.perdu());
+    lire();
+    partie.rejouer();
+    volumes(1,0);
+    for (int i=0; i<900 && !partie.perdu(); ++i) {
+        FRicocheyInputFrame entree;
+        entree.bAdvance = true;
+        partie.pas(entree);
+        pas(partie,false);
+    }
+    TestTrue("Les collisions redeviennent audibles après un échec",attendreSignal());
+    volumes(0,1);
+    TestTrue("Musique seule",attendreSignal());
+    for (int i=0;i<400;++i) lire();
+    volumes(0,0);
+    TestEqual("Musique coupée",lire(),0.f);
+    detail::arreter();
+    detail::demarrer();
+    volumes(1,0);
+    interface(ERicocheyStinger::UiClick);
+    TestTrue("Relance de la sortie",attendreSignal());
+    detail::arreter();
+    return true;
+}
+
+int main() { return runRicocheyTests(); }

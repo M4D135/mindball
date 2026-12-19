@@ -1,0 +1,360 @@
+#include "Son.hpp"
+#include "Partie.hpp"
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+// Les recettes, le séquenceur et les données acoustiques sont ceux de la version
+// native. Les deux gains restent à 1 dans le synthé, ils sont réglés au mixage
+// pour prendre effet même sur la mesure en cours de lecture.
+#include "../unreal/Source/Ricochey/Private/RicocheyUserSettings.cpp"
+#include "../unreal/Source/Ricochey/Private/RicocheySurfaceCatalog.cpp"
+#include "../unreal/Source/Ricochey/Private/RicocheySynthMusic.cpp"
+#include "../unreal/Source/Ricochey/Private/RicocheyImpactAudio.cpp"
+
+namespace son {
+namespace {
+using Son = ERicocheyImpactSound;
+using Signal = ERicocheyStinger;
+using Evenement = ERicocheySimEvent;
+using Synth = FRicocheySynthMusic;
+using Catalogue = FRicocheySurfaceCatalog;
+using detail::frequence;
+
+// Chaque tampon a exactement un propriétaire. Le synthétiseur publie le PCM
+// puis seul le fil AudioQueue le lit, jusqu'à la restitution du tampon.
+// Aucune allocation, destruction de vecteur ou attente dans le rappel audio.
+struct Tampon {
+    std::atomic_bool pret{false};
+    TArray<int16> pcm;
+    double position = 0;
+    double pas = 1;
+    int canaux = 2;
+    unsigned generation = 0;
+    float retrait = 0;
+};
+
+struct Ordre {
+    const FRicocheySurfacePreset* surface = nullptr;
+    FRicocheyAcousticSpace espace;
+    Son effet = Son::Launch;
+    Signal jingle = Signal::UiClick;
+    float force = 1, retrait = 0;
+    uint32 graine = 0;
+    unsigned generation = 0;
+};
+
+// Les références vers les surfaces sont stables (catalogue statique).
+struct Contexte {
+    const FRicocheySurfacePreset* surface = &Catalogue::Resolve("brushed_steel");
+    FVector2D monde{564,260};
+    float longueur = 3400;
+    int64 tick = -1, dernierRebond = -3;
+    int stage = -1, vies = 5;
+    bool termine = false;
+} lieu;
+
+struct Mixeur {
+    // Douze voix ordinaires plus une place réservée à la fin de partie.
+    std::array<Tampon, 13> effets;
+    std::array<Tampon, Synth::QueueLeadBars + 1> mesures;
+    std::atomic<int> lecture{0}, intensite{0};
+    std::atomic<float> gainEffets{1}, gainMusique{1};
+    std::atomic<unsigned> generation{0};
+    float retrait = 0; // uniquement sur le fil de sortie
+    std::thread fil;
+    std::condition_variable reveil;
+    std::mutex verrou;
+    std::deque<Ordre> ordres;
+    bool fin = false;
+    ~Mixeur() { detail::arreter(); }
+} mix;
+
+void produire(const Ordre& o) {
+    if (o.generation != mix.generation.load()) return;
+    // Privilégier une voix libre. En cas de surcharge, laisser finir les
+    // impacts en cours au lieu de couper brutalement les queues de réverbération.
+    for (auto& t : mix.effets) {
+        if (&t==&mix.effets.back() && o.effet!=Son::GameOver) return;
+        if (t.pret.load(std::memory_order_acquire)) continue;
+        if (o.surface) {
+            auto effet = FRicocheyImpactAudio::BuildImpactWave(
+                *o.surface, o.espace, o.effet, o.graine, o.force, true, mix.lecture.load());
+            t.pcm = std::move(effet.Pcm);
+            t.pas = double(effet.SampleRate) / frequence;
+            t.canaux = 1;
+        } else {
+            auto jingle = Synth::BuildStinger(o.jingle, o.graine, true, mix.lecture.load());
+            t.pcm = std::move(jingle.Pcm);
+            t.pas = 1;
+            t.canaux = 2;
+        }
+        t.position = 0;
+        t.retrait = o.retrait;
+        t.generation = o.generation;
+        t.pret.store(true, std::memory_order_release);
+        return;
+    }
+}
+
+void synthetiser() {
+    int prochaine = 0;
+    for (;;) {
+        Ordre ordre;
+        bool effet = false;
+        auto& t = mix.mesures[prochaine % mix.mesures.size()];
+        {
+            std::unique_lock garde(mix.verrou);
+            if ((t.pret.load() || mix.gainMusique == 0) && mix.ordres.empty()) {
+                mix.reveil.wait_for(garde, std::chrono::milliseconds(100),
+                    [] { return mix.fin || !mix.ordres.empty(); });
+            }
+            if (mix.fin) return;
+            if (!mix.ordres.empty()) {
+                ordre = mix.ordres.front();
+                mix.ordres.pop_front();
+                effet = true;
+            }
+        }
+        if (effet) {
+            produire(ordre);
+        } else if (!t.pret.load(std::memory_order_acquire) && mix.gainMusique > 0) {
+            auto mesure = Synth::BuildBar(0x52C07E1Fu + uint32(prochaine >> 3),
+                                          prochaine, mix.intensite.load(), true);
+            t.pcm = std::move(mesure.Pcm);
+            t.position = 0;
+            t.pret.store(true, std::memory_order_release);
+            ++prochaine;
+        }
+    }
+}
+
+void envoyer(Ordre ordre) {
+    if (!mix.fil.joinable() || mix.gainEffets == 0) return;
+    ordre.generation = mix.generation.load();
+    {
+        std::lock_guard garde(mix.verrou);
+        if (mix.ordres.size() >= mix.effets.size()) mix.ordres.pop_front();
+        mix.ordres.push_back(ordre);
+    }
+    mix.reveil.notify_one();
+}
+
+void purger() {
+    ++mix.generation;
+    std::lock_guard garde(mix.verrou);
+    mix.ordres.clear();
+}
+
+void jouer(Son effet, float force=1, float retrait=0,
+           const char* matiere=nullptr, float ouverture=0.18f) {
+    Ordre o;
+    o.surface = matiere ? &Catalogue::Resolve(matiere) : lieu.surface;
+    o.espace = FRicocheyImpactAudio::ComputeAcousticSpace(
+        *o.surface, lieu.monde, lieu.longueur, ouverture, true);
+    o.effet = effet;
+    o.force = force;
+    o.retrait = retrait;
+    o.graine = HashCombineFast(uint32(lieu.stage+1), uint32(lieu.tick));
+    envoyer(o);
+}
+
+float profondeur(const FRicocheyStageData& stage, double z) {
+    double avant = std::max(0.,stage.Span-z), arriere = std::max(0.,z);
+    for (const auto& g : stage.Gates) {
+        if (g.Z <= z) arriere = std::min(arriere,z-g.Z);
+        else avant = std::min(avant,g.Z-z);
+    }
+    return float(std::clamp(avant+arriere,600.,12000.));
+}
+
+float ouverture(const FRicocheyGateData& porte) {
+    float aire = 0;
+    for (const auto& h : porte.Holes) {
+        const auto forme = h.Shape.ToLower();
+        const float facteur = (forme=="round" || forme=="circle" || forme=="ellipse")
+            ? PI/4 : (forme=="triangle" || forme=="losange" || forme=="diamond") ? 0.5f : 1.f;
+        aire += facteur * std::max(0.f,h.Width*h.Height);
+    }
+    return float(std::clamp(aire / std::max(1.,4*lieu.monde.X*lieu.monde.Y),0.,0.92));
+}
+
+void evenement(const FRicocheySimEventRecord& e, bool boost) {
+    const auto rebond = [&](Son son, const char* matiere = nullptr) {
+        if (lieu.tick - lieu.dernierRebond < 3) return; // au moins 20 ms
+        lieu.dernierRebond = lieu.tick;
+        jouer(son, son==Son::Cleared ? 0.72f : boost ? 0.82f : 0.62f,0,matiere);
+    };
+    const bool jalon = e.Combo>0 && e.Combo%5==0;
+    switch (e.Type) {
+        case Evenement::WallBounce:
+            rebond(std::abs(e.Ball.X) >= std::abs(e.Ball.Y) ? Son::WallX : Son::WallY);
+            break;
+        case Evenement::FarBounce: rebond(Son::FarWall,"chrome_panels"); break;
+        case Evenement::PaddleCatch:
+            rebond(Son::Paddle,"carbon_fiber");
+            if (e.bClutch || e.Aux==int(ERicocheyPaddleCatchQuality::ClutchEdge))
+                jouer(Son::Perfect);
+            if (jalon) interface(Signal::ComboMilestone);
+            break;
+        case Evenement::GatePass:
+            rebond(Son::Cleared);
+            if (jalon) interface(Signal::ComboMilestone);
+            break;
+        case Evenement::PaddleMiss:
+        case Evenement::Timeout: interface(Signal::LifeLost); break;
+        case Evenement::PowerUp: interface(Signal::UiConfirm); break;
+        case Evenement::ShieldSave: interface(Signal::ComboMilestone); break;
+        // Les impacts et la victoire sont traités dans pas() même lorsque
+        // la simulation ne les émet pas (bille secondaire ou bonus perce).
+        default: break;
+    }
+}
+
+float limiter(float x) {
+    const float amplitude = std::abs(x);
+    if (amplitude <= 0.8f) return x;
+    return std::copysign(1.f-0.2f*std::exp((0.8f-amplitude)*5.f),x);
+}
+} // namespace
+
+void volumes(float effets, float musique) {
+    if (mix.gainEffets.exchange(std::clamp(effets,0.f,1.f)) > 0 && effets<=0) purger();
+    mix.gainMusique = std::clamp(musique,0.f,1.f);
+}
+
+void ambiance(bool enJeu, bool boost, int vies) {
+    mix.intensite = !enJeu ? 0 : vies<=2 ? 3 : boost ? 2 : 1;
+}
+
+void lancer() { jouer(Son::Launch); }
+
+void interface(Signal signal) {
+    switch (signal) {
+        case Signal::StageClear: jouer(Son::LevelUp,1,0.6f); break;
+        case Signal::GameOver: purger(); jouer(Son::GameOver,1,0.6f); break;
+        case Signal::LifeLost: jouer(Son::Lose,1,1); break;
+        case Signal::ComboMilestone: jouer(Son::Perfect,1,0.6f); break;
+        default: {
+            Ordre o;
+            o.jingle = signal;
+            o.graine = 0x0BADB0B1u ^ uint32(lieu.tick);
+            envoyer(o);
+        }
+    }
+}
+
+void pas(const Partie& jeu, bool boost) {
+    const auto& etat = jeu.etat();
+    // Une reprise de stage après défaite conserve son compteur de ticks.
+    const bool nouveau = lieu.tick<0 || etat.Tick<lieu.tick
+        || (lieu.termine && !jeu.perdu() && !jeu.victoire());
+    if (!nouveau && lieu.termine) return;
+    const auto& stage = jeu.stage();
+    if (nouveau || lieu.stage!=etat.Stage) {
+        lieu.surface = &Catalogue::Resolve(
+            Catalogue::EffectiveToken("plein",stage.Theme.Wall,etat.Stage,0));
+        lieu.stage = etat.Stage;
+        lieu.dernierRebond = -3;
+        if (!nouveau) interface(Signal::StageClear);
+    }
+    lieu.tick = etat.Tick;
+    lieu.monde = jeu.monde();
+    lieu.termine = jeu.perdu() || jeu.victoire();
+    ambiance(!lieu.termine,boost,etat.Lives);
+    if (jeu.perdu()) {
+        interface(Signal::GameOver);
+        return;
+    }
+    const int porte = jeu.impactPorte(), obstacle = jeu.impactObstacle();
+    if (nouveau || porte>=0 || obstacle>=0 || !jeu.evenements().IsEmpty()) {
+        lieu.longueur = profondeur(stage,etat.Travel+etat.BallDepth);
+    }
+    if (stage.Gates.IsValidIndex(porte))
+        jouer(Son::Gate,0.94f,1,nullptr,ouverture(stage.Gates[porte]));
+    if (stage.Obstacles.IsValidIndex(obstacle)) {
+        const bool electrique = stage.Obstacles[obstacle].Kind.Equals("electric",ESearchCase::IgnoreCase);
+        jouer(electrique ? Son::Electric : jeu.casse(obstacle) ? Son::Break : Son::Obstacle,
+              electrique ? 1.f : 0.86f);
+    }
+    for (const auto& e : jeu.evenements()) evenement(e,boost);
+    if (!nouveau && etat.Lives < lieu.vies) jouer(Son::GlassCrack,1,0,"chrome_panels");
+    lieu.vies = etat.Lives;
+    if (jeu.victoire()) interface(Signal::StageClear);
+}
+
+namespace detail {
+void demarrer() {
+    if (mix.fil.joinable()) return;
+    mix.fin = false;
+    mix.lecture = 0;
+    mix.retrait = 0;
+    for (auto& t : mix.mesures) t.pret=false;
+    for (auto& t : mix.effets) t.pret=false;
+    mix.fil = std::thread(synthetiser);
+}
+
+void arreter() {
+    if (!mix.fil.joinable()) return;
+    {
+        std::lock_guard garde(mix.verrou);
+        mix.fin = true;
+        mix.ordres.clear();
+    }
+    mix.reveil.notify_one();
+    mix.fil.join();
+}
+
+void melanger(float* sortie, int trames) {
+    std::fill_n(sortie,2*trames,0.f);
+    const float effets = mix.gainEffets.load() / 32768.f;
+    for (auto& t : mix.effets) {
+        if (!t.pret.load(std::memory_order_acquire)) continue;
+        if (t.generation!=mix.generation.load()) {
+            t.pret.store(false,std::memory_order_release);
+            continue;
+        }
+        mix.retrait = std::max(mix.retrait,t.retrait);
+        t.retrait = 0;
+        const int n = t.pcm.Num()/t.canaux;
+        for (int i=0; i<trames && t.position<n; ++i,t.position+=t.pas) {
+            const int p = int(t.position);
+            if (t.canaux==1) {
+                // Le timbre 22 050 Hz des impacts est rééchantillonné vers le
+                // même flux de sortie que le séquenceur à 48 kHz.
+                const float a = t.pcm[p], b = p+1<n ? t.pcm[p+1] : 0;
+                const float x = (a + float(t.position-p)*(b-a)) * effets * 0.62f;
+                sortie[i*2] += x;
+                sortie[i*2+1] += x;
+            } else {
+                sortie[i*2] += t.pcm[p*2] * effets * 0.88f;
+                sortie[i*2+1] += t.pcm[p*2+1] * effets * 0.88f;
+            }
+        }
+        if (t.position>=n) t.pret.store(false,std::memory_order_release);
+    }
+    const float musique = mix.gainMusique.load()*0.58f*(mix.intensite==0 ? 0.85f : 1.f)/32768.f;
+    int mesure = mix.lecture.load();
+    for (int i=0; i<trames; ++i) {
+        auto& t = mix.mesures[mesure % mix.mesures.size()];
+        if (musique>0 && t.pret.load(std::memory_order_acquire)) {
+            const float gain = musique*(1-0.45f*mix.retrait);
+            const int p = int(t.position)*2;
+            sortie[i*2] += t.pcm[p]*gain;
+            sortie[i*2+1] += t.pcm[p+1]*gain;
+            if (++t.position >= t.pcm.Num()/2) {
+                t.pret.store(false,std::memory_order_release);
+                mix.lecture = ++mesure;
+            }
+        }
+        mix.retrait = std::max(0.f,mix.retrait-1.f/(0.6f*frequence));
+        sortie[i*2] = limiter(sortie[i*2]);
+        sortie[i*2+1] = limiter(sortie[i*2+1]);
+    }
+}
+} // namespace detail
+} // namespace son

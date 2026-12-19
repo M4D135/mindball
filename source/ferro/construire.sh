@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 f="$(cd "$(dirname "$0")" && pwd)"
+signature="${RICOCHEY_DEVELOPER_ID:-}"
+if [[ -n "$signature" ]]; then
+    [[ ${RICOCHEY_QA:-0} != 1 ]] || { echo "Une build QA ne peut pas être signée pour diffusion." >&2; exit 2; }
+    security find-identity -v -p codesigning | awk -v id="$signature" '
+        /"Developer ID Application: / {
+            nom=$0; sub(/^[^"]*"/,"",nom); sub(/"[^"]*$/,"",nom)
+            if ($2==id || nom==id) trouve=1
+        } END { exit !trouve }
+    ' || { echo "Identité Developer ID Application indisponible dans le trousseau." >&2; exit 2; }
+fi
 out="${1:?Usage: construire.sh dossier-de-sortie}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -50,4 +60,9 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$out/Ricochey.app"
+if [[ -n "$signature" ]]; then
+    codesign --force --options runtime --timestamp --sign "$signature" "$out/Ricochey.app"
+    codesign --verify --deep --strict "$out/Ricochey.app"
+else
+    codesign --force --sign - "$out/Ricochey.app"
+fi

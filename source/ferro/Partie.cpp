@@ -299,6 +299,30 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
     return true;
 }
 
+bool Partie::reprendreVoyage(const voyage::Reprise& r){
+    if(!r.valide()||r.terminee()||!demarrerVoyage())return false;
+    if(!LevelPack.IsValidIndex(r.section))return false;
+    CurrentStageIndex=r.section;
+    SortieArcade=r.section>0;
+    // Le choix est durable seulement après la chambre des balises.
+    if(r.section>AncresVoyage[3]&&r.polarite){
+        PolariteVoyage=r.polarite;BalisesRangees=true;
+        auto& suite=LevelPack.Stage(AncresVoyage[4]);
+        suite.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+        suite.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+    }
+    Simulation.ResetStage(CurrentStageIndex,false);
+    Simulation.RestaurerDebutVoyage(r.score,r.vies,r.tick,r.bouclier);
+    ResetGateTraversalState();
+    return true;
+}
+voyage::Reprise Partie::sauvegardeVoyage() const{
+    const auto& e=etat();
+    return {victoire()?voyage::sections:CurrentStageIndex,PolariteVoyage,
+            std::clamp(e.Score,0,100000000),std::clamp(e.Lives,1,9),
+            std::clamp<int64>(e.Tick,0,1000000000),e.bShield};
+}
+
 int Partie::noyauxDetruits() const{
     if(!bossvoyage::estBoss(stage()))return 0;
     int n=0;

@@ -539,6 +539,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     auto route=[&](float x,float p,bool infinie){
         const Vol vol=infinie?Vol::Infini:Vol::Voyage;
         const bool actif=choix==vol,jouable=!infinie||e.infini;
+        const bool reprise=!infinie&&e.repriseVoyage>=0;
         const auto accent=infinie?turquoise:rose;
         c.Box(x,p,cw,ch,actif?melange(acier,accent,.088f):acier);
         c.Border(x,p,cw,ch,actif?accent:trait,actif?2:1.2);
@@ -553,9 +554,10 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                portrait?11:14,calme);
         if(!infinie){
             c.Text(x+16,p+(portrait?93:108),
-                   traduction("≈ 1 h sans turbo   ·   160 sections   ·   3 boss",
+                   reprise?FString::Printf(traduction("REPRISE AU SAS   %d / 160","RESUME AT AIRLOCK   %d / 160","REANUDAR EN ESCLUSA   %d / 160"),e.repriseVoyage+1):
+                   FString(traduction("≈ 1 h sans turbo   ·   160 sections   ·   3 boss",
                               "≈ 1 h without boost   ·   160 stages   ·   3 bosses",
-                              "≈ 1 h sin turbo   ·   160 secciones   ·   3 jefes"),
+                              "≈ 1 h sin turbo   ·   160 secciones   ·   3 jefes")),
                    portrait?10:13,actif?accent:calme,true);
         }else {
             c.Text(x+16,p+(portrait?93:108),
@@ -565,13 +567,21 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                    portrait?10:13,actif?accent:calme,true);
         }
         const float btnY=p+ch-50;
-        const float btnW=portrait?cw-32:cw*.52f;
+        const float btnW=portrait?(reprise?(cw-42)*.59f:cw-32):cw*.52f;
         c.Box(x+16,btnY,btnW,35,actif?melange(nuit,accent,.30f):nuit);
         c.Border(x+16,btnY,btnW,35,actif?accent:trait,1.25);
-        const char* action=jouable? (infinie?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
+        const char* action=jouable? (infinie?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):
+            reprise?traduction("REPRENDRE","CONTINUE","CONTINUAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
         c.Centered(x+22,btnY,btnW-12,35,action,portrait?12:14,Ink,true);
-        if(actif&&!portrait)c.Text(x+btnW+30,btnY+11,traduction("ENTRÉE / A","ENTER / A","INTRO / A"),10,accent,true);
+        if(actif&&!portrait&&!reprise)c.Text(x+btnW+30,btnY+11,traduction("ENTRÉE / A","ENTER / A","INTRO / A"),10,accent,true);
         if(jouable)hit(c.Rect(x,p,cw,ch),infinie?Action::Infini:Action::Arcade,0);
+        if(reprise){
+            const float bx=x+26+btnW,bw=cw-42-btnW;
+            c.Box(bx,btnY,bw,35,nuit);
+            c.Border(bx,btnY,bw,35,trait,1.1);
+            c.Centered(bx+4,btnY,bw-8,35,traduction("NOUVEAU","NEW RUN","NUEVA"),portrait?10:12,Ink,true);
+            hit(c.Rect(bx,btnY,bw,35),Action::NouveauVoyage,0);
+        }
     };
     route(m,y,false);
     route(portrait?m:m+cw+20,portrait?y+ch+15:y,true);
@@ -584,7 +594,10 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                                       "ARROWS / D-PAD: SELECT  ·  ENTER / A: START",
                                       "FLECHAS / CRUCETA: ELEGIR  ·  INTRO / A: INICIAR"),
            portrait?9:10,calme,true);
-    c.Text(m,portrait?922:697,"RICOCHEY   /   FERRO",portrait?8:9,calme,true);
+    c.Text(m,portrait?922:711,"RICOCHEY   /   FERRO",portrait?8:9,calme,true);
+    if(e.voyageNonSauve)c.Text(m,portrait?896:693,
+        traduction("Sauvegarde Voyage indisponible","Journey save unavailable","Guardado de viaje no disponible"),
+        portrait?9:10,rose,true);
 }
 
 template<class Hit>

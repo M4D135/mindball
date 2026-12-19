@@ -105,6 +105,13 @@ int main(int argc,char** argv){
                 if(argc>1)sortirImage(ctx,std::string(argv[1])+"/"+formatAccueil+"Accueil-Infini.png");
             }
         }
+        etat.repriseVoyage=105;
+        etat.orienterVol(-1);
+        menu.dessiner(ctx,t.w,t.h,etat,jeu);
+        assert(clic(t.portrait?100:160,t.portrait?545:532).action==A::Arcade);
+        assert(clic(t.portrait?346:513,t.portrait?545:532).action==A::NouveauVoyage);
+        assert(etat.confirmerVol().action==A::Arcade);
+        etat.repriseVoyage=-1;
         printf("%d×%d : deux vols et aucun ancien épisode cliquable, clavier/manette ; %.1f %% de verrière.\n",
                t.w,t.h,100.*silhouette/(t.w*t.h));
         auto clicOptions=[&](double x,double y){

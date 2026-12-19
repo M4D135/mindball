@@ -94,6 +94,51 @@ bool signature(NSURL* app){
     rc=SecStaticCodeCheckValidity(code,kSecCSStrictValidate|kSecCSCheckAllArchitectures,nullptr);
     CFRelease(code);return rc==errSecSuccess;
 }
+// Une application distribuée par un éditeur ne doit pas se mettre à
+// jour vers un paquet signé ad hoc ou signé par une autre équipe. Les
+// aperçus ad hoc conservent leur chemin d'essai et les autres contrôles.
+bool editeurCompatible(NSURL* actuel,NSURL* nouveau){
+    SecStaticCodeRef ancien=nullptr, candidat=nullptr;
+    auto creer=[](NSURL* u,SecStaticCodeRef* c){
+        return SecStaticCodeCreateWithPath((__bridge CFURLRef)u,kSecCSDefaultFlags,c)==errSecSuccess;
+    };
+    if(!creer(actuel,&ancien)||!creer(nouveau,&candidat)){
+        if(ancien)CFRelease(ancien);
+        if(candidat)CFRelease(candidat);
+        return false;
+    }
+    bool resultat=false;
+    CFDictionaryRef donnees=nullptr;
+    if(SecStaticCodeCheckValidity(ancien,kSecCSStrictValidate,nullptr)==errSecSuccess&&
+       SecCodeCopySigningInformation(ancien,kSecCSSigningInformation,&donnees)==errSecSuccess&&donnees){
+        NSDictionary* infos=CFBridgingRelease(donnees);
+        constexpr unsigned kAdHoc=0x2u;
+        id flags=infos[(__bridge NSString*)kSecCodeInfoFlags];
+        if([flags isKindOfClass:NSNumber.class]&&([flags unsignedIntValue]&kAdHoc))resultat=true;
+        else{
+            SecRequirementRef exigence=nullptr;
+            if(SecCodeCopyDesignatedRequirement(ancien,kSecCSDefaultFlags,&exigence)==errSecSuccess&&exigence){
+                resultat=SecStaticCodeCheckValidity(candidat,kSecCSStrictValidate|kSecCSCheckAllArchitectures,exigence)==errSecSuccess;
+                CFRelease(exigence);
+            }
+        }
+    }
+    CFRelease(ancien);CFRelease(candidat);
+    // Conserve un garde de politique système sur le canal signé. Aucune
+    // préférence Gatekeeper n'est modifiée.
+    if(resultat){
+        CFDictionaryRef d=nullptr;
+        SecStaticCodeRef code=nullptr;
+        if(!creer(actuel,&code))return false;
+        const auto rc=SecCodeCopySigningInformation(code,kSecCSSigningInformation,&d);
+        CFRelease(code);
+        if(rc!=errSecSuccess||!d)return false;
+        NSDictionary* infos=CFBridgingRelease(d);
+        if(texte(infos[(__bridge NSString*)kSecCodeInfoTeamIdentifier]).length)
+            return lancer(@"/usr/sbin/spctl",@[@"--assess",@"--type",@"execute",nouveau.path]);
+    }
+    return resultat;
+}
 bool verifierArbre(NSURL* racine){
     NSUInteger total=0,n=0;
     NSArray* clefs=@[NSURLIsSymbolicLinkKey,NSURLIsDirectoryKey,NSURLIsRegularFileKey,NSURLFileSizeKey];
@@ -132,7 +177,7 @@ NSURL* preparer(NSURL* archive,NSDictionary* offre,NSURL* enCours){
     // Le dossier est neuf, privé, situé sur le même volume que l’application.
     NSURL* app=[cache URLByAppendingPathComponent:@"Ricochey.app" isDirectory:YES];
     if(!lancer(@"/usr/bin/tar",@[@"-xkf",archive.path,@"--no-same-owner",@"--no-same-permissions",@"-C",cache.path])||
-       !verifierApp(app,offre[@"version"])){
+       (!verifierApp(app,offre[@"version"])||!editeurCompatible(enCours,app))){
         [fs removeItemAtURL:cache error:nil];return nil;
     }
     return app;

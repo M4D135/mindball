@@ -2,6 +2,7 @@
 
 #include "RicocheyLevelData.h"
 #include "RicocheySimulation.h"
+#include "RepriseVoyage.hpp"
 #include <array>
 
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
@@ -23,6 +24,10 @@ public:
     void rejouer();
     bool demarrerArcade();
     bool demarrerVoyage(int debutChapitre=0,int polarite=0);
+    bool reprendreVoyage(const voyage::Reprise& reprise);
+    bool voyageLong() const {return SalleArcade&&VoyageLong;}
+    voyage::Reprise sauvegardeVoyage() const;
+
     int chapitreVoyage(int section) const;
     bool ancreVoyage(int chapitre,int section) const {
         return SalleArcade&&chapitre>=0&&chapitre<7&&AncresVoyage[chapitre]==section;

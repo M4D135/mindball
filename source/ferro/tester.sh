@@ -87,6 +87,8 @@ if [[ $(uname -s) == Darwin ]]; then
         "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"
     essai=$(mktemp -d "$build/test-profil.XXXXXXXX")
     "$exe" "$essai/profil.plist" ecrire && "$exe" "$essai/profil.plist" charger &&
+        "$exe" "$essai/profil.plist" voyage-ecrire && "$exe" "$essai/profil.plist" voyage-relire &&
+        "$exe" "$essai/profil.plist" voyage-corrompu &&
         "$exe" "$essai/corrompu.plist" corruption || statut=1
 fi
 python3 "$ferro/tests/Masques.py" "$cxx" || statut=1

@@ -51,6 +51,32 @@ static int verifier(const std::string& chemin,const std::string& phase){
         puts("Nouveau processus : records, stage de reprise et 11 réglages inchangés ; v1 Unreal relisible.");
         return 0;
     }
+    const voyage::Reprise checkpoint{105,1,43210,3,8712,true};
+    if(phase=="voyage-ecrire"){
+        bool invalide=true;
+        assert(!p.lireVoyage(invalide)&&!invalide);
+        assert(p.sauverVoyage(checkpoint));
+        return 0;
+    }
+    if(phase=="voyage-relire"){
+        bool invalide=true;
+        assert(p.lireVoyage(invalide)==checkpoint&&!invalide);
+        assert(p.lire()&&p.progression.BestScore(M::Episode1)==4200);
+        puts("Deuxième processus : état du Voyage conservé, réglages et records indépendants.");
+        return 0;
+    }
+    if(phase=="voyage-corrompu"){
+        auto nom=chemin.substr(0,chemin.find_last_of('/'))+"/Voyage-Prisme.sauve";
+        std::ofstream(nom)<<"fichier à ne pas écraser";
+        bool invalide=false;
+        assert(!p.lireVoyage(invalide)&&invalide&&!p.sauverVoyage(checkpoint));
+        std::string contenu;
+        std::ifstream source(nom);
+        std::getline(source,contenu);
+        assert(contenu=="fichier à ne pas écraser");
+        puts("Sauvegarde Voyage illisible préservée.");
+        return 0;
+    }
     if(phase=="corruption"){
         std::ofstream(chemin)<<"incomplet";
         assert(!p.lire()&&p.corrompu());

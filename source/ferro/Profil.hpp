@@ -1,6 +1,7 @@
 #pragma once
 #include "RicocheyProgress.h"
 #include "RicocheyUserSettings.h"
+#include "RepriseVoyage.hpp"
 #include <string>
 
 struct OptionsMac {
@@ -15,6 +16,9 @@ public:
     bool lire(); // l'absence d'une sauvegarde est normale
     bool sauver() const;
     bool corrompu() const {return interdit;}
+    const std::string& destination() const {return chemin;}
+    std::optional<voyage::Reprise> lireVoyage(bool& corrompu) const;
+    bool sauverVoyage(const voyage::Reprise&) const;
 private:
     std::string chemin;
     bool interdit=false;

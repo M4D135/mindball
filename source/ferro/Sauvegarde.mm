@@ -47,3 +47,33 @@ bool Profil::sauver() const{
         format:NSPropertyListBinaryFormat_v1_0 options:0 error:&erreur];
     return contenu&&[contenu writeToFile:nom options:NSDataWritingAtomic error:&erreur];
 }
+
+static NSString* cheminVoyage(const std::string& profil) {
+    if(profil.empty())return nil;
+    const auto base=[NSString stringWithUTF8String:profil.c_str()];
+    return [[base stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Voyage-Prisme.sauve"];
+}
+std::optional<voyage::Reprise> Profil::lireVoyage(bool& corrompu) const{
+    corrompu=false;
+    const auto chemin=cheminVoyage(this->chemin);
+    if(!chemin||![NSFileManager.defaultManager fileExistsAtPath:chemin])return {};
+    NSError* erreur=nil;
+    NSNumber* taille=[NSFileManager.defaultManager attributesOfItemAtPath:chemin error:&erreur][NSFileSize];
+    if(!taille||[taille unsignedLongLongValue]>120){corrompu=true;return {};}
+    NSData* b=[NSData dataWithContentsOfFile:chemin options:0 error:&erreur];
+    if(!b||b.length==0||b.length>120){corrompu=true;return {};}
+    auto r=voyage::decoder({static_cast<const char*>(b.bytes),b.length});
+    corrompu=!r;
+    return r;
+}
+bool Profil::sauverVoyage(const voyage::Reprise& r) const{
+    const auto chemin=cheminVoyage(this->chemin);
+    if(!chemin)return false;
+    bool invalide=false;
+    (void)lireVoyage(invalide);
+    if(invalide)return false; // Ne pas remplacer un fichier que le jeu ne sait pas lire.
+    if(![NSFileManager.defaultManager createDirectoryAtPath:[chemin stringByDeletingLastPathComponent]
+                               withIntermediateDirectories:YES attributes:nil error:nil])return false;
+    const auto s=voyage::encoder(r);
+    return !s.empty()&&[[NSData dataWithBytes:s.data() length:s.size()] writeToFile:chemin options:NSDataWritingAtomic error:nil];
+}

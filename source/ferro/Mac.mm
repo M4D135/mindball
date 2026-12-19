@@ -4,6 +4,7 @@
 #import <ImageIO/ImageIO.h>
 #include "Menu.hpp"
 #include "MiseAJour.hpp"
+#include "ReliefParoi.hpp"
 #include "Scene.hpp"
 #include "Son.hpp"
 #include "Portes.hpp"
@@ -143,6 +144,8 @@ struct PorteGPU {
 @end
 
 @implementation Jeu {
+    id<MTLBuffer> reliefParoi;
+    NSUInteger nbReliefParoi;
     int photosVoyage;
     Partie partie;
     std::optional<Profil> profil;
@@ -325,6 +328,11 @@ struct PorteGPU {
     profondeur=[gpu newDepthStencilStateWithDescriptor:d];
     d.depthCompareFunction=MTLCompareFunctionEqual;d.depthWriteEnabled=NO;
     profondeurEgale=[gpu newDepthStencilStateWithDescriptor:d];
+    const auto grille=reliefparoi::maillage<Sommet>();
+    nbReliefParoi=grille.size();
+    reliefParoi=[gpu newBufferWithBytes:grille.data() length:grille.size()*sizeof(Sommet)
+                                  options:MTLResourceStorageModeShared];
+    bitume::verifier(reliefParoi!=nil,"Maillage de relief indisponible");
     NSArray* ressources=@[@"Ball",@"",@"Cylinder",@"Cone",@"Pyramid",@"Brick",@"MagnetBody",@"MagnetTips",@"Bumper",
                            @"PickupLife",@"PickupShield",@"PickupX2",@"PickupGeneric"];
     for(int i=0;i<scene::Nombre;++i){
@@ -909,6 +917,10 @@ struct PorteGPU {
                 refletZ=[self.device newTextureWithDescriptor:d];
                 bitume::verifier(refletHDR&&refletZ,"Surfaces de reflet indisponibles");
             }
+            bool reliefActif=true;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            reliefActif=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_RELIEF_3D"] isEqualToString:@"non"];
+#endif
             auto rendre=[&](MTLRenderPassDescriptor* p,bool miroir){
                 auto enc=[cmd renderCommandEncoderWithDescriptor:p];
                 if(miroir&&rh>=8){
@@ -918,6 +930,7 @@ struct PorteGPU {
                 const float plan[4]={miroir?1.f:0.f,solY,reflets&&!miroir?float(w):0.f,reflets&&!miroir?float(h):0.f};
                 [enc setVertexBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
                 [enc setVertexBytes:plan length:sizeof plan atIndex:3];
+                [enc setVertexBytes:&sceneJeu.reflet.onde length:sizeof sceneJeu.reflet.onde atIndex:4];
                 [enc setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
                 [enc setFragmentBytes:&sceneJeu.reflet length:sizeof sceneJeu.reflet atIndex:3];
                 [enc setFragmentBytes:&lumiere length:sizeof lumiere atIndex:4];
@@ -944,10 +957,32 @@ struct PorteGPU {
                     }
                     sommets=g.buffer;compte=g.taille;
                 }
-                [enc setVertexBuffer:sommets offset:0 atIndex:0];
-                [enc setVertexBytes:&o.pose length:sizeof o.pose atIndex:1];
-                [enc setFragmentBytes:&o.pose length:sizeof o.pose atIndex:1];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:compte];
+                auto emitter=[&](const scene::Pose& pose,id<MTLBuffer> m,NSUInteger n){
+                    [enc setVertexBuffer:m offset:0 atIndex:0];
+                    [enc setVertexBytes:&pose length:sizeof pose atIndex:1];
+                    [enc setFragmentBytes:&o.pose length:sizeof o.pose atIndex:1];
+                    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
+                };
+                if(reliefActif&&f==scene::Bloc&&int(o.pose.centre.w)==scene::Paroi){
+                    const auto& onde=sceneJeu.reflet.onde;
+                    const int face=reliefparoi::face(o.pose.centre,o.pose.taille,sceneJeu.vue.monde,onde);
+                    const auto zone=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                    if(face&&zone.fin-zone.debut>.01f){
+                        auto tranche=[&](float a,float b,bool courbe){
+                            if(b-a<=.01f)return;
+                            auto pose=o.pose;
+                            pose.centre.z=(a+b)*.5f;pose.taille.z=b-a;
+                            pose.ouvertures[1].rotation.w=courbe?float(face):0.f;
+                            emitter(pose,courbe?reliefParoi:sommets,courbe?nbReliefParoi:compte);
+                        };
+                        const float demi=o.pose.taille.z*.5f;
+                        tranche(o.pose.centre.z-demi,zone.debut,false);
+                        tranche(zone.debut,zone.fin,true);
+                        tranche(zone.fin,o.pose.centre.z+demi,false);
+                        return;
+                    }
+                }
+                emitter(o.pose,sommets,compte);
             };
             [enc setRenderPipelineState:miroir?renduReflet:rendu];[enc setDepthStencilState:profondeur];
             for(const auto& o:sceneJeu.objets){

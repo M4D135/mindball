@@ -474,3 +474,11 @@ Les quatre trajectoires de référence du moteur inchangé conservent
 leurs empreintes ; les trois campagnes complètes et 52 transitions
 Infini passent avec la protection active. Le test Coque vérifie
 l'arrêt de part et d'autre du plein, puis l'ouverture et le contour.
+
+## Relief 3D
+
+Les parois latérales et le plafond sont découpés uniquement autour de l'onde
+active. Dans cette zone, le shader déplace les sommets du maillage et recalcule
+les normales. Les parois reculent jusqu'à 68 cm ; les bords, rails, portes, sol
+et volumes de collision restent fixes. La réflexion reçoit le même relief.
+Le mode Confort reste à plat et ne prend pas le chemin de tessellation.

@@ -32,6 +32,9 @@ struct Accueil {
     int w,h;
     bool reprise,infiniChoisi,avertissement;
     CibleAccueil focus=CibleAccueil::Aucune;
+    int langue=0;
+    std::wstring version;
+    const wchar_t* tr(const wchar_t* fr,const wchar_t* en,const wchar_t* es)const{return langue==1?en:langue==2?es:fr;}
     bool vertical() const {return h>w;}
     struct Rect {
         float x,y,w,h;
@@ -39,28 +42,30 @@ struct Accueil {
     };
     float sx()const{return w/(vertical()?440.f:1280.f);}
     float sy()const{return h/(vertical()?956.f:720.f);}
-    float marge()const{return vertical()?22.f:47.f;}
-    float bas()const{return vertical()?439.f:408.f;}
-    Rect photo()const{return vertical()?Rect{0,134,440,290}:Rect{422,33,858,395};}
-    // Comme Metal/CoreGraphics : zoom cover, puis centrage vertical à 0,54.
+    float marge()const{return vertical()?24.f:42.f;}
+    Rect panneau()const{return vertical()?Rect{24,175,392,244}:Rect{543,97,695,473};}
+    Rect photo()const{auto p=panneau();return {p.x+5,p.y+7,p.w-10,p.h-14};}
+    float coin()const{return vertical()?20.f:38.f;}
+    // Même recadrage cover que le pupitre Metal, centre vertical 0,49.
     Rect recadrage(float largeur,float hauteur)const{
         const auto p=photo();
         const float iw=p.w*sx(),ih=p.h*sy(),k=std::max(iw/largeur,ih/hauteur);
-        return {p.x*sx()+(iw-largeur*k)*.5f,p.y*sy()+ih*.5f-hauteur*k*.54f,largeur*k,hauteur*k};
+        return {p.x*sx()+(iw-largeur*k)*.5f,p.y*sy()+ih*.5f-hauteur*k*.49f,largeur*k,hauteur*k};
     }
-    Rect carte(bool infini)const{return vertical()?Rect{22.f,471.f+(infini?126.f:0.f),396,115}:
-        Rect{47.f+(infini?602.f:0.f),442,584,147};}
+    Rect carte(bool infini)const{return vertical()?Rect{24,476+(infini?149.f:0.f),392,134}:
+        Rect{42,273+(infini?144.f:0.f),461,130};}
     Rect action(bool infini)const{
         const auto r=carte(infini);
-        return {r.x+14,r.y+r.h-40,vertical()?(!infini&&reprise?r.w*.52f:r.w-28):r.w*.48f,32};
+        return {r.x+(vertical()?71.f:82.f),r.y+r.h-38,!infini&&reprise?147.f:188.f,28};
     }
     Rect nouveau()const{
         const auto r=carte(false),a=action(false);
-        return {r.x+23+a.w,a.y,r.w-37-a.w,32};
+        const auto x=a.x+a.w+10;
+        return {x,a.y,r.x+r.w-14-x,28};
     }
-    Rect aide()const{return vertical()?Rect{22,811,110,42}:Rect{47,614,130,42};}
-    Rect options()const{auto r=aide();r.x+=vertical()?121.f:143.f;return r;}
-    Rect demo()const{return vertical()?Rect{22,732,396,61}:Rect{841,607,392,56};}
+    Rect demo()const{return vertical()?Rect{33,783,177,68}:Rect{51,612,269,44};}
+    Rect aide()const{return vertical()?Rect{219,783,80,68}:Rect{329,612,126,44};}
+    Rect options()const{return vertical()?Rect{308,783,90,68}:Rect{464,612,143,44};}
     CibleAccueil cible(int x,int y)const{
         if(sx()<=0||sy()<=0)return CibleAccueil::Aucune;
         const float a=x/sx(),b=y/sy();
@@ -76,9 +81,9 @@ struct Accueil {
         if(sx()<=0||sy()<=0)return;
         const bool v=vertical();
         const float W=v?440.f:1280.f,H=v?956.f:720.f,m=marge();
-        constexpr COLORREF nuit=RGB(13,20,31),acier=RGB(43,57,70),rail=RGB(72,101,121),
-            encre=RGB(232,246,254),calme=RGB(200,221,233),cyan=RGB(93,239,239),rose=RGB(237,158,210),
-            ambre=RGB(252,204,129),ombre=RGB(24,34,48);
+        constexpr COLORREF nuit=RGB(8,15,23),acier=RGB(30,46,61),rail=RGB(63,92,111),
+          encre=RGB(232,246,254),calme=RGB(168,194,207),cyan=RGB(83,232,218),
+          ambre=RGB(255,168,97),ombre=RGB(12,21,32);
         auto X=[&](float x){return int(std::lround(x*sx()));};
         auto Y=[&](float y){return int(std::lround(y*sy()));};
         auto boite=[&](Rect r,COLORREF couleur){
@@ -102,89 +107,116 @@ struct Accueil {
             DrawTextW(dc,t,-1,&rr,DT_SINGLELINE|DT_NOPREFIX|DT_VCENTER|DT_END_ELLIPSIS|(centre?DT_CENTER:DT_LEFT));
             SelectObject(dc,old);DeleteObject(police);
         };
-        boite({0,0,W,H},nuit);
+        using namespace Gdiplus;
+        {
+            Graphics g(dc);
+            LinearGradientBrush fond(PointF(0,0),PointF(float(w),float(h)),
+                Color(255,29,44,59),Color(255,8,15,23));
+            g.FillRectangle(&fond,0,0,w,h);
+        }
+        const auto p=panneau();const auto k=coin();
+        const POINT plate[]={{X(p.x+k),Y(p.y)},{X(p.x+p.w),Y(p.y)},
+            {X(p.x+p.w-k),Y(p.y+p.h)},{X(p.x),Y(p.y+p.h)}};
+        auto polygone=[&](const POINT* points,int n,COLORREF couleur){
+            const auto b=CreateSolidBrush(couleur);
+            const auto br=SelectObject(dc,b),pen=SelectObject(dc,GetStockObject(NULL_PEN));
+            Polygon(dc,points,n);
+            SelectObject(dc,pen);SelectObject(dc,br);DeleteObject(b);
+        };
+        polygone(plate,4,acier);
+        const POINT fenetre[]={{X(p.x+k+6),Y(p.y+7)},{X(p.x+p.w-9),Y(p.y+7)},
+            {X(p.x+p.w-k-6),Y(p.y+p.h-7)},{X(p.x+9),Y(p.y+p.h-7)}};
+        polygone(fenetre,4,ombre);
         if(image){
-            using namespace Gdiplus;
             Graphics g(dc);
             g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             g.SetPixelOffsetMode(PixelOffsetModeHalf);
-            const auto p=photo();const auto r=recadrage(float(image->GetWidth()),float(image->GetHeight()));
-            g.SetClip(RectF(p.x*sx(),p.y*sy(),p.w*sx(),p.h*sy()));
+            GraphicsPath masque;
+            PointF contour[4];
+            for(int i=0;i<4;++i)contour[i]=PointF(float(fenetre[i].x),float(fenetre[i].y));
+            masque.AddPolygon(contour,4);g.SetClip(&masque);
+            const auto r=recadrage(float(image->GetWidth()),float(image->GetHeight()));
             g.DrawImage(image,RectF(r.x,r.y,r.w,r.h));
-            g.ResetClip();
-            const auto b=bas();
-            const RectF voile=v?RectF(0,134*sy(),float(w),118*sy()):RectF(422*sx(),33*sy(),295*sx(),(b-13)*sy());
-            LinearGradientBrush ombrage(voile,Color(255,13,20,31),Color(0,13,20,31),
-                v?LinearGradientModeVertical:LinearGradientModeHorizontal);
-            g.FillRectangle(&ombrage,voile);
-            if(!v){
-                const PointF bord[]={{(W-140)*sx(),0},{float(w),0},{float(w),b*sy()},{(W-64)*sx(),b*sy()}};
-                LinearGradientBrush cadrePhoto(PointF((W-140)*sx(),0),PointF(float(w),0),
-                    Color(255,44,58,71),Color(255,13,20,31));
-                g.FillPolygon(&cadrePhoto,bord,4);
-            }
-            const RectF pupitre(0,b*sy(),float(w),(H-b)*sy());
-            LinearGradientBrush fond(pupitre,Color(255,43,57,70),Color(255,13,20,31),LinearGradientModeVertical);
-            g.FillRectangle(&fond,pupitre);
         }else{
-            // Le jeu reste navigable si la ressource a été déplacée.
-            const auto p=photo();cadre(p,acier,rail);
-            const float cx=p.x+p.w*.63f,cy=p.y+p.h*.58f;
+            // Repli filaire dans le même masque, sans ressource de vitrine.
+            HRGN masque=CreatePolygonRgn(fenetre,4,WINDING);
+            const auto sauvegarde=SaveDC(dc);SelectClipRgn(dc,masque);
+            const float cx=p.x+p.w*.54f,cy=p.y+p.h*.53f;
             for(float t:{.05f,.28f,.49f,.65f,.78f,.86f,.92f,.96f,.99f}){
-                const auto a=std::lerp(p.x,cx,t),b=std::lerp(p.x+p.w,cx,t),haut=std::lerp(p.y,cy,t),sol=std::lerp(p.y+p.h,cy,t);
+                const auto a=std::lerp(p.x,cx,t),b=std::lerp(p.x+p.w,cx,t);
+                const auto haut=std::lerp(p.y,cy,t),sol=std::lerp(p.y+p.h,cy,t);
                 ligne(a,sol,a,haut,cyan);ligne(a,haut,b,haut,cyan);
-                ligne(b,haut,b,sol,rose);ligne(a,sol,b,sol,rose);
+                ligne(b,haut,b,sol,ambre);ligne(a,sol,b,sol,ambre);
             }
-            boite({0,bas(),W,H-bas()},acier);
+            RestoreDC(dc,sauvegarde);DeleteObject(masque);
         }
-        boite({0,0,W,v?46.f:66.f},ombre);
-        ligne(0,v?46.f:66.f,W,v?46.f:66.f,rail);
-        boite({m,v?14.f:23.f,19,3},cyan);
-        texte({m+28,v?5.f:13.f,250,v?24.f:32.f},L"FERRO   /   R-01",v?12:15,calme,true);
-        texte({m,v?54.f:101.f,380,36},L"À BORD DU R-01",v?13:15,cyan,true);
-        texte({m-4,v?79.f:125.f,v?398.f:545.f,v?73.f:131.f},L"RICOCHEY",v?57:102,encre,true);
-        texte({m,v?148.f:252.f,v?392.f:430.f,33},L"Pilote le vaisseau. Garde la balle en jeu.",v?15:19,calme,false);
-        if(!v){boite({m,313,84,5},cyan);boite({m+90,313,23,5},rose);}
-        ligne(0,bas()+15,m*.52f,bas()+15,rail,3);
-        ligne(m*.52f,bas()+15,m,bas(),rail,3);ligne(m,bas(),W-m,bas(),cyan);
-        ligne(W-m,bas(),W-m*.52f,bas()+15,rail,3);ligne(W-m*.52f,bas()+15,W,bas()+15,rail,3);
-        texte({m+1,bas()+6,280,29},L"CHOISIR SON VOL",v?13:15,calme,true);
-        const auto allumer=[&](Rect r,CibleAccueil c){
+        ligne(p.x+9,p.y+p.h-7,p.x+k+6,p.y+7,rail,2);
+        ligne(p.x+k+6,p.y+7,p.x+p.w-9,p.y+7,rail);
+        for(int i=0;i<5;++i){
+            boite({p.x+k+10+8*i,p.y-5,4,2},cyan);
+            boite({p.x+p.w-k-10-8*i,p.y+p.h+3,4,2},ambre);
+        }
+        boite({0,0,W,64},ombre);
+        ligne(m,64,W-m,64,rail);
+        boite({m,22,25,4},cyan);boite({m+29,22,6,4},ambre);
+        texte({m,27,105,24},L"FERRO   /   R-01",v?13:14,calme,true);
+        const auto plaque=version.empty()?std::wstring{}:L"VERSION "+version;
+        texte({v?151.f:540.f,17,v?198.f:336.f,30},plaque.c_str(),v?13:15,calme,true,true);
+        texte({m-2,v?78.f:105.f,v?398.f:495.f,v?71.f:93.f},L"RICOCHEY",v?53:69,encre,true);
+        boite({m,v?151.f:200.f,33,3},cyan);boite({m+37,v?151.f:200.f,12,3},ambre);
+        const float dest=v?442.f:239.f;
+        texte({m,dest,250,27},tr(L"DESTINATIONS",L"DESTINATIONS",L"DESTINOS"),v?15:16,calme,true);
+        const auto premier=carte(false),dernier=carte(true);
+        cadre({premier.x-8,premier.y-7,premier.w+16,dernier.y+dernier.h-premier.y+14},acier,rail);
+        auto focusActif=[&](Rect r,CibleAccueil c){
             if(focus!=c)return;
-            ligne(r.x,r.y,r.x+r.w,r.y,ambre,2);ligne(r.x+r.w,r.y,r.x+r.w,r.y+r.h,ambre,2);
-            ligne(r.x,r.y+r.h,r.x+r.w,r.y+r.h,ambre,2);ligne(r.x,r.y,r.x,r.y+r.h,ambre,2);
+            ligne(r.x,r.y,r.x+r.w,r.y,encre,2);ligne(r.x+r.w,r.y,r.x+r.w,r.y+r.h,encre,2);
+            ligne(r.x+r.w,r.y+r.h,r.x,r.y+r.h,encre,2);ligne(r.x,r.y+r.h,r.x,r.y,encre,2);
         };
         for(bool infini:{false,true}){
             const auto r=carte(infini);const bool choisie=infini==infiniChoisi,relire=!infini&&reprise;
-            const auto accent=infini?cyan:rose;
-            cadre(r,choisie?(infini?RGB(35,51,63):RGB(47,44,62)):ombre,choisie?accent:rail,choisie?2:1);
-            boite({r.x,r.y,4,r.h},choisie?accent:rail);
-            texte({r.x+13,r.y+5,35,25},infini?L"02":L"01",v?13:16,accent,true);
-            texte({r.x+48,r.y,r.w-55,v?48.f:57.f},infini?L"Infini":L"Voyage",v?31:39,encre,true);
-            const auto relance=L"Reprise au sas "+std::to_wstring(sas)+L" / 160";
-            texte({r.x+15,r.y+(v?43.f:52.f),r.w-30,31},infini?L"Parcours généré · aucun vol identique":
-                relire?relance.c_str():L"≈ 1 h · 160 sections · 3 boss",v?15:17,calme,false);
+            const auto accent=infini?cyan:ambre;
+            cadre(r,choisie?(infini?RGB(15,35,42):RGB(37,27,25)):ombre,choisie?accent:rail,choisie?2:1);
+            boite({r.x,r.y,5,r.h},choisie?accent:rail);
+            const float band=v?57.f:68.f,txt=r.x+band+14.f;
+            ligne(r.x+band,r.y+12,r.x+band,r.y+r.h-12,rail);
+            texte({r.x+7,r.y+13,band-11,19},infini?L"02":L"01",14,accent,true,true);
+            const float px=r.x+band*.54f,py=r.y+r.h*.60f;
+            if(infini){
+                const float d[][2]={{-14,0},{-8,-6},{-3,-5},{4,5},{9,6},{14,0},{9,-6},{4,-5},{-3,5},{-8,6},{-14,0}};
+                for(int i=1;i<11;++i)ligne(px+d[i-1][0],py+d[i-1][1],px+d[i][0],py+d[i][1],accent,2);
+            }else{
+                cadre({px-14,py-12,28,24},ombre,accent);
+                cadre({px-8,py-7,16,14},ombre,calme);boite({px-2,py-1,4,2},accent);
+            }
+            texte({txt,r.y+5,r.x+r.w-txt-11,44},infini?tr(L"Infini",L"Endless",L"Infinito"):tr(L"Voyage",L"Journey",L"Viaje"),v?31:35,encre,true);
+            const auto relance=std::wstring(tr(L"Reprise au sas ",L"Resume at airlock ",L"Continuar en esclusa "))+std::to_wstring(sas)+L" / 160";
+            texte({txt,r.y+48,r.x+r.w-txt-11,27},infini?tr(L"Parcours sans fin, généré à chaque vol",L"A new endless route on each flight",L"Ruta sin fin, distinta en cada vuelo"):
+                relire?relance.c_str():tr(L"Campagne · 160 sections · 3 boss",L"Campaign · 160 stages · 3 bosses",L"Campaña · 160 tramos · 3 jefes"),v?14:15,calme,false);
             const auto btn=action(infini);
             cadre(btn,choisie?accent:acier,choisie?accent:rail);
-            texte(btn,infini?L"DÉCOLLER":relire?L"REPRENDRE":L"COMMENCER",v?13:14,choisie?nuit:encre,true,true);
-            if(relire){const auto b=nouveau();cadre(b,acier,rail);texte(b,L"NOUVEAU",v?12:14,encre,true,true);allumer(b,CibleAccueil::Nouveau);}
-            else if(choisie&&!v)texte({btn.x+btn.w+15,btn.y,190,btn.h},L"ENTRÉE / A",12,accent,true);
-            allumer(r,infini?CibleAccueil::Infini:CibleAccueil::Voyage);
+            texte(btn,infini?tr(L"DÉCOLLER",L"TAKE OFF",L"DESPEGAR"):relire?
+                 tr(L"REPRENDRE",L"CONTINUE",L"CONTINUAR"):tr(L"COMMENCER",L"BEGIN",L"EMPEZAR"),v?14:15,choisie?nuit:encre,true,true);
+            if(relire){
+                const auto autre=nouveau();cadre(autre,acier,rail);
+                texte(autre,tr(L"NOUVEAU",L"NEW RUN",L"NUEVA"),v?13:14,encre,true,true);focusActif(autre,CibleAccueil::Nouveau);
+            }
+            focusActif(r,infini?CibleAccueil::Infini:CibleAccueil::Voyage);
         }
-        const auto d=demo();
-        cadre(d,ombre,ambre);
-        const auto b=CreateSolidBrush(ambre);
-        const auto br=SelectObject(dc,b),p=SelectObject(dc,GetStockObject(NULL_PEN));
-        const POINT picto[]={{X(d.x+14),Y(d.y+17)},{X(d.x+31),Y(d.y+d.h*.5f)},{X(d.x+14),Y(d.y+d.h-17)}};
-        Polygon(dc,picto,3);
-        SelectObject(dc,p);SelectObject(dc,br);DeleteObject(b);
-        texte({d.x+45,d.y+3,d.w-56,31},L"Voir la démo",v?21:23,encre,true);
-        texte({d.x+45,d.y+31,d.w-56,22},L"Pilotage automatique · 3 min",v?13:14,calme,false);
-        allumer(d,CibleAccueil::Demo);
-        auto bouton=[&](Rect r,const wchar_t* t,CibleAccueil c){cadre(r,ombre,rail);texte(r,t,14,encre,true,true);allumer(r,c);};
-        bouton(aide(),L"AIDE",CibleAccueil::Aide);bouton(options(),L"OPTIONS",CibleAccueil::Options);
-        texte({m,v?870.f:673.f,W-2*m,22},L"FLÈCHES / CROIX : VOL  ·  TAB : COMMANDES  ·  ENTRÉE / A",v?10:11,calme,true);
-        if(avertissement)texte({m,v?902.f:695.f,W-2*m,19},L"Sauvegarde Voyage indisponible",v?11:12,rose,true);
+        cadre({m,v?774.f:603.f,W-2*m,v?87.f:62.f},acier,rail);
+        const auto d=demo();cadre(d,ombre,rail);
+        const POINT picto[]={{X(d.x+14),Y(d.y+d.h*.5f-6)},{X(d.x+24),Y(d.y+d.h*.5f)},{X(d.x+14),Y(d.y+d.h*.5f+6)}};
+        polygone(picto,3,ambre);
+        texte({d.x+35,d.y+(v?6.f:2.f),d.w-40,v?33.f:23.f},tr(L"Démo",L"Demo",L"Demo"),v?19:16,encre,true);
+        texte({d.x+35,d.y+(v?35.f:24.f),d.w-40,20},tr(L"Vol automatique",L"Autopilot",L"Vuelo automático"),v?13:12,calme,false);
+        focusActif(d,CibleAccueil::Demo);
+        auto bouton=[&](Rect r,const wchar_t* t,CibleAccueil c){cadre(r,ombre,rail);texte(r,t,v?15:16,encre,true,true);focusActif(r,c);};
+        bouton(aide(),tr(L"Aide",L"Help",L"Ayuda"),CibleAccueil::Aide);
+        bouton(options(),tr(L"Options",L"Options",L"Opciones"),CibleAccueil::Options);
+        texte({m,v?879.f:678.f,W-2*m,24},tr(L"TAB / CROIX : CHOISIR   ·   ENTRÉE / A : OUVRIR",
+               L"TAB / D-PAD: SELECT   ·   ENTER / A: OPEN",L"TAB / CRUCETA: ELEGIR   ·   INTRO / A: ABRIR"),v?11:12,calme,true);
+        if(avertissement)texte({m,v?915.f:699.f,W-2*m,21},tr(L"Sauvegarde Voyage indisponible",
+               L"Journey save unavailable",L"Guardado de viaje no disponible"),v?13:12,ambre,true);
     }
 };
 }

@@ -149,6 +149,7 @@ jobs:
             build-parite/Accueil-Windows-Voyage.bmp
             build-parite/Accueil-Windows-Infini.bmp
             build-parite/Accueil-Windows-Portrait.bmp
+            build-parite/Accueil-Windows-Compact-*.bmp
             build-parite/Accueil-Windows-Portrait-Reprise.bmp
           if-no-files-found: error
           retention-days: 10

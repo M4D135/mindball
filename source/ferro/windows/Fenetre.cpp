@@ -11,6 +11,7 @@
 #include "Cockpit.hpp"
 #include "Manette.hpp"
 #include "Identite.h"
+#include "Version.hpp"
 #include "../Son.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
@@ -36,12 +37,15 @@ std::wstring large(std::string_view texte){
     MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,texte.data(),taille,l.data(),compte);
     return l;
 }
-const std::filesystem::path ressources(){
+const std::filesystem::path executable(){
     std::wstring chemin(32768,0);
     const auto n=GetModuleFileNameW(nullptr,chemin.data(),static_cast<DWORD>(chemin.size()));
     if(!n||n>=chemin.size())throw std::runtime_error("Chemin de lancement indisponible");
     chemin.resize(n);
-    return std::filesystem::path(chemin).parent_path()/L"Ressources";
+    return chemin;
+}
+const std::filesystem::path ressources(){
+    return executable().parent_path()/L"Ressources";
 }
 bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool neuf){
     if(!neuf&&reprise&&!reprise->terminee())return jeu.reprendreVoyage(*reprise);
@@ -63,6 +67,7 @@ struct Application {
     win::LangueAide langueAide=win::LangueAide::Francais;
     win::CibleAccueil focusTitre=win::CibleAccueil::Aucune;
     win::ImagePont pont;
+    std::wstring versionPont;
     win::EvenementsPad clavierPad;
     FVector2D axePad{},lissePad{};
     bool viseePad=false,avancePad=false,turboPad=false,servicePad=false;
@@ -72,7 +77,7 @@ struct Application {
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
     std::unique_ptr<win::Moteur> rendu;
-    win::Accueil accueil()const{return {int(w),int(h),point&&!point->terminee(),selection==Infini,sauvegardes.avertissement(),focusTitre};}
+    win::Accueil accueil()const{return {int(w),int(h),point&&!point->terminee(),selection==Infini,sauvegardes.avertissement(),focusTitre,int(langueAide),versionPont};}
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
     void peindreAccueil(HDC dc)const{accueil().dessiner(dc,point?point->section+1:0,pont.image());}
     void relacher(){
@@ -200,7 +205,7 @@ struct Application {
             langueAide=win::LangueAide(n-LangueFR);
             const auto options=GetSubMenu(GetMenu(fenetre),1);
             if(const auto langue=GetSubMenu(options,3))CheckMenuRadioItem(langue,LangueFR,LangueES,n,MF_BYCOMMAND);
-            return;
+            repeindre();return;
         }
         if(presentation){quitterDemo();return;}
         if(n==Titre){revenirTitre();return;}
@@ -710,6 +715,7 @@ int essai(bool warp,const std::filesystem::path& log){
 }
 HWND creerFenetre(HINSTANCE programme,Application& a){
     a.pont.ouvrir(ressources()/L"Pont-R01.jpg");
+    a.versionPont=win::versionExecutable(executable());
     WNDCLASSEXW classe{};
     classe.cbSize=sizeof(classe);classe.style=CS_HREDRAW|CS_VREDRAW;classe.hInstance=programme;
     classe.lpszClassName=NomFenetre;classe.lpfnWndProc=traiter;classe.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
@@ -734,7 +740,7 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(langue,MF_STRING,LangueEN,L"English");
     AppendMenuW(langue,MF_STRING,LangueES,L"Español");
     CheckMenuRadioItem(langue,LangueFR,LangueES,LangueFR,MF_BYCOMMAND);
-    AppendMenuW(reglages,MF_POPUP,reinterpret_cast<UINT_PTR>(langue),L"Langue de l’aide en vol");
+    AppendMenuW(reglages,MF_POPUP,reinterpret_cast<UINT_PTR>(langue),L"Langue · Accueil et aide en vol");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
@@ -743,6 +749,21 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     if(!f)throw std::runtime_error("Fenêtre Win32 indisponible");
     return f;
 }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+thread_local int reponseNouveauQA=0;
+LRESULT CALLBACK repondreNouveauQA(int code,WPARAM wp,LPARAM lp){
+    if(code==HCBT_ACTIVATE&&reponseNouveauQA){
+        wchar_t classe[32]{};
+        const auto dialogue=reinterpret_cast<HWND>(wp);
+        GetClassNameW(dialogue,classe,32);
+        if(std::wstring_view(classe)==L"#32770"){
+            PostMessageW(dialogue,WM_COMMAND,reponseNouveauQA,0);
+            reponseNouveauQA=0;
+        }
+    }
+    return CallNextHookEx(nullptr,code,wp,lp);
+}
+#endif
 int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     std::ofstream out(log);
     if(!out)throw std::runtime_error("Journal d'accueil inaccessible");
@@ -773,6 +794,9 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     };
     exige(a.pont.image()&&a.pont.image()->GetWidth()==1100&&a.pont.image()->GetHeight()==690,
           "Photo originale du pont chargée depuis les Ressources du jeu");
+    exige(!a.versionPont.empty()&&a.accueil().version==win::versionExecutable(executable()),
+           "Le vrai PE Windows fournit la version affichée");
+    out<<"Version produit PE : "<<std::string(a.versionPont.begin(),a.versionPont.end())<<".\n";
     redimensionner(1280,720);
     const auto capture=[&](const std::filesystem::path& chemin){
         BITMAPINFO info{};
@@ -803,8 +827,8 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
         }
         const auto c12=layout.recadrage(1100,690);
         const bool recadre=c12.w>=p.w*layout.sx()-.01f&&c12.h>=p.h*layout.sy()-.01f
-            &&std::abs(c12.w/c12.h-1100.f/690.f)<.001f&&std::abs(c12.y-(p.y*layout.sy()+p.h*layout.sy()*.5f-c12.h*.54f))<.001f;
-        const bool accent=a.selection==Infini?col==RGB(93,239,239):col==RGB(237,158,210);
+            &&std::abs(c12.w/c12.h-1100.f/690.f)<.001f&&std::abs(c12.y-(p.y*layout.sy()+p.h*layout.sy()*.5f-c12.h*.49f))<.001f;
+        const bool accent=a.selection==Infini?col==RGB(83,232,218):col==RGB(255,168,97);
         BITMAPFILEHEADER enTete{};
         const DWORD taille=a.w*a.h*4;
         enTete.bfType=0x4d42;enTete.bfOffBits=sizeof(enTete)+sizeof(i);enTete.bfSize=enTete.bfOffBits+taille;
@@ -850,6 +874,28 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     capture(log.parent_path()/L"Accueil-Windows-Portrait-Reprise.bmp");
     a.point.reset();
     capture(log.parent_path()/L"Accueil-Windows-Portrait.bmp");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    redimensionner(409,606);
+    SendMessageW(f,WM_COMMAND,LangueEN,0);
+    exige(a.accueil().langue==1,"Le sélecteur menu commande l'accueil anglais");
+    capture(log.parent_path()/L"Accueil-Windows-Compact-EN.bmp");
+    SendMessageW(f,WM_COMMAND,LangueES,0);
+    exige(a.accueil().langue==2,"Le sélecteur menu commande l'accueil espagnol");
+    capture(log.parent_path()/L"Accueil-Windows-Compact-ES.bmp");
+    SendMessageW(f,WM_COMMAND,LangueFR,0);
+    a.point=voyage::Reprise{105,1,43210,3,8712,true};
+    const auto compact=a.accueil();
+    const auto bouton=compact.nouveau();
+    const auto clicNouveau=MAKELPARAM(int((bouton.x+bouton.w*.5f)*compact.sx()),int((bouton.y+bouton.h*.5f)*compact.sy()));
+    const auto crochet=SetWindowsHookExW(WH_CBT,repondreNouveauQA,nullptr,GetCurrentThreadId());
+    exige(crochet!=nullptr,"Observation du vrai dialogue de confirmation de Nouveau");
+    reponseNouveauQA=IDNO;SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,clicNouveau);
+    exige(!reponseNouveauQA&&!a.actif&&a.point->section==105,"Annuler Nouveau conserve la reprise sans lancer");
+    reponseNouveauQA=IDYES;SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,clicNouveau);
+    UnhookWindowsHookEx(crochet);
+    exige(!reponseNouveauQA&&a.actif&&a.jeu.etat().Stage==0&&a.jeu.bareme()==ERicocheyBareme::Ferro,
+          "Confirmer Nouveau lance seulement ensuite le premier sas FERRO 2");
+#endif
     DestroyWindow(f);
     return 0;
 }

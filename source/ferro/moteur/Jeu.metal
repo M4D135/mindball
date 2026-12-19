@@ -15,7 +15,39 @@ static float3 tourner(float3 p,float3 a) {
     p=float3(c.y*p.x+s.y*p.z,p.y,-s.y*p.x+c.y*p.z);
     return float3(c.z*p.x-s.z*p.y,s.z*p.x+c.z*p.y,p.z);
 }
-vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]]) {
+// Déformation du maillage, pas un décalage d'UV. Les bords fixés
+// à la coque et les raccords restent à zéro, même en miroir.
+static float deriveeDouce(float t){return t>0.f&&t<1.f?6.f*t*(1.f-t):0.f;}
+static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
+                        constant Pose& p,constant float4& onde){
+    const bool cote=abs(face)==1;
+    const float s=face<0?-1.f:1.f;
+    const float transversal=cote?p.taille.y:p.taille.x;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    n=cote?float3(-s,0,0):float3(0,-s,0);
+    q=p.centre.xyz+n*.5f*(cote?p.taille.x:p.taille.y)+
+        axe*(st.x*transversal)+float3(0,0,st.y*p.taille.z);
+    const float age=clamp(onde.w-.001f,0.f,1.f);
+    const float3 delta=q-onde.xyz;
+    const float dist=length(delta);
+    const float r=dist-2030.f*age;
+    const float t=(abs(r)-96.f)/306.f;
+    const float b=(.5f-abs(st.x))*transversal/46.f;
+    const float j=(.5f-abs(st.y))*p.taille.z/52.f;
+    if(t>=1.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return;
+    const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
+    const float amplitude=68.f*smoothstep(0.f,.065f,age)*(1.f-smoothstep(.56f,1.f,age));
+    const float phase=r*.0175f;
+    const float ondeLocale=.52f+.48f*cos(phase);
+    const float enveloppe=1.f-smoothstep(0.f,1.f,t);
+    const float d=amplitude*w*u*enveloppe*ondeLocale;
+    const float dr=amplitude*w*u*(-deriveeDouce(t)*sign(r)/306.f*ondeLocale-enveloppe*.48f*.0175f*sin(phase));
+    const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*enveloppe*ondeLocale;
+    const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*enveloppe*ondeLocale;
+    q-=n*d; // vers l'extérieur seulement : la paroi ne mord jamais sur le gabarit
+    n=normalize(n+axe*du+float3(0,0,dz));
+}
+vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4& onde [[buffer(4)]]) {
     const float3 a=p.angles.xyz*(M_PI_F/180.f);
     // Seules les portes utilisent le format 48 octets, avec la tangente de
     // tessellation Unreal ; le format partagé des autres maillages reste 32.
@@ -27,6 +59,8 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     const float4 tangente=porte?g[ig].tangente:float4(0);
     float3 q=p.centre.xyz+tourner(point.xyz*p.taille.xyz,a);
     float3 norm=normalize(tourner(normale.xyz/max(p.taille.xyz,float3(.01)),a));
+    const int face=int(p.ouvertures[1].rotation.w);
+    if(int(p.centre.w)==0&&face!=0)reliefParoi(q,norm,point.xy,face,p,onde);
     float z=q.z-c.oeil.z;
     float aspect=c.projection.x/max(c.projection.y,1.f);
     float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);

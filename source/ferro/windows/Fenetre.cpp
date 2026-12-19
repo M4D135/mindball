@@ -824,7 +824,8 @@ int essai(bool warp,const std::filesystem::path& log){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     serre=poseserre::ouvrir(jeu);
     gpu.dimensionner(poseserre::Largeur,poseserre::Hauteur);
-    image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false);
+    image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false,
+                     nullptr,true,true,true,true,nullptr,true);
     poseserre::rapport(jeu,image);
     gpu.lumiere({},{});
     const auto plantes=std::count_if(image.objets.begin(),image.objets.end(),

@@ -34,7 +34,9 @@ Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
 - **Infini** (`2`) prépare uniquement le secteur courant et le suivant.
   Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
   ne sont pas un recyclage des épisodes.
-**Nouveau Voyage** (`N` ou menu *Jouer*) demande confirmation avant de
+Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Aide et Options restent accessibles depuis le pont.
+
+**Nouveau Voyage** (bouton sur la carte Voyage, `N` ou menu *Jouer*) demande confirmation avant de
 remplacer une partie. `R` reprend au dernier sas pendant un Voyage.
 Au lancement, les flèches choisissent un vol et Entrée valide le choix ;
 aucun épisode de test ne se lance par défaut.

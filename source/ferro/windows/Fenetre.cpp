@@ -7,6 +7,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include "Direct3D.hpp"
+#include "Accueil.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
 #include "../BossVoyage.hpp"
@@ -43,7 +44,8 @@ struct Application {
     scene::Scene cadre;
     fx::Effets effets;
     FRicocheyInputFrame entree{};
-    win::FileRepriseLocale sauvegardes{win::destinationVoyage()};
+    win::FileRepriseLocale sauvegardes;
+    explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool pause=false,confort=false,muet=false,actif=false;
     int selection=Voyage;
@@ -53,6 +55,9 @@ struct Application {
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
     std::unique_ptr<win::Moteur> rendu;
+    win::Accueil accueil()const{return {int(w),int(h),point&&!point->terminee(),selection==Infini,sauvegardes.avertissement()};}
+    void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
+    void peindreAccueil(HDC dc)const{accueil().dessiner(dc,point?point->section+1:0);}
     void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
     void afficherPoint(){
         auto nom=point&&!point->terminee()?L"Reprendre Voyage · sas "+std::to_wstring(point->section+1)+L"/160":L"Commencer Voyage";
@@ -74,6 +79,21 @@ struct Application {
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;
         if(quoi==Voyage&&!reprendre)enregistrer();
         son::lancer();
+    }
+    void clicAccueil(int mx,int my){
+        switch(accueil().cible(mx,my)){
+            case win::CibleAccueil::Voyage:action(Voyage);break;
+            case win::CibleAccueil::Infini:action(Infini);break;
+            case win::CibleAccueil::Nouveau:action(Nouveau);break;
+            case win::CibleAccueil::Aide:
+                MessageBoxW(fenetre,L"Dirige la raquette à la souris.\nClic gauche ou Espace : lancer et avancer.\nClic droit ou S : turbo.\nÉchap : pause.",L"Ricochey · Aide",MB_OK|MB_ICONINFORMATION);break;
+            case win::CibleAccueil::Options:{
+                const auto options=GetSubMenu(GetMenu(fenetre),1);
+                POINT p{mx,my};ClientToScreen(fenetre,&p);
+                TrackPopupMenu(options,TPM_LEFTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,fenetre,nullptr);break;
+            }
+            default:break;
+        }
     }
     void action(int n){
         if(n==Voyage||n==Infini)commencer(n);
@@ -144,12 +164,28 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
     switch(message){
         case WM_ERASEBKGND:return 1;
         case WM_DESTROY: PostQuitMessage(0);return 0;
-        case WM_SIZE: a->w=LOWORD(lp);a->h=HIWORD(lp);return 0;
+        case WM_PRINTCLIENT: if(!a->actif)a->peindreAccueil(reinterpret_cast<HDC>(wp));return 0;
+        case WM_PAINT:{
+            PAINTSTRUCT ps{};const auto dc=BeginPaint(f,&ps);
+            if(!a->actif&&dc){
+                const auto mem=CreateCompatibleDC(dc);
+                const auto bmp=CreateCompatibleBitmap(dc,a->w,a->h);
+                if(mem&&bmp){
+                    const auto old=SelectObject(mem,bmp);
+                    a->peindreAccueil(mem);BitBlt(dc,0,0,a->w,a->h,mem,0,0,SRCCOPY);
+                    SelectObject(mem,old);
+                }else a->peindreAccueil(dc);
+                if(bmp)DeleteObject(bmp);
+                if(mem)DeleteDC(mem);
+            }
+            EndPaint(f,&ps);return 0;
+        }
+        case WM_SIZE: a->w=LOWORD(lp);a->h=HIWORD(lp);a->repeindre();return 0;
         case WM_COMMAND: a->action(LOWORD(wp));return 0;
         case WM_KILLFOCUS: case WM_CAPTURECHANGED: a->relacher();return 0;
         case WM_MOUSEMOVE: a->x=GET_X_LPARAM(lp);a->y=GET_Y_LPARAM(lp);return 0;
-        case WM_LBUTTONDOWN: SetCapture(f);a->clic=true;a->lancer=true;return 0;
-        case WM_RBUTTONDOWN: SetCapture(f);a->droite=true;return 0;
+        case WM_LBUTTONDOWN: if(!a->actif){a->clicAccueil(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;} SetCapture(f);a->clic=true;a->lancer=true;return 0;
+        case WM_RBUTTONDOWN: if(!a->actif)return 0; SetCapture(f);a->droite=true;return 0;
         case WM_LBUTTONUP: a->clic=false;if(!a->droite&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_RBUTTONUP: a->droite=false;if(!a->clic&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_KEYDOWN: case WM_KEYUP:{
@@ -164,8 +200,8 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
                     case '1':a->action(Voyage);break;
                     case '2':a->action(Infini);break;
                     case 'N':a->action(Nouveau);break;
-                    case VK_LEFT:case VK_UP:if(!a->actif)a->selection=Voyage;break;
-                    case VK_RIGHT:case VK_DOWN:if(!a->actif)a->selection=Infini;break;
+                    case VK_LEFT:case VK_UP:if(!a->actif){a->selection=Voyage;a->repeindre();}break;
+                    case VK_RIGHT:case VK_DOWN:if(!a->actif){a->selection=Infini;a->repeindre();}break;
                     case VK_RETURN:if(!a->actif)a->action(a->selection);break;
                     case 'R':a->action(Rejouer);break;
                     case 'C':a->action(Confort);break;
@@ -322,8 +358,7 @@ int essai(bool warp,const std::filesystem::path& log){
        <<" pixels eclaires, secteur "<<secteurInfini+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
     return ok?0:4;
 }
-int application(HINSTANCE programme,int montrer,bool warp){
-    Application a;
+HWND creerFenetre(HINSTANCE programme,Application& a){
     WNDCLASSEXW classe{};
     classe.cbSize=sizeof(classe);classe.style=CS_HREDRAW|CS_VREDRAW;classe.hInstance=programme;
     classe.lpszClassName=NomFenetre;classe.lpfnWndProc=traiter;classe.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
@@ -342,10 +377,81 @@ int application(HINSTANCE programme,int montrer,bool warp){
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
-    auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO — préversion Windows",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,
+    auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO · Pont de départ",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,
                            r.right-r.left,r.bottom-r.top,nullptr,menu,programme,&a);
     if(!f)throw std::runtime_error("Fenêtre Win32 indisponible");
-    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    return f;
+}
+int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal d'accueil inaccessible");
+    const auto exige=[&](bool ok,const char* preuve){
+        out<<(ok?"OK ":"ECHEC ")<<preuve<<'\n';out.flush();
+        if(!ok)throw std::runtime_error(preuve);
+    };
+    Application a(std::filesystem::path{}); // Isolé du compte Windows, même routeur Win32 que le jeu normal.
+    const auto f=creerFenetre(programme,a);
+    exige(!a.actif&&!a.point,"La fenetre normale attend le choix, sans partie lancee");
+    a.point=voyage::Reprise{105,1,43210,3,8712,true};
+    const auto capture=[&](const std::filesystem::path& chemin){
+        BITMAPINFO info{};
+        auto& i=info.bmiHeader;
+        i.biSize=sizeof(i);i.biWidth=a.w;i.biHeight=-static_cast<LONG>(a.h);
+        i.biPlanes=1;i.biBitCount=32;i.biCompression=BI_RGB;
+        void* pixels=nullptr;
+        const auto dc=CreateCompatibleDC(nullptr);
+        const auto bm=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+        if(!dc||!bm||!pixels){
+            if(bm)DeleteObject(bm);
+            if(dc)DeleteDC(dc);
+            throw std::runtime_error("Tampon de capture accueil");
+        }
+        const auto old=SelectObject(dc,bm);
+        SendMessageW(f,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
+        GdiFlush();
+        const auto layout=a.accueil();
+        const auto r=layout.carte(a.selection==Infini);
+        const auto px=layout.ox()+int(std::lround((r.x+1)*layout.echelle()));
+        const auto py=layout.oy()+int(std::lround((r.y+r.h/2)*layout.echelle()));
+        const auto col=GetPixel(dc,px,py);
+        const bool accent=a.selection==Infini?col==RGB(61,205,218):col==RGB(239,131,185);
+        BITMAPFILEHEADER enTete{};
+        const DWORD taille=a.w*a.h*4;
+        enTete.bfType=0x4d42;enTete.bfOffBits=sizeof(enTete)+sizeof(i);enTete.bfSize=enTete.bfOffBits+taille;
+        std::ofstream b(chemin,std::ios::binary);
+        b.write(reinterpret_cast<const char*>(&enTete),sizeof(enTete));
+        b.write(reinterpret_cast<const char*>(&i),sizeof(i));
+        b.write(static_cast<const char*>(pixels),taille);
+        SelectObject(dc,old);DeleteObject(bm);DeleteDC(dc);
+        exige(bool(b)&&accent,"La carte active est peinte par la vraie fenetre, avec le bon accent");
+    };
+    capture(log.parent_path()/L"Accueil-Windows-Voyage.bmp");
+    SendMessageW(f,WM_KEYDOWN,VK_RIGHT,0);
+    exige(a.selection==Infini&&!a.actif,"Fleche droite selectionne Infini sans lancer");
+    capture(log.parent_path()/L"Accueil-Windows-Infini.bmp");
+    SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+    exige(a.actif&&a.jeu.etat().Mode==ERicocheyRunMode::Infinite&&a.jeu.etat().Tick==0&&a.point->section==105,
+          "Entree lance le vrai Infini sans modifier la reprise");
+    a.actif=false;
+    const auto layout=a.accueil();
+    const auto v=layout.carte(false),n=layout.nouveau();
+    const auto x=[&](int p){return layout.ox()+int(std::lround(p*layout.echelle()));};
+    const auto y=[&](int p){return layout.oy()+int(std::lround(p*layout.echelle()));};
+    exige(layout.cible(x(n.x+n.w/2),y(n.y+n.h/2))==win::CibleAccueil::Nouveau
+          &&layout.cible(0,0)==win::CibleAccueil::Aucune,"Zones Nouveau et marge distinctes");
+    SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x(v.x+40),y(v.y+65)));
+    exige(a.actif&&a.jeu.etat().Stage==105&&a.jeu.etat().Score==43210&&!a.clic&&!a.lancer,
+          "Clic sur Voyage reprend au sas 106, sans mouvement ni tir parasite");
+    a.actif=false;a.selection=Voyage;
+    SetWindowPos(f,nullptr,0,0,460,1000,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    exige(a.accueil().vertical(),"Une fenetre etroite empile les deux cartes");
+    capture(log.parent_path()/L"Accueil-Windows-Portrait.bmp");
+    DestroyWindow(f);
+    return 0;
+}
+int application(HINSTANCE programme,int montrer,bool warp){
+    Application a(win::destinationVoyage());
+    const auto f=creerFenetre(programme,a);
     a.afficherPoint();
     // L'écran d'attente ne joue pas, n'exécute pas la démo et ne sauvegarde rien.
     if(!a.jeu.demarrerVoyage())throw std::runtime_error("Le Voyage est indisponible");
@@ -363,7 +469,8 @@ int application(HINSTANCE programme,int montrer,bool warp){
             TranslateMessage(&message);DispatchMessageW(&message);
         }
         auto maintenant=Horloge::now();
-        if(!a.w||!a.h){attente=0;ancien=maintenant;Sleep(25);continue;}
+        if(!a.w||!a.h||!a.actif){attente=0;ancien=maintenant;WaitMessage();continue;}
+        if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
         const auto elapsed=std::chrono::duration<double>(maintenant-ancien).count();
         attente=std::min(.10,attente+elapsed);
         ancien=maintenant;
@@ -384,10 +491,6 @@ int application(HINSTANCE programme,int montrer,bool warp){
                      std::to_wstring(bossvoyage::requis(a.jeu.stage()));
             if(e.bBallStuck&&a.actif)nom+=L" · Lance la bille pour avancer";
             else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
-            if(!a.actif){
-                nom=L"Ricochey FERRO · Choisir le vol : 1 Voyage / 2 Infini · Entrée : ";
-                nom+=a.selection==Voyage?(a.point&&!a.point->terminee()?L"Reprendre Voyage":L"Voyage"):L"Infini";
-            }
             if(a.sauvegardes.avertissement())nom+=L" · Point de Voyage non sauvegardé";
             SetWindowTextW(f,nom.c_str());
         }
@@ -396,7 +499,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false,repriseTest=false;
+    bool test=false,warp=false,repriseTest=false,accueilTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -404,13 +507,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         const auto ac=std::wstring_view(arguments[i]);
         if(ac==L"--essai")test=true;
         else if(ac==L"--essai-reprise")repriseTest=true;
+        else if(ac==L"--essai-accueil")accueilTest=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
-    try {return repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+    try {return accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test||repriseTest){
+        if(test||repriseTest||accueilTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;

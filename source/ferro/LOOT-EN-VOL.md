@@ -1,4 +1,18 @@
-# Loot en vol : prototype Infini
+# Capsules en vol
+
+Nouveaux Voyages et Infini : la bille libre doit toucher la capsule. La
+raquette seule, la bille collée et un saut de position causé par une
+collision ou un raccord ne ramassent rien. La Démo met en scène quatre
+prises réellement jouées ; Infini varie les positions par graine.
+
+Un ancien Voyage peut être repris dans ses anciennes règles. La V3 garde
+une sauvegarde distincte avec graine et révision de placement. Relancer
+un Voyage V3 terminé demande confirmation et conserve une archive exacte.
+Une V3 illisible est signalée sans remplacement. Les anciens formats
+ne sont pas migrés ni écrasés par le nouveau Voyage.
+
+## Historique du prototype
+
 Essai CPU sur 07a2b3a. En QA seulement : RICOCHEY_QA_LOOT_EN_VOL=1
 Démo et Voyage standards intacts. Inspiration déclarée :
 le Light Corridor pour l'esprit, pas une affirmation de ses règles.

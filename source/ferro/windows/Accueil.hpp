@@ -168,7 +168,7 @@ struct Accueil {
             cadre(btn,choisie?accent:acier,choisie?accent:rail);
             texte(btn,infini?L"DÉCOLLER":relire?L"REPRENDRE":L"COMMENCER",v?13:14,choisie?nuit:encre,true,true);
             if(relire){const auto b=nouveau();cadre(b,acier,rail);texte(b,L"NOUVEAU",v?12:14,encre,true,true);allumer(b,CibleAccueil::Nouveau);}
-            else if(choisie&&!v)texte({btn.x+btn.w+15,btn.y,190,btn.h},L"ENTRÉE",12,accent,true);
+            else if(choisie&&!v)texte({btn.x+btn.w+15,btn.y,190,btn.h},L"ENTRÉE / A",12,accent,true);
             allumer(r,infini?CibleAccueil::Infini:CibleAccueil::Voyage);
         }
         const auto d=demo();
@@ -183,7 +183,7 @@ struct Accueil {
         allumer(d,CibleAccueil::Demo);
         auto bouton=[&](Rect r,const wchar_t* t,CibleAccueil c){cadre(r,ombre,rail);texte(r,t,14,encre,true,true);allumer(r,c);};
         bouton(aide(),L"AIDE",CibleAccueil::Aide);bouton(options(),L"OPTIONS",CibleAccueil::Options);
-        texte({m,v?870.f:673.f,W-2*m,22},L"FLÈCHES : VOL  ·  TAB : COMMANDES  ·  ENTRÉE",v?10:11,calme,true);
+        texte({m,v?870.f:673.f,W-2*m,22},L"FLÈCHES / CROIX : VOL  ·  TAB : COMMANDES  ·  ENTRÉE / A",v?10:11,calme,true);
         if(avertissement)texte({m,v?902.f:695.f,W-2*m,19},L"Sauvegarde Voyage indisponible",v?11:12,rose,true);
     }
 };

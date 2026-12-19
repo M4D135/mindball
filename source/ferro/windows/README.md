@@ -41,6 +41,14 @@ guidé, sur la même graine que le Mac, sans turbo ni passe-droit au contact
 des murs, portes ou obstacles. Elle ne démarre pas seule et ne modifie pas
 la sauvegarde du Voyage. Échap, une touche ou un clic retourne au pont.
 
+Une manette compatible **XInput** peut choisir un vol à la croix et confirmer
+avec A. Les sticks visent, A/RT/RB lancent et avancent, B/X/LT/LB commandent
+le turbo, Menu met en pause. A, B ou Menu reprennent ; Y depuis la pause
+rend le pont (T au clavier). Un nouveau geste à la manette quitte la Démo.
+Une pression tenue au branchement ou au changement d’écran ne déclenche
+pas un geste involontaire. La souris reprend la visée si tu la déplaces.
+Les menus natifs Aide et Options gardent leurs propres commandes Windows.
+
 En jeu, le cockpit affiche le chapitre, la section, les cibles ou sceaux et
 les indications du parcours, ainsi que l’état de la propulsion et des vies.
 `C` adoucit les accents de la console, sans déplacer ni masquer les informations.

@@ -9,6 +9,7 @@
 #include "Direct3D.hpp"
 #include "Accueil.hpp"
 #include "Cockpit.hpp"
+#include "Manette.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
 #include "../BossVoyage.hpp"
@@ -20,7 +21,7 @@
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
-constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,LangueFR=201,LangueEN=202,LangueES=203;
+constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,Titre=110,LangueFR=201,LangueEN=202,LangueES=203;
 std::wstring large(std::string_view texte){
     if(texte.empty())return {};
     const auto taille=static_cast<int>(texte.size());
@@ -55,6 +56,9 @@ struct Application {
     win::LangueAide langueAide=win::LangueAide::Francais;
     win::CibleAccueil focusTitre=win::CibleAccueil::Aucune;
     win::ImagePont pont;
+    win::EvenementsPad clavierPad;
+    FVector2D axePad{},lissePad{};
+    bool viseePad=false,avancePad=false,turboPad=false,servicePad=false;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
     float tempo=0.f, dernierTemps=0.f, derniereMesure=0.f;
     int x=550,y=345;
@@ -64,7 +68,51 @@ struct Application {
     win::Accueil accueil()const{return {int(w),int(h),point&&!point->terminee(),selection==Infini,sauvegardes.avertissement(),focusTitre};}
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
     void peindreAccueil(HDC dc)const{accueil().dessiner(dc,point?point->section+1:0,pont.image());}
-    void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
+    void relacher(){
+        clic=droite=avance=avanceBis=boost=lancer=false;
+        viseePad=avancePad=turboPad=servicePad=false;axePad=lissePad={};
+        clavierPad.proteger();
+    }
+    void orienterPad(int direction){
+        using C=win::CibleAccueil;
+        const C ordre[]={C::Voyage,C::Infini,C::Nouveau,C::Demo,C::Aide,C::Options};
+        int i=selection==Voyage?0:1;
+        for(int j=0;j<6;++j)if(ordre[j]==focusTitre){i=j;break;}
+        do{i=(i+6+direction)%6;}while(i==2&&!(point&&!point->terminee()));
+        focusTitre=ordre[i];
+        if(focusTitre==C::Voyage||focusTitre==C::Nouveau)selection=Voyage;
+        if(focusTitre==C::Infini)selection=Infini;
+        repeindre();
+    }
+    void routerPad(const XINPUT_GAMEPAD& p,DWORD source,bool active){
+        auto g=clavierPad.actualiser(p,source,active);
+        if(!g.disponible){
+            viseePad=avancePad=turboPad=servicePad=false;axePad=lissePad={};return;
+        }
+        if(presentation){
+            if(g.nouveauA||g.nouveauB||g.nouveauMenu||g.nouveauY||g.nouvelleAction||g.direction||g.nouvelleVisee)quitterDemo();
+            return;
+        }
+        if(!actif){
+            if(g.nouveauB){focusTitre=win::CibleAccueil::Aucune;repeindre();return;}
+            if(g.direction)orienterPad(g.direction);
+            if(g.nouveauA)confirmerTitre();
+            return;
+        }
+        if(pause){
+            if(g.nouveauY)action(Titre);
+            else if(g.nouveauA||g.nouveauB||g.nouveauMenu)action(Pause);
+            return;
+        }
+        if(g.nouveauMenu){action(Pause);return;}
+        if(jeu.victoire()||jeu.perdu()){
+            if(g.nouveauA)action(Rejouer);
+            return;
+        }
+        axePad=g.axe;
+        if(g.visee)viseePad=true;
+        avancePad=g.avance;turboPad=g.turbo;servicePad|=g.service;
+    }
     void afficherPoint(){
         auto nom=point&&!point->terminee()?L"Reprendre Voyage · sas "+std::to_wstring(point->section+1)+L"/160":L"Commencer Voyage";
         nom+=L"\t1";
@@ -92,9 +140,11 @@ struct Application {
         jeu.fenetre(w,h);effets={};pause=false;actif=presentation=true;relacher();
         focusTitre=win::CibleAccueil::Aucune;son::lancer();
     }
-    void quitterDemo(){
-        if(!presentation)return;
-        presentation=actif=pause=false;relacher();effets={};
+    void revenirTitre(){
+        if(!actif)return;
+        presentation=actif=pause=false;
+        if(GetCapture()==fenetre)ReleaseCapture();
+        focusTitre=win::CibleAccueil::Aucune;relacher();effets={};
         son::filtreBonus(0.f);
         son::ambiance(false,false,0);
         son::voyage(false,0,0,false,false);
@@ -104,6 +154,7 @@ struct Application {
         SetWindowTextW(fenetre,L"Ricochey FERRO · Pont de départ");
         repeindre();
     }
+    void quitterDemo(){if(presentation)revenirTitre();}
     void tabulerTitre(int sens){
         using C=win::CibleAccueil;
         const C boucle[]={selection==Voyage?C::Voyage:C::Infini,C::Nouveau,C::Aide,C::Options,C::Demo};
@@ -144,6 +195,7 @@ struct Application {
             return;
         }
         if(presentation){quitterDemo();return;}
+        if(n==Titre){revenirTitre();return;}
         if(n==Demo){commencerDemo();return;}
         if(n==Voyage||n==Infini)commencer(n);
         if(n==Nouveau){
@@ -166,10 +218,16 @@ struct Application {
             if(jeu.obstructionDemo()){quitterDemo();return false;}
             entree=jeu.pilotePresentation();
         }else{
-            Partie::souris(entree,x,y,w,h);
-            entree.bAdvance=clic||avance||avanceBis;
-            entree.bBoost=droite||boost;
-            entree.bLaunch=lancer;lancer=false;
+            using Pad=FRicocheyGamepadControls;
+            if(viseePad){
+                lissePad=Pad::SmoothStick(lissePad,Pad::ShapeStick(axePad),1.f/120.f);
+                entree.bPaddleAbsolute=false;
+                entree.PaddleX=float(lissePad.X)*Pad::MovementGain;
+                entree.PaddleY=float(lissePad.Y)*Pad::MovementGain;
+            }else Partie::souris(entree,x,y,w,h);
+            entree.bAdvance=clic||avance||avanceBis||avancePad;
+            entree.bBoost=droite||boost||turboPad;
+            entree.bLaunch=lancer||servicePad;lancer=servicePad=false;
         }
         const int cibles=jeu.ciblesArcade(), salle=jeu.etat().Stage;
         jeu.pas(entree);
@@ -206,7 +264,7 @@ struct Application {
             {lampe.teinte.x,lampe.teinte.y,lampe.teinte.z,lampe.teinte.w});
         if(avecCockpit){
             const auto& e=jeu.etat();
-            const bool turbo=(droite||boost)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
+            const bool turbo=(droite||boost||turboPad)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
@@ -251,7 +309,11 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         case WM_SIZE: a->w=LOWORD(lp);a->h=HIWORD(lp);a->repeindre();return 0;
         case WM_COMMAND: a->action(LOWORD(wp));return 0;
         case WM_KILLFOCUS: case WM_CAPTURECHANGED: a->relacher();return 0;
-        case WM_MOUSEMOVE: a->x=GET_X_LPARAM(lp);a->y=GET_Y_LPARAM(lp);return 0;
+        case WM_MOUSEMOVE:{
+            const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+            if(std::abs(x-a->x)>4||std::abs(y-a->y)>4){a->viseePad=false;a->lissePad={};}
+            a->x=x;a->y=y;return 0;
+        }
         case WM_LBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif){const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
             a->agirAccueil(a->accueil().cible(x,y),x,y);return 0;} SetCapture(f);a->clic=true;a->lancer=true;return 0;
         case WM_RBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif)return 0; SetCapture(f);a->droite=true;return 0;
@@ -271,6 +333,7 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
                     case '2':a->action(Infini);break;
                     case 'N':a->action(Nouveau);break;
                     case 'D':a->action(Demo);break;
+                    case 'T':a->action(Titre);break;
                     case VK_LEFT:case VK_UP:if(!a->actif){a->selection=Voyage;a->focusTitre=win::CibleAccueil::Aucune;a->repeindre();}break;
                     case VK_RIGHT:case VK_DOWN:if(!a->actif){a->selection=Infini;a->focusTitre=win::CibleAccueil::Aucune;a->repeindre();}break;
                     case VK_RETURN:if(!a->actif)a->confirmerTitre();break;
@@ -470,7 +533,9 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(partie,MF_STRING,Nouveau,L"Nouveau Voyage…\tN");
     AppendMenuW(partie,MF_STRING,Demo,L"Démonstration · trois minutes\tD");
     AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t2");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
-    AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
+    AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");
+    AppendMenuW(partie,MF_STRING,Titre,L"Retour au pont\tT");
+    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
     AppendMenuW(reglages,MF_STRING,Confort,L"Mode confort\tC");AppendMenuW(reglages,MF_STRING,Muet,L"Couper le son\tM");
     AppendMenuW(reglages,MF_SEPARATOR,0,nullptr);
     const auto langue=CreatePopupMenu();
@@ -730,8 +795,89 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log){
     DestroyWindow(f);
     return 0;
 }
+int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log){
+    const auto provisoire=std::filesystem::temp_directory_path()/
+        (L"Ricochey-pad-test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    if(!CreateDirectoryW(provisoire.c_str(),nullptr))throw std::runtime_error("Dossier d'essai non isolé");
+    struct Nettoyer{
+        const std::filesystem::path& dossier;
+        ~Nettoyer(){std::error_code e;std::filesystem::remove_all(dossier,e);}
+    } nettoyage{provisoire};
+    const auto fichier=provisoire/L"Voyage-Prisme.sauve";
+    const std::string fixture="RICOCHEY-PRISME/1\n105,1,43210,3,8712,1\n";
+    {std::ofstream f(fichier,std::ios::binary);f<<fixture;if(!f)throw std::runtime_error("Donnée manette inaccessible");}
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal manette inaccessible");
+    const auto exige=[&](bool ok,const char* preuve){
+        out<<(ok?"OK ":"ECHEC ")<<preuve<<'\n';out.flush();
+        if(!ok)throw std::runtime_error(preuve);
+    };
+    win::XInput systeme;
+    exige(systeme.supportee(),"XInput charge depuis les DLL du système, pas de pilote supposé");
+    Application a(fichier);
+    const auto f=creerFenetre(programme,a);
+    const auto envoyer=[&](WORD boutons=0,SHORT x=0,SHORT y=0,BYTE droite=0,BYTE gauche=0,bool focus=true,DWORD source=0){
+        XINPUT_GAMEPAD p{};p.wButtons=boutons;p.sThumbLX=x;p.sThumbLY=y;
+        p.bRightTrigger=droite;p.bLeftTrigger=gauche;
+        a.routerPad(p,source,focus);
+    };
+    envoyer(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_START,0,0,255);
+    envoyer(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_START,0,0,255);
+    exige(!a.actif,"Une manette branchée avec A, Menu et RT maintenus ne lance rien");
+    envoyer();
+    envoyer(XINPUT_GAMEPAD_DPAD_RIGHT);envoyer(XINPUT_GAMEPAD_DPAD_RIGHT);
+    exige(a.focusTitre==win::CibleAccueil::Infini&&a.selection==Infini&&!a.actif,
+          "Croix droit : focus sur Infini, pas de réengagement tant que maintenue");
+    envoyer();envoyer(XINPUT_GAMEPAD_A);
+    exige(a.actif&&!a.presentation&&a.jeu.etat().Mode==ERicocheyRunMode::Infinite,"A confirme le vrai mode Infini");
+    envoyer(XINPUT_GAMEPAD_A);
+    a.pas();
+    exige(!a.entree.bAdvance&&!a.entree.bLaunch,"A maintenu à la transition ne tire ni ne propulse");
+    envoyer();envoyer(0,2000,1500);a.pas();
+    exige(a.entree.bPaddleAbsolute&&!a.viseePad,"Une dérive faible ne vole pas la visée souris");
+    const auto avant=a.jeu.etat().Paddle;
+    envoyer(0,22528,16500);
+    for(int i=0;i<16;++i)a.pas();
+    exige(a.viseePad&&!a.entree.bPaddleAbsolute&&a.entree.PaddleX>a.entree.PaddleY&&a.entree.PaddleY>0.f&&
+          a.jeu.etat().Paddle.X>avant.X&&a.jeu.etat().Paddle.Y>avant.Y,"Stick lissé et relatif, la raquette se déplace réellement");
+    envoyer(0,0,0,255,255);a.pas();
+    exige(a.entree.bAdvance&&a.entree.bBoost&&a.entree.bLaunch,"RT lance et propulse, LT commande le turbo");
+    a.pas();exige(!a.entree.bLaunch,"Le service est une impulsion, pas une répétition");
+    envoyer(XINPUT_GAMEPAD_START,0,0,255,255);
+    envoyer(XINPUT_GAMEPAD_START,0,0,255,255);
+    exige(a.pause,"Menu met en pause sans rebasculer par maintien");
+    const auto tick=a.jeu.etat().Tick;
+    exige(!a.pas()&&a.jeu.etat().Tick==tick,"Pause fige la simulation");
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());a.dessiner(0,true,false);
+    exige(a.rendu->couleurs(log.parent_path()/L"Manette-Windows-Pause.bmp")>500,"La vraie fenêtre rend la pause");
+    envoyer();envoyer(XINPUT_GAMEPAD_B);envoyer(XINPUT_GAMEPAD_B);a.pas();
+    exige(!a.pause&&!a.entree.bBoost,"B reprend sans transmettre un turbo maintenu");
+    envoyer(0,0,0,255,255,false);envoyer(0,0,0,255,255,true);envoyer(0,0,0,255,255,true);
+    a.pas();
+    exige(!a.entree.bAdvance&&!a.entree.bBoost&&!a.entree.bLaunch,"Le retour focus avec gâchettes tenues ne transmet aucun ancien geste");
+    envoyer();envoyer(XINPUT_GAMEPAD_START);envoyer();envoyer(XINPUT_GAMEPAD_Y);
+    exige(!a.actif&&!a.presentation&&!a.rendu,"Y depuis la pause rend le pont sans recréer de partie");
+    envoyer();envoyer(XINPUT_GAMEPAD_DPAD_RIGHT);envoyer(); // Infini → Nouveau
+    envoyer(XINPUT_GAMEPAD_DPAD_RIGHT);envoyer();           // Nouveau → Démo
+    exige(a.focusTitre==win::CibleAccueil::Demo,"La croix atteint la Démo, distincte du Nouveau Voyage");
+    envoyer(XINPUT_GAMEPAD_A);envoyer(XINPUT_GAMEPAD_A);a.pas();
+    exige(a.presentation&&a.jeu.etat().Tick==1,"Le A ayant choisi la démo ne l'interrompt pas");
+    envoyer();envoyer(XINPUT_GAMEPAD_B);envoyer(XINPUT_GAMEPAD_B);
+    exige(!a.presentation&&!a.actif,"B quitte la démo et reste au pont");
+    envoyer(0,0,0,0,0,true,XUSER_MAX_COUNT);
+    envoyer(XINPUT_GAMEPAD_A,0,0,0,0,true,1);
+    envoyer(XINPUT_GAMEPAD_A,0,0,0,0,true,1);
+    exige(!a.actif,"Un autre contrôleur peut se rebrancher sans valider A maintenu");
+    a.sauvegardes.fermer();
+    std::ifstream sauvegarde(fichier,std::ios::binary);
+    exige(a.point&&a.point->section==105&&std::string(std::istreambuf_iterator<char>(sauvegarde),{})==fixture,
+          "Infini, pause et démo à la manette préservent les octets du Voyage");
+    DestroyWindow(f);
+    return 0;
+}
 int application(HINSTANCE programme,int montrer,bool warp){
     Application a(win::destinationVoyage());
+    win::XInput manette;
     const auto f=creerFenetre(programme,a);
     a.afficherPoint();
     // L'écran d'attente ne joue pas, n'exécute pas la démo et ne sauvegarde rien.
@@ -750,7 +896,16 @@ int application(HINSTANCE programme,int montrer,bool warp){
             TranslateMessage(&message);DispatchMessageW(&message);
         }
         auto maintenant=Horloge::now();
-        if(!a.w||!a.h||!a.actif){attente=0;ancien=maintenant;WaitMessage();continue;}
+        DWORD source=0;
+        const auto pad=manette.echantillon(source);
+        a.routerPad(pad,source,GetForegroundWindow()==f&&!IsIconic(f));
+        if(!a.w||!a.h||!a.actif){
+            attente=0;ancien=maintenant;
+            if(manette.supportee())
+                MsgWaitForMultipleObjectsEx(0,nullptr,manette.branchee()?16:125,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            else WaitMessage();
+            continue;
+        }
         if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
         const auto elapsed=std::chrono::duration<double>(maintenant-ancien).count();
         attente=std::min(.10,attente+elapsed);
@@ -781,7 +936,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false;
+    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,manetteTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -792,13 +947,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--essai-accueil")accueilTest=true;
         else if(ac==L"--essai-cockpit")cockpitTest=true;
         else if(ac==L"--essai-demo")demoTest=true;
+        else if(ac==L"--essai-manette")manetteTest=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
-    try {return demoTest?essaiDemo(instance,warp,log):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+    try {return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test||repriseTest||accueilTest||cockpitTest||demoTest){
+        if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;

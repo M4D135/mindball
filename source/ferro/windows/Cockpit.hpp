@@ -21,11 +21,11 @@ inline const wchar_t* traduire(LangueAide langue,const wchar_t* fr,const wchar_t
 inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,bool boss){
     using P=consignevoyage::Phase;
     switch(phase){
-        case P::Viser:return traduire(langue,L"SUIS LA BILLE · SOURIS",L"TRACK THE BALL · MOUSE",L"SIGUE LA BOLA · RATÓN");
+        case P::Viser:return traduire(langue,L"SUIS LA BILLE · SOURIS / STICK",L"TRACK THE BALL · MOUSE / STICK",L"SIGUE LA BOLA · RATÓN / STICK");
         case P::Renvoyer:return traduire(langue,L"RENVOIE LA BILLE SUR LES CIBLES",L"RETURN THE BALL AT THE TARGETS",L"DEVUELVE LA BOLA A LOS BLANCOS");
-        case P::Relancer:return traduire(langue,L"RELANCE · ESPACE",L"SERVE · SPACE",L"LANZA · ESPACIO");
-        case P::Avancer:return boss?traduire(langue,L"AVANCE · ESPACE",L"DRIVE · SPACE",L"AVANZA · ESPACIO"):
-            traduire(langue,L"SAS OUVERT · ESPACE",L"AIRLOCK OPEN · SPACE",L"ESCLUSA ABIERTA · ESPACIO");
+        case P::Relancer:return traduire(langue,L"RELANCE · ESPACE OU A",L"SERVE · SPACE OR A",L"LANZA · ESPACIO O A");
+        case P::Avancer:return boss?traduire(langue,L"AVANCE · ESPACE OU A",L"DRIVE · SPACE OR A",L"AVANZA · ESPACIO O A"):
+            traduire(langue,L"SAS OUVERT · ESPACE OU A",L"AIRLOCK OPEN · SPACE OR A",L"ESCLUSA ABIERTA · ESPACIO O A");
         case P::Duel:return traduire(langue,L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS");
         default:return L"";
     }
@@ -198,7 +198,11 @@ public:
             texte(w/2-101,38,202,17,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
-        if(e.pause){cadre(w/2-100,h/2-26,200,52,noir,cyan);texte(w/2-96,h/2-22,192,44,L"PAUSE · ÉCHAP POUR REPRENDRE",12,encre,true);}
+        if(e.pause){
+            cadre(w/2-132,h/2-32,264,64,noir,cyan);
+            texte(w/2-128,h/2-28,256,28,L"PAUSE",15,encre,true);
+            texte(w/2-128,h/2,256,24,L"ÉCHAP / A : REPRENDRE   ·   T / Y : TITRE",11,encre,true,true,2);
+        }
         GdiFlush();
         precedent=e;return true;
     }

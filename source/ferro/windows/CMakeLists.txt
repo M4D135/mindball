@@ -14,7 +14,8 @@ file(MAKE_DIRECTORY "${GEN}")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${FERRO}/niveaux.py" "${GEN}" COMMAND_ERROR_IS_FATAL ANY)
 add_executable(Ricochey WIN32 Fenetre.cpp Sortie.cpp Ricochey.rc
     "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
-    "${FERRO}/Portes.cpp" "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+    "${FERRO}/Portes.cpp" "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp"
+    "${PRIVE}/RicocheyGamepadControls.cpp")
 set_property(SOURCE Ricochey.rc APPEND PROPERTY OBJECT_DEPENDS "${FERRO}/ressources/Ricochey.ico")
 target_include_directories(Ricochey PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${FERRO}" "${GEN}" "${MOTEUR}/Public")
 target_link_libraries(Ricochey PRIVATE d3d11 d3dcompiler dxgi winmm shell32 ole32 windowscodecs uuid gdi32 gdiplus)
@@ -111,3 +112,5 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME ferrures_cockpit_meme_maillage COMMAND ControleFerrures)
     set_tests_properties(ferrures_cockpit_meme_maillage PROPERTIES TIMEOUT 20)
 endif()
+add_test(NAME manette_xinput_fenetre COMMAND Ricochey --essai-manette --warp --journal "${CMAKE_CURRENT_BINARY_DIR}/Ricochey-Manette.txt")
+set_tests_properties(manette_xinput_fenetre PROPERTIES TIMEOUT 90)

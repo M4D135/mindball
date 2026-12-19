@@ -118,7 +118,7 @@ public:
 
 private:
     struct Route {double libre;FVector2D axe;int solide;};
-    Route navigation(double de,double a,float marge,FVector2D axe,float t) const;
+    Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
     void ResetGateTraversalState();
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);

@@ -15,6 +15,7 @@
 #include "../Son.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
+#include "../tests/CoqueDecalage.hpp"
 #include <bit>
 #include <thread>
 #endif
@@ -1095,6 +1096,29 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     a.effets.avancer(.46f*1.18f,false);
     photoOnde(L"Onde-Reelle-Confort-Active.bmp");
     exige(a.jeu.sauvegardeVoyage()==immobile,"L'onde conserve raquette, progression et état de simulation");
+    a.revenirTitre();a.point.reset();a.selection=Voyage;
+    SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+    exige(a.actif&&a.jeu.voyageLong(),"Le banc caméra utilise le vrai chemin Win32 du pont");
+    a.effets={};
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    // On injecte uniquement un secteur-test caisse/sas dans ce client
+    // QA ; la trajectoire est pilotée à 120 Hz, pas imposée par une pose.
+    unsigned photos=0;
+    const auto coques=coquetest::verifier(a.jeu,[&](FVector2D dim,bool calme,Partie::PointVue oeil,int image){
+        if(int(a.w)!=int(dim.X)||int(a.h)!=int(dim.Y)){
+            RECT cadre{0,0,int(dim.X),int(dim.Y)};AdjustWindowRect(&cadre,WS_OVERLAPPEDWINDOW,TRUE);
+            SetWindowPos(f,nullptr,0,0,cadre.right-cadre.left,cadre.bottom-cadre.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+        if(a.confort!=calme)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const auto nom=std::wstring(L"Coque-Windows-")+(dim.X>dim.Y?L"Paysage":L"Compact")+
+                       (calme?L"-Confort-":L"-Normal-")+std::to_wstring(image)+L".bmp";
+        if(photo(nom.c_str(),false)<=500)return false;
+        const auto v=a.cadre.vue.oeil;
+        ++photos;
+        return std::abs(v.x-oeil.x)<.001f&&std::abs(v.y-oeil.y)<.001f&&std::abs(v.z-oeil.z)<.001f;
+    });
+    exige(coques&&photos==12,"0 pénétration entre les positions de caméra et matrice réelle WARP identique aux positions sûres");
+    out<<"Caisse/sas : "<<photos<<" images WARP, œil de rendu comparé à la simulation caméra, paysage et compact.\n";
 #endif
     DestroyWindow(f);
     return 0;

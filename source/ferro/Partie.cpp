@@ -436,7 +436,7 @@ int Partie::obstructionDemo() const
 // Vaisseau sur rails : une ouverture réelle ou une voie latérale peut
 // guider le pilote. Sans voie libre, aucun franchissement en profondeur.
 // La bille conserve ses propres contacts (rebond, dégâts et bonus).
-Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t) const
+Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour) const
 {
     if(a<de)std::swap(a,de);
     Route route{a,axe,0};
@@ -502,6 +502,7 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
         return true;
     };
     if(libre(axe))return route;
+    if(!chercherDetour)return {de,axe,2};
     double meilleur=1.e30;
     auto candidat=[&](FVector2D p){
         const auto d=p-axe;
@@ -564,7 +565,25 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
             const auto loin=navigation(p,p,marge,{},temps());
             if(!loin.solide&&(loin.axe.X!=0||loin.axe.Y!=0)){
                 const double u=std::clamp(1.-(d-24.)/portee,0.,1.);const double poids=u*u*(3.-2.*u);
+                // L'axe du sas anticipé est valide là-bas, pas forcément
+                // ici. Interdire à l'œil de pénétrer une caisse voisine.
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(TEMOIN_COQUE_CHEAT)
+                // Compilé uniquement dans le petit témoin QA, jamais dans le jeu.
                 return {loin.axe.X*poids,loin.axe.Y*poids,z};
+#else
+                const auto cible=loin.axe*poids;
+                if(!navigation(z-5,z+5,marge,cible,temps(),false).solide)
+                    return {cible.X,cible.Y,z};
+                // L'axe neutre vient d’être validé à cette profondeur.
+                // Aller jusqu’au bord libre, pas jusque dans le décor.
+                double bon=0.,obstrue=1.;
+                for(unsigned i=0;i<8;++i){
+                    const double f=(bon+obstrue)*.5;
+                    if(navigation(z-5,z+5,marge,cible*f,temps(),false).solide)obstrue=f;
+                    else bon=f;
+                }
+                return {cible.X*bon,cible.Y*bon,z};
+#endif
             }
         }
     }

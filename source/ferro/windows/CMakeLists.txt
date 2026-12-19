@@ -196,3 +196,22 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME cloisons_briques_capsules_routes COMMAND ControleCloison)
     set_tests_properties(cloisons_briques_capsules_routes PROPERTIES TIMEOUT 90)
 endif()
+if(RICOCHEY_PARITE_QA)
+    foreach(cible ControleCoque ControleCoqueTemoin)
+        add_executable(${cible} "${FERRO}/tests/CoqueDecalage.cpp"
+            "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+            "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+        target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
+        target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+        if(MSVC)
+            target_compile_options(${cible} PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+        else()
+            target_compile_options(${cible} PRIVATE -UNDEBUG -ffp-contract=off)
+        endif()
+    endforeach()
+    target_compile_definitions(ControleCoqueTemoin PRIVATE TEMOIN_COQUE_CHEAT=1)
+    add_test(NAME coque_camera_trace_ancienne_identique
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/verifier_coque.py"
+          "$<TARGET_FILE:ControleCoque>" "$<TARGET_FILE:ControleCoqueTemoin>")
+    set_tests_properties(coque_camera_trace_ancienne_identique PROPERTIES TIMEOUT 90)
+endif()

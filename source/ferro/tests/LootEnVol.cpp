@@ -130,6 +130,36 @@ int main(){
       unsigned hits=0;
       for(int i=0;i<8;++i){p.pas({});for(auto& e:p.evenements())hits+=e.Type==ERicocheySimEvent::GateHit;assert(!p.pris(0));}
       assert(hits>0); }
+    { // Même brume, même lame et mêmes commandes. Seule la phase
+      // détermine si la bille rencontre l'ouverture ou la matière.
+      auto ouvrir=[&](bool libre){
+          auto p=creer(1170.,0.,false);
+          FRicocheyStageData s=p.stage();
+          s.PowerUps[0].Kind="fog";
+          FRicocheyGateData g;g.Id="lame-mobile-loot";g.Z=1020.f;g.Thickness=80.f;
+          FRicocheyHoleData h;h.Shape="rect";h.Mode="slider";h.Axis="x";
+          h.Width=320.f;h.Height=380.f;h.Amplitude=225.f;h.Period=4.f;
+          h.Phase=float((libre?0.:PI*.5)-p.temps()*2.*PI/h.Period);
+          g.Holes.Add(h);s.Gates.Add(g);
+          p.sectionCoqueQA(s);
+          p.approcheRaquetteQA({},{},60.f,2950.f);
+          // La phase attendue doit être réellement appliquée dans
+          // le même repère que celui du jeu au départ du tir.
+          const auto pose=FRicocheyLevelPack::EffectiveOpening(h,p.temps(),p.monde());
+          assert((std::abs(pose.X)<40.)==libre);
+          return p;
+      };
+      auto ferme=ouvrir(false),ouvert=ouvrir(true);
+      unsigned collisions=0, prises=0;
+      for(int i=0;i<12;++i){
+          ferme.pas({});ouvert.pas({});
+          assert(!ferme.pris(0));
+          for(const auto& evt:ferme.evenements())collisions+=evt.Type==ERicocheySimEvent::GateHit;
+          for(const auto& evt:ouvert.evenements())prises+=evt.Type==ERicocheySimEvent::PowerUp;
+      }
+      assert(collisions==1&&prises==1&&ouvert.pris(0)&&ouvert.etat().FogTime>0.f);
+      puts("Lame mobile : même tir, un impact opaque sans brume ; phase libre : une seule vraie prise.");
+    }
     { auto p=creer(860.,0.,true);
       p.poseQA(700.,250.f,0,30.f);
       p.approcheRaquetteQA({},{},250.f,2950.f);

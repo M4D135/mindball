@@ -22,9 +22,10 @@ constexpr int trames=480;
 std::array<std::array<float,trames*2>,3> pcm;
 std::array<WAVEHDR,3> tampons;
 unsigned prepares=0;
-void remplir(unsigned i){
-    detail::melanger(pcm[i].data(),trames);
-    waveOutWrite(sortie,&tampons[i],sizeof(WAVEHDR));
+std::array<uint64,3> marqueurs{};
+bool remplir(unsigned i){
+    marqueurs[i]=detail::melanger(pcm[i].data(),trames);
+    return waveOutWrite(sortie,&tampons[i],sizeof(WAVEHDR))==MMSYSERR_NOERROR;
 }
 }
 void fermer(){
@@ -54,15 +55,19 @@ bool ouvrir(){
         t.lpData=reinterpret_cast<char*>(pcm[i].data());t.dwBufferLength=sizeof(pcm[i]);
         if(waveOutPrepareHeader(sortie,&t,sizeof(WAVEHDR))!=MMSYSERR_NOERROR){fermer();return false;}
         ++prepares;
-        remplir(i);
+        if(!remplir(i)){fermer();return false;}
     }
     actif=true;
     travail=std::thread([]{
+        unsigned joue=0;
         while(actif){
             WaitForSingleObject(reveil,50);
             if(!actif)break;
-            for(unsigned i=0;i<tampons.size();++i)
-                if(tampons[i].dwFlags&WHDR_DONE)remplir(i);
+            for(unsigned n=0;n<tampons.size()&&(tampons[joue].dwFlags&WHDR_DONE);++n){
+                detail::publierPhaseJouee(marqueurs[joue]);
+                if(!remplir(joue)){actif=false;break;}
+                joue=(joue+1)%unsigned(tampons.size());
+            }
         }
     });
     return true;

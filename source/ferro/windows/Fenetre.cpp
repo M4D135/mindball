@@ -40,6 +40,7 @@ struct Application {
     FRicocheyInputFrame entree{};
     bool pause=false,confort=false,muet=false,actif=false;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
+    float tempo=0.f, dernierTemps=0.f, derniereMesure=0.f;
     int x=550,y=345;
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
@@ -81,10 +82,21 @@ struct Application {
                     jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
         return true;
     }
-    void dessiner(){
+    void dessiner(float a){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
+        const auto audio=son::phaseMusicale();
+        const bool vibre=audio.audible&&actif&&!muet&&!pause&&!confort&&!jeu.victoire()&&!jeu.perdu();
+        if(vibre){dernierTemps=audio.phaseTemps;derniereMesure=audio.phaseMesure;}
+        tempo=confort?0.f:std::lerp(tempo,vibre?1.f:0.f,std::clamp(a*8.f,0.f,1.f));
+        cadre.reflet.rythme={dernierTemps,derniereMesure,tempo,0.f};
+        const auto lampe=effets.lumiere(confort);
+        const auto& theme=jeu.stage().Theme.Light;
+        const float expo=jeu.arcade()?-.20f:jeu.etat().Stage==0||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
+        rendu->lumiere(expo+.55f*effets.victoire*effets.victoire,(confort?.4f:1.f)*effets.danger,
+            {lampe.position.x,lampe.position.y,lampe.position.z,lampe.position.w},
+            {lampe.teinte.x,lampe.teinte.y,lampe.teinte.z,lampe.teinte.w});
         rendu->rendre(cadre);
     }
 };
@@ -164,10 +176,13 @@ int essai(bool warp,const std::filesystem::path& log){
     gpu.dimensionner(poseserre::Largeur,poseserre::Hauteur);
     image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false);
     poseserre::rapport(jeu,image);
+    gpu.lumiere(-.20f,0,{},{ });
     const auto plantes=std::count_if(image.objets.begin(),image.objets.end(),
         [](const auto& o){return o.forme==scene::ArbreSerre||o.forme==scene::FougereSerre;});
     gpu.rendre(image);
     const auto pixelsSerre=gpu.couleurs(log.parent_path()/L"Pose-Serre-D3D.bmp");
+    gpu.rendre(image,true,false);
+    gpu.couleurs(log.parent_path()/L"Pose-Serre-sans-miroir-D3D.bmp");
     image.objets.erase(std::remove_if(image.objets.begin(),image.objets.end(),
         [](const auto& o){return o.forme==scene::ArbreSerre||o.forme==scene::FougereSerre;}),image.objets.end());
     gpu.rendre(image);
@@ -231,7 +246,8 @@ int application(HINSTANCE programme,int montrer,bool warp){
         }
         auto maintenant=Horloge::now();
         if(!a.w||!a.h){attente=0;ancien=maintenant;Sleep(25);continue;}
-        attente=std::min(.10,attente+std::chrono::duration<double>(maintenant-ancien).count());
+        const auto elapsed=std::chrono::duration<double>(maintenant-ancien).count();
+        attente=std::min(.10,attente+elapsed);
         ancien=maintenant;
         while(attente>=dt){a.pas();attente-=dt;}
         if(maintenant-titre>=std::chrono::milliseconds(200)){
@@ -252,7 +268,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
             else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
             SetWindowTextW(f,nom.c_str());
         }
-        a.dessiner();
+        a.dessiner(float(elapsed));
     }
 }
 }

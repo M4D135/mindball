@@ -24,6 +24,14 @@ inline void verifier(HRESULT r,const char* operation){
 }
 struct PoseGeometrie {scene::V centre, taille, commande;};
 static_assert(sizeof(PoseGeometrie)==48);
+struct Passe {scene::V miroir, composition, impact, eclat;};
+static_assert(sizeof(Passe)==64);
+struct CibleHDR {
+    ComPtr<ID3D11RenderTargetView> couleur;
+    ComPtr<ID3D11ShaderResourceView> source;
+    ComPtr<ID3D11DepthStencilView> profondeur;
+    UINT w=0,h=0;
+};
 struct Maillage {
     ComPtr<ID3D11Buffer> buffer;
     UINT sommets=0, pas=0;
@@ -51,10 +59,15 @@ class Moteur {
     ComPtr<ID3D11RenderTargetView> cible;
     ComPtr<ID3D11DepthStencilView> profondeur;
     ComPtr<ID3D11VertexShader> vertex;
-    ComPtr<ID3D11PixelShader> pixel;
+    ComPtr<ID3D11PixelShader> pixel,haloPixel,etalonnagePixel;
+    ComPtr<ID3D11VertexShader> pleinEcran;
+    CibleHDR sceneHDR,refletHDR,haloHDR;
+    float exposition=0.f;
+    float danger=0.f;
+    scene::V impact{},eclat{};
     ComPtr<ID3D11InputLayout> disposition;
     ComPtr<ID3D11RasterizerState> raster;
-    std::array<ComPtr<ID3D11Buffer>,5> constantes;
+    std::array<ComPtr<ID3D11Buffer>,6> constantes;
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
@@ -66,7 +79,7 @@ class Moteur {
     struct EntreeSurface {Cartes images;uint64_t dernier=0;};
     std::map<std::string,EntreeSurface> textures;
     uint64_t horlogeTextures=0;
-    ComPtr<ID3D11SamplerState> repete, equirect;
+    ComPtr<ID3D11SamplerState> repete, equirect, bord;
     ComPtr<ID3D11ShaderResourceView> environnement;
     void chargerEnvironnement(){
         std::ifstream f(ressources/L"Neons.rgba16f",std::ios::binary);
@@ -85,6 +98,24 @@ class Moteur {
         verifier(gpu->CreateShaderResourceView(texture.Get(),nullptr,&environnement),"Vue environnement HDR");
         commandes->UpdateSubresource(texture.Get(),0,nullptr,pcm.data(),w*8,0);
         commandes->GenerateMips(environnement.Get());
+    }
+    CibleHDR creerHDR(UINT w,UINT h,bool mip,bool profondeur){
+        CibleHDR cible;cible.w=w;cible.h=h;
+        D3D11_TEXTURE2D_DESC t{};
+        t.Width=w;t.Height=h;t.ArraySize=1;t.SampleDesc.Count=1;t.MipLevels=mip?0:1;
+        t.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+        t.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        t.MiscFlags=mip?D3D11_RESOURCE_MISC_GENERATE_MIPS:0;
+        ComPtr<ID3D11Texture2D> texture;
+        verifier(gpu->CreateTexture2D(&t,nullptr,&texture),"Cible rendu HDR");
+        verifier(gpu->CreateRenderTargetView(texture.Get(),nullptr,&cible.couleur),"Vue cible HDR");
+        verifier(gpu->CreateShaderResourceView(texture.Get(),nullptr,&cible.source),"Vue source HDR");
+        if(profondeur){
+            t.MipLevels=1;t.MiscFlags=0;t.Format=DXGI_FORMAT_D32_FLOAT;t.BindFlags=D3D11_BIND_DEPTH_STENCIL;
+            verifier(gpu->CreateTexture2D(&t,nullptr,texture.ReleaseAndGetAddressOf()),"Profondeur miroir");
+            verifier(gpu->CreateDepthStencilView(texture.Get(),nullptr,&cible.profondeur),"Vue profondeur miroir");
+        }
+        return cible;
     }
     const Cartes& chargerSurface(std::string nom){
         if(nom.empty())nom="riveted_steel";
@@ -143,14 +174,18 @@ public:
         auto v=compiler(chemin,"tunnel","vs_5_0"),p=compiler(chemin,"surface","ps_5_0");
         verifier(gpu->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vertex),"Création du sommet HLSL");
         verifier(gpu->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&pixel),"Création de la surface HLSL");
+        auto projection=compiler(chemin,"plein","vs_5_0"),h=compiler(chemin,"halo","ps_5_0"),e=compiler(chemin,"etalonnage","ps_5_0");
+        verifier(gpu->CreateVertexShader(projection->GetBufferPointer(),projection->GetBufferSize(),nullptr,&pleinEcran),"Sommet composition");
+        verifier(gpu->CreatePixelShader(h->GetBufferPointer(),h->GetBufferSize(),nullptr,&haloPixel),"Extraction halo");
+        verifier(gpu->CreatePixelShader(e->GetBufferPointer(),e->GetBufferSize(),nullptr,&etalonnagePixel),"Étalonnage HDR");
         const D3D11_INPUT_ELEMENT_DESC format[]={{"POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
             {"NORMAL",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,16,D3D11_INPUT_PER_VERTEX_DATA,0}};
         verifier(gpu->CreateInputLayout(format,2,v->GetBufferPointer(),v->GetBufferSize(),&disposition),"Format des sommets");
         D3D11_RASTERIZER_DESC d{};
         d.FillMode=D3D11_FILL_SOLID;d.CullMode=D3D11_CULL_NONE;d.DepthClipEnable=TRUE;
         verifier(gpu->CreateRasterizerState(&d,&raster),"Rasterizer D3D11");
-        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol)};
-        for(unsigned i=0;i<5;++i){
+        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol),sizeof(Passe)};
+        for(unsigned i=0;i<6;++i){
             D3D11_BUFFER_DESC b{};
             b.ByteWidth=tailles[i];b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             verifier(gpu->CreateBuffer(&b,nullptr,&constantes[i]),"Constantes de rendu");
@@ -192,12 +227,17 @@ public:
         verifier(gpu->CreateSamplerState(&samp,&repete),"Filtrage des surfaces");
         samp.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;samp.AddressV=D3D11_TEXTURE_ADDRESS_CLAMP;
         verifier(gpu->CreateSamplerState(&samp,&equirect),"Filtrage de l'environnement HDR");
+        samp.AddressU=D3D11_TEXTURE_ADDRESS_CLAMP;
+        verifier(gpu->CreateSamplerState(&samp,&bord),"Filtrage miroir et composition");
         chargerEnvironnement();
     }
     bool warp() const {return logiciel;}
+    void lumiere(float expo,float d,scene::V p,scene::V c){exposition=expo;danger=d;impact=p;eclat=c;}
     void dimensionner(UINT w,UINT h){
         if(!w||!h||(w==largeur&&h==hauteur))return;
-        commandes->OMSetRenderTargets(0,nullptr,nullptr);cible.Reset();profondeur.Reset();texture.Reset();
+        commandes->OMSetRenderTargets(0,nullptr,nullptr);
+        ID3D11ShaderResourceView* vide[6]{};commandes->PSSetShaderResources(0,6,vide);
+        cible.Reset();profondeur.Reset();texture.Reset();
         D3D11_TEXTURE2D_DESC t{};
         t.Width=w;t.Height=h;t.MipLevels=1;t.ArraySize=1;t.SampleDesc.Count=1;t.Usage=D3D11_USAGE_DEFAULT;
         // La vue sRGB sur une texture UNORM typée n'est permise que
@@ -214,26 +254,25 @@ public:
         ComPtr<ID3D11Texture2D> z;
         verifier(gpu->CreateTexture2D(&t,nullptr,&z),"Tampon profondeur");
         verifier(gpu->CreateDepthStencilView(z.Get(),nullptr,&profondeur),"Vue profondeur");
+        sceneHDR=creerHDR(w,h,false,false);
+        refletHDR=creerHDR(std::max(1u,w/2),std::max(1u,h/2),true,true);
+        haloHDR=creerHDR(std::max(1u,w/4),std::max(1u,h/4),false,false);
         largeur=w;hauteur=h;
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true){
         if(!cible)return;
-        ID3D11RenderTargetView* target=cible.Get();
-        commandes->OMSetRenderTargets(1,&target,profondeur.Get());
-        constexpr float fond[]={.002f,.003f,.008f,1};
-        commandes->ClearRenderTargetView(target,fond);commandes->ClearDepthStencilView(profondeur.Get(),D3D11_CLEAR_DEPTH,1,0);
-        const D3D11_VIEWPORT v{0,0,float(largeur),float(hauteur),0,1};
-        commandes->RSSetViewports(1,&v);commandes->RSSetState(raster.Get());
+        ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
+        commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandes->VSSetShader(vertex.Get(),nullptr,0); commandes->PSSetShader(pixel.Get(),nullptr,0);
-        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get()};
-        commandes->VSSetConstantBuffers(0,4,cb);commandes->PSSetConstantBuffers(0,5,cb);
+        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get(),constantes[5].Get()};
+        commandes->VSSetConstantBuffers(0,6,cb);commandes->PSSetConstantBuffers(0,6,cb);
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);
         commandes->UpdateSubresource(cb[4],0,nullptr,&plan.contactsSol,0,0);
         const auto& cartes0=chargerSurface(plan.textures[0].c_str());
         const auto& cartes1=plan.reflet.sections.y>.5f?chargerSurface(plan.textures[1].c_str()):cartes0;
-        ID3D11SamplerState* samplers[]={repete.Get(),equirect.Get()};commandes->PSSetSamplers(0,2,samplers);
+        ID3D11SamplerState* samplers[]={repete.Get(),equirect.Get(),bord.Get()};commandes->PSSetSamplers(0,3,samplers);
         ID3D11ShaderResourceView* hdr=environnement.Get();commandes->PSSetShaderResources(2,1,&hdr);
         int secteurCharge=-1;
         std::vector<const scene::Dessin*> fondus;
@@ -264,10 +303,16 @@ public:
                 commandes->IASetVertexBuffers(0,1,&b,&maillage.pas,&zero);
                 commandes->Draw(maillage.sommets,0);
             };
-            const auto& onde=plan.reflet.onde;
             if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)==scene::Paroi){
-                const int face=reliefparoi::face(o.pose.centre,o.pose.taille,plan.vue.monde,onde);
-                const auto zone=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                int face=0;
+                reliefparoi::Intervalle zone{};
+                for(const auto onde:{plan.reflet.onde,plan.reflet.ondeBis}){
+                    const int f=reliefparoi::face(o.pose.centre,o.pose.taille,plan.vue.monde,onde);
+                    if(!f)continue;
+                    const auto z=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                    if(face){zone.debut=std::min(zone.debut,z.debut);zone.fin=std::max(zone.fin,z.fin);}
+                    else{zone=z;face=f;}
+                }
                 if(face&&zone.fin-zone.debut>.01f){
                     const auto tranche=[&](float a,float b,bool courbe){
                         if(b-a<=.01f)return;
@@ -284,23 +329,68 @@ public:
             }
             emet(*g,{o.pose.centre,o.pose.taille,{}});
         };
-        etats(0,0);
-        for(const auto& o:plan.objets){
-            const int mat=int(o.pose.centre.w);
-            if(mat==scene::Verre||mat==scene::Fissure)continue;
-            if(o.pose.teinte.w<1){fondus.push_back(&o);continue;}
-            dessin(o);
+        const auto viewport=[&](UINT w,UINT h){
+            const D3D11_VIEWPORT v{0,0,float(w),float(h),0,1};commandes->RSSetViewports(1,&v);
+        };
+        const auto zSol=plan.vue.monde.y-3.5f;
+        const auto passe=[&](bool miroir){
+            auto& hdr=miroir?refletHDR:sceneHDR;
+            ID3D11RenderTargetView* cible=hdr.couleur.Get();
+            auto* z=miroir?refletHDR.profondeur.Get():profondeur.Get();
+            commandes->OMSetRenderTargets(1,&cible,z);viewport(hdr.w,hdr.h);
+            constexpr float fondMirror[]={.013f,.018f,.032f,1.f},fondScene[]={.002f,.003f,.008f,1.f};
+            commandes->ClearRenderTargetView(cible,miroir?fondMirror:fondScene);
+            commandes->ClearDepthStencilView(z,D3D11_CLEAR_DEPTH,1,0);
+            const Passe reglages{{miroir?1.f:0.f,zSol,miroirActif&&!miroir?float(largeur):0.f,
+                miroirActif&&!miroir?float(hauteur):0.f},
+                {exposition,(plan.vue.ambiance.w>.5f?.04f:.06f)+.20f*danger,float(largeur),float(hauteur)},impact,eclat};
+            commandes->UpdateSubresource(cb[5],0,nullptr,&reglages,0,0);
+            etats(0,0);fondus.clear();
+            for(const auto& o:plan.objets){
+                const int mat=int(o.pose.centre.w);
+                if(mat==scene::Verre||mat==scene::Fissure||(miroir&&(mat==scene::Sol||mat==scene::Cadre)))continue;
+                if(o.pose.teinte.w<1){fondus.push_back(&o);continue;}
+                dessin(o);
+            }
+            std::sort(fondus.begin(),fondus.end(),[](auto a,auto b){return a->pose.centre.z>b->pose.centre.z;});
+            for(const auto* o:fondus){
+                etats(0,1);dessin(*o); // Prépass profondeur : une seule surface transparente par pixel.
+                etats(1,2);dessin(*o);
+            }
+            if(!miroir){
+                etats(2,2);
+                for(const auto& o:plan.objets){
+                    const int mat=int(o.pose.centre.w);
+                    if(mat==scene::Verre||mat==scene::Fissure)dessin(o);
+                }
+            }
+            commandes->OMSetRenderTargets(0,nullptr,nullptr);
+        };
+        if(miroirActif){
+            passe(true);
+            commandes->GenerateMips(refletHDR.source.Get());
+            ID3D11ShaderResourceView* ref=refletHDR.source.Get();commandes->PSSetShaderResources(3,1,&ref);
         }
-        std::sort(fondus.begin(),fondus.end(),[](auto a,auto b){return a->pose.centre.z>b->pose.centre.z;});
-        for(const auto* o:fondus){
-            etats(0,1);dessin(*o); // Prépass profondeur : une seule surface transparente par pixel.
-            etats(1,2);dessin(*o);
+        passe(false);
+        commandes->IASetInputLayout(nullptr);
+        commandes->VSSetShader(pleinEcran.Get(),nullptr,0);
+        commandes->OMSetBlendState(melanges[0].Get(),nullptr,~0u);
+        commandes->OMSetDepthStencilState(nullptr,0);
+        {
+            ID3D11RenderTargetView* rt=haloHDR.couleur.Get();
+            commandes->OMSetRenderTargets(1,&rt,nullptr);viewport(haloHDR.w,haloHDR.h);
+            ID3D11ShaderResourceView* hdr=sceneHDR.source.Get();
+            commandes->PSSetShaderResources(4,1,&hdr);
+            commandes->PSSetShader(haloPixel.Get(),nullptr,0);commandes->Draw(3,0);
         }
-        etats(2,2);
-        for(const auto& o:plan.objets){
-            const int mat=int(o.pose.centre.w);
-            if(mat==scene::Verre||mat==scene::Fissure)dessin(o);
+        {
+            ID3D11RenderTargetView* rt=cible.Get();
+            commandes->OMSetRenderTargets(1,&rt,nullptr);viewport(largeur,hauteur);
+            ID3D11ShaderResourceView* halo=haloHDR.source.Get();
+            commandes->PSSetShaderResources(5,1,&halo);
+            commandes->PSSetShader(etalonnagePixel.Get(),nullptr,0);commandes->Draw(3,0);
         }
+        commandes->PSSetShaderResources(3,3,vide);
         if(chaine)verifier(chaine->Present(1,0),"Présentation DXGI");
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à

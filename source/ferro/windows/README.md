@@ -15,12 +15,16 @@ Le mode confort conserve les silhouettes et retire la distorsion appliquée à l
 Le shader HLSL reprend les mêmes maillages et PNG de base/normal du Mac,
 les plantes 3D de la serre, le damier, l’environnement HDR et les ombres de
 contact du sol, ainsi que le maillage géométrique de l’onde. Les masques
-ORME, la passe miroir des objets réels et le halo HDR de composition
-macOS ne sont pas encore portés. Le menu natif (champ de jeu, score et vies dans la
+ORME et les distorsions écran de la composition Mac ne sont pas encore
+portés. Le miroir est un rendu Direct3D HDR séparé : mêmes objets, moitié
+de la résolution, éclairage, clipping au niveau du sol, puis filtrage des
+reflets selon rugosité. Le halo à quart de résolution et l’étalonnage arrivent
+après le rendu HDR. Le menu natif (champ de jeu, score et vies dans la
 barre de titre) n'est pas le menu graphique Mac. La sauvegarde Mac, la manette,
 la démo d'accueil et le système de mise à jour ne sont pas inclus dans ce
 premier candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
-aucune écoute physique n'est encore validée.
+les marqueurs de tempo ne remontent que quand WaveOut restitue un tampon.
+Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
 
 ## Modes
 
@@ -89,6 +93,5 @@ python comparer_captures.py Pose-Serre-Metal.png Pose-Serre-D3D.bmp
 ```
 
 Le lecteur PNG requiert Pillow ; la vérification BMP/BMP n'a pas de
-dépendance externe. Le contrôle par retrait des plantes et le contrôle
-du relief désactivé détectent une régression où la géométrie ne se
+dépendance externe. Les contrôles séparés sans plantes, sans miroir ou sans relief détectent une régression où la géométrie ne se
 dessinerait plus. Une pose comparable n'implique pas l'égalité des pixels.

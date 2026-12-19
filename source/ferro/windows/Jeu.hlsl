@@ -161,7 +161,7 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     return .17f+.135f*lobes+.028f*contre;
 }
 static float2 champCapsule(float3 q,float2 demi,float4 dose,float attache){
-    return q.xy*(1.f+dose.x*attache*gonflementCapsule(q,demi,dose));
+    return q.xy*(1.f+1.14f*dose.x*attache*gonflementCapsule(q,demi,dose));
 }
 static void transeParoi(inout float3 q,inout float3 n,int face){
     if(visionDose.x<=.001f)return;
@@ -539,7 +539,12 @@ float4 surface(Sortie v) : SV_Target {
         float onde=.5f+.5f*sin(q.z*(.013f+abs(optique.x)*.027f)+q.y*.025f-arcade.z*21);
         c+=chroma.rgb*bord*onde*arcade.x*.32f;
     }
-    if(mat<=1&&visionDose.x>.001f&&int(visionDose.z)%8<4){
+    // La face est plane à une extrémité de l'épaisseur réelle de la porte.
+    // Ne jamais altérer la lèvre, le chant ni les triangles du passage.
+    const bool cloisonVision=mat==2&&abs(n.z)>.999f&&
+        min(abs(q.z-centre.z),abs(q.z-centre.z-angles.w))<.035f;
+    const bool solideVision=mat==3||cloisonVision;
+    if((mat<=1||solideVision)&&visionDose.x>.001f&&int(visionDose.z)%8<4){
         const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
                                   float3(.49,.13,.98),float3(.10,.80,.62)};
         const float3 prismesB[4]={float3(.10,.50,1),float3(.46,.13,.87),
@@ -565,7 +570,23 @@ float4 surface(Sortie v) : SV_Target {
             lerp(prismesA[genre],prismesB[genre],flux);
         const float niveau=clamp(dot(max(c,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
         const float irisation=.47f+.25f*abs(n.z)+.18f*flux;
-        c=lerp(c,pigment*(.28f+niveau*1.35f),saturate(visionDose.x*irisation));
+        if(!solideVision)
+            c=lerp(c,pigment*(.28f+niveau*1.35f),saturate(visionDose.x*irisation));
+        else {
+            const float distanceSurface=length(q-oeil.xyz);
+            const float visible=smoothstep(85.f,250.f,distanceSurface)*(1.f-smoothstep(4300.f,6800.f,distanceSurface));
+            const float phaseA=q.x*.020f+q.y*.015f+q.z*.006f-1.10f*visionDose.y;
+            const float phaseB=q.y*.027f-q.x*.011f-q.z*.009f+.72f*visionDose.y;
+            const float vague=sin(phaseA)*.56f+sin(phaseB)*.29f+sin(phaseA*2.07f+phaseB*.62f)*.15f;
+            const float forceSurface=saturate(visionDose.x*visible);
+            const float3 axeSurface=float3(1.f,.10f,.23f);
+            const float3 tangenteVision=normalize(axeSurface-n*dot(n,axeSurface)+.001f);
+            const float3 normaleVision=normalize(n+forceSurface*(tangenteVision*cos(phaseA)*.48f+cross(n,tangenteVision)*cos(phaseB)*.31f));
+            const float lampe=.35f+.65f*abs(dot(normaleVision,normalize(float3(-.41f,-.37f,-.83f))));
+            const float ombre=.54f+.44f*smoothstep(-.8f,.78f,vague);
+            const float3 pierre=pigment*(.20f+lampe*(.33f+.80f*niveau))*ombre;
+            c=lerp(c,pierre,forceSurface*(cloisonVision?.69f:.81f));
+        }
     }
     const float a=saturate(teinte.a);
     if(mat==0 && visionGlyphes.x>.001f){
@@ -617,7 +638,7 @@ float4 etalonnage(CompositionVert v) : SV_Target {
     if(intensite>.001f){
         const float2 q=v.uv-.5f;
         const float distance=length(q*float2(1.05f,1.f));
-        const float exterieur=smoothstep(.300f,lerp(.590f,.525f,capsule),distance);
+        const float exterieur=smoothstep(.300f,lerp(.590f,.477f,capsule),distance);
         // Les six sphères partagent la réserve : un côté du prisme
         // ne peut pas récupérer la silhouette d'une autre bille.
         float marge=1.f;
@@ -719,10 +740,10 @@ float4 etalonnage(CompositionVert v) : SV_Target {
             const float biais=variante>=16?1.f:-1.f;
             const float etirement=distorsion*.082f*sin(9.f*q.y+6.f*q.x+phase*.91f);
             float2 delta=(normale*(radial*(1.f+.70f*distorsion)+etirement*biais)+
-                          tangent*(axial*(1.f+1.21f*distorsion)-etirement*.71f))*force;
+                          tangent*(axial*(1.f+1.21f*distorsion)-etirement*.71f))*force*(1.f+.42f*capsule);
             // Même en additionnant les trois canaux, on parcourt moins
             // que la distance libre vers n'importe quel disque protégé.
-            const float reserve=max(0.f,marge)*lerp(.38f,.56f,distorsion);
+            const float reserve=max(0.f,marge)*lerp(.38f,.59f,max(distorsion,capsule*.81f));
             delta*=min(1.f,reserve/max(.0001f,length(delta)));
             const float spectre=signature*(.018f+.037f*saturate(refractionSignature.z)+.037f*distorsion)*force;
             float2 divergence=(normale*.72f+tangent*.28f)*spectre;

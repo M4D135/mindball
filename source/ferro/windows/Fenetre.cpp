@@ -1073,10 +1073,10 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     using B=ERicocheyPowerUpKind;
     float minCapsule=100.f,maxCapsule=0.f;
-    for(unsigned k=0;k<13;++k){
+    for(unsigned k=0;k<16;++k){
         const auto d=fx::Effets::dureeCapsule(B(k));minCapsule=std::min(d,minCapsule);maxCapsule=std::max(d,maxCapsule);
     }
-    exige(minCapsule==5.5f&&maxCapsule==9.5f,"13 visions de 5,5 à 9,5 s, durée indépendante du pouvoir");
+    exige(minCapsule==9.f&&maxCapsule==13.5f,"16 visions de 9 à 13,5 s, durée indépendante du pouvoir");
     SendMessageW(f,WM_KEYDOWN,'C',0);
     photo(L"Capsule-Windows-Repos.bmp",true);
     a.effets.bonus(B::Fog);a.effets.avancer(6.f,false);
@@ -1086,9 +1086,12 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
           "À six secondes, Fog est visible et un accent du Voyage ne l’écrase pas");
     SendMessageW(f,WM_KEYDOWN,'C',0);
     photo(L"Capsule-Windows-Confort.bmp",true);
-    a.effets.avancer(3.5f+1.f/120.f,true);
+    a.effets.avancer(4.f,true);
+    exige(a.effets.capsuleActive()&&a.effets.doseCapsule(false)>.7f&&a.effets.deformationSon(false)==0.f,
+          "À dix secondes la nouvelle queue visuelle reste active, sans queue audio");
+    a.effets.avancer(fx::Effets::dureeCapsule(B::Fog)-10.f+1.f/120.f,true);
     exige(!a.effets.capsuleActive()&&a.effets.doseCapsule(false)==0.f&&a.effets.deformationSon(false)==0.f,
-          "À la première image après 9,5 secondes, la vision est éteinte et le son sec");
+          "À la première image après la fin visuelle, la vision est éteinte et le son sec");
     photo(L"Capsule-Windows-Confort-Repos.bmp",true);
     SendMessageW(f,WM_KEYDOWN,'C',0);
     photo(L"Capsule-Windows-Fin.bmp",true);
@@ -1231,7 +1234,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             exige(std::abs(vive.oeil.x-camera.oeil.x)+std::abs(vive.oeil.y-camera.oeil.y)+
                    std::abs(vive.oeil.z-camera.oeil.z)<.001f&&vive.projection.z==camera.projection.z,
                    "Le volume ne modifie pas l'oeil ni la focale");
-            a.effets.avancer(12.f,false);captureVolume(L"Fin");
+            a.effets.avancer(15.f,false);captureVolume(L"Fin");
             SendMessageW(f,WM_KEYDOWN,'C',0);
             a.effets={};captureVolume(L"Confort-Temoin");
             a.effets=initial;a.effets.avancer(1.6f,true);captureVolume(L"Confort-Actif");
@@ -1287,7 +1290,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         exige(vue.oeil.x==fort.oeil.x&&vue.oeil.y==fort.oeil.y&&vue.oeil.z==fort.oeil.z&&vue.projection.z==fort.projection.z,
               "Renforcer les parois ne déplace ni la caméra ni le champ");
 
-        a.effets.avancer(12.f,false);captureConte(L"Fin",false);
+        a.effets.avancer(15.f,false);captureConte(L"Fin",false);
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};captureConte(L"Confort-Temoin",false);
         a.effets=reserve;
@@ -1345,7 +1348,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         exige(vue.oeil.x==fort.oeil.x&&vue.oeil.y==fort.oeil.y&&vue.oeil.z==fort.oeil.z&&vue.projection.z==fort.projection.z,
               "Renforcer les parois ne déplace ni la caméra ni le champ");
 
-        a.effets.avancer(12.f,false);capturePrisme(L"Fin",false);
+        a.effets.avancer(15.f,false);capturePrisme(L"Fin",false);
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};capturePrisme(L"Confort-Temoin",false);
         a.effets=reserve;
@@ -1413,7 +1416,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
                 exige(a.rendu->couleurs(log.parent_path()/image)>500,"Œil et témoin pris au même pas");
         };
         comparerOeil(false);comparerOeil(true);
-        a.effets.avancer(12.f,false);captureChoix(L"Fin");
+        a.effets.avancer(15.f,false);captureChoix(L"Fin");
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};captureChoix(L"Confort-Temoin");
         a.effets=reserve;a.effets.avancer(1.6f,true);captureChoix(L"Confort-Actif");
@@ -1571,7 +1574,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         capture(L"DubVisuel-",L"Temoin",false,false);capture(L"DubVisuel-",L"Vert",false,true);
         a.effets=reserve;a.effets.avancer(4.2f,false);
         capture(L"DubVisuel-",L"Phase",false,true);
-        a.effets.avancer(12.f,false);capture(L"DubVisuel-",L"Fin",false,true);
+        a.effets.avancer(15.f,false);capture(L"DubVisuel-",L"Fin",false,true);
         exige(a.jeu.trajectoireQA()==trajectoire,"Les nappes ne déplacent pas bille ni portes");
         // Prouver la lecture des vrais masques, près d'un sas de cette
         // même Chambre, sans ajouter ni changer une ouverture du niveau.

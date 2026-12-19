@@ -38,6 +38,7 @@ void publierPhaseJouee(uint64 marqueur);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 struct MesuresVoyage { unsigned ponts,cues,accents,gestes,morceaux; };
 MesuresVoyage mesuresVoyage();
+void transmissionRelaisQA(bool active);
 // Sonde de préparation pour la capture PCM hors sortie. Aucun appel de
 // ce type au fil temps réel et aucun changement de rythme de production.
 bool musiquePreteQA(int trames);

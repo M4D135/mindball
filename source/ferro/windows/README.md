@@ -185,3 +185,16 @@ capsule et l'onde physique existante. En Confort, aucun déplacement.
 la palette seule désactivable côté QA, puis les retours à l'image témoin et
 un témoin Confort. Ici le témoin est ensuite redessiné à état de jeu fixe :
 la mesure ne prétend pas afficher des performances sur une carte physique.
+
+### Transmission musicale de la Salle relais
+
+Le port Windows utilise l'événement de simulation réel via
+`Application::pas` → `son::pas`, puis sélectionne l'atelier dans
+`musiqueJeu`. Aucun thème ou arrangement Windows n'est maintenu séparément.
+
+En configuration `RICOCHEY_PARITE_QA=ON`, le test
+`trois_partitions_infini_windows` vérifie également le vrai franchissement
+de la Salle relais (sixième secteur, graine 27) avec les entrées Win32.
+Le test `salle_relais_pcm_mixeur_windows` compare le PCM de l'arrangement
+au témoin à l'aide du même banc que sur Mac. Aucune sortie audio physique
+ni accélération graphique n'est nécessaire pour ces deux vérifications.

@@ -11,7 +11,7 @@ constexpr Morceau morceau(Cue cue){
     switch(cue){
         case Cue::Silence:return Morceau::Fond;
         case Cue::CanalCRT: case Cue::Silos: case Cue::Essaim: case Cue::Inversion:
-        case Cue::Duel: case Cue::Reacteur:return Morceau::Cathode;
+        case Cue::Duel: case Cue::Reacteur: case Cue::RelaisTransmission:return Morceau::Cathode;
         case Cue::Halo: case Cue::Horizon: case Cue::Arrivee: case Cue::Observatoire:
         case Cue::Delivrance: case Cue::Azur:return Morceau::Orbite;
         default:return Morceau::Bande;

@@ -71,6 +71,15 @@ int main(){
         }
         precedent=cue;
     }
+    TransmissionRelais transmission;
+    assert(transmission.lire(true,3,true,false,120)==Cue::Silence);
+    assert(transmission.lire(true,3,false,true,250)==Cue::RelaisTransmission);
+    assert(transmission.lire(true,3,false,true,750)==Cue::RelaisTransmission);
+    assert(transmission.lire(true,3,false,true,820)==Cue::Silence);
+    assert(transmission.lire(true,2,true,true,821)==Cue::Silence);
+    assert(transmission.lire(true,3,true,true,822)==Cue::RelaisTransmission);
+    assert(transmission.lire(false,3,false,true,823)==Cue::Silence);
+    assert(morceau(Cue::SalleRelais)!=morceau(Cue::RelaisTransmission));
     const auto retourMenu=derive.mesure(intentionInfini(-1));
     assert(retourMenu.pont&&retourMenu.depart==Cue::Halo&&retourMenu.arrivee==Cue::Silence);
     puts("Infini : six signatures distinctes, ponts à la mesure et retour au titre sans coupure.");

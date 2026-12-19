@@ -2,13 +2,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace musique {
 // Adaptation native du principe de Metal : le jeu décrit l'action,
 // le transport décide seul à quelle mesure l'arrangement peut changer.
 enum class Cue { Silence, Approche, Travail, Pression, Passage, Resonance, Essaim, Inversion, Arrivee,
                  Observatoire, Azur, Ambre, Reacteur, Horizon, Duel, Delivrance,
-                 QuaiNeon, Diode, CanalCRT, SalleRelais, Silos, Halo };
+                 QuaiNeon, Diode, CanalCRT, SalleRelais, Silos, Halo, RelaisTransmission };
 struct Plan { Cue depart=Cue::Silence, arrivee=Cue::Silence; bool pont=false; };
 struct Transport {
     Cue courant=Cue::Silence;
@@ -103,7 +104,20 @@ constexpr unsigned masqueInfini(){
     for(const auto cue:ateliersInfini)resultat|=1u<<unsigned(cue);
     return resultat;
 }
-static_assert(unsigned(Cue::Halo)<32);
+static_assert(unsigned(Cue::RelaisTransmission)<32);
+struct TransmissionRelais {
+    // Une phrase par secteur : plusieurs contacts sur la même porte ne la
+    // relancent pas et un changement de salle ne prolonge jamais le motif.
+    static constexpr int duree=570; // 4,75 s : réserve pour le prochain temps fort
+    bool jouee=false;
+    int64_t fin=0;
+    Cue lire(bool actif,int atelier,bool entre,bool evenement,int64_t tick){
+        if(!actif||atelier!=3){*this={};return Cue::Silence;}
+        if(entre)*this={};
+        if(evenement&&!jouee){jouee=true;fin=tick+duree;}
+        return jouee&&tick<fin?Cue::RelaisTransmission:Cue::Silence;
+    }
+};
 inline float lisse(float a){
     a=std::clamp(a,0.f,1.f);return a*a*(3.f-2.f*a);
 }
@@ -143,6 +157,7 @@ inline float gain(Cue c) {
         case Cue::SalleRelais:return .062f;
         case Cue::Silos:return .062f;
         case Cue::Halo:return .044f;
+        case Cue::RelaisTransmission:return .091f;
         default:return 0.f;
     }
 }
@@ -168,6 +183,7 @@ inline int degre(Cue c,int case8) {
     constexpr std::array<int,8> relais{0,0,2,-1,0,1,2,-1};
     constexpr std::array<int,8> silos{1,2,3,-1,2,3,0,-1};
     constexpr std::array<int,8> halo{0,-1,-1,1,2,-1,3,-1};
+    constexpr std::array<int,8> transmission{0,-1,3,2,-1,1,3,0};
     const auto i=std::clamp(case8,0,7);
     switch(c){
         case Cue::Approche:return approche[i];
@@ -191,6 +207,7 @@ inline int degre(Cue c,int case8) {
         case Cue::SalleRelais:return relais[i];
         case Cue::Silos:return silos[i];
         case Cue::Halo:return halo[i];
+        case Cue::RelaisTransmission:return transmission[i];
         default:return -1;
     }
 }
@@ -204,7 +221,7 @@ inline float note(Cue c,int case8,float ds,float duree,const std::array<float,4>
     if(n<0||duree<=.0f)return 0.f;
     const float attaque=lisse(ds/.012f), fin=lisse((duree-ds)/.088f);
     const float forme=c==Cue::Halo?.08f:c==Cue::CanalCRT?.36f:
-        c==Cue::Resonance?.12f:c==Cue::Pression?.31f:.22f;
+        c==Cue::Resonance?.12f:c==Cue::Pression?.31f:c==Cue::RelaisTransmission?.57f:.22f;
     const float octave=c==Cue::SalleRelais?.5f:
         (c==Cue::Passage||c==Cue::Silos)&&case8>=4?2.f:1.f;
     return gain(c)*attaque*fin*tonalite(ds*hz[n]*octave,forme);

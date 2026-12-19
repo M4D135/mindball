@@ -1603,6 +1603,43 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
           std::popcount(preuves.morceaux&~1u)==3&&preuves.ponts>=3,
           "Trois ateliers et trois partitions traversent le même transport");
     exige(!son::phaseMusicale().audible,"Le PCM n’est pas déclaré joué par un périphérique absent du test");
+    // Second parcours du même test : c'est Application::pas, pas un
+    // appel direct au mixeur / un événement fabriqué. La souris de test
+    // vise la vraie porte du sixième secteur de la graine 27.
+    son::detail::arreter();
+    exige(a.jeu.demarrerInfiniQA(27,5)&&a.jeu.stage().Theme.AtelierMusical==3,
+          "Salle relais dans le vrai secteur de la graine 27");
+    a.w=1100;a.h=690;
+    a.jeu.fenetre(a.w,a.h);
+    son::detail::demarrer();
+    constexpr int bloc=son::detail::frequence/120;
+    constexpr unsigned transmission=1u<<unsigned(musique::Cue::RelaisTransmission);
+    std::array<float,bloc*2> tampon{};
+    int passage=-1,pont=-1;
+    unsigned avant=0;
+    for(int tick=0;tick<17*120;++tick){
+        const auto visee=a.jeu.pilote();
+        a.avance=tick>=240&&passage<0;
+        a.lancer=a.avance&&a.jeu.etat().bBallStuck;
+        a.x=a.avance?int(std::lround((1.+visee.PaddleX)*a.w*.5)):int(a.w/2);
+        a.y=a.avance?int(std::lround((1.-visee.PaddleY)*a.h*.5)):int(a.h/2);
+        if(!a.pas()||a.jeu.etat().Stage!=5)throw std::runtime_error("Pas Win32 de la Salle relais modifié");
+        for(const auto& evt:a.jeu.evenements())
+            if(passage<0&&evt.Type==ERicocheySimEvent::GatePass)passage=tick;
+        int tentatives=0;
+        while(!son::detail::musiquePreteQA(bloc)&&tentatives++<3000)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto phase=son::detail::melanger(tampon.data(),bloc);
+        if(!phase||tentatives>=3000)throw std::runtime_error("Transport Win32 arrêté dans la Salle relais");
+        const auto m=son::detail::mesuresVoyage();
+        if((m.cues&transmission)&&!(avant&transmission))pont=tick;
+        avant=m.cues;
+    }
+    const auto m=son::detail::mesuresVoyage();
+    out<<"Win32 Salle relais : franchissement "<<passage<<" ; transmission "<<pont
+       <<" ; ponts "<<m.ponts<<'\n';
+    exige(passage>=240&&pont>=passage&&pont-passage<260&&m.ponts==3,
+          "Le vrai franchissement Win32 déclenche la phrase et son retour sans sauter le tempo");
     DestroyWindow(f);
     return 0;
 }

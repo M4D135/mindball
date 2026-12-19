@@ -70,6 +70,10 @@ struct Contexte {
     int stage = -1, vies = 5;
     bool termine = false;
     musique::EcouteDuJeu reaction;
+    musique::TransmissionRelais transmission;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool transmissionQA=true;
+#endif
     bool boss=false,sasVoyage=false;
 } lieu;
 
@@ -292,6 +296,12 @@ void ambiance(bool enJeu, bool boost, int vies,int arcade) {
 }
 
 void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse,int polarite) {
+    if(!actif){
+        // Dans le menu, aucun pas d'Infini ne viendrait éteindre la phrase.
+        if(mix.surcouche.load(std::memory_order_relaxed)==musique::Cue::RelaisTransmission)
+            mix.surcouche.store(musique::Cue::Silence,std::memory_order_relaxed);
+        lieu.transmission={};
+    }
     mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse,actif?polarite:0);
     (void)boost; // compatibilité : la couche rapide dépend désormais de la vitesse réelle.
 }
@@ -361,7 +371,9 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
     lieu.sasVoyage=sas;
     if(c.boss&&!lieu.boss&&entre)c.initial=true;
     lieu.boss=c.boss;
+    bool passageReel=false;
     for(const auto& e:jeu.evenements()){
+        passageReel|=e.Type==E::GatePass;
         c.rebond|=e.Type==E::WallBounce||e.Type==E::PaddleCatch||e.Type==E::FarBounce;
         c.impact|=e.Type==E::ObstacleHit||e.Type==E::GateHit||e.Type==E::BumperHit;
         c.capsule|=e.Type==E::PowerUp;
@@ -369,7 +381,14 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
     }
     const auto lecture=lieu.reaction.pas(c);
     mix.elan.store(lecture.elan,std::memory_order_relaxed);
-    mix.surcouche.store(lecture.surcouche,std::memory_order_relaxed);
+    bool autoriserRelais=c.actif;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    autoriserRelais=autoriserRelais&&lieu.transmissionQA;
+#endif
+    const auto transmission=lieu.transmission.lire(autoriserRelais,stage.Theme.AtelierMusical,
+        entre,passageReel||c.capsule,etat.Tick);
+    mix.surcouche.store(lecture.surcouche!=musique::Cue::Silence?lecture.surcouche:transmission,
+                        std::memory_order_relaxed);
     if(nouveau||!reactif)mix.gestes.store(0,std::memory_order_relaxed);
     if(lecture.gestes&&mix.gainMusique.load(std::memory_order_relaxed)>0.f)
         mix.gestes.fetch_or(lecture.gestes,std::memory_order_relaxed);
@@ -395,6 +414,9 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
 }
 
 namespace detail {
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+void transmissionRelaisQA(bool active){lieu.transmissionQA=active;}
+#endif
 bool passageBoss(const FRicocheyStageData& stage,FVector2D monde,float temps){
     if(!bossvoyage::estBoss(stage))return false;
     for(const auto& trou:stage.Gates[0].Holes){
@@ -410,7 +432,7 @@ void demarrer() {
     mix.lecture = 0;
     mix.transport={};mix.analyseBasses={};mix.plan={};mix.passage=mix.division=-1;mix.accent=musique::Action::Rien;
     mix.elanLisse=0;mix.niveauFond=.85f;mix.gestes=0;mix.phaseJouee=0;
-    mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.boss=lieu.sasVoyage=false;
+    mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.transmission={};lieu.boss=lieu.sasVoyage=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;
 #endif

@@ -79,9 +79,7 @@ constexpr uint8 GateInsideReverse = 3;
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
     using Mode = ERicocheyRunMode;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-#endif
     LootEnVol=VitrineDemoLoot=false;
     if(mode==Mode::Infinite)return demarrerInfini(nouvelleGraine(),premierStage,difficulte);
     const int episode = mode == Mode::Episode3 ? 3 : mode == Mode::Episode2 ? 2 : 1;
@@ -106,9 +104,7 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 
 bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation){
     GraineInfini=graine;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-#endif
     VitrineDemoLoot=false;
     LootEnVol=!presentation;
     PositionInfini=uint64(std::clamp(premiere,0,1000000000));
@@ -135,9 +131,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool prese
 
 bool Partie::demarrerArcade()
 {
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
     PointVoyageLoot.reset();
-#endif
     LootEnVol=VitrineDemoLoot=false;
     // Pack neuf, uniquement en RAM : ne charge ni ne modifie la campagne.
     LevelPack=FRicocheyLevelPack{};
@@ -404,13 +398,10 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
 }
 
 bool Partie::lootEnVol() const{
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(PointVoyageLoot&&sectionVoyageLoot(CurrentStageIndex))return true;
-#endif
     return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
 }
 
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
 bool Partie::sectionVoyageLoot(int section) const{
     if(!voyageLong()||!LevelPack.IsValidIndex(section)||
        std::find(AncresVoyage.begin(),AncresVoyage.end(),section)!=AncresVoyage.end())return false;
@@ -425,7 +416,7 @@ void Partie::preparerVoyageLoot(const voyage::loot::Point& point){
         if(sectionVoyageLoot(i))lootvol::placer(LevelPack.Stage(i),point.graine,uint64(i));
     ResetGateTraversalState();
 }
-bool Partie::demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine){
+bool Partie::demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine){
     const auto p=voyage::loot::nouvelle(choisie,slotOccupe,graine);
     if(!p)return false;
     Bareme=ERicocheyBareme::Ferro;
@@ -435,15 +426,14 @@ bool Partie::demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine){
     preparerVoyageLoot(*p);
     return true;
 }
-bool Partie::reprendreVoyageLootQA(const voyage::loot::Point& p){
+bool Partie::reprendreVoyageLoot(const voyage::loot::Point& p){
     if(voyage::loot::encoder(p).empty())return false;
     if(p.reprise==voyage::Reprise{.bareme=2})
-        return demarrerVoyageLootQA(true,false,p.graine);
+        return demarrerVoyageLoot(true,false,p.graine);
     if(!reprendreVoyage(p.reprise))return false;
     preparerVoyageLoot(p);
     return true;
 }
-#endif
 
 int Partie::noyauxDetruits() const{
     if(!bossvoyage::estBoss(stage()))return 0;
@@ -1265,12 +1255,10 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
     const int sectionAvant=CurrentStageIndex;
     ProcessStageProgress(avant, apres);
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
     // Seulement au raccord : les prises après l'entrée ne peuvent pas à la
     // fois compter au score et réapparaître en rechargeant ce secteur.
     if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
         PointVoyageLoot->reprise=sauvegardeVoyage();
-#endif
     if(CurrentStageIndex==sectionAvant&&lootEnVol())collecterEnVol(avant,apres);
     if(cloisonbriques::presente(stage())){
         for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)

@@ -60,10 +60,13 @@ public:
     int ciblesArcade() const;
     int polariteVoyage() const { return PolariteVoyage; }
     int noyauxDetruits() const;
+    bool demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine);
+    bool reprendreVoyageLoot(const voyage::loot::Point&);
+    const std::optional<voyage::loot::Point>& pointVoyageLoot() const{return PointVoyageLoot;}
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    bool demarrerVoyageLootQA(bool choisie,bool slotOccupe,uint64 graine);
-    bool reprendreVoyageLootQA(const voyage::loot::Point&);
-    const std::optional<voyage::loot::Point>& pointVoyageLootQA() const{return PointVoyageLoot;}
+    bool demarrerVoyageLootQA(bool a,bool b,uint64 g){return demarrerVoyageLoot(a,b,g);}
+    bool reprendreVoyageLootQA(const voyage::loot::Point& p){return reprendreVoyageLoot(p);}
+    const auto& pointVoyageLootQA() const{return pointVoyageLoot();}
     const FRicocheyStageData& sectionVoyageQA(int i) const {return LevelPack.Stage(i);}
 #endif
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
@@ -166,10 +169,10 @@ private:
     bool VitrineDemoLoot=false;
     bool demarrerPresentationInterne(bool capsules);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#endif
     std::optional<voyage::loot::Point> PointVoyageLoot;
     void preparerVoyageLoot(const voyage::loot::Point&);
     bool sectionVoyageLoot(int) const;
-#endif
     void collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision);
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);

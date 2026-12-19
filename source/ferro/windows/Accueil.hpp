@@ -9,6 +9,9 @@
 #include <memory>
 #include <string>
 
+#include "../RouteVoyage.hpp"
+#include <optional>
+
 namespace win {
 enum class CibleAccueil { Aucune, Voyage, Infini, Nouveau, Aide, Options, Demo };
 class ImagePont {
@@ -34,6 +37,10 @@ struct Accueil {
     CibleAccueil focus=CibleAccueil::Aucune;
     int langue=0;
     std::wstring version;
+    std::optional<routevoyage::Action> route;
+    bool secondaire=false;
+    const wchar_t* libelleSecondaire=nullptr;
+    bool deuxRoutes()const{return !route?reprise:secondaire;}
     const wchar_t* tr(const wchar_t* fr,const wchar_t* en,const wchar_t* es)const{return langue==1?en:langue==2?es:fr;}
     bool vertical() const {return h>w;}
     struct Rect {
@@ -56,7 +63,7 @@ struct Accueil {
         Rect{42,273+(infini?144.f:0.f),461,130};}
     Rect action(bool infini)const{
         const auto r=carte(infini);
-        return {r.x+(vertical()?71.f:82.f),r.y+r.h-38,!infini&&reprise?147.f:188.f,28};
+        return {r.x+(vertical()?71.f:82.f),r.y+r.h-38,!infini&&deuxRoutes()?147.f:188.f,28};
     }
     Rect nouveau()const{
         const auto r=carte(false),a=action(false);
@@ -69,7 +76,7 @@ struct Accueil {
     CibleAccueil cible(int x,int y)const{
         if(sx()<=0||sy()<=0)return CibleAccueil::Aucune;
         const float a=x/sx(),b=y/sy();
-        if(reprise&&nouveau().contient(a,b))return CibleAccueil::Nouveau;
+        if(deuxRoutes()&&nouveau().contient(a,b))return CibleAccueil::Nouveau;
         if(carte(false).contient(a,b))return CibleAccueil::Voyage;
         if(carte(true).contient(a,b))return CibleAccueil::Infini;
         if(aide().contient(a,b))return CibleAccueil::Aide;
@@ -209,11 +216,13 @@ struct Accueil {
                 relire?relance.c_str():tr(L"Campagne · 160 sections · 3 boss",L"Campaign · 160 stages · 3 bosses",L"Campaña · 160 tramos · 3 jefes"),v?14:15,calme,false);
             const auto btn=action(infini);
             cadre(btn,choisie?accent:acier,choisie?accent:rail);
-            texte(btn,infini?tr(L"DÉCOLLER",L"TAKE OFF",L"DESPEGAR"):relire?
+            texte(btn,infini?tr(L"DÉCOLLER",L"TAKE OFF",L"DESPEGAR"):route==routevoyage::Action::Aucune?
+                 tr(L"INDISPONIBLE",L"UNAVAILABLE",L"NO DISPONIBLE"):route==routevoyage::Action::RecommencerCapsules?
+                 tr(L"RECOMMENCER",L"RESTART",L"REINICIAR"):relire?
                  tr(L"REPRENDRE",L"CONTINUE",L"CONTINUAR"):tr(L"COMMENCER",L"BEGIN",L"EMPEZAR"),v?14:15,choisie?nuit:encre,true,true);
-            if(relire){
+            if(!infini&&deuxRoutes()){
                 const auto autre=nouveau();cadre(autre,acier,rail);
-                texte(autre,tr(L"NOUVEAU",L"NEW RUN",L"NUEVA"),v?13:14,encre,true,true);focusActif(autre,CibleAccueil::Nouveau);
+                texte(autre,libelleSecondaire?libelleSecondaire:tr(L"NOUVEAU",L"NEW RUN",L"NUEVA"),v?13:14,encre,true,true);focusActif(autre,CibleAccueil::Nouveau);
             }
             focusActif(r,infini?CibleAccueil::Infini:CibleAccueil::Voyage);
         }

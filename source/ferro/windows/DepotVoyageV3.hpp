@@ -83,8 +83,10 @@ public:
         const auto actuel=lire();if(actuel.etat!=Etat::Termine||actuel.point!=attendu)return false;
         const auto a=archive(attendu.graine);
         // Same-volume hard link, never replace an existing archive.
-        if(!CreateHardLinkW(a.c_str(),fichier().c_str(),nullptr)&&
-           !(GetLastError()==ERROR_ALREADY_EXISTS&&meme(fichier(),a)))return false;
+        if(!CreateHardLinkW(a.c_str(),fichier().c_str(),nullptr)){
+            const auto code=GetLastError();
+            if((code!=ERROR_ALREADY_EXISTS&&code!=ERROR_FILE_EXISTS)||!meme(fichier(),a))return false;
+        }
         return remplacer(b);
     }
 };

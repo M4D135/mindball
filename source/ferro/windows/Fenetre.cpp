@@ -23,6 +23,8 @@
 #include "../BossVoyage.hpp"
 #include "../PoseSerre.hpp"
 #include "RepriseLocale.hpp"
+#include "DepotVoyageV3.hpp"
+#include <random>
 #include "RepriseLootQA.hpp"
 #include <chrono>
 #include <cstdio>
@@ -66,7 +68,31 @@ struct Application {
     fx::Effets effets;
     FRicocheyInputFrame entree{};
     win::ReprisesVoyageLocales sauvegardes;
-    explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
+    win::DepotVoyageV3 depotV3;
+    const bool routeProduit;
+    using R=routevoyage::Action;
+    using E=routevoyage::EtatV3;
+    win::DepotVoyageV3::Lecture lectureV3;
+    bool echecV3=false;
+    explicit Application(std::filesystem::path destination,bool produit=false)
+      :sauvegardes(destination),depotV3(destination.parent_path()),routeProduit(produit),
+       lectureV3(produit?depotV3.lire():win::DepotVoyageV3::Lecture{E::Absent,{}}){}
+    auto routes()const{return routevoyage::orienter(point&&!point->terminee(),lectureV3.etat);}
+    bool deuxRoutes()const{return routeProduit?routes().secondaire!=R::Aucune:bool(point&&!point->terminee());}
+    bool reprendrePrincipal()const{return routeProduit?(routes().principale==R::ReprendreCapsules||routes().principale==R::ReprendreAncien):bool(point&&!point->terminee());}
+    int sasPrincipal()const{
+        if(routeProduit&&routes().principale==R::ReprendreCapsules)return lectureV3.point->reprise.section+1;
+        return point?point->section+1:0;
+    }
+    const wchar_t* nomRoute(R r)const{
+        switch(r){
+        case R::ReprendreAncien:return win::traduire(langueAide,L"Ancien Voyage",L"Old Journey",L"Viaje anterior");
+        case R::CreerCapsules:return win::traduire(langueAide,L"Nouveau Voyage",L"New Journey",L"Nuevo Viaje");
+        case R::ReprendreCapsules:return win::traduire(langueAide,L"Reprendre Voyage",L"Resume Journey",L"Continuar viaje");
+        case R::RecommencerCapsules:return win::traduire(langueAide,L"Recommencer",L"Restart Journey",L"Reiniciar viaje");
+        default:return win::traduire(langueAide,L"Indisponible",L"Unavailable",L"No disponible");
+        }
+    }
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool croisiere=false;
     bool profilVitesse=false;
@@ -103,9 +129,9 @@ struct Application {
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
     std::unique_ptr<win::Moteur> rendu;
-    win::Accueil accueil()const{return {int(w),int(h),point&&!point->terminee(),selection==Infini,sauvegardes.avertissement(),focusTitre,int(langueAide),versionPont};}
+    win::Accueil accueil()const{return {int(w),int(h),reprendrePrincipal(),selection==Infini,sauvegardes.avertissement()||echecV3||lectureV3.etat==E::Invalide,focusTitre,int(langueAide),versionPont,routeProduit?std::optional<R>(routes().principale):std::nullopt,deuxRoutes(),routeProduit?nomRoute(routes().secondaire):nullptr};}
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
-    void peindreAccueil(HDC dc)const{accueil().dessiner(dc,point?point->section+1:0,pont.image());}
+    void peindreAccueil(HDC dc)const{accueil().dessiner(dc,sasPrincipal(),pont.image());}
     void relacher(){
         clic=droite=avance=avanceBis=boost=lancer=lancerClic=false;
         viseePad=avancePad=turboPad=servicePad=false;axePad=lissePad={};
@@ -116,7 +142,7 @@ struct Application {
         const C ordre[]={C::Voyage,C::Infini,C::Nouveau,C::Demo,C::Aide,C::Options};
         int i=selection==Voyage?0:1;
         for(int j=0;j<6;++j)if(ordre[j]==focusTitre){i=j;break;}
-        do{i=(i+6+direction)%6;}while(i==2&&!(point&&!point->terminee()));
+        do{i=(i+6+direction)%6;}while(i==2&&!deuxRoutes());
         focusTitre=ordre[i];
         if(focusTitre==C::Voyage||focusTitre==C::Nouveau)selection=Voyage;
         if(focusTitre==C::Infini)selection=Infini;
@@ -153,9 +179,15 @@ struct Application {
     }
     void afficherPoint(){
         auto nom=point&&!point->terminee()?L"Reprendre Voyage · sas "+std::to_wstring(point->section+1)+L"/160":L"Commencer Voyage";
+        if(routeProduit)nom=nomRoute(routes().principale);
         nom+=L"\t1";
         if(const auto jp=GetSubMenu(GetMenu(fenetre),0)){
             ModifyMenuW(jp,Voyage,MF_BYCOMMAND|MF_STRING,Voyage,nom.c_str());
+            if(routeProduit){
+                std::wstring autre=nomRoute(routes().secondaire);autre+=L"\tN";
+                ModifyMenuW(jp,Nouveau,MF_BYCOMMAND|MF_STRING|(deuxRoutes()?MF_ENABLED:MF_GRAYED),Nouveau,autre.c_str());
+                EnableMenuItem(jp,Voyage,MF_BYCOMMAND|(routes().principale==R::Aucune?MF_GRAYED:MF_ENABLED));
+            }
             DrawMenuBar(fenetre);
         }
     }
@@ -166,6 +198,14 @@ struct Application {
 #endif
     void enregistrer(){
         if(!actif||presentation||!jeu.voyageLong())return;
+        if(routeProduit&&jeu.pointVoyageLoot()){
+            const auto& p=*jeu.pointVoyageLoot();
+            if(p==lectureV3.point)return;
+            echecV3=!depotV3.sauver(p,lectureV3.point);
+            if(!echecV3)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
+            afficherPoint();
+            return;
+        }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(jeu.pointVoyageLootQA()){
             const auto& p=*jeu.pointVoyageLootQA();
@@ -188,6 +228,54 @@ struct Application {
         son::filtreBonus(0.f);
         son::lancer();
     }
+    void activerVoyage(){
+        suiviSasMobile={};
+        jeu.croisiereRapide(croisiere);jeu.fenetre(w,h);
+        effets={};pause=false;actif=true;relacher();selection=Voyage;
+        focusTitre=win::CibleAccueil::Aucune;afficherPoint();
+        son::filtreBonus(0.f);son::lancer();
+    }
+    bool choisirVoyage(R choix,bool confirme=false,
+                       std::optional<voyage::loot::Point> confirmePoint={},uint64 graine=0){
+        lectureV3=depotV3.lire();
+        if(!routevoyage::autorise(routes(),choix))return false;
+        if(choix==R::ReprendreAncien){
+            if(!point||!jeu.reprendreVoyage(*point))return false;
+        }else if(choix==R::ReprendreCapsules){
+            if(!lectureV3.point||!jeu.reprendreVoyageLoot(*lectureV3.point))return false;
+        }else{
+            if(choix==R::RecommencerCapsules&&(!confirme||!confirmePoint||lectureV3.point!=confirmePoint))return false;
+            if(!graine){
+                std::random_device hasard;
+                graine=(uint64(hasard())<<32)|hasard();
+                if(!graine)graine=1;
+            }
+            Partie neuf;
+            if(!neuf.demarrerVoyageLoot(true,false,graine))return false;
+            const auto& p=*neuf.pointVoyageLoot();
+            bool ok=choix==R::CreerCapsules?depotV3.sauver(p,{}):depotV3.renouveler(*confirmePoint,p,true);
+            if(!ok){echecV3=true;return false;}
+            lectureV3={E::Actif,p};jeu=std::move(neuf);
+        }
+        echecV3=false;activerVoyage();return true;
+    }
+    void actionVoyageProduit(R choix){
+        if(choix==R::Aucune)return;
+        const auto lecture=depotV3.lire();
+        const auto route=routevoyage::orienter(point&&!point->terminee(),lecture.etat);
+        if(!routevoyage::autorise(route,choix)){
+            lectureV3=lecture;afficherPoint();repeindre();return;
+        }
+        const bool recommence=choix==R::RecommencerCapsules;
+        if(recommence&&MessageBoxW(fenetre,win::traduire(langueAide,
+            L"Archiver le Voyage terminé et repartir du premier sas ?",
+            L"Archive the completed Journey and start from the first airlock?",
+            L"¿Archivar el viaje terminado y empezar desde la primera esclusa?"),
+            nomRoute(choix),MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+        if(!choisirVoyage(choix,recommence,lecture.point)){
+            afficherPoint();repeindre();
+        }
+    }
     void commencerDemo(){
         if(actif)return;
         // Figer la vitrine à partir du format véritable du premier rendu.
@@ -200,6 +288,7 @@ struct Application {
         if(!actif)return;
         presentation=actif=pause=false;
         if(GetCapture()==fenetre)ReleaseCapture();
+        if(routeProduit){lectureV3=depotV3.lire();afficherPoint();}
         focusTitre=win::CibleAccueil::Aucune;relacher();effets={};
         son::filtreBonus(0.f);
         son::ambiance(false,false,0);
@@ -218,7 +307,7 @@ struct Application {
         if(focusTitre!=C::Aucune){
             for(int j=0;j<5;++j)if(boucle[j]==focusTitre){i=j;break;}
         }
-        do{i=(i+5+sens)%5;}while(i==1&&!(point&&!point->terminee()));
+        do{i=(i+5+sens)%5;}while(i==1&&!deuxRoutes());
         focusTitre=boucle[i];repeindre();
     }
     void agirAccueil(win::CibleAccueil cible,int mx,int my){
@@ -268,6 +357,10 @@ struct Application {
         if(presentation){quitterDemo();return;}
         if(n==Titre){revenirTitre();return;}
         if(n==Demo){commencerDemo();return;}
+        if(routeProduit&&(n==Voyage||n==Nouveau)){
+            if(!actif)actionVoyageProduit(n==Voyage?routes().principale:routes().secondaire);
+            return;
+        }
         if(n==Voyage||n==Infini)commencer(n);
         if(n==Nouveau){
             if(point&&!point->terminee()&&MessageBoxW(fenetre,
@@ -283,7 +376,9 @@ struct Application {
             commencer(Voyage,true);
         }
         if(n==Rejouer&&actif){
-            if(jeu.voyageLong())commencer(Voyage);
+            if(jeu.voyageLong()&&routeProduit){
+                actionVoyageProduit(jeu.pointVoyageLoot()?(jeu.victoire()?R::RecommencerCapsules:R::ReprendreCapsules):R::ReprendreAncien);
+            }else if(jeu.voyageLong())commencer(Voyage);
             else {jeu.rejouer();effets={};pause=false;relacher();}
         }
         if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
@@ -573,6 +668,69 @@ int essaiReprise(const std::filesystem::path& log){
           "Relance du noyau à l'ouverture du sas et graine V3 conservée");
     exige(lire(profil/fichier.filename())==v1&&lire(profil/fichierFerro.filename())==v2,
           "V1 et V2 inchangés octet pour octet après passage/enregistrement/relecture");
+    {
+        using R=routevoyage::Action;using E=routevoyage::EtatV3;
+        const auto produit=provisoire/L"produit";
+        exige(CreateDirectoryW(produit.c_str(),nullptr)!=0,"Profil produit synthétique distinct");
+        const auto classique=produit/fichier.filename(),ferro2=produit/fichierFerro.filename();
+        const auto actuel=produit/dest.filename();
+        const auto ecrit=[&](const auto& chemin,const std::string& texte){
+            std::ofstream f(chemin,std::ios::binary|std::ios::trunc);f<<texte;
+            exige(bool(f),"Fixture du profil produit");
+        };
+        {
+            Application app(classique,true);
+            exige(app.routes().principale==R::CreerCapsules&&app.routes().secondaire==R::Aucune,
+                "Aucun historique : partir directement, sans dialogue");
+        }
+        ecrit(classique,v1);ecrit(ferro2,v2);
+        win::DepotVoyageV3 disque(produit);
+        std::optional<voyage::loot::Point> produitReel;
+        {
+            Application app(classique,true);app.w=1100;app.h=690;
+            exige(app.routes().principale==R::ReprendreAncien&&app.routes().secondaire==R::CreerCapsules,
+                "V2 prioritaire tant que V3 absente, Nouveau n'écrase rien");
+            exige(app.choisirVoyage(R::ReprendreAncien)&&app.jeu.etat().Stage==ferro.section&&
+                app.jeu.sauvegardeVoyage()==ferro&&!app.jeu.pointVoyageLoot(),"V2 utilise le vrai moteur historique");
+            exige(app.choisirVoyage(R::CreerCapsules,false,{},graine)&&
+                disque.lire().point==app.jeu.pointVoyageLoot(),"V3 neuve persistée par la route produit");
+            for(int i=0;i<20000&&!app.jeu.perdu()&&app.jeu.etat().Stage==0;++i){
+                auto in=app.jeu.pilote();in.bAdvance=!app.jeu.etat().bBallStuck;in.bBoost=false;
+                in.bLaunch=app.jeu.etat().bBallStuck;app.jeu.pas(in);
+            }
+            app.enregistrer();
+            produitReel=app.jeu.pointVoyageLoot();
+            exige(produitReel&&produitReel->reprise.section==1&&disque.lire().point==produitReel&&app.jeu.etat().Stage==1,"Vrai premier passage durable du V3 produit");
+        }
+        {
+            Application app(classique,true);
+            exige(app.routes().principale==R::ReprendreCapsules&&app.routes().secondaire==R::ReprendreAncien&&
+                app.choisirVoyage(R::ReprendreCapsules)&&app.jeu.pointVoyageLoot()==produitReel&&
+                app.jeu.etat().Travel==0,"Une autre instance reprend exactement V3, V2 reste accessible");
+        }
+        auto termine=*produitReel;termine.reprise.section=160;termine.reprise.tick+=100;
+        exige(disque.sauver(termine,produitReel),"Checkpoint terminé synthétique, écrit par le vrai dépôt");
+        const auto octetsTermines=lire(actuel);
+        {
+            Application app(classique,true);
+            exige(app.routes().secondaire==R::RecommencerCapsules&&
+                !app.choisirVoyage(R::RecommencerCapsules,false,termine,graine+1)&&!app.choisirVoyage(R::RecommencerCapsules,true,produitReel,graine+1)&&lire(actuel)==octetsTermines,
+                "Terminé : refus sans confirmation");
+            exige(app.choisirVoyage(R::RecommencerCapsules,true,termine,graine+1)&&
+                app.jeu.etat().Stage==0&&lire(disque.archive(graine))==octetsTermines,
+                "Confirmation liée au point terminé : archive exacte puis vrai premier sas");
+        }
+        ecrit(actuel,"corrompu");
+        {
+            Application app(classique,true);
+            exige(app.routes().capsules==E::Invalide&&app.routes().secondaire==R::Aucune&&
+                !app.choisirVoyage(R::CreerCapsules,false,{},graine+2)&&
+                app.choisirVoyage(R::ReprendreAncien)&&lire(actuel)=="corrompu",
+                "V3 corrompu : seul V2 accessible, fichiers protégés");
+        }
+        exige(lire(classique)==v1&&lire(ferro2)==v2,"La route produit V3 ne réécrit ni V1 ni V2");
+        son::detail::arreter();
+    }
 #endif
     return 0;
 }
@@ -2077,7 +2235,7 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
 }
 #endif
 int application(HINSTANCE programme,int montrer,bool warp){
-    Application a(win::destinationVoyage());
+    Application a(win::destinationVoyage(),true);
     a.lireCroisiere();
     win::XInput manette;
     const auto f=creerFenetre(programme,a);
@@ -2130,7 +2288,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
                      std::to_wstring(bossvoyage::requis(a.jeu.stage()));
             if(e.bBallStuck&&a.actif)nom+=L" · Lance la bille pour avancer";
             else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
-            if(a.sauvegardes.avertissement())nom+=L" · Point de Voyage non sauvegardé";
+            if(a.sauvegardes.avertissement()||a.echecV3)nom+=L" · Point de Voyage non sauvegardé";
             SetWindowTextW(f,nom.c_str());
         }
         a.dessiner(float(elapsed));

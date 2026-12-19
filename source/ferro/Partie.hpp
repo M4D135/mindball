@@ -40,6 +40,7 @@ public:
     // Démo publique : entrée séparée, même moteur, route qualifiée et sans profil.
     static constexpr unsigned secondesPresentation=180;
     bool demarrerPresentation();
+    void croisiereRapide(bool active){Simulation.SetCroisiereRapide(active);}
     FRicocheyInputFrame pilotePresentation() const;
 
     bool demarrerArcade();

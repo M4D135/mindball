@@ -3,13 +3,43 @@
 #include <cstdio>
 #include <set>
 
+static void vitesseVol(){
+    FRicocheySimulation normal, rapide;
+    normal.Reset("CROISIERE",ERicocheyRunMode::Infinite);
+    rapide=normal;
+    rapide.SetCroisiereRapide(true);
+    FRicocheyInputFrame in{};
+    in.bAdvance=true;
+    for(int i=0;i<80;++i){normal.StepFixed(in);rapide.StepFixed(in);}
+    assert(normal.GetState().Speed==500.f&&rapide.GetState().Speed==525.f);
+    in.bBoost=true;
+    for(int i=0;i<85;++i){normal.StepFixed(in);rapide.StepFixed(in);}
+    assert(normal.GetState().Speed==1400.f&&rapide.GetState().Speed==1400.f);
+    for(bool rapide:{false,true}){
+        FRicocheySimulation prise;
+        prise.Reset("DUB",ERicocheyRunMode::Infinite);
+        prise.SetCroisiereRapide(rapide);
+        prise.SetQaState(25,810,0,139);
+        auto sans=prise;
+        prise.SetStagePayload({{ERicocheyPowerUpKind::Ganja,0,0,15,false}},{});
+        FRicocheyInputFrame axe{};
+        axe.bPaddleAbsolute=axe.bAdvance=true;
+        prise.StepFixed(axe);sans.StepFixed(axe);
+        assert(prise.IsPowerUpTaken(0));
+        assert(std::abs(prise.GetState().BallDepthVelocity-.6f*sans.GetState().BallDepthVelocity)<.01f);
+    }
+    printf("Croisière volontaire 500/525 ; même cible turbo 1400 et même effet Dub ×0,6.\n");
+}
+
 int main(){
+    vitesseVol();
     using E=ERicocheySimEvent;
     constexpr int ticks=120*Partie::secondesPresentation;
     for(const auto dims:{FVector2D(1376,774),FVector2D(800,600),FVector2D(440,680)}){
-        Partie demo;
-        demo.fenetre(dims.X,dims.Y);
-        assert(demo.demarrerPresentation());
+        Partie demo, temoin;
+        demo.fenetre(dims.X,dims.Y);temoin.fenetre(dims.X,dims.Y);
+        demo.croisiereRapide(true); // réglage d'une partie précédente
+        assert(demo.demarrerPresentation()&&temoin.demarrerPresentation());
         unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0,poussees=0;
         std::set<int> identites; double maxVitesse=0;
         double premierVolume=demo.stage().Span;
@@ -41,7 +71,8 @@ int main(){
             if(prochaine==0&&e.Travel>=72.&&entreePlan==0)entreePlan=t;
             if(prochaine==0&&e.Travel>=690.&&sortiePlan==0)sortiePlan=t;
             assert(!e.bBallStuck||(commande.bLaunch&&!commande.bAdvance));
-            demo.pas(commande);
+            demo.pas(commande);temoin.pas(commande);
+            assert(demo.trajectoireQA()==temoin.trajectoireQA());
             lance+=collee&&!e.bBallStuck;
             if(t<120&&e.BallDepth>profondeurInitiale)premierService=true;
             for(const auto& evt:demo.evenements()){

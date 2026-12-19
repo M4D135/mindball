@@ -280,6 +280,10 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME ganja_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/verifier_dub.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(ganja_collecte_parite_slow ganja_pcm_mixeur_windows PROPERTIES TIMEOUT 90)
+    add_test(NAME prologue_trois_signatures_pcm_windows COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/verifier_prologue_pcm.py" "$<TARGET_FILE:RenduMiragesWindows>"
+        "${CMAKE_CURRENT_BINARY_DIR}" "${FERRO}/tests/ComparerVisionsPrecoces.py")
+    set_tests_properties(prologue_trois_signatures_pcm_windows PROPERTIES TIMEOUT 160)
 endif()
 if(RICOCHEY_PARITE_QA)
     add_executable(ControleSyncope "${FERRO}/tests/SyncopeInfini.cpp" "${FERRO}/Portes.cpp"
@@ -301,13 +305,15 @@ endif()
 if(RICOCHEY_PARITE_QA)
     add_library(CoeurRaccordQA OBJECT "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp"
         "${FERRO}/Partie.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")
-    foreach(banc RaccordBalle RaccordAudio ColleSolide BilleLibreSas ChampOpaque ServiceBalle SphereMobile VolumeBrique VolumeObstacle)
+    foreach(banc RaccordBalle RaccordAudio ColleSolide BilleLibreSas TrameAmiga DubRespiration Effets ChampOpaque ServiceBalle SphereMobile VolumeBrique VolumeObstacle)
         add_executable(Controle${banc} "${FERRO}/tests/${banc}.cpp" $<TARGET_OBJECTS:CoeurRaccordQA>)
     endforeach()
     target_sources(ControleServiceBalle PRIVATE "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    target_sources(ControleTrameAmiga PRIVATE "${FERRO}/Portes.cpp")
+    target_sources(ControleEffets PRIVATE "${PRIVE}/RicocheyGamepadControls.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
     target_sources(ControleRaccordAudio PRIVATE "${FERRO}/Son.cpp")
     target_link_libraries(ControleRaccordAudio PRIVATE winmm)
-    foreach(cible CoeurRaccordQA ControleRaccordBalle ControleRaccordAudio ControleColleSolide ControleBilleLibreSas ControleChampOpaque
+    foreach(cible CoeurRaccordQA ControleRaccordBalle ControleRaccordAudio ControleColleSolide ControleBilleLibreSas ControleChampOpaque ControleTrameAmiga ControleDubRespiration ControleEffets
                   ControleServiceBalle ControleSphereMobile ControleVolumeBrique ControleVolumeObstacle)
         target_include_directories(${cible} PRIVATE "${FERRO}" "${FERRO}/tests" "${GEN}" "${MOTEUR}/Public")
         target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
@@ -321,6 +327,9 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME collisions_raccord_audio_pcm COMMAND ControleRaccordAudio)
     add_test(NAME collisions_colle_contre_sas_reel COMMAND ControleColleSolide)
     add_test(NAME collisions_bille_libre_contre_sas_reel COMMAND ControleBilleLibreSas)
+    add_test(NAME prologue_sas_amiga_contours_et_collisions COMMAND ControleTrameAmiga)
+    add_test(NAME prologue_ganja_collecte_et_confort COMMAND ControleDubRespiration)
+    add_test(NAME prologue_effets_et_confort COMMAND ControleEffets)
     add_test(NAME collisions_champ_opaque_exact COMMAND ControleChampOpaque)
     add_test(NAME collisions_service_differe COMMAND ControleServiceBalle)
     add_test(NAME collisions_mobiles_exactes COMMAND ControleSphereMobile)

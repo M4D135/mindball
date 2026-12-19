@@ -328,6 +328,7 @@ void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule v
 #endif
     const auto spectre=brume?S::Brume:capsule==B::Glue?S::Etirement:capsule==B::Slow?S::Traine:
         capsule==B::Fast?S::Repli:capsule==B::Pierce?S::Prisme:capsule==B::Twin?S::Jumeau:
+        capsule==B::Life?S::Sillage:capsule==B::Multi?S::TroisEchos:capsule==B::Bigger?S::Expansion:
         capsule==B::RealiteRouge?S::RealiteRouge:capsule==B::RealiteBleue?S::RealiteBleue:S::Verre;
     const auto dose=confort?0u:unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);
     const auto arrangement=capsule==B::Slow&&(ganja||variante==VarianteCapsule::Ganja)&&dose>0?dubGanja:0u;

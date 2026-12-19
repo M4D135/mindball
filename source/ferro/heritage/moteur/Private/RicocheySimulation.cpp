@@ -654,7 +654,11 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     // Meme echelle que les stages Godot : avance 500, boost x2.8.
     const float DifficultySpeed = Difficulty == 0 ? 0.90f : Difficulty == 2 ? 1.12f : 1.0f;
-    const float TargetSpeed = (Input.bBoost ? 1400.0f : (Input.bAdvance ? 500.0f : 0.0f)) * DifficultySpeed;
+    float Croisiere=500.0f;
+#if defined(RICOCHEY_FERRO_CORE)
+    if(CroisiereRapide)Croisiere=525.0f;
+#endif
+    const float TargetSpeed = (Input.bBoost ? 1400.0f : (Input.bAdvance ? Croisiere : 0.0f)) * DifficultySpeed;
     const float Acceleration = (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
     State.Speed = FMath::FInterpConstantTo(State.Speed, TargetSpeed, Dt, Acceleration);
     if (State.BallDepth > 0.0f && State.BallDepth < 320.0f && State.BallDepthVelocity > 0.0f)

@@ -14,7 +14,7 @@ int main(int argc,char** argv){
     using E=ERicocheySimEvent;
     if(argc!=4)return 2;
     const std::string_view nom=argv[1],mode=argv[2];
-    const auto kind=nom=="realite-rouge"?B::RealiteRouge:nom=="realite-bleue"?B::RealiteBleue:nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:nom=="glue"?B::Glue:B::Fog;
+    const auto kind=nom=="life"?B::Life:nom=="multi"?B::Multi:nom=="bigger"?B::Bigger:nom=="realite-rouge"?B::RealiteRouge:nom=="realite-bleue"?B::RealiteBleue:nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:nom=="glue"?B::Glue:B::Fog;
     const bool confort=mode=="confort"||mode=="dub-confort",sec=mode=="sec";
     const bool dub=mode=="dub"||mode=="dub-confort";
     const bool nonPris=mode=="non-pris", chaud=mode=="confort-chaud";
@@ -34,12 +34,27 @@ int main(int argc,char** argv){
     son::detail::demarrer();
     struct Fin { ~Fin(){son::detail::arreter();} } fermer;
     Partie partie;
-    if(!partie.demarrer(ERicocheyRunMode::Episode1))return 4;
-    partie.fenetre(1100,690);
-    FRicocheyStageData secteur;secteur.Span=8000;
-    FRicocheyPowerUpData objet;
-    objet.Id="miroir-capsule";objet.Kind=nom.starts_with("realite-")?nom.data():nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":nom=="glue"?"glue":"fog";objet.Z=nonPris?7200.f:0.f;
-    secteur.PowerUps.Add(objet);partie.sectionCoqueQA(secteur);
+    const bool debutVoyage=(nom=="life"||nom=="multi"||nom=="bigger")&&!nonPris;
+    int collecteVoyage=-1;
+    if(debutVoyage){
+        if(!partie.demarrerVoyage())return 4;
+        partie.fenetre(1100,690);
+        for(int tick=0;tick<120*220&&partie.etat().Stage<3&&!partie.perdu();++tick){
+            auto entree=partie.pilote();entree.bAdvance=true;entree.bLaunch=partie.etat().bBallStuck;
+            partie.pas(entree);
+            for(const auto& evt:partie.evenements())if(evt.Type==E::PowerUp&&evt.Aux==int(kind))collecteVoyage=tick;
+            if(collecteVoyage>=0)break;
+        }
+        if(collecteVoyage<0)return 5;
+        printf("Voyage sans saut, collecte au pas %d, secteur %d.\n",collecteVoyage,partie.etat().Stage+1);
+    }else{
+        if(!partie.demarrer(ERicocheyRunMode::Episode1))return 4;
+        partie.fenetre(1100,690);
+        FRicocheyStageData secteur;secteur.Span=8000;
+        FRicocheyPowerUpData objet;
+        objet.Id="miroir-capsule";objet.Kind=(nom=="life"||nom=="multi"||nom=="bigger"||nom.starts_with("realite-"))?nom.data():nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":nom=="glue"?"glue":"fog";objet.Z=nonPris?7200.f:0.f;
+        secteur.PowerUps.Add(objet);partie.sectionCoqueQA(secteur);
+    }
     // Conserve la vraie collecte de la simulation, et non un appel direct
     // au filtre à dosage fixe. La scène est un seul sas contrôlé.
     fx::Effets effets;
@@ -53,7 +68,7 @@ int main(int argc,char** argv){
     for(int tick=0;tick<13*120;++tick){
         const bool pendantConfort=confort||(chaud&&tick>=600);
         if(tick==120){
-            partie.pas({});
+            if(!debutVoyage)partie.pas({});
             for(const auto& evt:partie.evenements())if(evt.Type==E::PowerUp&&evt.Aux==int(kind))ramassee=true;
             if(ramassee==nonPris)return 5;
             effets.pas(partie,{.4f,.8f,1,1},pendantConfort);

@@ -44,7 +44,7 @@ jobs:
           if (-not (Select-String -Quiet -SimpleMatch 'resultat OK' build-ricochey/Ricochey-WARP.txt)) {
             throw 'Le journal du jeu ne confirme pas le test Direct3D.'
           }
-      - name: Vérifier la serre Direct3D depuis la pose de référence
+      - name: Compiler et exécuter les tests Windows étendus (CTest + poses WARP)
         shell: pwsh
         run: |
           cmake -S source/ferro/windows -B build-parite -A x64 -DRICOCHEY_PARITE_QA=ON
@@ -55,6 +55,9 @@ jobs:
           $status = $LASTEXITCODE
           if (Test-Path build-parite/Ricochey-WARP.txt) { Get-Content build-parite/Ricochey-WARP.txt }
           if ($status -ne 0) { exit $status }
+      - name: Comparer les images Direct3D et les masques de référence
+        shell: pwsh
+        run: |
           python source/ferro/windows/verifier_ferrures.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_lumiere_ferrures.py build-parite

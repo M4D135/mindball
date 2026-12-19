@@ -46,8 +46,8 @@ struct Effets {
         // optique : réfraction radiale signée, torsion, dispersion, fréquence
         // spatiale. radio : mélange temporaire du son, jamais son volume.
         constexpr Capsule profils[]={
-            {{.35f,1,.35f,1},{ .35f, .31f,.36f,16.f},0,Prisme,false},   // vie : respiration
-            {{.11f,.81f,1,1},{ .96f, .20f,.60f,11.f},0,Prisme,true},    // agrandissement
+            {{.35f,1,.35f,1},{ .35f, .31f,.36f,16.f},.29f,Prisme,false},   // vie : respiration
+            {{.11f,.81f,1,1},{ .96f, .20f,.60f,11.f},.33f,Prisme,true},    // agrandissement
             {{1,.51f,.23f,1},{-.79f, .27f,.48f,22.f},0,Prisme,false},   // contraction
             {{1,.79f,.14f,1},{ .22f, .09f,.84f,34.f},0,Rangee,false},   // x2
             {{.13f,1,.73f,1},{ .54f, .48f,.25f,19.f},0,Prisme,false},   // verre vert
@@ -56,7 +56,7 @@ struct Effets {
             {{.24f,.57f,1,1},{ .28f,-.29f,.26f, 8.f},.34f,Courant,false},// traînée
             {{1,.30f,.16f,1},{ .79f, .80f,.93f,31.f},.27f,Courant,true},// accélération
             {{.19f,1,.60f,1},{ .42f, .15f,1.f,40.f},.31f,Rangee,true}, // coupe
-            {{.55f,.24f,1,1},{ .53f, .88f,.89f,26.f},0,Orbites,true},   // multibille
+            {{.55f,.24f,1,1},{ .53f, .88f,.89f,26.f},.36f,Orbites,true},   // multibille
             {{.35f,.90f,1,1},{-.33f,-.86f,.74f,29.f},.21f,Orbites,false},// jumeau
             {{1,.19f,.67f,1},{ .39f, .60f,.70f,17.f},0,Prisme,true},
             {{.43f,.98f,.30f,1},{ .34f,-.35f,.31f,8.f},.34f,Courant,true},// Ganja : traînée verte, dub
@@ -65,6 +65,21 @@ struct Effets {
         };
         const unsigned i=unsigned(k);
         return profils[i<std::size(profils)?i:std::size(profils)-1];
+    }
+    enum Relief { Optique=0, Conte=8, Cassure=16, Caustique=24, Cristaux=32, Dub=40 };
+    static constexpr Relief reliefCapsule(ERicocheyPowerUpKind genre,bool fortunes=true){
+        using B=ERicocheyPowerUpKind;
+        switch(genre){
+            case B::Life: return fortunes?Conte:Optique;
+            case B::Multi: return fortunes?Cristaux:Optique;
+            case B::Bigger: return fortunes?Dub:Optique;
+            case B::Glue: return Conte;
+            case B::Fog: return Cristaux;
+            case B::Ganja: return Dub;
+            case B::RealiteRouge: return Cassure;
+            case B::RealiteBleue: return Caustique;
+            default: return Optique;
+        }
     }
     float arcade=0,quantiteRadio=0,dureeVision=0;
     bool visionRamassee=false;

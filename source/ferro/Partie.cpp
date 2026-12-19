@@ -9,6 +9,8 @@
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
 #include "BossVoyage.hpp"
+#include "TrameAmiga.hpp"
+#include <cstdlib>
 #include "CloisonBriques.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
@@ -307,6 +309,15 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
             for(auto& o:stage.PowerUps)o.Z*=echelle;
             for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
             for(auto& o:stage.Finishes)o.Z*=echelle;
+            // Une respiration après les premières salles, au-delà de
+            // toutes les cargaisons mobiles et à distance du dernier sas.
+            // La Chambre de résonance conserve son propre rendez-vous.
+            if(c==0&&i==4){
+                FRicocheyPowerUpData pause;
+                pause.Id="capsule-ganja-respiration";pause.Kind="ganja";
+                pause.X=112.f;pause.Y=-63.f;pause.Z=7020.f;
+                stage.PowerUps.Add(pause);
+            }
             // Une paire hors axe au début de la section 75, bien avant
             // le premier panneau et assez tôt pour vivre les 10 s de vision.
             if(c==2&&i==20)for(int signe:{-1,1}){
@@ -317,6 +328,10 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
             }
             if(LevelPack.Num()==cloisonbriques::sectionPrisme)
                 cloisonbriques::ajouterPrisme(stage);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(!std::getenv("RICOCHEY_QA_TRAME_TEMOIN"))
+#endif
+                trameamiga::adapter(stage,LevelPack.Num());
             total+=stage.Span;
             LevelPack.Stages.Add(std::move(stage));
         }
@@ -389,6 +404,7 @@ bool Partie::demarrerPresentation(){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
     if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1))return false;
+    croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
     // Ravitaillements réels du parcours de présentation, visibles avant
     // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
     auto& secteur=LevelPack.Stage(CurrentStageIndex);
@@ -624,6 +640,49 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
     // Décalage annoncé avant l'ouverture ; retour au centre derrière elle.
     // Les échantillons sont pris en espace monde, pas dans l'écran ou le fondu.
     constexpr double portee=160;
+    // Un sas isolé possède deux bords réels et une seule voie latérale.
+    // Ne pas faire dépendre la trajectoire de l'œil d'une marche de 32 cm
+    // avant sa face. Une caisse ou plusieurs sas rapprochés gardent le
+    // planificateur existant ; on ne déplace ni le Z ni la focale.
+    const FRicocheyGateData* sas=nullptr;
+    double bord=0.,debut=0.,fin=0.;
+    const auto tranches={std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}};
+    for(const auto& [niveau,origine]:tranches){
+        if(!niveau)continue;
+        for(const auto& g:niveau->Gates){
+            const auto avant=origine+g.Z, arriere=avant+std::clamp(g.Thickness,40.f,700.f);
+            if(z+portee<avant-marge-5.||z-portee>arriere+marge+5.)continue;
+            sas=&g;debut=avant;fin=arriere;
+            bord=z<avant?avant-marge-5.:arriere+marge+5.;
+        }
+    }
+    bool isole=sas&&sas->Holes.Num()==1;
+    // Déterminer le voisinage par le sas, non par la position instantanée
+    // de l'œil : l'entrée d'une caisse dans la fenêtre n'est pas un switch.
+    const auto procheSas=[&](double a,double b){
+        return a<=fin+2*(portee+marge+5.)&&b>=debut-2*(portee+marge+5.);
+    };
+    if(isole)for(const auto& [niveau,origine]:tranches){
+        if(!niveau)continue;
+        for(const auto& g:niveau->Gates)
+            if(&g!=sas&&procheSas(origine+g.Z,origine+g.Z+std::clamp(g.Thickness,40.f,700.f)))isole=false;
+        for(const auto& b:niveau->Obstacles){
+            const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+            const auto c=origine+b.Z+b.Depth*.5;
+            const auto r=incline?.5*std::hypot(b.Width,b.Height,b.Depth):b.Depth*.5;
+            if(procheSas(c-r,c+r))isole=false;
+        }
+    }
+    if(isole){
+        const double signe=bord>z?1.:-1.;
+        const auto autre=navigation(bord+signe*.1-5.,bord+signe*.1+5.,marge,{},temps());
+        if(!autre.solide){
+            const double u=std::clamp(1.-std::abs(bord-z)/portee,0.,1.);
+            const auto cible=autre.axe*(u*u*(3.-2.*u));
+            if(!navigation(z-5.,z+5.,marge,cible,temps(),false).solide)
+                return {cible.X,cible.Y,z};
+        }
+    }
     for(const double d:{32.,64.,96.,128.,160.}){
         for(const double sens:{1.,-1.}){
             const double p=z+sens*d;
@@ -633,8 +692,7 @@ Partie::PointVue Partie::vueSecurisee(bool confort) const{
                 // L'axe du sas anticipé est valide là-bas, pas forcément
                 // ici. Interdire à l'œil de pénétrer une caisse voisine.
 #if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(TEMOIN_COQUE_CHEAT)
-                // Compilé uniquement dans le petit témoin QA, jamais dans le jeu.
-                return {loin.axe.X*poids,loin.axe.Y*poids,z};
+                return {loin.axe.X*poids,loin.axe.Y*poids,z}; // témoin de QA seul
 #else
                 const auto cible=loin.axe*poids;
                 if(!navigation(z-5,z+5,marge,cible,temps(),false).solide)

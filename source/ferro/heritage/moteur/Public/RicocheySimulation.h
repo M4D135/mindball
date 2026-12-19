@@ -223,6 +223,9 @@ public:
         bool bBumper);
     void SetWorldHalfExtents(const FVector2D& InWorldHalfExtents);
     float GetEffectivePaddleHalf(const FVector2D& InWorldHalfExtents) const;
+#if defined(RICOCHEY_FERRO_CORE)
+    void SetCroisiereRapide(bool active) { CroisiereRapide=active; }
+#endif
     void SetDifficulty(int32 InDifficulty) { Difficulty = FMath::Clamp(InDifficulty, 0, 2); }
     int32 GetDifficulty() const { return Difficulty; }
     // Rampes de vitesse par stage de l'oracle (_ball_speed_cap/_launch_speed).
@@ -327,5 +330,8 @@ private:
     TArray<bool> PowerUpTaken;
     TArray<FRicocheySimMagnet> Magnets;
     int32 Difficulty = 1;
+#if defined(RICOCHEY_FERRO_CORE)
+    bool CroisiereRapide=false;
+#endif
     FVector2D WorldHalfExtents = FVector2D(564.0f, 260.0f);
 };

@@ -132,7 +132,7 @@ int main(){
             assert(vol.etat().Paddle==poseRaquette);
             auto projetee=[](const scene::Scene& s){
                 const auto o=std::find_if(s.objets.begin(),s.objets.end(),
-                    [](const auto& a){return int(a.pose.centre.w)==scene::Verre;});
+                    [](const auto& a){return a.pose.centre.w==scene::Verre;});
                 assert(o!=s.objets.end());
                 const auto& c=s.vue;
                 const auto q=o->pose.centre;
@@ -178,6 +178,17 @@ int main(){
     assert(arcade.doseCapsule(false)==0.f&&arcade.deformationSon(false)==0.f);
     arcade.avancer(1.35f,false);
     assert(arcade.intensiteArcade(0,false).x==0.f);
+    using R=fx::Effets::Relief;
+    for(const auto [type,relief]:{std::pair{B::Life,R::Conte},std::pair{B::Multi,R::Cristaux},std::pair{B::Bigger,R::Dub}}){
+        assert(fx::Effets::reliefCapsule(type)==relief&&fx::Effets::reliefCapsule(type,false)==R::Optique);
+        arcade=fx::Effets{};
+        arcade.accentArcade(type);arcade.avancer(.5f,false);
+        assert(arcade.doseCapsule(false)==0.f); // jamais au seul changement d'ambiance
+        arcade.bonus(type);arcade.avancer(.56f,false);
+        assert(arcade.doseCapsule(false)>.95f&&arcade.doseCapsule(true)==0.f);
+        arcade.avancer(fx::Effets::dureeCapsule(type),false);
+        assert(arcade.doseCapsule(false)==0.f);
+    }
     unsigned gels=0,pastilles=0,radio=0;
     for(unsigned i=0;i<13;++i){
         const auto type=static_cast<B>(i);const auto p=fx::Effets::profilCapsule(type);

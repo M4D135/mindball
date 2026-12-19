@@ -30,7 +30,7 @@
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
-constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,Titre=110,LangueFR=201,LangueEN=202,LangueES=203;
+constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,Titre=110,Croisiere=111,LangueFR=201,LangueEN=202,LangueES=203;
 std::wstring large(std::string_view texte){
     if(texte.empty())return {};
     const auto taille=static_cast<int>(texte.size());
@@ -64,6 +64,7 @@ struct Application {
     win::ReprisesVoyageLocales sauvegardes;
     explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
+    bool croisiere=false;
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
     bool tailleCapture=false;
     int selection=Voyage;
@@ -146,6 +147,7 @@ struct Application {
         if(quoi==Infini)jeu=Partie{ERicocheyBareme::Ferro};
         const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf):jeu.demarrer(ERicocheyRunMode::Infinite);
         if(!ok)return;
+        jeu.croisiereRapide(croisiere);
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;focusTitre=win::CibleAccueil::Aucune;
         if(quoi==Voyage&&!reprendre)enregistrer();
         son::filtreBonus(0.f);
@@ -213,6 +215,12 @@ struct Application {
             const auto options=GetSubMenu(GetMenu(fenetre),1);
             if(const auto langue=GetSubMenu(options,3))CheckMenuRadioItem(langue,LangueFR,LangueES,n,MF_BYCOMMAND);
             repeindre();return;
+        }
+        if(n==Croisiere){
+            croisiere=!croisiere;
+            // La prochaine partie lit le choix ; aucun changement en plein vol.
+            CheckMenuItem(GetMenu(fenetre),Croisiere,MF_BYCOMMAND|(croisiere?MF_CHECKED:MF_UNCHECKED));
+            return;
         }
         if(presentation){quitterDemo();return;}
         if(n==Titre){revenirTitre();return;}
@@ -770,6 +778,7 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(langue,MF_STRING,LangueES,L"Español");
     CheckMenuRadioItem(langue,LangueFR,LangueES,LangueFR,MF_BYCOMMAND);
     AppendMenuW(reglages,MF_POPUP,reinterpret_cast<UINT_PTR>(langue),L"Langue · Accueil et aide en vol");
+    AppendMenuW(reglages,MF_STRING,Croisiere,L"Croisière rapide · 525 cm/s (+5 %)");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);

@@ -21,11 +21,11 @@ inline Point unitaire(Point p){
     return {p.x/n,p.y/n,p.z/n};
 }
 constexpr bool active(const Base& b){return b.droite.w>.5f;}
-inline Plan visee(Point oeil,Point cible,Point demi, bool support=false,bool silhouette=false,bool confort=false){
+inline Plan visee(Point oeil,Point cible,Point demi, bool support=false,bool silhouette=false,bool confort=false,float avantMin=.70f){
     if(!support||!silhouette||confort||!fini(oeil)||!fini(cible)||!fini(demi)||
        std::abs(oeil.x)+40.f>=demi.x||std::abs(oeil.y)+40.f>=demi.y)return {};
     const auto avant=unitaire(cible-oeil);
-    if(avant.z<.70f)return {}; // Ne pas filmer hors de la portion connue du corridor.
+    if(scalaire(avant,avant)<.99f||avant.z<avantMin)return {}; // Refuser segments dégénérés ou non couverts.
     const auto droite=unitaire(croix({0,1,0},avant));
     const auto verticale=croix(avant,droite);
     const bool identite=avant.x==0.f&&avant.y==0.f&&avant.z==1.f;
@@ -35,11 +35,11 @@ inline Plan visee(Point oeil,Point cible,Point demi, bool support=false,bool sil
 // Repère de RealisationDemo (cm, radians), signé comme le pilote Metal :
  // +Y monde descend à l'écran par la négation dans le clip.
 inline Plan orienter(Point oeil,float lacet,float tangage,float focale,Point demi,
-                     bool support,bool silhouette,bool confort){
+                     bool support,bool silhouette,bool confort,bool viseeControlee=false){
     if(!std::isfinite(lacet)||!std::isfinite(tangage)||!std::isfinite(focale)||focale<=0.f)return {};
     const Point avant{std::sin(lacet)*std::cos(tangage),std::sin(tangage),std::cos(lacet)*std::cos(tangage)};
     auto p=visee(oeil,{oeil.x+800.f*avant.x,oeil.y+800.f*avant.y,oeil.z+800.f*avant.z},
-                 demi,support,silhouette,confort);
+                 demi,support,silhouette,confort,viseeControlee?-.55f:.70f);
     if(active(p.base))p.focale=focale;
     return p;
 }

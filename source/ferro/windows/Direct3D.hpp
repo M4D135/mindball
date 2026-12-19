@@ -23,8 +23,10 @@
 #include <system_error>
 
 using Microsoft::WRL::ComPtr;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
 #include "CameraDemo.hpp"
+#include "../RealisationDemo.hpp"
+#include "../NavetteR01.hpp"
 #endif
 namespace win {
 inline void verifier(HRESULT r,const char* operation){
@@ -94,17 +96,46 @@ class Moteur {
     ComPtr<ID3D11RenderTargetView> cible;
     ComPtr<ID3D11DepthStencilView> profondeur;
     ComPtr<ID3D11VertexShader> vertex;
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
     ComPtr<ID3D11VertexShader> vertexDemo;
+    ComPtr<ID3D11PixelShader> pixelDemo;
+    std::array<Maillage,navetter01::Nombre> navette;
+    std::optional<float> navetteZ;
+    unsigned trianglesNavette=0;
+    float avantNavette=0.f;
+    bool navetteEssaye=false,cameraDemoEssaye=false;
     ComPtr<ID3D11Buffer> constanteDemo;
     const windemo::Plan* planCameraQA=nullptr;
+    bool preparerNavette(){
+        if(navetteEssaye)return bool(navette[navetter01::Verriere].buffer);
+        navetteEssaye=true;
+        try{
+            const auto lots=navetter01::maillage<Sommet>();
+            decltype(navette) resultat;
+            size_t total=0;
+            for(size_t k=0;k<lots.size();++k){
+                if(lots[k].empty()||lots[k].size()%3)return false;
+                total+=lots[k].size()/3;
+                for(const auto& v:lots[k])avantNavette=std::max(avantNavette,v.p.z);
+            }
+            if(total<1550||total>navetter01::budgetTriangles)return false;
+            for(size_t k=0;k<lots.size();++k)resultat[k]=charger(lots[k]);
+            navette=std::move(resultat);
+            trianglesNavette=unsigned(total);
+            return true;
+        }catch(const std::runtime_error&){return false;}
+    }
     bool initialiserCameraDemoQA(){
-        if(vertexDemo&&constanteDemo)return true;
+        if(cameraDemoEssaye)return bool(vertexDemo&&pixelDemo&&constanteDemo);
+        cameraDemoEssaye=true;
         try{
             const D3D_SHADER_MACRO options[]={{"RICO_CAMERA_DEMO_QA","1"},{nullptr,nullptr}};
             const auto code=compiler(ressources/L"Jeu.hlsl","tunnelDemo","vs_5_0",options);
             verifier(gpu->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,
                      vertexDemo.ReleaseAndGetAddressOf()),"Sommet caméra Démo QA");
+            const auto surface=compiler(ressources/L"Jeu.hlsl","surfaceDemo","ps_5_0",options);
+            verifier(gpu->CreatePixelShader(surface->GetBufferPointer(),surface->GetBufferSize(),nullptr,
+                     pixelDemo.ReleaseAndGetAddressOf()),"Matière navette Démo");
             D3D11_BUFFER_DESC b{};b.ByteWidth=sizeof(windemo::Base);
             b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             verifier(gpu->CreateBuffer(&b,nullptr,constanteDemo.ReleaseAndGetAddressOf()),"Base caméra Démo QA");
@@ -343,7 +374,36 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+    unsigned trianglesVaisseauDemo()const{return trianglesNavette;}
+    float nezVaisseauDemo()const{return avantNavette;}
+    bool preparerExterieurDemo(){return preparerNavette()&&initialiserCameraDemoQA();}
+    bool rendreExterieurDemo(const scene::Scene& plan,const realisationdemo::Plan& p,float z,bool cockpit,bool presenter
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+                             ,bool temoinSansNavette=false
+#endif
+    ){
+        if(!p||!std::isfinite(z)||plan.vue.ambiance.w>.5f||
+            !realisationdemo::format(plan.vue.projection.x,plan.vue.projection.y)||
+            !realisationdemo::navetteCadree(p,z,plan.vue.projection.x/plan.vue.projection.y,plan.vue.monde.y)||
+            !preparerExterieurDemo()||z+avantNavette+30.f>=plan.vue.monde.z)return false;
+        const auto orientation=windemo::orienter({p.oeil.x,p.oeil.y,p.oeil.z},p.lacet,p.tangage,p.focale,
+            {plan.vue.monde.x,plan.vue.monde.y,0.f},true,true,false,true);
+        if(!windemo::active(orientation.base))return false;
+        struct Nettoie{
+            const windemo::Plan*& p;std::optional<float>& z;
+            ~Nettoie(){p=nullptr;z.reset();}
+        } garde{planCameraQA,navetteZ};
+        planCameraQA=&orientation;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(!temoinSansNavette)
+#endif
+            navetteZ=z;
+        // Exactement comme Metal pour un plan extérieur : aucune image du
+        // miroir ou des optiques axiales. Le HUD 2D reste dessinable.
+        rendre(plan,true,false,cockpit,presenter);
+        return true;
+    }
     // Ne modifie pas Scene/Partie, n'expose aucune commande joueur. Les
     // passes non portées restent au cockpit tant que la base n'est pas valide.
     bool rendreCameraDemoQA(const scene::Scene& scene,const windemo::Plan& plan){
@@ -370,7 +430,7 @@ public:
         commandes->PSSetConstantBuffers(7,1,&optique);
         commandes->UpdateSubresource(optique,0,nullptr,&vision,0,0);
         commandes->UpdateSubresource(cb[6],0,nullptr,&volume,0,0);
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
         if(planCameraQA){
             auto vue=plan.vue;
             const auto o=planCameraQA->oeil;vue.oeil={o.x,o.y,o.z,0};
@@ -379,6 +439,7 @@ public:
             commandes->UpdateSubresource(base,0,nullptr,&planCameraQA->base,0,0);
             commandes->VSSetConstantBuffers(8,1,&base);
             commandes->VSSetShader(vertexDemo.Get(),nullptr,0);
+            commandes->PSSetShader(pixelDemo.Get(),nullptr,0);
             commandes->UpdateSubresource(cb[1],0,nullptr,&vue,0,0);
         }else
 #endif
@@ -453,6 +514,21 @@ public:
         const auto viewport=[&](UINT w,UINT h){
             const D3D11_VIEWPORT v{0,0,float(w),float(h),0,1};commandes->RSSetViewports(1,&v);
         };
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+        const auto dessinerNavette=[&](size_t k){
+            const auto& m=navetter01::materiaux[k];
+            scene::Pose p{};
+            p.centre={0.f,0.f,*navetteZ,21.f};p.taille={1.f,1.f,1.f,0.f};
+            p.teinte={m.couleur[0],m.couleur[1],m.couleur[2],m.couleur[3]};
+            p.matiere={m.rugosite,m.metal,m.emission,float(k)};
+            const PoseGeometrie geom{p.centre,p.taille,{}};
+            commandes->UpdateSubresource(cb[0],0,nullptr,&p,0,0);
+            commandes->UpdateSubresource(cb[3],0,nullptr,&geom,0,0);
+            ID3D11Buffer* b=navette[k].buffer.Get();UINT zero=0;
+            commandes->IASetVertexBuffers(0,1,&b,&navette[k].pas,&zero);
+            commandes->Draw(navette[k].sommets,0);
+        };
+#endif
         const auto zSol=plan.vue.monde.y-3.5f;
         const auto passe=[&](bool miroir){
             auto& hdr=miroir?refletHDR:sceneHDR;
@@ -473,6 +549,10 @@ public:
                 if(o.pose.teinte.w<1){fondus.push_back(&o);continue;}
                 dessin(o);
             }
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+            if(!miroir&&navetteZ)
+                for(size_t k=0;k<navetter01::Verriere;++k)dessinerNavette(k);
+#endif
             // Une seule instanciation proche de l'œil, hors de la passe du
             // miroir et hors de la scène physique/collision.
             if(!miroir&&ferrures){
@@ -551,6 +631,9 @@ public:
                 for(const auto& o:plan.objets){
                     const int mat=int(o.pose.centre.w);
                     if(mat==scene::Verre||mat==scene::Fissure)dessin(o);
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+                if(navetteZ)dessinerNavette(navetter01::Verriere);
+#endif
                 }
             }
             commandes->OMSetRenderTargets(0,nullptr,nullptr);

@@ -20,8 +20,10 @@ cbuffer RefractionCapsule : register(b7) {
 #if defined(RICO_CAMERA_DEMO_QA)
 cbuffer BaseCameraDemo : register(b8) {float4 demoDroite,demoVerticale,demoAvant;};
 #define SOMMET_TUNNEL tunnelDemo
+#define MATIERE_TUNNEL surfaceDemo
 #else
 #define SOMMET_TUNNEL tunnel
+#define MATIERE_TUNNEL surface
 #endif
 Texture2D couleur : register(t0);
 Texture2D relief : register(t1);
@@ -308,13 +310,26 @@ static float2 pluieGravee(float3 q,float3 normale,float4 horloge){
     return float2(trace,trace*smoothstep(.73f,.90f,queue));
 }
 
-float4 surface(Sortie v) : SV_Target {
+float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
     const int mat=(int)centre.w;
     if(miroir.x>.5f)clip(miroir.y+.015f-v.position.y);
     const int secteur=(sections.y>.5f && v.position.z>=sections.x)?1:0;
     float3 q=v.position;
     float3 n=normalize(v.normale);
     float3 vue=normalize(oeil.xyz-q);
+#if defined(RICO_CAMERA_DEMO_QA)
+    if(mat==21){
+        const float3 lumiere=normalize(float3(-.44f,-.58f,-.66f));
+        const float rugosite=saturate(matiere.x),metal=saturate(matiere.y);
+        const float ndv=saturate(abs(dot(n,vue)));
+        const float3 environnement=ciel(reflect(-vue,n),1.2f+6.f*rugosite);
+        const float fresnel=.08f+.55f*pow(1.f-ndv,4.f);
+        const float3 reflet=min(environnement,float3(.60f,.70f,.80f))*(fresnel*(.20f+.70f*metal));
+        const float3 pigment=teinte.rgb*(.34f+.63f*saturate(dot(n,lumiere))+matiere.z);
+        const float alpha=teinte.a;
+        return float4((pigment+reflet)*alpha,alpha);
+    }
+#endif
     if(mat==15){
         const int acier=int(v.uv.x+.5f);
         const float3 albedo=acier==1?float3(.092f,.112f,.135f):acier==2?float3(.205f,.154f,.098f):

@@ -114,6 +114,9 @@ struct Application {
         return resultat==ERROR_SUCCESS;
     }
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
+#if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
+    realisationdemo::Realisateur realisateurDemo;
+#endif
     bool tailleCapture=false;
     int selection=Voyage;
     win::LangueAide langueAide=win::LangueAide::Francais;
@@ -282,6 +285,9 @@ struct Application {
         jeu=Partie{ERicocheyBareme::Ferro};
         jeu.fenetre(w,h);
         if(!jeu.demarrerPresentation(1,croisiere))return;
+#if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
+        realisateurDemo.nouveau();
+#endif
         effets={};pause=false;actif=presentation=true;relacher();
         focusTitre=win::CibleAccueil::Aucune;son::lancer();
     }
@@ -421,6 +427,10 @@ struct Application {
         }
         const auto n=scene::Scene::paletteNeon(jeu.stage().Theme,false);
         effets.pas(jeu,{n.x,n.y,n.z,n.w},confort);
+#if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
+        if(presentation)realisateurDemo.pas(jeu,true,confort,double(w),double(h),
+                                            effets.doseCapsule(confort)>.001f);
+#endif
         const bool turbo=entree.bBoost&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!jeu.etat().bBallStuck;
         son::ambiance(true,turbo,jeu.etat().Lives,jeu.arcade()?jeu.ciblesArcade():-1);
         son::pas(jeu,turbo);
@@ -460,6 +470,13 @@ struct Application {
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
         const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
         const auto optique=refracter?win::refraction(cadre,jeu,effets,confort,transeForte):win::Refraction{};
+#if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
+        if(presentation&&!confort&&realisationdemo::format(w,h)&&effets.doseCapsule(false)<=.001f){
+            // Charger avant la première coupe (sans effet sur la simulation).
+            rendu->preparerExterieurDemo();
+            if(rendu->rendreExterieurDemo(cadre,realisateurDemo.plan,realisationdemo::positionNavette(jeu),avecCockpit,presenter))return;
+        }
+#endif
         rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif,optique);
     }
 };
@@ -869,6 +886,42 @@ int essai(bool warp,const std::filesystem::path& log){
         out<<"Camera Démo QA (seule) : deux axes distincts "<<distinctions
            <<" ; repli original avec miroir octet identique "<<exact<<".\n";
     }
+#if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
+    {
+        Partie vol;
+        constexpr unsigned large=1100,haut=690;
+        vol.fenetre(large,haut);
+        bool valide=vol.demarrerPresentation(1,false)&&gpu.preparerExterieurDemo();
+        realisationdemo::Realisateur plans;fx::Effets action;
+        std::array<bool,4> obtenus{};
+        unsigned images=0;
+        while(valide&&images<3&&vol.etat().Tick<120*Partie::secondesPresentation&&!vol.perdu()){
+            if(vol.obstructionDemo()){valide=false;break;}
+            vol.pas(vol.pilotePresentation());
+            action.avancer(1.f/120.f,false);action.pas(vol,{.18f,.44f,1.f,1.f},false);
+            plans.pas(vol,true,false,large,haut,action.doseCapsule(false)>.001f);
+            const auto indice=size_t(plans.plan.genre);
+            if(!plans.plan||obtenus[indice])continue;
+            const auto trajet=vol.trajectoireQA();
+            scene::Scene vue;
+            vue.construire(vol,large,haut,false,false);
+            const auto type=std::wstring(L"Navette-R01-QA-")+std::to_wstring(indice);
+            const auto ancre=realisationdemo::positionNavette(vol);
+            const auto marge=float(vol.etat().Travel)-ancre-gpu.nezVaisseauDemo();
+            valide=marge>30.f&&gpu.rendreExterieurDemo(vue,plans.plan,ancre,false,false)&&
+                gpu.couleurs(log.parent_path()/(type+L"-Actif.bmp"))>500&&
+                gpu.rendreExterieurDemo(vue,plans.plan,ancre,false,false,true)&&
+                gpu.couleurs(log.parent_path()/(type+L"-Temoin.bmp"))>500;
+            // QA seule : un témoin confort du même tick doit refuser le plan.
+            vue.construire(vol,large,haut,false,true);
+            valide=valide&&!gpu.rendreExterieurDemo(vue,plans.plan,ancre,false,false)&&trajet==vol.trajectoireQA();
+            obtenus[indice]=valide;images+=unsigned(valide);
+            out<<"NAVETTE WIN32 QA : plan "<<indice<<" tick "<<vol.etat().Tick
+               <<" ; "<<gpu.trianglesVaisseauDemo()<<" triangles ; marge nez/vitre "<<marge<<" cm ; Confort/trace "<<valide<<".\n";
+        }
+        serre=serre&&valide&&images==3;
+    }
+#endif
     // Isoler la vraie déformation de la matière : signal d'onde identique
     // dans les deux images et seul le maillage relief est désactivé.
     const bool couloir=jeu.demarrer(ERicocheyRunMode::Episode1);

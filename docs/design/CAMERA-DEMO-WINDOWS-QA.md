@@ -26,3 +26,22 @@ aucune commande de joueur, case de menu ou caméra active en Démo publiée.
   si compilé avec QA : captures originale, fixe, poursuite et repli exacte
   dans le vrai pipeline Direct3D, trace des deux projections distinctes.
   Pas exécutée dans le lot actuel (pas de GPU, CI, push ni déploiement).
+
+## Candidat de raccord au vrai réalisateur
+Sur une branche distincte, l'option OFF par défaut RICOCHEY_DEMO_REALISATION_WIN
+prend le noyau authentique Dérive Windows, le réalisateur et les durées du
+pilote Mac, puis dessine la vraie R‑01 dans le pipeline Direct3D : sept lots,
+vitrage premultiplié au dernier passage, profondeur des objets physiques.
+Un plan fait défaut sans l'asset ou les shaders, si recadrage incompatible,
+vision forte, photosensibilité ou portrait ; même HUD disponible, retour
+immédiat à la vraie passe cockpit/miroir. Extérieur sans reflet axial comme
+sur Mac ; ce n'est pas une nouvelle règle de simulation. Le témoin sans
+navette de chaque plan ne modifie que ses appels Draw et sert à isoler
+l'empreinte visuelle dans les images WARP. Le binaire candidat ne remplace
+aucun téléchargement publié.
+
+La position de la vraie maquette suit désormais explicitement le point pilote
+commun bed6af0 (Travel moins 195 cm). Direct3D mesure le sommet le plus avancé
+du maillage GPU et refuse tout plan si le nez s'approche à 30 cm ou moins
+du plan de la raquette. La caméra suit la même ancre mais les objets
+physiques, la surface du jeu et la trajectoire restent inchangés.

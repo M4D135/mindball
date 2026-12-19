@@ -18,7 +18,7 @@ ses propres visuels, niveaux, sons et musiques.
   sans boost ni arrêt ; une partie réelle peut durer plus longtemps.
 - **Infini** : une nouvelle graine et un nouveau parcours à chaque départ,
   avec variations de couleurs, matières, formes, ouvertures et obstacles.
-  Les épisodes classiques restent accessibles à part.
+  Le pont de départ ne propose plus les anciens menus d’épisodes.
 
 Les bonus plient la lumière des murs et peuvent déformer le son. Le mode
 **Confort** désactive les distorsions. La physique ne dépend ni du fondu

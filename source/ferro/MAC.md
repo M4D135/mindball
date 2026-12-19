@@ -482,3 +482,24 @@ active. Dans cette zone, le shader déplace les sommets du maillage et recalcule
 les normales. Les parois reculent jusqu'à 68 cm ; les bords, rails, portes, sol
 et volumes de collision restent fixes. La réflexion reçoit le même relief.
 Le mode Confort reste à plat et ne prend pas le chemin de tessellation.
+
+## 0.1.4 en essai : vibrations et pont de départ
+
+Le titre ne présente que Voyage et Infini. Le clavier, la croix et le clic
+suivent les mêmes actions. Les niveaux hérités restent dans le Voyage,
+mais les entrées de l'ancien menu d'épisodes et sa démo ne sont plus
+exposées au titre public.
+
+Deux fronts d'onde peuvent traverser les parois simultanément, sans remise
+à zéro visuelle. Les contacts et les ramassages déterminent leur origine.
+L'horloge des effets lit la phase publiée par le rappel audio de lecture :
+les rails, la flexion du feuillage et la force du relief suivent le temps
+musical. L'effet retombe quand la musique est coupée ; Confort neutralise
+le mouvement lié au rythme. Les collisions et le tracé ne suivent pas le
+tempo.
+
+L'arrangement adapte sa couche aux chapitres et polarités sans couper la
+pulsation. Les gestes de jeu déclenchent des accents courts, calés sur
+une subdivision ; par exemple un choc, une capsule et un noyau de boss
+n'ont pas la même réponse. Il s’agit d’un moteur original inspiré du
+principe de musique interactive, pas d’une intégration iMUSE de LucasArts.

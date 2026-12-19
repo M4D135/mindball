@@ -75,7 +75,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>Ricochey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.4</string>
-<key>CFBundleVersion</key><string>48</string>
+<key>CFBundleVersion</key><string>49</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 <key>LSMinimumSystemVersion</key><string>$minimum_macos</string>
 <key>NSHighResolutionCapable</key><true/>

@@ -1,6 +1,14 @@
 # Ricochey
 
-## Statut du projet
+## Version Mac native (FERRO)
+
+[Versions Mac à télécharger](https://github.com/M4D135/ricochey-pack/releases)
+· [Contrôles, compilation et état de la parité Unreal](source/ferro/MAC.md).
+
+La préversion Apple Silicon est distincte de l'ancienne variante Godot
+décrite ci-dessous. Elle demande macOS 15 ou ultérieur.
+
+## Archives de la version Godot
 
 **Statut au 8 septembre 2026 : projet Ricochey conservé.** L'ancien site
 Web public a été retiré ; les sources Godot, niveaux et outils d'export restent

@@ -11,8 +11,10 @@ namespace son {
 bool ouvrir();
 void fermer();
 void volumes(float effets, float musique); // 0..1, y compris pendant la lecture
-void ambiance(bool enJeu, bool boost, int vies);
+void ambiance(bool enJeu, bool boost, int vies, int arcade=-1);
 void interface(ERicocheyStinger signal);
+void filtreBonus(float intensite);
+void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false);
 void lancer();
 void pas(const Partie& jeu, bool boost); // une fois juste après chaque pas à 120 Hz
 
@@ -23,5 +25,9 @@ void demarrer();
 void arreter();
 // Stéréo entrelacée. Un seul consommateur, sans verrou ni allocation.
 void melanger(float* sortie, int trames);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+struct MesuresVoyage { unsigned ponts,cues; };
+MesuresVoyage mesuresVoyage();
+#endif
 }
 }

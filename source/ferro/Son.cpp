@@ -1,4 +1,5 @@
 #include "Son.hpp"
+#include "HorlogeMusique.hpp"
 #include "Partie.hpp"
 #include <array>
 #include <atomic>
@@ -63,7 +64,20 @@ struct Mixeur {
     std::array<Tampon, 13> effets;
     std::array<Tampon, Synth::QueueLeadBars + 1> mesures;
     std::atomic<int> lecture{0}, intensite{0};
-    std::atomic<float> gainEffets{1}, gainMusique{1};
+    std::atomic<musique::Cue> cap{musique::Cue::Silence};
+    std::atomic_bool poussee{false};
+    // Propriétaire unique : le callback de sortie.
+    musique::Transport transport;
+    musique::Plan plan;
+    std::array<float,4> accord{};
+    int passage=-1,tempsVoyage=-1;
+    bool courantRapide=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0};
+#endif
+    std::atomic<float> gainEffets{1}, gainMusique{1}, filtre{0};
+    float effetRadio=0,tenuG=0,tenuD=0;
+    unsigned horlogeRadio=0;
     std::atomic<unsigned> generation{0};
     float retrait = 0; // uniquement sur le fil de sortie
     std::thread fil;
@@ -227,8 +241,17 @@ void volumes(float effets, float musique) {
     mix.gainMusique = std::clamp(musique,0.f,1.f);
 }
 
-void ambiance(bool enJeu, bool boost, int vies) {
-    mix.intensite = !enJeu ? 0 : vies<=2 ? 3 : boost ? 2 : 1;
+void ambiance(bool enJeu, bool boost, int vies,int arcade) {
+    mix.intensite = !enJeu ? 0 : arcade>=0 ? (arcade>=4?3:arcade>=2?2:1) : vies<=2 ? 3 : boost ? 2 : 1;
+}
+
+void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse) {
+    mix.cap=musique::intention(actif?cibles:-1,actif?etape:0,actif&&arrivee,actif&&inverse);
+    mix.poussee=actif&&boost;
+}
+
+void filtreBonus(float intensite) {
+    mix.filtre.store(std::clamp(intensite,0.f,.45f),std::memory_order_relaxed);
 }
 
 void lancer() { jouer(Son::Launch); }
@@ -265,7 +288,7 @@ void pas(const Partie& jeu, bool boost) {
     lieu.tick = etat.Tick;
     lieu.monde = jeu.monde();
     lieu.termine = jeu.perdu() || jeu.victoire();
-    ambiance(!lieu.termine,boost,etat.Lives);
+    ambiance(!lieu.termine,boost,etat.Lives,jeu.arcade()?jeu.ciblesArcade():-1);
     if (jeu.perdu()) {
         interface(Signal::GameOver);
         return;
@@ -292,6 +315,10 @@ void demarrer() {
     if (mix.fil.joinable()) return;
     mix.fin = false;
     mix.lecture = 0;
+    mix.transport={};mix.plan={};mix.passage=mix.tempsVoyage=-1;mix.courantRapide=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    mix.pontsVoyage=0;mix.cuesVoyage=0;
+#endif
     mix.retrait = 0;
     for (auto& t : mix.mesures) t.pret=false;
     for (auto& t : mix.effets) t.pret=false;
@@ -339,6 +366,7 @@ void melanger(float* sortie, int trames) {
     }
     const float musique = mix.gainMusique.load()*0.58f*(mix.intensite==0 ? 0.85f : 1.f)/32768.f;
     int mesure = mix.lecture.load();
+    const float distorsion=mix.filtre.load(std::memory_order_relaxed);
     for (int i=0; i<trames; ++i) {
         auto& t = mix.mesures[mesure % mix.mesures.size()];
         if (musique>0 && t.pret.load(std::memory_order_acquire)) {
@@ -346,15 +374,59 @@ void melanger(float* sortie, int trames) {
             const int p = int(t.position)*2;
             sortie[i*2] += t.pcm[p]*gain;
             sortie[i*2+1] += t.pcm[p+1]*gain;
+            const int index=int(t.position), tramesBar=t.pcm.Num()/2;
+            if(mix.passage!=mesure){
+                mix.passage=mesure;mix.tempsVoyage=-1;
+                mix.plan=mix.transport.mesure(mix.cap.load(std::memory_order_relaxed));
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+                if(mix.plan.pont)mix.pontsVoyage.fetch_add(1,std::memory_order_relaxed);
+                mix.cuesVoyage.fetch_or(1u<<unsigned(mix.plan.arrivee),std::memory_order_relaxed);
+#endif
+                const int accord=Synth::ChordForBar(mesure);
+                for(int k=0;k<4;++k)mix.accord[k]=Synth::ChordToneHz(accord,ERicocheyChordTone(k),540.f);
+            }
+            const int temps=tramesBar?int(4LL*index/tramesBar):0;
+            if(mix.tempsVoyage!=temps){
+                mix.tempsVoyage=temps;
+                mix.courantRapide=mix.poussee.load(std::memory_order_relaxed);
+            }
+            if(mix.plan.depart!=musique::Cue::Silence||mix.plan.arrivee!=musique::Cue::Silence){
+                const float x=musique::mixe(mix.plan,index,tramesBar,frequence,mix.accord,mix.courantRapide)
+                    *gain*32768.f;
+                sortie[i*2]+=x*.92f;sortie[i*2+1]+=x;
+            }
             if (++t.position >= t.pcm.Num()/2) {
                 t.pret.store(false,std::memory_order_release);
                 mix.lecture = ++mesure;
             }
         }
         mix.retrait = std::max(0.f,mix.retrait-1.f/(0.6f*frequence));
+        // Une brève couleur radio sur le son du jeu : même limiteur et
+        // amplitude instantanée bornée, pas de réglage système touché.
+        mix.effetRadio+=(distorsion-mix.effetRadio)*.003f;
+        if(mix.effetRadio>.001f){
+            const unsigned periode=2+unsigned(21.f*mix.effetRadio);
+            if(mix.horlogeRadio++%periode==0){
+                mix.tenuG=sortie[i*2];mix.tenuD=sortie[i*2+1];
+            }
+            const auto radio=[f=mix.effetRadio](float sec,float tenu){
+                const float borne=std::abs(sec);
+                const float c=std::clamp(std::round(tenu*27.f)/27.f,-borne,borne);
+                return sec*(1.f-f)+c*f;
+            };
+            sortie[i*2]=radio(sortie[i*2],mix.tenuG);
+            sortie[i*2+1]=radio(sortie[i*2+1],mix.tenuD);
+        }else{
+            mix.horlogeRadio=0;
+        }
         sortie[i*2] = limiter(sortie[i*2]);
         sortie[i*2+1] = limiter(sortie[i*2+1]);
     }
 }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+MesuresVoyage mesuresVoyage(){
+    return {mix.pontsVoyage.load(std::memory_order_relaxed),mix.cuesVoyage.load(std::memory_order_relaxed)};
+}
+#endif
 } // namespace detail
 } // namespace son

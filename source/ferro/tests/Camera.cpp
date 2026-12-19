@@ -38,5 +38,131 @@ int main(){
         assert(objet.pose.taille.w==span);
         assert(objet.pose.centre.z-objet.pose.taille.w>0);
     }
+    // Une pose identique dans le niveau 2 avant/après le changement de
+    // repère conserve texture, matière, néon, joints et perspective.
+    jeu.poseQA(span-120,1000,0,139);
+    a.construire(jeu,1100,690,false,true);
+    Partie relai;
+    assert(relai.demarrer(ERicocheyRunMode::Episode1,1,1));
+    relai.fenetre(1100,690);
+    relai.poseQA(-120,1000,0,139);
+    b.construire(relai,1100,690,false,true);
+    assert(a.reflet.sections.y==1);
+    assert(a.textures[1]==b.textures[0]&&!a.textures[1].empty());
+    auto egal=[](scene::V a,scene::V b){return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w;};
+    assert(egal(a.reflet.neon[1],b.reflet.neon[0]));
+    assert(egal(a.reflet.tint[1],b.reflet.tint[0]));
+    assert(egal(a.reflet.mat[1],b.reflet.mat[0]));
+    int stables=0;
+    for(const auto& x:a.objets){
+        if(x.secteur!=1||(int(x.pose.centre.w)!=scene::Sol&&int(x.pose.centre.w)!=scene::Paroi))continue;
+        bool equivalent=false;
+        for(const auto& y:b.objets){
+            if(y.secteur!=0||x.pose.centre.w!=y.pose.centre.w||x.pose.centre.x!=y.pose.centre.x||x.pose.centre.y!=y.pose.centre.y)continue;
+            // La tranche courante peut s'étendre derrière l'origine,
+            // mais sa face de fin et sa phase locale ne bougent pas.
+            float finX=x.pose.centre.z+x.pose.taille.z*.5f-x.pose.taille.w;
+            float finY=y.pose.centre.z+y.pose.taille.z*.5f-y.pose.taille.w;
+            equivalent=std::abs(finX-finY)<.001f&&egal(x.pose.teinte,y.pose.teinte)&&
+                egal(x.pose.matiere,y.pose.matiere)&&egal(x.pose.ouvertures[0].cadre,y.pose.ouvertures[0].cadre);
+            if(equivalent)break;
+        }
+        assert(equivalent);
+        ++stables;
+    }
+    assert(stables==4);
+    std::printf("Raccord 1 → 2 : %d surfaces avec matière, néon, longueur locale et repère UV inchangés.\n",stables);
+    constexpr float entree=1650,sortie=1870;
+    for(float recul:{290.f,512.f,630.f}){
+        const auto transparence=[&](float z){return scene::Scene::opaciteObstacle(z,z-recul,entree,sortie);};
+        assert(transparence(entree-300)==1&&transparence(entree-150)==1);
+        assert(transparence(entree)==.48f&&transparence(sortie)==.48f);
+        assert(transparence(sortie+260)==.48f); // la raquette est passée, pas l'œil
+        assert(transparence(sortie+recul)==.48f);
+        assert(transparence(sortie+recul+150)==1);
+        float avant=1;
+        int entrees=0,sorties=0;
+        for(int z=int(entree)-300;z<=int(sortie+recul)+300;++z){
+            const float a=transparence(float(z));
+            if(avant==1&&a<1)++entrees;
+            if(avant<1&&a==1)++sorties;
+            if(z>=entree&&z-recul<=sortie)assert(a==.48f);
+            assert(std::abs(a-avant)<.007f);
+            avant=a;
+        }
+        assert(entrees==1&&sorties==1);
+    }
+    const auto& gate=jeu.stage().Gates[0];
+    jeu.poseQA(gate.Z-20,1000,0,139);
+    a.construire(jeu,1100,690,false,true,nullptr,false);
+    b.construire(jeu,1100,690,false,true);
+    assert(a.objets.size()==b.objets.size()&&a.portes.size()==b.portes.size());
+    assert(a.vue.monde.z==b.vue.monde.z);
+    int masques=0;
+    for(size_t i=0;i<a.objets.size();++i){
+        const auto& x=a.objets[i];const auto& y=b.objets[i];
+        assert(egal(x.pose.centre,y.pose.centre)&&egal(x.pose.taille,y.pose.taille)&&x.porte==y.porte);
+        if(x.pose.teinte.w==y.pose.teinte.w)continue;
+        assert(x.porte>=0||int(x.pose.centre.w)==scene::Obstacle);
+        assert(x.pose.teinte.w==1.f&&y.pose.teinte.w>=.48f&&y.pose.teinte.w<1.f);
+        assert(x.pose.teinte.x==y.pose.teinte.x&&x.pose.teinte.y==y.pose.teinte.y&&x.pose.teinte.z==y.pose.teinte.z);
+        ++masques;
+    }
+    assert(masques>0);
+    for(size_t i=0;i<a.portes.size();++i){
+        const auto& x=a.portes[i];const auto& y=b.portes[i];
+        assert(x.cle==y.cle&&x.largeur==y.largeur&&x.hauteur==y.hauteur&&x.epaisseur==y.epaisseur&&x.trous.Num()==y.trous.Num());
+        for(int j=0;j<x.trous.Num();++j)
+            assert(x.trous[j].X==y.trous[j].X&&x.trous[j].Y==y.trous[j].Y&&x.trous[j].Width==y.trous[j].Width&&x.trous[j].Height==y.trous[j].Height);
+    }
+    Partie obstacles;
+    bool ordinary=false;
+    for(int niveau=0;niveau<50&&!ordinary;++niveau){
+        assert(obstacles.demarrer(ERicocheyRunMode::Episode1,niveau,1));
+        const auto& data=obstacles.stage().Obstacles;
+        if(!data.Num())continue;
+        obstacles.fenetre(1100,690);
+        obstacles.poseQA(data[0].Z+data[0].Depth*.5f,1000,0,139);
+        b.construire(obstacles,1100,690,false,true);
+        for(const auto& o:b.objets)if(int(o.pose.centre.w)==scene::Obstacle&&o.pose.teinte.w==.48f)ordinary=true;
+    }
+    assert(ordinary);
+    std::printf("Fondu continu dans les deux sens : 100 → 48 → 100 %% ; positions et ouvertures inchangées.\n");
+    FRicocheyHoleData mobile;
+    const auto monde=jeu.monde();
+    const auto signal=[&](float t){
+        return scene::Scene::tempo(mobile,FRicocheyLevelPack::EffectiveOpening(mobile,t,monde),t,monde);
+    };
+    assert(egal(signal(.5f),{}));
+    mobile.Mode="slider";mobile.Axis="x";mobile.Period=4;mobile.Amplitude=150;mobile.Phase=0;
+    auto droite=signal(0),gauche=signal(2);
+    assert(droite.x>.99f&&gauche.x<-.99f&&droite.y==0&&gauche.y==0&&droite.z>.25f&&droite.w==0);
+    mobile.Mode="grow";
+    assert(signal(0).w<-.2f&&signal(2).w>.2f&&signal(0).z==0);
+    mobile.Mode="porte";mobile.Axis="y";
+    assert(egal(signal(1.f),{})&&egal(signal(3.3f),{}));
+    assert(signal(2.70f).w<-.6f&&signal(3.95f).w>.6f);
+    Partie mobiles;
+    assert(mobiles.demarrer(ERicocheyRunMode::Episode1,5,1));
+    mobiles.fenetre(1100,690);
+    mobiles.poseQA(mobiles.stage().Gates[1].Z-650,1000,0,1.6f);
+    a.construire(mobiles,1100,690,false,true,nullptr,true,true,false);
+    b.construire(mobiles,1100,690,false,true);
+    assert(a.objets.size()==b.objets.size()&&a.portes.size()==b.portes.size());
+    bool signalActif=false;
+    for(size_t i=0;i<a.objets.size();++i){
+        const auto& x=a.objets[i];const auto& y=b.objets[i];
+        assert(egal(x.pose.centre,y.pose.centre)&&egal(x.pose.teinte,y.pose.teinte)&&x.porte==y.porte);
+        if(x.porte>=0){
+            assert(egal(x.pose.ouvertures[0].cadre,{}));
+            const auto& c=y.pose.ouvertures[0].cadre;
+            if(c.z!=0||c.w!=0)signalActif=true;
+            const auto& u=a.portes[x.porte].trous;const auto& v=b.portes[y.porte].trous;
+            assert(u.Num()==v.Num());
+            for(int j=0;j<u.Num();++j)assert(u[j].X==v[j].X&&u[j].Y==v[j].Y&&u[j].Width==v[j].Width&&u[j].Height==v[j].Height);
+        }
+    }
+    assert(signalActif);
+    std::printf("Tempo : sens du coulissement, ouverture/fermeture, pauses et géométrie identique validés.\n");
     std::printf("Caméra +%.2f ; %d éléments de tunnel inchangés ; repère fixe grossi par la perspective.\n",avance,statiques);
 }

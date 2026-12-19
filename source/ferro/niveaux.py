@@ -87,12 +87,34 @@ def donnees():
             + tableau("champs", champs) + tableau("episodes", episodes))
 
 
+def portes():
+    chemin = SOURCE.with_name("RicocheyGateGeometry.cpp")
+    texte = chemin.read_text(encoding="utf-8")
+    debut = texte.index("namespace\n{")
+    fin = texte.index("UProceduralMeshComponent* FRicocheyGateGeometry::CreateWallComponent")
+    # Conserver la géométrie et ses constantes, ôter seulement les composants UE.
+    code = texte[debut:fin].replace("namespace\n{", "", 1)
+    code = code.replace("} // namespace", "", 1) if "} // namespace" in code else code.replace(
+        "}\n\nvoid FRicocheyGateMeshData::Reset", "\nvoid FRicocheyGateMeshData::Reset", 1)
+    code = code.replace("{WallBounds.Min.Y, WallBounds.Max.Y}", "{float(WallBounds.Min.Y), float(WallBounds.Max.Y)}")
+    return '#line %d "%s"\n' % (1 + texte.count("\n", 0, debut), chemin.name) + code
+
+
+def progression():
+    chemin = SOURCE.with_name("RicocheyProgress.cpp")
+    texte = chemin.read_text(encoding="utf-8")
+    debut = texte.index("// Index interne pour les modes")
+    fin = texte.index("void FRicocheyProgress::Load()")
+    suite = texte.index("void FRicocheyProgress::ResetAll()")
+    return "namespace {\n" + texte[debut:fin] + texte[suite:]
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage : python3 niveaux.py DOSSIER_DE_COMPILATION")
     sortie = Path(sys.argv[1])
     sortie.mkdir(parents=True, exist_ok=True)
-    for nom, contenu in (("Packs.inc", donnees()), ("Regles.inc", regles())):
+    for nom, contenu in (("Packs.inc", donnees()), ("Regles.inc", regles()), ("Portes.inc", portes()), ("Progression.inc", progression())):
         chemin = sortie / nom
         if not chemin.exists() or chemin.read_text(encoding="utf-8") != contenu:
             chemin.write_text(contenu, encoding="utf-8")

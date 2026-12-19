@@ -22,9 +22,17 @@ jobs:
             source/unreal/Content/Ricochey/Data
             source/unreal/Content/Ricochey/Art
             source/unreal/SourceAssets/Surfaces/Generated
+            source/unreal/SourceAssets/RicocheyKit/Generated
+            source/unreal/SourceAssets/Env
       - name: Compiler les menus, la sortie audio et la scène
         run: |
           cd source/ferro
           xcrun clang++ -std=c++20 -fobjc-arc -ffp-contract=off -I. -I../unreal/Source/Ricochey/Public -fsyntax-only Menu.mm Sortie.mm -x objective-c++ Scene.hpp
       - name: Tester la simulation, les niveaux, les collisions et les sons
         run: bash source/ferro/tester.sh "$RUNNER_TEMP/Ricochey"
+      - name: Construire le vrai paquet Apple Silicon et vérifier sa signature
+        run: |
+          bash source/ferro/construire.sh "$RUNNER_TEMP/Ricochey-public"
+          app="$RUNNER_TEMP/Ricochey-public/Ricochey.app"
+          test "$(lipo -archs "$app/Contents/MacOS/Ricochey")" = arm64
+          codesign --verify --deep --strict "$app"

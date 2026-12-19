@@ -5,6 +5,26 @@ Référence de jeu : Unreal, pas Godot. Le README Unreal distingue Shipping 150
 et Development v21. Les captures natives v21 ne sont pas présentes dans ce checkout ;
 aucune parité visuelle ou sonore n’est revendiquée.
 
+## 0.1.2 : Prisme, le voyage dans le vaisseau
+
+Préversion macOS Apple Silicon (macOS 15 ou ultérieur), diffusée en une seule
+archive dans les versions GitHub. Au titre, **SAS PRISME / EFFACEMENT 6** ouvre
+trois salles reliées : Effacement 6, Résonance et Essaim. La progression du
+voyage est distincte de celle des épisodes existants.
+
+Le fondu de proximité est purement visuel et conserve les collisions. La
+démonstration ne franchit pas les obstacles pleins. Les bonus prennent la forme
+de gélules et de comprimés avec 13 signatures visuelles, dont six accompagnées
+d'une distorsion radio brève. Le mode confort désactive ces distorsions. La
+musique originale change selon l'action sans remettre sa pulsation à zéro.
+
+Contrôles de sortie : compilation normale et lancement Metal sur Mac,
+rejeu natif du voyage avec et sans Percée (version QA), tests de collisions,
+de sauvegarde, de confort et de transport musical. Signature ad hoc, pas de
+notarisation Apple. L'écoute subjective et la comparaison directe à une
+version Unreal en mouvement restent à faire ; ce n'est pas une annonce de
+parité à 100 %.
+
 ## Compiler et jouer
 Depuis source/ferro : `./construire.sh /chemin/de/sortie` (Xcode, Python 3, Apple Silicon).
 Ouvrir Ricochey.app. Entrée ou Jouer démarre l’épisode 1.
@@ -12,7 +32,7 @@ Souris : viser ; clic gauche, Q ou Espace : relancer/avancer ; clic droit ou S :
 boost ; Échap : pause ; D : orientation. Les menus permettent de couper le son.
 
 ## Vérifier
-`./tester.sh` exécute les quatre suites de la branche.
+`./tester.sh` exécute les suites de simulation, de rendu et de logique, ainsi que les tests de profil sur Mac.
 `python3 tests/parite.py` compare le comportement à la logique de collision du pawn Unreal,
 sans lancer Unreal. Sur le Mac M5 : 6 018 950 pas comparés, sans divergence.
 `Ricochey.app/Contents/MacOS/Ricochey --essai` ouvre une fenêtre Metal, affiche le menu puis
@@ -35,3 +55,382 @@ couleur et de relief proviennent des images Unreal (512 px pour ce prototype).
 Les obstacles et bonus ne sont plus tous des blocs. Les reflets restent une
 approximation : ni les captures Development v21 ni le binaire Unreal n’ont été
 rejoués dans cet essai. Les 55 tests de simulation/jeu/son et le test caméra passent.
+
+## Historique des essais entre 0.1.1 et 0.1.2
+
+- Le projet Unreal importe BaseColor en sRGB (réglage final de son importeur),
+  N et ORME en linéaire. Les canaux du masque sont R occlusion, G rugosité,
+  B métal, A émission. Le convertisseur protège le RGB lorsque A vaut zéro.
+- Les GLB produits en même temps que les FBX Unreal fournissent les sommets et
+  normales de la bille, du cylindre, du cône, de la pyramide, de la brique et
+  de quatre bonus. Les aimants, les portes et d’autres éléments restent à corriger.
+- Le chrome rayonne vers le tunnel texturé ; l’approximation ne reflète pas
+  encore les portes et objets, ni l’intégralité de l’éclairage Unreal.
+- Les deux poses figées reproduisent les paramètres QA du contrôleur Unreal :
+  plan du départ 956×440 (distance 0, bille 1250, score 1000, 139 s) et gros plan
+  1376×774 (distance 1250, bille 100, score 8888, 42 s). Stage 5 retenu car le
+  README Unreal référence explicitement les captures Development v21 stage 5.
+  Le binaire Unreal exécuté et les deux captures ne sont pas encore disponibles.
+  Pas de verdict pixel à pixel ni de correspondance audio.
+- Pour régénérer les comparatifs, construire avec RICOCHEY_QA=1. Dans l’app
+  de développement, lancer --essai avec RICOCHEY_QA_STAGE=5, RICOCHEY_QA_POSE
+  à depart ou chrome et RICOCHEY_CAPTURES pointant vers un dossier existant.
+  La scène est figée, sans faire varier l’état du jeu pendant la capture.
+  Dans Unreal Development, les prises homologues sont 06_gameplay_advance et
+  08_ball_art_closeup (options RicocheyCaptureSet, RicocheyCaptureStage=5).
+  Conserver également un trajet en mouvement : une image fixe ne valide pas
+  la fluidité ni le champ de vision dynamique.
+
+### Nouveau lot local : géométrie, lumière, commandes (toujours sans publication)
+
+- Le cœur de `RicocheyGateGeometry.cpp` est compilé tel qu’extrait dans FERRO ;
+  seuls les composants Unreal et les conversions de types sont adaptés. Le
+  shader ne dessine plus un trou artificiel dans un cube : les deux faces et les
+  parois internes ont leurs triangles, normales et UV. Test couvrant les 1 194
+  portes des 150 stages, à largeur fixe et à t=0, plus des ouvertures figurées.
+- Les 12 maillages source incluent désormais les deux pièces de l’aimant et le
+  bumper. Le ciel HDR original 1024×512 garde des valeurs >1 ; le shader
+  l’emploie pour le métal et l’associe au tunnel dans la bille. Rendu HDR et
+  halo séparés, HUD composé après. Répétition des parois et six colonnes au sol
+  calculées selon les valeurs sources. Ce n’est pas encore Lumen/ACES : la
+  visibilité de toutes les surfaces réfléchies, l’énergie et la courbe de
+  lumière devront être comparées à Unreal.
+- Branche de jeu locale : zone morte et lissage de manette repris du code
+  Unreal, et correspondance des axes et boutons de gameplay. Les tests purs
+  passent ; aucun modèle de manette physique ni parcours complet au menu
+  n’est certifié. On ne recherche pas ou n’appaire pas de périphérique.
+- Les deux vues QA du stage 5 et l’essai automatisé Metal ont été reproduits.
+  Ni le PC ni Unreal sur le Mac ne sont disponibles comme témoin. Ne pas
+  déclarer la parité : restent les transitions en mouvement, l’image et le son,
+  en particulier les effets d’impacts, le rendu et l’entrée physique.
+- Ces mesures ont été réalisées en local avant la publication de la 0.1.2.
+
+### Progression et réglages locaux
+
+La progression reprend le code de RicocheyProgress Unreal et son format v1.
+La version Mac l’enregistre avec ses options dans un profil distinct et atomique ;
+elle ne lit et ne modifie pas la sauvegarde Unreal. Un profil illisible reste
+intact. Les essais automatiques ne créditent ni score ni déverrouillage au joueur.
+Jouer reprend au premier stage non terminé ; Rejouer après une défaite régénère
+le stage courant, après victoire repart au début. Les restrictions du menu
+passent par le catalogue source : l’édition publique garde les épisodes
+verrouillés comme Unreal, l’édition QA n’a pas cette restriction.
+
+Test sourcé : une sauvegarde d’essai avec six stages et un record de 4200 est
+écrite dans un dossier temporaire. L’app change les effets à 44 % et la
+sensibilité à 170 %, lance Jouer au stage 7, quitte, puis un nouveau processus
+confirme le même stage, score et réglages. Le profil réel n’est pas utilisé.
+
+### Démonstration d’accueil
+
+Comme le contrôleur Unreal : démarre après 5 s sans entrée sur le titre,
+enchaîne les stages 1, 5, 10, 15 et 20 sur les démos successives, et rend la
+main après 45 s ou en fin de tentative. Souris, clavier et manette retirent la
+démo ; le premier geste ne lance pas une partie ni ne clique un bouton masqué.
+La musique de l’accueil reste dans la même ambiance pendant la démo.
+Aucun record ou réglage ne s’écrit sur ce parcours.
+
+Le test pur vérifie l’ordre, les seuils et le réarmement. Le test natif utilise
+`RICOCHEY_QA_ACTION=demo` avec un profil fictif : le pilote a avancé de 174,6
+unités, Entrée et sa répétition ont rendu le titre sans jouer, et les octets
+de la sauvegarde sont inchangés. Les entrées physiques de manette n’ont pas
+été essayées. Pas de commit, paquet ni publication.
+
+### Impacts, transitions et fissures
+
+Les contacts du tunnel transmettent leur position de collision à une couche de
+présentation distincte. La lumière locale décroît en .28 s et le réservoir
+d’étincelles ne dépasse pas 96. Le mode confort ne produit aucun éclat et
+atténue le flash : ni le mouvement ni la focale de la caméra ne sont modifiés.
+Les passages de niveau ont un flash court et réservent le voile de victoire à
+la fin d’épisode. Les fissures à perte de vie sont courtes, en relief, et
+disparaissent au regain de vies ; pas de panneau ni d’explosion de verre.
+
+Essais natifs : même parcours, 240 images et 456 pas dans les deux modes ;
+2 contacts et 2 lumières chacun, jusqu’à 16 éclats en normal contre 0 en
+confort. Le timeout QA au niveau 3 passe à 4 vies et montre 1 fissure.
+Contrôle de la simulation : 6 018 950 pas, sans divergence avec le calcul
+de référence du pawn Unreal. Aucun de ces tests ne mesure la parité visuelle
+contre un jeu Unreal lancé. Les captures et les journaux restent locaux.
+
+### Finition graphique : référence de qualité Bitume
+
+Le tunnel et la bille sont maintenant redessinés dans un reflet planaire du
+sol. Comme dans Bitume, la passe du miroir est réduite et réutilise les mêmes
+objets et le même éclairage que la vue principale. Elle ne dessine que la
+moitié basse et filtre la réflexion selon la rugosité du sol. Joints du
+damier adoucis, ombres de contact locales, arêtes lumineuses par tranche et
+trois sources de la bille issues des réglages Unreal. MSAA 4× sur la vue HDR
+principale, résolu avant le halo ; le HUD reste hors du traitement.
+
+Essai court : sur M5, 2 200 × 1 380 ; deux passages avec reflets et MSAA 4×
+mesurent 210 présentations chacun, aucun intervalle supérieur à 25 ms, p95
+GPU de 9,63 et 10,45 ms. Les deux témoins MSAA 1× n’autorisent pas un chiffre
+de surcoût : un journal montre des présentations sans horodatage et l’autre
+un GPU plus lent. Ces essais ne prouvent ni 4K ni fluidité sur petit matériel.
+Les captures QA avec et sans reflet emploient le même niveau, le même point de
+vue et la même position de bille. Pour la preuve, pas de HUD dans cette paire.
+Pas de nouveau paquet public.
+
+Prolongement : deux passages pilotés de 20 s, aux niveaux 1 et 5, tous deux
+avec reflet, ombres, relief du sol et MSAA 4× à 2 200 × 1 380. Sur la portion
+mesurée, 1 170 présentations sur 1 170 dans chaque passage. Plus long intervalle
+16,670 ms et 16,667 ms. GPU p95 10,633 ms et 8,549 ms. Le test n’est pas un
+essai 4K, une course manuelle ou une comparaison directe à Bitume.
+La paire niveau 5 avec/sans reflet laisse le quart supérieur identique au
+seuil de 3 valeurs et modifie 79 590 pixels dans le quart inférieur, au sol.
+
+### Parois, lumière locale et raccord de niveaux
+
+Les normales des parois suivent les axes de leurs UV : la normale
+longitudinale n'est plus appliquée selon le mauvais axe au plafond.
+Le facteur d'échelle des UV et la rugosité .68 des parois reprennent
+les paramètres du mode Ultra Unreal. Les sources latérales suivent
+la couleur du tronçon rendu, y compris dans la bille et le miroir au
+sol. Le relief des matériaux reçoit des lueurs de bord, de la raquette,
+et des ombres au contact des portes pleines. Les ombres ignorent les
+portes dont une ouverture mord le bord du tunnel. Ce sont des
+approximations analytiques, pas Lumen. Pas de modification des
+collisions, de la raquette ou de la simulation.
+
+Le test `Camera` compare les quatre surfaces de la même tranche de
+part et d'autre du changement de repère : texture, teinte, néon et
+dimensions locales doivent rester identiques. En exécution native,
+`RICOCHEY_QA_RACCORD=oui RICOCHEY_QA_STAGE=1 RICOCHEY_QA_IMAGES=240`
+démarre 150 unités avant la fin du niveau et laisse la simulation
+passer réellement au suivant. Pour les captures, ajouter
+`RICOCHEY_CAPTURES=/dossier/existant`. Pour chronométrer, enlever
+`RICOCHEY_CAPTURES` et activer `RICOCHEY_QA_MESURE=oui` : l'écriture
+synchrone des PNG introduit des pauses et n'est pas une mesure du jeu.
+Les comparatifs avant/après sont deux versions FERRO et ne remplacent
+pas une capture Unreal à caméra et réglages identiques.
+
+Mesures de ce lot sur M5 : en 2 200 × 1 380, MSAA 4×, 1 170/1 170
+présentations dans chacun des deux passages de 20 s (niveaux 5 et 1).
+Le p95 GPU est de 5,435 et 5,813 ms ; max image 16,667 ms. Les deux
+passages de niveau sans capture (1→2 et 4→5) donnent chacun 210/210,
+max image 16,667 ms. Le même essai avec capture atteint 116,667 ms
+et ne sert qu'à la comparaison d'image.
+Résultats locaux : sous Ricochey-FERRO-0.1.2-essai, application QA
+dans Lumiere/, mesures séparées du lot précédent et comparatif PNG.
+Pas de publication. Prochaine cible visuelle : le volume et la
+lumière des portes, à géométrie de collision constante.
+
+### Portes : matériau du chambranle et profondeur
+
+Le portage conserve les faces et les ouvertures découpées par le maillage
+Unreal. Les sommets des portes transportent maintenant les tangentes de
+cette tessellation (48 octets, contre 32 pour les autres maillages). Les
+normales de texture suivent ainsi l'intérieur des ouvertures et leur
+rotation au lieu de se projeter comme celles d'un mur du tunnel. Le
+matériau reprend l'atténuation .68 → .98 du pawn Unreal ; le chambranle
+garde une lèvre discrètement réfléchissante et une pénombre graduelle
+vers l'intérieur. Pas de contour lumineux supplémentaire, pas de
+silhouette déplacée, pas de modification de la physique.
+
+Test géométrique : 1 194 portes issues des 150 niveaux, tangentes normales
+orthogonales, ouverture des rectangles et des contours tournés, et
+épaisseurs 650/700 conservées. Pour un plan fixe natif :
+`RICOCHEY_QA_POSE=porte RICOCHEY_QA_STAGE=5 RICOCHEY_QA_PORTE=1`
+avec `RICOCHEY_QA_TABLEAU=non` et un répertoire de captures. Les poses
+utilisent le même moteur FERRO avant/après et ne sont pas des captures
+de référence Unreal.
+
+Sur M5 (2 200 × 1 380, MSAA 4×), niveaux 5 et 1 : 1 170/1 170
+présentations par passage de 20 s ; maximum 16,668 ms et 16,669 ms.
+Raccord 4→5 : 210/210 présentations, maximum 16,668 ms. Suite de tests
+complète verte. Binaire QA, captures et journaux dans Portes/ et
+Captures/Portes/ du dossier d'essai. Rien n'est poussé ni déployé.
+
+### Fondu de proximité des obstacles
+
+Les portes et les obstacles deviennent translucides quand la raquette
+approche de leur volume. Transition spatiale lisse dans les deux sens :
+opaque au-delà de 410 cm, jusqu'à 48 % d'opacité à 95 cm ou moins,
+y compris pendant la traversée. Ni coordonnées, ni ouverture, ni
+collisions ne changent. Les objets en retrait restent opaques.
+Le rendu Metal trie les obstacles translucides de loin à près, compose
+les faces arrière puis avant sans bloquer ce qui est derrière, et
+applique le même fondu au reflet planaire et aux ombres de contact.
+La raquette, la bille et le HUD ne sont pas concernés.
+
+Contrôle natif à caméra fixe : `RICOCHEY_QA_POSE=porte RICOCHEY_QA_STAGE=5`,
+`RICOCHEY_QA_DELTA_PORTE=-40` juste devant, `110` pendant la traversée.
+`RICOCHEY_QA_FONDU=non` permet de produire un témoin QA (pas un réglage du jeu).
+À −520 cm, les captures avec/sans effet sont identiques. Le test Camera
+vérifie la progressivité et la conservation du placement et des ouvertures.
+
+Mac M5, 2 200 × 1 380 et MSAA 4× : 1 170 présentations par passage,
+p95 image 16,667 ms. Niveau 5 avec/sans fondu : 1 contre 2 intervalles
+au-delà de 25 ms et GPU p95 12,251 / 10,604 ms ; niveau 1 avec fondu :
+4 intervalles au-delà de 25 ms. Maximum ≈33,33 ms. Une seule passe par
+configuration : pas de conclusion causale sur les accrocs. Le témoin
+et le candidat du niveau 5 gardent les mêmes contacts, pas et effets.
+Suites locales vertes. App QA, comparatif et journaux dans le dossier
+d'essai. Rien de publié.
+
+### Fondu resserré et cadence
+
+Le joueur a demandé un déclenchement tardif. L'obstacle reste désormais
+à 100 % dès 150 cm, à l'avant comme à l'arrière, au lieu de 410 cm.
+On n'atteint l'opacité minimale de 48 % qu'à 20 cm ou à l'intérieur.
+Le reste du fondu est interpolé ; le modèle de collision n'est pas touché.
+
+Le rendu natif peut préparer l'image suivante sans attendre la fin de la
+précédente. Deux commandes Metal au maximum et trois textures HUD
+tournantes évitent qu'une texture soit modifiée pendant son affichage.
+Les captures PNG attendent toujours le GPU. Le témoin QA
+`RICOCHEY_QA_GPU_SYNC=oui` rétablit l'attente pour les mesures en alternance.
+Le binaire standard n'a pas accès aux manipulations QA de niveau.
+
+Le fond du tunnel conserve une brume légère et colorée, au lieu de
+garder la même intensité de lumière sur toutes les distances. Les bords
+lumineux s'atténuent moins vite que les matériaux pour que l'issue reste
+lisible. La densité dépend du thème et du temps restant du bonus brume.
+`RICOCHEY_QA_PROFONDEUR=non` donne le témoin FERRO à caméra identique.
+
+Sur les huit essais du fondu long (2 200 × 1 380, 450 images mesurées par
+passage), intervalles >25 ms dans les deux modes : 4 avec le fondu,
+3 sans. Dans l'A/B isolant ensuite l'attente Metal, même fondu et même
+rendu, 0 / 1 800 sans attente contre 3 / 1 800 avec attente. Aucun
+rendez-vous à file pleine. C'est un résultat court sur ce M5, pas une
+garantie sur un autre poste ni un résultat extrapolé à du 4K.
+
+Correction après retour : le fondu applique l'opacité **une seule fois**
+sur la surface la plus proche de chaque obstacle. La passe de
+profondeur ne dépose aucune couleur ; le passage mélangé ne peut
+colorier que les points de profondeur exactement égale. Ainsi la face
+arrière ne se superpose plus à la face avant. La même règle vaut dans le
+reflet du sol. La portée reste 150 cm, minimum 48 %, sans effet physique.
+
+Le seuil d'entrée se mesure depuis la raquette, et la sortie du fondu
+depuis l'œil réel (raquette moins la focale). Il n'y a plus de reprise
+d'opacité pendant les 41 images où la raquette avait dépassé la porte
+mais où la caméra la voyait encore. Vérifié en conduite automatique
+aux niveaux 1 et 5 avec `RICOCHEY_QA_SUIVI_FONDU=oui` : 147 et
+149 images suivies, une seule plage de fondu continue dans chaque
+passage (95 et 97 images). Rejouer le contrôle avec
+`python3 tests/verifier-fondu-traversee.py JOURNAL...`. À 2 200 × 1 380,
+les deux fenêtres de cadence donnent 690 / 690 présentations horodatées,
+aucun intervalle >25 ms. Pas une comparaison à Unreal lancé.
+
+### Tempo des portes mobiles
+
+Premier prototype d'aide visuelle : le mouvement de l'ouverture est
+dérivé de `EffectiveOpening` à 1/30 s d'écart. Aucun mouvement ni
+prédiction de collision ne sont modifiés. Sur une ouverture unique,
+le bord intérieur et la matière juste autour de la découpe réagissent :
+côté actif en translation, reflet plus chaud à la fermeture. Rien de
+dessiné dans l'ouverture, pas de contour ajouté aux portes fixes, et
+pas de signal lointain. L'intensité est réduite en mode confort.
+Les dalles mêlant plusieurs ouvertures restent inchangées pour ne pas
+suggérer que l'ouverture fixe se déplace.
+
+Tester par exemple le niveau 6 du premier épisode, porte 2 (taille), et le niveau 12, porte 2
+(coulissement). `RICOCHEY_QA_TEMPO=non` supprime le repère pour le témoin
+et `RICOCHEY_QA_SUIVI_TEMPO=oui` enregistre les dimensions et le repère
+image par image. Les poses comparées peuvent choisir une phase avec
+`RICOCHEY_QA_TEMPS_PORTE`.
+
+Pistes proposées, pas promises ni activées : aide sonore synchronisée
+aux portes ; replay des trois secondes après un raté ; reprise d'une
+porte à mêmes conditions ; fantôme limité au meilleur geste ; défi
+quotidien à graine fixe ; atelier court avec contrôle de franchissement ;
+enchaînements construits pour le mode sans fin. Priorité après le repère :
+valider la lisibilité en conduite puis isoler un replay de trois secondes
+sans effet sur le score ni sur la physique.
+
+Validation native : au niveau 6, 768 états successifs du contour sont
+identiques avec et sans repère. Au niveau 12, sens gauche/droite
+validé sur 468 images ; le coulissement théorique bloqué par le cadre
+du niveau 6 ne produit aucun faux signal sur 708 images. Comparer avec
+`python3 tests/verifier-tempo.py DOSSIER_DES_JOURNAUX`. Portes fixes
+identiques au pixel. Deux passages à 2 200 × 1 380 (MSAA 4×) :
+870 / 870 présentations avec et sans repère, 0 intervalle >25 ms.
+Il reste à juger son apport en jeu manuel.
+
+### Arcade Prisme, écran quantique et démo
+
+Voir [la feuille de route et les références](../../docs/design/ARCADE-PRISME.md).
+Les matières de la coque varient en profondeur pendant le boost et
+sur des bonus existants. Les rubans des bonus sont de petits volumes
+3D autour du tunnel. Les particules et la dispersion d'écran passent
+après le rendu principal, avant le HUD ; pas de déformation de
+géométrie de jeu. Le test de capture avec/sans surcouche dénombre
+268 130 pixels modifiés de plus de 2/255 hors du centre et zéro au
+centre. Le mode confort produit des captures identiques avec le
+commutateur d'écran activé ou coupé. Pas d'audit photosensibilité.
+
+Deux séries de stress Mac M5 à 2 200 × 1 380/4× : Prisme 3D en
+alternance (450 présentations par passage, aucune >25 ms), puis
+surcouche d'écran activée/désactivée (690 / 690 par passage, aucune
+>25 ms). Les mêmes déplacements, scores et vies dans chaque A/B.
+Le second essai utilise huit déclenchements QA de bonus en plus du
+boost forcé ; ce n'est pas un test manuel du parcours.
+
+Démo : la simulation historique laisse la **balle collée** ignorer
+temporairement les murs et la **caméra** avancer même devant du solide.
+Le pilote de démonstration relance désormais la bille collée par
+l'entrée normale. Il revient au titre avant que l'œil puisse traverser
+une porte qui ne s'ouvre pas dans son axe ou un obstacle qui le bouche.
+Il garde les passages ouverts. Ce garde-fou de démo ne modifie pas
+les règles ou la transparence en jeu manuel. Banc réel : trajet
+autopiloté de 742 pas et 5 vrais contacts, arrêt avant le mur ; démarrage
+natif de la démo et retour au titre testés avec un profil temporaire
+inchangé. Les captures et résultats sont dans Arcade-Prisme/.
+
+### Voyage du vaisseau et transport musical
+
+Entrée expérimentale : **SAS PRISME / EFFACEMENT 6** au titre.
+Pack de deux salles en mémoire, aucun fichier de campagne modifié.
+Six cibles avant déverrouillage du sas ; ouverture des vantaux
+sur 72 pas. Résonance apparaît déjà dans la perspective de la
+première salle, puis prend le relais en conservant les vies, la
+bille et l'horloge. Les sorties et reprises restent isolées des
+records et du profil de campagne.
+
+Trace de commandes légales : `test-Arcade COMMANDES.txt` ; rejeu natif
+`RICOCHEY_QA_TRACE_ARCADE=COMMANDES.txt --essai` (variable de QA pour
+l'exécutable, et `RICOCHEY_QA_MESURE=oui` sans capture pour mesurer).
+Victoire aux deux salles, 2 678 pas, 6/6 cibles, 5 vies.
+Le premier banc du trajet : 1 320 / 1 320 présentations sur M5,
+aucun intervalle au-delà de 25 ms à 2 200 × 1 380 / MSAA 4×.
+Voir aussi [la direction artistique](../../docs/design/ARCADE-PRISME.md).
+
+`HorlogeMusique.hpp` sépare intentions, pont et mix de la voix du
+voyage. Le callback audio règle la phase sur la mesure réellement
+lue, pas sur les deux ou trois mesures déjà préparées par le worker,
+et n'alloue pas de voix. Les deux bords de chaque note rejoignent
+zéro ; la couche boost est lue aux temps. Aucun reset de la lecture
+lors du raccord. Tests du transport et de ses fondus dans `tests/Horloge.cpp`.
+
+Le rejeu natif avec la musique rendue par le callback a enregistré
+4 ponts et 5 états actifs du voyage (approche, travail, pression,
+passage, résonance) avant l'arrêt automatique au bilan. L'état
+d'arrivée a son test unitaire ; son écoute après le bilan n'a
+pas été validée. Durant ce passage : 1 320 / 1 320 présentations,
+p95 16,667 ms, trois intervalles de 33,333 ms. Cela ne suffit pas
+pour attribuer les écarts au son. L'écoute humaine reste à faire.
+
+### Essaim et pharmacie de bord
+
+Troisième section reliée, pont de maintenance : deux files de drones
+coulissent et laissent un couloir de passage. La raquette peut choisir
+la charge de Percée ; une fois la zone dépassée, la charge non
+ramassée s'efface sans ramassage tardif. En rejouant les commandes,
+les deux choix mènent au bout ; dans la branche chargée, un drone est
+effectivement détruit pendant la Percée. Deux raccords de section,
+aucune vie perdue et aucun enregistrement dans le profil. La version
+avant l'habillage des pilules a présenté 1 833 / 1 833 images sur le
+passage sans charge à 2 200 × 1 380, sans intervalle >25 ms ; ne pas
+attribuer cette mesure à la toute dernière passe visuelle.
+
+Tous les bonus visibles utilisent maintenant deux familles de solides
+3D originaux (6 gélules, 7 profils de comprimés/fallback). Les 13
+signatures modulent la coque, les reflets et la dispersion de la
+couche périphérique ; la visée centrale et les collisions sont
+inchangées. 6 signatures sur 13 ajoutent un échantillonnage radio
+à mélange borné, sans modification du volume système. Le mode
+confort garde les objets sans ces distorsions. Tests de profils,
+audio et simulation verts ; pas d'écoute subjective certifiée.
+Binaire et journaux dans Essaim/ du dossier d'essai. Rien publié.

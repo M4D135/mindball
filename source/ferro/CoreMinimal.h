@@ -43,6 +43,7 @@ template<class T> constexpr T&& MoveTemp(T& x) { return std::move(x); }
 
 // All strings in this adapter are already UTF-8. Token comparisons are ASCII.
 enum class ESearchCase { CaseSensitive, IgnoreCase };
+template<class T> struct TArray;
 struct FString : std::string {
     using std::string::string;
     FString(std::string s) : std::string(std::move(s)) {}
@@ -51,6 +52,11 @@ struct FString : std::string {
     int32 Len() const { return static_cast<int32>(size()); }
     bool IsNone() const { return empty(); }
     FString ToString() const { return *this; }
+    bool StartsWith(const FString& prefix, ESearchCase mode=ESearchCase::CaseSensitive) const {
+        return mode==ESearchCase::CaseSensitive?starts_with(prefix):ToLower().starts_with(prefix.ToLower());
+    }
+    FString Mid(int32 pos) const { return substr(std::clamp<size_t>(size_t(std::max(0,pos)),0,size())); }
+    void ParseIntoArray(TArray<FString>& out,const TCHAR* del,bool ignorerVides) const;
     int32 Compare(const FString& other,ESearchCase mode=ESearchCase::CaseSensitive) const {
         return mode==ESearchCase::CaseSensitive ? compare(other) : ToLower().compare(other.ToLower());
     }
@@ -140,6 +146,8 @@ template<class T> struct TArray : std::vector<T> {
         this->emplace_back(std::forward<Args>(args)...);
         return Num()-1;
     }
+    void Pop() { this->pop_back(); }
+    void Sort() { std::sort(this->begin(),this->end()); }
     void RemoveAt(int32 i,int32 count=1) { this->erase(this->begin()+i,this->begin()+i+count); }
     decltype(auto) Last(int32 i=0) { return (*this)[Num()-i-1]; }
     decltype(auto) Last(int32 i=0) const { return (*this)[Num()-i-1]; }
@@ -157,6 +165,18 @@ template<class T> struct TArray : std::vector<T> {
         return std::any_of(this->begin(),this->end(),p);
     }
 };
+
+inline void FString::ParseIntoArray(TArray<FString>& out,const TCHAR* del,bool ignorerVides) const {
+    out.Reset();
+    const std::string_view separateur(del);
+    if(separateur.empty()){if(!ignorerVides||!empty())out.Add(*this);return;}
+    for(size_t debut=0;;){
+        const size_t fin=find(separateur,debut);
+        if(!ignorerVides||debut!=(fin==npos?size():fin))out.Add(substr(debut,fin-debut));
+        if(fin==npos)break;
+        debut=fin+separateur.size();
+    }
+}
 
 namespace FMath {
 template<class T,class U> constexpr auto Max(T x,U y) { return x>=y?x:y; }
@@ -211,6 +231,12 @@ struct FVector2D {
     FVector2D& operator+=(FVector2D b) { return *this=*this+b; }
     FVector2D& operator-=(FVector2D b) { return *this=*this-b; }
     FVector2D& operator*=(double k) { return *this=*this*k; }
+    static double Distance(FVector2D a,FVector2D b){return (a-b).Size();}
+    FVector2D GetClampedToMaxSize(double maximum) const {
+        if(maximum<1.e-4)return ZeroVector;
+        const auto q=SizeSquared();
+        return q>maximum*maximum?*this*(maximum/std::sqrt(q)):*this;
+    }
     double SizeSquared() const { return X*X+Y*Y; }
     double Size() const { return std::sqrt(SizeSquared()); }
     bool IsNearlyZero(double tol=1.e-4) const { return std::abs(X)<=tol && std::abs(Y)<=tol; }

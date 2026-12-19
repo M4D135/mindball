@@ -7,8 +7,8 @@ class Partie;
 namespace ui {
 enum class Ecran { Titre, Carte, Options, Aide, Jeu, Pause, Fin, Victoire };
 enum class Action {
-    Aucune, Mode, Jouer, Carte, CarteJouer, Options, Aide, Retour, Orientation,
-    Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, Confort,
+    Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
+    Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
     Palette, PleinEcran, GrandHUD, Langue
 };
 struct Clic {
@@ -20,7 +20,8 @@ struct Etat {
     int mode = 0;
     std::array<int,5> records{};
     std::array<int,3> termines{}; // nombre de stages terminés par épisode
-    int difficulte = 1, effets = 80, musique = 60, langue = 0;
+    int difficulte = 1, effets = 100, musique = 100, langue = 0, sensibilite = 100;
+    bool sonActif=true,musiqueActive=true;
     bool confort = false, palette = false, pleinEcran = false, grandHUD = false;
     bool nouveauRecord = false, infini = true, avance = false, boost = false;
     bool demo = false;
@@ -30,6 +31,7 @@ class Menu {
 public:
     // Coordonnées logiques, en points, (0,0) en haut à gauche.
     void dessiner(CGContextRef ctx, double largeur, double hauteur, const Etat& etat, const Partie& jeu);
+    void tempsEffets(float dt);
     void pas(const Partie& jeu); // après chaque pas, même si la vue affiche à 60 Hz
     Clic clic(double x, double y) const;
 private:

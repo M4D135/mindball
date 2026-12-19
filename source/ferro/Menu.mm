@@ -15,19 +15,16 @@
 
 namespace ui {
 bool Etat::disponible() const {
-#if defined(RICOCHEY_PRIVE) && RICOCHEY_PRIVE
-    return mode >= 0 && mode <= 4;
-#else
-    return mode == 0 || mode == 4 || (mode == 3 && infini);
-#endif
+    return mode>=0&&mode<=4&&FRicocheyModeCatalog::CanStart(ERicocheyRunMode(mode),infini);
 }
 
 Clic Menu::clic(double x, double y) const {
     for (auto it=zones.rbegin(); it!=zones.rend(); ++it) {
         if (!CGRectContainsPoint(it->rect, CGPointMake(x,y))) continue;
         Clic c = it->clic;
-        if (c.valeur == -1 && (c.action == Action::Effets || c.action == Action::Musique)) {
-            c.valeur = std::clamp(int(std::lround((x-it->rect.origin.x)*100/it->rect.size.width)),0,100);
+        if (c.valeur == -1 && (c.action == Action::Effets || c.action == Action::Musique || c.action == Action::Sensibilite)) {
+            const double t=std::clamp((x-it->rect.origin.x)/it->rect.size.width,0.,1.);
+            c.valeur=c.action==Action::Sensibilite?std::lround(25+t*175):std::lround(t*100);
         }
         return c;
     }
@@ -1057,6 +1054,10 @@ void titre(FDrawCanvas& C, bool bPortrait, const Etat& etat, Hit AddHit) {
         }
     };
 
+    auto DrawArcade=[&](float x,float y,float w,float h,int taille){
+        DrawFramedButton(C,x,y,w,h,"SAS PRISME   /   EFFACEMENT 6",{1.f,.39f,.66f},taille);
+        AddHit(C.Rect(x,y,w,h),Action::Arcade);
+    };
     if (bPortrait)
     {
         DrawRicocheyLogo(C, 40.0f, 96.0f, 360.0f, 78.0f, 48);
@@ -1080,6 +1081,7 @@ void titre(FDrawCanvas& C, bool bPortrait, const Etat& etat, Hit AddHit) {
         DrawDetailBlock(C, 220.0f, 432.0f, 454.0f, 488.0f, 300.0f, 510.0f, 11, 13, 396.0f, 572.0f);
         DrawDots(C, 220.0f, 548.0f);
         DrawCta(C, 40.0f, 600.0f, 360.0f, 72.0f, 28);
+        DrawArcade(40,720,360,54,18);
         DrawFooter(C, 220.0f, 830.0f, 96.0f, 8.0f, 48.0f, 12);
         C.Centered(0.0f, 920.0f, 440.0f, 14.0f, RicocheyBuildLabel, 10, MutedBuild);
         return;
@@ -1106,6 +1108,7 @@ void titre(FDrawCanvas& C, bool bPortrait, const Etat& etat, Hit AddHit) {
     DrawDots(C, 640.0f, 484.0f);
     DrawCta(C, 392.0f, 520.0f, 496.0f, 68.0f, 30);
     DrawFooter(C, 640.0f, 620.0f, 180.0f, 16.0f, 48.0f, 14);
+    DrawArcade(920,532,300,44,15);
     C.Centered(0.0f, 688.0f, 1280.0f, 16.0f, RicocheyBuildLabel, 11, MutedBuild);
     return;
 }
@@ -1238,8 +1241,8 @@ void options(FDrawCanvas& c, bool portrait,const Etat& e, Hit hit) {
     bouton(lx,y+70,255,42,traduction("PLEIN ECRAN","FULL SCREEN","PANTALLA COMPLETA"),Orange,14,
            Action::PleinEcran,!e.pleinEcran,e.pleinEcran);
     bouton(lx+267,y+70,255,42,Str(T::TabExit),Magenta,14,Action::Retour);
-    bouton(lx,y+128,255,46,Str(e.effets?T::SoundOn:T::SoundOff),Green,14,Action::Effets,e.effets?0:80,e.effets>0);
-    bouton(lx+267,y+128,255,46,Str(e.musique?T::MusicOn:T::MusicOff),Green,14,Action::Musique,e.musique?0:60,e.musique>0);
+    bouton(lx,y+128,255,46,Str(e.sonActif?T::SoundOn:T::SoundOff),Green,14,Action::SonActif,!e.sonActif,e.sonActif);
+    bouton(lx+267,y+128,255,46,Str(e.musiqueActive?T::MusicOn:T::MusicOff),Green,14,Action::MusiqueActive,!e.musiqueActive,e.musiqueActive);
     auto choix=[&](float dy,const char* a,const char* b,bool actif,FLinearColor ca,FLinearColor cb,Action action) {
         bouton(lx,y+dy,255,46,a,ca,15,action,0,!actif);
         bouton(lx+267,y+dy,255,46,b,cb,15,action,1,actif);
@@ -1251,27 +1254,29 @@ void options(FDrawCanvas& c, bool portrait,const Etat& e, Hit hit) {
     for(int i=0;i<3;++i) bouton(lx+i*179,y+373,166,50,Str(dif[i]),Violet,16,Action::Difficulte,i,e.difficulte==i);
     const float rx=portrait?lx:x+560, ry=y+(portrait?466:128), rw=portrait?522:302;
     if (!portrait) c.Box(x+551,y+70,1,408,{.34f,.46f,1,.35f});
-    auto volume=[&](float vy,T titre,Action action,int valeur) {
+    auto volume=[&](float vy,T titre,Action action,int valeur,int mini=0,int maxi=100){
+        const float fraction=float(valeur-mini)/(maxi-mini);
         const float tx=rx+42,ty=vy+28,tw=rw-84;
         c.Text(rx,vy,Str(titre),12,Ink,true);
         c.Centered(rx+rw-76,vy,76,18,FString::Printf("%d %%",valeur),12,Cyan,true);
         c.Box(tx,ty+8,tw,7,{.03f,.07f,.1f});
-        c.Box(tx,ty+8,tw*valeur*.01,7,Cyan);
-        c.Box(tx+tw*valeur*.01f-2,ty+3,4,17,Ink);
+        c.Box(tx,ty+8,tw*fraction,7,Cyan);
+        c.Box(tx+tw*fraction-2,ty+3,4,17,Ink);
         hit(c.Rect(tx,ty-5,tw,34),action,-1);
-        bouton(rx,ty-5,32,34,"−",Violet,17,action,std::max(0,valeur-5));
-        bouton(rx+rw-32,ty-5,32,34,"+",Violet,17,action,std::min(100,valeur+5));
+        bouton(rx,ty-5,32,34,"−",Violet,17,action,std::max(mini,valeur-5));
+        bouton(rx+rw-32,ty-5,32,34,"+",Violet,17,action,std::min(maxi,valeur+5));
     };
     volume(ry,T::SliderMusic,Action::Musique,e.musique);
     volume(ry+81,T::SliderSfx,Action::Effets,e.effets);
-    c.Text(rx,ry+180,Str(T::LanguageLabel),13,Ink,true);
+    volume(ry+162,T::SliderSensitivity,Action::Sensibilite,e.sensibilite,25,200);
+    c.Text(rx,ry+243,Str(T::LanguageLabel),13,Ink,true);
     const T langues[]={T::LanguageFrench,T::LanguageEnglish,T::LanguageSpanish};
     for(int i=0;i<3;++i)
-        bouton(rx+i*(rw+7)/3,ry+207,(rw-14)/3,44,Str(langues[i]),Orange,portrait?14:10,Action::Langue,i,e.langue==i);
+        bouton(rx+i*(rw+7)/3,ry+270,(rw-14)/3,44,Str(langues[i]),Orange,portrait?14:10,Action::Langue,i,e.langue==i);
 }
 
 template<class Hit>
-void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRicocheySimulationState& s,Hit hit) {
+void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRicocheySimulationState& s,Hit hit,bool sas=false) {
     const bool pause=e.ecran==Ecran::Pause,victoire=e.ecran==Ecran::Victoire;
     const float pw=victoire?(portrait?396:560):(portrait?384:520);
     const float ph=victoire?(portrait?340:300):(portrait?320:288);
@@ -1282,17 +1287,19 @@ void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRic
     if(victoire) c.Box(px-6,py-6,pw+12,ph+12,{1,.85f,.25f,.25f});
     c.Box(px,py,pw,ph,victoire?FLinearColor(.03f,.02f,0,.97f):FLinearColor(.008f,.004f,.03f,.97f));
     c.Border(px,py,pw,ph,accent,2.5);
-    c.Centered(px,py+20,pw,40,Str(pause?T::Pause:victoire?T::VictoryTitle:T::GameOver),victoire?30:34,accent,true);
+    c.Centered(px,py+20,pw,40,
+        sas&&victoire?(e.langue==0?"TRAVERSÉE RÉUSSIE":"PASSAGE COMPLETE"):Str(pause?T::Pause:victoire?T::VictoryTitle:T::GameOver),
+        victoire?30:34,accent,true);
     const bool defi=s.Mode==ERicocheyRunMode::Daily;
-    c.Centered(px,py+(victoire?64:78),pw,22,victoire
+    c.Centered(px,py+(victoire?64:78),pw,22,sas?FString("SAS PRISME") : victoire
         ? FString(Str(defi?T::KickerDaily:T::VictorySubtitle))
         : format(Str(T::StageFormat),{chiffre(s.Stage+1)}),14,{.62f,.76f,.92f},true);
     const auto score=FString::Printf("%03d",std::clamp(s.Score,0,9999999));
     const float hauteur=victoire?38:36;
     DrawLedDigits(c,px+(pw-LedWidth(score.Len(),hauteur))*.5f,py+(victoire?98:108),
                   score,hauteur,victoire?orClair:FLinearColor(1,.10f,.06f));
-    const int record=e.records[std::clamp(e.mode,0,4)];
-    c.Centered(px,py+156,pw,20,e.nouveauRecord && !pause ? FString(Str(T::NewRecord))
+    const int record=sas?0:e.records[std::clamp(e.mode,0,4)];
+    if(!sas||victoire)c.Centered(px,py+156,pw,20,e.nouveauRecord && !pause ? FString(Str(T::NewRecord))
         : victoire ? FString(Str(T::WellDone)) : format(Str(T::RecordFormat),{chiffre(record)}),
         13,victoire||e.nouveauRecord?orClair:Muted,true);
     const float by=py+ph-74,bw=(pw-54)*.5f;
@@ -1303,6 +1310,12 @@ void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRic
 }
 } // namespace
 
+void Menu::tempsEffets(float dt){
+    impact=std::max(0.f,impact-dt/.16f);
+    danger=std::max(0.f,danger-dt/.30f);
+    victoire=std::max(0.f,victoire-dt/.80f);
+}
+
 void Menu::pas(const Partie& jeu) {
     // Même courbe que les retours d'impact du pawn UE. Un évènement bref
     // reste visible même si le rendu regroupe plusieurs pas de simulation.
@@ -1310,10 +1323,7 @@ void Menu::pas(const Partie& jeu) {
         impact=danger=victoire=0;
         debutParfait=-2;
     }
-    constexpr float dt=float(FRicocheySimulation::FixedDeltaSeconds);
-    impact=std::max(0.f,impact-dt/.16f);
-    danger=std::max(0.f,danger-dt/.30f);
-    victoire=std::max(0.f,victoire-dt/.80f);
+    tempsEffets(float(FRicocheySimulation::FixedDeltaSeconds));
     using E=ERicocheySimEvent;
     for(const auto& ev:jeu.evenements()) {
         switch(ev.Type) {
@@ -1367,6 +1377,34 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     const float W=bPortrait?440:956, H=bPortrait?956:440;
     FDrawCanvas C(ctx,largeur,hauteur,W,H);
     // Horloge de simulation : une pause gèle les effets de présentation.
+    if(jeu.arcade()){
+        const float x=W*.5f-142.f,y=bPortrait?28.f:18.f;
+        const FLinearColor accent(.98f,.38f,.70f);
+        const int n=jeu.ciblesArcade();
+        C.Box(x,y,284,84,{.036f,.010f,.062f,.93f});
+        C.Border(x,y,284,84,accent,1.6f);
+        C.Centered(x,y+3,284,21,State.Stage==0?"EFFACEMENT 6":State.Stage==1?"RÉSONANCE":"ESSAIM",17,Ink,true);
+        for(int k=0;k<6;++k){
+            if(State.Stage>=2)break;
+            C.Box(x+31+k*38,y+31,30,13,k<n?accent:FLinearColor(.21f,.10f,.34f,1.f));
+            C.Border(x+31+k*38,y+31,30,13,{.86f,.57f,.95f,.8f},1);
+        }
+        const bool fr=etat.langue==0;
+        const auto txt=State.Stage>=2?(State.PierceTime>0?(fr?"PERCÉE ACTIVE":"PIERCE ACTIVE"):
+            (jeu.chargePrise()||jeu.chargeExpiree())?(fr?"FRANCHIS LA FORMATION":"THROUGH THE FORMATION"):
+                        (fr?"CAPTE LA CHARGE AVEC LA RAQUETTE":"CATCH THE CHARGE WITH THE PADDLE")):
+            State.Stage==1?(fr?"SUIS LA BILLE":"FOLLOW THE BALL"):jeu.sortieArcade()?(fr?"SAS OUVERT · AVANCE":"AIRLOCK OPEN · GO"):
+            n==6?(fr?"OUVERTURE DU SAS":"AIRLOCK OPENING"):
+            (fr?"BRISE LES SIX CIBLES":"BREAK ALL SIX TARGETS");
+        if(State.Stage>=2){
+            C.Box(x+30,y+33,224,6,{.13f,.23f,.28f,1.f});
+            if(State.PierceTime>0)
+                C.Box(x+30,y+33,224.f*std::clamp(State.PierceTime/7.f,0.f,1.f),6,{.24f,1.f,.72f,1.f});
+        }
+        C.Centered(x,y+49,284,26,txt,State.Stage>=2?11:13,jeu.sortieArcade()?Green:Ink,true);
+        if(etat.ecran!=Ecran::Jeu)bilan(C,bPortrait,etat,W,H,State,AddHit,true);
+        return;
+    }
     const double maintenant=State.Tick*FRicocheySimulation::FixedDeltaSeconds;
     const double dt=std::clamp(maintenant-horloge,0.,.1);
     if (maintenant<horloge) {

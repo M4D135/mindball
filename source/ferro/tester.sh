@@ -24,20 +24,23 @@ fi
 cxx=${CXX:-c++}
 options=(
     -std=c++20 -O2 -ffp-contract=off -pthread
-    -DWITH_DEV_AUTOMATION_TESTS=1 -DUE_BUILD_SHIPPING=0
+    -DWITH_DEV_AUTOMATION_TESTS=1 -DUE_BUILD_SHIPPING=0 -DRICOCHEY_QA=1
     -I"$ferro" -I"$ferro/tests" -I"$ricochey/Public" -I"$build"
 )
 echo "Préparation des packs de niveaux"
 python3 "$ferro/niveaux.py" "$build"
 
-# Les cinq suites ont chacune un main. Elles partagent les objets de jeu.
+# Les neuf suites ont chacune un main. Elles partagent les objets de jeu.
 echo "Compilation des tests avec $cxx"
 pids=()
-for unite in Simulation Niveaux Partie Son; do
+for unite in Simulation Niveaux Partie Son Portes; do
     "$cxx" "${options[@]}" -c "$ferro/$unite.cpp" -o "$build/$unite.o" &
     pids+=("$!")
 done
 "$cxx" "${options[@]}" -c "$ricochey/Private/RicocheyAutoPilotBrain.cpp" -o "$build/Pilote.o" &
+pids+=("$!")
+
+"$cxx" "${options[@]}" -c "$ricochey/Private/RicocheyGamepadControls.cpp" -o "$build/Manette.o" &
 pids+=("$!")
 
 attendre_compilations() {
@@ -51,21 +54,34 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge; do
     case "$suite" in
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
         Camera) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
+        Manette) objets=("$build/Manette.o") ;;
+        Attract|Horloge) objets=() ;;
+        Effets|Arcade) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
-    "$cxx" "${options[@]}" "$ferro/tests/$suite.cpp" "${objets[@]}" -o "$build/test-$suite" &
+    "$cxx" "${options[@]}" "$ferro/tests/$suite.cpp" ${objets[@]+"${objets[@]}"} -o "$build/test-$suite" &
     pids+=("$!")
 done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done
+if [[ $(uname -s) == Darwin ]]; then
+    exe="$build/test-Profil"
+    "$cxx" "${options[@]}" -fobjc-arc "$ferro/tests/Profil.mm" "$ferro/Sauvegarde.mm" \
+        "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"
+    essai=$(mktemp -d "$build/test-profil.XXXXXXXX")
+    "$exe" "$essai/profil.plist" ecrire && "$exe" "$essai/profil.plist" charger &&
+        "$exe" "$essai/corrompu.plist" corruption || statut=1
+fi
+python3 "$ferro/tests/Masques.py" "$cxx" || statut=1
 exit "$statut"

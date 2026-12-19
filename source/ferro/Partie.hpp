@@ -6,6 +6,13 @@
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
 // Les coordonnées normalisées de la simulation ont Y vers le haut. Les
 // coordonnées d'auteur des trous et des obstacles ont Y vers le bas.
+struct ContactVisuel {
+    enum Genre {Porte,Obstacle,Casse};
+    Genre genre;
+    FVector2D bille; // Coordonnées normalisées x droite, y haut.
+    double profondeur; // Même repère de scène que la porte.
+};
+
 class Partie
 {
 public:
@@ -13,8 +20,25 @@ public:
     // démarrer une autre campagne à l'insu du joueur.
     bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
     void rejouer();
+    bool demarrerArcade();
+    bool arcade() const { return SalleArcade; }
+    int ciblesArcade() const;
+    bool sortieArcade() const { return SalleArcade&&SortieArcade; }
+    bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex==2&&ChargeExpiree; }
+    bool chargePrise() const { return SalleArcade&&CurrentStageIndex==2&&Simulation.IsPowerUpTaken(0); }
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
+    // Les mêmes paramètres que les captures de développement Unreal.
+    void poseQA(double distance,float bille,int score,float temps){
+        Simulation.SetQaState(distance,bille,score,temps);
+        ResetGateTraversalState();
+    }
+#endif
     // Vise et avance comme le pilote de démonstration du jeu.
     FRicocheyInputFrame pilote() const;
+    // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
+    int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
     void pas(const FRicocheyInputFrame& entree);
@@ -34,7 +58,7 @@ public:
     float boost() const { return Boost; }
 
     bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
-    bool pris(int i) const { return Simulation.IsPowerUpTaken(i); }
+    bool pris(int i) const { return (i==0&&chargeExpiree())||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
     bool perdu() const { return etat().Lives <= 0; }
 
@@ -42,6 +66,7 @@ public:
     // secondaires, qui ne produisent pas toutes un événement de simulation.
     int impactPorte() const { return PorteTouchee; }
     int impactObstacle() const { return ObstacleTouche; }
+    const TArray<ContactVisuel>& contactsVisuels() const {return ContactsVisuels;}
     const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
 
 private:
@@ -57,9 +82,12 @@ private:
     FVector2D DemiMonde{462.0, 260.0};
     int CurrentStageIndex = 0;
     bool Victoire = false;
+    bool SalleArcade=false,SortieArcade=false,ChargeExpiree=false;
+    uint64 OuvertureArcade=0;
     float Boost = 0;
     int PorteTouchee = -1;
     int ObstacleTouche = -1;
+    TArray<ContactVisuel> ContactsVisuels;
     TArray<uint8> GateTraversalStates;
     TArray<uint8> ObstacleTraversalStates;
     TArray<int32> ObstacleHitPoints;

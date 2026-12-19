@@ -1,13 +1,14 @@
 #pragma once
 #include "Partie.hpp"
+#include "Effets.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
 #include <stdexcept>
 #include <array>
 
 namespace scene {
-enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Cristal, Aimant, Anneau, Nombre };
-enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne };
+enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, Nombre };
+enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {
@@ -15,12 +16,26 @@ struct Pose {
     Passage ouvertures[2];
 };
 struct Camera { V projection, monde, ambiance, neon; };
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique; };
+static_assert(sizeof(Reflet)==208);
+struct ContactsSol {
+    static constexpr int Max=12;
+    // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur
+    std::array<V,Max> empreintes{};
+    std::array<V,Max> parametres{}; // x = intensité
+    V compteur{};
+    V appuis{}, poidsAppuis{}; // profondeurs et opacités des portes touchant la coque
+};
 static_assert(sizeof(Pose)==144 && sizeof(Camera)==64);
-struct Dessin { Pose pose; Forme forme; int secteur; };
+struct Dessin { Pose pose; Forme forme; int secteur,porte=-1; };
+struct PorteActive { int cle; float largeur,hauteur,epaisseur; TArray<FRicocheyHoleData> trous; };
 struct Scene {
     Camera vue;
+    Reflet reflet{};
+    ContactsSol contactsSol{};
     std::array<FString,2> textures;
     std::vector<Dessin> objets;
+    std::vector<PorteActive> portes;
     // Les sommets FERRO sont normalisés dans [-.5,.5]. L'origine de z
     // est la raquette. Y va vers le bas, comme dans les packs d'Unreal.
     Pose& poser(Forme forme, Surface surface, V p, V t, V c, int slot=0) {
@@ -36,13 +51,36 @@ struct Scene {
         return couleur(FLinearColor::MakeFromHSV8(uint8(std::round((h-std::floor(h))*255)),
             uint8(std::round(std::max(sat,t.Saturation)*255)),uint8(std::round(value*255))));
     }
+    static float opaciteObstacle(float raquette,float oeil,float entree,float sortie){
+        constexpr float rayon=150.f, proche=20.f, minimum=.48f;
+        // La raquette amorce le fondu. Seul l'œil peut le terminer après
+        // la sortie : la caméra est encore en retrait quand la raquette
+        // a déjà traversé l'obstacle.
+        const float distance=std::max({entree-raquette,oeil-sortie,0.f});
+        const float u=std::clamp((distance-proche)/(rayon-proche),0.f,1.f);
+        return minimum+(1-minimum)*u*u*(3-2*u);
+    }
+    static V tempo(const FRicocheyHoleData& source,const FRicocheyHoleData& actuel,float temps,FVector2D monde){
+        if(source.Mode.IsEmpty()||source.Mode.Equals("fixed",ESearchCase::IgnoreCase)||
+            source.Mode.Equals("hole",ESearchCase::IgnoreCase))return {};
+        const auto suite=FRicocheyLevelPack::EffectiveOpening(source,temps+1.f/30.f,monde);
+        // Dérivée du même contour que la simulation, pas d'animation parallèle.
+        const float dx=suite.X-actuel.X,dy=suite.Y-actuel.Y;
+        const float taille=.5f*((suite.Width-actuel.Width)+(suite.Height-actuel.Height));
+        const float t=std::hypot(dx,dy);
+        const float mouvement=std::clamp(t/6.f,0.f,1.f), variation=std::clamp(taille/9.f,-1.f,1.f);
+        return {t>.0001f?dx/t:0.f,t>.0001f?dy/t:0.f,mouvement,variation};
+    }
+    static V paletteNeon(const FRicocheyStageTheme& t,bool accessible){
+        return accessible?V{.04f,.78f,1,1}:teinte(t,1.f,.82f);
+    }
     static Passage passage(const FRicocheyHoleData& h) {
         const float a=h.Rotation*PI/180.f;
         return {{h.X,h.Y,h.Width*.5f,h.Height*.5f},
                 {std::cos(a),std::sin(a),h.Shape=="round"?1.f:h.Shape=="triangle"?2.f:
                     h.Shape=="losange"||h.Shape=="diamond"?3.f:0.f,1}};
     }
-    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base) {
+    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere) {
         const float w=vue.monde.x,h=vue.monde.y;
         const float camera=vue.monde.z-vue.projection.z;
         const float lo=base-(slot==0?800.f:0.f), hi=base+s.Span;
@@ -52,79 +90,129 @@ struct Scene {
         auto token=FRicocheySurfaceCatalog::EffectiveToken("auto",t.Wall,index,0);
         textures[slot]=token;
         const auto& mat=FRicocheySurfaceCatalog::Resolve(token);
-        const bool lumineux=index==0||t.Light=="bright";
+        const bool lumineux=(!jeu.arcade()&&index==0)||t.Light=="bright";
         V ton=teinte(t,lumineux?.98f:.90f,lumineux?.70f:.88f);
         const float metal=std::clamp((mat.MetallicScale-.8f)*5,0.f,1.f);
         const float m=std::lerp(std::max(.92f,mat.ThemeInfluence),.3f,metal*metal*(3-2*metal));
         V couleurMur={std::lerp(1.f,ton.x,m),std::lerp(1.f,ton.y,m),std::lerp(1.f,ton.z,m),1};
+        if(jeu.arcade()){
+            couleurMur.x*=.61f;couleurMur.y*=.71f;couleurMur.z*=.82f;
+        }
         V surface={mat.PatternScale,mat.RoughnessScale,mat.MetallicScale,mat.EmissiveStrength};
         auto habiller=[&](Pose& o) {
             o.matiere=surface;
             o.angles.w=lumineux?1.16f:t.Light=="dark"?.74f:1.f;
             o.taille.w=base;
         };
+        reflet.tint[slot]=couleurMur;
+        reflet.mat[slot]=surface;
         const float z=(hi+lo)*.5f;
+        const V neon=paletteNeon(t,vue.ambiance.z!=0);
+        const float pulse=vue.ambiance.w>.5?.90f:.90f+.28f*std::sin(jeu.temps()*2.1f);
+        const V rail{neon.x*pulse,neon.y*pulse,neon.z*pulse,1};
+        reflet.neon[slot]=rail;
+        reflet.neon[slot].w=s.Span;
+        const bool damier=t.Floor.find("checker")!=FString::npos||t.Floor.find("disco")!=FString::npos||t.Floor.find("grid")!=FString::npos;
         for(int i:{-1,1}) {
             auto& mur=poser(Bloc,Paroi,{i*(w+2),0,z},{4,2*h,hi-lo},couleurMur,slot);
             habiller(mur);
-            auto& dalle=poser(Bloc,Sol,{0,i*(h+2),z},{2*w,4,hi-lo},couleurMur,slot);
+            mur.ouvertures[0].cadre.x=s.Span;
+            auto& dalle=poser(Bloc,i==1?Sol:Paroi,{0,i*(h+2)-(i==1?3.5f:0.f),z},{2*w,4,hi-lo},
+                             i==1?neon:couleurMur,slot);
             habiller(dalle);
-            dalle.angles.z=0; // Le motif de sol n'affecte jamais la géométrie.
-            dalle.ouvertures[0].rotation.w=t.Floor=="casino"?1:t.Floor=="checker_soft"?2:
-                t.Floor=="disco"?3:t.Floor=="ice"?4:t.Floor=="lava"?5:t.Floor=="stars"?6:0;
+            dalle.ouvertures[0].cadre.x=s.Span;
+            dalle.ouvertures[0].rotation.w=damier?1.f:0.f;
         }
         for(int i:{-1,1})for(int j:{-1,1}){
-            const auto rail=vue.neon;
-            auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{3,3,hi-lo},rail,slot);
+            auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
         }
-        for(const auto& g:s.Gates) {
+        for(int i=0;i<s.Gates.Num();++i){
+            const auto& g=s.Gates[i];
             float debut=base+g.Z, epaisseur=std::clamp(g.Thickness,40.f,700.f);
             if(debut+epaisseur<=visible||debut>std::min(hi,loin)) continue;
-            if(g.Holes.size()>2) throw std::runtime_error("Plus de deux ouvertures dans une porte");
-            auto& o=poser(Bloc,Porte,{0,0,debut+epaisseur*.5f},{2*w,2*h,epaisseur},couleurMur,slot);
+            auto& o=poser(Bloc,Porte,{0,0,debut},{1,1,1},couleurMur,slot);
             habiller(o);
-            for(int i=0;i<g.Holes.Num();++i) {
-                auto trou=FRicocheyLevelPack::EffectiveOpening(g.Holes[i],jeu.temps(),jeu.monde());
-                o.ouvertures[i]=passage(trou);
+            o.angles.w=epaisseur; // profondeur du chambranle, pas un angle
+            if(fondu)o.teinte.w=opaciteObstacle(vue.monde.z,camera,debut,debut+epaisseur);
+            objets.back().porte=int(portes.size());
+            auto& choix=portes.emplace_back(PorteActive{slot*1000+i,w,h,epaisseur,{}});
+            for(const auto& trou:g.Holes)
+                choix.trous.Add(FRicocheyLevelPack::EffectiveOpening(trou,jeu.temps(),jeu.monde()));
+            // Ne pas mettre un signal de mouvement sur l'autre ouverture
+            // d'une dalle mixte. Ces rares dalles conservent l'habillage normal.
+            if(repere&&g.Holes.Num()==1){
+                o.ouvertures[0].cadre=tempo(g.Holes[0],choix.trous[0],jeu.temps(),jeu.monde());
+                o.ouvertures[1]=passage(choix.trous[0]);
             }
         }
         for(int i=0;i<s.Obstacles.Num();++i) {
             const auto& b=s.Obstacles[i];
             if((!slot&&jeu.casse(i))||b.Z+base+b.Depth<visible||b.Z+base>std::min(hi,loin))continue;
             auto centre=FRicocheyLevelPack::EffectiveObstacleCenter(b,jeu.temps(),jeu.monde());
-            auto forme=b.Shape=="cylinder"?Cylindre:b.Shape=="sphere"?Bille:b.Shape=="cone"?Cone:
-                       b.Shape=="pyramid"?Pyramide:Bloc;
+            auto forme=b.Kind.Equals("bumper",ESearchCase::IgnoreCase)?Rebond:b.Shape=="cylinder"?Cylindre:b.Shape=="sphere"?Bille:b.Shape=="cone"?Cone:
+                       b.Shape=="pyramid"?Pyramide:Brique;
             auto c=couleur(FRicocheyLevelPack::ParseHexColor(b.Color,s.Theme.MainColor(1)));
             auto& o=poser(forme,Obstacle,{float(centre.X),float(centre.Y),base+b.Z+b.Depth*.5f},
                           {b.Width,b.Height,b.Depth},c,slot);
             o.angles={b.RotationX,b.RotationY,b.Angle};
             habiller(o);
+            if(fondu){
+                const float demi=o.taille.z*.5f;
+                const float a=o.angles.y*PI/180.f,b=o.angles.x*PI/180.f;
+                const float rayon=demi*std::abs(std::cos(a)*std::cos(b)) +
+                    o.taille.x*.5f*std::abs(std::sin(a)) + o.taille.y*.5f*std::abs(std::sin(b)*std::cos(a));
+                o.teinte.w=opaciteObstacle(vue.monde.z,camera,o.centre.z-rayon,o.centre.z+rayon);
+            }
+            if(jeu.arcade()&&index==2&&b.Kind=="drone"){
+                const bool inverse=jeu.etat().PierceTime>0;
+                const float a=o.teinte.w;
+                if(a>=1.f){
+                    const V voyant=inverse?V{.14f,1.f,.73f,1}:V{1.f,.34f,.075f,1};
+                    const float nez=base+b.Z-1.8f;
+                    poser(Bloc,Ligne,{float(centre.X),float(centre.Y)-14,nez},{b.Width*.60f,4,2},voyant,slot);
+                    poser(Bloc,Fer,{float(centre.X),float(centre.Y)+11,nez},{b.Width*.43f,8,2},{.10f,.17f,.24f,1},slot);
+                }
+            }
         }
         for(int i=0;i<s.PowerUps.Num();++i) {
             const auto& b=s.PowerUps[i];
             if((!slot&&jeu.pris(i))||b.Z+base<visible||b.Z+base>std::min(hi,loin)) continue;
-            V c=b.Kind=="life"?V{.30f,1,.40f,1}:b.Kind=="shield"?V{.3f,.65f,1,1}:
-                b.Kind=="x2"?V{1,.68f,.04f,1}:b.Kind=="multi"?V{1,.08f,.66f,1}:
-                b.Kind=="smaller"||b.Kind=="fast"||b.Kind=="fog"?V{1,.12f,.05f,1}:V{.38f,.92f,1,1};
+            using B=ERicocheyPowerUpKind;
+            const B kind=fx::Effets::typeCapsule(b.Kind);
+            const auto profil=fx::Effets::profilCapsule(kind);
+            V c={profil.couleur.x,profil.couleur.y,profil.couleur.z,1};
+            const bool capsule=profil.capsule;
+            const auto forme=capsule?Capsule:Comprime;
             V p={b.X,b.Y,b.Z+base};
-            poser(Cristal,Bonus,p,{92,92,92},c,slot).angles={0,jeu.temps()*95,25};
-            poser(Anneau,Bonus,p,{104,104,104},c,slot).angles={25,0,jeu.temps()*60};
+            if(jeu.arcade()&&index==2&&b.Kind=="pierce"){
+                c={.30f,1.f,.78f,1};
+                const float z=b.Z+base;
+                // Deux anneaux de signalisation latérale, pas d'obstacle.
+                for(float signe:{-1.f,1.f})
+                    poser(Bloc,Ligne,{signe*w*.66f,-h+21.f,z},{52,4,12},c,slot);
+            }
+            auto& o=poser(forme,Bonus,p,capsule?V{130,113,130}:V{96,96,96},c,slot);
+            o.angles={18,-jeu.temps()*75,25};
+            o.matiere={capsule?1.f:0.f,float(kind),0,0};
         }
         for(const auto& b:s.Magnets) {
             if(b.Z+base+200<visible||b.Z+base>std::min(hi,loin))continue;
             const float k=std::max(.4f,b.Size);
-            auto& o=poser(Aimant,Fer,{b.X*w/360,b.Y,base+b.Z},
-                {168*k,std::max(10.f,b.Thickness),172*k,28*k},{1,.08f,.05f,1},slot);
-            o.angles={b.RotationX,b.RotationY,b.RotationZ};
+            const V p={b.X*w/360,b.Y,base+b.Z};
+            const V taille={100*k,100*std::max(10.f,b.Thickness)/44,100*k};
+            const V angles={b.RotationX,-b.RotationY,b.RotationZ};
+            poser(Aimant,Fer,p,taille,{1,.08f,.05f,1},slot).angles=angles;
+            poser(Embouts,Fer,p,taille,{.93f,.95f,1,1},slot).angles=angles;
         }
         for(float bord:{-1.f,1.f}) {
-            poser(Bloc,Ligne,{bord*(w-4),0,hi-2},{8,2*h,4},vue.neon);
-            poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},vue.neon);
+            poser(Bloc,Ligne,{bord*(w-4),0,hi-2},{8,2*h,4},rail,slot);
+            poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort){
-        objets.clear();objets.reserve(70);
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true){
+        objets.clear();objets.reserve(70);portes.clear();
+        reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
@@ -136,18 +224,67 @@ struct Scene {
         vue={{largeur,hauteur,jeu.focale(),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
              palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f)};
-        section(jeu,s,e.Stage,0,0.f);
+        const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
+        reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
+        reflet.sections={s.Span,0,0,0};
+        section(jeu,s,e.Stage,0,0.f,fondu,repere);
         if(auto* apres=jeu.suivant())section(jeu,*apres,e.Mode==ERicocheyRunMode::Infinite?
-            (e.Stage+7)%jeu.nbStages():e.Stage+1,1,s.Span);
+            (e.Stage+7)%jeu.nbStages():e.Stage+1,1,s.Span,fondu,repere);
+        reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;
+        if(jeu.arcade()&&e.Stage==0){
+            // Timonerie du vaisseau : écrans à tube encastrés, rails de
+            // câblage, voyants et cartouches de données. Ce n'est pas une
+            // salle d'arcade posée dans le couloir.
+            const V chassis{.095f,.13f,.25f,1}, cadmium{.31f,.36f,.52f,1};
+            const V cyan{.09f,.78f,1.f,1}, ambre{1.f,.43f,.17f,1};
+            const V menthe{.30f,1.f,.72f,1}, mauve{.57f,.29f,1.f,1};
+            const float oeil=vue.monde.z-vue.projection.z;
+            for(float signe:{-1.f,1.f}){
+                const float x=signe;
+                for(int j=0;j<3;++j){
+                    const float z=680.f+470.f*j;
+                    if(z+130<oeil)continue;
+                    const float y=29.f;
+                    const V col=j==1?ambre:cyan;
+                    poser(Bloc,Fer,{x*(w-10),y,z},{20,124,228},chassis);
+                    poser(Bloc,Fer,{x*(w-22),y-12,z},{7,80,194},cadmium);
+                    poser(Bloc,Fer,{x*(w-27),y-13,z},{6,69,164},{.023f,.043f,.075f,1});
+                    poser(Bloc,Tube,{x*(w-31),y-13,z},{2,59,147},col);
+                    poser(Bloc,Ligne,{x*(w-23),y-52,z},{2,3,202},col);
+                    for(int k=0;k<4;++k)
+                        poser(Bloc,Ligne,{x*(w-23),y+43,z-55.f+37.f*k},{2,5,12},k<2?menthe:ambre);
+                }
+                // Les traits continus guident vers la porte, comme sur
+                // un panneau de signalisation embarqué.
+                for(int j=0;j<2;++j){
+                    const float y=-h+20.f+j*17.f;
+                    const float a=std::max(100.f,oeil-50.f), b=3300.f;
+                    if(b>a)poser(Bloc,Ligne,{x*(w-10),y,(a+b)*.5f},{6,3,b-a},j?mauve:cyan);
+                }
+                for(int j=0;j<2;++j){
+                    const float z=2790.f+j*255.f;
+                    if(z+100<oeil)continue;
+                    poser(Bloc,Fer,{x*(w-15.f),h-39,z},{30,52,214},chassis);
+                    poser(Bloc,Ligne,{x*(w-32.f),h-64,z},{3,4,190},mauve);
+                    for(int k=0;k<6;++k)
+                        poser(Bloc,Fer,{x*(w-32.f),h-39,z-80.f+32*k},{8,36,24},k%2?cadmium:chassis);
+                }
+                poser(Bloc,Ligne,{x*(w-16),-h+56,3466.f},{9,20,7},jeu.sortieArcade()?menthe:ambre);
+            }
+        }
         auto balle=[&](FVector2D b,float profondeur) {
-            poser(Bille,Chrome,{float(b.X)*(w-r),-float(b.Y)*(h-r),float(e.Travel)+profondeur},{2*r,2*r,2*r},{1,1,1,1});
+            poser(Bille,Chrome,{float(b.X)*(w-r),-float(b.Y)*(h-r),float(e.Travel)+profondeur},{2*r,2*r,2*r},{1,1,1,1},jeu.suivant()&&float(e.Travel)+profondeur>=s.Span?1:0);
         };
         balle(e.Ball,e.BallDepth);
         for(auto& b:e.ExtraBalls)balle(b.Ball,b.BallDepth);
-        auto pad=[&](FVector2D p,V c) {
+        auto pad=[&](FVector2D p,V c,bool principale) {
             float a=jeu.demiRaquette(), b=FRicocheyOriginalArtSpec::PaddleStroke;
             float x=float(p.X)*std::max(40.f,w-a), y=-float(p.Y)*std::max(40.f,h-a);
             constexpr float d=FRicocheyOriginalArtSpec::PaddleDepth;
+            if(principale){
+                reflet.raquette={x,y,float(e.Travel)+d+60.f,confort?.56f:1.f};
+                reflet.glow=c;
+            }
             for(float signe:{-1.f,1.f}){
                 poser(Bloc,Cadre,{x+signe*(a-b/2),y,float(e.Travel)+d},{b,a*2,d},c);
                 poser(Bloc,Cadre,{x,y+signe*(a-b/2),float(e.Travel)+d},{a*2,b,d},c);
@@ -155,8 +292,114 @@ struct Scene {
             c.w=FRicocheyOriginalArtSpec::PaddleGlassOpacity;
             poser(Bloc,Verre,{x,y,float(e.Travel)+d},{(a-b)*2,(a-b)*2,d},c);
         };
-        if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1});
-        pad(e.Paddle,palette?V{1,.55f,.05f,1}:teinte(s.Theme,.86f,.99f,.065f));
+        if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1},false);
+        V cadre=palette?V{1,.55f,.05f,1}:teinte(s.Theme,.86f,.99f,.065f);
+        if(effets){
+            const auto c=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
+            cadre={c.x,c.y,c.z,c.w};
+        }
+        pad(e.Paddle,cadre,true);
+        if(spectacle){
+            const auto a=effets?effets->intensiteArcade(jeu.boost(),confort):fx::V{0,confort?0.f:jeu.boost()*jeu.boost(),0,0};
+            const auto c=effets?effets->couleurArcade:fx::V{};
+            reflet.arcade={a.x,a.y,a.z,a.w};
+            if(effets&&a.x>0){const auto v=effets->signatureVision;reflet.optique={v.x,v.y,v.z,v.w};}
+            reflet.chroma=palette?V{.10f,.78f,1.f,1}:V{c.x,c.y,c.z,c.w};
+            // Cadres 3D proches de la coque. Pas de gabarit au centre,
+            // ni de géométrie ajoutée aux collisions.
+            if(a.x>.005f){
+                const bool rangee=int(a.w)==fx::Effets::Rangee;
+                const int anneaux=int(a.w)==fx::Effets::Orbites?2:1;
+                for(int k=0;k<anneaux;++k){
+                    const float z=float(e.Travel)+360.f+1050.f*a.z+230.f*k;
+                    const float distance=.89f+.08f*a.z;
+                    const float energie=a.x*(k?.85f:1.25f);
+                    V col={reflet.chroma.x*energie,reflet.chroma.y*energie,reflet.chroma.z*energie,1};
+                    for(float signe:{-1.f,1.f}){
+                        if(rangee){
+                            for(int j=0;j<6;++j){
+                                const float prog=j*.080f;
+                                const float reste=std::clamp((a.z-prog)*2.6f,0.f,1.f);
+                                const float x=(j-2.5f)*w*.29f;
+                                const float l=w*.25f*std::max(.02f,1.f-reste);
+                                if(l<3)continue;
+                                poser(Bloc,Ruban,{x,signe*h*distance,z},{l,4.5f,9.f},col);
+                            }
+                        }else{
+                            poser(Bloc,Ruban,{0,signe*h*distance,z},{1.71f*w,3.4f,8.f},col);
+                        }
+                        poser(Bloc,Ruban,{signe*w*distance,0,z},{3.4f,1.78f*h,8.f},col);
+                    }
+                }
+            }
+        }
+        if(effets&&!confort)for(const auto& p:effets->elements){
+            if(p.reste<=0)continue;
+            const float distance=p.p.z-vue.monde.z+vue.projection.z;
+            if(distance<60||distance>9000)continue;
+            const float f=p.reste/p.duree, t=p.taille*(.35f+.65f*f);
+            poser(Bloc,Etincelle,{p.p.x,p.p.y,p.p.z},{t,t,t},
+                {p.c.x*9,p.c.y*9,p.c.z*9,1});
+        }
+        // On sélectionne les ombres proches en profondeur, pour ne pas
+        // accumuler une boîte noire par objet opaque de toute la scène.
+        constexpr float portee=4500.f;
+        for(const auto& objet:objets){
+            const auto& p=objet.pose;
+            const int mat=int(p.centre.w);
+            if(mat!=Chrome&&mat!=Porte&&mat!=Obstacle&&mat!=Fer)continue;
+            const float d=p.centre.z-float(e.Travel);
+            if(d<-250||d>portee)continue;
+            const bool porte=mat==Porte;
+            if(porte&&contactsSol.appuis.w<3){
+                const auto& g=portes[objet.porte];
+                // Une ouverture qui mord la coque n'est pas un appui sur tout le pourtour.
+                bool bordPlein=true;
+                for(const auto& trou:g.trous){
+                    const float a=trou.Rotation*PI/180.f;
+                    const float u=std::abs(std::cos(a))*trou.Width*.5f+std::abs(std::sin(a))*trou.Height*.5f;
+                    const float v=std::abs(std::sin(a))*trou.Width*.5f+std::abs(std::cos(a))*trou.Height*.5f;
+                    if(std::abs(trou.X)+u>=w-12||std::abs(trou.Y)+v>=h-12)bordPlein=false;
+                }
+                if(bordPlein){
+                    const float z=p.centre.z;
+                    if(contactsSol.appuis.w==0){contactsSol.appuis.x=z;contactsSol.poidsAppuis.x=p.teinte.w;}
+                    else if(contactsSol.appuis.w==1){contactsSol.appuis.y=z;contactsSol.poidsAppuis.y=p.teinte.w;}
+                    else{contactsSol.appuis.z=z;contactsSol.poidsAppuis.z=p.teinte.w;}
+                    contactsSol.appuis.w+=1;
+                }
+            }
+            const int index=int(contactsSol.compteur.x);
+            if(index>=ContactsSol::Max)continue;
+            float hauteur=std::max(0.f,h-3.5f-(p.centre.y+(porte?h:p.taille.y*.5f)));
+            float rayon=porte?w*.96f:std::max(p.taille.x*.54f,22.f)+hauteur*.14f;
+            float profondeur=porte?portes[objet.porte].epaisseur*.55f+45.f:
+                std::max(p.taille.z*.54f,22.f)+hauteur*.16f;
+            contactsSol.empreintes[index]={p.centre.x,p.centre.z+(porte?portes[objet.porte].epaisseur*.5f:0.f),rayon,profondeur};
+            contactsSol.parametres[index]={p.teinte.w*(porte?.45f:.44f*std::exp(-hauteur/220.f)),0,0,0};
+            contactsSol.compteur.x=float(index+1);
+        }
+        if(effets){
+            const float focale=vue.projection.z, proj=std::max(60.f,focale-24)/std::max(1.f,focale);
+            unsigned indice=0;
+            for(size_t i=0;i<effets->fissures.size();++i){
+                const auto& f=effets->fissures[i];
+                const float flash=confort?.18f:3.4f;
+                const float alpha=(confort?.45f:.84f);
+                const float gain=.22f+flash*f.flash*f.flash;
+                for(const auto& trait:fx::Effets::segments(f,int(i),{w,h})){
+                    const auto milieu=(trait.a+trait.b)*(.5f*proj);
+                    const auto delta=(trait.b-trait.a)*proj;
+                    const float a=((indice*2654435761u)%1000)/1000.f,b=((indice*40503u+17)%1000)/1000.f;
+                    auto& p=poser(Bloc,Fissure,{float(milieu.X),float(milieu.Y),float(e.Travel)+focale*(proj-1)
+                        -.8f+trait.relief*3.2f+(b-.5f)*5},
+                        {float(delta.Size()),trait.largeur*proj,(.9f+trait.largeur*.8f)*(.8f+.4f*a)},
+                        {.52f*gain,.76f*gain,.96f*gain,alpha});
+                    p.angles={(a-.5f)*26,(b-.5f)*20,float(std::atan2(delta.Y,delta.X)*180/PI)};
+                    ++indice;
+                }
+            }
+        }
     }
 };
 }

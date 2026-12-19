@@ -84,6 +84,8 @@ done
 # Les deux entrées publiques et le codec d’essai Voyage sont vérifiés séparément.
 "$cxx" "${options[@]}" "$ferro/tests/LootEnVol.cpp" "${jeu[@]}" -o "$build/test-LootEnVol"
 "$build/test-LootEnVol" || statut=1
+"$cxx" "${options[@]}" "$ferro/tests/LootRaquette.cpp" "${jeu[@]}" -o "$build/test-LootRaquette"
+"$build/test-LootRaquette" || statut=1
 "$cxx" "${options[@]}" "$ferro/tests/PresentationLoot.cpp" "$build/Son.o" "${jeu[@]}" -o "$build/test-PresentationLoot"
 "$build/test-PresentationLoot" || statut=1
 "$cxx" "${options[@]}" "$ferro/tests/RepriseLootVol.cpp" "$build/Niveaux.o" -o "$build/test-RepriseLootVol"

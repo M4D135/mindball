@@ -134,6 +134,7 @@ public:
     int nbStages() const { return LevelPack.Num(); }
     FVector2D monde() const { return DemiMonde; }
     bool lootEnVol() const;
+    bool collecteRaquette() const;
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
     float focale(bool confort=false) const;
@@ -162,7 +163,8 @@ private:
     struct Route {double libre;FVector2D axe;int solide;};
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
-    bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
+    bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false,
+                    double debut=0.,double fin=1.,bool stricte=false) const;
     void ResetGateTraversalState();
     bool LootEnVol=false;
     int LargeurVitrine=0;
@@ -171,7 +173,7 @@ private:
     std::optional<voyage::loot::Point> PointVoyageLoot;
     void preparerVoyageLoot(const voyage::loot::Point&);
     bool sectionVoyageLoot(int) const;
-    void collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision);
+    void collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision,bool autoriseRaquette);
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;

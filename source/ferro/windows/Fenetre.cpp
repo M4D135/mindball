@@ -80,6 +80,7 @@ struct Application {
         if(!ok)return;
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;
         if(quoi==Voyage&&!reprendre)enregistrer();
+        son::filtreBonus(0.f);
         son::lancer();
     }
     void clicAccueil(int mx,int my){
@@ -109,8 +110,8 @@ struct Application {
             if(jeu.voyageLong())commencer(Voyage);
             else {jeu.rejouer();effets={};pause=false;relacher();}
         }
-        if(n==Pause&&actif){pause=!pause;relacher();}
-        if(n==Confort){confort=!confort;CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
+        if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
+        if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
         if(n==Muet){muet=!muet;son::volumes(muet?0.f:.7f,muet?0.f:.55f);CheckMenuItem(GetMenu(fenetre),Muet,MF_BYCOMMAND|(muet?MF_CHECKED:MF_UNCHECKED));}
     }
     bool pas(){
@@ -131,7 +132,7 @@ struct Application {
         const bool turbo=entree.bBoost&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!jeu.etat().bBallStuck;
         son::ambiance(true,turbo,jeu.etat().Lives,jeu.arcade()?jeu.ciblesArcade():-1);
         son::pas(jeu,turbo);
-        son::filtreBonus(effets.deformationSon(confort));
+        son::filtreBonus(jeu.victoire()||jeu.perdu()?0.f:effets.deformationSon(confort),effets.capsuleSon);
         son::voyage(jeu.arcade(),jeu.ciblesArcade(),jeu.chapitreVoyage(jeu.etat().Stage),jeu.victoire(),
                     jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
         return true;

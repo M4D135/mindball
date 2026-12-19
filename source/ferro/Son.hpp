@@ -13,7 +13,7 @@ void fermer();
 void volumes(float effets, float musique); // 0..1, y compris pendant la lecture
 void ambiance(bool enJeu, bool boost, int vies, int arcade=-1);
 void interface(ERicocheyStinger signal);
-void filtreBonus(float intensite);
+void filtreBonus(float intensite, ERicocheyPowerUpKind capsule=ERicocheyPowerUpKind::Fog);
 void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false,int polarite=0);
 void lancer();
 void pas(const Partie& jeu, bool boost, bool reactif=true); // après chaque pas à 120 Hz
@@ -24,6 +24,7 @@ PhaseMusicale phaseMusicale();
 // Pont entre le synthétiseur portable, les tests et AudioToolbox.
 namespace detail {
 constexpr int frequence = 48000;
+bool passageBoss(const FRicocheyStageData& stage,FVector2D monde,float temps);
 void demarrer();
 void arreter();
 // Stéréo entrelacée. Un seul consommateur, sans verrou ni allocation.

@@ -3,6 +3,7 @@
 #include "MirageSon.hpp"
 #include "HorlogeMusique.hpp"
 #include "Partie.hpp"
+#include "RicocheyOriginalArtSpec.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -84,7 +85,8 @@ struct Mixeur {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0},accents{0},gestesJoues{0};
 #endif
-    std::atomic<float> gainEffets{1}, gainMusique{1}, filtre{0};
+    std::atomic<float> gainEffets{1}, gainMusique{1};
+    std::atomic<unsigned> filtre{0}; // spectre et mélange publiés ensemble
     detail::MirageSon mirage;
     std::atomic<unsigned> generation{0};
     float retrait = 0; // uniquement sur le fil de sortie
@@ -270,8 +272,13 @@ void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse
     (void)boost; // compatibilité : la couche rapide dépend désormais de la vitesse réelle.
 }
 
-void filtreBonus(float intensite) {
-    mix.filtre.store(std::clamp(intensite,0.f,.45f),std::memory_order_relaxed);
+void filtreBonus(float intensite, ERicocheyPowerUpKind capsule) {
+    using B=ERicocheyPowerUpKind;
+    using S=detail::Spectre;
+    const auto spectre=capsule==B::Slow||capsule==B::Glue?S::Etirement:
+        capsule==B::Fast||capsule==B::Pierce||capsule==B::Twin?S::Repli:S::Verre;
+    const auto dose=unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);
+    mix.filtre.store((unsigned(spectre)<<16)|dose,std::memory_order_relaxed);
 }
 
 void lancer() { jouer(Son::Launch); }
@@ -319,7 +326,8 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
     c.boss=bossvoyage::estBoss(stage);c.noyaux=jeu.noyauxDetruits();
     // Lire l'ouverture effective du verrou, jamais une échéance supposée.
     const bool sas=jeu.sortieArcade();
-    c.ouvert=(c.boss&&!stage.Gates[0].Holes.IsEmpty())||(!lieu.sasVoyage&&sas&&!nouveau);
+    c.ouvert=c.boss?detail::passageBoss(stage,jeu.monde(),jeu.temps()):
+        (!lieu.sasVoyage&&sas&&!nouveau);
     lieu.sasVoyage=sas;
     if(c.boss&&!lieu.boss&&entre)c.initial=true;
     lieu.boss=c.boss;
@@ -357,6 +365,15 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
 }
 
 namespace detail {
+bool passageBoss(const FRicocheyStageData& stage,FVector2D monde,float temps){
+    if(!bossvoyage::estBoss(stage))return false;
+    for(const auto& trou:stage.Gates[0].Holes){
+        const auto h=FRicocheyLevelPack::EffectiveOpening(trou,temps,monde);
+        if(FRicocheyLevelPack::OpeningAdmits(h,FVector2D::ZeroVector,
+            FRicocheyOriginalArtSpec::BallGameplayRadius))return true;
+    }
+    return false;
+}
 void demarrer() {
     if (mix.fil.joinable()) return;
     mix.fin = false;
@@ -422,8 +439,10 @@ uint64 melanger(float* sortie, int trames) {
     const float elan=mix.elan.load(std::memory_order_relaxed);
     if(musique<=0)mix.gestes=0;
     int mesure = mix.lecture.load();
-    const float distorsion=(musique>0.f||mix.gainEffets.load(std::memory_order_relaxed)>0.f)
-        ?mix.filtre.load(std::memory_order_relaxed):0.f;
+    const unsigned filtre=(musique>0.f||mix.gainEffets.load(std::memory_order_relaxed)>0.f)
+        ?mix.filtre.load(std::memory_order_relaxed):0u;
+    const float distorsion=float(filtre&65535u)*(.45f/65535.f);
+    const auto spectre=Spectre(filtre>>16);
     for (int i=0; i<trames; ++i) {
         auto& t = mix.mesures[mesure % mix.mesures.size()];
         if (musique>0 && t.pret.load(std::memory_order_acquire)) {
@@ -474,7 +493,7 @@ uint64 melanger(float* sortie, int trames) {
         mix.retrait = std::max(0.f,mix.retrait-1.f/(0.6f*frequence));
         // Traitement local uniquement. Échos croisés et réfractions
         // stéréo, puis le même limiteur de sortie que le signal sec.
-        const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence);
+        const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence,spectre);
         sortie[i*2] = limiter(humide.gauche);
         sortie[i*2+1] = limiter(humide.droite);
     }

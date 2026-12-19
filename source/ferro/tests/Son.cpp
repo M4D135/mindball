@@ -1,6 +1,7 @@
 // Tests du synthé natif, sans périphérique de sortie ni SDK Apple.
 #include "Misc/AutomationTest.h"
 #include "Son.hpp"
+#include "BossVoyage.hpp"
 #include "MirageSon.hpp"
 #include "Partie.hpp"
 #include "RicocheyImpactAudio.h"
@@ -145,6 +146,53 @@ bool Mirage::RunTest(const FString&){
     TestTrue("Traitement et propagation en stéréo audibles",ecart/19500>.10f&&croise/19500>.033f);
     TestTrue("Aucune réinjection ni emballement",fini);
     TestTrue("Bypass confort immédiat et bit à bit",secs);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(Spectres,"FERRO.Audio.CapsulesDistinctes",0)
+bool Spectres::RunTest(const FString&){
+    using DSP=son::detail::MirageSon;
+    using S=son::detail::Spectre;
+    DSP verre,traine,repli,change,dry;
+    constexpr int hz=48000;
+    float differentVT=0,differentVR=0,differentTR=0;
+    bool borne=true,bypass=true;
+    for(int i=0;i<40000;++i){
+        const DSP::Stereo sec={.53f*std::sin(float(i)*.089f),.30f*std::cos(float(i)*.120f)};
+        const auto intention=i<39000?.43f:0.f;
+        const auto a=verre.pas(sec,intention,hz,S::Verre),b=traine.pas(sec,intention,hz,S::Etirement),
+            c=repli.pas(sec,intention,hz,S::Repli);
+        const auto transition=change.pas(sec,intention,hz,i<12000?S::Verre:i<24000?S::Etirement:S::Repli);
+        for(const auto y : {a,b,c,transition})
+            borne&=std::isfinite(y.gauche)&&std::isfinite(y.droite)&&std::abs(y.gauche)<.56f&&std::abs(y.droite)<.55f;
+        if(i>8000&&i<39000){
+            differentVT+=std::abs(a.gauche-b.gauche)+std::abs(a.droite-b.droite);
+            differentVR+=std::abs(a.gauche-c.gauche)+std::abs(a.droite-c.droite);
+            differentTR+=std::abs(b.gauche-c.gauche)+std::abs(b.droite-c.droite);
+        }
+        const auto secConfort=dry.pas(sec,0.f,hz,S(i%3));
+        bypass&=secConfort.gauche==sec.gauche&&secConfort.droite==sec.droite;
+        if(i>=39000)for(const auto y : {a,b,c,transition})
+            bypass&=y.gauche==sec.gauche&&y.droite==sec.droite;
+    }
+    TestTrue("Trois textures nettement distinctes au même dosage",
+        std::min({differentVT,differentVR,differentTR})/31000.f>.05f);
+    TestTrue("Niveaux bornés, y compris au remplacement d'une capsule",borne);
+    TestTrue("Aucun résidu après la fin et en mode confort",bypass);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(SasAudible,"FERRO.Audio.SasBossFranchissable",0)
+bool SasAudible::RunTest(const FString&){
+    bool correct=true;
+    for(int boss=0;boss<3;++boss)for(auto monde:{FVector2D(462,260),FVector2D(360,480)}){
+        auto porte=bossvoyage::fabriquer(boss);
+        const int cibles=bossvoyage::requis(porte);
+        correct&=!son::detail::passageBoss(porte,monde,0.f);
+        bossvoyage::progression(porte,cibles,.02f,monde);
+        correct&=!porte.Gates[0].Holes.IsEmpty()&&!son::detail::passageBoss(porte,monde,1.f);
+        bossvoyage::progression(porte,cibles,1.f,monde);
+        correct&=son::detail::passageBoss(porte,monde,2.f);
+    }
+    TestTrue("Attendre un passage réel, pas une fente aux trois boss, dans les deux orientations",correct);
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(PhaseLue,"FERRO.Audio.PhaseLue",0)

@@ -59,12 +59,14 @@ struct Effets {
         return profils[i<std::size(profils)?i:std::size(profils)-1];
     }
     float arcade=0,quantiteRadio=0;
+    ERicocheyPowerUpKind capsuleSon=ERicocheyPowerUpKind::Other;
     int motif=Prisme;
     V couleurArcade{},signatureVision{};
     unsigned bonusVisuels=0;
     void bonus(ERicocheyPowerUpKind kind){
         const auto p=profilCapsule(kind);
         motif=p.motif;couleurArcade=p.couleur;signatureVision=p.vision;quantiteRadio=p.radio;
+        capsuleSon=kind;
         arcade=1;++bonusVisuels;
     }
     float deformationSon(bool confort) const{

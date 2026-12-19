@@ -8,6 +8,7 @@
 #include "Direct3D.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
+#include "../BossVoyage.hpp"
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -44,7 +45,7 @@ struct Application {
         std::unique_ptr<win::Moteur> rendu;
     void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
     void commencer(int quoi){
-        bool ok=quoi==Voyage?jeu.demarrerArcade():jeu.demarrer(
+        bool ok=quoi==Voyage?jeu.demarrerVoyage():jeu.demarrer(
             quoi==Infini?ERicocheyRunMode::Infinite:ERicocheyRunMode::Episode1);
         if(!ok)return;
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();
@@ -67,13 +68,15 @@ struct Application {
         jeu.pas(entree);
         if(jeu.arcade()){
             if(jeu.ciblesArcade()!=cibles)effets.bonus(ERicocheyPowerUpKind::X2);
-            else if(jeu.etat().Stage!=salle)effets.bonus(ERicocheyPowerUpKind::Shield);
+            else if(jeu.chapitreVoyage(jeu.etat().Stage)!=jeu.chapitreVoyage(salle))effets.bonus(ERicocheyPowerUpKind::Shield);
         }
         const auto n=scene::Scene::paletteNeon(jeu.stage().Theme,false);
         effets.pas(jeu,{n.x,n.y,n.z,n.w},confort);
-        son::pas(jeu,entree.bBoost);
+        const bool turbo=entree.bBoost&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!jeu.etat().bBallStuck;
+        son::ambiance(true,turbo,jeu.etat().Lives,jeu.arcade()?jeu.ciblesArcade():-1);
+        son::pas(jeu,turbo);
         son::filtreBonus(effets.deformationSon(confort));
-        son::voyage(jeu.arcade(),jeu.ciblesArcade(),jeu.etat().Stage,jeu.victoire(),
+        son::voyage(jeu.arcade(),jeu.ciblesArcade(),jeu.chapitreVoyage(jeu.etat().Stage),jeu.victoire(),
                     jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
         return true;
     }
@@ -145,7 +148,7 @@ int essai(bool warp,const std::filesystem::path& log){
     out<<"Direct3D11 "<<(gpu.warp()?"WARP":"materiel")<<" ; 240 pas ; "
        <<pixels<<" pixels eclaires ; "<<image.objets.size()<<" objets ; "
        <<contacts<<" evenements ; episode "<<(episode?"OK":"ECHEC")<<'\n';
-    const bool voyage=jeu.demarrerArcade()&&jeu.arcade()&&jeu.nbStages()==7&&jeu.suivant();
+    const bool voyage=jeu.demarrerVoyage()&&jeu.arcade()&&jeu.nbStages()==160&&jeu.suivant()&&jeu.longueurVoyage()>1799992;
     image.construire(jeu,w,h,false,false);gpu.rendre(image);
     const auto pixelsVoyage=gpu.couleurs();
     const bool infini=jeu.demarrer(ERicocheyRunMode::Infinite)&&!jeu.arcade()&&jeu.suivant();
@@ -169,7 +172,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
-    AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Voyage,L"Voyage · du sas à la sortie\t2");
+    AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Voyage,L"Voyage · 7 chapitres / 160 sections\t2");
     AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t3");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
     AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
     AppendMenuW(reglages,MF_STRING,Confort,L"Mode confort\tC");AppendMenuW(reglages,MF_STRING,Muet,L"Couper le son\tM");
@@ -205,9 +208,16 @@ int application(HINSTANCE programme,int montrer,bool warp){
             auto nom=std::wstring(L"Ricochey FERRO · ")+
               (a.pause?L"PAUSE · ":a.jeu.victoire()?L"VICTOIRE · ":a.jeu.perdu()?L"FIN · ":L"")+
               (a.jeu.arcade()?L"Voyage":e.Mode==ERicocheyRunMode::Infinite?L"Infini":L"Épisode 1")+L" · "+
-              large(a.jeu.stage().Name)+L" · "+std::to_wstring(e.Stage+1)+
+              large(a.jeu.stage().Name)+L" · "+
+              (a.jeu.arcade()?L"Chapitre "+std::to_wstring(a.jeu.chapitreVoyage(e.Stage)+1)+L"/7 · Section ":L"Section ")+
+              std::to_wstring(e.Stage+1)+(a.jeu.arcade()?L"/160":L"")+
               L" · Score "+std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
               (a.rendu->warp()?L" · WARP":L" · Direct3D");
+            if(bossvoyage::estBoss(a.jeu.stage()))
+                nom+=L" · Sceaux "+std::to_wstring(a.jeu.noyauxDetruits())+L"/"+
+                     std::to_wstring(bossvoyage::requis(a.jeu.stage()));
+            if(e.bBallStuck)nom+=L" · Lance la bille pour avancer";
+            else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
             SetWindowTextW(f,nom.c_str());
         }
         a.dessiner();

@@ -19,11 +19,24 @@ int main(){
     auto g=preparer(s);
     FRicocheyInputFrame in{};
     in.bPaddleAbsolute=true;in.bBoost=true;
-    for(int k=0;k<470;++k)g.pas(in);
+    bool fissure=false;
+    for(int k=0;k<470;++k){g.pas(in);fissure|=g.chocCoque()>.95f;}
+    assert(fissure);
     assert(g.etat().Travel>850&&g.etat().Travel<940);
     assert(g.etat().Speed<.1&&g.vueSecurisee().z<940);
     assert(g.etat().Tick>200);
     printf("Cloison pleine : boost tenu, arrêt à %.1f devant %.1f.\n",g.etat().Travel,cloison.Z);
+    auto colle=preparer(s);
+    FRicocheyInputFrame ralenti{};ralenti.bAdvance=true;
+    for(int i=0;i<60;++i)colle.pas(ralenti);
+    colle.collerBilleQA();
+    const double arret=colle.etat().Travel;
+    for(int i=0;i<96;++i){colle.pas(in);assert(colle.etat().bBallStuck&&colle.etat().Travel==arret);}
+    in.bLaunch=true;colle.pas(in);in.bLaunch=false;
+    assert(!colle.etat().bBallStuck&&colle.etat().Travel==arret);
+    colle.pas(in);assert(colle.etat().Travel>arret);
+    puts("Bille collée : 96 pas de boost à vitesse nulle ; relance puis mouvement.");
+
 
     FRicocheyHoleData passage;
     passage.Shape="rect";passage.X=170;passage.Width=170;passage.Height=200;

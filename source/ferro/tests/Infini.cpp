@@ -18,7 +18,7 @@ static std::string geometrie(const FRicocheyStageData& s){
 
 int main(){
     using M=ERicocheyRunMode;
-    std::set<std::string> variantes;
+    std::set<std::string> variantes,couleurs,ouvertures,formes,murs,sols;
     constexpr uint64_t base=infini::Graine;
     const auto premier=geometrie(infini::secteur(0,base));
     assert(premier==geometrie(infini::secteur(0,base)));
@@ -27,6 +27,10 @@ int main(){
     for(uint64_t seed=0;seed<8;++seed)for(uint64_t i=0;i<65;++i){
         const auto s=infini::secteur(i,seed);
         assert(variantes.insert(geometrie(s)).second);
+        couleurs.insert(std::to_string(s.Theme.Hue)+","+std::to_string(s.Theme.Saturation));
+        murs.insert(s.Theme.Wall.c_str());sols.insert(s.Theme.Floor.c_str());
+        for(const auto& g:s.Gates)for(const auto& h:g.Holes)ouvertures.insert(h.Shape.c_str());
+        for(const auto& o:s.Obstacles)formes.insert(o.Shape.c_str());
         for(const FVector2D w:{FVector2D{462,260},FVector2D{390,260},FVector2D{360,480}}){
             for(const auto& g:s.Gates){
                 assert(!g.Holes.IsEmpty()&&g.Z>1100&&g.Z+g.Thickness<s.Span-700);
@@ -47,6 +51,9 @@ int main(){
         }
     }
 
+    assert(couleurs.size()==variantes.size()&&murs.size()==3&&sols.size()==3&&ouvertures.size()==4&&formes.size()==5);
+    printf("Décors : %zu couleurs uniques, %zu matières, %zu sols, %zu ouvertures et %zu silhouettes.\n",
+           couleurs.size(),murs.size(),sols.size(),ouvertures.size(),formes.size());
     Partie a,b;
     assert(a.demarrerInfiniQA(base,0)&&b.demarrerInfiniQA(base,0));
     assert(premier==geometrie(a.stage())&&premier==geometrie(b.stage()));

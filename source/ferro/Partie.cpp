@@ -3,6 +3,7 @@
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
 #include "Infini.hpp"
+#include "BossVoyage.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
@@ -51,6 +52,7 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     CurrentStageIndex = std::clamp(premierStage, 0, LevelPack.Num() - 1);
     Boost = 0;
+    ChocCoqueTick=OuvertureBossTick=0;
     Victoire = false;
     PorteTouchee = ObstacleTouche = -1;
     Simulation.SetDifficulty(difficulte);
@@ -212,7 +214,8 @@ bool Partie::demarrerArcade()
     LevelPack.Stages.Add(sortieLumiere);
 
     CurrentStageIndex=0;SalleArcade=true;SortieArcade=ChargeExpiree=false;OuvertureArcade=0;Victoire=false;Boost=0;
-    PolariteVoyage=0;ChargePriseArchive=BalisesRangees=false;
+    PolariteVoyage=0;ChargePriseArchive=BalisesRangees=false;ChocCoqueTick=OuvertureBossTick=0;
+    AncresVoyage={0,1,2,3,4,5,6};VoyageLong=false;
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
     PoseForcee=false;
     Simulation.SetDifficulty(1);
@@ -223,6 +226,77 @@ bool Partie::demarrerArcade()
     return true;
 }
 
+int Partie::chapitreVoyage(int section) const{
+    if(!SalleArcade)return -1;
+    return std::clamp(int(std::upper_bound(AncresVoyage.begin(),AncresVoyage.end(),section)
+                          -AncresVoyage.begin())-1,0,6);
+}
+bool Partie::demarrerVoyage(int debutChapitre,int polarite){
+    if(!demarrerArcade())return false;
+    auto chapitres=std::move(LevelPack.Stages);
+    LevelPack.Stages.Reset();
+    std::array<FRicocheyLevelPack,3> episodes;
+    double brut=0;
+    for(int e=0;e<3;++e){
+        if(!episodes[e].LoadBundledEpisode(e+1)||episodes[e].Num()!=50)return false;
+        brut+=episodes[e].TotalSpan();
+    }
+    std::array<FRicocheyStageData,3> chefs{
+        bossvoyage::fabriquer(0),bossvoyage::fabriquer(1),bossvoyage::fabriquer(2)};
+    double ancre=0;for(const auto& chapitre:chapitres)ancre+=chapitre.Span;
+    for(const auto& chef:chefs)ancre+=chef.Span;
+    constexpr double longueur=60.0*60.0*500.0; // vitesse normale, sans boost ni arrêt
+    const float echelle=float((longueur-ancre)/brut);
+    double total=0;
+    for(int c=0;c<7;++c){
+        AncresVoyage[c]=LevelPack.Num();
+        total+=chapitres[c].Span;
+        LevelPack.Stages.Add(std::move(chapitres[c]));
+        if(c==6)break;
+        auto& episode=episodes[c/2];
+        for(int i=0;i<25;++i){
+            auto& stage=episode.Stage((c%2)*25+i);
+            // Contracter les espacements longitudinaux, jamais réduire ni
+            // décaler latéralement la géométrie des ouvertures.
+            stage.Span*=echelle;
+            for(auto& g:stage.Gates){g.Z*=echelle;g.Thickness*=echelle;}
+            for(auto& o:stage.Obstacles){o.Z*=echelle;o.Depth*=echelle;}
+            for(auto& o:stage.PowerUps)o.Z*=echelle;
+            for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
+            for(auto& o:stage.Finishes)o.Z*=echelle;
+            total+=stage.Span;
+            LevelPack.Stages.Add(std::move(stage));
+        }
+        if(c==1||c==3||c==5){
+            auto& chef=chefs[(c-1)/2];total+=chef.Span;LevelPack.Stages.Add(std::move(chef));
+        }
+    }
+    LevelPack.Stages.Last().Span+=float(longueur-total);
+    LevelPack.Title="Voyage Prisme";
+    VoyageLong=true;
+    debutChapitre=std::clamp(debutChapitre,0,6);
+    if(debutChapitre>0){
+        SortieArcade=true;
+        CurrentStageIndex=AncresVoyage[debutChapitre];
+        Simulation.ResetStage(CurrentStageIndex,false);
+        if(debutChapitre>3&&polarite!=0){
+            PolariteVoyage=polarite<0?-1:1;
+            auto& secteur=LevelPack.Stage(AncresVoyage[4]);
+            secteur.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+            secteur.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+        }
+    }
+    ResetGateTraversalState();
+    return true;
+}
+
+int Partie::noyauxDetruits() const{
+    if(!bossvoyage::estBoss(stage()))return 0;
+    int n=0;
+    for(int i=0;i<stage().Obstacles.Num();++i)
+        if(stage().Obstacles[i].bBreakable&&casse(i))++n;
+    return n;
+}
 int Partie::ciblesArcade() const
 {
     if(!SalleArcade)return 0;
@@ -234,7 +308,7 @@ int Partie::ciblesArcade() const
 
 void Partie::rejouer()
 {
-    if(SalleArcade){demarrerArcade();return;}
+    if(SalleArcade){if(VoyageLong)demarrerVoyage(Victoire?0:chapitreVoyage(CurrentStageIndex),PolariteVoyage);else demarrerArcade();return;}
     if(etat().Mode==ERicocheyRunMode::Infinite){demarrerInfini(nouvelleGraine(),0,DifficulteInfini);return;}
     // RestartAfterGameOver conserve l'horloge, la difficulté et le générateur.
     if (Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
@@ -508,6 +582,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     if (perdu() || Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
     auto commandes = entree;
     commandes.bGodMode = false;
+    if(chocCoque()>.08f)commandes.bBoost=false;
     if(SalleArcade&&!SortieArcade&&etat().Travel>=1570.0){
         // Plateau d'adresse : on continue de renvoyer la bille, mais la
         // raquette ne peut pas dépasser les cibles encore fermées.
@@ -520,7 +595,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     const float cible = commandes.bBoost ? 1.0f : 0.0f;
     Boost += (cible - Boost) * (commandes.bBoost ? 6.0f : 3.2f) / 120.0f;
     const auto avant = etat();
-    if(SalleArcade&&CurrentStageIndex==2&&!ChargeExpiree&&!Simulation.IsPowerUpTaken(0)&&
+    if(ancreVoyage(2)&&!ChargeExpiree&&!Simulation.IsPowerUpTaken(0)&&
        etat().Travel>stage().PowerUps[0].Z+200.f){
         // L'option reste à l'entrée du secteur : pas de collecte invisible
         // après l'avoir dépassée. L'essaim n'a pas d'autre bonus ni d'aimants.
@@ -529,13 +604,28 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
     if(!PoseForcee){
         const auto route=navigation(avant.Travel,avant.Travel+14.0,18.f,{},temps()+1.f/120.f);
-        if(route.solide)commandes.TravelLimit=std::max(avant.Travel,route.libre);
+        if(route.solide){
+            commandes.TravelLimit=std::max(avant.Travel,route.libre);
+            if(!avant.bBallStuck&&avant.Speed>=380.f&&commandes.TravelLimit-avant.Travel<avant.Speed/120.0&&chocCoque()<=.08f){
+                ChocCoqueTick=avant.Tick+1;
+                Boost=0;
+            }
+        }
+        // Une bille collée ignore sa collision ordinaire : le vaisseau
+        // reste donc immobile tout le pas, même en appuyant sur turbo.
+        // On laisse l'impulsion de relance au moteur d'origine.
+        if(bossvoyage::estBoss(stage())&&
+           (OuvertureBossTick==0||avant.Tick-OuvertureBossTick<bossvoyage::dureeOuverture)){
+            const double limite=std::max(avant.Travel,double(bossvoyage::butVol));
+            if(commandes.TravelLimit<0||limite<commandes.TravelLimit)commandes.TravelLimit=limite;
+        }
+        if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
     }
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
     const auto apres = etat();
-    if(SalleArcade&&CurrentStageIndex==3&&!BalisesRangees){
+    if(ancreVoyage(3)&&!BalisesRangees){
         if(Simulation.IsPowerUpTaken(0)||Simulation.IsPowerUpTaken(1))
             PolariteVoyage=Simulation.IsPowerUpTaken(0)?-1:1;
         if(PolariteVoyage!=0||apres.Travel>1200.f){
@@ -543,17 +633,23 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             BalisesRangees=true;
             Simulation.SetStagePayload({},{});
             if(PolariteVoyage){
-                auto& observ=LevelPack.Stage(3);
+                auto& observ=LevelPack.Stage(AncresVoyage[3]);
                 observ.Gates[0].Holes[0].X=136.f*PolariteVoyage;
                 // La voie se resserre après le choix mais garde la marge balle/coque.
                 observ.Gates[0].Holes[0].Width=530.f;
-                auto& suite=LevelPack.Stage(4);
+                auto& suite=LevelPack.Stage(AncresVoyage[4]);
                 suite.Gates[0].Holes[0].X=125.f*PolariteVoyage;
                 suite.Theme.Hue=PolariteVoyage<0?.55f:.09f;
             }
         }
     }
     ProcessStageProgress(avant, apres);
+    if(bossvoyage::estBoss(stage())&&noyauxDetruits()>=bossvoyage::requis(stage())){
+        if(!OuvertureBossTick)OuvertureBossTick=etat().Tick;
+        bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),noyauxDetruits(),
+            float(etat().Tick-OuvertureBossTick)/bossvoyage::dureeOuverture,monde());
+    }
+
     if(SalleArcade&&!SortieArcade&&ciblesArcade()==6){
         if(OuvertureArcade==0)OuvertureArcade=etat().Tick;
         // Le sas à deux vantaux s'écarte dans la vraie géométrie des portes.
@@ -578,7 +674,7 @@ void Partie::AdvanceStage()
         Victoire = true;
         return;
     }
-    if(SalleArcade&&CurrentStageIndex==2)ChargePriseArchive=Simulation.IsPowerUpTaken(0);
+    if(ancreVoyage(2))ChargePriseArchive=Simulation.IsPowerUpTaken(0);
     CurrentStageIndex = prochain;
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;

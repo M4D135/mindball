@@ -215,6 +215,7 @@ public:
     void SetQaState(double Travel, float BallDepth, int32 Score, float StageTime);
     // Combo force (tests) : verifie qu'un rebond d'obstacle ne le casse pas.
     void SetQaCombo(int32 Combo) { State.Combo = FMath::Max(0, Combo); }
+    void SetQaGlue(){State.bBallStuck=true;State.bAdvanceWasHeld=true;State.StuckHoldTime=0;}
     void SetQaPaddleCollisionState(
         const FVector2D& Ball,
         const FVector2D& Paddle,

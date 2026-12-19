@@ -68,13 +68,19 @@ struct Effets {
     float deformationSon(bool confort) const{
         if(confort||arcade<=0)return 0;
         const float t=std::clamp(arcade,0.f,1.f);
-        return quantiteRadio*4.f*t*(1.f-t);
+        // Même montée douce que l'image, mais sortie anticipée : le
+        // signal redevient sec avant la fin du dernier reflet.
+        return quantiteRadio*lisse((1.f-t)/.24f)*lisse(t/.73f);
+    }
+    static float lisse(float u){
+        const float a=std::clamp(u,0.f,1.f);
+        return a*a*(3.f-2.f*a);
     }
     V intensiteArcade(float boost,bool confort) const {
         if(confort)return {};
         const float phase=1.f-std::clamp(arcade,0.f,1.f);
         // Un seul gonflement lisse, pas de stroboscope ni de flash de plein écran.
-        const float enveloppe=arcade<=0?0.f:4.f*phase*(1.f-phase);
+        const float enveloppe=lisse(phase/.20f)*lisse((1.f-phase)/.61f);
         const float vitesse=std::clamp(boost,0.f,1.f);
         return {enveloppe,vitesse*vitesse,phase,float(motif)};
     }
@@ -85,7 +91,7 @@ struct Effets {
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
         prise=std::max(0.f,prise-dt/.35f);
-        arcade=std::max(0.f,arcade-dt/1.15f);
+        arcade=std::max(0.f,arcade-dt/(1.22f+.24f*std::abs(signatureVision.y)));
         for(auto& f:fissures)f.flash=std::max(0.f,f.flash-dt/.14f);
         for(auto& e:elements){
             if(confort){e.reste=0;continue;}

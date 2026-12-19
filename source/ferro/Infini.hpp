@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
 
 namespace infini {
 // Grammaire du vaisseau, pas une permutation des 150 stages. Chaque élément
@@ -42,8 +43,15 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
     FRicocheyStageData s;
     s.Name=FString::Printf("DERIVE %llu / %s",static_cast<unsigned long long>(index+1),a.nom);
     s.Status="infini";
-    s.Theme.Hue=a.ton;s.Theme.Saturation=.64f;s.Theme.Light=(atelier==0?"bright":"normal");
-    s.Theme.Wall=a.mur;s.Theme.Floor=a.sol;
+    const float h=a.ton+r.reel(-.19f,.19f);
+    s.Theme.Hue=h-std::floor(h);
+    s.Theme.Saturation=r.reel(.32f,.92f);s.Theme.ValueScale=r.reel(.34f,.74f);
+    constexpr const char* murs[]={"brushed_steel","riveted_steel","obsidian_mirror"};
+    constexpr const char* sols[]={"grid","checker","checker_grid"};
+    constexpr const char* lumiere[]={"normal","bright","dark"};
+    s.Theme.Wall=r.entier(3)==0?a.mur:murs[r.entier(3)];
+    s.Theme.Floor=r.entier(3)==0?a.sol:sols[r.entier(3)];
+    s.Theme.Light=lumiere[r.entier(3)];
     const int niveau=int(std::min<uint64_t>(index,45));
     const int rencontres=4+niveau/15+r.entier(3);
     const float espace=r.reel(760,1010);
@@ -58,12 +66,15 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
             FRicocheyHoleData trou;
             // Une vraie ouverture centrale : rayon de bille plus marge Y
             // pour les deux orientations, même quand le trou coulisse.
-            trou.Shape=motif==0?"rect":"round";
-            trou.Width=r.reel(558,675);trou.Height=r.reel(385,462);
-            trou.X=r.reel(-47,47);trou.Y=r.reel(-28,28);
+            constexpr const char* formes[]={"rect","round","losange","triangle"};
+            const int forme=r.entier(4);
+            trou.Shape=formes[forme];
+            trou.Width=forme<2?r.reel(558,675):r.reel(650,760);
+            trou.Height=forme<2?r.reel(385,462):r.reel(447,502);
+            trou.X=r.reel(-38,38);trou.Y=r.reel(-20,20);
             if(motif==1){
                 trou.Mode="slider";trou.Axis=r.entier(2)?"x":"y";
-                trou.Amplitude=(trou.Axis=="x")?r.reel(35,68):r.reel(19,37);
+                trou.Amplitude=(trou.Axis=="x")?r.reel(33,54):r.reel(17,29);
                 trou.Period=r.reel(2.6f,4.7f);trou.Phase=r.reel(0,6.2831853f);
             }
             cloison.Holes.Add(trou);s.Gates.Add(cloison);
@@ -74,7 +85,9 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
                 const int signe=(rang%2)?1:-1;
                 FRicocheyObstacleData o;
                 o.Id=FString::Printf("derive-cargo-%d-%d",k,rang);
-                o.Shape=motif==2?"cylinder":"box";o.Color=a.couleur;
+                constexpr const char* corps[]={"cylinder","box","sphere","cone","pyramid"};
+                o.Shape=corps[r.entier(5)];o.Color=a.couleur;
+                o.Angle=r.reel(-13,13);
                 o.Z=z+r.reel(-35,35)+(rang/2)*120;
                 o.X=signe*r.reel(200,265);
                 o.Y=(rang/2?1.f:-1.f)*r.reel(45,99);

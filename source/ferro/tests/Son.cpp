@@ -1,6 +1,7 @@
 // Tests du synthé natif, sans périphérique de sortie ni SDK Apple.
 #include "Misc/AutomationTest.h"
 #include "Son.hpp"
+#include "MirageSon.hpp"
 #include "Partie.hpp"
 #include "RicocheyImpactAudio.h"
 #include <array>
@@ -122,4 +123,28 @@ bool Mixage::RunTest(const FString&) {
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(Mirage,"FERRO.Audio.MirageStereo",0)
+bool Mirage::RunTest(const FString&){
+    using DSP=son::detail::MirageSon;
+    DSP x;
+    constexpr int hz=48000;
+    float ecart=0,croise=0;
+    bool fini=true,secs=true;
+    for(int i=0;i<hz;++i){
+        const float sinus=.68f*std::sin(float(i)*.089f);
+        const DSP::Stereo sec={sinus,0.f};
+        const auto y=x.pas(sec,i<24000?.43f:0.f,hz);
+        fini&=std::isfinite(y.gauche)&&std::isfinite(y.droite)
+            &&std::abs(y.gauche)<.72f&&std::abs(y.droite)<.30f;
+        if(i>4000&&i<23500){
+            ecart+=std::abs(y.gauche-sinus);
+            croise+=std::abs(y.droite);
+        }
+        if(i>=24000)secs&=y.gauche==sec.gauche&&y.droite==sec.droite;
+    }
+    TestTrue("Traitement et propagation en stéréo audibles",ecart/19500>.10f&&croise/19500>.033f);
+    TestTrue("Aucune réinjection ni emballement",fini);
+    TestTrue("Bypass confort immédiat et bit à bit",secs);
+    return true;
+}
 int main() { return runRicocheyTests(); }

@@ -9,8 +9,8 @@ l’exécutable et à la fenêtre. Les portes, obstacles et bonus restent
 liés à la simulation. Le fondu utilise une prépasse de profondeur, sans
 modifier les collisions. Le vaisseau s’arrête devant une cloison entière,
 et la projection utilise la position (x, y, z) de l’œil qui contourne un
-obstacle ou rejoint la vraie ouverture. Le mode confort conserve les
-silhouettes et retire la distorsion appliquée à la matière.
+obstacle ou rejoint la vraie ouverture. Une bille collée bloque le mouvement. Un choc fait tomber le turbo.
+Le mode confort conserve les silhouettes et retire la distorsion appliquée à la matière.
 
 Le premier shader HLSL reproduit la projection, les teintes et le fondu,
 mais les textures et masques du Metal, la passe de réflexion et le halo HDR
@@ -22,9 +22,10 @@ aucune écoute physique n'est encore validée.
 
 ## Modes
 
-- **Voyage** (`2`) relie sept salles scénarisées, du sas à la sortie, avec
-  embranchement Azur/Ambre et motifs musicaux associés. On ne retourne pas
-  au titre entre les salles.
+- **Voyage** (`2`) relie sept chapitres et 160 sections, du sas à la
+  sortie, avec trois boss à ouvrir, embranchement Azur/Ambre et motifs
+  musicaux associés. 18 km, soit 60 minutes théoriques à 5 m/s, avant
+  arrêts et accélérations. On ne retourne pas au titre entre les sections.
 - **Infini** (`3`) prépare uniquement le secteur courant et le suivant.
   Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
   ne sont pas un recyclage des épisodes.
@@ -63,7 +64,7 @@ chemin de l'exécutable, pas du répertoire courant.
   clic droit/S pour booster, Échap pour mettre en pause. Le menu *Jouer*
   ouvre Épisode 1, Voyage et Infini. C désactive les distorsions ; M coupe
   le jeu sans modifier le volume système. Qualifier focus, taille de fenêtre,
-  collision et fondu de près, puis écouter le son et traverser les sept salles.
+  collision et fondu de près, puis écouter le son et parcourir les sept chapitres.
 - Le test hors écran n'atteste ni la fluidité en fenêtre, ni la manette, ni
   le son audible, ni la parité visuelle avec Mac/Unreal.
 

@@ -17,8 +17,8 @@ struct Effets {
     static constexpr unsigned Max=96;
     std::array<Etincelle,Max> elements{};
     Lumiere impact{};
-    V origineOnde{};
-    float ageOnde=1.f;
+    struct Front {V origine{};float age=1.f;};
+    std::array<Front,2> fronts{};
     std::vector<Fissure> fissures;
     FVector2D dernierePerte{};
     int vies=-1;
@@ -89,7 +89,7 @@ struct Effets {
 
     void avancer(float dt,bool confort){
         tempsImpact=std::max(0.f,tempsImpact-dt/.28f);
-        ageOnde=std::min(1.f,ageOnde+dt/1.18f);
+        for(auto& f:fronts)f.age=std::min(1.f,f.age+dt/1.18f);
         danger=std::max(0.f,danger-dt/.30f);
         passage=std::max(0.f,passage-dt/.16f);
         victoire=std::max(0.f,victoire-dt/.80f);
@@ -127,9 +127,15 @@ struct Effets {
             e.taille=3.2f+5.f*std::abs(alea());e.c=c;
         }
     }
-    void amorcerOnde(V p){origineOnde=p;ageOnde=0.f;}
-    V onde(bool confort) const {
-        return confort||ageOnde>=1.f?V{}:V{origineOnde.x,origineOnde.y,origineOnde.z,.001f+ageOnde};
+    void amorcerOnde(V p){
+        // Ne pas téléporter un front encore visible sur le prochain choc.
+        // Avec deux fronts actifs, on laisse terminer les deux animations.
+        auto libre=std::find_if(fronts.begin(),fronts.end(),[](auto& f){return f.age>=1.f;});
+        if(libre!=fronts.end())*libre={p,0.f};
+    }
+    V onde(bool confort,int indice=0) const {
+        const auto& f=fronts[indice==1?1:0];
+        return confort||f.age>=1.f?V{}:V{f.origine.x,f.origine.y,f.origine.z,.001f+f.age};
     }
     void contact(V p,V c,int compte,float streng,uint32 t,bool confort){
         impact.position=p;impact.teinte=c*.65f+V{1,1,1,0}*.35f;
@@ -148,7 +154,7 @@ struct Effets {
         if(franchi){
             for(auto& e:elements)if(e.reste>0)e.p.z-=decalage;
             impact.position.z-=decalage;
-            origineOnde.z-=decalage;
+            for(auto& f:fronts)f.origine.z-=decalage;
             passage=std::max(.4f,passage); // jamais de voile blanc au passage normal
         }
         ancien=a.Stage;spanAncien=j.stage().Span;

@@ -482,115 +482,109 @@ void DrawLayoutSwitchIcon(FDrawCanvas& C, const float X, const float Y, const bo
     C.Box(X + 3.0f, Y + 6.0f, 1.2f, 5.0f, Color);
 }
 
-// Composition d'accueil indépendante des anciens écrans-titres PNG. Aucun
-// libellé incrusté : le texte et les cibles de clic partagent le même repère.
+// Le sas de départ n'expose que les deux règles du jeu actuelles.
+// Le nuancier, les chanfreins et le dessin fixe de la coursive partagent
+// la même géométrie virtuelle que les commandes.
 template<class Hit>
 void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
-    const float w=portrait?440:1280, h=portrait?956:720;
-    const FLinearColor nuit(.006f,.010f,.019f,1), acier(.018f,.033f,.050f,.98f);
+    const float w=portrait?440:1280,h=portrait?956:720,m=portrait?24:60;
+    const FLinearColor nuit(.006f,.010f,.019f,1), acier(.018f,.033f,.050f,.99f);
     const FLinearColor trait(.075f,.15f,.21f,.95f), calme(.43f,.62f,.72f,.95f);
-    const FLinearColor ion(.09f,.76f,.79f,1), prisme(.91f,.40f,.68f,1), ambre(.97f,.46f,.13f,.90f);
+    const FLinearColor turquoise(.09f,.76f,.79f,1), rose(.91f,.40f,.68f,1), ambre(.97f,.46f,.13f,.90f);
     c.QuadGradient({0,0},{w,0},{w,h},{0,h},nuit,acier,nuit,nuit);
-    auto bouton=[&](float x,float y,float a,float b,const char* libelle,FLinearColor accent,
-                     int taille,Action action,int valeur=0,bool plein=false){
-        c.Box(x,y,a,b,plein?FLinearColor(.021f,.118f,.137f,.98f):nuit);
-        c.Border(x,y,a,b,accent,plein?2:1.2f);
-        c.Centered(x+3,y,a-6,b,libelle,taille,Ink,true);
-        hit(c.Rect(x,y,a,b),action,valeur);
+    auto bouton=[&](float x,float y,float a,float b,const char* libelle,Action action){
+        c.Box(x,y,a,b,nuit);c.Border(x,y,a,b,trait,1.2);
+        c.Centered(x+5,y,a-10,b,libelle,portrait?11:13,Ink,true);hit(c.Rect(x,y,a,b),action,0);
     };
-    const float m=portrait?24:60, x=portrait?24:688, y=portrait?178:144;
-    const float aw=portrait?392:532, ah=portrait?193:464;
-    c.Box(x,y,aw,ah,nuit); c.Border(x,y,aw,ah,trait,2);
-    // Fenêtre d'observation orientée comme le tunnel en jeu. Les nervures
-    // convergent sur un seul point de fuite, et le disque en chrome donne l'échelle.
-    const float vx=x+aw*.61f,vy=y+ah*.51f;
-    const FVector2D pt(vx,vy);
-    auto point=[&](float a,float b){return FVector2D(x+a*aw,y+b*ah);};
-    auto ray=[&](FVector2D a,float t){return a+(pt-a)*t;};
-    const auto g=point(.027f,.15f), d=point(.974f,.15f), gb=point(.027f,.92f), db=point(.974f,.92f);
-    c.QuadGradient(g,d,ray(d,.97f),ray(g,.97f),acier,acier,nuit,nuit);
-    c.QuadGradient(g,ray(g,.97f),ray(gb,.97f),gb,FLinearColor(.04f,.073f,.09f),nuit,nuit,acier);
-    c.QuadGradient(d,db,ray(db,.97f),ray(d,.97f),acier,FLinearColor(.07f,.035f,.055f),nuit,nuit);
-    c.QuadGradient(gb,ray(gb,.97f),ray(db,.97f),db,acier,nuit,nuit,acier);
-    constexpr float anneaux[]={.08f,.30f,.50f,.65f,.75f,.83f,.90f,.943f,.971f};
-    for(float t:anneaux){
-        const auto a=ray(g,t),b=ray(d,t),cote=ray(db,t),bas=ray(gb,t);
-        c.Line({bas,a,b,cote,bas},melange(ion,prisme,t),t<.6f?2.3f:1.3f);
-        c.Line({(a+b)*.5f,FVector2D((a.X+b.X)*.5f,a.Y+ah*.015f*(1.f-t))},ambre,2);
-    }
-    for(float k:{.18f,.39f,.66f,.84f}){
-        const auto rail=gb+(db-gb)*k;
-        c.Line({rail,ray(rail,.97f)},trait,k>.6f?2:1.3f);
-    }
-    DrawChromeOrb(c,x+aw*.57f,y+ah*.62f,ah*(portrait?.095f:.086f),true);
-    c.Text(x+13,y+8,traduction("CAM 01   /   AXE DE VOL","CAM 01   /   FLIGHT AXIS","CAM 01   /   EJE DE VUELO"),10,calme,true);
-    c.Box(x+aw-31,y+12,14,3,ion);
-    c.Text(m,portrait?17:33,traduction("POSTE DE VOL  /  NAVETTE R-01","FLIGHT DECK  /  SHUTTLE R-01","CABINA DE VUELO  /  NAVE R-01"),portrait?10:12,ion,true);
+
+    const float ox=portrait?w-m-36:w-m-50,oy=portrait?11:22;
+    c.Text(m,portrait?17:33,traduction("R-01   /   PONT DE DÉPART","R-01   /   DEPARTURE DECK","R-01   /   PUENTE DE SALIDA"),portrait?10:12,turquoise,true);
     c.Line({{m,portrait?40.f:62.f},{w-m,portrait?40.f:62.f}},trait,1.3);
-    c.Text(m,portrait?54:77,"RICOCHEY",portrait?49:86,Ink,true);
-    c.Text(m,portrait?119:172,traduction("Un vaisseau éteint. Chaque ricochet le rallume.","A dark ship. Every ricochet wakes it.","Una nave apagada. Cada rebote la despierta."),portrait?13:18,calme);
-    const float ox=portrait?w-m-36:w-m-50, oy=portrait?11:22;
     c.Border(ox,oy,portrait?36:50,25,trait,1);
     c.Text(ox+5,oy+6,"D",9,calme,true);
-    DrawLayoutSwitchIcon(c,ox+(portrait?15:27),oy+3,portrait,ion);
-    hit(c.Rect(ox,oy,portrait?36:50,25),Action::Orientation);
+    DrawLayoutSwitchIcon(c,ox+(portrait?15:27),oy+3,portrait,turquoise);
+    hit(c.Rect(ox,oy,portrait?36:50,25),Action::Orientation,0);
+    c.Text(m,portrait?55:96,"RICOCHEY",portrait?52:92,Ink,true);
+    c.Text(m,portrait?128:211,traduction("Un vaisseau éteint. Chaque ricochet le rallume.",
+            "A dark ship. Every ricochet wakes it.","Una nave apagada. Cada rebote la despierta."),portrait?12:17,calme);
 
-    const float cardY=portrait?397:231, cardW=portrait?392:572;
-    const float cardH=portrait?190:174;
-    c.Box(m,cardY,cardW,cardH,acier);c.Border(m,cardY,cardW,cardH,trait,1.25f);
-    c.Box(m,cardY,3,cardH,ion);
-    const bool choixInfini=e.mode==int(ERicocheyRunMode::Infinite);
-    const int mode=e.mode>=0&&e.mode<3?e.mode:0;
-    c.Text(m+18,cardY+12,traduction("01   /   ÉPISODES","01   /   EPISODES","01   /   EPISODIOS"),11,ion,true);
-    const bool jouable=FRicocheyModeCatalog::CanStart(ERicocheyRunMode(mode),e.infini);
-    const float ongW=(cardW-40)/3.f;
-    const char* onglets[]={"01","02","03"};
-    for(int j=0;j<3;++j)
-        bouton(m+18+j*(ongW+2),cardY+35,ongW,24,onglets[j],j==mode&&!choixInfini?ion:trait,11,Action::Mode,j,j==mode&&!choixInfini);
-    const bool premier=mode==0;
-    const int fin=std::clamp(e.termines[0],0,50);
-    const char* editions[]={"ÉPISODE 1","ÉPISODE 2","ÉPISODE 3"};
-    const char* nom=e.langue==0&&mode<3?editions[mode]:FRicocheyStrings::ModeLabel(static_cast<ERicocheyRunMode>(mode));
-    c.Text(m+18,cardY+69,nom,portrait?23:27,Ink,true);
-    c.Text(m+18,cardY+102,premier?FString::Printf("%d / 50   %s",fin,traduction("SECTIONS VALIDÉES","SECTIONS CLEARED","SECCIONES SUPERADAS")):
-           !jouable?FString(Str(T::AvailableSoon)):FString(),11,calme,true);
-    const float ctaW=portrait?cardW-36:230, ctaY=cardY+(portrait?135:122);
-    if(jouable) bouton(m+18,ctaY,ctaW,portrait?40:38,Str(T::Play),ion,17,Action::Jouer,mode+1,!choixInfini);
-    else{
-        c.Box(m+18,ctaY,ctaW,38,nuit);c.Border(m+18,ctaY,ctaW,38,trait,1);
-        c.Centered(m+18,ctaY,ctaW,38,Str(T::Soon),14,calme,true);
+    // Dessin de coursive encastré dans le pont : statique, sans cube flottant.
+    const float vx=portrait?m:725,vy=portrait?173:91,vw=w-vx-m,vh=portrait?187:238;
+    c.Box(vx,vy,vw,vh,nuit);c.Border(vx,vy,vw,vh,trait,1.4);
+    c.Text(vx+12,vy+9,traduction("HUBLOT 01  /  NEF","WINDOW 01  /  HALL","VENTANA 01  /  NAVE"),10,calme,true);
+    c.Box(vx+vw-27,vy+13,12,2.4,turquoise);
+    auto pt=[&](float x,float y){return FVector2D(vx+vw*x,vy+vh*y);};
+    const auto centre=pt(.63f,.50f);
+    auto rayon=[&](FVector2D p,float u){return p+(centre-p)*u;};
+    const auto hg=pt(.029f,.17f),hd=pt(.971f,.17f),bg=pt(.029f,.92f),bd=pt(.971f,.92f);
+    c.QuadGradient(hg,hd,rayon(hd,.97f),rayon(hg,.97f),acier,acier,nuit,nuit);
+    c.QuadGradient(hg,rayon(hg,.97f),rayon(bg,.97f),bg,trait,nuit,nuit,acier);
+    c.QuadGradient(hd,bd,rayon(bd,.97f),rayon(hd,.97f),acier,FLinearColor(.07f,.035f,.055f),nuit,nuit);
+    c.QuadGradient(bg,rayon(bg,.97f),rayon(bd,.97f),bd,acier,nuit,nuit,acier);
+    for(float t:{.06f,.30f,.50f,.655f,.76f,.84f,.90f,.945f,.97f}){
+        const auto a=rayon(hg,t),b=rayon(hd,t),d=rayon(bd,t),g=rayon(bg,t);
+        c.Line({g,a,b},melange(turquoise,trait,t*.60f),t<.67f?2.3f:1.15f);
+        c.Line({b,d,g},melange(rose,trait,t*.72f),t<.67f?1.8f:1.05f);
     }
-    if(!portrait&&jouable) c.Text(m+264,ctaY+12,traduction("ENTRÉE POUR JOUER","ENTER TO PLAY","INTRO PARA JUGAR"),10,calme,true);
+    for(float k:{.20f,.38f,.62f,.80f}){
+        const auto pied=bg+(bd-bg)*k;c.Line({pied,rayon(pied,.97f)},trait,k>.6f?1.6f:.9f);
+    }
+    DrawChromeOrb(c,vx+vw*.59f,vy+vh*.646f,vh*(portrait?.116f:.135f),true);
 
-    const float pY=portrait?605:422,pH=portrait?154:152;
-    c.Box(m,pY,cardW,pH,acier);c.Border(m,pY,cardW,pH,trait,1.25f);
-    c.Box(m,pY,3,pH,prisme);
-    c.Text(m+18,pY+12,traduction("02   /   VOYAGE CONÇU À LA MAIN","02   /   HANDCRAFTED JOURNEY","02   /   VIAJE ARTESANAL"),11,prisme,true);
-    c.Text(m+18,pY+37,traduction("VOYAGE · PRISME","JOURNEY · PRISM","VIAJE · PRISMA"),portrait?24:29,Ink,true);
-    c.Text(m+18,pY+70,traduction("Sept chapitres · environ une heure sans boost.","Seven chapters · around an hour without boost.","Siete capítulos · una hora sin turbo."),13,calme);
-    bouton(m+18,pY+102,portrait?cardW-36:230,38,
-           traduction("COMMENCER LE VOYAGE","START THE JOURNEY","EMPEZAR EL VIAJE"),prisme,portrait?13:14,Action::Arcade);
-    if(!portrait){
-        for(int k=0;k<3;++k){
-            const float kx=m+cardW-144+k*37;
-            c.Line({{kx,pY+119},{kx+9,pY+108},{kx+18,pY+119},{kx+9,pY+130},{kx,pY+119}},prisme,1.3);
+    const float y=portrait?402:361,largeur=w-2*m,cw=portrait?largeur:(largeur-20)*.50f;
+    const float ch=portrait?175:206;
+    const Vol choix=e.infini?e.vol:Vol::Voyage;
+    c.Text(m,y-25,traduction("CHOISIR SON VOL","CHOOSE A FLIGHT","ELIGE TU VUELO"),12,turquoise,true);
+    c.Line({{m+(portrait?155.f:174.f),y-13},{w-m,y-13}},trait,1);
+    auto route=[&](float x,float p,bool infinie){
+        const Vol vol=infinie?Vol::Infini:Vol::Voyage;
+        const bool actif=choix==vol,jouable=!infinie||e.infini;
+        const auto accent=infinie?turquoise:rose;
+        c.Box(x,p,cw,ch,actif?melange(acier,accent,.088f):acier);
+        c.Border(x,p,cw,ch,actif?accent:trait,actif?2:1.2);
+        c.Box(x,p,3,ch,actif?accent:trait);
+        c.Text(x+16,p+13,infinie?traduction("PROCÉDURAL","PROCEDURAL","PROCEDIMENTAL"):
+                traduction("PARCOURS CONÇU À LA MAIN","HANDCRAFTED ROUTE","RUTA ARTESANAL"),10,actif?accent:calme,true);
+        c.Text(x+16,p+32,infinie?traduction("Infini","Endless","Infinito"):traduction("Voyage","Journey","Viaje"),
+               portrait?28:34,Ink,true);
+        c.Text(x+16,p+(portrait?70:82),infinie?
+               traduction("Une trajectoire différente à chaque partie.","A different route every run.","Una ruta distinta en cada partida."):
+               traduction("Traverse le vaisseau, de l’éveil à la sortie.","Cross the ship, from awakening to escape.","Cruza la nave, del despertar a la salida."),
+               portrait?11:14,calme);
+        if(!infinie){
+            c.Text(x+16,p+(portrait?93:108),
+                   traduction("≈ 1 h sans turbo   ·   160 sections   ·   3 boss",
+                              "≈ 1 h without boost   ·   160 stages   ·   3 bosses",
+                              "≈ 1 h sin turbo   ·   160 secciones   ·   3 jefes"),
+                   portrait?10:13,actif?accent:calme,true);
+        }else {
+            c.Text(x+16,p+(portrait?93:108),
+                   traduction("Sas et obstacles générés   ·   Aucun trajet imposé",
+                              "Generated gates and hazards   ·   No preset route",
+                              "Esclusas y obstáculos generados   ·   Sin ruta fija"),
+                   portrait?10:13,actif?accent:calme,true);
         }
-    }
-
-    const float ix=portrait?m:x, iy=portrait?774:625, iw=portrait?cardW:aw, ih=portrait?73:69;
-    if(e.infini){
-        c.Box(ix,iy,iw,ih,acier);c.Border(ix,iy,iw,ih,choixInfini?ambre:trait,1.3f);
-        c.Box(ix,iy,3,ih,ambre);
-        c.Text(ix+15,iy+11,traduction("INFINI PROCÉDURAL","PROCEDURAL ENDLESS","INFINITO PROCEDIMENTAL"),portrait?13:18,Ink,true);
-        c.Text(ix+15,iy+39,traduction("Nouvelle trajectoire à chaque partie.","A new route each run.","Una ruta nueva en cada partida."),portrait?9:12,calme);
-        const float iwB=portrait?117:161;
-        bouton(ix+iw-iwB-13,iy+15,iwB,ih-29,traduction("VOLER","FLY","VOLAR"),ambre,portrait?12:14,Action::Infini,0,choixInfini);
-    }
-    const float py=portrait?866:646, tw=portrait?126:147,gap=portrait?7:10;
-    bouton(m,py,tw,43,Str(T::FooterTutorial),trait,portrait?10:12,Action::Aide);
-    bouton(m+tw+gap,py,tw,43,Str(T::FooterMap),trait,portrait?10:12,Action::Carte);
-    bouton(m+2*(tw+gap),py,tw,43,Str(T::FooterOptions),trait,portrait?10:12,Action::Options);
-    c.Text(m,portrait?930:695,"RICOCHEY  /  FERRO",10,calme,true);
+        const float btnY=p+ch-50;
+        const float btnW=portrait?cw-32:cw*.52f;
+        c.Box(x+16,btnY,btnW,35,actif?melange(nuit,accent,.30f):nuit);
+        c.Border(x+16,btnY,btnW,35,actif?accent:trait,1.25);
+        const char* action=jouable? (infinie?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):traduction("COMMENCER","BEGIN","EMPEZAR")):Str(T::Soon);
+        c.Centered(x+22,btnY,btnW-12,35,action,portrait?12:14,Ink,true);
+        if(actif&&!portrait)c.Text(x+btnW+30,btnY+11,traduction("ENTRÉE / A","ENTER / A","INTRO / A"),10,accent,true);
+        if(jouable)hit(c.Rect(x,p,cw,ch),infinie?Action::Infini:Action::Arcade,0);
+    };
+    route(m,y,false);
+    route(portrait?m:m+cw+20,portrait?y+ch+15:y,true);
+    const float bas=portrait?810:608;
+    c.Line({{m,bas-16},{w-m,bas-16}},trait,1);
+    const float tw=portrait?124:152;
+    bouton(m,bas,tw,43,traduction("AIDE","HELP","AYUDA"),Action::Aide);
+    bouton(m+tw+12,bas,tw,43,Str(T::FooterOptions),Action::Options);
+    c.Text(m,portrait?870:676,traduction("FLÈCHES / CROIX : CHOISIR  ·  ENTRÉE / A : LANCER",
+                                      "ARROWS / D-PAD: SELECT  ·  ENTER / A: START",
+                                      "FLECHAS / CRUCETA: ELEGIR  ·  INTRO / A: INICIAR"),
+           portrait?9:10,calme,true);
+    c.Text(m,portrait?922:697,"RICOCHEY   /   FERRO",portrait?8:9,calme,true);
 }
 
 template<class Hit>

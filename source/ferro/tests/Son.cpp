@@ -147,4 +147,32 @@ bool Mirage::RunTest(const FString&){
     TestTrue("Bypass confort immédiat et bit à bit",secs);
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(PhaseLue,"FERRO.Audio.PhaseLue",0)
+bool PhaseLue::RunTest(const FString&){
+    using namespace std::chrono_literals;
+    using namespace son;
+    detail::demarrer();
+    volumes(0,1);
+    std::array<float,512> bloc{};
+    uint64 premier=0,deuxieme=0;
+    for(int i=0;i<1500&&!premier;++i){
+        premier=detail::melanger(bloc.data(),int(bloc.size()/2));
+        if(!premier)std::this_thread::sleep_for(1ms);
+    }
+    deuxieme=detail::melanger(bloc.data(),int(bloc.size()/2));
+    TestTrue("Deux tampons musicaux réellement préparés",premier&&deuxieme&&premier!=deuxieme);
+    TestFalse("Produire l'audio ne le déclare pas joué",phaseMusicale().audible);
+    detail::publierPhaseJouee(premier);
+    const auto a=phaseMusicale();
+    detail::publierPhaseJouee(deuxieme);
+    const auto b=phaseMusicale();
+    TestTrue("Phase publiée à l'achèvement, progression monotone au sein de la mesure",a.audible&&b.audible&&a.phaseMesure<b.phaseMesure);
+    const auto phase4=b.phaseMesure*4.f;
+    TestTrue("Phases du temps et de la mesure lues atomiquement",std::abs(b.phaseTemps-(phase4-std::floor(phase4)))<5.f/65536.f);
+    volumes(0,0);
+    detail::publierPhaseJouee(deuxieme);
+    TestFalse("Mode volume zéro masque même une lecture résiduelle",phaseMusicale().audible);
+    detail::arreter();
+    return true;
+}
 int main() { return runRicocheyTests(); }

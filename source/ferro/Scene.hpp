@@ -17,8 +17,8 @@ struct Pose {
     Passage ouvertures[2];
 };
 struct Camera { V projection, monde, ambiance, neon, oeil; };
-struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde; };
-static_assert(sizeof(Reflet)==224);
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme; };
+static_assert(sizeof(Reflet)==256);
 struct ContactsSol {
     static constexpr int Max=12;
     // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur
@@ -405,12 +405,13 @@ struct Scene {
             // Le motif ne crée plus de cadre ou de cube détaché. La
             // déformation est liée aux murs, indépendamment de la coque.
             if(effets&&!confort){
-                auto o=effets->onde(false);
-                if(o.w==0.f&&a.x>.005f){
+                auto o=effets->onde(false);const auto deux=effets->onde(false,1);
+                if(o.w==0.f&&deux.w==0.f&&a.x>.005f){
                     const auto p=fx::Effets::position(e.Ball,e.Travel+e.BallDepth,jeu.monde());
                     o={p.x,p.y,p.z,.001f+std::clamp(a.z,0.f,.99f)};
                 }
                 reflet.onde={o.x,o.y,o.z,o.w};
+                reflet.ondeBis={deux.x,deux.y,deux.z,deux.w};
             }
         }
         if(effets&&!confort)for(const auto& p:effets->elements){

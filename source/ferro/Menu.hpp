@@ -6,6 +6,7 @@ class Partie;
 
 namespace ui {
 enum class Ecran { Titre, Carte, Options, Aide, Jeu, Pause, Fin, Victoire };
+enum class Vol { Voyage, Infini };
 enum class Action {
     Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
@@ -17,7 +18,8 @@ struct Clic {
 };
 struct Etat {
     Ecran ecran = Ecran::Titre;
-    int mode = 0;
+    int mode = 0; // catalogue/profil interne, pas la sélection du titre
+    Vol vol = Vol::Voyage;
     std::array<int,5> records{};
     std::array<int,3> termines{}; // nombre de stages terminés par épisode
     int difficulte = 1, effets = 100, musique = 100, langue = 0, sensibilite = 100;
@@ -26,6 +28,18 @@ struct Etat {
     bool nouveauRecord = false, infini = true, avance = false, boost = false;
     bool demo = false;
     bool disponible() const;
+    void orienterVol(int direction) {
+        if(direction<0)vol=Vol::Voyage;
+        if(direction>0&&infini)vol=Vol::Infini;
+    }
+    Clic confirmerVol() const {
+        return {vol==Vol::Infini&&infini?Action::Infini:Action::Arcade};
+    }
+    // À gauche/en haut : Voyage. À droite/en bas : Infini.
+    static int directionVol(double x,double y) {
+        if((x>=0?x:-x)>=(y>=0?y:-y))return x>.55?1:x<-.55?-1:0;
+        return y<-.55?1:y>.55?-1:0;
+    }
 };
 class Menu {
 public:

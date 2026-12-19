@@ -62,17 +62,50 @@ int main(int argc,char** argv){
         auto clic=[&](double x,double y){
             return menu.clic(x*t.w/(t.portrait?440:1280),y*t.h/(t.portrait?956:720));
         };
-        assert(clic(t.portrait?100:170,t.portrait?553:370).action==A::Jouer);
-        assert(clic(t.portrait?100:170,t.portrait?724:539).action==A::Arcade);
-        assert(clic(t.portrait?335:447,t.portrait?892:666).action==A::Options);
-        const auto onglet=clic(t.portrait?190:300,t.portrait?444:278);
-        assert(onglet.action==A::Mode&&onglet.valeur==1);
-        assert(clic(t.portrait?336:1130,t.portrait?809:651).action==A::Infini);
-        assert(clic(t.portrait?388:1130,t.portrait?201:190).action==A::Aucune);
-        etat.mode=1;
+        using V=ui::Vol;
+        assert(etat.vol==V::Voyage&&etat.confirmerVol().action==A::Arcade);
+        assert(ui::Etat::directionVol(.20,-.40)==0); // zone morte
+        assert(ui::Etat::directionVol(.78,-.34)==1);
+        assert(ui::Etat::directionVol(-.88,-.34)==-1);
+        assert(ui::Etat::directionVol(.20,-.87)==1);
+        assert(ui::Etat::directionVol(.20,.87)==-1);
+        etat.orienterVol(ui::Etat::directionVol(.20,-.87));
+        assert(etat.vol==V::Infini&&etat.confirmerVol().action==A::Infini);
+        etat.orienterVol(ui::Etat::directionVol(-.9,-.3));
+        assert(etat.vol==V::Voyage&&etat.confirmerVol().action==A::Arcade);
+        etat.infini=false;
+        etat.orienterVol(1);
+        assert(etat.vol==V::Voyage&&etat.confirmerVol().action==A::Arcade);
         menu.dessiner(ctx,t.w,t.h,etat,jeu);
-        assert((clic(t.portrait?100:170,t.portrait?553:370).action==A::Jouer)==etat.disponible());
-        printf("%d×%d : clics accueil alignés ; centre vierge, %.1f %% des pixels de verrière.\n",
+        assert(clic(t.portrait?235:960,t.portrait?665:488).action==A::Aucune);
+        etat.infini=true;
+        const std::string formatAccueil=t.portrait?"Vertical-":t.w==800?"Compact-":"Paysage-";
+        std::vector<unsigned char> positionInitiale;
+        for(int langue=0;langue<3;++langue){
+            etat.langue=langue;
+            etat.mode=2; // Un ancien indice de profil ne change pas le choix du titre.
+            etat.orienterVol(-1);
+            menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(clic(t.portrait?180:350,t.portrait?472:487).action==A::Arcade);
+            assert(clic(t.portrait?235:960,t.portrait?665:488).action==A::Infini);
+            assert(clic(t.portrait?60:120,t.portrait?829:633).action==A::Aide);
+            assert(clic(t.portrait?195:256,t.portrait?829:633).action==A::Options);
+            assert(clic(t.portrait?210:925,t.portrait?240:180).action==A::Aucune);
+            assert(clic(t.portrait?389:1182,t.portrait?25:34).action==A::Orientation);
+            for(int y=3;y<(t.portrait?956:720);y+=7)for(int x=3;x<(t.portrait?440:1280);x+=7){
+                const auto a=clic(x,y).action;
+                assert(a==A::Aucune||a==A::Arcade||a==A::Infini||a==A::Aide||a==A::Options||a==A::Orientation);
+            }
+            if(langue==0){
+                positionInitiale.assign(pixels,pixels+t.w*t.h*4);
+                if(argc>1)sortirImage(ctx,std::string(argv[1])+"/"+formatAccueil+"Accueil-Voyage.png");
+                etat.orienterVol(1);
+                menu.dessiner(ctx,t.w,t.h,etat,jeu);
+                assert(memcmp(positionInitiale.data(),pixels,positionInitiale.size())!=0);
+                if(argc>1)sortirImage(ctx,std::string(argv[1])+"/"+formatAccueil+"Accueil-Infini.png");
+            }
+        }
+        printf("%d×%d : deux vols et aucun ancien épisode cliquable, clavier/manette ; %.1f %% de verrière.\n",
                t.w,t.h,100.*silhouette/(t.w*t.h));
         auto clicOptions=[&](double x,double y){
             return menu.clic(x*t.w/(t.portrait?672:1280),

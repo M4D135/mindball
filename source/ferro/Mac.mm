@@ -147,6 +147,10 @@ struct PorteGPU {
 @implementation Jeu {
     id<MTLBuffer> reliefParoi;
     NSUInteger nbReliefParoi;
+    float intensiteTempo, dernierTempsMusical, derniereMesureMusicale;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    unsigned phasesAudioQA, passagesTempsQA;
+#endif
     int photosVoyage;
     Partie partie;
     std::optional<Profil> profil;
@@ -432,13 +436,13 @@ struct PorteGPU {
     const bool a=pad.buttonA.isPressed, pause=pad.buttonMenu.isPressed;
     const bool avancePad=a||pad.rightShoulder.isPressed||pad.rightTrigger.value>.5f;
     const bool boostPad=pad.buttonB.isPressed||pad.buttonX.isPressed||pad.leftShoulder.isPressed||pad.leftTrigger.value>.5f;
-    const int direction=brut.X>.55?1:brut.X<-.55?-1:0;
+    const int direction=ui::Etat::directionVol(brut.X,brut.Y);
     if(FRicocheyGamepadControls::HasDirectionalIntent(brut)||avancePad||boostPad||pause){
         if([self gesteAttract]){ancienConfirme=a;anciennePause=pause;ancienneDirection=direction;return;}
     }
     if(etat.ecran==E::Titre){
-        if(direction&&direction!=ancienneDirection)[self agir:{ui::Action::Mode,(etat.mode+direction+4)%4}];
-        if(a&&!ancienConfirme)[self commencer:-1];
+        if(direction&&direction!=ancienneDirection)etat.orienterVol(direction);
+        if(a&&!ancienConfirme)[self agir:etat.confirmerVol()];
     }else if(etat.ecran==E::Jeu){
         if(pause&&!anciennePause)[self agir:{ui::Action::Pause}];
         manetteAvance=avancePad;manetteBoost=boostPad;
@@ -501,7 +505,8 @@ struct PorteGPU {
     if([self gesteAttract])return;
     bool voyageLong=!test;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"])voyageLong=true;
+    if(test&&([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"]||
+              [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"] isEqualToString:@"voyage"]))voyageLong=true;
 #endif
     if(!(voyageLong?partie.demarrerVoyage():partie.demarrerArcade()))return;
     if(voyageLong&&test)printf("VOYAGE LONG : %d sections, %.2f km à vitesse normale.\n",partie.nbStages(),partie.longueurVoyage()/100000.);
@@ -521,8 +526,10 @@ struct PorteGPU {
         case A::Jouer:
             if(c.valeur>=1&&c.valeur<=3)etat.mode=c.valeur-1;
             [self commencer:-1];break;
-        case A::Infini:etat.mode=int(ERicocheyRunMode::Infinite);[self commencer:-1];break;
-        case A::Arcade:[self commencerArcade];break;
+        case A::Infini:
+            if(!etat.infini)break;
+            etat.vol=ui::Vol::Infini;etat.mode=int(ERicocheyRunMode::Infinite);[self commencer:-1];break;
+        case A::Arcade:etat.vol=ui::Vol::Voyage;[self commencerArcade];break;
         case A::CarteJouer:etat.mode=int(ERicocheyRunMode::Episode1);[self commencer:c.valeur];break;
         case A::Carte:etat.ecran=E::Carte;break;
         case A::Options:etat.ecran=E::Options;break;
@@ -583,12 +590,12 @@ struct PorteGPU {
             else if(etat.ecran==E::Pause) [self agir:{ui::Action::Reprendre}];
             else etat.ecran=E::Titre;
             break;
-        case 36:if(etat.ecran==E::Titre) [self commencer:-1];break;
+        case 36:if(etat.ecran==E::Titre&&!e.isARepeat) [self agir:etat.confirmerVol()];break;
         case 49:if(etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}break;
-        case 123:left=YES;manetteActive=NO;break;
-        case 124:right=YES;manetteActive=NO;break;
-        case 125:bas=YES;manetteActive=NO;break;
-        case 126:haut=YES;manetteActive=NO;break;
+        case 123:if(etat.ecran==E::Titre)etat.orienterVol(-1);else{left=YES;manetteActive=NO;}break;
+        case 124:if(etat.ecran==E::Titre)etat.orienterVol(1);else{right=YES;manetteActive=NO;}break;
+        case 125:if(etat.ecran==E::Titre)etat.orienterVol(1);else{bas=YES;manetteActive=NO;}break;
+        case 126:if(etat.ecran==E::Titre)etat.orienterVol(-1);else{haut=YES;manetteActive=NO;}break;
         default: {
             auto k=e.charactersIgnoringModifiers.lowercaseString;
             if([k isEqualToString:@"q"]&&etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
@@ -706,9 +713,24 @@ struct PorteGPU {
 #else
         const bool gele=false,verifierDemo=false,verifierEffets=false,verifierFissure=false,verifierRaccord=false;
 #endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        NSString* choixTitreQA=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"]:nil;
+        if(images==1&&[choixTitreQA isEqualToString:@"infini"])
+            etat.orienterVol(ui::Etat::directionVol(.90,0));
+#else
+        constexpr bool choixTitreQA=false;
+#endif
         if(test&&!gele&&!verifierDemo&&!verifierFissure&&images==12){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-            if(!traceArcade.empty()||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"])
+            if(choixTitreQA){
+                const bool infini=[choixTitreQA isEqualToString:@"infini"];
+                [self agir:etat.confirmerVol()];
+                const bool bon=etat.ecran==E::Jeu&&(infini?
+                    partie.etat().Mode==ERicocheyRunMode::Infinite:
+                    partie.arcade()&&partie.nbStages()==160);
+                printf("DÉPART TITRE : %s ; %d sections ; correct=%d.\n",infini?"Infini":"Voyage",partie.nbStages(),int(bon));
+                if(!bon)exit(8);
+            }else if(!traceArcade.empty()||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_VOYAGE_LONG"] isEqualToString:@"oui"])
                 [self agir:{ui::Action::Arcade}];
             else
 #endif
@@ -718,7 +740,8 @@ struct PorteGPU {
 #endif
         }
         if(!test){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
-        const int demoStage=attract.prochain(t,etat.ecran==E::Titre,(!test&&self.window.isKeyWindow)||verifierDemo);
+        // Plus de lancement implicite d’un ancien épisode au titre public.
+        const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
         if(demoStage>=0)[self demarrerAttract:demoStage];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(stressArcade&&etat.ecran==E::Jeu&&images>=24&&images%90==24){
@@ -784,7 +807,7 @@ struct PorteGPU {
                 const int ancienArcade=partie.ciblesArcade(), ancienneSalle=partie.etat().Stage;
                 partie.pas(in);
                 etat.boost=in.bBoost&&partie.boost()>.02f&&partie.chocCoque()<=.08f&&!partie.etat().bBallStuck;
-                menu.pas(partie);son::pas(partie,etat.boost);
+                menu.pas(partie);son::pas(partie,etat.boost,!etat.demo);
                 if(partie.arcade()){
                     if(partie.ciblesArcade()!=ancienArcade)effetsVisuels.bonus(ERicocheyPowerUpKind::X2);
                     else if(partie.chapitreVoyage(partie.etat().Stage)!=partie.chapitreVoyage(ancienneSalle))effetsVisuels.bonus(ERicocheyPowerUpKind::Shield);
@@ -871,6 +894,22 @@ struct PorteGPU {
             spectacle=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_SPECTACLE"] isEqualToString:@"non"];
 #endif
             sceneJeu.construire(partie,a.width,a.height,etat.palette,etat.confort,&effetsVisuels,fondu,atmosphere,repere,spectacle);
+            const auto sonVisible=son::phaseMusicale();
+            const bool vibre=sonVisible.audible&&etat.musiqueActive&&etat.musique>0&&
+                       etat.ecran==E::Jeu&&!etat.demo&&!etat.confort;
+            if(vibre){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+                if(test&&sonVisible.phaseTemps!=dernierTempsMusical){
+                    ++phasesAudioQA;
+                    if(sonVisible.phaseTemps+0.5f<dernierTempsMusical)++passagesTempsQA;
+                }
+#endif
+                dernierTempsMusical=sonVisible.phaseTemps;
+                derniereMesureMusicale=sonVisible.phaseMesure;
+            }
+            intensiteTempo=etat.confort?0.f:std::lerp(intensiteTempo,vibre?1.f:0.f,float(std::min(1.,dt*8.)));
+            sceneJeu.reflet.rythme={dernierTempsMusical,derniereMesureMusicale,intensiteTempo,0};
+
             std::vector<const scene::Dessin*> fondus;
             for(const auto& o:sceneJeu.objets)
                 if(o.pose.teinte.w<1.f&&(int(o.pose.centre.w)==scene::Porte||int(o.pose.centre.w)==scene::Obstacle))fondus.push_back(&o);
@@ -937,7 +976,9 @@ struct PorteGPU {
                 const float plan[4]={miroir?1.f:0.f,solY,reflets&&!miroir?float(w):0.f,reflets&&!miroir?float(h):0.f};
                 [enc setVertexBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
                 [enc setVertexBytes:plan length:sizeof plan atIndex:3];
-                [enc setVertexBytes:&sceneJeu.reflet.onde length:sizeof sceneJeu.reflet.onde atIndex:4];
+                const scene::V fronts[]={sceneJeu.reflet.onde,sceneJeu.reflet.ondeBis};
+                [enc setVertexBytes:fronts length:sizeof fronts atIndex:4];
+                [enc setVertexBytes:&sceneJeu.reflet.rythme length:sizeof sceneJeu.reflet.rythme atIndex:5];
                 [enc setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
                 [enc setFragmentBytes:&sceneJeu.reflet length:sizeof sceneJeu.reflet atIndex:3];
                 [enc setFragmentBytes:&lumiere length:sizeof lumiere atIndex:4];
@@ -971,9 +1012,15 @@ struct PorteGPU {
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
                 };
                 if(reliefActif&&f==scene::Bloc&&int(o.pose.centre.w)==scene::Paroi){
-                    const auto& onde=sceneJeu.reflet.onde;
-                    const int face=reliefparoi::face(o.pose.centre,o.pose.taille,sceneJeu.vue.monde,onde);
-                    const auto zone=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                    int face=0;
+                    reliefparoi::Intervalle zone{};
+                    for(const auto onde:fronts){
+                        const int f=reliefparoi::face(o.pose.centre,o.pose.taille,sceneJeu.vue.monde,onde);
+                        if(!f)continue;
+                        const auto z=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                        if(face){zone.debut=std::min(zone.debut,z.debut);zone.fin=std::max(zone.fin,z.fin);}
+                        else{zone=z;face=f;}
+                    }
                     if(face&&zone.fin-zone.debut>.01f){
                         auto tranche=[&](float a,float b,bool courbe){
                             if(b-a<=.01f)return;
@@ -1067,7 +1114,8 @@ struct PorteGPU {
             const scene::V reglage[4]={
                 {expo+.55f*effetsVisuels.victoire*effetsVisuels.victoire,
                  (etat.confort?.04f:.06f)+.20f*(etat.confort?.4f:1.f)*effetsVisuels.danger,0,0},
-                {onde.x*ecran,onde.y*ecran,partie.temps(),onde.w},bille,sceneJeu.reflet.optique};
+                {onde.x*ecran*(1.f-.12f*intensiteTempo+.12f*intensiteTempo*(.5f+.5f*std::cos(2.f*PI*dernierTempsMusical))),
+                 onde.y*ecran,partie.temps(),onde.w},bille,sceneJeu.reflet.optique};
             [enc setDepthStencilState:sansProfondeur];[enc setRenderPipelineState:etalonnage];
             [enc setVertexBytes:rect length:sizeof rect atIndex:0];
             [enc setFragmentBytes:reglage length:sizeof reglage atIndex:1];
@@ -1202,9 +1250,14 @@ struct PorteGPU {
         if(test&&!verifierDemo&&!attendreArcade&&images>=limiteQA){
             if(verifierFissure){fprintf(stderr,"Fissure QA non détectée.\n");exit(5);}
             fprintf(stdout,"GPU=%s menu=12 images=%u objets=%u pas=%llu impacts=%u audio=%s captures=%u lumières=%u max_étincelles=%u\n",self.device.name.UTF8String,images,poses,(unsigned long long)partie.etat().Tick,impacts,audio?"sortie ouverte":"indisponible",captures,effetsVisuels.generation,maxEtincelles);
-            bool ok=poses&&partie.etat().Tick>100&&(verifierRaccord?partie.etat().Stage==int(departQA)+1:impacts>0)&&(!dossier||captures==(verifierRaccord?4u:verifierEffets?3u:2u));
+            bool ok=poses&&partie.etat().Tick>100&&(choixTitreQA|| (verifierRaccord?partie.etat().Stage==int(departQA)+1:impacts>0))&&(!dossier||captures==(verifierRaccord?4u:verifierEffets?3u:2u));
             if(verifierEffets)ok=ok&&effetsVisuels.generation>0&&(etat.confort?maxEtincelles==0:maxEtincelles>0);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_PHASE_REELLE"] isEqualToString:@"oui"]){
+                printf("Tempo vers le décor : %u phases audio distinctes ; %u nouveaux temps ; intensité %.2f.\n",
+                       phasesAudioQA,passagesTempsQA,intensiteTempo);
+                ok=ok&&(etat.confort?(phasesAudioQA==0&&intensiteTempo==0.f):(phasesAudioQA>30&&passagesTempsQA>=2));
+            }
             if(stressArcade)printf("Stress arcade : %u déclenchements, distance %.3f, score %d, vies %d.\n",
                 effetsVisuels.bonusVisuels,partie.etat().Travel,partie.etat().Score,partie.etat().Lives);
 #endif

@@ -52,6 +52,15 @@ int main(){
     verre.avancer(.16f,false);
     assert(verre.fissures.front().flash==0);
     verre.pertes(5,363);assert(verre.fissures.empty());
+    fx::Effets fronts;
+    fronts.amorcerOnde({420,90,1200,0});fronts.avancer(.25f,false);
+    const auto premierFront=fronts.onde(false);
+    fronts.amorcerOnde({-420,80,1640,0});fronts.amorcerOnde({0,0,1800,0});
+    assert(fronts.onde(false).z==1200&&fronts.onde(false).w==premierFront.w);
+    assert(fronts.onde(false,1).z==1640&&fronts.onde(true,1).w==0);
+    fronts.avancer(1.0f,false);
+    assert(fronts.onde(false).w==0&&fronts.onde(false,1).w>0);
+    puts("Deux fronts se croisent sans réinitialiser une onde encore visible.");
     using B=ERicocheyPowerUpKind;
     fx::Effets arcade;
     const auto repos=arcade.intensiteArcade(0,false);

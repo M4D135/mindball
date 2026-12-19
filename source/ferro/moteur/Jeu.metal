@@ -4,7 +4,7 @@ struct Passage {float4 cadre,rotation;};
 struct Pose {float4 centre,taille,angles,teinte,matiere;Passage ouvertures[2];};
 struct Camera {float4 projection,monde,ambiance,neon,oeil;};
 struct Lumiere {float4 position,teinte;};
-struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde;};
+struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde,ondeBis,rythme;};
 struct ContactsSol {float4 empreintes[12],parametres[12],compteur,appuis,poidsAppuis;};
 struct Sommet {float4 point,normale;};
 struct SommetPorte {float4 point,normale,tangente;};
@@ -18,25 +18,20 @@ static float3 tourner(float3 p,float3 a) {
 // Déformation du maillage, pas un décalage d'UV. Les bords fixés
 // à la coque et les raccords restent à zéro, même en miroir.
 static float deriveeDouce(float t){return t>0.f&&t<1.f?6.f*t*(1.f-t):0.f;}
-static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
-                        constant Pose& p,constant float4& onde){
-    const bool cote=abs(face)==1;
-    const float s=face<0?-1.f:1.f;
-    const float transversal=cote?p.taille.y:p.taille.x;
-    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
-    n=cote?float3(-s,0,0):float3(0,-s,0);
-    q=p.centre.xyz+n*.5f*(cote?p.taille.x:p.taille.y)+
-        axe*(st.x*transversal)+float3(0,0,st.y*p.taille.z);
+// x = recul, y/z = dérivées travers / profondeur. Pas de branche
+// coûteuse pour les sommets en dehors de la bande active.
+static float3 profilParoi(float3 q,float3 axe,float2 st,float transversal,float longueur,float4 onde,float tempo){
+    if(onde.w<=0.f)return float3(0);
     const float age=clamp(onde.w-.001f,0.f,1.f);
     const float3 delta=q-onde.xyz;
     const float dist=length(delta);
     const float r=dist-2030.f*age;
     const float t=(abs(r)-96.f)/306.f;
     const float b=(.5f-abs(st.x))*transversal/46.f;
-    const float j=(.5f-abs(st.y))*p.taille.z/52.f;
-    if(t>=1.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return;
+    const float j=(.5f-abs(st.y))*longueur/52.f;
+    if(t>=1.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0);
     const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
-    const float amplitude=68.f*smoothstep(0.f,.065f,age)*(1.f-smoothstep(.56f,1.f,age));
+    const float amplitude=68.f*tempo*smoothstep(0.f,.065f,age)*(1.f-smoothstep(.56f,1.f,age));
     const float phase=r*.0175f;
     const float ondeLocale=.52f+.48f*cos(phase);
     const float enveloppe=1.f-smoothstep(0.f,1.f,t);
@@ -44,10 +39,30 @@ static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
     const float dr=amplitude*w*u*(-deriveeDouce(t)*sign(r)/306.f*ondeLocale-enveloppe*.48f*.0175f*sin(phase));
     const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*enveloppe*ondeLocale;
     const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*enveloppe*ondeLocale;
-    q-=n*d; // vers l'extérieur seulement : la paroi ne mord jamais sur le gabarit
-    n=normalize(n+axe*du+float3(0,0,dz));
+    return float3(d,du,dz);
 }
-vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4& onde [[buffer(4)]]) {
+static float battement(float4 rythme) {
+    return saturate(rythme.z)*(.5f+.5f*cos(2.f*M_PI_F*rythme.x));
+}
+static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
+                        constant Pose& p,constant float4* ondes,constant float4& rythme){
+    const bool cote=abs(face)==1;
+    const float s=face<0?-1.f:1.f;
+    const float transversal=cote?p.taille.y:p.taille.x;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    n=cote?float3(-s,0,0):float3(0,-s,0);
+    q=p.centre.xyz+n*.5f*(cote?p.taille.x:p.taille.y)+
+        axe*(st.x*transversal)+float3(0,0,st.y*p.taille.z);
+    const float tempo=1.f-.18f*saturate(rythme.z)+.18f*battement(rythme);
+    const float3 a=profilParoi(q,axe,st,transversal,p.taille.z,ondes[0],tempo);
+    const float3 b=profilParoi(q,axe,st,transversal,p.taille.z,ondes[1],tempo);
+    // Deux crêtes peuvent se croiser sans arracher la paroi ni dépasser 68 cm.
+    const float d=a.x+b.x-a.x*b.x/68.f;
+    const float2 pente=a.yz*(1.f-b.x/68.f)+b.yz*(1.f-a.x/68.f);
+    q-=n*d;
+    n=normalize(n+axe*pente.x+float3(0,0,pente.y));
+}
+vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4* ondes [[buffer(4)]],constant float4& rythme [[buffer(5)]]) {
     const float3 a=p.angles.xyz*(M_PI_F/180.f);
     // Seules les portes utilisent le format 48 octets, avec la tangente de
     // tessellation Unreal ; le format partagé des autres maillages reste 32.
@@ -60,7 +75,15 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     float3 q=p.centre.xyz+tourner(point.xyz*p.taille.xyz,a);
     float3 norm=normalize(tourner(normale.xyz/max(p.taille.xyz,float3(.01)),a));
     const int face=int(p.ouvertures[1].rotation.w);
-    if(int(p.centre.w)==0&&face!=0)reliefParoi(q,norm,point.xy,face,p,onde);
+    if(int(p.centre.w)==0&&face!=0)reliefParoi(q,norm,point.xy,face,p,ondes,rythme);
+    if(int(p.centre.w)==14&&rythme.z>.001f){
+        // Flexion du haut du feuillage derrière le vitrage : les bacs et
+        // le tronc à la base ne bougent pas sous le battement.
+        const float haut=smoothstep(.04f,.79f,.5f-point.y);
+        const float souffle=sin(2.f*M_PI_F*rythme.y+q.z*.005f);
+        q.z+=haut*rythme.z*5.f*souffle;
+        q.x+=haut*2.7f*battement(rythme)*sign(q.x);
+    }
     float z=q.z-c.oeil.z;
     float aspect=c.projection.x/max(c.projection.y,1.f);
     float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);
@@ -185,16 +208,21 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             vDir=manche?float3(0,0,1):float3(0,1,0);
         }
         float onde=0.f, crete=0.f;
-        if(mat==0&&environnement.onde.w>0 && c.ambiance.w<.5f){
-            const float age=clamp(environnement.onde.w-.001f,0.f,1.f);
-            const float dist=length(v.monde-environnement.onde.xyz);
+        if(mat==0&&c.ambiance.w<.5f){
+            for(int index=0;index<2;++index){
+            const float4 front=index==0?environnement.onde:environnement.ondeBis;
+            if(front.w<=0.f)continue;
+            const float age=clamp(front.w-.001f,0.f,1.f);
+            const float dist=length(v.monde-front.xyz);
             const float delta=dist-2030.f*age;
             const float enveloppe=(1.f-smoothstep(105.f,380.f,abs(delta)))*
                 smoothstep(0.f,.055f,age)*(1.f-smoothstep(.57f,1.f,age));
-            onde=sin(delta*.024f)*enveloppe;
-            crete=.5f*enveloppe*(1.f+sin(delta*.024f+.52f));
+            onde+=sin(delta*.024f)*enveloppe;
+            crete+=.5f*enveloppe*(1.f+sin(delta*.024f+.52f));
             const float signature=.75f+.43f*clamp(environnement.optique.y,0.f,1.3f);
-            uv+=float2(.33f,.081f)*onde*signature;
+            uv+=float2(.27f,.071f)*sin(delta*.024f)*enveloppe*signature;
+            }
+            onde=clamp(onde,-1.f,1.f);crete=saturate(crete);
         }
         float2 xy=relief.sample(repeatTex,uv).rg*2-1;
         xy*=mat==0?1.18f:1.f;
@@ -352,6 +380,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte=p.teinte.rgb;
     } else if(mat==9||mat==5) {
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
+        if(mat==9)teinte*=1.f+.14f*battement(environnement.rythme);
         if(mat==9&&environnement.sections.w>.001f){
             const float amplitude=environnement.sections.w;
             const float distance=abs(v.monde.z-environnement.sections.z);

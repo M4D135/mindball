@@ -16,7 +16,10 @@ void interface(ERicocheyStinger signal);
 void filtreBonus(float intensite);
 void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false,int polarite=0);
 void lancer();
-void pas(const Partie& jeu, bool boost); // une fois juste après chaque pas à 120 Hz
+void pas(const Partie& jeu, bool boost, bool reactif=true); // après chaque pas à 120 Hz
+struct PhaseMusicale {float phaseTemps=0,phaseMesure=0;bool audible=false;};
+// Phase du dernier tampon réellement achevé, pas de la mesure préparée.
+PhaseMusicale phaseMusicale();
 
 // Pont entre le synthétiseur portable, les tests et AudioToolbox.
 namespace detail {
@@ -24,9 +27,10 @@ constexpr int frequence = 48000;
 void demarrer();
 void arreter();
 // Stéréo entrelacée. Un seul consommateur, sans verrou ni allocation.
-void melanger(float* sortie, int trames);
+uint64 melanger(float* sortie, int trames); // marqueur du dernier échantillon de ce tampon
+void publierPhaseJouee(uint64 marqueur);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-struct MesuresVoyage { unsigned ponts,cues; };
+struct MesuresVoyage { unsigned ponts,cues,accents,gestes; };
 MesuresVoyage mesuresVoyage();
 #endif
 }

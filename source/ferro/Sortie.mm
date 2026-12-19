@@ -3,6 +3,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #include "Son.hpp"
 #include <atomic>
+#include <array>
 
 namespace son {
 namespace {
@@ -10,14 +11,19 @@ AudioQueueRef file = nullptr;
 std::atomic_bool actif{false};
 constexpr UInt32 trames = 256;
 constexpr UInt32 octets = trames * 2 * sizeof(float);
+std::array<uint64,3> marqueurs{};
 
 void remplir(AudioQueueBufferRef tampon) {
-    detail::melanger(static_cast<float*>(tampon->mAudioData),trames);
+    const uint64 phase=detail::melanger(static_cast<float*>(tampon->mAudioData),trames);
+    *static_cast<uint64*>(tampon->mUserData)=phase;
     tampon->mAudioDataByteSize = octets;
 }
 
 void rappel(void*, AudioQueueRef sortie, AudioQueueBufferRef tampon) {
     if (!actif.load()) return;
+    // Ce rappel rend un buffer terminé à l'application : publier son
+    // dernier échantillon, jamais celui que l'on s'apprête à remettre en file.
+    detail::publierPhaseJouee(*static_cast<uint64*>(tampon->mUserData));
     remplir(tampon);
     if (actif.load()) AudioQueueEnqueueBuffer(sortie,tampon,0,nullptr);
 }
@@ -30,6 +36,7 @@ void fermer() {
         AudioQueueDispose(file,true);
         file = nullptr;
     }
+    detail::publierPhaseJouee(0);
     detail::arreter();
 }
 
@@ -54,6 +61,7 @@ bool ouvrir() {
             fermer();
             return false;
         }
+        tampon->mUserData=&marqueurs[unsigned(n)];
         remplir(tampon);
         if (AudioQueueEnqueueBuffer(file,tampon,0,nullptr)!=noErr) {
             fermer();

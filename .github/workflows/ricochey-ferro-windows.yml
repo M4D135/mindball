@@ -1,0 +1,67 @@
+name: Ricochey FERRO Windows — Direct3D WARP
+on:
+  push:
+    branches: ['codex/ricochey-ferro-windows']
+    paths: ['source/ferro/**', 'source/unreal/**', '.github/workflows/ricochey-ferro-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+            source/unreal/Source/Ricochey
+            source/unreal/Content/Ricochey/Data
+            source/unreal/SourceAssets/RicocheyKit/Generated
+      - name: Construire Ricochey Windows x64
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-ricochey -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-ricochey --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exécuter le jeu sur le rendu Direct3D WARP
+        shell: pwsh
+        run: |
+          ctest --test-dir build-ricochey -C Release --output-on-failure
+          $status = $LASTEXITCODE
+          if (Test-Path build-ricochey/Ricochey-WARP.txt) {
+            Get-Content build-ricochey/Ricochey-WARP.txt
+          }
+          if ($status -ne 0) { exit $status }
+          if (-not (Select-String -Quiet -SimpleMatch 'resultat OK' build-ricochey/Ricochey-WARP.txt)) {
+            throw 'Le journal du jeu ne confirme pas le test Direct3D.'
+          }
+      - name: Fabriquer le ZIP à partir de l’exécutable testé
+        shell: pwsh
+        run: |
+          $bin = 'build-ricochey/Release'
+          New-Item -ItemType Directory -Path livraison | Out-Null
+          Copy-Item 'source/ferro/windows/README.md' "$bin/Lisez-moi.md"
+          Copy-Item 'source/ferro/INFINI.md' "$bin/Infini.md"
+          $zip = 'livraison/Ricochey-Windows-x64.zip'
+          Compress-Archive -Path "$bin/Ricochey.exe","$bin/Ressources","$bin/Lisez-moi.md","$bin/Infini.md" -DestinationPath $zip
+          Expand-Archive $zip livraison-controle
+          $original = (Get-FileHash "$bin/Ricochey.exe").Hash
+          $archive = (Get-FileHash 'livraison-controle/Ricochey.exe').Hash
+          if ($original -ne $archive) { throw 'L’exécutable dans le ZIP diffère de celui validé.' }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Ricochey-Windows-x64.zip" | Set-Content livraison/SHA256.txt -Encoding ascii
+          "Commit : $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii
+          Copy-Item 'build-ricochey/Ricochey-WARP.txt' livraison/
+          Get-Content livraison/SHA256.txt
+          "Windows x64, WARP vert. SHA256 du ZIP : `$hash`" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ricochey-windows-x64-warp
+          path: livraison/
+          if-no-files-found: error
+          retention-days: 10

@@ -1111,6 +1111,18 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float fermeture=max(-tempo.w,0.f), ouverture=max(tempo.w,0.f);
             const float proche=1.f-smoothstep(1700.f,4900.f,vueZ);
             constant Passage& trou=p.ouvertures[1];
+            // Joint satiné usiné dans les deux vrais vantaux. Ne rien
+            // dessiner dans le vide, sur les retours ni sur la face de sortie.
+            if(p.ouvertures[0].rotation.x>.5f&&proche>0.f&&
+               min(trou.cadre.z,trou.cadre.w)>5.f&&!manche&&
+               n.z<-.35f&&abs(v.monde.z-p.centre.z)<1.f){
+                const float bord=distanceDecoupe(v.monde.xy,trou);
+                const float acier=1.f-smoothstep(3.f,23.f,abs(bord));
+                // Lecture par contraste chaud/froid déterminée par l'état,
+                // estompée avec la distance ; pas d'émission ajoutée.
+                const float3 satin=mix(float3(.21f,.31f,.35f),float3(.37f,.23f,.16f),fermeture);
+                teinte=mix(teinte,satin,acier*proche*(c.ambiance.w>.5f?.43f:.63f));
+            }
             if((tempo.z+abs(tempo.w))>.002f&&proche>0.f&&min(trou.cadre.z,trou.cadre.w)>5.f){
                 const float2 q=v.monde.xy-trou.cadre.xy;
                 const float2 direction=manche?n.xy:q*rsqrt(max(dot(q,q),1.f));

@@ -296,6 +296,10 @@ struct Scene {
             if(repere&&g.Holes.Num()==1){
                 o.ouvertures[0].cadre=tempo(g.Holes[0],choix.trous[0],jeu.temps(),jeu.monde());
                 o.ouvertures[1]=passage(choix.trous[0]);
+                // Un vrai vantail reste lisible même à l'arrêt, quand la
+                // dérivée d'animation est nulle. Ce bit ne pilote aucun volume.
+                if(g.Cover=="amiga-volets"&&g.Holes[0].Mode=="double_guillotine")
+                    o.ouvertures[0].rotation.x=1.f;
             }
             // Oculus usiné dans la première manche du Vortex. Le repère
             // est indépendant de l'aide et la porte ne change pas de forme.

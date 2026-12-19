@@ -4,16 +4,17 @@ import math
 import sys
 from comparer_captures import lire
 d=Path(sys.argv[1])
+prefixe=sys.argv[2] if len(sys.argv)>2 else "Refraction"
 for fmt in ("Compact","Paysage"):
     def image(phase):
-        return lire(d/f"Refraction-{fmt}-{phase}.bmp")
+        return lire(d/f"{prefixe}-{fmt}-{phase}.bmp")
     volume=image("Volume-seul")
     actif=image("Actif")
     assert image("Confort-Actif")==image("Confort-Temoin"),(fmt,"Confort")
     w,h=volume[0]
     assert actif[0]==(w,h)
     groupes={g:[] for g in ("bille","cadre","sas")}
-    for ligne in (d/f"Refraction-{fmt}-Masques.txt").read_text().splitlines():
+    for ligne in (d/f"{prefixe}-{fmt}-Masques.txt").read_text().splitlines():
         type_,*boite=ligne.split()
         groupes[type_].append(tuple(map(float,boite)))
     assert all(groupes.values()),(fmt,groupes)
@@ -47,4 +48,4 @@ for fmt in ("Compact","Paysage"):
                     proteges[genre]+=1;pertes[genre]+=ok
     assert min(proteges.values())>100 and not any(pertes.values()),(fmt,proteges,pertes)
     assert visibles>w*h*.015,(fmt,visibles,w*h)
-    print(f"Réfraction {fmt}: {visibles} pixels périphériques modifiés à 12/255, zones exactes {proteges}, Confort exact.")
+    print(f"{prefixe} {fmt}: {visibles} pixels périphériques modifiés à 12/255, zones exactes {proteges}, Confort exact.")

@@ -73,6 +73,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_refraction.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_dub_visuel.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_refraction.py build-parite DubRefraction
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($format in @('Compact','Paysage')) {
             python source/ferro/windows/comparer_captures.py "build-parite/Oeil-Sas-$format-Temoin.bmp" "build-parite/Oeil-Sas-$format-Actif.bmp" --min-pixels 20
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -130,6 +134,9 @@ jobs:
             build-parite/Oeil-Sas-*.bmp
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
+            build-parite/DubVisuel-*.bmp
+            build-parite/DubRefraction-*.bmp
+            build-parite/DubRefraction-*-Masques.txt
             build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Cockpit.txt
@@ -200,6 +207,9 @@ jobs:
             build-parite/Oeil-Sas-*.bmp
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
+            build-parite/DubVisuel-*.bmp
+            build-parite/DubRefraction-*.bmp
+            build-parite/DubRefraction-*-Masques.txt
             build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Demo.txt

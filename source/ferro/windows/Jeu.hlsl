@@ -93,6 +93,15 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    if(dose.z>=40.f){
+        const float k=.91f*z-.56f*t;
+        const float ruban=sin(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u));
+        const float contre=sin(k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+        const float fibres=.5f+.5f*cos(2.2f*k+4.4f*u*v);
+        const float creux=smoothstep(.15f,.93f,ruban*.55f+.45f);
+        const float torsion=smoothstep(.15f,.92f,contre*.55f+.45f);
+        return float2(.075f+.41f*creux+.055f*fibres,.069f+.35f*torsion+.045f*fibres);
+    }
     if(visionReglages.x>.5f&&dose.z>=32.f){
         const float k=5.1f*u*v+z*1.14f-t*.82f;
         const float grain=.53f*sin(k)+.30f*sin(k*2.03f+1.4f)+.17f*sin(k*4.06f-2.1f);
@@ -486,11 +495,15 @@ float4 surface(Sortie v) : SV_Target {
                                   float3(.12,.83,.94),float3(.71,.91,.16)};
         const int genre=clamp(int(visionDose.z)%4,0,3);
         const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
-        const bool fractal=visionDose.z>=32.f;
+        const bool dub=visionDose.z>=40.f;
+        const bool fractal=visionDose.z>=32.f&&!dub;
         const bool bleu=visionDose.z>=24.f&&!fractal;
         const bool rouge=visionDose.z>=16.f&&!bleu;
         const bool conte=visionDose.z>=8.f&&!rouge&&!bleu;
-        const float3 pigment=fractal?lerp(float3(.016f,.47f,.44f),float3(.77f,.89f,.40f),flux):
+        const float tresse=.5f+.5f*cos(q.z*.0061f+7.4f*q.y/max(monde.y,1.f)-visionDose.y*.64f);
+        const float3 pigment=dub?lerp(float3(.025f,.43f,.12f),float3(.65f,.91f,.17f),
+                                     smoothstep(.20f,.90f,.65f*tresse+.35f*flux)):
+            fractal?lerp(float3(.016f,.47f,.44f),float3(.77f,.89f,.40f),flux):
             bleu?lerp(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):
             rouge?lerp(float3(.43,.025,.048),float3(1.,.47,.075),flux*flux):
             conte?lerp(float3(.14,.08,.23),float3(1,.80,.65),flux):

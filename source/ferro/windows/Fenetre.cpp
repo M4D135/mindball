@@ -283,7 +283,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -302,7 +302,7 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte);
+        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte,vertDub);
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
         const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
         const auto optique=refracter?win::refraction(cadre,jeu,effets,confort,transeForte):win::Refraction{};
@@ -1445,6 +1445,84 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         }
         loot::temoin=false;
         exige(a.jeu.trajectoireQA()==trajectoire,"Maillage des bonus sans effet sur la simulation");
+    }
+    for(const bool compact:{false,true}){
+        a.revenirTitre();a.selection=Voyage;
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        Partie repere;
+        exige(repere.demarrerVoyage(1),"La vraie Chambre de résonance est disponible");
+        a.point=repere.sauvegardeVoyage();
+        SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+        exige(a.actif&&a.jeu.voyageLong(),"Le Pont reprend la vraie Chambre de résonance");
+        a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+        const auto& objets=a.jeu.stage().PowerUps;
+        const auto dub=std::find_if(objets.begin(),objets.end(),[](const auto& b){return b.Id=="capsule-ganja"&&b.Kind=="ganja";});
+        exige(dub!=objets.end(),"Vraie capsule de la Chambre, pas d'injection");
+        const auto position=dub->Z+1.f;
+        a.jeu.poseQA(position,42,1000,25);
+        a.effets={};
+        for(int i=0;i<120&&!a.effets.capsuleActive();++i){
+            FRicocheyInputFrame in{};in.bPaddleAbsolute=true;
+            const auto demi=a.jeu.monde();
+            if(i>0){in.PaddleX=dub->X/demi.X;in.PaddleY=-dub->Y/demi.Y;}
+            a.jeu.pas(in);a.effets.pas(a.jeu,{.4f,.82f,1,1},false);
+        }
+        exige(a.effets.capsuleActive()&&a.effets.capsuleSon==ERicocheyPowerUpKind::Ganja,
+              "Le vrai PowerUp Ganja précède le relief Dub");
+        fx::Effets reserve;reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
+        const auto fmt=std::wstring(compact?L"Compact-":L"Paysage-");
+        const auto capture=[&](const std::wstring& prefixe,const wchar_t* phase,bool refraction,bool vert){
+            a.dessiner(0,false,false,true,true,true,true,refraction,true,vert);
+            exige(a.rendu->veinesDessinees()==0&&a.rendu->archesDessinees()==0,
+                  "Dub ne réutilise ni la géométrie Fog ni le Conte");
+            exige(a.rendu->couleurs(log.parent_path()/(prefixe+fmt+phase+L".bmp"))>500,
+                  "Capture Dub native non vide");
+        };
+        a.effets={};capture(L"DubVisuel-",L"Repos",false,true);
+        const auto trajectoire=a.jeu.trajectoireQA();
+        a.effets=reserve;a.effets.avancer(1.6f,false);
+        capture(L"DubVisuel-",L"Temoin",false,false);capture(L"DubVisuel-",L"Vert",false,true);
+        a.effets=reserve;a.effets.avancer(4.2f,false);
+        capture(L"DubVisuel-",L"Phase",false,true);
+        a.effets.avancer(12.f,false);capture(L"DubVisuel-",L"Fin",false,true);
+        exige(a.jeu.trajectoireQA()==trajectoire,"Les nappes ne déplacent pas bille ni portes");
+        // Prouver la lecture des vrais masques, près d'un sas de cette
+        // même Chambre, sans ajouter ni changer une ouverture du niveau.
+        a.effets=reserve;a.effets.avancer(1.6f,false);
+        win::Refraction zones;
+        for(const auto& porte:a.jeu.stage().Gates){
+            for(float avant:{475.f,360.f,265.f,185.f,125.f}){
+                const float distance=porte.Z-avant;
+                if(distance<=0.f)continue;
+                a.jeu.poseQA(distance,distance+150.f,0,25.f);
+                a.cadre.construire(a.jeu,float(W),float(H),false,false,&a.effets,true,true,true,true);
+                zones=win::refraction(a.cadre,a.jeu,a.effets,false,true);
+                if(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f)break;
+            }
+            if(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f)break;
+        }
+        exige(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f,
+              "Le vrai sas de la Chambre permet le contrôle des masques Dub");
+        const auto stable=a.jeu.trajectoireQA();
+        capture(L"DubRefraction-",L"Volume-seul",false,true);
+        capture(L"DubRefraction-",L"Actif",true,true);
+        std::ofstream regions(log.parent_path()/(L"DubRefraction-"+fmt+L"Masques.txt"));
+        exige(regions.good(),"Masques Dub projetés du vrai rendu écrits");
+        const auto noter=[&](const char* genre,const scene::V& p){
+            if(p.z>0.f)regions<<genre<<' '<<p.x<<' '<<p.y<<' '<<p.z<<' '<<p.w<<'\n';
+        };
+        for(const auto& p:zones.billes)noter("bille",p);
+        for(const auto& p:zones.cadres)noter("cadre",p);
+        for(const auto& p:zones.sas)noter("sas",p);
+        SendMessageW(f,WM_KEYDOWN,'C',0);
+        capture(L"DubVisuel-",L"Confort-Temoin",false,false);
+        capture(L"DubVisuel-",L"Confort-Vert",false,true);
+        capture(L"DubRefraction-",L"Confort-Temoin",false,true);
+        capture(L"DubRefraction-",L"Confort-Actif",true,true);
+        exige(a.jeu.trajectoireQA()==stable,"Le composeur Dub ne change ni pose ni collisions");
     }
 #endif
     DestroyWindow(f);

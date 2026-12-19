@@ -1,0 +1,41 @@
+name: Ricochey Windows — Rails D3D11 hors écran
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-rails']
+    paths:
+      - 'source/ferro/**'
+      - '.github/workflows/ricochey-windows-qualification-rails.yml'
+permissions:
+  contents: read
+jobs:
+  rails-warp:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler le contrôle et le vrai shader embarqué dans les ressources
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-raccord -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-raccord --config Release --target ControleRails --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Capture D3DCompile PS5 WARP hors écran
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preuves-rails | Out-Null
+          & ./build-raccord/Release/ControleRails.exe ./build-raccord/Release/Ressources ./preuves-rails 2>&1 | Tee-Object -FilePath preuves-rails/Direct3D.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_raccord_neon.py preuves-rails | Tee-Object -FilePath preuves-rails/comparaison.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rails-ricochey-warp
+          path: preuves-rails
+          if-no-files-found: warn
+          retention-days: 7

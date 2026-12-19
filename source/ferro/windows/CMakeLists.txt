@@ -371,3 +371,18 @@ if(RICOCHEY_PARITE_QA)
     add_test(NAME route_produit_voyage_ancien_et_v3 COMMAND ControleRouteVoyage)
     add_test(NAME depot_win32_v3_archive_et_concurrence COMMAND ControleDepotV3)
 endif()
+
+if(RICOCHEY_PARITE_QA)
+    add_executable(ControleRails ControleRails.cpp
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Portes.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    target_include_directories(ControleRails PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
+    target_compile_definitions(ControleRails PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
+    target_link_libraries(ControleRails PRIVATE d3d11 d3dcompiler dxgi windowscodecs ole32 uuid gdi32 gdiplus)
+    if(MSVC)
+        target_compile_options(ControleRails PRIVATE /UNDEBUG /utf-8 /fp:strict /EHsc)
+    else()
+        target_compile_options(ControleRails PRIVATE -UNDEBUG -ffp-contract=off)
+    endif()
+    add_dependencies(ControleRails Ricochey)
+endif()

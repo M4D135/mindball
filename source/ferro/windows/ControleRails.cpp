@@ -58,7 +58,8 @@ int main(int argc,char** argv){
                    std::memcmp(&copie.pose,&t.pose,sizeof(t.pose)))throw std::runtime_error("Pose objet divergente.");
             }
             if(rails!=8)throw std::runtime_error("Huit rails attendus pour les deux sections.");
-            for(auto [phase,plan]:{std::pair{"temoin",&temoin},std::pair{"candidat",&candidat}}){
+            for(auto [phase,plan]:{std::pair{"temoin",&temoin},std::pair{"candidat",&candidat},
+                                      std::pair{"temoin-bis",&temoin},std::pair{"candidat-bis",&candidat}}){
                 // Surface réelle sans HUD/miroir : le reflet ne doit pas
                 // être confondu avec la qualification du rail lui-même.
                 gpu.rendre(*plan,true,false,false,false);

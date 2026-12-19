@@ -21,3 +21,14 @@ Qualification locale : test moteur sans QA (vrai premier sas, relance V3 et
 retour V2), tests de table, compilation croisée PE et branche QA. Le dialogue,
 les captures du menu et les écritures NTFS ne sont pas déclarés testés : la
 recette Windows doit être exécutée sur le runner et non depuis le Mac.
+
+## Concurrence et système de fichiers
+Le CTest `depot_win32_v3_archive_et_concurrence` annonce le système de fichiers
+du répertoire synthétique et ses attributs. Il lance le même PE enfant pendant
+qu'un verrou réel est détenu par le parent, arme deux autres processus avec
+barrière commune (un seul gagnant), puis en lance un troisième pour vérifier
+les octets de l'archive, les reprises historiques et la graine exacte du gagnant.
+Le lien cassé est créé si le système et le compte le permettent. Les codes
+d'interdiction sont journalisés comme SKIP explicite pour ce seul cas, jamais
+comme un test réussi. Les fautes inattendues et un processus bloqué font échouer
+le CTest. Il reste à faire tourner le PE sur le runner Windows.

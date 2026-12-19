@@ -9,7 +9,7 @@ class DepotVoyageV3 {
     std::filesystem::path dossier;
     auto fichier() const { return dossier/L"Voyage-Prisme-Loot3.sauve"; }
     struct Verrou{
-        Poignee h{CreateMutexW(nullptr,FALSE,L"Local\\Estrasse.RicocheyFERRO.VoyageV3.1")};
+        Poignee h{CreateMutexW(nullptr,FALSE,nomMutex())};
         bool pris=false;
         Verrou(){if(h){auto s=WaitForSingleObject(h.get(),3000);pris=s==WAIT_OBJECT_0||s==WAIT_ABANDONED;}}
         ~Verrou(){if(pris)ReleaseMutex(h.get());}
@@ -42,6 +42,7 @@ class DepotVoyageV3 {
         DeleteFileW(tmp.c_str());return false;
     }
 public:
+    static constexpr const wchar_t* nomMutex(){return L"Local\\Estrasse.RicocheyFERRO.VoyageV3.1";}
     using Etat=routevoyage::EtatV3;
     struct Lecture {Etat etat;std::optional<Point> point;};
     explicit DepotVoyageV3(std::filesystem::path profil):dossier(std::move(profil)){}

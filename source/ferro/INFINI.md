@@ -17,6 +17,16 @@ monte par paliers ; un axe central reste accessible sans bonus ni passage
 forcé. Les collisions, le score, la balle et les protections du mode confort
 restent ceux du moteur.
 
+Au premier sas des secteurs 4, 12, 20… l'ouverture monte et descend à
+hauteur constante. Au premier sas des secteurs 8, 16, 24… deux vantaux
+se rapprochent et s'écartent ensemble : la largeur ne varie jamais.
+Les cycles, courses et dimensions dépendent de la graine. Le rythme est
+lent (environ six secondes), et l'axe reste traversable à toute phase.
+Le contour, son indicateur de mouvement et les collisions utilisent
+la même ouverture calculée. Un contrôle spécifique suit les phases à
+120 Hz puis compte les passages de bille dans le vrai moteur sur trois
+gabarits, sans boost.
+
 Deux secteurs résident en mémoire : le secteur courant et celui qu'on voit
 déjà au loin. Franchir la frontière promeut cet aperçu exact dans son
 emplacement existant, puis prépare l'autre emplacement. Ainsi l'animation,

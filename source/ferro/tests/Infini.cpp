@@ -161,6 +161,44 @@ int main(){
         }
     }
     printf("Vols procéduraux : %u vrais raccords, secteurs 1, 20, 39 et 58, quatre formats, aucun boost.\n",sauts);
+    unsigned phase=0,evenements=0,passages=0;
+    for(uint64_t seed=0;seed<32;++seed)for(int i:{3,7})for(const auto monde:{FVector2D(624,260),FVector2D(390,260),FVector2D(360,480)}){
+        Partie vol;
+        vol.dimensions(monde);
+        assert(vol.demarrerInfiniQA(seed,i,1));
+        const auto& g=vol.stage().Gates[0];
+        const float entree=g.Z, sortie=entree+g.Thickness+64.f;
+        const auto trou=g.Holes[0];
+        assert(g.Id==(i==3?"derive-ascenseur":"derive-double-guillotine"));
+        const int serie=int(std::ceil(trou.Period*120.f));
+        float borneInf=2000.f,borneSup=-2000.f,premier=0,avant=0;
+        for(int p=0;p<=serie;++p){
+            const auto o=FRicocheyLevelPack::EffectiveOpening(trou,float(p)/120.f,monde);
+            assert(o.Width==trou.Width&&std::abs(o.X)+o.Width*.5f<=monde.X-22.);
+            assert(std::abs(o.Y)+o.Height*.5f<=monde.Y-15.);
+            assert(FRicocheyLevelPack::OpeningAdmits(o,FVector2D::ZeroVector,48.f));
+            assert(!FRicocheyLevelPack::OpeningAdmits(o,{0,monde.Y-12},18.f));
+            if(i==3)assert(o.Height==trou.Height);
+            else assert(o.X==0.f&&o.Y==0.f);
+            const float valeur=i==3?o.Y:o.Height;
+            if(p==0)premier=valeur;
+            else assert(std::abs(valeur-avant)<1.6f);
+            borneInf=std::min(borneInf,valeur);borneSup=std::max(borneSup,valeur);
+            avant=valeur;++phase;
+        }
+        assert(std::abs(premier-avant)<1.6f);
+        assert(borneSup-borneInf>(i==3?102.f:178.f));
+        int gatepass=0;
+        for(int p=0;p<22000&&vol.etat().Travel<sortie&&!vol.perdu();++p){
+            auto input=vol.pilote();input.bBoost=false;
+            if(vol.etat().bBallStuck){input.bAdvance=false;input.bLaunch=true;}
+            vol.pas(input);
+            for(const auto& evt:vol.evenements())if(evt.Type==ERicocheySimEvent::GatePass)++gatepass;
+        }
+        assert(!vol.perdu()&&vol.etat().Stage==i&&vol.etat().Travel>=sortie&&gatepass);
+        evenements+=unsigned(gatepass);++passages;
+    }
+    printf("Ascenseur et double guillotine : %u pas à 120 Hz ; %u traversées en jeu sans boost ; %u passages de la bille consignés.\n",phase,passages,evenements);
     assert(a.demarrer(M::Infinite)&&b.demarrer(M::Infinite));
     assert(geometrie(a.stage())!=geometrie(b.stage()));
     const auto avant=geometrie(a.stage());

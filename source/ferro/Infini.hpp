@@ -114,6 +114,24 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
                 trou.Y*=.35f;
                 trou.Amplitude*=forme==3?.22f:.42f;
             }
+            if(k==0&&index%8==3){
+                // Ascenseur : on translate réellement le panneau évidé,
+                // sans changer l'aire du passage ni frôler le plafond.
+                cloison.Id="derive-ascenseur";
+                trou.Shape="rect";trou.Mode="slider";trou.Axis="y";
+                trou.X*=.3f;trou.Y=0.f;
+                trou.Width=std::clamp(trou.Width,596.f,650.f);trou.Height=306.f+.12f*trou.Height;
+                trou.Amplitude=54.f+5.f*float(graine%17)/16.f;
+                trou.Period=6.4f+.56f*float((graine>>8)%9)/8.f;
+                trou.Phase=.3f+1.6f*float((graine>>16)%31)/30.f;
+            }else if(k==0&&index%8==7){
+                cloison.Id="derive-double-guillotine";
+                trou.Shape="rect";trou.Mode="double_guillotine";trou.Axis="y";
+                trou.X=trou.Y=0.f;trou.Amplitude=0.f;
+                trou.Width=std::clamp(trou.Width,589.f,648.f);trou.Height=400.f+.10f*trou.Height;
+                trou.Period=5.9f+.8f*float((graine>>24)%23)/22.f;
+                trou.Phase=.4f+1.35f*float((graine>>32)%23)/22.f;
+            }
             cloison.Holes.Add(trou);s.Gates.Add(cloison);
         }else{
             // Les formations se déplacent latéralement derrière les bords

@@ -417,6 +417,13 @@ FRicocheyHoleData FRicocheyLevelPack::EffectiveOpening(
             Effective.X += Offset;
         }
     }
+    else if (Hole.Mode.Equals(TEXT("double_guillotine"), ESearchCase::IgnoreCase))
+    {
+        // Vantaux du haut et du bas : même centre et même largeur, seule
+        // l'ouverture en hauteur change. Le col reste toujours traversable.
+        const float Facteur = .78f + .22f * Wave;
+        Effective.Height *= Facteur;
+    }
     else if (Hole.Mode.Equals(TEXT("grow"), ESearchCase::IgnoreCase))
     {
         const float Factor = 1.0f - 0.62f * (0.5f + 0.5f * Wave);

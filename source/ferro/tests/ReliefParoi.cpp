@@ -50,6 +50,20 @@ int main(){
         const float age=i/100.f;
         assert(d(reliefparoi::rayon(age)+.01f,age)==0.f);
     }
+    // Même abscisse Z pour quatre rails : ne pas leur donner le même
+    // éclairage. Au départ seuls le contact et le mur adjacent réagissent.
+    const V choc{350,-184,2130,0};
+    const auto distance=[&](V a){return std::hypot(a.x-choc.x,a.y-choc.y,a.z-choc.z);};
+    const auto intensite=[&](V a,float phase){return d(distance(a),phase);};
+    const V frappe=choc, railProche{402,-260,2130}, railDessous{402,260,2130},
+        railOppose{-402,-260,2130}, autrePoint{350,-184,2230};
+    assert(intensite(frappe,.035f)>0.f);
+    assert(intensite(railProche,.035f)==0.f&&intensite(railDessous,.035f)==0.f&&intensite(railOppose,.035f)==0.f);
+    assert(intensite(railProche,.085f)>0.f&&intensite(railDessous,.085f)==0.f&&intensite(railOppose,.085f)==0.f);
+    assert(intensite(railDessous,.25f)>0.f&&intensite(railOppose,.25f)==0.f);
+    assert(intensite(railOppose,.41f)>0.f);
+    assert(intensite(autrePoint,.085f)==intensite({250,-184,2130},.085f));
+    assert(intensite(autrePoint,1.f)==0.f);
     const V source{398,0,2130,.035f};
     assert(reliefparoi::face(mur,cote,monde,source)==1);
     assert(!reliefparoi::face(milieu,cote,monde,source));

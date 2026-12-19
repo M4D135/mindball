@@ -61,6 +61,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_retours_confort.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Temoin.bmp build-parite/Onde-Reelle-Proche.bmp --min-pixels 80
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Proche.bmp build-parite/Onde-Reelle-Large.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Onde-Reelle-Temoin.bmp).Hash -ne (Get-FileHash build-parite/Onde-Reelle-Fin.bmp).Hash) {
+            throw 'Le front physique ne revient pas au repos.'
+          }
+          if ((Get-FileHash build-parite/Onde-Reelle-Confort-Temoin.bmp).Hash -ne (Get-FileHash build-parite/Onde-Reelle-Confort-Active.bmp).Hash) {
+            throw 'Le front physique reste visible en Confort.'
+          }
           python source/ferro/windows/verifier_cockpit.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Pose-Serre-D3D.bmp build-parite/Pose-Serre-sans-miroir-D3D.bmp --min-pixels 100
@@ -140,6 +150,7 @@ jobs:
             build-parite/Capsule-Windows-*.bmp
             build-parite/Ferrures-*.bmp
             build-parite/Retour-Lumiere-*.bmp
+            build-parite/Onde-Reelle-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
             build-parite/Ricochey-Manette.txt

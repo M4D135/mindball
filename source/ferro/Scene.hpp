@@ -306,13 +306,6 @@ struct Scene {
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
-        if(jeu.arcade()&&!confort&&effets){
-            // Le réseau du vaisseau répond uniquement à un vrai impact.
-            // Pas d'animation calée sur l'écran : un anneau suit la profondeur.
-            const auto contact=effets->lumiere(false);
-            reflet.sections.z=contact.position.z;
-            reflet.sections.w=std::min(.85f,contact.position.w);
-        }
         section(jeu,s,e.Stage,0,0.f,fondu,repere);
         if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;

@@ -110,12 +110,22 @@ float3 couleurFilm(float3 c) {
 static float4 intensiteImpact(float3 surfaceLocale,float4 source){
     if(source.w<=0.f)return float4(0,0,0,0);
     const float age=clamp(source.w-.001f,0.f,1.f);
-    const float retard=2030.f*age-length(surfaceLocale-source.xyz);
-    if(retard<=0.f||retard>=295.f)return float4(0,0,0,0);
+    const float rayon=2030.f*age;
+    const float3 delta=surfaceLocale-source.xyz;
+    const float d2=dot(delta,delta);
+    if(d2>=rayon*rayon)return float4(0,0,0,0);
+    const float retard=rayon-sqrt(d2);
+    if(retard>=295.f)return float4(0,0,0,0);
     const float enveloppe=smoothstep(0.f,58.f,retard)*(1.f-smoothstep(88.f,295.f,retard))*
         smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
     const float phase=(retard-58.f)*.021f;
     return float4(sin(phase)*enveloppe, (.55f+.45f*cos(phase))*enveloppe,0,0);
+}
+// Le rayon repart du plan avant déplacement des sommets, comme le relief.
+static float3 peauAuRepos(float3 q){
+    if(taille.x<=5.f)q.x=centre.x-(centre.x<0.f?-1.f:1.f)*.5f*taille.x;
+    else if(taille.y<=5.f)q.y=centre.y-(centre.y<0.f?-1.f:1.f)*.5f*taille.y;
+    return q;
 }
 float4 surface(Sortie v) : SV_Target {
     const int mat=(int)centre.w;
@@ -171,8 +181,9 @@ float4 surface(Sortie v) : SV_Target {
     float spec=pow(max(.0001f,saturate(dot(n,h))),mat==4?16.0f:36.0f);
     float g=pow(1.f-saturate(dot(n,vue)),3.f);
     float3 c=teinte.rgb;
-    const float4 front=mat<=1&&ambiance.w<.5f
-        ?intensiteImpact(q,onde)+intensiteImpact(q,ondeBis):float4(0,0,0,0);
+    const float3 repos=mat<=1?peauAuRepos(q):q;
+    const float4 front=(mat<=3||mat==9)&&ambiance.w<.5f
+        ?intensiteImpact(repos,onde)+intensiteImpact(repos,ondeBis):float4(0,0,0,0);
     const float crete=saturate(front.y);
     if(mat==1){
         const float spanX=max(2.f*monde.x,1.f);
@@ -237,6 +248,7 @@ float4 surface(Sortie v) : SV_Target {
         const float3 tangente=normalize(axeU-n*dot(n,axeU)+float3(.00001f,0,0));
         const float3 normale=normalize(n*max(.4f,normalMap.z)+.75f*(tangente*normalMap.x+cross(n,tangente)*normalMap.y));
         const bool manche=mat==2&&abs(n.z)<.5f;
+        if(mat==2||mat==3)c+=neons[secteur].rgb*(.28f*crete);
         if(manche){
             // Le vrai chant de la dalle reste diffus et s'assombrit
             // entre ses deux faces. Ni reflet spéculaire, ni lèvre arrière.
@@ -277,11 +289,7 @@ float4 surface(Sortie v) : SV_Target {
         c *= .4f+.7f*g;
     } else {
         c *= .95f+rail*.22f;
-        if(mat==9&&sections.w>.001f){
-            float anneau=310.f*(1.f-sqrt(sections.w));
-            float remanence=(1.f-smoothstep(36.f,160.f,abs(abs(q.z-sections.z)-anneau)))*sections.w;
-            c+=neons[secteur].rgb*(.43f*remanence);
-        }
+        if(mat==9)c+=neons[secteur].rgb*(.24f*crete);
     }
     if(mat==3&&ouvertures[1].rotation.w>.5f){
         const float3 local=(q-centre.xyz)/max(taille.xyz,float3(1.f,1.f,1.f));

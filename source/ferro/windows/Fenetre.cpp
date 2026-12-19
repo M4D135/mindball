@@ -1049,6 +1049,53 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
     exige(a.pause&&photo(L"Cockpit-Windows-Pause.bmp",true)>100,"Échap met en pause et peint le bandeau");
     exige(a.jeu.sauvegardeVoyage()==avant,"Le rendu et le redimensionnement sont sans effet sur la progression");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Repartir du vrai Pont et ouvrir le Voyage comme le joueur.
+    a.revenirTitre();a.point.reset();a.selection=Voyage;
+    if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+    SetWindowPos(f,nullptr,0,0,large.right-large.left,large.bottom-large.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+    exige(a.actif&&a.jeu.voyageLong(),"Entrée réelle depuis le pupitre avant banc de l'onde");
+    a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+    fx::Effets trace;
+    std::optional<fx::Effets::Front> frontReel;
+    for(int tick=0;tick<2400&&!a.jeu.perdu()&&!frontReel;++tick){
+        auto in=a.jeu.pilote();in.bBoost=false;
+        if(a.jeu.etat().bBallStuck){in.bLaunch=true;in.bAdvance=false;}
+        a.jeu.pas(in);trace.pas(a.jeu,{.4f,.82f,1,1},false);
+        for(const auto& e:a.jeu.evenements()){
+            if(e.Type!=ERicocheySimEvent::WallBounce||!e.Aux)continue;
+            const auto q=fx::Effets::impactParoi(e,a.jeu.etat().Travel,a.jeu.monde());
+            const auto profondeur=q.z-a.jeu.vueSecurisee().z;
+            if(profondeur<250||profondeur>2400)continue;
+            for(const auto& front:trace.fronts){
+                if(front.age==0.f&&std::abs(front.origine.x-q.x)<.01f&&std::abs(front.origine.y-q.y)<.01f&&
+                   std::abs(front.origine.z-q.z)<.01f){frontReel=front;break;}
+            }
+        }
+    }
+    exige(frontReel.has_value(),"Vrai WallBounce de bille ancré au point de contact");
+    const auto q=frontReel->origine;
+    out<<"Onde Win32 depuis le Voyage : tick "<<a.jeu.etat().Tick<<" origine ("<<q.x<<","<<q.y<<","<<q.z<<").\n";
+    const auto immobile=a.jeu.sauvegardeVoyage();
+    const auto photoOnde=[&](const wchar_t* nom){exige(photo(nom,true)>100,"Capture WARP du vrai contact");};
+    a.effets={};
+    photoOnde(L"Onde-Reelle-Temoin.bmp");
+    a.effets.fronts[0]=*frontReel;
+    a.effets.avancer(.085f*1.18f,false);
+    photoOnde(L"Onde-Reelle-Proche.bmp");
+    a.effets.avancer((.46f-.085f)*1.18f,false);
+    photoOnde(L"Onde-Reelle-Large.bmp");
+    a.effets.avancer(1.18f,false);
+    photoOnde(L"Onde-Reelle-Fin.bmp");
+    SendMessageW(f,WM_KEYDOWN,'C',0);
+    a.effets={};
+    photoOnde(L"Onde-Reelle-Confort-Temoin.bmp");
+    a.effets.fronts[0]=*frontReel;
+    a.effets.avancer(.46f*1.18f,false);
+    photoOnde(L"Onde-Reelle-Confort-Active.bmp");
+    exige(a.jeu.sauvegardeVoyage()==immobile,"L'onde conserve raquette, progression et état de simulation");
+#endif
     DestroyWindow(f);
     return 0;
 }

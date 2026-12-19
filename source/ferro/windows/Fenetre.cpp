@@ -1998,6 +1998,36 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         montrer(true,true,false,L"Confort-Actif");
         exige(a.jeu.trajectoireQA()==trajet,"A/B matière ne modifie pas le jeu");
     }
+    {
+        // Même partie, même œil, même Direct3D : l'Application de vol et la
+        // maquette explicite diffèrent uniquement par l'option de vitrine.
+        exige(poseserre::ouvrir(a.jeu)&&a.jeu.etat().Stage==79,"Observatoire S80 réel, niveau du jeu");
+        a.effets={};a.confort=false;a.actif=true;a.presentation=false;
+        a.dessiner(0,false,false);
+        const auto litJoueur=a.rendu->couleurs(log.parent_path()/L"Observatoire-S80-Joueur.bmp");
+        const auto verreExterieur=[](const scene::Scene& plan){
+            return std::count_if(plan.objets.begin(),plan.objets.end(),[&](const auto& d){
+                return d.pose.centre.w==float(scene::Verre)&&std::abs(d.pose.centre.x)>=plan.vue.monde.x;});
+        };
+        const auto plantes=[](const scene::Scene& plan){
+            return std::count_if(plan.objets.begin(),plan.objets.end(),[](const auto& d){
+                return d.forme==scene::ArbreSerre||d.forme==scene::FougereSerre;});
+        };
+        exige(litJoueur>500&&verreExterieur(a.cadre)==0&&plantes(a.cadre)==0,
+              "Application joueur : zéro vitrine et zéro plante de maquette à S80");
+        scene::Scene maquette;
+        maquette.construire(a.jeu,float(a.w),float(a.h),false,false,&a.effets,
+                            true,true,true,true,nullptr,true);
+        const auto& vue=a.cadre.vue;
+        exige(maquette.vue.oeil.x==vue.oeil.x&&maquette.vue.oeil.y==vue.oeil.y&&maquette.vue.oeil.z==vue.oeil.z&&
+              maquette.portes.size()==a.cadre.portes.size()&&plantes(maquette)>10&&verreExterieur(maquette)>0,
+              "Pose QA explicite : même caméra et mêmes portes, vitrine et maquette visibles");
+        a.rendu->rendre(maquette,true,true,false,false);
+        const auto litQA=a.rendu->couleurs(log.parent_path()/L"Observatoire-S80-Maquette-QA.bmp");
+        exige(litQA>500,"Capture Direct3D de la maquette QA");
+        out<<"S80 joueur/QA : verre "<<verreExterieur(a.cadre)<<"/"<<verreExterieur(maquette)
+           <<" ; plantes "<<plantes(a.cadre)<<"/"<<plantes(maquette)<<" ; "<<a.w<<"x"<<a.h<<".\n";
+    }
     // Vrai routage Win32 : aucune commande n'est injectée tant que
     // le joueur ne touche ni souris ni clavier.
     a.revenirTitre();

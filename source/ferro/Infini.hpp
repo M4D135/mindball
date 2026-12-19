@@ -23,6 +23,25 @@ struct Tirage {
     float reel(float a,float b){return a+(b-a)*float(lire()>>40)*(1.f/16777216.f);}
 };
 
+// Permutations par groupe de six. La dernière position est invariante
+// pendant la correction du raccord : retrouver la précédente ne demande
+// ni état partagé, ni récursion, y compris si l'on charge un secteur isolé.
+inline std::array<int,6> ateliersBruts(uint64_t groupe,uint64_t graine){
+    std::array<int,6> ordre{0,1,2,3,4,5};
+    Tirage lot{graine^(0xbf5f45adb170d925ULL+groupe*0xc8429e1a16e9d8bdULL)};
+    for(int i=5;i>0;--i)std::swap(ordre[i],ordre[lot.entier(i+1)]);
+    return ordre;
+}
+inline int atelierDuSecteur(uint64_t index,uint64_t graine){
+    const auto groupe=index/6;
+    auto ordre=ateliersBruts(groupe,graine);
+    if(groupe&&ordre[0]==ateliersBruts(groupe-1,graine).back()){
+        Tirage raccord{graine^(0xd0715a619f64d707ULL+groupe*0x7a867d55dc26e40bULL)};
+        std::swap(ordre[0],ordre[1+raccord.entier(4)]);
+    }
+    return ordre[index%6];
+}
+
 inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
     struct Atelier {const char* nom;const char* mur;const char* sol;const char* couleur;float ton;};
     constexpr Atelier ateliers[]={
@@ -34,10 +53,9 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
         {"HALO ORBITAL","obsidian_mirror","grid","edf480",.18f},
     };
     Tirage lot{graine};
-    // Chaque groupe possède six ateliers distincts ; à la frontière le
-    // premier atelier du groupe suivant diffère aussi du précédent.
-    const int base=lot.entier(6);
-    const int atelier=(int(index%6)+2*int((index/6)%3)+base)%6;
+    // La cadence des rencontres reste indépendante du décor retenu.
+    const int rythme=(int(index%6)+2*int((index/6)%3)+lot.entier(6))%6;
+    const int atelier=atelierDuSecteur(index,graine);
     Tirage r{graine+index*0xdecafbad13579bdfULL};
     const auto& a=ateliers[atelier];
     FRicocheyStageData s;
@@ -58,7 +76,7 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
     s.Span=2150.f+espace*rencontres;
     for(int k=0;k<rencontres;++k){
         const float z=1300.f+k*espace+r.reel(-125,125);
-        const int motif=k==0?r.entier(2):k==rencontres-1?2+r.entier(2):(k+r.entier(4)+atelier)%4;
+        const int motif=k==0?r.entier(2):k==rencontres-1?2+r.entier(2):(k+r.entier(4)+rythme)%4;
         if(motif<2){
             FRicocheyGateData cloison;
             cloison.Id=FString::Printf("derive-porte-%d",k);
@@ -76,6 +94,14 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
                 trou.Mode="slider";trou.Axis=r.entier(2)?"x":"y";
                 trou.Amplitude=(trou.Axis=="x")?r.reel(33,54):r.reel(17,29);
                 trou.Period=r.reel(2.6f,4.7f);trou.Phase=r.reel(0,6.2831853f);
+            }
+            // Le triangle se resserre autour de son sommet. Le déplacement
+            // est encore amplifié par le ratio paysage du moteur : conserver
+            // un passage central, y compris au maximum du coulissement.
+            if(forme==3){
+                trou.X*=.45f;
+                trou.Y*=.60f;
+                trou.Amplitude*=.55f;
             }
             cloison.Holes.Add(trou);s.Gates.Add(cloison);
         }else{

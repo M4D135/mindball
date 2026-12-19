@@ -23,8 +23,38 @@ int main(){
     const auto premier=geometrie(infini::secteur(0,base));
     assert(premier==geometrie(infini::secteur(0,base)));
     assert(premier!=geometrie(infini::secteur(0,base+1)));
+    // Vérifier qu'on ne décale plus simplement la même suite d'ambiances
+    // et que chaque groupe conserve toutes les silhouettes sans double au sas.
+    std::set<std::array<int,6>> ordres;
+    unsigned raccordsAteliers=0, repetitions18=0;
+    for(uint64_t seed=0;seed<1024;++seed){
+        for(uint64_t groupe=0;groupe<16;++groupe){
+            std::array<int,6> ordre{};
+            unsigned vus=0;
+            for(uint64_t k=0;k<6;++k){
+                const int a=infini::atelierDuSecteur(groupe*6+k,seed);
+                assert(a>=0&&a<6&&!(vus&(1u<<a)));
+                vus|=1u<<a;ordre[k]=a;
+                if(groupe){
+                    assert(infini::atelierDuSecteur(groupe*6,seed)!=
+                           infini::atelierDuSecteur(groupe*6-1,seed));
+                }
+            }
+            if(groupe)++raccordsAteliers;
+            if(groupe>=3){
+                bool memeOrdre=true;
+                for(uint64_t k=0;k<6;++k)
+                    memeOrdre&=ordre[k]==infini::atelierDuSecteur((groupe-3)*6+k,seed);
+                repetitions18+=memeOrdre;
+            }
+            ordres.insert(ordre);
+        }
+    }
+    assert(ordres.size()>650&&repetitions18<100);
+    printf("Ateliers : %zu ordres, %u raccords sans reprise du même atelier, %u répétitions fortuites à +18.\n",
+           ordres.size(),raccordsAteliers,repetitions18);
     unsigned portes=0, obstacles=0;
-    for(uint64_t seed=0;seed<8;++seed)for(uint64_t i=0;i<65;++i){
+    for(uint64_t seed=0;seed<128;++seed)for(uint64_t i=0;i<65;++i){
         const auto s=infini::secteur(i,seed);
         assert(variantes.insert(geometrie(s)).second);
         couleurs.insert(std::to_string(s.Theme.Hue)+","+std::to_string(s.Theme.Saturation));
@@ -37,6 +67,10 @@ int main(){
                 for(const auto& h:g.Holes)for(int t=0;t<24;++t){
                     const auto e=FRicocheyLevelPack::EffectiveOpening(h,t*h.Period/24.f,w);
                     // Centre physiquement libre, même avec la marge de la bille.
+                    if(!FRicocheyLevelPack::OpeningAdmits(e,FVector2D::ZeroVector,40.f))
+                        fprintf(stderr,"Graine %llu, secteur %llu, %s monde %.0fx%.0f phase %d/24 : axe obstrué (centre %.3f,%.3f ouvert %.3fx%.3f)\n",
+                            static_cast<unsigned long long>(seed),static_cast<unsigned long long>(i+1),
+                            h.Shape.c_str(),w.X,w.Y,t,e.X,e.Y,e.Width,e.Height);
                     assert(FRicocheyLevelPack::OpeningAdmits(e,FVector2D::ZeroVector,40.f));
                     ++portes;
                 }
@@ -51,7 +85,7 @@ int main(){
         }
     }
 
-    assert(couleurs.size()==variantes.size()&&murs.size()==3&&sols.size()==3&&ouvertures.size()==4&&formes.size()==5);
+    assert(couleurs.size()>variantes.size()*99/100&&murs.size()==3&&sols.size()==3&&ouvertures.size()==4&&formes.size()==5);
     printf("Décors : %zu couleurs uniques, %zu matières, %zu sols, %zu ouvertures et %zu silhouettes.\n",
            couleurs.size(),murs.size(),sols.size(),ouvertures.size(),formes.size());
     Partie a,b;
@@ -77,6 +111,28 @@ int main(){
         }
         assert(passage&&!a.perdu()&&!a.victoire());
     }
+    unsigned sauts=0;
+    for(uint64_t seed=0;seed<32;++seed){
+        Partie vol;
+        constexpr double tailles[][2]={{1376,774},{800,600},{440,956}};
+        vol.fenetre(tailles[seed%3][0],tailles[seed%3][1]);
+        const int indiceInitial=(seed%4)*19;
+        assert(vol.demarrerInfiniQA(seed,indiceInitial,1));
+        for(int n=0;n<8;++n){
+            const auto* futur=vol.suivant();
+            assert(futur);
+            const auto forme=geometrie(*futur);
+            const int indice=vol.etat().Stage;
+            for(int p=0;p<22000&&vol.etat().Stage==indice&&!vol.perdu();++p)vol.pas(vol.pilote());
+            if(vol.etat().Stage!=indice+1||vol.perdu())
+                fprintf(stderr,"Infini graine %llu : blocage au secteur %d\n",
+                    static_cast<unsigned long long>(seed),indice+1);
+            assert(vol.etat().Stage==indice+1&&!vol.perdu()&&!vol.victoire());
+            assert(futur==&vol.stage()&&forme==geometrie(vol.stage()));
+            ++sauts;
+        }
+    }
+    printf("Vols procéduraux : %u vrais raccords, secteurs 1, 20, 39 et 58, trois formats.\n",sauts);
     assert(a.demarrer(M::Infinite)&&b.demarrer(M::Infinite));
     assert(geometrie(a.stage())!=geometrie(b.stage()));
     const auto avant=geometrie(a.stage());

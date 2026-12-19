@@ -1,6 +1,7 @@
 #include "ChampRaquetteAudit.hpp"
 #include "Partie.hpp"
 #include "LootEnVol.hpp"
+#include "LootRaquette.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "Son.hpp"
 #include "VitrineDemo.hpp"
@@ -26,6 +27,7 @@ int main(){
         std::array<unsigned,vitrinedemo::capsules.size()> moments{};
         for(int i=0;i<120*int(Partie::secondesPresentation);++i){
             const auto v=p.etat();
+            const float demiAvant=p.demiRaquette();
             differe+=v.bServiceDiffere;
             assert(!p.obstructionDemo());
             const auto s=p.stage();
@@ -42,7 +44,7 @@ int main(){
                 if(e.Type==E::ObstacleHit||e.Type==E::GateHit)++contacts;
                 if(e.Type!=E::PowerUp)continue;
                 assert(v.Stage==p.etat().Stage);
-                assert(!v.bBallStuck&&!p.etat().bBallStuck);
+
                 {
                     constexpr double r=FRicocheyOriginalArtSpec::BallGameplayRadius;
                     const auto m=p.monde();
@@ -53,10 +55,21 @@ int main(){
                     for(int j=0;j<s.PowerUps.Num();++j){
                         if(prisesAvant[j]||!p.pris(j))continue;
                         const auto& b=s.PowerUps[j];
-                        const double fraction=lootvol::premierContact(point(v),point(p.etat()),{b.X,b.Y,b.Z},r+lootvol::rayonObjet);
+                        const lootvol::P cible{b.X,b.Y,b.Z};
+                        const double bille=(!v.bBallStuck&&!p.etat().bBallStuck&&!v.bServiceDiffere&&!p.etat().bServiceDiffere)?
+                            lootvol::premierContact(point(v),point(p.etat()),cible,r+lootvol::rayonObjet):
+                            std::numeric_limits<double>::infinity();
+                        // Les bonus qui ne redimensionnent pas la raquette
+                        // peuvent être comparés directement après la prise.
+                        const double bord=demiAvant;
+                        constexpr double ep=FRicocheyOriginalArtSpec::PaddleDepth;
+                        auto pad=[&](const FRicocheySimulationState& e){return lootvol::P{
+                            e.Paddle.X*std::max(40.,m.X-bord),-e.Paddle.Y*std::max(40.,m.Y-bord),e.Travel+ep};};
+                        const double raquette=lootvol::contactRaquette(pad(v),pad(p.etat()),cible,{bord,bord,ep*.5});
+                        const double fraction=std::min(bille,raquette);
                         if(!std::isfinite(fraction))continue;
                         frappe=true;
-                        assert(vues.insert(b.Id.c_str()).second);
+                        assert(vues.insert(std::to_string(v.Stage)+":"+b.Id.c_str()).second);
                         genres.insert(b.Kind.c_str());
                         for(std::size_t k=0;k<plan.size();++k){
                             const auto& attendu=plan[k];
@@ -101,10 +114,8 @@ int main(){
         assert(p.etat().Stage>=10&&prises>=4&&genres.size()>=4&&contacts>30&&pouss>30&&differe<16);
         if(dims.X==1100&&dims.Y==690){
             assert(p.monde().X==414.&&p.monde().Y==260.);
-            const std::set<std::string> idAttendus{
-                "demo-ramassage-realite-bleue","demo-vitrine-voile","demo-vitrine-prisme","demo-vitrine-rouge"};
-            const std::set<std::string> genresAttendus{"realite-bleue","fog","x2","realite-rouge"};
-            assert(prises==4&&vues==idAttendus&&genres==genresAttendus);
+            assert(vues.contains("0:demo-ramassage-realite-bleue")&&vues.contains("5:demo-vitrine-voile")&&
+                   vues.contains("8:demo-vitrine-prisme")&&vues.contains("11:demo-vitrine-rouge"));
         }
         assert(moments[0]>=70*120&&moments[0]<=90*120);
         for(std::size_t k=1;k<moments.size();++k)

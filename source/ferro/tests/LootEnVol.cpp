@@ -44,8 +44,8 @@ int main(){
     };
     { auto p=creer(890.,0.,false);
       p.approcheRaquetteQA({.8,.7},{},250.f,1120.f);
-      p.pas({});assert(!p.pris(0)); }
-    { auto p=creer(900.,0.,false);
+      p.pas({});assert(p.pris(0)); }
+    { auto p=creer(927.,0.,false);
       p.approcheRaquetteQA({},{},1.f,0.);
       p.collerBilleQA();
       p.pas({});assert(!p.pris(0)&&p.etat().bBallStuck); }
@@ -114,5 +114,5 @@ int main(){
       assert(p.pris(1)&&p.pris(2)&&prises==1&&p.etat().ExtraBalls.Num()==2);
       puts("Bille supplémentaire : une seule récompense sur deux réalités exclusives ; la primaire reste à l'écart.");
     }
-    printf("Infini : %d placements sûrs, %d variations inter-graines ; raquette et colle refusées, vol rapide et sas testés.\n",positions,differentes);
+    printf("Infini : %d placements sûrs, %d variations inter-graines ; vrai contact raquette accepté, colle seule refusée, vol rapide et sas testés.\n",positions,differentes);
 }

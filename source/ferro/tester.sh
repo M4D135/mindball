@@ -54,16 +54,16 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son PresentationLoot Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son PresentationLoot LootEnVol LootRaquette RepriseLootVol Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     case "$suite" in
         BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
         Partie) objets=("${jeu[@]}") ;;
-        Camera|CameraSasWin|PresentationLoot) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Camera|CameraSasWin|PresentationLoot|LootEnVol|LootRaquette) objets=("${jeu[@]}" "$build/Son.o") ;;
         Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
         SyncopeInfini) objets=("${jeu[@]}" "$build/Portes.o" "$build/Son.o") ;;
         Manette) objets=("$build/Manette.o") ;;
-        Attract|Horloge|Serre|ReliefParoi) objets=() ;;
+        Attract|Horloge|Serre|ReliefParoi|RepriseLootVol) objets=() ;;
         Effets|Arcade|Coque|Infini|Voyage|PlaytestVoyage) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
@@ -73,7 +73,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son PresentationLoot Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
+for suite in Simulation Niveaux Partie Son PresentationLoot LootEnVol LootRaquette RepriseLootVol Camera CameraSasWin Portes Manette Attract Effets Arcade Horloge Coque Infini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi; do
     printf '\n--- %s ---\n' "$suite"
     if [[ $suite == PresentationLoot ]]; then
         env -u RICOCHEY_QA_LOOT_EN_VOL RICOCHEY_QA_DEMO_LOOT=oui "$build/test-$suite" || statut=1

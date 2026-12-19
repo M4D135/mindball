@@ -64,9 +64,9 @@ public:
         Verrou garde;if(!garde.pris)return false;
         const auto actuel=lire();
         if(actuel.etat==Etat::Invalide||actuel.etat==Etat::Termine||actuel.point!=attendu)return false;
-        if(attendu&&(attendu->graine!=point.graine||point.reprise.section<=attendu->reprise.section||
+        if(attendu&&(attendu->graine!=point.graine||attendu->plan!=point.plan||point.reprise.section<=attendu->reprise.section||
                      point.reprise.tick<=attendu->reprise.tick))return false;
-        if(!attendu&&point.reprise!=voyage::Reprise{.bareme=2})return false;
+        if(!attendu&&(point.plan!=voyage::loot::revision||point.reprise!=voyage::Reprise{.bareme=2}))return false;
         return remplacer(b);
     }
     auto archive(std::uint64_t graine)const{
@@ -77,7 +77,7 @@ public:
     }
     bool renouveler(const Point& attendu,const Point& neuf,bool confirme)const{
         if(!confirme||dossier.empty()||!attendu.reprise.terminee()||attendu.graine==neuf.graine||
-           neuf.reprise!=voyage::Reprise{.bareme=2})return false;
+           neuf.plan!=voyage::loot::revision||neuf.reprise!=voyage::Reprise{.bareme=2})return false;
         const auto b=voyage::loot::encoder(neuf);if(b.empty())return false;
         Verrou garde;if(!garde.pris)return false;
         const auto actuel=lire();if(actuel.etat!=Etat::Termine||actuel.point!=attendu)return false;

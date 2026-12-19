@@ -9,6 +9,7 @@
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
 #include "LootEnVol.hpp"
+#include "LootRaquette.hpp"
 #include "VitrineDemo.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include <cstdio>
@@ -397,6 +398,12 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
             std::clamp<int64>(e.Tick,0,1000000000),e.bShield,int(Bareme)};
 }
 
+bool Partie::collecteRaquette() const{
+    if(PointVoyageLoot)
+        return sectionVoyageLoot(CurrentStageIndex)&&voyage::loot::autoriseRaquette(*PointVoyageLoot);
+    return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
+}
+
 bool Partie::lootEnVol() const{
     if(PointVoyageLoot&&sectionVoyageLoot(CurrentStageIndex))return true;
     return LootEnVol&&etat().Mode==ERicocheyRunMode::Infinite;
@@ -428,9 +435,12 @@ bool Partie::demarrerVoyageLoot(bool choisie,bool slotOccupe,uint64 graine){
 }
 bool Partie::reprendreVoyageLoot(const voyage::loot::Point& p){
     if(voyage::loot::encoder(p).empty())return false;
-    if(p.reprise==voyage::Reprise{.bareme=2})
-        return demarrerVoyageLoot(true,false,p.graine);
-    if(!reprendreVoyage(p.reprise))return false;
+    if(p.reprise==voyage::Reprise{.bareme=2}){
+        // Une ancienne V3 vierge conserve sa première bille et son plan.
+        // Passer par le lanceur neuf substituerait la révision actuelle.
+        Bareme=ERicocheyBareme::Ferro;
+        if(!demarrerVoyage())return false;
+    }else if(!reprendreVoyage(p.reprise))return false;
     preparerVoyageLoot(p);
     return true;
 }
@@ -947,7 +957,8 @@ const FRicocheyStageData* Partie::suivant() const
     return index < 0 ? nullptr : &LevelPack.Stage(index);
 }
 
-bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee) const{
+bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
+                       double debut,double fin,bool stricte) const{
     const auto m=monde();
     const auto mondeXY=[&](FVector2D p){
         return FVector2D(p.X*std::max(40.,m.X-BallRadius),-p.Y*std::max(40.,m.Y-BallRadius));
@@ -962,11 +973,13 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee)
         lo=std::max(lo,0.);hi=std::min(hi,1.);
         return lo<=hi;
     };
-    const auto instant=[&](double f){return float((double(etat().Tick)-1.+f)*dt);};
+    const double tick0=double(etat().Tick)-1.;
+    const double temps0=(tick0+debut)*dt,temps1=(tick0+fin)*dt;
+    const auto instant=[&](double f){return float((tick0+std::lerp(debut,fin,f))*dt);};
     for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
         if(!niveau)continue;
         for(const auto& g:niveau->Gates){
-            if(g.bBreakable&&g.Holes.IsEmpty())continue; // Forme historique sans contrat de profondeur.
+            if(!stricte&&g.bBreakable&&g.Holes.IsEmpty())continue; // Forme historique sans contrat de profondeur.
             const auto z=origine+g.Z;
             double lo=0.,hi=1.;
             const double fond=z+std::clamp(g.Thickness,40.f,700.f);
@@ -1016,15 +1029,17 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee)
                 // champ Shape : Scene lui donne son propre maillage.
                 if(o.Width<=0.||o.Height<=0.||o.Depth<=0.)continue;
                 if(o.Kind.Equals("bumper",ESearchCase::IgnoreCase)){
-                    if(o.Mode!="fixed"&&o.Mode!="move_x"&&o.Mode!="move_y")continue;
                     const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
                     if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
+                    if(o.Mode!="fixed"&&o.Mode!="move_x"&&o.Mode!="move_y"){
+                        if(stricte)return false;
+                        continue;
+                    }
                     volume_bumper::Compte compte;
                     const auto dedans=[&](P p){return volume_bumper::dedans(p,compte);};
-                    const double d=double(etat().Tick);
                     const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        (d-1.)*dt,d*dt,lo,hi,true,volume_bumper::peutContenir,dedans);
-                    if(mobile.contact)return false;
+                        temps0,temps1,lo,hi,true,volume_bumper::peutContenir,dedans);
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 const auto forme=o.Shape=="pyramid"?std::optional{Forme::pyramide}:
@@ -1036,9 +1051,12 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee)
                 // traitées à pose fixe ou en mouvement ; jamais un bumper/sphère.
                 const bool briqueFixe=!forme&&o.Shape!="sphere"&&o.Mode=="fixed";
                 const bool briqueMobile=!forme&&o.Shape!="sphere"&&(o.Mode=="move_x"||o.Mode=="move_y"||o.Mode=="move_ab");
-                if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile)continue;
                 const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
                 if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
+                if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile){
+                    if(stricte)return false;
+                    continue;
+                }
                 if(collee&&o.Mode!="fixed"){
                     const auto dedans=[&](P p){
                         return forme?volume_obstacle::coupe(*forme,p,p):
@@ -1057,17 +1075,15 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee)
                         if(exact(std::lerp(lo,hi,h)))return false;
                 }
                 if(sphereMobile){
-                    const double temps0=(double(etat().Tick)-1.)*dt;
                     const auto mobile=sphere_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,double(etat().Tick)*dt,lo,hi);
-                    if(mobile.contact)return false;
+                        temps0,temps1,lo,hi);
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 if(briqueMobile){
-                    const double temps0=(double(etat().Tick)-1.)*dt;
                     const auto mobile=brique_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,double(etat().Tick)*dt,lo,hi);
-                    if(mobile.contact)return false;
+                        temps0,temps1,lo,hi);
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                     continue;
                 }
                 const auto versLocal=[&](double f){
@@ -1089,10 +1105,9 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee)
                         return volume_obstacle::coupe(Forme::boite,dilater(a),dilater(b));
                     };
                     const auto dedans=[&](P p){return volume_obstacle::coupe(*forme,p,p);};
-                    const double debut=(double(etat().Tick)-1.)*dt;
                     const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        debut,double(etat().Tick)*dt,lo,hi,false,enveloppe,dedans);
-                    if(mobile.contact)return false;
+                        temps0,temps1,lo,hi,false,enveloppe,dedans);
+                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
                 }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
                     const auto p=versLocal(f);
                     if(volume_obstacle::coupe(*forme,p,p))return false;
@@ -1259,7 +1274,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     // fois compter au score et réapparaître en rechargeant ce secteur.
     if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
         PointVoyageLoot->reprise=sauvegardeVoyage();
-    if(CurrentStageIndex==sectionAvant&&lootEnVol())collecterEnVol(avant,apres);
+    if(CurrentStageIndex==sectionAvant&&lootEnVol())collecterEnVol(avant,apres,collecteRaquette());
     if(cloisonbriques::presente(stage())){
         for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
             if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
@@ -1285,18 +1300,18 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
 }
 
-void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision){
+void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision,bool autoriseRaquette){
     const auto& apres=etat();
     if(avant.Stage!=apres.Stage||
-       avant.Lives!=apres.Lives||avant.ExtraBalls.Num()!=apres.ExtraBalls.Num())return;
-    if(!ContactsVisuels.IsEmpty())return;
+       avant.Lives!=apres.Lives)return;
+    bool balleContinue=ContactsVisuels.IsEmpty()&&avant.ExtraBalls.Num()==apres.ExtraBalls.Num();
     // Aucun chord ne doit relier l'entrée et la sortie d'un rebond, ni
     // un service à la position précédente. L'essai omet ces pas ambigus.
     using E=ERicocheySimEvent;
     for(const auto& evt:evenements())switch(evt.Type){
         case E::PaddleCatch: case E::PaddleMiss: case E::WallBounce:
         case E::FarBounce: case E::Timeout: case E::GateHit:
-        case E::ObstacleHit: case E::BumperHit: return;
+        case E::ObstacleHit: case E::BumperHit: balleContinue=false;break;
         default: break;
     }
     const auto m=monde();
@@ -1314,11 +1329,47 @@ void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicoche
             if(t<contact){contact=t;selection=i;}
         }
     };
-    if(!avant.bBallStuck&&!preCollision.bBallStuck&&!avant.bServiceDiffere&&!preCollision.bServiceDiffere)
+    if(balleContinue&&!avant.bBallStuck&&!preCollision.bBallStuck&&!avant.bServiceDiffere&&!preCollision.bServiceDiffere)
         balayer(avant.Ball,avant.BallDepth,apres.Ball,apres.BallDepth);
-    for(int k=0;k<apres.ExtraBalls.Num();++k){
+    if(balleContinue)for(int k=0;k<apres.ExtraBalls.Num();++k){
         const auto& a=avant.ExtraBalls[k]; const auto& b=apres.ExtraBalls[k];
         balayer(a.Ball,a.BallDepth,b.Ball,b.BallDepth);
+    }
+    [[maybe_unused]] bool parRaquette=false;
+    // Un bloc réellement cassé durant ce pas ne donne pas une prise
+    // rétroactive de l’autre côté. Un recul/cadrage dû à un impact ne
+    // fournit pas non plus une corde de déplacement de raquette valide.
+    bool casseCePas=false;
+    for(const auto& hit:ContactsVisuels)casseCePas|=hit.genre==ContactVisuel::Casse;
+    if(autoriseRaquette&&!casseCePas&&preCollision.Travel==apres.Travel&&
+       avant.PaddleBonusScale==apres.PaddleBonusScale){
+        using lootvol::P;
+        const double demi=demiRaquette();
+        const double epaisseur=FRicocheyOriginalArtSpec::PaddleDepth;
+        const P cadre{demi,demi,epaisseur*.5};
+        auto centre=[&](FVector2D pad,double z){
+            return P{pad.X*std::max(40.,m.X-demi),-pad.Y*std::max(40.,m.Y-demi),z+epaisseur};
+        };
+        auto normaliser=[&](P p){
+            return FVector2D{p.x/std::max(40.,m.X-BallRadius),-p.y/std::max(40.,m.Y-BallRadius)};
+        };
+        const auto depuis=centre(avant.Paddle,avant.Travel),vers=centre(apres.Paddle,apres.Travel);
+        for(int i=0;i<objets.Num();++i){
+            if(pris(i))continue;
+            const auto& v=objets[i];
+            if((apres.bServiceDiffere||apres.bBallStuck)&&v.Kind=="multi")continue;
+            const P cible{v.X,v.Y,v.Z};
+            const double t=lootvol::contactRaquette(depuis,vers,cible,cadre);
+            // En cas d'égalité, garder l'ordre historique (bille, puis
+            // suivant l'index). Une seule application des effets/points.
+            if(!(t<contact))continue;
+            const auto cc=lootvol::position(depuis,vers,t);
+            const auto contactPad=lootvol::proche(cc,cible,cadre);
+            const P departPad{depuis.x+contactPad.x-cc.x,depuis.y+contactPad.y-cc.y,depuis.z+contactPad.z-cc.z};
+            if(!champLibre(normaliser(departPad),departPad.z,normaliser(contactPad),contactPad.z,true,0.,t,true)||
+               !champLibre(normaliser(contactPad),contactPad.z,normaliser(cible),cible.z,true,t,t,true))continue;
+            contact=t;selection=i;parRaquette=true;
+        }
     }
     if(selection>=0){
         Simulation.RamasserBille(selection);
@@ -1326,9 +1377,9 @@ void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicoche
         // Le journal n'annonce rien avant la confirmation du moteur.
         if(VitrineDemoLoot&&pris(selection)&&std::getenv("RICOCHEY_QA_JOURNAL_LOOT")){
             const auto& item=objets[selection];
-            std::printf("DÉMO CAPSULE : t%lld, secteur %d, %s %s, XYZ %.3f %.3f %.3f, contact %.5f.\n",
+            std::printf("DÉMO CAPSULE : t%lld, secteur %d, %s %s, XYZ %.3f %.3f %.3f, contact %.5f source=%s.\n",
                         static_cast<long long>(etat().Tick),etat().Stage+1,item.Id.c_str(),item.Kind.c_str(),
-                        item.X,item.Y,item.Z,contact);
+                        item.X,item.Y,item.Z,contact,parRaquette?"raquette":"bille");
         }
 #endif
     }

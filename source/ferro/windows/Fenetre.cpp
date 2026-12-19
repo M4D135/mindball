@@ -685,6 +685,35 @@ int essaiReprise(const std::filesystem::path& log){
         }
         ecrit(classique,v1);ecrit(ferro2,v2);
         win::DepotVoyageV3 disque(produit);
+        {
+            // Le dépositaire Win32 ne peut pas convertir une V3
+            // historique en plan2 par une sauvegarde ordinaire.
+            using namespace voyage::loot;
+            Point ancien{{.bareme=2},graine,planBille};
+            Point neuve{{.bareme=2},graine,planBilleEtRaquette};
+            exige(!disque.sauver(ancien,{}),"Une création doit porter le nouveau plan");
+            ecrit(actuel,encoder(ancien));
+            {
+                Application app(classique,true);
+                exige(app.choisirVoyage(R::ReprendreCapsules)&&app.jeu.pointVoyageLoot()==ancien&&
+                    app.jeu.etat().Stage==0,"Une V3 vierge plan1 reprend son plan et sa première bille");
+            }
+            auto franchi=ancien;franchi.reprise.section=1;franchi.reprise.tick=240;
+            auto requalifie=franchi;requalifie.plan=planBilleEtRaquette;
+            exige(!disque.sauver(requalifie,ancien)&&lire(actuel)==encoder(ancien)&&
+                disque.sauver(franchi,ancien)&&disque.lire().point==franchi,
+                "Un sas réécrit du plan1 identique ; conversion de règle interdite");
+            auto finAncienne=franchi;finAncienne.reprise.section=160;finAncienne.reprise.tick=241;
+            exige(disque.sauver(finAncienne,franchi),"Fin de la V3 historique");
+            auto ancienNeuf=ancien;ancienNeuf.graine+=1;neuve.graine+=1;
+            exige(!disque.renouveler(finAncienne,ancienNeuf,true)&&disque.lire().point==finAncienne&&
+                disque.renouveler(finAncienne,neuve,true)&&disque.lire().point==neuve&&
+                lire(disque.archive(graine))==encoder(finAncienne),
+                "Archivage exact du plan1 terminé et nouvelle partie plan2 distincte");
+            // Restaurer la fixture vide pour les témoins préexistants.
+            exige(DeleteFileW(actuel.c_str())!=0&&DeleteFileW(disque.archive(graine).c_str())!=0,
+                "Dossier synthétique remis à son état initial");
+        }
         std::optional<voyage::loot::Point> produitReel;
         {
             Application app(classique,true);app.w=1100;app.h=690;
@@ -693,7 +722,8 @@ int essaiReprise(const std::filesystem::path& log){
             exige(app.choisirVoyage(R::ReprendreAncien)&&app.jeu.etat().Stage==ferro.section&&
                 app.jeu.sauvegardeVoyage()==ferro&&!app.jeu.pointVoyageLoot(),"V2 utilise le vrai moteur historique");
             exige(app.choisirVoyage(R::CreerCapsules,false,{},graine)&&
-                disque.lire().point==app.jeu.pointVoyageLoot(),"V3 neuve persistée par la route produit");
+                disque.lire().point==app.jeu.pointVoyageLoot()&&
+                app.jeu.pointVoyageLoot()->plan==voyage::loot::planBilleEtRaquette,"V3 neuve persistée par la route produit (plan2)");
             for(int i=0;i<20000&&!app.jeu.perdu()&&app.jeu.etat().Stage==0;++i){
                 auto in=app.jeu.pilote();in.bAdvance=!app.jeu.etat().bBallStuck;in.bBoost=false;
                 in.bLaunch=app.jeu.etat().bBallStuck;app.jeu.pas(in);

@@ -132,3 +132,13 @@ python comparer_captures.py Pose-Serre-Metal.png Pose-Serre-D3D.bmp
 Le lecteur PNG requiert Pillow ; la vérification BMP/BMP n'a pas de
 dépendance externe. Les contrôles séparés sans plantes, sans miroir ou sans relief détectent une régression où la géométrie ne se
 dessinerait plus. Une pose comparable n'implique pas l'égalité des pixels.
+
+
+### Qualification de campagne
+
+Le banc `ControleVoyage` (non inclus dans le ZIP) exécute le même
+`tests/PlaytestVoyage.cpp` que le Mac pilote. La CI le lance en paysage 1100×690
+et compact 440×680 : 160 sections, trois boss, validations des véritables sas,
+sans turbo, sans invulnérabilité, et seulement des gestes de raquette d’amplitude
+limitée. C’est une qualification automatisée de la simulation, pas une course
+jouée par un humain ni un relevé de performance graphique sur carte physique.

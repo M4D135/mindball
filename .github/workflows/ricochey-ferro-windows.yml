@@ -51,7 +51,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-parite --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build-parite -C Release --verbose
+          ctest --test-dir build-parite -C Release --verbose --output-junit "$PWD/build-parite/Ricochey-Qualification.xml"
           $status = $LASTEXITCODE
           if (Test-Path build-parite/Ricochey-WARP.txt) { Get-Content build-parite/Ricochey-WARP.txt }
           if ($status -ne 0) { exit $status }
@@ -121,6 +121,7 @@ jobs:
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
             build-parite/Ricochey-Manette.txt
+            build-parite/Ricochey-Qualification.xml
             build-parite/Manette-Windows-Pause.bmp
             build-parite/Accueil-Windows-Voyage.bmp
             build-parite/Accueil-Windows-Infini.bmp

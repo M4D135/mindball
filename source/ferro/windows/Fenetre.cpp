@@ -283,7 +283,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -304,7 +304,8 @@ struct Application {
         }
         const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule);
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
-        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume);
+        const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
+        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -1307,7 +1308,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         fx::Effets reserve;reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
         const auto nom=std::wstring(L"Choix-")+(compact?L"Compact-":L"Paysage-")+(sens<0?L"Rouge-":L"Bleu-");
         const auto captureChoix=[&](const wchar_t* phase,bool teinte=true){
-            a.dessiner(0,false,false,true,true,teinte);
+            a.dessiner(0,false,false,true,true,teinte,false);
             exige(a.rendu->archesDessinees()==0&&
                   a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
                   "Ni arche Glue, ni capture vide dans ce choix");
@@ -1315,10 +1316,23 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};captureChoix(L"Temoin");
         a.effets=reserve;a.effets.avancer(1.6f,false);
         captureChoix(L"Volume",false);captureChoix(L"Vision");
+        const auto comparerOeil=[&](bool actif){
+            a.dessiner(0,false,false,true,true,true,actif);
+            const auto traits=a.rendu->traitsOeilDessines();
+            exige(traits==(actif&&type==B::RealiteBleue?oeilsas::Maximum:0u),
+                  "Œil de 20 traits uniquement dans un vrai sas du choix bleu");
+            const auto image=std::wstring(L"Oeil-Sas-")+(compact?L"Compact-":L"Paysage-")+
+                             (actif?L"Actif.bmp":L"Temoin.bmp");
+            if(type==B::RealiteBleue)
+                exige(a.rendu->couleurs(log.parent_path()/image)>500,"Œil et témoin pris au même pas");
+        };
+        comparerOeil(false);comparerOeil(true);
         a.effets.avancer(12.f,false);captureChoix(L"Fin");
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};captureChoix(L"Confort-Temoin");
         a.effets=reserve;a.effets.avancer(1.6f,true);captureChoix(L"Confort-Actif");
+        a.dessiner(0,false,false);
+        exige(a.rendu->traitsOeilDessines()==0,"Le choix bleu ne laisse pas de symbole en Confort");
         exige(a.jeu.trajectoireQA()==memoire,"Les deux visions de réalité laissent la trajectoire intacte");
     }
     for(const bool compact:{false,true}){

@@ -15,6 +15,7 @@
 #include "../CockpitMetal.hpp"
 #include "../TranseConte.hpp"
 #include "../PrismeFractal.hpp"
+#include "../OeilSas.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -104,6 +105,7 @@ class Moteur {
     Maillage grilleOnde,peauCapsule,ferruresCockpit;
     Maillage veinesFractales;
     unsigned veinesVisibles=0;
+    unsigned traitsOeilVisibles=0;
     std::array<Maillage,2> archesConte;
     unsigned archesVisible=0;
     std::map<int,Porte> portesActives;
@@ -278,6 +280,7 @@ public:
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}
     unsigned veinesDessinees()const{return veinesVisibles;}
+    unsigned traitsOeilDessines()const{return traitsOeilVisibles;}
     void lumiere(scene::V p,scene::V c){impact=p;eclat=c;}
     void dimensionner(UINT w,UINT h){
         if(!w||!h||(w==largeur&&h==hauteur))return;
@@ -317,9 +320,10 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={}){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={},const oeilsas::Motif& oeil={}){
         if(!cible)return;
         archesVisible=0;veinesVisibles=0;
+        traitsOeilVisibles=0;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -444,6 +448,14 @@ public:
                     commandes->IASetVertexBuffers(0,1,&b,&arche.pas,&zero);
                     commandes->Draw(arche.sommets,0);
                     ++archesVisible;
+                }
+            }
+            if(!miroir&&oeil.nombre){
+                etats(2,2);
+                for(size_t i=0;i<oeil.nombre;++i){
+                    const auto& p=oeil.traits[i];
+                    dessin(scene::Dessin{p,scene::Bloc,0});
+                    ++traitsOeilVisibles;
                 }
             }
             std::sort(fondus.begin(),fondus.end(),[](auto a,auto b){return a->pose.centre.z>b->pose.centre.z;});

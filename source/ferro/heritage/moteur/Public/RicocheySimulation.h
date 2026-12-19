@@ -86,6 +86,7 @@ struct RICOCHEY_API FRicocheySimPowerUp
     float X = 0.0f;
     float Y = 0.0f;
     float Z = 3000.0f;
+    bool bMasque = false;
 };
 
 struct RICOCHEY_API FRicocheySimMagnet
@@ -186,6 +187,10 @@ public:
     void SetStagePayload(
         const TArray<FRicocheySimPowerUp>& InPowerUps,
         const TArray<FRicocheySimMagnet>& InMagnets);
+    void DevoilerBonus(int32 Index)
+    {
+        if (PowerUps.IsValidIndex(Index)) PowerUps[Index].bMasque = false;
+    }
     bool IsPowerUpTaken(int32 Index) const
     {
         return PowerUpTaken.IsValidIndex(Index) && PowerUpTaken[Index];

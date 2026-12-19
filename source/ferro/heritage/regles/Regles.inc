@@ -543,7 +543,11 @@ FVector2D FRicocheyLevelPack::EffectiveObstacleCenter(
     const float TimeSeconds,
     const FVector2D& WorldHalf)
 {
-    const float ScaleX = static_cast<float>(WorldHalf.X) / PortraitHalfWidth;
+    // Les cellules du Déphaseur composent une ouverture de largeur
+    // physique fixe : agrandir les centres sans agrandir leurs volumes
+    // dessinerait des jours et permettrait de contourner la cloison.
+    const float ScaleX = Obstacle.Kind == TEXT("brique-prisme")
+        ? 1.0f : static_cast<float>(WorldHalf.X) / PortraitHalfWidth;
     const float MaximumX = FMath::Max(
         0.0f,
         static_cast<float>(WorldHalf.X) - FMath::Min(Obstacle.Width * 0.5f, static_cast<float>(WorldHalf.X)));

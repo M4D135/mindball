@@ -4,6 +4,7 @@
 #include "Partie.hpp"
 #include "Infini.hpp"
 #include "BossVoyage.hpp"
+#include "CloisonBriques.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
@@ -197,6 +198,7 @@ bool Partie::demarrerArcade()
         dephaseur.Obstacles.Add(barrette);
     }
     dephaseur.Gates.Add(porte("dephaseur-sortie",3100.f,125.f,"rect",622,476));
+    cloisonbriques::ajouter(dephaseur);
     LevelPack.Stages.Add(dephaseur);
     // Le réacteur reprend le geste de la course arcade : viser, choisir
     // quand relancer l'accélération et garder le point central lisible.
@@ -697,6 +699,10 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
     }
     ProcessStageProgress(avant, apres);
+    if(cloisonbriques::presente(stage())){
+        for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
+            if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
+    }
     if(bossvoyage::estBoss(stage())&&noyauxDetruits()>=bossvoyage::requis(stage())){
         if(!OuvertureBossTick)OuvertureBossTick=etat().Tick;
         bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),noyauxDetruits(),
@@ -768,6 +774,7 @@ void Partie::ResetGateTraversalState()
         PowerUp.X = Item.X;
         PowerUp.Y = Item.Y;
         PowerUp.Z = Item.Z;
+        PowerUp.bMasque=cloisonbriques::dependance(Stage,SimPowerUps.Num())>=0;
         PowerUp.Kind = Item.Kind.Equals(TEXT("life"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Life
             : Item.Kind.Equals(TEXT("bigger"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Bigger
             : Item.Kind.Equals(TEXT("smaller"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Smaller

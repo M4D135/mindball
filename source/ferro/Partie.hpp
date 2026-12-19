@@ -69,10 +69,10 @@ public:
         PoseForcee=false;
     }
     // Les mêmes paramètres que les captures de développement Unreal.
-    void poseQA(double distance,float bille,int score,float temps){
+    void poseQA(double distance,float bille,int score,float temps,bool garderLaCasse=false){
         Simulation.SetQaState(distance,bille,score,temps);
         PoseForcee=true;
-        ResetGateTraversalState();
+        if(!garderLaCasse)ResetGateTraversalState();
     }
 #endif
     // Vise et avance comme le pilote de démonstration du jeu.

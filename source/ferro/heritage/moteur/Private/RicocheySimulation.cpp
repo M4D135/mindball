@@ -254,7 +254,7 @@ void FRicocheySimulation::CollectPowerUps()
             continue;
         }
         const FRicocheySimPowerUp& Item = PowerUps[Index];
-        if (State.Travel < Item.Z)
+        if (Item.bMasque || State.Travel < Item.Z)
         {
             continue;
         }

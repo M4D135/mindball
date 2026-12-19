@@ -2,6 +2,7 @@
 #include "Partie.hpp"
 #include "Effets.hpp"
 #include "Serre.hpp"
+#include "CloisonBriques.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
 #include <stdexcept>
@@ -229,7 +230,9 @@ struct Scene {
                           {b.Width,b.Height,b.Depth},c,slot);
             o.angles={b.RotationX,b.RotationY,b.Angle};
             habiller(o);
-            if(fondu){
+            const bool cellule=cloisonbriques::estBrique(b);
+            if(cellule)o.ouvertures[1].rotation.w=1.f;
+            if(fondu&&!cellule){
                 const float demi=o.taille.z*.5f;
                 const float a=o.angles.y*PI/180.f,b=o.angles.x*PI/180.f;
                 const float rayon=demi*std::abs(std::cos(a)*std::cos(b)) +
@@ -249,7 +252,9 @@ struct Scene {
         }
         for(int i=0;i<s.PowerUps.Num();++i) {
             const auto& b=s.PowerUps[i];
-            if((!slot&&jeu.pris(i))||b.Z+base<visible||b.Z+base>std::min(hi,loin)) continue;
+            const int serrure=cloisonbriques::dependance(s,i);
+            if((serrure>=0&&(slot||!jeu.casse(serrure)))||
+                (!slot&&jeu.pris(i))||b.Z+base<visible||b.Z+base>std::min(hi,loin)) continue;
             using B=ERicocheyPowerUpKind;
             const B kind=fx::Effets::typeCapsule(b.Kind);
             const auto profil=fx::Effets::profilCapsule(kind);

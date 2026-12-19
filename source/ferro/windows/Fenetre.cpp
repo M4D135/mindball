@@ -1344,6 +1344,9 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
         if(!ok)throw std::runtime_error(preuve);
     };
     Application a(fichier);
+    // Simuler les deux formats de capture même sur l'écran virtuel plus
+    // étroit du banc. Le jeu normal conserve ses limites Win32.
+    a.tailleCapture=true;
     const auto f=creerFenetre(programme,a);
     RECT client{0,0,800,600};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
     SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
@@ -1367,9 +1370,13 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     exige(!a.actif&&!a.presentation&&!a.rendu,"Échap rend le pont et libère la surface DXGI");
     const auto taille=[&](int w,int h){
         RECT dimension{0,0,w,h};AdjustWindowRect(&dimension,WS_OVERLAPPEDWINDOW,TRUE);
-        SetWindowPos(f,nullptr,0,0,dimension.right-dimension.left,dimension.bottom-dimension.top,
-                     SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-        exige(int(a.w)==w&&int(a.h)==h,"Démarche Win32 : format client exact");
+        const BOOL place=SetWindowPos(f,nullptr,0,0,dimension.right-dimension.left,dimension.bottom-dimension.top,
+                                      SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        RECT client{};const BOOL etendue=GetClientRect(f,&client);
+        out<<"Win32 "<<w<<"x"<<h<<" demandé ; "<<client.right<<"x"<<client.bottom
+           <<" obtenu ; "<<a.w<<"x"<<a.h<<" reçu.\n";
+        exige(place&&etendue&&client.right==w&&client.bottom==h&&int(a.w)==w&&int(a.h)==h,
+              "Démarche Win32 : format client exact");
     };
     taille(440,680);
     SendMessageW(f,WM_KEYDOWN,'C',0);

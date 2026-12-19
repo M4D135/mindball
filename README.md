@@ -19,7 +19,8 @@ ses propres visuels, niveaux, sons et musiques.
   avec variations de couleurs, matières, formes, ouvertures et obstacles.
   Le pont de départ ne propose plus les anciens menus d’épisodes.
 
-Les bonus plient la lumière des murs et peuvent déformer le son. Le mode
+Les visions des seize bonus durent plus longtemps et animent aussi les
+faces des obstacles et des sas. Certains bonus déforment le son. Le mode
 **Confort** désactive les distorsions. La physique ne dépend ni du fondu
 ni des effets : un mur plein bloque le vaisseau, et une bille collée doit
 être relancée avant d’avancer.

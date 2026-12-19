@@ -736,3 +736,13 @@ la recette `RICOCHEY_QA_CHOIX_VOL=infini RICOCHEY_QA_FANTOME_VOL=oui`.
 Le dialogue système de confirmation de Nouveau Voyage et la politique
 de reprise restent inchangés ; la recette de menu contrôle la zone
 dédiée, pas la validation du dialogue par un profil réel.
+
+## 0.1.5 · build 50
+- Les 16 visions restent visibles 3,5 s de plus. Les faces des sas et des
+  obstacles reçoivent le relief lumineux, et l’optique périphérique réagit
+  sans déplacer l’œil du joueur ni la visée.
+- Les durées de jeu et du son, les collisions, les sauvegardes et les
+  paramètres du mode Confort restent inchangés.
+- Les capsules ramassées par la bille et la reprise V3 sont des essais
+  séparés, non activés dans cette préversion.
+- macOS 15 et Apple Silicon ; téléchargement direct, non notarié.

@@ -25,6 +25,7 @@ struct RICOCHEY_API FRicocheyHoleData
     float OpenTime = 2.55f;
     float CloseTime = 0.78f;
     float TransitionTime = 0.42f;
+    bool bContourEntier = false; // Ouverture unique fixe des packs restaurés.
 };
 
 struct RICOCHEY_API FRicocheyGateData
@@ -118,6 +119,10 @@ struct RICOCHEY_API FRicocheyStageTheme
     FString Floor = TEXT("grid");
     FString Light = TEXT("normal");
     FString Wall = TEXT("auto");
+    bool GalerieAbyssale = false;
+    bool AtelierMagnetique = false;
+    bool ArcadeFantome = false;
+    int32 AtelierMusical = -1; // Grammaire FERRO d’Infini ; absent des packs historiques.
 
     FLinearColor MainColor(float Value = 1.0f) const;
 };
@@ -198,6 +203,25 @@ public:
         float TimeSeconds,
         const FVector2D& WorldHalf);
     static bool OpeningAdmits(const FRicocheyHoleData& Hole, const FVector2D& Point, float Radius);
+    static float OpeningCornerRadius(const FRicocheyHoleData& Hole)
+    {
+        if (!(Hole.Shape.IsEmpty() || Hole.Shape.Equals(TEXT("rect"), ESearchCase::IgnoreCase)
+            || Hole.Shape.Equals(TEXT("rectangle"), ESearchCase::IgnoreCase))) return 0.f;
+        return FMath::Clamp(FMath::Min(Hole.Width,Hole.Height)*.065f,0.f,26.f);
+    }
+    // Distance orientée du rectangle à 4 facettes par coin. Les normes
+    // et plans sont ceux du chant maillé, jamais ceux d'un disque idéal.
+    static float OpeningRectDistance(const FRicocheyHoleData& Hole,float X,float Y)
+    {
+        const float HalfWidth=Hole.Width*.5f,HalfHeight=Hole.Height*.5f;
+        const float Rect=FMath::Max(FMath::Abs(X)-HalfWidth,FMath::Abs(Y)-HalfHeight);
+        const float R=OpeningCornerRadius(Hole);
+        if(R<=0.f)return Rect;
+        const float U=FMath::Abs(X)-HalfWidth+R,V=FMath::Abs(Y)-HalfHeight+R;
+        const float A=FMath::Max(.98078528f*U+.195090322f*V,.195090322f*U+.98078528f*V);
+        const float B=FMath::Max(.831469612f*U+.555570233f*V,.555570233f*U+.831469612f*V);
+        return FMath::Max(Rect,FMath::Max(A,B)-.98078528f*R);
+    }
     static FVector2D OpeningPassCenter(const FRicocheyHoleData& Hole);
     static FVector2D EffectiveObstacleCenter(
         const FRicocheyObstacleData& Obstacle,

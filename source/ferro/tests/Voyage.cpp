@@ -1,10 +1,22 @@
 #include "BossVoyage.hpp"
+#include "ConsigneVoyage.hpp"
 #include "Partie.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cmath>
 
 int main(){
+    consignevoyage::Rappel conseil;
+    assert(conseil.lire(0,1,6,false)==0.f);
+    assert(conseil.lire(0,1,20,false)==.5f);
+    assert(conseil.lire(0,1,34,false)==1.f);
+    assert(conseil.lire(0,1,34,false)==1.f); // pause : pas de nouvelle apparition
+    assert(conseil.lire(0,1,488,false)==.5f);
+    assert(conseil.lire(0,1,536,false)==0.f);
+    assert(conseil.lire(0,1,800,false)==0.f);
+    assert(conseil.lire(1,1,850,false)==0.f);
+    assert(conseil.lire(1,2,2,true)==1.f); // nouvelle partie / Confort stable
+    assert(conseil.lire(1,0,40,true)==0.f);
     Partie p;
     assert(p.demarrerVoyage());
     assert(p.nbStages()==160);
@@ -28,6 +40,17 @@ int main(){
     p.rejouer();
     assert(p.ancreVoyage(4)&&p.polariteVoyage()==1&&p.sortieArcade());
     puts("Rejouer au même chapitre conserve la polarité et n'altère pas les épisodes.");
+
+    const voyage::Reprise memorisee{105,1,43210,3,8712,true};
+    assert(voyage::decoder(voyage::encoder(memorisee))==memorisee);
+    assert(!voyage::decoder("RICOCHEY-PRISME/1\n999,0,500,5,0,1\n"));
+    assert(!voyage::decoder("RICOCHEY-PRISME/1\n105,0,500,0,0,1\n"));
+    assert(!voyage::decoder(voyage::encoder(memorisee)+"octets en trop"));
+    assert(p.reprendreVoyage(memorisee)&&p.sauvegardeVoyage()==memorisee);
+    assert(p.etat().Travel==0.f&&!p.victoire()&&p.sortieArcade());
+    auto fin=memorisee;fin.section=voyage::sections;
+    assert(voyage::decoder(voyage::encoder(fin))->terminee()&&!p.reprendreVoyage(fin));
+    puts("Point de passage versionné : section, score, vies, cap, bouclier et temps relus ; relève au sas.");
     for(int i=0;i<3;++i){
         Partie q;assert(q.demarrer(ERicocheyRunMode::Episode1,0,1));
         q.sectionCoqueQA(bossvoyage::fabriquer(i));

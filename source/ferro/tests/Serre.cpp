@@ -8,14 +8,26 @@ int main(){
     unsigned triangles=0;
     for(bool fougere:{false,true}){
         const auto m=serre::maillage<Sommet>(fougere);
-        assert(!m.empty()&&m.size()%3==0&&m.size()/3<1000);
-        unsigned feuilles=0;
+        assert(!m.empty()&&m.size()%3==0&&m.size()/3<(fougere?1000:2500));
+        unsigned feuilles=0,bois=0;
+        float basBois=-1.f,minX=1.f,maxX=-1.f,vertBas=1.f,vertHaut=0.f;
         for(const auto& v:m){
             assert(std::abs(v.p.x)<=.5f&&std::abs(v.p.y)<=.5f&&std::abs(v.p.z)<=.5f);
             assert(std::isfinite(v.n.x)&&std::isfinite(v.n.y)&&std::isfinite(v.n.z));
-            feuilles+=v.p.w==1.f;
+            if(v.p.w==1.f){
+                ++feuilles;
+                minX=std::min(minX,v.p.x);maxX=std::max(maxX,v.p.x);
+                vertBas=std::min(vertBas,v.n.w);vertHaut=std::max(vertHaut,v.n.w);
+            }else{
+                ++bois;
+                basBois=std::max(basBois,v.p.y);
+            }
         }
-        assert(feuilles>100);
+        assert(feuilles>100&&bois>100&&basBois>=.499f);
+        if(!fougere){
+            assert(bois>=1200&&feuilles>=5100&&maxX-minX>.50f);
+            assert(vertHaut-vertBas>.43f);
+        }
         triangles+=unsigned(m.size()/3);
     }
     unsigned pic=0,arbres=0;

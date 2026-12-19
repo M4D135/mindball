@@ -18,6 +18,13 @@ struct RICOCHEY_API FRicocheyInputFrame
     // Plafond physique facultatif du vaisseau, dans la section courante.
     // Les trajectoires, impulsions et scores de l'oracle gardent leur défaut.
     double TravelLimit = -1.0;
+    // Sonde FERRO facultative, sans valeur sauvegardée. L'appelant détermine
+    // l'occlusion avant son, volée, score ou modification d'une balle.
+    bool (*ContactRaquette)(const void*,FVector2D,double,FVector2D,double)=nullptr;
+    bool (*SortieSphereLibre)(const void*,FVector2D,double)=nullptr;
+    const void* ContexteRaquette=nullptr;
+    // Déplacement tenu, avant publication de sa nouvelle position.
+    bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D,double)=nullptr;
 #endif
 };
 
@@ -65,6 +72,9 @@ enum class ERicocheyPowerUpKind : uint8
     Multi,
     Twin,
     Other,
+    Ganja, // identité de collecte ; règle de simulation identique à Slow
+    RealiteRouge, // effets seulement, même score de collecte
+    RealiteBleue,
 };
 
 struct RICOCHEY_API FRicocheySimEventRecord
@@ -86,6 +96,7 @@ struct RICOCHEY_API FRicocheySimPowerUp
     float X = 0.0f;
     float Y = 0.0f;
     float Z = 3000.0f;
+    bool bMasque = false;
 };
 
 struct RICOCHEY_API FRicocheySimMagnet
@@ -143,6 +154,7 @@ struct RICOCHEY_API FRicocheySimulationState
     float FastTime = 0.0f;
     float StuckHoldTime = 0.0f;
     bool bBallStuck = false;
+    bool bServiceDiffere = false; // Position d'attente, pas une bille en vol.
     bool bAdvanceWasHeld = false; // front montant d'AVANCE (relance collee)
     float PaddleBonusScale = 1.0f; // bigger/smaller (x1.3 / x0.75)
     float DistanceScoreCarry = 0.0f; // report fractionnaire du score distance
@@ -164,12 +176,16 @@ struct RICOCHEY_API FRicocheySimulationState
     FVector2D TwinPaddle = FVector2D::ZeroVector;
 };
 
+enum class ERicocheyBareme : uint8 { Oracle=1, Ferro=2 };
+
 class RICOCHEY_API FRicocheySimulation
 {
 public:
     static constexpr double FixedDeltaSeconds = 1.0 / 120.0;
 
-    void Reset(const FString& Seed, ERicocheyRunMode Mode);
+    void Reset(const FString& Seed, ERicocheyRunMode Mode,
+        ERicocheyBareme Bareme=ERicocheyBareme::Oracle);
+    ERicocheyBareme GetBareme() const { return Bareme; }
     void StepFixed(const FRicocheyInputFrame& Input);
     void ResetStage(int32 StageIndex, bool bKeepScore = true);
     // Passage de stage vivant (oracle Godot) : bonus de temps 100 pts/s,
@@ -182,6 +198,10 @@ public:
     void SetStagePayload(
         const TArray<FRicocheySimPowerUp>& InPowerUps,
         const TArray<FRicocheySimMagnet>& InMagnets);
+    void DevoilerBonus(int32 Index)
+    {
+        if (PowerUps.IsValidIndex(Index)) PowerUps[Index].bMasque = false;
+    }
     bool IsPowerUpTaken(int32 Index) const
     {
         return PowerUpTaken.IsValidIndex(Index) && PowerUpTaken[Index];
@@ -203,6 +223,9 @@ public:
         bool bBumper);
     void SetWorldHalfExtents(const FVector2D& InWorldHalfExtents);
     float GetEffectivePaddleHalf(const FVector2D& InWorldHalfExtents) const;
+#if defined(RICOCHEY_FERRO_CORE)
+    void SetCroisiereRapide(bool active) { CroisiereRapide=active; }
+#endif
     void SetDifficulty(int32 InDifficulty) { Difficulty = FMath::Clamp(InDifficulty, 0, 2); }
     int32 GetDifficulty() const { return Difficulty; }
     // Rampes de vitesse par stage de l'oracle (_ball_speed_cap/_launch_speed).
@@ -216,11 +239,22 @@ public:
     // Combo force (tests) : verifie qu'un rebond d'obstacle ne le casse pas.
     void SetQaCombo(int32 Combo) { State.Combo = FMath::Max(0, Combo); }
     void SetQaGlue(){State.bBallStuck=true;State.bAdvanceWasHeld=true;State.StuckHoldTime=0;}
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    void SetQaExtraBall(const FRicocheySimExtraBall& Extra){
+        State.ExtraBalls.Reset();
+        State.ExtraBalls.Add(Extra);
+    }
+#endif
     void SetQaPaddleCollisionState(
         const FVector2D& Ball,
         const FVector2D& Paddle,
         float BallDepth,
         float BallDepthVelocity);
+#endif
+#if defined(RICOCHEY_FERRO_CORE)
+    void RestaurerDebutVoyage(int32 Score,int32 Vies,int64 Tick,bool Bouclier){
+        State.Score=Score;State.Lives=Vies;State.Tick=Tick;State.bShield=Bouclier;
+    }
 #endif
     const FRicocheySimulationState& GetState() const { return State; }
     uint64 Fingerprint() const;
@@ -239,6 +273,9 @@ public:
     void ClearEvents() { Events.Reset(); }
 
 private:
+    ERicocheyBareme Bareme = ERicocheyBareme::Oracle;
+    bool ScoreFerro() const { return Bareme == ERicocheyBareme::Ferro; }
+    int32 BonusTemps() const;
     static float StageTimeBudget(int32 StageIndex);
     void Emit(ERicocheySimEvent Type, float Strength, bool bClutch = false, int32 Aux = 0);
     // Variante avec position explicite : les evenements des ExtraBalls ne
@@ -274,7 +311,7 @@ private:
         float& BallDepthVelocity,
         FVector2D& BallSpin,
         const FVector2D& PaddleWorld);
-    void StepExtraBalls(float Dt);
+    void StepExtraBalls(float Dt,const FRicocheyInputFrame& Input,double PreviousTravel);
     void SpawnMultiBalls();
     void UpdateTwin(float Dt);
     FVector2D BallWorldPosition() const;
@@ -283,6 +320,8 @@ private:
     FVector2D TwinWorldPosition() const;
     bool PaddleCoversBall() const;
     bool PaddleCoversPoint(const FVector2D& PaddleWorld, const FVector2D& BallWorld) const;
+    FVector2D PositionServiceRaquette() const;
+    void ServirEnZoneLibre(const FRicocheyInputFrame& Input);
     void ResetBallOnPaddle();
 
     FRicocheySimulationState State;
@@ -291,5 +330,8 @@ private:
     TArray<bool> PowerUpTaken;
     TArray<FRicocheySimMagnet> Magnets;
     int32 Difficulty = 1;
+#if defined(RICOCHEY_FERRO_CORE)
+    bool CroisiereRapide=false;
+#endif
     FVector2D WorldHalfExtents = FVector2D(564.0f, 260.0f);
 };

@@ -9,8 +9,9 @@ Il ne faut ni Unreal Engine, ni éditeur, ni paquet de projet externe.
   (lecture des niveaux, géométrie des portes et progression), conservés
   à l’octet près tels qu’ils étaient générés avant la migration.
 - `niveaux/` : les trois packs intacts de 50 sections au format JSON.
-- `ressources/` : uniquement les titres, textures, GLB et environnement
-  HDR nécessaires aux compilations natives.
+- `ressources/` : textures et GLB nécessaires aux compilations natives.
+  Le nouveau panorama HDR et les fonds d'écran sont générés par FERRO ;
+  les titres historiques ne sont plus inclus.
 
 Le projet Unreal autonome, l’éditeur, leurs configurations, scripts,
 fichiers d’import et assets spécifiques ne sont pas maintenus dans la

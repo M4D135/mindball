@@ -84,25 +84,99 @@ template<class Sommet> std::vector<Sommet> maillage(bool fougere){
             }
         }
     }else{
-        Pt pied{0,.50f,0},moyen{-.04f,.16f,.028f},cime{.06f,-.21f,-.025f};
-        branche(pied,moyen,.076f,.046f);branche(moyen,cime,.046f,.024f);
-        for(int i=0;i<11;++i){
-            const float a=i*2.39996323f+r.suivant(-.22f,.22f);
-            const float h=.24f-i*.050f;
-            const Pt b{r.suivant(-.04f,.06f),h,r.suivant(-.031f,.033f)};
-            const Pt rayon{std::cos(a),0,std::sin(a)};
-            const float portee=(i>7?.225f:.33f)*r.suivant(.83f,1.10f);
-            const Pt noeud=b+rayon*portee+Pt{0,-r.suivant(.080f,.14f),0};
-            const Pt coude=b+(noeud-b)*.54f+Pt{0,.027f,0};
-            branche(b,coude,.027f-i*.0017f,.016f-i*.0009f);
-            branche(coude,noeud,.016f-i*.0009f,.006f);
-            for(int j=0;j<10;++j){
-                const float d=a+float(j)*2.39996323f+r.suivant(-.46f,.46f);
-                const Pt axe{std::cos(d),r.suivant(-.75f,.45f),std::sin(d)};
-                const Pt attache=noeud+Pt{r.suivant(-.065f,.065f),r.suivant(-.088f,.061f),
-                    r.suivant(-.065f,.065f)}-rayon*r.suivant(0,.098f);
-                feuille(attache,axe,r.suivant(.16f,.24f),r.suivant(.084f,.144f),
-                        r.suivant(-1.3f,1.2f),r.suivant(.33f,.78f));
+        // La même silhouette est vue près et loin : une charpente courbe
+        // et des bouquets disjoints, pas une boule de feuillage sur un piquet.
+        const std::array<Pt,6> axe{{{0,.50f,0},{-.048f,.39f,.007f},{-.070f,.19f,.032f},
+            {-.041f,-.027f,.011f},{.013f,-.24f,-.033f},{.070f,-.426f,-.042f}}};
+        const auto sommetBois=[](Pt p,Pt n,float teinte){
+            return Sommet{{p.x,p.y,p.z,0},{n.x,n.y,n.z,teinte}};
+        };
+        auto tube=[&](auto const& points,auto const& rayons,int faces,float ton){
+            for(unsigned k=1;k<points.size();++k){
+                const auto tangente=[&](unsigned i){
+                    return unitaire(points[std::min(i+1,unsigned(points.size()-1))]-points[i?i-1:0]);
+                };
+                const auto monter=[&](unsigned i,int j){
+                    const auto t=tangente(i);
+                    const auto u=unitaire(vecteur(t,Pt{0,0,1}));
+                    const auto v=vecteur(t,u);
+                    const float a=2*pi*j/faces;
+                    const auto n=u*std::cos(a)+v*std::sin(a);
+                    const float forme=1.f+.11f*std::sin(3*a+.40f*ton)+.08f*std::cos(a+.49f*i);
+                    return sommetBois(points[i]+n*(rayons[i]*forme),n,.22f+.11f*ton+.12f*forme);
+                };
+                for(int j=0;j<faces;++j){
+                    const auto a=monter(k-1,j),b=monter(k,j),c=monter(k,j+1),d=monter(k-1,j+1);
+                    m.insert(m.end(),{a,d,b,d,c,b});
+                }
+            }
+        };
+        tube(axe,std::array{.084f,.063f,.052f,.041f,.029f,.007f},9,.44f);
+        // Contreforts courts qui raccordent réellement le fût au terreau.
+        for(int i=0;i<4;++i){
+            const auto theta=i*2*pi/4+.37f;
+            const Pt dir{std::cos(theta),0,std::sin(theta)};
+            tube(std::array{axe[1]+Pt{0,.033f,0},dir*.083f+Pt{0,.456f,0},dir*.142f+Pt{0,.50f,0}},
+                 std::array{.025f,.033f,.006f},5,.32f);
+        }
+        auto limbe=[&](Pt p,Pt dir,float longueur,float largeur,float ton){
+            auto u=unitaire(vecteur(dir,Pt{0,1,0}));
+            const auto n=unitaire(vecteur(dir,u));
+            const auto v=unitaire(n+u*r.suivant(-.8f,.8f));
+            u=unitaire(vecteur(v,dir));
+            const std::array<Pt,6> contour{
+                p,p+dir*(longueur*.33f)+u*(largeur*.46f),
+                p+dir*(longueur*.67f)+u*(largeur*.36f),
+                p+dir*longueur+v*(longueur*.05f),
+                p+dir*(longueur*.67f)-u*(largeur*.36f),
+                p+dir*(longueur*.33f)-u*(largeur*.46f)};
+            const auto coeur=p+dir*(longueur*.47f)+v*(largeur*.22f);
+            for(unsigned j=0;j<contour.size();++j)
+                triangle(coeur,contour[j],contour[(j+1)%contour.size()],1,ton,.19f,.025f,.025f);
+        };
+        for(int j=0;j<9;++j){
+            const float a=j*2.39996323f+r.suivant(-.25f,.25f);
+            const Pt radial{std::cos(a),0,std::sin(a)}, lateral{-radial.z,0,radial.x};
+            const auto k=1u+unsigned(j)/2u;
+            const auto origine=axe[k]+Pt{0,.046f*float(j%2)-.08f,0};
+            const float longueur=(.39f-.028f*j)*r.suivant(.74f,1.10f);
+            const auto coude=origine+radial*(longueur*.58f)+Pt{0,-.076f,0}+lateral*.029f;
+            const auto bout=origine+radial*longueur+Pt{0,-r.suivant(.115f,.174f),0};
+            tube(std::array{origine,coude,bout},
+                 std::array{.033f-.0026f*j,.017f-.001f*j,.0038f},6,r.suivant(.25f,.65f));
+            // Chaque groupe suit des rameaux orientés et conserve son
+            // pigment propre. Les vides entre groupes laissent lire le bois.
+            for(int i=0;i<3;++i){
+                const float signe=i==1?-1.f:1.f;
+                const auto base=i==2?bout:coude+(bout-coude)*(.13f+.34f*i);
+                const auto bifurcation=base+radial*r.suivant(.027f,.059f)+
+                    lateral*(signe*r.suivant(.055f,.135f))+Pt{0,-r.suivant(.065f,.132f),0};
+                tube(std::array{base,bifurcation},std::array{.0095f,.002f},4,.24f);
+                const float pigment=r.suivant(.25f,.62f)+.016f*j;
+                const int nombre=i==2?12:8;
+                for(int k=0;k<nombre;++k){
+                    const float b=r.suivant(-2.87f,2.87f)+a;
+                    const auto direction=unitaire(Pt{std::cos(b),r.suivant(-.59f,.27f),std::sin(b)});
+                    const auto attache=base+(bifurcation-base)*r.suivant(.29f,1.12f)+
+                        lateral*r.suivant(-.047f,.045f)+Pt{0,r.suivant(-.035f,.045f),0};
+                    limbe(attache,direction,r.suivant(.096f,.165f),r.suivant(.048f,.094f),
+                          pigment+r.suivant(-.11f,.12f));
+                }
+            }
+        }
+        // Couronne haute : trois petits bouquets souples en décalage ;
+        // le sommet n'assoit pas toute la végétation sur une même coupe.
+        for(int i=0;i<3;++i){
+            const float a=i*2*pi/3+.26f;
+            const auto base=axe[4]+Pt{0,-.045f,.004f};
+            const auto bout=axe.back()+Pt{.129f*std::cos(a),.007f*i,.12f*std::sin(a)};
+            tube(std::array{base,bout},std::array{.009f,.0018f},4,.4f);
+            for(int j=0;j<12;++j){
+                const float t=a+j*2.39996323f;
+                const auto p=base+(bout-base)*r.suivant(.32f,1.04f)+
+                    Pt{r.suivant(-.032f,.032f),r.suivant(-.051f,.029f),r.suivant(-.031f,.031f)};
+                limbe(p,unitaire(Pt{std::cos(t),r.suivant(-.52f,.35f),std::sin(t)}),
+                    r.suivant(.094f,.147f),r.suivant(.048f,.084f),.31f+.10f*i+r.suivant(-.11f,.13f));
             }
         }
     }

@@ -54,16 +54,21 @@ attendre_compilations
 
 jeu=("$build/Simulation.o" "$build/Niveaux.o" "$build/Partie.o" "$build/Pilote.o")
 pids=()
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage Serre; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
     case "$suite" in
         BossVoyage) objets=("$build/Niveaux.o") ;;
         Simulation|Niveaux) objets=("$build/$suite.o") ;;
-        Partie) objets=("${jeu[@]}") ;;
-        Camera) objets=("${jeu[@]}" "$build/Son.o") ;;
-        Portes) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
+        Partie|Presentation|OuvertureNavette|VitrailVortex|TrajetCouloir|CollisionCouloir|CoqueDecalage|ChampOpaque|SphereMobile|RaccordBalle|ColleSolide|BilleLibreSas) objets=("${jeu[@]}") ;;
+        OeilSas|RamureSas|ServiceBalle) objets=("${jeu[@]}" "$ricochey/Private/RicocheySurfaceCatalog.cpp") ;;
+        Camera|GalerieVitree|ObjetsBonus|ChoixRealite) objets=("${jeu[@]}" "$build/Son.o") ;;
+        DubRespiration) objets=("${jeu[@]}" "$build/Son.o") ;;
+        TrameAmiga) objets=("${jeu[@]}" "$build/Portes.o" "$build/Son.o") ;;
+        Portes|VolumeCouloir) objets=("$build/Portes.o" "$build/Niveaux.o") ;;
         Manette) objets=("$build/Manette.o") ;;
-        Attract|Horloge|Serre) objets=() ;;
-        Effets|Arcade|Coque|Infini|Voyage) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Attract|Horloge|Serre|ReliefParoi|CockpitMetal|OptiqueBilles|VolumeObstacle) objets=() ;;
+        RaccordAudio) objets=("${jeu[@]}" "$build/Son.o") ;;
+        Effets) objets=("${jeu[@]}" "$build/Son.o" "$build/Manette.o") ;;
+        Arcade|Coque|Infini|EnduranceInfini|SyncopeInfini|Voyage|PlaytestVoyage|CloisonBriques) objets=("${jeu[@]}" "$build/Son.o") ;;
         Son) objets=("${jeu[@]}" "$build/Son.o") ;;
     esac
     "$cxx" "${options[@]}" "$ferro/tests/$suite.cpp" ${objets[@]+"${objets[@]}"} -o "$build/test-$suite" &
@@ -72,7 +77,7 @@ done
 attendre_compilations
 
 statut=0
-for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Effets Arcade Horloge Coque Infini Voyage BossVoyage Serre; do
+for suite in Simulation Niveaux Partie Son Camera Portes Manette Attract Presentation Effets Arcade Horloge Coque Infini EnduranceInfini SyncopeInfini Voyage BossVoyage PlaytestVoyage Serre ReliefParoi CockpitMetal OptiqueBilles OptiquePassage NavetteR01 OuvertureNavette VitrailVortex PrismeFractal TranseConte ObjetsBonus IllusionSol GalerieVitree CloisonBriques TrajetCouloir VolumeCouloir CollisionCouloir CoqueDecalage TrameAmiga DubRespiration ChoixRealite OeilSas RamureSas ChampOpaque ServiceBalle VolumeObstacle SphereMobile RaccordBalle RaccordAudio ColleSolide BilleLibreSas; do
     printf '\n--- %s ---\n' "$suite"
     "$build/test-$suite" || statut=1
 done
@@ -87,7 +92,15 @@ if [[ $(uname -s) == Darwin ]]; then
         "$ferro/Progression.cpp" "$build/Son.o" "${jeu[@]}" -framework Foundation -o "$exe"
     essai=$(mktemp -d "$build/test-profil.XXXXXXXX")
     "$exe" "$essai/profil.plist" ecrire && "$exe" "$essai/profil.plist" charger &&
+        "$exe" "$essai/profil.plist" records-separes &&
+        "$exe" "$essai/profil.plist" voyage-ecrire && "$exe" "$essai/profil.plist" voyage-relire &&
+        "$exe" "$essai/profil.plist" voyage-coexistence &&
+        "$exe" "$essai/profil.plist" voyage-corrompu &&
         "$exe" "$essai/corrompu.plist" corruption || statut=1
 fi
 python3 "$ferro/tests/Masques.py" "$cxx" || statut=1
+python3 "$ferro/tests/Environnement.py" || statut=1
+python3 "$ferro/tests/VolumeObstacle.py" "$cxx" || statut=1
+python3 "$ferro/tests/VolumeBrique.py" "$cxx" || statut=1
+python3 "$ferro/tests/VolumeBumper.py" || statut=1
 exit "$statut"

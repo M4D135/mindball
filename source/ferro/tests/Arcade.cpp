@@ -1,4 +1,5 @@
 #include "Scene.hpp"
+#include "ChampRaquetteAudit.hpp"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -69,6 +70,8 @@ int main(int argc,char** argv){
     unsigned entrees=0;int precedent=0;bool tenu=false,animation=false;int raccords=0;
     int dronesBrises=0;
     bool contourner=argc>=3&&std::string(argv[2])=="sans-charge";
+    int attenteVortex=contourner?0:100;
+    champraquette::Resultat audit;
     for(;entrees<13000&&!jeu.victoire()&&!jeu.perdu();++entrees){
         auto in=jouer(jeu,jeu.etat().Volleys);
         if(jeu.etat().Stage==2&&jeu.etat().Travel>=605.f&&jeu.etat().Travel<(contourner?843.f:674.f)){
@@ -79,9 +82,17 @@ int main(int argc,char** argv){
         }
         if(!contourner&&jeu.etat().Stage==2&&jeu.chargePrise()&&jeu.etat().PierceTime>0.0f&&touchesEssaim(jeu)==0&&jeu.etat().Travel<900.f)
             in.bAdvance=false;
+        // L'entrée QA avec capsule ne force pas un renvoi dans le sas
+        // mobile de Vortex. Le joueur peut tout autant relâcher Avancer.
+        if(attenteVortex&&jeu.etat().Stage==5&&jeu.etat().Travel>=2440.f){
+            --attenteVortex;in.bAdvance=false;
+        }
+        assert(!in.bGodMode);
         if(trace)trace<<std::setprecision(9)<<in.PaddleX<<' '<<in.PaddleY<<' '<<in.bAdvance<<'\n';
         const auto avant=jeu.etat();
+        const auto section=jeu.stage();
         jeu.pas(in);
+        champraquette::lire(audit,jeu,avant,section,"Arcade réel");
         if(jeu.etat().Stage==2)dronesBrises=std::max(dronesBrises,touchesEssaim(jeu));
         if(jeu.etat().Stage!=avant.Stage){
             assert(jeu.etat().Stage==avant.Stage+1&&jeu.etat().Tick==avant.Tick+1);
@@ -105,6 +116,8 @@ int main(int argc,char** argv){
     }
     printf("Arcade : %u entrées normales, victoire %d, vies %d, retenue du plateau %d.\n",
         entrees,int(jeu.victoire()),jeu.etat().Lives,int(tenu));
+    champraquette::resume(audit,"Arcade réel");
+    assert(!audit.opaque&&!audit.ligneOpaque);
     assert(tenu&&animation&&raccords==6&&jeu.polariteVoyage()==(contourner?1:-1)&&jeu.victoire()&&jeu.sortieArcade());
     assert(contourner?jeu.chargeExpiree()&&!jeu.chargePrise():jeu.chargePrise()&&!jeu.chargeExpiree()&&dronesBrises>0);
     printf("Voyage : %s, %d drone(s) brisé(s), %d raccords sans remise à zéro ; polarité %d.\n",

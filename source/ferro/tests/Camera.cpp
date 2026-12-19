@@ -2,7 +2,70 @@
 #include <cassert>
 #include <cstdio>
 
+// Les commandes ci-dessous n'emploient ni pose QA ni pilotage de caméra.
+static void traverserSas(const FVector2D dim,bool turbo,bool confort,int type){
+    Partie jeu;
+    jeu.fenetre(dim.X,dim.Y);
+    if(type==0)assert(jeu.demarrer(ERicocheyRunMode::Episode1,2,1));
+    else assert(jeu.demarrerInfiniQA(0x90b8742cf3ae619dULL,type==1?1:7));
+    const auto& section=jeu.stage();
+    int indice=-1;
+    for(int i=0;i<section.Gates.Num();++i){
+        const auto& sas=section.Gates[i];
+        if((type==0&&sas.Z>4500.&&sas.Z<4600.)||
+           (type==1&&sas.Holes.Num()&&sas.Holes[0].Mode=="slider")||
+           (type==2&&sas.Id=="derive-double-guillotine")){indice=i;break;}
+    }
+    assert(indice>=0);
+    const auto& g=section.Gates[indice];
+    const auto debut=g.Z,fin=debut+std::clamp(g.Thickness,40.f,700.f);
+    auto dernier=jeu.vueSecurisee(confort);
+    double maxXY=0.,minH=1e6,maxH=0.;
+    unsigned passages=0,centres=0,avant=0,apres=0;
+    for(int t=0;t<2700;++t){
+        const auto stage=jeu.etat().Stage;
+        const double t0=jeu.temps();
+        auto in=jeu.pilote();in.bAdvance=true;in.bBoost=turbo;
+        if(jeu.etat().bBallStuck){in.bLaunch=true;in.bAdvance=in.bBoost=false;}
+        assert(!in.bGodMode&&in.TravelLimit<0.);
+        jeu.pas(in);
+        if(jeu.perdu()||jeu.etat().Stage!=stage)break;
+        const auto v=jeu.vueSecurisee(confort);
+        if(v.z>=debut-200.&&v.z<=fin+200.){
+            maxXY=std::max(maxXY,std::hypot(v.x-dernier.x,v.y-dernier.y));
+            for(int i=1;i<=8;++i){
+                const double f=i/8., z=std::lerp(dernier.z,v.z,f);
+                if(z<debut||z>fin)continue;
+                const auto t1=float(std::lerp(t0,double(jeu.temps()),f));
+                const FVector2D oeil{std::lerp(dernier.x,v.x,f),std::lerp(dernier.y,v.y,f)};
+                bool ouvre=false,centre=false;
+                for(const auto& trou:g.Holes){
+                    const auto h=FRicocheyLevelPack::EffectiveOpening(trou,t1,jeu.monde());
+                    ouvre|=FRicocheyLevelPack::OpeningAdmits(h,oeil,17.f);
+                    centre|=FRicocheyLevelPack::OpeningAdmits(h,{},18.f);
+                    minH=std::min(minH,double(h.Height));maxH=std::max(maxH,double(h.Height));
+                }
+                assert(ouvre);
+                ++passages;
+                if(centre&&type!=0){assert(std::abs(oeil.X)<1.e-6&&std::abs(oeil.Y)<1.e-6);++centres;}
+            }
+            avant+=v.z<debut;apres+=v.z>fin;
+        }
+        dernier=v;
+        if(v.z>fin+200.)break;
+    }
+    printf("Sas %d %.0fx%.0f confort=%d turbo=%d : écart XY %.2f cm/pas, %u/ %u centre/ouverture, hauteur Δ%.2f.\n",
+           type,dim.X,dim.Y,int(confort),int(turbo),maxXY,centres,passages,maxH-minH);
+    assert(avant&&apres&&passages);
+    if(type==0)assert(maxXY<18.);
+    else assert(centres>0&&maxXY<18.);
+    if(type==2)assert(maxH-minH>1.);
+}
+
 int main(){
+    for(const auto d:{FVector2D{1100,690},FVector2D{440,680}})
+        for(bool turbo:{false,true})for(bool confort:{false,true})
+            for(int type=0;type<3;++type)traverserSas(d,turbo,confort,type);
     Partie jeu;
     assert(jeu.demarrer(ERicocheyRunMode::Episode1,0,1));
     jeu.fenetre(1100,690);

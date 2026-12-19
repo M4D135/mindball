@@ -2,6 +2,7 @@
 
 #include "RicocheyLevelData.h"
 #include "RicocheySimulation.h"
+#include "RepriseVoyage.hpp"
 #include <array>
 
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
@@ -11,18 +12,43 @@ struct ContactVisuel {
     enum Genre {Porte,Obstacle,Casse};
     Genre genre;
     FVector2D bille; // Coordonnées normalisées x droite, y haut.
-    double profondeur; // Même repère de scène que la porte.
+    double profondeur; // Centre de la bille au contact résolu.
+    double surface=profondeur; // Point de contact sur la matière, pas le centre.
+    // Instantané géométrique de la source : l'ancien volume peut être
+    // recyclé le même pas (Infini), donc ne pas y conserver un pointeur.
+    struct Origine {
+        FString matiere;
+        int secteur=-1;
+        float longueur=3400.f,ouverture=.18f;
+        bool electrique=false;
+    } origine{};
 };
 
 class Partie
 {
 public:
+    Partie()=default;
+    explicit Partie(ERicocheyBareme bareme) : Bareme(bareme) {}
+    ERicocheyBareme bareme() const { return Bareme; }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    uint64 trajectoireQA() const { return Simulation.TrajectoryFingerprint(); }
+#endif
     // Le menu décide des déverrouillages. Un pack absent ne doit jamais
     // démarrer une autre campagne à l'insu du joueur.
     bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
     void rejouer();
+    // Démo publique : entrée séparée, même moteur, route qualifiée et sans profil.
+    static constexpr unsigned secondesPresentation=180;
+    bool demarrerPresentation();
+    void croisiereRapide(bool active){Simulation.SetCroisiereRapide(active);}
+    FRicocheyInputFrame pilotePresentation() const;
+
     bool demarrerArcade();
     bool demarrerVoyage(int debutChapitre=0,int polarite=0);
+    bool reprendreVoyage(const voyage::Reprise& reprise);
+    bool voyageLong() const {return SalleArcade&&VoyageLong;}
+    voyage::Reprise sauvegardeVoyage() const;
+
     int chapitreVoyage(int section) const;
     bool ancreVoyage(int chapitre,int section) const {
         return SalleArcade&&chapitre>=0&&chapitre<7&&AncresVoyage[chapitre]==section;
@@ -45,24 +71,37 @@ public:
         return demarrerInfini(graine,premiere,difficulte);
     }
     void collerBilleQA(){Simulation.SetQaGlue();}
+    bool validationSasQA(int i,bool apercu=false) const;
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}
     void sectionCoqueQA(const FRicocheyStageData& section){
         LevelPack.Stage(CurrentStageIndex)=section;
         ResetGateTraversalState();
         PoseForcee=false;
     }
+    bool sectionSuivanteCoqueQA(const FRicocheyStageData& section){
+        const int i=prochaineSection();
+        if(i<0||!LevelPack.IsValidIndex(i))return false;
+        LevelPack.Stage(i)=section;
+        preparerApercu(false);
+        return true;
+    }
+    void approcheRaquetteQA(FVector2D bille,FVector2D raquette,float profondeur,float vitesse){
+        Simulation.SetQaPaddleCollisionState(bille,raquette,profondeur,vitesse);
+        PoseForcee=false;
+        ResetGateTraversalState();
+    }
     // Les mêmes paramètres que les captures de développement Unreal.
-    void poseQA(double distance,float bille,int score,float temps){
+    void poseQA(double distance,float bille,int score,float temps,bool garderLaCasse=false){
         Simulation.SetQaState(distance,bille,score,temps);
         PoseForcee=true;
-        ResetGateTraversalState();
+        if(!garderLaCasse)ResetGateTraversalState();
     }
 #endif
     // Vise et avance comme le pilote de démonstration du jeu.
     FRicocheyInputFrame pilote() const;
     // Protection de la mise en scène de la démo, sans modifier le jeu manuel.
     struct PointVue {double x=0,y=0,z=0;};
-    PointVue vueSecurisee() const;
+    PointVue vueSecurisee(bool confort=false) const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
@@ -80,13 +119,16 @@ public:
     FVector2D monde() const { return DemiMonde; }
     float demiRaquette() const { return Simulation.GetEffectivePaddleHalf(DemiMonde); }
     float temps() const { return static_cast<float>(etat().Tick * FRicocheySimulation::FixedDeltaSeconds); }
-    float focale() const;
+    float focale(bool confort=false) const;
     float boost() const { return Boost; }
     float chocCoque() const {
         return ChocCoqueTick>0?std::clamp(1.f-float(etat().Tick-ChocCoqueTick)/96.f,0.f,1.f):0.f;
     }
 
-    bool casse(int i) const { return ObstacleBrokenStates.IsValidIndex(i) && ObstacleBrokenStates[i]; }
+    bool casse(int i,bool apercu=false) const {
+        const auto& obstacles=apercu?Apercu.Casses:ObstacleBrokenStates;
+        return obstacles.IsValidIndex(i)&&obstacles[i];
+    }
     bool pris(int i) const { return (i==0&&ancreVoyage(2)&&chargeExpiree())||
         (ancreVoyage(3)&&BalisesRangees)||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
@@ -101,9 +143,11 @@ public:
 
 private:
     struct Route {double libre;FVector2D axe;int solide;};
-    Route navigation(double de,double a,float marge,FVector2D axe,float t) const;
+    Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
+    bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false) const;
     void ResetGateTraversalState();
+    void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
     bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
@@ -115,6 +159,7 @@ private:
 
     FRicocheyLevelPack LevelPack;
     FRicocheySimulation Simulation;
+    ERicocheyBareme Bareme=ERicocheyBareme::Oracle;
     FVector2D DemiMonde{462.0, 260.0};
     int CurrentStageIndex = 0;
     bool Victoire = false;
@@ -129,6 +174,12 @@ private:
     int PorteTouchee = -1;
     int ObstacleTouche = -1;
     TArray<ContactVisuel> ContactsVisuels;
+    struct EtatApercu {
+        int indice=-1;
+        TArray<uint8> Portes,Obstacles;
+        TArray<int32> Vies;
+        TArray<bool> Casses;
+    } Apercu;
     TArray<uint8> GateTraversalStates;
     TArray<uint8> ObstacleTraversalStates;
     TArray<int32> ObstacleHitPoints;

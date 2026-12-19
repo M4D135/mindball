@@ -2,8 +2,16 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#include "VolumeObstacle.hpp"
+#include "VolumeSphereMobile.hpp"
+#include "VolumeBrique.hpp"
+#include "VolumeBriqueMobile.hpp"
+#include "VolumeBumper.hpp"
 #include "Infini.hpp"
 #include "BossVoyage.hpp"
+#include "TrameAmiga.hpp"
+#include <cstdlib>
+#include "CloisonBriques.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
@@ -22,6 +30,29 @@ constexpr uint8 GateScoredMask = 0x80;
 constexpr uint8 GateBefore = 0;
 constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
+ContactVisuel ancrer(ContactVisuel c,const FRicocheyStageData& section,
+                     double decalage,int secteur,FVector2D monde,
+                     const FRicocheyGateData* porte=nullptr,bool electrique=false)
+{
+    const double z=c.profondeur-decalage;
+    double avant=std::max(0.,section.Span-z),arriere=std::max(0.,z);
+    for(const auto& g:section.Gates){
+        if(g.Z<=z)arriere=std::min(arriere,z-g.Z);
+        else avant=std::min(avant,g.Z-z);
+    }
+    c.origine={section.Theme.Wall,secteur,float(std::clamp(avant+arriere,600.,12000.)),.18f,electrique};
+    if(porte){
+        float aire=0.f;
+        for(const auto& h:porte->Holes){
+            const auto forme=h.Shape.ToLower();
+            const float facteur=(forme=="round"||forme=="circle"||forme=="ellipse")?PI/4:
+                (forme=="triangle"||forme=="losange"||forme=="diamond")?.5f:1.f;
+            aire+=facteur*std::max(0.f,h.Width*h.Height);
+        }
+        c.origine.ouverture=float(std::clamp(aire/std::max(1.,4*monde.X*monde.Y),0.,.92));
+    }
+    return c;
+}
 uint64 nouvelleGraine(){
     // Une source système au démarrage du processus puis une permutation
     // bijective du compteur : deux départs du même processus sont distincts.
@@ -57,7 +88,7 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     PorteTouchee = ObstacleTouche = -1;
     Simulation.SetDifficulty(difficulte);
     ContactsVisuels.Reset();
-    Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode);
+    Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode, Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(CurrentStageIndex, false);
     ResetGateTraversalState();
@@ -80,7 +111,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
     ContactsVisuels.Reset();PoseForcee=false;
     Simulation.SetDifficulty(difficulte);
     Simulation.Reset(FString::Printf("DERIVE-%llu",static_cast<unsigned long long>(GraineInfini)),
-                     ERicocheyRunMode::Infinite);
+                     ERicocheyRunMode::Infinite, Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(int(PositionInfini),false);
     ResetGateTraversalState();
@@ -127,6 +158,10 @@ bool Partie::demarrerArcade()
     ouverture.Mode="slider";ouverture.Axis="x";ouverture.Amplitude=66;ouverture.Period=3.8f;
     diaphragme.Holes.Add(ouverture);
     resonance.Gates.Add(diaphragme);
+    // Une seule rencontre : à droite après le diaphragme, hors axe de traversée.
+    FRicocheyPowerUpData ganja;ganja.Id="capsule-ganja";ganja.Kind="ganja";
+    ganja.X=176.f;ganja.Y=-48.f;ganja.Z=2400.f;
+    resonance.PowerUps.Add(ganja);
     LevelPack.Stages.Add(resonance);
     // Pont de maintenance : la formation a deux lignes et laisse un
     // couloir central. La capsule est un choix, pas une clé obligatoire.
@@ -197,6 +232,7 @@ bool Partie::demarrerArcade()
         dephaseur.Obstacles.Add(barrette);
     }
     dephaseur.Gates.Add(porte("dephaseur-sortie",3100.f,125.f,"rect",622,476));
+    cloisonbriques::ajouter(dephaseur);
     LevelPack.Stages.Add(dephaseur);
     // Le réacteur reprend le geste de la course arcade : viser, choisir
     // quand relancer l'accélération et garder le point central lisible.
@@ -228,7 +264,7 @@ bool Partie::demarrerArcade()
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
     PoseForcee=false;
     Simulation.SetDifficulty(1);
-    Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1);
+    Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(0,false);
     ResetGateTraversalState();
@@ -273,6 +309,29 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
             for(auto& o:stage.PowerUps)o.Z*=echelle;
             for(auto& o:stage.Magnets){o.Z*=echelle;o.Reach*=echelle;}
             for(auto& o:stage.Finishes)o.Z*=echelle;
+            // Une respiration après les premières salles, au-delà de
+            // toutes les cargaisons mobiles et à distance du dernier sas.
+            // La Chambre de résonance conserve son propre rendez-vous.
+            if(c==0&&i==4){
+                FRicocheyPowerUpData pause;
+                pause.Id="capsule-ganja-respiration";pause.Kind="ganja";
+                pause.X=112.f;pause.Y=-63.f;pause.Z=7020.f;
+                stage.PowerUps.Add(pause);
+            }
+            // Une paire hors axe au début de la section 75, bien avant
+            // le premier panneau et assez tôt pour vivre les 10 s de vision.
+            if(c==2&&i==20)for(int signe:{-1,1}){
+                FRicocheyPowerUpData choix;
+                choix.Id=signe<0?"realite-rouge":"realite-bleue";
+                choix.Kind=choix.Id;choix.X=208.f*signe;choix.Y=-34.f;choix.Z=960.f*echelle;
+                stage.PowerUps.Add(choix);
+            }
+            if(LevelPack.Num()==cloisonbriques::sectionPrisme)
+                cloisonbriques::ajouterPrisme(stage);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(!std::getenv("RICOCHEY_QA_TRAME_TEMOIN"))
+#endif
+                trameamiga::adapter(stage,LevelPack.Num());
             total+=stage.Span;
             LevelPack.Stages.Add(std::move(stage));
         }
@@ -299,6 +358,32 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
     return true;
 }
 
+bool Partie::reprendreVoyage(const voyage::Reprise& r){
+    if(!r.valide()||r.terminee())return false;
+    Bareme=r.bareme==2?ERicocheyBareme::Ferro:ERicocheyBareme::Oracle;
+    if(!demarrerVoyage())return false;
+    if(!LevelPack.IsValidIndex(r.section))return false;
+    CurrentStageIndex=r.section;
+    SortieArcade=r.section>0;
+    // Le choix est durable seulement après la chambre des balises.
+    if(r.section>AncresVoyage[3]&&r.polarite){
+        PolariteVoyage=r.polarite;BalisesRangees=true;
+        auto& suite=LevelPack.Stage(AncresVoyage[4]);
+        suite.Gates[0].Holes[0].X=125.f*PolariteVoyage;
+        suite.Theme.Hue=PolariteVoyage<0?.55f:.09f;
+    }
+    Simulation.ResetStage(CurrentStageIndex,false);
+    Simulation.RestaurerDebutVoyage(r.score,r.vies,r.tick,r.bouclier);
+    ResetGateTraversalState();
+    return true;
+}
+voyage::Reprise Partie::sauvegardeVoyage() const{
+    const auto& e=etat();
+    return {victoire()?voyage::sections:CurrentStageIndex,PolariteVoyage,
+            std::clamp(e.Score,0,100000000),std::clamp(e.Lives,1,9),
+            std::clamp<int64>(e.Tick,0,1000000000),e.bShield,int(Bareme)};
+}
+
 int Partie::noyauxDetruits() const{
     if(!bossvoyage::estBoss(stage()))return 0;
     int n=0;
@@ -313,6 +398,99 @@ int Partie::ciblesArcade() const
     int n=0;
     for(int i=0;i<6;++i)n+=casse(i)?1:0;
     return n;
+}
+
+bool Partie::demarrerPresentation(){
+    // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
+    // stable, indépendante de la graine des vraies parties Infini.
+    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1))return false;
+    croisiereRapide(false); // la Démo ne suit jamais un profil de difficulté ou de vitesse
+    // Ravitaillements réels du parcours de présentation, visibles avant
+    // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
+    auto& secteur=LevelPack.Stage(CurrentStageIndex);
+    for(const auto& [nom,z]:std::array<std::pair<const char*,float>,3>{{
+            {"shield",1220.f},{"realite-bleue",1870.f},{"x2",2650.f}}}){
+        FRicocheyPowerUpData objet;
+        objet.Id=FString::Printf("demo-ramassage-%s",nom);
+        objet.Kind=nom;objet.Z=z;
+        secteur.PowerUps.Add(objet);
+    }
+    ResetGateTraversalState();
+    return true;
+}
+
+FRicocheyInputFrame Partie::pilotePresentation() const{
+    auto commande=pilote();
+    const auto& e=etat();
+    commande.bBoost=false;
+    if(e.bBallStuck){
+        commande.bAdvance=false;
+        commande.bLaunch=true;
+        return commande;
+    }
+    if(e.bServiceDiffere){
+        // Sans bille visible à suivre, viser une ouverture réelle plutôt
+        // que poursuivre l'ancien point de renvoi pendant toute la démo.
+        const auto m=monde();
+        const double r=demiRaquette();
+        const double rx=std::max(40.,m.X-r),ry=std::max(40.,m.Y-r);
+        const FVector2D depart{e.Paddle.X*rx,-e.Paddle.Y*ry};
+        const auto z=e.Travel+1.;
+        const float t=temps()+1.f/120.f;
+        double proche=1.e30;FVector2D cible=depart;
+        auto sonder=[&](FVector2D q){
+            const double bx=std::max(40.,m.X-BallRadius),by=std::max(40.,m.Y-BallRadius);
+            if(std::abs(q.X)>std::min(rx,.92*bx)||std::abs(q.Y)>std::min(ry,.78*by))return;
+            const double distance=std::hypot(q.X-depart.X,q.Y-depart.Y);
+            if(distance>=proche||!champLibre({q.X/bx,-q.Y/by},z,{q.X/bx,-q.Y/by},z))return;
+            for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+                if(!niveau)continue;
+                for(const auto& g:niveau->Gates){
+                    if(g.bBreakable&&g.Holes.IsEmpty())continue;
+                    const double a=origine+g.Z,b=a+std::clamp(g.Thickness,40.f,700.f);
+                    const double d=std::max({a-z,z-b,0.});
+                    if(d>=BallRadius)continue;
+                    bool libre=false;
+                    const float disque=float(std::sqrt(BallRadius*BallRadius-d*d));
+                    for(auto& h:g.Holes)
+                        libre|=FRicocheyLevelPack::OpeningAdmits(
+                            FRicocheyLevelPack::EffectiveOpening(h,t,m),q,disque);
+                    if(!libre)return;
+                }
+            }
+            proche=distance;cible=q;
+        };
+        for(const auto& g:stage().Gates){
+            if(z<g.Z-BallRadius||z>g.Z+std::clamp(g.Thickness,40.f,700.f)+BallRadius)continue;
+            for(const auto& h:g.Holes){
+                const auto f=FRicocheyLevelPack::EffectiveOpening(h,t,m);
+                sonder(FRicocheyLevelPack::OpeningPassCenter(f));
+            }
+        }
+        // Une caisse latérale peut aussi barrer le service : un axe
+        // alternatif reste une commande normale, jamais un déplacement forcé.
+        for(double x:{-.7,-.35,0.,.35,.7})for(double y:{-.7,-.35,0.,.35,.7})sonder({x*rx,y*ry});
+        if(proche<1.e29){
+            const double pas=.60*FRicocheyAutoPilotBrain::HumanPaddleSpeed*FRicocheySimulation::FixedDeltaSeconds;
+            commande.PaddleX=float((depart.X+std::clamp(cible.X-depart.X,-pas,pas))/rx);
+            commande.PaddleY=float(-(depart.Y+std::clamp(cible.Y-depart.Y,-pas,pas))/ry);
+        }
+        return commande;
+    }
+    // Une poussée courte en début d'atelier, puis décélération normale.
+    // L'espace complet est libre et pas seulement le centre d'un trou :
+    // un cadrage qui s'élargit sous poussée ne découvre aucun volume caché.
+    const double trajet=e.Travel;
+    auto libre=[&](double z,double fin){return fin<trajet-640.||z>trajet+920.;};
+    bool degage=trajet+920.<stage().Span;
+    for(const auto& g:stage().Gates)degage&=libre(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f));
+    for(const auto& o:stage().Obstacles){
+        // Sphère conservative sur l'axe du tunnel (y compris les rotations).
+        const double centre=o.Z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
+        degage&=libre(centre-rayon,centre+rayon);
+    }
+    commande.bBoost=commande.bAdvance&&degage&&trajet>=72.&&trajet<=460.&&!obstructionDemo();
+    return commande;
 }
 
 void Partie::rejouer()
@@ -369,7 +547,7 @@ int Partie::obstructionDemo() const
             if(!ouvert)return 1;
         }
         for(int i=0;i<s.Obstacles.Num();++i){
-            if(courant&&casse(i))continue;
+            if(casse(i,!courant))continue;
             const auto& b=s.Obstacles[i];
             const float a=b.RotationY*PI/180.f,h=b.RotationX*PI/180.f;
             const double rayon=.5*(b.Depth*std::abs(std::cos(a)*std::cos(h))+
@@ -388,7 +566,7 @@ int Partie::obstructionDemo() const
 // Vaisseau sur rails : une ouverture réelle ou une voie latérale peut
 // guider le pilote. Sans voie libre, aucun franchissement en profondeur.
 // La bille conserve ses propres contacts (rebond, dégâts et bonus).
-Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t) const
+Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour) const
 {
     if(a<de)std::swap(a,de);
     Route route{a,axe,0};
@@ -440,7 +618,7 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
                 if(!ouverture)return false;
             }
             for(int i=0;i<tranche.stage->Obstacles.Num();++i){
-                if(tranche.origine==0&&casse(i))continue;
+                if(casse(i,tranche.origine!=0.))continue;
                 const auto& b=tranche.stage->Obstacles[i];
                 const double z=tranche.origine+b.Z,centre=z+b.Depth*.5;
                 const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
@@ -454,6 +632,7 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
         return true;
     };
     if(libre(axe))return route;
+    if(!chercherDetour)return {de,axe,2};
     double meilleur=1.e30;
     auto candidat=[&](FVector2D p){
         const auto d=p-axe;
@@ -479,7 +658,7 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
             if(!dansTrou)borne(z,1);
         }
         for(int i=0;i<tranche.stage->Obstacles.Num();++i){
-            if(tranche.origine==0&&casse(i))continue;
+            if(casse(i,tranche.origine!=0.))continue;
             const auto& b=tranche.stage->Obstacles[i];
             const double z=tranche.origine+b.Z,centre=z+b.Depth*.5,rayon=.5*std::hypot(b.Width,b.Height,b.Depth);
             const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
@@ -500,8 +679,8 @@ Partie::Route Partie::navigation(double de,double a,float marge,FVector2D axe,fl
     if(route.solide==0)return {de,axe,2};
     return route;
 }
-Partie::PointVue Partie::vueSecurisee() const{
-    const double z=etat().Travel-focale();
+Partie::PointVue Partie::vueSecurisee(bool confort) const{
+    const double z=etat().Travel-focale(confort);
     if(PoseForcee)return {0,0,z};
     constexpr float marge=18;
     const auto proche=navigation(z-5,z+5,marge,{},temps());
@@ -510,13 +689,69 @@ Partie::PointVue Partie::vueSecurisee() const{
     // Décalage annoncé avant l'ouverture ; retour au centre derrière elle.
     // Les échantillons sont pris en espace monde, pas dans l'écran ou le fondu.
     constexpr double portee=160;
+    // Un sas isolé possède deux bords réels et une seule voie latérale.
+    // Ne pas faire dépendre la trajectoire de l'œil d'une marche de 32 cm
+    // avant sa face. Une caisse ou plusieurs sas rapprochés gardent le
+    // planificateur existant ; on ne déplace ni le Z ni la focale.
+    const FRicocheyGateData* sas=nullptr;
+    double bord=0.,debut=0.,fin=0.;
+    const auto tranches={std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}};
+    for(const auto& [niveau,origine]:tranches){
+        if(!niveau)continue;
+        for(const auto& g:niveau->Gates){
+            const auto avant=origine+g.Z, arriere=avant+std::clamp(g.Thickness,40.f,700.f);
+            if(z+portee<avant-marge-5.||z-portee>arriere+marge+5.)continue;
+            sas=&g;debut=avant;fin=arriere;
+            bord=z<avant?avant-marge-5.:arriere+marge+5.;
+        }
+    }
+    bool isole=sas&&sas->Holes.Num()==1;
+    // Déterminer le voisinage par le sas, non par la position instantanée
+    // de l'œil : l'entrée d'une caisse dans la fenêtre n'est pas un switch.
+    const auto procheSas=[&](double a,double b){
+        return a<=fin+2*(portee+marge+5.)&&b>=debut-2*(portee+marge+5.);
+    };
+    if(isole)for(const auto& [niveau,origine]:tranches){
+        if(!niveau)continue;
+        for(const auto& g:niveau->Gates)
+            if(&g!=sas&&procheSas(origine+g.Z,origine+g.Z+std::clamp(g.Thickness,40.f,700.f)))isole=false;
+        for(const auto& b:niveau->Obstacles){
+            const bool incline=std::abs(b.RotationX)>.01f||std::abs(b.RotationY)>.01f;
+            const auto c=origine+b.Z+b.Depth*.5;
+            const auto r=incline?.5*std::hypot(b.Width,b.Height,b.Depth):b.Depth*.5;
+            if(procheSas(c-r,c+r))isole=false;
+        }
+    }
+    if(isole){
+        const double signe=bord>z?1.:-1.;
+        const auto autre=navigation(bord+signe*.1-5.,bord+signe*.1+5.,marge,{},temps());
+        if(!autre.solide){
+            const double u=std::clamp(1.-std::abs(bord-z)/portee,0.,1.);
+            const auto cible=autre.axe*(u*u*(3.-2.*u));
+            if(!navigation(z-5.,z+5.,marge,cible,temps(),false).solide)
+                return {cible.X,cible.Y,z};
+        }
+    }
     for(const double d:{32.,64.,96.,128.,160.}){
         for(const double sens:{1.,-1.}){
             const double p=z+sens*d;
             const auto loin=navigation(p,p,marge,{},temps());
             if(!loin.solide&&(loin.axe.X!=0||loin.axe.Y!=0)){
                 const double u=std::clamp(1.-(d-24.)/portee,0.,1.);const double poids=u*u*(3.-2.*u);
-                return {loin.axe.X*poids,loin.axe.Y*poids,z};
+                // L'axe du sas anticipé est valide là-bas, pas forcément
+                // ici. Interdire à l'œil de pénétrer une caisse voisine.
+                const auto cible=loin.axe*poids;
+                if(!navigation(z-5,z+5,marge,cible,temps(),false).solide)
+                    return {cible.X,cible.Y,z};
+                // L'axe neutre vient d’être validé à cette profondeur.
+                // Aller jusqu’au bord libre, pas jusque dans le décor.
+                double bon=0.,obstrue=1.;
+                for(unsigned i=0;i<8;++i){
+                    const double f=(bon+obstrue)*.5;
+                    if(navigation(z-5,z+5,marge,cible*f,temps(),false).solide)obstrue=f;
+                    else bon=f;
+                }
+                return {cible.X*bon,cible.Y*bon,z};
             }
         }
     }
@@ -548,13 +783,13 @@ void Partie::souris(FRicocheyInputFrame& entree, double x, double y, double larg
     entree.PaddleY = static_cast<float>(std::clamp(1 - y / hauteur * 2, -1.0, 1.0));
 }
 
-float Partie::focale() const
+float Partie::focale(bool confort) const
 {
     constexpr float degre = 0.01745329252f;
     const float h = static_cast<float>(DemiMonde.Y);
     const float base = 2.0f * std::atan(h / 600.0f) * 1.15f / degre;
     const float vitesse = 4.0f * std::clamp(etat().Speed / 1400.0f, 0.0f, 1.0f) * (1 - Boost);
-    const float angle = std::clamp(base + (93.0f - base) * Boost + vitesse, 30.0f, 132.0f);
+    const float angle = std::clamp(confort?base:base + (93.0f - base) * Boost + vitesse, 30.0f, 132.0f);
     return h / std::tan(angle * degre * 0.5f);
 }
 
@@ -581,6 +816,166 @@ const FRicocheyStageData* Partie::suivant() const
 {
     const int index = prochaineSection();
     return index < 0 ? nullptr : &LevelPack.Stage(index);
+}
+
+bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee) const{
+    const auto m=monde();
+    const auto mondeXY=[&](FVector2D p){
+        return FVector2D(p.X*std::max(40.,m.X-BallRadius),-p.Y*std::max(40.,m.Y-BallRadius));
+    };
+    a=mondeXY(a);b=mondeXY(b);
+    constexpr double eps=1e-8;
+    const auto dt=FRicocheySimulation::FixedDeltaSeconds;
+    auto coupe=[&](double front,double fond,double& lo,double& hi){
+        if(std::abs(z1-z0)<eps)return z0>=front&&z0<=fond;
+        lo=(front-z0)/(z1-z0);hi=(fond-z0)/(z1-z0);
+        if(lo>hi)std::swap(lo,hi);
+        lo=std::max(lo,0.);hi=std::min(hi,1.);
+        return lo<=hi;
+    };
+    const auto instant=[&](double f){return float((double(etat().Tick)-1.+f)*dt);};
+    for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+        if(!niveau)continue;
+        for(const auto& g:niveau->Gates){
+            if(g.bBreakable&&g.Holes.IsEmpty())continue; // Forme historique sans contrat de profondeur.
+            const auto z=origine+g.Z;
+            double lo=0.,hi=1.;
+            const double fond=z+std::clamp(g.Thickness,40.f,700.f);
+            if(!coupe(z,fond,lo,hi))continue;
+            // Une frontière seule abandonnée ne constitue pas un trajet
+            // à travers une épaisseur. Les points intérieurs, si.
+            if(hi-lo<eps)continue;
+            const auto ouverte=[&](const FRicocheyHoleData& h,double f){
+                const auto p=a+(b-a)*f;
+                return FRicocheyLevelPack::OpeningAdmits(
+                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,0.f);
+            };
+            if(collee){
+                // Deux ouvertures disjointes ne permettent pas un saut
+                // de souris à travers le montant qui les sépare. On peut
+                // cependant passer d'un trou à l'autre là où ils se
+                // chevauchent vraiment. Le mouvement de la porte lit
+                // la même phase que le rendu au milieu de l'intervalle.
+                const auto lie=[&](const auto& soi,double u,double v,unsigned niveau){
+                    const double milieu=(u+v)*.5;
+                    bool avant=false,pendant=false,apres=false;
+                    for(const auto& h:g.Holes){
+                        const bool aa=ouverte(h,u),bb=ouverte(h,milieu),cc=ouverte(h,v);
+                        if(aa&&bb&&cc)return true;
+                        avant|=aa;pendant|=bb;apres|=cc;
+                    }
+                    if(niveau==6||!avant||!pendant||!apres)return false;
+                    return soi(soi,u,milieu,niveau+1)&&soi(soi,milieu,v,niveau+1);
+                };
+                if(!lie(lie,lo,hi,0))return false;
+                continue;
+            }
+            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
+                bool libre=false;
+                for(const auto& h:g.Holes)libre|=ouverte(h,f);
+                if(!libre)return false;
+            }
+        }
+        for(int k=0;k<niveau->Obstacles.Num();++k){
+            const auto& o=niveau->Obstacles[k];
+            if(casse(k,origine!=0.))continue;
+            double lo=0.,hi=1.;const auto z=origine+o.Z;
+            const bool incline=std::abs(o.RotationX)>.01||std::abs(o.RotationY)>.01;
+            if(incline||collee){
+                using namespace volume_obstacle;
+                // La silhouette du bumper n'est jamais celle de son
+                // champ Shape : Scene lui donne son propre maillage.
+                if(o.Width<=0.||o.Height<=0.||o.Depth<=0.)continue;
+                if(o.Kind.Equals("bumper",ESearchCase::IgnoreCase)){
+                    if(o.Mode!="fixed"&&o.Mode!="move_x"&&o.Mode!="move_y")continue;
+                    const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
+                    if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
+                    volume_bumper::Compte compte;
+                    const auto dedans=[&](P p){return volume_bumper::dedans(p,compte);};
+                    const double d=double(etat().Tick);
+                    const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                        (d-1.)*dt,d*dt,lo,hi,true,volume_bumper::peutContenir,dedans);
+                    if(mobile.contact)return false;
+                    continue;
+                }
+                const auto forme=o.Shape=="pyramid"?std::optional{Forme::pyramide}:
+                    o.Shape=="cone"?std::optional{Forme::cone}:
+                    o.Shape=="cylinder"?std::optional{Forme::cylindre}:
+                    o.Shape=="sphere"&&o.Mode=="fixed"?std::optional{Forme::sphere}:std::nullopt;
+                const bool sphereMobile=o.Shape=="sphere"&&(o.Mode=="move_x"||o.Mode=="move_y"||o.Mode=="move_ab");
+                // Les formes restantes rendues en Brick ne sont
+                // traitées à pose fixe ou en mouvement ; jamais un bumper/sphère.
+                const bool briqueFixe=!forme&&o.Shape!="sphere"&&o.Mode=="fixed";
+                const bool briqueMobile=!forme&&o.Shape!="sphere"&&(o.Mode=="move_x"||o.Mode=="move_y"||o.Mode=="move_ab");
+                if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile)continue;
+                const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
+                if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
+                if(collee&&o.Mode!="fixed"){
+                    const auto dedans=[&](P p){
+                        return forme?volume_obstacle::coupe(*forme,p,p):
+                            o.Shape=="sphere"?volume_obstacle::coupe(Forme::sphere,p,p):volume_brique::dedans(p);
+                    };
+                    // Vérifier le terminus et divers points physiques
+                    // avant de raffiner : un budget épuisé à l'entrée
+                    // ne doit pas faire oublier ce terminus prouvé.
+                    auto exact=[&](double f){
+                        const auto p=a+(b-a)*f;
+                        return dedans(local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
+                                             centre,{p.X,p.Y,std::lerp(z0,z1,f)}));
+                    };
+                    if(exact(hi))return false;
+                    for(double h:{.5,.25,.75,.125,.375,.625,.875})
+                        if(exact(std::lerp(lo,hi,h)))return false;
+                }
+                if(sphereMobile){
+                    const double temps0=(double(etat().Tick)-1.)*dt;
+                    const auto mobile=sphere_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                        temps0,double(etat().Tick)*dt,lo,hi);
+                    if(mobile.contact)return false;
+                    continue;
+                }
+                if(briqueMobile){
+                    const double temps0=(double(etat().Tick)-1.)*dt;
+                    const auto mobile=brique_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                        temps0,double(etat().Tick)*dt,lo,hi);
+                    if(mobile.contact)return false;
+                    continue;
+                }
+                const auto versLocal=[&](double f){
+                    const auto p=a+(b-a)*f;
+                    return local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
+                                 centre,{p.X,p.Y,std::lerp(z0,z1,f)});
+                };
+                if(o.Mode=="fixed"){
+                    const auto a=versLocal(lo),b=versLocal(hi);
+                    if(briqueFixe?volume_brique::coupe(a,b):volume_obstacle::coupe(*forme,a,b))return false;
+                }else if(collee&&forme){
+                    // Une cible absolue peut sauter d'un bord à l'autre
+                    // en un seul pas. Pour les silhouettes mobiles
+                    // convexes, chercher aussi dans les sous-intervalles
+                    // de la vraie corde relative.
+                    const auto enveloppe=[](P a,P b,double marge){
+                        const double e=1./(1.+2.*(marge+4.e-6));
+                        const auto dilater=[&](P p){return P{p.x*e,p.y*e,p.z*e};};
+                        return volume_obstacle::coupe(Forme::boite,dilater(a),dilater(b));
+                    };
+                    const auto dedans=[&](P p){return volume_obstacle::coupe(*forme,p,p);};
+                    const double debut=(double(etat().Tick)-1.)*dt;
+                    const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                        debut,double(etat().Tick)*dt,lo,hi,false,enveloppe,dedans);
+                    if(mobile.contact)return false;
+                }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
+                    const auto p=versLocal(f);
+                    if(volume_obstacle::coupe(*forme,p,p))return false;
+                }
+                continue;
+            }
+            if(!coupe(z,z+o.Depth,lo,hi)||hi-lo<eps)continue;
+            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi})
+                if(FRicocheyLevelPack::ObstacleContainsBall(o,a+(b-a)*f,instant(f),m,0.f))return false;
+        }
+    }
+    return true;
 }
 
 void Partie::pas(const FRicocheyInputFrame& entree)
@@ -630,6 +1025,83 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
         if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
     }
+    if(!PoseForcee){
+        commandes.ContexteRaquette=this;
+        commandes.ContactRaquette=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
+            return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1);
+        };
+    }
+    if(!PoseForcee)commandes.SortieSphereLibre=[](const void* ctx,FVector2D q,double z){
+        const auto& p=*static_cast<const Partie*>(ctx);
+        const auto m=p.monde();
+        const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+        for(const auto& [niveau,origine]:{std::pair{&p.stage(),0.},std::pair{p.suivant(),double(p.stage().Span)}}){
+            if(!niveau)continue;
+            for(const auto& g:niveau->Gates){
+                if(g.bBreakable&&g.Holes.IsEmpty())continue;
+                const double devant=origine+g.Z,derriere=devant+std::clamp(g.Thickness,40.f,700.f);
+                const double distance=std::max({devant-z,z-derriere,0.});
+                if(distance>=BallRadius)continue;
+                const float section=float(std::sqrt(BallRadius*BallRadius-distance*distance));
+                bool libre=false;
+                for(const auto& h:g.Holes)
+                    libre|=FRicocheyLevelPack::OpeningAdmits(
+                        FRicocheyLevelPack::EffectiveOpening(h,p.temps(),m),xy,section);
+                if(!libre)return false;
+            }
+        }
+        return true;
+    };
+    if(!PoseForcee&&avant.bBallStuck){
+        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
+            return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
+        };
+    }
+    // À bout portant, l'arrêt de la sphère peut précéder le débouché du
+    // vaisseau ce pas-ci. Laisser sa place au renvoi avant de valider le pas ;
+    // le contact et son événement sont toujours résolus par le parcours normal.
+    if(!PoseForcee&&!avant.bServiceDiffere&&!avant.bBallStuck&&
+       avant.BallDepthVelocity>0.f && avant.BallDepth<14.f){
+        const auto m=monde();
+        const double debut=avant.Travel+avant.BallDepth;
+        std::optional<FRicocheySimulationState> projet;
+        for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+            if(!niveau)continue;
+            const auto& masques=origine==0.?GateTraversalStates:Apercu.Portes;
+            for(int j=0;j<niveau->Gates.Num();++j){
+                const auto& g=niveau->Gates[j];
+                if(!masques.IsValidIndex(j)||(masques[j]&GateLocationMask)!=GateBefore)continue;
+                const double face=origine+g.Z, contact=face-BallRadius, arret=contact-.5;
+                if(debut>=contact||arret<avant.Travel||arret>avant.Travel+14.)continue;
+                if(!projet){
+                    auto copie=Simulation;
+                    copie.StepFixed(commandes);
+                    projet=copie.GetState();
+                }
+                const auto& v=*projet;
+                if(v.bBallStuck||v.bServiceDiffere||v.Travel<=arret||v.Travel+v.BallDepth<contact)continue;
+                const auto alpha=std::clamp(((origine!=0.?contact:face)-debut)/(v.Travel+v.BallDepth-debut),0.,1.);
+                const auto q=FMath::Lerp(avant.Ball,v.Ball,float(alpha));
+                const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+                const float t=float((double(avant.Tick)+alpha)*FRicocheySimulation::FixedDeltaSeconds);
+                if(BallFitsOpening(g,xy,t,m))continue;
+                const double limite=commandes.TravelLimit<0?arret:std::min(commandes.TravelLimit,arret);
+                // Le pas raccourci doit encore atteindre la face et la vraie
+                // ouverture doit rester opaque, sinon le frein serait fictif.
+                auto copie=Simulation;
+                auto test=commandes;test.TravelLimit=limite;
+                copie.StepFixed(test);
+                const auto& court=copie.GetState();
+                const double zCourt=court.Travel+court.BallDepth;
+                if(court.bServiceDiffere||court.bBallStuck||zCourt<contact)continue;
+                const auto f=std::clamp(((origine!=0.?contact:face)-debut)/(zCourt-debut),0.,1.);
+                const auto qc=FMath::Lerp(avant.Ball,court.Ball,float(f));
+                const FVector2D xc{qc.X*std::max(40.,m.X-BallRadius),-qc.Y*std::max(40.,m.Y-BallRadius)};
+                if(!BallFitsOpening(g,xc,float((double(avant.Tick)+f)*FRicocheySimulation::FixedDeltaSeconds),m))
+                    commandes.TravelLimit=limite;
+            }
+        }
+    }
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
@@ -653,6 +1125,10 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
     }
     ProcessStageProgress(avant, apres);
+    if(cloisonbriques::presente(stage())){
+        for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
+            if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
+    }
     if(bossvoyage::estBoss(stage())&&noyauxDetruits()>=bossvoyage::requis(stage())){
         if(!OuvertureBossTick)OuvertureBossTick=etat().Tick;
         bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),noyauxDetruits(),
@@ -684,6 +1160,13 @@ void Partie::AdvanceStage()
         return;
     }
     if(ancreVoyage(2))ChargePriseArchive=Simulation.IsPowerUpTaken(0);
+    // Chaque sas de boss démarre fermé et doit retenir le vaisseau
+    // avant sa rangée de cibles. Le tick du boss précédent ne l'arme pas.
+    OuvertureBossTick=0;
+    // Les contacts déjà résolus dans le volume d’aperçu font partie
+    // de la même section physique, même si les coordonnées basculent ici.
+    auto passage=std::move(Apercu);
+    const bool raccordVerifie=passage.indice==indiceSuivant();
     CurrentStageIndex = prochain;
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;
@@ -694,6 +1177,56 @@ void Partie::AdvanceStage()
     PorteTouchee = ObstacleTouche = -1;
     PoseForcee=false;
     ResetGateTraversalState();
+    if(raccordVerifie&&passage.Portes.Num()==GateTraversalStates.Num()&&
+       passage.Obstacles.Num()==ObstacleTraversalStates.Num()){
+        GateTraversalStates=std::move(passage.Portes);
+        ObstacleTraversalStates=std::move(passage.Obstacles);
+        ObstacleHitPoints=std::move(passage.Vies);
+        ObstacleBrokenStates=std::move(passage.Casses);
+    }
+}
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+bool Partie::validationSasQA(int i,bool apercu) const
+{
+    const auto& portes=apercu?Apercu.Portes:GateTraversalStates;
+    return portes.IsValidIndex(i)&&(portes[i]&GateScoredMask);
+}
+#endif
+
+void Partie::preparerApercu(bool conserver)
+{
+    const auto* prochain=suivant();
+    if(!prochain){Apercu={};return;}
+    conserver=conserver&&Apercu.indice==indiceSuivant()&&
+        Apercu.Portes.Num()==prochain->Gates.Num()&&Apercu.Obstacles.Num()==prochain->Obstacles.Num();
+    if(!conserver){
+        Apercu={};
+        Apercu.indice=indiceSuivant();
+        Apercu.Portes.Init(0,prochain->Gates.Num());
+        Apercu.Obstacles.Init(0,prochain->Obstacles.Num());
+        Apercu.Casses.Init(false,prochain->Obstacles.Num());
+        for(const auto& o:prochain->Obstacles)
+            Apercu.Vies.Add(o.bBreakable?std::max(1,o.HitPoints):0);
+    }
+    const auto& e=etat();
+    const double z=e.Travel+e.BallDepth;
+    const bool forward=e.Speed+e.BallDepthVelocity>=0.;
+    const double base=stage().Span;
+    const auto suivantEtat=[&](double a,double b){
+        return z<a-BallRadius?GateBefore:z>b+BallRadius?GateAfter:forward?GateInsideForward:GateInsideReverse;
+    };
+    for(int i=0;i<prochain->Gates.Num();++i){
+        const auto& g=prochain->Gates[i];
+        const auto a=base+g.Z;
+        const auto ancien=Apercu.Portes[i]&GateScoredMask;
+        Apercu.Portes[i]=ancien|suivantEtat(a,a+std::clamp(g.Thickness,40.f,700.f));
+    }
+    for(int i=0;i<prochain->Obstacles.Num();++i){
+        const auto& o=prochain->Obstacles[i];
+        const auto a=base+o.Z;
+        Apercu.Obstacles[i]=suivantEtat(a,a+std::clamp(o.Depth,10.f,700.f));
+    }
 }
 
 void Partie::ResetGateTraversalState()
@@ -704,6 +1237,7 @@ void Partie::ResetGateTraversalState()
         ObstacleTraversalStates.Reset();
         ObstacleHitPoints.Reset();
         ObstacleBrokenStates.Reset();
+        Apercu={};
         return;
     }
     const FRicocheyStageData& Stage = LevelPack.Stage(CurrentStageIndex);
@@ -721,6 +1255,7 @@ void Partie::ResetGateTraversalState()
         PowerUp.X = Item.X;
         PowerUp.Y = Item.Y;
         PowerUp.Z = Item.Z;
+        PowerUp.bMasque=cloisonbriques::dependance(Stage,SimPowerUps.Num())>=0;
         PowerUp.Kind = Item.Kind.Equals(TEXT("life"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Life
             : Item.Kind.Equals(TEXT("bigger"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Bigger
             : Item.Kind.Equals(TEXT("smaller"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Smaller
@@ -728,6 +1263,9 @@ void Partie::ResetGateTraversalState()
             : Item.Kind.Equals(TEXT("shield"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Shield
             : Item.Kind.Equals(TEXT("fog"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fog
             : Item.Kind.Equals(TEXT("glue"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Glue
+            : Item.Kind.Equals(TEXT("realite-rouge"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::RealiteRouge
+            : Item.Kind.Equals(TEXT("realite-bleue"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::RealiteBleue
+            : Item.Kind.Equals(TEXT("ganja"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Ganja
             : Item.Kind.Equals(TEXT("slow"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Slow
             : Item.Kind.Equals(TEXT("fast"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Fast
             : Item.Kind.Equals(TEXT("pierce"), ESearchCase::IgnoreCase) ? ERicocheyPowerUpKind::Pierce
@@ -799,6 +1337,7 @@ void Partie::ResetGateTraversalState()
             ? FMath::Max(1, Obstacle.HitPoints)
             : 0;
     }
+    preparerApercu(false);
 }
 
 void Partie::ProcessStageProgress(
@@ -817,13 +1356,30 @@ void Partie::ProcessStageProgress(
     {
         ResetGateTraversalState();
     }
-    // La balle collée suit la raquette et traverse les murs sans collision.
-    // Recaler les états de traversée à la capture et à la relance.
-    if (Current.bBallStuck != Previous.bBallStuck)
-    {
-        ResetGateTraversalState();
+    if(Current.bBallStuck!=Previous.bBallStuck||
+       (Previous.bServiceDiffere&&!Current.bServiceDiffere)){
+        // La prise/relance et un service sûr déplacent l'origine de
+        // traversée, pas le contenu du secteur (bonus, dégâts et score).
+        preparerApercu(true);
+        const double z=Current.Travel+Current.BallDepth;
+        const bool enAvant=Current.Speed+Current.BallDepthVelocity>=0.;
+        const auto depuis=[&](double face,double fond){
+            if(z<face-BallRadius)return GateBefore;
+            if(z>fond+BallRadius)return GateAfter;
+            return enAvant?GateInsideForward:GateInsideReverse;
+        };
+        for(int i=0;i<Stage.Gates.Num();++i){
+            const auto& g=Stage.Gates[i];
+            GateTraversalStates[i]=(GateTraversalStates[i]&GateScoredMask)|
+                depuis(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f));
+        }
+        for(int i=0;i<Stage.Obstacles.Num();++i){
+            const auto& o=Stage.Obstacles[i];
+            ObstacleTraversalStates[i]=depuis(o.Z,o.Z+std::clamp(o.Depth,10.f,700.f));
+        }
     }
-    const bool bBallCollisions = !Current.bBallStuck && !Previous.bBallStuck;
+    const bool bBallCollisions = !Current.bBallStuck && !Previous.bBallStuck
+        && !Current.bServiceDiffere && !Previous.bServiceDiffere;
     const double PreviousAbsoluteDepth = Previous.Travel + Previous.BallDepth;
     const double CurrentAbsoluteDepth = Current.Travel + Current.BallDepth;
     const double DepthDelta = CurrentAbsoluteDepth - PreviousAbsoluteDepth;
@@ -838,299 +1394,321 @@ void Partie::ProcessStageProgress(
                 ? PreviousAbsoluteDepth < Plane && CurrentAbsoluteDepth >= Plane
                 : PreviousAbsoluteDepth > Plane && CurrentAbsoluteDepth <= Plane;
         };
-        for (int32 GateIndex = 0; GateIndex < Stage.Gates.Num() && !bResolvedHit; ++GateIndex)
-        {
-            uint8& Traversal = GateTraversalStates[GateIndex];
-            const FRicocheyGateData& Gate = Stage.Gates[GateIndex];
-            const double Front = Gate.Z;
-            const double Back = Gate.Z + FMath::Clamp(Gate.Thickness, 40.0f, 700.0f);
-            auto Location = [&Traversal]()
+        const auto traiter=[&](const FRicocheyStageData& Section,double Offset,auto& portes,auto& obstacles,
+            auto& vies,auto& casses){
+            for (int32 GateIndex = 0; GateIndex < Section.Gates.Num() && !bResolvedHit; ++GateIndex)
             {
-                return Traversal & GateLocationMask;
-            };
-            auto SetLocation = [&Traversal](const uint8 NewLocation)
-            {
-                Traversal = (Traversal & GateScoredMask) | NewLocation;
-            };
-            auto RegisterPassOnce = [&Traversal, this]()
-            {
-                if ((Traversal & GateScoredMask) == 0)
+                uint8& Traversal = portes[GateIndex];
+                const FRicocheyGateData& Gate = Section.Gates[GateIndex];
+                const double Front = Offset+Gate.Z;
+                const double Back = Front + FMath::Clamp(Gate.Thickness, 40.0f, 700.0f);
+                auto Location = [&Traversal]()
                 {
-                    Simulation.RegisterGatePass();
-                    Traversal |= GateScoredMask;
-                }
-            };
+                    return Traversal & GateLocationMask;
+                };
+                auto SetLocation = [&Traversal](const uint8 NewLocation)
+                {
+                    Traversal = (Traversal & GateScoredMask) | NewLocation;
+                };
+                auto RegisterPassOnce = [&Traversal, this]()
+                {
+                    if ((Traversal & GateScoredMask) == 0)
+                    {
+                        Simulation.RegisterGatePass();
+                        Traversal |= GateScoredMask;
+                    }
+                };
 
-            // Restaurer la traversée si la sphère démarre dans l'épaisseur du mur.
-            // Une balle au plan de la raquette doit pouvoir repartir librement.
-            const bool bBallClearOfPaddle = Current.BallDepth > BallRadius;
-            if (Location() == GateBefore
-                && bBallClearOfPaddle
-                && PreviousAbsoluteDepth >= Front - BallRadius
-                && PreviousAbsoluteDepth <= Back + BallRadius)
-            {
-                SetLocation(bForward ? GateInsideForward : GateInsideReverse);
-            }
-            if (Location() == GateAfter && bForward)
-            {
-                continue;
-            }
-            if (Location() == GateBefore && !bForward)
-            {
-                continue;
-            }
-            auto OpeningPassesAt = [&](const double Plane)
-            {
-                const double RawAlpha = (Plane - PreviousAbsoluteDepth) / DepthDelta;
-                const double Alpha = FMath::Clamp(RawAlpha, 0.0, 1.0);
-                const FVector2D BallAtPlane = FMath::Lerp(Previous.Ball, Current.Ball, static_cast<float>(Alpha));
-                // Simulation Y is up, while authored level Y is down.
-                const FVector2D EvaluatedImpactPoint = FVector2D(
-                    BallAtPlane.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
-                    -BallAtPlane.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
-                const float ImpactTime = static_cast<float>(
-                    (static_cast<double>(Previous.Tick) + Alpha) * FRicocheySimulation::FixedDeltaSeconds);
-                return BallFitsOpening(Gate, EvaluatedImpactPoint, ImpactTime, WorldHalf);
-            };
-            auto ResolveHit = [&](const double ContactDepth, const bool bReflectForward)
-            {
-                Simulation.ResolveGateLongitudinalHit(ContactDepth, bReflectForward);
-                Simulation.RegisterGateHit(false);
-                PorteTouchee = GateIndex;
-                const double alpha=FMath::Clamp((ContactDepth-PreviousAbsoluteDepth)/DepthDelta,0.0,1.0);
-                ContactsVisuels.Add({ContactVisuel::Porte,FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth});
-                bResolvedHit = true;
-            };
-
-            if (bForward)
-            {
-                if (Location() == GateBefore && Crosses(Front - BallRadius))
+                // Restaurer la traversée si la sphère démarre dans l'épaisseur du mur.
+                // Une balle au plan de la raquette doit pouvoir repartir librement.
+                const bool bBallClearOfPaddle = Current.BallDepth > BallRadius;
+                if (Location() == GateBefore
+                    && bBallClearOfPaddle
+                    && PreviousAbsoluteDepth >= Front - BallRadius
+                    && PreviousAbsoluteDepth <= Back + BallRadius)
                 {
-                    if (OpeningPassesAt(Front))
-                    {
-                        SetLocation(GateInsideForward);
-                    }
-                    else
-                    {
-                        ResolveHit(Front - BallRadius - 0.5, false);
-                        continue;
-                    }
+                    SetLocation(bForward ? GateInsideForward : GateInsideReverse);
                 }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Back - BallRadius))
+                if (Location() == GateAfter && bForward)
                 {
-                    if (!OpeningPassesAt(Back))
-                    {
-                        ResolveHit(Back - BallRadius - 0.5, false);
-                    }
+                    continue;
                 }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Back + BallRadius))
+                if (Location() == GateBefore && !bForward)
                 {
-                    RegisterPassOnce();
-                    SetLocation(GateAfter);
+                    continue;
                 }
-            }
-            else
-            {
-                if (Location() == GateAfter && Crosses(Back + BallRadius))
+                auto OpeningPassesAt = [&](const double Plane)
                 {
-                    if (OpeningPassesAt(Back))
-                    {
-                        SetLocation(GateInsideReverse);
-                    }
-                    else
-                    {
-                        ResolveHit(Back + BallRadius + 0.5, true);
-                        continue;
-                    }
-                }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Front + BallRadius))
+                    const double RawAlpha = (Plane - PreviousAbsoluteDepth) / DepthDelta;
+                    const double Alpha = FMath::Clamp(RawAlpha, 0.0, 1.0);
+                    const FVector2D BallAtPlane = FMath::Lerp(Previous.Ball, Current.Ball, static_cast<float>(Alpha));
+                    // Simulation Y is up, while authored level Y is down.
+                    const FVector2D EvaluatedImpactPoint = FVector2D(
+                        BallAtPlane.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
+                        -BallAtPlane.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
+                    const float ImpactTime = static_cast<float>(
+                        (static_cast<double>(Previous.Tick) + Alpha) * FRicocheySimulation::FixedDeltaSeconds);
+                    return BallFitsOpening(Gate, EvaluatedImpactPoint, ImpactTime, WorldHalf);
+                };
+                auto ResolveHit = [&](const double ContactDepth, const bool bReflectForward)
                 {
-                    if (!OpeningPassesAt(Front))
-                    {
-                        ResolveHit(Front + BallRadius + 0.5, true);
-                    }
-                }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Front - BallRadius))
-                {
-                    SetLocation(GateBefore);
-                }
-            }
-
-            // Keep testing while the complete sphere is inside a thick slab.
-            // Dynamic doors may close around it and shaped tunnels have real
-            // lateral walls in the render geometry.
-            if (!bResolvedHit
-                && bBallClearOfPaddle
-                && (Location() == GateInsideForward || Location() == GateInsideReverse)
-                && CurrentAbsoluteDepth > Front - BallRadius
-                && CurrentAbsoluteDepth < Back + BallRadius)
-            {
-                const FVector2D CurrentPoint(
-                    Current.Ball.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
-                    -Current.Ball.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
-                const float CurrentTime = static_cast<float>(
-                    Current.Tick * FRicocheySimulation::FixedDeltaSeconds);
-                if (!BallFitsOpening(Gate, CurrentPoint, CurrentTime, WorldHalf))
-                {
-                    const bool bEnteredFromBack = Location() == GateInsideReverse;
-                    ResolveHit(
-                        bEnteredFromBack ? Back + BallRadius + 0.5 : Front - BallRadius - 0.5,
-                        bEnteredFromBack);
-                }
-            }
-        }
-
-        for (int32 ObstacleIndex = 0;
-            ObstacleIndex < Stage.Obstacles.Num() && !bResolvedHit;
-            ++ObstacleIndex)
-        {
-            if (ObstacleBrokenStates[ObstacleIndex])
-            {
-                continue;
-            }
-            uint8& Traversal = ObstacleTraversalStates[ObstacleIndex];
-            const FRicocheyObstacleData& Obstacle = Stage.Obstacles[ObstacleIndex];
-            const double Front = Obstacle.Z;
-            const double Back = Obstacle.Z + FMath::Clamp(Obstacle.Depth, 10.0f, 700.0f);
-            auto Location = [&Traversal]()
-            {
-                return Traversal & GateLocationMask;
-            };
-            auto SetLocation = [&Traversal](const uint8 NewLocation)
-            {
-                Traversal = NewLocation;
-            };
-            // Même protection que pour les portes au contact de la raquette.
-            const bool bBallClearOfPaddle = Current.BallDepth > BallRadius;
-            if (Location() == GateBefore
-                && bBallClearOfPaddle
-                && PreviousAbsoluteDepth >= Front - BallRadius
-                && PreviousAbsoluteDepth <= Back + BallRadius)
-            {
-                SetLocation(bForward ? GateInsideForward : GateInsideReverse);
-            }
-            if ((Location() == GateAfter && bForward) || (Location() == GateBefore && !bForward))
-            {
-                continue;
-            }
-
-            auto ObstacleHitAt = [&](const double Plane)
-            {
-                const double RawAlpha = (Plane - PreviousAbsoluteDepth) / DepthDelta;
-                const double Alpha = FMath::Clamp(RawAlpha, 0.0, 1.0);
-                const FVector2D BallAtPlane = FMath::Lerp(
-                    Previous.Ball,
-                    Current.Ball,
-                    static_cast<float>(Alpha));
-                const FVector2D ImpactPoint(
-                    BallAtPlane.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
-                    -BallAtPlane.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
-                const float ImpactTime = static_cast<float>(
-                    (static_cast<double>(Previous.Tick) + Alpha)
-                    * FRicocheySimulation::FixedDeltaSeconds);
-                return BallHitsObstacle(Obstacle, ImpactPoint, ImpactTime, WorldHalf);
-            };
-            auto ResolveObstacleHit = [&](const double ContactDepth, const bool bReflectForward)
-            {
-                ObstacleTouche = ObstacleIndex;
-                const ContactVisuel contact{ContactVisuel::Obstacle,Current.Ball,ContactDepth};
-                // Le bonus perce détruit les obstacles ordinaires sans rebond.
-                if (Simulation.GetState().PierceTime > 0.0f
-                    && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
-                {
-                    ObstacleHitPoints[ObstacleIndex] = 0;
-                    ObstacleBrokenStates[ObstacleIndex] = true;
-                    Simulation.RegisterBrickDamage(true);
-                    ContactsVisuels.Add({ContactVisuel::Casse,contact.bille,contact.profondeur});
-                    SetLocation(bForward ? GateAfter : GateBefore);
+                    Simulation.ResolveGateLongitudinalHit(ContactDepth, bReflectForward);
+                    Simulation.RegisterGateHit(false);
+                    if(Offset==0.)PorteTouchee = GateIndex;
+                    const double alpha=FMath::Clamp((ContactDepth-PreviousAbsoluteDepth)/DepthDelta,0.0,1.0);
+                    const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
+                    ContactsVisuels.Add(ancrer({ContactVisuel::Porte,
+                        FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface},
+                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
                     bResolvedHit = true;
-                    return;
-                }
-                bool bJustBroken = false;
-                if (Obstacle.bBreakable && ObstacleHitPoints[ObstacleIndex] > 0)
-                {
-                    --ObstacleHitPoints[ObstacleIndex];
-                    ObstacleBrokenStates[ObstacleIndex] = ObstacleHitPoints[ObstacleIndex] <= 0;
-                    bJustBroken = ObstacleBrokenStates[ObstacleIndex];
-                    // Bareme de l'oracle : 75 pts l'impact, 100 pts la casse.
-                    Simulation.RegisterBrickDamage(bJustBroken);
-                }
-                Simulation.ResolveObstacleLongitudinalHit(
-                    ContactDepth,
-                    bReflectForward,
-                    Obstacle.Kind.Equals(TEXT("bumper"), ESearchCase::IgnoreCase));
-                SetLocation(bReflectForward ? GateAfter : GateBefore);
-                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:contact.genre,contact.bille,contact.profondeur});
-                bResolvedHit = true;
-            };
+                };
 
-            if (bForward)
-            {
-                if (Location() == GateBefore && Crosses(Front - BallRadius))
+                if (bForward)
                 {
-                    if (ObstacleHitAt(Front))
+                    if (Location() == GateBefore && Crosses(Front - BallRadius))
                     {
-                        ResolveObstacleHit(Front - BallRadius - 0.5, false);
+                        if (OpeningPassesAt(Offset!=0.?Front-BallRadius:Front))
+                        {
+                            SetLocation(GateInsideForward);
+                        }
+                        else
+                        {
+                            ResolveHit(Front - BallRadius - 0.5, false);
+                            continue;
+                        }
                     }
-                    else
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Back - BallRadius))
                     {
-                        SetLocation(GateInsideForward);
+                        if (!OpeningPassesAt(Back))
+                        {
+                            ResolveHit(Back - BallRadius - 0.5, false);
+                        }
                     }
-                }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Back + BallRadius))
-                {
-                    SetLocation(GateAfter);
-                }
-            }
-            else
-            {
-                if (Location() == GateAfter && Crosses(Back + BallRadius))
-                {
-                    if (ObstacleHitAt(Back))
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Back + BallRadius))
                     {
-                        ResolveObstacleHit(Back + BallRadius + 0.5, true);
-                    }
-                    else
-                    {
-                        SetLocation(GateInsideReverse);
+                        RegisterPassOnce();
+                        SetLocation(GateAfter);
                     }
                 }
-                if ((Location() == GateInsideForward || Location() == GateInsideReverse)
-                    && Crosses(Front - BallRadius))
+                else
                 {
-                    SetLocation(GateBefore);
+                    if (Location() == GateAfter && Crosses(Back + BallRadius))
+                    {
+                        if (OpeningPassesAt(Offset!=0.?Back+BallRadius:Back))
+                        {
+                            SetLocation(GateInsideReverse);
+                        }
+                        else
+                        {
+                            ResolveHit(Back + BallRadius + 0.5, true);
+                            continue;
+                        }
+                    }
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Front + BallRadius))
+                    {
+                        if (!OpeningPassesAt(Front))
+                        {
+                            ResolveHit(Front + BallRadius + 0.5, true);
+                        }
+                    }
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Front - BallRadius))
+                    {
+                        SetLocation(GateBefore);
+                    }
+                }
+
+                // Keep testing while the complete sphere is inside a thick slab.
+                // Dynamic doors may close around it and shaped tunnels have real
+                // lateral walls in the render geometry.
+                if (!bResolvedHit
+                    && bBallClearOfPaddle
+                    && (Location() == GateInsideForward || Location() == GateInsideReverse)
+                    && CurrentAbsoluteDepth > Front - BallRadius
+                    && CurrentAbsoluteDepth < Back + BallRadius)
+                {
+                    const FVector2D CurrentPoint(
+                        Current.Ball.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
+                        -Current.Ball.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
+                    const float CurrentTime = static_cast<float>(
+                        Current.Tick * FRicocheySimulation::FixedDeltaSeconds);
+                    if (!BallFitsOpening(Gate, CurrentPoint, CurrentTime, WorldHalf))
+                    {
+                        const bool bEnteredFromBack = Location() == GateInsideReverse;
+                        ResolveHit(
+                            bEnteredFromBack ? Back + BallRadius + 0.5 : Front - BallRadius - 0.5,
+                            bEnteredFromBack);
+                    }
                 }
             }
 
-            // A moving obstacle can sweep laterally over the ball after the
-            // front face was avoided. Resolve conservatively toward the side
-            // from which the ball entered; this prevents tunnelling without
-            // inventing an invisible transverse wall.
-            if (!bResolvedHit
-                && bBallClearOfPaddle
-                && (Location() == GateInsideForward || Location() == GateInsideReverse)
-                && CurrentAbsoluteDepth > Front - BallRadius
-                && CurrentAbsoluteDepth < Back + BallRadius)
+            for (int32 ObstacleIndex = 0;
+                ObstacleIndex < Section.Obstacles.Num() && !bResolvedHit;
+                ++ObstacleIndex)
             {
-                const FVector2D CurrentPoint(
-                    Current.Ball.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
-                    -Current.Ball.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
-                const float CurrentTime = static_cast<float>(
-                    Current.Tick * FRicocheySimulation::FixedDeltaSeconds);
-                if (BallHitsObstacle(Obstacle, CurrentPoint, CurrentTime, WorldHalf))
+                if (casses[ObstacleIndex])
                 {
-                    const bool bEnteredFromBack = Location() == GateInsideReverse;
-                    ResolveObstacleHit(
-                        bEnteredFromBack ? Back + BallRadius + 0.5 : Front - BallRadius - 0.5,
-                        bEnteredFromBack);
+                    continue;
+                }
+                uint8& Traversal = obstacles[ObstacleIndex];
+                const FRicocheyObstacleData& Obstacle = Section.Obstacles[ObstacleIndex];
+                const double Front = Offset+Obstacle.Z;
+                const double Back = Front + FMath::Clamp(Obstacle.Depth, 10.0f, 700.0f);
+                auto Location = [&Traversal]()
+                {
+                    return Traversal & GateLocationMask;
+                };
+                auto SetLocation = [&Traversal](const uint8 NewLocation)
+                {
+                    Traversal = NewLocation;
+                };
+                // Même protection que pour les portes au contact de la raquette.
+                const bool bBallClearOfPaddle = Current.BallDepth > BallRadius;
+                if (Location() == GateBefore
+                    && bBallClearOfPaddle
+                    && PreviousAbsoluteDepth >= Front - BallRadius
+                    && PreviousAbsoluteDepth <= Back + BallRadius)
+                {
+                    SetLocation(bForward ? GateInsideForward : GateInsideReverse);
+                }
+                if ((Location() == GateAfter && bForward) || (Location() == GateBefore && !bForward))
+                {
+                    continue;
+                }
+
+                auto ObstacleHitAt = [&](const double Plane)
+                {
+                    const double RawAlpha = (Plane - PreviousAbsoluteDepth) / DepthDelta;
+                    const double Alpha = FMath::Clamp(RawAlpha, 0.0, 1.0);
+                    const FVector2D BallAtPlane = FMath::Lerp(
+                        Previous.Ball,
+                        Current.Ball,
+                        static_cast<float>(Alpha));
+                    const FVector2D ImpactPoint(
+                        BallAtPlane.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
+                        -BallAtPlane.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
+                    const float ImpactTime = static_cast<float>(
+                        (static_cast<double>(Previous.Tick) + Alpha)
+                        * FRicocheySimulation::FixedDeltaSeconds);
+                    return BallHitsObstacle(Obstacle, ImpactPoint, ImpactTime, WorldHalf);
+                };
+                auto ResolveObstacleHit = [&](const double ContactDepth, const bool bReflectForward)
+                {
+                    if(Offset==0.)ObstacleTouche = ObstacleIndex;
+                    const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
+                    const double alpha=FMath::Clamp((ContactDepth-PreviousAbsoluteDepth)/DepthDelta,0.0,1.0);
+                    const ContactVisuel contact{ContactVisuel::Obstacle,
+                        FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface};
+                    // Le bonus perce détruit les obstacles ordinaires sans rebond.
+                    if (Simulation.GetState().PierceTime > 0.0f
+                        && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
+                    {
+                        vies[ObstacleIndex] = 0;
+                        casses[ObstacleIndex] = true;
+                        Simulation.RegisterBrickDamage(true);
+                        ContactsVisuels.Add(ancrer({ContactVisuel::Casse,contact.bille,contact.profondeur,contact.surface},
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                        SetLocation(bForward ? GateAfter : GateBefore);
+                        bResolvedHit = true;
+                        return;
+                    }
+                    bool bJustBroken = false;
+                    if (Obstacle.bBreakable && vies[ObstacleIndex] > 0)
+                    {
+                        --vies[ObstacleIndex];
+                        casses[ObstacleIndex] = vies[ObstacleIndex] <= 0;
+                        bJustBroken = casses[ObstacleIndex];
+                        // Bareme de l'oracle : 75 pts l'impact, 100 pts la casse.
+                        Simulation.RegisterBrickDamage(bJustBroken);
+                    }
+                    Simulation.ResolveObstacleLongitudinalHit(
+                        ContactDepth,
+                        bReflectForward,
+                        Obstacle.Kind.Equals(TEXT("bumper"), ESearchCase::IgnoreCase));
+                    SetLocation(bReflectForward ? GateAfter : GateBefore);
+                    ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:contact.genre,
+                        contact.bille,contact.profondeur,contact.surface},Section,Offset,
+                        Current.Stage+(Offset!=0.),WorldHalf,nullptr,
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
+                    bResolvedHit = true;
+                };
+
+                if (bForward)
+                {
+                    if (Location() == GateBefore && Crosses(Front - BallRadius))
+                    {
+                        if (ObstacleHitAt(Offset!=0.?Front-BallRadius:Front))
+                        {
+                            ResolveObstacleHit(Front - BallRadius - 0.5, false);
+                        }
+                        else
+                        {
+                            SetLocation(GateInsideForward);
+                        }
+                    }
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Back + BallRadius))
+                    {
+                        SetLocation(GateAfter);
+                    }
+                }
+                else
+                {
+                    if (Location() == GateAfter && Crosses(Back + BallRadius))
+                    {
+                        if (ObstacleHitAt(Offset!=0.?Back+BallRadius:Back))
+                        {
+                            ResolveObstacleHit(Back + BallRadius + 0.5, true);
+                        }
+                        else
+                        {
+                            SetLocation(GateInsideReverse);
+                        }
+                    }
+                    if ((Location() == GateInsideForward || Location() == GateInsideReverse)
+                        && Crosses(Front - BallRadius))
+                    {
+                        SetLocation(GateBefore);
+                    }
+                }
+
+                // A moving obstacle can sweep laterally over the ball after the
+                // front face was avoided. Resolve conservatively toward the side
+                // from which the ball entered; this prevents tunnelling without
+                // inventing an invisible transverse wall.
+                if (!bResolvedHit
+                    && bBallClearOfPaddle
+                    && (Location() == GateInsideForward || Location() == GateInsideReverse)
+                    && CurrentAbsoluteDepth > Front - BallRadius
+                    && CurrentAbsoluteDepth < Back + BallRadius)
+                {
+                    const FVector2D CurrentPoint(
+                        Current.Ball.X * FMath::Max(40.0f, WorldHalf.X - BallRadius),
+                        -Current.Ball.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
+                    const float CurrentTime = static_cast<float>(
+                        Current.Tick * FRicocheySimulation::FixedDeltaSeconds);
+                    if (BallHitsObstacle(Obstacle, CurrentPoint, CurrentTime, WorldHalf))
+                    {
+                        const bool bEnteredFromBack = Location() == GateInsideReverse;
+                        ResolveObstacleHit(
+                            bEnteredFromBack ? Back + BallRadius + 0.5 : Front - BallRadius - 0.5,
+                            bEnteredFromBack);
+                    }
                 }
             }
-        }
+        };
+        const auto* apercu=suivant();
+        const bool enApercu=apercu&&std::max(PreviousAbsoluteDepth,CurrentAbsoluteDepth)+BallRadius>=Stage.Span;
+        const auto traiterApercu=[&]{
+            if(enApercu&&!bResolvedHit)traiter(*apercu,Stage.Span,
+                Apercu.Portes,Apercu.Obstacles,Apercu.Vies,Apercu.Casses);
+        };
+        if(!bForward)traiterApercu();
+        if(!bResolvedHit)traiter(Stage,0.,GateTraversalStates,ObstacleTraversalStates,ObstacleHitPoints,ObstacleBrokenStates);
+        if(bForward)traiterApercu();
     }
     // Vague 3 : collisions SIMPLIFIEES des balles extras (bonus Multi) —
     // crossing exact par plan, sans machine d'etats (elles sont ephemeres).
@@ -1170,82 +1748,100 @@ void Partie::ProcessStageProgress(
                     -BallAt.Y * FMath::Max(40.0f, WorldHalf.Y - BallRadius));
             };
             bool bResolvedExtra = false;
-            for (int32 GateIndex = 0; GateIndex < Stage.Gates.Num() && !bResolvedExtra; ++GateIndex)
-            {
-                const FRicocheyGateData& Gate = Stage.Gates[GateIndex];
-                const double Front = Gate.Z;
-                const double Back = Gate.Z + FMath::Clamp(Gate.Thickness, 40.0f, 700.0f);
-                const double Plane = bFwd ? Front - BallRadius : Back + BallRadius;
-                if (!ExtraCrosses(Plane))
+            const auto tempsImpact=[&](double plane){
+                const double u=std::clamp((plane-PrevAbs)/Delta,0.,1.);
+                return float((double(Previous.Tick)+u)*FRicocheySimulation::FixedDeltaSeconds);
+            };
+            const auto traiterExtra=[&](const FRicocheyStageData& Section,double Offset,auto& vies,auto& casses){
+                for (int32 GateIndex = 0; GateIndex < Section.Gates.Num() && !bResolvedExtra; ++GateIndex)
                 {
-                    continue;
+                    const FRicocheyGateData& Gate = Section.Gates[GateIndex];
+                    const double Front = Offset+Gate.Z;
+                    const double Back = Front + FMath::Clamp(Gate.Thickness, 40.0f, 700.0f);
+                    const double Plane = bFwd ? Front - BallRadius : Back + BallRadius;
+                    if (!ExtraCrosses(Plane))
+                    {
+                        continue;
+                    }
+                    if (!BallFitsOpening(Gate, ExtraPointAt(Plane), Offset==0.?NowSeconds:tempsImpact(Plane), WorldHalf))
+                    {
+                        Simulation.ResolveExtraBallLongitudinalHit(
+                            ExtraIndex,
+                            bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,
+                            !bFwd,
+                            false);
+                        if (Offset==0.&&PorteTouchee < 0) PorteTouchee = GateIndex;
+                        auto touche=ExtraPointAt(Plane);
+                        ContactsVisuels.Add(ancrer({ContactVisuel::Porte,{touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
+                            -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane,bFwd?Front:Back},
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
+                        bResolvedExtra = true;
+                    }
                 }
-                if (!BallFitsOpening(Gate, ExtraPointAt(Plane), NowSeconds, WorldHalf))
+                for (int32 ObstacleIndex = 0;
+                    ObstacleIndex < Section.Obstacles.Num() && !bResolvedExtra;
+                    ++ObstacleIndex)
                 {
+                    if (casses.IsValidIndex(ObstacleIndex)
+                        && casses[ObstacleIndex])
+                    {
+                        continue;
+                    }
+                    const FRicocheyObstacleData& Obstacle = Section.Obstacles[ObstacleIndex];
+                    const double Front = Offset+Obstacle.Z;
+                    const double Back = Front + FMath::Clamp(Obstacle.Depth, 10.0f, 700.0f);
+                    const double Plane = bFwd ? Front - BallRadius : Back + BallRadius;
+                    if (!ExtraCrosses(Plane))
+                    {
+                        continue;
+                    }
+                    if (!BallHitsObstacle(Obstacle, ExtraPointAt(Plane), Offset==0.?NowSeconds:tempsImpact(Plane), WorldHalf))
+                    {
+                        continue;
+                    }
+                    if (Offset==0.&&ObstacleTouche < 0) ObstacleTouche = ObstacleIndex;
+                    auto touche=ExtraPointAt(Plane);
+                    auto bille=FVector2D(touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
+                                        -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius));
+                    if (Simulation.GetState().PierceTime > 0.0f
+                        && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
+                    {
+                        vies[ObstacleIndex] = 0;
+                        casses[ObstacleIndex] = true;
+                        Simulation.RegisterBrickDamage(true);
+                        ContactsVisuels.Add(ancrer({ContactVisuel::Casse,bille,Plane,bFwd?Front:Back},
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                        bResolvedExtra = true;
+                        continue;
+                    }
+                    bool bJustBroken = false;
+                    if (Obstacle.bBreakable && vies.IsValidIndex(ObstacleIndex)
+                        && vies[ObstacleIndex] > 0)
+                    {
+                        --vies[ObstacleIndex];
+                        casses[ObstacleIndex] = vies[ObstacleIndex] <= 0;
+                        bJustBroken = casses[ObstacleIndex];
+                        Simulation.RegisterBrickDamage(bJustBroken);
+                    }
+                    ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane,bFwd?Front:Back},
+                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
                     Simulation.ResolveExtraBallLongitudinalHit(
                         ExtraIndex,
                         bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,
                         !bFwd,
-                        false);
-                    if (PorteTouchee < 0) PorteTouchee = GateIndex;
-                    auto touche=ExtraPointAt(Plane);
-                    ContactsVisuels.Add({ContactVisuel::Porte,{touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
-                        -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane});
+                        Obstacle.Kind.Equals(TEXT("bumper"), ESearchCase::IgnoreCase));
                     bResolvedExtra = true;
                 }
-            }
-            for (int32 ObstacleIndex = 0;
-                ObstacleIndex < Stage.Obstacles.Num() && !bResolvedExtra;
-                ++ObstacleIndex)
-            {
-                if (ObstacleBrokenStates.IsValidIndex(ObstacleIndex)
-                    && ObstacleBrokenStates[ObstacleIndex])
-                {
-                    continue;
-                }
-                const FRicocheyObstacleData& Obstacle = Stage.Obstacles[ObstacleIndex];
-                const double Front = Obstacle.Z;
-                const double Back = Obstacle.Z + FMath::Clamp(Obstacle.Depth, 10.0f, 700.0f);
-                const double Plane = bFwd ? Front - BallRadius : Back + BallRadius;
-                if (!ExtraCrosses(Plane))
-                {
-                    continue;
-                }
-                if (!BallHitsObstacle(Obstacle, ExtraPointAt(Plane), NowSeconds, WorldHalf))
-                {
-                    continue;
-                }
-                if (ObstacleTouche < 0) ObstacleTouche = ObstacleIndex;
-                auto touche=ExtraPointAt(Plane);
-                auto bille=FVector2D(touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
-                                    -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius));
-                if (Simulation.GetState().PierceTime > 0.0f
-                    && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
-                {
-                    ObstacleHitPoints[ObstacleIndex] = 0;
-                    ObstacleBrokenStates[ObstacleIndex] = true;
-                    Simulation.RegisterBrickDamage(true);
-                    ContactsVisuels.Add({ContactVisuel::Casse,bille,Plane});
-                    bResolvedExtra = true;
-                    continue;
-                }
-                bool bJustBroken = false;
-                if (Obstacle.bBreakable && ObstacleHitPoints.IsValidIndex(ObstacleIndex)
-                    && ObstacleHitPoints[ObstacleIndex] > 0)
-                {
-                    --ObstacleHitPoints[ObstacleIndex];
-                    ObstacleBrokenStates[ObstacleIndex] = ObstacleHitPoints[ObstacleIndex] <= 0;
-                    bJustBroken = ObstacleBrokenStates[ObstacleIndex];
-                    Simulation.RegisterBrickDamage(bJustBroken);
-                }
-                ContactsVisuels.Add({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane});
-                Simulation.ResolveExtraBallLongitudinalHit(
-                    ExtraIndex,
-                    bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,
-                    !bFwd,
-                    Obstacle.Kind.Equals(TEXT("bumper"), ESearchCase::IgnoreCase));
-                bResolvedExtra = true;
-            }
+            };
+            const auto* apercu=suivant();
+            const auto traiterExtraApercu=[&]{
+                if(apercu&&!bResolvedExtra&&std::max(PrevAbs,CurAbs)+BallRadius>=Stage.Span)
+                    traiterExtra(*apercu,Stage.Span,Apercu.Vies,Apercu.Casses);
+            };
+            if(!bFwd)traiterExtraApercu();
+            if(!bResolvedExtra)traiterExtra(Stage,0.,ObstacleHitPoints,ObstacleBrokenStates);
+            if(bFwd)traiterExtraApercu();
         }
     }
 

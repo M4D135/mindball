@@ -188,7 +188,8 @@ musical de ces références n'entre dans le vaisseau.
 Il s'agit d'une suite fermée, dans cet ordre. Les six raccords conservent
 la bille, le score, les vies et l'horloge musicale. Infini est un autre
 mode, avec son propre générateur et une autre graine à chaque tentative.
-\n### Édition longue
+
+### Édition longue
 
 Les sept temps forts relient les 150 sections des trois épisodes dans leur
 ordre, plus trois affrontements verrouillés : Sentinelle, Nautile et Cœur
@@ -204,6 +205,24 @@ rapide interrompt la poussée et marque brièvement la raquette. Le pilote de
 démo, le clavier et la manette utilisent ce même pas de simulation.
 
 Les cadres et briques d'effet qui flottaient auparavant ne sont plus dessinés.
-L'impact, l'enlèvement d'un bonus ou son réveil visuel amorce une onde radiale
-au point réel dans le décor ; elle se propage sur les parois, y déforme matières
-et normales puis s'éteint. Elle ne modifie aucun contour de collision.
+Le contact de la bille amorce l'onde 3D à un seul point réel. Le front atteint
+ensuite les autres parois, le plafond et le sol. Les capsules peuvent déformer
+l'image ou le son, mais ne déclenchent pas cette onde physique, et aucune
+déformation ne modifie les collisions.
+
+### Dérive musicale d’Infini
+
+Chacun des six ateliers a une signature originale sur huit notes ou silences :
+Quai Néon, Diode, Canal CRT, Salle Relais, Silos Vectoriels et Halo Orbital.
+Le motif suit l’atelier généré, pas la couleur choisie ce jour-là ni un tirage
+audio indépendant. L’arrangement précédent rejoint le nouveau par un pont d’une
+mesure : il n’y a ni relance du transport ni saut de tempo. Le boost apporte
+une couche liée à la vitesse réelle et les contacts gardent leurs accents.
+Le mode Confort supprime les distorsions visuelles et sonores des capsules,
+pas la musique ni ses changements de motif.
+
+Une vraie capsule donne une vision de 5,5 à 9,5 secondes selon son profil :
+montée progressive, plateau puis environ deux secondes de dissipation.
+La distorsion sonore s'efface avant le dernier reflet. Les accents qui
+signalent un chapitre sont brefs et ne déclenchent pas une vision ; ils
+n'écrasent pas une capsule déjà active. La durée du bonus de jeu ne change pas.

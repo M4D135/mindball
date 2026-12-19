@@ -177,6 +177,18 @@ void ApplyOfficialMobileFirstCorrections(TArray<FRicocheyStageData>& Stages)
         OpeningTheme.ValueScale = 0.62f;
         OpeningTheme.Light = TEXT("bright");
         OpeningTheme.Wall = TEXT("brushed_steel");
+        // Premier sas du pack 1 : le contour ne doit plus se confondre
+        // avec l'angle toit/panneau. Déplacer ensemble l'ouverture et son
+        // passage réel ; le chant plus court ne forme plus un retour visuel.
+        auto* Entree=Stages[0].Gates.FindByPredicate([](const FRicocheyGateData& Porte){
+            return Porte.Id.Equals(TEXT("l01_g00"),ESearchCase::CaseSensitive);
+        });
+        if(Entree&&Entree->Holes.Num()==1){
+            auto& Coupe=Entree->Holes[0];
+            Coupe.X=-96.f;
+            Coupe.Y=-25.f;
+            Entree->Thickness=60.f;
+        }
     }
 
     auto PlaceSafeObstacle = [&Stages](
@@ -339,14 +351,24 @@ FRicocheyHoleData FRicocheyLevelPack::AdaptOpeningToWorld(
     const float HalfWorldWidth = static_cast<float>(WorldHalf.X);
     const float HalfWorldHeight = static_cast<float>(WorldHalf.Y);
     const float Scale = HalfWorldWidth / PortraitHalfWidth;
-    const float HalfOpeningWidth = Hole.Width * 0.5f;
-    const float HalfOpeningHeight = Hole.Height * 0.5f;
-    const float MaximumCenterX = FMath::Max(
-        0.0f,
-        HalfWorldWidth - FMath::Min(HalfOpeningWidth, HalfWorldWidth));
-    const float MaximumCenterY = FMath::Max(
-        0.0f,
-        HalfWorldHeight - FMath::Min(HalfOpeningHeight, HalfWorldHeight));
+    float LimiteX = HalfWorldWidth, LimiteY = HalfWorldHeight;
+    float DemiX = Hole.Width * 0.5f, DemiY = Hole.Height * 0.5f;
+    if(Hole.bContourEntier && DemiX > 0.f && DemiY > 0.f &&
+        HalfWorldWidth > 100.f && HalfWorldHeight > 100.f){
+        // Ne pas faire buter un quart de découpe contre le plafond ou les
+        // côtés. On conserve une forme entière et le même rapport de forme,
+        // y compris si un ancien pack a écrit un rectangle très haut.
+        constexpr float rive=38.f;
+        const float angle=FMath::DegreesToRadians(Hole.Rotation);
+        const float c=FMath::Abs(FMath::Cos(angle)),s=FMath::Abs(FMath::Sin(angle));
+        const float contourX=DemiX*c+DemiY*s,contourY=DemiY*c+DemiX*s;
+        LimiteX-=rive;LimiteY-=rive;
+        const float remise=FMath::Min(1.f,FMath::Min(LimiteX/contourX,LimiteY/contourY));
+        Adapted.Width*=remise;Adapted.Height*=remise;
+        DemiX=contourX*remise;DemiY=contourY*remise;
+    }
+    const float MaximumCenterX = FMath::Max(0.f,LimiteX-DemiX);
+    const float MaximumCenterY = FMath::Max(0.f,LimiteY-DemiY);
     Adapted.X = FMath::Clamp(Hole.X * Scale, -MaximumCenterX, MaximumCenterX);
     Adapted.Y = FMath::Clamp(Hole.Y, -MaximumCenterY, MaximumCenterY);
     if (Hole.Axis.Equals(TEXT("x"), ESearchCase::IgnoreCase))
@@ -404,6 +426,13 @@ FRicocheyHoleData FRicocheyLevelPack::EffectiveOpening(
         {
             Effective.X += Offset;
         }
+    }
+    else if (Hole.Mode.Equals(TEXT("double_guillotine"), ESearchCase::IgnoreCase))
+    {
+        // Vantaux du haut et du bas : même centre et même largeur, seule
+        // l'ouverture en hauteur change. Le col reste toujours traversable.
+        const float Facteur = .78f + .22f * Wave;
+        Effective.Height *= Facteur;
     }
     else if (Hole.Mode.Equals(TEXT("grow"), ESearchCase::IgnoreCase))
     {
@@ -495,7 +524,7 @@ bool FRicocheyLevelPack::OpeningAdmits(
         return FMath::Abs(DX) * HalfHeight + FMath::Abs(DY) * HalfWidth
             <= HalfWidth * HalfHeight - Radius * FMath::Sqrt(HalfWidth * HalfWidth + HalfHeight * HalfHeight);
     }
-    return FMath::Abs(DX) <= HalfWidth - Radius && FMath::Abs(DY) <= HalfHeight - Radius;
+    return OpeningRectDistance(Hole,DX,DY)<=-Radius;
 }
 
 FVector2D FRicocheyLevelPack::OpeningPassCenter(const FRicocheyHoleData& Hole)
@@ -514,7 +543,11 @@ FVector2D FRicocheyLevelPack::EffectiveObstacleCenter(
     const float TimeSeconds,
     const FVector2D& WorldHalf)
 {
-    const float ScaleX = static_cast<float>(WorldHalf.X) / PortraitHalfWidth;
+    // Les cellules du Déphaseur composent une ouverture de largeur
+    // physique fixe : agrandir les centres sans agrandir leurs volumes
+    // dessinerait des jours et permettrait de contourner la cloison.
+    const float ScaleX = Obstacle.Kind == TEXT("brique-prisme")
+        ? 1.0f : static_cast<float>(WorldHalf.X) / PortraitHalfWidth;
     const float MaximumX = FMath::Max(
         0.0f,
         static_cast<float>(WorldHalf.X) - FMath::Min(Obstacle.Width * 0.5f, static_cast<float>(WorldHalf.X)));
@@ -823,6 +856,17 @@ bool FRicocheyLevelPack::LoadBundledEpisode(int32 numero) {
         Stage.Gates.Sort([](const FRicocheyGateData& A, const FRicocheyGateData& B) { return A.Z < B.Z; });
         Stage.Obstacles.Sort([](const FRicocheyObstacleData& A, const FRicocheyObstacleData& B) { return A.Z < B.Z; });
         ApplyPassageComfort(Stage);
+        for(auto& Porte:Stage.Gates){
+            if(Porte.Holes.Num()!=1)continue;
+            auto& Coupe=Porte.Holes[0];
+            Coupe.bContourEntier=OpeningCornerRadius(Coupe)>0.f&&
+                Coupe.Mode.Equals(TEXT("fixed"),ESearchCase::IgnoreCase);
+            if(Coupe.bContourEntier&&FMath::Abs(Coupe.Y)+Coupe.Height*.5f>235.f){
+                // Une dalle amincie, pas un tunnel supplémentaire projeté
+                // comme un montant saillant au bord de l'ouverture.
+                Porte.Thickness=FMath::Min(Porte.Thickness,86.f);
+            }
+        }
         ParsedStages.Add(MoveTemp(Stage));
     }
 

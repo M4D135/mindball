@@ -124,7 +124,22 @@ FPolygon2D OpeningPolygon(const FRicocheyHoleData& Hole, const int32 PointBudget
     }
 
     FPolygon2D Points;
-    if (IsRound(Hole))
+    const float R = FRicocheyLevelPack::OpeningCornerRadius(Hole);
+    if (R > 0.f)
+    {
+        const FVector2D Quart[] = {{0.,-1.},{.382683432,-.923879533},
+            {.707106781,-.707106781},{.923879533,-.382683432},{1.,0.}};
+        const FVector2D Coins[] = {{HalfWidth-R,-HalfHeight+R},{HalfWidth-R,HalfHeight-R},
+            {-HalfWidth+R,HalfHeight-R},{-HalfWidth+R,-HalfHeight+R}};
+        Points.Reserve(20);
+        for(int i=0;i<4;++i)for(const auto Q:Quart){
+            const auto U=i==0?Q:i==1?FVector2D(-Q.Y,Q.X):i==2?
+                FVector2D(-Q.X,-Q.Y):FVector2D(Q.Y,-Q.X);
+            const auto V=Coins[i]+U*R;
+            Points.Add(FVector2D(Hole.X+V.X,Hole.Y+V.Y));
+        }
+    }
+    else if (IsRound(Hole))
     {
         const int32 Count = FMath::Max(3, PointBudget);
         Points.Reserve(Count);
@@ -616,6 +631,7 @@ bool FRicocheyGateGeometry::BuildWallMesh(
             continue;
         }
         Opening.bAxisAlignedRectangle = IsExplicitRectangle(Hole)
+            && FRicocheyLevelPack::OpeningCornerRadius(Hole) <= 0.f
             && FMath::IsNearlyZero(Hole.Rotation);
 
         YBreaks.Add(FMath::Clamp(
@@ -708,7 +724,14 @@ bool FRicocheyGateGeometry::BuildWallMesh(
         const float AabbBottom = Opening.Hole.Y + Opening.AabbHalfSize.Y;
         const FPolygon2D OpeningAabb = RectanglePolygon(AabbLeft, AabbRight, AabbTop, AabbBottom);
 
-        if (!Opening.bAxisAlignedRectangle)
+        if (FRicocheyLevelPack::OpeningCornerRadius(Opening.Hole) > 0.f)
+        {
+            // Les arcs et leurs faces sont exacts : ne pas approximer une facette
+            // oblique par des bandes, ni ajouter un cadre dans le passage.
+            AppendMaskedFacePatch(OutMesh, OpeningAabb, WallPolygon,
+                OpeningMasks, EarlierAabbMasks, SlabThickness, WallBounds.Min);
+        }
+        else if (!Opening.bAxisAlignedRectangle)
         {
             for (int32 BandIndex = 0; BandIndex < FaceFillBands; ++BandIndex)
             {
@@ -794,6 +817,21 @@ bool FRicocheyGateGeometry::BuildWallMesh(
             continue;
         }
 
+        if (FRicocheyLevelPack::OpeningCornerRadius(Opening.Hole) > 0.f)
+        {
+            const auto Bord = IntersectConvex(Opening.FaceContour, WallPolygon);
+            for (int32 i=0; i<Bord.Num(); ++i)
+            {
+                const auto A=Bord[i], B=Bord[(i+1)%Bord.Num()];
+                const auto AuBord=[&](double v,double w,double x) {
+                    return FMath::Abs(v-x) <= WallEdgeEpsilon && FMath::Abs(w-x) <= WallEdgeEpsilon;
+                };
+                if (AuBord(A.X,B.X,WallBounds.Min.X)||AuBord(A.X,B.X,WallBounds.Max.X)||
+                    AuBord(A.Y,B.Y,WallBounds.Min.Y)||AuBord(A.Y,B.Y,WallBounds.Max.Y)) continue;
+                AppendSleeveQuad(OutMesh,A,B,SlabThickness);
+            }
+            continue;
+        }
         if (!Opening.bAxisAlignedRectangle)
         {
             const FPolygon2D SleeveContour = OpeningPolygon(Opening.Hole, SleeveContourPoints);

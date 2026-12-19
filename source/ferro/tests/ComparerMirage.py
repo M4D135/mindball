@@ -44,9 +44,10 @@ def comparer(trip, neutre):
     print(f"Centre : {centre} pixel(s) modifié(s). Bordure : {periph}/{contenu} pixels avec un écart ≥20/255.")
 
 
-with tempfile.TemporaryDirectory() as dossier:
-    mesures = tuple(pixels(p, str(Path(dossier) / "current.bmp")) for p in sys.argv[1:])
-    assert len(mesures) == 4
-    comparer(*mesures[:2])
-    assert mesures[2] == mesures[3], "Le confort doit couper l'effet optique au bit près."
-    print("Confort : pixel à pixel strictement identique avec et sans option d'écran.")
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as dossier:
+        mesures = tuple(pixels(p, str(Path(dossier) / "current.bmp")) for p in sys.argv[1:])
+        assert len(mesures) == 4
+        comparer(*mesures[:2])
+        assert mesures[2] == mesures[3], "Le confort doit couper l'effet optique au bit près."
+        print("Confort : pixel à pixel strictement identique avec et sans option d'écran.")

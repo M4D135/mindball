@@ -1,0 +1,13 @@
+#pragma once
+
+namespace verreui {
+struct Cadre { float x,y,w,h,rayon; };
+inline Cadre dialogue(bool portrait){
+    const float w=portrait?440.f:956.f,h=portrait?956.f:440.f;
+    const float pw=portrait?398.f:574.f,ph=portrait?292.f:266.f;
+    return {(w-pw)*.5f,(h-ph)*.5f,pw,ph,portrait?25.f:29.f};
+}
+inline bool diffusion(bool dialogueVisible,bool confort,bool reduireTransparence){
+    return dialogueVisible&&!confort&&!reduireTransparence;
+}
+}

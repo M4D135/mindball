@@ -10,6 +10,11 @@
 #endif
 #include "../heritage/moteur/Private/Tests/RicocheyAutoPilotBrainTests.cpp"
 
+#define main entreePlaytestVoyage
+#include "PlaytestVoyage.cpp"
+#undef main
+static bool piloteHistorique=false;
+
 using Mode = ERicocheyRunMode;
 using Evenement = ERicocheySimEvent;
 
@@ -114,6 +119,10 @@ bool Parcours::RunTest(const FString&)
         jeu.fenetre(1280,720);
         const bool infini = mode == Mode::Infinite;
         if (!(infini?jeu.demarrerInfiniQA(0xa417c077b862905dULL):jeu.demarrer(mode))) return false;
+        PrevisionChamp strategie;
+        strategie.prudent=strategie.fenetreEntree=true;
+        strategie.surveilleObstacles=mode!=Mode::Episode3;
+        strategie.recadrageService=mode==Mode::Episode3;
         std::array<bool,50> vus{};
         int transitions = 0, portes = 0, obstacles = 0, casses = 0, passages = 0, victoires = 0;
         while (!jeu.perdu() && !jeu.victoire() && transitions < 52 && jeu.etat().Tick < 1500000)
@@ -123,7 +132,9 @@ bool Parcours::RunTest(const FString&)
             if(e.Stage<50)vus[e.Stage] = true;
             const int precedent = e.Stage;
             const auto* prochain = jeu.suivant();
-            jeu.pas(jeu.pilote());
+            const auto commande=(infini||piloteHistorique)?jeu.pilote():strategie.pas(jeu);
+            TestFalse("Ordre joueur, jamais GodMode",commande.bGodMode);
+            jeu.pas(commande);
             if (!std::isfinite(e.BallDepth) || !std::isfinite(e.Ball.X) || !std::isfinite(e.Ball.Y)) return false;
             multi |= !e.ExtraBalls.IsEmpty();
             twin |= e.bTwinActive;
@@ -170,4 +181,8 @@ bool Parcours::RunTest(const FString&)
     TestTrue("Multiballe et raquette jumelle observées", multi && twin);
     return true;
 }
-int main() { return runRicocheyTests(); }
+int main(int argc,char** argv) {
+    piloteHistorique=argc==2&&std::string(argv[1])=="--diagnostic-pilote-historique";
+    if(piloteHistorique)std::puts("Diagnostic volontaire : l'ancien pilote automatique ne qualifie pas les trois Épisodes.");
+    return runRicocheyTests();
+}

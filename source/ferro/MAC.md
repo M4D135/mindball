@@ -12,6 +12,8 @@ archive dans les versions GitHub. Au titre, **SAS PRISME / EFFACEMENT 6** ouvre
 trois salles reliées : Effacement 6, Résonance et Essaim. La progression du
 voyage est distincte de celle des épisodes existants.
 
+Le paquet impose macOS 15.0 au binaire (Mach-O) et au manifeste, quel que soit le SDK du Mac de compilation. Cela ne remplace pas un essai sur un vrai Mac sous macOS 15.
+
 Le fondu de proximité est purement visuel et conserve les collisions. La
 démonstration ne franchit pas les obstacles pleins. Les bonus prennent la forme
 de gélules et de comprimés avec 13 signatures visuelles, dont six accompagnées
@@ -474,3 +476,263 @@ Les quatre trajectoires de référence du moteur inchangé conservent
 leurs empreintes ; les trois campagnes complètes et 52 transitions
 Infini passent avec la protection active. Le test Coque vérifie
 l'arrêt de part et d'autre du plein, puis l'ouverture et le contour.
+
+## Relief 3D
+
+Les parois latérales et le plafond sont découpés uniquement autour de l'onde
+active. Dans cette zone, le shader déplace les sommets du maillage et recalcule
+les normales. Les parois reculent jusqu'à 68 cm ; les bords, rails, portes, sol
+et volumes de collision restent fixes. La réflexion reçoit le même relief.
+Le mode Confort reste à plat et ne prend pas le chemin de tessellation.
+
+## 0.1.4 en essai : vibrations et pont de départ
+
+Le titre ne présente que Voyage et Infini. Le clavier, la croix et le clic
+suivent les mêmes actions. Les niveaux hérités restent dans le Voyage,
+mais les entrées de l'ancien menu d'épisodes et sa démo ne sont plus
+exposées au titre public.
+
+Deux fronts d'onde peuvent traverser les parois simultanément, sans remise
+à zéro visuelle. Les contacts et les ramassages déterminent leur origine.
+L'horloge des effets lit la phase publiée par le rappel audio de lecture :
+les rails, la flexion du feuillage et la force du relief suivent le temps
+musical. L'effet retombe quand la musique est coupée ; Confort neutralise
+le mouvement lié au rythme. Les collisions et le tracé ne suivent pas le
+tempo.
+
+L'arrangement adapte sa couche aux chapitres et polarités sans couper la
+pulsation. Les gestes de jeu déclenchent des accents courts, calés sur
+une subdivision ; par exemple un choc, une capsule et un noyau de boss
+n'ont pas la même réponse. Il s’agit d’un moteur original inspiré du
+principe de musique interactive, pas d’une intégration iMUSE de LucasArts.
+
+### Circuit de démonstration public
+
+« Démonstration » au titre lance un circuit de trois minutes sur les
+ateliers FERRO ; ce n'est pas le mode Voyage complet. Le pilote emploie
+les commandes, les rebonds et les collisions du jeu. Poussées courtes au
+début des ateliers uniquement quand tout le volume est dégagé (y compris
+la distance de décélération). Jamais d'avance ni de boost lors d'une
+relance. Les portes et les cargos peuvent arrêter ou faire rebondir la
+bille ; la garde Démo n'a pas changé. Le premier atelier de présentation
+contient de vrais objets, visibles et collectés par la raquette : vie,
+bouclier, capsule bleue et multiplicateur. Le circuit ne lit pas le point
+de reprise du Voyage et n'écrit ni record ni progression. Échap, clic ou
+commande de manette ramènent au titre. Le mode Confort reste appliqué.
+
+Le test `Presentation` joue les 21 600 pas sans raccourci dans trois
+formats. Il exige une vraie accélération, au moins trois types de
+collectes, aucune garde déclenchée et aucun déplacement latéral de
+l'œil pendant les poussées (Normal et Confort).
+
+Repère pour un futur plan extérieur (non branché) : le tout premier
+atelier ne contient aucun volume de collision avant 1 387 cm, et les
+trois formats parcourent 72–690 cm des pas 40 à 115. Un plan fixe en
+plongée, latéral et hors gabarit d'une navette, peut préparer son passage
+dans ce secteur puis couper au cockpit avant le premier volume. La
+durée de ce tronçon rapide n'est que 0,625 s : on peut ouvrir le plan
+avant ce tronçon ou revenir au cockpit après lui, pas promettre un long
+survol. Aucune mise en scène dans le jeu piloté.
+Sur l'application compilée avec `RICOCHEY_QA=1`, lancer
+`RICOCHEY_QA_CHOIX_VOL=demo ./Ricochey.app/Contents/MacOS/Ricochey --essai`.
+Cet essai déclenche l'action du titre puis teste Échap. Ajouter
+`RICOCHEY_QA_DEMO_COMPLETE=oui` laisse les trois minutes se dérouler en
+temps réel et vérifie le retour naturel au titre.
+
+### Navigation du pont avec une manette
+
+La croix ou un stick parcourt les mêmes commandes que Tab : Voyage,
+Infini, Voir la démo, Aide et Options (et Nouveau quand une reprise existe).
+A active la commande surlignée, B revient à l'accueil ; dans le menu Pause,
+B et le bouton Menu reprennent le vol. A continue de commander l'avance
+et B le boost en jeu. Un bouton tenu pendant la confirmation d'un écran
+est ignoré comme commande de vol jusqu'au relâchement. De même, maintenir
+A en ouvrant la démo ne l'interrompt pas ; un nouveau geste la quitte.
+
+La recette `RICOCHEY_QA_MANETTE=compact` ou `paysage`, avec
+`RICOCHEY_QA_VOYAGE_LONG=oui`, sur le binaire QA lancé avec `--essai`,
+envoie des états synthétiques au routeur qui reçoit normalement
+GameController. Elle contrôle l'accès aux menus, la navigation dans les
+options, l'ouverture et la sortie de démo, les changements d'écran sans
+avance/boost parasite et le départ du Voyage de 160 sections. Les mesures
+ne remplacent pas un essai d'une manette physique connectée.
+
+### Premiers gestes du Voyage
+
+Dans le sas initial, la plaque existante indique d'abord comment viser,
+puis comment renvoyer la bille vers les six cibles. Elle affiche la
+commande d'avance au moment où le sas est ouvert. En cas de bille collée,
+« Relance » a priorité sur l'objectif courant. Pendant un duel, la plaque
+distingue modules restants, vantail en mouvement et passage effectivement
+ouvert. Aucun panneau ne vient couvrir la trajectoire ; les textes sont
+visibles en mode Confort et traduits dans les trois langues.
+
+### Ferrures Metal du cockpit
+
+Les deux supports anodisés de la verrière sont un vrai volume : corps
+chanfreiné, joint sombre, lames d'accès et têtes de vis en relief. Le modèle
+Mac reste dans les bords de l'image, ne masque pas l'axe du vaisseau et ne
+sert ni aux collisions, ni aux ombres/réflexions du sol. Une seule commande
+dessine les 340 triangles. Le léger parallaxe correspond au décalage réel
+de l'œil devant une ouverture ; Confort fixe les pièces à l'œil et réduit
+leur éclat, sans basculer le cockpit vers une version plate.
+
+Pour comparer sur le binaire QA, utiliser `RICOCHEY_QA_POSE=cockpit-paysage`
+(1100 × 690) ou `cockpit-compact` (440 × 680) et `RICOCHEY_CAPTURES`. Ajouter
+`RICOCHEY_QA_COCKPIT_3D=non` pour figer la même scène sans les supports,
+ou `RICOCHEY_QA_FX=confort` pour vérifier la version atténuée. Les poses
+figées n'emploient pas la phase audio en direct, pour pouvoir comparer les
+pixels au centre. `tester.sh` inclut les limites de projection et de
+parallaxe du maillage.
+
+### Lisibilité du multibille dans le mirage
+
+Le mirage d'écran ne doit ni déplacer ni reproduire le contour d'une bille.
+Le masque couvre maintenant les sphères visibles du moteur (jusqu'à six,
+balles réelles de la simulation), à leurs tailles projetées. La somme du
+déplacement du décor et de ses franges colorées est bornée pour ne pas
+aller chercher la texture d'une bille voisine. Aucun calcul de projection
+supplémentaire en images sans mirage ou en Confort. HUD, collisions,
+maillages de jeu et éclairage de la scène inchangés.
+
+Recette sur une app QA, sans sauvegarde : `RICOCHEY_QA_MIRAGE_MULTI=oui`,
+`RICOCHEY_QA_ARCADE=orbites`, `RICOCHEY_QA_POSE=cockpit-paysage` (ou
+`cockpit-compact`) et `RICOCHEY_CAPTURES`. La recette ajoute deux sphères
+dans le rendu natif de la pose figée, jamais dans la partie. Comparer les
+cinq PNG `avant apres sans confort confort-sans` avec
+`tests/ComparerMirageMulti.py`. Ancien masque : `RICOCHEY_QA_MASQUE_MULTI=non` ;
+sans effet : `RICOCHEY_QA_ECRAN=non` ; confort : `RICOCHEY_QA_FX=confort`.
+La preuve vérifie aussi que le décor périphérique réagit encore.
+
+### Vitrail et visions du Vortex
+
+Une ferronnerie d'observatoire fictif : œil de capteur unique, chemins
+triangulaires, pilastres adossés et séquenceur analogique. Le relief de
+base reste assombri. À la collecte, la vraie capsule sélectionne une
+famille : prisme/bouclier → œil, rangée/percée → pyramide, orbites →
+piliers, courant/ralenti → séquenceur. Si le joueur quitte l'atelier,
+l'apparition est calculée contre les parois près du point de collecte,
+sans déplacer le maillage ni modifier le tunnel jouable. Aucun accent
+de chapitre ne crée cette apparition. Le mode Confort garde le relief
+inerte, sans scintillement musical ni vision de capsule.
+
+Les 1 004 triangles sont des objets du monde et restent en dehors du
+gabarit de vol, sans collision ni élément ajouté au HUD. Le relief
+opaque du Vortex est également visible dans le reflet du sol ; une
+vision temporaire, hors du Vortex, ne modifie pas la profondeur. Une
+commande par passe et par section visible ; aucun autre asset à charger.
+Le timbre lumineux du séquenceur exploite la phase audio, avec une
+amplitude de modulation bornée `0.07`, jamais de flash global.
+
+Recette native (binaire QA, `--essai`) :
+`RICOCHEY_QA_POSE=vitrail-paysage` ou `vitrail-compact`, `RICOCHEY_CAPTURES`,
+et `RICOCHEY_QA_VITRAIL_CAPSULE=shield|pierce|multi|slow` pour collecter une
+capsule de recette au centre. `RICOCHEY_QA_ECRAN=non` isole la réaction des
+parois du mirage d'écran. `RICOCHEY_QA_VITRAIL_REACTION=non` conserve la
+collecte et son effet de jeu, mais coupe la réaction du vitrail.
+`RICOCHEY_QA_FX=confort` doit être identique quel que soit cet interrupteur.
+`ComparerVitrail.py` vérifie la séparation des motifs et la mire sur les
+paires de captures nommées `shield / shield-sec`, `pierce / pierce-sec`,
+`confort-shield / confort-shield-sec`. Le test portable confirme aussi
+les deux balises existantes de l'Observatoire, sans capsule synthétique.
+
+### Visions d'arcade sur les dalles
+La capsule Ralentissement projette une poursuite (disque jaune, trois
+points, deux sondes originales) ; la capsule Percée efface des lignes
+lumineuses. Dessin uniquement dans le matériau du plancher, entre ses
+joints, depuis le point où la capsule a été ramassée. La séquence ne
+boucle pas, disparaît avant d'atteindre le cockpit et reste absente en
+Confort. Il n'y a pas de sprite, de musique importée ni de collision.
+
+Recette A/B : reprendre les poses du vitrail, avec
+`RICOCHEY_QA_VITRAIL_REACTION=non`, `RICOCHEY_QA_ECRAN=non`.
+Employer `RICOCHEY_QA_VITRAIL_CAPSULE=slow` à
+`RICOCHEY_QA_ILLUSION_AGE=.58` (`slow`, `sec`, `confort`,
+`confort-sec`) et `1.94` (`slow-fin`). Pour `pierce` et
+`pierce-sec`, employer la capsule `pierce`, âge `1.0`.
+Les témoins `sec` ont `RICOCHEY_QA_ILLUSION_SOL=non` et les poses Confort
+ont `RICOCHEY_QA_FX=confort`. Chaque pose collecte vraiment la capsule
+de recette avant de figer les autres effets. Sous les deux sous-dossiers
+`paysage` et `compact`, mettre le PNG de chaque cas dans un dossier du
+même nom. `tests/ComparerIllusionSol.py racine` valide les limites du
+changement de pixels et l'identité Confort.
+
+### Lumière du tunnel sur les ferrures
+
+Le cockpit reprend la couleur des rails proches dans un reflet
+analytique. Le rayon réfléchi traverse la paroi latérale ; son écart
+aux deux rails hauts/bas de ce côté gouverne la réponse de l'alu.
+La rugosité élargit la réponse et la distance l'atténue. Le grain
+d'usinage suit la pièce et s'efface avant de produire un moiré sur
+un petit écran. En Confort, la reprise des rails est neutre et
+atténuée. Aucun nouveau maillage, tirage, texture, volume ou HUD.
+
+Sur les mêmes poses natives `cockpit-paysage` et `cockpit-compact`,
+`RICOCHEY_QA_COCKPIT_LUMIERE=non` restaure le matériau précédent sans
+enlever les ferrures ni changer le cadrage. La recette
+`tests/ComparerCockpitLumiere.py` attend `nouveau`, `ancien`,
+`confort` et `confort-ancien` sous chaque dossier de pose ; elle contrôle
+la présence des deux changements périphériques et exige une égalité
+RGB exacte du corridor central. La comparaison porte sur deux versions
+FERRO, sans revendication d'identité à Unreal ni de cadence Windows.
+
+### Retours lumineux et Confort
+
+Les gains d'exposition et les aplats de choc/perte/victoire ne
+s'appliquent plus à la scène entière. En mode normal, quatre filets
+sur le bord, les fronts, les particules, les fissures locales et les
+distorsions de capsule restent distincts. La lumière locale d'un contact
+monte sur 75 ms, s'éteint au bout de 420 ms, et le contact suivant ne
+redémarre pas la source avant 560 ms. Les vrais contacts et tous les
+effets de gameplay continuent à être traités à leur fréquence ordinaire.
+
+En Confort, la poussée ne change plus la focale ni le recul de la
+caméra ; la vue utilise toujours le couloir dégagé. Pas de signal
+lumineux impulsif, de gain d’exposition
+événementiel ni de reflet de choc. La fissure garde son tracé, pas
+son pic lumineux. Les indicateurs d'instruments restent disponibles.
+Le libellé de thème historique `strobe` commande un sinus à 7 radians/s
+(≈1,11 cycle/s), pas un stroboscope à 7 Hz.
+
+Recette dans le binaire QA : pose `cockpit-paysage` ou `cockpit-compact`,
+`RICOCHEY_QA_STAGE=5`, `RICOCHEY_QA_FX=normal|confort` et
+`RICOCHEY_QA_RETOUR_LUMINEUX=temoin|intense`. La recette fige la caméra,
+stimule les retours graphiques (chocs successifs, capsule, poussée,
+perte et victoire) sans écrire de score ni modifier la partie. Le
+binaire prend sept images `Retour-02.png` à `Retour-08.png`. En mode
+Normal, fixer aussi `RICOCHEY_QA_ARCADE=boost` dans les deux cas pour
+comparer les effets à angle égal ; en Confort laisser cette variable
+absente, afin de vérifier aussi que la poussée ne zoome pas. Nommer
+les dossiers `paysage-temoin`, `paysage-intense`,
+`paysage-confort-temoin`, `paysage-confort-intense` (et `compact-…`).
+`tests/ComparerConfort.py` vérifie les écarts du cas fixe, pas les
+mouvements de toute la campagne. Ce contrôle n'est pas une
+certification et ne remplace pas un test de tous les niveaux.
+
+### Console d'accueil R-01
+
+Le paysage sépare la verrière et les deux commandes de vol. À
+440 × 680, la même verrière précède le pupitre vertical, avec
+Démo (vol automatique), Aide et Options sur une rangée distincte.
+Le titre public ne donne pas accès aux anciens Épisodes. Les Options
+gardent leurs réglages et leur retour, dans la même livrée du pupitre.
+
+La plaque « Version / Build » lit les deux champs de l'application
+lancée, `CFBundleShortVersionString` et `CFBundleVersion`. Sans
+métadonnées de bundle (outil de test sans .app), le rendu ne fait pas
+apparaître un faux numéro. Le fichier `ressources/Pont-R01.jpg` est une
+prise Metal du Vortex (build 29, base `70e17a8`) avec tableau et
+spectacle éteints, hors galeries : `RICOCHEY_QA_POSE=vitrail-paysage`,
+`RICOCHEY_QA_TABLEAU=non RICOCHEY_QA_SPECTACLE=non`, export JPEG 87.
+Les seuls éléments animés du titre sont cinq petits témoins du cadre,
+fixes en Confort. Aucune autre source d'image n'est requise.
+
+Vérifications : `tester.sh` (parcours de clic/focus et reprise en
+français, anglais et espagnol, quatre tailles), puis binaire
+avec `--essai` et `RICOCHEY_QA_CLAVIER=oui` en compact, ou
+`RICOCHEY_QA_MANETTE=paysage RICOCHEY_QA_VOYAGE_LONG=oui` avec manette
+simulée. Le clic Infini passe par les vrais hit-tests du titre dans
+la recette `RICOCHEY_QA_CHOIX_VOL=infini RICOCHEY_QA_FANTOME_VOL=oui`.
+Le dialogue système de confirmation de Nouveau Voyage et la politique
+de reprise restent inchangés ; la recette de menu contrôle la zone
+dédiée, pas la validation du dialogue par un profil réel.

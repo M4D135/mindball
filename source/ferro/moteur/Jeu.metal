@@ -4,7 +4,7 @@ struct Passage {float4 cadre,rotation;};
 struct Pose {float4 centre,taille,angles,teinte,matiere;Passage ouvertures[2];};
 struct Camera {float4 projection,monde,ambiance,neon,oeil;};
 struct Lumiere {float4 position,teinte;};
-struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde;};
+struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde,ondeBis,rythme;};
 struct ContactsSol {float4 empreintes[12],parametres[12],compteur,appuis,poidsAppuis;};
 struct Sommet {float4 point,normale;};
 struct SommetPorte {float4 point,normale,tangente;};
@@ -15,7 +15,222 @@ static float3 tourner(float3 p,float3 a) {
     p=float3(c.y*p.x+s.y*p.z,p.y,-s.y*p.x+c.y*p.z);
     return float3(c.z*p.x-s.z*p.y,s.z*p.x+c.z*p.y,p.z);
 }
-vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]]) {
+// Déformation du maillage, pas un décalage d'UV. Les bords fixés
+// à la coque et les raccords restent à zéro, même en miroir.
+
+// Une onde = trois lobes disposés sur trois rayons du même centre.
+// Les lobes ont un support compact disjoint : au creux qui les sépare,
+// ni sommet déplacé, ni liseré ajouté. x=relief, y=d(relief)/d(distance).
+static float3 trainChoc(float retard){
+    const float3 demi=float3(50.f,52.f,54.f);
+    const float3 u=(retard-float3(56.f,184.f,312.f))/demi;
+    const float3 noyau=max(0.f,1.f-u*u);
+    const float3 poids=float3(1.f,.72f,.48f);
+    const float3 relief=noyau*noyau;
+    return float3(dot(relief,poids),dot(4.f*u*noyau/demi,poids),dot(relief*relief,poids));
+}
+static float deriveeDouce(float t){return t>0.f&&t<1.f?6.f*t*(1.f-t):0.f;}
+// x = recul, y/z = dérivées travers / profondeur. Pas de branche
+// coûteuse pour les sommets en dehors de la bande active.
+static float3 profilParoi(float3 q,float3 axe,float2 st,float transversal,float longueur,float4 onde,float tempo){
+    if(onde.w<=0.f)return float3(0);
+    const float age=clamp(onde.w-.001f,0.f,1.f);
+    const float3 delta=q-onde.xyz;
+    const float dist=length(delta);
+    const float retard=2030.f*age-dist;
+    const float b=(.5f-abs(st.x))*transversal/46.f;
+    const float j=(.5f-abs(st.y))*longueur/52.f;
+#if defined(RICOCHEY_QA_ONDE_MONO)
+    if(retard<=0.f||retard>=295.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0);
+    const float avance=retard/58.f, sortie=(retard-88.f)/207.f;
+    const float entree=smoothstep(0.f,1.f,avance), fin=1.f-smoothstep(0.f,1.f,sortie);
+    const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
+    const float amplitude=68.f*tempo*smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
+    const float phase=(retard-58.f)*.021f;
+    const float ondeLocale=.55f+.45f*cos(phase),enveloppe=entree*fin;
+    const float crete=enveloppe*ondeLocale;
+    const float penteRadiale=-(deriveeDouce(avance)/58.f*fin-entree*deriveeDouce(sortie)/207.f)*ondeLocale
+        +enveloppe*.45f*.021f*sin(phase);
+#else
+    if(retard<=0.f||retard>=368.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0);
+    const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
+#if defined(RICOCHEY_QA_ONDE_FRANCHE)
+    const float amplitude=43.f*tempo*smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+#else
+    const float amplitude=26.f*tempo*smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+#endif
+    const float3 profil=trainChoc(retard);
+    const float crete=profil.x,penteRadiale=profil.y;
+#endif
+    const float d=amplitude*w*u*crete;
+    const float dr=amplitude*w*u*penteRadiale;
+    const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*crete;
+    const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*crete;
+    return float3(d,du,dz);
+}
+static float battement(float4 rythme) {
+    const float temps=.5f+.5f*cos(2.f*M_PI_F*rythme.x);
+    return saturate(rythme.z)*(.22f*temps+.78f*saturate(rythme.w));
+}
+static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
+                        constant Pose& p,constant float4* ondes,constant float4& rythme){
+    const bool cote=abs(face)==1;
+    const float s=face<0?-1.f:1.f;
+    const float transversal=cote?p.taille.y:p.taille.x;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    n=cote?float3(-s,0,0):float3(0,-s,0);
+    q=p.centre.xyz+n*.5f*(cote?p.taille.x:p.taille.y)+
+        axe*(st.x*transversal)+float3(0,0,st.y*p.taille.z);
+    const float tempo=1.f-.18f*saturate(rythme.z)+.18f*battement(rythme);
+    const float3 a=profilParoi(q,axe,st,transversal,p.taille.z,ondes[0],tempo);
+    const float3 b=profilParoi(q,axe,st,transversal,p.taille.z,ondes[1],tempo);
+    // Deux contacts indépendants peuvent se croiser sans excès de recul.
+#if defined(RICOCHEY_QA_ONDE_MONO)
+    const float maxRecul=68.f;
+#else
+#if defined(RICOCHEY_QA_ONDE_FRANCHE)
+    const float maxRecul=43.f;
+#else
+    const float maxRecul=26.f;
+#endif
+#endif
+    const float d=a.x+b.x-a.x*b.x/maxRecul;
+    const float2 pente=a.yz*(1.f-b.x/maxRecul)+b.yz*(1.f-a.x/maxRecul);
+    q-=n*d;
+    n=normalize(n+axe*pente.x+float3(0,0,pente.y));
+}
+// Même champ monde pour les quatre faces : les arêtes prennent le
+// même déplacement, même quand les normales ou les secteurs diffèrent.
+// Aucun vertex ne se rapproche de la zone de jeu. Les colliers des sas
+// restent au repos à leur profondeur réelle, indépendamment de la phase.
+struct TranseVolume {float4 dose;float4 sas[4];};
+static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
+    const float2 normalise=q.xy/max(demi,float2(1.f));
+    const float u=normalise.x,v=normalise.y;
+    const float t=dose.y*.91f;
+    const float z=q.z*.0037f;
+    const int genre=int(dose.z)%4;
+    const float alt=sin(z+t+1.6f*u*v);
+    float2 lobes;
+    if(genre==0)lobes=float2(alt,sin(z*.86f+t*1.12f-1.6f*u*v));
+    else if(genre==1)lobes=float2(sin(z*1.17f+t+.88f*v),sin(z*1.41f-t+.72f*u));
+    else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
+    else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
+    if(dose.z>=56.f){
+        // Multiplicateur : le damier se détache en deux trains de
+        // carreaux aux phases opposées, sans modifier la voie vide.
+        const float local=abs(u)>.99f?v:u;
+        const float pli=sin(local*5.2f+.18f*t);
+        const float pentes=2.f*sqrt(.052f+.948f*pli*pli)-1.f;
+        const float train=sin(2.42f*z-1.10f*t+.74f*pentes);
+        const float trainBis=cos(2.36f*z+1.04f*t-.69f*pentes);
+        return .235f+.14f*float2(train*train,trainBis*trainBis)+.06f*pentes;
+    }
+    if(dose.z>=48.f){
+        // Bouclier : des nervures ogivales traversent la matière,
+        // comme un plafond de cathédrale sans panneau ni emblème.
+        const float crete=abs(u)>.99f?v:u;
+        const float voute=1.72f*z-.81f*t+2.35f*sqrt(.042f+crete*crete);
+        const float ogive=smoothstep(.04f,.93f,.5f+.5f*cos(voute));
+        const float pierre=.5f+.5f*cos(3.44f*z-.58f*t-2.1f*u*v);
+        return float2(.073f+.31f*ogive+.05f*pierre,.105f+.38f*ogive+.027f*pierre);
+    }
+    if(dose.z>=40.f){
+        // Dub : deux nappes sculptées se croisent comme les anneaux
+        // d'une canopée. Le relief reste dans la matière de la coque.
+        const float k=.91f*z-.56f*t;
+        const float ruban=sin(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u));
+        const float contre=sin(k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
+        const float fibres=.5f+.5f*cos(2.2f*k+4.4f*u*v);
+        const float creux=smoothstep(.15f,.93f,ruban*.55f+.45f);
+        const float torsion=smoothstep(.15f,.92f,contre*.55f+.45f);
+        return float2(.075f+.41f*creux+.055f*fibres,.069f+.35f*torsion+.045f*fibres);
+    }
+#if !defined(RICOCHEY_QA_TRANSE_TEMOIN)
+    if(dose.z>=32.f){
+        // Brouillard minéral : trois octaves vives, puis les grandes
+        // cavités taillées en facettes. Les arêtes restent continues.
+        const float k=5.1f*u*v+z*1.14f-t*.82f;
+        const float grain=.53f*sin(k)+.30f*sin(k*2.03f+1.4f)+.17f*sin(k*4.06f-2.1f);
+        const float faille=sin(.96f*z+t*.57f+4.4f*v-1.6f*u*u);
+        const float biseau=2.f*sqrt(.056f+.944f*faille*faille)-1.f;
+        const float pan=sin(z*1.53f+t-3.1f*u);
+        return clamp(float2(.38f+.25f*grain+.10f*biseau,
+                            .28f+.24f*pan+.09f*biseau),.045f,.64f);
+    }else if(dose.z>=8.f&&dose.z<16.f){
+        // Conte : une section sur deux penche en accordéon. L'ondulation
+        // mord alternativement le sol et le plafond, sans remonter dans le vide.
+        const float travers=5.5f*u+z*2.22f-t*1.35f+1.5f*v*v;
+        const float premier=sin(travers);
+        const float second=sin(.49f*travers+.91f*z-1.4f*v);
+        const float pli=2.f*sqrt(.047f+.953f*premier*premier)-1.f;
+        const float torsion=sin(3.2f*v-1.9f*z+t+.71f*pli);
+        return clamp(float2(.28f+.22f*torsion+.09f*second,
+                            .35f+.24f*pli+.11f*second),.045f,.64f);
+    }
+#endif
+    if(dose.z>=32.f){
+        // Structure minérale à trois échelles et raccord sans rupture.
+        const float k=5.1f*u*v+z*1.14f-t*.82f;
+        const float onde=sin(k)+.34f*sin(k*2.03f+1.4f)+.14f*sin(k*4.06f-2.1f);
+        const float m=sin(3.1f*v-z*.77f+t*.76f);
+        lobes=float2(onde*.65f,.58f*m+.40f*sin(z*1.53f+t-3.1f*u));
+    }else if(dose.z>=24.f){
+        // Bleu : nappes larges à phases croisées. La section respire en
+        // continu autour du vide, et le sol suit les mêmes caustiques.
+        const float bulbe=sin(z*.69f-t*.66f+2.25f*(u*u+v*v));
+        lobes=float2(.74f*bulbe+.26f*sin(z*1.03f-t+.82f*v),
+                     .68f*bulbe+.32f*cos(z*.76f+t-.98f*u));
+    }else if(dose.z>=16.f){
+        // Rouge : facettes plissées, convergentes et arrondies de biais.
+        const float a=sin(z*1.48f-t*1.12f+4.4f*u-1.6f*v);
+        const float b=sin(z*1.24f-t*.93f-3.8f*v+1.6f*u);
+        lobes=2.f*sqrt(.035f+.965f*float2(a*a,b*b))-1.f;
+    }else if(dose.z>=8.f){
+        // Le damier plie vraiment. L’accordéon temporel est arrondi aux
+        // crêtes pour éviter les coutures et ne pousse jamais vers la bille.
+        const float courbe=sin(5.2f*u+z*2.36f-t*1.50f+1.6f*v*v);
+        const float pli=2.f*sqrt(.035f+.965f*courbe*courbe)-1.f;
+        const float bas=smoothstep(.35f,.86f,v);
+        lobes.y=mix(lobes.y,pli,bas*.89f);
+        lobes.x=mix(lobes.x,sin(2.7f*v-z*1.9f+t+.55f*pli),.63f);
+    }
+    const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    return .17f+.135f*lobes+.028f*contre;
+}
+static float2 champCapsule(float3 q,float2 demi,float4 dose,float attache){
+    return q.xy*(1.f+dose.x*attache*gonflementCapsule(q,demi,dose));
+}
+static void transeParoi(thread float3& q,thread float3& n,int face,
+                       constant Camera& c,constant TranseVolume& vision){
+    if(vision.dose.x<=.001f)return;
+    const float avant=q.z-c.oeil.z;
+    if(avant<=95.f||avant>=7350.f)return;
+    float distance=1200.f,d2=1200.f;
+    constexpr float pas=3.f;
+    const uint count=uint(vision.dose.w);
+    for(uint i=0;i<count;++i){
+        const float delta=q.z-vision.sas[i>>2][i&3];
+        distance=min(distance,abs(delta));
+        d2=min(d2,abs(delta+pas));
+    }
+    const float attache=smoothstep(95.f,360.f,avant)*(1.f-smoothstep(4900.f,7350.f,avant))*
+                         smoothstep(40.f,264.f,distance);
+    if(attache<=.0001f)return;
+    const float2 demi=c.monde.xy;
+    const float2 deplie=champCapsule(q,demi,vision.dose,attache);
+    // Normale issue du même champ local, pas d’un faux relief de texture.
+    const bool cote=abs(face)==1;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    const float2 transverse=champCapsule(q+pas*axe,demi,vision.dose,attache)-deplie;
+    const float attacheZ=smoothstep(95.f,360.f,avant+pas)*(1.f-smoothstep(4900.f,7350.f,avant+pas))*
+                         smoothstep(40.f,264.f,d2);
+    const float2 longitudinal=champCapsule(q+float3(0,0,pas),demi,vision.dose,attacheZ)-deplie;
+    const float3 N=normalize(cross(float3(transverse,0),float3(longitudinal,pas)));
+    n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
+    q.xy=deplie;
+}
+vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4* ondes [[buffer(4)]],constant float4& rythme [[buffer(5)]],constant TranseVolume& vision [[buffer(8)]]) {
     const float3 a=p.angles.xyz*(M_PI_F/180.f);
     // Seules les portes utilisent le format 48 octets, avec la tangente de
     // tessellation Unreal ; le format partagé des autres maillages reste 32.
@@ -27,6 +242,68 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     const float4 tangente=porte?g[ig].tangente:float4(0);
     float3 q=p.centre.xyz+tourner(point.xyz*p.taille.xyz,a);
     float3 norm=normalize(tourner(normale.xyz/max(p.taille.xyz,float3(.01)),a));
+    const int face=int(p.ouvertures[1].rotation.w);
+    if(int(p.centre.w)<=1&&face!=0){
+        reliefParoi(q,norm,point.xy,face,p,ondes,rythme);
+        transeParoi(q,norm,face,c,vision);
+    }
+    if(int(p.centre.w)==17&&c.ambiance.w<.5f){
+        const float age=c.projection.w*.84f+p.matiere.x*6.28318f;
+        const float gonfle=sin(age);
+        q.xz=p.centre.xz+(q.xz-p.centre.xz)*(1.f+.044f*gonfle)+
+            float2(5.f*sin(age*.61f),8.f*cos(age*.62f));
+        q.y+=7.f*gonfle+normale.w*point.w*2.f*sin(age*1.1f+point.y*7.f);
+    }
+    if(int(p.centre.w)==19&&p.matiere.y>.5f&&c.ambiance.w<.5f){
+        // The entire keyed axle and its two weights rotate together.
+        // On Confort the member stays at its designed resting pose.
+        const float pulsation=saturate(rythme.z)*saturate(rythme.w);
+        const float phase=c.projection.w*.81f+p.matiere.x*6.28318f;
+        const float angle=(.26f+.083f*pulsation)*sin(phase);
+        const float d=cos(angle), e=sin(angle);
+        const float2 t=q.yz-p.centre.yz;
+        q.yz=p.centre.yz+float2(d*t.x-e*t.y,e*t.x+d*t.y);
+        norm.yz=float2(d*norm.y-e*norm.z,e*norm.y+d*norm.z);
+    }
+    if(int(p.centre.w)==14&&rythme.z>.001f){
+        // Flexion du haut du feuillage derrière le vitrage : les bacs et
+        // le tronc à la base ne bougent pas sous le battement.
+        const float haut=smoothstep(.04f,.79f,.5f-point.y);
+        const float souffle=sin(2.f*M_PI_F*rythme.y+q.z*.005f);
+        q.z+=haut*rythme.z*5.f*souffle;
+        q.x+=haut*6.4f*battement(rythme)*sign(q.x);
+    }
+    if(int(p.centre.w)==8&&p.matiere.w<-31.5f){
+        // Même déplacement du point d’ancrage que le relief du mur.
+        // On ne projette ni la racine ni les facettes sur l’écran.
+        const float3 ancien=q;
+        float3 ancre=float3(p.centre.x,q.y,q.z);
+        float3 versCentre=float3(-p.matiere.x,0,0);
+        transeParoi(ancre,versCentre,p.matiere.x<0.f?-1:1,c,vision);
+        const float croissance=smoothstep(.03f,.79f,vision.dose.x);
+        q.x=ancre.x+(ancien.x-p.centre.x)*croissance;
+        q.y=ancre.y;
+    }else if(int(p.centre.w)==8&&p.matiere.w<-30.f){
+        // Écart optique reprojecté sur le vrai plan du sas : le relief
+        // change l'éclairage et la profondeur, jamais l'ouverture en vue.
+        const float k=(q.z-c.oeil.z)/max(1.f,p.taille.w-c.oeil.z);
+        q.xy=c.oeil.xy+(q.xy-c.oeil.xy)*k;
+    }
+    // Caméra de présentation fixe, vraie rotation de la vue sans déplacer le décor.
+    // Les coordonnées mondiales et les normales restent les originales
+    // pour les lumières, le sas, la bille et toutes les surfaces.
+    if(plan.x<-.5f){
+        const float3 r=q-c.oeil.xyz;
+        const float yaw=plan.z,pitch=plan.w;
+        const float x=cos(yaw)*r.x-sin(yaw)*r.z;
+        const float z0=sin(yaw)*r.x+cos(yaw)*r.z;
+        const float y=cos(pitch)*r.y-sin(pitch)*z0;
+        const float z=sin(pitch)*r.y+cos(pitch)*z0;
+        const float f=c.projection.z/max(c.monde.y,1.f);
+        const float aspect=c.projection.x/max(c.projection.y,1.f);
+        return {float4(x*f/aspect,-y*f,(z-2.f)*(12000.f/11998.f),z),q,norm,
+                {point.w,normale.w},tangente};
+    }
     float z=q.z-c.oeil.z;
     float aspect=c.projection.x/max(c.projection.y,1.f);
     float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);
@@ -34,6 +311,28 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     float y=-vueY*c.projection.z/max(c.monde.y,1.f);
     return {float4(x,y,(z-2.f)*(12000.f/11998.f),z),q,norm,{point.w,normale.w},tangente};
 }
+#if defined(RICOCHEY_QA_VOLUME)
+// Repères orthonormés en espace monde. Le premier projette la scène,
+// le second place un objet rigide (bille, raquette) dans le trajet.
+struct RepereVolume {float4 x,y,z;};
+vertex Sortie tunnelVolume(uint i [[vertex_id]],constant Sommet* v [[buffer(0)]],
+    constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],
+    constant RepereVolume& vue [[buffer(6)]],constant RepereVolume& objet [[buffer(7)]]){
+    const bool porte=int(p.centre.w)==2;
+    constant SommetPorte* g=reinterpret_cast<constant SommetPorte*>(v);
+    const float4 point=porte?g[i].point:v[i].point;
+    const float4 n=porte?g[i].normale:v[i].normale;
+    const float4 tangente=porte?g[i].tangente:float4(0);
+    const float3 a=point.xyz*p.taille.xyz,b=n.xyz/max(p.taille.xyz,float3(.01));
+    const float3 q=p.centre.xyz+objet.x.xyz*a.x+objet.y.xyz*a.y+objet.z.xyz*a.z;
+    const float3 normale=normalize(objet.x.xyz*b.x+objet.y.xyz*b.y+objet.z.xyz*b.z);
+    const float3 relatif=q-c.oeil.xyz;
+    const float aspect=c.projection.x/max(c.projection.y,1.f);
+    const float z=dot(relatif,vue.z.xyz),f=c.projection.z/max(c.monde.y,1.f);
+    return {float4(dot(relatif,vue.x.xyz)*f/aspect,-dot(relatif,vue.y.xyz)*f,
+        (z-2.f)*(12000.f/11998.f),z),q,normale,{point.w,n.w},tangente};
+}
+#endif
 static float distanceDecoupe(float2 p,constant Passage& h){
     const float2 q=p-h.cadre.xy;
     const float2 d=float2(dot(q,h.rotation.xy),dot(q,float2(-h.rotation.y,h.rotation.x)));
@@ -41,7 +340,14 @@ static float distanceDecoupe(float2 p,constant Passage& h){
     if(h.rotation.z==1.f)return (length(d/r)-1.f)*min(r.x,r.y);
     if(h.rotation.z==2.f)return max(d.y-r.y,abs(d.x)-r.x*.5f*(1.f+d.y/r.y));
     if(h.rotation.z==3.f)return (dot(abs(d),1.f/r)-1.f)*min(r.x,r.y);
-    return max(abs(d.x)-r.x,abs(d.y)-r.y);
+    const float2 a=abs(d);
+    const float rect=max(a.x-r.x,a.y-r.y);
+    const float rayon=h.rotation.w;
+    if(rayon<=0.f)return rect;
+    const float2 arc=a-r+rayon;
+    const float premiere=max(dot(arc,float2(.98078528f,.195090322f)),dot(arc,float2(.195090322f,.98078528f)));
+    const float seconde=max(dot(arc,float2(.831469612f,.555570233f)),dot(arc,float2(.555570233f,.831469612f)));
+    return max(rect,max(premiere,seconde)-.98078528f*rayon);
 }
 static float2 surfaceUV(float3 q,float3 n,float base,float echelle){
     q.z-=base;
@@ -77,12 +383,216 @@ static float3 neons(texture2d<float> hdr,float3 r,float lod){
     float2 uv=float2(.5+atan2(ue.y,ue.x)/(2*M_PI_F),acos(clamp(ue.z,-1.f,1.f))/M_PI_F);
     return hdr.sample(equirect,uv,level(lod)).rgb*2.4f;
 }
+// Brillance et matière suivent la même frontière causale que les sommets.
+static float4 phaseImpact(float3 point,float4 impact){
+    if(impact.w<=0.f)return float4(0);
+    const float age=clamp(impact.w-.001f,0.f,1.f);
+    const float rayon=2030.f*age;
+    const float3 delta=point-impact.xyz;
+    const float d2=dot(delta,delta);
+    if(d2>=rayon*rayon)return float4(0);
+    const float retard=rayon-sqrt(d2);
+#if defined(RICOCHEY_QA_ONDE_MONO)
+    if(retard>=295.f)return float4(0);
+    const float enveloppe=smoothstep(0.f,58.f,retard)*(1.f-smoothstep(88.f,295.f,retard))*
+        smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
+    const float phase=(retard-58.f)*.021f;
+    return float4(sin(phase)*enveloppe, (.55f+.45f*cos(phase))*enveloppe,enveloppe,0);
+#else
+    if(retard>=368.f)return float4(0);
+    const float3 profil=trainChoc(retard);
+    const float enveloppe=smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+    // Liseré au sommet du relief, pas de rémanence entre deux crêtes.
+#if defined(RICOCHEY_QA_ONDE_FRANCHE)
+    return float4(clamp(profil.y*20.f,-1.f,1.f)*enveloppe,
+        smoothstep(.13f,.87f,profil.x)*enveloppe,profil.x*enveloppe,0);
+#else
+    return float4(clamp(profil.y*13.f,-1.f,1.f)*enveloppe,
+        profil.z*enveloppe,profil.x*enveloppe*.72f,0);
+#endif
+#endif
+}
+static float creteContact(float3 point,constant Reflet& environnement){
+    return saturate(phaseImpact(point,environnement.onde).y+phaseImpact(point,environnement.ondeBis).y);
+}
+static float3 peauAuRepos(float3 point,constant Pose& p){
+    // L'éclat et le recul lisent le même point de la paroi avant son
+    // déplacement. Les arêtes des raccords ne deviennent pas des sources.
+    if(p.taille.x<=5.f)point.x=p.centre.x-copysign(.5f*p.taille.x,p.centre.x);
+    else if(p.taille.y<=5.f)point.y=p.centre.y-copysign(.5f*p.taille.y,p.centre.y);
+    return point;
+}
+#if !defined(RICOCHEY_QA_IMPACT_VIF_OFF)
+static float amorceChoc(float3 repos,constant Pose& p,float demiLargeur,float4 front){
+    // Le WallBounce n'allume pas la lampe locale des portes. Ajouter le
+    // tout premier reflet de la surface touchée, depuis le front existant.
+    const float age=front.w-.001f;
+    if(age<0.f||age>=.058f||p.taille.x>5.f)return 0.f;
+    // Le plan de rebond historique de la sphère est en retrait du
+    // maillage. Garder l’axe transversal et le Z réels du contact.
+    const float limite=.92f*max(40.f,demiLargeur-40.f)+40.f;
+    if(abs(abs(front.x)-limite)>.12f||repos.x*front.x<=0.f||abs(abs(repos.x)-demiLargeur)>7.f)return 0.f;
+    const float2 d=repos.yz-front.yz;
+    const float distance2=dot(d,d);
+    if(distance2>2500.f)return 0.f;
+    const float atten=1.f-smoothstep(.011f,.058f,age);
+    const float coeur=1.f-smoothstep(7.f,15.f,sqrt(distance2));
+    // Deux petites arêtes obliques, découpe adoucie en unités du monde.
+    const float2 a=float2(d.x*.72f-d.y*.69f,d.y*.72f+d.x*.69f);
+    const float rayon=1.f-smoothstep(10.f,42.f,sqrt(distance2));
+    const float liseres=max(1.f-smoothstep(1.7f,4.7f,abs(a.x)),
+                            .71f*(1.f-smoothstep(1.1f,3.8f,abs(a.y))));
+    return atten*max(coeur,liseres*rayon*.86f);
+}
+#endif
+static float traitFractal(float2 p,float longueur,float epaisseur){
+    // Trait sur l'axe local +Y : capsule adoucie dans le plan du mur.
+    p.y-=clamp(p.y,0.f,longueur);
+    return 1.f-smoothstep(epaisseur,epaisseur+3.5f,length(p));
+}
+static float2 bifurquer(float2 p,float hauteur){
+    p=float2(abs(p.x),p.y-hauteur);
+    return float2(.9063078f*p.x-.4226183f*p.y,.4226183f*p.x+.9063078f*p.y);
+}
+static float arbreImpact(float3 point,float3 normale,float4 front){
+    // Quatre familles de filaments autour du point de contact. Le champ
+    // est ancré au mur : seule la bande d'onde le révèle au passage.
+    float3 q=point-front.xyz;
+    const bool cote=abs(normale.x)>abs(normale.y);
+    float2 st=float2(cote?q.y:q.x,q.z);
+    const float angle=atan2(st.x,st.y+1e-5f)+.21f;
+    const float secteur=floor(angle*.636619772f+.5f)*1.570796327f-.21f;
+    const float co=cos(secteur),si=sin(secteur);
+    float2 r=float2(co*st.x-si*st.y,max(0.f,si*st.x+co*st.y));
+    // Des cellules plus longues ensuite, sans zoom ni glissement du motif.
+    const float cellule=floor(r.y/218.f);
+    r.y-=cellule*218.f;
+    r.x*=.88f+.12f*fract(cellule*.618033989f);
+    const float tronc=traitFractal(r,205.f,4.7f);
+    const float2 a=bifurquer(r,34.f);
+    const float branche=traitFractal(a,112.f,4.f);
+    const float2 b=bifurquer(a,47.f);
+    const float rameau=traitFractal(b,69.f,2.7f);
+    const float brindille=traitFractal(bifurquer(b,33.f),42.f,1.8f);
+    return max(max(.64f*tronc,.85f*branche),max(rameau,.75f*brindille));
+}
+// Deux densités de gouttes fixées à la vitre. Une calotte sphérique aplatie
+// donne une normale analytique et un liseré Fresnel, sans géométrie ni tirage par image.
+static float3 eauCellule(int2 v,uint cote){
+    uint h=(uint(v.x)*0x9e3779b9u)^(uint(v.y)*0x85ebca6bu)^cote;
+    h=(h^(h>>16))*0x7feb352du;h=(h^(h>>15))*0x846ca68bu;h^=h>>16;
+    return float3(h&1023u,(h>>10)&1023u,(h>>20)&1023u)/1023.f;
+}
+static float4 eauVitre(float2 yz,float echelle,float remplissage,uint cote){
+    const float2 cellule=yz/echelle;
+    const float2 dx=dfdx(cellule),dy=dfdy(cellule);
+    const float taillePixel=max(length(dx),length(dy));
+    const float3 a=eauCellule(int2(floor(cellule)),cote);
+    const float rayon=mix(.046f,.138f,a.z);
+    const float2 q=(fract(cellule)-mix(float2(.28f),float2(.72f),a.xy)) /
+                   (rayon*float2(mix(1.05f,1.67f,a.y),mix(.76f,1.03f,a.x)));
+    const float d=length(q);
+    const float aa=clamp(taillePixel/rayon*.5f,.045f,.6f);
+    const float masque=(1.f-smoothstep(1.f-aa,1.f+aa,d))*
+        (1.f-smoothstep(rayon*.63f,rayon*1.52f,taillePixel))*step(a.z,remplissage);
+    return float4(q,sqrt(max(.0f,1.f-dot(q,q))),masque);
+}
+
+inline float masqueProjection(float d,float aa){return 1.f-smoothstep(-aa,aa,d);}
+
+// De l'encre excitée entre les joints du plancher FERRO : le décor
+// conserve la perspective, l'occlusion et le relief de la vraie dalle.
+inline float3 nuancierProjection(float2 xz,float4 mise,float demiLargeur,float distance,float couture){
+    float2 uv=float2(xz.x/demiLargeur,(xz.y-mise.x)/465.f);
+    const float aa=clamp(max(fwidth(uv.x),fwidth(uv.y)),.009f,.041f);
+    if(abs(uv.y)>.48f||abs(uv.x+.33f)>.58f)return 0.f;
+    const float age=mise.z;
+    const float transmission=saturate(mise.y)*smoothstep(315.f,455.f,distance)*
+        (1.f-smoothstep(1290.f,1700.f,distance))*(1.f-.53f*couture);
+    if(mise.w<1.5f){
+        const float etape=age;
+        const float alpha=smoothstep(0.f,.22f,etape)*(1.f-smoothstep(2.18f,2.50f,etape));
+        const float mobile=mix(-.57f,.07f,smoothstep(.04f,2.29f,etape));
+        float angle=.42f+.18f*cos(etape*18.f);
+        float2 bouche=uv-float2(mobile,0);
+        const float boucheD=min(bouche.x,abs(bouche.x)*tan(angle)-abs(bouche.y));
+        float corps=masqueProjection(max(length(bouche)-.113f,boucheD),aa);
+        float3 rgb=corps*float3(1.05f,.64f,.068f);
+        for(int i=0;i<3;i++){
+            const float jeton=-.27f+.118f*i;
+            const float a=1.f-smoothstep(jeton-.077f,jeton-.030f,mobile);
+            rgb+=a*masqueProjection(length(uv-float2(jeton,0.f))-.031f,aa)*
+                float3(.82f,.66f,.22f);
+        }
+        // Deux poursuivants en forme de sondes à ailettes, pas de sprites :
+        // noyau ogival, échappement ouvert et lasers en diagonale.
+        for(int i=0;i<2;i++){
+            float2 q=uv-float2(mobile-.217f-i*.145f,(i==0?-.069f:.077f)+.024f*sin(age*7.f+i));
+            float losange=abs(q.x)*1.13f+abs(q.y)*.87f-.060f;
+            float encoche=max(abs(q.y)-.018f,q.x+.004f);
+            float aile=abs(abs(q.y)-.053f)*1.55f+abs(q.x+.026f)-.032f;
+            float garde=masqueProjection(min(max(losange,-encoche),aile),aa);
+            rgb+=garde*(i==0?float3(.88f,.16f,.48f):float3(.10f,.70f,.84f));
+        }
+        return rgb*alpha*transmission;
+    }
+    // Une ligne se vide d'un coup de balai ; aucun carreau n'est projeté
+    // en volume et aucune lumière nouvelle ne touche les ouvertures.
+    const float t=age;
+    const float front=mix(-.90f,.14f,smoothstep(.44f,2.24f,t));
+    const float forme=smoothstep(-.86f,-.79f,uv.x)*(1.f-smoothstep(.04f,.11f,uv.x));
+    const float sentier=smoothstep(front-.04f,front+.13f,uv.x);
+    float3 rgb=0.f;
+    for(int i=0;i<3;i++){
+        const float y=(i-1)*.142f;
+        const float onde=abs(uv.y-y)-.017f-.018f*sin(uv.x*21.f+i);
+        const float s=masqueProjection(onde,aa);
+        const float balai=exp(-19.f*abs(uv.x-front));
+        rgb+=s*(sentier*float3(.14f,.38f,.64f)+balai*float3(.68f,.20f,.75f));
+    }
+    return rgb*forme*transmission*smoothstep(0.f,.26f,t)*(1.f-smoothstep(2.44f,2.8f,t));
+}
+
+// Petites gravures inventées sur le métal (5 x 5), pas un alphabet ou une police.
+static constant uint alphabetParoi[8]={0x006f254eu,0x004b2b64u,0x01a38e2bu,0x0053d560u,
+                                       0x006457c9u,0x01b4294du,0x008f254bu,0x01c2ab60u};
+static uint melangerGravure(uint i){
+    i^=i>>16u;i*=0x7feb352du;i^=i>>15u;
+    return i^(i>>12u);
+}
+static float2 pluieGravee(float3 q,float3 normale,float4 horloge){
+    const bool cote=abs(normale.x)>.7f;
+    // Le temps translate les colonnes sur les parois, jamais au travers
+    // du champ de vision. Sur le plafond, elles glissent vers le lointain.
+    const float colonne=cote?q.z/38.f:q.x/38.f;
+    const float rangee=cote?q.y/30.f:q.z/30.f;
+    const float largeur=max(fwidth(colonne),fwidth(rangee));
+    const float lisible=1.f-smoothstep(.095f,.27f,largeur);
+    if(lisible<.001f)return 0.f;
+    const uint id=melangerGravure(as_type<uint>(int(floor(colonne)))+(cote?(normale.x<0.f?73u:91u):211u));
+    const float ligne=rangee-horloge.y*(2.3f+float(id&7u)*.23f);
+    const float2 cellule=float2(fract(colonne),fract(ligne));
+    const float2 grille=(cellule-float2(.18f,.12f))*float2(7.85f,6.6f);
+    if(any(grille<0.f)||any(grille>=5.f))return 0.f;
+    const uint2 point=uint2(grille);
+    const uint index=melangerGravure(id^as_type<uint>(int(floor(ligne))));
+    const uint empreinte=(alphabetParoi[index&7u]>>(point.x+5u*point.y))&1u;
+    const float2 carre=abs(fract(grille)-.5f);
+    const float plein=1.f-smoothstep(.26f,.49f,max(carre.x,carre.y));
+    const float queue=fract((ligne+float((id>>8u)&15u))*0.1124f);
+    const float train=smoothstep(.10f,.29f,queue)*(1.f-smoothstep(.81f,.99f,queue));
+    const float battement=.95f+.05f*saturate(horloge.w)*cos(2.f*M_PI_F*horloge.z);
+    const float trace=float(empreinte)*plein*train*lisible*horloge.x*battement;
+    return float2(trace,trace*smoothstep(.73f,.90f,queue));
+}
+
+constant int matiereFixe [[function_constant(0)]];
 fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],
-    constant Reflet& environnement [[buffer(3)]],constant Lumiere& impact [[buffer(4)]],constant float4& plan [[buffer(5)]],constant ContactsSol& contacts [[buffer(6)]],
+    constant Reflet& environnement [[buffer(3)]],constant Lumiere& impact [[buffer(4)]],constant float4& plan [[buffer(5)]],constant ContactsSol& contacts [[buffer(6)]],constant float4& projectionSol [[buffer(7)]],constant TranseVolume& vision [[buffer(8)]],constant float4& glyphes [[buffer(9)]],
     texture2d<float> couleur [[texture(0)]],texture2d<float> relief [[texture(1)]],texture2d<float> orme [[texture(2)]],
     texture2d<float> couleurA [[texture(3)]],texture2d<float> couleurB [[texture(4)]],texture2d<float> hdr [[texture(5)]],texture2d<float> miroirSol [[texture(6)]]) {
     constexpr sampler repeatTex(address::repeat,min_filter::linear,mag_filter::linear,mip_filter::linear,max_anisotropy(4));
-    int mat=int(p.centre.w);
+    const int mat=matiereFixe>=0?matiereFixe:int(p.centre.w);
     if(plan.x>.5&&v.monde.y>plan.y+.015f)discard_fragment();
     const float3 n=normalize(v.normal);
     const float vueZ=max(0.f,v.monde.z-c.monde.z);
@@ -91,20 +601,290 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     const float4 arcade=environnement.arcade;
     const float intensite=min(1.f,.85f*arcade.x+.65f*arcade.y);
     const float phase=c.projection.w*.85f;
+    const float2 trace=mat==0&&glyphes.x>.001f?pluieGravee(peauAuRepos(v.monde,p),n,glyphes):float2(0.f);
     float3 teinte=p.teinte.rgb;
-    if(mat==1){
+    if(mat==20){
+        const float3 oeil=normalize(c.oeil.xyz-v.monde);
+        const float3 cle=normalize(float3(-sign(v.monde.x)*.58f,-.58f,-.57f));
+        const float diffuse=.33f+.62f*saturate(dot(n,cle));
+        const float3 demi=normalize(cle+oeil);
+        const float satin=pow(saturate(dot(n,demi)),22.f);
+        if(p.matiere.y<-.5f){
+            const float s=(v.monde.z-p.taille.w)/1100.f;
+            const float baie=1.f-smoothstep(.15f,.48f,abs(fract(s+.15f)-.5f));
+            const float joint=smoothstep(.465f,.49f,abs(fract(s)-.5f));
+            const float vignette=1.f-.53f*abs(v.monde.y)/max(1.f,c.monde.y);
+            teinte*= (.28f+.47f*baie)*(1.f-.52f*joint)*vignette;
+            teinte+=float3(.091f,.016f,.12f)*baie*.54f;
+        }else{
+            const float code=floor(v.uvPorte.x+.001f);
+            const float3 acajou=float3(.27f,.10f,.074f);
+            const float3 encre=float3(.016f,.025f,.043f);
+            const float3 marque=mix(float3(.36f,.61f,.48f),float3(.78f,.51f,.20f),p.matiere.x);
+            if(code==2.f){
+                // Reflective curved CRT with an original phosphor vector
+                // showing only in-world, not a render target or sprite.
+                const float2 uv=float2(fract(v.uvPorte.x)/.48f,v.uvPorte.y)*2.f-1.f;
+                const float t=c.ambiance.w>.5f?0.f:.69f*c.projection.w;
+                const float seed=p.matiere.x*6.28318f;
+                const float tt=t+seed;
+                const float angle=sin(tt*.37f)*.38f;
+                const float2 q=float2(cos(angle)*uv.x-sin(angle)*uv.y,sin(angle)*uv.x+cos(angle)*uv.y);
+                const float2 a=abs(q);
+                const float d=abs(a.x*.9f+a.y*1.35f-.48f);
+                const float anneau=abs(length(q+float2(.21f*sin(tt),.09f))-.31f);
+                const float onde=abs(q.y-.31f*sin(4.f*q.x+tt*.72f));
+                const float aa=clamp(1.6f*max(fwidth(q.x),fwidth(q.y)),.025f,.10f);
+                const float spectre=max(1.f-smoothstep(.020f,.020f+aa,d),.72f*(1.f-smoothstep(.018f,.018f+aa,anneau)));
+                const float trajectoire=(1.f-smoothstep(.021f,.02f+aa,onde))*(1.f-smoothstep(.51f,.89f,a.x));
+                const float grille=max(abs(fract(q.x*4.f)-.5f),abs(fract(q.y*4.f)-.5f));
+                const float trace=smoothstep(.43f,.49f,grille);
+                const float balayage=mix(.80f+.20f*cos(174.f*uv.y),.95f,smoothstep(.018f,.082f,fwidth(uv.y)));
+                const float coin=1.f-.58f*smoothstep(.48f,1.42f,length(uv));
+                const float3 brillance=min(neons(hdr,reflect(-oeil,n),4.f),float3(.32f))*(.16f+.28f*satin);
+                teinte=encre+brillance+coin*balayage*(spectre*marque*.65f+
+                    float3(.17f,.31f,.57f)*(.23f*trajectoire+.072f*trace));
+            }else if(code==4.f)teinte=encre*.57f;
+            else{
+                const float2 u=surfaceUV(v.monde,n,p.taille.w,1.f);
+                const float fibres=.955f+.045f*sin(177.f*u.x+2.8f*sin(19.f*u.y)+sin(31.f*u.y));
+                teinte=(code==3.f?marque*.72f:code==1.f?acajou*1.16f:acajou*.51f)*diffuse*fibres;
+                teinte+=float3(.32f,.25f,.40f)*satin*.43f;
+                if(code==3.f)teinte+=marque*.13f;
+            }
+        }
+    }else if(mat==19){
+        const float basse=c.ambiance.w>.5f?0.f:saturate(environnement.rythme.z)*saturate(environnement.rythme.w);
+        if(p.matiere.y<-.5f){
+            const float2 uv=surfaceUV(v.monde,n,p.taille.w,1.f);
+            const float stries=smoothstep(.22f,.47f,abs(fract(uv.x*4.f)-.5f));
+            const float lampe=1.f-smoothstep(.015f,.37f,abs(fract((v.monde.z-p.taille.w)/1240.f)-.5f));
+            const float poussiere=.94f+.06f*sin(uv.x*96.f)*sin(uv.y*117.f);
+            const float montant=abs(n.x)*smoothstep(.45f,.48f,abs(fract(uv.x*2.f)-.5f));
+            teinte*=poussiere*(.24f+.10f*stries+.60f*lampe)*(1.f-.35f*montant);
+            teinte+=float3(.12f,.048f,.017f)*smoothstep(.41f,.93f,lampe);
+        }else{
+            const int code=int(v.uvPorte.x+.5f);
+            const float3 oeil=normalize(c.oeil.xyz-v.monde);
+            const float3 cle=normalize(float3(-sign(v.monde.x)*.64f,-.63f,-.34f));
+            const float3 demi=normalize(cle+oeil);
+            const float lumiere=.20f+.70f*saturate(dot(n,cle))+.20f*(1.f-abs(n.y));
+            const float satin=pow(saturate(dot(n,demi)),code==1?17.f:code==2?52.f:34.f);
+            const float2 uv=surfaceUV(v.monde,n,p.taille.w,1.f);
+            const float grain=sin(uv.x*143.f+3.f*sin(uv.y*8.f))*sin(uv.y*51.f);
+            const float abrasion=.94f+.045f*grain;
+            const float patine=smoothstep(.22f,.81f,.5f+.31f*cos(10.f*uv.x+2.8f*uv.y)+.16f*grain);
+            const float3 cuivre=mix(float3(.29f,.117f,.060f),float3(.62f,.260f,.129f),patine);
+            const float3 coloris=code==1?cuivre:code==2?float3(.61f,.65f,.67f):
+                                 code==4?float3(.057f,.055f,.052f):float3(.115f,.14f,.155f);
+            const float3 especulaire=code==1?float3(.94f,.57f,.36f):float3(.68f,.78f,.83f);
+            float3 lointain=0.f;
+            if(vueZ<2400.f&&(code==1||code==2)){
+                const float f=1.f-smoothstep(1500.f,2400.f,vueZ);
+                const float fresnel=pow(1.f-saturate(dot(oeil,n)),4.f);
+                lointain=min(neons(hdr,reflect(-oeil,n),code==1?4.f:2.4f),float3(.55f))*f*(.16f+.33f*fresnel);
+            }
+            teinte=coloris*lumiere*abrasion+especulaire*(satin*.68f+lointain);
+            if(code==1)teinte+=float3(.12f,.023f,.006f)*(.21f+.24f*basse);
+            if(code==3)teinte=float3(1.f,.56f,.10f)*(.68f+.28f*basse);
+        }
+    }else if(mat==17){
+        const bool bras=v.uvPorte.x>.5f;
+        const float3 oeil=normalize(c.oeil.xyz-v.monde);
+        const float irise=pow(1.f-saturate(abs(dot(n,oeil))),2.1f);
+        const float fibre=saturate(.50f+.50f*cos(v.uvPorte.y*50.26548f));
+        const float distance=1.f-smoothstep(750.f,5500.f,vueZ);
+        const float halo=bras?.10f+.16f*(1.f-v.uvPorte.y):.17f+.47f*irise+.15f*fibre;
+        const float3 sousPeau=float3(.032f,.13f,.24f)*(.7f+.3f*abs(n.y));
+        teinte=(sousPeau+p.teinte.rgb*halo)*mix(.44f,1.f,distance);
+    }else if(mat==18){
+        // Caustique large ancrée à la paroi du bassin, distincte du
+        // verre. Pas de brume ajoutée à l'intérieur du tunnel.
+        const float2 yz=float2(v.monde.y,v.monde.z-p.taille.w);
+        const float age=c.ambiance.w>.5f?0.f:.17f*c.projection.w;
+        const float veine=abs(sin(yz.x*.022f+sin(yz.y*.012f+age))+
+                              .62f*cos(yz.y*.028f+yz.x*.018f-age));
+        const float caustique=(1.f-smoothstep(.04f,.42f,veine))*.065f;
+        const float niveau=1.f-smoothstep(-c.monde.y*.93f,c.monde.y*.78f,v.monde.y);
+        teinte=p.teinte.rgb*mix(.25f,.86f,niveau)*(1.f-.21f*p.matiere.x)+
+            float3(.025f,.24f,.27f)*caustique;
+    }else     if(mat==16){
+        // Vitrail usiné du Vortex. La pulsation ne s'applique qu'aux
+        // nuances de laiton/cyan dans la pièce ; jamais de flash global.
+        const int code=int(v.uvPorte.x+.5f), insert=code%10, famille=code/10;
+        const bool doux=c.ambiance.w>.5f, passage=p.matiere.z>.5f;
+        const float dose=doux?0.f:saturate(p.matiere.y);
+        const float revele=famille>0&&famille==int(p.matiere.x)?dose:0.f;
+        if(passage&&revele<=.001f)discard_fragment();
+        const float3 albedo=insert==0?float3(.025f,.034f,.048f):insert==1?float3(.124f,.074f,.046f):
+            insert==2?float3(.047f,.164f,.158f):insert==3?float3(.16f,.053f,.103f):float3(.017f,.020f,.034f);
+        const float3 lum=famille==1?float3(.12f,.65f,.73f):famille==2?float3(.74f,.47f,.15f):
+            famille==3?float3(.40f,.25f,.76f):float3(.16f,.49f,.65f);
+        const float rough=clamp(v.uvPorte.y,.26f,.80f);
+        const float3 vue=normalize(c.oeil.xyz-v.monde);
+        const float3 environnementMetal=neons(hdr,reflect(-vue,n),2.f+5.f*rough);
+        const float diffuse=.57f+.43f*abs(dot(n,normalize(float3(-.72f,-.50f,-.45f))));
+        const float fr=.15f+.52f*pow(1.f-abs(dot(vue,n)),4.f);
+        const float accent=insert==2||insert==3?1.f:0.f;
+        const float souffle=doux?0.f:.07f*accent*saturate(environnement.rythme.z)*
+            sin(2.f*M_PI_F*(environnement.rythme.y+(v.monde.z-p.taille.w)*.00023f));
+        const float chronologie=mix(1.f,.72f,smoothstep(1650.f,5200.f,max(0.f,v.monde.z-c.monde.z)));
+        const float calque=famille>0?.57f:1.f;
+        const float3 teinteMetal=albedo*(diffuse+.015f*sin(2.4f*v.monde.y)+souffle)*chronologie*calque;
+        const float3 refletMetal=min(environnementMetal,float3(.48f))*fr*(doux?.32f:.48f)*calque;
+        const float3 coloration=lum*revele*(insert==4?.025f:insert==0?.24f:.61f);
+        const float alpha=passage?.61f*revele:1.f;
+        return half4(half3((teinteMetal+refletMetal+coloration)*alpha),half(alpha));
+    }
+    if(mat==21){
+        const float3 vue=normalize(c.oeil.xyz-v.monde);
+        const float3 R=reflect(-vue,n);
+        const float cosinus=saturate(dot(vue,n));
+        const float fresnel=pow(1.f-cosinus,4.f);
+        const float metal=clamp(p.matiere.y,0.f,.90f);
+        const float rugosite=clamp(p.matiere.x,.09f,.94f);
+        const float3 hdrLocal=min(neons(hdr,R,1.f+6.f*rugosite),float3(1.42f));
+        if(p.matiere.w>5.5f){
+            if(dot(vue,n)<=0.f)discard_fragment(); // une traversée optique, pas deux couches sombres
+            const float3 gris=mix(p.teinte.rgb*.24f,hdrLocal,.43f+.41f*fresnel);
+            const float alpha=p.teinte.a*(.46f+.70f*fresnel);
+            return half4(half3(gris*alpha),half(alpha));
+        }
+        const float3 lumiere=normalize(float3(-.44f,-.79f,-.32f));
+        const float diffus=.15f+.48f*saturate(dot(n,lumiere));
+        const float3 N=normalize(lumiere+vue);
+        const float brillant=pow(saturate(dot(n,N)),mix(76.f,13.f,rugosite));
+        const float3 latence=float3(.28f,.42f,.66f)*max(0.f,dot(n,float3(.80f,-.35f,.48f)))*.12f;
+        const float conducteur=.035f+.31f*metal;
+        const float grain=p.matiere.w>3.5f?.0f:.017f*sin(v.monde.y*1.6f)*sin(v.monde.z*.43f);
+        const float3 teinte=p.teinte.rgb*(diffus+grain+.17f*p.matiere.z)+
+            (hdrLocal*(conducteur*(.30f+fresnel*.42f))+brillant*.14f+latence);
+        return half4(half3(max(0.f,teinte)),1.h);
+    }
+    float alpha=p.teinte.a;
+    if(mat==17||mat==18||mat==19||mat==20){}
+    else if(mat==6&&p.matiere.x<-.5f&&abs(n.x)>.8f&&n.x*v.monde.x<0.f){
+        const float3 oeil=normalize(c.oeil.xyz-v.monde);
+        const float rasant=pow(1.f-saturate(dot(oeil,n)),4.f);
+        const float joint=1.f-smoothstep(0.f,7.f,abs(fract((v.monde.z-p.taille.w)/1350.f+.5f)*1350.f-675.f));
+        const float3 reflet=min(neons(hdr,reflect(-oeil,n),3.7f),float3(.45f));
+        teinte=p.teinte.rgb+reflet*(rasant*.34f)+float3(.09f,.18f,.24f)*(.23f*joint);
+        alpha+=rasant*.105f+joint*.06f;
+    }
+    else if(mat==6&&p.matiere.x>.5f&&abs(n.x)>.8f&&n.x*v.monde.x<0.f){
+        const float2 yz=float2(v.monde.y,v.monde.z-p.taille.w);
+        const uint sel=v.monde.x>0.f?0x8bcfc463u:0xc0ad3367u;
+        const float4 large=eauVitre(yz,37.f,.79f,sel);
+        const float4 fin=eauVitre(yz+float2(7.7f,15.f),16.f,.71f,sel^0x9e3779b9u);
+        const float4 goutte=large.w>=fin.w*.67f?large:float4(fin.xyz,fin.w*.67f);
+        const float densite=goutte.w*(1.f-smoothstep(3300.f,6800.f,vueZ));
+        if(densite>.001f){
+            const float3 oeil=normalize(c.oeil.xyz-v.monde);
+            const float3 N=normalize(float3(n.x*(.52f+.48f*goutte.z),goutte.x*.73f,goutte.y*.73f));
+            const float fresnel=.022f+.6f*powr(1.f-saturate(dot(N,oeil)),4.f);
+            const float3 r=reflect(-oeil,N);
+            const float3 reflet=min(neons(hdr,r,2.1f),float3(1.3f));
+            const float3 lampe=normalize(float3(n.x*.43f,-.81f,-.39f));
+            const float lobe=smoothstep(.72f,.977f,dot(r,lampe));
+            const float calme=c.ambiance.w>.5f?.55f:1.f;
+            const float brillant=(.25f+.75f*fresnel)*calme;
+            // Une réflexion froide ponctuelle en haut et une petite
+            // caustique sous la calotte. Pas de pulsation par image.
+            const float filament=(1.f-smoothstep(.068f,.23f,abs(goutte.x+.42f+.18f*goutte.y)))*
+                smoothstep(-.78f,-.43f,goutte.y)*(1.f-smoothstep(.02f,.39f,goutte.y));
+            const float caustique=smoothstep(.49f,.87f,goutte.x)*(1.f-smoothstep(.25f,.76f,abs(goutte.y-.32f)));
+            const float3 lumiere=float3(.79f,.93f,.96f)*(lobe*.57f+filament*.74f)+
+                float3(.51f,.79f,.58f)*caustique*.29f;
+            teinte=mix(p.teinte.rgb*.68f,.40f*reflet*brillant+lumiere*calme,densite);
+            alpha+=densite*(.15f+.09f*max(lobe,filament))*calme;
+        }else teinte*=.42f+.58f*abs(dot(n,normalize(float3(-.5,-.7,-.6))));
+    }else if(mat==15){
+        // Ferrures liées à la caméra mais réellement projetées. Chaque
+        // face d'usinage possède une normale, une nuance et une rugosité.
+        const int acier=int(v.uvPorte.x+.5f);
+        const float3 albedo=acier==1?float3(.092f,.112f,.135f):acier==2?float3(.205f,.154f,.098f):
+            acier==3?float3(.021f,.029f,.038f):float3(.055f,.071f,.086f);
+        const float rugosite=clamp(v.uvPorte.y,.23f,.84f);
+        const float3 vue=normalize(c.oeil.xyz-v.monde);
+        const float3 reflet=neons(hdr,reflect(-vue,n),1.2f+rugosite*6.f);
+        const float clef=.32f+.68f*abs(dot(n,normalize(float3(-.44f,-.55f,-.71f))));
+        const float fresnel=.1f+.5f*pow(1.f-abs(dot(vue,n)),4.f);
+        const float doux=c.ambiance.w>.5f?.57f:1.f;
+        const float brosse=sin((v.monde.y-c.oeil.y)*.93f+.13f*sin((v.monde.x-c.oeil.x)*.42f));
+        const float3 surface=albedo*(clef+.023f*brosse)+min(reflet,float3(.64f))*fresnel*doux*(acier==3?.09f:.62f);
+        if(p.matiere.w<.5f)return half4(half3(surface),1.h);
+
+        // Microrelief dans le repère des pièces. Les stries de l'outil
+        // disparaissent à moins d'un pixel, pas de moiré sur le petit écran.
+        const float3 local=v.monde-p.centre.xyz;
+        const float rainure=local.y*1.32f+local.x*.15f;
+        const float empreinte=length(float2(dfdx(rainure),dfdy(rainure)));
+        const float grain=(1.f-smoothstep(.70f,2.50f,empreinte))*sin(rainure+.18f*sin(local.x*.79f));
+        const float traitement=acier==1?.17f:acier==2?.08f:acier==3?.01f:.12f;
+        const float3 cleAtelier=normalize(float3(-sign(local.x)*.46f,-.58f,-.66f));
+        const float sol=clamp(dot(n,cleAtelier),0.f,1.f);
+        const float3 direction=reflect(-vue,n);
+        // Le rayon réfléchi traverse la paroi latérale ; les rails ont
+        // réellement leurs centres sur les quatre coins du volume Scene.
+        // La proximité au rail s'élargit avec la rugosité (lobe satiné).
+        const float cote=direction.x<0.f?-1.f:1.f;
+        const float distance=max(0.f,(cote*(c.monde.x-1.f)-v.monde.x)*cote)/
+            max(.13f,abs(direction.x));
+        const float hauteur=v.monde.y+direction.y*distance;
+        const float proximite=min(abs(hauteur-c.monde.y+1.f),abs(hauteur+c.monde.y-1.f));
+        const float largeur=52.f+145.f*rugosite+distance*.062f;
+        const float ligne=(1.f-smoothstep(.12f,1.22f,proximite/largeur))*
+            smoothstep(.06f,.31f,abs(direction.x))/(1.f+distance*.00091f);
+        const float retour=.46f+.32f*(1.f-saturate(dot(n,vue)));
+        // Les coins du tunnel donnent la couleur ; la condition Confort
+        // garde seulement une réponse diffuse neutre, moins lumineuse.
+        const float3 rail=c.ambiance.w>.5f?float3(.15f,.17f,.19f):
+            min(neon,float3(1.38f))*.76f+float3(.08f,.095f,.13f);
+        const float metal=acier==1?1.f:acier==2?.84f:acier==3?.06f:.38f;
+        float3 refletUsine=reflet;
+        const bool anisotrope=c.ambiance.w<.5f&&acier!=3;
+        if(anisotrope){
+            // Le brossage linéaire étale le lobe dans une seule direction,
+            // pas une alternance peinte d'albédo. Les deux taps conservent
+            // la même énergie ; la bande longue suit les stries de la pièce.
+            const float3 fil=float3(.112f,1.f,0.f);
+            const float3 tangent=fil-n*dot(n,fil);
+            const float3 t=dot(tangent,tangent)>.012f?normalize(tangent):normalize(cross(n,float3(0,0,1)));
+            const float3 axe=normalize(t-direction*dot(t,direction)+float3(1.e-5f));
+            const float ouverture=.052f+.33f*rugosite;
+            const float mip=1.05f+rugosite*4.2f;
+            const float3 dessus=neons(hdr,normalize(direction+axe*ouverture),mip);
+            const float3 dessous=neons(hdr,normalize(direction-axe*ouverture),mip);
+            refletUsine=mix(reflet,(dessus+dessous)*.5f,acier==1?.72f:acier==2?.61f:.49f);
+        }
+        const float3 film=albedo*(.46f+sol*.52f+grain*traitement*doux*(anisotrope?.35f:1.f));
+        const float3 ciel=min(refletUsine,float3(.64f))*metal*(.255f+.245f*fresnel)*doux;
+        const float3 bord=rail*(.235f+.19f*grain)*metal*ligne*retour*doux;
+        // Filet brossé au bord du chanfrein, éclairé par la même source.
+        const float3 satine=rail*metal*(acier==1?.116f:.048f)*
+            smoothstep(.15f,.83f,1.f-abs(dot(n,vue)))*doux;
+        return half4(half3(film+ciel+bord+satine),1.h);
+    }
+    else if(mat==1){
         // AddFloorInstances d’Unreal : six colonnes et rangées de 220 cm,
         // avec bandes pour les thèmes sans damier. Calcul à position fixe.
-        int colonne=clamp(int(floor((v.monde.x+c.monde.x)/(c.monde.x*2.f)*6.f)),0,5);
-        int rangee=max(0,int(floor((v.monde.z-p.taille.w)/220.f)));
+        float2 grille=float2((v.monde.x+c.monde.x)/(2*c.monde.x)*6.f,(v.monde.z-p.taille.w)/220.f);
+        float2 striesUV=v.monde.xz;
+#if defined(RICOCHEY_QA_VOLUME)
+        if(p.matiere.w>1.5f){
+            grille=float2((v.uvPorte.x+c.monde.x)/(2*c.monde.x)*6.f,v.uvPorte.y/220.f);
+            striesUV=v.uvPorte;
+        }
+#endif
+        int colonne=clamp(int(floor(grille.x)),0,5);
+        int rangee=max(0,int(floor(grille.y)));
         bool clair=p.ouvertures[0].rotation.w>.5?(colonne+rangee)%2==0:colonne%3==1;
         const float3 sol=clair?float3(.12,.13,.06)+p.teinte.rgb*float3(.42,.42,.20):
             float3(.055,.062,.085)+p.teinte.rgb*float3(.20,.20,.24);
-        const float2 grille=float2((v.monde.x+c.monde.x)/(2*c.monde.x)*6.f,(v.monde.z-p.taille.w)/220.f);
         const float2 cellule=abs(fract(grille)-.5);
         const float distanceJoint=max(cellule.x,cellule.y);
         const float couture=smoothstep(.485-fwidth(distanceJoint),.5,distanceJoint);
-        const float stries=sin(v.monde.x*.16+v.monde.z*.007)*sin(v.monde.z*.19);
+        const float stries=sin(striesUV.x*.16+striesUV.y*.007)*sin(striesUV.y*.19);
         const float rugosite=clamp((clair?.20:.14)+.022*stries+.20*couture,.08,.5);
         const float metal=clair?.58:.74;
         const float3 vue=normalize(v.monde-c.oeil.xyz);
@@ -136,6 +916,22 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             abris*=1.f-contacts.parametres[i].x*imitation;
         }
         teinte=sol*(.54+.016*stries-.16*couture)*abris+ref*(F0+(1-F0)*F)*.84*mix(.76,1.f,abris);
+        if(c.ambiance.w<.5f){
+            const float crete=creteContact(
+#if !defined(RICOCHEY_QA_ONDE_AXIALE)
+                peauAuRepos(v.monde,p),
+#else
+                v.monde,
+#endif
+                environnement);
+#if defined(RICOCHEY_QA_ONDE_FRANCHE) || defined(RICOCHEY_QA_ONDE_MONO)
+            teinte+=neon*(.28f*crete);
+#else
+            teinte=teinte*(1.f+.17f*crete)+neon*(.082f*crete);
+#endif
+            if(projectionSol.w>.5f&&plan.x<.5f)
+                teinte+=nuancierProjection(v.monde.xz,projectionSol,c.monde.x,projectionSol.x-c.oeil.z,couture);
+        }
     } else if(mat<=3){
         float3 uDir=abs(n.x)>.7?float3(0,0,1):float3(1,0,0);
         float3 vDir=abs(n.y)>.7?float3(0,0,1):float3(0,1,0);
@@ -150,20 +946,34 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             uDir=v.tangentePorte.xyz;
             vDir=manche?float3(0,0,1):float3(0,1,0);
         }
-        float onde=0.f, crete=0.f;
-        if(mat==0&&environnement.onde.w>0 && c.ambiance.w<.5f){
-            const float age=clamp(environnement.onde.w-.001f,0.f,1.f);
-            const float dist=length(v.monde-environnement.onde.xyz);
-            const float delta=dist-2030.f*age;
-            const float enveloppe=(1.f-smoothstep(105.f,380.f,abs(delta)))*
-                smoothstep(0.f,.055f,age)*(1.f-smoothstep(.57f,1.f,age));
-            onde=sin(delta*.024f)*enveloppe;
-            crete=.5f*enveloppe*(1.f+sin(delta*.024f+.52f));
-            const float signature=.75f+.43f*clamp(environnement.optique.y,0.f,1.3f);
-            uv+=float2(.33f,.081f)*onde*signature;
+        float onde=0.f, crete=0.f, ramifications=0.f;
+        if(mat==0&&c.ambiance.w<.5f){
+            for(int index=0;index<2;++index){
+                const float4 front=index==0?environnement.onde:environnement.ondeBis;
+                const float4 locale=phaseImpact(
+#if !defined(RICOCHEY_QA_ONDE_AXIALE)
+                    peauAuRepos(v.monde,p),
+#else
+                    v.monde,
+#endif
+                    front);
+                onde+=locale.x;crete+=locale.y;
+                // Avant le front (et après sa traînée), aucune lumière ni
+                // même évaluation du motif. L'effet ne bouge aucun sommet.
+                if(locale.z>.001f)
+                    ramifications=max(ramifications,locale.z*arbreImpact(v.monde,n,front));
+                const float signature=.75f+.43f*clamp(environnement.optique.y,0.f,1.3f);
+                uv+=float2(.27f,.071f)*locale.x*signature;
+            }
+            onde=clamp(onde,-1.f,1.f);crete=saturate(crete);
         }
         float2 xy=relief.sample(repeatTex,uv).rg*2-1;
-        xy*=mat==0?1.18f:1.f;
+        // La tôle est brossée, pas cannelée : calmer la normale fine à
+        // mesure qu'un motif devient plus petit à l'écran. L'onde 3D garde
+        // son énergie séparée et ne blanchit pas le matériau au repos.
+        const float empreinte=mat<=2?max(length(dfdx(uv)),length(dfdy(uv))):0.f;
+        const float finesse=1.f-smoothstep(.03f,.20f,empreinte);
+        xy*=mat==0?mix(.38f,.94f,finesse):manche?.62f:mat==2?mix(.52f,1.f,finesse):1.f;
         if(mat==0)xy+=float2(.30f,.11f)*onde; // relief à l'échelle de la dalle, sans toucher à la géométrie des portes
         float z=sqrt(max(.035f,1.f-dot(xy,xy)));
         float3 N=normalize(n*z+xy.x*uDir+xy.y*vDir);
@@ -179,7 +989,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         float3 versOeil=normalize(c.oeil.xyz-v.monde);
         const float poidsMetal=smoothstep(.8f,1.f,p.matiere.z);
         const float metal=clamp(masque.b*p.matiere.z,0.f,1.f);
-        const float rugosite=clamp(masque.g*(mat==0?.68f:p.matiere.y*mix(1.f,.42f,poidsMetal)),.065f,1.f);
+        const float rugosite=clamp(masque.g*(mat==0?.68f:p.matiere.y*mix(1.f,.42f,poidsMetal))*(1.f-.22f*trace.x),.065f,1.f);
         const float ambient=mix(1.04f,.34f,poidsMetal);
         const float3 F0=mix(float3(.04),base,metal);
         const float refletF=pow(1-clamp(abs(dot(N,versOeil)),0.f,1.f),5.f);
@@ -192,32 +1002,105 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         const float d2=dot(versPad,versPad);
         const float pad=max(0.f,dot(N,versPad))*rsqrt(max(1.f,d2))*
             environnement.raquette.w/(1.f+d2/46000.f);
-        const float3 local=rail+environnement.glow.rgb*.20f*pad;
+        const float3 local=rail*(manche?.24f:1.f)+environnement.glow.rgb*.20f*pad;
         teinte=(base*(1-metal)*diffuse+local*mix(.38f+base,float3(1.f),metal))*masque.r;
         teinte+=base*(ambient*.82f+masque.a*p.matiere.w)*mix(.55f,1.f,masque.r);
         const float3 ciel=neons(hdr,reflect(-versOeil,N),rugosite*7.f);
-        teinte+=F*(.22+.77*spec)*(.72+.13*c.ambiance.y);
-        const float bandeAO=1.f-.28f*exp(-min(coin.x,coin.y)/26.f);
+        teinte+=F*(.22+.77*spec)*(.72+.13*c.ambiance.y)*(manche?.45f:1.f);
+        // Sur une paroi, le jeu normal au mur est nul par définition :
+        // la pénombre vient du raccord mesuré dans le plan du panneau.
+        const float distanceJoint=mat==0?(abs(n.x)>.7f?coin.y:coin.x):
+                                              min(coin.x,coin.y);
+        const float bandeAO=mat==0?.87f-.21f*exp(-distanceJoint/29.f):
+                                     1.f-.28f*exp(-distanceJoint/26.f);
         float appui=1.f;
         if(mat==0&&contacts.appuis.w>0){
             const float3 d=abs(contacts.appuis.xyz-v.monde.z)/92.f;
             const float3 ombre=select(float3(0),contacts.poidsAppuis.xyz/(1.f+d*d),float3(0,1,2)<contacts.appuis.w);
             appui=1.f-.36f*max(ombre.x,max(ombre.y,ombre.z));
         }
-        teinte=(teinte+F*ciel*.30f)*bandeAO*appui;
-        if(mat==0)teinte+=mix(neon,environnement.chroma.rgb,.30f*arcade.x)*crete*.52f;
+        teinte=(teinte+F*ciel*(manche?.11f:.30f))*bandeAO*appui;
+        if(mat==0){
+            const float3 nuance=mix(neon,environnement.chroma.rgb,.30f*arcade.x);
+#if !defined(RICOCHEY_QA_IMPACT_VIF_OFF)
+            if(c.ambiance.w<.5f&&plan.x<.5f){
+                const float3 repos=peauAuRepos(v.monde,p);
+                const float vif=max(amorceChoc(repos,p,c.monde.x,environnement.onde),
+                                    amorceChoc(repos,p,c.monde.x,environnement.ondeBis));
+                // Éclat de matière, jamais source lumineuse ou flash écran.
+                teinte+=mix(nuance,float3(.90f,.83f,.66f),.50f)*(.91f*vif);
+            }
+#endif
+#if defined(RICOCHEY_QA_ONDE_FRANCHE) || defined(RICOCHEY_QA_ONDE_MONO)
+            teinte+=nuance*crete*.52f;
+#if !defined(RICOCHEY_QA_ONDE_MONO)
+            teinte+=mix(neon,float3(.44f,.83f,1.f),.24f)*(.38f*crete);
+#endif
+            teinte*=1.f+.17f*ramifications;
+            teinte+=nuance*.34f*ramifications;
+#else
+            // Brillance de la matière mouillée/usinée, pas un trait posé
+            // par-dessus le décor : les creux gardent la texture intacte.
+            teinte*=1.f+(.28f+.24f*spec)*crete+.09f*ramifications;
+            teinte+=nuance*(.23f*crete+.13f*ramifications)*bandeAO*appui;
+#endif
+        }
+#if !defined(RICOCHEY_QA_ONDE_AXIALE)
+        // Le même front est visible depuis le contact de la bille sur la
+        // porte ou l'obstacle, pas depuis une deuxième origine sur un rail.
+        if((mat==2||mat==3)&&c.ambiance.w<.5f)
+#if defined(RICOCHEY_QA_ONDE_MONO)
+            teinte+=neon*(.28f*creteContact(v.monde,environnement));
+#elif defined(RICOCHEY_QA_ONDE_FRANCHE)
+            teinte+=mix(neon,float3(.34f,.78f,1.f),.24f)*(.38f*creteContact(v.monde,environnement));
+#else
+        {
+            // Le liseré n'existe que sur les vrais fragments de la surface.
+            // La lèvre et toutes les coupes, même les ouvertures multiples,
+            // gardent une réflexion assourdie ancrée à leur vraie normale.
+            const float crete=creteContact(v.monde,environnement);
+            const float incidence=manche?(.26f+.18f*abs(n.z)):(.46f+.54f*abs(n.z));
+            const float prise=crete*incidence*(.70f+.30f*masque.r);
+            teinte*=1.f+(.34f+.22f*spec)*prise;
+            teinte+=mix(neon,base,.33f)*(.24f*prise);
+        }
+#endif
+#endif
         if(manche){
             const float a=clamp(v.monde.z-p.centre.z,0.f,p.angles.w);
             const float distanceBord=min(a,p.angles.w-a);
-            // Un seul profil intégré : léger retour brillant du matériau
-            // sur la lèvre, puis pénombre au fond. Pas de néon ni d'objet
-            // ajouté dans l'ouverture, et pas de déplacement des sommets.
-            const float penombre=smoothstep(4.f,180.f,distanceBord);
-            const float bord=1.f-smoothstep(1.f,14.f,distanceBord);
-            const float lustre=bord*(.07f+.37f*(1-rugosite));
-            teinte=teinte*(1.f-.42f*penombre)+lustre*F*(.72f*ciel+.35f*neon);
+            // La coupe reste dans l'épaisseur de la cloison. Pas de
+            // lèvre lumineuse qui ferait lire un deuxième cadre à l'arrière.
+            const float peau=1.f-smoothstep(0.f,13.f,a);
+            teinte*=1.f-.37f*smoothstep(0.f,155.f,distanceBord);
+            // Léger satiné du côté d'entrée uniquement ; même matériau,
+            // non émissif. L'arrière reste en retrait sans liseré ajouté.
+            teinte+=teinte*.085f*peau;
         }
         if(mat==2){
+            if(manche&&p.ouvertures[0].rotation.w>.5f){
+                // Deux demi-coquilles de métal sur la manche réelle.
+                // La normale de la face avant et la découpe du sas ne
+                // sont jamais modifiées ; aucun embout ne masque le trou.
+                const Passage trou=p.ouvertures[1];
+                const float2 xy=float2(v.monde.x,-v.monde.y)-trou.cadre.xy;
+                const float2 locale=float2(dot(trou.rotation.xy,xy),dot(float2(-trou.rotation.y,trou.rotation.x),xy));
+                const float2 radial=locale/max(trou.cadre.zw,float2(1.f));
+                const float longueur=max(.001f,length(radial));
+                const float2 e=radial/longueur;
+                const float longitudinal=saturate((v.monde.z-p.centre.z)/max(1.f,p.angles.w));
+                const float angle=atan2(e.y,e.x);
+                const float t=cos(floor((angle+M_PI_F*.111111f)*2.864789f)*.34906585f);
+                const float arc=smoothstep(.22f,.66f,abs(e.y));
+                const float interieur=smoothstep(.03f,.105f,longitudinal)*(1.f-smoothstep(.79f,.97f,longitudinal))*
+                    (1.f-smoothstep(.035f,.09f,abs(longueur-1.f)));
+                const float joint=1.f-smoothstep(.012f,.032f,abs(longitudinal-(.36f+.17f*abs(e.x))));
+                const float3 bronze=float3(.31f,.218f,.124f)*(.64f+.36f*t);
+                const float3 acier=float3(.12f,.18f,.211f)*(.89f+.11f*t);
+                const float3 cuivre=mix(acier,bronze,arc*(e.y<0.f?.86f:.45f));
+                teinte=mix(teinte,cuivre,interieur*.61f);
+                teinte*=1.f-.26f*joint*interieur;
+            }
             const float4 tempo=p.ouvertures[0].cadre;
             const float fermeture=max(-tempo.w,0.f), ouverture=max(tempo.w,0.f);
             const float proche=1.f-smoothstep(1700.f,4900.f,vueZ);
@@ -283,6 +1166,22 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         const float3 cire=mix(p.teinte.rgb*.57f,p.teinte.rgb*1.23f,nervure);
         teinte=mix(tige,cire*(.93f+.13f*max(0.f,-dot(n,lampe))),feuille)*soleil;
         teinte+=float3(.07f,.13f,.012f)*feuille*nervure*nervure;
+        if(p.matiere.x>.5f){
+            const float pigment=clamp(nervure-.18f,0.f,.67f);
+            const float3 T=normalize(c.oeil.xyz-v.monde);
+            const float face=abs(dot(n,lampe));
+            const float3 feuilleCire=mix(float3(.73f,.92f,1.14f),float3(1.36f,1.05f,.69f),pigment);
+            const float nervureFine=smoothstep(.57f,.86f,nervure);
+            const float eclat=powr(max(.0001f,abs(dot(normalize(T+lampe+float3(0,0,.001f)),n))),18.f);
+            const float3 feuilles=feuilleCire*p.teinte.rgb*(.43f+.59f*face)+
+                .068f*eclat*float3(.87f,1.f,.72f)+.029f*nervureFine*float3(.62f,.91f,.38f);
+            const float3 relatif=v.monde-p.centre.xyz;
+            const float rainure=sin(relatif.x*.43f+relatif.z*.38f+.46f*sin(relatif.y*.11f));
+            const float grain=.8f+.17f*rainure+.025f*sin(relatif.z*2.1f+relatif.y*.50f);
+            const float pixels=fwidth(relatif.x)+fwidth(relatif.z);
+            const float3 bois=float3(.12f,.077f,.043f)*(.45f+.55f*face)*mix(grain,.84f,smoothstep(1.5f,6.f,pixels));
+            teinte=mix(bois,feuilles,feuille);
+        }
     } else if(mat==13){
         const bool flanc=abs(n.x)>.7f;
         const float2 ecran=flanc?(v.monde.zy-p.centre.zy)/p.taille.zy:(v.monde.xy-p.centre.xy)/p.taille.xy;
@@ -314,10 +1213,34 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             signature=(1.f-smoothstep(.09f,.30f,abs(uv.y)))*smoothstep(.25f,.80f,uv.x)*(.5f+.5f*barre);
         }
         teinte=papier*(lumiere+.18f)*(1.f-.27f*joint-.16f*signature)+reflet*(.16f+.40f*limbe*limbe);
+        const int forme=int(p.matiere.z);
+        if(forme==2||forme==3){
+            // Comprimés fictifs moulés : rainure sur la face du rond,
+            // empreinte géométrique sur l'hexagone. Aucun texte ni marque.
+            const float2 q=uv;
+            const float grille=max(abs(q.x),abs(q.y)*.86f);
+            const float gravure=forme==2?joint:
+                (1.f-smoothstep(.011f,.027f,abs(grille-.175f)))*smoothstep(.38f,.84f,NdotV);
+            teinte*=1.f-.24f*gravure;
+            teinte=mix(teinte,teinte*.88f+float3(.047f,.051f,.048f),limbe*.45f);
+        }else if(forme==4){
+            // Fiole : corps ambré/teinté, bague et bouchon distincts.
+            const float couvercle=smoothstep(.28f,.36f,uv.x);
+            const float bague=1.f-smoothstep(.02f,.062f,abs(uv.x+.14f));
+            const float3 verre=mix(p.teinte.rgb*.57f,float3(.66f,.88f,.95f),limbe*.57f);
+            teinte=mix(verre*(.46f+.66f*lumiere)+reflet*(.18f+.36f*limbe),
+                       float3(.52f,.59f,.61f)*lumiere+reflet*.22f,max(couvercle,bague));
+        }else if(forme==5){
+            const float ceinture=1.f-smoothstep(.062f,.100f,abs(uv.x));
+            const float variation=.69f+.27f*saturate(dot(n,key))+.17f*limbe;
+            teinte=p.teinte.rgb*variation*(1.f-.32f*ceinture)+reflet*(.19f+.26f*limbe);
+        }
     } else if(mat==10||mat==11||mat==12){
         teinte=p.teinte.rgb;
     } else if(mat==9||mat==5) {
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
+        if(mat==9)teinte*=1.f+.24f*battement(environnement.rythme);
+#if defined(RICOCHEY_QA_ONDE_AXIALE)
         if(mat==9&&environnement.sections.w>.001f){
             const float amplitude=environnement.sections.w;
             const float distance=abs(v.monde.z-environnement.sections.z);
@@ -325,16 +1248,50 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float remanence=(1.f-smoothstep(36.f,160.f,abs(distance-onde)))*amplitude;
             teinte+=neon*(.43f*remanence);
         }
+#else
+        if(mat==9&&c.ambiance.w<.5f)
+#if defined(RICOCHEY_QA_ONDE_FRANCHE) || defined(RICOCHEY_QA_ONDE_MONO)
+            teinte+=neon*(.24f*creteContact(v.monde,environnement));
+#else
+            teinte+=neon*(.10f*creteContact(v.monde,environnement));
+#endif
+#endif
     } else {
         teinte*=.42+.58*abs(dot(n,normalize(float3(-.5,-.7,-.6))));
+    }
+    if(mat==3&&p.ouvertures[1].rotation.w>.5f){
+        // Céramique de la cloison du Déphaseur. Le joint et le rectangle
+        // embouti appartiennent à chaque brique, sans masque d'ouverture.
+        const float3 q=(v.monde-p.centre.xyz)/max(p.taille.xyz,float3(1.f));
+        const float e=max(abs(q.x),abs(q.y));
+        const float joint=smoothstep(.417f,.492f,e)*abs(n.z);
+        const float gravure=smoothstep(.26f,.275f,e)*(1.f-smoothstep(.293f,.305f,e))*abs(n.z);
+        const float biseautage=smoothstep(.395f,.429f,e)*(1.f-smoothstep(.455f,.484f,e))*abs(n.z);
+        teinte*=1.f-.46f*joint-.18f*gravure;
+        teinte+=p.teinte.rgb*(.16f*biseautage+.085f*gravure);
     }
     if(impact.position.w>.0001f&&mat<10){
         const float3 delta=impact.position.xyz-v.monde;
         const float d=length(delta);
-        const float atteinte=max(0.f,1.f-d/1500.f);
+        const float atteinte=1.f-smoothstep(18.f,125.f,d);
         const float inclinaison=.18+.82*abs(dot(n,delta/max(d,1.f)));
         const float attenuation=1.f+dot(delta,delta)/90000.f;
         teinte+=impact.teinte.rgb*(impact.position.w*1.35f*atteinte*atteinte*inclinaison/attenuation);
+    }
+    if(mat==8&&p.matiere.w<-31.5f){
+        const float3 regard=normalize(c.oeil.xyz-v.monde);
+        const float3 source=normalize(float3(-sign(v.monde.x)*.71f,-.35f,-.55f));
+        const float biais=.5f+.5f*sin(v.monde.z*.008f+v.uvPorte.x*.92f+2.f*n.y-vision.dose.y*.73f);
+        const float3 teintePierre=mix(float3(.068f,.78f,.69f),float3(.74f,.95f,.30f),biais*biais);
+        const float eclat=powr(max(.0001f,saturate(dot(n,normalize(source+regard)))),21.f);
+        teinte=(.35f+.72f*abs(dot(n,source)))*teintePierre+eclat*float3(.91f,1.05f,.83f);
+    }else if(mat==8&&p.matiere.w<-30.f){
+        const float3 oeil=normalize(c.oeil.xyz-v.monde);
+        const float3 lampe=normalize(float3(-.25f,-.41f,-.91f));
+        const float eclat=pow(saturate(dot(n,normalize(lampe+oeil))),18.f);
+        const float ton=.5f+.5f*sin(v.uvPorte.x*13.f+vision.dose.y*.7f);
+        teinte=(.38f+.52f*abs(dot(n,lampe)))*mix(float3(.20,.05,.27),float3(1.02,.37,.62),ton)
+              +eclat*float3(.88,.52,.33);
     }
     const float4 atmos=environnement.atmosphere;
     const bool profondeur=atmos.w>.5f;
@@ -349,8 +1306,49 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte*=mix(1.f,atmos.z,recul*reculLigne);
         air=mix(air,.008f+neon*.055f,recul*.72f);
     }
+    if(mat<=1&&vision.dose.x>.001f&&int(vision.dose.z)%8<4){
+        // Nouvelle lumière en espace monde. Pas de voile posé sur l’écran :
+        // la profondeur, les normales déplacées et les matières la modulent.
+        const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
+                                  float3(.49,.13,.98),float3(.10,.80,.62)};
+        const float3 prismesB[4]={float3(.10,.50,1),float3(.46,.13,.87),
+                                  float3(.12,.83,.94),float3(.71,.91,.16)};
+        const int genre=clamp(int(vision.dose.z)%4,0,3);
+        const float flux=.5f+.5f*sin(v.monde.z*.0046f-vision.dose.y*.92f+
+                                    1.65f*v.monde.x/max(c.monde.x,1.f));
+        const bool damier=vision.dose.z>=56.f;
+        const bool voute=vision.dose.z>=48.f&&!damier;
+        const bool dub=vision.dose.z>=40.f&&!damier&&!voute;
+        const bool fractal=vision.dose.z>=32.f&&!dub;
+        const bool bleu=vision.dose.z>=24.f&&!fractal;
+        const bool rouge=vision.dose.z>=16.f&&!bleu;
+        const bool conte=vision.dose.z>=8.f&&!rouge&&!bleu;
+        const float tresse=.5f+.5f*cos(v.monde.z*.0061f+
+                            7.4f*v.monde.y/max(c.monde.y,1.f)-vision.dose.y*.64f);
+        const float3 pigment=damier?mix(float3(.45f,.13f,.01f),float3(1.f,.67f,.18f),flux):
+            voute?mix(float3(.055f,.19f,.32f),float3(.70f,.89f,.99f),.51f*flux+.49f*tresse):
+            dub?mix(float3(.025f,.43f,.12f),float3(.65f,.91f,.17f),
+                                       smoothstep(.20f,.90f,.65f*tresse+.35f*flux)):
+            fractal?mix(float3(.016f,.47f,.44f),float3(.77f,.89f,.40f),flux):
+            bleu?mix(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):
+            rouge?mix(float3(.43,.025,.048),float3(1.,.47,.075),flux*flux):
+            conte?mix(float3(.14,.08,.23),float3(1.,.80,.65),flux):
+            mix(prismesA[genre],prismesB[genre],flux);
+        const float niveau=clamp(dot(max(teinte,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
+        const float irisation=.47f+.25f*abs(n.z)+.18f*flux;
+        teinte=mix(teinte,pigment*(.28f+niveau*1.35f),saturate(vision.dose.x*irisation));
+    }
+    if(trace.x>.001f){
+        // Seulement paroi/voûte. La tôle, la pénombre et le miroir restent
+        // le support physique ; aucune modification de profondeur.
+        const float clair=clamp(dot(max(teinte,0.f),float3(.2126,.7152,.0722)),.04f,.6f);
+        const float coinVu=.70f+.30f*abs(dot(n,normalize(c.oeil.xyz-v.monde)));
+        teinte=mix(teinte,teinte*float3(.72f,1.04f,.84f),trace.x*.66f);
+        teinte+=float3(.035f,.46f,.19f)*trace.x*(.52f+.42f*clair)*coinVu+
+                float3(.065f,.27f,.10f)*trace.y*coinVu;
+    }
     const float3 final=mix(air,max(teinte,0.f),brume);
-    return half4(half3(final*p.teinte.a),half(p.teinte.a));
+    return half4(half3(final*alpha),half(alpha));
 }
 fragment half4 profondeurObstacle(Sortie v [[stage_in]],constant float4& plan [[buffer(5)]]){
     if(plan.x>.5f&&v.monde.y>plan.y+.015f)discard_fragment();

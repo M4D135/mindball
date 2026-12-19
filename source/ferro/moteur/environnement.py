@@ -1,66 +1,73 @@
-"""Décodage RGBE de la SkyLight source, en RGBA16F linéaire (sans tonemapping)."""
+"""Panorama de luminaires original pour FERRO, sans image en entrée.
+
+Le jeu échantillonne une radiance linéaire et n'a besoin ni d'une photo HDR
+ni d'un rendu d'éditeur. La géométrie des luminaires ci-dessous est créée en
+coordonnées sphériques : un fond bleu nuit, deux bandes de récupération,
+une rampe pêche et une rampe menthe, puis les grandes boîtes d'éclairage.
+1024 × 512 pixels half float RGBA ; intensités HDR réelles (supérieures à 1).
+"""
 from pathlib import Path
-import math
+from math import cos, exp, pi, sin
 import struct
 import sys
 
-def convertir(entree, sortie):
-    af = struct.Struct("<4e")
-    with entree.open("rb") as f, sortie.open("wb") as o:
-        if f.readline().strip() != b"#?RADIANCE":
-            raise ValueError("Signature Radiance absente")
-        header = []
-        while True:
-            l = f.readline()
-            if not l:
-                raise ValueError("En-tête tronqué")
-            if not l.strip():
-                break
-            header.append(l.strip())
-        if b"FORMAT=32-bit_rle_rgbe" not in header:
-            raise ValueError("Format RGBE inattendu")
-        s, h, t, w = f.readline().split()
-        w,h = int(w),int(h)
-        if s!=b"-Y" or t!=b"+X" or not 8<=w<=8192 or not 1<=h<=4096:
-            raise ValueError("Orientation Radiance inattendue")
-        o.write(struct.pack("<II",w,h))
-        maximum=0.
-        debut=f.tell()
-        f.seek(0,2)
-        longueur=f.tell()-debut
-        f.seek(debut)
-        brut=longueur==4*w*h and f.peek(4)[:4]!=bytes((2,2,w>>8,w&255))
-        for _ in range(h):
-            if brut:
-                pixels=f.read(4*w)
-                if len(pixels)!=4*w:raise ValueError("Balayage RGBE brut tronqué")
-                plans=[pixels[c::4] for c in range(4)]
-            else:
-                ligne = f.read(4)
-                if ligne != bytes((2,2,w>>8,w&255)):
-                    raise ValueError("Balayage Radiance tronqué ou non RLE")
-                plans=[]
-                for _ in range(4):
-                    plan = bytearray()
-                    while len(plan) < w:
-                        n=f.read(1)
-                        if not n or n[0]==0: raise ValueError("Segment RGBE tronqué")
-                        count = n[0]-128 if n[0]>128 else n[0]
-                        data=f.read(1 if n[0]>128 else count)
-                        if len(data)!=(1 if n[0]>128 else count) or len(plan)+count>w:
-                            raise ValueError("Segment RGBE hors limites")
-                        plan.extend(data*count if n[0]>128 else data)
-                    plans.append(plan)
-            # RGBE encodes radiance, not RGB display values.
-            ligne_out=bytearray()
-            for r,g,b,e in zip(*plans):
-                k=math.ldexp(1.,e-136) if e else 0.
-                maximum=max(maximum,max(r,g,b)*k)
-                ligne_out.extend(af.pack(min(r*k,65504),min(g*k,65504),min(b*k,65504),1.))
-            o.write(ligne_out)
-        if f.read(1):
-            raise ValueError("Résidu Radiance non pris en charge")
-    print(f"SkyLight Unreal : {w} × {h} ; radiance maximale {maximum:.2f}")
+LARGEUR, HAUTEUR = 1024, 512
+PIXEL = struct.Struct("<4e")
 
-if __name__=="__main__":
-    convertir(*(Path(a) for a in sys.argv[1:]))
+# Position, demi-douceurs horizontale/verticale, radiance linéaire.
+# Ces boîtes ne proviennent d'aucune donnée photo ni de fichier converti.
+BALISES = (
+    (.063, .485, .021, .036, (.54, 2.25, 2.84)),
+    (.183, .513, .039, .043, (.48, 1.57, 2.71)),
+    (.286, .459, .014, .051, (1.32, 2.06, 3.13)),
+    (.399, .505, .031, .039, (.77, 1.42, 2.18)),
+    (.539, .546, .025, .049, (2.27, .61, 2.40)),
+    (.653, .483, .032, .044, (2.95, 1.05, 2.52)),
+    (.784, .511, .041, .030, (1.82, .58, 2.82)),
+    (.903, .466, .021, .051, (2.34, 1.35, 3.04)),
+)
+
+def douce(distance, rayon):
+    return exp(-.72 * (distance / rayon) ** 4)
+
+def circulaire(u, centre):
+    return abs((u - centre + .5) % 1.0 - .5)
+
+def calculer(sortie):
+    # Facteurs séparables : éclairage propre et léger au build.
+    colonnes = []
+    for x in range(LARGEUR):
+        u = (x + .5) / LARGEUR
+        a = 2*pi*u
+        chaud = .5 + .5*cos(a - 4.49)
+        frange = .96 + .042*cos(5*a + .77) + .032*sin(9*a - .14)
+        colonnes.append((chaud, frange,
+                         tuple(douce(circulaire(u, bu), ru) for bu, _, ru, _, _ in BALISES)))
+
+    sommet = 0.0
+    with sortie.open("wb") as o:
+        o.write(struct.pack("<II", LARGEUR, HAUTEUR))
+        for y in range(HAUTEUR):
+            v = (y + .5) / HAUTEUR
+            ciel = .33 + .67*(1-v)
+            liseres = exp(-((v-.5)/.109)**4)
+            plaques = tuple(douce(v - bv, rv) for _, bv, _, rv, _ in BALISES)
+            ligne = bytearray()
+            for chaud, frange, barres in colonnes:
+                r = .106*ciel + liseres*(.058 + .43*chaud)*frange
+                g = .055*ciel + liseres*(.117 + .27*(1-chaud))*frange
+                b = .226*ciel + liseres*(.63 + .14*(1-chaud))*frange
+                for largeur, hauteur, (_, _, _, _, (rr, gg, bb)) in zip(barres, plaques, BALISES):
+                    lampe = largeur*hauteur
+                    r += lampe*rr
+                    g += lampe*gg
+                    b += lampe*bb
+                sommet = max(sommet,r,g,b)
+                ligne.extend(PIXEL.pack(r,g,b,1.))
+            o.write(ligne)
+    print(f"Environnement procédural Ricochey : {LARGEUR} × {HAUTEUR}, radiance maximale {sommet:.2f}.")
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage : environnement.py Neons.rgba16f")
+    calculer(Path(sys.argv[1]))

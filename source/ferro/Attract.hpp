@@ -21,18 +21,25 @@ struct Cycle {
         index_=(index_+1)%Stages.size();
         return stage;
     }
+    bool lancerPresentation(double maintenant){
+        if(active_)return false;
+        active_=presentation_=true;
+        debut_=maintenant;
+        return true;
+    }
+    bool presentation() const{return presentation_;}
     bool geste(double maintenant){
         entree_=maintenant;
         if(!active_)return false;
-        active_=false;return true;
+        active_=presentation_=false;return true;
     }
     bool aRendre(double maintenant,bool partieTerminee) const{
-        return active_&&(partieTerminee||maintenant-debut_>Duree);
+        return active_&&(partieTerminee||(!presentation_&&maintenant-debut_>Duree));
     }
     bool actif() const{return active_;}
 private:
     double entree_=-1,debut_=0;
     std::size_t index_=0;
-    bool active_=false;
+    bool active_=false,presentation_=false;
 };
 }

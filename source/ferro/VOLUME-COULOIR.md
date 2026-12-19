@@ -1,0 +1,78 @@
+# Virages FERRO : banc de volume, pas un mode jouable
+
+Le banc natif dessine quatre faces continues et de vrais sas extrudés au
+même repère local (section droite, gauche, plafond, sol). Il remaillage les
+quatre faces tous les 44 cm au plus, au lieu de plier leurs extrémités. Les
+positions des deux sections adjacentes sont identiques au bit près à un
+raccord, les normales des surfaces incurvées sont transformées par l'inverse
+transposé du Jacobien. Les tangentes des portes sont transformées avec le
+même repère à chaque sommet, y compris au fond du chambranle. Les repères
+de référence ne roulent pas, et le pilote voit toute la section. Pas de
+fenêtre, de galerie ni de masque trompeur, pas de simple rotation caméra.
+
+QA Mac isolée : compiler `RICOCHEY_QA=1 source/ferro/construire.sh /tmp/volume`,
+puis exécuter `RICOCHEY_QA_POSE=volume-courbe RICOCHEY_QA_FX=confort
+RICOCHEY_CAPTURES=/tmp/capture /tmp/volume/Ricochey.app/Contents/MacOS/Ricochey --essai`.
+Pour le témoin, remplacer par `volume-droit` (même caméra et ouverture, mêmes
+commandes dessinateur). Variantes latérales ou verticales seules :
+`volume-gauche`, `volume-droite`, `volume-haut`, `volume-bas`. Ce trajet artificiel ne remplace ni les coordonnées
+de jeu ni la future trajectoire partagée. La branche de rendu n'existe pas
+sans `RICOCHEY_QA`. Pas d'effets de caisse, de collisions ou de reflets
+planaires vérifiés par cet écran.
+
+## Périmètre d’un virage jouable
+
+| Point | Actuellement | Pour un virage qualifié |
+|---|---|---|
+| `Scene.hpp::section/construire` | `s.Span` et `suivant()` décalent tout sur Z ; quatre plaques à x/y constants ; un cylindre d’objets en coordonnées écran-tunnel. | Accumuler une abscisse et un repère continus entre sections, choisir le même plan de couture pour toutes les faces et le raccord. Passer par un seul adaptateur du trajet partagé, rendre objets mobiles, billes, bonus et moteurs d'animation dans ce même repère. |
+| `Portes.cpp::maillage`, cache `portesGPU` dans `Mac.mm` | Portes extrudées selon Z par géométrie locale. Cache partagé par contour, épaisseur et identifiant, pas par repère mondial. | Préserver le contour original ou le contour réellement animé ; le balayer aux repères d'entrée et de sortie. Garder les maillages locaux cachés puis transformer leur position et normale, ou donner au cache une révision du trajet. |
+| `Jeu.metal::tunnel/surface` | Projection suivant +Z, proche/loin par différence de Z. Les matières utilisent `surfaceUV` en coordonnées monde droites, section identifiée par Z, y = altitude fixe du sol. | Transporter séparément position monde et coordonnées locales `(u,v,s)` ; UV/phase/fog restent en local, éclairage et normale en monde. Projeter avec une vue suivant la tangente, empêcher le demi-tour apparent. |
+| `Mac.mm::rendre`, `ContactsSol` et `Jeu.metal` | Miroir de sol plan (y fixe), moitié basse et scissor fixes ; empreintes, brume et restitution du reflet bâties sur cette hypothèse. | Pas de passe miroir plane globale dans une pente. Tester d'abord réflexion d'environnement et approximation coût borné ; refaire contacts et ombres en coordonnées locales. |
+| `ReliefParoi.hpp`, `Effets.hpp`, `Jeu.metal` | Effet d’impact limité à des plaques, rails et plafonds à axes constants. Plusieurs ondes en position monde + profondeur calculée par profil de plaque. | Échantillonner le front causal sur peau courbe, conserver sa source unique, pas de propagation à travers une autre branche proche en espace monde. Recalculer les dérivées et joindre les appuis au même anneau. |
+| `Partie.cpp`, `RicocheySimulation`, `AutoPilotBrain` | Vue sécurisée, pose, obstacles, portes, bille et balayage de caméra partagent un espace local droit ; la démo anticipe à partir de Travel. | Garder des collisions en coordonnées de section cohérentes (ou passer à une physique mondiale qualifiée) ; intégrer entrée et sortie, trajectoires caméra/bille, rectangles/découpes, fin de section et reprises sans saut. Aucun contournement par la démo. |
+| `Mac.mm`, `CockpitMetal`, `Composition.metal` | Marquages et distorsions écran, plaque cockpit projetée à partir d'une vue orientée Z. | Laisser HUD et cockpit en espace caméra, reprojeter ancrages à partir du monde courbe ; verrouiller la stabilité de Confort et la lisibilité de l’ouverture. |
+| Windows et cibles plus petites | Le banc n’est pas branché à leur entrée. | Reporter l’adaptateur et mesurer sur la vraie cible, puis tester angles ultralarges, faible cadence, boosts, démo et partie entière. |
+
+Première barrière : stabilité des deux côtés des coutures, courbure limitée
+par le demi-gabarit pour empêcher le retournement du tube, mêmes repères
+pour l’ouverture, les collisions et la caméra ; pas de publication de ce QA.
+
+## Recette du banc
+
+Le Mac dessine le témoin et les cinq variantes en 1 376 × 774, en Confort,
+avec exactement la même caméra fixe et les mêmes matériaux. Voir le chemin
+courbé dans l'encadrement, pas une caméra qui tourne : par rapport au témoin,
+22,3 % / 23,6 % des pixels changent d'au moins 16 niveaux sur un canal
+(gauche / droite), 7,3 % / 6,8 % (haut / bas), et 23,9 % dans le virage
+combiné. Ce n'est pas une mesure de cadence.
+
+Le test porte sur 540 sommets de porte, les orientations des triangles,
+les quatre faces sans fente, les normales continues au joint et les deux
+sens de chacun des axes. Il ne valide pas les collisions 3D, la bille en vol
+dans un virage ni la caméra en mouvement.
+
+## Pilote mobile sur le trajet commun
+
+Le banc utilise désormais directement `TrajetCouloir.hpp`. Adaptation de
+convention seulement : le haut du trajet (Y+) devient le haut de l’écran
+FERRO (Y−). La caméra, la raquette et les deux billes reçoivent le même
+repère échantillonné que le tube. La vitesse caméra est de 500 cm/s selon
+l’horloge de l’app (pas de boost ni changement de focale). La vue suit la
+tangente du couloir à travers une gauche puis une montée, avec de vraies
+sections droites intermédiaires. Les billes sont des repères peints par le
+moteur à des poses scénarisées, **pas** des trajectoires ni des contacts
+prouvés. Le cockpit et le HUD restent en repère caméra.
+
+Le damier de six colonnes possède des UV locales (largeur x, arc s) à
+chaque sommet du sol. Les mêmes valeurs se retrouvent au joint à l’unité
+flottante près, avec un changement réel des positions/normales en XZ
+dans le virage puis en Y dans la montée. Les lignes du damier restent
+attachées aux parois, même avant le sas. Un fond plein bouche le bout de
+la scène témoin. La passe de reflet au sol plane reste exclue de ce banc.
+
+Utiliser `RICOCHEY_QA_POSE=volume-mobile` (1376 × 774) ou
+`volume-mobile-compact` (440 × 680), avec les mêmes commandes de capture
+que ci-dessus. Il y a huit captures numérotées prises pendant le mouvement.
+`volume-mobile-gauche` et `volume-mobile-haut` isolent un des axes.
+Le shader de vue transportée n’est compilé pendant l’exécution Metal que
+si l’option QA correspondante est active. Aucun accès aux sauvegardes joueur.

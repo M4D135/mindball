@@ -73,7 +73,9 @@ jobs:
             throw 'Une onde hors de portée change des pixels en avance.'
           }
           python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Ascenseur-Min.bmp build-parite/Pose-Mobile-Ascenseur-Max.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Guillotine-Min.bmp build-parite/Pose-Mobile-Guillotine-Max.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Capsule-Windows-Repos.bmp build-parite/Capsule-Windows-Apres-6s.bmp --min-pixels 300
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash build-parite/Capsule-Windows-Repos.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Fin.bmp).Hash) {

@@ -91,7 +91,14 @@ struct MirageSon {
             Stereo humide{
                 couleur.gauche*matiere+echo*(.68f*premier.droite+.32f*second.gauche)+radio.gauche*grains,
                 couleur.droite*matiere+echo*(.68f*premier.gauche+.32f*second.droite)+radio.droite*grains};
-            if(texture==Spectre::Brume){
+#if defined(RICOCHEY_QA_RADIO_TEMOIN)
+            // Garder le vrai pouvoir Colle et son profil de base, sans
+            // le traitement renforcé que le test A/B doit isoler.
+            constexpr bool radioRenforcee=false;
+#else
+            constexpr bool radioRenforcee=true;
+#endif
+            if(radioRenforcee&&texture==Spectre::Brume){
                 // Deux reflets décalés entre oreilles et une bande de
                 // résonance en mouvement, issus du son existant. Aucun
                 // oscillateur autonome / nouvelle note ne reste derrière.
@@ -110,7 +117,7 @@ struct MirageSon {
                     b.droite*.31f+c.gauche*.40f+d.droite*.19f+difR*.32f};
                 humide={std::lerp(humide.gauche,halo.gauche,.77f),
                         std::lerp(humide.droite,halo.droite,.77f)};
-            }else if(texture==Spectre::Etirement){
+            }else if(radioRenforcee&&texture==Spectre::Etirement){
                 // Glissement elliptique façon bande lente : le délai
                 // augmente sur un côté pendant qu'il revient sur l'autre.
                 // La réplique longue demeure à la même fraction du temps.

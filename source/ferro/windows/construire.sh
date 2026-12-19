@@ -18,7 +18,7 @@ test -s "$f/ressources/Ricochey.ico"
 python3 "$f/niveaux.py" "$tmp"
 python3 "$f/windows/ressources.py" "$out/Ressources"
 cp "$f/windows/Jeu.hlsl" "$out/Ressources/"
-"$cxx" -std=c++20 -O2 -ffp-contract=off -static -municode -mwindows -pthread \
+"$cxx" -std=c++20 -O2 -ffp-contract=off -static -municode -mwindows -pthread -DRICOCHEY_DEMO_REALISATION_WIN=1 \
     -I"$f" -I"$tmp" -I"$p/Public" \
     "$f/windows/"{Fenetre,Sortie}.cpp "$f/"{Simulation,Niveaux,Partie,Portes,Son}.cpp \
     "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls}.cpp "$tmp/icone.o" \

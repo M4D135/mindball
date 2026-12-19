@@ -45,3 +45,10 @@ commun bed6af0 (Travel moins 195 cm). Direct3D mesure le sommet le plus avancé
 du maillage GPU et refuse tout plan si le nez s'approche à 30 cm ou moins
 du plan de la raquette. La caméra suit la même ancre mais les objets
 physiques, la surface du jeu et la trajectoire restent inchangés.
+
+## Candidat de livraison 0.1.8 (53)
+Le candidat suivant active l'option par défaut, après le vert de la branche
+QA isolée. Sa qualification adresse le vrai exécutable et son ZIP exact ;
+le CI de production conserve les comparateurs précédents et ajoute la R‑01
+et le repli caméra (pixels inchangés quand le plan ne s'applique pas). Aucun
+téléchargement existant ne doit être remplacé pendant la qualification.

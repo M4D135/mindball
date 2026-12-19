@@ -31,7 +31,7 @@ add_custom_command(TARGET Ricochey POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Jeu.hlsl" "$<TARGET_FILE_DIR:Ricochey>/Ressources/"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ressources.py" "$<TARGET_FILE_DIR:Ricochey>/Ressources"
     VERBATIM)
-option(RICOCHEY_DEMO_REALISATION_WIN "Active la réalisation de vol Win32 candidate" OFF)
+option(RICOCHEY_DEMO_REALISATION_WIN "Active la réalisation de vol Win32" ON)
 if(RICOCHEY_DEMO_REALISATION_WIN)
     target_compile_definitions(Ricochey PRIVATE RICOCHEY_DEMO_REALISATION_WIN=1)
 endif()

@@ -1,7 +1,7 @@
 name: Ricochey FERRO Windows — Direct3D WARP
 on:
   push:
-    branches: ['codex/ricochey-ferro-windows']
+    branches: ['codex/ricochey-ferro-windows', 'codex/ricochey-windows-candidat-018']
     paths: ['source/ferro/**', '.github/workflows/ricochey-ferro-windows.yml']
 permissions:
   contents: read
@@ -82,6 +82,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_obstacle_dub.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_navette_demo.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Camera-Demo-QA-Originale.bmp).Hash -ne (Get-FileHash build-parite/Camera-Demo-QA-Repli.bmp).Hash) {
+            throw 'Le repli du film modifie la vue cockpit historique avec son miroir.'
+          }
           python source/ferro/windows/verifier_dub_visuel.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_refraction.py build-parite DubRefraction
@@ -143,6 +148,8 @@ jobs:
             build-parite/Prisme-*.bmp
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
+            build-parite/Navette-R01-QA-*.bmp
+            build-parite/Camera-Demo-QA-*.bmp
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
             build-parite/DubVisuel-*.bmp
@@ -221,6 +228,8 @@ jobs:
             build-parite/Prisme-*.bmp
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
+            build-parite/Navette-R01-QA-*.bmp
+            build-parite/Camera-Demo-QA-*.bmp
             build-parite/Refraction-*.bmp
             build-parite/TranseForte-*.bmp
             build-parite/DubVisuel-*.bmp

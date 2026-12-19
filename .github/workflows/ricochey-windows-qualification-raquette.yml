@@ -1,0 +1,47 @@
+name: Ricochey Windows — Qualification courte bille et raquette
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-raquette']
+permissions:
+  contents: read
+jobs:
+  collectes-et-reprise:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l'application x64 et ses vraies ressources RC
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-raquette -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-raquette --config Release --parallel 3 --target Ricochey ControleLootEnVol ControleLootRaquette ControlePresentationLoot ControleRepriseLootVol ControleDepotV3
+          exit $LASTEXITCODE
+      - name: Exécuter les six contrôles et préserver les journaux
+        shell: pwsh
+        run: |
+          $names = '^(loot_en_vol_bille_et_non_raquette|loot_raquette_contact_autorise|loot_en_vol_demo_produit|loot_en_vol_reprise_isolee|reprise_voyage_windows|depot_win32_v3_archive_et_concurrence)$'
+          $manifest = ctest --test-dir build-raquette -C Release -R $names --show-only=json-v1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest | Set-Content -Encoding utf8 build-raquette/Ricochey-Tests.json
+          if (@(($manifest | ConvertFrom-Json).tests).Count -ne 6) { throw 'Les six contrôles CTest attendus ne sont pas présents.' }
+          ctest --test-dir build-raquette -C Release -R $names --no-tests=error --output-on-failure --output-junit "$PWD/build-raquette/Ricochey-Qualification.xml"
+          $status = $LASTEXITCODE
+          if (Test-Path build-raquette/Ricochey-Reprise.txt) { Get-Content build-raquette/Ricochey-Reprise.txt }
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-raquette-journaux
+          path: |
+            build-raquette/Ricochey-Tests.json
+            build-raquette/Ricochey-Qualification.xml
+            build-raquette/Ricochey-Reprise.txt
+            build-raquette/Testing/Temporary/LastTest.log
+            build-raquette/Testing/Temporary/LastTestsFailed.log
+          if-no-files-found: warn
+          retention-days: 7

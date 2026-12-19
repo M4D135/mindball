@@ -1617,21 +1617,36 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.jeu.fenetre(W,H);
         const auto& solides=a.jeu.stage().Obstacles;
         exige(solides.Num()>0,"Obstacle authored, non injecté");
-        const auto candidat=std::min_element(solides.begin(),solides.end(),[](const auto& x,const auto& y){
-            return std::abs(x.X)+std::abs(x.Y)<std::abs(y.X)+std::abs(y.Y);
+        const auto candidat=std::find_if(solides.begin(),solides.end(),[](const auto& o){
+            return o.Id=="l35_o00";
         });
-        a.jeu.poseQA(std::max(0.f,candidat->Z-(compact?940.f:1160.f)),110.f,0.f,25.f);
+        exige(candidat!=solides.end(),"Obstacle l35_o00 du secteur 37");
+        float dernierSas=0.f;
+        for(const auto& g:a.jeu.stage().Gates){
+            const float arriere=g.Z+std::clamp(g.Thickness,40.f,700.f);
+            if(arriere<candidat->Z)dernierSas=std::max(dernierSas,arriere);
+        }
+        // L'ancienne pose mettait l'œil devant la dalle qui occultait
+        // totalement la caisse, même si celle-ci figurait dans les draws.
+        const float oeilApres=dernierSas+(compact?55.f:105.f);
+        exige(dernierSas>0.f&&candidat->Z-oeilApres>250.f,
+              "Œil entre le dernier sas et l'obstacle, dans la zone de relief");
+        a.jeu.poseQA(oeilApres+a.jeu.focale(false),110.f,0.f,25.f);
         a.effets=reserve;a.effets.avancer(1.6f,false);
         const auto montrer=[&](bool calme,bool solide,bool omettre,const wchar_t* phase){
             scene::Scene plan;
             plan.construire(a.jeu,float(W),float(H),false,calme,&a.effets,true,true,true,true);
-            const auto o=std::min_element(plan.objets.begin(),plan.objets.end(),[&](const auto& x,const auto& y){
-                const auto note=[&](const auto& m){
-                    return int(m.pose.centre.w)==scene::Obstacle ? std::abs(m.pose.centre.z-candidat->Z) : 1.e9f;
-                };
-                return note(x)<note(y);
-            });
-            exige(o!=plan.objets.end()&&int(o->pose.centre.w)==scene::Obstacle,"Obstacle dans la vraie liste de dessins");
+            const auto centre=FRicocheyLevelPack::EffectiveObstacleCenter(*candidat,a.jeu.temps(),a.jeu.monde());
+            const float milieu=candidat->Z+candidat->Depth*.5f;
+            const auto correspond=[&](const auto& dessin){
+                const auto& c=dessin.pose.centre;
+                return dessin.secteur==0&&int(c.w)==scene::Obstacle&&std::abs(c.z-milieu)<.01f
+                    &&std::abs(c.x-centre.X)<.01f&&std::abs(c.y-centre.Y)<.01f;
+            };
+            const auto o=std::find_if(plan.objets.begin(),plan.objets.end(),correspond);
+            exige(o!=plan.objets.end()&&std::count_if(plan.objets.begin(),plan.objets.end(),correspond)==1
+                  &&plan.vue.oeil.z>dernierSas&&plan.vue.oeil.z<candidat->Z-200.f,
+                  "Visée derrière la dalle et identifiant de dessin de la vraie caisse");
             if(omettre)plan.objets.erase(o);
             auto volume=win::volumeCapsule(plan,a.effets,calme);
             volume.reglages.y=solide?0.f:1.f;

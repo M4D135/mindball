@@ -997,7 +997,7 @@ int essai(bool warp,const std::filesystem::path& log){
        <<" pixels eclaires, secteur "<<secteurInfini+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
     return ok?0:4;
 }
-HWND creerFenetre(HINSTANCE programme,Application& a){
+HWND creerFenetre(HINSTANCE programme,Application& a,bool inscrireClasse=true){
     a.pont.ouvrir(ressources()/L"Pont-R01.jpg");
     a.versionPont=win::versionExecutable(executable());
     WNDCLASSEXW classe{};
@@ -1008,7 +1008,13 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
         GetSystemMetrics(SM_CXICON),GetSystemMetrics(SM_CYICON),LR_SHARED));
     classe.hIconSm=static_cast<HICON>(LoadImageW(programme,icone,IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
-    if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
+    if(inscrireClasse){
+        if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
+    }else{
+        WNDCLASSEXW existante{};existante.cbSize=sizeof(existante);
+        if(!GetClassInfoExW(programme,NomFenetre,&existante)||existante.lpfnWndProc!=traiter)
+            throw std::runtime_error("Classe de fenêtre QA préexistante incompatible");
+    }
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
     AppendMenuW(partie,MF_STRING,Voyage,L"Commencer Voyage\t1");
     AppendMenuW(partie,MF_STRING,Nouveau,L"Nouveau Voyage…\tN");
@@ -1210,7 +1216,7 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
         const auto octets=[](const auto& chemin){std::ifstream f(chemin,std::ios::binary);return std::string(std::istreambuf_iterator<char>(f),{});};
         const auto octetsFin=octets(v3);
         Application produit(classique,true);produit.tailleCapture=true;
-        const HWND titre=creerFenetre(programme,produit);
+        const HWND titre=creerFenetre(programme,produit,false); // Le témoin a déjà inscrit la classe.
         produit.afficherPoint();
         const auto accueil=produit.accueil();const auto bouton=accueil.nouveau();
         const int x=int((bouton.x+bouton.w*.5f)*accueil.sx()),y=int((bouton.y+bouton.h*.5f)*accueil.sy());

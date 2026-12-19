@@ -14,6 +14,7 @@
 #include "../ReliefParoi.hpp"
 #include "../CockpitMetal.hpp"
 #include "../TranseConte.hpp"
+#include "../PrismeFractal.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -50,7 +51,7 @@ inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& eff
     for(size_t i=0;i<compte;++i)volume.sas[i]=repere[i].second;
     using Type=ERicocheyPowerUpKind;
     const auto type=effets.capsuleSon;
-    const int variante=type==Type::RealiteRouge?16:type==Type::RealiteBleue?24:type==Type::Glue?8:0;
+    const int variante=type==Type::Fog?32:type==Type::RealiteRouge?16:type==Type::RealiteBleue?24:type==Type::Glue?8:0;
     volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)+variante),float(compte)};
     return volume;
 }
@@ -101,6 +102,8 @@ class Moteur {
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
     Maillage grilleOnde,peauCapsule,ferruresCockpit;
+    Maillage veinesFractales;
+    unsigned veinesVisibles=0;
     std::array<Maillage,2> archesConte;
     unsigned archesVisible=0;
     std::map<int,Porte> portesActives;
@@ -259,6 +262,7 @@ public:
         grilleOnde=charger(reliefparoi::maillage<Sommet>());
         peauCapsule=charger(reliefparoi::maillage<Sommet>(14,72));
         ferruresCockpit=charger(cockpitmetal::maillage<Sommet>());
+        veinesFractales=charger(prismefractal::maillage<Sommet>());
         for(int i=0;i<2;++i)archesConte[i]=charger(transeconte::maillage<Sommet>(i!=0));
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_ANISOTROPIC;
@@ -273,6 +277,7 @@ public:
     }
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}
+    unsigned veinesDessinees()const{return veinesVisibles;}
     void lumiere(scene::V p,scene::V c){impact=p;eclat=c;}
     void dimensionner(UINT w,UINT h){
         if(!w||!h||(w==largeur&&h==hauteur))return;
@@ -314,7 +319,7 @@ public:
     }
     void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={}){
         if(!cible)return;
-        archesVisible=0;
+        archesVisible=0;veinesVisibles=0;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -448,6 +453,38 @@ public:
             }
             if(!miroir){
                 etats(2,2);
+                if(volume.dose.x>.001f&&volume.dose.z>=32.f){
+                    const float oeil=plan.vue.oeil.z;
+                    constexpr float distance=720.f;
+                    const float repere=std::floor((oeil+350.f)/distance)*distance;
+                    for(int i=0;i<prismefractal::limite/2;++i){
+                        const float z=repere+(i+1)*distance;
+                        bool sas=false;
+                        for(int j=0;j<int(volume.dose.w);++j)
+                            if(std::abs(z-volume.sas[j])<205.f)sas=true;
+                        if(sas)continue;
+                        for(float cote:{-1.f,1.f}){
+                            const float x=cote*plan.vue.monde.x;
+                            const bool paroi=std::any_of(plan.objets.begin(),plan.objets.end(),[&](const auto& o){
+                                return int(o.pose.centre.w)==scene::Paroi&&o.pose.taille.x<=5.f&&
+                                    std::abs(o.pose.centre.x-x)<8.f&&
+                                    std::abs(o.pose.centre.z-z)<o.pose.taille.z*.5f;
+                            });
+                            if(!paroi)continue;
+                            const float h=.24f+.19f*std::sin(z*.008f+cote);
+                            const auto p=prismefractal::montage(z,cote,h,plan.vue,volume.dose.x);
+                            if(p.teinte.w<=.001f)continue;
+                            const PoseGeometrie geom{p.centre,p.taille,{}};
+                            commandes->UpdateSubresource(cb[0],0,nullptr,&p,0,0);
+                            commandes->UpdateSubresource(cb[3],0,nullptr,&geom,0,0);
+                            ID3D11Buffer* b=veinesFractales.buffer.Get();UINT zero=0;
+                            commandes->IASetVertexBuffers(0,1,&b,&veinesFractales.pas,&zero);
+                            commandes->Draw(veinesFractales.sommets,0);
+                            ++veinesVisibles;
+                        }
+                    }
+                }
+
                 for(const auto& o:plan.objets){
                     const int mat=int(o.pose.centre.w);
                     if(mat==scene::Verre||mat==scene::Fissure)dessin(o);

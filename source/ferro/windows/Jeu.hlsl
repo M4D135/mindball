@@ -89,7 +89,12 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
-    if(dose.z>=24.f){
+    if(dose.z>=32.f){
+        const float k=5.1f*u*v+z*1.14f-t*.82f;
+        const float onde=sin(k)+.34f*sin(k*2.03f+1.4f)+.14f*sin(k*4.06f-2.1f);
+        const float m=sin(3.1f*v-z*.77f+t*.76f);
+        lobes=float2(onde*.65f,.58f*m+.40f*sin(z*1.53f+t-3.1f*u));
+    }else if(dose.z>=24.f){
         const float bulbe=sin(z*.69f-t*.66f+2.25f*(u*u+v*v));
         lobes=float2(.74f*bulbe+.26f*sin(z*1.03f-t+.82f*v),
                      .68f*bulbe+.32f*cos(z*.76f+t-.98f*u));
@@ -152,7 +157,15 @@ Sortie tunnel(Entree entree) {
         q.z+=haut*rythme.z*5.f*souffle;
         q.x+=haut*2.7f*battement(rythme)*sign(q.x);
     }
-    if((int)centre.w==8&&matiere.w< -30.f){
+    if((int)centre.w==8&&matiere.w< -31.5f){
+        const float3 ancien=q;
+        float3 ancre=float3(centre.x,q.y,q.z);
+        float3 versCentre=float3(-matiere.x,0,0);
+        transeParoi(ancre,versCentre,matiere.x<0.f?-1:1);
+        const float croissance=smoothstep(.03f,.79f,visionDose.x);
+        q.x=ancre.x+(ancien.x-centre.x)*croissance;
+        q.y=ancre.y;
+    }else if((int)centre.w==8&&matiere.w< -30.f){
         // Reprojection sur le plan du vrai sas, pas d'intrusion à l'écran
         // par les volumes plus proches/lointains de cette arche optique.
         const float k=(q.z-oeil.z)/max(1.f,taille.w-oeil.z);
@@ -245,7 +258,19 @@ float4 surface(Sortie v) : SV_Target {
         return float4(film+cielCockpit+bordCockpit+satine,1.f);
     }
     float3 voisin=float3((q.x<0?-1:1)*max(monde.x-13.f,1.f),(q.y<0?-1:1)*max(monde.y-13.f,1.f),q.z+80);
-    if(mat==8&&matiere.w< -30.f){
+    if(mat==8&&matiere.w< -31.5f){
+        const float3 source=normalize(float3(-sign(q.x)*.71f,-.35f,-.55f));
+        const float biais=.5f+.5f*sin(q.z*.008f+v.uv.x*.92f+2.f*n.y-visionDose.y*.73f);
+        const float3 teintePierre=lerp(float3(.068f,.78f,.69f),float3(.74f,.95f,.30f),biais*biais);
+        const float eclat=pow(max(.0001f,saturate(dot(n,normalize(source+vue)))),21.f);
+        const float3 dorure=(.35f+.72f*abs(dot(n,source)))*teintePierre+eclat*float3(.91f,1.05f,.83f);
+        const float alpha=saturate(teinte.a);
+        // Le même mélange air/matière local que Metal, sans élargir le masque.
+        const bool profond=atmosphere.w>.5f;
+        const float densite=profond?atmosphere.x*(1.f+9.f*atmosphere.y):(ambiance.x>.5f?.0016f:.00022f);
+        const float facteur=clamp(exp(-max(0.f,q.z-monde.z)*densite),.54f,1.f);
+        return float4(lerp(float3(.030f,.026f,.055f),dorure,facteur)*alpha,alpha);
+    }else if(mat==8&&matiere.w< -30.f){
         const float3 lampe=normalize(float3(-.25f,-.41f,-.91f));
         const float speculaire=pow(saturate(dot(n,normalize(lampe+vue))),18.f);
         const float ton=.5f+.5f*sin(v.uv.x*13.f+visionDose.y*.7f);
@@ -440,10 +465,12 @@ float4 surface(Sortie v) : SV_Target {
                                   float3(.12,.83,.94),float3(.71,.91,.16)};
         const int genre=clamp(int(visionDose.z)%4,0,3);
         const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
-        const bool bleu=visionDose.z>=24.f;
+        const bool fractal=visionDose.z>=32.f;
+        const bool bleu=visionDose.z>=24.f&&!fractal;
         const bool rouge=visionDose.z>=16.f&&!bleu;
         const bool conte=visionDose.z>=8.f&&!rouge&&!bleu;
-        const float3 pigment=bleu?lerp(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):
+        const float3 pigment=fractal?lerp(float3(.016f,.47f,.44f),float3(.77f,.89f,.40f),flux):
+            bleu?lerp(float3(.055,.15,.57),float3(.63,.91,1.),flux*flux):
             rouge?lerp(float3(.43,.025,.048),float3(1.,.47,.075),flux*flux):
             conte?lerp(float3(.14,.08,.23),float3(1,.80,.65),flux):
             lerp(prismesA[genre],prismesB[genre],flux);

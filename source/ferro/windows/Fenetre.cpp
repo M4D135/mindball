@@ -1228,6 +1228,50 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets.avancer(1.6f,true);captureConte(L"Confort-Actif",false);
         exige(a.jeu.trajectoireQA()==memoire,"Le Conte ne change pas la physique ni la trajectoire");
     }
+    for(const bool compact:{false,true}){
+        a.revenirTitre();a.selection=Voyage;
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        a.point=voyage::Reprise{12,0,0,5,0,false};
+        SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+        exige(a.actif&&a.jeu.etat().Stage==12&&a.jeu.voyageLong(),"Le Pont reprend le vrai secteur Fog du Voyage");
+        a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+        const auto& objets=a.jeu.stage().PowerUps;
+        const auto fog=std::find_if(objets.begin(),objets.end(),[](const auto& b){return b.Id=="l12_p00"&&b.Kind=="fog";});
+        exige(fog!=objets.end(),"Le Fog signé du Voyage appartient à ce secteur");
+        const auto demi=a.jeu.monde();
+        const auto r=a.jeu.demiRaquette();
+        FRicocheyInputFrame in{};in.bPaddleAbsolute=true;
+        in.PaddleX=std::clamp(fog->X/std::max(40.f,float(demi.X)-r),-1.f,1.f);
+        in.PaddleY=std::clamp(-fog->Y/std::max(40.f,float(demi.Y)-r),-1.f,1.f);
+        a.jeu.poseQA(fog->Z+2.f,500.f,0,90.f);
+        a.jeu.pas(in);a.effets={};a.effets.pas(a.jeu,{.4f,.82f,1,1},false);
+        exige(a.effets.capsuleActive()&&a.effets.capsuleSon==ERicocheyPowerUpKind::Fog,"Collecte Fog réelle sans ajouter d'objet au niveau");
+        const auto memoire=a.jeu.trajectoireQA();
+        fx::Effets reserve;
+        reserve.commencerVision(a.effets.capsuleSon,a.effets.visionRamassee);
+        a.effets={};
+        const auto nom=std::wstring(L"Prisme-")+(compact?L"Compact-":L"Paysage-");
+        const auto capturePrisme=[&](const wchar_t* phase,bool actif){
+            a.dessiner(0,false,false);
+            const auto n=a.rendu->veinesDessinees();
+            exige((n>0)==actif&&n<=prismefractal::limite&&
+                  a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
+                  "Veines bornées et réellement dessinées seulement pendant Fog");
+            if(actif)out<<"Prisme WARP "<<W<<"x"<<H<<": "<<n<<" veines (600 triangles chacune), Fog authored.\n";
+        };
+        capturePrisme(L"Temoin",false);
+        a.effets=reserve;
+        a.effets.avancer(1.6f,false);capturePrisme(L"Actif",true);
+        a.effets.avancer(12.f,false);capturePrisme(L"Fin",false);
+        SendMessageW(f,WM_KEYDOWN,'C',0);
+        a.effets={};capturePrisme(L"Confort-Temoin",false);
+        a.effets=reserve;
+        a.effets.avancer(1.6f,true);capturePrisme(L"Confort-Actif",false);
+        exige(a.jeu.trajectoireQA()==memoire,"Le Prisme ne change pas la physique ni la trajectoire");
+    }
     for(const bool compact:{false,true})for(const int sens:{-1,1}){
         using B=ERicocheyPowerUpKind;
         const auto type=sens<0?B::RealiteRouge:B::RealiteBleue;

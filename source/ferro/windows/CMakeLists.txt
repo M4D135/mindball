@@ -227,6 +227,7 @@ if(RICOCHEY_PARITE_QA)
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Son.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp")
     target_link_libraries(RenduRelaisWindows PRIVATE winmm)
+    add_executable(ControlePrisme "${FERRO}/tests/PrismeFractal.cpp")
     add_executable(ControleConte "${FERRO}/tests/TranseConte.cpp")
     add_executable(ControleChoix "${FERRO}/tests/ChoixRealite.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
@@ -234,7 +235,7 @@ if(RICOCHEY_PARITE_QA)
     add_executable(ControleObjets "${FERRO}/tests/ObjetsBonus.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
-    foreach(cible ControleGanja RenduMiragesWindows RenduRelaisWindows ControleConte ControleChoix ControleObjets)
+    foreach(cible ControleGanja RenduMiragesWindows RenduRelaisWindows ControlePrisme ControleConte ControleChoix ControleObjets)
         target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
         target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
         if(MSVC)
@@ -244,6 +245,7 @@ if(RICOCHEY_PARITE_QA)
         endif()
     endforeach()
     add_test(NAME conte_arche_ouverture_physique COMMAND ControleConte)
+    add_test(NAME prisme_fractal_centre_libre COMMAND ControlePrisme)
     add_test(NAME choix_exclusif_section_75 COMMAND ControleChoix)
     add_test(NAME objets_bonus_silhouettes_et_collecte COMMAND ControleObjets)
     add_test(NAME choix_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"

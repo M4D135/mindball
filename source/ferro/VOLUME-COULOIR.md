@@ -365,3 +365,31 @@ corps au lieu de déclarer un passage réussi. Il reste à raccorder cette
 politique de perte ou une manœuvre de dégagement au vrai jeu, à décider
 du statut de la navette/partie après perte et à qualifier les interactions
 simultanées ailleurs qu'à cette porte.
+
+### Recette native coque/raquette à l'ascenseur
+
+Variante isolée et exclusivement hors écran : dans un même binaire QA,
+`RICOCHEY_QA_HORS_ECRAN=oui RICOCHEY_QA_DEFI_VOLUME=gauche
+RICOCHEY_QA_NAVETTE_VOLUME=ouvert` (ou `ferme` / `pince`) avec
+`--essai`. Ne pas empiler la recette `RICOCHEY_QA_ASCENSEUR_VOLUME`.
+Les entrées viennent de vrais NSEvent et sont comparées au contrat
+`NavetteVolumeNatif` testé en CPU. L'essai garde la première branche
+d'ascenseur et le prochain sas hors du domaine de la coque : ce n'est
+pas une circulation native dans tout le tunnel.
+
+Ouvert : ces commandes font passer raquette puis coque dans l'ascenseur
+réel. Fermé : les mêmes commandes s'arrêtent au contact à t106, un seul
+signal sous maintien de l'avance. Pincement : le vaisseau s'immobilise
+à la commande au milieu de l'ascenseur, puis disparaît une fois à
+t272 ; aucun sauvetage généralisé ni réapparition ajoutés. Pendant les
+300 pas, le projectile et ses deux impacts distants sont exactement
+les mêmes dans les trois témoins CPU, avec 28 pas au-delà de la perte.
+La recette Metal vérifie aussi la position et la vitesse à l'événement
+et dessine la bille dans le monde lorsque le vaisseau n'est plus là.
+Le partage de l'horloge de l'ascenseur est celui déjà qualifié par
+`AscenseurDefi`; l'ancien sas statique reste absent. Aucun profil.
+
+Le banc ne couvre pas les retours capturés par la raquette dans cette
+variante d'essai, les portes doubles, le jeu de bout en bout, ou un
+recouvrement du paraître de toutes les ailes du vaisseau. Il ne présente
+ni fenêtre de jeu public ni nouveau mode prêt à livrer.

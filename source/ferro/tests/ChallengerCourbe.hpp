@@ -1,6 +1,6 @@
 #pragma once
 #include "RaquetteContinue.hpp"
-#include "AscenseurVolumeRecette.hpp"
+#include "NavetteVolumeRecette.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySimulation.h"
 #include <cassert>
@@ -18,7 +18,7 @@ using billemonde::Impact;
 inline constexpr double R=FRicocheyOriginalArtSpec::BallGameplayRadius;
 inline constexpr double dt=FRicocheySimulation::FixedDeltaSeconds;
 inline constexpr double distanceRaquette=382., vitesseService=1120., largeurRaquette=105.;
-enum class Event { Service, MurOuSas, Raquette, Prise, Sortie, Budget, Ascenseur };
+enum class Event { Service, MurOuSas, Raquette, Prise, Sortie, Budget, Ascenseur, BordNavette, PerteNavette, NavetteSuspendue };
 struct Contact {Event genre;double t;V position,normale;};
 struct Etat {
     unsigned tick=0;
@@ -33,6 +33,7 @@ class Defi {
     const PoseBanc trajet;
     std::vector<Triangle> triangles;
     std::optional<sasmobilemonde::Ascenseur> ascenseur;
+    std::optional<navetteascenseur::Tentative> navette;
     double origineTemps=0.;
     Etat e;
     std::vector<Contact> journal;
@@ -51,16 +52,18 @@ public:
     Defi(const Defi&)=delete; // l'ascenseur référence le trajet de ce défi
     Defi& operator=(const Defi&)=delete;
     Defi(float demiL,float demiH,volumecouloir::DirectionBanc direction,
-         std::optional<ascenseurrecette::Phase> variante={})
+         std::optional<ascenseurrecette::Phase> variante={},std::optional<navetterecette::Cas> varianteNavette={})
         :w(demiL),h(demiH),trajet(w,h,direction){
         using namespace volumecouloir;
         for(const auto& face:peau(trajet,w,h,coupesBanc()))billemonde::ajouter(triangles,face);
-        if(variante){
+        if(variante||varianteNavette){
             if(direction!=DirectionBanc::gauche)throw std::invalid_argument("Ascenseur : défi gauche uniquement");
             auto g=ascenseurrecette::porte();
             const auto front=ascenseurrecette::couture-g.Thickness*.5;
             ascenseur.emplace(trajet,w,h,front,std::move(g));
-            origineTemps=ascenseurrecette::origine(*variante,*ascenseur);
+            origineTemps=varianteNavette?navetterecette::origine(*varianteNavette,*ascenseur):
+                ascenseurrecette::origine(*variante,*ascenseur);
+            if(varianteNavette)navette.emplace(trajet,*ascenseur,navetteascenseur::Position{},origineTemps);
         }
         for(std::size_t i=ascenseur?1:0;i<std::size(portesBanc);++i)
             billemonde::ajouter(triangles,porte(trajet,w,h,float(epaisseurBanc),
@@ -74,6 +77,7 @@ public:
     const auto& contacts()const{return journal;}
     const auto& piste()const{return trajet;}
     const auto& porteMobile()const{return ascenseur;}
+    bool coqueVisible()const{return !navette||!navette->perdue();}
     double tempsPorte()const{return origineTemps+e.tick*dt;}
     double arcMaxMobile()const{
         return ascenseur?ascenseur->front()-distanceRaquette-2.*R-6.:
@@ -97,7 +101,32 @@ public:
         const auto limit=[](double courant,double souhaite){return courant+std::clamp(souhaite-courant,-12.,12.);};
         x=limit(e.x,x);y=limit(e.y,y);
         const auto ancien=e.raquette;
-        if(e.tenue){
+        const bool avantPerte=coqueVisible();
+        double tempsPerte=avantPerte?dt:0.;
+        bool service=false;
+        if(navette){
+            navette->pas(in.bAdvance&&e.arc+volumecouloir::vitesseBanc*dt<(e.tenue?arcMaxMobile():navetterecette::cap),x,y);
+            const auto pose=navette->pose();
+            e.arc=pose.s;e.x=pose.x;e.y=pose.y;
+            e.oeil=trajet(e.arc);e.raquette=poserRaquette(e.arc,e.x,e.y);
+            if(const auto& signal=navette->signal()){
+                const double t=std::clamp(signal->temps-(origineTemps+debutPas.tick*dt),0.,dt);
+                if(signal->genre==navetteascenseur::Signal::Bord)ajouter(Event::BordNavette,t);
+                else if(signal->genre==navetteascenseur::Signal::Perte){
+                    tempsPerte=t;ajouter(Event::PerteNavette,t);
+                }else ajouter(Event::NavetteSuspendue,t);
+            }
+            if(e.tenue){
+                // Une bille tenue n'est pas réapparue lors d'une perte.
+                // Dans la recette cette situation n'arrive pas : on a
+                // servi à l'entrée, loin de l'ascenseur.
+                if(!coqueVisible()){e.termine=true;return;}
+                e.bille=e.raquette.placer(tenueX,tenueY)+avant(e.raquette)*R;
+                if(!frontService)return;
+                e.tenue=false;e.vitesse=avant(e.raquette)*vitesseService;
+                ajouter(Event::Service,0.,avant(e.raquette));service=true;
+            }
+        }else if(e.tenue){
             const auto arc=std::min(e.arc+double(in.bAdvance)*volumecouloir::vitesseBanc*dt,
                      arcMaxMobile());
             const auto demande=poserRaquette(arc,x,y);
@@ -127,7 +156,7 @@ public:
             }
             e.x=x;e.y=y;e.raquette=poserRaquette(e.arc,x,y);
         }
-        const bool service=!journal.empty()&&journal.back().genre==Event::Service;
+        service=service||(!journal.empty()&&journal.back().genre==Event::Service);
         const auto depart=service?e:debutPas;
         const auto fin=e;
         const auto f=[&](double t){
@@ -176,8 +205,9 @@ public:
                 (std::sqrt(dot(delta,delta))+(v+Lpad)*duree)*rotation;
             const bool separe=dot(delta,n)>=R-1e-9&&dot(e.vitesse,n)>baisse+1e-8;
             raquettecontinue::Resultat r;
-            if(!separe&&limite>temps)
-                r=raquettecontinue::balayer(position,e.vitesse,temps,limite,largeurRaquette,R,v+Lpad,f);
+            const auto finRaquette=std::min(limite,tempsPerte);
+            if(!separe&&finRaquette>temps)
+                r=raquettecontinue::balayer(position,e.vitesse,temps,finRaquette,largeurRaquette,R,v+Lpad,f);
             if(r.statut==raquettecontinue::Resultat::Incertain){
                 // Conserver l'état avant le pas : rien ne traverse une
                 // raquette sur un résultat numériquement indécidable.
@@ -190,7 +220,7 @@ public:
             const auto contact=porteAvant?matiere:raquette;
             if(!contact){
                 e.bille=cible;
-                if(volumecouloir::enVue(e.raquette,e.bille).z< -2.*R){
+                if(coqueVisible()&&volumecouloir::enVue(e.raquette,e.bille).z< -2.*R){
                     ajouter(Event::Sortie,dt);e.termine=true;
                 }
                 return;
@@ -199,7 +229,7 @@ public:
             e.bille=position+(cible-position)*contact->t;
             const auto auContact=f(temps);
             const auto local=volumecouloir::enVue(auContact,e.bille);
-            if(!porteAvant&&in.bLaunch&&std::abs(local.z-R)<1e-6){
+            if(!porteAvant&&!navette&&in.bLaunch&&std::abs(local.z-R)<1e-6){
                 tenueX=local.x;tenueY=local.y;
                 e.arc=std::lerp(depart.arc,fin.arc,temps/dt);
                 e.x=std::lerp(depart.x,fin.x,temps/dt);e.y=std::lerp(depart.y,fin.y,temps/dt);

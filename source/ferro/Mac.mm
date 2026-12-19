@@ -268,6 +268,9 @@ struct PorteGPU {
     bool ascenseurRecetteQA;
     unsigned ascenseurImpactsQA,ascenseurTickQA,ascenseurImagesQA;
     double ascenseurTempsQA;
+    std::optional<navetterecette::Cas> navetteVolumeQA;
+    unsigned navetteBordsQA,navettePertesQA,navetteEvenementQA,navetteBilleApresQA;
+
 
     double horlogeVolume;
     BOOL poseUnreal,profilTest,demoTest,demoObstacleTest,effetsTest,fissureTest,raccordTest,stressArcade;
@@ -315,10 +318,19 @@ struct PorteGPU {
             ascenseurRecetteQA=[envDefi[@"RICOCHEY_QA_ASCENSEUR_RECETTE"] isEqualToString:@"oui"];
             if(ascenseurRecetteQA)bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil,"Recette ascenseur hors écran uniquement");
         }
+        if(NSString* cas=envDefi[@"RICOCHEY_QA_NAVETTE_VOLUME"]){
+            using N=navetterecette::Cas;
+            bitume::verifier(defiDirectionQA==D::gauche&&!defiRecetteQA&&!ascenseurPhaseQA&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"],
+                             "Recette navette : défi gauche isolé et hors écran uniquement");
+            if([cas isEqualToString:@"ouvert"])navetteVolumeQA=N::Ouvert;
+            else if([cas isEqualToString:@"ferme"])navetteVolumeQA=N::Ferme;
+            else if([cas isEqualToString:@"pince"])navetteVolumeQA=N::Pince;
+            else bitume::verifier(false,"Recette navette inconnue");
+        }
         bitume::verifier(!envDefi[@"RICOCHEY_QA_PROFIL"]&&!envDefi[@"RICOCHEY_QA_POSE"]&&
                          !envDefi[@"RICOCHEY_QA_CHOIX_VOL"],"Le défi QA est indépendant des profils et autres recettes");
         self.frame=NSMakeRect(0,0,1100,690);
-        if(defiRecetteQA||ascenseurRecetteQA)self.frame=NSMakeRect(0,0,640,414);
+        if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA)self.frame=NSMakeRect(0,0,640,414);
     }
 #endif
     NSString* cheminProfil=nil;
@@ -1371,7 +1383,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(defiAutoriseQA&&!defiQA){
             bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Support de matériaux du défi indisponible");
-            defiQA=std::make_unique<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA);
+            defiQA=std::make_unique<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA,navetteVolumeQA);
             etat.ecran=E::Jeu;etat.confort=true;partieProfil=false;
             printf("DÉFI VOLUME : vrai banc Metal ; profil=%d ; production inchangée.\n",int(bool(profil)));
             if(!horsEcran)self.window.title=@"Ricochey · Défi des virages (QA)";
@@ -1943,7 +1955,7 @@ struct PorteGPU {
                     charactersIgnoringModifiers:libelle isARepeat:NO keyCode:code];
                 if(type==NSEventTypeKeyDown)[self keyDown:evt];else [self keyUp:evt];
             };
-            if(defiRecetteQA||ascenseurRecetteQA){
+            if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA){
                 if(images==4){
                     defiTickPauseQA=defiQA->etat().tick;
                     frappe(NSEventTypeKeyDown,53,@"\033");
@@ -1957,11 +1969,26 @@ struct PorteGPU {
             }
             if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
                 const auto planDefi=defiRecetteQA?defirecette::plan(defiDirectionQA):std::nullopt;
-                defiTempsQA+=ascenseurRecetteQA?(defiQA->etat().tick<64?8.:1.)*challenger::dt:
+                const auto tick=defiQA->etat().tick;
+                const bool captureNavette=(tick>=96&&tick<112)||tick>=260;
+                defiTempsQA+=navetteVolumeQA?(captureNavette?1.:8.)*challenger::dt:
+                          ascenseurRecetteQA?(tick<64?8.:1.)*challenger::dt:
                           planDefi?(planDefi->vertical()?32.:16.)*challenger::dt:dt;
                 while(defiTempsQA>=challenger::dt&&!defiQA->etat().termine){
                     const auto avant=defiQA->etat();
-                    if(ascenseurRecetteQA){
+                    if(navetteVolumeQA){
+                        if(avant.tick==0){
+                            frappe(NSEventTypeKeyDown,49,@" ");frappe(NSEventTypeKeyDown,36,@"\r");
+                        }else if(avant.tick==1){
+                            frappe(NSEventTypeKeyUp,36,@"\r");
+                            const auto ordre=navetterecette::commande(*navetteVolumeQA,avant.tick);
+                            const auto p=[self convertPoint:NSMakePoint(a.width*.5,a.height*(.5-.5*ordre.PaddleY)) toView:nil];
+                            auto evt=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                            [self mouseMoved:evt];
+                        }else if(*navetteVolumeQA==navetterecette::Cas::Pince&&avant.tick==navetterecette::arretPincement)
+                            frappe(NSEventTypeKeyUp,49,@" ");
+                    }else if(ascenseurRecetteQA){
                         if(avant.tick==0||avant.tick==ascenseurrecette::service+1){
                             const auto ordre=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
                             const auto p=[self convertPoint:NSMakePoint(a.width*(.5+.5*ordre.PaddleX),
@@ -2001,7 +2028,13 @@ struct PorteGPU {
                             in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
                             "Défi : les commandes AppKit diffèrent de la trace CPU");
                     }
-                    if(ascenseurRecetteQA){
+                    if(navetteVolumeQA){
+                        const auto temoin=navetterecette::commande(*navetteVolumeQA,avant.tick);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Navette : commandes AppKit et CPU différentes");
+                    }else if(ascenseurRecetteQA){
                         const auto temoin=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
                         bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
                             in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
@@ -2017,6 +2050,23 @@ struct PorteGPU {
                     for(const auto& evt:defiQA->contacts()){
                         if(evt.genre==challenger::Event::Prise)defiPriseQA=true;
                         if(evt.genre==challenger::Event::Sortie)defiPerduQA=true;
+                        if(navetteVolumeQA){
+                            using C=challenger::Event;
+                            bitume::verifier(evt.genre!=C::Budget&&evt.genre!=C::NavetteSuspendue&&evt.genre!=C::Ascenseur&&
+                                             evt.genre!=C::Raquette&&evt.genre!=C::Sortie,
+                                             "Navette : résultat inattendu au lieu du témoin CPU");
+                            if(evt.genre==C::BordNavette||evt.genre==C::PerteNavette){
+                                navetteBordsQA+=evt.genre==C::BordNavette;navettePertesQA+=evt.genre==C::PerteNavette;
+                                navetteEvenementQA=apres.tick;
+                                bitume::verifier(apres.vitesse.x==avant.vitesse.x&&apres.vitesse.y==avant.vitesse.y&&
+                                   apres.vitesse.z==avant.vitesse.z,"La navette a altéré la vitesse de la bille distante");
+                                bitume::verifier(sasmobilemonde::norme(apres.bille-(avant.bille+avant.vitesse*challenger::dt))
+                                    <=64.*std::numeric_limits<double>::epsilon()*sasmobilemonde::norme(apres.bille),
+                                    "La perte navette a déplacé la bille distante");
+                                printf("NAVETTE CONTACT : %u %d s=%.9f ; bille s=%.9f ; vitesse Z=%.9f.\n",
+                                         apres.tick,int(evt.genre),apres.arc,apres.bille.z,apres.vitesse.z);
+                            }
+                        }
                         if(ascenseurRecetteQA){
                             bitume::verifier(evt.genre!=challenger::Event::Budget&&evt.genre!=challenger::Event::MurOuSas,
                                              "Ascenseur : état indécidable ou faux ancien sas statique");
@@ -2458,7 +2508,8 @@ struct PorteGPU {
             bool eclairageCockpit=true;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             reliefActif=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_RELIEF_3D"] isEqualToString:@"non"];
-            cockpitActif=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_3D"] isEqualToString:@"non"];
+            cockpitActif=(!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_3D"] isEqualToString:@"non"])&&
+                         (!navetteVolumeQA||defiQA->coqueVisible());
             eclairageCockpit=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_LUMIERE"] isEqualToString:@"non"];
 #endif
             bool optiqueSas=true;
@@ -2650,7 +2701,7 @@ struct PorteGPU {
                         surfacesBanc[i]={m,mesh.size()};
                     };
                     for(int i=0;i<4;++i)charger(i,tube[i]);
-                    for(int j=ascenseurPhaseQA?1:0;j<int(std::size(volume::portesBanc));++j)
+                    for(int j=(defiActif&&defiQA->porteMobile())?1:0;j<int(std::size(volume::portesBanc));++j)
                         charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
                             volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
                     charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
@@ -2682,7 +2733,7 @@ struct PorteGPU {
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
                 };
                 for(int i=0;i<int(surfacesBanc.size());++i){
-                    if(i==4&&ascenseurPhaseQA)continue; // remplacer, ne jamais superposer l'ancien sas
+                    if(i==4&&defiActif&&defiQA->porteMobile())continue; // ne jamais superposer l'ancien sas
                     scene::Pose p{};
                     p.centre.w=i>=4?scene::Porte:i==3?scene::Sol:scene::Paroi;
                     p.taille={1,1,1,0};p.teinte=i==fond?scene::V{.11f,.15f,.27f,1}:i>=4?sas[(i-4)%3]:teintes[i];p.matiere={.3f,.6f,.2f,i==3?2.f:0.f};
@@ -2722,6 +2773,17 @@ struct PorteGPU {
                         const float diametre=float(2.*challenger::R);
                         b.taille={diametre,diametre,diametre,0};b.teinte={1,1,1,1};
                         emitter(b,formes[scene::Bille],nb[scene::Bille],identite);
+                        if(navetteVolumeQA&&!defiQA->coqueVisible()){
+                            const auto p=volume::enVue(oeil,e.bille);
+                            const auto inv=volume::enVue(oeil,{b.centre.x,b.centre.y,b.centre.z});
+                            const auto erreur=std::hypot(inv.x-p.x,inv.y-p.y,inv.z-p.z);
+                            bitume::verifier(erreur<=defirecette::borneFlottant(b.centre.x,b.centre.y,b.centre.z)+
+                                64.*std::numeric_limits<double>::epsilon()*p.z&&p.z>100.,
+                                "Navette : la bille distante n'est plus dessinée après la perte");
+                            ++navetteBilleApresQA;
+                            printf("NAVETTE BILLE METAL : %u après perte XYZ=(%.8f %.8f %.8f) éc=%.9f.\n",
+                                e.tick,b.centre.x,b.centre.y,b.centre.z,erreur);
+                        }
                         if(defiRecetteQA){
                             const auto p=volume::enVue(oeil,e.bille);
                             const auto inv=volume::enVue(oeil,{b.centre.x,b.centre.y,b.centre.z});
@@ -2740,7 +2802,7 @@ struct PorteGPU {
                         }
                     }
                     const float demi=float(challenger::largeurRaquette),bord=6.f;
-                    for(float signe:{-1.f,1.f})for(bool cote:{false,true}){
+                    if(defiQA->coqueVisible())for(float signe:{-1.f,1.f})for(bool cote:{false,true}){
                         scene::Pose p{};
                         p.centre=v3(e.raquette.placer(cote?signe*(demi-bord/2):0.,cote?0.:signe*(demi-bord/2)));
                         p.centre.w=scene::Cadre;p.taille=cote?scene::V{bord,demi*2,8,0}:scene::V{demi*2,bord,8,0};
@@ -3059,6 +3121,13 @@ struct PorteGPU {
                                   NSForegroundColorAttributeName:NSColor.whiteColor};
             NSString* titre=defiQA->etat().termine?@"Bille perdue · R recommence":
                 etat.ecran==E::Pause?@"En pause · Échap reprend":@"Défi des virages · QA";
+            if(navetteVolumeQA){
+                if(!defiQA->coqueVisible())titre=@"Navette perdue au sas · bille en vol";
+                else if(navetteBordsQA)titre=@"Ascenseur fermé · navette arrêtée";
+                else if(defiQA->etat().arc>defiQA->porteMobile()->front()+defiQA->porteMobile()->epaisseur())
+                    titre=@"Ascenseur franchi · navette et raquette";
+                else titre=@"Essai navette · ascenseur mobile";
+            }
             [titre drawAtPoint:NSMakePoint(16,14) withAttributes:style];
             [@"Espace avance · Entrée sert/attrape · Souris vise · Échap pause"
                 drawAtPoint:NSMakePoint(16,a.height-27) withAttributes:style];
@@ -3112,6 +3181,11 @@ struct PorteGPU {
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* photoClavier=photoNavette;
+        if(navetteVolumeQA&&dossier&&defiQA){
+            const auto tick=defiQA->etat().tick;
+            if(tick==106||tick==271||tick==272||tick==navetterecette::fin)
+                photoClavier=[NSString stringWithFormat:@"Navette-%d-%03u.png",int(*navetteVolumeQA),tick];
+        }
         if(ascenseurRecetteQA&&dossier&&defiQA){
             const auto tick=defiQA->etat().tick;
             if(tick==74||tick==89||tick==ascenseurrecette::fin||defiPerduQA)
@@ -3215,6 +3289,22 @@ struct PorteGPU {
         }
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(defiActif&&navetteVolumeQA&&(defiQA->etat().tick>=navetterecette::fin||images>=115||defiQA->etat().termine)){
+            using N=navetterecette::Cas;
+            const auto cas=*navetteVolumeQA;
+            const auto& e=defiQA->etat();
+            const auto& porte=*defiQA->porteMobile();
+            const bool casOK=cas==N::Ouvert?(navetteBordsQA==0&&navettePertesQA==0&&e.arc>porte.front()+porte.epaisseur()):
+                cas==N::Ferme?(navetteBordsQA==1&&navettePertesQA==0&&navetteEvenementQA==106&&e.arc+382.+4.<porte.front()):
+                    (navetteBordsQA==0&&navettePertesQA==1&&navetteEvenementQA==272&&navetteBilleApresQA>=20&&!defiQA->coqueVisible());
+            const bool ok=casOK&&e.tick==navetterecette::fin&&!e.termine&&defiPauseVerifieeQA&&!profil&&
+                sasmobilemonde::norme(e.bille-volumecouloir::Point{-68.02510241,0.,2351.91432847})<1.e-7&&
+                cmd.status==MTLCommandBufferStatusCompleted;
+            printf("NAVETTE FERRO HORS ÉCRAN : mode %d pas %u arc %.9f bord %u perte %u événement %u bille après %u pause %d XYZ=(%.9f %.9f %.9f) correct=%d.\n",
+                   int(cas),e.tick,e.arc,navetteBordsQA,navettePertesQA,navetteEvenementQA,navetteBilleApresQA,
+                   int(defiPauseVerifieeQA),e.bille.x,e.bille.y,e.bille.z,int(ok));
+            fflush(stdout);exit(ok?0:63);
+        }
         if(defiActif&&ascenseurRecetteQA&&(defiQA->etat().tick>=ascenseurrecette::fin||defiPerduQA||images>=100)){
             using P=ascenseurrecette::Phase;
             const auto phase=*ascenseurPhaseQA;
@@ -3477,7 +3567,7 @@ int main(int argc,char** argv){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                const unsigned limite=std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")?128:64;
+                const unsigned limite=(std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
                 for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }

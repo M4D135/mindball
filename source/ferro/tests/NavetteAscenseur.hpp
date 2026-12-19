@@ -156,13 +156,15 @@ class Tentative {
 public:
     Tentative(const volumecouloir::PoseBanc& p,const sasmobilemonde::Ascenseur& m,Position arrivee,double t)
         :piste(p),porte(m),position(arrivee),heure(t){}
-    void pas(bool pousse){
+    void pas(bool pousse){pas(pousse,position.x,position.y);}
+    void pas(bool pousse,double x,double y){
         signal_.reset();
         const auto debut=heure;heure+=ascenseurrecette::dt;
         if(perdue_||suspendue_)return;
         if(!pousse)viseEnBut=false;
-        if(pousse&&!viseEnBut){
-            auto cible=position;cible.s+=500.*ascenseurrecette::dt;
+        if(!viseEnBut&&(pousse||x!=position.x||y!=position.y)){
+            auto cible=position;cible.s+=double(pousse)*500.*ascenseurrecette::dt;
+            cible.x=x;cible.y=y;
             const auto propose=avancer(piste,porte,position,cible,debut,heure);
             if(propose.type==Type::Libre){position=propose.realisee;return;}
             if(propose.type==Type::Bord){

@@ -1,0 +1,44 @@
+name: Ricochey Windows — Qualification WARP sas satiné
+on:
+  push:
+    branches: ['codex/ricochey-win-satin-018']
+permissions:
+  contents: read
+jobs:
+  satin-warp:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l'application et le banc hors écran
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-satin -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-satin --config Release --target ControleSatin --parallel
+          exit $LASTEXITCODE
+      - name: Compiler les deux vrais shaders PS5 et comparer quatre poses
+        shell: pwsh
+        run: |
+          $candidat = "./build-satin/Release/Ressources"
+          $temoin = "./build-satin/Release/RessourcesTemoin"
+          Copy-Item $candidat $temoin -Recurse
+          python -c "from pathlib import Path; import subprocess; Path('$temoin/Jeu.hlsl').write_bytes(subprocess.check_output(['git','show','4b7883e:source/ferro/windows/Jeu.hlsl']))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force preuves-satin | Out-Null
+          & ./build-satin/Release/ControleSatin.exe $temoin $candidat ./preuves-satin 2>&1 | Tee-Object -FilePath preuves-satin/Direct3D.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_satin.py preuves-satin | Tee-Object -FilePath preuves-satin/comparaison.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-satin-warp
+          path: preuves-satin
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,50 @@
+name: Ricochey Windows — Qualification de la vraie Démo filmée
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-navette']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-windows-navette-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  navette:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l’option candidate et les bancs natifs
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-navette -A x64 -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_DEMO_REALISATION_WIN=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-navette --config Release --target Ricochey ControleCameraDemoWindows ControleNavetteR01Windows ControleRealisationDemoWindows --parallel 3
+          exit $LASTEXITCODE
+      - name: Vérifier trois plans, géométrie, Confort et vraie perspective sous WARP
+        shell: pwsh
+        run: |
+          ctest --test-dir build-navette -C Release --verbose --no-tests=error --output-junit "$PWD/build-navette/Navette-Demo.xml" -R '^(navette_demo_windows_geometrie|realisation_demo_win32_pas_et_confort|camera_demo_perspective_et_repli|rendu_direct3d_warp)$'
+          $status = $LASTEXITCODE
+          if (Test-Path build-navette/Ricochey-WARP.txt) { Get-Content build-navette/Ricochey-WARP.txt }
+          exit $status
+      - name: Distinguer la vraie navette du même plan sans navette
+        shell: pwsh
+        run: |
+          python source/ferro/windows/verifier_navette_demo.py build-navette
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-navette-demo-qualification
+          path: |
+            build-navette/Navette-Demo.xml
+            build-navette/Navette-R01-QA-*.bmp
+            build-navette/Camera-Demo-QA-*.bmp
+            build-navette/Ricochey-WARP.txt
+            build-navette/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 7

@@ -528,7 +528,7 @@ int essai(bool warp,const std::filesystem::path& log){
         const auto& g=jeu.stage().Gates[0];
         jeu.fenetre(1100,690);jeu.poseQA(g.Z-265.f,g.Z-40.f,0,139);
         gpu.dimensionner(1100,690);
-        image.construire(jeu,1100,690,false,false,nullptr,false,true,true,true);
+        image.construire(jeu,1100,690,false,false,nullptr,false,true,false,false);
         const auto montage=std::find_if(image.objets.begin(),image.objets.end(),[&](const auto& o){
             return o.porte>=0&&std::abs(o.pose.centre.z-g.Z)<.1f;
         });
@@ -540,16 +540,20 @@ int essai(bool warp,const std::filesystem::path& log){
                 const auto maillage=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
                 const auto n=std::count_if(maillage.begin(),maillage.end(),[](auto& v){return v.t[3]!=0.f;});
                 gpu.lumiere(.15f,0,{},{});
-                image.vue.oeil={h.X+64.f,-h.Y+32.f,g.Z-540.f,0.f};
+                // Portes.cpp a déjà converti le signe de Y du maillage Unreal.
+                // L'œil de la recette doit passer dans le même contour que la bille.
+                image.vue.oeil={h.X,h.Y,g.Z-540.f,0.f};
                 gpu.rendre(image);
                 const auto avant=gpu.couleurs(log.parent_path()/L"Pose-Porte-Arrondie-Avant.bmp");
-                image.vue.oeil.z=g.Z+p.epaisseur*.33f;
+                const auto angle=FVector2D(h.Width*.5f-38.f,h.Height*.5f-48.f).GetRotated(h.Rotation);
+                image.vue.oeil={h.X+float(angle.X),h.Y+float(angle.Y),g.Z+p.epaisseur*.33f,0.f};
+                const bool oeilFranchissable=FRicocheyLevelPack::OpeningAdmits(h,{image.vue.oeil.x,image.vue.oeil.y},12.f);
                 gpu.rendre(image);
                 const auto passage=gpu.couleurs(log.parent_path()/L"Pose-Porte-Arrondie-Traversee.bmp");
                 out<<"Porte arrondie réelle : rayon "<<rayon<<" cm, épaisseur "<<p.epaisseur
                    <<" cm, "<<n<<" sommets de tranche ; vues avant/traversée "
-                   <<avant<<"/"<<passage<<" pixels éclairés.\n";
-                serre=serre&&rayon>0&&n>=48&&avant>500&&passage>500;
+                   <<avant<<"/"<<passage<<" pixels éclairés ; oeil dans l'ouverture "<<oeilFranchissable<<".\n";
+                serre=serre&&rayon>0&&n>=48&&avant>500&&passage>500&&oeilFranchissable;
             }else serre=false;
         }else serre=false;
     }else serre=false;

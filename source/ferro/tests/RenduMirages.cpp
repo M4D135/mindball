@@ -14,10 +14,11 @@ int main(int argc,char** argv){
     using E=ERicocheySimEvent;
     if(argc!=4)return 2;
     const std::string_view nom=argv[1],mode=argv[2];
-    const auto kind=nom=="realite-rouge"?B::RealiteRouge:nom=="realite-bleue"?B::RealiteBleue:nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:B::Fog;
+    const auto kind=nom=="realite-rouge"?B::RealiteRouge:nom=="realite-bleue"?B::RealiteBleue:nom=="ganja"?B::Ganja:nom=="slow"?B::Slow:nom=="fast"?B::Fast:nom=="glue"?B::Glue:B::Fog;
     const bool confort=mode=="confort"||mode=="dub-confort",sec=mode=="sec";
     const bool dub=mode=="dub"||mode=="dub-confort";
-    if(!confort&&!sec&&!dub&&mode!="actif")return 2;
+    const bool nonPris=mode=="non-pris", chaud=mode=="confort-chaud";
+    if(!confort&&!sec&&!dub&&!nonPris&&!chaud&&mode!="actif")return 2;
     std::ofstream fichier(argv[3],std::ios::binary);
     if(!fichier)return 3;
     auto attendre=[](auto pred){
@@ -37,7 +38,7 @@ int main(int argc,char** argv){
     partie.fenetre(1100,690);
     FRicocheyStageData secteur;secteur.Span=8000;
     FRicocheyPowerUpData objet;
-    objet.Id="miroir-capsule";objet.Kind=nom.starts_with("realite-")?nom.data():nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":"fog";objet.Z=0.f;
+    objet.Id="miroir-capsule";objet.Kind=nom.starts_with("realite-")?nom.data():nom=="ganja"?"ganja":nom=="slow"?"slow":nom=="fast"?"fast":nom=="glue"?"glue":"fog";objet.Z=nonPris?7200.f:0.f;
     secteur.PowerUps.Add(objet);partie.sectionCoqueQA(secteur);
     // Conserve la vraie collecte de la simulation, et non un appel direct
     // au filtre à dosage fixe. La scène est un seul sas contrôlé.
@@ -50,25 +51,31 @@ int main(int argc,char** argv){
     unsigned avances=0,stingers=0;
     uint64 suiviTempo=0;
     for(int tick=0;tick<13*120;++tick){
+        const bool pendantConfort=confort||(chaud&&tick>=600);
         if(tick==120){
             partie.pas({});
             for(const auto& evt:partie.evenements())if(evt.Type==E::PowerUp&&evt.Aux==int(kind))ramassee=true;
-            if(!ramassee)return 5;
-            effets.pas(partie,{.4f,.8f,1,1},confort);
-            if(!effets.capsuleActive()||effets.capsuleSon!=kind)return 6;
-        }else effets.avancer(1.f/120.f,confort);
+            if(ramassee==nonPris)return 5;
+            effets.pas(partie,{.4f,.8f,1,1},pendantConfort);
+            if(!nonPris&&(!effets.capsuleActive()||effets.capsuleSon!=kind))return 6;
+            if(nonPris){
+                effets.accentArcade(kind);
+                if(effets.capsuleActive()||effets.deformationSon(false)!=0.f)return 6;
+            }
+        }else effets.avancer(1.f/120.f,pendantConfort);
         if(tick==120||tick==360||tick==670){
             // Le vrai jingle d'interface / service passe dans le même bus
             // que les impacts. Contrôle de lisibilité au milieu du mirage.
-            if(tick==120)son::pas(partie,false);
+            if(tick==120&&!nonPris)son::pas(partie,false);
             else son::lancer();
             if(!attendre(son::detail::voixPreteQA))return 7;
             ++stingers;
         }
-        const float dose=effets.deformationSon(confort);
+        const float dose=effets.deformationSon(pendantConfort);
+        if(nonPris&&dose!=0.f)return 6;
         if(dose>.005f){if(premiere<0)premiere=tick;derniere=tick;}
         son::filtreBonus(sec?0.f:dose,effets.capsuleSon,
-              dub&&ramassee?son::VarianteCapsule::Ganja:son::VarianteCapsule::Classique,confort);
+              dub&&ramassee?son::VarianteCapsule::Ganja:son::VarianteCapsule::Classique,pendantConfort);
         if(!attendre([]{return son::detail::musiquePreteQA(bloc);}))return 8;
         const auto phase=son::detail::melanger(pcm.data(),bloc);
         if(!phase)return 9;

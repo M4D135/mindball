@@ -313,7 +313,12 @@ void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule v
     using S=detail::Spectre;
     const bool ganja=capsule==B::Ganja;
     if(ganja)capsule=B::Slow; // même filtre, arrangement uniquement sur la vraie variante
-    const auto spectre=capsule==B::Glue?S::Etirement:capsule==B::Slow?S::Traine:
+#if defined(RICOCHEY_QA_RADIO_TEMOIN)
+    constexpr bool brume=false;
+#else
+    const bool brume=capsule==B::Fog;
+#endif
+    const auto spectre=brume?S::Brume:capsule==B::Glue?S::Etirement:capsule==B::Slow?S::Traine:
         capsule==B::Fast?S::Repli:capsule==B::Pierce?S::Prisme:capsule==B::Twin?S::Jumeau:
         capsule==B::RealiteRouge?S::RealiteRouge:capsule==B::RealiteBleue?S::RealiteBleue:S::Verre;
     const auto dose=confort?0u:unsigned(std::clamp(intensite,0.f,.45f)*(65535.f/.45f)+.5f);

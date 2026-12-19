@@ -223,6 +223,11 @@ if(RICOCHEY_PARITE_QA)
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Son.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp")
     target_link_libraries(RenduMiragesWindows PRIVATE winmm)
+    add_executable(RenduMiragesTemoin "${FERRO}/tests/RenduMirages.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Son.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp")
+    target_link_libraries(RenduMiragesTemoin PRIVATE winmm)
+    target_compile_definitions(RenduMiragesTemoin PRIVATE RICOCHEY_QA_RADIO_TEMOIN=1)
     add_executable(RenduRelaisWindows "${FERRO}/tests/RenduRelais.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp" "${FERRO}/Son.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp")
@@ -239,7 +244,7 @@ if(RICOCHEY_PARITE_QA)
     add_executable(ControleObjets "${FERRO}/tests/ObjetsBonus.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
-    foreach(cible ControleGanja RenduMiragesWindows RenduRelaisWindows ControlePrisme ControleConte ControleChoix ControleObjets ControleOeilSas ControleOptique)
+    foreach(cible ControleGanja RenduMiragesWindows RenduMiragesTemoin RenduRelaisWindows ControlePrisme ControleConte ControleChoix ControleObjets ControleOeilSas ControleOptique)
         target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
         target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
         if(MSVC)
@@ -262,6 +267,10 @@ if(RICOCHEY_PARITE_QA)
         "${CMAKE_CURRENT_BINARY_DIR}" "${FERRO}/tests/ComparerRelais.py")
     set_tests_properties(salle_relais_pcm_mixeur_windows PROPERTIES TIMEOUT 90)
     add_test(NAME ganja_collecte_parite_slow COMMAND ControleGanja)
+    add_test(NAME radio_brume_colle_pcm_windows COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/verifier_radio.py" "$<TARGET_FILE:RenduMiragesWindows>"
+        "$<TARGET_FILE:RenduMiragesTemoin>" "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(radio_brume_colle_pcm_windows PROPERTIES TIMEOUT 120)
     add_test(NAME ganja_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/verifier_dub.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(ganja_collecte_parite_slow ganja_pcm_mixeur_windows PROPERTIES TIMEOUT 90)

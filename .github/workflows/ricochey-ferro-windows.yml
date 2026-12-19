@@ -188,7 +188,8 @@ jobs:
             build-parite/Retour-Lumiere-*.bmp
             build-parite/Onde-Reelle-*.bmp
             build-parite/Coque-Windows-*.bmp
-            build-parite/Dub-Windows/*
+            build-parite/Dub-Windows/
+            build-parite/Radio-Intense-Windows/AB-*.wav*
             build-parite/Transe-*.bmp
             build-parite/Conte-*.bmp
             build-parite/Prisme-*.bmp

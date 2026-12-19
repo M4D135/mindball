@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace son::detail {
-enum class Spectre:unsigned { Verre, Etirement, Repli, Traine, Prisme, Jumeau, RealiteRouge, RealiteBleue };
+enum class Spectre:unsigned { Verre, Etirement, Repli, Traine, Prisme, Jumeau, RealiteRouge, RealiteBleue, Brume };
 
 struct MirageSon {
     // Réfraction et échos sans réinjection. Le tampon ne contient que le sec
@@ -12,7 +12,7 @@ struct MirageSon {
     static constexpr unsigned Taille=65536,Masque=Taille-1;
     struct Stereo { float gauche=0,droite=0; };
     struct Profil {float mouvement,retard,excursion,echo,croise,cloche,radio;};
-    static constexpr std::array<Profil,8> profils{{
+    static constexpr std::array<Profil,9> profils{{
         {.84f,.021f,.020f,.50f,.53f,.44f,.14f}, // Verre : reflets clairs et croisés
         {.44f,.072f,.051f,.75f,.36f,.25f,.03f}, // Glue : inflexion lente, longue traîne
         {2.35f,.012f,.026f,.25f,.38f,.76f,.64f}, // Fast : découpe granulaire syncopée
@@ -20,13 +20,14 @@ struct MirageSon {
         {1.46f,.017f,.012f,.375f,.44f,.91f,.31f}, // Pierce : résonance étroite et fraction pointée
         {1.16f,.034f,.028f,.625f,.68f,.40f,.17f}, // Twin : réponses dédoublées
         {2.86f,.008f,.018f,.25f,.31f,.88f,.72f}, // Rouge : éclats courts et granules
-        {.26f,.061f,.047f,.875f,.88f,.19f,.01f}  // Bleu : échos amples et croisés
+        {.26f,.061f,.047f,.875f,.88f,.19f,.01f}, // Bleu : échos amples et croisés
+        {.84f,.021f,.020f,.50f,.53f,.44f,.14f}  // Brume : base Verre, halo supplémentaire
     }};
     std::array<Stereo,Taille> historique{};
     unsigned index=0,decompte=0;
     float fondu=0,phase=0,phaseSecours=0,transitoire=0;
     Profil courant=profils[0];
-    Stereo radio{},sombre{},moyen{};
+    Stereo radio{},sombre{},moyen{},brouillard{},voile{};
     Stereo etat(float retard) const {
         const auto plein=static_cast<unsigned>(retard);
         const float fraction=retard-float(plein);
@@ -45,7 +46,7 @@ struct MirageSon {
         historique[index]=sec;
         auto sortie=sec;
         if(intention<=0.f||hz<1){
-            fondu=phase=phaseSecours=transitoire=0.f;decompte=0;radio=sombre=moyen={};
+            fondu=phase=phaseSecours=transitoire=0.f;decompte=0;radio=sombre=moyen=brouillard=voile={};
             courant=profils[unsigned(texture)%profils.size()];
         }else{
             const float f=std::clamp(intention,0.f,.45f);
@@ -84,9 +85,43 @@ struct MirageSon {
             --decompte;
             const float echo=.26f+.17f*pulsation,grains=.16f*courant.radio;
             const float matiere=1.f-echo-grains;
-            const Stereo humide{
+            Stereo humide{
                 couleur.gauche*matiere+echo*(.68f*premier.droite+.32f*second.gauche)+radio.gauche*grains,
                 couleur.droite*matiere+echo*(.68f*premier.gauche+.32f*second.droite)+radio.droite*grains};
+#if !defined(RICOCHEY_QA_RADIO_TEMOIN)
+            if(texture==Spectre::Brume){
+                // Deux reflets décalés entre oreilles et une bande de
+                // résonance en mouvement, issus du son existant. Aucun
+                // oscillateur autonome / nouvelle note ne reste derrière.
+                const float f1=liquide(phase+.13f),f2=liquide(phase+.64f);
+                const auto a=tap(.042f+.036f*f1),b=tap(.084f+.064f*f2);
+                const auto c=tap(batt*.625f),d=tap(batt*.875f);
+                const Stereo air{.72f*a.droite-.28f*b.gauche,.72f*b.gauche-.28f*a.droite};
+                auto resonner=[](float x,float& large,float& minces){
+                    large+=(x-large)*.24f;minces+=(x-minces)*.038f;
+                    return (large-minces)*1.5f;
+                };
+                const auto difL=resonner(air.gauche,brouillard.gauche,voile.gauche);
+                const auto difR=resonner(air.droite,brouillard.droite,voile.droite);
+                const auto halo=Stereo{
+                    a.gauche*.31f+c.droite*.40f+d.gauche*.19f+difL*.32f,
+                    b.droite*.31f+c.gauche*.40f+d.droite*.19f+difR*.32f};
+                humide={std::lerp(humide.gauche,halo.gauche,.77f),
+                        std::lerp(humide.droite,halo.droite,.77f)};
+            }else if(texture==Spectre::Etirement){
+                // Glissement elliptique façon bande lente : le délai
+                // augmente sur un côté pendant qu'il revient sur l'autre.
+                // La réplique longue demeure à la même fraction du temps.
+                const float a=liquide(phase),b=liquide(phase+.50f);
+                const auto leste=tap(.060f+.160f*a), train=tap(.060f+.160f*b);
+                const auto longCourant=tap(batt*(1.06f+.30f*pulsation));
+                const auto drape=tap(batt*(.40f+.16f*liquide(phase+.21f)));
+                const Stereo ruban{.44f*leste.droite+.30f*longCourant.gauche+.17f*drape.droite+.09f*train.gauche,
+                                     .44f*train.gauche+.30f*longCourant.droite+.17f*drape.gauche+.09f*leste.droite};
+                humide={std::lerp(humide.gauche,ruban.gauche,.85f),
+                        std::lerp(humide.droite,ruban.droite,.85f)};
+            }
+#endif
             // Les attaques utiles (service, impact) restent surtout sèches
             // sur ~60 ms ; leur environnement et la musique restent traités.
             transitoire=std::max(std::max(std::abs(jeuGauche),std::abs(jeuDroite)),transitoire*.99965f);

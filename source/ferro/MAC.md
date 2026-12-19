@@ -5,6 +5,16 @@ Référence de jeu : Unreal, pas Godot. Le README Unreal distingue Shipping 150
 et Development v21. Les captures natives v21 ne sont pas présentes dans ce checkout ;
 aucune parité visuelle ou sonore n’est revendiquée.
 
+## 0.1.9 (build 54) : orientation, capsules et relief Dub
+
+- **Orientation.** La touche **D** passe en portrait centré sur l’écran
+  utilisé, puis ramène en paysage. En partie ou en pause, ce changement
+  n’altère ni les dimensions du couloir ni les trajectoires.
+- **Infini.** Les capsules à récupérer en vol sont plus variées dans la
+  Dérive et sa démonstration ; les bonus de vie conservent leur place.
+- **Dub.** La lumière rasante fait ressortir le relief des obstacles pendant
+  la vision Dub, sans changer leur géométrie ni leurs collisions.
+
 ## 0.1.2 : Prisme, le voyage dans le vaisseau
 
 Préversion macOS Apple Silicon (macOS 15 ou ultérieur), diffusée en une seule

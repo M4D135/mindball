@@ -1,0 +1,42 @@
+name: Ricochey Windows — Qualification Voyage V3
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-v3']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-v3-qualification-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  voyage-v3:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler le vrai exécutable et le banc disque Win32
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-voyage-v3 -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-voyage-v3 --config Release --target Ricochey ControleDepotV3 --parallel
+          exit $LASTEXITCODE
+      - name: Vérifier l’accueil, la reprise, les écritures et les processus concurrents
+        shell: pwsh
+        run: |
+          ctest --test-dir build-voyage-v3 -C Release --verbose --no-tests=error --output-junit "$PWD/build-voyage-v3/Qualification-Voyage-V3.xml" -R '^(accueil_cockpit_windows|reprise_voyage_windows|depot_win32_v3_archive_et_concurrence)$'
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-voyage-v3-journaux
+          path: |
+            build-voyage-v3/Qualification-Voyage-V3.xml
+            build-voyage-v3/Testing/Temporary/LastTest.log
+            build-voyage-v3/Ricochey-Accueil.txt
+            build-voyage-v3/Ricochey-Reprise.txt
+          if-no-files-found: warn
+          retention-days: 7

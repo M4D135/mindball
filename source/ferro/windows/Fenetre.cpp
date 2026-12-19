@@ -1264,6 +1264,50 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets=reserve;a.effets.avancer(1.6f,true);captureChoix(L"Confort-Actif");
         exige(a.jeu.trajectoireQA()==memoire,"Les deux visions de réalité laissent la trajectoire intacte");
     }
+    for(const bool compact:{false,true}){
+        a.revenirTitre();a.point.reset();a.selection=Voyage;
+        if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+        exige(a.actif&&a.jeu.voyageLong(),"Le banc commun des objets utilise le vrai Pont Win32");
+        a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());a.effets={};
+        auto exercice=a.jeu.stage();
+        exercice.Gates.Reset();exercice.Obstacles.Reset();exercice.Magnets.Reset();exercice.PowerUps.Reset();
+        const char* genres[]={"life","bigger","glue","fog","shield"};
+        for(int k=0;k<5;++k){
+            FRicocheyPowerUpData objet;
+            objet.Id=FString::Printf("loot-qa-%d",k);objet.Kind=genres[k];
+            objet.X=(k%3-1)*155.f;objet.Y=k<3?-104.f:71.f;objet.Z=835.f;
+            exercice.PowerUps.Add(objet);
+        }
+        FRicocheyPowerUpData prise;
+        prise.Id="loot-qa-limite";prise.Kind="bigger";prise.Z=3.f;exercice.PowerUps.Add(prise);
+        a.jeu.sectionCoqueQA(exercice);a.jeu.fenetre(float(W),float(H));a.jeu.poseQA(8,42,2500,25);
+        FRicocheyInputFrame in{};in.bPaddleAbsolute=true;
+        a.jeu.pas(in);exige(a.jeu.pris(5),"Collecte réelle, à sa règle habituelle");
+        for(int k=0;k<5;++k)exige(!a.jeu.pris(k),"Bonus témoin collecté trop tôt");
+        a.jeu.poseQA(290,780,1000,25);
+        const auto trajectoire=a.jeu.trajectoireQA();
+        for(const bool temoin:{true,false}){
+            loot::temoin=temoin;
+            a.dessiner(0,false,false);
+            std::array<int,loot::Nombre> compte{};
+            int objets=0;
+            for(const auto& o:a.cadre.objets)if(int(o.pose.centre.w)==scene::Bonus){
+                const int i=int(o.pose.matiere.z)-1;
+                if(i>=0&&i<loot::Nombre)++compte[i];
+                ++objets;
+            }
+            exige(objets==5,"Cinq objets visibles dans la vraie scène WARP");
+            if(!temoin)for(int n:compte)exige(n==1,"Chaque silhouette partagée a été dessinée");
+            const auto nom=std::wstring(L"Objets-")+(compact?L"Compact-":L"Paysage-")+(temoin?L"Temoin.bmp":L"Cinq.bmp");
+            exige(a.rendu->couleurs(log.parent_path()/nom)>500,"Cinq objets, rendu Direct3D non vide");
+        }
+        loot::temoin=false;
+        exige(a.jeu.trajectoireQA()==trajectoire,"Maillage des bonus sans effet sur la simulation");
+    }
 #endif
     DestroyWindow(f);
     return 0;

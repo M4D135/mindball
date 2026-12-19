@@ -227,7 +227,10 @@ if(RICOCHEY_PARITE_QA)
     add_executable(ControleChoix "${FERRO}/tests/ChoixRealite.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
         "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
-    foreach(cible ControleGanja RenduMiragesWindows ControleConte ControleChoix)
+    add_executable(ControleObjets "${FERRO}/tests/ObjetsBonus.cpp"
+        "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
+        "${PRIVE}/RicocheyAutoPilotBrain.cpp" "${PRIVE}/RicocheySurfaceCatalog.cpp")
+    foreach(cible ControleGanja RenduMiragesWindows ControleConte ControleChoix ControleObjets)
         target_include_directories(${cible} PRIVATE "${FERRO}" "${GEN}" "${MOTEUR}/Public")
         target_compile_definitions(${cible} PRIVATE RICOCHEY_QA=1 UE_BUILD_SHIPPING=0)
         if(MSVC)
@@ -238,6 +241,7 @@ if(RICOCHEY_PARITE_QA)
     endforeach()
     add_test(NAME conte_arche_ouverture_physique COMMAND ControleConte)
     add_test(NAME choix_exclusif_section_75 COMMAND ControleChoix)
+    add_test(NAME objets_bonus_silhouettes_et_collecte COMMAND ControleObjets)
     add_test(NAME choix_pcm_mixeur_windows COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/verifier_choix_pcm.py" "$<TARGET_FILE:RenduMiragesWindows>" "${CMAKE_CURRENT_BINARY_DIR}")
     set_tests_properties(choix_exclusif_section_75 choix_pcm_mixeur_windows PROPERTIES TIMEOUT 90)

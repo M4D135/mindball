@@ -357,6 +357,40 @@ float4 surface(Sortie v) : SV_Target {
         c=.035f+.17f*neons[secteur].rgb+.86f*panneau*neons[secteur].rgb;
         c+=ciel(r,1.4f)*.28f+spec*2+g*.3f;
     } else if(mat==7) {
+        const int forme=int(matiere.z);
+        if(forme>0){
+            const float2 uv=v.uv;
+            const bool capsule=matiere.x>.5f;
+            const float NdotV=saturate(dot(n,vue));
+            const float limbe=1.f-NdotV;
+            const float3 reflet=ciel(reflect(-vue,n),1.8f);
+            const float3 papier=capsule?lerp(float3(.92f,.88f,.79f),c,smoothstep(-.035f,.025f,uv.x)):
+                lerp(c,float3(.94,.93,.87),.46f);
+            const float joint=capsule?(1.f-smoothstep(.008f,.042f,abs(uv.x))):
+                (1.f-smoothstep(.025f,.072f,abs(uv.x)))*smoothstep(.55f,.94f,abs(n.z));
+            const float3 cle=normalize(float3(-.39f,-.61f,-.69f));
+            const float lumiere=.37f+.63f*saturate(dot(n,cle));
+            const float signature=capsule?(1.f-smoothstep(.09f,.30f,abs(uv.y)))*
+                smoothstep(.25f,.80f,uv.x)*(.5f+.5f*sin(uv.x*47.f+matiere.y*.29f)):0.f;
+            c=papier*(lumiere+.18f)*(1.f-.27f*joint-.16f*signature)+reflet*(.16f+.40f*limbe*limbe);
+            if(forme==2||forme==3){
+                const float grille=max(abs(uv.x),abs(uv.y)*.86f);
+                const float gravure=forme==2?joint:
+                    (1.f-smoothstep(.011f,.027f,abs(grille-.175f)))*smoothstep(.38f,.84f,NdotV);
+                c*=1.f-.24f*gravure;
+                c=lerp(c,c*.88f+float3(.047f,.051f,.048f),limbe*.45f);
+            }else if(forme==4){
+                const float couvercle=smoothstep(.28f,.36f,uv.x);
+                const float bague=1.f-smoothstep(.02f,.062f,abs(uv.x+.14f));
+                const float3 verre=lerp(teinte.rgb*.57f,float3(.66f,.88f,.95f),limbe*.57f);
+                c=lerp(verre*(.46f+.66f*lumiere)+reflet*(.18f+.36f*limbe),
+                       float3(.52f,.59f,.61f)*lumiere+reflet*.22f,max(couvercle,bague));
+            }else if(forme==5){
+                const float ceinture=1.f-smoothstep(.062f,.100f,abs(uv.x));
+                const float variation=.69f+.27f*saturate(dot(n,cle))+.17f*limbe;
+                c=teinte.rgb*variation*(1.f-.32f*ceinture)+reflet*(.19f+.26f*limbe);
+            }
+        }else{
         float bande=1-.58f*(1-smoothstep(.018f,.056f,abs(v.uv.x)));
         if(matiere.x>.5f)
             c=lerp(c*.25f,c*1.6f,smoothstep(-.037f,.038f,v.uv.x))*bande;
@@ -364,6 +398,7 @@ float4 surface(Sortie v) : SV_Target {
             c*=.93f+.11f*smoothstep(.015f,.065f,abs(v.uv.y-v.uv.x*.37f));
         c *= .53f+.48f*saturate(dot(n,l));
         c += spec*.7f+g*.24f;
+        }
     } else if(mat==6) {
         c *= .4f+.7f*g;
     } else {

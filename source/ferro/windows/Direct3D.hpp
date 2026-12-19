@@ -236,7 +236,7 @@ public:
             verifier(gpu->CreateBlendState(&blend,&melanges[i]),"État de transparence");
         }
         const wchar_t* noms[]={L"Ball",nullptr,L"Cylinder",L"Cone",L"Pyramid",L"Brick",L"MagnetBody",L"MagnetTips",
-            L"Bumper",L"PickupLife",L"PickupShield",L"PickupX2",L"PickupGeneric",nullptr,nullptr,nullptr,nullptr};
+            L"Bumper",L"PickupLife",L"PickupShield",L"PickupX2",L"PickupGeneric",nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr};
         static_assert(std::size(noms)==scene::Nombre);
         for(int i=0;i<scene::Nombre;++i){
             if(!noms[i])continue;
@@ -249,8 +249,11 @@ public:
             formes[i]=charger(data);
         }
         formes[scene::Bloc]=charger(cube());
-        formes[scene::Capsule]=charger(pilule(true));
-        formes[scene::Comprime]=charger(pilule(false));
+        formes[scene::Capsule]=charger(loot::maillage<Sommet>(loot::Gelule));
+        formes[scene::Comprime]=charger(loot::maillage<Sommet>(loot::Cachet));
+        formes[scene::LootPastille]=charger(loot::maillage<Sommet>(loot::Pastille));
+        formes[scene::LootFiole]=charger(loot::maillage<Sommet>(loot::Fiole));
+        formes[scene::LootCristal]=charger(loot::maillage<Sommet>(loot::Cristal));
         formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
         formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
         grilleOnde=charger(reliefparoi::maillage<Sommet>());

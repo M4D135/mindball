@@ -1,4 +1,5 @@
 #pragma once
+#include "ObjetsBonus.hpp"
 #include "Partie.hpp"
 #include "Effets.hpp"
 #include "Serre.hpp"
@@ -9,7 +10,7 @@
 #include <array>
 
 namespace scene {
-enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, Nombre };
+enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, LootPastille, LootFiole, LootCristal, Nombre };
 enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
@@ -259,8 +260,14 @@ struct Scene {
             const B kind=fx::Effets::typeCapsule(b.Kind);
             const auto profil=fx::Effets::profilCapsule(kind);
             V c={profil.couleur.x,profil.couleur.y,profil.couleur.z,1};
-            const bool capsule=kind==B::RealiteRouge?false:profil.capsule;
-            const auto forme=capsule?Capsule:Comprime;
+            const bool capsule=profil.capsule;
+            bool temoin=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            temoin=loot::temoin;
+#endif
+            const auto objet=loot::dessin(kind,capsule,temoin);
+            static constexpr Forme formes[]{Capsule,Comprime,LootPastille,LootFiole,LootCristal};
+            const auto forme=formes[objet.forme];
             V p={b.X,b.Y,b.Z+base};
             if(jeu.ancreVoyage(2,index)&&b.Kind=="pierce"){
                 c={.30f,1.f,.78f,1};
@@ -269,9 +276,9 @@ struct Scene {
                 for(float signe:{-1.f,1.f})
                     poser(Bloc,Ligne,{signe*w*.66f,-h+21.f,z},{52,4,12},c,slot);
             }
-            auto& o=poser(forme,Bonus,p,kind==B::Ganja?V{75,74,75}:kind==B::RealiteRouge?V{80,80,80}:kind==B::RealiteBleue?V{87,80,80}:capsule?V{130,113,130}:V{96,96,96},c,slot);
+            auto& o=poser(forme,Bonus,p,{objet.x,objet.y,objet.z},c,slot);
             o.angles={18,-jeu.temps()*75,25};
-            o.matiere={capsule?1.f:0.f,float(kind),0,0};
+            o.matiere={forme==Capsule?1.f:0.f,float(kind),temoin?0.f:1.f+float(objet.forme),0};
         }
         for(const auto& b:s.Magnets) {
             if(b.Z+base+200<visible||b.Z+base>std::min(hi,loin))continue;

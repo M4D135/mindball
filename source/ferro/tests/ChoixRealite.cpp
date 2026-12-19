@@ -25,7 +25,7 @@ int main(){
                 if(int(o.pose.centre.w)==scene::Bonus&&o.pose.matiere.y>=float(B::RealiteRouge))formes.push_back(o.forme);
             return formes;
         };
-        assert((modeles()==std::vector{scene::Comprime,scene::Capsule}));
+        assert((modeles()==std::vector{scene::LootPastille,scene::Capsule}));
         fx::Effets effet,confort;
         int choix=0, prises=0;
         for(int i=0;i<120;++i){

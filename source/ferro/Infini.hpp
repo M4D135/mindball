@@ -61,6 +61,7 @@ inline FRicocheyStageData secteur(uint64_t index,uint64_t graine=Graine){
     FRicocheyStageData s;
     s.Name=FString::Printf("DERIVE %llu / %s",static_cast<unsigned long long>(index+1),a.nom);
     s.Status="infini";
+    s.Theme.AtelierMusical=atelier;
     const float h=a.ton+r.reel(-.19f,.19f);
     s.Theme.Hue=h-std::floor(h);
     s.Theme.Saturation=r.reel(.32f,.92f);s.Theme.ValueScale=r.reel(.34f,.74f);

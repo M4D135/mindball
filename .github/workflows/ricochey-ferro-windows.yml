@@ -123,6 +123,7 @@ jobs:
             build-parite/Demo-Windows.bmp
             build-parite/Ricochey-Manette.txt
             build-parite/Ricochey-Qualification.xml
+            build-parite/Ricochey-Partitions.txt
             build-parite/Manette-Windows-Pause.bmp
             build-parite/Accueil-Windows-Voyage.bmp
             build-parite/Accueil-Windows-Infini.bmp

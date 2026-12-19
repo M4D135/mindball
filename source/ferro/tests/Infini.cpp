@@ -79,6 +79,7 @@ int main(){
     for(uint64_t seed=0;seed<128;++seed)for(uint64_t i=0;i<65;++i){
         const auto s=infini::secteur(i,seed);
         assert(variantes.insert(geometrie(s)).second);
+        assert(s.Theme.AtelierMusical==infini::atelierDuSecteur(i,seed));
         couleurs.insert(std::to_string(s.Theme.Hue)+","+std::to_string(s.Theme.Saturation));
         murs.insert(s.Theme.Wall.c_str());sols.insert(s.Theme.Floor.c_str());
         for(const auto& g:s.Gates)for(const auto& h:g.Holes)ouvertures.insert(h.Shape.c_str());

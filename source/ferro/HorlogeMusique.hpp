@@ -7,7 +7,8 @@ namespace musique {
 // Adaptation native du principe de Metal : le jeu décrit l'action,
 // le transport décide seul à quelle mesure l'arrangement peut changer.
 enum class Cue { Silence, Approche, Travail, Pression, Passage, Resonance, Essaim, Inversion, Arrivee,
-                 Observatoire, Azur, Ambre, Reacteur, Horizon, Duel, Delivrance };
+                 Observatoire, Azur, Ambre, Reacteur, Horizon, Duel, Delivrance,
+                 QuaiNeon, Diode, CanalCRT, SalleRelais, Silos, Halo };
 struct Plan { Cue depart=Cue::Silence, arrivee=Cue::Silence; bool pont=false; };
 struct Transport {
     Cue courant=Cue::Silence;
@@ -91,6 +92,18 @@ inline Cue intention(int cibles,int etape,bool arrivee,bool inverse=false,int po
     if(cibles>=2)return Cue::Travail;
     return Cue::Approche;
 }
+inline constexpr std::array<Cue,6> ateliersInfini{
+    Cue::QuaiNeon,Cue::Diode,Cue::CanalCRT,Cue::SalleRelais,Cue::Silos,Cue::Halo
+};
+constexpr Cue intentionInfini(int atelier){
+    return atelier>=0&&atelier<int(ateliersInfini.size())?ateliersInfini[atelier]:Cue::Silence;
+}
+constexpr unsigned masqueInfini(){
+    unsigned resultat=0;
+    for(const auto cue:ateliersInfini)resultat|=1u<<unsigned(cue);
+    return resultat;
+}
+static_assert(unsigned(Cue::Halo)<32);
 inline float lisse(float a){
     a=std::clamp(a,0.f,1.f);return a*a*(3.f-2.f*a);
 }
@@ -111,6 +124,12 @@ inline float gain(Cue c) {
         case Cue::Horizon:return .047f;
         case Cue::Duel:return .079f;
         case Cue::Delivrance:return .063f;
+        case Cue::QuaiNeon:return .054f;
+        case Cue::Diode:return .056f;
+        case Cue::CanalCRT:return .045f;
+        case Cue::SalleRelais:return .062f;
+        case Cue::Silos:return .062f;
+        case Cue::Halo:return .044f;
         default:return 0.f;
     }
 }
@@ -130,6 +149,12 @@ inline int degre(Cue c,int case8) {
     constexpr std::array<int,8> horizon{0,-1,1,-1,2,-1,3,-1};
     constexpr std::array<int,8> duel{0,0,2,1,0,0,3,2};
     constexpr std::array<int,8> delivrance{0,-1,1,2,-1,3,2,-1};
+    constexpr std::array<int,8> quai{0,-1,2,-1,1,3,-1,2};
+    constexpr std::array<int,8> diode{2,1,-1,3,2,-1,1,-1};
+    constexpr std::array<int,8> crt{3,-1,-1,2,-1,0,-1,3};
+    constexpr std::array<int,8> relais{0,0,2,-1,0,1,2,-1};
+    constexpr std::array<int,8> silos{1,2,3,-1,2,3,0,-1};
+    constexpr std::array<int,8> halo{0,-1,-1,1,2,-1,3,-1};
     const auto i=std::clamp(case8,0,7);
     switch(c){
         case Cue::Approche:return approche[i];
@@ -147,6 +172,12 @@ inline int degre(Cue c,int case8) {
         case Cue::Horizon:return horizon[i];
         case Cue::Duel:return duel[i];
         case Cue::Delivrance:return delivrance[i];
+        case Cue::QuaiNeon:return quai[i];
+        case Cue::Diode:return diode[i];
+        case Cue::CanalCRT:return crt[i];
+        case Cue::SalleRelais:return relais[i];
+        case Cue::Silos:return silos[i];
+        case Cue::Halo:return halo[i];
         default:return -1;
     }
 }
@@ -159,8 +190,11 @@ inline float note(Cue c,int case8,float ds,float duree,const std::array<float,4>
     const int n=degre(c,case8);
     if(n<0||duree<=.0f)return 0.f;
     const float attaque=lisse(ds/.012f), fin=lisse((duree-ds)/.088f);
-    const float forme=c==Cue::Resonance?.12f:c==Cue::Pression?.31f:.22f;
-    return gain(c)*attaque*fin*tonalite(ds*hz[n]*(c==Cue::Passage&&case8>=4?2.f:1.f),forme);
+    const float forme=c==Cue::Halo?.08f:c==Cue::CanalCRT?.36f:
+        c==Cue::Resonance?.12f:c==Cue::Pression?.31f:.22f;
+    const float octave=c==Cue::SalleRelais?.5f:
+        (c==Cue::Passage||c==Cue::Silos)&&case8>=4?2.f:1.f;
+    return gain(c)*attaque*fin*tonalite(ds*hz[n]*octave,forme);
 }
 inline float mixe(Plan p,int index,int frames,int hzSortie,const std::array<float,4>& hz,float elan) {
     if(frames<8||index<0||index>=frames||hzSortie<1)return 0.f;

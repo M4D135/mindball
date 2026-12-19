@@ -2,6 +2,7 @@
 #include "BossVoyage.hpp"
 #include "MirageSon.hpp"
 #include "HorlogeMusique.hpp"
+#include "PartitionArcade.hpp"
 #include "Partie.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include <array>
@@ -42,6 +43,12 @@ struct Tampon {
     float retrait = 0;
 };
 
+struct TamponMusique : Tampon {
+    // Une mesure du fond et les trois partitions de même durée ; publiées
+    // ensemble par le producteur. Le callback ne synthétise ni n'alloue rien.
+    std::array<TArray<int16>,musique::partitions> partitions;
+};
+
 struct Ordre {
     const FRicocheySurfacePreset* surface = nullptr;
     FRicocheyAcousticSpace espace;
@@ -67,7 +74,7 @@ struct Contexte {
 struct Mixeur {
     // Douze voix ordinaires plus une place réservée à la fin de partie.
     std::array<Tampon, 13> effets;
-    std::array<Tampon, Synth::QueueLeadBars + 1> mesures;
+    std::array<TamponMusique, Synth::QueueLeadBars + 1> mesures;
     std::atomic<int> lecture{0}, intensite{0};
     std::atomic<musique::Cue> cap{musique::Cue::Silence};
     std::atomic<unsigned> gestes{0};
@@ -83,7 +90,7 @@ struct Mixeur {
     float elanLisse=0,niveauFond=.85f;
     musique::Action accent=musique::Action::Rien;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0},accents{0},gestesJoues{0};
+    std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0},accents{0},gestesJoues{0},partitionsJouees{0};
 #endif
     std::atomic<float> gainEffets{1}, gainMusique{1};
     std::atomic<unsigned> filtre{0}; // spectre et mélange publiés ensemble
@@ -153,6 +160,18 @@ void synthetiser() {
             auto mesure = Synth::BuildBar(0x52C07E1Fu + uint32(prochaine >> 3),
                                           prochaine, 1, true);
             t.pcm = std::move(mesure.Pcm);
+            const int trames=t.pcm.Num()/2;
+            std::array<float,4> accord{};
+            for(int k=0;k<4;++k)
+                accord[k]=Synth::ChordToneHz(Synth::ChordForBar(prochaine),ERicocheyChordTone(k),540.f);
+            for (int k=0;k<musique::partitions;++k) {
+                auto& alt=t.partitions[k];alt.SetNumUninitialized(t.pcm.Num());
+                for(int i=0;i<trames;++i) {
+                    const auto v=musique::synthese(musique::Morceau(k+1),prochaine,i,trames,frequence,accord);
+                    alt[2*i]=int16(std::clamp(v.l,-1.f,1.f)*32767.f);
+                    alt[2*i+1]=int16(std::clamp(v.r,-1.f,1.f)*32767.f);
+                }
+            }
             t.position = 0;
             t.pret.store(true, std::memory_order_release);
             ++prochaine;
@@ -272,6 +291,8 @@ void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse
     (void)boost; // compatibilité : la couche rapide dépend désormais de la vitesse réelle.
 }
 
+void infini(int atelier){ mix.cap=musique::intentionInfini(atelier); }
+
 void filtreBonus(float intensite, ERicocheyPowerUpKind capsule) {
     using B=ERicocheyPowerUpKind;
     using S=detail::Spectre;
@@ -382,7 +403,7 @@ void demarrer() {
     mix.elanLisse=0;mix.niveauFond=.85f;mix.gestes=0;mix.phaseJouee=0;
     mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.boss=lieu.sasVoyage=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;
+    mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;
 #endif
     mix.retrait = 0;
     for (auto& t : mix.mesures) t.pret=false;
@@ -450,8 +471,6 @@ uint64 melanger(float* sortie, int trames) {
             mix.elanLisse+=(elan-mix.elanLisse)*.00053f;
             const float gain = musique*mix.niveauFond*(1-0.45f*mix.retrait);
             const int p = int(t.position)*2;
-            sortie[i*2] += t.pcm[p]*gain;
-            sortie[i*2+1] += t.pcm[p+1]*gain;
             const int index=int(t.position), tramesBar=t.pcm.Num()/2;
             if(mix.passage!=mesure){
                 mix.passage=mesure;mix.division=-1;
@@ -460,9 +479,22 @@ uint64 melanger(float* sortie, int trames) {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 if(mix.plan.pont)mix.pontsVoyage.fetch_add(1,std::memory_order_relaxed);
                 mix.cuesVoyage.fetch_or(1u<<unsigned(mix.plan.arrivee),std::memory_order_relaxed);
+                mix.partitionsJouees.fetch_or(musique::bitMorceau(musique::morceau(mix.plan.arrivee)),
+                    std::memory_order_relaxed);
 #endif
                 const int accord=Synth::ChordForBar(mesure);
                 for(int k=0;k<4;++k)mix.accord[k]=Synth::ChordToneHz(accord,ERicocheyChordTone(k),540.f);
+            }
+            const int ancienne=musique::piste(musique::morceau(mix.plan.depart));
+            const int nouvelle=musique::piste(musique::morceau(mix.plan.arrivee));
+            const float pont=ancienne!=nouvelle?musique::lisse(float(index)/(tramesBar-1)):0.f;
+            const auto partition=[&](int k,int canal) {
+                return k<0?float(t.pcm[p+canal]):
+                    t.partitions[k][p+canal]*.98f+t.pcm[p+canal]*.19f;
+            };
+            for(int canal=0;canal<2;++canal){
+                const float avant=partition(ancienne,canal);
+                sortie[i*2+canal]+=gain*(pont>0.f?std::lerp(avant,partition(nouvelle,canal),pont):avant);
             }
             const auto grille=musique::subdivision(index,tramesBar);
             if(mix.division!=grille.index){
@@ -502,7 +534,8 @@ uint64 melanger(float* sortie, int trames) {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 MesuresVoyage mesuresVoyage(){
     return {mix.pontsVoyage.load(std::memory_order_relaxed),mix.cuesVoyage.load(std::memory_order_relaxed),
-        mix.accents.load(std::memory_order_relaxed),mix.gestesJoues.load(std::memory_order_relaxed)};
+        mix.accents.load(std::memory_order_relaxed),mix.gestesJoues.load(std::memory_order_relaxed),
+        mix.partitionsJouees.load(std::memory_order_relaxed)};
 }
 #endif
 } // namespace detail

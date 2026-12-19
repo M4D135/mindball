@@ -12,6 +12,11 @@
 #include "Manette.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include "../PartitionArcade.hpp"
+#include <bit>
+#include <thread>
+#endif
 #include "../BossVoyage.hpp"
 #include "../PoseSerre.hpp"
 #include "RepriseLocale.hpp"
@@ -212,6 +217,15 @@ struct Application {
         if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
         if(n==Muet){muet=!muet;son::volumes(muet?0.f:.7f,muet?0.f:.55f);CheckMenuItem(GetMenu(fenetre),Muet,MF_BYCOMMAND|(muet?MF_CHECKED:MF_UNCHECKED));}
     }
+    void musiqueJeu(){
+        if(pause)return;
+        const bool enVol=actif&&!jeu.perdu()&&!jeu.victoire();
+        const int atelier=enVol?jeu.stage().Theme.AtelierMusical:-1;
+        if(atelier>=0)son::infini(atelier);
+        else son::voyage(jeu.arcade()&&(enVol||jeu.victoire()),jeu.ciblesArcade(),
+            jeu.chapitreVoyage(jeu.etat().Stage),jeu.victoire(),jeu.boost()>.38f,
+            jeu.etat().PierceTime>0,jeu.polariteVoyage());
+    }
     bool pas(){
         if(!actif||pause||jeu.victoire()||jeu.perdu())return false;
         if(presentation){
@@ -242,8 +256,7 @@ struct Application {
         son::ambiance(true,turbo,jeu.etat().Lives,jeu.arcade()?jeu.ciblesArcade():-1);
         son::pas(jeu,turbo);
         son::filtreBonus(jeu.victoire()||jeu.perdu()?0.f:effets.deformationSon(confort),effets.capsuleSon);
-        son::voyage(jeu.arcade(),jeu.ciblesArcade(),jeu.chapitreVoyage(jeu.etat().Stage),jeu.victoire(),
-                    jeu.boost()>.38f,jeu.etat().PierceTime>0,jeu.polariteVoyage());
+        musiqueJeu();
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
@@ -905,6 +918,63 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     DestroyWindow(f);
     return 0;
 }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal partitions inaccessible");
+    const auto exige=[&](bool ok,const char* preuve){
+        out<<(ok?"OK ":"ECHEC ")<<preuve<<'\n';out.flush();
+        if(!ok)throw std::runtime_error(preuve);
+    };
+    Application a(std::filesystem::path{});
+    const auto f=creerFenetre(programme,a);
+    SendMessageW(f,WM_KEYDOWN,'2',0);
+    exige(a.actif&&a.jeu.etat().Mode==ERicocheyRunMode::Infinite&&a.jeu.demarrerInfiniQA(2),
+          "Infini démarre par le vrai routeur de fenêtre, graine stable de comparaison");
+    son::detail::demarrer();
+    struct Fin {~Fin(){son::detail::arreter();}} fin;
+    son::volumes(0.f,.6f);
+    std::array<float,1024> pcm{};
+    unsigned attends=0;uint64 dernier=0;
+    for(int salle=0;salle<3;++salle){
+        if(salle>0){
+            for(int pas=0;pas<26000&&a.jeu.etat().Stage<salle&&!a.jeu.perdu();++pas)
+                a.jeu.pas(a.jeu.pilotePresentation());
+        }
+        exige(!a.jeu.perdu()&&a.jeu.etat().Stage==salle,"Le moteur franchit un vrai raccord avec sa bille");
+        const auto atelier=a.jeu.stage().Theme.AtelierMusical;
+        const auto cue=musique::intentionInfini(atelier);
+        const auto morceau=musique::morceau(cue);
+        attends|=1u<<unsigned(cue);
+        a.musiqueJeu();
+        const auto limite=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        unsigned blocsAudibles=0;bool bienDose=true;
+        const auto m0=son::detail::mesuresVoyage();
+        for(unsigned n=0;n<2200&&std::chrono::steady_clock::now()<limite;++n){
+            const auto marqueur=son::detail::melanger(pcm.data(),int(pcm.size()/2));
+            if(!marqueur){std::this_thread::sleep_for(std::chrono::milliseconds(2));continue;}
+            if(marqueur!=dernier&&std::any_of(pcm.begin(),pcm.end(),[](float v){return std::abs(v)>.001f;}))++blocsAudibles;
+            for(float v:pcm)bienDose&=std::isfinite(v)&&std::abs(v)<=1.f;
+            dernier=marqueur;
+            const auto m=son::detail::mesuresVoyage();
+            if(blocsAudibles>=8&&m.ponts>m0.ponts&&(m.cues&attends)==attends
+                &&(m.morceaux&musique::bitMorceau(morceau)))break;
+        }
+        const auto m=son::detail::mesuresVoyage();
+        out<<"Atelier "<<atelier<<" ; morceau "<<unsigned(morceau)<<" ; ponts "<<m.ponts
+           <<" ; "<<blocsAudibles<<" blocs PCM vérifiés.\n";
+        exige(bienDose&&blocsAudibles>=8&&m.ponts>m0.ponts&&(m.cues&attends)==attends&&
+              (m.morceaux&musique::bitMorceau(morceau)),"Mixage réel sans réinitialiser le transport ni dépasser le niveau");
+    }
+    const auto preuves=son::detail::mesuresVoyage();
+    exige(std::popcount(preuves.cues&musique::masqueInfini())==3&&
+          std::popcount(preuves.morceaux&~1u)==3&&preuves.ponts>=3,
+          "Trois ateliers et trois partitions traversent le même transport");
+    exige(!son::phaseMusicale().audible,"Le PCM n’est pas déclaré joué par un périphérique absent du test");
+    DestroyWindow(f);
+    return 0;
+}
+#endif
 int application(HINSTANCE programme,int montrer,bool warp){
     Application a(win::destinationVoyage());
     win::XInput manette;
@@ -966,7 +1036,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,manetteTest=false;
+    bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,manetteTest=false,musiqueTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -978,13 +1048,20 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--essai-cockpit")cockpitTest=true;
         else if(ac==L"--essai-demo")demoTest=true;
         else if(ac==L"--essai-manette")manetteTest=true;
+        else if(ac==L"--essai-musique-infini")musiqueTest=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
-    try {return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+    try {
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(musiqueTest)return essaiMusique(instance,log);
+#else
+        if(musiqueTest)return 2;
+#endif
+        return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest){
+        if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;

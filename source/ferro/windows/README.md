@@ -147,3 +147,8 @@ Les quatre petits arrondis des ouvertures rectangulaires utilisent le même cont
 que les collisions, jusqu’aux deux faces. La tranche reste mate à l’avant
 comme à l’arrière, sans liseré ajouté ; l’entrée seule a un léger satiné non émissif. Rond, triangle et losange gardent leur
 profil d’origine.
+
+Infini choisit l’arrangement de l’atelier ; trois partitions originales
+s’enchaînent sur la mesure sans redémarrage du fond musical. La qualification
+vérifie la production PCM par le vrai mélangeur, distincte d’une mesure de
+sortie WaveOut ou d’une écoute sur le PC.

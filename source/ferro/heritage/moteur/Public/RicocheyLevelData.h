@@ -118,6 +118,7 @@ struct RICOCHEY_API FRicocheyStageTheme
     FString Floor = TEXT("grid");
     FString Light = TEXT("normal");
     FString Wall = TEXT("auto");
+    int32 AtelierMusical = -1; // Grammaire FERRO d’Infini ; absent des packs historiques.
 
     FLinearColor MainColor(float Value = 1.0f) const;
 };

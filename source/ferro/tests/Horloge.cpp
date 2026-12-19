@@ -1,4 +1,5 @@
 #include "HorlogeMusique.hpp"
+#include "PartitionArcade.hpp"
 #include <cassert>
 #include <cstdio>
 using namespace musique;
@@ -42,6 +43,57 @@ int main(){
         else assert(mesure>100&&rapide>100);
     }
 
+    // Infini a six motifs distincts, sans transport supplémentaire. Les
+    // changements sont demandés par l'atelier, pas par l'image ni le hasard audio.
+    assert(intentionInfini(-1)==Cue::Silence&&intentionInfini(6)==Cue::Silence);
+    Transport derive;
+    Cue precedent=Cue::Silence;
+    std::array<double,6> empreintes{};
+    for(int k=0;k<6;++k){
+        const auto cue=intentionInfini(k);
+        const auto pont=derive.mesure(cue);
+        assert(pont.pont&&pont.depart==precedent&&pont.arrivee==cue);
+        assert(!derive.mesure(cue).pont);
+        assert(mixe(pont,0,frames,48000,hz,0)==0&&mixe(pont,frames-1,frames,48000,hz,0)==0);
+        for(int i=0;i<frames;++i){
+            const auto son=mixe({cue,cue,false},i,frames,48000,hz,0);
+            assert(std::isfinite(son)&&std::abs(son)<=.065f);
+            empreintes[k]+=std::abs(son)*(1.+double(i)/frames);
+        }
+        assert(empreintes[k]>100);
+        for(int j=0;j<k;++j){
+            const auto autre=intentionInfini(j);
+            double distance=0;
+            for(int i=0;i<frames;i+=8)
+                distance+=std::abs(mixe({cue,cue,false},i,frames,48000,hz,0)
+                                  -mixe({autre,autre,false},i,frames,48000,hz,0));
+            assert(distance>25.);
+        }
+        precedent=cue;
+    }
+    const auto retourMenu=derive.mesure(intentionInfini(-1));
+    assert(retourMenu.pont&&retourMenu.depart==Cue::Halo&&retourMenu.arrivee==Cue::Silence);
+    puts("Infini : six signatures distinctes, ponts à la mesure et retour au titre sans coupure.");
+    static_assert(morceau(Cue::QuaiNeon)==Morceau::Bande);
+    static_assert(morceau(Cue::CanalCRT)==Morceau::Cathode);
+    static_assert(morceau(Cue::Halo)==Morceau::Orbite);
+    for(int k=1;k<=partitions;++k){
+        double energie=0., changements=0., separation=0.;
+        for(int i=0;i<frames;i+=4){
+            const auto v=synthese(Morceau(k),1,i,frames,48000,hz);
+            const auto suite=synthese(Morceau(k),2,i,frames,48000,hz);
+            const auto autre=synthese(Morceau(1+k%partitions),1,i,frames,48000,hz);
+            assert(std::isfinite(v.l)&&std::isfinite(v.r)&&std::abs(v.l)<.8f&&std::abs(v.r)<.8f);
+            energie+=std::abs(v.l)+std::abs(v.r);
+            changements+=std::abs(v.l-suite.l)+std::abs(v.r-suite.r);
+            separation+=std::abs(v.l-autre.l)+std::abs(v.r-autre.r);
+        }
+        const auto debut=synthese(Morceau(k),1,0,frames,48000,hz);
+        const auto fin=synthese(Morceau(k),1,frames-1,frames,48000,hz);
+        assert(debut.l==0&&debut.r==0&&fin.l==0&&fin.r==0);
+        assert(energie>500&&changements>120&&separation>500);
+    }
+    puts("Partitions 80s : trois mixes complets, phrases contrastées, jonctions à zéro sans écrêtage.");
     assert(choisir(0)==Action::Rien);
     assert(choisir(bit(Action::Capsule)|bit(Action::Poussee)|bit(Action::Impact))==Action::Capsule);
     assert(choisir(bit(Action::Noyau)|bit(Action::Ouverture)|bit(Action::Duel))==Action::Ouverture);

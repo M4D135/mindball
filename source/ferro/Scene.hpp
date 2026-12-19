@@ -84,7 +84,7 @@ struct Scene {
                     h.Shape=="losange"||h.Shape=="diamond"?3.f:0.f,
                  FRicocheyLevelPack::OpeningCornerRadius(h)}};
     }
-    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere) {
+    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere,bool galerieSerreQA) {
         const float w=vue.monde.x,h=vue.monde.y;
         const float camera=vue.oeil.z;
         const float lo=base-(slot==0?800.f:0.f), hi=base+s.Span;
@@ -117,7 +117,12 @@ struct Scene {
         reflet.neon[slot]=rail;
         reflet.neon[slot].w=s.Span;
         const bool damier=t.Floor.find("checker")!=FString::npos||t.Floor.find("disco")!=FString::npos||t.Floor.find("grid")!=FString::npos;
-        const bool hydro=s.Status=="serre-voyage";
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        const bool hydro=galerieSerreQA&&s.Status=="serre-voyage";
+#else
+        (void)galerieSerreQA;
+        const bool hydro=false;
+#endif
         const float retrait=hydro?serre::retrait:0.f;
         for(int i:{-1,1}) {
             auto& mur=poser(Bloc,Paroi,{i*(w+retrait+2),0,z},{4,2*h,hi-lo},
@@ -295,7 +300,7 @@ struct Scene {
             poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,Partie::VueSasMobile* suiviSasMobile=nullptr){
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,Partie::VueSasMobile* suiviSasMobile=nullptr,bool galerieSerreQA=false){
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
@@ -314,8 +319,8 @@ struct Scene {
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
-        section(jeu,s,e.Stage,0,0.f,fondu,repere);
-        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere);
+        section(jeu,s,e.Stage,0,0.f,fondu,repere,galerieSerreQA);
+        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere,galerieSerreQA);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;
         if(jeu.arcade()&&e.Stage==0){
             // Timonerie du vaisseau : écrans à tube encastrés, rails de

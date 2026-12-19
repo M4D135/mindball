@@ -52,7 +52,7 @@ jobs:
           Expand-Archive $zip livraison-controle
           $original = (Get-FileHash "$bin/Ricochey.exe").Hash
           $archive = (Get-FileHash 'livraison-controle/Ricochey.exe').Hash
-          if ($original -ne $archive) { throw 'L’exécutable dans le ZIP diffère de celui validé.' }
+          if ($original -ne $archive) { throw 'Le binaire dans le ZIP differe du binaire valide.' }
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Ricochey-Windows-x64.zip" | Set-Content livraison/SHA256.txt -Encoding ascii
           "Commit : $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii

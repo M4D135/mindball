@@ -218,17 +218,12 @@ float4 surface(Sortie v) : SV_Target {
         const float attenuation=1.f+dot(delta,delta)/90000.f;
         c+=eclat.rgb*(impact.w*1.35f*atteinte*atteinte*inclinaison/attenuation);
     }
-    const float vueZ=max(0.f,q.z-monde.z);
-    const bool profondeur=atmosphere.w>.5f;
-    const float densite=profondeur?atmosphere.x*(1.f+9.f*atmosphere.y):(ambiance.x>.5f?.0016f:.00022f);
-    const float brume=clamp(exp(-vueZ*densite),.54f,1.f);
-    float3 air=float3(.030f,.026f,.055f);
-    if(profondeur&&mat<10){
-        const float recul=smoothstep(1550.f,6700.f,vueZ);
-        c*=lerp(1.f,atmosphere.z,recul*(mat==9?.35f:1.f));
-        air=lerp(air,.008f+neons[secteur].rgb*.055f,recul*.72f);
-    }
-    c=lerp(air,max(c,float3(0,0,0)),brume);
+    // Garder le niveau des noirs de la version rendue précédente tant
+    // que les masques ORME n'ont pas été transférés. Le miroir reste HDR.
+    const float d=max(0.f,q.z-oeil.z);
+    const float brume=(1.f-exp(-d*.00021f))*.83f;
+    const float3 fond=float3(.009f,.014f,.026f)+.052f*neons[secteur].rgb;
+    c=lerp(c,fond,brume);
     if(arcade.x>.001f && mat<=2){
         float bord=smoothstep(.34f,.9f,max(abs(q.x)/max(monde.x,1.f),abs(q.y)/max(monde.y,1.f)));
         float onde=.5f+.5f*sin(q.z*(.013f+abs(optique.x)*.027f)+q.y*.025f-arcade.z*21);
@@ -261,12 +256,7 @@ float4 halo(CompositionVert v) : SV_Target {
     return float4(c/poids,1.f);
 }
 float4 etalonnage(CompositionVert v) : SV_Target {
-    float3 c=sceneHDR.SampleLevel(bordTexture,v.uv,0).rgb+.66f*haloHDR.SampleLevel(bordTexture,v.uv,0).rgb;
-    c*=exp2(composition.x);
-    const float l=dot(c,float3(.2126f,.7152f,.0722f));
-    c=max(l+(c-l)*1.16f,float3(0,0,0));
-    const float3 film=(c*(2.51f*c+.03f))/(c*(2.43f*c+.59f)+.14f);
-    const float2 q=v.uv-.5f;
-    const float vignette=1.f-composition.y*saturate(dot(q,q)*2.f);
-    return float4(saturate(((film-.18f)*1.20f+.18f)*vignette),1.f);
+    const float3 c=sceneHDR.SampleLevel(bordTexture,v.uv,0).rgb;
+    const float3 haloCourt=haloHDR.SampleLevel(bordTexture,v.uv,0).rgb*.19f;
+    return float4(couleurFilm(c+haloCourt),1.f);
 }

@@ -36,8 +36,11 @@ Une deuxième option (OFF par défaut) compile uniquement la console
 `ControleViragesWARP`. Elle ne crée aucun paquet et ne s'intègre pas à
 `Ricochey.exe`. C'est un rendu diagnostic en aplats, pas une parité des
 matériaux et effets Metal. Le banc conduit le même défi avec les commandes
-absolues, avance et service/prise de la recette Mac, mais ne synthétise
-pas de messages de souris ou clavier Win32. Pas de profil lu ou écrit.
+absolues, avance et service/prise de la recette Mac via de vrais messages
+Win32 synthétiques dans une fenêtre cachée, sans focus ni périphérique physique.
+Dans ce banc seulement, W avance, E maintient la prise, Espace lance une fois.
+Chaque ordre Win32 est comparé au même pas au témoin Mac, y compris le raté
+gauche. Pas de profil lu ou écrit.
 
 ```powershell
 cmake -S source/ferro/windows -B build-virages -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON

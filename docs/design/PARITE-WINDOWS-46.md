@@ -35,3 +35,22 @@ compile croisée ou de CPU portable ne remplace le verdict Windows. Une perte
 de vies du pilote n’est pas une preuve de contact illégal ; un audit
 géométrique qui échoue reste bloquant. Les traces 45 ne qualifient pas un
 prologue 46 qui change leurs sas.
+
+## Addendum final 46 (1bd72e5)
+
+Ce lot ajoute au vrai menu Win32 la persistance de la croisière dans le profil
+de l'utilisateur, sans toucher aux sauvegardes. Elle est relue au démarrage
+et s'applique à la prochaine partie ; Démo garde le réglage standard. L'essai
+d'accueil actionne le même menu et relit le profil depuis un deuxième objet,
+sous une clé temporaire isolée.
+
+D3D réutilise Conte, Cristaux et Dub pour Vie, Multi et Agrandissement.
+Des glyphes gravés sont désormais calculés dans la peau du couloir à partir
+de l'alphabet original, uniquement pour le choix bleu réel. Le jeu produit
+deux images WARP à état identique avec et sans gravure, en paysage et portrait.
+Confort et la fin conservent leurs contrôles de neutralité. Pas de couche HUD
+Matrix, ni de promesse de reproduction pixel à pixel de la matière Metal.
+
+Restent hors de cette tête : la finition des menus et aides propres au Mac,
+l'éclairage/rugosité exacte de la gravure Metal et toute mesure sur GPU réel.
+La vraie compilation D3D11 et la qualification Win32 sont encore requises.

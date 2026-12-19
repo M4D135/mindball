@@ -11,7 +11,7 @@ cbuffer Lumiere : register(b2) {
 cbuffer Geometrie : register(b3) {float4 centreMaillage, tailleMaillage, commandeRelief;};
 cbuffer EmpreintesSol : register(b4) {float4 empreintes[12], parametres[12], compteur, appuis, poidsAppuis;};
 cbuffer ParametresPasse : register(b5) {float4 miroir, composition, impact, eclat;};
-cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];float4 visionReglages;};
+cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];float4 visionReglages;float4 visionGlyphes;};
 cbuffer RefractionCapsule : register(b7) {
     float4 refractionProfil, refractionSignature;
     float4 refractionBilles[6], refractionCadres[2], refractionSas[4];
@@ -240,6 +240,38 @@ static float3 peauAuRepos(float3 q){
     else if(taille.y<=5.f)q.y=centre.y-(centre.y<0.f?-1.f:1.f)*.5f*taille.y;
     return q;
 }
+static const uint alphabetParoi[8]={0x006f254eu,0x004b2b64u,0x01a38e2bu,0x0053d560u,
+                                       0x006457c9u,0x01b4294du,0x008f254bu,0x01c2ab60u};
+static uint melangerGravure(uint i){
+    i^=i>>16u;i*=0x7feb352du;i^=i>>15u;
+    return i^(i>>12u);
+}
+static float2 pluieGravee(float3 q,float3 normale,float4 horloge){
+    const bool cote=abs(normale.x)>.7f;
+    // Le temps translate les colonnes sur les parois, jamais au travers
+    // du champ de vision. Sur le plafond, elles glissent vers le lointain.
+    const float colonne=cote?q.z/38.f:q.x/38.f;
+    const float rangee=cote?q.y/30.f:q.z/30.f;
+    const float largeur=max(fwidth(colonne),fwidth(rangee));
+    const float lisible=1.f-smoothstep(.095f,.27f,largeur);
+    if(lisible<.001f)return float2(0,0);
+    const uint id=melangerGravure(asuint(int(floor(colonne)))+(cote?(normale.x<0.f?73u:91u):211u));
+    const float ligne=rangee-horloge.y*(2.3f+float(id&7u)*.23f);
+    const float2 cellule=float2(frac(colonne),frac(ligne));
+    const float2 grille=(cellule-float2(.18f,.12f))*float2(7.85f,6.6f);
+    if(any(grille<0.f)||any(grille>=5.f))return float2(0,0);
+    const uint2 point=uint2(grille);
+    const uint index=melangerGravure(id^asuint(int(floor(ligne))));
+    const uint empreinte=(alphabetParoi[index&7u]>>(point.x+5u*point.y))&1u;
+    const float2 carre=abs(frac(grille)-.5f);
+    const float plein=1.f-smoothstep(.26f,.49f,max(carre.x,carre.y));
+    const float queue=frac((ligne+float((id>>8u)&15u))*0.1124f);
+    const float train=smoothstep(.10f,.29f,queue)*(1.f-smoothstep(.81f,.99f,queue));
+    const float battement=.95f+.05f*saturate(horloge.w)*cos(2.f*3.14159265359f*horloge.z);
+    const float trace=float(empreinte)*plein*train*lisible*horloge.x*battement;
+    return float2(trace,trace*smoothstep(.73f,.90f,queue));
+}
+
 float4 surface(Sortie v) : SV_Target {
     const int mat=(int)centre.w;
     if(miroir.x>.5f)clip(miroir.y+.015f-v.position.y);
@@ -513,6 +545,14 @@ float4 surface(Sortie v) : SV_Target {
         c=lerp(c,pigment*(.28f+niveau*1.35f),saturate(visionDose.x*irisation));
     }
     const float a=saturate(teinte.a);
+    if(mat==0 && visionGlyphes.x>.001f){
+        const float2 grave=pluieGravee(repos,n,visionGlyphes);
+        const float clair=saturate(dot(c,float3(.21f,.72f,.07f)));
+        const float biais=.4f+.6f*abs(dot(n,normalize(float3(.45f,.68f,.41f))));
+        c=lerp(c,c*float3(.72f,1.04f,.84f),grave.x*.66f);
+        c+=float3(.035f,.46f,.19f)*grave.x*(.52f+.42f*clair)*biais+
+           float3(.065f,.27f,.10f)*grave.y*biais;
+    }
     return float4(c*a,a);
 }
 

@@ -22,5 +22,5 @@ cp "$f/windows/Jeu.hlsl" "$out/Ressources/"
     -I"$f" -I"$tmp" -I"$p/Public" \
     "$f/windows/"{Fenetre,Sortie}.cpp "$f/"{Simulation,Niveaux,Partie,Portes,Son}.cpp \
     "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls}.cpp "$tmp/icone.o" \
-    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lwindowscodecs -luuid -lgdi32 -lgdiplus -lversion \
+    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lwindowscodecs -luuid -lgdi32 -lgdiplus -lversion -ladvapi32 \
     -o "$out/Ricochey.exe"

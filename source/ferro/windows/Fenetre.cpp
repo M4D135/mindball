@@ -65,6 +65,24 @@ struct Application {
     explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool croisiere=false;
+    bool profilVitesse=false;
+    static constexpr wchar_t cleVitesse[]=L"Software\\Estrasse\\Ricochey FERRO";
+    std::wstring profilCle=cleVitesse;
+    void lireCroisiere(){
+        profilVitesse=true;
+        DWORD choix=0,taille=sizeof(choix);
+        croisiere=RegGetValueW(HKEY_CURRENT_USER,profilCle.c_str(),L"CroisiereRapide",
+            RRF_RT_REG_DWORD,nullptr,&choix,&taille)==ERROR_SUCCESS&&choix==1;
+    }
+    bool sauverCroisiere(bool choix){
+        if(!profilVitesse)return true;
+        HKEY h=nullptr;
+        if(RegCreateKeyExW(HKEY_CURRENT_USER,profilCle.c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&h,nullptr)!=ERROR_SUCCESS)return false;
+        const DWORD v=choix?1:0;
+        const auto resultat=RegSetValueExW(h,L"CroisiereRapide",0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v));
+        RegCloseKey(h);
+        return resultat==ERROR_SUCCESS;
+    }
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
     bool tailleCapture=false;
     int selection=Voyage;
@@ -217,7 +235,12 @@ struct Application {
             repeindre();return;
         }
         if(n==Croisiere){
-            croisiere=!croisiere;
+            const bool prochain=!croisiere;
+            if(!sauverCroisiere(prochain)){
+                MessageBoxW(fenetre,L"Le choix de croisière n’a pas pu être enregistré.",L"Ricochey FERRO",MB_OK|MB_ICONWARNING);
+                return;
+            }
+            croisiere=prochain;
             // La prochaine partie lit le choix ; aucun changement en plein vol.
             CheckMenuItem(GetMenu(fenetre),Croisiere,MF_BYCOMMAND|(croisiere?MF_CHECKED:MF_UNCHECKED));
             return;
@@ -291,7 +314,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true,bool gravure=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -310,7 +333,11 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte,vertDub);
+        auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte,vertDub);
+        if(effets.capsuleActive()&&effets.capsuleSon==ERicocheyPowerUpKind::RealiteBleue&&teinteCapsule&&gravure){
+            const auto tempo=son::phaseMusicale();
+            volume.glyphes={volume.dose.x,volume.dose.y,tempo.phaseTemps,tempo.audible?tempo.basses:0.f};
+        }
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
         const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
         const auto optique=refracter?win::refraction(cadre,jeu,effets,confort,transeForte):win::Refraction{};
@@ -778,7 +805,7 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(langue,MF_STRING,LangueES,L"Español");
     CheckMenuRadioItem(langue,LangueFR,LangueES,LangueFR,MF_BYCOMMAND);
     AppendMenuW(reglages,MF_POPUP,reinterpret_cast<UINT_PTR>(langue),L"Langue · Accueil et aide en vol");
-    AppendMenuW(reglages,MF_STRING,Croisiere,L"Croisière rapide · 525 cm/s (+5 %)");
+    AppendMenuW(reglages,MF_STRING|(a.croisiere?MF_CHECKED:MF_UNCHECKED),Croisiere,L"Croisière rapide · 525 cm/s (+5 %)");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
@@ -933,6 +960,20 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     UnhookWindowsHookEx(crochet);
     exige(!reponseNouveauQA&&a.actif&&a.jeu.etat().Stage==0&&a.jeu.bareme()==ERicocheyBareme::Ferro,
           "Confirmer Nouveau lance seulement ensuite le premier sas FERRO 2");
+    // Clé par processus et date de démarrage, jamais le profil du joueur.
+    const std::wstring sousCle=std::wstring(Application::cleVitesse)+L"-QA-"+
+        std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
+    struct RetirerCleQA { const std::wstring& cle; ~RetirerCleQA(){RegDeleteKeyW(HKEY_CURRENT_USER,cle.c_str());} } retirer{sousCle};
+    a.profilCle=sousCle;
+    a.lireCroisiere();
+    exige(!a.croisiere,"Profil neuf : croisière standard");
+    SendMessageW(f,WM_COMMAND,Croisiere,0);
+    Application relue(std::filesystem::path{});
+    relue.profilCle=sousCle;relue.lireCroisiere();
+    exige(relue.croisiere,"Une nouvelle application relit le profil rapide choisi par le vrai menu");
+    SendMessageW(f,WM_COMMAND,Croisiere,0);
+    relue.lireCroisiere();
+    exige(!relue.croisiere,"Revenir aux 500 reste persistant après relecture");
 #endif
     DestroyWindow(f);
     return 0;
@@ -1354,6 +1395,13 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};captureChoix(L"Temoin");
         a.effets=reserve;a.effets.avancer(1.6f,false);
         captureChoix(L"Volume",false);captureChoix(L"Vision");
+        if(type==B::RealiteBleue){
+            for(bool gravure:{false,true}){
+                a.dessiner(0,false,false,true,true,true,false,false,true,true,gravure);
+                const auto image=nom+(gravure?L"Gravure-Active.bmp":L"Gravure-Temoin.bmp");
+                exige(a.rendu->couleurs(log.parent_path()/image)>500,"Gravure et témoin au même vrai choix bleu");
+            }
+        }
         const auto comparerOeil=[&](bool actif){
             a.dessiner(0,false,false,true,true,true,actif,false);
             const auto traits=a.rendu->traitsOeilDessines();
@@ -1893,6 +1941,7 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
 #endif
 int application(HINSTANCE programme,int montrer,bool warp){
     Application a(win::destinationVoyage());
+    a.lireCroisiere();
     win::XInput manette;
     const auto f=creerFenetre(programme,a);
     a.afficherPoint();

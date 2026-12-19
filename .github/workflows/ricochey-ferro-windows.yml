@@ -74,6 +74,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_choix.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($format in @('Compact','Paysage')) {
+            python source/ferro/windows/comparer_captures.py "build-parite/Choix-$format-Bleu-Gravure-Temoin.bmp" "build-parite/Choix-$format-Bleu-Gravure-Active.bmp" --min-pixels 20
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           python source/ferro/windows/verifier_refraction.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_dub_visuel.py build-parite

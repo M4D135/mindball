@@ -3,6 +3,10 @@
 #include "Partie.hpp"
 #include "Effets.hpp"
 #include "Serre.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include "RaccordNeon.hpp"
+#include <cstdlib>
+#endif
 #include "CloisonBriques.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
@@ -130,9 +134,32 @@ struct Scene {
             dalle.ouvertures[0].cadre.x=s.Span;
             dalle.ouvertures[0].rotation.w=damier?1.f:0.f;
         }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        // ABI pilote. Aucun HLSL ne consomme encore ces pigments et la
+        // branche de distribution ne les produit jamais.
+        const bool accord=jeu.voyageLong()&&vue.ambiance.w<.5f&&vue.ambiance.z<.5f&&
+            !std::getenv("RICOCHEY_QA_RACCORD_NEON_TEMOIN");
+        const auto pivot=[&](int section){return jeu.ancreVoyage(3,section)||jeu.ancreVoyage(5,section);};
+        auto pigment=[&](const FRicocheyStageTheme& theme){
+            const auto v=paletteNeon(theme,false);
+            return V{v.x*pulse,v.y*pulse,v.z*pulse,1};
+        };
+        V entreeRail{},sortieRail{};
+        if(accord){
+            if(const auto* avant=jeu.decorVoyage(index-1);avant&&(pivot(index-1)||pivot(index)))
+                entreeRail=pigment(avant->Theme);
+            if(const auto* apres=jeu.decorVoyage(index+1);apres&&(pivot(index+1)||pivot(index)))
+                sortieRail=pigment(apres->Theme);
+        }
+#endif
         for(int i:{-1,1})for(int j:{-1,1}){
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            o.ouvertures[1]={entreeRail,sortieRail};
+            if(entreeRail.w>0.f||sortieRail.w>0.f)
+                o.matiere={base,hi,raccordneon::distance,1.f};
+#endif
         }
         if(hydro)serre::galerie(w,h,base,s.Span,visible,loin,[&](const serre::Decoration& d){
             const auto v=[](serre::Pt p){return V{p.x,p.y,p.z,0};};

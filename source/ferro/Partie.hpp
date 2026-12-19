@@ -68,6 +68,9 @@ public:
     bool reprendreVoyageLootQA(const voyage::loot::Point& p){return reprendreVoyageLoot(p);}
     const auto& pointVoyageLootQA() const{return pointVoyageLoot();}
     const FRicocheyStageData& sectionVoyageQA(int i) const {return LevelPack.Stage(i);}
+    const FRicocheyStageData* decorVoyage(int indice) const {
+        return voyageLong()&&LevelPack.IsValidIndex(indice)?&LevelPack.Stage(indice):nullptr;
+    }
 #endif
     bool sortieArcade() const { return SalleArcade&&SortieArcade; }
     bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex>=AncresVoyage[2]&&ChargeExpiree; }

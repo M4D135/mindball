@@ -535,10 +535,13 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
           "Même pose de la vraie fenêtre D3D avec et sans HUD");
     SendMessageW(f,WM_KEYDOWN,'C',0);
     exige(a.confort,"Touche C active réellement le mode Confort");
-    SetWindowPos(f,nullptr,0,0,425,665,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    RECT portrait{0,0,409,606};AdjustWindowRect(&portrait,WS_OVERLAPPEDWINDOW,TRUE);
+    SetWindowPos(f,nullptr,0,0,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     exige(a.h>a.w&&photo(L"Cockpit-Windows-Confort.bmp",true)>100&&
                      photo(L"Cockpit-Windows-Confort-sans-HUD.bmp",false)>100,
           "Vraie petite fenêtre portrait avec Confort et HUD");
+    exige(a.w==409&&a.h==606&&a.cockpit.compteurComplet(),
+          "409x606 : les glyphes complets de 106 / 160 entrent dans la colonne, sans ellipse");
     SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
     exige(a.pause&&photo(L"Cockpit-Windows-Pause.bmp",true)>100,"Échap met en pause et peint le bandeau");
     exige(a.jeu.sauvegardeVoyage()==avant,"Le rendu et le redimensionnement sont sans effet sur la progression");

@@ -34,6 +34,7 @@ class Cockpit {
     HGDIOBJ ancienne=nullptr;
     void* pixels=nullptr;
     int w=0,h=0;
+    bool compteurRentre=false;
     std::optional<EtatCockpit> precedent;
     void fermer(){
         if(image){SelectObject(dc,ancienne);DeleteObject(image);image=nullptr;}
@@ -49,6 +50,7 @@ public:
     unsigned largeur()const{return w;}
     unsigned hauteur()const{return h;}
     const void* octets()const{return pixels;}
+    bool compteurComplet()const{return compteurRentre;}
     bool tracer(const EtatCockpit& e){
         if(precedent==e)return false;
         const int W=e.portrait?440:956,H=e.portrait?956:440;
@@ -80,13 +82,16 @@ public:
             const auto pen=CreatePen(PS_SOLID,ep,c);const auto old=SelectObject(dc,pen);
             Polyline(dc,p.begin(),int(p.size()));SelectObject(dc,old);DeleteObject(pen);
         };
-        auto texte=[&](int x,int y,int a,int b,const std::wstring& mot,int size,COLORREF c,bool centre=false){
+        auto texte=[&](int x,int y,int a,int b,const std::wstring& mot,int size,COLORREF c,bool centre=false,bool verifier=false){
             const auto f=CreateFontW(-std::lround(size*(e.portrait?1.24f:1.f)),0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
             const auto old=SelectObject(dc,f);SetTextColor(dc,c);SetBkMode(dc,TRANSPARENT);
             RECT r{x,y,x+a,y+b};
+            SIZE emprise{};
+            const bool rentre=!verifier||(GetTextExtentPoint32W(dc,mot.data(),int(mot.size()),&emprise)&&emprise.cx<=a&&emprise.cy<=b);
             DrawTextW(dc,mot.c_str(),-1,&r,DT_SINGLELINE|DT_NOPREFIX|DT_VCENTER|DT_END_ELLIPSIS|(centre?DT_CENTER:DT_LEFT));
             SelectObject(dc,old);DeleteObject(f);
+            return rentre;
         };
         box(0,0,w,h,RGB(0,0,0)); // Noir réservé au masque transparent HLSL.
         const int y=int(h*(e.portrait?.93f:.94f)),aile=int(w*(e.portrait?.15f:.17f));
@@ -108,12 +113,15 @@ public:
                                       (e.alerte?(e.portrait?L"CHOC COQUE":L"TURBO COUPÉ"):e.lancer?(e.portrait?L"EN ATTENTE":L"BILLE AU REPOS"):e.turbo?L"TURBO":std::to_wstring(e.vitesse));
             texte(ix+5,iy+15,iw-10,22,texteBas,e.portrait?9:10,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan));
         }
+        compteurRentre=false;
         if(e.voyage){
             const int x=w/2-142,top=e.portrait?28:18;
             constexpr const wchar_t* secteurs[]={L"EFFACEMENT 6",L"RÉSONANCE",L"ESSAIM",L"OBSERVATOIRE",L"DÉPHASEUR",L"VORTEX",L"HORIZON"};
             cadre(x,top,284,84,RGB(33,14,46),rose);
-            texte(x+30,top+3,224,21,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
-            texte(x+238,top+4,44,16,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),9,calme,true);
+            // Le compteur a sa propre colonne, sans recouvrir le chapitre.
+            // Garder les espaces de « 106 / 160 », y compris en portrait.
+            texte(x+22,top+3,181,24,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
+            compteurRentre=texte(x+211,top+4,68,18,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),9,calme,true,true);
             if(e.chapitre==0&&e.ancre)for(int j=0;j<6;++j)
                 cadre(x+31+j*38,top+31,30,13,j<e.cibles?rose:RGB(63,35,85),RGB(174,130,207));
             if(e.chapitre==2&&e.ancre){

@@ -93,8 +93,10 @@ float FRicocheySimulation::StageTimeBudget(const int32 StageIndex)
     return FMath::Max(120.0f, 135.0f - FMath::FloorToFloat(static_cast<float>(Stage - 8) / 4.0f));
 }
 
-void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode)
+void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode,
+    const ERicocheyBareme NouveauBareme)
 {
+    Bareme = NouveauBareme;
     Events.Reset();
     State = FRicocheySimulationState{};
     State.Mode = Mode;
@@ -263,7 +265,7 @@ void FRicocheySimulation::CollectPowerUps()
             continue;
         }
         PowerUpTaken[Index] = true;
-        State.Score += Gain(150);
+        State.Score += Gain(ScoreFerro() ? 10 : 150);
         switch (Item.Kind)
         {
         case ERicocheyPowerUpKind::Life:
@@ -639,9 +641,10 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 #endif
     const double PreviousTravel = State.Travel;
     State.Travel += static_cast<double>(State.Speed) * FixedDeltaSeconds;
-    // Score de distance de l'oracle : 1 point par unite parcourue, report
-    // fractionnaire exact (remplace l'ancienne formule relationnelle UE).
-    State.DistanceScoreCarry += static_cast<float>(State.Travel - PreviousTravel);
+    // Même distance physique et même report; le barème FERRO compte les
+    // mètres plutôt que les centimètres de l'oracle.
+    const double DistanceCm = State.Travel - PreviousTravel;
+    State.DistanceScoreCarry += static_cast<float>(ScoreFerro() ? DistanceCm / 100.0 : DistanceCm);
     if (State.DistanceScoreCarry >= 1.0f)
     {
         const int32 Earned = FMath::FloorToInt(State.DistanceScoreCarry);
@@ -810,7 +813,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             ++State.Bounces;
             ++State.Combo;
             State.ComboTimer = 3.0f;
-            State.Score += Gain(50 * FMath::Min(State.Combo, 20));
+            State.Score += Gain(ScoreFerro() ? 2 * FMath::Min(State.Combo, 3) : 50 * FMath::Min(State.Combo, 20));
             // Attrape in extremis pres du bord du cadre : seuil ET bonus de
             // l'oracle (game.gd:1683-1689, PERFECT = +120).
             // Garder exactement le calcul double/float historique pour que le
@@ -820,7 +823,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             const bool bClutch = ContactMagnitude > Coverage * 0.78f;
             if (bClutch)
             {
-                State.Score += Gain(120);
+                State.Score += Gain(ScoreFerro() ? 6 : 120);
             }
             const ERicocheyPaddleCatchQuality CatchQuality = bClutch
                 ? ERicocheyPaddleCatchQuality::ClutchEdge
@@ -1057,14 +1060,20 @@ void FRicocheySimulation::RegisterGatePass()
 {
     ++State.Combo;
     State.ComboTimer = 3.0f;
-    State.Score += Gain(100 + State.Combo * 25);
+    State.Score += Gain(ScoreFerro() ? 20 + FMath::Min(State.Combo, 5) * 3 : 100 + State.Combo * 25);
     Emit(ERicocheySimEvent::GatePass, 0.40f);
 }
 
 void FRicocheySimulation::RegisterBrickDamage(const bool bBroken)
 {
     // Bareme de l'oracle : 75 points par impact de brique, 100 a la casse.
-    State.Score += Gain(bBroken ? 100 : 75);
+    State.Score += Gain(ScoreFerro() ? (bBroken ? 12 : 6) : (bBroken ? 100 : 75));
+}
+
+int32 FRicocheySimulation::BonusTemps() const
+{
+    const int32 Secondes = FMath::Max(0, FMath::FloorToInt(State.StageTime));
+    return ScoreFerro() ? FMath::Min(Secondes, 25) * 2 : Secondes * 100;
 }
 
 void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
@@ -1073,7 +1082,7 @@ void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
     // rapportent 100 points chacune (sans x2), 35 % du reliquat est reporte
     // (plafonne a 12 s), et la fin de chapitre recharge les vies jusqu'a 5.
     const int32 CompletedStage = State.Stage;
-    State.Score += FMath::Max(0, FMath::FloorToInt(State.StageTime)) * 100;
+    State.Score += BonusTemps();
     const float Carryover = FMath::Clamp(FMath::FloorToFloat(State.StageTime * 0.35f), 0.0f, 12.0f);
 
     // ENCHAINEMENT CONTINU (David 16/07 : « enchaine les niveaux, pas de
@@ -1146,7 +1155,7 @@ void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
 void FRicocheySimulation::RegisterRunWin()
 {
     // Victoire "Ultimate Light" : franchir le dernier stage de l'episode.
-    State.Score += FMath::Max(0, FMath::FloorToInt(State.StageTime)) * 100;
+    State.Score += BonusTemps();
     Emit(ERicocheySimEvent::Win, 1.0f);
 }
 
@@ -1193,7 +1202,7 @@ void FRicocheySimulation::ResolveExtraBallLongitudinalHit(
     if (bBumper)
     {
         Magnitude = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
-        State.Score += 50;
+        State.Score += ScoreFerro() ? 3 : 50;
     }
     Extra.BallDepthVelocity = bReflectForward ? Magnitude : -Magnitude;
 }
@@ -1237,7 +1246,7 @@ void FRicocheySimulation::ResolveObstacleLongitudinalHit(
     {
         // Bumper : boost dedie de l'oracle (game.gd:1528), inchange.
         const float Boosted = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
-        State.Score += 50;
+        State.Score += ScoreFerro() ? 3 : 50;
         State.BallDepthVelocity = bReflectForward ? Boosted : -Boosted;
     }
     else if (!bReflectForward)

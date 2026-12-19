@@ -57,7 +57,7 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     PorteTouchee = ObstacleTouche = -1;
     Simulation.SetDifficulty(difficulte);
     ContactsVisuels.Reset();
-    Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode);
+    Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode, Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(CurrentStageIndex, false);
     ResetGateTraversalState();
@@ -80,7 +80,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte){
     ContactsVisuels.Reset();PoseForcee=false;
     Simulation.SetDifficulty(difficulte);
     Simulation.Reset(FString::Printf("DERIVE-%llu",static_cast<unsigned long long>(GraineInfini)),
-                     ERicocheyRunMode::Infinite);
+                     ERicocheyRunMode::Infinite, Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(int(PositionInfini),false);
     ResetGateTraversalState();
@@ -228,7 +228,7 @@ bool Partie::demarrerArcade()
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
     PoseForcee=false;
     Simulation.SetDifficulty(1);
-    Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1);
+    Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(0,false);
     ResetGateTraversalState();
@@ -300,7 +300,9 @@ bool Partie::demarrerVoyage(int debutChapitre,int polarite){
 }
 
 bool Partie::reprendreVoyage(const voyage::Reprise& r){
-    if(!r.valide()||r.terminee()||!demarrerVoyage())return false;
+    if(!r.valide()||r.terminee())return false;
+    Bareme=r.bareme==2?ERicocheyBareme::Ferro:ERicocheyBareme::Oracle;
+    if(!demarrerVoyage())return false;
     if(!LevelPack.IsValidIndex(r.section))return false;
     CurrentStageIndex=r.section;
     SortieArcade=r.section>0;
@@ -320,7 +322,7 @@ voyage::Reprise Partie::sauvegardeVoyage() const{
     const auto& e=etat();
     return {victoire()?voyage::sections:CurrentStageIndex,PolariteVoyage,
             std::clamp(e.Score,0,100000000),std::clamp(e.Lives,1,9),
-            std::clamp<int64>(e.Tick,0,1000000000),e.bShield};
+            std::clamp<int64>(e.Tick,0,1000000000),e.bShield,int(Bareme)};
 }
 
 int Partie::noyauxDetruits() const{

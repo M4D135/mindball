@@ -44,7 +44,9 @@ const std::filesystem::path ressources(){
     return std::filesystem::path(chemin).parent_path()/L"Ressources";
 }
 bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool neuf){
-    return !neuf&&reprise&&!reprise->terminee()?jeu.reprendreVoyage(*reprise):jeu.demarrerVoyage();
+    if(!neuf&&reprise&&!reprise->terminee())return jeu.reprendreVoyage(*reprise);
+    jeu=Partie{ERicocheyBareme::Ferro};
+    return jeu.demarrerVoyage();
 }
 struct Application {
     Partie jeu;
@@ -52,7 +54,7 @@ struct Application {
     win::Cockpit cockpit;
     fx::Effets effets;
     FRicocheyInputFrame entree{};
-    win::FileRepriseLocale sauvegardes;
+    win::ReprisesVoyageLocales sauvegardes;
     explicit Application(std::filesystem::path destination):sauvegardes(std::move(destination)){}
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
@@ -133,6 +135,7 @@ struct Application {
     }
     void commencer(int quoi,bool neuf=false){
         const bool reprendre=quoi==Voyage&&!neuf&&point&&!point->terminee();
+        if(quoi==Infini)jeu=Partie{ERicocheyBareme::Ferro};
         const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf):jeu.demarrer(ERicocheyRunMode::Infinite);
         if(!ok)return;
         jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;focusTitre=win::CibleAccueil::Aucune;
@@ -205,7 +208,8 @@ struct Application {
         if(n==Voyage||n==Infini)commencer(n);
         if(n==Nouveau){
             if(point&&!point->terminee()&&MessageBoxW(fenetre,
-                L"Le point de reprise actuel sera remplacé. Recommencer à partir du premier sas ?",
+                point->bareme==1?L"Le Voyage classique sera conservé. Commencer un nouveau Voyage FERRO 2 ?":
+                L"Le point de reprise FERRO 2 sera remplacé. Recommencer à partir du premier sas ?",
                 L"Nouveau Voyage",MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
             commencer(Voyage,true);
         }
@@ -407,6 +411,36 @@ int essaiReprise(const std::filesystem::path& log){
     auto fin=suivant;fin.section=voyage::sections;
     exige(depot.sauver(fin,suivant)&&lancerVoyage(jeu,depot.lire().point,false)&&jeu.etat().Stage==0,
           "Voyage termine relu, pas de reprise hors parcours");
+    const auto fichierFerro=win::destinationFerro2(fichier);
+    win::RepriseLocale depotFerro(fichierFerro,2);
+    auto ferro=memorisee;ferro.bareme=2;ferro.score=812;
+    auto octetsFin=octets();
+    {
+        win::ReprisesVoyageLocales files(fichier);
+        exige(files.initial().point==fin,"L'ancien profil est encore trouvé quand FERRO 2 est absent");
+        exige(lancerVoyage(jeu,files.initial().point,true)&&jeu.bareme()==ERicocheyBareme::Ferro&&
+             files.proposer(ferro),"Le nouveau Voyage opte pour FERRO 2 et écrit dans sa propre file");
+        files.fermer();
+    }
+    exige(depotFerro.lire().point==ferro&&octets()==octetsFin&&
+           !depot.sauver(ferro,fin)&&!depotFerro.sauver(fin,ferro),
+           "Coexistence des deux formats, aucune écriture transversale");
+    {
+        win::ReprisesVoyageLocales files(fichier);
+        exige(files.initial().point==ferro&&lancerVoyage(jeu,files.initial().point,false)&&jeu.sauvegardeVoyage()==ferro,
+            "FERRO 2 préféré et reprise avec 812 points sur sa propre échelle");
+    }
+    std::string mauvaisFerro=fixture; // fichier v2 contenant un en-tête v1
+    {std::ofstream f(fichierFerro,std::ios::binary|std::ios::trunc);f<<mauvaisFerro;}
+    {
+        win::ReprisesVoyageLocales files(fichier);
+        auto ok=!files.initial().point&&files.avertissement()&&!files.proposer(ferro);
+        files.fermer();
+        std::ifstream f(fichierFerro,std::ios::binary);
+        const std::string toujoursInvalide(std::istreambuf_iterator<char>(f),{});
+        exige(ok&&octets()==octetsFin&&toujoursInvalide==mauvaisFerro,
+             "FERRO 2 incohérent signalé, les deux fichiers conservés octet pour octet");
+    }
     const std::string corrompu="RICOCHEY-PRISME/1\n105,1,43210,0,8712,1\n";
     {std::ofstream f(fichier,std::ios::binary|std::ios::trunc);f<<corrompu;}
     exige(depot.lire().statut==win::LectureVoyage::Illisible&&!depot.sauver(suivant,std::nullopt)&&octets()==corrompu,
@@ -1122,7 +1156,8 @@ int application(HINSTANCE programme,int montrer,bool warp){
               large(a.jeu.stage().Name)+L" · "+
               (a.jeu.arcade()?L"Chapitre "+std::to_wstring(a.jeu.chapitreVoyage(e.Stage)+1)+L"/7 · Section ":L"Section ")+
               std::to_wstring(e.Stage+1)+(a.jeu.arcade()?L"/160":L"")+
-              L" · Score "+std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
+              std::wstring(a.jeu.bareme()==ERicocheyBareme::Ferro?L" · Score FERRO 2 ":L" · Score classique ")+
+              std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
               (a.rendu->warp()?L" · WARP":L" · Direct3D");
             if(bossvoyage::estBoss(a.jeu.stage()))
                 nom+=L" · Sceaux "+std::to_wstring(a.jeu.noyauxDetruits())+L"/"+

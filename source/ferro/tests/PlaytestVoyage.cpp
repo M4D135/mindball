@@ -79,6 +79,23 @@ Intention viserUnRenvoi(const Partie& p,bool boss,unsigned numero){
     return mieux;
 }
 
+// Comparaison sur la même entrée de jeu: aucun changement du pilote ni
+// des états qui règlent les contacts, les portes et les pouvoirs.
+void comparer(const Partie& a,const Partie& b) {
+    const auto& x=a.etat();const auto& y=b.etat();
+    assert(a.trajectoireQA()==b.trajectoireQA());
+    assert(x.Travel==y.Travel&&x.Speed==y.Speed&&x.StageTime==y.StageTime&&x.Lives==y.Lives&&
+           x.Ball.X==y.Ball.X&&x.Ball.Y==y.Ball.Y&&x.BallDepth==y.BallDepth&&
+           x.BallDepthVelocity==y.BallDepthVelocity&&x.Combo==y.Combo&&x.ComboTimer==y.ComboTimer&&
+           x.bShield==y.bShield&&x.ScoreMultiplierTime==y.ScoreMultiplierTime&&
+           x.GlueArmTime==y.GlueArmTime&&x.FastTime==y.FastTime&&x.PierceTime==y.PierceTime&&
+           x.FogTime==y.FogTime&&x.bBallStuck==y.bBallStuck&&x.PaddleBonusScale==y.PaddleBonusScale&&
+           a.noyauxDetruits()==b.noyauxDetruits()&&a.victoire()==b.victoire()&&a.perdu()==b.perdu());
+    const auto& e=a.evenements();const auto& f=b.evenements();
+    assert(e.Num()==f.Num());
+    for(int k=0;k<e.Num();++k)assert(e[k].Type==f[k].Type&&e[k].Aux==f[k].Aux&&
+        e[k].Strength==f[k].Strength&&e[k].Depth==f[k].Depth&&e[k].Ball.X==f[k].Ball.X&&e[k].Ball.Y==f[k].Ball.Y);
+}
 struct Rapport{int pas=0,renvois=0,pertes=0,contacts=0;};
 struct Trace {
     std::ifstream lecture;
@@ -106,12 +123,14 @@ struct Trace {
     bool epuisementExact(){return !relit()||bool((lecture>>std::ws).eof());}
 };
 bool arene(int variante,int w,int h,const char* chemin,bool relire=false){
-    Partie p;
+    Partie p, bas{ERicocheyBareme::Ferro};
     // Fixe le décor AVANT le départ normalement initialisé. Aucun appel
     // aux poses QA ou à un reset de la bille pour gagner le duel.
     assert(p.demarrer(ERicocheyRunMode::Episode1,49));
     p.fenetre(w,h);
     p.sectionCoqueQA(bossvoyage::fabriquer(variante));
+    assert(bas.demarrer(ERicocheyRunMode::Episode1,49));
+    bas.fenetre(w,h);bas.sectionCoqueQA(bossvoyage::fabriquer(variante));
     const int requis=bossvoyage::requis(p.stage());
     assert(p.etat().Travel==0&&p.stage().Gates[0].Holes.IsEmpty());
     Trace trace(chemin,relire);
@@ -128,7 +147,7 @@ bool arene(int variante,int w,int h,const char* chemin,bool relire=false){
         }
         const auto i=trace.commande(souris(p,plan));
         assert(!i.bGodMode&&std::abs(i.PaddleX)<=1.f&&std::abs(i.PaddleY)<=1.f);
-        p.pas(i);
+        p.pas(i);bas.pas(i);comparer(p,bas);
         comptage.pas=t+1;comptage.pertes+=std::max(0,e.Lives-p.etat().Lives);
         comptage.contacts+=p.impactObstacle()>=0?1:0;
         comptage.renvois+=p.etat().Volleys>e.Volleys;
@@ -151,13 +170,15 @@ bool arene(int variante,int w,int h,const char* chemin,bool relire=false){
     printf("Duel %s %dx%d : victoire %d, %d/%d modules, %.2fs, %d renvois, %d impacts, %d pertes ; verrou/animation/franchi %d/%d/%d.\n",
            bossvoyage::nom(variante),w,h,int(p.victoire()),brises,requis,comptage.pas/120.f,
            comptage.renvois,comptage.contacts,comptage.pertes,int(vuePleine),int(vuPorteEnCours),int(visiteApres));
+    printf("  Barème oracle → FERRO : %d → %d points, trajectoires identiques.\n",p.etat().Score,bas.etat().Score);
+    assert(bas.etat().Score*4<p.etat().Score);
     return p.victoire()&&cibleValidee&&vuePleine&&vuPorteEnCours&&visiteApres&&trace.epuisementExact();
 }
 
-bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false){
-    Partie p;
-    assert(p.demarrerVoyage());
-    p.fenetre(w,h);
+bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false,bool score300=false){
+    Partie p, bas{ERicocheyBareme::Ferro};
+    assert(p.demarrerVoyage()&&bas.demarrerVoyage());
+    p.fenetre(w,h);bas.fenetre(w,h);
     Trace trace(chemin,relire);
     // L'ouverture est la vraie campagne, pas l'arène d'essai.
     assert(p.etat().Stage==0&&p.etat().Travel==0&&p.nbStages()==160);
@@ -165,8 +186,8 @@ bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false
     Intention plan{};
     int relances=0,bossFranchis=0,dernierChoix=-120,debutDuel=-1,derniersModules=-1;
     bool ouvertureAnimee=false;
-    for(;t<120*60*(longue?83:13)&&!p.perdu()&&!p.victoire()&&
-         (longue||p.chapitreVoyage(p.etat().Stage)<1);++t){
+    for(;t<120*60*(score300?5:longue?83:13)&&!p.perdu()&&!p.victoire()&&
+         (score300||longue||p.chapitreVoyage(p.etat().Stage)<1);++t){
         const auto avant=p.etat();
         const bool duel=bossvoyage::estBoss(p.stage());
         const int ciblesDuel=duel?bossvoyage::requis(p.stage()):0;
@@ -205,7 +226,7 @@ bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false
         in=trace.commande(in);
         relances+=in.bLaunch;
         assert(!in.bGodMode);
-        p.pas(in);
+        p.pas(in);bas.pas(in);comparer(p,bas);
         if(duel&&p.etat().Stage==avant.Stage){
             const auto& trous=p.stage().Gates[0].Holes;
             if(p.noyauxDetruits()<ciblesDuel){
@@ -227,6 +248,8 @@ bool chapitre(int w,int h,const char* chemin,bool relire=false,bool longue=false
     }
     printf("Voyage %dx%d : chapitre %d, section %d (%s), profondeur %.1f, %d portes validées, %.2fs, %d pertes, %d relances, %d boss.\n",
            w,h,p.chapitreVoyage(p.etat().Stage)+1,derniereSection,p.stage().Name.c_str(),p.etat().Travel,portes,t/120.f,pertes,relances,bossFranchis);
+    printf("Barème Oracle → FERRO : %d → %d points, état physique et événements identiques.\n",p.etat().Score,bas.etat().Score);
+    if(score300)return t==36000&&bas.etat().Score*8<p.etat().Score;
     const bool termine=longue?p.victoire()&&bossFranchis==3:p.chapitreVoyage(p.etat().Stage)>=1;
     return termine&&!p.perdu()&&trace.epuisementExact();
 }
@@ -246,6 +269,7 @@ int main(int argc,char** argv){
     const int w=portrait?440:1100,h=portrait?680:690;
     const bool relire=argc>4&&std::string(argv[4])=="rejouer";
     printf("Qualification Voyage : mode %d, cadre %dx%d.\n",mode,w,h);
+    if(mode==-4)return chapitre(w,h,trace,relire,false,true)?0:1;
     if(mode==-1||mode==-3)return chapitre(w,h,trace,relire,mode==-3)?0:1;
     if(mode>=0&&mode<3)return arene(mode,w,h,trace,relire)?0:1;
     bool ok=true;

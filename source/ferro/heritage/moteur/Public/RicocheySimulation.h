@@ -164,12 +164,16 @@ struct RICOCHEY_API FRicocheySimulationState
     FVector2D TwinPaddle = FVector2D::ZeroVector;
 };
 
+enum class ERicocheyBareme : uint8 { Oracle=1, Ferro=2 };
+
 class RICOCHEY_API FRicocheySimulation
 {
 public:
     static constexpr double FixedDeltaSeconds = 1.0 / 120.0;
 
-    void Reset(const FString& Seed, ERicocheyRunMode Mode);
+    void Reset(const FString& Seed, ERicocheyRunMode Mode,
+        ERicocheyBareme Bareme=ERicocheyBareme::Oracle);
+    ERicocheyBareme GetBareme() const { return Bareme; }
     void StepFixed(const FRicocheyInputFrame& Input);
     void ResetStage(int32 StageIndex, bool bKeepScore = true);
     // Passage de stage vivant (oracle Godot) : bonus de temps 100 pts/s,
@@ -244,6 +248,9 @@ public:
     void ClearEvents() { Events.Reset(); }
 
 private:
+    ERicocheyBareme Bareme = ERicocheyBareme::Oracle;
+    bool ScoreFerro() const { return Bareme == ERicocheyBareme::Ferro; }
+    int32 BonusTemps() const;
     static float StageTimeBudget(int32 StageIndex);
     void Emit(ERicocheySimEvent Type, float Strength, bool bClutch = false, int32 Aux = 0);
     // Variante avec position explicite : les evenements des ExtraBalls ne

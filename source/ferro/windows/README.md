@@ -159,3 +159,13 @@ Confort masque les visions et leur traitement audio.
 
 La première ouverture d’Épisode 1 partage les nouveaux décalages X/Y du
 pilote ; son chant de 60 cm reste détaché du plafond et de la paroi.
+
+### Barèmes et reprises locales
+
+Le nouveau Voyage et Infini utilisent le barème FERRO 2, affiché avec le score.
+Un Voyage repris depuis le checkpoint classique continue au barème classique,
+sans conversion de points. Le jeu vérifie séparément les deux checkpoints de
+`%LOCALAPPDATA%/Estrasse/Ricochey FERRO/` : `Voyage-Prisme.sauve` (V1) et
+`Voyage-Prisme-FERRO2.sauve` (V2). Le V2 est prioritaire s’il existe. Un fichier
+invalide est signalé sans être effacé ou corrigé automatiquement. Les deux
+échelles ne partagent ni la file d’écriture ni le fichier de reprise.

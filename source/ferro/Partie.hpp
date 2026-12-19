@@ -19,6 +19,12 @@ struct ContactVisuel {
 class Partie
 {
 public:
+    Partie()=default;
+    explicit Partie(ERicocheyBareme bareme) : Bareme(bareme) {}
+    ERicocheyBareme bareme() const { return Bareme; }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    uint64 trajectoireQA() const { return Simulation.TrajectoryFingerprint(); }
+#endif
     // Le menu décide des déverrouillages. Un pack absent ne doit jamais
     // démarrer une autre campagne à l'insu du joueur.
     bool demarrer(ERicocheyRunMode mode, int premierStage = 0, int difficulte = 1);
@@ -126,6 +132,7 @@ private:
 
     FRicocheyLevelPack LevelPack;
     FRicocheySimulation Simulation;
+    ERicocheyBareme Bareme=ERicocheyBareme::Oracle;
     FVector2D DemiMonde{462.0, 260.0};
     int CurrentStageIndex = 0;
     bool Victoire = false;

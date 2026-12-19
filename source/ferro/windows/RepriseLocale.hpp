@@ -33,8 +33,9 @@ inline std::filesystem::path destinationVoyage(){
 }
 class RepriseLocale {
     std::filesystem::path fichier;
+    int bareme;
 public:
-    explicit RepriseLocale(std::filesystem::path p):fichier(std::move(p)){}
+    explicit RepriseLocale(std::filesystem::path p,int v=1):fichier(std::move(p)),bareme(v){}
     EtatRepriseLocale lire()const{
         using Etat=LectureVoyage;
         if(fichier.empty())return {Etat::Inaccessible,{}};
@@ -53,11 +54,11 @@ public:
         if(!ReadFile(f.get(),bytes.data(),DWORD(bytes.size()),&n,nullptr))return {Etat::Inaccessible,{}};
         if(n!=info.nFileSizeLow)return {Etat::Illisible,{}};
         const auto reprise=voyage::decoder({bytes.data(),n});
-        return {reprise?Etat::Lisible:Etat::Illisible,reprise};
+        return reprise&&reprise->bareme==bareme?EtatRepriseLocale{Etat::Lisible,reprise}:EtatRepriseLocale{Etat::Illisible,{}};
     }
     bool sauver(const voyage::Reprise& point,const std::optional<voyage::Reprise>& attendu)const{
         const auto octets=voyage::encoder(point);
-        if(fichier.empty()||octets.empty())return false;
+        if(fichier.empty()||octets.empty()||point.bareme!=bareme)return false;
         // Tous les exemplaires Windows de la session utilisent le même verrou
         // pour relire puis remplacer. Une autre partie ouverte ne peut pas
         // écraser silencieusement le checkpoint qui vient d'être écrit.
@@ -117,7 +118,7 @@ class FileRepriseLocale {
         }
     }
 public:
-    explicit FileRepriseLocale(std::filesystem::path p):depot(std::move(p)),origine(depot.lire()),
+    explicit FileRepriseLocale(std::filesystem::path p,int bareme=1):depot(std::move(p),bareme),origine(depot.lire()),
         attendu(origine.point),echec(origine.protege()),travail([this]{executer();}){}
     ~FileRepriseLocale(){fermer();}
     const EtatRepriseLocale& initial()const{return origine;}
@@ -140,4 +141,25 @@ public:
         if(travail.joinable())travail.join();
     }
 };
+inline std::filesystem::path destinationFerro2(const std::filesystem::path& classique){
+    return classique.empty()?std::filesystem::path{}:classique.parent_path()/L"Voyage-Prisme-FERRO2.sauve";
+}
+class ReprisesVoyageLocales {
+    FileRepriseLocale classique,ferro;
+public:
+    explicit ReprisesVoyageLocales(const std::filesystem::path& destination)
+        :classique(destination,1),ferro(destinationFerro2(destination),2){}
+    const EtatRepriseLocale& initial()const{
+        return ferro.initial().statut==LectureVoyage::Absent?classique.initial():ferro.initial();
+    }
+    bool avertissement()const{
+        return ferro.avertissement()||
+           (ferro.initial().statut==LectureVoyage::Absent&&classique.avertissement());
+    }
+    bool proposer(const voyage::Reprise& point){
+        return point.bareme==2?ferro.proposer(point):point.bareme==1&&classique.proposer(point);
+    }
+    void fermer(){classique.fermer();ferro.fermer();}
+};
+
 }

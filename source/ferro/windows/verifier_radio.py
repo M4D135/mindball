@@ -17,5 +17,5 @@ for variante, binaire in (("version", exe), ("temoin", temoin)):
             with nom.with_suffix(".log").open("wb") as sortie:
                 subprocess.run([str(binaire),genre,mode,str(nom.with_suffix(".f32"))],
                                check=True,stdout=sortie,stderr=subprocess.STDOUT)
-subprocess.run([sys.executable,str(Path(__file__).resolve().parent.parent/"tests"/"ComparerRadioIntense.py"),
+subprocess.run([sys.executable,"-X","utf8",str(Path(__file__).resolve().parent.parent/"tests"/"ComparerRadioIntense.py"),
                 str(d)],check=True)

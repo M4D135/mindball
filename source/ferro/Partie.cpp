@@ -708,6 +708,9 @@ void Partie::AdvanceStage()
         return;
     }
     if(ancreVoyage(2))ChargePriseArchive=Simulation.IsPowerUpTaken(0);
+    // Chaque sas de boss démarre fermé et doit retenir le vaisseau
+    // avant sa rangée de cibles. Le tick du boss précédent ne l'arme pas.
+    OuvertureBossTick=0;
     CurrentStageIndex = prochain;
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;

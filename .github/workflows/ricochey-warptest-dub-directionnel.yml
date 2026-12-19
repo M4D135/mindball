@@ -1,0 +1,50 @@
+name: Ricochey QA — relief Dub directionnel WARP
+on:
+  push:
+    branches: ['codex/warp-dub-directionnel']
+    paths: ['source/ferro/windows/qa-dub/**', '.github/workflows/ricochey-warptest-dub-directionnel.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construire uniquement le jeu QA (aucun package)
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-warp-dub -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-warp-dub --config Release --target Ricochey --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Même état de jeu, deux shaders compilés en SM5, rendu WARP hors fenêtre
+        shell: pwsh
+        run: |
+          $bin = (Resolve-Path build-warp-dub/Release).Path
+          $out = Join-Path $env:RUNNER_TEMP 'dub-directionnel'
+          $delta = (Resolve-Path source/ferro/windows/qa-dub/directionnel.patch).Path
+          $travail = Join-Path $out 'shader-experimental'
+          New-Item -ItemType Directory -Force $out, (Join-Path $travail 'source/ferro/windows') | Out-Null
+          Copy-Item (Join-Path $bin 'Ressources') (Join-Path $out 'A') -Recurse
+          Copy-Item (Join-Path $bin 'Ressources') (Join-Path $out 'B') -Recurse
+          Copy-Item (Join-Path $out 'A/Jeu.hlsl') (Join-Path $travail 'source/ferro/windows/Jeu.hlsl')
+          Push-Location $travail
+          git apply --check $delta
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git apply $delta
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Copy-Item (Join-Path $travail 'source/ferro/windows/Jeu.hlsl') (Join-Path $out 'B/Jeu.hlsl') -Force
+          $a = (Get-FileHash (Join-Path $out 'A/Jeu.hlsl')).Hash
+          $b = (Get-FileHash (Join-Path $out 'B/Jeu.hlsl')).Hash
+          if ($a -eq $b) { throw 'Les shaders ne diffèrent pas.' }
+          Write-Host "SHA256 témoin $a ; candidat $b"
+          $journal = Join-Path $out 'banc.log'
+          $p = Start-Process -FilePath (Join-Path $bin 'Ricochey.exe') -ArgumentList @('--essai-dub-directionnel', '--warp', '--journal', ('"' + $journal + '"')) -PassThru -Wait
+          if (Test-Path $journal) { Get-Content $journal }
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          python source/ferro/windows/qa-dub/comparer.py $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

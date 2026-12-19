@@ -17,6 +17,7 @@
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
 #include "../tests/CoqueDecalage.hpp"
+#include "qa-dub/Banc.hpp"
 #include <bit>
 #include <thread>
 #endif
@@ -2327,6 +2328,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,demoTempsReel=false,manetteTest=false,musiqueTest=false;
+    bool dubDirectionnel=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
@@ -2340,6 +2342,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--essai-demo-temps-reel")demoTest=demoTempsReel=true;
         else if(ac==L"--essai-manette")manetteTest=true;
         else if(ac==L"--essai-musique-infini")musiqueTest=true;
+        else if(ac==L"--essai-dub-directionnel")dubDirectionnel=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
@@ -2347,12 +2350,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     try {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(musiqueTest)return essaiMusique(instance,log);
+        if(dubDirectionnel)return bancdubdirectionnel::essayer(log,warp);
 #else
-        if(musiqueTest)return 2;
+        if(musiqueTest||dubDirectionnel)return 2;
 #endif
         return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log,demoTempsReel):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest){
+        if(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest||dubDirectionnel){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;

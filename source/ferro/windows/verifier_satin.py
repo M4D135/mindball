@@ -30,7 +30,7 @@ for nom in ("ouverte", "retrecie", "normal", "confort"):
             y, x = divmod(k, w)
             dxy.append((x, y, diff))
     forts = [(x,y) for x,y,diff in dxy if diff >= 8]
-    print(f"{nom} : {len(dxy)} pixels changent, dont {len(forts)} ≥8/255.")
+    print(f"{nom} : {len(dxy)} pixels changent, dont {len(forts)} >=8/255.")
     if nom in ("normal", "confort"):
         assert a[2] == b[2], f"Le témoin strict a changé : {nom}"
     else:

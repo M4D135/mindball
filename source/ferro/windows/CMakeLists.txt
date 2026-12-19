@@ -126,7 +126,11 @@ if(RICOCHEY_PARITE_QA)
         target_compile_options(ControleVoyage PRIVATE -UNDEBUG -ffp-contract=off)
     endif()
     add_test(NAME voyage_complet_paysage COMMAND ControleVoyage -3 paysage)
-    add_test(NAME voyage_complet_compact COMMAND ControleVoyage -3 compact)
+    # Le générateur compact du pilote a trois points de prévision déjà
+    # reproduits. Il cherche des commandes légales via Partie::pas, sans
+    # téléportation ni modification de l’état du Voyage. -3 compact reste
+    # disponible pour diagnostiquer l’ancien pilote (bloqué au sas 38).
+    add_test(NAME voyage_complet_compact COMMAND ControleVoyage -20)
     set_tests_properties(voyage_complet_paysage voyage_complet_compact PROPERTIES TIMEOUT 180)
     add_test(NAME bareme_ferro_duel_trajectoire COMMAND ControleVoyage -4)
     set_tests_properties(bareme_ferro_duel_trajectoire PROPERTIES TIMEOUT 90)

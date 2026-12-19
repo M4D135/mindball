@@ -142,6 +142,12 @@ et compact 440×680 : 160 sections, trois boss, validations des véritables sas,
 sans turbo, sans invulnérabilité, et seulement des gestes de raquette d’amplitude
 limitée. C’est une qualification automatisée de la simulation, pas une course
 jouée par un humain ni un relevé de performance graphique sur carte physique.
+Le compact couvre désormais les trois fenêtres où le générateur historique
+choisit une trajectoire sans issue. Le banc calcule sur des copies les commandes
+des séquences de secours et envoie les gestes retenus au vrai noyau, sans
+écrire dans l’état du jeu. L’ancien générateur (`ControleVoyage -3 compact`)
+reste accessible pour diagnostic. Le rejeu d’une trace complète s’effectue avec
+`ControleVoyage -3 paysage|compact TRACE rejouer` (traces non distribuées).
 
 Les quatre petits arrondis des ouvertures rectangulaires utilisent le même contour
 que les collisions, jusqu’aux deux faces. La tranche reste mate à l’avant

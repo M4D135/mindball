@@ -66,6 +66,23 @@ int main(int argc,char** argv){
                 if(gpu.couleurs(preuves/(std::string(nom)+"-"+phase+".bmp"))<1000)
                     throw std::runtime_error("Image WARP vide.");
             }
+#if defined(RICOCHEY_QA_RAILS_DIAGNOSTIC)
+            const auto produire=[&](const scene::Scene& plan,char phase){
+                gpu.rendre(plan,true,false,false,false);
+                auto trame=gpu.instantaneRailsQA();
+                const std::string prefixe=std::string(nom)+"-"+phase;
+                gpu.ecrireEtapeRailsQA(trame.scene.Get(),preuves/(prefixe+"-scene.rgba16f"));
+                gpu.ecrireEtapeRailsQA(trame.halo.Get(),preuves/(prefixe+"-halo.rgba16f"));
+                return trame;
+            };
+            const auto a=produire(temoin,'A'),b=produire(candidat,'B');
+            const std::array<const win::Moteur::EtapesRailsQA*,2> etapes{&a,&b};
+            for(unsigned s:{0u,1u})for(unsigned h:{0u,1u}){
+                gpu.recomposerRailsQA(*etapes[s],*etapes[h]);
+                const std::string pair{char('A'+s),char('A'+h)};
+                gpu.couleurs(preuves/(std::string(nom)+"-"+pair+".bmp"));
+            }
+#endif
             std::printf("%s : %d -> %d, trajet %.2f / %.2f, horloge %.3f, %u rails, A/B sauvegardé.\n",
                         nom,avant+1,p.indiceSuivant()+1,v.Travel,p.stage().Span,p.temps(),rails);
         }

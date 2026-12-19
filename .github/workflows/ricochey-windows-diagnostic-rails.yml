@@ -1,0 +1,46 @@
+name: Ricochey Windows — Diagnostic HDR rails (hors promotion)
+on:
+  push:
+    branches: ['codex/ricochey-windows-diagnostic-rails']
+    paths:
+      - 'source/ferro/**'
+      - '.github/workflows/ricochey-windows-diagnostic-rails.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler le diagnostic, sans modifier la version du jeu
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-raccord -A x64 -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_RAILS_DIAGNOSTIC=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-raccord --config Release --target ControleRails --parallel
+          exit $LASTEXITCODE
+      - name: Capturer les étapes et recomposer scène A/B et halo A/B
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preuves-hdr | Out-Null
+          & ./build-raccord/Release/ControleRails.exe ./build-raccord/Release/Ressources ./preuves-hdr 2>&1 | Tee-Object -FilePath preuves-hdr/Direct3D.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/diagnostic_raccord_neon.py preuves-hdr | Tee-Object -FilePath preuves-hdr/diagnostic.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Maintenir l’oracle de qualification strict, diagnostic sans droit de promotion
+        shell: pwsh
+        run: |
+          python source/ferro/windows/verifier_raccord_neon.py preuves-hdr | Tee-Object -FilePath preuves-hdr/oracle-strict.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rails-ricochey-diagnostic-hdr
+          path: preuves-hdr
+          if-no-files-found: warn
+          retention-days: 7

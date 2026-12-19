@@ -542,6 +542,56 @@ public:
         }
         if(chaine&&presenter)verifier(chaine->Present(1,0),"Présentation DXGI");
     }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(RICOCHEY_QA_RAILS_DIAGNOSTIC)
+    struct EtapesRailsQA {ComPtr<ID3D11ShaderResourceView> scene,halo;};
+    EtapesRailsQA instantaneRailsQA(){
+        const auto copier=[&](ID3D11ShaderResourceView* vue){
+            ComPtr<ID3D11Resource> res;vue->GetResource(&res);
+            ComPtr<ID3D11Texture2D> original;verifier(res.As(&original),"Source HDR de diagnostic");
+            D3D11_TEXTURE2D_DESC d{};original->GetDesc(&d);
+            ComPtr<ID3D11Texture2D> copie;ComPtr<ID3D11ShaderResourceView> ref;
+            verifier(gpu->CreateTexture2D(&d,nullptr,&copie),"Copie HDR de diagnostic");
+            commandes->CopyResource(copie.Get(),original.Get());
+            verifier(gpu->CreateShaderResourceView(copie.Get(),nullptr,&ref),"Vue copie HDR de diagnostic");
+            return ref;
+        };
+        return {copier(sceneHDR.source.Get()),copier(haloHDR.source.Get())};
+    }
+    void recomposerRailsQA(const EtapesRailsQA& monde,const EtapesRailsQA& lueur){
+        // Réutilise la même passe PS5, l’état de la même pose fixe et
+        // seulement deux textures déjà produites par le renderer.
+        ID3D11RenderTargetView* target=cible.Get();
+        const D3D11_VIEWPORT v{0,0,float(largeur),float(hauteur),0,1};
+        commandes->RSSetViewports(1,&v);commandes->OMSetRenderTargets(1,&target,nullptr);
+        commandes->OMSetBlendState(melanges[0].Get(),nullptr,~0u);
+        commandes->OMSetDepthStencilState(nullptr,0);
+        commandes->IASetInputLayout(nullptr);commandes->VSSetShader(pleinEcran.Get(),nullptr,0);
+        ID3D11ShaderResourceView* srvs[]{monde.scene.Get(),lueur.halo.Get()};
+        commandes->PSSetShaderResources(4,2,srvs);
+        commandes->PSSetShader(etalonnagePixel.Get(),nullptr,0);
+        commandes->Draw(3,0);
+        ID3D11ShaderResourceView* vide[2]{};commandes->PSSetShaderResources(4,2,vide);
+    }
+    void ecrireEtapeRailsQA(ID3D11ShaderResourceView* vue,const std::filesystem::path& nom){
+        ComPtr<ID3D11Resource> res;vue->GetResource(&res);
+        ComPtr<ID3D11Texture2D> original;verifier(res.As(&original),"Source HDR de lecture");
+        D3D11_TEXTURE2D_DESC d{};original->GetDesc(&d);
+        if(d.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT||d.SampleDesc.Count!=1||d.MipLevels!=1)
+            throw std::runtime_error("Format HDR de diagnostic imprévu.");
+        d.Usage=D3D11_USAGE_STAGING;d.BindFlags=0;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;d.MiscFlags=0;
+        ComPtr<ID3D11Texture2D> copie;verifier(gpu->CreateTexture2D(&d,nullptr,&copie),"Lecture HDR de diagnostic");
+        commandes->CopyResource(copie.Get(),original.Get());
+        std::ofstream out(nom,std::ios::binary);
+        const uint32_t dimensions[]{d.Width,d.Height};
+        out.write(reinterpret_cast<const char*>(dimensions),sizeof(dimensions));
+        D3D11_MAPPED_SUBRESOURCE lecture{};
+        verifier(commandes->Map(copie.Get(),0,D3D11_MAP_READ,0,&lecture),"Copie CPU du diagnostic");
+        for(UINT y=0;y<d.Height;++y)
+            out.write(reinterpret_cast<const char*>(lecture.pData)+size_t(y)*lecture.RowPitch,d.Width*8);
+        commandes->Unmap(copie.Get(),0);
+        if(!out)throw std::runtime_error("Capture HDR indisponible.");
+    }
+#endif
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à
     // partir de la seule construction de l'appareil Direct3D.
     unsigned couleurs(const std::filesystem::path& bmp={}) {

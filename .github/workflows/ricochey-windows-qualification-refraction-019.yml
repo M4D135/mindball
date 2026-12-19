@@ -1,0 +1,56 @@
+name: Ricochey Windows — Qualification des masques du vrai rendu portrait
+on:
+  push:
+    branches: ['codex/ricochey-windows-qualification-refraction-019']
+permissions:
+  contents: read
+concurrency:
+  group: ricochey-windows-refraction-019-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  refraction-portrait:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler l’exécutable QA Win32
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-r019 -A x64 -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_DEMO_REALISATION_WIN=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-r019 --config Release --target Ricochey --parallel 3
+          exit $LASTEXITCODE
+      - name: Exécuter le vrai cockpit et capturer les masques de la caméra actualisée
+        shell: pwsh
+        run: |
+          ctest --test-dir build-r019 -C Release --verbose --no-tests=error --output-junit "$PWD/build-r019/Refraction-Portrait.xml" -R '^hud_cockpit_windows$'
+          $status = $LASTEXITCODE
+          if (Test-Path build-r019/Ricochey-Cockpit.txt) {
+            Select-String -Path build-r019/Ricochey-Cockpit.txt -Pattern 'projection GPU|focale|sas de la Chambre'
+          }
+          exit $status
+      - name: Comparer sans tolérance dans les deux ensembles de masques
+        shell: pwsh
+        run: |
+          python source/ferro/windows/verifier_refraction.py build-r019
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_refraction.py build-r019 DubRefraction
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-windows-refraction-019-exacte
+          path: |
+            build-r019/Refraction-Portrait.xml
+            build-r019/Ricochey-Cockpit.txt
+            build-r019/Refraction-*.bmp
+            build-r019/DubRefraction-*.bmp
+            build-r019/Refraction-*-Masques.txt
+            build-r019/DubRefraction-*-Masques.txt
+            build-r019/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 7

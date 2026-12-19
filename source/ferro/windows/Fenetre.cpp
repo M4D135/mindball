@@ -839,6 +839,35 @@ int essai(bool warp,const std::filesystem::path& log){
     gpu.couleurs(log.parent_path()/L"Pose-Serre-sans-plantes-D3D.bmp");
     out<<"Serre : "<<plantes<<" plantes triangulees, "<<pixelsSerre<<" pixels eclaires.\n";
     serre=serre&&plantes>10&&pixelsSerre>500;
+    {
+        // Réservé au binaire QA : témoin du corridor, pas le futur montage
+        // de l'Infini et pas une silhouette extérieure de vaisseau validée.
+        const auto dossier=log.parent_path();
+        const auto lire=[](const auto& p){
+            std::ifstream f(p,std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f),{});
+        };
+        const auto pose=image.vue.oeil;
+        const windemo::Point demi{image.vue.monde.x,image.vue.monde.y,0.f};
+        const auto position=windemo::Point{pose.x,pose.y,pose.z};
+        const auto visee=windemo::Point{pose.x-64.f,pose.y+35.f,pose.z+780.f};
+        const auto plan=windemo::fixe(position,visee,demi,true,true,false);
+        const auto temoin=dossier/L"Camera-Demo-QA-Originale.bmp", fixe=dossier/L"Camera-Demo-QA-Fixe.bmp";
+        const auto suite=dossier/L"Camera-Demo-QA-Suivi.bmp", repli=dossier/L"Camera-Demo-QA-Repli.bmp";
+        gpu.rendre(image,true,true,false,false);
+        const auto original=gpu.couleurs(temoin);
+        const bool oriente=gpu.rendreCameraDemoQA(image,plan)&&gpu.couleurs(fixe)>500;
+        const bool poursuite=gpu.rendreCameraDemoQA(image,windemo::poursuite(visee,demi,true,true,false))&&gpu.couleurs(suite)>500;
+        const bool refusable=!gpu.rendreCameraDemoQA(image,windemo::fixe(position,visee,demi,true,false,false));
+        gpu.rendre(image,true,true,false,false);
+        const auto restaurable=gpu.couleurs(repli);
+        const auto a=lire(temoin),b=lire(fixe),c=lire(suite),d=lire(repli);
+        const bool distinctions=oriente&&poursuite&&a.size()==b.size()&&a.size()==c.size()&&a!=b&&b!=c;
+        const bool exact=refusable&&original>500&&restaurable>500&&a==d;
+        serre=serre&&distinctions&&exact;
+        out<<"Camera Démo QA (seule) : deux axes distincts "<<distinctions
+           <<" ; repli original avec miroir octet identique "<<exact<<".\n";
+    }
     // Isoler la vraie déformation de la matière : signal d'onde identique
     // dans les deux images et seul le maillage relief est désactivé.
     const bool couloir=jeu.demarrer(ERicocheyRunMode::Episode1);

@@ -23,6 +23,9 @@
 #include <system_error>
 
 using Microsoft::WRL::ComPtr;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include "CameraDemo.hpp"
+#endif
 namespace win {
 inline void verifier(HRESULT r,const char* operation){
     if(FAILED(r))throw std::system_error(static_cast<int>(r),std::system_category(),operation);
@@ -91,6 +94,24 @@ class Moteur {
     ComPtr<ID3D11RenderTargetView> cible;
     ComPtr<ID3D11DepthStencilView> profondeur;
     ComPtr<ID3D11VertexShader> vertex;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    ComPtr<ID3D11VertexShader> vertexDemo;
+    ComPtr<ID3D11Buffer> constanteDemo;
+    const windemo::Plan* planCameraQA=nullptr;
+    bool initialiserCameraDemoQA(){
+        if(vertexDemo&&constanteDemo)return true;
+        try{
+            const D3D_SHADER_MACRO options[]={{"RICO_CAMERA_DEMO_QA","1"},{nullptr,nullptr}};
+            const auto code=compiler(ressources/L"Jeu.hlsl","tunnelDemo","vs_5_0",options);
+            verifier(gpu->CreateVertexShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,
+                     vertexDemo.ReleaseAndGetAddressOf()),"Sommet caméra Démo QA");
+            D3D11_BUFFER_DESC b{};b.ByteWidth=sizeof(windemo::Base);
+            b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+            verifier(gpu->CreateBuffer(&b,nullptr,constanteDemo.ReleaseAndGetAddressOf()),"Base caméra Démo QA");
+            return true;
+        }catch(const std::runtime_error&){return false;}
+    }
+#endif
     ComPtr<ID3D11PixelShader> pixel,haloPixel,etalonnagePixel,cockpitPixel;
     ComPtr<ID3D11Texture2D> cockpitTexture;
     ComPtr<ID3D11ShaderResourceView> cockpitVue;
@@ -183,9 +204,9 @@ class Moteur {
         g.sommets=static_cast<UINT>(data.size());g.pas=sizeof(T);
         return g;
     }
-    static ComPtr<ID3DBlob> compiler(const std::filesystem::path& hlsl,const char* entree,const char* profil){
+    static ComPtr<ID3DBlob> compiler(const std::filesystem::path& hlsl,const char* entree,const char* profil,const D3D_SHADER_MACRO* options=nullptr){
         ComPtr<ID3DBlob> code,msg;
-        const auto hr=D3DCompileFromFile(hlsl.c_str(),nullptr,nullptr,entree,profil,
+        const auto hr=D3DCompileFromFile(hlsl.c_str(),options,nullptr,entree,profil,
                                         D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&msg);
         if(FAILED(hr)&&msg)throw std::runtime_error(std::string(static_cast<char*>(msg->GetBufferPointer()),msg->GetBufferSize()));
         verifier(hr,"Compilation HLSL FERRO");
@@ -322,6 +343,19 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Ne modifie pas Scene/Partie, n'expose aucune commande joueur. Les
+    // passes non portées restent au cockpit tant que la base n'est pas valide.
+    bool rendreCameraDemoQA(const scene::Scene& scene,const windemo::Plan& plan){
+        // Faux : l'appelant reprend son rendu cockpit historique, avec
+        // SES propres paramètres (HUD, miroir, Confort et réfractions).
+        if(!windemo::active(plan.base)||scene.vue.ambiance.w>.5f||!initialiserCameraDemoQA())return false;
+        struct Nettoie{const windemo::Plan*& p;~Nettoie(){p=nullptr;}} garde{planCameraQA};
+        planCameraQA=&plan;
+        rendre(scene,true,false,false,false); // Pas de miroir, HUD ni réfraction axiale externes.
+        return true;
+    }
+#endif
     void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={},const oeilsas::Motif& oeil={},const Refraction& vision={}){
         if(!cible)return;
         archesVisible=0;veinesVisibles=0;
@@ -336,6 +370,18 @@ public:
         commandes->PSSetConstantBuffers(7,1,&optique);
         commandes->UpdateSubresource(optique,0,nullptr,&vision,0,0);
         commandes->UpdateSubresource(cb[6],0,nullptr,&volume,0,0);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(planCameraQA){
+            auto vue=plan.vue;
+            const auto o=planCameraQA->oeil;vue.oeil={o.x,o.y,o.z,0};
+            if(planCameraQA->focale>0.f)vue.projection.z=planCameraQA->focale;
+            ID3D11Buffer* base=constanteDemo.Get();
+            commandes->UpdateSubresource(base,0,nullptr,&planCameraQA->base,0,0);
+            commandes->VSSetConstantBuffers(8,1,&base);
+            commandes->VSSetShader(vertexDemo.Get(),nullptr,0);
+            commandes->UpdateSubresource(cb[1],0,nullptr,&vue,0,0);
+        }else
+#endif
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);
         commandes->UpdateSubresource(cb[4],0,nullptr,&plan.contactsSol,0,0);

@@ -16,6 +16,13 @@ cbuffer RefractionCapsule : register(b7) {
     float4 refractionProfil, refractionSignature;
     float4 refractionBilles[6], refractionCadres[2], refractionSas[4];
 };
+// Le chemin pilote ne contient ni registre ni condition caméra QA.
+#if defined(RICO_CAMERA_DEMO_QA)
+cbuffer BaseCameraDemo : register(b8) {float4 demoDroite,demoVerticale,demoAvant;};
+#define SOMMET_TUNNEL tunnelDemo
+#else
+#define SOMMET_TUNNEL tunnel
+#endif
 Texture2D couleur : register(t0);
 Texture2D relief : register(t1);
 Texture2D environnement : register(t2);
@@ -191,7 +198,7 @@ static void transeParoi(inout float3 q,inout float3 n,int face){
     n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
     q.xy=deplie;
 }
-Sortie tunnel(Entree entree) {
+Sortie SOMMET_TUNNEL(Entree entree) {
     Sortie v;
     float3 a=radians(angles.xyz);
     float3 q=centreMaillage.xyz+tourner(entree.positionLocale.xyz*tailleMaillage.xyz,a);
@@ -227,9 +234,19 @@ Sortie tunnel(Entree entree) {
     const float y=(miroir.x>.5f?2.f*miroir.y-q.y:q.y)-oeil.y;
     v.clip=float4((q.x-oeil.x)*projection.z/max(monde.y*aspect,1.f),-y*projection.z/max(monde.y,1.f),
         (z-2)*(12000.0f/11998.0f),z);
+#if defined(RICO_CAMERA_DEMO_QA)
+    if(demoDroite.w>.5f&&miroir.x<=.5f&&ambiance.w<=.5f){
+        const float3 relatif=q-oeil.xyz;
+        const float camX=dot(relatif,demoDroite.xyz),camY=dot(relatif,demoVerticale.xyz);
+        const float camZ=dot(relatif,demoAvant.xyz);
+        v.clip=float4(camX*projection.z/max(monde.y*aspect,1.f),-camY*projection.z/max(monde.y,1.f),
+                      (camZ-2)*(12000.0f/11998.0f),camZ);
+    }
+#endif
     v.uv=float2(entree.positionLocale.w,entree.normale.w);
     return v;
 }
+#undef SOMMET_TUNNEL
 float3 ciel(float3 r,float lod){
     const float3 ue=float3(r.z,r.x,-r.y);
     const float2 uv=float2(.5f+atan2(ue.y,ue.x)/6.28318530718f,acos(clamp(ue.z,-1.f,1.f))/3.14159265359f);

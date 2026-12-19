@@ -229,6 +229,35 @@ int essaiReprise(const std::filesystem::path& log){
           "Checkpoint illisible preserve octet pour octet");
     return 0;
 }
+bool verifierImpactReel(std::ostream& out){
+    Partie jeu;
+    if(!jeu.demarrer(ERicocheyRunMode::Episode1))return false;
+    jeu.fenetre(1100,690);
+    fx::Effets effets,bonus;
+    using B=ERicocheyPowerUpKind;
+    using E=ERicocheySimEvent;
+    bonus.bonus(B::Multi);
+    scene::Scene image;image.construire(jeu,1100,690,false,false,&bonus);
+    const bool bonusSilencieux=image.reflet.onde.w==0.f&&image.reflet.ondeBis.w==0.f;
+    unsigned observables=0,corrects=0;
+    for(unsigned i=0;i<960&&!jeu.perdu();++i){
+        jeu.pas(jeu.pilote());
+        effets.pas(jeu,{.05f,.6f,1.f,1.f},false);
+        for(const auto& e:jeu.evenements()){
+            if(e.Type!=E::WallBounce||!e.Aux)continue;
+            ++observables;
+            const auto contact=fx::Effets::impactParoi(e,jeu.etat().Travel,jeu.monde());
+            for(int j:{0,1}){
+                const auto onde=effets.onde(false,j);
+                if(onde.w>0.f&&std::abs(onde.x-contact.x)<.01f&&std::abs(onde.y-contact.y)<.01f&&
+                   std::abs(onde.z-contact.z)<.01f){++corrects;break;}
+            }
+        }
+    }
+    out<<"Onde physique : "<<corrects<<"/"<<observables<<" rebonds ancrés à la bille ; bonus seul sans onde "
+       <<(bonusSilencieux?"OK":"ECHEC")<<".\n";
+    return corrects>0&&bonusSilencieux;
+}
 int essai(bool warp,const std::filesystem::path& log){
     win::Moteur gpu(nullptr,warp,ressources());
     Partie jeu;
@@ -288,7 +317,7 @@ int essai(bool warp,const std::filesystem::path& log){
     out<<"Relief : "<<pixelsRelief<<" pixels eclaires ; comparaison geometrique.\n";
     serre=serre&&couloir&&pixelsRelief>500;
 #endif
-    const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre;
+    const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre&&verifierImpactReel(out);
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini
        <<" pixels eclaires, secteur "<<secteurInfini+1<<"; resultat "<<(ok?"OK":"ECHEC")<<'\n';
     return ok?0:4;

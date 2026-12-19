@@ -72,6 +72,8 @@ jobs:
           if ((Get-FileHash build-parite/Pose-Onde-Zero.bmp).Hash -ne (Get-FileHash build-parite/Pose-Onde-Hors-Portee.bmp).Hash) {
             throw 'Une onde hors de portée change des pixels en avance.'
           }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Ascenseur-Min.bmp build-parite/Pose-Mobile-Ascenseur-Max.bmp --min-pixels 300
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Guillotine-Min.bmp build-parite/Pose-Mobile-Guillotine-Max.bmp --min-pixels 300
           python source/ferro/windows/comparer_captures.py build-parite/Capsule-Windows-Repos.bmp build-parite/Capsule-Windows-Apres-6s.bmp --min-pixels 300
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash build-parite/Capsule-Windows-Repos.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Fin.bmp).Hash) {
@@ -120,6 +122,7 @@ jobs:
             build-parite/Pose-Relief-plat-D3D.bmp
             build-parite/Pose-Onde-*.bmp
             build-parite/Pose-Porte-Arrondie-*.bmp
+            build-parite/Pose-Mobile-*.bmp
             build-parite/Ricochey-WARP.txt
             build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Accueil.txt

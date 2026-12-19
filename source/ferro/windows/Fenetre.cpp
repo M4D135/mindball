@@ -561,6 +561,40 @@ int essai(bool warp,const std::filesystem::path& log){
             }else serre=false;
         }else serre=false;
     }else serre=false;
+    // Le même contour mobile, au même instant, sert au rendu et à la simulation.
+    for(const int secteur:{3,7}){
+        if(!jeu.demarrerInfiniQA(2,secteur,1)||jeu.stage().Gates.IsEmpty()){serre=false;continue;}
+        const auto& g=jeu.stage().Gates[0];
+        jeu.fenetre(1100,690);gpu.dimensionner(1100,690);
+        const auto& source=g.Holes[0];
+        float min=1e6f,max=-1e6f,tmin=0,tmax=0;
+        for(int p=0;p<=120;++p){
+            const auto t=source.Period*float(p)/120.f;
+            const auto h=FRicocheyLevelPack::EffectiveOpening(source,t,jeu.monde());
+            const float valeur=secteur==3?h.Y:h.Height;
+            if(valeur<min){min=valeur;tmin=t;}
+            if(valeur>max){max=valeur;tmax=t;}
+        }
+        bool phasesOK=max-min>(secteur==3?102.f:178.f);
+        for(const auto& [t,haute]:std::array<std::pair<float,bool>,2>{{{tmin,false},{tmax,true}}}){
+            jeu.poseQA(g.Z-680.f,g.Z-40.f,0,t);
+            image.construire(jeu,1100,690,false,false,nullptr,false,true,false,false);
+            const auto montage=std::find_if(image.objets.begin(),image.objets.end(),[&](const auto& o){
+                return o.porte>=0&&std::abs(o.pose.centre.z-g.Z)<.1f;
+            });
+            if(montage==image.objets.end()||image.portes[montage->porte].trous.IsEmpty()){phasesOK=false;continue;}
+            const auto& h=image.portes[montage->porte].trous[0];
+            const auto attendu=FRicocheyLevelPack::EffectiveOpening(source,jeu.temps(),jeu.monde());
+            phasesOK=phasesOK&&std::abs(h.Y-attendu.Y)<.001f&&std::abs(h.Height-attendu.Height)<.001f;
+            image.vue.oeil={0,0,g.Z-680.f,0};
+            gpu.lumiere(.15f,0,{},{});
+            gpu.rendre(image);
+            const auto nom=std::wstring(L"Pose-Mobile-")+(secteur==3?L"Ascenseur":L"Guillotine")+(haute?L"-Max.bmp":L"-Min.bmp");
+            phasesOK=phasesOK&&gpu.couleurs(log.parent_path()/nom)>500;
+        }
+        out<<"Porte mobile "<<g.Id<<" : amplitude "<<max-min<<" cm, contours WARP aux deux extrêmes "<<(phasesOK?"OK":"ECHEC")<<".\n";
+        serre=serre&&phasesOK;
+    }
 #endif
     const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre&&verifierImpactReel(out);
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini

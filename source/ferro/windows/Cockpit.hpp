@@ -198,7 +198,17 @@ public:
                 texte(x+5,top+28,274,21,titre,13,e.passageBoss?vert:encre,true);
             }
             if(!aide.empty()){
-                aideRentre=texte(x+6,top+49,272,25,aide,12,e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,3);
+                // Entre les instruments latéraux, au-dessus du bord du cockpit.
+                // L'ouverture et la trajectoire gardent le milieu de l'image.
+                const int marge=std::max(62,int(w*.119f))+15;
+                const int largeur=std::min(w-2*marge,310);
+                const int bas=y-29;
+                if(largeur>20){
+                    const int gauche=(w-largeur)/2;
+                    cadre(gauche,bas,largeur,25,RGB(14,24,33),RGB(49,79,91));
+                    aideRentre=texte(gauche+5,bas+1,largeur-10,23,aide,11,
+                        e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,4);
+                }
             }else if(!e.nbSceaux){
                 texte(x+4,top+49,276,26,txt,11,e.sortie?vert:encre,true);
             }
@@ -210,9 +220,13 @@ public:
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
         if(e.pause){
-            cadre(w/2-132,h/2-32,264,64,noir,cyan);
-            texte(w/2-128,h/2-28,256,28,L"PAUSE",15,encre,true);
-            texte(w/2-128,h/2,256,24,L"ÉCHAP / A : REPRENDRE   ·   T / Y : TITRE",11,encre,true,true,2);
+            const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
+            cadre(w/2-146,h/2-42,292,84,noir,cyan);
+            texte(w/2-142,h/2-38,284,24,tr(L"PAUSE",L"PAUSED",L"PAUSA"),15,encre,true);
+            texte(w/2-142,h/2-13,284,21,tr(L"ÉCHAP / A : REPRENDRE · T / Y : TITRE",
+                L"ESC / A: RESUME · T / Y: TITLE",L"ESC / A: CONTINUAR · T / Y: INICIO"),11,encre,true,true,3);
+            texte(w/2-142,h/2+9,284,23,tr(L"D : DÉMO DEPUIS LE TITRE · C : CONFORT",
+                L"D: DEMO FROM TITLE · C: COMFORT",L"D: DEMO DESDE INICIO · C: CONFORT"),10,calme,true,true,3);
         }
         GdiFlush();
         precedent=e;return true;

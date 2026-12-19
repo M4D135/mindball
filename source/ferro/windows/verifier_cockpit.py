@@ -37,3 +37,22 @@ if __name__ == "__main__":
     fraction = sum(pause[(y*w+x)*3:(y*w+x)*3+3] != confort[(y*w+x)*3:(y*w+x)*3+3]
                    for y in range(h*46//100, h*54//100) for x in range(w//3, 2*w//3))
     assert fraction > 100, fraction
+
+    # Même pose et même panneau de boss, la seule commande est sa langue.
+    # L'aide doit changer des pixels vers le bas sans repeindre l'axe du sas.
+    taille, francais = lire(dossier / "Cockpit-Aide-FR.bmp")
+    t_en, anglais = lire(dossier / "Cockpit-Aide-EN.bmp")
+    t_es, espagnol = lire(dossier / "Cockpit-Aide-ES.bmp")
+    assert taille == t_en == t_es
+    w, h = taille
+    for nom, texte in (("EN", anglais), ("ES", espagnol)):
+        delta_bas = delta_axe = 0
+        for y in range(h):
+            for x in range(w // 3, 2 * w // 3):
+                i = 3 * (y * w + x)
+                if francais[i:i + 3] == texte[i:i + 3]:
+                    continue
+                delta_bas += y >= .84 * h
+                delta_axe += .37 * h <= y <= .65 * h
+        assert delta_bas > 20 and delta_axe == 0, (nom, delta_bas, delta_axe)
+        print(f"Aide {nom}: {delta_bas} pixels en bas, axe exact.")

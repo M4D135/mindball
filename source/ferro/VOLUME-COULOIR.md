@@ -393,3 +393,47 @@ Le banc ne couvre pas les retours capturés par la raquette dans cette
 variante d'essai, les portes doubles, le jeu de bout en bout, ou un
 recouvrement du paraître de toutes les ailes du vaisseau. Il ne présente
 ni fenêtre de jeu public ni nouveau mode prêt à livrer.
+
+### Parcours court et complet, en CPU seulement
+
+Le banc `ParcoursVolume` utilise le défi natif existant en mode combiné
+(gauche puis montée), les cinq vrais sas fixes du volume et le
+butoir final. Arrivée du défi : arc 6000 cm, après le cinquième sas
+mais avant le butoir sûr. Ce repère termine un **défi QA**, pas le Voyage
+ni l'Infini. Le sas mobile qualifié par les tests séparés n'est pas
+superposé à ce parcours fixe.
+
+1. Un service réel puis une visée volontairement décentrée et sans
+   avance produit un seul vrai raté au pas 521. La tentative est
+   terminée. Le redépart doit être demandé explicitement et repart du
+   pont d'origine, pas d'un état volé en cours de jeu. Un état
+   géométrique ambigu n'est jamais déclaré un simple raté rachetable.
+2. En repartant réellement du même point, les seules commandes sont
+   avance, visée et service/prise. Le joueur de test estime une cible
+   de renvoi en extrapolant la ligne mondiale — il ne connaît pas
+   les prochains chocs. Arrivée en 1500 pas (12,5 s simulées), arc
+   6001,448873 cm, cinq sas, quatre raccords, trois services au total,
+   trois prises et seize contacts matériels. La bille est libre aux
+   quatre raccords ; 1396 pas sans contact conservent exactement sa
+   vitesse mondiale. Les dimensions et la vitesse ne sont pas
+   assouplies pour aider ce pilote.
+3. Chaque intervalle de mouvement du véritable corps de sécurité et
+   de la raquette est certifié sans chevauchement contre les triangles
+   des quatre parois, du butoir et des cinq sas. Il y a 1500
+   certificats de séparation, pas seulement 1500 poses sans
+   chevauchement. Le rejeu des commandes enregistrées reproduit
+   exactement les mêmes états et événements de contact, sans pilote
+   ni traitement spécial aux raccords.
+
+Avec `RICOCHEY_QA_TRACE_PARCOURS_VOLUME=/tmp/ordres-volume.txt`, le test
+sauve seulement les commandes légales. L'exécutable CPU
+`test-ParcoursVolume --rejouer /tmp/ordres-volume.txt` relit ces
+commandes à partir du vrai départ. Aucun lien au profil utilisateur.
+
+Avant une intégration à Voyage/Infini il reste : définir les vraies fins
+de secteurs, transitions longues, les quatre sens combinables au fil
+d'une génération, le budget de calcul en natif, les objets ou portes
+mobiles non certifiés dans cette même course, vraies collisions de navette
+et de la raquette en rotation, les vies/service/extra-billes et pouvoirs,
+la reprise avec version et la couverture chez le joueur. Pas de nouveau
+rendu natif, GPU, comportement public ni modification Windows dans ce lot.

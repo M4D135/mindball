@@ -20,7 +20,7 @@
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
-constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109;
+constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,LangueFR=201,LangueEN=202,LangueES=203;
 std::wstring large(std::string_view texte){
     if(texte.empty())return {};
     const auto taille=static_cast<int>(texte.size());
@@ -52,6 +52,7 @@ struct Application {
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
     bool tailleCapture=false;
     int selection=Voyage;
+    win::LangueAide langueAide=win::LangueAide::Francais;
     win::CibleAccueil focusTitre=win::CibleAccueil::Aucune;
     win::ImagePont pont;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
@@ -136,6 +137,12 @@ struct Application {
         agirAccueil(choix,int((opts.x+opts.w*.5f)*l.sx()),int((opts.y+opts.h)*l.sy()));
     }
     void action(int n){
+        if(n>=LangueFR&&n<=LangueES){
+            langueAide=win::LangueAide(n-LangueFR);
+            const auto options=GetSubMenu(GetMenu(fenetre),1);
+            if(const auto langue=GetSubMenu(options,3))CheckMenuRadioItem(langue,LangueFR,LangueES,n,MF_BYCOMMAND);
+            return;
+        }
         if(presentation){quitterDemo();return;}
         if(n==Demo){commencerDemo();return;}
         if(n==Voyage||n==Infini)commencer(n);
@@ -200,7 +207,7 @@ struct Application {
         if(avecCockpit){
             const auto& e=jeu.etat();
             const bool turbo=(droite||boost)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
-            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation)))
+            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
         rendu->rendre(cadre,true,true,avecCockpit,presenter);
@@ -465,6 +472,13 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t2");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
     AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
     AppendMenuW(reglages,MF_STRING,Confort,L"Mode confort\tC");AppendMenuW(reglages,MF_STRING,Muet,L"Couper le son\tM");
+    AppendMenuW(reglages,MF_SEPARATOR,0,nullptr);
+    const auto langue=CreatePopupMenu();
+    AppendMenuW(langue,MF_STRING,LangueFR,L"Français");
+    AppendMenuW(langue,MF_STRING,LangueEN,L"English");
+    AppendMenuW(langue,MF_STRING,LangueES,L"Español");
+    CheckMenuRadioItem(langue,LangueFR,LangueES,LangueFR,MF_BYCOMMAND);
+    AppendMenuW(reglages,MF_POPUP,reinterpret_cast<UINT_PTR>(langue),L"Langue de l’aide en vol");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
@@ -615,6 +629,27 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
           "Vraie petite fenêtre portrait avec Confort et HUD");
     exige(a.w==409&&a.h==606&&a.cockpit.compteurComplet(),
           "409x606 : les glyphes complets de 106 / 160 entrent dans la colonne, sans ellipse");
+    using Phase=consignevoyage::Phase;
+    exige(info.phase==Phase::Duel&&!info.passageBoss,"Le boss fermé conseille de viser les modules");
+    const wchar_t* langues[]={L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS"};
+    const wchar_t* fichiers[]={L"Cockpit-Aide-FR.bmp",L"Cockpit-Aide-EN.bmp",L"Cockpit-Aide-ES.bmp"};
+    for(int k=0;k<3;++k){
+        SendMessageW(f,WM_COMMAND,LangueFR+k,0);
+        const auto menu=GetSubMenu(GetSubMenu(GetMenu(f),1),3);
+        exige(menu&&(GetMenuState(menu,LangueFR+k,MF_BYCOMMAND)&MF_CHECKED)!=0&&
+              photo(fichiers[k],true)>100&&a.cockpit.aideComplete()&&a.cockpit.aideAffichee()==langues[k],
+              "Menu réel change la langue; aide du boss rendue en entier");
+    }
+    const auto phases=[&](consignevoyage::Etat e,Phase p){return consignevoyage::lire(e)==p;};
+    exige(phases({false,true,false,false,false,0,0,0},Phase::Viser)&&
+          phases({false,true,false,false,false,0,1,0},Phase::Renvoyer)&&
+          phases({false,true,false,false,false,6,1,0},Phase::SasInitial)&&
+          phases({false,true,true,false,false,6,1,0},Phase::Avancer)&&
+          phases({true,false,false,true,false,4,1,4},Phase::Relancer)&&
+          phases({false,false,false,true,false,4,1,4},Phase::SasBossOuvre)&&
+          phases({false,false,false,true,true,4,1,4},Phase::Avancer),
+          "Règles partagées : retour, service, sas réellement franchissable");
+    SendMessageW(f,WM_COMMAND,LangueFR,0);
     SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
     exige(a.pause&&photo(L"Cockpit-Windows-Pause.bmp",true)>100,"Échap met en pause et peint le bandeau");
     exige(a.jeu.sauvegardeVoyage()==avant,"Le rendu et le redimensionnement sont sans effet sur la progression");

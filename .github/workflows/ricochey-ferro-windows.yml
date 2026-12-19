@@ -113,6 +113,7 @@ jobs:
             build-parite/Ricochey-Accueil.txt
             build-parite/Ricochey-Cockpit.txt
             build-parite/Cockpit-Windows-*.bmp
+            build-parite/Cockpit-Aide-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
             build-parite/Accueil-Windows-Voyage.bmp

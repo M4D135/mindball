@@ -2,6 +2,8 @@
 #include <windows.h>
 #include "../Partie.hpp"
 #include "../BossVoyage.hpp"
+#include "../ConsigneVoyage.hpp"
+#include "../Son.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -12,21 +14,44 @@
 #include <string>
 
 namespace win {
+enum class LangueAide { Francais, Anglais, Espagnol };
+inline const wchar_t* traduire(LangueAide langue,const wchar_t* fr,const wchar_t* en,const wchar_t* es){
+    return langue==LangueAide::Anglais?en:langue==LangueAide::Espagnol?es:fr;
+}
+inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,bool boss){
+    using P=consignevoyage::Phase;
+    switch(phase){
+        case P::Viser:return traduire(langue,L"SUIS LA BILLE · SOURIS",L"TRACK THE BALL · MOUSE",L"SIGUE LA BOLA · RATÓN");
+        case P::Renvoyer:return traduire(langue,L"RENVOIE LA BILLE SUR LES CIBLES",L"RETURN THE BALL AT THE TARGETS",L"DEVUELVE LA BOLA A LOS BLANCOS");
+        case P::Relancer:return traduire(langue,L"RELANCE · ESPACE",L"SERVE · SPACE",L"LANZA · ESPACIO");
+        case P::Avancer:return boss?traduire(langue,L"AVANCE · ESPACE",L"DRIVE · SPACE",L"AVANZA · ESPACIO"):
+            traduire(langue,L"SAS OUVERT · ESPACE",L"AIRLOCK OPEN · SPACE",L"ESCLUSA ABIERTA · ESPACIO");
+        case P::Duel:return traduire(langue,L"RENVOIE LA BILLE SUR LES MODULES",L"RETURN THE BALL AT THE MODULES",L"DEVUELVE LA BOLA A LOS MÓDULOS");
+        default:return L"";
+    }
+}
 struct EtatCockpit {
     int section,chapitre,total,cibles,sceaux,nbSceaux,cap,percee,vitesse,vies,score,combo,secondesDemo;
     bool portrait,voyage,ancre,sortie,charge,lancer,turbo,armure,confort,link,alerte,pause;
     std::wstring nom;
+    LangueAide langue;
+    consignevoyage::Phase phase;
+    bool passageBoss;
     bool operator==(const EtatCockpit&)const=default;
 };
-inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false){
+inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false,LangueAide langue=LangueAide::Francais){
     const auto& e=j.etat();
     const auto ch=j.chapitreVoyage(e.Stage);
-    return {e.Stage+1,ch,j.nbStages(),j.ciblesArcade(),j.noyauxDetruits(),
-        bossvoyage::estBoss(j.stage())?bossvoyage::requis(j.stage()):0,j.polariteVoyage(),
+    const bool boss=bossvoyage::estBoss(j.stage());
+    const int requis=boss?bossvoyage::requis(j.stage()):0,cibles=j.ciblesArcade(),sceaux=j.noyauxDetruits();
+    const bool passage=boss&&son::detail::passageBoss(j.stage(),j.monde(),j.temps());
+    const auto phase=consignevoyage::lire({e.bBallStuck,ch==0&&j.ancreVoyage(ch),j.sortieArcade(),
+        boss,passage,boss?sceaux:cibles,e.Volleys,requis});
+    return {e.Stage+1,ch,j.nbStages(),cibles,sceaux,requis,j.polariteVoyage(),
         int(std::clamp(e.PierceTime/7.f,0.f,1.f)*32),int(std::max(e.Speed,0.f)/10)*10,
         e.Lives,e.Score,e.Combo,demo?std::max(0,int(Partie::secondesPresentation)-int(e.Tick/120)):-1,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
         j.chargePrise()||j.chargeExpiree(),e.bBallStuck,turbo,e.bShield,confort,
-        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom)};
+        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom),langue,phase,passage};
 }
 class Cockpit {
     HDC dc=nullptr;
@@ -34,7 +59,8 @@ class Cockpit {
     HGDIOBJ ancienne=nullptr;
     void* pixels=nullptr;
     int w=0,h=0;
-    bool compteurRentre=false;
+    bool compteurRentre=false,aideRentre=false;
+    std::wstring aide;
     std::optional<EtatCockpit> precedent;
     void fermer(){
         if(image){SelectObject(dc,ancienne);DeleteObject(image);image=nullptr;}
@@ -51,6 +77,8 @@ public:
     unsigned hauteur()const{return h;}
     const void* octets()const{return pixels;}
     bool compteurComplet()const{return compteurRentre;}
+    bool aideComplete()const{return aideRentre;}
+    const std::wstring& aideAffichee()const{return aide;}
     bool tracer(const EtatCockpit& e){
         if(precedent==e)return false;
         const int W=e.portrait?440:956,H=e.portrait?956:440;
@@ -82,16 +110,25 @@ public:
             const auto pen=CreatePen(PS_SOLID,ep,c);const auto old=SelectObject(dc,pen);
             Polyline(dc,p.begin(),int(p.size()));SelectObject(dc,old);DeleteObject(pen);
         };
-        auto texte=[&](int x,int y,int a,int b,const std::wstring& mot,int size,COLORREF c,bool centre=false,bool verifier=false){
-            const auto f=CreateFontW(-std::lround(size*(e.portrait?1.24f:1.f)),0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
-            const auto old=SelectObject(dc,f);SetTextColor(dc,c);SetBkMode(dc,TRANSPARENT);
-            RECT r{x,y,x+a,y+b};
-            SIZE emprise{};
-            const bool rentre=!verifier||(GetTextExtentPoint32W(dc,mot.data(),int(mot.size()),&emprise)&&emprise.cx<=a&&emprise.cy<=b);
-            DrawTextW(dc,mot.c_str(),-1,&r,DT_SINGLELINE|DT_NOPREFIX|DT_VCENTER|DT_END_ELLIPSIS|(centre?DT_CENTER:DT_LEFT));
-            SelectObject(dc,old);DeleteObject(f);
-            return rentre;
+        auto texte=[&](int x,int y,int a,int b,const std::wstring& mot,int size,COLORREF c,bool centre=false,
+                       bool verifier=false,int reserve=0){
+            const auto nominal=int(std::lround(size*(e.portrait?1.24f:1.f)));
+            for(int corps=nominal;corps>=nominal-reserve;--corps){
+                const auto f=CreateFontW(-corps,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
+                const auto old=SelectObject(dc,f);
+                SIZE emprise{};
+                const bool rentre=!verifier||(GetTextExtentPoint32W(dc,mot.data(),int(mot.size()),&emprise)&&emprise.cx<=a&&emprise.cy<=b);
+                if(rentre||corps==nominal-reserve){
+                    SetTextColor(dc,c);SetBkMode(dc,TRANSPARENT);
+                    RECT r{x,y,x+a,y+b};
+                    DrawTextW(dc,mot.c_str(),-1,&r,DT_SINGLELINE|DT_NOPREFIX|DT_VCENTER|DT_END_ELLIPSIS|(centre?DT_CENTER:DT_LEFT));
+                    SelectObject(dc,old);DeleteObject(f);
+                    return rentre;
+                }
+                SelectObject(dc,old);DeleteObject(f);
+            }
+            return false;
         };
         box(0,0,w,h,RGB(0,0,0)); // Noir réservé au masque transparent HLSL.
         const int y=int(h*(e.portrait?.93f:.94f)),aile=int(w*(e.portrait?.15f:.17f));
@@ -113,7 +150,8 @@ public:
                                       (e.alerte?(e.portrait?L"CHOC COQUE":L"TURBO COUPÉ"):e.lancer?(e.portrait?L"EN ATTENTE":L"BILLE AU REPOS"):e.turbo?L"TURBO":std::to_wstring(e.vitesse));
             texte(ix+5,iy+15,iw-10,22,texteBas,e.portrait?9:10,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan));
         }
-        compteurRentre=false;
+        compteurRentre=aideRentre=false;
+        aide.clear();
         if(e.voyage){
             const int x=w/2-142,top=e.portrait?28:18;
             constexpr const wchar_t* secteurs[]={L"EFFACEMENT 6",L"RÉSONANCE",L"ESSAIM",L"OBSERVATOIRE",L"DÉPHASEUR",L"VORTEX",L"HORIZON"};
@@ -127,14 +165,32 @@ public:
             if(e.chapitre==2&&e.ancre){
                 box(x+30,top+33,224,6,acier);box(x+30,top+33,224*e.percee/32,6,vert);
             }
-            const auto txt=e.nbSceaux?(e.sceaux==e.nbSceaux?L"SAS · OUVERTURE":L"MODULES NEUTRALISÉS  "+std::to_wstring(e.sceaux)+L" / "+std::to_wstring(e.nbSceaux)):
-                !e.ancre?L"RAMÈNE LA BILLE · OUVRE LE PASSAGE":e.chapitre>=6?L"VERS LA LUMIÈRE":
-                e.chapitre==5?L"SUIS LES ANNEAUX RONDS ET OVALES":
-                e.chapitre==4?(e.cap<0?L"VOIE AZUR":e.cap>0?L"VOIE AMBRE":L"VOIE NEUTRE"):
-                e.chapitre==3?L"AZUR À GAUCHE · AMBRE À DROITE":
-                e.chapitre==2?(e.percee?L"PERCÉE ACTIVE":e.charge?L"FRANCHIS LA FORMATION":L"CAPTE LA CHARGE AVEC LA RAQUETTE"):
-                e.chapitre==1?L"SUIS LA BILLE":e.sortie?L"SAS OUVERT · AVANCE":e.cibles==6?L"OUVERTURE DU SAS":L"BRISE LES SIX CIBLES";
-            texte(x+4,top+49,276,26,txt,11,e.sortie?vert:encre,true);
+            const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
+            const auto txt=!e.ancre?tr(L"RAMÈNE LA BILLE · OUVRE LE PASSAGE",L"RETURN THE BALL · FIND THE OPENING",L"DEVUELVE LA BOLA · BUSCA EL PASO"):
+                e.chapitre>=6?tr(L"VERS LA LUMIÈRE",L"INTO THE LIGHT",L"HACIA LA LUZ"):
+                e.chapitre==5?tr(L"SUIS LES ANNEAUX RONDS ET OVALES",L"THREAD THE ROUND AND OVAL RINGS",L"CRUZA LOS ANILLOS CIRCULARES Y OVALES"):
+                e.chapitre==4?(e.cap<0?tr(L"VOIE AZUR",L"AZURE ROUTE",L"RUTA AZUL"):
+                    e.cap>0?tr(L"VOIE AMBRE",L"AMBER ROUTE",L"RUTA ÁMBAR"):tr(L"VOIE NEUTRE",L"NEUTRAL ROUTE",L"RUTA NEUTRA")):
+                e.chapitre==3?tr(L"AZUR À GAUCHE · AMBRE À DROITE",L"AZURE LEFT · AMBER RIGHT",L"AZUL IZQ. · ÁMBAR DER."):
+                e.chapitre==2?(e.percee?tr(L"PERCÉE ACTIVE",L"PIERCE ACTIVE",L"PERFORACIÓN ACTIVA"):
+                    e.charge?tr(L"FRANCHIS LA FORMATION",L"THROUGH THE FORMATION",L"CRUZA LA FORMACIÓN"):
+                    tr(L"CAPTE LA CHARGE AVEC LA RAQUETTE",L"CATCH THE CHARGE WITH THE PADDLE",L"CAPTURA LA CARGA CON LA PALA")):
+                e.chapitre==1?tr(L"SUIS LA BILLE",L"FOLLOW THE BALL",L"SIGUE LA BOLA"):
+                e.sortie?tr(L"SAS OUVERT · AVANCE",L"AIRLOCK OPEN · GO",L"ESCLUSA ABIERTA · AVANZA"):
+                e.cibles==6?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):
+                tr(L"BRISE LES SIX CIBLES",L"BREAK ALL SIX TARGETS",L"ROMPE LOS SEIS BLANCOS");
+            aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0);
+            if(e.nbSceaux){
+                const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
+                    e.sceaux==e.nbSceaux?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):
+                    std::wstring(tr(L"MODULES",L"MODULES",L"MÓDULOS"))+L"   "+std::to_wstring(e.sceaux)+L" / "+std::to_wstring(e.nbSceaux);
+                texte(x+5,top+28,274,21,titre,13,e.passageBoss?vert:encre,true);
+            }
+            if(!aide.empty()){
+                aideRentre=texte(x+6,top+49,272,25,aide,12,e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,3);
+            }else if(!e.nbSceaux){
+                texte(x+4,top+49,276,26,txt,11,e.sortie?vert:encre,true);
+            }
         }else{
             cadre(w/2-105,18,210,41,noir,cyan);
             const bool tuto=e.secondesDemo>=0;

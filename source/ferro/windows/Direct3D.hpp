@@ -27,6 +27,29 @@ struct PoseGeometrie {scene::V centre, taille, commande;};
 static_assert(sizeof(PoseGeometrie)==48);
 struct Passe {scene::V miroir, composition, impact, eclat;};
 static_assert(sizeof(Passe)==64);
+struct TranseVolume {scene::V dose;std::array<float,16> sas;};
+static_assert(sizeof(TranseVolume)==80);
+inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& effets,bool confort,bool teinte=true){
+    TranseVolume volume{};
+    const auto dose=effets.doseCapsule(confort);
+    if(dose<=.001f)return volume;
+    std::array<std::pair<float,float>,16> repere{};
+    size_t compte=0;
+    for(const auto& o:plan.objets)if(o.porte>=0){
+        const float z=o.pose.centre.z;
+        const auto valeur=std::pair{std::abs(z-plan.vue.oeil.z),z};
+        auto fin=repere.begin()+compte;
+        auto it=std::lower_bound(repere.begin(),fin,valeur);
+        if(it==repere.end())continue;
+        if(fin==repere.end())--fin;
+        else ++compte;
+        std::move_backward(it,fin,fin+1);
+        *it=valeur;
+    }
+    for(size_t i=0;i<compte;++i)volume.sas[i]=repere[i].second;
+    volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)),float(compte)};
+    return volume;
+}
 struct CibleHDR {
     ComPtr<ID3D11RenderTargetView> couleur;
     ComPtr<ID3D11ShaderResourceView> source;
@@ -69,11 +92,11 @@ class Moteur {
     scene::V impact{},eclat{};
     ComPtr<ID3D11InputLayout> disposition;
     ComPtr<ID3D11RasterizerState> raster;
-    std::array<ComPtr<ID3D11Buffer>,6> constantes;
+    std::array<ComPtr<ID3D11Buffer>,7> constantes;
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
-    Maillage grilleOnde,ferruresCockpit;
+    Maillage grilleOnde,peauCapsule,ferruresCockpit;
     std::map<int,Porte> portesActives;
     std::filesystem::path ressources;
     Surfaces surfaces;
@@ -189,8 +212,8 @@ public:
         D3D11_RASTERIZER_DESC d{};
         d.FillMode=D3D11_FILL_SOLID;d.CullMode=D3D11_CULL_NONE;d.DepthClipEnable=TRUE;
         verifier(gpu->CreateRasterizerState(&d,&raster),"Rasterizer D3D11");
-        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol),sizeof(Passe)};
-        for(unsigned i=0;i<6;++i){
+        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol),sizeof(Passe),sizeof(TranseVolume)};
+        for(unsigned i=0;i<7;++i){
             D3D11_BUFFER_DESC b{};
             b.ByteWidth=tailles[i];b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             verifier(gpu->CreateBuffer(&b,nullptr,&constantes[i]),"Constantes de rendu");
@@ -225,6 +248,7 @@ public:
         formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
         formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
         grilleOnde=charger(reliefparoi::maillage<Sommet>());
+        peauCapsule=charger(reliefparoi::maillage<Sommet>(14,72));
         ferruresCockpit=charger(cockpitmetal::maillage<Sommet>());
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_ANISOTROPIC;
@@ -277,14 +301,15 @@ public:
         }
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
-    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true){
+    void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={}){
         if(!cible)return;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
         commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandes->VSSetShader(vertex.Get(),nullptr,0); commandes->PSSetShader(pixel.Get(),nullptr,0);
-        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get(),constantes[5].Get()};
-        commandes->VSSetConstantBuffers(0,6,cb);commandes->PSSetConstantBuffers(0,6,cb);
+        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get(),constantes[5].Get(),constantes[6].Get()};
+        commandes->VSSetConstantBuffers(0,7,cb);commandes->PSSetConstantBuffers(0,7,cb);
+        commandes->UpdateSubresource(cb[6],0,nullptr,&volume,0,0);
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);
         commandes->UpdateSubresource(cb[4],0,nullptr,&plan.contactsSol,0,0);
@@ -321,6 +346,12 @@ public:
                 commandes->IASetVertexBuffers(0,1,&b,&maillage.pas,&zero);
                 commandes->Draw(maillage.sommets,0);
             };
+            if(volume.dose.x>.001f&&o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol&&o.pose.taille.z>180.f){
+                const auto& c=o.pose.centre;const auto& t=o.pose.taille;const auto& d=plan.vue.monde;
+                const int face=t.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
+                               t.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
+                if(face){emet(peauCapsule,{c,t,{float(face),0,0,0}});return;}
+            }
             if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol){
                 int face=0;
                 reliefparoi::Intervalle zone{};

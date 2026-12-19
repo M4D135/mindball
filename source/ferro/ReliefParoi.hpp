@@ -15,13 +15,13 @@ inline float portee(float phase){
 }
 struct Intervalle{float debut,fin;};
 template<class Sommet>
-std::vector<Sommet> maillage(){
+std::vector<Sommet> maillage(int nt=travers,int nz=longueur){
     std::vector<Sommet> m;
-    m.reserve(travers*longueur*6);
+    m.reserve(nt*nz*6);
     auto ajouter=[&](int i,int j){
-        m.push_back({{float(i)/travers-.5f,float(j)/longueur-.5f,0.f,0.f},{0.f,0.f,1.f,0.f}});
+        m.push_back({{float(i)/nt-.5f,float(j)/nz-.5f,0.f,0.f},{0.f,0.f,1.f,0.f}});
     };
-    for(int j=0;j<longueur;++j)for(int i=0;i<travers;++i){
+    for(int j=0;j<nz;++j)for(int i=0;i<nt;++i){
         ajouter(i,j);ajouter(i+1,j);ajouter(i+1,j+1);
         ajouter(i,j);ajouter(i+1,j+1);ajouter(i,j+1);
     }

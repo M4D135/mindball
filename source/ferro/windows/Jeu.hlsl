@@ -11,6 +11,7 @@ cbuffer Lumiere : register(b2) {
 cbuffer Geometrie : register(b3) {float4 centreMaillage, tailleMaillage, commandeRelief;};
 cbuffer EmpreintesSol : register(b4) {float4 empreintes[12], parametres[12], compteur, appuis, poidsAppuis;};
 cbuffer ParametresPasse : register(b5) {float4 miroir, composition, impact, eclat;};
+cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];};
 Texture2D couleur : register(t0);
 Texture2D relief : register(t1);
 Texture2D environnement : register(t2);
@@ -75,13 +76,61 @@ static void reliefParoi(inout float3 q,inout float3 n,float2 st,int face,
     q-=n*d;
     n=normalize(n+axe*pente.x+float3(0,0,pente.y));
 }
+static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
+    const float2 normalise=q.xy/max(demi,float2(1.f,1.f));
+    const float u=normalise.x,v=normalise.y;
+    const float t=dose.y*.91f;
+    const float z=q.z*.0037f;
+    const int genre=int(dose.z)%4;
+    const float alt=sin(z+t+1.6f*u*v);
+    float2 lobes;
+    if(genre==0)lobes=float2(alt,sin(z*.86f+t*1.12f-1.6f*u*v));
+    else if(genre==1)lobes=float2(sin(z*1.17f+t+.88f*v),sin(z*1.41f-t+.72f*u));
+    else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
+    else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
+    const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    return .17f+.135f*lobes+.028f*contre;
+}
+static float2 champCapsule(float3 q,float2 demi,float4 dose,float attache){
+    return q.xy*(1.f+dose.x*attache*gonflementCapsule(q,demi,dose));
+}
+static void transeParoi(inout float3 q,inout float3 n,int face){
+    if(visionDose.x<=.001f)return;
+    const float avant=q.z-oeil.z;
+    if(avant<=95.f||avant>=7350.f)return;
+    float distance=1200.f,d2=1200.f;
+    const float pas=3.f;
+    const uint count=uint(visionDose.w);
+    for(uint i=0;i<count;++i){
+        const float delta=q.z-visionSas[i>>2][i&3];
+        distance=min(distance,abs(delta));
+        d2=min(d2,abs(delta+pas));
+    }
+    const float attache=smoothstep(95.f,360.f,avant)*(1.f-smoothstep(4900.f,7350.f,avant))*
+                         smoothstep(40.f,264.f,distance);
+    if(attache<=.0001f)return;
+    const float2 demi=monde.xy;
+    const float2 deplie=champCapsule(q,demi,visionDose,attache);
+    // Normale issue du même champ local, pas d’un faux relief de texture.
+    const bool cote=abs(face)==1;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    const float2 transverse=champCapsule(q+pas*axe,demi,visionDose,attache)-deplie;
+    const float attacheZ=smoothstep(95.f,360.f,avant+pas)*(1.f-smoothstep(4900.f,7350.f,avant+pas))*
+                         smoothstep(40.f,264.f,d2);
+    const float2 longitudinal=champCapsule(q+float3(0,0,pas),demi,visionDose,attacheZ)-deplie;
+    const float3 N=normalize(cross(float3(transverse,0),float3(longitudinal,pas)));
+    n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
+    q.xy=deplie;
+}
 Sortie tunnel(Entree entree) {
     Sortie v;
     float3 a=radians(angles.xyz);
     float3 q=centreMaillage.xyz+tourner(entree.positionLocale.xyz*tailleMaillage.xyz,a);
     float3 n=normalize(tourner(entree.normale.xyz/max(tailleMaillage.xyz,float3(.01f,.01f,.01f)),a));
-    if((int)commandeRelief.x!=0)
+    if((int)commandeRelief.x!=0){
         reliefParoi(q,n,entree.positionLocale.xy,(int)commandeRelief.x,centreMaillage,tailleMaillage,onde,ondeBis,rythme);
+        transeParoi(q,n,(int)commandeRelief.x);
+    }
     if((int)centre.w==14&&rythme.z>.001f){
         const float haut=smoothstep(.04f,.79f,.5f-entree.positionLocale.y);
         const float souffle=sin(6.28318530718f*rythme.y+q.z*.005f);
@@ -318,6 +367,18 @@ float4 surface(Sortie v) : SV_Target {
         float bord=smoothstep(.34f,.9f,max(abs(q.x)/max(monde.x,1.f),abs(q.y)/max(monde.y,1.f)));
         float onde=.5f+.5f*sin(q.z*(.013f+abs(optique.x)*.027f)+q.y*.025f-arcade.z*21);
         c+=chroma.rgb*bord*onde*arcade.x*.32f;
+    }
+    if(mat<=1&&visionDose.x>.001f&&visionDose.z<4.f){
+        const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
+                                  float3(.49,.13,.98),float3(.10,.80,.62)};
+        const float3 prismesB[4]={float3(.10,.50,1),float3(.46,.13,.87),
+                                  float3(.12,.83,.94),float3(.71,.91,.16)};
+        const int genre=clamp(int(visionDose.z),0,3);
+        const float flux=.5f+.5f*sin(q.z*.0046f-visionDose.y*.92f+1.65f*q.x/max(monde.x,1.f));
+        const float3 pigment=lerp(prismesA[genre],prismesB[genre],flux);
+        const float niveau=clamp(dot(max(c,0.f),float3(.2126,.7152,.0722)),.04f,.78f);
+        const float irisation=.47f+.25f*abs(n.z)+.18f*flux;
+        c=lerp(c,pigment*(.28f+niveau*1.35f),saturate(visionDose.x*irisation));
     }
     const float a=saturate(teinte.a);
     return float4(c*a,a);

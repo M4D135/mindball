@@ -281,7 +281,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -300,7 +300,9 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit);
+        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule);
+        if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
+        rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume);
     }
 };
 LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
@@ -1120,6 +1122,50 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     });
     exige(coques&&photos==12,"0 pénétration entre les positions de caméra et matrice réelle WARP identique aux positions sûres");
     out<<"Caisse/sas : "<<photos<<" images WARP, œil de rendu comparé à la simulation caméra, paysage et compact.\n";
+    for(const bool compact:{false,true}){
+        const int W=compact?440:1100,H=compact?680:690;
+        RECT client{0,0,W,H};AdjustWindowRect(&client,WS_OVERLAPPEDWINDOW,TRUE);
+        SetWindowPos(f,nullptr,0,0,client.right-client.left,client.bottom-client.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+        for(const bool lent:{false,true}){
+            a.revenirTitre();a.point.reset();a.selection=Voyage;
+            if(a.confort)SendMessageW(f,WM_KEYDOWN,'C',0);
+            SendMessageW(f,WM_KEYDOWN,VK_RETURN,0);
+            exige(a.actif&&a.jeu.voyageLong(),"Le vrai Voyage client précède la capsule de la recette");
+            a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+            auto secteur=a.jeu.stage();
+            secteur.PowerUps.Reset();
+            FRicocheyPowerUpData objet;objet.Id="vision-volume-qa";objet.Kind=lent?"slow":"bigger";objet.Z=230.f;
+            secteur.PowerUps.Add(objet);a.jeu.sectionCoqueQA(secteur);
+            a.jeu.poseQA(231.f,785.f,0,90.f);
+            a.jeu.pas({});
+            const auto type=lent?ERicocheyPowerUpKind::Slow:ERicocheyPowerUpKind::Bigger;
+            bool collecte=false;
+            for(const auto& e:a.jeu.evenements())if(e.Type==ERicocheySimEvent::PowerUp&&e.Aux==int(type))collecte=true;
+            a.effets={};a.effets.pas(a.jeu,{.4f,.82f,1,1},false);
+            exige(collecte&&a.effets.capsuleActive(),"PowerUp natif obtenu au contact dans ce Voyage");
+            const auto etatCapsule=a.jeu.sauvegardeVoyage();
+            const auto nom=std::wstring(L"Transe-")+(compact?L"Compact-":L"Paysage-")+(lent?L"Slow-":L"Bigger-");
+            const auto captureVolume=[&](const wchar_t* phase,bool teinte=true){
+                a.dessiner(0,false,false,true,true,teinte);
+                exige(a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,"Capture WARP même état, même raquette");
+            };
+            const auto initial=a.effets;
+            captureVolume(L"Temoin");
+            const auto camera=a.cadre.vue;
+            a.effets.avancer(1.6f,false);
+            captureVolume(L"Volume",false);
+            captureVolume(L"Teinte");
+            const auto vive=a.cadre.vue;
+            exige(std::abs(vive.oeil.x-camera.oeil.x)+std::abs(vive.oeil.y-camera.oeil.y)+
+                   std::abs(vive.oeil.z-camera.oeil.z)<.001f&&vive.projection.z==camera.projection.z,
+                   "Le volume ne modifie pas l'oeil ni la focale");
+            a.effets.avancer(12.f,false);captureVolume(L"Fin");
+            SendMessageW(f,WM_KEYDOWN,'C',0);
+            a.effets=initial;captureVolume(L"Confort-Temoin");
+            a.effets.avancer(1.6f,true);captureVolume(L"Confort-Actif");
+            exige(a.jeu.sauvegardeVoyage()==etatCapsule,"Capture optique sans changement de jeu");
+        }
+    }
 #endif
     DestroyWindow(f);
     return 0;

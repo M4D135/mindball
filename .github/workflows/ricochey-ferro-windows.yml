@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_retours_confort.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_transe.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Temoin.bmp build-parite/Onde-Reelle-Proche.bmp --min-pixels 80
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Proche.bmp build-parite/Onde-Reelle-Large.bmp --min-pixels 300
@@ -153,6 +155,7 @@ jobs:
             build-parite/Onde-Reelle-*.bmp
             build-parite/Coque-Windows-*.bmp
             build-parite/Dub-Windows/*
+            build-parite/Transe-*.bmp
             build-parite/Ricochey-Demo.txt
             build-parite/Demo-Windows.bmp
             build-parite/Ricochey-Manette.txt

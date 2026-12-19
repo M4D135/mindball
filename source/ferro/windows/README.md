@@ -169,3 +169,19 @@ sans conversion de points. Le jeu vérifie séparément les deux checkpoints de
 `Voyage-Prisme-FERRO2.sauve` (V2). Le V2 est prioritaire s’il existe. Un fichier
 invalide est signalé sans être effacé ou corrigé automatiquement. Les deux
 échelles ne partagent ni la file d’écriture ni le fichier de reprise.
+
+### Visions du tunnel en volume (Direct3D)
+
+Le port du champ de sommets Metal (pilote `b9335b1`) utilise une grille
+de 14 × 72 uniquement sur les quatre peaux du tunnel pendant une capsule.
+Le champ est en coordonnées monde, avec les mêmes attaches aux seize sas
+proches et la même déformation au raccord des faces. Le miroir et la passe
+principale utilisent le même état. Il ne modifie ni les objets, ni l'œil,
+ni les collisions. Le shader ancien de phase capsule n'est pas empilé
+sur ce champ ; les deux passes continuent à utiliser les effets non
+capsule et l'onde physique existante. En Confort, aucun déplacement.
+
+`verifier_transe.py` compare le vrai exécutable WARP après un PowerUp, avec
+la palette seule désactivable côté QA, puis les retours à l'image témoin et
+un témoin Confort. Ici le témoin est ensuite redessiné à état de jeu fixe :
+la mesure ne prétend pas afficher des performances sur une carte physique.

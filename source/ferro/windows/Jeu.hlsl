@@ -508,6 +508,14 @@ float4 surface(Sortie v) : SV_Target {
     } else if(mat==6) {
         c *= .4f+.7f*g;
     } else {
+        if(mat==9&&matiere.w>.5f&&matiere.z>0.f){
+            // Le matériau est préparé par Scene, sans nouvelle géométrie.
+            // Même transition spatiale que Metal, avant l'éclairage D3D.
+            const float demi=matiere.z;
+            const float debut=(1.f-smoothstep(-demi,demi,q.z-matiere.x))*ouvertures[1].cadre.w;
+            const float fin=smoothstep(-demi,demi,q.z-matiere.y)*ouvertures[1].rotation.w;
+            c=c*(1.f-debut-fin)+debut*ouvertures[1].cadre.xyz+fin*ouvertures[1].rotation.xyz;
+        }
         c *= .95f+rail*.22f;
         if(mat==9)c+=neons[secteur].rgb*(.24f*crete);
     }

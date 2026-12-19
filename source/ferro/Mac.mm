@@ -1471,16 +1471,23 @@ struct PorteGPU {
                 NSString* phase=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_SAS_PHASE"];
                 if(phase){
                     bitume::verifier(std::getenv("RICOCHEY_QA_HORS_ECRAN"),"Sas QA hors écran seulement");
-                    bitume::verifier(partie.reprendreVoyageLoot({{.section=3,.vies=5,.bareme=2},32018}),"Reprise V3 indisponible");
+                    const bool normal=std::getenv("RICOCHEY_QA_SAS_NORMAL")!=nullptr;
+                    etat.confort=std::getenv("RICOCHEY_QA_SAS_CONFORT")!=nullptr;
+                    bitume::verifier(partie.reprendreVoyageLoot({{.section=normal?2:3,.vies=5,.bareme=2},32018}),"Reprise V3 indisponible");
                     partie.fenetre(a.width,a.height);
-                    const auto& vrai=partie.stage().Gates[1];
-                    bitume::verifier(vrai.Id=="l04_g01"&&vrai.Cover=="amiga-volets","Sas V3 erroné");
+                    const auto& portes=partie.stage().Gates;
+                    const auto cherche=std::find_if(portes.begin(),portes.end(),[&](const auto& g){
+                        return normal?(g.Id=="l02_g00"&&g.Cover=="amiga-dalle"):
+                            (g.Id=="l03_g01"&&g.Cover=="amiga-volets"&&g.Holes.Num()==1&&g.Holes[0].Mode=="double_guillotine");
+                    });
+                    bitume::verifier(cherche!=portes.end(),"Sas V3 erroné");
+                    const auto& vrai=*cherche;
                     const auto t=std::clamp(phase.floatValue,0.f,6.f);
                     const float pointSas=vrai.Z-535.f;
                     partie.poseQA(pointSas,80.f,0,t);
                     const auto h=FRicocheyLevelPack::EffectiveOpening(vrai.Holes[0],partie.temps(),partie.monde());
-                    printf("SAS QA V3 %s section=%d distance=%.2f t=%.4f ouverture=%.2fx%.2f muet=%d\n",
-                           vrai.Id.c_str(),partie.etat().Stage+1,partie.etat().Travel,partie.temps(),h.Width,h.Height,int(!audio));
+                    printf("SAS QA V3 %s section=%d distance=%.2f t=%.4f ouverture=%.2fx%.2f confort=%d muet=%d\n",
+                           vrai.Id.c_str(),partie.etat().Stage+1,partie.etat().Travel,partie.temps(),h.Width,h.Height,int(etat.confort),int(!audio));
                 }else partie.poseQA(g.Z-750.f,80.f,0,9.f);
             }
             else if([pose isEqualToString:@"porte"]&&partie.stage().Gates.Num()>0){

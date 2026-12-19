@@ -12,9 +12,11 @@ et la projection utilise la position (x, y, z) de l’œil qui contourne un
 obstacle ou rejoint la vraie ouverture. Une bille collée bloque le mouvement. Un choc fait tomber le turbo.
 Le mode confort conserve les silhouettes et retire la distorsion appliquée à la matière.
 
-Le premier shader HLSL reproduit la projection, les teintes et le fondu,
-mais les textures et masques du Metal, la passe de réflexion et le halo HDR
-ne sont pas encore portés. Le menu natif (champ de jeu, score et vies dans la
+Le shader HLSL reprend les mêmes maillages et PNG de base/normal du Mac,
+les plantes 3D de la serre, le damier, l’environnement HDR et les ombres de
+contact du sol, ainsi que le maillage géométrique de l’onde. Les masques
+ORME, la passe miroir des objets réels et le halo HDR de composition
+macOS ne sont pas encore portés. Le menu natif (champ de jeu, score et vies dans la
 barre de titre) n'est pas le menu graphique Mac. La sauvegarde Mac, la manette,
 la démo d'accueil et le système de mise à jour ne sont pas inclus dans ce
 premier candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
@@ -70,3 +72,23 @@ chemin de l'exécutable, pas du répertoire courant.
 
 La compilation croisée ne remplace pas ces essais. Ne pas publier ce
 candidat comme une version Windows finalisée.
+
+
+## Comparer la serre à la version pilote
+
+Sous Mac, compiler avec `RICOCHEY_QA=1`, lancer l'exécutable avec
+`--essai` et les variables `RICOCHEY_QA_POSE=serre`,
+`RICOCHEY_QA_TABLEAU=non`, `RICOCHEY_QA_AA=non`, et
+`RICOCHEY_CAPTURES` vers un dossier existant. Le moteur écrit
+`Pose-Serre-Metal.png` dans le dossier. Sous Windows, configurer CMake
+avec `-DRICOCHEY_PARITE_QA=ON` puis lancer CTest. Comparer les journaux
+(position, inventaire de la scène, résolution) puis les images :
+
+```bash
+python comparer_captures.py Pose-Serre-Metal.png Pose-Serre-D3D.bmp
+```
+
+Le lecteur PNG requiert Pillow ; la vérification BMP/BMP n'a pas de
+dépendance externe. Le contrôle par retrait des plantes et le contrôle
+du relief désactivé détectent une régression où la géométrie ne se
+dessinerait plus. Une pose comparable n'implique pas l'égalité des pixels.

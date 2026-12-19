@@ -11,6 +11,7 @@
 #undef interface
 #include "../Maillages.hpp"
 #include "../Portes.hpp"
+#include "../ReliefParoi.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -21,6 +22,8 @@ namespace win {
 inline void verifier(HRESULT r,const char* operation){
     if(FAILED(r))throw std::system_error(static_cast<int>(r),std::system_category(),operation);
 }
+struct PoseGeometrie {scene::V centre, taille, commande;};
+static_assert(sizeof(PoseGeometrie)==48);
 struct Maillage {
     ComPtr<ID3D11Buffer> buffer;
     UINT sommets=0, pas=0;
@@ -51,10 +54,11 @@ class Moteur {
     ComPtr<ID3D11PixelShader> pixel;
     ComPtr<ID3D11InputLayout> disposition;
     ComPtr<ID3D11RasterizerState> raster;
-    std::array<ComPtr<ID3D11Buffer>,3> constantes;
+    std::array<ComPtr<ID3D11Buffer>,5> constantes;
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
     std::array<Maillage,scene::Nombre> formes;
+    Maillage grilleOnde;
     std::map<int,Porte> portesActives;
     std::filesystem::path ressources;
     Surfaces surfaces;
@@ -62,7 +66,26 @@ class Moteur {
     struct EntreeSurface {Cartes images;uint64_t dernier=0;};
     std::map<std::string,EntreeSurface> textures;
     uint64_t horlogeTextures=0;
-    ComPtr<ID3D11SamplerState> repete;
+    ComPtr<ID3D11SamplerState> repete, equirect;
+    ComPtr<ID3D11ShaderResourceView> environnement;
+    void chargerEnvironnement(){
+        std::ifstream f(ressources/L"Neons.rgba16f",std::ios::binary);
+        UINT w=0,h=0;
+        if(!f.read(reinterpret_cast<char*>(&w),4)||!f.read(reinterpret_cast<char*>(&h),4)||
+            !w||!h||w>8192||h>4096)throw std::runtime_error("Environnement HDR invalide");
+        std::vector<uint16_t> pcm(size_t(w)*h*4);
+        if(!f.read(reinterpret_cast<char*>(pcm.data()),static_cast<std::streamsize>(pcm.size()*sizeof(uint16_t))))
+            throw std::runtime_error("Environnement HDR incomplet");
+        D3D11_TEXTURE2D_DESC t{};
+        t.Width=w;t.Height=h;t.ArraySize=1;t.SampleDesc.Count=1;t.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+        t.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        t.MiscFlags=D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        ComPtr<ID3D11Texture2D> texture;
+        verifier(gpu->CreateTexture2D(&t,nullptr,&texture),"Texture environnement HDR");
+        verifier(gpu->CreateShaderResourceView(texture.Get(),nullptr,&environnement),"Vue environnement HDR");
+        commandes->UpdateSubresource(texture.Get(),0,nullptr,pcm.data(),w*8,0);
+        commandes->GenerateMips(environnement.Get());
+    }
     const Cartes& chargerSurface(std::string nom){
         if(nom.empty())nom="riveted_steel";
         if(const auto i=textures.find(nom);i!=textures.end()){
@@ -126,11 +149,12 @@ public:
         D3D11_RASTERIZER_DESC d{};
         d.FillMode=D3D11_FILL_SOLID;d.CullMode=D3D11_CULL_NONE;d.DepthClipEnable=TRUE;
         verifier(gpu->CreateRasterizerState(&d,&raster),"Rasterizer D3D11");
-        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet)};
-        for(unsigned i=0;i<3;++i){
+        const UINT tailles[]={sizeof(scene::Pose),sizeof(scene::Camera),sizeof(scene::Reflet),sizeof(PoseGeometrie),sizeof(scene::ContactsSol)};
+        for(unsigned i=0;i<5;++i){
             D3D11_BUFFER_DESC b{};
             b.ByteWidth=tailles[i];b.Usage=D3D11_USAGE_DEFAULT;b.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             verifier(gpu->CreateBuffer(&b,nullptr,&constantes[i]),"Constantes de rendu");
+            if(i>=3)continue;
             D3D11_DEPTH_STENCIL_DESC depth{};
             depth.DepthEnable=TRUE;depth.DepthWriteMask=i?D3D11_DEPTH_WRITE_MASK_ZERO:D3D11_DEPTH_WRITE_MASK_ALL;
             depth.DepthFunc=i==1?D3D11_COMPARISON_EQUAL:D3D11_COMPARISON_LESS_EQUAL;
@@ -160,11 +184,15 @@ public:
         formes[scene::Comprime]=charger(pilule(false));
         formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
         formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
+        grilleOnde=charger(reliefparoi::maillage<Sommet>());
         D3D11_SAMPLER_DESC samp{};
         samp.Filter=D3D11_FILTER_ANISOTROPIC;
         samp.AddressU=samp.AddressV=samp.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
         samp.MaxAnisotropy=4;samp.ComparisonFunc=D3D11_COMPARISON_NEVER;samp.MaxLOD=D3D11_FLOAT32_MAX;
         verifier(gpu->CreateSamplerState(&samp,&repete),"Filtrage des surfaces");
+        samp.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;samp.AddressV=D3D11_TEXTURE_ADDRESS_CLAMP;
+        verifier(gpu->CreateSamplerState(&samp,&equirect),"Filtrage de l'environnement HDR");
+        chargerEnvironnement();
     }
     bool warp() const {return logiciel;}
     void dimensionner(UINT w,UINT h){
@@ -188,7 +216,7 @@ public:
         verifier(gpu->CreateDepthStencilView(z.Get(),nullptr,&profondeur),"Vue profondeur");
         largeur=w;hauteur=h;
     }
-    void rendre(const scene::Scene& plan){
+    void rendre(const scene::Scene& plan,bool reliefActif=true){
         if(!cible)return;
         ID3D11RenderTargetView* target=cible.Get();
         commandes->OMSetRenderTargets(1,&target,profondeur.Get());
@@ -198,13 +226,15 @@ public:
         commandes->RSSetViewports(1,&v);commandes->RSSetState(raster.Get());
         commandes->IASetInputLayout(disposition.Get());commandes->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandes->VSSetShader(vertex.Get(),nullptr,0); commandes->PSSetShader(pixel.Get(),nullptr,0);
-        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get()};
-        commandes->VSSetConstantBuffers(0,3,cb);commandes->PSSetConstantBuffers(0,3,cb);
+        ID3D11Buffer* cb[]={constantes[0].Get(),constantes[1].Get(),constantes[2].Get(),constantes[3].Get(),constantes[4].Get()};
+        commandes->VSSetConstantBuffers(0,4,cb);commandes->PSSetConstantBuffers(0,5,cb);
         commandes->UpdateSubresource(cb[1],0,nullptr,&plan.vue,0,0);
         commandes->UpdateSubresource(cb[2],0,nullptr,&plan.reflet,0,0);
+        commandes->UpdateSubresource(cb[4],0,nullptr,&plan.contactsSol,0,0);
         const auto& cartes0=chargerSurface(plan.textures[0].c_str());
         const auto& cartes1=plan.reflet.sections.y>.5f?chargerSurface(plan.textures[1].c_str()):cartes0;
-        ID3D11SamplerState* sampler=repete.Get();commandes->PSSetSamplers(0,1,&sampler);
+        ID3D11SamplerState* samplers[]={repete.Get(),equirect.Get()};commandes->PSSetSamplers(0,2,samplers);
+        ID3D11ShaderResourceView* hdr=environnement.Get();commandes->PSSetShaderResources(2,1,&hdr);
         int secteurCharge=-1;
         std::vector<const scene::Dessin*> fondus;
         const auto etats=[&](int depth,int blend){
@@ -228,9 +258,31 @@ public:
                 commandes->PSSetShaderResources(0,2,maps);
             }
             commandes->UpdateSubresource(cb[0],0,nullptr,&o.pose,0,0);
-            ID3D11Buffer* b=g->buffer.Get();UINT zero=0;
-            commandes->IASetVertexBuffers(0,1,&b,&g->pas,&zero);
-            commandes->Draw(g->sommets,0);
+            const auto emet=[&](const Maillage& maillage,const PoseGeometrie& pose){
+                commandes->UpdateSubresource(cb[3],0,nullptr,&pose,0,0);
+                ID3D11Buffer* b=maillage.buffer.Get();UINT zero=0;
+                commandes->IASetVertexBuffers(0,1,&b,&maillage.pas,&zero);
+                commandes->Draw(maillage.sommets,0);
+            };
+            const auto& onde=plan.reflet.onde;
+            if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)==scene::Paroi){
+                const int face=reliefparoi::face(o.pose.centre,o.pose.taille,plan.vue.monde,onde);
+                const auto zone=reliefparoi::patch(o.pose.centre.z,o.pose.taille.z,onde.z,onde.w);
+                if(face&&zone.fin-zone.debut>.01f){
+                    const auto tranche=[&](float a,float b,bool courbe){
+                        if(b-a<=.01f)return;
+                        PoseGeometrie p{o.pose.centre,o.pose.taille,{courbe?float(face):0.f,0,0,0}};
+                        p.centre.z=(a+b)*.5f;p.taille.z=b-a;
+                        emet(courbe?grilleOnde:*g,p);
+                    };
+                    const float demi=o.pose.taille.z*.5f;
+                    tranche(o.pose.centre.z-demi,zone.debut,false);
+                    tranche(zone.debut,zone.fin,true);
+                    tranche(zone.fin,o.pose.centre.z+demi,false);
+                    return;
+                }
+            }
+            emet(*g,{o.pose.centre,o.pose.taille,{}});
         };
         etats(0,0);
         for(const auto& o:plan.objets){

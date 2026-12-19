@@ -174,6 +174,18 @@ int essai(bool warp,const std::filesystem::path& log){
     gpu.couleurs(log.parent_path()/L"Pose-Serre-sans-plantes-D3D.bmp");
     out<<"Serre : "<<plantes<<" plantes triangulees, "<<pixelsSerre<<" pixels eclaires.\n";
     serre=serre&&plantes>10&&pixelsSerre>500;
+    // Isoler la vraie déformation de la matière : signal d'onde identique
+    // dans les deux images et seul le maillage relief est désactivé.
+    const bool couloir=jeu.demarrer(ERicocheyRunMode::Episode1);
+    jeu.fenetre(poseserre::Largeur,poseserre::Hauteur);jeu.poseQA(900,1250,1000,139);
+    image.construire(jeu,poseserre::Largeur,poseserre::Hauteur,false,false);
+    image.reflet.onde={0.f,0.f,1400.f,.54f};
+    gpu.rendre(image,true);
+    const auto pixelsRelief=gpu.couleurs(log.parent_path()/L"Pose-Relief-D3D.bmp");
+    gpu.rendre(image,false);
+    gpu.couleurs(log.parent_path()/L"Pose-Relief-plat-D3D.bmp");
+    out<<"Relief : "<<pixelsRelief<<" pixels eclaires ; comparaison geometrique.\n";
+    serre=serre&&couloir&&pixelsRelief>500;
 #endif
     const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre;
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini

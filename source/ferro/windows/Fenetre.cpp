@@ -2024,10 +2024,11 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
               "Application joueur : zéro vitrine et zéro plante de maquette à S80");
         scene::Scene maquette;
         maquette.construire(a.jeu,float(a.w),float(a.h),false,false,&a.effets,
-                            true,true,true,true,nullptr,true);
+                            true,true,true,true,nullptr,true,true);
         const auto& vue=a.cadre.vue;
         exige(maquette.vue.oeil.x==vue.oeil.x&&maquette.vue.oeil.y==vue.oeil.y&&maquette.vue.oeil.z==vue.oeil.z&&
-              maquette.portes.size()==a.cadre.portes.size()&&plantes(maquette)>10&&verreExterieur(maquette)>0,
+              maquette.vue.projection.z==vue.projection.z&&maquette.portes.size()==a.cadre.portes.size()&&
+              plantes(maquette)>10&&verreExterieur(maquette)>0,
               "Pose QA explicite : même caméra et mêmes portes, vitrine et maquette visibles");
         a.rendu->rendre(maquette,true,true,false,false);
         const auto litQA=a.rendu->couleurs(log.parent_path()/L"Observatoire-S80-Maquette-QA.bmp");

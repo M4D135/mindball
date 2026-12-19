@@ -79,7 +79,7 @@ public:
             Polyline(dc,p.begin(),int(p.size()));SelectObject(dc,old);DeleteObject(pen);
         };
         auto texte=[&](int x,int y,int a,int b,const std::wstring& mot,int size,COLORREF c,bool centre=false){
-            const auto f=CreateFontW(-size,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+            const auto f=CreateFontW(-std::lround(size*(e.portrait?1.24f:1.f)),0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
             const auto old=SelectObject(dc,f);SetTextColor(dc,c);SetBkMode(dc,TRANSPARENT);
             RECT r{x,y,x+a,y+b};
@@ -101,10 +101,10 @@ public:
             ligne({p(2,int(h*.103f)),p(int(w*.12f),int(h*.021f)),p(int(w*.173f),1)},acier,1);
             const int iw=std::max(62,int(w*.119f)),ix=sens?w-iw-9:9,iy=y-50;
             cadre(ix,iy,iw,39,noir,acier);
-            texte(ix+5,iy+1,iw-10,15,sens?L"INTÉGRITÉ":L"PROPULSION",10,calme);
+            texte(ix+5,iy+1,iw-10,15,sens?L"INTÉGRITÉ":e.portrait?L"MOTEUR":L"PROPULSION",e.portrait?9:10,calme);
             const auto texteBas=sens?(e.armure?L"BOUCLIER":std::to_wstring(std::max(0,e.vies))+L" VIES"):
-                                      (e.alerte?L"TURBO COUPÉ":e.lancer?L"BILLE AU REPOS":e.turbo?L"TURBO":std::to_wstring(e.vitesse));
-            texte(ix+5,iy+15,iw-10,22,texteBas,10,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan));
+                                      (e.alerte?(e.portrait?L"CHOC COQUE":L"TURBO COUPÉ"):e.lancer?(e.portrait?L"EN ATTENTE":L"BILLE AU REPOS"):e.turbo?L"TURBO":std::to_wstring(e.vitesse));
+            texte(ix+5,iy+15,iw-10,22,texteBas,e.portrait?9:10,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan));
         }
         if(e.voyage){
             const int x=w/2-142,top=e.portrait?28:18;

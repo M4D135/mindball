@@ -265,9 +265,9 @@ float4 etalonnage(CompositionVert v) : SV_Target {
 // distorsion lumineuse ni l'exposition ne modifient ses indications.
 Texture2D cockpitGDI : register(t6);
 float4 surimpression(CompositionVert v) : SV_Target {
-    uint w,h;cockpitGDI.GetDimensions(w,h);
-    const int2 p=min(int2(saturate(v.uv)*float2(w,h)),int2(w-1,h-1));
-    const float3 c=cockpitGDI.Load(int3(p,0)).rgb;
-    if(max(c.r,max(c.g,c.b))==0.f)discard;
+    // Éviter la disparition d'une rangée de pixels des petits glyphes
+    // quand le canevas HUD est réduit en portrait.
+    const float3 c=cockpitGDI.SampleLevel(bordTexture,v.uv,0).rgb;
+    if(max(c.r,max(c.g,c.b))<.0001f)discard;
     return float4(c,1.f);
 }

@@ -11,7 +11,7 @@ cbuffer Lumiere : register(b2) {
 cbuffer Geometrie : register(b3) {float4 centreMaillage, tailleMaillage, commandeRelief;};
 cbuffer EmpreintesSol : register(b4) {float4 empreintes[12], parametres[12], compteur, appuis, poidsAppuis;};
 cbuffer ParametresPasse : register(b5) {float4 miroir, composition, impact, eclat;};
-cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];};
+cbuffer TranseVolume : register(b6) {float4 visionDose;float4 visionSas[4];float4 visionReglages;};
 cbuffer RefractionCapsule : register(b7) {
     float4 refractionProfil, refractionSignature;
     float4 refractionBilles[6], refractionCadres[2], refractionSas[4];
@@ -93,6 +93,23 @@ static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     else if(genre==2)lobes=float2(sin(z*.79f-t+2.6f*(v*v-u*u)),sin(z*.79f-t+2.6f*(u*u-v*v)));
     else lobes=float2(sin(z+t+2.8f*v),sin(z-t+2.8f*u));
     const float contre=sin(z*2.08f-t*1.17f+2.16f*u*v);
+    if(visionReglages.x>.5f&&dose.z>=32.f){
+        const float k=5.1f*u*v+z*1.14f-t*.82f;
+        const float grain=.53f*sin(k)+.30f*sin(k*2.03f+1.4f)+.17f*sin(k*4.06f-2.1f);
+        const float faille=sin(.96f*z+t*.57f+4.4f*v-1.6f*u*u);
+        const float biseau=2.f*sqrt(.056f+.944f*faille*faille)-1.f;
+        const float pan=sin(z*1.53f+t-3.1f*u);
+        return clamp(float2(.38f+.25f*grain+.10f*biseau,
+                            .28f+.24f*pan+.09f*biseau),.045f,.64f);
+    }else if(visionReglages.x>.5f&&dose.z>=8.f&&dose.z<16.f){
+        const float travers=5.5f*u+z*2.22f-t*1.35f+1.5f*v*v;
+        const float premier=sin(travers);
+        const float second=sin(.49f*travers+.91f*z-1.4f*v);
+        const float pli=2.f*sqrt(.047f+.953f*premier*premier)-1.f;
+        const float torsion=sin(3.2f*v-1.9f*z+t+.71f*pli);
+        return clamp(float2(.28f+.22f*torsion+.09f*second,
+                            .35f+.24f*pli+.11f*second),.045f,.64f);
+    }
     if(dose.z>=32.f){
         const float k=5.1f*u*v+z*1.14f-t*.82f;
         const float onde=sin(k)+.34f*sin(k*2.03f+1.4f)+.14f*sin(k*4.06f-2.1f);
@@ -562,7 +579,9 @@ float4 etalonnage(CompositionVert v) : SV_Target {
             // La capsule seule pilote la réfraction Win32.
             // Motifs distincts : respiration du dôme, plaques en cascade,
             // lentilles jumelles ou courants d'air qui replient les parois.
-            const int motif=int(refractionProfil.z+.5f);
+            const int variante=int(refractionProfil.z+.5f);
+            const int motif=variante%4;
+            const float distorsion=variante>=8?capsule:0.f;
             const float densite=13.f+.47f*refractionSignature.w;
             const float anneau=sin(distance*densite-phase*1.53f);
             const float spirale=sin(dot(normale,float2(.69f,-.48f))*2.8f
@@ -621,12 +640,15 @@ float4 etalonnage(CompositionVert v) : SV_Target {
             }
             const float radial=signature*(.052f*refractionSignature.x+(.084f+.115f*capsule)*pli);
             const float axial=signature*((.060f+.088f*capsule)*refractionSignature.y*torsion);
-            float2 delta=(normale*radial+tangent*axial)*force;
+            const float biais=variante>=16?1.f:-1.f;
+            const float etirement=distorsion*.082f*sin(9.f*q.y+6.f*q.x+phase*.91f);
+            float2 delta=(normale*(radial*(1.f+.70f*distorsion)+etirement*biais)+
+                          tangent*(axial*(1.f+1.21f*distorsion)-etirement*.71f))*force;
             // Même en additionnant les trois canaux, on parcourt moins
             // que la distance libre vers n'importe quel disque protégé.
-            const float reserve=max(0.f,marge)*.38f;
+            const float reserve=max(0.f,marge)*lerp(.38f,.56f,distorsion);
             delta*=min(1.f,reserve/max(.0001f,length(delta)));
-            const float spectre=signature*(.018f+.037f*saturate(refractionSignature.z))*force;
+            const float spectre=signature*(.018f+.037f*saturate(refractionSignature.z)+.037f*distorsion)*force;
             float2 divergence=(normale*.72f+tangent*.28f)*spectre;
             divergence*=min(1.f,(reserve*.45f)/max(.0001f,length(divergence)));
             const float2 uvReplie=v.uv+delta;
@@ -634,11 +656,11 @@ float4 etalonnage(CompositionVert v) : SV_Target {
             const float3 ambre=float3(sceneHDR.SampleLevel(bordTexture,uvReplie+divergence,0).rgb);
             const float3 azur=float3(sceneHDR.SampleLevel(bordTexture,uvReplie-divergence,0).rgb);
             const float3 front=float3(ambre.r,coeur.g,azur.b);
-            const float3 echo=float3(sceneHDR.SampleLevel(bordTexture,v.uv-delta*.74f,0).rgb);
+            const float3 echo=float3(sceneHDR.SampleLevel(bordTexture,v.uv-delta*lerp(.74f,.99f,distorsion),0).rgb);
             // Deux images réellement distinctes mais gain convexe : pas
             // d'ajout de blanc violent ni d'inversion brusque de luminosité.
             const float fantome=signature*force*(motif==2?lerp(.43f,.55f,capsule):lerp(.31f,.41f,capsule));
-            c=lerp(c,lerp(front,echo,fantome),saturate(force*(.83f+.48f*signature+.64f*capsule)));
+            c=lerp(c,lerp(front,echo,fantome),saturate(force*(.83f+.48f*signature+.64f*capsule+.31f*distorsion)));
             if(capsule>.001f){
                 // Pigmentation liée au motif (pas un filtre uniforme). Mélange
                 // convexe en HDR, aucun clignotement noir/blanc ni gain global.

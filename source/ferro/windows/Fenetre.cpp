@@ -283,7 +283,7 @@ struct Application {
         if(presentation&&(jeu.victoire()||jeu.perdu()||jeu.etat().Tick>=120*Partie::secondesPresentation))quitterDemo();
         return true;
     }
-    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true){
+    void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true){
         rendu->dimensionner(w,h);
         jeu.fenetre(w,h);
         cadre.construire(jeu,float(w),float(h),false,confort,&effets,true,true,true,true);
@@ -302,10 +302,10 @@ struct Application {
             if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
-        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule);
+        const auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte);
         if(effets.capsuleActive()){cadre.reflet.arcade.x=0.f;cadre.reflet.optique={};}
         const auto motif=dessinerOeil?oeilsas::construire(cadre,effets,confort):oeilsas::Motif{};
-        const auto optique=refracter?win::refraction(cadre,jeu,effets,confort):win::Refraction{};
+        const auto optique=refracter?win::refraction(cadre,jeu,effets,confort,transeForte):win::Refraction{};
         rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif,optique);
     }
 };
@@ -1215,7 +1215,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};
         const auto nom=std::wstring(L"Conte-")+(compact?L"Compact-":L"Paysage-");
         const auto captureConte=[&](const wchar_t* phase,bool actif){
-            a.dessiner(0,false,false,true,true,true,true,false);
+            a.dessiner(0,false,false,true,true,true,true,false,false);
             const auto n=a.rendu->archesDessinees();
             exige((n>0)==actif&&a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
                   "Arches réellement dessinées seulement en phase active du Conte");
@@ -1224,11 +1224,25 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         captureConte(L"Temoin",false);
         a.effets=reserve;
         a.effets.avancer(1.6f,false);captureConte(L"Actif",true);
+        const auto observerForte=[&](const wchar_t* phase,bool forte,bool refracter){
+            a.dessiner(0,false,false,true,true,true,true,refracter,forte);
+            const auto image=std::wstring(L"TranseForte-Conte-")+(compact?L"Compact-":L"Paysage-")+phase+L".bmp";
+            exige(a.rendu->couleurs(log.parent_path()/image)>500,
+                  "La transe forte et son témoin partagent la même vue Direct3D");
+        };
+        const auto vue=a.cadre.vue;
+        observerForte(L"Peau-Temoin",false,false);observerForte(L"Peau-Forte",true,false);
+        observerForte(L"Refraction-Temoin",false,true);observerForte(L"Refraction-Forte",true,true);
+        const auto fort=a.cadre.vue;
+        exige(vue.oeil.x==fort.oeil.x&&vue.oeil.y==fort.oeil.y&&vue.oeil.z==fort.oeil.z&&vue.projection.z==fort.projection.z,
+              "Renforcer les parois ne déplace ni la caméra ni le champ");
+
         a.effets.avancer(12.f,false);captureConte(L"Fin",false);
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};captureConte(L"Confort-Temoin",false);
         a.effets=reserve;
         a.effets.avancer(1.6f,true);captureConte(L"Confort-Actif",false);
+        observerForte(L"Confort-Temoin",false,true);observerForte(L"Confort-Forte",true,true);
         exige(a.jeu.trajectoireQA()==memoire,"Le Conte ne change pas la physique ni la trajectoire");
     }
     for(const bool compact:{false,true}){
@@ -1258,7 +1272,7 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         a.effets={};
         const auto nom=std::wstring(L"Prisme-")+(compact?L"Compact-":L"Paysage-");
         const auto capturePrisme=[&](const wchar_t* phase,bool actif){
-            a.dessiner(0,false,false,true,true,true,true,false);
+            a.dessiner(0,false,false,true,true,true,true,false,false);
             const auto n=a.rendu->veinesDessinees();
             exige((n>0)==actif&&n<=prismefractal::limite&&
                   a.rendu->couleurs(log.parent_path()/(nom+phase+L".bmp"))>500,
@@ -1268,11 +1282,25 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         capturePrisme(L"Temoin",false);
         a.effets=reserve;
         a.effets.avancer(1.6f,false);capturePrisme(L"Actif",true);
+        const auto observerForte=[&](const wchar_t* phase,bool forte,bool refracter){
+            a.dessiner(0,false,false,true,true,true,true,refracter,forte);
+            const auto image=std::wstring(L"TranseForte-Brume-")+(compact?L"Compact-":L"Paysage-")+phase+L".bmp";
+            exige(a.rendu->couleurs(log.parent_path()/image)>500,
+                  "La transe forte et son témoin partagent la même vue Direct3D");
+        };
+        const auto vue=a.cadre.vue;
+        observerForte(L"Peau-Temoin",false,false);observerForte(L"Peau-Forte",true,false);
+        observerForte(L"Refraction-Temoin",false,true);observerForte(L"Refraction-Forte",true,true);
+        const auto fort=a.cadre.vue;
+        exige(vue.oeil.x==fort.oeil.x&&vue.oeil.y==fort.oeil.y&&vue.oeil.z==fort.oeil.z&&vue.projection.z==fort.projection.z,
+              "Renforcer les parois ne déplace ni la caméra ni le champ");
+
         a.effets.avancer(12.f,false);capturePrisme(L"Fin",false);
         SendMessageW(f,WM_KEYDOWN,'C',0);
         a.effets={};capturePrisme(L"Confort-Temoin",false);
         a.effets=reserve;
         a.effets.avancer(1.6f,true);capturePrisme(L"Confort-Actif",false);
+        observerForte(L"Confort-Temoin",false,true);observerForte(L"Confort-Forte",true,true);
         exige(a.jeu.trajectoireQA()==memoire,"Le Prisme ne change pas la physique ni la trajectoire");
     }
     for(const bool compact:{false,true})for(const int sens:{-1,1}){

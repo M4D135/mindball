@@ -67,6 +67,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_prisme.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_transe_forte.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_choix.py build-parite
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/ferro/windows/verifier_refraction.py build-parite
@@ -127,6 +129,7 @@ jobs:
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
             build-parite/Refraction-*.bmp
+            build-parite/TranseForte-*.bmp
             build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Cockpit.txt
@@ -196,6 +199,7 @@ jobs:
             build-parite/Choix-*.bmp
             build-parite/Oeil-Sas-*.bmp
             build-parite/Refraction-*.bmp
+            build-parite/TranseForte-*.bmp
             build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Demo.txt

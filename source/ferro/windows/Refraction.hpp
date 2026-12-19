@@ -11,14 +11,16 @@ struct Refraction {
 };
 static_assert(sizeof(Refraction)==14*sizeof(scene::V));
 
-inline Refraction refraction(const scene::Scene& plan,const Partie& jeu,const fx::Effets& e,bool confort){
+inline Refraction refraction(const scene::Scene& plan,const Partie& jeu,const fx::Effets& e,bool confort,bool forte=true){
     Refraction r{};
     const float dose=e.doseCapsule(confort);
     if(dose<=.001f)return r;
     const auto& c=plan.vue;
     if(c.monde.y<=0.f||c.projection.x<=0.f||c.projection.y<=0.f)return r;
     const auto masques=optiquebilles::construire(plan);
-    r.profil={dose,float(jeu.temps()),float(e.motif),float(masques.nombre)};
+    using Type=ERicocheyPowerUpKind;
+    const int variante=forte?(e.capsuleSon==Type::Glue?8:e.capsuleSon==Type::Fog?16:0):0;
+    r.profil={dose,float(jeu.temps()),float(e.motif+variante),float(masques.nombre)};
     r.signature={e.signatureVision.x,e.signatureVision.y,e.signatureVision.z,e.signatureVision.w};
     r.billes=masques.zones;
     r.sas=optiquepassage::construire(plan,true);

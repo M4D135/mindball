@@ -31,9 +31,9 @@ struct PoseGeometrie {scene::V centre, taille, commande;};
 static_assert(sizeof(PoseGeometrie)==48);
 struct Passe {scene::V miroir, composition, impact, eclat;};
 static_assert(sizeof(Passe)==64);
-struct TranseVolume {scene::V dose;std::array<float,16> sas;};
-static_assert(sizeof(TranseVolume)==80);
-inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& effets,bool confort,bool teinte=true){
+struct TranseVolume {scene::V dose;std::array<float,16> sas;scene::V reglages;};
+static_assert(sizeof(TranseVolume)==96);
+inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& effets,bool confort,bool teinte=true,bool forte=true){
     TranseVolume volume{};
     const auto dose=effets.doseCapsule(confort);
     if(dose<=.001f)return volume;
@@ -55,6 +55,7 @@ inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& eff
     const auto type=effets.capsuleSon;
     const int variante=type==Type::Fog?32:type==Type::RealiteRouge?16:type==Type::RealiteBleue?24:type==Type::Glue?8:0;
     volume.dose={dose,effets.dureeVision*(1.f-effets.arcade),float(effets.motif+(teinte?0:4)+variante),float(compte)};
+    volume.reglages.x=forte?1.f:0.f;
     return volume;
 }
 struct CibleHDR {

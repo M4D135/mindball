@@ -10,7 +10,7 @@ sortie = Path(sys.argv[1])
 subprocess.run([sys.executable, ferro / "moteur" / "maillages.py",
                 racine / "Maillages", sortie / "Maillages"], check=True)
 subprocess.run([sys.executable, ferro / "moteur" / "environnement.py",
-                racine / "Environnement" / "ricochey_env_neon.hdr", sortie / "Neons.rgba16f"], check=True)
+                sortie / "Neons.rgba16f"], check=True)
 textures = sortie / "Surfaces"
 textures.mkdir(parents=True, exist_ok=True)
 for fichier in sorted((racine / "Surfaces").rglob("*.png")):

@@ -20,22 +20,35 @@ portés. Le miroir est un rendu Direct3D HDR séparé : mêmes objets, moitié
 de la résolution, éclairage, clipping au niveau du sol, puis filtrage des
 reflets selon rugosité. Le halo à quart de résolution et l’étalonnage arrivent
 après le rendu HDR. Le menu natif (champ de jeu, score et vies dans la
-barre de titre) n'est pas le menu graphique Mac. La sauvegarde Mac, la manette,
-la démo d'accueil et le système de mise à jour ne sont pas inclus dans ce
-premier candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
+barre de titre) n'est pas le menu graphique Mac. La manette, la démo
+d'accueil et le système de mise à jour ne sont pas inclus dans ce candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
 les marqueurs de tempo ne remontent que quand WaveOut restitue un tampon.
 Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
 
 ## Modes
 
-- **Voyage** (`2`) relie sept chapitres et 160 sections, du sas à la
+- **Voyage** (`1`) relie sept chapitres et 160 sections, du sas à la
   sortie, avec trois boss à ouvrir, embranchement Azur/Ambre et motifs
   musicaux associés. 18 km, soit 60 minutes théoriques à 5 m/s, avant
   arrêts et accélérations. On ne retourne pas au titre entre les sections.
-- **Infini** (`3`) prépare uniquement le secteur courant et le suivant.
+- **Infini** (`2`) prépare uniquement le secteur courant et le suivant.
   Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
   ne sont pas un recyclage des épisodes.
-- **Épisode 1** (`1`) reste l'itinéraire fixe distinct.
+**Nouveau Voyage** (`N` ou menu *Jouer*) demande confirmation avant de
+remplacer une partie. `R` reprend au dernier sas pendant un Voyage.
+Au lancement, les flèches choisissent un vol et Entrée valide le choix ;
+aucun épisode de test ne se lance par défaut.
+
+Le point de reprise local est un fichier `Voyage-Prisme.sauve` sous
+`%LOCALAPPDATA%\Estrasse\Ricochey FERRO`. Il utilise le même format versionné
+que le Mac. On sauvegarde au départ et à chaque sas franchi, pas au milieu
+d’une collision. Le score, les vies, la polarité, le bouclier et le temps
+sont relus ; Infini ne modifie pas ce fichier. La file d’écriture prépare
+un fichier voisin, le vide avec `FlushFileBuffers`, puis le remplace sur
+le même volume avec `MoveFileExW`. Un fichier illisible ou un checkpoint
+modifié par une autre partie n’est jamais écrasé par-dessus. Pas de service
+de synchronisation entre appareils, ni de garantie testée après panne
+électrique.
 
 ## Construire
 
@@ -63,12 +76,13 @@ chemin de l'exécutable, pas du répertoire courant.
 
 - Faire le test WARP hors écran de CTest : compilation HLSL par D3DCompiler
   47, lecture des vrais pixels dans les trois modes, 240 pas dans l’épisode
-  et vérification du premier raccord d’Infini.
+  et vérification du premier raccord d’Infini. Le test séparé de reprise
+  lit et remplace un fichier témoin isolé, sans accéder au profil réel.
 - Refaire sans `--warp` et vérifier que le journal dit `materiel` (sans quoi
   le moteur a choisi WARP après indisponibilité du GPU).
 - Ouvrir `Ricochey.exe`, jouer avec la souris, clic/Espace/Q pour avancer,
   clic droit/S pour booster, Échap pour mettre en pause. Le menu *Jouer*
-  ouvre Épisode 1, Voyage et Infini. C désactive les distorsions ; M coupe
+  ouvre Voyage (ou sa reprise), Nouveau Voyage et Infini. C désactive les distorsions ; M coupe
   le jeu sans modifier le volume système. Qualifier focus, taille de fenêtre,
   collision et fondu de près, puis écouter le son et parcourir les sept chapitres.
 - Le test hors écran n'atteste ni la fluidité en fenêtre, ni la manette, ni

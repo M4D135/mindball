@@ -33,6 +33,9 @@ jobs:
           if (Test-Path build-ricochey/Ricochey-WARP.txt) {
             Get-Content build-ricochey/Ricochey-WARP.txt
           }
+          if (Test-Path build-ricochey/Ricochey-Reprise.txt) {
+            Get-Content build-ricochey/Ricochey-Reprise.txt
+          }
           if ($status -ne 0) { exit $status }
           if (-not (Select-String -Quiet -SimpleMatch 'resultat OK' build-ricochey/Ricochey-WARP.txt)) {
             throw 'Le journal du jeu ne confirme pas le test Direct3D.'
@@ -70,7 +73,7 @@ jobs:
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Ricochey-Windows-x64.zip" | Set-Content livraison/SHA256.txt -Encoding ascii
           "Commit : $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii
-          Copy-Item 'build-ricochey/Ricochey-WARP.txt' livraison/
+          Copy-Item 'build-ricochey/Ricochey-WARP.txt','build-ricochey/Ricochey-Reprise.txt' livraison/
           Get-Content livraison/SHA256.txt
           "Windows x64, WARP vert. SHA256 du ZIP : $hash" | Out-File $env:GITHUB_STEP_SUMMARY -Append
       - uses: actions/upload-artifact@v4
@@ -90,5 +93,6 @@ jobs:
             build-parite/Pose-Relief-D3D.bmp
             build-parite/Pose-Relief-plat-D3D.bmp
             build-parite/Ricochey-WARP.txt
+            build-parite/Ricochey-Reprise.txt
           if-no-files-found: error
           retention-days: 10

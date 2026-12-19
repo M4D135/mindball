@@ -5,18 +5,20 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include "Direct3D.hpp"
 #include "Identite.h"
 #include "../Son.hpp"
 #include "../BossVoyage.hpp"
 #include "../PoseSerre.hpp"
+#include "RepriseLocale.hpp"
 #include <chrono>
 #include <cstdio>
 #include <memory>
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
-constexpr int Episode=101,Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107;
+constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108;
 std::wstring large(std::string_view texte){
     if(texte.empty())return {};
     const auto taille=static_cast<int>(texte.size());
@@ -33,29 +35,58 @@ const std::filesystem::path ressources(){
     chemin.resize(n);
     return std::filesystem::path(chemin).parent_path()/L"Ressources";
 }
+bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool neuf){
+    return !neuf&&reprise&&!reprise->terminee()?jeu.reprendreVoyage(*reprise):jeu.demarrerVoyage();
+}
 struct Application {
     Partie jeu;
     scene::Scene cadre;
     fx::Effets effets;
     FRicocheyInputFrame entree{};
+    win::FileRepriseLocale sauvegardes{win::destinationVoyage()};
+    std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool pause=false,confort=false,muet=false,actif=false;
+    int selection=Voyage;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false;
     float tempo=0.f, dernierTemps=0.f, derniereMesure=0.f;
     int x=550,y=345;
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
-        std::unique_ptr<win::Moteur> rendu;
+    std::unique_ptr<win::Moteur> rendu;
     void relacher(){clic=droite=avance=avanceBis=boost=lancer=false;}
-    void commencer(int quoi){
-        bool ok=quoi==Voyage?jeu.demarrerVoyage():jeu.demarrer(
-            quoi==Infini?ERicocheyRunMode::Infinite:ERicocheyRunMode::Episode1);
+    void afficherPoint(){
+        auto nom=point&&!point->terminee()?L"Reprendre Voyage · sas "+std::to_wstring(point->section+1)+L"/160":L"Commencer Voyage";
+        nom+=L"\t1";
+        if(const auto jp=GetSubMenu(GetMenu(fenetre),0)){
+            ModifyMenuW(jp,Voyage,MF_BYCOMMAND|MF_STRING,Voyage,nom.c_str());
+            DrawMenuBar(fenetre);
+        }
+    }
+    void enregistrer(){
+        if(!actif||!jeu.voyageLong())return;
+        const auto candidate=jeu.sauvegardeVoyage();
+        if(sauvegardes.proposer(candidate)){point=candidate;afficherPoint();}
+    }
+    void commencer(int quoi,bool neuf=false){
+        const bool reprendre=quoi==Voyage&&!neuf&&point&&!point->terminee();
+        const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf):jeu.demarrer(ERicocheyRunMode::Infinite);
         if(!ok)return;
-        jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();
+        jeu.fenetre(w,h);effets={};pause=false;actif=true;relacher();selection=quoi;
+        if(quoi==Voyage&&!reprendre)enregistrer();
         son::lancer();
     }
     void action(int n){
-        if(n==Episode||n==Voyage||n==Infini)commencer(n);
-        if(n==Rejouer&&actif){jeu.rejouer();effets={};pause=false;relacher();}
+        if(n==Voyage||n==Infini)commencer(n);
+        if(n==Nouveau){
+            if(point&&!point->terminee()&&MessageBoxW(fenetre,
+                L"Le point de reprise actuel sera remplacé. Recommencer à partir du premier sas ?",
+                L"Nouveau Voyage",MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+            commencer(Voyage,true);
+        }
+        if(n==Rejouer&&actif){
+            if(jeu.voyageLong())commencer(Voyage);
+            else {jeu.rejouer();effets={};pause=false;relacher();}
+        }
         if(n==Pause&&actif){pause=!pause;relacher();}
         if(n==Confort){confort=!confort;CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
         if(n==Muet){muet=!muet;son::volumes(muet?0.f:.7f,muet?0.f:.55f);CheckMenuItem(GetMenu(fenetre),Muet,MF_BYCOMMAND|(muet?MF_CHECKED:MF_UNCHECKED));}
@@ -68,6 +99,7 @@ struct Application {
         entree.bLaunch=lancer;lancer=false;
         const int cibles=jeu.ciblesArcade(), salle=jeu.etat().Stage;
         jeu.pas(entree);
+        if(jeu.voyageLong()&&(jeu.etat().Stage!=salle||jeu.victoire()))enregistrer();
         if(jeu.arcade()){
             if(jeu.ciblesArcade()!=cibles)effets.bonus(ERicocheyPowerUpKind::X2);
             else if(jeu.chapitreVoyage(jeu.etat().Stage)!=jeu.chapitreVoyage(salle))effets.bonus(ERicocheyPowerUpKind::Shield);
@@ -129,9 +161,12 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
             else if(wp=='S')a->boost=actif;
             else if(actif&&(lp&(1LL<<30))==0){
                 switch(wp){
-                    case '1':a->action(Episode);break;
-                    case '2':a->action(Voyage);break;
-                    case '3':a->action(Infini);break;
+                    case '1':a->action(Voyage);break;
+                    case '2':a->action(Infini);break;
+                    case 'N':a->action(Nouveau);break;
+                    case VK_LEFT:case VK_UP:if(!a->actif)a->selection=Voyage;break;
+                    case VK_RIGHT:case VK_DOWN:if(!a->actif)a->selection=Infini;break;
+                    case VK_RETURN:if(!a->actif)a->action(a->selection);break;
                     case 'R':a->action(Rejouer);break;
                     case 'C':a->action(Confort);break;
                     case 'M':a->action(Muet);break;
@@ -142,6 +177,57 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         }
     }
     return DefWindowProcW(f,message,wp,lp);
+}
+int essaiReprise(const std::filesystem::path& log){
+    const auto provisoire=std::filesystem::temp_directory_path()/
+        (L"Ricochey-reprise-test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    if(!CreateDirectoryW(provisoire.c_str(),nullptr))throw std::runtime_error("Dossier d'essai non isolé");
+    const auto fichier=provisoire/L"Voyage-Prisme.sauve";
+    struct Nettoyer{
+        const std::filesystem::path& dossier;
+        ~Nettoyer(){std::error_code e;std::filesystem::remove_all(dossier,e);}
+    } nettoyage{provisoire};
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal de reprise inaccessible");
+    const auto exige=[&](bool ok,const char* preuve){
+        out<<(ok?"OK ":"ECHEC ")<<preuve<<'\n';out.flush();
+        if(!ok)throw std::runtime_error(preuve);
+    };
+    const voyage::Reprise memorisee{105,1,43210,3,8712,true};
+    const std::string fixture="RICOCHEY-PRISME/1\n105,1,43210,3,8712,1\n";
+    win::RepriseLocale depot(fichier);
+    exige(depot.lire().statut==win::LectureVoyage::Absent,"Aucun fichier avant un premier Voyage");
+    {
+        win::FileRepriseLocale file(fichier);
+        exige(file.proposer(memorisee),"Checkpoint enfile par le meme service que la fenetre");
+        file.fermer();
+        exige(!file.avertissement(),"File asynchrone drainee a la fermeture");
+    }
+    const auto octets=[&]{
+        std::ifstream f(fichier,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>());
+    };
+    exige(octets()==fixture,"Octets identiques au format Mac RICOCHEY-PRISME/1");
+    Partie jeu;
+    const auto relue=depot.lire();
+    exige(relue.point==memorisee&&lancerVoyage(jeu,relue.point,false)&&jeu.sauvegardeVoyage()==memorisee,
+          "Sas 106, 43210 points, 3 vies, cap Ambre, bouclier et temps relus dans Partie");
+    exige(jeu.etat().Travel==0.f&&!jeu.victoire(),"Reprise au debut du sas, sans etat de collision improvise");
+    exige(jeu.demarrer(ERicocheyRunMode::Infinite)&&octets()==fixture,"Infini ne modifie pas le checkpoint Voyage");
+    exige(lancerVoyage(jeu,relue.point,true)&&jeu.etat().Stage==0&&jeu.etat().Score==0&&octets()==fixture,
+          "Un nouveau Voyage opt-in separe le depart et l'ecriture");
+    auto suivant=memorisee;
+    suivant.section=106;suivant.score=43500;
+    exige(depot.sauver(suivant,memorisee)&&depot.lire().point==suivant,"Remplacement atomique du sas");
+    exige(!depot.sauver(memorisee,memorisee)&&depot.lire().point==suivant,"Ecriture concurrente obsolete refusee");
+    auto fin=suivant;fin.section=voyage::sections;
+    exige(depot.sauver(fin,suivant)&&lancerVoyage(jeu,depot.lire().point,false)&&jeu.etat().Stage==0,
+          "Voyage termine relu, pas de reprise hors parcours");
+    const std::string corrompu="RICOCHEY-PRISME/1\n105,1,43210,0,8712,1\n";
+    {std::ofstream f(fichier,std::ios::binary|std::ios::trunc);f<<corrompu;}
+    exige(depot.lire().statut==win::LectureVoyage::Illisible&&!depot.sauver(suivant,std::nullopt)&&octets()==corrompu,
+          "Checkpoint illisible preserve octet pour octet");
+    return 0;
 }
 int essai(bool warp,const std::filesystem::path& log){
     win::Moteur gpu(nullptr,warp,ressources());
@@ -219,8 +305,9 @@ int application(HINSTANCE programme,int montrer,bool warp){
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
-    AppendMenuW(partie,MF_STRING,Episode,L"Épisode 1\t1");AppendMenuW(partie,MF_STRING,Voyage,L"Voyage · 7 chapitres / 160 sections\t2");
-    AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t3");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
+    AppendMenuW(partie,MF_STRING,Voyage,L"Commencer Voyage\t1");
+    AppendMenuW(partie,MF_STRING,Nouveau,L"Nouveau Voyage…\tN");
+    AppendMenuW(partie,MF_STRING,Infini,L"Infini · nouveau parcours\t2");AppendMenuW(partie,MF_STRING,Pause,L"Pause\tÉchap");
     AppendMenuW(partie,MF_STRING,Rejouer,L"Rejouer\tR");AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(partie),L"Jouer");
     AppendMenuW(reglages,MF_STRING,Confort,L"Mode confort\tC");AppendMenuW(reglages,MF_STRING,Muet,L"Couper le son\tM");
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
@@ -230,7 +317,9 @@ int application(HINSTANCE programme,int montrer,bool warp){
                            r.right-r.left,r.bottom-r.top,nullptr,menu,programme,&a);
     if(!f)throw std::runtime_error("Fenêtre Win32 indisponible");
     a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
-    a.commencer(Episode);
+    a.afficherPoint();
+    // L'écran d'attente ne joue pas, n'exécute pas la démo et ne sauvegarde rien.
+    if(!a.jeu.demarrerVoyage())throw std::runtime_error("Le Voyage est indisponible");
     son::ouvrir();son::volumes(.7f,.55f);
     struct SortieAudio{~SortieAudio(){son::fermer();}} sortie;
     ShowWindow(f,montrer);UpdateWindow(f);
@@ -264,8 +353,13 @@ int application(HINSTANCE programme,int montrer,bool warp){
             if(bossvoyage::estBoss(a.jeu.stage()))
                 nom+=L" · Sceaux "+std::to_wstring(a.jeu.noyauxDetruits())+L"/"+
                      std::to_wstring(bossvoyage::requis(a.jeu.stage()));
-            if(e.bBallStuck)nom+=L" · Lance la bille pour avancer";
+            if(e.bBallStuck&&a.actif)nom+=L" · Lance la bille pour avancer";
             else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
+            if(!a.actif){
+                nom=L"Ricochey FERRO · Choisir le vol : 1 Voyage / 2 Infini · Entrée : ";
+                nom+=a.selection==Voyage?(a.point&&!a.point->terminee()?L"Reprendre Voyage":L"Voyage"):L"Infini";
+            }
+            if(a.sauvegardes.avertissement())nom+=L" · Point de Voyage non sauvegardé";
             SetWindowTextW(f,nom.c_str());
         }
         a.dessiner(float(elapsed));
@@ -273,21 +367,22 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
-    bool test=false,warp=false;
+    bool test=false,warp=false,repriseTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
     for(int i=1;i<n;++i){
         const auto ac=std::wstring_view(arguments[i]);
         if(ac==L"--essai")test=true;
+        else if(ac==L"--essai-reprise")repriseTest=true;
         else if(ac==L"--warp")warp=true;
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
-    try {return test?essai(warp,log):application(instance,montrer,warp);}
+    try {return repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
     catch(const std::exception& e){
-        if(test){
-            std::ofstream out(log);out<<e.what()<<'\n';
+        if(test||repriseTest){
+            std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;
     }

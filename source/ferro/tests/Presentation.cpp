@@ -10,7 +10,13 @@ int main(){
         Partie demo;
         demo.fenetre(dims.X,dims.Y);
         assert(demo.demarrerPresentation());
-        unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0;
+        unsigned lance=0,rebonds=0,bonus=0,raccords=0,contacts=0,poussees=0;
+        std::set<int> identites; double maxVitesse=0;
+        double premierVolume=demo.stage().Span;
+        for(const auto& g:demo.stage().Gates)premierVolume=std::min(premierVolume,double(g.Z));
+        for(const auto& o:demo.stage().Obstacles)
+            premierVolume=std::min(premierVolume,o.Z+o.Depth*.5-.5*std::hypot(o.Width,o.Height,o.Depth));
+        unsigned entreePlan=0,sortiePlan=0;
         const double profondeurInitiale=demo.etat().BallDepth;
         bool premierService=false;
         std::set<std::string> secteurs;
@@ -24,7 +30,16 @@ int main(){
             secteurs.insert(demo.stage().Name.c_str());
             const bool collee=e.bBallStuck;
             const auto commande=demo.pilotePresentation();
-            assert(!commande.bBoost);
+            poussees+=commande.bBoost;
+            assert(!commande.bBoost||(!e.bBallStuck&&commande.bAdvance));
+            if(commande.bBoost){
+                for(bool confort:{false,true}){
+                    const auto oeil=demo.vueSecurisee(confort);
+                    assert(oeil.x==0.&&oeil.y==0.);
+                }
+            }
+            if(prochaine==0&&e.Travel>=72.&&entreePlan==0)entreePlan=t;
+            if(prochaine==0&&e.Travel>=690.&&sortiePlan==0)sortiePlan=t;
             assert(!e.bBallStuck||(commande.bLaunch&&!commande.bAdvance));
             demo.pas(commande);
             lance+=collee&&!e.bBallStuck;
@@ -32,13 +47,20 @@ int main(){
             for(const auto& evt:demo.evenements()){
                 rebonds+=evt.Type==E::WallBounce||evt.Type==E::PaddleCatch||evt.Type==E::FarBounce;
                 bonus+=evt.Type==E::PowerUp;
+                if(evt.Type==E::PowerUp)identites.insert(evt.Aux);
                 contacts+=evt.Type==E::ObstacleHit||evt.Type==E::GateHit;
             }
             raccords+=e.Stage!=prochaine;
+            maxVitesse=std::max(maxVitesse,double(e.Speed));
             assert(!demo.perdu()&&!demo.victoire()&&e.Tick==t+1);
         }
         printf("Présentation %gx%g : %u pas ; %u secteurs ; %u relances ; %u rebonds ; %u bonus ; %u contacts.\n",
                dims.X,dims.Y,ticks,raccords,lance,rebonds,bonus,contacts);
-        assert(raccords>=6&&premierService&&rebonds&&bonus&&contacts);
+        printf("  Poussée %u pas ; %.2f cm/s max ; %zu types collectés :",poussees,maxVitesse,identites.size());
+        for(auto i:identites)printf(" %d",i);
+        putchar('\n');
+        printf("  Premier volume physique à %.1f cm, tronçon 72–690 cm du pas %u au %u.\n",premierVolume,entreePlan,sortiePlan);
+        assert(premierVolume>1000&&entreePlan&&sortiePlan>entreePlan);
+        assert(raccords>=6&&premierService&&rebonds&&bonus&&contacts&&poussees>30&&maxVitesse>700&&identites.size()>=3);
     }
 }

@@ -360,18 +360,43 @@ int Partie::ciblesArcade() const
 bool Partie::demarrerPresentation(){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
     // stable, indépendante de la graine des vraies parties Infini.
-    return demarrerInfini(0x90b8742cf3ae619dULL,0,1);
+    if(!demarrerInfini(0x90b8742cf3ae619dULL,0,1))return false;
+    // Ravitaillements réels du parcours de présentation, visibles avant
+    // collecte et pris avec la raquette ; l'Infini normal ne les reçoit pas.
+    auto& secteur=LevelPack.Stage(CurrentStageIndex);
+    for(const auto& [nom,z]:std::array<std::pair<const char*,float>,3>{{
+            {"shield",1220.f},{"realite-bleue",1870.f},{"x2",2650.f}}}){
+        FRicocheyPowerUpData objet;
+        objet.Id=FString::Printf("demo-ramassage-%s",nom);
+        objet.Kind=nom;objet.Z=z;
+        secteur.PowerUps.Add(objet);
+    }
+    ResetGateTraversalState();
+    return true;
 }
 
 FRicocheyInputFrame Partie::pilotePresentation() const{
     auto commande=pilote();
-    // Laisser les matières, ouvertures et réactions de la bille à l'écran
-    // à la vitesse de marche. Lancer via la même action que le joueur.
+    const auto& e=etat();
     commande.bBoost=false;
-    if(etat().bBallStuck){
+    if(e.bBallStuck){
         commande.bAdvance=false;
         commande.bLaunch=true;
+        return commande;
     }
+    // Une poussée courte en début d'atelier, puis décélération normale.
+    // L'espace complet est libre et pas seulement le centre d'un trou :
+    // un cadrage qui s'élargit sous poussée ne découvre aucun volume caché.
+    const double trajet=e.Travel;
+    auto libre=[&](double z,double fin){return fin<trajet-640.||z>trajet+920.;};
+    bool degage=trajet+920.<stage().Span;
+    for(const auto& g:stage().Gates)degage&=libre(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f));
+    for(const auto& o:stage().Obstacles){
+        // Sphère conservative sur l'axe du tunnel (y compris les rotations).
+        const double centre=o.Z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
+        degage&=libre(centre-rayon,centre+rayon);
+    }
+    commande.bBoost=commande.bAdvance&&degage&&trajet>=72.&&trajet<=460.&&!obstructionDemo();
     return commande;
 }
 

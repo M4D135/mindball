@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <set>
 
 namespace {
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
@@ -1436,7 +1437,9 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     const auto debut=Temps::now();
     auto ancien=debut;
     win::HorlogePas cadence;
-    unsigned bonus=0,contacts=0,raccords=0;
+    unsigned bonus=0,contacts=0,raccords=0,poussees=0;
+    std::set<int> types;
+    double vitesseMax=0;
     bool portrait=false,paysage=false;
     const auto limite=debut+std::chrono::seconds(196);
     while(a.presentation&&Temps::now()<limite){
@@ -1451,8 +1454,10 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
         while(a.presentation&&cadence.prelever()){
             const auto secteur=a.jeu.etat().Stage;
             a.pas();raccords+=a.jeu.etat().Stage!=secteur;
+            poussees+=a.entree.bBoost;
+            vitesseMax=std::max(vitesseMax,double(a.jeu.etat().Speed));
             for(const auto& e:a.jeu.evenements()){
-                bonus+=e.Type==ERicocheySimEvent::PowerUp;
+                if(e.Type==ERicocheySimEvent::PowerUp){++bonus;types.insert(e.Aux);}
                 contacts+=e.Type==ERicocheySimEvent::GateHit||e.Type==ERicocheySimEvent::ObstacleHit;
             }
             const auto tick=a.jeu.etat().Tick;
@@ -1475,8 +1480,13 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     const auto duree=std::chrono::duration<double>(Temps::now()-debut).count();
     out<<"Démo fenêtre : "<<a.jeu.etat().Tick<<" pas ; "<<raccords<<" raccords ; "<<bonus<<" bonus ; "<<contacts<<" contacts ; "
        <<duree<<" s monotones ("<<(tempsReel?"temps réel":"horloge accélérée")<<").\n";
+    out<<"Poussée "<<poussees<<" pas ; vitesse maximale "<<vitesseMax
+       <<" cm/s ; types collectés :";
+    for(int type:types)out<<" "<<type;
+    out<<'\n';
     exige(!a.presentation&&!a.actif&&!a.jeu.perdu()&&!a.jeu.victoire()&&portrait&&paysage&&a.confort&&
-          a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&bonus&&contacts,
+          a.jeu.etat().Tick==120*Partie::secondesPresentation&&raccords>=6&&bonus&&contacts&&
+          poussees>30&&vitesseMax>700.&&types.size()>=3,
           "Retour au titre après exactement trois minutes du même jeu, sans raccourci de collision");
     if(tempsReel)exige(duree>=179.97&&duree<=195.,"180 s mesurées à l’horloge monotone du client Windows");
     a.sauvegardes.fermer();

@@ -24,7 +24,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-demo --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Départ D en portrait et retour large mesuré dans le même client
+      - name: Démo avec poussées et bonus réels : trois minutes portrait puis large
         shell: pwsh
         run: |
           $preuve = "$PWD/build-demo/Ricochey-Demo-Reelle.txt"

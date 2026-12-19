@@ -29,3 +29,28 @@ du plateau, de la coque et de la bille après perte. Il faudra comparer
 les mêmes positions et événements (dont XYZ) d'abord hors écran avec
 Direct3D, puis sur un PC physique. Aucun passage du noyau expérimental
 dans la physique publique n'est justifié par ce seul contrôle.
+
+## Premier rendu WARP expérimental
+
+Une deuxième option (OFF par défaut) compile uniquement la console
+`ControleViragesWARP`. Elle ne crée aucun paquet et ne s'intègre pas à
+`Ricochey.exe`. C'est un rendu diagnostic en aplats, pas une parité des
+matériaux et effets Metal. Le banc conduit le même défi avec les commandes
+absolues, avance et service/prise de la recette Mac, mais ne synthétise
+pas de messages de souris ou clavier Win32. Pas de profil lu ou écrit.
+
+```powershell
+cmake -S source/ferro/windows -B build-virages -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON
+cmake --build build-virages --config Release --target ControleViragesWARP --parallel
+ctest --test-dir build-virages -C Release -R '^virages_warp_' -V
+```
+
+La peau et les cinq sas, le fond, les deux repères et le XYZ monde de
+la bille proviennent des mêmes sources. Le HLSL transforme les positions
+monde sur les trois axes, avec test de profondeur réel. Trois PPM dans le
+virage gauche montrent les quatre classes au même instant (peau, sas,
+raquette, bille). Le témoin sans bille vérifie que peindre la bille ne
+modifie pas les autres pixels ; le centre de sa silhouette est comparé à
+la projection du XYZ monde. Le banc exige aussi la vraie prise. Il ne
+qualifie ni les périphériques physiques ni les états Ascenseur/Perte dans
+le pipeline D3D ; ces états restent couverts séparément sur CPU.

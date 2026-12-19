@@ -1,0 +1,37 @@
+name: Ricochey Windows — Qualification WARP virage
+on:
+  push:
+    branches: ['codex/ricochey-win-virages-warp-qa']
+permissions:
+  contents: read
+jobs:
+  virage-warp:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler seulement les cibles QA de virage
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-virages -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-virages --config Release --target ControlesViragesCPU ControleViragesWARP --parallel 3
+          exit $LASTEXITCODE
+      - name: Exécuter les contrôles CPU et Direct3D WARP (hors produit)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preuves-virages | Out-Null
+          ctest --test-dir build-virages -C Release -R '^virages_' --timeout 90 -V --output-junit "$PWD/preuves-virages/ctest.xml" 2>&1 | Tee-Object -FilePath preuves-virages/ctest.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-virages-warp
+          path: |
+            preuves-virages
+            build-virages/Virage-*.ppm
+          retention-days: 7
+          if-no-files-found: warn

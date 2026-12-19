@@ -495,7 +495,7 @@ bool FRicocheyLevelPack::OpeningAdmits(
         return FMath::Abs(DX) * HalfHeight + FMath::Abs(DY) * HalfWidth
             <= HalfWidth * HalfHeight - Radius * FMath::Sqrt(HalfWidth * HalfWidth + HalfHeight * HalfHeight);
     }
-    return FMath::Abs(DX) <= HalfWidth - Radius && FMath::Abs(DY) <= HalfHeight - Radius;
+    return OpeningRectDistance(Hole,DX,DY)<=-Radius;
 }
 
 FVector2D FRicocheyLevelPack::OpeningPassCenter(const FRicocheyHoleData& Hole)

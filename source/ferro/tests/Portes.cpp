@@ -5,9 +5,9 @@
 using portes::Sommet;
 static FVector2D p(const Sommet& v){return {v.p[0],v.p[1]};}
 static double cross(FVector2D a,FVector2D b){return a.X*b.Y-a.Y*b.X;}
-static bool couvre(const std::vector<Sommet>& m,FVector2D q){
+static bool couvre(const std::vector<Sommet>& m,FVector2D q,float plan=0){
     for(size_t i=0;i+2<m.size();i+=3){
-        if(std::max({std::abs(m[i].p[2]),std::abs(m[i+1].p[2]),std::abs(m[i+2].p[2])})>.01f)continue;
+        if(std::max({std::abs(m[i].p[2]-plan),std::abs(m[i+1].p[2]-plan),std::abs(m[i+2].p[2]-plan)})>.01f)continue;
         const auto a=p(m[i]),b=p(m[i+1]),c=p(m[i+2]);
         const double x=cross(b-a,q-a),y=cross(c-b,q-b),z=cross(a-c,q-c);
         if(std::min({x,y,z})>=-.001||std::max({x,y,z})<=.001)return true;
@@ -40,8 +40,40 @@ int main(){
     assert(couvre(portes::maillage(360,480,180,{}),{0,0}));
     FRicocheyHoleData rect;
     rect.Shape="rect";rect.Width=300;rect.Height=280;
+    assert(FRicocheyLevelPack::OpeningCornerRadius(rect)>17.f&&FRicocheyLevelPack::OpeningCornerRadius(rect)<19.f);
     auto une=portes::maillage(360,480,650,{rect});
     assert(!couvre(une,{0,0})&&couvre(une,{260,0})&&verifieProfondeur(une)==650);
+    // Vérifier chaque plan de la cloison et sa symétrie, y compris les
+    // raccords arrondis. Aucune poutre n'empiète sur le volume traversable.
+    for(float rotation:{0.f,23.f,-41.f}) {
+        auto arrondi=rect;arrondi.Rotation=rotation;arrondi.X=41.f;arrondi.Y=-28.f;
+        const auto m=portes::maillage(360,480,180,{arrondi});
+        assert(verifieProfondeur(m)==180);
+        const auto centre=FVector2D(arrondi.X,arrondi.Y);
+        const auto point=[&](double x,double y){return centre+FVector2D(x,y).GetRotated(rotation);};
+        for(int i:{-1,1})for(int j:{-1,1}) {
+            const auto coin=point(i*149,j*139), clair=point(i*115,j*108);
+            assert(!FRicocheyLevelPack::OpeningAdmits(arrondi,coin,0.f)&&couvre(m,coin)&&couvre(m,coin,180.f));
+            assert(FRicocheyLevelPack::OpeningAdmits(arrondi,clair,12.f)&&!couvre(m,clair)&&!couvre(m,clair,180.f));
+            const auto rase=point(i*141,j*131);
+            assert(FRicocheyLevelPack::OpeningAdmits(arrondi,rase,0.f));
+            assert(!FRicocheyLevelPack::OpeningAdmits(arrondi,rase,12.f));
+        }
+        for(const auto& v:m) {
+            assert(v.p[2]>=0.f&&v.p[2]<=180.f);
+            if(v.t[3]!=0.f){
+                const auto local=(p(v)-centre).GetRotated(-rotation);
+                const double bord=FRicocheyLevelPack::OpeningRectDistance(arrondi,float(local.X),float(local.Y));
+                assert(std::abs(bord)<.001);
+            }
+        }
+        for(float x=-198.2f;x<198.f;x+=8.125f)for(float y=-186.1f;y<186.f;y+=7.75f) {
+            const auto q=point(x,y);
+            const bool libre=FRicocheyLevelPack::OpeningAdmits(arrondi,q,0.f);
+            assert(libre!=couvre(m,q)&&libre!=couvre(m,q,180.f));
+        }
+    }
+    puts("Porte à petits arrondis : 4 coins, deux faces, 3 rotations ; géométrie et collisions concordent.");
     FRicocheyHoleData tri,rond;
     tri.Shape="triangle";tri.X=-120;tri.Y=80;tri.Width=420;tri.Height=380;tri.Rotation=17;
     rond.Shape="round";rond.X=170;rond.Y=-120;rond.Width=260;rond.Height=300;

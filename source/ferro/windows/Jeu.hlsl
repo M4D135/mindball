@@ -209,10 +209,22 @@ float4 surface(Sortie v) : SV_Target {
         const float3 axeU=mat<=1?float3(0,0,1):(cote?float3(0,0,1):float3(1,0,0));
         const float3 tangente=normalize(axeU-n*dot(n,axeU)+float3(.00001f,0,0));
         const float3 normale=normalize(n*max(.4f,normalMap.z)+.75f*(tangente*normalMap.x+cross(n,tangente)*normalMap.y));
-        c *= pigment*(.24f+.42f*rail+.35f*saturate(dot(normale,l)));
-        c += .49f*rail*neons[secteur].rgb*max(spec,pow(max(.0001f,saturate(dot(normale,h))),28.f));
+        const bool manche=mat==2&&abs(n.z)<.5f;
+        if(manche){
+            // Le vrai chant de la dalle reste diffus et s'assombrit
+            // entre ses deux faces. Ni reflet spéculaire, ni lèvre arrière.
+            const float a=clamp(q.z-centre.z,0.f,angles.w);
+            const float bordProche=min(a,angles.w-a);
+            c*=pigment*(.24f+.42f*rail+.35f*saturate(dot(normale,l)));
+            c*=1.f-.37f*smoothstep(0.f,155.f,bordProche);
+            // Satiné du seul côté d'entrée, sans reflet ni liseré arrière.
+            c+=c*.085f*(1.f-smoothstep(0.f,13.f,a));
+        }else{
+            c*=pigment*(.24f+.42f*rail+.35f*saturate(dot(normale,l)));
+            c+=.49f*rail*neons[secteur].rgb*max(spec,pow(max(.0001f,saturate(dot(normale,h))),28.f));
+            if(mat==2)c+=.07f*g*neons[secteur].rgb;
+        }
         if(mat==0)c+=lerp(neons[secteur].rgb,chroma.rgb,.30f*arcade.x)*crete*.52f;
-        if(mat==2)c+=.07f*g*neons[secteur].rgb;
     } else if(mat==14) {
         const float feuille=v.uv.x,nervure=saturate(v.uv.y);
         const float3 lampe=normalize(float3(.21f,-.89f,-.39f));

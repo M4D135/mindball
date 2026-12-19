@@ -110,8 +110,11 @@ inline bool progression(FRicocheyStageData& stage,int detruits,float fraction,
     const float ease=t*t*(3.f-2.f*t);
     const float x=std::isfinite(monde.X)?std::clamp(float(monde.X),40.f,624.f):624.f;
     const float y=std::isfinite(monde.Y)?std::clamp(float(monde.Y),40.f,480.f):480.f;
-    porte.Holes[0].Width=(2.f*x+8.f)*ease;
-    porte.Holes[0].Height=2.f*y+8.f;
+    // Une fois déverrouillé, le sas se retire derrière les parois, y
+    // compris ses quatre arrondis : aucun coin invisible ne reste en jeu.
+    constexpr float retrait=52.f;
+    porte.Holes[0].Width=(2.f*x+retrait)*ease;
+    porte.Holes[0].Height=2.f*y+retrait;
     return t>=1.f;
 }
 }

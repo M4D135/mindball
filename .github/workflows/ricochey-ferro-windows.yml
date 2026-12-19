@@ -111,6 +111,7 @@ jobs:
             build-parite/Pose-Relief-D3D.bmp
             build-parite/Pose-Relief-plat-D3D.bmp
             build-parite/Pose-Onde-*.bmp
+            build-parite/Pose-Porte-Arrondie-*.bmp
             build-parite/Ricochey-WARP.txt
             build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Accueil.txt

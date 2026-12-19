@@ -142,3 +142,8 @@ et compact 440×680 : 160 sections, trois boss, validations des véritables sas,
 sans turbo, sans invulnérabilité, et seulement des gestes de raquette d’amplitude
 limitée. C’est une qualification automatisée de la simulation, pas une course
 jouée par un humain ni un relevé de performance graphique sur carte physique.
+
+Les quatre petits arrondis des ouvertures rectangulaires utilisent le même contour
+que les collisions, jusqu’aux deux faces. La tranche reste mate à l’avant
+comme à l’arrière, sans liseré ajouté ; l’entrée seule a un léger satiné non émissif. Rond, triangle et losange gardent leur
+profil d’origine.

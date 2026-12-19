@@ -511,6 +511,35 @@ int essai(bool warp,const std::filesystem::path& log){
         gpu.couleurs(log.parent_path()/nom);
     }
     serre=serre&&ordre;
+    if(jeu.demarrer(ERicocheyRunMode::Episode1)&&!jeu.stage().Gates.IsEmpty()){
+        const auto& g=jeu.stage().Gates[0];
+        jeu.fenetre(1100,690);jeu.poseQA(g.Z-265.f,g.Z-40.f,0,139);
+        gpu.dimensionner(1100,690);
+        image.construire(jeu,1100,690,false,false,nullptr,false,true,true,true);
+        const auto montage=std::find_if(image.objets.begin(),image.objets.end(),[&](const auto& o){
+            return o.porte>=0&&std::abs(o.pose.centre.z-g.Z)<.1f;
+        });
+        if(montage!=image.objets.end()){
+            const auto& p=image.portes[montage->porte];
+            if(!p.trous.IsEmpty()){
+                const auto& h=p.trous[0];
+                const auto rayon=FRicocheyLevelPack::OpeningCornerRadius(h);
+                const auto maillage=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
+                const auto n=std::count_if(maillage.begin(),maillage.end(),[](auto& v){return v.t[3]!=0.f;});
+                gpu.lumiere(.15f,0,{},{});
+                image.vue.oeil={h.X+64.f,-h.Y+32.f,g.Z-540.f,0.f};
+                gpu.rendre(image);
+                const auto avant=gpu.couleurs(log.parent_path()/L"Pose-Porte-Arrondie-Avant.bmp");
+                image.vue.oeil.z=g.Z+p.epaisseur*.33f;
+                gpu.rendre(image);
+                const auto passage=gpu.couleurs(log.parent_path()/L"Pose-Porte-Arrondie-Traversee.bmp");
+                out<<"Porte arrondie réelle : rayon "<<rayon<<" cm, épaisseur "<<p.epaisseur
+                   <<" cm, "<<n<<" sommets de tranche ; vues avant/traversée "
+                   <<avant<<"/"<<passage<<" pixels éclairés.\n";
+                serre=serre&&rayon>0&&n>=48&&avant>500&&passage>500;
+            }else serre=false;
+        }else serre=false;
+    }else serre=false;
 #endif
     const bool ok=episode&&voyage&&pixelsVoyage>500&&infini&&secteurInfini==1&&infiniContinue&&pixelsInfini>500&&serre&&verifierImpactReel(out);
     out<<"Voyage : "<<pixelsVoyage<<" pixels eclaires ; Infini : "<<pixelsInfini

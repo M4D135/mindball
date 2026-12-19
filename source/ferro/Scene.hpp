@@ -79,7 +79,8 @@ struct Scene {
         const float a=h.Rotation*PI/180.f;
         return {{h.X,h.Y,h.Width*.5f,h.Height*.5f},
                 {std::cos(a),std::sin(a),h.Shape=="round"?1.f:h.Shape=="triangle"?2.f:
-                    h.Shape=="losange"||h.Shape=="diamond"?3.f:0.f,1}};
+                    h.Shape=="losange"||h.Shape=="diamond"?3.f:0.f,
+                 FRicocheyLevelPack::OpeningCornerRadius(h)}};
     }
     void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere) {
         const float w=vue.monde.x,h=vue.monde.y;

@@ -1774,7 +1774,9 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
             for(float avant:{475.f,360.f,265.f,185.f}){
                 const float distance=panneau-avant;
                 a.jeu.poseQA(distance,distance+150.f,0,25.f);
-                a.cadre.construire(a.jeu,float(W),float(H),false,false,&a.effets,true,true,true,true);
+                // Le masque doit partager la perspective effectivement envoyée
+                // au GPU (la focale portrait et le suivi de l'œil compris).
+                a.dessiner(0,false,false,true,true,true,false,false);
                 zones=win::refraction(a.cadre,a.jeu,a.effets,false);
                 if(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f)break;
             }
@@ -1787,7 +1789,16 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
                       "Pixels Direct3D de réfraction au même pas figé");
             };
             const auto stable=a.jeu.trajectoireQA();
-            capture(L"Volume-seul",false);capture(L"Actif",true);
+            capture(L"Volume-seul",false);
+            const auto camRefraction=a.cadre.vue;
+            capture(L"Actif",true);
+            exige(std::memcmp(&camRefraction,&a.cadre.vue,sizeof camRefraction)==0,
+                  "Masques Réfraction : projection GPU identique entre volume et actif");
+            zones=win::refraction(a.cadre,a.jeu,a.effets,false);
+            exige(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f,
+                  "Le vrai rendu conserve le sas, la bille et le cadre");
+            out<<"Référence GPU Réfraction : focale de base "<<a.jeu.focale(false)
+               <<" ; focale réellement dessinée "<<camRefraction.projection.z<<".\n";
             std::ofstream regions(log.parent_path()/(nom+L"Masques.txt"));
             exige(regions.good(),"Masques projetés du vrai rendu écrits");
             const auto noter=[&](const char* genre,const scene::V& p){
@@ -1926,7 +1937,9 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
                 const float distance=porte.Z-avant;
                 if(distance<=0.f)continue;
                 a.jeu.poseQA(distance,distance+150.f,0,25.f);
-                a.cadre.construire(a.jeu,float(W),float(H),false,false,&a.effets,true,true,true,true);
+                // Le masque doit partager la perspective effectivement envoyée
+                // au GPU (la focale portrait et le suivi de l'œil compris).
+                a.dessiner(0,false,false,true,true,true,false,false);
                 zones=win::refraction(a.cadre,a.jeu,a.effets,false,true);
                 if(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f)break;
             }
@@ -1936,7 +1949,15 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
               "Le vrai sas de la Chambre permet le contrôle des masques Dub");
         const auto stable=a.jeu.trajectoireQA();
         capture(L"DubRefraction-",L"Volume-seul",false,true);
+        const auto camDub=a.cadre.vue;
         capture(L"DubRefraction-",L"Actif",true,true);
+        exige(std::memcmp(&camDub,&a.cadre.vue,sizeof camDub)==0,
+              "Dub : projection GPU identique entre volume et actif");
+        zones=win::refraction(a.cadre,a.jeu,a.effets,false,true);
+        exige(zones.sas[0].z>0.f&&zones.profil.w>0.f&&zones.cadres[0].z>0.f,
+              "Dub : masques du vrai rendu, sas, bille et cadre conservés");
+        out<<"Référence GPU Dub : focale de base "<<a.jeu.focale(false)
+           <<" ; focale réellement dessinée "<<camDub.projection.z<<".\n";
         std::ofstream regions(log.parent_path()/(L"DubRefraction-"+fmt+L"Masques.txt"));
         exige(regions.good(),"Masques Dub projetés du vrai rendu écrits");
         const auto noter=[&](const char* genre,const scene::V& p){

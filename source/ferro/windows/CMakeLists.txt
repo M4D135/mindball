@@ -60,6 +60,12 @@ endif()
 add_test(NAME hud_cockpit_windows COMMAND Ricochey --essai-cockpit --warp --journal "${CMAKE_CURRENT_BINARY_DIR}/Ricochey-Cockpit.txt")
 set_tests_properties(hud_cockpit_windows PROPERTIES TIMEOUT 90)
 if(RICOCHEY_PARITE_QA)
+    # Les deux preuves passent par le vrai PE. En qualification :
+    # ctest -C Release -L capsules_win32 (pas de seconde exécution par défaut).
+    set_property(TEST reprise_voyage_windows APPEND PROPERTY LABELS "capsules_win32;v3_premier_sas")
+    set_property(TEST hud_cockpit_windows APPEND PROPERTY LABELS "capsules_win32;pilotage_capsules_warp")
+endif()
+if(RICOCHEY_PARITE_QA)
     add_executable(ControleSon "${FERRO}/tests/Son.cpp"
         "${FERRO}/Simulation.cpp" "${FERRO}/Niveaux.cpp" "${FERRO}/Partie.cpp"
         "${FERRO}/Son.cpp" "${PRIVE}/RicocheyAutoPilotBrain.cpp")

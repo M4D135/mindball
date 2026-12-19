@@ -3,11 +3,13 @@
 #include "LootEnVol.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "Son.hpp"
+#include "VitrineDemo.hpp"
 #include <array>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <thread>
+#include <set>
 
 int main(){
     using E=ERicocheySimEvent;
@@ -19,6 +21,8 @@ int main(){
         assert(temoin.demarrerPresentation()&&temoin.lootEnVol());
         champraquette::Resultat audit;
         unsigned prises=0, contacts=0, dernierCoup=0, differe=0, pouss=0;
+        std::set<std::string> vues, genres;
+        std::array<unsigned,vitrinedemo::capsules.size()> moments{};
         for(int i=0;i<120*int(Partie::secondesPresentation);++i){
             const auto v=p.etat();
             differe+=v.bServiceDiffere;
@@ -38,7 +42,7 @@ int main(){
                 if(e.Type!=E::PowerUp)continue;
                 assert(v.Stage==p.etat().Stage);
                 assert(!v.bBallStuck&&!p.etat().bBallStuck);
-                if(!prises){
+                {
                     constexpr double r=FRicocheyOriginalArtSpec::BallGameplayRadius;
                     const auto m=p.monde();
                     const auto point=[&](const FRicocheySimulationState& b){
@@ -51,6 +55,17 @@ int main(){
                         const double fraction=lootvol::premierContact(point(v),point(p.etat()),{b.X,b.Y,b.Z},r+lootvol::rayonObjet);
                         if(!std::isfinite(fraction))continue;
                         frappe=true;
+                        assert(vues.insert(b.Id.c_str()).second);
+                        genres.insert(b.Kind.c_str());
+                        for(std::size_t k=0;k<vitrinedemo::capsules.size();++k){
+                            const auto& attendu=vitrinedemo::capsules[k];
+                            if(b.Id!=attendu.nom)continue;
+                            assert(unsigned(v.Stage)==unsigned(attendu.section));
+                            assert(b.X==attendu.x&&b.Y==attendu.y&&b.Z==attendu.z);
+                            assert(std::abs(b.X)+r<m.X&&std::abs(b.Y)+r<m.Y);
+                            assert(lootvol::emplacementLibre(s,{0,0,b.Z}));
+                            moments[k]=i+1;
+                        }
                         printf("Contact %gx%g t%d s%d : %s %s XYZ=(%.3f %.3f %.3f), pas fraction %.5f.\n",
                                dims.X,dims.Y,i+1,p.etat().Stage+1,b.Id.c_str(),b.Kind.c_str(),b.X,b.Y,b.Z,fraction);
                     }
@@ -82,7 +97,11 @@ int main(){
                 ++prises;dernierCoup=i+1;
             }
         }
-        assert(p.etat().Stage>=10&&prises>=1&&contacts>30&&pouss>30&&differe<16);
+        assert(p.etat().Stage>=10&&prises>=4&&genres.size()>=4&&contacts>30&&pouss>30&&differe<16);
+        assert(moments[0]>=70*120&&moments[0]<=90*120);
+        for(std::size_t k=1;k<moments.size();++k)
+            assert(moments[k]>=moments[k-1]+30*120);
+        assert(moments.back()>=150*120);
         assert(audit.opaque==0&&audit.ligneOpaque==0);
         printf("Démo vol %gx%g : %lld pas, %d raccords, %d vies, %u prise(s), dernier t%u, %u contacts, %u boosts, %u attente.\n",
                dims.X,dims.Y,(long long)p.etat().Tick,p.etat().Stage,p.etat().Lives,prises,dernierCoup,contacts,pouss,differe);

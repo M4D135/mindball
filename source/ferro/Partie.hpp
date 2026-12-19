@@ -154,6 +154,7 @@ private:
     void ResetGateTraversalState();
     bool LootEnVol=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool VitrineDemoLoot=false;
     std::optional<voyage::loot::Point> PointVoyageLoot;
     void preparerVoyageLoot(const voyage::loot::Point&);
     bool sectionVoyageLoot(int) const;

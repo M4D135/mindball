@@ -152,6 +152,8 @@ jobs:
             build-parite/Refraction-*-Masques.txt
             build-parite/Objets-*.bmp
             build-parite/Ricochey-Cockpit.txt
+            build-parite/Capsules-QA-Pilotage.bmp
+            build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Qualification.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -203,6 +205,8 @@ jobs:
             build-parite/Ricochey-Reprise.txt
             build-parite/Ricochey-Accueil.txt
             build-parite/Ricochey-Cockpit.txt
+            build-parite/Capsules-QA-Pilotage.bmp
+            build-parite/Ricochey-Reprise.txt
             build-parite/Cockpit-Windows-*.bmp
             build-parite/Cockpit-Aide-*.bmp
             build-parite/Capsule-Windows-*.bmp

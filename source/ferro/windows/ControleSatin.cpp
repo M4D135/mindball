@@ -15,7 +15,8 @@ int main(int argc,char** argv){
         temoin.dimensionner(w,h);candidat.dimensionner(w,h);
         struct Cas { const char* nom; int tick; bool normal,confort; float hauteur; };
         for(auto cas:{Cas{"ouverte",95,false,false,318.f},Cas{"retrecie",443,false,false,178.08f},
-                      Cas{"normal",95,true,false,361.f},Cas{"confort",95,false,true,318.f}}){
+                      Cas{"normal",95,true,false,361.f},Cas{"confort",95,false,true,318.f},
+                      Cas{"confort-retrecie",443,false,true,178.08f}}){
             Partie jeu;
             if(!jeu.reprendreVoyageLoot({{.section=cas.normal?2:3,.vies=5,.tick=cas.tick,.bareme=2},32018}))
                 throw std::runtime_error("Reprise V3 indisponible.");

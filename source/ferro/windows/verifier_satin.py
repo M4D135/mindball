@@ -1,4 +1,4 @@
-"""Vérification stricte de quatre paires D3D11 WARP à scène commune."""
+"""Vérification stricte de cinq paires D3D11 WARP à scène commune."""
 from hashlib import sha256
 from pathlib import Path
 import struct
@@ -16,7 +16,7 @@ def bmp(fichier):
 
 d = Path(sys.argv[1])
 phase = {}
-for nom in ("ouverte", "retrecie", "normal", "confort"):
+for nom in ("ouverte", "retrecie", "normal", "confort", "confort-retrecie"):
     a, b = [bmp(d/f"{nom}-{v}.bmp") for v in ("temoin", "candidat")]
     assert a[:2] == b[:2]
     phase[nom] = sha256(a[2]).hexdigest()
@@ -31,7 +31,7 @@ for nom in ("ouverte", "retrecie", "normal", "confort"):
             dxy.append((x, y, diff))
     forts = [(x,y) for x,y,diff in dxy if diff >= 8]
     print(f"{nom} : {len(dxy)} pixels changent, dont {len(forts)} >=8/255.")
-    if nom in ("normal", "confort"):
+    if nom in ("normal", "confort", "confort-retrecie"):
         assert a[2] == b[2], f"Le témoin strict a changé : {nom}"
     else:
         assert len(forts) > 250, f"Contraste non prouvé : {nom}"

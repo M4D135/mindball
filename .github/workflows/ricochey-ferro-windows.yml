@@ -1,7 +1,7 @@
 name: Ricochey FERRO Windows — Direct3D WARP
 on:
   push:
-    branches: ['codex/ricochey-ferro-windows', 'codex/ricochey-windows-candidat-019']
+    branches: ['codex/ricochey-ferro-windows', 'codex/ricochey-windows-candidat-019', 'codex/ricochey-satin-54-win']
     paths: ['source/ferro/**', '.github/workflows/ricochey-ferro-windows.yml']
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 name: Ricochey Windows — Qualification WARP sas satiné
 on:
   push:
-    branches: ['codex/ricochey-win-satin-018']
+    branches: ['codex/ricochey-satin-54-win']
 permissions:
   contents: read
 jobs:
@@ -22,13 +22,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-satin --config Release --target ControleSatin --parallel
           exit $LASTEXITCODE
-      - name: Compiler les deux vrais shaders PS5 et comparer quatre poses
+      - name: Compiler les deux vrais shaders PS5 et comparer cinq poses
         shell: pwsh
         run: |
           $candidat = "./build-satin/Release/Ressources"
           $temoin = "./build-satin/Release/RessourcesTemoin"
           Copy-Item $candidat $temoin -Recurse
-          python -c "from pathlib import Path; import subprocess; Path('$temoin/Jeu.hlsl').write_bytes(subprocess.check_output(['git','show','4b7883e:source/ferro/windows/Jeu.hlsl']))"
+          python -c "from pathlib import Path; import subprocess; Path('$temoin/Jeu.hlsl').write_bytes(subprocess.check_output(['git','show','c2c764bc5544cd12c709d1a42e02efc1e00912d1:source/ferro/windows/Jeu.hlsl']))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force preuves-satin | Out-Null
           & ./build-satin/Release/ControleSatin.exe $temoin $candidat ./preuves-satin 2>&1 | Tee-Object -FilePath preuves-satin/Direct3D.log

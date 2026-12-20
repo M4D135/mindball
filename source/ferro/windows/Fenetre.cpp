@@ -373,6 +373,9 @@ struct Application {
         SetWindowTextW(fenetre,nom.c_str());
     }
     void enregistrer(){
+#ifdef RICOCHEY_MESURE_FENETRE
+        chronovol::Montre depot(chronovol::image.depot,"enregistrer");
+#endif
         if(!actif||presentation||!jeu.voyageLong())return;
         if(routeProduit&&jeu.pointVoyageLoot()){
             const auto& p=*jeu.pointVoyageLoot();
@@ -666,7 +669,12 @@ struct Application {
         return true;
     }
     void dessiner(float a,bool avecCockpit=true,bool presenter=true,bool ferrures=true,bool eclairageCockpit=true,bool teinteCapsule=true,bool dessinerOeil=true,bool refracter=true,bool transeForte=true,bool vertDub=true,bool gravure=true){
+#ifdef RICOCHEY_MESURE_FENETRE
+        {chronovol::Montre taille(chronovol::image.taille,"dimensionner");rendu->dimensionner(w,h);}
+        chronovol::Montre dessin(chronovol::image.scene,"scene");
+#else
         rendu->dimensionner(w,h);
+#endif
         // Le client DXGI/HUD change de taille ; l'enveloppe physique est
         // celle du départ, y compris si l'image est en Pause ou au Bilan.
         const bool jeuNormal=actif&&!presentation;
@@ -703,6 +711,9 @@ struct Application {
             rendu->preparerExterieurDemo();
             if(rendu->rendreExterieurDemo(cadre,realisateurDemo.plan,realisationdemo::positionNavette(jeu),avecCockpit,presenter))return;
         }
+#endif
+#ifdef RICOCHEY_MESURE_FENETRE
+        chronovol::Montre commandes(chronovol::image.gpu,"commandes");
 #endif
         rendu->rendre(cadre,true,true,avecCockpit,presenter,ferrures,eclairageCockpit,volume,motif,optique);
     }
@@ -2944,6 +2955,9 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
 #endif
 #ifdef RICOCHEY_VOYAGE_VIRAGE
 #include "EnduranceVoyage.hpp"
+#ifdef RICOCHEY_MESURE_FENETRE
+#include "MesureVol.hpp"
+#endif
 #endif
 int application(HINSTANCE programme,int montrer,bool warp
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
@@ -3032,6 +3046,10 @@ int application(HINSTANCE programme,int montrer,bool warp
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+#ifdef RICOCHEY_MESURE_FENETRE
+    // Le binaire de mesure refuse tout lancement ordinaire.
+    return diagnosticVol(instance);
+#endif
     bool cycle=false;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     bool endurance=false;

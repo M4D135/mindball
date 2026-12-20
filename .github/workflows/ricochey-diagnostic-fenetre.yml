@@ -1,0 +1,40 @@
+name: Ricochey C1 • Mesure de la présentation Windows
+on:
+  push:
+    branches: ['codex/candidat-voyage-diagnostic-win']
+permissions:
+  contents: read
+jobs:
+  graphique:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler la mesure isolée MSVC x64
+        run: |
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_MESURE_FENETRE=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target Ricochey --parallel 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sonde-msvc
+          path: build/Release/RicocheyMesure.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Contrôler le cycle affiché sur WARP avec la file de sauvegarde
+        run: |
+          $d = (New-Item -ItemType Directory -Path mesures).FullName
+          $exe = (Get-Item build/Release/RicocheyMesure.exe).FullName
+          (Get-FileHash $exe).Hash
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "--mesurer-warp --journal `"$d\vol.log`""
+          Get-Content mesures/vol.log
+          if ($proc.ExitCode -ne 0) {throw "Diagnostic WARP $($proc.ExitCode)"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fenetre-warp
+          path: mesures
+          retention-days: 7

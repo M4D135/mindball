@@ -1,4 +1,7 @@
 #pragma once
+#ifdef RICOCHEY_MESURE_FENETRE
+#include "ChronoVol.hpp"
+#endif
 // Le moteur portable a ses propres conventions TEXTE UTF-8. Les API
 // Win32 ci-dessous sont toujours appelées par leurs noms explicites W.
 #undef UNICODE
@@ -212,6 +215,9 @@ class Moteur {
         if(const auto i=textures.find(nom);i!=textures.end()){
             i->second.dernier=++horlogeTextures;return i->second.images;
         }
+#ifdef RICOCHEY_MESURE_FENETRE
+        chronovol::Montre chargement(chronovol::image.textures,"textures");
+#endif
         auto fichier=ressources/L"Surfaces";
         Cartes result;
         result[0]=surfaces.png(gpu.Get(),commandes.Get(),fichier/("T_"+nom+"_BC.png"),true);
@@ -672,7 +678,16 @@ public:
             commandes->PSSetShader(cockpitPixel.Get(),nullptr,0);commandes->Draw(3,0);
             commandes->PSSetShaderResources(6,1,vide);
         }
+#ifdef RICOCHEY_MESURE_FENETRE
+        if(chaine&&presenter){
+            chronovol::Montre attente(chronovol::image.present,"Present");
+            const HRESULT code=chaine->Present(1,0);
+            chronovol::image.code=code;
+            if(FAILED(code))throw std::runtime_error("Present HRESULT="+std::to_string(code)+" retrait="+std::to_string(gpu->GetDeviceRemovedReason()));
+        }
+#else
         if(chaine&&presenter)verifier(chaine->Present(1,0),"Présentation DXGI");
+#endif
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à
     // partir de la seule construction de l'appareil Direct3D.

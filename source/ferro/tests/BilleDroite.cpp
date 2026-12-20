@@ -38,9 +38,10 @@ Mesure lire(const Partie& jeu,double origine){
     const XYZ droite{avant.z,0,-avant.x};
     const auto m=jeu.monde();
     const double x=m.X-r,y=m.Y-r;
+    const double lateral=e.Stage==1?.63:double(.52f+.00022f*e.Speed);
     return {milieu+droite*(e.Ball.X*x)+XYZ{0,e.Ball.Y*y,0},
-            avant*e.BallDepthVelocity+droite*(.63*x*e.BallVelocity.X)
-                     +XYZ{0,.63*y*e.BallVelocity.Y,0},s};
+            avant*e.BallDepthVelocity+droite*(lateral*x*e.BallVelocity.X)
+                     +XYZ{0,lateral*y*e.BallVelocity.Y,0},s};
 }
 
 struct Bilan {

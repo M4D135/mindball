@@ -192,6 +192,7 @@ public:
     ERicocheyBareme GetBareme() const { return Bareme; }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     void virageVoyage(double debut){DebutVirage=debut;}
+    void raccorderVitesseVirage(bool entrer);
 #endif
     void StepFixed(const FRicocheyInputFrame& Input);
     void ResetStage(int32 StageIndex, bool bKeepScore = true);

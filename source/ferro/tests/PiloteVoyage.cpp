@@ -56,13 +56,28 @@ void passage(int phase){
         assert(!jeu.perdu()&&jeu.etat().Lives>=1&&jeu.trajectoireQA()==joueur.trajectoireQA());
         assert(jeu.pointVoyageLoot()==joueur.pointVoyageLoot()&&jeu.pointVoyageLoot()->reprise.section==jeu.etat().Stage);
         if(jeu.etat().Stage==28)assert(jeu.pointVoyageLoot()==point);
-        if(!sortie&&jeu.etat().Stage==29)sortie=pas+1;
+        if(!sortie&&jeu.etat().Stage==29){
+            sortie=pas+1;
+            if(phase==262){
+                assert(sortie==2579&&jeu.etat().Score==11885);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                // Le reliquat du déplacement du dernier pas entre en S30.
+                assert(std::abs(jeu.etat().Travel-3.268707053)<1.e-6);
+#else
+                assert(jeu.etat().Travel==0.);
+#endif
+            }
+        }
     }
     assert(sortie&&jeu.etat().Stage==30&&pas>sortie);
     if(!phase)assert(attentes+boosts>0);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(phase==262)assert(jeu.etat().Score==12423&&pas==5290);
+#else
     // À la paroi du coulisseau de S30, un tir miroir à la place du tir
     // direct change le score de 48 points sans changer la durée du passage.
     if(phase==262)assert(jeu.etat().Score==12549&&pas==5151);
+#endif
     const auto relance=depart(*jeu.pointVoyageLoot());
     assert(relance.etat().Stage==30&&relance.sauvegardeVoyage()==jeu.pointVoyageLoot()->reprise);
     std::printf("PHASE %d S30=%d S31=%d attente=%d boost=%d score=%d vies=%d\n",
@@ -101,7 +116,7 @@ int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])=="--balayage"){
         for(int phase=0;phase<360;++phase)passage(phase);
     }else{
-        for(int phase:{0,1,7,15,27,30,60,69,90,109,120,165,240,262,277,325,330,390})passage(phase);
+        for(int phase:{0,1,7,15,27,30,60,69,90,109,120,165,240,261,262,277,325,330,355,390})passage(phase);
     }
     depuisLaPremiereSalle();
 }

@@ -1499,8 +1499,10 @@ void Partie::AdvanceStage()
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     // Le pas a déjà déplacé le vaisseau et les billes au-delà du raccord.
     // Conserver cette fraction de pas dans le nouveau repère du Voyage.
-    if(debutVirageVoyage()>0.)
+    if(voyageLong()){
         avance=std::max(0.,etat().Travel-double(stage().Span));
+        if(debutVirageVoyage()>0.)Simulation.raccorderVitesseVirage(CurrentStageIndex==0);
+    }
 #endif
     CurrentStageIndex = prochain;
     if(etat().Mode==ERicocheyRunMode::Infinite){

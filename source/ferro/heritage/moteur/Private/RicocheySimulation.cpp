@@ -455,6 +455,17 @@ void FRicocheySimulation::UpdateTwin(const float Dt)
 
 #ifdef RICOCHEY_VOYAGE_VIRAGE
 #include "VirageVoyage.hpp"
+void FRicocheySimulation::raccorderVitesseVirage(bool entrer)
+{
+    // Aux deux plans de jonction, les axes monde sont parallèles.
+    // Les vitesses stockées sont normalisées différemment en vol droit
+    // et dans la section courbe. Conserver les cm/s à la conversion.
+    const double droit=0.52f+State.Speed*0.00022f;
+    const double courbe=viragevoyage::lateral;
+    const double facteur=entrer?droit/courbe:courbe/droit;
+    State.BallVelocity=State.BallVelocity*facteur;
+    for(auto& extra:State.ExtraBalls)extra.BallVelocity=extra.BallVelocity*facteur;
+}
 #endif
 void FRicocheySimulation::StepBallPhysics(
     FVector2D& Ball,

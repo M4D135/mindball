@@ -1,0 +1,83 @@
+name: Ricochey Windows • Kit graphique à profil distinct
+on:
+  push:
+    branches: ['codex/attentes-u2PSnv-win']
+permissions:
+  contents: read
+jobs:
+  isolement:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler séparément le client direct et le lanceur QA
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) {throw 'Commit inattendu'}
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VOYAGE_DIRECT=ON -DRICOCHEY_KIT_ESSAI=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target RicocheyTest ProfilVirageVoyage --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $direct=Get-Item build/Release/Ricochey.exe
+          if ($direct.VersionInfo.FileDescription -ne 'Ricochey FERRO') {throw 'Le kit a modifié le client direct'}
+          "Commit $env:GITHUB_SHA" | Set-Content build/Commit.txt -Encoding ascii
+      - name: Produire les témoins synthétiques V1 V2 V3 et vérifier le client direct
+        run: |
+          ctest --test-dir build -C Release --no-tests=error -V --timeout 90 -R '^(campagne_ProfilVirageVoyage|accueil_cockpit_windows|reprise_voyage_windows)$' | Tee-Object build/temoins.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (!(Select-String -Quiet -SimpleMatch '100% tests passed, 0 tests failed out of 3' build/temoins.log)) {throw 'Contrôles incomplets'}
+      - name: Conditionner et vérifier le seul lanceur isolé
+        run: |
+          $bin='build/kit/Release'
+          New-Item -ItemType Directory livraison | Out-Null
+          Copy-Item source/ferro/windows/KIT-ESSAI.md "$bin/Lisez-moi.md"
+          Copy-Item build/Commit.txt "$bin/Commit.txt"
+          $nom="Ricochey-Test-Windows-x64-$($env:GITHUB_SHA.Substring(0,12)).zip"
+          Compress-Archive -Path "$bin/Ricochey-Test.exe","$bin/Ressources","$bin/Lisez-moi.md","$bin/Commit.txt" -DestinationPath "livraison/$nom"
+          Expand-Archive -LiteralPath "livraison/$nom" -DestinationPath extrait
+          $exe=Get-Item extrait/Ricochey-Test.exe
+          $v=$exe.VersionInfo
+          $version="$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
+          if ($version -ne '0.1.11.56' -or $v.FileDescription -ne 'Ricochey QA - Profil de test') {throw 'Identité invalide'}
+          if (@(Get-ChildItem extrait -Recurse -File -Filter '*.exe').Count -ne 1) {throw 'Plusieurs exécutables'}
+          if (@(Get-ChildItem extrait/Ressources/Surfaces/*.png).Count -ne 40) {throw 'Textures absentes'}
+          if (@(Get-ChildItem extrait -Recurse -File).Count -ne (@(Get-ChildItem "$bin/Ressources" -Recurse -File).Count+3)) {throw 'ZIP incomplet'}
+          $racine=(Resolve-Path extrait).Path
+          Get-ChildItem extrait -Recurse -File | ForEach-Object {
+            $rel=$_.FullName.Substring($racine.Length+1)
+            $empreinte=(Get-FileHash -LiteralPath $_.FullName).Hash
+            if ((Get-FileHash -LiteralPath "$bin/$rel").Hash -ne $empreinte) {throw "Différence $rel"}
+            "$empreinte  $rel"
+          } | Set-Content build/extraction.log -Encoding utf8
+          "$version $($v.FileDescription) $((Get-FileHash $exe.FullName).Hash)" | Tee-Object build/client.log
+          "$((Get-FileHash "livraison/$nom").Hash.ToLowerInvariant())  $nom" | Set-Content livraison/SHA256.txt -Encoding ascii
+      - name: Essayer le ZIP extrait et les refus sûrs dans la VM vierge
+        env:
+          RICOCHEY_ENVIRONNEMENT: ${{ runner.environment }}
+        run: |
+          python -B -u source/ferro/windows/verifier_kit_essai.py | Tee-Object build/isolement.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (!(Select-String -Quiet -SimpleMatch 'PASS isolation du ZIP' build/isolement.log)) {throw 'Recette incomplète'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kit-win-preuves-${{ github.run_attempt }}
+          retention-days: 10
+          if-no-files-found: warn
+          path: |
+            build/Commit.txt
+            build/*.log
+            build/isole-*.csv
+            build/*.sauve
+            build/ProfilVirageVoyage-*/*.sauve
+            build/Testing/Temporary/LastTest.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-win-qa-${{ github.run_attempt }}
+          path: livraison/
+          if-no-files-found: error
+          retention-days: 10

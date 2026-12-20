@@ -14,7 +14,9 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#ifdef RICOCHEY_KIT_ESSAI
+            VALUE "FileDescription", "Ricochey QA - Profil de test"
+#elif defined(RICOCHEY_CANDIDAT_VOYAGE)
             VALUE "FileDescription", "Ricochey Voyage C1"
 #else
             VALUE "FileDescription", "Ricochey FERRO"

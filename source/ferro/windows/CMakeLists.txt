@@ -520,7 +520,7 @@ if(RICOCHEY_VOYAGE_VIRAGE)
     if(RICOCHEY_CANDIDAT_VOYAGE)
         # Les tests héritent de NoyauVoyage, assertions comprises en Release.
         # Le client reste indépendant des poses de RICOCHEY_PARITE_QA.
-        list(APPEND bancs_voyage DecisionInfini Infini SyncopeInfini RaccordsSyncope DiversiteInfini ParcoursInfini VueInfini DemoContinue Presentation RealisationDemo LootEnVol LootRaquette RepriseLootVol FormatFenetre PresentationLoot PresentationFidele PiloteVoyage ViseePorteMobile)
+        list(APPEND bancs_voyage DecisionInfini RetourSasInfini AttentesVoyage Infini SyncopeInfini RaccordsSyncope DiversiteInfini ParcoursInfini VueInfini DemoContinue Presentation RealisationDemo LootEnVol LootRaquette RepriseLootVol FormatFenetre PresentationLoot PresentationFidele PiloteVoyage ViseePorteMobile)
     endif()
     foreach(nom IN LISTS bancs_voyage)
         add_executable(${nom} "${FERRO}/tests/${nom}.cpp")
@@ -555,4 +555,28 @@ if(RICOCHEY_CANDIDAT_VOYAGE)
     if(MSVC)
         target_compile_options(ControleGel PRIVATE /utf-8 /EHsc)
     endif()
+endif()
+
+# Le jeu de distribution et ses tests gardent leurs propres points d'entrée.
+# Ce second PE reprend ses sources, options et ressources dans un dossier à part.
+option(RICOCHEY_KIT_ESSAI "Construire aussi le lanceur graphique à profil de test fixe" OFF)
+if(RICOCHEY_KIT_ESSAI)
+    if(NOT RICOCHEY_VOYAGE_DIRECT)
+        message(FATAL_ERROR "Le kit d'essai exige la configuration Voyage direct")
+    endif()
+    get_target_property(sources_kit Ricochey SOURCES)
+    add_executable(RicocheyTest WIN32 EXCLUDE_FROM_ALL ${sources_kit} ProfilEssai.hpp)
+    foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES LINK_OPTIONS MSVC_RUNTIME_LIBRARY)
+        get_target_property(valeur Ricochey ${prop})
+        if(valeur)
+            set_property(TARGET RicocheyTest PROPERTY ${prop} "${valeur}")
+        endif()
+    endforeach()
+    target_compile_definitions(RicocheyTest PRIVATE RICOCHEY_KIT_ESSAI=1)
+    set_target_properties(RicocheyTest PROPERTIES OUTPUT_NAME Ricochey-Test
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/kit")
+    add_dependencies(RicocheyTest Ricochey)
+    add_custom_command(TARGET RicocheyTest POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_FILE_DIR:Ricochey>/Ressources"
+                "$<TARGET_FILE_DIR:RicocheyTest>/Ressources" VERBATIM)
 endif()

@@ -66,9 +66,15 @@
 #include <exception>
 #endif
 
+#ifdef RICOCHEY_KIT_ESSAI
+#include "ProfilEssai.hpp"
+#endif
 namespace {
 namespace gel=win::gel;
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#ifdef RICOCHEY_KIT_ESSAI
+constexpr wchar_t NomFenetre[]=L"RicocheyTestAttentes";
+constexpr wchar_t TitrePont[]=L"Ricochey QA · Profil de test · 0.1.11 (56)";
+#elif defined(RICOCHEY_CANDIDAT_VOYAGE)
 constexpr wchar_t NomFenetre[]=L"RicocheyVoyageC1";
 constexpr wchar_t TitrePont[]=L"Ricochey 0.1.11 (56) · Voyage C1 · Profil temporaire";
 constexpr auto DelaiControle=std::chrono::milliseconds(1200);
@@ -184,6 +190,10 @@ struct Application {
     std::optional<voyage::Reprise> point=sauvegardes.initial().point;
     bool croisiere=false;
     bool profilVitesse=false;
+#ifdef RICOCHEY_KIT_ESSAI
+    // Comme le son et le confort, la croisière ne dure que cette session.
+    bool sauverCroisiere(bool)const{return true;}
+#else
     static constexpr wchar_t cleVitesse[]=L"Software\\Estrasse\\Ricochey FERRO";
     std::wstring profilCle=cleVitesse;
     void lireCroisiere(){
@@ -201,6 +211,7 @@ struct Application {
         RegCloseKey(h);
         return resultat==ERROR_SUCCESS;
     }
+#endif
     bool pause=false,confort=false,muet=false,actif=false,presentation=false;
 #if defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN
     realisationdemo::Realisateur realisateurDemo;
@@ -3503,6 +3514,9 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 #include "EnduranceVoyage.hpp"
 #endif
 int application(HINSTANCE programme,int montrer,bool warp
+#ifdef RICOCHEY_KIT_ESSAI
+                ,const win::ProfilEssai& profil
+#endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
                 ,bool controleReprise
 #endif
@@ -3510,7 +3524,9 @@ int application(HINSTANCE programme,int montrer,bool warp
                 ,virageslocal::Sortie mode
 #endif
 ){
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#ifdef RICOCHEY_KIT_ESSAI
+    Application a(profil.dossier/L"Voyage-Prisme.sauve",true);
+#elif defined(RICOCHEY_CANDIDAT_VOYAGE)
     Application a(std::filesystem::temp_directory_path()/L"Ricochey-Voyage-C1"/L"Voyage-Prisme.sauve",true);
     a.controleReprise=controleReprise;
 #elif defined(RICOCHEY_MENU_VIRAGES)
@@ -3622,6 +3638,36 @@ int application(HINSTANCE programme,int montrer,bool warp
 }
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+#ifdef RICOCHEY_KIT_ESSAI
+    // Pas d'accès aux options de laboratoire qui acceptent un chemin arbitraire.
+    bool warp=false,diagnostic=false;
+    int n=0;
+    auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
+    if(!arguments)return 2;
+    for(int i=1;i<n;++i){
+        const auto arg=std::wstring_view(arguments[i]);
+        if(arg==L"--warp")warp=true;
+        else if(arg==L"--diagnostic-gel")diagnostic=true;
+        else {LocalFree(arguments);return 2;}
+    }
+    LocalFree(arguments);
+    try{
+        win::ProfilEssai profil;
+        gel::Journal journal;
+        if(diagnostic&&!journal.ouvrir(profil.dossier)){
+            if(!warp)MessageBoxW(nullptr,L"Journal de test indisponible. Conservez ou renommez Gel-C1.csv dans le dossier de test.",TitrePont,MB_ICONWARNING);
+            return 4;
+        }
+        try{return application(instance,montrer,warp,profil);}
+        catch(const std::exception& e){
+            if(!warp)MessageBoxA(nullptr,e.what(),"Ricochey QA",MB_ICONERROR);
+            return 5;
+        }
+    }catch(const std::exception&){
+        if(!warp)MessageBoxW(nullptr,L"Dossier de test indisponible ou redirigé. Le jeu reste fermé afin de préserver vos sauvegardes.",TitrePont,MB_ICONERROR);
+        return 3;
+    }
+#else
     bool cycle=false;
 #if defined(RICOCHEY_VOYAGE_VIRAGE) && !defined(RICOCHEY_VOYAGE_DIRECT)
     bool endurance=false;
@@ -3778,4 +3824,5 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);
         return 2;
     }
+#endif
 }

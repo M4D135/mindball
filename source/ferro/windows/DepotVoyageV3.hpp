@@ -4,12 +4,17 @@
 #include "../RouteVoyage.hpp"
 
 namespace win {
+#ifdef RICOCHEY_KIT_ESSAI
+inline constexpr wchar_t verrouRepriseV3[]=L"Local\\Estrasse.RicocheyTestAttentes.VoyageV3.1";
+#else
+inline constexpr wchar_t verrouRepriseV3[]=L"Local\\Estrasse.RicocheyFERRO.VoyageV3.1";
+#endif
 class DepotVoyageV3 {
     using Point=voyage::loot::Point;
     std::filesystem::path dossier;
     auto fichier() const { return dossier/L"Voyage-Prisme-Loot3.sauve"; }
     struct Verrou{
-        Poignee h{CreateMutexW(nullptr,FALSE,L"Local\\Estrasse.RicocheyFERRO.VoyageV3.1")};
+        Poignee h{CreateMutexW(nullptr,FALSE,verrouRepriseV3)};
         bool pris=false;
         Verrou(){if(h){auto s=WaitForSingleObject(h.get(),3000);pris=s==WAIT_OBJECT_0||s==WAIT_ABANDONED;}}
         ~Verrou(){if(pris)ReleaseMutex(h.get());}

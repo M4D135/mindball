@@ -8,6 +8,11 @@
 #include <thread>
 
 namespace win {
+#ifdef RICOCHEY_KIT_ESSAI
+inline constexpr wchar_t verrouRepriseV1V2[]=L"Local\\Estrasse.RicocheyTestAttentes.RepriseVoyage.1";
+#else
+inline constexpr wchar_t verrouRepriseV1V2[]=L"Local\\Estrasse.RicocheyFERRO.RepriseVoyage.1";
+#endif
 class Poignee {
     HANDLE p=INVALID_HANDLE_VALUE;
 public:
@@ -62,7 +67,7 @@ public:
         // Tous les exemplaires Windows de la session utilisent le même verrou
         // pour relire puis remplacer. Une autre partie ouverte ne peut pas
         // écraser silencieusement le checkpoint qui vient d'être écrit.
-        Poignee mutex(CreateMutexW(nullptr,FALSE,L"Local\\Estrasse.RicocheyFERRO.RepriseVoyage.1"));
+        Poignee mutex(CreateMutexW(nullptr,FALSE,verrouRepriseV1V2));
         if(!mutex)return false;
         const DWORD verrou=WaitForSingleObject(mutex.get(),3000);
         if(verrou!=WAIT_OBJECT_0&&verrou!=WAIT_ABANDONED)return false;

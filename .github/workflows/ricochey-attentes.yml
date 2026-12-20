@@ -1,0 +1,102 @@
+name: Ricochey • Attentes en Voyage et retours de sas MSVC
+on:
+  push:
+    branches: ['codex/attentes-u2PSnv-win']
+permissions:
+  contents: read
+
+jobs:
+  campagne:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Configurer le noyau de campagne avec les assertions en Release
+        id: configuration
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preuves | Out-Null
+          "Commit $env:GITHUB_SHA" | Tee-Object preuves/commit.log
+          cmake -S source/ferro/windows -B build -G "Visual Studio 17 2022" -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON 2>&1 | Tee-Object preuves/configuration.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compiler et exécuter les contrôles du Voyage, d’Infini et de la Démo
+        shell: pwsh
+        run: |
+          $cibles = 'RetourSasInfini','AttentesVoyage','ParcoursInfini','DemoContinue','PresentationFidele','ColleContours','PiloteVoyage','RaccordsMonde','ServiceCaisseVoyage'
+          cmake --build build --config Release --parallel 3 --target @cibles 2>&1 | Tee-Object preuves/compilation.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $filtre = '^campagne_(' + ($cibles -join '|') + ')$'
+          $rapport = Join-Path $PWD 'preuves/campagne.xml'
+          ctest --test-dir build -C Release -j 3 -V --timeout 180 --no-tests=error -R $filtre --output-junit $rapport 2>&1 | Tee-Object preuves/campagne.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          [xml]$junit = Get-Content -Raw -LiteralPath $rapport
+          $cas = @($junit.testsuite.testcase)
+          if ($cas.Count -ne $cibles.Count) { throw 'Nombre de tests inattendu' }
+          foreach ($nom in $cibles) {
+            $ok = @($cas | Where-Object { $_.name -ceq "campagne_$nom" -and $_.status -eq 'run' })
+            if ($ok.Count -ne 1) { throw "Test absent, ignoré ou en double dans le rapport : campagne_$nom" }
+          }
+      - name: Vérifier les 360 phases du sas 29 et la reprise
+        if: "!cancelled() && hashFiles('build/Release/PiloteVoyage.exe') != ''"
+        shell: pwsh
+        run: |
+          & ./build/Release/PiloteVoyage.exe --balayage > preuves/phasage.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Select-String '^PHASE ' preuves/phasage.log).Count -ne 360) { throw 'Balayage incomplet' }
+          Get-Content preuves/phasage.log -Tail 2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: attentes
+          retention-days: 10
+          path: |
+            preuves/
+            build/secteurs-infini.txt
+            build/Testing/Temporary/LastTest.log
+
+  reference:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro/tests
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: reference
+          ref: b73abff1cd20f279ec39ec9a0cbbf45476457b29
+          sparse-checkout: source/ferro
+      - name: Rejouer le même contrôle avec le moteur témoin 56
+        run: |
+          $sha=git -C reference rev-parse HEAD
+          if ($sha -ne 'b73abff1cd20f279ec39ec9a0cbbf45476457b29') {throw 'Mauvaise référence'}
+          "$sha" | Set-Content reference.txt
+          Copy-Item source/ferro/tests/RetourSasInfini.cpp reference/source/ferro/tests/
+          Add-Content reference/source/ferro/windows/CMakeLists.txt @'
+
+          add_executable(Retour56 "${FERRO}/tests/RetourSasInfini.cpp")
+          target_link_libraries(Retour56 PRIVATE NoyauVoyage winmm shell32 ole32 uuid)
+          '@
+          cmake -S reference/source/ferro/windows -B avant -A x64 -DRICOCHEY_VOYAGE_DIRECT=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build avant --config Release --parallel 3 --target Retour56
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          & ./avant/Release/Retour56.exe --temoin-56 | Tee-Object retour56.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: temoin
+          retention-days: 10
+          path: |
+            retour56.log
+            reference.txt

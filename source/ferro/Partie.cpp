@@ -1147,7 +1147,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     auto commandes = entree;
     commandes.bGodMode = false;
     if(chocCoque()>.08f)commandes.bBoost=false;
-    if(SalleArcade&&!SortieArcade&&etat().Travel>=1570.0){
+    if(avanceSuspendue()){
         // Plateau d'adresse : on continue de renvoyer la bille, mais la
         // raquette ne peut pas dépasser les cibles encore fermées.
         commandes.bBoost=commandes.bAdvance=false;

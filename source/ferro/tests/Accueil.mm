@@ -1,6 +1,7 @@
 // Ce test dessine sans AppKit ni surface Metal. Il vérifie les zones logiques
 // de l'accueil et les pixels réellement produits par la verrière.
 #include "../Menu.mm"
+#include "EffacementCockpit.hpp"
 #include <ImageIO/ImageIO.h>
 #include <cassert>
 #include <cstdio>
@@ -101,6 +102,25 @@ int main(int argc,char** argv){
         auto pixels=(unsigned char*) CGBitmapContextGetData(ctx);
         assert(pixels);
         ui::FDrawCanvas toile(ctx,t.w,t.h,t.portrait?440:956,t.portrait?956:440);
+        if(t.w==1280||(t.w==440&&t.h==680)){
+            Partie jeu;
+            ui::Menu hud;
+            assert(effacementcockpit::parcourir(jeu,t.w,t.h,[&](const effacementcockpit::Lecture& lecture){
+                for(int langue=0;langue<3;++langue)for(bool confort:{false,true}){
+                    ui::Etat vue;vue.langue=langue;vue.ecran=ui::Ecran::Jeu;vue.confort=confort;
+                    CGContextClearRect(ctx,CGRectMake(0,0,t.w,t.h));
+                    hud.dessiner(ctx,t.w,t.h,vue,jeu);
+                    if(ui::statutEffacement(jeu,vue,jeu.ciblesArcade())!=lecture.texte[langue])return false;
+                    if(argc>1&&lecture.reste>=0&&!langue&&confort==t.portrait)
+                        sortirImage(ctx,std::string(argv[1])+"/Cockpit-Effacement-"+
+                            (confort?"Portrait-Confort-":"Paysage-Normal-")+std::to_string(lecture.reste)+".png");
+                    vue.ecran=ui::Ecran::Pause;
+                    if(!ui::statutEffacement(jeu,vue,jeu.ciblesArcade()).empty())return false;
+                }
+                return true;
+            }));
+            printf("Effacement %d×%d : approche, 4 puis 1 cible, ouverture, reprise ; 3 langues, Normal et Confort.\n",t.w,t.h);
+        }
         auto vue=[&](float vitesse,bool boost,bool bouclier,bool confort){
             CGContextClearRect(ctx,CGRectMake(0,0,t.w,t.h));
             ui::DrawCockpitFrame(toile,t.portrait?440.f:956.f,t.portrait?956.f:440.f,

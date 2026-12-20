@@ -61,6 +61,7 @@ public:
 #endif
     double longueurVoyage() const {return SalleArcade?LevelPack.TotalSpan():0.0;}
     bool arcade() const { return SalleArcade; }
+    bool avanceSuspendue() const {return SalleArcade&&!SortieArcade&&etat().Travel>=1570.0;}
     int ciblesArcade() const;
     int polariteVoyage() const { return PolariteVoyage; }
     int noyauxDetruits() const;

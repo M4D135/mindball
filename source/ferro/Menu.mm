@@ -135,6 +135,15 @@ const char* Str(T cle) { return FRicocheyStrings::Get(cle); }
 const char* traduction(const char* fr, const char* en, const char* es) {
     return FRicocheyUserSettings::LanguageIndex==1 ? en : FRicocheyUserSettings::LanguageIndex==2 ? es : fr;
 }
+FString statutEffacement(const Partie& jeu,const Etat& vue,int detruites){
+    if(vue.ecran!=Ecran::Jeu||vue.demo||!jeu.avanceSuspendue()||jeu.perdu())return {};
+    const int n=6-detruites;
+    if(!n)return traduction("Ouverture du sas","Airlock opening","Abriendo la esclusa");
+    if(n==1)return traduction("Avance suspendue · 1 cible à briser","Holding position · 1 target left",
+                              "Avance en pausa · 1 blanco restante");
+    return FString::Printf(traduction("Avance suspendue · %d cibles à briser","Holding position · %d targets left",
+                                      "Avance en pausa · %d blancos restantes"),n);
+}
 const char* titreVoyage(const Partie& jeu){
     if(bossvoyage::estBoss(jeu.stage()))return jeu.stage().Name.c_str();
     const int chapitre=jeu.chapitreVoyage(jeu.etat().Stage);
@@ -1407,13 +1416,19 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         const bool boss=bossvoyage::estBoss(jeu.stage());
         const bool progression=boss||(ancre&&(chapitre==0||chapitre==2));
         const float haut=progression?48.f:26.f;
+        // L’arrêt est une règle de la salle et dure parfois plus longtemps
+        // que le rappel bas. Garder ce dernier libre pour le service.
+        const auto statut=statutEffacement(jeu,etat,n);
+        const bool retenue=!statut.empty();
         C.Verre(x,y,284,haut,13,accent,false,.80f);
-        C.Centered(x,y+3,284,21,titreVoyage(jeu),17,Ink,true);
+        C.Centered(x,y+(retenue?1:3),284,retenue?19:21,titreVoyage(jeu),retenue?15:17,Ink,true);
         C.Centered(x+237,y+5,43,16,FString::Printf("%d / %d",State.Stage+1,jeu.nbStages()),9,Muted,true);
+        if(retenue)C.Centered(x+8,y+27,268,18,statut,13,Ink,true);
         for(int k=0;k<6;++k){
             if(chapitre!=0||!ancre)break;
-            C.capsule(x+31+k*38,y+31,30,12,k<n?accent:FLinearColor(.11f,.065f,.21f,1.f));
-            C.capsule(x+34+k*38,y+32,24,1,{.86f,.57f,.95f,.64f});
+            const float ligne=y+(retenue?21:31);
+            C.capsule(x+31+k*38,ligne,30,retenue?5:12,k<n?accent:FLinearColor(.11f,.065f,.21f,1.f));
+            C.capsule(x+34+k*38,ligne+1,24,1,{.86f,.57f,.95f,.64f});
         }
         using P=consignevoyage::Phase;
         const int ciblesBoss=boss?jeu.noyauxDetruits():0,requisBoss=boss?bossvoyage::requis(jeu.stage()):0;
@@ -1441,7 +1456,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             case P::Relancer:aide=traduction("RELANCE · ESPACE OU A","SERVE · SPACE OR A","LANZA · ESPACIO O A");break;
             case P::Avancer:aide=boss?traduction("AVANCE · ESPACE OU A","DRIVE · SPACE OR A","AVANZA · ESPACIO O A"):
                 traduction("SAS OUVERT · ESPACE OU A","AIRLOCK OPEN · SPACE OR A","ESCLUSA ABIERTA · ESPACIO O A");break;
-            case P::SasInitial:aide=traduction("Le sas s’ouvre","The airlock is opening","Se abre la esclusa");break;
+            case P::SasInitial:
+                if(!retenue)aide=traduction("Le sas s’ouvre","The airlock is opening","Se abre la esclusa");
+                break;
             case P::Duel:aide=traduction("RENVOIE LA BILLE SUR LES MODULES","RETURN THE BALL AT THE MODULES","DEVUELVE LA BOLA A LOS MÓDULOS");break;
             case P::MurBriques:case P::Breche:
                 if(alternateur){

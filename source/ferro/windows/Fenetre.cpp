@@ -2549,19 +2549,33 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
     touche(VK_ESCAPE,true);a.pas();
     exiger(v.pause&&v.vol.course.defi().etat().tick==0,"Pause");
     touche(VK_ESCAPE,true);
+    const bool mesurer=GetEnvironmentVariableW(L"RICOCHEY_QA_CADENCE",nullptr,0)>0;
+    using Chrono=std::chrono::steady_clock;
+    unsigned images=0,pasImage=0;
+    Chrono::time_point debut;
     unsigned photos=0;
     for(unsigned i=0;i<2018;++i){
+        if(mesurer&&!pasImage)debut=Chrono::now();
         if(v.vol.perdu())touche('R',true);
         const auto o=v.vol.suivant();
         SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y));
         if(o.avance!=v.avance)touche(VK_SPACE,o.avance);
         if(o.action!=v.action)touche(VK_RETURN,o.action);
         a.pas();
-        if(v.vol.temoin->photo()){
+        if(mesurer){
+            if(++pasImage==2||v.vol.arret()){
+                v.rendre();
+                SendMessageW(f,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
+                GdiFlush();
+                const auto ms=std::chrono::duration<double,std::milli>(Chrono::now()-debut).count();
+                std::printf("CADENCE WARP %u %u %.6f\n",++images,pasImage,ms);
+                pasImage=0;
+            }
+        }else if(v.vol.temoin->photo()){
             v.rendre();photo("Vol-"+std::to_string(v.vol.course.defi().etat().tick));++photos;
         }
     }
-    exiger(v.vol.arrivee()&&photos==8,"Arrivee manquante");
+    exiger(v.vol.arrivee()&&(mesurer?images==1010:photos==8),"Arrivee manquante");
     touche('T',true);
     exiger(!a.actif&&!a.virages&&!IsWindowVisible(f)&&!a.profilVitesse&&!a.point,"Retour au titre");
     photo("Retour");

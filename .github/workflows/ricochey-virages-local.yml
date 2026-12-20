@@ -1,7 +1,7 @@
 name: Ricochey Windows parcours local
 on:
   push:
-    branches: ['codex/ricochey-virages-local-win']
+    branches: ['codex/virages-cadence-win']
     paths: ['source/ferro/**', '.github/workflows/ricochey-virages-local.yml']
 permissions:
   contents: read
@@ -28,6 +28,16 @@ jobs:
           if ($process.ExitCode) { exit $process.ExitCode }
           if (!(Select-String -Quiet 'PASS menu' "$dir/menu.log")) { throw 'Retour au pont absent' }
           if ((Get-FileHash "$dir/Pont.ppm").Hash -ne (Get-FileHash "$dir/Retour.ppm").Hash) { throw 'Pont modifié' }
+      - name: Mesurer WARP en fenêtre cachée
+        shell: pwsh
+        run: |
+          $env:RICOCHEY_QA_CADENCE = '1'
+          $log = "$PWD/preuves/cadence.log"
+          $p = Start-Process ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',$log) -Wait -PassThru
+          if ($p.ExitCode) { exit $p.ExitCode }
+          if ((Select-String '^CADENCE WARP ' $log).Count -ne 1010) { throw 'Cycle incomplet' }
+          python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
+          exit $LASTEXITCODE
       - name: Vérifier le produit sans option locale
         shell: pwsh
         run: |

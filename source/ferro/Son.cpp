@@ -4,6 +4,7 @@
 #include "DubGanja.hpp"
 #include "HorlogeMusique.hpp"
 #include "PartitionArcade.hpp"
+#include "CouchesVoyage.hpp"
 #include "Partie.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include <array>
@@ -69,6 +70,7 @@ struct Contexte {
     int64 tick = -1, dernierRebond = -3;
     int stage = -1, vies = 5;
     bool termine = false;
+    int resteCapsule=0;
     musique::EcouteDuJeu reaction;
     musique::TransmissionRelais transmission;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -77,6 +79,35 @@ struct Contexte {
     bool boss=false,sasVoyage=false;
 } lieu;
 
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+// Producteur unique sur le fil audio. Une recette trop lente perd une
+// transition et le sait, sans attendre ni écraser la lecture en cours.
+struct JournalVoyage {
+    static constexpr unsigned capacite=128;
+    std::array<detail::TransitionVoyage,capacite> file{};
+    std::atomic<unsigned> debut{0},fin{0},pertes{0};
+    std::atomic_bool actif{true};
+    uint64 trames=0,demande=0;
+    unsigned cible=0;
+    void ajouter(detail::TransitionVoyage t){
+        const unsigned f=fin.load(std::memory_order_relaxed);
+        if(f-debut.load(std::memory_order_acquire)>=capacite){
+            pertes.fetch_add(1,std::memory_order_relaxed);
+            return;
+        }
+        file[f%capacite]=t;
+        fin.store(f+1,std::memory_order_release);
+    }
+    bool lire(detail::TransitionVoyage& t){
+        const unsigned d=debut.load(std::memory_order_relaxed);
+        if(d==fin.load(std::memory_order_acquire))return false;
+        t=file[d%capacite];
+        debut.store(d+1,std::memory_order_release);
+        return true;
+    }
+};
+#endif
+
 struct Mixeur {
     // Douze voix ordinaires plus une place réservée à la fin de partie.
     std::array<Tampon, 13> effets;
@@ -84,11 +115,13 @@ struct Mixeur {
     std::atomic<int> lecture{0}, intensite{0};
     std::atomic<musique::Cue> cap{musique::Cue::Silence};
     std::atomic<unsigned> gestes{0};
+    std::atomic<unsigned> couchesDemandees{0};
     std::atomic<float> elan{0};
     std::atomic<musique::Cue> surcouche{musique::Cue::Silence};
     // Une seule publication atomique pour une paire de phases cohérente.
     std::atomic<uint64> phaseJouee{0};
     // Propriétaire unique : le callback de sortie.
+    unsigned couchesJouees=0;
     musique::Transport transport;
     musique::BassesJouees analyseBasses;
     musique::Plan plan;
@@ -98,6 +131,7 @@ struct Mixeur {
     musique::Action accent=musique::Action::Rien;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     std::atomic<unsigned> pontsVoyage{0},cuesVoyage{0},accents{0},gestesJoues{0},partitionsJouees{0};
+    JournalVoyage journal;
     unsigned impactsDirects=0; // uniquement le fil du jeu et les recettes
 #endif
     std::atomic<float> gainEffets{1}, gainMusique{1};
@@ -295,7 +329,7 @@ PhaseMusicale phaseMusicale(){
     const uint64 q=mix.phaseJouee.load(std::memory_order_relaxed);
     if(!(q&(uint64(1)<<32)))return {};
     return {float(q&65535u)*(1.f/65536.f),float((q>>16)&65535u)*(1.f/65536.f),
-        float((q>>40)&255u)*(1.f/255.f),true};
+        float((q>>40)&255u)*(1.f/255.f),true,unsigned((q>>33)&15u)};
 }
 
 void ambiance(bool enJeu, bool boost, int vies,int arcade) {
@@ -305,6 +339,7 @@ void ambiance(bool enJeu, bool boost, int vies,int arcade) {
 
 void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse,int polarite) {
     if(!actif){
+        mix.couchesDemandees.store(0,std::memory_order_relaxed);
         // Dans le menu, aucun pas d'Infini ne viendrait éteindre la phrase.
         if(mix.surcouche.load(std::memory_order_relaxed)==musique::Cue::RelaisTransmission)
             mix.surcouche.store(musique::Cue::Silence,std::memory_order_relaxed);
@@ -314,7 +349,10 @@ void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse
     (void)boost; // compatibilité : la couche rapide dépend désormais de la vitesse réelle.
 }
 
-void infini(int atelier){ mix.cap=musique::intentionInfini(atelier); }
+void infini(int atelier){
+    mix.couchesDemandees.store(0,std::memory_order_relaxed);
+    mix.cap=musique::intentionInfini(atelier);
+}
 
 void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule variante,bool confort) {
     using B=ERicocheyPowerUpKind;
@@ -401,6 +439,19 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
         c.franchi|=e.Type==E::GatePass||e.Type==E::Win;
     }
     const auto lecture=lieu.reaction.pas(c);
+    // Voyage long uniquement. L'hystérésis de la poussée requiert une
+    // vitesse réelle et le boss se tait dès que son passage est praticable.
+    const bool enVoyage=c.actif&&jeu.voyageLong()&&!jeu.victoire();
+    if(nouveau||!enVoyage)lieu.resteCapsule=0;
+    unsigned couches=0;
+    if(enVoyage){
+        couches=lieu.reaction.poussee?detail::Poussee:detail::Calme;
+        if((etat.Stage==0&&jeu.ciblesArcade()<6)||(c.boss&&!c.ouvert))couches|=detail::Objectif;
+        // La prise reste mémorisée environ une mesure, même entre deux rappels.
+        if(c.capsule)lieu.resteCapsule=int(120*60*Synth::BeatsPerBar/Synth::BeatsPerMinute+.5f);
+        if(lieu.resteCapsule>0){couches|=detail::Capsule;--lieu.resteCapsule;}
+    }
+    mix.couchesDemandees.store(couches,std::memory_order_relaxed);
     mix.elan.store(lecture.elan,std::memory_order_relaxed);
     bool autoriserRelais=c.actif;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -437,6 +488,9 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
 namespace detail {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 void transmissionRelaisQA(bool active){lieu.transmissionQA=active;}
+bool lireTransitionVoyageQA(TransitionVoyage& t){return mix.journal.lire(t);}
+unsigned pertesTransitionsVoyageQA(){return mix.journal.pertes.load(std::memory_order_relaxed);}
+void couchesVoyageQA(bool active){mix.journal.actif.store(active,std::memory_order_relaxed);}
 #endif
 bool passageBoss(const FRicocheyStageData& stage,FVector2D monde,float temps){
     if(!bossvoyage::estBoss(stage))return false;
@@ -451,10 +505,13 @@ void demarrer() {
     if (mix.fil.joinable()) return;
     mix.fin = false;
     mix.lecture = 0;
+    mix.couchesDemandees=0;mix.couchesJouees=0;lieu.resteCapsule=0;
     mix.transport={};mix.analyseBasses={};mix.plan={};mix.passage=mix.division=-1;mix.accent=musique::Action::Rien;
     mix.elanLisse=0;mix.niveauFond=.85f;mix.gestes=0;mix.phaseJouee=0;
     mix.surcouche=musique::Cue::Silence;mix.elan=0;lieu.reaction={};lieu.transmission={};lieu.boss=lieu.sasVoyage=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    mix.journal.debut=0;mix.journal.fin=0;mix.journal.pertes=0;mix.journal.actif=true;
+    mix.journal.trames=mix.journal.demande=0;mix.journal.cible=0;
     mix.pontsVoyage=0;mix.cuesVoyage=0;mix.accents=0;mix.gestesJoues=0;mix.partitionsJouees=0;mix.impactsDirects=0;
 #endif
     mix.retrait = 0;mix.dub={};
@@ -514,6 +571,16 @@ uint64 melanger(float* sortie, int trames) {
     int mesure = mix.lecture.load();
     const unsigned filtre=(musique>0.f||mix.gainEffets.load(std::memory_order_relaxed)>0.f)
         ?mix.filtre.load(std::memory_order_relaxed):0u;
+    unsigned demande=mix.couchesDemandees.load(std::memory_order_relaxed);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(!mix.journal.actif.load(std::memory_order_relaxed))demande=0;
+    if(demande!=mix.journal.cible){
+        mix.journal.cible=demande;
+        mix.journal.demande=mix.journal.trames;
+    }
+    const auto debutBloc=mix.journal.trames;
+    mix.journal.trames+=trames;
+#endif
     const float distorsion=float(filtre&65535u)*(.45f/65535.f);
     const auto spectre=Spectre((filtre>>16)&255u);
     for (int i=0; i<trames; ++i) {
@@ -559,12 +626,16 @@ uint64 melanger(float* sortie, int trames) {
                 sortie[i*2+canal]+=gain*sample*fondDub;
                 signalMusical+=sample;
             }
-            // Le décor suit le grave vraiment joué : niveau du lit en
-            // retrait et basse Dub, pas la seule musique de la file PCM.
-            const float spectreJoue=signalMusical*(.5f/32768.f)*fondDub+
-                                     .44f*(dub.gauche+dub.droite);
-            const float energieBasses=mix.analyseBasses.pas(spectreJoue);
             const auto grille=musique::subdivision(index,tramesBar);
+            // Changement à la croche sur le transport qui alimente réellement
+            // le PCM. Le retrait du mode coupe tout apport dès le premier bloc.
+            if(mix.couchesJouees!=demande&&(!demande||(grille.local==0&&grille.index%2==0))){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+                mix.journal.ajouter({mix.journal.demande,debutBloc+i,mix.couchesJouees,demande,
+                                     mesure,index,tramesBar});
+#endif
+                mix.couchesJouees=demande;
+            }
             if(mix.division!=grille.index){
                 mix.division=grille.index;
                 mix.accent=musique::choisir(mix.gestes.exchange(0,std::memory_order_relaxed));
@@ -582,12 +653,23 @@ uint64 melanger(float* sortie, int trames) {
             sortie[i*2+1]+=(accompagnement+ponctuation*.91f)*ajustement;
             sortie[i*2]+=dub.gauche*ajustement;
             sortie[i*2+1]+=dub.droite*ajustement;
+            // Mesure du bus musical avant volume général. Le grave des voix
+            // réellement mélangées suit lui aussi le retrait pendant le Dub.
+            float spectreJoue=signalMusical*(.5f/32768.f)*fondDub+.44f*(dub.gauche+dub.droite);
+            if(mix.couchesJouees){
+                const auto v=jouerCouches(mix.couchesJouees,mesure,index,tramesBar,grille,mix.accord);
+                const float l=v.l*mix.dub.accompagnement(),r=v.r*mix.dub.accompagnement();
+                sortie[i*2]+=l*ajustement;
+                sortie[i*2+1]+=r*ajustement;
+                spectreJoue+=.44f*(l+r);
+            }
+            const float energieBasses=mix.analyseBasses.pas(spectreJoue);
             // Phase quantifiée sur 16 bits par champ, au dernier
             // échantillon calculé. La sortie la publie après lecture.
             const uint64 sousMesure=(uint64(index)*65536u)/unsigned(tramesBar);
             const uint64 sousTemps=((uint64(index)*4u%unsigned(tramesBar))*65536u)/unsigned(tramesBar);
             phase=(uint64(std::clamp(energieBasses,0.f,1.f)*255.f+.5f)<<40)|
-                (uint64(1)<<32)|(sousMesure<<16)|sousTemps;
+                (uint64(mix.couchesJouees)<<33)|(uint64(1)<<32)|(sousMesure<<16)|sousTemps;
             if (++t.position >= t.pcm.Num()/2) {
                 t.pret.store(false,std::memory_order_release);
                 mix.lecture = ++mesure;

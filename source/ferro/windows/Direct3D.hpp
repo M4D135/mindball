@@ -260,6 +260,14 @@ public:
         auto hr=warp?E_FAIL:initialiser(D3D_DRIVER_TYPE_HARDWARE);
         if(FAILED(hr)){logiciel=true;hr=initialiser(D3D_DRIVER_TYPE_WARP);}
         verifier(hr,"Initialisation du moteur Direct3D 11");
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
+        if(fenetre&&logiciel){
+            ComPtr<IDXGIDevice1> dxgi;
+            verifier(gpu.As(&dxgi),"WARP : IDXGIDevice1 inaccessible");
+            verifier(dxgi->SetMaximumFrameLatency(1),"WARP : limitation de la file DXGI");
+            if(latenceWARP()!=1)throw std::runtime_error("WARP : MaximumFrameLatency different de 1");
+        }
+#endif
         auto chemin=ressources/L"Jeu.hlsl";
         auto v=compiler(chemin,"tunnel","vs_5_0"),p=compiler(chemin,"surface","ps_5_0");
         verifier(gpu->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vertex),"Création du sommet HLSL");
@@ -333,6 +341,16 @@ public:
     }
 #ifdef RICOCHEY_VIRAGES_LOCAL
     ID3D11Device* peripheriqueQA()const{return gpu.Get();}
+#endif
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
+    UINT latenceWARP()const{
+        if(!logiciel||!chaine)throw std::runtime_error("Fenetre WARP attendue");
+        ComPtr<IDXGIDevice1> dxgi;
+        verifier(gpu.As(&dxgi),"WARP : IDXGIDevice1 inaccessible");
+        UINT valeur=0;
+        verifier(dxgi->GetMaximumFrameLatency(&valeur),"WARP : relecture de la file DXGI");
+        return valeur;
+    }
 #endif
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}

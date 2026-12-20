@@ -26,11 +26,6 @@ elseif(MINGW)
     target_compile_options(Ricochey PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
     target_link_options(Ricochey PRIVATE -municode -static)
 endif()
-add_custom_command(TARGET Ricochey POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:Ricochey>/Ressources"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Jeu.hlsl" "$<TARGET_FILE_DIR:Ricochey>/Ressources/"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ressources.py" "$<TARGET_FILE_DIR:Ricochey>/Ressources"
-    VERBATIM)
 option(RICOCHEY_DEMO_REALISATION_WIN "Active la réalisation de vol Win32" ON)
 if(RICOCHEY_DEMO_REALISATION_WIN)
     target_compile_definitions(Ricochey PRIVATE RICOCHEY_DEMO_REALISATION_WIN=1)
@@ -448,6 +443,11 @@ endif()
 
 option(RICOCHEY_VOYAGE_VIRAGE "Courbe de la section 2 dans le Voyage de développement" OFF)
 option(RICOCHEY_CANDIDAT_VOYAGE "Candidat local du Voyage avec profil isolé" OFF)
+option(RICOCHEY_SURFACES_PREPAREES "Préparer les surfaces WIC 512 du candidat au build" OFF)
+option(RICOCHEY_FILE_COURTE "Limiter la file DXGI à une image en fenêtre WARP" OFF)
+if((RICOCHEY_SURFACES_PREPAREES OR RICOCHEY_FILE_COURTE) AND NOT RICOCHEY_CANDIDAT_VOYAGE)
+    message(FATAL_ERROR "Les options de surfaces et de file DXGI sont réservées à RICOCHEY_CANDIDAT_VOYAGE")
+endif()
 if(RICOCHEY_CANDIDAT_VOYAGE)
     if(NOT RICOCHEY_VOYAGE_VIRAGE OR NOT RICOCHEY_VIRAGES_LOCAL)
         message(FATAL_ERROR "RICOCHEY_CANDIDAT_VOYAGE exige RICOCHEY_VOYAGE_VIRAGE et RICOCHEY_VIRAGES_LOCAL")
@@ -457,6 +457,31 @@ if(RICOCHEY_CANDIDAT_VOYAGE)
         --controle-reprise --journal "${CMAKE_CURRENT_BINARY_DIR}/reprise-en-cours.log")
     set_tests_properties(candidat_reprise_en_cours PROPERTIES TIMEOUT 45)
 endif()
+if(RICOCHEY_FILE_COURTE)
+    target_compile_definitions(Ricochey PRIVATE RICOCHEY_FILE_COURTE=1)
+endif()
+set(arguments_surfaces)
+if(RICOCHEY_SURFACES_PREPAREES)
+    add_executable(PreparerSurfaces PreparerSurfaces.cpp)
+    target_link_libraries(PreparerSurfaces PRIVATE ole32 windowscodecs uuid)
+    set_property(TARGET PreparerSurfaces PROPERTY RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/outils")
+    if(MSVC)
+        target_compile_options(PreparerSurfaces PRIVATE /utf-8 /EHsc)
+        set_property(TARGET PreparerSurfaces PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    elseif(MINGW)
+        target_link_options(PreparerSurfaces PRIVATE -municode -static)
+    endif()
+    add_dependencies(Ricochey PreparerSurfaces)
+    # Refaire le paquet également quand on retire l'option dans le même build.
+    target_compile_definitions(Ricochey PRIVATE RICOCHEY_SURFACES_PREPAREES=1)
+    set(arguments_surfaces "$<TARGET_FILE:PreparerSurfaces>" "${CMAKE_CURRENT_BINARY_DIR}/surfaces-preparees.log")
+endif()
+add_custom_command(TARGET Ricochey POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:Ricochey>/Ressources"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Jeu.hlsl" "$<TARGET_FILE_DIR:Ricochey>/Ressources/"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ressources.py" "$<TARGET_FILE_DIR:Ricochey>/Ressources"
+            ${arguments_surfaces}
+    VERBATIM)
 if(RICOCHEY_VOYAGE_VIRAGE)
     if(NOT RICOCHEY_VIRAGES_LOCAL)
         message(FATAL_ERROR "Le candidat Voyage exige le profil isolé de RICOCHEY_VIRAGES_LOCAL")

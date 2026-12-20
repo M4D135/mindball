@@ -1603,6 +1603,13 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     exige(a.actif&&a.jeu.etat().Stage==105,"Entree au pont : vrai Voyage repris au sas 106");
     SetWindowPos(f,nullptr,0,0,800,540,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
+    if(warp){
+        const auto valeur=a.rendu->latenceWARP();
+        out<<"WARP MaximumFrameLatency effectif="<<valeur<<std::endl;
+        exige(valeur==1,"File DXGI WARP limitee a une image");
+    }
+#endif
     const auto photo=[&](const wchar_t* nom,bool avec){
         a.dessiner(0,avec,false);return a.rendu->couleurs(log.parent_path()/nom);
     };

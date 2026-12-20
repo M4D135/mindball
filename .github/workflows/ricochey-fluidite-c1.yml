@@ -1,0 +1,72 @@
+name: Ricochey C1 • Contrôle du candidat WARP
+on:
+  push:
+    branches: ['codex/candidat-c1-fluidite-win']
+permissions:
+  contents: read
+jobs:
+  fenetre:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Contrôler les deux clients hors endurance
+        run: |
+          foreach ($conf in @('temoin','candidat')) {
+            $choix = if ($conf -eq 'candidat') {'ON'} else {'OFF'}
+            cmake -S source/ferro/windows -B $conf -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON "-DRICOCHEY_SURFACES_PREPAREES=$choix" "-DRICOCHEY_FILE_COURTE=$choix"
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+            cmake --build $conf --config Release --target Ricochey --parallel 3
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+            ctest --test-dir $conf -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours)$'
+            if ($LASTEXITCODE) {exit $LASTEXITCODE}
+            if ((Get-ChildItem "$conf/Release/Ressources/Surfaces/*.png").Count -ne 40) {throw "Nombre de surfaces $conf"}
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'OK 40 images RGBA identiques' candidat/surfaces-preparees.log)) {throw 'Surfaces non validées'}
+          if (!(Select-String -Quiet -SimpleMatch 'MaximumFrameLatency effectif=1' candidat/Ricochey-Cockpit.txt)) {throw 'File WARP non confirmée'}
+          if (Test-Path temoin/surfaces-preparees.log) {throw 'Témoin avec préparation active'}
+      - name: Comparer les captures du cockpit et de la démo
+        run: |
+          $images = @(Get-ChildItem temoin/*.bmp | Where-Object {$_.Name -match '^(Cockpit-|Demo-Windows-|Resize-Windows-)'})
+          if ($images.Count -lt 6) {throw 'Témoins insuffisants'}
+          foreach ($image in $images) {
+            $a = (Get-FileHash $image.FullName).Hash
+            $b = (Get-FileHash "candidat/$($image.Name)").Hash
+            "$($image.Name) $a $b" | Tee-Object -FilePath candidat/images.log -Append
+            if ($a -ne $b) {throw "Différence $($image.Name)"}
+          }
+      - name: Vérifier le candidat privé après extraction
+        run: |
+          python source/ferro/candidat/paquet.py candidat/Release livraison
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
+          $exe = Get-Item extrait/*/Ricochey.exe
+          if (Test-Path extrait/*/PreparerSurfaces.exe) {throw 'Outil de construction inclus'}
+          $version = $exe.VersionInfo
+          if ($version.FileDescription -ne 'Ricochey Voyage C1' -or $version.FileVersion -ne '0.1.9.54') {throw 'Version inattendue'}
+          "$($version.FileVersion) $((Get-FileHash $exe.FullName).Hash) $env:GITHUB_SHA" | Set-Content candidat/identite.log
+          foreach ($nom in @('accueil','cockpit','reprise')) {
+            $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --warp --journal `"$PWD/candidat/extrait-$nom.log`""
+            if ($p.ExitCode -ne 0) {throw "Client extrait $nom ($($p.ExitCode))"}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: controles-client
+          path: |
+            temoin/Testing/Temporary/LastTest.log
+            temoin/Ricochey-*.txt
+            candidat/Testing/Temporary/LastTest.log
+            candidat/Ricochey-*.txt
+            candidat/*.log
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidat-prive
+          path: livraison/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

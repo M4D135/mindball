@@ -56,6 +56,9 @@ public:
         return SalleArcade&&chapitre>=0&&chapitre<7&&AncresVoyage[chapitre]==section;
     }
     bool ancreVoyage(int chapitre) const {return ancreVoyage(chapitre,CurrentStageIndex);}
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    double debutVirageVoyage() const;
+#endif
     double longueurVoyage() const {return SalleArcade?LevelPack.TotalSpan():0.0;}
     bool arcade() const { return SalleArcade; }
     int ciblesArcade() const;

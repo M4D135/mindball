@@ -219,6 +219,20 @@ public:
             texte(w/2-101,38,202,17,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // La boucle arrête les pas à zéro vie. Un titre Win32 modifié seul
+        // laisse le dernier vol à l'écran, sans indiquer comment le quitter.
+        if(e.vies<=0){
+            const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
+            cadre(w/2-179,h/2-59,358,118,noir,rose);
+            texte(w/2-169,h/2-50,338,27,tr(L"FIN DE PARTIE",L"GAME OVER",L"FIN DE PARTIDA"),19,encre,true);
+            texte(w/2-169,h/2-19,338,21,L"SCORE   "+std::to_wstring(e.score),13,calme,true);
+            aide=e.voyage?tr(L"R / A   REPRENDRE AU DERNIER SAS",L"R / A   RESUME AT LAST CHECKPOINT",L"R / A   VOLVER AL ÚLTIMO CONTROL"):
+                           tr(L"R / A   NOUVEAU VOL",L"R / A   NEW RUN",L"R / A   NUEVO VUELO");
+            aideRentre=texte(w/2-169,h/2+7,338,22,aide,14,cyan,true,true,4);
+            texte(w/2-169,h/2+31,338,20,tr(L"T / Y   RETOUR AU TITRE",L"T / Y   BACK TO TITLE",L"T / Y   VOLVER AL INICIO"),12,encre,true);
+        }else
+#endif
         if(e.pause){
             const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
             cadre(w/2-146,h/2-42,292,84,noir,cyan);

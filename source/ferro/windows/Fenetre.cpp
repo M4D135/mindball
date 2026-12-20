@@ -4,6 +4,9 @@
 #undef _UNICODE
 #include <windows.h>
 #include <windowsx.h>
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include <psapi.h>
+#endif
 #include <shellapi.h>
 #include <shlobj.h>
 #ifdef RICOCHEY_VIRAGES_LOCAL
@@ -224,6 +227,13 @@ struct Application {
             if(g.nouveauA)confirmerTitre();
             return;
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(jeu.perdu()){
+            if(g.nouveauA)action(Rejouer);
+            else if(g.nouveauY)action(Titre);
+            return;
+        }
+#endif
         if(pause){
             if(g.nouveauY)action(Titre);
             else if(g.nouveauA||g.nouveauB||g.nouveauMenu)action(Pause);
@@ -458,6 +468,9 @@ struct Application {
                 commencer(Infini); // Nouveau vol : seul endroit où le format redevient physique.
             }else {jeu.rejouer();effets={};pause=false;relacher();}
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(n==Pause&&actif&&jeu.perdu())return;
+#endif
         if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
         if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
         if(n==Muet){muet=!muet;son::volumes(muet?0.f:.7f,muet?0.f:.55f);CheckMenuItem(GetMenu(fenetre),Muet,MF_BYCOMMAND|(muet?MF_CHECKED:MF_UNCHECKED));}
@@ -2706,6 +2719,9 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
     std::fflush(stdout);return 0;
 }
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "EnduranceVoyage.hpp"
+#endif
 int application(HINSTANCE programme,int montrer,bool warp
 #ifdef RICOCHEY_VIRAGES_LOCAL
                 ,virageslocal::Sortie mode
@@ -2800,6 +2816,9 @@ int application(HINSTANCE programme,int montrer,bool warp
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool cycle=false;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool endurance=false;
+#endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
     bool gpu=false,warpDirect=false,captures=false,texture=false;
     FILE* journalVirages=nullptr;
@@ -2817,6 +2836,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(ac==L"--virages-texture"){texture=true;continue;}
         if(ac==L"--capture-virages"){captures=true;continue;}
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(ac==L"--essai-endurance"){endurance=true;continue;}
+#endif
         if(ac==L"--essai")test=true;
         else if(ac==L"--essai-reprise")repriseTest=true;
         else if(ac==L"--essai-accueil")accueilTest=true;
@@ -2829,6 +2851,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(endurance){
+        if(cycle||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(gpu||warpDirect||captures||texture)return 2;
+#endif
+        try{return essaiEndurance(instance,log,warp);}
+        catch(const std::exception& e){std::ofstream(log,std::ios::app)<<"ECHEC "<<e.what()<<'\n';return 2;}
+    }
+#endif
     try {
 #ifdef RICOCHEY_VIRAGES_LOCAL
         using virageslocal::Sortie;

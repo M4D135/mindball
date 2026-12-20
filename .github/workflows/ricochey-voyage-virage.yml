@@ -1,0 +1,41 @@
+name: Ricochey - Voyage, reprise, caméra et endurance
+on:
+  push:
+    branches: ['codex/voyage-virage-win']
+    paths: ['source/ferro/**', '.github/workflows/ricochey-voyage-virage.yml']
+permissions:
+  contents: read
+jobs:
+  campagne:
+    runs-on: windows-2022
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Construire le candidat de Voyage sous MSVC
+        run: |
+          cmake -S source/ferro/windows -B vol -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build vol --config Release --parallel 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voyage-executable
+          path: |
+            vol/Release/Ricochey.exe
+            vol/Release/Ressources/Jeu.hlsl
+          retention-days: 10
+      - name: Jouer et vérifier les reprises, le rendu logiciel et la durée
+        run: ctest --test-dir vol -C Release -V --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voyage-preuves
+          path: |
+            vol/Testing/Temporary/LastTest.log
+            vol/*.log
+            vol/*.bmp
+            vol/ProfilVirageVoyage-*/*.sauve
+            vol/Ricochey-*.txt
+          retention-days: 14

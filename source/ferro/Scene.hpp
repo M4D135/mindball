@@ -35,6 +35,17 @@ struct Dessin { Pose pose; Forme forme; int secteur,porte=-1; };
 struct PorteActive { int cle; float largeur,hauteur,epaisseur; TArray<FRicocheyHoleData> trous; };
 struct Scene {
     Camera vue;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool vueAxiale=false;
+    // Une fois la raquette au-delà du dos, finir le fondu avant que
+    // l’œil atteigne la face avant, et avant le raccord de secteur.
+    float opaciteSortie(float face,float dos,float finSection) const{
+        const float recul=vue.monde.z-vue.oeil.z;
+        const float limite=std::min(finSection,face+recul-24.f);
+        const float u=std::clamp((vue.monde.z-dos)/std::clamp(limite-dos,1.f,120.f),0.f,1.f);
+        return 1.f-u*u*(3.f-2.f*u);
+    }
+#endif
     Reflet reflet{};
     ContactsSol contactsSol{};
     std::array<FString,2> textures;
@@ -124,6 +135,9 @@ struct Scene {
         (void)galerieSerreQA;
         const bool hydro=false;
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const auto debutCoque=objets.size();
+#endif
         const float retrait=hydro?serre::retrait:0.f;
         for(int i:{-1,1}) {
             auto& mur=poser(Bloc,Paroi,{i*(w+retrait+2),0,z},{4,2*h,hi-lo},
@@ -140,6 +154,26 @@ struct Scene {
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // Un seul bloc couvrant toute la section couperait la corde
+        // du virage. Aussi découper les rails et le sol de l'aperçu.
+        const float debut=vue.oeil.w;
+        if(debut>0.f&&debut>=lo&&debut+1600.f<=hi){
+            const auto finCoque=objets.size();
+            for(auto i=debutCoque;i<finCoque;++i){
+                auto morceau=objets[i];
+                auto de=lo;
+                for(int j=0;j<=17;++j){
+                    const auto a=j==17?hi:debut+100.f*j;
+                    morceau.pose.centre.z=(de+a)*.5f;
+                    morceau.pose.taille.z=a-de;
+                    if(!j)objets[i]=morceau;
+                    else objets.push_back(morceau);
+                    de=a;
+                }
+            }
+        }
+#endif
         if(hydro)serre::galerie(w,h,base,s.Span,visible,loin,[&](const serre::Decoration& d){
             const auto v=[](serre::Pt p){return V{p.x,p.y,p.z,0};};
             const auto p=v(d.centre),t=v(d.taille);
@@ -211,10 +245,17 @@ struct Scene {
             const auto& g=s.Gates[i];
             float debut=base+g.Z, epaisseur=std::clamp(g.Thickness,40.f,700.f);
             if(debut+epaisseur<=visible||debut>std::min(hi,loin)) continue;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            const float sortie=vueAxiale?opaciteSortie(debut,debut+epaisseur,hi):1.f;
+            if(sortie<=0.f)continue; // Ne pas écrire de profondeur invisible.
+#endif
             auto& o=poser(Bloc,Porte,{0,0,debut},{1,1,1},couleurMur,slot);
             habiller(o);
             o.angles.w=epaisseur; // profondeur du chambranle, pas un angle
             if(fondu)o.teinte.w=opaciteObstacle(vue.monde.z,camera,debut,debut+epaisseur);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            o.teinte.w*=sortie;
+#endif
             objets.back().porte=int(portes.size());
             auto& choix=portes.emplace_back(PorteActive{slot*1000+i,w,h,epaisseur,{}});
             for(const auto& trou:g.Holes)
@@ -305,7 +346,18 @@ struct Scene {
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        vueAxiale=suiviSasMobile&&jeu.voyageLong();
+        if(vueAxiale)*suiviSasMobile={};
+        // Un arrêt contre la coque coupe le boost d'un coup. Employer
+        // la focale de base pour que cette coupure ne recule pas l’œil.
+        const auto focale=jeu.focale(confort||vueAxiale);
+        const auto oeilSecurise=vueAxiale?Partie::PointVue{0,0,e.Travel-focale}:
+            suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
+#else
+        const auto focale=jeu.focale(confort);
         const auto oeilSecurise=suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
+#endif
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){
@@ -313,7 +365,6 @@ struct Scene {
             if(lumiere=="pulse"||lumiere=="disco"||lumiere=="strobe")
                 energie+=.14f*std::sin(jeu.temps()*(lumiere=="pulse"?3.f:7.f));
         }
-        const auto focale=jeu.focale(confort);
         vue={{largeur,hauteur,ajusterPortrait?formatfenetre::focaleAffichee(focale,
              hauteur>0?double(largeur)/hauteur:1.,w,h,oeilSecurise.x,oeilSecurise.y,
              e.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeilSecurise.z):focale,jeu.temps()},
@@ -324,6 +375,9 @@ struct Scene {
         const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
         reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
         reflet.sections={s.Span,0,0,0};
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        vue.oeil.w=float(jeu.debutVirageVoyage());
+#endif
         section(jeu,s,e.Stage,0,0.f,fondu,repere,galerieSerreQA);
         if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere,galerieSerreQA);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;

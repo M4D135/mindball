@@ -205,6 +205,32 @@ static void transeParoi(inout float3 q,inout float3 n,int face){
     n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
     q.xy=deplie;
 }
+
+// Section 2 du Voyage. xy = centre du rail en XZ, zw = cos et sin
+// du cap. Le même repère vaut des deux côtés du point d'inflexion.
+static float4 repereVoyage(float s){
+    const float rayon=4800.f, demi=800.f;
+    const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
+    const float c=cos(angle), b=sin(angle);
+    // 1 - cos(a) sans perte de précision à proximité des raccords.
+    float2 axe=rayon*float2(b*b/(1.f+c),b);
+    if(s>demi){
+        const float bm=sin(demi/rayon);
+        axe=2.f*rayon*float2(bm*bm/(1.f+cos(demi/rayon)),bm)-axe;
+    }
+    axe.y+=min(s,0.f)+max(s-2.f*demi,0.f);
+    return float4(axe,c,b);
+}
+static float2 vueVoyage(float2 sommet,float ancreZ,float4 camera){
+    const float4 objet=repereVoyage(ancreZ-camera.w);
+    const float4 vue=repereVoyage(camera.z-camera.w);
+    // Les parois suivent le rail sommet par sommet. Pour la sphère,
+    // ancreZ est le centre de la bille et la rotation reste rigide.
+    const float2 relatif=objet.xy+sommet.x*float2(objet.z,-objet.w)
+                       +(sommet.y-ancreZ)*objet.wz
+                       -(vue.xy+camera.x*float2(vue.z,-vue.w));
+    return float2(dot(relatif,float2(vue.z,-vue.w)),dot(relatif,vue.wz));
+}
 Sortie SOMMET_TUNNEL(Entree entree) {
     Sortie v;
     float3 a=radians(angles.xyz);
@@ -236,10 +262,14 @@ Sortie SOMMET_TUNNEL(Entree entree) {
     }
     v.position=q;
     v.normale=n;
-    float z=q.z-oeil.z;
+    float2 relatifXZ=q.xz-oeil.xz;
+    // Les ferrures du cockpit (15) sont fixées à la caméra.
+    if(oeil.w>0.f&&centre.w!=15.f)
+        relatifXZ=vueVoyage(q.xz,centre.w==4.f?centre.z:q.z,oeil);
+    float z=relatifXZ.y;
     float aspect=projection.x/max(projection.y,1.f);
     const float y=(miroir.x>.5f?2.f*miroir.y-q.y:q.y)-oeil.y;
-    v.clip=float4((q.x-oeil.x)*projection.z/max(monde.y*aspect,1.f),-y*projection.z/max(monde.y,1.f),
+    v.clip=float4(relatifXZ.x*projection.z/max(monde.y*aspect,1.f),-y*projection.z/max(monde.y,1.f),
         (z-2)*(12000.0f/11998.0f),z);
 #if defined(RICO_CAMERA_DEMO_QA)
     if(demoDroite.w>.5f&&miroir.x<=.5f&&ambiance.w<=.5f){

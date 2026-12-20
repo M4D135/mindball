@@ -34,6 +34,9 @@
 #include "../PoseSerre.hpp"
 #include "RepriseLocale.hpp"
 #include "DepotVoyageV3.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "FileVoyageV3.hpp"
+#endif
 #include <random>
 #include "RepriseLootQA.hpp"
 #include <chrono>
@@ -274,21 +277,70 @@ struct Application {
     std::filesystem::path profilCapsulesQA;
     bool dernierEnregistrementCapsulesQA=false;
 #endif
-#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
-    // Capturer uniquement les écritures V3 du banc instrumenté.
-    double depotV3ms=-1.;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    using PointV3=voyage::loot::Point;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Le seul producteur de ces mesures est le rédacteur. Le jeu ne
+    // consulte la liste qu'après le dernier vider().
+    struct MesureV3 {PointV3 point; double depot,attente;};
+    std::vector<MesureV3> mesuresV3;
+    unsigned retardV3=0;
+    bool directV3=false;
+    double blocageV3=0.;
+#endif
+    // Détruite avant le dépôt et les mesures. Les fichiers V1 et V2
+    // utilisent toujours leur propre chemin. Création et archivage d'un
+    // nouveau Voyage restent synchrones, en dehors du vol.
+    std::unique_ptr<win::FileVoyageV3> fileV3;
+    bool ecrireV3(const PointV3& p,const std::optional<PointV3>& precedent){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        using H=std::chrono::steady_clock;
+        const auto debut=H::now();
+        if(retardV3)std::this_thread::sleep_for(std::chrono::milliseconds(retardV3));
+        const auto disque=H::now();
+        const bool ok=depotV3.sauver(p,precedent);
+        const auto fin=H::now();
+        mesuresV3.push_back({p,std::chrono::duration<double,std::milli>(fin-disque).count(),
+                               std::chrono::duration<double,std::milli>(disque-debut).count()});
+        return ok;
+#else
+        return depotV3.sauver(p,precedent);
+#endif
+    }
+    void preparerFileV3(){
+        if(fileV3||!jeu.pointVoyageLoot())return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(directV3)return;
+#endif
+        try{
+            fileV3=std::make_unique<win::FileVoyageV3>(
+                [this](const auto& p,const auto& precedent){return ecrireV3(p,precedent);});
+        }catch(const std::system_error&){ /* Indisponible, le dépôt reste synchrone. */ }
+    }
+    bool attendreV3(){
+        if(fileV3&&!fileV3->vider())echecV3=true;
+        if(echecV3)lectureV3=depotV3.lire();
+        return !echecV3;
+    }
 #endif
     void enregistrer(){
         if(!actif||presentation||!jeu.voyageLong())return;
         if(routeProduit&&jeu.pointVoyageLoot()){
             const auto& p=*jeu.pointVoyageLoot();
             if(p==lectureV3.point)return;
-#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
-            const auto debutDepot=std::chrono::steady_clock::now();
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            // lectureV3 suit la dernière demande en vol. Le dépôt compare
+            // toujours son prédécesseur avec le fichier réellement présent.
+            if(echecV3)return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            const auto debut=std::chrono::steady_clock::now();
 #endif
+            echecV3=!(fileV3?fileV3->proposer(p,lectureV3.point):ecrireV3(p,lectureV3.point));
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            blocageV3=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-debut).count();
+#endif
+#else
             echecV3=!depotV3.sauver(p,lectureV3.point);
-#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
-            depotV3ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-debutDepot).count();
 #endif
             if(!echecV3)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
             afficherPoint();
@@ -317,6 +369,9 @@ struct Application {
         son::lancer();
     }
     void activerVoyage(){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        preparerFileV3();
+#endif
         suiviSasMobile={};
         jeu.croisiereRapide(croisiere);
         effets={};pause=false;actif=true;relacher();selection=Voyage;
@@ -325,6 +380,9 @@ struct Application {
     }
     bool choisirVoyage(R choix,bool confirme=false,
                        std::optional<voyage::loot::Point> confirmePoint={},uint64 graine=0){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        attendreV3();
+#endif
         lectureV3=depotV3.lire();
         if(!routevoyage::autorise(routes(),choix))return false;
         if(choix==R::ReprendreAncien){
@@ -351,6 +409,9 @@ struct Application {
     }
     void actionVoyageProduit(R choix){
         if(choix==R::Aucune)return;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        attendreV3();
+#endif
         const auto lecture=depotV3.lire();
         const auto route=routevoyage::orienter(point&&!point->terminee(),lecture.etat);
         if(!routevoyage::autorise(route,choix)){
@@ -382,6 +443,9 @@ struct Application {
         if(!actif)return;
         presentation=actif=pause=false;
         if(GetCapture()==fenetre)ReleaseCapture();
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        attendreV3();
+#endif
         if(routeProduit){lectureV3=depotV3.lire();afficherPoint();}
         focusTitre=win::CibleAccueil::Aucune;relacher();effets={};
         son::filtreBonus(0.f);
@@ -876,6 +940,9 @@ int essaiReprise(const std::filesystem::path& log){
                 in.bLaunch=app.jeu.etat().bBallStuck;app.jeu.pas(in);
             }
             app.enregistrer();
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            exige(app.attendreV3(),"Fin de depot V3 en erreur");
+#endif
             produitReel=app.jeu.pointVoyageLoot();
             exige(produitReel&&produitReel->reprise.section==1&&disque.lire().point==produitReel&&app.jeu.etat().Stage==1,"Vrai premier passage durable du V3 produit");
         }
@@ -2828,6 +2895,9 @@ int application(HINSTANCE programme,int montrer,bool warp
                      std::to_wstring(bossvoyage::requis(a.jeu.stage()));
             if(e.bBallStuck&&a.actif)nom+=L" · Lance la bille pour avancer";
             else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(a.fileV3&&a.fileV3->erreur())a.echecV3=true;
+#endif
             if(a.sauvegardes.avertissement()||a.echecV3)nom+=L" · Point de Voyage non sauvegardé";
             SetWindowTextW(f,nom.c_str());
         }

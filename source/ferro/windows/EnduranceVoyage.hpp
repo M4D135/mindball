@@ -15,6 +15,15 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         ~Nettoyer(){std::error_code ec;std::filesystem::remove_all(chemin,ec);}
     } nettoyage{racine};
     Application a(racine/L"Voyage-Prisme.sauve",true);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Seul le banc caché peut imposer le témoin synchrone ou le disque lent.
+    a.directV3=std::getenv("RICOCHEY_QA_DEPOT_DIRECT")!=nullptr;
+    a.retardV3=std::getenv("RICOCHEY_QA_DEPOT_LENT")?100:0;
+    a.mesuresV3.reserve(voyage::sections);
+    std::vector<voyage::loot::Point> attendus;
+    uint64 trace=14695981039346656037ULL;
+    const auto noter=[&](uint64 n){trace=(trace^n)*1099511628211ULL;};
+#endif
     a.tailleCapture=true;
     const HWND fenetre=creerFenetre(programme,a);
     struct Fermer {HWND f;~Fermer(){DestroyWindow(f);}} fermer{fenetre};
@@ -27,6 +36,10 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     son::volumes(.7f,.55f);
     verifier(a.choisirVoyage(Application::R::CreerCapsules,false,{},0x5ba9df300001ULL),
              "Creation du Voyage V3");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    verifier(bool(a.fileV3)!=a.directV3,"Mode de sauvegarde inattendu");
+    out<<"DEPOT direct="<<a.directV3<<" retard_ms="<<a.retardV3<<std::endl;
+#endif
     out<<"ENDURANCE demande="<<(warp?"WARP":"HARDWARE")<<" texture 320x207, pas 120 Hz, PCM sans sortie, sans Present"<<std::endl;
     a.rendu=std::make_unique<win::Moteur>(nullptr,warp,ressources());
     out<<"pilote=D3D_DRIVER_TYPE_"<<(a.rendu->warp()?"WARP":"HARDWARE")<<std::endl;
@@ -92,21 +105,27 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
             SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
         }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-        a.depotV3ms=-1.;
+        a.blocageV3=-1.;
+        noter(x);noter(y);noter(a.lancer);noter(a.avanceBis);
 #endif
         const auto t=Horloge::now();
         verifier(a.pas()&&a.jeu.etat().Tick==avant+1,"Pas de jeu interrompu");
         const double duree=ms(t);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        noter(a.jeu.trajectoireQA());noter(a.jeu.etat().Score);noter(a.jeu.etat().Lives);
+#endif
         pirePas=std::max(pirePas,duree);
         ++pas;
         if(section!=a.jeu.etat().Stage){
             echecsIci=0;
             ++raccords;pireRaccord=std::max(pireRaccord,duree);
-            verifier(!a.echecV3&&a.depotV3.lire().point==a.jeu.pointVoyageLoot(),"Checkpoint manque");
+            // Le jeu doit pouvoir simuler le pas suivant sans attendre le disque.
+            verifier(!a.echecV3&&a.lectureV3.point&&a.lectureV3.point==a.jeu.pointVoyageLoot(),"Demande absente");
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-            verifier(a.depotV3ms>=0.&&a.depotV3ms<=duree,"Mesure depot V3 absente");
-            out<<"TEMPS section="<<a.jeu.etat().Stage+1<<" pas_ms="<<duree<<" depot_ms="<<a.depotV3ms
-               <<" reste_ms="<<duree-a.depotV3ms<<std::endl;
+            verifier(a.blocageV3>=0.&&a.blocageV3<=duree,"Mesure depot V3 absente");
+            attendus.push_back(*a.lectureV3.point);
+            out<<"TEMPS section="<<a.jeu.etat().Stage+1<<" pas_ms="<<duree<<" blocage_ms="<<a.blocageV3
+               <<" reste_ms="<<duree-a.blocageV3<<std::endl;
 #endif
             bilan("SAS");
         }
@@ -126,25 +145,25 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         }
     };
     const auto rejouer=[&]{
-        const auto p=a.depotV3.lire().point;
+        const auto p=a.lectureV3.point;
         verifier(p.has_value()&&a.jeu.perdu(),"Pas de point de reprise");
         const auto t=Horloge::now();
         SendMessageW(fenetre,WM_KEYDOWN,'R',0);
         SendMessageW(fenetre,WM_KEYUP,'R',0);
         pireReprise=std::max(pireReprise,ms(t));
-        verifier(!a.jeu.perdu()&&a.jeu.sauvegardeVoyage()==p->reprise&&a.jeu.etat().Travel==0.
+        verifier(!a.echecV3&&a.depotV3.lire().point==p&&!a.jeu.perdu()&&a.jeu.sauvegardeVoyage()==p->reprise&&a.jeu.etat().Travel==0.
                  &&a.jeu.pointVoyageLoot()==p&&!a.pause&&a.actif,"Reprise R depuis le dernier sas");
         serieMax=std::max(serieMax,++echecsIci);
         ++reprises;sansAvance=0;
     };
     image();bilan("DEBUT");
     for(int i=0;i<60000&&a.jeu.etat().Stage==0&&!a.jeu.perdu();++i)avancer(false);
-    const auto sasDeux=a.depotV3.lire().point;
+    const auto sasDeux=a.lectureV3.point;
     verifier(sasDeux&&sasDeux->reprise.section==1&&a.jeu.etat().Stage==1&&!a.jeu.perdu(),"Sas 2 absent");
     for(int i=0;i<60000&&!a.jeu.perdu()&&a.jeu.etat().Stage==1;++i)
         avancer(a.jeu.etat().Travel>4000.);
     verifier(a.jeu.perdu()&&a.jeu.etat().Stage==1&&a.jeu.etat().Travel>4000.&&
-             a.depotV3.lire().point==sasDeux,"Defaite en courbe ou sauvegarde du sas 2 incorrecte");
+             a.lectureV3.point==sasDeux,"Defaite en courbe ou sauvegarde du sas 2 incorrecte");
     const auto tickFin=a.jeu.etat().Tick;
     for(int i=0;i<120;++i)verifier(!a.pas()&&a.jeu.etat().Tick==tickFin,"Fin instable");
     image(L"fin-partie.bmp");
@@ -176,6 +195,15 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     out<<"SERIE_MAX echecs_au_meme_sas="<<serieMax<<std::endl;
     verifier(raccords>=2&&photos==3&&avecSon&&images>=450&&!a.profilVitesse&&!a.point,"Endurance incomplete");
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+    verifier(a.attendreV3()&&a.depotV3.lire().point==a.jeu.pointVoyageLoot(),"Dernier point absent");
+    verifier(a.mesuresV3.size()==attendus.size()&&attendus.size()==raccords,"Nombre de depots incorrect");
+    for(size_t i=0;i<attendus.size();++i){
+        const auto& m=a.mesuresV3[i];
+        verifier(m.point==attendus[i],"Ordre ou contenu de sauvegarde incorrect");
+        out<<"ECRITURE section="<<m.point.reprise.section+1<<" disque_ms="<<m.depot<<" simulation_ms="<<m.attente<<std::endl;
+        for(unsigned char c:voyage::loot::encoder(m.point))noter(c);
+    }
+    out<<"TRACE pas="<<pas<<" raccords="<<raccords<<" reprises="<<reprises<<" empreinte="<<trace<<std::endl;
     // Cas réduit indépendant, après la vraie endurance. Reprendre le test CPU
     // de la caisse avec le même rendu et le cockpit de la fenêtre cachée.
     bilan("FIN_ENDURANCE");
@@ -197,7 +225,9 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     });
     verifier(sauvegarde==a.depotV3.lire().point,"Caisse a modifie le checkpoint");
 #endif
+    const auto dernier=a.lectureV3.point;
     SendMessageW(fenetre,WM_KEYDOWN,'T',0);
+    verifier(!a.echecV3&&a.depotV3.lire().point==dernier,"Dernier point non conserve au titre");
     verifier(!a.actif&&!a.rendu&&!IsWindowVisible(fenetre),"Retour au titre");
     bilan("PASS");
     return 0;

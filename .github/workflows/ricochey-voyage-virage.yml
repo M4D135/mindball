@@ -26,6 +26,7 @@ jobs:
             vol/Release/Ricochey.exe
             vol/Release/Ressources/Jeu.hlsl
             vol/Release/ServiceCaisseVoyage.exe
+            vol/Release/FileVoyageV3.exe
             vol/Release/ProfilVirageVoyage.exe
             vol/Release/VueAxeVoyage.exe
             vol/Release/BilleVirageVoyage.exe
@@ -74,7 +75,20 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           cmake --build mesure --config Release --target Ricochey --parallel 3
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          ctest --test-dir mesure -C Release -V -R '^endurance_voyage$' --no-tests=error
+          $traces = @()
+          foreach ($nom in 'direct','file','file-lent','direct-lent') {
+            $d = New-Item -ItemType Directory -Path "mesure/comparaison/$nom"
+            if ($nom -like 'direct*') {$env:RICOCHEY_QA_DEPOT_DIRECT='1'} else {$env:RICOCHEY_QA_DEPOT_DIRECT=$null}
+            if ($nom -like '*lent') {$env:RICOCHEY_QA_DEPOT_LENT='1'} else {$env:RICOCHEY_QA_DEPOT_LENT=$null}
+            $p = Start-Process -FilePath 'mesure/Release/Ricochey.exe' -ArgumentList ('--essai-endurance --warp --journal "' + $d.FullName + '/endurance.log"') -PassThru -Wait
+            if ($p.ExitCode) {throw "Endurance $nom en erreur"}
+            $lignes = Get-Content "$d/endurance.log"
+            $trace = @($lignes -match '^TRACE ')
+            if ($trace.Count -ne 1 -or !($lignes -match '^PASS ') -or @($lignes -match '^CAISSE S38 ').Count -ne 3) {throw "Trace $nom incomplete"}
+            $traces += $trace
+            Write-Output "$nom $trace"
+          }
+          if (($traces | Sort-Object -Unique | Measure-Object).Count -ne 1) {throw 'Commandes, trajectoires ou sauvegardes divergentes'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -82,7 +96,6 @@ jobs:
           path: |
             mesure/Release/Ricochey.exe
             mesure/Release/Ressources/Jeu.hlsl
-            mesure/endurance.log
-            mesure/*.bmp
-            mesure/Testing/Temporary/LastTest.log
+            mesure/comparaison/*/endurance.log
+            mesure/comparaison/file/*.bmp
           retention-days: 10

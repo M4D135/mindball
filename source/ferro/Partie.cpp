@@ -1271,10 +1271,25 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             FVector2D delta{};
             if(!p.champLibre(a,z0,a,z1,true,0.,1.,false,&delta)&&delta.Size()>0.){
                 const auto m=p.monde();
-                const auto repli=a+FVector2D(delta.X/std::max(40.,m.X-BallRadius),
-                                            -delta.Y/std::max(40.,m.Y-BallRadius));
-                if(std::abs(repli.X)<=.92&&std::abs(repli.Y)<=.78&&p.champLibre(a,z0,repli,z1,true))
-                    b=repli;
+                const double x=std::max(40.,m.X-BallRadius),y=std::max(40.,m.Y-BallRadius);
+                const auto repli=a+FVector2D(delta.X/x,-delta.Y/y);
+                const FVector2D limite{std::clamp(repli.X,-.92,.92),std::clamp(repli.Y,-.78,.78)};
+                const auto possible=[&](FVector2D q){
+                    return std::abs(q.X)<=.92&&std::abs(q.Y)<=.78&&p.champLibre(a,z0,q,z1,true);
+                };
+                if(possible(limite))b=limite;
+                else if(!(limite==repli)){
+                    // La face oblique pousse contre la paroi. Chercher un
+                    // glissement court le long de celle-ci, en vérifiant
+                    // chaque trajet entier. Ne jamais téléporter au-delà.
+                    const FVector2D tangent=limite.X!=repli.X?FVector2D(0.,1./y):FVector2D(1./x,0.);
+                    const double maximum=std::min(BallRadius*.25,6.*delta.Size());
+                    for(int i=1;i<=4;++i){
+                        const auto d=tangent*(maximum*i/4.);
+                        if(possible(limite+d)){b=limite+d;break;}
+                        if(possible(limite-d)){b=limite-d;break;}
+                    }
+                }
             }
             return false;
         };

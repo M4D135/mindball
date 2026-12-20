@@ -326,6 +326,29 @@ void mobiles(int w){
                  (position(retour)-ancre).Size()<.001;
     std::printf("Distance minimale a la face %.5f cm ",mini);
     resultat(retour,"mobile-aller-retour",pas,renvois(retour),position(retour),allerRetour);
+    // Décaler le même essai vers le bout de la face oblique. En portrait
+    // le repli rigide rencontrerait la paroi avant l'inversion du mobile.
+    auto mur=p;
+    const auto cote=ancre+FVector2D(-axe.Y,axe.X)*100.;
+    placer(mur,z,cote);
+    const auto bord=viser(mur,cote);
+    int duree=0;
+    bool protege=true,paroi=false;
+    double distance=1.e6;
+    for(;duree<260&&mur.etat().bBallStuck;){
+        mur.pas(bord);++duree;
+        const auto& e=mur.etat();
+        const auto ecart=Pack::EffectiveObstacleCenter(o,mur.temps(),m)-position(mur);
+        distance=std::min(distance,ecart.X*axe.X+ecart.Y*axe.Y-o.Width*.5);
+        paroi|=std::abs(e.Ball.X)>.919;
+        protege&=std::abs(e.Ball.X)<=.92&&std::abs(e.Ball.Y)<=.78&&e.Speed==0.&&
+                 e.Travel==z-1.&&e.Lives==8&&renvois(mur)==int(!e.bBallStuck)&&
+                 e.Paddle.X==bord.PaddleX&&e.Paddle.Y==bord.PaddleY;
+    }
+    protege&=distance>=r-.001&&paroi==(w==440)&&duree>=240&&!mur.etat().bBallStuck&&
+             mur.etat().BallDepthVelocity>0.&&(position(mur)-cote).Size()<.001;
+    std::printf("Distance minimale au pincement %.5f cm ",distance);
+    resultat(mur,"mobile-paroi",duree,renvois(mur),position(mur),protege);
     const auto poussee=position(tenue);
     auto recul=viser(tenue,c-axe*220.);
     recul.bLaunch=true;

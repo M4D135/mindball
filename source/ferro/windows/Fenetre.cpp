@@ -452,7 +452,12 @@ struct Application {
         }else{
             if(choix==R::RecommencerCapsules&&(!confirme||!confirmePoint||lectureV3.point!=confirmePoint))return false;
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+#ifdef RICOCHEY_MESURE_FENETRE
+            // La sonde dédiée chronomètre aussi la peinture du titre avant 1.
+            if(!graine&&tailleCapture)graine=graineRecette;
+#else
             if(!graine&&tailleCapture&&!IsWindowVisible(fenetre))graine=graineRecette;
+#endif
 #endif
             if(!graine){
                 std::random_device hasard;

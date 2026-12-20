@@ -87,6 +87,9 @@ La reprise C1 est indépendante du jeu installé et peut disparaître au nettoya
 Viser à la souris. Espace sert et avance. Le premier virage est en section 2 du Voyage normal.
 La caméra accompagne la courbe et garde son axe aux portes. À zéro vie, reprendre au dernier sas.
 Si une caisse bloque le service, déplacer la raquette pour libérer la bille.
+Dans Effacement 6, briser les cibles restantes pour rouvrir le sas. Le cockpit indique leur nombre.
+La Démo du titre suit Infini. Le pilote automatique de Voyage est réservé aux essais.
+Les commandes du joueur et les conditions de passage restent identiques.
 
 Contrôles prévus pour ce lot
 • Démarrage, Voyage, perte, reprise V3 et retour au titre sur profil de test.

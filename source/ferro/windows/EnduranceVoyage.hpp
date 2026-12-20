@@ -94,28 +94,31 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
            <<" max_mixage_ms="<<pirePCM<<" max_R_ms="<<pireReprise<<" max_stationnaire_pas="<<maxSansAvance
            <<" pcm_non_nul="<<avecSon<<" reel_s="<<ms(debut)/1000.<<std::endl;
     };
+    PiloteVoyage pilote;
     unsigned echecsIci=0,serieMax=0;
     const auto avancer=[&](bool rater){
         const auto& e=a.jeu.etat();
         const auto avant=e.Tick;
         const int section=e.Stage;
         const auto z=e.Travel;
-        const auto cmd=a.jeu.pilote();
+        const bool mobile=!rater&&PiloteVoyage::mobile(a.jeu);
+        const auto cmd=mobile?pilote.pas(a.jeu,a.w,a.h):a.jeu.pilote();
         // Même grille souris que le client de départ. Les mesures à 320 px ne
         // doivent pas quantifier la visée. Changer légèrement de visée après
         // un échec évite de répéter la même commande au même pas indéfiniment.
-        const int ecart=echecsIci<2?0:(echecsIci%2?1:-1)*(1+int(echecsIci/2)%6);
+        const int ecart=mobile||echecsIci<2?0:(echecsIci%2?1:-1)*(1+int(echecsIci/2)%6);
         const int x=rater?(e.Ball.X>0?0:a.w):std::clamp(int(std::lround((1.+cmd.PaddleX)*a.w*.5))+ecart,0,int(a.w));
         const int y=rater?(e.Ball.Y>0?a.h:0):int(std::lround((1.-cmd.PaddleY)*a.h*.5));
         SendMessageW(fenetre,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
-        if(!a.avanceBis)SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
-        if(e.bBallStuck){
-            SendMessageW(fenetre,WM_KEYUP,VK_SPACE,0);
-            SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
-        }
+        const bool avancerIci=!mobile||cmd.bAdvance;
+        const bool turbo=mobile&&cmd.bBoost;
+        if(e.bBallStuck&&a.avanceBis)SendMessageW(fenetre,WM_KEYUP,VK_SPACE,0);
+        if(!a.avanceBis&&(avancerIci||e.bBallStuck))SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
+        if(!avancerIci&&a.avanceBis)SendMessageW(fenetre,WM_KEYUP,VK_SPACE,0);
+        if(turbo!=a.boost)SendMessageW(fenetre,turbo?WM_KEYDOWN:WM_KEYUP,'S',0);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         a.blocageV3=-1.;
-        noter(x);noter(y);noter(a.lancer);noter(a.avanceBis);
+        noter(x);noter(y);noter(a.lancer);noter(a.avanceBis);noter(a.boost);
 #endif
         const auto t=Horloge::now();
         verifier(a.pas()&&a.jeu.etat().Tick==avant+1,"Pas de jeu interrompu");
@@ -178,6 +181,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         acheverCommande();
         verifier(!a.echecV3&&a.depotV3.lire().point==p&&!a.jeu.perdu()&&a.jeu.sauvegardeVoyage()==p->reprise&&a.jeu.etat().Travel==0.
                  &&a.jeu.pointVoyageLoot()==p&&!a.pause&&a.actif,"Reprise R depuis le dernier sas");
+        pilote={};
         serieMax=std::max(serieMax,++echecsIci);
         ++reprises;sansAvance=0;
     };

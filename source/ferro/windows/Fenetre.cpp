@@ -40,6 +40,7 @@
 #include "DepotVoyageV3.hpp"
 #ifdef RICOCHEY_VOYAGE_VIRAGE
 #include "FileVoyageV3.hpp"
+#include "../PiloteVoyage.hpp"
 #endif
 #include <random>
 #include "RepriseLootQA.hpp"

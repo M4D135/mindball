@@ -1,7 +1,7 @@
-name: Ricochey Voyage C1 • Verre Windows • Journal local
+name: Ricochey Voyage C1 • Pilote et cockpit Windows
 on:
   push:
-    branches: ['codex/candidat-c1-journal-win']
+    branches: ['codex/candidat-c1-pilote-win']
 permissions:
   contents: read
 jobs:
@@ -17,10 +17,14 @@ jobs:
         run: |
           cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake --build build --config Release --target Ricochey FileVoyageV3 ControleGel --parallel 3
+          cmake --build build --config Release --target Ricochey FileVoyageV3 ControleGel PiloteVoyage ViseePorteMobile PresentationFidele PresentationLoot BilleVirageVoyage ColleSolide VueAxeVoyage ServiceCaisseVoyage --parallel 3
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Vérifier les profils, les commandes, les reprises et le rendu WARP
         run: |
+          ctest --timeout 120 --test-dir build -C Release -V --no-tests=error -R '^campagne_(PiloteVoyage|ViseePorteMobile|PresentationFidele|PresentationLoot|BilleVirageVoyage|ColleSolide|VueAxeVoyage|ServiceCaisseVoyage)$' | Tee-Object build/parite.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          & build/Release/PiloteVoyage.exe --balayage | Set-Content -Encoding utf8 build/balayage.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
           $env:RICOCHEY_QA_DIALOGUES="oui"
           ctest --timeout 120 --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
           if ($LASTEXITCODE) {exit $LASTEXITCODE}

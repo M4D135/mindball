@@ -47,6 +47,7 @@ jobs:
           $exe=Get-Item extrait/*/Ricochey.exe
           python -B source/ferro/tests/jeu_reel.py $exe.FullName temporaire | Tee-Object build/vol.log
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Force build/gel | Out-Null
           Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/gel/jeu.csv
       - name: Vérifier un blocage synthétique sans retour de Present et compiler le témoin
         run: |

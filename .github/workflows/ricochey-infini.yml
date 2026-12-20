@@ -1,7 +1,7 @@
 name: Ricochey • Infini et présentation D3D11 WARP
 on:
   push:
-    branches: ['codex/infini-uOOPCH-win']
+    branches: ['codex/infini-uOOPCH-win', 'codex/candidat-8XnR81-win']
 permissions:
   contents: read
 

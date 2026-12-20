@@ -197,6 +197,13 @@ Resultat voler(uint64_t graine,int id,bool souris,Poussee poussee,std::ofstream&
     bool contreEpreuve=false;
     for(int s=0;s<sections;++s){
         exiger(jeu.etat().Stage==s&&jeu.nbStages()==2&&jeu.indiceSuivant()==s+1,"indice",id,s);
+        const bool fixe=graine==0&&souris&&poussee==Normale&&s==28;
+        const bool mobile=graine==infini::Graine&&souris&&poussee==Aucune&&s==23;
+        const bool court=graine==1&&!souris&&poussee==Aucune&&s==7;
+        const bool surveiller=fixe||mobile||court;
+        const int pertesDebut=r.pertes;
+        const int nbPortes=jeu.stage().Gates.Num();
+        int arretSecteur=0,renvois=0,franchies=0;
         const auto* futur=jeu.suivant();
         exiger(futur!=nullptr&&futur!=&jeu.stage(),"apercu",id,s);
         plan(*futur,s+1,graine);
@@ -234,7 +241,16 @@ Resultat voler(uint64_t graine,int id,bool souris,Poussee poussee,std::ofstream&
             const double avance=e.Travel-z+(e.Stage!=s?span:0.);
             exiger(avance>=0.&&avance<=1400./120.+.001&&(!collee||avance==0.),"avance",id,s);
             attente=avance==0?attente+1:0;
-            if(!contreEpreuve&&poussee==Normale&&graine==0&&souris&&s==28&&attente==600){
+            arretSecteur=std::max(arretSecteur,attente);
+            // La bille peut déjà marquer une porte du secteur suivant.
+            // Compter uniquement les validations du secteur courant.
+            if(surveiller&&e.Stage==s){
+                franchies=0;
+                for(int j=0;j<nbPortes;++j)franchies+=jeu.validationSasQA(j);
+            }
+            // Commande indépendante dans la copie après le ricochet.
+            if(fixe&&!contreEpreuve&&attente&&std::any_of(jeu.evenements().begin(),jeu.evenements().end(),
+                    [](const auto& ev){return ev.Type==E::WallBounce;})){
                 avancer(jeu,w,h);
                 contreEpreuve=true;
             }
@@ -245,8 +261,17 @@ Resultat voler(uint64_t graine,int id,bool souris,Poussee poussee,std::ofstream&
             r.boost+=in.bBoost;
             for(const auto& ev:jeu.evenements()){
                 if(ev.Type==E::GatePass){++r.portes;r.sasSync+=sync;}
+                renvois+=ev.Type==E::PaddleCatch;
                 r.prises+=ev.Type==E::PowerUp;
             }
+        }
+        if(surveiller){
+            // S29 et S24 doivent sortir de la boucle en moins d’une seconde.
+            // S8 a moins d’un diamètre de recul et doit conserver son résultat.
+            exiger(arretSecteur<=(court?547:119)&&renvois>0&&franchies==nbPortes&&
+                   jeu.etat().Stage==s+1&&r.pertes==pertesDebut,"renvois en butee",id,s);
+            std::printf("PILOTE S%d arret=%d renvois=%d portes=%d S%d=%llu vies=%d\n",
+                s+1,arretSecteur,renvois,franchies,s+2,U(jeu.etat().Tick),jeu.etat().Lives);
         }
         secteurs<<id<<' '<<int(poussee)<<' '<<int(souris)<<' '<<s+1<<' '<<jeu.etat().Tick<<' '
                 <<jeu.etat().Score<<' '<<jeu.etat().Lives<<' '<<r.pertes<<' '<<r.prises<<' '<<r.portes<<'\n';

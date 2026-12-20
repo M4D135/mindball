@@ -172,7 +172,8 @@ private:
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
     bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false,
-                    double debut=0.,double fin=1.,bool stricte=false) const;
+                    double debut=0.,double fin=1.,bool stricte=false,
+                    FVector2D* poussee=nullptr) const;
     void ResetGateTraversalState();
     bool LootEnVol=false;
     int LargeurVitrine=0;

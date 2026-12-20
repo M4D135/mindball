@@ -1,0 +1,99 @@
+name: Ricochey • Collisions du Voyage sous MSVC
+on:
+  push:
+    branches: ['codex/collisions-SjetYr-win']
+permissions:
+  contents: read
+
+jobs:
+  campagne:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Les bancs CPU utilisent les niveaux et les règles, sans textures 3D.
+          sparse-checkout: |
+            source/ferro/windows
+            source/ferro/tests
+            source/ferro/ressources
+            source/ferro/heritage/niveaux
+            source/ferro/heritage/regles
+            source/ferro/heritage/moteur
+      - name: Configurer le noyau de campagne avec les assertions en Release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preuves | Out-Null
+          "Commit $env:GITHUB_SHA" | Tee-Object preuves/commit.log
+          cmake -S source/ferro/windows -B build -G "Visual Studio 17 2022" -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON 2>&1 | Tee-Object preuves/configuration.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compiler et exécuter les neuf bancs du Voyage
+        shell: pwsh
+        run: |
+          $cibles = 'ColleContours','BilleDroite','ColleSolide','BilleVirageVoyage','ServiceCaisseVoyage','PiloteVoyage','VueAxeVoyage','LootRaquette','PresentationFidele'
+          cmake --build build --config Release --parallel 3 --target @cibles 2>&1 | Tee-Object preuves/compilation.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $filtre = '^campagne_(' + ($cibles -join '|') + ')$'
+          $rapport = Join-Path $PWD 'preuves/campagne.xml'
+          ctest --test-dir build -C Release -j 3 -V --timeout 180 --no-tests=error -R $filtre --output-junit $rapport 2>&1 | Tee-Object preuves/campagne.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          [xml]$junit = Get-Content -Raw -LiteralPath $rapport
+          $cas = @($junit.testsuite.testcase)
+          if ($cas.Count -ne $cibles.Count) { throw 'Nombre de tests inattendu' }
+          foreach ($nom in $cibles) {
+            $ok = @($cas | Where-Object { $_.name -ceq "campagne_$nom" -and $_.status -eq 'run' })
+            if ($ok.Count -ne 1) { throw "Test absent, ignoré ou en double dans le rapport : campagne_$nom" }
+          }
+      - name: Vérifier les 360 phases du sas 29 et la reprise
+        shell: pwsh
+        run: |
+          & ./build/Release/PiloteVoyage.exe --balayage > preuves/phasage.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Select-String '^PHASE ' preuves/phasage.log).Count -ne 360) { throw 'Balayage incomplet' }
+          Get-Content preuves/phasage.log -Tail 2
+      - name: Relire le moteur Windows de départ
+        uses: actions/checkout@v4
+        with:
+          ref: 4ecc766d04a83c816483e8cec3ad424bffbdc165
+          path: temoin
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro/windows
+            source/ferro/tests
+            source/ferro/ressources
+            source/ferro/heritage/niveaux
+            source/ferro/heritage/regles
+            source/ferro/heritage/moteur
+      - name: Reproduire les deux écarts avec les mêmes tests sur le témoin
+        shell: pwsh
+        run: |
+          $base = 'temoin/source/ferro'
+          Copy-Item source/ferro/windows/CMakeLists.txt "$base/windows/"
+          Copy-Item source/ferro/tests/ColleContours.cpp,source/ferro/tests/BilleDroite.cpp "$base/tests/"
+          cmake -S "$base/windows" -B avant -G "Visual Studio 17 2022" -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build avant --config Release --parallel 3 --target ColleContours BilleDroite
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($nom in 'ColleContours','BilleDroite') {
+            & "./avant/Release/$nom.exe" | Tee-Object "preuves/avant-$nom.log"
+            if ($LASTEXITCODE -ne 1) { throw "Écart attendu non reproduit sur le témoin $nom" }
+          }
+          if (!(Select-String 'corde-rasante ECHEC' preuves/avant-ColleContours.log)) { throw 'Corde rasante non reproduite' }
+          if (!(Select-String 'RACCORD S2-S3 .*billeXYZ=11[.]27' preuves/avant-BilleDroite.log)) { throw 'Saut de raccord non reproduit' }
+          exit 0
+      - name: Conserver les journaux de construction et de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: collisions-msvc-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            preuves/
+            build/Testing/Temporary/LastTest.log
+            build/Testing/Temporary/LastTestsFailed.log

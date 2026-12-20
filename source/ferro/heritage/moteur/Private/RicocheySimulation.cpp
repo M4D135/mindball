@@ -779,14 +779,14 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         // traverser une paroi à la bille tenue. Tester avant de publier
         // la position : tester seulement à la relance ouvrait un passage
         // en laissant la bille franchir la matière au tick précédent.
-        const auto voulue=PositionServiceRaquette();
+        auto voulue=PositionServiceRaquette();
         bool deplacementLibre=true;
 #if defined(RICOCHEY_FERRO_CORE)
         if(Input.ContactBilleCollee)
             deplacementLibre=Input.ContactBilleCollee(Input.ContexteRaquette,
                 ancienneBalle,ancienneProfondeur,voulue,State.Travel+1.);
 #endif
-        if(deplacementLibre)State.Ball=voulue;
+        State.Ball=voulue;
         State.BallDepth = 1.0f;
         State.BallDepthVelocity = 0.0f;
         State.BallVelocity = FVector2D::ZeroVector;
@@ -829,7 +829,26 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 #endif
         const bool permis=decolleEnZoneLibre&&ContactPermis(
             Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.);
-        if (permis && PaddleCoversBall() && State.GlueArmTime > 0.0f)
+        bool prise = permis && PaddleCoversBall() && State.GlueArmTime > 0.0f;
+#if defined(RICOCHEY_FERRO_CORE)
+        if(prise&&Input.ContactBilleCollee){
+            // Au dernier pas de retour, le centre peut encore passer mais
+            // le bord empiéter sur la caisse. Vérifier également l'appui
+            // précédent à la profondeur de prise. Sans point sûr, garder
+            // la Colle armée pour la suite et faire le renvoi ordinaire.
+            const auto autorisee=[&](FVector2D& cible){
+                return Input.ContactBilleCollee(Input.ContexteRaquette,
+                    ancienneBalle,ancienneProfondeur,cible,State.Travel+1.);
+            };
+            auto cible=State.Ball;
+            if(!autorisee(cible)){
+                auto appui=cible; // le refus propose le dernier point tenu
+                prise=autorisee(appui)&&PaddleCoversPoint(PaddleWorldPosition(),BallWorldPositionOf(appui));
+                if(prise)State.Ball=appui;
+            }
+        }
+#endif
+        if (prise)
         {
             // COLLE consommee a la capture (game.gd:1677-1680) : la balle
             // se colle a la raquette AU LIEU du renvoi — pas de volley, pas

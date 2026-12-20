@@ -5,6 +5,7 @@
 #include "VolumeObstacle.hpp"
 #include "VolumeSphereMobile.hpp"
 #include "VolumeBrique.hpp"
+#include "BilleTenue.hpp"
 #include "VolumeBriqueMobile.hpp"
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
@@ -977,7 +978,9 @@ const FRicocheyStageData* Partie::suivant() const
 }
 
 bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
-                       double debut,double fin,bool stricte) const{
+                       double debut,double fin,bool stricte,FVector2D* poussee) const{
+    // La collecte utilise aussi la corde stricte, sans bille à transporter.
+    const bool tenue=collee&&!stricte;
     const auto m=monde();
     const auto mondeXY=[&](FVector2D p){
         return FVector2D(p.X*std::max(40.,m.X-BallRadius),-p.Y*std::max(40.,m.Y-BallRadius));
@@ -1009,7 +1012,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
             const auto ouverte=[&](const FRicocheyHoleData& h,double f){
                 const auto p=a+(b-a)*f;
                 return FRicocheyLevelPack::OpeningAdmits(
-                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,0.f);
+                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,tenue?BallRadius:0.f);
             };
             if(collee){
                 // Deux ouvertures disjointes ne permettent pas un saut
@@ -1075,6 +1078,28 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                 if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile){
                     if(stricte)return false;
                     continue;
+                }
+                if(tenue&&(briqueFixe||briqueMobile)){
+                    // Ne pas se contenter des extrémités, ni du centre.
+                    // Subdiviser la trajectoire relative des caisses mobiles
+                    // au même pas que les sondes temporelles ci-dessous.
+                    const auto relatif=[&](double f){
+                        const auto p=a+(b-a)*f;
+                        return local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
+                                     centre,{p.X,p.Y,std::lerp(z0,z1,f)});
+                    };
+                    const int n=briqueMobile?8:1;
+                    auto u=relatif(lo);
+                    for(int i=1;i<=n;++i){
+                        const auto v=relatif(std::lerp(lo,hi,double(i)/n));
+                        if(bille_tenue::longe(o,u,v,BallRadius)){
+                            if(poussee&&briqueMobile)
+                                *poussee=FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(1.),m)-
+                                         FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(0.),m);
+                            return false;
+                        }
+                        u=v;
+                    }
                 }
                 if(collee&&o.Mode!="fixed"){
                     const auto dedans=[&](P p){
@@ -1235,9 +1260,23 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         return true;
     };
 #endif
-    if(!PoseForcee&&avant.bBallStuck){
-        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
-            return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
+    if(!PoseForcee&&(avant.bBallStuck||avant.GlueArmTime>0.f)){
+        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D& b,double z1){
+            const auto& p=*static_cast<const Partie*>(ctx);
+            if(p.champLibre(a,z0,b,z1,true))return true;
+            b=a;
+            // Une caisse peut avancer sur le point retenu. Accompagner son
+            // déplacement seulement si la seconde corde est elle-même libre.
+            // La raquette reste sous le contrôle du joueur et le tir attend.
+            FVector2D delta{};
+            if(!p.champLibre(a,z0,a,z1,true,0.,1.,false,&delta)&&delta.Size()>0.){
+                const auto m=p.monde();
+                const auto repli=a+FVector2D(delta.X/std::max(40.,m.X-BallRadius),
+                                            -delta.Y/std::max(40.,m.Y-BallRadius));
+                if(std::abs(repli.X)<=.92&&std::abs(repli.Y)<=.78&&p.champLibre(a,z0,repli,z1,true))
+                    b=repli;
+            }
+            return false;
         };
     }
     // À bout portant, l'arrêt de la sphère peut précéder le débouché du

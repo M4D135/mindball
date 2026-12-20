@@ -27,8 +27,8 @@ struct RICOCHEY_API FRicocheyInputFrame
     bool (*ServiceHorsObstacle)(const void*,FVector2D,double)=nullptr;
 #endif
     const void* ContexteRaquette=nullptr;
-    // Déplacement tenu, avant publication de sa nouvelle position.
-    bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D,double)=nullptr;
+    // En sortie, position tenue autorisée. Un refus interdit toute relance.
+    bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D&,double)=nullptr;
 #endif
 };
 

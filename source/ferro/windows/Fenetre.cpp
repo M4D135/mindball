@@ -157,7 +157,7 @@ struct Application {
         accueil().dessiner(dc,sasPrincipal(),pont.image());
 #ifdef RICOCHEY_VIRAGES_LOCAL
         SetBkColor(dc,RGB(12,68,90));SetTextColor(dc,RGB(255,255,255));
-        const auto badge=L" V   VIRAGES  ·  LOCAL ";
+        const auto badge=L" V / Y   VIRAGES  ·  LOCAL ";
         TextOutW(dc,12,8,badge,lstrlenW(badge));
 #endif
     }
@@ -179,6 +179,18 @@ struct Application {
     }
     void routerPad(const XINPUT_GAMEPAD& p,DWORD source,bool active){
         auto g=clavierPad.actualiser(p,source,active);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(virages){
+            if(!g.disponible){virages->vol.relacher();return;}
+            if(g.nouveauY){quitterVirages();return;}
+            if(g.nouveauMenu){action(Pause);clavierPad.proteger();return;}
+            if(virages->pause)return;
+            if(virages->vol.perdu()&&g.nouveauA){action(Rejouer);clavierPad.proteger();return;}
+            virages->vol.pad(g.axe.X,g.axe.Y,g.avance,g.turbo);
+            return;
+        }
+        if(g.disponible&&!actif&&g.nouveauY){ouvrirVirages();return;}
+#endif
         if(!g.disponible){
             viseePad=avancePad=turboPad=servicePad=false;axePad=lissePad={};return;
         }
@@ -374,7 +386,7 @@ struct Application {
     void action(int n){
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(n==117){ouvrirVirages();return;}
-        if(virages){
+        if(virages&&n!=Muet&&n!=Confort){
             if(n==Titre)quitterVirages();
             else if(n==Pause||n==Rejouer)virages->touche(n==Pause?VK_ESCAPE:'R',true,true);
             return;
@@ -537,7 +549,7 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
     if(a->virages){
         auto& vue=*a->virages;
         switch(message){
-            case WM_KILLFOCUS:vue.relacher();vue.pause=true;return 0;
+            case WM_KILLFOCUS:a->relacher();vue.vol.silence();vue.relacher();vue.pause=true;return 0;
             case WM_KEYDOWN:case WM_KEYUP:{
                 const bool bas=message==WM_KEYDOWN,front=bas&&!(lp&(1LL<<30));
                 if(wp=='T'&&front){a->quitterVirages();return 0;}
@@ -2542,7 +2554,15 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
     };
     photo("Pont");
     exiger(GetMenuState(GetSubMenu(GetMenu(f),0),117,MF_BYCOMMAND)!=UINT(-1),"Entree Jouer absente");
-    SendMessageW(f,WM_COMMAND,117,0);
+    const bool padSon=std::getenv("RICOCHEY_QA_PAD_SON")!=nullptr;
+    auto pad=[&](WORD bouton=0,int x=320,int y=207){
+        XINPUT_GAMEPAD p{};p.wButtons=bouton;
+        auto axe=[](double v){return SHORT(v?std::round((v*.95+std::copysign(.05,v))*(v<0?32768:32767)):0);};
+        p.sThumbLX=axe((x-320)/320.);p.sThumbLY=axe((207-y)/207.);
+        a.routerPad(p,0,true);
+    };
+    if(padSon){pad();pad(XINPUT_GAMEPAD_Y);pad();}
+    else SendMessageW(f,WM_COMMAND,117,0);
     exiger(a.actif&&a.virages,"Virages non ouvert");
     auto touche=[&](WPARAM k,bool down){SendMessageW(f,down?WM_KEYDOWN:WM_KEYUP,k,0);};
     auto& v=*a.virages;
@@ -2556,11 +2576,22 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
     unsigned photos=0;
     for(unsigned i=0;i<2018;++i){
         if(mesurer&&!pasImage)debut=Chrono::now();
-        if(v.vol.perdu())touche('R',true);
+        if(padSon&&i==1){
+            pad(XINPUT_GAMEPAD_START);a.pas();
+            exiger(v.pause&&v.vol.course.defi().etat().tick==1,"Pause manette");
+            pad();pad(XINPUT_GAMEPAD_START);pad();exiger(!v.pause,"Reprise manette");
+        }
+        if(v.vol.perdu()){
+            if(padSon){pad();pad(XINPUT_GAMEPAD_A);pad();}
+            else touche('R',true);
+        }
         const auto o=v.vol.suivant();
+        if(padSon)pad((o.avance?XINPUT_GAMEPAD_A:0)|(o.action?XINPUT_GAMEPAD_X:0),o.x,o.y);
+        else {
         SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y));
         if(o.avance!=v.avance)touche(VK_SPACE,o.avance);
         if(o.action!=v.action)touche(VK_RETURN,o.action);
+        }
         a.pas();
         if(mesurer){
             if(++pasImage==2||v.vol.arret()){
@@ -2576,7 +2607,12 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         }
     }
     exiger(v.vol.arrivee()&&(mesurer?images==1010:photos==8),"Arrivee manquante");
-    touche('T',true);
+    if(padSon){
+        exiger(v.vol.sons==27,"Nombre de sons");
+        pad(XINPUT_GAMEPAD_Y);
+        exiger(!virageslocal::Session::crete(),"Effet au menu");
+        std::puts("PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
+    }else touche('T',true);
     exiger(!a.actif&&!a.virages&&!IsWindowVisible(f)&&!a.profilVitesse&&!a.point,"Retour au titre");
     photo("Retour");
     touche('V',true);exiger(a.actif&&a.virages,"Raccourci V");
@@ -2615,6 +2651,10 @@ int application(HINSTANCE programme,int montrer,bool warp){
         auto maintenant=Horloge::now();
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(a.virages){
+            DWORD provenance=0;
+            const auto entreePad=manette.echantillon(provenance);
+            a.routerPad(entreePad,provenance,GetForegroundWindow()==f&&!IsIconic(f));
+            if(!a.virages)continue;
             cadence.ajouter(std::chrono::duration<double>(maintenant-ancien).count());ancien=maintenant;
             while(cadence.prelever())a.pas();
             if(a.w&&a.h&&!IsIconic(f)){

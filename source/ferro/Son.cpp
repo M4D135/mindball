@@ -336,6 +336,13 @@ void filtreBonus(float intensite, ERicocheyPowerUpKind capsule,VarianteCapsule v
 }
 
 void lancer() { jouer(Son::Launch); }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+void impactVirage(bool raquette,bool porte){
+    if(raquette)jouer(Son::Paddle,.72f,0,"carbon_fiber");
+    else jouer(porte?Son::Gate:Son::WallX,.62f);
+}
+void couperVirage(){purger();ambiance(false,false,0);}
+#endif
 
 void interface(Signal signal) {
     switch (signal) {

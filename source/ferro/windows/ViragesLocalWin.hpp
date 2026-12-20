@@ -26,11 +26,12 @@ struct Vue {
     }
     void viser(int px,int py,int w,int h){
         if(w<1||h<1)return;
+        vol.stick=false;
         x=std::clamp(int(std::round(640.*px/w)),0,640);
         y=std::clamp(int(std::round(414.*py/h)),0,414);
     }
     void touche(WPARAM touche,bool bas,bool front){
-        if(touche==VK_ESCAPE&&front){pause=!pause;relacher();}
+        if(touche==VK_ESCAPE&&front){pause=!pause;relacher();vol.silence();}
         if(touche=='R'&&front&&vol.reprendre()){pause=false;relacher();x=320;y=207;}
         if(pause)return;
         if(touche==VK_SPACE)avance=bas;
@@ -63,7 +64,7 @@ struct Vue {
         const auto titre=vol.arrivee()?L" Arrivée · T pour le pont ":vol.perdu()?L" Perdu · R pour repartir · T pour le pont ":
             vol.arret()?L" Passage incertain · T pour le pont ":pause?L" Pause · Échap reprend · T pour le pont ":L" Virages · T pour le pont ";
         TextOutW(dc,12,12,titre,lstrlenW(titre));
-        const auto aide=L" Souris : viser    Entrée : servir / tenir pour attraper    Espace : avancer    Échap : pause ";
+        const auto aide=L" Viser : stick/souris   Prise : X/Entrée   Avance : A/Espace   Pause : Menu/Échap   R : reprise ";
         TextOutW(dc,12,h-30,aide,lstrlenW(aide));
     }
 };

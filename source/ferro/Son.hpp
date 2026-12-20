@@ -21,6 +21,10 @@ void filtreBonus(float intensite, ERicocheyPowerUpKind capsule=ERicocheyPowerUpK
 void voyage(bool actif,int cibles,int etape,bool arrivee,bool boost,bool inverse=false,int polarite=0);
 void infini(int atelier);
 void lancer();
+#ifdef RICOCHEY_VIRAGES_LOCAL
+void impactVirage(bool raquette,bool porte);
+void couperVirage();
+#endif
 void pas(const Partie& jeu, bool boost, bool reactif=true); // après chaque pas à 120 Hz
 struct PhaseMusicale {float phaseTemps=0,phaseMesure=0,basses=0;bool audible=false;};
 // Phase du dernier tampon réellement achevé, pas de la mesure préparée.

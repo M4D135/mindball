@@ -1,7 +1,7 @@
 name: Ricochey Windows parcours local
 on:
   push:
-    branches: ['codex/virages-cadence-win']
+    branches: ['codex/virages-padson-win']
     paths: ['source/ferro/**', '.github/workflows/ricochey-virages-local.yml']
 permissions:
   contents: read
@@ -28,6 +28,17 @@ jobs:
           if ($process.ExitCode) { exit $process.ExitCode }
           if (!(Select-String -Quiet 'PASS menu' "$dir/menu.log")) { throw 'Retour au pont absent' }
           if ((Get-FileHash "$dir/Pont.ppm").Hash -ne (Get-FileHash "$dir/Retour.ppm").Hash) { throw 'Pont modifié' }
+      - name: Piloter Virages via XInput et mesurer le mixage PCM
+        shell: pwsh
+        run: |
+          $env:RICOCHEY_QA_PAD_SON = '1'
+          $log = "$PWD/preuves/pad.log"
+          $p = Start-Process ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',$log) -Wait -PassThru
+          Get-Content $log -Tail 5
+          if ($p.ExitCode) { exit $p.ExitCode }
+          if (!(Select-String -Quiet 'PASS pad' $log)) { throw 'Validation absente' }
+          python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
+          exit $LASTEXITCODE
       - name: Mesurer WARP en fenêtre cachée
         shell: pwsh
         run: |

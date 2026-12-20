@@ -70,12 +70,12 @@ namespace {
 namespace gel=win::gel;
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
 constexpr wchar_t NomFenetre[]=L"RicocheyVoyageC1";
-constexpr wchar_t TitrePont[]=L"Ricochey 0.1.10 (55) · Voyage C1 · Profil temporaire";
+constexpr wchar_t TitrePont[]=L"Ricochey 0.1.11 (56) · Voyage C1 · Profil temporaire";
 constexpr auto DelaiControle=std::chrono::milliseconds(1200);
 #else
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
 #ifdef RICOCHEY_VOYAGE_DIRECT
-constexpr wchar_t TitrePont[]=L"Ricochey FERRO · 0.1.10 (55)";
+constexpr wchar_t TitrePont[]=L"Ricochey FERRO · 0.1.11 (56)";
 #else
 constexpr wchar_t TitrePont[]=L"Ricochey FERRO · Pont de départ";
 #endif
@@ -1642,8 +1642,8 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
 #ifdef RICOCHEY_VOYAGE_DIRECT
     wchar_t titre[160]{};
     exige(GetWindowTextW(f,titre,160)>0&&std::wstring_view(titre)==TitrePont&&
-          a.versionPont==L"0.1.10"&&!a.profilVitesse,
-          "Titre de production 0.1.10 (55) et profil de recette isole");
+          a.versionPont==L"0.1.11"&&!a.profilVitesse,
+          "Titre de production 0.1.11 (56) et profil de recette isole");
 #endif
     const auto redimensionner=[&](int w,int h){
         RECT dims{0,0,w,h};AdjustWindowRect(&dims,WS_OVERLAPPEDWINDOW,TRUE);
@@ -3249,7 +3249,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
         wchar_t texte[512]{};
         verifier((afficher||!IsWindowVisible(f))&&GetWindowTextW(f,texte,512)>0,"Titre masque inaccessible");
         const std::wstring_view nom(texte);
-        verifier(nom.find(L"0.1.10 (55)")!=nom.npos&&nom.find(L"Voyage C1")!=nom.npos&&
+        verifier(nom.find(L"0.1.11 (56)")!=nom.npos&&nom.find(L"Voyage C1")!=nom.npos&&
                  (nom.find(L"ECRITURE EN COURS")!=nom.npos)==occupe,"Titre C1 incorrect");
     };
     const auto touche=[&](WPARAM code){

@@ -1,4 +1,27 @@
-# Ricochey FERRO — Windows x64, préproduction 0.1.10 (55)
+# Ricochey FERRO — Windows x64, candidat privé 0.1.11 (56)
+
+## Essayer le candidat
+
+1. Fermer le jeu. Décompresser le ZIP dans un dossier neuf. Conserver ensemble
+   `Ricochey.exe` et `Ressources`. Garder le dossier précédent pour revenir à cette version.
+2. Pour un essai sans risque pour le profil principal, utiliser un compte Windows de test.
+   Le jeu retrouve les sauvegardes du compte même en changeant de dossier d’extraction.
+3. Ouvrir `Ricochey.exe`. Vérifier **0.1.11 (56)** dans le titre. Aucune mise à jour
+   automatique ni installation n’est nécessaire. Le binaire est sans signature Authenticode.
+   Respecter les avertissements de Windows.
+
+Au pont, choisir Voyage avec `1`, Infini avec `2` ou la Démo avec `D`.
+En vol, viser à la souris, servir et avancer avec le clic gauche ou Espace,
+accélérer avec le clic droit ou S. Échap met en pause. R reprend au dernier
+sas du Voyage et T ramène au pont.
+
+La bille reste dans sa trajectoire entre les contacts. Une onde en relief
+naît à l’impact et gagne les surfaces voisines. Les capsules modifient
+l’aspect du tunnel et le mixage. Le Voyage superpose des motifs musicaux
+selon l’allure, les prises et les objectifs. Les sols d’Infini varient
+selon l’atelier. La Démo montre les rebonds, le boost et les prises.
+
+## Configuration directe
 
 La configuration directe intègre le virage de la section 2 au Voyage,
 la reprise et l’attente de sauvegarde avec fenêtre réactive. Elle prépare
@@ -34,8 +57,7 @@ et le mixeur à transitions musicales. Le logo multitailles est intégré à
 l’exécutable et à la fenêtre. Les portes, obstacles et bonus restent
 liés à la simulation. Le fondu utilise une prépasse de profondeur, sans
 modifier les collisions. Le vaisseau s’arrête devant une cloison entière,
-et la projection utilise la position (x, y, z) de l’œil qui contourne un
-obstacle ou rejoint la vraie ouverture. Une bille collée bloque le mouvement. Un choc fait tomber le turbo.
+et la vue du cockpit garde son axe au passage normal des portes. Une bille collée bloque le mouvement. Un choc fait tomber le turbo.
 Le mode confort conserve les silhouettes et retire la distorsion appliquée à la matière.
 
 Le shader HLSL reprend les mêmes maillages et PNG de base/normal du Mac,
@@ -65,13 +87,12 @@ et la synchronisation avec les effets restent à vérifier sur la machine cible.
   musicaux associés. 18 km, soit 60 minutes théoriques à 5 m/s, avant
   arrêts et accélérations. On ne retourne pas au titre entre les sections.
 - **Infini** (`2`) prépare uniquement le secteur courant et le suivant.
-  Une nouvelle partie et `R` génèrent un nouveau parcours ; les secteurs
-  ne sont pas un recyclage des épisodes.
+  Une nouvelle partie et `R` génèrent un nouveau parcours.
 Le **pont de départ** présente les deux vols, en deux colonnes sur une fenêtre large et empilés sur une fenêtre étroite. Clique sur une carte ou sélectionne-la aux flèches puis valide avec Entrée. Tab et Maj+Tab parcourent les commandes du pont. Aide et Options restent accessibles depuis le pont. La verrière utilise la pose originale de la Serre du Mac, recadrée avec le même ancrage dans les deux orientations. Sans image, la coursive de secours reste disponible.
 
 **Démo · 3 min** (bouton du pont, raccourci `D` au titre) lance un aperçu
-guidé, sur la même graine que le Mac, sans turbo ni passe-droit au contact
-des murs, portes ou obstacles. Elle ne démarre pas seule et ne modifie pas
+guidé, sur la même graine que le Mac. Le pilote accélère et compose avec
+les mêmes murs, portes et obstacles que le joueur. Elle ne démarre pas seule et ne modifie pas
 la sauvegarde du Voyage. Échap, une touche ou un clic retourne au pont.
 
 Une manette compatible **XInput** peut choisir un vol à la croix et confirmer
@@ -135,8 +156,9 @@ chemin de l'exécutable, pas du répertoire courant.
   47, lecture des vrais pixels dans les trois modes, 240 pas dans l’épisode
   et vérification du premier raccord d’Infini. Le test séparé de reprise
   lit et remplace un fichier témoin isolé, sans accéder au profil réel.
-- Refaire sans `--warp` et vérifier que le journal dit `materiel` (sans quoi
-  le moteur a choisi WARP après indisponibilité du GPU).
+- Refaire sans `--warp` et contrôler le reçu DXGI. Vérifier le modèle, les
+  identifiants du constructeur et du périphérique, ainsi que `admissible_materiel=1`.
+  Une demande matérielle seule ne prouve pas quel adaptateur a été utilisé.
 - Ouvrir `Ricochey.exe`, jouer avec la souris, clic/Espace/Q pour avancer,
   clic droit/S pour booster, Échap pour mettre en pause. Le menu *Jouer*
   ouvre Voyage (ou sa reprise), Nouveau Voyage et Infini. C désactive les distorsions ; M coupe
@@ -202,13 +224,13 @@ pilote ; son chant de 60 cm reste détaché du plafond et de la paroi.
 
 ### Barèmes et reprises locales
 
-Le nouveau Voyage et Infini utilisent le barème FERRO 2, affiché avec le score.
-Un Voyage repris depuis le checkpoint classique continue au barème classique,
-sans conversion de points. Le jeu vérifie séparément les deux checkpoints de
-`%LOCALAPPDATA%/Estrasse/Ricochey FERRO/` : `Voyage-Prisme.sauve` (V1) et
-`Voyage-Prisme-FERRO2.sauve` (V2). Le V2 est prioritaire s’il existe. Un fichier
-invalide est signalé sans être effacé ou corrigé automatiquement. Les deux
-échelles ne partagent ni la file d’écriture ni le fichier de reprise.
+Le nouveau Voyage et Infini utilisent le barème FERRO 2. Un Voyage classique
+repris continue avec son barème d’origine. Les fichiers V1 et V2 restent
+distincts du nouveau point V3, `Voyage-Prisme-Loot3.sauve`. En présence
+d’un V3 actif, le pont propose de reprendre celui-ci en premier. Un ancien
+Voyage en cours reste accessible séparément. Un fichier illisible est
+signalé sans être effacé. Les points sont communs aux versions directes du
+même compte sous `%LOCALAPPDATA%\Estrasse\Ricochey FERRO`.
 
 ### Visions du tunnel en volume (Direct3D)
 

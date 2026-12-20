@@ -1,0 +1,130 @@
+name: Ricochey Windows • Paquet 0.1.11 (56) et reprise de la 0.1.10
+on:
+  push:
+    branches: ['codex/candidat-8XnR81-win']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Télécharger le paquet 55 qui précède ce candidat
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50677632792
+          name: win-candidat
+          path: paquet55
+      - name: Récupérer le point V3 produit en section 2 par la recette du 55
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50677632792
+          name: win-preuves
+          path: avant55
+      - name: Contrôler la provenance du build précédent et extraire sa copie
+        run: |
+          if ((Get-Content paquet55/Commit.txt) -cne 'Commit 4ecc766d04a83c816483e8cec3ad424bffbdc165') {throw 'Mauvais commit du 55'}
+          $zip='paquet55/Ricochey-Windows-x64-0.1.10-4ecc766d04a8.zip'
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne 'c551acd146de47d84fa918b15cb2283c9beeb118a4429dd901fc0d14f285ae60') {throw 'ZIP 55 altéré'}
+          Expand-Archive -LiteralPath $zip -DestinationPath extrait55
+      - name: Compiler le client direct et les témoins séparés
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) {throw 'Révision incorrecte'}
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VOYAGE_DIRECT=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          foreach ($option in 'RICOCHEY_CANDIDAT_VOYAGE','RICOCHEY_PARITE_QA','RICOCHEY_VIRAGES_LOCAL') {
+            if (!(Select-String -Quiet -SimpleMatch "${option}:BOOL=OFF" build/CMakeCache.txt)) {throw "Option de laboratoire $option"}
+          }
+          cmake --build build --config Release --target Ricochey FileVoyageV3 ProfilVirageVoyage VueAxeVoyage BilleVirageVoyage ColleSolide ServiceCaisseVoyage --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Vérifier les profils, les commandes, les trajectoires et le cockpit
+        run: |
+          $env:RICOCHEY_QA_DIALOGUES='oui'
+          ctest --test-dir build -C Release --timeout 120 -V --no-tests=error -R '^(rendu_direct3d_warp|campagne_(ProfilVirageVoyage|VueAxeVoyage|BilleVirageVoyage|ColleSolide|ServiceCaisseVoyage)|accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|depot_ordre_arret_erreur)$' | Tee-Object build/recette.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (!(Select-String -Quiet -SimpleMatch '100% tests passed, 0 tests failed out of 12' build/recette.log)) {throw 'Liste de tests incomplète'}
+          python -B source/ferro/windows/verifier_cockpit.py build
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Extraire le ZIP portable et contrôler le binaire et les ressources
+        run: |
+          $bin='build/Release'
+          New-Item -ItemType Directory livraison | Out-Null
+          Copy-Item source/ferro/windows/README.md "$bin/Lisez-moi.md"
+          Copy-Item source/ferro/INFINI.md "$bin/Infini.md"
+          $nom="Ricochey-Windows-x64-0.1.11-$($env:GITHUB_SHA.Substring(0,12)).zip"
+          Compress-Archive -Path "$bin/Ricochey.exe","$bin/Ressources","$bin/Lisez-moi.md","$bin/Infini.md" -DestinationPath "livraison/$nom"
+          Expand-Archive -LiteralPath "livraison/$nom" -DestinationPath extrait
+          $exe=Get-Item extrait/Ricochey.exe
+          $v=$exe.VersionInfo
+          $version="$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
+          if ($version -ne '0.1.11.56' -or $v.FileDescription -ne 'Ricochey FERRO') {throw 'Version invalide'}
+          $racine=(Resolve-Path extrait).Path
+          Get-ChildItem extrait -File -Recurse | ForEach-Object {
+            $rel=$_.FullName.Substring($racine.Length+1)
+            $empreinte=(Get-FileHash -LiteralPath $_.FullName).Hash
+            if ((Get-FileHash -LiteralPath "$bin/$rel").Hash -ne $empreinte) {throw "Différence $rel"}
+            "$empreinte  $rel"
+          } | Set-Content build/extraction.log -Encoding utf8
+          "Commit $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii
+          "$((Get-FileHash "livraison/$nom").Hash.ToLowerInvariant())  $nom" | Set-Content livraison/SHA256.txt -Encoding ascii
+          "$version $($v.FileDescription) $((Get-FileHash $exe.FullName).Hash)" | Tee-Object build/client.log
+          $attendus=@(Get-ChildItem "$bin/Ressources" -File -Recurse).Count + 3
+          if (@(Get-ChildItem extrait -File -Recurse).Count -ne $attendus) {throw 'ZIP incomplet'}
+          if (@(Get-ChildItem extrait/Ressources/Surfaces/*.png).Count -ne 40) {throw 'Textures manquantes'}
+          $signature=Get-AuthenticodeSignature -LiteralPath $exe.FullName
+          "Authenticode $($signature.Status)" | Tee-Object build/signature.log
+          if ($signature.Status -ne 'NotSigned') {throw 'Signature inattendue pour ce candidat interne'}
+          foreach ($n in '--essai-demo-continue','--controle-reprise','--essai-virages') {
+            $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -ArgumentList $n
+            if (!$p.WaitForExit(10000)) { $p.Kill(); throw "Commande de laboratoire active $n" }
+            if ($p.ExitCode -ne 2) {throw "Commande de laboratoire reconnue $n"}
+          }
+          foreach ($n in 'accueil','reprise','cockpit','demo') {
+            $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$n --warp --journal `"$PWD/build/extrait-$n.log`""
+            if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $n ($($p.ExitCode))"}
+          }
+      - name: Reprendre la sauvegarde du 55 en ouvrant les deux clients extraits sur la même VM
+        env:
+          RICOCHEY_ENVIRONNEMENT: ${{ runner.environment }}
+        run: |
+          python -B source/ferro/windows/reprise_paquet.py | Tee-Object build/migration.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Lancer la vraie boucle sous WARP sur le profil vierge de la VM
+        env:
+          RICOCHEY_ENVIRONNEMENT: ${{ runner.environment }}
+        run: |
+          python -B source/ferro/tests/jeu_reel.py extrait/Ricochey.exe temporaire --direct | Tee-Object build/jeu.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/jeu.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win56-preuves-${{ github.run_attempt }}
+          retention-days: 10
+          if-no-files-found: warn
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/*.log
+            build/jeu.csv
+            build/migration*.csv
+            build/point*.sauve
+            build/Ricochey-*.txt
+            build/ProfilVirageVoyage-*/*.sauve
+            build/Accueil-*.bmp
+            build/Cockpit-*.bmp
+            build/Demo-*.bmp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win56-candidat-${{ github.run_attempt }}
+          path: livraison/
+          if-no-files-found: error
+          retention-days: 10

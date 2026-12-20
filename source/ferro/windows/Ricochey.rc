@@ -19,8 +19,8 @@ BEGIN
 #else
             VALUE "FileDescription", "Ricochey FERRO"
 #endif
-            VALUE "FileVersion", "0.1.10.55"
-            VALUE "ProductVersion", "0.1.10.55"
+            VALUE "FileVersion", "0.1.11.56"
+            VALUE "ProductVersion", "0.1.11.56"
             VALUE "ProductName", "Ricochey FERRO"
         END
     END

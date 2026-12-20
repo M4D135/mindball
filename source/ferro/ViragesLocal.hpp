@@ -11,6 +11,7 @@ namespace virageslocal {
 using parcoursvolume::Issue;
 using raccordqa::exiger;
 struct Session {
+    Horloge::time_point debut=Horloge::now();
     parcoursvolume::Parcours course{true};
     std::unique_ptr<raccordqa::Sequence> temoin;
     raccordqa::Ordre ordre{};
@@ -84,28 +85,38 @@ struct Session {
     }
     ~Session(){son::couperVirage();if(controleSon)son::detail::arreter();}
     explicit Session(bool verifier){
+        const auto creation=ms(debut);
         controleSon=verifier&&std::getenv("RICOCHEY_QA_PAD_SON");
         if(controleSon){
             muetQA=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
             son::detail::demarrer();
             exiger(!crete(),"Effet au titre");
         }
+        const auto t=Horloge::now();
         if(verifier)temoin=std::make_unique<raccordqa::Sequence>();
+        if(mesures())std::printf("PROFIL entree jeu %.6f temoin %.6f\n",creation,ms(t));
     }
     bool arrivee()const{return course.resultat()==Issue::Arrivee;}
     bool perdu()const{return course.resultat()==Issue::Rate;}
     bool arret()const{return course.resultat()!=Issue::EnCours;}
     bool reprendre(){
+        const auto t=Horloge::now();
         if(!course.reprendre())return false;
+        const auto creation=ms(t);
         relacher();
+        const auto t2=Horloge::now();
         if(temoin)temoin->reprendre();
+        if(mesures())std::printf("PROFIL reprise jeu %.6f temoin %.6f\n",creation,ms(t2));
         return true;
     }
     raccordqa::Ordre suivant(){return ordre=temoin->commande();}
     void pas(FRicocheyInputFrame in){
         if(arret())return;
         appliquer(in);
+        const bool chrono=mesures()&&course.defi().etat().tick<2;
+        const auto t=chrono?Horloge::now():Horloge::time_point{};
         course.pas(in);
+        if(chrono)std::printf("PROFIL pas %u %u %.6f\n",course.reprises(),course.defi().etat().tick,ms(t));
         audio();
         const auto& d=course.defi();
         if(!temoin)return;

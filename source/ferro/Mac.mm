@@ -269,6 +269,8 @@ struct PorteGPU {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     std::unique_ptr<virageslocal::Session> virages;
     bool impulsionLocale;
+    NSDictionary* styleVirages;
+    NSDictionary* stylePont;
     bool recetteMenu,retourMenu,mesureLocale,padSon,ancienY,bloquePad;
     unsigned framesLocales;
 #endif
@@ -549,6 +551,10 @@ struct PorteGPU {
         optionsJeu.preprocessorMacros=macros;
     }
 #endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    virageslocal::preparer();
+    const auto tJeu=virageslocal::Horloge::now();
+#endif
     auto jeu=shader(gpu,@"Jeu",optionsJeu);
     echantillons=!sansAAQA&&[gpu supportsTextureSampleCount:4]?4:1;
     variantesMatiere=[gpu supportsFamily:MTLGPUFamilyApple7];
@@ -573,6 +579,10 @@ struct PorteGPU {
     refletTransparent=echantillons==1?transparent:programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float);
     masqueObstacle=programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,echantillons,false);
     masqueReflet=echantillons==1?masqueObstacle:programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,1,false);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const auto tempsJeu=virageslocal::ms(tJeu);
+    const auto tHDR=virageslocal::Horloge::now();
+#endif
     surfaces=[NSMutableDictionary new];chargeur=[[MTKTextureLoader alloc] initWithDevice:gpu];
     dernierStageGPU=-1;
     auto hdr=[[NSBundle mainBundle] URLForResource:@"Neons" withExtension:@"rgba16f"];
@@ -588,12 +598,19 @@ struct PorteGPU {
     [lumiereHDR replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:static_cast<const char*>(pixels.bytes)+8 bytesPerRow:w*8];
     auto mip=[file commandBuffer];auto charge=[mip blitCommandEncoder];
     [charge generateMipmapsForTexture:lumiereHDR];[charge endEncoding];[mip commit];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const auto tempsHDR=virageslocal::ms(tHDR);
+    const auto tComposition=virageslocal::Horloge::now();
+#endif
     auto composition=shader(gpu,@"Composition",optionsJeu);
     tableau=programme(gpu,composition,@"tableau",@"pixel",true);
     verrePanneau=programme(gpu,composition,@"tableau",@"verrePanneau",true);
     etalonnage=programme(gpu,composition,@"tableau",@"etalonner",false);
     NSError* erreurHalo=nil;halo=[gpu newComputePipelineStateWithFunction:[composition newFunctionWithName:@"halo"] error:&erreurHalo];
     if(!halo)throw std::runtime_error(erreurHalo.localizedDescription.UTF8String);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(mesureLocale)printf("PROFIL Metal shaders_pipelines %.6f hdr %.6f\n",tempsJeu+virageslocal::ms(tComposition),tempsHDR);
+#endif
     auto d=[MTLDepthStencilDescriptor new];
     sansProfondeur=[gpu newDepthStencilStateWithDescriptor:d];d.depthCompareFunction=MTLCompareFunctionLess;
     verre=[gpu newDepthStencilStateWithDescriptor:d]; d.depthWriteEnabled=YES;
@@ -668,6 +685,29 @@ struct PorteGPU {
                                        options:MTLResourceStorageModeShared];
         bitume::verifier(prismesSas[f]!=nil,"Prismes de sas indisponibles");
     }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    // Conserver les polices pendant tout le vol. Un fournisseur AppKit
+    // indisponible ne doit jamais introduire de nil dans un littéral.
+    auto texte=[&](NSFont* police,NSColor* fond){
+        NSMutableDictionary* style=[NSMutableDictionary new];
+        style[NSFontAttributeName]=police?:[NSFont systemFontOfSize:12];
+        style[NSForegroundColorAttributeName]=NSColor.whiteColor;
+        if(fond)style[NSBackgroundColorAttributeName]=fond;
+        return [style copy];
+    };
+    styleVirages=texte([NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium],nil);
+    stylePont=texte([NSFont boldSystemFontOfSize:13],[NSColor colorWithRed:.06 green:.28 blue:.36 alpha:1]);
+    if(virageslocal::cache()){
+        const auto t=virageslocal::Horloge::now();
+        // Même scène de départ que V. Aucune écriture dans la partie active.
+        auto support=std::make_unique<Partie>(ERicocheyBareme::Ferro);
+        bitume::verifier(support->demarrer(ERicocheyRunMode::Episode1,0,1),"Matériaux du parcours absents");
+        scene::Scene apercu;
+        apercu.construire(*support,640,414,etat.palette,etat.confort);
+        for(const auto& nom:apercu.textures)[self charger:[NSString stringWithUTF8String:nom.c_str()]];
+        if(mesureLocale)printf("PROFIL pretextures %.6f\n",virageslocal::ms(t));
+    }
+#endif
     position=CGPointMake(.5,.5);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(!defiAutoriseQA
@@ -2735,8 +2775,15 @@ struct PorteGPU {
                 sceneJeu.reflet.sections.w=std::min(.85f,lumiere.position.w);
             }
 #endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            const auto debutCartes=virageslocal::Horloge::now();
+#endif
             auto cartes0=[self charger:[NSString stringWithUTF8String:sceneJeu.textures[0].c_str()]];
             auto cartes1=[self charger:[NSString stringWithUTF8String:sceneJeu.textures[1].c_str()]];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(mesureLocale&&virages&&(framesLocales==0||framesLocales==261))
+                printf("PROFIL textures %u %.6f\n",framesLocales+1,virageslocal::ms(debutCartes));
+#endif
             const bool reflets=!sansRefletQA&&!montrerNavette
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 &&!bancVolume
@@ -2941,19 +2988,35 @@ struct PorteGPU {
                 const volume::PoseBanc trajet(w,h,direction);
                 const int fond=int(surfacesBanc.size())-1;
                 if(!surfacesBanc[0].buffer){
-                    const auto tube=volume::peau(trajet,w,h,volume::coupesBanc());
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    const auto debutFixe=virageslocal::Horloge::now();
+#endif
                     auto charger=[&](int i,const auto& mesh){
                         const auto m=[self.device newBufferWithBytes:mesh.data()
                             length:mesh.size()*sizeof(mesh[0]) options:MTLResourceStorageModeShared];
                         bitume::verifier(m!=nil,"Maillage courbe QA inaccessible");
                         surfacesBanc[i]={m,mesh.size()};
                     };
-                    for(int i=0;i<4;++i)charger(i,tube[i]);
-                    for(int j=(defiActif&&defiQA->porteMobile())?1:0;j<int(std::size(volume::portesBanc));++j)
-                        charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
-                            volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
-                    charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
-                        volume::finBanc-volume::epaisseurBanc,{}));
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages&&virageslocal::cache()){
+                        const auto& fixe=virageslocal::fixe();
+                        for(int i=0;i<4;++i)charger(i,fixe.parois[i]);
+                        for(int j=1;j<int(std::size(volume::portesBanc));++j)charger(j+4,fixe.sas[j]);
+                        charger(fond,fixe.sas.back());
+                    }else
+#endif
+                    {
+                        const auto tube=volume::peau(trajet,w,h,volume::coupesBanc());
+                        for(int i=0;i<4;++i)charger(i,tube[i]);
+                        for(int j=(defiActif&&defiQA->porteMobile())?1:0;j<int(std::size(volume::portesBanc));++j)
+                            charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
+                                volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
+                        charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
+                            volume::finBanc-volume::epaisseurBanc,{}));
+                    }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(mesureLocale)printf("PROFIL maillage %.6f\n",virageslocal::ms(debutFixe));
+#endif
                     printf("VOLUME : 4 parois et %zu sas maillés ; trajet partagé ; reflets plans exclus.\n",std::size(volume::portesBanc));
                 }
                 constexpr scene::V teintes[]={{.13f,.24f,.39f,1},{.29f,.19f,.42f,1},{.17f,.26f,.42f,1},{.18f,.28f,.42f,1}};
@@ -3365,8 +3428,12 @@ struct PorteGPU {
         if(defiActif){
             auto ctx=[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES];
             [NSGraphicsContext saveGraphicsState];[NSGraphicsContext setCurrentContext:ctx];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            NSDictionary* style=styleVirages;
+#else
             NSDictionary* style=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium],
                                   NSForegroundColorAttributeName:NSColor.whiteColor};
+#endif
             NSString* titre=defiQA->etat().termine?@"Bille perdue · R recommence":
                 etat.ecran==E::Pause?@"En pause · Échap reprend":@"Défi des virages · QA";
             if(navetteVolumeQA){
@@ -3394,9 +3461,7 @@ struct PorteGPU {
         if(etat.ecran==E::Titre){
             [NSGraphicsContext saveGraphicsState];
             [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES]];
-            [@" V / Y   VIRAGES  ·  LOCAL " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:@{
-                NSFontAttributeName:[NSFont boldSystemFontOfSize:13],NSForegroundColorAttributeName:NSColor.whiteColor,
-                NSBackgroundColorAttributeName:[NSColor colorWithRed:.06 green:.28 blue:.36 alpha:1]}];
+            [@" V / Y   VIRAGES  ·  LOCAL " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:stylePont];
             [NSGraphicsContext restoreGraphicsState];
         }
 #endif

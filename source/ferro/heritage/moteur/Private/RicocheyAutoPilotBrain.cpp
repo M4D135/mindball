@@ -421,6 +421,25 @@ FRicocheyBrainInput FRicocheyAutoPilotBrain::ComputeInput(
             }
         }
 
+        // A la paroi, tir direct et miroir ont la meme longueur. Un dernier
+        // bit de sinf sur le coulisseau peut inverser le choix d'AimVelocity.
+        // Garder le creneau et la phase float d'EffectiveOpening, mais evaluer
+        // le sinus en double pour la seule cible de visee sur cet axe.
+        if (Gate.Holes.Num() == 1 && Gate.Holes[0].Mode == TEXT("slider"))
+        {
+            const auto& Hole = Gate.Holes[0];
+            const bool bVertical = Hole.Axis == TEXT("y");
+            if (bVertical ? FMath::Abs(Landing.Y) == BallBoundY : FMath::Abs(Landing.X) == BallBoundX)
+            {
+                auto Opening = FRicocheyLevelPack::AdaptOpeningToWorld(Hole, WorldHalfExtents);
+                const float Period = Hole.Period != 0.0f ? Hole.Period : 3.0f;
+                const float Phase = 2.0f * PI / Period * AimTime + Hole.Phase;
+                const float Wave = static_cast<float>(FMath::Sin(static_cast<double>(Phase)));
+                (bVertical ? Opening.Y : Opening.X) += Opening.Amplitude * Wave;
+                TargetAuthored = FRicocheyLevelPack::OpeningPassCenter(Opening);
+            }
+        }
+
         const float TargetNormX = FMath::Clamp(
             static_cast<float>(TargetAuthored.X) / ScaleX, -BallBoundX, BallBoundX);
         const float TargetNormY = FMath::Clamp(

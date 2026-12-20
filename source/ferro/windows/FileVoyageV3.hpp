@@ -37,7 +37,7 @@ public:
         reveil.notify_one();
         return true;
     }
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
     // Une panne peut précéder de plusieurs sas la demande de retour.
     // Garder aussi ces passages, sans relancer le disque à l'insu du joueur.
     bool proposerEnVol(const Point& p,const std::optional<Point>& attendu){
@@ -49,7 +49,7 @@ public:
         ++suspendus;
         return true;
     }
-    // Seul le client C1 peut relancer, sur commande, toute la chaîne
+    // Le client peut relancer, sur commande, toute la chaîne
     // interrompue. Les couples (point, prédécesseur) restent inchangés.
     bool retenter(){
         {
@@ -74,7 +74,7 @@ public:
     bool vider(){
         std::unique_lock garde(mutex);
         vide.wait(garde,[this]{return nombre==0;});
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
         suspendus=0; // vider() acquitte définitivement l'erreur
 #endif
         return !std::exchange(echec,false);
@@ -85,7 +85,7 @@ private:
     Sauver sauver;
     std::vector<Ecriture> file;
     std::size_t tete=0,nombre=0;
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
     std::size_t suspendus=0;
 #endif
     mutable std::mutex mutex;
@@ -111,7 +111,7 @@ private:
                 --nombre;
             }else{
                 // Tous les points suivants dépendent de cette écriture.
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
                 suspendus=nombre;
 #endif
                 echec=true;

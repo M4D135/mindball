@@ -25,7 +25,7 @@ struct Mesures {
     std::atomic<Etat> etat{Etat::menu};
 };
 static_assert(std::atomic<U>::is_always_lock_free);
-#if defined(RICOCHEY_CANDIDAT_VOYAGE) && !defined(RICOCHEY_TEMOIN_SANS_JOURNAL)
+#if (defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)) && !defined(RICOCHEY_TEMOIN_SANS_JOURNAL)
 // Installé avant l'application et retiré après destruction de sa file de sauvegarde.
 inline Mesures* actif=nullptr;
 #else
@@ -61,7 +61,7 @@ struct Redacteur {
     ~Redacteur(){if(actif)actif->travail.store(0,relache);}
 };
 
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
 class Journal {
 #ifndef RICOCHEY_TEMOIN_SANS_JOURNAL
     struct Donnees:Mesures {

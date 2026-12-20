@@ -240,7 +240,7 @@ class Moteur {
     static ComPtr<ID3DBlob> compiler(const std::filesystem::path& hlsl,const char* entree,const char* profil,const D3D_SHADER_MACRO* options=nullptr){
         constexpr UINT mode=D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3;
         ComPtr<ID3DBlob> code,msg;
-#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_CACHE_HLSL_C1)
+#ifdef RICOCHEY_CACHE_HLSL_C1
         // Les six programmes communs ne dépendent pas du périphérique.
         // Une seule source par fil, aucun objet GPU et aucun fichier de cache.
         using Cle=std::pair<std::string,std::string>;
@@ -276,7 +276,7 @@ class Moteur {
 #endif
         if(FAILED(hr)&&msg)throw std::runtime_error(std::string(static_cast<char*>(msg->GetBufferPointer()),msg->GetBufferSize()));
         verifier(hr,"Compilation HLSL FERRO");
-#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_CACHE_HLSL_C1)
+#ifdef RICOCHEY_CACHE_HLSL_C1
         if(reutilisable&&cache.programmes.size()<6)cache.programmes.emplace(cle,code);
 #endif
         return code;
@@ -298,7 +298,7 @@ public:
         auto hr=warp?E_FAIL:initialiser(D3D_DRIVER_TYPE_HARDWARE);
         if(FAILED(hr)){logiciel=true;hr=initialiser(D3D_DRIVER_TYPE_WARP);}
         verifier(hr,"Initialisation du moteur Direct3D 11");
-#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
+#ifdef RICOCHEY_FILE_COURTE
         // Une file courte décale une attente vers Present lors des changements
         // de format. Ne jamais la demander lors d'un repli WARP automatique.
         if(fenetre&&warp&&logiciel){
@@ -379,10 +379,10 @@ public:
         verifier(gpu->CreateSamplerState(&samp,&bord),"Filtrage miroir et composition");
         chargerEnvironnement();
     }
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#if defined(RICOCHEY_VIRAGES_LOCAL) || defined(RICOCHEY_VOYAGE_DIRECT)
     ID3D11Device* peripheriqueQA()const{return gpu.Get();}
 #endif
-#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
+#ifdef RICOCHEY_FILE_COURTE
     UINT latenceWARP()const{
         if(!logiciel||!chaine)throw std::runtime_error("Fenetre WARP attendue");
         ComPtr<IDXGIDevice1> dxgi;

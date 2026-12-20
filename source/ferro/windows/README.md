@@ -1,8 +1,34 @@
-# Ricochey FERRO — candidat Windows x64
+# Ricochey FERRO — Windows x64, préproduction 0.1.10 (55)
 
-Ce candidat est un hôte Win32/Direct3D 11 du port FERRO après la 0.1.2, et non
-l'export de l'ancien projet Godot ni un nouvel emballage du jeu Unreal. Il
-réutilise sans conversion la simulation à 120 Hz, les sections, la caméra, le
+La configuration directe intègre le virage de la section 2 au Voyage,
+la reprise et l’attente de sauvegarde avec fenêtre réactive. Elle prépare
+les 40 textures à la construction et réutilise les shaders compilés pendant
+la session. La limite DXGI à une image s’applique uniquement à WARP.
+
+Depuis la racine du dépôt, sur un compte Windows de test vierge avec
+Visual Studio, CMake et Python, exécuter les commandes suivantes.
+
+```powershell
+cmake -S source/ferro/windows -B build-direct -A x64 -DRICOCHEY_VOYAGE_DIRECT=ON
+cmake --build build-direct --config Release --target Ricochey FileVoyageV3
+ctest --test-dir build-direct -C Release --timeout 120 --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|depot_ordre_arret_erreur)$'
+```
+
+Le client direct utilise le profil de jeu dans
+`%LOCALAPPDATA%\Estrasse\Ricochey FERRO` et le réglage de croisière de
+l’utilisateur. Garder le client C1 et son profil temporaire pour les essais
+sur une machine personnelle. Le menu du laboratoire, le pilote de recette
+et le ralentissement artificiel sont absents du client direct.
+
+L’option facultative `--diagnostic-gel` active un journal local circulaire
+de 1 024 mesures dans `%TEMP%\Ricochey-Voyage-C1\Gel-C1.csv`. Les deux
+clients partagent cet emplacement. Une nouvelle session de diagnostic
+refuse d’écraser un reçu existant. Archiver le fichier avant de relancer.
+Sans cette option, le journal reste fermé.
+
+## Rendu et commandes
+
+Le client Win32/Direct3D 11 réutilise sans conversion la simulation à 120 Hz, les sections, la caméra, le
 contour des portes, les 12 maillages source, les capsules, les effets de jeu
 et le mixeur à transitions musicales. Le logo multitailles est intégré à
 l’exécutable et à la fenêtre. Les portes, obstacles et bonus restent

@@ -16,7 +16,7 @@ textures.mkdir(parents=True, exist_ok=True)
 sources = [f for f in sorted((racine / "Surfaces").rglob("*.png"))
            if f.name.endswith(("_BC.png", "_N.png"))]
 if len(sys.argv) == 4:
-    # Seul le paquet C1 reçoit l'outil WIC et le chemin de son reçu.
+    # Voyage direct et C1 utilisent le même outil WIC et son reçu.
     # Ne copier les résultats qu'une fois toutes les relectures validées.
     from tempfile import TemporaryDirectory
 

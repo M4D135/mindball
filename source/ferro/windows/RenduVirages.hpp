@@ -16,6 +16,7 @@
 #undef TEXT
 #endif
 #include "DefiVolumeRecette.hpp"
+#include "AdaptateurDXGI.hpp"
 
 namespace renduvirages {
 using Microsoft::WRL::ComPtr;
@@ -47,42 +48,6 @@ enum class Sortie { CaptureWARP, DirectWARP, Materiel, TextureWARP, TextureMater
 constexpr bool textureQA(Sortie s){return s==Sortie::TextureWARP||s==Sortie::TextureMateriel;}
 constexpr bool presentation(Sortie s){return s==Sortie::DirectWARP||s==Sortie::Materiel;}
 constexpr bool surMateriel(Sortie s){return s==Sortie::Materiel||s==Sortie::TextureMateriel;}
-constexpr bool refuseMateriel(UINT flags,UINT vendeur,UINT modele){
-    return (flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE))!=0 ||
-           (vendeur==0x1414&&modele==0x008c);
-}
-static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_SOFTWARE,0,0));
-static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_REMOTE,0,0));
-static_assert(refuseMateriel(0,0x1414,0x008c));
-static_assert(!refuseMateriel(0,0x10de,1));
-#ifdef RICOCHEY_VIRAGES_LOCAL
-// Utiliser le périphérique ayant réellement servi à rendre l'image.
-// Le premier adaptateur énuméré et le type demandé ne suffisent pas.
-struct IdentiteDXGI {
-    ComPtr<IDXGIAdapter1> adaptateur;
-    std::string ligne;
-    bool refus;
-};
-inline IdentiteDXGI identifierDXGI(ID3D11Device* device,bool demandeMateriel){
-    ComPtr<IDXGIDevice> dxgi;
-    ComPtr<IDXGIAdapter> base;
-    ComPtr<IDXGIAdapter1> adaptateur;
-    ok(device->QueryInterface(IID_PPV_ARGS(&dxgi)),"IDXGIDevice");
-    ok(dxgi->GetAdapter(&base),"GetAdapter");
-    ok(base.As(&adaptateur),"IDXGIAdapter1");
-    DXGI_ADAPTER_DESC1 desc{};
-    ok(adaptateur->GetDesc1(&desc),"GetDesc1");
-    char nom[512]{},ligne[768]{};
-    require(WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nom,sizeof(nom),nullptr,nullptr)>1,"Nom DXGI");
-    const bool refus=demandeMateriel&&refuseMateriel(desc.Flags,desc.VendorId,desc.DeviceId);
-    const int n=std::snprintf(ligne,sizeof(ligne),
-        "DXGI vendeur=%04X modele=%04X flags=%X luid=%08X:%08X niveau=%04X refus=%u nom=%s",
-        desc.VendorId,desc.DeviceId,desc.Flags,unsigned(desc.AdapterLuid.HighPart),unsigned(desc.AdapterLuid.LowPart),
-        unsigned(device->GetFeatureLevel()),unsigned(refus),nom);
-    require(n>0&&size_t(n)<sizeof(ligne),"Ligne DXGI incomplete");
-    return {adaptateur,ligne,refus};
-}
-#endif
 struct GPU {
     const Sortie sortie;
     unsigned lectures=0;

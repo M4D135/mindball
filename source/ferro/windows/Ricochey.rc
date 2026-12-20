@@ -16,11 +16,11 @@ BEGIN
         BEGIN
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
             VALUE "FileDescription", "Ricochey Voyage C1"
-            VALUE "FileVersion", "0.1.9.54"
-            VALUE "ProductVersion", "0.1.9.54"
 #else
             VALUE "FileDescription", "Ricochey FERRO"
 #endif
+            VALUE "FileVersion", "0.1.10.55"
+            VALUE "ProductVersion", "0.1.10.55"
             VALUE "ProductName", "Ricochey FERRO"
         END
     END

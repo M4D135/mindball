@@ -36,7 +36,7 @@ inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,b
         default:return L"";
     }
 }
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
 enum class AvisSauvegarde { Aucun, EnCours, Echec };
 inline const wchar_t* texteSauvegarde(AvisSauvegarde avis,LangueAide langue){
     return avis==AvisSauvegarde::Echec?
@@ -54,14 +54,14 @@ struct EtatCockpit {
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     bool attenteService=false;
 #endif
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
     AvisSauvegarde sauvegarde=AvisSauvegarde::Aucun;
 #endif
     bool termine=false,avanceSuspendue=false;
     int largeurVue=0,hauteurVue=0;
     bool operator==(const EtatCockpit&)const=default;
     bool bilanOuAttente()const{
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
         if(sauvegarde!=AvisSauvegarde::Aucun)return true;
 #endif
         return termine||vies<=0||pause;
@@ -307,7 +307,7 @@ public:
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
         if(e.sauvegarde!=AvisSauvegarde::Aucun){
             const bool erreur=e.sauvegarde==AvisSauvegarde::Echec;
             const int hauteur=erreur?136:72;

@@ -79,7 +79,7 @@ def paquet(source, sortie, fluidite_windows=False):
                     '\nréduit les attentes longues en vol sur nos machines virtuelles, avec des changements de format'
                     '\nparfois plus lents. La reprise après T réutilise les shaders dans le même processus. Le gel prolongé reste à reproduire. Relancer sans argument pour revenir au mode normal.')
         contenu = f"""Ricochey · Voyage C1 · {plateforme}
-Version 0.1.9, build 54 · candidat de test privé
+Version {"0.1.9, build 54" if mac else "0.1.10, build 55"} · candidat de test privé
 Commit {sha}
 
 Extraire tout le dossier dans un emplacement neuf. Ne remplacer aucune installation.

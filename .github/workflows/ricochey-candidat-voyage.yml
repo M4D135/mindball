@@ -1,0 +1,38 @@
+name: Ricochey Voyage C1 • Mac
+on:
+  push:
+    branches: ['codex/candidat-voyage-mac']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Construire Voyage C1 arm64 avec un profil distinct
+        run: RICOCHEY_CANDIDAT_VOYAGE=1 bash source/ferro/construire.sh "$RUNNER_TEMP/c1"
+      - name: Vérifier la simulation et les profils temporaires
+        run: bash source/ferro/tests/recette_candidat_mac.sh "$RUNNER_TEMP/cpu"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-preuves
+          path: |
+            ${{ runner.temp }}/cpu/empreintes.txt
+            ${{ runner.temp }}/cpu/resultats.tsv
+            ${{ runner.temp }}/cpu/journaux
+            ${{ runner.temp }}/cpu/temoins
+          retention-days: 14
+      - name: Extraire le paquet et revérifier sa signature et ses fichiers
+        run: python3 source/ferro/candidat/paquet.py "$RUNNER_TEMP/c1" livraison
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-candidat
+          path: livraison/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

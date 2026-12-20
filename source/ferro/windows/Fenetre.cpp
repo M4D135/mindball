@@ -22,6 +22,9 @@
 #include "Identite.h"
 #include "Version.hpp"
 #include "../Son.hpp"
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#include "../tests/EffacementCockpit.hpp"
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
 #ifdef RICOCHEY_VOYAGE_VIRAGE
@@ -2524,6 +2527,31 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     SendMessageW(f,WM_KEYUP,'Q',0);
     exige(a.jeu.etat().Travel>0.f&&photo(L"Capsules-QA-Pilotage.bmp",true)>100,
           "Capsules QA : la vraie commande Q déplace le vaisseau et le cockpit est rendu");
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    // Un passage naturel, sans dépendance au profil, avec les deux rendus
+    // du client et les deux états de transparence à chaque lecture.
+    a.pause=false;
+    for(bool vertical:{false,true}){
+        const int w=vertical?440:1280,h=vertical?680:720;
+        SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(w,h));
+        a.effets={};a.confort=vertical;a.langueAide=win::LangueAide::Francais;
+        win::Cockpit temoin;
+        exige(effacementcockpit::parcourir(a.jeu,w,h,[&](const effacementcockpit::Lecture& lecture){
+            for(int langue=0;langue<3;++langue)for(bool confort:{false,true}){
+                auto e=win::cockpitEtat(a.jeu,L"",vertical,confort,false,false,false,win::LangueAide(langue));
+                e.largeurVue=w;e.hauteurVue=h;
+                temoin.tracer(e);
+                if(!temoin.compteurComplet()||win::statutEffacement(e)!=::large(lecture.texte[langue]))return false;
+                e.pause=true;
+                if(!win::statutEffacement(e).empty())return false;
+            }
+            if(lecture.reste<0)return true;
+            const auto nom=std::wstring(L"Cockpit-Effacement-")+(vertical?L"Portrait-Confort-":L"Paysage-Normal-")+
+                std::to_wstring(lecture.reste)+L".bmp";
+            return photo(nom.c_str(),true)>100&&a.cockpit.compteurComplet();
+        }),"Effacement : approche, 4 puis 1 cible, ouverture et reprise, trois langues sans ellipse, Normal et Confort");
+    }
 #endif
     DestroyWindow(f);
     return 0;

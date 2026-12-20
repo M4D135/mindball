@@ -57,10 +57,25 @@ struct EtatCockpit {
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
     AvisSauvegarde sauvegarde=AvisSauvegarde::Aucun;
 #endif
-    bool termine=false;
+    bool termine=false,avanceSuspendue=false;
     int largeurVue=0,hauteurVue=0;
     bool operator==(const EtatCockpit&)const=default;
+    bool bilanOuAttente()const{
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(sauvegarde!=AvisSauvegarde::Aucun)return true;
+#endif
+        return termine||vies<=0||pause;
+    }
 };
+inline std::wstring statutEffacement(const EtatCockpit& e){
+    if(!e.avanceSuspendue||e.secondesDemo>=0||e.bilanOuAttente())return {};
+    const int n=6-e.cibles;
+    if(!n)return traduire(e.langue,L"Ouverture du sas",L"Airlock opening",L"Abriendo la esclusa");
+    const auto debut=traduire(e.langue,L"Avance suspendue · ",L"Holding position · ",L"Avance en pausa · ");
+    const auto fin=n==1?traduire(e.langue,L" cible à briser",L" target left",L" blanco restante"):
+                        traduire(e.langue,L" cibles à briser",L" targets left",L" blancos restantes");
+    return debut+std::to_wstring(n)+fin;
+}
 inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false,LangueAide langue=LangueAide::Francais){
     const auto& e=j.etat();
     const auto ch=j.chapitreVoyage(e.Stage);
@@ -85,6 +100,7 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
 #endif
     };
     resultat.termine=j.victoire();
+    resultat.avanceSuspendue=j.avanceSuspendue();
     return resultat;
 }
 class Cockpit {
@@ -227,7 +243,8 @@ public:
                 texte(x+22,top+5,181,24,traduire(e.langue,L"TRAVERSÉE",L"PASSAGE",L"TRAVESÍA"),17,encre,true);
             else
 #endif
-            texte(x+22,top+5,181,24,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
+            texte(x+22,top+5,181,24,e.nbSceaux?e.nom:e.chapitre==0&&e.ancre?
+                traduire(e.langue,L"EFFACEMENT 6",L"WIPEOUT 6",L"BORRADO 6"):secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
             compteurRentre=texte(x+209,top+7,68,20,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),10,calme,true,true,1);
             if(e.chapitre==0&&e.ancre)for(int j=0;j<6;++j)
                 capsule(x+31+j*38,top+34,30,6,j<e.cibles?rose:RGB(113,108,148));
@@ -251,16 +268,21 @@ public:
             aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0,e.alternateur);
 #ifdef RICOCHEY_VOYAGE_VIRAGE
             if(e.attenteService)aide=tr(L"DÉPLACE LA RAQUETTE POUR SERVIR",L"MOVE THE PADDLE TO SERVE",L"MUEVE LA PALA PARA SACAR");
-            if(e.vies<=0||e.termine||e.pause)aide.clear();
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
-            if(e.sauvegarde!=AvisSauvegarde::Aucun)aide.clear();
-#endif
+            if(e.bilanOuAttente())aide.clear();
 #endif
             if(e.nbSceaux){
                 const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
                     e.sceaux==e.nbSceaux?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):
                     std::wstring(tr(L"MODULES",L"MODULES",L"MÓDULOS"))+L"   "+std::to_wstring(e.sceaux)+L" / "+std::to_wstring(e.nbSceaux);
                 texte(x+5,top+28,274,21,titre,13,e.passageBoss?vert:encre,true);
+            }else if(const auto statut=statutEffacement(e);!statut.empty()){
+                // La ligne sous les six repères reste indépendante du rappel
+                // de service, entre les instruments du bas.
+                compteurRentre&=texte(x+8,top+hauteur-32,268,26,statut,13,encre,true,true,5);
+            }else if(aide.empty()){
+                const bool bilan=e.bilanOuAttente();
+                const auto titreEtat=bilan?tr(L"VOYAGE",L"JOURNEY",L"VIAJE"):txt;
+                texte(x+8,top+hauteur-32,268,26,titreEtat,12,bilan?calme:e.sortie?vert:encre,true,true,5);
             }
             if(!aide.empty()){
                 // Entre les instruments latéraux, au-dessus du bord du cockpit.
@@ -274,15 +296,6 @@ public:
                     aideRentre=texte(gauche+9,bas+2,largeur-18,27,aide,12,
                         e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,4);
                 }
-            }else if(!e.nbSceaux){
-                // Une consigne de vol ne doit pas contredire un bilan ou une attente.
-                const bool bilan=e.termine||e.vies<=0||e.pause
-#ifdef RICOCHEY_CANDIDAT_VOYAGE
-                    ||e.sauvegarde!=AvisSauvegarde::Aucun
-#endif
-                    ;
-                const auto titreEtat=bilan?tr(L"VOYAGE",L"JOURNEY",L"VIAJE"):txt;
-                texte(x+8,top+hauteur-32,268,26,titreEtat,12,bilan?calme:e.sortie?vert:encre,true,true,5);
             }
         }else{
             vitre(V::Cap,w/2-121,18,242,52,cyan);

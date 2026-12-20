@@ -11,7 +11,9 @@ class PiloteVoyage {
     struct Plan {int attente=0,boost=0;bool recentrer=false;float x=0.f,y=0.f;};
     Plan plan{};
     int attentes=0,age=0,section=-1,largeur=0,hauteur=0;
-    int64 prochain=-1;
+    int64 prochain=-1,dernierPas=-1;
+    double derniereDistance=0.;
+    int derniereSection=-1,immobile=0;
     // Trois secondes de vol à 120 Hz, réévaluées quatre fois par horizon.
     static constexpr int horizon=360,intervalle=90;
     static FRicocheyInputFrame commande(const Partie& jeu,int w,int h,Plan choix,int n){
@@ -99,6 +101,20 @@ public:
             for(const auto& trou:porte.Holes)
                 if(trou.Mode=="elevator"||trou.Mode=="slider"||trou.Mode=="grow")return true;
         return false;
+    }
+    // Dans le seul Voyage automatique, ne pas reconduire une attente
+    // de 4,5 secondes devant une porte fixe. Le premier stand de tir et
+    // les boss ont leurs propres conditions de sortie. Finir les 90 pas
+    // du plan, car une seule impulsion ne suffit pas à sortir des rebonds.
+    bool prevoir(const Partie& jeu){
+        if(!jeu.voyageLong())return false;
+        const auto& e=jeu.etat();
+        if(e.Tick!=dernierPas+1||e.Stage!=derniereSection||e.Travel!=derniereDistance)immobile=0;
+        else ++immobile;
+        dernierPas=e.Tick;derniereSection=e.Stage;derniereDistance=e.Travel;
+        if(mobile(jeu))return true;
+        if(!e.Stage||bossvoyage::estBoss(jeu.stage()))return false;
+        return immobile>=6*intervalle||(age<intervalle&&e.Tick==prochain&&e.Stage==section);
     }
     FRicocheyInputFrame pas(const Partie& jeu,int w,int h){
         const auto& e=jeu.etat();

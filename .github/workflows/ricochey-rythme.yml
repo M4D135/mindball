@@ -46,10 +46,16 @@ jobs:
       - name: Rejouer la campagne en portrait et avec reprise puis exporter le mixage
         shell: pwsh
         run: |
-          & ./build/Release/IntegraleVoyage.exe --portrait > preuves/portrait.log
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & ./build/Release/IntegraleVoyage.exe --boost > preuves/boost.log
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($format in 'standard','portrait','paysage') {
+            foreach ($mode in 'auto','souris','boost') {
+              if ($format -eq 'standard' -and $mode -eq 'auto') { continue }
+              $options = @()
+              if ($format -ne 'standard') { $options += "--$format" }
+              if ($mode -ne 'auto') { $options += "--$mode" }
+              & ./build/Release/IntegraleVoyage.exe @options > "preuves/$format-$mode.log"
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
           Push-Location preuves
           & ../build/Release/Rythme.exe --pcm > mixage.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

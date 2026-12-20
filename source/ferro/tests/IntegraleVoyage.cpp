@@ -12,7 +12,7 @@ enum class Conduite { Automatique, Souris, SourisBoost };
 
 FRicocheyInputFrame commande(const Partie& p,PiloteVoyage& pilote,int w,int h,int pas,Conduite conduite){
     const auto& e=p.etat();
-    const bool mobile=PiloteVoyage::mobile(p);
+    const bool mobile=conduite==Conduite::Automatique?pilote.prevoir(p):PiloteVoyage::mobile(p);
     auto in=mobile?pilote.pas(p,w,h):p.pilote();
     if(conduite==Conduite::Automatique){
         // Commandes du Voyage automatique. La présentation Infini du titre
@@ -60,6 +60,12 @@ bool parcours(int w,int h,Conduite conduite){
             if(jeu.perdu()||(!jeu.victoire()&&e.Stage!=no+1)||cibles!=requis||
                nouveau.reprise.section!=no+1||nouveau.reprise!=jeu.sauvegardeVoyage()||
                voyage::loot::decoder(voyage::loot::encoder(nouveau))!=nouveau)return false;
+            // Non-régression des attentes longues devant les trois sas.
+            // Uniquement un constat du banc, jamais une commande du pilote.
+            if(conduite==Conduite::Automatique&&(no==1||no==47||no==108)&&arretLocal>10*hz){
+                std::printf("Attente prolongée S%03d, %.2f s.\n",no+1,arretLocal/double(hz));
+                return false;
+            }
             ++sections;boss+=duel;
             std::printf("S%03d %s pas=%d durée=%.2f s arrêt_max=%.2f s vies=%d score=%d reprises=%d\n",
                         sections,duel?"boss":"sas",pas,(pas-entree)/double(hz),arretLocal/double(hz),e.Lives,e.Score,essais);

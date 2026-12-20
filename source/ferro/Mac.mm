@@ -4,6 +4,7 @@
 #import <ImageIO/ImageIO.h>
 #include "Menu.hpp"
 #include "VerreUI.hpp"
+#include "VerreConfirmation.hpp"
 #if !defined(RICOCHEY_STORE_PREFLIGHT)
 #include "MiseAJour.hpp"
 #endif
@@ -1189,12 +1190,13 @@ struct PorteGPU {
     if(test||!pointVoyage||pointVoyage->terminee()){[self commencerVoyageNeuf:YES];return;}
     if(self.window.attachedSheet)return;
     const int l=etat.langue;
-    auto al=[NSAlert new];
-    al.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
-    al.informativeText=l==1?@"This replaces the current Journey checkpoint.":
-        l==2?@"Esto reemplaza el punto de guardado del viaje.":@"Le point de reprise actuel sera remplacé.";
-    [al addButtonWithTitle:l==1?@"Keep my Journey":l==2?@"Conservar mi viaje":@"Garder mon Voyage"];
-    [al addButtonWithTitle:l==1?@"Start over":l==2?@"Empezar de nuevo":@"Recommencer"];
+    auto al=verreui::confirmation(
+        l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?",
+        l==1?@"This replaces the current Journey checkpoint.":
+        l==2?@"Esto reemplaza el punto de guardado del viaje.":@"Le point de reprise actuel sera remplacé.",
+        l==1?@"Keep my Journey":l==2?@"Conservar mi viaje":@"Garder mon Voyage",
+        l==1?@"Start over":l==2?@"Empezar de nuevo":@"Recommencer",
+        etat.confort||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency);
     __weak Jeu* vue=self;
     [al beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r){
         if(r==NSAlertSecondButtonReturn)[vue commencerVoyageNeuf:YES];
@@ -1219,13 +1221,14 @@ struct PorteGPU {
     const auto termine=profil->lireVoyageLoot(invalide);
     if(invalide||!termine||!termine->reprise.terminee()){[self lireEtatVoyageCapsules];return;}
     const int l=etat.langue;
-    auto dialogue=[NSAlert new];
-    dialogue.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
-    dialogue.informativeText=l==1?@"Your completed Journey will be archived. Your older Journey is not changed.":
+    auto dialogue=verreui::confirmation(
+        l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?",
+        l==1?@"Your completed Journey will be archived. Your older Journey is not changed.":
         l==2?@"Se archivará el viaje terminado. Tu viaje anterior no cambiará.":
-        @"Le Voyage terminé sera archivé. Ton ancien Voyage reste intact.";
-    [dialogue addButtonWithTitle:l==1?@"Cancel":l==2?@"Cancelar":@"Annuler"].keyEquivalent=@"\r";
-    [dialogue addButtonWithTitle:l==1?@"New Journey":l==2?@"Nuevo viaje":@"Nouveau Voyage"].keyEquivalent=@"";
+        @"Le Voyage terminé sera archivé. Ton ancien Voyage reste intact.",
+        l==1?@"Cancel":l==2?@"Cancelar":@"Annuler",
+        l==1?@"New Journey":l==2?@"Nuevo viaje":@"Nouveau Voyage",
+        etat.confort||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency);
     __weak Jeu* vue=self;
     [dialogue beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse reponse){
         if(reponse!=NSAlertSecondButtonReturn)return;

@@ -13,6 +13,18 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: source/ferro
+      - name: Prendre en charge le verre natif et contrôler les confirmations sans présentation
+        run: |
+          if (( $(xcrun --show-sdk-version | cut -d. -f1) < 26 )); then
+            for x in /Applications/Xcode_26*.app; do
+              if [[ -d "$x/Contents/Developer" ]]; then export DEVELOPER_DIR="$x/Contents/Developer"; fi
+            done
+            if [[ -n "${DEVELOPER_DIR:-}" ]]; then echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"; fi
+          fi
+          xcrun --show-sdk-version
+          xcrun clang++ -std=c++20 -mmacosx-version-min=15.0 -Werror=unguarded-availability-new -fobjc-arc source/ferro/tests/VerreConfirmation.mm -framework Cocoa -framework QuartzCore -o "$RUNNER_TEMP/confirmation"
+          set -o pipefail
+          "$RUNNER_TEMP/confirmation" | tee "$RUNNER_TEMP/confirmation.log"
       - name: Construire Voyage C1 arm64 avec un profil distinct
         run: RICOCHEY_CANDIDAT_VOYAGE=1 bash source/ferro/construire.sh "$RUNNER_TEMP/c1"
       - name: Vérifier la simulation et les profils temporaires
@@ -22,6 +34,7 @@ jobs:
         with:
           name: mac-preuves
           path: |
+            ${{ runner.temp }}/confirmation.log
             ${{ runner.temp }}/cpu/empreintes.txt
             ${{ runner.temp }}/cpu/resultats.tsv
             ${{ runner.temp }}/cpu/journaux

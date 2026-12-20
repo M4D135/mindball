@@ -1,4 +1,7 @@
 #pragma once
+#ifdef RICOCHEY_VIRAGES_LOCAL
+#include "../FixeVirages.hpp"
+#endif
 #include "RaquetteContinue.hpp"
 #include "NavetteVolumeRecette.hpp"
 #include "RicocheyOriginalArtSpec.h"
@@ -56,6 +59,13 @@ public:
          std::optional<ascenseurrecette::Phase> variante={},std::optional<navetterecette::Cas> varianteNavette={})
         :w(demiL),h(demiH),trajet(w,h,direction){
         using namespace volumecouloir;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const auto* fixe=(virageslocal::cache()&&w==414&&h==260&&direction==DirectionBanc::combine&&
+                          varianteNavette==navetterecette::Cas::Ouvert&&!variante)?&virageslocal::fixe():nullptr;
+        if(fixe){
+            for(const auto& face:fixe->parois)billemonde::ajouter(triangles,face);
+        }else
+#endif
         for(const auto& face:peau(trajet,w,h,coupesBanc()))billemonde::ajouter(triangles,face);
         if(variante||varianteNavette){
             parcoursMobile=direction==DirectionBanc::combine&&varianteNavette.has_value();
@@ -67,10 +77,17 @@ public:
                 ascenseurrecette::origine(*variante,*ascenseur);
             if(varianteNavette)navette.emplace(trajet,*ascenseur,navetteascenseur::Position{},origineTemps);
         }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(fixe){
+            for(std::size_t i=1;i<fixe->sas.size();++i)billemonde::ajouter(triangles,fixe->sas[i]);
+        }else
+#endif
+        {
         for(std::size_t i=ascenseur?1:0;i<std::size(portesBanc);++i)
             billemonde::ajouter(triangles,porte(trajet,w,h,float(epaisseurBanc),
                                   portesBanc[i],ouvertureBanc(i,w,h)));
         billemonde::ajouter(triangles,porte(trajet,w,h,float(epaisseurBanc),finBanc-epaisseurBanc,{}));
+        }
         e.oeil=trajet(0.);
         e.raquette=poserRaquette(0.,0.,0.);
         e.bille=e.raquette.placer(tenueX,tenueY)+avant(e.raquette)*R;

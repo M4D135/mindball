@@ -55,6 +55,9 @@ struct GPU {
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11RasterizerState> raster;
     GPU(){
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const auto departGPU=virageslocal::Horloge::now();
+#endif
         const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
         ok(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,&level,1,D3D11_SDK_VERSION,&device,nullptr,&ctx),"WARP");
         auto compile=[](const char* entry,const char* profile){
@@ -63,9 +66,15 @@ struct GPU {
             if(FAILED(hr)&&errors)std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()),errors->GetBufferSize());
             ok(hr,entry);return code;
         };
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const auto departShaders=virageslocal::Horloge::now();
+#endif
         auto v=compile("vs","vs_5_0"),p=compile("ps","ps_5_0");
         ok(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs),"VS");
         ok(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps),"PS");
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const double dureeShaders=virageslocal::ms(departShaders);
+#endif
         const D3D11_INPUT_ELEMENT_DESC elements[]={
             {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
             {"MATERIAL",0,DXGI_FORMAT_R32_UINT,0,UINT(offsetof(Vert,material)),D3D11_INPUT_PER_VERTEX_DATA,0}
@@ -83,6 +92,10 @@ struct GPU {
         ok(device->CreateBuffer(&b,nullptr,&constants),"camera buffer");
         D3D11_RASTERIZER_DESC rs{};rs.FillMode=D3D11_FILL_SOLID;rs.CullMode=D3D11_CULL_NONE;rs.DepthClipEnable=TRUE;
         ok(device->CreateRasterizerState(&rs,&raster),"rasterizer");
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(virageslocal::mesures())std::printf("PROFIL WARP shaders %.6f device_buffers %.6f\n",
+            dureeShaders,virageslocal::ms(departGPU)-dureeShaders);
+#endif
     }
     std::vector<unsigned char> frame(const std::vector<Vert>& vertices,const Repere& camera){
         Constants c{};const Point fields[]={camera.origine,camera.x,camera.y,avant(camera)};

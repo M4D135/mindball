@@ -1,7 +1,7 @@
 name: Ricochey Windows parcours local
 on:
   push:
-    branches: ['codex/virages-padson-win']
+    branches: ['codex/virages-pics-win']
     paths: ['source/ferro/**', '.github/workflows/ricochey-virages-local.yml']
 permissions:
   contents: read
@@ -51,11 +51,25 @@ jobs:
         shell: pwsh
         run: |
           $env:RICOCHEY_QA_CADENCE = '1'
-          $log = "$PWD/preuves/cadence.log"
+          foreach ($n in 1..3) {
+            foreach ($mode in @('avant','apres')) {
+              if ($mode -eq 'avant') { $env:RICOCHEY_QA_SANS_CACHE='1' } else { Remove-Item Env:RICOCHEY_QA_SANS_CACHE }
+              $log = "$PWD/preuves/$mode$n.log"
+              $p = Start-Process ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',$log) -Wait -PassThru
+              if ($p.ExitCode) { exit $p.ExitCode }
+              if ((Select-String '^CADENCE WARP ' $log).Count -ne 1010) { throw 'Cycle incomplet' }
+              python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
+          $env:RICOCHEY_QA_SANS_CACHE='1'
+          $env:RICOCHEY_QA_PAD_SON='1'
+          Remove-Item Env:RICOCHEY_QA_CADENCE
+          $log = "$PWD/preuves/avant-pad.log"
           $p = Start-Process ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',$log) -Wait -PassThru
           if ($p.ExitCode) { exit $p.ExitCode }
-          if ((Select-String '^CADENCE WARP ' $log).Count -ne 1010) { throw 'Cycle incomplet' }
-          python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
+          if (Compare-Object (Select-String '^PCM ' $log).Line (Select-String '^PCM ' preuves/pad.log).Line) { throw 'PCM divergent' }
+          python source/ferro/tests/ComparerRaccord.py preuves/pad.log $log
           exit $LASTEXITCODE
       - name: Vérifier le produit sans option locale
         shell: pwsh

@@ -68,10 +68,17 @@ struct Application {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     std::unique_ptr<virageslocal::Vue> virages;
     bool recetteMenu=false;
+    std::shared_ptr<renduvirages::GPU> pretVirages;
+    void preparerVirages(){
+        virageslocal::preparer();
+        if(virageslocal::cache())pretVirages=std::make_shared<renduvirages::GPU>();
+    }
     void ouvrirVirages(){
         if(actif||virages)return;
         relacher();
-        virages=std::make_unique<virageslocal::Vue>(recetteMenu);
+        const auto debut=virageslocal::Horloge::now();
+        virages=std::make_unique<virageslocal::Vue>(recetteMenu,pretVirages);
+        if(virageslocal::mesures())std::printf("PROFIL ouverture %.6f\n",virageslocal::ms(debut));
         actif=true;
         SetWindowTextW(fenetre,L"Ricochey · Virages · T pour le pont");
     }
@@ -2527,7 +2534,7 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
     FILE* trace=nullptr;
     exiger(_wfreopen_s(&trace,log.c_str(),L"w",stdout)==0,"Journal inaccessible");
     Application a(log.parent_path()/L"ProfilAbsent"/L"Voyage-Prisme.sauve");
-    a.recetteMenu=true;
+    a.recetteMenu=true;a.preparerVirages();
     const auto f=creerFenetre(programme,a);
     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
     exiger(!IsWindowVisible(f)&&!a.actif&&!a.point&&!a.profilVitesse,"Pont masque et isole");
@@ -2600,11 +2607,14 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         a.pas();
         if(mesurer){
             if(++pasImage==2||v.vol.arret()){
+                const auto departRendu=Chrono::now();
                 v.rendre();
+                const double renduMs=virageslocal::ms(departRendu);
                 SendMessageW(f,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT);
                 GdiFlush();
                 const auto ms=std::chrono::duration<double,std::milli>(Chrono::now()-debut).count();
                 std::printf("CADENCE WARP %u %u %.6f\n",++images,pasImage,ms);
+                if(images==1||images==262)std::printf("PROFIL rendu %u %.6f\n",images,renduMs);
                 pasImage=0;
             }
         }else if(v.vol.temoin->photo()){
@@ -2634,6 +2644,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
 #ifdef RICOCHEY_VIRAGES_LOCAL
     // Profil de travail distinct pour les modes classiques, jamais celui du joueur.
     Application a(std::filesystem::temp_directory_path()/L"Ricochey-Virages-Local"/L"Voyage-Prisme.sauve",true);
+    a.preparerVirages();
 #else
     Application a(win::destinationVoyage(),true);
     a.lireCroisiere();

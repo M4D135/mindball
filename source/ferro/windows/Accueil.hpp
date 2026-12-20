@@ -180,7 +180,11 @@ struct Accueil {
         boite({0,0,W,64},ombre);
         ligne(m,64,W-m,64,rail);
         boite({m,22,25,4},cyan);boite({m+29,22,6,4},ambre);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        texte({m,27,105,24},L"VOYAGE C1",v?13:14,ambre,true);
+#else
         texte({m,27,105,24},L"FERRO   /   R-01",v?13:14,calme,true);
+#endif
         const auto plaque=version.empty()?std::wstring{}:tr(L"VERSION ",L"VERSION ",L"VERSIÓN ")+version;
         texte({v?151.f:540.f,17,v?198.f:336.f,30},plaque.c_str(),v?13:15,calme,true,true);
         texte({m-2,v?78.f:105.f,v?398.f:495.f,v?71.f:93.f},L"RICOCHEY",v?53:69,encre,true);

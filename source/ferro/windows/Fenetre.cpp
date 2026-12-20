@@ -44,13 +44,24 @@
 #include <cstdlib>
 #include <memory>
 #include <set>
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+// Réutiliser la vérification d'adaptateur sans l'entrée du banc autonome.
+#include "RenduVirages.hpp"
+#elif defined(RICOCHEY_VIRAGES_LOCAL)
+#define RICOCHEY_MENU_VIRAGES 1
 #include "ViragesLocalWin.hpp"
 #include <exception>
 #endif
 
 namespace {
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+constexpr wchar_t NomFenetre[]=L"RicocheyVoyageC1";
+constexpr wchar_t TitrePont[]=L"Ricochey 0.1.9 (54) · Voyage C1 · Profil temporaire";
+constexpr auto DelaiControle=std::chrono::milliseconds(1200);
+#else
 constexpr wchar_t NomFenetre[]=L"RicocheyFerro";
+constexpr wchar_t TitrePont[]=L"Ricochey FERRO · Pont de départ";
+#endif
 constexpr int Voyage=102,Infini=103,Pause=104,Confort=105,Muet=106,Rejouer=107,Nouveau=108,Demo=109,Titre=110,Croisiere=111,LangueFR=201,LangueEN=202,LangueES=203;
 std::wstring large(std::string_view texte){
     if(texte.empty())return {};
@@ -79,7 +90,7 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
     return ok;
 }
 struct Application {
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
     std::unique_ptr<virageslocal::Vue> virages;
     bool recetteMenu=false;
     std::shared_ptr<renduvirages::GPU> pretVirages;
@@ -122,6 +133,10 @@ struct Application {
     using E=routevoyage::EtatV3;
     win::DepotVoyageV3::Lecture lectureV3;
     bool echecV3=false;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    uint64 graineRecette=0;
+    bool controleReprise=false; // fixé avant la création du rédacteur
+#endif
     explicit Application(std::filesystem::path destination,bool produit=false)
       :sauvegardes(destination),depotV3(destination.parent_path()),routeProduit(produit),
        lectureV3(produit?depotV3.lire():win::DepotVoyageV3::Lecture{E::Absent,{}}){}
@@ -184,7 +199,7 @@ struct Application {
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
     void peindreAccueil(HDC dc)const{
         accueil().dessiner(dc,sasPrincipal(),pont.image());
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         SetBkColor(dc,RGB(12,68,90));SetTextColor(dc,RGB(255,255,255));
 #ifdef RICOCHEY_VOYAGE_VIRAGE
         const auto badge=L" VOYAGE LOCAL  ·  PROFIL DE TEST ";
@@ -212,7 +227,7 @@ struct Application {
     }
     void routerPad(const XINPUT_GAMEPAD& p,DWORD source,bool active){
         auto g=clavierPad.actualiser(p,source,active);
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(virages){
             if(!g.disponible){virages->vol.relacher();return;}
             if(g.nouveauY){quitterVirages();return;}
@@ -314,7 +329,14 @@ struct Application {
 #endif
         try{
             fileV3=std::make_unique<win::FileVoyageV3>(
-                [this](const auto& p,const auto& precedent){return ecrireV3(p,precedent);});
+                [this](const auto& p,const auto& precedent){
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    // Jamais de délai sur le thread du jeu, même si la création
+                    // du rédacteur échoue et que le dépôt repasse en direct.
+                    if(controleReprise)std::this_thread::sleep_for(DelaiControle);
+#endif
+                    return ecrireV3(p,precedent);
+                });
         }catch(const std::system_error&){ /* Indisponible, le dépôt reste synchrone. */ }
     }
     bool attendreV3(){
@@ -323,6 +345,33 @@ struct Application {
         return !echecV3;
     }
 #endif
+    void afficherTitreVol(){
+        const auto& e=jeu.etat();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        auto nom=std::wstring(TitrePont)+
+          (controleReprise&&fileV3&&fileV3->occupee()?L" · ECRITURE EN COURS · ":L" · ")+
+#else
+        auto nom=std::wstring(L"Ricochey FERRO · ")+
+#endif
+          (pause?L"PAUSE · ":jeu.victoire()?L"VICTOIRE · ":jeu.perdu()?L"FIN · ":L"")+
+          (presentation?L"Démonstration":jeu.arcade()?L"Voyage":e.Mode==ERicocheyRunMode::Infinite?L"Infini":L"Épisode 1")+L" · "+
+          large(jeu.stage().Name)+L" · "+
+          (jeu.arcade()?L"Chapitre "+std::to_wstring(jeu.chapitreVoyage(e.Stage)+1)+L"/7 · Section ":L"Section ")+
+          std::to_wstring(e.Stage+1)+(jeu.arcade()?L"/160":L"")+
+          std::wstring(jeu.bareme()==ERicocheyBareme::Ferro?L" · Score FERRO 2 ":L" · Score classique ")+
+          std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
+          (!rendu?L"":rendu->warp()?L" · WARP":L" · Direct3D");
+        if(bossvoyage::estBoss(jeu.stage()))
+            nom+=L" · Sceaux "+std::to_wstring(jeu.noyauxDetruits())+L"/"+
+                 std::to_wstring(bossvoyage::requis(jeu.stage()));
+        if(e.bBallStuck&&actif)nom+=L" · Lance la bille pour avancer";
+        else if(jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(fileV3&&fileV3->erreur())echecV3=true;
+#endif
+        if(sauvegardes.avertissement()||echecV3)nom+=L" · Point de Voyage non sauvegardé";
+        SetWindowTextW(fenetre,nom.c_str());
+    }
     void enregistrer(){
         if(!actif||presentation||!jeu.voyageLong())return;
         if(routeProduit&&jeu.pointVoyageLoot()){
@@ -344,6 +393,9 @@ struct Application {
 #endif
             if(!echecV3)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
             afficherPoint();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            if(controleReprise)afficherTitreVol();
+#endif
             return;
         }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -376,6 +428,9 @@ struct Application {
         jeu.croisiereRapide(croisiere);
         effets={};pause=false;actif=true;relacher();selection=Voyage;
         focusTitre=win::CibleAccueil::Aucune;afficherPoint();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(controleReprise)afficherTitreVol();
+#endif
         son::filtreBonus(0.f);son::lancer();
     }
     bool choisirVoyage(R choix,bool confirme=false,
@@ -393,6 +448,9 @@ struct Application {
             jeu=std::move(reprise);
         }else{
             if(choix==R::RecommencerCapsules&&(!confirme||!confirmePoint||lectureV3.point!=confirmePoint))return false;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            if(!graine&&tailleCapture&&!IsWindowVisible(fenetre))graine=graineRecette;
+#endif
             if(!graine){
                 std::random_device hasard;
                 graine=(uint64(hasard())<<32)|hasard();
@@ -454,7 +512,7 @@ struct Application {
         rendu.reset(); // La surface de titre GDI reprend la même fenêtre seulement après DXGI.
         cockpit.invalider();
 
-        SetWindowTextW(fenetre,L"Ricochey FERRO · Pont de départ");
+        SetWindowTextW(fenetre,TitrePont);
         repeindre();
     }
     void quitterDemo(){if(presentation)revenirTitre();}
@@ -495,7 +553,7 @@ struct Application {
         agirAccueil(choix,int((opts.x+opts.w*.5f)*l.sx()),int((opts.y+opts.h)*l.sy()));
     }
     void action(int n){
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(n==117){ouvrirVirages();return;}
         if(virages&&n!=Muet&&n!=Confort){
             if(n==Titre)quitterVirages();
@@ -566,7 +624,7 @@ struct Application {
             jeu.etat().PierceTime>0,jeu.polariteVoyage());
     }
     bool pas(){
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(virages){virages->pas();return true;}
 #endif
         if(!actif||pause||jeu.victoire()||jeu.perdu())return false;
@@ -658,7 +716,7 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         a->fenetre=f;
     }
     if(!a)return DefWindowProcW(f,message,wp,lp);
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
     if(message==WM_KEYDOWN&&wp=='V'&&!a->actif&&!(lp&(1LL<<30))){a->ouvrirVirages();return 0;}
     if(a->virages){
         auto& vue=*a->virages;
@@ -708,7 +766,7 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         }
         case WM_SIZE:
             a->w=LOWORD(lp);a->h=HIWORD(lp);
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
             if(a->virages&&a->virages->direct)a->virages->direct->taille(a->w,a->h);
 #endif
             // Taille client seulement : rendu et visée normalisée utilisent
@@ -1330,7 +1388,7 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
         GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
     if(!RegisterClassExW(&classe))throw std::runtime_error("Classe de fenêtre indisponible");
     const auto menu=CreateMenu(), partie=CreatePopupMenu(), reglages=CreatePopupMenu();
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
     AppendMenuW(partie,MF_STRING,117,L"Virages · parcours local\tV");
 #endif
     AppendMenuW(partie,MF_STRING,Voyage,L"Commencer Voyage\t1");
@@ -1353,10 +1411,10 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
     DWORD style=WS_OVERLAPPEDWINDOW;
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
     if(presentation(a.sortieVirages))style|=WS_CLIPCHILDREN;
 #endif
-    auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO · Pont de départ",style,CW_USEDEFAULT,CW_USEDEFAULT,
+    auto f=CreateWindowExW(0,NomFenetre,TitrePont,style,CW_USEDEFAULT,CW_USEDEFAULT,
                            r.right-r.left,r.bottom-r.top,nullptr,menu,programme,&a);
     if(!f)throw std::runtime_error("Fenêtre Win32 indisponible");
     return f;
@@ -1396,6 +1454,11 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
     a.tailleCapture=true;
     const auto f=creerFenetre(programme,a);
     exige(!a.actif&&!a.point,"La fenetre normale attend le choix, sans partie lancee");
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    exige(GetMenuState(GetSubMenu(GetMenu(f),0),117,MF_BYCOMMAND)==UINT(-1),"Seul le Voyage de campagne est au menu");
+    SendMessageW(f,WM_KEYDOWN,'V',0);
+    exige(!a.actif,"Le raccourci de laboratoire est absent du candidat");
+#endif
     const auto redimensionner=[&](int w,int h){
         RECT dims{0,0,w,h};AdjustWindowRect(&dims,WS_OVERLAPPEDWINDOW,TRUE);
         SetWindowPos(f,nullptr,0,0,dims.right-dims.left,dims.bottom-dims.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
@@ -2655,7 +2718,7 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
     return 0;
 }
 #endif
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
 int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,virageslocal::Sortie mode,bool captures){
     const bool direct=presentation(mode),texture=textureQA(mode);
     using raccordqa::exiger;
@@ -2803,15 +2866,97 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
     std::fflush(stdout);return 0;
 }
 #endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+// Même chemin WM_KEYDOWN et même file que le candidat interactif.
+// Chaque exécution crée son propre profil, distinct de celui de C1.
+int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
+    using Horloge=std::chrono::steady_clock;
+    std::ofstream out(log);
+    if(!out)throw std::runtime_error("Journal de reprise inaccessible");
+    const auto verifier=[](bool ok,const char* erreur){if(!ok)throw std::runtime_error(erreur);};
+    const auto racine=std::filesystem::temp_directory_path()/
+        (L"Ricochey-reprise-C1-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    verifier(CreateDirectoryW(racine.c_str(),nullptr)!=0,"Profil de controle non isole");
+    struct Nettoyer {
+        std::filesystem::path chemin;
+        ~Nettoyer(){std::error_code ec;std::filesystem::remove_all(chemin,ec);}
+    } nettoyage{racine};
+    Application a(racine/L"Voyage-Prisme.sauve",true);
+    a.tailleCapture=a.controleReprise=true;
+    a.graineRecette=0x5ba9df300001ULL;
+    const auto f=creerFenetre(programme,a);
+    struct Fermer {HWND f;~Fermer(){DestroyWindow(f);}} fermer{f};
+    const auto titre=[&](bool occupe){
+        wchar_t texte[512]{};
+        verifier(!IsWindowVisible(f)&&GetWindowTextW(f,texte,512)>0,"Titre masque inaccessible");
+        const std::wstring_view nom(texte);
+        verifier(nom.find(L"0.1.9 (54)")!=nom.npos&&nom.find(L"Voyage C1")!=nom.npos&&
+                 (nom.find(L"ECRITURE EN COURS")!=nom.npos)==occupe,"Titre C1 incorrect");
+    };
+    const auto touche=[&](WPARAM code){
+        SendMessageW(f,WM_KEYDOWN,code,0);
+        SendMessageW(f,WM_KEYUP,code,0);
+    };
+    verifier(!a.profilVitesse&&!a.actif&&a.lectureV3.etat==Application::E::Absent,"Depart non isole");
+    titre(false);
+    SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+    touche('1');
+    verifier(a.actif&&a.fileV3&&a.jeu.pointVoyageLoot()&&a.jeu.pointVoyageLoot()->graine==a.graineRecette,
+             "Depart de campagne V3 absent");
+    for(char ordre:{'R','T'}){
+        const auto precedent=a.depotV3.lire().point;
+        verifier(precedent&&precedent==a.jeu.pointVoyageLoot(),"Point initial different du disque");
+        const int section=precedent->reprise.section;
+        Horloge::time_point debut;
+        for(int i=0;i<120*90&&a.jeu.etat().Stage==section;++i){
+            const auto cmd=a.jeu.pilote();
+            const auto x=std::lround((1.+cmd.PaddleX)*a.w*.5),y=std::lround((1.-cmd.PaddleY)*a.h*.5);
+            SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+            if(a.jeu.etat().bBallStuck)SendMessageW(f,WM_KEYUP,VK_SPACE,0);
+            if(!a.avanceBis)SendMessageW(f,WM_KEYDOWN,VK_SPACE,0);
+            debut=Horloge::now();
+            verifier(a.pas(),"Progression interrompue avant le sas");
+        }
+        const auto suivant=a.jeu.pointVoyageLoot();
+        verifier(suivant&&suivant->reprise.section==section+1&&a.lectureV3.point==suivant,"Sas non franchi");
+        const auto tick=a.jeu.etat().Tick;
+        verifier(a.pas()&&a.jeu.etat().Tick==tick+1,"Pas suivant bloque");
+        titre(true);
+        verifier(a.depotV3.lire().point==precedent&&a.fileV3->occupee(),"Ecriture deja terminee avant commande");
+        touche(ordre);
+        const auto duree=Horloge::now()-debut;
+        verifier(duree>=DelaiControle&&!a.fileV3->occupee()&&!a.echecV3&&
+                 a.depotV3.lire().point==suivant&&a.lectureV3.point==suivant,"Point durable absent apres commande");
+        titre(false);
+        if(ordre=='T'){
+            verifier(!a.actif&&a.sasPrincipal()==section+2,"Mauvais point au retour au titre");
+            touche('1');
+        }
+        verifier(a.actif&&!a.pause&&a.jeu.pointVoyageLoot()==suivant&&a.jeu.etat().Travel==0.&&
+                 a.jeu.sauvegardeVoyage()==suivant->reprise,"Reprise au mauvais point");
+        out<<"OK "<<ordre<<" ECRITURE EN COURS sas="<<section+2<<" tick="<<suivant->reprise.tick
+           <<" delai_worker_ms="<<DelaiControle.count()
+           <<" raccord_et_commande_ms="<<std::chrono::duration<double,std::milli>(duree).count()<<std::endl;
+    }
+    verifier(!IsWindowVisible(f)&&!a.profilVitesse&&!a.rendu,"Recette non isolee");
+    return 0;
+}
+#endif
 #ifdef RICOCHEY_VOYAGE_VIRAGE
 #include "EnduranceVoyage.hpp"
 #endif
 int application(HINSTANCE programme,int montrer,bool warp
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                ,bool controleReprise
+#endif
+#ifdef RICOCHEY_MENU_VIRAGES
                 ,virageslocal::Sortie mode
 #endif
 ){
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    Application a(std::filesystem::temp_directory_path()/L"Ricochey-Voyage-C1"/L"Voyage-Prisme.sauve",true);
+    a.controleReprise=controleReprise;
+#elif defined(RICOCHEY_MENU_VIRAGES)
     // Profil de travail distinct pour les modes classiques, jamais celui du joueur.
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     Application a(std::filesystem::temp_directory_path()/L"Ricochey-Voyage-Local"/L"Voyage-Prisme.sauve",true);
@@ -2841,7 +2986,7 @@ int application(HINSTANCE programme,int montrer,bool warp
             TranslateMessage(&message);DispatchMessageW(&message);
         }
         auto maintenant=Horloge::now();
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         a.verifierVirages();
         if(a.virages){
             DWORD provenance=0;
@@ -2861,7 +3006,7 @@ int application(HINSTANCE programme,int montrer,bool warp
         DWORD source=0;
         const auto pad=manette.echantillon(source);
         a.routerPad(pad,source,GetForegroundWindow()==f&&!IsIconic(f));
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         a.verifierVirages();
         if(a.virages)continue; // Y vient d'ouvrir Virages, éviter le moteur classique.
 #endif
@@ -2880,26 +3025,7 @@ int application(HINSTANCE programme,int montrer,bool warp
         if(!a.actif)continue;
         if(maintenant-titre>=std::chrono::milliseconds(200)){
             titre=maintenant;
-            const auto& e=a.jeu.etat();
-            auto nom=std::wstring(L"Ricochey FERRO · ")+
-              (a.pause?L"PAUSE · ":a.jeu.victoire()?L"VICTOIRE · ":a.jeu.perdu()?L"FIN · ":L"")+
-              (a.presentation?L"Démonstration":a.jeu.arcade()?L"Voyage":e.Mode==ERicocheyRunMode::Infinite?L"Infini":L"Épisode 1")+L" · "+
-              large(a.jeu.stage().Name)+L" · "+
-              (a.jeu.arcade()?L"Chapitre "+std::to_wstring(a.jeu.chapitreVoyage(e.Stage)+1)+L"/7 · Section ":L"Section ")+
-              std::to_wstring(e.Stage+1)+(a.jeu.arcade()?L"/160":L"")+
-              std::wstring(a.jeu.bareme()==ERicocheyBareme::Ferro?L" · Score FERRO 2 ":L" · Score classique ")+
-              std::to_wstring(e.Score)+L" · Vies "+std::to_wstring(e.Lives)+
-              (a.rendu->warp()?L" · WARP":L" · Direct3D");
-            if(bossvoyage::estBoss(a.jeu.stage()))
-                nom+=L" · Sceaux "+std::to_wstring(a.jeu.noyauxDetruits())+L"/"+
-                     std::to_wstring(bossvoyage::requis(a.jeu.stage()));
-            if(e.bBallStuck&&a.actif)nom+=L" · Lance la bille pour avancer";
-            else if(a.jeu.chocCoque()>.08f)nom+=L" · Impact coque : turbo coupé";
-#ifdef RICOCHEY_VOYAGE_VIRAGE
-            if(a.fileV3&&a.fileV3->erreur())a.echecV3=true;
-#endif
-            if(a.sauvegardes.avertissement()||a.echecV3)nom+=L" · Point de Voyage non sauvegardé";
-            SetWindowTextW(f,nom.c_str());
+            a.afficherTitreVol();
         }
         a.dessiner(float(elapsed));
     }
@@ -2910,7 +3036,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     bool endurance=false;
 #endif
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    bool controleReprise=false,essaiEnCours=false;
+#endif
+#ifdef RICOCHEY_MENU_VIRAGES
     bool gpu=false,warpDirect=false,captures=false,texture=false;
     FILE* journalVirages=nullptr;
 #endif
@@ -2920,7 +3049,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     auto arguments=CommandLineToArgvW(GetCommandLineW(),&n);
     for(int i=1;i<n;++i){
         const auto ac=std::wstring_view(arguments[i]);
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(ac==L"--essai-virages"){cycle=true;continue;}
         if(ac==L"--virages-gpu"){gpu=true;continue;}
         if(ac==L"--virages-warp-direct"){warpDirect=true;continue;}
@@ -2929,6 +3058,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #endif
 #ifdef RICOCHEY_VOYAGE_VIRAGE
         if(ac==L"--essai-endurance"){endurance=true;continue;}
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(ac==L"--controle-reprise"){controleReprise=true;continue;}
+        if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
 #endif
         if(ac==L"--essai")test=true;
         else if(ac==L"--essai-reprise")repriseTest=true;
@@ -2942,10 +3075,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         else if(ac==L"--journal"&&i+1<n)log=arguments[++i];
     }
     LocalFree(arguments);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    if((controleReprise||essaiEnCours)&&(endurance||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest))return 2;
+    if(essaiEnCours){
+        if(!controleReprise)return 2;
+        try{return essaiRepriseEnCours(instance,log);}
+        catch(const std::exception& e){std::ofstream(log,std::ios::app)<<"ECHEC "<<e.what()<<'\n';return 2;}
+    }
+#endif
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     if(endurance){
         if(cycle||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(gpu||warpDirect||captures||texture)return 2;
 #endif
         try{return essaiEndurance(instance,log,warp);}
@@ -2953,7 +3094,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     }
 #endif
     try {
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         using virageslocal::Sortie;
         const bool classique=test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest;
         // La copie GDI de chaque image est réservée au témoin historique caché.
@@ -2978,12 +3119,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(musiqueTest)return 2;
 #endif
         return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log,demoTempsReel):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            ,controleReprise
+#endif
+#ifdef RICOCHEY_MENU_VIRAGES
             ,mode
 #endif
         );}
     catch(const std::exception& e){
-#ifdef RICOCHEY_VIRAGES_LOCAL
+#ifdef RICOCHEY_MENU_VIRAGES
         if(journalVirages){
             std::fprintf(journalVirages,"ECHEC %s\n",e.what());
             std::fflush(journalVirages);

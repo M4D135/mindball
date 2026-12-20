@@ -37,6 +37,12 @@ public:
         reveil.notify_one();
         return true;
     }
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    bool occupee()const{
+        std::lock_guard garde(mutex);
+        return nombre!=0;
+    }
+#endif
     bool erreur()const{
         std::lock_guard garde(mutex);
         return echec;

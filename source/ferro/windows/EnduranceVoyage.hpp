@@ -34,8 +34,17 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     son::detail::demarrer();
     struct Couper {~Couper(){son::detail::arreter();}} couper;
     son::volumes(.7f,.55f);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    a.graineRecette=0x5ba9df300001ULL;
+    SendMessageW(fenetre,WM_KEYDOWN,'1',0);
+    SendMessageW(fenetre,WM_KEYUP,'1',0);
+    verifier(a.actif&&a.jeu.voyageLong()&&a.jeu.pointVoyageLoot()&&
+        a.jeu.pointVoyageLoot()->graine==a.graineRecette,"Commande Voyage au titre");
+    out<<"VOYAGE C1 titre, touche 1 et profil V3 isole"<<std::endl;
+#else
     verifier(a.choisirVoyage(Application::R::CreerCapsules,false,{},0x5ba9df300001ULL),
              "Creation du Voyage V3");
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     verifier(bool(a.fileV3)!=a.directV3,"Mode de sauvegarde inattendu");
     out<<"DEPOT direct="<<a.directV3<<" retard_ms="<<a.retardV3<<std::endl;

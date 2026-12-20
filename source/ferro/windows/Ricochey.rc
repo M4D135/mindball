@@ -14,7 +14,13 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            VALUE "FileDescription", "Ricochey Voyage C1"
+            VALUE "FileVersion", "0.1.9.54"
+            VALUE "ProductVersion", "0.1.9.54"
+#else
             VALUE "FileDescription", "Ricochey FERRO"
+#endif
             VALUE "ProductName", "Ricochey FERRO"
         END
     END

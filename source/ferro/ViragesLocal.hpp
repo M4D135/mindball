@@ -1,5 +1,6 @@
 #pragma once
 #include "Son.hpp"
+#include <cstdlib>
 #include <chrono>
 #include <thread>
 #include "tests/RaccordQA.hpp"
@@ -15,7 +16,7 @@ struct Session {
     raccordqa::Ordre ordre{};
     bool padAvance=false,padAction=false,stick=false,front=false;
     int px=320,py=207;
-    bool controleSon=false;
+    bool controleSon=false,muetQA=false;
     unsigned sons=0;
     void pad(double x,double y,bool avance,bool action){
         if(x||y)stick=true;
@@ -48,6 +49,10 @@ struct Session {
     }
     void verifierSon(const char* nom){
         if(!controleSon)return;
+        if(muetQA){
+            exiger(!crete(),"Effet audible en mode muet");
+            ++sons;return;
+        }
         float pic=0;
         for(int i=0;i<500&&!pic;++i){
             pic=crete();
@@ -81,7 +86,8 @@ struct Session {
     explicit Session(bool verifier){
         controleSon=verifier&&std::getenv("RICOCHEY_QA_PAD_SON");
         if(controleSon){
-            son::detail::demarrer();son::volumes(.7f,0);
+            muetQA=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
+            son::detail::demarrer();
             exiger(!crete(),"Effet au titre");
         }
         if(verifier)temoin=std::make_unique<raccordqa::Sequence>();

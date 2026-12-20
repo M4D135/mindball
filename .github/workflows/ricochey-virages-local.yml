@@ -38,6 +38,14 @@ jobs:
           if ($p.ExitCode) { exit $p.ExitCode }
           if (!(Select-String -Quiet 'PASS pad' $log)) { throw 'Validation absente' }
           python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:RICOCHEY_QA_PAD_MUET = '1'
+          $log = "$PWD/preuves/muet.log"
+          $p = Start-Process ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',$log) -Wait -PassThru
+          Get-Content $log -Tail 5
+          if ($p.ExitCode) { exit $p.ExitCode }
+          if (!(Select-String -Quiet 'PASS pad Confort' $log)) { throw 'Controle muet absent' }
+          python source/ferro/tests/ComparerRaccord.py preuves/menu.log $log
           exit $LASTEXITCODE
       - name: Mesurer WARP en fenêtre cachée
         shell: pwsh

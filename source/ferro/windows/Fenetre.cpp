@@ -2561,7 +2561,12 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         p.sThumbLX=axe((x-320)/320.);p.sThumbLY=axe((207-y)/207.);
         a.routerPad(p,0,true);
     };
-    if(padSon){pad();pad(XINPUT_GAMEPAD_Y);pad();}
+    const bool muetQA=padSon&&std::getenv("RICOCHEY_QA_PAD_MUET");
+    if(padSon){
+        son::volumes(.7f,0);
+        if(muetQA){a.action(Confort);a.action(Muet);}
+        pad();pad(XINPUT_GAMEPAD_Y);pad();
+    }
     else SendMessageW(f,WM_COMMAND,117,0);
     exiger(a.actif&&a.virages,"Virages non ouvert");
     auto touche=[&](WPARAM k,bool down){SendMessageW(f,down?WM_KEYDOWN:WM_KEYUP,k,0);};
@@ -2588,9 +2593,9 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         const auto o=v.vol.suivant();
         if(padSon)pad((o.avance?XINPUT_GAMEPAD_A:0)|(o.action?XINPUT_GAMEPAD_X:0),o.x,o.y);
         else {
-        SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y));
-        if(o.avance!=v.avance)touche(VK_SPACE,o.avance);
-        if(o.action!=v.action)touche(VK_RETURN,o.action);
+            SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y));
+            if(o.avance!=v.avance)touche(VK_SPACE,o.avance);
+            if(o.action!=v.action)touche(VK_RETURN,o.action);
         }
         a.pas();
         if(mesurer){
@@ -2611,7 +2616,9 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         exiger(v.vol.sons==27,"Nombre de sons");
         pad(XINPUT_GAMEPAD_Y);
         exiger(!virageslocal::Session::crete(),"Effet au menu");
-        std::puts("PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
+        exiger(a.confort==muetQA&&a.muet==muetQA,"Options modifiees");
+        std::puts(muetQA?"PASS pad Confort et muet, 27 evenements silencieux":
+                         "PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
     }else touche('T',true);
     exiger(!a.actif&&!a.virages&&!IsWindowVisible(f)&&!a.profilVitesse&&!a.point,"Retour au titre");
     photo("Retour");

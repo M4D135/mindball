@@ -1,0 +1,57 @@
+name: Ricochey Windows parcours local
+on:
+  push:
+    branches: ['codex/ricochey-virages-local-win']
+    paths: ['source/ferro/**', '.github/workflows/ricochey-virages-local.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler Ricochey et tester son menu caché
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B local -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build local --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          mkdir preuves
+          $dir = "$PWD/preuves"
+          $process = Start-Process -FilePath ./local/Release/Ricochey.exe -ArgumentList @('--essai-virages','--journal',"$dir/menu.log") -PassThru -Wait
+          Get-Content "$dir/menu.log" -Tail 4
+          if ($process.ExitCode) { exit $process.ExitCode }
+          if (!(Select-String -Quiet 'PASS menu' "$dir/menu.log")) { throw 'Retour au pont absent' }
+          if ((Get-FileHash "$dir/Pont.ppm").Hash -ne (Get-FileHash "$dir/Retour.ppm").Hash) { throw 'Pont modifié' }
+      - name: Vérifier le produit sans option locale
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B standard -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build standard --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir standard -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content standard/Ricochey-WARP.txt -Tail 4
+          python -c "from pathlib import Path; marker='--essai-virages'.encode('utf-16-le'); assert marker in Path('local/Release/Ricochey.exe').read_bytes() and marker not in Path('standard/Release/Ricochey.exe').read_bytes()"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: controles-virages
+          path: |
+            preuves
+            standard/Ricochey-*.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ricochey-Virages-Windows
+          path: |
+            local/Release/Ricochey.exe
+            local/Release/Ressources
+          retention-days: 14

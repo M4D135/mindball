@@ -626,7 +626,12 @@ FRicocheyInputFrame Partie::pilote() const
 int Partie::obstructionDemo() const
 {
     // L'œil avance au milieu du tunnel, en retrait de la raquette.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Le contrôle de la présentation suit le recul réel du cockpit Infini.
+    const double oeil=etat().Travel-focale(etat().Mode==ERicocheyRunMode::Infinite);
+#else
     const double oeil=etat().Travel-focale();
+#endif
     const double marge=std::clamp(40.0+etat().Speed*.11,40.0,220.0);
     const auto bloque=[&](const FRicocheyStageData& s,double origine,bool courant){
         for(const auto& g:s.Gates){

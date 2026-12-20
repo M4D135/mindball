@@ -5,16 +5,26 @@
 namespace infini {
 // Une respiration de trois salles dans certains blocs de 32, jamais au
 // départ ni à la position des ascenseurs/doubles guillotines (3 et 7 mod 8).
-inline int salleSyncope(uint64_t index,uint64_t graine){
-    if(index<16)return -1;
-    const auto bloc=index/32;
+inline int positionSyncope(uint64_t bloc,uint64_t graine){
     uint64_t hasard=graine^((bloc+1)*0x7d80bfb50b26a969ULL);
     hasard=(hasard^(hasard>>30))*0xbf58476d1ce4e5b9ULL;
     hasard=(hasard^(hasard>>27))*0x94d049bb133111ebULL;
     hasard^=hasard>>31;
-    if((hasard&3)==0) return -1;
-    const auto debut=bloc*32+(bloc==0?16u:0u)+8u*((hasard>>4)%(bloc==0?2u:4u));
-    return index>=debut&&index<debut+3?int(index-debut):-1;
+    if((hasard&3)==0)return -1;
+    return (bloc==0?16:0)+8*int((hasard>>4)%(bloc==0?2u:4u));
+}
+
+inline int salleSyncope(uint64_t index,uint64_t graine){
+    if(index<16)return -1;
+    const auto bloc=index/32;
+    int debut=positionSyncope(bloc,graine);
+    if(debut<0)return -1;
+    // Si les deux triptyques se suivent à huit secteurs d'écart, décaler
+    // le second d'un seul cran. La position 24 reste toujours inchangée,
+    // donc le tirage brut du bloc précédent suffit, même sur une reprise.
+    if(debut==0&&bloc&&positionSyncope(bloc-1,graine)==24)debut=8;
+    const int salle=int(index%32)-debut;
+    return salle>=0&&salle<3?salle:-1;
 }
 
 inline FRicocheyStageData construireSyncope(FRicocheyStageData s,int salle,uint64_t index,uint64_t graine){

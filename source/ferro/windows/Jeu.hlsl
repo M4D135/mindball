@@ -675,7 +675,9 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
         const float2 grille=float2((q.x+monde.x)/spanX*6.f,(q.z-taille.w)/220.f);
         const int colonne=clamp(int(floor(grille.x)),0,5);
         const int rangee=max(0,int(floor(grille.y)));
-        const bool clair=ouvertures[0].rotation.w>.5f?(colonne+rangee)%2==0:colonne%3==1;
+        const float motifSol=ouvertures[0].rotation.w;
+        const bool clair=motifSol>1.5f?(colonne/2+rangee/2)%2==0:
+                         motifSol>.5f?(colonne+rangee)%2==0:colonne%3==1;
         const float3 sol=clair?float3(.12f,.13f,.06f)+c*float3(.42f,.42f,.20f):
             float3(.055f,.062f,.085f)+c*float3(.20f,.20f,.24f);
         const float2 cellule=abs(frac(grille)-.5f);

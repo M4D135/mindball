@@ -148,7 +148,14 @@ struct Scene {
                              i==1?neon:couleurMur,slot);
             habiller(dalle);
             dalle.ouvertures[0].cadre.x=s.Span;
-            dalle.ouvertures[0].rotation.w=damier?1.f:0.f;
+            // En Dérive, les trois noms passaient tous pour un damier.
+            // Conserver le marquage historique de Voyage et du plafond.
+            float motif=damier?1.f:0.f;
+            if(i==1&&jeu.etat().Mode==ERicocheyRunMode::Infinite){
+                if(t.Floor=="grid")motif=0.f;
+                if(t.Floor=="checker_grid")motif=2.f;
+            }
+            dalle.ouvertures[0].rotation.w=motif;
         }
         for(int i:{-1,1})for(int j:{-1,1}){
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
@@ -347,8 +354,10 @@ struct Scene {
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-        vueAxiale=suiviSasMobile&&jeu.voyageLong();
-        if(vueAxiale)*suiviSasMobile={};
+        // L’axe d’Infini reste libre, y compris dans la présentation.
+        // Le réalisateur peut ensuite substituer un cadre extérieur à la Démo.
+        vueAxiale=e.Mode==ERicocheyRunMode::Infinite||(suiviSasMobile&&jeu.voyageLong());
+        if(vueAxiale&&suiviSasMobile)*suiviSasMobile={};
         // Un arrêt contre la coque coupe le boost d'un coup. Employer
         // la focale de base pour que cette coupure ne recule pas l’œil.
         const auto focale=jeu.focale(confort||vueAxiale);

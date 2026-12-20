@@ -549,7 +549,6 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
         const float3 tangente=normalize(axeU-n*dot(n,axeU)+float3(.00001f,0,0));
         const float3 normale=normalize(n*max(.4f,normalMap.z)+.75f*(tangente*normalMap.x+cross(n,tangente)*normalMap.y));
         const bool manche=mat==2&&abs(n.z)<.5f;
-        if(mat==2||mat==3)c+=neons[secteur].rgb*(.28f*crete);
         if(manche){
             // Le vrai chant de la dalle reste diffus et s'assombrit
             // entre ses deux faces. Ni reflet spéculaire, ni lèvre arrière.
@@ -565,6 +564,15 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
             if(mat==2)c+=.07f*g*neons[secteur].rgb;
         }
         if(mat==0)c+=lerp(neons[secteur].rgb,chroma.rgb,.30f*arcade.x)*crete*.52f;
+        if(mat==2||mat==3){
+            // Comme en Metal, moduler la matière éclairée puis poser le
+            // liseré sur la crête. En amont du pigment, il disparaissait
+            // sur les faces sombres de la porte et de la caisse.
+            const float incidence=manche?(.26f+.18f*abs(n.z)):(.46f+.54f*abs(n.z));
+            const float prise=crete*incidence*(.70f+.30f*pigment.r);
+            c*=1.f+(.34f+.22f*spec)*prise;
+            c+=lerp(neons[secteur].rgb,pigment,.33f)*(.24f*prise);
+        }
     } else if(mat==14) {
         const float feuille=v.uv.x,nervure=saturate(v.uv.y);
         const float3 lampe=normalize(float3(.21f,-.89f,-.39f));

@@ -1,13 +1,17 @@
 name: Ricochey C1 • Mesure de la présentation Windows
 on:
   push:
-    branches: ['codex/candidat-voyage-diagnostic-win']
+    branches: ['codex/candidat-c1-comparaison-dxgi']
 permissions:
   contents: read
 jobs:
   graphique:
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        ordre: [direct, inverse]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,6 +23,7 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           cmake --build build --config Release --target Ricochey PreparerSurfaces --parallel 3
       - uses: actions/upload-artifact@v4
+        if: matrix.ordre == 'direct'
         with:
           name: sonde-msvc
           path: |
@@ -31,57 +36,45 @@ jobs:
           New-Item -ItemType Directory -Path mesures
           Copy-Item build/Release variante -Recurse
           Move-Item variante/Ressources/Surfaces variante/originaux
+          $preparation = [Diagnostics.Stopwatch]::StartNew()
           .\build\Release\PreparerSurfaces.exe variante/originaux variante/Ressources/Surfaces | Tee-Object mesures/pixels.txt
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           if ((Get-ChildItem variante/Ressources/Surfaces/*.png).Count -ne 40) {throw 'Nombre de surfaces'}
           if ((Get-FileHash build/Release/RicocheyMesure.exe).Hash -ne (Get-FileHash variante/RicocheyMesure.exe).Hash) {throw 'Executables differents'}
-      - name: Comparer les profondeurs de file DXGI en ordre inversé, textures identiques
-        run: |
-          foreach ($nom in @('temoin1','court1','court2','temoin2')) {
-            $d = (New-Item -ItemType Directory -Path "mesures/$nom").FullName
-            $mode = if ($nom -like 'temoin*') {'--mesurer-warp'} else {'--mesurer-warp-file1'}
-            $exe = (Get-Item "variante/RicocheyMesure.exe").FullName
-            (Get-FileHash $exe).Hash
-            $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "$mode --journal `"$d\vol.log`""
-            Get-Content "$d/vol.log" -Tail 6
-            if ($proc.ExitCode -ne 0) {throw "Diagnostic WARP $($proc.ExitCode)"}
+          $preparation.Stop()
+          "build_ms=$($preparation.Elapsed.TotalMilliseconds)" | Set-Content mesures/preparation.txt
+          foreach ($chemin in @('build/Release','variante')) {
+            $taille = (Get-ChildItem "$chemin/Ressources/Surfaces/*.png" | Measure-Object Length -Sum).Sum
+            "$chemin octets=$taille" | Add-Content mesures/preparation.txt
           }
-          $saves = @(Get-ChildItem mesures/*/ProfilMesure/Voyage-Prisme-Loot3.sauve | Get-FileHash)
-          if ($saves.Count -ne 4 -or @($saves.Hash | Sort-Object -Unique).Count -ne 1) {throw 'Sauvegardes divergentes'}
+      - name: Comparer les quatre configurations par processus neuf
+        env:
+          ORDRE: ${{ matrix.ordre }}
+        run: |
+          $ordre = @('temoin','surfaces','file','ensemble')
+          if ($env:ORDRE -eq 'inverse') {[array]::Reverse($ordre)}
+          foreach ($nom in $ordre) {
+            $d = (New-Item -ItemType Directory -Path "mesures/$nom").FullName
+            $base = if ($nom -in 'surfaces','ensemble') {'variante'} else {'build/Release'}
+            $mode = if ($nom -in 'file','ensemble') {'--mesurer-warp-file1'} else {'--mesurer-warp'}
+            $exe = (Get-Item "$base/RicocheyMesure.exe").FullName
+            # Processus et cache de textures vierges. Relire les fichiers de la
+            # variante avant chaque lancement, sans purger le cache de Windows.
+            Get-ChildItem "$base/Ressources" -Recurse -File | Get-FileHash | ForEach-Object {$_.Hash} | Set-Content "$d/ressources.txt"
+            "$nom $((Get-FileHash $exe).Hash) $mode" | Tee-Object -FilePath mesures/ordre.txt -Append
+            $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "$mode --journal `"$d\vol.log`""
+            Get-Content "$d/vol.log" -Tail 10
+            if ($proc.ExitCode -ne 0) {throw "Diagnostic $nom ($($proc.ExitCode))"}
+            if ((Get-Content "$d/commandes.tsv").Count -ne 6000) {throw 'Parcours incomplet'}
+          }
+          foreach ($motif in @('commandes.tsv','ProfilMesure/Voyage-Prisme-Loot3.sauve')) {
+            $sommes = @(Get-ChildItem "mesures/*/$motif" | Get-FileHash)
+            if ($sommes.Count -ne 4 -or @($sommes.Hash | Sort-Object -Unique).Count -ne 1) {throw "Divergence $motif"}
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fenetre-warp
+          name: comparatif-${{ matrix.ordre }}
           path: mesures
-          retention-days: 7
-
-  caisse:
-    runs-on: windows-2022
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: source/ferro
-      - name: Compiler le contrôle graphique de la caisse avec poses de test
-        run: |
-          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_MESURE_FENETRE=ON -DRICOCHEY_PARITE_QA=ON
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake --build build --config Release --target Ricochey ServiceCaisseVoyage --parallel 3
-      - name: Tester la caisse par commande directe puis souris Win32 et Present
-        run: |
-          $d = (New-Item -ItemType Directory -Path caisse).FullName
-          .\build\Release\ServiceCaisseVoyage.exe
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          $exe = (Get-Item build/Release/RicocheyMesure.exe).FullName
-          $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "--mesurer-caisse-warp --journal `"$d\vol.log`""
-          Get-Content "$d/vol.log"
-          if ($proc.ExitCode -ne 0) {throw "Caisse WARP $($proc.ExitCode)"}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: caisse-fenetre
-          path: |
-            caisse
-            build/Release/RicocheyMesure.exe
+          if-no-files-found: error
           retention-days: 7

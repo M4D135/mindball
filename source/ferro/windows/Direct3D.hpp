@@ -340,6 +340,11 @@ public:
 #ifdef RICOCHEY_VIRAGES_LOCAL
     ID3D11Device* peripheriqueQA()const{return gpu.Get();}
 #endif
+#ifdef RICOCHEY_MESURE_FENETRE
+    HRESULT statistiques(DXGI_FRAME_STATISTICS& stats) const {
+        return chaine?chaine->GetFrameStatistics(&stats):E_FAIL;
+    }
+#endif
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}
     unsigned veinesDessinees()const{return veinesVisibles;}

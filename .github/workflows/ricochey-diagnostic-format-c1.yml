@@ -1,4 +1,4 @@
-name: Ricochey C1 • Coût du format pendant la sauvegarde
+name: Ricochey C1 • Recréation du moteur au retour du titre
 on:
   push:
     branches: ['codex/candidat-c1-diagnostic-format-win']
@@ -13,37 +13,48 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: source/ferro
-      - name: Instrumenter la copie du runner et compiler la sonde seule
+      - name: Vérifier le client candidat avec réutilisation explicite des shaders
+        run: |
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_SURFACES_PREPAREES=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_CACHE_HLSL_C1=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target Ricochey FileVoyageV3 --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Path mesures | Out-Null
+          git rev-parse HEAD | Set-Content mesures/revision.txt
+          Get-FileHash build/Release/Ricochey.exe | Select-Object -ExpandProperty Hash | Set-Content mesures/client.txt
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item build/Testing/Temporary/LastTest.log mesures/
+          Copy-Item build/Ricochey-Manette.txt mesures/
+      - name: Instrumenter la copie du runner après les tests du client
         run: |
           git apply --unidiff-zero --check source/ferro/tests/MinuterReprise.diff
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           git apply --unidiff-zero source/ferro/tests/MinuterReprise.diff
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_SURFACES_PREPAREES=ON -DRICOCHEY_FILE_COURTE=ON
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
           cmake --build build --config Release --target Ricochey --parallel 3
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          New-Item -ItemType Directory -Path mesures | Out-Null
-          git rev-parse HEAD | Set-Content mesures/revision.txt
           Get-FileHash build/Release/Ricochey.exe | Select-Object -ExpandProperty Hash | Set-Content mesures/programme.txt
-      - name: Comparer deux ordres de formats avec WARP explicite
+      - name: Comparer sans puis avec cache à formats et commandes identiques
         run: |
+          $reference=@{}
           foreach ($nom in 'A1','B1','B2','A2') {
             $d=(New-Item -ItemType Directory "mesures/$nom").FullName
-            $option=if ($nom.StartsWith('B')) {'--croise-qa'} else {''}
+            $option=if ($nom.StartsWith('A')) {'--sans-cache-qa'} else {''}
             $p=Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -WorkingDirectory $d -PassThru -Wait -ArgumentList "--essai-attente-affichee --controle-reprise --warp $option --journal `"$d\mesure.log`""
             Get-Content "$d/mesure.log"
             if ($p.ExitCode -ne 0) {throw "Affichage en attente ($($p.ExitCode))"}
             if (@(Select-String -Path "$d/mesure.log" -Pattern '^ATTENTE [RTEF] ok=[1-9][0-9]* autres=0 ').Count -ne 4) {throw 'Affichage incomplet'}
             if (@(Select-String -Path "$d/mesure.log" -Pattern 'vendeur=1414 modele=008C').Count -ne 4) {throw 'Vérifier DXGI'}
-            $images=Import-Csv "$d/mesure.csv"
-            foreach ($cas in 'R','T','E','F') {
-              $attente=@($images | Where-Object { $_.phase -eq 'A' -and $_.cas -eq $cas })
-              $portrait=if ($option) {$cas -eq 'R'} else {$cas -eq 'T'}
-              $largeur=if ($portrait) {440} else {640}
-              if (!$attente.Count -or @($attente | Where-Object {[int]$_.w -ne $largeur}).Count) {throw 'Format inattendu'}
-              $pic=$attente | Sort-Object {[double]$_.total} -Descending | Select-Object -First 1
-              Write-Output ("PIC "+$nom+' '+($pic|ConvertTo-Json -Compress))
+            $relance=if ($option) {6} else {0}
+            if (!(Select-String -Quiet -Path "$d/mesure.log" -Pattern '^MOTEUR R .* compilations=6$')) {throw 'Premier départ incomplet'}
+            if (!(Select-String -Quiet -Path "$d/mesure.log" -Pattern "^MOTEUR E .* compilations=$relance$")) {throw 'Recompilation imprévue'}
+            if (!$option -and !(Select-String -Quiet -SimpleMatch -Path "$d/mesure.log" -Pattern 'OK cache source identique, modifiee, absente')) {throw 'Invalidation absente'}
+            foreach ($image in 'Attente-R.bmp','Attente-T.bmp','Attente-Erreur.bmp'){
+              $sha=(Get-FileHash -LiteralPath "$d/$image").Hash
+              Write-Output "IMAGE $nom $image $sha"
+              if ($nom -eq 'A1') {$reference[$image]=$sha}
+              elseif ($reference[$image] -ne $sha){throw "Pixels différents $image"}
             }
           }
       - uses: actions/upload-artifact@v4

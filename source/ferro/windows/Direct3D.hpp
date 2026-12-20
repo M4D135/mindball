@@ -237,11 +237,47 @@ class Moteur {
         return g;
     }
     static ComPtr<ID3DBlob> compiler(const std::filesystem::path& hlsl,const char* entree,const char* profil,const D3D_SHADER_MACRO* options=nullptr){
+        constexpr UINT mode=D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3;
         ComPtr<ID3DBlob> code,msg;
-        const auto hr=D3DCompileFromFile(hlsl.c_str(),options,nullptr,entree,profil,
-                                        D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&msg);
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_CACHE_HLSL_C1)
+        // Les six programmes communs ne dépendent pas du périphérique.
+        // Une seule source par fil, aucun objet GPU et aucun fichier de cache.
+        using Cle=std::pair<std::string,std::string>;
+        struct Cache {
+            std::string source;
+            std::map<Cle,ComPtr<ID3DBlob>> programmes;
+        };
+        static thread_local Cache cache;
+        const Cle cle{entree,profil};
+        bool reutilisable=false;
+        // La Démo emploie d'autres macros. Conserver son chemin de compilation.
+        if(!options){
+            std::ifstream fichier(hlsl,std::ios::binary|std::ios::ate);
+            const auto octets=static_cast<std::streamoff>(fichier.tellg());
+            if(octets>0&&octets<=1024*1024){
+                std::string source(static_cast<size_t>(octets),'\0');
+                if(fichier.seekg(0).read(source.data(),octets)){
+                    if(cache.source!=source){
+                        cache.programmes.clear();
+                        cache.source=std::move(source);
+                    }
+                    if(auto i=cache.programmes.find(cle);i!=cache.programmes.end())return i->second;
+                    reutilisable=true;
+                }
+            }
+        }
+        // Compiler exactement les octets comparés. Aucun include externe.
+        const auto hr=reutilisable?
+            D3DCompile(cache.source.data(),cache.source.size(),"Jeu.hlsl",nullptr,nullptr,entree,profil,mode,0,&code,&msg):
+            D3DCompileFromFile(hlsl.c_str(),options,nullptr,entree,profil,mode,0,&code,&msg);
+#else
+        const auto hr=D3DCompileFromFile(hlsl.c_str(),options,nullptr,entree,profil,mode,0,&code,&msg);
+#endif
         if(FAILED(hr)&&msg)throw std::runtime_error(std::string(static_cast<char*>(msg->GetBufferPointer()),msg->GetBufferSize()));
         verifier(hr,"Compilation HLSL FERRO");
+#if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_CACHE_HLSL_C1)
+        if(reutilisable&&cache.programmes.size()<6)cache.programmes.emplace(cle,code);
+#endif
         return code;
     }
 public:

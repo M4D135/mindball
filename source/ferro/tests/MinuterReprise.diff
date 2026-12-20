@@ -1,30 +1,56 @@
 diff --git a/source/ferro/windows/Direct3D.hpp b/source/ferro/windows/Direct3D.hpp
-index b501b8e..2e1b9ac 100644
+index c32df0b..e7a48e5 100644
 --- a/source/ferro/windows/Direct3D.hpp
 +++ b/source/ferro/windows/Direct3D.hpp
 @@ -215,0 +216 @@ class Moteur {
 +        const auto chargementQA=HorlogeQA::now();
 @@ -221,0 +223 @@ class Moteur {
 +        surfaceQA+=tempsQA(chargementQA);
-@@ -239,0 +242 @@ class Moteur {
+@@ -240,0 +243 @@ class Moteur {
 +        const auto debutQA=HorlogeQA::now();
-@@ -244,0 +248,2 @@ class Moteur {
+@@ -254 +257 @@ class Moteur {
+-        if(!options){
++        if(!options&&!sansCacheQA){
+@@ -277,0 +281,2 @@ class Moteur {
 +        hlslQA+=tempsQA(debutQA);
 +        ++compilationsQA;
-@@ -358,0 +364,5 @@ public:
+@@ -394,0 +400,28 @@ public:
 +    using HorlogeQA=std::chrono::steady_clock;
 +    static double tempsQA(HorlogeQA::time_point t){return std::chrono::duration<double,std::milli>(HorlogeQA::now()-t).count();}
++    inline static bool sansCacheQA=false;
++    static void verifierCache(const std::filesystem::path& nom){
++        // Deux contenus distincts de même longueur, sur un fichier privé.
++        const auto ecrire=[&](char c){
++            std::ofstream source(nom,std::ios::binary);
++            source<<"float4 test():SV_Target{return float4("<<c<<",0,0,1);}";
++            source.close();
++            if(!source)throw std::runtime_error("Source de test inaccessible");
++        };
++        const auto lire=[&]{return compiler(nom,"test","ps_5_0");};
++        ecrire('0');
++        const auto premier=lire();
++        if(lire().Get()!=premier.Get())throw std::runtime_error("Recompilation identique");
++        ecrire('1');
++        const auto second=lire();
++        if(premier->GetBufferSize()==second->GetBufferSize()&&
++           !memcmp(premier->GetBufferPointer(),second->GetBufferPointer(),second->GetBufferSize()))
++            throw std::runtime_error("Source modifiee ignoree");
++        std::filesystem::remove(nom);
++        bool refuse=false;
++        try{lire();}catch(const std::exception&){refuse=true;}
++        if(!refuse)throw std::runtime_error("Source absente ignoree");
++    }
 +    inline static double hlslQA=0;
 +    inline static unsigned compilationsQA=0;
 +    double resizeQA=0, surfaceQA=0, presentQA=0;
-@@ -377,0 +388 @@ public:
+@@ -413,0 +447 @@ public:
 +            const auto debitQA=HorlogeQA::now();
-@@ -378,0 +390 @@ public:
+@@ -414,0 +449 @@ public:
 +            resizeQA=tempsQA(debitQA);
-@@ -704,0 +717 @@ public:
+@@ -740,0 +776 @@ public:
 +            presentQA=ms;
 diff --git a/source/ferro/windows/Fenetre.cpp b/source/ferro/windows/Fenetre.cpp
-index 451165a..6d65ace 100644
+index 451165a..e8aa74e 100644
 --- a/source/ferro/windows/Fenetre.cpp
 +++ b/source/ferro/windows/Fenetre.cpp
 @@ -91,0 +92 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
@@ -100,12 +126,17 @@ index 451165a..6d65ace 100644
 +                    out<<"ACTION "<<cas<<" fin_ms="<<ms(actionQA)<<std::endl;
 @@ -3269,0 +3313 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +            phaseQA='E';
-@@ -3310,0 +3355,3 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3310,0 +3355,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
++    if(!win::Moteur::sansCacheQA){
++        win::Moteur::verifierCache(racine/L"source-test.hlsl");
++        out<<"OK cache source identique, modifiee, absente"<<std::endl;
++    }
 +    std::ofstream fichierQA(log.parent_path()/(log.stem().wstring()+L".csv"));
 +    fichierQA<<traces.str();fichierQA.flush();
 +    verifier(bool(fichierQA),"Mesure absente");
-@@ -3443,0 +3491,2 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3443,0 +3495,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
++        if(ac==L"--sans-cache-qa"){win::Moteur::sansCacheQA=true;continue;}
 +        if(ac==L"--croise-qa"){croiseQA=true;continue;}
 +        if(ac==L"--continu-qa"){continuQA=true;continue;}
-@@ -3460,0 +3510 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3460,0 +3515 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 +    if(!controleReprise||!affichageReprise||(continuQA&&(warp||croiseQA)))return 2;

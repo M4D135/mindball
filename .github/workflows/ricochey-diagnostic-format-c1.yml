@@ -1,0 +1,54 @@
+name: Ricochey C1 • Coût du format pendant la sauvegarde
+on:
+  push:
+    branches: ['codex/candidat-c1-diagnostic-format-win']
+permissions:
+  contents: read
+jobs:
+  differencier:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Instrumenter la copie du runner et compiler la sonde seule
+        run: |
+          git apply --unidiff-zero --check source/ferro/tests/MinuterReprise.diff
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          git apply --unidiff-zero source/ferro/tests/MinuterReprise.diff
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_SURFACES_PREPAREES=ON -DRICOCHEY_FILE_COURTE=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Path mesures | Out-Null
+          git rev-parse HEAD | Set-Content mesures/revision.txt
+          Get-FileHash build/Release/Ricochey.exe | Select-Object -ExpandProperty Hash | Set-Content mesures/programme.txt
+      - name: Comparer deux ordres de formats avec WARP explicite
+        run: |
+          foreach ($nom in 'A1','B1','B2','A2') {
+            $d=(New-Item -ItemType Directory "mesures/$nom").FullName
+            $option=if ($nom.StartsWith('B')) {'--croise-qa'} else {''}
+            $p=Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -WorkingDirectory $d -PassThru -Wait -ArgumentList "--essai-attente-affichee --controle-reprise --warp $option --journal `"$d\mesure.log`""
+            Get-Content "$d/mesure.log"
+            if ($p.ExitCode -ne 0) {throw "Affichage en attente ($($p.ExitCode))"}
+            if (@(Select-String -Path "$d/mesure.log" -Pattern '^ATTENTE [RTEF] ok=[1-9][0-9]* autres=0 ').Count -ne 4) {throw 'Affichage incomplet'}
+            if (@(Select-String -Path "$d/mesure.log" -Pattern 'vendeur=1414 modele=008C').Count -ne 4) {throw 'Vérifier DXGI'}
+            $images=Import-Csv "$d/mesure.csv"
+            foreach ($cas in 'R','T','E','F') {
+              $attente=@($images | Where-Object { $_.phase -eq 'A' -and $_.cas -eq $cas })
+              $portrait=if ($option) {$cas -eq 'R'} else {$cas -eq 'T'}
+              $largeur=if ($portrait) {440} else {640}
+              if (!$attente.Count -or @($attente | Where-Object {[int]$_.w -ne $largeur}).Count) {throw 'Format inattendu'}
+              $pic=$attente | Sort-Object {[double]$_.total} -Descending | Select-Object -First 1
+              Write-Output ("PIC "+$nom+' '+($pic|ConvertTo-Json -Compress))
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesures-warp-c1
+          path: mesures
+          retention-days: 7

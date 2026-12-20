@@ -23,6 +23,9 @@
 #include "../Son.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "../tests/ServiceCaisseVoyage.hpp"
+#endif
 #include "../tests/CoqueDecalage.hpp"
 #include <bit>
 #include <thread>
@@ -271,12 +274,22 @@ struct Application {
     std::filesystem::path profilCapsulesQA;
     bool dernierEnregistrementCapsulesQA=false;
 #endif
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Capturer uniquement les écritures V3 du banc instrumenté.
+    double depotV3ms=-1.;
+#endif
     void enregistrer(){
         if(!actif||presentation||!jeu.voyageLong())return;
         if(routeProduit&&jeu.pointVoyageLoot()){
             const auto& p=*jeu.pointVoyageLoot();
             if(p==lectureV3.point)return;
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+            const auto debutDepot=std::chrono::steady_clock::now();
+#endif
             echecV3=!depotV3.sauver(p,lectureV3.point);
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+            depotV3ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-debutDepot).count();
+#endif
             if(!echecV3)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
             afficherPoint();
             return;

@@ -91,6 +91,9 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
             SendMessageW(fenetre,WM_KEYUP,VK_SPACE,0);
             SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
         }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        a.depotV3ms=-1.;
+#endif
         const auto t=Horloge::now();
         verifier(a.pas()&&a.jeu.etat().Tick==avant+1,"Pas de jeu interrompu");
         const double duree=ms(t);
@@ -100,6 +103,11 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
             echecsIci=0;
             ++raccords;pireRaccord=std::max(pireRaccord,duree);
             verifier(!a.echecV3&&a.depotV3.lire().point==a.jeu.pointVoyageLoot(),"Checkpoint manque");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            verifier(a.depotV3ms>=0.&&a.depotV3ms<=duree,"Mesure depot V3 absente");
+            out<<"TEMPS section="<<a.jeu.etat().Stage+1<<" pas_ms="<<duree<<" depot_ms="<<a.depotV3ms
+               <<" reste_ms="<<duree-a.depotV3ms<<std::endl;
+#endif
             bilan("SAS");
         }
         sansAvance=!rater&&a.jeu.etat().Travel==z?sansAvance+1:0;
@@ -167,6 +175,24 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     }
     out<<"SERIE_MAX echecs_au_meme_sas="<<serieMax<<std::endl;
     verifier(raccords>=2&&photos==3&&avecSon&&images>=450&&!a.profilVitesse&&!a.point,"Endurance incomplete");
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    // Cas réduit indépendant, après la vraie endurance. Reprendre le test CPU
+    // de la caisse avec le même rendu et le cockpit de la fenêtre cachée.
+    bilan("FIN_ENDURANCE");
+    const auto sauvegarde=a.depotV3.lire().point;
+    a.jeu=Partie{};a.effets={};a.relacher();
+    SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(440,680));
+    verifierCaisseVoyage(a.jeu,[&](int n){
+        const auto avant=a.jeu.trajectoireQA();
+        image(n==1?L"caisse-perte.bmp":n==20?L"caisse-attente.bmp":L"caisse-service.bmp");
+        const auto aide=a.cockpit.aideAffichee().find(L"SERVIR")!=std::wstring::npos;
+        verifier(aide==(n<21)&&a.cockpit.aideComplete(),"Aide de service de la caisse");
+        verifier(avant==a.jeu.trajectoireQA()&&!IsWindowVisible(fenetre),"Recette caisse intrusive");
+        out<<"CAISSE S38 pas="<<n<<" vies="<<a.jeu.etat().Lives<<" attente="<<a.jeu.etat().bServiceDiffere
+           <<" aide="<<aide<<std::endl;
+    });
+    verifier(sauvegarde==a.depotV3.lire().point,"Caisse a modifie le checkpoint");
+#endif
     SendMessageW(fenetre,WM_KEYDOWN,'T',0);
     verifier(!a.actif&&!a.rendu&&!IsWindowVisible(fenetre),"Retour au titre");
     bilan("PASS");

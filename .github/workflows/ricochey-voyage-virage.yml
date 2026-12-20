@@ -59,3 +59,30 @@ jobs:
           cmake --build normal --config Release --parallel 3
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           ctest --test-dir normal -C Release --output-on-failure
+
+  raccords:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Mesurer les écritures V3 et rendre la caisse du sas 38
+        run: |
+          cmake -S source/ferro/windows -B mesure -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build mesure --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          ctest --test-dir mesure -C Release -V -R '^endurance_voyage$' --no-tests=error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesures-raccords
+          path: |
+            mesure/Release/Ricochey.exe
+            mesure/Release/Ressources/Jeu.hlsl
+            mesure/endurance.log
+            mesure/*.bmp
+            mesure/Testing/Temporary/LastTest.log
+          retention-days: 10

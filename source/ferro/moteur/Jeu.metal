@@ -236,6 +236,32 @@ static void transeParoi(thread float3& q,thread float3& n,int face,
     n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
     q.xy=deplie;
 }
+
+// Section 2 du Voyage. xy = centre du rail en XZ, zw = cos et sin
+// du cap. Le même repère vaut des deux côtés du point d'inflexion.
+static float4 repereVoyage(float s){
+    const float rayon=4800.f, demi=800.f;
+    const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
+    const float c=cos(angle), b=sin(angle);
+    // 1 - cos(a) sans perte de précision à proximité des raccords.
+    float2 axe=rayon*float2(b*b/(1.f+c),b);
+    if(s>demi){
+        const float bm=sin(demi/rayon);
+        axe=2.f*rayon*float2(bm*bm/(1.f+cos(demi/rayon)),bm)-axe;
+    }
+    axe.y+=min(s,0.f)+max(s-2.f*demi,0.f);
+    return float4(axe,c,b);
+}
+static float2 vueVoyage(float2 sommet,float ancreZ,float4 camera){
+    const float4 objet=repereVoyage(ancreZ-camera.w);
+    const float4 vue=repereVoyage(camera.z-camera.w);
+    // Les parois suivent le rail sommet par sommet. Pour la sphère,
+    // ancreZ est le centre de la bille et la rotation reste rigide.
+    const float2 relatif=objet.xy+sommet.x*float2(objet.z,-objet.w)
+                       +(sommet.y-ancreZ)*objet.wz
+                       -(vue.xy+camera.x*float2(vue.z,-vue.w));
+    return float2(dot(relatif,float2(vue.z,-vue.w)),dot(relatif,vue.wz));
+}
 vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4* ondes [[buffer(4)]],constant float4& rythme [[buffer(5)]],constant TranseVolume& vision [[buffer(8)]]) {
     const float3 a=p.angles.xyz*(M_PI_F/180.f);
     // Seules les portes utilisent le format 48 octets, avec la tangente de
@@ -310,9 +336,13 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
         return {float4(x*f/aspect,-y*f,(z-2.f)*(12000.f/11998.f),z),q,norm,
                 {point.w,normale.w},tangente};
     }
-    float z=q.z-c.oeil.z;
+    float2 relatifXZ=q.xz-c.oeil.xz;
+    // Les ferrures du cockpit (15) sont fixées à la caméra.
+    if(c.oeil.w>0.f&&p.centre.w!=15.f)
+        relatifXZ=vueVoyage(q.xz,p.centre.w==4.f?p.centre.z:q.z,c.oeil);
+    float z=relatifXZ.y;
     float aspect=c.projection.x/max(c.projection.y,1.f);
-    float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);
+    float x=relatifXZ.x*c.projection.z/max(c.monde.y*aspect,1.f);
     float vueY=(plan.x>.5?2*plan.y-q.y:q.y)-c.oeil.y;
     float y=-vueY*c.projection.z/max(c.monde.y,1.f);
     return {float4(x,y,(z-2.f)*(12000.f/11998.f),z),q,norm,{point.w,normale.w},tangente};

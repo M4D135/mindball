@@ -1212,6 +1212,26 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
         return true;
     };
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(!PoseForcee&&voyageLong())commandes.ServiceHorsObstacle=[](const void* ctx,FVector2D q,double z){
+        // Le centre peut être à l'air libre alors que la bille touche
+        // encore un obstacle mobile. Réutiliser la même enveloppe qu'en
+        // vol au tick du service. Aucun changement des vrais renvois.
+        const auto& p=*static_cast<const Partie*>(ctx);
+        const auto m=p.monde();
+        const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+        for(const auto& [niveau,origine]:{std::pair{&p.stage(),0.},std::pair{p.suivant(),double(p.stage().Span)}}){
+            if(!niveau)continue;
+            for(int i=0;i<niveau->Obstacles.Num();++i){
+                const auto& o=niveau->Obstacles[i];
+                if(o.Mode!="move_ab"||p.casse(i,origine!=0.))continue;
+                const double face=origine+o.Z,dos=face+std::clamp(o.Depth,10.f,700.f);
+                if(z>face-BallRadius&&z<dos+BallRadius&&p.BallHitsObstacle(o,xy,p.temps(),m))return false;
+            }
+        }
+        return true;
+    };
+#endif
     if(!PoseForcee&&avant.bBallStuck){
         commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
             return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
@@ -1486,8 +1506,27 @@ void Partie::preparerApercu(bool conserver)
     }
 }
 
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "VirageVoyage.hpp"
+double Partie::debutVirageVoyage() const{
+    if(!voyageLong()||CurrentStageIndex>1||!LevelPack.IsValidIndex(1))return 0.;
+    const auto& s=LevelPack.Stage(1);
+    if(s.Gates.Num()!=4||s.Gates[1].Id!="l01_g01"||s.Gates[2].Id!="l01_g02"||
+       s.Magnets.Num()!=0)return 0.;
+    const double dos=s.Gates[1].Z+std::clamp(s.Gates[1].Thickness,40.f,700.f);
+    const double face=s.Gates[2].Z;
+    if(face-dos<viragevoyage::longueur+360.)return 0.;
+    for(const auto& o:s.Obstacles)if(o.Z+o.Depth>dos&&o.Z<face)return 0.;
+    // La section d'entrée affiche déjà le premier épisode dans son aperçu.
+    return (CurrentStageIndex==0?double(stage().Span):0.)+(dos+face-viragevoyage::longueur)*.5;
+}
+#endif
+
 void Partie::ResetGateTraversalState()
 {
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    Simulation.virageVoyage(CurrentStageIndex==1?debutVirageVoyage():0.);
+#endif
     if (!LevelPack.IsValidIndex(CurrentStageIndex))
     {
         GateTraversalStates.Reset();

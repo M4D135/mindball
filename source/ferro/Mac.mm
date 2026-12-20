@@ -219,6 +219,11 @@ struct PorteGPU {
     bool voyageInvalide;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool repriseVoyageQA, ecritureVoyageQA, choixVoyageLootQA;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool campagneQA, repriseCourbe;
+    unsigned photosCourbe;
+    std::optional<voyage::loot::Point> gardeCourbe;
+#endif
 #endif
     int dernierStageProfil;
     bool partieProfil;
@@ -337,6 +342,15 @@ struct PorteGPU {
     dernierStageProfil=-1;partieProfil=false;toucheDemo=USHRT_MAX;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     const auto envDefi=NSProcessInfo.processInfo.environment;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    campagneQA=test&&envDefi[@"RICOCHEY_QA_CAMPAGNE"]!=nil;
+    if(campagneQA){
+        bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&envDefi[@"RICOCHEY_QA_PROFIL"]&&
+                          envDefi[@"RICOCHEY_CAPTURES"]&&!envDefi[@"RICOCHEY_QA_MESURE"],"Voyage QA hors écran isolé uniquement");
+        self.frame=NSMakeRect(0,0,640,414);
+        limiteQA=2000;
+    }
+#endif
     NSString* directionDefi=test?envDefi[@"RICOCHEY_QA_DEFI_VOLUME"]:nil;
     defiAutoriseQA=directionDefi!=nil;
     if(defiAutoriseQA){
@@ -419,7 +433,11 @@ struct PorteGPU {
     }
 #else
     if(!test){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        auto repertoire=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Ricochey-Voyage-Local"] isDirectory:YES];
+#else
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+#endif
         auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey FERRO" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
         if(chemin)cheminProfil=chemin.path;
     }
@@ -452,7 +470,12 @@ struct PorteGPU {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     etat.routeVoyageV3=false;etat.baremeScore=2;
 #else
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    etat.routeVoyageV3=!test||campagneQA;
+    if(campagneQA)profilTest=false;
+#else
     etat.routeVoyageV3=!test;
+#endif
 #endif
     if(etat.routeVoyageV3&&!cheminProfil)etat.natureVoyageV3=routevoyage::EtatV3::Invalide;
     if(cheminProfil){
@@ -747,6 +770,9 @@ struct PorteGPU {
     position=CGPointMake(.5,.5);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(!defiAutoriseQA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+       &&!campagneQA
+#endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
        &&!recetteMenu&&!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN"))
 #endif
@@ -1231,6 +1257,9 @@ struct PorteGPU {
     if(choix==R::ReprendreAncien){[self commencerArcade];return;}
     if(choix==R::RecommencerCapsules){[self confirmerRejeuVoyageCapsules];return;}
     uint64 graine=0;arc4random_buf(&graine,sizeof(graine));
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(campagneQA)graine=0x5ba9df300001ULL;
+#endif
     if(!voyagelootui::lancer(*profil,partie,choix==R::CreerCapsules?-1:etat.sasVoyageV3,graine)){
         [self lireEtatVoyageCapsules];etat.voyageNonSauve=true;return;
     }
@@ -1278,7 +1307,7 @@ struct PorteGPU {
         case A::Options:etat.ecran=E::Options;break;
         case A::Aide:etat.aideEnPause=etat.ecran==E::Pause;etat.ecran=E::Aide;break;
         case A::MiseAJour:
-#if !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_VIRAGES_LOCAL)
+#if !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_VIRAGES_LOCAL) && !defined(RICOCHEY_VOYAGE_VIRAGE)
             if(!test&&(etat.ecran==E::Titre||etat.ecran==E::Options))miseajour::ouvrir(self.window,etat.langue);
 #endif
             break;
@@ -2195,6 +2224,15 @@ struct PorteGPU {
 #endif
         if(test&&!defiActif&&!verifierClavier&&!verifierManette&&!gele&&!verifierDemo&&!verifierFissure&&!conteVolQA&&!choixVoyageLootQA&&images==12){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(campagneQA){
+                bitume::verifier(etat.ecran==E::Titre&&etat.porteVoyage().principale==routevoyage::Action::CreerCapsules,
+                                 "Titre de campagne ou profil neuf absent");
+                etat.vol=ui::Vol::Voyage;
+                [self agir:etat.confirmerVol()];
+                bitume::verifier(etat.ecran==E::Jeu&&partie.pointVoyageLoot()&&partie.etat().Stage==0,"Voyage V3 non lancé");
+            }else
+#endif
             if([choixTitreQA isEqualToString:@"demo"]){
                 NSString* entree=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEMO_ENTREE"];
                 if([entree isEqualToString:@"clavier"]){
@@ -2483,7 +2521,22 @@ struct PorteGPU {
             }
         }
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(campagneQA&&etat.ecran==E::Fin){
+            bitume::verifier(!repriseCourbe&&gardeCourbe&&partie.etat().Stage==1&&partie.etat().Travel>4000.,
+                             "Défaite inattendue");
+            printf("FIN tick=%lld s=%.3f\n",(long long)partie.etat().Tick,partie.etat().Travel);
+            [self agir:{ui::Action::Rejouer}];
+            bitume::verifier(etat.ecran==E::Jeu&&partie.sauvegardeVoyage()==gardeCourbe->reprise&&
+                partie.pointVoyageLoot()==gardeCourbe&&partie.etat().Travel==0.,"Reprise différente du point");
+            repriseCourbe=true;
+        }
+#endif
         if(!defiActif&&etat.ecran==E::Jeu&&!gele){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(campagneQA)reste+=8./120.; // échantillonnage hors écran
+            else
+#endif
             reste+=test&&!attract.presentation()?1./60.:dt;
             while(reste>=1./120.&&etat.ecran==E::Jeu){
                 if(etat.demo){
@@ -2541,6 +2594,16 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 if(verifierCroisiere){in.bAdvance=true;in.bBoost=false;in.bPaddleAbsolute=true;in.PaddleX=in.PaddleY=0;}
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                if(campagneQA){
+                    const auto& e=partie.etat();
+                    in=partie.pilote();
+                    in.bBoost=false;in.bAdvance=!e.bBallStuck;in.bLaunch=e.bBallStuck;
+                    if(!repriseCourbe&&e.Stage==1&&e.Travel>4000.){
+                        in.PaddleX=e.Ball.X>0?-1:1;in.PaddleY=e.Ball.Y>0?-1:1;
+                    }
+                }
+#endif
                 etat.avance=in.bAdvance;etat.boost=in.bBoost;
                 const int ancienArcade=partie.ciblesArcade(), ancienneSalle=partie.etat().Stage;
                 partie.pas(in);
@@ -2596,6 +2659,16 @@ struct PorteGPU {
                 reste-=1./120.;
                 if(partie.voyageLong()&&!partie.victoire()&&partie.etat().Stage!=ancienneSalle)[self enregistrerPointVoyage];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                if(campagneQA&&partie.etat().Stage!=ancienneSalle){
+                    bool invalide=false;
+                    const auto lu=profil->lireVoyageLoot(invalide);
+                    bitume::verifier(!invalide&&lu&&lu==partie.pointVoyageLoot()&&lu->reprise==partie.sauvegardeVoyage(),"Sas absent du disque");
+                    if(ancienneSalle==0)gardeCourbe=lu;
+                    printf("SAS %d tick=%lld vies=%d score=%d\n",lu->reprise.section+1,(long long)lu->reprise.tick,lu->reprise.vies,lu->reprise.score);
+                    break;
+                }
+#endif
                 if(ecritureVoyageQA&&partie.etat().Stage==1){
                     dispatch_sync(fileVoyage,^{});
                     bool invalide=false;
@@ -3479,6 +3552,12 @@ struct PorteGPU {
                     const auto projeterCadre=[&](FVector2D p){
                         const auto x=float(p.X)*std::max(40.f,c.monde.x-a);
                         const auto y=-float(p.Y)*std::max(40.f,c.monde.y-a);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                        constexpr float epaisseurPlaque=FRicocheyOriginalArtSpec::PaddleDepth;
+                        const float z=float(simulation.Travel)+epaisseurPlaque;
+                        if(optiquevirage::actif(c,z+epaisseurPlaque*.5f))
+                            return optiquevirage::raquette(c,x,y,a,z);
+#endif
                         return scene::V{.5f+(x-c.oeil.x)*su,.5f+(y-c.oeil.y)*sv,a*su,a*sv};
                     };
                     cadres[0]=projeterCadre(simulation.Paddle);
@@ -3612,6 +3691,16 @@ struct PorteGPU {
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* photoClavier=photoNavette;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(campagneQA){
+            if(etat.ecran==E::Fin)photoClavier=@"Fin.png";
+            if(repriseCourbe&&partie.etat().Stage==1&&photosCourbe<3&&partie.etat().Travel>=std::array{4200.,4950.,5650.}[photosCourbe]){
+                bitume::verifier(sceneJeu.vue.oeil.w>0&&sceneJeu.vue.oeil.x==0&&sceneJeu.vue.oeil.y==0,"Projection de la courbe absente");
+                photoClavier=@[@"Entree.png",@"Milieu.png",@"Sortie.png"][photosCourbe++];
+                printf("COURBE %.3f oeil=%.3f ancre=%.3f\n",partie.etat().Travel,sceneJeu.vue.oeil.z,sceneJeu.vue.oeil.w);
+            }
+        }
+#endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(recetteMenu&&dossier){
             if(images==1||retourMenu)photoClavier=retourMenu?@"Pont-retour.png":@"Pont.png";
@@ -3743,6 +3832,16 @@ struct PorteGPU {
             if(png(pixels,tex.width,tex.height,stride,[dossier stringByAppendingPathComponent:fichier])&&!clipImage)++captures;
         }
         ++images;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(campagneQA&&repriseCourbe&&partie.etat().Stage==2){
+            bitume::verifier(photosCourbe==3&&captures>=6&&cmd.status==MTLCommandBufferStatusCompleted,"Captures incomplètes");
+            [self agir:{ui::Action::Menu}];
+            bitume::verifier(etat.ecran==E::Titre,"Retour au titre");
+            printf("PASS Voyage Metal hors écran, défaite, reprise, courbe et sas 3, retour au titre, images=%u\n",images);
+            exit(0);
+        }
+        if(campagneQA&&images>=limiteQA)exit(86);
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(presentations&&pasLocal)++framesLocales;
@@ -4052,6 +4151,9 @@ int main(int argc,char** argv){
 #ifdef RICOCHEY_VIRAGES_LOCAL
             win.title=@"Ricochey · Virages locaux · V depuis le pont · Sans sauvegarde";
 #endif
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            win.title=@"Ricochey · Voyage local · Profil temporaire";
+#endif
             win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(essai&&std::getenv("RICOCHEY_QA_HORS_ECRAN")){
@@ -4059,6 +4161,9 @@ int main(int argc,char** argv){
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
                 const unsigned limite=
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                    std::getenv("RICOCHEY_QA_CAMPAGNE")?2001:
+#endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
                     std::getenv("RICOCHEY_QA_CADENCE")?1024:
                     std::getenv("RICOCHEY_QA_MANETTE")?80:

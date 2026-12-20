@@ -5,6 +5,9 @@
 #include "FormatFenetre.hpp"
 #include "VerreUI.hpp"
 #include "Partie.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "VirageVoyage.hpp"
+#endif
 #include "BossVoyage.hpp"
 #include "ConsigneVoyage.hpp"
 #include "CloisonBriques.hpp"
@@ -1300,16 +1303,43 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         const float x=(W-w)*.5f,y=bPortrait?H-96.f:H-64.f-h;
         // La note cède devant la raquette rendue. Même projection que le
         // tunnel Metal ; ni déplacement de la visée, ni masque du verre.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const auto focaleAide=jeu.focale(jeu.voyageLong()||etat.confort);
+        const auto oeil=jeu.voyageLong()?Partie::PointVue{0,0,State.Travel-focaleAide}:
+            jeu.vueSecurisee(etat.confort);
+#else
+        const auto focaleAide=jeu.focale(etat.confort);
         const auto oeil=jeu.vueSecurisee(etat.confort);
+#endif
         const auto monde=jeu.monde();
         const double z=State.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeil.z;
         if(z>2.){
             const auto demi=jeu.demiRaquette();
-            const auto f=formatfenetre::focaleAffichee(jeu.focale(etat.confort),largeur/hauteur,
+            const auto f=formatfenetre::focaleAffichee(focaleAide,largeur/hauteur,
                 monde.X,monde.Y,oeil.x,oeil.y,z)/(2.*z);
             const auto sx=f*W/std::max(1.,monde.Y*largeur/hauteur);
             const auto sy=f*H/std::max(1.,monde.Y);
             const auto visible=[&](FVector2D p){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                if(const auto debut=jeu.debutVirageVoyage();debut>0.){
+                    // Projeter les quatre coins dans le repère du rail
+                    // comme le sommet de la raquette dans Jeu.metal.
+                    const auto vue=viragevoyage::pose(oeil.z-debut);
+                    const auto cadre=viragevoyage::pose(State.Travel+FRicocheyOriginalArtSpec::PaddleDepth-debut);
+                    double gauche=1e9,droite=-1e9,haut=1e9,bas=-1e9;
+                    for(int i:{-1,1})for(int j:{-1,1}){
+                        const auto q=cadre.monde(p.X*std::max(40.,monde.X-demi)+i*demi,
+                            -p.Y*std::max(40.,monde.Y-demi)+j*demi)-vue.centre;
+                        const auto k=z/std::max(2.,q.dot(vue.avant));
+                        const double X=W*.5+q.dot(vue.droite)*sx*k,Y=H*.5+q.y*sy*k;
+                        gauche=std::min(gauche,X);droite=std::max(droite,X);
+                        haut=std::min(haut,Y);bas=std::max(bas,Y);
+                    }
+                    const auto ecart=std::max({x-droite,gauche-(x+w),y-bas,haut-(y+h)});
+                    const auto u=float(std::clamp((ecart-1.)/8.,0.,1.));
+                    return u*u*(3.f-2.f*u);
+                }
+#endif
                 const auto px=W*.5+(p.X*std::max(40.,monde.X-demi)-oeil.x)*sx;
                 const auto py=H*.5+(-p.Y*std::max(40.,monde.Y-demi)-oeil.y)*sy;
                 const auto dx=demi*sx+1.,dy=demi*sy+1.;
@@ -1385,6 +1415,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
                 aide=traduction("CASSE LES BRIQUES","BREAK THE BRICKS","ROMPE LOS LADRILLOS");break;
             default:break;
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(jeu.voyageLong()&&State.bServiceDiffere)aide=traduction("Déplace la raquette pour servir","Move the paddle to serve","Mueve la pala para sacar");
+#endif
         const char* txt=!ancre?nullptr:
             chapitre==6?traduction("Vers la lumière","Into the light","Hacia la luz"):
             chapitre==5?traduction("Suis les anneaux","Thread the rings","Cruza los anillos"):
@@ -1407,6 +1440,10 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             C.Centered(x,y+29,284,20,statut,14,passageBoss?Green:Ink,true);
         }
         const int valeur=chapitre==2?int(State.PierceTime>0)*2+int(jeu.chargePrise()||jeu.chargeExpiree()):0;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(jeu.voyageLong()&&State.bServiceDiffere)consigne(90,aide);
+        else
+#endif
         consigne(aide?int(phase)+1:txt?50+chapitre*4+valeur:0,aide?aide:txt);
         if(etat.ecran==Ecran::Jeu&&!etat.demo){
             const float bx=bPortrait?186.f:W-90.f,by=bPortrait?782.f:18.f;

@@ -453,6 +453,9 @@ void FRicocheySimulation::UpdateTwin(const float Dt)
     State.TwinPaddle += (TargetPaddleNormalized - State.TwinPaddle) * K;
 }
 
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "VirageVoyage.hpp"
+#endif
 void FRicocheySimulation::StepBallPhysics(
     FVector2D& Ball,
     FVector2D& BallVelocity,
@@ -466,6 +469,28 @@ void FRicocheySimulation::StepBallPhysics(
     // single-ball. Spin persistant de l'oracle (ball.gd:49-53), derive
     // laterale, rebonds parois ±0.92/±0.78, integration profondeur relative
     // et far bounce a 3400. MEME BallScale pour toutes les balles.
+    int32 AxesMur = 0;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(DebutVirage>0.){
+        using namespace viragevoyage;
+        const double r=FRicocheyOriginalArtSpec::BallGameplayRadius;
+        const double w=WorldHalfExtents.X-r,h=WorldHalfExtents.Y-r;
+        const auto s=State.Travel-State.Speed*FixedDeltaSeconds+BallDepth-DebutVirage;
+        const auto f=pose(s);
+        const auto p=f.monde(Ball.X*w,Ball.Y*h);
+        const auto v=f.droite*(BallVelocity.X*w*lateral)+f.haut*(BallVelocity.Y*h*lateral)+f.avant*BallDepthVelocity;
+        const auto vol=avancer(p,v,FixedDeltaSeconds,.92f*w,.78f*h);
+        const auto suite=abscisse(vol.position);
+        const auto g=pose(suite);
+        const auto q=vol.position-g.centre;
+        Ball=FVector2D(q.dot(g.droite)/w,q.y/h);
+        BallDepth=float(DebutVirage+suite-State.Travel);
+        BallVelocity=FVector2D(vol.vitesse.dot(g.droite)/(w*lateral),vol.vitesse.y/(h*lateral));
+        BallDepthVelocity=float(vol.vitesse.dot(g.avant));
+        BallSpin=FVector2D::ZeroVector;
+        AxesMur=vol.axes;
+    }else{
+#endif
     if (!BallSpin.IsNearlyZero(0.0001f))
     {
         const float BallRadiusSpin = FRicocheyOriginalArtSpec::BallGameplayRadius;
@@ -482,7 +507,6 @@ void FRicocheySimulation::StepBallPhysics(
     }
     const float BallScale = 0.52f + State.Speed * 0.00022f;
     Ball += BallVelocity * (BallScale * Dt);
-    int32 AxesMur = 0;
     if (Ball.X < -0.92f || Ball.X > 0.92f)
     {
         Ball.X = FMath::Clamp(Ball.X, -0.92f, 0.92f);
@@ -495,6 +519,9 @@ void FRicocheySimulation::StepBallPhysics(
         BallVelocity.Y *= -1.0f;
         AxesMur |= 2;
     }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    }
+#endif
     if (AxesMur!=0)
     {
         ++State.Bounces;
@@ -503,7 +530,10 @@ void FRicocheySimulation::StepBallPhysics(
     }
 
     // BallDepth est RELATIF au joueur ; BallDepthVelocity est absolue, on
-    // retranche donc l'avance du joueur.
+    // retranche donc l'avance du joueur. Le virage l'a déjà retranchée.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(DebutVirage==0.)
+#endif
     BallDepth += (BallDepthVelocity - State.Speed) * Dt;
     if (BallDepth >= 3400.0f)
     {
@@ -953,7 +983,13 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     if (State.Tick % 600 == 0)
     {
-        State.BallVelocity += FVector2D(NextSignedUnit(), NextSignedUnit()) * 0.035f;
+        const auto variation=FVector2D(NextSignedUnit(), NextSignedUnit()) * 0.035f;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // Conserver le tirage qui cadence la campagne sans imprimer
+        // de changement de cap artificiel à la bille monde.
+        if(DebutVirage>0.)return;
+#endif
+        State.BallVelocity += variation;
         State.BallVelocity.X = FMath::Clamp(State.BallVelocity.X, -0.72f, 0.72f);
         State.BallVelocity.Y = FMath::Clamp(State.BallVelocity.Y, -0.62f, 0.62f);
     }
@@ -1047,6 +1083,10 @@ void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)
     bool volumeLibre=true;
 #if defined(RICOCHEY_FERRO_CORE)
     if(Input.SortieSphereLibre)volumeLibre=Input.SortieSphereLibre(Input.ContexteRaquette,point,z);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(volumeLibre&&Input.ServiceHorsObstacle)
+        volumeLibre=Input.ServiceHorsObstacle(Input.ContexteRaquette,point,z);
+#endif
 #endif
     if (volumeLibre&&ContactPermis(Input,point,z,point,z))
     {

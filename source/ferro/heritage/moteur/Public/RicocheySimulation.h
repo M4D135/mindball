@@ -22,6 +22,10 @@ struct RICOCHEY_API FRicocheyInputFrame
     // l'occlusion avant son, volée, score ou modification d'une balle.
     bool (*ContactRaquette)(const void*,FVector2D,double,FVector2D,double)=nullptr;
     bool (*SortieSphereLibre)(const void*,FVector2D,double)=nullptr;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Une remise en jeu ne peut pas naître en contact avec un obstacle mobile.
+    bool (*ServiceHorsObstacle)(const void*,FVector2D,double)=nullptr;
+#endif
     const void* ContexteRaquette=nullptr;
     // Déplacement tenu, avant publication de sa nouvelle position.
     bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D,double)=nullptr;
@@ -186,6 +190,9 @@ public:
     void Reset(const FString& Seed, ERicocheyRunMode Mode,
         ERicocheyBareme Bareme=ERicocheyBareme::Oracle);
     ERicocheyBareme GetBareme() const { return Bareme; }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    void virageVoyage(double debut){DebutVirage=debut;}
+#endif
     void StepFixed(const FRicocheyInputFrame& Input);
     void ResetStage(int32 StageIndex, bool bKeepScore = true);
     // Passage de stage vivant (oracle Godot) : bonus de temps 100 pts/s,
@@ -327,6 +334,9 @@ private:
     void ServirEnZoneLibre(const FRicocheyInputFrame& Input);
     void ResetBallOnPaddle();
 
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    double DebutVirage=0.;
+#endif
     FRicocheySimulationState State;
     TArray<FRicocheySimEventRecord> Events;
     TArray<FRicocheySimPowerUp> PowerUps;

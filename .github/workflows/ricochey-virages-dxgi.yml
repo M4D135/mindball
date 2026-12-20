@@ -1,7 +1,7 @@
 name: Ricochey Virages local - DXGI et WARP
 on:
   push:
-    branches: ['codex/virages-dxgi']
+    branches: ['codex/virages-gpu-hors-ecran']
     paths: ['source/ferro/**', 'tests/pc-virages/**', '.github/workflows/ricochey-virages-dxgi.yml']
 permissions:
   contents: read
@@ -53,6 +53,10 @@ jobs:
             Get-Content sonde/materiel.log -Tail 8
             throw 'Echec du chemin DXGI materiel'
           }
+      - name: Exclure la combinaison texture et présentation
+        run: |
+          $process = Start-Process './kit/candidat local/Ricochey.exe' -ArgumentList @('--essai-virages','--virages-texture','--virages-warp-direct','--journal',"$PWD/sonde/texture-conflit.log") -PassThru -Wait
+          if ($process.ExitCode -ne 2 -or !(Select-String -Quiet 'incompatibles' sonde/texture-conflit.log)) { throw 'Conflit texture accepte' }
       - name: Rejouer le parcours dans le kit avec Windows PowerShell
         shell: powershell
         run: |
@@ -87,6 +91,7 @@ jobs:
             preuves/**/*.log
             preuves/pad/*.ppm
             preuves/capture-*/*.rgb
+            preuves/texture-*/*.rgb
           retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
@@ -107,7 +112,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build temoin --config Release --target Ricochey ControlesViragesCPU ControleViragesWARP --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "from pathlib import Path; b=Path('temoin/Release/Ricochey.exe').read_bytes(); assert all(m.encode('utf-16-le') not in b for m in ('--essai-virages','--virages-gpu','--virages-warp-direct','--capture-virages'))"
+          python -c "from pathlib import Path; b=Path('temoin/Release/Ricochey.exe').read_bytes(); assert all(m.encode('utf-16-le') not in b for m in ('--essai-virages','--virages-gpu','--virages-warp-direct','--capture-virages','--virages-texture'))"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir temoin -C Release --output-on-failure --no-tests=error --output-junit "$PWD/temoin/ctest.xml"
           exit $LASTEXITCODE

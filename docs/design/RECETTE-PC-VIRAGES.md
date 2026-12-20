@@ -14,6 +14,16 @@ Sans `-MaterielVirages`, les tests de Virages restent logiciels. Le contrôle cl
 
 Vérifier le nom DXGI, les identifiants du vendeur et du modèle, les drapeaux, le LUID et le niveau D3D. Un adaptateur signalé comme logiciel ou distant, ou le Microsoft Basic Render Driver, est refusé. Une VM peut présenter un adaptateur virtuel. Confirmer le modèle sur le PC physique. Les 1 010 appels Present du vol caché et le contrôle de réouverture ne mesurent aucune cadence affichée.
 
+## Session sans bureau interactif
+
+Sur le PC physique, la session SSH Windows 0 peut refuser la chaîne DXGI pour une fenêtre, même cachée, avec le code 0x887A0022. Pour tester le rendu dans une texture, choisir ce contrôle explicitement dans un autre dossier.
+
+```powershell
+.\Verifier-Ricochey.ps1 -Candidat '.\candidat local' -Journaux '.\preuves-texture' -MaterielVirages -SansPresentation
+```
+
+Cette option saute les essais de présentation et conserve les sept contrôles classiques et WARP de base. Elle ajoute le parcours sur texture en WARP et sur le périphérique matériel identifié par DXGI. La fin du travail GPU est vérifiée par une requête D3D11_QUERY_EVENT. Le vol complet produit 1 010 images sans lecture CPU. Deux passages séparés enregistrent huit captures RGB chacun, à comparer entre WARP et le GPU. Les journaux doivent indiquer zéro Present. La recette qui utilise une vraie chaîne DXGI ne change jamais automatiquement de cible après un échec. L’écran, la fréquence affichée et les périphériques restent à contrôler localement.
+
 ## Essai visible, uniquement devant le PC libre
 
 Après le contrôle, garder le jeu installé fermé. Utiliser un fichier de journal neuf. La commande ouvre le menu du candidat. Choisir V ou Y et vérifier le libellé D3D11 HARDWARE. Pour quitter le vol, revenir au pont par T ou Y avant de fermer.

@@ -43,7 +43,10 @@ float4 ps(O i):SV_Target {
     return float4(1,1,0,1);
 }
 )";
-enum class Sortie { CaptureWARP, DirectWARP, Materiel };
+enum class Sortie { CaptureWARP, DirectWARP, Materiel, TextureWARP, TextureMateriel };
+constexpr bool textureQA(Sortie s){return s==Sortie::TextureWARP||s==Sortie::TextureMateriel;}
+constexpr bool presentation(Sortie s){return s==Sortie::DirectWARP||s==Sortie::Materiel;}
+constexpr bool surMateriel(Sortie s){return s==Sortie::Materiel||s==Sortie::TextureMateriel;}
 constexpr bool refuseMateriel(UINT flags,UINT vendeur,UINT modele){
     return (flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE))!=0 ||
            (vendeur==0x1414&&modele==0x008c);
@@ -71,7 +74,7 @@ struct GPU {
         const auto departGPU=virageslocal::Horloge::now();
 #endif
         const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
-        const bool materiel=sortie==Sortie::Materiel;
+        const bool materiel=surMateriel(sortie);
         const auto pilote=materiel?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
         const char* type=materiel?"HARDWARE":"WARP";
         D3D_FEATURE_LEVEL obtenu{};
@@ -120,7 +123,7 @@ struct GPU {
         };
         ok(device->CreateInputLayout(elements,2,v->GetBufferPointer(),v->GetBufferSize(),&layout),"layout");
         D3D11_TEXTURE2D_DESC t{W,H,1,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_RENDER_TARGET,0,0};
-        if(sortie==Sortie::CaptureWARP){
+        if(!presentation(sortie)){
             ok(device->CreateTexture2D(&t,nullptr,&target),"RT");
             ok(device->CreateRenderTargetView(target.Get(),nullptr,&view),"RTV");
         }
@@ -159,6 +162,27 @@ struct GPU {
         ctx->PSSetShader(ps.Get(),nullptr,0);ctx->Draw(UINT(vertices.size()),0);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    // Terminer les commandes du lot sans mapper une image ou créer de surface DXGI.
+    void terminerTexture(){
+        require(textureQA(sortie),"Attente hors recette texture");
+        D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT,0};
+        ComPtr<ID3D11Query> fin;
+        ok(device->CreateQuery(&desc,&fin),"Barriere D3D11");
+        ctx->End(fin.Get());
+        ctx->Flush();
+        const auto debut=GetTickCount64();
+        BOOL termine=FALSE;
+        for(;;){
+            const auto hr=ctx->GetData(fin.Get(),&termine,sizeof(termine),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            ok(hr,"Fin D3D11");
+            if(hr==S_OK&&termine)break;
+            require(GetTickCount64()-debut<15000,"Delai de fin D3D11");
+            Sleep(1);
+        }
+        ok(device->GetDeviceRemovedReason(),"Peripherique D3D11 retire");
+    }
+#endif
     std::vector<unsigned char> frame(const std::vector<Vert>& vertices,const Repere& camera){
         require(sortie==Sortie::CaptureWARP,"Lecture hors capture");
         dessiner(vertices,camera,view.Get());

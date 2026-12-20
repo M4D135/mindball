@@ -15,7 +15,8 @@ struct Vue {
     void relacher(){avance=action=impulsion=false;}
     Vue(bool controle,const std::shared_ptr<renduvirages::GPU>& pret,Sortie sortie,HWND parent,int w,int h)
         :vol(controle),gpu(pret?pret:std::make_shared<renduvirages::GPU>(sortie)),lecturesDepart(gpu->lectures){
-        if(sortie!=Sortie::CaptureWARP)direct=std::make_unique<Presentation>(parent,*gpu,w,h);
+        exiger(controle||!textureQA(sortie),"Texture reservee a la recette");
+        if(presentation(sortie))direct=std::make_unique<Presentation>(parent,*gpu,w,h);
         const auto depart=Horloge::now();
         using namespace volumecouloir;
         const auto& piste=vol.course.defi().piste();
@@ -74,6 +75,11 @@ struct Vue {
             // Le seul accès CPU à la chaîne est demandé par une capture QA.
             if(captureQA&&vol.temoin)*captureQA=gpu->lire(direct->tampon.Get());
             direct->presenter(*gpu,bool(vol.temoin),synchroniserQA);
+            return;
+        }
+        if(textureQA(gpu->sortie)){
+            gpu->dessiner(scene,e.oeil,gpu->view.Get());
+            if(captureQA)*captureQA=gpu->lire(gpu->target.Get());
             return;
         }
         bgr=gpu->frame(scene,e.oeil);

@@ -91,7 +91,7 @@ struct Application {
         catch(...){erreurVirages=std::current_exception();return;}
         if(virageslocal::mesures())std::printf("PROFIL ouverture %.6f\n",virageslocal::ms(debut));
         actif=true;
-        SetWindowTextW(fenetre,sortieVirages==virageslocal::Sortie::Materiel?
+        SetWindowTextW(fenetre,surMateriel(sortieVirages)?
             L"Ricochey · Virages · D3D11 HARDWARE · T pour le pont":L"Ricochey · Virages · WARP logiciel · T pour le pont");
         InvalidateRect(fenetre,nullptr,FALSE);
     }
@@ -1247,7 +1247,7 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
     DWORD style=WS_OVERLAPPEDWINDOW;
 #ifdef RICOCHEY_VIRAGES_LOCAL
-    if(a.sortieVirages!=virageslocal::Sortie::CaptureWARP)style|=WS_CLIPCHILDREN;
+    if(presentation(a.sortieVirages))style|=WS_CLIPCHILDREN;
 #endif
     auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO · Pont de départ",style,CW_USEDEFAULT,CW_USEDEFAULT,
                            r.right-r.left,r.bottom-r.top,nullptr,menu,programme,&a);
@@ -2550,7 +2550,7 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
 int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,virageslocal::Sortie mode,bool captures){
-    const bool direct=mode!=virageslocal::Sortie::CaptureWARP;
+    const bool direct=presentation(mode),texture=textureQA(mode);
     using raccordqa::exiger;
     Application a(log.parent_path()/L"ProfilAbsent"/L"Voyage-Prisme.sauve");
     a.recetteMenu=true;a.preparerVirages(mode);
@@ -2612,8 +2612,8 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
     exiger(v.pause&&v.vol.course.defi().etat().tick==0,"Pause");
     touche(VK_ESCAPE,true);
     const bool mesurer=GetEnvironmentVariableW(L"RICOCHEY_QA_CADENCE",nullptr,0)>0;
-    exiger(!mesurer||(!direct&&!captures),"Cadence reservee au banc WARP hors ecran");
-    const bool continu=mesurer||(direct&&!captures);
+    exiger(!mesurer||(!direct&&!texture&&!captures),"Cadence reservee au banc WARP hors ecran");
+    const bool continu=mesurer||((direct||texture)&&!captures);
     using Chrono=std::chrono::steady_clock;
     unsigned images=0,pasImage=0;
     Chrono::time_point debut;
@@ -2639,7 +2639,7 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
         a.pas();
         if(continu){
             if(++pasImage==2||v.vol.arret()){
-                if(direct){v.rendre();++images;pasImage=0;continue;}
+                if(direct||texture){v.rendre();++images;pasImage=0;continue;}
                 const auto departRendu=Chrono::now();
                 v.rendre();
                 const double renduMs=virageslocal::ms(departRendu);
@@ -2660,11 +2660,17 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
                 brut.write(reinterpret_cast<const char*>(rgb.data()),rgb.size());brut.close();
                 exiger(bool(brut),"Ecriture RGB");
             }
-            if(!direct)photo(nom);
+            if(!direct&&!texture)photo(nom);
             ++photos;
         }
     }
     exiger(v.vol.arrivee()&&(continu?images==1010:photos==8),"Arrivee manquante");
+    if(texture){
+        exiger(!v.direct&&v.gpu->target&&v.gpu->view&&v.bgr.empty(),"Cible de texture");
+        exiger(v.gpu->lectures==(captures?8u:0u)&&(captures||!v.gpu->staging),"Lectures de texture");
+        v.gpu->terminerTexture();
+        std::printf("HORS_ECRAN images=%u lectures=%u presents=0 fin_gpu=1\n",images+photos,v.gpu->lectures);
+    }
     if(direct){
         exiger(v.direct->presents==(captures?8u:1010u)&&v.gpu->lectures==(captures?8u:0u),"Present ou lecture CPU");
         exiger(captures||(!v.gpu->staging&&!v.gpu->target&&v.bgr.empty()),"Tampon CPU inattendu");
@@ -2785,7 +2791,7 @@ int application(HINSTANCE programme,int montrer,bool warp
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool cycle=false;
 #ifdef RICOCHEY_VIRAGES_LOCAL
-    bool gpu=false,warpDirect=false,captures=false;
+    bool gpu=false,warpDirect=false,captures=false,texture=false;
     FILE* journalVirages=nullptr;
 #endif
     bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,demoTempsReel=false,manetteTest=false,musiqueTest=false;
@@ -2798,6 +2804,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(ac==L"--essai-virages"){cycle=true;continue;}
         if(ac==L"--virages-gpu"){gpu=true;continue;}
         if(ac==L"--virages-warp-direct"){warpDirect=true;continue;}
+        if(ac==L"--virages-texture"){texture=true;continue;}
         if(ac==L"--capture-virages"){captures=true;continue;}
 #endif
         if(ac==L"--essai")test=true;
@@ -2817,7 +2824,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         using virageslocal::Sortie;
         const bool classique=test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest;
         // La copie GDI de chaque image est réservée au témoin historique caché.
-        const auto mode=gpu?Sortie::Materiel:cycle&&!warpDirect?Sortie::CaptureWARP:Sortie::DirectWARP;
+        const auto mode=texture?(gpu?Sortie::TextureMateriel:Sortie::TextureWARP):
+            gpu?Sortie::Materiel:cycle&&!warpDirect?Sortie::CaptureWARP:Sortie::DirectWARP;
         if(cycle||!classique){
             if(!cycle&&log==L"Ricochey-Essai.txt"){
                 log=std::filesystem::temp_directory_path()/(L"Ricochey-DXGI-"+std::to_wstring(GetCurrentProcessId())+
@@ -2827,7 +2835,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
             if(_wfreopen_s(&journalVirages,log.c_str(),acces,stdout)!=0)
                 throw std::runtime_error("Journal DXGI inaccessible ou deja existant");
         }
-        if((gpu&&(warpDirect||warp))||(captures&&!cycle)||((gpu||warpDirect||cycle)&&classique))
+        if((texture&&(!cycle||warpDirect))||(gpu&&(warpDirect||warp))||(captures&&!cycle)||((gpu||warpDirect||cycle)&&classique))
             throw std::runtime_error("Options Virages incompatibles");
         if(cycle)return cycleVirages(instance,log,mode,captures);
 #endif

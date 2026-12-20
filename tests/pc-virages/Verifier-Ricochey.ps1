@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Candidat,
     [Parameter(Mandatory=$true)][string]$Journaux,
     [switch]$MaterielVirages,
+    [switch]$SansPresentation,
     [switch]$EtenduCI
 )
 Set-StrictMode -Version Latest
@@ -20,6 +21,7 @@ $liste = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'candidat.json') -Raw
 if ($liste.Count -ne 56 -or @(Get-ChildItem -LiteralPath $base -File -Force -Recurse).Count -ne 56) { throw 'Contenu du candidat inattendu.' }
 $dxgi = $null -ne $liste[0].PSObject.Properties['dxgi'] -and $liste[0].dxgi
 if ($MaterielVirages -and !$dxgi) { throw 'Ancien candidat WARP, aucun test materiel des virages possible.' }
+if ($SansPresentation -and (!$dxgi -or $null -eq $liste[0].PSObject.Properties['texture'] -or !$liste[0].texture)) { throw 'Candidat texture requis.' }
 foreach ($item in $liste) {
     $chemin = Join-Path $base $item.fichier
     if ((Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash -ne $item.sha256) { throw "Empreinte incorrecte $chemin" }
@@ -82,12 +84,23 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
             Write-ResultatRicochey ($lignes -match '^DXGI vendeur=' | Select-Object -First 1)
             Write-ResultatRicochey ($lignes -match '^DXGI fin ' | Select-Object -First 1)
         }
-        if ($nom -in @('direct-warp','materiel-virages')) {
+        if ($nom -like 'texture-*') {
+            $type = if ($nom -like 'texture-gpu*') { 'HARDWARE' } else { 'WARP' }
+            $compte = if ($nom -like '*capture') { 'images=8 lectures=8' } else { 'images=1010 lectures=0' }
+            if (@($lignes -match '^VIRAGES pilote=').Count -ne 1 -or
+                !($lignes -match "^VIRAGES pilote=D3D_DRIVER_TYPE_$type creation=0x00000000 repli=non") -or
+                !($lignes -match '^DXGI vendeur=.+ niveau=B000 refus=0 nom=.+') -or
+                ($lignes -match '^DXGI (premier Present|FLIP_DISCARD)') -or
+                !($lignes -match "^HORS_ECRAN $compte presents=0 fin_gpu=1$")) { throw "Texture non qualifiee $nom" }
+            Write-ResultatRicochey ($lignes -match '^DXGI vendeur=' | Select-Object -First 1)
+            Write-ResultatRicochey ($lignes -match '^HORS_ECRAN ' | Select-Object -First 1)
+        }
+        if ($nom -in @('direct-warp','materiel-virages','texture-warp','texture-gpu')) {
             $ref = @(Get-Content -LiteralPath (Join-Path $sortie 'pad/essai.log') | Where-Object { $_ -match '^PCM ' })
             if ((($lignes -match '^PCM ') -join "`n") -cne ($ref -join "`n")) { throw "PCM divergent $nom" }
         }
-        if ($nom -in @('pad','direct-warp','materiel-virages') -and (@($lignes -match '^PCM ').Count -ne 27 -or !($lignes -match '^PASS pad Y'))) { throw 'Controle PCM incomplet' }
-        if ($nom -in @('muet','direct-muet') -and (($lignes -match '^PCM ') -or !($lignes -match '^PASS pad Confort'))) { throw 'Controle muet incomplet' }
+        if ($nom -in @('pad','direct-warp','materiel-virages','texture-warp','texture-gpu') -and (@($lignes -match '^PCM ').Count -ne 27 -or !($lignes -match '^PASS pad Y'))) { throw 'Controle PCM incomplet' }
+        if ($nom -in @('muet','direct-muet','texture-gpu-muet') -and (($lignes -match '^PCM ') -or !($lignes -match '^PASS pad Confort'))) { throw 'Controle muet incomplet' }
         if ($nom -eq 'cadence' -and @($lignes -match '^CADENCE WARP ').Count -ne 1010) { throw 'Cadence incomplete' }
     }
     if ($nom -eq 'direct3d' -or $nom -eq 'warp') {
@@ -103,7 +116,17 @@ Invoke-RecetteRicochey 'clavier' '--essai-virages'
 Invoke-RecetteRicochey 'pad' '--essai-virages' @('PAD_SON')
 Invoke-RecetteRicochey 'muet' '--essai-virages' @('PAD_SON','PAD_MUET')
 Invoke-RecetteRicochey 'cadence' '--essai-virages' @('CADENCE')
-if ($dxgi) {
+if ($SansPresentation -or ($EtenduCI -and $null -ne $liste[0].PSObject.Properties['texture'])) {
+    Write-ResultatRicochey 'Textures D3D11 hors ecran. Aucune mesure de presentation.'
+    Invoke-RecetteRicochey 'texture-warp' '--essai-virages --virages-texture' @('PAD_SON')
+    Invoke-RecetteRicochey 'texture-warp-capture' '--essai-virages --virages-texture --capture-virages'
+    if ($SansPresentation -and $MaterielVirages) {
+        Invoke-RecetteRicochey 'texture-gpu' '--essai-virages --virages-texture --virages-gpu' @('PAD_SON')
+        Invoke-RecetteRicochey 'texture-gpu-muet' '--essai-virages --virages-texture --virages-gpu' @('PAD_SON','PAD_MUET')
+        Invoke-RecetteRicochey 'texture-gpu-capture' '--essai-virages --virages-texture --virages-gpu --capture-virages'
+    }
+}
+if ($dxgi -and !$SansPresentation) {
     Invoke-RecetteRicochey 'direct-warp' '--essai-virages --virages-warp-direct' @('PAD_SON')
     Invoke-RecetteRicochey 'direct-muet' '--essai-virages --virages-warp-direct' @('PAD_SON','PAD_MUET')
     if ($EtenduCI) {
@@ -113,6 +136,10 @@ if ($dxgi) {
         if ($images.Count -ne 8) { throw 'Captures manquantes' }
         foreach ($image in $images) {
             $autre = Join-Path (Join-Path $sortie 'capture-direct') $image.Name
+            if ($null -ne $liste[0].PSObject.Properties['texture']) {
+                $texture = Join-Path (Join-Path $sortie 'texture-warp-capture') $image.Name
+                if ((Get-FileHash $image.FullName).Hash -ne (Get-FileHash $texture).Hash) { throw "Texture differente $texture" }
+            }
             if ($image.Length -ne 794880 -or (Get-FileHash $image.FullName).Hash -ne (Get-FileHash $autre).Hash) { throw "Pixels differents $autre" }
         }
         Write-ResultatRicochey 'OK 8 captures RGB WARP identiques avant habillage'

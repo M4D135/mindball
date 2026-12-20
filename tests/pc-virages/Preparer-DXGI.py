@@ -19,6 +19,7 @@ for item in liste:
             raise ValueError("Ancien exécutable WARP")
         item["sha256"] = sha
         item["dxgi"] = True
+        item["texture"] = True
     elif sha != item["sha256"]:
         raise ValueError(f"Ressource modifiée {nom}")
     (sortie / nom).parent.mkdir(exist_ok=True, parents=True)

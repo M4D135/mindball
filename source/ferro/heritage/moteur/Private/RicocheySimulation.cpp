@@ -489,9 +489,8 @@ void FRicocheySimulation::StepBallPhysics(
         BallDepthVelocity=float(vol.vitesse.dot(g.avant));
         BallSpin=FVector2D::ZeroVector;
         AxesMur=vol.axes;
-    }else
+    }else{
 #endif
-    {
     if (!BallSpin.IsNearlyZero(0.0001f))
     {
         const float BallRadiusSpin = FRicocheyOriginalArtSpec::BallGameplayRadius;
@@ -520,8 +519,9 @@ void FRicocheySimulation::StepBallPhysics(
         BallVelocity.Y *= -1.0f;
         AxesMur |= 2;
     }
-    BallDepth += (BallDepthVelocity - State.Speed) * Dt;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
     }
+#endif
     if (AxesMur!=0)
     {
         ++State.Bounces;
@@ -530,7 +530,11 @@ void FRicocheySimulation::StepBallPhysics(
     }
 
     // BallDepth est RELATIF au joueur ; BallDepthVelocity est absolue, on
-    // retranche donc l'avance du joueur.
+    // retranche donc l'avance du joueur. Le virage l'a déjà retranchée.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(DebutVirage==0.)
+#endif
+    BallDepth += (BallDepthVelocity - State.Speed) * Dt;
     if (BallDepth >= 3400.0f)
     {
         BallDepth = 3400.0f;
@@ -977,13 +981,15 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     CollectPowerUps();
 
-    if (State.Tick % 600 == 0
-#ifdef RICOCHEY_VOYAGE_VIRAGE
-        && DebutVirage==0.
-#endif
-    )
+    if (State.Tick % 600 == 0)
     {
-        State.BallVelocity += FVector2D(NextSignedUnit(), NextSignedUnit()) * 0.035f;
+        const auto variation=FVector2D(NextSignedUnit(), NextSignedUnit()) * 0.035f;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // Conserver le tirage qui cadence la campagne sans imprimer
+        // de changement de cap artificiel à la bille monde.
+        if(DebutVirage>0.)return;
+#endif
+        State.BallVelocity += variation;
         State.BallVelocity.X = FMath::Clamp(State.BallVelocity.X, -0.72f, 0.72f);
         State.BallVelocity.Y = FMath::Clamp(State.BallVelocity.Y, -0.62f, 0.62f);
     }
@@ -1077,6 +1083,10 @@ void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)
     bool volumeLibre=true;
 #if defined(RICOCHEY_FERRO_CORE)
     if(Input.SortieSphereLibre)volumeLibre=Input.SortieSphereLibre(Input.ContexteRaquette,point,z);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(volumeLibre&&Input.ServiceHorsObstacle)
+        volumeLibre=Input.ServiceHorsObstacle(Input.ContexteRaquette,point,z);
+#endif
 #endif
     if (volumeLibre&&ContactPermis(Input,point,z,point,z))
     {

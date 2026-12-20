@@ -42,6 +42,9 @@ struct EtatCockpit {
     LangueAide langue;
     consignevoyage::Phase phase;
     bool passageBoss,alternateur;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool attenteService=false;
+#endif
     bool operator==(const EtatCockpit&)const=default;
 };
 inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false,LangueAide langue=LangueAide::Francais){
@@ -62,7 +65,11 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
         int(std::clamp(e.PierceTime/7.f,0.f,1.f)*32),int(std::max(e.Speed,0.f)/10)*10,
         e.Lives,e.Score,e.Combo,demo?std::max(0,int(Partie::secondesPresentation)-int(e.Tick/120)):-1,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
         j.chargePrise()||j.chargeExpiree(),e.bBallStuck,turbo,e.bShield,confort,
-        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom),langue,phase,passage,alternateur};
+        e.Mode==ERicocheyRunMode::Infinite,j.chocCoque()>.08f,pause,std::move(nom),langue,phase,passage,alternateur
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        ,j.voyageLong()&&e.bServiceDiffere
+#endif
+    };
 }
 class Cockpit {
     HDC dc=nullptr;
@@ -169,6 +176,11 @@ public:
             cadre(x,top,284,84,RGB(33,14,46),rose);
             // Le compteur a sa propre colonne, sans recouvrir le chapitre.
             // Garder les espaces de « 106 / 160 », y compris en portrait.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(!e.ancre&&!e.nbSceaux)
+                texte(x+22,top+3,181,24,traduire(e.langue,L"TRAVERSÉE",L"PASSAGE",L"TRAVESÍA"),17,encre,true);
+            else
+#endif
             texte(x+22,top+3,181,24,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
             compteurRentre=texte(x+211,top+4,68,18,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),9,calme,true,true);
             if(e.chapitre==0&&e.ancre)for(int j=0;j<6;++j)
@@ -191,6 +203,10 @@ public:
                 e.cibles==6?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):
                 tr(L"BRISE LES SIX CIBLES",L"BREAK ALL SIX TARGETS",L"ROMPE LOS SEIS BLANCOS");
             aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0,e.alternateur);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(e.attenteService)aide=tr(L"DÉPLACE LA RAQUETTE POUR SERVIR",L"MOVE THE PADDLE TO SERVE",L"MUEVE LA PALA PARA SACAR");
+            if(e.vies<=0)aide.clear();
+#endif
             if(e.nbSceaux){
                 const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
                     e.sceaux==e.nbSceaux?tr(L"OUVERTURE DU SAS",L"AIRLOCK OPENING",L"ABRIENDO LA ESCLUSA"):

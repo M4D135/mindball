@@ -32,6 +32,12 @@ inline Refraction refraction(const scene::Scene& plan,const Partie& jeu,const fx
         const auto projeter=[&](FVector2D p){
             const auto x=float(p.X)*std::max(40.f,c.monde.x-a);
             const auto y=-float(p.Y)*std::max(40.f,c.monde.y-a);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            constexpr float profondeur=FRicocheyOriginalArtSpec::PaddleDepth;
+            const float z=float(simulation.Travel)+profondeur;
+            if(optiquevirage::actif(c,z+profondeur*.5f))
+                return optiquevirage::raquette(c,x,y,a,z);
+#endif
             return scene::V{.5f+(x-c.oeil.x)*l,.5f+(y-c.oeil.y)*h,a*l,a*h};
         };
         r.cadres[0]=projeter(simulation.Paddle);

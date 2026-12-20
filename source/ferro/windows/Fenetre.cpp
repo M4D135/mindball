@@ -180,7 +180,11 @@ struct Application {
         accueil().dessiner(dc,sasPrincipal(),pont.image());
 #ifdef RICOCHEY_VIRAGES_LOCAL
         SetBkColor(dc,RGB(12,68,90));SetTextColor(dc,RGB(255,255,255));
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const auto badge=L" VOYAGE LOCAL  ·  PROFIL DE TEST ";
+#else
         const auto badge=L" V / Y   VIRAGES  ·  LOCAL ";
+#endif
         TextOutW(dc,12,8,badge,lstrlenW(badge));
 #endif
     }
@@ -2729,7 +2733,11 @@ int application(HINSTANCE programme,int montrer,bool warp
 ){
 #ifdef RICOCHEY_VIRAGES_LOCAL
     // Profil de travail distinct pour les modes classiques, jamais celui du joueur.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    Application a(std::filesystem::temp_directory_path()/L"Ricochey-Voyage-Local"/L"Voyage-Prisme.sauve",true);
+#else
     Application a(std::filesystem::temp_directory_path()/L"Ricochey-Virages-Local"/L"Voyage-Prisme.sauve",true);
+#endif
     a.preparerVirages(mode);
 #else
     Application a(win::destinationVoyage(),true);

@@ -1215,6 +1215,26 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
         return true;
     };
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(!PoseForcee&&voyageLong())commandes.ServiceHorsObstacle=[](const void* ctx,FVector2D q,double z){
+        // Le centre peut être à l'air libre alors que la bille touche
+        // encore un obstacle mobile. Réutiliser la même enveloppe qu'en
+        // vol au tick du service. Aucun changement des vrais renvois.
+        const auto& p=*static_cast<const Partie*>(ctx);
+        const auto m=p.monde();
+        const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+        for(const auto& [niveau,origine]:{std::pair{&p.stage(),0.},std::pair{p.suivant(),double(p.stage().Span)}}){
+            if(!niveau)continue;
+            for(int i=0;i<niveau->Obstacles.Num();++i){
+                const auto& o=niveau->Obstacles[i];
+                if(o.Mode!="move_ab"||p.casse(i,origine!=0.))continue;
+                const double face=origine+o.Z,dos=face+std::clamp(o.Depth,10.f,700.f);
+                if(z>face-BallRadius&&z<dos+BallRadius&&p.BallHitsObstacle(o,xy,p.temps(),m))return false;
+            }
+        }
+        return true;
+    };
+#endif
     if(!PoseForcee&&avant.bBallStuck){
         commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
             return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);

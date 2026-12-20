@@ -39,3 +39,18 @@ jobs:
             vol/ProfilVirageVoyage-*/*.sauve
             vol/Ricochey-*.txt
           retention-days: 14
+  ordinaire:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Vérifier la version sans aucune option de développement
+        run: |
+          cmake -S source/ferro/windows -B normal -A x64
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build normal --config Release --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          ctest --test-dir normal -C Release --output-on-failure

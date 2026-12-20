@@ -27,7 +27,6 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     son::volumes(.7f,.55f);
     verifier(a.choisirVoyage(Application::R::CreerCapsules,false,{},0x5ba9df300001ULL),
              "Creation du Voyage V3");
-    SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(320,207));
     out<<"ENDURANCE demande="<<(warp?"WARP":"HARDWARE")<<" texture 320x207, pas 120 Hz, PCM sans sortie, sans Present"<<std::endl;
     a.rendu=std::make_unique<win::Moteur>(nullptr,warp,ressources());
     out<<"pilote=D3D_DRIVER_TYPE_"<<(a.rendu->warp()?"WARP":"HARDWARE")<<std::endl;
@@ -47,7 +46,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     constexpr int trames=son::detail::frequence/120;
     std::array<float,2*trames> pcm{};
     const auto image=[&](const wchar_t* capture=nullptr){
-        if(capture)SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+        if(!capture)SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(320,207));
         const auto t=Horloge::now();
         a.dessiner(1.f/60.f,true,false);
         // Synchronisation explicite à chaque échantillon, pas de cadence déduite.
@@ -55,7 +54,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         verifier(pixels>100,"Image D3D11 vide");
         pireRendu=std::max(pireRendu,ms(t));
         ++images;
-        if(capture)SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(320,207));
+        if(!capture)SendMessageW(fenetre,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
     };
     const auto bilan=[&](const char* phase){
         const auto processus=GetCurrentProcess();
@@ -73,16 +72,21 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
            <<" max_mixage_ms="<<pirePCM<<" max_R_ms="<<pireReprise<<" max_stationnaire_pas="<<maxSansAvance
            <<" pcm_non_nul="<<avecSon<<" reel_s="<<ms(debut)/1000.<<std::endl;
     };
+    unsigned echecsIci=0,serieMax=0;
     const auto avancer=[&](bool rater){
         const auto& e=a.jeu.etat();
         const auto avant=e.Tick;
         const int section=e.Stage;
         const auto z=e.Travel;
         const auto cmd=a.jeu.pilote();
-        const int x=rater?(e.Ball.X>0?0:320):int(std::lround((1.+cmd.PaddleX)*a.w*.5));
-        const int y=rater?(e.Ball.Y>0?207:0):int(std::lround((1.-cmd.PaddleY)*a.h*.5));
+        // Même grille souris que le client de départ. Les mesures à 320 px ne
+        // doivent pas quantifier la visée. Changer légèrement de visée après
+        // un échec évite de répéter la même commande au même pas indéfiniment.
+        const int ecart=echecsIci<2?0:(echecsIci%2?1:-1)*(1+int(echecsIci/2)%6);
+        const int x=rater?(e.Ball.X>0?0:a.w):std::clamp(int(std::lround((1.+cmd.PaddleX)*a.w*.5))+ecart,0,int(a.w));
+        const int y=rater?(e.Ball.Y>0?a.h:0):int(std::lround((1.-cmd.PaddleY)*a.h*.5));
         SendMessageW(fenetre,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
-        if(!rater&&!a.avanceBis)SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
+        if(!a.avanceBis)SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
         if(e.bBallStuck){
             SendMessageW(fenetre,WM_KEYUP,VK_SPACE,0);
             SendMessageW(fenetre,WM_KEYDOWN,VK_SPACE,0);
@@ -93,6 +97,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         pirePas=std::max(pirePas,duree);
         ++pas;
         if(section!=a.jeu.etat().Stage){
+            echecsIci=0;
             ++raccords;pireRaccord=std::max(pireRaccord,duree);
             verifier(!a.echecV3&&a.depotV3.lire().point==a.jeu.pointVoyageLoot(),"Checkpoint manque");
             bilan("SAS");
@@ -121,11 +126,17 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         pireReprise=std::max(pireReprise,ms(t));
         verifier(!a.jeu.perdu()&&a.jeu.sauvegardeVoyage()==p->reprise&&a.jeu.etat().Travel==0.
                  &&a.jeu.pointVoyageLoot()==p&&!a.pause&&a.actif,"Reprise R depuis le dernier sas");
+        serieMax=std::max(serieMax,++echecsIci);
         ++reprises;sansAvance=0;
     };
     image();bilan("DEBUT");
-    for(int i=0;i<60000&&!a.jeu.perdu();++i)avancer(true);
-    verifier(a.jeu.perdu(),"Echec non obtenu");
+    for(int i=0;i<60000&&a.jeu.etat().Stage==0&&!a.jeu.perdu();++i)avancer(false);
+    const auto sasDeux=a.depotV3.lire().point;
+    verifier(sasDeux&&sasDeux->reprise.section==1&&a.jeu.etat().Stage==1&&!a.jeu.perdu(),"Sas 2 absent");
+    for(int i=0;i<60000&&!a.jeu.perdu()&&a.jeu.etat().Stage==1;++i)
+        avancer(a.jeu.etat().Travel>4000.);
+    verifier(a.jeu.perdu()&&a.jeu.etat().Stage==1&&a.jeu.etat().Travel>4000.&&
+             a.depotV3.lire().point==sasDeux,"Defaite en courbe ou sauvegarde du sas 2 incorrecte");
     const auto tickFin=a.jeu.etat().Tick;
     for(int i=0;i<120;++i)verifier(!a.pas()&&a.jeu.etat().Tick==tickFin,"Fin instable");
     image(L"fin-partie.bmp");
@@ -133,6 +144,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
              "Aide de reprise manquante");
     bilan("FIN_VIES");
     rejouer();
+    verifier(a.jeu.etat().Stage==1&&a.jeu.pointVoyageLoot()==sasDeux,"Mauvais sas apres R");
     avancer(false);image(L"reprise.bmp");bilan("REPRISE");
     constexpr unsigned duree=15*60*120;
     for(unsigned i=1;i<=duree;++i){
@@ -153,6 +165,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         if(i%3600==0)bilan("VOL");
         if(a.jeu.perdu())rejouer();
     }
+    out<<"SERIE_MAX echecs_au_meme_sas="<<serieMax<<std::endl;
     verifier(raccords>=2&&photos==3&&avecSon&&images>=450&&!a.profilVitesse&&!a.point,"Endurance incomplete");
     SendMessageW(fenetre,WM_KEYDOWN,'T',0);
     verifier(!a.actif&&!a.rendu&&!IsWindowVisible(fenetre),"Retour au titre");

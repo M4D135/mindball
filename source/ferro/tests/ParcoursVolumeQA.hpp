@@ -26,6 +26,15 @@ public:
     void pas(FRicocheyInputFrame in){
         if(resultat_!=Issue::EnCours)return;
         jeu->pas(in);
+        if(mobile){
+            for(const auto& e:jeu->contacts()){
+                if(e.genre==Event::NavetteSuspendue||e.genre==Event::Budget){
+                    resultat_=Issue::Indecidable;return;
+                }
+                if(e.genre==Event::PerteNavette)resultat_=Issue::Rate;
+            }
+            if(resultat_==Issue::Rate)return;
+        }
         if(jeu->etat().termine){
             const auto& ev=jeu->contacts();
             resultat_=std::count_if(ev.begin(),ev.end(),[](auto e){return e.genre==Event::Sortie;})==1&&

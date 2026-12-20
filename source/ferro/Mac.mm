@@ -28,6 +28,9 @@
 #include "VolumeCouloir.hpp"
 #include "tests/DefiVolumeRecette.hpp"
 #include "tests/RaccordQA.hpp"
+#ifdef RICOCHEY_VIRAGES_LOCAL
+#include "ViragesLocal.hpp"
+#endif
 #endif
 #include "Profil.hpp"
 #include "VoyageLootUI.hpp"
@@ -260,6 +263,11 @@ struct PorteGPU {
     int orientationApresPleinEcran; // 0 aucune, 1 portrait, 2 paysage
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     id<MTLRenderPipelineState> renduVolume;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    std::unique_ptr<virageslocal::Session> virages;
+    bool impulsionLocale;
+    bool recetteMenu,retourMenu,ancienConfort;
+#endif
     std::shared_ptr<challenger::Defi> defiQA;
     std::unique_ptr<raccordqa::Sequence> raccordVolumeQA;
     volumecouloir::DirectionBanc defiDirectionQA;
@@ -342,6 +350,13 @@ struct PorteGPU {
     }
 #endif
     NSString* cheminProfil=nil;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    recetteMenu=test&&envDefi[@"RICOCHEY_QA_MENU_VIRAGES"]!=nil;
+    if(recetteMenu){
+        bitume::verifier(!directionDefi&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Recette locale hors écran uniquement");
+        self.frame=NSMakeRect(0,0,640,414);
+    }
+#else
     if(!test){
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
         auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey FERRO" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
@@ -372,7 +387,12 @@ struct PorteGPU {
         }
     }
 #endif
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    etat.routeVoyageV3=false;etat.baremeScore=2;
+#else
     etat.routeVoyageV3=!test;
+#endif
     if(etat.routeVoyageV3&&!cheminProfil)etat.natureVoyageV3=routevoyage::EtatV3::Invalide;
     if(cheminProfil){
         profil.emplace(cheminProfil.UTF8String);
@@ -476,7 +496,11 @@ struct PorteGPU {
     file=[gpu newCommandQueue];
     MTLCompileOptions* optionsJeu=nil;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const bool volume=true;
+#else
     const bool volume=defiAutoriseQA||(poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] hasPrefix:@"volume-"]);
+#endif
     ondeAxialeQA=test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ONDE_AXIALE"] isEqualToString:@"oui"];
     captureFrontQA=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CAPTURE_FRONT"]!=nil;
     NSString* angleFront=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CAPTURE_FRONT"];
@@ -623,7 +647,11 @@ struct PorteGPU {
     }
     position=CGPointMake(.5,.5);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(!defiAutoriseQA)
+    if(!defiAutoriseQA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+       &&!recetteMenu
+#endif
+    )
 #endif
     audio=son::ouvrir();
     [self appliquerAudio];
@@ -656,6 +684,9 @@ struct PorteGPU {
     // Perdre le focus (notifications, autre fenêtre) n'est pas quitter
     // un vol demandé explicitement. La démo d'attente reste annulable.
     if(!attract.presentation())[self gesteAttract];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(virages)etat.ecran=ui::Ecran::Pause;
+#endif
     [self entreesClavierRelachees];
     toucheDemo=USHRT_MAX;sourisReperee=false;
 }
@@ -730,6 +761,9 @@ struct PorteGPU {
 -(void)entreesClavierRelachees {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     defiServiceQA=false;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    impulsionLocale=false;
+#endif
 #endif
     avance=boost=lance=avanceTouche=boostTouche=left=right=haut=bas=NO;
 }
@@ -1122,7 +1156,7 @@ struct PorteGPU {
         case A::Options:etat.ecran=E::Options;break;
         case A::Aide:etat.aideEnPause=etat.ecran==E::Pause;etat.ecran=E::Aide;break;
         case A::MiseAJour:
-#if !defined(RICOCHEY_STORE_PREFLIGHT)
+#if !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_VIRAGES_LOCAL)
             if(!test&&(etat.ecran==E::Titre||etat.ecran==E::Options))miseajour::ouvrir(self.window,etat.langue);
 #endif
             break;
@@ -1210,6 +1244,35 @@ struct PorteGPU {
 }
 -(void)keyDown:(NSEvent*)e{
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(!e.isARepeat&&!(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption))){
+        auto k=e.charactersIgnoringModifiers.lowercaseString;
+        if(!defiAutoriseQA&&etat.ecran==ui::Ecran::Titre&&[k isEqualToString:@"v"]){
+            [self gesteAttract];
+            virages=std::make_unique<virageslocal::Session>(recetteMenu);
+            defiDirectionQA=volumecouloir::DirectionBanc::combine;
+            defiQA=virages->course.instance();defiAutoriseQA=true;
+            ancienConfort=etat.confort;etat.confort=true;
+            [self entreesClavierRelachees];position=CGPointMake(.5,.5);defiTempsQA=0.;
+            bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Matériaux du tunnel indisponibles");
+            etat.ecran=ui::Ecran::Jeu;partieProfil=false;effetsVisuels={};
+            return;
+        }
+        if(virages&&[k isEqualToString:@"t"]){
+            defiQA.reset();virages.reset();defiAutoriseQA=false;
+            [self entreesClavierRelachees];defiTempsQA=0.;etat.confort=ancienConfort;
+            etat.ecran=ui::Ecran::Titre;[self gesteAttract];retourMenu=true;
+            return;
+        }
+        if(virages&&[k isEqualToString:@"r"]){
+            if(virages->reprendre()){
+                defiQA=virages->course.instance();defiTempsQA=0.;etat.ecran=ui::Ecran::Jeu;
+                [self entreesClavierRelachees];position=CGPointMake(.5,.5);
+            }
+            return;
+        }
+    }
+#endif
     if(defiAutoriseQA&&!(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption))){
         switch(e.keyCode){
             case 53:
@@ -1217,7 +1280,11 @@ struct PorteGPU {
                     etat.ecran=etat.ecran==ui::Ecran::Pause?ui::Ecran::Jeu:ui::Ecran::Pause;
                     [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
                 }return;
-            case 36:case 76:defiServiceQA=true;return;
+            case 36:case 76:
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                if(virages&&!e.isARepeat&&etat.ecran==ui::Ecran::Jeu)impulsionLocale=true;
+#endif
+                defiServiceQA=true;return;
             case 49:avanceTouche=YES;return;
             case 123:left=YES;return;
             case 124:right=YES;return;
@@ -1402,6 +1469,17 @@ struct PorteGPU {
         auto t=CACurrentMediaTime();
         const double dt=ancien?std::min(t-ancien,.1):0;ancien=t;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(recetteMenu&&(images==2||(virages&&virages->arrivee()))){
+            const bool lancer=images==2;
+            bitume::verifier(!lancer||(etat.ecran==E::Titre&&!virages&&!profil),"Titre initial absent");
+            NSString* lettre=lancer?@"v":@"t";
+            [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:t
+                windowNumber:self.window.windowNumber context:nil characters:lettre charactersIgnoringModifiers:lettre
+                isARepeat:NO keyCode:lancer?9:17]];
+            bitume::verifier(lancer?bool(virages):retourMenu,"Transition depuis le titre absente");
+        }
+#endif
         if(defiAutoriseQA&&!defiQA){
             bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Support de matériaux du défi indisponible");
             defiQA=raccordVolumeQA?raccordVolumeQA->course.instance():std::make_shared<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA,navetteVolumeQA);
@@ -1973,7 +2051,7 @@ struct PorteGPU {
             if(verifierRaccord)partie.poseQA(partie.stage().Span-150,1000,0,139);
 #endif
         }
-        if(!test){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
+        if(!test&&!defiActif){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
         // Plus de lancement implicite d’un ancien épisode au titre public.
         const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
         if(demoStage>=0)[self demarrerAttract:demoStage];
@@ -2004,6 +2082,30 @@ struct PorteGPU {
                     frappe(NSEventTypeKeyDown,49,@" ");
                 }
             }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(virages){
+                if(recetteMenu&&virages->perdu())frappe(NSEventTypeKeyDown,15,@"r");
+                if(etat.ecran==E::Jeu){
+                    defiTempsQA=recetteMenu?32*challenger::dt:std::min(.1,defiTempsQA+dt);
+                    while(defiTempsQA>=challenger::dt&&!virages->arret()){
+                        if(recetteMenu){
+                            const auto o=virages->suivant();
+                            const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
+                            [self mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
+                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f]];
+                            if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
+                            if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                        }
+                        FRicocheyInputFrame in{};
+                        Partie::souris(in,position.x,position.y,1,1);
+                        in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA||impulsionLocale;
+                        impulsionLocale=false;
+                        virages->pas(in);defiTempsQA-=challenger::dt;
+                        if(recetteMenu&&virages->temoin->photo())break;
+                    }
+                }
+            }else
+#endif
             if(raccordVolumeQA){
                 auto& seq=*raccordVolumeQA;
                 if(seq.perdu())frappe(NSEventTypeKeyDown,15,@"r");
@@ -3183,6 +3285,13 @@ struct PorteGPU {
                     titre=@"Ascenseur franchi · navette et raquette";
                 else titre=@"Essai navette · ascenseur mobile";
             }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(virages) titre=virages->arrivee()?@"Arrivée · T pour revenir au pont":
+                virages->perdu()?@"Perdu · R pour repartir · T pour le pont":
+                virages->arret()?@"Passage incertain · T pour le pont":
+                etat.ecran==E::Pause?@"Pause · Échap reprend · T pour le pont":
+                @"Virages · T pour le pont";
+#endif
             [titre drawAtPoint:NSMakePoint(16,14) withAttributes:style];
             [@"Espace avance · Entrée sert/attrape · Souris vise · Échap pause"
                 drawAtPoint:NSMakePoint(16,a.height-27) withAttributes:style];
@@ -3190,6 +3299,16 @@ struct PorteGPU {
         }else
 #endif
         menu.dessiner(toile.ctx,a.width,a.height,affichage,partie);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(etat.ecran==E::Titre){
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES]];
+            [@"  V   VIRAGES  ·  LOCAL  " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:@{
+                NSFontAttributeName:[NSFont boldSystemFontOfSize:13],NSForegroundColorAttributeName:NSColor.whiteColor,
+                NSBackgroundColorAttributeName:[NSColor colorWithRed:.06 green:.28 blue:.36 alpha:1]}];
+            [NSGraphicsContext restoreGraphicsState];
+        }
+#endif
         [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:CGBitmapContextGetData(toile.ctx) bytesPerRow:w*4];
         [enc setRenderPipelineState:tableau];[enc setDepthStencilState:sansProfondeur];
         [enc setVertexBytes:rect length:sizeof rect atIndex:0];
@@ -3236,6 +3355,12 @@ struct PorteGPU {
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* photoClavier=photoNavette;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(recetteMenu&&dossier){
+            if(images==1||retourMenu)photoClavier=retourMenu?@"Pont-retour.png":@"Pont.png";
+            if(virages&&virages->temoin->photo())photoClavier=[NSString stringWithFormat:@"Vol-%04u.png",defiQA->etat().tick];
+        }
+#endif
         if(raccordVolumeQA&&dossier&&raccordVolumeQA->photo())
             photoClavier=[NSString stringWithFormat:@"Raccord-%u-%04u.png",raccordVolumeQA->course.reprises(),defiQA->etat().tick];
         if(navetteVolumeQA&&dossier&&defiQA){
@@ -3346,6 +3471,12 @@ struct PorteGPU {
         }
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(recetteMenu&&retourMenu){
+            bitume::verifier(!profil&&!defiQA&&!virages&&etat.ecran==E::Titre,"Retour au pont invalide");
+            printf("PASS menu V, perte, R, arrivee, T, titre, profil absent.\n");exit(0);
+        }
+#endif
         if(raccordVolumeQA&&raccordVolumeQA->fin()){
             raccordVolumeQA->valider();
             bitume::verifier(!profil&&(!dossier||captures==8),"Raccord : profil ou captures incorrects");
@@ -3623,13 +3754,16 @@ int main(int argc,char** argv){
             auto barre=[NSMenu new];auto application=[NSMenuItem new];[barre addItem:application];
             auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter Ricochey" action:@selector(terminate:) keyEquivalent:@"q"];application.submenu=commandes;app.mainMenu=barre;
             win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@"Ricochey · FERRO";
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            win.title=@"Ricochey · Virages locaux · V depuis le pont · Sans sauvegarde";
+#endif
             win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(essai&&std::getenv("RICOCHEY_QA_HORS_ECRAN")){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                const unsigned limite=([NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
+                const unsigned limite=(std::getenv("RICOCHEY_QA_MENU_VIRAGES")||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
                 for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }

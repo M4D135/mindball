@@ -6,7 +6,7 @@
 namespace reliefparoi {
 // La grille est commune aux hôtes. Ses coordonnées sont (transversal, Z)
 // normalisées dans [-.5,.5]. Le calcul de relief est dans le vertex shader.
-inline constexpr int travers=24, longueur=104;
+inline constexpr int travers=48, longueur=128;
 inline constexpr float profondeurMax=26.f, vitesse=2030.f, train=368.f;
 inline float rayon(float age){return vitesse*std::clamp(age,0.f,1.f);}
 inline float portee(float phase){
@@ -43,7 +43,7 @@ Intervalle zone(const V& centre,const V& taille,int face,const V& onde){
 }
 template<class V>
 int face(const V& centre,const V& taille,const V& demi,const V& onde){
-    if(onde.w<=0.f||taille.z<=180.f)return 0;
+    if(onde.w<=.001f||taille.z<=180.f)return 0;
     int f=0;
     // Les vitrages de serre et leur fond en retrait restent rigides.
     if(taille.x<=5.f&&std::abs(std::abs(centre.x)-demi.x)<=4.f)f=centre.x<0.f?-1:1;

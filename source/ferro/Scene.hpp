@@ -486,9 +486,14 @@ struct Scene {
             if(p.reste<=0)continue;
             const float distance=p.p.z-vue.oeil.z;
             if(distance<60||distance>9000)continue;
-            const float f=p.reste/p.duree, t=p.taille*(.35f+.65f*f);
+            // Le volume n'est que le support du point rond dessiné par le
+            // shader. Entrée progressive, sans surbrillance blanche HDR.
+            const float f=p.reste/p.duree;
+            const float t=p.taille*.64f*(.35f+.65f*f)*std::min(1.f,(p.duree-p.reste)/.045f);
+            if(t<.05f)continue;
+            const float intensite=.65f+.68f*f;
             poser(Bloc,Etincelle,{p.p.x,p.p.y,p.p.z},{t,t,t},
-                {p.c.x*9,p.c.y*9,p.c.z*9,1});
+                {p.c.x*intensite,p.c.y*intensite,p.c.z*intensite,1});
         }
         // On sélectionne les ombres proches en profondeur, pour ne pas
         // accumuler une boîte noire par objet opaque de toute la scène.

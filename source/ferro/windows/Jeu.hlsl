@@ -621,6 +621,11 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
         c *= .53f+.48f*saturate(dot(n,l));
         c += spec*.7f+g*.24f;
         }
+    } else if(mat==10){
+        const float3 rayon=normalize(q-oeil.xyz);
+        const float r=length(cross(centre.xyz-oeil.xyz,rayon))/max(.5f*taille.x,.001f);
+        if(r>=1.f)discard;
+        c=teinte.rgb*(1.f-.55f*smoothstep(.22f,1.f,r));
     } else if(mat==6) {
         c *= .4f+.7f*g;
     } else {
@@ -636,13 +641,13 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
         c*=1.f-.46f*joint-.18f*gravure;
         c+=teinte.rgb*(.16f*biseautage+.085f*gravure);
     }
-    if(impact.w>.0001f&&mat<10){
+    if(impact.w>.0001f&&mat<=3){
         const float3 delta=impact.xyz-q;
         const float distanceImpact=length(delta);
-        const float atteinte=1.f-smoothstep(18.f,125.f,distanceImpact);
+        const float atteinte=1.f-smoothstep(0.f,max(.001f,eclat.w),distanceImpact);
         const float inclinaison=.18f+.82f*abs(dot(n,delta/max(distanceImpact,1.f)));
         const float attenuation=1.f+dot(delta,delta)/90000.f;
-        c+=eclat.rgb*(impact.w*1.35f*atteinte*atteinte*inclinaison/attenuation);
+        c+=eclat.rgb*(impact.w*.48f*atteinte*atteinte*inclinaison/attenuation);
     }
     // Garder le niveau des noirs de la version rendue précédente tant
     // que les masques ORME n'ont pas été transférés. Le miroir reste HDR.

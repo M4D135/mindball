@@ -265,14 +265,16 @@ struct Effets {
             e.taille=3.2f+5.f*std::abs(alea());e.c=c;
         }
     }
-    void amorcerOnde(V p){
+    bool amorcerOnde(V p){
         // Ne pas téléporter un front encore visible sur le prochain choc.
         // Avec deux fronts actifs, on laisse terminer les deux animations.
         // Une seule naissance si deux résolutions décrivent le même choc.
         for(const auto& f:fronts)
-            if(f.age==0.f&&std::hypot(p.x-f.origine.x,p.y-f.origine.y,p.z-f.origine.z)<.001f)return;
+            if(f.age==0.f&&std::hypot(p.x-f.origine.x,p.y-f.origine.y,p.z-f.origine.z)<.001f)return false;
         auto libre=std::find_if(fronts.begin(),fronts.end(),[](auto& f){return f.age>=1.f;});
-        if(libre!=fronts.end())*libre={p,0.f};
+        if(libre==fronts.end())return false;
+        *libre={p,0.f};
+        return true;
     }
     V onde(bool confort,int indice=0) const {
         const auto& f=fronts[indice==1?1:0];
@@ -283,9 +285,10 @@ struct Effets {
             impact.position=p;impact.teinte=c*.74f+V{1,1,1,0}*.26f;
             ageImpact=0;force=std::clamp(streng,.2f,1.f);
         }
-        if(!confort)amorcerOnde(p);
         ++generation;
-        lancer(p,c,compte,streng,t*7u+13u,confort);
+        // Un choc rapproché ne rajoute pas de gerbe devant la bille
+        // lorsque les deux fronts sont déjà visibles.
+        if(!confort&&amorcerOnde(p))lancer(p,c,std::min(5,compte),streng,t*7u+13u,false);
     }
     void pas(const Partie& j,V neon,bool confort){
         using E=ERicocheySimEvent;
@@ -311,16 +314,19 @@ struct Effets {
             switch(e.Type){
                 case E::WallBounce:
                     p=impactParoi(e,a.Travel,monde);
-                    if(!confort)amorcerOnde(p);
-                    lancer(p,neon,5,.45f,t,confort);break;
+                    if(!confort&&amorcerOnde(p))lancer(p,neon,3,.45f,t,false);
+                    break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
-                case E::PaddleCatch:
+                case E::PaddleCatch:{
+                    const bool rapprochee=prise>.55f;
                     prise=1;
                     qualite=e.bClutch||e.Aux==2?2:e.Aux==1?1:0;
-                    if(qualite==2)lancer(p,{.95f,.98f,1,0},16,1,t*5u,confort);
-                    else if(qualite==1)lancer(p,{.35f,1,.74f,0},11,.76f,t*5u,confort);
-                    else lancer(p,neon,7,.58f,t*5u,confort);
+                    if(rapprochee)break; // Conserver la prise, éviter le cumul devant la raquette.
+                    if(qualite==2)lancer(p,{.95f,.98f,1,0},7,1,t*5u,confort);
+                    else if(qualite==1)lancer(p,{.35f,1,.74f,0},5,.76f,t*5u,confort);
+                    else lancer(p,neon,3,.58f,t*5u,confort);
                     break;
+                }
                 case E::PaddleMiss:dernierePerte=e.Ball;danger=1;break;
                 case E::Timeout:dernierePerte={0,.12};[[fallthrough]];
                 case E::GateHit:danger=std::max(.85f,danger);break;
@@ -387,6 +393,8 @@ struct Effets {
     }
     Lumiere lumiere(bool confort) const{
         auto l=impact;
+        // Le rayon de lumière ne peut pas devancer le front géométrique.
+        l.teinte.w=std::min(125.f,ageImpact*(2030.f/1.18f));
         l.position.w=confort?0.f:.84f*force*lisse(ageImpact/monteeImpact)*
             lisse((dureeImpact-ageImpact)/(dureeImpact-monteeImpact));
         return l;

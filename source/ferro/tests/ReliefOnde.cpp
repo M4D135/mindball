@@ -59,6 +59,10 @@ void verifierPose(const Partie& jeu,const fx::Effets& trace,fx::V p){
             assert(x.forme==y.forme&&x.secteur==y.secteur&&x.porte==y.porte);
             assert(std::memcmp(&x.pose,&y.pose,sizeof(x.pose))==0);
             if(int(x.pose.centre.w)==scene::Chrome)++billes;
+            if(int(x.pose.centre.w)==scene::Etincelle){
+                const auto t=x.pose.teinte;
+                assert(std::max({t.x,t.y,t.z})<=1.331f);
+            }
         }
         assert(billes>0);
         const auto& r=a.reflet;
@@ -128,4 +132,6 @@ int main(){
         }
     }
     assert(poses==3);
+    std::printf("T3441 éclats actifs %u / %u\n",trace.nombre(),fx::Effets::Max);
+    assert(trace.nombre()<fx::Effets::Max/2);
 }

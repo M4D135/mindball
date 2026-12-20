@@ -167,12 +167,14 @@ void retenter(const fs::path& base,bool concurrent){
     const auto limite=std::chrono::steady_clock::now()+5s;
     while(file.occupee()&&std::chrono::steady_clock::now()<limite)std::this_thread::sleep_for(1ms);
     exiger(file.erreur()&&!file.occupee()&&reprise(base,0),"perte du temoin apres erreur");
-    if(concurrent)exiger(d.sauver(sas(4),sas(0)),"point concurrent");
+    exiger(!file.proposerEnVol(sas(4),sas(1))&&file.proposerEnVol(sas(4),sas(3))&&file.erreur(),
+           "sas suivant perdu ou chaine invalide acceptee");
+    if(concurrent)exiger(d.sauver(sas(5),sas(0)),"point concurrent");
     exiger(file.retenter(),"nouvel essai impossible");
     if(concurrent){
-        exiger(!file.vider()&&reprise(base,4)&&ordre==std::vector<int>{1,1},"ecrasement concurrent");
+        exiger(!file.vider()&&reprise(base,5)&&ordre==std::vector<int>{1,1},"ecrasement concurrent");
     }else{
-        exiger(file.vider()&&!file.retenter()&&reprise(base,3)&&ordre==std::vector<int>{1,1,2,3},"ordre au nouvel essai");
+        exiger(file.vider()&&!file.retenter()&&reprise(base,4)&&ordre==std::vector<int>{1,1,2,3,4},"ordre au nouvel essai");
     }
 }
 #endif
@@ -218,7 +220,7 @@ int main(){
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         retenter(d.racine/L"essai",false);
         retenter(d.racine/L"conflit",true);
-        std::puts("V3 nouvel essai 1/1/2/3 dans l'ordre et refus de remplacer un point concurrent.");
+        std::puts("V3 nouvel essai 1/1/2/3/4 avec un sas apres panne et refus de remplacer un point concurrent.");
 #endif
         return 0;
     }catch(const std::exception& e){

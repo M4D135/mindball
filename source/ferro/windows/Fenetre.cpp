@@ -394,6 +394,9 @@ struct Application {
             afficherTitreVol();
             return;
         }
+        // Un nouveau vol doit adopter le format client réel. WM_SIZE
+        // minimisé annonce (0,0). T et la fermeture restent possibles.
+        if((suiteV3==Rejouer||suiteV3==Infini)&&(!w||!h))return;
         const int ordre=std::exchange(suiteV3,0);
         avisV3=win::AvisSauvegarde::Aucun;
         echecV3=false;
@@ -442,18 +445,26 @@ struct Application {
 #ifdef RICOCHEY_VOYAGE_VIRAGE
             // lectureV3 suit la dernière demande en vol. Le dépôt compare
             // toujours son prédécesseur avec le fichier réellement présent.
-            if(echecV3)return;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             const auto debut=std::chrono::steady_clock::now();
 #endif
-            echecV3=!(fileV3?fileV3->proposer(p,lectureV3.point):ecrireV3(p,lectureV3.point));
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            if(echecV3&&!fileV3)return;
+            const bool retenu=fileV3?fileV3->proposerEnVol(p,lectureV3.point):ecrireV3(p,lectureV3.point);
+            echecV3=!retenu||(fileV3&&fileV3->erreur());
+#else
+            if(echecV3)return;
+            const bool retenu=fileV3?fileV3->proposer(p,lectureV3.point):ecrireV3(p,lectureV3.point);
+            echecV3=!retenu;
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             blocageV3=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-debut).count();
 #endif
 #else
-            echecV3=!depotV3.sauver(p,lectureV3.point);
+            const bool retenu=depotV3.sauver(p,lectureV3.point);
+            echecV3=!retenu;
 #endif
-            if(!echecV3)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
+            if(retenu)lectureV3={p.reprise.terminee()?E::Termine:E::Actif,p};
             afficherPoint();
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
             if(controleReprise)afficherTitreVol();
@@ -3088,14 +3099,19 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         if(cas=='R'||cas=='T'){
             photo(cas=='R'?L"Attente-R.bmp":L"Attente-T.bmp",L"Sauvegarde en cours…");
         }
-        if(fermeture)SendMessageW(f,WM_SIZE,SIZE_MINIMIZED,0);
+        if(fermeture||cas=='R')SendMessageW(f,WM_SIZE,SIZE_MINIMIZED,0);
         else SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
         const auto attendre=[&]{
             const auto limite=Horloge::now()+std::chrono::seconds(10);
             int tours=0;
             while(a.suiteV3&&a.avisV3!=Avis::Echec){
                 verifier(Horloge::now()<limite,"Attente interminable");
-                pomper();figer();a.avancerAttenteV3();
+                pomper();figer();
+                if(cas=='R'&&!a.w&&!a.fileV3->occupee()){
+                    a.avancerAttenteV3();figer();
+                    SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(440,680));
+                }
+                a.avancerAttenteV3();
                 if(a.suiteV3&&a.avisV3!=Avis::Echec){
                     ++tours;MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                 }
@@ -3138,6 +3154,15 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         }
         verifier(a.actif&&!a.pause&&a.jeu.pointVoyageLoot()==suivant&&a.jeu.etat().Travel==0.&&
                  a.jeu.sauvegardeVoyage()==suivant->reprise,"Reprise au mauvais point");
+        if(cas=='R'){
+            verifier(a.jeu.monde()==FVector2D{360,480},"Reprise minimisee sans dimensions portrait");
+            SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+            // R hors écriture conserve le chemin immédiat et le format courant.
+            touche('R');
+            verifier(!a.suiteV3&&a.jeu.monde().X>a.jeu.monde().Y&&a.jeu.sauvegardeVoyage()==suivant->reprise,
+                     "Reprise ordinaire alteree");
+            out<<"OK reprise apres restauration en portrait puis R immediat en paysage"<<std::endl;
+        }
         out<<"OK "<<ordre<<" sas="<<section+2<<" tick="<<suivant->reprise.tick
            <<" delai_worker_ms="<<DelaiControle.count()<<" repetitions ignorees"<<std::endl;
     }

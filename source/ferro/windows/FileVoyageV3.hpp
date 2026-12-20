@@ -38,6 +38,17 @@ public:
         return true;
     }
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+    // Une panne peut précéder de plusieurs sas la demande de retour.
+    // Garder aussi ces passages, sans relancer le disque à l'insu du joueur.
+    bool proposerEnVol(const Point& p,const std::optional<Point>& attendu){
+        if(proposer(p,attendu))return true;
+        std::lock_guard garde(mutex);
+        if(fin||!echec||!suspendus||suspendus>=file.size()||
+           file[(tete+suspendus-1)%file.size()].point!=attendu)return false;
+        file[(tete+suspendus)%file.size()]={p,attendu};
+        ++suspendus;
+        return true;
+    }
     // Seul le client C1 peut relancer, sur commande, toute la chaîne
     // interrompue. Les couples (point, prédécesseur) restent inchangés.
     bool retenter(){
@@ -63,6 +74,9 @@ public:
     bool vider(){
         std::unique_lock garde(mutex);
         vide.wait(garde,[this]{return nombre==0;});
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        suspendus=0; // vider() acquitte définitivement l'erreur
+#endif
         return !std::exchange(echec,false);
     }
 

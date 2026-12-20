@@ -36,6 +36,14 @@ def bilan(lignes, cache):
     config = dict(v.split("=") for v in etat[0].split()[1:])
     if int(config["cache"]) != cache or min(int(config[k]) for k in ("largeur", "hauteur")) <= 0:
         raise ValueError("Condition non conforme")
+    amorces = [l.split() for l in lignes if l.startswith("AMORCE ")]
+    if not amorces:
+        raise ValueError("Amorce Metal absente")
+    for n, (_, numero, avant, apres) in enumerate(amorces, 1):
+        a, b = float(avant), float(apres)
+        if (int(numero) != n or not math.isfinite(a) or not math.isfinite(b) or a <= 0
+                or (n < len(amorces) and b != 0) or (n == len(amorces) and not a <= b <= float(donnees[0][3]))):
+            raise ValueError(f"Amorce Metal invalide {n}")
     precedents = []
     for i, (_, index, pas, debut, fin) in enumerate(donnees):
         # i=0,1 pont. Vol 1..1010 aux indices 2..1011. i=1012 retour.
@@ -106,7 +114,8 @@ def principal():
         info = plistlib.loads((contenu / "Info.plist").read_bytes())
         exe = contenu / "MacOS/Ricochey"
         binaire = exe.read_bytes()
-        if info.get("CFBundleIdentifier") != "fr.estrasse.ricochey.virages.local" or b"RICOCHEY_QA_PRESENTATIONS_VIRAGES" not in binaire:
+        if (info.get("CFBundleIdentifier") != "fr.estrasse.ricochey.virages.local"
+                or b"RICOCHEY_QA_PRESENTATIONS_VIRAGES" not in binaire or b"AMORCE %u" not in binaire):
             raise ValueError("Candidat local instrumenté requis")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(args.lancer)], check=True)
         args.dossier.mkdir()

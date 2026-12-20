@@ -1,6 +1,6 @@
-# Virages sur Mac · mesure affichée à effectuer
+# Virages sur Mac · mesure affichée du parcours
 
-Le 20 décembre 2026, le Mac était verrouillé. Aucun lancement affiché. La recette ci-dessous sert uniquement au candidat local instrumenté. La version publique et l’application installée n’intègrent pas cette option.
+Recette du 20 décembre 2026 réservée au candidat local instrumenté. La version publique et l’application installée n’intègrent pas cette option.
 
 ## Préparer l’essai
 
@@ -21,6 +21,8 @@ done
 ```
 
 ## Lire le résultat
+
+Avant chaque parcours, la fenêtre attend le signal de visibilité d’AppKit. Une surface neutre est ensuite présentée jusqu’au premier horodatage Metal positif. Toutes les tentatives figurent dans les lignes AMORCE. Cette étape précède la création du parcours et les deux images mesurées du titre. Le temps de démarrage de l’application reste distinct des intervalles affichés.
 
 Chaque paire A puis B rejoue le même parcours, sans cache puis avec cache, dans un processus neuf. Les six passages doivent avoir la même résolution et les mêmes 2 018 lignes TRACE. Les 1 013 notifications Metal attendues par passage couvrent deux images du pont, 1 010 images du parcours et le retour au pont. Les deux demi-images du vol correspondent au raté et à l’arrivée. Aucune notification absente, nulle ou dans le désordre n’est acceptée. Les rendez-vous sans drawable et les files pleines sont comptés à part. En cas d’interruption ou d’occultation, conserver les journaux et refaire une série complète dans un autre dossier.
 

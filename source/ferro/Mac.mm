@@ -122,6 +122,9 @@ struct PresentationsVirages {
     std::array<Image,1013> serie{};
     dispatch_group_t groupe=dispatch_group_create();
     unsigned pleines=0,indisponibles=0;
+    double premiereDemande=0,departAmorce=0;
+    unsigned amorces=0;
+    std::atomic<bool> enAttente{false},visible{false};
     NSUInteger largeur=0,hauteur=0;
     bool bilan()const{
         bool complet=true;
@@ -1548,6 +1551,63 @@ struct PorteGPU {
     return cartes;
 }
 -(void)drawInMTKView:(MTKView*)v{
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(presentations){
+        try{
+            if(finMesurePlanifiee)return;
+            // AppKit peut demander un dessin avant la première notification
+            // de visibilité. Aucun pas, drawable ou compteur avant celle-ci.
+            if(!(self.window.occlusionState&NSWindowOcclusionStateVisible)){
+                const auto t=CACurrentMediaTime();
+                if(!presentations->premiereDemande)presentations->premiereDemande=t;
+                if(!images&&t-presentations->premiereDemande<5.)return;
+                fprintf(stderr,"Fenêtre non visible à la soumission %u\n",images);
+                exit(98);
+            }
+            if(!presentations->visible.load()){
+                // Surface neutre avant la séquence. Ne pas initialiser le vol,
+                // les textures ni le compteur du menu tant que Metal n'a pas
+                // confirmé une première présentation. Journaliser chaque essai.
+                const auto serie=presentations;
+                const double t=CACurrentMediaTime();
+                if(!serie->departAmorce)serie->departAmorce=t;
+                if(t-serie->departAmorce>5.){fprintf(stderr,"Amorce Metal sans présentation\n");exit(98);}
+                if(serie->enAttente.load())return;
+                id<CAMetalDrawable> initial=self.currentDrawable;
+                if(!initial)return;
+                auto pass=[MTLRenderPassDescriptor renderPassDescriptor];
+                pass.colorAttachments[0].texture=initial.texture;
+                pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+                pass.colorAttachments[0].clearColor=MTLClearColorMake(.002,.003,.008,1);
+                pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+                auto cmd=[file commandBuffer];
+                auto enc=[cmd renderCommandEncoderWithDescriptor:pass];
+                bitume::verifier(enc!=nil,"Amorce Metal impossible");
+                [enc endEncoding];
+                const auto numero=++serie->amorces;
+                serie->enAttente.store(true);
+                [initial addPresentedHandler:^(id<MTLDrawable> ecran){
+                    const double v=ecran.presentedTime;
+                    printf("AMORCE %u %.9f %.9f\n",numero,t,v);fflush(stdout);
+                    if(std::isfinite(v)&&v>=t)serie->visible.store(true);
+                    serie->enAttente.store(false);
+                }];
+                [cmd presentDrawable:initial];[cmd commit];
+                return;
+            }
+            if(!images)printf("VISIBILITE amorces=%u attente_ms=%.3f\n",presentations->amorces,
+                1000*(CACurrentMediaTime()-presentations->departAmorce));
+            [self dessinerViragesOuJeu:v];
+        }catch(const std::exception& e){
+            fprintf(stderr,"Présentation %u interrompue : %s\n",images,e.what());
+            exit(99);
+        }
+        return;
+    }
+    [self dessinerViragesOuJeu:v];
+}
+-(void)dessinerViragesOuJeu:(MTKView*)v{
+#endif
     using E=ui::Ecran;
     @autoreleasepool {
 #ifdef RICOCHEY_VIRAGES_LOCAL
@@ -3699,7 +3759,8 @@ struct PorteGPU {
                 finMesurePlanifiee=true;self.paused=YES;
                 const auto serie=presentations;
                 dispatch_group_notify(serie->groupe,dispatch_get_main_queue(),^{
-                    if(!serie->bilan()||controle->load()){fprintf(stderr,"Présentation absente ou invalide\n");exit(96);}
+                    const bool complet=serie->bilan();fflush(stdout);
+                    if(!complet||controle->load()){fprintf(stderr,"Présentation absente ou invalide\n");exit(96);}
                     puts("PASS menu V, perte, R, arrivee, T, titre, profil absent.");
                     exit(0);
                 });
@@ -4010,7 +4071,9 @@ int main(int argc,char** argv){
             if(vue.frame.size.height>vue.frame.size.width)[vue dimensionnerFenetre:YES];
 #ifdef RICOCHEY_VIRAGES_LOCAL
             if(essai&&std::getenv("RICOCHEY_QA_PRESENTATIONS_VIRAGES")){
-                [win orderFront:nil]; // La recette ne demande pas le focus clavier.
+                // Fenêtre accessoire de mesure sans activation, ni prise de la souris.
+                win.ignoresMouseEvents=YES;
+                [win orderFrontRegardless];
             }else
 #endif
             { [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue]; }

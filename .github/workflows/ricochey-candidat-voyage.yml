@@ -1,7 +1,7 @@
-name: Ricochey Voyage C1 • Mac
+name: Ricochey Voyage C1 • Verre Mac
 on:
   push:
-    branches: ['codex/candidat-voyage-mac']
+    branches: ['codex/candidat-c1-verre-mac']
 permissions:
   contents: read
 jobs:

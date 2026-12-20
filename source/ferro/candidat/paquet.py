@@ -44,6 +44,7 @@ def paquet(source, sortie):
             subprocess.run(['ditto', source / 'Ricochey.app', app], check=True)
             verifier_mac(app)
             consigne = ('Mac Apple Silicon, macOS 15 ou ultérieur. Ouvrir ici Ricochey Voyage C1.app.\n'
+                        'Interface Liquid Glass. Le mode Confort et la réduction des transparences stabilisent les panneaux.\n'
                         'Signature locale ad hoc. Aucun Developer ID ni notarisation. Respecter les alertes macOS.\n'
                         'Choisir Voyage et valider avec Entrée. D change le format de la fenêtre.\n'
                         'Après la défaite, utiliser la commande de reprise à l’écran.\n'

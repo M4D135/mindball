@@ -107,6 +107,9 @@ class Moteur {
     std::array<Maillage,navetter01::Nombre> navette;
     std::optional<float> navetteZ;
     unsigned trianglesNavette=0;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    unsigned appelsNavette=0;
+#endif
     float avantNavette=0.f;
     bool navetteEssaye=false,cameraDemoEssaye=false;
     ComPtr<ID3D11Buffer> constanteDemo;
@@ -448,6 +451,9 @@ public:
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
 #if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    unsigned dessinsNavetteQA()const{return appelsNavette;}
+#endif
     unsigned trianglesVaisseauDemo()const{return trianglesNavette;}
     float nezVaisseauDemo()const{return avantNavette;}
     bool preparerExterieurDemo(){return preparerNavette()&&initialiserCameraDemoQA();}
@@ -491,6 +497,9 @@ public:
 #endif
     void rendre(const scene::Scene& plan,bool reliefActif=true,bool miroirActif=true,bool cockpit=false,bool presenter=true,bool ferrures=false,bool eclairageCockpit=true,const TranseVolume& volume={},const oeilsas::Motif& oeil={},const Refraction& vision={}){
         if(!cible)return;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        appelsNavette=0;
+#endif
         archesVisible=0;veinesVisibles=0;
         traitsOeilVisibles=0;
         ID3D11ShaderResourceView* vide[3]{};commandes->PSSetShaderResources(3,3,vide);
@@ -618,6 +627,9 @@ public:
             ID3D11Buffer* b=navette[k].buffer.Get();UINT zero=0;
             commandes->IASetVertexBuffers(0,1,&b,&navette[k].pas,&zero);
             commandes->Draw(navette[k].sommets,0);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            ++appelsNavette;
+#endif
         };
 #endif
         const auto zSol=plan.vue.monde.y-3.5f;
@@ -722,10 +734,11 @@ public:
                 for(const auto& o:plan.objets){
                     const int mat=int(o.pose.centre.w);
                     if(mat==scene::Verre||mat==scene::Fissure)dessin(o);
+                }
 #if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)
+                // Une seule couche transparente, quel que soit le nombre d’objets du secteur.
                 if(navetteZ)dessinerNavette(navetter01::Verriere);
 #endif
-                }
             }
             commandes->OMSetRenderTargets(0,nullptr,nullptr);
         };

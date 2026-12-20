@@ -28,6 +28,7 @@
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../tests/ParcoursVisions.hpp"
 #include "../tests/BancRythme.hpp"
+#include "../tests/BancDemo.hpp"
 #include <map>
 #endif
 #endif
@@ -822,7 +823,10 @@ struct Application {
             {lampe.teinte.x,lampe.teinte.y,lampe.teinte.z,lampe.teinte.w});
         if(avecCockpit){
             const auto& e=jeu.etat();
-            const bool turbo=(droite||boost||turboPad)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
+            // En présentation les boutons physiques sont relâchés. La poussée
+            // vient du même ordre du pilote que la simulation et le son.
+            const bool demandeTurbo=presentation?entree.bBoost:(droite||boost||turboPad);
+            const bool turbo=demandeTurbo&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
             auto etat=win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide);
 #if defined(RICOCHEY_CANDIDAT_VOYAGE) || defined(RICOCHEY_VOYAGE_DIRECT)
             etat.sauvegarde=avisV3;
@@ -1209,6 +1213,7 @@ int essaiReprise(const std::filesystem::path& log){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VisionsVoyage.hpp"
 #include "RythmeVoyage.hpp"
+#include "DemoContinue.hpp"
 #endif
 #endif
 bool verifierImpactReel(std::ostream& out){
@@ -3622,7 +3627,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool endurance=false;
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false,visions=false,rythme=false;
+    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false,visions=false,rythme=false,demoContinue=false;
 #elif defined(RICOCHEY_VOYAGE_DIRECT)
     constexpr bool essaiEnCours=false;
 #endif
@@ -3656,6 +3661,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(ac==L"--essai-ondes"){ondes=true;continue;}
         if(ac==L"--essai-visions"){visions=true;continue;}
         if(ac==L"--essai-rythme"){rythme=true;continue;}
+        if(ac==L"--essai-demo-continue"){demoContinue=true;continue;}
         if(ac==L"--controle-reprise"){controleReprise=true;continue;}
         if(ac==L"--essai-attente-affichee"){affichageReprise=essaiEnCours=true;continue;}
         if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
@@ -3677,13 +3683,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     }
     LocalFree(arguments);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    if(ondes||visions||rythme){
-        if(!warp||int(ondes)+int(visions)+int(rythme)!=1||diagnostic||controleReprise||essaiEnCours||
+    if(ondes||visions||rythme||demoContinue){
+        if(!warp||int(ondes)+int(visions)+int(rythme)+int(demoContinue)!=1||diagnostic||controleReprise||essaiEnCours||
            endurance||test||repriseTest||
            accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
         try{
             if(ondes)return essaiOndes(log);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(demoContinue)return essaiDemoContinue(log);
             return rythme?essaiRythme(log):essaiVisions(log);
 #else
             return 2;

@@ -1,0 +1,99 @@
+name: Ricochey • Infini et présentation D3D11 WARP
+on:
+  push:
+    branches: ['codex/infini-uOOPCH-win']
+permissions:
+  contents: read
+
+jobs:
+  campagne:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Configurer le noyau de campagne avec les assertions en Release
+        id: configuration
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preuves | Out-Null
+          "Commit $env:GITHUB_SHA" | Tee-Object preuves/commit.log
+          cmake -S source/ferro/windows -B build -G "Visual Studio 17 2022" -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON 2>&1 | Tee-Object preuves/configuration.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compiler et exécuter les contrôles du Voyage, d’Infini et de la Démo
+        shell: pwsh
+        run: |
+          $cibles = 'Infini','SyncopeInfini','RaccordsSyncope','DiversiteInfini','ParcoursInfini','VueInfini','DemoContinue','Presentation','RealisationDemo','Rythme','IntegraleVoyage','BossVoyage','PrisesVisions','ParcoursVisions','SonVisions','RaccordsMonde','ReliefOnde','ReliefPorte','ReliefParoi','ColleContours','BilleDroite','ColleSolide','BilleVirageVoyage','ServiceCaisseVoyage','PiloteVoyage','VueAxeVoyage','LootRaquette','PresentationFidele'
+          cmake --build build --config Release --parallel 3 --target @cibles 2>&1 | Tee-Object preuves/compilation.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $filtre = '^campagne_(' + ($cibles -join '|') + ')$'
+          $rapport = Join-Path $PWD 'preuves/campagne.xml'
+          ctest --test-dir build -C Release -j 3 -V --timeout 180 --no-tests=error -R $filtre --output-junit $rapport 2>&1 | Tee-Object preuves/campagne.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          [xml]$junit = Get-Content -Raw -LiteralPath $rapport
+          $cas = @($junit.testsuite.testcase)
+          if ($cas.Count -ne $cibles.Count) { throw 'Nombre de tests inattendu' }
+          foreach ($nom in $cibles) {
+            $ok = @($cas | Where-Object { $_.name -ceq "campagne_$nom" -and $_.status -eq 'run' })
+            if ($ok.Count -ne 1) { throw "Test absent, ignoré ou en double dans le rapport : campagne_$nom" }
+          }
+      - name: Vérifier les 360 phases du sas 29 et la reprise
+        if: "!cancelled() && hashFiles('build/Release/PiloteVoyage.exe') != ''"
+        shell: pwsh
+        run: |
+          & ./build/Release/PiloteVoyage.exe --balayage > preuves/phasage.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Select-String '^PHASE ' preuves/phasage.log).Count -ne 360) { throw 'Balayage incomplet' }
+          Get-Content preuves/phasage.log -Tail 2
+      - name: Construire le client de recette C1 avec les textures WIC
+        id: client
+        if: "!cancelled() && steps.configuration.outcome == 'success'"
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 3 --target Ricochey 2>&1 | Tee-Object preuves/client.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Jouer la Démo complète depuis le titre sur texture Direct3D 11 WARP sans fenêtre
+        id: images
+        if: "!cancelled() && steps.client.outcome == 'success'"
+        shell: pwsh
+        run: |
+          $dossier = New-Item -ItemType Directory -Path captures
+          $journal = Join-Path $PWD 'preuves/demo.log'
+          $processus = Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -ArgumentList "--essai-demo-continue --warp --journal `"$($dossier.FullName)/demo.log`"" -PassThru
+          if (!$processus.WaitForExit(180000)) {
+            $processus.Kill()
+            throw 'Délai de capture WARP dépassé'
+          }
+          if (Test-Path captures/demo.log) { Get-Content captures/demo.log | Tee-Object $journal }
+          if ($processus.ExitCode -ne 0) { throw "Échec de la capture WARP ($($processus.ExitCode))" }
+          python -B source/ferro/windows/verifier_demo_continue.py captures preuves 2>&1 | Tee-Object preuves/mesures.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem captures/Demo-*.png).Count -ne 20 -or @(Get-ChildItem captures/Temoin-Demo-*.png).Count -ne 8) { throw 'Captures PNG incomplètes' }
+      - name: Conserver les lectures brutes si une capture échoue
+        if: failure() && steps.images.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: infini-brutes-${{ github.run_attempt }}
+          retention-days: 3
+          if-no-files-found: ignore
+          path: captures/*Demo-*.bmp
+      - name: Conserver les journaux et les PNG de la recette
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: infini-msvc-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            preuves/
+            captures/*Demo-*.png
+            captures/demo.log
+            build/surfaces-preparees.log
+            build/Testing/Temporary/LastTest.log
+            build/Testing/Temporary/LastTestsFailed.log

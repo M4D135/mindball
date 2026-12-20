@@ -520,7 +520,7 @@ if(RICOCHEY_VOYAGE_VIRAGE)
     if(RICOCHEY_CANDIDAT_VOYAGE)
         # Les tests héritent de NoyauVoyage, assertions comprises en Release.
         # Le client reste indépendant des poses de RICOCHEY_PARITE_QA.
-        list(APPEND bancs_voyage LootEnVol LootRaquette RepriseLootVol FormatFenetre PresentationLoot PresentationFidele PiloteVoyage ViseePorteMobile)
+        list(APPEND bancs_voyage Infini SyncopeInfini RaccordsSyncope DiversiteInfini ParcoursInfini VueInfini DemoContinue Presentation RealisationDemo LootEnVol LootRaquette RepriseLootVol FormatFenetre PresentationLoot PresentationFidele PiloteVoyage ViseePorteMobile)
     endif()
     foreach(nom IN LISTS bancs_voyage)
         add_executable(${nom} "${FERRO}/tests/${nom}.cpp")

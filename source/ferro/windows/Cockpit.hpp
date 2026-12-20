@@ -127,6 +127,9 @@ public:
     unsigned largeur()const{return w;}
     unsigned hauteur()const{return h;}
     const void* octets()const{return pixels;}
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool turboTraceQA()const{return precedent&&precedent->turbo;}
+#endif
     bool compteurComplet()const{return compteurRentre;}
     bool aideComplete()const{return aideRentre;}
     const std::wstring& aideAffichee()const{return aide;}

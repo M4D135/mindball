@@ -1,20 +1,30 @@
-# Vérification locale de Ricochey sous Windows
+# Ricochey Virages sur PC · candidat DXGI local
 
-Le script est réservé au candidat Virages du 20 décembre 2026, construit depuis la source 69ef69c. Il vérifie les 56 fichiers de l’archive avant de démarrer. Il n’installe rien, n’ouvre aucun port et n’envoie aucun résultat. Les dossiers de test sont neufs et séparés du profil du joueur.
+Extraire le ZIP entier dans un nouveau dossier. Le kit fonctionne sans installation. Le jeu installé et la version publique 0.1.9 restent séparés. Ne modifier ni la politique de sécurité Windows ni les paramètres SSH. Si un lancement est bloqué, conserver le message et s’arrêter.
 
-Dans le kit extrait, depuis une console PowerShell avec le jeu fermé et un nouveau dossier de journaux disponible, lancer la commande suivante si la politique locale autorise les scripts.
+## Contrôle automatique sans fenêtre visible
+
+Jeu fermé, dans PowerShell à la racine du kit, utiliser un nom de dossier neuf pour chaque passage. Le script vérifie les 56 empreintes SHA-256, refuse le départ si Ricochey tourne déjà et interrompt son seul essai en cas de partie concurrente. Il émet des signaux de test en mémoire, sans sortie audio ni commandes sur le bureau.
 
 ```powershell
-.\Verifier-Ricochey.ps1 -Candidat '.\candidat local' -Journaux '.\preuves'
+.\Verifier-Ricochey.ps1 -Candidat '.\candidat local' -Journaux '.\preuves-gpu' -MaterielVirages
 ```
 
-Ne modifier ni la politique de sécurité Windows ni les paramètres SSH. En cas de blocage, garder le message exact. Le script refuse le départ si Ricochey est ouvert et arrête son propre essai si une autre instance démarre. Il ne ferme aucune partie existante.
+Sans `-MaterielVirages`, les tests de Virages restent logiciels. Le contrôle classique `--essai` peut utiliser son propre repli WARP et ne renseigne pas sur le GPU des virages. Les deux parcours logiciels de Virages servent de témoins, avec capture WARP historique puis présentation DXGI par WARP. Le contrôle du matériel ajoute une demande D3D11 HARDWARE stricte. Un échec termine le test avec un code non nul. Consulter `materiel-virages/essai.log` même en cas d’échec.
 
-Les contrôles se font hors écran, sans sortie audio ni injection sur le bureau. Le mode étendu CI est réservé aux machines de test. Le journal bilan.txt précise si le test Direct3D du jeu classique a pu initialiser le matériel ou a utilisé le repli WARP. Le parcours Virages utilise toujours WARP. Les sept passages vérifient le rendu initial, son témoin WARP, la reprise sur données temporaires, le menu clavier, la manette simulée, le mode muet avec Confort et la cadence hors écran. Les lignes TRACE du parcours sont comparées à l’intérieur d’une même machine.
+Vérifier le nom DXGI, les identifiants du vendeur et du modèle, les drapeaux, le LUID et le niveau D3D. Un adaptateur signalé comme logiciel ou distant, ou le Microsoft Basic Render Driver, est refusé. Une VM peut présenter un adaptateur virtuel. Confirmer le modèle sur le PC physique. Les 1 010 appels Present du vol caché et le contrôle de réouverture ne mesurent aucune cadence affichée.
 
-Les rapports sont dans le dossier de journaux demandé. Chaque sous-dossier contient essai.log et, selon le test, des captures. Un succès automatique ne valide ni le taux d’images affichées, ni la manette branchée, ni les haut-parleurs. Le document ESSAI-MANUEL.md couvre ces points.
+## Essai visible, uniquement devant le PC libre
 
-## Exécution témoin du 20 décembre 2026
+Après le contrôle, garder le jeu installé fermé. Utiliser un fichier de journal neuf. La commande ouvre le menu du candidat. Choisir V ou Y et vérifier le libellé D3D11 HARDWARE. Pour quitter le vol, revenir au pont par T ou Y avant de fermer.
+
+```powershell
+& '.\candidat local\Ricochey.exe' --virages-gpu --journal "$PWD\vol-gpu.log"
+```
+
+Le journal doit indiquer `D3D_DRIVER_TYPE_HARDWARE`, `refus=0`, le bon adaptateur, `sync=1` et `lectures=0` en fin de vol. Le rendu interne reste à 640 × 414 avec matériaux diagnostiques, étiré entre les deux bandes de commandes. Suivre ESSAI-MANUEL.md. Pour comparer la même présentation en logiciel, utiliser `--virages-warp-direct` avec un autre journal. Un double-clic sans option conserve WARP et la copie CPU historique. Aucune de ces commandes ne qualifie à elle seule la fluidité à l’écran, l’écoute ou la manette physique.
+
+## Ancien kit WARP du 20 décembre 2026, source 69ef69c
 
 - [Contrôle de l’archive](https://github.com/M4D135/ricochey-pack/actions/runs/50559723579) sur Windows Server 2022. Onze passages réussis avec les quatre essais supplémentaires de CI. Les 2 018 commandes et 27 événements audio concordent avec les références. Les huit captures en vol sont identiques aux captures du candidat initial.
 - [Qualification étendue](https://github.com/M4D135/ricochey-pack/actions/runs/50559519179) avec 59 tests CTest et 14 contrôles spécifiques aux virages, sans échec ni test ignoré. Les comparaisons des rendus et des masques passent.

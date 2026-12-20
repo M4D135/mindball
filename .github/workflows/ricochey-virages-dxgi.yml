@@ -1,0 +1,103 @@
+name: Ricochey Virages local - DXGI et WARP
+on:
+  push:
+    branches: ['codex/virages-dxgi']
+    paths: ['source/ferro/**', 'tests/pc-virages/**', '.github/workflows/ricochey-virages-dxgi.yml']
+permissions:
+  contents: read
+jobs:
+  candidat:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+            tests/pc-virages
+            docs/design
+      - name: Compiler et assembler le kit isolé
+        run: |
+          cmake -S source/ferro/windows -B local -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build local --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/pc-virages/Preparer-DXGI.py local/Release kit
+          exit $LASTEXITCODE
+      - name: Vérifier les options incompatibles puis la demande matérielle sans repli
+        run: |
+          mkdir sonde
+          $env:RICOCHEY_QA_PAD_SON='1'
+          $exe = './kit/candidat local/Ricochey.exe'
+          $process = Start-Process $exe -ArgumentList @('--essai-virages','--virages-gpu','--warp','--journal',"$PWD/sonde/conflit.log") -PassThru -Wait
+          if ($process.ExitCode -ne 2 -or !(Select-String -Quiet 'incompatibles' sonde/conflit.log)) { throw 'Conflit accepte' }
+          $process = Start-Process $exe -ArgumentList @('--essai-virages','--virages-gpu','--journal',"$PWD/sonde/materiel.log") -PassThru -Wait
+          $log = Get-Content sonde/materiel.log
+          $log -match '^(DXGI|VIRAGES|PASS)' | Write-Output
+          if (($log -match 'D3D_DRIVER_TYPE_WARP') -or !($log -match '^VIRAGES pilote=D3D_DRIVER_TYPE_HARDWARE')) { throw 'Repli ou demande absente' }
+          if ($process.ExitCode -eq 2 -and (($log -match 'creation=0x887A0004') -or ($log -match '^DXGI .+ refus=1 '))) {
+            Write-Host 'Adaptateur non qualifiable sur la VM, refus explicite'
+          } elseif ($process.ExitCode -or !($log -match '^PASS menu') -or !($log -match '^PASS pad Y') -or !($log -match '^DXGI fin presents=1010 occultes=\d+ lectures=0$')) {
+            Get-Content sonde/materiel.log -Tail 8
+            throw 'Echec du chemin DXGI materiel'
+          }
+      - name: Rejouer le parcours dans le kit avec Windows PowerShell
+        shell: powershell
+        run: |
+          .\kit\Verifier-Ricochey.ps1 -Candidat '.\kit\candidat local' -Journaux '.\preuves' -EtenduCI
+      - name: Comparer les pas et les contacts
+        run: |
+          foreach ($nom in @('direct-warp','direct-muet')) {
+            $cible = if ($nom -eq 'direct-warp') { 'pad' } else { 'muet' }
+            Copy-Item "preuves/$nom/essai.log" "preuves/$cible.log"
+            python source/ferro/tests/ComparerRaccord.py preuves/clavier/essai.log "preuves/$cible.log"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python docs/design/VerifierPadSon.py preuves
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python docs/design/CadenceVirages.py preuves/cadence/essai.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: controles-dxgi
+          path: |
+            sonde/*.log
+            preuves/bilan.txt
+            preuves/**/*.log
+            preuves/pad/*.ppm
+            preuves/capture-*/*.rgb
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ricochey-PC-DXGI
+          path: kit
+          retention-days: 14
+  temoins:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Tester le produit sans option et le banc indépendant
+        run: |
+          cmake -S source/ferro/windows -B temoin -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build temoin --config Release --target Ricochey ControlesViragesCPU ControleViragesWARP --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; b=Path('temoin/Release/Ricochey.exe').read_bytes(); assert all(m.encode('utf-16-le') not in b for m in ('--essai-virages','--virages-gpu','--virages-warp-direct','--capture-virages'))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir temoin -C Release --output-on-failure --no-tests=error --output-junit "$PWD/temoin/ctest.xml"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: temoins-dxgi
+          path: |
+            temoin/ctest.xml
+            temoin/Ricochey-*.txt
+            temoin/Virage-*.ppm
+          retention-days: 14

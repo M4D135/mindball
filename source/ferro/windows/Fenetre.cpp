@@ -33,6 +33,7 @@
 #include <set>
 #ifdef RICOCHEY_VIRAGES_LOCAL
 #include "ViragesLocalWin.hpp"
+#include <exception>
 #endif
 
 namespace {
@@ -69,18 +70,26 @@ struct Application {
     std::unique_ptr<virageslocal::Vue> virages;
     bool recetteMenu=false;
     std::shared_ptr<renduvirages::GPU> pretVirages;
-    void preparerVirages(){
+    virageslocal::Sortie sortieVirages=virageslocal::Sortie::CaptureWARP;
+    std::exception_ptr erreurVirages;
+    void verifierVirages()const{if(erreurVirages)std::rethrow_exception(erreurVirages);}
+    void preparerVirages(virageslocal::Sortie mode){
+        sortieVirages=mode;
         virageslocal::preparer();
-        if(virageslocal::cache())pretVirages=std::make_shared<renduvirages::GPU>();
+        if(virageslocal::cache())pretVirages=std::make_shared<renduvirages::GPU>(mode);
     }
     void ouvrirVirages(){
-        if(actif||virages)return;
+        if(actif||virages||erreurVirages)return;
         relacher();
         const auto debut=virageslocal::Horloge::now();
-        virages=std::make_unique<virageslocal::Vue>(recetteMenu,pretVirages);
+        // Une erreur de création DXGI ne doit pas traverser la procédure Win32.
+        try{virages=std::make_unique<virageslocal::Vue>(recetteMenu,pretVirages,sortieVirages,fenetre,w,h);}
+        catch(...){erreurVirages=std::current_exception();return;}
         if(virageslocal::mesures())std::printf("PROFIL ouverture %.6f\n",virageslocal::ms(debut));
         actif=true;
-        SetWindowTextW(fenetre,L"Ricochey · Virages · T pour le pont");
+        SetWindowTextW(fenetre,sortieVirages==virageslocal::Sortie::Materiel?
+            L"Ricochey · Virages · D3D11 HARDWARE · T pour le pont":L"Ricochey · Virages · WARP logiciel · T pour le pont");
+        InvalidateRect(fenetre,nullptr,FALSE);
     }
     void quitterVirages(){
         virages.reset();revenirTitre();
@@ -601,6 +610,9 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         }
         case WM_SIZE:
             a->w=LOWORD(lp);a->h=HIWORD(lp);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(a->virages&&a->virages->direct)a->virages->direct->taille(a->w,a->h);
+#endif
             // Taille client seulement : rendu et visée normalisée utilisent
             // w/h, la simulation ne change de gabarit qu'au nouveau départ.
             a->repeindre();return 0;
@@ -1229,7 +1241,11 @@ HWND creerFenetre(HINSTANCE programme,Application& a){
     AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(reglages),L"Options");
     SetProcessDPIAware();
     RECT r{0,0,1100,690};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,TRUE);
-    auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO · Pont de départ",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,
+    DWORD style=WS_OVERLAPPEDWINDOW;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(a.sortieVirages!=virageslocal::Sortie::CaptureWARP)style|=WS_CLIPCHILDREN;
+#endif
+    auto f=CreateWindowExW(0,NomFenetre,L"Ricochey FERRO · Pont de départ",style,CW_USEDEFAULT,CW_USEDEFAULT,
                            r.right-r.left,r.bottom-r.top,nullptr,menu,programme,&a);
     if(!f)throw std::runtime_error("Fenêtre Win32 indisponible");
     return f;
@@ -2529,12 +2545,13 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
 }
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
-int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
+int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,virageslocal::Sortie mode,bool captures){
+    const bool direct=mode!=virageslocal::Sortie::CaptureWARP;
     using raccordqa::exiger;
     FILE* trace=nullptr;
     exiger(_wfreopen_s(&trace,log.c_str(),L"w",stdout)==0,"Journal inaccessible");
     Application a(log.parent_path()/L"ProfilAbsent"/L"Voyage-Prisme.sauve");
-    a.recetteMenu=true;a.preparerVirages();
+    a.recetteMenu=true;a.preparerVirages(mode);
     const auto f=creerFenetre(programme,a);
     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
     exiger(!IsWindowVisible(f)&&!a.actif&&!a.point&&!a.profilVitesse,"Pont masque et isole");
@@ -2575,13 +2592,26 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         pad();pad(XINPUT_GAMEPAD_Y);pad();
     }
     else SendMessageW(f,WM_COMMAND,117,0);
+    a.verifierVirages();
     exiger(a.actif&&a.virages,"Virages non ouvert");
     auto touche=[&](WPARAM k,bool down){SendMessageW(f,down?WM_KEYDOWN:WM_KEYUP,k,0);};
     auto& v=*a.virages;
+    const HWND enfant=direct?v.direct->surface.enfant:nullptr;
+    if(direct){
+        exiger(enfant&&!IsWindowVisible(enfant)&&GetParent(enfant)==f,"Surface enfant cachee");
+        SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(800,600));
+        RECT zone{};
+        exiger(GetClientRect(enfant,&zone)&&zone.right==800&&zone.bottom==528,"Taille du vol");
+        SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(400,300));
+        exiger(v.x==320&&v.y==207,"Visee centre");
+        SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,486));
+    }
     touche(VK_ESCAPE,true);a.pas();
     exiger(v.pause&&v.vol.course.defi().etat().tick==0,"Pause");
     touche(VK_ESCAPE,true);
     const bool mesurer=GetEnvironmentVariableW(L"RICOCHEY_QA_CADENCE",nullptr,0)>0;
+    exiger(!mesurer||(!direct&&!captures),"Cadence reservee au banc WARP hors ecran");
+    const bool continu=mesurer||(direct&&!captures);
     using Chrono=std::chrono::steady_clock;
     unsigned images=0,pasImage=0;
     Chrono::time_point debut;
@@ -2600,13 +2630,14 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
         const auto o=v.vol.suivant();
         if(padSon)pad((o.avance?XINPUT_GAMEPAD_A:0)|(o.action?XINPUT_GAMEPAD_X:0),o.x,o.y);
         else {
-            SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y));
+            SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(o.x,o.y+(direct?36:0)));
             if(o.avance!=v.avance)touche(VK_SPACE,o.avance);
             if(o.action!=v.action)touche(VK_RETURN,o.action);
         }
         a.pas();
-        if(mesurer){
+        if(continu){
             if(++pasImage==2||v.vol.arret()){
+                if(direct){v.rendre();++images;pasImage=0;continue;}
                 const auto departRendu=Chrono::now();
                 v.rendre();
                 const double renduMs=virageslocal::ms(departRendu);
@@ -2618,10 +2649,24 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
                 pasImage=0;
             }
         }else if(v.vol.temoin->photo()){
-            v.rendre();photo("Vol-"+std::to_string(v.vol.course.defi().etat().tick));++photos;
+            const auto nom="Vol-"+std::to_string(v.vol.course.defi().etat().tick);
+            std::vector<unsigned char> rgb;
+            v.rendre(captures?&rgb:nullptr);
+            if(captures){
+                exiger(rgb.size()==640*414*3,"Capture RGB");
+                std::ofstream brut(log.parent_path()/(nom+".rgb"),std::ios::binary);
+                brut.write(reinterpret_cast<const char*>(rgb.data()),rgb.size());brut.close();
+                exiger(bool(brut),"Ecriture RGB");
+            }
+            if(!direct)photo(nom);
+            ++photos;
         }
     }
-    exiger(v.vol.arrivee()&&(mesurer?images==1010:photos==8),"Arrivee manquante");
+    exiger(v.vol.arrivee()&&(continu?images==1010:photos==8),"Arrivee manquante");
+    if(direct){
+        exiger(v.direct->presents==(captures?8u:1010u)&&v.gpu->lectures==(captures?8u:0u),"Present ou lecture CPU");
+        exiger(captures||(!v.gpu->staging&&!v.gpu->target&&v.bgr.empty()),"Tampon CPU inattendu");
+    }
     if(padSon){
         exiger(v.vol.sons==27,"Nombre de sons");
         pad(XINPUT_GAMEPAD_Y);
@@ -2631,8 +2676,11 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
                          "PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
     }else touche('T',true);
     exiger(!a.actif&&!a.virages&&!IsWindowVisible(f)&&!a.profilVitesse&&!a.point,"Retour au titre");
+    exiger(!enfant||!IsWindow(enfant),"Surface orpheline");
+    SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
     photo("Retour");
-    touche('V',true);exiger(a.actif&&a.virages,"Raccourci V");
+    touche('V',true);a.verifierVirages();exiger(a.actif&&a.virages,"Raccourci V");
+    if(direct)a.virages->rendre();
     touche('T',true);
     exiger(!std::filesystem::exists(log.parent_path()/L"ProfilAbsent"),"Ecriture de profil");
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);DestroyWindow(f);
@@ -2640,11 +2688,15 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log){
     std::fflush(stdout);return 0;
 }
 #endif
-int application(HINSTANCE programme,int montrer,bool warp){
+int application(HINSTANCE programme,int montrer,bool warp
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                ,virageslocal::Sortie mode
+#endif
+){
 #ifdef RICOCHEY_VIRAGES_LOCAL
     // Profil de travail distinct pour les modes classiques, jamais celui du joueur.
     Application a(std::filesystem::temp_directory_path()/L"Ricochey-Virages-Local"/L"Voyage-Prisme.sauve",true);
-    a.preparerVirages();
+    a.preparerVirages(mode);
 #else
     Application a(win::destinationVoyage(),true);
     a.lireCroisiere();
@@ -2668,6 +2720,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
         }
         auto maintenant=Horloge::now();
 #ifdef RICOCHEY_VIRAGES_LOCAL
+        a.verifierVirages();
         if(a.virages){
             DWORD provenance=0;
             const auto entreePad=manette.echantillon(provenance);
@@ -2677,6 +2730,7 @@ int application(HINSTANCE programme,int montrer,bool warp){
             while(cadence.prelever())a.pas();
             if(a.w&&a.h&&!IsIconic(f)){
                 a.virages->rendre();InvalidateRect(f,nullptr,FALSE);UpdateWindow(f);
+                if(a.virages->direct&&!a.virages->direct->occulte)continue;
             }
             MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             continue;
@@ -2685,6 +2739,10 @@ int application(HINSTANCE programme,int montrer,bool warp){
         DWORD source=0;
         const auto pad=manette.echantillon(source);
         a.routerPad(pad,source,GetForegroundWindow()==f&&!IsIconic(f));
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        a.verifierVirages();
+        if(a.virages)continue; // Y vient d'ouvrir Virages, éviter le moteur classique.
+#endif
         if(!a.w||!a.h||!a.actif){
             cadence.reinitialiser();ancien=maintenant;
             if(manette.supportee())
@@ -2724,6 +2782,9 @@ int application(HINSTANCE programme,int montrer,bool warp){
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool cycle=false;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    bool gpu=false,warpDirect=false,captures=false;
+#endif
     bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,demoTempsReel=false,manetteTest=false,musiqueTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
     int n=0;
@@ -2732,6 +2793,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         const auto ac=std::wstring_view(arguments[i]);
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(ac==L"--essai-virages"){cycle=true;continue;}
+        if(ac==L"--virages-gpu"){gpu=true;continue;}
+        if(ac==L"--virages-warp-direct"){warpDirect=true;continue;}
+        if(ac==L"--capture-virages"){captures=true;continue;}
 #endif
         if(ac==L"--essai")test=true;
         else if(ac==L"--essai-reprise")repriseTest=true;
@@ -2747,15 +2811,37 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     LocalFree(arguments);
     try {
 #ifdef RICOCHEY_VIRAGES_LOCAL
-        if(cycle)return cycleVirages(instance,log);
+        using virageslocal::Sortie;
+        const auto mode=gpu?Sortie::Materiel:warpDirect?Sortie::DirectWARP:Sortie::CaptureWARP;
+        if((gpu&&(warpDirect||warp))||(captures&&!cycle)||
+           ((gpu||warpDirect||cycle)&&(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)))
+            throw std::runtime_error("Options Virages incompatibles");
+        if(cycle)return cycleVirages(instance,log,mode,captures);
+        if(gpu||warpDirect){
+            if(log==L"Ricochey-Essai.txt"){
+                log=std::filesystem::temp_directory_path()/(L"Ricochey-DXGI-"+std::to_wstring(GetCurrentProcessId())+
+                    L"-"+std::to_wstring(GetTickCount64())+L".log");
+            }
+            FILE* trace=nullptr;
+            if(_wfreopen_s(&trace,log.c_str(),L"wx",stdout)!=0)
+                throw std::runtime_error("Journal DXGI absent ou deja existant");
+        }
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(musiqueTest)return essaiMusique(instance,log);
 #else
         if(musiqueTest)return 2;
 #endif
-        return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log,demoTempsReel):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp);}
+        return manetteTest?essaiManette(instance,warp,log):demoTest?essaiDemo(instance,warp,log,demoTempsReel):cockpitTest?essaiCockpit(instance,warp,log):accueilTest?essaiAccueil(instance,log):repriseTest?essaiReprise(log):test?essai(warp,log):application(instance,montrer,warp
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            ,mode
+#endif
+        );}
     catch(const std::exception& e){
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        std::fflush(stdout);
+        if(!cycle&&(gpu||warpDirect)){std::printf("ECHEC %s\n",e.what());std::fflush(stdout);}
+#endif
         if(cycle||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';
         }else MessageBoxA(nullptr,e.what(),"Ricochey FERRO",MB_ICONERROR|MB_OK);

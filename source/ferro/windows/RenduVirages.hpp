@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <d3d11.h>
+#include <dxgi1_2.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <fstream>
@@ -43,7 +44,19 @@ float4 ps(O i):SV_Target {
     return float4(1,1,0,1);
 }
 )";
+enum class Sortie { CaptureWARP, DirectWARP, Materiel };
+constexpr bool refuseMateriel(UINT flags,UINT vendeur,UINT modele){
+    return (flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE))!=0 ||
+           (vendeur==0x1414&&modele==0x008c);
+}
+static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_SOFTWARE,0,0));
+static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_REMOTE,0,0));
+static_assert(refuseMateriel(0,0x1414,0x008c));
+static_assert(!refuseMateriel(0,0x10de,1));
 struct GPU {
+    const Sortie sortie;
+    unsigned lectures=0;
+    ComPtr<IDXGIAdapter1> adaptateur;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11Texture2D> target, staging, depth;
@@ -54,12 +67,39 @@ struct GPU {
     ComPtr<ID3D11InputLayout> layout;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11RasterizerState> raster;
-    GPU(){
+    explicit GPU(Sortie mode=Sortie::CaptureWARP):sortie(mode){
 #ifdef RICOCHEY_VIRAGES_LOCAL
         const auto departGPU=virageslocal::Horloge::now();
 #endif
         const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
-        ok(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,&level,1,D3D11_SDK_VERSION,&device,nullptr,&ctx),"WARP");
+        const bool materiel=sortie==Sortie::Materiel;
+        const auto pilote=materiel?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
+        const char* type=materiel?"HARDWARE":"WARP";
+        D3D_FEATURE_LEVEL obtenu{};
+        const auto hr=D3D11CreateDevice(nullptr,pilote,nullptr,0,&level,1,D3D11_SDK_VERSION,&device,&obtenu,&ctx);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        std::printf("VIRAGES pilote=D3D_DRIVER_TYPE_%s creation=0x%08X repli=non\n",type,unsigned(hr));
+        std::fflush(stdout);
+#endif
+        ok(hr,materiel?"D3D11 HARDWARE indisponible, aucun repli WARP":"D3D11 WARP");
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        // Interroger le périphérique créé, jamais l'adaptateur n°0 supposé.
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> base;
+        ok(device.As(&dxgi),"IDXGIDevice");
+        ok(dxgi->GetAdapter(&base),"GetAdapter");
+        ok(base.As(&adaptateur),"IDXGIAdapter1");
+        DXGI_ADAPTER_DESC1 desc{};
+        ok(adaptateur->GetDesc1(&desc),"GetDesc1");
+        char nom[512]{};
+        require(WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nom,sizeof(nom),nullptr,nullptr)>1,"Nom DXGI");
+        const bool interdit=materiel&&refuseMateriel(desc.Flags,desc.VendorId,desc.DeviceId);
+        std::printf("DXGI vendeur=%04X modele=%04X flags=%X luid=%08X:%08X niveau=%04X refus=%u nom=%s\n",
+            desc.VendorId,desc.DeviceId,desc.Flags,unsigned(desc.AdapterLuid.HighPart),desc.AdapterLuid.LowPart,
+            unsigned(obtenu),unsigned(interdit),nom);
+        std::fflush(stdout);
+        require(!interdit,"Adaptateur logiciel ou distant refuse, aucun repli WARP");
+#endif
         auto compile=[](const char* entry,const char* profile){
             ComPtr<ID3DBlob> code,errors;
             const auto hr=D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,entry,profile,D3DCOMPILE_ENABLE_STRICTNESS,0,&code,&errors);
@@ -81,10 +121,10 @@ struct GPU {
         };
         ok(device->CreateInputLayout(elements,2,v->GetBufferPointer(),v->GetBufferSize(),&layout),"layout");
         D3D11_TEXTURE2D_DESC t{W,H,1,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_RENDER_TARGET,0,0};
-        ok(device->CreateTexture2D(&t,nullptr,&target),"RT");
-        ok(device->CreateRenderTargetView(target.Get(),nullptr,&view),"RTV");
-        t.Usage=D3D11_USAGE_STAGING;t.BindFlags=0;t.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-        ok(device->CreateTexture2D(&t,nullptr,&staging),"staging");
+        if(sortie==Sortie::CaptureWARP){
+            ok(device->CreateTexture2D(&t,nullptr,&target),"RT");
+            ok(device->CreateRenderTargetView(target.Get(),nullptr,&view),"RTV");
+        }
         t.Usage=D3D11_USAGE_DEFAULT;t.BindFlags=D3D11_BIND_DEPTH_STENCIL;t.CPUAccessFlags=0;t.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
         ok(device->CreateTexture2D(&t,nullptr,&depth),"depth");
         ok(device->CreateDepthStencilView(depth.Get(),nullptr,&depthView),"DSV");
@@ -93,11 +133,11 @@ struct GPU {
         D3D11_RASTERIZER_DESC rs{};rs.FillMode=D3D11_FILL_SOLID;rs.CullMode=D3D11_CULL_NONE;rs.DepthClipEnable=TRUE;
         ok(device->CreateRasterizerState(&rs,&raster),"rasterizer");
 #ifdef RICOCHEY_VIRAGES_LOCAL
-        if(virageslocal::mesures())std::printf("PROFIL WARP shaders %.6f device_buffers %.6f\n",
+        if(virageslocal::mesures())std::printf("PROFIL %s shaders %.6f device_buffers %.6f\n",type,
             dureeShaders,virageslocal::ms(departGPU)-dureeShaders);
 #endif
     }
-    std::vector<unsigned char> frame(const std::vector<Vert>& vertices,const Repere& camera){
+    void dessiner(const std::vector<Vert>& vertices,const Repere& camera,ID3D11RenderTargetView* destination){
         Constants c{};const Point fields[]={camera.origine,camera.x,camera.y,avant(camera)};
         float* dest[]={c.origin,c.right,c.down,c.front};
         for(int i=0;i<4;++i){const auto f=versGPU(fields[i]);std::copy(f.begin(),f.end(),dest[i]);}
@@ -108,8 +148,8 @@ struct GPU {
         ComPtr<ID3D11Buffer> vb;
         ok(device->CreateBuffer(&info,&data,&vb),"vertices");
         const float noir[]={0,0,0,1};
-        ctx->ClearRenderTargetView(view.Get(),noir);ctx->ClearDepthStencilView(depthView.Get(),D3D11_CLEAR_DEPTH,1.,0);
-        ctx->OMSetRenderTargets(1,view.GetAddressOf(),depthView.Get());
+        ctx->ClearRenderTargetView(destination,noir);ctx->ClearDepthStencilView(depthView.Get(),D3D11_CLEAR_DEPTH,1.,0);
+        ctx->OMSetRenderTargets(1,&destination,depthView.Get());
         ctx->RSSetState(raster.Get());
         const D3D11_VIEWPORT viewport{0,0,float(W),float(H),0,1};ctx->RSSetViewports(1,&viewport);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -119,7 +159,19 @@ struct GPU {
         ctx->VSSetShader(vs.Get(),nullptr,0);ctx->VSSetConstantBuffers(0,1,constants.GetAddressOf());
         ctx->PSSetShader(ps.Get(),nullptr,0);ctx->Draw(UINT(vertices.size()),0);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
-        ctx->CopyResource(staging.Get(),target.Get());
+    }
+    std::vector<unsigned char> frame(const std::vector<Vert>& vertices,const Repere& camera){
+        require(sortie==Sortie::CaptureWARP,"Lecture hors capture");
+        dessiner(vertices,camera,view.Get());
+        return lire(target.Get());
+    }
+    std::vector<unsigned char> lire(ID3D11Texture2D* source){
+        if(!staging){
+            D3D11_TEXTURE2D_DESC t{W,H,1,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_STAGING,0,D3D11_CPU_ACCESS_READ,0};
+            ok(device->CreateTexture2D(&t,nullptr,&staging),"staging QA");
+        }
+        ++lectures;
+        ctx->CopyResource(staging.Get(),source);
         D3D11_MAPPED_SUBRESOURCE m{};ok(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&m),"readback");
         std::vector<unsigned char> rgb(W*H*3);
         for(unsigned y=0;y<H;++y)for(unsigned x=0;x<W;++x)

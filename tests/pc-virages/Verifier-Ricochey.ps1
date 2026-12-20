@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Candidat,
     [Parameter(Mandatory=$true)][string]$Journaux,
+    [switch]$MaterielVirages,
     [switch]$EtenduCI
 )
 Set-StrictMode -Version Latest
@@ -17,6 +18,8 @@ function Test-ReposRicochey {
 Test-ReposRicochey
 $liste = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'candidat.json') -Raw | ConvertFrom-Json
 if ($liste.Count -ne 56 -or @(Get-ChildItem -LiteralPath $base -File -Force -Recurse).Count -ne 56) { throw 'Contenu du candidat inattendu.' }
+$dxgi = $null -ne $liste[0].PSObject.Properties['dxgi'] -and $liste[0].dxgi
+if ($MaterielVirages -and !$dxgi) { throw 'Ancien candidat WARP, aucun test materiel des virages possible.' }
 foreach ($item in $liste) {
     $chemin = Join-Path $base $item.fichier
     if ((Get-FileHash -LiteralPath $chemin -Algorithm SHA256).Hash -ne $item.sha256) { throw "Empreinte incorrecte $chemin" }
@@ -57,7 +60,7 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
     } finally { $prog.Dispose() }
     $lignes = Get-Content -LiteralPath $log -Encoding UTF8
     if (!$lignes -or ($lignes -match 'ECHEC')) { throw "Journal invalide $nom" }
-    if ($option -eq '--essai-virages') {
+    if ($option -like '--essai-virages*') {
         $trace = @($lignes -match '^TRACE ')
         if ($trace.Count -ne 2018 -or !($lignes -match '^PASS 521 \+ 1497 pas') -or !($lignes -match '^PASS menu')) { throw "Cycle incomplet $nom" }
         if ((Get-FileHash (Join-Path $rep 'Pont.ppm')).Hash -ne (Get-FileHash (Join-Path $rep 'Retour.ppm')).Hash) { throw 'Retour au menu different' }
@@ -65,13 +68,30 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
             $ref = @(Get-Content -LiteralPath (Join-Path $sortie 'clavier/essai.log') -Encoding UTF8 | Where-Object { $_ -match '^TRACE ' })
             if (($trace -join "`n") -cne ($ref -join "`n")) { throw "Ordres ou etats differents $nom" }
         }
-        if ($nom -eq 'pad' -and (@($lignes -match '^PCM ').Count -ne 27 -or !($lignes -match '^PASS pad Y'))) { throw 'Controle PCM incomplet' }
-        if ($nom -eq 'muet' -and (($lignes -match '^PCM ') -or !($lignes -match '^PASS pad Confort'))) { throw 'Controle muet incomplet' }
+        if ($nom -in @('direct-warp','materiel-virages','direct-muet','capture-direct')) {
+            $type = if ($nom -eq 'materiel-virages') { 'HARDWARE' } else { 'WARP' }
+            if (@($lignes -match '^VIRAGES pilote=').Count -ne 1 -or
+                !($lignes -match "^VIRAGES pilote=D3D_DRIVER_TYPE_$type creation=0x00000000 repli=non") -or
+                !($lignes -match '^DXGI vendeur=.+ niveau=B000 refus=0 nom=.+') -or
+                !($lignes -match '^DXGI premier Present=.+ sync=0 fenetre_cachee=1')) { throw "Pilote ou presentation incorrect $nom" }
+            $compte = if ($nom -eq 'capture-direct') { '8 occultes=\d+ lectures=8' } else { '1010 occultes=\d+ lectures=0' }
+            if (!($lignes -match "^DXGI fin presents=$compte$") -or !($lignes -match '^DXGI fin presents=1 occultes=\d+ lectures=0$')) {
+                throw "Chaine DXGI incomplete $nom"
+            }
+            Write-ResultatRicochey ($lignes -match '^DXGI vendeur=' | Select-Object -First 1)
+            Write-ResultatRicochey ($lignes -match '^DXGI fin ' | Select-Object -First 1)
+        }
+        if ($nom -in @('direct-warp','materiel-virages')) {
+            $ref = @(Get-Content -LiteralPath (Join-Path $sortie 'pad/essai.log') | Where-Object { $_ -match '^PCM ' })
+            if ((($lignes -match '^PCM ') -join "`n") -cne ($ref -join "`n")) { throw "PCM divergent $nom" }
+        }
+        if ($nom -in @('pad','direct-warp','materiel-virages') -and (@($lignes -match '^PCM ').Count -ne 27 -or !($lignes -match '^PASS pad Y'))) { throw 'Controle PCM incomplet' }
+        if ($nom -in @('muet','direct-muet') -and (($lignes -match '^PCM ') -or !($lignes -match '^PASS pad Confort'))) { throw 'Controle muet incomplet' }
         if ($nom -eq 'cadence' -and @($lignes -match '^CADENCE WARP ').Count -ne 1010) { throw 'Cadence incomplete' }
     }
     if ($nom -eq 'direct3d' -or $nom -eq 'warp') {
         if (!($lignes -match 'resultat OK')) { throw 'Rendu incomplet' }
-        Write-ResultatRicochey ($lignes | Select-Object -First 1)
+        Write-ResultatRicochey ('Classique uniquement | ' + ($lignes | Select-Object -First 1))
     }
     Write-ResultatRicochey "OK $nom"
 }
@@ -82,6 +102,24 @@ Invoke-RecetteRicochey 'clavier' '--essai-virages'
 Invoke-RecetteRicochey 'pad' '--essai-virages' @('PAD_SON')
 Invoke-RecetteRicochey 'muet' '--essai-virages' @('PAD_SON','PAD_MUET')
 Invoke-RecetteRicochey 'cadence' '--essai-virages' @('CADENCE')
+if ($dxgi) {
+    Invoke-RecetteRicochey 'direct-warp' '--essai-virages --virages-warp-direct' @('PAD_SON')
+    Invoke-RecetteRicochey 'direct-muet' '--essai-virages --virages-warp-direct' @('PAD_SON','PAD_MUET')
+    if ($EtenduCI) {
+        Invoke-RecetteRicochey 'capture-ref' '--essai-virages --capture-virages'
+        Invoke-RecetteRicochey 'capture-direct' '--essai-virages --virages-warp-direct --capture-virages'
+        $images = @(Get-ChildItem -LiteralPath (Join-Path $sortie 'capture-ref') -Filter '*.rgb')
+        if ($images.Count -ne 8) { throw 'Captures manquantes' }
+        foreach ($image in $images) {
+            $autre = Join-Path (Join-Path $sortie 'capture-direct') $image.Name
+            if ($image.Length -ne 794880 -or (Get-FileHash $image.FullName).Hash -ne (Get-FileHash $autre).Hash) { throw "Pixels differents $autre" }
+        }
+        Write-ResultatRicochey 'OK 8 captures RGB WARP identiques avant habillage'
+    }
+    if ($MaterielVirages) {
+        Invoke-RecetteRicochey 'materiel-virages' '--essai-virages --virages-gpu' @('PAD_SON')
+    } else { Write-ResultatRicochey 'Virages WARP logiciel. Materiel non demande.' }
+}
 if ($EtenduCI) {
     Invoke-RecetteRicochey 'accueil' '--essai-accueil'
     Invoke-RecetteRicochey 'cockpit' '--essai-cockpit --warp'

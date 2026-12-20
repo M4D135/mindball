@@ -11,6 +11,11 @@ import time
 from pathlib import Path
 
 
+# Quatre paires. A et B apparaissent deux fois en tête de paire,
+# à des rangs de même moyenne sur toute la série.
+ORDRE = ("A1", "B1", "B2", "A2", "B3", "A3", "A4", "B4")
+
+
 def verifier_repos(pid=None):
     systeme = plistlib.loads(subprocess.check_output(["ioreg", "-n", "Root", "-d1", "-a"]))
     sessions = [s for s in systeme.get("IOConsoleUsers", []) if s.get("kCGSSessionOnConsoleKey")]
@@ -124,20 +129,31 @@ def principal():
         (args.dossier / "binaire.sha256").write_text(hashlib.sha256(binaire).hexdigest() + "\n")
     reference = None
     total = {0: [], 1: []}
-    for n in (1, 2, 3):
-        for cache in (0, 1):
-            nom = ("B" if cache else "A") + str(n)
-            fichier = args.dossier / (nom + ".log")
-            if args.lancer:
-                passage(exe, fichier, cache)
-            traces, taille, ms = bilan(fichier.read_text().splitlines(), cache)
-            if reference is None:
-                reference = (traces, taille)
-            if (traces, taille) != reference:
-                raise ValueError("Traces ou résolution différentes")
-            print(nom, end=" ")
-            resumer(ms)
-            total[cache].extend(ms)
+    ordre = args.dossier / "ordre.txt"
+    if not args.lancer and ordre.read_text().splitlines() != list(ORDRE):
+        raise ValueError("Ordre des passages incomplet ou non équilibré")
+    fin = 0.
+    for nom in ORDRE:
+        cache = int(nom.startswith("B"))
+        fichier = args.dossier / (nom + ".log")
+        if args.lancer:
+            passage(exe, fichier, cache)
+        lignes = fichier.read_text().splitlines()
+        traces, taille, ms = bilan(lignes, cache)
+        temps = [float(l.split()[4]) for l in lignes if l.startswith("PRESENTATION ")]
+        if temps[0] <= fin:
+            raise ValueError("Passages inversés ou superposés")
+        fin = temps[-1]
+        if reference is None:
+            reference = (traces, taille)
+        if (traces, taille) != reference:
+            raise ValueError("Traces ou résolution différentes")
+        if args.lancer:
+            with ordre.open("a", encoding="ascii") as journal:
+                journal.write(nom + "\n")
+        print(nom, end=" ")
+        resumer(ms)
+        total[cache].extend(ms)
     for cache, valeurs in total.items():
         print("B" if cache else "A", end=" ")
         resumer(valeurs)

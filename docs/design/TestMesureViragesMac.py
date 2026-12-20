@@ -1,5 +1,8 @@
 """Séries synthétiques du lecteur. Aucun appel graphique ou accès au profil."""
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import MesureViragesMac as mesure
@@ -21,6 +24,32 @@ class Notifications(unittest.TestCase):
         self.assertEqual(len(ms), 1010)
         self.assertAlmostEqual(ms[261], 16)
         self.assertEqual(sum(t > 1000/60 for t in ms), 0)
+
+    @patch("builtins.print")
+    def test_lecture_equilibree(self, sortie):
+        for condition in "AB":
+            rangs = [i for i, nom in enumerate(mesure.ORDRE) if nom.startswith(condition)]
+            self.assertEqual(len(rangs), 4)
+            self.assertEqual(sum(rangs), 14)
+            self.assertEqual(sum(i % 2 == 0 for i in rangs), 2)
+        with tempfile.TemporaryDirectory() as d, patch.object(sys, "argv", ["test", "--relire", "--dossier", d]):
+            ordre = Path(d) / "ordre.txt"
+            ordre.write_text("\n".join(mesure.ORDRE))
+            for i, nom in enumerate(mesure.ORDRE):
+                def ajuster(ligne):
+                    if ligne.startswith(("AMORCE ", "PRESENTATION ")):
+                        debut, a, b = ligne.rsplit(" ", 2)
+                        return f"{debut} {float(a)+30*i} {float(b)+30*i if float(b) else 0}"
+                    return ligne.replace("cache=1", "cache=0") if nom[0] == "A" else ligne
+                (Path(d) / (nom + ".log")).write_text("\n".join(map(ajuster, self.lignes)))
+            mesure.principal()
+            a, b = Path(d) / "A1.log", Path(d) / "A2.log"
+            a.write_text(b.read_text())
+            with self.assertRaisesRegex(ValueError, "superposés"):
+                mesure.principal()
+            ordre.write_text("A1\nB1\n")
+            with self.assertRaisesRegex(ValueError, "incomplet"):
+                mesure.principal()
 
     def test_rejets(self):
         def rejeter(lignes, cache=1):

@@ -35,7 +35,7 @@ Texture2D haloHDR : register(t5);
 SamplerState equirect : register(s1);
 SamplerState bordTexture : register(s2);
 struct Entree {float4 positionLocale : POSITION; float4 normale : NORMAL;};
-struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2; float3 repos : TEXCOORD3;};
+struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2; float3 repos : TEXCOORD3; float rasantVision : TEXCOORD4;};
 float3 tourner(float3 p,float3 a) {
     float3 c=cos(a), s=sin(a);
     p=float3(p.x,c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);
@@ -381,6 +381,7 @@ Sortie SOMMET_TUNNEL(Entree entree) {
     float3 q=centreMaillage.xyz+tourner(entree.positionLocale.xyz*tailleMaillage.xyz,a);
     float3 n=normalize(tourner(entree.normale.xyz/max(tailleMaillage.xyz,float3(.01f,.01f,.01f)),a));
     v.repos=q;
+    v.rasantVision=0.f;
     if(commandeRelief.y>.5f&&(onde.w>0.f||ondeBis.w>0.f)){
         if((int)centre.w==3){
             const float3 tailleObjet=tailleMaillage.xyz;
@@ -411,7 +412,11 @@ Sortie SOMMET_TUNNEL(Entree entree) {
         const float amplitude=limite*masque*visionDose.x*enveloppe;
         if(amplitude>.0001f){
             q-=dir*(amplitude*tailleVision(v.repos,genreVision,visionDose.y).x);
+            const float3 avantGravure=n;
             n=ciselerVision(v.repos,n,dir,amplitude,genreVision,visionDose.y);
+            // Éclairage rasant borné par la pente ajoutée à ce sommet.
+            // Nul sur le contour, sur un solide plat et sans capsule.
+            v.rasantVision=clamp(dot(n-avantGravure,float3(-1.65f,-1.18f,-.48f)),-.22f,.18f);
         }
     }
     if((int)commandeRelief.x!=0){
@@ -868,6 +873,7 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
        (mat<=1||(solideVision&&visionReglages.y<.5f))){
         c=matiereVision(c,v.repos,n,gravure,visionDose.y,visionDose.x,
                         v.repos.z-oeil.z,mat<=1,taille.x<=5.f);
+        c*=1.f+v.rasantVision;
     }
     const float a=saturate(teinte.a);
     if(mat==0 && visionGlyphes.x>.001f){

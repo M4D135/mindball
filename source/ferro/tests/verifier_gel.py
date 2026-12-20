@@ -58,6 +58,7 @@ for nom in ("A1", "B1", "B2", "A2", "Off"):
     lignes = observations(dossier)
     resumer(lignes)
     assert lignes[-1]["phase"] == "sortie"
+    assert all(o["phase"] != "init" for o in lignes if o["pas"] and o["phase"] != "sortie"), nom
     assert lignes[-1]["pas"] == nombre + 4
     assert lignes[-1]["presentations"] == int(dessins)
     # La présentation et les messages continuent pendant l'attente de l'écriture.

@@ -10,6 +10,8 @@ int main(){
         Zone etat(etape);
         Sleep(350);
     }
+    // La phase parente ne doit pas hériter des 2,1 s de ses sous-appels.
+    if(actif->ms()-(actif->phase.load()>>8)>100)return 2;
     Zone simulationBlocage(Phase::present);
     Sleep(600);
     // Quitter ce processus de test sans dérouler la pile du journal.

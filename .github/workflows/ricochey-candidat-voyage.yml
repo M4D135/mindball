@@ -37,6 +37,7 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Comparer le client et le témoin sans journal sur le même trajet WARP
         run: |
+          $env:PYTHONUTF8="1"
           $env:RICOCHEY_QA_TEMOINS_C1="oui"
           foreach ($nom in 'A1','B1','B2','A2','Off'){
             $d=(New-Item -ItemType Directory "build/gel/$nom").FullName
@@ -71,6 +72,13 @@ jobs:
             $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --journal `"$PWD/build/extrait-$nom.log`""
             if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $nom ($($p.ExitCode))"}
           }
+      - name: Vérifier la vraie boucle du ZIP en jeu, en pause et au titre
+        run: |
+          $env:PYTHONUTF8="1"
+          $exe=Get-Item extrait/*/Ricochey.exe
+          python -B source/ferro/tests/jeu_reel.py $exe.FullName temporaire | Tee-Object build/vol.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/gel/jeu.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:

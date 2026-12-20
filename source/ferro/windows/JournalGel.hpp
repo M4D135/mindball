@@ -41,7 +41,11 @@ struct Zone {
         actif->phase.store((debut<<8)|unsigned(p),relache);
     }
     Zone(const Zone&)=delete;
-    ~Zone(){if(actif)actif->phase.store(precedent,relache);}
+    ~Zone(){
+        // Reprendre le parent à cet instant. Sa durée précédente peut déjà
+        // comprendre plusieurs centaines de pompes, de pas ou de présentations.
+        if(actif)actif->phase.store((actif->ms()<<8)|(precedent&255),relache);
+    }
     void presentation(HRESULT resultat)const{
         if(!actif)return;
         const auto duree=actif->ms()-debut;

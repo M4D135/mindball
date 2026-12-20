@@ -3184,6 +3184,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
     titre(false);
     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
     touche('1');
+    gel::Zone parcours(gel::Phase::boucle);
     verifier(a.actif&&a.fileV3&&a.jeu.pointVoyageLoot()&&a.jeu.pointVoyageLoot()->graine==a.graineRecette,
              "Depart de campagne V3 absent");
     if(afficher){

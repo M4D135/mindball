@@ -50,7 +50,7 @@ index 35ae893..126e8d8 100644
 @@ -747,0 +783 @@ public:
 +            presentQA=ms;
 diff --git a/source/ferro/windows/Fenetre.cpp b/source/ferro/windows/Fenetre.cpp
-index 73eb082..ad3d48d 100644
+index 1409740..51fc130 100644
 --- a/source/ferro/windows/Fenetre.cpp
 +++ b/source/ferro/windows/Fenetre.cpp
 @@ -93,0 +94 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
@@ -134,9 +134,9 @@ index 73eb082..ad3d48d 100644
 +    std::ofstream fichierQA(log.parent_path()/(log.stem().wstring()+L".csv"));
 +    fichierQA<<traces.str();fichierQA.flush();
 +    verifier(bool(fichierQA),"Mesure absente");
-@@ -3573,0 +3625,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3577,0 +3629,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 +        if(ac==L"--sans-cache-qa"){win::Moteur::sansCacheQA=true;continue;}
 +        if(ac==L"--croise-qa"){croiseQA=true;continue;}
 +        if(ac==L"--continu-qa"){continuQA=true;continue;}
-@@ -3590,0 +3645 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3594,0 +3649 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 +    if(!controleReprise||!affichageReprise||(continuQA&&(warp||croiseQA)))return 2;

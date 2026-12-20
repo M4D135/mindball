@@ -26,6 +26,28 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           python source/ferro/windows/verifier_cockpit.py build
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Créer le ZIP et vérifier le client extrait
+        run: |
+          python source/ferro/candidat/paquet.py build/Release livraison --fluidite-windows
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
+          $exe = Get-Item extrait/*/Ricochey.exe
+          $v = $exe.VersionInfo
+          $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
+          $preuve = "$($exe.FullName) · $version · $($v.FileDescription) · $((Get-FileHash $exe.FullName).Hash)"
+          $preuve | Tee-Object build/client-extrait.log
+          if ($version -ne '0.1.9.54' -or $v.FileDescription -ne 'Ricochey Voyage C1') {throw 'Mauvais exécutable'}
+          foreach ($nom in @('accueil','reprise')) {
+            $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --journal `"$PWD/build/extrait-$nom.log`""
+            if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $nom ($($p.ExitCode))"}
+          }
+      - name: Vérifier la vraie boucle du ZIP en jeu, en pause et au titre
+        run: |
+          $env:PYTHONUTF8="1"
+          $exe=Get-Item extrait/*/Ricochey.exe
+          python -B source/ferro/tests/jeu_reel.py $exe.FullName temporaire | Tee-Object build/vol.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/gel/jeu.csv
       - name: Vérifier un blocage synthétique sans retour de Present et compiler le témoin
         run: |
           $d=(New-Item -ItemType Directory -Force build/gel/arret).FullName
@@ -57,28 +79,6 @@ jobs:
           }
           python -B source/ferro/tests/verifier_gel.py build/gel | Tee-Object build/comparaison.log
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-      - name: Créer le ZIP et vérifier le client extrait
-        run: |
-          python source/ferro/candidat/paquet.py build/Release livraison --fluidite-windows
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
-          $exe = Get-Item extrait/*/Ricochey.exe
-          $v = $exe.VersionInfo
-          $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
-          $preuve = "$($exe.FullName) · $version · $($v.FileDescription) · $((Get-FileHash $exe.FullName).Hash)"
-          $preuve | Tee-Object build/client-extrait.log
-          if ($version -ne '0.1.9.54' -or $v.FileDescription -ne 'Ricochey Voyage C1') {throw 'Mauvais exécutable'}
-          foreach ($nom in @('accueil','reprise')) {
-            $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --journal `"$PWD/build/extrait-$nom.log`""
-            if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $nom ($($p.ExitCode))"}
-          }
-      - name: Vérifier la vraie boucle du ZIP en jeu, en pause et au titre
-        run: |
-          $env:PYTHONUTF8="1"
-          $exe=Get-Item extrait/*/Ricochey.exe
-          python -B source/ferro/tests/jeu_reel.py $exe.FullName temporaire | Tee-Object build/vol.log
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/gel/jeu.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:

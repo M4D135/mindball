@@ -40,6 +40,8 @@ struct Zone {
         debut=actif->ms();
         actif->phase.store((debut<<8)|unsigned(p),relache);
     }
+    // La boucle rend la main au nettoyage des ressources, jamais au démarrage.
+    Zone(Phase p,Phase suivant):Zone(p){precedent=unsigned(suivant);}
     Zone(const Zone&)=delete;
     ~Zone(){
         // Reprendre le parent à cet instant. Sa durée précédente peut déjà

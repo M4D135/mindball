@@ -3184,7 +3184,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
     titre(false);
     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
     touche('1');
-    gel::Zone parcours(gel::Phase::boucle);
+    gel::Zone parcours(gel::Phase::boucle,gel::Phase::sortie);
     verifier(a.actif&&a.fileV3&&a.jeu.pointVoyageLoot()&&a.jeu.pointVoyageLoot()->graine==a.graineRecette,
              "Depart de campagne V3 absent");
     if(afficher){
@@ -3461,6 +3461,7 @@ int application(HINSTANCE programme,int montrer,bool warp
     using Horloge=std::chrono::steady_clock;
     auto ancien=Horloge::now(), titre=ancien;
     win::HorlogePas cadence;
+    gel::Zone session(gel::Phase::boucle,gel::Phase::sortie);
     for(;;){
         gel::Zone boucle(gel::Phase::boucle);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
@@ -3524,6 +3525,9 @@ int application(HINSTANCE programme,int montrer,bool warp
             else WaitMessage();
             continue;
         }
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        a.situation(); // tenir compte du menu traité pendant cette pompe
+#endif
         if(!a.rendu){
             gel::Zone moteur(gel::Phase::moteur);
             a.rendu=std::make_unique<win::Moteur>(f,warp,ressources());

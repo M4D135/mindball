@@ -114,6 +114,31 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
     return p;
 }
 
+#ifdef RICOCHEY_VIRAGES_LOCAL
+// Deux vues du pont, 1 010 images de vol puis le retour au pont.
+// Ne jamais attendre un drawable pour chronométrer le suivant.
+struct PresentationsVirages {
+    struct Image {double debut=0,visible=0;unsigned pas=0;};
+    std::array<Image,1013> serie{};
+    dispatch_group_t groupe=dispatch_group_create();
+    unsigned pleines=0,indisponibles=0;
+    NSUInteger largeur=0,hauteur=0;
+    bool bilan()const{
+        bool complet=true;
+        double precedent=0;
+        for(size_t i=0;i<serie.size();++i){
+            const auto& im=serie[i];
+            printf("PRESENTATION %zu %u %.9f %.9f\n",i,im.pas,im.debut,im.visible);
+            if(!std::isfinite(im.visible)||im.visible<=precedent||im.visible<im.debut)complet=false;
+            precedent=im.visible;
+        }
+        printf("METAL largeur=%zu hauteur=%zu file_pleine=%u indisponibles=%u cache=%d\n",
+            size_t(largeur),size_t(hauteur),pleines,indisponibles,int(virageslocal::cache()));
+        return complet;
+    }
+};
+#endif
+
 struct MesureJeu {
     std::mutex verrou;
     std::vector<double> image, gpu;
@@ -273,6 +298,7 @@ struct PorteGPU {
     NSDictionary* stylePont;
     bool recetteMenu,retourMenu,mesureLocale,padSon,ancienY,bloquePad;
     unsigned framesLocales;
+    std::shared_ptr<PresentationsVirages> presentations;
 #endif
     std::shared_ptr<challenger::Defi> defiQA;
     std::unique_ptr<raccordqa::Sequence> raccordVolumeQA;
@@ -378,7 +404,14 @@ struct PorteGPU {
     }
     mesureLocale=recetteMenu&&envDefi[@"RICOCHEY_QA_CADENCE"]!=nil;
     if(recetteMenu){
-        bitume::verifier(!directionDefi&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Recette locale hors écran uniquement");
+        const bool visible=[envDefi[@"RICOCHEY_QA_PRESENTATIONS_VIRAGES"] isEqualToString:@"oui"];
+        const bool masque=envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil;
+        bitume::verifier(!directionDefi&&(masque!=visible)&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Présentation Virages incompatible");
+        if(visible){
+            bitume::verifier(mesureLocale&&!padSon&&!envDefi[@"RICOCHEY_CAPTURES"]&&!envDefi[@"RICOCHEY_QA_GPU_SYNC"]&&
+                !envDefi[@"RICOCHEY_QA_MESURE"],"Mesure affichée sans capture, sonde PCM ni attente GPU");
+            presentations=std::make_shared<PresentationsVirages>();
+        }
         self.frame=NSMakeRect(0,0,640,414);
     }
 #else
@@ -1555,11 +1588,19 @@ struct PorteGPU {
             pass.depthAttachment.storeAction=MTLStoreActionDontCare;
         }else{
             drawable=self.currentDrawable;pass=self.currentRenderPassDescriptor;
-            if(!pass||!drawable)return;
+            if(!pass||!drawable){
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                if(presentations)++presentations->indisponibles;
+#endif
+                return;
+            }
             sortieQA=drawable.texture;
         }
         if(dispatch_semaphore_wait(fileImages,DISPATCH_TIME_NOW)!=0){
             if(mesureQA)++mesureJeu->filePleine;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(presentations)++presentations->pleines;
+#endif
             return;
         }
         auto t=CACurrentMediaTime();
@@ -3590,6 +3631,22 @@ struct PorteGPU {
                 destinationBytesPerRow:stride destinationBytesPerImage:stride*tex.height];
             [b endEncoding];
         }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(presentations){
+            const auto serie=presentations;
+            const auto indice=images;
+            if(indice==0){serie->largeur=sortieQA.width;serie->hauteur=sortieQA.height;}
+            bitume::verifier(indice<serie->serie.size()&&drawable&&!horsEcran&&
+                (self.window.occlusionState&NSWindowOcclusionStateVisible)&&
+                sortieQA.width==serie->largeur&&sortieQA.height==serie->hauteur,"Affichage absent, masqué ou redimensionné");
+            serie->serie[indice]={debutLocal,0,pasLocal};
+            dispatch_group_enter(serie->groupe);
+            [drawable addPresentedHandler:^(id<MTLDrawable> image){
+                serie->serie[indice].visible=image.presentedTime;
+                dispatch_group_leave(serie->groupe);
+            }];
+        }
+#endif
         const bool compter=mesureQA&&images>=30&&etat.ecran==E::Jeu;
         if(compter){
             auto m=mesureJeu;
@@ -3628,7 +3685,8 @@ struct PorteGPU {
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #ifdef RICOCHEY_VIRAGES_LOCAL
-        if(mesureLocale&&pasLocal){
+        if(presentations&&pasLocal)++framesLocales;
+        else if(mesureLocale&&pasLocal){
             bitume::verifier(cmd.status==MTLCommandBufferStatusCompleted,"Commande Metal inachevée");
             printf("CADENCE Metal %u %u %.6f %.6f\n",++framesLocales,pasLocal,
                 (CACurrentMediaTime()-debutLocal)*1000.,(cmd.GPUEndTime-cmd.GPUStartTime)*1000.);
@@ -3636,6 +3694,20 @@ struct PorteGPU {
         if(recetteMenu&&retourMenu){
             bitume::verifier(!mesureLocale||framesLocales==1010,"Mesure incomplète");
             bitume::verifier(!profil&&!defiQA&&!virages&&etat.ecran==E::Titre,"Retour au pont invalide");
+            if(presentations){
+                bitume::verifier(images==1013,"Séquence de présentation incomplète");
+                finMesurePlanifiee=true;self.paused=YES;
+                const auto serie=presentations;
+                dispatch_group_notify(serie->groupe,dispatch_get_main_queue(),^{
+                    if(!serie->bilan()||controle->load()){fprintf(stderr,"Présentation absente ou invalide\n");exit(96);}
+                    puts("PASS menu V, perte, R, arrivee, T, titre, profil absent.");
+                    exit(0);
+                });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                    fprintf(stderr,"Notification de présentation manquante\n");exit(97);
+                });
+                return;
+            }
             printf("PASS menu V, perte, R, arrivee, T, titre, profil absent.\n");exit(0);
         }
 #endif
@@ -3936,7 +4008,12 @@ int main(int argc,char** argv){
             }
 #endif
             if(vue.frame.size.height>vue.frame.size.width)[vue dimensionnerFenetre:YES];
-            [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(essai&&std::getenv("RICOCHEY_QA_PRESENTATIONS_VIRAGES")){
+                [win orderFront:nil]; // La recette ne demande pas le focus clavier.
+            }else
+#endif
+            { [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue]; }
             if(!essai){
                 [app activate];
                 if([vue pleinEcranInitial])[win toggleFullScreen:nil];

@@ -1,0 +1,51 @@
+name: Ricochey Windows - recette du candidat conserve
+on:
+  push:
+    branches: ['codex/virages-pc-qualification']
+    paths: ['tests/pc-virages/**', '.github/workflows/ricochey-qualification-archive.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  archive:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tests/pc-virages
+            source/ferro/tests
+            docs/design
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ricochey-Virages-Windows
+          path: 'candidat local'
+          run-id: 50558842672
+          github-token: ${{ github.token }}
+      - name: Qualifier le binaire exact et ses ressources
+        shell: powershell
+        run: |
+          .\tests\pc-virages\Verifier-Ricochey.ps1 -Candidat '.\candidat local' -Journaux '.\preuves' -EtenduCI
+      - name: Valider la chronologie des contacts et la cadence
+        shell: pwsh
+        run: |
+          foreach ($nom in @('pad','muet','cadence')) {
+            Copy-Item "preuves/$nom/essai.log" "preuves/$nom.log"
+            python source/ferro/tests/ComparerRaccord.py preuves/clavier/essai.log "preuves/$nom.log"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          python docs/design/VerifierPadSon.py preuves
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python docs/design/CadenceVirages.py preuves/cadence.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journaux-archive
+          path: |
+            preuves/bilan.txt
+            preuves/**/*.log
+            preuves/pad/*.ppm
+          retention-days: 7

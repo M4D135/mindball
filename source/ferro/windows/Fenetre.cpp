@@ -1612,6 +1612,13 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         const auto valeur=a.rendu->latenceWARP();
         out<<"WARP MaximumFrameLatency effectif="<<valeur<<std::endl;
         exige(valeur==1,"File DXGI WARP limitee a une image");
+    }else{
+        Microsoft::WRL::ComPtr<IDXGIDevice1> dxgi;
+        win::verifier(a.rendu->peripheriqueQA()->QueryInterface(IID_PPV_ARGS(&dxgi)),"Lecture DXGI");
+        UINT valeur=0;
+        win::verifier(dxgi->GetMaximumFrameLatency(&valeur),"Lecture de la limite par defaut");
+        const auto id=renduvirages::identifierDXGI(a.rendu->peripheriqueQA(),false);
+        out<<"NORMAL "<<id.ligne<<" MaximumFrameLatency effectif="<<valeur<<std::endl;
     }
 #endif
     const auto photo=[&](const wchar_t* nom,bool avec){

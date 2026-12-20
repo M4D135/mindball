@@ -40,7 +40,7 @@ jobs:
           }
       - name: Vérifier le candidat privé après extraction
         run: |
-          python source/ferro/candidat/paquet.py candidat/Release livraison
+          python source/ferro/candidat/paquet.py candidat/Release livraison --fluidite-windows
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
           $exe = Get-Item extrait/*/Ricochey.exe
@@ -52,6 +52,9 @@ jobs:
             $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --warp --journal `"$PWD/candidat/extrait-$nom.log`""
             if ($p.ExitCode -ne 0) {throw "Client extrait $nom ($($p.ExitCode))"}
           }
+          $normal = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-cockpit --journal `"$PWD/candidat/extrait-normal.log`""
+          if ($normal.ExitCode -ne 0) {throw "Cockpit sans option ($($normal.ExitCode))"}
+          if (!(Select-String -Quiet -Pattern '^NORMAL .*MaximumFrameLatency effectif=3$' candidat/extrait-normal.log)) {throw 'Valeur par défaut DXGI à examiner'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

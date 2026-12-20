@@ -261,7 +261,9 @@ public:
         if(FAILED(hr)){logiciel=true;hr=initialiser(D3D_DRIVER_TYPE_WARP);}
         verifier(hr,"Initialisation du moteur Direct3D 11");
 #if defined(RICOCHEY_CANDIDAT_VOYAGE) && defined(RICOCHEY_FILE_COURTE)
-        if(fenetre&&logiciel){
+        // Une file courte décale une attente vers Present lors des changements
+        // de format. Ne jamais la demander lors d'un repli WARP automatique.
+        if(fenetre&&warp&&logiciel){
             ComPtr<IDXGIDevice1> dxgi;
             verifier(gpu.As(&dxgi),"WARP : IDXGIDevice1 inaccessible");
             verifier(dxgi->SetMaximumFrameLatency(1),"WARP : limitation de la file DXGI");

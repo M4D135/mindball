@@ -7,7 +7,7 @@ Base du client Windows `8ca020d46eba` (0.1.9 build 54). Le numéro est aussi cel
 Les options suivantes restent désactivées par défaut. Elles nécessitent le candidat Voyage. Utiliser des répertoires de construction séparés pour les comparer avec les ressources d’origine.
 
 - `RICOCHEY_SURFACES_PREPAREES=ON` réduit les 40 textures avant la fabrication du paquet. Le décodeur WIC du jeu produit les pixels de référence. L’outil relit chaque PNG 512 × 512 et rejette toute différence RGBA. Le reçu est enregistré dans `surfaces-preparees.log`. L’outil reste dans le répertoire de construction. La taille du cache en jeu est inchangée et le menu ne charge aucune scène supplémentaire.
-- `RICOCHEY_FILE_COURTE=ON` demande et vérifie une limite d’une image sur le périphérique D3D11 WARP qui présente vers une fenêtre. La file des périphériques matériels et les rendus sur texture restent inchangés. Une erreur de configuration WARP arrête l’essai.
+- `RICOCHEY_FILE_COURTE=ON` demande et vérifie une limite d’une image sur le périphérique D3D11 WARP qui présente vers une fenêtre uniquement quand le lancement demande explicitement `--warp`. Le repli automatique sur WARP, les périphériques matériels et les rendus sur texture gardent le réglage initial. La limite réduit les pics en vol sur les agents de test, mais augmente le temps de présentation lors du changement de format. Une erreur de configuration WARP arrête l’essai.
 
 Depuis la racine, avec MSVC x64, CMake et Python sous Windows, ces commandes construisent et contrôlent la combinaison.
 

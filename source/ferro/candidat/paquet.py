@@ -24,7 +24,7 @@ def verifier_mac(app):
     subprocess.run(['lipo', '-verify_arch', 'arm64', app / 'Contents/MacOS/Ricochey'], check=True)
 
 
-def paquet(source, sortie):
+def paquet(source, sortie, fluidite_windows=False):
     mac = sys.platform == 'darwin'
     if not mac and sys.platform != 'win32':
         raise ValueError('Utiliser le système de destination')
@@ -62,6 +62,12 @@ def paquet(source, sortie):
             consigne = ('Windows x64. Garder le dossier Ressources à côté de Ricochey.exe et lancer cet exécutable.\n'
                         '1 ouvre Voyage. R reprend au dernier sas et T ramène au titre. Voir Controle-PC.txt.\n'
                         'Profil temporaire dans %TEMP%\\Ricochey-Voyage-C1.')
+            if fluidite_windows:
+                consigne += (
+                    '\nLes 40 textures sont préparées avant le lancement. Le mode normal garde la file graphique habituelle.'
+                    '\nEssai facultatif en rendu logiciel uniquement avec Ricochey.exe --warp. La limite d’une image'
+                    '\nréduit les attentes longues en vol sur nos machines virtuelles, avec des changements de format'
+                    '\nparfois plus lents. Le gel sur Intel reste à vérifier. Relancer sans argument pour revenir au mode normal.')
         contenu = f"""Ricochey · Voyage C1 · {plateforme}
 Version 0.1.9, build 54 · candidat de test privé
 Commit {sha}
@@ -104,5 +110,6 @@ if __name__ == '__main__':
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('source', type=Path)
     args.add_argument('sortie', type=Path)
+    args.add_argument('--fluidite-windows', action='store_true', help="Documenter les deux options du candidat WARP")
     choix = args.parse_args()
-    paquet(choix.source.resolve(), choix.sortie.resolve())
+    paquet(choix.source.resolve(), choix.sortie.resolve(), choix.fluidite_windows)

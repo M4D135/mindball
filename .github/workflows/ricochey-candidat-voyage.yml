@@ -40,7 +40,7 @@ jobs:
           $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
           $preuve = "$($exe.FullName) · $version · $($v.FileDescription) · $((Get-FileHash $exe.FullName).Hash)"
           $preuve | Tee-Object build/client-extrait.log
-          if ($version -ne '0.1.9.54' -or $v.FileDescription -ne 'Ricochey Voyage C1') {throw 'Mauvais exécutable'}
+          if ($version -ne '0.1.10.55' -or $v.FileDescription -ne 'Ricochey Voyage C1') {throw 'Mauvais exécutable'}
           foreach ($nom in @('accueil','reprise')) {
             $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --journal `"$PWD/build/extrait-$nom.log`""
             if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $nom ($($p.ExitCode))"}

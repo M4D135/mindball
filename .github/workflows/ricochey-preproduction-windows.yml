@@ -1,0 +1,85 @@
+name: Ricochey Windows • Préproduction directe
+on:
+  push:
+    branches: ['codex/preprod-*-win']
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler le client direct et les témoins séparés
+        run: |
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VOYAGE_DIRECT=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target Ricochey FileVoyageV3 ProfilVirageVoyage VueAxeVoyage BilleVirageVoyage ColleSolide ServiceCaisseVoyage --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Vérifier les profils, les commandes, les trajectoires et le cockpit
+        run: |
+          $env:RICOCHEY_QA_DIALOGUES='oui'
+          ctest --test-dir build -C Release --timeout 120 -V --no-tests=error -R '^(rendu_direct3d_warp|campagne_(ProfilVirageVoyage|VueAxeVoyage|BilleVirageVoyage|ColleSolide|ServiceCaisseVoyage)|accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|depot_ordre_arret_erreur)$' | Tee-Object build/recette.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if (!(Select-String -Quiet -SimpleMatch '100% tests passed, 0 tests failed out of 12' build/recette.log)) {throw 'Liste de tests incomplète'}
+          python -B source/ferro/windows/verifier_cockpit.py build
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Extraire le ZIP portable et contrôler le binaire et les ressources
+        run: |
+          $bin='build/Release'
+          New-Item -ItemType Directory livraison | Out-Null
+          Copy-Item source/ferro/windows/README.md "$bin/Lisez-moi.md"
+          Copy-Item source/ferro/INFINI.md "$bin/Infini.md"
+          $nom="Ricochey-Windows-x64-0.1.10-$($env:GITHUB_SHA.Substring(0,12)).zip"
+          Compress-Archive -Path "$bin/Ricochey.exe","$bin/Ressources","$bin/Lisez-moi.md","$bin/Infini.md" -DestinationPath "livraison/$nom"
+          Expand-Archive -LiteralPath "livraison/$nom" -DestinationPath extrait
+          $exe=Get-Item extrait/Ricochey.exe
+          $v=$exe.VersionInfo
+          $version="$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
+          if ($version -ne '0.1.10.55' -or $v.FileDescription -ne 'Ricochey FERRO') {throw 'Version invalide'}
+          $racine=(Resolve-Path extrait).Path
+          Get-ChildItem extrait -File -Recurse | ForEach-Object {
+            $rel=$_.FullName.Substring($racine.Length+1)
+            $empreinte=(Get-FileHash -LiteralPath $_.FullName).Hash
+            if ((Get-FileHash -LiteralPath "$bin/$rel").Hash -ne $empreinte) {throw "Différence $rel"}
+            "$empreinte  $rel"
+          } | Set-Content build/extraction.log -Encoding utf8
+          "Commit $env:GITHUB_SHA" | Set-Content livraison/Commit.txt -Encoding ascii
+          "$((Get-FileHash "livraison/$nom").Hash.ToLowerInvariant())  $nom" | Set-Content livraison/SHA256.txt -Encoding ascii
+          "$version $($v.FileDescription) $((Get-FileHash $exe.FullName).Hash)" | Tee-Object build/client.log
+          foreach ($n in 'accueil','reprise','cockpit') {
+            $p=Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$n --warp --journal `"$PWD/build/extrait-$n.log`""
+            if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $n ($($p.ExitCode))"}
+          }
+      - name: Lancer la vraie boucle sous WARP sur le profil vierge de la VM
+        env:
+          RICOCHEY_ENVIRONNEMENT: ${{ runner.environment }}
+        run: |
+          python -B source/ferro/tests/jeu_reel.py extrait/Ricochey.exe temporaire --direct | Tee-Object build/jeu.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item temporaire/Ricochey-Voyage-C1/Gel-C1.csv build/jeu.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-preuves
+          retention-days: 5
+          if-no-files-found: warn
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/*.log
+            build/jeu.csv
+            build/Ricochey-*.txt
+            build/ProfilVirageVoyage-*/*.sauve
+            build/Accueil-*.bmp
+            build/Cockpit-*.bmp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-candidat
+          path: livraison/
+          if-no-files-found: error
+          retention-days: 5

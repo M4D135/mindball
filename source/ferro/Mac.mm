@@ -266,7 +266,8 @@ struct PorteGPU {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     std::unique_ptr<virageslocal::Session> virages;
     bool impulsionLocale;
-    bool recetteMenu,retourMenu,ancienConfort;
+    bool recetteMenu,retourMenu,ancienConfort,mesureLocale;
+    unsigned framesLocales;
 #endif
     std::shared_ptr<challenger::Defi> defiQA;
     std::unique_ptr<raccordqa::Sequence> raccordVolumeQA;
@@ -352,6 +353,7 @@ struct PorteGPU {
     NSString* cheminProfil=nil;
 #ifdef RICOCHEY_VIRAGES_LOCAL
     recetteMenu=test&&envDefi[@"RICOCHEY_QA_MENU_VIRAGES"]!=nil;
+    mesureLocale=recetteMenu&&envDefi[@"RICOCHEY_QA_CADENCE"]!=nil;
     if(recetteMenu){
         bitume::verifier(!directionDefi&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Recette locale hors écran uniquement");
         self.frame=NSMakeRect(0,0,640,414);
@@ -649,7 +651,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(!defiAutoriseQA
 #ifdef RICOCHEY_VIRAGES_LOCAL
-       &&!recetteMenu
+       &&!recetteMenu&&!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN"))
 #endif
     )
 #endif
@@ -1425,6 +1427,10 @@ struct PorteGPU {
 -(void)drawInMTKView:(MTKView*)v{
     using E=ui::Ecran;
     @autoreleasepool {
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const double debutLocal=mesureLocale?CACurrentMediaTime():0.;
+        unsigned pasLocal=0;
+#endif
         if(finMesurePlanifiee)return;
         if(erreurGPU->load())throw std::runtime_error("La file de rendu Metal a échoué.");
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -2086,7 +2092,7 @@ struct PorteGPU {
             if(virages){
                 if(recetteMenu&&virages->perdu())frappe(NSEventTypeKeyDown,15,@"r");
                 if(etat.ecran==E::Jeu){
-                    defiTempsQA=recetteMenu?32*challenger::dt:std::min(.1,defiTempsQA+dt);
+                    defiTempsQA=recetteMenu?(mesureLocale?2:32)*challenger::dt:std::min(.1,defiTempsQA+dt);
                     while(defiTempsQA>=challenger::dt&&!virages->arret()){
                         if(recetteMenu){
                             const auto o=virages->suivant();
@@ -2101,7 +2107,8 @@ struct PorteGPU {
                         in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA||impulsionLocale;
                         impulsionLocale=false;
                         virages->pas(in);defiTempsQA-=challenger::dt;
-                        if(recetteMenu&&virages->temoin->photo())break;
+                        ++pasLocal;
+                        if(recetteMenu&&!mesureLocale&&virages->temoin->photo())break;
                     }
                 }
             }else
@@ -3472,7 +3479,13 @@ struct PorteGPU {
         ++images;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #ifdef RICOCHEY_VIRAGES_LOCAL
+        if(mesureLocale&&pasLocal){
+            bitume::verifier(cmd.status==MTLCommandBufferStatusCompleted,"Commande Metal inachevée");
+            printf("CADENCE Metal %u %u %.6f %.6f\n",++framesLocales,pasLocal,
+                (CACurrentMediaTime()-debutLocal)*1000.,(cmd.GPUEndTime-cmd.GPUStartTime)*1000.);
+        }
         if(recetteMenu&&retourMenu){
+            bitume::verifier(!mesureLocale||framesLocales==1010,"Mesure incomplète");
             bitume::verifier(!profil&&!defiQA&&!virages&&etat.ecran==E::Titre,"Retour au pont invalide");
             printf("PASS menu V, perte, R, arrivee, T, titre, profil absent.\n");exit(0);
         }
@@ -3763,7 +3776,12 @@ int main(int argc,char** argv){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                const unsigned limite=(std::getenv("RICOCHEY_QA_MENU_VIRAGES")||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
+                const unsigned limite=
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    std::getenv("RICOCHEY_QA_CADENCE")?1024:
+                    std::getenv("RICOCHEY_QA_MANETTE")?80:
+#endif
+                    (std::getenv("RICOCHEY_QA_MENU_VIRAGES")||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
                 for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }

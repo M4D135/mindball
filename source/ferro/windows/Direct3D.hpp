@@ -7,6 +7,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include "Surfaces.hpp"
+#include "JournalGel.hpp"
 #undef TEXT
 #undef interface
 #include "../Maillages.hpp"
@@ -411,7 +412,10 @@ public:
         // pour le tampon DXGI : la cible d'essai doit être sRGB dès sa création.
         t.Format=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;t.BindFlags=D3D11_BIND_RENDER_TARGET;
         if(chaine){
-            verifier(chaine->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0),"Redimensionnement DXGI");
+            {
+                gel::Zone ajustement(gel::Phase::resize);
+                verifier(chaine->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0),"Redimensionnement DXGI");
+            }
             verifier(chaine->GetBuffer(0,IID_PPV_ARGS(&texture)),"Image de la fenêtre DXGI");
         }else verifier(gpu->CreateTexture2D(&t,nullptr,&texture),"Image hors écran");
         D3D11_RENDER_TARGET_VIEW_DESC v{};
@@ -737,7 +741,9 @@ public:
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(chaine&&presenter&&mesureAffichage){
             const auto t=std::chrono::steady_clock::now();
+            gel::Zone attente(gel::Phase::present);
             const auto hr=chaine->Present(1,0);
+            attente.presentation(hr);
             const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
             mesureAffichage->maxMs=std::max(mesureAffichage->maxMs,ms);
             if(hr==S_OK)++mesureAffichage->ok;else ++mesureAffichage->autres;
@@ -745,7 +751,12 @@ public:
             return;
         }
 #endif
-        if(chaine&&presenter)verifier(chaine->Present(1,0),"Présentation DXGI");
+        if(chaine&&presenter){
+            gel::Zone attente(gel::Phase::present);
+            const auto resultat=chaine->Present(1,0);
+            attente.presentation(resultat);
+            verifier(resultat,"Présentation DXGI");
+        }
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à
     // partir de la seule construction de l'appareil Direct3D.

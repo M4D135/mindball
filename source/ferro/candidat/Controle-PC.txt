@@ -13,3 +13,22 @@ Dans le Gestionnaire des tâches, clic droit sur Ricochey.exe en cours puis « O
 Si le jeu affiche « Sauvegarde impossible », corrige la cause puis presse R ou A pour réessayer la même opération. Fermer à ce stade quitte le jeu en conservant le dernier point écrit. Relance sans argument pour retrouver les délais habituels.
 
 Note OK, échec ou non observé pour chaque point. En cas de blocage, relève l’heure, la section, les vies et la réponse de R ou T.
+
+Diagnostic local facultatif du gel
+
+Dans PowerShell, depuis ce dossier, lancer .\Ricochey.exe --diagnostic-gel
+Pour une partie ordinaire, ne pas ajouter --controle-reprise, qui allonge volontairement les écritures.
+Au moindre blocage, garder le fichier %TEMP%\Ricochey-Voyage-C1\Gel-C1.csv. Il reste sur ce PC.
+Renommer le fichier après avoir quitté le jeu. Une nouvelle session de diagnostic refuse de l’écraser.
+Lecture facultative sous Python 3 dans PowerShell
+python .\lire_gel.py "$env:TEMP\Ricochey-Voyage-C1\Gel-C1.csv"
+
+Les 1 024 derniers relevés occupent au plus 262 400 octets, environ 51 secondes à 50 ms d’intervalle.
+Un second fil relève les compteurs de pompe Win32, de simulation et de présentations réussies.
+Il n’enregistre aucune touche, donnée de profil, conversation, capture, ni sortie audio. Aucun envoi réseau.
+Les lignes se trient par seq, les durées sont monotones en millisecondes. Une ligne en cours peut être incomplète.
+Si la pompe progresse et les pas s’arrêtent pendant « attente » avec « travail », vérifier la sauvegarde.
+Dans « message », vérifier aussi les menus et le déplacement de fenêtre. « dialogue » et « repos » peuvent être normaux.
+« simulation » ou « present » qui vieillit sans progression indique l’appel à examiner. La durée de Present ne
+mesure pas directement le GPU ni l’image à l’écran. « moteur » couvre notamment la création des shaders.
+En cas de blocage global de Windows ou du disque du journal, la trace peut elle-même s’interrompre.

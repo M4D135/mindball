@@ -63,6 +63,11 @@ def paquet(source, sortie, fluidite_windows=False):
                         '1 ouvre Voyage. R reprend au dernier sas et T ramène au titre. Voir Controle-PC.txt.\n'
                         'Profil temporaire dans %TEMP%\\Ricochey-Voyage-C1.')
             if fluidite_windows:
+                shutil.copyfile(ici.parent / 'tests/lire_gel.py', dossier / 'lire_gel.py')
+                consigne += (
+                    '\nPour observer un blocage, fermer d’abord le jeu et lancer Ricochey.exe --diagnostic-gel.'
+                    '\nLe journal facultatif reste dans %TEMP%\\Ricochey-Voyage-C1\\Gel-C1.csv. Renommer ce fichier'
+                    '\navant un autre diagnostic. Un lancement ordinaire ne crée ni ne remplace le journal.')
                 consigne += (
                     '\nInterface Liquid Glass. C stabilise le fond des instruments et réduit les reflets. Pendant « Sauvegarde en cours… », la fenêtre reste disponible et le vol attend le disque.'
                     '\nR ou T est retenu une seule fois. Fermer demande une sortie après écriture.'

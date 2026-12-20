@@ -1,6 +1,7 @@
 #pragma once
 #include "Cockpit.hpp"
 #include "Manette.hpp"
+#include "JournalGel.hpp"
 #include <span>
 #include <gdiplus.h>
 #undef interface
@@ -244,6 +245,7 @@ struct Panneau {
         Modele modele{};
         modele.entete.style=WS_POPUP|WS_CLIPCHILDREN;
         modele.entete.cx=Largeur;modele.entete.cy=short(hauteur);
+        gel::Zone dialogue(gel::Phase::dialogue);
         const auto choix=int(DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&modele.entete,parent,
                                            procedure,reinterpret_cast<LPARAM>(this)));
         // La première lecture au retour absorbe les boutons encore enfoncés.

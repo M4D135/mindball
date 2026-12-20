@@ -1,7 +1,7 @@
-name: Ricochey Voyage C1 • Verre Windows
+name: Ricochey Voyage C1 • Verre Windows • Journal local
 on:
   push:
-    branches: ['codex/candidat-c1-verre-win']
+    branches: ['codex/candidat-c1-journal-win']
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
         run: |
           cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake --build build --config Release --target Ricochey FileVoyageV3 --parallel 3
+          cmake --build build --config Release --target Ricochey FileVoyageV3 ControleGel --parallel 3
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Vérifier les profils, les commandes, les reprises et le rendu WARP
         run: |
@@ -26,11 +26,36 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           python source/ferro/windows/verifier_cockpit.py build
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          $d=(New-Item -ItemType Directory build/affichage).FullName
-          $p=Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -WorkingDirectory $d -PassThru -Wait -ArgumentList "--essai-attente-affichee --controle-reprise --warp --journal `"$d/mesure.log`""
-          Get-Content "$d/mesure.log"
-          if ($p.ExitCode -ne 0) {throw 'Échec de présentation'}
-          if (@(Select-String -Path "$d/mesure.log" -Pattern '^ATTENTE [RTEF] ok=[1-9][0-9]* autres=0 ').Count -ne 4) {throw 'Affichage incomplet'}
+      - name: Vérifier un blocage synthétique sans retour de Present et compiler le témoin
+        run: |
+          $d=(New-Item -ItemType Directory -Force build/gel/arret).FullName
+          $p=Start-Process -FilePath "$PWD/build/Release/ControleGel.exe" -WorkingDirectory $d -PassThru -Wait
+          if ($p.ExitCode -ne 0) {throw 'Rotation non vérifiée'}
+          cmake -S source/ferro/windows -B temoin -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON -DCMAKE_CXX_FLAGS="/DRICOCHEY_TEMOIN_SANS_JOURNAL=1"
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build temoin --config Release --target Ricochey --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Comparer le client et le témoin sans journal sur le même trajet WARP
+        run: |
+          $env:RICOCHEY_QA_TEMOINS_C1="oui"
+          foreach ($nom in 'A1','B1','B2','A2','Off'){
+            $d=(New-Item -ItemType Directory "build/gel/$nom").FullName
+            $racine=if ($nom.StartsWith('A')) {'temoin'} else {'build'}
+            $exe="$PWD/$racine/Release/Ricochey.exe"
+            $option=if ($nom.StartsWith('B')) {'--diagnostic-gel'} else {''}
+            Get-FileHash $exe | Select-Object -ExpandProperty Hash | Set-Content "$d/executable.txt"
+            $arguments="--essai-attente-affichee --controle-reprise --warp $option --journal `"$d/mesure.log`""
+            $p=Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList $arguments
+            Get-Content "$d/mesure.log"
+            if ($p.ExitCode -ne 0) {throw "Affichage $nom ($($p.ExitCode))"}
+            if ($option) {
+              $empreinte=(Get-FileHash "$d/Gel-C1.csv").Hash
+              $p=Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList $arguments
+              if ($p.ExitCode -ne 3 -or (Get-FileHash "$d/Gel-C1.csv").Hash -ne $empreinte) {throw 'Trace préexistante non protégée'}
+            }
+          }
+          python -B source/ferro/tests/verifier_gel.py build/gel | Tee-Object build/comparaison.log
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Créer le ZIP et vérifier le client extrait
         run: |
           python source/ferro/candidat/paquet.py build/Release livraison --fluidite-windows
@@ -61,7 +86,7 @@ jobs:
             build/Cockpit-*.bmp
             build/Manette-*.bmp
             build/Demo-Windows*.bmp
-            build/affichage
+            build/gel
             build/fin-partie.bmp
             build/reprise.bmp
           retention-days: 14

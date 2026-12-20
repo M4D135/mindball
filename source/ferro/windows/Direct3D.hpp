@@ -377,10 +377,27 @@ public:
             D3D11_TEXTURE2D_DESC t{};
             t.Width=w;t.Height=h;t.ArraySize=1;t.MipLevels=1;t.Format=DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
             t.SampleDesc.Count=1;t.Usage=D3D11_USAGE_DEFAULT;t.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+#ifdef RICOCHEY_MESURE_FENETRE
+            if(chronovol::dynamique){
+                t.Usage=D3D11_USAGE_DYNAMIC;
+                t.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
+            }
+#endif
             verifier(gpu->CreateTexture2D(&t,nullptr,cockpitTexture.ReleaseAndGetAddressOf()),"Texture cockpit");
             verifier(gpu->CreateShaderResourceView(cockpitTexture.Get(),nullptr,cockpitVue.ReleaseAndGetAddressOf()),"Vue cockpit");
             cockpitW=w;cockpitH=h;
         }
+#ifdef RICOCHEY_MESURE_FENETRE
+        if(chronovol::dynamique){
+            D3D11_MAPPED_SUBRESOURCE copie{};
+            verifier(commandes->Map(cockpitTexture.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&copie),"Transfert cockpit");
+            for(UINT y=0;y<h;++y)
+                std::memcpy(static_cast<unsigned char*>(copie.pData)+size_t(y)*copie.RowPitch,
+                            static_cast<const unsigned char*>(image)+size_t(y)*w*4,w*4);
+            commandes->Unmap(cockpitTexture.Get(),0);
+            return;
+        }
+#endif
         commandes->UpdateSubresource(cockpitTexture.Get(),0,nullptr,image,w*4,0);
     }
 #if (defined(RICOCHEY_QA) && RICOCHEY_QA) || (defined(RICOCHEY_DEMO_REALISATION_WIN) && RICOCHEY_DEMO_REALISATION_WIN)

@@ -694,8 +694,15 @@ struct Application {
         if(avecCockpit){
             const auto& e=jeu.etat();
             const bool turbo=(droite||boost||turboPad)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
-            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
+#ifdef RICOCHEY_MESURE_FENETRE
+            chronovol::Montre hud(chronovol::image.hud,"cockpit");
+#endif
+            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide))){
+#ifdef RICOCHEY_MESURE_FENETRE
+                chronovol::Montre transfert(chronovol::image.transfert,"transfert cockpit");
+#endif
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
+            }
         }
         auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte,vertDub);
         if(effets.capsuleActive()&&effets.capsuleSon==ERicocheyPowerUpKind::RealiteBleue&&teinteCapsule&&gravure){

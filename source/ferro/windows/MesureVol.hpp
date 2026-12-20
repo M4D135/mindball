@@ -6,8 +6,10 @@ int diagnosticVol(HINSTANCE instance) {
     int argc=0;
     auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv||argc!=4||std::wstring_view(argv[2])!=L"--journal")return 2;
-    const bool logiciel=std::wstring_view(argv[1])==L"--mesurer-warp";
-    if(!logiciel&&std::wstring_view(argv[1])!=L"--mesurer-vol")return 2;
+    const std::wstring_view choix(argv[1]);
+    const bool logiciel=choix==L"--mesurer-warp"||choix==L"--mesurer-warp-dynamique";
+    if(!logiciel&&choix!=L"--mesurer-vol"&&choix!=L"--mesurer-vol-dynamique")return 2;
+    dynamique=choix.ends_with(L"-dynamique");
     const unsigned objectif=logiciel?6000u:14400u;
     const std::filesystem::path log=argv[3];LocalFree(argv);
     if(!std::filesystem::equivalent(log.parent_path(),std::filesystem::current_path())||std::filesystem::exists(log))return 3;
@@ -60,7 +62,7 @@ int diagnosticVol(HINSTANCE instance) {
         }
         a.rendu=std::make_unique<win::Moteur>(f,logiciel,ressources());
         const auto gpu=renduvirages::identifierDXGI(a.rendu->peripheriqueQA(),!logiciel);
-        out<<(logiciel?"WARP ":"HARDWARE ")<<gpu.ligne<<" creation_ms="<<ms(depart)<<" w="<<a.w<<" h="<<a.h<<std::endl;
+        out<<(logiciel?"WARP ":"HARDWARE ")<<gpu.ligne<<" dynamique="<<dynamique<<" creation_ms="<<ms(depart)<<" w="<<a.w<<" h="<<a.h<<std::endl;
         exiger(!gpu.refus&&a.rendu->warp()==logiciel,"GPU incorrect");
         exiger(libre(),"Retour utilisateur avant affichage");
         // Utiliser la vraie sortie, avec les deux niveaux du jeu à zéro.
@@ -130,7 +132,7 @@ int diagnosticVol(HINSTANCE instance) {
             const auto& e=a.jeu.etat();
             image.tick=e.Tick;image.z=e.Travel;image.s=e.Stage+1;image.vies=e.Lives;
             image.fin=a.jeu.perdu();image.bloque=e.bServiceDiffere;
-            image.scene-=image.gpu;image.gpu-=image.present+image.textures;
+            image.scene-=image.gpu+image.hud;image.hud-=image.transfert+image.gdi;image.gpu-=image.present+image.textures;
             lignes.push_back(image);
             phase="journal";
             if(numero%300==1||image.total>=100||image.depot||image.reprise)
@@ -149,8 +151,8 @@ int diagnosticVol(HINSTANCE instance) {
     }catch(const std::exception& e){out<<"ARRET "<<e.what()<<" phase="<<phase.load()<<std::endl;code=5;}
     fini=true;veille.join();
     std::ofstream csv("images.tsv");
-    csv<<"t total messages pad pas depot titre R taille scene commandes textures present hr n tick s z vies fin bloque\n";
-    for(auto& l:lignes)csv<<l.t<<' '<<l.total<<' '<<l.messages<<' '<<l.pad<<' '<<l.pas<<' '<<l.depot<<' '<<l.titre<<' '<<l.reprise<<' '<<l.taille<<' '<<l.scene<<' '<<l.gpu<<' '<<l.textures<<' '<<l.present<<' '<<l.code<<' '<<l.n<<' '<<l.tick<<' '<<l.s<<' '<<l.z<<' '<<l.vies<<' '<<l.fin<<' '<<l.bloque<<'\n';
+    csv<<"t total messages pad pas depot titre R taille scene commandes textures present hr n tick s z vies fin bloque hud transfert gdi\n";
+    for(auto& l:lignes)csv<<l.t<<' '<<l.total<<' '<<l.messages<<' '<<l.pad<<' '<<l.pas<<' '<<l.depot<<' '<<l.titre<<' '<<l.reprise<<' '<<l.taille<<' '<<l.scene<<' '<<l.gpu<<' '<<l.textures<<' '<<l.present<<' '<<l.code<<' '<<l.n<<' '<<l.tick<<' '<<l.s<<' '<<l.z<<' '<<l.vies<<' '<<l.fin<<' '<<l.bloque<<' '<<l.hud<<' '<<l.transfert<<' '<<l.gdi<<'\n';
     out<<"FIN code="<<code<<std::endl;
     return code;
 }

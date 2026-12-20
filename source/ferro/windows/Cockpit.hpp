@@ -258,7 +258,11 @@ public:
             texte(w/2-142,h/2+9,284,23,tr(L"D : DÉMO DEPUIS LE TITRE · C : CONFORT",
                 L"D: DEMO FROM TITLE · C: COMFORT",L"D: DEMO DESDE INICIO · C: CONFORT"),10,calme,true,true,3);
         }
+#ifdef RICOCHEY_MESURE_FENETRE
+        {chronovol::Montre attente(chronovol::image.gdi,"GdiFlush");GdiFlush();}
+#else
         GdiFlush();
+#endif
         precedent=e;return true;
     }
 };

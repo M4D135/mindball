@@ -1,0 +1,156 @@
+name: Ricochey Windows - contrôles étendus hors écran
+on:
+  push:
+    branches: ['codex/virages-pc-qualification']
+    paths: ['.github/workflows/ricochey-qualification-etendue.yml']
+permissions:
+  contents: read
+jobs:
+  virage-warp:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler seulement les cibles QA de virage
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-virages -A x64 -DRICOCHEY_VIRAGES_CPU_QA=ON -DRICOCHEY_VIRAGES_WARP_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-virages --config Release --target ControlesViragesCPU ControleViragesWARP --parallel 3
+          exit $LASTEXITCODE
+      - name: Exécuter les contrôles CPU et Direct3D WARP (hors produit)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preuves-virages | Out-Null
+          ctest --test-dir build-virages -C Release -R '^virages_' --timeout 90 -V --output-junit "$PWD/preuves-virages/ctest.xml" 2>&1 | Tee-Object -FilePath preuves-virages/ctest.log
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ricochey-virages-warp
+          path: |
+            preuves-virages
+            build-virages/Virage-*.ppm
+          retention-days: 7
+          if-no-files-found: warn
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            source/ferro
+      - name: Compiler et exécuter les tests Windows étendus (CTest + poses WARP)
+        shell: pwsh
+        run: |
+          cmake -S source/ferro/windows -B build-parite -A x64 -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-parite --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build-parite -C Release --verbose --output-junit "$PWD/build-parite/Ricochey-Qualification.xml"
+          $status = $LASTEXITCODE
+          if (Test-Path build-parite/Ricochey-WARP.txt) { Get-Content build-parite/Ricochey-WARP.txt }
+          if ($status -ne 0) { exit $status }
+      - name: Comparer les images Direct3D et les masques de référence
+        shell: pwsh
+        run: |
+          python source/ferro/windows/verifier_ferrures.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_lumiere_ferrures.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_retours_confort.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_transe.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_conte.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_prisme.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_transe_forte.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_choix.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($format in @('Compact','Paysage')) {
+            python source/ferro/windows/comparer_captures.py "build-parite/Choix-$format-Bleu-Gravure-Temoin.bmp" "build-parite/Choix-$format-Bleu-Gravure-Active.bmp" --min-pixels 20
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python source/ferro/windows/verifier_refraction.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_obstacle_dub.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_navette_demo.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Observatoire-S80-Joueur.bmp build-parite/Observatoire-S80-Maquette-QA.bmp --min-pixels 150
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Quiet -SimpleMatch '21600 pas et' build-parite/Ricochey-Demo.txt)) {
+            throw 'Le contrôle du gabarit sur la vraie démo ne figure pas dans le journal.'
+          }
+          if ((Get-FileHash build-parite/Camera-Demo-QA-Originale.bmp).Hash -ne (Get-FileHash build-parite/Camera-Demo-QA-Repli.bmp).Hash) {
+            throw 'Le repli du film modifie la vue cockpit historique avec son miroir.'
+          }
+          python source/ferro/windows/verifier_dub_visuel.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/verifier_refraction.py build-parite DubRefraction
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($format in @('Compact','Paysage')) {
+            python source/ferro/windows/comparer_captures.py "build-parite/Oeil-Sas-$format-Temoin.bmp" "build-parite/Oeil-Sas-$format-Actif.bmp" --min-pixels 20
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          foreach ($format in @('Compact','Paysage')) {
+            python source/ferro/windows/comparer_captures.py "build-parite/Objets-$format-Temoin.bmp" "build-parite/Objets-$format-Cinq.bmp" --min-pixels 1500
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python source/ferro/windows/comparer_captures.py "build-parite/Objets-Taille-$format-V43.bmp" "build-parite/Objets-Taille-$format-V59.bmp" --min-pixels 500
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Temoin.bmp build-parite/Onde-Reelle-Proche.bmp --min-pixels 80
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Onde-Reelle-Proche.bmp build-parite/Onde-Reelle-Large.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Onde-Reelle-Temoin.bmp).Hash -ne (Get-FileHash build-parite/Onde-Reelle-Fin.bmp).Hash) {
+            throw 'Le front physique ne revient pas au repos.'
+          }
+          if ((Get-FileHash build-parite/Onde-Reelle-Confort-Temoin.bmp).Hash -ne (Get-FileHash build-parite/Onde-Reelle-Confort-Active.bmp).Hash) {
+            throw 'Le front physique reste visible en Confort.'
+          }
+          python source/ferro/windows/verifier_cockpit.py build-parite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Serre-D3D.bmp build-parite/Pose-Serre-sans-miroir-D3D.bmp --min-pixels 100
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Serre-D3D.bmp build-parite/Pose-Serre-sans-plantes-D3D.bmp --min-pixels 50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Relief-D3D.bmp build-parite/Pose-Relief-plat-D3D.bmp --min-pixels 50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Onde-Zero.bmp build-parite/Pose-Onde-Depart.bmp --min-pixels 30
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Onde-Depart.bmp build-parite/Pose-Onde-Partout.bmp --min-pixels 100
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Pose-Onde-Zero.bmp).Hash -ne (Get-FileHash build-parite/Pose-Onde-Hors-Portee.bmp).Hash) {
+            throw 'Une onde hors de portée change des pixels en avance.'
+          }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Ascenseur-Min.bmp build-parite/Pose-Mobile-Ascenseur-Max.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Pose-Mobile-Guillotine-Min.bmp build-parite/Pose-Mobile-Guillotine-Max.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/ferro/windows/comparer_captures.py build-parite/Capsule-Windows-Repos.bmp build-parite/Capsule-Windows-Apres-6s.bmp --min-pixels 300
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash build-parite/Capsule-Windows-Repos.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Fin.bmp).Hash) {
+            throw 'La capsule laisse des pixels après sa fin.'
+          }
+          if ((Get-FileHash build-parite/Capsule-Windows-Confort.bmp).Hash -ne (Get-FileHash build-parite/Capsule-Windows-Confort-Repos.bmp).Hash) {
+            throw 'Le mode Confort affiche encore la vision de capsule.'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journaux-parite
+          path: |
+            build-parite/Ricochey-Qualification.xml
+            build-parite/Ricochey-*.txt
+            build-parite/Testing/Temporary/LastTest.log
+          retention-days: 7

@@ -1,7 +1,7 @@
-name: Ricochey Voyage C1 • Verre Mac
+name: Ricochey Voyage C1 • Pilote et cockpit Mac
 on:
   push:
-    branches: ['codex/candidat-c1-verre-mac']
+    branches: ['codex/candidat-c1-pilote-mac']
 permissions:
   contents: read
 jobs:

@@ -69,10 +69,12 @@ attendre_compilations
 
 suites=(Voyage BilleVirageVoyage ServiceCaisseVoyage VueAxeVoyage ColleSolide FormatFenetre
         LootEnVol LootRaquette RepriseLootVol RouteVoyage
-        Presentation PresentationFidele PresentationLoot RealisationDemo)
+        Presentation PresentationFidele PresentationLoot RealisationDemo PiloteVoyage ViseePorteMobile)
 for suite in "${suites[@]}"; do
     compiler "$suite" "$ferro/tests/$suite.cpp" "${jeu[@]}" -o "bin/$suite"
 done
+compiler Accueil -fobjc-arc "$ferro/tests/Accueil.mm" "${jeu[@]}" "$moteur/Private/RicocheyModeCatalog.cpp" \
+    -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -o bin/Accueil
 for suite in ProfilVirageVoyage VoyageLoot RouteVoyageProfil; do
     compiler "$suite" -fobjc-arc "$ferro/tests/$suite.mm" objets/Progression.o objets/Sauvegarde.o \
         "${jeu[@]}" -framework Foundation -o "bin/$suite"
@@ -105,6 +107,10 @@ executer(){
 for suite in "${suites[@]}" ProfilVirageVoyage; do
     executer "$suite" "$suite" || statut=1
 done
+mkdir "$base/captures" cockpit
+executer Accueil Accueil "$base/captures" || statut=1
+cp "$base"/captures/Cockpit-Effacement-*.png cockpit/
+executer Balayage PiloteVoyage --balayage || statut=1
 reouvrir(){
     local suite=$1 fichier="$PWD/$2/profil.plist"
     if executer "$suite-$3" "$suite" "$fichier" "$3"; then

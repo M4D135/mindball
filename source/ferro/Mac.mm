@@ -35,6 +35,9 @@
 #endif
 #include "Profil.hpp"
 #include "VoyageLootUI.hpp"
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#include "PiloteVoyage.hpp"
+#endif
 #include "Attract.hpp"
 #include "RicocheyGamepadControls.h"
 #include "RicocheyUserSettings.h"
@@ -256,6 +259,9 @@ struct PorteGPU {
     bool attenteGPU;
     scene::Scene sceneJeu;
     Partie::VueSasMobile suiviSasMobile;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    PiloteVoyage piloteVoyage;
+#endif
     id<MTLCommandQueue> file;
     id<MTLRenderPipelineState> rendu, transparent, renduReflet, refletTransparent, masqueObstacle, masqueReflet, tableau, etalonnage, verrePanneau;
     id<MTLRenderPipelineState> renduMatiere[3], refletMatiere[3];
@@ -2564,7 +2570,15 @@ struct PorteGPU {
                 }
                 FRicocheyInputFrame in{};
                 if(voyagelootui::pilotageAuto(etat.demo,test,verifierManette,choixVoyageLootQA)){
-                    in=attract.presentation()?partie.pilotePresentation():partie.pilote();
+                    if(attract.presentation())in=partie.pilotePresentation();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    else if(PiloteVoyage::mobile(partie)){
+                        const auto taille=self.bounds.size;
+                        in=piloteVoyage.pas(partie,std::max(1,int(std::lround(taille.width))),
+                                                 std::max(1,int(std::lround(taille.height))));
+                    }
+#endif
+                    else in=partie.pilote();
                     if(etat.demo&&!attract.presentation()&&partie.etat().bBallStuck){
                         // Entrée normale de relance ; la démo ne garde pas
                         // l'exemption de collision de la balle collée en avançant.

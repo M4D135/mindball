@@ -198,9 +198,16 @@ public:
             const int iw=e.portrait?84:126,ix=sens?w-iw-9:9,iy=y-58;
             vitre(sens?V::Droite:V::Gauche,ix,iy,iw,48,sens?vert:(e.alerte?ambre:cyan));
             capsule(ix+iw/2-8,iy+4,16,2,sens?vert:(e.alerte?ambre:cyan));
-            texte(ix+4,iy+7,iw-8,16,sens?L"INTÉGRITÉ":e.portrait?L"MOTEUR":L"PROPULSION",e.portrait?9:11,calme,true,true,2);
-            const auto texteBas=sens?(e.armure?L"BOUCLIER":std::to_wstring(std::max(0,e.vies))+L" VIES"):
-                                      (e.alerte?(e.portrait?L"CHOC COQUE":L"TURBO COUPÉ"):e.lancer?(e.portrait?L"EN ATTENTE":L"BILLE AU REPOS"):e.turbo?L"TURBO":std::to_wstring(e.vitesse));
+            const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
+            const auto cadran=sens?tr(L"INTÉGRITÉ",L"INTEGRITY",L"INTEGRIDAD"):
+                e.portrait?tr(L"MOTEUR",L"ENGINE",L"MOTOR"):tr(L"PROPULSION",L"THRUST",L"IMPULSO");
+            texte(ix+4,iy+7,iw-8,16,cadran,e.portrait?9:11,calme,true,true,2);
+            const auto vies=std::to_wstring(std::max(0,e.vies))+
+                (e.vies==1?tr(L" VIE",L" LIFE",L" VIDA"):tr(L" VIES",L" LIVES",L" VIDAS"));
+            const auto texteBas=sens?(e.armure?tr(L"BOUCLIER",L"SHIELD",L"ESCUDO"):vies):
+                e.alerte?(e.portrait?tr(L"CHOC COQUE",L"IMPACT",L"IMPACTO"):tr(L"TURBO COUPÉ",L"BOOST OFF",L"TURBO INACTIVO")):
+                e.lancer?(e.portrait?tr(L"EN ATTENTE",L"READY",L"LISTO"):tr(L"BILLE AU REPOS",L"BALL AT REST",L"BOLA EN REPOSO")):
+                e.turbo?tr(L"TURBO",L"BOOST",L"TURBO"):std::to_wstring(e.vitesse);
             texte(ix+4,iy+21,iw-8,22,texteBas,e.portrait?11:14,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan),true,true,4);
         }
         compteurRentre=aideRentre=false;
@@ -245,6 +252,9 @@ public:
 #ifdef RICOCHEY_VOYAGE_VIRAGE
             if(e.attenteService)aide=tr(L"DÉPLACE LA RAQUETTE POUR SERVIR",L"MOVE THE PADDLE TO SERVE",L"MUEVE LA PALA PARA SACAR");
             if(e.vies<=0||e.termine||e.pause)aide.clear();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            if(e.sauvegarde!=AvisSauvegarde::Aucun)aide.clear();
+#endif
 #endif
             if(e.nbSceaux){
                 const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
@@ -265,13 +275,22 @@ public:
                         e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,4);
                 }
             }else if(!e.nbSceaux){
-                texte(x+8,top+hauteur-32,268,26,txt,12,e.sortie?vert:encre,true,true,4);
+                // Une consigne de vol ne doit pas contredire un bilan ou une attente.
+                const bool bilan=e.termine||e.vies<=0||e.pause
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    ||e.sauvegarde!=AvisSauvegarde::Aucun
+#endif
+                    ;
+                const auto titreEtat=bilan?tr(L"VOYAGE",L"JOURNEY",L"VIAJE"):txt;
+                texte(x+8,top+hauteur-32,268,26,titreEtat,12,bilan?calme:e.sortie?vert:encre,true,true,5);
             }
         }else{
             vitre(V::Cap,w/2-121,18,242,52,cyan);
             const bool tuto=e.secondesDemo>=0;
-            texte(w/2-114,23,228,20,(tuto?L"DÉMO":L"INFINI")+std::wstring(L"   ·   SECTEUR ")+std::to_wstring(e.section),13,encre,true);
-            texte(w/2-114,43,228,20,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
+            const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
+            const auto mode=tuto?tr(L"DÉMO",L"DEMO",L"DEMO"):tr(L"INFINI",L"ENDLESS",L"INFINITO");
+            texte(w/2-114,23,228,20,mode+std::wstring(tr(L"   ·   SECTEUR ",L"   ·   SECTOR ",L"   ·   SECTOR "))+std::to_wstring(e.section),13,encre,true,true,5);
+            texte(w/2-114,43,228,20,tuto?std::to_wstring(e.secondesDemo)+tr(L" s   ·   ÉCHAP : QUITTER",L" s   ·   ESC: QUIT",L" s   ·   ESC: SALIR"):
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
@@ -302,7 +321,7 @@ public:
             aide=e.termine?tr(L"R / A   RECOMMENCER",L"R / A   PLAY AGAIN",L"R / A   VOLVER A JUGAR"):
                  e.voyage?tr(L"R / A   REPRENDRE AU DERNIER SAS",L"R / A   RESUME AT LAST CHECKPOINT",L"R / A   VOLVER AL ÚLTIMO CONTROL"):
                            tr(L"R / A   NOUVEAU VOL",L"R / A   NEW RUN",L"R / A   NUEVO VUELO");
-            aideRentre=titreComplet&&texte(w/2-169,h/2+7,338,22,aide,14,cyan,true,true,6);
+            aideRentre=texte(w/2-169,h/2+7,338,22,aide,14,cyan,true,true,6)&&titreComplet;
             texte(w/2-169,h/2+31,338,20,tr(L"T / Y   RETOUR AU TITRE",L"T / Y   BACK TO TITLE",L"T / Y   VOLVER AL INICIO"),12,encre,true);
         }else
 #endif

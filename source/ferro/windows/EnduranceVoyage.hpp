@@ -185,8 +185,12 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
     verifierCaisseVoyage(a.jeu,[&](int n){
         const auto avant=a.jeu.trajectoireQA();
         image(n==1?L"caisse-perte.bmp":n==20?L"caisse-attente.bmp":L"caisse-service.bmp");
-        const auto aide=a.cockpit.aideAffichee().find(L"SERVIR")!=std::wstring::npos;
-        verifier(aide==(n<21)&&a.cockpit.aideComplete(),"Aide de service de la caisse");
+        const auto& texte=a.cockpit.aideAffichee();
+        const bool aide=texte==L"DÉPLACE LA RAQUETTE POUR SERVIR";
+        // Le bas du cockpit redevient vide au service. aideComplete()
+        // ne peut être vraie que lorsqu'un texte a été dessiné.
+        if(n<21)verifier(aide&&a.cockpit.aideComplete(),"Aide de service manquante ou tronquee");
+        else verifier(texte.empty()&&!a.cockpit.aideComplete(),"Consigne de service encore affichee");
         verifier(avant==a.jeu.trajectoireQA()&&!IsWindowVisible(fenetre),"Recette caisse intrusive");
         out<<"CAISSE S38 pas="<<n<<" vies="<<a.jeu.etat().Lives<<" attente="<<a.jeu.etat().bServiceDiffere
            <<" aide="<<aide<<std::endl;

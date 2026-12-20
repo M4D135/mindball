@@ -877,10 +877,20 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         case WM_MOUSEMOVE:{
             const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
             if(std::abs(x-a->x)>4||std::abs(y-a->y)>4){a->viseePad=false;a->lissePad={};}
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            // Garder le point de départ du geste, même si chaque message ne parcourt que 1 ou 2 px.
+            else if(a->viseePad)return 0;
+#endif
             a->x=x;a->y=y;return 0;
         }
         case WM_LBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif){const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
-            a->agirAccueil(a->accueil().cible(x,y),x,y);return 0;} SetCapture(f);a->clic=true;a->lancerClic=true;return 0;
+            a->agirAccueil(a->accueil().cible(x,y),x,y);return 0;}
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            if(a->viseePad&&!FRicocheyGamepadControls::HasDirectionalIntent(a->axePad)){
+                a->viseePad=false;a->lissePad={};a->x=GET_X_LPARAM(lp);a->y=GET_Y_LPARAM(lp);
+            }
+#endif
+            SetCapture(f);a->clic=true;a->lancerClic=true;return 0;
         case WM_RBUTTONDOWN: if(a->presentation){a->quitterDemo();return 0;} if(!a->actif)return 0; SetCapture(f);a->droite=true;return 0;
         case WM_LBUTTONUP: a->clic=false;if(!a->droite&&GetCapture()==f)ReleaseCapture();return 0;
         case WM_RBUTTONUP: a->droite=false;if(!a->clic&&GetCapture()==f)ReleaseCapture();return 0;
@@ -2733,7 +2743,7 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
     {
         // C1 : la visée seule peut rester figée tandis que les pas continuent.
-        const bool temoinVisee=true;
+        const bool temoinVisee=false;
         SendMessageW(f,WM_KEYDOWN,'2',0);
         const int centre=int(a.w/2),ligne=int(a.h/2);
         const auto souris=[&](int px,int py){SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(px,py));};

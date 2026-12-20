@@ -43,8 +43,9 @@ struct Presentation {
         ok(gpu.device->CreateRenderTargetView(tampon.Get(),nullptr,&cible),"Cible DXGI");
         std::puts("DXGI FLIP_DISCARD 640x414 tampons=2");std::fflush(stdout);
     }
-    void presenter(renduvirages::GPU& gpu,bool cachee){
-        const auto hr=chaine->Present(cachee?0:1,0);
+    void presenter(renduvirages::GPU& gpu,bool cachee,bool synchroniser){
+        const UINT intervalle=(!cachee||synchroniser)?1:0;
+        const auto hr=chaine->Present(intervalle,0);
         if(FAILED(hr)){
             std::printf("DXGI Present=0x%08X retrait=0x%08X\n",unsigned(hr),unsigned(gpu.device->GetDeviceRemovedReason()));
             std::fflush(stdout);
@@ -53,7 +54,7 @@ struct Presentation {
         occulte=hr==DXGI_STATUS_OCCLUDED;
         if(occulte)++masques;
         if(++presents==1){
-            std::printf("DXGI premier Present=0x%08X sync=%u fenetre_cachee=%u\n",unsigned(hr),cachee?0u:1u,unsigned(cachee));
+            std::printf("DXGI premier Present=0x%08X sync=%u fenetre_cachee=%u\n",unsigned(hr),intervalle,unsigned(cachee));
             std::fflush(stdout);
         }
     }

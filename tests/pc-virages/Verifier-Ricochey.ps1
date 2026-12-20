@@ -73,7 +73,8 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
             if (@($lignes -match '^VIRAGES pilote=').Count -ne 1 -or
                 !($lignes -match "^VIRAGES pilote=D3D_DRIVER_TYPE_$type creation=0x00000000 repli=non") -or
                 !($lignes -match '^DXGI vendeur=.+ niveau=B000 refus=0 nom=.+') -or
-                !($lignes -match '^DXGI premier Present=.+ sync=0 fenetre_cachee=1')) { throw "Pilote ou presentation incorrect $nom" }
+                !($lignes -match '^DXGI premier Present=.+ sync=0 fenetre_cachee=1') -or
+                !($lignes -match '^DXGI premier Present=.+ sync=1 fenetre_cachee=1')) { throw "Pilote ou presentation incorrect $nom" }
             $compte = if ($nom -eq 'capture-direct') { '8 occultes=\d+ lectures=8' } else { '1010 occultes=\d+ lectures=0' }
             if (!($lignes -match "^DXGI fin presents=$compte$") -or !($lignes -match '^DXGI fin presents=1 occultes=\d+ lectures=0$')) {
                 throw "Chaine DXGI incomplete $nom"
@@ -91,7 +92,7 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
     }
     if ($nom -eq 'direct3d' -or $nom -eq 'warp') {
         if (!($lignes -match 'resultat OK')) { throw 'Rendu incomplet' }
-        Write-ResultatRicochey ('Classique uniquement | ' + ($lignes | Select-Object -First 1))
+        Write-ResultatRicochey ('Classique uniquement, adaptateur non certifie | ' + ($lignes | Select-Object -First 1))
     }
     Write-ResultatRicochey "OK $nom"
 }

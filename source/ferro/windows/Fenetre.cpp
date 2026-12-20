@@ -2552,8 +2552,6 @@ int essaiMusique(HINSTANCE programme,const std::filesystem::path& log){
 int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,virageslocal::Sortie mode,bool captures){
     const bool direct=mode!=virageslocal::Sortie::CaptureWARP;
     using raccordqa::exiger;
-    FILE* trace=nullptr;
-    exiger(_wfreopen_s(&trace,log.c_str(),L"w",stdout)==0,"Journal inaccessible");
     Application a(log.parent_path()/L"ProfilAbsent"/L"Voyage-Prisme.sauve");
     a.recetteMenu=true;a.preparerVirages(mode);
     const auto f=creerFenetre(programme,a);
@@ -2684,7 +2682,7 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
     photo("Retour");
     touche('V',true);a.verifierVirages();exiger(a.actif&&a.virages,"Raccourci V");
-    if(direct)a.virages->rendre();
+    if(direct)a.virages->rendre(nullptr,true); // Réouverture avec le même intervalle que le jeu.
     touche('T',true);
     exiger(!std::filesystem::exists(log.parent_path()/L"ProfilAbsent"),"Ecriture de profil");
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);DestroyWindow(f);
@@ -2788,6 +2786,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool cycle=false;
 #ifdef RICOCHEY_VIRAGES_LOCAL
     bool gpu=false,warpDirect=false,captures=false;
+    FILE* journalVirages=nullptr;
 #endif
     bool test=false,warp=false,repriseTest=false,accueilTest=false,cockpitTest=false,demoTest=false,demoTempsReel=false,manetteTest=false,musiqueTest=false;
     std::filesystem::path log=L"Ricochey-Essai.txt";
@@ -2816,20 +2815,21 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     try {
 #ifdef RICOCHEY_VIRAGES_LOCAL
         using virageslocal::Sortie;
-        const auto mode=gpu?Sortie::Materiel:warpDirect?Sortie::DirectWARP:Sortie::CaptureWARP;
-        if((gpu&&(warpDirect||warp))||(captures&&!cycle)||
-           ((gpu||warpDirect||cycle)&&(test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)))
-            throw std::runtime_error("Options Virages incompatibles");
-        if(cycle)return cycleVirages(instance,log,mode,captures);
-        if(gpu||warpDirect){
-            if(log==L"Ricochey-Essai.txt"){
+        const bool classique=test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest;
+        // La copie GDI de chaque image est réservée au témoin historique caché.
+        const auto mode=gpu?Sortie::Materiel:cycle&&!warpDirect?Sortie::CaptureWARP:Sortie::DirectWARP;
+        if(cycle||!classique){
+            if(!cycle&&log==L"Ricochey-Essai.txt"){
                 log=std::filesystem::temp_directory_path()/(L"Ricochey-DXGI-"+std::to_wstring(GetCurrentProcessId())+
                     L"-"+std::to_wstring(GetTickCount64())+L".log");
             }
-            FILE* trace=nullptr;
-            if(_wfreopen_s(&trace,log.c_str(),L"wx",stdout)!=0)
-                throw std::runtime_error("Journal DXGI absent ou deja existant");
+            const auto acces=mode==Sortie::CaptureWARP?L"w":L"wx";
+            if(_wfreopen_s(&journalVirages,log.c_str(),acces,stdout)!=0)
+                throw std::runtime_error("Journal DXGI inaccessible ou deja existant");
         }
+        if((gpu&&(warpDirect||warp))||(captures&&!cycle)||((gpu||warpDirect||cycle)&&classique))
+            throw std::runtime_error("Options Virages incompatibles");
+        if(cycle)return cycleVirages(instance,log,mode,captures);
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(musiqueTest)return essaiMusique(instance,log);
@@ -2843,8 +2843,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         );}
     catch(const std::exception& e){
 #ifdef RICOCHEY_VIRAGES_LOCAL
-        std::fflush(stdout);
-        if(!cycle&&(gpu||warpDirect)){std::printf("ECHEC %s\n",e.what());std::fflush(stdout);}
+        if(journalVirages){
+            std::fprintf(journalVirages,"ECHEC %s\n",e.what());
+            std::fflush(journalVirages);
+        }
+        if(cycle)return 2;
 #endif
         if(cycle||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest){
             std::ofstream out(log,std::ios::app);out<<e.what()<<'\n';

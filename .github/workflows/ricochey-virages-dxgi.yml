@@ -25,6 +25,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/pc-virages/Preparer-DXGI.py local/Release kit
           exit $LASTEXITCODE
+      - name: Poser des témoins dans le profil vierge de la VM
+        run: |
+          $chemin = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Estrasse/Ricochey FERRO'
+          $cle = 'HKCU:\Software\Estrasse\Ricochey FERRO'
+          if ((Test-Path $chemin) -or (Test-Path $cle)) { throw 'Profil de CI non vierge' }
+          New-Item -ItemType Directory -Path $chemin | Out-Null
+          Set-Content (Join-Path $chemin 'Voyage-Prisme.sauve') 'temoin volontairement illisible'
+          Get-FileHash (Join-Path $chemin 'Voyage-Prisme.sauve') | Select-Object -ExpandProperty Hash | Set-Content empreinte.txt
+          New-Item -Path $cle -Force | Out-Null
+          New-ItemProperty -Path $cle -Name CroisiereRapide -Value 1 -PropertyType DWord | Out-Null
       - name: Vérifier les options incompatibles puis la demande matérielle sans repli
         run: |
           mkdir sonde
@@ -37,6 +47,7 @@ jobs:
           $log -match '^(DXGI|VIRAGES|PASS)' | Write-Output
           if (($log -match 'D3D_DRIVER_TYPE_WARP') -or !($log -match '^VIRAGES pilote=D3D_DRIVER_TYPE_HARDWARE')) { throw 'Repli ou demande absente' }
           if ($process.ExitCode -eq 2 -and (($log -match 'creation=0x887A0004') -or ($log -match '^DXGI .+ refus=1 '))) {
+            if (!($log -match '^ECHEC .+aucun repli')) { throw 'Absence du diagnostic de refus' }
             Write-Host 'Adaptateur non qualifiable sur la VM, refus explicite'
           } elseif ($process.ExitCode -or !($log -match '^PASS menu') -or !($log -match '^PASS pad Y') -or !($log -match '^DXGI fin presents=1010 occultes=\d+ lectures=0$')) {
             Get-Content sonde/materiel.log -Tail 8
@@ -46,6 +57,14 @@ jobs:
         shell: powershell
         run: |
           .\kit\Verifier-Ricochey.ps1 -Candidat '.\kit\candidat local' -Journaux '.\preuves' -EtenduCI
+      - name: Vérifier le profil témoin après les essais
+        run: |
+          $chemin = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Estrasse/Ricochey FERRO'
+          $cle = 'HKCU:\Software\Estrasse\Ricochey FERRO'
+          if (@(Get-ChildItem $chemin -Force).Count -ne 1 -or
+              (Get-FileHash (Join-Path $chemin 'Voyage-Prisme.sauve')).Hash -ne (Get-Content empreinte.txt) -or
+              (Get-ItemPropertyValue $cle CroisiereRapide) -ne 1) { throw 'Profil modifie' }
+          'PASS fichier temoin et reglage de croisiere intacts' | Set-Content preuves/profil.log
       - name: Comparer les pas et les contacts
         run: |
           foreach ($nom in @('direct-warp','direct-muet')) {

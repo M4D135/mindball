@@ -61,7 +61,7 @@ struct Vue {
         in.bAdvance=avance;in.bLaunch=action||impulsion;impulsion=false;
         vol.pas(in);
     }
-    void rendre(std::vector<unsigned char>* captureQA=nullptr){
+    void rendre(std::vector<unsigned char>* captureQA=nullptr,bool synchroniserQA=false){
         auto scene=fixe;
         const auto& d=vol.course.defi();
         const auto& e=d.etat();
@@ -73,7 +73,7 @@ struct Vue {
             gpu->dessiner(scene,e.oeil,direct->cible.Get());
             // Le seul accès CPU à la chaîne est demandé par une capture QA.
             if(captureQA&&vol.temoin)*captureQA=gpu->lire(direct->tampon.Get());
-            direct->presenter(*gpu,bool(vol.temoin));
+            direct->presenter(*gpu,bool(vol.temoin),synchroniserQA);
             return;
         }
         bgr=gpu->frame(scene,e.oeil);
@@ -86,10 +86,10 @@ struct Vue {
             RECT haut{0,0,w,Presentation::bande(h)},bas{0,h-Presentation::bande(h),w,h};
             FillRect(dc,&haut,fond);FillRect(dc,&bas,fond);
         }else{
-        if(bgr.empty())return;
-        BITMAPINFO info{};
-        auto& b=info.bmiHeader;b.biSize=sizeof(b);b.biWidth=640;b.biHeight=-414;b.biPlanes=1;b.biBitCount=24;
-        StretchDIBits(dc,0,0,w,h,0,0,640,414,bgr.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+            if(bgr.empty())return;
+            BITMAPINFO info{};
+            auto& b=info.bmiHeader;b.biSize=sizeof(b);b.biWidth=640;b.biHeight=-414;b.biPlanes=1;b.biBitCount=24;
+            StretchDIBits(dc,0,0,w,h,0,0,640,414,bgr.data(),&info,DIB_RGB_COLORS,SRCCOPY);
         }
         SetBkColor(dc,RGB(10,25,44));SetTextColor(dc,RGB(242,250,255));
         const auto titre=vol.arrivee()?L" Arrivée · T pour le pont ":vol.perdu()?L" Perdu · R pour repartir · T pour le pont ":

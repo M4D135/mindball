@@ -55,6 +55,34 @@ static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_SOFTWARE,0,0));
 static_assert(refuseMateriel(DXGI_ADAPTER_FLAG_REMOTE,0,0));
 static_assert(refuseMateriel(0,0x1414,0x008c));
 static_assert(!refuseMateriel(0,0x10de,1));
+#ifdef RICOCHEY_VIRAGES_LOCAL
+// Utiliser le périphérique ayant réellement servi à rendre l'image.
+// Le premier adaptateur énuméré et le type demandé ne suffisent pas.
+struct IdentiteDXGI {
+    ComPtr<IDXGIAdapter1> adaptateur;
+    std::string ligne;
+    bool refus;
+};
+inline IdentiteDXGI identifierDXGI(ID3D11Device* device,bool demandeMateriel){
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> base;
+    ComPtr<IDXGIAdapter1> adaptateur;
+    ok(device->QueryInterface(IID_PPV_ARGS(&dxgi)),"IDXGIDevice");
+    ok(dxgi->GetAdapter(&base),"GetAdapter");
+    ok(base.As(&adaptateur),"IDXGIAdapter1");
+    DXGI_ADAPTER_DESC1 desc{};
+    ok(adaptateur->GetDesc1(&desc),"GetDesc1");
+    char nom[512]{},ligne[768]{};
+    require(WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nom,sizeof(nom),nullptr,nullptr)>1,"Nom DXGI");
+    const bool refus=demandeMateriel&&refuseMateriel(desc.Flags,desc.VendorId,desc.DeviceId);
+    const int n=std::snprintf(ligne,sizeof(ligne),
+        "DXGI vendeur=%04X modele=%04X flags=%X luid=%08X:%08X niveau=%04X refus=%u nom=%s",
+        desc.VendorId,desc.DeviceId,desc.Flags,unsigned(desc.AdapterLuid.HighPart),unsigned(desc.AdapterLuid.LowPart),
+        unsigned(device->GetFeatureLevel()),unsigned(refus),nom);
+    require(n>0&&size_t(n)<sizeof(ligne),"Ligne DXGI incomplete");
+    return {adaptateur,ligne,refus};
+}
+#endif
 struct GPU {
     const Sortie sortie;
     unsigned lectures=0;
@@ -85,22 +113,11 @@ struct GPU {
 #endif
         ok(hr,materiel?"D3D11 HARDWARE indisponible, aucun repli WARP":"D3D11 WARP");
 #ifdef RICOCHEY_VIRAGES_LOCAL
-        // Interroger le périphérique créé, jamais l'adaptateur n°0 supposé.
-        ComPtr<IDXGIDevice> dxgi;
-        ComPtr<IDXGIAdapter> base;
-        ok(device.As(&dxgi),"IDXGIDevice");
-        ok(dxgi->GetAdapter(&base),"GetAdapter");
-        ok(base.As(&adaptateur),"IDXGIAdapter1");
-        DXGI_ADAPTER_DESC1 desc{};
-        ok(adaptateur->GetDesc1(&desc),"GetDesc1");
-        char nom[512]{};
-        require(WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,nom,sizeof(nom),nullptr,nullptr)>1,"Nom DXGI");
-        const bool interdit=materiel&&refuseMateriel(desc.Flags,desc.VendorId,desc.DeviceId);
-        std::printf("DXGI vendeur=%04X modele=%04X flags=%X luid=%08X:%08X niveau=%04X refus=%u nom=%s\n",
-            desc.VendorId,desc.DeviceId,desc.Flags,unsigned(desc.AdapterLuid.HighPart),desc.AdapterLuid.LowPart,
-            unsigned(obtenu),unsigned(interdit),nom);
+        const auto identite=identifierDXGI(device.Get(),materiel);
+        adaptateur=identite.adaptateur;
+        std::puts(identite.ligne.c_str());
         std::fflush(stdout);
-        require(!interdit,"Adaptateur logiciel ou distant refuse, aucun repli WARP");
+        require(!identite.refus,"Adaptateur logiciel ou distant refuse, aucun repli WARP");
 #endif
         auto compile=[](const char* entry,const char* profile){
             ComPtr<ID3DBlob> code,errors;

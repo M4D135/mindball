@@ -20,6 +20,7 @@ for item in liste:
         item["sha256"] = sha
         item["dxgi"] = True
         item["texture"] = True
+        item["sondeClassique"] = True
     elif sha != item["sha256"]:
         raise ValueError(f"Ressource modifiée {nom}")
     (sortie / nom).parent.mkdir(exist_ok=True, parents=True)

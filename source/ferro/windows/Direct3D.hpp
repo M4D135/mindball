@@ -331,6 +331,9 @@ public:
         verifier(gpu->CreateSamplerState(&samp,&bord),"Filtrage miroir et composition");
         chargerEnvironnement();
     }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    ID3D11Device* peripheriqueQA()const{return gpu.Get();}
+#endif
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}
     unsigned veinesDessinees()const{return veinesVisibles;}

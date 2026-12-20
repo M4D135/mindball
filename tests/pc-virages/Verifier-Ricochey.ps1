@@ -105,7 +105,33 @@ function Invoke-RecetteRicochey([string]$nom,[string]$option,[string[]]$modes=@(
     }
     if ($nom -eq 'direct3d' -or $nom -eq 'warp') {
         if (!($lignes -match 'resultat OK')) { throw 'Rendu incomplet' }
-        Write-ResultatRicochey ('Classique uniquement, adaptateur non certifie | ' + ($lignes | Select-Object -First 1))
+        if ($null -ne $liste[0].PSObject.Properties['sondeClassique']) {
+            $demande = if ($nom -eq 'warp') { 'WARP' } else { 'HARDWARE' }
+            $mode = @($lignes -match '^CLASSIQUE ')
+            $ids = @($lignes -match '^DXGI vendeur=')
+            if ($mode.Count -ne 1 -or $ids.Count -ne 1 -or
+                $mode[0] -notmatch "^CLASSIQUE demande=$demande pilote=D3D_DRIVER_TYPE_(HARDWARE|WARP) repli=(oui|non) admissible_materiel=([01])$") {
+                throw "Diagnostic classique incomplet $nom"
+            }
+            $pilote = $Matches[1]
+            $repli = $Matches[2]
+            $admissible = [int]$Matches[3]
+            if ($ids[0] -notmatch '^DXGI vendeur=([0-9A-F]+) modele=([0-9A-F]+) flags=([0-9A-F]+) luid=[0-9A-F]{8}:[0-9A-F]{8} niveau=B000 refus=([01]) nom=.+') {
+                throw 'Identifiants DXGI incomplets'
+            }
+            $logiciel = (($Matches[1] -eq '1414' -and $Matches[2] -eq '008C') -or (([Convert]::ToUInt32($Matches[3],16) -band 3) -ne 0))
+            $refus = [int]$Matches[4]
+            if (($demande -eq 'WARP' -and $pilote -ne 'WARP') -or
+                (($repli -eq 'oui') -ne ($demande -ne $pilote)) -or
+                ($refus -ne [int]($pilote -eq 'HARDWARE' -and $logiciel)) -or
+                ($admissible -ne [int]($pilote -eq 'HARDWARE' -and !$logiciel))) {
+                throw 'Classification classique incoherente'
+            }
+            Write-ResultatRicochey $mode[0]
+            Write-ResultatRicochey $ids[0]
+        } else {
+            Write-ResultatRicochey ('Classique uniquement, adaptateur non certifie | ' + ($lignes | Select-Object -First 1))
+        }
     }
     Write-ResultatRicochey "OK $nom"
 }

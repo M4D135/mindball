@@ -112,7 +112,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build temoin --config Release --target Ricochey ControlesViragesCPU ControleViragesWARP --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "from pathlib import Path; b=Path('temoin/Release/Ricochey.exe').read_bytes(); assert all(m.encode('utf-16-le') not in b for m in ('--essai-virages','--virages-gpu','--virages-warp-direct','--capture-virages','--virages-texture'))"
+          python -c "from pathlib import Path; b=Path('temoin/Release/Ricochey.exe').read_bytes(); assert b'CLASSIQUE demande=' not in b and all(m.encode('utf-16-le') not in b for m in ('--essai-virages','--virages-gpu','--virages-warp-direct','--capture-virages','--virages-texture'))"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir temoin -C Release --output-on-failure --no-tests=error --output-junit "$PWD/temoin/ctest.xml"
           exit $LASTEXITCODE

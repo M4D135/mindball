@@ -925,7 +925,17 @@ int essai(bool warp,const std::filesystem::path& log){
     const auto episode=pixels>500&&image.objets.size()>20&&jeu.etat().Tick==240&&jeu.etat().Travel>1&&contacts>0;
     std::ofstream out(log);
     if(!out)throw std::runtime_error("Impossible d’écrire le journal d’essai");
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const auto id=renduvirages::identifierDXGI(gpu.peripheriqueQA(),!gpu.warp());
+    const bool admissible=!gpu.warp()&&!id.refus;
+    out<<"CLASSIQUE demande="<<(warp?"WARP":"HARDWARE")
+       <<" pilote=D3D_DRIVER_TYPE_"<<(gpu.warp()?"WARP":"HARDWARE")
+       <<" repli="<<(!warp&&gpu.warp()?"oui":"non")
+       <<" admissible_materiel="<<int(admissible)<<'\n'<<id.ligne<<'\n';
+    out<<"Direct3D11 "<<(gpu.warp()?"WARP":admissible?"HARDWARE":"HARDWARE non qualifiable")<<" ; 240 pas ; "
+#else
     out<<"Direct3D11 "<<(gpu.warp()?"WARP":"materiel")<<" ; 240 pas ; "
+#endif
        <<pixels<<" pixels eclaires ; "<<image.objets.size()<<" objets ; "
        <<contacts<<" evenements ; episode "<<(episode?"OK":"ECHEC")<<'\n';
     const bool voyage=jeu.demarrerVoyage()&&jeu.arcade()&&jeu.nbStages()==160&&jeu.suivant()&&jeu.longueurVoyage()>1799992;

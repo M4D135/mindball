@@ -94,6 +94,8 @@ jobs:
             preuves/
             captures/*Demo-*.png
             captures/demo.log
+            build/portrait-1.f32
+            build/secteurs-infini.txt
             build/surfaces-preparees.log
             build/Testing/Temporary/LastTest.log
             build/Testing/Temporary/LastTestsFailed.log

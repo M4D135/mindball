@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <cstdlib>
 #include <set>
 
@@ -171,7 +172,16 @@ struct Resultat{
     int raccords=0,sync=0,portes=0,sasSync=0,prises=0,boost=0,pertes=0,immobile=0,service=0;
     U pas=0;
 };
-Resultat voler(uint64_t graine,int id,bool souris){
+// Mêmes graines et mêmes contrôles pour les six conduites. Les deux
+// parcours de référence sont conservés, y compris leurs défaites.
+enum Poussee { Normale, Courte, Aucune };
+Resultat voler(uint64_t graine,int id,bool souris,Poussee poussee,std::ofstream& secteurs){
+    // Fichier limité à la graine de diagnostic, pilote de simulation seul.
+    std::ofstream trace;
+    if(id==1&&!souris&&poussee==Normale){
+        trace.open("portrait-1.f32",std::ios::binary);
+        exiger(bool(trace),"trace portrait");
+    }
     const auto [w,h]=tailles[id%4];
     Partie jeu{ERicocheyBareme::Ferro};
     jeu.fenetre(w,h);
@@ -193,6 +203,7 @@ Resultat voler(uint64_t graine,int id,bool souris){
         const bool sync=infini::salleSyncope(s,graine)>=0;
         for(int t=0;t<22000&&!jeu.perdu()&&jeu.etat().Stage==s;++t){
             auto in=jeu.pilotePresentation();
+            if(poussee==Aucune||(poussee==Courte&&jeu.etat().Travel>=240.))in.bBoost=false;
             if(souris)Partie::souris(in,std::lround((1.+in.PaddleX)*w*.5),
                                        std::lround((1.-in.PaddleY)*h*.5),w,h);
             exiger(!in.bGodMode&&in.bPaddleAbsolute&&std::abs(in.PaddleX)<=1&&std::abs(in.PaddleY)<=1&&
@@ -201,6 +212,18 @@ Resultat voler(uint64_t graine,int id,bool souris){
             const auto tick=e.Tick;const auto z=e.Travel;const float span=jeu.stage().Span;
             const auto v=e.Lives;const bool collee=e.bBallStuck;
             jeu.pas(in);
+            if(trace.is_open()){
+                // Un enregistrement par pas. Colonnes décrites dans le dossier de preuve.
+                unsigned ev=0;
+                for(const auto& x:jeu.evenements())ev=ev*31+1+int(x.Type);
+                const std::array<float,16> ligne={float(e.Stage),float(e.Travel),float(e.Speed),
+                    float(in.PaddleX),float(in.PaddleY),float(in.bAdvance+2*in.bLaunch+4*in.bBoost),
+                    float(e.Ball.X),float(e.Ball.Y),float(e.BallDepth),float(e.BallVelocity.X),
+                    float(e.BallVelocity.Y),float(e.BallDepthVelocity),float(e.Score),float(e.Lives),
+                    float(e.RandomState),float(ev)};
+                trace.write(reinterpret_cast<const char*>(ligne.data()),sizeof(ligne));
+                exiger(bool(trace),"ecriture trace");
+            }
             if(s<8){
                 temoin.pas(in);
                 exiger(temoin.trajectoireQA()==jeu.trajectoireQA()&&temoin.etat().Score==e.Score&&
@@ -211,7 +234,7 @@ Resultat voler(uint64_t graine,int id,bool souris){
             const double avance=e.Travel-z+(e.Stage!=s?span:0.);
             exiger(avance>=0.&&avance<=1400./120.+.001&&(!collee||avance==0.),"avance",id,s);
             attente=avance==0?attente+1:0;
-            if(!contreEpreuve&&graine==0&&souris&&s==28&&attente==600){
+            if(!contreEpreuve&&poussee==Normale&&graine==0&&souris&&s==28&&attente==600){
                 avancer(jeu,w,h);
                 contreEpreuve=true;
             }
@@ -225,15 +248,17 @@ Resultat voler(uint64_t graine,int id,bool souris){
                 r.prises+=ev.Type==E::PowerUp;
             }
         }
+        secteurs<<id<<' '<<int(poussee)<<' '<<int(souris)<<' '<<s+1<<' '<<jeu.etat().Tick<<' '
+                <<jeu.etat().Score<<' '<<jeu.etat().Lives<<' '<<r.pertes<<' '<<r.prises<<' '<<r.portes<<'\n';
         if(jeu.perdu())break;
         exiger(jeu.etat().Stage==s+1&& &jeu.stage()==futur,"raccord",id,s);
         plan(jeu.stage(),s+1,graine);
         ++r.raccords;r.sync+=sync;
     }
-    if(graine==0&&souris)exiger(contreEpreuve,"contre-epreuve non jouee");
+    if(poussee==Normale&&graine==0&&souris)exiger(contreEpreuve,"contre-epreuve non jouee");
     r.pas=U(jeu.etat().Tick);
-    std::printf("INFINI vol=%d graine=%016llx format=%dx%d souris=%d raccords=%d pas=%llu syncope=%d portes=%d portesSyncope=%d prises=%d boost=%d pertes=%d vies=%d score=%d arretMax=%d salleArret=%d serviceMax=%d\n",
-        id,U(graine),w,h,int(souris),r.raccords,r.pas,r.sync,r.portes,r.sasSync,r.prises,r.boost,
+    std::printf("INFINI vol=%d graine=%016llx format=%dx%d souris=%d poussee=%d raccords=%d pas=%llu syncope=%d portes=%d portesSyncope=%d prises=%d boost=%d pertes=%d vies=%d score=%d arretMax=%d salleArret=%d serviceMax=%d\n",
+        id,U(graine),w,h,int(souris),int(poussee),r.raccords,r.pas,r.sync,r.portes,r.sasSync,r.prises,r.boost,
         r.pertes,jeu.etat().Lives,jeu.etat().Score,r.immobile,lieu,r.service);
     std::fflush(stdout);
     return r;
@@ -242,21 +267,32 @@ Resultat voler(uint64_t graine,int id,bool souris){
 int main(){
     relances();
     constexpr uint64_t graines[]={0,1,2,3,4,5,6,7,1337,infini::Graine,0x755899f8bef5f34aULL,0x3447dc919edb586bULL};
-    int id=0,gagnes=0,raccords=0,sync=0;
+    std::ofstream secteurs("secteurs-infini.txt");
+    exiger(bool(secteurs),"fiche de vol");
+    int id=0,gagnes=0,raccords=0,sync=0,bloques=0;
     U pas=0;
     for(const auto graine:graines){
         axe(graine,id);
-        int passages=0;
-        for(bool souris:{false,true}){
-            const auto r=voler(graine,id,souris);
+        int passages=0,sansBoost=0,reference=0;
+        for(Poussee poussee:{Normale,Courte,Aucune})for(bool souris:{false,true}){
+            const auto r=voler(graine,id,souris,poussee,secteurs);
             if(r.raccords==sections){
-                exiger(r.sasSync>0&&r.sync>=3&&r.prises>0&&r.boost>0,"parcours incomplet",id);
-                ++passages;++gagnes;
+                exiger(r.sasSync>0&&r.sync>=3&&r.prises>0&&((poussee==Aucune)==(r.boost==0)),"parcours incomplet",id);
+                if(poussee==Aucune)++sansBoost;
+                else ++passages;
+                reference+=poussee==Normale;
+                ++gagnes;
             }
             raccords+=r.raccords;sync+=r.sync;pas+=r.pas;
         }
-        exiger(passages>0,"aucun trajet complet",id);
+        std::printf("BILAN-GRAINE vol=%d reference=%d court=%d sansBoost=%d\n",id,reference,passages-reference,sansBoost);
+        if(!passages||!sansBoost){
+            ++bloques;
+            std::fprintf(stderr,"Aucun trajet complet %s vol=%d\n",!passages?"en poussee":"sans poussee",id);
+        }
         ++id;
     }
-    std::printf("BILAN graines=%d vols=%d complets=%d raccords=%d syncope=%d pas=%llu\n",id,2*id,gagnes,raccords,sync,pas);
+    secteurs.close();exiger(bool(secteurs),"fermeture releves");
+    std::printf("BILAN graines=%d vols=%d complets=%d raccords=%d syncope=%d pas=%llu\n",id,6*id,gagnes,raccords,sync,pas);
+    return bloques?1:0;
 }

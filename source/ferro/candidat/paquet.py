@@ -60,6 +60,8 @@ def paquet(source, sortie, fluidite_windows=False):
                     raise ValueError(fichier)
             shutil.copyfile(ici / 'Controle-PC.txt', dossier / 'Controle-PC.txt')
             consigne = ('Windows x64. Garder le dossier Ressources à côté de Ricochey.exe et lancer cet exécutable.\n'
+                        'Redimensionner la fenêtre pour changer son orientation. D au titre lance la Démo.\n'
+                        'Les mises à jour Windows se font par extraction du ZIP dans un nouveau dossier.\n'
                         '1 ouvre Voyage. R reprend au dernier sas et T ramène au titre. Voir Controle-PC.txt.\n'
                         'Profil temporaire dans %TEMP%\\Ricochey-Voyage-C1.')
             if fluidite_windows:

@@ -19,11 +19,18 @@ ORME et les distorsions écran de la composition Mac ne sont pas encore
 portés. Le miroir est un rendu Direct3D HDR séparé : mêmes objets, moitié
 de la résolution, éclairage, clipping au niveau du sol, puis filtrage des
 reflets selon rugosité. Le halo à quart de résolution et l’étalonnage arrivent
-après le rendu HDR. Le menu natif (champ de jeu, score et vies dans la
-barre de titre) n'est pas le menu graphique Mac. La manette, la démo
-d'accueil et le système de mise à jour ne sont pas inclus dans ce candidat Windows. Le son utilise WaveOut à travers le mixeur commun ;
-les marqueurs de tempo ne remontent que quand WaveOut restitue un tampon.
-Aucune écoute physique ni mesure sur GPU PC n'est encore validée.
+après le rendu HDR. La manette XInput et la Démo sont disponibles.
+La version Windows est distribuée sous forme de ZIP. Pour changer de version,
+extraire le nouveau ZIP dans un autre dossier et conserver ensemble
+`Ricochey.exe` et `Ressources`. Le jeu ne télécharge pas de mise à jour.
+
+Pour passer du paysage au portrait, redimensionner la fenêtre. La touche
+`D` au titre lance la Démo. Le format physique de la partie reste celui
+du départ jusqu’au prochain vol.
+
+Le son passe par le mixeur commun et WaveOut. Les marqueurs de tempo
+remontent quand WaveOut restitue un tampon. L’écoute sur les haut-parleurs
+et la synchronisation avec les effets restent à vérifier sur la machine cible.
 
 ## Modes
 
@@ -62,9 +69,10 @@ remplacer une partie. `R` reprend au dernier sas pendant un Voyage.
 Au lancement, les flèches choisissent un vol et Entrée valide le choix ;
 aucun épisode de test ne se lance par défaut.
 
-Le point de reprise local est un fichier `Voyage-Prisme.sauve` sous
-`%LOCALAPPDATA%\Estrasse\Ricochey FERRO`. Il utilise le même format versionné
-que le Mac. On sauvegarde au départ et à chaque sas franchi, pas au milieu
+L’édition publique enregistre les parties sous
+`%LOCALAPPDATA%\Estrasse\Ricochey FERRO`. Voyage C1 utilise un profil
+de test distinct sous `%TEMP%\Ricochey-Voyage-C1`. Windows peut nettoyer
+les fichiers temporaires. Le format versionné est commun avec le Mac. On sauvegarde au départ et à chaque sas franchi, pas au milieu
 d’une collision. Le score, les vies, la polarité, le bouclier et le temps
 sont relus ; Infini ne modifie pas ce fichier. La file d’écriture prépare
 un fichier voisin, le vide avec `FlushFileBuffers`, puis le remplace sur

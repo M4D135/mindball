@@ -24,6 +24,9 @@
 #include "../Son.hpp"
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
 #include "../tests/EffacementCockpit.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include "../tests/ParcoursVisions.hpp"
+#endif
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../PartitionArcade.hpp"
@@ -1195,6 +1198,9 @@ int essaiReprise(const std::filesystem::path& log){
 }
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
 #include "OndesVoyage.hpp"
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#include "VisionsVoyage.hpp"
+#endif
 #endif
 bool verifierImpactReel(std::ostream& out){
     Partie jeu;
@@ -3607,7 +3613,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool endurance=false;
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false;
+    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false,visions=false;
 #elif defined(RICOCHEY_VOYAGE_DIRECT)
     constexpr bool essaiEnCours=false;
 #endif
@@ -3639,6 +3645,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(ac==L"--essai-ondes"){ondes=true;continue;}
+        if(ac==L"--essai-visions"){visions=true;continue;}
         if(ac==L"--controle-reprise"){controleReprise=true;continue;}
         if(ac==L"--essai-attente-affichee"){affichageReprise=essaiEnCours=true;continue;}
         if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
@@ -3660,10 +3667,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     }
     LocalFree(arguments);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    if(ondes){
-        if(!warp||diagnostic||controleReprise||essaiEnCours||endurance||test||repriseTest||
+    if(ondes||visions){
+        if(!warp||(ondes&&visions)||diagnostic||controleReprise||essaiEnCours||endurance||test||repriseTest||
            accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
-        try{return essaiOndes(log);}
+        try{
+            if(ondes)return essaiOndes(log);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            return essaiVisions(log);
+#else
+            return 2;
+#endif
+        }
         catch(const std::exception& e){std::ofstream(log,std::ios::app)<<"ECHEC "<<e.what()<<'\n';return 2;}
     }
     if((controleReprise||essaiEnCours)&&(endurance||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest))return 2;

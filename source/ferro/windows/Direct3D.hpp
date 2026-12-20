@@ -18,6 +18,7 @@
 #include "../OeilSas.hpp"
 #include "Refraction.hpp"
 #include <filesystem>
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <system_error>
@@ -353,6 +354,10 @@ public:
         verifier(dxgi->GetMaximumFrameLatency(&valeur),"WARP : relecture de la file DXGI");
         return valeur;
     }
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    struct MesureAffichage { unsigned ok=0,autres=0;double maxMs=0.; };
+    MesureAffichage* mesureAffichage=nullptr;
 #endif
     bool warp() const {return logiciel;}
     unsigned archesDessinees()const{return archesVisible;}
@@ -692,6 +697,17 @@ public:
             commandes->PSSetShader(cockpitPixel.Get(),nullptr,0);commandes->Draw(3,0);
             commandes->PSSetShaderResources(6,1,vide);
         }
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(chaine&&presenter&&mesureAffichage){
+            const auto t=std::chrono::steady_clock::now();
+            const auto hr=chaine->Present(1,0);
+            const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
+            mesureAffichage->maxMs=std::max(mesureAffichage->maxMs,ms);
+            if(hr==S_OK)++mesureAffichage->ok;else ++mesureAffichage->autres;
+            verifier(hr,"Présentation DXGI de contrôle");
+            return;
+        }
+#endif
         if(chaine&&presenter)verifier(chaine->Present(1,0),"Présentation DXGI");
     }
     // Vérifie par lecture des vrais pixels, au lieu de déclarer le succès à

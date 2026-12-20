@@ -2730,6 +2730,63 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     a.pas();
     exige(!a.entree.bLaunch&&!a.entree.bAdvance&&!a.entree.bBoost,"La vraie perte de focus efface toutes les sources");
     if(GetCapture()==f)ReleaseCapture();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    {
+        // C1 : la visée seule peut rester figée tandis que les pas continuent.
+        const bool temoinVisee=true;
+        SendMessageW(f,WM_KEYDOWN,'2',0);
+        const int centre=int(a.w/2),ligne=int(a.h/2);
+        const auto souris=[&](int px,int py){SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(px,py));};
+        const auto suit=[&](int px,int py){
+            FRicocheyInputFrame cible{};
+            Partie::souris(cible,px,py,a.w,a.h);
+            return !a.viseePad&&a.entree.bPaddleAbsolute&&
+                   std::abs(a.jeu.etat().Paddle.X-cible.PaddleX)<1e-5&&
+                   std::abs(a.jeu.etat().Paddle.Y-cible.PaddleY)<1e-5;
+        };
+        const auto stickPuisRepos=[&]{
+            envoyer(0,22528,16500);a.pas();
+            envoyer();
+            for(int i=0;i<32;++i)a.pas(); // laisser retomber le lissage
+            exige(a.viseePad&&!a.entree.bPaddleAbsolute&&a.entree.PaddleX==0&&a.entree.PaddleY==0,
+                  "Stick revenu au neutre sans déconnexion");
+        };
+        envoyer();souris(centre,ligne);a.pas();
+        exige(a.jeu.etat().Mode==ERicocheyRunMode::Infinite&&centre>210&&suit(centre,ligne),
+              "Infini, raquette au centre avant la prise de visée par le stick");
+        stickPuisRepos();
+        const auto repos=a.jeu.etat().Paddle;
+        for(int dx : {2,-2,2,0}){souris(centre+dx,ligne-dx);envoyer();a.pas();}
+        exige(a.viseePad&&!a.entree.bPaddleAbsolute&&a.jeu.etat().Paddle==repos,
+              "Le bruit de la souris ne reprend pas la visée");
+        const auto depart=a.jeu.etat().Tick;
+        int suivis=0,figes=0;
+        for(int i=1;i<=100;++i){
+            const int px=centre+2*i;
+            souris(px,ligne);envoyer();a.pas();
+            if(suit(px,ligne))++suivis;
+            if(a.viseePad&&!a.entree.bPaddleAbsolute&&a.jeu.etat().Paddle==repos)++figes;
+        }
+        out<<"VISEE C1 temoin="<<temoinVisee<<" dx=200 ticks="<<a.jeu.etat().Tick-depart
+           <<" suivis="<<suivis<<" figes="<<figes<<" x0="<<repos.X<<" x1="<<a.jeu.etat().Paddle.X<<'\n';
+        exige(a.jeu.etat().Tick==depart+100&&!a.entree.bLaunch&&!a.entree.bAdvance,
+              "100 mouvements de 2 px, 100 pas sans service ni avance");
+        exige(temoinVisee?(figes==100&&suivis==0):(figes==2&&suivis==98),
+              temoinVisee?"TEMOIN : visée figée sur 200 px":"La raquette suit dès le troisième mouvement (+6 px)");
+        stickPuisRepos();
+        souris(centre+205,ligne);envoyer();a.pas();
+        exige(suit(centre+205,ligne),"Un mouvement de 5 px rend la visée en un pas");
+        stickPuisRepos();
+        const auto clicVisee=MAKELPARAM(centre+207,ligne-2);
+        SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,clicVisee);
+        SendMessageW(f,WM_LBUTTONUP,0,clicVisee);
+        envoyer();a.pas();
+        exige(a.entree.bLaunch&&!a.entree.bAdvance&&
+              (temoinVisee?(a.viseePad&&!a.entree.bPaddleAbsolute):suit(centre+207,ligne-2)),
+              temoinVisee?"TEMOIN : le clic sert sans rendre la visée":"Le clic sert et vise à ses coordonnées");
+        a.pas();exige(!a.entree.bLaunch,"Le clic après le stick ne répète pas le service");
+    }
+#endif
     a.revenirTitre();
     a.sauvegardes.fermer();
     std::ifstream sauvegarde(fichier,std::ios::binary);
@@ -2983,7 +3040,7 @@ int cycleVirages(HINSTANCE programme,const std::filesystem::path& log,viragesloc
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
 // Même chemin WM_KEYDOWN et même file que le candidat interactif.
 // Chaque exécution crée son propre profil, distinct de celui de C1.
-int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
+int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,bool afficher,bool warp){
     using Horloge=std::chrono::steady_clock;
     std::ofstream out(log);
     if(!out)throw std::runtime_error("Journal de reprise inaccessible");
@@ -3000,9 +3057,28 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
     a.graineRecette=0x5ba9df300001ULL;
     const auto f=creerFenetre(programme,a);
     struct Fermer {HWND f;~Fermer(){if(IsWindow(f))DestroyWindow(f);}} fermer{f};
+    LASTINPUTINFO repos{sizeof(LASTINPUTINFO)};
+    if(afficher){
+        verifier(GetLastInputInfo(&repos)&&(warp||GetTickCount()-repos.dwTime>5000),"PC actif");
+        SetWindowLongPtrW(f,GWL_EXSTYLE,GetWindowLongPtrW(f,GWL_EXSTYLE)|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW);
+    }
+    const auto libre=[&]{
+        if(!afficher)return;
+        LASTINPUTINFO entree{sizeof(LASTINPUTINFO)};
+        verifier(GetLastInputInfo(&entree)&&entree.dwTime==repos.dwTime&&GetForegroundWindow()!=f,
+                 "Interruption utilisateur");
+    };
+    const auto taille=[&](int largeur,int hauteur){
+        if(!afficher)return;
+        libre();
+        RECT r{0,0,largeur,hauteur};
+        verifier(AdjustWindowRectEx(&r,WS_OVERLAPPEDWINDOW,TRUE,DWORD(GetWindowLongPtrW(f,GWL_EXSTYLE)))&&
+                 SetWindowPos(f,nullptr,18,18,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED),
+                 "Redimensionnement impossible");
+    };
     const auto titre=[&](bool occupe){
         wchar_t texte[512]{};
-        verifier(!IsWindowVisible(f)&&GetWindowTextW(f,texte,512)>0,"Titre masque inaccessible");
+        verifier((afficher||!IsWindowVisible(f))&&GetWindowTextW(f,texte,512)>0,"Titre masque inaccessible");
         const std::wstring_view nom(texte);
         verifier(nom.find(L"0.1.9 (54)")!=nom.npos&&nom.find(L"Voyage C1")!=nom.npos&&
                  (nom.find(L"ECRITURE EN COURS")!=nom.npos)==occupe,"Titre C1 incorrect");
@@ -3017,6 +3093,12 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
     touche('1');
     verifier(a.actif&&a.fileV3&&a.jeu.pointVoyageLoot()&&a.jeu.pointVoyageLoot()->graine==a.graineRecette,
              "Depart de campagne V3 absent");
+    if(afficher){
+        taille(640,414);libre();
+        ShowWindow(f,SW_SHOWNOACTIVATE);UpdateWindow(f);libre();
+        verifier(IsWindowVisible(f),"Fenetre masquee");
+        out<<"FENETRE visible sans activation, profil temporaire, commandes locales"<<std::endl;
+    }
     using Avis=win::AvisSauvegarde;
     const auto fichier=racine/L"Voyage-Prisme-Loot3.sauve";
     const auto octets=[&]{
@@ -3030,18 +3112,39 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         verifier(a.rendu->couleurs(log.parent_path()/nom)>500,"Capture WARP vide");
     };
     const auto pomper=[&]{
+        libre();
         MSG m{};
         while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){
             verifier(m.message!=WM_QUIT,"Fermeture anticipee");
             TranslateMessage(&m);DispatchMessageW(&m);
         }
     };
+    win::Moteur::MesureAffichage mesure;
+    double picImage=0.;
+    const auto image=[&]{
+        if(!afficher)return;
+        libre();
+        const auto t=Horloge::now();
+        a.dessiner(0.f,true,true);
+        picImage=std::max(picImage,ms(t));
+        libre();
+    };
     for(char cas:{'R','T','E','F'}){
         const bool erreur=cas=='E',fermeture=cas=='F';
         const char ordre=cas=='T'?'T':'R';
         const int suite=fermeture?Application::FermerC1:ordre=='T'?Titre:Rejouer;
-        if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,true,ressources());
-        verifier(a.rendu->warp(),"WARP requis pour la capture de controle");
+        if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,!afficher||warp,ressources());
+        const auto gpu=renduvirages::identifierDXGI(a.rendu->peripheriqueQA(),afficher&&!warp);
+        verifier(!gpu.refus&&a.rendu->warp()==(!afficher||warp),"Adaptateur non admissible");
+        out<<"CAS_ADAPTATEUR "<<cas<<' '<<gpu.ligne<<std::endl;
+        if(afficher){
+            a.rendu->mesureAffichage=&mesure;
+            taille(640,414);
+            SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
+            image();
+            // La simulation garde le format du parcours témoin.
+            SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+        }
         const auto avant=octets();
         std::optional<win::Poignee> verrou;
         if(erreur){
@@ -3055,6 +3158,13 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         const int section=precedent->reprise.section;
         Horloge::time_point debut;
         for(int i=0;i<120*90&&a.jeu.etat().Stage==section;++i){
+            if(afficher&&i%60==0){
+                pomper();
+                // Parcours accéléré, une présentation tous les 60 pas hors attente.
+                SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(640,414));
+                image();
+                SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+            }
             const auto cmd=a.jeu.pilote();
             const auto x=std::lround((1.+cmd.PaddleX)*a.w*.5),y=std::lround((1.-cmd.PaddleY)*a.h*.5);
             SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
@@ -3069,6 +3179,11 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         verifier(a.pas()&&a.jeu.etat().Tick==tick+1,"Pas suivant bloque");
         titre(true);
         verifier(a.depotV3.lire().point==precedent&&a.fileV3->occupee(),"Ecriture deja terminee avant commande");
+        if(afficher){
+            out<<"VOL "<<cas<<" sas="<<section+2<<" tick="<<tick<<" ok="<<mesure.ok<<" autres="<<mesure.autres
+               <<" present_max_ms="<<mesure.maxMs<<" image_max_ms="<<picImage<<std::endl;
+            picImage=0.;mesure={};
+        }
         const auto commande=Horloge::now();
         touche(ordre);
         if(fermeture)SendMessageW(f,WM_CLOSE,0,0);
@@ -3090,16 +3205,21 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         const auto dimensions=ordre=='T'?MAKELPARAM(440,680):MAKELPARAM(640,414);
         verifier(PostMessageW(f,WM_SIZE,SIZE_RESTORED,dimensions)!=0,"Envoi WM_SIZE");
         pomper();a.avancerAttenteV3();figer();
-        const auto taille=ms(commande);
+        const auto tailleMs=ms(commande);
         wchar_t titreAttente[512]{};
         GetWindowTextW(f,titreAttente,512);
-        verifier(taille<300&&a.w==LOWORD(dimensions)&&a.h==HIWORD(dimensions)&&
+        verifier(tailleMs<300&&a.w==LOWORD(dimensions)&&a.h==HIWORD(dimensions)&&
                  a.avisV3==Avis::EnCours&&std::wstring_view(titreAttente).starts_with(L"Sauvegarde en cours…")&&
                  a.fileV3->occupee()&&octets()==avant,"Fenetre en attente non reactive");
+        if(afficher){
+            taille(LOWORD(dimensions),HIWORD(dimensions));
+            image();
+        }
         if(cas=='R'||cas=='T'){
             photo(cas=='R'?L"Attente-R.bmp":L"Attente-T.bmp",L"Sauvegarde en cours…");
         }
-        if(fermeture||cas=='R')SendMessageW(f,WM_SIZE,SIZE_MINIMIZED,0);
+        if(afficher)SendMessageW(f,WM_SIZE,SIZE_RESTORED,dimensions);
+        else if(fermeture||cas=='R')SendMessageW(f,WM_SIZE,SIZE_MINIMIZED,0);
         else SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
         const auto attendre=[&]{
             const auto limite=Horloge::now()+std::chrono::seconds(10);
@@ -3111,8 +3231,11 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
                     a.avancerAttenteV3();figer();
                     SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(440,680));
                 }
+                if(afficher&&a.suiteV3!=Application::FermerC1&&!a.fileV3->occupee())
+                    SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
                 a.avancerAttenteV3();
                 if(a.suiteV3&&a.avisV3!=Avis::Echec){
+                    image();
                     ++tours;MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                 }
             }
@@ -3120,8 +3243,14 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         };
         const auto tours=attendre();
         verifier(Horloge::now()-debut>=DelaiControle,"Resultat anticipe");
-        out<<"CAS "<<cas<<" commande_ms="<<retour<<" WM_SIZE_ms="<<taille
+        out<<"CAS "<<cas<<" commande_ms="<<retour<<" WM_SIZE_ms="<<tailleMs
            <<" tours="<<tours<<" resultat_ms="<<ms(debut)<<std::endl;
+        if(afficher){
+            out<<"ATTENTE "<<cas<<" ok="<<mesure.ok<<" autres="<<mesure.autres
+               <<" present_max_ms="<<mesure.maxMs<<" image_max_ms="<<picImage<<std::endl;
+            verifier(mesure.ok&&mesure.autres==0,"Presentation DXGI incomplete");
+            picImage=0.;mesure={};
+        }
         if(erreur){
             figer();
             verifier(a.avisV3==Avis::Echec&&a.echecV3&&a.fileV3->erreur()&&
@@ -3129,6 +3258,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
             SendMessageW(f,WM_KEYDOWN,'R',1LL<<30);touche('T');
             verifier(a.avisV3==Avis::Echec&&!a.fileV3->occupee(),"Nouvelle tentative involontaire");
             photo(L"Attente-Erreur.bmp",L"Sauvegarde impossible");
+            image();
             verrou.reset();
             const auto nouvelEssai=Horloge::now();
             touche('R');touche('R');touche('T');figer();
@@ -3144,7 +3274,8 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
             MSG fin{};
             verifier(!IsWindow(f)&&PeekMessageW(&fin,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)&&
                      win::DepotVoyageV3(racine).lire().point==suivant,"Fermeture incorrecte");
-            out<<"OK WM_CLOSE prioritaire, fenetre reduite, dernier sas relu apres fermeture"<<std::endl;
+            out<<(afficher?"OK WM_CLOSE prioritaire, dernier sas relu apres fermeture":
+                          "OK WM_CLOSE prioritaire, fenetre reduite, dernier sas relu apres fermeture")<<std::endl;
             break;
         }
         titre(false);
@@ -3154,7 +3285,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         }
         verifier(a.actif&&!a.pause&&a.jeu.pointVoyageLoot()==suivant&&a.jeu.etat().Travel==0.&&
                  a.jeu.sauvegardeVoyage()==suivant->reprise,"Reprise au mauvais point");
-        if(cas=='R'){
+        if(cas=='R'&&!afficher){
             verifier(a.jeu.monde()==FVector2D{360,480},"Reprise minimisee sans dimensions portrait");
             SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
             // R hors écriture conserve le chemin immédiat et le format courant.
@@ -3277,7 +3408,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool endurance=false;
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    bool controleReprise=false,essaiEnCours=false;
+    bool controleReprise=false,essaiEnCours=false,affichageReprise=false;
 #endif
 #ifdef RICOCHEY_MENU_VIRAGES
     bool gpu=false,warpDirect=false,captures=false,texture=false;
@@ -3301,6 +3432,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(ac==L"--controle-reprise"){controleReprise=true;continue;}
+        if(ac==L"--essai-attente-affichee"){affichageReprise=essaiEnCours=true;continue;}
         if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
 #endif
         if(ac==L"--essai")test=true;
@@ -3319,7 +3451,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     if((controleReprise||essaiEnCours)&&(endurance||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest))return 2;
     if(essaiEnCours){
         if(!controleReprise)return 2;
-        try{return essaiRepriseEnCours(instance,log);}
+        try{return essaiRepriseEnCours(instance,log,affichageReprise,warp);}
         catch(const std::exception& e){std::ofstream(log,std::ios::app)<<"ECHEC "<<e.what()<<'\n';return 2;}
     }
 #endif

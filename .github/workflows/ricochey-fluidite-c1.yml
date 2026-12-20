@@ -1,82 +1,70 @@
-name: Ricochey C1 • Sauvegarde et navigation Windows
+name: Ricochey C1 • Visée et présentation en attente
 on:
   push:
-    branches: ['codex/candidat-c1-attente-win']
+    branches: ['codex/candidat-c1-diagnostic-jeu-win']
 permissions:
   contents: read
 jobs:
   fenetre:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [temoin, candidat]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           sparse-checkout: source/ferro
-      - name: Contrôler les deux clients hors endurance
+          fetch-depth: 2
+      - name: Compiler le témoin et le candidat sur des profils isolés
+        env:
+          VERSION: ${{ matrix.version }}
         run: |
-          foreach ($conf in @('temoin','candidat')) {
-            $choix = if ($conf -eq 'candidat') {'ON'} else {'OFF'}
-            cmake -S source/ferro/windows -B $conf -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON "-DRICOCHEY_SURFACES_PREPAREES=$choix" "-DRICOCHEY_FILE_COURTE=$choix"
+          if ($env:VERSION -eq 'temoin') {
+            git switch --detach ${{ github.sha }}^
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
-            cmake --build $conf --config Release --target Ricochey FileVoyageV3 --parallel 3
-            if ($LASTEXITCODE) {exit $LASTEXITCODE}
-            ctest --test-dir $conf -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
-            if ($LASTEXITCODE) {exit $LASTEXITCODE}
-            if ((Get-ChildItem "$conf/Release/Ressources/Surfaces/*.png").Count -ne 40) {throw "Nombre de surfaces $conf"}
+            if (!(Select-String -Quiet -SimpleMatch 'temoinVisee=true' source/ferro/windows/Fenetre.cpp)) {throw 'Vérifier le commit témoin'}
           }
-          if (!(Select-String -Quiet -SimpleMatch 'OK 40 images RGBA identiques' candidat/surfaces-preparees.log)) {throw 'Surfaces non validées'}
-          if (!(Select-String -Quiet -SimpleMatch 'MaximumFrameLatency effectif=1' candidat/Ricochey-Cockpit.txt)) {throw 'File WARP non confirmée'}
-          if (Test-Path temoin/surfaces-preparees.log) {throw 'Témoin avec préparation active'}
-      - name: Comparer les captures du cockpit et de la démo
-        run: |
-          $images = @(Get-ChildItem temoin/*.bmp | Where-Object {$_.Name -match '^(Cockpit-|Demo-Windows|Resize-Windows-)'})
-          if ($images.Count -ne 13) {throw '13 témoins attendus'}
-          foreach ($image in $images) {
-            $a = (Get-FileHash $image.FullName).Hash
-            $b = (Get-FileHash "candidat/$($image.Name)").Hash
-            "$($image.Name) $a $b" | Tee-Object -FilePath candidat/images.log -Append
-            if ($a -ne $b) {throw "Différence $($image.Name)"}
-          }
-      - name: Vérifier le candidat privé après extraction
-        run: |
-          python source/ferro/candidat/paquet.py candidat/Release livraison --fluidite-windows
+          git rev-parse HEAD | Set-Content revision.txt
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_SURFACES_PREPAREES=ON -DRICOCHEY_FILE_COURTE=ON
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
-          $exe = Get-Item extrait/*/Ricochey.exe
-          if (Test-Path extrait/*/PreparerSurfaces.exe) {throw 'Outil de construction inclus'}
-          $version = $exe.VersionInfo
-          if ($version.FileDescription -ne 'Ricochey Voyage C1' -or $version.FileVersion -ne '0.1.9.54') {throw 'Version inattendue'}
-          "$($version.FileVersion) $((Get-FileHash $exe.FullName).Hash) $env:GITHUB_SHA" | Set-Content candidat/identite.log
-          foreach ($nom in @('accueil','cockpit','reprise')) {
-            $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --warp --journal `"$PWD/candidat/extrait-$nom.log`""
-            if ($p.ExitCode -ne 0) {throw "Client extrait $nom ($($p.ExitCode))"}
-          }
-          $essai = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-reprise-en-cours --controle-reprise --journal `"$PWD/candidat/extrait-attente.log`""
-          Get-Content candidat/extrait-attente.log
-          if ($essai.ExitCode -ne 0) {throw "Sauvegarde du client extrait ($($essai.ExitCode))"}
-          $normal = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-cockpit --journal `"$PWD/candidat/extrait-normal.log`""
-          if ($normal.ExitCode -ne 0) {throw "Cockpit sans option ($($normal.ExitCode))"}
-          if (!(Select-String -Quiet -Pattern '^NORMAL .*MaximumFrameLatency effectif=3$' candidat/extrait-normal.log)) {throw 'Valeur par défaut DXGI à examiner'}
+          cmake --build build --config Release --target Ricochey FileVoyageV3 --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Copy-Item revision.txt build/
+          Get-FileHash build/Release/Ricochey.exe | Select-Object -ExpandProperty Hash | Set-Content build/programme.txt
+      - name: Commandes Win32, visée et reprise
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
+          $code=$LASTEXITCODE
+          Get-Content build/Ricochey-Manette.txt
+          if ($code) {exit $code}
+      - name: Présenter les images pendant les écritures avec WARP
+        if: matrix.version == 'candidat'
+        run: |
+          $d=(New-Item -ItemType Directory build/affichage).FullName
+          $p=Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -WorkingDirectory $d -PassThru -Wait -ArgumentList "--essai-attente-affichee --controle-reprise --warp --journal `"$d\mesure.log`""
+          Get-Content "$d/mesure.log"
+          if ($p.ExitCode -ne 0) {throw "Affichage en attente ($($p.ExitCode))"}
+          if (@(Select-String -Path "$d/mesure.log" -Pattern '^ATTENTE ').Count -ne 4) {throw 'Affichage incomplet'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: controles-client
+          name: verifications-${{ matrix.version }}
           path: |
-            temoin/Testing/Temporary/LastTest.log
-            temoin/Ricochey-*.txt
-            temoin/Resize-Windows-*.bmp
-            candidat/Resize-Windows-*.bmp
-            candidat/Testing/Temporary/LastTest.log
-            candidat/Ricochey-*.txt
-            candidat/*.log
-            temoin/reprise-en-cours.log
-            candidat/Attente-*.bmp
+            build/revision.txt
+            build/programme.txt
+            build/Testing/Temporary/LastTest.log
+            build/Ricochey-*.txt
+            build/*.log
+            build/Attente-*.bmp
+            build/affichage
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: matrix.version == 'candidat' && success()
         with:
-          name: candidat-prive
-          path: livraison/*.zip
+          name: essai-prive
+          path: build/Release/Ricochey.exe
           if-no-files-found: error
-          compression-level: 0
           retention-days: 7

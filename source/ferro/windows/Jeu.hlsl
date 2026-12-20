@@ -139,9 +139,13 @@ static int sculpture(float variante){
 // Œil serti, cornes et iris. Le signe naît dans le creux de la matière.
 // Extinction avant chaque bord de cellule afin de ne jamais tracer de cadre.
 static float2 sceauLunaire(float2 st,float t){
+    // Décaler les rangées, varier le diamètre et laisser le signe
+    // s'éteindre dans la matière avant que le suivant se dessine.
+    st.x+=.37f*sin(2.47f*floor(st.y+.5f));
     const float2 cellule=floor(st+.5f);
-    float2 p=(st-cellule)*2.f;
     const float phase=cellule.x*2.41f+cellule.y*1.77f+t*.63f;
+    const float eveil=.5f+.5f*cos(phase);
+    float2 p=(st-cellule)*(2.39f+.37f*sin(cellule.y*1.36f-cellule.x*2.02f));
     p.y+=.055f*sin(phase);
     const float rayon=length(p);
     const float almond=abs(abs(p.y)+.54f*p.x*p.x-.32f);
@@ -152,7 +156,7 @@ static float2 sceauLunaire(float2 st,float t){
     const float pointe=abs(p.x)+abs(abs(p.y)-.66f)*.65f;
     const float losange=1.f-smoothstep(.015f,.046f,abs(pointe-.092f));
     const float lentille=1.f-smoothstep(.28f,.82f,rayon);
-    return float2(max(oeil,max(iris,max(arc*.72f,losange))),lentille)*(.68f+.30f*cos(phase));
+    return float2(max(oeil,max(iris,max(arc*.72f,losange))),lentille)*(.035f+.83f*smoothstep(.32f,.97f,eveil));
 }
 // Les deux composantes sont le creux et l'arête lumineuse, calculés
 // au même endroit sur la géométrie au repos, en centimètres.

@@ -872,9 +872,24 @@ float4 etalonnage(CompositionVert v) : SV_Target {
 // distorsion lumineuse ni l'exposition ne modifient ses indications.
 Texture2D cockpitGDI : register(t6);
 float4 surimpression(CompositionVert v) : SV_Target {
-    // Éviter la disparition d'une rangée de pixels des petits glyphes
-    // quand le canevas HUD est réduit en portrait.
-    const float3 c=cockpitGDI.SampleLevel(bordTexture,v.uv,0).rgb;
-    if(max(c.r,max(c.g,c.b))<.0001f)discard;
-    return float4(c,1.f);
+    const float4 vitre=cockpitGDI.SampleLevel(bordTexture,v.uv,0);
+    const float3 c=vitre.rgb;
+    const float valeurUI=max(c.r,max(c.g,c.b));
+    const float2 pente=float2(ddx(vitre.a),ddy(vitre.a));
+    const float2 pas=float2(ddx(v.uv.x),ddy(v.uv.y));
+    if(valeurUI<.0001f)discard;
+    // Le texte et Confort restent stables. Aucun prélèvement hors des plaques.
+    [branch] if(vitre.a<.12f||valeurUI>.58f)return float4(c,1.f);
+    const float biseau=saturate((vitre.a-.50f)*2.2f);
+    const float2 uv=v.uv+clamp(pente*28.f,-5.f,5.f)*biseau*pas;
+    const float2 rayon=(5.5f-3.f*biseau)*pas;
+    // Échantillons bilinéaires du décor et halo déjà réduit par la composition.
+    float3 fond=sceneHDR.SampleLevel(bordTexture,uv,0).rgb*2.f;
+    fond+=sceneHDR.SampleLevel(bordTexture,uv+rayon,0).rgb;
+    fond+=sceneHDR.SampleLevel(bordTexture,uv-rayon,0).rgb;
+    fond+=sceneHDR.SampleLevel(bordTexture,uv+rayon*float2(-1,1),0).rgb;
+    fond+=sceneHDR.SampleLevel(bordTexture,uv+rayon*float2(1,-1),0).rgb;
+    fond=couleurFilm(fond/6.f+.16f*haloHDR.SampleLevel(bordTexture,uv,0).rgb);
+    const float transmission=saturate(vitre.a*2.f)*(1.f-smoothstep(.15f,.58f,valeurUI));
+    return float4(c+fond*transmission*(.105f+.19f*biseau),1.f);
 }

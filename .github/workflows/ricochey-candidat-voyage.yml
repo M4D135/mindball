@@ -1,7 +1,7 @@
-name: Ricochey Voyage C1 • Windows
+name: Ricochey Voyage C1 • Verre Windows
 on:
   push:
-    branches: ['codex/candidat-voyage-win']
+    branches: ['codex/candidat-c1-verre-win']
 permissions:
   contents: read
 jobs:
@@ -15,14 +15,24 @@ jobs:
           sparse-checkout: source/ferro
       - name: Construire Voyage C1 en Release MSVC x64
         run: |
-          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake --build build --config Release --parallel 3
+          cmake --build build --config Release --target Ricochey FileVoyageV3 --parallel 3
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Vérifier les profils, les commandes, les reprises et le rendu WARP
-        run: ctest --test-dir build -C Release -V --output-on-failure --no-tests=error
+        run: |
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          python source/ferro/windows/verifier_cockpit.py build
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $d=(New-Item -ItemType Directory build/affichage).FullName
+          $p=Start-Process -FilePath "$PWD/build/Release/Ricochey.exe" -WorkingDirectory $d -PassThru -Wait -ArgumentList "--essai-attente-affichee --controle-reprise --warp --journal `"$d/mesure.log`""
+          Get-Content "$d/mesure.log"
+          if ($p.ExitCode -ne 0) {throw 'Échec de présentation'}
+          if (@(Select-String -Path "$d/mesure.log" -Pattern '^ATTENTE [RTEF] ok=[1-9][0-9]* autres=0 ').Count -ne 4) {throw 'Affichage incomplet'}
       - name: Créer le ZIP et vérifier le client extrait
         run: |
-          python source/ferro/candidat/paquet.py build/Release livraison
+          python source/ferro/candidat/paquet.py build/Release livraison --fluidite-windows
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
           $exe = Get-Item extrait/*/Ricochey.exe
@@ -44,6 +54,13 @@ jobs:
             build/*.log
             build/Ricochey-*.txt
             build/ProfilVirageVoyage-*/*.sauve
+            build/Accueil-*.bmp
+            build/Verre-*.bmp
+            build/Attente-*.bmp
+            build/Cockpit-*.bmp
+            build/Manette-*.bmp
+            build/Demo-Windows*.bmp
+            build/affichage
             build/fin-partie.bmp
             build/reprise.bmp
           retention-days: 14

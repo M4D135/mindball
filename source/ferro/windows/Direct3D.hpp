@@ -726,13 +726,14 @@ public:
             commandes->PSSetShaderResources(5,1,&halo);
             commandes->PSSetShader(etalonnagePixel.Get(),nullptr,0);commandes->Draw(3,0);
         }
-        commandes->PSSetShaderResources(3,3,vide);
+        // Les plaques réfractent la scène HDR directement sur le GPU.
         if(cockpit&&cockpitVue){
             ID3D11ShaderResourceView* encre=cockpitVue.Get();
             commandes->PSSetShaderResources(6,1,&encre);
             commandes->PSSetShader(cockpitPixel.Get(),nullptr,0);commandes->Draw(3,0);
             commandes->PSSetShaderResources(6,1,vide);
         }
+        commandes->PSSetShaderResources(3,3,vide);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(chaine&&presenter&&mesureAffichage){
             const auto t=std::chrono::steady_clock::now();

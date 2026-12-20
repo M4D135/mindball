@@ -17,6 +17,7 @@
 #include "HorlogePas.hpp"
 #include "Accueil.hpp"
 #include "Cockpit.hpp"
+#include "VerreDialogues.hpp"
 #include "Manette.hpp"
 #include "Identite.h"
 #include "Version.hpp"
@@ -200,8 +201,9 @@ struct Application {
     UINT w=1100,h=690;
     HWND fenetre=nullptr;
     std::unique_ptr<win::Moteur> rendu;
-    win::Accueil accueil()const{return {int(w),int(h),reprendrePrincipal(),selection==Infini,sauvegardes.avertissement()||echecV3||lectureV3.etat==E::Invalide,focusTitre,int(langueAide),versionPont,routeProduit?std::optional<R>(routes().principale):std::nullopt,deuxRoutes(),routeProduit?nomRoute(routes().secondaire):nullptr};}
+    win::Accueil accueil()const{return {int(w),int(h),reprendrePrincipal(),selection==Infini,sauvegardes.avertissement()||echecV3||lectureV3.etat==E::Invalide,focusTitre,int(langueAide),versionPont,routeProduit?std::optional<R>(routes().principale):std::nullopt,deuxRoutes(),routeProduit?nomRoute(routes().secondaire):nullptr,confort};}
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
+    win::verre::Boites boites()const{return {langueAide,confort,pont.image()};}
     void peindreAccueil(HDC dc)const{
         accueil().dessiner(dc,sasPrincipal(),pont.image());
 #ifdef RICOCHEY_MENU_VIRAGES
@@ -553,7 +555,7 @@ struct Application {
             lectureV3=lecture;afficherPoint();repeindre();return;
         }
         const bool recommence=choix==R::RecommencerCapsules;
-        if(recommence&&MessageBoxW(fenetre,win::traduire(langueAide,
+        if(recommence&&boites().message(fenetre,win::traduire(langueAide,
             L"Archiver le Voyage terminé et repartir du premier sas ?",
             L"Archive the completed Journey and start from the first airlock?",
             L"¿Archivar el viaje terminado y empezar desde la primera esclusa?"),
@@ -609,16 +611,13 @@ struct Application {
             case win::CibleAccueil::Infini:action(Infini);break;
             case win::CibleAccueil::Nouveau:action(Nouveau);break;
             case win::CibleAccueil::Demo:action(Demo);break;
-            case win::CibleAccueil::Aide:
-                MessageBoxW(fenetre,win::traduire(langueAide,
-                    L"Dirige la raquette à la souris.\nClic gauche ou Espace : lancer et avancer.\nClic droit ou S : turbo.\nÉchap : pause.",
-                    L"Move the paddle with the mouse.\nLeft click or Space: serve and move.\nRight click or S: boost.\nEscape: pause.",
-                    L"Mueve la pala con el ratón.\nClic izquierdo o Espacio: saca y avanza.\nClic derecho o S: turbo.\nEsc: pausa."),
-                    win::traduire(langueAide,L"Ricochey · Aide",L"Ricochey · Help",L"Ricochey · Ayuda"),MB_OK|MB_ICONINFORMATION);break;
+            case win::CibleAccueil::Aide:boites().aide().ouvrir(fenetre);break;
             case win::CibleAccueil::Options:{
-                const auto options=GetSubMenu(GetMenu(fenetre),1);
-                POINT p{mx,my};ClientToScreen(fenetre,&p);
-                TrackPopupMenu(options,TPM_LEFTALIGN|TPM_RIGHTBUTTON,p.x,p.y,0,fenetre,nullptr);break;
+                const int choix=boites().options(muet,croisiere).ouvrir(fenetre);
+                const int ligne=choix-win::verre::Panneau::Reglage;
+                constexpr int commandes[]={Confort,Muet,Croisiere,LangueFR,LangueEN,LangueES};
+                if(ligne>=0&&ligne<int(std::size(commandes))){action(commandes[ligne]);repeindre();}
+                break;
             }
             default:break;
         }
@@ -650,7 +649,9 @@ struct Application {
         if(n==Croisiere){
             const bool prochain=!croisiere;
             if(!sauverCroisiere(prochain)){
-                MessageBoxW(fenetre,L"Le choix de croisière n’a pas pu être enregistré.",L"Ricochey FERRO",MB_OK|MB_ICONWARNING);
+                boites().message(fenetre,win::traduire(langueAide,
+                    L"Le choix de croisière n’a pas pu être enregistré.",L"The cruise setting could not be saved.",
+                    L"No se pudo guardar la opción de crucero."),L"Ricochey FERRO",MB_OK|MB_ICONWARNING);
                 return;
             }
             croisiere=prochain;
@@ -667,7 +668,7 @@ struct Application {
         }
         if(n==Voyage||n==Infini)commencer(n);
         if(n==Nouveau){
-            if(point&&!point->terminee()&&MessageBoxW(fenetre,
+            if(point&&!point->terminee()&&boites().message(fenetre,
                 point->bareme==1?win::traduire(langueAide,
                     L"Le Voyage classique sera conservé. Commencer un nouveau Voyage FERRO 2 ?",
                     L"The classic Journey will be kept. Start a new FERRO 2 Journey?",
@@ -691,7 +692,7 @@ struct Application {
         if(n==Pause&&actif&&jeu.perdu())return;
 #endif
         if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
-        if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));}
+        if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));repeindre();}
         if(n==Muet){muet=!muet;son::volumes(muet?0.f:.7f,muet?0.f:.55f);CheckMenuItem(GetMenu(fenetre),Muet,MF_BYCOMMAND|(muet?MF_CHECKED:MF_UNCHECKED));}
     }
     void musiqueJeu(){
@@ -1620,6 +1621,17 @@ int essaiAccueil(HINSTANCE programme,const std::filesystem::path& log){
         exige(echantillons.size()>=8&&recadre,"La photo est réellement peinte et recadrée aux mêmes proportions que le Mac");
     };
     capture(log.parent_path()/L"Accueil-Windows-Voyage.bmp");
+    {
+        const auto controle=a.boites();
+        const auto confirmation=controle.avis(L"Archiver le Voyage terminé et repartir du premier sas ?",L"Recommencer",true);
+        exige(confirmation.defaut==IDNO&&confirmation.trouver(IDYES)&&confirmation.trouver(IDNO)&&
+            confirmation.capturer(log.parent_path()/L"Verre-Confirmation.bmp")&&
+            controle.aide().capturer(log.parent_path()/L"Verre-Aide.bmp")&&
+            controle.options(false,true).capturer(log.parent_path()/L"Verre-Options.bmp")&&
+            win::verre::Boites{win::LangueAide::Espagnol,true,a.pont.image()}.options(true,false).capturer(
+                log.parent_path()/L"Verre-Options-Confort.bmp")&&!a.actif,
+            "Panneaux en verre hors ecran et refus par defaut sans lancer de vol");
+    }
     SendMessageW(f,WM_KEYDOWN,VK_RIGHT,0);
     exige(a.selection==Infini&&!a.actif,"Fleche droite selectionne Infini sans lancer");
     capture(log.parent_path()/L"Accueil-Windows-Infini.bmp");

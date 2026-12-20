@@ -5,6 +5,7 @@
 #include "../ConsigneVoyage.hpp"
 #include "../CloisonBriques.hpp"
 #include "../Son.hpp"
+#include "VerreCockpit.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -83,6 +84,7 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
     };
 }
 class Cockpit {
+    VerreCockpit verre;
     HDC dc=nullptr;
     HBITMAP image=nullptr;
     HGDIOBJ ancienne=nullptr;
@@ -121,14 +123,26 @@ public:
             ancienne=SelectObject(dc,image);
         }
         constexpr COLORREF noir=RGB(7,11,18),acier=RGB(39,53,67),graphite=RGB(17,25,37),
-            encre=RGB(233,245,251),calme=RGB(161,183,196),rose=RGB(248,105,182),vert=RGB(99,225,164);
-        const COLORREF cyan=e.confort?RGB(76,132,142):RGB(58,207,208);
-        const COLORREF ambre=e.confort?RGB(160,105,70):RGB(255,132,52);
+            encre=RGB(242,250,255),calme=RGB(193,217,235),rose=RGB(255,131,199),vert=RGB(131,248,203);
+        const COLORREF cyan=e.confort?RGB(148,225,223):RGB(110,242,235);
+        const COLORREF ambre=e.confort?RGB(255,207,158):RGB(255,183,108);
         auto box=[&](int x,int y,int a,int b,COLORREF c){
             const auto br=CreateSolidBrush(c);const RECT r{x,y,x+a,y+b};FillRect(dc,&r,br);DeleteObject(br);
         };
-        auto cadre=[&](int x,int y,int a,int b,COLORREF c,COLORREF trait){
-            box(x,y,a,b,trait);box(x+1,y+1,a-2,b-2,c);
+        using V=VerreCockpit;
+        const auto vitre=[&](V::Emplacement place,int x,int y,int a,int b,COLORREF ton){
+            verre.poser(place,pixels,w,h,x,y,a,b,ton,e.confort);
+        };
+        auto capsule=[&](int x,int y,int a,int b,COLORREF c){
+            const auto br=CreateSolidBrush(c);
+            const auto fond=SelectObject(dc,br),trait=SelectObject(dc,GetStockObject(NULL_PEN));
+            RoundRect(dc,x,y,x+a,y+b,b,b);
+            SelectObject(dc,trait);SelectObject(dc,fond);DeleteObject(br);
+        };
+        const auto panneau=[&](int largeur,int hauteur,COLORREF ton){
+            const int haut=(h-hauteur)/2;
+            vitre(V::Dialogue,(w-largeur)/2,haut,largeur,hauteur,ton);
+            capsule(w/2-19,haut+7,38,3,ton);
         };
         auto pol=[&](const std::initializer_list<POINT>& p,COLORREF c){
             const auto br=CreateSolidBrush(c);const auto bp=SelectObject(dc,br);
@@ -143,7 +157,7 @@ public:
                        bool verifier=false,int reserve=0){
             const auto nominal=int(std::lround(size*(e.portrait?1.24f:1.f)));
             for(int corps=nominal;corps>=nominal-reserve;--corps){
-                const auto f=CreateFontW(-corps,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                const auto f=CreateFontW(-corps,0,0,0,size>=15?FW_BOLD:FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
                     CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Segoe UI");
                 const auto old=SelectObject(dc,f);
                 SIZE emprise{};
@@ -172,32 +186,37 @@ public:
             ligne({p(1,int(h*.49f)),p(int(aile*.19f),int(h*.68f)),p(int(aile*.93f),y-1)},acier,2);
             ligne({p(5,int(h*.70f)),p(int(aile*.43f),y-4),p(int(aile*.66f),y-4)},e.turbo?ambre:cyan,2);
             ligne({p(2,int(h*.103f)),p(int(w*.12f),int(h*.021f)),p(int(w*.173f),1)},acier,1);
-            const int iw=std::max(62,int(w*.119f)),ix=sens?w-iw-9:9,iy=y-50;
-            cadre(ix,iy,iw,39,noir,acier);
-            texte(ix+5,iy+1,iw-10,15,sens?L"INTÉGRITÉ":e.portrait?L"MOTEUR":L"PROPULSION",e.portrait?9:10,calme);
+            const int iw=e.portrait?84:126,ix=sens?w-iw-9:9,iy=y-58;
+            vitre(sens?V::Droite:V::Gauche,ix,iy,iw,48,sens?vert:(e.alerte?ambre:cyan));
+            capsule(ix+iw/2-8,iy+4,16,2,sens?vert:(e.alerte?ambre:cyan));
+            texte(ix+4,iy+7,iw-8,16,sens?L"INTÉGRITÉ":e.portrait?L"MOTEUR":L"PROPULSION",e.portrait?9:11,calme,true,true,2);
             const auto texteBas=sens?(e.armure?L"BOUCLIER":std::to_wstring(std::max(0,e.vies))+L" VIES"):
                                       (e.alerte?(e.portrait?L"CHOC COQUE":L"TURBO COUPÉ"):e.lancer?(e.portrait?L"EN ATTENTE":L"BILLE AU REPOS"):e.turbo?L"TURBO":std::to_wstring(e.vitesse));
-            texte(ix+5,iy+15,iw-10,22,texteBas,e.portrait?9:10,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan));
+            texte(ix+4,iy+21,iw-8,22,texteBas,e.portrait?11:14,sens?(e.armure?vert:encre):(e.turbo||e.alerte?ambre:cyan),true,true,4);
         }
         compteurRentre=aideRentre=false;
         aide.clear();
         if(e.voyage){
             const int x=w/2-142,top=e.portrait?28:18;
             constexpr const wchar_t* secteurs[]={L"EFFACEMENT 6",L"RÉSONANCE",L"ESSAIM",L"OBSERVATOIRE",L"DÉPHASEUR",L"VORTEX",L"HORIZON"};
-            cadre(x,top,284,84,RGB(33,14,46),rose);
+            const bool progression=e.ancre&&(e.chapitre==0||e.chapitre==2);
+            const int hauteur=e.nbSceaux?61:progression?78:60;
+            vitre(V::Cap,x,top,284,hauteur,rose);
+            capsule(x+11,top+13,10,9,rose);
+            capsule(x+206,top+11,2,13,RGB(149,134,170));
             // Le compteur a sa propre colonne, sans recouvrir le chapitre.
             // Garder les espaces de « 106 / 160 », y compris en portrait.
 #ifdef RICOCHEY_VOYAGE_VIRAGE
             if(!e.ancre&&!e.nbSceaux)
-                texte(x+22,top+3,181,24,traduire(e.langue,L"TRAVERSÉE",L"PASSAGE",L"TRAVESÍA"),17,encre,true);
+                texte(x+22,top+5,181,24,traduire(e.langue,L"TRAVERSÉE",L"PASSAGE",L"TRAVESÍA"),17,encre,true);
             else
 #endif
-            texte(x+22,top+3,181,24,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
-            compteurRentre=texte(x+211,top+4,68,18,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),9,calme,true,true);
+            texte(x+22,top+5,181,24,e.nbSceaux?e.nom:secteurs[std::clamp(e.chapitre,0,6)],17,encre,true);
+            compteurRentre=texte(x+209,top+7,68,20,std::to_wstring(e.section)+L" / "+std::to_wstring(e.total),10,calme,true,true,1);
             if(e.chapitre==0&&e.ancre)for(int j=0;j<6;++j)
-                cadre(x+31+j*38,top+31,30,13,j<e.cibles?rose:RGB(63,35,85),RGB(174,130,207));
+                capsule(x+31+j*38,top+34,30,6,j<e.cibles?rose:RGB(113,108,148));
             if(e.chapitre==2&&e.ancre){
-                box(x+30,top+33,224,6,acier);box(x+30,top+33,224*e.percee/32,6,vert);
+                capsule(x+30,top+34,224,6,acier);if(e.percee)capsule(x+30,top+34,224*e.percee/32,6,vert);
             }
             const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
             const auto txt=!e.ancre?tr(L"RAMÈNE LA BILLE · OUVRE LE PASSAGE",L"RETURN THE BALL · FIND THE OPENING",L"DEVUELVE LA BOLA · BUSCA EL PASO"):
@@ -227,37 +246,37 @@ public:
             if(!aide.empty()){
                 // Entre les instruments latéraux, au-dessus du bord du cockpit.
                 // L'ouverture et la trajectoire gardent le milieu de l'image.
-                const int marge=std::max(62,int(w*.119f))+15;
+                const int marge=(e.portrait?84:126)+15;
                 const int largeur=std::min(w-2*marge,310);
-                const int bas=y-29;
+                const int bas=y-40;
                 if(largeur>20){
                     const int gauche=(w-largeur)/2;
-                    cadre(gauche,bas,largeur,25,RGB(14,24,33),RGB(49,79,91));
-                    aideRentre=texte(gauche+5,bas+1,largeur-10,23,aide,11,
+                    vitre(V::Conseil,gauche,bas,largeur,32,cyan);
+                    aideRentre=texte(gauche+9,bas+2,largeur-18,27,aide,12,
                         e.phase==consignevoyage::Phase::Avancer?vert:encre,true,true,4);
                 }
             }else if(!e.nbSceaux){
-                texte(x+4,top+49,276,26,txt,11,e.sortie?vert:encre,true);
+                texte(x+8,top+hauteur-32,268,26,txt,12,e.sortie?vert:encre,true,true,4);
             }
         }else{
-            cadre(w/2-105,18,210,41,noir,cyan);
+            vitre(V::Cap,w/2-121,18,242,52,cyan);
             const bool tuto=e.secondesDemo>=0;
-            texte(w/2-101,20,202,18,(tuto?L"DÉMO":L"INFINI")+std::wstring(L"   ·   SECTEUR ")+std::to_wstring(e.section),13,encre,true);
-            texte(w/2-101,38,202,17,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
+            texte(w/2-114,23,228,20,(tuto?L"DÉMO":L"INFINI")+std::wstring(L"   ·   SECTEUR ")+std::to_wstring(e.section),13,encre,true);
+            texte(w/2-114,43,228,20,tuto?std::to_wstring(e.secondesDemo)+L" s   ·   ÉCHAP : QUITTER":
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(e.sauvegarde!=AvisSauvegarde::Aucun){
             const bool erreur=e.sauvegarde==AvisSauvegarde::Echec;
-            const int hauteur=erreur?118:68;
-            cadre(w/2-179,h/2-hauteur/2,358,hauteur,noir,erreur?rose:cyan);
+            const int hauteur=erreur?136:72;
+            panneau(358,hauteur,erreur?rose:cyan);
             aide=texteSauvegarde(e.sauvegarde,e.langue);
-            aideRentre=texte(w/2-169,h/2-(erreur?48:16),338,32,aide,19,encre,true,true,4);
+            aideRentre=texte(w/2-169,h/2-(erreur?47:13),338,32,aide,19,encre,true,true,4);
             if(erreur){
                 aideRentre&=texte(w/2-169,h/2-8,338,23,traduire(e.langue,
                     L"R / A   Réessayer",L"R / A   Retry",L"R / A   Reintentar"),14,cyan,true,true,3);
-                aideRentre&=texte(w/2-169,h/2+21,338,22,traduire(e.langue,
+                aideRentre&=texte(w/2-169,h/2+25,338,22,traduire(e.langue,
                     L"Fermer pour quitter sans ce point",L"Close to quit without this save",
                     L"Cierra para salir sin guardar"),12,calme,true,true,3);
             }
@@ -267,7 +286,7 @@ public:
         // laisse le dernier vol à l'écran, sans indiquer comment le quitter.
         if(e.vies<=0){
             const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
-            cadre(w/2-179,h/2-59,358,118,noir,rose);
+            panneau(358,148,rose);
             texte(w/2-169,h/2-50,338,27,tr(L"FIN DE PARTIE",L"GAME OVER",L"FIN DE PARTIDA"),19,encre,true);
             texte(w/2-169,h/2-19,338,21,L"SCORE   "+std::to_wstring(e.score),13,calme,true);
             aide=e.voyage?tr(L"R / A   REPRENDRE AU DERNIER SAS",L"R / A   RESUME AT LAST CHECKPOINT",L"R / A   VOLVER AL ÚLTIMO CONTROL"):
@@ -278,12 +297,12 @@ public:
 #endif
         if(e.pause){
             const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
-            cadre(w/2-146,h/2-42,292,84,noir,cyan);
-            texte(w/2-142,h/2-38,284,24,tr(L"PAUSE",L"PAUSED",L"PAUSA"),15,encre,true);
-            texte(w/2-142,h/2-13,284,21,tr(L"ÉCHAP / A : REPRENDRE · T / Y : TITRE",
-                L"ESC / A: RESUME · T / Y: TITLE",L"ESC / A: CONTINUAR · T / Y: INICIO"),11,encre,true,true,3);
-            texte(w/2-142,h/2+9,284,23,tr(L"D : DÉMO DEPUIS LE TITRE · C : CONFORT",
-                L"D: DEMO FROM TITLE · C: COMFORT",L"D: DEMO DESDE INICIO · C: CONFORT"),10,calme,true,true,3);
+            panneau(354,118,cyan);
+            texte(w/2-164,h/2-41,328,28,tr(L"PAUSE",L"PAUSED",L"PAUSA"),19,encre,true);
+            texte(w/2-164,h/2-9,328,22,tr(L"ÉCHAP / A : REPRENDRE · T / Y : TITRE",
+                L"ESC / A: RESUME · T / Y: TITLE",L"ESC / A: CONTINUAR · T / Y: INICIO"),13,cyan,true,true,3);
+            texte(w/2-164,h/2+16,328,24,tr(L"D : DÉMO DEPUIS LE TITRE · C : CONFORT",
+                L"D: DEMO FROM TITLE · C: COMFORT",L"D: DEMO DESDE INICIO · C: CONFORT"),12,calme,true,true,3);
         }
         GdiFlush();
         precedent=e;return true;

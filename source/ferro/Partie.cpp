@@ -620,6 +620,10 @@ FRicocheyInputFrame Partie::pilote() const
     commande.PaddleY = axe(e.Paddle.Y, cible.PaddleY, DemiMonde.Y);
     commande.bAdvance = cible.bAdvance;
     commande.bBoost = cible.bBoost;
+    // Quand la même face intercepte deux retours sans prise, avancer
+    // juste assez pour replacer la raquette devant le point de contact.
+    if(!SalleArcade && e.Mode==ERicocheyRunMode::Infinite && RetoursBloques>=2 && e.Travel<PlanRetour &&
+       !e.bBallStuck && !e.bServiceDiffere)commande.bAdvance=true;
     return commande;
 }
 
@@ -1368,6 +1372,29 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
     const int sectionAvant=CurrentStageIndex;
     ProcessStageProgress(avant, apres);
+    // Observer les vrais rebonds de la bille principale au dos d'un
+    // sas validé, sans supposer que la porte de devant est ouverte.
+    if(!SalleArcade && etat().Mode==ERicocheyRunMode::Infinite){
+        const auto& e=etat();
+        if(e.Travel>=PlanRetour || (e.Speed>0.f && RetoursBloques<2) ||
+           e.bBallStuck || e.bServiceDiffere || e.Lives<avant.Lives || e.Volleys!=avant.Volleys)
+            RetoursBloques=0;
+        if(sectionAvant==CurrentStageIndex && e.Speed==0.f && GateTraversalStates.IsValidIndex(PorteTouchee) &&
+           avant.BallDepthVelocity<0.f && e.BallDepthVelocity>0.f &&
+           (GateTraversalStates[PorteTouchee]&(GateScoredMask|GateLocationMask))==(GateScoredMask|GateAfter)){
+            const auto& g=stage().Gates[PorteTouchee];
+            const double plan=double(g.Z)+std::clamp(g.Thickness,40.f,700.f)+BallRadius;
+            // Réserver le geste aux retours presque axiaux. À l'échelle
+            // de référence du pilote, la dérive en une seconde doit
+            // rester sous le rayon. Un tir latéral peut se libérer seul.
+            const double vx=e.BallVelocity.X*std::max(40.,DemiMonde.X-BallRadius);
+            const double vy=e.BallVelocity.Y*std::max(40.,DemiMonde.Y-BallRadius);
+            if(e.Travel>=plan-BallRadius && e.Travel<plan && vx*vx+vy*vy<BallRadius*BallRadius){
+                RetoursBloques=(plan==PlanRetour)?std::min(RetoursBloques+1,2):1;
+                PlanRetour=plan;
+            }
+        }
+    }
     // Seulement au raccord : les prises après l'entrée ne peuvent pas à la
     // fois compter au score et réapparaître en rechargeant ce secteur.
     if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
@@ -1595,6 +1622,8 @@ double Partie::debutVirageVoyage() const{
 
 void Partie::ResetGateTraversalState()
 {
+    RetoursBloques=0;
+    PlanRetour=0.;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     Simulation.virageVoyage(CurrentStageIndex==1?debutVirageVoyage():0.);
 #endif

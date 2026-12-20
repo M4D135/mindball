@@ -212,6 +212,8 @@ private:
     bool ChargePriseArchive=false, BalisesRangees=false;
     float Boost = 0;
     int PorteTouchee = -1;
+    int RetoursBloques = 0; // Pilote uniquement, hors sauvegarde.
+    double PlanRetour = 0.;
     int ObstacleTouche = -1;
     TArray<ContactVisuel> ContactsVisuels;
     struct EtatApercu {

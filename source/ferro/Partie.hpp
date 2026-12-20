@@ -77,12 +77,14 @@ public:
     bool chargeExpiree() const { return SalleArcade&&CurrentStageIndex>=AncresVoyage[2]&&ChargeExpiree; }
     bool chargePrise() const { return SalleArcade&&(ancreVoyage(2)?Simulation.IsPowerUpTaken(0):CurrentStageIndex>AncresVoyage[2]&&ChargePriseArchive); }
 
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-    bool demarrerPresentationTemoinQA(){return demarrerPresentationInterne(false);}
-    bool demarrerPresentationMiseEnSceneQA(){return demarrerPresentationInterne(true);}
+#if (defined(RICOCHEY_QA) && RICOCHEY_QA) || defined(RICOCHEY_CANDIDAT_VOYAGE)
     bool demarrerInfiniQA(uint64 graine,int premiere=0,int difficulte=1){
         return demarrerInfini(graine,premiere,difficulte);
     }
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    bool demarrerPresentationTemoinQA(){return demarrerPresentationInterne(false);}
+    bool demarrerPresentationMiseEnSceneQA(){return demarrerPresentationInterne(true);}
     void collerBilleQA(){Simulation.SetQaGlue();}
     bool validationSasQA(int i,bool apercu=false) const;
     void boostVisuelQA(float gain){Boost=std::clamp(gain,0.f,1.f);}

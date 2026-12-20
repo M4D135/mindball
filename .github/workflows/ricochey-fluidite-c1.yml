@@ -30,8 +30,8 @@ jobs:
           if (Test-Path temoin/surfaces-preparees.log) {throw 'Témoin avec préparation active'}
       - name: Comparer les captures du cockpit et de la démo
         run: |
-          $images = @(Get-ChildItem temoin/*.bmp | Where-Object {$_.Name -match '^(Cockpit-|Demo-Windows-|Resize-Windows-)'})
-          if ($images.Count -lt 6) {throw 'Témoins insuffisants'}
+          $images = @(Get-ChildItem temoin/*.bmp | Where-Object {$_.Name -match '^(Cockpit-|Demo-Windows|Resize-Windows-)'})
+          if ($images.Count -ne 13) {throw '13 témoins attendus'}
           foreach ($image in $images) {
             $a = (Get-FileHash $image.FullName).Hash
             $b = (Get-FileHash "candidat/$($image.Name)").Hash
@@ -59,6 +59,8 @@ jobs:
           path: |
             temoin/Testing/Temporary/LastTest.log
             temoin/Ricochey-*.txt
+            temoin/Resize-Windows-*.bmp
+            candidat/Resize-Windows-*.bmp
             candidat/Testing/Temporary/LastTest.log
             candidat/Ricochey-*.txt
             candidat/*.log

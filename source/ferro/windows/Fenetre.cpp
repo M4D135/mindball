@@ -412,7 +412,11 @@ struct Application {
         suiviSasMobile={};
         const bool reprendre=quoi==Voyage&&!neuf&&point&&!point->terminee();
         if(quoi==Infini){jeu=Partie{ERicocheyBareme::Ferro};jeu.fenetre(w,h);}
-        const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf,w,h):jeu.demarrer(ERicocheyRunMode::Infinite);
+        const bool ok=quoi==Voyage?lancerVoyage(jeu,point,neuf,w,h):
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            (graineRecette&&tailleCapture&&!IsWindowVisible(fenetre))?jeu.demarrerInfiniQA(graineRecette):
+#endif
+            jeu.demarrer(ERicocheyRunMode::Infinite);
         if(!ok)return;
         jeu.croisiereRapide(croisiere);
         effets={};pause=false;actif=true;relacher();selection=quoi;focusTitre=win::CibleAccueil::Aucune;
@@ -2489,6 +2493,12 @@ int essaiDemo(HINSTANCE programme,bool warp,const std::filesystem::path& log,boo
     exige(memeSimulation,"21600 pas et événements identiques au témoin Démo non redimensionné");
     // Examiner l'autre branche: un vrai joueur conserve le monde paysage en
     // pause et en vol, mais reprend le nouveau format au départ suivant.
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    // En Infini, les captures de pause et de reprise doivent comparer le même décor.
+    exige(!IsWindowVisible(f)&&a.tailleCapture,"Capture Infini masquee");
+    a.graineRecette=0x5ba9df300001ULL;
+    out<<"Infini capture graine="<<a.graineRecette<<std::endl;
+#endif
     taille(1100,690);
     SendMessageW(f,WM_KEYDOWN,'2',0);
     exige(a.actif&&!a.presentation&&a.jeu.monde()==FVector2D(414,260),"Vrai départ Infini paysage");

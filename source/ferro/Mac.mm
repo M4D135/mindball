@@ -51,6 +51,9 @@
 struct EntreePadMac {
     FVector2D axe{};
     bool a=false,b=false,menu=false,avanceBis=false,boostBis=false;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    bool y=false;
+#endif
 };
 
 struct Sommet {scene::V p,n;};
@@ -266,7 +269,7 @@ struct PorteGPU {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     std::unique_ptr<virageslocal::Session> virages;
     bool impulsionLocale;
-    bool recetteMenu,retourMenu,ancienConfort,mesureLocale;
+    bool recetteMenu,retourMenu,mesureLocale,padSon,ancienY,bloquePad;
     unsigned framesLocales;
 #endif
     std::shared_ptr<challenger::Defi> defiQA;
@@ -353,6 +356,24 @@ struct PorteGPU {
     NSString* cheminProfil=nil;
 #ifdef RICOCHEY_VIRAGES_LOCAL
     recetteMenu=test&&envDefi[@"RICOCHEY_QA_MENU_VIRAGES"]!=nil;
+    padSon=recetteMenu&&std::getenv("RICOCHEY_QA_PAD_SON");
+    if(!test){
+        auto dossier=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        auto chemin=[[dossier URLByAppendingPathComponent:@"Ricochey FERRO"] URLByAppendingPathComponent:@"Profil.plist"];
+        if(chemin){
+            Profil lecture(chemin.path.UTF8String);
+            if(lecture.lire()){
+                etat.sonActif=lecture.options.son;etat.musiqueActive=lecture.options.musique;
+                etat.confort=lecture.options.confort;
+                etat.effets=std::lround(FRicocheyUserSettings::SfxVolume*100);
+                etat.musique=std::lround(FRicocheyUserSettings::MusicVolume*100);
+            }else etat.sonActif=etat.musiqueActive=false;
+        }
+    }
+    if(padSon){
+        etat.confort=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
+        etat.sonActif=!etat.confort;etat.musiqueActive=false;
+    }
     mesureLocale=recetteMenu&&envDefi[@"RICOCHEY_QA_CADENCE"]!=nil;
     if(recetteMenu){
         bitume::verifier(!directionDefi&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Recette locale hors écran uniquement");
@@ -668,6 +689,9 @@ struct PorteGPU {
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingInVisibleRect|NSTrackingActiveInKeyWindow owner:self userInfo:nil]];
 }
 -(void)mettreSouris:(NSEvent*)e{
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(virages)virages->stick=false;
+#endif
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
     position=CGPointMake(p.x/std::max(1.,self.bounds.size.width),p.y/std::max(1.,self.bounds.size.height));
     manetteActive=NO;lisse={};
@@ -687,7 +711,7 @@ struct PorteGPU {
     // un vol demandé explicitement. La démo d'attente reste annulable.
     if(!attract.presentation())[self gesteAttract];
 #ifdef RICOCHEY_VIRAGES_LOCAL
-    if(virages)etat.ecran=ui::Ecran::Pause;
+    if(virages){etat.ecran=ui::Ecran::Pause;virages->silence();bloquePad=true;}
 #endif
     [self entreesClavierRelachees];
     toucheDemo=USHRT_MAX;sourisReperee=false;
@@ -788,6 +812,23 @@ struct PorteGPU {
     const bool naviguer=direction&&direction!=ancienneDirection;
     ancienConfirme=p.a;ancienRetour=p.b;anciennePause=p.menu;
     ancienneActionPad=lorsAction;ancienneVisee=visee;ancienneDirection=direction;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const bool y=p.y&&!ancienY;ancienY=p.y;
+    if(!active){bloquePad=true;if(virages)virages->relacher();}
+    if(active&&(virages||(y&&etat.ecran==E::Titre&&!etat.demo))){
+        auto commande=[&](NSString* k,unsigned short code){
+            [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+                timestamp:CACurrentMediaTime() windowNumber:self.window.windowNumber context:nil
+                characters:k charactersIgnoringModifiers:k isARepeat:NO keyCode:code]];
+        };
+        if(y){if(virages)commande(@"t",17);else commande(@"v",9);bloquePad=true;return;}
+        if(pause){commande(@"\033",53);bloquePad=true;return;}
+        if(virages->perdu()&&a){commande(@"r",15);bloquePad=true;return;}
+        if(bloquePad&&!p.a&&!p.b&&!lorsAction&&!p.menu)bloquePad=false;
+        if(!bloquePad&&etat.ecran==E::Jeu)virages->pad(brut.X,brut.Y,p.a||p.avanceBis,p.b||p.boostBis);
+        return;
+    }
+#endif
     if(!p.a)retenirA=false;
     if(!p.b)retenirB=false;
     if(!active){
@@ -855,6 +896,9 @@ struct PorteGPU {
     EntreePadMac source;
     source.axe={axe(pad.leftThumbstick.xAxis.value)+axe(pad.rightThumbstick.xAxis.value)+pad.dpad.xAxis.value,
                 axe(pad.leftThumbstick.yAxis.value)+axe(pad.rightThumbstick.yAxis.value)+pad.dpad.yAxis.value};
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    source.y=pad.buttonY.isPressed;
+#endif
     source.a=pad.buttonA.isPressed;
     source.b=pad.buttonB.isPressed;
     source.menu=pad.buttonMenu.isPressed;
@@ -1254,7 +1298,7 @@ struct PorteGPU {
             virages=std::make_unique<virageslocal::Session>(recetteMenu);
             defiDirectionQA=volumecouloir::DirectionBanc::combine;
             defiQA=virages->course.instance();defiAutoriseQA=true;
-            ancienConfort=etat.confort;etat.confort=true;
+            bloquePad=true;
             [self entreesClavierRelachees];position=CGPointMake(.5,.5);defiTempsQA=0.;
             bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Matériaux du tunnel indisponibles");
             etat.ecran=ui::Ecran::Jeu;partieProfil=false;effetsVisuels={};
@@ -1262,7 +1306,7 @@ struct PorteGPU {
         }
         if(virages&&[k isEqualToString:@"t"]){
             defiQA.reset();virages.reset();defiAutoriseQA=false;
-            [self entreesClavierRelachees];defiTempsQA=0.;etat.confort=ancienConfort;
+            [self entreesClavierRelachees];defiTempsQA=0.;
             etat.ecran=ui::Ecran::Titre;[self gesteAttract];retourMenu=true;
             return;
         }
@@ -1280,6 +1324,9 @@ struct PorteGPU {
             case 53:
                 if(!e.isARepeat){
                     etat.ecran=etat.ecran==ui::Ecran::Pause?ui::Ecran::Jeu:ui::Ecran::Pause;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages){virages->silence();bloquePad=true;}
+#endif
                     [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
                 }return;
             case 36:case 76:
@@ -1299,6 +1346,9 @@ struct PorteGPU {
                         raccordVolumeQA->reprendre();
                         defiQA=raccordVolumeQA->course.instance();
                     }else defiQA.reset();
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages){virages->silence();bloquePad=true;}
+#endif
                     [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
                 }return;
         }
@@ -1476,11 +1526,25 @@ struct PorteGPU {
         const double dt=ancien?std::min(t-ancien,.1):0;ancien=t;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #ifdef RICOCHEY_VIRAGES_LOCAL
+        if(!test){
+            if(!self.window.isKeyWindow)[self entreesClavierRelachees];
+            [self mettreManette];
+        }
         if(recetteMenu&&(images==2||(virages&&virages->arrivee()))){
             const bool lancer=images==2;
             bitume::verifier(!lancer||(etat.ecran==E::Titre&&!virages&&!profil),"Titre initial absent");
             NSString* lettre=lancer?@"v":@"t";
-            [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:t
+            if(padSon){
+                if(!lancer)bitume::verifier(virages->sons==27,"Nombre de sons");
+                [self routerManette:{.y=true} active:YES];[self routerManette:{} active:YES];
+                if(!lancer){
+                    bitume::verifier(!virageslocal::Session::crete(),"Effet au menu");
+                    const bool muetQA=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
+                    bitume::verifier(etat.confort==muetQA&&etat.sonActif!=muetQA,"Options modifiees");
+                    puts(muetQA?"PASS pad Confort et muet, 27 evenements silencieux":
+                                "PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
+                }
+            }else [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:t
                 windowNumber:self.window.windowNumber context:nil characters:lettre charactersIgnoringModifiers:lettre
                 isARepeat:NO keyCode:lancer?9:17]];
             bitume::verifier(lancer?bool(virages):retourMenu,"Transition depuis le titre absente");
@@ -2057,7 +2121,9 @@ struct PorteGPU {
             if(verifierRaccord)partie.poseQA(partie.stage().Span-150,1000,0,139);
 #endif
         }
+#ifndef RICOCHEY_VIRAGES_LOCAL
         if(!test&&!defiActif){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
+#endif
         // Plus de lancement implicite d’un ancien épisode au titre public.
         const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
         if(demoStage>=0)[self demarrerAttract:demoStage];
@@ -2090,17 +2156,34 @@ struct PorteGPU {
             }
 #ifdef RICOCHEY_VIRAGES_LOCAL
             if(virages){
-                if(recetteMenu&&virages->perdu())frappe(NSEventTypeKeyDown,15,@"r");
+                if(padSon&&images==3){
+                    [self routerManette:{.menu=true} active:YES];
+                    bitume::verifier(etat.ecran==E::Pause&&defiQA->etat().tick==1,"Pause manette");
+                    [self routerManette:{} active:YES];
+                }
+                if(padSon&&images==4){
+                    bitume::verifier(defiQA->etat().tick==1,"Pas pendant la pause");
+                    [self routerManette:{.menu=true} active:YES];[self routerManette:{} active:YES];
+                    bitume::verifier(etat.ecran==E::Jeu,"Reprise manette");
+                }
+                if(recetteMenu&&virages->perdu()){
+                    if(padSon){[self routerManette:{.a=true} active:YES];[self routerManette:{} active:YES];}
+                    else frappe(NSEventTypeKeyDown,15,@"r");
+                }
                 if(etat.ecran==E::Jeu){
                     defiTempsQA=recetteMenu?(mesureLocale?2:32)*challenger::dt:std::min(.1,defiTempsQA+dt);
                     while(defiTempsQA>=challenger::dt&&!virages->arret()){
                         if(recetteMenu){
                             const auto o=virages->suivant();
-                            const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
-                            [self mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
-                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f]];
-                            if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
-                            if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                            if(padSon){
+                                [self routerManette:{.axe={(o.x-320)/320.,(207-o.y)/207.},.a=o.avance,.boostBis=o.action} active:YES];
+                            }else{
+                                const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
+                                [self mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
+                                    timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f]];
+                                if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
+                                if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                            }
                         }
                         FRicocheyInputFrame in{};
                         Partie::souris(in,position.x,position.y,1,1);
@@ -2108,6 +2191,7 @@ struct PorteGPU {
                         impulsionLocale=false;
                         virages->pas(in);defiTempsQA-=challenger::dt;
                         ++pasLocal;
+                        if(padSon&&images==2)break;
                         if(recetteMenu&&!mesureLocale&&virages->temoin->photo())break;
                     }
                 }
@@ -3300,7 +3384,7 @@ struct PorteGPU {
                 @"Virages · T pour le pont";
 #endif
             [titre drawAtPoint:NSMakePoint(16,14) withAttributes:style];
-            [@"Espace avance · Entrée sert/attrape · Souris vise · Échap pause"
+            [@"A/Espace avance · X/Entrée sert/attrape · Stick/souris · Menu/Échap"
                 drawAtPoint:NSMakePoint(16,a.height-27) withAttributes:style];
             [NSGraphicsContext restoreGraphicsState];
         }else
@@ -3310,7 +3394,7 @@ struct PorteGPU {
         if(etat.ecran==E::Titre){
             [NSGraphicsContext saveGraphicsState];
             [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES]];
-            [@"  V   VIRAGES  ·  LOCAL  " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:@{
+            [@" V / Y   VIRAGES  ·  LOCAL " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:@{
                 NSFontAttributeName:[NSFont boldSystemFontOfSize:13],NSForegroundColorAttributeName:NSColor.whiteColor,
                 NSBackgroundColorAttributeName:[NSColor colorWithRed:.06 green:.28 blue:.36 alpha:1]}];
             [NSGraphicsContext restoreGraphicsState];

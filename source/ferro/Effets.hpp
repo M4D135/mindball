@@ -86,6 +86,16 @@ struct Effets {
             default: return Optique;
         }
     }
+    // Les quatre premiers motifs restent communs aux accents brefs.
+    // 32 sélectionne le traitement optique des trois capsules persistantes.
+    static constexpr bool visionSculptee(ERicocheyPowerUpKind type){
+        using B=ERicocheyPowerUpKind;
+        return type==B::RealiteRouge||type==B::RealiteBleue||type==B::Ganja;
+    }
+    static constexpr int varianteOptique(ERicocheyPowerUpKind type){
+        using B=ERicocheyPowerUpKind;
+        return visionSculptee(type)?32:type==B::Glue?8:type==B::Fog?16:0;
+    }
     float arcade=0,quantiteRadio=0,dureeVision=0;
     bool visionRamassee=false;
     ERicocheyPowerUpKind capsuleSon=ERicocheyPowerUpKind::Other;

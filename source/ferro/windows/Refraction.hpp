@@ -18,8 +18,7 @@ inline Refraction refraction(const scene::Scene& plan,const Partie& jeu,const fx
     const auto& c=plan.vue;
     if(c.monde.y<=0.f||c.projection.x<=0.f||c.projection.y<=0.f)return r;
     const auto masques=optiquebilles::construire(plan);
-    using Type=ERicocheyPowerUpKind;
-    const int variante=forte?(e.capsuleSon==Type::Glue?8:e.capsuleSon==Type::Fog?16:0):0;
+    const int variante=forte?fx::Effets::varianteOptique(e.capsuleSon):0;
     r.profil={dose,float(jeu.temps()),float(e.motif+variante),float(masques.nombre)};
     r.signature={e.signatureVision.x,e.signatureVision.y,e.signatureVision.z,e.signatureVision.w};
     r.billes=masques.zones;

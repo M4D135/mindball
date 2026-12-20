@@ -127,12 +127,119 @@ static float2 phaseTresseDub(float u,float v,float k){
     return float2(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u),
                   k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
 }
+// Trois visions. Le code combine la famille de relief et le motif de la
+// capsule. Le bit 4 est réservé au témoin de matière sans coloration.
+static int sculpture(float variante){
+    const int k=int(variante)&~4;
+    if(k==17)return 1; // Réalité rouge
+    if(k==26)return 2; // Réalité bleue
+    if(k==43)return 3; // Dub, distinct du bonus Plus grand
+    return 0;
+}
+// Œil serti, cornes et iris. Le signe naît dans le creux de la matière.
+// Extinction avant chaque bord de cellule afin de ne jamais tracer de cadre.
+static float2 sceauLunaire(float2 st,float t){
+    const float2 cellule=floor(st+.5f);
+    float2 p=(st-cellule)*2.f;
+    const float phase=cellule.x*2.41f+cellule.y*1.77f+t*.63f;
+    p.y+=.055f*sin(phase);
+    const float rayon=length(p);
+    const float almond=abs(abs(p.y)+.54f*p.x*p.x-.32f);
+    const float oeil=(1.f-smoothstep(.025f,.088f,almond))*(1.f-smoothstep(.69f,.81f,abs(p.x)));
+    const float iris=1.f-smoothstep(.025f,.071f,abs(rayon-(.174f+.025f*sin(phase))));
+    const float croissant=abs(rayon-.625f);
+    const float arc=(1.f-smoothstep(.012f,.052f,croissant))*smoothstep(.13f,.53f,abs(p.y));
+    const float pointe=abs(p.x)+abs(abs(p.y)-.66f)*.65f;
+    const float losange=1.f-smoothstep(.015f,.046f,abs(pointe-.092f));
+    const float lentille=1.f-smoothstep(.28f,.82f,rayon);
+    return float2(max(oeil,max(iris,max(arc*.72f,losange))),lentille)*(.68f+.30f*cos(phase));
+}
+// Les deux composantes sont le creux et l'arête lumineuse, calculés
+// au même endroit sur la géométrie au repos, en centimètres.
+static float2 tailleVision(float3 q,int genre,float t){
+    if(genre==1){
+        const float u=q.x*.025f+q.y*.013f+q.z*.006f-t*1.21f;
+        const float v=q.y*.027f-q.x*.010f+q.z*.008f+t*.75f;
+        const float a=sin(u+.8f*sin(v)),b=sin(v-.7f*sin(u));
+        const float pan=sqrt(.012f+.988f*min(a*a,b*b));
+        return float2(.09f+.88f*pan,1.f-smoothstep(.11f,.26f,pan));
+    }
+    if(genre==2){
+        const float2 sceau=sceauLunaire(float2(q.x/202.f+.17f*q.z/202.f,q.y/171.f+t*.105f),t);
+        const float reflets=.5f+.5f*cos(q.x*.027f-q.y*.016f+q.z*.007f-t);
+        return float2(.08f+.49f*sceau.y+.20f*sceau.x+.20f*reflets,sceau.x);
+    }
+    const float houle=sin(.010f*q.x+.006f*q.z-.53f*t);
+    const float lit=.026f*q.y+.009f*q.z+1.45f*houle+.60f*t;
+    const float creux=.5f-.5f*cos(lit);
+    return float2(.09f+.83f*creux,.5f+.5f*sin(lit));
+}
+static float3 ciselerVision(float3 q,float3 n,float3 dir,float amplitude,int genre,float t){
+    // Gradient du relief, même fonction aux trois axes du volume.
+    const float h=tailleVision(q,genre,t).x;
+    const float3 delta=float3(tailleVision(q+float3(2,0,0),genre,t).x,
+                              tailleVision(q+float3(0,2,0),genre,t).x,
+                              tailleVision(q+float3(0,0,2),genre,t).x)-h;
+    const float3 pente=delta*(.5f*amplitude);
+    return normalize(n+dot(n,dir)*(pente-n*dot(n,pente)));
+}
+static float3 matiereVision(float3 baseVision,float3 q,float3 n,int genre,float age,float dose,float distanceVue,bool paroi,bool cote){
+    float2 dessin;
+    if(paroi&&genre==2){
+        // Gravures défilant d'une travée à l'autre, y compris sur la voûte.
+        const float2 st=float2((q.z-age*108.f)/364.f,(cote?q.y:q.x)/206.f);
+        dessin=sceauLunaire(st,age);
+        dessin=dessin.yx;
+    }else dessin=tailleVision(q,genre,age);
+    const float ombre=saturate(dessin.x);
+    const float liseret=dessin.y;
+    const float rasant=.46f+.54f*abs(dot(n,normalize(float3(-.51f,-.31f,-.80f))));
+    const float energie=clamp(dot(baseVision,float3(.2126f,.7152f,.0722f)),.06f,.82f);
+    float3 pigment;
+    if(genre==1){
+        pigment=lerp(float3(.18f,.014f,.062f),float3(.91f,.24f,.048f),1.f-ombre);
+        pigment=lerp(pigment,float3(1.f,.62f,.23f),.74f*liseret);
+    }else if(genre==2){
+        pigment=lerp(float3(.024f,.19f,.49f),float3(.025f,.045f,.21f),ombre);
+        pigment=lerp(pigment,float3(.23f,.94f,.90f),liseret);
+    }else{
+        pigment=lerp(float3(.026f,.14f,.15f),float3(.19f,.55f,.32f),liseret);
+        pigment=lerp(pigment,float3(.85f,.60f,.21f),.62f*smoothstep(.82f,.99f,liseret));
+    }
+    const float visibilite=smoothstep(85.f,240.f,distanceVue)*(1.f-smoothstep(2600.f,5300.f,distanceVue));
+    const float poids=genre==2?(.34f+.62f*liseret+.12f*ombre):genre==1?.57f:.64f;
+    return lerp(baseVision,pigment*(.28f+energie*.78f+.22f*rasant),saturate(poids*dose*visibilite));
+}
 static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     const float2 normalise=q.xy/max(demi,float2(1.f,1.f));
     const float u=normalise.x,v=normalise.y;
     const float t=dose.y*.91f;
     const float z=q.z*.0037f;
     const int genre=int(dose.z)%4;
+    const int reliefVision=sculpture(dose.z);
+    if(reliefVision==1){
+        // Plis alternés en chevrons inversés dans la profondeur.
+        const float travers=abs(u)>.99f?v:u;
+        const float bias=1.9f*sqrt(.042f+travers*travers);
+        const float a=sin(z*1.63f-t*1.11f+bias);
+        const float b=sin(z*1.49f-t*1.08f-bias);
+        return .022f+.36f*sqrt(.024f+.976f*float2(a*a,b*b));
+    }
+    if(reliefVision==2){
+        const float travers=abs(u)>.99f?q.y:q.x;
+        const float2 sceau=sceauLunaire(float2((q.z-dose.y*108.f)/364.f,travers/206.f),dose.y);
+        const float souffle=.5f+.5f*cos(z*.68f-t*.81f+1.3f*u*v);
+        const float volume=.055f+.17f*souffle+.117f*sceau.y+.055f*sceau.x;
+        return float2(volume,volume);
+    }
+    if(reliefVision==3){
+        // Même respiration sur les quatre faces. Les veines réagissent
+        // au son dans la passe rythmique, sans secouer le champ de visée.
+        const float vague=.5f+.5f*sin(z*.59f-t*.62f);
+        const float rappel=.5f+.5f*cos(z*1.21f-t*.37f+u*v);
+        const float volume=.042f+.22f*vague+.032f*rappel;
+        return float2(volume,volume);
+    }
     const float alt=sin(z+t+1.6f*u*v);
     float2 lobes;
     if(genre==0)lobes=float2(alt,sin(z*.86f+t*1.12f-1.6f*u*v));
@@ -284,8 +391,28 @@ Sortie SOMMET_TUNNEL(Entree entree) {
             reliefSolide(q,n,direction,poids*min(4.f,.05f*angles.w),onde,ondeBis);
         }
     }
+    // La déformation se fait vers l'intérieur de la matière. Les manches,
+    // bords, arêtes et sommets de la bille ne bougent jamais.
+    const int genreVision=sculpture(visionDose.z);
+    if(visionReglages.w<.5f&&visionReglages.y<.5f && genreVision!=0&&visionDose.x>.001f&&(int(centre.w)==2||int(centre.w)==3)){
+        const float3 coord=2.f*entree.positionLocale.xyz;
+        const float3 carre=coord*coord;
+        const float3 dir=int(centre.w)==2?float3(0,0,sign(entree.normale.z)):tourner(coord*carre*carre,a);
+        const float3 bords=smoothstep(.72f,.995f,abs(coord));
+        const float arete=max(bords.x*bords.y,max(bords.x*bords.z,bords.y*bords.z));
+        const float masque=int(centre.w)==2?saturate(abs(entree.normale.z)-1.f):(1.f-arete);
+        const float limite=int(centre.w)==2?min(6.f,.073f*angles.w):min(7.f,.064f*min(tailleMaillage.x,min(tailleMaillage.y,tailleMaillage.z)));
+        const float profondeurVue=v.repos.z-oeil.z;
+        const float enveloppe=smoothstep(85.f,240.f,profondeurVue)*(1.f-smoothstep(2600.f,5300.f,profondeurVue));
+        const float amplitude=limite*masque*visionDose.x*enveloppe;
+        if(amplitude>.0001f){
+            q-=dir*(amplitude*tailleVision(v.repos,genreVision,visionDose.y).x);
+            n=ciselerVision(v.repos,n,dir,amplitude,genreVision,visionDose.y);
+        }
+    }
     if((int)commandeRelief.x!=0){
         reliefParoi(q,n,entree.positionLocale.xy,(int)commandeRelief.x,centreMaillage,tailleMaillage,onde,ondeBis,rythme);
+        v.repos=q;
         transeParoi(q,n,(int)commandeRelief.x);
     }
     if((int)centre.w==14&&rythme.z>.001f){
@@ -670,8 +797,8 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
     }
     // La face est plane à une extrémité de l'épaisseur réelle de la porte.
     // Ne jamais altérer la lèvre, le chant ni les triangles du passage.
-    const bool cloisonVision=mat==2&&abs(n.z)>.999f&&
-        min(abs(q.z-centre.z),abs(q.z-centre.z-angles.w))<.035f;
+    const bool cloisonVision=mat==2&&abs(n.z)>.5f&&
+        min(abs(v.repos.z-centre.z),abs(v.repos.z-centre.z-angles.w))<.035f;
     const bool solideVision=mat==3||cloisonVision;
     if((mat<=1||(solideVision&&visionReglages.y<.5f))&&visionDose.x>.001f&&int(visionDose.z)%8<4){
         const float3 prismesA[4]={float3(.97,.15,.63),float3(.91,.34,.06),
@@ -731,6 +858,12 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
             }
             c=lerp(c,pierre,forceSurface*(cloisonVision?.69f:.81f));
         }
+    }
+    const int gravure=sculpture(visionDose.z);
+    if(gravure!=0&&visionDose.x>.001f&&int(visionDose.z)%8<4&&
+       (mat<=1||(solideVision&&visionReglages.y<.5f))){
+        c=matiereVision(c,v.repos,n,gravure,visionDose.y,visionDose.x,
+                        v.repos.z-oeil.z,mat<=1,taille.x<=5.f);
     }
     const float a=saturate(teinte.a);
     if(mat==0 && visionGlyphes.x>.001f){
@@ -811,18 +944,22 @@ float4 etalonnage(CompositionVert v) : SV_Target {
                 marge=min(marge,max(d.x,d.y)-.018f);
             }
         }
-        const float force=exterieur*smoothstep(0.f,.117f,marge)*intensite;
+        const int variante=int(refractionProfil.z+.5f);
+        const bool rougeVision=variante==33;
+        const bool bleueVision=variante==34;
+        const bool dubVision=variante==35;
+        const float retenue=dubVision?.40f:bleueVision?.68f:rougeVision?.78f:1.f;
+        const float force=exterieur*smoothstep(0.f,.117f,marge)*intensite*retenue;
         if(force>.001f){
-            const float phase=refractionProfil.y;
+            const float phase=refractionProfil.y*(dubVision?.34f:bleueVision?.70f:1.f);
             const float2 normale=q/max(.001f,length(q));
             const float2 tangent=float2(-normale.y,normale.x);
             const float signature=.96f*capsule;
             // La capsule seule pilote la réfraction Win32.
             // Motifs distincts : respiration du dôme, plaques en cascade,
             // lentilles jumelles ou courants d'air qui replient les parois.
-            const int variante=int(refractionProfil.z+.5f);
             const int motif=variante%4;
-            const float distorsion=variante>=8?capsule:0.f;
+            const float distorsion=variante>=8&&variante<32?capsule:0.f;
             const float densite=13.f+.47f*refractionSignature.w;
             const float anneau=sin(distance*densite-phase*1.53f);
             const float spirale=sin(dot(normale,float2(.69f,-.48f))*2.8f
@@ -878,6 +1015,21 @@ float4 etalonnage(CompositionVert v) : SV_Target {
                 figure=.67f*motifBas+.24f*motifHaut+.09f*sin(2.f*motifBas+expansion*3.1f);
                 pli=lerp(pli,figure,.82f*capsule);
                 torsion=lerp(torsion,motifHaut,.75f*capsule);
+            }
+            // La vision reste en périphérie et toutes les lectures sont
+            // ensuite bornées par les masques de bille, raquette et ouverture.
+            if(rougeVision){
+                const float facette=sin(13.f*abs(q.x)+26.f*q.y-phase*1.27f);
+                pli=.77f*(2.f*sqrt(.025f+.975f*facette*facette)-1.f);
+                torsion=facette*.25f;
+            }else if(bleueVision){
+                const float halo=cos(19.f*distance-phase*.83f);
+                pli=.32f*halo;
+                torsion=.52f*sin(8.f*q.y+phase*.67f);
+            }else if(dubVision){
+                pli=.23f*sin(7.f*q.y+phase*.94f);
+                torsion=.16f*cos(8.f*q.x-phase*.81f);
+                figure*=.46f;
             }
             const float radial=signature*(.052f*refractionSignature.x+(.084f+.115f*capsule)*pli);
             const float axial=signature*((.060f+.088f*capsule)*refractionSignature.y*torsion);

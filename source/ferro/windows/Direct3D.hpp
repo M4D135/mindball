@@ -369,7 +369,7 @@ public:
         formes[scene::ArbreSerre]=charger(serre::maillage<Sommet>(false));
         formes[scene::FougereSerre]=charger(serre::maillage<Sommet>(true));
         grilleOnde=charger(reliefparoi::maillage<Sommet>());
-        peauCapsule=charger(reliefparoi::maillage<Sommet>(14,72));
+        peauCapsule=charger(reliefparoi::maillage<Sommet>(40,160));
         ferruresCockpit=charger(cockpitmetal::maillage<Sommet>());
         veinesFractales=charger(prismefractal::maillage<Sommet>());
         for(int i=0;i<2;++i)archesConte[i]=charger(transeconte::maillage<Sommet>(i!=0));
@@ -530,14 +530,16 @@ public:
             commandes->OMSetBlendState(melanges[blend].Get(),nullptr,~0u);
         };
         const auto dessin=[&](const scene::Dessin& o){
+            const int codeVision=int(volume.dose.z)&~4;
+            const bool sculpter=volume.dose.x>.001f&&(codeVision==17||codeVision==26||codeVision==43);
             const Maillage* g=&formes[o.forme];
             if(int(o.pose.centre.w)==scene::Obstacle&&peaux[o.forme].sommets&&
-               (reliefsolide::atteint(o.pose.centre,o.pose.taille,plan.reflet.onde)||
+               (sculpter||reliefsolide::atteint(o.pose.centre,o.pose.taille,plan.reflet.onde)||
                 reliefsolide::atteint(o.pose.centre,o.pose.taille,plan.reflet.ondeBis)))g=&peaux[o.forme];
             if(o.porte>=0){
                 const auto& t=plan.portes[o.porte];
                 auto& p=portesActives[t.cle];
-                const bool dense=reliefsolide::dalle(o.pose.centre.z,t.epaisseur,plan.reflet.onde)||
+                const bool dense=sculpter||reliefsolide::dalle(o.pose.centre.z,t.epaisseur,plan.reflet.onde)||
                                  reliefsolide::dalle(o.pose.centre.z,t.epaisseur,plan.reflet.ondeBis);
                 if(p.dense!=dense||!p.identique(t)){
                     auto mesh=portes::maillage(t.largeur,t.hauteur,t.epaisseur,t.trous);

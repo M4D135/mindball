@@ -35,20 +35,19 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           if ((Get-ChildItem variante/Ressources/Surfaces/*.png).Count -ne 40) {throw 'Nombre de surfaces'}
           if ((Get-FileHash build/Release/RicocheyMesure.exe).Hash -ne (Get-FileHash variante/RicocheyMesure.exe).Hash) {throw 'Executables differents'}
-      - name: Comparer les deux modes de transfert du cockpit, textures identiques
+      - name: Comparer les profondeurs de file DXGI en ordre inversé, textures identiques
         run: |
-          foreach ($nom in @('standard','dynamique')) {
+          foreach ($nom in @('temoin1','court1','court2','temoin2')) {
             $d = (New-Item -ItemType Directory -Path "mesures/$nom").FullName
-            $mode = if ($nom -eq 'standard') {'--mesurer-warp'} else {'--mesurer-warp-dynamique'}
+            $mode = if ($nom -like 'temoin*') {'--mesurer-warp'} else {'--mesurer-warp-file1'}
             $exe = (Get-Item "variante/RicocheyMesure.exe").FullName
             (Get-FileHash $exe).Hash
             $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "$mode --journal `"$d\vol.log`""
             Get-Content "$d/vol.log" -Tail 6
             if ($proc.ExitCode -ne 0) {throw "Diagnostic WARP $($proc.ExitCode)"}
           }
-          $a = (Get-FileHash mesures/standard/ProfilMesure/Voyage-Prisme-Loot3.sauve).Hash
-          $b = (Get-FileHash mesures/dynamique/ProfilMesure/Voyage-Prisme-Loot3.sauve).Hash
-          if ($a -ne $b) {throw 'Sauvegardes divergentes'}
+          $saves = @(Get-ChildItem mesures/*/ProfilMesure/Voyage-Prisme-Loot3.sauve | Get-FileHash)
+          if ($saves.Count -ne 4 -or @($saves.Hash | Sort-Object -Unique).Count -ne 1) {throw 'Sauvegardes divergentes'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

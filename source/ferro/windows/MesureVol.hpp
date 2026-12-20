@@ -7,8 +7,9 @@ int diagnosticVol(HINSTANCE instance) {
     auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv||argc!=4||std::wstring_view(argv[2])!=L"--journal")return 2;
     const std::wstring_view choix(argv[1]);
-    const bool logiciel=choix==L"--mesurer-warp"||choix==L"--mesurer-warp-dynamique";
-    if(!logiciel&&choix!=L"--mesurer-vol"&&choix!=L"--mesurer-vol-dynamique")return 2;
+    const bool logiciel=choix==L"--mesurer-warp"||choix==L"--mesurer-warp-dynamique"||choix==L"--mesurer-warp-file1";
+    if(!logiciel&&choix!=L"--mesurer-vol"&&choix!=L"--mesurer-vol-dynamique"&&choix!=L"--mesurer-vol-file1")return 2;
+    const bool fileCourte=choix.ends_with(L"-file1");
     dynamique=choix.ends_with(L"-dynamique");
     const unsigned objectif=logiciel?6000u:14400u;
     const std::filesystem::path log=argv[3];LocalFree(argv);
@@ -64,6 +65,17 @@ int diagnosticVol(HINSTANCE instance) {
         const auto gpu=renduvirages::identifierDXGI(a.rendu->peripheriqueQA(),!logiciel);
         out<<(logiciel?"WARP ":"HARDWARE ")<<gpu.ligne<<" dynamique="<<dynamique<<" creation_ms="<<ms(depart)<<" w="<<a.w<<" h="<<a.h<<std::endl;
         exiger(!gpu.refus&&a.rendu->warp()==logiciel,"GPU incorrect");
+        {
+            // Le réglage est local à ce périphérique de mesure. Le témoin reste en configuration initiale.
+            Microsoft::WRL::ComPtr<IDXGIDevice1> dxgi;
+            win::verifier(a.rendu->peripheriqueQA()->QueryInterface(IID_PPV_ARGS(&dxgi)),"IDXGIDevice1");
+            UINT avant=0,apres=0;
+            win::verifier(dxgi->GetMaximumFrameLatency(&avant),"File initiale DXGI");
+            if(fileCourte)win::verifier(dxgi->SetMaximumFrameLatency(1),"Limite DXGI");
+            win::verifier(dxgi->GetMaximumFrameLatency(&apres),"File effective DXGI");
+            out<<"MaximumFrameLatency initial="<<avant<<" effectif="<<apres<<std::endl;
+            exiger(apres==(fileCourte?1u:avant),"File non confirmee");
+        }
         exiger(libre(),"Retour utilisateur avant affichage");
         // Utiliser la vraie sortie, avec les deux niveaux du jeu à zéro.
         son::volumes(0,0);

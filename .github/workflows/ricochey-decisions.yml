@@ -1,0 +1,43 @@
+name: Ricochey • Décisions Infini MSVC
+on:
+  push:
+    branches: ['codex/candidat-8XnR81-win']
+permissions:
+  contents: read
+
+jobs:
+  campagne:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Configurer le noyau de campagne avec les assertions en Release
+        id: configuration
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path preuves | Out-Null
+          "Commit $env:GITHUB_SHA" | Tee-Object preuves/commit.log
+          cmake -S source/ferro/windows -B build -G "Visual Studio 17 2022" -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_PARITE_QA=ON -DRICOCHEY_CACHE_HLSL_C1=ON -DRICOCHEY_FILE_COURTE=ON -DRICOCHEY_SURFACES_PREPAREES=ON 2>&1 | Tee-Object preuves/configuration.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Rejouer les décisions de la Démo et d’Infini
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel 3 --target DecisionInfini PresentationFidele
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location preuves
+          foreach ($test in 'DecisionInfini','PresentationFidele') {
+            & "../build/Release/$test.exe" | Tee-Object "$test.log"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: decisions
+          path: preuves/
+          retention-days: 7

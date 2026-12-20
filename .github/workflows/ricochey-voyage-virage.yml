@@ -25,6 +25,11 @@ jobs:
           path: |
             vol/Release/Ricochey.exe
             vol/Release/Ressources/Jeu.hlsl
+            vol/Release/ServiceCaisseVoyage.exe
+            vol/Release/ProfilVirageVoyage.exe
+            vol/Release/VueAxeVoyage.exe
+            vol/Release/BilleVirageVoyage.exe
+            vol/Release/ColleSolide.exe
           retention-days: 10
       - name: Jouer et vérifier les reprises, le rendu logiciel et la durée
         run: ctest --test-dir vol -C Release -V --output-on-failure

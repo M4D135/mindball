@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 f="$(cd "$(dirname "$0")" && pwd)"
+if [[ ${RICOCHEY_CANDIDAT_VOYAGE:-0} == 1 ]]; then export RICOCHEY_VOYAGE_VIRAGE=1; fi
 if [[ ${RICOCHEY_VIRAGES_LOCAL:-0} == 1 ]]; then export RICOCHEY_QA=1; fi
 if [[ ${RICOCHEY_VOYAGE_VIRAGE:-0} == 1 ]]; then
     [[ ${RICOCHEY_VIRAGES_LOCAL:-0} != 1 ]] || { echo "Deux candidats incompatibles" >&2; exit 2; }
@@ -43,6 +44,7 @@ qa=()
 if [[ ${RICOCHEY_QA:-0} == 1 ]]; then qa=(-DRICOCHEY_QA=1 -DUE_BUILD_SHIPPING=0); fi
 if [[ ${RICOCHEY_VIRAGES_LOCAL:-0} == 1 ]]; then qa+=(-DRICOCHEY_VIRAGES_LOCAL=1); fi
 if [[ ${RICOCHEY_VOYAGE_VIRAGE:-0} == 1 ]]; then qa+=(-DRICOCHEY_VOYAGE_VIRAGE=1); fi
+if [[ ${RICOCHEY_CANDIDAT_VOYAGE:-0} == 1 ]]; then qa+=(-DRICOCHEY_CANDIDAT_VOYAGE=1); fi
 xcrun clang++ ${qa[@]+"${qa[@]}"} ${canal[@]+"${canal[@]}"} -arch arm64 -mmacosx-version-min="$minimum_macos" -Werror=unguarded-availability-new -std=c++20 -O2 -ffp-contract=off -fobjc-arc -I"$f" -I"$obj" -I"$p/Public" \
     "$f"/{Mac.mm,Menu.mm,Sortie.mm,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,Sauvegarde.mm} ${source_maj[@]+"${source_maj[@]}"} "$p"/Private/{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp \
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox -framework GameController -framework ImageIO -framework CoreText -framework Security \
@@ -95,6 +97,10 @@ fi
 if [[ ${RICOCHEY_VOYAGE_VIRAGE:-0} == 1 ]]; then
     plutil -replace CFBundleIdentifier -string fr.estrasse.ricochey.voyage.local "$app/Info.plist"
     plutil -replace CFBundleName -string "Ricochey Voyage local" "$app/Info.plist"
+fi
+if [[ ${RICOCHEY_CANDIDAT_VOYAGE:-0} == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string fr.estrasse.ricochey.voyage.c1 "$app/Info.plist"
+    plutil -replace CFBundleName -string "Ricochey Voyage C1" "$app/Info.plist"
 fi
 if [[ -n "$signature" ]]; then
     codesign --force --options runtime --timestamp --sign "$signature" "$out/Ricochey.app"

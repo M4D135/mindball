@@ -433,7 +433,9 @@ struct PorteGPU {
     }
 #else
     if(!test){
-#ifdef RICOCHEY_VOYAGE_VIRAGE
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        auto repertoire=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Ricochey-Voyage-C1"] isDirectory:YES];
+#elif defined(RICOCHEY_VOYAGE_VIRAGE)
         auto repertoire=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Ricochey-Voyage-Local"] isDirectory:YES];
 #else
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
@@ -472,7 +474,11 @@ struct PorteGPU {
 #else
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     etat.routeVoyageV3=!test||campagneQA;
-    if(campagneQA)profilTest=false;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    if(test&&cheminProfil&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&[envDefi[@"RICOCHEY_QA_ORIENTATION"] isEqualToString:@"oui"])
+        etat.routeVoyageV3=true;
+#endif
+    if(test&&etat.routeVoyageV3)profilTest=false;
 #else
     etat.routeVoyageV3=!test;
 #endif
@@ -769,12 +775,12 @@ struct PorteGPU {
 #endif
     position=CGPointMake(.5,.5);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(!defiAutoriseQA
+    if(!defiAutoriseQA&&!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN"))
 #ifdef RICOCHEY_VOYAGE_VIRAGE
        &&!campagneQA
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
-       &&!recetteMenu&&!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN"))
+       &&!recetteMenu
 #endif
     )
 #endif
@@ -2073,7 +2079,12 @@ struct PorteGPU {
             }
             case 8:frappe(NO);exige(etat.ecran==E::Options&&cadreCorrect(),"D dans Options : Options préservé");break;
             case 10:frappe(NO);exige(etat.ecran==E::Options&&NSEqualRects(orientationDepartQA,self.window.frame),"deuxième D dans Options");
-                [self agir:{A::Retour}];[self commencerArcade];break;
+                [self agir:{A::Retour}];
+                if(etat.routeVoyageV3){
+                    etat.vol=ui::Vol::Voyage;[self agir:etat.confirmerVol()];
+                    exige(partie.voyageLong()&&partie.pointVoyageLoot().has_value(),"Orientation sur le Voyage V3");
+                }else [self commencerArcade];
+                break;
             case 14:{
                 const auto avant=partie.etat();const auto trace=partie.trajectoireQA();
                 const auto monde=partie.monde();
@@ -2534,7 +2545,9 @@ struct PorteGPU {
 #endif
         if(!defiActif&&etat.ecran==E::Jeu&&!gele){
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-            if(campagneQA)reste+=8./120.; // échantillonnage hors écran
+            if(campagneQA||(horsEcran&&[choixTitreQA isEqualToString:@"demo"]&&
+                [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEMO_COMPLETE"] isEqualToString:@"oui"]))
+                reste+=8./120.; // huit pas fixes pour chaque image de contrôle hors écran
             else
 #endif
             reste+=test&&!attract.presentation()?1./60.:dt;
@@ -2654,6 +2667,10 @@ struct PorteGPU {
 #endif
                 maxEtincelles=std::max(maxEtincelles,effetsVisuels.nombre());
                 for(auto& ev:partie.evenements()) {
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    if(horsEcran&&ev.Type==ERicocheySimEvent::PowerUp)
+                        printf("COLLECTE section=%d tick=%lld\n",partie.etat().Stage+1,(long long)partie.etat().Tick);
+#endif
                     if(ev.Type==ERicocheySimEvent::GateHit||ev.Type==ERicocheySimEvent::ObstacleHit||ev.Type==ERicocheySimEvent::BumperHit)++impacts;
                 }
                 reste-=1./120.;
@@ -4151,7 +4168,9 @@ int main(int argc,char** argv){
 #ifdef RICOCHEY_VIRAGES_LOCAL
             win.title=@"Ricochey · Virages locaux · V depuis le pont · Sans sauvegarde";
 #endif
-#ifdef RICOCHEY_VOYAGE_VIRAGE
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            win.title=@"Ricochey · Voyage C1 · 0.1.9 (54) · Profil temporaire";
+#elif defined(RICOCHEY_VOYAGE_VIRAGE)
             win.title=@"Ricochey · Voyage local · Profil temporaire";
 #endif
             win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
@@ -4163,6 +4182,7 @@ int main(int argc,char** argv){
                 const unsigned limite=
 #ifdef RICOCHEY_VOYAGE_VIRAGE
                     std::getenv("RICOCHEY_QA_CAMPAGNE")?2001:
+                    std::getenv("RICOCHEY_QA_DEMO_COMPLETE")?3000:
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
                     std::getenv("RICOCHEY_QA_CADENCE")?1024:

@@ -770,7 +770,11 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     c.QuadGradient({0,0},{w,0},{w,h},{0,h},nuit,acier,nuit,nuit);
     c.Box(0,0,w,64,creux);c.Line({{m,64},{w-m,64}},fil,1);
     c.Box(m,22,25,4,aqua);c.Box(m+29,22,6,4,ambre);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    c.Text(m,34,"VOYAGE C1",portrait?13:14,claire,true);
+#else
     c.Text(m,34,"FERRO   /   R-01",portrait?13:14,claire,true);
+#endif
 
     // Les deux champs sont lus dans le bundle de l'app lancée, jamais
     // de la page de téléchargement ni d'un numéro compilé dans le rendu.
@@ -1155,7 +1159,7 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
     const float fy=portrait?1114:648;
     c.Text(gx,fy+13,traduction("TAB : PARCOURIR  ·  ENTRÉE : VALIDER",
         "TAB: BROWSE  ·  ENTER: SELECT","TAB: RECORRER  ·  INTRO: ELEGIR"),10,EtiquetteUI,true);
-#if !defined(RICOCHEY_STORE_PREFLIGHT)
+#if !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_CANDIDAT_VOYAGE)
     const float mw=portrait?292:300;
     boutonUI(c,hit,w-gx-mw,fy,mw,44,traduction("MISE À JOUR  [U]","CHECK FOR UPDATES  [U]","ACTUALIZACIONES  [U]"),
              BaliseUI,14,Action::MiseAJour,0,true);

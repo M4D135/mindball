@@ -149,6 +149,34 @@ void capacite(){
     std::puts("V3 capacite de 160 passages, debordement refuse sans perdre une entree.");
 }
 
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+void retenter(const fs::path& base,bool concurrent){
+    Depot d(base);
+    exiger(d.sauver(sas(0),{}),"creation du temoin de nouvel essai");
+    DisqueLent lent;
+    std::vector<int> ordre;
+    File file([&](const Point& point,const Attendu& attendu){
+        ordre.push_back(point.reprise.section);
+        if(ordre.size()==1){lent.attendre();return false;}
+        return d.sauver(point,attendu);
+    });
+    exiger(file.proposer(sas(1),sas(0)),"premier envoi");
+    lent.demarre();
+    exiger(!file.retenter()&&file.proposer(sas(2),sas(1))&&file.proposer(sas(3),sas(2)),"file avant erreur");
+    lent.liberer();
+    const auto limite=std::chrono::steady_clock::now()+5s;
+    while(file.occupee()&&std::chrono::steady_clock::now()<limite)std::this_thread::sleep_for(1ms);
+    exiger(file.erreur()&&!file.occupee()&&reprise(base,0),"perte du temoin apres erreur");
+    if(concurrent)exiger(d.sauver(sas(4),sas(0)),"point concurrent");
+    exiger(file.retenter(),"nouvel essai impossible");
+    if(concurrent){
+        exiger(!file.vider()&&reprise(base,4)&&ordre==std::vector<int>{1,1},"ecrasement concurrent");
+    }else{
+        exiger(file.vider()&&!file.retenter()&&reprise(base,3)&&ordre==std::vector<int>{1,1,2,3},"ordre au nouvel essai");
+    }
+}
+#endif
+
 void incident(const fs::path& base){
     Depot d(base);
     exiger(d.sauver(sas(0),{})&&d.sauver(sas(1),sas(0)),"point avant incident");
@@ -187,6 +215,11 @@ int main(){
         fermeture(d.racine/L"fermeture");
         incident(d.racine/L"incident");
         capacite();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        retenter(d.racine/L"essai",false);
+        retenter(d.racine/L"conflit",true);
+        std::puts("V3 nouvel essai 1/1/2/3 dans l'ordre et refus de remplacer un point concurrent.");
+#endif
         return 0;
     }catch(const std::exception& e){
         std::fprintf(stderr,"FileVoyageV3: %s\n",e.what());

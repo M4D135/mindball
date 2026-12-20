@@ -64,6 +64,9 @@ def paquet(source, sortie, fluidite_windows=False):
                         'Profil temporaire dans %TEMP%\\Ricochey-Voyage-C1.')
             if fluidite_windows:
                 consigne += (
+                    '\nPendant « Sauvegarde en cours… », la fenêtre reste disponible et le vol attend le disque.'
+                    '\nR ou T est retenu une seule fois. Fermer demande une sortie après écriture.'
+                    '\nEn cas d’erreur, R ou A réessaie. Fermer alors conserve le dernier point validé.'
                     '\nLes 40 textures sont préparées avant le lancement. Le mode normal garde la file graphique habituelle.'
                     '\nEssai facultatif en rendu logiciel uniquement avec Ricochey.exe --warp. La limite d’une image'
                     '\nréduit les attentes longues en vol sur nos machines virtuelles, avec des changements de format'

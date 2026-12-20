@@ -134,6 +134,11 @@ struct Application {
     win::DepotVoyageV3::Lecture lectureV3;
     bool echecV3=false;
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+    // Une seule intention de navigation. Une fermeture remplace cette
+    // intention sans interrompre le rédacteur ni détruire la fenêtre.
+    static constexpr int FermerC1=-1;
+    int suiteV3=0;
+    win::AvisSauvegarde avisV3=win::AvisSauvegarde::Aucun;
     uint64 graineRecette=0;
     bool controleReprise=false; // fixé avant la création du rédacteur
 #endif
@@ -227,6 +232,13 @@ struct Application {
     }
     void routerPad(const XINPUT_GAMEPAD& p,DWORD source,bool active){
         auto g=clavierPad.actualiser(p,source,active);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(suiteV3){
+            if(g.nouveauA)action(Rejouer);
+            clavierPad.proteger();
+            return;
+        }
+#endif
 #ifdef RICOCHEY_MENU_VIRAGES
         if(virages){
             if(!g.disponible){virages->vol.relacher();return;}
@@ -345,9 +357,59 @@ struct Application {
         return !echecV3;
     }
 #endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    bool differerV3(int ordre){
+        if(suiteV3){
+            if(avisV3==win::AvisSauvegarde::Echec){
+                // Après l'erreur affichée, fermer explicitement conserve
+                // l'ancien fichier. La touche R réessaie la même opération.
+                if(ordre==FermerC1)return false;
+                if(ordre==Rejouer&&fileV3->retenter()){
+                    avisV3=win::AvisSauvegarde::EnCours;
+                    afficherTitreVol();
+                }
+            }else if(ordre==FermerC1)suiteV3=FermerC1;
+            return true;
+        }
+        if((ordre!=Rejouer&&ordre!=Titre&&ordre!=Infini&&ordre!=FermerC1)||
+           !fileV3||(!fileV3->occupee()&&!fileV3->erreur()))return false;
+        suiteV3=ordre;
+        avisV3=win::AvisSauvegarde::EnCours;
+        relacher();
+        if(GetCapture()==fenetre)ReleaseCapture();
+        son::filtreBonus(0.f);
+        son::ambiance(false,false,0);
+        son::voyage(false,0,0,false,false);
+        afficherTitreVol();
+        return true;
+    }
+    // Appelé par la boucle principale, y compris fenêtre réduite.
+    // Le jeu suspend ses pas pendant toute l'attente. Aucun producteur
+    // ne peut donc remplir la file entre ce contrôle et la navigation.
+    void avancerAttenteV3(){
+        if(!suiteV3||avisV3==win::AvisSauvegarde::Echec||fileV3->occupee())return;
+        if(fileV3->erreur()){
+            echecV3=true;
+            avisV3=win::AvisSauvegarde::Echec;
+            afficherTitreVol();
+            return;
+        }
+        const int ordre=std::exchange(suiteV3,0);
+        avisV3=win::AvisSauvegarde::Aucun;
+        echecV3=false;
+        if(ordre==FermerC1){DestroyWindow(fenetre);return;}
+        action(ordre);
+        if(actif)afficherTitreVol();
+    }
+#endif
     void afficherTitreVol(){
         const auto& e=jeu.etat();
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(suiteV3){
+            const auto attente=std::wstring(win::texteSauvegarde(avisV3,langueAide))+L" · "+TitrePont;
+            SetWindowTextW(fenetre,attente.c_str());
+            return;
+        }
         auto nom=std::wstring(TitrePont)+
           (controleReprise&&fileV3&&fileV3->occupee()?L" · ECRITURE EN COURS · ":L" · ")+
 #else
@@ -557,6 +619,9 @@ struct Application {
         agirAccueil(choix,int((opts.x+opts.w*.5f)*l.sx()),int((opts.y+opts.h)*l.sy()));
     }
     void action(int n){
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(differerV3(n))return;
+#endif
 #ifdef RICOCHEY_MENU_VIRAGES
         if(n==117){ouvrirVirages();return;}
         if(virages&&n!=Muet&&n!=Confort){
@@ -628,6 +693,9 @@ struct Application {
             jeu.etat().PierceTime>0,jeu.polariteVoyage());
     }
     bool pas(){
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(suiteV3)return false;
+#endif
 #ifdef RICOCHEY_MENU_VIRAGES
         if(virages){virages->pas();return true;}
 #endif
@@ -690,7 +758,11 @@ struct Application {
         if(avecCockpit){
             const auto& e=jeu.etat();
             const bool turbo=(droite||boost||turboPad)&&jeu.boost()>.02f&&jeu.chocCoque()<=.08f&&!e.bBallStuck;
-            if(cockpit.tracer(win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide)))
+            auto etat=win::cockpitEtat(jeu,large(jeu.stage().Name),h>w,confort,turbo,pause,presentation,langueAide);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            etat.sauvegarde=avisV3;
+#endif
+            if(cockpit.tracer(etat))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
         auto volume=win::volumeCapsule(cadre,effets,confort,teinteCapsule,transeForte,vertDub);
@@ -720,6 +792,13 @@ LRESULT CALLBACK traiter(HWND f,UINT message,WPARAM wp,LPARAM lp) {
         a->fenetre=f;
     }
     if(!a)return DefWindowProcW(f,message,wp,lp);
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    if(message==WM_CLOSE&&a->differerV3(Application::FermerC1))return 0;
+    if(a->suiteV3){
+        if(message==WM_KEYDOWN&&wp=='R'&&!(lp&(1LL<<30)))a->action(Rejouer);
+        if(message==WM_KEYDOWN||message==WM_KEYUP||(message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST))return 0;
+    }
+#endif
 #ifdef RICOCHEY_MENU_VIRAGES
     if(message==WM_KEYDOWN&&wp=='V'&&!a->actif&&!(lp&(1LL<<30))){a->ouvrirVirages();return 0;}
     if(a->virages){
@@ -2909,7 +2988,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
     a.tailleCapture=a.controleReprise=true;
     a.graineRecette=0x5ba9df300001ULL;
     const auto f=creerFenetre(programme,a);
-    struct Fermer {HWND f;~Fermer(){DestroyWindow(f);}} fermer{f};
+    struct Fermer {HWND f;~Fermer(){if(IsWindow(f))DestroyWindow(f);}} fermer{f};
     const auto titre=[&](bool occupe){
         wchar_t texte[512]{};
         verifier(!IsWindowVisible(f)&&GetWindowTextW(f,texte,512)>0,"Titre masque inaccessible");
@@ -2927,7 +3006,39 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
     touche('1');
     verifier(a.actif&&a.fileV3&&a.jeu.pointVoyageLoot()&&a.jeu.pointVoyageLoot()->graine==a.graineRecette,
              "Depart de campagne V3 absent");
-    for(char ordre:{'R','T'}){
+    using Avis=win::AvisSauvegarde;
+    const auto fichier=racine/L"Voyage-Prisme-Loot3.sauve";
+    const auto octets=[&]{
+        std::ifstream flux(fichier,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(flux),{});
+    };
+    const auto ms=[](auto t){return std::chrono::duration<double,std::milli>(Horloge::now()-t).count();};
+    const auto photo=[&](const wchar_t* nom,const wchar_t* texte){
+        a.dessiner(0.f,true,false);
+        verifier(a.cockpit.aideAffichee()==texte&&a.cockpit.aideComplete(),"Avis absent ou tronque");
+        verifier(a.rendu->couleurs(log.parent_path()/nom)>500,"Capture WARP vide");
+    };
+    const auto pomper=[&]{
+        MSG m{};
+        while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){
+            verifier(m.message!=WM_QUIT,"Fermeture anticipee");
+            TranslateMessage(&m);DispatchMessageW(&m);
+        }
+    };
+    for(char cas:{'R','T','E','F'}){
+        const bool erreur=cas=='E',fermeture=cas=='F';
+        const char ordre=cas=='T'?'T':'R';
+        const int suite=fermeture?Application::FermerC1:ordre=='T'?Titre:Rejouer;
+        if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,true,ressources());
+        verifier(a.rendu->warp(),"WARP requis pour la capture de controle");
+        const auto avant=octets();
+        std::optional<win::Poignee> verrou;
+        if(erreur){
+            // Garder le vrai V3 lisible tout en refusant MoveFileEx.
+            verrou.emplace(CreateFileW(fichier.c_str(),GENERIC_READ,FILE_SHARE_READ,
+                nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+            verifier(bool(*verrou),"Verrou de controle absent");
+        }
         const auto precedent=a.depotV3.lire().point;
         verifier(precedent&&precedent==a.jeu.pointVoyageLoot(),"Point initial different du disque");
         const int section=precedent->reprise.section;
@@ -2947,10 +3058,79 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         verifier(a.pas()&&a.jeu.etat().Tick==tick+1,"Pas suivant bloque");
         titre(true);
         verifier(a.depotV3.lire().point==precedent&&a.fileV3->occupee(),"Ecriture deja terminee avant commande");
+        const auto commande=Horloge::now();
         touche(ordre);
-        const auto duree=Horloge::now()-debut;
-        verifier(duree>=DelaiControle&&!a.fileV3->occupee()&&!a.echecV3&&
-                 a.depotV3.lire().point==suivant&&a.lectureV3.point==suivant,"Point durable absent apres commande");
+        if(fermeture)SendMessageW(f,WM_CLOSE,0,0);
+        const auto retour=ms(commande);
+        verifier(retour<250&&a.suiteV3==suite&&a.fileV3->occupee(),"Commande bloquante");
+        const auto etat=a.jeu.sauvegardeVoyage();
+        const auto figer=[&]{
+            verifier(IsWindow(f)&&a.actif&&a.suiteV3==suite&&!a.pas()&&a.jeu.etat().Tick==tick+1&&
+                a.jeu.sauvegardeVoyage()==etat&&!a.lancer&&!a.avanceBis&&!a.clic,"Navigation prematuree");
+        };
+        // Les raccourcis concurrents ne changent ni le choix ni les commandes du prochain vol.
+        touche(ordre);touche(ordre=='R'?'T':'R');touche('2');touche(VK_ESCAPE);
+        SendMessageW(f,WM_KEYDOWN,VK_SPACE,0);
+        SendMessageW(f,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(100,100));
+        SendMessageW(f,WM_COMMAND,Infini,0);
+        XINPUT_GAMEPAD pad{};a.routerPad(pad,0,true);
+        pad.wButtons=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_Y;a.routerPad(pad,0,true);
+        if(fermeture)SendMessageW(f,WM_CLOSE,0,0);
+        const auto dimensions=ordre=='T'?MAKELPARAM(440,680):MAKELPARAM(640,414);
+        verifier(PostMessageW(f,WM_SIZE,SIZE_RESTORED,dimensions)!=0,"Envoi WM_SIZE");
+        pomper();a.avancerAttenteV3();figer();
+        const auto taille=ms(commande);
+        wchar_t titreAttente[512]{};
+        GetWindowTextW(f,titreAttente,512);
+        verifier(taille<300&&a.w==LOWORD(dimensions)&&a.h==HIWORD(dimensions)&&
+                 a.avisV3==Avis::EnCours&&std::wstring_view(titreAttente).starts_with(L"Sauvegarde en cours…")&&
+                 a.fileV3->occupee()&&octets()==avant,"Fenetre en attente non reactive");
+        if(cas=='R'||cas=='T'){
+            photo(cas=='R'?L"Attente-R.bmp":L"Attente-T.bmp",L"Sauvegarde en cours…");
+        }
+        if(fermeture)SendMessageW(f,WM_SIZE,SIZE_MINIMIZED,0);
+        else SendMessageW(f,WM_SIZE,SIZE_RESTORED,MAKELPARAM(1280,828));
+        const auto attendre=[&]{
+            const auto limite=Horloge::now()+std::chrono::seconds(10);
+            int tours=0;
+            while(a.suiteV3&&a.avisV3!=Avis::Echec){
+                verifier(Horloge::now()<limite,"Attente interminable");
+                pomper();figer();a.avancerAttenteV3();
+                if(a.suiteV3&&a.avisV3!=Avis::Echec){
+                    ++tours;MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                }
+            }
+            return tours;
+        };
+        const auto tours=attendre();
+        verifier(Horloge::now()-debut>=DelaiControle,"Resultat anticipe");
+        out<<"CAS "<<cas<<" commande_ms="<<retour<<" WM_SIZE_ms="<<taille
+           <<" tours="<<tours<<" resultat_ms="<<ms(debut)<<std::endl;
+        if(erreur){
+            figer();
+            verifier(a.avisV3==Avis::Echec&&a.echecV3&&a.fileV3->erreur()&&
+                     a.depotV3.lire().point==precedent&&octets()==avant,"Point precedent perdu");
+            SendMessageW(f,WM_KEYDOWN,'R',1LL<<30);touche('T');
+            verifier(a.avisV3==Avis::Echec&&!a.fileV3->occupee(),"Nouvelle tentative involontaire");
+            photo(L"Attente-Erreur.bmp",L"Sauvegarde impossible");
+            verrou.reset();
+            const auto nouvelEssai=Horloge::now();
+            touche('R');touche('R');touche('T');figer();
+            verifier(a.fileV3->occupee()&&a.avisV3==Avis::EnCours,"Nouvel essai absent");
+            attendre();
+            verifier(Horloge::now()-nouvelEssai>=DelaiControle,"Nouvel essai premature");
+            out<<"OK refus de remplacement, ancien point intact, nouvel essai ms="<<ms(nouvelEssai)<<std::endl;
+        }
+        verifier(!a.suiteV3&&a.avisV3==Avis::Aucun&&!a.fileV3->occupee()&&!a.echecV3&&
+                 a.depotV3.lire().point==suivant&&a.lectureV3.point==suivant&&
+                 octets()==voyage::loot::encoder(*suivant),"Point durable absent apres commande");
+        if(fermeture){
+            MSG fin{};
+            verifier(!IsWindow(f)&&PeekMessageW(&fin,nullptr,WM_QUIT,WM_QUIT,PM_REMOVE)&&
+                     win::DepotVoyageV3(racine).lire().point==suivant,"Fermeture incorrecte");
+            out<<"OK WM_CLOSE prioritaire, fenetre reduite, dernier sas relu apres fermeture"<<std::endl;
+            break;
+        }
         titre(false);
         if(ordre=='T'){
             verifier(!a.actif&&a.sasPrincipal()==section+2,"Mauvais point au retour au titre");
@@ -2958,11 +3138,10 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log){
         }
         verifier(a.actif&&!a.pause&&a.jeu.pointVoyageLoot()==suivant&&a.jeu.etat().Travel==0.&&
                  a.jeu.sauvegardeVoyage()==suivant->reprise,"Reprise au mauvais point");
-        out<<"OK "<<ordre<<" ECRITURE EN COURS sas="<<section+2<<" tick="<<suivant->reprise.tick
-           <<" delai_worker_ms="<<DelaiControle.count()
-           <<" raccord_et_commande_ms="<<std::chrono::duration<double,std::milli>(duree).count()<<std::endl;
+        out<<"OK "<<ordre<<" sas="<<section+2<<" tick="<<suivant->reprise.tick
+           <<" delai_worker_ms="<<DelaiControle.count()<<" repetitions ignorees"<<std::endl;
     }
-    verifier(!IsWindowVisible(f)&&!a.profilVitesse&&!a.rendu,"Recette non isolee");
+    verifier(!IsWindow(f)&&!a.profilVitesse,"Recette non isolee");
     return 0;
 }
 #endif
@@ -3033,6 +3212,18 @@ int application(HINSTANCE programme,int montrer,bool warp
 #ifdef RICOCHEY_MENU_VIRAGES
         a.verifierVirages();
         if(a.virages)continue; // Y vient d'ouvrir Virages, éviter le moteur classique.
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(a.suiteV3){
+            a.avancerAttenteV3();
+            if(a.suiteV3){
+                if(a.w&&a.h&&!IsIconic(f)&&a.rendu)a.dessiner(0.f);
+                MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            }
+            // Ne jamais rattraper en simulation le temps passé sur le disque.
+            cadence.reinitialiser();ancien=Horloge::now();
+            continue;
+        }
 #endif
         if(!a.w||!a.h||!a.actif){
             cadence.reinitialiser();ancien=maintenant;

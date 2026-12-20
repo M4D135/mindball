@@ -35,6 +35,14 @@ inline const wchar_t* aideVoyage(consignevoyage::Phase phase,LangueAide langue,b
         default:return L"";
     }
 }
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+enum class AvisSauvegarde { Aucun, EnCours, Echec };
+inline const wchar_t* texteSauvegarde(AvisSauvegarde avis,LangueAide langue){
+    return avis==AvisSauvegarde::Echec?
+        traduire(langue,L"Sauvegarde impossible",L"Save failed",L"No se pudo guardar"):
+        traduire(langue,L"Sauvegarde en cours…",L"Saving…",L"Guardando…");
+}
+#endif
 struct EtatCockpit {
     int section,chapitre,total,cibles,sceaux,nbSceaux,cap,percee,vitesse,vies,score,combo,secondesDemo;
     bool portrait,voyage,ancre,sortie,charge,lancer,turbo,armure,confort,link,alerte,pause;
@@ -44,6 +52,9 @@ struct EtatCockpit {
     bool passageBoss,alternateur;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     bool attenteService=false;
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    AvisSauvegarde sauvegarde=AvisSauvegarde::Aucun;
 #endif
     bool operator==(const EtatCockpit&)const=default;
 };
@@ -236,6 +247,22 @@ public:
                 L"SCORE "+std::to_wstring(e.score)+L"   ·   COMBO "+std::to_wstring(e.combo),11,calme,true);
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(e.sauvegarde!=AvisSauvegarde::Aucun){
+            const bool erreur=e.sauvegarde==AvisSauvegarde::Echec;
+            const int hauteur=erreur?118:68;
+            cadre(w/2-179,h/2-hauteur/2,358,hauteur,noir,erreur?rose:cyan);
+            aide=texteSauvegarde(e.sauvegarde,e.langue);
+            aideRentre=texte(w/2-169,h/2-(erreur?48:16),338,32,aide,19,encre,true,true,4);
+            if(erreur){
+                aideRentre&=texte(w/2-169,h/2-8,338,23,traduire(e.langue,
+                    L"R / A   Réessayer",L"R / A   Retry",L"R / A   Reintentar"),14,cyan,true,true,3);
+                aideRentre&=texte(w/2-169,h/2+21,338,22,traduire(e.langue,
+                    L"Fermer pour quitter sans ce point",L"Close to quit without this save",
+                    L"Cierra para salir sin guardar"),12,calme,true,true,3);
+            }
+        }else
+#endif
         // La boucle arrête les pas à zéro vie. Un titre Win32 modifié seul
         // laisse le dernier vol à l'écran, sans indiquer comment le quitter.
         if(e.vies<=0){

@@ -1,7 +1,7 @@
-name: Ricochey C1 • Contrôle du candidat WARP
+name: Ricochey C1 • Sauvegarde et navigation Windows
 on:
   push:
-    branches: ['codex/candidat-c1-fluidite-win']
+    branches: ['codex/candidat-c1-attente-win']
 permissions:
   contents: read
 jobs:
@@ -19,9 +19,9 @@ jobs:
             $choix = if ($conf -eq 'candidat') {'ON'} else {'OFF'}
             cmake -S source/ferro/windows -B $conf -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON "-DRICOCHEY_SURFACES_PREPAREES=$choix" "-DRICOCHEY_FILE_COURTE=$choix"
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
-            cmake --build $conf --config Release --target Ricochey --parallel 3
+            cmake --build $conf --config Release --target Ricochey FileVoyageV3 --parallel 3
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
-            ctest --test-dir $conf -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours)$'
+            ctest --test-dir $conf -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
             if ($LASTEXITCODE) {exit $LASTEXITCODE}
             if ((Get-ChildItem "$conf/Release/Ressources/Surfaces/*.png").Count -ne 40) {throw "Nombre de surfaces $conf"}
           }
@@ -52,6 +52,9 @@ jobs:
             $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --warp --journal `"$PWD/candidat/extrait-$nom.log`""
             if ($p.ExitCode -ne 0) {throw "Client extrait $nom ($($p.ExitCode))"}
           }
+          $essai = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-reprise-en-cours --controle-reprise --journal `"$PWD/candidat/extrait-attente.log`""
+          Get-Content candidat/extrait-attente.log
+          if ($essai.ExitCode -ne 0) {throw "Sauvegarde du client extrait ($($essai.ExitCode))"}
           $normal = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-cockpit --journal `"$PWD/candidat/extrait-normal.log`""
           if ($normal.ExitCode -ne 0) {throw "Cockpit sans option ($($normal.ExitCode))"}
           if (!(Select-String -Quiet -Pattern '^NORMAL .*MaximumFrameLatency effectif=3$' candidat/extrait-normal.log)) {throw 'Valeur par défaut DXGI à examiner'}
@@ -67,6 +70,8 @@ jobs:
             candidat/Testing/Temporary/LastTest.log
             candidat/Ricochey-*.txt
             candidat/*.log
+            temoin/reprise-en-cours.log
+            candidat/Attente-*.bmp
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:

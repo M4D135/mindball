@@ -8,6 +8,8 @@ Dans le Gestionnaire des tâches, clic droit sur Ricochey.exe en cours puis « O
 
 3. En section 38, rate la bille près de la caisse mobile. Si « DÉPLACE LA RAQUETTE POUR SERVIR » apparaît, dégage la raquette à la souris. La bille doit repartir sans pertes de vies en série.
 
-4. Ferme C1. Dans PowerShell, depuis le dossier vérifié, lance .\Ricochey.exe --controle-reprise puis 1. Au changement de section, presse R pendant « ECRITURE EN COURS ». Au changement suivant, presse T pendant ce message puis 1. Après le délai volontaire de 1,2 s, vérifie chaque fois le numéro du nouveau sas, le score et les vies.
+4. Ferme C1. Dans PowerShell, depuis le dossier vérifié, lance .\Ricochey.exe --controle-reprise puis 1. Au changement de section, presse R pendant « ECRITURE EN COURS ». Au changement suivant, presse T pendant ce message puis 1. Le jeu affiche « Sauvegarde en cours… ». Redimensionne la fenêtre et répète les touches. La première commande doit s’exécuter une seule fois après le délai volontaire de 1,2 s. Vérifie le numéro du nouveau sas, le score et les vies. Une fermeture pendant l’attente doit finir l’écriture avant la sortie.
+
+Si le jeu affiche « Sauvegarde impossible », corrige la cause puis presse R ou A pour réessayer la même opération. Fermer à ce stade quitte le jeu en conservant le dernier point écrit. Relance sans argument pour retrouver les délais habituels.
 
 Note OK, échec ou non observé pour chaque point. En cas de blocage, relève l’heure, la section, les vies et la réponse de R ou T.

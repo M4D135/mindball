@@ -38,6 +38,18 @@ public:
         return true;
     }
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+    // Seul le client C1 peut relancer, sur commande, toute la chaîne
+    // interrompue. Les couples (point, prédécesseur) restent inchangés.
+    bool retenter(){
+        {
+            std::lock_guard garde(mutex);
+            if(fin||!echec||nombre||!suspendus)return false;
+            nombre=std::exchange(suspendus,0);
+            echec=false;
+        }
+        reveil.notify_one();
+        return true;
+    }
     bool occupee()const{
         std::lock_guard garde(mutex);
         return nombre!=0;
@@ -59,6 +71,9 @@ private:
     Sauver sauver;
     std::vector<Ecriture> file;
     std::size_t tete=0,nombre=0;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    std::size_t suspendus=0;
+#endif
     mutable std::mutex mutex;
     std::condition_variable reveil,vide;
     bool fin=false,echec=false;
@@ -82,6 +97,9 @@ private:
                 --nombre;
             }else{
                 // Tous les points suivants dépendent de cette écriture.
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                suspendus=nombre;
+#endif
                 echec=true;
                 nombre=0;
             }

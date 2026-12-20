@@ -153,6 +153,21 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
             verifier(!IsWindowVisible(fenetre)&&a.actif&&!a.pause,"Etat Win32 inattendu");
         }
     };
+    const auto acheverCommande=[&]{
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        const auto fin=Horloge::now()+std::chrono::seconds(10);
+        while(a.suiteV3){
+            verifier(Horloge::now()<fin&&a.avisV3!=win::AvisSauvegarde::Echec,"Commande de navigation non terminee");
+            MSG message{};
+            while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+                verifier(message.message!=WM_QUIT,"Fermeture inattendue");
+                TranslateMessage(&message);DispatchMessageW(&message);
+            }
+            a.avancerAttenteV3();
+            if(a.suiteV3)MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        }
+#endif
+    };
     const auto rejouer=[&]{
         const auto p=a.lectureV3.point;
         verifier(p.has_value()&&a.jeu.perdu(),"Pas de point de reprise");
@@ -160,6 +175,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
         SendMessageW(fenetre,WM_KEYDOWN,'R',0);
         SendMessageW(fenetre,WM_KEYUP,'R',0);
         pireReprise=std::max(pireReprise,ms(t));
+        acheverCommande();
         verifier(!a.echecV3&&a.depotV3.lire().point==p&&!a.jeu.perdu()&&a.jeu.sauvegardeVoyage()==p->reprise&&a.jeu.etat().Travel==0.
                  &&a.jeu.pointVoyageLoot()==p&&!a.pause&&a.actif,"Reprise R depuis le dernier sas");
         serieMax=std::max(serieMax,++echecsIci);
@@ -236,6 +252,7 @@ int essaiEndurance(HINSTANCE programme,const std::filesystem::path& log,bool war
 #endif
     const auto dernier=a.lectureV3.point;
     SendMessageW(fenetre,WM_KEYDOWN,'T',0);
+    acheverCommande();
     verifier(!a.echecV3&&a.depotV3.lire().point==dernier,"Dernier point non conserve au titre");
     verifier(!a.actif&&!a.rendu&&!IsWindowVisible(fenetre),"Retour au titre");
     bilan("PASS");

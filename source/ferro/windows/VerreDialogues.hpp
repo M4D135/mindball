@@ -1,5 +1,7 @@
 #pragma once
 #include "Cockpit.hpp"
+#include "Manette.hpp"
+#include <span>
 #include <gdiplus.h>
 #undef interface
 #include <filesystem>
@@ -11,6 +13,10 @@
 // Boîtes secondaires du pont. La même composition sert aux vraies commandes
 // Win32 et à la recette hors écran. Aucun pixel du bureau n'est lu.
 namespace win::verre {
+struct LiaisonPad {
+    XInput* manette=nullptr;
+    EvenementsPad* jeu=nullptr;
+};
 struct Panneau {
     static constexpr int Largeur=448, Texte=40, Reglage=70, Langue=73;
     struct Zone {
@@ -25,6 +31,29 @@ struct Panneau {
     int hauteur,defaut;
     std::vector<Zone> zones;
     float echelle=1.f;
+    LiaisonPad entree{};
+    EvenementsPad navigation;
+    std::span<const WORD> sequenceTest{};
+    size_t indexTest=0;
+    static constexpr UINT_PTR minuteur=71;
+    void sonder(HWND f){
+        DWORD id=XUSER_MAX_COUNT;
+        XINPUT_GAMEPAD etat{};
+        const bool test=!sequenceTest.empty();
+        if(test){
+            if(indexTest>=sequenceTest.size()){EndDialog(f,-2);return;}
+            etat.wButtons=sequenceTest[indexTest++];id=0;
+        }else if(entree.manette)etat=entree.manette->echantillon(id);
+        const auto geste=navigation.actualiser(etat,id,test||(GetForegroundWindow()==f&&!IsIconic(f)));
+        if(!geste.disponible)return;
+        if(geste.nouveauB){EndDialog(f,IDCANCEL);return;}
+        HWND focus=GetFocus();
+        if(!focus||GetParent(focus)!=f)focus=GetDlgItem(f,defaut);
+        if(geste.direction){
+            if(const auto suivant=GetNextDlgTabItem(f,focus,geste.direction<0))
+                SendMessageW(f,WM_NEXTDLGCTL,reinterpret_cast<WPARAM>(suivant),TRUE);
+        }else if(geste.nouveauA&&focus)SendMessageW(focus,BM_CLICK,0,0);
+    }
     // Une seule réduction par dialogue, y compris si le focus circule.
     static std::unique_ptr<Gdiplus::Bitmap> diffuser(Gdiplus::Image* photo,bool opaque){
         if(!photo||opaque)return {};
@@ -172,10 +201,16 @@ struct Panneau {
                     f,reinterpret_cast<HMENU>(INT_PTR(z.id)),GetModuleHandleW(nullptr),nullptr);
                 if(!enfant){EndDialog(f,IDCANCEL);return TRUE;}
             }
+            // La boucle modale remplace temporairement celle du jeu.
+            if((p->entree.manette||!p->sequenceTest.empty())&&!SetTimer(f,minuteur,16,nullptr)){
+                EndDialog(f,IDCANCEL);return TRUE;
+            }
             SetFocus(GetDlgItem(f,p->defaut));
             return FALSE;
         }
         if(!p)return FALSE;
+        if(msg==WM_TIMER&&wp==minuteur){p->sonder(f);return TRUE;}
+        if(msg==WM_DESTROY)KillTimer(f,minuteur);
         if(msg==WM_ERASEBKGND)return TRUE;
         if(msg==WM_PAINT){
             PAINTSTRUCT ps{};
@@ -209,8 +244,11 @@ struct Panneau {
         Modele modele{};
         modele.entete.style=WS_POPUP|WS_CLIPCHILDREN;
         modele.entete.cx=Largeur;modele.entete.cy=short(hauteur);
-        return int(DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&modele.entete,parent,
+        const auto choix=int(DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&modele.entete,parent,
                                            procedure,reinterpret_cast<LPARAM>(this)));
+        // La première lecture au retour absorbe les boutons encore enfoncés.
+        if(entree.jeu)*entree.jeu=EvenementsPad{};
+        return choix;
     }
     bool capturer(const std::filesystem::path& fichier)const{
         const DWORD taille=Largeur*hauteur*4;
@@ -236,6 +274,7 @@ struct Boites {
     LangueAide langue;
     bool confort;
     Gdiplus::Image* pont;
+    LiaisonPad entree{};
     const wchar_t* tr(const wchar_t* fr,const wchar_t* en,const wchar_t* es)const{
         return traduire(langue,fr,en,es);
     }
@@ -247,13 +286,14 @@ struct Boites {
             p.zones.push_back({IDYES,26,h-70,191,44,tr(L"Oui",L"Yes",L"Sí")});
             p.zones.push_back({IDNO,231,h-70,191,44,tr(L"Non",L"No",L"No")});
         }else p.zones.push_back({IDOK,26,h-70,396,44,tr(L"Fermer",L"Close",L"Cerrar")});
+        p.entree=entree;
         return p;
     }
     Panneau aide()const{
         return avis(tr(
-            L"Dirige la raquette à la souris.\nClic gauche ou Espace pour lancer et avancer.\nClic droit ou S pour le turbo.\nÉchap pour mettre en pause.",
-            L"Move the paddle with the mouse.\nLeft click or Space to serve and move.\nRight click or S to boost.\nEscape to pause.",
-            L"Mueve la pala con el ratón.\nClic izquierdo o Espacio para sacar y avanzar.\nClic derecho o S para el turbo.\nEsc para pausar."),
+            L"Dirige la raquette à la souris.\nClic gauche ou Espace pour lancer et avancer.\nClic droit ou S pour le turbo.\nÉchap pour mettre en pause.\nManette · Croix pour choisir, A pour valider, B pour fermer.",
+            L"Move the paddle with the mouse.\nLeft click or Space to serve and move.\nRight click or S to boost.\nEscape to pause.\nGamepad · D-pad to select, A to confirm, B to close.",
+            L"Mueve la pala con el ratón.\nClic izquierdo o Espacio para sacar y avanzar.\nClic derecho o S para el turbo.\nEsc para pausar.\nMando · Cruceta para elegir, A para aceptar, B para cerrar."),
             tr(L"Commandes",L"Controls",L"Controles"),false,true);
     }
     Panneau options(bool muet,bool rapide)const{
@@ -269,6 +309,7 @@ struct Boites {
             {l+2,294,279,128,40,L"Español",langue==LangueAide::Espagnol},
             {IDCANCEL,26,341,396,44,tr(L"Fermer",L"Close",L"Cerrar")}
         };
+        p.entree=entree;
         return p;
     }
     int message(HWND parent,const wchar_t* texte,const wchar_t* titre,UINT style)const{

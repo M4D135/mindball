@@ -193,6 +193,7 @@ struct Application {
     win::ImagePont pont;
     std::wstring versionPont;
     win::EvenementsPad clavierPad;
+    win::XInput* sourceDialogues=nullptr;
     FVector2D axePad{},lissePad{};
     bool viseePad=false,avancePad=false,turboPad=false,servicePad=false;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false,lancerClic=false;
@@ -203,7 +204,7 @@ struct Application {
     std::unique_ptr<win::Moteur> rendu;
     win::Accueil accueil()const{return {int(w),int(h),reprendrePrincipal(),selection==Infini,sauvegardes.avertissement()||echecV3||lectureV3.etat==E::Invalide,focusTitre,int(langueAide),versionPont,routeProduit?std::optional<R>(routes().principale):std::nullopt,deuxRoutes(),routeProduit?nomRoute(routes().secondaire):nullptr,confort};}
     void repeindre(){if(fenetre&&!actif)InvalidateRect(fenetre,nullptr,FALSE);}
-    win::verre::Boites boites()const{return {langueAide,confort,pont.image()};}
+    win::verre::Boites boites(){return {langueAide,confort,pont.image(),{sourceDialogues,&clavierPad}};}
     void peindreAccueil(HDC dc)const{
         accueil().dessiner(dc,sasPrincipal(),pont.image());
 #ifdef RICOCHEY_MENU_VIRAGES
@@ -267,7 +268,7 @@ struct Application {
             return;
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-        if(jeu.perdu()){
+        if(jeu.perdu()||jeu.victoire()){
             if(g.nouveauA)action(Rejouer);
             else if(g.nouveauY)action(Titre);
             return;
@@ -689,7 +690,7 @@ struct Application {
             }else {jeu.rejouer();effets={};pause=false;relacher();}
         }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-        if(n==Pause&&actif&&jeu.perdu())return;
+        if(n==Pause&&actif&&(jeu.perdu()||jeu.victoire()))return;
 #endif
         if(n==Pause&&actif){pause=!pause;relacher();if(pause)son::filtreBonus(0.f);}
         if(n==Confort){confort=!confort;if(confort)son::filtreBonus(0.f);CheckMenuItem(GetMenu(fenetre),Confort,MF_BYCOMMAND|(confort?MF_CHECKED:MF_UNCHECKED));repeindre();}
@@ -774,6 +775,7 @@ struct Application {
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
             etat.sauvegarde=avisV3;
 #endif
+            etat.largeurVue=w;etat.hauteurVue=h;
             if(cockpit.tracer(etat))
                 rendu->chargerCockpit(cockpit.largeur(),cockpit.hauteur(),cockpit.octets());
         }
@@ -1860,6 +1862,24 @@ int essaiCockpit(HINSTANCE programme,bool warp,const std::filesystem::path& log)
     SendMessageW(f,WM_COMMAND,LangueFR,0);
     SendMessageW(f,WM_KEYDOWN,VK_ESCAPE,0);
     exige(a.pause&&photo(L"Cockpit-Windows-Pause.bmp",true)>100,"Échap met en pause et peint le bandeau");
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Isoler le rendu des deux bilans sans simuler 160 sections ni modifier la partie.
+    for(const bool victoire:{false,true}){
+        auto modele=info;
+        modele.portrait=a.h>a.w;modele.largeurVue=a.w;modele.hauteurVue=a.h;
+        modele.termine=victoire;modele.vies=victoire?1:0;modele.armure=false;
+        modele.nbSceaux=0;modele.section=victoire?160:106;
+        for(auto langue:{win::LangueAide::Anglais,win::LangueAide::Espagnol,win::LangueAide::Francais}){
+            modele.langue=langue;
+            exige(a.cockpit.tracer(modele)&&a.cockpit.aideComplete(),"Bilan simulé lisible et sans ellipse");
+        }
+        a.rendu->chargerCockpit(a.cockpit.largeur(),a.cockpit.hauteur(),a.cockpit.octets());
+        a.rendu->rendre(a.cadre,true,true,true,false);
+        exige(a.rendu->couleurs(log.parent_path()/(victoire?L"Verre-Victoire.bmp":L"Verre-Fin.bmp"))>100,
+              "Bilan simulé affiché sur la scène 3D");
+    }
+    a.cockpit.invalider();
+#endif
     exige(a.jeu.sauvegardeVoyage()==avant,"Le rendu et le redimensionnement sont sans effet sur la progression");
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     // Repartir du vrai Pont et ouvrir le Voyage comme le joueur.
@@ -2679,6 +2699,24 @@ int essaiManette(HINSTANCE programme,bool warp,const std::filesystem::path& log)
         p.bRightTrigger=droite;p.bLeftTrigger=gauche;
         a.routerPad(p,source,focus);
     };
+    // Seulement sur le bureau du runner qui a demandé les boîtes Win32.
+    if(GetEnvironmentVariableW(L"RICOCHEY_QA_DIALOGUES",nullptr,0)>0){
+        constexpr WORD A=XINPUT_GAMEPAD_A,B=XINPUT_GAMEPAD_B,D=XINPUT_GAMEPAD_DPAD_DOWN;
+        const auto essai=[&](win::verre::Panneau p,std::initializer_list<WORD> pas,int choix){
+            p.sequenceTest=std::span<const WORD>(pas.begin(),pas.size());
+            return p.ouvrir(f)==choix&&p.indexTest==pas.size()&&!a.actif;
+        };
+        const auto popup=a.boites();
+        exige(essai(popup.aide(),{A,A,0,B},IDCANCEL),"Aide modale, A maintenu ignoré, B ferme");
+        exige(essai(popup.options(false,false),{0,D,D,0,A},win::verre::Panneau::Reglage+1),
+              "Options modales, une seule ligne par appui puis validation");
+        exige(essai(popup.avis(L"Test",L"Confirmation",true),{A,A,0,A},IDNO),
+              "Confirmation modale refusée par défaut, A maintenu ignoré");
+        exige(essai(popup.avis(L"Test",L"Confirmation",true),{0,D,0,A},IDYES),
+              "Oui exige un déplacement et une validation explicite");
+        envoyer(XINPUT_GAMEPAD_A);
+        exige(!a.actif,"Sortie de dialogue sans relancer Voyage au maintien de A");
+    }
     envoyer(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_START,0,0,255);
     envoyer(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_START,0,0,255);
     exige(!a.actif,"Une manette branchée avec A, Menu et RT maintenus ne lance rien");
@@ -3350,6 +3388,7 @@ int application(HINSTANCE programme,int montrer,bool warp
     a.lireCroisiere();
 #endif
     win::XInput manette;
+    a.sourceDialogues=&manette;
     const auto f=creerFenetre(programme,a);
     a.afficherPoint();
     // L'écran d'attente ne joue pas, n'exécute pas la démo et ne sauvegarde rien.

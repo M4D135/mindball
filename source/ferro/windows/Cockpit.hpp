@@ -57,6 +57,8 @@ struct EtatCockpit {
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
     AvisSauvegarde sauvegarde=AvisSauvegarde::Aucun;
 #endif
+    bool termine=false;
+    int largeurVue=0,hauteurVue=0;
     bool operator==(const EtatCockpit&)const=default;
 };
 inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bool confort,bool turbo,bool pause,bool demo=false,LangueAide langue=LangueAide::Francais){
@@ -73,7 +75,7 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
         if(cloisonbriques::estBrique(j.stage().Obstacles[i])&&j.casse(i)){breche=true;break;}
     const auto phase=consignevoyage::lire({e.bBallStuck,ch==0&&j.ancreVoyage(ch),j.sortieArcade(),
         boss,passage,boss?sceaux:cibles,e.Volleys,requis,mur,breche});
-    return {e.Stage+1,ch,j.nbStages(),cibles,sceaux,requis,j.polariteVoyage(),
+    EtatCockpit resultat{e.Stage+1,ch,j.nbStages(),cibles,sceaux,requis,j.polariteVoyage(),
         int(std::clamp(e.PierceTime/7.f,0.f,1.f)*32),int(std::max(e.Speed,0.f)/10)*10,
         e.Lives,e.Score,e.Combo,demo?std::max(0,int(Partie::secondesPresentation)-int(e.Tick/120)):-1,portrait,j.arcade(),j.ancreVoyage(ch),j.sortieArcade(),
         j.chargePrise()||j.chargeExpiree(),e.bBallStuck,turbo,e.bShield,confort,
@@ -82,6 +84,8 @@ inline EtatCockpit cockpitEtat(const Partie& j,std::wstring nom,bool portrait,bo
         ,j.voyageLong()&&e.bServiceDiffere
 #endif
     };
+    resultat.termine=j.victoire();
+    return resultat;
 }
 class Cockpit {
     VerreCockpit verre;
@@ -112,7 +116,12 @@ public:
     const std::wstring& aideAffichee()const{return aide;}
     bool tracer(const EtatCockpit& e){
         if(precedent==e)return false;
-        const int W=e.portrait?440:956,H=e.portrait?956:440;
+        // Conserver les proportions des lettres et des pastilles lors du
+        // passage 16:9 ↔ 9:16. Borner la DIB pour les formats extrêmes.
+        const bool mesure=e.largeurVue>0&&e.hauteurVue>0;
+        const double ratio=mesure?double(e.largeurVue)/e.hauteurVue:1.;
+        const int W=e.portrait?440:mesure?std::clamp(int(std::lround(540*ratio)),768,956):956;
+        const int H=mesure?std::clamp(int(std::lround(W/ratio)),e.portrait?468:400,1024):(e.portrait?956:440);
         if(!dc||W!=w||H!=h){
             fermer();w=W;h=H;
             dc=CreateCompatibleDC(nullptr);
@@ -235,7 +244,7 @@ public:
             aide=aideVoyage(e.phase,e.langue,e.nbSceaux>0,e.alternateur);
 #ifdef RICOCHEY_VOYAGE_VIRAGE
             if(e.attenteService)aide=tr(L"DÉPLACE LA RAQUETTE POUR SERVIR",L"MOVE THE PADDLE TO SERVE",L"MUEVE LA PALA PARA SACAR");
-            if(e.vies<=0)aide.clear();
+            if(e.vies<=0||e.termine||e.pause)aide.clear();
 #endif
             if(e.nbSceaux){
                 const auto titre=e.passageBoss?tr(L"SAS OUVERT",L"AIRLOCK OPEN",L"ESCLUSA ABIERTA"):
@@ -282,16 +291,18 @@ public:
             }
         }else
 #endif
-        // La boucle arrête les pas à zéro vie. Un titre Win32 modifié seul
-        // laisse le dernier vol à l'écran, sans indiquer comment le quitter.
-        if(e.vies<=0){
+        // Les deux fins arrêtent le vol. L’action suivante reste visible en jeu.
+        if(e.vies<=0||e.termine){
             const auto tr=[&](const wchar_t* fr,const wchar_t* en,const wchar_t* es){return traduire(e.langue,fr,en,es);};
-            panneau(358,148,rose);
-            texte(w/2-169,h/2-50,338,27,tr(L"FIN DE PARTIE",L"GAME OVER",L"FIN DE PARTIDA"),19,encre,true);
+            panneau(358,148,e.termine?vert:rose);
+            const auto bilan=e.termine?tr(L"VOYAGE TERMINÉ",L"JOURNEY COMPLETE",L"VIAJE COMPLETADO")
+                                      :tr(L"FIN DE PARTIE",L"GAME OVER",L"FIN DE PARTIDA");
+            const bool titreComplet=texte(w/2-169,h/2-50,338,27,bilan,19,encre,true,true,6);
             texte(w/2-169,h/2-19,338,21,L"SCORE   "+std::to_wstring(e.score),13,calme,true);
-            aide=e.voyage?tr(L"R / A   REPRENDRE AU DERNIER SAS",L"R / A   RESUME AT LAST CHECKPOINT",L"R / A   VOLVER AL ÚLTIMO CONTROL"):
+            aide=e.termine?tr(L"R / A   RECOMMENCER",L"R / A   PLAY AGAIN",L"R / A   VOLVER A JUGAR"):
+                 e.voyage?tr(L"R / A   REPRENDRE AU DERNIER SAS",L"R / A   RESUME AT LAST CHECKPOINT",L"R / A   VOLVER AL ÚLTIMO CONTROL"):
                            tr(L"R / A   NOUVEAU VOL",L"R / A   NEW RUN",L"R / A   NUEVO VUELO");
-            aideRentre=texte(w/2-169,h/2+7,338,22,aide,14,cyan,true,true,4);
+            aideRentre=titreComplet&&texte(w/2-169,h/2+7,338,22,aide,14,cyan,true,true,6);
             texte(w/2-169,h/2+31,338,20,tr(L"T / Y   RETOUR AU TITRE",L"T / Y   BACK TO TITLE",L"T / Y   VOLVER AL INICIO"),12,encre,true);
         }else
 #endif

@@ -21,7 +21,8 @@ jobs:
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
       - name: Vérifier les profils, les commandes, les reprises et le rendu WARP
         run: |
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
+          $env:RICOCHEY_QA_DIALOGUES="oui"
+          ctest --timeout 120 --test-dir build -C Release --output-on-failure --no-tests=error -R '^(accueil_cockpit_windows|reprise_voyage_windows|hud_cockpit_windows|demonstration_trois_minutes|manette_xinput_fenetre|candidat_reprise_en_cours|depot_ordre_arret_erreur)$'
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           python source/ferro/windows/verifier_cockpit.py build
           if ($LASTEXITCODE) {exit $LASTEXITCODE}

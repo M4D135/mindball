@@ -21,7 +21,7 @@ def verifier_mac(app):
             'fr.estrasse.ricochey.voyage.c1', '0.1.9', '54'):
         raise ValueError('Application incompatible avec Voyage C1')
     subprocess.run(['codesign', '--verify', '--strict', '--deep', app], check=True)
-    subprocess.run(['lipo', '-verify_arch', 'arm64', app / 'Contents/MacOS/Ricochey'], check=True)
+    subprocess.run(['lipo', app / 'Contents/MacOS/Ricochey', '-verify_arch', 'arm64'], check=True)
 
 
 def paquet(source, sortie):

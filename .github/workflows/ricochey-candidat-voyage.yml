@@ -1,0 +1,56 @@
+name: Ricochey Voyage C1 • Windows
+on:
+  push:
+    branches: ['codex/candidat-voyage-win']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Construire Voyage C1 en Release MSVC x64
+        run: |
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --parallel 3
+      - name: Vérifier les profils, les commandes, les reprises et le rendu WARP
+        run: ctest --test-dir build -C Release -V --output-on-failure --no-tests=error
+      - name: Créer le ZIP et vérifier le client extrait
+        run: |
+          python source/ferro/candidat/paquet.py build/Release livraison
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Expand-Archive -LiteralPath (Get-Item livraison/*.zip).FullName -DestinationPath extrait
+          $exe = Get-Item extrait/*/Ricochey.exe
+          $v = $exe.VersionInfo
+          $version = "$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart).$($v.FilePrivatePart)"
+          $preuve = "$($exe.FullName) · $version · $($v.FileDescription) · $((Get-FileHash $exe.FullName).Hash)"
+          $preuve | Tee-Object build/client-extrait.log
+          if ($version -ne '0.1.9.54' -or $v.FileDescription -ne 'Ricochey Voyage C1') {throw 'Mauvais exécutable'}
+          foreach ($nom in @('accueil','reprise')) {
+            $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru -Wait -ArgumentList "--essai-$nom --journal `"$PWD/build/extrait-$nom.log`""
+            if ($p.ExitCode -ne 0) {throw "Échec de la recette extraite $nom ($($p.ExitCode))"}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-preuves
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/*.log
+            build/Ricochey-*.txt
+            build/ProfilVirageVoyage-*/*.sauve
+            build/fin-partie.bmp
+            build/reprise.bmp
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-candidat
+          path: livraison/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

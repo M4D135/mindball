@@ -1,0 +1,13 @@
+Ricochey · Contrôle visible sur PC
+
+Dans le Gestionnaire des tâches, clic droit sur Ricochey.exe en cours puis « Ouvrir l’emplacement du fichier ». Note le chemin et vérifie Propriétés > Détails (0.1.9, build 54), « Voyage C1 » dans le titre et l’identifiant du candidat dans le README du même lot.
+
+1. Appuie sur 1 pour Voyage. Vise à la souris, avance avec Espace. Passe les sas de la section 2 avec et sans turbo (S). La caméra doit suivre la courbe sans bond ni recul aux portes. Refais avec C pour Confort.
+
+2. À zéro vie, vérifie « FIN DE PARTIE ». R doit reprendre au dernier sas. À la défaite suivante, T doit revenir au titre puis 1 reprendre au même sas.
+
+3. En section 38, rate la bille près de la caisse mobile. Si « DÉPLACE LA RAQUETTE POUR SERVIR » apparaît, dégage la raquette à la souris. La bille doit repartir sans pertes de vies en série.
+
+4. Ferme C1. Dans PowerShell, depuis le dossier vérifié, lance .\Ricochey.exe --controle-reprise puis 1. Au changement de section, presse R pendant « ECRITURE EN COURS ». Au changement suivant, presse T pendant ce message puis 1. Après le délai volontaire de 1,2 s, vérifie chaque fois le numéro du nouveau sas, le score et les vies.
+
+Note OK, échec ou non observé pour chaque point. En cas de blocage, relève l’heure, la section, les vies et la réponse de R ou T.

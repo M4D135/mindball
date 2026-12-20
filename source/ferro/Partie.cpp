@@ -39,7 +39,7 @@ constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
 ContactVisuel ancrer(ContactVisuel c,const FRicocheyStageData& section,
                      double decalage,int secteur,FVector2D monde,
-                     const FRicocheyGateData* porte=nullptr,bool electrique=false)
+                     const FRicocheyGateData* porte=nullptr,bool electrique=false,int indice=-1)
 {
     const double z=c.profondeur-decalage;
     double avant=std::max(0.,section.Span-z),arriere=std::max(0.,z);
@@ -47,7 +47,7 @@ ContactVisuel ancrer(ContactVisuel c,const FRicocheyStageData& section,
         if(g.Z<=z)arriere=std::min(arriere,z-g.Z);
         else avant=std::min(avant,g.Z-z);
     }
-    c.origine={section.Theme.Wall,secteur,float(std::clamp(avant+arriere,600.,12000.)),.18f,electrique};
+    c.origine={section.Theme.Wall,secteur,float(std::clamp(avant+arriere,600.,12000.)),.18f,electrique,indice};
     if(porte){
         float aire=0.f;
         for(const auto& h:porte->Holes){
@@ -1822,7 +1822,7 @@ void Partie::ProcessStageProgress(
                     const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
                     ContactsVisuels.Add(ancrer({ContactVisuel::Porte,
                         FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface},
-                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
+                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate,false,GateIndex));
                     bResolvedHit = true;
                 };
 
@@ -1973,7 +1973,7 @@ void Partie::ProcessStageProgress(
                         casses[ObstacleIndex] = true;
                         Simulation.RegisterBrickDamage(true);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Casse,contact.bille,contact.profondeur,contact.surface},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,false,ObstacleIndex));
                         SetLocation(bForward ? GateAfter : GateBefore);
                         bResolvedHit = true;
                         return;
@@ -1995,7 +1995,7 @@ void Partie::ProcessStageProgress(
                     ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:contact.genre,
                         contact.bille,contact.profondeur,contact.surface},Section,Offset,
                         Current.Stage+(Offset!=0.),WorldHalf,nullptr,
-                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase),ObstacleIndex));
                     bResolvedHit = true;
                 };
 
@@ -2137,7 +2137,7 @@ void Partie::ProcessStageProgress(
                         auto touche=ExtraPointAt(Plane);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Porte,{touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
                             -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane,bFwd?Front:Back},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate,false,GateIndex));
                         bResolvedExtra = true;
                     }
                 }
@@ -2173,7 +2173,7 @@ void Partie::ProcessStageProgress(
                         casses[ObstacleIndex] = true;
                         Simulation.RegisterBrickDamage(true);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Casse,bille,Plane,bFwd?Front:Back},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,false,ObstacleIndex));
                         bResolvedExtra = true;
                         continue;
                     }
@@ -2188,7 +2188,7 @@ void Partie::ProcessStageProgress(
                     }
                     ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane,bFwd?Front:Back},
                         Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,
-                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase),ObstacleIndex));
                     Simulation.ResolveExtraBallLongitudinalHit(
                         ExtraIndex,
                         bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,

@@ -113,7 +113,7 @@ int main(){
             }
             for(const auto& c:jeu.contactsVisuels())if(!face&&c.genre==ContactVisuel::Porte){
                 assert(std::abs(c.surface-c.profondeur)>1.f);
-                confronter(fx::Effets::position(c.bille,c.surface,jeu.monde()));
+                confronter(fx::Effets::impactDecor(jeu,c));
                 printf("Contact de dalle vrai %.0fx%.0f s%d t%lld (surface %.3f, centre %.3f).\n",dims.X,dims.Y,
                     secteur+1,(long long)jeu.etat().Tick,c.surface,c.profondeur);
                 face=true;

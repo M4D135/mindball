@@ -1193,6 +1193,9 @@ int essaiReprise(const std::filesystem::path& log){
 #endif
     return 0;
 }
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#include "OndesVoyage.hpp"
+#endif
 bool verifierImpactReel(std::ostream& out){
     Partie jeu;
     if(!jeu.demarrer(ERicocheyRunMode::Episode1))return false;
@@ -3604,7 +3607,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool endurance=false;
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    bool controleReprise=false,essaiEnCours=false,affichageReprise=false;
+    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false;
 #elif defined(RICOCHEY_VOYAGE_DIRECT)
     constexpr bool essaiEnCours=false;
 #endif
@@ -3635,6 +3638,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
         if(ac==L"--diagnostic-gel"){diagnostic=true;continue;}
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+        if(ac==L"--essai-ondes"){ondes=true;continue;}
         if(ac==L"--controle-reprise"){controleReprise=true;continue;}
         if(ac==L"--essai-attente-affichee"){affichageReprise=essaiEnCours=true;continue;}
         if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
@@ -3656,6 +3660,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     }
     LocalFree(arguments);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
+    if(ondes){
+        if(!warp||diagnostic||controleReprise||essaiEnCours||endurance||test||repriseTest||
+           accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
+        try{return essaiOndes(log);}
+        catch(const std::exception& e){std::ofstream(log,std::ios::app)<<"ECHEC "<<e.what()<<'\n';return 2;}
+    }
     if((controleReprise||essaiEnCours)&&(endurance||test||repriseTest||accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest))return 2;
     if(essaiEnCours&&!controleReprise)return 2;
 #elif defined(RICOCHEY_VOYAGE_DIRECT)

@@ -6,9 +6,8 @@
 namespace reliefparoi {
 // La grille est commune aux hôtes. Ses coordonnées sont (transversal, Z)
 // normalisées dans [-.5,.5]. Le calcul de relief est dans le vertex shader.
-inline constexpr int travers=16, longueur=144;
-inline constexpr float profondeurMax=68.f, vitesse=2030.f;
-inline constexpr float entree=58.f, train=295.f;
+inline constexpr int travers=24, longueur=104;
+inline constexpr float profondeurMax=26.f, vitesse=2030.f, train=368.f;
 inline float rayon(float age){return vitesse*std::clamp(age,0.f,1.f);}
 inline float portee(float phase){
     return rayon(phase-.001f)+52.f; // marge du joint, jamais utilisée pour avancer la crête
@@ -62,17 +61,17 @@ inline Profil profil(float distance,float age,float bord,float joint){
     // Front causal : aucun point à l'extérieur du rayon ne bouge.
     const float retard=rayon(age)-distance;
     if(retard<=0.f||retard>=train)return {};
-    const float avance=retard/entree, sortie=(retard-88.f)/(train-88.f);
-    const float debut=doux(avance), fin=1.f-doux(sortie);
+    constexpr float centres[]{56.f,184.f,312.f}, demi[]{50.f,52.f,54.f}, poids[]{1.f,.72f,.48f};
+    float crête=0,penteRadiale=0;
+    for(int i=0;i<3;++i){
+        const float u=(retard-centres[i])/demi[i], noyau=std::max(0.f,1.f-u*u);
+        crête+=poids[i]*noyau*noyau;
+        penteRadiale+=poids[i]*4.f*u*noyau/demi[i];
+    }
     const float b=bord/46.f,j=joint/52.f,w=doux(b),u=doux(j);
-    const float temps=doux(age/.035f)*(1.f-doux((age-.62f)/.38f));
-    const float phase=(retard-58.f)*.021f;
-    const float bosse=.55f+.45f*std::cos(phase), enveloppe=debut*fin;
+    const float temps=doux(age/.038f)*(1.f-doux((age-.67f)/.33f));
     const float amplitude=profondeurMax*temps;
-    const float penteRadiale=-(pente(avance)/entree*fin-debut*pente(sortie)/(train-88.f))*bosse
-        +enveloppe*.45f*.021f*std::sin(phase);
-    return {amplitude*w*u*enveloppe*bosse, amplitude*w*u*penteRadiale,
-        amplitude*pente(b)/46.f*u*enveloppe*bosse,
-        amplitude*w*pente(j)/52.f*enveloppe*bosse};
+    return {amplitude*w*u*crête, amplitude*w*u*penteRadiale,
+        amplitude*pente(b)/46.f*u*crête,amplitude*w*pente(j)/52.f*crête};
 }
 }

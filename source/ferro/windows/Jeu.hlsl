@@ -35,12 +35,47 @@ Texture2D haloHDR : register(t5);
 SamplerState equirect : register(s1);
 SamplerState bordTexture : register(s2);
 struct Entree {float4 positionLocale : POSITION; float4 normale : NORMAL;};
-struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2;};
+struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2; float3 repos : TEXCOORD3;};
 float3 tourner(float3 p,float3 a) {
     float3 c=cos(a), s=sin(a);
     p=float3(p.x,c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);
     p=float3(c.y*p.x+s.y*p.z,p.y,-s.y*p.x+c.y*p.z);
     return float3(c.z*p.x-s.z*p.y,s.z*p.x+c.z*p.y,p.z);
+}
+// Une onde = trois lobes disposés sur trois rayons du même centre.
+// Les lobes ont un support compact disjoint : au creux qui les sépare,
+// ni sommet déplacé, ni liseré ajouté. x=relief, y=d(relief)/d(distance).
+static float3 trainChoc(float retard){
+    const float3 demi=float3(50.f,52.f,54.f);
+    const float3 u=(retard-float3(56.f,184.f,312.f))/demi;
+    const float3 noyau=max(0.f,1.f-u*u);
+    const float3 poids=float3(1.f,.72f,.48f);
+    const float3 relief=noyau*noyau;
+    return float3(dot(relief,poids),dot(4.f*u*noyau/demi,poids),dot(relief*relief,poids));
+}
+// Distance au point de contact dans la géométrie au repos. Trois crêtes
+// concentriques d'une même onde. Gradient du recul en centimètres.
+static float4 reculSolide(float3 q,float4 choc){
+    if(choc.w<=.001f)return float4(0.f,0.f,0.f,0.f);
+    const float age=choc.w-.001f;
+    const float3 delta=q-choc.xyz;
+    const float distanceChoc=length(delta);
+    const float retard=2030.f*age-distanceChoc;
+    if(retard<=0.f||retard>=368.f||age>=1.f)return float4(0.f,0.f,0.f,0.f);
+    const float3 profil=trainChoc(retard);
+    const float amplitude=smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+    return float4(delta*(profil.y/max(distanceChoc,1.f)),profil.x)*amplitude;
+}
+static void reliefSolide(inout float3 q,inout float3 n,float3 direction,float limite,float4 premier,float4 second){
+    if(limite<=0.f)return;
+    const float4 a=reculSolide(q,premier),b=reculSolide(q,second);
+    const float recul=limite*(a.w+b.w-a.w*b.w);
+    if(recul<=0.f)return;
+    const float3 pente=limite*(a.xyz*(1.f-b.w)+b.xyz*(1.f-a.w));
+    // Le champ de déplacement est continu, même sur les normales
+    // disjointes d'un chanfrein. Les creux restent dans la matière.
+    q-=direction*recul;
+    n=normalize(n+dot(n,direction)*(pente-n*dot(n,pente)));
 }
 static float deriveeDouce(float t){return t>0.f&&t<1.f?6.f*t*(1.f-t):0.f;}
 // x = recul, y/z = dérivées travers / profondeur. Pas de branche
@@ -53,23 +88,20 @@ static float3 profilParoi(float3 q,float3 axe,float2 st,float transversal,float 
     const float retard=2030.f*age-dist;
     const float b=(.5f-abs(st.x))*transversal/46.f;
     const float j=(.5f-abs(st.y))*longueur/52.f;
-    if(retard<=0.f||retard>=295.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0,0,0);
-    const float avance=retard/58.f, sortie=(retard-88.f)/207.f;
-    const float entree=smoothstep(0.f,1.f,avance), fin=1.f-smoothstep(0.f,1.f,sortie);
+    if(retard<=0.f||retard>=368.f||b<=0.f||j<=0.f||age<=0.f||age>=1.f)return float3(0,0,0);
     const float w=smoothstep(0.f,1.f,b),u=smoothstep(0.f,1.f,j);
-    const float amplitude=68.f*tempo*smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
-    const float phase=(retard-58.f)*.021f;
-    const float ondeLocale=.55f+.45f*cos(phase),enveloppe=entree*fin;
-    const float d=amplitude*w*u*enveloppe*ondeLocale;
-    const float penteRadiale=-(deriveeDouce(avance)/58.f*fin-entree*deriveeDouce(sortie)/207.f)*ondeLocale
-        +enveloppe*.45f*.021f*sin(phase);
+    const float amplitude=26.f*tempo*smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+    const float3 profil=trainChoc(retard);
+    const float crete=profil.x,penteRadiale=profil.y;
+    const float d=amplitude*w*u*crete;
     const float dr=amplitude*w*u*penteRadiale;
-    const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*enveloppe*ondeLocale;
-    const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*enveloppe*ondeLocale;
+    const float du=dr*dot(delta,axe)/max(dist,1.f)-sign(st.x)*amplitude*deriveeDouce(b)/46.f*u*crete;
+    const float dz=dr*delta.z/max(dist,1.f)-sign(st.y)*amplitude*w*deriveeDouce(j)/52.f*crete;
     return float3(d,du,dz);
 }
 static float battement(float4 rythme) {
-    return saturate(rythme.z)*(.5f+.5f*cos(2.f*3.14159265359f*rythme.x));
+    const float temps=.5f+.5f*cos(2.f*3.14159265359f*rythme.x);
+    return saturate(rythme.z)*(.22f*temps+.78f*saturate(rythme.w));
 }
 static void reliefParoi(inout float3 q,inout float3 n,float2 st,int face,
                         float4 centreP,float4 tailleP,float4 ondeA,float4 ondeB,float4 rythme){
@@ -83,9 +115,10 @@ static void reliefParoi(inout float3 q,inout float3 n,float2 st,int face,
     const float tempo=1.f-.18f*saturate(rythme.z)+.18f*battement(rythme);
     const float3 a=profilParoi(q,axe,st,transversal,tailleP.z,ondeA,tempo);
     const float3 b=profilParoi(q,axe,st,transversal,tailleP.z,ondeB,tempo);
-    // Deux crêtes peuvent se croiser sans arracher la paroi ni dépasser 68 cm.
-    const float d=a.x+b.x-a.x*b.x/68.f;
-    const float2 pente=a.yz*(1.f-b.x/68.f)+b.yz*(1.f-a.x/68.f);
+    // Deux contacts indépendants peuvent se croiser sans excès de recul.
+    const float maxRecul=26.f;
+    const float d=a.x+b.x-a.x*b.x/maxRecul;
+    const float2 pente=a.yz*(1.f-b.x/maxRecul)+b.yz*(1.f-a.x/maxRecul);
     q-=n*d;
     n=normalize(n+axe*pente.x+float3(0,0,pente.y));
 }
@@ -236,6 +269,21 @@ Sortie SOMMET_TUNNEL(Entree entree) {
     float3 a=radians(angles.xyz);
     float3 q=centreMaillage.xyz+tourner(entree.positionLocale.xyz*tailleMaillage.xyz,a);
     float3 n=normalize(tourner(entree.normale.xyz/max(tailleMaillage.xyz,float3(.01f,.01f,.01f)),a));
+    v.repos=q;
+    if(commandeRelief.y>.5f&&(onde.w>0.f||ondeBis.w>0.f)){
+        if((int)centre.w==3){
+            const float3 tailleObjet=tailleMaillage.xyz;
+            const float limite=min(6.f,.045f*min(tailleObjet.x,min(tailleObjet.y,tailleObjet.z)));
+            const float3 coord=2.f*entree.positionLocale.xyz;
+            const float3 poids=coord*coord;
+            const float3 direction=tourner(coord*poids*poids,a);
+            reliefSolide(q,n,direction,limite,onde,ondeBis);
+        }else if((int)centre.w==2){
+            const float poids=saturate(abs(entree.normale.z)-1.f);
+            const float3 direction=float3(0.f,0.f,sign(entree.normale.z));
+            reliefSolide(q,n,direction,poids*min(4.f,.05f*angles.w),onde,ondeBis);
+        }
+    }
     if((int)commandeRelief.x!=0){
         reliefParoi(q,n,entree.positionLocale.xy,(int)commandeRelief.x,centreMaillage,tailleMaillage,onde,ondeBis,rythme);
         transeParoi(q,n,(int)commandeRelief.x);
@@ -301,11 +349,12 @@ static float4 intensiteImpact(float3 surfaceLocale,float4 source){
     const float d2=dot(delta,delta);
     if(d2>=rayon*rayon)return float4(0,0,0,0);
     const float retard=rayon-sqrt(d2);
-    if(retard>=295.f)return float4(0,0,0,0);
-    const float enveloppe=smoothstep(0.f,58.f,retard)*(1.f-smoothstep(88.f,295.f,retard))*
-        smoothstep(0.f,.035f,age)*(1.f-smoothstep(.62f,1.f,age));
-    const float phase=(retard-58.f)*.021f;
-    return float4(sin(phase)*enveloppe, (.55f+.45f*cos(phase))*enveloppe,0,0);
+    if(retard>=368.f)return float4(0,0,0,0);
+    const float3 profil=trainChoc(retard);
+    const float enveloppe=smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+    // Liseré au sommet du relief, pas de rémanence entre deux crêtes.
+    return float4(clamp(profil.y*13.f,-1.f,1.f)*enveloppe,
+        profil.z*enveloppe,profil.x*enveloppe*.72f,0);
 }
 // Le rayon repart du plan avant déplacement des sommets, comme le relief.
 static float3 peauAuRepos(float3 q){
@@ -433,7 +482,7 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
     float spec=pow(max(.0001f,saturate(dot(n,h))),mat==4?16.0f:36.0f);
     float g=pow(1.f-saturate(dot(n,vue)),3.f);
     float3 c=teinte.rgb;
-    const float3 repos=mat<=1?peauAuRepos(q):q;
+    const float3 repos=mat<=1?peauAuRepos(q):v.repos;
     const float4 front=(mat<=3||mat==9)&&ambiance.w<.5f
         ?intensiteImpact(repos,onde)+intensiteImpact(repos,ondeBis):float4(0,0,0,0);
     const float crete=saturate(front.y);

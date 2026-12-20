@@ -13,6 +13,8 @@
 #include "../Maillages.hpp"
 #include "../Portes.hpp"
 #include "../ReliefParoi.hpp"
+#include "../ReliefSolide.hpp"
+#include "../ReliefPorte.hpp"
 #include "../CockpitMetal.hpp"
 #include "../TranseConte.hpp"
 #include "../PrismeFractal.hpp"
@@ -76,6 +78,7 @@ struct Maillage {
     UINT sommets=0, pas=0;
 };
 struct Porte {
+    bool dense=false;
     Maillage maille;
     scene::PorteActive description;
     bool identique(const scene::PorteActive& t) const {
@@ -157,7 +160,7 @@ class Moteur {
     std::array<ComPtr<ID3D11Buffer>,8> constantes;
     std::array<ComPtr<ID3D11DepthStencilState>,3> profondeurEtats;
     std::array<ComPtr<ID3D11BlendState>,3> melanges;
-    std::array<Maillage,scene::Nombre> formes;
+    std::array<Maillage,scene::Nombre> formes,peaux;
     Maillage grilleOnde,peauCapsule,ferruresCockpit;
     Maillage veinesFractales;
     unsigned veinesVisibles=0;
@@ -354,6 +357,8 @@ public:
             f.seekg(0);
             if(!f.read(reinterpret_cast<char*>(data.data()),n))throw std::runtime_error("Lecture de maillage incomplète");
             formes[i]=charger(data);
+            if(i==scene::Brique||i==scene::Cylindre||i==scene::Cone||i==scene::Pyramide||i==scene::Rebond)
+                peaux[i]=charger(reliefsolide::densifier(data.data(),data.size()));
         }
         formes[scene::Bloc]=charger(cube());
         formes[scene::Capsule]=charger(loot::maillage<Sommet>(loot::Gelule));
@@ -526,11 +531,18 @@ public:
         };
         const auto dessin=[&](const scene::Dessin& o){
             const Maillage* g=&formes[o.forme];
+            if(int(o.pose.centre.w)==scene::Obstacle&&peaux[o.forme].sommets&&
+               (reliefsolide::atteint(o.pose.centre,o.pose.taille,plan.reflet.onde)||
+                reliefsolide::atteint(o.pose.centre,o.pose.taille,plan.reflet.ondeBis)))g=&peaux[o.forme];
             if(o.porte>=0){
                 const auto& t=plan.portes[o.porte];
                 auto& p=portesActives[t.cle];
-                if(!p.identique(t)){
-                    p.maille=charger(portes::maillage(t.largeur,t.hauteur,t.epaisseur,t.trous));p.description=t;
+                const bool dense=reliefsolide::dalle(o.pose.centre.z,t.epaisseur,plan.reflet.onde)||
+                                 reliefsolide::dalle(o.pose.centre.z,t.epaisseur,plan.reflet.ondeBis);
+                if(p.dense!=dense||!p.identique(t)){
+                    auto mesh=portes::maillage(t.largeur,t.hauteur,t.epaisseur,t.trous);
+                    if(dense)mesh=reliefporte::densifier(mesh);
+                    p.maille=charger(mesh);p.description=t;p.dense=dense;
                 }
                 g=&p.maille;
             }
@@ -577,7 +589,7 @@ public:
                     return;
                 }
             }
-            emet(*g,{o.pose.centre,o.pose.taille,{}});
+            emet(*g,{o.pose.centre,o.pose.taille,{0,reliefActif?1.f:0.f,0,0}});
         };
         const auto viewport=[&](UINT w,UINT h){
             const D3D11_VIEWPORT v{0,0,float(w),float(h),0,1};commandes->RSSetViewports(1,&v);

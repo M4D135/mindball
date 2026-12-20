@@ -22,6 +22,7 @@ struct ContactVisuel {
         int secteur=-1;
         float longueur=3400.f,ouverture=.18f;
         bool electrique=false;
+        int indice=-1; // Dans le secteur du choc, jamais un pointeur.
     } origine{};
 };
 

@@ -28,10 +28,10 @@ int main(){
     float maxi=0;
     for(int k=0;k<=200;++k)for(int z=0;z<3500;z+=9){
         const auto p=reliefparoi::profil(z,k/200.f,125,640);
-        assert(p.profondeur>=0&&p.profondeur<=68.01f);
+        assert(p.profondeur>=0&&p.profondeur<=reliefparoi::profondeurMax+.01f);
         maxi=std::max(maxi,p.profondeur);
     }
-    assert(maxi>=67.f);
+    assert(maxi>=reliefparoi::profondeurMax-.6f);
     assert(reliefparoi::profil(600,.34,0,640).profondeur==0);
     assert(reliefparoi::profil(600,.34,120,0).profondeur==0);
     const auto proche=reliefparoi::profil(655,.34f,125,640);
@@ -64,11 +64,22 @@ int main(){
     assert(intensite(railOppose,.41f)>0.f);
     assert(intensite(autrePoint,.085f)==intensite({250,-184,2130},.085f));
     assert(intensite(autrePoint,1.f)==0.f);
+    // À mi-propagation : trois crêtes distinctes et deux vrais creux
+    // entre elles. Le shader les prend aux mêmes distances que le relief.
+    constexpr float mi=.28f;
+    const auto intensiteTrain=[&](float retard){
+        return d(reliefparoi::rayon(mi)-retard,mi);
+    };
+    assert(intensiteTrain(56.f)>25.f);
+    assert(intensiteTrain(184.f)>18.f);
+    assert(intensiteTrain(312.f)>12.f);
+    assert(intensiteTrain(120.f)==0.f&&intensiteTrain(248.f)==0.f);
+    assert(intensiteTrain(-.01f)==0.f&&intensiteTrain(369.f)==0.f);
     const V source{398,0,2130,.035f};
     assert(reliefparoi::face(mur,cote,monde,source)==1);
     assert(!reliefparoi::face(milieu,cote,monde,source));
     assert(!reliefparoi::face(plafond,horizontal,monde,source));
     assert(!reliefparoi::face(sol,horizontal,monde,source));
-    printf("Relief paroi : %zu sommets, recul réel maximal %.1f cm, bords fixes et pente continue.\n",
+    printf("Relief paroi : %zu sommets, recul réel maximal %.1f cm, trois crêtes séparées, bords fixes et pente continue.\n",
            grille.size(),maxi);
 }

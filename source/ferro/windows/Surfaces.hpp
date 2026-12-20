@@ -22,8 +22,8 @@ public:
         verifier(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&codec)),
                  "Création du décodeur PNG Windows");
     }
-    ComPtr<ID3D11ShaderResourceView> png(ID3D11Device* gpu,ID3D11DeviceContext* cmd,
-                                       const std::filesystem::path& fichier,bool sRGB){
+    struct Pixels {UINT w,h;std::vector<unsigned char> data;};
+    Pixels lire(const std::filesystem::path& fichier){
         ComPtr<IWICBitmapDecoder> decoder;
         verifier(codec->CreateDecoderFromFilename(fichier.c_str(),nullptr,GENERIC_READ,
             WICDecodeMetadataCacheOnDemand,&decoder),"Texture de surface introuvable");
@@ -47,6 +47,11 @@ public:
             nullptr,0,WICBitmapPaletteTypeCustom),"Conversion RGBA");
         std::vector<unsigned char> data(size_t(w)*h*4);
         verifier(convertisseur->CopyPixels(nullptr,w*4,UINT(data.size()),data.data()),"Lecture de la surface PNG");
+        return {w,h,std::move(data)};
+    }
+    ComPtr<ID3D11ShaderResourceView> png(ID3D11Device* gpu,ID3D11DeviceContext* cmd,
+                                       const std::filesystem::path& fichier,bool sRGB){
+        const auto [w,h,data]=lire(fichier);
         D3D11_TEXTURE2D_DESC t{};
         t.Width=w;t.Height=h;t.ArraySize=1;t.SampleDesc.Count=1;t.Usage=D3D11_USAGE_DEFAULT;
         t.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;

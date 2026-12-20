@@ -17,21 +17,38 @@ jobs:
         run: |
           cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_MESURE_FENETRE=ON
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cmake --build build --config Release --target Ricochey --parallel 3
+          cmake --build build --config Release --target Ricochey PreparerSurfaces --parallel 3
       - uses: actions/upload-artifact@v4
         with:
           name: sonde-msvc
-          path: build/Release/RicocheyMesure.exe
+          path: |
+            build/Release/RicocheyMesure.exe
+            build/Release/PreparerSurfaces.exe
           if-no-files-found: error
           retention-days: 7
-      - name: Contrôler le cycle affiché sur WARP avec la file de sauvegarde
+      - name: Recalculer chaque surface puis comparer les pixels décodés
         run: |
-          $d = (New-Item -ItemType Directory -Path mesures).FullName
-          $exe = (Get-Item build/Release/RicocheyMesure.exe).FullName
-          (Get-FileHash $exe).Hash
-          $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "--mesurer-warp --journal `"$d\vol.log`""
-          Get-Content mesures/vol.log
-          if ($proc.ExitCode -ne 0) {throw "Diagnostic WARP $($proc.ExitCode)"}
+          New-Item -ItemType Directory -Path mesures
+          Copy-Item build/Release variante -Recurse
+          Move-Item variante/Ressources/Surfaces variante/originaux
+          .\build\Release\PreparerSurfaces.exe variante/originaux variante/Ressources/Surfaces | Tee-Object mesures/pixels.txt
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          if ((Get-ChildItem variante/Ressources/Surfaces/*.png).Count -ne 40) {throw 'Nombre de surfaces'}
+          if ((Get-FileHash build/Release/RicocheyMesure.exe).Hash -ne (Get-FileHash variante/RicocheyMesure.exe).Hash) {throw 'Executables differents'}
+      - name: Comparer deux parcours en fenêtre, sans relecture par image
+        run: |
+          foreach ($nom in @('original','prepare')) {
+            $d = (New-Item -ItemType Directory -Path "mesures/$nom").FullName
+            $base = if ($nom -eq 'original') {'build/Release'} else {'variante'}
+            $exe = (Get-Item "$base/RicocheyMesure.exe").FullName
+            (Get-FileHash $exe).Hash
+            $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "--mesurer-warp --journal `"$d\vol.log`""
+            Get-Content "$d/vol.log" -Tail 6
+            if ($proc.ExitCode -ne 0) {throw "Diagnostic WARP $($proc.ExitCode)"}
+          }
+          $a = (Get-FileHash mesures/original/ProfilMesure/Voyage-Prisme-Loot3.sauve).Hash
+          $b = (Get-FileHash mesures/prepare/ProfilMesure/Voyage-Prisme-Loot3.sauve).Hash
+          if ($a -ne $b) {throw 'Sauvegardes divergentes'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

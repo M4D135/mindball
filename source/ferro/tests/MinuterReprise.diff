@@ -1,5 +1,5 @@
 diff --git a/source/ferro/windows/Direct3D.hpp b/source/ferro/windows/Direct3D.hpp
-index c32df0b..e7a48e5 100644
+index 9144ec1..fd9cee0 100644
 --- a/source/ferro/windows/Direct3D.hpp
 +++ b/source/ferro/windows/Direct3D.hpp
 @@ -215,0 +216 @@ class Moteur {
@@ -47,48 +47,48 @@ index c32df0b..e7a48e5 100644
 +            const auto debitQA=HorlogeQA::now();
 @@ -414,0 +449 @@ public:
 +            resizeQA=tempsQA(debitQA);
-@@ -740,0 +776 @@ public:
+@@ -741,0 +777 @@ public:
 +            presentQA=ms;
 diff --git a/source/ferro/windows/Fenetre.cpp b/source/ferro/windows/Fenetre.cpp
-index 451165a..e8aa74e 100644
+index f3b2f9d..7c3b60e 100644
 --- a/source/ferro/windows/Fenetre.cpp
 +++ b/source/ferro/windows/Fenetre.cpp
-@@ -91,0 +92 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
+@@ -92,0 +93 @@ bool lancerVoyage(Partie& jeu,const std::optional<voyage::Reprise>& reprise,bool
 +bool croiseQA=false, continuQA=false;
-@@ -92,0 +94 @@ struct Application {
+@@ -93,0 +95 @@ struct Application {
 +    double tailleQA=0., decorQA=0., hudQA=0., envoiQA=0.;
-@@ -751,0 +754,3 @@ struct Application {
+@@ -753,0 +756,3 @@ struct Application {
 +        using Mesure=win::Moteur;
 +        const auto departQA=Mesure::HorlogeQA::now();
 +        rendu->resizeQA=rendu->surfaceQA=rendu->presentQA=0;
-@@ -752,0 +758 @@ struct Application {
+@@ -754,0 +760 @@ struct Application {
 +        tailleQA=Mesure::tempsQA(departQA);
-@@ -768,0 +775,3 @@ struct Application {
+@@ -770,0 +777,3 @@ struct Application {
 +        decorQA=Mesure::tempsQA(departQA)-tailleQA;
 +        const auto debutHUD=Mesure::HorlogeQA::now();
 +        envoiQA=0.;
-@@ -776 +785,2 @@ struct Application {
+@@ -779 +788,2 @@ struct Application {
 -            if(cockpit.tracer(etat))
 +            if(cockpit.tracer(etat)){
 +                const auto transfert=Mesure::HorlogeQA::now();
-@@ -777,0 +788,2 @@ struct Application {
+@@ -780,0 +791,2 @@ struct Application {
 +                envoiQA=Mesure::tempsQA(transfert);
 +            }
-@@ -778,0 +791 @@ struct Application {
+@@ -781,0 +794 @@ struct Application {
 +        hudQA=Mesure::tempsQA(debutHUD)-envoiQA;
-@@ -3133,0 +3147,4 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3183,0 +3197,4 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +    std::ostringstream traces;
 +    traces<<"cas,phase,tick,w,h,total,dimensions,resizebuffers,scene,hud,envoi,surfaces,present\n";
 +    char codeQA='?',phaseQA='?';
 +    out<<"Mode croise="<<croiseQA<<" continu="<<continuQA<<std::endl;
-@@ -3139 +3156,5 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3189 +3206,5 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 -        picImage=std::max(picImage,ms(t));
 +        const double duree=ms(t);
 +        picImage=std::max(picImage,duree);
 +        traces<<codeQA<<','<<phaseQA<<','<<a.jeu.etat().Tick<<','<<a.w<<','<<a.h<<','<<duree
 +              <<','<<a.tailleQA<<','<<a.rendu->resizeQA<<','<<a.decorQA<<','<<a.hudQA<<','<<a.envoiQA
 +              <<','<<a.rendu->surfaceQA<<','<<a.rendu->presentQA<<'\n';
-@@ -3146 +3167,10 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3196 +3217,10 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 -        if(!a.rendu)a.rendu=std::make_unique<win::Moteur>(f,!afficher||warp,ressources());
 +        codeQA=cas;phaseQA='I';
 +        if(!a.rendu){
@@ -100,33 +100,33 @@ index 451165a..e8aa74e 100644
 +               <<" compilations="<<win::Moteur::compilationsQA<<std::endl;
 +            libre();
 +        }
-@@ -3169,0 +3200,4 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3219,0 +3250,4 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +        phaseQA='V';
 +        double pasMax=0.;
 +        const auto chronoVol=Horloge::now();
 +        int imagesVol=0;
-@@ -3171 +3205,3 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3221 +3255,3 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 -            if(afficher&&i%60==0){
 +            if(afficher&&(continuQA?i%2==0:i%60==0)){
 +                if(continuQA)std::this_thread::sleep_until(chronoVol+std::chrono::microseconds(1000000LL*i/120));
 +                ++imagesVol;
-@@ -3184,0 +3221 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3234,0 +3271 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +            pasMax=std::max(pasMax,ms(debut));
-@@ -3192,0 +3230,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3242,0 +3280,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +            out<<"CALCUL "<<cas<<" pas_max_ms="<<pasMax<<" vol_ms="<<ms(chronoVol)<<" rendus="<<imagesVol<<std::endl;
 +            phaseQA='A';
-@@ -3215 +3254,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3265 +3304,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 -        const auto dimensions=ordre=='T'?MAKELPARAM(440,680):MAKELPARAM(640,414);
 +        const bool portraitQA=!continuQA&&(croiseQA?cas=='R':cas=='T');
 +        const auto dimensions=portraitQA?MAKELPARAM(440,680):MAKELPARAM(640,414);
-@@ -3245,0 +3286 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3295,0 +3336 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +                const auto actionQA=Horloge::now();
-@@ -3246,0 +3288,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3296,0 +3338,2 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +                if(!a.suiteV3||a.avisV3==Avis::Echec)
 +                    out<<"ACTION "<<cas<<" fin_ms="<<ms(actionQA)<<std::endl;
-@@ -3269,0 +3313 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3319,0 +3363 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +            phaseQA='E';
-@@ -3310,0 +3355,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
+@@ -3360,0 +3405,7 @@ int essaiRepriseEnCours(HINSTANCE programme,const std::filesystem::path& log,boo
 +    if(!win::Moteur::sansCacheQA){
 +        win::Moteur::verifierCache(racine/L"source-test.hlsl");
 +        out<<"OK cache source identique, modifiee, absente"<<std::endl;
@@ -134,9 +134,9 @@ index 451165a..e8aa74e 100644
 +    std::ofstream fichierQA(log.parent_path()/(log.stem().wstring()+L".csv"));
 +    fichierQA<<traces.str();fichierQA.flush();
 +    verifier(bool(fichierQA),"Mesure absente");
-@@ -3443,0 +3495,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3494,0 +3546,3 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 +        if(ac==L"--sans-cache-qa"){win::Moteur::sansCacheQA=true;continue;}
 +        if(ac==L"--croise-qa"){croiseQA=true;continue;}
 +        if(ac==L"--continu-qa"){continuQA=true;continue;}
-@@ -3460,0 +3515 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
+@@ -3511,0 +3566 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 +    if(!controleReprise||!affichageReprise||(continuQA&&(warp||croiseQA)))return 2;

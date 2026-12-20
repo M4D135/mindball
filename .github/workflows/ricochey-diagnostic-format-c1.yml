@@ -1,7 +1,7 @@
 name: Ricochey C1 • Recréation du moteur au retour du titre
 on:
   push:
-    branches: ['codex/candidat-c1-diagnostic-format-win']
+    branches: ['codex/candidat-c1-verre-win']
 permissions:
   contents: read
 jobs:

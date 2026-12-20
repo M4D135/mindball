@@ -54,3 +54,34 @@ jobs:
           name: fenetre-warp
           path: mesures
           retention-days: 7
+
+  caisse:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source/ferro
+      - name: Compiler le contrôle graphique de la caisse avec poses de test
+        run: |
+          cmake -S source/ferro/windows -B build -A x64 -DRICOCHEY_VIRAGES_LOCAL=ON -DRICOCHEY_VOYAGE_VIRAGE=ON -DRICOCHEY_CANDIDAT_VOYAGE=ON -DRICOCHEY_MESURE_FENETRE=ON -DRICOCHEY_PARITE_QA=ON
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cmake --build build --config Release --target Ricochey ServiceCaisseVoyage --parallel 3
+      - name: Tester la caisse par commande directe puis souris Win32 et Present
+        run: |
+          $d = (New-Item -ItemType Directory -Path caisse).FullName
+          .\build\Release\ServiceCaisseVoyage.exe
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          $exe = (Get-Item build/Release/RicocheyMesure.exe).FullName
+          $proc = Start-Process -FilePath $exe -WorkingDirectory $d -PassThru -Wait -ArgumentList "--mesurer-caisse-warp --journal `"$d\vol.log`""
+          Get-Content "$d/vol.log"
+          if ($proc.ExitCode -ne 0) {throw "Caisse WARP $($proc.ExitCode)"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caisse-fenetre
+          path: |
+            caisse
+            build/Release/RicocheyMesure.exe
+          retention-days: 7

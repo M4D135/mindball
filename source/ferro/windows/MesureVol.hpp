@@ -1,5 +1,5 @@
 #pragma once
-// Mesure locale du client Windows. Pas de relecture de texture, aucune commande
+// Mesure locale du client Windows. Sans relecture en vol (3 captures dans la recette caisse), aucune commande
 // adressée au bureau, pas de sortie sur le profil du jeu.
 int diagnosticVol(HINSTANCE instance) {
     using namespace chronovol;
@@ -7,8 +7,13 @@ int diagnosticVol(HINSTANCE instance) {
     auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     if(!argv||argc!=4||std::wstring_view(argv[2])!=L"--journal")return 2;
     const std::wstring_view choix(argv[1]);
-    const bool logiciel=choix==L"--mesurer-warp"||choix==L"--mesurer-warp-dynamique"||choix==L"--mesurer-warp-file1";
-    if(!logiciel&&choix!=L"--mesurer-vol"&&choix!=L"--mesurer-vol-dynamique"&&choix!=L"--mesurer-vol-file1")return 2;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    const bool caisse=choix==L"--mesurer-caisse"||choix==L"--mesurer-caisse-warp";
+#else
+    constexpr bool caisse=false;
+#endif
+    const bool logiciel=(caisse&&choix==L"--mesurer-caisse-warp")||choix==L"--mesurer-warp"||choix==L"--mesurer-warp-dynamique"||choix==L"--mesurer-warp-file1";
+    if(!caisse&&!logiciel&&choix!=L"--mesurer-vol"&&choix!=L"--mesurer-vol-dynamique"&&choix!=L"--mesurer-vol-file1")return 2;
     const bool fileCourte=choix.ends_with(L"-file1");
     dynamique=choix.ends_with(L"-dynamique");
     const unsigned objectif=logiciel?6000u:14400u;
@@ -89,7 +94,53 @@ int diagnosticVol(HINSTANCE instance) {
         auto debut=H::now(),ancien=debut,titre=debut,perte=debut;
         unsigned pas=0,prises=0,echecs=0,sections=0;
         bool attente=false;
-        while(pas<objectif&&ms(debut)<160000.){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(caisse){
+            // Le point d'approche provient du test CPU existant. Ensuite, le
+            // client reçoit la position de souris entière et traite chaque pas.
+            exiger(a.attendreV3(),"Ecriture initiale");
+            const auto sauvegarde=a.depotV3.lire().point;
+            a.jeu=Partie{};a.effets={};a.relacher();
+            RECT portrait{0,0,440,680};
+            AdjustWindowRectEx(&portrait,WS_OVERLAPPEDWINDOW,TRUE,DWORD(GetWindowLongPtrW(f,GWL_EXSTYLE)));
+            exiger(SetWindowPos(f,nullptr,18,18,portrait.right-portrait.left,portrait.bottom-portrait.top,SWP_NOZORDER|SWP_NOACTIVATE)&&a.w==440&&a.h==680,"Portrait 440x680");
+            verifierCaisseVoyage(a.jeu,[&](int n){
+                const auto avant=a.jeu.trajectoireQA();
+                const auto& texte=a.cockpit.aideAffichee();
+                if(n<21)exiger(texte==L"DÉPLACE LA RAQUETTE POUR SERVIR"&&a.cockpit.aideComplete(),"Aide absente ou tronquee");
+                else exiger(texte.empty()&&!a.cockpit.aideComplete(),"Aide encore affichee");
+                // Image témoin distincte après Present, sans la chronométrer.
+                a.dessiner(0.f,true,false);
+                exiger(a.rendu->couleurs(log.parent_path()/("caisse-"+std::to_string(n)+".bmp"))>100,"Capture vide");
+                exiger(a.jeu.trajectoireQA()==avant,"Etat modifie par capture");
+                out<<"CAISSE S38 pas="<<n<<" vies="<<a.jeu.etat().Lives<<" attente="<<a.jeu.etat().bServiceDiffere
+                   <<" aide="<<a.cockpit.aideComplete()<<std::endl;
+            },[&](const FRicocheyInputFrame& cmd){
+                exiger(libre()&&GetForegroundWindow()!=f&&IsWindowVisible(f)&&!IsIconic(f),"Interruption utilisateur");
+                MSG msg;
+                while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                    exiger(msg.message!=WM_QUIT,"Fermeture de la fenetre");
+                    TranslateMessage(&msg);DispatchMessageW(&msg);
+                }
+                const int x=int(std::lround((1.+cmd.PaddleX)*a.w*.5)),y=int(std::lround((1.-cmd.PaddleY)*a.h*.5));
+                image={};++numero;
+                const auto t=H::now();image.t=ms(debut);
+                const auto tick=a.jeu.etat().Tick;
+                SendMessageW(f,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+                {Montre m(image.pas,"simulation");exiger(a.pas()&&a.jeu.etat().Tick==tick+1,"Pas interrompu");}
+                a.dessiner(1.f/120.f);
+                exiger(image.code==S_OK,"Image non presentee");
+                ++pas;++visibles;
+                const auto& e=a.jeu.etat();
+                image.n=1;image.tick=e.Tick;image.z=e.Travel;image.s=e.Stage+1;image.vies=e.Lives;image.bloque=e.bServiceDiffere;
+                image.total=ms(t);image.scene-=image.gpu+image.hud;image.hud-=image.transfert+image.gdi;image.gpu-=image.present+image.textures;
+                lignes.push_back(image);
+                out<<"WIN32 x="<<x<<" y="<<y<<" tick="<<e.Tick<<" vies="<<e.Lives<<" attente="<<e.bServiceDiffere<<" hr="<<image.code<<std::endl;
+            });
+            exiger(pas==21&&visibles==pas&&a.depotV3.lire().point==sauvegarde,"Recette caisse incomplete");
+        }
+#endif
+        while(!caisse&&pas<objectif&&ms(debut)<160000.){
             if(!libre()||GetForegroundWindow()==f||IsIconic(f)||!IsWindowVisible(f)){out<<"Interruption utilisateur"<<std::endl;code=9;break;}
             auto t=H::now();image={};image.t=ms(debut);++numero;
             {
@@ -159,7 +210,7 @@ int diagnosticVol(HINSTANCE instance) {
         exiger(!a.actif&&!a.echecV3&&a.depotV3.lire().point==a.lectureV3.point,"Erreur retour titre");
         out<<"BILAN frames="<<lignes.size()<<" pas="<<pas<<" sas="<<sections<<" R="<<prises<<" T_ms="<<ms(retour)<<" duree_ms="<<ms(debut)<<std::endl;
         out<<"Present S_OK="<<visibles<<std::endl;
-        if(!code)exiger(pas>=objectif&&sections>=2&&prises&&visibles,"Parcours incomplet ou aucune presentation");
+        if(!code&&!caisse)exiger(pas>=objectif&&sections>=2&&prises&&visibles,"Parcours incomplet ou aucune presentation");
     }catch(const std::exception& e){out<<"ARRET "<<e.what()<<" phase="<<phase.load()<<std::endl;code=5;}
     fini=true;veille.join();
     std::ofstream csv("images.tsv");

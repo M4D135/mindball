@@ -6,8 +6,8 @@
 
 // Réduction de PlaytestVoyage -20 compact, Voyage, section 38,
 // caisse l36_o01. Seul l'état d'approche est placé par la recette.
-template<class Observation>
-void verifierCaisseVoyage(Partie& p,Observation observer){
+template<class Observation,class Avancer>
+void verifierCaisseVoyage(Partie& p,Observation observer,Avancer avancer){
     const auto verifier=[](bool ok,const char* message){
         if(!ok)throw std::runtime_error(message);
     };
@@ -30,7 +30,7 @@ void verifierCaisseVoyage(Partie& p,Observation observer){
     const auto& e=p.etat();
     unsigned pertes=0;
     const auto pas=[&]{
-        p.pas(in);
+        avancer(in);
         for(const auto& evt:p.evenements()){
             pertes+=evt.Type==ERicocheySimEvent::PaddleMiss;
             verifier(evt.Type!=ERicocheySimEvent::PaddleCatch&&evt.Type!=ERicocheySimEvent::ObstacleHit,
@@ -50,4 +50,9 @@ void verifierCaisseVoyage(Partie& p,Observation observer){
     verifier(!FRicocheyLevelPack::ObstacleContainsBall(o,{e.Ball.X*(m.X-r),-e.Ball.Y*(m.Y-r)},p.temps(),m,r),
              "Nouveau service a l'interieur de la caisse");
     observer(21);
+}
+
+template<class Observation>
+void verifierCaisseVoyage(Partie& p,Observation observer){
+    verifierCaisseVoyage(p,observer,[&](const FRicocheyInputFrame& in){p.pas(in);});
 }

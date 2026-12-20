@@ -6,6 +6,10 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#ifdef RICOCHEY_VIRAGES_LOCAL
+// Charger les déclarations COM avant que Direct3D.hpp libère son::interface.
+#include <dxgi1_2.h>
+#endif
 #include "Direct3D.hpp"
 #include "HorlogePas.hpp"
 #include "Accueil.hpp"

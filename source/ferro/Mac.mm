@@ -302,8 +302,6 @@ struct PorteGPU {
 #ifdef RICOCHEY_VIRAGES_LOCAL
     std::unique_ptr<virageslocal::Session> virages;
     bool impulsionLocale;
-    NSDictionary* styleVirages;
-    NSDictionary* stylePont;
     bool recetteMenu,retourMenu,mesureLocale,padSon,ancienY,bloquePad;
     unsigned framesLocales;
     std::shared_ptr<PresentationsVirages> presentations;
@@ -751,17 +749,6 @@ struct PorteGPU {
         bitume::verifier(prismesSas[f]!=nil,"Prismes de sas indisponibles");
     }
 #ifdef RICOCHEY_VIRAGES_LOCAL
-    // Conserver les polices pendant tout le vol. Un fournisseur AppKit
-    // indisponible ne doit jamais introduire de nil dans un littéral.
-    auto texte=[&](NSFont* police,NSColor* fond){
-        NSMutableDictionary* style=[NSMutableDictionary new];
-        style[NSFontAttributeName]=police?:[NSFont systemFontOfSize:12];
-        style[NSForegroundColorAttributeName]=NSColor.whiteColor;
-        if(fond)style[NSBackgroundColorAttributeName]=fond;
-        return [style copy];
-    };
-    styleVirages=texte([NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium],nil);
-    stylePont=texte([NSFont boldSystemFontOfSize:13],[NSColor colorWithRed:.06 green:.28 blue:.36 alpha:1]);
     if(virageslocal::cache()){
         const auto t=virageslocal::Horloge::now();
         // Même scène de départ que V. Aucune écriture dans la partie active.
@@ -815,6 +802,7 @@ struct PorteGPU {
     return actif;
 }
 -(void)perdrePremierPlan{
+    menu.relacher();
     // Perdre le focus (notifications, autre fenêtre) n'est pas quitter
     // un vol demandé explicitement. La démo d'attente reste annulable.
     if(!attract.presentation())[self gesteAttract];
@@ -1381,11 +1369,11 @@ struct PorteGPU {
     menu.effacerFocus();
     [self mettreSouris:e];
     const auto p=[self convertPoint:e.locationInWindow fromView:nil];
-    auto c=menu.clic(p.x,p.y);
+    auto c=menu.presser(p.x,p.y);
     if(c.action!=ui::Action::Aucune){[self agir:c];return;}
     if(etat.ecran==ui::Ecran::Jeu)avance=lance=YES;
 }
--(void)mouseUp:(NSEvent*)e{avance=NO;}
+-(void)mouseUp:(NSEvent*)e{menu.relacher();avance=NO;}
 -(void)rightMouseDown:(NSEvent*)e{
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(defiAutoriseQA){[self mettreSouris:e];defiServiceQA=true;return;}
@@ -3623,14 +3611,6 @@ struct PorteGPU {
         affichage.planExterieurDemo=montrerNavette;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(defiActif){
-            auto ctx=[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES];
-            [NSGraphicsContext saveGraphicsState];[NSGraphicsContext setCurrentContext:ctx];
-#ifdef RICOCHEY_VIRAGES_LOCAL
-            NSDictionary* style=styleVirages;
-#else
-            NSDictionary* style=@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightMedium],
-                                  NSForegroundColorAttributeName:NSColor.whiteColor};
-#endif
             NSString* titre=defiQA->etat().termine?@"Bille perdue · R recommence":
                 etat.ecran==E::Pause?@"En pause · Échap reprend":@"Défi des virages · QA";
             if(navetteVolumeQA){
@@ -3647,19 +3627,17 @@ struct PorteGPU {
                 etat.ecran==E::Pause?@"Pause · Échap reprend · T pour le pont":
                 @"Virages · T pour le pont";
 #endif
-            [titre drawAtPoint:NSMakePoint(16,14) withAttributes:style];
-            [@"A/Espace avance · X/Entrée sert/attrape · Stick/souris · Menu/Échap"
-                drawAtPoint:NSMakePoint(16,a.height-27) withAttributes:style];
-            [NSGraphicsContext restoreGraphicsState];
+            ui::Menu::bandeauQA(toile.ctx,12,10,std::min(330.,a.width-24),titre.UTF8String,etat);
+            ui::Menu::bandeauQA(toile.ctx,12,a.height-36,std::min(530.,a.width-24),
+                "A/Espace avance · X/Entrée sert/attrape · Stick/souris · Menu/Échap",etat);
         }else
 #endif
         menu.dessiner(toile.ctx,a.width,a.height,affichage,partie);
 #ifdef RICOCHEY_VIRAGES_LOCAL
         if(etat.ecran==E::Titre){
-            [NSGraphicsContext saveGraphicsState];
-            [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:toile.ctx flipped:YES]];
-            [@" V / Y   VIRAGES  ·  LOCAL " drawAtPoint:NSMakePoint(a.width*.245,10) withAttributes:stylePont];
-            [NSGraphicsContext restoreGraphicsState];
+            const bool portrait=a.height>a.width;
+            ui::Menu::bandeauQA(toile.ctx,portrait?a.width*.64:a.width*.23,portrait?a.height*.098:10,
+                std::min(190.,a.width*(portrait?.32:.30)),"V / Y   VIRAGES  ·  LOCAL",etat);
         }
 #endif
         [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:CGBitmapContextGetData(toile.ctx) bytesPerRow:w*4];
@@ -4186,8 +4164,9 @@ int main(int argc,char** argv){
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
                     std::getenv("RICOCHEY_QA_CADENCE")?1024:
-                    std::getenv("RICOCHEY_QA_MANETTE")?80:
 #endif
+                    // Le scénario manette commun se termine à l’image 76.
+                    std::getenv("RICOCHEY_QA_MANETTE")?80:
                     (std::getenv("RICOCHEY_QA_MENU_VIRAGES")||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
                 for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;

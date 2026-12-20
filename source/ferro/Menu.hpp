@@ -67,20 +67,25 @@ public:
     void tempsEffets(float dt);
     void pas(const Partie& jeu); // après chaque pas, même si la vue affiche à 60 Hz
     Clic clic(double x, double y) const;
+    Clic presser(double x,double y);
+    void relacher(){appui=CGRectZero;}
     bool tabuler(Ecran courant,int direction,Vol vol);
     Clic confirmerFocus(Ecran courant) const;
     void effacerFocus(){focusIndex=-1;}
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     // Stimulus visuel isolé : ne touche ni au score ni à la simulation.
+    static void bandeauQA(CGContextRef ctx,double x,double y,double largeur,const char* libelle,const Etat& etat);
     void signalMaxQA(){impact=danger=victoire=1.f;}
 #endif
 private:
+    Clic chercher(double x,double y,CGRect* cible) const;
     bool clavier(const Clic&) const;
     void dessinerFocus(CGContextRef) const;
     struct Zone { CGRect rect; Clic clic; };
     std::vector<Zone> zones;
     Ecran ecranZones=Ecran::Titre;
     int focusIndex=-1;
+    CGRect appui=CGRectZero;
     consignevoyage::Rappel rappel;
     int dernierStage = -1, dernierScore = 0, dernierCombo = 0;
     float impact = 0, danger = 0, victoire = 0;

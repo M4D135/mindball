@@ -232,12 +232,20 @@ fragment half4 verrePanneau(Glyph f [[stage_in]],texture2d<half> scene [[texture
     const float masque=1.f-smoothstep(-1.25f,0.f,sd);
     if(masque<=0.f)return half4(0.f);
     const float epaule=smoothstep(-18.f,-1.f,sd);
-    const float2 direction=p/max(1.f,length(p));
-    const float2 uv=cadre.xy+f.uv*cadre.zw-direction*epaule*px*4.f;
-    float3 c=float3(scene.sample(bord,uv).rgb)*.32f;
-    const float2 dx=float2(6.f*px.x,0.f),dy=float2(0.f,6.f*px.y);
+    // Normale du bord arrondi, y compris au raccord des coins. Le verre
+    // réfracte le décor sans décaler le texte, composé ensuite par le HUD.
+    const float2 cote=max(d,0.f);
+    const float2 axe=d.x>d.y?float2(1.f,0.f):float2(0.f,1.f);
+    const float2 direction=sign(p)*(length(cote)>.001f?cote/max(.001f,length(cote)):axe);
+    const float2 uv=cadre.xy+f.uv*cadre.zw-direction*epaule*px*6.f;
+    // Diffusion en neuf points, poids séparables [1 2 1] / 4.
+    const float rayon=clamp(mesure.z*.24f,3.f,10.f);
+    const float2 dx=float2(rayon*px.x,0.f),dy=float2(0.f,rayon*px.y);
+    float3 c=float3(scene.sample(bord,uv).rgb)*.25f;
     c+=(float3(scene.sample(bord,uv-dx).rgb)+float3(scene.sample(bord,uv+dx).rgb)+
-        float3(scene.sample(bord,uv-dy).rgb)+float3(scene.sample(bord,uv+dy).rgb))*.17f;
+        float3(scene.sample(bord,uv-dy).rgb)+float3(scene.sample(bord,uv+dy).rgb))*.125f;
+    c+=(float3(scene.sample(bord,uv-dx-dy).rgb)+float3(scene.sample(bord,uv+dx-dy).rgb)+
+        float3(scene.sample(bord,uv-dx+dy).rgb)+float3(scene.sample(bord,uv+dx+dy).rgb))*.0625f;
     c*=exp2(mesure.w);
     c=(c*(2.51f*c+.03f))/(c*(2.43f*c+.59f)+.14f);
     const float l=dot(c,float3(.2126f,.7152f,.0722f));

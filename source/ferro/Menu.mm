@@ -28,9 +28,13 @@ bool Etat::disponible() const {
     return mode>=0&&mode<=4&&FRicocheyModeCatalog::CanStart(ERicocheyRunMode(mode),infini);
 }
 
-Clic Menu::clic(double x, double y) const {
+Clic Menu::clic(double x,double y) const {return chercher(x,y,nullptr);}
+Clic Menu::presser(double x,double y){return chercher(x,y,&appui);}
+Clic Menu::chercher(double x,double y,CGRect* cible) const {
+    if(cible)*cible=CGRectZero;
     for (auto it=zones.rbegin(); it!=zones.rend(); ++it) {
         if (!CGRectContainsPoint(it->rect, CGPointMake(x,y))) continue;
+        if(cible)*cible=it->rect;
         Clic c = it->clic;
         if (c.valeur == -1 && (c.action == Action::Effets || c.action == Action::Musique || c.action == Action::Sensibilite)) {
             const double t=std::clamp((x-it->rect.origin.x)/it->rect.size.width,0.,1.);
@@ -95,6 +99,19 @@ Clic Menu::confirmerFocus(Ecran courant) const {
     return clavier(c)?c:Clic{};
 }
 void Menu::dessinerFocus(CGContextRef ctx) const {
+    // Retour d’appui fixe, sans déplacement de la cible ni animation.
+    if(appui.size.width>=8&&appui.size.height>=8){
+        const auto r=CGRectInset(appui,2,2);
+        const auto rayon=std::min({18.,r.size.width*.47,r.size.height*.47});
+        auto chemin=CGPathCreateWithRoundedRect(r,rayon,rayon,nullptr);
+        CGContextSaveGState(ctx);
+        CGContextSetRGBFillColor(ctx,.01,.04,.11,.21);
+        CGContextSetRGBStrokeColor(ctx,.76,1.,.98,.93);
+        CGContextSetLineWidth(ctx,1.8);
+        CGContextAddPath(ctx,chemin);CGContextDrawPath(ctx,kCGPathFillStroke);
+        CGContextRestoreGState(ctx);
+        CGPathRelease(chemin);
+    }
     if(confirmerFocus(ecranZones).action==Action::Aucune)return;
     const auto r=zones[focusIndex].rect;
     if(r.size.width<8||r.size.height<8)return;
@@ -103,7 +120,7 @@ void Menu::dessinerFocus(CGContextRef ctx) const {
     CGContextSaveGState(ctx);
     CGContextSetRGBStrokeColor(ctx,.01,.025,.048,.96); CGContextSetLineWidth(ctx,5);
     const auto dedans=CGRectInset(r,3,3);
-    const double rayon=std::min({11.,dedans.size.width*.25,dedans.size.height*.32});
+    const double rayon=std::min({19.,dedans.size.width*.47,dedans.size.height*.47});
     auto chemin=CGPathCreateWithRoundedRect(dedans,rayon,rayon,nullptr);
     CGContextAddPath(ctx,chemin);CGContextStrokePath(ctx);
     CGContextSetRGBStrokeColor(ctx,.93,1,.95,1); CGContextSetLineWidth(ctx,2);
@@ -152,7 +169,7 @@ const FLinearColor Green(0.05f, 0.96f, 0.28f, 1.00f);
 const FLinearColor Orange(1.00f, 0.50f, 0.00f, 1.00f);
 const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
-const FLinearColor BlackPanel(0.002f, 0.008f, 0.015f, 0.94f);
+
 
 // Le menu, le HUD, la bille de vie et les
 // afficheurs sont dessinés avec les données de la simulation.
@@ -181,18 +198,6 @@ struct FDrawCanvas {
     CGRect Rect(double x,double y,double w,double h) const {
         return CGRectMake(x*sx,y*sy,w*sx,h*sy);
     }
-    void fondCarte(double w,double h) {
-        // Fond de navigation dessiné en coordonnées locales : aucune image
-        // externe. Discret pour laisser la carte et ses libellés lisibles.
-        const FLinearColor bas(.006f,.012f,.026f,1),rideau(.019f,.029f,.054f,1);
-        for(int i=0;i<24;++i){
-            const float p=float(i)/23.f;
-            const auto c=FLinearColor(std::lerp(rideau.R,bas.R,p),std::lerp(rideau.G,bas.G,p),
-                                      std::lerp(rideau.B,bas.B,p),1);
-            encre(c);
-            CGContextFillRect(ctx,CGRectMake(0,i*h/24,w,h/24+1));
-        }
-    }
     void encre(FLinearColor c) {
         CGContextSetRGBFillColor(ctx,srgb(c.R),srgb(c.G),srgb(c.B),c.A);
     }
@@ -209,35 +214,79 @@ struct FDrawCanvas {
         trait(c,e);
         CGContextStrokeRect(ctx,CGRectInset(Rect(x,y,w,h),e*k/2,e*k/2));
     }
+    // Tous les tracés partagent le même relief, du grand panneau de pause
+    // au rappel de service. Aucun pixel de la scène n'est relu sur le CPU.
     void Verre(double x,double y,double w,double h,double rayon,FLinearColor accent,
-               bool actif=false,float alpha=.80f){
-        if(w<=2||h<=2)return;
-        const auto r=Rect(x,y,w,h);
-        rayon=std::min({rayon*k,r.size.width*.49,r.size.height*.49});
-        auto p=CGPathCreateWithRoundedRect(CGRectInset(r,.6,.6),rayon,rayon,nullptr);
+               bool actif=false,float alpha=.80f,float presence=1.f,bool lumineux=false){
+        if(w<=2||h<=2||presence<=0.f)return;
+        const auto place=Rect(x,y,w,h);
+        const CGFloat traitFin=std::clamp(k*.92,.8,1.65);
+        const auto r=CGRectInset(place,traitFin*.6,traitFin*.6);
+        if(r.size.width<1||r.size.height<1)return;
+        rayon=std::min({rayon*k,r.size.width*.5,r.size.height*.5});
+        auto p=CGPathCreateWithRoundedRect(r,rayon,rayon,nullptr);
+        static auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        auto lumiere=[&](const CGFloat *couleurs,const CGFloat *points,size_t n,CGPoint a,CGPoint b){
+            auto g=CGGradientCreateWithColorComponents(espace,couleurs,points,n);
+            CGContextDrawLinearGradient(ctx,g,a,b,kCGGradientDrawsBeforeStartLocation|kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(g);
+        };
+        // Surface teintée par la famille du contrôle. Le contraste ne
+        // dépend jamais de la luminosité de la salle derrière le texte.
+        const auto clair=lumineux?melange(accent,Ink,.47f):
+            melange({.026f,.066f,.115f,1},accent,actif?.18f:.037f);
+        const auto sombre=lumineux?melange(accent,{.18f,.32f,.40f,1},.14f):
+            melange({.003f,.012f,.032f,1},accent,actif?.032f:.004f);
+        const auto pied=lumineux?accent:melange(sombre,accent,actif?.07f:.016f);
+        const CGFloat a=solide?1.:lumineux?.94:alpha;
+        const CGFloat surface[]{srgb(clair.R),srgb(clair.G),srgb(clair.B),a,
+                               srgb(sombre.R),srgb(sombre.G),srgb(sombre.B),a,
+                               srgb(pied.R),srgb(pied.G),srgb(pied.B),a};
+        const CGFloat etapes[]{0,.71,1};
+        const auto hg=r.origin,bd=CGPointMake(CGRectGetMaxX(r),CGRectGetMaxY(r));
+        CGContextSaveGState(ctx);
+        CGContextSetAlpha(ctx,presence);
+        if(!solide&&h>44&&w>160){
+            // Le filet d'ombre porte seulement sur les grands panneaux.
+            CGContextSaveGState(ctx);
+            CGContextTranslateCTM(ctx,0,2*k);
+            CGContextSetRGBStrokeColor(ctx,.002,.013,.047,.22);
+            CGContextSetLineWidth(ctx,3*k);
+            CGContextAddPath(ctx,p);CGContextStrokePath(ctx);
+            CGContextRestoreGState(ctx);
+        }
         CGContextSaveGState(ctx);
         CGContextAddPath(ctx,p);CGContextClip(ctx);
-        const auto clair=melange({.028f,.052f,.084f,1},accent,actif?.18f:.055f);
-        const auto sombre=melange({.006f,.012f,.026f,1},accent,actif?.065f:.012f);
-        const auto a=solide?1.f:alpha;
-        const CGFloat couleur[]{srgb(clair.R),srgb(clair.G),srgb(clair.B),a,
-                            srgb(sombre.R),srgb(sombre.G),srgb(sombre.B),a};
-        static auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        auto degrade=CGGradientCreateWithColorComponents(espace,couleur,nullptr,2);
-        CGContextDrawLinearGradient(ctx,degrade,CGPointMake(CGRectGetMidX(r),CGRectGetMinY(r)),
-                   CGPointMake(CGRectGetMidX(r),CGRectGetMaxY(r)),0);
-        CGGradientRelease(degrade);
-        // Une seule peau, une réflexion haute, pas de cadres empilés.
+        lumiere(surface,etapes,3,hg,CGPointMake(hg.x,bd.y));
         if(!solide){
-            const auto reflex=CGRectMake(r.origin.x,r.origin.y,r.size.width,r.size.height*.18);
-            CGContextSetRGBFillColor(ctx,1.,1.,1.,actif?.085f:.042f);
-            CGContextFillRect(ctx,reflex);
+            // Reflet diffus coupé en biseau. Le bombé ne constitue
+            // jamais une seconde plaque opaque au-dessus des libellés.
+            const CGFloat reflets[]{.88,.99,1.,.16, .86,.96,1.,.028, .65,.93,1.,0.};
+            const CGFloat coupe[]{0,.36,1};
+            lumiere(reflets,coupe,3,hg,CGPointMake(hg.x+r.size.width*.08,hg.y+r.size.height*.45));
         }
         CGContextRestoreGState(ctx);
-        const auto bord=melange({.26f,.39f,.49f,solide?.90f:.68f},accent,actif?.63f:.12f);
-        trait(bord,actif?1.4:1.);
-        CGContextAddPath(ctx,p);CGContextStrokePath(ctx);
+        // Une seule tranche spéculaire continue, claire en haut à gauche,
+        // reprise plus discrètement à droite au bas de la courbe.
+        const auto bord=melange({.19f,.44f,.56f,1},accent,actif?.89f:.34f);
+        CGContextAddPath(ctx,p);
+        CGContextSetLineWidth(ctx,traitFin*(actif?1.65:1.));
+        CGContextReplacePathWithStrokedPath(ctx);CGContextClip(ctx);
+        const CGFloat tranche[]{.94,1.,1.,.94,
+            srgb(bord.R),srgb(bord.G),srgb(bord.B),actif?.93:.67,
+            srgb(bord.R),srgb(bord.G),srgb(bord.B),actif?.72:.28,
+            .80,.97,1.,actif?.91:.64};
+        const CGFloat segments[]{0,.24,.68,1};
+        lumiere(tranche,segments,4,hg,bd);
+        CGContextRestoreGState(ctx);
         CGPathRelease(p);
+    }
+    void capsule(double x,double y,double w,double h,FLinearColor c){
+        if(w<=0||h<=0)return;
+        auto rect=Rect(x,y,w,h);
+        const auto rayon=.5*std::min(rect.size.width,rect.size.height);
+        auto p=CGPathCreateWithRoundedRect(rect,rayon,rayon,nullptr);
+        encre(c);CGContextAddPath(ctx,p);CGContextFillPath(ctx);CGPathRelease(p);
     }
     void Line(std::initializer_list<FVector2D> p,FLinearColor c,double e=1) {
         trait(c,e);
@@ -331,9 +380,7 @@ void DrawFramedButton(
     const bool bSelected = false,
     const bool bEnabled = true)
 {
-    C.Box(X, Y, W, H, bSelected ? FLinearColor(Accent.R * 0.11f, Accent.G * 0.11f, Accent.B * 0.11f, 0.96f) : BlackPanel);
-    C.Border(X, Y, W, H, bEnabled ? Accent : FLinearColor(0.16f, 0.20f, 0.25f, 1.0f), bSelected ? 3.0f : 1.5f);
-    C.Box(X + 9.0f, Y + 5.0f, W - 18.0f, 1.0f, FLinearColor(0.72f, 0.84f, 0.94f, 0.55f));
+    C.Verre(X,Y,W,H,19,bEnabled?Accent:Muted,bSelected);
     C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
 }
 // Grains natifs (sans asset généré ni chargement par frame). Les valeurs
@@ -473,17 +520,7 @@ void dessinerCockpit(FDrawCanvas& c,float w,float h,bool portrait,
         const float ix=sens<0?w*.021f:w*.979f-iw;
         const float iy=y-(portrait?57.f:55.f), ih=portrait?48.f:42.f;
         if(structure){
-            c.Box(ix+1,iy+4,iw+3,ih+2,creux); // ombre de la console sur le montant
-            const auto cg=v(ix-1,iy),cd=v(ix+iw+1,iy),cb=v(ix+iw,iy+ih),ca=v(ix,iy+ih);
-            c.QuadGradient(cg,cd,cb,ca,levre,acier,graphite,anthracite);
-            grainCockpit(c,cg,cd,cb,ca,true,.57f);
-            c.Box(ix+2,iy+3,iw-4,ih-6,creux); // joint noir, autour du verre
-            c.QuadGradient(v(ix+4,iy+5),v(ix+iw-4,iy+5),v(ix+iw-4,iy+ih-5),v(ix+4,iy+ih-5),
-                           C(.03f,.056f,.078f),C(.019f,.031f,.043f),noir,noir);
-            c.Line({v(ix+5,iy+6),v(ix+iw-5,iy+6)},reflet,.72f);
-            c.Line({v(ix+6,iy+ih-5),v(ix+iw-6,iy+ih-5)},C(.12f,.18f,.24f,.78f),.68f);
-            visCockpit(c,v(ix+2.5f,iy+ih-3.f),1.6f);
-            visCockpit(c,v(ix+iw-2.5f,iy+3.f),1.6f);
+            c.Verre(ix,iy,iw,ih,portrait?13:15,{.11f,.59f,.69f,1},false,.89f);
         }
         if(!instruments)continue;
         if(sens<0){
@@ -505,12 +542,7 @@ void dessinerCockpit(FDrawCanvas& c,float w,float h,bool portrait,
     const float panelY=y+5.f, panneauH=portrait?29.f:19.f;
     const auto signal=boost?cuivre:froid;
     if(structure){
-        c.QuadGradient(v(cx-cw*.5f-3,panelY),v(cx+cw*.5f+3,panelY),
-                       v(cx+cw*.5f,panelY+panneauH),v(cx-cw*.5f,panelY+panneauH),graphite,acier,noir,noir);
-        c.Line({v(cx-cw*.5f+1,panelY+1),v(cx+cw*.5f-1,panelY+1)},levre,.82);
-        visCockpit(c,v(cx-cw*.5f-9,panelY+7.f),2.4f);
-        visCockpit(c,v(cx+cw*.5f+9,panelY+7.f),2.4f,true);
-        c.Box(cx-cw*.5f+5,panelY+3.f,cw-10,panneauH-5.f,noir);
+        c.Verre(cx-cw*.5f,panelY,cw,panneauH,panneauH*.5,{.11f,.59f,.69f,1},false,.88f);
     }
     if(!instruments)return;
     const float barre=cw*(portrait?.60f:.73f), debut=cx-cw*.5f+8.f;
@@ -524,21 +556,21 @@ void dessinerCockpit(FDrawCanvas& c,float w,float h,bool portrait,
                portrait?10:8,boost&&!comfort?cuivre:encreEtiquette,true);
 }
 // Le grain, la visserie et la verrière ne changent pas en vol. Le fond
-// n'est rééchantillonné qu'au redimensionnement de la fenêtre.
+// est recalculé seulement si la taille ou le traitement du verre changent.
 // Trois bandes rognées préservent les pixels du centre et limitent le blit.
 struct FondCockpit {
     struct Bande {CGImageRef image=nullptr;CGRect region=CGRectZero;};
     std::array<Bande,3> bandes{};
     int largeur=0,hauteur=0;
-    bool portrait=false;
+    bool portrait=false,solide=false;
     void vider(){for(auto& b:bandes){if(b.image)CGImageRelease(b.image);b={};}}
     ~FondCockpit(){vider();}
     bool placer(FDrawCanvas& c,float w,float h,bool p){
         const int W=std::min(4096,std::max(1,int(std::lround(w*c.sx)))),
                   H=std::min(4096,std::max(1,int(std::lround(h*c.sy))));
-        if(W!=largeur||H!=hauteur||p!=portrait){
+        if(W!=largeur||H!=hauteur||p!=portrait||solide!=c.solide){
             vider();
-            largeur=W;hauteur=H;portrait=p;
+            largeur=W;hauteur=H;portrait=p;solide=c.solide;
             auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
             auto cache=CGBitmapContextCreate(nullptr,W,H,8,size_t(W)*4,espace,
                 uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
@@ -549,6 +581,7 @@ struct FondCockpit {
             CGContextSetLineJoin(cache,kCGLineJoinRound);
             CGContextSetLineCap(cache,kCGLineCapRound);
             FDrawCanvas toile(cache,W,H,w,h);
+            toile.solide=solide;
             dessinerCockpit(toile,w,h,p,0,false,false,false,false,true,false);
             auto image=CGBitmapContextCreateImage(cache);
             CGContextRelease(cache);
@@ -585,46 +618,9 @@ void DrawCockpitFrame(FDrawCanvas& c,float w,float h,bool portrait,
     const bool cache=fond.placer(c,w,h,portrait);
     dessinerCockpit(c,w,h,portrait,speed,boost,shield,comfort,palette,!cache,true);
 }
-void DrawCockpitSwitch(
-    FDrawCanvas& C,
-    const float X,
-    const float Y,
-    const float W,
-    const float H,
-    const FString& Label,
-    const FLinearColor& Accent,
-    const int32 FontSize,
-    const bool bEngaged = false)
-{
-    C.Verre(X,Y,W,H,std::min(16.f,H*.48f),Accent,bEngaged,.74f);
-    C.Centered(X,Y,W,H,Label,FontSize,Ink,true);
-}
-
-void DrawRicocheyLogo(
-    FDrawCanvas& C,
-    const float X,
-    const float Y,
-    const float W,
-    const float H,
-    const int32 FontSize,
-    const FLinearColor& CoreColor = Ink,
-    const FLinearColor& StrokeColor = FLinearColor(0.0f, 0.73f, 1.0f, 0.96f),
-    const FLinearColor& ShadowColor = FLinearColor(0.42f, 0.0f, 0.48f, 0.64f))
-{
-    C.Centered(X + 6.0f, Y + 5.0f, W, H, TEXT("RICOCHEY"), FontSize,
-        ShadowColor, true);
-    const FVector2D StrokeOffsets[] = {
-        FVector2D(-3.0f, 0.0f), FVector2D(3.0f, 0.0f),
-        FVector2D(0.0f, -3.0f), FVector2D(0.0f, 3.0f),
-        FVector2D(-2.0f, -2.0f), FVector2D(2.0f, -2.0f),
-        FVector2D(-2.0f, 2.0f), FVector2D(2.0f, 2.0f),
-    };
-    for (const FVector2D& Offset : StrokeOffsets)
-    {
-        C.Centered(X + Offset.X, Y + Offset.Y, W, H, TEXT("RICOCHEY"), FontSize,
-            StrokeColor, true);
-    }
-    C.Centered(X, Y, W, H, TEXT("RICOCHEY"), FontSize, CoreColor, true);
+void boutonPause(FDrawCanvas& c,float x,float y,float w,float h){
+    c.Verre(x,y,w,h,std::min(16.f,h*.48f),{.35f,.62f,1.f},false,.74f);
+    for(float dx:{-5.f,1.75f})c.capsule(x+w*.5f+dx,y+h*.27f,3.25f,h*.46f,Ink);
 }
 
 float LedWidth(const int32 Digits, const float Height)
@@ -739,6 +735,48 @@ CGImageRef imageDuPont(){
     return image;
 }
 
+// La couleur indirecte du pont vient de l'illustration embarquée. La
+// miniature filtrée est calculée une fois, même sur un écran Retina.
+void fondDuPont(FDrawCanvas& c,float w,float h){
+    const auto rectangle=c.Rect(0,0,w,h);
+    c.Box(0,0,w,h,{.003f,.008f,.025f,1.f});
+    if(c.solide)return;
+    static const auto diffusion=[]() -> CGImageRef {
+        const auto source=imageDuPont();
+        if(!source)return nullptr;
+        auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        auto pixels=CGBitmapContextCreate(nullptr,18,12,8,0,espace,kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(espace);
+        if(!pixels)return nullptr;
+        CGContextSetInterpolationQuality(pixels,kCGInterpolationHigh);
+        CGContextDrawImage(pixels,CGRectMake(0,0,18,12),source);
+        auto image=CGBitmapContextCreateImage(pixels);
+        CGContextRelease(pixels);
+        return image;
+    }();
+    if(diffusion){
+        CGContextSaveGState(c.ctx);
+        CGContextTranslateCTM(c.ctx,0,rectangle.size.height);
+        CGContextScaleCTM(c.ctx,1,-1);
+        CGContextSetInterpolationQuality(c.ctx,kCGInterpolationHigh);
+        CGContextSetAlpha(c.ctx,.27);
+        CGContextDrawImage(c.ctx,rectangle,diffusion);
+        CGContextRestoreGState(c.ctx);
+    }
+    // Éclairage du pupitre. Il demeure visible même sans le JPEG facultatif.
+    static auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto halo=[&](float x,float y,float rayon,CGFloat r,CGFloat g,CGFloat b,CGFloat a){
+        const CGFloat couleurs[]{r,g,b,a, r,g,b,0};
+        auto degrade=CGGradientCreateWithColorComponents(espace,couleurs,nullptr,2);
+        auto centre=CGPointMake(x*rectangle.size.width,y*rectangle.size.height);
+        CGContextDrawRadialGradient(c.ctx,degrade,centre,0,centre,rayon*std::max(rectangle.size.width,rectangle.size.height),0);
+        CGGradientRelease(degrade);
+    };
+    halo(.02f,.63f,.44f,.04,.68,.77,.25);
+    halo(.89f,.13f,.61f,.38,.28,.96,.32);
+    halo(.59f,.99f,.64f,.005,.028,.095,.89);
+}
+
 struct IdentificationPont {
     FString version,build;
     FString plaque() const {
@@ -764,16 +802,16 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     using C=FLinearColor;
     const float w=portrait?440:1280,h=portrait?956:720,m=portrait?24:42;
     const C nuit(.003f,.006f,.012f), acier(.025f,.042f,.060f), creux(.007f,.014f,.024f);
-    const C fil(.075f,.13f,.18f), arete(.16f,.24f,.28f), claire(.48f,.63f,.73f);
+    const C fil(.075f,.13f,.18f), claire(.56f,.71f,.81f);
     const C aqua(.16f,.86f,.79f), ambre(1.f,.55f,.19f), froid(.56f,.71f,.79f);
     const float yService=portrait?774.f:603.f;
-    c.QuadGradient({0,0},{w,0},{w,h},{0,h},nuit,acier,nuit,nuit);
-    c.Box(0,0,w,64,creux);c.Line({{m,64},{w-m,64}},fil,1);
-    c.Box(m,22,25,4,aqua);c.Box(m+29,22,6,4,ambre);
+    fondDuPont(c,w,h);
+    c.Verre(m-12,9,w-2*m+24,50,22,aqua,false,.48f);
+    c.capsule(m+6,21,25,4,aqua);c.capsule(m+35,21,6,4,ambre);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    c.Text(m,34,"VOYAGE C1",portrait?13:14,claire,true);
+    c.Text(m+6,31,"VOYAGE C1",portrait?13:14,claire,true);
 #else
-    c.Text(m,34,"FERRO   /   R-01",portrait?13:14,claire,true);
+    c.Text(m+6,31,"FERRO   /   R-01",portrait?13:14,claire,true);
 #endif
 
     // Les deux champs sont lus dans le bundle de l'app lancée, jamais
@@ -788,13 +826,13 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     hit(c.Rect(ox,17,w-m-ox,33),Action::Orientation,0);
 
     const float vx=portrait?m:543.f,vy=portrait?175.f:97.f;
-    const float vw=w-vx-m,vh=portrait?244.f:473.f, coin=portrait?20.f:38.f;
-    const FVector2D a(vx+coin,vy),b(vx+vw,vy),d(vx,vy+vh),f(vx+vw-coin,vy+vh);
-    c.QuadGradient(a,b,f,d,arete,acier,acier,arete);
-    const FVector2D v0(vx+coin+6,vy+7),v1(vx+vw-9,vy+7),v2(vx+vw-coin-6,vy+vh-7),v3(vx+9,vy+vh-7);
-    c.Quad(v0,v1,v2,v3,creux);
+    const float vw=w-vx-m,vh=portrait?244.f:473.f, coin=portrait?22.f:30.f;
+    c.Verre(vx,vy,vw,vh,coin,aqua,false,.38f);
+    const FVector2D v0(vx+7,vy+7),v1(vx+vw-7,vy+7),v2(vx+vw-7,vy+vh-7),v3(vx+7,vy+vh-7);
     CGContextSaveGState(c.ctx);
-    c.chemin(v0,v1,v2,v3);CGContextClip(c.ctx);
+    const auto cadrePhoto=c.Rect(vx+7,vy+7,vw-14,vh-14);
+    auto contour=CGPathCreateWithRoundedRect(cadrePhoto,(coin-6)*c.k,(coin-6)*c.k,nullptr);
+    CGContextAddPath(c.ctx,contour);CGContextClip(c.ctx);
     if(const auto image=imageDuPont()){
         const auto place=c.Rect(vx+5,vy+7,vw-10,vh-14);
         const auto iw=double(CGImageGetWidth(image)),ih=double(CGImageGetHeight(image));
@@ -827,16 +865,11 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     c.QuadGradient(v0,v1,{v1.X,vy+40},{v0.X,vy+40},C(0,0,0,.40f),C(0,0,0,.40f),C(0,0,0,0),C(0,0,0,0));
     c.QuadGradient({vx,vy+vh-60},{vx+vw,vy+vh-60},v2,v3,C(0,0,0,0),C(0,0,0,0),C(0,0,0,.28f),C(0,0,0,.32f));
     CGContextRestoreGState(c.ctx);
-    c.Line({v3,v0,v1},C(.28f,.51f,.54f,.75f),1.2f);
-    c.Line({v1,v2,v3},C(.032f,.058f,.079f,.90f),1.8f);
-    const float souffle=e.confort?.58f:.58f+.09f*std::sin(CFAbsoluteTimeGetCurrent()*1.25);
-    for(int i=0;i<5;++i){
-        c.Box(vx+coin+10+8*i,vy-5,4,2,C(aqua.R,aqua.G,aqua.B,souffle*(1.f-i*.12f)));
-        c.Box(vx+vw-coin-10-8*i,vy+vh+3,4,2,C(ambre.R,ambre.G,ambre.B,.6f-i*.10f));
-    }
+    c.trait({.43f,.74f,.85f,.52f},.84);
+    CGContextAddPath(c.ctx,contour);CGContextStrokePath(c.ctx);CGPathRelease(contour);
 
     c.Text(m-2,portrait?81:111,"RICOCHEY",portrait?53:69,Ink,true);
-    c.Box(m,portrait?151:200,33,3,aqua);c.Box(m+37,portrait?151:200,12,3,ambre);
+    c.capsule(m,portrait?151:200,33,3,aqua);c.capsule(m+37,portrait?151:200,12,3,ambre);
     const float x=m,cw=portrait?w-2*m:461.f,yo=portrait?442.f:239.f;
     c.Text(x,yo,traduction("DESTINATIONS","DESTINATIONS","DESTINOS"),portrait?15:16,claire,true);
     const float y=yo+34.f,pas=portrait?149.f:144.f,ch=portrait?134.f:130.f;
@@ -852,7 +885,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
         const bool reprise=!infini&&sas>=0;
         const auto accent=infini?aqua:ambre;
         const float band=portrait?57.f:68.f,txt=x+band+14.f;
-        c.Verre(x,p,cw,ch,portrait?22:25,accent,actif,.87f);
+        c.Verre(x,p,cw,ch,22,accent,actif,.71f);
         c.Line({{x+band,p+12},{x+band,p+ch-12}},fil,1);
         c.Centered(x+7,p+13,band-11,19,infini?"02":"01",14,accent,true);
         const float px=x+band*.54f, py=p+ch*.60f;
@@ -868,7 +901,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
             c.Box(px-2,py-1,4,2,accent);
         }
         c.Text(txt,p+8,infini?traduction("Infini","Endless","Infinito"):traduction("Voyage","Journey","Viaje"),portrait?31:35,Ink,true);
-        c.Text(txt,p+49,infini?
+        c.Text(txt,p+56,infini?
             traduction("Parcours sans fin, généré à chaque vol","A new endless route on each flight","Ruta sin fin, distinta en cada vuelo"):
             moderne&&porte.capsules==V3::Invalide?
             FString(traduction("Sauvegarde capsules illisible","Capsule save unreadable","Guardado de cápsulas ilegible")):
@@ -880,11 +913,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
                 traduction("Reprise au sas %d / 160","Resume at airlock %d / 160","Continuar en esclusa %d / 160"),sas+1):
             FString(traduction("Campagne · 160 sections · 3 boss","Campaign · 160 stages · 3 bosses","Campaña · 160 tramos · 3 jefes")),portrait?14:15,claire);
         const float by=p+ch-38,bw=reprise?147.f:188.f;
-        if(actif&&jouable){
-            auto place=c.Rect(txt,by,bw,28);
-            auto forme=CGPathCreateWithRoundedRect(place,12*c.k,12*c.k,nullptr);
-            c.encre(accent);CGContextAddPath(c.ctx,forme);CGContextFillPath(c.ctx);CGPathRelease(forme);
-        }
+        c.Verre(txt,by,bw,28,14,accent,actif&&jouable,.56f,1.f,actif&&jouable);
         const char* commande=jouable?(infini?traduction("DÉCOLLER","TAKE OFF","DESPEGAR"):reprise?
              traduction("REPRENDRE","CONTINUE","CONTINUAR"):
              moderne&&porte.principale==R::RecommencerCapsules?traduction("NOUVEAU","NEW RUN","NUEVA"):
@@ -939,28 +968,29 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
 
     c.Text(m,portrait?885:684,traduction("TAB / CROIX : CHOISIR   ·   ENTRÉE / A : OUVRIR",
             "TAB / D-PAD: SELECT   ·   ENTER / A: OPEN","TAB / CRUCETA: ELEGIR   ·   INTRO / A: ABRIR"),portrait?12:12,claire,true);
-    if(e.voyageNonSauve)c.Text(m,portrait?924:703,
-        traduction("Sauvegarde Voyage indisponible","Journey save unavailable","Guardado de viaje no disponible"),
-        portrait?13:12,ambre,true);
+    if(e.voyageNonSauve){
+        const float ax=portrait?m:w-m-340,ay=portrait?912.f:672.f,aw=portrait?cw:340.f;
+        c.Verre(ax,ay,aw,32,16,ambre,true);
+        c.Centered(ax+8,ay,aw-16,32,
+            traduction("Sauvegarde Voyage indisponible","Journey save unavailable","Guardado de viaje no disponible"),
+            13,Ink,true);
+    }
 }
 
 template<class Hit>
 void carte(FDrawCanvas& C, const Etat& etat, Hit AddHit) {
     const int32 Cleared = std::clamp(etat.termines[0],0,50);
     const int32 BestEpisodeScore = etat.records[0];
-    DrawRicocheyLogo(C, 335.0f, 53.0f, 706.0f, 130.0f, 77,
-        FLinearColor(0.0f, 0.045f, 0.11f, 0.98f),
-        FLinearColor(0.0f, 0.20f, 0.52f, 0.88f),
-        FLinearColor(0.0f, 0.0f, 0.0f, 0.78f));
-    C.Box(91.0f, 198.0f, 1194.0f, 697.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.95f));
-    C.Border(97.0f, 205.0f, 1182.0f, 682.0f, Cyan, 2.0f);
+    C.Centered(335,53,706,130,"RICOCHEY",77,Ink,true);
+    C.capsule(640,175,63,5,Cyan);C.capsule(711,175,25,5,Orange);
+    C.Verre(91,198,1194,697,32,Cyan,false,.72f);
     C.Centered(370.0f, 213.0f, 636.0f, 45.0f, Str(T::MapTitle), 32, Ink, true);
     const int32 NextStage = FMath::Min(Cleared, 49);
     const int32 SelectedChapter = NextStage / 4;
     C.Centered(430.0f, 258.0f, 516.0f, 20.0f,
         format(Str(T::MapStatsFormat), {chiffre(Cleared)}),
         13, FLinearColor(0.32f, 0.66f, 1.0f));
-    C.Box(112.0f, 284.0f, 1152.0f, 1.0f, FLinearColor(0.78f, 0.0f, 0.40f, 0.65f));
+    C.capsule(112,284,1152,1,FLinearColor(.13f,.64f,.76f,.45f));
     const float CardW = 223.0f;
     const float CardH = 159.0f;
     auto CardPosition = [](const int32 Chapter)
@@ -991,8 +1021,7 @@ void carte(FDrawCanvas& C, const Etat& etat, Hit AddHit) {
         const bool bOpen = FirstIndex <= Cleared;
         const bool bSelected = Chapter == SelectedChapter;
         const FLinearColor Accent = bSelected ? Magenta : bOpen ? Green : FLinearColor(0.05f, 0.10f, 0.18f);
-        C.Box(X, Y, CardW, CardH, FLinearColor(0.0f, 0.005f, 0.01f, 0.92f));
-        C.Border(X, Y, CardW, CardH, Accent, bSelected ? 3.0f : 1.5f);
+        C.Verre(X,Y,CardW,CardH,19,Accent,bSelected,.82f);
         C.Text(X + 11.0f, Y + 10.0f,
             format(Str(T::MapChapterFormat),
                 {FString::Printf(TEXT("%02d"), Chapter + 1)}),
@@ -1017,8 +1046,8 @@ void carte(FDrawCanvas& C, const Etat& etat, Hit AddHit) {
             C.Centered(X + 70.0f, Y + 126.0f, 100.0f, 18.0f,
                 FString::Printf(TEXT("%d/%d"), ChapterCleared, StageCount), 13,
                 FLinearColor(0.54f, 0.66f, 0.83f), true);
-            C.Box(X + 9.0f, Y + 149.0f, CardW - 18.0f, 4.0f, FLinearColor(0.02f, 0.05f, 0.10f));
-            C.Box(X + 9.0f, Y + 149.0f, (CardW - 18.0f) * ChapterCleared / FMath::Max(1, StageCount), 4.0f, Accent);
+            C.capsule(X + 9.0f, Y + 149.0f, CardW - 18.0f, 4.0f, FLinearColor(0.02f, 0.05f, 0.10f));
+            C.capsule(X + 9.0f, Y + 149.0f, (CardW - 18.0f) * ChapterCleared / FMath::Max(1, StageCount), 4.0f, Accent);
         }
         else
         {
@@ -1043,7 +1072,7 @@ void carte(FDrawCanvas& C, const Etat& etat, Hit AddHit) {
 
 // Commandes des écrans secondaires : contrôle, état, sélection. Un seul bouton
 // représente un réglage booléen ; tout son libellé est cliquable.
-const FLinearColor SurfaceUI(.018f,.033f,.050f,.99f), EncreUI(.004f,.010f,.022f,1);
+const FLinearColor EncreUI(.004f,.010f,.022f,1);
 const FLinearColor RailUI(.085f,.17f,.22f,.95f), EtiquetteUI(.45f,.61f,.72f,.96f);
 const FLinearColor BaliseUI(.06f,.76f,.79f,1), PrismeUI(.91f,.40f,.68f,1);
 template<class Hit>
@@ -1058,16 +1087,15 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
     const float w=portrait?672:1280,h=portrait?1210:720;
     const float gx=portrait?32:60, cw=portrait?608:570, dx=portrait?gx:650;
     const FLinearColor ambre(.91f,.43f,.12f,1);
-    c.QuadGradient({0,0},{w,0},{w,h},{0,h},EncreUI,SurfaceUI,EncreUI,EncreUI);
-    c.Box(0,0,w,124,EncreUI);
-    c.Box(gx,23,25,4,PrismeUI);c.Box(gx+29,23,6,4,ambre);
+    fondDuPont(c,w,h);
+    c.capsule(gx,23,25,4,PrismeUI);c.capsule(gx+29,23,6,4,ambre);
     c.Line({{gx,132},{w-gx,132}},RailUI,1.3f);
     c.Text(gx+45,17,traduction("FERRO   /   R-01   /   SERVICE","FERRO   /   R-01   /   SERVICE","FERRO   /   R-01   /   SERVICIO"),13,BaliseUI,true);
     c.Text(gx,54,Str(e.ecran==Ecran::Aide?T::FooterTutorial:T::OptionsTitle),portrait?40:48,Ink,true);
     boutonUI(c,hit,w-gx-154,53,154,43,traduction("RETOUR","BACK","VOLVER"),RailUI,14,Action::Retour);
 
     auto panneau=[&](float x,float y,float largeur,float haut,const char* titre,FLinearColor accent) {
-        c.Verre(x,y,largeur,haut,22,accent,false,.92f);
+        c.Verre(x,y,largeur,haut,22,accent,false,.72f);
         c.Text(x+16,y+11,titre,13,accent,true);
     };
     if(e.ecran==Ecran::Aide){
@@ -1088,7 +1116,8 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
         };
         for(int i=0;i<5;++i){
             const float xx=ax+17, yy=ay+37+i*pas, ww=aw-34, tw=portrait?198:230;
-            c.Box(xx,yy,ww,pas-8,EncreUI);c.Border(xx,yy,ww,pas-8,RailUI,1);
+            c.Verre(xx,yy,ww,pas-8,18,BaliseUI,false,.56f);
+            c.Verre(xx+ww-tw-8,yy+12,tw,pas-32,15,BaliseUI,true,.58f);
             c.Text(xx+15,yy+(pas-8)*.29f,nom[i],portrait?17:20,Ink,true);
             c.Centered(xx+ww-tw-8,yy+4,tw,pas-16,touche[i],portrait?12:14,EtiquetteUI,true);
         }
@@ -1107,7 +1136,7 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
         if(explication)c.Text(x+12,y+27,explication,11,EtiquetteUI);
         const float tx=x+largeur-96, ty=y+(haut-22)*.5f;
         c.Verre(tx,ty,80,22,11,voyant,actif);
-        c.Circle(tx+(actif?68:11),ty+11,3.8,24,actif?voyant:EtiquetteUI,2.4);
+        c.capsule(tx+(actif?61:4),ty+4,14,14,actif?voyant:EtiquetteUI);
         const char* etat=actif?traduction("OUI","ON","SÍ"):traduction("NON","OFF","NO");
         c.Centered(tx+16,ty,48,22,etat,11,actif?voyant:EtiquetteUI,true);
         hit(c.Rect(x,y,largeur,haut),action,int(!actif));
@@ -1128,9 +1157,9 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
         const float sx=x+47, sw=ww-94, yy=y+26;
         c.Text(x,y,legende,13,Ink,true);
         c.Centered(x+ww-68,y-2,68,22,FString::Printf("%d %%",valeur),13,accent,true);
-        c.Box(sx,yy+13,sw,7,EncreUI);
-        c.Box(sx,yy+13,sw*fraction,7,accent);
-        c.Box(sx+sw*fraction-2,yy+8,4,17,Ink);
+        c.capsule(sx,yy+13,sw,7,EncreUI);
+        c.capsule(sx,yy+13,sw*fraction,7,accent);
+        c.Verre(sx+sw*fraction-9,yy+7.5,18,18,9,accent,true,.95f,1.f,true);
         hit(c.Rect(sx,yy,sw,33),action,-1);
         boutonUI(c,hit,x,yy,37,33,"−",accent,17,action,std::max(mini,valeur-5));
         boutonUI(c,hit,x+ww-37,yy,37,33,"+",accent,17,action,std::min(maxi,valeur+5));
@@ -1218,6 +1247,16 @@ void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRic
 }
 } // namespace
 
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+void Menu::bandeauQA(CGContextRef ctx,double x,double y,double largeur,const char* libelle,const Etat& etat){
+    if(largeur<28||!libelle)return;
+    FDrawCanvas c(ctx,1,1,1,1);
+    c.solide=etat.confort||etat.reduireTransparence;
+    c.Verre(x,y,largeur,27,13.5,BaliseUI);
+    c.Centered(x+9,y,largeur-18,27,libelle,12,Ink,true);
+}
+#endif
+
 void Menu::tempsEffets(float dt){
     impact=std::max(0.f,impact-dt/.16f);
     danger=std::max(0.f,danger-dt/.30f);
@@ -1252,7 +1291,7 @@ void Menu::pas(const Partie& jeu) {
 
 void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& etat,const Partie& jeu) {
     zones.clear();
-    if(ecranZones!=etat.ecran){ecranZones=etat.ecran;effacerFocus();}
+    if(ecranZones!=etat.ecran){ecranZones=etat.ecran;effacerFocus();relacher();}
     if(!ctx || largeur<=0 || hauteur<=0) return;
     auto AddHit=[&](CGRect rect,Action action,int valeur=0) {
         if(action==Action::Confort) valeur=!valeur;
@@ -1273,7 +1312,8 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             titre(c,bPortrait,etat,AddHit);
         } else if(etat.ecran==Ecran::Carte) {
             FDrawCanvas c(ctx,largeur,hauteur,1376,1032);
-            c.fondCarte(largeur,hauteur);
+            c.solide=etat.confort||etat.reduireTransparence;
+            fondDuPont(c,1376,1032);
             carte(c,etat,AddHit);
         } else {
             FDrawCanvas c(ctx,largeur,hauteur,bPortrait?672:1280,bPortrait?1210:720);
@@ -1355,10 +1395,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             if(State.bTwinActive)alpha*=visible(State.TwinPaddle);
         }
         if(alpha<=.002f)return;
-        const auto place=C.Rect(x,y,w,h);
-        auto capsule=CGPathCreateWithRoundedRect(place,h*C.k*.45,h*C.k*.45,nullptr);
-        C.encre({.008f,.014f,.026f,alpha*(C.solide?.94f:.72f)});
-        CGContextAddPath(C.ctx,capsule);CGContextFillPath(C.ctx);CGPathRelease(capsule);
+        C.Verre(x,y,w,h,h*.49,BaliseUI,false,.79f,alpha);
         C.Centered(x+8,y,w-16,h,libelle,bPortrait?15:13,{Ink.R,Ink.G,Ink.B,alpha*.95f},true);
     };
     if(jeu.arcade()){
@@ -1370,14 +1407,13 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         const bool boss=bossvoyage::estBoss(jeu.stage());
         const bool progression=boss||(ancre&&(chapitre==0||chapitre==2));
         const float haut=progression?48.f:26.f;
-        C.Box(x,y,284,haut,{.015f,.018f,.041f,etat.confort?.94f:.69f});
-        C.Border(x,y,284,haut,{accent.R,accent.G,accent.B,.52f},1.f);
+        C.Verre(x,y,284,haut,13,accent,false,.80f);
         C.Centered(x,y+3,284,21,titreVoyage(jeu),17,Ink,true);
         C.Centered(x+237,y+5,43,16,FString::Printf("%d / %d",State.Stage+1,jeu.nbStages()),9,Muted,true);
         for(int k=0;k<6;++k){
             if(chapitre!=0||!ancre)break;
-            C.Box(x+31+k*38,y+31,30,13,k<n?accent:FLinearColor(.21f,.10f,.34f,1.f));
-            C.Border(x+31+k*38,y+31,30,13,{.86f,.57f,.95f,.8f},1);
+            C.capsule(x+31+k*38,y+31,30,12,k<n?accent:FLinearColor(.11f,.065f,.21f,1.f));
+            C.capsule(x+34+k*38,y+32,24,1,{.86f,.57f,.95f,.64f});
         }
         using P=consignevoyage::Phase;
         const int ciblesBoss=boss?jeu.noyauxDetruits():0,requisBoss=boss?bossvoyage::requis(jeu.stage()):0;
@@ -1433,9 +1469,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
                traduction("Capte la charge avec la raquette","Catch the charge with the paddle","Captura la carga con la pala")):
             chapitre==1?traduction("Suis la bille","Follow the ball","Sigue la bola"):nullptr;
         if(ancre&&chapitre==2){
-            C.Box(x+30,y+33,224,6,{.13f,.23f,.28f,1.f});
+            C.capsule(x+30,y+33,224,6,{.13f,.23f,.28f,1.f});
             if(State.PierceTime>0)
-                C.Box(x+30,y+33,224.f*std::clamp(State.PierceTime/7.f,0.f,1.f),6,{.24f,1.f,.72f,1.f});
+                C.capsule(x+30,y+33,224.f*std::clamp(State.PierceTime/7.f,0.f,1.f),6,{.24f,1.f,.72f,1.f});
         }
         if(boss){
             const auto statut=passageBoss?FString(traduction("SAS OUVERT","AIRLOCK OPEN","ESCLUSA ABIERTA")):
@@ -1451,7 +1487,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         consigne(aide?int(phase)+1:txt?50+chapitre*4+valeur:0,aide?aide:txt);
         if(etat.ecran==Ecran::Jeu&&!etat.demo){
             const float bx=bPortrait?186.f:W-90.f,by=bPortrait?782.f:18.f;
-            DrawCockpitSwitch(C,bx,by,68.f,27.f,"II",{.35f,.62f,1.f},10);
+            boutonPause(C,bx,by,68,27);
             AddHit(C.Rect(bx-6,by-6,80,39),Action::Pause);
         }
         if(etat.ecran!=Ecran::Jeu)bilan(C,bPortrait,etat,W,H,State,AddHit,true);
@@ -1502,15 +1538,16 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     }
 
     const float TopY = bPortrait ? 72.0f : 20.0f;
-    const float LeftMargin = bPortrait
-        ? 22.0f
-        : 34.0f;
+    const float LeftMargin = bPortrait ? 22.f : 47.f; // hors du bouton de retour au menu
     const int32 StageFont = FMath::RoundToInt((bPortrait ? 20.0f : 14.0f) * HudScale);
-    C.Text(LeftMargin, TopY, format(Str(T::StageFormat), {chiffre(State.Stage + 1)}), StageFont,
-        bPortrait ? FLinearColor(0.85f, 0.87f, 0.95f) : FLinearColor(0.35f, 0.44f, 0.57f));
+
     const float LifeRadius = FMath::Min((bPortrait ? 15.0f : 9.0f) * HudScale, (bPortrait ? 96.f : 270.f) / (2.16f * FMath::Clamp(State.Lives,5,9)));
     const float LifeY = TopY + StageFont + (bPortrait ? 25.0f : 15.0f);
     const int32 ShownLives = FMath::Min(State.Lives, 9);
+    const float blocVies=std::max(106.f,LifeRadius*2.16f*std::max(5,ShownLives)+10.f);
+    C.Verre(LeftMargin-6,TopY-6,blocVies,LifeY-TopY+LifeRadius+12,14,BaliseUI,false,.72f);
+    C.Centered(LeftMargin,TopY,blocVies-12,StageFont+3,format(Str(T::StageFormat),
+        {chiffre(State.Stage+1)}),StageFont,Ink,true);
     for (int32 Life = 0; Life < FMath::Max(5, ShownLives); ++Life)
     {
         DrawChromeOrb(C, LeftMargin + LifeRadius + Life * LifeRadius * 2.16f, LifeY, LifeRadius, Life < ShownLives);
@@ -1523,9 +1560,8 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     }
     if (State.ScoreMultiplierTime > 0.0f)
     {
-        const float BadgeY = LifeY + LifeRadius + 5.0f;
-        C.Box(LeftMargin, BadgeY, 76.0f, 20.0f, FLinearColor(0.12f, 0.08f, 0.0f, 0.85f));
-        C.Border(LeftMargin, BadgeY, 76.0f, 20.0f, FLinearColor(1.0f, 0.72f, 0.10f, 0.85f), 1.0f);
+        const float BadgeY = LifeY + LifeRadius + 9.0f;
+        C.Verre(LeftMargin,BadgeY,76,20,10,Orange);
         C.Centered(LeftMargin, BadgeY, 76.0f, 20.0f,
             format(Str(T::MultiplierFormat),
                 {chiffre(FMath::CeilToInt(State.ScoreMultiplierTime))}), 10,
@@ -1535,8 +1571,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     {
         const float LayoutX = bPortrait ? (W-54.f)*.5f : (W*.5f-112.f);
         const float LayoutY = bPortrait ? 15.f : 20.f;
-        C.Box(LayoutX, LayoutY, 54.0f, 22.0f, FLinearColor(0.01f, 0.01f, 0.06f, 0.56f));
-        C.Border(LayoutX, LayoutY, 54.0f, 22.0f, FLinearColor(0.44f, 0.0f, 0.38f, 0.46f), 1.0f);
+        C.Verre(LayoutX,LayoutY,54,22,11,BaliseUI);
         C.Text(LayoutX + 8.0f, LayoutY + 5.0f, TEXT("D"), 8, Muted, true);
         DrawLayoutSwitchIcon(C, LayoutX + 33.0f, LayoutY + 4.0f, bPortrait, FLinearColor(0.0f, 0.72f, 0.65f, 0.72f));
         AddHit(C.Rect(LayoutX, LayoutY, 54.0f, 22.0f), Action::Orientation);
@@ -1555,6 +1590,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
 
     const float RightMargin = bPortrait ? 22.0f : 26.0f;
     const float TimerX = W - RightMargin - TimerWidth;
+    C.Verre(TimerX-8,TopY-(bPortrait?16:13),TimerWidth+16,TimerHeight+(bPortrait?25:22),13,Orange,false,.72f);
     C.Text(TimerX, TopY - (bPortrait ? 12.0f : 9.0f), traduction("TEMPS","TIME","TIEMPO"), bPortrait ? 9 : 8,
         FLinearColor(0.52f, 0.62f, 0.66f, 0.85f), true);
     DrawLedDigits(C, TimerX, TopY + 2.0f, Time, TimerHeight, TimerColor);
@@ -1562,7 +1598,8 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     {
         const int32 ComboFont = FMath::RoundToInt(16.0f * (1.0f + 0.45f * ComboPulseT));
         const FLinearColor ComboColor = melange(Orange, FLinearColor(1.0f, 0.95f, 0.6f), ComboPulseT);
-        C.Text(W - 88.0f, TopY + TimerHeight + 9.0f, FString::Printf(TEXT("×%d"), State.Combo), ComboFont, ComboColor, true);
+        C.Verre(W-87,TopY+TimerHeight+11,68,24,12,Orange,false,.72f);
+        C.Centered(W-87,TopY+TimerHeight+11,68,24,FString::Printf(TEXT("×%d"),State.Combo),ComboFont,ComboColor,true);
     }
 
     const int32 ShownScore = FMath::Min(State.Score, FMath::RoundToInt(SmoothedScore));
@@ -1578,41 +1615,45 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
 
     const int32 BestSoFar = etat.records[std::clamp(etat.mode,0,4)];
     const bool bBeatingRecord = BestSoFar > 0 && State.Score > BestSoFar;
+    const float panneauScore=std::max(ScoreWidth+15.f,80.f);
+    const float gaucheScore=ScoreX+ScoreWidth*.5f-panneauScore*.5f;
+    C.Verre(gaucheScore,ScoreY-(bPortrait?7:16),panneauScore,ScoreHeight+(bPortrait?14:22),14,Orange,false,.76f);
     if (!bPortrait)
     {
-        C.Centered(ScoreX-10.f, ScoreY-12.f, FMath::Max(ScoreWidth+15.f,80.f),11.f,
+        C.Centered(gaucheScore, ScoreY-12.f, panneauScore,11.f,
             bBeatingRecord ? Str(T::NewRecord) : TEXT("SCORE"), 8,
             bBeatingRecord
                 ? melange(FLinearColor(1.0f, 0.78f, 0.10f), FLinearColor(1.0f, 1.0f, 0.72f),
-                      0.5f + 0.5f * FMath::Sin(State.StageTime * 6.0f))
+                      etat.confort?.5f:0.5f + 0.5f * FMath::Sin(State.StageTime * 6.0f))
                 : FLinearColor(0.52f, 0.62f, 0.66f, 0.85f), true);
     }
     DrawLedDigits(C, ScoreX, ScoreY, Score, ScoreHeight, ScoreColor);
     if (PerfectT > 0.01f)
     {
         const float PerfectAlpha = FMath::Min(1.0f, PerfectT * 1.6f);
-        C.Centered((W - 260.0f) * 0.5f, bPortrait ? H * 0.36f : 130.0f, 260.0f, 30.0f,
-            Str(T::Perfect), FMath::RoundToInt(24.0f + 5.0f * PerfectT),
+        C.Verre((W-260)*.5,bPortrait?H*.36:143,260,32,16,Orange,true,.72f,PerfectAlpha);
+        C.Centered((W - 260.0f) * 0.5f, bPortrait ? H * 0.36f : 143.0f, 260.0f, 32.0f,
+            Str(T::Perfect), etat.confort?24:FMath::RoundToInt(24.0f + 5.0f * PerfectT),
             FLinearColor(1.0f, 0.95f, 0.55f, PerfectAlpha), true);
     }
     if (StageBannerT > 0.01f)
     {
         const float BannerIn = FMath::Clamp((1.0f - StageBannerT) * 6.0f, 0.0f, 1.0f);
         const float BannerAlpha = FMath::Min(1.0f, StageBannerT * 2.6f) * BannerIn;
-        const float BannerY = (bPortrait ? H * 0.27f : 96.0f) - (1.0f - BannerIn) * 26.0f;
+        const float BannerY = (bPortrait ? H * 0.27f : 96.0f) - (etat.confort?0.f:(1.0f - BannerIn) * 26.0f);
+        C.Verre((W-340)*.5,BannerY,340,44,21,BaliseUI,false,.68f,BannerAlpha);
         C.Centered((W - 340.0f) * 0.5f, BannerY, 340.0f, 44.0f,
             format(Str(T::StageFormat), {chiffre(BannerStage)}), 34,
             FLinearColor(0.85f, 0.94f, 1.0f, BannerAlpha), true);
     }
 
     {
-        float ChipX = State.ScoreMultiplierTime>0.f ? 115.f : 16.f;
+        float ChipX = State.ScoreMultiplierTime>0.f ? LeftMargin+84.f : 16.f;
         const float ChipY = bPortrait ? 150.0f : 76.0f;
         auto DrawChip = [&](const TCHAR* Label, const FLinearColor& ChipColor)
         {
             const float ChipWidth = 14.0f + 8.2f * std::strlen(Label);
-            C.Box(ChipX, ChipY, ChipWidth, 22.0f, FLinearColor(0.0f, 0.0f, 0.0f, 0.62f));
-            C.Border(ChipX, ChipY, ChipWidth, 22.0f, ChipColor, 1.4f);
+            C.Verre(ChipX,ChipY,ChipWidth,22,11,ChipColor);
             C.Centered(ChipX, ChipY + 4.0f, ChipWidth, 14.0f, Label, 11, ChipColor, true);
             ChipX += ChipWidth + 8.0f;
         };
@@ -1643,21 +1684,20 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     else consigne(0,nullptr);
 
     if(!etat.demo){
-        C.Circle(20,20,11,28,{.36f,.004f,.008f,.98f},4);
-        C.Circle(20,20,6,28,{1,.18f,.16f,1},12.48f);
+        C.Verre(6,6,28,28,14,{1,.25f,.19f,1},true,.94f,1.f,true);
         C.Line({{14.72,14.72},{25.28,25.28}},{.035f,.010f,.012f,.96f},2);
         C.Line({{25.28,14.72},{14.72,25.28}},{.035f,.010f,.012f,.96f},2);
         AddHit(C.Rect(2,2,36,36),Action::Menu);
         const float px=bPortrait?186.f:442.f, py=bPortrait?782.f:16.f;
         const float pw=bPortrait?68.f:72.f, ph=bPortrait?26.f:32.f;
-        DrawCockpitSwitch(C,px,py,pw,ph,"II",{.35f,.62f,1.f},10);
+        boutonPause(C,px,py,pw,ph);
         AddHit(C.Rect(px-6,py-6,pw+12,ph+12),Action::Pause);
     }else badgeDemo();
     if(!etat.demo&&etat.ecran!=Ecran::Jeu){
         // Aucun clic ne peut traverser un écran de fin ou de pause.
         zones.clear();
         bilan(C,bPortrait,etat,W,H,State,AddHit);
-        dessinerFocus(ctx);
     }
+    dessinerFocus(ctx);
 }
 } // namespace ui

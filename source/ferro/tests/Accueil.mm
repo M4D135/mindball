@@ -16,6 +16,76 @@ static void sortirImage(CGContextRef ctx,const std::string& chemin){
     CFRelease(sortie);CFRelease(url);CGImageRelease(image);
 }
 
+// Une même partie en mémoire, trois présentations, aucun profil ni entrée système.
+// Les images de vol sont les couches du HUD avant la composition de la scène Metal.
+static void verifierVerre(CGContextRef ctx,int w,int h,const std::string& prefix,const char* dossier){
+    using E=ui::Ecran;
+    using A=ui::Action;
+    const auto pixels=static_cast<const unsigned char*>(CGBitmapContextGetData(ctx));
+    Partie partie;
+    partie.fenetre(w,h);
+    auto examiner=[&](E ecran,const char* nom,bool infini=false,bool demo=false){
+        const auto trace=partie.trajectoireQA();
+        const auto tick=partie.etat().Tick;
+        auto rendu=[&](bool confort,bool reduit){
+            ui::Menu menu;
+            ui::Etat vue;
+            vue.ecran=ecran;
+            vue.vol=infini?ui::Vol::Infini:ui::Vol::Voyage;
+            vue.demo=demo;
+            vue.confort=confort;
+            vue.reduireTransparence=reduit;
+            CGContextClearRect(ctx,CGRectMake(0,0,w,h));
+            menu.dessiner(ctx,w,h,vue,partie);
+            assert(partie.trajectoireQA()==trace&&partie.etat().Tick==tick);
+            if(dossier){
+                const char* aspect=confort?"Confort":reduit?"Opaque":"Normal";
+                sortirImage(ctx,std::string(dossier)+"/"+prefix+nom+"-"+aspect+".png");
+            }
+            return menu;
+        };
+        const auto normal=rendu(false,false);
+        const std::vector<unsigned char> image(pixels,pixels+w*h*4);
+        const auto opaque=rendu(false,true);
+        // Mesurer le changement de matière sur les contrôles eux-mêmes. La
+        // Démo, sans bouton de jeu, n'affiche qu'un bandeau d'information.
+        int modifies=0;
+        for(int y=1;y<h;y+=3)for(int x=1;x<w;x+=3){
+            const auto a=normal.clic(x,y),b=opaque.clic(x,y);
+            assert(a.action==b.action&&a.valeur==b.valeur);
+            if(a.action==A::Aucune&&!demo)continue;
+            const int i=(y*w+x)*4;
+            for(int j=0;j<4;++j)if(std::abs(int(image[i+j])-int(pixels[i+j]))>8){
+                ++modifies;
+                break;
+            }
+        }
+        if(modifies<=20)std::fprintf(stderr,"%s%s : %d échantillons modifiés par la réduction de transparence.\n",
+                                    prefix.c_str(),nom,modifies);
+        assert(modifies>20);
+        const auto confort=rendu(true,false);
+        for(int y=1;y<h;y+=3)for(int x=1;x<w;x+=3){
+            const auto a=normal.clic(x,y),b=confort.clic(x,y);
+            assert(a.action==b.action);
+            if(a.action!=A::Confort)assert(a.valeur==b.valeur);
+        }
+    };
+    assert(partie.demarrerVoyage());
+    examiner(E::Titre,"Accueil");
+    examiner(E::Carte,"Carte");
+    examiner(E::Options,"Options");
+    examiner(E::Aide,"Aide");
+    examiner(E::Jeu,"Voyage");
+    examiner(E::Pause,"Pause");
+    examiner(E::Fin,"Fin");
+    examiner(E::Victoire,"Victoire");
+    assert(partie.demarrerInfiniQA(0x5ba9df300001ULL));
+    examiner(E::Jeu,"Infini",true);
+    assert(partie.demarrerPresentation());
+    examiner(E::Jeu,"Demo",true,true);
+    printf("Verre %d×%d : dix écrans, trois présentations, zones de clic et simulation stables.\n",w,h);
+}
+
 int main(int argc,char** argv){
     struct Cas { int w,h; bool portrait; };
     for(const Cas t : {Cas{1280,720,false}, Cas{440,956,true}, Cas{800,600,false}, Cas{440,680,true}}){
@@ -328,6 +398,15 @@ int main(int argc,char** argv){
             etat.ecran=ui::Ecran::Options;etat.langue=l;etat.confort=l==0;
             menu.dessiner(ctx,t.w,t.h,etat,jeu);
             assert(menu.confirmerFocus(E::Titre).action==A::Aucune); // focus non reporté
+            const std::vector<unsigned char> relache(pixels,pixels+t.w*t.h*4);
+            const auto appui=menu.presser((lg+35)*t.w/(t.portrait?672:1280),
+                                          210.*t.h/(t.portrait?1210:720));
+            assert(appui.action==A::Confort&&appui.valeur==clicOptions(lg+35,210).valeur);
+            menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(memcmp(relache.data(),pixels,relache.size())!=0);
+            if(argc>1&&l==0)sortirImage(ctx,std::string(argv[1])+"/"+prefix+"Pression-Confort.png");
+            menu.relacher();menu.dessiner(ctx,t.w,t.h,etat,jeu);
+            assert(memcmp(relache.data(),pixels,relache.size())==0);
             assert(menu.tabuler(E::Options,1,V::Voyage)&&menu.confirmerFocus(E::Options).action==A::Retour);
             assert(menu.tabuler(E::Options,1,V::Voyage)&&menu.confirmerFocus(E::Options).action==A::Confort);
             if(argc>1&&l==0){
@@ -342,7 +421,12 @@ int main(int argc,char** argv){
                 updater|=f.action==A::MiseAJour;rapide|=f.action==A::CroisiereRapide&&f.valeur==1;
                 plusMoins+=f.action==A::Sensibilite||f.action==A::Musique||f.action==A::Effets;
             }
-            assert(updater&&rapide&&plusMoins==6);
+#if defined(RICOCHEY_STORE_PREFLIGHT) || defined(RICOCHEY_CANDIDAT_VOYAGE)
+            constexpr bool proposeMiseAJour=false;
+#else
+            constexpr bool proposeMiseAJour=true;
+#endif
+            assert(updater==proposeMiseAJour&&rapide&&plusMoins==6);
             assert(clicOptions(lg+35,210).action==A::Confort);
             assert(clicOptions(lg+largeur,210).action==A::Confort);
             assert(clicOptions(lg+35,269).action==A::Palette);
@@ -363,7 +447,8 @@ int main(int argc,char** argv){
             assert(effets.action==A::Effets&&effets.valeur==56);
             const auto espagnol=clicOptions(ld+marge+largeur-12,langue+57);
             assert(espagnol.action==A::Langue&&espagnol.valeur==2);
-            assert(clicOptions(t.portrait?596:1158,t.portrait?1130:665).action==A::MiseAJour);
+            assert(clicOptions(t.portrait?596:1158,t.portrait?1130:665).action==
+                   (proposeMiseAJour?A::MiseAJour:A::Aucune));
             assert(clicOptions(t.portrait?583:1158,73).action==A::Retour);
             if(argc>1&&l==0)sortirImage(ctx,std::string(argv[1])+"/"+prefix+"Options.png");
 
@@ -416,6 +501,7 @@ int main(int argc,char** argv){
         assert(clicBilan(20,20).action==A::Menu);
         assert(clicBilan(t.portrait?220:478,t.portrait?795:32).action==A::Pause);
         puts("Démo : badge stable et borné en trois langues, aucun faux bouton ; HUD joueur intact.");
+        verifierVerre(ctx,t.w,t.h,prefix,argc>1?argv[1]:nullptr);
         CGContextRelease(ctx);
     }
 }

@@ -20,8 +20,8 @@ struct Pose {
     Passage ouvertures[2];
 };
 struct Camera { V projection, monde, ambiance, neon, oeil; };
-struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme; };
-static_assert(sizeof(Reflet)==256);
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme, pulsation; };
+static_assert(sizeof(Reflet)==272);
 struct ContactsSol {
     static constexpr int Max=12;
     // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur

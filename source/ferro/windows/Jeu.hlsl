@@ -6,7 +6,7 @@ cbuffer Objet : register(b0) {
 };
 cbuffer Vue : register(b1) {float4 projection, monde, ambiance, neon, oeil;};
 cbuffer Lumiere : register(b2) {
-    float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme;
+    float4 tons[2], mats[2], neons[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme, pulsation;
 };
 cbuffer Geometrie : register(b3) {float4 centreMaillage, tailleMaillage, commandeRelief;};
 cbuffer EmpreintesSol : register(b4) {float4 empreintes[12], parametres[12], compteur, appuis, poidsAppuis;};
@@ -35,7 +35,7 @@ Texture2D haloHDR : register(t5);
 SamplerState equirect : register(s1);
 SamplerState bordTexture : register(s2);
 struct Entree {float4 positionLocale : POSITION; float4 normale : NORMAL;};
-struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2; float3 repos : TEXCOORD3; float rasantVision : TEXCOORD4;};
+struct Sortie {float4 clip : SV_Position; float3 position : TEXCOORD0; float3 normale : TEXCOORD1; float2 uv : TEXCOORD2; float3 repos : TEXCOORD3; float rasantVision : TEXCOORD4; float2 nervures : TEXCOORD5;};
 float3 tourner(float3 p,float3 a) {
     float3 c=cos(a), s=sin(a);
     p=float3(p.x,c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);
@@ -352,6 +352,52 @@ static void transeParoi(inout float3 q,inout float3 n,int face){
 
 // Section 2 du Voyage. xy = centre du rail en XZ, zw = cos et sin
 // du cap. Le même repère vaut des deux côtés du point d'inflexion.
+// Les crêtes changent de forme à mesure que les couches musicales entrent.
+// Le profil est continu à la boucle de mesure et reste ancré en XYZ monde.
+static float nervure(float u,float z,float mesure,float4 jeu){
+    const float t=6.28318530718f*mesure;
+    const float onde=z*.0095f-t;
+    const float canal=.5f+.5f*cos(onde+2.4f*u+1.25f*sin(t+u*3.f));
+    const float fleche=.5f+.5f*cos(2.f*onde-4.5f*sqrt(.015f+u*u));
+    const float nacre=.5f+.5f*cos(onde-3.8f*sin(4.f*u-t));
+    const float ecaille=.5f+.5f*cos(onde*.84f-.16f*t+2.5f*cos(6.f*u+t));
+    const float base=lerp(canal,fleche,jeu.y);
+    const float ligne=lerp(lerp(base,nacre,jeu.z),ecaille,jeu.w);
+    return ligne*ligne*ligne;
+}
+// Le maillage s'enfonce uniquement dans la matière. Les angles et les
+// colliers des sas restent fixes. La lumière utilise le même relief interpolé.
+static float2 scander(inout float3 q,inout float3 n,int face,float2 demi,float avant,
+                      float mesure,float4 jeu){
+    if(jeu.x<=.001f||avant<=105.f||avant>=4400.f)return float2(0,0);
+    const bool cote=abs(face)==1;
+    const float largeur=cote?demi.y:demi.x;
+    const float u=(cote?q.y:q.x)/largeur;
+    float distanceSas=500.f;
+    for(uint i=0;i<uint(visionDose.w);++i)
+        distanceSas=min(distanceSas,abs(q.z-visionSas[i>>2][i&3]));
+    const float empreinte=(1.f-smoothstep(.76f,.99f,abs(u)))*smoothstep(105.f,320.f,avant)*
+        (1.f-smoothstep(3000.f,4400.f,avant))*smoothstep(42.f,176.f,distanceSas);
+    const float gravite=empreinte*jeu.x;
+    if(gravite<.0001f)return float2(0,0);
+    const float crete=nervure(u,q.z,mesure,jeu);
+    const float relief=gravite*(9.f+5.f*jeu.y+3.f*jeu.w);
+    const float2 pente=(float2(nervure(u+3.f/largeur,q.z,mesure,jeu),
+        nervure(u,q.z+3.f,mesure,jeu))-crete)*(relief/3.f);
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    const float sens=face<0?-1.f:1.f;
+    q+=(cote?float3(sens,0,0):float3(0,sens,0))*(relief*crete);
+    n=normalize(n+axe*pente.x+float3(0,0,pente.y));
+    return float2(gravite*crete,clamp(.85f*pente.x+.66f*pente.y,-.18f,.18f));
+}
+static float3 eclairerNervure(float3 c,float2 relief,float4 jeu){
+    float3 reflet=lerp(float3(.055f,.35f,.42f),float3(.12f,.46f,.94f),jeu.y);
+    reflet=lerp(reflet,float3(.68f,.21f,.86f),jeu.z);
+    reflet=lerp(reflet,float3(.95f,.37f,.065f),jeu.w);
+    // La lueur reste locale à la crête. Pas de variation d'exposition.
+    return c*(1.f+relief.y-.16f*relief.x)+reflet*(.32f*relief.x);
+}
+
 static float4 repereVoyage(float s){
     const float rayon=4800.f, demi=800.f;
     const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
@@ -382,6 +428,7 @@ Sortie SOMMET_TUNNEL(Entree entree) {
     float3 n=normalize(tourner(entree.normale.xyz/max(tailleMaillage.xyz,float3(.01f,.01f,.01f)),a));
     v.repos=q;
     v.rasantVision=0.f;
+    v.nervures=float2(0,0);
     if(commandeRelief.y>.5f&&(onde.w>0.f||ondeBis.w>0.f)){
         if((int)centre.w==3){
             const float3 tailleObjet=tailleMaillage.xyz;
@@ -422,6 +469,7 @@ Sortie SOMMET_TUNNEL(Entree entree) {
     if((int)commandeRelief.x!=0){
         reliefParoi(q,n,entree.positionLocale.xy,(int)commandeRelief.x,centreMaillage,tailleMaillage,onde,ondeBis,rythme);
         v.repos=q;
+        v.nervures=scander(q,n,(int)commandeRelief.x,monde.xy,q.z-oeil.z,rythme.y,pulsation);
         transeParoi(q,n,(int)commandeRelief.x);
     }
     if((int)centre.w==14&&rythme.z>.001f){
@@ -884,6 +932,7 @@ float4 MATIERE_TUNNEL(Sortie v) : SV_Target {
         c+=float3(.035f,.46f,.19f)*grave.x*(.52f+.42f*clair)*biais+
            float3(.065f,.27f,.10f)*grave.y*biais;
     }
+    if(mat<=1)c=eclairerNervure(c,v.nervures,pulsation);
     return float4(c*a,a);
 }
 

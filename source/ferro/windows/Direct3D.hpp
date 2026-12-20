@@ -45,7 +45,7 @@ static_assert(sizeof(TranseVolume)==112);
 inline TranseVolume volumeCapsule(const scene::Scene& plan,const fx::Effets& effets,bool confort,bool teinte=true,bool forte=true,bool vertDub=true){
     TranseVolume volume{};
     const auto dose=effets.doseCapsule(confort);
-    if(dose<=.001f)return volume;
+    if(dose<=.001f&&plan.reflet.pulsation.x<=.001f)return volume;
     std::array<std::pair<float,float>,16> repere{};
     size_t compte=0;
     for(const auto& o:plan.objets)if(o.porte>=0){
@@ -561,12 +561,20 @@ public:
                 commandes->IASetVertexBuffers(0,1,&b,&maillage.pas,&zero);
                 commandes->Draw(maillage.sommets,0);
             };
-            if(volume.dose.x>.001f&&o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol&&o.pose.taille.z>180.f){
-                const auto& c=o.pose.centre;const auto& t=o.pose.taille;const auto& d=plan.vue.monde;
-                const int face=t.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
-                               t.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
-                if(face){emet(peauCapsule,{c,t,{float(face),0,0,0}});return;}
-            }
+            const auto dessinerPeau=[&](){
+                if(o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol&&o.pose.taille.z>180.f){
+                    const auto& c=o.pose.centre;const auto& t=o.pose.taille;const auto& d=plan.vue.monde;
+                    const int face=t.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
+                                   t.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
+                    if(face){emet(peauCapsule,{c,t,{float(face),0,0,0}});return true;}
+                }
+                return false;
+            };
+            if(volume.dose.x>.001f&&dessinerPeau())return;
+            const auto& forme=o.pose;
+            const float centreZ=forme.centre.z-plan.vue.oeil.z;
+            const float demiZ=.5f*forme.taille.z;
+            const bool musical=plan.reflet.pulsation.x>.001f&&centreZ+demiZ>105.f&&centreZ-demiZ<4400.f;
             if(reliefActif&&o.forme==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol){
                 int face=0;
                 reliefparoi::Intervalle zone{};
@@ -580,9 +588,9 @@ public:
                 if(face&&zone.fin-zone.debut>.01f){
                     const auto tranche=[&](float a,float b,bool courbe){
                         if(b-a<=.01f)return;
-                        PoseGeometrie p{o.pose.centre,o.pose.taille,{courbe?float(face):0.f,0,0,0}};
+                        PoseGeometrie p{o.pose.centre,o.pose.taille,{(courbe||musical)?float(face):0.f,0,0,0}};
                         p.centre.z=(a+b)*.5f;p.taille.z=b-a;
-                        emet(courbe?grilleOnde:*g,p);
+                        emet((courbe||musical)?grilleOnde:*g,p);
                     };
                     const float demi=o.pose.taille.z*.5f;
                     tranche(o.pose.centre.z-demi,zone.debut,false);
@@ -591,6 +599,7 @@ public:
                     return;
                 }
             }
+            if(musical&&dessinerPeau())return;
             emet(*g,{o.pose.centre,o.pose.taille,{0,reliefActif?1.f:0.f,0,0}});
         };
         const auto viewport=[&](UINT w,UINT h){

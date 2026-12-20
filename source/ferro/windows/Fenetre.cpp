@@ -22,10 +22,13 @@
 #include "Identite.h"
 #include "Version.hpp"
 #include "../Son.hpp"
+#include "../Pulsation.hpp"
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
 #include "../tests/EffacementCockpit.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "../tests/ParcoursVisions.hpp"
+#include "../tests/BancRythme.hpp"
+#include <map>
 #endif
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -212,6 +215,8 @@ struct Application {
     FVector2D axePad{},lissePad{};
     bool viseePad=false,avancePad=false,turboPad=false,servicePad=false;
     bool clic=false,droite=false,avance=false,avanceBis=false,boost=false,lancer=false,lancerClic=false;
+    musique::Pulsation pulsationVoyage;
+    float bassesVoyage=0.f;
     float tempo=0.f, dernierTemps=0.f, derniereMesure=0.f;
     int x=550,y=345;
     UINT w=1100,h=690;
@@ -807,7 +812,10 @@ struct Application {
         const bool vibre=audio.audible&&actif&&!muet&&!pause&&!confort&&!jeu.victoire()&&!jeu.perdu();
         if(vibre){dernierTemps=audio.phaseTemps;derniereMesure=audio.phaseMesure;}
         tempo=confort?0.f:std::lerp(tempo,vibre?1.f:0.f,std::clamp(a*8.f,0.f,1.f));
-        cadre.reflet.rythme={dernierTemps,derniereMesure,tempo,0.f};
+        const bool voyage=jeu.voyageLong();
+        bassesVoyage=!voyage||confort?0.f:std::lerp(bassesVoyage,vibre?audio.basses:0.f,std::clamp(a*22.f,0.f,1.f));
+        cadre.reflet.rythme={dernierTemps,derniereMesure,tempo,bassesVoyage};
+        cadre.reflet.pulsation=pulsationVoyage.suivre(audio,a,vibre&&voyage);
         const auto lampe=effets.lumiere(confort);
         rendu->lumiere(
             {lampe.position.x,lampe.position.y,lampe.position.z,lampe.position.w},
@@ -1200,6 +1208,7 @@ int essaiReprise(const std::filesystem::path& log){
 #include "OndesVoyage.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VisionsVoyage.hpp"
+#include "RythmeVoyage.hpp"
 #endif
 #endif
 bool verifierImpactReel(std::ostream& out){
@@ -3613,7 +3622,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     bool endurance=false;
 #endif
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false,visions=false;
+    bool controleReprise=false,essaiEnCours=false,affichageReprise=false,ondes=false,visions=false,rythme=false;
 #elif defined(RICOCHEY_VOYAGE_DIRECT)
     constexpr bool essaiEnCours=false;
 #endif
@@ -3646,6 +3655,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
         if(ac==L"--essai-ondes"){ondes=true;continue;}
         if(ac==L"--essai-visions"){visions=true;continue;}
+        if(ac==L"--essai-rythme"){rythme=true;continue;}
         if(ac==L"--controle-reprise"){controleReprise=true;continue;}
         if(ac==L"--essai-attente-affichee"){affichageReprise=essaiEnCours=true;continue;}
         if(ac==L"--essai-reprise-en-cours"){essaiEnCours=true;continue;}
@@ -3667,13 +3677,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int montrer){
     }
     LocalFree(arguments);
 #ifdef RICOCHEY_CANDIDAT_VOYAGE
-    if(ondes||visions){
-        if(!warp||(ondes&&visions)||diagnostic||controleReprise||essaiEnCours||endurance||test||repriseTest||
+    if(ondes||visions||rythme){
+        if(!warp||int(ondes)+int(visions)+int(rythme)!=1||diagnostic||controleReprise||essaiEnCours||
+           endurance||test||repriseTest||
            accueilTest||cockpitTest||demoTest||manetteTest||musiqueTest)return 2;
         try{
             if(ondes)return essaiOndes(log);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-            return essaiVisions(log);
+            return rythme?essaiRythme(log):essaiVisions(log);
 #else
             return 2;
 #endif

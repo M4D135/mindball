@@ -197,7 +197,7 @@ public:
     void ResetStage(int32 StageIndex, bool bKeepScore = true);
     // Passage de stage vivant (oracle Godot) : bonus de temps 100 pts/s,
     // report plafonne a 12 s, recharge de vies en fin de chapitre.
-    void AdvanceToStage(int32 StageIndex);
+    void AdvanceToStage(int32 StageIndex,double avance=0.);
     // Franchissement du dernier stage d'un episode : bonus de temps + Win.
     void RegisterRunWin();
     // Degats de brique (75 pts) et casse (100 pts), scores via x2.

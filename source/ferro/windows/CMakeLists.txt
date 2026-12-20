@@ -516,7 +516,7 @@ if(RICOCHEY_VOYAGE_VIRAGE)
     else()
         target_compile_options(NoyauVoyage PUBLIC -UNDEBUG -ffp-contract=off)
     endif()
-    set(bancs_voyage ProfilVirageVoyage VueAxeVoyage Voyage BilleVirageVoyage ServiceCaisseVoyage ColleSolide)
+    set(bancs_voyage ProfilVirageVoyage VueAxeVoyage Voyage BilleVirageVoyage BilleDroite ServiceCaisseVoyage ColleSolide)
     if(RICOCHEY_CANDIDAT_VOYAGE)
         # Les tests héritent de NoyauVoyage, assertions comprises en Release.
         # Le client reste indépendant des poses de RICOCHEY_PARITE_QA.

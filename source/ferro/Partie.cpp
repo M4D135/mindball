@@ -1441,6 +1441,13 @@ void Partie::AdvanceStage()
     // de la même section physique, même si les coordonnées basculent ici.
     auto passage=std::move(Apercu);
     const bool raccordVerifie=passage.indice==indiceSuivant();
+    double avance=0.;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Le pas a déjà déplacé le vaisseau et les billes au-delà du raccord.
+    // Conserver cette fraction de pas dans le nouveau repère du Voyage.
+    if(debutVirageVoyage()>0.)
+        avance=std::max(0.,etat().Travel-double(stage().Span));
+#endif
     CurrentStageIndex = prochain;
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;
@@ -1452,7 +1459,7 @@ void Partie::AdvanceStage()
             else lootvol::placerInfini(futur,GraineInfini,PositionInfini+1);
         }
         if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrine);
-    }else Simulation.AdvanceToStage(CurrentStageIndex);
+    }else Simulation.AdvanceToStage(CurrentStageIndex,avance);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
     PoseForcee=false;

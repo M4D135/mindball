@@ -1199,7 +1199,7 @@ int32 FRicocheySimulation::BonusTemps() const
     return ScoreFerro() ? FMath::Min(Secondes, 25) * 2 : Secondes * 100;
 }
 
-void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
+void FRicocheySimulation::AdvanceToStage(const int32 StageIndex,double avance)
 {
     // Passage de stage vivant (game.gd:743-754) : les secondes restantes
     // rapportent 100 points chacune (sans x2), 35 % du reliquat est reporte
@@ -1234,6 +1234,7 @@ void FRicocheySimulation::AdvanceToStage(const int32 StageIndex)
     const int32 SavedScore = State.Score;
     const int32 SavedLives = State.Lives;
     ResetStage(StageIndex, true);
+    State.Travel = avance;
     State.Score = SavedScore;
     State.Lives = SavedLives;
     State.StageTime += Carryover;

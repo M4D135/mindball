@@ -11,6 +11,7 @@
 //! `DegreesToRadians` est `to_radians`, `std::hypot` à deux arguments est
 //! `hypot`. `f32::max`, `min` et `clamp` traitent autrement les NaN, et
 //! `clamp` panique si les bornes sont inversées : préférer ce module.
+//! `FMath::Sign` n'est pas `signum`, qui donne ±1 pour zéro et non zéro.
 //!
 //! Le sinus et le cosinus d'un même angle passent par [`sinus_cosinus`] : sur
 //! Mac, leur dernier bit n'est pas toujours celui de `sin` et de `cos`.
@@ -159,7 +160,8 @@ pub fn hypot3<T: Reel>(x: T, y: T, z: T) -> T {
 /// Sur Mac, clang réunit alors les deux appels en `__sincosf_stret`, qui
 /// n'arrondit pas toujours comme `sinf` et `cosf`. `f32::sin_cos` subit ou non
 /// cette réunion, selon ce que l'optimiseur déplace. Sous Windows, clang garde
-/// les deux appels. Si un seul des deux sert dans une branche, l'original a pu
+/// les deux appels ; rustc les réunit en `sincosf`, mais celle de llvm-mingw
+/// appelle `sinf` puis `cosf` : mêmes bits, réunis ou non. Si un seul des deux sert dans une branche, l'original a pu
 /// les séparer : le banc du lot tranche.
 #[inline]
 pub fn sinus_cosinus<T: Reel>(angle: T) -> (T, T) {

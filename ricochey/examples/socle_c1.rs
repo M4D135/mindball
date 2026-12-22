@@ -595,6 +595,7 @@ fn conduite(s: &mut Banc, n: usize) {
                 x: s.reel(-300., 300.),
                 y: s.reel(-300., 300.),
                 portee: s.reel(0., 500.),
+                force: s.reel(-2000., 2000.),
                 ..Aimant::default()
             });
         }
@@ -616,9 +617,81 @@ fn conduite(s: &mut Banc, n: usize) {
     }
 }
 
+/// Tous les triplets de valeurs limites, sans tirage.
+macro_rules! triplets {
+    ($s:expr, $t:ident) => {{
+        const HAUT: $t = <$t as Reel>::SEUIL;
+        const BAS: $t = 1. / HAUT;
+        const INF: $t = $t::INFINITY;
+        #[rustfmt::skip]
+        let v: [$t; 26] = [
+            0., -0., 1., -1., 0.5, 2., 3., -3., 1e-4, 1e-8, 1. + $t::EPSILON, 1. - $t::EPSILON / 2.,
+            HAUT, -HAUT, HAUT.next_up(), HAUT.next_down(), BAS, BAS.next_up(), BAS.next_down(),
+            $t::MAX, $t::MIN, $t::MIN_POSITIVE, $t::from_bits(1), INF, -INF, $t::NAN,
+        ];
+        for a in v {
+            for b in v {
+                for c in v {
+                    sortir!($s, Brut(max(a, b)), Brut(min(a, b)), Brut(borner(a, b, c)));
+                    sortir!($s, Brut(max_std(a, b)), Brut(min_std(a, b)));
+                    sortir!($s, lerp_simple(a, b, c), lerp_std(a, b, c));
+                    sortir!($s, hypot3(a, b, c), smoothstep(a, b, c));
+                }
+            }
+        }
+    }};
+}
+/// Place chaque caractère de U+0000 à U+00FF devant ou à la place de chaque
+/// caractère du texte.
+fn alterer(texte: &str, lettre: char, mut f: impl FnMut(String)) {
+    for i in 0..=texte.len() {
+        for n in 0..2 {
+            if i + n <= texte.len() {
+                f(format!("{}{lettre}{}", &texte[..i], &texte[i + n..]));
+            }
+        }
+    }
+}
+fn limites(s: &mut Banc) {
+    triplets!(s, f32);
+    triplets!(s, f64);
+    // Demis de l'arrondi sur un octet et leurs deux voisins.
+    for k in -300..600 {
+        for pas in [u32::MAX, 0, 1] {
+            let x = f32::from_bits(((k as f32 + 0.5) / 255.).to_bits().wrapping_add(pas));
+            let theme = |teinte, saturation| Theme {
+                teinte,
+                saturation,
+                ..Theme::default()
+            };
+            sortir!(s, theme(x, 0.75).couleur(0.5));
+            sortir!(s, theme(0.3, x).couleur(0.5), theme(0.3, x).couleur(x));
+        }
+    }
+    let repli = Couleur::new(0.1, 0.2, 0.3, 0.4);
+    for lettre in (0..=255).map(char::from) {
+        for nom in ["or", "gold_foil", "auto"] {
+            alterer(nom, lettre, |t| {
+                sortir!(s, *matieres::resoudre(&t).nom);
+                sortir!(s, *matieres::effective(&t, 7).nom);
+            });
+        }
+        for couleur in ["#1a2B3c", "1a2B3c", "1a2B"] {
+            alterer(couleur, lettre, |t| {
+                sortir!(s, Couleur::hexa(&t).unwrap_or(repli));
+            });
+        }
+    }
+    for k in -3000..3000 {
+        sortir!(s, *matieres::effective("", k).nom);
+    }
+}
+
 fn main() {
+    let graine = std::env::args().nth(1);
+    let graine = graine.map_or(54, |g| g.parse().expect("graine entière"));
     let sortie = BufWriter::with_capacity(1 << 20, std::io::stdout().lock());
-    let mut s = Banc { graine: 54, sortie };
+    let mut s = Banc { graine, sortie };
     nombres32(&mut s, 400_000);
     nombres64(&mut s, 400_000);
     vecteurs(&mut s, 200_000);
@@ -630,5 +703,6 @@ fn main() {
     conversions(&mut s, 60_000);
     charges(&mut s, 20_000);
     conduite(&mut s, 60_000);
+    limites(&mut s);
     s.sortie.flush().expect("fin du flux");
 }

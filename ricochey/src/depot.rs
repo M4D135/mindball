@@ -56,6 +56,14 @@ impl Lecture {
             _ => -1,
         }
     }
+    /// `choix` de VoyageLootUI.hpp : -1 sans partie, -2 si elle est terminée
+    /// ou illisible.
+    pub fn choix(&self) -> i32 {
+        match self.etat {
+            EtatV3::Absent | EtatV3::Actif => self.section(),
+            EtatV3::Termine | EtatV3::Invalide => -2,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +146,10 @@ mod tests {
         assert_eq!(lu(&point(5, 9)).section(), 5);
         assert_eq!(lu(&point(SECTIONS, 9)).etat, EtatV3::Termine);
         assert_eq!(lu(&point(SECTIONS, 9)).section(), -1);
+        assert_eq!(
+            [lu(&point(5, 9)), lu(&point(SECTIONS, 9)), Lecture::ABSENTE].map(|l| l.choix()),
+            [5, -2, -1]
+        );
         assert_eq!(Lecture::decoder(b"\xff"), Lecture::INVALIDE);
         assert_eq!(
             archive(point(0, 0).graine),

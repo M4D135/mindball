@@ -116,6 +116,10 @@ extern "C" fn p_etat_v3(p: &Profil, section: &mut i32) -> i32 {
     lu.etat as i32
 }
 #[unsafe(no_mangle)]
+extern "C" fn p_choix_v3(p: &Profil) -> i32 {
+    p.lire_v3().choix()
+}
+#[unsafe(no_mangle)]
 extern "C" fn p_sauver_v3(p: &Profil, r: &Point) -> bool {
     p.sauver_v3(r)
 }

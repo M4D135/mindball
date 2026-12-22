@@ -94,10 +94,10 @@ pub mod raquette;
 pub use ferro::manettes as manettes_ferro;
 
 mod surfaces;
-mod volumes;
+pub mod volumes;
 mod volumes_ffi;
 
-mod mobiles;
+pub mod mobiles;
 mod mobiles_ffi;
 
 pub mod simulation;

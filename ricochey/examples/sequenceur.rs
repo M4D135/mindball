@@ -1,8 +1,9 @@
 //! Flux de contrôle du séquenceur, lu par controles/comparer-sequenceur.sh.
-//! Même suite d'appels que controles/sequenceur-c1.cpp. Paramètre : partie 0 à 9.
+//! Même suite d'appels que controles/sequenceur-c1.cpp, et que
+//! controles/sequenceur-son-c1.cpp pour la partie 10. Paramètre : partie 0 à 11.
 use ricochey::{
     bruitages::{Ton, accord_mesure, ton},
-    sequenceur::{accord_courant, cadence, mesure, ponctuation},
+    sequenceur::{accord_courant, cadence, genre, mesure, ponctuation},
 };
 use std::io::{BufWriter, Result, StdoutLock, Write, stdout};
 
@@ -33,6 +34,9 @@ impl Flux {
         for x in [cadence(haute), 2, pcm.len() as i32, accord_courant()] {
             self.ecrire(&x.to_le_bytes())?;
         }
+        self.pcm(pcm)
+    }
+    fn pcm(&mut self, pcm: &[i16]) -> Result<()> {
         let octets: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
         self.ecrire(&octets)
     }
@@ -55,7 +59,7 @@ fn main() -> Result<()> {
     let partie: i32 = std::env::args()
         .nth(1)
         .and_then(|p| p.parse().ok())
-        .expect("partie 0 à 9");
+        .expect("partie 0 à 11");
     let mut f = Flux {
         sortie: BufWriter::new(stdout().lock()),
         octets: 0,
@@ -107,6 +111,62 @@ fn main() -> Result<()> {
                 let q = (g.tirer() % 8) as i32 - 2;
                 let volume = if i % 3 != 0 { g.h() * 1.3 - 0.1 } else { 1. };
                 f.mesure(graine, m, q, i % 2 != 0, volume)?;
+            }
+        }
+        10 => {
+            // Le fil de synthèse du client : fond du jeu et jingles des menus.
+            for m in 0..512 {
+                let mut sons = vec![mesure(0x52C0_7E1F + (m >> 3) as u32, m, 1, true, 1.)];
+                let graine = 0x0BAD_B0B1 ^ (m * 205 + m % 7) as u32;
+                for jingle in [genre::CLIC, genre::VALIDER, genre::RETOUR] {
+                    sons.push(ponctuation(jingle, graine, true, Some(m), 1.));
+                }
+                for pcm in sons {
+                    f.ecrire(&(pcm.len() as i32).to_le_bytes())?;
+                    f.pcm(&pcm)?;
+                }
+            }
+        }
+        11 => {
+            // Longue partie, puis bornes : mesures lointaines, volumes minuscules,
+            // genres inconnus et accord entendu après une mesure extrême.
+            for m in 512..1024 {
+                f.mesure(0x52C0_7E1F + (m >> 3) as u32, m, 1, true, 1.)?;
+            }
+            const PETIT: i32 = i32::MIN;
+            const GRAND: i32 = i32::MAX;
+            g = Hasard(20_261_222);
+            for k in 10..31 {
+                for d in -1..3 {
+                    f.mesure(g.graine(), (1 << k) + d, (k + d) & 3, k % 2 != 0, 1.)?;
+                }
+            }
+            let volumes = [1., 1e-40, -0., 0.999_999_94, 0.5, 1e-5];
+            let mut i = 0usize;
+            for m in [
+                PETIT,
+                PETIT + 1,
+                PETIT + 2,
+                GRAND,
+                GRAND - 1,
+                GRAND - 2,
+                -2,
+                -3,
+                -4,
+                -5,
+                0,
+                1,
+                2,
+                3,
+            ] {
+                f.mesure(g.graine(), m, i as i32 & 3, false, volumes[i % 6])?;
+                for genre in [0, 1, 2, 3, 4, 5, 6, 7, 128, 255] {
+                    for haute in [false, true] {
+                        f.jingle(genre, g.graine(), haute, Some(m), volumes[i % 6])?;
+                        f.jingle(genre, g.graine(), !haute, None, 1.)?;
+                        i += 1;
+                    }
+                }
             }
         }
         _ => {

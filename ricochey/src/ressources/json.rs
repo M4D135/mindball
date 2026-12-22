@@ -59,6 +59,13 @@ impl Valeur {
             _ => None,
         }
     }
+    /// Une valeur admise dans un calcul flottant par Python.
+    pub fn reel(&self) -> Option<f64> {
+        match *self {
+            Flottant(f) => Some(f),
+            _ => self.entier().map(|n| n as f64),
+        }
+    }
     /// Égalité numérique de Python : 4, 4.0 et `True` == 1.
     pub fn vaut(&self, n: i128) -> bool {
         match *self {

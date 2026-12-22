@@ -108,23 +108,38 @@ fn accesseur(j: &Valeur, donnees: &[u8], index: &Valeur) -> Option<Accesseur> {
     {
         return None;
     }
+    let taille = format.taille() * dimension;
+    let nombre = a.exiger("count")?.entier()?;
+    if nombre <= 0 {
+        // Rien n’est lu : Python admet alors un décalage ou un pas flottant.
+        let reel_ou = |v: &Valeur, cle, defaut| match v.champ(cle)? {
+            Some(n) => n.reel(),
+            None => Some(defaut),
+        };
+        let debut = reel_ou(vue, "byteOffset", 0.)? + reel_ou(a, "byteOffset", 0.)?;
+        let pas = reel_ou(vue, "byteStride", taille as f64)?;
+        let fin = debut + pas * (nombre as f64 - 1.) + taille as f64;
+        return (pas >= taille as f64 && fin <= donnees.len() as f64).then_some(Accesseur {
+            format,
+            dimension,
+            valeurs: Vec::new(),
+        });
+    }
     let nombre_ou = |v: &Valeur, cle, defaut| match v.champ(cle)? {
         Some(n) => n.entier(),
         None => Some(defaut),
     };
-    let taille = format.taille() * dimension;
     let debut = nombre_ou(vue, "byteOffset", 0)?.saturating_add(nombre_ou(a, "byteOffset", 0)?);
     let pas = nombre_ou(vue, "byteStride", taille as i128)?;
-    let nombre = a.exiger("count")?.entier()?;
     let fin = pas
-        .saturating_mul(nombre.saturating_sub(1))
+        .saturating_mul(nombre - 1)
         .saturating_add(debut)
         .saturating_add(taille as i128);
     if pas < taille as i128 || fin > donnees.len() as i128 {
         return None;
     }
     let mut valeurs = Vec::new();
-    for i in 0..nombre.max(0) {
+    for i in 0..nombre {
         let element = extrait(donnees, debut.saturating_add(i.saturating_mul(pas)), taille)?;
         valeurs.extend(
             element

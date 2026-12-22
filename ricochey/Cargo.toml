@@ -13,3 +13,8 @@ ferro-nuanceurs = { path = "../nuanceurs" }
 ferro-rendu = { path = "../rendu" }
 png = "0.18"
 zlib-rs = { version = "0.6", default-features = false, features = ["std"] }
+
+# Côté Rust de controles/comparer-sorties.sh.
+[[example]]
+name = "sorties"
+crate-type = ["staticlib"]

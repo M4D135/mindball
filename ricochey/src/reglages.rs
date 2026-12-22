@@ -32,7 +32,8 @@ impl Default for Reglages {
 pub fn depuis_pourcent(p: i32) -> f32 {
     p as f32 / 100.
 }
-/// Valeur du jeu vers le pourcentage du menu, par `std::lround`.
+/// Valeur du jeu vers le pourcentage du menu, par `std::lround`. La sauvegarde
+/// arrondit autrement : `arrondi_i32(x * 100.)`, puis ses bornes.
 pub fn en_pourcent(x: f32) -> i32 {
     (x * 100.).round() as i32
 }

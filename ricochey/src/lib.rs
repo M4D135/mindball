@@ -102,3 +102,6 @@ mod mobiles_ffi;
 
 pub mod simulation;
 mod simulation_ffi;
+
+pub mod bruitages;
+mod bruitages_ffi;

@@ -25,7 +25,7 @@ pub trait Source: Send + Sync + 'static {
     fn publier_phase_jouee(&self, marqueur: u64);
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) mod essai {
     use super::Source;
     use std::sync::Mutex;

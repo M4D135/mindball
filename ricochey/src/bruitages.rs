@@ -62,7 +62,7 @@ fn voix(hz: f32, duree: f32, forme: Forme, volume: f32) -> Voix {
     }
 }
 
-fn borner(x: f32, a: f32, b: f32) -> f32 {
+pub(crate) fn borner(x: f32, a: f32, b: f32) -> f32 {
     if x < a {
         a
     } else if x > b {
@@ -71,7 +71,7 @@ fn borner(x: f32, a: f32, b: f32) -> f32 {
         x
     }
 }
-fn arrondi(x: f32) -> i32 {
+pub(crate) fn arrondi(x: f32) -> i32 {
     (f64::from(x) + 0.5).floor() as i32
 }
 

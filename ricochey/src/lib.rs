@@ -133,9 +133,10 @@ pub mod route_voyage;
 pub mod scene;
 pub mod sequenceur;
 pub mod son;
+pub mod sortie;
 #[cfg(target_os = "macos")]
 pub mod sortie_mac;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod sortie_win;
 pub mod syncope;
 pub mod textes;

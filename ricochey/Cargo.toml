@@ -11,3 +11,8 @@ crate-type = ["rlib", "staticlib"]
 ferro = { path = "../ferro", features = ["manettes"] }
 ferro-nuanceurs = { path = "../nuanceurs" }
 ferro-rendu = { path = "../rendu" }
+
+# Côté Rust de controles/comparer-sorties.sh.
+[[example]]
+name = "sorties"
+crate-type = ["staticlib"]

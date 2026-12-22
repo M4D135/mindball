@@ -2,20 +2,12 @@
 //! Texte compact v1 de Progression.inc. Les réglages du menu Options y sont
 //! embarqués ; le C++ les garde dans des statiques, ils passent ici en paramètre.
 
+use crate::modes::Mode;
+
 pub const STAGES: usize = 50;
 pub const SENSIBILITE_MIN: f32 = 0.25;
 pub const SENSIBILITE_MAX: f32 = 2.;
 
-/// Numéro de `ERicocheyRunMode`, de même forme que dans le catalogue des modes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Mode(pub u8);
-impl Mode {
-    pub const EPISODE_1: Self = Self(0);
-    pub const EPISODE_2: Self = Self(1);
-    pub const EPISODE_3: Self = Self(2);
-    pub const INFINI: Self = Self(3);
-    pub const DEFI: Self = Self(4);
-}
 fn numero(mode: Mode) -> Option<usize> {
     (mode.0 < 3).then_some(usize::from(mode.0))
 }

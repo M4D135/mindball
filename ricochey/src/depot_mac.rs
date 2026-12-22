@@ -462,10 +462,10 @@ fn archiver(source: &Path, cible: &Path) -> bool {
     match fs::hard_link(source, cible) {
         Ok(()) => true,
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            let (Ok(a), Ok(b)) = (fs::symlink_metadata(source), fs::symlink_metadata(cible)) else {
-                return false;
-            };
-            b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino())
+            fs::symlink_metadata(source).is_ok_and(|a| {
+                fs::symlink_metadata(cible)
+                    .is_ok_and(|b| b.is_file() && (a.dev(), a.ino()) == (b.dev(), b.ino()))
+            })
         }
         Err(_) => false,
     }
@@ -474,7 +474,7 @@ fn archiver(source: &Path, cible: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{progression::Mode, route_voyage::EtatV3};
+    use crate::{modes::Mode, route_voyage::EtatV3};
     struct Dossier(PathBuf);
     impl Dossier {
         fn neuf(nom: &str) -> Self {

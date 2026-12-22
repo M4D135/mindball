@@ -3,7 +3,8 @@
 #![cfg(target_os = "macos")]
 use ricochey::{
     depot_mac::{Options, Profil},
-    progression::{Mode, Progression, Reglages, stage_reprise},
+    modes::Mode,
+    progression::{Progression, Reglages, stage_reprise},
     reprise::{Point, Reprise},
     route_voyage::{Action, EtatV3, orienter},
 };

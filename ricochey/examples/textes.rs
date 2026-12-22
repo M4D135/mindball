@@ -21,6 +21,14 @@ fn definition(f: &mut Vec<u8>, d: &Definition) {
     f.extend([u8::from(d.disponible), u8::from(d.procedural)]);
 }
 
+/// Xorshift 64, la même suite que dans controles/textes-c1.cpp.
+fn tirage(g: &mut u64) -> u64 {
+    *g ^= *g << 13;
+    *g ^= *g >> 7;
+    *g ^= *g << 17;
+    *g
+}
+
 fn main() {
     let options: Vec<String> = std::env::args().skip(1).collect();
     let (edition, simules) = match options.iter().map(String::as_str).collect::<Vec<_>>()[..] {
@@ -68,6 +76,38 @@ fn main() {
                     present,
                 )));
             }
+        }
+    }
+    for t in Texte::TOUS {
+        chaine(&mut f, &format!("{t:?}"));
+        f.push(*t as u8);
+    }
+    f.extend(
+        [
+            Mode::EPISODE_1,
+            Mode::EPISODE_2,
+            Mode::EPISODE_3,
+            Mode::INFINI,
+            Mode::DEFI,
+        ]
+        .map(|m| m.0),
+    );
+    for mut graine in [1, 20261222, 0x9e37_79b9_7f4a_7c15] {
+        for _ in 0..20000 {
+            let (a, b) = (tirage(&mut graine), tirage(&mut graine));
+            let (langue, proche) = ((a >> 32) as i32, (b % 9) as i32 - 3);
+            let ecart = ((b >> 32) as i32).min(i32::MAX - 255);
+            let (cle, large, serre) = (
+                Texte::depuis_numero(a as u8),
+                Mode(b as u8),
+                Mode((a >> 8 & 7) as u8),
+            );
+            chaine(&mut f, textes::texte(cle, langue));
+            chaine(&mut f, textes::texte(cle, proche));
+            chaine(&mut f, textes::nom_mode(large, proche));
+            chaine(&mut f, textes::genre_mode(serre, proche));
+            f.push(modes::voisin(large, ecart).0);
+            f.push(modes::voisin(serre, ecart).0);
         }
     }
     std::io::stdout().write_all(&f).expect("flux");

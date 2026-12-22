@@ -1,0 +1,1 @@
+//! Générateur du mode Infini.

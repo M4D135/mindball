@@ -1,0 +1,27 @@
+[package]
+name = "ricochey-natif"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+[dependencies]
+ricochey = { path = "../ricochey" }
+ferro = { path = "../ferro" }
+ferro-rendu = { path = "../rendu" }
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-metal = { version = "0.3.2", default-features = false, features = [
+  "std", "MTLAllocation", "MTLArgument", "MTLFunctionConstantValues", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandQueue", "MTLCommandEncoder",
+  "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary",
+  "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline",
+  "MTLResource", "MTLSampler", "MTLVertexDescriptor", "MTLTexture", "MTLTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSError", "NSObject"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "CAMediaTiming", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+core-graphics = "0.23.2"
+core-foundation = "0.9.4"
+foreign-types = "0.5.0"
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.54", features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Performance", "Win32_System_Registry",
+  "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -105,3 +105,40 @@ mod simulation_ffi;
 
 pub mod bruitages;
 mod bruitages_ffi;
+
+// Modules du portage intégral, un lot par agent.
+pub mod attract;
+pub mod cloison;
+pub mod consigne;
+pub mod decors;
+pub mod depot;
+#[cfg(target_os = "macos")]
+pub mod depot_mac;
+#[cfg(windows)]
+pub mod depot_win;
+pub mod effets;
+pub mod infini;
+pub mod loot;
+pub mod matieres;
+pub mod modes;
+pub mod niveaux;
+pub mod niveaux_donnees;
+pub mod nombres;
+pub mod partie;
+pub mod progression;
+pub mod realisation;
+pub mod reglages;
+pub mod ressources;
+pub mod route_voyage;
+pub mod scene;
+pub mod sequenceur;
+pub mod son;
+#[cfg(target_os = "macos")]
+pub mod sortie_mac;
+#[cfg(windows)]
+pub mod sortie_win;
+pub mod syncope;
+pub mod textes;
+pub mod trame;
+pub mod types;
+pub mod vitrine;

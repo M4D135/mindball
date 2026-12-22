@@ -1,0 +1,1 @@
+//! Fabrication de la scène.

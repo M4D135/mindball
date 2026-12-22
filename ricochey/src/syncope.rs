@@ -1,0 +1,1 @@
+//! Rythme des secteurs Infini.

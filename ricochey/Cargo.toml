@@ -1,0 +1,13 @@
+[package]
+name = "ricochey"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+ferro = { path = "../ferro", features = ["manettes"] }
+ferro-nuanceurs = { path = "../nuanceurs" }
+ferro-rendu = { path = "../rendu" }

@@ -4,7 +4,8 @@
 use ricochey::{
     depot_mac::{Options, Profil},
     modes::Mode,
-    progression::{Progression, Reglages, stage_reprise},
+    progression::{Progression, stage_reprise},
+    reglages::Reglages,
     reprise::{Point, Reprise},
     route_voyage::{Action, EtatV3, orienter},
 };

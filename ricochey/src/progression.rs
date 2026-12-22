@@ -2,34 +2,16 @@
 //! Texte compact v1 de Progression.inc. Les réglages du menu Options y sont
 //! embarqués ; le C++ les garde dans des statiques, ils passent ici en paramètre.
 
-use crate::modes::Mode;
+use crate::{
+    modes::Mode,
+    nombres::arrondi_i32,
+    reglages::{Reglages, SENSIBILITE_MAX, SENSIBILITE_MIN},
+};
 
 pub const STAGES: usize = 50;
-pub const SENSIBILITE_MIN: f32 = 0.25;
-pub const SENSIBILITE_MAX: f32 = 2.;
 
 fn numero(mode: Mode) -> Option<usize> {
     (mode.0 < 3).then_some(usize::from(mode.0))
-}
-
-/// `FRicocheyUserSettings`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Reglages {
-    pub musique: f32,
-    pub effets: f32,
-    pub sensibilite: f32,
-    /// 0 français, 1 anglais, 2 espagnol.
-    pub langue: i32,
-}
-impl Default for Reglages {
-    fn default() -> Self {
-        Self {
-            musique: 1.,
-            effets: 1.,
-            sensibilite: 1.,
-            langue: 0,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,11 +35,6 @@ pub struct Progression {
     episodes: [Episode; 3],
     infini: i32,
     defi: i32,
-}
-
-// FMath::RoundToInt sur un float : l'ajout de 0,5 se fait en double.
-fn arrondi(x: f32) -> i32 {
-    (f64::from(x) + 0.5).floor() as i32
 }
 
 // Chiffres seulement, dix au plus, borné à i32. Les zéros de tête passent.
@@ -149,11 +126,11 @@ impl Progression {
         self.encoder_records()
             + &format!(
                 "|SET:{},{},{},{}",
-                arrondi(r.musique * 100.).clamp(0, 100),
-                arrondi(r.effets * 100.).clamp(0, 100),
-                arrondi(r.sensibilite * 100.).clamp(
-                    arrondi(SENSIBILITE_MIN * 100.),
-                    arrondi(SENSIBILITE_MAX * 100.)
+                arrondi_i32(r.musique * 100.).clamp(0, 100),
+                arrondi_i32(r.effets * 100.).clamp(0, 100),
+                arrondi_i32(r.sensibilite * 100.).clamp(
+                    arrondi_i32(SENSIBILITE_MIN * 100.),
+                    arrondi_i32(SENSIBILITE_MAX * 100.)
                 ),
                 r.langue.clamp(0, 2)
             )

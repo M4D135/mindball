@@ -5,7 +5,8 @@ use crate::{
     depot::{
         Lecture, SCORES, Suite, VOYAGE_V1, VOYAGE_V2, VOYAGE_V3, archive, renouvelable, suite_mac,
     },
-    progression::{Progression, Reglages},
+    progression::Progression,
+    reglages::Reglages,
     reprise::{Point, Reprise},
 };
 use objc2::{

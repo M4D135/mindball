@@ -1,6 +1,6 @@
 //! Conduite automatique de RicocheyAutoPilotBrain.cpp.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct V {
     pub x: f64,
     pub y: f64,
@@ -428,7 +428,7 @@ pub fn piloter(e: &Etat, n: &impl Niveau, demi: V, _raquette: V, _dt: f32) -> Co
 
 use crate::portes::{self, Trou};
 
-fn passage(h: Trou, temps: f32, demi: V) -> Passage {
+pub(crate) fn passage(h: Trou, temps: f32, demi: V) -> Passage {
     let h = portes::ouvrir(h, temps, demi);
     let centre = portes::centre(h);
     Passage {

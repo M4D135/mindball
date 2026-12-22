@@ -26,3 +26,7 @@ crate-type = ["staticlib"]
 [[example]]
 name = "depots_win_c1"
 crate-type = ["staticlib"]
+# Côté Rust de controles/comparer-sorties.sh.
+[[example]]
+name = "sorties"
+crate-type = ["staticlib"]

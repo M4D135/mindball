@@ -2136,12 +2136,26 @@ impl Banc {
             sortir!(self, p.nombre_sections());
         }
     }
-    /// Poussée de la Démo dans un couloir vide : seules ses bornes décident.
+    /// Poussée de la Démo dans un couloir dégagé : seules ses bornes décident.
+    /// Une porte lointaine donne au pilote une raison d'avancer.
     fn poussees(&mut self) {
         let mut p = self.partie(false);
         sortir!(self, p.demarrer_presentation(1, false));
+        let ouverture = Trou {
+            forme: "rect".into(),
+            largeur: 600.,
+            hauteur: 400.,
+            ..Trou::default()
+        };
         let vide = Section {
             longueur: 9000.,
+            portes: vec![Porte {
+                id: "loin".into(),
+                z: 3000.,
+                epaisseur: 100.,
+                trous: vec![ouverture],
+                ..Porte::default()
+            }],
             ..Section::default()
         };
         p.poser_section(vide.clone());
@@ -2152,7 +2166,7 @@ impl Banc {
         e.ball_depth = 300.;
         e.ball_depth_velocity = 900.;
         for t in [
-            0., 71.9, 72., 300., 460., 460.1, 500., 8079.9, 8080., 8080.1,
+            0., 71.9, 72., 300., 460., 460.1, 500., 2079.9, 2080., 2080.1, 8079.9, 8080., 8080.1,
         ] {
             p.etat_mut().travel = t;
             p.resituer_bille();

@@ -1016,6 +1016,10 @@ mod banc {
                 e.confort = section % 5 == 0;
                 self.cas("voyage reprise");
                 self.vue(&mut m, cote, &e, &p, true);
+                // Fenêtre couchée dans la courbe : la raquette y atteint le rappel.
+                if section == 0 {
+                    self.balayer(&mut m, cote, e, &p);
+                }
                 self.avancer(&mut m, cote, &e, &mut p, 40, 20);
                 if mur {
                     // Devant la cloison, avec une brèche, puis derrière elle.

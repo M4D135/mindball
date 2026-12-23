@@ -913,6 +913,29 @@ mod tests {
         assert_eq!(octet(255.4), 255);
         assert_eq!(octet(f32::NAN), 0);
     }
+    /// La conversion vers l'octet d'une couleur n'est définie qu'entre 0 et
+    /// 255, et la graine des décors d'Infini que pour une teinte positive :
+    /// tous les thèmes du jeu s'y tiennent.
+    #[test]
+    fn themes_du_jeu_convertibles() {
+        let convertible = |s: &Section| {
+            let t = &s.theme;
+            (0. ..=1.).contains(&t.saturation) && t.teinte.is_finite()
+        };
+        for episode in 1..=3 {
+            let pack = crate::niveaux::PackNiveaux::charger(episode).expect("épisode");
+            assert!(pack.sections.iter().all(convertible));
+        }
+        let mut p = Partie::new(true, Plateforme::Mac);
+        assert!(p.demarrer_voyage(0, 0));
+        assert!(p.releve().sections.iter().all(convertible));
+        for index in (0..400).chain([999_999_999, 1_000_000_000]) {
+            for plateforme in [Plateforme::Mac, Plateforme::Windows] {
+                let s = crate::infini::secteur(index, 0x1234_5678_9abc_def0 ^ index, plateforme);
+                assert!(convertible(&s) && (0. ..1.).contains(&s.theme.teinte));
+            }
+        }
+    }
     #[test]
     fn contour_et_mouvement_d_une_ouverture() {
         let mut h = Trou {

@@ -628,13 +628,18 @@ impl Banc {
             self.jouer(&mut p, &mut r, 4, if k == 0 { 14400 } else { 9000 }, 60);
         }
         // Vol sans rebond ni obstacle : un plan dure alors jusqu'à son terme.
-        for _ in 0..2 * n {
+        for k in 0..2 * n {
             let mut p = self.partie(false);
             let mut r = self.regard(&mut p);
             (r.demo, r.confort) = (true, false);
             (r.largeur, r.hauteur) = (1280., 720.);
             p.fenetre(1280., 720.);
             sortir!(self, p.demarrer_infini(77, 3, 2));
+            // Une fois sur deux, un couloir trop bas pour cadrer la navette.
+            if k % 2 != 0 {
+                let x = self.reel(300., 460.).into();
+                p.dimensions(V::new(x, self.reel(41., 90.).into()));
+            }
             p.poser_section(Section {
                 longueur: 60000.,
                 ..Section::default()

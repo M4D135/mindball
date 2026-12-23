@@ -19,11 +19,11 @@ pub const MAXIMUM: usize = 20;
 const LIGNE: f32 = Surface::Ligne as i32 as f32;
 
 /// Sas à une ouverture le plus proche, entre deux distances de l'œil.
-fn sas<'a>(
-    s: &'a Scene,
+fn sas(
+    s: &Scene,
     loin: f32,
     convient: impl Fn(&PorteActive) -> bool,
-) -> Option<(&'a Dessin, &'a PorteActive, &'a Trou)> {
+) -> Option<(&Dessin, &PorteActive, &Trou)> {
     let oeil = s.vue.oeil.0[2];
     let mut choisi: Option<(&Dessin, &PorteActive, &Trou)> = None;
     for o in &s.objets {

@@ -40,3 +40,7 @@ crate-type = ["staticlib"]
 [[example]]
 name = "partie_c1"
 required-features = ["essais"]
+# Côté Rust de controles/comparer-scene.sh.
+[[example]]
+name = "scene_c1"
+required-features = ["essais"]

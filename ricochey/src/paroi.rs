@@ -2,7 +2,7 @@
 //! Les positions de fragment restent celles de la paroi avant découpage.
 use ferro_rendu::V4;
 #[repr(C)]
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     pub centre: V4,
     pub taille: V4,

@@ -162,7 +162,7 @@ impl Scene {
         for i in [-1f32, 1.] {
             for j in [-1f32, 1.] {
                 let centre = [i * (w - 1.), j * (h - 1.), z];
-                let o = self.poser(
+                let arete = self.poser(
                     Bloc,
                     Surface::Ligne,
                     centre,
@@ -170,7 +170,7 @@ impl Scene {
                     rail,
                     slot,
                 );
-                o.taille.0[3] = base;
+                arete.taille.0[3] = base;
             }
         }
         self.decouper_coque(debut_coque, lo, hi);
@@ -263,7 +263,7 @@ impl Scene {
             };
             let c = Couleur::hexa(&b.couleur).unwrap_or_else(|| t.couleur(1.));
             let (x, y) = (centre.x as f32, centre.y as f32);
-            let o_ = self.poser(
+            let pose = self.poser(
                 forme,
                 Surface::Obstacle,
                 [x, y, base + b.z + b.profondeur * 0.5],
@@ -271,11 +271,11 @@ impl Scene {
                 v4(c.r, c.v, c.b, 1.),
                 slot,
             );
-            o_.angles = v4(b.rotation_x, b.rotation_y, b.angle, 0.);
-            habit.habiller(o_);
+            pose.angles = v4(b.rotation_x, b.rotation_y, b.angle, 0.);
+            habit.habiller(pose);
             let brique = cloison::est_brique(b);
             if brique {
-                o_.ouvertures[1][1].0[3] = 1.;
+                pose.ouvertures[1][1].0[3] = 1.;
             }
             if o.fondu && !brique {
                 let demi = b.profondeur * 0.5;
@@ -284,10 +284,10 @@ impl Scene {
                 let rayon = demi * (ca * cb).abs()
                     + b.largeur * 0.5 * sa.abs()
                     + b.hauteur * 0.5 * (sb * ca).abs();
-                let z = o_.centre.0[2];
-                o_.teinte.0[3] = opacite_obstacle(raquette, camera, z - rayon, z + rayon);
+                let z = pose.centre.0[2];
+                pose.teinte.0[3] = opacite_obstacle(raquette, camera, z - rayon, z + rayon);
             }
-            let opacite = o_.teinte.0[3];
+            let opacite = pose.teinte.0[3];
             if essaim && b.genre == "drone" && opacite >= 1. {
                 let voyant = if jeu.etat().pierce_time > 0. {
                     v4(0.14, 1., 0.73, 1.)

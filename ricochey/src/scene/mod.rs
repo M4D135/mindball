@@ -7,7 +7,7 @@
 //! du résultat : il décide des mélanges transparents.
 //!
 //! Les deux clients suivent le même code. Le Mac y ajoute ses décors de
-//! galerie, l'habillage de trois cloisons et l'oculus du Vortex ([`mac`]) ; il
+//! galerie, l'habillage de trois cloisons et l'oculus du Vortex (`mac.rs`) ; il
 //! numérote aussi autrement les formes ([`Forme::rang`]). Le client Windows de
 //! C1 n'a pas d'outils d'atelier : la serre n'y est jamais montrée.
 use crate::decors::bonus::{self, Silhouette};

@@ -105,7 +105,8 @@ pub(super) const fn rvb(r: f32, v: f32, b: f32) -> Couleur {
 pub(super) fn pt(x: impl Into<f64>, y: impl Into<f64>) -> V {
     V::new(x.into(), y.into())
 }
-pub(super) fn melange(a: Couleur, b: Couleur, t: f32) -> Couleur {
+/// Mélange de deux couleurs, composante par composante (`std::lerp`).
+pub fn melange(a: Couleur, b: Couleur, t: f32) -> Couleur {
     Couleur::new(
         lerp_std(a.r, b.r, t),
         lerp_std(a.v, b.v, t),
@@ -137,7 +138,7 @@ pub(super) const MAGENTA: Couleur = rvba(1.00, 0.00, 0.56, 1.00);
 pub(super) const PANNEAU_NOIR: Couleur = rvba(0.002, 0.008, 0.015, 0.94);
 
 /// Les couleurs du jeu sont linéaires, l'image est en sRGB.
-pub(super) fn srgb(c: f32) -> f64 {
+pub fn srgb(c: f32) -> f64 {
     let c = borner(c, 0., 1.);
     f64::from(if c <= 0.003_130_8 {
         c * 12.92

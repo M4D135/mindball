@@ -21,8 +21,9 @@ mod banc {
     use ricochey::reprise::Reprise;
     use ricochey::route_voyage::EtatV3;
     use ricochey::simulation::{Commandes, Evenement};
+    use ricochey::types::Couleur;
     use ricochey::{boss, cloison};
-    use ricochey_natif::menu_mac::toile::Texture;
+    use ricochey_natif::menu_mac::toile::{Texture, melange, srgb};
     use ricochey_natif::menu_mac::{
         Ecran, Etat, Horloge, Menu, Toile, Vol, focale_affichee, titre_voyage, verre,
     };
@@ -62,11 +63,11 @@ mod banc {
     const TAILLES_VOL: [[f64; 2]; 8] = [
         [956., 440.],
         [440., 956.],
-        [1280., 720.],
+        [1001.5, 667.25],
         [440., 680.],
+        [1280., 720.],
         [720., 440.],
         [800., 600.],
-        [1001.5, 667.25],
         [400., 330.],
     ];
 
@@ -450,6 +451,48 @@ mod banc {
             }
             let f = focale_affichee(700., f64::NAN, [462., 260.], [0., 0.], 900.);
             sortir!(self, f);
+            // Courbe sRGB et mélange des couleurs : un écart plus fin qu'un pixel s'y voit.
+            let bords = [
+                0.,
+                -0.,
+                0.003_130_8,
+                0.003_130_81,
+                0.003_130_7,
+                1.,
+                1.5,
+                -0.2,
+                f32::NAN,
+                0.5,
+            ];
+            for c in bords {
+                sortir!(self, srgb(c));
+            }
+            for _ in 0..3000 * n {
+                let c = if self.sur(4) {
+                    self.reel(0., 0.006)
+                } else {
+                    self.reel(-0.1, 1.1)
+                };
+                sortir!(self, srgb(c));
+            }
+            for _ in 0..1000 * n {
+                let mut v = [0f32; 9];
+                for x in &mut v {
+                    *x = self.reel(0., 1.);
+                }
+                if self.sur(5) {
+                    v[8] = self.entier(3) as f32 * 0.5;
+                }
+                if self.sur(6) {
+                    v[4] = v[0];
+                }
+                let c = melange(
+                    Couleur::new(v[0], v[1], v[2], v[3]),
+                    Couleur::new(v[4], v[5], v[6], v[7]),
+                    v[8],
+                );
+                sortir!(self, c.r, c.v, c.b, c.a);
+            }
         }
 
         // --- Pages hors du vol --------------------------------------------
@@ -729,6 +772,28 @@ mod banc {
             q.etat_mut().tick += 6;
             self.vue(m, cote, &e, &q, false);
         }
+        // Raquette approchée du rappel pas à pas, de face puis de côté : il s'estompe
+        // sur huit points. Image réduite de moitié, même cadrage.
+        fn balayer(&mut self, m: &mut Menu, [l, h]: [f64; 2], mut e: Etat, q: &Partie) {
+            let mut q = q.clone();
+            let moitie = [l * 0.5, h * 0.5];
+            e.ecran = Ecran::Jeu;
+            e.demo = false;
+            e.confort = true;
+            let s = q.etat_mut();
+            s.ball_stuck = true;
+            s.service_differe = false;
+            s.twin_active = false;
+            self.cas("rappel estompe");
+            for i in 0..=40 {
+                q.etat_mut().paddle = [0., -0.2 - f64::from(i) * 0.02];
+                self.vue(m, moitie, &e, &q, false);
+            }
+            for i in 0..=160 {
+                q.etat_mut().paddle = [-1. + f64::from(i) * 0.0125, -0.9];
+                self.vue(m, moitie, &e, &q, false);
+            }
+        }
         fn vol(&mut self, n: i32) {
             let mut m = Menu::default();
             for partie in 0..4 * n {
@@ -833,6 +898,19 @@ mod banc {
                     self.vue(&mut m, cote, &e, &p, false);
                 }
                 self.masquer(&mut m, cote, e, &p);
+                if partie < 2 {
+                    self.balayer(&mut m, cote, e, &p);
+                }
+                {
+                    // L'aide ouverte depuis la pause garde le rappel en cours, sinon elle l'oublie.
+                    let mut aide = e;
+                    aide.ecran = Ecran::Aide;
+                    aide.aide_en_pause = true;
+                    self.cas("vol aide en pause");
+                    self.vue(&mut m, cote, &aide, &p, false);
+                    aide.aide_en_pause = false;
+                    self.vue(&mut m, cote, &aide, &p, false);
+                }
                 self.pause_en_demo(&mut m, cote, e, &p);
                 // Fenêtres plus basses que la bande du cockpit : pas de fond en cache.
                 e.ecran = Ecran::Jeu;
@@ -840,6 +918,10 @@ mod banc {
                 self.cas("vol minuscule");
                 self.vue(&mut m, [40., 10.], &e, &p, true);
                 self.vue(&mut m, [10., 40.], &e, &p, true);
+                // Plus large que le fond gardé en cache, plafonné à 4096 pixels.
+                if partie == 0 {
+                    self.vue(&mut m, [4200., 900.], &e, &p, false);
+                }
                 self.vue(&mut m, cote, &e, &p, false);
             }
         }
@@ -1013,6 +1095,10 @@ mod banc {
                     e.confort = chapitre == 5;
                     self.cas("voyage chapitre");
                     self.vue(&mut m, cote, &e, &p, true);
+                    // Les deux premières sections passent par la courbe.
+                    if chapitre < 2 {
+                        self.balayer(&mut m, cote, e, &p);
+                    }
                     if chapitre == 2 {
                         // L'essaim : percée posée, puis la charge prise ou dépassée en vol.
                         let mut q = p.clone();

@@ -8,14 +8,14 @@ use ricochey::effets::{self, Effets, Fissure};
 use ricochey::infini::Plateforme;
 use ricochey::modes::Mode;
 use ricochey::partie::essais;
-use ricochey::partie::{Partie, VueSasMobile};
-use ricochey::portes;
+use ricochey::partie::{Partie, VueSasMobile, repos};
 use ricochey::realisation::{self, Genre, Plan, Realisateur};
 use ricochey::reprise::{Point, Reprise};
 use ricochey::scene::format::{self, Origine, Taille};
 use ricochey::scene::{self, Options, Pose, Scene, sas};
 use ricochey::simulation::{Commandes, Evenement, Extra, Extras, PAS, genre};
 use ricochey::types::*;
+use ricochey::{cloison, portes};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -139,8 +139,8 @@ const GENRES: [&str; 10] = [
 #[rustfmt::skip]
 const SOLIDES: [&str; 8] = ["box", "box", "pyramid", "cone", "cylinder", "sphere", "Sphere", "plank"];
 #[rustfmt::skip]
-const MODES_OBSTACLE: [&str; 8] = [
-    "fixed", "fixed", "fixed", "move_x", "move_y", "move_ab", "Move_X", "spin",
+const MODES_OBSTACLE: [&str; 11] = [
+    "fixed", "fixed", "fixed", "move_x", "move_y", "move_ab", "Move_X", "spin", "orbit", "move_z", "MOVE_Z",
 ];
 #[rustfmt::skip]
 const OBJETS: [&str; 18] = [
@@ -493,9 +493,13 @@ impl Banc {
                     avance: j.avance,
                     turbo: j.turbo,
                     lancer: self.sur(12),
-                    ..ricochey::partie::repos()
+                    ..repos()
                 }
             }
+            3 => Commandes {
+                avance: true,
+                ..repos()
+            },
             _ => p.pilote_presentation(),
         }
     }
@@ -560,7 +564,7 @@ impl Banc {
                 4 => {
                     sortir!(self, p.demarrer_arcade());
                     // Une fois sur deux, les six cibles tombent d'emblée.
-                    if self.sur(2) {
+                    if k / 8 % 2 == 0 {
                         for i in 0..6 {
                             p.casser(i, false);
                             p.vider_vies(i);
@@ -593,6 +597,60 @@ impl Banc {
             self.jouer(&mut p, &mut r, style, pas, 12);
         }
     }
+    /// La Démo, assez longue pour que le réalisateur tourne ses trois plans.
+    fn demos(&mut self, n: i32) {
+        for k in 0..n {
+            let mut p = self.partie(false);
+            let mut r = self.regard(&mut p);
+            r.demo = true;
+            if !self.sur(4) {
+                (r.largeur, r.hauteur) = (1280., 720.);
+                p.fenetre(1280., 720.);
+            }
+            let sorte = self.entier(3);
+            let (d, rapide) = (self.entier(3), self.sur(2));
+            let lancee = match sorte {
+                1 if self.mac() => p.demarrer_presentation_temoin(),
+                2 if self.mac() => p.demarrer_presentation_mise_en_scene(),
+                _ => p.demarrer_presentation(d, rapide),
+            };
+            sortir!(self, lancee);
+            // Un couloir étroit ou bas rapproche la caméra.
+            if self.sur(4) {
+                let x = self.reel(150., 420.);
+                let y = if self.sur(3) {
+                    self.reel(41., 120.)
+                } else {
+                    260.
+                };
+                p.dimensions(V::new(x.into(), y.into()));
+            }
+            self.jouer(&mut p, &mut r, 4, if k == 0 { 14400 } else { 9000 }, 60);
+        }
+        // Vol sans rebond ni obstacle : un plan dure alors jusqu'à son terme.
+        for _ in 0..2 * n {
+            let mut p = self.partie(false);
+            let mut r = self.regard(&mut p);
+            (r.demo, r.confort) = (true, false);
+            (r.largeur, r.hauteur) = (1280., 720.);
+            p.fenetre(1280., 720.);
+            sortir!(self, p.demarrer_infini(77, 3, 2));
+            p.poser_section(Section {
+                longueur: 60000.,
+                ..Section::default()
+            });
+            let e = p.etat_mut();
+            e.tick = self.entier(1000).into();
+            e.travel = self.reel(300., 900.).into();
+            e.speed = self.reel(300., 900.);
+            (e.paddle, e.ball, e.ball_velocity, e.ball_spin) = Default::default();
+            e.ball_depth = self.reel(800., 2400.);
+            e.ball_depth_velocity = e.speed;
+            (e.ball_stuck, e.service_differe, e.stage_time) = (false, false, 130.);
+            p.resituer_bille();
+            self.jouer(&mut p, &mut r, 3, 2400, 120);
+        }
+    }
     /// Chaque section du Voyage, puis son raccord avec la suivante.
     fn voyages(&mut self, n: i32) {
         for _ in 0..n {
@@ -611,6 +669,14 @@ impl Banc {
                 sortir!(self, p.reprendre_voyage(&v));
                 if self.sur(4) {
                     p.etat_mut().pierce_time = self.reel(0., 6.);
+                }
+                // Briques déjà cassées : leurs capsules se montrent.
+                if cloison::presente(p.section()) && !self.sur(3) {
+                    for j in 0..p.releve().ici.casses.len() {
+                        if self.sur(2) {
+                            p.casser(j, false);
+                        }
+                    }
                 }
                 let style = i32::from(self.sur(4));
                 self.jouer(&mut p, &mut r, style, 36, 9);
@@ -897,7 +963,12 @@ impl Banc {
             let (compte, force) = (self.entier(40), self.reel(-0.2, 1.4));
             let (g, confort) = (self.tirer() as u32, self.sur(9));
             let q = self.plan(400.);
-            let z = travel + self.reel(-200., 3000.);
+            let z = travel
+                + if self.sur(8) {
+                    self.reel(8000., 12000.)
+                } else {
+                    self.reel(-200., 3000.)
+                };
             let ton = [self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 1.)];
             let (ou, ton) = (
                 v4(q.x as f32, q.y as f32, z, 0.),
@@ -913,7 +984,7 @@ impl Banc {
         }
     }
     fn modeles(&mut self) -> Vec<Partie> {
-        let mut m: Vec<_> = (0..14)
+        let mut m: Vec<_> = (0..17)
             .map(|_| {
                 let ferro = self.sur(2);
                 self.partie(ferro)
@@ -937,12 +1008,22 @@ impl Banc {
         }
         m[12].demarrer(Mode::EPISODE_2, 49, 0);
         m[13].demarrer(Mode::EPISODE_1, 0, 1);
+        // Juste avant les trois derniers chapitres.
+        let ancres = m[5].releve().ancres;
+        for c in 4..7 {
+            m[10 + c].reprendre_voyage(&Reprise {
+                section: ancres[c] - 1,
+                bareme: 2,
+                ..Reprise::default()
+            });
+        }
         m
     }
     fn syntheses(&mut self, n: i32) {
         let base = self.modeles();
         for _ in 0..n {
-            let mut p = base[self.entier(14) as usize].clone();
+            let modele = self.entier(17) as usize;
+            let mut p = base[modele].clone();
             let mut r = self.regard(&mut p);
             if self.sur(40) {
                 let x = self.reel(20., 90.).into();
@@ -954,6 +1035,11 @@ impl Banc {
                 self.reel(0., 4000.)
             };
             let mut ici = self.synthese(travel);
+            // Une section assez longue pour que la suivante commence au bout
+            // de la vue.
+            if modele >= 14 && self.sur(2) {
+                ici.longueur = self.reel(8000., 12500.);
+            }
             // L'original suppose une première porte à la salle d'arcade et à
             // l'observatoire, ouverte pour celui-ci, et un bonus à l'essaim.
             let entree = p.releve().indice == 0;
@@ -1011,12 +1097,21 @@ impl Banc {
                 (r.largeur, r.hauteur) = (1100., 690.);
                 p.fenetre(1100., 690.);
             }
+            if self.sur(10) {
+                let x = self.reel(60., 300.).into();
+                p.dimensions(V::new(x, self.reel(60., 300.).into()));
+            }
+            let travel = self.reel(100., 2500.);
             let mut ici = Section {
-                longueur: 6000.,
+                longueur: if self.sur(5) {
+                    travel + self.reel(200., 1500.)
+                } else {
+                    6000.
+                },
                 ..Section::default()
             };
-            let travel = self.reel(100., 2500.);
-            let mut z = travel + self.reel(-200., 700.);
+            let longueur = ici.longueur;
+            let mut z = travel + self.reel(-600., 700.);
             for _ in 0..1 + self.entier(3) {
                 let mut g = Porte {
                     id: "sas".into(),
@@ -1034,6 +1129,11 @@ impl Banc {
                         h.mode = "fixed".into();
                     }
                 }
+                // Ouverture tournée, contre une paroi.
+                if self.sur(6) {
+                    h.x = self.reel(-400., 400.);
+                    h.rotation = self.parmi(&ANGLES);
+                }
                 g.trous.push(h);
                 if self.sur(12) {
                     g.trous.push(self.trou_au_hasard());
@@ -1041,10 +1141,45 @@ impl Banc {
                 if self.sur(30) {
                     g.trous.clear();
                 }
-                z += g.epaisseur + self.reel(50., 1500.);
+                z += g.epaisseur
+                    + if self.sur(4) {
+                        self.reel(0., 80.)
+                    } else {
+                        self.reel(50., 1500.)
+                    };
                 ici.portes.push(g);
             }
+            // Portes rangées à rebours : la plus proche n'est plus la première.
+            if self.sur(4) {
+                ici.portes.reverse();
+            }
             p.poser_section(ici);
+            if longueur < 6000. {
+                // La section suivante a aussi ses sas, à portée de vue.
+                let mut apres = Section {
+                    longueur: 6000.,
+                    ..Section::default()
+                };
+                let mut za = self.reel(0., 300.);
+                for _ in 0..2 {
+                    let mut g = Porte {
+                        id: "sas".into(),
+                        z: za,
+                        epaisseur: self.parmi(&EPAISSEURS),
+                        ..Porte::default()
+                    };
+                    let mut h = self.trou_au_hasard();
+                    h.largeur = self.reel(260., 700.);
+                    h.hauteur = self.reel(240., 600.);
+                    h.x = self.reel(-60., 60.);
+                    h.y = self.reel(-40., 40.);
+                    h.mode = "fixed".into();
+                    g.trous.push(h);
+                    za += g.epaisseur + self.reel(100., 700.);
+                    apres.portes.push(g);
+                }
+                sortir!(self, p.poser_suivante(apres));
+            }
             let e = p.etat_mut();
             e.tick = self.entier(100000).into();
             e.travel = travel.into();
@@ -1077,7 +1212,7 @@ impl Banc {
                     active,
                     genre: if meme { genre } else { Rapide },
                     index: p.etat().stage,
-                    span: 6000.,
+                    span: longueur,
                     tick: tick as u64,
                     tick_collecte: (tick - retard).max(0) as u64,
                     base,
@@ -1460,6 +1595,7 @@ fn main() {
         b.graine = origine;
         match nom.as_str() {
             "parties" => b.parties(8 * k),
+            "demos" => b.demos(2 + k),
             "voyages" => b.voyages(k),
             "syntheses" => b.syntheses(700 * k),
             "sas" => b.sas(1200 * k),

@@ -1972,6 +1972,335 @@ impl Banc {
             }
         }
     }
+
+    // --- Relecture : valeurs limites et branches rares --------------------
+    /// Le virage du Voyage refusé pour chacune de ses raisons, puis joué.
+    fn virages_refuses(&mut self) {
+        for depart in 0..2 {
+            for v in 0..9 {
+                let mut p = self.partie(true);
+                let r = Reprise {
+                    section: depart,
+                    bareme: 2,
+                    vies: 9,
+                    ..Reprise::default()
+                };
+                sortir!(self, p.reprendre_voyage(&r));
+                let mut n = p.releve().sections[1].clone();
+                let dos = n.portes[1].z + n.portes[1].epaisseur.clamp(40., 700.);
+                let face = n.portes[2].z;
+                let gene = |z: f32| Obstacle {
+                    id: "gene".into(),
+                    z,
+                    x: 300.,
+                    y: 150.,
+                    largeur: 30.,
+                    hauteur: 30.,
+                    profondeur: 50.,
+                    ..Obstacle::default()
+                };
+                match v {
+                    1 => drop(n.portes.pop()),
+                    2 => n.portes[1].id = "l01_g0x".into(),
+                    3 => n.portes[2].id = "L01_G02".into(),
+                    4 => n.aimants.push(Aimant {
+                        z: 100.,
+                        portee: 10.,
+                        force: 1.,
+                        ..Aimant::default()
+                    }),
+                    5 => n.portes[2].z = dos + 400.,
+                    6 => n.obstacles.push(gene(dos + 10.)),
+                    7 => n.obstacles.push(gene(dos - 50.)),
+                    8 => n.obstacles.push(gene(face)),
+                    _ => {}
+                }
+                if depart == 0 {
+                    sortir!(self, p.poser_suivante(n));
+                    p.etat_mut().travel = f64::from(p.section().longueur) - 200.;
+                    p.resituer_bille();
+                    // Les six panneaux tombés, le sas s'ouvre et laisse passer.
+                    for i in 0..6 {
+                        p.casser(i, false);
+                        p.vider_vies(i);
+                    }
+                    sortir!(self, p.debut_virage());
+                    self.jouer(&mut p, 0, 300, true, 5);
+                } else {
+                    p.poser_section(n);
+                }
+                sortir!(self, p.debut_virage(), p.releve().simulation.virage);
+                sortir!(self, p.releve().indice);
+                p.etat_mut().travel = f64::from(dos) - 200.;
+                p.resituer_bille();
+                self.jouer(&mut p, v % 2, 500, true, 5);
+            }
+        }
+    }
+    /// Trajets d'une bille posés exactement sur les plans d'un volume.
+    fn plans_exacts(&mut self, n: i32) {
+        const ECARTS: [f64; 7] = [0., 0., 1e-9, -1e-9, 40., -40., 300.];
+        let mut base = self.partie(false);
+        base.demarrer_infini(77, 3, 2);
+        for _ in 0..n {
+            let mut p = base.clone();
+            let mut ici = self.synthese();
+            for o in &mut ici.obstacles {
+                if self.sur(9) {
+                    o.hauteur = 0.;
+                }
+                if self.sur(9) {
+                    o.hauteur = -3.;
+                }
+            }
+            p.poser_section(ici);
+            sortir!(self, p.poser_suivante(self.synthese()));
+            p.etat_mut().tick = self.entier(100000).into();
+            let a = self.plan(1.);
+            let mut b = self.plan(1.);
+            if self.sur(3) {
+                b = a;
+            }
+            let mut origine = 0.;
+            for niveau in [Some(p.section()), p.suivante()] {
+                let mut plans = Vec::new();
+                if let Some(niveau) = niveau {
+                    for g in &niveau.portes {
+                        let z = origine + f64::from(g.z);
+                        plans.push((z, z + f64::from(g.epaisseur.clamp(40., 700.))));
+                    }
+                    for o in &niveau.obstacles {
+                        let z = origine + f64::from(o.z);
+                        plans.push((z, z + f64::from(o.profondeur)));
+                    }
+                }
+                for (front, fond) in plans {
+                    for _ in 0..4 {
+                        let (d0, d1) = (self.sur(2), self.sur(2));
+                        let (e0, e1) = (self.parmi(&ECARTS), self.parmi(&ECARTS));
+                        let passage = Passage {
+                            collee: self.sur(2),
+                            stricte: self.sur(2),
+                            debut: 0.,
+                            fin: 1.,
+                        };
+                        let z0 = if d0 { front } else { fond } + e0;
+                        let z1 = if d1 { front } else { fond } + e1;
+                        sortir!(self, p.champ_libre((a, z0), (b, z1), passage));
+                    }
+                }
+                origine = p.section().longueur.into();
+            }
+        }
+    }
+    /// Fin du Voyage avec capsules, et reprises déjà terminées.
+    fn fins_de_voyage(&mut self) {
+        for k in 0..3 {
+            let mut p = self.partie(false);
+            let graine = self.tirer();
+            let (score, tick) = (self.entier(1000), self.entier(1000));
+            let point = Point {
+                reprise: Reprise {
+                    bareme: 2,
+                    section: 159,
+                    vies: 5,
+                    score,
+                    tick: tick.into(),
+                    ..Reprise::default()
+                },
+                graine,
+                plan: 1 + k % 2,
+            };
+            sortir!(self, p.reprendre_voyage_loot(&point));
+            let reste = f64::from(p.section().longueur) - self.reel64(20., 400.);
+            p.etat_mut().travel = if 0. < reste { reste } else { 0. };
+            p.resituer_bille();
+            self.jouer(&mut p, 0, 400, true, 5);
+            sortir!(self, p.point_voyage_loot());
+        }
+        for section in [159, 160, 161] {
+            let mut p = self.partie(false);
+            let r = Reprise {
+                section,
+                bareme: 2,
+                vies: 3,
+                ..Reprise::default()
+            };
+            sortir!(self, p.reprendre_voyage(&r), p.sauvegarde_voyage());
+            let q = Point {
+                reprise: r,
+                graine: 7,
+                plan: 2,
+            };
+            sortir!(self, p.reprendre_voyage_loot(&q), p.point_voyage_loot());
+            sortir!(self, p.nombre_sections());
+        }
+    }
+    /// Poussée de la Démo dans un couloir vide : seules ses bornes décident.
+    fn poussees(&mut self) {
+        let mut p = self.partie(false);
+        sortir!(self, p.demarrer_presentation(1, false));
+        let vide = Section {
+            longueur: 9000.,
+            ..Section::default()
+        };
+        p.poser_section(vide.clone());
+        sortir!(self, p.poser_suivante(vide));
+        let e = p.etat_mut();
+        e.ball_stuck = false;
+        e.service_differe = false;
+        e.ball_depth = 300.;
+        e.ball_depth_velocity = 900.;
+        for t in [
+            0., 71.9, 72., 300., 460., 460.1, 500., 8079.9, 8080., 8080.1,
+        ] {
+            p.etat_mut().travel = t;
+            p.resituer_bille();
+            sortir!(self, p.pilote(), p.pilote_presentation());
+            sortir!(self, p.obstruction_demo());
+        }
+    }
+    /// Couloirs dont les dimensions ne sont pas des float exacts, états que le
+    /// jeu n'atteint pas, et sondes aux arguments infinis ou NaN.
+    fn impossibles(&mut self, n: i32) {
+        const DIMS: [(f64, f64); 6] = [
+            (462., 260.),
+            (300.1, 200.3),
+            (462.0000001, 260.0000001),
+            (1e6, 41.),
+            (40.0000001, 40.0000001),
+            (624.5, 479.9),
+        ];
+        // Tout reste fini. Avec un NaN (axe, marge ou heure d'une sonde, trajet
+        // infini devant un plafond), portes.rs et simulation.rs, où f32::max
+        // et f32::min l'écartent, ne suivent plus FMath::Max et FMath::Min.
+        const HORS: [f64; 5] = [-1., -0., 1e300, 1e-300, -1e300];
+        const LOIN: [f64; 5] = [-1., -0., 1e-300, 5000., -1e6];
+        const LOIN_F: [f32; 6] = [-1., -0., 1e-40, 60., 700., 1e6];
+        let mut modeles = [(); 4].map(|()| self.partie(false));
+        modeles[0].demarrer_infini(77, 3, 2);
+        let mut r = Reprise {
+            bareme: 2,
+            vies: 9,
+            ..Reprise::default()
+        };
+        let mut q = self.partie(false);
+        q.demarrer_voyage(0, 0);
+        r.section = q.releve().ancres[3];
+        modeles[1].reprendre_voyage(&r);
+        r.section = 52;
+        modeles[2].reprendre_voyage(&r);
+        modeles[3].demarrer(Mode::EPISODE_1, 7, 1);
+        for _ in 0..n {
+            let mut p = modeles[self.entier(4) as usize].clone();
+            let mut j = Joueur::new(self.entier(4) as usize);
+            let (x, y) = self.parmi(&DIMS);
+            p.dimensions(V::new(x, y));
+            p.etat_mut().travel = self.reel64(0., p.section().longueur);
+            p.resituer_bille();
+            let champ = self.entier(6);
+            if champ == 0 {
+                p.etat_mut().travel = self.parmi(&HORS);
+            }
+            if champ == 1 {
+                p.etat_mut().tick = if self.sur(2) {
+                    1_000_000_000
+                } else {
+                    (1 << 40) + i64::from(self.entier(1000))
+                };
+            }
+            if champ == 2 {
+                let ecart = if self.sur(2) { 0. } else { -1e-9 };
+                p.etat_mut().travel = f64::from(p.section().longueur) + ecart;
+            }
+            if self.sur(2) {
+                p.resituer_bille();
+            }
+            for t in 0..12 {
+                let c = self.commander(&p, &mut j);
+                p.pas(&c);
+                self.releve(&p, &mut j, t % 4 == 0);
+                if p.perdu() {
+                    p.rejouer();
+                }
+            }
+            for _ in 0..6 {
+                let de = p.etat().travel + self.reel64(-200., 400.);
+                let a = de + self.reel64(-50., 50.);
+                let mut axe = self.plan(300.);
+                let (mut marge, mut t) = (18., self.reel(0., 20.));
+                match self.entier(6) {
+                    0 => axe.x = self.parmi(&LOIN),
+                    1 => axe.y = self.parmi(&LOIN),
+                    2 => marge = self.parmi(&LOIN_F),
+                    3 => t = self.parmi(&LOIN_F),
+                    _ => {}
+                }
+                let detour = !self.sur(3);
+                let (libre, axe, solide) = p.naviguer((de, a), marge, axe, t, detour);
+                sortir!(self, libre, axe, solide);
+            }
+        }
+    }
+    fn situer(&mut self, p: &Trajet, m: P, section: usize, bas: f64, haut: f64) {
+        if let Some(v) = self.tenter(p.local(m, section, bas, haut)) {
+            sortir!(self, v.is_some());
+            if let Some(v) = v {
+                sortir!(self, v.x, v.y, v.s);
+            }
+        }
+    }
+    fn trajets_limites(&mut self) {
+        const HORS: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        if let Some(mut p) = self.tenter(Trajet::new(100., 100.)) {
+            for l in [1.7e308, 1.7e308, 1e308, 5e-324] {
+                if self.tenter(p.ajouter(l, Sens::Droit, 0.)).is_some() {
+                    sortir!(self, 1);
+                }
+            }
+            sortir!(self, p.nombre(), p.longueur(), p.courbure_max());
+        }
+        let mut p = Trajet::new(462., 260.).expect("couloir");
+        p.ajouter(1000., Sens::Droit, 0.).expect("section droite");
+        p.ajouter(4000., Sens::Gauche, 45.).expect("virage");
+        for x in HORS {
+            for champ in 0..5 {
+                let mut v = [10., 20., 500., 0., 1000.];
+                v[champ] = x;
+                let m = P {
+                    x: v[0],
+                    y: v[1],
+                    z: v[2],
+                };
+                self.situer(&p, m, 0, v[3], v[4]);
+            }
+        }
+        let m = P {
+            x: 10.,
+            y: 20.,
+            z: 500.,
+        };
+        for (bas, haut) in [
+            (-1e-9, 1000.),
+            (0., 1000.0000001),
+            (600., 400.),
+            (500., 500.),
+            (0., 1000.),
+            (-0., 500.),
+        ] {
+            for section in 0..3 {
+                self.situer(&p, m, section, bas, haut);
+            }
+        }
+    }
+    fn limites(&mut self, n: i32) {
+        self.virages_refuses();
+        self.plans_exacts(1500 * n);
+        self.fins_de_voyage();
+        self.poussees();
+        self.impossibles(300 * n);
+        self.trajets_limites();
+    }
 }
 
 fn main() {
@@ -2018,6 +2347,7 @@ fn main() {
             "voisinages" => b.voisinages(1500 * k),
             "raccords" => b.raccords(20000 * k),
             "commandes" => b.commandes(400 * k),
+            "limites" => b.limites(k),
             "reprises" => {
                 b.vides();
                 b.reprises();

@@ -275,7 +275,8 @@ impl Banc {
         e.alerte = self.sur(4);
         e.pause = self.sur(5);
         e.nom = self.parmi(&NOMS).to_owned();
-        // Un nom coupé par un caractère nul : DrawTextW s'arrête là, pas la mesure.
+        // Un nom coupé par un caractère nul : DrawTextW s'arrête là. Ce texte n'est
+        // pas mesuré : le tableau de bord ne mesure que compteur, conseils et avis.
         if self.sur(40) {
             e.nom = "AB\0CD".to_owned();
         }
@@ -825,6 +826,295 @@ impl Banc {
         self.gdi.delete_dc(dc);
         self.bilan(Poignee::NULLE);
     }
+    // --- Valeurs limites ---------------------------------------------------
+    // Bornes des entiers, réels voisins des seuils, fenêtres démesurées ou
+    // sans surface, textes vides, très longs ou coupés par un zéro.
+    fn etat_demo(&self, p: &Partie, c: &mut Cockpit<Faux>, demo: bool, langue: usize) {
+        let vue = Affichage {
+            nom: p.section().nom.to_string(),
+            demo,
+            langue: LANGUES[langue],
+            ..Affichage::default()
+        };
+        let e = cockpit_etat(p, vue);
+        self.etat(&e);
+        self.tracer(c, &e);
+    }
+    fn accueil_limite(
+        &mut self,
+        dc: Poignee,
+        image: Option<Poignee>,
+        (w, h): (i32, i32),
+        forme: usize,
+    ) {
+        const LIBELLES: [Option<&str>; 3] = [None, Some(""), Some("X")];
+        let versions = [String::new(), "1\u{0}2".to_owned(), "9".repeat(2500)];
+        const LANGUES: [i32; 7] = [i32::MIN, -1, 0, 1, 2, 3, i32::MAX];
+        const TOUS_SAS: [i32; 5] = [i32::MIN, -1, 0, 160, i32::MAX];
+        let a = Accueil {
+            w,
+            h,
+            reprise: forme & 1 != 0,
+            infini_choisi: forme & 2 != 0,
+            avertissement: forme & 4 != 0,
+            focus: CIBLES[forme % 7],
+            langue: LANGUES[forme % 7],
+            version: versions[forme % 3].clone(),
+            route: (!forme.is_multiple_of(4)).then(|| ACTIONS[forme % 5]),
+            secondaire: forme & 8 != 0,
+            libelle_secondaire: LIBELLES[forme % 3],
+        };
+        self.b(a.vertical());
+        self.b(a.deux_routes());
+        self.f(a.sx());
+        self.f(a.sy());
+        const POINTS: [i32; 6] = [i32::MIN, -1, 0, 1, 1000, i32::MAX];
+        for x in POINTS {
+            for y in POINTS {
+                self.e(a.cible(x, y) as i32);
+            }
+        }
+        for (largeur, hauteur) in [
+            (1., 65535.),
+            (65535., 1.),
+            (4294967296., 2147483648.),
+            (1e-30, 1e30),
+        ] {
+            self.zone(a.recadrage(largeur, hauteur));
+        }
+        let etroitesse = if forme.is_multiple_of(2) { 560 } else { 2600 };
+        self.reglages(|r| r.etroitesse = etroitesse);
+        a.dessiner(&mut self.gdi, dc, TOUS_SAS[forme % 5], image);
+        self.reglages(|r| r.etroitesse = 560);
+        self.bilan(dc);
+    }
+    fn limites(&mut self) {
+        const MIN: i32 = i32::MIN;
+        const MAX: i32 = i32::MAX;
+        // Tableau de bord : chaque entier à ses bornes, seul puis tous ensemble.
+        {
+            let mut c = Cockpit::new(self.gdi.clone());
+            for champ in 0..=12usize {
+                for b in [MIN, MIN + 1, -1, 0, 1, 5, 6, 7, MAX - 1, MAX] {
+                    for forme in 0..8 {
+                        let mut e = EtatCockpit {
+                            section: 1,
+                            total: 160,
+                            vies: 3,
+                            voyage: forme & 1 != 0,
+                            portrait: forme & 2 != 0,
+                            ancre: forme & 4 != 0,
+                            langue: LANGUES[champ % 3],
+                            ..EtatCockpit::default()
+                        };
+                        let champs = [
+                            &mut e.section,
+                            &mut e.chapitre,
+                            &mut e.total,
+                            &mut e.cibles,
+                            &mut e.sceaux,
+                            &mut e.nb_sceaux,
+                            &mut e.cap,
+                            &mut e.vitesse,
+                            &mut e.vies,
+                            &mut e.score,
+                            &mut e.combo,
+                            &mut e.secondes_demo,
+                        ];
+                        for (i, x) in champs.into_iter().enumerate() {
+                            if champ == 12 || champ == i {
+                                *x = b;
+                            }
+                        }
+                        self.tracer(&mut c, &e);
+                    }
+                }
+            }
+            // La jauge de percée, tant que 224 × percée tient dans un entier.
+            for percee in [-9586980, -33, -32, -1, 0, 1, 32, 33, 64, 1 << 20, 9586980] {
+                for portrait in [false, true] {
+                    let e = EtatCockpit {
+                        section: 70,
+                        total: 160,
+                        vies: 3,
+                        voyage: true,
+                        ancre: true,
+                        chapitre: 2,
+                        percee,
+                        portrait,
+                        ..EtatCockpit::default()
+                    };
+                    self.tracer(&mut c, &e);
+                }
+            }
+            // Noms de rencontre : très long, fait de zéros, commençant par un zéro.
+            let noms = [
+                "W".repeat(3000),
+                "\u{0}".repeat(4),
+                "\u{0}ABC".to_owned(),
+                "\u{ffff}\u{d7ff}".to_owned(),
+                "A\u{0}".to_owned(),
+            ];
+            for nom in noms {
+                for forme in 0..4 {
+                    let e = EtatCockpit {
+                        section: 53,
+                        total: 160,
+                        vies: 3,
+                        voyage: true,
+                        nb_sceaux: 6,
+                        sceaux: forme,
+                        portrait: forme & 1 != 0,
+                        passage_boss: forme & 2 != 0,
+                        nom: nom.clone(),
+                        ..EtatCockpit::default()
+                    };
+                    self.etat(&e);
+                    self.tracer(&mut c, &e);
+                }
+            }
+            self.bilan(c.contexte());
+        }
+        // Ce que la partie donne à lire, autour des seuils.
+        {
+            let mut c = Cockpit::new(self.gdi.clone());
+            let c = &mut c;
+            let mut p = self.partie(false);
+            self.b(p.demarrer_voyage(2, 0));
+            #[allow(clippy::excessive_precision)]
+            let percees = [
+                -0.,
+                1e-45,
+                0.21874999,
+                0.21875,
+                0.2187501,
+                3.4999998,
+                6.9999995,
+                7.,
+                7.0000005,
+                f32::MAX,
+                f32::MIN,
+            ];
+            for x in percees {
+                p.etat_mut().pierce_time = x;
+                self.etat_demo(&p, c, false, 0);
+            }
+            p.etat_mut().pierce_time = 0.;
+            for x in [
+                -0.,
+                1e-45,
+                9.999999,
+                10.,
+                19.999998,
+                20.,
+                2.14748e9,
+                f32::MIN,
+            ] {
+                p.etat_mut().speed = x;
+                self.etat_demo(&p, c, false, 1);
+            }
+            p.etat_mut().speed = 100.;
+            // Secondes de démo : pas négatifs, seuils, puis un quotient au-delà de 32 bits.
+            let depart = p.etat().tick;
+            for t in [
+                -1099511627776i64,
+                -840,
+                -1,
+                0,
+                119,
+                120,
+                21599,
+                21600,
+                21719,
+                21720,
+                515396081760,
+            ] {
+                p.etat_mut().tick = t;
+                self.etat_demo(&p, c, true, 2);
+                self.etat_demo(&p, c, false, 2);
+            }
+            p.etat_mut().tick = depart;
+            for x in [MIN, -1, 0, 1, MAX] {
+                let e = p.etat_mut();
+                (e.lives, e.score, e.combo, e.volleys) = (x, x, x, x);
+                self.etat_demo(&p, c, false, 0);
+            }
+            p.etat_mut().lives = 3;
+            for x in [MIN, -2, -1, 0, 159, 160, MAX - 1] {
+                p.etat_mut().stage = x;
+                self.etat_demo(&p, c, false, 0);
+            }
+        }
+        // Devant chaque cloison de briques : avancées qui ne sont pas des
+        // nombres ordinaires.
+        for i in 0..160 {
+            let mut p = self.partie(false);
+            let r = Reprise {
+                section: i,
+                bareme: 2,
+                ..Reprise::default()
+            };
+            if !p.reprendre_voyage(&r) || !cloison::presente(p.section()) {
+                continue;
+            }
+            self.e(i);
+            let mut c = Cockpit::new(self.gdi.clone());
+            p.etat_mut().ball_stuck = false;
+            #[allow(clippy::excessive_precision)]
+            let avancees = [
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::MAX,
+                f64::MIN,
+                5e-324,
+                -0.,
+                3099.9999999999995,
+                3100.,
+                3203.,
+                3302.9999999999995,
+            ];
+            for x in avancees {
+                p.etat_mut().travel = x;
+                self.etat_demo(&p, &mut c, false, 0);
+            }
+        }
+        // Accueil : fenêtres démesurées, d'un point, sans surface, aux bornes.
+        {
+            let dc = self.gdi.create_compatible_dc(Poignee::NULLE);
+            #[rustfmt::skip]
+            const TAILLES: [(i32, i32); 17] = [
+                (30000, 20000), (20000, 30000), (1, 100000), (100000, 1), (2, 3), (3, 2), (1, 2), (441, 440), (440, 441),
+                (1280, 1281), (1281, 1280), (65536, 65536), (MIN, MIN), (MAX, MIN), (MIN, MAX), (0, MAX), (MAX, 0),
+            ];
+            let mut forme = 0;
+            for t in TAILLES {
+                for _ in 0..7 {
+                    self.accueil_limite(dc, None, t, forme);
+                    forme += 1;
+                }
+            }
+            let mut pont = ImagePont::new(self.gdi.clone());
+            for (largeur, hauteur) in [
+                (0xffff_ffffu32, 0x8000_0000u32),
+                (1, 0xffff_ffff),
+                (0x8000_0000, 1),
+            ] {
+                self.reglages(|r| (r.largeur_photo, r.hauteur_photo) = (largeur, hauteur));
+                pont.ouvrir(Path::new("pont.png"));
+                self.b(pont.image().is_some());
+                for t in TAILLES {
+                    self.accueil_limite(dc, pont.image(), t, forme);
+                    forme += 1;
+                }
+            }
+            self.reglages(|r| *r = Reglages::default());
+            self.gdi.delete_dc(dc);
+            // Comme le témoin : la photo et la session partent après le contexte.
+            drop(pont);
+        }
+        self.bilan(Poignee::NULLE);
+    }
 }
 
 fn main() {
@@ -847,6 +1137,7 @@ fn main() {
             "parties" => banc.parties(n),
             "indefinis" => banc.indefinis(),
             "accueils" => banc.accueils(n as usize),
+            "limites" => banc.limites(),
             _ => panic!("scénario inconnu : {nom}"),
         }
     }

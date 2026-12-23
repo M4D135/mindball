@@ -284,3 +284,85 @@ impl Gdi for GdiWindows {
         unsafe { plus::GdipDeletePath(vers(chemin)) };
     }
 }
+
+/// Premiers essais du vrai GDI et du vrai GDI+ : ils ne tournent que sous
+/// Windows, par `cargo test`. Seuls des aplats sont jugés, à la couleur près ;
+/// les lettres et la photo relèvent d'une comparaison d'images avec l'original.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu_win::accueil::{Accueil, ImagePont};
+    use crate::menu_win::cockpit::{Cockpit, EtatCockpit};
+
+    /// Bleu, vert et rouge d'un point d'une image de `largeur` points par ligne.
+    ///
+    /// # Safety
+    /// `pixels` désigne une image BGRA vivante qui contient ce point.
+    unsafe fn point(pixels: *const c_void, largeur: usize, x: usize, y: usize) -> [u8; 3] {
+        let p = unsafe { pixels.cast::<u8>().add((y * largeur + x) * 4) };
+        unsafe { [*p, *p.add(1), *p.add(2)] }
+    }
+
+    #[test]
+    fn le_vrai_gdi_trace_le_tableau_de_bord() {
+        let mut c = Cockpit::new(GdiWindows);
+        let e = EtatCockpit {
+            section: 1,
+            total: 160,
+            vies: 3,
+            ..EtatCockpit::default()
+        };
+        assert_eq!(c.tracer(&e), Ok(true));
+        assert_eq!((c.largeur(), c.hauteur()), (956, 440));
+        assert!(!c.octets().is_null());
+        // Le milieu garde le noir réservé au masque, le coin du bas est le
+        // socle : RGB(7, 11, 18).
+        // SAFETY: l'image de 956 × 440 points vient d'être tracée et vit autant que `c`.
+        let (milieu, socle) = unsafe {
+            (
+                point(c.octets(), 956, 478, 200),
+                point(c.octets(), 956, 0, 439),
+            )
+        };
+        assert_eq!(milieu, [0, 0, 0]);
+        assert_eq!(socle, [18, 11, 7]);
+        assert_eq!(c.tracer(&e), Ok(false));
+    }
+
+    #[test]
+    fn le_vrai_gdi_trace_l_accueil() {
+        let mut gdi = GdiWindows;
+        let dc = gdi.create_compatible_dc(Poignee::NULLE);
+        assert!(!dc.nulle());
+        let entete = EnteteImage {
+            largeur: 1280,
+            hauteur: -720,
+            plans: 1,
+            bits: 32,
+            compression: gdi::BI_RGB,
+        };
+        let (image, pixels) = gdi.create_dib_section(dc, &entete, gdi::DIB_RGB_COLORS);
+        assert!(!image.nulle() && !pixels.is_null());
+        let ancienne = gdi.select_object(dc, image);
+        // Ouvre la session GDI+ comme le fait la fenêtre ; le fichier manque,
+        // l'accueil trace donc son couloir filaire.
+        let mut pont = ImagePont::new(GdiWindows);
+        pont.ouvrir(Path::new("fichier-absent-de-l-essai.png"));
+        assert_eq!(pont.image(), None);
+        let a = Accueil {
+            w: 1280,
+            h: 720,
+            ..Accueil::default()
+        };
+        a.dessiner(&mut gdi, dc, 12, pont.image());
+        gdi.gdi_flush();
+        // Bandeau du haut, RGB(12, 21, 32), puis son repère cyan, RGB(83, 232, 218).
+        // SAFETY: l'image de 1280 × 720 points est encore choisie dans `dc`.
+        let (bandeau, repere) = unsafe { (point(pixels, 1280, 5, 5), point(pixels, 1280, 50, 23)) };
+        assert_eq!(bandeau, [32, 21, 12]);
+        assert_eq!(repere, [218, 232, 83]);
+        gdi.select_object(dc, ancienne);
+        assert!(gdi.delete_object(image));
+        assert!(gdi.delete_dc(dc));
+    }
+}

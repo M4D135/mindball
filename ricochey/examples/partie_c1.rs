@@ -1820,6 +1820,89 @@ impl Banc {
         g.trous.push(h);
         g
     }
+    /// Billes qui frôlent le bord d'un obstacle, ici ou dans la section
+    /// suivante : le plan où il est jugé décide alors du choc.
+    fn raccords(&mut self, n: i32) {
+        let mut base = self.partie(false);
+        base.demarrer_infini(77, 3, 2);
+        for _ in 0..n {
+            let mut p = base.clone();
+            let (mut ici, mut suite) = (Section::default(), Section::default());
+            suite.longueur = 3000.;
+            let (t, z) = (self.reel(300., 2900.), self.reel(60., 300.));
+            ici.longueur = t + self.reel(0., z);
+            let avance = self.sur(2);
+            let m = p.monde();
+            let q = self.plan(0.8);
+            let (x, y) = ((q.x * (m.x - 40.)) as f32, (-q.y * (m.y - 40.)) as f32);
+            for _ in 0..1 + self.entier(2) {
+                let mut o = self.obstacle_au_hasard(0.);
+                o.forme = "box".into();
+                (o.rotation_x, o.rotation_y, o.angle) = (0., 0., 0.);
+                if !self.sur(3) {
+                    o.mode = "fixed".into();
+                }
+                o.largeur = self.reel(60., 300.);
+                o.hauteur = self.reel(60., 300.);
+                o.profondeur = self.reel(20., 300.);
+                let cote = if self.sur(2) { 1. } else { -1. };
+                o.x = x + cote * (o.largeur * 0.5 + 40. + self.reel(-8., 8.));
+                o.y = y + self.reel(-20., 20.);
+                let jeu = 40. + self.reel(0., 26.);
+                o.z = if avance {
+                    t + z + jeu
+                } else {
+                    t + z - jeu - o.profondeur
+                };
+                if self.sur(3) {
+                    ici.obstacles.push(o);
+                } else {
+                    o.z -= ici.longueur;
+                    suite.obstacles.push(o);
+                }
+            }
+            p.poser_section(ici);
+            sortir!(self, p.poser_suivante(suite));
+            let e = p.etat_mut();
+            e.tick = self.entier(100000).into();
+            e.travel = t.into();
+            e.speed = self.reel(0., 900.);
+            e.stage_time = 60.;
+            e.ball = q.into();
+            e.paddle = q.into();
+            e.ball_velocity = self.plan(1.5).into();
+            e.ball_depth = z;
+            e.ball_depth_velocity = if avance { 1. } else { -1. } * self.reel(1400., 3200.);
+            e.pierce_time = if self.sur(6) { 1. } else { 0. };
+            e.ball_stuck = false;
+            e.service_differe = false;
+            if self.sur(2) {
+                e.extras.ajouter(Extra {
+                    p: q.into(),
+                    v: self.plan(1.5).into(),
+                    z,
+                    vz: e.ball_depth_velocity,
+                    ..Extra::default()
+                });
+            }
+            p.resituer_bille();
+            let c = Commandes {
+                avance: true,
+                ..repos()
+            };
+            for _ in 0..3 {
+                p.pas(&c);
+                self.etat(p.etat());
+                sortir!(self, p.contacts().len());
+                for c in p.contacts() {
+                    self.contact(c);
+                }
+                let r = p.releve();
+                sortir!(self, p.impact_obstacle(), *r.ici.obstacles);
+                sortir!(self, *r.apercu.obstacles, *r.apercu.vies);
+            }
+        }
+    }
     /// Commandes qu'aucun hôte sain n'envoie, pour les bornes et les NaN.
     fn commandes(&mut self, n: i32) {
         const AXES_X: [f32; 13] = [
@@ -1933,6 +2016,7 @@ fn main() {
             }
             "enchainements" => b.enchainements(25 * k),
             "voisinages" => b.voisinages(1500 * k),
+            "raccords" => b.raccords(20000 * k),
             "commandes" => b.commandes(400 * k),
             "reprises" => {
                 b.vides();

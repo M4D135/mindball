@@ -170,11 +170,14 @@ impl Lecteur {
                         });
                     }
                 }
-                Publication::Mesure(k, son) => {
+                // Une mesure vide ne serait jamais lue : le mélange compte sur
+                // sa première trame.
+                Publication::Mesure(k, son) if son.pcm.len() >= 2 => {
                     if let Some(place) = self.mesures.get_mut(k) {
                         *place = Some(MesureLue { son, position: 0. });
                     }
                 }
+                Publication::Mesure(..) => {}
             }
         }
     }
@@ -436,9 +439,7 @@ impl Source for Mixeur {
                     let pcm = &t.son.pcm[..];
                     let index = t.position as i32;
                     let p = index as usize * 2;
-                    // Une mesure publiée n'est jamais vide ; la garde écarte
-                    // toute division entière par zéro.
-                    let trames_mesure = ((pcm.len() / 2) as i32).max(1);
+                    let trames_mesure = (pcm.len() / 2) as i32;
                     if distorsion > 0. {
                         temps_filtre = (index * 4 % trames_mesure) as f32 / trames_mesure as f32;
                         periode_filtre = trames_mesure as f32 / (4 * FREQUENCE) as f32;

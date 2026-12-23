@@ -4,7 +4,7 @@
 //! fil de synthèse fabrique voix et mesures, la sortie les mélange
 //! ([`Mixeur`], [`Lecteur`]). Les recettes sont celles de `bruitages` et de
 //! `sequenceur`, l'horloge celle de `musique`, l'écho celui de `mirage`.
-//! Preuve : `controles/comparer-mixeur.sh`.
+//! Preuve : `controles/comparer-mixeur-c1.sh`.
 mod mixeur;
 pub mod partitions;
 mod producteur;

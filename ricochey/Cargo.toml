@@ -40,7 +40,7 @@ crate-type = ["staticlib"]
 [[example]]
 name = "partie_c1"
 required-features = ["essais"]
-# Côté Rust de controles/comparer-mixeur.sh.
+# Côté Rust de controles/comparer-mixeur-c1.sh.
 [[example]]
 name = "mixeur_c1"
 required-features = ["essais"]

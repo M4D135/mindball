@@ -1,4 +1,4 @@
-//! Côté Rust de `controles/comparer-mixeur.sh` : les gestes de
+//! Côté Rust de `controles/comparer-mixeur-c1.sh` : les gestes de
 //! `controles/mixeur-c1.cpp`, dans le même ordre, et le même flux.
 //!
 //! Le fil de synthèse ne travaille qu'aux instants choisis par le banc

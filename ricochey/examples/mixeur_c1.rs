@@ -20,39 +20,43 @@ use ricochey::son::partitions::{
 use ricochey::son::{Lecteur, Mixeur, Son, Variante, passage_boss};
 use ricochey::sortie::Source;
 use ricochey::types::{GenreBonus, V};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 
-/// Allocateur du système, qui note les appels faits pendant un mélange.
-struct Comptable;
-thread_local! {
-    static EN_MELANGE: Cell<bool> = const { Cell::new(false) };
-}
-static MOUVEMENTS: AtomicUsize = AtomicUsize::new(0);
-fn noter() {
-    if EN_MELANGE.try_with(Cell::get).unwrap_or(false) {
-        MOUVEMENTS.fetch_add(1, Relaxed);
+// Allocateur du système, qui note les appels faits pendant un mélange.
+mod comptable {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    struct Comptable;
+    thread_local! {
+        pub static EN_MELANGE: Cell<bool> = const { Cell::new(false) };
     }
-}
-// SAFETY: tout est confié tel quel à l'allocateur du système.
-unsafe impl GlobalAlloc for Comptable {
-    unsafe fn alloc(&self, forme: Layout) -> *mut u8 {
-        noter();
-        // SAFETY: mêmes garanties que celles reçues.
-        unsafe { System.alloc(forme) }
+    pub static MOUVEMENTS: AtomicUsize = AtomicUsize::new(0);
+    fn noter() {
+        if EN_MELANGE.try_with(Cell::get).unwrap_or(false) {
+            MOUVEMENTS.fetch_add(1, Relaxed);
+        }
     }
-    unsafe fn dealloc(&self, bloc: *mut u8, forme: Layout) {
-        noter();
-        // SAFETY: mêmes garanties que celles reçues.
-        unsafe { System.dealloc(bloc, forme) }
+    // SAFETY: tout est confié tel quel à l'allocateur du système.
+    unsafe impl GlobalAlloc for Comptable {
+        unsafe fn alloc(&self, forme: Layout) -> *mut u8 {
+            noter();
+            // SAFETY: mêmes garanties que celles reçues.
+            unsafe { System.alloc(forme) }
+        }
+        unsafe fn dealloc(&self, bloc: *mut u8, forme: Layout) {
+            noter();
+            // SAFETY: mêmes garanties que celles reçues.
+            unsafe { System.dealloc(bloc, forme) }
+        }
     }
+    #[global_allocator]
+    static COMPTABLE: Comptable = Comptable;
 }
-#[global_allocator]
-static COMPTABLE: Comptable = Comptable;
 
 trait Valeur {
     fn ecrire(&self, f: &mut dyn Write) -> std::io::Result<()>;
@@ -360,9 +364,9 @@ impl Banc {
         self.tampon.resize(2 * n as usize, 7.);
         // Fil de synthèse arrêté, la sortie réelle est fermée : seul le banc
         // mélange encore, et il peut alors rendre les derniers sons.
-        EN_MELANGE.set(self.mix.en_marche());
+        comptable::EN_MELANGE.set(self.mix.en_marche());
         self.marqueur = self.mix.melanger(&mut self.lecteur, &mut self.tampon);
-        EN_MELANGE.set(false);
+        comptable::EN_MELANGE.set(false);
         for x in &self.tampon {
             sortir!(self.flux, *x);
         }
@@ -1219,7 +1223,7 @@ fn main() {
         }
     }
     b.flux.flush().expect("fin du flux");
-    let mouvements = MOUVEMENTS.load(Relaxed);
+    let mouvements = comptable::MOUVEMENTS.load(Relaxed);
     assert_eq!(mouvements, 0, "le mélange a réservé ou rendu de la mémoire");
     eprint!(
         "{} blocs, {} trames, {} octets",

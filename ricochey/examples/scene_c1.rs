@@ -172,7 +172,7 @@ const MURS: [&str; 10] = [
 const STATUTS: [&str; 7] = [
     "brouillon", "brouillon", "infini", "infini", "serre-voyage", "cloison-briques", "prisme-briques",
 ];
-const EPAISSEURS: [f32; 8] = [10., 40., 100., 220., 220., 500., 700., 900.];
+const EPAISSEURS: [f32; 9] = [10., 40., 100., 220., 220., 400., 500., 700., 900.];
 const ANGLES: [f32; 9] = [0., 0., 0., 0.01, 30., -45., 90., 170., -200.];
 
 const fn v4(x: f32, y: f32, z: f32, w: f32) -> V4 {
@@ -420,7 +420,7 @@ impl Banc {
         sortir!(self, r.suivi);
         self.effets(&r.effets, p.monde(), p.boost());
         let (travel, longueur) = (p.etat().travel as f32, p.section().longueur);
-        sortir!(self, r.image.opacite_sortie(1000., 1220., 4000.));
+        sortir!(self, r.image.opacite_sortie(1000., 1400., 4000.));
         sortir!(
             self,
             r.image.opacite_sortie(travel - 90., travel - 30., longueur)
@@ -498,6 +498,11 @@ impl Banc {
             }
             3 => Commandes {
                 avance: true,
+                ..repos()
+            },
+            // Vol lent, tenu autour de cette vitesse.
+            5 => Commandes {
+                avance: e.speed < 180.,
                 ..repos()
             },
             _ => p.pilote_presentation(),
@@ -628,17 +633,23 @@ impl Banc {
             self.jouer(&mut p, &mut r, 4, if k == 0 { 14400 } else { 9000 }, 60);
         }
         // Vol sans rebond ni obstacle : un plan dure alors jusqu'à son terme.
-        for k in 0..2 * n {
+        for k in 0..4 * n {
             let mut p = self.partie(false);
             let mut r = self.regard(&mut p);
             (r.demo, r.confort) = (true, false);
             (r.largeur, r.hauteur) = (1280., 720.);
             p.fenetre(1280., 720.);
             sortir!(self, p.demarrer_infini(77, 3, 2));
-            // Une fois sur deux, un couloir trop bas pour cadrer la navette.
-            if k % 2 != 0 {
+            // Tour à tour : couloir ordinaire, trop bas pour cadrer la
+            // navette, trop étroit pour la caméra de côté, puis vol assez
+            // lent pour qu'un plan de passage aille à son terme.
+            let sorte = k % 4;
+            if sorte == 1 {
                 let x = self.reel(300., 460.).into();
                 p.dimensions(V::new(x, self.reel(41., 90.).into()));
+            }
+            if sorte == 2 {
+                p.dimensions(V::new(self.reel(190., 286.).into(), 260.));
             }
             p.poser_section(Section {
                 longueur: 60000.,
@@ -647,13 +658,17 @@ impl Banc {
             let e = p.etat_mut();
             e.tick = self.entier(1000).into();
             e.travel = self.reel(300., 900.).into();
-            e.speed = self.reel(300., 900.);
+            e.speed = if sorte == 3 {
+                180.
+            } else {
+                self.reel(300., 900.)
+            };
             (e.paddle, e.ball, e.ball_velocity, e.ball_spin) = Default::default();
             e.ball_depth = self.reel(800., 2400.);
             e.ball_depth_velocity = e.speed;
             (e.ball_stuck, e.service_differe, e.stage_time) = (false, false, 130.);
             p.resituer_bille();
-            self.jouer(&mut p, &mut r, 3, 2400, 120);
+            self.jouer(&mut p, &mut r, if sorte == 3 { 5 } else { 3 }, 3000, 120);
         }
     }
     /// Chaque section du Voyage, puis son raccord avec la suivante.
@@ -672,11 +687,21 @@ impl Banc {
                     bareme: 1 + self.entier(2),
                 };
                 sortir!(self, p.reprendre_voyage(&v));
+                // Suivi laissé par une partie précédente : la vue axiale
+                // l'efface.
+                if self.sur(3) {
+                    r.suivi.tick = self.entier(100000).into();
+                    r.suivi.section = self.entier(160);
+                    r.suivi.face = self.reel(0., 3000.).into();
+                    r.suivi.confort = self.sur(2);
+                }
                 if self.sur(4) {
                     p.etat_mut().pierce_time = self.reel(0., 6.);
                 }
-                // Briques déjà cassées : leurs capsules se montrent.
-                if cloison::presente(p.section()) && !self.sur(3) {
+                // Briques déjà cassées : leurs capsules se montrent, pas
+                // celles de la section suivante.
+                let cloisons = [Some(p.section()), p.suivante()];
+                if cloisons.into_iter().flatten().any(cloison::presente) && !self.sur(3) {
                     for j in 0..p.releve().ici.casses.len() {
                         if self.sur(2) {
                             p.casser(j, false);
@@ -690,6 +715,22 @@ impl Banc {
                 p.resituer_bille();
                 self.jouer(&mut p, &mut r, 0, 36, 9);
             }
+        }
+        // La courbe du deuxième secteur, quand sa section finit avant elle.
+        for _ in 0..20 * n {
+            let mut p = self.partie(false);
+            let mut r = self.regard(&mut p);
+            sortir!(self, p.demarrer_voyage(0, 0));
+            let debut = p.debut_virage() as f32 - p.section().longueur;
+            sortir!(self, debut);
+            if let Some(mut apres) = p.suivante().cloned() {
+                apres.longueur = debut + self.reel(-300., 1900.);
+                sortir!(self, p.poser_suivante(apres));
+            }
+            let reste = f64::from(p.section().longueur) - f64::from(self.reel(100., 2500.));
+            p.etat_mut().travel = if 0. < reste { reste } else { 0. };
+            p.resituer_bille();
+            self.jouer(&mut p, &mut r, 0, 12, 3);
         }
         // Capsules en vol : le plan choisit qui les ramasse.
         for _ in 0..12 * n {
@@ -1391,7 +1432,13 @@ impl Banc {
                 point(0., -12., zn + 13.),
                 352.,
             );
-            let (rapport, haut) = (self.reel(1.4, 2.5), self.parmi(&HAUTS));
+            let usuel = self.sur(3);
+            let (rapport, commun, autre) = (
+                self.reel(1.4, 2.5),
+                self.parmi(&HAUTS),
+                self.reel(50., 500.),
+            );
+            let haut = if usuel { commun } else { autre };
             sortir!(self, a, b, c);
             for q in [a, b, c] {
                 sortir!(self, navette_cadree(&q, zn.into(), rapport, haut));

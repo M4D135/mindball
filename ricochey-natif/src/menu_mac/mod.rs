@@ -545,6 +545,9 @@ impl Menu {
 
     /// Dessine l'écran demandé sur une image de `largeur` × `hauteur` points
     /// et relève ses zones cliquables.
+    ///
+    /// La langue vient de `etat`. L'original la recopiait à chaque dessin
+    /// dans le réglage global du jeu : ici, l'hôte garde ce réglage.
     pub fn dessiner(
         &mut self,
         ctx: &Contexte,

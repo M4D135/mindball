@@ -1,6 +1,6 @@
 //! Chargement et règles des niveaux (`Niveaux.cpp` et `Regles.inc`).
 //!
-//! L'ordre des corrections compte : tri, confort de passage, ouvertures
+//! Corrections, dans l'ordre d'origine : tri, confort de passage, ouvertures
 //! gardées entières, retouches de l'épisode 1, puis introduction progressive.
 //! La difficulté choisie par le joueur n'intervient pas ici.
 use crate::niveaux_donnees as donnees;

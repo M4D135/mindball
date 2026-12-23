@@ -836,7 +836,17 @@ impl Banc {
         if k % 3 == 1 {
             p.etat_mut().pierce_time = 60.;
         }
-        self.jouer(&mut p, &mut r, k % 2, duree);
+        if k % 3 != 0 {
+            return self.jouer(&mut p, &mut r, k % 2, duree);
+        }
+        // Le sas ouvert, la démonstration prend la main puis la rend :
+        // l'ouverture n'est pas rejouée.
+        (r.soutien, r.reactif) = (true, true);
+        self.jouer(&mut p, &mut r, k % 2, duree / 2);
+        r.reactif = false;
+        self.jouer(&mut p, &mut r, k % 2, 20);
+        r.reactif = true;
+        self.jouer(&mut p, &mut r, k % 2, duree / 2);
     }
     fn trajet_voyage(&mut self, k: i32, cadence: i32, duree: i32) {
         let mut r = self.regie(cadence);

@@ -578,6 +578,265 @@ impl Banc {
         }
         self.fin("prisme");
     }
+
+    /// Un seuil, ou une de ses deux valeurs voisines.
+    fn pres(&mut self, x: f32) -> f32 {
+        match self.entier(4) {
+            0 => x.next_up(),
+            1 => x.next_down(),
+            _ => x,
+        }
+    }
+    fn parmi(&mut self, l: &[f32]) -> f32 {
+        l[self.entier(l.len() as i32) as usize]
+    }
+    fn longueur_definie(&mut self) -> f32 {
+        let x = self.large(-9000., 60000.);
+        if x.abs() < 8e11 { x } else { 14400. }
+    }
+    fn section_large(&mut self) -> [f32; 6] {
+        [
+            self.large(300., 700.),
+            self.large(200., 520.),
+            self.large(-4000., 9000.),
+            self.longueur_definie(),
+            self.large(-5000., 9000.),
+            self.large(0., 20000.),
+        ]
+    }
+    fn debut(&mut self) -> [f32; 3] {
+        [
+            self.reel(300., 700.),
+            self.reel(200., 520.),
+            (self.entier(80) * 250 - 4000) as f32,
+        ]
+    }
+    /// Seuils de chaque condition, à la valeur exacte et à ses voisines.
+    fn limites_serre(&mut self, n: i32) {
+        for _ in 0..n {
+            let [w, h, base] = self.debut();
+            let quotient = self.parmi(&[0., -3., 1., 5., 6., 11., 26., 27., 28., 60.]);
+            let span = self.pres(380. * quotient);
+            let mut tout = vec![];
+            serre::galerie([w, h], base, span, base - 2000., 1e9, |d| tout.push(d));
+            let d = tout[self.entier(tout.len() as i32) as usize];
+            let (z, demi) = (d.centre.z, d.taille.z * 0.5);
+            let (visible, loin) = match self.entier(4) {
+                1 => {
+                    let loin = self.pres(z - demi);
+                    (loin - 5000., loin)
+                }
+                k => {
+                    let v = self.pres([z + demi, 0., z - 5700., z - 2650.][k as usize]);
+                    (v, v + 11998.)
+                }
+            };
+            let mut nombre = 0;
+            let mut ajouter = |b: &mut Self, d: serre::Decoration| {
+                sortir!(b, d.element as i32, d.centre, d.taille, d.teinte);
+                nombre += 1;
+            };
+            serre::galerie([w, h], base, span, visible, loin, |d| ajouter(self, d));
+            let [w, h, base, span, visible, loin] = self.section_large();
+            serre::galerie([w, h], base, span, visible, loin, |d| ajouter(self, d));
+            sortir!(self, nombre);
+        }
+        self.fin("limites 1");
+    }
+    fn limites_mac(&mut self, n: i32) {
+        for _ in 0..n / 8 {
+            let (theme, pas, recul) = [
+                (Theme::Bassin, 1050., 5850.),
+                (Theme::Atelier, 1600., 4700.),
+                (Theme::Arcade, 1760., 4470.),
+            ][self.entier(3) as usize];
+            let [w, h, base] = self.debut();
+            let quotient = self.parmi(&[0., -2., 1., 3., 4., 5., 6., 8., 9., 12., 13.]);
+            let span = self.pres(pas * quotient);
+            let mut c = Cellule {
+                theme,
+                w,
+                h,
+                base,
+                span,
+                proche: base - 1000.,
+                loin: 1e9,
+                graine: self.tirer() as u32,
+            };
+            let mut tout = vec![];
+            c.garnir(|o| tout.push(o));
+            let d = tout[self.entier(tout.len() as i32) as usize];
+            let (z, demi) = (d.centre.z, d.taille.z * 0.5);
+            (c.proche, c.loin) = match self.entier(4) {
+                1 => {
+                    let loin = self.pres(z - demi);
+                    (loin - 5000., loin)
+                }
+                k => {
+                    let seuils = [z + demi, 0., z - 240. - recul, z - 240. - 3600.];
+                    let v = self.pres(seuils[k as usize]);
+                    (v, v + 11998.)
+                }
+            };
+            let mut nombre = 0;
+            let mut ajouter = |b: &mut Self, o: galerie::Objet| {
+                sortir!(b, o.element as i32, o.centre, o.taille, o.nuance);
+                nombre += 1;
+            };
+            c.garnir(|o| ajouter(self, o));
+            [c.w, c.h, c.base, c.span, c.proche, c.loin] = self.section_large();
+            c.garnir(|o| ajouter(self, o));
+            sortir!(self, nombre);
+        }
+        for _ in 0..n {
+            let (focale, ecran) = (self.reel(200., 900.), self.reel(300., 2200.));
+            let h = self.reel(200., 520.);
+            let z = if self.pile() {
+                2200.
+            } else {
+                (3.4 * focale * ecran) / (2. * h * 0.72)
+            };
+            let z = self.pres(z);
+            sortir!(self, atelier::simplifie(z, focale, ecran, h));
+        }
+        for _ in 0..n {
+            let oeil = self.entier(2000) as f32;
+            let base = oeil + self.parmi(&[0., 260., 300., 1750.]);
+            let portes = [(); 3].map(|()| {
+                let forme = if self.entier(5) != 0 { "round" } else { "rect" };
+                [Trou {
+                    forme: forme.into(),
+                    ..Default::default()
+                }]
+            });
+            let mut objets = vec![];
+            for _ in 0..self.entier(5) {
+                let porte = self.entier(4) - 1;
+                let mut p = Pose::default();
+                p.ouvertures[0][1].0[3] = self.pres(0.5);
+                let ecart = self.parmi(&[260., 300., 1000., 1750.]);
+                p.centre.0[2] = self.pres(oeil + ecart);
+                p.taille.0[3] = if self.entier(9) != 0 {
+                    base
+                } else {
+                    self.pres(base)
+                };
+                objets.push((p, porte));
+            }
+            let vus = objets.iter().map(|(p, porte)| (p, *porte));
+            match vitrail::appui(vus, |i| portes.get(i).map(|t| &t[..]), oeil, base) {
+                None => {
+                    sortir!(self, -1);
+                }
+                Some(a) => {
+                    let rang = portes.iter().position(|t| std::ptr::eq(&t[0], a.trou));
+                    sortir!(self, rang.map_or(-2, |i| i as i32), a.z);
+                }
+            }
+        }
+        self.fin("limites 2");
+    }
+    fn limites(&mut self, plateforme: Plateforme, n: i32) {
+        self.limites_serre(n / 8);
+        if plateforme == Plateforme::Mac {
+            self.limites_mac(n);
+        }
+        for _ in 0..n {
+            let x = self.parmi(&[0., 1., 690., 1100.]);
+            let large = self.pres(x);
+            let haut = if self.pile() { x } else { self.pres(1.) };
+            let vue = Camera {
+                projection: V4([large, haut, self.pres(1.), 0.]),
+                monde: self.quatre(0., 700.),
+                oeil: self.quatre(-400., 400.),
+                ..Default::default()
+            };
+            let confort = self.pile();
+            sortir!(self, cockpit::montage(&vue, confort));
+        }
+        self.limites_relief(plateforme, n * 5);
+        for _ in 0..n {
+            let mut h = self.trou();
+            if self.pile() {
+                h.rotation = self.parmi(&[0., 90., 180., 45.]);
+            }
+            let cotes = [64., 80., 300.];
+            let x = self.parmi(&cotes);
+            h.largeur = self.pres(x);
+            let x = self.parmi(&cotes);
+            h.hauteur = self.pres(x);
+            let oeil = self.entier(5000) as f32;
+            let x = oeil + self.parmi(&[290., 435., 3650., 4700.]);
+            let objet = Pose {
+                centre: V4([0., 0., self.pres(x), 0.]),
+                teinte: V4([0., 0., 0., 1.]),
+                ..Default::default()
+            };
+            let mut vue = Camera {
+                oeil: V4([0., 0., oeil, 0.]),
+                ..Default::default()
+            };
+            let x = self.parmi(&[0.001, 1.]);
+            let dose = self.pres(x);
+            sortir!(self, transe::montage(&objet, &[h], &vue, dose));
+            vue.monde = self.quatre(200., 700.);
+            let x = oeil + self.parmi(&[300., 680., 2700., 3650.]);
+            let z = self.pres(x);
+            let x = self.parmi(&[0., 1., -1.]);
+            let cote = self.pres(x);
+            sortir!(self, prisme::montage(z, cote, 0.5, &vue, 1.));
+        }
+        self.fin("limites");
+    }
+    fn limites_relief(&mut self, p: Plateforme, n: i32) {
+        sortir!(self, relief::maillage(300, 2), relief::maillage(1, 700));
+        let train = relief::Reglage::de(p).train;
+        let retards = [
+            0., train, 6., 56., 58., 88., 106., 132., 184., 236., 258., 295., 312., 366.,
+        ];
+        for _ in 0..n {
+            let x = self.parmi(&[0., 0.001, 0.035, 0.038, 0.3, 0.62, 0.67, 1.]);
+            let age = self.pres(x);
+            let x = self.parmi(&retards);
+            let distance = relief::rayon(age) - self.pres(x);
+            let x = self.parmi(&[0., 23., 46.]);
+            let bord = self.pres(x);
+            let x = self.parmi(&[0., 26., 52.]);
+            let joint = self.pres(x);
+            let q = relief::profil(p, distance, age, bord, joint);
+            sortir!(self, relief::rayon(age), relief::portee(age));
+            sortir!(self, relief::doux(age), relief::pente(age));
+            sortir!(self, q.profondeur, q.radiale);
+            sortir!(self, q.transversale, q.longitudinale);
+        }
+        for _ in 0..n {
+            let demi = (300 + self.entier(400)) as f32;
+            let haut = (200 + self.entier(300)) as f32;
+            let cote = if self.pile() { -1. } else { 1. };
+            let x = demi + self.parmi(&[-4., 0., 4.]);
+            let pose = self.pres(x);
+            let x = self.parmi(&[4., 5.]);
+            let mince = self.pres(x);
+            let x = self.parmi(&[180., 181., 2000.]);
+            let long = self.pres(x);
+            let vertical = self.pile();
+            let plan = |a, b, z, w| V4(if vertical { [a, b, z, w] } else { [b, a, z, w] });
+            let d = plan(demi, haut, 0., 0.);
+            let c = plan(cote * pose, 0., 1000., 0.);
+            let t = plan(mince, 400., long, 0.);
+            // Âge au-delà de 1 : portée de 2082 tout rond, tangente à la paroi.
+            let loin = cote * pose - cote * 0.5 * mince - self.parmi(&[0., 2082., -2082.]);
+            let large = self.parmi(&[0., 200., 2282.]);
+            let z = self.parmi(&[1000., 900., 910., 3172.]);
+            let x = self.parmi(&[0., 1., 1.5]);
+            let onde = plan(loin, large, z, self.pres(x));
+            sortir!(self, relief::face(c, t, d, onde));
+            for g in [-2, -1, 1, 2] {
+                let q = relief::zone(c, t, g, onde);
+                sortir!(self, q.debut, q.fin);
+            }
+        }
+    }
 }
 
 fn main() {
@@ -614,5 +873,6 @@ fn main() {
     b.relief(p, n * 10);
     b.transe(n);
     b.prisme(n);
+    b.limites(p, n);
     b.sortie.flush().expect("écriture du flux");
 }

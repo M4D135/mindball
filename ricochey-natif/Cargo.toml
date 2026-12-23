@@ -3,6 +3,15 @@ name = "ricochey-natif"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+[features]
+# Faux GDI des bancs et accès aux règles de partie.
+essais = ["ricochey/essais"]
+
+# Côté Rust de controles/comparer-cockpit-win.sh.
+[[example]]
+name = "cockpit_win"
+required-features = ["essais"]
+
 [dependencies]
 ricochey = { path = "../ricochey" }
 ferro = { path = "../ferro" }

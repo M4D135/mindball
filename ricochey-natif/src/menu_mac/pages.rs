@@ -2,9 +2,7 @@
 //! pause ou de fin posé sur le tableau de bord.
 use super::pieces::{bille, bouton_encadre, chiffres_led, icone_orientation, logo, remplir};
 use super::quartz::{Chemin, Image, Rect, information_du_paquet};
-use super::toile::{
-    Canevas, CYAN, ENCRE, MAGENTA, ORANGE, VERT, borner, melange, pt, rvb, rvba,
-};
+use super::toile::{CYAN, Canevas, ENCRE, MAGENTA, ORANGE, VERT, borner, melange, pt, rvb, rvba};
 use super::verre;
 use super::{Action, Ecran, Etat, Horloge, Vol, Zones};
 use ricochey::nombres::{max, max_std, min, min_std};
@@ -270,7 +268,14 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         );
     }
 
-    c.texte(m - 2., taille(81, 111), "RICOCHEY", taille(53, 69), ENCRE, true);
+    c.texte(
+        m - 2.,
+        taille(81, 111),
+        "RICOCHEY",
+        taille(53, 69),
+        ENCRE,
+        true,
+    );
     c.boite(m, taille(151, 200), 33, 3, aqua);
     c.boite(m + 37., taille(151, 200), 12, 3, ambre);
     let (x, cw, yo) = (m, choisir(w - 2. * m, 461.), choisir(442., 239.));
@@ -448,7 +453,16 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
             } else {
                 c.tr("NOUVEAU", "NEW RUN", "NUEVA")
             };
-            c.centre(bx + 4., by, nbw - 8., 28, libelle, taille(12, 13), ENCRE, true);
+            c.centre(
+                bx + 4.,
+                by,
+                nbw - 8.,
+                28,
+                libelle,
+                taille(12, 13),
+                ENCRE,
+                true,
+            );
             zones.ajouter(
                 c.rect(bx, by, nbw, 28),
                 Action::NouveauVoyage,
@@ -462,7 +476,16 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
     c.ligne(&[pt(m, y_service), pt(w - m, y_service)], fil, 1);
     let (bouton_y, hauteur, demo_w) = (y_service + 9., choisir(68., 44.), choisir(177., 269.));
     let dx = m + 9.;
-    c.verre(dx, bouton_y, demo_w, hauteur, taille(19, 21), ambre, false, 0.80);
+    c.verre(
+        dx,
+        bouton_y,
+        demo_w,
+        hauteur,
+        taille(19, 21),
+        ambre,
+        false,
+        0.80,
+    );
     let my = bouton_y + hauteur * 0.5;
     c.quad(
         pt(dx + 14., my - 6.),
@@ -494,7 +517,16 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         0,
     );
     let mut borne = |x: f32, largeur: f32, libelle: &str, action: Action| {
-        c.verre(x, bouton_y, largeur, hauteur, taille(19, 21), aqua, false, 0.80);
+        c.verre(
+            x,
+            bouton_y,
+            largeur,
+            hauteur,
+            taille(19, 21),
+            aqua,
+            false,
+            0.80,
+        );
         c.centre(
             x + 4.,
             bouton_y,
@@ -540,8 +572,21 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
             .to_owned()
         };
         c.verre(bx, by, bw, bh, 13, froid, false, 0.80);
-        c.centre(bx + 8., by, bw - 16., bh, &libelle, taille(15, 16), ENCRE, true);
-        zones.ajouter(c.rect(bx, by, bw, bh), Action::VoyageV3, e.reprise_voyage_v3);
+        c.centre(
+            bx + 8.,
+            by,
+            bw - 16.,
+            bh,
+            &libelle,
+            taille(15, 16),
+            ENCRE,
+            true,
+        );
+        zones.ajouter(
+            c.rect(bx, by, bw, bh),
+            Action::VoyageV3,
+            e.reprise_voyage_v3,
+        );
     }
 
     c.texte(
@@ -589,7 +634,16 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
     );
     c.boite(91, 198, 1194, 697, rvba(0.0, 0.0, 0.0, 0.95));
     c.bordure(97, 205, 1182, 682, CYAN, 2);
-    c.centre(370, 213, 636, 45, texte(Texte::MapTitle, langue), 32, ENCRE, true);
+    c.centre(
+        370,
+        213,
+        636,
+        45,
+        texte(Texte::MapTitle, langue),
+        32,
+        ENCRE,
+        true,
+    );
     let prochain = min(termines, 49);
     let chapitre_choisi = prochain / 4;
     c.centre(
@@ -877,7 +931,11 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
             ),
             (
                 c.tr("Avancer / relancer", "Drive / serve", "Avanzar / lanzar"),
-                c.tr("ESPACE / A / CLIC", "SPACE / A / CLICK", "ESPACIO / A / CLIC"),
+                c.tr(
+                    "ESPACE / A / CLIC",
+                    "SPACE / A / CLICK",
+                    "ESPACIO / A / CLIC",
+                ),
             ),
             (
                 c.tr("Utiliser le turbo", "Use boost", "Usar el turbo"),
@@ -1290,7 +1348,13 @@ pub(super) fn bilan(
     } else {
         urgence
     };
-    c.boite(0, 0, w, h, rvba(0., 0., 0.02, if pause { 0.32 } else { 0.48 }));
+    c.boite(
+        0,
+        0,
+        w,
+        h,
+        rvba(0., 0., 0.02, if pause { 0.32 } else { 0.48 }),
+    );
     c.verre(px, py, pw, ph, cadre.rayon, accent, false, 0.62);
     let repere = if sas {
         c.tr("SAS PRISME", "PRISM AIRLOCK", "ESCLUSA PRISMA")
@@ -1303,7 +1367,11 @@ pub(super) fn bilan(
     } else if !victoire {
         c.tr("Fin du vol", "Flight ended", "Fin del vuelo")
     } else if sas {
-        c.tr("Traversée réussie", "Passage complete", "Travesía completada")
+        c.tr(
+            "Traversée réussie",
+            "Passage complete",
+            "Travesía completada",
+        )
     } else {
         c.tr("Mission accomplie", "Mission complete", "Misión cumplida")
     };
@@ -1391,14 +1459,7 @@ pub(super) fn bilan(
         c,
         zones,
         [px + 22., by, bw, 43.],
-        texte(
-            if pause {
-                Texte::Resume
-            } else {
-                Texte::Retry
-            },
-            c.langue,
-        ),
+        texte(if pause { Texte::Resume } else { Texte::Retry }, c.langue),
         accent,
         taille(14, 16),
         if pause {

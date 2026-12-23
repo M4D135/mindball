@@ -521,7 +521,8 @@ impl Contexte {
             if donnees.is_null() {
                 return &mut [];
             }
-            let taille = CGBitmapContextGetBytesPerRow(self.c()) * CGBitmapContextGetHeight(self.c());
+            let taille =
+                CGBitmapContextGetBytesPerRow(self.c()) * CGBitmapContextGetHeight(self.c());
             std::slice::from_raw_parts_mut(donnees.cast(), taille)
         }
     }

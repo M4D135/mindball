@@ -1,4 +1,5 @@
 //! Consignes affichées pendant le Voyage (`ConsigneVoyage.hpp`).
+use crate::nombres::borner;
 
 /// Moment de la section, dans l'ordre de l'original : le menu en tire le
 /// code du rappel.
@@ -103,22 +104,11 @@ impl Rappel {
         let entre = if confort {
             1.
         } else {
-            borner(age as f32 / 28.)
+            borner(age as f32 / 28., 0., 1.)
         };
-        entre * borner(530i64.wrapping_sub(age) as f32 / 96.)
+        entre * borner(530i64.wrapping_sub(age) as f32 / 96., 0., 1.)
     }
 }
-/// `std::clamp` entre 0 et 1 : un NaN traverse.
-fn borner(x: f32) -> f32 {
-    if x < 0. {
-        0.
-    } else if 1. < x {
-        1.
-    } else {
-        x
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

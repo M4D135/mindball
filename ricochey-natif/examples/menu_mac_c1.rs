@@ -115,6 +115,8 @@ mod banc {
         toile: Toile,
         numero: i32,
         images: Option<String>,
+        /// Genre du prochain évènement posé.
+        genre: i32,
     }
     impl Banc {
         fn octets(&mut self, o: &[u8]) {
@@ -153,11 +155,23 @@ mod banc {
             sortir!(self, m.zones().len() as i32);
             for z in m.zones() {
                 let r = z.rect;
-                sortir!(self, r.origine.x, r.origine.y, r.taille.largeur, r.taille.hauteur);
+                sortir!(
+                    self,
+                    r.origine.x,
+                    r.origine.y,
+                    r.taille.largeur,
+                    r.taille.hauteur
+                );
                 sortir!(self, z.clic.action as i32, z.clic.valeur);
             }
             let r = m.releve();
-            sortir!(self, r.ecran_zones as i32, r.focus, r.rappel.section, r.rappel.code);
+            sortir!(
+                self,
+                r.ecran_zones as i32,
+                r.focus,
+                r.rappel.section,
+                r.rappel.code
+            );
             sortir!(self, r.rappel.vu, r.rappel.debut);
             sortir!(self, r.dernier_stage, r.dernier_score, r.dernier_combo);
             sortir!(self, r.impact, r.danger, r.victoire);
@@ -173,7 +187,10 @@ mod banc {
             let g = 24;
             for j in 0..=g {
                 for i in 0..=g {
-                    let (x, y) = (largeur * f64::from(i) / f64::from(g), hauteur * f64::from(j) / f64::from(g));
+                    let (x, y) = (
+                        largeur * f64::from(i) / f64::from(g),
+                        hauteur * f64::from(j) / f64::from(g),
+                    );
                     self.clic(m, x, y);
                 }
             }
@@ -187,14 +204,32 @@ mod banc {
             }
         }
         // Une image de l'hôte : même toile, même arrondi de la taille que Mac.mm.
-        fn vue(&mut self, m: &mut Menu, [largeur, hauteur]: [f64; 2], e: &Etat, p: &Partie, grille: bool) {
+        fn vue(
+            &mut self,
+            m: &mut Menu,
+            [largeur, hauteur]: [f64; 2],
+            e: &Etat,
+            p: &Partie,
+            grille: bool,
+        ) {
             let cote = |x: f64| if 1. < x.round() { x.round() as i32 } else { 1 };
             let (w, h) = (cote(largeur), cote(hauteur));
             self.toile
                 .ouvrir(&self.gpu, w, h, 1., false)
                 .expect("toile");
-            m.dessiner(self.toile.contexte().expect("contexte"), largeur, hauteur, e, p);
-            sortir!(self, self.numero, self.toile.tour(), self.toile.allocations());
+            m.dessiner(
+                self.toile.contexte().expect("contexte"),
+                largeur,
+                hauteur,
+                e,
+                p,
+            );
+            sortir!(
+                self,
+                self.numero,
+                self.toile.tour(),
+                self.toile.allocations()
+            );
             self.releve(m);
             let pixels = self.toile.octets()[..w as usize * h as usize * 4].to_vec();
             self.octets(&pixels);
@@ -215,9 +250,17 @@ mod banc {
             };
             e.bareme_score = 1 + self.entier(2);
             e.mode = self.entier(7) - 1;
-            e.vol = if self.sur(2) { Vol::Infini } else { Vol::Voyage };
+            e.vol = if self.sur(2) {
+                Vol::Infini
+            } else {
+                Vol::Voyage
+            };
             for i in 0..5 {
-                e.records[i] = if self.sur(3) { 0 } else { self.entier(2_000_000) };
+                e.records[i] = if self.sur(3) {
+                    0
+                } else {
+                    self.entier(2_000_000)
+                };
             }
             for i in 0..3 {
                 e.termines[i] = self.entier(56) - 3;
@@ -353,7 +396,11 @@ mod banc {
                                     let porte = e.porte_voyage();
                                     sortir!(self, porte.principale as i32, porte.secondaire as i32);
                                     // Le client Mac de C1 est une version d'atelier.
-                                    sortir!(self, porte.capsules as i32, e.disponible(Edition::Atelier));
+                                    sortir!(
+                                        self,
+                                        porte.capsules as i32,
+                                        e.disponible(Edition::Atelier)
+                                    );
                                     let c = e.confirmer_vol();
                                     sortir!(self, c.action as i32, c.valeur);
                                     for d in [-1, 0, 1] {
@@ -471,7 +518,7 @@ mod banc {
                         });
                         self.cas("titre");
                         self.vue(&mut m, cote, &e, &p, true);
-                        if v % 5 == 0 {
+                        if v % 5 == 0 || v == 2 {
                             self.tabulations(&mut m, Ecran::Titre, e.vol, 9);
                             self.vue(&mut m, cote, &e, &p, false);
                         }
@@ -503,10 +550,29 @@ mod banc {
         fn options(&mut self, n: i32) {
             let p = Partie::new(false, Plateforme::Mac);
             let mut m = Menu::default();
+            {
+                // Fenêtre minuscule : zones trop petites pour le cadre du clavier.
+                let e = Etat {
+                    ecran: Ecran::Options,
+                    ..Etat::default()
+                };
+                self.cas("options minuscules");
+                self.vue(&mut m, [96., 54.], &e, &p, true);
+                self.tabulations(&mut m, e.ecran, e.vol, 12);
+                self.vue(&mut m, [96., 54.], &e, &p, false);
+                // Large et très basse : les zones gardent leur largeur.
+                self.vue(&mut m, [1280., 60.], &e, &p, true);
+                self.tabulations(&mut m, e.ecran, e.vol, 12);
+                self.vue(&mut m, [1280., 60.], &e, &p, false);
+            }
             for k in [0, 1, 2, 3, 11, 5, 9] {
                 let cote = TAILLES[k];
                 for i in 0..10 * n {
-                    let ecran = if i % 4 == 3 { Ecran::Aide } else { Ecran::Options };
+                    let ecran = if i % 4 == 3 {
+                        Ecran::Aide
+                    } else {
+                        Ecran::Options
+                    };
                     let mut e = self.etat_au_hasard(ecran);
                     if i < 3 {
                         e = Etat {
@@ -594,7 +660,9 @@ mod banc {
             let k = self.entier(4);
             let mut file = vec![];
             for _ in 0..k {
-                let genre = self.entier(12) as u8;
+                // Chaque genre à son tour.
+                let genre = (self.genre % 12) as u8;
+                self.genre += 1;
                 let clutch = self.sur(3);
                 let aux = self.entier(4);
                 file.push(Evenement {
@@ -609,6 +677,58 @@ mod banc {
             }
             m.evenements(q.etat().tick, &file);
         }
+        // Démo ouverte pendant un dialogue : le choix au clavier désigne alors une
+        // zone que le clavier ne peut pas valider, ou plus aucune zone.
+        fn pause_en_demo(&mut self, m: &mut Menu, cote: [f64; 2], mut e: Etat, q: &Partie) {
+            e.ecran = Ecran::Pause;
+            e.demo = false;
+            e.plan_exterieur_demo = false;
+            self.cas("pause puis demo");
+            self.vue(m, cote, &e, q, false);
+            m.effacer_focus();
+            let fait = m.tabuler(Ecran::Pause, 1, e.vol);
+            sortir!(self, fait, m.releve().focus);
+            e.demo = true;
+            self.vue(m, cote, &e, q, true);
+            let c = m.confirmer_focus(Ecran::Pause);
+            sortir!(self, c.action as i32, c.valeur, m.releve().focus);
+            self.tabulations(m, Ecran::Pause, e.vol, 3);
+            self.vue(m, cote, &e, q, false);
+        }
+        // Raquette devant le rappel : il s'efface en entier, puis en partie.
+        fn masquer(&mut self, m: &mut Menu, cote: [f64; 2], mut e: Etat, q: &Partie) {
+            let mut q = q.clone();
+            e.ecran = Ecran::Jeu;
+            e.demo = false;
+            e.confort = true;
+            let s = q.etat_mut();
+            s.ball_stuck = true;
+            s.service_differe = false;
+            s.twin_active = false;
+            self.cas("rappel masque");
+            for pose in [[0., -0.95], [0.45, -0.8], [0., 0.5], [-0.3, -1.]] {
+                q.etat_mut().paddle = pose;
+                self.vue(m, cote, &e, &q, false);
+            }
+            // La seconde raquette masque aussi.
+            q.etat_mut().twin_active = true;
+            q.etat_mut().twin_paddle = [0., -0.95];
+            self.vue(m, cote, &e, &q, false);
+            // Sans Confort, le rappel monte en 28 pas avant d'être masqué.
+            e.confort = false;
+            let s = q.etat_mut();
+            s.twin_active = false;
+            s.paddle = [0., 0.5];
+            s.ball_stuck = false;
+            self.vue(m, cote, &e, &q, false);
+            q.etat_mut().ball_stuck = true;
+            self.vue(m, cote, &e, &q, false);
+            q.etat_mut().tick += 14;
+            self.vue(m, cote, &e, &q, false);
+            q.etat_mut().paddle = [0., -0.95];
+            q.etat_mut().tick += 6;
+            self.vue(m, cote, &e, &q, false);
+        }
         fn vol(&mut self, n: i32) {
             let mut m = Menu::default();
             for partie in 0..4 * n {
@@ -622,6 +742,8 @@ mod banc {
                 } else {
                     let g = self.tirer();
                     let premiere = self.entier(30);
+                    // Une partie sur quatre part de la première section, où le conseil d'Infini s'affiche.
+                    let premiere = if partie % 4 == 0 { 0 } else { premiere };
                     p.demarrer_infini(g, premiere, self.entier(3))
                 };
                 sortir!(self, parti);
@@ -629,9 +751,21 @@ mod banc {
                     continue;
                 }
                 let mut e = self.etat_au_hasard(Ecran::Jeu);
-                let style = self.entier(3);
+                let mut style = self.entier(3);
+                if partie % 4 == 0 {
+                    style = 0;
+                }
                 let mut cible = [0f64; 2];
-                for _ in 0..700 {
+                for t in 0..700 {
+                    if partie % 4 == 0 && (t == 20 || t == 300 || t == 540) {
+                        let mut debut = e;
+                        debut.ecran = Ecran::Jeu;
+                        debut.demo = false;
+                        debut.vol = Vol::Infini;
+                        debut.confort = t == 300;
+                        self.cas("vol conseil du depart");
+                        self.vue(&mut m, cote, &debut, &p, false);
+                    }
                     let mut c = p.pilote();
                     c.lancer = p.etat().ball_stuck && (style == 0 || self.sur(40));
                     if style == 2 {
@@ -673,7 +807,7 @@ mod banc {
                         self.cas("vol");
                         let grille = self.sur(3);
                         self.vue(&mut m, cote, &e, &q, grille);
-                        if e.ecran != Ecran::Jeu && self.sur(2) {
+                        if self.sur(2) {
                             self.tabulations(&mut m, e.ecran, e.vol, 6);
                             self.vue(&mut m, cote, &e, &q, false);
                         }
@@ -682,10 +816,27 @@ mod banc {
                         break;
                     }
                 }
+                self.masquer(&mut m, cote, e, &p);
+                self.pause_en_demo(&mut m, cote, e, &p);
+                // Fenêtres plus basses que la bande du cockpit : pas de fond en cache.
+                e.ecran = Ecran::Jeu;
+                e.demo = false;
+                self.cas("vol minuscule");
+                self.vue(&mut m, [40., 10.], &e, &p, true);
+                self.vue(&mut m, [10., 40.], &e, &p, true);
+                self.vue(&mut m, cote, &e, &p, false);
             }
         }
 
-        fn avancer(&mut self, m: &mut Menu, cote: [f64; 2], e: &Etat, p: &mut Partie, pas: i32, cadence: i32) {
+        fn avancer(
+            &mut self,
+            m: &mut Menu,
+            cote: [f64; 2],
+            e: &Etat,
+            p: &mut Partie,
+            pas: i32,
+            cadence: i32,
+        ) {
             for t in 0..pas {
                 let mut c = p.pilote();
                 c.lancer = p.etat().ball_stuck && self.sur(30);
@@ -711,6 +862,7 @@ mod banc {
             self.vue(m, cote, &e, q, true);
             e.plan_exterieur_demo = true;
             self.vue(m, cote, &e, q, false);
+            self.pause_en_demo(m, cote, e, q);
         }
         fn voyage(&mut self, n: i32) {
             let mut m = Menu::default();
@@ -746,7 +898,14 @@ mod banc {
                 let (est_boss, mur) = (boss::est_boss(&st), cloison::presente(&st));
                 let chapitre = p.chapitre(section);
                 let ancre = p.ancre_ici(chapitre);
-                sortir!(self, est_boss, mur, cloison::est_prisme(&st), chapitre, ancre);
+                sortir!(
+                    self,
+                    est_boss,
+                    mur,
+                    cloison::est_prisme(&st),
+                    chapitre,
+                    ancre
+                );
                 sortir!(self, boss::requis(&st));
                 for langue in 0..3 {
                     sortir!(self, titre_voyage(&p, langue));
@@ -775,8 +934,13 @@ mod banc {
                         q.casser(i, false);
                     }
                     self.vue(&mut m, cote, &e, &q, false);
-                    q.etat_mut().travel = f64::from(z + cloison::EPAISSEUR + 5.);
-                    self.vue(&mut m, cote, &e, &q, false);
+                    // Les deux bords de la distance où la consigne de la cloison s'affiche.
+                    for bord in [z - 2600., z + cloison::EPAISSEUR] {
+                        for d in [-0.5, 0., 0.5] {
+                            q.etat_mut().travel = f64::from(bord) + d;
+                            self.vue(&mut m, cote, &e, &q, false);
+                        }
+                    }
                 }
                 if est_boss {
                     // Modules détruits un à un, puis le sas qui s'ouvre au fil des pas.
@@ -790,11 +954,22 @@ mod banc {
                             }
                         }
                     }
+                    let mut ouvertures = 0;
                     for t in 0..360 {
                         let c = q.pilote();
                         q.pas(&c);
                         m.pas(&q);
-                        if t % 45 == 44 {
+                        // Les premiers instants de l'ouverture : la bille ne passe pas encore.
+                        let perce = q
+                            .section()
+                            .portes
+                            .first()
+                            .is_some_and(|g| !g.trous.is_empty());
+                        let debut = perce && ouvertures < 24;
+                        if perce && t % 45 != 44 {
+                            ouvertures += 1;
+                        }
+                        if t % 45 == 44 || debut {
                             self.cas("voyage sas du boss");
                             self.vue(&mut m, cote, &e, &q, false);
                         }
@@ -823,6 +998,27 @@ mod banc {
                     self.cas("voyage chapitre");
                     self.vue(&mut m, cote, &e, &p, true);
                     self.avancer(&mut m, cote, &e, &mut p, 600, 60);
+                    if chapitre == 2 {
+                        // L'essaim : percée posée, puis la charge prise ou dépassée en vol.
+                        let mut q = p.clone();
+                        q.etat_mut().pierce_time = 3.5;
+                        self.cas("voyage percee");
+                        self.vue(&mut m, cote, &e, &q, false);
+                        q.etat_mut().pierce_time = 9.;
+                        self.vue(&mut m, cote, &e, &q, false);
+                        // Capsule dépassée sans être prise : la charge expire au pas suivant.
+                        if let Some(z) = q.section().bonus.first().map(|b| b.z) {
+                            q.etat_mut().pierce_time = 0.;
+                            q.etat_mut().travel = f64::from(z + 250.);
+                            let c = q.pilote();
+                            q.pas(&c);
+                            m.pas(&q);
+                            sortir!(self, q.charge_expiree(), q.charge_prise());
+                            self.vue(&mut m, cote, &e, &q, false);
+                        }
+                        self.avancer(&mut m, cote, &e, &mut p, 1800, 150);
+                    }
+                    self.masquer(&mut m, cote, e, &p);
                     for i in 0..3 {
                         let mut q = p.clone();
                         self.poser(&mut q);
@@ -869,24 +1065,37 @@ mod banc {
             // Textures gardées en vie, comme dans le banc C++ : une adresse
             // libérée pourrait resservir.
             let mut vues: Vec<Retained<Texture>> = vec![];
-            let mut ouvrir = |b: &mut Self, t: &mut Toile, w: i32, h: i32, echelle: f32, remplace: bool| {
-                match t.ouvrir(&b.gpu, w, h, echelle, remplace) {
-                    Ok(x) => {
-                        let rang = vues.iter().position(|v| std::ptr::eq(&**v, x));
-                        let rang = rang.unwrap_or(vues.len());
-                        if rang == vues.len() {
-                            vues.push(x.retain());
+            let mut ouvrir =
+                |b: &mut Self, t: &mut Toile, w: i32, h: i32, echelle: f32, remplace: bool| {
+                    match t.ouvrir(&b.gpu, w, h, echelle, remplace) {
+                        Ok(x) => {
+                            let rang = vues.iter().position(|v| std::ptr::eq(&**v, x));
+                            let rang = rang.unwrap_or(vues.len());
+                            if rang == vues.len() {
+                                vues.push(x.retain());
+                            }
+                            sortir!(b, true, rang as i32, x.width() as i32, x.height() as i32);
                         }
-                        sortir!(b, true, rang as i32, x.width() as i32, x.height() as i32);
+                        Err(erreur) => {
+                            sortir!(b, false, erreur);
+                        }
                     }
-                    Err(erreur) => {
-                        sortir!(b, false, erreur);
-                    }
-                }
-                let (lw, lh, le) = t.dimensions();
-                sortir!(b, lw, lh, le, t.tour(), t.allocations(), t.contexte().is_some());
-            };
-            let mut dessiner = |b: &mut Self, t: &mut Toile, ecran: Ecran, [l, h]: [f64; 2], [w, ht]: [usize; 2]| {
+                    let (lw, lh, le) = t.dimensions();
+                    sortir!(
+                        b,
+                        lw,
+                        lh,
+                        le,
+                        t.tour(),
+                        t.allocations(),
+                        t.contexte().is_some()
+                    );
+                };
+            let mut dessiner = |b: &mut Self,
+                                t: &mut Toile,
+                                ecran: Ecran,
+                                [l, h]: [f64; 2],
+                                [w, ht]: [usize; 2]| {
                 e.ecran = ecran;
                 m.dessiner(t.contexte().expect("contexte"), l, h, &e, &p);
                 let pixels = t.octets()[..w * ht * 4].to_vec();
@@ -895,7 +1104,11 @@ mod banc {
             // Même taille : image effacée, trois textures à tour de rôle.
             for i in 0..5 {
                 ouvrir(self, &mut t, 320, 200, 1., false);
-                let ecran = if i % 2 != 0 { Ecran::Jeu } else { Ecran::Options };
+                let ecran = if i % 2 != 0 {
+                    Ecran::Jeu
+                } else {
+                    Ecran::Options
+                };
                 dessiner(self, &mut t, ecran, [320., 200.], [320, 200]);
             }
             // L'appelant dit tout remplacer : le dessin précédent reste dessous.
@@ -919,6 +1132,23 @@ mod banc {
             dessiner(self, &mut t, Ecran::Options, [64., 48.], [64, 48]);
             ouvrir(self, &mut t, 64, 48, 1., false);
             dessiner(self, &mut t, Ecran::Titre, [64., 48.], [64, 48]);
+            // Taille nulle ou négative : rien n'est dessiné, l'écran est quand même noté.
+            m.tabuler(Ecran::Titre, 1, Vol::Voyage);
+            for (i, [l, h]) in [[0., 48.], [64., 0.], [-64., 48.], [64., -1.]]
+                .into_iter()
+                .enumerate()
+            {
+                ouvrir(self, &mut t, 64, 48, 1., false);
+                e.ecran = if i % 2 != 0 {
+                    Ecran::Carte
+                } else {
+                    Ecran::Options
+                };
+                m.dessiner(t.contexte().expect("contexte"), l, h, &e, &p);
+                self.releve(&m);
+                let pixels = t.octets()[..64 * 48 * 4].to_vec();
+                self.octets(&pixels);
+            }
         }
     }
 
@@ -938,6 +1168,7 @@ mod banc {
             toile: Toile::default(),
             numero: 0,
             images: std::env::var("MENU_IMAGES").ok(),
+            genre: 0,
         };
         for nom in scenarios {
             banc.graine = origine;

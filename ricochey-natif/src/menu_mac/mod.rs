@@ -643,7 +643,15 @@ mod tests {
         }
         assert_eq!(
             tour,
-            [Arcade, Infini, Demonstration, Aide, Options, Orientation, Arcade]
+            [
+                Arcade,
+                Infini,
+                Demonstration,
+                Aide,
+                Options,
+                Orientation,
+                Arcade
+            ]
         );
         assert!(menu.tabuler(Ecran::Titre, -1, Vol::Voyage));
         assert_eq!(menu.confirmer_focus(Ecran::Titre).action, Orientation);
@@ -664,12 +672,19 @@ mod tests {
         let r = zone(Action::Sensibilite, -1);
         let y = r.origine.y + 1.;
         // Les boutons − et + recouvrent les bouts de la glissière.
-        assert_eq!(menu.clic(r.origine.x + r.taille.largeur * 0.5, y).valeur, 113);
+        assert_eq!(
+            menu.clic(r.origine.x + r.taille.largeur * 0.5, y).valeur,
+            113
+        );
         assert_eq!(menu.clic(r.origine.x - 20., y).valeur, 95);
-        assert_eq!(menu.clic(r.origine.x + r.taille.largeur + 20., y).valeur, 105);
+        assert_eq!(
+            menu.clic(r.origine.x + r.taille.largeur + 20., y).valeur,
+            105
+        );
         let r = zone(Action::Musique, -1);
         assert_eq!(
-            menu.clic(r.origine.x + r.taille.largeur * 0.25, r.origine.y + 1.).valeur,
+            menu.clic(r.origine.x + r.taille.largeur * 0.25, r.origine.y + 1.)
+                .valeur,
             25
         );
         // Le Confort éteint porte 0, les autres bascules éteintes portent 1.
@@ -704,7 +719,10 @@ mod tests {
             aux,
             clutch,
         };
-        menu.evenements(50, &[ev(genre::PORTE, false, 0), ev(genre::PASSAGE, false, 0)]);
+        menu.evenements(
+            50,
+            &[ev(genre::PORTE, false, 0), ev(genre::PASSAGE, false, 0)],
+        );
         let r = menu.releve();
         assert_eq!((r.impact, r.danger, r.victoire), (0.55, 0.85, 0.));
         menu.evenements(120, &[ev(genre::PRISE, false, 2)]);
@@ -715,7 +733,10 @@ mod tests {
         menu.signal_max();
         menu.evenements(1, &[]);
         let r = menu.releve();
-        assert_eq!((r.impact, r.danger, r.victoire, r.debut_parfait), (0., 0., 0., -2.));
+        assert_eq!(
+            (r.impact, r.danger, r.victoire, r.debut_parfait),
+            (0., 0., 0., -2.)
+        );
     }
 
     #[test]
@@ -735,7 +756,13 @@ mod tests {
         e.orienter_vol(1);
         assert_eq!(e.confirmer_vol().action, Action::Infini);
         e.orienter_vol(-1);
-        assert_eq!(e.confirmer_vol(), Clic { action: Action::Arcade, valeur: 0 });
+        assert_eq!(
+            e.confirmer_vol(),
+            Clic {
+                action: Action::Arcade,
+                valeur: 0
+            }
+        );
         e.route_voyage_v3 = true;
         e.nature_voyage_v3 = EtatV3::Invalide;
         assert_eq!(e.confirmer_vol().action, Action::Aucune);

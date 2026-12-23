@@ -13,8 +13,8 @@ use ricochey::nombres::{arrondi_i32, max, max_std, min, min_std, plafond_i32, pl
 use ricochey::partie::{Partie, PointVue};
 use ricochey::simulation::PAS;
 use ricochey::textes::{Texte, texte};
-use ricochey::types::gabarit::{EPAISSEUR_RAQUETTE, RAYON_BILLE};
 use ricochey::types::V;
+use ricochey::types::gabarit::{EPAISSEUR_RAQUETTE, RAYON_BILLE};
 use ricochey::{boss, cloison, portes, voyage};
 
 /// `std::max` d'une liste : le premier des plus grands.
@@ -482,10 +482,7 @@ impl Menu {
         );
         let largeur_score = largeur_led(score.len() as i32, hauteur_score);
         let score_y: f32 = vue.choisir(78., 23.);
-        let score_x = vue.choisir(
-            (w - largeur_score) * 0.5,
-            temps_x - largeur_score - 34.,
-        );
+        let score_x = vue.choisir((w - largeur_score) * 0.5, temps_x - largeur_score - 34.);
         let couleur_score = if s.speed > 900. {
             rvb(1.0, 0.42, 0.0)
         } else {
@@ -674,11 +671,7 @@ impl Menu {
                     y + 31.,
                     30,
                     13,
-                    if k < n {
-                        accent
-                    } else {
-                        rvb(0.21, 0.10, 0.34)
-                    },
+                    if k < n { accent } else { rvb(0.21, 0.10, 0.34) },
                 );
                 c.bordure(cx, y + 31., 30, 13, rvba(0.86, 0.57, 0.95, 0.8), 1);
             }
@@ -826,12 +819,8 @@ impl Menu {
                 c.tr("SAS OUVERT", "AIRLOCK OPEN", "ESCLUSA ABIERTA")
                     .to_owned()
             } else if cibles_boss == requis_boss {
-                c.tr(
-                    "OUVERTURE DU SAS",
-                    "AIRLOCK OPENING",
-                    "ABRIENDO LA ESCLUSA",
-                )
-                .to_owned()
+                c.tr("OUVERTURE DU SAS", "AIRLOCK OPENING", "ABRIENDO LA ESCLUSA")
+                    .to_owned()
             } else {
                 imprimer(
                     c.tr("MODULES  %d / %d", "MODULES  %d / %d", "MÓDULOS  %d / %d"),
@@ -874,9 +863,15 @@ mod tests {
     #[test]
     fn focale_bornee_debout_seulement() {
         // Fenêtre couchée, ou raquette trop proche : la focale du jeu.
-        assert_eq!(focale_affichee(900., 1.5, [462., 260.], [0., 0.], 800.), 900.);
+        assert_eq!(
+            focale_affichee(900., 1.5, [462., 260.], [0., 0.], 800.),
+            900.
+        );
         assert_eq!(focale_affichee(900., 0.6, [462., 260.], [0., 0.], 2.), 900.);
-        assert_eq!(focale_affichee(900., f64::NAN, [462., 260.], [0., 0.], 800.), 900.);
+        assert_eq!(
+            focale_affichee(900., f64::NAN, [462., 260.], [0., 0.], 800.),
+            900.
+        );
         let debout = focale_affichee(900., 0.46, [462., 260.], [30., -20.], 800.);
         let x = 0.89 * 0.46 * 260. * 800. / (462. + 30.);
         assert_eq!(debout, x as f32);

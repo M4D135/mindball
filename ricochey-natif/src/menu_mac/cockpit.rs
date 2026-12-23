@@ -55,8 +55,7 @@ fn grain_cockpit(c: &Canevas, a: V, b: V, d: V, e: V, metal: bool, force: f32) {
         c.ctx.decouper();
         c.ctx.opacite(force.into());
         c.ctx.fusion_lumiere_douce();
-        c.ctx
-            .paver(Rect::new(0., 0., 192. * c.k, 96. * c.k), image);
+        c.ctx.paver(Rect::new(0., 0., 192. * c.k, 96. * c.k), image);
         c.ctx.restaurer();
     });
 }
@@ -276,20 +275,12 @@ fn dessiner(
                 noir,
             );
             c.ligne(
-                &[
-                    q(2., h * 0.103),
-                    q(w * 0.12, h * 0.021),
-                    q(w * 0.173, 1.),
-                ],
+                &[q(2., h * 0.103), q(w * 0.12, h * 0.021), q(w * 0.173, 1.)],
                 creux,
                 3.2,
             );
             c.ligne(
-                &[
-                    q(2., h * 0.104),
-                    q(w * 0.12, h * 0.022),
-                    q(w * 0.173, 1.),
-                ],
+                &[q(2., h * 0.104), q(w * 0.12, h * 0.022), q(w * 0.173, 1.)],
                 levre,
                 1.05,
             );
@@ -369,7 +360,14 @@ fn dessiner(
                 true,
             );
             let lue = borner((vol.vitesse + 0.5) as i32, 0, 9999);
-            c.texte(ix + 7., iy + 19., &format!("{lue:04}"), 16, encre_lecture, true);
+            c.texte(
+                ix + 7.,
+                iy + 19.,
+                &format!("{lue:04}"),
+                16,
+                encre_lecture,
+                true,
+            );
             if !portrait {
                 for j in 0..4 {
                     let f = j as f32;
@@ -403,7 +401,11 @@ fn dessiner(
                 iy + 20.,
                 statut,
                 if portrait { 14 } else { 13 },
-                if vol.bouclier { armure } else { encre_etiquette },
+                if vol.bouclier {
+                    armure
+                } else {
+                    encre_etiquette
+                },
                 true,
             );
             if !portrait {
@@ -458,7 +460,13 @@ fn dessiner(
     }
     let barre = cw * if portrait { 0.60 } else { 0.73 };
     let debut = cx - cw * 0.5 + 8.;
-    c.boite(debut, panneau_y + panneau_h * 0.55, barre, 4.7f32, anthracite);
+    c.boite(
+        debut,
+        panneau_y + panneau_h * 0.55,
+        barre,
+        4.7f32,
+        anthracite,
+    );
     let seg = barre / 16.;
     for n in 0..16 {
         let f = n as f32;

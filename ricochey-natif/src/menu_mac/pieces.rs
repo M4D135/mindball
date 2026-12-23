@@ -213,7 +213,10 @@ mod tests {
 
     #[test]
     fn reperes() {
-        assert_eq!(remplir("CH {0} · S{1} · {0}", &["03", "7"]), "CH 03 · S7 · 03");
+        assert_eq!(
+            remplir("CH {0} · S{1} · {0}", &["03", "7"]),
+            "CH 03 · S7 · 03"
+        );
         // Une valeur qui contient un repère suivant est remplie à son tour.
         assert_eq!(remplir("{0}{1}", &["{1}", "x"]), "xx");
         assert_eq!(remplir("sans", &["a"]), "sans");

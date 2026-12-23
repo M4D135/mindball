@@ -17,10 +17,10 @@ mod banc {
     use ricochey::consigne::{self, Rappel};
     use ricochey::infini::Plateforme;
     use ricochey::modes::{Edition, Mode};
-    use ricochey::partie::Partie;
+    use ricochey::partie::{Partie, repos};
     use ricochey::reprise::Reprise;
     use ricochey::route_voyage::EtatV3;
-    use ricochey::simulation::Evenement;
+    use ricochey::simulation::{Commandes, Evenement};
     use ricochey::{boss, cloison};
     use ricochey_natif::menu_mac::toile::Texture;
     use ricochey_natif::menu_mac::{
@@ -732,8 +732,7 @@ mod banc {
         fn vol(&mut self, n: i32) {
             let mut m = Menu::default();
             for partie in 0..4 * n {
-                let k = self.entier(TAILLES_VOL.len() as i32);
-                let cote = TAILLES_VOL[k as usize];
+                let cote = TAILLES_VOL[partie as usize % TAILLES_VOL.len()];
                 let mut p = Partie::new(self.sur(2), Plateforme::Mac);
                 p.fenetre(cote[0], cote[1]);
                 let parti = if partie % 4 == 3 {
@@ -815,6 +814,23 @@ mod banc {
                     if p.perdu() || p.victoire() {
                         break;
                     }
+                }
+                {
+                    // Prise au bord de la raquette : l'annonce « PERFECT », par ses deux causes.
+                    let prise = Evenement {
+                        genre: 2,
+                        ball: [0.; 2],
+                        depth: 0.,
+                        strength: 0.,
+                        combo: 0,
+                        aux: if partie % 2 != 0 { 2 } else { 0 },
+                        clutch: partie % 2 == 0,
+                    };
+                    m.evenements(p.etat().tick, &[prise]);
+                    e.ecran = Ecran::Jeu;
+                    e.demo = false;
+                    self.cas("vol prise parfaite");
+                    self.vue(&mut m, cote, &e, &p, false);
                 }
                 self.masquer(&mut m, cote, e, &p);
                 self.pause_en_demo(&mut m, cote, e, &p);
@@ -997,7 +1013,6 @@ mod banc {
                     e.confort = chapitre == 5;
                     self.cas("voyage chapitre");
                     self.vue(&mut m, cote, &e, &p, true);
-                    self.avancer(&mut m, cote, &e, &mut p, 600, 60);
                     if chapitre == 2 {
                         // L'essaim : percée posée, puis la charge prise ou dépassée en vol.
                         let mut q = p.clone();
@@ -1016,8 +1031,38 @@ mod banc {
                             sortir!(self, q.charge_expiree(), q.charge_prise());
                             self.vue(&mut m, cote, &e, &q, false);
                         }
-                        self.avancer(&mut m, cote, &e, &mut p, 1800, 150);
+                        // Capsule prise par la raquette tenue devant elle, puis percée finie.
+                        let mut r = p.clone();
+                        if let Some(b) = r.section().bonus.first().cloned() {
+                            let demi = f64::from(r.demi_raquette());
+                            let course = |c: f64| if 40. < c - demi { c - demi } else { 40. };
+                            let x = f64::from(b.x) / course(r.monde().x);
+                            let y = -f64::from(b.y) / course(r.monde().y);
+                            r.etat_mut().travel = f64::from(b.z) - 3.;
+                            for _ in 0..12 {
+                                r.etat_mut().paddle = [x, y];
+                                let c = Commandes {
+                                    absolue: true,
+                                    x: x as f32,
+                                    y: y as f32,
+                                    avance: true,
+                                    ..repos()
+                                };
+                                r.pas(&c);
+                                m.pas(&r);
+                            }
+                            sortir!(
+                                self,
+                                r.charge_expiree(),
+                                r.charge_prise(),
+                                r.etat().pierce_time
+                            );
+                            self.vue(&mut m, cote, &e, &r, false);
+                            r.etat_mut().pierce_time = 0.;
+                            self.vue(&mut m, cote, &e, &r, false);
+                        }
                     }
+                    self.avancer(&mut m, cote, &e, &mut p, 600, 60);
                     self.masquer(&mut m, cote, e, &p);
                     for i in 0..3 {
                         let mut q = p.clone();

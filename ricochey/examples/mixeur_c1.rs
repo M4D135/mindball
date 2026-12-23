@@ -827,14 +827,14 @@ impl Banc {
         let mut p = self.partie(true);
         self.fenetre(&mut p);
         sortir!(self.flux, p.demarrer_arcade());
+        // Six cibles tombées : le sas s'ouvre, puis reste ouvert.
+        let tombees = [6, 0, 5][k as usize % 3];
+        for i in 0..tombees {
+            p.casser(i, false);
+            p.vider_vies(i);
+        }
         if k % 3 == 1 {
             p.etat_mut().pierce_time = 60.;
-        }
-        if k % 3 == 2 {
-            for i in 0..5 {
-                p.casser(i, false);
-                p.vider_vies(i);
-            }
         }
         self.jouer(&mut p, &mut r, k % 2, duree);
     }
@@ -871,11 +871,16 @@ impl Banc {
         self.fenetre(&mut p);
         // Une fois sur deux, entrer dans la rencontre par la section d'avant.
         let avant = k % 2 == 1;
-        let rep = Reprise {
+        let mut rep = Reprise {
             section: 53 * (k % 3) + 52 - i32::from(avant),
             bareme: 2,
             ..Reprise::default()
         };
+        // Moins de vies qu'à la partie d'avant : rien ne se fêle au premier
+        // pas.
+        if k % 3 == 2 {
+            rep.vies = 2;
+        }
         sortir!(self.flux, p.reprendre_voyage(&rep));
         if avant {
             self.jouer(&mut p, &mut r, 0, 200);
@@ -918,6 +923,23 @@ impl Banc {
         p.croisiere_rapide(self.sur(2));
         if self.atelier() && k % 5 == 4 {
             self.son.transmission_relais(false);
+        }
+        // Une capsule dès le premier pas : la phrase des relais part sans
+        // passage.
+        if k % 4 == 0 {
+            let c = p.pilote();
+            p.pas(&c);
+            p.ajouter_evenement(Evenement {
+                genre: ricochey::simulation::genre::BONUS,
+                ball: [0.; 2],
+                depth: 0.,
+                strength: 0.,
+                combo: 0,
+                aux: 0,
+                clutch: false,
+            });
+            self.son.pas(&p, false, true);
+            self.releve();
         }
         let style = self.entier(4);
         self.jouer(&mut p, &mut r, style, duree);
@@ -1081,6 +1103,12 @@ impl Banc {
         self.travailler();
         self.releve();
         self.blocs_de(480, 300);
+        // Douze fins de manche à la fois : le limiteur travaille sur les deux
+        // canaux.
+        for _ in 0..12 {
+            self.son.interface(signal::MANCHE_FINIE);
+        }
+        self.blocs_de(480, 120);
         // Volumes non finis, filtre au repos : le mirage laisse passer le sec.
         self.filtre_nul();
         self.blocs_de(400, 200);

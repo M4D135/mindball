@@ -55,6 +55,14 @@ impl Valeur for V {
     }
 }
 
+impl Valeur for Couleur {
+    fn ecrire(&self, f: &mut dyn Write) -> std::io::Result<()> {
+        [self.r, self.v, self.b, self.a]
+            .iter()
+            .try_for_each(|x| x.ecrire(f))
+    }
+}
+
 struct Banc {
     graine: u64,
     sortie: BufWriter<StdoutLock<'static>>,
@@ -74,6 +82,15 @@ const MONDES: [V; 8] = [
     V::new(853.3333, 480.),
     V::new(100., 300.),
     V::new(400., 90.),
+];
+
+/// Mêmes seuils que `limites` dans le témoin.
+#[rustfmt::skip]
+const LIMITES: [f32; 42] = [
+    -0., 1e-8, 1.1e-8, 0.05, 0.1, 0.49999997, 0.5, -0.5, 1.5, 2.5, -2.5, -0.50000006, 0.72, 0.72000005,
+    35., 86., 86.00001, 208., 231.11111, 235., 235.00002, 360., 360.00003, 370., 399.99997, 400.,
+    470., 470.00003, 720., 960., 4799.9995, 4800., 43200., 43200.004, 90., 45., 180., -90.,
+    3e9, -3e9, 1e12, -1e12,
 ];
 
 impl Banc {
@@ -102,6 +119,12 @@ impl Banc {
         sortir!(self, *n.nom, *n.statut, *n.orientation, *n.conseil, n.temps_auteur, n.longueur);
         sortir!(self, t.teinte, t.saturation, t.valeur, t.arc_en_ciel, *t.sol, *t.lumiere, *t.mur,
             t.atelier_musical, t.galerie_abyssale, t.atelier_magnetique, t.arcade_fantome);
+        sortir!(self, t.couleur(1.), t.couleur(t.valeur));
+        let repli = t.couleur(0.5);
+        let couleurs = n.portes.iter().map(|p| &p.couleur);
+        for c in couleurs.chain(n.obstacles.iter().map(|o| &o.couleur)) {
+            sortir!(self, Couleur::hexa(c).unwrap_or(repli));
+        }
         sortir!(self, n.portes.len(), n.obstacles.len(), n.bonus.len(), n.aimants.len(), n.arrivees.len());
         for p in &n.portes {
             sortir!(self, *p.id, *p.habillage, *p.couleur, p.z, p.x, p.y, p.largeur, p.hauteur, p.epaisseur,
@@ -283,13 +306,14 @@ impl Banc {
             }
             3 => {
                 let x = if genre == 0 { f32::from_bits(c.2) } else { 1. };
-                let x = match self.entier(6) {
+                let x = match self.entier(8) {
                     0 => 0.,
                     1 => self.reel(-500., 500.),
                     2 => self.reel(-20., 20.),
                     3 => self.reel(0., 50000.),
                     4 => -x,
-                    _ => x * self.reel(0., 2.),
+                    5 => x * self.reel(0., 2.),
+                    _ => LIMITES[self.entier(LIMITES.len())],
                 };
                 (c.0, 0, x.to_bits())
             }
@@ -356,7 +380,7 @@ impl Banc {
         let mut champs = CHAMPS.to_vec();
         for tour in 0..tours {
             champs.copy_from_slice(&CHAMPS);
-            let cible = tour < 15;
+            let cible = tour < 24;
             let e = if cible { tour % 3 } else { self.entier(3) };
             let mut racine = EPISODES[e];
             let tete = racine.2 as usize;
@@ -398,13 +422,20 @@ fn cibler(cas: usize, champs: &mut [Champ], contenu: Range<usize>, textes: &[&st
             .iter_mut()
             .for_each(|c| c.1 = 0),
         3 => champs[tete].0 = 0, // pas de titre
-        // bouclier de la section 7 déjà là
+        // Bouclier de la section 7 déjà là, puis casse que seules les
+        // collisions ignorent.
         _ => {
-            let bouclier = textes.iter().position(|t| *t == "l07_p_safety");
-            let bouclier = bouclier.expect("mot du bouclier") as u32;
+            let (debut, mot) = [
+                ("l07_p", "l07_p_safety"),
+                ("slider", "SLIDER"),
+                ("triangle", "TRIANGLE"),
+                ("y", "Y"),
+            ][cas - 4];
+            let rang = textes.iter().position(|t| *t == mot);
+            let rang = rang.expect("mot de remplacement") as u32;
             for c in &mut champs[contenu] {
-                if c.1 == 1 && textes[c.2 as usize].starts_with("l07_p") {
-                    c.2 = bouclier;
+                if c.1 == 1 && textes[c.2 as usize].starts_with(debut) {
+                    c.2 = rang;
                 }
             }
         }

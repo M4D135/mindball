@@ -771,6 +771,9 @@ impl Banc {
             let confort = k >= 32 && self.sur(5);
             let dose = if k < 16 { 0.4 } else { self.parmi(&DOSES) };
             self.filtre(dose, capsule as usize, ganja, confort);
+            // Un cap sur deux tours : le filtre et le Dub portent aussi
+            // l'accompagnement.
+            self.son.infini(k % 8 - 1);
             if self.sur(2) {
                 self.son.lancer();
             }

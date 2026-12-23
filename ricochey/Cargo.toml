@@ -7,6 +7,10 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib", "staticlib"]
 
+[features]
+# Outils d'atelier et accès des bancs aux règles de partie.
+essais = []
+
 [dependencies]
 ferro = { path = "../ferro", features = ["manettes"] }
 ferro-nuanceurs = { path = "../nuanceurs" }
@@ -32,3 +36,7 @@ crate-type = ["staticlib"]
 [[example]]
 name = "sorties"
 crate-type = ["staticlib"]
+# Côté Rust de controles/comparer-partie.sh.
+[[example]]
+name = "partie_c1"
+required-features = ["essais"]

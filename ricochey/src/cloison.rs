@@ -100,7 +100,8 @@ pub fn ajouter(s: &mut Section) {
 }
 
 /// Alternateur : voie haute ouverte, voie basse fermée par quatre briques.
-/// Remplace tout le contenu de la section, sauf sa longueur.
+/// Remplace tout le contenu de la section ; longueur, temps d'auteur et reste du
+/// thème sont gardés.
 pub fn ajouter_prisme(s: &mut Section) {
     s.nom = "ALTERNATEUR".into();
     s.statut = "prisme-briques".into();

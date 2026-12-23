@@ -201,6 +201,16 @@ impl Banc {
             }
             self.secteur(i, g);
         }
+        for b in 0..64 {
+            for e in 0..3 {
+                let v = (1u64 << b).wrapping_add(e).wrapping_sub(1);
+                self.secteur(v, infini::GRAINE);
+                let i = self.tirer() % 64;
+                self.secteur(i, v);
+                self.secteur(v, v);
+                self.secteur(!v, v);
+            }
+        }
     }
 
     fn point(&mut self, e: f32) -> P {
@@ -428,6 +438,10 @@ impl Banc {
         };
         self.regles(&n);
         self.places(&n);
+        for salle in 0..3 {
+            let (index, autre) = (self.tirer(), self.tirer());
+            self.section(&syncope::construire(n.clone(), salle, index, autre));
+        }
         let [mut a, mut b, mut c, mut d, mut e] = [(); 5].map(|()| n.clone());
         loot::placer(&mut a, g, section);
         self.bonus(&a);

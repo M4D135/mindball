@@ -168,6 +168,11 @@ const ANGLES: [f32; 10] = [0., 0., 0., 0.005, 0.01, 0.0100001, 30., -45., 90., 1
 #[rustfmt::skip]
 const LIMITES: [f64; 9] = [0., -1., f64::NAN, f64::INFINITY, 1e-300, 1e300, 45., 90., 90.5];
 
+#[rustfmt::skip]
+const BORNES: [i32; 13] = [
+    i32::MIN, -1, 0, 1, 3, 4, 5, 6, 49, 50, 999_999_999, 1_000_000_000, i32::MAX,
+];
+
 impl Banc {
     fn tirer(&mut self) -> u64 {
         self.graine = self.graine.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -1580,6 +1585,310 @@ impl Banc {
             }
         }
     }
+    // --- Départs enchaînés ------------------------------------------------
+    // La même partie change de mode sans être recréée : ce que l'original
+    // oublie de remettre à zéro doit rester en place des deux côtés.
+    fn reprise_au_hasard(&mut self) -> Reprise {
+        Reprise {
+            section: if self.sur(4) {
+                self.parmi(&BORNES)
+            } else {
+                self.entier(160)
+            },
+            polarite: if self.sur(6) {
+                self.parmi(&BORNES)
+            } else {
+                self.entier(3) - 1
+            },
+            score: if self.sur(6) {
+                self.parmi(&BORNES)
+            } else {
+                self.entier(1000000)
+            },
+            vies: if self.sur(8) {
+                self.parmi(&BORNES)
+            } else {
+                1 + self.entier(9)
+            },
+            tick: if self.sur(6) {
+                self.parmi(&BORNES).into()
+            } else {
+                self.entier(1000000).into()
+            },
+            bouclier: self.sur(2),
+            bareme: if self.sur(9) {
+                self.parmi(&BORNES)
+            } else {
+                1 + self.entier(2)
+            },
+        }
+    }
+    /// Un départ parmi treize, ou rien de plus que `rejouer`.
+    fn depart(&mut self, p: &mut Partie) {
+        const MODES: [Mode; 5] = [
+            Mode::EPISODE_1,
+            Mode::EPISODE_2,
+            Mode::EPISODE_3,
+            Mode::DEFI,
+            Mode::INFINI,
+        ];
+        let pret = match self.entier(13) {
+            0 | 1 => {
+                let mode = self.parmi(&MODES);
+                let (a, b) = (self.parmi(&BORNES), self.parmi(&BORNES));
+                p.demarrer(mode, a, b)
+            }
+            2 => {
+                let graine = self.tirer();
+                let (a, b) = (self.parmi(&BORNES), self.parmi(&BORNES));
+                p.demarrer_infini(graine, a, b)
+            }
+            3 => p.demarrer_arcade(),
+            4 => {
+                let (a, b) = (self.parmi(&BORNES), self.parmi(&BORNES));
+                p.demarrer_voyage(a, b)
+            }
+            5 => {
+                let r = self.reprise_au_hasard();
+                p.reprendre_voyage(&r)
+            }
+            6 => {
+                let r = self.reprise_au_hasard();
+                let mut q = Point {
+                    graine: self.tirer(),
+                    plan: 1 + self.entier(2) as u32,
+                    reprise: Reprise::default(),
+                };
+                if !self.sur(4) {
+                    q.reprise = r;
+                }
+                if !self.sur(4) {
+                    q.reprise.bareme = 2;
+                }
+                p.reprendre_voyage_loot(&q)
+            }
+            7 => {
+                let (choisie, occupe) = (!self.sur(5), self.sur(5));
+                p.demarrer_voyage_loot(choisie, occupe, self.tirer())
+            }
+            8 => {
+                let difficulte = self.parmi(&BORNES);
+                p.demarrer_presentation(difficulte, self.sur(2))
+            }
+            9 if self.atelier() => {
+                if self.sur(2) {
+                    p.demarrer_presentation_temoin()
+                } else {
+                    p.demarrer_presentation_mise_en_scene()
+                }
+            }
+            _ => {
+                p.rejouer();
+                return;
+            }
+        };
+        sortir!(self, pret);
+    }
+    fn enchainements(&mut self, n: i32) {
+        for _ in 0..n {
+            let ferro = self.sur(2);
+            let mut p = self.partie(ferro);
+            for _ in 0..12 {
+                self.depart(&mut p);
+                sortir!(self, p.sauvegarde_voyage());
+                if self.sur(4) {
+                    self.fenetre(&mut p);
+                }
+                if self.sur(4) {
+                    p.croisiere_rapide(self.sur(2));
+                }
+                if self.atelier() {
+                    if self.sur(8) {
+                        p.coller_bille();
+                    }
+                    if self.sur(8) {
+                        let (d, z) = (self.reel64(-50., 3000.), self.reel(-50., 900.));
+                        let (points, t) = (self.entier(99), self.reel(-1., 99.));
+                        p.poser(d, z, points, t, self.sur(2));
+                    }
+                    if self.sur(8) {
+                        p.boost_visuel(self.reel(0., 1.));
+                    }
+                }
+                // Un choc de coque et une fin de section, que la suite hérite.
+                if self.sur(3) {
+                    self.approcher_raccord(&mut p);
+                }
+                if self.sur(3) {
+                    p.etat_mut().speed = self.reel(300., 1400.);
+                }
+                if self.sur(6) {
+                    p.etat_mut().lives = 1;
+                }
+                let (style, pas) = (self.entier(6), 20 + self.entier(260));
+                let soutien = !self.sur(3);
+                self.jouer(&mut p, style, pas, soutien, 13);
+                if self.sur(3) {
+                    p.dater_choc(p.etat().tick - i64::from(self.entier(99)));
+                }
+            }
+        }
+    }
+    /// Deux ascenseurs proches, ou un obstacle devant : la caméra rend alors la
+    /// main au planificateur. Le même suivi sert aussi deux fois par tick, à
+    /// des cadences libres et avec l'horloge d'une autre partie.
+    fn voisinages(&mut self, n: i32) {
+        let mut base = self.partie(false);
+        base.demarrer_infini(77, 3, 2);
+        for _ in 0..n {
+            let mut p = base.clone();
+            let mut ici = Section {
+                longueur: 6000.,
+                ..Section::default()
+            };
+            let z = self.reel(900., 2500.);
+            ici.portes.push(self.ascenseur(z));
+            if self.sur(2) {
+                let z = z + self.reel(-900., 1500.);
+                ici.portes.push(self.ascenseur(z));
+            }
+            if self.sur(3) {
+                let z = z + self.reel(-800., 1200.);
+                let mut o = self.obstacle_au_hasard(z);
+                o.largeur = self.reel(20., 90.);
+                o.hauteur = o.largeur;
+                ici.obstacles.push(o);
+            }
+            p.poser_section(ici);
+            let e = p.etat_mut();
+            e.tick = self.entier(100000).into();
+            let travel = f64::from(z) + self.reel64(-600., 900.);
+            e.travel = if 0. < travel { travel } else { 0. };
+            p.resituer_bille();
+            let mut v = VueSasMobile::default();
+            let cadence = 1 + self.entier(4);
+            for _ in 0..60 {
+                let mut c = p.pilote();
+                c.turbo = self.sur(3);
+                p.pas(&c);
+                if !self.sur(cadence) {
+                    continue;
+                }
+                if self.sur(25) {
+                    v.tick += i64::from(self.entier(60) - 30);
+                }
+                if self.sur(25) {
+                    v.pose.x += self.reel64(-90., 90.);
+                }
+                if self.sur(25) {
+                    v.pose.z += self.reel64(-90., 90.);
+                }
+                let confort = self.sur(12);
+                for i in 0..1 + self.entier(2) {
+                    if i > 0 && self.sur(2) {
+                        v.pose.x += self.reel64(-300., 300.);
+                    }
+                    sortir!(self, p.vue_jeu_securisee(&mut v, confort), v);
+                }
+            }
+            self.etat(p.etat());
+        }
+    }
+    fn ascenseur(&mut self, z: f32) -> Porte {
+        let mut g = Porte {
+            id: "ascenseur".into(),
+            z,
+            epaisseur: self.parmi(&EPAISSEURS),
+            ..Porte::default()
+        };
+        let h = Trou {
+            forme: "rect".into(),
+            mode: if self.sur(5) { "slider" } else { "elevator" }.into(),
+            axe: if self.sur(2) { "y" } else { "x" }.into(),
+            x: self.reel(-60., 60.),
+            y: self.reel(-60., 60.),
+            largeur: self.reel(150., 500.),
+            hauteur: self.reel(150., 400.),
+            amplitude: self.reel(30., 200.),
+            periode: self.reel(1., 5.),
+            phase: self.reel(0., 6.),
+            ..Trou::default()
+        };
+        if self.sur(9) {
+            g.trous.push(h.clone());
+        }
+        g.trous.push(h);
+        g
+    }
+    /// Commandes qu'aucun hôte sain n'envoie, pour les bornes et les NaN.
+    fn commandes(&mut self, n: i32) {
+        const AXES_X: [f32; 13] = [
+            0.,
+            -0.,
+            1.,
+            -1.,
+            2.,
+            -2.,
+            0.5,
+            1e30,
+            -1e30,
+            1e-40,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ];
+        const PLAFONDS: [f64; 9] = [
+            -1.,
+            0.,
+            -0.,
+            1e-300,
+            -1e-300,
+            1e300,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ];
+        let mut modeles = [(); 4].map(|()| self.partie(false));
+        modeles[0].demarrer_infini(77, 3, 2);
+        modeles[1].demarrer_voyage(1, 0);
+        modeles[2].reprendre_voyage(&Reprise {
+            section: 52,
+            bareme: 2,
+            ..Reprise::default()
+        });
+        modeles[3].demarrer_presentation(1, false);
+        for _ in 0..n {
+            let mut p = modeles[self.entier(4) as usize].clone();
+            let mut j = Joueur::new(0);
+            p.etat_mut().travel = self.reel64(0., p.section().longueur);
+            p.resituer_bille();
+            // Des valeurs infinies ou NaN une fois sur deux seulement.
+            let admis = if self.sur(2) { 13 } else { 10 };
+            let plafond = if self.sur(2) { 9 } else { 6 };
+            for t in 0..60 {
+                let mut c = Commandes {
+                    x: self.parmi(&AXES_X[..admis]),
+                    y: self.parmi(&AXES_X[..admis]),
+                    absolue: self.sur(2),
+                    avance: !self.sur(3),
+                    turbo: self.sur(3),
+                    lancer: self.sur(3),
+                    invincible: self.sur(3),
+                    ..repos()
+                };
+                if self.sur(3) {
+                    c.limite = self.parmi(&PLAFONDS[..plafond]);
+                } else if self.sur(3) {
+                    c.limite = p.etat().travel + if self.sur(2) { 1e-9 } else { -1e-9 };
+                }
+                p.pas(&c);
+                self.releve(&p, &mut j, t % 5 == 0);
+                if p.perdu() {
+                    p.rejouer();
+                }
+            }
+        }
+    }
 }
 
 fn main() {
@@ -1622,6 +1931,9 @@ fn main() {
                 b.trajets(2000 * k);
                 b.virages(20000 * k);
             }
+            "enchainements" => b.enchainements(25 * k),
+            "voisinages" => b.voisinages(1500 * k),
+            "commandes" => b.commandes(400 * k),
             "reprises" => {
                 b.vides();
                 b.reprises();

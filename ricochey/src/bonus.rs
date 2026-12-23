@@ -158,15 +158,13 @@ pub extern "C" fn ricochey_prise(c: Contact, i: i32, o: Objet, pris: bool) -> bo
     if c.index >= 0 {
         return c.index == i;
     }
-    c.trajet >= o.z as f64
-        && ricochey_couvre(
-            c.raquette,
-            Plan {
-                x: o.x as f64,
-                y: -o.y as f64,
-            },
-            c.demi + 30.,
-        )
+    // L'original écarte le bonus sur des comparaisons fausses pour un NaN : une
+    // raquette sans position le prend.
+    let marge = f64::from(c.demi + 30.);
+    let trop_tot = c.trajet < f64::from(o.z);
+    let a_cote = (c.raquette.x - f64::from(o.x)).abs() > marge
+        || (c.raquette.y + f64::from(o.y)).abs() > marge;
+    !(trop_tot || a_cote)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn ricochey_paire(o: Objet, p: Objet) -> bool {

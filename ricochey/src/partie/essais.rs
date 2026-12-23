@@ -197,6 +197,9 @@ impl Partie {
     pub fn etat_mut(&mut self) -> &mut Etat {
         &mut self.simulation.etat
     }
+    pub fn dater_choc(&mut self, tick: i64) {
+        self.choc_coque_tick = tick;
+    }
     pub fn resituer_bille(&mut self) {
         self.reprendre_traversees();
     }

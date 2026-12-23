@@ -74,6 +74,10 @@ pub fn maillage(rond: bool) -> Vec<Sommet> {
 }
 /// Pose autour de l'unique ouverture d'une porte : `objet` donne profondeur et
 /// fondu. Pose vide si le sas ne s'y prête pas.
+#[expect(
+    clippy::manual_range_contains,
+    reason = "Un NaN passe, comme dans l'original"
+)]
 pub fn montage(objet: &Pose, trous: &[Trou], vue: &Camera, dose: f32) -> Pose {
     let vide = Pose::default();
     let [h] = trous else { return vide };

@@ -90,6 +90,8 @@ mod tests {
     use super::*;
     #[test]
     fn budget_et_fondu() {
+        // Aucun sommet n'atteint la borne haute de l'enveloppe.
+        assert!(maillage().iter().all(|s| s.p.0[0] < 0.9));
         // Quarante branches de quinze triangles.
         assert_eq!(maillage().len(), 40 * 15 * 3);
         assert!(maillage().len() / 3 * LIMITE as usize <= 4800);

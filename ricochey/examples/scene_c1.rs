@@ -671,6 +671,25 @@ impl Banc {
             self.jouer(&mut p, &mut r, if sorte == 3 { 5 } else { 3 }, 3000, 120);
         }
     }
+    /// Briques déjà cassées : leurs capsules se montrent. Devant une cloison,
+    /// tous les obstacles de la section sont cassés : les capsules de la
+    /// suivante restent pourtant cachées.
+    fn briser(&mut self, p: &mut Partie) {
+        let ici = cloison::presente(p.section());
+        let apres = p.suivante().is_some_and(cloison::presente);
+        if !ici && !apres {
+            return;
+        }
+        let tout = apres && !ici;
+        if !tout && self.sur(3) {
+            return;
+        }
+        for j in 0..p.releve().ici.casses.len() {
+            if tout || self.sur(2) {
+                p.casser(j, false);
+            }
+        }
+    }
     /// Chaque section du Voyage, puis son raccord avec la suivante.
     fn voyages(&mut self, n: i32) {
         for _ in 0..n {
@@ -698,21 +717,13 @@ impl Banc {
                 if self.sur(4) {
                     p.etat_mut().pierce_time = self.reel(0., 6.);
                 }
-                // Briques déjà cassées : leurs capsules se montrent, pas
-                // celles de la section suivante.
-                let cloisons = [Some(p.section()), p.suivante()];
-                if cloisons.into_iter().flatten().any(cloison::presente) && !self.sur(3) {
-                    for j in 0..p.releve().ici.casses.len() {
-                        if self.sur(2) {
-                            p.casser(j, false);
-                        }
-                    }
-                }
+                self.briser(&mut p);
                 let style = i32::from(self.sur(4));
                 self.jouer(&mut p, &mut r, style, 36, 9);
                 let reste = f64::from(p.section().longueur) - f64::from(self.reel(20., 2600.));
                 p.etat_mut().travel = if 0. < reste { reste } else { 0. };
                 p.resituer_bille();
+                self.briser(&mut p);
                 self.jouer(&mut p, &mut r, 0, 36, 9);
             }
         }

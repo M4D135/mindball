@@ -1452,7 +1452,7 @@ impl Banc<Faux> {
                     _ => S_OK,
                 },
                 latence: if cas % 4 == 0 { 1 } else { 3 },
-                latence_sourde: cas % 6 == 5,
+                latence_sourde: cas % 12 == 6,
                 ..Default::default()
             });
             let (fenetre, warp) = (cas % 2 == 0, cas % 3 == 0);

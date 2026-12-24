@@ -9,8 +9,11 @@
 //!
 //! [`passes`] décide de ce qui se trace, sans Metal ; le [`Moteur`] possède
 //! les ressources et encode les commandes.
+use ferro_rendu::V4;
 use ricochey::decors::vitrail::Collecte;
 use ricochey::effets::Effets;
+use ricochey::nombres::{lerp_std, min_std};
+use ricochey::partie::Partie;
 use ricochey::scene::Scene;
 use ricochey::types::V;
 
@@ -46,6 +49,72 @@ pub struct Vol {
     pub portee: f32,
 }
 
+impl Vol {
+    /// Lit la partie au moment du dessin.
+    pub fn lire(p: &Partie) -> Self {
+        let e = p.etat();
+        let section = p.section();
+        let lumiere = &section.theme.lumiere;
+        Self {
+            tick: e.tick,
+            trajet: e.travel,
+            secteur: e.stage,
+            raquette: e.paddle.into(),
+            jumelle: e.twin_active.then(|| e.twin_paddle.into()),
+            demi_raquette: p.demi_raquette(),
+            temps: p.temps(),
+            arcade: p.arcade(),
+            clair: lumiere == "bright",
+            sombre: lumiere == "dark",
+            reacteur: p.ancre_ici(REACTEUR),
+            reacteur_suivant: p.suivante().is_some() && p.ancre(REACTEUR, p.indice_suivant()),
+            portee: section.longueur,
+        }
+    }
+}
+/// Chapitre du Voyage dont le sas porte les prismes d'une vision.
+const REACTEUR: i32 = 5;
+
+/// Phase musicale du dernier tampon de son achevé (`son::phaseMusicale`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Phase {
+    pub temps: f32,
+    pub mesure: f32,
+    pub basses: f32,
+    pub audible: bool,
+}
+/// Rythme du décor, lissé d'une image à l'autre. La caméra, le tableau de
+/// bord et les collisions ne le reçoivent jamais.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rythme {
+    temps: f32,
+    mesure: f32,
+    tempo: f32,
+    basses: f32,
+}
+impl Rythme {
+    /// Avance d'une image de `dt` secondes et rend le rythme à poser dans
+    /// `reflet.rythme` de la scène. `en_musique` : la musique est active et
+    /// le vaisseau vole (partie, ou présentation de la démonstration).
+    pub fn avancer(&mut self, phase: Phase, en_musique: bool, confort: bool, dt: f64) -> V4 {
+        let vibre = phase.audible && en_musique && !confort;
+        if vibre {
+            self.temps = phase.temps;
+            self.mesure = phase.mesure;
+        }
+        let vers = |actuel: f32, cible: f32, vitesse: f64| {
+            if confort {
+                0.
+            } else {
+                lerp_std(actuel, cible, min_std(1., dt * vitesse) as f32)
+            }
+        };
+        self.tempo = vers(self.tempo, if vibre { 1. } else { 0. }, 8.);
+        self.basses = vers(self.basses, if vibre { phase.basses } else { 0. }, 22.);
+        V4([self.temps, self.mesure, self.tempo, self.basses])
+    }
+}
+
 /// Vue extérieure de la navette pendant la démonstration.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Navette {
@@ -62,6 +131,7 @@ pub struct Image<'a> {
     pub largeur: f64,
     pub hauteur: f64,
     /// Scène, effets et partie : absents hors d'un vol (titre, options).
+    /// L'hôte a posé le [`Rythme`] de l'image dans `reflet.rythme`.
     pub jeu: Option<Jeu<'a>>,
     pub confort: bool,
     /// La scène est diffusée derrière le dialogue (`menu_mac::verre::diffusion`).
@@ -129,5 +199,80 @@ impl Options {
             refraction: actif("RICOCHEY_QA_REFRACTION"),
             synchrone: variable("RICOCHEY_QA_GPU_SYNC").as_deref() == Some("oui"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ricochey::decors::Plateforme;
+    use ricochey::simulation::Commandes;
+
+    #[test]
+    fn options_d_un_essai() {
+        assert!(Options::default().reflets && !Options::default().synchrone);
+        let o = Options::essai(|nom| match nom {
+            "RICOCHEY_QA_REFLET" | "RICOCHEY_QA_GLYPHES" => Some("non".into()),
+            "RICOCHEY_QA_AA" => Some("oui".into()),
+            "RICOCHEY_QA_GPU_SYNC" => Some("oui".into()),
+            _ => None,
+        });
+        assert!(!o.reflets && !o.glyphes && o.anticrenelage && o.synchrone);
+        assert_eq!(
+            Options {
+                reflets: true,
+                glyphes: true,
+                synchrone: false,
+                ..o
+            },
+            Options::default()
+        );
+    }
+    #[test]
+    fn rythme_lisse() {
+        let mut r = Rythme::default();
+        let phase = Phase {
+            temps: 0.25,
+            mesure: 0.5,
+            basses: 0.8,
+            audible: true,
+        };
+        // Un soixantième de seconde : 8/60 du chemin pour le tempo, 22/60 pour les basses.
+        let v = r.avancer(phase, true, false, 1. / 60.);
+        assert_eq!(
+            v,
+            V4([0.25, 0.5, (8. / 60.) as f32, 0.8 * (22. / 60.) as f32])
+        );
+        // Sans musique, la phase reste et l'intensité retombe.
+        let muet = Phase {
+            temps: 0.9,
+            ..phase
+        };
+        let w = r.avancer(muet, false, false, 1. / 60.);
+        assert_eq!((w.0[0], w.0[1]), (0.25, 0.5));
+        assert!(w.0[2] < v.0[2] && w.0[3] < v.0[3]);
+        // Une longue image atteint la cible, sans la dépasser.
+        assert_eq!(r.avancer(phase, true, false, 0.5).0[2..], [1., 0.8]);
+        // Le Confort coupe tout de suite, en gardant la dernière phase.
+        assert_eq!(
+            r.avancer(phase, true, true, 1. / 60.),
+            V4([0.25, 0.5, 0., 0.])
+        );
+    }
+    #[test]
+    fn vol_lu_dans_la_partie() {
+        let mut p = Partie::new(true, Plateforme::Mac);
+        assert!(p.demarrer_voyage(5, 0));
+        let v = Vol::lire(&p);
+        assert!(v.arcade && v.reacteur && !v.reacteur_suivant);
+        assert_eq!(v.secteur, p.etat().stage);
+        assert_eq!(v.portee, p.section().longueur);
+        assert_eq!(v.jumelle, None);
+        for _ in 0..30 {
+            p.pas(&Commandes::default());
+        }
+        let v = Vol::lire(&p);
+        assert_eq!((v.tick, v.temps), (30, 0.25));
+        assert_eq!(v.demi_raquette, p.demi_raquette());
     }
 }

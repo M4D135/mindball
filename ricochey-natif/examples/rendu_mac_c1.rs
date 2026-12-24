@@ -19,10 +19,30 @@ mod banc {
     use ricochey_natif::menu_mac::{Toile, verre};
     use ricochey_natif::rendu_mac::ressources::{Appareil, FORMES, Texture};
     use ricochey_natif::rendu_mac::{
-        Cible, Image, Jeu, Moteur, Navette, Options, Tableau, Vol, envoyer,
+        Cible, Image, Jeu, Moteur, Navette, Options, Phase, Rythme, Tableau, Vol, envoyer,
     };
     use std::collections::HashMap;
     use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    /// Bilan écrit à la sortie du programme : le relevé peut l'arrêter avant
+    /// la fin du fichier (`RELEVE_FIN`).
+    static IMAGES: AtomicU32 = AtomicU32::new(0);
+    static CAPTURES: AtomicU32 = AtomicU32::new(0);
+    static RYTHMES: AtomicU32 = AtomicU32::new(0);
+    static RYTHMES_VIFS: AtomicU32 = AtomicU32::new(0);
+    unsafe extern "C" {
+        fn atexit(rappel: extern "C" fn()) -> i32;
+    }
+    extern "C" fn bilan() {
+        println!(
+            "{} images rejouées, {} captures écrites, {} rythmes recalculés dont {} en musique",
+            IMAGES.load(Relaxed),
+            CAPTURES.load(Relaxed),
+            RYTHMES.load(Relaxed),
+            RYTHMES_VIFS.load(Relaxed)
+        );
+    }
 
     /// Lecture du relevé, petit-boutiste ; `None` à la fin du fichier.
     struct Lecteur<'a>(&'a [u8]);
@@ -88,6 +108,10 @@ mod banc {
     /// première passe.
     struct Entree {
         numero: u32,
+        /// Rang de l'image dans le client, qui date aussi son horloge d'essai.
+        image: u32,
+        en_musique: bool,
+        pose: bool,
         largeur: f64,
         hauteur: f64,
         confort: bool,
@@ -248,10 +272,11 @@ mod banc {
             return None;
         }
         let numero = l.u32()?;
-        let _images = l.u32()?;
+        let image = l.u32()?;
         let (largeur, hauteur) = (l.f64()?, l.f64()?);
         let en_jeu = l.vrai()?;
         let confort = l.vrai()?;
+        let (en_musique, pose) = (l.vrai()?, l.vrai()?);
         let (navette_demandee, plan_exterieur) = (l.vrai()?, l.vrai()?);
         let navette = Navette {
             lacet: l.f32()?,
@@ -295,6 +320,9 @@ mod banc {
         };
         Some(Entree {
             numero,
+            image,
+            en_musique,
+            pose,
             largeur,
             hauteur,
             confort,
@@ -335,6 +363,52 @@ mod banc {
             reduire_transparence,
             menu,
         })
+    }
+
+    /// Réel écrit par `%a` ou en décimal, comme le relit le client.
+    fn reel(texte: &str) -> Option<f32> {
+        let Some(hexa) = texte.strip_prefix("0x") else {
+            return texte.parse().ok();
+        };
+        let (mantisse, exposant) = hexa.split_once('p')?;
+        let (entier, fraction) = mantisse.split_once('.').unwrap_or((mantisse, ""));
+        let mut valeur = u64::from_str_radix(entier, 16).ok()? as f64;
+        for (i, c) in fraction.chars().enumerate() {
+            valeur += f64::from(c.to_digit(16)?) * 16f64.powi(-(i as i32) - 1);
+        }
+        Some((valeur * 2f64.powi(exposant.parse().ok()?)) as f32)
+    }
+    /// Phases musicales d'un essai rejoué (`FERRO_PHASES`), par rang d'image.
+    fn phases(chemin: &Path) -> Result<HashMap<u32, Phase>, String> {
+        let texte = std::fs::read_to_string(chemin).map_err(|e| e.to_string())?;
+        let mut phases = HashMap::new();
+        for ligne in texte.lines() {
+            let mots: Vec<_> = ligne.split_whitespace().collect();
+            let lue = || {
+                let [image, temps, mesure, basses, audible] = mots[..] else {
+                    return None;
+                };
+                let phase = Phase {
+                    temps: reel(temps)?,
+                    mesure: reel(mesure)?,
+                    basses: reel(basses)?,
+                    audible: audible.parse::<u32>().ok()? != 0,
+                };
+                Some((image.parse().ok()?, phase))
+            };
+            let (image, phase) = lue().ok_or(format!("phase illisible : {ligne}"))?;
+            phases.insert(image, phase);
+        }
+        Ok(phases)
+    }
+    /// Horloge du client à l'essai : soixante images par seconde depuis 10 s.
+    fn pas_de_temps(image: u32) -> f64 {
+        let t = |i: u32| 10. + f64::from(i) / 60.;
+        if image == 0 {
+            0.
+        } else {
+            (t(image) - t(image - 1)).min(0.1)
+        }
     }
 
     /// Tableau de bord relevé dans le client, envoyé par la toile du menu.
@@ -387,13 +461,37 @@ mod banc {
         let options = Options::essai(|nom| std::env::var(nom).ok());
         let mut moteur = Moteur::nouveau(&gpu, ressources, options)?;
         let mut toile = Toile::default();
+        // Avec les phases musicales de l'essai, le rythme du décor se recalcule
+        // et doit redonner celui que le client a posé dans chaque scène.
+        let phases = match std::env::var_os("FERRO_PHASES") {
+            Some(chemin) => Some(phases(Path::new(&chemin))?),
+            None => None,
+        };
+        let mut rythme = Rythme::default();
+        // SAFETY: fonction de la bibliothèque C, appelée une fois avec un rappel sans état.
+        unsafe { atexit(bilan) };
         let mut noms = HashMap::new();
         let mut l = Lecteur(&entrees);
-        let (mut images, mut ecrites) = (0u32, 0u32);
+        let mut images = 0u32;
         while !l.0.is_empty() {
+            IMAGES.store(images + 1, Relaxed);
             let e =
                 entree(&mut l, &mut noms).ok_or(format!("image {images} : relevé illisible"))?;
             let f = fin(&mut l, e.numero).ok_or(format!("image {images} : fin illisible"))?;
+            if let (Some(phases), Some((scene, ..)), false) = (&phases, &e.jeu, e.pose) {
+                let phase = *phases
+                    .get(&e.image)
+                    .ok_or(format!("image {images} : phase musicale absente"))?;
+                let attendu = rythme.avancer(phase, e.en_musique, e.confort, pas_de_temps(e.image));
+                if attendu.0.map(f32::to_bits) != scene.reflet.rythme.0.map(f32::to_bits) {
+                    return Err(format!(
+                        "image {images} : rythme {attendu:?}, {:?} dans le client",
+                        scene.reflet.rythme
+                    ));
+                }
+                RYTHMES.fetch_add(1, Relaxed);
+                RYTHMES_VIFS.fetch_add(u32::from(attendu.0[2] != 0.), Relaxed);
+            }
             autoreleasepool(|_| -> Result<(), String> {
                 if !moteur.file_libre()? {
                     return Err("file de rendu pleine".into());
@@ -425,14 +523,13 @@ mod banc {
                     if !capture.ecrire_png(&sortie.join(nom)) {
                         return Err(format!("capture {nom} non écrite"));
                     }
-                    ecrites += 1;
+                    CAPTURES.fetch_add(1, Relaxed);
                 }
                 Ok(())
             })
             .map_err(|err| format!("image {images} : {err}"))?;
             images += 1;
         }
-        println!("{images} images rejouées, {ecrites} captures écrites");
         Ok(())
     }
 }

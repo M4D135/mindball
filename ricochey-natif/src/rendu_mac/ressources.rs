@@ -298,7 +298,7 @@ fn forme(gpu: &Appareil, dossier: &Path, f: Forme) -> Resultat<Tampon> {
             let m = std::fs::read(dossier.join("Maillages").join(format!("{nom}.sommets")))
                 .unwrap_or_default();
             let sommet = size_of::<decors::Sommet>();
-            if m.is_empty() || m.len() % (3 * sommet) != 0 {
+            if m.is_empty() || !m.len().is_multiple_of(3 * sommet) {
                 return Err("Maillage Unreal absent ou incomplet".into());
             }
             let mut t = tampon(gpu, &m, absent)?;

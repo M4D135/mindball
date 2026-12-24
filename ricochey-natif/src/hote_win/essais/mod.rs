@@ -11,7 +11,7 @@ use super::application::{Application, SANS_MANETTE, partie_classique};
 use super::entrees::{XInput, bouton};
 use super::procedure::{cadre_de, creer_fenetre};
 use super::systeme::*;
-use super::{Echec, INFINI, LANGUE_FR, ressources};
+use super::{Echec, INFINI, LANGUE_FR, mode_texte, ressources};
 use crate::menu_win::CibleAccueil;
 use crate::menu_win::cockpit::{Affichage, cockpit_etat};
 use crate::menu_win::consigne::{self, Phase};
@@ -53,7 +53,7 @@ impl Journal {
     }
     fn ecrire(&mut self, texte: &str) {
         // Comme le flux de l'original, un disque plein n'arrête pas l'essai.
-        let _ = self.0.write_all(texte.as_bytes());
+        let _ = self.0.write_all(&mode_texte(texte.as_bytes()));
     }
     fn exiger(&mut self, ok: bool, preuve: &str) -> Result<(), Echec> {
         self.ecrire(&format!("{}{preuve}\n", if ok { "OK " } else { "ECHEC " }));

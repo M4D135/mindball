@@ -248,6 +248,22 @@ fn texte<S: Systeme>(s: &S, e: &Echec) -> Vec<u8> {
         _ => e.to_string().into_bytes(),
     }
 }
+/// Les journaux de l'original sont des flux en mode texte : Windows y termine
+/// les lignes par `\r\n`.
+fn mode_texte(texte: &[u8]) -> Vec<u8> {
+    if cfg!(not(windows)) {
+        return texte.to_vec();
+    }
+    let un = |c: &u8| {
+        if *c == b'\n' {
+            &b"\r\n"[..]
+        } else {
+            std::slice::from_ref(c)
+        }
+        .to_vec()
+    };
+    texte.iter().flat_map(un).collect()
+}
 /// Ajoute une ligne au journal d'un essai interrompu.
 fn consigner(journal: &Path, ligne: &[u8]) {
     let f = std::fs::File::options()
@@ -255,7 +271,7 @@ fn consigner(journal: &Path, ligne: &[u8]) {
         .create(true)
         .open(journal);
     if let Ok(mut f) = f {
-        let _ = f.write_all(&[ligne, b"\n"].concat());
+        let _ = f.write_all(&mode_texte(&[ligne, b"\n"].concat()));
     }
 }
 /// `wWinMain` : rend le code de sortie du programme.
@@ -310,6 +326,12 @@ mod tests {
 
     fn lire(a: &[&str]) -> Options {
         Options::lire(a.iter().map(Into::into))
+    }
+
+    #[test]
+    fn fins_de_ligne_des_journaux() {
+        let attendu: &[u8] = if cfg!(windows) { b"a\r\nb" } else { b"a\nb" };
+        assert_eq!(mode_texte(b"a\nb"), attendu);
     }
 
     #[test]

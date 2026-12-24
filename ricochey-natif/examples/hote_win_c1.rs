@@ -672,6 +672,34 @@ extern "C" fn c_coller() {
     }
 }
 #[unsafe(no_mangle)]
+extern "C" fn c_truquer(quoi: i32, valeur: f64) {
+    let Some(a) = app() else { return };
+    let mut jeu = a.jeu.borrow_mut();
+    let e = jeu.etat_mut();
+    match quoi {
+        0 => e.travel = valeur,
+        1 => {
+            e.lives = 1;
+            e.ball = [-e.paddle[0], -e.paddle[1]];
+            e.ball_depth = 1.;
+            e.ball_depth_velocity = valeur as f32;
+        }
+        2 => {
+            let tick = e.tick;
+            jeu.dater_choc(tick);
+        }
+        3 => {
+            let mut section = jeu.section().clone();
+            section.portes.iter_mut().for_each(|p| p.trous.clear());
+            for o in &mut section.obstacles {
+                (o.x, o.y, o.largeur, o.hauteur) = (0., 0., 900., 900.);
+            }
+            jeu.remplacer_section(section);
+        }
+        _ => {}
+    }
+}
+#[unsafe(no_mangle)]
 extern "C" fn c_piloter(xy: &mut [f64; 2], etat: &mut [i32; 5]) {
     let Some(a) = app() else { return };
     let j = a.jeu.borrow();

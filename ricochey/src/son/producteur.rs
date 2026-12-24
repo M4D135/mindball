@@ -267,6 +267,11 @@ pub(super) mod essais {
         pub generation: u32,
     }
     impl Mixeur {
+        /// Change de génération sans vider la file, comme une purge qui passe
+        /// quand le fil de synthèse a déjà pris l'ordre.
+        pub fn perimer(&self) {
+            self.generation.fetch_add(1, SeqCst);
+        }
         pub fn ordres(&self) -> Vec<OrdreReleve> {
             let neutre = OrdreReleve {
                 effet: false,

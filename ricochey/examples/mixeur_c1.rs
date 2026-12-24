@@ -1173,6 +1173,121 @@ impl Banc {
         self.blocs_de(400, 200);
         self.eteindre();
     }
+    /// Ajouts de la relecture : un ordre périmé pris par le fil de synthèse,
+    /// des jingles hors de l'énumération, des caps et des intensités sans
+    /// borne, des volumes presque nuls, des blocs minuscules, une mesure par
+    /// bloc, et des volumes non finis sous chaque filtre.
+    fn bords(&mut self, n: i32) {
+        self.regler(1., 1.);
+        self.allumer();
+        self.blocs_de(400, 10);
+        // La purge passe quand le fil de synthèse a déjà pris l'ordre : la
+        // génération change, la file n'est pas vidée.
+        self.son.lancer();
+        self.son.interface(signal::CLIC);
+        self.releve();
+        self.mix.perimer();
+        self.son.lancer();
+        self.releve();
+        self.blocs_de(256, 20);
+        for k in [7, 8, 100, 255] {
+            self.son.interface(k);
+            self.blocs_de(480, 30);
+        }
+        const EXTREMES: [i32; 16] = [
+            i32::MIN,
+            -2,
+            -1,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            22,
+            23,
+            100,
+            i32::MAX,
+        ];
+        for a in EXTREMES {
+            self.son.infini(a);
+            sortir!(self.flux, self.son.releve().cap);
+            for b in EXTREMES {
+                self.son.voyage(true, a, b, false, false, false, 0);
+                sortir!(self.flux, self.son.releve().cap);
+                self.son.voyage(true, a, b, false, true, true, b);
+                sortir!(self.flux, self.son.releve().cap);
+                self.son.voyage(true, b, a, true, false, false, a);
+                sortir!(self.flux, self.son.releve().cap);
+                self.son.voyage(false, a, b, true, true, true, a);
+                sortir!(self.flux, self.son.releve().cap);
+                self.son.ambiance(true, false, a, b);
+                sortir!(self.flux, self.son.releve().intensite);
+                self.son.ambiance(true, true, b, a);
+                sortir!(self.flux, self.son.releve().intensite);
+                self.son.ambiance(false, true, a, b);
+                sortir!(self.flux, self.son.releve().intensite);
+            }
+        }
+        // Volumes presque nuls : la musique est fabriquée, son gain s'annule
+        // ou non au mélange.
+        for v in [1e-45, 1e-30, 1e-9, 0.999_999_94] {
+            self.regler(v, v);
+            self.son.lancer();
+            self.son.ambiance(true, false, 3, -1);
+            self.son.infini(2);
+            self.blocs_de(400, 30);
+        }
+        self.regler(0.8, 0.8);
+        for _ in 0..2500 * n {
+            if self.sur(200) {
+                self.son.lancer();
+            }
+            if self.sur(300) {
+                let a = self.entier(9) - 2;
+                self.son.infini(a);
+            }
+            if self.sur(300) {
+                let a = self.entier(4);
+                let b = self.sur(2);
+                self.son.ambiance(a != 0, b, a, -1);
+            }
+            let b = 1 + self.entier(96);
+            self.bloc(b);
+        }
+        // Une mesure par bloc, puis la sortie en avance sur la synthèse.
+        self.bloc(82286);
+        self.bloc_retenu(1, false);
+        self.bloc_retenu(82285, false);
+        self.bloc_retenu(164_572, false);
+        self.bloc(3);
+        self.bloc(82287);
+        // Volumes non finis sous chaque filtre : l'écho garde ses NaN 65 536
+        // trames.
+        for capsule in 0..16 {
+            self.regler(0.8, 0.8);
+            self.filtre(0.45, capsule, capsule % 2 != 0, false);
+            self.son.lancer();
+            self.blocs_de(400, 12);
+            self.regler(f32::NAN, 0.8);
+            self.son.lancer();
+            self.blocs_de(400, 4);
+            self.regler(0.8, 0.8);
+            self.blocs_de(400, 12);
+            // Toutes les mesures prêtes avant un volume de musique NaN, sans
+            // quoi le fil de synthèse boucle sans jamais attendre.
+            self.travailler();
+            self.regler(0.8, f32::NAN);
+            self.blocs_de(400, 4);
+            self.regler(0.8, 0.8);
+            self.blocs_de(400, 180);
+        }
+        self.filtre_nul();
+        self.eteindre();
+    }
 }
 
 fn main() {
@@ -1219,6 +1334,7 @@ fn main() {
             "reactions" => b.reactions(k),
             "limites" => b.limites(),
             "partitions" => b.partitions(k),
+            "bords" => b.bords(k),
             _ => panic!("scénario inconnu : {nom}"),
         }
     }

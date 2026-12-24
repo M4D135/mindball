@@ -3,7 +3,7 @@
 use super::decor::{COMPTEE, Traversee};
 use super::navigation::{self, Obstruction};
 use super::{Partie, graines};
-use crate::simulation::{Etat, Simulation};
+use crate::simulation::{Etat, Evenement, Simulation};
 use crate::types::{Bonus, Section, V};
 use crate::{loot, vitrine};
 
@@ -196,6 +196,10 @@ impl Partie {
     }
     pub fn etat_mut(&mut self) -> &mut Etat {
         &mut self.simulation.etat
+    }
+    /// Événements du pas, pour en poser que la simulation n'émet pas seuls.
+    pub fn evenements_mut(&mut self) -> &mut Vec<Evenement> {
+        &mut self.simulation.evenements
     }
     pub fn dater_choc(&mut self, tick: i64) {
         self.choc_coque_tick = tick;

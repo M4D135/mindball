@@ -12,7 +12,7 @@ use ricochey::partie::{Partie, VueSasMobile, repos};
 use ricochey::realisation::{self, Genre, Plan, Realisateur};
 use ricochey::reprise::{Point, Reprise};
 use ricochey::scene::format::{self, Origine, Taille};
-use ricochey::scene::{self, Options, Pose, Scene, sas};
+use ricochey::scene::{self, Dessin, Forme, Options, PorteActive, Pose, Scene, Surface, sas};
 use ricochey::simulation::{Commandes, Evenement, Extra, Extras, PAS, genre};
 use ricochey::types::*;
 use ricochey::{cloison, portes};
@@ -1280,6 +1280,265 @@ impl Banc {
         }
     }
 
+    // --- Limites : ce que les autres scénarios n'atteignent pas -------------
+    /// Figures du sas dans des scènes posées à la main : porte plus mince que
+    /// 40, second sas plus proche que le premier, sas à zéro ou deux
+    /// ouvertures, sas au seuil exact de distance.
+    fn figures(&mut self, n: i32) {
+        use GenreBonus::*;
+        const MINCES: [f32; 6] = [10., 39.5, 40., 100., 220., 700.];
+        const VISIONS: [GenreBonus; 5] =
+            [RealiteBleue, RealiteBleue, RealiteRouge, RealiteRouge, Lent];
+        for _ in 0..n {
+            let mut image = Scene::default();
+            let oeil = self.reel(-500., 3000.);
+            image.vue.oeil.0[2] = oeil;
+            let portes = 1 + self.entier(4);
+            for _ in 0..portes {
+                let secteur = i32::from(self.sur(3));
+                let rang = self.entier(3);
+                let large = !self.sur(6);
+                let w = if large { 462. } else { self.reel(60., 300.) };
+                let h = if large { 260. } else { self.reel(60., 300.) };
+                let epaisseur = self.parmi(&MINCES);
+                let mut g = PorteActive {
+                    cle: secteur * 1000 + rang,
+                    largeur: w,
+                    hauteur: h,
+                    epaisseur,
+                    trous: Vec::new(),
+                };
+                let trous = if self.sur(8) { self.entier(3) } else { 1 };
+                for _ in 0..trous {
+                    let mut t = self.trou_au_hasard();
+                    if !self.sur(4) {
+                        t.largeur = self.reel(200., 700.);
+                        t.hauteur = self.reel(180., 600.);
+                        t.x = self.reel(-80., 80.);
+                        t.y = self.reel(-60., 60.);
+                    }
+                    g.trous.push(t);
+                }
+                let decor = self.sur(4);
+                let bord = self.entier(18);
+                let loin = self.reel(300., 2400.);
+                let d = match bord {
+                    0 => 450.,
+                    1 => 2100.,
+                    2 => 2200.,
+                    _ => loin,
+                };
+                let opacite = if self.sur(4) { self.reel(0., 1.) } else { 1. };
+                let dessin = |pose: Pose, porte: i32| Dessin {
+                    pose,
+                    forme: Forme::Bloc,
+                    secteur,
+                    porte,
+                };
+                if decor {
+                    image.objets.push(dessin(Pose::default(), -1));
+                }
+                let pose = Pose {
+                    centre: v4(0., 0., oeil + d, Surface::Porte as i32 as f32),
+                    teinte: v4(1., 1., 1., opacite),
+                    ..Pose::default()
+                };
+                image.objets.push(dessin(pose, image.portes.len() as i32));
+                image.portes.push(g);
+            }
+            let mut f = Effets::default();
+            let genre = self.parmi(&VISIONS);
+            f.bonus(genre);
+            let dt = if self.sur(4) {
+                self.reel(0., 14.)
+            } else {
+                self.reel(0.3, 6.)
+            };
+            f.avancer(dt, false);
+            let confort = self.sur(12);
+            sortir!(self, sas::oeil_actif(&f, confort));
+            let motif = sas::oeil(&image, &f, confort, self.plateforme);
+            sortir!(self, motif.len());
+            for q in motif {
+                sortir!(self, q);
+            }
+            if self.mac() {
+                let ramure = sas::ramure(&image, &f, confort);
+                sortir!(self, ramure.len());
+                for q in ramure {
+                    sortir!(self, q);
+                }
+            }
+        }
+    }
+    /// Événements que la simulation n'émet jamais ainsi : prise de bord sans
+    /// le drapeau, choc de porte, d'obstacle ou de bumper sans contact visuel.
+    /// Les bonus restent de rang 0 à 15.
+    fn evenements(&mut self, n: i32) {
+        let mut base = self.partie(false);
+        base.demarrer_infini(77, 3, 2);
+        for _ in 0..n {
+            let mut p = base.clone();
+            let mut r = self.regard(&mut p);
+            r.demo = true;
+            if !self.sur(4) {
+                p.fenetre(1280., 720.);
+                (r.largeur, r.hauteur) = (1280., 720.);
+            }
+            let tick = self.entier(100000);
+            let travel = self.reel(300., 3000.);
+            let speed = self.reel(0., 900.);
+            let ball = self.plan(1.);
+            let velocity = self.plan(1.5);
+            let depth = self.reel(0., 3300.);
+            let vz = self.reel(-3200., 3200.);
+            let stuck = self.sur(8);
+            let lives = 1 + self.entier(5);
+            let e = p.etat_mut();
+            e.tick = tick.into();
+            e.travel = travel.into();
+            e.speed = speed;
+            e.ball = ball.into();
+            e.ball_velocity = velocity.into();
+            e.ball_depth = depth;
+            e.ball_depth_velocity = vz;
+            e.ball_stuck = stuck;
+            e.service_differe = false;
+            e.lives = lives;
+            let pas = 1 + self.entier(4);
+            for _ in 0..pas {
+                p.etat_mut().tick += 1;
+                p.evenements_mut().clear();
+                for _ in 0..self.entier(4) {
+                    let sorte = self.entier(12) as u8;
+                    let ball = self.plan(1.1);
+                    let depth = self.reel(0., 3400.);
+                    let (rang, axes) = (self.entier(16), self.entier(5) - 1);
+                    let clutch = self.sur(4);
+                    p.evenements_mut().push(Evenement {
+                        genre: sorte,
+                        ball: ball.into(),
+                        depth,
+                        strength: 0.,
+                        combo: 0,
+                        aux: if sorte == genre::BONUS { rang } else { axes },
+                        clutch,
+                    });
+                }
+                if self.sur(6) {
+                    let e = p.etat_mut();
+                    e.lives = (e.lives - 1).max(0);
+                }
+                let neon = scene::palette_neon(&p.section().theme, r.palette);
+                r.effets.pas(&p, neon, r.confort);
+                let vision = r.effets.dose_capsule(r.confort) > 0.001;
+                r.realisateur
+                    .pas(&p, r.demo, r.confort, r.largeur, r.hauteur, vision);
+                self.resume(&r.effets);
+                sortir!(self, r.realisateur);
+                sortir!(self, realisation::rebond_porteur(&p));
+                sortir!(self, realisation::action_visible(&p));
+                sortir!(self, realisation::action_bientot(&p, 0.76));
+                self.effets(&r.effets, p.monde(), p.boost());
+                if self.sur(5) {
+                    r.confort = !r.confort;
+                }
+            }
+        }
+    }
+    /// Objets au bout de la vue, section suivante qui commence là où la vue
+    /// s'arrête, et billes posées sur le raccord, à un cran près.
+    fn lointains(&mut self, n: i32) {
+        let mut base = [self.partie(false), self.partie(false)];
+        base[0].demarrer_infini(77, 3, 2);
+        base[1].demarrer_voyage(5, 0);
+        for _ in 0..n {
+            let mut p = base[self.entier(2) as usize].clone();
+            let mut r = self.regard(&mut p);
+            let travel = self.reel(0., 4000.);
+            let mut ici = self.synthese(travel);
+            let sorte = self.entier(3);
+            let longue = self.reel(12500., 30000.);
+            let juste = travel + self.reel(11200., 12000.);
+            let courte = travel + self.reel(100., 3000.);
+            ici.longueur = match sorte {
+                0 => longue,
+                1 => juste,
+                _ => courte,
+            };
+            // La vue s'arrête à 11 998 de l'œil, lui-même en retrait de la
+            // raquette.
+            if sorte < 2 {
+                for g in &mut ici.portes {
+                    if self.sur(2) {
+                        g.z = travel + self.reel(11000., 12600.);
+                    }
+                }
+                for o in &mut ici.obstacles {
+                    if self.sur(2) {
+                        o.z = travel + self.reel(11000., 12600.);
+                    }
+                }
+                for b in &mut ici.bonus {
+                    if self.sur(2) {
+                        b.z = travel + self.reel(11000., 12600.);
+                    }
+                }
+                for a in &mut ici.aimants {
+                    if self.sur(2) {
+                        a.z = travel + self.reel(11000., 12600.);
+                    }
+                }
+            }
+            // Mêmes garanties que les sections de synthèse.
+            let entree = p.releve().indice == 0;
+            if p.arcade() && (entree || p.ancre_ici(3)) && ici.portes.is_empty() {
+                ici.portes.push(Porte {
+                    id: "porte-synthese".into(),
+                    ..Porte::default()
+                });
+            }
+            if p.ancre_ici(3) && ici.portes[0].trous.is_empty() {
+                ici.portes[0].trous.push(Trou::default());
+            }
+            if p.ancre_ici(2) && ici.bonus.is_empty() {
+                ici.bonus.push(Bonus {
+                    id: "objet".into(),
+                    genre: "pierce".into(),
+                    ..Bonus::default()
+                });
+            }
+            let suite = travel - ici.longueur;
+            p.poser_section(ici);
+            let suivante = self.synthese(suite);
+            sortir!(self, p.poser_suivante(suivante));
+            p.etat_mut().tick = self.entier(100000).into();
+            self.placer(&mut p, travel);
+            if sorte == 2 {
+                let raccord = p.section().longueur - p.etat().travel as f32;
+                let crans = [raccord, raccord.next_down(), raccord.next_up()];
+                let depth = self.parmi(&crans);
+                let billes = crans.map(|cran| (self.plan(1.), cran));
+                let e = p.etat_mut();
+                e.ball_stuck = false;
+                e.service_differe = false;
+                e.ball_depth = depth;
+                e.extras = Extras::default();
+                for (q, cran) in billes {
+                    e.extras.ajouter(Extra {
+                        p: q.into(),
+                        z: cran,
+                        ..Extra::default()
+                    });
+                }
+            }
+            p.resituer_bille();
+            self.animer(&mut p, &mut r);
+            self.image(&mut p, &mut r);
+            self.image(&mut p, &mut r);
+        }
+    }
+
     // --- Fonctions seules ---------------------------------------------------
     fn taille(&mut self, borne: f32) -> Taille {
         let largeur = self.nombre64(0., borne);
@@ -1662,6 +1921,11 @@ fn main() {
             "voyages" => b.voyages(k),
             "syntheses" => b.syntheses(700 * k),
             "sas" => b.sas(1200 * k),
+            "limites" => {
+                b.figures(3000 * k);
+                b.evenements(600 * k);
+                b.lointains(500 * k);
+            }
             "unites" => {
                 b.formats(4000 * k);
                 b.cycles(300 * k);

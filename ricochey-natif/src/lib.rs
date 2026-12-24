@@ -5,7 +5,7 @@ pub mod hote_mac;
 pub mod hote_win;
 #[cfg(target_os = "macos")]
 pub mod menu_mac;
-#[cfg(windows)]
+// Compilé partout : sa mise en page se compare à l'original sur Mac.
 pub mod menu_win;
 #[cfg(windows)]
 pub mod rendu_dx;

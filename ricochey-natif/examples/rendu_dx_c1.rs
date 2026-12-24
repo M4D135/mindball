@@ -1207,6 +1207,17 @@ impl<D: Direct3d + Clone> Banc<D> {
             for x in [u.x, u.y, u.z] {
                 self.r(x);
             }
+            // Vecteurs autour du millième, en deçà duquel il n'y a plus de
+            // direction.
+            let petit = windemo::Point {
+                x: self.reel(-0.006, 0.006),
+                y: self.reel(-0.006, 0.006),
+                z: self.reel(-0.006, 0.006),
+            };
+            let infime = windemo::unitaire(petit);
+            for x in [infime.x, infime.y, infime.z] {
+                self.r(x);
+            }
             let q = windemo::Point {
                 x: self.nombre(-450., 450.),
                 y: self.nombre(-280., 280.),
@@ -1277,6 +1288,26 @@ impl<D: Direct3d + Clone> Banc<D> {
                     g.trous.push(h);
                 }
                 c.portes.push(g);
+            }
+            // Plus de billes que les six places de la vision.
+            let billes = if self.sur(4) { 3 + self.entier(8) } else { 0 };
+            for _ in 0..billes {
+                let z = c.vue.oeil.0[2];
+                let centre = v4(
+                    self.reel(-200., 200.),
+                    self.reel(-120., 120.),
+                    z + self.reel(300., 2500.),
+                    0.,
+                );
+                poser(
+                    &mut c,
+                    Forme::Bille,
+                    Surface::Chrome,
+                    centre,
+                    v4(32., 32., 32., 0.),
+                    v4(1., 1., 1., 1.),
+                    0,
+                );
             }
             if self.sur(10) {
                 c.vue.monde.0[1] = if self.sur(2) { 0. } else { -1. };

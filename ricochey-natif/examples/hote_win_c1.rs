@@ -652,12 +652,20 @@ extern "C" fn c_ancien_voyage() -> bool {
     })
 }
 #[unsafe(no_mangle)]
-extern "C" fn c_piloter(xy: &mut [f64; 2], etat: &mut [i32; 4]) {
+extern "C" fn c_piloter(xy: &mut [f64; 2], etat: &mut [i32; 5]) {
     let Some(a) = app() else { return };
     let j = a.jeu.borrow();
     let c = j.pilote();
     *xy = [(1. + f64::from(c.x)) * 0.5, (1. - f64::from(c.y)) * 0.5];
-    *etat = [j.etat().ball_stuck, j.perdu(), j.victoire(), a.actif.get()].map(i32::from);
+    let suite = a.suite_v3.get() != 0;
+    *etat = [
+        j.etat().ball_stuck,
+        j.perdu(),
+        j.victoire(),
+        a.actif.get(),
+        suite,
+    ]
+    .map(i32::from);
 }
 fn tenter(f: impl FnOnce() -> Result<(), Echec>) -> bool {
     match f() {

@@ -23,7 +23,7 @@ mod banc {
     use ricochey::simulation::{Commandes, Evenement};
     use ricochey::types::Couleur;
     use ricochey::{boss, cloison};
-    use ricochey_natif::menu_mac::toile::{Texture, melange, srgb};
+    use ricochey_natif::menu_mac::toile::{Texture, corps_police, melange, srgb};
     use ricochey_natif::menu_mac::{
         Ecran, Etat, Horloge, Menu, Toile, Vol, focale_affichee, titre_voyage, verre,
     };
@@ -1285,6 +1285,468 @@ mod banc {
                 self.octets(&pixels);
             }
         }
+
+        // --- Valeurs limites (relecture) -----------------------------------
+        // Toile de taille donnée, page de taille quelconque : ce que l'arrondi
+        // de l'hôte ne produit pas.
+        fn vue_sur(
+            &mut self,
+            m: &mut Menu,
+            [w, h]: [i32; 2],
+            [largeur, hauteur]: [f64; 2],
+            e: &Etat,
+            p: &Partie,
+            grille: bool,
+        ) {
+            self.toile
+                .ouvrir(&self.gpu, w, h, 1., false)
+                .expect("toile");
+            m.dessiner(
+                self.toile.contexte().expect("contexte"),
+                largeur,
+                hauteur,
+                e,
+                p,
+            );
+            sortir!(
+                self,
+                self.numero,
+                self.toile.tour(),
+                self.toile.allocations()
+            );
+            self.releve(m);
+            let pixels = self.toile.octets()[..w as usize * h as usize * 4].to_vec();
+            self.octets(&pixels);
+            if grille {
+                self.clics(m, largeur, hauteur);
+            }
+            if let Some(dossier) = &self.images {
+                let chemin = format!("{dossier}/{}-{w}x{h}.bgra", self.numero);
+                std::fs::write(chemin, &pixels).ok();
+            }
+            self.numero += 1;
+        }
+        // Trois parties en vol : Infini, l'essaim du Voyage et son premier boss.
+        fn lancer_vols(&mut self, m: &mut Menu) -> [Partie; 4] {
+            let repos = Partie::new(false, Plateforme::Mac);
+            let mut infini = Partie::new(false, Plateforme::Mac);
+            infini.fenetre(956., 440.);
+            sortir!(self, infini.demarrer_infini(20_261_224, 0, 0));
+            let mut essaim = Partie::new(true, Plateforme::Mac);
+            essaim.fenetre(956., 440.);
+            sortir!(self, essaim.demarrer_voyage(2, 0));
+            let reprise = |section| Reprise {
+                section,
+                polarite: 0,
+                score: 0,
+                vies: 3,
+                tick: 0,
+                bouclier: false,
+                bareme: 2,
+            };
+            let trouve = (0..160)
+                .find(|section| {
+                    let mut essai = Partie::new(true, Plateforme::Mac);
+                    essai.fenetre(956., 440.);
+                    essai.reprendre_voyage(&reprise(*section)) && boss::est_boss(essai.section())
+                })
+                .unwrap_or(-1);
+            sortir!(self, trouve);
+            let mut duel = Partie::new(true, Plateforme::Mac);
+            if trouve >= 0 {
+                duel.fenetre(956., 440.);
+                sortir!(self, duel.reprendre_voyage(&reprise(trouve)));
+            }
+            for p in [&mut infini, &mut essaim, &mut duel] {
+                for _ in 0..30 {
+                    let mut c = p.pilote();
+                    c.lancer = p.etat().ball_stuck;
+                    p.pas(&c);
+                    m.pas(p);
+                }
+            }
+            [repos, infini, essaim, duel]
+        }
+        // États d'affichage que la simulation ne produit pas.
+        fn poser_limite(q: &mut Partie, k: i32) {
+            let (inf, nan) = (f64::INFINITY, f64::NAN);
+            let (inff, nanf) = (f32::INFINITY, f32::NAN);
+            let e = q.etat_mut();
+            let mut colle = false;
+            match k {
+                0 => (e.score, e.combo, e.lives) = (i32::MAX, i32::MAX, i32::MAX),
+                1 => (e.score, e.combo, e.lives) = (i32::MIN, i32::MIN, i32::MIN),
+                2 => {
+                    (e.stage_time, e.speed, e.score_multiplier_time) = (nanf, nanf, nanf);
+                    (e.pierce_time, e.glue_arm_time, e.fast_time) = (nanf, nanf, nanf);
+                }
+                3 => {
+                    (e.stage_time, e.speed, e.score_multiplier_time) = (inff, inff, inff);
+                    (e.pierce_time, e.glue_arm_time, e.fast_time) = (inff, inff, inff);
+                }
+                4 => {
+                    (e.stage_time, e.speed) = (-inff, -inff);
+                    (e.score_multiplier_time, e.pierce_time) = (-inff, -inff);
+                }
+                5 => {
+                    (e.stage_time, e.speed) = (1e20, 1e20);
+                    (e.score_multiplier_time, e.pierce_time) = (1e20, 1e20);
+                }
+                6 => {
+                    (e.stage_time, e.speed) = (9.999_999, 9998.5);
+                    (e.score_multiplier_time, e.pierce_time) = (0.001, 7.);
+                }
+                7 => {
+                    (e.stage_time, e.speed) = (10., 252.);
+                    (e.score_multiplier_time, e.pierce_time) = (3., -1.);
+                }
+                8 => (e.paddle, colle) = ([nan, nan], true),
+                9 => (e.paddle, colle) = ([inf, -inf], true),
+                10 => {
+                    (e.paddle, colle) = ([1e300, -1e300], true);
+                    (e.twin_active, e.twin_paddle) = (true, [nan, 0.]);
+                }
+                11 => (e.travel, colle) = (nan, true),
+                12 => (e.travel, colle) = (1e20, true),
+                13 => e.tick = 1_000_000_000_000_000,
+                14 => (e.tick, e.service_differe) = (-7, true),
+                15 => (e.speed, e.stage_time, e.lives, e.shield) = (9999.5, 999.5, 9, true),
+                16 => (e.speed, e.stage_time, e.lives, e.combo) = (-0.6, 1000., 10, 2),
+                _ => {}
+            }
+            if colle {
+                (e.ball_stuck, e.service_differe) = (true, false);
+            }
+        }
+        fn limites(&mut self) {
+            let mut m = Menu::default();
+            m.temps = Horloge::Fixe(0.);
+            let [repos, infini, essaim, duel] = self.lancer_vols(&mut m);
+            // Entiers extrêmes de l'état donné par l'hôte, sur les huit écrans.
+            {
+                let (bas, haut) = (i32::MIN, i32::MAX);
+                let tous = [
+                    bas,
+                    bas + 40,
+                    -1_000_000_000,
+                    -1,
+                    0,
+                    1,
+                    1_000_000_000,
+                    haut - 6,
+                    haut,
+                ];
+                let surs = [bas + 40, -1_000_000_000, -1, 0, 1, 1_000_000_000, haut - 6];
+                for i in 0..9usize {
+                    let mut e = Etat::default();
+                    for j in 0..5 {
+                        e.records[j] = tous[(i + j) % 9];
+                    }
+                    for j in 0..3 {
+                        e.termines[j] = tous[(i + j + 3) % 9];
+                    }
+                    e.mode = tous[(i + 5) % 9];
+                    e.difficulte = tous[(i + 6) % 9];
+                    e.langue = tous[(i + 7) % 9];
+                    e.bareme_score = tous[(i + 8) % 9];
+                    e.effets = surs[i % 7];
+                    e.musique = surs[(i + 1) % 7];
+                    e.sensibilite = surs[(i + 2) % 7];
+                    e.reprise_voyage = surs[(i + 3) % 7];
+                    e.sas_voyage_v3 = surs[(i + 4) % 7];
+                    e.reprise_voyage_v3 = surs[(i + 5) % 7];
+                    e.route_voyage_v3 = i & 1 != 0;
+                    e.nature_voyage_v3 = NATURES[i % 4];
+                    e.proposer_voyage_v3 = true;
+                    e.voyage_non_sauve = i & 2 != 0;
+                    e.infini = i % 3 != 0;
+                    e.vol = if i & 1 != 0 { Vol::Infini } else { Vol::Voyage };
+                    for (k, ecran) in ECRANS.into_iter().enumerate() {
+                        e.ecran = ecran;
+                        let p = if k < 4 {
+                            &repos
+                        } else if i & 1 != 0 {
+                            &essaim
+                        } else {
+                            &infini
+                        };
+                        let cote = if (i + k) & 1 != 0 {
+                            [270., 480.]
+                        } else {
+                            [480., 270.]
+                        };
+                        self.cas("limites entiers");
+                        self.vue(&mut m, cote, &e, p, true);
+                        self.tabulations(&mut m, e.ecran, e.vol, 4);
+                        self.vue(&mut m, cote, &e, p, false);
+                    }
+                }
+            }
+            // Tailles : carré, même image avec une autre orientation (le fond du
+            // cockpit est refait), bandes, moins d'un pixel, demi-pixels.
+            {
+                let cotes = [
+                    [500., 500.],
+                    [100.4, 100.2],
+                    [100.2, 100.4],
+                    [100.4, 100.2],
+                    [2000., 3.],
+                    [3., 2000.],
+                    [0.4, 0.4],
+                    [1e-300, 1e-300],
+                    [33.5, 77.5],
+                    [0.5, 1.5],
+                    [100.2, 100.4],
+                ];
+                for (k, ecran) in ECRANS.into_iter().enumerate() {
+                    let e = Etat {
+                        ecran,
+                        vol: Vol::Infini,
+                        langue: k as i32 % 3,
+                        ..Etat::default()
+                    };
+                    for (rang, p) in [&infini, &essaim, &duel].into_iter().enumerate() {
+                        if k < 4 && rang != 0 {
+                            continue;
+                        }
+                        for cote in cotes {
+                            self.cas("limites tailles");
+                            self.vue(&mut m, cote, &e, p, true);
+                        }
+                    }
+                }
+            }
+            // Pages géantes sur une petite image : au-delà de 2^31 points, la
+            // taille du fond du cockpit et celle des polices repassent par un int.
+            {
+                let geantes = [
+                    [3e9, 2e9],
+                    [2e9, 3e9],
+                    [4_294_967_596., 200.],
+                    [200., 4_294_967_596.],
+                    [1e11, 1e11],
+                    [1e15, 600.],
+                    [1e300, 1e300],
+                    [1e300, 1e-300],
+                    [2_147_483_647.4, 2_147_483_648.6],
+                ];
+                for k in [0usize, 1, 2, 3, 4, 5, 7] {
+                    let e = Etat {
+                        ecran: ECRANS[k],
+                        langue: k as i32 % 3,
+                        ..Etat::default()
+                    };
+                    for (rang, p) in [&infini, &essaim].into_iter().enumerate() {
+                        if k < 4 && rang != 0 {
+                            continue;
+                        }
+                        for cote in geantes {
+                            self.cas("limites pages geantes");
+                            self.vue_sur(&mut m, [64, 48], cote, &e, p, true);
+                        }
+                    }
+                }
+            }
+            // Tableau de bord devant des états impossibles en jeu.
+            for (rang, p) in [&infini, &essaim, &duel].into_iter().enumerate() {
+                for k in 0..17 {
+                    let mut q = p.clone();
+                    Self::poser_limite(&mut q, k);
+                    if rang == 0 && k == 0 {
+                        q.etat_mut().stage = i32::MAX - 1;
+                    }
+                    let mut e = Etat {
+                        vol: Vol::Infini,
+                        langue: (k + rang as i32) % 3,
+                        // En Confort le rappel est tout de suite opaque : la
+                        // raquette impossible le masque ou non.
+                        confort: k % 4 == 1 || (8..=12).contains(&k),
+                        grand_hud: k % 3 == 0,
+                        palette: k & 1 != 0,
+                        boost: k % 5 == 0,
+                        ..Etat::default()
+                    };
+                    e.records[0] = k & 1;
+                    for ecran in [Ecran::Jeu, Ecran::Fin, Ecran::Jeu] {
+                        e.ecran = ecran;
+                        let cote = if (k + rang as i32 + ecran as i32) & 1 != 0 {
+                            [220., 478.]
+                        } else {
+                            [478., 220.]
+                        };
+                        self.cas("limites etats");
+                        self.vue(&mut m, cote, &e, &q, false);
+                    }
+                }
+            }
+            // Signaux de la coque hors de leur plage, évènements inconnus.
+            {
+                let e = Etat {
+                    ecran: Ecran::Jeu,
+                    vol: Vol::Infini,
+                    ..Etat::default()
+                };
+                for dt in [-0.3, f32::NAN, f32::INFINITY, -f32::INFINITY, 0.01, -1e30] {
+                    m.signal_max();
+                    m.temps_effets(dt);
+                    self.cas("limites signaux");
+                    self.vue(&mut m, [478., 220.], &e, &infini, false);
+                }
+                let genres = [12u8, 200, 255, 2, 2, 2];
+                let aux = [0, 2, i32::MIN, i32::MIN, i32::MAX, -2];
+                for (genre, aux) in genres.into_iter().zip(aux) {
+                    let ev = Evenement {
+                        genre,
+                        ball: [0.; 2],
+                        depth: 0.,
+                        strength: 0.,
+                        combo: 0,
+                        aux,
+                        clutch: false,
+                    };
+                    m.evenements(infini.etat().tick, &[ev]);
+                    self.vue(&mut m, [478., 220.], &e, &infini, false);
+                }
+            }
+            // Corps de police choisi : l'arrondi repasse par un int avant d'être borné.
+            {
+                let corps = [
+                    0.,
+                    4.4,
+                    4.5,
+                    5.5,
+                    255.5,
+                    256.4,
+                    256.5,
+                    1e6,
+                    2_147_483_647.4,
+                    2_147_483_647.5,
+                    2_147_483_900.,
+                    4_294_967_396.2,
+                    12_884_902_188.,
+                    6_253_125_000.,
+                    3_171_875_000.,
+                    -3.2,
+                    -1e30,
+                    1e30,
+                    f64::NAN,
+                    f64::INFINITY,
+                    -f64::INFINITY,
+                ];
+                for c in corps {
+                    for _gras in [false, true] {
+                        sortir!(self, f64::from(corps_police(c)));
+                    }
+                }
+            }
+            // Clics et tabulations aux bornes.
+            {
+                let e = Etat {
+                    ecran: Ecran::Options,
+                    ..Etat::default()
+                };
+                self.cas("limites clics");
+                self.vue(&mut m, [640., 360.], &e, &repos, true);
+                let (inf, nan) = (f64::INFINITY, f64::NAN);
+                let points = [
+                    [nan, 10.],
+                    [10., nan],
+                    [nan, nan],
+                    [inf, 10.],
+                    [-inf, -inf],
+                    [1e308, 1e308],
+                    [-0., -0.],
+                    [640., 360.],
+                    [5e-324, 5e-324],
+                ];
+                for [x, y] in points {
+                    self.clic(&m, x, y);
+                }
+                for d in [i32::MIN, i32::MAX, i32::MAX, i32::MIN, i32::MIN, 1, -1] {
+                    let fait = m.tabuler(Ecran::Options, d, Vol::Infini);
+                    sortir!(self, fait, m.releve().focus);
+                    let c = m.confirmer_focus(Ecran::Options);
+                    sortir!(self, c.action as i32, c.valeur);
+                }
+                self.vue(&mut m, [640., 360.], &e, &repos, false);
+            }
+            // Toile : échelle qui n'est égale à rien, échelle seule changée, nulle,
+            // négative ; texture trop large pour le GPU, puis retour à la normale.
+            {
+                let mut t = Toile::default();
+                let e = Etat {
+                    ecran: Ecran::Options,
+                    ..Etat::default()
+                };
+                let mut vues: Vec<Retained<Texture>> = vec![];
+                let mut ouvrir = |b: &mut Self, w: i32, h: i32, echelle: f32, remplace: bool| {
+                    match t.ouvrir(&b.gpu, w, h, echelle, remplace) {
+                        Ok(x) => {
+                            let rang = vues.iter().position(|v| std::ptr::eq(&**v, x));
+                            let rang = rang.unwrap_or(vues.len());
+                            if rang == vues.len() {
+                                vues.push(x.retain());
+                            }
+                            sortir!(b, true, rang as i32, x.width() as i32, x.height() as i32);
+                        }
+                        Err(erreur) => {
+                            sortir!(b, false, erreur);
+                        }
+                    }
+                    let (lw, lh, le) = t.dimensions();
+                    sortir!(b, lw, lh, le, t.tour(), t.allocations());
+                    sortir!(b, t.contexte().is_some());
+                    if w > 0
+                        && h > 0
+                        && w <= 4096
+                        && let Some(ctx) = t.contexte()
+                    {
+                        m.dessiner(ctx, 64., 48., &e, &repos);
+                        let pixels = t.octets()[..w as usize * h as usize * 4].to_vec();
+                        b.octets(&pixels);
+                    }
+                };
+                for echelle in [f32::NAN, f32::NAN, 0.5, 0.5, 1., -1., -1., 3., 0., 0., 1.] {
+                    ouvrir(self, 64, 48, echelle, false);
+                }
+                ouvrir(self, 64, 48, 1., true);
+                ouvrir(self, 20000, 1, 1., false);
+                ouvrir(self, 20000, 1, 1., false);
+                ouvrir(self, 64, 48, 1., false);
+            }
+        }
+        // Tailles de page qui ne sont pas des nombres finis.
+        fn infinis(&mut self) {
+            let mut m = Menu::default();
+            m.temps = Horloge::Fixe(0.);
+            let [_, infini, essaim, _] = self.lancer_vols(&mut m);
+            let (inf, nan) = (f64::INFINITY, f64::NAN);
+            let folles = [
+                [inf, 600.],
+                [600., inf],
+                [inf, inf],
+                [nan, 600.],
+                [600., nan],
+                [nan, nan],
+            ];
+            for (k, ecran) in ECRANS.into_iter().enumerate().take(6) {
+                let e = Etat {
+                    ecran,
+                    vol: Vol::Infini,
+                    langue: k as i32 % 3,
+                    ..Etat::default()
+                };
+                for (rang, p) in [&infini, &essaim].into_iter().enumerate() {
+                    if k < 4 && rang != 0 {
+                        continue;
+                    }
+                    for cote in folles {
+                        self.cas("pages infinies");
+                        self.vue_sur(&mut m, [64, 48], cote, &e, p, true);
+                    }
+                }
+            }
+        }
     }
 
     pub fn main() {
@@ -1318,6 +1780,8 @@ mod banc {
                 "vol" => banc.vol(n),
                 "voyage" => banc.voyage(n),
                 "toiles" => banc.toiles(),
+                "limites" => banc.limites(),
+                "infinis" => banc.infinis(),
                 _ => panic!("scénario inconnu : {nom}"),
             }
         }

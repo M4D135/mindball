@@ -147,6 +147,14 @@ pub fn srgb(c: f32) -> f64 {
     })
 }
 
+/// Corps entier de la police d'un texte, de 5 à 256 points. L'original
+/// arrondit en entier long puis le tronque à 32 bits avant de le borner
+/// (`int(std::lround(taille))`) : au-delà de 2^31, le corps retombe à 5 ou
+/// repart d'une valeur quelconque.
+pub fn corps_police(taille: f64) -> i32 {
+    borner(taille.round() as i64 as i32, 5, 256)
+}
+
 const TAILLES: usize = 257;
 thread_local! {
     /// Helvetica Neue normal puis gras, par taille entière.
@@ -154,7 +162,7 @@ thread_local! {
         RefCell::new(std::iter::repeat_with(|| None).take(2 * TAILLES).collect());
 }
 fn avec_police<R>(taille: f64, gras: bool, suite: impl FnOnce(&Police) -> R) -> Option<R> {
-    let indice = borner(taille.round() as i64, 5, 256) as usize;
+    let indice = corps_police(taille) as usize;
     POLICES.with_borrow_mut(|cache| {
         let place = cache.get_mut(usize::from(gras) * TAILLES + indice)?;
         if place.is_none() {
@@ -520,6 +528,18 @@ mod tests {
         assert_eq!(srgb(7.), f64::from(1.055f32 - 0.055));
         assert_eq!(srgb(0.003), f64::from(0.003f32 * 12.92));
         assert!(srgb(f32::NAN).is_nan());
+    }
+
+    // Valeurs relevées sur l'original par le scénario « limites » du banc.
+    #[test]
+    fn corps_de_police_tronque_a_32_bits() {
+        assert_eq!(corps_police(4.4), 5);
+        assert_eq!(corps_police(255.5), 256);
+        assert_eq!(corps_police(1e6), 256);
+        assert_eq!(corps_police(2_147_483_647.5), 5);
+        assert_eq!(corps_police(4_294_967_396.2), 100);
+        assert_eq!(corps_police(f64::NAN), 5);
+        assert_eq!(corps_police(f64::INFINITY), 5);
     }
 
     #[test]

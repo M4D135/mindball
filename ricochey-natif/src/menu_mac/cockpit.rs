@@ -524,7 +524,9 @@ impl Fond {
         cache.image()
     }
     fn placer(&mut self, c: &Canevas, w: f32, h: f32, portrait: bool) -> bool {
-        let cote = |n: f64| borner(n.round() as i64, 1, 4096) as i32;
+        // `int(std::lround(n))` : au-delà de 2^31, l'entier long est tronqué
+        // à 32 bits avant d'être borné, comme dans l'original.
+        let cote = |n: f64| borner(n.round() as i64 as i32, 1, 4096);
         let (lw, lh) = (cote(f64::from(w) * c.sx), cote(f64::from(h) * c.sy));
         if lw != self.largeur || lh != self.hauteur || portrait != self.portrait {
             self.bandes = Default::default();

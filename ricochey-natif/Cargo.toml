@@ -17,6 +17,12 @@ required-features = ["essais"]
 name = "cockpit_win"
 required-features = ["essais"]
 
+# Côté Rust de controles/comparer-hote-win.sh.
+[[example]]
+name = "hote_win_c1"
+crate-type = ["staticlib"]
+required-features = ["essais"]
+
 [dependencies]
 ricochey = { path = "../ricochey" }
 ferro = { path = "../ferro" }

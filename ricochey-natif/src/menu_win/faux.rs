@@ -93,8 +93,8 @@ pub struct Monde {
     mesures: i32,
     pub reglages: Reglages,
     sortie: Box<dyn Write>,
-    /// Adresse rendue pour les pixels d'une image : personne ne les lit.
-    pixels: Box<[u8; 4]>,
+    /// Points rendus pour toute image : assez pour les plus grandes du jeu.
+    pixels: Vec<u8>,
 }
 impl Monde {
     pub fn octets(&mut self, o: &[u8]) {
@@ -201,7 +201,7 @@ impl Faux {
             mesures: 0,
             reglages: Reglages::default(),
             sortie,
-            pixels: Box::new([0; 4]),
+            pixels: vec![0; 8 << 20],
         })))
     }
     /// Accès au flux et aux réglages, pour le banc.
@@ -216,6 +216,54 @@ impl Faux {
         let m = self.0.borrow();
         let pile = usize::try_from(id(dc)).ok().and_then(|i| m.piles.get(i));
         (m.selection(id(dc)), pile.map_or(0, |p| p.len() as i32))
+    }
+    // Appels de l'application (hote_win), avec les codes de faux-hote/windows.h.
+    /// `BeginPaint`, `tracer`, `EndPaint`.
+    pub fn peindre(&self, possible: bool, tracer: &mut dyn FnMut(Poignee)) {
+        let dc = {
+            let mut m = self.0.borrow_mut();
+            let r = if possible {
+                m.creer(Genre::Contexte, 0, 0)
+            } else {
+                0
+            };
+            m.code(60);
+            m.e(r);
+            r
+        };
+        tracer(poignee(dc));
+        let mut m = self.0.borrow_mut();
+        m.code(61);
+        m.e(dc);
+        m.liberer(dc, Genre::Contexte);
+    }
+    pub fn image_compatible(&self, dc: Poignee, w: i32, h: i32) -> Poignee {
+        let mut m = self.0.borrow_mut();
+        let r = if m.reglages.panne_image {
+            0
+        } else {
+            m.creer(Genre::Image, 0, 0)
+        };
+        m.code(62);
+        for x in [id(dc), w, h, r] {
+            m.e(x);
+        }
+        poignee(r)
+    }
+    pub fn copier_image(&self, vers: Poignee, [w, h]: [i32; 2], de: Poignee) {
+        let mut m = self.0.borrow_mut();
+        let image = m.selection(id(de)).image;
+        m.code(63);
+        for x in [id(vers), w, h, id(de), image] {
+            m.e(x);
+        }
+    }
+    pub fn lire_point(&self, dc: Poignee, x: i32, y: i32) {
+        let mut m = self.0.borrow_mut();
+        m.code(64);
+        for x in [id(dc), x, y] {
+            m.e(x);
+        }
     }
     pub fn vider(&self) {
         self.0

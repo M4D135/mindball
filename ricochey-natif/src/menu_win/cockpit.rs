@@ -482,6 +482,16 @@ impl<G: Gdi> Cockpit<G> {
     pub fn octets(&self) -> *const c_void {
         self.pixels
     }
+    /// Les mêmes pixels, tant que l'image existe.
+    pub fn image(&self) -> Option<&[u8]> {
+        if self.image.nulle() || self.pixels.is_null() {
+            return None;
+        }
+        let taille = self.w as usize * self.h as usize * 4;
+        // SAFETY : la section DIB, de cette taille, vit jusqu'à `fermer`, qui
+        // demande `&mut self` et annule `image`.
+        Some(unsafe { std::slice::from_raw_parts(self.pixels.cast(), taille) })
+    }
     pub fn compteur_complet(&self) -> bool {
         self.compteur_rentre
     }

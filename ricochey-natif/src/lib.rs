@@ -1,7 +1,7 @@
 //! Clients natifs de RICOCHEY, entièrement en Rust.
 #[cfg(target_os = "macos")]
 pub mod hote_mac;
-#[cfg(windows)]
+// Compilé partout : son déroulement se compare à l'original sur Mac.
 pub mod hote_win;
 #[cfg(target_os = "macos")]
 pub mod menu_mac;

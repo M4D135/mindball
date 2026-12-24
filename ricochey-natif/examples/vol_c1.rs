@@ -37,7 +37,7 @@ mod banc {
             if t == 12 && rang % 3 == 0 {
                 let e = p.etat_mut();
                 e.twin_active = true;
-                e.twin_paddle = [0.25, -0.5].into();
+                e.twin_paddle = [0.25, -0.5];
             }
             lire(flux, p);
         }

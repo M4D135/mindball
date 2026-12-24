@@ -71,10 +71,18 @@ pub fn texture(
     regler(&d);
     gpu.newTextureWithDescriptor(&d)
 }
-/// Remplit le premier niveau d'une texture partagée.
+/// Remplit le premier niveau d'une texture partagée, dans un des formats que
+/// le jeu envoie ; faux si `octets` ne la couvre pas.
 pub fn remplir(t: &Texture, octets: &[u8], par_ligne: usize) -> bool {
     let (largeur, hauteur) = (t.width(), t.height());
-    if par_ligne < largeur || octets.len() < par_ligne.saturating_mul(hauteur) {
+    let pixel = match t.pixelFormat() {
+        MTLPixelFormat::RGBA8Unorm
+        | MTLPixelFormat::BGRA8Unorm
+        | MTLPixelFormat::BGRA8Unorm_sRGB => 4,
+        MTLPixelFormat::RGBA16Float => 8,
+        _ => return false,
+    };
+    if par_ligne < largeur * pixel || octets.len() < par_ligne.saturating_mul(hauteur) {
         return false;
     }
     let region = MTLRegion {
@@ -577,5 +585,18 @@ impl Ressources {
             lumiere,
             surfaces,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Les scènes désignent un maillage par le rang de sa forme.
+    #[test]
+    fn formes_dans_l_ordre_de_leurs_rangs() {
+        for (i, f) in FORMES.iter().enumerate() {
+            assert_eq!(*f as usize, i, "{f:?}");
+        }
     }
 }

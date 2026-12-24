@@ -13,7 +13,7 @@ use super::{Image, Jeu, Options};
 use ferro_rendu::PLEIN_ECRAN;
 use ferro_rendu::metal::{Encodeur, cible_simple, constantes, couleur, dupliquer};
 use objc2::Message;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_metal::*;
 use ricochey::decors::Pose;
@@ -613,6 +613,17 @@ impl Moteur {
     /// Rend une image dans la cible. Avec `capturer`, attend la fin des
     /// commandes et rend les pixels de la cible.
     pub fn rendre(
+        &mut self,
+        image: &Image,
+        tableau: Option<&mut dyn Tableau>,
+        cible: &Cible,
+        capturer: bool,
+    ) -> Resultat<Option<Capture>> {
+        // Comme le client : les objets temporaires de Metal sont rendus à
+        // chaque image, quelle que soit la boucle de l'hôte.
+        autoreleasepool(|_| self.encoder(image, tableau, cible, capturer))
+    }
+    fn encoder(
         &mut self,
         image: &Image,
         tableau: Option<&mut dyn Tableau>,

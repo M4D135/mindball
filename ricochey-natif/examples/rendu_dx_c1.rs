@@ -1163,6 +1163,107 @@ impl<D: Direct3d + Clone> Banc<D> {
         self.bilan();
     }
 
+    /// Valeurs limites que les scènes fabriquées ne tirent pas : vue
+    /// extérieure d'une scène vide ou presque (la verrière suit le nombre
+    /// d'objets), secteurs hors de 0 et 1, matières entre deux entiers ou
+    /// négatives, nombre de sas entre deux entiers.
+    fn limites(&mut self, warp: bool) {
+        let Some(mut m) = self.creer(self.fenetre_banc(true), warp) else {
+            return;
+        };
+        self.tenter(m.dimensionner(640, 400));
+        let point = |x, y, z| realisation::Point { x, y, z };
+        let q = realisation::regarder(
+            Genre::Poursuite,
+            point(120., -70., 700.),
+            point(0., 0., 1260.),
+            560.,
+        );
+        let cadrer = |c: &mut Scene| {
+            c.vue.projection = v4(1280., 720., 500., 0.);
+            c.vue.oeil = v4(0., 0., 1000., 0.);
+            c.vue.monde = v4(420., 260., 1600., 0.);
+        };
+        let blanc = v4(1., 1., 1., 1.);
+        for n in 0..4 {
+            let mut c = Scene::default();
+            cadrer(&mut c);
+            for i in 0..n {
+                let surface = if i % 2 != 0 {
+                    Surface::Obstacle
+                } else {
+                    Surface::Verre
+                };
+                let centre = v4(40. * i as f32, 0., 1500., 0.);
+                poser(
+                    &mut c,
+                    Forme::Bille,
+                    surface,
+                    centre,
+                    v4(30., 30., 30., 0.),
+                    blanc,
+                    0,
+                );
+            }
+            let fait = m.rendre_exterieur_demo(&c, &q, 1200., false, false);
+            let fait = self.tenter(fait).unwrap_or(false);
+            self.b(fait);
+            self.bilan();
+        }
+        let mut c = self.fabriquer(true);
+        // Deux matières différentes : un secteur négatif prend la seconde.
+        c.reflet.sections.0[1] = 1.;
+        c.textures = ["gold_foil", "led_tiles"];
+        const SECTEURS: [i32; 6] = [-1, 2, 0, 3, 1, -7];
+        const ECARTS: [f32; 5] = [-0.4, 0.9, 0., -1.2, 0.5];
+        for (i, o) in c.objets.iter_mut().enumerate() {
+            o.secteur = SECTEURS[i % 6];
+            o.pose.centre.0[3] += ECARTS[i % 5];
+        }
+        for _ in 0..2 {
+            self.rendre_fabrique(&mut m, &c, false);
+        }
+        self.bilan();
+        // Veines entre deux parois : des seize sas annoncés, seuls les premiers
+        // comptent, en nombre entier pris vers zéro. Les veines sont en 1440,
+        // 2160, 2880 et 3600, chacune à la place d'un sas.
+        let mut d = Scene::default();
+        cadrer(&mut d);
+        for cote in [-1f32, 1.] {
+            let centre = v4(cote * 420., 0., 3000., 0.);
+            poser(
+                &mut d,
+                Forme::Bloc,
+                Surface::Paroi,
+                centre,
+                v4(4., 520., 6000., 0.),
+                blanc,
+                0,
+            );
+        }
+        // Deux matières qui ne valent « paroi » que prises vers zéro.
+        d.objets[0].pose.centre.0[3] = -0.5;
+        d.objets[1].pose.centre.0[3] = 0.5;
+        for n in [-3f32, -0.5, 0., 0.9, 1., 2.999, 4., 16.] {
+            let mut volume = TranseVolume::default();
+            for (j, sas) in volume.sas.iter_mut().enumerate() {
+                *sas = 1440. + 720. * j as f32;
+            }
+            volume.dose = v4(0.5, 1., 33., n);
+            let image = Image {
+                miroir: false,
+                presenter: false,
+                volume,
+                ..Default::default()
+            };
+            self.tenter(m.rendre(&d, &image));
+            self.compteurs(&m);
+        }
+        self.bilan();
+        drop(m);
+        self.bilan();
+    }
+
     // --- Fonctions sans Direct3D -------------------------------------------
     fn vider_plan(&mut self, p: &windemo::Plan) {
         for x in [p.oeil.x, p.oeil.y, p.oeil.z, p.focale] {
@@ -1797,6 +1898,7 @@ fn commun<D: Direct3d + Clone>(b: &mut Banc<D>, nom: &str, k: i32, logiciel: boo
         "parties" => b.parties(7 * k, logiciel),
         "syntheses" => b.syntheses(260 * k, logiciel),
         "exterieurs" => b.exterieurs(120 * k, logiciel),
+        "limites" => b.limites(logiciel),
         _ => return false,
     }
     true

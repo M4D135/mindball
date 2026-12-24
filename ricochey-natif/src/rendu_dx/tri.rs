@@ -437,4 +437,26 @@ mod tests {
             assert_eq!(v.len(), n);
         }
     }
+    /// Relecture : des NaN tirés au hasard, jusqu'aux tailles qui passent par
+    /// la médiane de neuf et par le tri par tas, sous trois comparateurs dont
+    /// deux ne sont pas des ordres.
+    #[test]
+    fn nan_tires_au_hasard_sans_panique() {
+        let mut graine = 11;
+        for tour in 0..600 {
+            let n = (suite(&mut graine) % 1500) as usize;
+            let mut v: Vec<f32> = (0..n)
+                .map(|_| match suite(&mut graine) % 4 {
+                    0 => f32::NAN,
+                    _ => (suite(&mut graine) % 9) as f32,
+                })
+                .collect();
+            match tour % 3 {
+                0 => trier(&mut v, |a, b| a > b),
+                1 => trier(&mut v, |a, b| a >= b),
+                _ => trier(&mut v, |a, b| a.is_nan() || a > b),
+            }
+            assert_eq!(v.len(), n);
+        }
+    }
 }

@@ -259,4 +259,12 @@ impl Partie {
         };
         self.decor.champ_libre(self.etat().tick, trajet)
     }
+    /// Événement de plus au dernier pas : le banc du son essaie ceux que la
+    /// simulation n'émet pas.
+    pub fn ajouter_evenement(&mut self, e: crate::simulation::Evenement) {
+        self.simulation.evenements.push(e);
+    }
+    pub fn ajouter_contact(&mut self, c: super::ContactVisuel) {
+        self.contacts.push(c);
+    }
 }

@@ -158,11 +158,18 @@ pub fn volume_capsule(
         *sas = r.1;
     }
     let genre = effets.capsule_son;
-    let variante =
-        if !vert_dub && genre == GenreBonus::Ganja { 0 } else { relief_capsule(genre, true) as i32 };
+    let variante = if !vert_dub && genre == GenreBonus::Ganja {
+        0
+    } else {
+        relief_capsule(genre, true) as i32
+    };
     let motif = effets.motif as i32 + if teinte { 0 } else { 4 } + variante;
-    volume.dose =
-        V4([dose, effets.duree_vision * (1. - effets.arcade), motif as f32, compte as f32]);
+    volume.dose = V4([
+        dose,
+        effets.duree_vision * (1. - effets.arcade),
+        motif as f32,
+        compte as f32,
+    ]);
     volume.reglages.0[0] = if forte { 1. } else { 0. };
     volume
 }
@@ -172,11 +179,16 @@ fn octets(reels: &[f32]) -> Vec<u8> {
     reels.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 fn octets_v4(v: &[V4]) -> Vec<u8> {
-    v.iter().flat_map(|v| v.0).flat_map(f32::to_le_bytes).collect()
+    v.iter()
+        .flat_map(|v| v.0)
+        .flat_map(f32::to_le_bytes)
+        .collect()
 }
 fn octets_pose(p: &Pose) -> Vec<u8> {
     let [[a, b], [c, d]] = p.ouvertures;
-    octets_v4(&[p.centre, p.taille, p.angles, p.teinte, p.matiere, a, b, c, d])
+    octets_v4(&[
+        p.centre, p.taille, p.angles, p.teinte, p.matiere, a, b, c, d,
+    ])
 }
 fn octets_camera(c: &Camera) -> Vec<u8> {
     octets_v4(&[c.projection, c.monde, c.ambiance, c.neon, c.oeil])
@@ -185,7 +197,11 @@ fn octets_geometrie(p: &PoseGeometrie) -> Vec<u8> {
     octets_v4(&[p.centre, p.taille, p.commande])
 }
 fn octets_sommets(m: &[Sommet]) -> Vec<u8> {
-    m.iter().flat_map(|s| [s.p, s.n]).flat_map(|v| v.0).flat_map(f32::to_le_bytes).collect()
+    m.iter()
+        .flat_map(|s| [s.p, s.n])
+        .flat_map(|v| v.0)
+        .flat_map(f32::to_le_bytes)
+        .collect()
 }
 /// `int(x)` de l'original sur le processeur du Mac : hors des entiers, que le
 /// jeu n'atteint pas ici, la conversion d'origine est indéfinie.
@@ -202,7 +218,13 @@ struct CibleHdr<D: Direct3d> {
 }
 impl<D: Direct3d> Default for CibleHdr<D> {
     fn default() -> Self {
-        Self { couleur: None, source: None, profondeur: None, w: 0, h: 0 }
+        Self {
+            couleur: None,
+            source: None,
+            profondeur: None,
+            w: 0,
+            h: 0,
+        }
     }
 }
 struct Maillage<D: Direct3d> {
@@ -212,7 +234,11 @@ struct Maillage<D: Direct3d> {
 }
 impl<D: Direct3d> Default for Maillage<D> {
     fn default() -> Self {
-        Self { buffer: None, sommets: 0, pas: 0 }
+        Self {
+            buffer: None,
+            sommets: 0,
+            pas: 0,
+        }
     }
 }
 /// Porte déjà maillée, avec la description qui a servi.
@@ -222,7 +248,9 @@ struct Porte<D: Direct3d> {
 }
 impl<D: Direct3d> Porte<D> {
     fn identique(&self, t: &PorteActive) -> bool {
-        let Some(d) = &self.description else { return false };
+        let Some(d) = &self.description else {
+            return false;
+        };
         if self.maille.buffer.is_none()
             || t.largeur != d.largeur
             || t.hauteur != d.hauteur
@@ -442,14 +470,19 @@ impl<D: Direct3d + Clone> Moteur<D> {
         // L'original vide ses trois références avant chaque essai.
         (self.chaine, self.gpu, self.commandes) = (None, None, None);
         let chaine = (fenetre != 0).then_some(&d);
-        let a = self.d3d.creer_appareil(pilote, &[D3D_FEATURE_LEVEL_11_0], chaine)?;
+        let a = self
+            .d3d
+            .creer_appareil(pilote, &[D3D_FEATURE_LEVEL_11_0], chaine)?;
         (self.gpu, self.commandes, self.chaine) = (Some(a.gpu), Some(a.commandes), a.chaine);
         Ok(())
     }
     /// Corps du constructeur de l'original.
     fn initialiser(&mut self, fenetre: isize, warp: bool, reglages: Reglages) -> Resultat<()> {
-        let mut r =
-            if warp { Err(E_FAIL) } else { self.appareil(D3D_DRIVER_TYPE_HARDWARE, fenetre) };
+        let mut r = if warp {
+            Err(E_FAIL)
+        } else {
+            self.appareil(D3D_DRIVER_TYPE_HARDWARE, fenetre)
+        };
         if r.is_err() {
             self.logiciel = true;
             r = self.appareil(D3D_DRIVER_TYPE_WARP, fenetre);
@@ -473,18 +506,29 @@ impl<D: Direct3d + Clone> Moteur<D> {
         let v = self.compiler("tunnel", "vs_5_0", &[])?;
         let p = self.compiler("surface", "ps_5_0", &[])?;
         let d3d = self.d3d.clone();
-        self.vertex =
-            Some(verifier(d3d.create_vertex_shader(self.gpu()?, &v), "Création du sommet HLSL")?);
-        self.pixel =
-            Some(verifier(d3d.create_pixel_shader(self.gpu()?, &p), "Création de la surface HLSL")?);
+        self.vertex = Some(verifier(
+            d3d.create_vertex_shader(self.gpu()?, &v),
+            "Création du sommet HLSL",
+        )?);
+        self.pixel = Some(verifier(
+            d3d.create_pixel_shader(self.gpu()?, &p),
+            "Création de la surface HLSL",
+        )?);
         let projection = self.compiler("plein", "vs_5_0", &[])?;
         let h = self.compiler("halo", "ps_5_0", &[])?;
         let e = self.compiler("etalonnage", "ps_5_0", &[])?;
-        self.plein_ecran =
-            Some(verifier(d3d.create_vertex_shader(self.gpu()?, &projection), "Sommet composition")?);
-        self.halo_pixel = Some(verifier(d3d.create_pixel_shader(self.gpu()?, &h), "Extraction halo")?);
-        self.etalonnage_pixel =
-            Some(verifier(d3d.create_pixel_shader(self.gpu()?, &e), "Étalonnage HDR")?);
+        self.plein_ecran = Some(verifier(
+            d3d.create_vertex_shader(self.gpu()?, &projection),
+            "Sommet composition",
+        )?);
+        self.halo_pixel = Some(verifier(
+            d3d.create_pixel_shader(self.gpu()?, &h),
+            "Extraction halo",
+        )?);
+        self.etalonnage_pixel = Some(verifier(
+            d3d.create_pixel_shader(self.gpu()?, &e),
+            "Étalonnage HDR",
+        )?);
         let surimpression = self.compiler("surimpression", "ps_5_0", &[])?;
         self.cockpit_pixel = Some(verifier(
             d3d.create_pixel_shader(self.gpu()?, &surimpression),
@@ -499,15 +543,19 @@ impl<D: Direct3d + Clone> Moteur<D> {
             classe: D3D11_INPUT_PER_VERTEX_DATA,
             pas: 0,
         });
-        self.disposition =
-            Some(verifier(d3d.create_input_layout(self.gpu()?, &format, &v), "Format des sommets")?);
+        self.disposition = Some(verifier(
+            d3d.create_input_layout(self.gpu()?, &format, &v),
+            "Format des sommets",
+        )?);
         let raster = DescRaster {
             remplissage: D3D11_FILL_SOLID,
             rejet: D3D11_CULL_NONE,
             decoupe_profondeur: true,
         };
-        self.raster =
-            Some(verifier(d3d.create_rasterizer_state(self.gpu()?, &raster), "Rasterizer D3D11")?);
+        self.raster = Some(verifier(
+            d3d.create_rasterizer_state(self.gpu()?, &raster),
+            "Rasterizer D3D11",
+        )?);
         let tailles = [
             size_of::<Pose>(),
             size_of::<Camera>(),
@@ -524,22 +572,36 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 usage: D3D11_USAGE_DEFAULT,
                 liaisons: D3D11_BIND_CONSTANT_BUFFER,
             };
-            self.constantes[i] =
-                Some(verifier(d3d.create_buffer(self.gpu()?, &b, None), "Constantes de rendu")?);
+            self.constantes[i] = Some(verifier(
+                d3d.create_buffer(self.gpu()?, &b, None),
+                "Constantes de rendu",
+            )?);
             if i >= 3 {
                 continue;
             }
             let profondeur = DescProfondeur {
                 active: true,
-                ecriture: if i != 0 { D3D11_DEPTH_WRITE_MASK_ZERO } else { D3D11_DEPTH_WRITE_MASK_ALL },
-                comparaison: if i == 1 { D3D11_COMPARISON_EQUAL } else { D3D11_COMPARISON_LESS_EQUAL },
+                ecriture: if i != 0 {
+                    D3D11_DEPTH_WRITE_MASK_ZERO
+                } else {
+                    D3D11_DEPTH_WRITE_MASK_ALL
+                },
+                comparaison: if i == 1 {
+                    D3D11_COMPARISON_EQUAL
+                } else {
+                    D3D11_COMPARISON_LESS_EQUAL
+                },
             };
             self.profondeur_etats[i] = Some(verifier(
                 d3d.create_depth_stencil_state(self.gpu()?, &profondeur),
                 "État de profondeur",
             )?);
             let melange = DescMelange {
-                masque: if i == 1 { 0 } else { D3D11_COLOR_WRITE_ENABLE_ALL },
+                masque: if i == 1 {
+                    0
+                } else {
+                    D3D11_COLOR_WRITE_ENABLE_ALL
+                },
                 actif: i == 2,
                 source: D3D11_BLEND_ONE,
                 source_alpha: D3D11_BLEND_ONE,
@@ -548,12 +610,17 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 operation: D3D11_BLEND_OP_ADD,
                 operation_alpha: D3D11_BLEND_OP_ADD,
             };
-            self.melanges[i] =
-                Some(verifier(d3d.create_blend_state(self.gpu()?, &melange), "État de transparence")?);
+            self.melanges[i] = Some(verifier(
+                d3d.create_blend_state(self.gpu()?, &melange),
+                "État de transparence",
+            )?);
         }
         for (i, nom) in NOMS.into_iter().enumerate() {
             let Some(nom) = nom else { continue };
-            let chemin = self.ressources.join("Maillages").join(format!("{nom}.sommets"));
+            let chemin = self
+                .ressources
+                .join("Maillages")
+                .join(format!("{nom}.sommets"));
             let lu = lire_maillage(&chemin)?;
             self.formes[i] = self.charger(&lu, size_of::<Sommet>() as u32)?;
         }
@@ -568,7 +635,8 @@ impl<D: Direct3d + Clone> Moteur<D> {
             (Forme::LootFiole, S::Fiole),
             (Forme::LootCristal, S::Cristal),
         ] {
-            self.formes[rang(forme)] = self.charger_sommets(&decors::bonus::maillage(silhouette))?;
+            self.formes[rang(forme)] =
+                self.charger_sommets(&decors::bonus::maillage(silhouette))?;
         }
         self.formes[rang(Forme::ArbreSerre)] =
             self.charger_sommets(&decors::serre::maillage(w, false))?;
@@ -576,7 +644,8 @@ impl<D: Direct3d + Clone> Moteur<D> {
             self.charger_sommets(&decors::serre::maillage(w, true))?;
         let (travers, longueur) = relief::Reglage::de(w).grille;
         self.grille_onde = self.charger_sommets(&relief::maillage(travers, longueur))?;
-        self.peau_capsule = self.charger_sommets(&relief::maillage(relief::PEAU.0, relief::PEAU.1))?;
+        self.peau_capsule =
+            self.charger_sommets(&relief::maillage(relief::PEAU.0, relief::PEAU.1))?;
         self.ferrures_cockpit = self.charger_sommets(&cockpit::maillage())?;
         self.veines_fractales = self.charger_sommets(&prisme::maillage())?;
         for (i, rond) in [false, true].into_iter().enumerate() {
@@ -591,8 +660,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
             comparaison: D3D11_COMPARISON_NEVER,
             niveau_max: D3D11_FLOAT32_MAX,
         };
-        self.repete =
-            Some(verifier(d3d.create_sampler_state(self.gpu()?, &filtre), "Filtrage des surfaces")?);
+        self.repete = Some(verifier(
+            d3d.create_sampler_state(self.gpu()?, &filtre),
+            "Filtrage des surfaces",
+        )?);
         filtre.filtre = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         filtre.v = D3D11_TEXTURE_ADDRESS_CLAMP;
         self.equirect = Some(verifier(
@@ -607,23 +678,22 @@ impl<D: Direct3d + Clone> Moteur<D> {
         self.charger_environnement()
     }
     fn gpu(&self) -> Resultat<&D::Gpu> {
-        self.gpu.as_ref().ok_or_else(|| Erreur::Execution("Appareil Direct3D absent".into()))
+        self.gpu
+            .as_ref()
+            .ok_or_else(|| Erreur::Execution("Appareil Direct3D absent".into()))
     }
     fn commandes(&self) -> Resultat<&D::Commandes> {
-        self.commandes.as_ref().ok_or_else(|| Erreur::Execution("Appareil Direct3D absent".into()))
+        self.commandes
+            .as_ref()
+            .ok_or_else(|| Erreur::Execution("Appareil Direct3D absent".into()))
     }
-    fn compiler(
-        &self,
-        entree: &str,
-        profil: &str,
-        options: &[(&str, &str)],
-    ) -> Resultat<D::Code> {
-        self.d3d.compiler(self.source, FICHIER, options, entree, profil, DRAPEAUX).map_err(|e| {
-            match e.message {
+    fn compiler(&self, entree: &str, profil: &str, options: &[(&str, &str)]) -> Resultat<D::Code> {
+        self.d3d
+            .compiler(self.source, FICHIER, options, entree, profil, DRAPEAUX)
+            .map_err(|e| match e.message {
                 Some(texte) => Erreur::Execution(String::from_utf8_lossy(&texte).into_owned()),
                 None => Erreur::Systeme(e.code, "Compilation HLSL FERRO"),
-            }
-        })
+            })
     }
     fn charger(&self, donnees: &[u8], pas: u32) -> Resultat<Maillage<D>> {
         if donnees.is_empty() {
@@ -634,9 +704,15 @@ impl<D: Direct3d + Clone> Moteur<D> {
             usage: D3D11_USAGE_IMMUTABLE,
             liaisons: D3D11_BIND_VERTEX_BUFFER,
         };
-        let buffer =
-            verifier(self.d3d.create_buffer(self.gpu()?, &d, Some(donnees)), "Maillage FERRO Direct3D")?;
-        Ok(Maillage { buffer: Some(buffer), sommets: (donnees.len() / pas as usize) as u32, pas })
+        let buffer = verifier(
+            self.d3d.create_buffer(self.gpu()?, &d, Some(donnees)),
+            "Maillage FERRO Direct3D",
+        )?;
+        Ok(Maillage {
+            buffer: Some(buffer),
+            sommets: (donnees.len() / pas as usize) as u32,
+            pas,
+        })
     }
     fn charger_sommets(&self, m: &[Sommet]) -> Resultat<Maillage<D>> {
         self.charger(&octets_sommets(m), size_of::<Sommet>() as u32)
@@ -646,7 +722,9 @@ impl<D: Direct3d + Clone> Moteur<D> {
         let mut f = File::open(self.ressources.join("Neons.rgba16f")).map_err(|_| invalide())?;
         let mut mot = || {
             let mut t = [0; 4];
-            f.read_exact(&mut t).map(|()| u32::from_le_bytes(t)).map_err(|_| invalide())
+            f.read_exact(&mut t)
+                .map(|()| u32::from_le_bytes(t))
+                .map_err(|_| invalide())
         };
         let (w, h) = (mot()?, mot()?);
         if w == 0 || h == 0 || w > 8192 || h > 4096 {
@@ -667,8 +745,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
             ..Default::default()
         };
         let d3d = &self.d3d;
-        let texture =
-            verifier(d3d.create_texture_2d(self.gpu()?, &t), "Texture environnement HDR")?;
+        let texture = verifier(
+            d3d.create_texture_2d(self.gpu()?, &t),
+            "Texture environnement HDR",
+        )?;
         // L'original libère l'ancienne vue avant d'en demander une autre.
         self.environnement = None;
         self.environnement = Some(verifier(
@@ -680,7 +760,11 @@ impl<D: Direct3d + Clone> Moteur<D> {
         Ok(())
     }
     fn creer_hdr(&self, w: u32, h: u32, mip: bool, profondeur: bool) -> Resultat<CibleHdr<D>> {
-        let mut cible = CibleHdr { w, h, ..Default::default() };
+        let mut cible = CibleHdr {
+            w,
+            h,
+            ..Default::default()
+        };
         let mut t = DescTexture {
             largeur: w,
             hauteur: h,
@@ -689,15 +773,23 @@ impl<D: Direct3d + Clone> Moteur<D> {
             niveaux: if mip { 0 } else { 1 },
             format: DXGI_FORMAT_R16G16B16A16_FLOAT,
             liaisons: D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
-            divers: if mip { D3D11_RESOURCE_MISC_GENERATE_MIPS } else { 0 },
+            divers: if mip {
+                D3D11_RESOURCE_MISC_GENERATE_MIPS
+            } else {
+                0
+            },
             ..Default::default()
         };
         let (d3d, gpu) = (&self.d3d, self.gpu()?);
         let texture = verifier(d3d.create_texture_2d(gpu, &t), "Cible rendu HDR")?;
-        cible.couleur =
-            Some(verifier(d3d.create_render_target_view(gpu, &texture, None), "Vue cible HDR")?);
-        cible.source =
-            Some(verifier(d3d.create_shader_resource_view(gpu, &texture), "Vue source HDR")?);
+        cible.couleur = Some(verifier(
+            d3d.create_render_target_view(gpu, &texture, None),
+            "Vue cible HDR",
+        )?);
+        cible.source = Some(verifier(
+            d3d.create_shader_resource_view(gpu, &texture),
+            "Vue source HDR",
+        )?);
         if profondeur {
             t.niveaux = 1;
             t.divers = 0;
@@ -706,8 +798,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
             // La texture de couleur est lâchée avant que l'autre soit demandée.
             drop(texture);
             let z = verifier(d3d.create_texture_2d(gpu, &t), "Profondeur miroir")?;
-            cible.profondeur =
-                Some(verifier(d3d.create_depth_stencil_view(gpu, &z), "Vue profondeur miroir")?);
+            cible.profondeur = Some(verifier(
+                d3d.create_depth_stencil_view(gpu, &z),
+                "Vue profondeur miroir",
+            )?);
         }
         Ok(cible)
     }
@@ -722,9 +816,18 @@ impl<D: Direct3d + Clone> Moteur<D> {
         }
         let dossier = self.ressources.join("Surfaces");
         let (gpu, commandes) = (self.gpu()?, self.commandes()?);
-        let couleur = self.surfaces.png(gpu, commandes, &dossier.join(format!("T_{nom}_BC.png")), true)?;
-        let normales =
-            self.surfaces.png(gpu, commandes, &dossier.join(format!("T_{nom}_N.png")), false)?;
+        let couleur = self.surfaces.png(
+            gpu,
+            commandes,
+            &dossier.join(format!("T_{nom}_BC.png")),
+            true,
+        )?;
+        let normales = self.surfaces.png(
+            gpu,
+            commandes,
+            &dossier.join(format!("T_{nom}_N.png")),
+            false,
+        )?;
         if self.textures.len() >= SURFACES_GARDEES {
             // La plus anciennement servie ; la première en cas d'égalité.
             let mut ancienne: Option<(&String, u64)> = None;
@@ -740,7 +843,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
         self.horloge_textures += 1;
         let images = [Some(couleur), Some(normales)];
         // `emplace` ne remplace pas : la clé est absente, voir plus haut.
-        let entree = EntreeSurface { images: images.clone(), dernier: self.horloge_textures };
+        let entree = EntreeSurface {
+            images: images.clone(),
+            dernier: self.horloge_textures,
+        };
         self.textures.insert(nom.to_string(), entree);
         Ok(images)
     }
@@ -771,7 +877,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
             self.d3d.dxgi(self.gpu()?, InterfaceDxgi::Un),
             "WARP : IDXGIDevice1 inaccessible",
         )?;
-        verifier(self.d3d.get_maximum_frame_latency(&dxgi), "WARP : relecture de la file DXGI")
+        verifier(
+            self.d3d.get_maximum_frame_latency(&dxgi),
+            "WARP : relecture de la file DXGI",
+        )
     }
     /// Lumière d'impact de la prochaine image : position et teinte.
     pub fn lumiere(&mut self, p: V4, c: V4) {
@@ -805,9 +914,15 @@ impl<D: Direct3d + Clone> Moteur<D> {
         };
         if let Some(chaine) = &self.chaine {
             verifier(d3d.resize_buffers(chaine, w, h), "Redimensionnement DXGI")?;
-            self.texture = Some(verifier(d3d.get_buffer(chaine, 0), "Image de la fenêtre DXGI")?);
+            self.texture = Some(verifier(
+                d3d.get_buffer(chaine, 0),
+                "Image de la fenêtre DXGI",
+            )?);
         } else {
-            self.texture = Some(verifier(d3d.create_texture_2d(self.gpu()?, &t), "Image hors écran")?);
+            self.texture = Some(verifier(
+                d3d.create_texture_2d(self.gpu()?, &t),
+                "Image hors écran",
+            )?);
         }
         let v = DescVueCible {
             format: DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
@@ -822,8 +937,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
         t.format = DXGI_FORMAT_D32_FLOAT;
         t.liaisons = D3D11_BIND_DEPTH_STENCIL;
         let z = verifier(d3d.create_texture_2d(self.gpu()?, &t), "Tampon profondeur")?;
-        self.profondeur =
-            Some(verifier(d3d.create_depth_stencil_view(self.gpu()?, &z), "Vue profondeur")?);
+        self.profondeur = Some(verifier(
+            d3d.create_depth_stencil_view(self.gpu()?, &z),
+            "Vue profondeur",
+        )?);
         self.scene_hdr = self.creer_hdr(w, h, false, false)?;
         self.reflet_hdr = self.creer_hdr(max_std(1, w / 2), max_std(1, h / 2), true, true)?;
         self.halo_hdr = self.creer_hdr(max_std(1, w / 4), max_std(1, h / 4), false, false)?;
@@ -852,8 +969,10 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 ..Default::default()
             };
             self.cockpit_texture = None;
-            self.cockpit_texture =
-                Some(verifier(d3d.create_texture_2d(self.gpu()?, &t), "Texture cockpit")?);
+            self.cockpit_texture = Some(verifier(
+                d3d.create_texture_2d(self.gpu()?, &t),
+                "Texture cockpit",
+            )?);
             self.cockpit_vue = None;
             if let Some(texture) = &self.cockpit_texture {
                 self.cockpit_vue = Some(verifier(
@@ -879,7 +998,9 @@ impl<D: Direct3d + Clone> Moteur<D> {
     /// Un seul essai : un échec reste acquis.
     fn preparer_navette(&mut self) -> bool {
         if self.navette_essaye {
-            return self.navette[navette::Matiere::Verriere as usize].buffer.is_some();
+            return self.navette[navette::Matiere::Verriere as usize]
+                .buffer
+                .is_some();
         }
         self.navette_essaye = true;
         let lots = navette::maillage();
@@ -921,20 +1042,26 @@ impl<D: Direct3d + Clone> Moteur<D> {
         let d3d = self.d3d.clone();
         let code = self.compiler("tunnelDemo", "vs_5_0", &OPTION_DEMO)?;
         self.vertex_demo = None;
-        self.vertex_demo =
-            Some(verifier(d3d.create_vertex_shader(self.gpu()?, &code), "Sommet caméra Démo QA")?);
+        self.vertex_demo = Some(verifier(
+            d3d.create_vertex_shader(self.gpu()?, &code),
+            "Sommet caméra Démo QA",
+        )?);
         let surface = self.compiler("surfaceDemo", "ps_5_0", &OPTION_DEMO)?;
         self.pixel_demo = None;
-        self.pixel_demo =
-            Some(verifier(d3d.create_pixel_shader(self.gpu()?, &surface), "Matière navette Démo")?);
+        self.pixel_demo = Some(verifier(
+            d3d.create_pixel_shader(self.gpu()?, &surface),
+            "Matière navette Démo",
+        )?);
         let b = DescTampon {
             octets: size_of::<windemo::Base>() as u32,
             usage: D3D11_USAGE_DEFAULT,
             liaisons: D3D11_BIND_CONSTANT_BUFFER,
         };
         self.constante_demo = None;
-        self.constante_demo =
-            Some(verifier(d3d.create_buffer(self.gpu()?, &b, None), "Base caméra Démo QA")?);
+        self.constante_demo = Some(verifier(
+            d3d.create_buffer(self.gpu()?, &b, None),
+            "Base caméra Démo QA",
+        )?);
         Ok(())
     }
     /// Charge la navette et les programmes de la vue extérieure, avant la
@@ -964,15 +1091,32 @@ impl<D: Direct3d + Clone> Moteur<D> {
         {
             return Ok(false);
         }
-        let oeil = windemo::Point { x: p.oeil.x, y: p.oeil.y, z: p.oeil.z };
-        let demi = windemo::Point { x: monde[0], y: monde[1], z: 0. };
-        let orientation =
-            windemo::orienter(oeil, p.lacet, p.tangage, p.focale, demi, true, true, false, true);
+        let oeil = windemo::Point {
+            x: p.oeil.x,
+            y: p.oeil.y,
+            z: p.oeil.z,
+        };
+        let demi = windemo::Point {
+            x: monde[0],
+            y: monde[1],
+            z: 0.,
+        };
+        let orientation = windemo::orienter(
+            oeil, p.lacet, p.tangage, p.focale, demi, true, true, false, true,
+        );
         if !windemo::active(&orientation.base) {
             return Ok(false);
         }
-        let image = Image { miroir: false, cockpit, presenter, ..Default::default() };
-        let exterieur = Exterieur { camera: Some(&orientation), navette_z: Some(z) };
+        let image = Image {
+            miroir: false,
+            cockpit,
+            presenter,
+            ..Default::default()
+        };
+        let exterieur = Exterieur {
+            camera: Some(&orientation),
+            navette_z: Some(z),
+        };
         self.rendre_vue(plan, &image, exterieur)?;
         Ok(true)
     }
@@ -985,8 +1129,19 @@ impl<D: Direct3d + Clone> Moteur<D> {
         {
             return Ok(false);
         }
-        let image = Image { miroir: false, presenter: false, ..Default::default() };
-        self.rendre_vue(scene, &image, Exterieur { camera: Some(plan), navette_z: None })?;
+        let image = Image {
+            miroir: false,
+            presenter: false,
+            ..Default::default()
+        };
+        self.rendre_vue(
+            scene,
+            &image,
+            Exterieur {
+                camera: Some(plan),
+                navette_z: None,
+            },
+        )?;
         Ok(true)
     }
 
@@ -1045,9 +1200,23 @@ impl<D: Direct3d + Clone> Moteur<D> {
             cartes0.clone()
         };
         let c = self.commandes()?;
-        d.ps_set_samplers(c, 0, &[self.repete.as_ref(), self.equirect.as_ref(), self.bord.as_ref()]);
+        d.ps_set_samplers(
+            c,
+            0,
+            &[
+                self.repete.as_ref(),
+                self.equirect.as_ref(),
+                self.bord.as_ref(),
+            ],
+        );
         d.ps_set_shader_resources(c, 2, &[self.environnement.as_ref()]);
-        let mut trace = Trace { plan, image, ext, cartes: [cartes0, cartes1], secteur_charge: -1 };
+        let mut trace = Trace {
+            plan,
+            image,
+            ext,
+            cartes: [cartes0, cartes1],
+            secteur_charge: -1,
+        };
         if image.miroir {
             self.passe(&mut trace, true)?;
             let c = self.commandes()?;
@@ -1089,28 +1258,43 @@ impl<D: Direct3d + Clone> Moteur<D> {
         Ok(())
     }
     fn cadre(&self, w: u32, h: u32) -> Resultat<()> {
-        let v = Cadre { largeur: w as f32, hauteur: h as f32, loin: 1., ..Default::default() };
+        let v = Cadre {
+            largeur: w as f32,
+            hauteur: h as f32,
+            loin: 1.,
+            ..Default::default()
+        };
         self.d3d.rs_set_viewports(self.commandes()?, &[v]);
         Ok(())
     }
     fn etats(&self, profondeur: usize, melange: usize) -> Resultat<()> {
         let c = self.commandes()?;
-        self.d3d.om_set_depth_stencil_state(c, self.profondeur_etats[profondeur].as_ref(), 0);
-        self.d3d.om_set_blend_state(c, self.melanges[melange].as_ref(), u32::MAX);
+        self.d3d
+            .om_set_depth_stencil_state(c, self.profondeur_etats[profondeur].as_ref(), 0);
+        self.d3d
+            .om_set_blend_state(c, self.melanges[melange].as_ref(), u32::MAX);
         Ok(())
     }
     /// Pose, géométrie, tampon de sommets et dessin d'un maillage.
     fn emettre(&self, m: &Maillage<D>, pose: &PoseGeometrie) -> Resultat<()> {
         self.constante(3, &octets_geometrie(pose))?;
         let c = self.commandes()?;
-        self.d3d.ia_set_vertex_buffers(c, m.buffer.as_ref(), m.pas, 0);
+        self.d3d
+            .ia_set_vertex_buffers(c, m.buffer.as_ref(), m.pas, 0);
         self.d3d.draw(c, m.sommets, 0);
         Ok(())
     }
     /// Un maillage hors de la liste des objets, posé tel quel.
     fn emettre_pose(&self, m: &Maillage<D>, p: &Pose) -> Resultat<()> {
         self.constante(0, &octets_pose(p))?;
-        self.emettre(m, &PoseGeometrie { centre: p.centre, taille: p.taille, ..Default::default() })
+        self.emettre(
+            m,
+            &PoseGeometrie {
+                centre: p.centre,
+                taille: p.taille,
+                ..Default::default()
+            },
+        )
     }
     fn dessiner_navette(&self, k: usize, z: f32) -> Resultat<()> {
         let m = &navette::MATERIAUX[k];
@@ -1127,18 +1311,34 @@ impl<D: Direct3d + Clone> Moteur<D> {
     /// découpée là où une onde ou la vision d'une capsule la déforment.
     fn dessin(&mut self, t: &mut Trace<'_, D>, o: &Dessin) -> Resultat<()> {
         let Trace { plan, image, .. } = *t;
-        let Ok(forme) = usize::try_from(o.forme.rang(Plateforme::Windows)) else { return Ok(()) };
+        let Ok(forme) = usize::try_from(o.forme.rang(Plateforme::Windows)) else {
+            return Ok(());
+        };
         let cle = if o.porte >= 0 {
-            let Some(porte) = plan.portes.get(o.porte as usize) else { return Ok(()) };
-            if !self.portes_actives.get(&porte.cle).is_some_and(|p| p.identique(porte)) {
+            let Some(porte) = plan.portes.get(o.porte as usize) else {
+                return Ok(());
+            };
+            if !self
+                .portes_actives
+                .get(&porte.cle)
+                .is_some_and(|p| p.identique(porte))
+            {
                 let trous: Vec<_> = porte.trous.iter().map(|h| h.percage()).collect();
-                let sommets = maillage::maillage(porte.largeur, porte.hauteur, porte.epaisseur, &trous);
-                let sommets: Vec<f32> =
-                    sommets.iter().flat_map(|s| [s.p, s.n, s.t]).flatten().collect();
+                let sommets =
+                    maillage::maillage(porte.largeur, porte.hauteur, porte.epaisseur, &trous);
+                let sommets: Vec<f32> = sommets
+                    .iter()
+                    .flat_map(|s| [s.p, s.n, s.t])
+                    .flatten()
+                    .collect();
                 self.portes_actives
                     .entry(porte.cle)
-                    .or_insert_with(|| Porte { maille: Maillage::default(), description: None });
-                let maille = self.charger(&octets(&sommets), size_of::<maillage::Sommet>() as u32)?;
+                    .or_insert_with(|| Porte {
+                        maille: Maillage::default(),
+                        description: None,
+                    });
+                let maille =
+                    self.charger(&octets(&sommets), size_of::<maillage::Sommet>() as u32)?;
                 if let Some(p) = self.portes_actives.get_mut(&porte.cle) {
                     p.maille = maille;
                     p.description = Some(porte.clone());
@@ -1162,7 +1362,8 @@ impl<D: Direct3d + Clone> Moteur<D> {
             t.secteur_charge = o.secteur;
             let cartes = &t.cartes[usize::from(o.secteur != 0)];
             let maps = [cartes[0].as_ref(), cartes[1].as_ref()];
-            self.d3d.ps_set_shader_resources(self.commandes()?, 0, &maps);
+            self.d3d
+                .ps_set_shader_resources(self.commandes()?, 0, &maps);
         }
         self.constante(0, &octets_pose(&o.pose))?;
         let (centre, taille, monde) = (o.pose.centre, o.pose.taille, plan.vue.monde);
@@ -1178,7 +1379,14 @@ impl<D: Direct3d + Clone> Moteur<D> {
             };
             if face != 0 {
                 let commande = V4([face as f32, 0., 0., 0.]);
-                return self.emettre(&self.peau_capsule, &PoseGeometrie { centre, taille, commande });
+                return self.emettre(
+                    &self.peau_capsule,
+                    &PoseGeometrie {
+                        centre,
+                        taille,
+                        commande,
+                    },
+                );
             }
         }
         if image.relief && paroi {
@@ -1204,7 +1412,11 @@ impl<D: Direct3d + Clone> Moteur<D> {
                         return Ok(());
                     }
                     let commande = V4([if courbe { face as f32 } else { 0. }, 0., 0., 0.]);
-                    let mut p = PoseGeometrie { centre, taille, commande };
+                    let mut p = PoseGeometrie {
+                        centre,
+                        taille,
+                        commande,
+                    };
                     p.centre.0[2] = (a + b) * 0.5;
                     p.taille.0[2] = b - a;
                     self.emettre(if courbe { &self.grille_onde } else { g }, &p)
@@ -1215,11 +1427,20 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 return tranche(zone.fin, cz + demi, false);
             }
         }
-        self.emettre(g, &PoseGeometrie { centre, taille, ..Default::default() })
+        self.emettre(
+            g,
+            &PoseGeometrie {
+                centre,
+                taille,
+                ..Default::default()
+            },
+        )
     }
     /// Une passe : le miroir du sol, ou la scène.
     fn passe(&mut self, t: &mut Trace<'_, D>, miroir: bool) -> Resultat<()> {
-        let Trace { plan, image, ext, .. } = *t;
+        let Trace {
+            plan, image, ext, ..
+        } = *t;
         let d3d = self.d3d.clone();
         let (largeur, hauteur) = (self.largeur as f32, self.hauteur as f32);
         let monde = plan.vue.monde.0;
@@ -1227,11 +1448,23 @@ impl<D: Direct3d + Clone> Moteur<D> {
         let [dose, _, motif, sas] = volume.dose.0;
         {
             let c = self.commandes()?;
-            let hdr = if miroir { &self.reflet_hdr } else { &self.scene_hdr };
-            let z = if miroir { self.reflet_hdr.profondeur.as_ref() } else { self.profondeur.as_ref() };
+            let hdr = if miroir {
+                &self.reflet_hdr
+            } else {
+                &self.scene_hdr
+            };
+            let z = if miroir {
+                self.reflet_hdr.profondeur.as_ref()
+            } else {
+                self.profondeur.as_ref()
+            };
             d3d.om_set_render_targets(c, &[hdr.couleur.as_ref()], z);
             self.cadre(hdr.w, hdr.h)?;
-            let fond = if miroir { [0.013, 0.018, 0.032, 1.] } else { [0.002, 0.003, 0.008, 1.] };
+            let fond = if miroir {
+                [0.013, 0.018, 0.032, 1.]
+            } else {
+                [0.002, 0.003, 0.008, 1.]
+            };
             d3d.clear_render_target_view(c, hdr.couleur.as_ref(), fond);
             d3d.clear_depth_stencil_view(c, z, D3D11_CLEAR_DEPTH, 1., 0);
             let reflet = image.miroir && !miroir;
@@ -1246,7 +1479,12 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 impact: self.impact,
                 eclat: self.eclat,
             };
-            let passe = [reglages.miroir, reglages.composition, reglages.impact, reglages.eclat];
+            let passe = [
+                reglages.miroir,
+                reglages.composition,
+                reglages.impact,
+                reglages.eclat,
+            ];
             self.constante(5, &octets_v4(&passe))?;
         }
         self.etats(0, 0)?;
@@ -1278,7 +1516,9 @@ impl<D: Direct3d + Clone> Moteur<D> {
         if !miroir && dose > 0.001 && motif >= 8. && motif < 16. {
             self.etats(2, 2)?;
             for o in plan.objets.iter().filter(|o| o.porte >= 0) {
-                let Some(porte) = plan.portes.get(o.porte as usize) else { continue };
+                let Some(porte) = plan.portes.get(o.porte as usize) else {
+                    continue;
+                };
                 let p = transe::montage(&o.pose, &porte.trous, &plan.vue, dose);
                 if p.teinte.0[3] <= 0.001 {
                     continue;
@@ -1291,7 +1531,15 @@ impl<D: Direct3d + Clone> Moteur<D> {
         if !miroir && !image.oeil.is_empty() {
             self.etats(2, 2)?;
             for p in image.oeil {
-                self.dessin(t, &Dessin { pose: *p, forme: Forme::Bloc, secteur: 0, porte: -1 })?;
+                self.dessin(
+                    t,
+                    &Dessin {
+                        pose: *p,
+                        forme: Forme::Bloc,
+                        secteur: 0,
+                        porte: -1,
+                    },
+                )?;
                 self.traits_oeil_visibles += 1;
             }
         }
@@ -1312,13 +1560,19 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 for i in 0..prisme::LIMITE / 2 {
                     let z = repere + (i + 1) as f32 * distance;
                     let proche = |s: &&f32| (z - **s).abs() < 205.;
-                    if volume.sas.iter().take(usize::try_from(entier(sas)).unwrap_or(0)).any(|s| proche(&s)) {
+                    if volume
+                        .sas
+                        .iter()
+                        .take(usize::try_from(entier(sas)).unwrap_or(0))
+                        .any(|s| proche(&s))
+                    {
                         continue;
                     }
                     for cote in [-1f32, 1.] {
                         let x = cote * monde[0];
                         let paroi = plan.objets.iter().any(|o| {
-                            let ([cx, _, cz, cw], [tx, _, tz, _]) = (o.pose.centre.0, o.pose.taille.0);
+                            let ([cx, _, cz, cw], [tx, _, tz, _]) =
+                                (o.pose.centre.0, o.pose.taille.0);
                             entier(cw) == Surface::Paroi as i32
                                 && tx <= 5.
                                 && (cx - x).abs() < 8.
@@ -1357,7 +1611,9 @@ impl<D: Direct3d + Clone> Moteur<D> {
     /// plus une copie. L'original lit sans contrôle : ici, une image absente ou
     /// plus petite que la fenêtre est une erreur.
     pub fn couleurs(&self, bmp: Option<&Path>) -> Resultat<u32> {
-        let Some(texture) = &self.texture else { return execution("Aucune image à relire") };
+        let Some(texture) = &self.texture else {
+            return execution("Aucune image à relire");
+        };
         let d3d = &self.d3d;
         let mut d = d3d.get_desc(texture);
         d.usage = D3D11_USAGE_STAGING;
@@ -1375,8 +1631,9 @@ impl<D: Direct3d + Clone> Moteur<D> {
             for y in 0..hauteur {
                 for x in 0..largeur {
                     let debut = y * pas as usize + x * 4;
-                    let Some(&[r, v, b, a]) =
-                        image.get(debut..debut + 4).and_then(|p| <&[u8; 4]>::try_from(p).ok())
+                    let Some(&[r, v, b, a]) = image
+                        .get(debut..debut + 4)
+                        .and_then(|p| <&[u8; 4]>::try_from(p).ok())
                     else {
                         dif = None;
                         return;
@@ -1390,8 +1647,13 @@ impl<D: Direct3d + Clone> Moteur<D> {
                 }
             }
         };
-        verifier(d3d.map(self.commandes()?, &lecture, D3D11_MAP_READ, &mut lire), "Lecture Direct3D")?;
-        let Some(dif) = dif else { return execution("Image plus petite que la fenêtre") };
+        verifier(
+            d3d.map(self.commandes()?, &lecture, D3D11_MAP_READ, &mut lire),
+            "Lecture Direct3D",
+        )?;
+        let Some(dif) = dif else {
+            return execution("Image plus petite que la fenêtre");
+        };
         if let Some(bmp) = bmp {
             let taille = bgra.len() as u32;
             let mut entete = Vec::with_capacity(54);
@@ -1433,7 +1695,11 @@ struct Trace<'a, D: Direct3d> {
 fn lire_maillage(chemin: &Path) -> Resultat<Vec<u8>> {
     let invalide = || Erreur::Execution("Ressource de maillage invalide".into());
     let mut f = File::open(chemin).map_err(|_| invalide())?;
-    let n = f.metadata().ok().filter(|m| m.is_file()).map_or(0, |m| m.len());
+    let n = f
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
     if n == 0 || n > 32 * 1024 * 1024 || n % TRIANGLE as u64 != 0 {
         return Err(invalide());
     }
@@ -1444,7 +1710,12 @@ fn lire_maillage(chemin: &Path) -> Resultat<Vec<u8>> {
     Ok(data)
 }
 fn vision(r: &Refraction) -> Vec<V4> {
-    [r.profil, r.signature].into_iter().chain(r.billes).chain(r.cadres).chain(r.sas).collect()
+    [r.profil, r.signature]
+        .into_iter()
+        .chain(r.billes)
+        .chain(r.cadres)
+        .chain(r.sas)
+        .collect()
 }
 fn octets_volume(v: &TranseVolume) -> Vec<u8> {
     let mut o = octets_v4(&[v.dose]);
@@ -1458,7 +1729,15 @@ fn octets_reflet(r: &ricochey::scene::Reflet) -> Vec<u8> {
         .into_iter()
         .chain(r.mat)
         .chain(r.neon)
-        .chain([r.sections, r.raquette, r.glow, r.atmosphere, r.arcade, r.chroma, r.optique])
+        .chain([
+            r.sections,
+            r.raquette,
+            r.glow,
+            r.atmosphere,
+            r.arcade,
+            r.chroma,
+            r.optique,
+        ])
         .chain([r.onde, r.onde_bis, r.rythme])
         .collect();
     octets_v4(&v)

@@ -130,7 +130,11 @@ impl Monde {
     /// Résultat d'un appel faillible, écrit dans le flux.
     fn verdict(&mut self, ordinaire: Hresult) -> Hresult {
         self.appels += 1;
-        let hr = if self.appels == self.r.panne { self.r.code_panne } else { ordinaire };
+        let hr = if self.appels == self.r.panne {
+            self.r.code_panne
+        } else {
+            ordinaire
+        };
         self.e(hr.into());
         hr
     }
@@ -142,7 +146,11 @@ impl Monde {
 /// Un NaN calculé n'a ni signe ni charge fixés : les deux côtés écrivent le
 /// même.
 fn canonique(bits: u32) -> u32 {
-    if bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 } else { bits }
+    if bits & 0x7fff_ffff > 0x7f80_0000 {
+        0x7fc0_0000
+    } else {
+        bits
+    }
 }
 /// Suite d'octets des fausses images : xorshift de 32 bits, six bits gardés.
 struct Suite(u32);
@@ -158,10 +166,15 @@ impl Suite {
     }
 }
 fn empreinte(t: &str) -> u32 {
-    t.bytes().fold(0x811c_9dc5, |h, c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193))
+    t.bytes().fold(0x811c_9dc5, |h, c| {
+        (h ^ u32::from(c)).wrapping_mul(0x0100_0193)
+    })
 }
 fn feuille(chemin: &Path) -> String {
-    chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    chemin
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 struct Corps {
@@ -354,7 +367,11 @@ impl Direct3d for Faux {
                 m.e(x.into());
             }
         }
-        let absent = if pilote == D3D_DRIVER_TYPE_HARDWARE { m.r.sans_materiel } else { m.r.sans_warp };
+        let absent = if pilote == D3D_DRIVER_TYPE_HARDWARE {
+            m.r.sans_materiel
+        } else {
+            m.r.sans_warp
+        };
         let hr = m.verdict(if absent { DXGI_ERROR_UNSUPPORTED } else { S_OK });
         if echoue(hr) {
             return Err(hr);
@@ -363,7 +380,11 @@ impl Direct3d for Faux {
         gpu.0.file.set(m.r.latence);
         let commandes = self.naitre(&mut m, false);
         let chaine = chaine.map(|_| self.naitre(&mut m, false));
-        Ok(Appareil { gpu, commandes, chaine })
+        Ok(Appareil {
+            gpu,
+            commandes,
+            chaine,
+        })
     }
     fn compiler(
         &self,
@@ -566,7 +587,10 @@ impl Direct3d for Faux {
         for x in [tampon.0.id.into(), 0, 0] {
             m.e(x);
         }
-        m.donnees(&donnees[..donnees.len().min(tampon.0.octets.get() as usize)], true);
+        m.donnees(
+            &donnees[..donnees.len().min(tampon.0.octets.get() as usize)],
+            true,
+        );
         m.e(0);
         m.e(0);
     }
@@ -739,7 +763,15 @@ impl Direct3d for Faux {
         let mut m = self.m();
         m.appel(50);
         let vivants = m.de_chaine.into();
-        for x in [chaine.0.id.into(), 0, largeur.into(), hauteur.into(), 0, 0, vivants] {
+        for x in [
+            chaine.0.id.into(),
+            0,
+            largeur.into(),
+            hauteur.into(),
+            0,
+            0,
+            vivants,
+        ] {
             m.e(x);
         }
         m.reussite()?;
@@ -780,7 +812,11 @@ impl Direct3d for Faux {
         let mut m = self.m();
         m.appel(60);
         m.e(gpu.0.id.into());
-        m.e(if interface == InterfaceDxgi::Un { IID_DXGI1 } else { IID_DXGI });
+        m.e(if interface == InterfaceDxgi::Un {
+            IID_DXGI1
+        } else {
+            IID_DXGI
+        });
         let mut o = self.creer(&mut m, false)?;
         if let Some(corps) = Rc::get_mut(&mut o.0) {
             corps.file = gpu.0.file.clone();
@@ -874,8 +910,14 @@ impl Direct3d for Faux {
             m.e(x);
         }
         let mut t = [0; 24];
-        let lisible = std::fs::File::open(fichier).and_then(|mut f| f.read_exact(&mut t)).is_ok();
-        let hr = m.verdict(if lisible { S_OK } else { 0x8007_0002_u32 as i32 });
+        let lisible = std::fs::File::open(fichier)
+            .and_then(|mut f| f.read_exact(&mut t))
+            .is_ok();
+        let hr = m.verdict(if lisible {
+            S_OK
+        } else {
+            0x8007_0002_u32 as i32
+        });
         if echoue(hr) {
             return Err(hr);
         }
@@ -955,10 +997,20 @@ impl Direct3d for Faux {
         convertisseur.0.graine.set(source.0.graine.get());
         Ok(())
     }
-    fn copy_pixels(&self, convertisseur: &Objet, pas: u32, sortie: &mut [u8]) -> Result<(), Hresult> {
+    fn copy_pixels(
+        &self,
+        convertisseur: &Objet,
+        pas: u32,
+        sortie: &mut [u8],
+    ) -> Result<(), Hresult> {
         let mut m = self.m();
         m.appel(80);
-        for x in [convertisseur.0.id.into(), 0, pas.into(), sortie.len() as i64] {
+        for x in [
+            convertisseur.0.id.into(),
+            0,
+            pas.into(),
+            sortie.len() as i64,
+        ] {
             m.e(x);
         }
         m.reussite()?;

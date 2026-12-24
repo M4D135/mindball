@@ -30,7 +30,11 @@ pub fn identifier_dxgi<D: Direct3d>(
     let adaptateur = ok(d3d.adaptateur1(&base), "IDXGIAdapter1")?;
     let desc = ok(d3d.get_desc1(&adaptateur), "GetDesc1")?;
     // Jusqu'au zéro final ; un nom vide est refusé comme dans l'original.
-    let fin = desc.description.iter().position(|&c| c == 0).unwrap_or(desc.description.len());
+    let fin = desc
+        .description
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(desc.description.len());
     let nom = String::from_utf16_lossy(&desc.description[..fin]);
     if nom.is_empty() {
         return execution("Nom DXGI");
@@ -50,7 +54,11 @@ pub fn identifier_dxgi<D: Direct3d>(
     if ligne.len() >= 768 {
         return execution("Ligne DXGI incomplete");
     }
-    Ok(IdentiteDxgi { adaptateur, ligne, refus })
+    Ok(IdentiteDxgi {
+        adaptateur,
+        ligne,
+        refus,
+    })
 }
 
 #[cfg(test)]

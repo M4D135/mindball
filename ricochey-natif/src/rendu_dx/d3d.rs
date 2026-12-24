@@ -283,8 +283,11 @@ pub trait Direct3d {
         gpu: &Self::Gpu,
         code: &Self::Code,
     ) -> Result<Self::Sommet, Hresult>;
-    fn create_pixel_shader(&self, gpu: &Self::Gpu, code: &Self::Code)
-    -> Result<Self::Pixel, Hresult>;
+    fn create_pixel_shader(
+        &self,
+        gpu: &Self::Gpu,
+        code: &Self::Code,
+    ) -> Result<Self::Pixel, Hresult>;
     fn create_input_layout(
         &self,
         gpu: &Self::Gpu,
@@ -318,11 +321,8 @@ pub trait Direct3d {
         gpu: &Self::Gpu,
         d: &DescFiltre,
     ) -> Result<Self::Filtre, Hresult>;
-    fn create_texture_2d(
-        &self,
-        gpu: &Self::Gpu,
-        d: &DescTexture,
-    ) -> Result<Self::Texture, Hresult>;
+    fn create_texture_2d(&self, gpu: &Self::Gpu, d: &DescTexture)
+    -> Result<Self::Texture, Hresult>;
     fn create_render_target_view(
         &self,
         gpu: &Self::Gpu,
@@ -345,7 +345,13 @@ pub trait Direct3d {
     fn update_buffer(&self, c: &Self::Commandes, tampon: &Self::Tampon, donnees: &[u8]);
     /// `UpdateSubresource` du premier niveau d'une texture, `pas` octets par
     /// ligne.
-    fn update_texture(&self, c: &Self::Commandes, texture: &Self::Texture, donnees: &[u8], pas: u32);
+    fn update_texture(
+        &self,
+        c: &Self::Commandes,
+        texture: &Self::Texture,
+        donnees: &[u8],
+        pas: u32,
+    );
     fn generate_mips(&self, c: &Self::Commandes, vue: Option<&Self::VueSource>);
     fn om_set_render_targets(
         &self,
@@ -422,8 +428,12 @@ pub trait Direct3d {
     fn get_desc(&self, texture: &Self::Texture) -> DescTexture;
 
     /// `ResizeBuffers` avec la taille seule : nombre, format et drapeaux à zéro.
-    fn resize_buffers(&self, chaine: &Self::Chaine, largeur: u32, hauteur: u32)
-    -> Result<(), Hresult>;
+    fn resize_buffers(
+        &self,
+        chaine: &Self::Chaine,
+        largeur: u32,
+        hauteur: u32,
+    ) -> Result<(), Hresult>;
     fn get_buffer(&self, chaine: &Self::Chaine, rang: u32) -> Result<Self::Texture, Hresult>;
     fn present(&self, chaine: &Self::Chaine, intervalle: u32, drapeaux: u32)
     -> Result<(), Hresult>;
@@ -489,7 +499,9 @@ pub enum Erreur {
 impl std::fmt::Display for Erreur {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Systeme(code, operation) => write!(f, "{operation} (HRESULT {:#010x})", *code as u32),
+            Self::Systeme(code, operation) => {
+                write!(f, "{operation} (HRESULT {:#010x})", *code as u32)
+            }
             Self::Execution(texte) => f.write_str(texte),
         }
     }

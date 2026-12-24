@@ -5,7 +5,7 @@
 //! Sous Windows, devant le vrai : `rendu_dx_c1 warp …` rend hors écran et le
 //! flux porte les images relues (`controles/essai-warp-rendu-dx.sh`).
 use ferro_rendu::V4;
-use ricochey::effets::Effets;
+use ricochey::effets::{Effets, Motif};
 use ricochey::infini::Plateforme;
 use ricochey::modes::Mode;
 use ricochey::nombres::lerp_std;
@@ -29,7 +29,9 @@ const W: Plateforme = Plateforme::Windows;
 #[rustfmt::skip]
 const MATIERES: [&str; 12] = ["brushed_steel", "", "carbon_fiber", "led_tiles", "gold_foil", "glazed_brick",
     "copper_patina", "chrome_panels", "ceramic_pearl", "bamboo_slats", "gold_plaster", "riveted_steel"];
-const FORMES_TROU: [&str; 8] = ["rect", "rect", "round", "round", "triangle", "losange", "circle", ""];
+const FORMES_TROU: [&str; 8] = [
+    "rect", "rect", "round", "round", "triangle", "losange", "circle", "",
+];
 const ANGLES_TROU: [f32; 6] = [0., 0., 0., 30., -45., 90.];
 const LARGEURS: [f32; 4] = [1280., 1100., 640., 720.];
 const HAUTEURS: [f32; 4] = [720., 690., 400., 1280.];
@@ -47,8 +49,16 @@ const SURFACES_OBJET: [Surface; 12] = [Surface::Obstacle, Surface::Obstacle, Sur
     Surface::Fer, Surface::Ligne, Surface::Etincelle, Surface::Verre, Surface::Fissure, Surface::Ruban, Surface::Tube,
     Surface::Vegetal];
 const MOTIFS: [f32; 12] = [0., 3., 8., 9., 15.5, 16., 24., 32., 33., 39.5, 40., 56.];
-const FENETRES: [(u32, u32); 8] =
-    [(1280, 720), (1100, 690), (440, 680), (800, 600), (640, 400), (720, 1280), (1600, 900), (640, 414)];
+const FENETRES: [(u32, u32); 8] = [
+    (1280, 720),
+    (1100, 690),
+    (440, 680),
+    (800, 600),
+    (640, 400),
+    (720, 1280),
+    (1600, 900),
+    (640, 414),
+];
 #[rustfmt::skip]
 const CAPSULES: [GenreBonus; 12] = [GenreBonus::Vie, GenreBonus::Multi, GenreBonus::Grande, GenreBonus::Bouclier,
     GenreBonus::Double, GenreBonus::Colle, GenreBonus::Brouillard, GenreBonus::Ganja, GenreBonus::RealiteRouge,
@@ -56,8 +66,12 @@ const CAPSULES: [GenreBonus; 12] = [GenreBonus::Vie, GenreBonus::Multi, GenreBon
 #[rustfmt::skip]
 const BORDS: [f32; 14] = [0., -0., 1., -1., 0.5, 40., 260., 420., 1e-30, 1e30, -1e30, f32::INFINITY,
     f32::NEG_INFINITY, f32::NAN];
-const CODES: [Hresult; 4] =
-    [E_FAIL, 0x887a_0005_u32 as i32, 0x8007_000e_u32 as i32, 0x8007_0057_u32 as i32];
+const CODES: [Hresult; 4] = [
+    E_FAIL,
+    0x887a_0005_u32 as i32,
+    0x8007_000e_u32 as i32,
+    0x8007_0057_u32 as i32,
+];
 
 const fn v4(x: f32, y: f32, z: f32, w: f32) -> V4 {
     V4([x, y, z, w])
@@ -119,15 +133,35 @@ impl Options3d<'_> {
         }
     }
 }
-fn poser(c: &mut Scene, forme: Forme, surface: Surface, mut p: V4, t: V4, teinte: V4, slot: i32) -> &mut Pose {
+fn poser(
+    c: &mut Scene,
+    forme: Forme,
+    surface: Surface,
+    mut p: V4,
+    t: V4,
+    teinte: V4,
+    slot: i32,
+) -> &mut Pose {
     p.0[3] = surface as i32 as f32;
-    let pose = Pose { centre: p, taille: t, teinte, ..Default::default() };
-    c.objets.push(Dessin { pose, forme, secteur: slot, porte: -1 });
+    let pose = Pose {
+        centre: p,
+        taille: t,
+        teinte,
+        ..Default::default()
+    };
+    c.objets.push(Dessin {
+        pose,
+        forme,
+        secteur: slot,
+        porte: -1,
+    });
     let dernier = c.objets.len() - 1;
     &mut c.objets[dernier].pose
 }
 fn tableau(w: u32, h: u32, germe: u32) -> Vec<u8> {
-    (0..w as usize * h as usize * 4).map(|i| (i as u32).wrapping_mul(31).wrapping_add(germe) as u8).collect()
+    (0..w as usize * h as usize * 4)
+        .map(|i| (i as u32).wrapping_mul(31).wrapping_add(germe) as u8)
+        .collect()
 }
 
 impl<D: Direct3d + Clone> Banc<D> {
@@ -215,7 +249,11 @@ impl<D: Direct3d + Clone> Banc<D> {
             Erreur::Execution(t) => {
                 self.octet(2);
                 // Le texte du vrai compilateur n'est pas comparé.
-                let t = if cfg!(windows) && t.contains("error X") { "compilation" } else { t };
+                let t = if cfg!(windows) && t.contains("error X") {
+                    "compilation"
+                } else {
+                    t
+                };
                 self.texte(t);
             }
         }
@@ -264,19 +302,41 @@ impl<D: Direct3d + Clone> Banc<D> {
         let rotation = self.parmi(&ANGLES_TROU);
         let (x, y) = (self.reel(-180., 180.), self.reel(-90., 90.));
         let (largeur, hauteur) = (self.reel(90., 330.), self.reel(80., 260.));
-        Trou { forme, rotation, x, y, largeur, hauteur, ..Trou::default() }
+        Trou {
+            forme,
+            rotation,
+            x,
+            y,
+            largeur,
+            hauteur,
+            ..Trou::default()
+        }
     }
     /// Un couloir de 420 × 260 vu de z = oeil, avec ce que le moteur sait
     /// dessiner. `riche` ajoute des objets transparents à égalité de profondeur.
     fn fabriquer(&mut self, riche: bool) -> Scene {
         let mut c = Scene::default();
         let oeil = self.reel(0., 9000.);
-        c.vue.projection = v4(self.parmi(&LARGEURS), self.parmi(&HAUTEURS), self.reel(300., 700.), 0.);
+        c.vue.projection = v4(
+            self.parmi(&LARGEURS),
+            self.parmi(&HAUTEURS),
+            self.reel(300., 700.),
+            0.,
+        );
         c.vue.monde = v4(420., 260., oeil + self.reel(300., 700.), 0.);
-        c.vue.ambiance = v4(self.reel(0., 1.), self.reel(0., 1.), 0., if self.sur(6) { 1. } else { 0. });
+        c.vue.ambiance = v4(
+            self.reel(0., 1.),
+            self.reel(0., 1.),
+            0.,
+            if self.sur(6) { 1. } else { 0. },
+        );
         c.vue.neon = self.couleur();
-        c.vue.oeil =
-            v4(self.reel(-60., 60.), self.reel(-40., 40.), oeil, if self.sur(3) { 12000. } else { 0. });
+        c.vue.oeil = v4(
+            self.reel(-60., 60.),
+            self.reel(-40., 40.),
+            oeil,
+            if self.sur(3) { 12000. } else { 0. },
+        );
         c.reflet.sections = v4(self.reel(0., 1.), if self.sur(2) { 1. } else { 0. }, 0., 0.);
         c.reflet.raquette = self.couleur();
         if !self.sur(3) {
@@ -308,10 +368,22 @@ impl<D: Direct3d + Clone> Banc<D> {
                 if !self.sur(8) {
                     let t = v4(if self.sur(9) { 9. } else { 4. }, 520., longueur, 0.);
                     let teinte = self.couleur();
-                    poser(&mut c, Forme::Bloc, Surface::Paroi, v4(cote * 420., 0., z, 0.), t, teinte, k);
+                    poser(
+                        &mut c,
+                        Forme::Bloc,
+                        Surface::Paroi,
+                        v4(cote * 420., 0., z, 0.),
+                        t,
+                        teinte,
+                        k,
+                    );
                 }
                 if !self.sur(8) {
-                    let surface = if cote < 0. { Surface::Paroi } else { Surface::Sol };
+                    let surface = if cote < 0. {
+                        Surface::Paroi
+                    } else {
+                        Surface::Sol
+                    };
                     let (centre, t) = (v4(0., cote * 260., z, 0.), v4(840., 4., longueur, 0.));
                     let teinte = self.couleur();
                     poser(&mut c, Forme::Bloc, surface, centre, t, teinte, k);
@@ -321,6 +393,44 @@ impl<D: Direct3d + Clone> Banc<D> {
                 let teinte = self.couleur();
                 let (centre, t) = (v4(0., 250., z, 0.), v4(840., 6., 30., 0.));
                 poser(&mut c, Forme::Bloc, Surface::Cadre, centre, t, teinte, k);
+            }
+            // Cloisons minces hors des parois : ni peau de capsule, ni relief.
+            if self.sur(6) {
+                let centre = v4(self.parmi(&BORDS_X) * 0.5, 0., z, 0.);
+                let teinte = self.couleur();
+                poser(
+                    &mut c,
+                    Forme::Bloc,
+                    Surface::Paroi,
+                    centre,
+                    v4(4., 520., longueur, 0.),
+                    teinte,
+                    k,
+                );
+            }
+            if self.sur(6) {
+                let teinte = self.couleur();
+                let (centre, t) = (v4(0., 100., z, 0.), v4(840., 4., longueur, 0.));
+                poser(&mut c, Forme::Bloc, Surface::Sol, centre, t, teinte, k);
+            }
+        }
+        // Onde qui n'effleure que le bout de la première paroi de droite : moins
+        // d'un centième de relief, que le moteur ne découpe pas.
+        if self.sur(12) {
+            let droite = c
+                .objets
+                .iter()
+                .find(|o| o.pose.centre.0[0] == 420. && o.pose.taille.0[0] == 4.);
+            if let Some(p) = droite.map(|o| o.pose) {
+                let age = 0.5f32;
+                let rayon = 2030. * (age - 0.001) + 52.;
+                c.reflet.onde = v4(
+                    418.,
+                    0.,
+                    p.centre.0[2] + p.taille.0[2] * 0.5 + rayon - 0.005,
+                    age,
+                );
+                c.reflet.onde_bis = V4::default();
             }
         }
         // Portes : la clé retrouve leur maillage d'une image à l'autre.
@@ -345,13 +455,21 @@ impl<D: Direct3d + Clone> Banc<D> {
             let teinte = self.couleur();
             let (t, slot) = (v4(840., 520., g.epaisseur, 0.), self.entier(2));
             let p = poser(&mut c, Forme::Bloc, Surface::Porte, centre, t, teinte, slot);
-            p.teinte.0[3] = if self.sur(4) { self.reel(0.3, 0.99) } else { 1. };
+            p.teinte.0[3] = if self.sur(4) {
+                self.reel(0.3, 0.99)
+            } else {
+                1.
+            };
             let dernier = c.objets.len() - 1;
             c.objets[dernier].porte = c.portes.len() as i32;
             c.portes.push(g);
         }
         // Objets : toutes les formes, pleines ou transparentes, verre et fissures.
-        let n_objets = if riche { 30 + self.entier(120) } else { self.entier(14) };
+        let n_objets = if riche {
+            30 + self.entier(120)
+        } else {
+            self.entier(14)
+        };
         for _ in 0..n_objets {
             let forme = FORMES[self.entier(FORMES.len() as i32) as usize];
             let surface = self.parmi(&SURFACES_OBJET);
@@ -361,12 +479,31 @@ impl<D: Direct3d + Clone> Banc<D> {
                 oeil + self.reel(-200., 6000.)
             };
             let centre = v4(self.reel(-400., 400.), self.reel(-250., 250.), z, 0.);
-            let t = v4(self.reel(4., 90.), self.reel(4., 90.), self.reel(4., 300.), 0.);
+            let t = v4(
+                self.reel(4., 90.),
+                self.reel(4., 90.),
+                self.reel(4., 300.),
+                0.,
+            );
             let teinte = self.couleur();
             let slot = self.entier(2);
-            let angles = v4(self.reel(-180., 180.), self.reel(-180., 180.), self.reel(-180., 180.), 0.);
-            let opacite = if self.sur(if riche { 2 } else { 4 }) { self.reel(0., 0.99) } else { 1. };
-            let matiere = v4(self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 2.), self.reel(0., 8.));
+            let angles = v4(
+                self.reel(-180., 180.),
+                self.reel(-180., 180.),
+                self.reel(-180., 180.),
+                0.,
+            );
+            let opacite = if self.sur(if riche { 2 } else { 4 }) {
+                self.reel(0., 0.99)
+            } else {
+                1.
+            };
+            let matiere = v4(
+                self.reel(0., 1.),
+                self.reel(0., 1.),
+                self.reel(0., 2.),
+                self.reel(0., 8.),
+            );
             let p = poser(&mut c, forme, surface, centre, t, teinte, slot);
             p.angles = angles;
             p.teinte.0[3] = opacite;
@@ -386,10 +523,21 @@ impl<D: Direct3d + Clone> Banc<D> {
                 n += 1;
             }
         }
-        let dose = if self.sur(8) { 0.0005 } else { self.reel(0.01, 1.) };
+        let dose = if self.sur(8) {
+            0.0005
+        } else if self.sur(8) {
+            0.0015
+        } else {
+            self.reel(0.01, 1.)
+        };
         v.dose = v4(dose, self.reel(0., 20.), self.parmi(&MOTIFS), n as f32);
         v.reglages.0[0] = if self.sur(2) { 1. } else { 0. };
-        v.glyphes = v4(self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 1.));
+        v.glyphes = v4(
+            self.reel(0., 1.),
+            self.reel(0., 1.),
+            self.reel(0., 1.),
+            self.reel(0., 1.),
+        );
         v
     }
     fn oeil_fabrique(&mut self, c: &Scene) -> Vec<Pose> {
@@ -418,16 +566,36 @@ impl<D: Direct3d + Clone> Banc<D> {
         if self.sur(2) {
             return r;
         }
-        r.profil = v4(self.reel(0., 1.), self.reel(0., 600.), self.entier(24) as f32, self.entier(7) as f32);
+        r.profil = v4(
+            self.reel(0., 1.),
+            self.reel(0., 600.),
+            self.entier(24) as f32,
+            self.entier(7) as f32,
+        );
         r.signature = self.couleur();
         for b in &mut r.billes {
-            *b = v4(self.reel(0., 1.), self.reel(0., 1.), self.reel(0.075, 0.3), 0.);
+            *b = v4(
+                self.reel(0., 1.),
+                self.reel(0., 1.),
+                self.reel(0.075, 0.3),
+                0.,
+            );
         }
         for q in &mut r.cadres {
-            *q = v4(self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 0.2), self.reel(0., 0.2));
+            *q = v4(
+                self.reel(0., 1.),
+                self.reel(0., 1.),
+                self.reel(0., 0.2),
+                self.reel(0., 0.2),
+            );
         }
         for q in &mut r.sas {
-            *q = v4(self.reel(0., 1.), self.reel(0., 1.), self.reel(0., 0.5), self.reel(0., 0.5));
+            *q = v4(
+                self.reel(0., 1.),
+                self.reel(0., 1.),
+                self.reel(0., 0.5),
+                self.reel(0., 0.5),
+            );
         }
         r
     }
@@ -459,12 +627,26 @@ impl<D: Direct3d + Clone> Banc<D> {
         let oeil = self.oeil_fabrique(c);
         let vision = self.vision_fabriquee();
         if self.sur(3) {
-            let position =
-                v4(self.reel(-400., 400.), self.reel(-250., 250.), self.reel(0., 9000.), self.reel(0., 1.));
+            let position = v4(
+                self.reel(-400., 400.),
+                self.reel(-250., 250.),
+                self.reel(0., 9000.),
+                self.reel(0., 1.),
+            );
             let teinte = self.couleur();
             m.lumiere(position, teinte);
         }
-        let o = Options3d { relief, miroir, cockpit, presenter, ferrures, eclairage, volume, oeil: &oeil, vision };
+        let o = Options3d {
+            relief,
+            miroir,
+            cockpit,
+            presenter,
+            ferrures,
+            eclairage,
+            volume,
+            oeil: &oeil,
+            vision,
+        };
         let reussi = self.tenter(m.rendre(c, &o.image())).is_some();
         self.compteurs(m);
         reussi
@@ -510,7 +692,8 @@ impl<D: Direct3d + Clone> Banc<D> {
         v.effets.pas(p, n, v.confort);
         if v.presentation {
             let vision = v.effets.dose_capsule(v.confort) > 0.001;
-            v.realisateur.pas(p, true, v.confort, v.w.into(), v.h.into(), vision);
+            v.realisateur
+                .pas(p, true, v.confort, v.w.into(), v.h.into(), vision);
         }
     }
     /// Une image, comme Application::dessiner. Les réglages d'atelier sont
@@ -525,13 +708,21 @@ impl<D: Direct3d + Clone> Banc<D> {
         if !jeu_normal {
             v.suivi = VueSasMobile::default();
         }
-        let o = Options { confort: v.confort, ajuster_portrait: jeu_normal, ..Options::default() };
+        let o = Options {
+            confort: v.confort,
+            ajuster_portrait: jeu_normal,
+            ..Options::default()
+        };
         let suivi = jeu_normal.then_some(&mut v.suivi);
-        v.cadre.construire(&v.jeu, v.w as f32, v.h as f32, &o, Some(&v.effets), suivi);
+        v.cadre
+            .construire(&v.jeu, v.w as f32, v.h as f32, &o, Some(&v.effets), suivi);
         // Le son n'est pas de ce banc : sa phase est tirée.
         let vibre = !v.confort && self.sur(2);
-        v.tempo =
-            if v.confort { 0. } else { lerp_std(v.tempo, if vibre { 1. } else { 0. }, 0.25) };
+        v.tempo = if v.confort {
+            0.
+        } else {
+            lerp_std(v.tempo, if vibre { 1. } else { 0. }, 0.25)
+        };
         v.cadre.reflet.rythme = v4(self.reel(0., 1.), self.reel(0., 1.), v.tempo, 0.);
         let lampe = v.effets.lumiere(v.confort);
         m.lumiere(lampe.position, lampe.teinte);
@@ -546,14 +737,26 @@ impl<D: Direct3d + Clone> Banc<D> {
         }
         // Atelier : mêmes fonctions avec les réglages contraires.
         if self.sur(8) {
-            let volume =
-                volume_capsule(&v.cadre, &v.effets, !v.confort, !teinte_capsule, !transe_forte, !vert_dub);
+            let volume = volume_capsule(
+                &v.cadre,
+                &v.effets,
+                !v.confort,
+                !teinte_capsule,
+                !transe_forte,
+                !vert_dub,
+            );
             self.vider_volume(&volume);
             let vision = refraction(&v.cadre, &v.jeu, &v.effets, !v.confort, !transe_forte);
             self.vider_vision(&vision);
         }
-        let mut volume =
-            volume_capsule(&v.cadre, &v.effets, v.confort, teinte_capsule, transe_forte, vert_dub);
+        let mut volume = volume_capsule(
+            &v.cadre,
+            &v.effets,
+            v.confort,
+            teinte_capsule,
+            transe_forte,
+            vert_dub,
+        );
         let bleue = v.effets.capsule_son == GenreBonus::RealiteBleue;
         if v.effets.capsule_active() && bleue && teinte_capsule && gravure {
             let phase = self.reel(0., 1.);
@@ -564,8 +767,11 @@ impl<D: Direct3d + Clone> Banc<D> {
             v.cadre.reflet.arcade.0[0] = 0.;
             v.cadre.reflet.optique = V4::default();
         }
-        let motif =
-            if dessiner_oeil { sas::oeil(&v.cadre, &v.effets, v.confort, W) } else { Vec::new() };
+        let motif = if dessiner_oeil {
+            sas::oeil(&v.cadre, &v.effets, v.confort, W)
+        } else {
+            Vec::new()
+        };
         let optique = if refracter {
             refraction(&v.cadre, &v.jeu, &v.effets, v.confort, transe_forte)
         } else {
@@ -578,7 +784,8 @@ impl<D: Direct3d + Clone> Banc<D> {
         if v.presentation && !v.confort && format && v.effets.dose_capsule(false) <= 0.001 {
             self.b(m.preparer_exterieur_demo());
             let z = realisation::position_navette(&v.jeu);
-            let fait = m.rendre_exterieur_demo(&v.cadre, &v.realisateur.plan, z, avec_cockpit, presenter);
+            let fait =
+                m.rendre_exterieur_demo(&v.cadre, &v.realisateur.plan, z, avec_cockpit, presenter);
             let exterieur = self.tenter(fait).unwrap_or(false);
             self.b(exterieur);
             if exterieur {
@@ -602,7 +809,10 @@ impl<D: Direct3d + Clone> Banc<D> {
     fn commander(&mut self, p: &Partie, style: i32, cible: &mut V, turbo: &mut bool) -> Commandes {
         let e = p.etat();
         match style {
-            0 => Commandes { lancer: e.ball_stuck, ..p.pilote() },
+            0 => Commandes {
+                lancer: e.ball_stuck,
+                ..p.pilote()
+            },
             1 => {
                 let mut c = p.pilote();
                 c.lancer = e.ball_stuck && self.sur(30);
@@ -619,12 +829,23 @@ impl<D: Direct3d + Clone> Banc<D> {
                 c.avance |= *turbo;
                 c
             }
-            2 => Commandes { avance: true, ..repos() },
+            2 => Commandes {
+                avance: true,
+                ..repos()
+            },
             _ => p.pilote_presentation(),
         }
     }
     /// Un trajet joué et dessiné. Les vies rendues laissent des fissures.
-    fn jouer(&mut self, m: &mut Moteur<D>, v: &mut Vol, style: i32, n: i32, cadence: i32, capture: i32) {
+    fn jouer(
+        &mut self,
+        m: &mut Moteur<D>,
+        v: &mut Vol,
+        style: i32,
+        n: i32,
+        cadence: i32,
+        capture: i32,
+    ) {
         let (mut cible, mut turbo) = (V::NUL, false);
         for t in 0..n {
             let c = self.commander(&v.jeu, style, &mut cible, &mut turbo);
@@ -684,7 +905,9 @@ impl<D: Direct3d + Clone> Banc<D> {
         self.b(lance);
     }
     fn creer(&mut self, fenetre: isize, warp: bool) -> Option<Moteur<D>> {
-        let reglages = Reglages { file_courte: self.file_courte };
+        let reglages = Reglages {
+            file_courte: self.file_courte,
+        };
         let m = Moteur::nouveau(self.d3d.clone(), fenetre, warp, &self.ressources, reglages);
         let m = self.tenter(m);
         self.bilan();
@@ -697,7 +920,9 @@ impl<D: Direct3d + Clone> Banc<D> {
     }
     fn parties(&mut self, n: i32, warp: bool) {
         for k in 0..n {
-            let Some(mut m) = self.creer(self.fenetre_banc(k % 3 != 0), warp) else { continue };
+            let Some(mut m) = self.creer(self.fenetre_banc(k % 3 != 0), warp) else {
+                continue;
+            };
             let mut v = self.vol();
             let sorte = k % 7;
             self.lancer(&mut v, sorte);
@@ -709,7 +934,9 @@ impl<D: Direct3d + Clone> Banc<D> {
         }
     }
     fn syntheses(&mut self, n: i32, warp: bool) {
-        let Some(mut m) = self.creer(self.fenetre_banc(true), warp) else { return };
+        let Some(mut m) = self.creer(self.fenetre_banc(true), warp) else {
+            return;
+        };
         let mut dimensionne = false;
         for k in 0..n {
             if k % 40 == 0 {
@@ -726,6 +953,36 @@ impl<D: Direct3d + Clone> Banc<D> {
             for _ in 0..if self.sur(4) { 2 } else { 1 } {
                 self.rendre_fabrique(&mut m, &c);
             }
+            // La même porte, un seul champ changé : son maillage est refait.
+            if !c.portes.is_empty() && self.sur(2) {
+                let mut d = c.clone();
+                let rang = self.entier(d.portes.len() as i32) as usize;
+                let champ = self.entier(10);
+                let g = &mut d.portes[rang];
+                match champ {
+                    0 => g.largeur += 1.,
+                    1 => g.hauteur += 1.,
+                    2 => g.epaisseur += 30.,
+                    _ if champ == 3 || g.trous.is_empty() => {
+                        let h = self.trou_fabrique();
+                        d.portes[rang].trous.push(h);
+                    }
+                    _ => {
+                        let trou = self.entier(g.trous.len() as i32) as usize;
+                        let h = &mut g.trous[trou];
+                        match champ {
+                            4 => h.x += 1.,
+                            5 => h.y += 1.,
+                            6 => h.largeur += 1.,
+                            7 => h.hauteur += 1.,
+                            8 => h.forme = if h.forme == "round" { "rect" } else { "round" }.into(),
+                            _ => h.rotation += 15.,
+                        }
+                    }
+                }
+                self.rendre_fabrique(&mut m, &d);
+                self.rendre_fabrique(&mut m, &c);
+            }
             if dimensionne && k % 25 == 0 {
                 self.relire(&m, k % 50 == 0);
             }
@@ -736,29 +993,82 @@ impl<D: Direct3d + Clone> Banc<D> {
     }
     /// Vue extérieure et caméra d'atelier sur des scènes fabriquées.
     fn exterieurs(&mut self, n: i32, warp: bool) {
-        let Some(mut m) = self.creer(self.fenetre_banc(false), warp) else { return };
+        let Some(mut m) = self.creer(self.fenetre_banc(true), warp) else {
+            return;
+        };
         self.tenter(m.dimensionner(1280, 720));
         self.u(m.triangles_vaisseau_demo());
         self.r(m.nez_vaisseau_demo());
         for k in 0..n {
             let mut c = self.fabriquer(false);
             if !self.sur(8) {
-                (c.vue.projection.0[0], c.vue.projection.0[1], c.vue.ambiance.0[3]) = (1280., 720., 0.);
+                (
+                    c.vue.projection.0[0],
+                    c.vue.projection.0[1],
+                    c.vue.ambiance.0[3],
+                ) = (1280., 720., 0.);
             }
             let oeil = c.vue.oeil.0;
-            const GENRES: [Genre; 5] =
-                [Genre::Cockpit, Genre::Poursuite, Genre::Laterale, Genre::Passage, Genre::Poursuite];
+            const GENRES: [Genre; 5] = [
+                Genre::Cockpit,
+                Genre::Poursuite,
+                Genre::Laterale,
+                Genre::Passage,
+                Genre::Poursuite,
+            ];
             let genre = self.parmi(&GENRES);
-            let z = if self.sur(12) { f32::NAN } else { oeil[2] + self.reel(200., 900.) };
+            let z = if self.sur(12) {
+                f32::NAN
+            } else {
+                oeil[2] + self.reel(200., 900.)
+            };
             let point = |x, y, z| realisation::Point { x, y, z };
             let q = if self.sur(3) {
-                let depuis = point(self.reel(-200., 200.), self.reel(-120., 120.), z - self.reel(300., 700.));
+                let depuis = point(
+                    self.reel(-200., 200.),
+                    self.reel(-120., 120.),
+                    z - self.reel(300., 700.),
+                );
                 realisation::regarder(genre, depuis, point(0., 0., z + 60.), self.reel(300., 700.))
             } else {
-                let oeil = point(self.reel(-300., 300.), self.reel(-200., 200.), z - self.reel(200., 900.));
+                let oeil = point(
+                    self.reel(-300., 300.),
+                    self.reel(-200., 200.),
+                    z - self.reel(200., 900.),
+                );
                 let (lacet, tangage) = (self.reel(-0.6, 0.6), self.reel(-0.4, 0.4));
-                let focale = if self.sur(9) { 0. } else { self.reel(300., 900.) };
-                realisation::Plan { genre, oeil, lacet, tangage, focale }
+                let focale = if self.sur(9) {
+                    0.
+                } else {
+                    self.reel(300., 900.)
+                };
+                realisation::Plan {
+                    genre,
+                    oeil,
+                    lacet,
+                    tangage,
+                    focale,
+                }
+            };
+            // Cadrés mais refusés : visée dans l'axe, puis œil contre la paroi.
+            let q = if self.sur(10) {
+                let oeil = point(0., 0., z - 600.);
+                realisation::Plan {
+                    genre: Genre::Poursuite,
+                    oeil,
+                    lacet: 0.,
+                    tangage: 0.,
+                    focale: 560.,
+                }
+            } else if self.sur(10) {
+                realisation::regarder(
+                    Genre::Laterale,
+                    point(395., 0., z - 500.),
+                    point(0., 0., z + 60.),
+                    560.,
+                )
+            } else {
+                q
             };
             let (cockpit, presenter) = (self.sur(3), self.sur(2));
             let fait = m.rendre_exterieur_demo(&c, &q, z, cockpit, presenter);
@@ -766,8 +1076,16 @@ impl<D: Direct3d + Clone> Banc<D> {
             self.b(fait);
             self.u(m.triangles_vaisseau_demo());
             self.r(m.nez_vaisseau_demo());
-            let demi = windemo::Point { x: c.vue.monde.0[0], y: c.vue.monde.0[1], z: 0. };
-            let position = windemo::Point { x: oeil[0], y: oeil[1], z: oeil[2] };
+            let demi = windemo::Point {
+                x: c.vue.monde.0[0],
+                y: c.vue.monde.0[1],
+                z: 0.,
+            };
+            let position = windemo::Point {
+                x: oeil[0],
+                y: oeil[1],
+                z: oeil[2],
+            };
             let visee = windemo::Point {
                 x: oeil[0] + self.reel(-90., 90.),
                 y: oeil[1] + self.reel(-50., 50.),
@@ -803,7 +1121,11 @@ impl<D: Direct3d + Clone> Banc<D> {
     }
     fn cameras(&mut self, n: i32) {
         for _ in 0..n {
-            let demi = windemo::Point { x: self.nombre(100., 500.), y: self.nombre(60., 300.), z: 0. };
+            let demi = windemo::Point {
+                x: self.nombre(100., 500.),
+                y: self.nombre(60., 300.),
+                z: 0.,
+            };
             let oeil = windemo::Point {
                 x: self.nombre(-450., 450.),
                 y: self.nombre(-280., 280.),
@@ -817,7 +1139,9 @@ impl<D: Direct3d + Clone> Banc<D> {
             let (support, silhouette, confort) = (!self.sur(8), !self.sur(8), self.sur(8));
             let fixe = windemo::fixe(oeil, cible, demi, support, silhouette, confort);
             self.vider_plan(&fixe);
-            self.vider_plan(&windemo::poursuite(cible, demi, support, silhouette, confort));
+            self.vider_plan(&windemo::poursuite(
+                cible, demi, support, silhouette, confort,
+            ));
             let (lacet, tangage) = (self.nombre(-3.2, 3.2), self.nombre(-1.6, 1.6));
             let focale = self.nombre(-10., 900.);
             let controlee = self.sur(2);
@@ -846,11 +1170,113 @@ impl<D: Direct3d + Clone> Banc<D> {
                 oriente
             };
             let c = windemo::clip(
-                q, oeil, largeur, hauteur, demi_h, f, miroir, hauteur_miroir, calme, &plan,
+                q,
+                oeil,
+                largeur,
+                hauteur,
+                demi_h,
+                f,
+                miroir,
+                hauteur_miroir,
+                calme,
+                &plan,
             );
             for x in c {
                 self.r(x);
             }
+        }
+    }
+    /// Constantes de vision sur des scènes et des parties fabriquées.
+    fn visions(&mut self, n: i32) {
+        let mut jeu = Partie::new(false, W);
+        let lance = jeu.demarrer_voyage(0, 0);
+        self.b(lance);
+        const ECHELLES: [f32; 4] = [1., 1., 0.75, 1.3];
+        const MOTIFS_VISION: [Motif; 4] =
+            [Motif::Prisme, Motif::Rangee, Motif::Orbites, Motif::Courant];
+        for _ in 0..n {
+            let mut c = self.fabriquer(false);
+            // Plus de sas que les seize places du volume.
+            let en_plus = if self.sur(4) { self.entier(40) } else { 0 };
+            for i in (1..=en_plus).rev() {
+                let centre = v4(0., 0., c.vue.oeil.0[2] + self.reel(-500., 9000.), 0.);
+                poser(
+                    &mut c,
+                    Forme::Bloc,
+                    Surface::Porte,
+                    centre,
+                    v4(840., 520., 100., 0.),
+                    v4(1., 1., 1., 1.),
+                    0,
+                );
+                let dernier = c.objets.len() - 1;
+                c.objets[dernier].porte = c.portes.len() as i32;
+                let mut g = PorteActive {
+                    cle: i,
+                    largeur: 420.,
+                    hauteur: 260.,
+                    epaisseur: 100.,
+                    trous: Vec::new(),
+                };
+                for _ in 0..self.entier(3) {
+                    let h = self.trou_fabrique();
+                    g.trous.push(h);
+                }
+                c.portes.push(g);
+            }
+            if self.sur(10) {
+                c.vue.monde.0[1] = if self.sur(2) { 0. } else { -1. };
+            }
+            if self.sur(10) {
+                c.vue.projection.0[0] = if self.sur(2) { 0. } else { -3. };
+            }
+            if self.sur(10) {
+                c.vue.projection.0[1] = if self.sur(2) { 0. } else { -5. };
+            }
+            // Virage : l'œil et la raquette près du sas 2.
+            if self.sur(3) {
+                c.vue.oeil = v4(
+                    self.reel(-60., 60.),
+                    self.reel(-40., 40.),
+                    self.reel(11400., 13500.),
+                    12000.,
+                );
+            }
+            let mut e = Effets::default();
+            if !self.sur(6) {
+                e.bonus(self.parmi(&CAPSULES));
+            } else if self.sur(2) {
+                e.accent_arcade(self.parmi(&CAPSULES));
+            }
+            e.arcade = if self.sur(8) { 0. } else { self.reel(0., 1.) };
+            if self.sur(5) {
+                e.duree_vision = self.reel(0.5, 40.);
+            }
+            e.motif = MOTIFS_VISION[self.entier(4) as usize];
+            let oeil = f64::from(c.vue.oeil.0[2]);
+            let travel = if self.sur(6) {
+                oeil - f64::from(self.reel(0., 3.))
+            } else {
+                oeil + f64::from(self.reel(0., 900.))
+            };
+            let (px, py) = (self.reel(-1., 1.), self.reel(-1., 1.));
+            let (tx, ty) = (self.reel(-1., 1.), self.reel(-1., 1.));
+            let jumelle = self.sur(3);
+            let tick = self.entier(100000);
+            let echelle = self.parmi(&ECHELLES);
+            let etat = jeu.etat_mut();
+            etat.travel = travel;
+            etat.paddle = [px.into(), py.into()];
+            etat.twin_paddle = [tx.into(), ty.into()];
+            etat.twin_active = jumelle;
+            etat.tick = tick.into();
+            etat.paddle_bonus_scale = echelle;
+            let (confort, teinte, forte, vert_dub) =
+                (self.sur(5), !self.sur(3), !self.sur(3), !self.sur(3));
+            let volume = volume_capsule(&c, &e, confort, teinte, forte, vert_dub);
+            self.vider_volume(&volume);
+            let vision = refraction(&c, &jeu, &e, confort, forte);
+            self.vider_vision(&vision);
         }
     }
     /// Le tri des objets transparents : `std::sort` de la bibliothèque du
@@ -858,7 +1284,11 @@ impl<D: Direct3d + Clone> Banc<D> {
     fn tris(&mut self, n: i32) {
         const NOMBRES: [i32; 6] = [1, 2, 3, 7, 40, 100000];
         for _ in 0..n {
-            let taille = if self.sur(4) { self.entier(400) } else { self.entier(60) };
+            let taille = if self.sur(4) {
+                self.entier(400)
+            } else {
+                self.entier(60)
+            };
             let cles = self.parmi(&NOMBRES);
             let motif = self.entier(5);
             let mut fondus: Vec<(f32, i32)> = (0..taille)
@@ -904,7 +1334,7 @@ impl Banc<Faux> {
     }
     /// Construction, tailles, tableau de bord et relectures, fenêtre ou non.
     fn moteurs(&mut self) {
-        const TAILLES: [(u32, u32); 10] = [
+        const TAILLES: [(u32, u32); 11] = [
             (0, 0),
             (640, 0),
             (0, 400),
@@ -915,6 +1345,7 @@ impl Banc<Faux> {
             (5, 7),
             (1280, 720),
             (641, 400),
+            (641, 401),
         ];
         for cas in 0..40i32 {
             self.regler(faux::Reglages {
@@ -934,7 +1365,9 @@ impl Banc<Faux> {
             self.e(cas);
             self.b(fenetre);
             self.b(warp);
-            let Some(mut m) = self.creer(self.fenetre_banc(fenetre), warp) else { continue };
+            let Some(mut m) = self.creer(self.fenetre_banc(fenetre), warp) else {
+                continue;
+            };
             self.b(m.warp());
             if self.file_courte {
                 self.tenter_u32(m.latence_warp());
@@ -950,12 +1383,21 @@ impl Banc<Faux> {
                 if w == 0 || h == 0 {
                     continue;
                 }
-                self.tenter(m.rendre(&c, &Image { cockpit: true, ..Default::default() }));
+                self.tenter(m.rendre(
+                    &c,
+                    &Image {
+                        cockpit: true,
+                        ..Default::default()
+                    },
+                ));
                 self.relire(&m, w < 700);
                 let (cw, ch) = (w % 7 + 1, h % 5 + 1);
                 let image = tableau(cw, ch, cas as u32);
                 self.tenter(m.charger_cockpit(cw, ch, (cas % 4 != 1).then_some(&image)));
-                let (w2, h2) = (if cas % 3 != 0 { cw } else { 0 }, if cas % 5 != 0 { ch } else { 0 });
+                let (w2, h2) = (
+                    if cas % 3 != 0 { cw } else { 0 },
+                    if cas % 5 != 0 { ch } else { 0 },
+                );
                 self.tenter(m.charger_cockpit(w2, h2, Some(&image)));
                 let image = Image {
                     relief: false,
@@ -969,6 +1411,11 @@ impl Banc<Faux> {
                 self.tenter(m.rendre(&c, &image));
                 self.bilan();
             }
+            // Tableau de bord dont seule la hauteur, puis seule la largeur change.
+            let bord = tableau(6, 4, 3);
+            for (w, h) in [(5, 3), (5, 4), (5, 4), (6, 4)] {
+                self.tenter(m.charger_cockpit(w, h, Some(&bord)));
+            }
             // Dossier absent : la copie BMP ne s'écrit pas.
             let absent = self.travail.join("absent").join("image.bmp");
             self.tenter_u32(m.couleurs(Some(&absent)));
@@ -978,8 +1425,10 @@ impl Banc<Faux> {
         self.regler(Default::default());
     }
     fn dossiers(parent: &Path) -> Vec<PathBuf> {
-        let mut v: Vec<PathBuf> =
-            std::fs::read_dir(parent).expect("dossier du banc").map(|d| d.expect("entrée").path()).collect();
+        let mut v: Vec<PathBuf> = std::fs::read_dir(parent)
+            .expect("dossier du banc")
+            .map(|d| d.expect("entrée").path())
+            .collect();
         v.sort();
         v
     }
@@ -988,7 +1437,10 @@ impl Banc<Faux> {
     fn ressources_abimees(&mut self) {
         self.regler(Default::default());
         let bonnes = self.ressources.clone();
-        let parent = bonnes.parent().expect("dossier des ressources").to_path_buf();
+        let parent = bonnes
+            .parent()
+            .expect("dossier des ressources")
+            .to_path_buf();
         for d in Self::dossiers(&parent.join("abimees")) {
             self.texte(&d.file_name().expect("nom").to_string_lossy());
             self.ressources = d;
@@ -996,11 +1448,17 @@ impl Banc<Faux> {
         }
         self.ressources = bonnes;
         for k in 1..=20 {
-            self.regler(faux::Reglages { message_compilation: false, panne: k, ..Default::default() });
+            self.regler(faux::Reglages {
+                message_compilation: false,
+                panne: k,
+                ..Default::default()
+            });
             self.creer(0, false);
         }
         self.regler(Default::default());
-        let Some(mut m) = self.creer(0, true) else { return };
+        let Some(mut m) = self.creer(0, true) else {
+            return;
+        };
         self.tenter(m.dimensionner(64, 40));
         for k in 0..70 {
             let mut c = self.fabriquer(false);
@@ -1018,16 +1476,24 @@ impl Banc<Faux> {
         self.bilan();
     }
     fn appareil(&mut self, pilote: u32) -> Option<Appareil<Faux>> {
-        let a = self.d3d.creer_appareil(pilote, &[D3D_FEATURE_LEVEL_11_0], None);
+        let a = self
+            .d3d
+            .creer_appareil(pilote, &[D3D_FEATURE_LEVEL_11_0], None);
         self.e(a.as_ref().err().copied().unwrap_or(S_OK));
         a.ok()
     }
     /// Décodage de PNG de toutes tailles, avec une panne à chaque appel.
     fn surfaces(&mut self) {
         self.regler(Default::default());
-        let dossier = self.ressources.parent().expect("dossier des ressources").join("tailles");
+        let dossier = self
+            .ressources
+            .parent()
+            .expect("dossier des ressources")
+            .join("tailles");
         let fichiers = Self::dossiers(&dossier);
-        let Some(a) = self.appareil(D3D_DRIVER_TYPE_WARP) else { return };
+        let Some(a) = self.appareil(D3D_DRIVER_TYPE_WARP) else {
+            return;
+        };
         {
             let decodeur = Surfaces::nouveau(&self.d3d).expect("décodeur du banc");
             for f in &fichiers {
@@ -1061,7 +1527,11 @@ impl Banc<Faux> {
         // COM ouvert de quatre façons, décodeur refusé.
         for statut_com in [S_OK, 1, RPC_E_CHANGED_MODE, 0x8004_0154_u32 as i32] {
             for panne in [0, 2] {
-                self.regler(faux::Reglages { statut_com, panne, ..Default::default() });
+                self.regler(faux::Reglages {
+                    statut_com,
+                    panne,
+                    ..Default::default()
+                });
                 // Le témoin referme son décodeur avant de noter la réussite.
                 match Surfaces::nouveau(&self.d3d) {
                     Ok(decodeur) => {
@@ -1080,7 +1550,9 @@ impl Banc<Faux> {
     /// Identité DXGI de l'appareil qui dessine.
     fn identites(&mut self) {
         self.regler(Default::default());
-        let Some(a) = self.appareil(D3D_DRIVER_TYPE_HARDWARE) else { return };
+        let Some(a) = self.appareil(D3D_DRIVER_TYPE_HARDWARE) else {
+            return;
+        };
         #[rustfmt::skip]
         const NOMS: [&str; 6] = ["NVIDIA GeForce GTX 1050 Ti", "Microsoft Basic Render Driver", "",
             "Carte « é » ☃ 日本", "Intel(R) UHD Graphics 630", "A"];
@@ -1101,7 +1573,7 @@ impl Banc<Faux> {
                 code_panne: CODES[k % 4],
                 ..Default::default()
             });
-            self.identite(&a.gpu, k % 2 == 0, true);
+            self.identite(&a.gpu, k % 8 < 5, true);
             self.bilan();
         }
         self.regler(Default::default());
@@ -1111,7 +1583,9 @@ impl Banc<Faux> {
     /// Une séance entière, où chaque appel faillible tombera en panne à son
     /// tour.
     fn seance(&mut self, fenetre: isize, warp: bool) {
-        let Some(mut m) = self.creer(fenetre, warp) else { return };
+        let Some(mut m) = self.creer(fenetre, warp) else {
+            return;
+        };
         let mut dimensionne = self.tenter(m.dimensionner(320, 200)).is_some();
         let image = tableau(9, 4, 7);
         self.tenter(m.charger_cockpit(8, 4, Some(&image)));
@@ -1122,7 +1596,11 @@ impl Banc<Faux> {
         for _ in 0..2 {
             self.rendre_fabrique(&mut m, &c);
         }
-        let tout = Image { cockpit: true, ferrures: true, ..Default::default() };
+        let tout = Image {
+            cockpit: true,
+            ferrures: true,
+            ..Default::default()
+        };
         self.tenter(m.rendre(&c, &tout));
         if dimensionne {
             self.relire(&m, true);
@@ -1134,14 +1612,27 @@ impl Banc<Faux> {
         d.vue.oeil = v4(0., 0., 1000., 0.);
         d.vue.monde = v4(420., 260., 1600., 0.);
         let point = |x, y, z| realisation::Point { x, y, z };
-        let q = realisation::regarder(Genre::Poursuite, point(120., -70., 700.), point(0., 0., 1260.), 560.);
+        let q = realisation::regarder(
+            Genre::Poursuite,
+            point(120., -70., 700.),
+            point(0., 0., 1260.),
+            560.,
+        );
         let mut fait = false;
         if let Some(f) = self.tenter(m.rendre_exterieur_demo(&d, &q, 1200., true, true)) {
             fait = f;
         }
         self.b(fait);
-        let suivi = windemo::Point { x: 0., y: 0., z: 1780. };
-        let demi = windemo::Point { x: 420., y: 260., z: 0. };
+        let suivi = windemo::Point {
+            x: 0.,
+            y: 0.,
+            z: 1780.,
+        };
+        let demi = windemo::Point {
+            x: 420.,
+            y: 260.,
+            z: 0.,
+        };
         let plan = windemo::poursuite(suivi, demi, true, true, false);
         if let Some(f) = self.tenter(m.rendre_camera_demo(&d, &plan)) {
             fait = f;
@@ -1174,7 +1665,10 @@ impl Banc<Faux> {
             let depart = self.graine;
             let fenetre = self.fenetre_banc(mode != 1);
             let warp = mode == 2;
-            let base = faux::Reglages { sans_materiel: mode == 3, ..Default::default() };
+            let base = faux::Reglages {
+                sans_materiel: mode == 3,
+                ..Default::default()
+            };
             self.regler(base.clone());
             self.seance(fenetre, warp);
             let total = self.d3d.appels();
@@ -1195,13 +1689,16 @@ impl Banc<Faux> {
 }
 
 fn usage() -> ! {
-    eprintln!("usage : rendu_dx_c1 faux|faux-file-courte|warp|materiel flux graine taille ressources travail scénario…");
+    eprintln!(
+        "usage : rendu_dx_c1 faux|faux-file-courte|warp|materiel flux graine taille ressources travail scénario…"
+    );
     std::process::exit(2);
 }
 fn commun<D: Direct3d + Clone>(b: &mut Banc<D>, nom: &str, k: i32, logiciel: bool) -> bool {
     match nom {
         "cameras" => b.cameras(6000 * k),
         "tris" => b.tris(2500 * k),
+        "visions" => b.visions(4000 * k),
         "parties" => b.parties(7 * k, logiciel),
         "syntheses" => b.syntheses(260 * k, logiciel),
         "exterieurs" => b.exterieurs(120 * k, logiciel),
@@ -1211,7 +1708,18 @@ fn commun<D: Direct3d + Clone>(b: &mut Banc<D>, nom: &str, k: i32, logiciel: boo
 }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [mode, flux, graine, taille, ressources, travail, scenarios @ ..] = &args[..] else { usage() };
+    let [
+        mode,
+        flux,
+        graine,
+        taille,
+        ressources,
+        travail,
+        scenarios @ ..,
+    ] = &args[..]
+    else {
+        usage()
+    };
     let origine: u64 = graine.parse().expect("graine");
     let k: i32 = taille.parse().expect("taille");
     assert!(essais::fixer_graines(0x0123_4567_89ab_cdef));

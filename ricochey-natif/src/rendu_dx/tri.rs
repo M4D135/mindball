@@ -392,7 +392,9 @@ mod tests {
     use super::trier;
     /// Suite fixe, sans dépendance.
     fn suite(graine: &mut u64) -> u64 {
-        *graine = graine.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *graine = graine
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *graine >> 33
     }
     #[test]
@@ -400,7 +402,8 @@ mod tests {
         let mut graine = 7;
         for n in 0..400 {
             for cles in [2, 5, 1000] {
-                let mut v: Vec<(u64, usize)> = (0..n).map(|i| (suite(&mut graine) % cles, i)).collect();
+                let mut v: Vec<(u64, usize)> =
+                    (0..n).map(|i| (suite(&mut graine) % cles, i)).collect();
                 let mut attendu = v.clone();
                 trier(&mut v, |a, b| a.0 > b.0);
                 assert!(v.windows(2).all(|p| p[0].0 >= p[1].0), "{n} {cles}");
@@ -420,8 +423,15 @@ mod tests {
     #[test]
     fn comparateur_incoherent_sans_panique() {
         for n in 0..200 {
-            let mut v: Vec<f32> =
-                (0..n).map(|i| if i % 3 == 0 { f32::NAN } else { (i * 7 % 13) as f32 }).collect();
+            let mut v: Vec<f32> = (0..n)
+                .map(|i| {
+                    if i % 3 == 0 {
+                        f32::NAN
+                    } else {
+                        (i * 7 % 13) as f32
+                    }
+                })
+                .collect();
             trier(&mut v, |a, b| a > b);
             trier(&mut v, |_, _| true);
             assert_eq!(v.len(), n);

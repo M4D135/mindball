@@ -69,9 +69,15 @@ impl<D: Direct3d + Clone> Surfaces<D> {
             let m = max_std(w, h);
             w = max_std(1, w * 512 / m);
             h = max_std(1, h * 512 / m);
-            echelle = verifier(d.create_bitmap_scaler(&self.codec), "Redimensionneur de surface")?;
+            echelle = verifier(
+                d.create_bitmap_scaler(&self.codec),
+                "Redimensionneur de surface",
+            )?;
             let mode = WIC_BITMAP_INTERPOLATION_MODE_FANT;
-            verifier(d.initialiser_echelle(&echelle, &image, w, h, mode), "Conversion vers 512 px")?;
+            verifier(
+                d.initialiser_echelle(&echelle, &image, w, h, mode),
+                "Conversion vers 512 px",
+            )?;
             source = SourceWic::Echelle(&echelle);
         }
         let convertisseur = verifier(d.create_format_converter(&self.codec), "Convertisseur RGBA")?;
@@ -85,7 +91,10 @@ impl<D: Direct3d + Clone> Surfaces<D> {
             "Conversion RGBA",
         )?;
         let mut data = vec![0; w as usize * h as usize * 4];
-        verifier(d.copy_pixels(&convertisseur, w * 4, &mut data), "Lecture de la surface PNG")?;
+        verifier(
+            d.copy_pixels(&convertisseur, w * 4, &mut data),
+            "Lecture de la surface PNG",
+        )?;
         Ok(Pixels { w, h, data })
     }
     /// Texture d'un PNG avec tous ses niveaux, en couleurs (`srgb`) ou en
@@ -106,13 +115,19 @@ impl<D: Direct3d + Clone> Surfaces<D> {
             echantillons: 1,
             usage: D3D11_USAGE_DEFAULT,
             liaisons: D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
-            format: if srgb { DXGI_FORMAT_R8G8B8A8_UNORM_SRGB } else { DXGI_FORMAT_R8G8B8A8_UNORM },
+            format: if srgb {
+                DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+            } else {
+                DXGI_FORMAT_R8G8B8A8_UNORM
+            },
             divers: D3D11_RESOURCE_MISC_GENERATE_MIPS,
             ..Default::default()
         };
         let texture = verifier(d.create_texture_2d(gpu, &t), "Téléversement de la surface")?;
-        let vue =
-            verifier(d.create_shader_resource_view(gpu, &texture), "Vue de la surface Direct3D")?;
+        let vue = verifier(
+            d.create_shader_resource_view(gpu, &texture),
+            "Vue de la surface Direct3D",
+        )?;
         d.update_texture(commandes, &texture, &data, w * 4);
         d.generate_mips(commandes, Some(&vue));
         Ok(vue)

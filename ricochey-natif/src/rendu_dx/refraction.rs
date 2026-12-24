@@ -40,7 +40,13 @@ fn vecteur(v: Zone) -> V4 {
 }
 fn vue(c: &Camera) -> Vue {
     let [largeur, hauteur, focale, _] = c.projection.0;
-    Vue { oeil: zone(c.oeil), largeur, hauteur, focale, monde: c.monde.0[1] }
+    Vue {
+        oeil: zone(c.oeil),
+        largeur,
+        hauteur,
+        focale,
+        monde: c.monde.0[1],
+    }
 }
 /// `optiquebilles::construire` : les premières billes visibles.
 fn billes(s: &Scene) -> ([V4; BILLES], usize) {
@@ -52,7 +58,11 @@ fn billes(s: &Scene) -> ([V4; BILLES], usize) {
         if objet.pose.centre.0[3] as i32 != Surface::Chrome as i32 {
             continue;
         }
-        let r = ricochey_optique_bille(vue(&s.vue), zone(objet.pose.centre), zone(objet.pose.taille));
+        let r = ricochey_optique_bille(
+            vue(&s.vue),
+            zone(objet.pose.centre),
+            zone(objet.pose.taille),
+        );
         if r.z != 0. {
             zones[nombre] = vecteur(r);
             nombre += 1;
@@ -66,9 +76,16 @@ fn passages(s: &Scene) -> [V4; SAS] {
     let (mut sortie, mut n) = ([V4::default(); SAS], 0);
     for o in s.objets.iter().filter(|o| o.porte >= 0) {
         // Une porte absente de la scène n'a pas d'ouverture à protéger.
-        let Some(g) = s.portes.get(o.porte as usize) else { continue };
+        let Some(g) = s.portes.get(o.porte as usize) else {
+            continue;
+        };
         for h in &g.trous {
-            let cadre = Zone { x: h.x, y: h.y, z: h.largeur, w: h.hauteur };
+            let cadre = Zone {
+                x: h.x,
+                y: h.y,
+                z: h.largeur,
+                w: h.hauteur,
+            };
             let face = o.pose.centre.0[2];
             let p = ricochey_optique_passage(vue(&s.vue), cadre, h.rotation, face, g.epaisseur);
             if p.z < 0. {
@@ -91,7 +108,13 @@ fn passages(s: &Scene) -> [V4; SAS] {
 
 /// Constantes de vision de l'image `plan`. Tout reste nul sans dose, ou si la
 /// caméra ne projette rien.
-pub fn refraction(plan: &Scene, jeu: &Partie, e: &Effets, confort: bool, forte: bool) -> Refraction {
+pub fn refraction(
+    plan: &Scene,
+    jeu: &Partie,
+    e: &Effets,
+    confort: bool,
+    forte: bool,
+) -> Refraction {
     let mut r = Refraction::default();
     let dose = e.dose_capsule(confort);
     if dose <= 0.001 {
@@ -108,7 +131,12 @@ pub fn refraction(plan: &Scene, jeu: &Partie, e: &Effets, confort: bool, forte: 
         GenreBonus::Brouillard if forte => 16,
         _ => 0,
     };
-    r.profil = V4([dose, jeu.temps(), (e.motif as i32 + variante) as f32, nombre as f32]);
+    r.profil = V4([
+        dose,
+        jeu.temps(),
+        (e.motif as i32 + variante) as f32,
+        nombre as f32,
+    ]);
     r.signature = e.signature_vision;
     r.billes = masques;
     r.sas = passages(plan);
@@ -124,9 +152,19 @@ pub fn refraction(plan: &Scene, jeu: &Partie, e: &Effets, confort: bool, forte: 
             let z = simulation.travel as f32 + EPAISSEUR_RAQUETTE;
             if ricochey_optique_actif(vue(c), z + EPAISSEUR_RAQUETTE * 0.5) {
                 let cadre = Zone { x, y, z: a, w: a };
-                return vecteur(ricochey_optique_raquette(vue(c), cadre, z, EPAISSEUR_RAQUETTE * 0.5));
+                return vecteur(ricochey_optique_raquette(
+                    vue(c),
+                    cadre,
+                    z,
+                    EPAISSEUR_RAQUETTE * 0.5,
+                ));
             }
-            V4([0.5 + (x - oeil[0]) * l, 0.5 + (y - oeil[1]) * h, a * l, a * h])
+            V4([
+                0.5 + (x - oeil[0]) * l,
+                0.5 + (y - oeil[1]) * h,
+                a * l,
+                a * h,
+            ])
         };
         let [px, py] = simulation.paddle;
         r.cadres[0] = projeter(V::new(px, py));

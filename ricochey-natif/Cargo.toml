@@ -29,14 +29,15 @@ ferro = { path = "../ferro" }
 ferro-rendu = { path = "../rendu" }
 ferro-nuanceurs = { path = "../nuanceurs" }
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = [
   "std", "MTLAllocation", "MTLArgument", "MTLFunctionConstantValues", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandQueue", "MTLCommandEncoder",
   "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLDrawable", "MTLLibrary",
   "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline",
   "MTLResource", "MTLSampler", "MTLVertexDescriptor", "MTLTexture", "MTLTypes"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSString", "NSError", "NSObject", "NSURL", "NSValue"] }
-objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "CAMediaTiming", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSString", "NSError", "NSObject", "NSURL", "NSValue"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CABase", "CALayer", "CATransaction", "CAMediaTiming", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 core-graphics = "0.23.2"

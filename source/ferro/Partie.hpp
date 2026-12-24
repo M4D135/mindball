@@ -5,6 +5,13 @@
 #include "RicocheySimulation.h"
 #include "RepriseVoyage.hpp"
 #include <array>
+#ifdef RICOCHEY_ESSAI
+#include <memory>
+namespace essai { class Moteur; }
+#endif
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/JeuTrip.hpp"
+#endif
 
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
 // Les coordonnées normalisées de la simulation ont Y vers le haut. Les
@@ -22,6 +29,7 @@ struct ContactVisuel {
         int secteur=-1;
         float longueur=3400.f,ouverture=.18f;
         bool electrique=false;
+        int indice=-1; // Dans le secteur du choc, jamais un pointeur.
     } origine{};
 };
 
@@ -40,10 +48,16 @@ public:
     void rejouer();
     // Démo publique : entrée séparée, même moteur, route qualifiée et sans profil.
     static constexpr unsigned secondesPresentation=180;
+    static constexpr unsigned secondesPresentation90=90;
     static constexpr uint64 grainePresentation=0x47731ULL;
     bool demarrerPresentation(int difficulte=1,bool rapide=false);
+    bool demarrerPresentation90(int difficulte=1,bool rapide=false);
     void croisiereRapide(bool active){Simulation.SetCroisiereRapide(active);}
     FRicocheyInputFrame pilotePresentation() const;
+    FRicocheyInputFrame pilotePresentation90() const;
+    bool presentation90() const {return Presentation90;}
+    void prendreEnMainPresentation(){Presentation90=false;}
+    static std::pair<double,double> curseurDepuisRaquette(FVector2D paddle,double largeur,double hauteur);
 
     bool demarrerArcade();
     bool demarrerVoyage(int debutChapitre=0,int polarite=0);
@@ -56,8 +70,12 @@ public:
         return SalleArcade&&chapitre>=0&&chapitre<7&&AncresVoyage[chapitre]==section;
     }
     bool ancreVoyage(int chapitre) const {return ancreVoyage(chapitre,CurrentStageIndex);}
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    double debutVirageVoyage() const;
+#endif
     double longueurVoyage() const {return SalleArcade?LevelPack.TotalSpan():0.0;}
     bool arcade() const { return SalleArcade; }
+    bool avanceSuspendue() const {return SalleArcade&&!SortieArcade&&etat().Travel>=1570.0;}
     int ciblesArcade() const;
     int polariteVoyage() const { return PolariteVoyage; }
     int noyauxDetruits() const;
@@ -122,6 +140,36 @@ public:
     PointVue vueJeuSecurisee(VueSasMobile& suivi,bool confort=false) const;
     int obstructionDemo() const; // 0 = libre, 1 = porte, 2 = obstacle
 
+#ifdef RICOCHEY_ESSAI
+    // Essai « les rebonds qui construisent », à part des modes du jeu.
+    bool demarrerEssai(uint64 graine,unsigned salle);
+    essai::Moteur* essai() const {return Essai.get();}
+#ifdef RICOCHEY_TRIP
+    // Essai « Ricochey Trip » : la vraie simulation du jeu, la règle de trip::courant().
+    bool demarrerTrip(bool encore=false); // encore : on recommence, l'ouverture est plus courte
+    bool enTrip() const {return Trip.actif;}
+    const jeutrip::Etat& jeuTrip() const {return Trip;}
+    uint64 sectionTripAtteinte() const {return PositionInfini;} // la section où il est, pour le journal de séance
+    void appelerObjetTrip(trip::Genre genre); // touches 1, 2 et 3
+    bool passerSortieTrip(){return Trip.actif&&trip::passer(trip::courant());} // un clic passe l'ouverture
+    void preparerFinTrip(); // du couloir vide derrière le joueur, pour que la caméra puisse reculer
+    float reculTrip(bool confort) const; // cm dont la caméra a reculé pendant la fin
+    FRicocheyInputFrame piloteTrip(int scenario); // robot des essais hors écran
+    void absenterTrip(bool absent){Trip.absent=absent;}
+    void viderObjetsTrip(){Trip.objets={};} // photos : le couloir seul
+    bool rateTrip(int scenario) const;
+    void fuirTrip(bool fuit){Trip.fuit=fuit;}
+    int vitresTrip() const {return Simulation.loisTrip().vitres;}
+    FVector2D vitreJumelleTrip(int i) const {return Simulation.vitreJumelleTrip(i);}
+    bool departClair() const {return !Essai&&!Trip.actif&&etat().Stage==0;}
+#else
+    // La première salle du jeu est très claire ; le verre de l'essai demande l'ombre.
+    bool departClair() const {return !Essai&&etat().Stage==0;}
+#endif
+#else
+    bool departClair() const {return etat().Stage==0;}
+#endif
+
     // Un seul pas de 1/120 s. Ne pas appeler pendant la pause.
     void pas(const FRicocheyInputFrame& entree);
     void dimensions(FVector2D demiMonde);
@@ -152,7 +200,13 @@ public:
     bool pris(int i) const { return (i==0&&ancreVoyage(2)&&chargeExpiree())||
         (ancreVoyage(3)&&BalisesRangees)||Simulation.IsPowerUpTaken(i); }
     bool victoire() const { return Victoire; }
-    bool perdu() const { return etat().Lives <= 0; }
+    bool perdu() const {
+#ifdef RICOCHEY_TRIP
+        // Sans vies : la partie finit au second raté dans la pénombre.
+        if(Trip.actif)return trip::finie(trip::courant());
+#endif
+        return etat().Lives <= 0;
+    }
 
     // Les impacts localisés incluent les destructions par perce et les balles
     // secondaires, qui ne produisent pas toutes un événement de simulation.
@@ -162,15 +216,35 @@ public:
     const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
 
 private:
+#ifdef RICOCHEY_ESSAI
+    std::shared_ptr<essai::Moteur> Essai;
+    void pasEssai(const FRicocheyInputFrame& entree);
+    void copierEssai();
+#endif
+#ifdef RICOCHEY_TRIP
+    jeutrip::Etat Trip;
+    void bordsOuvertureTrip(const FRicocheySimulationState& avant); // la boule rebondit sur les bords d'une ouverture
+    void avantPasTrip(FRicocheyInputFrame& commandes);
+    void apresPasTrip();
+    void decalerTrip(float span);
+    float fondTrip() const;      // cm devant la vitre : où la boule fait demi-tour si rien ne l'arrête avant
+    void recalerTraverseesTrip(); // de quel côté de chaque mur et de chaque obstacle est la boule
+    void remurerTrip();          // à l'atterrissage : les murs et les obstacles reviennent devant lui
+    void detourTrip(jeutrip::Objet& o) const; // un objet passe par les ouvertures, jamais au travers d'un mur
+    void eclaterTrip(float x,float y,float z,float large,float haut,float profond); // les morceaux d'un obstacle
+    FRicocheyInputFrame piloteHumainTrip(int scenario); // main humaine simulée (--pilote)
+#endif
     struct Route {double libre;FVector2D axe;int solide;};
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;
     bool PoseForcee=false;
     bool champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee=false,
-                    double debut=0.,double fin=1.,bool stricte=false) const;
+                    double debut=0.,double fin=1.,bool stricte=false,
+                    FVector2D* poussee=nullptr) const;
     void ResetGateTraversalState();
     bool LootEnVol=false;
     int LargeurVitrine=0;
     bool VitrineDemoLoot=false;
+    bool Presentation90=false;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool demarrerPresentationInterne(bool capsules);
     bool JournalPresentationQA=false;
@@ -204,6 +278,8 @@ private:
     bool ChargePriseArchive=false, BalisesRangees=false;
     float Boost = 0;
     int PorteTouchee = -1;
+    int RetoursBloques = 0; // Pilote uniquement, hors sauvegarde.
+    double PlanRetour = 0.;
     int ObstacleTouche = -1;
     TArray<ContactVisuel> ContactsVisuels;
     struct EtatApercu {

@@ -1,5 +1,8 @@
 #pragma once
 #include "Scene.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "OptiqueVirage.hpp"
+#endif
 #include <numbers>
 #include <optional>
 #include <limits>
@@ -11,6 +14,9 @@ inline scene::V boite(float x0,float y0,float x1,float y1){
     return {.5f*(x0+x1),.5f*(y0+y1),.5f*(x1-x0),.5f*(y1-y0)};
 }
 inline std::optional<scene::V> projeter(const scene::Camera& c,const FRicocheyHoleData& h,float z,float epaisseur){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    const float face=z;
+#endif
     z-=c.oeil.z;
     if(z+epaisseur<=2.f||c.monde.y<=0.f||c.projection.x<=0.f||c.projection.y<=0.f)return {};
     // Même rotation et Y que le maillage porte. Projeter les 8 coins
@@ -19,6 +25,12 @@ inline std::optional<scene::V> projeter(const scene::Camera& c,const FRicocheyHo
     const float rx=.5f*(co*h.Width+si*h.Height)+12.f,ry=.5f*(si*h.Width+co*h.Height)+12.f;
     constexpr float inf=std::numeric_limits<float>::infinity();
     float x0=inf,y0=inf,x1=-inf,y1=-inf;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(optiquevirage::actif(c,face+epaisseur)){
+        const auto r=optiquevirage::cadre(c,h.X,h.Y,rx,ry,face,face+epaisseur);
+        x0=r.x;y0=r.y;x1=r.z;y1=r.w;
+    }else
+#endif
     for(float d:{std::max(2.f,z),std::max(2.f,z+epaisseur)}){
         const float sy=.5f*c.projection.z/(c.monde.y*d),sx=sy*c.projection.y/c.projection.x;
         x0=std::min(x0,.5f+(h.X-rx-c.oeil.x)*sx);

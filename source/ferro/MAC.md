@@ -5,6 +5,32 @@ Référence de jeu : Unreal, pas Godot. Le README Unreal distingue Shipping 150
 et Development v21. Les captures natives v21 ne sont pas présentes dans ce checkout ;
 aucune parité visuelle ou sonore n’est revendiquée.
 
+## Candidat local 0.1.11 (build 56)
+
+Cette version réunit le contrôle de la bille collée, le relief d’impact,
+les visions et la musique du Voyage, ainsi que les trois sols d’Infini.
+La démo suit une partie d’Infini. Les plans de poursuite et de passage
+lui sont réservés. En cockpit, la focale reste fixe au franchissement des sas.
+
+Le ZIP local porte le début du commit. Le catalogue d’essai de mise à jour
+emploie le nom attendu `Ricochey-Mac-0.1.11.zip` pour les mêmes octets.
+Conserver la préproduction 0.1.10 (build 55) séparément. Une signature
+ad hoc ne qualifie ni le premier lancement sous Gatekeeper ni une mise à
+jour entre deux applications signées par la même équipe.
+
+La cible directe se construit avec `RICOCHEY_VOYAGE_DIRECT=1`. Elle conserve
+l’identifiant du canal direct, la vérification des mises à jour et les profils
+normaux. Extraire une copie séparée ne suffit donc pas à isoler une partie.
+La commande `Ricochey.app/Contents/MacOS/Ricochey --verifier-demarrage`
+rend quatre images du titre sur texture Metal puis quitte avant la création
+de la fenêtre. Elle n’ouvre ni le profil ni la sortie audio. Le mode
+`--essai` reste réservé au candidat QA séparé.
+
+D bascule le format sur Mac. Dans Voyage, détruire les dernières cibles
+indiquées au cockpit pour ouvrir le sas, puis négocier le virage en section 2.
+À zéro vie, reprendre au dernier point. Si la caisse empêche le service,
+déplacer la raquette. La Démo du titre suit Infini.
+
 ## 0.1.9 (build 54) : orientation, capsules et relief Dub
 
 - **Orientation.** La touche **D** passe en portrait centré sur l’écran

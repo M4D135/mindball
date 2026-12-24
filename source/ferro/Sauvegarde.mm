@@ -32,6 +32,9 @@ bool Profil::lire(){
     options.pleinEcran=lire(@"PleinEcran",0)!=0;
     options.difficulte=std::clamp(lire(@"Difficulte",1),0,2);
     options.croisiereRapide=lire(@"CroisiereRapide",0)==1;
+#ifdef RICOCHEY_TRIP
+    options.avertissement=lire(@"Avertissement",0);
+#endif
     return true;
 }
 
@@ -47,7 +50,11 @@ bool Profil::sauver() const{
         @"Options":@{@"Son":@(options.son),@"Musique":@(options.musique),@"Confort":@(options.confort),
             @"Palette":@(options.palette),@"GrandHUD":@(options.grandHUD),@"Portrait":@(options.portrait),
             @"PleinEcran":@(options.pleinEcran),@"Difficulte":@(options.difficulte),
-            @"CroisiereRapide":@(options.croisiereRapide)}
+            @"CroisiereRapide":@(options.croisiereRapide),
+#ifdef RICOCHEY_TRIP
+            @"Avertissement":@(options.avertissement),
+#endif
+        }
     };
     NSError* erreur=nil;
     auto contenu=[NSPropertyListSerialization dataWithPropertyList:plist

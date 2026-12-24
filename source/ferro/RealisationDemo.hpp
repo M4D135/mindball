@@ -5,7 +5,7 @@
 #include <cmath>
 
 namespace realisationdemo {
-enum class Genre { Cockpit, Poursuite, Laterale, Passage };
+enum class Genre { Cockpit, Poursuite, Laterale, Passage, Baie };
 struct Point {float x=0,y=0,z=0;};
 // La raquette est à Travel. Le pilote reste au poste de pilotage situé
 // derrière elle ; placer l'origine de la coque sur la raquette la traverse.
@@ -110,19 +110,33 @@ inline bool actionBientot(const Partie& p,double secondes){
 
 struct Realisateur {
     Plan plan{};
+    Plan planPrecedent{};
+    float fondu=1.f; // 0..1 : interpolation continue d'entrée sur plan extérieur
     int64 debut=0,prochain=70,jusque=0;
     int section=-1,index=0,cote=-1;
     double borneFixe=0.;
     void nouveau(){*this={};}
     void cockpit(int64 t){
-        if(plan){if(plan.genre==Genre::Passage)cote=-cote;prochain=t+cockpitMinimum;plan={};}
+        if(plan){
+            if(plan.genre==Genre::Passage||plan.genre==Genre::Baie)cote=-cote;
+            prochain=t+cockpitMinimum;plan={};planPrecedent={};fondu=1.f;
+        }
+    }
+    static Plan interpoler(const Plan& a,const Plan& b,float u){
+        const float s=u*u*(3.f-2.f*u);
+        return {b.genre,
+            {std::lerp(a.oeil.x,b.oeil.x,s),std::lerp(a.oeil.y,b.oeil.y,s),std::lerp(a.oeil.z,b.oeil.z,s)},
+            std::lerp(a.lacet,b.lacet,s),std::lerp(a.tangage,b.tangage,s),
+            std::lerp(a.focale,b.focale,s)};
     }
     // Une lecture de la partie après le pas, aucun InputFrame ni mutation.
     void pas(const Partie& p,bool demo,bool confort,double largeur,double hauteur,bool vision){
         const auto& e=p.etat();const auto tick=e.Tick;
         if(!demo||confort||!format(largeur,hauteur)){cockpit(tick);return;}
+        const bool demo90=p.presentation90();
+        const int64 pauseMini=demo90?4*120:cockpitMinimum;
         if(section!=e.Stage){
-            if(section>=0)prochain=std::max(prochain,tick+240);
+            if(section>=0)prochain=std::max(prochain,tick+(demo90?150:240));
             cockpit(tick);section=e.Stage;
         }
         if(rebondPorteur(p)){
@@ -136,8 +150,19 @@ struct Realisateur {
         const float z=positionNavette(p),limite=float(p.monde().X)-52.f;
         if(limite<235.f){cockpit(tick);return;}
         const float aspect=float(largeur/hauteur), demi=float(p.monde().Y);
+        const Plan planCockpit{Genre::Cockpit,{0.f,0.f,float(e.Travel)-p.focale(false)},0.f,0.f,p.focale(false)};
         auto modele=[&](Genre genre,int64 age,double fixe){
-            if(genre==Genre::Poursuite)return regarder(genre,{cote*145.f,-92.f,z-345.f},{0,-10.f,z+24.f},377.f);
+            if(genre==Genre::Poursuite){
+                // Plan continu : respire puis accompagne l'accélération.
+                const float elan=demo90?std::clamp(age/245.f,0.f,1.f):0.f;
+                return regarder(genre,{cote*(145.f-18.f*elan),-92.f+12.f*elan,z-345.f-28.f*elan},{0,-10.f,z+24.f+16.f*elan},377.f);
+            }
+            if(genre==Genre::Baie){
+                // Révélation du décor : cadre la navette comme repère d'échelle devant la baie orbitale.
+                const float u=std::clamp(age/220.f,0.f,1.f);
+                return regarder(genre,{-cote*std::min(215.f,limite),-62.f-16.f*u,z-315.f+35.f*u},
+                                {0.f,-10.f,z+24.f},368.f);
+            }
             if(genre==Genre::Laterale){
                 const float u=std::clamp(age/205.f,0.f,1.f);
                 return regarder(genre,{cote*std::min(300.f,limite),-65.f,z-105.f-65.f*u},{0,-12.f,z+18.f},355.f);
@@ -151,24 +176,40 @@ struct Realisateur {
         };
         if(plan){
             const auto prochaine=modele(plan.genre,tick-debut,borneFixe);
-            const int max=plan.genre==Genre::Passage?165:plan.genre==Genre::Laterale?205:245;
+            const int max=plan.genre==Genre::Passage?165:plan.genre==Genre::Laterale?205:plan.genre==Genre::Baie?220:245;
             if(tick-debut>=max||(plan.genre==Genre::Passage&&z>borneFixe+275.f)||!possible(prochaine,90.f)){
-                cockpit(tick);return;
+                cockpit(tick);if(demo90)prochain=tick+pauseMini;return;
             }
-            plan=prochaine;return;
+            if(demo90&&fondu<1.f){
+                fondu=std::min(1.f,fondu+1.f/42.f);
+                plan=interpoler(planPrecedent,prochaine,fondu);
+            }else plan=prochaine;
+            return;
         }
         if(tick<prochain||tick<jusque)return;
         // Réserver d'abord un plan lisible, pas un aller-retour à l'image
         // au premier rebond ou à la première face rencontrée.
         if(actionBientot(p,.76))return;
-        // Trois angles successifs. Un poste de bord existe avant le
-        // vaisseau et ne se déplace pas quand il passe devant la caméra.
-        constexpr std::array genres{Genre::Poursuite,Genre::Laterale,Genre::Passage};
-        const auto genre=genres[index%genres.size()];
+        // Angles successifs : en Démo 90 s avec baie orbitale, insère la révélation
+        // de la baie comme repère d'échelle en plus de Poursuite/Latérale/Passage.
+        Genre genre=Genre::Poursuite;
+        if(demo90&&p.stage().Theme.BaieSpatiale){
+            constexpr std::array genres90{Genre::Baie,Genre::Poursuite,Genre::Laterale,Genre::Passage};
+            genre=genres90[index%genres90.size()];
+        }else{
+            constexpr std::array genres{Genre::Poursuite,Genre::Laterale,Genre::Passage};
+            genre=genres[index%genres.size()];
+        }
         const double fixe=z+100.;
         const auto essai=modele(genre,0,fixe);
         if(!possible(essai,std::min(570.f,e.Speed*.74f)))return;
-        plan=essai;debut=tick;borneFixe=fixe;++index;
+        if(demo90){
+            planPrecedent=planCockpit;fondu=0.18f;
+            plan=interpoler(planPrecedent,essai,fondu);
+        }else{
+            planPrecedent={};fondu=1.f;plan=essai;
+        }
+        debut=tick;borneFixe=fixe;++index;
     }
 };
 }

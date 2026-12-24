@@ -1,10 +1,20 @@
+#ifdef RICOCHEY_ESSAI
+#include <chrono>
+#include <thread>
+#endif
 #import <Cocoa/Cocoa.h>
 #import <MetalKit/MetalKit.h>
 #import <GameController/GameController.h>
 #import <ImageIO/ImageIO.h>
 #include "Menu.hpp"
 #include "VerreUI.hpp"
-#if !defined(RICOCHEY_STORE_PREFLIGHT)
+#include "VerreConfirmation.hpp"
+#ifdef RICOCHEY_KIT_ISOLE
+#if !defined(RICOCHEY_VOYAGE_DIRECT) || defined(RICOCHEY_QA)
+#error "Le kit isolé doit utiliser la cible jouable sans les scénarios QA génériques."
+#endif
+#include "ProfilEssaiMac.hpp"
+#elif !defined(RICOCHEY_STORE_PREFLIGHT)
 #include "MiseAJour.hpp"
 #endif
 #include "ReliefParoi.hpp"
@@ -13,6 +23,7 @@
 #include "RamureSas.hpp"
 #include "PrismeFractal.hpp"
 #include "Scene.hpp"
+#include "DemoCronus.hpp"
 #include "CockpitMetal.hpp"
 #include "NavetteR01.hpp"
 #include "RealisationDemo.hpp"
@@ -22,13 +33,29 @@
 #include "VitrailVortex.hpp"
 #include "IllusionSol.hpp"
 #include "Son.hpp"
+#include "Pulsation.hpp"
 #include "HorlogeMusique.hpp"
 #include "Portes.hpp"
+#include "ReliefSolide.hpp"
+#include "ReliefPorte.hpp"
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 #include "VolumeCouloir.hpp"
+#include "tests/DefiVolumeRecette.hpp"
+#include "tests/RaccordQA.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "tests/ParcoursVisions.hpp"
+#include "tests/BancRythme.hpp"
+#include "tests/BancDemo.hpp"
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+#include "ViragesLocal.hpp"
+#endif
 #endif
 #include "Profil.hpp"
 #include "VoyageLootUI.hpp"
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+#include "PiloteVoyage.hpp"
+#endif
 #include "Attract.hpp"
 #include "RicocheyGamepadControls.h"
 #include "RicocheyUserSettings.h"
@@ -46,9 +73,33 @@
 struct EntreePadMac {
     FVector2D axe{};
     bool a=false,b=false,menu=false,avanceBis=false,boostBis=false;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    bool y=false;
+#endif
 };
 
 struct Sommet {scene::V p,n;};
+#ifdef RICOCHEY_TRIP
+// La grille de reliefparoi::maillage, chaque sommet écrit une seule fois. Les carreaux sont rangés par
+// bandes de huit : la carte graphique retrouve les sommets de la ligne d'avant au lieu de les refaire.
+struct Maille {
+    id<MTLBuffer> sommets=nil,indices=nil;
+    NSUInteger compte=0;
+    Maille()=default;
+    Maille(id<MTLDevice> gpu,int nt,int nz){
+        std::vector<Sommet> v;
+        for(int j=0;j<=nz;++j)for(int i=0;i<=nt;++i)v.push_back({{float(i)/nt-.5f,float(j)/nz-.5f,0.f,0.f},{0.f,0.f,1.f,0.f}});
+        std::vector<uint16_t> t;
+        const auto n=[&](int i,int j){return uint16_t(j*(nt+1)+i);};
+        for(int b=0;b<nt;b+=8)for(int j=0;j<nz;++j)for(int i=b;i<std::min(nt,b+8);++i)
+            for(auto k:{n(i,j),n(i+1,j),n(i+1,j+1),n(i,j),n(i+1,j+1),n(i,j+1)})t.push_back(k);
+        compte=t.size();
+        sommets=[gpu newBufferWithBytes:v.data() length:v.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
+        indices=[gpu newBufferWithBytes:t.data() length:t.size()*sizeof(uint16_t) options:MTLResourceStorageModeShared];
+        if(!indices)sommets=nil;
+    }
+};
+#endif
 static std::vector<Sommet> cube(){
     std::vector<Sommet> m;
     for(int axe=0;axe<3;++axe) for(float s:{-1.f,1.f})for(int i:{0,1,2,0,2,3}){
@@ -105,6 +156,152 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
     if(!p)throw std::runtime_error(error.localizedDescription.UTF8String);
     return p;
 }
+#ifdef RICOCHEY_TRIP
+// Image des trips : tampon envoyé aux nuanceurs, chargement de leurs fichiers.
+#include "essai/trip/ImageTrip.hpp"
+#include "essai/trip/Avertissement.hpp"
+#include "essai/trip/NuanceursTrip.hpp"
+#include "essai/trip/Solidite.hpp"
+#endif
+#ifdef RICOCHEY_ESSAI
+#include "essai/Cristaux.hpp"
+#endif
+#ifdef RICOCHEY_TRIP
+#include <map>
+#include <string>
+#include "essai/trip/DessinTrip.hpp"
+#include "essai/trip/RelaisSon.hpp"
+#include "essai/trip/Carnet.hpp"
+#endif
+
+#ifdef RICOCHEY_VIRAGES_LOCAL
+// Deux vues du pont, 1 010 images de vol puis le retour au pont.
+// Ne jamais attendre un drawable pour chronométrer le suivant.
+struct PresentationsVirages {
+    struct Image {double debut=0,visible=0;unsigned pas=0;};
+    std::array<Image,1013> serie{};
+    dispatch_group_t groupe=dispatch_group_create();
+    unsigned pleines=0,indisponibles=0;
+    double premiereDemande=0,departAmorce=0;
+    unsigned amorces=0;
+    std::atomic<bool> enAttente{false},visible{false};
+    NSUInteger largeur=0,hauteur=0;
+    bool bilan()const{
+        bool complet=true;
+        double precedent=0;
+        for(size_t i=0;i<serie.size();++i){
+            const auto& im=serie[i];
+            printf("PRESENTATION %zu %u %.9f %.9f\n",i,im.pas,im.debut,im.visible);
+            if(!std::isfinite(im.visible)||im.visible<=precedent||im.visible<im.debut)complet=false;
+            precedent=im.visible;
+        }
+        printf("METAL largeur=%zu hauteur=%zu file_pleine=%u indisponibles=%u cache=%d\n",
+            size_t(largeur),size_t(hauteur),pleines,indisponibles,int(virageslocal::cache()));
+        return complet;
+    }
+};
+#endif
+
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+// Même pilote et mêmes instants que la recette Direct3D. La pose garde le
+// contact résolu par le jeu, y compris les particules et la lumière locale.
+struct OndeMetalQA {
+    static constexpr unsigned ms[]={0,60,140,260,450,1000,1200,260};
+    static constexpr unsigned images=2*std::size(ms);
+    enum Cible {Mur,Obstacle,Porte} cible=Mur;
+    fx::Effets contact;
+    fx::V source{};
+    void preparer(Partie& jeu){
+        jeu=Partie{ERicocheyBareme::Ferro};
+        jeu.fenetre(1100,690);
+        bitume::verifier(jeu.demarrerVoyage(),"Voyage indisponible");
+        const unsigned pas=cible==Obstacle?3441u:cible==Porte?3145u:339u;
+        for(unsigned i=0;i<pas;++i){
+            auto in=jeu.pilote();in.bBoost=false;in.bAdvance=true;
+            if(jeu.etat().bBallStuck){in.bAdvance=false;in.bLaunch=true;}
+            // Vingt commandes de visée pour toucher la face visible du bloc de la section 2.
+            if(jeu.etat().Tick>=1960&&jeu.etat().Tick<1980){in.PaddleX=-.81f;in.PaddleY=-.06f;}
+            jeu.pas(in);contact.pas(jeu,{.4f,.82f,1,1},false);
+        }
+        bool trouve=false;
+        if(cible==Obstacle){
+            const int i=jeu.impactObstacle();
+            bitume::verifier(i>=0&&i<jeu.stage().Obstacles.Num()&&!jeu.casse(i),"Obstacle absent ou cassé");
+            const auto& b=jeu.stage().Obstacles[i];
+            const auto pos=FRicocheyLevelPack::EffectiveObstacleCenter(b,jeu.temps(),jeu.monde());
+            for(const auto& c:jeu.contactsVisuels())if(c.genre==ContactVisuel::Obstacle){
+                const auto p=fx::Effets::impactDecor(jeu,c);
+                if(std::abs(p.z-b.Z)<.1&&std::abs(p.x-pos.X)<=b.Width*.5&&std::abs(p.y-pos.Y)<=b.Height*.5){
+                    source=p;trouve=true;break;
+                }
+            }
+            printf("OBSTACLE i=%d centre=%.3f,%.3f face=%.3f taille=%.3f,%.3f,%.3f\n",
+                i,pos.X,pos.Y,b.Z,b.Width,b.Height,b.Depth);
+        }else if(cible==Porte){
+            const int i=jeu.impactPorte();
+            bitume::verifier(i>=0&&i<jeu.stage().Gates.Num()&&jeu.stage().Gates[i].Holes.Num()==1,
+                "Porte percée absente");
+            for(const auto& c:jeu.contactsVisuels())if(c.genre==ContactVisuel::Porte){
+                source=fx::Effets::impactDecor(jeu,c);
+                trouve=std::abs(source.z-jeu.stage().Gates[i].Z)<.1;break;
+            }
+        }else for(const auto& e:jeu.evenements())if(e.Type==ERicocheySimEvent::WallBounce&&(e.Aux&1)){
+            source=fx::Effets::impactParoi(e,jeu.etat().Travel,jeu.monde());trouve=true;break;
+        }
+        // Isoler le nouveau front sans effacer les autres effets du pas.
+        unsigned neufs=0;
+        for(auto& f:contact.fronts){
+            if(f.age==0.f&&std::hypot(f.origine.x-source.x,f.origine.y-source.y,f.origine.z-source.z)<.02f)++neufs;
+            else f={};
+        }
+        bitume::verifier(trouve&&neufs==1&&jeu.etat().Tick==pas,"Origine réelle du front absente");
+        printf("ONDE section=%d pas=%u source=%.3f,%.3f,%.3f\n",jeu.etat().Stage+1,pas,source.x,source.y,source.z);
+    }
+};
+
+struct VisionsMetalQA {
+    bool plats=false;
+    unsigned attendues()const{return plats?3u:48u;}
+    struct Pose {
+        std::string nom;
+        int ms;
+        Partie jeu;
+        fx::Effets effets;
+        vitrailvortex::Collecte collecte;
+        bool confort=false,decor=false;
+    };
+    std::vector<Pose> poses;
+    void preparer(){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        poses.reserve(plats?3:24);
+        vitrailvortex::Collecte collecte;
+        visionsqa::parcourir([&](const char* nom,int ms,const Partie& jeu,const fx::Effets& effets){
+            // Garder l'événement PowerUp initial et son horloge pour le vrai parcours.
+            if(ms==0)collecte={};
+            collecte.avancer(jeu);
+            bitume::verifier(collecte.active&&collecte.genre==effets.capsuleSon&&
+                jeu.etat().Tick-collecte.tickCollecte==uint64_t(ms)*120/1000,"Collecte incohérente");
+            if(!plats)poses.push_back({nom,ms,jeu,effets,collecte});
+            if(ms!=3500)return;
+            if(!plats)poses.push_back({nom,ms,jeu,effets,collecte,true});
+            // Pose comparative séparée. Le même décor ne transporte ni
+            // les ondes ni les particules des trois sections d'origine.
+            Partie decor{ERicocheyBareme::Ferro};
+            decor.fenetre(1100,690);visionsqa::decor(decor);
+            bitume::verifier(decor.etat().Tick>=420,"Horloge du décor trop courte");
+            fx::Effets vision;vision.bonus(effets.capsuleSon);vision.avancer(3.5f,false);
+            auto origine=collecte;
+            origine.tick=decor.etat().Tick;origine.tickCollecte=origine.tick-420;
+            origine.index=decor.etat().Stage;origine.base=float(decor.etat().Travel);origine.span=decor.stage().Span;
+            poses.push_back({nom,ms,std::move(decor),vision,origine,false,true});
+        });
+        bitume::verifier(poses.size()==(plats?3u:24u),"Parcours des visions incomplet");
+#else
+        bitume::verifier(false,"La recette des visions requiert le candidat Voyage");
+#endif
+    }
+};
+#endif
 
 struct MesureJeu {
     std::mutex verrou;
@@ -133,15 +330,18 @@ struct MesureJeu {
 };
 
 struct PorteGPU {
+    bool dense=false;
     id<MTLBuffer> buffer=nil;
     NSUInteger taille=0;
     float w=0,h=0,profondeur=0;
     TArray<FRicocheyHoleData> trous;
-    bool meme(const scene::PorteActive& porte) const {
+    // jeu : écart permis en cm (l'essai : moins d'un demi-pixel à cette distance ; zéro partout ailleurs).
+    bool meme(const scene::PorteActive& porte,float jeu=0.f) const {
         if(!buffer||w!=porte.largeur||h!=porte.hauteur||profondeur!=porte.epaisseur||trous.Num()!=porte.trous.Num())return false;
         for(int i=0;i<trous.Num();++i){
             const auto& a=trous[i];const auto& b=porte.trous[i];
-            if(a.X!=b.X||a.Y!=b.Y||a.Width!=b.Width||a.Height!=b.Height||a.Shape!=b.Shape||a.Rotation!=b.Rotation)return false;
+            const auto loin=[jeu](auto u,auto v){return jeu>0.f?std::abs(u-v)>jeu:u!=v;};
+            if(loin(a.X,b.X)||loin(a.Y,b.Y)||loin(a.Width,b.Width)||loin(a.Height,b.Height)||a.Shape!=b.Shape||a.Rotation!=b.Rotation)return false;
         }
         return true;
     }
@@ -149,6 +349,9 @@ struct PorteGPU {
 
 @interface Jeu : MTKView<MTKViewDelegate>
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)test;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(RICOCHEY_VOYAGE_VIRAGE)
+-(unsigned)limiteSerieQA;
+#endif
 -(void)fermerPartie;
 -(BOOL)pleinEcranInitial;
 -(void)pleinEcranReel:(BOOL)plein;
@@ -156,6 +359,9 @@ struct PorteGPU {
 -(void)pleinEcranEchoue;
 -(void)dimensionnerFenetre:(BOOL)portrait;
 -(void)perdrePremierPlan;
+#ifdef RICOCHEY_TRIP
+-(void)lancerSansPremierPlan;
+#endif
 @end
 
 @implementation Jeu {
@@ -167,6 +373,7 @@ struct PorteGPU {
     NSUInteger nbCristauxFractals;
     id<MTLBuffer> archeConte[2];
     NSUInteger nbArcheConte[2];
+    musique::Pulsation pulsationVoyage;
     float intensiteTempo, dernierTempsMusical, derniereMesureMusicale,intensiteBasses;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     unsigned variationsBassesQA;
@@ -183,6 +390,11 @@ struct PorteGPU {
     bool voyageInvalide;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool repriseVoyageQA, ecritureVoyageQA, choixVoyageLootQA;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool campagneQA, repriseCourbe;
+    unsigned photosCourbe;
+    std::optional<voyage::loot::Point> gardeCourbe;
+#endif
 #endif
     int dernierStageProfil;
     bool partieProfil;
@@ -214,20 +426,40 @@ struct PorteGPU {
     bool attenteGPU;
     scene::Scene sceneJeu;
     Partie::VueSasMobile suiviSasMobile;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    PiloteVoyage piloteVoyage;
+#endif
     id<MTLCommandQueue> file;
     id<MTLRenderPipelineState> rendu, transparent, renduReflet, refletTransparent, masqueObstacle, masqueReflet, tableau, etalonnage, verrePanneau;
-    id<MTLRenderPipelineState> renduMatiere[3], refletMatiere[3];
+    id<MTLRenderPipelineState> renduMatiere[4], refletMatiere[4];
     bool variantesMatiere;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     bool ondeAxialeQA,captureFrontQA,captureParoiQA,capturePorteQA,captureOuvertureQA,detailAmorceQA;
+    std::optional<OndeMetalQA> ondeMetalQA;
+    std::optional<VisionsMetalQA> visionsMetalQA;
+    bool rythmeMetalQA,demoMetalQA,cronus90MetalQA,cronus90VideoQA;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    std::vector<rythmeqa::Pose> posesRythmeQA;
+    struct CaptureDemo {size_t index;const char* retrait;};
+    std::vector<CaptureDemo> capturesDemoQA;
+    std::vector<demoqa::Pose> referencesDemoQA;
+    struct PoseCronus90 {int tick;std::string nom;bool prendreEnMain=false;};
+    std::vector<PoseCronus90> posesCronus90QA;
+    std::vector<double> cronus90CpuMs,cronus90GpuMs;
+#endif
     unsigned departFrontQA;
     int porteFrontQA;
     NSRect orientationDepartQA,orientationPortraitQA;
 #endif
     id<MTLComputePipelineState> halo;
+#ifdef RICOCHEY_TRIP
+    // Passes plein écran des trips (essai/trip/Voile.metal).
+    id<MTLRenderPipelineState> presencesTrip[6], voileTrip, rideauTrip,cadreVif, solideFondu, solideFonduReflet;
+    id<MTLTexture> sceneZ, sceneVoile, presencesHDR, presencesZ;
+#endif
     id<MTLTexture> sceneHDR, haloHDR, refletHDR, refletZ, sceneMulti, sceneMultiZ;
     NSUInteger echantillons;
-    bool sansRefletQA,sansTableauQA,sansAAQA,mesureQA,finMesurePlanifiee;
+    bool sansRefletQA,sansTableauQA,sansAAQA,mesureQA,finMesurePlanifiee,qualiteBasse;
     std::shared_ptr<MesureJeu> mesureJeu;
     id<MTLTexture> couleurQAHorsEcran,profondeurQAHorsEcran;
     unsigned limiteQA,departQA;
@@ -238,12 +470,38 @@ struct PorteGPU {
     std::map<int,PorteGPU> portesGPU;
     int dernierStageGPU;
     id<MTLDepthStencilState> profondeur, sansProfondeur, verre, profondeurEgale;
-    id<MTLBuffer> formes[scene::Nombre];
+    id<MTLBuffer> formes[scene::Nombre], peaux[scene::Nombre];
     id<MTLBuffer> ferruresCockpit;
     NSUInteger nbFerruresCockpit;
     id<MTLBuffer> prismesSas[5];
     NSUInteger nbPrismesSas[5];
     NSUInteger nb[scene::Nombre];
+#ifdef RICOCHEY_ESSAI
+    essai::Cristaux cristaux;
+    std::vector<double> gpuEssai,cpuEssai,ecartsEssai;
+    NSString* photoEssai;
+    BOOL robotEssai; // captures et mesures : personne ne tient la souris
+#endif
+#ifdef RICOCHEY_TRIP
+    int scenarioTrip;  // jeutrip::Scenario du robot hors écran
+    double finTrip;    // heure d'arrivée du panneau de fin
+    float fonduFinTrip; // 0..1 : il arrive en fondu de 0,3 s
+    CGSize imageTrip;          // taille de la dernière image du jeu, en pixels
+    id<MTLTexture> affichageTrip;      // l'affichage déjà dessiné, repris tant que rien n'y change
+    std::vector<double> marqueTrip;    // ce dont ce dessin dépend
+    std::shared_ptr<imagetrip::Suivi> suiviTrip; // ce que la carte graphique et l'écran répondent
+    imagetrip::Cibles ciblesTrip;      // les images de travail de chaque marche de l'image souple
+    souplesse::Regle soupleTrip;
+    std::array<double,5> situationTrip; // écran, taille de la vue, plein écran en cours, définition : un changement fait taire la règle
+    double horlogeTrip;                // hors écran : le temps vu par la règle, en secondes
+    int marcheTrip;                    // la marche de la dernière image dessinée
+    unsigned jugeesTrip,tardivesTrip,lentesTrip; // fenêtre cachée des essais
+    double chargeeTrip;                // heure de la dernière texture lue sur le disque
+    BOOL departSonTrip;                // une partie est lancée, son ouverture attend la première image qui avance
+    journal::Cause entreeTrip;         // qui a agi en dernier : la cause d'une pause, pour le journal de séance
+    BOOL rejoueTrip;                   // le départ en cours est la reprise d'une ouverture interrompue
+    int flecheTrip;                    // la flèche de la souris : 0 visible, 1 cachée sauf au bouton de pause, 2 cachée
+#endif
     double ancien,reste;
     BOOL avance,boost,lance,test;
     BOOL avanceTouche,boostTouche,left,right,haut,bas;
@@ -258,6 +516,28 @@ struct PorteGPU {
     int orientationApresPleinEcran; // 0 aucune, 1 portrait, 2 paysage
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     id<MTLRenderPipelineState> renduVolume;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    std::unique_ptr<virageslocal::Session> virages;
+    bool impulsionLocale;
+    bool recetteMenu,retourMenu,mesureLocale,padSon,ancienY,bloquePad;
+    unsigned framesLocales;
+    std::shared_ptr<PresentationsVirages> presentations;
+#endif
+    std::shared_ptr<challenger::Defi> defiQA;
+    std::unique_ptr<raccordqa::Sequence> raccordVolumeQA;
+    volumecouloir::DirectionBanc defiDirectionQA;
+    bool defiAutoriseQA,defiServiceQA,defiPerduQA,defiPriseQA,defiBilleVueQA,defiPauseVerifieeQA;
+    unsigned defiImagesQA,defiTickPauseQA,defiEvenementQA,defiRotationsQA;
+    double defiTempsQA,defiErreurMaxQA;
+    int defiRecetteQA; // 1 prise ; 2 raté. Seulement en hors écran.
+    std::optional<ascenseurrecette::Phase> ascenseurPhaseQA;
+    bool ascenseurRecetteQA;
+    unsigned ascenseurImpactsQA,ascenseurTickQA,ascenseurImagesQA;
+    double ascenseurTempsQA;
+    std::optional<navetterecette::Cas> navetteVolumeQA;
+    unsigned navetteBordsQA,navettePertesQA,navetteEvenementQA,navetteBilleApresQA;
+
+
     double horlogeVolume;
     BOOL poseUnreal,profilTest,demoTest,demoObstacleTest,effetsTest,fissureTest,raccordTest,stressArcade;
     unsigned imageImpact;
@@ -271,14 +551,129 @@ struct PorteGPU {
     CGPoint position;
     unsigned images,poses,impacts,captures;
 }
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(RICOCHEY_VOYAGE_VIRAGE)
+-(unsigned)limiteSerieQA{
+    // Une image d'amorce du titre avant la première pose.
+    if(cronus90MetalQA)return 1u+unsigned(posesCronus90QA.size());
+    if(demoMetalQA)return 2u+unsigned(capturesDemoQA.size()); // Titre, prises, retour automatique.
+    return rythmeMetalQA?1u+unsigned(posesRythmeQA.size()):0u;
+}
+#endif
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)essai{
     if(!(self=[super initWithFrame:NSMakeRect(0,0,1100,690) device:gpu])) return nil;
     test=essai;limiteQA=240;departQA=0;
     dernierStageProfil=-1;partieProfil=false;toucheDemo=USHRT_MAX;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    const auto envDefi=NSProcessInfo.processInfo.environment;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    campagneQA=test&&envDefi[@"RICOCHEY_QA_CAMPAGNE"]!=nil;
+    if(campagneQA){
+        bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&envDefi[@"RICOCHEY_QA_PROFIL"]&&
+                          envDefi[@"RICOCHEY_CAPTURES"]&&!envDefi[@"RICOCHEY_QA_MESURE"],"Voyage QA hors écran isolé uniquement");
+        self.frame=NSMakeRect(0,0,640,414);
+        limiteQA=2000;
+    }
+#endif
+    NSString* directionDefi=test?envDefi[@"RICOCHEY_QA_DEFI_VOLUME"]:nil;
+    defiAutoriseQA=directionDefi!=nil;
+    if(defiAutoriseQA){
+        using D=volumecouloir::DirectionBanc;
+        if([directionDefi isEqualToString:@"gauche"])defiDirectionQA=D::gauche;
+        else if([directionDefi isEqualToString:@"droite"])defiDirectionQA=D::droite;
+        else if([directionDefi isEqualToString:@"haut"])defiDirectionQA=D::monte;
+        else if([directionDefi isEqualToString:@"bas"])defiDirectionQA=D::descend;
+        else if([directionDefi isEqualToString:@"droit"])defiDirectionQA=D::ligne;
+        else if([directionDefi isEqualToString:@"raccord"]){
+            bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil,"Raccord hors écran uniquement");
+            defiDirectionQA=D::combine;
+            raccordVolumeQA=std::make_unique<raccordqa::Sequence>();
+        }
+        else bitume::verifier(false,"Direction de défi QA invalide");
+        NSString* essaiDefi=envDefi[@"RICOCHEY_QA_DEFI_RECETTE"];
+        if(essaiDefi){
+            bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&defirecette::plan(defiDirectionQA).has_value(),
+                             "Recette de défi : un des quatre virages, uniquement hors écran");
+            defiRecetteQA=[essaiDefi isEqualToString:@"prise"]?1:[essaiDefi isEqualToString:@"rate"]?2:0;
+            bitume::verifier(defiRecetteQA,"Recette de défi inconnue");
+        }
+        if(NSString* phase=envDefi[@"RICOCHEY_QA_ASCENSEUR_VOLUME"]){
+            using A=ascenseurrecette::Phase;
+            bitume::verifier(defiDirectionQA==D::gauche&&!defiRecetteQA,"Ascenseur isolé : défi gauche uniquement");
+            if([phase isEqualToString:@"libre"])ascenseurPhaseQA=A::Libre;
+            else if([phase isEqualToString:@"ferme"])ascenseurPhaseQA=A::Fermee;
+            else if([phase isEqualToString:@"fermeture"])ascenseurPhaseQA=A::Fermeture;
+            else bitume::verifier(false,"Phase ascenseur inconnue");
+            ascenseurRecetteQA=[envDefi[@"RICOCHEY_QA_ASCENSEUR_RECETTE"] isEqualToString:@"oui"];
+            if(ascenseurRecetteQA)bitume::verifier(envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil,"Recette ascenseur hors écran uniquement");
+        }
+        if(NSString* cas=envDefi[@"RICOCHEY_QA_NAVETTE_VOLUME"]){
+            using N=navetterecette::Cas;
+            bitume::verifier(defiDirectionQA==D::gauche&&!defiRecetteQA&&!ascenseurPhaseQA&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"],
+                             "Recette navette : défi gauche isolé et hors écran uniquement");
+            if([cas isEqualToString:@"ouvert"])navetteVolumeQA=N::Ouvert;
+            else if([cas isEqualToString:@"ferme"])navetteVolumeQA=N::Ferme;
+            else if([cas isEqualToString:@"pince"])navetteVolumeQA=N::Pince;
+            else bitume::verifier(false,"Recette navette inconnue");
+        }
+        bitume::verifier(!envDefi[@"RICOCHEY_QA_PROFIL"]&&!envDefi[@"RICOCHEY_QA_POSE"]&&
+                         !envDefi[@"RICOCHEY_QA_CHOIX_VOL"],"Le défi QA est indépendant des profils et autres recettes");
+        self.frame=NSMakeRect(0,0,1100,690);
+        if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA||raccordVolumeQA)self.frame=NSMakeRect(0,0,640,414);
+    }
+#endif
     NSString* cheminProfil=nil;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    recetteMenu=test&&envDefi[@"RICOCHEY_QA_MENU_VIRAGES"]!=nil;
+    padSon=recetteMenu&&std::getenv("RICOCHEY_QA_PAD_SON");
     if(!test){
+        auto dossier=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        auto chemin=[[dossier URLByAppendingPathComponent:@"Ricochey FERRO"] URLByAppendingPathComponent:@"Profil.plist"];
+        if(chemin){
+            Profil lecture(chemin.path.UTF8String);
+            if(lecture.lire()){
+                etat.sonActif=lecture.options.son;etat.musiqueActive=lecture.options.musique;
+                etat.confort=lecture.options.confort;
+                etat.effets=std::lround(FRicocheyUserSettings::SfxVolume*100);
+                etat.musique=std::lround(FRicocheyUserSettings::MusicVolume*100);
+            }else etat.sonActif=etat.musiqueActive=false;
+        }
+    }
+    if(padSon){
+        etat.confort=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
+        etat.sonActif=!etat.confort;etat.musiqueActive=false;
+    }
+    mesureLocale=recetteMenu&&envDefi[@"RICOCHEY_QA_CADENCE"]!=nil;
+    if(recetteMenu){
+        const bool visible=[envDefi[@"RICOCHEY_QA_PRESENTATIONS_VIRAGES"] isEqualToString:@"oui"];
+        const bool masque=envDefi[@"RICOCHEY_QA_HORS_ECRAN"]!=nil;
+        bitume::verifier(!directionDefi&&(masque!=visible)&&!envDefi[@"RICOCHEY_QA_PROFIL"],"Présentation Virages incompatible");
+        if(visible){
+            bitume::verifier(mesureLocale&&!padSon&&!envDefi[@"RICOCHEY_CAPTURES"]&&!envDefi[@"RICOCHEY_QA_GPU_SYNC"]&&
+                !envDefi[@"RICOCHEY_QA_MESURE"],"Mesure affichée sans capture, sonde PCM ni attente GPU");
+            presentations=std::make_shared<PresentationsVirages>();
+        }
+        self.frame=NSMakeRect(0,0,640,414);
+    }
+#elif defined(RICOCHEY_KIT_ISOLE)
+    if(!test||profilessai::verification())cheminProfil=profilessai::chemin();
+#else
+    if(!test){
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+        auto repertoire=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Ricochey-Voyage-C1"] isDirectory:YES];
+#elif defined(RICOCHEY_VOYAGE_VIRAGE) && !defined(RICOCHEY_VOYAGE_DIRECT)
+        auto repertoire=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"Ricochey-Voyage-Local"] isDirectory:YES];
+#else
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+#endif
+#ifdef RICOCHEY_TRIP
+        // Réglages de « Ricochey Trip » seulement : ni le profil du jeu, ni celui de l'essai des couleurs.
+        auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey Trip" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+#elif defined(RICOCHEY_ESSAI)
+        // Réglages de l'essai seulement : le profil du jeu n'est jamais ouvert.
+        auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey Essai" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+#else
         auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey FERRO" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+#endif
         if(chemin)cheminProfil=chemin.path;
     }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -306,7 +701,24 @@ struct PorteGPU {
         }
     }
 #endif
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    etat.routeVoyageV3=false;etat.baremeScore=2;
+#else
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+    etat.routeVoyageV3=!test||campagneQA;
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+    if(test&&cheminProfil&&envDefi[@"RICOCHEY_QA_HORS_ECRAN"]&&[envDefi[@"RICOCHEY_QA_ORIENTATION"] isEqualToString:@"oui"])
+        etat.routeVoyageV3=true;
+#endif
+    if(test&&etat.routeVoyageV3)profilTest=false;
+#else
     etat.routeVoyageV3=!test;
+#ifdef RICOCHEY_KIT_ISOLE
+    if(cheminProfil)etat.routeVoyageV3=true;
+#endif
+#endif
+#endif
     if(etat.routeVoyageV3&&!cheminProfil)etat.natureVoyageV3=routevoyage::EtatV3::Invalide;
     if(cheminProfil){
         profil.emplace(cheminProfil.UTF8String);
@@ -350,12 +762,17 @@ struct PorteGPU {
     // vol sur la même file. Les textures HUD tournent sur trois entrées.
     fileImages=dispatch_semaphore_create(2);
     erreurGPU=std::make_shared<std::atomic_bool>(false);
+#ifdef RICOCHEY_TRIP
+    suiviTrip=std::make_shared<imagetrip::Suivi>();
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     auto env=NSProcessInfo.processInfo.environment;
     attenteGPU=test&&[env[@"RICOCHEY_QA_GPU_SYNC"] isEqualToString:@"oui"];
     sansRefletQA=test&&[env[@"RICOCHEY_QA_REFLET"] isEqualToString:@"non"];
+    qualiteBasse=test&&[env[@"RICOCHEY_QA_QUALITE"] isEqualToString:@"basse"];
+    if(test&&[env[@"RICOCHEY_QA_QUALITE"] isEqualToString:@"confort"])etat.confort=true;
     sansTableauQA=test&&[env[@"RICOCHEY_QA_TABLEAU"] isEqualToString:@"non"];
-    sansAAQA=test&&[env[@"RICOCHEY_QA_AA"] isEqualToString:@"non"];
+    sansAAQA=(test&&[env[@"RICOCHEY_QA_AA"] isEqualToString:@"non"])||qualiteBasse;
     mesureQA=test&&[env[@"RICOCHEY_QA_MESURE"] isEqualToString:@"oui"];
     if(mesureQA){
         mesureJeu=std::make_shared<MesureJeu>();
@@ -399,18 +816,102 @@ struct PorteGPU {
             ([nom isEqualToString:@"chrome"]||[nom hasPrefix:@"volume-"])?CGSizeMake(1376,774):
             ([nom isEqualToString:@"cockpit-compact"]||[nom isEqualToString:@"vitrail-compact"]||[nom isEqualToString:@"objets-bonus-compact"])?CGSizeMake(440,680):
             ([nom isEqualToString:@"cockpit-paysage"]||[nom isEqualToString:@"vitrail-paysage"]||[nom isEqualToString:@"serre"]||[nom isEqualToString:@"bassin"]||[nom isEqualToString:@"atelier"]||[nom isEqualToString:@"fantome"]||[nom isEqualToString:@"objets-bonus-paysage"])?CGSizeMake(1100,690):CGSizeMake(956,440);
+        const bool visions=[nom isEqualToString:@"visions"];
+        rythmeMetalQA=[nom isEqualToString:@"rythme"];
+        demoMetalQA=[nom isEqualToString:@"demo-continue"];
+        cronus90MetalQA=[nom isEqualToString:@"demo-cronus90"];
+        cronus90VideoQA=cronus90MetalQA&&[env[@"RICOCHEY_QA_VIDEO"] isEqualToString:@"oui"];
+        if(cronus90MetalQA||demoMetalQA||rythmeMetalQA||visions||[nom isEqualToString:@"onde-mur"]||[nom isEqualToString:@"onde-obstacle"]||[nom isEqualToString:@"onde-porte"]){
+            bitume::verifier(env[@"RICOCHEY_QA_HORS_ECRAN"]&&env[@"RICOCHEY_CAPTURES"]&&!profil,
+                "La comparaison exige des captures hors écran sans profil");
+            if(cronus90MetalQA){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                if(cronus90VideoQA){
+                    const int pasParImage=std::max(2,[env[@"RICOCHEY_QA_VIDEO_PAS"] intValue]?:24);
+                    const int totalImages=std::clamp([env[@"RICOCHEY_QA_VIDEO_IMAGES"] intValue]?:360,30,900);
+                    posesCronus90QA.reserve(size_t(totalImages));
+                    for(int i=0;i<totalImages;++i){
+                        const int tick=std::min(int(120*Partie::secondesPresentation90),1+(i+1)*pasParImage);
+                        char buf[48];std::snprintf(buf,sizeof(buf),"Frame-%04d",i);
+                        posesCronus90QA.push_back({tick,buf,i==(totalImages*82)/100});
+                    }
+                }else{
+                    const bool banc=[env[@"RICOCHEY_QA_BENCH"] isEqualToString:@"oui"];
+                    if(banc){
+                        for(int i=0;i<120;++i){
+                            posesCronus90QA.push_back({60+i*12,"",false});
+                        }
+                    }else{
+                        posesCronus90QA={
+                            {70,"Cronus90-01-baie-boost",false},
+                            {396,"Cronus90-02-sas-onde",false},
+                            {1265,"Cronus90-03-camera-baie",false},
+                            {1631,"Cronus90-04-impact-onde",false},
+                            {2200,"Cronus90-05-cloison-approche",false},
+                            {5580,"Cronus90-06-cloison-breche",false},
+                            {5629,"Cronus90-07-loot-collecte",false},
+                            {7444,"Cronus90-08-exterieur-avant-prise",false},
+                            {7445,"Cronus90-09-prise-en-main-vol",true},
+                            {7565,"Cronus90-10-apres-prise-joueur",false},
+                        };
+                    }
+                }
+#else
+                bitume::verifier(false,"La Démo Cronus 90 s requiert le candidat Voyage");
+#endif
+            }else if(demoMetalQA){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                referencesDemoQA=demoqa::serie();
+                for(size_t i=0;i<referencesDemoQA.size();++i){
+                    capturesDemoQA.push_back({i,nullptr});
+                    const char* retrait=i==0?"turbo":i==3||i==8||i==11?"navette":
+                        i>=5&&i<=7?"onde":i==16?"capsule":nullptr;
+                    if(retrait)capturesDemoQA.push_back({i,retrait});
+                }
+#else
+                bitume::verifier(false,"La Démo hors écran requiert le candidat Voyage");
+#endif
+            }else if(rythmeMetalQA){
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                posesRythmeQA=rythmeqa::serie();
+                bitume::verifier(!posesRythmeQA.empty()&&posesRythmeQA.size()%4==0,"Série de rythme incomplète");
+#else
+                bitume::verifier(false,"La recette de rythme requiert le candidat Voyage");
+#endif
+            }else if(visions)visionsMetalQA.emplace().plats=[env[@"RICOCHEY_QA_SOLIDES_PLATS"] isEqualToString:@"oui"];
+            else ondeMetalQA.emplace().cible=[nom isEqualToString:@"onde-obstacle"]?OndeMetalQA::Obstacle:
+                [nom isEqualToString:@"onde-porte"]?OndeMetalQA::Porte:OndeMetalQA::Mur;
+            sansTableauQA=!demoMetalQA&&!cronus90MetalQA;
+            s=CGSizeMake(1100,690);
+            if(cronus90MetalQA){
+                if(NSString* taille=env[@"RICOCHEY_QA_TAILLE"]){
+                    int tw=0,th=0;
+                    if(std::sscanf(taille.UTF8String,"%dx%d",&tw,&th)==2&&tw>=640&&th>=360&&tw<=3840&&th<=2160)
+                        s=CGSizeMake(tw,th);
+                }else s=CGSizeMake(1280,720);
+            }
+        }
         self.frame=NSMakeRect(0,0,s.width,s.height);
         self.autoResizeDrawable=NO;self.drawableSize=s;
     }
 #endif
     self.delegate=self; self.preferredFramesPerSecond=60;
     if(test)self.framebufferOnly=NO;
+#ifdef RICOCHEY_TRIP
+    // Comme dans le jeu d'origine, l'écran reçoit les couleurs sans conversion : sur un écran à couleurs étendues, les rouges et
+    // les verts sont plus vifs que sur les photos. TRIP_SRGB=1 montre exactement les couleurs des photos, pour comparer à l'œil.
+    if(!test&&std::getenv("TRIP_SRGB")){auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);self.colorspace=espace;CGColorSpaceRelease(espace);}
+#endif
     self.colorPixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;self.depthStencilPixelFormat=MTLPixelFormatDepth32Float;
     self.clearColor=MTLClearColorMake(.002,.003,.008,1);self.clearDepth=1;
     file=[gpu newCommandQueue];
     MTLCompileOptions* optionsJeu=nil;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-    const bool volume=poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] hasPrefix:@"volume-"];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const bool volume=true;
+#else
+    const bool volume=defiAutoriseQA||(poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] hasPrefix:@"volume-"]);
+#endif
     ondeAxialeQA=test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ONDE_AXIALE"] isEqualToString:@"oui"];
     captureFrontQA=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CAPTURE_FRONT"]!=nil;
     NSString* angleFront=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CAPTURE_FRONT"];
@@ -422,21 +923,34 @@ struct PorteGPU {
     const bool francheQA=test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_ONDE_FRANCHE"] isEqualToString:@"oui"];
     NSString* vifQA=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_IMPACT_VIF"]:nil;
     detailAmorceQA=vifQA!=nil;
-    const bool vifOffQA=[vifQA isEqualToString:@"non"];
+    // L’ancienne étincelle en croix au temps zéro ne sert plus que de témoin QA.
+    const bool vifQAActif=[vifQA isEqualToString:@"oui"];
     const bool transeTemoin=test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_TRANSE_FORTE"] isEqualToString:@"non"];
-    if(volume||ondeAxialeQA||monoQA||francheQA||vifOffQA||transeTemoin){
+    const bool solidesPlats=visionsMetalQA&&visionsMetalQA->plats;
+    if(volume||ondeAxialeQA||monoQA||francheQA||vifQAActif||transeTemoin||solidesPlats){
         optionsJeu=[MTLCompileOptions new];
         NSMutableDictionary* macros=[NSMutableDictionary new];
         if(volume)macros[@"RICOCHEY_QA_VOLUME"]=@1;
         if(ondeAxialeQA)macros[@"RICOCHEY_QA_ONDE_AXIALE"]=@1;
         if(monoQA||ondeAxialeQA)macros[@"RICOCHEY_QA_ONDE_MONO"]=@1;
         if(francheQA)macros[@"RICOCHEY_QA_ONDE_FRANCHE"]=@1;
-        if(vifOffQA)macros[@"RICOCHEY_QA_IMPACT_VIF_OFF"]=@1;
+        if(vifQAActif)macros[@"RICOCHEY_QA_IMPACT_VIF_ON"]=@1;
         if(transeTemoin)macros[@"RICOCHEY_QA_TRANSE_TEMOIN"]=@1;
+        if(solidesPlats)macros[@"RICOCHEY_QA_SOLIDES_PLATS"]=@1;
         optionsJeu.preprocessorMacros=macros;
     }
 #endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    virageslocal::preparer();
+    const auto tJeu=virageslocal::Horloge::now();
+#endif
+#ifdef RICOCHEY_TRIP
+    imagetrip::prechauffer(gpu); // déjà fait, d'un autre fil, au vrai lancement (LancementTrip.hpp)
+    const imagetrip::Chrono chronoVue{"la vue du jeu"};
+    auto jeu=imagetrip::nuanceurJeu(gpu,optionsJeu);
+#else
     auto jeu=shader(gpu,@"Jeu",optionsJeu);
+#endif
     echantillons=!sansAAQA&&[gpu supportsTextureSampleCount:4]?4:1;
     variantesMatiere=[gpu supportsFamily:MTLGPUFamilyApple7];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -459,7 +973,21 @@ struct PorteGPU {
     renduReflet=echantillons==1?rendu:programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float);
     refletTransparent=echantillons==1?transparent:programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float);
     masqueObstacle=programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,echantillons,false);
+#ifdef RICOCHEY_TRIP
+    imagetrip::pipelinesVoile(gpu,jeu,presencesTrip,voileTrip);
+    // Les obstacles ont leur propre programme : leur matière (essai/trip/Murs.metal) alourdirait celui de tout le reste.
+    renduMatiere[scene::Obstacle]=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,echantillons,true,scene::Obstacle);
+    refletMatiere[scene::Obstacle]=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,1,true,scene::Obstacle);
+    solideFondu=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,echantillons,true,scene::Obstacle);
+    solideFonduReflet=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,1,true,scene::Obstacle);
+    cadreVif=programme(gpu,jeu,@"tunnel",@"cadreVif",false,MTLPixelFormatRGBA16Float,echantillons);
+    if(voileTrip)rideauTrip=programme(gpu,jeu,@"tunnel",@"rideauPixel",true,MTLPixelFormatRGBA16Float,echantillons);
+#endif
     masqueReflet=echantillons==1?masqueObstacle:programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,1,false);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const auto tempsJeu=virageslocal::ms(tJeu);
+    const auto tHDR=virageslocal::Horloge::now();
+#endif
     surfaces=[NSMutableDictionary new];chargeur=[[MTKTextureLoader alloc] initWithDevice:gpu];
     dernierStageGPU=-1;
     auto hdr=[[NSBundle mainBundle] URLForResource:@"Neons" withExtension:@"rgba16f"];
@@ -474,13 +1002,28 @@ struct PorteGPU {
     bitume::verifier(lumiereHDR!=nil,"Texture HDR Metal indisponible");
     [lumiereHDR replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:static_cast<const char*>(pixels.bytes)+8 bytesPerRow:w*8];
     auto mip=[file commandBuffer];auto charge=[mip blitCommandEncoder];
-    [charge generateMipmapsForTexture:lumiereHDR];[charge endEncoding];[mip commit];
+    [charge generateMipmapsForTexture:lumiereHDR];[charge endEncoding];
+#ifdef RICOCHEY_TRIP
+    [self surveillerMips:mip];
+#endif
+    [mip commit];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const auto tempsHDR=virageslocal::ms(tHDR);
+    const auto tComposition=virageslocal::Horloge::now();
+#endif
+#ifdef RICOCHEY_TRIP
+    auto composition=shader(gpu,@"Composition",imagetrip::optionsTrip(optionsJeu)); // le panneau de fin arrive en fondu
+#else
     auto composition=shader(gpu,@"Composition",optionsJeu);
+#endif
     tableau=programme(gpu,composition,@"tableau",@"pixel",true);
     verrePanneau=programme(gpu,composition,@"tableau",@"verrePanneau",true);
     etalonnage=programme(gpu,composition,@"tableau",@"etalonner",false);
     NSError* erreurHalo=nil;halo=[gpu newComputePipelineStateWithFunction:[composition newFunctionWithName:@"halo"] error:&erreurHalo];
     if(!halo)throw std::runtime_error(erreurHalo.localizedDescription.UTF8String);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(mesureLocale)printf("PROFIL Metal shaders_pipelines %.6f hdr %.6f\n",tempsJeu+virageslocal::ms(tComposition),tempsHDR);
+#endif
     auto d=[MTLDepthStencilDescriptor new];
     sansProfondeur=[gpu newDepthStencilStateWithDescriptor:d];d.depthCompareFunction=MTLCompareFunctionLess;
     verre=[gpu newDepthStencilStateWithDescriptor:d]; d.depthWriteEnabled=YES;
@@ -496,7 +1039,7 @@ struct PorteGPU {
     reliefParoi=[gpu newBufferWithBytes:grille.data() length:grille.size()*sizeof(Sommet)
                                   options:MTLResourceStorageModeShared];
     bitume::verifier(reliefParoi!=nil,"Maillage de relief indisponible");
-    const auto peau=reliefparoi::maillage<Sommet>(14,72);
+    const auto peau=reliefparoi::maillage<Sommet>(40,160);
     nbPeauCapsule=peau.size();
     peauCapsule=[gpu newBufferWithBytes:peau.data() length:peau.size()*sizeof(Sommet)
                                 options:MTLResourceStorageModeShared];
@@ -540,6 +1083,11 @@ struct PorteGPU {
             auto m=url?[NSData dataWithContentsOfURL:url]:nil;
             bitume::verifier(m.length && m.length%(3*sizeof(Sommet))==0,"Maillage Unreal absent ou incomplet");
             nb[i]=m.length/sizeof(Sommet);formes[i]=[gpu newBufferWithBytes:m.bytes length:m.length options:MTLResourceStorageModeShared];
+            if(i==scene::Brique||i==scene::Cylindre||i==scene::Cone||i==scene::Pyramide||i==scene::Rebond){
+                const auto peau=reliefsolide::densifier(static_cast<const Sommet*>(m.bytes),nb[i]);
+                peaux[i]=[gpu newBufferWithBytes:peau.data() length:peau.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
+                bitume::verifier(peaux[i]!=nil,"Maillage des obstacles indisponible");
+            }
         }
         bitume::verifier(formes[i]!=nil,"Tampon de maillage indisponible");
     }
@@ -555,11 +1103,112 @@ struct PorteGPU {
                                        options:MTLResourceStorageModeShared];
         bitume::verifier(prismesSas[f]!=nil,"Prismes de sas indisponibles");
     }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(virageslocal::cache()){
+        const auto t=virageslocal::Horloge::now();
+        // Même scène de départ que V. Aucune écriture dans la partie active.
+        auto support=std::make_unique<Partie>(ERicocheyBareme::Ferro);
+        bitume::verifier(support->demarrer(ERicocheyRunMode::Episode1,0,1),"Matériaux du parcours absents");
+        scene::Scene apercu;
+        apercu.construire(*support,640,414,etat.palette,etat.confort);
+        for(const auto& nom:apercu.textures)[self charger:[NSString stringWithUTF8String:nom.c_str()]];
+        if(mesureLocale)printf("PROFIL pretextures %.6f\n",virageslocal::ms(t));
+    }
+#endif
+#ifdef RICOCHEY_ESSAI
+    auto verreTaille=shader(gpu,@"Semis");
+    cristaux.creer(gpu,[&](NSString* s,NSString* f,NSUInteger e){
+        return programme(gpu,verreTaille,s,f,true,MTLPixelFormatRGBA16Float,e);
+    },echantillons,formes[scene::Bille],nb[scene::Bille]);
+#endif
     position=CGPointMake(.5,.5);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(!defiAutoriseQA&&!(test&&std::getenv("RICOCHEY_QA_HORS_ECRAN"))
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+       &&!campagneQA
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+       &&!recetteMenu
+#endif
+    )
+#endif
+#ifdef RICOCHEY_VOYAGE_DIRECT
+    if(!test)
+#endif
+#ifdef RICOCHEY_TRIP
+    // La fenêtre cachée des essais ne fait pas de bruit ; et rien ne sonne avant que l'avertissement soit passé (VueTrip.mm).
+    if(!std::getenv("TRIP_CACHEE")&&![self avertissementDu])
+#endif
     audio=son::ouvrir();
     [self appliquerAudio];
     return self;
 }
+#ifdef RICOCHEY_VOYAGE_DIRECT
+// Un seul contrôle borné du titre, sans simuler d'entrée ni ouvrir une partie.
+-(BOOL)verifierDemarrage{
+    if(!test||profil||audio||self.window)return NO;
+    self.paused=YES;
+    etat.routeVoyageV3=true;
+    for(unsigned i=0;i<4;++i)[self drawInMTKView:self];
+    return images==4&&etat.ecran==ui::Ecran::Titre&&!profil&&!partieProfil&&!erreurGPU->load();
+}
+#endif
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/Poses.mm"
+#endif
+#ifdef RICOCHEY_ESSAI
+#include "essai/Vue.mm"
+#endif
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/VueTrip.mm"
+#endif
+#ifdef RICOCHEY_KIT_ISOLE
+// Deux lancements indépendants sur un domicile jetable. Le rendu reste
+// hors écran et la sauvegarde suit le même chemin que le jeu interactif.
+-(void)verifierProfilQA:(BOOL)reprise {
+    using A=ui::Action;using E=ui::Ecran;using R=routevoyage::Action;
+    using profilessai::exiger;
+    exiger(test&&profil&&!audio&&!self.window&&etat.ecran==E::Titre,"Titre isolé absent");
+    self.paused=YES;
+    for(int i=0;i<4;++i)[self drawInMTKView:self];
+    exiger(images==4&&etat.porteVoyage().principale==(reprise?R::ReprendreCapsules:R::CreerCapsules),
+           "État initial du Voyage inattendu");
+    if(!reprise){
+        [self agir:{A::Options}];[self agir:{A::Confort}];[self agir:{A::SonActif,0}];
+        [self agir:{A::Retour}];
+    }
+    exiger(etat.confort&&!etat.sonActif,"Réglages de test absents");
+    [self agir:etat.confirmerVol()];
+    exiger(etat.ecran==E::Jeu&&partie.pointVoyageLoot()&&partie.etat().Stage==int(reprise),"Départ ou reprise invalide");
+    if(reprise){
+        exiger(partie.sauvegardeVoyage()==partie.pointVoyageLoot()->reprise,"Point V3 différent après reprise");
+        [self drawInMTKView:self];
+    }else{
+        // Regrouper les pas pour limiter le nombre d'images Metal.
+        for(int i=0;i<6&&partie.etat().Stage==0;++i){
+            reste=5.;[self drawInMTKView:self];
+        }
+    }
+    bool erreur=false;
+    auto lu=profil->lireVoyageLoot(erreur);
+    exiger(!erreur&&lu&&lu==partie.pointVoyageLoot()&&lu->reprise.section==1&&partie.etat().Stage==1,
+           "Point du deuxième sas absent");
+    [self agir:{A::Pause}];exiger(etat.ecran==E::Pause,"Pause absente");
+    [self agir:{A::Reprendre}];exiger(etat.ecran==E::Jeu,"Reprise absente");
+    [self agir:{A::Menu}];
+    if(!reprise){
+        [self agir:{A::Infini}];[self drawInMTKView:self];
+        exiger(partieProfil&&etat.ecran==E::Jeu&&partie.etat().Mode==ERicocheyRunMode::Infinite,"Infini absent");
+        [self agir:{A::Menu}];
+        exiger(profil->lireVoyageLoot(erreur)==lu&&!erreur,"Point remplacé par Infini");
+    }
+    [self fermerPartie];
+    exiger(etat.ecran==E::Titre&&!erreurGPU->load(),"Retour au titre incomplet");
+    printf("PASS Metal %s %s S2 score=%d vies=%d pas=%lld images=%u Confort=1 son=0 menu=1 fenêtre=0\n",
+           self.device.name.UTF8String,reprise?"reprise":"création",lu->reprise.score,lu->reprise.vies,
+           (long long)lu->reprise.tick,images);
+}
+#endif
 -(void)dealloc{son::fermer();}
 -(BOOL)isFlipped{return YES;}
 -(BOOL)acceptsFirstResponder{return YES;}
@@ -569,6 +1218,9 @@ struct PorteGPU {
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingInVisibleRect|NSTrackingActiveInKeyWindow owner:self userInfo:nil]];
 }
 -(void)mettreSouris:(NSEvent*)e{
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(virages)virages->stick=false;
+#endif
     auto p=[self convertPoint:e.locationInWindow fromView:nil];
     position=CGPointMake(p.x/std::max(1.,self.bounds.size.width),p.y/std::max(1.,self.bounds.size.height));
     manetteActive=NO;lisse={};
@@ -583,10 +1235,37 @@ struct PorteGPU {
     }
     return actif;
 }
+-(BOOL)prendreEnMainDemo {
+    // Prise en main à tout instant sans saut d'état (au sol ou en vol) :
+    // conserve exactement l'état simulation, les effets et le flux audio continu.
+    if(!etat.demo||!attract.prendreEnMain(CACurrentMediaTime()))return NO;
+    partie.prendreEnMainPresentation();
+    realisateurDemo.cockpit(partie.etat().Tick);
+    const auto [cx,cy]=Partie::curseurDepuisRaquette(partie.etat().Paddle,1.0,1.0);
+    position=CGPointMake(cx,cy);
+    manetteActive=NO;lisse={};
+    etat.demo=false;etat.ecran=ui::Ecran::Jeu;
+    [self entreesClavierRelachees];
+    return YES;
+}
 -(void)perdrePremierPlan{
+    menu.relacher();
     // Perdre le focus (notifications, autre fenêtre) n'est pas quitter
     // un vol demandé explicitement. La démo d'attente reste annulable.
     if(!attract.presentation())[self gesteAttract];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(virages){etat.ecran=ui::Ecran::Pause;virages->silence();bloquePad=true;}
+#endif
+#ifdef RICOCHEY_TRIP
+    // Personne devant l'écran : l'essai se met en pause. Pas pendant le passage en plein écran, où macOS
+    // peut retirer un instant le premier plan à la fenêtre.
+    if(partie.enTrip()){
+        entreeTrip=journal::Cause::PremierPlan;
+        const bool enJeu=etat.ecran==ui::Ecran::Jeu;
+        if(enJeu&&!basculePleinEcran)[self pauserTrip];
+        if(!enJeu||etat.ecran==ui::Ecran::Jeu){if(auto* c=journal::carnet())c->s.premierPlanPerdu(CACurrentMediaTime());[self journalArret];}
+    }
+#endif
     [self entreesClavierRelachees];
     toucheDemo=USHRT_MAX;sourisReperee=false;
 }
@@ -615,10 +1294,12 @@ struct PorteGPU {
     partie.fenetre(self.bounds.size.width,self.bounds.size.height);
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     const bool bandeAnnonce=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_OUVERTURE_NAVETTE"]!=nil;
-    if(!(bandeAnnonce?partie.demarrerPresentationMiseEnSceneQA():
-                      partie.demarrerPresentation(etat.difficulte,etat.croisiereRapide))){
+    const bool okDemo=bandeAnnonce?partie.demarrerPresentationMiseEnSceneQA():
+                      demoMetalQA?partie.demarrerPresentation(etat.difficulte,etat.croisiereRapide):
+                      partie.demarrerPresentation90(etat.difficulte,etat.croisiereRapide);
+    if(!okDemo){
 #else
-    if(!partie.demarrerPresentation(etat.difficulte,etat.croisiereRapide)){
+    if(!partie.demarrerPresentation90(etat.difficulte,etat.croisiereRapide)){
 #endif
         [self gesteAttract];return;
     }
@@ -659,6 +1340,12 @@ struct PorteGPU {
     if(![self gesteAttract])[super scrollWheel:e];
 }
 -(void)entreesClavierRelachees {
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    defiServiceQA=false;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    impulsionLocale=false;
+#endif
+#endif
     avance=boost=lance=avanceTouche=boostTouche=left=right=haut=bas=NO;
 }
 -(void)routerManette:(EntreePadMac)p active:(BOOL)active {
@@ -680,6 +1367,23 @@ struct PorteGPU {
     const bool naviguer=direction&&direction!=ancienneDirection;
     ancienConfirme=p.a;ancienRetour=p.b;anciennePause=p.menu;
     ancienneActionPad=lorsAction;ancienneVisee=visee;ancienneDirection=direction;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    const bool y=p.y&&!ancienY;ancienY=p.y;
+    if(!active){bloquePad=true;if(virages)virages->relacher();}
+    if(active&&(virages||(y&&etat.ecran==E::Titre&&!etat.demo))){
+        auto commande=[&](NSString* k,unsigned short code){
+            [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+                timestamp:CACurrentMediaTime() windowNumber:self.window.windowNumber context:nil
+                characters:k charactersIgnoringModifiers:k isARepeat:NO keyCode:code]];
+        };
+        if(y){if(virages)commande(@"t",17);else commande(@"v",9);bloquePad=true;return;}
+        if(pause){commande(@"\033",53);bloquePad=true;return;}
+        if(virages->perdu()&&a){commande(@"r",15);bloquePad=true;return;}
+        if(bloquePad&&!p.a&&!p.b&&!lorsAction&&!p.menu)bloquePad=false;
+        if(!bloquePad&&etat.ecran==E::Jeu)virages->pad(brut.X,brut.Y,p.a||p.avanceBis,p.b||p.boostBis);
+        return;
+    }
+#endif
     if(!p.a)retenirA=false;
     if(!p.b)retenirB=false;
     if(!active){
@@ -687,14 +1391,21 @@ struct PorteGPU {
         manetteActive=NO;lisse={};
         return;
     }
+#ifdef RICOCHEY_TRIP
+    if(b||pause||a)entreeTrip=journal::Cause::Manette;
+#endif
     const E depart=etat.ecran;
     if(depart!=E::Jeu){
         retenirA|=p.a;retenirB|=p.b;
     }
     if(etat.demo){
-        // La présentation du bouton continue pendant une dérive de
-        // stick, un trigger ou le bouton qui vient de la lancer.
-        const bool quitter=attract.presentation()?b||pause:a||b||pause||action||naviguer||debutVisee;
+        // En Démo pilotée : A/action prend la main sans saut d'état ; B/Menu revient au titre.
+        if(attract.presentation()){
+            if(b||pause){retenirA|=p.a;retenirB|=p.b;[self gesteAttract];}
+            else if(a||action){retenirA|=p.a;[self prendreEnMainDemo];}
+            return;
+        }
+        const bool quitter=a||b||pause||action||naviguer||debutVisee;
         if(quitter){
             retenirA|=p.a;retenirB|=p.b;
             [self gesteAttract];
@@ -711,6 +1422,9 @@ struct PorteGPU {
         manetteBoost=p.boostBis||(p.b&&!retenirB);
         return;
     }
+#ifdef RICOCHEY_TRIP
+    if(etat.avertissement){[self manetteAvertissement:naviguer?direction:0 valider:a retour:b||pause];return;}
+#endif
     if(b||(pause&&depart==E::Pause)){
         menu.effacerFocus();
         if(depart==E::Pause)[self agir:{A::Reprendre}];
@@ -747,6 +1461,9 @@ struct PorteGPU {
     EntreePadMac source;
     source.axe={axe(pad.leftThumbstick.xAxis.value)+axe(pad.rightThumbstick.xAxis.value)+pad.dpad.xAxis.value,
                 axe(pad.leftThumbstick.yAxis.value)+axe(pad.rightThumbstick.yAxis.value)+pad.dpad.yAxis.value};
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    source.y=pad.buttonY.isPressed;
+#endif
     source.a=pad.buttonA.isPressed;
     source.b=pad.buttonB.isPressed;
     source.menu=pad.buttonMenu.isPressed;
@@ -820,8 +1537,14 @@ struct PorteGPU {
 }
 -(void)enregistrerProfil {
     if(!profil||profil->corrompu())return;
+#ifdef RICOCHEY_TRIP
+    const int averti=profil->options.avertissement; // la vue n'en a pas de copie
+#endif
     profil->options={etat.sonActif,etat.musiqueActive,etat.confort,etat.palette,
         etat.grandHUD,self.bounds.size.height>self.bounds.size.width,etat.pleinEcran,etat.difficulte,etat.croisiereRapide};
+#ifdef RICOCHEY_TRIP
+    profil->options.avertissement=averti;
+#endif
     if(!profil->sauver())fprintf(stderr,"Ricochey : sauvegarde non écrite.\n");
 }
 -(void)enregistrerPointVoyage{
@@ -941,12 +1664,13 @@ struct PorteGPU {
     if(test||!pointVoyage||pointVoyage->terminee()){[self commencerVoyageNeuf:YES];return;}
     if(self.window.attachedSheet)return;
     const int l=etat.langue;
-    auto al=[NSAlert new];
-    al.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
-    al.informativeText=l==1?@"This replaces the current Journey checkpoint.":
-        l==2?@"Esto reemplaza el punto de guardado del viaje.":@"Le point de reprise actuel sera remplacé.";
-    [al addButtonWithTitle:l==1?@"Keep my Journey":l==2?@"Conservar mi viaje":@"Garder mon Voyage"];
-    [al addButtonWithTitle:l==1?@"Start over":l==2?@"Empezar de nuevo":@"Recommencer"];
+    auto al=verreui::confirmation(
+        l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?",
+        l==1?@"This replaces the current Journey checkpoint.":
+        l==2?@"Esto reemplaza el punto de guardado del viaje.":@"Le point de reprise actuel sera remplacé.",
+        l==1?@"Keep my Journey":l==2?@"Conservar mi viaje":@"Garder mon Voyage",
+        l==1?@"Start over":l==2?@"Empezar de nuevo":@"Recommencer",
+        etat.confort||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency);
     __weak Jeu* vue=self;
     [al beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r){
         if(r==NSAlertSecondButtonReturn)[vue commencerVoyageNeuf:YES];
@@ -971,13 +1695,14 @@ struct PorteGPU {
     const auto termine=profil->lireVoyageLoot(invalide);
     if(invalide||!termine||!termine->reprise.terminee()){[self lireEtatVoyageCapsules];return;}
     const int l=etat.langue;
-    auto dialogue=[NSAlert new];
-    dialogue.messageText=l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?";
-    dialogue.informativeText=l==1?@"Your completed Journey will be archived. Your older Journey is not changed.":
+    auto dialogue=verreui::confirmation(
+        l==1?@"Start a new Journey?":l==2?@"¿Empezar un viaje nuevo?":@"Commencer un nouveau Voyage ?",
+        l==1?@"Your completed Journey will be archived. Your older Journey is not changed.":
         l==2?@"Se archivará el viaje terminado. Tu viaje anterior no cambiará.":
-        @"Le Voyage terminé sera archivé. Ton ancien Voyage reste intact.";
-    [dialogue addButtonWithTitle:l==1?@"Cancel":l==2?@"Cancelar":@"Annuler"].keyEquivalent=@"\r";
-    [dialogue addButtonWithTitle:l==1?@"New Journey":l==2?@"Nuevo viaje":@"Nouveau Voyage"].keyEquivalent=@"";
+        @"Le Voyage terminé sera archivé. Ton ancien Voyage reste intact.",
+        l==1?@"Cancel":l==2?@"Cancelar":@"Annuler",
+        l==1?@"New Journey":l==2?@"Nuevo viaje":@"Nouveau Voyage",
+        etat.confort||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency);
     __weak Jeu* vue=self;
     [dialogue beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse reponse){
         if(reponse!=NSAlertSecondButtonReturn)return;
@@ -1003,6 +1728,11 @@ struct PorteGPU {
     if(choix==R::ReprendreAncien){[self commencerArcade];return;}
     if(choix==R::RecommencerCapsules){[self confirmerRejeuVoyageCapsules];return;}
     uint64 graine=0;arc4random_buf(&graine,sizeof(graine));
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(campagneQA)graine=0x5ba9df300001ULL;
+#elif defined(RICOCHEY_KIT_ISOLE)
+    if(test)graine=0x5ba9df300001ULL;
+#endif
     if(!voyagelootui::lancer(*profil,partie,choix==R::CreerCapsules?-1:etat.sasVoyageV3,graine)){
         [self lireEtatVoyageCapsules];etat.voyageNonSauve=true;return;
     }
@@ -1050,18 +1780,38 @@ struct PorteGPU {
         case A::Options:etat.ecran=E::Options;break;
         case A::Aide:etat.aideEnPause=etat.ecran==E::Pause;etat.ecran=E::Aide;break;
         case A::MiseAJour:
-#if !defined(RICOCHEY_STORE_PREFLIGHT)
+#if !defined(RICOCHEY_KIT_ISOLE) && !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_VIRAGES_LOCAL) && (!defined(RICOCHEY_VOYAGE_VIRAGE) || defined(RICOCHEY_VOYAGE_DIRECT))
+#ifndef RICOCHEY_ESSAI
             if(!test&&(etat.ecran==E::Titre||etat.ecran==E::Options))miseajour::ouvrir(self.window,etat.langue);
+#endif
 #endif
             break;
         case A::Retour:
             if(etat.aideEnPause){etat.aideEnPause=false;etat.ecran=E::Pause;break;}
             [[fallthrough]];
-        case A::Menu:etat.aideEnPause=false;[self terminerPartie:NO];etat.ecran=E::Titre;etat.baremeScore=2;
+        case A::Menu:
+#ifdef RICOCHEY_TRIP
+            if(partie.enTrip()){[self lancerTrip];break;} // pas d'écran titre dans l'essai
+#endif
+#ifdef RICOCHEY_ESSAI
+            if(partie.essai()){[self lancerEssai:0];break;}
+#endif
+            etat.aideEnPause=false;[self terminerPartie:NO];etat.ecran=E::Titre;etat.baremeScore=2;
             [self rafraichirProgression];[self entreesClavierRelachees];break;
-        case A::Pause:etat.ecran=E::Pause;[self entreesClavierRelachees];break;
-        case A::Reprendre:etat.ecran=E::Jeu;break;
+        case A::Pause:
+#ifdef RICOCHEY_TRIP
+            if(partie.enTrip()){[self pauserTrip];break;}
+#endif
+            etat.ecran=E::Pause;[self entreesClavierRelachees];break;
+        case A::Reprendre:
+#ifdef RICOCHEY_TRIP
+            if([self reprendreOuvertureTrip])break;
+#endif
+            etat.ecran=E::Jeu;break;
         case A::Rejouer:
+#ifdef RICOCHEY_TRIP
+            if(partie.enTrip()){[self lancerTrip];break;}
+#endif
             if(etat.routeVoyageV3&&partie.pointVoyageLoot()){
                 const bool perdu=etat.ecran==E::Fin;
                 [self agir:{A::Menu}];
@@ -1087,6 +1837,9 @@ struct PorteGPU {
         case A::MusiqueActive:etat.musiqueActive=c.valeur!=0;reglage=true;break;
         case A::Sensibilite:etat.sensibilite=c.valeur;reglage=true;break;
         case A::Confort:etat.confort=!etat.confort;reglage=true;break;
+#ifdef RICOCHEY_TRIP
+        case A::Avertissement:reglage=[self choisirAvertissement:c.valeur];break;
+#endif
         case A::Palette:etat.palette=!etat.palette;reglage=true;break;
         case A::GrandHUD:etat.grandHUD=!etat.grandHUD;reglage=true;break;
         case A::Langue:etat.langue=c.valeur;reglage=true;break;
@@ -1110,27 +1863,130 @@ struct PorteGPU {
     if(reglage)[self enregistrerProfil];
 }
 -(void)mouseDown:(NSEvent*)e{
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(defiAutoriseQA){[self mettreSouris:e];avance=YES;return;}
+#endif
 
+    if(attract.presentation()){
+        [self prendreEnMainDemo]; // clic gauche en démo : prise en main immédiate sans saut
+        return;
+    }
     if([self gesteAttract])return; // clic principal volontaire : revenir au titre
     menu.effacerFocus();
     [self mettreSouris:e];
+#ifdef RICOCHEY_TRIP
+    entreeTrip=journal::Cause::Souris;
+    if([self clicFinTrip]||[self clicSortieTrip])return;
+#endif
     const auto p=[self convertPoint:e.locationInWindow fromView:nil];
-    auto c=menu.clic(p.x,p.y);
+    auto c=menu.presser(p.x,p.y);
     if(c.action!=ui::Action::Aucune){[self agir:c];return;}
     if(etat.ecran==ui::Ecran::Jeu)avance=lance=YES;
 }
--(void)mouseUp:(NSEvent*)e{avance=NO;}
+-(void)mouseUp:(NSEvent*)e{menu.relacher();avance=NO;}
 -(void)rightMouseDown:(NSEvent*)e{
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(defiAutoriseQA){[self mettreSouris:e];defiServiceQA=true;return;}
+#endif
     if(attract.presentation())return;
     if(![self gesteAttract])boost=YES;
 }
--(void)rightMouseUp:(NSEvent*)e{boost=NO;}
+-(void)rightMouseUp:(NSEvent*)e{
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(defiAutoriseQA)defiServiceQA=false;
+#endif
+    boost=NO;
+}
 -(void)keyDown:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    entreeTrip=journal::Cause::Touche;
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(!e.isARepeat&&!(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption))){
+        auto k=e.charactersIgnoringModifiers.lowercaseString;
+        if(!defiAutoriseQA&&etat.ecran==ui::Ecran::Titre&&[k isEqualToString:@"v"]){
+            [self gesteAttract];
+            virages=std::make_unique<virageslocal::Session>(recetteMenu);
+            defiDirectionQA=volumecouloir::DirectionBanc::combine;
+            defiQA=virages->course.instance();defiAutoriseQA=true;
+            bloquePad=true;
+            [self entreesClavierRelachees];position=CGPointMake(.5,.5);defiTempsQA=0.;
+            bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Matériaux du tunnel indisponibles");
+            etat.ecran=ui::Ecran::Jeu;partieProfil=false;effetsVisuels={};
+            return;
+        }
+        if(virages&&[k isEqualToString:@"t"]){
+            defiQA.reset();virages.reset();defiAutoriseQA=false;
+            [self entreesClavierRelachees];defiTempsQA=0.;
+            etat.ecran=ui::Ecran::Titre;[self gesteAttract];retourMenu=true;
+            return;
+        }
+        if(virages&&[k isEqualToString:@"r"]){
+            if(virages->reprendre()){
+                defiQA=virages->course.instance();defiTempsQA=0.;etat.ecran=ui::Ecran::Jeu;
+                [self entreesClavierRelachees];position=CGPointMake(.5,.5);
+            }
+            return;
+        }
+    }
+#endif
+    if(defiAutoriseQA&&!(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption))){
+        switch(e.keyCode){
+            case 53:
+                if(!e.isARepeat){
+                    etat.ecran=etat.ecran==ui::Ecran::Pause?ui::Ecran::Jeu:ui::Ecran::Pause;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages){virages->silence();bloquePad=true;}
+#endif
+                    [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
+                }return;
+            case 36:case 76:
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                if(virages&&!e.isARepeat&&etat.ecran==ui::Ecran::Jeu)impulsionLocale=true;
+#endif
+                defiServiceQA=true;return;
+            case 49:avanceTouche=YES;return;
+            case 123:left=YES;return;
+            case 124:right=YES;return;
+            case 125:bas=YES;return;
+            case 126:haut=YES;return;
+            default:
+                if(!e.isARepeat&&[e.charactersIgnoringModifiers.lowercaseString isEqualToString:@"r"]){
+                    if(raccordVolumeQA){
+                        if(!raccordVolumeQA->perdu())return;
+                        raccordVolumeQA->reprendre();
+                        defiQA=raccordVolumeQA->course.instance();
+                    }else defiQA.reset();
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages){virages->silence();bloquePad=true;}
+#endif
+                    [self entreesClavierRelachees];avance=NO;defiTempsQA=0.;
+                }return;
+        }
+    }
+#endif
     if(attract.presentation()){
-        if(e.keyCode==53&&!e.isARepeat){
+        if(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)){
+            [super keyDown:e];return; // raccourcis macOS inchangés
+        }
+        if(e.isARepeat)return;
+        if(e.keyCode==53){
             [self gesteAttract];toucheDemo=e.keyCode;
-        }else if(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption))
-            [super keyDown:e]; // raccourcis macOS inchangés
+            return;
+        }
+        auto k=e.charactersIgnoringModifiers.lowercaseString;
+        if([k isEqualToString:@"k"]){qualiteBasse=!qualiteBasse;return;}
+        // Prise en main à tout instant sans saut d'état (Entrée, Espace, Q, S, flèches).
+        if(e.keyCode==36||e.keyCode==76){[self prendreEnMainDemo];return;}
+        if(e.keyCode==49||[k isEqualToString:@"q"]){
+            [self prendreEnMainDemo];avanceTouche=YES;lance=YES;return;
+        }
+        if([k isEqualToString:@"s"]){[self prendreEnMainDemo];boostTouche=YES;return;}
+        if(e.keyCode==123){[self prendreEnMainDemo];left=YES;return;}
+        if(e.keyCode==124){[self prendreEnMainDemo];right=YES;return;}
+        if(e.keyCode==125){[self prendreEnMainDemo];bas=YES;return;}
+        if(e.keyCode==126){[self prendreEnMainDemo];haut=YES;return;}
         return;
     }
     if(e.keyCode==toucheDemo&&e.isARepeat)return;
@@ -1146,6 +2002,9 @@ struct PorteGPU {
     // d'une feuille de confirmation gardent leur boucle clavier.
     if(mod&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)||
        self.window.attachedSheet){[super keyDown:e];return;}
+#ifdef RICOCHEY_TRIP
+    if(etat.avertissement){[self toucheAvertissement:e];return;}
+#endif
     auto activerFocus=[&](){
         const auto choix=menu.confirmerFocus(etat.ecran);
         if(choix.action==A::Aucune)return false;
@@ -1160,12 +2019,18 @@ struct PorteGPU {
             if(etat.ecran==E::Jeu) [self agir:{ui::Action::Pause}];
             else if(etat.ecran==E::Pause) [self agir:{ui::Action::Reprendre}];
             else if(etat.ecran==E::Aide) [self agir:{ui::Action::Retour}];
+#ifdef RICOCHEY_TRIP
+            else if(partie.enTrip()){} // l'essai n'a pas d'écran titre : le panneau de fin reste
+#endif
             else etat.ecran=E::Titre;
             break;
         case 36:case 76:
             if(!e.isARepeat&&!activerFocus()&&etat.ecran==E::Titre) [self agir:etat.confirmerVol()];
             break;
         case 49:
+#ifdef RICOCHEY_TRIP
+            if([self clicSortieTrip])break;
+#endif
             if(etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
             else if(!e.isARepeat)activerFocus();
             break;
@@ -1187,8 +2052,15 @@ struct PorteGPU {
             break;
         default: {
             auto k=e.charactersIgnoringModifiers.lowercaseString;
+#ifdef RICOCHEY_TRIP
+            if([self toucheTrip:e])break;
+#endif
+#ifdef RICOCHEY_ESSAI
+            if([self toucheEssai:e])break;
+#endif
             if([k isEqualToString:@"q"]&&etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
             else if([k isEqualToString:@"s"]&&etat.ecran==E::Jeu)boostTouche=YES;
+            else if([k isEqualToString:@"k"]&&!e.isARepeat)qualiteBasse=!qualiteBasse;
             else if([k isEqualToString:@"d"]){if(!e.isARepeat)[self agir:{ui::Action::Orientation}];}
             else if([k isEqualToString:@"u"]&&!e.isARepeat)[self agir:{ui::Action::MiseAJour}];
             else [super keyDown:e];break;
@@ -1196,6 +2068,9 @@ struct PorteGPU {
     }
 }
 -(void)keyUp:(NSEvent*)e{
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    if(defiAutoriseQA&&(e.keyCode==36||e.keyCode==76)){defiServiceQA=false;return;}
+#endif
     if(e.keyCode==toucheDemo){toucheDemo=USHRT_MAX;return;}
     auto k=e.charactersIgnoringModifiers.lowercaseString;
     if(e.keyCode==49||[k isEqualToString:@"q"])avanceTouche=NO;
@@ -1212,6 +2087,13 @@ struct PorteGPU {
     // change de gabarit qu'en choisissant un nouveau vol, jamais à un rebond.
     if(!formatfenetre::figeMonde(etat.ecran>=ui::Ecran::Jeu,etat.aideEnPause))
         partie.fenetre(v.bounds.size.width,v.bounds.size.height);
+#ifdef RICOCHEY_TRIP
+    // L'essai démarre en fenêtre puis passe en plein écran : tant que la
+    // première boule attend sur la vitre, le couloir prend le nouveau format.
+    else if(partie.enTrip()&&partie.etat().bBallStuck&&partie.etat().Volleys==0&&
+            trip::courant().phase==trip::Phase::Sobre&&trip::courant().rates==0&&trip::courant().voyages==0)
+        partie.fenetre(v.bounds.size.width,v.bounds.size.height);
+#endif
 }
 -(NSArray<id<MTLTexture>>*)charger:(NSString*)nom{
     if(nom.length==0) nom=@"riveted_steel";
@@ -1238,18 +2120,101 @@ struct PorteGPU {
     bitume::verifier(orme!=nil,"Texture ORME indisponible");
     [orme replaceRegion:MTLRegionMake2D(0,0,w,w) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:w*4];
     auto mip=[file commandBuffer];auto blit=[mip blitCommandEncoder];
-    [blit generateMipmapsForTexture:orme];[blit endEncoding];[mip commit];
+    [blit generateMipmapsForTexture:orme];[blit endEncoding];
+#ifdef RICOCHEY_TRIP
+    [self surveillerMips:mip];chargeeTrip=CACurrentMediaTime();
+#endif
+    [mip commit];
     [cartes addObject:orme];
     surfaces[nom]=cartes;
     return cartes;
 }
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/Journal.mm"
+#include "essai/trip/Solidite.mm"
 -(void)drawInMTKView:(MTKView*)v{
+    if(test){[self dessinerImageTrip:v];return;}
+    // Une erreur sortie d'ici traverserait macOS et fermerait le jeu sans un mot.
+    try{[self dessinerImageTrip:v];}catch(const std::exception& e){[self arreterTrip:e.what()];}
+}
+-(void)dessinerImageTrip:(MTKView*)v{
+#else
+-(void)drawInMTKView:(MTKView*)v{
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+    if(presentations){
+        try{
+            if(finMesurePlanifiee)return;
+            // AppKit peut demander un dessin avant la première notification
+            // de visibilité. Aucun pas, drawable ou compteur avant celle-ci.
+            if(!(self.window.occlusionState&NSWindowOcclusionStateVisible)){
+                const auto t=CACurrentMediaTime();
+                if(!presentations->premiereDemande)presentations->premiereDemande=t;
+                if(!images&&t-presentations->premiereDemande<5.)return;
+                fprintf(stderr,"Fenêtre non visible à la soumission %u\n",images);
+                exit(98);
+            }
+            if(!presentations->visible.load()){
+                // Surface neutre avant la séquence. Ne pas initialiser le vol,
+                // les textures ni le compteur du menu tant que Metal n'a pas
+                // confirmé une première présentation. Journaliser chaque essai.
+                const auto serie=presentations;
+                const double t=CACurrentMediaTime();
+                if(!serie->departAmorce)serie->departAmorce=t;
+                if(t-serie->departAmorce>5.){fprintf(stderr,"Amorce Metal sans présentation\n");exit(98);}
+                if(serie->enAttente.load())return;
+                id<CAMetalDrawable> initial=self.currentDrawable;
+                if(!initial)return;
+                auto pass=[MTLRenderPassDescriptor renderPassDescriptor];
+                pass.colorAttachments[0].texture=initial.texture;
+                pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+                pass.colorAttachments[0].clearColor=MTLClearColorMake(.002,.003,.008,1);
+                pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+                auto cmd=[file commandBuffer];
+                auto enc=[cmd renderCommandEncoderWithDescriptor:pass];
+                bitume::verifier(enc!=nil,"Amorce Metal impossible");
+                [enc endEncoding];
+                const auto numero=++serie->amorces;
+                serie->enAttente.store(true);
+                [initial addPresentedHandler:^(id<MTLDrawable> ecran){
+                    const double v=ecran.presentedTime;
+                    printf("AMORCE %u %.9f %.9f\n",numero,t,v);fflush(stdout);
+                    if(std::isfinite(v)&&v>=t)serie->visible.store(true);
+                    serie->enAttente.store(false);
+                }];
+                [cmd presentDrawable:initial];[cmd commit];
+                return;
+            }
+            if(!images)printf("VISIBILITE amorces=%u attente_ms=%.3f\n",presentations->amorces,
+                1000*(CACurrentMediaTime()-presentations->departAmorce));
+            [self dessinerViragesOuJeu:v];
+        }catch(const std::exception& e){
+            fprintf(stderr,"Présentation %u interrompue : %s\n",images,e.what());
+            exit(99);
+        }
+        return;
+    }
+    [self dessinerViragesOuJeu:v];
+}
+-(void)dessinerViragesOuJeu:(MTKView*)v{
+#endif
     using E=ui::Ecran;
     @autoreleasepool {
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        const double debutLocal=mesureLocale?CACurrentMediaTime():0.;
+        unsigned pasLocal=0;
+#endif
         if(finMesurePlanifiee)return;
+#ifdef RICOCHEY_TRIP
+        // Une image perdue ne ferme plus le jeu : on redessine tout ce qui était gardé et l'on continue.
+        if(partie.enTrip()&&(!test||imagetrip::panneEssai())){if(![self reprendreApresPanne])return;}
+        else
+#endif
         if(erreurGPU->load())throw std::runtime_error("La file de rendu Metal a échoué.");
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         const bool horsEcran=test&&std::getenv("RICOCHEY_QA_HORS_ECRAN")!=nullptr;
+#elif defined(RICOCHEY_VOYAGE_DIRECT)
+        const bool horsEcran=test;
 #else
         constexpr bool horsEcran=false;
 #endif
@@ -1259,7 +2224,11 @@ struct PorteGPU {
         id<MTLTexture> sortieQA=nil;
         MTLRenderPassDescriptor* pass=nil;
         if(horsEcran){
-            const auto largeur=NSUInteger(a.width*2),hauteur=NSUInteger(a.height*2);
+            unsigned echelle=2;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(ondeMetalQA||visionsMetalQA||rythmeMetalQA||demoMetalQA||cronus90MetalQA)echelle=1;
+#endif
+            const auto largeur=NSUInteger(a.width*echelle),hauteur=NSUInteger(a.height*echelle);
             if(!couleurQAHorsEcran||couleurQAHorsEcran.width!=largeur||couleurQAHorsEcran.height!=hauteur){
                 auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
                                 width:largeur height:hauteur mipmapped:NO];
@@ -1280,16 +2249,62 @@ struct PorteGPU {
             pass.depthAttachment.storeAction=MTLStoreActionDontCare;
         }else{
             drawable=self.currentDrawable;pass=self.currentRenderPassDescriptor;
-            if(!pass||!drawable)return;
+            if(!pass||!drawable){
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                if(presentations)++presentations->indisponibles;
+#endif
+                return;
+            }
             sortieQA=drawable.texture;
         }
         if(dispatch_semaphore_wait(fileImages,DISPATCH_TIME_NOW)!=0){
             if(mesureQA)++mesureJeu->filePleine;
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(presentations)++presentations->pleines;
+#endif
+#ifdef RICOCHEY_TRIP
+            if(auto* c=journal::carnet())++c->s.sautees;
+#endif
             return;
         }
         auto t=CACurrentMediaTime();
         const double dt=ancien?std::min(t-ancien,.1):0;ancien=t;
+#ifdef RICOCHEY_TRIP
+        if(partie.enTrip()){[self suivreCadence];[self suivreFlecheTrip];}
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(!test){
+            if(!self.window.isKeyWindow)[self entreesClavierRelachees];
+            [self mettreManette];
+        }
+        if(recetteMenu&&(images==2||(virages&&virages->arrivee()))){
+            const bool lancer=images==2;
+            bitume::verifier(!lancer||(etat.ecran==E::Titre&&!virages&&!profil),"Titre initial absent");
+            NSString* lettre=lancer?@"v":@"t";
+            if(padSon){
+                if(!lancer)bitume::verifier(virages->sons==27,"Nombre de sons");
+                [self routerManette:{.y=true} active:YES];[self routerManette:{} active:YES];
+                if(!lancer){
+                    bitume::verifier(!virageslocal::Session::crete(),"Effet au menu");
+                    const bool muetQA=std::getenv("RICOCHEY_QA_PAD_MUET")!=nullptr;
+                    bitume::verifier(etat.confort==muetQA&&etat.sonActif!=muetQA,"Options modifiees");
+                    puts(muetQA?"PASS pad Confort et muet, 27 evenements silencieux":
+                                "PASS pad Y, stick, A, X, Menu, reprise, 27 PCM, silence");
+                }
+            }else [self keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:t
+                windowNumber:self.window.windowNumber context:nil characters:lettre charactersIgnoringModifiers:lettre
+                isARepeat:NO keyCode:lancer?9:17]];
+            bitume::verifier(lancer?bool(virages):retourMenu,"Transition depuis le titre absente");
+        }
+#endif
+        if(defiAutoriseQA&&!defiQA){
+            bitume::verifier(partie.demarrer(ERicocheyRunMode::Episode1,0,1),"Support de matériaux du défi indisponible");
+            defiQA=raccordVolumeQA?raccordVolumeQA->course.instance():std::make_shared<challenger::Defi>(414,260,defiDirectionQA,ascenseurPhaseQA,navetteVolumeQA);
+            etat.ecran=E::Jeu;etat.confort=true;partieProfil=false;
+            printf("DÉFI VOLUME : vrai banc Metal ; profil=%d ; production inchangée.\n",int(bool(profil)));
+            if(!horsEcran)self.window.title=@"Ricochey · Défi des virages (QA)";
+        }
         if(repriseVoyageQA&&images==6){
             // Le scénario contrôle une sauvegarde réellement écrite par
             // le jeu, pas seulement la possibilité de lire une fiche figée.
@@ -1328,7 +2343,99 @@ struct PorteGPU {
         const bool oeilVolQA=test&&poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] isEqualToString:@"oeil-vol"];
         const bool ramureVolQA=test&&poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] isEqualToString:@"ramure-vol"];
         const bool conteVolQA=dubVolQA||ramureVolQA||oeilVolQA||fractalVolQA||(test&&poseUnreal&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"] isEqualToString:@"conte-vol"]);
-        if(poseUnreal&&images==1){
+        NSString* photoOnde=nil;
+        NSString* photoVision=nil;
+        NSString* photoRythme=nil;
+        NSString* photoDemo=nil;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const auto* poseRythme=rythmeMetalQA&&images>0?&posesRythmeQA.at(images-1):nullptr;
+        const auto* priseDemo=demoMetalQA&&images&&images<=capturesDemoQA.size()?
+                              &capturesDemoQA[images-1]:nullptr;
+        const auto* reference=priseDemo?&referencesDemoQA.at(priseDemo->index):nullptr;
+        const auto retraitDemo=priseDemo&&priseDemo->retrait?std::string_view(priseDemo->retrait):std::string_view{};
+        unsigned dessinsNavette=0,verrieres=0;
+        const double debutCpuFrame=CACurrentMediaTime();
+        const auto* poseCronus90=cronus90MetalQA&&images>0&&images<=posesCronus90QA.size()?
+                                 &posesCronus90QA[images-1]:nullptr;
+        if(cronus90MetalQA){
+            if(images==1){
+                bitume::verifier(!audio&&!profil&&etat.ecran==E::Titre,"Accès matériel imprévu Cronus90");
+                etat.palette=etat.croisiereRapide=false;etat.difficulte=1;
+                [self agir:{ui::Action::Demonstration}];
+                bitume::verifier(attract.presentation()&&etat.demo&&partie.presentation90(),"Démo Cronus 90 s absente");
+                printf("CRONUS90 Metal %s %.0fx%.0f qualite=%s confort=%d video=%d images=%zu\n",
+                       self.device.name.UTF8String,a.width,a.height,qualiteBasse?"basse":"haute",
+                       int(etat.confort),int(cronus90VideoQA),posesCronus90QA.size());
+            }
+            if(poseCronus90){
+                if(poseCronus90->prendreEnMain&&attract.presentation()){
+                    const auto avant=democronus::Instantane::lire(partie.etat());
+                    bitume::verifier([self prendreEnMainDemo],"Échec prise en main Cronus90");
+                    const auto apres=democronus::Instantane::lire(partie.etat());
+                    bitume::verifier(avant==apres,"Saut d'état à la prise en main Metal");
+                    avance=YES;
+                    printf("PRISE_EN_MAIN_METAL tick=%lld plan_cockpit=%d travel=%.2f\n",
+                           (long long)apres.tick,int(!realisateurDemo.plan),apres.travel);
+                }
+                if(!poseCronus90->nom.empty())
+                    photoDemo=[NSString stringWithFormat:@"%s.png",poseCronus90->nom.c_str()];
+            }
+        }else if(demoMetalQA){
+            if(images==1){
+                bitume::verifier(a.width==1100&&a.height==690&&!audio&&!profil&&etat.ecran==E::Titre,
+                                "Format ou accès matériel imprévu");
+                etat.palette=etat.confort=etat.croisiereRapide=false;etat.difficulte=1;
+                [self agir:{ui::Action::Demonstration}];
+                bitume::verifier(attract.presentation()&&etat.demo&&!partieProfil,"Démo absente du titre");
+                printf("DEMO Metal %s 1100x690 hors écran, menu sans profil ni son, images=%zu\n",
+                       self.device.name.UTF8String,capturesDemoQA.size());
+            }
+            if(reference)photoDemo=priseDemo->retrait?
+                [NSString stringWithFormat:@"Temoin-%s-%s.png",reference->nom.c_str(),priseDemo->retrait]:
+                [NSString stringWithFormat:@"%s.png",reference->nom.c_str()];
+        }else if(poseRythme){
+            if(images==1){
+                bitume::verifier(a.width==1100&&a.height==690,"Format de rythme incorrect");
+                etat.ecran=E::Jeu;etat.palette=false;
+                printf("RYTHME Metal %s 1100x690 hors écran, sans profil, images=%zu\n",
+                    self.device.name.UTF8String,posesRythmeQA.size());
+            }
+            partie=poseRythme->jeu;effetsVisuels=poseRythme->effets;etat.confort=poseRythme->confort;
+            photoRythme=[NSString stringWithFormat:@"%s.png",poseRythme->nom.c_str()];
+        }else
+#endif
+        if(visionsMetalQA&&images>0){
+            if(images==1){
+                bitume::verifier(a.width==1100&&a.height==690,"Format de comparaison incorrect");
+                visionsMetalQA->preparer();etat.ecran=E::Jeu;etat.palette=false;
+                printf("VISIONS Metal %s 1100x690 hors écran, sans profil\n",self.device.name.UTF8String);
+            }
+            const bool plat=visionsMetalQA->plats;
+            const auto& pose=visionsMetalQA->poses.at((images-1)/(plat?1:2));
+            const bool temoin=!plat&&(images%2)==0;
+            partie=pose.jeu;effetsVisuels=pose.effets;collecteVision=pose.collecte;etat.confort=pose.confort;
+            if(temoin){
+                effetsVisuels.arcade=0;effetsVisuels.capsuleSon=ERicocheyPowerUpKind::Other;
+            }
+            photoVision=[NSString stringWithFormat:@"Vision-%s%@-%05d-%@.png",pose.nom.c_str(),
+                pose.decor?@"-Decor":pose.confort?@"-Confort":@"",pose.ms,plat?@"plat":temoin?@"temoin":@"active"];
+        }else if(ondeMetalQA&&images>0){
+            auto& onde=*ondeMetalQA;
+            if(images==1){
+                bitume::verifier(a.width==1100&&a.height==690,"Format de comparaison incorrect");
+                onde.preparer(partie);etat.ecran=E::Jeu;etat.palette=false;
+                printf("METAL %s 1100x690 hors écran, sans profil\n",self.device.name.UTF8String);
+            }
+            const unsigned k=(images-1)/2;
+            const bool temoin=(images%2)==0;
+            etat.confort=k+1==std::size(onde.ms);
+            effetsVisuels=onde.contact;
+            effetsVisuels.avancer(onde.ms[k]*.001f,etat.confort);
+            if(temoin)effetsVisuels.fronts={};
+            photoOnde=[NSString stringWithFormat:@"Onde-%@%@-%04u-%@.png",
+                onde.cible==OndeMetalQA::Obstacle?@"Obstacle":onde.cible==OndeMetalQA::Porte?@"Porte":@"Mur",
+                etat.confort?@"-Confort":@"",onde.ms[k],temoin?@"temoin":@"active"];
+        }else if(poseUnreal&&images==1){
             [self commencer:niveauUnreal-1];
             NSString* pose=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"];
             if([pose hasPrefix:@"vitrail-"]){
@@ -1500,7 +2607,8 @@ struct PorteGPU {
         }
         const bool gele=poseUnreal&&(!conteVolQA||ageDubQA!=nil);
         NSString* volumeQA=test&&gele?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"]:nil;
-        const bool bancVolume=[volumeQA hasPrefix:@"volume-"];
+        const bool defiActif=bool(defiQA),capturesRaccord=bool(raccordVolumeQA);
+        const bool bancVolume=defiActif||[volumeQA hasPrefix:@"volume-"];
         const bool volumeMobile=[volumeQA hasPrefix:@"volume-mobile"];
         if(volumeMobile&&images<=2)horlogeVolume=t;
         const double sVolume=volumeMobile?std::max(0.,t-horlogeVolume)*volumecouloir::vitesseBanc:-392.;
@@ -1509,7 +2617,7 @@ struct PorteGPU {
         if(verifierFissure&&images==16)partie.poseQA(0,700,0,.001f);
 #else
         const bool gele=false,verifierDemo=false,verifierEffets=false,verifierFissure=false,verifierRaccord=false;
-        constexpr bool volumeMobile=false,conteVolQA=false;
+        constexpr bool volumeMobile=false,conteVolQA=false,defiActif=false,capturesRaccord=false;
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         NSString* choixTitreQA=test?NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CHOIX_VOL"]:nil;
@@ -1635,7 +2743,12 @@ struct PorteGPU {
             }
             case 8:frappe(NO);exige(etat.ecran==E::Options&&cadreCorrect(),"D dans Options : Options préservé");break;
             case 10:frappe(NO);exige(etat.ecran==E::Options&&NSEqualRects(orientationDepartQA,self.window.frame),"deuxième D dans Options");
-                [self agir:{A::Retour}];[self commencerArcade];break;
+                [self agir:{A::Retour}];
+                if(etat.routeVoyageV3){
+                    etat.vol=ui::Vol::Voyage;[self agir:etat.confirmerVol()];
+                    exige(partie.voyageLong()&&partie.pointVoyageLoot().has_value(),"Orientation sur le Voyage V3");
+                }else [self commencerArcade];
+                break;
             case 14:{
                 const auto avant=partie.etat();const auto trace=partie.trajectoireQA();
                 const auto monde=partie.monde();
@@ -1784,8 +2897,23 @@ struct PorteGPU {
             }
         }
 #endif
-        if(test&&!verifierClavier&&!verifierManette&&!gele&&!verifierDemo&&!verifierFissure&&!conteVolQA&&!choixVoyageLootQA&&images==12){
+#ifdef RICOCHEY_TRIP
+        if(!partie.enTrip())
+#endif
+#ifdef RICOCHEY_ESSAI
+        if(!partie.essai())
+#endif
+        if(test&&!defiActif&&!verifierClavier&&!verifierManette&&!gele&&!verifierDemo&&!verifierFissure&&!conteVolQA&&!choixVoyageLootQA&&images==12){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            if(campagneQA){
+                bitume::verifier(etat.ecran==E::Titre&&etat.porteVoyage().principale==routevoyage::Action::CreerCapsules,
+                                 "Titre de campagne ou profil neuf absent");
+                etat.vol=ui::Vol::Voyage;
+                [self agir:etat.confirmerVol()];
+                bitume::verifier(etat.ecran==E::Jeu&&partie.pointVoyageLoot()&&partie.etat().Stage==0,"Voyage V3 non lancé");
+            }else
+#endif
             if([choixTitreQA isEqualToString:@"demo"]){
                 NSString* entree=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEMO_ENTREE"];
                 if([entree isEqualToString:@"clavier"]){
@@ -1853,7 +2981,9 @@ struct PorteGPU {
             if(verifierRaccord)partie.poseQA(partie.stage().Span-150,1000,0,139);
 #endif
         }
-        if(!test){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
+#ifndef RICOCHEY_VIRAGES_LOCAL
+        if(!test&&!defiActif){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
+#endif
         // Plus de lancement implicite d’un ancien épisode au titre public.
         const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
         if(demoStage>=0)[self demarrerAttract:demoStage];
@@ -1864,9 +2994,256 @@ struct PorteGPU {
             effetsVisuels.bonus(choix[(images/90)%4]);
         }
 #endif
-        if(etat.ecran==E::Jeu&&!gele){
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(defiActif){
+            auto frappe=[&](NSEventType type,unsigned short code,NSString* libelle){
+                auto evt=[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:0
+                    timestamp:t windowNumber:self.window.windowNumber context:nil characters:libelle
+                    charactersIgnoringModifiers:libelle isARepeat:NO keyCode:code];
+                if(type==NSEventTypeKeyDown)[self keyDown:evt];else [self keyUp:evt];
+            };
+            if(defiRecetteQA||ascenseurRecetteQA||navetteVolumeQA){
+                if(images==4){
+                    defiTickPauseQA=defiQA->etat().tick;
+                    frappe(NSEventTypeKeyDown,53,@"\033");
+                }else if(images==6){
+                    bitume::verifier(etat.ecran==E::Pause&&defiQA->etat().tick==defiTickPauseQA,
+                                     "Défi : Échap n'a pas suspendu le pas réel");
+                    defiPauseVerifieeQA=true;
+                    frappe(NSEventTypeKeyDown,53,@"\033");
+                    frappe(NSEventTypeKeyDown,49,@" ");
+                }
+            }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(virages){
+                if(padSon&&images==3){
+                    [self routerManette:{.menu=true} active:YES];
+                    bitume::verifier(etat.ecran==E::Pause&&defiQA->etat().tick==1,"Pause manette");
+                    [self routerManette:{} active:YES];
+                }
+                if(padSon&&images==4){
+                    bitume::verifier(defiQA->etat().tick==1,"Pas pendant la pause");
+                    [self routerManette:{.menu=true} active:YES];[self routerManette:{} active:YES];
+                    bitume::verifier(etat.ecran==E::Jeu,"Reprise manette");
+                }
+                if(recetteMenu&&virages->perdu()){
+                    if(padSon){[self routerManette:{.a=true} active:YES];[self routerManette:{} active:YES];}
+                    else frappe(NSEventTypeKeyDown,15,@"r");
+                }
+                if(etat.ecran==E::Jeu){
+                    defiTempsQA=recetteMenu?(mesureLocale?2:32)*challenger::dt:std::min(.1,defiTempsQA+dt);
+                    while(defiTempsQA>=challenger::dt&&!virages->arret()){
+                        if(recetteMenu){
+                            const auto o=virages->suivant();
+                            if(padSon){
+                                [self routerManette:{.axe={(o.x-320)/320.,(207-o.y)/207.},.a=o.avance,.boostBis=o.action} active:YES];
+                            }else{
+                                const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
+                                [self mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
+                                    timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f]];
+                                if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
+                                if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                            }
+                        }
+                        FRicocheyInputFrame in{};
+                        Partie::souris(in,position.x,position.y,1,1);
+                        in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA||impulsionLocale;
+                        impulsionLocale=false;
+                        virages->pas(in);defiTempsQA-=challenger::dt;
+                        ++pasLocal;
+                        if(padSon&&images==2)break;
+                        if(recetteMenu&&!mesureLocale&&virages->temoin->photo())break;
+                    }
+                }
+            }else
+#endif
+            if(raccordVolumeQA){
+                auto& seq=*raccordVolumeQA;
+                if(seq.perdu())frappe(NSEventTypeKeyDown,15,@"r");
+                for(int i=0;i<32&&!seq.fin()&&!seq.perdu();++i){
+                    const auto o=seq.commande();
+                    const auto pt=[self convertPoint:NSMakePoint(o.x,o.y) toView:nil];
+                    auto souris=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:pt modifierFlags:0
+                        timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                    [self mouseMoved:souris];
+                    if(o.avance!=bool(avanceTouche))frappe(o.avance?NSEventTypeKeyDown:NSEventTypeKeyUp,49,@" ");
+                    if(o.action!=defiServiceQA)frappe(o.action?NSEventTypeKeyDown:NSEventTypeKeyUp,36,@"\r");
+                    FRicocheyInputFrame in{};
+                    Partie::souris(in,position.x,position.y,1,1);
+                    in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA;
+                    seq.pas(o,in);
+                    if(seq.photo())break;
+                }
+            }else if(etat.ecran==E::Jeu&&!defiQA->etat().termine){
+                const auto planDefi=defiRecetteQA?defirecette::plan(defiDirectionQA):std::nullopt;
+                const auto tick=defiQA->etat().tick;
+                const bool captureNavette=(tick>=96&&tick<112)||tick>=260;
+                defiTempsQA+=navetteVolumeQA?(captureNavette?1.:8.)*challenger::dt:
+                          ascenseurRecetteQA?(tick<64?8.:1.)*challenger::dt:
+                          planDefi?(planDefi->vertical()?32.:16.)*challenger::dt:dt;
+                while(defiTempsQA>=challenger::dt&&!defiQA->etat().termine){
+                    const auto avant=defiQA->etat();
+                    if(navetteVolumeQA){
+                        if(avant.tick==0){
+                            frappe(NSEventTypeKeyDown,49,@" ");frappe(NSEventTypeKeyDown,36,@"\r");
+                        }else if(avant.tick==1){
+                            frappe(NSEventTypeKeyUp,36,@"\r");
+                            const auto ordre=navetterecette::commande(*navetteVolumeQA,avant.tick);
+                            const auto p=[self convertPoint:NSMakePoint(a.width*.5,a.height*(.5-.5*ordre.PaddleY)) toView:nil];
+                            auto evt=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                            [self mouseMoved:evt];
+                        }else if(*navetteVolumeQA==navetterecette::Cas::Pince&&avant.tick==navetterecette::arretPincement)
+                            frappe(NSEventTypeKeyUp,49,@" ");
+                    }else if(ascenseurRecetteQA){
+                        if(avant.tick==0||avant.tick==ascenseurrecette::service+1){
+                            const auto ordre=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
+                            const auto p=[self convertPoint:NSMakePoint(a.width*(.5+.5*ordre.PaddleX),
+                                       a.height*(.5-.5*ordre.PaddleY)) toView:nil];
+                            auto evt=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+                                timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                            [self mouseMoved:evt];
+                        }
+                        if(avant.tick==0)frappe(NSEventTypeKeyDown,49,@" ");
+                        else if(avant.tick==ascenseurrecette::service){
+                            frappe(NSEventTypeKeyUp,49,@" ");frappe(NSEventTypeKeyDown,36,@"\r");
+                        }else if(avant.tick==ascenseurrecette::service+1)frappe(NSEventTypeKeyUp,36,@"\r");
+                    }else if(planDefi){
+                        if(avant.tick==0)frappe(NSEventTypeKeyDown,49,@" ");
+                        if(avant.tick==planDefi->service)frappe(NSEventTypeKeyDown,36,@"\r");
+                        else if(avant.tick==planDefi->service+1)frappe(NSEventTypeKeyUp,36,@"\r");
+                        else if(avant.tick==planDefi->arme){
+                            frappe(NSEventTypeKeyDown,36,@"\r");
+                            if(defiRecetteQA==2){
+                                const auto p=[self convertPoint:NSMakePoint(a.width*(.5+.5*planDefi->eviterX),
+                                     a.height*(.5-.5*planDefi->eviterY)) toView:nil];
+                                auto souris=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:p modifierFlags:0
+                                   timestamp:t windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0.f];
+                                [self mouseMoved:souris];
+                            }
+                        }
+                    }
+                    FRicocheyInputFrame in{};
+                    if(left||right||haut||bas){
+                        in.PaddleX=int(right)-int(left);in.PaddleY=int(haut)-int(bas);
+                    }else Partie::souris(in,position.x,position.y,1,1);
+                    in.bAdvance=avance||avanceTouche;in.bLaunch=defiServiceQA;
+                    if(planDefi){
+                        const auto temoin=defirecette::commandes(*planDefi,avant.tick,defiRecetteQA==2);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Défi : les commandes AppKit diffèrent de la trace CPU");
+                    }
+                    if(navetteVolumeQA){
+                        const auto temoin=navetterecette::commande(*navetteVolumeQA,avant.tick);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Navette : commandes AppKit et CPU différentes");
+                    }else if(ascenseurRecetteQA){
+                        const auto temoin=ascenseurrecette::commande(*defiQA->porteMobile(),avant.tick,414,260);
+                        bitume::verifier(in.bPaddleAbsolute==temoin.bPaddleAbsolute&&
+                            in.bAdvance==temoin.bAdvance&&in.bLaunch==temoin.bLaunch&&
+                            in.PaddleX==temoin.PaddleX&&in.PaddleY==temoin.PaddleY,
+                            "Ascenseur : commandes AppKit et CPU différentes");
+                    }
+                    defiQA->pas(in);defiTempsQA-=challenger::dt;
+                    const auto& apres=defiQA->etat();
+                    if(planDefi&&!avant.tenue&&!apres.tenue&&defiQA->contacts().empty()){
+                        const auto dm=volumecouloir::avant(apres.raquette)-volumecouloir::avant(avant.raquette);
+                        if(volumecouloir::dot(dm,dm)>1.e-12)++defiRotationsQA;
+                    }
+                    for(const auto& evt:defiQA->contacts()){
+                        if(evt.genre==challenger::Event::Prise)defiPriseQA=true;
+                        if(evt.genre==challenger::Event::Sortie)defiPerduQA=true;
+                        if(navetteVolumeQA){
+                            using C=challenger::Event;
+                            bitume::verifier(evt.genre!=C::Budget&&evt.genre!=C::NavetteSuspendue&&evt.genre!=C::Ascenseur&&
+                                             evt.genre!=C::Raquette&&evt.genre!=C::Sortie,
+                                             "Navette : résultat inattendu au lieu du témoin CPU");
+                            if(evt.genre==C::BordNavette||evt.genre==C::PerteNavette){
+                                navetteBordsQA+=evt.genre==C::BordNavette;navettePertesQA+=evt.genre==C::PerteNavette;
+                                navetteEvenementQA=apres.tick;
+                                bitume::verifier(apres.vitesse.x==avant.vitesse.x&&apres.vitesse.y==avant.vitesse.y&&
+                                   apres.vitesse.z==avant.vitesse.z,"La navette a altéré la vitesse de la bille distante");
+                                bitume::verifier(sasmobilemonde::norme(apres.bille-(avant.bille+avant.vitesse*challenger::dt))
+                                    <=64.*std::numeric_limits<double>::epsilon()*sasmobilemonde::norme(apres.bille),
+                                    "La perte navette a déplacé la bille distante");
+                                printf("NAVETTE CONTACT : %u %d s=%.9f ; bille s=%.9f ; vitesse Z=%.9f.\n",
+                                         apres.tick,int(evt.genre),apres.arc,apres.bille.z,apres.vitesse.z);
+                            }
+                        }
+                        if(ascenseurRecetteQA){
+                            bitume::verifier(evt.genre!=challenger::Event::Budget&&evt.genre!=challenger::Event::MurOuSas,
+                                             "Ascenseur : état indécidable ou faux ancien sas statique");
+                            if(evt.genre==challenger::Event::Ascenseur){
+                                ++ascenseurImpactsQA;ascenseurTickQA=apres.tick;
+                                ascenseurTempsQA=defiQA->tempsPorte()-challenger::dt+evt.t;
+                                printf("ASCENSEUR CHOC : tick %u temps %.9f XYZ=(%.8f %.8f %.8f) Y=%.9f.\n",
+                                    apres.tick,ascenseurTempsQA,evt.position.x,evt.position.y,evt.position.z,
+                                    defiQA->porteMobile()->ouverture(ascenseurTempsQA).Y);
+                            }
+                        }
+                        if(planDefi){
+                            bitume::verifier(evt.genre!=challenger::Event::Budget,"Défi : résultat de collision indécidable");
+                            if(evt.genre==challenger::Event::Prise||evt.genre==challenger::Event::Sortie){
+                                defiEvenementQA=apres.tick;
+                                const bool prise=evt.genre==challenger::Event::Prise;
+                                bitume::verifier(prise? (apres.tick==planDefi->prise&&
+                                    std::abs(evt.t-planDefi->heure)<=challenger::dt/65536.):apres.tick==planDefi->rate,
+                                    "Défi : le contact diverge de son témoin CPU");
+                            }
+                            printf("DÉFI CONTACT : %u %d t=%.9f XYZ=(%.6f %.6f %.6f).\n",
+                                   defiQA->etat().tick,int(evt.genre),evt.t,evt.position.x,evt.position.y,evt.position.z);
+                        }
+                    }
+                }
+            }
+        }
+#endif
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(campagneQA&&etat.ecran==E::Fin){
+            bitume::verifier(!repriseCourbe&&gardeCourbe&&partie.etat().Stage==1&&partie.etat().Travel>4000.,
+                             "Défaite inattendue");
+            printf("FIN tick=%lld s=%.3f\n",(long long)partie.etat().Tick,partie.etat().Travel);
+            [self agir:{ui::Action::Rejouer}];
+            bitume::verifier(etat.ecran==E::Jeu&&partie.sauvegardeVoyage()==gardeCourbe->reprise&&
+                partie.pointVoyageLoot()==gardeCourbe&&partie.etat().Travel==0.,"Reprise différente du point");
+            repriseCourbe=true;
+        }
+#endif
+        if(!defiActif&&etat.ecran==E::Jeu&&(!gele
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+            ||demoMetalQA||cronus90MetalQA
+#endif
+        )){
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(cronus90MetalQA&&poseCronus90){
+                const int64 cible=poseCronus90->tick;
+                bitume::verifier(cible>=partie.etat().Tick,"Retour temporel Cronus90");
+                reste=(double(cible-partie.etat().Tick)+.25)/120.;
+            }else if(demoMetalQA){
+                // Avancer la vraie boucle jusqu'au repère, sans substituer son état.
+                // Un témoin redessine exactement le même pas.
+                const int64 cible=reference?reference->jeu.etat().Tick:120*Partie::secondesPresentation;
+                bitume::verifier(cible>=partie.etat().Tick,"Retour temporel de la Démo");
+                reste=(double(cible-partie.etat().Tick)+.25)/120.;
+            }else if(campagneQA||(horsEcran&&[choixTitreQA isEqualToString:@"demo"]&&
+                [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEMO_COMPLETE"] isEqualToString:@"oui"]))
+                reste+=8./120.; // huit pas fixes pour chaque image de contrôle hors écran
+            else
+#endif
+#ifdef RICOCHEY_TRIP
+            reste+=(test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt;
+#else
             reste+=test&&!attract.presentation()?1./60.:dt;
+#endif
             while(reste>=1./120.&&etat.ecran==E::Jeu){
+#ifdef RICOCHEY_TRIP
+                if(departSonTrip)[self sonnerDepartTrip];
+                jeutrip::enConfort()=etat.confort;
+#endif
                 if(etat.demo){
                     const int obstacle=partie.obstructionDemo();
                     if(obstacle){
@@ -1887,8 +3264,24 @@ struct PorteGPU {
                     }
                 }
                 FRicocheyInputFrame in{};
-                if(voyagelootui::pilotageAuto(etat.demo,test,verifierManette,choixVoyageLootQA)){
-                    in=attract.presentation()?partie.pilotePresentation():partie.pilote();
+#ifdef RICOCHEY_TRIP
+                const bool robotDuJeu=!partie.essai()&&!partie.enTrip();
+#elif defined(RICOCHEY_ESSAI)
+                const bool robotDuJeu=!partie.essai();
+#else
+                constexpr bool robotDuJeu=true;
+#endif
+                if(robotDuJeu&&voyagelootui::pilotageAuto(etat.demo,test,verifierManette,choixVoyageLootQA)){
+                    if(attract.presentation())
+                        in=partie.presentation90()?partie.pilotePresentation90():partie.pilotePresentation();
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    else if(piloteVoyage.prevoir(partie)){
+                        const auto taille=self.bounds.size;
+                        in=piloteVoyage.pas(partie,std::max(1,int(std::lround(taille.width))),
+                                                 std::max(1,int(std::lround(taille.height))));
+                    }
+#endif
+                    else in=partie.pilote();
                     if(etat.demo&&!attract.presentation()&&partie.etat().bBallStuck){
                         // Entrée normale de relance ; la démo ne garde pas
                         // l'exemption de collision de la balle collée en avançant.
@@ -1922,9 +3315,39 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 if(verifierCroisiere){in.bAdvance=true;in.bBoost=false;in.bPaddleAbsolute=true;in.PaddleX=in.PaddleY=0;}
 #endif
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+                if(campagneQA){
+                    const auto& e=partie.etat();
+                    in=partie.pilote();
+                    in.bBoost=false;in.bAdvance=!e.bBallStuck;in.bLaunch=e.bBallStuck;
+                    if(!repriseCourbe&&e.Stage==1&&e.Travel>4000.){
+                        in.PaddleX=e.Ball.X>0?-1:1;in.PaddleY=e.Ball.Y>0?-1:1;
+                    }
+                }
+#endif
                 etat.avance=in.bAdvance;etat.boost=in.bBoost;
                 const int ancienArcade=partie.ciblesArcade(), ancienneSalle=partie.etat().Stage;
+#ifdef RICOCHEY_ESSAI
+                if(auto* m=partie.essai()){
+                    const auto son=son::phaseMusicale();
+                    m->battement(son.phaseTemps,son.audible);
+                    if(robotEssai){
+                        auto c=m->piloter(7,.18f);
+                        // Personne aux commandes : la vitre reste dans un coin.
+                        if(std::getenv("ESSAI_ABSENT")){c.x=.95f;c.y=.95f;}
+                        in={};in.bPaddleAbsolute=true;in.PaddleX=c.x;in.PaddleY=c.y;
+                        in.bAdvance=c.avance!=0;in.bLaunch=c.lance!=0;
+                    }
+                }
+#endif
+#ifdef RICOCHEY_TRIP
+                if(partie.enTrip()&&robotEssai){in=partie.piloteTrip(scenarioTrip);etat.avance=in.bAdvance;etat.boost=false;}
+#endif
                 partie.pas(in);
+#ifdef RICOCHEY_TRIP
+                // Le son lit l'état du trip à chaque pas, puis les faits du pas.
+                if(partie.enTrip()){jeutrip::sonner(partie.jeuTrip());[self journalPas];in.bBoost=false;} // ni vaisseau ni poussée
+#endif
                 etat.boost=in.bBoost&&partie.boost()>.02f&&partie.chocCoque()<=.08f&&!partie.etat().bBallStuck;
                 menu.pas(partie);son::pas(partie,etat.boost,!etat.demo||attract.presentation());
                 if(partie.arcade()){
@@ -1933,7 +3356,7 @@ struct PorteGPU {
                 }
                 const auto teinte=scene::Scene::paletteNeon(partie.stage().Theme,etat.palette);
                 collecteVision.avancer(partie);
-                effetsVisuels.pas(partie,{teinte.x,teinte.y,teinte.z,teinte.w},etat.confort);
+                effetsVisuels.pas(partie,{teinte.x,teinte.y,teinte.z,teinte.w},etat.confort,qualiteBasse);
                 if(attract.presentation())
                     realisateurDemo.pas(partie,true,etat.confort||basculePleinEcran,
                         a.width,a.height,effetsVisuels.doseCapsule(etat.confort)>.001f);
@@ -1972,11 +3395,25 @@ struct PorteGPU {
 #endif
                 maxEtincelles=std::max(maxEtincelles,effetsVisuels.nombre());
                 for(auto& ev:partie.evenements()) {
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+                    if(horsEcran&&ev.Type==ERicocheySimEvent::PowerUp)
+                        printf("COLLECTE section=%d tick=%lld\n",partie.etat().Stage+1,(long long)partie.etat().Tick);
+#endif
                     if(ev.Type==ERicocheySimEvent::GateHit||ev.Type==ERicocheySimEvent::ObstacleHit||ev.Type==ERicocheySimEvent::BumperHit)++impacts;
                 }
                 reste-=1./120.;
                 if(partie.voyageLong()&&!partie.victoire()&&partie.etat().Stage!=ancienneSalle)[self enregistrerPointVoyage];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                if(campagneQA&&partie.etat().Stage!=ancienneSalle){
+                    bool invalide=false;
+                    const auto lu=profil->lireVoyageLoot(invalide);
+                    bitume::verifier(!invalide&&lu&&lu==partie.pointVoyageLoot()&&lu->reprise==partie.sauvegardeVoyage(),"Sas absent du disque");
+                    if(ancienneSalle==0)gardeCourbe=lu;
+                    printf("SAS %d tick=%lld vies=%d score=%d\n",lu->reprise.section+1,(long long)lu->reprise.tick,lu->reprise.vies,lu->reprise.score);
+                    break;
+                }
+#endif
                 if(ecritureVoyageQA&&partie.etat().Stage==1){
                     dispatch_sync(fileVoyage,^{});
                     bool invalide=false;
@@ -1996,16 +3433,25 @@ struct PorteGPU {
                     [self rafraichirProgression];[self enregistrerProfil];
                 }
                 if(etat.demo){
+                    const unsigned dureeDemo=partie.presentation90()?Partie::secondesPresentation90:Partie::secondesPresentation;
                     if(attract.aRendre(t,partie.perdu()||partie.victoire())||
-                        (attract.presentation()&&partie.etat().Tick>=120*Partie::secondesPresentation))
+                        (attract.presentation()&&partie.etat().Tick>=120*dureeDemo))
                         [self gesteAttract];
                 }else if(partie.victoire()){[self terminerPartie:YES];etat.ecran=E::Victoire;}
-                else if(partie.perdu()){[self terminerPartie:NO];etat.ecran=E::Fin;}
+                else if(partie.perdu()){
+                    [self terminerPartie:NO];etat.ecran=E::Fin;
+#ifdef RICOCHEY_TRIP
+                    finTrip=CACurrentMediaTime();fonduFinTrip=0.f;
+#endif
+                }
             }
         }
         if(etat.ecran==E::Victoire||etat.ecran==E::Fin){
             effetsVisuels.avancer(float(dt),etat.confort);
             menu.tempsEffets(float(dt));
+#ifdef RICOCHEY_TRIP
+            fonduFinTrip=std::min(1.f,fonduFinTrip+float(test?1./60.:dt)/.3f);
+#endif
         }
         if(etat.demo&&attract.aRendre(t,false))[self gesteAttract];
         son::ambiance(etat.ecran==E::Jeu&&(!etat.demo||attract.presentation()),etat.boost,partie.etat().Lives,partie.arcade()?partie.ciblesArcade():-1);
@@ -2049,6 +3495,20 @@ struct PorteGPU {
         const bool presentation=etat.ecran==E::Jeu&&etat.demo&&attract.presentation()&&!partieProfil;
         const bool cadreNavette=realisationdemo::format(a.width,a.height)&&!etat.confort&&!basculePleinEcran;
         const auto plan=realisateurDemo.plan;
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+        std::optional<fx::Effets> effetsAvantRetrait;
+        if(reference){
+            bitume::verifier(presentation&&!profil&&partie.etat().Tick==reference->jeu.etat().Tick&&
+                partie.trajectoireQA()==reference->jeu.trajectoireQA()&&plan.genre==reference->plan.genre&&
+                etat.boost==reference->boost&&effetsVisuels.doseCapsule(false)==reference->effets.doseCapsule(false),
+                "Le client ne suit plus la présentation");
+            if(retraitDemo=="onde"||retraitDemo=="capsule"){
+                effetsAvantRetrait=effetsVisuels;
+                if(retraitDemo=="onde")effetsVisuels.fronts={};
+                else {effetsVisuels.arcade=0;effetsVisuels.capsuleSon=ERicocheyPowerUpKind::Other;}
+            }
+        }
+#endif
         // Préparer le véritable vaisseau aussi tôt que possible ; aucune
         // géométrie ajoutée lors de la simulation ou de la coupe.
         if(presentation&&cadreNavette&&!lotsNavette[0]){
@@ -2093,8 +3553,30 @@ struct PorteGPU {
             }
         }
 #endif
+        id<MTLTexture> imageFinale=sceneHDR; // ce que lisent le halo, l'étalonnage et le verre des panneaux
         if(enJeu){
+#ifdef RICOCHEY_TRIP
+            // L'essai dessine le jeu dans une image plafonnée, agrandie d'un coup par l'étalonnage ;
+            // l'affichage, lui, est composé après, à la définition de l'écran.
+            auto taille=imagetrip::plafonner(sortieQA.width,sortieQA.height,!partie.enTrip()||etat.pleineDefinition);
+            marcheTrip=0;
+            if(partie.enTrip()&&!etat.pleineDefinition&&ciblesTrip.preparer(self.device,{taille.width,taille.height},echantillons)){
+                // Image souple : la marche choisie par la règle, avec ses images de travail déjà prêtes.
+                const int nombre=int(ciblesTrip.marches.size());
+                if(soupleTrip.derniere()!=nombre-1)soupleTrip.echelle(nombre);
+                marcheTrip=imagetrip::marcheImposee()>=0?std::min(imagetrip::marcheImposee(),nombre-1):soupleTrip.marche();
+                const auto& m=ciblesTrip.marches[size_t(marcheTrip)];
+                taille={m.largeur,m.hauteur};
+                using C=imagetrip::Cibles;
+                const auto& c=ciblesTrip.jeux[size_t(marcheTrip)].t;
+                sceneHDR=c[C::Scene];haloHDR=c[C::Halo];sceneMulti=c[C::Multi];sceneMultiZ=c[C::MultiZ];sceneZ=c[C::SceneZ];
+                sceneVoile=c[C::Voile];presencesHDR=c[C::Presences];presencesZ=c[C::PresencesZ];refletHDR=c[C::Reflet];refletZ=c[C::RefletZ];
+            }else if(!ciblesTrip.jeux.empty())ciblesTrip={}; // pleine définition : le jeu reprend des images à lui
+            imageTrip=CGSizeMake(taille.width,taille.height);
+            const auto w=taille.width,h=taille.height;
+#else
             const auto w=sortieQA.width,h=sortieQA.height;
+#endif
             if(!sceneHDR||sceneHDR.width!=w||sceneHDR.height!=h){
                 auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:NO];
                 d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
@@ -2112,6 +3594,9 @@ struct PorteGPU {
                     sceneMultiZ=[self.device newTextureWithDescriptor:multi];
                     bitume::verifier(sceneMulti&&sceneMultiZ,"Anticrénelage HDR indisponible");
                 }
+#ifdef RICOCHEY_TRIP
+                sceneZ=sceneVoile=presencesHDR=presencesZ=nil; // refaites à la nouvelle taille au premier besoin
+#endif
             }
             bool fondu=true,atmosphere=true,repere=true,spectacle=true,condensation=true,galeries=false,lodAtelier=true;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
@@ -2122,22 +3607,44 @@ struct PorteGPU {
             condensation=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CONDENSATION"] isEqualToString:@"non"];
             // Les galeries vitrées restent des scènes de comparaison, non jouables
             // via la version normale. Le témoin impose les parois pleines.
-            galeries=test&&![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_BASSIN"] isEqualToString:@"non"]&&
+            galeries=test&&!ondeMetalQA&&!visionsMetalQA&&!rythmeMetalQA&&!demoMetalQA&&![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_BASSIN"] isEqualToString:@"non"]&&
                 (NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_POSE"]!=nil||
                  [NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_FANTOME_VOL"] isEqualToString:@"oui"]);
             lodAtelier=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_LOD_ATELIER"] isEqualToString:@"non"];
 #endif
+#ifdef RICOCHEY_ESSAI
+            galeries=partie.essai()!=nullptr;
+            if(robotEssai&&!test&&dt>0)ecartsEssai.push_back(dt*1000);
+#endif
             const fx::Effets* effetsDuMonde=&effetsVisuels;
+            bool vueFixe=gele;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
+            // Le temps de la simulation est figé, la caméra reste celle du Voyage.
+            if(ondeMetalQA||visionsMetalQA||rythmeMetalQA||demoMetalQA||cronus90MetalQA)vueFixe=false;
             // Une dose explicitement fixée isole le compositeur, sans les
             // autres lumières et particules produites par la collecte.
             if(test&&gele&&NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_AGE"])
                 effetsDuMonde=nullptr;
 #endif
-            if(etat.demo||gele||etat.ecran==E::Titre)suiviSasMobile={};
+            if(etat.demo||vueFixe||etat.ecran==E::Titre)suiviSasMobile={};
+            bool activerBaie=true;
+            if(test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_BAIE"] isEqualToString:@"non"]){
+                galeries=false;activerBaie=false;
+            }
             sceneJeu.construire(partie,a.width,a.height,etat.palette,etat.confort,effetsDuMonde,fondu,atmosphere,
-                repere,spectacle,condensation,galeries,lodAtelier,etat.demo||gele||etat.ecran==E::Titre?nullptr:&suiviSasMobile,
-                !etat.demo&&!gele&&etat.ecran>=E::Jeu);
+                repere,spectacle,condensation,galeries,lodAtelier,etat.demo||vueFixe||etat.ecran==E::Titre?nullptr:&suiviSasMobile,
+                !etat.demo&&!vueFixe&&etat.ecran>=E::Jeu,qualiteBasse,activerBaie);
+#ifdef RICOCHEY_TRIP
+            // Les objets du trip et les vitres jumelles, avec les formes du jeu.
+            const bool astralTrip=imagetrip::astral(partie.enTrip());
+            jeutrip::dessiner(sceneJeu,partie);
+            // Pendant un trip, une seule onde : celle du renvoi. Les ondes d'impact
+            // du jeu (rebonds sur les parois) se taisent, sinon le couloir bouge
+            // aussi pendant que la boule revient.
+            if(imagetrip::enTrip(trip::courant()))sceneJeu.reflet.onde.w=sceneJeu.reflet.ondeBis.w=0.f;
+            // Au niveau 0 elles restent, adoucies dans le nuanceur (kTripOndeImpact, Trip.metal) :
+            // leur relief est réduit, pas leur âge (réduire l'âge rétrécissait l'anneau sans l'adoucir).
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(test&&gele&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_MULTI"] isEqualToString:@"oui"]){
                 // Deux billes supplémentaires pour la photo app native :
@@ -2183,6 +3690,21 @@ struct PorteGPU {
             intensiteBasses=etat.confort?0.f:std::lerp(intensiteBasses,vibre?sonVisible.basses:0.f,
                 float(std::min(1.,dt*22.)));
             sceneJeu.reflet.rythme={dernierTempsMusical,derniereMesureMusicale,intensiteTempo,intensiteBasses};
+            sceneJeu.reflet.pulsation=pulsationVoyage.suivre(sonVisible,float(dt),vibre&&partie.voyageLong());
+#ifdef RICOCHEY_ESSAI
+            if(const auto* m=partie.essai()){
+                cristaux.preparer(*m,sceneJeu.vue.oeil,partie.demiRaquette(),
+                    etat.ecran==E::Pause?0.f:test?1.f/60.f:float(dt),partie.temps(),
+                    dernierTempsMusical,intensiteBasses*intensiteTempo,etat.confort);
+                cristaux.envoyer(self.device);
+            }
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA && defined(RICOCHEY_VOYAGE_VIRAGE)
+            if(poseRythme){
+                sceneJeu.reflet.rythme=poseRythme->rythme;
+                sceneJeu.reflet.pulsation=poseRythme->pulsation;
+            }
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(test){
                 maximumBassesQA=std::max(maximumBassesQA,intensiteBasses);
@@ -2257,11 +3779,22 @@ struct PorteGPU {
                 sceneJeu.reflet.sections.w=std::min(.85f,lumiere.position.w);
             }
 #endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            const auto debutCartes=virageslocal::Horloge::now();
+#endif
             auto cartes0=[self charger:[NSString stringWithUTF8String:sceneJeu.textures[0].c_str()]];
             auto cartes1=[self charger:[NSString stringWithUTF8String:sceneJeu.textures[1].c_str()]];
-            const bool reflets=!sansRefletQA&&!montrerNavette
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(mesureLocale&&virages&&(framesLocales==0||framesLocales==261))
+                printf("PROFIL textures %u %.6f\n",framesLocales+1,virageslocal::ms(debutCartes));
+#endif
+            const bool reflets=!sansRefletQA&&!qualiteBasse&&!montrerNavette
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 &&!bancVolume
+#endif
+#ifdef RICOCHEY_TRIP
+                &&!imagetrip::envolPlein(trip::courant(),etat.confort) // plus de sol à faire briller
+                &&!imagetrip::solNoir(trip::courant(),etat.confort)
 #endif
                 ;
             const float solY=sceneJeu.vue.monde.y-3.5f;
@@ -2278,7 +3811,8 @@ struct PorteGPU {
             bool eclairageCockpit=true;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             reliefActif=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_RELIEF_3D"] isEqualToString:@"non"];
-            cockpitActif=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_3D"] isEqualToString:@"non"];
+            cockpitActif=(!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_3D"] isEqualToString:@"non"])&&
+                         (!navetteVolumeQA||defiQA->coqueVisible());
             eclairageCockpit=!test||![NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_COCKPIT_LUMIERE"] isEqualToString:@"non"];
 #endif
             bool optiqueSas=true;
@@ -2313,7 +3847,37 @@ struct PorteGPU {
             const auto illusion=projectionSol?illusionsol::params(collecteVision,
                 effetsVisuels,sceneJeu.vue,etat.confort,ageVision):scene::V{};
             struct {scene::V dose;std::array<float,16> sas;} volumeCapsule{};
+#ifdef RICOCHEY_TRIP
+            // Image des trips : l'état unique est lu ici, une fois par image, puis
+            // envoyé aux nuanceurs. Pendant un trip c'est lui qui transforme le
+            // couloir : la vision chronométrée de la capsule se tait.
+            const auto& etatTrip=trip::courant();
+            const bool tripRelief=imagetrip::relief(etatTrip,etat.confort);
+            const float doseCapsule=imagetrip::enTrip(etatTrip)?0.f:effetsVisuels.doseCapsule(etat.confort);
+            float bouleTrip[4]{},vitreTrip[4]{sceneJeu.reflet.raquette.x,sceneJeu.reflet.raquette.y,
+                float(partie.etat().Travel)+FRicocheyOriginalArtSpec::PaddleDepth,partie.demiRaquette()};
+            // La boule manquée qui file derrière la vitre n'est pas « la boule » : prise pour elle,
+            // elle passait tout près de l'œil et son ombre couvrait l'image, puis disparaissait d'un
+            // coup avec elle (28 % de lumière en plus en une image, 0,9 s après chaque raté).
+            if(!partie.enTrip()||!partie.etat().bServiceDiffere)
+            for(const auto& o:sceneJeu.objets)if(o.forme==scene::Bille&&int(o.pose.centre.w)==scene::Chrome){
+                bouleTrip[0]=o.pose.centre.x;bouleTrip[1]=o.pose.centre.y;bouleTrip[2]=o.pose.centre.z;
+                bouleTrip[3]=.5f*o.pose.taille.x;break;
+            }
+            const bool tripEnvolPlein=imagetrip::envolPlein(etatTrip,etat.confort);
+            auto tamponTrip=imagetrip::tampon(etatTrip,imagetrip::battement(dernierTempsMusical,
+                derniereMesureMusicale,intensiteTempo,etatTrip.genre),etat.confort,bouleTrip,vitreTrip,
+                2.f*sceneJeu.vue.monde.y/std::max(1.f,sceneJeu.vue.projection.z*float(h)),
+                astralTrip,float(w)/std::max(1.f,float(h)));
+            if(partie.enTrip()){
+                const auto& tour=partie.jeuTrip().tour;
+                tamponTrip.tour[0]=tour.x;tamponTrip.tour[1]=tour.y;tamponTrip.tour[2]=tour.z;tamponTrip.tour[3]=tour.age;
+            }
+            imagetrip::cloisons(tamponTrip,sceneJeu,partie.jeuTrip());
+#else
+            constexpr bool tripRelief=false;
             const float doseCapsule=effetsVisuels.doseCapsule(etat.confort);
+#endif
             using FamilleBonus=ERicocheyPowerUpKind;
             const auto capsuleVolume=effetsVisuels.capsuleSon;
             bool premiersReliefs=true;
@@ -2323,13 +3887,14 @@ struct PorteGPU {
 #endif
             using Relief=fx::Effets::Relief;
             int varianteVolume=fx::Effets::reliefCapsule(capsuleVolume,premiersReliefs);
+            const bool sculpter=doseCapsule>.001f&&fx::Effets::visionSculptee(capsuleVolume);
             const bool conte=doseCapsule>.001f&&varianteVolume==Relief::Conte;
             const bool prismeFractal=doseCapsule>.001f&&varianteVolume==Relief::Cristaux;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(capsuleVolume==FamilleBonus::Ganja&&test&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DUB_VISUEL"] isEqualToString:@"non"])
                 varianteVolume=0;
 #endif
-            if(doseCapsule>.001f){
+            if(doseCapsule>.001f||sceneJeu.reflet.pulsation.x>.001f||tripRelief){
                 std::vector<std::pair<float,float>> repere;
                 repere.reserve(sceneJeu.portes.size());
                 for(const auto& o:sceneJeu.objets)if(o.porte>=0){
@@ -2356,6 +3921,42 @@ struct PorteGPU {
 #endif
             const scene::V matrice{glyphes?doseCapsule:0.f,ageVision,
                 dernierTempsMusical,intensiteTempo};
+#ifdef RICOCHEY_TRIP
+            // Une cloison dont l'ouverture bouge est retaillée, une demi-milliseconde chacune, et il y en a cinq à la fois :
+            // on les taille ensemble, une par cœur, et seulement quand leur bord a bougé d'un tiers de pixel.
+            const auto jeuPorte=[&](const scene::Dessin& o){
+                return partie.enTrip()?.33f*tamponTrip.reglages[1]*std::max(0.f,o.pose.centre.z-sceneJeu.vue.oeil.z):0.f;
+            };
+            if(partie.enTrip()&&!tripEnvolPlein){
+                struct Taille {PorteGPU* g;const scene::PorteActive* p;bool dense;std::vector<portes::Sommet> mesh;};
+                std::vector<Taille> tailles;
+                for(const auto& o:sceneJeu.objets)if(o.porte>=0){
+                    const auto& p=sceneJeu.portes[o.porte];auto& g=portesGPU[p.cle];
+                    const bool dense=sculpter||tripRelief||reliefsolide::dalle(o.pose.centre.z,p.epaisseur,sceneJeu.reflet.onde)||
+                                     reliefsolide::dalle(o.pose.centre.z,p.epaisseur,sceneJeu.reflet.ondeBis);
+                    if((g.dense!=dense||!g.meme(p,jeuPorte(o)))&&std::none_of(tailles.begin(),tailles.end(),[&](const Taille& t){return t.g==&g;}))
+                        tailles.push_back({&g,&p,dense,{}});
+                }
+                if(!tailles.empty()){
+                    auto* t=tailles.data();
+                    dispatch_apply(tailles.size(),dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t i){
+                        const auto& p=*t[i].p;
+                        t[i].mesh=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
+                        if(t[i].dense)t[i].mesh=reliefporte::densifier(t[i].mesh);
+                    });
+                    for(auto& x:tailles){
+                        if(x.mesh.empty())continue; // la passe du dessin la retentera et s'en passera
+                        auto& g=*x.g;const auto& p=*x.p;
+                        g.dense=x.dense;
+                        g.buffer=[self.device newBufferWithBytes:x.mesh.data() length:x.mesh.size()*sizeof(portes::Sommet) options:MTLResourceStorageModeShared];
+                        bitume::verifier(g.buffer!=nil,"Tampon de porte indisponible");
+                        g.taille=x.mesh.size();g.w=p.largeur;g.h=p.hauteur;g.profondeur=p.epaisseur;g.trous=p.trous;
+                    }
+                }
+                static const bool trace=std::getenv("TRIP_TAILLES")!=nullptr;
+                if(trace)printf("tailles %zu\n",tailles.size());
+            }
+#endif
             auto rendre=[&](MTLRenderPassDescriptor* p,bool miroir){
                 auto enc=[cmd renderCommandEncoderWithDescriptor:p];
                 if(miroir&&rh>=8){
@@ -2367,8 +3968,10 @@ struct PorteGPU {
                 const float planNavette[]{-1.f,plan[1],realisateurDemo.plan.lacet,realisateurDemo.plan.tangage};
                 [enc setVertexBytes:montrerNavette&&!miroir?planNavette:plan length:sizeof plan atIndex:3];
                 const scene::V fronts[]={sceneJeu.reflet.onde,sceneJeu.reflet.ondeBis};
-                [enc setVertexBytes:fronts length:sizeof fronts atIndex:4];
+                const scene::V inactifs[2]{};
+                [enc setVertexBytes:(reliefActif?fronts:inactifs) length:sizeof fronts atIndex:4];
                 [enc setVertexBytes:&sceneJeu.reflet.rythme length:sizeof sceneJeu.reflet.rythme atIndex:5];
+                [enc setVertexBytes:&sceneJeu.reflet.pulsation length:sizeof sceneJeu.reflet.pulsation atIndex:9];
                 [enc setVertexBytes:&volumeCapsule length:sizeof volumeCapsule atIndex:8];
                 [enc setFragmentBytes:&volumeCapsule length:sizeof volumeCapsule atIndex:8];
                 [enc setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:2];
@@ -2378,6 +3981,10 @@ struct PorteGPU {
                 [enc setFragmentBytes:&sceneJeu.contactsSol length:sizeof sceneJeu.contactsSol atIndex:6];
                 [enc setFragmentBytes:&illusion length:sizeof illusion atIndex:7];
                 [enc setFragmentBytes:&matrice length:sizeof matrice atIndex:9];
+#ifdef RICOCHEY_TRIP
+                [enc setVertexBytes:&tamponTrip length:sizeof tamponTrip atIndex:10];
+                [enc setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:10];
+#endif
                 [enc setFragmentTexture:cartes0[0] atIndex:3];[enc setFragmentTexture:cartes1[0] atIndex:4];
                 [enc setFragmentTexture:lumiereHDR atIndex:5];
                 [enc setFragmentTexture:reflets&&!miroir?refletHDR:lumiereHDR atIndex:6];
@@ -2387,11 +3994,25 @@ struct PorteGPU {
                 const int f=o.forme;
                 id<MTLBuffer> sommets=formes[f];
                 NSUInteger compte=nb[f];
+                if(int(o.pose.centre.w)==scene::Obstacle&&peaux[f]&&
+                   (sculpter||(tripRelief&&!miroir)||reliefsolide::atteint(o.pose.centre,o.pose.taille,fronts[0])||
+                    reliefsolide::atteint(o.pose.centre,o.pose.taille,fronts[1]))){
+                    sommets=peaux[f];compte=sommets.length/sizeof(Sommet);
+                }
                 if(o.porte>=0){
                     const auto& p=sceneJeu.portes[o.porte];
                     auto& g=portesGPU[p.cle];
-                    if(!g.meme(p)){
-                        const auto mesh=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
+                    const bool dense=sculpter||tripRelief||reliefsolide::dalle(o.pose.centre.z,p.epaisseur,fronts[0])||
+                                     reliefsolide::dalle(o.pose.centre.z,p.epaisseur,fronts[1]);
+#ifdef RICOCHEY_TRIP
+                    const float jeu=jeuPorte(o);
+#else
+                    constexpr float jeu=0.f;
+#endif
+                    if(g.dense!=dense||!g.meme(p,jeu)){
+                        auto mesh=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
+                        if(dense)mesh=reliefporte::densifier(mesh);
+                        g.dense=dense;
                         if(mesh.empty())return;
                         g.buffer=[self.device newBufferWithBytes:mesh.data() length:mesh.size()*sizeof(portes::Sommet) options:MTLResourceStorageModeShared];
                         bitume::verifier(g.buffer!=nil,"Tampon de porte indisponible");
@@ -2405,20 +4026,51 @@ struct PorteGPU {
                     [enc setFragmentBytes:&o.pose length:sizeof o.pose atIndex:1];
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
                 };
-                if(volumeCapsule.dose.x>.001f&&f==scene::Bloc&&
-                   int(o.pose.centre.w)<=scene::Sol&&o.pose.taille.z>180.f){
-                    const auto& c=o.pose.centre;
-                    const auto& t=o.pose.taille;
-                    const auto& d=sceneJeu.vue.monde;
-                    const int face=t.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
-                                   t.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
-                    if(face){
-                        auto pose=o.pose;
-                        pose.ouvertures[1].rotation.w=float(face);
-                        emitter(pose,peauCapsule,nbPeauCapsule);
-                        return;
+                const auto dessinerPeau=[&](){
+                    if(f==scene::Bloc&&
+                       int(o.pose.centre.w)<=scene::Sol&&o.pose.taille.z>180.f){
+                        const auto& c=o.pose.centre;
+                        const auto& t=o.pose.taille;
+                        const auto& d=sceneJeu.vue.monde;
+                        const int face=t.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
+                                       t.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
+                        if(face){
+                            auto pose=o.pose;
+                            pose.ouvertures[1].rotation.w=float(face);
+#ifdef RICOCHEY_TRIP
+                            // Relief d'un trip : une paroi qui commence à plus de 18 m de
+                            // l'œil prend un maillage quatre fois plus léger (mailles de
+                            // 35 cm environ), le même champ y est lu aux sommets.
+                            // Les sommets partagés par plusieurs triangles ne sont pliés qu'une fois :
+                            // même image, deux à trois fois moins de travail (0,8 ms par image au niveau 3).
+                            if(tripRelief&&volumeCapsule.dose.x<=.001f){
+                                static Maille pres,loin;
+                                const bool auLoin=c.z-.5f*t.z-sceneJeu.vue.oeil.z>1800.f;
+                                auto& m=auLoin?loin:pres;
+                                if(!m.sommets)m=auLoin?Maille(self.device,24,96):Maille(self.device,40,160);
+                                if(m.sommets){
+                                    [enc setVertexBuffer:m.sommets offset:0 atIndex:0];
+                                    [enc setVertexBytes:&pose length:sizeof pose atIndex:1];
+                                    [enc setFragmentBytes:&o.pose length:sizeof o.pose atIndex:1];
+                                    [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:m.compte
+                                        indexType:MTLIndexTypeUInt16 indexBuffer:m.indices indexBufferOffset:0];
+                                    return true;
+                                }
+                            }
+#endif
+                            emitter(pose,peauCapsule,nbPeauCapsule);
+                            return true;
+                        }
                     }
-                }
+                    return false;
+                };
+                // Le reflet du sol, flou et à demi-taille, garde la coque plate pendant
+                // un trip : moitié moins de sommets à plier, et on ne le voit pas.
+                if((volumeCapsule.dose.x>.001f||(tripRelief&&!miroir))&&dessinerPeau())return;
+                const auto& forme=o.pose;
+                const float centreZ=forme.centre.z-sceneJeu.vue.oeil.z;
+                const float demiZ=.5f*forme.taille.z;
+                const bool musical=sceneJeu.reflet.pulsation.x>.001f&&centreZ+demiZ>105.f&&centreZ-demiZ<4400.f;
                 if(reliefActif&&f==scene::Bloc&&int(o.pose.centre.w)<=scene::Sol){
                     int face=0;
                     reliefparoi::Intervalle zone{};
@@ -2434,8 +4086,8 @@ struct PorteGPU {
                             if(b-a<=.01f)return;
                             auto pose=o.pose;
                             pose.centre.z=(a+b)*.5f;pose.taille.z=b-a;
-                            pose.ouvertures[1].rotation.w=courbe?float(face):0.f;
-                            emitter(pose,courbe?reliefParoi:sommets,courbe?nbReliefParoi:compte);
+                            pose.ouvertures[1].rotation.w=(courbe||musical)?float(face):0.f;
+                            emitter(pose,(courbe||musical)?reliefParoi:sommets,(courbe||musical)?nbReliefParoi:compte);
                         };
                         const float demi=o.pose.taille.z*.5f;
                         tranche(o.pose.centre.z-demi,zone.debut,false);
@@ -2444,6 +4096,7 @@ struct PorteGPU {
                         return;
                     }
                 }
+                if(musical&&dessinerPeau())return;
                 emitter(o.pose,sommets,compte);
             };
             [enc setRenderPipelineState:miroir?renduReflet:rendu];[enc setDepthStencilState:profondeur];
@@ -2452,8 +4105,8 @@ struct PorteGPU {
                 namespace volume=volumecouloir;
                 struct TamponBanc {id<MTLBuffer> buffer=nil;NSUInteger compte=0;};
                 static std::array<TamponBanc,5+std::size(volume::portesBanc)> surfacesBanc;
-                const auto w=sceneJeu.vue.monde.x,h=sceneJeu.vue.monde.y;
-                auto direction=volume::DirectionBanc::combine;
+                const auto w=defiActif?414.f:sceneJeu.vue.monde.x,h=defiActif?260.f:sceneJeu.vue.monde.y;
+                auto direction=defiActif?defiDirectionQA:volume::DirectionBanc::combine;
                 if([volumeQA isEqualToString:@"volume-droit"])direction=volume::DirectionBanc::ligne;
                 if([volumeQA hasSuffix:@"gauche"])direction=volume::DirectionBanc::gauche;
                 if([volumeQA hasSuffix:@"droite"])direction=volume::DirectionBanc::droite;
@@ -2462,22 +4115,35 @@ struct PorteGPU {
                 const volume::PoseBanc trajet(w,h,direction);
                 const int fond=int(surfacesBanc.size())-1;
                 if(!surfacesBanc[0].buffer){
-                    const auto tube=volume::peau(trajet,w,h,volume::coupesBanc());
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    const auto debutFixe=virageslocal::Horloge::now();
+#endif
                     auto charger=[&](int i,const auto& mesh){
                         const auto m=[self.device newBufferWithBytes:mesh.data()
                             length:mesh.size()*sizeof(mesh[0]) options:MTLResourceStorageModeShared];
                         bitume::verifier(m!=nil,"Maillage courbe QA inaccessible");
                         surfacesBanc[i]={m,mesh.size()};
                     };
-                    for(int i=0;i<4;++i)charger(i,tube[i]);
-                    for(int j=0;j<int(std::size(volume::portesBanc));++j){
-                        FRicocheyHoleData ouverture;
-                        ouverture.Shape=j%2==1?"round":"rect";
-                        ouverture.Width=w*1.50f;ouverture.Height=h*1.72f;
-                        charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),volume::portesBanc[j],{ouverture}));
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(virages&&virageslocal::cache()){
+                        const auto& fixe=virageslocal::fixe();
+                        for(int i=0;i<4;++i)charger(i,fixe.parois[i]);
+                        for(int j=1;j<int(std::size(volume::portesBanc));++j)charger(j+4,fixe.sas[j]);
+                        charger(fond,fixe.sas.back());
+                    }else
+#endif
+                    {
+                        const auto tube=volume::peau(trajet,w,h,volume::coupesBanc());
+                        for(int i=0;i<4;++i)charger(i,tube[i]);
+                        for(int j=(defiActif&&defiQA->porteMobile())?1:0;j<int(std::size(volume::portesBanc));++j)
+                            charger(j+4,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
+                                volume::portesBanc[j],volume::ouvertureBanc(j,w,h)));
+                        charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
+                            volume::finBanc-volume::epaisseurBanc,{}));
                     }
-                    charger(fond,volume::porte(trajet,w,h,float(volume::epaisseurBanc),
-                        volume::finBanc-volume::epaisseurBanc,{}));
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    if(mesureLocale)printf("PROFIL maillage %.6f\n",virageslocal::ms(debutFixe));
+#endif
                     printf("VOLUME : 4 parois et %zu sas maillés ; trajet partagé ; reflets plans exclus.\n",std::size(volume::portesBanc));
                 }
                 constexpr scene::V teintes[]={{.13f,.24f,.39f,1},{.29f,.19f,.42f,1},{.17f,.26f,.42f,1},{.18f,.28f,.42f,1}};
@@ -2485,12 +4151,12 @@ struct PorteGPU {
                 const auto v3=[](volume::Point p){return scene::V{float(p.x),float(p.y),float(p.z),0};};
                 const auto axes=[&](volume::Repere f){return std::array{v3(f.x),v3(f.y),v3(volume::avant(f))};};
                 const auto identite=axes(trajet(0));
-                const auto abscisse=std::min(sVolume,volume::finBanc-500.);
-                const auto oeil=trajet(abscisse);
+                const auto abscisse=defiActif?defiQA->etat().arc:std::min(sVolume,volume::finBanc-500.);
+                const auto oeil=defiActif?defiQA->etat().oeil:trajet(abscisse);
                 const auto repereVue=axes(oeil);
                 auto vueMonde=sceneJeu.vue;
                 vueMonde.oeil=v3(oeil.origine);
-                vueMonde.monde.z=float(abscisse);
+                vueMonde.monde={w,h,float(abscisse),vueMonde.monde.w};
                 [enc setRenderPipelineState:renduVolume];
                 [enc setVertexBytes:&vueMonde length:sizeof vueMonde atIndex:2];
                 [enc setFragmentBytes:&vueMonde length:sizeof vueMonde atIndex:2];
@@ -2505,13 +4171,83 @@ struct PorteGPU {
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];
                 };
                 for(int i=0;i<int(surfacesBanc.size());++i){
+                    if(i==4&&defiActif&&defiQA->porteMobile())continue; // ne jamais superposer l'ancien sas
                     scene::Pose p{};
                     p.centre.w=i>=4?scene::Porte:i==3?scene::Sol:scene::Paroi;
                     p.taille={1,1,1,0};p.teinte=i==fond?scene::V{.11f,.15f,.27f,1}:i>=4?sas[(i-4)%3]:teintes[i];p.matiere={.3f,.6f,.2f,i==3?2.f:0.f};
                     if(i==3)p.ouvertures[0].rotation.w=1.f;
                     emitter(p,surfacesBanc[i].buffer,surfacesBanc[i].compte,identite);
                 }
-                if(volumeMobile){
+                if(defiActif&&defiQA->porteMobile()){
+                    const auto& asc=*defiQA->porteMobile();
+                    const auto phase=defiQA->tempsPorte();
+                    const auto mesh=asc.maillage(phase);  // source du balayage CPU, pas une deuxième loi
+                    auto buffer=[self.device newBufferWithBytes:mesh.data()
+                        length:mesh.size()*sizeof(mesh[0]) options:MTLResourceStorageModeShared];
+                    bitume::verifier(buffer&&mesh.size()>30,"Ascenseur : géométrie Metal vide");
+                    scene::Pose p{};
+                    p.centre.w=scene::Porte;p.taille={1,1,1,0};
+                    p.teinte={.43f,.57f,.72f,1};p.matiere={.3f,.6f,.2f,0};
+                    emitter(p,buffer,mesh.size(),identite);
+                    if(ascenseurRecetteQA){
+                        ++ascenseurImagesQA;
+                        const auto e=defiQA->etat();
+                        const auto y=asc.ouverture(phase).Y;
+                        const bool choc=e.tick==ascenseurTickQA&&ascenseurImpactsQA>0;
+                        if(choc)bitume::verifier(std::abs(y-asc.ouverture(ascenseurTempsQA).Y)<=
+                            asc.vitesseMax()*(phase-ascenseurTempsQA)+.001,
+                            "Ascenseur : phase rendue incompatible avec le choc du pas");
+                        printf("ASCENSEUR METAL : tick %u temps %.9f Y=%.9f ; %zu triangles ; choc=%d.\n",
+                              e.tick,phase,y,mesh.size()/3,int(choc));
+                    }
+                }
+                if(defiActif){
+                    const auto& e=defiQA->etat();
+                    if(!e.termine){
+                        // La bille ne traverse JAMAIS l'adaptateur (x,y,s).
+                        // Les octets de centre réellement envoyés à Metal portent XYZ.
+                        scene::Pose b{};
+                        b.centre=v3(e.bille);b.centre.w=scene::Chrome;
+                        const float diametre=float(2.*challenger::R);
+                        b.taille={diametre,diametre,diametre,0};b.teinte={1,1,1,1};
+                        emitter(b,formes[scene::Bille],nb[scene::Bille],identite);
+                        if(navetteVolumeQA&&!defiQA->coqueVisible()){
+                            const auto p=volume::enVue(oeil,e.bille);
+                            const auto inv=volume::enVue(oeil,{b.centre.x,b.centre.y,b.centre.z});
+                            const auto erreur=std::hypot(inv.x-p.x,inv.y-p.y,inv.z-p.z);
+                            bitume::verifier(erreur<=defirecette::borneFlottant(b.centre.x,b.centre.y,b.centre.z)+
+                                64.*std::numeric_limits<double>::epsilon()*p.z&&p.z>100.,
+                                "Navette : la bille distante n'est plus dessinée après la perte");
+                            ++navetteBilleApresQA;
+                            printf("NAVETTE BILLE METAL : %u après perte XYZ=(%.8f %.8f %.8f) éc=%.9f.\n",
+                                e.tick,b.centre.x,b.centre.y,b.centre.z,erreur);
+                        }
+                        if(defiRecetteQA){
+                            const auto p=volume::enVue(oeil,e.bille);
+                            const auto inv=volume::enVue(oeil,{b.centre.x,b.centre.y,b.centre.z});
+                            const auto erreur=std::hypot(inv.x-p.x,inv.y-p.y,inv.z-p.z);
+                            const auto borne=defirecette::borneFlottant(b.centre.x,b.centre.y,b.centre.z);
+                            const auto residu=32.*std::numeric_limits<double>::epsilon()*
+                                std::max({1.,std::abs(e.bille.x),std::abs(e.bille.y),std::abs(e.bille.z)});
+                            bitume::verifier(erreur<=borne+residu,"Le rendu n'a pas reçu XYZ monde");
+                            defiErreurMaxQA=std::max(defiErreurMaxQA,erreur);
+                            const auto plan=defirecette::plan(defiDirectionQA);
+                            defiBilleVueQA|=!e.tenue&&e.arc>(plan->vertical()?3100.:900.)&&p.z>100&&
+                                          std::abs(plan->vertical()?p.y:p.x)>10.;
+                            ++defiImagesQA;
+                            printf("DÉFI POSE METAL : %u arc=%.6f XYZ=(%.6f %.6f %.6f) vue=(%.6f %.6f %.6f) éc=%.9f.\n",
+                                   e.tick,e.arc,b.centre.x,b.centre.y,b.centre.z,inv.x,inv.y,inv.z,erreur);
+                        }
+                    }
+                    const float demi=float(challenger::largeurRaquette),bord=6.f;
+                    if(defiQA->coqueVisible())for(float signe:{-1.f,1.f})for(bool cote:{false,true}){
+                        scene::Pose p{};
+                        p.centre=v3(e.raquette.placer(cote?signe*(demi-bord/2):0.,cote?0.:signe*(demi-bord/2)));
+                        p.centre.w=scene::Cadre;p.taille=cote?scene::V{bord,demi*2,8,0}:scene::V{demi*2,bord,8,0};
+                        p.teinte=e.tenue?scene::V{.53f,.78f,.95f,1}:scene::V{.16f,.45f,.68f,1};
+                        emitter(p,formes[scene::Bloc],nb[scene::Bloc],axes(e.raquette));
+                    }
+                }else if(volumeMobile){
                     auto objet=[&](double x,double y,double s,scene::V t,scene::V c,scene::Surface mat,scene::Forme forme){
                         const auto r=trajet(s);scene::Pose p{};
                         p.centre=v3(r.placer(x,y));p.centre.w=float(mat);
@@ -2542,12 +4278,23 @@ struct PorteGPU {
                 const int mat=int(o.pose.centre.w);
                 if(mat==scene::Verre||mat==scene::Fissure||o.pose.teinte.w<1.f)continue;
                 if(miroir&&(mat==scene::Sol||mat==scene::Cadre))continue;
+#ifdef RICOCHEY_TRIP
+                // Envol installé : le couloir entier montrerait l'autre monde,
+                // pixel pour pixel comme le fond. On ne garde que la boule, la
+                // vitre, les objets à prendre, les étincelles et ce fond.
+                if(tripEnvolPlein&&mat!=scene::Chrome&&mat!=scene::Cadre&&mat!=scene::Bonus&&
+                   mat!=scene::Etincelle&&mat!=scene::FondTrip)continue;
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                 const bool normal=!bancVolume;
 #else
                 constexpr bool normal=true;
 #endif
+#ifdef RICOCHEY_TRIP
+                const int demandee=normal&&(mat==scene::Obstacle||(variantesMatiere&&mat>=scene::Paroi&&mat<=scene::Porte))?mat:-1;
+#else
                 const int demandee=normal&&variantesMatiere&&mat>=scene::Paroi&&mat<=scene::Porte?mat:-1;
+#endif
                 if(demandee!=variante){
                     [enc setRenderPipelineState:demandee<0?(miroir?renduReflet:rendu):
                         (miroir?refletMatiere[demandee]:renduMatiere[demandee])];
@@ -2557,6 +4304,10 @@ struct PorteGPU {
             }
             if(variante>=0)[enc setRenderPipelineState:miroir?renduReflet:rendu];
             auto dessinerNavette=[&](size_t k){
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+                if(retraitDemo=="navette")return;
+                ++dessinsNavette;verrieres+=k==navetter01::Verriere;
+#endif
                 const auto& m=navetter01::materiaux[k];
                 scene::Pose ext{};
                 ext.centre={0.f,0.f,realisationdemo::positionNavette(partie),21.f};
@@ -2573,6 +4324,10 @@ struct PorteGPU {
 
             // Une instanciation à l'avant de l'œil, pas de collision ni
             // d'objet mondial dans le miroir du sol. Le HUD reste en surimpression.
+#ifdef RICOCHEY_TRIP
+            if(astralTrip){} // hors de son corps : pas de cockpit
+            else
+#endif
             if(!miroir&&cockpitActif&&!montrerNavette){
                 auto p=cockpitmetal::montage(sceneJeu.vue,etat.confort);
                 p.matiere.w=eclairageCockpit?1.f:0.f;
@@ -2585,12 +4340,36 @@ struct PorteGPU {
             // dans la profondeur, puis colorier exactement ces échantillons.
             // Le fond et les obstacles plus éloignés sont déjà dessinés.
             for(const auto* o:fondus){
+#ifdef RICOCHEY_TRIP
+                if(tripEnvolPlein)break;
+#endif
                 [enc setRenderPipelineState:miroir?masqueReflet:masqueObstacle];
                 [enc setDepthStencilState:profondeur];dessiner(*o);
+#ifdef RICOCHEY_TRIP
+                if(int(o->pose.centre.w)==scene::Obstacle)[enc setRenderPipelineState:miroir?solideFonduReflet:solideFondu];
+                else
+#endif
                 [enc setRenderPipelineState:miroir?refletTransparent:transparent];
                 [enc setDepthStencilState:profondeurEgale];dessiner(*o);
             }
+#ifdef RICOCHEY_ESSAI
+            if(partie.essai())cristaux.dessiner(enc,miroir);
+#endif
             if(!miroir){
+#ifdef RICOCHEY_TRIP
+                // Le cadre de la vitre qui s'efface au sommet d'un trip : comme un obstacle en fondu, sa face visible seule.
+                for(const auto& o:sceneJeu.objets)
+                    if(int(o.pose.centre.w)==scene::Cadre&&o.pose.teinte.w<1.f&&o.pose.teinte.w>.004f){
+                        [enc setRenderPipelineState:masqueObstacle];[enc setDepthStencilState:profondeur];dessiner(o);
+                        [enc setRenderPipelineState:o.pose.matiere.x>0.f?cadreVif:transparent];[enc setDepthStencilState:profondeurEgale];dessiner(o);
+                    }
+#endif
+#ifdef RICOCHEY_TRIP
+                // Le voile du demi-tour (essai/trip/Murs.metal) : derrière la vitre et tout ce qui est plus près que lui.
+                if(rideauTrip&&!tripEnvolPlein)for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::RideauTrip){
+                    [enc setRenderPipelineState:rideauTrip];[enc setDepthStencilState:verre];dessiner(o);
+                }
+#endif
                 [enc setRenderPipelineState:transparent];[enc setDepthStencilState:verre];
                 if(familleSas!=vitrailvortex::Aucune){
                     // Échos optiques autour de l'ouverture réelle, dans
@@ -2718,10 +4497,71 @@ struct PorteGPU {
                 jeuPass.colorAttachments[0].texture=sceneHDR;
                 jeuPass.colorAttachments[0].storeAction=MTLStoreActionStore;
             }
+#ifdef RICOCHEY_TRIP
+            // Ce qui flotte dans l'air et ce qui passe sur l'image a besoin de la distance du décor.
+            const bool avecVoile=voileTrip&&imagetrip::voile(etatTrip,astralTrip); // sans pipeline : témoin « non »
+            if(avecVoile){
+                if(!sceneZ){
+                    auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:w height:h mipmapped:NO];
+                    d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
+                    sceneZ=[self.device newTextureWithDescriptor:d];
+                    d.pixelFormat=MTLPixelFormatRGBA16Float;
+                    sceneVoile=[self.device newTextureWithDescriptor:d];
+                    d.width=std::max<NSUInteger>(1,w/2);d.height=std::max<NSUInteger>(1,h/2);
+                    presencesHDR=[self.device newTextureWithDescriptor:d];
+                    d.pixelFormat=MTLPixelFormatR32Float;
+                    presencesZ=[self.device newTextureWithDescriptor:d];
+                    bitume::verifier(sceneZ&&sceneVoile&&presencesHDR&&presencesZ,"Surfaces du voile indisponibles");
+                }
+                if(echantillons>1){
+                    jeuPass.depthAttachment.resolveTexture=sceneZ;
+                    jeuPass.depthAttachment.storeAction=MTLStoreActionMultisampleResolve;
+                    jeuPass.depthAttachment.depthResolveFilter=MTLMultisampleDepthResolveFilterSample0;
+                }else{
+                    jeuPass.depthAttachment.texture=sceneZ;
+                    jeuPass.depthAttachment.storeAction=MTLStoreActionStore;
+                }
+            }
+#endif
             rendre(jeuPass,false);
+            imageFinale=sceneHDR;
+#ifdef RICOCHEY_TRIP
+            if(avecVoile){
+                auto passe=[MTLRenderPassDescriptor renderPassDescriptor];
+                passe.colorAttachments[0].texture=presencesHDR;passe.colorAttachments[1].texture=presencesZ;
+                for(int i=0;i<2;++i){
+                    passe.colorAttachments[i].loadAction=MTLLoadActionDontCare;
+                    passe.colorAttachments[i].storeAction=MTLStoreActionStore;
+                }
+                const float part=imagetrip::partPresences(etatTrip,etat.confort);
+                tamponTrip.feu[2]=std::max(1.f,std::floor(presencesHDR.width*part));
+                tamponTrip.feu[3]=std::max(1.f,std::floor(presencesHDR.height*part));
+                auto e=[cmd renderCommandEncoderWithDescriptor:passe];
+                [e setViewport:MTLViewport{0,0,tamponTrip.feu[2],tamponTrip.feu[3],0,1}];
+                [e setRenderPipelineState:presencesTrip[int(imagetrip::genrePresences(etatTrip,etat.confort))]];
+                [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
+                [e setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:1];
+                [e setFragmentTexture:sceneZ atIndex:0];
+                [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                [e endEncoding];
+                passe=[MTLRenderPassDescriptor renderPassDescriptor];
+                passe.colorAttachments[0].texture=sceneVoile;
+                passe.colorAttachments[0].loadAction=MTLLoadActionDontCare;
+                passe.colorAttachments[0].storeAction=MTLStoreActionStore;
+                e=[cmd renderCommandEncoderWithDescriptor:passe];
+                [e setRenderPipelineState:voileTrip];
+                [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
+                [e setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:1];
+                [e setFragmentTexture:sceneHDR atIndex:0];[e setFragmentTexture:sceneZ atIndex:1];
+                [e setFragmentTexture:presencesHDR atIndex:2];[e setFragmentTexture:presencesZ atIndex:3];
+                [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                [e endEncoding];
+                imageFinale=sceneVoile;
+            }
+#endif
             auto c=[cmd computeCommandEncoder];
             [c setComputePipelineState:halo];
-            [c setTexture:sceneHDR atIndex:0];[c setTexture:haloHDR atIndex:1];
+            [c setTexture:imageFinale atIndex:0];[c setTexture:haloHDR atIndex:1];
             [c dispatchThreads:MTLSizeMake(haloHDR.width,haloHDR.height,1)
                 threadsPerThreadgroup:MTLSizeMake(8,8,1)];
             [c endEncoding];
@@ -2729,10 +4569,15 @@ struct PorteGPU {
         auto enc=[cmd renderCommandEncoderWithDescriptor:pass];
         if(enJeu){
             const auto& theme=partie.stage().Theme.Light;
-            const float expo=partie.arcade()?-.20f:partie.etat().Stage==0||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
+            const float expo=partie.arcade()?-.20f:partie.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
             auto onde=sceneJeu.reflet.arcade;
             auto optique=sceneJeu.reflet.optique;
             float ecran=montrerNavette?0.f:1.f;
+#ifdef RICOCHEY_TRIP
+            // Pendant un trip, c'est le couloir lui-même qui change : les effets
+            // d'écran limités aux bords sont à zéro.
+            if(imagetrip::enTrip(trip::courant()))ecran=0.f;
+#endif
             unsigned limiteMasques=optiquebilles::maximum;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             const auto env=NSProcessInfo.processInfo.environment;
@@ -2769,6 +4614,12 @@ struct PorteGPU {
                     const auto projeterCadre=[&](FVector2D p){
                         const auto x=float(p.X)*std::max(40.f,c.monde.x-a);
                         const auto y=-float(p.Y)*std::max(40.f,c.monde.y-a);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                        constexpr float epaisseurPlaque=FRicocheyOriginalArtSpec::PaddleDepth;
+                        const float z=float(simulation.Travel)+epaisseurPlaque;
+                        if(optiquevirage::actif(c,z+epaisseurPlaque*.5f))
+                            return optiquevirage::raquette(c,x,y,a,z);
+#endif
                         return scene::V{.5f+(x-c.oeil.x)*su,.5f+(y-c.oeil.y)*sv,a*su,a*sv};
                     };
                     cadres[0]=projeterCadre(simulation.Paddle);
@@ -2776,9 +4627,8 @@ struct PorteGPU {
                 }
                 sas=optiquepassage::construire(sceneJeu);
             }
-            using Capsule=ERicocheyPowerUpKind;
             const auto genre=effetsVisuels.capsuleSon;
-            const float optiqueForte=dose>.001f?(genre==Capsule::Glue?8.f:genre==Capsule::Fog?16.f:0.f):0.f;
+            const float optiqueForte=dose>.001f?float(fx::Effets::varianteOptique(genre)):0.f;
             struct {scene::V base,onde,bonus;std::array<scene::V,optiquebilles::maximum> billes;
                     std::array<scene::V,2> cadres;optiquepassage::Rectangles sas;} reglage{
                 {expo,etat.confort?.04f:.06f,float(masques.nombre),dose},
@@ -2787,36 +4637,104 @@ struct PorteGPU {
             [enc setDepthStencilState:sansProfondeur];[enc setRenderPipelineState:etalonnage];
             [enc setVertexBytes:rect length:sizeof rect atIndex:0];
             [enc setFragmentBytes:&reglage length:sizeof reglage atIndex:1];
-            [enc setFragmentTexture:sceneHDR atIndex:0];[enc setFragmentTexture:haloHDR atIndex:1];
+            [enc setFragmentTexture:imageFinale atIndex:0];[enc setFragmentTexture:haloHDR atIndex:1];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
         // Lecteur du réglage macOS, pas une modification système. Le
         // diaphragme FERRO est neutre et opaque en Confort ou en accès.
         if(images<2||images%60==0)
             etat.reduireTransparence=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+#ifdef RICOCHEY_TRIP
+        const float presence=partie.enTrip()&&etat.ecran==E::Fin?fonduFinTrip*fonduFinTrip*(3.f-2.f*fonduFinTrip):1.f;
+        [enc setFragmentBytes:&presence length:sizeof presence atIndex:2];
+#endif
         if(!sansTableauQA&&verreui::diffusion(etat.ecran>=E::Pause,etat.confort,etat.reduireTransparence)){
             const bool portrait=a.height>a.width;
+#ifdef RICOCHEY_TRIP
+            const auto panneau=verreui::dialogue(portrait,partie.enTrip()&&etat.ecran==E::Pause);
+#else
             const auto panneau=verreui::dialogue(portrait);
+#endif
             const float w=portrait?440.f:956.f,h=portrait?956.f:440.f;
             const float cadre[]{panneau.x/w,panneau.y/h,panneau.w/w,panneau.h/h};
             const float sx=float(sortieQA.width)/w,sy=float(sortieQA.height)/h;
             const auto& theme=partie.stage().Theme.Light;
-            const float exposition=partie.arcade()?-.20f:partie.etat().Stage==0||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
+            const float exposition=partie.arcade()?-.20f:partie.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
             const float mesures[]{panneau.w*sx,panneau.h*sy,panneau.rayon*std::min(sx,sy),exposition};
             [enc setRenderPipelineState:verrePanneau];[enc setDepthStencilState:sansProfondeur];
             [enc setVertexBytes:cadre length:sizeof cadre atIndex:0];
             [enc setFragmentBytes:cadre length:sizeof cadre atIndex:0];
             [enc setFragmentBytes:mesures length:sizeof mesures atIndex:1];
-            [enc setFragmentTexture:sceneHDR atIndex:0];
+            [enc setFragmentTexture:imageFinale atIndex:0];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
         if(!sansTableauQA){
+#ifdef RICOCHEY_TRIP
+        // Dans l'essai, l'affichage est dessiné à la définition de l'écran, et seulement quand il change.
+        const bool netTrip=partie.enTrip()&&etat.ecran>=E::Jeu;
+        const float finesse=netTrip?float(sortieQA.width/a.width):1.f;
+        const int w=netTrip?int(sortieQA.width):int(std::max(1.,std::round(a.width))),
+                  h=netTrip?int(sortieQA.height):int(std::max(1.,std::round(a.height)));
+        std::vector<double> marque;
+        if(netTrip){
+            const auto& e=trip::courant();
+            marque={double(w),double(h),double(etat.ecran),double(etat.confort),double(etat.reduireTransparence),
+                double(etat.pleineDefinition),double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),double(e.voyages),double(trip::horsJeu(e))};
+            for(double x:menu.marque())marque.push_back(x);
+        }
+        auto image=affichageTrip;
+        if(!netTrip||!image||marque!=marqueTrip){
+        image=toile.ouvrir(self.device,w,h,finesse);
+#else
         const int w=int(std::max(1.,std::round(a.width))), h=int(std::max(1.,std::round(a.height)));
         auto image=toile.ouvrir(self.device,w,h,1);
+#endif
         auto affichage=etat;
         affichage.planExterieurDemo=montrerNavette;
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(retraitDemo=="turbo")affichage.boost=false;
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(defiActif){
+            NSString* titre=defiQA->etat().termine?@"Bille perdue · R recommence":
+                etat.ecran==E::Pause?@"En pause · Échap reprend":@"Défi des virages · QA";
+            if(navetteVolumeQA){
+                if(!defiQA->coqueVisible())titre=@"Navette perdue au sas · bille en vol";
+                else if(navetteBordsQA)titre=@"Ascenseur fermé · navette arrêtée";
+                else if(defiQA->etat().arc>defiQA->porteMobile()->front()+defiQA->porteMobile()->epaisseur())
+                    titre=@"Ascenseur franchi · navette et raquette";
+                else titre=@"Essai navette · ascenseur mobile";
+            }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(virages) titre=virages->arrivee()?@"Arrivée · T pour revenir au pont":
+                virages->perdu()?@"Perdu · R pour repartir · T pour le pont":
+                virages->arret()?@"Passage incertain · T pour le pont":
+                etat.ecran==E::Pause?@"Pause · Échap reprend · T pour le pont":
+                @"Virages · T pour le pont";
+#endif
+            ui::Menu::bandeauQA(toile.ctx,12,10,std::min(330.,a.width-24),titre.UTF8String,etat);
+            ui::Menu::bandeauQA(toile.ctx,12,a.height-36,std::min(530.,a.width-24),
+                "A/Espace avance · X/Entrée sert/attrape · Stick/souris · Menu/Échap",etat);
+        }else
+#endif
         menu.dessiner(toile.ctx,a.width,a.height,affichage,partie);
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(etat.ecran==E::Titre){
+            const bool portrait=a.height>a.width;
+            ui::Menu::bandeauQA(toile.ctx,portrait?a.width*.64:a.width*.23,portrait?a.height*.098:10,
+                std::min(190.,a.width*(portrait?.32:.30)),"V / Y   VIRAGES  ·  LOCAL",etat);
+        }
+#endif
         [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:CGBitmapContextGetData(toile.ctx) bytesPerRow:w*4];
+#ifdef RICOCHEY_TRIP
+        // La marque est relue après le dessin : ouvrir un écran efface la sélection du clavier.
+        affichageTrip=netTrip?image:nil;
+        if(netTrip){
+            const auto m=menu.marque();
+            std::copy(m.begin(),m.end(),marque.end()-m.size());marqueTrip=marque;
+        }
+        }
+#endif
         [enc setRenderPipelineState:tableau];[enc setDepthStencilState:sansProfondeur];
         [enc setVertexBytes:rect length:sizeof rect atIndex:0];
         [enc setFragmentTexture:image atIndex:0];
@@ -2827,6 +4745,21 @@ struct PorteGPU {
         id<MTLBuffer> pixels=nil;
         const auto tex=sortieQA;
         const NSUInteger stride=(tex.width*4+255)&~NSUInteger(255);
+#ifdef RICOCHEY_ESSAI
+        id<MTLBuffer> pixelsEssai=nil;
+        if(photoEssai){
+            pixelsEssai=[self.device newBufferWithLength:stride*tex.height options:MTLResourceStorageModeShared];
+            auto b=[cmd blitCommandEncoder];
+            [b copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+                sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:pixelsEssai destinationOffset:0
+                destinationBytesPerRow:stride destinationBytesPerImage:stride*tex.height];
+            [b endEncoding];
+        }
+        const auto cpuFin=CACurrentMediaTime();
+#ifdef RICOCHEY_TRIP
+        if(auto* c=journal::carnet())c->s.processeur(cpuFin-t);
+#endif
+#endif
         const bool clip=test&&NSProcessInfo.processInfo.environment[@"RICOCHEY_CLIP"]!=nil;
         const bool clipImage=clip&&images>=12&&images%4==0;
         const bool imageDemo=verifierDemo&&etat.demo&&partie.etat().Tick==40;
@@ -2861,7 +4794,91 @@ struct PorteGPU {
 #endif
         const bool imageFissure=verifierFissure&&!effetsVisuels.fissures.empty();
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-        NSString* photoClavier=photoNavette;
+        NSString* photoClavier=photoDemo?:photoRythme?:photoVision?:photoOnde?:photoNavette;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(photoDemo){
+            const auto& c=sceneJeu.vue;
+            const auto& e=partie.etat();
+            int sol=-1;
+            for(const auto& o:sceneJeu.objets)if(!o.secteur&&int(o.pose.centre.w)==scene::Sol){
+                sol=int(o.pose.ouvertures[0].rotation.w);break;
+            }
+            const bool dessinee=bool(plan)&&retraitDemo!="navette";
+            bitume::verifier(sol>=0&&montrerNavette==bool(plan)&&verrieres==unsigned(dessinee)&&
+                dessinsNavette==(dessinee?unsigned(navetter01::Nombre):0u),"Cadrage de la navette");
+            printf("IMAGE %s section=%d tick=%lld distance=%.9f oeil=%.9g,%.9g,%.9g,%.9g projection=%.9g,%.9g,%.9g,%.9g "
+                   "plan=%d navette=%d sol=%d dessins=%u verriere=%u turbo=%d dose=%.7f fronts=%.7f,%.7f\n",
+                   photoDemo.UTF8String,e.Stage+1,(long long)e.Tick,e.Travel,c.oeil.x,c.oeil.y,c.oeil.z,c.oeil.w,
+                   c.projection.x,c.projection.y,c.projection.z,c.projection.w,int(plan.genre),int(dessinee),sol,
+                   dessinsNavette,verrieres,int(etat.boost&&retraitDemo!="turbo"),effetsVisuels.doseCapsule(false),
+                   sceneJeu.reflet.onde.w,sceneJeu.reflet.ondeBis.w);
+            if(effetsAvantRetrait)effetsVisuels=*effetsAvantRetrait;
+        }
+        if(photoRythme){
+            const auto& c=sceneJeu.vue;
+            const auto& e=partie.etat();
+            const auto& r=sceneJeu.reflet.rythme;
+            const auto& p=sceneJeu.reflet.pulsation;
+            bitume::verifier(tex.width==1100&&tex.height==690,"Texture de rythme incorrecte");
+            printf("IMAGE %s taille=%zux%zu section=%d pas=%llu distance=%.6f vue=%.9g,%.9g,%.9g,%.9g focale=%.9g "
+                   "demiHauteur=%.9g confort=%d rythme=%.9g,%.9g,%.9g,%.9g pulsation=%.9g,%.9g,%.9g,%.9g\n",
+                   photoRythme.UTF8String,tex.width,tex.height,e.Stage+1,(unsigned long long)e.Tick,e.Travel,
+                   c.oeil.x,c.oeil.y,c.oeil.z,c.oeil.w,c.projection.z,c.monde.y,int(etat.confort),
+                   r.x,r.y,r.z,r.w,p.x,p.y,p.z,p.w);
+        }
+#endif
+        if(photoVision){
+            const auto& c=sceneJeu.vue;
+            const auto& e=partie.etat();
+            printf("IMAGE %s section=%d pas=%llu distance=%.3f vue=%.3f,%.3f,%.3f focale=%.3f dose=%.6f fronts=%.5f,%.5f\n",
+                photoVision.UTF8String,e.Stage+1,(unsigned long long)e.Tick,e.Travel,c.oeil.x,c.oeil.y,c.oeil.z,
+                c.projection.z,effetsVisuels.doseCapsule(etat.confort),sceneJeu.reflet.onde.w,sceneJeu.reflet.ondeBis.w);
+        }
+        if(photoOnde){
+            const auto& c=sceneJeu.vue;
+            if(images==1&&ondeMetalQA->cible==OndeMetalQA::Porte){
+                const auto indice=partie.impactPorte();
+                auto p=std::find_if(sceneJeu.portes.begin(),sceneJeu.portes.end(),[&](const auto& g){return g.cle==indice;});
+                bitume::verifier(p!=sceneJeu.portes.end()&&p->trous.Num()==1,"Ouverture absente du rendu");
+                const auto& h=p->trous[0];
+                printf("PORTE i=%d taille=%.3f,%.3f,%.3f trou=%s centre=%.5f,%.5f taille=%.5f,%.5f angle=%.5f\n",
+                    indice,p->largeur,p->hauteur,p->epaisseur,h.Shape.c_str(),h.X,h.Y,h.Width,h.Height,h.Rotation);
+            }
+            printf("IMAGE %s vue=%.3f,%.3f,%.3f focale=%.3f demiHauteur=%.3f fronts=%.5f,%.5f\n",
+                photoOnde.UTF8String,c.oeil.x,c.oeil.y,c.oeil.z,c.projection.z,c.monde.y,
+                sceneJeu.reflet.onde.w,sceneJeu.reflet.ondeBis.w);
+        }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(campagneQA){
+            if(etat.ecran==E::Fin)photoClavier=@"Fin.png";
+            if(repriseCourbe&&partie.etat().Stage==1&&photosCourbe<3&&partie.etat().Travel>=std::array{4200.,4950.,5650.}[photosCourbe]){
+                bitume::verifier(sceneJeu.vue.oeil.w>0&&sceneJeu.vue.oeil.x==0&&sceneJeu.vue.oeil.y==0,"Projection de la courbe absente");
+                photoClavier=@[@"Entree.png",@"Milieu.png",@"Sortie.png"][photosCourbe++];
+                printf("COURBE %.3f oeil=%.3f ancre=%.3f\n",partie.etat().Travel,sceneJeu.vue.oeil.z,sceneJeu.vue.oeil.w);
+            }
+        }
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(recetteMenu&&dossier){
+            if(images==1||retourMenu)photoClavier=retourMenu?@"Pont-retour.png":@"Pont.png";
+            if(virages&&virages->temoin->photo())photoClavier=[NSString stringWithFormat:@"Vol-%04u.png",defiQA->etat().tick];
+        }
+#endif
+        if(raccordVolumeQA&&dossier&&raccordVolumeQA->photo())
+            photoClavier=[NSString stringWithFormat:@"Raccord-%u-%04u.png",raccordVolumeQA->course.reprises(),defiQA->etat().tick];
+        if(navetteVolumeQA&&dossier&&defiQA){
+            const auto tick=defiQA->etat().tick;
+            if(tick==106||tick==271||tick==272||tick==navetterecette::fin)
+                photoClavier=[NSString stringWithFormat:@"Navette-%d-%03u.png",int(*navetteVolumeQA),tick];
+        }
+        if(ascenseurRecetteQA&&dossier&&defiQA){
+            const auto tick=defiQA->etat().tick;
+            if(tick==74||tick==89||tick==ascenseurrecette::fin||defiPerduQA)
+                photoClavier=[NSString stringWithFormat:@"Ascenseur-%d-%03u.png",int(*ascenseurPhaseQA),tick];
+        }
+        if(defiRecetteQA&&dossier&&(images==3||images==19||defiPriseQA||defiPerduQA))
+            photoClavier=[NSString stringWithFormat:@"Defi-%s-%02u.png",defiRecetteQA==1?"prise":"rate",images];
+
 #else
         NSString* photoClavier=nil;
 #endif
@@ -2910,7 +4927,7 @@ struct PorteGPU {
             if(images==20)photoClavier=@"Clavier-Pause.png";
             if(images==34)photoClavier=@"Clavier-Instruments.png";
         }
-            if(test&&dossier&&(photoClavier||(!verifierClavier&&!verifierManette&&
+            if(test&&dossier&&(photoClavier||(!capturesRaccord&&!verifierClavier&&!verifierManette&&
            (imageArcade||imageRaccord||imageFissure||imageFx||imageDemo||
             (gele?(!volumeMobile&&!retoursQA&&images==8):images==3||images==(verifierRaccord?12u:170u)||clipImage))))){
             pixels=[self.device newBufferWithLength:stride*tex.height options:MTLResourceStorageModeShared];
@@ -2920,6 +4937,22 @@ struct PorteGPU {
                 destinationBytesPerRow:stride destinationBytesPerImage:stride*tex.height];
             [b endEncoding];
         }
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(presentations){
+            const auto serie=presentations;
+            const auto indice=images;
+            if(indice==0){serie->largeur=sortieQA.width;serie->hauteur=sortieQA.height;}
+            bitume::verifier(indice<serie->serie.size()&&drawable&&!horsEcran&&
+                (self.window.occlusionState&NSWindowOcclusionStateVisible)&&
+                sortieQA.width==serie->largeur&&sortieQA.height==serie->hauteur,"Affichage absent, masqué ou redimensionné");
+            serie->serie[indice]={debutLocal,0,pasLocal};
+            dispatch_group_enter(serie->groupe);
+            [drawable addPresentedHandler:^(id<MTLDrawable> image){
+                serie->serie[indice].visible=image.presentedTime;
+                dispatch_group_leave(serie->groupe);
+            }];
+        }
+#endif
         const bool compter=mesureQA&&images>=30&&etat.ecran==E::Jeu;
         if(compter){
             auto m=mesureJeu;
@@ -2936,19 +4969,57 @@ struct PorteGPU {
         const auto controle=erreurGPU;
         const auto m=compter?mesureJeu:nullptr;
         const auto libre=fileImages;
+#ifdef RICOCHEY_TRIP
+        const auto suivi=suiviTrip;
+        const unsigned long long numero=images;
+        const int marcheDessinee=marcheTrip;
+        const bool panne=imagetrip::panneEssai()&&partie.enTrip()&&images%unsigned(imagetrip::panneEssai())==0;
+        suivi->envoyee(numero,t,CACurrentMediaTime(),marcheDessinee);
+        if(!horsEcran)[drawable addPresentedHandler:^(id<MTLDrawable> montree){suivi->montree(numero,montree.presentedTime);}];
+#endif
         [cmd addCompletedHandler:^(id<MTLCommandBuffer> fini){
             if(m&&fini.GPUEndTime>fini.GPUStartTime){
                 const std::lock_guard garde(m->verrou);
                 m->gpu.push_back(1000*(fini.GPUEndTime-fini.GPUStartTime));
             }
+#ifdef RICOCHEY_TRIP
+            const bool ratee=panne||fini.status==MTLCommandBufferStatusError;
+            suivi->finie(numero,CACurrentMediaTime(),!ratee,fini.GPUStartTime,fini.GPUEndTime);
+            if(ratee){
+                fprintf(stderr,"Metal : %s (image %llu)\n",panne?"panne d'essai":fini.error.localizedDescription.UTF8String,numero);
+                controle->store(true);
+            }
+#else
             if(fini.status==MTLCommandBufferStatusError){
                 fprintf(stderr,"Metal : %s\n",fini.error.localizedDescription.UTF8String);
                 controle->store(true);
             }
+#endif
             dispatch_semaphore_signal(libre);
         }];
         if(!horsEcran)[cmd presentDrawable:drawable];[cmd commit];
-        if(horsEcran)[cmd waitUntilCompleted];
+        if(horsEcran){
+            [cmd waitUntilCompleted];
+#ifdef RICOCHEY_TRIP
+            // Pendant l'essai des pannes, une image ratée ne donne ni photo ni mesure. Sinon, l'arrêt reste immédiat.
+            if(imagetrip::panneEssai()&&partie.enTrip()){
+                if([self panneHorsEcran:panne commande:cmd]){++images;return;}
+            }else
+#endif
+            bitume::verifier(cmd.status==MTLCommandBufferStatusCompleted,"Échec du rendu hors écran");
+#ifdef RICOCHEY_ESSAI
+            gpuEssai.push_back(1000*(cmd.GPUEndTime-cmd.GPUStartTime));cpuEssai.push_back(1000*(cpuFin-t));
+            if(pixelsEssai&&!png(pixelsEssai,tex.width,tex.height,stride,photoEssai))fprintf(stderr,"Capture refusée\n");
+            photoEssai=nil;
+#endif
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+            if(cronus90MetalQA&&poseCronus90){
+                cronus90CpuMs.push_back((CACurrentMediaTime()-debutCpuFrame)*1000.0);
+                if(cmd.GPUEndTime>cmd.GPUStartTime)
+                    cronus90GpuMs.push_back((cmd.GPUEndTime-cmd.GPUStartTime)*1000.0);
+            }
+#endif
+        }
         // Seule une lecture CPU de la texture de capture est bloquante.
         if(pixels||attenteGPU)[cmd waitUntilCompleted];
         if(pixels){
@@ -2956,6 +5027,89 @@ struct PorteGPU {
             if(png(pixels,tex.width,tex.height,stride,[dossier stringByAppendingPathComponent:fichier])&&!clipImage)++captures;
         }
         ++images;
+#if defined(RICOCHEY_VOYAGE_VIRAGE) && defined(RICOCHEY_QA) && RICOCHEY_QA
+        if(campagneQA&&repriseCourbe&&partie.etat().Stage==2){
+            bitume::verifier(photosCourbe==3&&captures>=6&&cmd.status==MTLCommandBufferStatusCompleted,"Captures incomplètes");
+            [self agir:{ui::Action::Menu}];
+            bitume::verifier(etat.ecran==E::Titre,"Retour au titre");
+            printf("PASS Voyage Metal hors écran, défaite, reprise, courbe et sas 3, retour au titre, images=%u\n",images);
+            exit(0);
+        }
+        if(campagneQA&&images>=limiteQA)exit(86);
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VIRAGES_LOCAL
+        if(presentations&&pasLocal)++framesLocales;
+        else if(mesureLocale&&pasLocal){
+            bitume::verifier(cmd.status==MTLCommandBufferStatusCompleted,"Commande Metal inachevée");
+            printf("CADENCE Metal %u %u %.6f %.6f\n",++framesLocales,pasLocal,
+                (CACurrentMediaTime()-debutLocal)*1000.,(cmd.GPUEndTime-cmd.GPUStartTime)*1000.);
+        }
+        if(recetteMenu&&retourMenu){
+            bitume::verifier(!mesureLocale||framesLocales==1010,"Mesure incomplète");
+            bitume::verifier(!profil&&!defiQA&&!virages&&etat.ecran==E::Titre,"Retour au pont invalide");
+            if(presentations){
+                bitume::verifier(images==1013,"Séquence de présentation incomplète");
+                finMesurePlanifiee=true;self.paused=YES;
+                const auto serie=presentations;
+                dispatch_group_notify(serie->groupe,dispatch_get_main_queue(),^{
+                    const bool complet=serie->bilan();fflush(stdout);
+                    if(!complet||controle->load()){fprintf(stderr,"Présentation absente ou invalide\n");exit(96);}
+                    puts("PASS menu V, perte, R, arrivee, T, titre, profil absent.");
+                    exit(0);
+                });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                    fprintf(stderr,"Notification de présentation manquante\n");exit(97);
+                });
+                return;
+            }
+            printf("PASS menu V, perte, R, arrivee, T, titre, profil absent.\n");exit(0);
+        }
+#endif
+        if(raccordVolumeQA&&raccordVolumeQA->fin()){
+            raccordVolumeQA->valider();
+            bitume::verifier(!profil&&(!dossier||captures==8),"Raccord : profil ou captures incorrects");
+            exit(0);
+        }
+        if(defiActif&&navetteVolumeQA&&(defiQA->etat().tick>=navetterecette::fin||images>=115||defiQA->etat().termine)){
+            using N=navetterecette::Cas;
+            const auto cas=*navetteVolumeQA;
+            const auto& e=defiQA->etat();
+            const auto& porte=*defiQA->porteMobile();
+            const bool casOK=cas==N::Ouvert?(navetteBordsQA==0&&navettePertesQA==0&&e.arc>porte.front()+porte.epaisseur()):
+                cas==N::Ferme?(navetteBordsQA==1&&navettePertesQA==0&&navetteEvenementQA==106&&e.arc+382.+4.<porte.front()):
+                    (navetteBordsQA==0&&navettePertesQA==1&&navetteEvenementQA==272&&navetteBilleApresQA>=20&&!defiQA->coqueVisible());
+            const bool ok=casOK&&e.tick==navetterecette::fin&&!e.termine&&defiPauseVerifieeQA&&!profil&&
+                sasmobilemonde::norme(e.bille-volumecouloir::Point{-68.02510241,0.,2351.91432847})<1.e-7&&
+                cmd.status==MTLCommandBufferStatusCompleted;
+            printf("NAVETTE FERRO HORS ÉCRAN : mode %d pas %u arc %.9f bord %u perte %u événement %u bille après %u pause %d XYZ=(%.9f %.9f %.9f) correct=%d.\n",
+                   int(cas),e.tick,e.arc,navetteBordsQA,navettePertesQA,navetteEvenementQA,navetteBilleApresQA,
+                   int(defiPauseVerifieeQA),e.bille.x,e.bille.y,e.bille.z,int(ok));
+            fflush(stdout);exit(ok?0:63);
+        }
+        if(defiActif&&ascenseurRecetteQA&&(defiQA->etat().tick>=ascenseurrecette::fin||defiPerduQA||images>=100)){
+            using P=ascenseurrecette::Phase;
+            const auto phase=*ascenseurPhaseQA;
+            const auto& e=defiQA->etat();
+            const auto attentes=phase==P::Libre?(ascenseurImpactsQA==0&&!defiPerduQA&&e.bille.z>1100.):
+                phase==P::Fermee?(ascenseurImpactsQA==1&&ascenseurTickQA==77&&defiPerduQA&&e.tick==99):
+                    (ascenseurImpactsQA==1&&ascenseurTickQA==89&&!defiPerduQA&&e.bille.z>1100.&&e.vitesse.y>100.);
+            const bool ok=attentes&&defiPauseVerifieeQA&&!profil&&ascenseurImagesQA>15&&
+                cmd.status==MTLCommandBufferStatusCompleted;
+            printf("ASCENSEUR FERRO HORS ÉCRAN : phase %d, tick %u, images %u, impacts %u à %u, pause=%d correct=%d.\n",
+                    int(phase),e.tick,ascenseurImagesQA,ascenseurImpactsQA,ascenseurTickQA,int(defiPauseVerifieeQA),int(ok));
+            fflush(stdout);exit(ok?0:62);
+        }
+        if(defiActif&&defiRecetteQA&&(defiPriseQA||defiPerduQA||images>=48)){
+            const bool ok=defiBilleVueQA&&defiPauseVerifieeQA&&defiImagesQA>10&&defiRotationsQA>=25&&!profil&&
+                cmd.status==MTLCommandBufferStatusCompleted&&
+                (defiRecetteQA==1?defiPriseQA&&!defiPerduQA:defiPerduQA&&!defiPriseQA);
+            printf("DÉFI METAL HORS ÉCRAN : sens=%d images=%u pas=%u événement=%u rotation=%u prise=%d raté=%d pause=%d XYZ=%d écart_cm=%.9f correct=%d.\n",
+                    int(defiDirectionQA),defiImagesQA,defiQA->etat().tick,defiEvenementQA,defiRotationsQA,
+                    int(defiPriseQA),int(defiPerduQA),int(defiPauseVerifieeQA),int(defiBilleVueQA),defiErreurMaxQA,int(ok));
+            fflush(stdout);exit(ok?0:61);
+        }
+#endif
         if(verifierManette&&images==76){
             const auto cible=manetteCompacte?NSMakeSize(440,680):NSMakeSize(1100,690);
             const bool ok=std::abs(a.width-cible.width)<1&&std::abs(a.height-cible.height)<1&&
@@ -3010,6 +5164,52 @@ struct PorteGPU {
             printf("VOLUME MOBILE TERMINÉ : %.2f s ; %u images ; %u captures.\n",
                    sVolume/volumecouloir::vitesseBanc,images,captures);
             exit(!dossier||captures==std::size(capturesVolume)?0:54);
+        }
+#endif
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(cronus90MetalQA){
+            if(images<=posesCronus90QA.size())return;
+            auto pct=[](std::vector<double> v,int p){
+                if(v.empty())return 0.0;
+                std::sort(v.begin(),v.end());
+                const size_t idx=std::min(v.size()-1,(v.size()*size_t(p)+99)/100-1);
+                return v[idx];
+            };
+            printf("MESURE_CRONUS90 GPU=%s taille=%.0fx%.0f qualite=%s confort=%d n=%zu cpu_p50=%.3f cpu_p95=%.3f cpu_p99=%.3f gpu_p50=%.3f gpu_p95=%.3f gpu_p99=%.3f\n",
+                   self.device.name.UTF8String,a.width,a.height,qualiteBasse?"basse":"haute",int(etat.confort),
+                   cronus90CpuMs.size(),
+                   pct(cronus90CpuMs,50),pct(cronus90CpuMs,95),pct(cronus90CpuMs,99),
+                   pct(cronus90GpuMs,50),pct(cronus90GpuMs,95),pct(cronus90GpuMs,99));
+            printf("PASS Cronus90 Metal %u captures\n",captures);
+            fflush(stdout);exit(0);
+        }
+        if(demoMetalQA){
+            if(images<=1+capturesDemoQA.size())return;
+            bitume::verifier(!profil&&captures==capturesDemoQA.size()&&!etat.demo&&!attract.actif()&&
+                etat.ecran==E::Titre&&partie.etat().Tick==120*Partie::secondesPresentation,
+                "Retour de Démo absent ou série incomplète");
+            printf("PASS Démo Metal 21600 pas, %u captures, retour au titre sans profil\n",captures);
+            exit(0);
+        }
+        if(rythmeMetalQA){
+            if(images<=posesRythmeQA.size())return;
+            bitume::verifier(captures==posesRythmeQA.size()&&!profil,"Comparaison de rythme incomplète");
+            printf("PASS %u captures de rythme Metal\n",captures);
+            exit(0);
+        }
+#endif
+        if(visionsMetalQA){
+            if(images<=visionsMetalQA->attendues())return;
+            bitume::verifier(captures==visionsMetalQA->attendues()&&!profil,"Comparaison des visions incomplète");
+            printf("PASS %u captures des visions Metal\n",captures);
+            exit(0);
+        }
+        if(ondeMetalQA){
+            if(images<=OndeMetalQA::images)return;
+            bitume::verifier(captures==OndeMetalQA::images&&!profil,"Comparaison Metal incomplète");
+            printf("PASS %u captures de l’onde Metal\n",captures);
+            exit(0);
         }
 #endif
         if(gele&&!volumeMobile&&images>=(mesureQA?limiteQA:9u)){
@@ -3097,7 +5297,7 @@ struct PorteGPU {
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         attendreArcade=!traceArcade.empty()||presentationCompleteQA;
 #endif
-        if(test&&!volumeMobile&&!verifierDemo&&!attendreArcade&&images>=limiteQA){
+        if(test&&!defiActif&&!volumeMobile&&!verifierDemo&&!attendreArcade&&images>=limiteQA){
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(conteVolQA){
                 const auto& e=partie.etat();
@@ -3160,50 +5360,213 @@ struct PorteGPU {
 }
 @end
 
+#ifdef RICOCHEY_ESSAI
+#include "essai/Bande.hpp"
+#endif
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/BandeTrip.hpp"
+#endif
 @interface RicocheyApp : NSObject<NSApplicationDelegate,NSWindowDelegate>
 @property (nonatomic,weak) Jeu* jeu;
+#ifdef RICOCHEY_TRIP
+@property (nonatomic) BOOL pleinEcranRepondu; // macOS a fini le passage en plein écran, ou l'a refusé
+#endif
 @end
 @implementation RicocheyApp
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return YES;}
+#ifdef RICOCHEY_TRIP
+// Le son s'arrête avant que le programme ne range ses données : sinon le fil audio pouvait les lire en train de disparaître.
+-(void)applicationWillTerminate:(NSNotification*)notification{
+    if(auto* c=journal::carnet()){ // le journal d'abord : il est petit, et rien de ce qui suit ne peut le perdre
+        const auto type=NSApp.currentEvent.type;
+        c->finir(!c->fermeture.empty()?c->fermeture:type==NSEventTypeKeyDown?"touche (Cmd+Q)":
+            type==NSEventTypeLeftMouseUp||type==NSEventTypeLeftMouseDown?"menu Quitter":"demandée par macOS (Dock, extinction)");
+    }
+    [self.jeu fermerPartie];son::fermer();
+}
+-(void)windowWillClose:(NSNotification*)notification{if(auto* c=journal::carnet())if(c->fermeture.empty())c->fermeture="fenêtre fermée";}
+#else
 -(void)applicationWillTerminate:(NSNotification*)notification{[self.jeu fermerPartie];}
+#endif
 -(void)windowWillEnterFullScreen:(NSNotification*)notification{[self.jeu transitionPleinEcran];}
 -(void)windowWillExitFullScreen:(NSNotification*)notification{[self.jeu transitionPleinEcran];}
+#ifdef RICOCHEY_TRIP
+-(void)windowDidFailToEnterFullScreen:(NSWindow*)window{self.pleinEcranRepondu=YES;[self.jeu pleinEcranEchoue];}
+-(void)windowDidEnterFullScreen:(NSNotification*)notification{self.pleinEcranRepondu=YES;[self.jeu pleinEcranReel:YES];}
+#else
 -(void)windowDidFailToEnterFullScreen:(NSWindow*)window{[self.jeu pleinEcranEchoue];}
--(void)windowDidFailToExitFullScreen:(NSWindow*)window{[self.jeu pleinEcranEchoue];}
 -(void)windowDidEnterFullScreen:(NSNotification*)notification{[self.jeu pleinEcranReel:YES];}
+#endif
+-(void)windowDidFailToExitFullScreen:(NSWindow*)window{[self.jeu pleinEcranEchoue];}
 -(void)windowDidExitFullScreen:(NSNotification*)notification{[self.jeu pleinEcranReel:NO];}
 -(void)windowDidResignKey:(NSNotification*)notification{[self.jeu perdrePremierPlan];}
 @end
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/LancementTrip.hpp"
+#endif
 
 int main(int argc,char** argv){
     @autoreleasepool {
         try {
-            const bool essai=argc>1&&strcmp(argv[1],"--essai")==0;
+#ifdef RICOCHEY_TRIP
+            // --pilote parfait | debutant-souris | habitue-souris : qui tient la vitre
+            // dans --photos, --bande et --bilan. Se place n'importe où ; TRIP_PILOTE fait pareil.
+            if(const char* p=std::getenv("TRIP_PILOTE");p&&!jeutrip::choisirPilote(p)){
+                fprintf(stderr,"Pilote inconnu : parfait, debutant-souris ou habitue-souris.\n");return 2;
+            }
+            for(int i=1;i<argc;++i)if(!strcmp(argv[i],"--pilote")){
+                if(i+1>=argc||!jeutrip::choisirPilote(argv[i+1])){
+                    fprintf(stderr,"Pilote inconnu : parfait, debutant-souris ou habitue-souris.\n");return 2;
+                }
+                for(int j=i;j+2<=argc;++j)argv[j]=argv[j+2];
+                argc-=2;break;
+            }
+#endif
+            bool essai=argc>1&&strcmp(argv[1],"--essai")==0;
+#ifdef RICOCHEY_VOYAGE_DIRECT
+            if(essai){fprintf(stderr,"Le mode d’essai exige le candidat isolé.\n");return 2;}
+            if(argc>1&&strcmp(argv[1],"--verifier-demarrage")==0){
+                if(argc!=2)return 2;
+                essai=true;
+            }
+#ifdef RICOCHEY_ESSAI
+            // Même programme, sans fenêtre, son ni sauvegarde.
+            const bool photosEssai=argc>2&&strcmp(argv[1],"--photos")==0;
+            if(photosEssai)essai=true;
+#ifdef RICOCHEY_TRIP
+            if(argc>2&&strcmp(argv[1],"--bande")==0)return bandeTrip(argc-2,argv+2);
+            if(argc>2&&strcmp(argv[1],"--bilan")==0)return bilanTrip(argc-2,argv+2);
+            const bool mesureEssai=std::getenv("TRIP_CACHEE")!=nullptr; // fenêtre jamais montrée (LancementTrip.hpp) : rien dans le Dock
+#else
+            if(argc>2&&strcmp(argv[1],"--bande")==0)return bandeEssai(argc-2,argv+2);
+            // Vraie fenêtre et vraie cadence, muette et en arrière-plan.
+            const bool mesureEssai=argc>1&&strcmp(argv[1],"--mesurer")==0;
+#endif
+#endif
+#endif
+#ifdef RICOCHEY_KIT_ISOLE
+            profilessai::exiger([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"fr.estrasse.ricochey.qa.attentes"],
+                                "Identifiant du kit absent");
+            if(profilessai::verification()){
+                if(argc!=3||strcmp(argv[1],"--verifier-profil-qa")||
+                   (strcmp(argv[2],"neuf")&&strcmp(argv[2],"reprise")))return 2;
+                essai=true;
+            }
+#endif
+#ifdef RICOCHEY_TRIP
+            // Photos des trips dans des états forcés, hors écran : essai/trip/Poses.mm.
+            const bool posesTrip=argc>3&&strcmp(argv[1],"--poses")==0;
+            if(posesTrip)essai=true;
+#endif
             auto app=[NSApplication sharedApplication];
             auto delegue=[RicocheyApp new];app.delegate=delegue;
+#ifdef RICOCHEY_ESSAI
+            [app setActivationPolicy:essai||mesureEssai?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
+#else
             [app setActivationPolicy:essai?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
+#endif
             auto gpu=MTLCreateSystemDefaultDevice();
             bitume::verifier(gpu,"Metal n’a pas trouvé de GPU");
+#ifdef RICOCHEY_TRIP
+            // Le vrai lancement : une fenêtre noire tout de suite, le jeu dedans dès que les nuanceurs sont prêts.
+            if(!essai)return ouvrirTrip(app,delegue,gpu);
+#endif
             auto vue=[[Jeu alloc] initAvecGPU:gpu test:essai];delegue.jeu=vue;
+#ifdef RICOCHEY_VOYAGE_DIRECT
+            if(essai){
+#ifdef RICOCHEY_TRIP
+                if(posesTrip)return [vue photographierPoses:argc-2 choix:argv+2];
+#endif
+#ifdef RICOCHEY_KIT_ISOLE
+                if(profilessai::verification()){
+                    [vue verifierProfilQA:!strcmp(argv[2],"reprise")];
+                    return 0;
+                }
+#endif
+#ifdef RICOCHEY_TRIP
+                if(photosEssai)return [vue photographierTrip:argc-2 choix:argv+2];
+#elif defined(RICOCHEY_ESSAI)
+                if(photosEssai)return [vue photographierEssai:argc-2 choix:argv+2];
+#endif
+                if(![vue verifierDemarrage])return 3;
+                printf("Démarrage Metal %s, quatre images du titre, sans fenêtre, profil ni audio.\n",gpu.name.UTF8String);
+                return 0;
+            }
+#endif
             auto win=[[NSWindow alloc] initWithContentRect:vue.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
             auto barre=[NSMenu new];auto application=[NSMenuItem new];[barre addItem:application];
             auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter Ricochey" action:@selector(terminate:) keyEquivalent:@"q"];application.submenu=commandes;app.mainMenu=barre;
             win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@"Ricochey · FERRO";
+#ifdef RICOCHEY_ESSAI
+            win.title=@"Ricochey Essai · Les rebonds qui construisent";
+#endif
+#ifdef RICOCHEY_TRIP
+            win.title=@"Ricochey Trip";
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            win.title=@"Ricochey · Virages locaux · V depuis le pont · Sans sauvegarde";
+#endif
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            win.title=@"Ricochey · Voyage C1 · 0.1.11 (56) · Profil temporaire";
+#elif defined(RICOCHEY_VOYAGE_VIRAGE) && !defined(RICOCHEY_VOYAGE_DIRECT)
+            win.title=@"Ricochey · Voyage local · Profil temporaire";
+#endif
+#ifdef RICOCHEY_KIT_ISOLE
+            win.title=@"Ricochey QA Attentes · Profil de test isolé";
+#endif
             win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(essai&&std::getenv("RICOCHEY_QA_HORS_ECRAN")){
                 printf("QA HORS ÉCRAN : aucune présentation AppKit.\n");
                 const auto choix=NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_CLIC_V3"];
                 if([choix isEqualToString:@"clavier"])[win setContentSize:NSMakeSize(440,680)];
-                for(unsigned i=0;i<64;++i)[vue drawInMTKView:vue];
+                const unsigned limite=
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+                    [vue limiteSerieQA]?:
+                    std::getenv("RICOCHEY_QA_CAMPAGNE")?2001:
+                    std::getenv("RICOCHEY_QA_DEMO_COMPLETE")?3000:
+#endif
+#ifdef RICOCHEY_VIRAGES_LOCAL
+                    std::getenv("RICOCHEY_QA_CADENCE")?1024:
+#endif
+                    // Le scénario manette commun se termine à l’image 76.
+                    std::getenv("RICOCHEY_QA_MANETTE")?80:
+                    (std::getenv("RICOCHEY_QA_MENU_VIRAGES")||[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_DEFI_VOLUME"] isEqualToString:@"raccord"]||std::getenv("RICOCHEY_QA_ASCENSEUR_RECETTE")||std::getenv("RICOCHEY_QA_NAVETTE_VOLUME"))?128:64;
+                for(unsigned i=0;i<limite;++i)[vue drawInMTKView:vue];
                 return 95;
             }
 #endif
+#ifdef RICOCHEY_ESSAI
+            if(mesureEssai){
+                win.ignoresMouseEvents=YES;[win orderBack:nil];
+                [vue mesurerEssai:argc>2?std::atof(argv[2]):20 salle:argc>3?unsigned(std::atoi(argv[3])-1):0];
+                [app run];
+                app.delegate=nil;
+                return 0;
+            }
+#endif
             if(vue.frame.size.height>vue.frame.size.width)[vue dimensionnerFenetre:YES];
-            [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue];
+#ifdef RICOCHEY_VIRAGES_LOCAL
+            if(essai&&std::getenv("RICOCHEY_QA_PRESENTATIONS_VIRAGES")){
+                // Fenêtre accessoire de mesure sans activation, ni prise de la souris.
+                win.ignoresMouseEvents=YES;
+                [win orderFrontRegardless];
+            }else
+#endif
+            { [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue]; }
+#ifdef RICOCHEY_TRIP
+            [vue lancerTrip];
+#elif defined(RICOCHEY_ESSAI)
+            [vue lancerEssai:0];
+#endif
             if(!essai){
                 [app activate];
+#ifdef RICOCHEY_ESSAI
+                // Plein écran : macOS réserve alors les cœurs rapides au jeu.
+                [win toggleFullScreen:nil];
+#else
                 if([vue pleinEcranInitial])[win toggleFullScreen:nil];
+#endif
             }
             [app run];
             app.delegate=nil;

@@ -4,11 +4,11 @@ struct Passage {float4 cadre,rotation;};
 struct Pose {float4 centre,taille,angles,teinte,matiere;Passage ouvertures[2];};
 struct Camera {float4 projection,monde,ambiance,neon,oeil;};
 struct Lumiere {float4 position,teinte;};
-struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde,ondeBis,rythme;};
+struct Reflet {float4 tint[2],mat[2],neon[2],sections,raquette,glow,atmosphere,arcade,chroma,optique,onde,ondeBis,rythme,pulsation;};
 struct ContactsSol {float4 empreintes[12],parametres[12],compteur,appuis,poidsAppuis;};
 struct Sommet {float4 point,normale;};
 struct SommetPorte {float4 point,normale,tangente;};
-struct Sortie {float4 clip [[position]];float3 monde,normal;float2 uvPorte;float4 tangentePorte;};
+struct Sortie {float4 clip [[position]];float3 monde,normal;float2 uvPorte;float4 tangentePorte;float3 repos;float rasantVision;float2 nervures;};
 static float3 tourner(float3 p,float3 a) {
     float3 c=cos(a),s=sin(a);
     p=float3(p.x,c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);
@@ -28,6 +28,30 @@ static float3 trainChoc(float retard){
     const float3 poids=float3(1.f,.72f,.48f);
     const float3 relief=noyau*noyau;
     return float3(dot(relief,poids),dot(4.f*u*noyau/demi,poids),dot(relief*relief,poids));
+}
+// Distance au point de contact dans la géométrie au repos. Trois crêtes
+// concentriques d'une même onde. Gradient du recul en centimètres.
+static float4 reculSolide(float3 q,float4 choc){
+    if(choc.w<=.001f)return float4(0.f,0.f,0.f,0.f);
+    const float age=choc.w-.001f;
+    const float3 delta=q-choc.xyz;
+    const float distanceChoc=length(delta);
+    const float retard=2030.f*age-distanceChoc;
+    if(retard<=0.f||retard>=368.f||age>=1.f)return float4(0.f,0.f,0.f,0.f);
+    const float3 profil=trainChoc(retard);
+    const float amplitude=smoothstep(0.f,.038f,age)*(1.f-smoothstep(.67f,1.f,age));
+    return float4(delta*(profil.y/max(distanceChoc,1.f)),profil.x)*amplitude;
+}
+static void reliefSolide(thread float3& q,thread float3& n,float3 direction,float limite,float4 premier,float4 second){
+    if(limite<=0.f)return;
+    const float4 a=reculSolide(q,premier),b=reculSolide(q,second);
+    const float recul=limite*(a.w+b.w-a.w*b.w);
+    if(recul<=0.f)return;
+    const float3 pente=limite*(a.xyz*(1.f-b.w)+b.xyz*(1.f-a.w));
+    // Le champ de déplacement est continu, même sur les normales
+    // disjointes d'un chanfrein. Les creux restent dans la matière.
+    q-=direction*recul;
+    n=normalize(n+dot(n,direction)*(pente-n*dot(n,pente)));
 }
 static float deriveeDouce(float t){return t>0.f&&t<1.f?6.f*t*(1.f-t):0.f;}
 // x = recul, y/z = dérivées travers / profondeur. Pas de branche
@@ -73,7 +97,7 @@ static float battement(float4 rythme) {
     return saturate(rythme.z)*(.22f*temps+.78f*saturate(rythme.w));
 }
 static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
-                        constant Pose& p,constant float4* ondes,constant float4& rythme){
+                        constant Pose& p,constant float4* ondes,constant float4& rythme,float force){
     const bool cote=abs(face)==1;
     const float s=face<0?-1.f:1.f;
     const float transversal=cote?p.taille.y:p.taille.x;
@@ -81,7 +105,8 @@ static void reliefParoi(thread float3& q,thread float3& n,float2 st,int face,
     n=cote?float3(-s,0,0):float3(0,-s,0);
     q=p.centre.xyz+n*.5f*(cote?p.taille.x:p.taille.y)+
         axe*(st.x*transversal)+float3(0,0,st.y*p.taille.z);
-    const float tempo=1.f-.18f*saturate(rythme.z)+.18f*battement(rythme);
+    // force : 1 dans le jeu ; moins dans l'essai des trips, où l'onde d'impact reste un frisson.
+    const float tempo=(1.f-.18f*saturate(rythme.z)+.18f*battement(rythme))*force;
     const float3 a=profilParoi(q,axe,st,transversal,p.taille.z,ondes[0],tempo);
     const float3 b=profilParoi(q,axe,st,transversal,p.taille.z,ondes[1],tempo);
     // Deux contacts indépendants peuvent se croiser sans excès de recul.
@@ -110,12 +135,123 @@ static float2 phaseTresseDub(float u,float v,float k){
     return float2(k+3.4f*v+1.6f*sin(k*.65f+2.25f*u),
                   k*.81f-4.1f*u+1.25f*cos(k+2.4f*v));
 }
+// Trois visions. Le code combine la famille de relief et le motif de la
+// capsule. Le bit 4 est réservé au témoin de matière sans coloration.
+static int sculpture(float variante){
+    const int k=int(variante)&~4;
+    if(k==17)return 1; // Réalité rouge
+    if(k==26)return 2; // Réalité bleue
+    if(k==43)return 3; // Dub, distinct du bonus Plus grand
+    return 0;
+}
+// Œil serti, cornes et iris. Le signe naît dans le creux de la matière.
+// Extinction avant chaque bord de cellule afin de ne jamais tracer de cadre.
+static float2 sceauLunaire(float2 st,float t){
+    // Décaler les rangées, varier le diamètre et laisser le signe
+    // s'éteindre dans la matière avant que le suivant se dessine.
+    st.x+=.37f*sin(2.47f*floor(st.y+.5f));
+    const float2 cellule=floor(st+.5f);
+    const float phase=cellule.x*2.41f+cellule.y*1.77f+t*.63f;
+    const float eveil=.5f+.5f*cos(phase);
+    float2 p=(st-cellule)*(2.39f+.37f*sin(cellule.y*1.36f-cellule.x*2.02f));
+    p.y+=.055f*sin(phase);
+    const float rayon=length(p);
+    const float almond=abs(abs(p.y)+.54f*p.x*p.x-.32f);
+    const float oeil=(1.f-smoothstep(.025f,.088f,almond))*(1.f-smoothstep(.69f,.81f,abs(p.x)));
+    const float iris=1.f-smoothstep(.025f,.071f,abs(rayon-(.174f+.025f*sin(phase))));
+    const float croissant=abs(rayon-.625f);
+    const float arc=(1.f-smoothstep(.012f,.052f,croissant))*smoothstep(.13f,.53f,abs(p.y));
+    const float pointe=abs(p.x)+abs(abs(p.y)-.66f)*.65f;
+    const float losange=1.f-smoothstep(.015f,.046f,abs(pointe-.092f));
+    const float lentille=1.f-smoothstep(.28f,.82f,rayon);
+    return float2(max(oeil,max(iris,max(arc*.72f,losange))),lentille)*(.035f+.83f*smoothstep(.32f,.97f,eveil));
+}
+// Les deux composantes sont le creux et l'arête lumineuse, calculés
+// au même endroit sur la géométrie au repos, en centimètres.
+static float2 tailleVision(float3 q,int genre,float t){
+    if(genre==1){
+        const float u=q.x*.025f+q.y*.013f+q.z*.006f-t*1.21f;
+        const float v=q.y*.027f-q.x*.010f+q.z*.008f+t*.75f;
+        const float a=sin(u+.8f*sin(v)),b=sin(v-.7f*sin(u));
+        const float pan=sqrt(.012f+.988f*min(a*a,b*b));
+        return float2(.09f+.88f*pan,1.f-smoothstep(.11f,.26f,pan));
+    }
+    if(genre==2){
+        const float2 sceau=sceauLunaire(float2(q.x/202.f+.17f*q.z/202.f,q.y/171.f+t*.105f),t);
+        const float reflets=.5f+.5f*cos(q.x*.027f-q.y*.016f+q.z*.007f-t);
+        return float2(.08f+.49f*sceau.y+.20f*sceau.x+.20f*reflets,sceau.x);
+    }
+    const float houle=sin(.010f*q.x+.006f*q.z-.53f*t);
+    const float lit=.026f*q.y+.009f*q.z+1.45f*houle+.60f*t;
+    const float creux=.5f-.5f*cos(lit);
+    return float2(.09f+.83f*creux,.5f+.5f*sin(lit));
+}
+static float3 ciselerVision(float3 q,float3 n,float3 dir,float amplitude,int genre,float t){
+    // Gradient du relief, même fonction aux trois axes du volume.
+    const float h=tailleVision(q,genre,t).x;
+    const float3 delta=float3(tailleVision(q+float3(2,0,0),genre,t).x,
+                              tailleVision(q+float3(0,2,0),genre,t).x,
+                              tailleVision(q+float3(0,0,2),genre,t).x)-h;
+    const float3 pente=delta*(.5f*amplitude);
+    return normalize(n+dot(n,dir)*(pente-n*dot(n,pente)));
+}
+static float3 matiereVision(float3 baseVision,float3 q,float3 n,int genre,float age,float dose,float distanceVue,bool paroi,bool cote){
+    float2 dessin;
+    if(paroi&&genre==2){
+        // Gravures défilant d'une travée à l'autre, y compris sur la voûte.
+        const float2 st=float2((q.z-age*108.f)/364.f,(cote?q.y:q.x)/206.f);
+        dessin=sceauLunaire(st,age);
+        dessin=dessin.yx;
+    }else dessin=tailleVision(q,genre,age);
+    const float ombre=saturate(dessin.x);
+    const float liseret=dessin.y;
+    const float rasant=.46f+.54f*abs(dot(n,normalize(float3(-.51f,-.31f,-.80f))));
+    const float energie=clamp(dot(baseVision,float3(.2126f,.7152f,.0722f)),.06f,.82f);
+    float3 pigment;
+    if(genre==1){
+        pigment=mix(float3(.18f,.014f,.062f),float3(.91f,.24f,.048f),1.f-ombre);
+        pigment=mix(pigment,float3(1.f,.62f,.23f),.74f*liseret);
+    }else if(genre==2){
+        pigment=mix(float3(.024f,.19f,.49f),float3(.025f,.045f,.21f),ombre);
+        pigment=mix(pigment,float3(.23f,.94f,.90f),liseret);
+    }else{
+        pigment=mix(float3(.026f,.14f,.15f),float3(.19f,.55f,.32f),liseret);
+        pigment=mix(pigment,float3(.85f,.60f,.21f),.62f*smoothstep(.82f,.99f,liseret));
+    }
+    const float visibilite=smoothstep(85.f,240.f,distanceVue)*(1.f-smoothstep(2600.f,5300.f,distanceVue));
+    const float poids=genre==2?(.34f+.62f*liseret+.12f*ombre):genre==1?.57f:.64f;
+    return mix(baseVision,pigment*(.28f+energie*.78f+.22f*rasant),saturate(poids*dose*visibilite));
+}
 static float2 gonflementCapsule(float3 q,float2 demi,float4 dose){
     const float2 normalise=q.xy/max(demi,float2(1.f));
     const float u=normalise.x,v=normalise.y;
     const float t=dose.y*.91f;
     const float z=q.z*.0037f;
     const int genre=int(dose.z)%4;
+    const int reliefVision=sculpture(dose.z);
+    if(reliefVision==1){
+        // Plis alternés en chevrons inversés dans la profondeur.
+        const float travers=abs(u)>.99f?v:u;
+        const float bias=1.9f*sqrt(.042f+travers*travers);
+        const float a=sin(z*1.63f-t*1.11f+bias);
+        const float b=sin(z*1.49f-t*1.08f-bias);
+        return .022f+.36f*sqrt(.024f+.976f*float2(a*a,b*b));
+    }
+    if(reliefVision==2){
+        const float travers=abs(u)>.99f?q.y:q.x;
+        const float2 sceau=sceauLunaire(float2((q.z-dose.y*108.f)/364.f,travers/206.f),dose.y);
+        const float souffle=.5f+.5f*cos(z*.68f-t*.81f+1.3f*u*v);
+        const float volume=.055f+.17f*souffle+.117f*sceau.y+.055f*sceau.x;
+        return float2(volume,volume);
+    }
+    if(reliefVision==3){
+        // Même respiration sur les quatre faces. Les veines réagissent
+        // au son dans la passe rythmique, sans secouer le champ de visée.
+        const float vague=.5f+.5f*sin(z*.59f-t*.62f);
+        const float rappel=.5f+.5f*cos(z*1.21f-t*.37f+u*v);
+        const float volume=.042f+.22f*vague+.032f*rappel;
+        return float2(volume,volume);
+    }
     const float alt=sin(z+t+1.6f*u*v);
     float2 lobes;
     if(genre==0)lobes=float2(alt,sin(z*.86f+t*1.12f-1.6f*u*v));
@@ -236,7 +372,122 @@ static void transeParoi(thread float3& q,thread float3& n,int face,
     n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
     q.xy=deplie;
 }
-vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4* ondes [[buffer(4)]],constant float4& rythme [[buffer(5)]],constant TranseVolume& vision [[buffer(8)]]) {
+#ifdef RICOCHEY_TRIP
+// Relief d'un trip (niveau 3). Même principe que transeParoi : la coque ne
+// fait que reculer. Mais le niveau est lu en chaque point (essai/trip/Trip.metal),
+// donc le relief arrive avec l'onde et reste derrière elle.
+static float2 tripChamp(float3 q,float2 demi,float oeilZ,constant TripU& t,float attache){
+    const float forme=tripForme(q,oeilZ,t)*attache;
+    if(forme<=.0001f)return q.xy;
+    return q.xy*(1.f+forme*tripRelief(q,demi,t));
+}
+static void tripCoque(thread float3& q,thread float3& n,int face,constant Camera& c,
+                      constant TranseVolume& vision,constant TripU& t){
+    if(t.reglages.x<.5f||t.confort>.5f||t.genre<.5f)return;
+    const float avant=q.z-c.oeil.z;
+    if(avant<=95.f||avant>=9400.f)return;
+    float distance=1200.f,d2=1200.f;
+    constexpr float pas=3.f;
+    const uint count=uint(vision.dose.w);
+    for(uint i=0;i<count;++i){
+        const float delta=q.z-vision.sas[i>>2][i&3];
+        distance=min(distance,abs(delta));
+        d2=min(d2,abs(delta+pas));
+    }
+    // Près d'une porte la coque reste au repos : l'ouverture se lit toujours.
+    const float attache=smoothstep(95.f,360.f,avant)*(1.f-smoothstep(7600.f,9400.f,avant))*
+                         smoothstep(40.f,264.f,distance);
+    if(attache<=.0001f)return;
+    const float2 demi=c.monde.xy;
+    const float2 deplie=tripChamp(q,demi,c.oeil.z,t,attache);
+    const bool cote=abs(face)==1;
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    const float2 transverse=tripChamp(q+pas*axe,demi,c.oeil.z,t,attache)-deplie;
+    const float attacheZ=smoothstep(95.f,360.f,avant+pas)*(1.f-smoothstep(7600.f,9400.f,avant+pas))*
+                         smoothstep(40.f,264.f,d2);
+    const float2 longitudinal=tripChamp(q+float3(0,0,pas),demi,c.oeil.z,t,attacheZ)-deplie;
+    const float3 N=normalize(cross(float3(transverse,0),float3(longitudinal,pas)));
+    n=normalize(n+(dot(N,n)<0.f?-N:N)-(cote?float3(sign(n.x),0,0):float3(0,sign(n.y),0)));
+    q.xy=deplie;
+}
+#endif
+
+// Section 2 du Voyage. xy = centre du rail en XZ, zw = cos et sin
+// du cap. Le même repère vaut des deux côtés du point d'inflexion.
+// Les crêtes changent de forme à mesure que les couches musicales entrent.
+// Le profil est continu à la boucle de mesure et reste ancré en XYZ monde.
+static float nervure(float u,float z,float mesure,float4 jeu){
+    const float t=6.28318530718f*mesure;
+    const float onde=z*.0095f-t;
+    const float canal=.5f+.5f*cos(onde+2.4f*u+1.25f*sin(t+u*3.f));
+    const float fleche=.5f+.5f*cos(2.f*onde-4.5f*sqrt(.015f+u*u));
+    const float nacre=.5f+.5f*cos(onde-3.8f*sin(4.f*u-t));
+    const float ecaille=.5f+.5f*cos(onde*.84f-.16f*t+2.5f*cos(6.f*u+t));
+    const float base=mix(canal,fleche,jeu.y);
+    const float ligne=mix(mix(base,nacre,jeu.z),ecaille,jeu.w);
+    return ligne*ligne*ligne;
+}
+// Le maillage s'enfonce uniquement dans la matière. Les angles et les
+// colliers des sas restent fixes. La lumière utilise le même relief interpolé.
+static float2 scander(thread float3& q,thread float3& n,int face,float2 demi,float avant,
+                      float mesure,float4 jeu,constant TranseVolume& vision){
+    if(jeu.x<=.001f||avant<=105.f||avant>=4400.f)return float2(0,0);
+    const bool cote=abs(face)==1;
+    const float largeur=cote?demi.y:demi.x;
+    const float u=(cote?q.y:q.x)/largeur;
+    float distanceSas=500.f;
+    for(uint i=0;i<uint(vision.dose.w);++i)
+        distanceSas=min(distanceSas,abs(q.z-vision.sas[i>>2][i&3]));
+    const float empreinte=(1.f-smoothstep(.76f,.99f,abs(u)))*smoothstep(105.f,320.f,avant)*
+        (1.f-smoothstep(3000.f,4400.f,avant))*smoothstep(42.f,176.f,distanceSas);
+    const float gravite=empreinte*jeu.x;
+    if(gravite<.0001f)return float2(0,0);
+    const float crete=nervure(u,q.z,mesure,jeu);
+    const float relief=gravite*(9.f+5.f*jeu.y+3.f*jeu.w);
+    const float2 pente=(float2(nervure(u+3.f/largeur,q.z,mesure,jeu),
+        nervure(u,q.z+3.f,mesure,jeu))-crete)*(relief/3.f);
+    const float3 axe=cote?float3(0,1,0):float3(1,0,0);
+    const float sens=face<0?-1.f:1.f;
+    q+=(cote?float3(sens,0,0):float3(0,sens,0))*(relief*crete);
+    n=normalize(n+axe*pente.x+float3(0,0,pente.y));
+    return float2(gravite*crete,clamp(.85f*pente.x+.66f*pente.y,-.18f,.18f));
+}
+static float3 eclairerNervure(float3 c,float2 relief,float4 jeu){
+    float3 reflet=mix(float3(.055f,.35f,.42f),float3(.12f,.46f,.94f),jeu.y);
+    reflet=mix(reflet,float3(.68f,.21f,.86f),jeu.z);
+    reflet=mix(reflet,float3(.95f,.37f,.065f),jeu.w);
+    // La lueur reste locale à la crête. Pas de variation d'exposition.
+    return c*(1.f+relief.y-.16f*relief.x)+reflet*(.32f*relief.x);
+}
+
+static float4 repereVoyage(float s){
+    const float rayon=4800.f, demi=800.f;
+    const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
+    const float c=cos(angle), b=sin(angle);
+    // 1 - cos(a) sans perte de précision à proximité des raccords.
+    float2 axe=rayon*float2(b*b/(1.f+c),b);
+    if(s>demi){
+        const float bm=sin(demi/rayon);
+        axe=2.f*rayon*float2(bm*bm/(1.f+cos(demi/rayon)),bm)-axe;
+    }
+    axe.y+=min(s,0.f)+max(s-2.f*demi,0.f);
+    return float4(axe,c,b);
+}
+static float2 vueVoyage(float2 sommet,float ancreZ,float4 camera){
+    const float4 objet=repereVoyage(ancreZ-camera.w);
+    const float4 vue=repereVoyage(camera.z-camera.w);
+    // Les parois suivent le rail sommet par sommet. Pour la sphère,
+    // ancreZ est le centre de la bille et la rotation reste rigide.
+    const float2 relatif=objet.xy+sommet.x*float2(objet.z,-objet.w)
+                       +(sommet.y-ancreZ)*objet.wz
+                       -(vue.xy+camera.x*float2(vue.z,-vue.w));
+    return float2(dot(relatif,float2(vue.z,-vue.w)),dot(relatif,vue.wz));
+}
+vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],constant float4& plan [[buffer(3)]],constant float4* ondes [[buffer(4)]],constant float4& rythme [[buffer(5)]],constant TranseVolume& vision [[buffer(8)]],constant float4& pulsation [[buffer(9)]]
+#ifdef RICOCHEY_TRIP
+    ,constant TripU& trip [[buffer(10)]]
+#endif
+    ) {
     const float3 a=p.angles.xyz*(M_PI_F/180.f);
     // Seules les portes utilisent le format 48 octets, avec la tangente de
     // tessellation Unreal ; le format partagé des autres maillages reste 32.
@@ -248,10 +499,69 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
     const float4 tangente=porte?g[ig].tangente:float4(0);
     float3 q=p.centre.xyz+tourner(point.xyz*p.taille.xyz,a);
     float3 norm=normalize(tourner(normale.xyz/max(p.taille.xyz,float3(.01)),a));
+    float3 repos=q;
+    float rasantVision=0.f;
+    float2 nervures=float2(0,0);
+    if(ondes[0].w>0.f||ondes[1].w>0.f){
+        if(int(p.centre.w)==3){
+            const float3 tailleObjet=p.taille.xyz;
+            const float limite=min(6.f,.045f*min(tailleObjet.x,min(tailleObjet.y,tailleObjet.z)));
+            const float3 coord=2.f*point.xyz;
+            const float3 poids=coord*coord;
+            const float3 direction=tourner(coord*poids*poids,a);
+            reliefSolide(q,norm,direction,limite,ondes[0],ondes[1]);
+        }else if(int(p.centre.w)==2){
+            const float poids=saturate(abs(normale.z)-1.f);
+            const float3 direction=float3(0.f,0.f,sign(normale.z));
+            reliefSolide(q,norm,direction,poids*min(4.f,.05f*p.angles.w),ondes[0],ondes[1]);
+        }
+    }
+#if !defined(RICOCHEY_QA_SOLIDES_PLATS)
+    // La déformation se fait vers l'intérieur de la matière. Les manches,
+    // bords, arêtes et sommets de la bille ne bougent jamais.
+    int genreVision=sculpture(vision.dose.z);
+    float doseVision=vision.dose.x,ageVision=vision.dose.y;
+#ifdef RICOCHEY_TRIP
+    // Niveau 3 d'un trip : la même taille dans la matière, lue point par point.
+    if(trip.reglages.x>.5f&&trip.confort<.5f&&trip.genre>.5f&&(int(p.centre.w)==2||(int(p.centre.w)==3&&trip.reglages.z<.5f))){
+        const float forme=tripForme(repos,c.oeil.z,trip);
+        if(forme>.001f){genreVision=tripPrisme(trip)?1:3;doseVision=forme;ageVision=trip.temps*.35f;}
+    }
+#endif
+    if(genreVision!=0&&doseVision>.001f&&(int(p.centre.w)==2||int(p.centre.w)==3)){
+        const float3 coord=2.f*point.xyz;
+        const float3 carre=coord*coord;
+        const float3 dir=int(p.centre.w)==2?float3(0,0,sign(normale.z)):tourner(coord*carre*carre,a);
+        const float3 bords=smoothstep(.72f,.995f,abs(coord));
+        const float arete=max(bords.x*bords.y,max(bords.x*bords.z,bords.y*bords.z));
+        const float masque=int(p.centre.w)==2?saturate(abs(normale.z)-1.f):(1.f-arete);
+        const float limite=int(p.centre.w)==2?min(6.f,.073f*p.angles.w):min(7.f,.064f*min(p.taille.x,min(p.taille.y,p.taille.z)));
+        const float profondeurVue=repos.z-c.oeil.z;
+        const float enveloppe=smoothstep(85.f,240.f,profondeurVue)*(1.f-smoothstep(2600.f,5300.f,profondeurVue));
+        const float amplitude=limite*masque*doseVision*enveloppe;
+        if(amplitude>.0001f){
+            q-=dir*(amplitude*tailleVision(repos,genreVision,ageVision).x);
+            const float3 avantGravure=norm;
+            norm=ciselerVision(repos,norm,dir,amplitude,genreVision,ageVision);
+            // Éclairage rasant borné par la pente ajoutée à ce sommet.
+            // Nul sur le contour, sur un solide plat et sans capsule.
+            rasantVision=clamp(dot(norm-avantGravure,float3(-1.65f,-1.18f,-.48f)),-.22f,.18f);
+        }
+    }
+#endif
     const int face=int(p.ouvertures[1].rotation.w);
     if(int(p.centre.w)<=1&&face!=0){
-        reliefParoi(q,norm,point.xy,face,p,ondes,rythme);
+#ifdef RICOCHEY_TRIP
+        reliefParoi(q,norm,point.xy,face,p,ondes,rythme,trip.reglages.z>.5f?kTripOndeImpact:1.f);
+#else
+        reliefParoi(q,norm,point.xy,face,p,ondes,rythme,1.f);
+#endif
+        repos=q;
+        nervures=scander(q,norm,face,c.monde.xy,q.z-c.oeil.z,rythme.y,pulsation,vision);
         transeParoi(q,norm,face,c,vision);
+#ifdef RICOCHEY_TRIP
+        tripCoque(q,norm,face,c,vision,trip);
+#endif
     }
     if(int(p.centre.w)==17&&c.ambiance.w<.5f){
         const float age=c.projection.w*.84f+p.matiere.x*6.28318f;
@@ -308,14 +618,18 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
         const float f=c.projection.z/max(c.monde.y,1.f);
         const float aspect=c.projection.x/max(c.projection.y,1.f);
         return {float4(x*f/aspect,-y*f,(z-2.f)*(12000.f/11998.f),z),q,norm,
-                {point.w,normale.w},tangente};
+                {point.w,normale.w},tangente,repos,rasantVision,nervures};
     }
-    float z=q.z-c.oeil.z;
+    float2 relatifXZ=q.xz-c.oeil.xz;
+    // Les ferrures du cockpit (15) sont fixées à la caméra.
+    if(c.oeil.w>0.f&&p.centre.w!=15.f)
+        relatifXZ=vueVoyage(q.xz,p.centre.w==4.f?p.centre.z:q.z,c.oeil);
+    float z=relatifXZ.y;
     float aspect=c.projection.x/max(c.projection.y,1.f);
-    float x=(q.x-c.oeil.x)*c.projection.z/max(c.monde.y*aspect,1.f);
+    float x=relatifXZ.x*c.projection.z/max(c.monde.y*aspect,1.f);
     float vueY=(plan.x>.5?2*plan.y-q.y:q.y)-c.oeil.y;
     float y=-vueY*c.projection.z/max(c.monde.y,1.f);
-    return {float4(x,y,(z-2.f)*(12000.f/11998.f),z),q,norm,{point.w,normale.w},tangente};
+    return {float4(x,y,(z-2.f)*(12000.f/11998.f),z),q,norm,{point.w,normale.w},tangente,repos,rasantVision,nervures};
 }
 #if defined(RICOCHEY_QA_VOLUME)
 // Repères orthonormés en espace monde. Le premier projette la scène,
@@ -336,7 +650,7 @@ vertex Sortie tunnelVolume(uint i [[vertex_id]],constant Sommet* v [[buffer(0)]]
     const float aspect=c.projection.x/max(c.projection.y,1.f);
     const float z=dot(relatif,vue.z.xyz),f=c.projection.z/max(c.monde.y,1.f);
     return {float4(dot(relatif,vue.x.xyz)*f/aspect,-dot(relatif,vue.y.xyz)*f,
-        (z-2.f)*(12000.f/11998.f),z),q,normale,{point.w,n.w},tangente};
+        (z-2.f)*(12000.f/11998.f),z),q,normale,{point.w,n.w},tangente,q,0.f,float2(0,0)};
 }
 #endif
 static float distanceDecoupe(float2 p,constant Passage& h){
@@ -355,6 +669,17 @@ static float distanceDecoupe(float2 p,constant Passage& h){
     const float seconde=max(dot(arc,float2(.831469612f,.555570233f)),dot(arc,float2(.555570233f,.831469612f)));
     return max(rect,max(premiere,seconde)-.98078528f*rayon);
 }
+#ifdef RICOCHEY_TRIP
+// Distance au bord de l'ouverture qui arrête le joueur (tripAppel) : sur la face avant de la cloison
+// qui l'arrête, ou dans l'épaisseur juste derrière l'arête. 1e6 ailleurs.
+static float bordAppel(constant Pose& p,int mat,float3 monde,float3 n,constant TripU& t){
+    if(mat!=2||!tripRepereAllume(t)||abs(p.centre.z-tripCloisonRepere(t).z)>1.f)return 1e6f;
+    const float a=monde.z-p.centre.z;
+    // Le relief d'un trip creuse la face loin de l'ouverture : elle reste la face (angles.w : épaisseur).
+    if(abs(n.z)>.9f)return a<.5f*p.angles.w?max(0.f,distanceDecoupe(monde.xy,p.ouvertures[1])):1e6f;
+    return max(0.f,distanceDecoupe(monde.xy,p.ouvertures[1]))+max(a,0.f);
+}
+#endif
 static float2 surfaceUV(float3 q,float3 n,float base,float echelle){
     q.z-=base;
     float2 uv=abs(n.x)>.7?q.zy:abs(n.y)>.7?q.xz:q.xy;
@@ -428,7 +753,7 @@ static float3 peauAuRepos(float3 point,constant Pose& p){
     else if(p.taille.y<=5.f)point.y=p.centre.y-copysign(.5f*p.taille.y,p.centre.y);
     return point;
 }
-#if !defined(RICOCHEY_QA_IMPACT_VIF_OFF)
+#if defined(RICOCHEY_QA_IMPACT_VIF_ON)
 static float amorceChoc(float3 repos,constant Pose& p,float demiLargeur,float4 front){
     // Le WallBounce n'allume pas la lampe locale des portes. Ajouter le
     // tout premier reflet de la surface touchée, depuis le front existant.
@@ -592,23 +917,139 @@ static float2 pluieGravee(float3 q,float3 normale,float4 horloge){
     return float2(trace,trace*smoothstep(.73f,.90f,queue));
 }
 
+// Ciel spatial directionnel FERRO (création procédurale originale).
+// Évalué uniquement depuis le rayon monde normalize(monde - oeil) :
+// strictement invariant à la translation et fidèle en rotation angulaire.
+static float3 cielSpatialFerro(float3 dir,float temps,bool confort,bool qualiteBasse){
+    const float3 d=normalize(dir);
+    const float3 soleil=normalize(float3(.46f,-.24f,.85f));
+    const float3 centrePlanete=normalize(float3(-.52f,-.18f,.83f));
+    // Fond profond : discret gradient de bande galactique sans voile uniforme.
+    const float gal=abs(dot(d,normalize(float3(.31f,.89f,-.33f))));
+    float3 col=float3(.008f,.013f,.024f)+float3(.018f,.028f,.052f)*exp(-gal*6.5f);
+    // Champ d'étoiles directionnel stable (atténué près du soleil et des corps opaques).
+    const float eblouis=pow(saturate(dot(d,soleil)),7.f);
+    if(!qualiteBasse){
+        const float3 cel=floor(d*190.f);
+        const float h=fract(sin(dot(cel,float3(127.1f,311.7f,74.7f)))*43758.5453f);
+        const float3 sous=fract(d*190.f)-.5f;
+        const float etoile=smoothstep(.984f,.999f,h)*(1.f-smoothstep(.16f,.42f,length(sous)));
+        col+=mix(float3(.68f,.82f,1.f),float3(1.f,.86f,.68f),fract(h*19.3f))*etoile*(.55f*(1.f-.85f*eblouis));
+    }
+    // Géante gazeuse en perspective angulaire vraie (sphère directionnelle).
+    const float rayonAng=.285f;
+    const float cosAng=dot(d,centrePlanete);
+    const float3 axeNord=normalize(float3(.14f,.97f,.19f));
+    const float3 axeEst=normalize(cross(axeNord,centrePlanete));
+    const float3 axeUp=cross(centrePlanete,axeEst);
+    const float2 proj=float2(dot(d,axeEst),dot(d,axeUp));
+    const float r2=dot(proj,proj);
+    const float sinR=sin(rayonAng);
+    const bool surDisque=cosAng>0.f && r2<sinR*sinR;
+    // Anneaux multiples dans un plan incliné propre au repère monde.
+    const float3 normaleAnneau=normalize(float3(.22f,.91f,-.35f));
+    const float denom=dot(d,normaleAnneau);
+    float3 anneauCol=float3(0.f);
+    float anneauAlpha=0.f;
+    if(abs(denom)>.025f){
+        const float tPlan=dot(centrePlanete*2.2f,normaleAnneau)/denom;
+        if(tPlan>0.f){
+            const float3 pAnneau=d*tPlan-centrePlanete*2.2f;
+            const float rAnn=length(pAnneau);
+            const float masque=smoothstep(.76f,.82f,rAnn)*(1.f-smoothstep(1.62f,1.72f,rAnn));
+            if(masque>.005f){
+                const float bandes=.52f+.34f*sin(rAnn*39.f)+.18f*cos(rAnn*87.f);
+                const float division=1.f-.72f*exp(-pow((rAnn-1.26f)/.042f,2.f));
+                // Ombre portée de la planète sur la branche arrière des anneaux.
+                const float dOmbre=dot(pAnneau,soleil);
+                const float ombrePlanete=dOmbre<0.f?smoothstep(.58f,.68f,length(pAnneau-soleil*dOmbre)):1.f;
+                const bool devantPlanete=tPlan<2.2f;
+                if(!surDisque||devantPlanete){
+                    anneauAlpha=masque*division*(.38f+.34f*saturate(bandes));
+                    anneauCol=mix(float3(.48f,.62f,.78f),float3(.92f,.73f,.52f),saturate(bandes))*
+                              (.28f+.72f*ombrePlanete);
+                }
+            }
+        }
+    }
+    if(surDisque){
+        const float zDisque=sqrt(max(0.f,sinR*sinR-r2));
+        const float3 nPlanete=normalize(proj.x*axeEst+proj.y*axeUp-zDisque*centrePlanete);
+        const float lat=dot(nPlanete,axeNord);
+        const float lon=atan2(dot(nPlanete,axeEst),dot(nPlanete,centrePlanete));
+        const float derive=confort?0.f:temps*.008f;
+        const float cisaillement=sin(lat*16.f+.45f*sin(lon*3.f+lat*7.f+derive));
+        const float ceinture=smoothstep(-.6f,.7f,cisaillement);
+        const float3 base=mix(float3(.26f,.36f,.48f),float3(.86f,.68f,.49f),ceinture);
+        const float jour=smoothstep(-.18f,.62f,dot(nPlanete,soleil));
+        const float limbe=pow(1.f-saturate(zDisque/sinR),3.2f);
+        float3 planete=base*(.055f+.92f*jour)+float3(.44f,.66f,.92f)*limbe*(.22f+.58f*jour);
+        col=mix(planete,anneauCol,anneauAlpha);
+    }else{
+        // Halo d'atmosphère discret autour du limbe planétaire.
+        const float distLimbe=max(0.f,sqrt(max(0.f,r2))-sinR);
+        const float haloPlanete=cosAng>0.f?exp(-distLimbe*18.f)*.24f:0.f;
+        col+=float3(.32f,.52f,.78f)*haloPlanete;
+        col=mix(col,anneauCol,anneauAlpha);
+    }
+    // Disque solaire sobre (sans strobe ni surexposition).
+    const float cosSol=dot(d,soleil);
+    const float disqueSol=smoothstep(.9991f,.9997f,cosSol);
+    col+=float3(.98f,.78f,.54f)*(pow(saturate(cosSol),42.f)*.42f+disqueSol*1.45f);
+    return col;
+}
+
 constant int matiereFixe [[function_constant(0)]];
 fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],
     constant Reflet& environnement [[buffer(3)]],constant Lumiere& impact [[buffer(4)]],constant float4& plan [[buffer(5)]],constant ContactsSol& contacts [[buffer(6)]],constant float4& projectionSol [[buffer(7)]],constant TranseVolume& vision [[buffer(8)]],constant float4& glyphes [[buffer(9)]],
+#ifdef RICOCHEY_TRIP
+    constant TripU& trip [[buffer(10)]],
+#endif
     texture2d<float> couleur [[texture(0)]],texture2d<float> relief [[texture(1)]],texture2d<float> orme [[texture(2)]],
     texture2d<float> couleurA [[texture(3)]],texture2d<float> couleurB [[texture(4)]],texture2d<float> hdr [[texture(5)]],texture2d<float> miroirSol [[texture(6)]]) {
     constexpr sampler repeatTex(address::repeat,min_filter::linear,mag_filter::linear,mip_filter::linear,max_anisotropy(4));
     const int mat=matiereFixe>=0?matiereFixe:int(p.centre.w);
     if(plan.x>.5&&v.monde.y>plan.y+.015f)discard_fragment();
+#ifdef RICOCHEY_TRIP
+    // L'œil du reflet du sol est sous le sol : le regard des trips part de là.
+    float3 oeilTrip=c.oeil.xyz;
+    if(plan.x>.5f)oeilTrip.y=2.f*plan.y-oeilTrip.y;
+    if(mat==23)return half4(half3(tripFond(normalize(v.monde-oeilTrip),v.monde,oeilTrip,trip)),1.h);
+#endif
     const float3 n=normalize(v.normal);
     const float vueZ=max(0.f,v.monde.z-c.monde.z);
     const int ici=tranche(environnement,v.monde.z);
     const float3 neon=environnement.neon[ici].rgb;
     const float4 arcade=environnement.arcade;
+#ifdef RICOCHEY_TRIP
+    // Un obstacle prend la matière du monde où il est (Murs.metal).
+    if(matiereFixe==3&&trip.reglages.z>.5f){
+        const float3 vu=tripSolide(v.monde,n,oeilTrip,c.monde.xy,p.centre.xyz,p.taille.xyz,p.angles.xyz*(M_PI_F/180.f),
+                                   p.ouvertures[0].cadre.xyz,trip,hdr);
+        return half4(half3(vu*p.teinte.a),half(p.teinte.a));
+    }
+    // Là où le trip remplace toute la matière (l'autre monde de l'envol, la nuit d'Enfer), la matière
+    // du jeu n'est pas calculée : même image, le tiers du temps en moins (voir tripCouvre).
+    if(trip.reglages.x>.5f&&(mat<=3||mat==8||mat==9)&&tripCouvre(v.repos,oeilTrip.z,trip)){
+        const float4 atmosTrip=environnement.atmosphere;
+        const bool loinTrip=atmosTrip.w>.5f;
+        const float brumeTrip=clamp(exp(-vueZ*(loinTrip?atmosTrip.x*(1.f+9.f*atmosTrip.y):(c.ambiance.x>.5f?.0016f:.00022f))),.54f,1.f);
+        float3 airTrip=float3(.030,.026,.055);
+        if(loinTrip)airTrip=mix(airTrip,.008f+neon*.055f,smoothstep(1550.f,6700.f,vueZ)*.72f);
+        const int sorte=mat==0?(p.taille.x<=5.f?0:1):mat==1?2:mat==2?3:mat==3?4:5;
+        const float3 vu=tripSurface(float3(0.f),airTrip,brumeTrip,v.repos,v.monde,n,oeilTrip,c.monde.xy,sorte,0.f,trip,hdr);
+        return half4(half3(tripAppel(vu,bordAppel(p,mat,v.monde,n,trip),v.monde,trip)*p.teinte.a),half(p.teinte.a));
+    }
+#endif
     const float intensite=min(1.f,.85f*arcade.x+.65f*arcade.y);
     const float phase=c.projection.w*.85f;
     const float2 trace=mat==0&&glyphes.x>.001f?pluieGravee(peauAuRepos(v.monde,p),n,glyphes):float2(0.f);
     float3 teinte=p.teinte.rgb;
+    if(mat==22){
+        const bool qualiteBasse=p.matiere.x>.5f||environnement.atmosphere.w>1.5f;
+        const float3 sky=cielSpatialFerro(v.monde-c.oeil.xyz,c.projection.w,c.ambiance.w>.5f,qualiteBasse);
+        return half4(half3(sky),1.h);
+    }
     if(mat==20){
         const float3 oeil=normalize(c.oeil.xyz-v.monde);
         const float3 cle=normalize(float3(-sign(v.monde.x)*.58f,-.58f,-.57f));
@@ -884,7 +1325,9 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
 #endif
         int colonne=clamp(int(floor(grille.x)),0,5);
         int rangee=max(0,int(floor(grille.y)));
-        bool clair=p.ouvertures[0].rotation.w>.5?(colonne+rangee)%2==0:colonne%3==1;
+        float motifSol=p.ouvertures[0].rotation.w;
+        const bool clair=motifSol>1.5f?(colonne/2+rangee/2)%2==0:
+                         motifSol>.5f?(colonne+rangee)%2==0:colonne%3==1;
         const float3 sol=clair?float3(.12,.13,.06)+p.teinte.rgb*float3(.42,.42,.20):
             float3(.055,.062,.085)+p.teinte.rgb*float3(.20,.20,.24);
         const float2 cellule=abs(fract(grille)-.5);
@@ -953,6 +1396,12 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             vDir=manche?float3(0,0,1):float3(0,1,0);
         }
         float onde=0.f, crete=0.f, ramifications=0.f;
+#ifdef RICOCHEY_TRIP
+        // Dans l'essai des trips l'onde d'impact est un frisson (kTripOndeImpact, Trip.metal).
+        const float forceOnde=trip.reglages.z>.5f?kTripOndeImpact:1.f;
+#else
+        const float forceOnde=1.f;
+#endif
         if(mat==0&&c.ambiance.w<.5f){
             for(int index=0;index<2;++index){
                 const float4 front=index==0?environnement.onde:environnement.ondeBis;
@@ -969,9 +1418,9 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
                 if(locale.z>.001f)
                     ramifications=max(ramifications,locale.z*arbreImpact(v.monde,n,front));
                 const float signature=.75f+.43f*clamp(environnement.optique.y,0.f,1.3f);
-                uv+=float2(.27f,.071f)*locale.x*signature;
+                uv+=float2(.27f,.071f)*locale.x*signature*forceOnde;
             }
-            onde=clamp(onde,-1.f,1.f);crete=saturate(crete);
+            onde=clamp(onde,-1.f,1.f)*forceOnde;crete=saturate(crete)*forceOnde;ramifications*=forceOnde;
         }
         float2 xy=relief.sample(repeatTex,uv).rg*2-1;
         // La tôle est brossée, pas cannelée : calmer la normale fine à
@@ -1026,9 +1475,23 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             appui=1.f-.36f*max(ombre.x,max(ombre.y,ombre.z));
         }
         teinte=(teinte+F*ciel*(manche?.11f:.30f))*bandeAO*appui;
+        // Matériau original à relief et couches de profondeur (strates internes
+        // décalées par parallaxe de vue, filtrées par fwidth, coupées en qualité basse).
+        if((mat==0||mat==1)&&environnement.atmosphere.w<1.5f){
+            const float3 vueTang=float3(dot(versOeil,uDir),dot(versOeil,vDir),max(.32f,abs(dot(versOeil,N))));
+            const float2 uvProf=uv-(vueTang.xy/vueTang.z)*.022f;
+            const float aaStrate=clamp(max(length(dfdx(uvProf)),length(dfdy(uvProf)))*3.4f,.015f,.60f);
+            const float coupeFinesse=(1.f-smoothstep(.045f,.17f,aaStrate))*smoothstep(.24f,.58f,abs(dot(versOeil,N)));
+            if(coupeFinesse>.005f){
+                const float strate=sin(uvProf.x*14.f+1.2f*sin(uvProf.y*7.f))*cos(uvProf.y*11.f);
+                const float fissureProf=1.f-smoothstep(.025f,.075f+aaStrate,abs(fract(uvProf.x*3.2f+.15f*sin(uvProf.y*5.f))-.5f));
+                const float profondeurCouche=(.048f*strate+.082f*fissureProf)*coupeFinesse*(1.f-rugosite*.55f);
+                teinte+=mix(base,neon,.26f)*profondeurCouche*bandeAO*appui;
+            }
+        }
         if(mat==0){
             const float3 nuance=mix(neon,environnement.chroma.rgb,.30f*arcade.x);
-#if !defined(RICOCHEY_QA_IMPACT_VIF_OFF)
+#if defined(RICOCHEY_QA_IMPACT_VIF_ON)
             if(c.ambiance.w<.5f&&plan.x<.5f){
                 const float3 repos=peauAuRepos(v.monde,p);
                 const float vif=max(amorceChoc(repos,p,c.monde.x,environnement.onde),
@@ -1056,15 +1519,15 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         // porte ou l'obstacle, pas depuis une deuxième origine sur un rail.
         if((mat==2||mat==3)&&c.ambiance.w<.5f)
 #if defined(RICOCHEY_QA_ONDE_MONO)
-            teinte+=neon*(.28f*creteContact(v.monde,environnement));
+            teinte+=neon*(.28f*creteContact(v.repos,environnement));
 #elif defined(RICOCHEY_QA_ONDE_FRANCHE)
-            teinte+=mix(neon,float3(.34f,.78f,1.f),.24f)*(.38f*creteContact(v.monde,environnement));
+            teinte+=mix(neon,float3(.34f,.78f,1.f),.24f)*(.38f*creteContact(v.repos,environnement));
 #else
         {
             // Le liseré n'existe que sur les vrais fragments de la surface.
             // La lèvre et toutes les coupes, même les ouvertures multiples,
             // gardent une réflexion assourdie ancrée à leur vraie normale.
-            const float crete=creteContact(v.monde,environnement);
+            const float crete=creteContact(v.repos,environnement);
             const float incidence=manche?(.26f+.18f*abs(n.z)):(.46f+.54f*abs(n.z));
             const float prise=crete*incidence*(.70f+.30f*masque.r);
             teinte*=1.f+(.34f+.22f*spec)*prise;
@@ -1219,6 +1682,17 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             signature=(1.f-smoothstep(.09f,.30f,abs(uv.y)))*smoothstep(.25f,.80f,uv.x)*(.5f+.5f*barre);
         }
         teinte=papier*(lumiere+.18f)*(1.f-.27f*joint-.16f*signature)+reflet*(.16f+.40f*limbe*limbe);
+#ifdef RICOCHEY_TRIP
+        if(p.matiere.w>.5f){
+            // Enfer : la même capsule, noire et vernie. Un coeur rouge sombre bat au
+            // travers : deux coups rapprochés puis un silence, en fondu, jamais un éclair.
+            const float u=fract(c.projection.w*.92f);
+            const float bat=c.ambiance.w>.5f?.45f:exp(-pow((u-.12f)/.075f,2.f))+.62f*exp(-pow((u-.36f)/.095f,2.f));
+            const float dedans=smoothstep(.80f,.995f,NdotV)*(1.f-smoothstep(.06f,.36f,abs(uv.x)));
+            teinte=float3(.010f,.007f,.009f)*(lumiere+.3f)+reflet*(.05f+.34f*limbe*limbe)
+                  +float3(.62f,.050f,.034f)*(.20f+.80f*bat)*(.80f*dedans+.34f*joint);
+        }
+#endif
         const int forme=int(p.matiere.z);
         if(forme==2||forme==3){
             // Comprimés fictifs moulés : rainure sur la face du rond,
@@ -1241,7 +1715,12 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float variation=.69f+.27f*saturate(dot(n,key))+.17f*limbe;
             teinte=p.teinte.rgb*variation*(1.f-.32f*ceinture)+reflet*(.19f+.26f*limbe);
         }
-    } else if(mat==10||mat==11||mat==12){
+    } else if(mat==10){
+        const float3 rayon=normalize(v.monde-c.oeil.xyz);
+        const float r=length(cross(p.centre.xyz-c.oeil.xyz,rayon))/max(.5f*p.taille.x,.001f);
+        if(r>=1.f)discard_fragment();
+        teinte=p.teinte.rgb*(1.f-.55f*smoothstep(.22f,1.f,r));
+    } else if(mat==11||mat==12){
         teinte=p.teinte.rgb;
     } else if(mat==9||mat==5) {
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
@@ -1257,9 +1736,9 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
 #else
         if(mat==9&&c.ambiance.w<.5f)
 #if defined(RICOCHEY_QA_ONDE_FRANCHE) || defined(RICOCHEY_QA_ONDE_MONO)
-            teinte+=neon*(.24f*creteContact(v.monde,environnement));
+            teinte+=neon*(.24f*creteContact(v.repos,environnement));
 #else
-            teinte+=neon*(.10f*creteContact(v.monde,environnement));
+            teinte+=neon*(.10f*creteContact(v.repos,environnement));
 #endif
 #endif
     } else {
@@ -1276,13 +1755,13 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte*=1.f-.46f*joint-.18f*gravure;
         teinte+=p.teinte.rgb*(.16f*biseautage+.085f*gravure);
     }
-    if(impact.position.w>.0001f&&mat<10){
+    if(impact.position.w>.0001f&&mat<=3){
         const float3 delta=impact.position.xyz-v.monde;
         const float d=length(delta);
-        const float atteinte=1.f-smoothstep(18.f,125.f,d);
+        const float atteinte=1.f-smoothstep(0.f,max(.001f,impact.teinte.w),d);
         const float inclinaison=.18+.82*abs(dot(n,delta/max(d,1.f)));
         const float attenuation=1.f+dot(delta,delta)/90000.f;
-        teinte+=impact.teinte.rgb*(impact.position.w*1.35f*atteinte*atteinte*inclinaison/attenuation);
+        teinte+=impact.teinte.rgb*(impact.position.w*.48f*atteinte*atteinte*inclinaison/attenuation);
     }
     if(mat==8&&p.matiere.w<-31.5f){
         const float3 regard=normalize(c.oeil.xyz-v.monde);
@@ -1388,6 +1867,12 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             teinte=mix(teinte,pierre,S*(cloisonVision?.69f:.81f));
         }
     }
+    const int gravure=sculpture(vision.dose.z);
+    if(gravure!=0&&vision.dose.x>.001f&&int(vision.dose.z)%8<4&&(mat<=1||solideVision)){
+        teinte=matiereVision(teinte,v.repos,n,gravure,vision.dose.y,vision.dose.x,
+                             v.repos.z-c.oeil.z,mat<=1,p.taille.x<=5.f);
+        teinte*=1.f+v.rasantVision;
+    }
     if(trace.x>.001f){
         // Seulement paroi/voûte. La tôle, la pénombre et le miroir restent
         // le support physique ; aucune modification de profondeur.
@@ -1397,9 +1882,39 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte+=float3(.035f,.46f,.19f)*trace.x*(.52f+.42f*clair)*coinVu+
                 float3(.065f,.27f,.10f)*trace.y*coinVu;
     }
-    const float3 final=mix(air,max(teinte,0.f),brume);
+    if(mat<=1)teinte=eclairerNervure(teinte,v.nervures,environnement.pulsation);
+#ifdef RICOCHEY_TRIP
+    // Tout le couloir se transforme, onde après onde. La boule (4), la vitre
+    // (5, 6), les objets à prendre (7), les étincelles et les fissures restent
+    // tels quels : ils doivent rester les plus lisibles.
+    if(trip.reglages.x>.5f&&mat!=4&&mat!=5&&mat!=6&&mat!=7&&mat!=10&&mat!=11){
+        const int sorte=mat==0?(p.taille.x<=5.f?0:1):mat==1?2:mat==2?3:mat==3?4:5;
+        const float3 vu=tripSurface(max(teinte,0.f),air,brume,v.repos,v.monde,n,oeilTrip,c.monde.xy,sorte,
+                                    mat==2||mat==3?v.rasantVision:0.f,trip,hdr);
+        return half4(half3(tripAppel(vu,bordAppel(p,mat,v.monde,n,trip),v.monde,trip)*alpha),half(alpha));
+    }
+#endif
+    float3 final=mix(air,max(teinte,0.f),brume);
+#ifdef RICOCHEY_TRIP
+    if(mat==4&&trip.lanterne>.001f){
+        // Enfer : la boule est la lanterne, dès que l'onde l'a dépassée.
+        const float ici=trip.lanterne*trip.feu.x*saturate(tripNiveau(p.centre.xyz,c.oeil.z,trip,150.f).x);
+        final=mix(final,enferBoule(final,n,normalize(oeilTrip-v.monde),trip),ici);
+    }
+#endif
     return half4(half3(final*alpha),half(alpha));
 }
+#ifdef RICOCHEY_TRIP
+// Le cadre de la vitre quand elle file (essai/trip/JeuTrip.hpp, kLancee) : la teinte de `surface`, mais une lumière
+// qui ne s'écarte pas de plus de matiere.y de ce qu'il recouvre. matiere.x : 0 tel quel, 1 entièrement retenu.
+fragment half4 cadreVif(Sortie v [[stage_in]],half4 dessous [[color(0)]],constant Pose& p [[buffer(1)]]){
+    const float3 poids=float3(.2126f,.7152f,.0722f),fond=float3(dessous.rgb);
+    const float3 teinte=mix(p.teinte.rgb,float3(.96f,.97f,1.f),.16f);
+    const float l=max(dot(teinte,poids),1e-4f),lf=dot(fond,poids);
+    const float vise=clamp(l,max(0.f,lf-p.matiere.y),lf+p.matiere.y);
+    return half4(half3(mix(fond,teinte*mix(1.f,vise/l,p.matiere.x),p.teinte.a)),dessous.a);
+}
+#endif
 fragment half4 profondeurObstacle(Sortie v [[stage_in]],constant float4& plan [[buffer(5)]]){
     if(plan.x>.5f&&v.monde.y>plan.y+.015f)discard_fragment();
     return half4(0);

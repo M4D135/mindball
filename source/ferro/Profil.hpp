@@ -9,6 +9,9 @@ struct OptionsMac {
     bool son=true,musique=true,confort=false,palette=false,grandHUD=false,portrait=false,pleinEcran=false;
     int difficulte=1;
     bool croisiereRapide=false;
+#ifdef RICOCHEY_TRIP
+    int avertissement=0; // version du texte d'avertissement déjà lu, 0 : jamais
+#endif
 };
 class Profil {
 public:

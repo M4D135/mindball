@@ -1,5 +1,8 @@
 #pragma once
 #include "Partie.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "Portes.hpp"
+#endif
 #include "RicocheyOriginalArtSpec.h"
 #include <array>
 
@@ -82,6 +85,16 @@ struct Effets {
             case B::RealiteBleue: return Caustique;
             default: return Optique;
         }
+    }
+    // Les quatre premiers motifs restent communs aux accents brefs.
+    // 32 sélectionne le traitement optique des trois capsules persistantes.
+    static constexpr bool visionSculptee(ERicocheyPowerUpKind type){
+        using B=ERicocheyPowerUpKind;
+        return type==B::RealiteRouge||type==B::RealiteBleue||type==B::Ganja;
+    }
+    static constexpr int varianteOptique(ERicocheyPowerUpKind type){
+        using B=ERicocheyPowerUpKind;
+        return visionSculptee(type)?32:type==B::Glue?8:type==B::Fog?16:0;
     }
     float arcade=0,quantiteRadio=0,dureeVision=0;
     bool visionRamassee=false;
@@ -167,6 +180,72 @@ struct Effets {
         constexpr float r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         return {float(balle.X*std::max(40.,monde.X-r)),float(-balle.Y*std::max(40.,monde.Y-r)),float(profondeur),0};
     }
+    // La simulation résout une bille de rayon non nul. Quand son axe
+    // tombe dans un trou, chercher la matière sur les triangles réels de
+    // la face, sans toucher à la position ni au rebond de la bille.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    static V surDalle(V p,const std::vector<portes::Sommet>& v){
+        V proche=p;
+        float meilleur=1.e30f;
+        for(size_t i=0;i+2<v.size();i+=3){
+            if(v[i].n[2]>=-.5f)continue;
+            bool positif=false,negatif=false;
+            for(int j=0;j<3;++j){
+                const auto& a=v[i+j].p;
+                const auto& b=v[i+(j+1)%3].p;
+                const float dx=b[0]-a[0],dy=b[1]-a[1],x=p.x-a[0],y=p.y-a[1];
+                const float signe=dx*y-dy*x;
+                positif|=signe>0.f;negatif|=signe<0.f;
+                const float t=std::clamp((dx*x+dy*y)/std::max(1.e-14f,dx*dx+dy*dy),0.f,1.f);
+                const float u=x-t*dx,w=y-t*dy,d=u*u+w*w;
+                if(d<meilleur){meilleur=d;proche={a[0]+t*dx,a[1]+t*dy,p.z,0};}
+            }
+            if(positif!=negatif)return p;
+        }
+        return proche;
+    }
+    static V surObstacle(V p,const FRicocheyObstacleData& b,FVector2D centre){
+        // Même empreinte XY orientée que le masque physique, sans sa
+        // marge de rayon. Aucune hypothèse de collision sur le relief.
+        const float a=b.Angle*PI/180.f,c=std::cos(a),s=std::sin(a);
+        const float x=p.x-float(centre.X),y=p.y-float(centre.Y);
+        const float w=std::max(1.f,.5f*b.Width),h=std::max(1.f,.5f*b.Height);
+        float u=x*c+y*s,v=y*c-x*s;
+        if(b.Shape.Equals("sphere",ESearchCase::IgnoreCase)||b.Shape.Equals("cylinder",ESearchCase::IgnoreCase)
+           ||b.Shape.Equals("cone",ESearchCase::IgnoreCase)){
+            const float r=std::hypot(u/w,v/h);
+            if(r<=1.f)return p;
+            u/=r;v/=r;
+        }else{
+            if(std::abs(u)<=w&&std::abs(v)<=h)return p;
+            u=std::clamp(u,-w,w);v=std::clamp(v,-h,h);
+        }
+        return {float(centre.X)+u*c-v*s,float(centre.Y)+u*s+v*c,p.z,0};
+    }
+#endif
+    static V impactDecor(const Partie& j,const ContactVisuel& hit,float decalage=0){
+        const auto m=j.monde();
+        auto p=position(hit.bille,hit.surface-decalage,m);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const int secteur=hit.origine.secteur-j.etat().Stage;
+        const auto* section=secteur==0?&j.stage():secteur==1?j.suivant():nullptr;
+        if(!section)return p;
+        const int i=hit.origine.indice;
+        if(hit.genre==ContactVisuel::Porte){
+            if(!section->Gates.IsValidIndex(i))return p;
+            const auto& g=section->Gates[i];
+            if(g.Holes.IsEmpty())return p;
+            TArray<FRicocheyHoleData> trous;
+            for(const auto& h:g.Holes)trous.Add(FRicocheyLevelPack::EffectiveOpening(h,j.temps(),m));
+            return surDalle(p,portes::maillage(float(m.X),float(m.Y),std::clamp(g.Thickness,40.f,700.f),trous));
+        }
+        if(section->Obstacles.IsValidIndex(i)){
+            const auto& b=section->Obstacles[i];
+            return surObstacle(p,b,FRicocheyLevelPack::EffectiveObstacleCenter(b,j.temps(),m));
+        }
+#endif
+        return p;
+    }
     static V impactParoi(const FRicocheySimEventRecord& e,double travel,FVector2D monde){
         auto p=position(e.Ball,travel+e.Depth,monde);
         // Aux donne les axes effectivement heurtés, plutôt qu'une
@@ -175,8 +254,10 @@ struct Effets {
         // Point de la sphère sur l'axe du rebond simulé. Le bord visuel
         // du tunnel est parfois en retrait de ce plan de jeu historique :
         // ne pas téléporter la source sur ce décor.
-        if(e.Aux&1)p.x=std::clamp(p.x+std::copysign(rayon,p.x),-float(monde.X),float(monde.X));
-        if(e.Aux&2)p.y=std::clamp(p.y+std::copysign(rayon,p.y),-float(monde.Y),float(monde.Y));
+        // Un seul point sur la sphère, même à la jonction de deux murs.
+        const float bras=(e.Aux&3)==3?rayon*std::sqrt(.5f):rayon;
+        if(e.Aux&1)p.x=std::clamp(p.x+std::copysign(bras,p.x),-float(monde.X),float(monde.X));
+        if(e.Aux&2)p.y=std::clamp(p.y+std::copysign(bras,p.y),-float(monde.Y),float(monde.Y));
         return p;
     }
     void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){
@@ -194,11 +275,16 @@ struct Effets {
             e.taille=3.2f+5.f*std::abs(alea());e.c=c;
         }
     }
-    void amorcerOnde(V p){
+    bool amorcerOnde(V p){
         // Ne pas téléporter un front encore visible sur le prochain choc.
         // Avec deux fronts actifs, on laisse terminer les deux animations.
+        // Une seule naissance si deux résolutions décrivent le même choc.
+        for(const auto& f:fronts)
+            if(f.age==0.f&&std::hypot(p.x-f.origine.x,p.y-f.origine.y,p.z-f.origine.z)<.001f)return false;
         auto libre=std::find_if(fronts.begin(),fronts.end(),[](auto& f){return f.age>=1.f;});
-        if(libre!=fronts.end())*libre={p,0.f};
+        if(libre==fronts.end())return false;
+        *libre={p,0.f};
+        return true;
     }
     V onde(bool confort,int indice=0) const {
         const auto& f=fronts[indice==1?1:0];
@@ -209,13 +295,35 @@ struct Effets {
             impact.position=p;impact.teinte=c*.74f+V{1,1,1,0}*.26f;
             ageImpact=0;force=std::clamp(streng,.2f,1.f);
         }
-        if(!confort)amorcerOnde(p);
         ++generation;
-        lancer(p,c,compte,streng,t*7u+13u,confort);
+        // Un choc rapproché ne rajoute pas de gerbe devant la bille
+        // lorsque les deux fronts sont déjà visibles.
+        if(!confort&&amorcerOnde(p))lancer(p,c,std::min(5,compte),streng,t*7u+13u,false);
     }
-    void pas(const Partie& j,V neon,bool confort){
+    void balayageVitesse(const Partie& j,V neon,bool confort,bool qualiteBasse){
+        if(confort)return;
+        const auto& a=j.etat();
+        const float elan=std::clamp((a.Speed-420.f)/620.f+j.boost()*.85f,0.f,1.5f);
+        if(elan<=.18f)return;
+        const unsigned cadence=qualiteBasse?10u:(j.boost()>.15f?3u:6u);
+        if((uint32(a.Tick)%cadence)!=0u)return;
+        const auto m=j.monde();
+        uint32 s=uint32(a.Tick)*2654435761u^0x9e3779b9u;
+        s^=s>>16;s*=0x7feb352du;s^=s>>15;
+        const float cote=(s&1u)?1.f:-1.f;
+        const float fy=((s>>8)&255u)*(2.f/255.f)-1.f;
+        const float fz=((s>>16)&255u)*(1.f/255.f);
+        auto& e=elements[curseur++%Max];
+        e.p={cote*(float(m.X)-24.f),fy*(float(m.Y)-34.f),float(a.Travel)+580.f+1250.f*fz,0.f};
+        e.v={0.f,0.f,-(680.f+1150.f*elan),0.f};
+        e.duree=e.reste=.19f+.14f*(1.f-std::min(1.f,elan*.5f));
+        e.taille=2.1f+1.6f*std::min(1.f,elan);
+        e.c=neon*.58f+V{.42f,.48f,.58f,0.f};
+    }
+    void pas(const Partie& j,V neon,bool confort,bool qualiteBasse=false){
         using E=ERicocheySimEvent;
         avancer(float(FRicocheySimulation::FixedDeltaSeconds),confort);
+        balayageVitesse(j,neon,confort,qualiteBasse);
         const auto& a=j.etat();
         const auto monde=j.monde();
         const uint32 t=uint32(a.Tick);
@@ -230,23 +338,26 @@ struct Effets {
         ancien=a.Stage;spanAncien=j.stage().Span;
         for(const auto& c:j.contactsVisuels()){
             const bool porte=c.genre==ContactVisuel::Porte,casse=c.genre==ContactVisuel::Casse;
-            contact(position(c.bille,c.surface-decalage,monde),neon,porte?16:casse?26:10,porte||casse?1:.75f,t,confort);
+            contact(confort?position(c.bille,c.surface-decalage,monde):impactDecor(j,c,decalage),neon,porte?16:casse?26:10,porte||casse?1:.75f,t,confort);
         }
         for(const auto& e:j.evenements()){
             auto p=position(e.Ball,a.Travel+e.Depth,monde);
             switch(e.Type){
                 case E::WallBounce:
                     p=impactParoi(e,a.Travel,monde);
-                    if(!confort)amorcerOnde(p);
-                    lancer(p,neon,5,.45f,t,confort);break;
+                    if(!confort&&amorcerOnde(p))lancer(p,neon,3,.45f,t,false);
+                    break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
-                case E::PaddleCatch:
+                case E::PaddleCatch:{
+                    const bool rapprochee=prise>.55f;
                     prise=1;
                     qualite=e.bClutch||e.Aux==2?2:e.Aux==1?1:0;
-                    if(qualite==2)lancer(p,{.95f,.98f,1,0},16,1,t*5u,confort);
-                    else if(qualite==1)lancer(p,{.35f,1,.74f,0},11,.76f,t*5u,confort);
-                    else lancer(p,neon,7,.58f,t*5u,confort);
+                    if(rapprochee)break; // Conserver la prise, éviter le cumul devant la raquette.
+                    if(qualite==2)lancer(p,{.95f,.98f,1,0},7,1,t*5u,confort);
+                    else if(qualite==1)lancer(p,{.35f,1,.74f,0},5,.76f,t*5u,confort);
+                    else lancer(p,neon,3,.58f,t*5u,confort);
                     break;
+                }
                 case E::PaddleMiss:dernierePerte=e.Ball;danger=1;break;
                 case E::Timeout:dernierePerte={0,.12};[[fallthrough]];
                 case E::GateHit:danger=std::max(.85f,danger);break;
@@ -313,6 +424,8 @@ struct Effets {
     }
     Lumiere lumiere(bool confort) const{
         auto l=impact;
+        // Le rayon de lumière ne peut pas devancer le front géométrique.
+        l.teinte.w=std::min(125.f,ageImpact*(2030.f/1.18f));
         l.position.w=confort?0.f:.84f*force*lisse(ageImpact/monteeImpact)*
             lisse((dureeImpact-ageImpact)/(dureeImpact-monteeImpact));
         return l;

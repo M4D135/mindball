@@ -6,17 +6,26 @@
 #include "ObjetsBonus.hpp"
 #include "Serre.hpp"
 #include "GalerieVitree.hpp"
+#include "BaieSpatiale.hpp"
 #include "CloisonBriques.hpp"
 #include "AtelierMagnetique.hpp"
 #include "ArcadeFantome.hpp"
 #include "RicocheyOriginalArtSpec.h"
 #include "RicocheySurfaceCatalog.h"
+#ifdef RICOCHEY_ESSAI
+#include "essai/Semis.hpp"
+#endif
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/ImageTrip.hpp"
+#endif
 #include <stdexcept>
 #include <array>
 
 namespace scene {
 enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, MeduseAbyssale, BobineAtelier, MasselotteAtelier, BobineAtelierLoin, ArcadeVitrine, LootPastille, LootFiole, LootCristal, Nombre };
-enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal, FerrureReserve, VitrailReserve, Meduse, EauProfond, MachineAtelier, Fantome };
+enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal, FerrureReserve, VitrailReserve, Meduse, EauProfond, MachineAtelier, Fantome, NavetteReserve, CielSpatial,
+               FondTrip /* 23 : l'autre monde d'un trip, derrière la dernière section */,
+               RideauTrip /* 24 : le voile d'un trip, là où la boule fait demi-tour (essai/trip/Murs.metal) */ };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {
@@ -24,8 +33,8 @@ struct Pose {
     Passage ouvertures[2];
 };
 struct Camera { V projection, monde, ambiance, neon, oeil; };
-struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme; };
-static_assert(sizeof(Reflet)==256);
+struct Reflet { V tint[2], mat[2], neon[2], sections, raquette, glow, atmosphere, arcade, chroma, optique, onde, ondeBis, rythme, pulsation; };
+static_assert(sizeof(Reflet)==272);
 struct ContactsSol {
     static constexpr int Max=12;
     // xy = centre du contact dans x/profondeur ; z = rayon x ; w = rayon en profondeur
@@ -39,6 +48,17 @@ struct Dessin { Pose pose; Forme forme; int secteur,porte=-1; };
 struct PorteActive { int cle; float largeur,hauteur,epaisseur; TArray<FRicocheyHoleData> trous; };
 struct Scene {
     Camera vue;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    bool vueAxiale=false;
+    // Une fois la raquette au-delà du dos, finir le fondu avant que
+    // l’œil atteigne la face avant, et avant le raccord de secteur.
+    float opaciteSortie(float face,float dos,float finSection) const{
+        const float recul=vue.monde.z-vue.oeil.z;
+        const float limite=std::min(finSection,face+recul-24.f);
+        const float u=std::clamp((vue.monde.z-dos)/std::clamp(limite-dos,1.f,120.f),0.f,1.f);
+        return 1.f-u*u*(3.f-2.f*u);
+    }
+#endif
     Reflet reflet{};
     ContactsSol contactsSol{};
     std::array<FString,2> textures;
@@ -89,7 +109,7 @@ struct Scene {
                     h.Shape=="losange"||h.Shape=="diamond"?3.f:0.f,
                  FRicocheyLevelPack::OpeningCornerRadius(h)}};
     }
-    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere,bool condensation,bool galeries,bool lodAtelier) {
+    void section(const Partie& jeu,const FRicocheyStageData& s,int index,int slot,float base,bool fondu,bool repere,bool condensation,bool galeries,bool lodAtelier,bool qualiteBasse=false,bool activerBaie=true) {
         const float w=vue.monde.x,h=vue.monde.y;
         const float camera=vue.oeil.z;
         const float lo=base-(slot==0?800.f:0.f), hi=base+s.Span;
@@ -99,7 +119,11 @@ struct Scene {
         auto token=FRicocheySurfaceCatalog::EffectiveToken("auto",t.Wall,index,0);
         textures[slot]=token;
         const auto& mat=FRicocheySurfaceCatalog::Resolve(token);
+        #ifdef RICOCHEY_ESSAI
+        const bool lumineux=(!jeu.arcade()&&!jeu.essai()&&index==0)||t.Light=="bright";
+#else
         const bool lumineux=(!jeu.arcade()&&index==0)||t.Light=="bright";
+#endif
         V ton=teinte(t,lumineux?.98f:.90f,lumineux?.70f:.88f);
         const float metal=std::clamp((mat.MetallicScale-.8f)*5,0.f,1.f);
         const float m=std::lerp(std::max(.92f,mat.ThemeInfluence),.3f,metal*metal*(3-2*metal));
@@ -126,7 +150,12 @@ struct Scene {
         const bool abysses=galeries&&s.Theme.GalerieAbyssale;
         const bool industriel=galeries&&s.Theme.AtelierMagnetique;
         const bool fantome=galeries&&s.Theme.ArcadeFantome;
-        const bool niche=abysses||industriel||fantome;
+        // La baie spatiale est un vrai passage orbital (pas une vitrine décorative imposée).
+        const bool baie=activerBaie&&s.Theme.BaieSpatiale&&!abysses&&!industriel&&!fantome&&!hydro;
+        const bool niche=abysses||industriel||fantome||baie;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        const auto debutCoque=objets.size();
+#endif
         const float retrait=hydro?serre::retrait:0.f;
         for(int i:{-1,1}) {
             if(!niche){
@@ -139,12 +168,39 @@ struct Scene {
                              i==1?neon:couleurMur,slot);
             habiller(dalle);
             dalle.ouvertures[0].cadre.x=s.Span;
-            dalle.ouvertures[0].rotation.w=damier?1.f:0.f;
+            // En Dérive, les trois noms passaient tous pour un damier.
+            // Conserver le marquage historique de Voyage et du plafond.
+            float motif=damier?1.f:0.f;
+            if(i==1&&jeu.etat().Mode==ERicocheyRunMode::Infinite){
+                if(t.Floor=="grid")motif=0.f;
+                if(t.Floor=="checker_grid")motif=2.f;
+            }
+            dalle.ouvertures[0].rotation.w=motif;
         }
         for(int i:{-1,1})for(int j:{-1,1}){
             auto& o=poser(Bloc,Ligne,{i*(w-1),j*(h-1),z},{4.5f,4.5f,hi-lo},rail,slot);
             o.taille.w=base;
         }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // Un seul bloc couvrant toute la section couperait la corde
+        // du virage. Aussi découper les rails et le sol de l'aperçu.
+        const float debut=vue.oeil.w;
+        if(debut>0.f&&debut>=lo&&debut+1600.f<=hi){
+            const auto finCoque=objets.size();
+            for(auto i=debutCoque;i<finCoque;++i){
+                auto morceau=objets[i];
+                auto de=lo;
+                for(int j=0;j<=17;++j){
+                    const auto a=j==17?hi:debut+100.f*j;
+                    morceau.pose.centre.z=(de+a)*.5f;
+                    morceau.pose.taille.z=a-de;
+                    if(!j)objets[i]=morceau;
+                    else objets.push_back(morceau);
+                    de=a;
+                }
+            }
+        }
+#endif
         if(hydro)serre::galerie(w,h,base,s.Span,visible,loin,[&](const serre::Decoration& d){
             const auto v=[](serre::Pt p){return V{p.x,p.y,p.z,0};};
             const auto p=v(d.centre),t=v(d.taille);
@@ -168,7 +224,47 @@ struct Scene {
                 case serre::Fougere:poser(FougereSerre,Vegetal,p,t,{.10f,.51f+d.teinte*.25f,.37f,1},slot);break;
             }
         });
-        if(niche){
+        if(baie){
+            const auto v=[](baiespatiale::Pt p){return V{p.x,p.y,p.z,0};};
+            const auto graine=std::uint32_t(s.Theme.Hue*16777216.f)^
+                std::uint32_t(s.Span*16.f)^std::uint32_t(index)*0x9e3779b9u^0x51a7c92du;
+            baiespatiale::construire(w,h,base,s.Span,vue.oeil.z,visible,loin,graine,qualiteBasse,[&](const baiespatiale::Objet& d){
+                auto p=v(d.p),t=v(d.t);t.w=base;
+                switch(d.type){
+                    case baiespatiale::CielFond:{
+                        auto& o=poser(Bloc,CielSpatial,p,t,{.04f,.07f,.14f,1.f},slot);
+                        o.matiere.x=qualiteBasse?1.f:0.f;
+                        break;
+                    }
+                    case baiespatiale::Vitre:{
+                        auto& o=poser(Bloc,Verre,p,t,{.08f,.19f,.29f,.045f},slot);
+                        o.matiere.x=-1.f;
+                        break;
+                    }
+                    case baiespatiale::Meneau:
+                        poser(Bloc,Fer,p,t,{.068f,.084f,.108f,1.f},slot);
+                        break;
+                    case baiespatiale::Lisere:
+                        poser(Bloc,Ligne,p,t,{.18f,.62f,.82f,1.f},slot);
+                        break;
+                    case baiespatiale::PyloneMilieu:{
+                        auto& o=poser(Bloc,Fer,p,t,{.085f+.05f*d.nuance,.105f+.05f*d.nuance,.145f+.06f*d.nuance,d.alpha},slot);
+                        o.angles={d.angles.x,d.angles.y,d.angles.z,0.f};
+                        break;
+                    }
+                    case baiespatiale::EclatAnneau:{
+                        auto& o=poser(Pyramide,Fer,p,t,{.14f+.09f*d.nuance,.18f+.10f*d.nuance,.24f+.12f*d.nuance,d.alpha},slot);
+                        o.angles={d.angles.x,d.angles.y,d.angles.z,0.f};
+                        break;
+                    }
+                    case baiespatiale::BaliseLoin:{
+                        auto& o=poser(Bloc,Fer,p,t,{.19f+.06f*d.nuance,.15f+.05f*d.nuance,.12f+.04f*d.nuance,d.alpha},slot);
+                        o.angles={d.angles.x,d.angles.y,d.angles.z,0.f};
+                        break;
+                    }
+                }
+            });
+        }else if(niche){
             const auto v=[](galerievitree::Pt p){return V{p.x,p.y,p.z,0};};
             const auto graine=std::uint32_t(s.Theme.Hue*16777216.f)^
                 std::uint32_t(s.Span*16.f)^std::uint32_t(index)*0x9e3779b9u;
@@ -217,7 +313,13 @@ struct Scene {
                 }
             },fantome);
         }
+#ifdef RICOCHEY_TRIP
+        // Hors de son corps : pas de boîtiers de service vissés aux murs (des blocs unis à
+        // trait blanc, qui restaient tels quels jusqu'au niveau 4 : le contrôle les a relevés).
+        if(s.Status=="infini"&&!niche&&!jeu.enTrip()){
+#else
         if(s.Status=="infini"&&!niche){
+#endif
             // Le décor de service n'utilise pas de scènes répliquées.
             // Le seed géométrique change aussi densité, motifs et volumes.
             const uint32 cle=uint32(s.Theme.Hue*16777216.f)^uint32(s.Span*16.f)^uint32(index)*0x9e3779b9u;
@@ -276,6 +378,10 @@ struct Scene {
             const auto& g=s.Gates[i];
             float debut=base+g.Z, epaisseur=std::clamp(g.Thickness,40.f,700.f);
             if(debut+epaisseur<=visible||debut>std::min(hi,loin)) continue;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            const float sortie=vueAxiale?opaciteSortie(debut,debut+epaisseur,hi):1.f;
+            if(sortie<=0.f)continue; // Ne pas écrire de profondeur invisible.
+#endif
             auto& o=poser(Bloc,Porte,{0,0,debut},{1,1,1},couleurMur,slot);
             habiller(o);
             if(trameamiga::habillage(g)){
@@ -287,6 +393,9 @@ struct Scene {
             }
             o.angles.w=epaisseur; // profondeur du chambranle, pas un angle
             if(fondu)o.teinte.w=opaciteObstacle(vue.monde.z,camera,debut,debut+epaisseur);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+            o.teinte.w*=sortie;
+#endif
             objets.back().porte=int(portes.size());
             auto& choix=portes.emplace_back(PorteActive{slot*1000+i,w,h,epaisseur,{}});
             for(const auto& trou:g.Holes)
@@ -374,16 +483,34 @@ struct Scene {
             poser(Aimant,Fer,p,taille,{1,.08f,.05f,1},slot).angles=angles;
             poser(Embouts,Fer,p,taille,{.93f,.95f,1,1},slot).angles=angles;
         }
+#ifdef RICOCHEY_TRIP
+        // La fin remet du couloir derrière le joueur : son joint lumineux tombait juste au bord
+        // de l'image et y paraissait d'un coup (23 % de lumière en plus en une image).
+        if(!(jeu.enTrip()&&trip::courant().phase==trip::Phase::Fin&&slot==0))
+#endif
         for(float bord:{-1.f,1.f}) {
             poser(Bloc,Ligne,{bord*(w-4),0,hi-2},{8,2*h,4},rail,slot);
             poser(Bloc,Ligne,{0,bord*(h-4),hi-2},{2*w,8,4},rail,slot);
         }
     }
-    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true,Partie::VueSasMobile* suiviSasMobile=nullptr,bool ajusterPortrait=false){
+    void construire(const Partie& jeu,float largeur,float hauteur,bool palette,bool confort,const fx::Effets* effets=nullptr,bool fondu=true,bool profondeur=true,bool repere=true,bool spectacle=true,bool condensation=true,bool galeries=true,bool lodAtelier=true,Partie::VueSasMobile* suiviSasMobile=nullptr,bool ajusterPortrait=false,bool qualiteBasse=false,bool activerBaie=true){
         objets.clear();objets.reserve(70);portes.clear();
         reflet={};textures={};contactsSol={};
         const auto& e=jeu.etat();const auto& s=jeu.stage();
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        // L’axe d’Infini reste libre, y compris dans la présentation.
+        // Le réalisateur peut ensuite substituer un cadre extérieur à la Démo.
+        vueAxiale=e.Mode==ERicocheyRunMode::Infinite||(suiviSasMobile&&jeu.voyageLong());
+        if(vueAxiale&&suiviSasMobile)*suiviSasMobile={};
+        // Un arrêt contre la coque coupe le boost d'un coup. Employer
+        // la focale de base pour que cette coupure ne recule pas l’œil.
+        const auto focale=jeu.focale(confort||vueAxiale);
+        const auto oeilSecurise=vueAxiale?Partie::PointVue{0,0,e.Travel-focale}:
+            suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
+#else
+        const auto focale=jeu.focale(confort);
         const auto oeilSecurise=suiviSasMobile?jeu.vueJeuSecurisee(*suiviSasMobile,confort):jeu.vueSecurisee(confort);
+#endif
         float w=float(jeu.monde().X),h=float(jeu.monde().Y), r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         float energie=1.f;
         if(!confort){
@@ -391,18 +518,35 @@ struct Scene {
             if(lumiere=="pulse"||lumiere=="disco"||lumiere=="strobe")
                 energie+=.14f*std::sin(jeu.temps()*(lumiere=="pulse"?3.f:7.f));
         }
-        vue={{largeur,hauteur,ajusterPortrait?formatfenetre::focaleAffichee(jeu.focale(confort),
+        vue={{largeur,hauteur,ajusterPortrait?formatfenetre::focaleAffichee(focale,
              hauteur>0?double(largeur)/hauteur:1.,w,h,oeilSecurise.x,oeilSecurise.y,
-             e.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeilSecurise.z):jeu.focale(confort),jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
+             e.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeilSecurise.z):focale,jeu.temps()},{w,h,float(e.Travel),jeu.boost()},
              {e.FogTime>0?1.f:0.f,energie,float(palette),float(confort)},
              palette?V{.04f,.78f,1,1}:teinte(s.Theme,1,.82f),
              {float(oeilSecurise.x),float(oeilSecurise.y),float(oeilSecurise.z),0}};
-        const bool clair=(!jeu.arcade()&&e.Stage==0)||s.Theme.Light=="bright";
-        reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?1.f:0.f};
+#ifdef RICOCHEY_TRIP
+        // La fin : seule la caméra est aspirée en arrière ; la vitre et la boule restent où elles sont.
+        vue.oeil.z-=jeu.reculTrip(confort);
+        vue.projection.z*=imagetrip::ouvertureFin(trip::courant(),confort);
+        const bool astralTrip=imagetrip::astral(jeu.enTrip());
+#endif
+        const bool clair=(!jeu.arcade()&&jeu.departClair())||s.Theme.Light=="bright";
+        reflet.atmosphere={clair?.00016f:.00022f,std::clamp(e.FogTime/1.5f,0.f,1.f),clair?.64f:.55f,profondeur?(qualiteBasse?2.f:1.f):0.f};
         reflet.sections={s.Span,0,0,0};
-        section(jeu,s,e.Stage,0,0.f,fondu,repere,condensation,galeries,lodAtelier);
-        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere,condensation,galeries,lodAtelier);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        vue.oeil.w=float(jeu.debutVirageVoyage());
+#endif
+        section(jeu,s,e.Stage,0,0.f,fondu,repere,condensation,galeries,lodAtelier,qualiteBasse,activerBaie);
+        if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere,condensation,galeries,lodAtelier,qualiteBasse,activerBaie);
         reflet.sections.y=reflet.neon[1].w>0.f?1.f:0.f;
+#ifdef RICOCHEY_TRIP
+        // Quand le lieu d'un trip s'ouvre (niveau 4, envol, retour), un fond
+        // lointain ferme l'image derrière la dernière section : il montre
+        // l'autre monde, là où le jeu ne dessine rien.
+        // Hors de son corps, ce fond est toujours là : la clarté au bout, et les étoiles.
+        if(astralTrip||imagetrip::lieu(trip::courant()))
+            poser(Bloc,FondTrip,{vue.oeil.x,vue.oeil.y,vue.oeil.z+11900.f},{90000.f,60000.f,2.f},{0,0,0,1});
+#endif
         if(jeu.arcade()&&e.Stage==0){
             // Timonerie du vaisseau : écrans à tube encastrés, rails de
             // câblage, voyants et cartouches de données. Ce n'est pas une
@@ -459,9 +603,15 @@ struct Scene {
                 reflet.raquette={x,y,float(e.Travel)+d+60.f,confort?.56f:1.f};
                 reflet.glow=c;
             }
+            V bord=c;
+#ifdef RICOCHEY_ESSAI
+            // Le liseré du jeu mêle 16 % de blanc. Ici la couleur est la règle :
+            // on la compense pour retrouver exactement celle de la boule.
+            if(jeu.essai())bord={(c.x-.1536f)/.84f,(c.y-.1552f)/.84f,(c.z-.16f)/.84f,1};
+#endif
             for(float signe:{-1.f,1.f}){
-                poser(Bloc,Cadre,{x+signe*(a-b/2),y,float(e.Travel)+d},{b,a*2,d},c);
-                poser(Bloc,Cadre,{x,y+signe*(a-b/2),float(e.Travel)+d},{a*2,b,d},c);
+                poser(Bloc,Cadre,{x+signe*(a-b/2),y,float(e.Travel)+d},{b,a*2,d},bord);
+                poser(Bloc,Cadre,{x,y+signe*(a-b/2),float(e.Travel)+d},{a*2,b,d},bord);
             }
             c.w=FRicocheyOriginalArtSpec::PaddleGlassOpacity;
             poser(Bloc,Verre,{x,y,float(e.Travel)+d},{(a-b)*2,(a-b)*2,d},c);
@@ -484,6 +634,10 @@ struct Scene {
         if(e.bTwinActive) pad(e.TwinPaddle,{.12f,1,.45f,1},false);
         // Raquette réelle : verre froid et liseré constant, distinct des couleurs des bonus.
         V cadre=palette?V{.81f,.46f,.19f,1}:V{.14f,.57f,.72f,1};
+#ifdef RICOCHEY_ESSAI
+        // Le cadre porte la couleur que la vitre donnera à la boule.
+        if(const auto* m=jeu.essai()){const auto t=essai::teinte(int(m->etat().file[0]));cadre={t.r*.80f+.012f,t.g*.80f+.012f,t.b*.80f+.012f,1};}
+#endif
         if(effets&&!confort){
             const auto verre=effets->teintePalette({cadre.x,cadre.y,cadre.z,cadre.w});
             cadre.x=std::min(.82f,std::lerp(cadre.x,verre.x,.15f));
@@ -509,17 +663,44 @@ struct Scene {
             if(p.reste<=0)continue;
             const float distance=p.p.z-vue.oeil.z;
             if(distance<60||distance>9000)continue;
-            const float f=p.reste/p.duree, t=p.taille*(.35f+.65f*f);
+            // Le volume n'est que le support du point rond dessiné par le
+            // shader. Entrée progressive, sans surbrillance blanche HDR.
+            const float f=p.reste/p.duree;
+            const float t=p.taille*.64f*(.35f+.65f*f)*std::min(1.f,(p.duree-p.reste)/.045f);
+            if(t<.05f)continue;
+            const float intensite=.65f+.68f*f;
             poser(Bloc,Etincelle,{p.p.x,p.p.y,p.p.z},{t,t,t},
-                {p.c.x*9,p.c.y*9,p.c.z*9,1});
+                {p.c.x*intensite,p.c.y*intensite,p.c.z*intensite,1});
         }
-        // On sélectionne les ombres proches en profondeur, pour ne pas
-        // accumuler une boîte noire par objet opaque de toute la scène.
+        // On sélectionne les ombres proches en profondeur, en priorisant les
+        // corps mobiles (bille, billes supplémentaires, raquette) avec relâchement
+        // net en vol libre (aucune tache collée en altitude).
         constexpr float portee=4500.f;
+        const auto ajouterContact=[&](const Pose& p,bool prioritaire){
+            const int index=int(contactsSol.compteur.x);
+            if(index>=ContactsSol::Max)return;
+            const float hauteur=std::max(0.f,h-3.5f-(p.centre.y+p.taille.y*.5f));
+            const float relache=1.f-std::clamp((hauteur-60.f)/220.f,0.f,1.f);
+            const float poids=p.teinte.w*(prioritaire?.52f:.44f)*std::exp(-hauteur/165.f)*(relache*relache*(3.f-2.f*relache));
+            if(poids<=.008f)return;
+            const float rayon=std::max(p.taille.x*.56f,22.f)+hauteur*.16f;
+            const float prof=std::max(p.taille.z*.56f,22.f)+hauteur*.18f;
+            contactsSol.empreintes[index]={p.centre.x,p.centre.z,rayon,prof};
+            contactsSol.parametres[index]={poids,0,0,0};
+            contactsSol.compteur.x=float(index+1);
+        };
         for(const auto& objet:objets){
             const auto& p=objet.pose;
             const int mat=int(p.centre.w);
-            if(mat!=Chrome&&mat!=Porte&&mat!=Obstacle&&mat!=Fer)continue;
+            if(mat!=Chrome&&mat!=Cadre)continue;
+            const float d=p.centre.z-float(e.Travel);
+            if(d<-250||d>portee)continue;
+            ajouterContact(p,true);
+        }
+        for(const auto& objet:objets){
+            const auto& p=objet.pose;
+            const int mat=int(p.centre.w);
+            if(mat!=Porte&&mat!=Obstacle&&mat!=Fer)continue;
             const float d=p.centre.z-float(e.Travel);
             if(d<-250||d>portee)continue;
             const bool porte=mat==Porte;
@@ -541,17 +722,20 @@ struct Scene {
                     contactsSol.appuis.w+=1;
                 }
             }
-            const int index=int(contactsSol.compteur.x);
-            if(index>=ContactsSol::Max)continue;
-            float hauteur=std::max(0.f,h-3.5f-(p.centre.y+(porte?h:p.taille.y*.5f)));
-            float rayon=porte?w*.96f:std::max(p.taille.x*.54f,22.f)+hauteur*.14f;
-            float profondeur=porte?portes[objet.porte].epaisseur*.55f+45.f:
-                std::max(p.taille.z*.54f,22.f)+hauteur*.16f;
-            contactsSol.empreintes[index]={p.centre.x,p.centre.z+(porte?portes[objet.porte].epaisseur*.5f:0.f),rayon,profondeur};
-            contactsSol.parametres[index]={p.teinte.w*(porte?.45f:.44f*std::exp(-hauteur/220.f)),0,0,0};
-            contactsSol.compteur.x=float(index+1);
+            if(porte){
+                const int index=int(contactsSol.compteur.x);
+                if(index>=ContactsSol::Max)continue;
+                contactsSol.empreintes[index]={p.centre.x,p.centre.z+portes[objet.porte].epaisseur*.5f,
+                    w*.96f,portes[objet.porte].epaisseur*.55f+45.f};
+                contactsSol.parametres[index]={p.teinte.w*.45f,0,0,0};
+                contactsSol.compteur.x=float(index+1);
+            }else ajouterContact(p,false);
         }
+#ifdef RICOCHEY_TRIP
+        if(effets&&!astralTrip){ // plus de pare-brise : rien à fêler
+#else
         if(effets){
+#endif
             const float focale=vue.projection.z, proj=std::max(60.f,focale-24)/std::max(1.f,focale);
             unsigned indice=0;
             for(size_t i=0;i<effets->fissures.size();++i){

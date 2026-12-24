@@ -7,6 +7,11 @@ ses propres visuels, niveaux, sons et musiques.
 
 [Fiche Ricochey et téléchargements](https://index.estrasse.fr/jeux/ricochey/#versions)
 
+## Ricochey Trip
+
+Une variante à part, sur Mac : chaque objet attrapé emmène dans un autre monde, au rythme de la
+musique. [Présentation, commandes et avertissement](source/ferro/essai/trip/README.md).
+
 ## Deux façons de jouer
 
 - **Voyage Prisme** : 160 sections, sept chapitres et trois boss. Effacement,

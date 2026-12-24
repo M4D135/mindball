@@ -13,12 +13,18 @@ vertex Glyph tableau(uint id [[vertex_id]],constant float4& cadre [[buffer(0)]])
     float2 uv=coin[id%6];
     return {float4((cadre.xy+uv*cadre.zw)*float2(2,-2)+float2(-1,1),0,1),uv};
 }
+#ifdef RICOCHEY_TRIP
+// presence : 0..1, le panneau de fin d'un voyage arrive en fondu.
+fragment half4 pixel(Glyph f [[stage_in]],texture2d<half> image [[texture(0)]],constant float& presence [[buffer(2)]]){
+#else
+constant float presence=1.f;
 fragment half4 pixel(Glyph f [[stage_in]],texture2d<half> image [[texture(0)]]){
+#endif
     float4 couleur=float4(image.sample(bord,f.uv));
     if(couleur.a<=0)return half4(0);
     float3 c=clamp(couleur.rgb/couleur.a,0.f,1.f);
     float3 lin=select(c/12.92,pow((c+.055)/1.055,float3(2.4)),c>.04045);
-    return half4(half3(lin*couleur.a),half(couleur.a));
+    return half4(half3(lin*couleur.a),half(couleur.a))*half(presence);
 }
 
 kernel void halo(texture2d<half,access::sample> scene [[texture(0)]],
@@ -87,21 +93,25 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
                 marge=min(marge,max(d.x,d.y)-.018f);
             }
         }
-        const float force=exterieur*smoothstep(0.f,.117f,marge)*intensite;
+        const int variante=int(r.onde.w+.5f);
+        const bool rougeVision=variante==33;
+        const bool bleueVision=variante==34;
+        const bool dubVision=variante==35;
+        const float retenue=dubVision?.40f:bleueVision?.68f:rougeVision?.78f:1.f;
+        const float force=exterieur*smoothstep(0.f,.117f,marge)*intensite*retenue;
         if(force>.001f){
-            const float phase=r.onde.z;
+            const float phase=r.onde.z*(dubVision?.34f:bleueVision?.70f:1.f);
             const float2 normale=q/max(.001f,length(q));
             const float2 tangent=float2(-normale.y,normale.x);
             const float signature=saturate(max(r.onde.x,.96f*capsule));
             const float autoroute=saturate(r.onde.y);
             // Motifs distincts : respiration du dôme, plaques en cascade,
             // lentilles jumelles ou courants d'air qui replient les parois.
-            const int variante=int(r.onde.w+.5f);
             const int motif=variante%4;
 #if defined(RICOCHEY_QA_TRANSE_TEMOIN)
             const float distorsion=0.f;
 #else
-            const float distorsion=variante>=8?capsule:0.f;
+            const float distorsion=variante>=8&&variante<32?capsule:0.f;
 #endif
             const float densite=13.f+.47f*r.bonus.w;
             const float anneau=sin(distance*densite-phase*1.53f);
@@ -158,6 +168,21 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
                 figure=.67f*motifBas+.24f*motifHaut+.09f*sin(2.f*motifBas+expansion*3.1f);
                 pli=mix(pli,figure,.82f*capsule);
                 torsion=mix(torsion,motifHaut,.75f*capsule);
+            }
+            // La vision reste en périphérie et toutes les lectures sont
+            // ensuite bornées par les masques de bille, raquette et ouverture.
+            if(rougeVision){
+                const float facette=sin(13.f*abs(q.x)+26.f*q.y-phase*1.27f);
+                pli=.77f*(2.f*sqrt(.025f+.975f*facette*facette)-1.f);
+                torsion=facette*.25f;
+            }else if(bleueVision){
+                const float halo=cos(19.f*distance-phase*.83f);
+                pli=.32f*halo;
+                torsion=.52f*sin(8.f*q.y+phase*.67f);
+            }else if(dubVision){
+                pli=.23f*sin(7.f*q.y+phase*.94f);
+                torsion=.16f*cos(8.f*q.x-phase*.81f);
+                figure*=.46f;
             }
             const float radial=.020f*autoroute+signature*(.052f*r.bonus.x+(.084f+.115f*capsule)*pli);
             const float axial=signature*((.060f+.088f*capsule)*r.bonus.y*torsion)+.015f*autoroute*spirale;
@@ -224,23 +249,35 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
 // HDR déjà disponible sans copie ni nouvelle texture plein écran.
 fragment half4 verrePanneau(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)]],
                             constant float4& cadre [[buffer(0)]],
-                            constant float4& mesure [[buffer(1)]]){
-    const float2 taille=mesure.xy, px=1.f/float2(scene.get_width(),scene.get_height());
+                            constant float4& mesure [[buffer(1)]]
+#ifdef RICOCHEY_TRIP
+                            ,constant float& presence [[buffer(2)]]
+#endif
+                            ){
+    const float2 taille=mesure.xy, px=cadre.zw/taille; // un pixel de l'écran
     const float2 p=(f.uv-.5f)*taille;
     const float2 d=abs(p)-(taille*.5f-mesure.z);
     const float sd=length(max(d,0.f))+min(max(d.x,d.y),0.f)-mesure.z;
     const float masque=1.f-smoothstep(-1.25f,0.f,sd);
     if(masque<=0.f)return half4(0.f);
     const float epaule=smoothstep(-18.f,-1.f,sd);
-    const float2 direction=p/max(1.f,length(p));
-    const float2 uv=cadre.xy+f.uv*cadre.zw-direction*epaule*px*4.f;
-    float3 c=float3(scene.sample(bord,uv).rgb)*.32f;
-    const float2 dx=float2(6.f*px.x,0.f),dy=float2(0.f,6.f*px.y);
+    // Normale du bord arrondi, y compris au raccord des coins. Le verre
+    // réfracte le décor sans décaler le texte, composé ensuite par le HUD.
+    const float2 cote=max(d,0.f);
+    const float2 axe=d.x>d.y?float2(1.f,0.f):float2(0.f,1.f);
+    const float2 direction=sign(p)*(length(cote)>.001f?cote/max(.001f,length(cote)):axe);
+    const float2 uv=cadre.xy+f.uv*cadre.zw-direction*epaule*px*6.f;
+    // Diffusion en neuf points, poids séparables [1 2 1] / 4.
+    const float rayon=clamp(mesure.z*.24f,3.f,10.f);
+    const float2 dx=float2(rayon*px.x,0.f),dy=float2(0.f,rayon*px.y);
+    float3 c=float3(scene.sample(bord,uv).rgb)*.25f;
     c+=(float3(scene.sample(bord,uv-dx).rgb)+float3(scene.sample(bord,uv+dx).rgb)+
-        float3(scene.sample(bord,uv-dy).rgb)+float3(scene.sample(bord,uv+dy).rgb))*.17f;
+        float3(scene.sample(bord,uv-dy).rgb)+float3(scene.sample(bord,uv+dy).rgb))*.125f;
+    c+=(float3(scene.sample(bord,uv-dx-dy).rgb)+float3(scene.sample(bord,uv+dx-dy).rgb)+
+        float3(scene.sample(bord,uv-dx+dy).rgb)+float3(scene.sample(bord,uv+dx+dy).rgb))*.0625f;
     c*=exp2(mesure.w);
     c=(c*(2.51f*c+.03f))/(c*(2.43f*c+.59f)+.14f);
     const float l=dot(c,float3(.2126f,.7152f,.0722f));
     c=mix(c,float3(l),.38f)*.38f+float3(.025f,.045f,.058f);
-    return half4(half3(c*masque),half(masque));
+    return half4(half3(c*masque),half(masque))*half(presence);
 }

@@ -1,0 +1,35 @@
+#!/bin/bash
+# filmer.sh <dossier des films> <nom>... : films de 60 images par seconde pour le contrôle des éclairs, hors écran.
+#   Noms : prisme dub enfer enfer-rates rates ouverture-penombre-fin ; avec -confort à la fin, le même en Confort ;
+#   avec -musique, le même avec la vraie musique, mixée en silence et jetée (TRIP_FILM_MUSIQUE=1) ; avec -plein,
+#   à la taille du plein écran (mettre DUREE : une image pèse 5 Mo) ; avec -habitue, une main plus rapide que celle du débutant ;
+#   avec -s6, départ à la section 6, là où cinq cloisons bougent. Les suffixes se cumulent : prisme-habitue-confort.
+# DUREE : secondes de jeu, pour un essai plus court. Toutes les parties commencent au même instant et se rejouent à l'identique.
+# Images de 1024 x 662 pixels (vue de 512 x 331 points), au rapport du plein écran d'un MacBook.
+# APP : application à filmer (par défaut $A de env.sh). Un film fini laisse <nom>.fait ; on ne le refait pas.
+set -u
+. "$(cd "$(dirname "$0")" && pwd)/env.sh"
+export CFFIXED_USER_HOME=${MAISON:-$T/domicile/eclairs}; mkdir -p "$CFFIXED_USER_HOME"
+APP=${APP:-$A}; F=$1; shift; mkdir -p "$F"
+libre() { while pgrep -f '^/Users/[^/]*/Downloads/Ricochey[A-Za-z ]*\.app/Contents/MacOS/' > /dev/null; do sleep 10; done; } # une partie est en cours : on attend
+for nom in "$@"; do
+  [ -f "$F/$nom.fait" ] && continue
+  for essai in 1 2 3; do
+    libre
+    rm -rf "${F:?}/${nom:?}"
+    ( case $nom in *-confort*) export TRIP_CONFORT=1;; esac
+      case $nom in *-musique*) export TRIP_FILM_MUSIQUE=1;; esac
+      V="${VUE:-512 331}"; case $nom in *-plein*) V="1710 1107";; esac
+      P="--pilote debutant-souris"
+      case $nom in *-s6*) export TRIP_SECTION=6;; esac
+      case $nom in
+        prisme*) s="prisme 60";; dub*) s="dub 60";; enfer-rates*) export TRIP_RATE=4; s="enfer 30"; P="";; enfer*) s="enfer 60";;
+        rates*) s="rates 60";; ouverture*) export TRIP_FONDU_FIN=1 TRIP_OUVERTURE=1 TRIP_FUIT=1; s="libre 14"; P="";;
+        *) echo "nom inconnu : $nom"; exit 9;; esac
+      case $nom in *-habitue*) P="--pilote habitue-souris";; esac
+      [ -n "${DUREE:-}" ] && s="${s% *} $DUREE"
+      "$APP" --photos "$F/$nom" $s 0.0167 $V $P > "$F/$nom.journal" 2>&1 )
+    code=$?; echo "$(date +%T) $nom essai $essai : code $code, $(ls "$F/$nom" | wc -l | tr -d ' ') images"
+    [ $code = 0 ] && { touch "$F/$nom.fait"; break; }
+  done
+done

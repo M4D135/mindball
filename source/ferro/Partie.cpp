@@ -2,9 +2,13 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#ifdef RICOCHEY_ESSAI
+#include "essai/Semis.hpp"
+#endif
 #include "VolumeObstacle.hpp"
 #include "VolumeSphereMobile.hpp"
 #include "VolumeBrique.hpp"
+#include "BilleTenue.hpp"
 #include "VolumeBriqueMobile.hpp"
 #include "VolumeBumper.hpp"
 #include "Infini.hpp"
@@ -18,6 +22,7 @@
 #include "TrameAmiga.hpp"
 #include <cstdlib>
 #include "CloisonBriques.hpp"
+#include "DemoCronus.hpp"
 #include "RicocheyAutoPilotBrain.h"
 #include "RicocheyOriginalArtSpec.h"
 
@@ -38,7 +43,7 @@ constexpr uint8 GateInsideForward = 1;
 constexpr uint8 GateAfter = 2;
 ContactVisuel ancrer(ContactVisuel c,const FRicocheyStageData& section,
                      double decalage,int secteur,FVector2D monde,
-                     const FRicocheyGateData* porte=nullptr,bool electrique=false)
+                     const FRicocheyGateData* porte=nullptr,bool electrique=false,int indice=-1)
 {
     const double z=c.profondeur-decalage;
     double avant=std::max(0.,section.Span-z),arriere=std::max(0.,z);
@@ -46,7 +51,7 @@ ContactVisuel ancrer(ContactVisuel c,const FRicocheyStageData& section,
         if(g.Z<=z)arriere=std::min(arriere,z-g.Z);
         else avant=std::min(avant,g.Z-z);
     }
-    c.origine={section.Theme.Wall,secteur,float(std::clamp(avant+arriere,600.,12000.)),.18f,electrique};
+    c.origine={section.Theme.Wall,secteur,float(std::clamp(avant+arriere,600.,12000.)),.18f,electrique,indice};
     if(porte){
         float aire=0.f;
         for(const auto& h:porte->Holes){
@@ -76,6 +81,28 @@ uint64 nouvelleGraine(){
 }
 constexpr uint8 GateInsideReverse = 3;
 }
+
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/MursTrip.hpp"
+namespace {
+// Le couloir de l'essai « Ricochey Trip » : les secteurs du jeu, leurs vraies cloisons, leurs ouvertures et
+// leurs obstacles, sans bonus (essai/trip/MursTrip.hpp). « libre » : rien (l'envol, la fin).
+FRicocheyStageData sectionTrip(uint64 index,bool libre){
+    auto s=infini::secteur(index,jeutrip::kGraine,false);
+    s.PowerUps.Reset();s.Magnets.Reset();
+    s.Theme.GalerieAbyssale=s.Theme.AtelierMagnetique=s.Theme.ArcadeFantome=s.Theme.BaieSpatiale=false;
+    s.Theme.AtelierMusical=0; // une seule musique de base : c'est le trip qui la change
+    // Une seule lumière pour tout l'essai. Le jeu règle l'exposition sur ce thème, sans fondu :
+    // passer d'une section « normal » à une section « dark » faisait sauter l'image de 10 %
+    // en une image (contrôle, image 1670 du film ; 24 % en Enfer). Jamais blanc non plus.
+    s.Theme.Light="normal";
+    if(index<=uint64(jeutrip::kPremiere))murstrip::premiere(s);
+    else murstrip::adoucir(s,int(std::min<uint64>(index-uint64(jeutrip::kPremiere),1000)));
+    if(libre){s.Gates.Reset();s.Obstacles.Reset();}
+    return s;
+}
+}
+#endif
 
 bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
 {
@@ -113,6 +140,7 @@ bool Partie::demarrerInfini(uint64 graine,int premiere,int difficulte,bool prese
 #endif
     PointVoyageLoot.reset();
     VitrineDemoLoot=false;
+    Presentation90=false;
     LootEnVol=!presentation;
     PositionInfini=uint64(std::clamp(premiere,0,1000000000));
     DifficulteInfini=difficulte;
@@ -480,6 +508,76 @@ bool Partie::demarrerPresentation(int difficulte,bool rapide){
     return true;
 }
 
+bool Partie::demarrerPresentation90(int difficulte,bool rapide){
+    // Réutilise Infini et CloisonBriques sans altérer ni Voyage ni Infini.
+    Bareme=ERicocheyBareme::Ferro;
+    if(!demarrerInfini(democronus::graine,0,difficulte))return false;
+    Presentation90=true;
+    // Secteur 0 : Infini d'ouverture habillé par la baie orbitale (visuel seul).
+    LevelPack.Stage(0).Theme.BaieSpatiale=true;
+    // Secteur 1 : vraie cloison destructible Alternateur (briques cassables + capsules).
+    LevelPack.Stage(1)=democronus::secteurCloison();
+    croisiereRapide(rapide);
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    JournalPresentationQA=true;
+#endif
+    return true;
+}
+
+std::pair<double,double> Partie::curseurDepuisRaquette(FVector2D paddle,double largeur,double hauteur){
+    return democronus::curseurDepuisRaquette(paddle,largeur,hauteur);
+}
+
+FRicocheyInputFrame Partie::pilotePresentation90() const{
+    auto commande=pilotePresentation();
+    const auto& e=etat();
+    const auto& s=stage();
+    if(cloisonbriques::presente(s)&&!cloisonbriques::prisme(s)){
+        // Entrée strictement légale devant la cloison de 9 briques :
+        // retient l'avance devant le mur tant que la cellule centrale (#4)
+        // n'est pas brisée par la bille, puis franchit la brèche et collecte
+        // la capsule bouclier réellement dévoilée derrière le mur.
+        const int centreIdx=cloisonbriques::dependance(s,0);
+        const bool centreLibre=centreIdx>=0&&casse(centreIdx);
+        if(!centreLibre){
+            if(e.Travel>2280.0)commande.bAdvance=false;
+            commande.bBoost=false;
+            // Centrer doucement la frappe vers la brique centrale (0,0) au renvoi.
+            if(e.BallDepth<320.0&&e.BallDepthVelocity<0.0&&!e.bBallStuck){
+                constexpr float dt=static_cast<float>(FRicocheySimulation::FixedDeltaSeconds);
+                const auto m=monde();
+                const double r=demiRaquette();
+                const double rx=std::max(40.,m.X-r), ry=std::max(40.,m.Y-r);
+                const auto axe=[&](double depart,float but,double demi){
+                    const float pasMax=FRicocheyAutoPilotBrain::HumanPaddleSpeed*dt/static_cast<float>(std::max(40.,demi));
+                    return static_cast<float>(std::clamp(depart+std::clamp(double(but)-depart,-double(pasMax),double(pasMax)),-1.0,1.0));
+                };
+                // Décaler la raquette sur le bord opposé à (0,0) pour renvoyer
+                // la bille droit sur la brique centrale #4, strictement via commandes légales.
+                const double bx=e.Ball.X, by=e.Ball.Y;
+                const float cibleX=float(std::clamp(bx+(bx>0.03?0.26:bx<-0.03?-0.26:0.0),-0.95,0.95));
+                const float cibleY=float(std::clamp(by+(by>0.03?0.26:by<-0.03?-0.26:0.0),-0.95,0.95));
+                commande.PaddleX=axe(e.Paddle.X,cibleX,rx);
+                commande.PaddleY=axe(e.Paddle.Y,cibleY,ry);
+            }
+        }else if(e.Travel>2850.0&&e.Travel<3520.0&&e.BallDepth>480.0&&!e.bBallStuck){
+            // Aligner la raquette dans la brèche centrale pour ramasser la capsule dévoilée.
+            constexpr float dt=static_cast<float>(FRicocheySimulation::FixedDeltaSeconds);
+            const auto m=monde();
+            const double r=demiRaquette();
+            const double rx=std::max(40.,m.X-r), ry=std::max(40.,m.Y-r);
+            const auto axe=[&](double depart,float but,double demi){
+                const float pasMax=FRicocheyAutoPilotBrain::HumanPaddleSpeed*dt/static_cast<float>(std::max(40.,demi));
+                return static_cast<float>(std::clamp(depart+std::clamp(double(but)-depart,-double(pasMax),double(pasMax)),-1.0,1.0));
+            };
+            commande.PaddleX=axe(e.Paddle.X,0.f,rx);
+            commande.PaddleY=axe(e.Paddle.Y,0.f,ry);
+            commande.bAdvance=true;
+        }
+    }
+    return commande;
+}
+
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 bool Partie::demarrerPresentationInterne(bool capsules){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
@@ -587,6 +685,12 @@ FRicocheyInputFrame Partie::pilotePresentation() const{
 
 void Partie::rejouer()
 {
+#ifdef RICOCHEY_ESSAI
+    if(Essai){demarrerEssai(Essai->graine(),Essai->etat().salle);return;}
+#endif
+#ifdef RICOCHEY_TRIP
+    if(Trip.actif){const auto bilan=Trip.bilan;demarrerTrip(true);Trip.bilan=bilan;++Trip.bilan.parties;return;}
+#endif
     if(SalleArcade){if(VoyageLong)demarrerVoyage(Victoire?0:chapitreVoyage(CurrentStageIndex),PolariteVoyage);else demarrerArcade();return;}
     if(etat().Mode==ERicocheyRunMode::Infinite){demarrerInfini(nouvelleGraine(),0,DifficulteInfini);return;}
     // RestartAfterGameOver conserve l'horloge, la difficulté et le générateur.
@@ -619,13 +723,22 @@ FRicocheyInputFrame Partie::pilote() const
     commande.PaddleY = axe(e.Paddle.Y, cible.PaddleY, DemiMonde.Y);
     commande.bAdvance = cible.bAdvance;
     commande.bBoost = cible.bBoost;
+    // Quand la même face intercepte deux retours sans prise, avancer
+    // juste assez pour replacer la raquette devant le point de contact.
+    if(!SalleArcade && e.Mode==ERicocheyRunMode::Infinite && RetoursBloques>=2 && e.Travel<PlanRetour &&
+       !e.bBallStuck && !e.bServiceDiffere)commande.bAdvance=true;
     return commande;
 }
 
 int Partie::obstructionDemo() const
 {
     // L'œil avance au milieu du tunnel, en retrait de la raquette.
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Le contrôle de la présentation suit le recul réel du cockpit Infini.
+    const double oeil=etat().Travel-focale(etat().Mode==ERicocheyRunMode::Infinite);
+#else
     const double oeil=etat().Travel-focale();
+#endif
     const double marge=std::clamp(40.0+etat().Speed*.11,40.0,220.0);
     const auto bloque=[&](const FRicocheyStageData& s,double origine,bool courant){
         for(const auto& g:s.Gates){
@@ -924,6 +1037,9 @@ void Partie::dimensions(FVector2D demiMonde)
 void Partie::fenetre(double largeur, double hauteur)
 {
     if (!(largeur > 0 && hauteur > 0)) return;
+#ifdef RICOCHEY_ESSAI
+    if (Essai) { dimensions({essai::demiLargeur, essai::demiHauteur}); return; }
+#endif
     if (largeur < hauteur)
         dimensions({360, 480});
     else
@@ -974,7 +1090,9 @@ const FRicocheyStageData* Partie::suivant() const
 }
 
 bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
-                       double debut,double fin,bool stricte) const{
+                       double debut,double fin,bool stricte,FVector2D* poussee) const{
+    // La collecte utilise aussi la corde stricte, sans bille à transporter.
+    const bool tenue=collee&&!stricte;
     const auto m=monde();
     const auto mondeXY=[&](FVector2D p){
         return FVector2D(p.X*std::max(40.,m.X-BallRadius),-p.Y*std::max(40.,m.Y-BallRadius));
@@ -1006,7 +1124,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
             const auto ouverte=[&](const FRicocheyHoleData& h,double f){
                 const auto p=a+(b-a)*f;
                 return FRicocheyLevelPack::OpeningAdmits(
-                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,0.f);
+                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,tenue?BallRadius:0.f);
             };
             if(collee){
                 // Deux ouvertures disjointes ne permettent pas un saut
@@ -1072,6 +1190,28 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                 if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile){
                     if(stricte)return false;
                     continue;
+                }
+                if(tenue&&(briqueFixe||briqueMobile)){
+                    // Ne pas se contenter des extrémités, ni du centre.
+                    // Subdiviser la trajectoire relative des caisses mobiles
+                    // au même pas que les sondes temporelles ci-dessous.
+                    const auto relatif=[&](double f){
+                        const auto p=a+(b-a)*f;
+                        return local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
+                                     centre,{p.X,p.Y,std::lerp(z0,z1,f)});
+                    };
+                    const int n=briqueMobile?8:1;
+                    auto u=relatif(lo);
+                    for(int i=1;i<=n;++i){
+                        const auto v=relatif(std::lerp(lo,hi,double(i)/n));
+                        if(bille_tenue::longe(o,u,v,BallRadius)){
+                            if(poussee&&briqueMobile)
+                                *poussee=FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(1.),m)-
+                                         FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(0.),m);
+                            return false;
+                        }
+                        u=v;
+                    }
                 }
                 if(collee&&o.Mode!="fixed"){
                     const auto dedans=[&](P p){
@@ -1144,10 +1284,17 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     Simulation.ClearEvents();
     ContactsVisuels.Reset();
     if (perdu() || Victoire || !LevelPack.IsValidIndex(CurrentStageIndex)) return;
+#ifdef RICOCHEY_ESSAI
+    if (Essai) { pasEssai(entree); return; }
+#endif
     auto commandes = entree;
     commandes.bGodMode = false;
+#ifdef RICOCHEY_TRIP
+    const bool abriAvant=Trip.actif&&Trip.abri;
+    if(Trip.actif)avantPasTrip(commandes);
+#endif
     if(chocCoque()>.08f)commandes.bBoost=false;
-    if(SalleArcade&&!SortieArcade&&etat().Travel>=1570.0){
+    if(avanceSuspendue()){
         // Plateau d'adresse : on continue de renvoyer la bille, mais la
         // raquette ne peut pas dépasser les cibles encore fermées.
         commandes.bBoost=commandes.bAdvance=false;
@@ -1184,6 +1331,108 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             if(commandes.TravelLimit<0||limite<commandes.TravelLimit)commandes.TravelLimit=limite;
         }
         if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
+#ifdef RICOCHEY_TRIP
+        bool retenu=false,vitreDevant=false; // arrêté devant une cloison ; sa vitre est devant l'ouverture
+        double faceRetenue=0.;
+        const bool reperes=Trip.actif&&!Trip.abri&&!trip::horsJeu(trip::courant());
+        if(reperes){
+            // Essai, deux règles aux cloisons (contrôle : rafales de renvois collé au mur, et
+            // boule servie dans la matière qui n'en repartait plus) :
+            // 1. tant que la boule est de son côté, on n'approche une cloison de plus près que
+            //    kGardeCloison que si la vitre est devant l'ouverture ET si la boule est en train
+            //    d'y passer elle aussi ; sinon il freine sans à-coup et s'arrête là. (La vitre
+            //    seule ne suffisait pas : la boule tapait le mur juste à côté et revenait en
+            //    rafale, et le trip montait sans vrai échange.)
+            // 2. une ouverture se franchit d'un trait : tant que la vitre est dans l'épaisseur
+            //    de la cloison, ou lancée dans les deux derniers mètres derrière la boule, il
+            //    avance seul. Personne ne reste arrêté dans un mur, ni le nez dessus.
+            const auto m=monde();
+            const double demi=demiRaquette();
+            // TRIP_GARDE=<cm> : essayer une autre distance sans recompiler.
+            static const double garde=std::getenv("TRIP_GARDE")?std::atof(std::getenv("TRIP_GARDE")):double(jeutrip::kGardeCloison);
+            const FVector2D xy{avant.Paddle.X*std::max(40.,m.X-demi),-avant.Paddle.Y*std::max(40.,m.Y-demi)};
+            const double z=avant.Travel+1.;
+            // Que devient l'échange s'il s'approche maintenant ? Les prochains pas de la boule, tels que
+            // la simulation les fera (StepBallPhysics : dérive de côté, effet, rebonds aux parois, demi-tour
+            // au fond), et les siens s'il avance. Vrai : la boule passe par l'ouverture, ou elle est déjà de
+            // l'autre côté, et elle n'en revient pas avant qu'il ait traversé. Une boule qui le rattraperait à
+            // un mètre du mur, ou dans l'ouverture, repartirait en rafale contre lui.
+            const auto libre=[&](const FRicocheyGateData& g,double face,double dos){
+                const auto& loi=Simulation.loisTrip();
+                constexpr float dt=float(FRicocheySimulation::FixedDeltaSeconds);
+                const float db=dt*loi.rythme;
+                if(avant.bBallStuck||avant.bServiceDiffere||loi.rythme<=0.f)return false;
+                const float amorti=std::pow(.965f,loi.rythme);
+                FVector2D q=avant.Ball,v=avant.BallVelocity,effet=avant.BallSpin;
+                double vue=avant.BallDepth,vz=avant.BallDepthVelocity,moi=avant.Travel,allure=avant.Speed;
+                bool passee=avant.Travel+avant.BallDepth>face-BallRadius,rentre=false; // rentre : au retour, déjà dans l'ouverture
+                for(int i=1;i<=420;++i){
+                    allure=std::min(500.*loi.rythme,allure+1300.*dt);
+                    v+=effet*db;effet*=amorti;
+                    q+=v*float((.52+allure*.00022)*db);
+                    if(std::abs(q.X)>.92f){q.X=FMath::Clamp(q.X,-.92f,.92f);v.X=-v.X;}
+                    if(std::abs(q.Y)>.78f){q.Y=FMath::Clamp(q.Y,-.78f,.78f);v.Y=-v.Y;}
+                    moi+=allure*dt;
+                    if(moi>dos+BallRadius)return passee; // il a traversé
+                    vue+=vz*db-allure*dt;
+                    if(vue>=loi.fond){vue=loi.fond;vz=-std::abs(vz);}
+                    const double z=moi+vue;
+                    if(z>=face-BallRadius&&z<=dos+BallRadius){
+                        const FVector2D b{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+                        // Huit centimètres de prudence : elle doit passer franchement, pas en frôlant le bord.
+                        const float quand=float((double(avant.Tick)+i)*FRicocheySimulation::FixedDeltaSeconds),large=BallRadius+(vz<0.?-8.f:8.f);
+                        bool entre=false;
+                        for(const auto& h:g.Holes)
+                            entre|=FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(h,quand,m),b,large);
+                        if(!entre)
+                            {if(!rentre)return passee;} // à l'aller, elle tape le mur ; au retour, elle reste derrière
+                        else{passee=true;rentre=vz<0.;}
+                        if(vz<0.&&vue<=0.)return false; // elle le rattrape dans l'ouverture : elle taperait ses bords
+                    }else if(vz<0.&&z<face-BallRadius)return false; // elle revient de ce côté-ci avant qu'il soit passé
+                }
+                return passee;
+            };
+            double sortie=-1.,arret=-1.; // fin de l'épaisseur où il se trouve ; point d'arrêt le plus proche
+            bool freiner=false;
+            for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+                if(!niveau)continue;
+                for(const auto& g:niveau->Gates){
+                    if(g.bBreakable&&g.Holes.IsEmpty())continue;
+                    const double face=origine+g.Z,dos=face+std::clamp(g.Thickness,40.f,700.f);
+                    if(z>dos+BallRadius+2.||face-garde>avant.Travel+160.)continue;
+                    if(z>face-BallRadius-2.){sortie=std::max(sortie,dos+BallRadius+4.);continue;}
+                    // La boule est passée de l'autre côté : il peut la suivre, sinon elle
+                    // rebondirait longtemps derrière la cloison sans revenir. Si elle revient déjà par
+                    // l'ouverture, il l'attend, tant qu'il peut encore s'arrêter à deux mètres du mur.
+                    const bool derriere=!avant.bBallStuck&&!avant.bServiceDiffere&&avant.Travel+avant.BallDepth>face-BallRadius;
+                    const bool engage=derriere&&face-avant.Travel-double(avant.Speed)*avant.Speed/2600.<200.;
+                    if(engage&&avant.Speed>5.f){sortie=std::max(sortie,dos+BallRadius+4.);continue;}
+                    if(engage||(derriere&&libre(g,face,dos)))continue;
+                    bool devant=false;
+                    for(const auto& h:g.Holes)
+                        devant|=FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(h,temps(),m),xy,BallRadius);
+                    if(devant&&libre(g,face,dos))continue;
+                    const double ici=std::max(avant.Travel,face-garde);
+                    if(arret<0||ici<arret){arret=ici;faceRetenue=face;vitreDevant=devant;}
+                }
+            }
+            if(sortie>=0){
+                // Dans l'épaisseur d'une cloison : il la traverse, quoi que demande la suivante
+                // (deux cloisons proches l'arrêtaient dans la première, où aucune boule ne peut être servie).
+                if(!avant.bBallStuck){
+                    Simulation.loisTrip().croisiere=500.f*Simulation.loisTrip().rythme;
+                    if(commandes.TravelLimit>=0)commandes.TravelLimit=std::max(commandes.TravelLimit,sortie);
+                }
+            }else if(arret>=0){
+                // Arrêté là, il doit comprendre ce qu'il attend : le bord de l'ouverture le dit (jeutrip::reperer).
+                retenu=arret-avant.Travel<40.;
+                if(arret-avant.Travel<double(avant.Speed)*avant.Speed/2600.+double(avant.Speed)/60.+1.)freiner=true;
+                if(commandes.TravelLimit<0||arret<commandes.TravelLimit)commandes.TravelLimit=arret;
+            }
+            if(freiner)commandes.bAdvance=false;
+        }
+        jeutrip::reperer(Trip,reperes,retenu,vitreDevant,float(faceRetenue),float(avant.Travel),float(FRicocheySimulation::FixedDeltaSeconds));
+#endif
     }
     if(!PoseForcee){
         commandes.ContexteRaquette=this;
@@ -1212,9 +1461,58 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
         return true;
     };
-    if(!PoseForcee&&avant.bBallStuck){
-        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D b,double z1){
-            return static_cast<const Partie*>(ctx)->champLibre(a,z0,b,z1,true);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    if(!PoseForcee&&voyageLong())commandes.ServiceHorsObstacle=[](const void* ctx,FVector2D q,double z){
+        // Le centre peut être à l'air libre alors que la bille touche
+        // encore un obstacle mobile. Réutiliser la même enveloppe qu'en
+        // vol au tick du service. Aucun changement des vrais renvois.
+        const auto& p=*static_cast<const Partie*>(ctx);
+        const auto m=p.monde();
+        const FVector2D xy{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
+        for(const auto& [niveau,origine]:{std::pair{&p.stage(),0.},std::pair{p.suivant(),double(p.stage().Span)}}){
+            if(!niveau)continue;
+            for(int i=0;i<niveau->Obstacles.Num();++i){
+                const auto& o=niveau->Obstacles[i];
+                if(o.Mode!="move_ab"||p.casse(i,origine!=0.))continue;
+                const double face=origine+o.Z,dos=face+std::clamp(o.Depth,10.f,700.f);
+                if(z>face-BallRadius&&z<dos+BallRadius&&p.BallHitsObstacle(o,xy,p.temps(),m))return false;
+            }
+        }
+        return true;
+    };
+#endif
+    if(!PoseForcee&&(avant.bBallStuck||avant.GlueArmTime>0.f)){
+        commandes.ContactBilleCollee=[](const void* ctx,FVector2D a,double z0,FVector2D& b,double z1){
+            const auto& p=*static_cast<const Partie*>(ctx);
+            if(p.champLibre(a,z0,b,z1,true))return true;
+            b=a;
+            // Une caisse peut avancer sur le point retenu. Accompagner son
+            // déplacement seulement si la seconde corde est elle-même libre.
+            // La raquette reste sous le contrôle du joueur et le tir attend.
+            FVector2D delta{};
+            if(!p.champLibre(a,z0,a,z1,true,0.,1.,false,&delta)&&delta.Size()>0.){
+                const auto m=p.monde();
+                const double x=std::max(40.,m.X-BallRadius),y=std::max(40.,m.Y-BallRadius);
+                const auto repli=a+FVector2D(delta.X/x,-delta.Y/y);
+                const FVector2D limite{std::clamp(repli.X,-.92,.92),std::clamp(repli.Y,-.78,.78)};
+                const auto possible=[&](FVector2D q){
+                    return std::abs(q.X)<=.92&&std::abs(q.Y)<=.78&&p.champLibre(a,z0,q,z1,true);
+                };
+                if(possible(limite))b=limite;
+                else if(!(limite==repli)){
+                    // La face oblique pousse contre la paroi. Chercher un
+                    // glissement court le long de celle-ci, en vérifiant
+                    // chaque trajet entier. Ne jamais téléporter au-delà.
+                    const FVector2D tangent=limite.X!=repli.X?FVector2D(0.,1./y):FVector2D(1./x,0.);
+                    const double maximum=std::min(BallRadius*.25,6.*delta.Size());
+                    for(int i=1;i<=4;++i){
+                        const auto d=tangent*(maximum*i/4.);
+                        if(possible(limite+d)){b=limite+d;break;}
+                        if(possible(limite-d)){b=limite-d;break;}
+                    }
+                }
+            }
+            return false;
         };
     }
     // À bout portant, l'arrêt de la sphère peut précéder le débouché du
@@ -1262,6 +1560,14 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             }
         }
     }
+#ifdef RICOCHEY_TRIP
+    if(Trip.actif&&!Trip.abri&&!PoseForcee){
+        const auto depart=etat();
+        recalerTraverseesTrip();
+        Simulation.StepFixed(commandes);
+        bordsOuvertureTrip(depart);
+    }else
+#endif
     Simulation.StepFixed(commandes);
     // Instantané indispensable : résoudre un impact déplace la balle dans
     // la simulation alors que les autres contacts lisent encore la trajectoire.
@@ -1285,7 +1591,37 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
     }
     const int sectionAvant=CurrentStageIndex;
+#ifdef RICOCHEY_TRIP
+    if(abriAvant){
+        // À l'abri, la boule n'est pas en vol : aucun rebond sur le décor.
+        auto a=avant,b=apres;a.bServiceDiffere=b.bServiceDiffere=true;
+        ProcessStageProgress(a,b);
+    }else
+#endif
     ProcessStageProgress(avant, apres);
+    // Observer les vrais rebonds de la bille principale au dos d'un
+    // sas validé, sans supposer que la porte de devant est ouverte.
+    if(!SalleArcade && etat().Mode==ERicocheyRunMode::Infinite){
+        const auto& e=etat();
+        if(e.Travel>=PlanRetour || (e.Speed>0.f && RetoursBloques<2) ||
+           e.bBallStuck || e.bServiceDiffere || e.Lives<avant.Lives || e.Volleys!=avant.Volleys)
+            RetoursBloques=0;
+        if(sectionAvant==CurrentStageIndex && e.Speed==0.f && GateTraversalStates.IsValidIndex(PorteTouchee) &&
+           avant.BallDepthVelocity<0.f && e.BallDepthVelocity>0.f &&
+           (GateTraversalStates[PorteTouchee]&(GateScoredMask|GateLocationMask))==(GateScoredMask|GateAfter)){
+            const auto& g=stage().Gates[PorteTouchee];
+            const double plan=double(g.Z)+std::clamp(g.Thickness,40.f,700.f)+BallRadius;
+            // Réserver le geste aux retours presque axiaux. À l'échelle
+            // de référence du pilote, la dérive en une seconde doit
+            // rester sous le rayon. Un tir latéral peut se libérer seul.
+            const double vx=e.BallVelocity.X*std::max(40.,DemiMonde.X-BallRadius);
+            const double vy=e.BallVelocity.Y*std::max(40.,DemiMonde.Y-BallRadius);
+            if(e.Travel>=plan-BallRadius && e.Travel<plan && vx*vx+vy*vy<BallRadius*BallRadius){
+                RetoursBloques=(plan==PlanRetour)?std::min(RetoursBloques+1,2):1;
+                PlanRetour=plan;
+            }
+        }
+    }
     // Seulement au raccord : les prises après l'entrée ne peuvent pas à la
     // fois compter au score et réapparaître en rechargeant ce secteur.
     if(PointVoyageLoot&&(CurrentStageIndex!=sectionAvant||victoire())&&!perdu())
@@ -1314,6 +1650,9 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         }
         SortieArcade=t>=1.f;
     }
+#ifdef RICOCHEY_TRIP
+    if(Trip.actif)apresPasTrip();
+#endif
 }
 
 void Partie::collecterEnVol(const FRicocheySimulationState& avant,const FRicocheySimulationState& preCollision,bool autoriseRaquette){
@@ -1418,18 +1757,43 @@ void Partie::AdvanceStage()
     // de la même section physique, même si les coordonnées basculent ici.
     auto passage=std::move(Apercu);
     const bool raccordVerifie=passage.indice==indiceSuivant();
+    double avance=0.;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Le pas a déjà déplacé le vaisseau et les billes au-delà du raccord.
+    // Conserver cette fraction de pas dans le nouveau repère du Voyage.
+    if(voyageLong()){
+        avance=std::max(0.,etat().Travel-double(stage().Span));
+        if(debutVirageVoyage()>0.)Simulation.raccorderVitesseVirage(CurrentStageIndex==0);
+    }
+#endif
+#ifdef RICOCHEY_TRIP
+    const float spanQuitte=stage().Span;
+    if(Trip.actif)avance=std::max(0.,etat().Travel-double(spanQuitte));
+#endif
     CurrentStageIndex = prochain;
+#ifdef RICOCHEY_TRIP
+    if(Trip.actif){
+        // Même roulement à deux places que l'Infini. Le vol garde sa fraction de pas.
+        ++PositionInfini;
+        Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)),avance);
+        const auto phase=trip::courant().phase;
+        LevelPack.Stage(1-CurrentStageIndex)=sectionTrip(PositionInfini+1,
+            phase==trip::Phase::Envol||phase==trip::Phase::Fin);
+        decalerTrip(spanQuitte);
+    }else
+#endif
     if(etat().Mode==ERicocheyRunMode::Infinite){
         ++PositionInfini;
         Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)));
         auto& futur=LevelPack.Stage(1-CurrentStageIndex);
         futur=infini::secteur(PositionInfini+1,GraineInfini);
+        if(Presentation90&&((PositionInfini+1)%2u==0u))futur.Theme.BaieSpatiale=true;
         if(LootEnVol){
             if(VitrineDemoLoot)lootvol::placer(futur,GraineInfini,PositionInfini+1);
             else lootvol::placerInfini(futur,GraineInfini,PositionInfini+1);
         }
         if(VitrineDemoLoot)vitrinedemo::ajouter(futur,int(PositionInfini+1),LargeurVitrine);
-    }else Simulation.AdvanceToStage(CurrentStageIndex);
+    }else Simulation.AdvanceToStage(CurrentStageIndex,avance);
     // Les indices d'impact du pas précédent n'ont pas de sens dans la section suivante.
     PorteTouchee = ObstacleTouche = -1;
     PoseForcee=false;
@@ -1486,8 +1850,29 @@ void Partie::preparerApercu(bool conserver)
     }
 }
 
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "VirageVoyage.hpp"
+double Partie::debutVirageVoyage() const{
+    if(!voyageLong()||CurrentStageIndex>1||!LevelPack.IsValidIndex(1))return 0.;
+    const auto& s=LevelPack.Stage(1);
+    if(s.Gates.Num()!=4||s.Gates[1].Id!="l01_g01"||s.Gates[2].Id!="l01_g02"||
+       s.Magnets.Num()!=0)return 0.;
+    const double dos=s.Gates[1].Z+std::clamp(s.Gates[1].Thickness,40.f,700.f);
+    const double face=s.Gates[2].Z;
+    if(face-dos<viragevoyage::longueur+360.)return 0.;
+    for(const auto& o:s.Obstacles)if(o.Z+o.Depth>dos&&o.Z<face)return 0.;
+    // La section d'entrée affiche déjà le premier épisode dans son aperçu.
+    return (CurrentStageIndex==0?double(stage().Span):0.)+(dos+face-viragevoyage::longueur)*.5;
+}
+#endif
+
 void Partie::ResetGateTraversalState()
 {
+    RetoursBloques=0;
+    PlanRetour=0.;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    Simulation.virageVoyage(CurrentStageIndex==1?debutVirageVoyage():0.);
+#endif
     if (!LevelPack.IsValidIndex(CurrentStageIndex))
     {
         GateTraversalStates.Reset();
@@ -1717,7 +2102,7 @@ void Partie::ProcessStageProgress(
                     const double surface=std::clamp(ContactDepth+(bReflectForward?-BallRadius-.5:BallRadius+.5),Front,Back);
                     ContactsVisuels.Add(ancrer({ContactVisuel::Porte,
                         FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface},
-                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
+                        Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate,false,GateIndex));
                     bResolvedHit = true;
                 };
 
@@ -1861,14 +2246,20 @@ void Partie::ProcessStageProgress(
                     const ContactVisuel contact{ContactVisuel::Obstacle,
                         FMath::Lerp(Previous.Ball,Current.Ball,float(alpha)),ContactDepth,surface};
                     // Le bonus perce détruit les obstacles ordinaires sans rebond.
-                    if (Simulation.GetState().PierceTime > 0.0f
+                    // Essai des trips : tout contre la vitre, l'obstacle éclate et la boule continue (murstrip::kPercer).
+#ifdef RICOCHEY_TRIP
+                    const bool bPres = Trip.actif && Front - Current.Travel < murstrip::kPercer;
+#else
+                    constexpr bool bPres = false;
+#endif
+                    if ((Simulation.GetState().PierceTime > 0.0f || bPres)
                         && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
                     {
                         vies[ObstacleIndex] = 0;
                         casses[ObstacleIndex] = true;
                         Simulation.RegisterBrickDamage(true);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Casse,contact.bille,contact.profondeur,contact.surface},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,false,ObstacleIndex));
                         SetLocation(bForward ? GateAfter : GateBefore);
                         bResolvedHit = true;
                         return;
@@ -1890,7 +2281,7 @@ void Partie::ProcessStageProgress(
                     ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:contact.genre,
                         contact.bille,contact.profondeur,contact.surface},Section,Offset,
                         Current.Stage+(Offset!=0.),WorldHalf,nullptr,
-                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase),ObstacleIndex));
                     bResolvedHit = true;
                 };
 
@@ -2032,7 +2423,7 @@ void Partie::ProcessStageProgress(
                         auto touche=ExtraPointAt(Plane);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Porte,{touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
                             -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius)},Plane,bFwd?Front:Back},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,&Gate,false,GateIndex));
                         bResolvedExtra = true;
                     }
                 }
@@ -2068,7 +2459,7 @@ void Partie::ProcessStageProgress(
                         casses[ObstacleIndex] = true;
                         Simulation.RegisterBrickDamage(true);
                         ContactsVisuels.Add(ancrer({ContactVisuel::Casse,bille,Plane,bFwd?Front:Back},
-                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf));
+                            Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,false,ObstacleIndex));
                         bResolvedExtra = true;
                         continue;
                     }
@@ -2083,7 +2474,7 @@ void Partie::ProcessStageProgress(
                     }
                     ContactsVisuels.Add(ancrer({bJustBroken?ContactVisuel::Casse:ContactVisuel::Obstacle,bille,Plane,bFwd?Front:Back},
                         Section,Offset,Current.Stage+(Offset!=0.),WorldHalf,nullptr,
-                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase)));
+                        Obstacle.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase),ObstacleIndex));
                     Simulation.ResolveExtraBallLongitudinalHit(
                         ExtraIndex,
                         bFwd ? Front - BallRadius - 0.5 : Back + BallRadius + 0.5,
@@ -2105,6 +2496,10 @@ void Partie::ProcessStageProgress(
 
     // Figer la défaite à la dernière image du jeu. Un nouvel appel à pas()
     // vide les événements sans republier la mort ni avancer la simulation.
+#ifdef RICOCHEY_TRIP
+    // Pendant la fin, le couloir remis derrière le joueur ne compte pas comme une section franchie.
+    if (Trip.actif && trip::courant().phase == trip::Phase::Fin) return;
+#endif
     if (!perdu() && Current.Travel >= Stage.Span) AdvanceStage();
 }
 
@@ -2142,3 +2537,7 @@ bool Partie::BallHitsObstacle(
         WorldHalf,
         BallRadius);
 }
+
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/PartieTrip.inl"
+#endif

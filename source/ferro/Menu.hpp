@@ -13,6 +13,9 @@ enum class Action {
     Aucune, Mode, Jouer, Arcade, Carte, CarteJouer, Options, Aide, Retour, Orientation,
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
     Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini, NouveauVoyage, Demonstration, CroisiereRapide, VoyageV3
+#ifdef RICOCHEY_TRIP
+    , Avertissement // valeur : avertissement::Choix
+#endif
 };
 struct Clic {
     Action action = Action::Aucune;
@@ -31,6 +34,10 @@ struct Etat {
     bool nouveauRecord = false, infini = true, avance = false, boost = false;
     bool demo = false, croisiereRapide = false, planExterieurDemo = false;
     bool reduireTransparence = false, aideEnPause = false;
+#ifdef RICOCHEY_TRIP
+    int avertissement = 0, langueAvertissement = 0; // l'écran d'avertissement : avertissement::Place ; sa langue, celle de macOS
+    bool pleineDefinition = false; // essai : N, l'image du jeu à la définition de l'écran (plus lourde)
+#endif
     int repriseVoyage=-1;
     bool voyageNonSauve=false;
     bool routeVoyageV3=false;
@@ -67,20 +74,31 @@ public:
     void tempsEffets(float dt);
     void pas(const Partie& jeu); // après chaque pas, même si la vue affiche à 60 Hz
     Clic clic(double x, double y) const;
+    Clic presser(double x,double y);
+    void relacher(){appui=CGRectZero;}
     bool tabuler(Ecran courant,int direction,Vol vol);
     Clic confirmerFocus(Ecran courant) const;
     void effacerFocus(){focusIndex=-1;}
+#ifdef RICOCHEY_TRIP
+    // Ce que la souris et le clavier changent au dessin (voir l'affichage de l'essai dans Mac.mm).
+    std::array<double,6> marque() const{
+        return {double(focusIndex),double(ecranZones),appui.origin.x,appui.origin.y,appui.size.width,appui.size.height};
+    }
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     // Stimulus visuel isolé : ne touche ni au score ni à la simulation.
+    static void bandeauQA(CGContextRef ctx,double x,double y,double largeur,const char* libelle,const Etat& etat);
     void signalMaxQA(){impact=danger=victoire=1.f;}
 #endif
 private:
+    Clic chercher(double x,double y,CGRect* cible) const;
     bool clavier(const Clic&) const;
     void dessinerFocus(CGContextRef) const;
     struct Zone { CGRect rect; Clic clic; };
     std::vector<Zone> zones;
     Ecran ecranZones=Ecran::Titre;
     int focusIndex=-1;
+    CGRect appui=CGRectZero;
     consignevoyage::Rappel rappel;
     int dernierStage = -1, dernierScore = 0, dernierCombo = 0;
     float impact = 0, danger = 0, victoire = 0;

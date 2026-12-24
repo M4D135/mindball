@@ -33,6 +33,13 @@ struct Cycle {
         if(!active_)return false;
         active_=presentation_=false;return true;
     }
+    // Prise en main directe de la démo sans retour au titre ni saut d'état.
+    bool prendreEnMain(double maintenant){
+        if(!active_||!presentation_)return false;
+        entree_=maintenant;
+        active_=presentation_=false;
+        return true;
+    }
     bool aRendre(double maintenant,bool partieTerminee) const{
         return active_&&(partieTerminee||(!presentation_&&maintenant-debut_>Duree));
     }

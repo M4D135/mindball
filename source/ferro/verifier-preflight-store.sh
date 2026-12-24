@@ -4,7 +4,11 @@ set -euo pipefail
 app="$1"
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-[[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == fr.estrasse.ricochey.ferro ]]
+# Bash 3.2 ne quitte pas forcément sur un test [[ … ]] isolé sous set -e.
+[[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == fr.estrasse.ricochey.ferro ]] || {
+    echo "Identifiant de distribution incorrect. Le profil de test doit rester isolé." >&2
+    exit 2
+}
 /usr/bin/codesign --verify --deep --strict "$app"
 # Les codesign récents écrivent par défaut une vue lisible « [Dict] »
 # qui n'est pas un plist. Exiger explicitement la représentation XML.

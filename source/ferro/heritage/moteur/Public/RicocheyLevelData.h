@@ -122,6 +122,7 @@ struct RICOCHEY_API FRicocheyStageTheme
     bool GalerieAbyssale = false;
     bool AtelierMagnetique = false;
     bool ArcadeFantome = false;
+    bool BaieSpatiale = false; // Fenêtre orbitale FERRO (visuel seul, hors RNG/collision)
     int32 AtelierMusical = -1; // Grammaire FERRO d’Infini ; absent des packs historiques.
 
     FLinearColor MainColor(float Value = 1.0f) const;

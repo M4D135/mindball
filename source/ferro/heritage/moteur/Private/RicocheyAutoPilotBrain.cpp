@@ -421,6 +421,28 @@ FRicocheyBrainInput FRicocheyAutoPilotBrain::ComputeInput(
             }
         }
 
+        // A la paroi, tir direct et miroir ont la meme longueur. Un dernier
+        // bit de sinf sur le coulisseau peut inverser le choix d'AimVelocity.
+        // Garder le creneau et la phase float d'EffectiveOpening, mais evaluer
+        // le sinus en double pour la seule cible de visee sur cet axe.
+        // En Infini, une fraction de pixel loin du bord peut aussi changer
+        // un renvoi après de nombreux secteurs. Ne pas modifier la physique.
+        if (Gate.Holes.Num() == 1 && Gate.Holes[0].Mode == TEXT("slider"))
+        {
+            const auto& Hole = Gate.Holes[0];
+            const bool bVertical = Hole.Axis == TEXT("y");
+            if (State.Mode == ERicocheyRunMode::Infinite ||
+                (bVertical ? FMath::Abs(Landing.Y) == BallBoundY : FMath::Abs(Landing.X) == BallBoundX))
+            {
+                auto Opening = FRicocheyLevelPack::AdaptOpeningToWorld(Hole, WorldHalfExtents);
+                const float Period = Hole.Period != 0.0f ? Hole.Period : 3.0f;
+                const float Phase = 2.0f * PI / Period * AimTime + Hole.Phase;
+                const float Wave = static_cast<float>(FMath::Sin(static_cast<double>(Phase)));
+                (bVertical ? Opening.Y : Opening.X) += Opening.Amplitude * Wave;
+                TargetAuthored = FRicocheyLevelPack::OpeningPassCenter(Opening);
+            }
+        }
+
         const float TargetNormX = FMath::Clamp(
             static_cast<float>(TargetAuthored.X) / ScaleX, -BallBoundX, BallBoundX);
         const float TargetNormY = FMath::Clamp(
@@ -536,6 +558,24 @@ FRicocheyBrainInput FRicocheyAutoPilotBrain::ComputeInput(
         && FMath::Abs(State.BallVelocity.Y) < AntiPinLateralSpeed)
     {
         Input.PaddleX += (State.Tick / 8) % 2 == 0 ? AntiPinOffset : -AntiPinOffset;
+    }
+
+    // À l’arrêt devant une ouverture, une prise en butée peut
+    // renvoyer la balle au même point. Chercher la bande du côté de
+    // la butée en ramenant la raquette vers l’intérieur du tunnel.
+    // Garder la cible à l’aller aussi pour préparer le retour. Il faut
+    // au moins un diamètre entre la raquette et la porte pour ce geste.
+    if (State.Mode == ERicocheyRunMode::Infinite && bNearUnpassedWall &&
+        State.Speed == 0.0f && Stage.Gates[GateIndex].Z - State.Travel >= 2.f * GameBallRadius &&
+        !Stage.Gates[GateIndex].Holes.IsEmpty())
+    {
+        const auto ViserParLaBande = [Coverage](float& Commande, float Point, float Limite)
+        {
+            if (FMath::Abs(Point) >= Limite && FMath::Abs(Commande) >= 1.0f && Commande * Point > 0.0f)
+                Commande = (Point - FMath::Sign(Point) * (Coverage * CatchNetRatio)) / Limite;
+        };
+        ViserParLaBande(Input.PaddleX, LandingWorldX, PaddleLimX);
+        ViserParLaBande(Input.PaddleY, LandingWorldY, PaddleLimY);
     }
 
     // Sortie TOUJOURS bornee.

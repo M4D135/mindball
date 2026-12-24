@@ -2,9 +2,13 @@
 # Contrôle de livraison seulement : ne signe, ne publie et ne soumet rien.
 set -euo pipefail
 app="$1"
-[[ -d "$app" ]]
+[[ -d "$app" ]] || { echo "Application introuvable." >&2; exit 2; }
 plist="$app/Contents/Info.plist"
-[[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist") == fr.estrasse.ricochey.ferro ]]
+# Bash 3.2 ne quitte pas forcément sur un test [[ … ]] isolé sous set -e.
+[[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist") == fr.estrasse.ricochey.ferro ]] || {
+    echo "Identifiant de distribution incorrect. Le profil de test doit rester isolé." >&2
+    exit 2
+}
 version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$plist")
 /usr/bin/codesign --verify --deep --strict "$app"
 meta=$(/usr/bin/codesign -dvv "$app" 2>&1)

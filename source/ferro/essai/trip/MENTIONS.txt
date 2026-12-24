@@ -1,0 +1,39 @@
+RICOCHEY TRIP : MENTIONS TIERCES
+
+Le jeu, ses images, ses nuanceurs, ses musiques et ses niveaux sont ceux du projet Ricochey.
+Il contient aussi les éléments suivants, utilisés selon leur licence.
+
+
+1. « Hash without Sine », de David Hoskins (https://www.shadertoy.com/view/4djSRW)
+
+Petites fonctions de hasard, reprises ou adaptées dans Trip.metal (tripHash), Enfer.metal
+(ch_hash, g_h22), Semis.metal (hasard) et Composition.metal. Licence MIT :
+
+Copyright (c) 2014 David Hoskins.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+2. Bibliothèque standard de Rust (https://www.rust-lang.org)
+
+Copyright (c) The Rust Project Developers (https://thanks.rust-lang.org).
+Double licence MIT ou Apache 2.0, au choix ; utilisée ici selon la licence MIT, dont le texte
+est celui reproduit ci-dessus. Tables Unicode : Copyright (c) 1991-2024 Unicode, Inc.,
+licence Unicode 3.0 (https://www.unicode.org/license.txt).
+Détail : https://github.com/rust-lang/rust/blob/master/COPYRIGHT

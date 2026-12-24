@@ -22,9 +22,13 @@ struct RICOCHEY_API FRicocheyInputFrame
     // l'occlusion avant son, volée, score ou modification d'une balle.
     bool (*ContactRaquette)(const void*,FVector2D,double,FVector2D,double)=nullptr;
     bool (*SortieSphereLibre)(const void*,FVector2D,double)=nullptr;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    // Une remise en jeu ne peut pas naître en contact avec un obstacle mobile.
+    bool (*ServiceHorsObstacle)(const void*,FVector2D,double)=nullptr;
+#endif
     const void* ContexteRaquette=nullptr;
-    // Déplacement tenu, avant publication de sa nouvelle position.
-    bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D,double)=nullptr;
+    // En sortie, position tenue autorisée. Un refus interdit toute relance.
+    bool (*ContactBilleCollee)(const void*,FVector2D,double,FVector2D&,double)=nullptr;
 #endif
 };
 
@@ -86,6 +90,10 @@ struct RICOCHEY_API FRicocheySimEventRecord
     int32 Combo = 0;
     int32 Aux = 0;
     bool bClutch = false;
+#ifdef RICOCHEY_TRIP
+    // La boule a vraiment rebondi sur une vitre : ni service, ni colle.
+    bool bVraiRenvoi = false;
+#endif
 };
 
 // Donnees de stage injectees dans la simulation (bonus et aimants actifs).
@@ -186,11 +194,15 @@ public:
     void Reset(const FString& Seed, ERicocheyRunMode Mode,
         ERicocheyBareme Bareme=ERicocheyBareme::Oracle);
     ERicocheyBareme GetBareme() const { return Bareme; }
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    void virageVoyage(double debut){DebutVirage=debut;}
+    void raccorderVitesseVirage(bool entrer);
+#endif
     void StepFixed(const FRicocheyInputFrame& Input);
     void ResetStage(int32 StageIndex, bool bKeepScore = true);
     // Passage de stage vivant (oracle Godot) : bonus de temps 100 pts/s,
     // report plafonne a 12 s, recharge de vies en fin de chapitre.
-    void AdvanceToStage(int32 StageIndex);
+    void AdvanceToStage(int32 StageIndex,double avance=0.);
     // Franchissement du dernier stage d'un episode : bonus de temps + Win.
     void RegisterRunWin();
     // Degats de brique (75 pts) et casse (100 pts), scores via x2.
@@ -259,6 +271,42 @@ public:
     }
 #endif
     const FRicocheySimulationState& GetState() const { return State; }
+#ifdef RICOCHEY_TRIP
+    // Essai « Ricochey Trip ». La partie lit trip::courant() et pose ces lois ;
+    // la simulation les applique. Tout est neutre tant que « actif » est faux.
+    struct LoisTrip {
+        bool actif = false;       // ni vies ni chronomètre ; un raté attend puis rend une boule
+        float rythme = 1.0f;      // allure de la boule (trip::facteurBoule), tant que la loi dure
+        int32 vitres = 1;         // 1, 2 (miroir gauche-droite) ou 4 (et haut-bas)
+        bool abri = false;        // envol : la boule n'est plus en jeu, la partie la tient
+        float attente = 0.0f;     // s avant la nouvelle boule sur la vitre
+        float tenue = 2.0f;       // s de boule tenue avant le départ seul
+        float fond = 3400.0f;     // cm : où la boule fait demi-tour sans mur
+        float croisiere = -1.0f;  // cm/s : le vaisseau avance seul ; négatif : commandes du joueur
+        int32 palier = 1;         // section de référence pour les vitesses et la taille de la vitre
+        // Réglages de départ de l'atelier « main humaine » (essai/trip/humain/Reglages.hpp).
+        float vitesse = 0.0f;     // cm/s : vitesse de la boule en profondeur, constante ; 0 : celle du palier
+        float vitre = 0.0f;       // cm : côté de la vitre ; 0 : celle du palier
+        float angle = 1.0f;       // part de la vitesse de côté d'origine que la vitre donne à chaque renvoi
+        int32 contactsGenes = 0;  // essais : renvois faits alors qu'une cloison occupait le plan de la vitre
+        float biais = 0.50f;      // vitesse de côté de la boule servie, à l'échelle du moteur : 0,50 la décale de 2,3 m
+                                  // en un aller-retour (la vitre en couvre 1,65 de chaque côté ; avant : 0,30, soit 1,4 m)
+        int32 services = 0;       // boules déjà servies : chacune part dans une autre direction
+    };
+    LoisTrip& loisTrip() { return Trip; }
+    const LoisTrip& loisTrip() const { return Trip; }
+    // Boule posée sur la vitre : part au clic, ou seule après « tenue ».
+    void tenirBouleTrip();
+    // Centre d'une vitre jumelle, normalisé comme Paddle. i : 1 à vitres-1.
+    FVector2D vitreJumelleTrip(int32 i) const;
+#endif
+#ifdef RICOCHEY_ESSAI
+    // L'essai joue dans son propre moteur et reflète ici son état.
+    FRicocheySimulationState& etatEssai() { return State; }
+    void emettreEssai(ERicocheySimEvent Type,const FVector2D& Ball,float Depth,float Strength,bool bClutch,int32 Aux){
+        Emit(Type,Ball,Depth,Strength,bClutch,Aux);
+    }
+#endif
     uint64 Fingerprint() const;
     // Fingerprint restreint a la trajectoire pure : stable quand seuls le
     // barème de score, les vies ou les timers cosmetiques evoluent.
@@ -327,6 +375,14 @@ private:
     void ServirEnZoneLibre(const FRicocheyInputFrame& Input);
     void ResetBallOnPaddle();
 
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+    double DebutVirage=0.;
+#endif
+#ifdef RICOCHEY_TRIP
+    LoisTrip Trip;
+    bool RenvoiJumelleTrip(const FRicocheyInputFrame& Input);
+    void MarquerRenvoiTrip();
+#endif
     FRicocheySimulationState State;
     TArray<FRicocheySimEventRecord> Events;
     TArray<FRicocheySimPowerUp> PowerUps;

@@ -262,10 +262,12 @@ static float3 solideAstral(Solide s,TripPoint p,constant TripU& t){
         d=min(d,abs(length(m)-1.f));
     }
     const float g=p.grain/R,trait=exp(-pow(d/max(.045f,.8f*g),2.f))*min(1.f,.075f/max(g,.02f));
-    c=c*(1.f-.35f*exp(-d*7.f))+mix(AST_CLARTE,float3(1.f),.25f)*((.20f+.34f*cote)*min(trait,1.f));
+    // Quand il file sous l'œil, le dessin fond dans sa moyenne : le solide devient laiteux, ses arêtes s'adoucissent.
+    const float flou=.8f*p.file,vif=1.f-.7f*p.file;
+    c=c*(1.f-.35f*mix(exp(-d*7.f),.52f,flou))+mix(AST_CLARTE,float3(1.f),.25f)*((.20f+.34f*cote)*mix(min(trait,1.f),.44f,flou));
     const float bord=solideArete(s);
-    c+=mix(AST_CLARTE,AST_ARGENT,.4f)*(.62f*exp(-bord/max(2.6f,1.2f*p.grain))+.10f*exp(-bord/16.f));
-    c+=mix(AST_ARGENT,vive,.25f)*(.62f*pow(1.f-face,2.6f));
+    c+=mix(AST_CLARTE,AST_ARGENT,.4f)*(.62f*vif*exp(-bord/max(2.6f,1.2f*p.grain))+.10f*exp(-bord/16.f));
+    c+=mix(AST_ARGENT,vive,.25f)*(.62f*mix(1.f,vif,.5f)*pow(1.f-face,2.6f));
     return c*(.94f+.06f*sin(p.horloge*1.3f+s.graine*40.f));
 }
 // Prisme : un cristal taillé. La normale est celle de grandes facettes.
@@ -422,7 +424,7 @@ float3 tripSolide(float3 monde,float3 normale,float3 oeil,float2 demi,float3 cen
     p.temps=calme?0.f:t.temps;p.battement=calme?0.f:t.battement;p.mesure=calme?0.f:t.mesure;p.niveau=n;p.crete=etat.y;p.sorte=4;
     p.grain=t.reglages.y*dist/max(abs(dot(p.regard,normale)),.30f);
     p.oeil=oeil;p.boule=t.boule.xyz;p.rayon=t.boule.w;p.lanterne=t.lanterne;p.feu=t.feu.x;p.chose=t.chose;
-    p.chemin=t.chemin;p.horloge=t.horloge;p.calme=t.confort;
+    p.chemin=t.chemin;p.horloge=t.horloge;p.calme=t.confort;p.file=tripFile(dist,t);
     Solide s;
     s.angles=angles;s.taille=max(taille,float3(1.f));
     s.local=solideRetour(monde-centre,angles);s.u=2.f*s.local/s.taille;s.nl=normalize(solideRetour(normale,angles));

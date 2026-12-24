@@ -45,6 +45,7 @@ L'application est créée dans `sortie/Ricochey Trip.app`.
 
 - `JeuTrip.hpp`, `PartieTrip.inl` : les règles propres au voyage, au pas fixe de 1/120 s.
 - `Trip.metal`, `Prisme.metal`, `Dub.metal`, `Enfer.metal`, `Astral.metal`, `Murs.metal`, `Voile.metal` : les images.
+- `Garde.metal`, `Garde.hpp` : le garde-fou contre les éclairs. Là où l'image clignoterait trop, elle laisse une traînée.
 - `son/` : la musique et les bruits. `../semis/` : une petite bibliothèque Rust, sans dépendance.
 - `outils/` : robots joueurs, films, mesure des éclairs. [ECLAIRS.md](../../../../ECLAIRS.md) donne les chiffres et leurs limites.
 - [MENTIONS.txt](MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.

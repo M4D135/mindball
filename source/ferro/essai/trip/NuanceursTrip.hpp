@@ -65,6 +65,15 @@ inline id<MTLLibrary> nuanceurJeu(id<MTLDevice> gpu, MTLCompileOptions* options)
     if (!lib) throw std::runtime_error(erreur.localizedDescription.UTF8String);
     return lib;
 }
+// La composition du jeu, suivie du garde-fou contre les éclairs.
+inline id<MTLLibrary> nuanceurComposition(id<MTLDevice> gpu, MTLCompileOptions* options) {
+    NSString* choix = NSProcessInfo.processInfo.environment[@"RICOCHEY_TRIP_NUANCEURS"];
+    NSError* erreur = nil;
+    auto lib = [gpu newLibraryWithSource:[sourceNuanceur(@"Composition", nil) stringByAppendingString:sourceNuanceur(@"Garde", [choix isEqualToString:@"non"] ? nil : choix)]
+                                 options:optionsTrip(options) error:&erreur];
+    if (!lib) throw std::runtime_error(erreur.localizedDescription.UTF8String);
+    return lib;
+}
 // Les deux passes de Voile.metal : présences à demi-définition (couleur et distance), puis l'image.
 inline void pipelinesVoile(id<MTLDevice> gpu, id<MTLLibrary> lib, __strong id<MTLRenderPipelineState> presences[6],
                            __strong id<MTLRenderPipelineState>& voile) {
@@ -109,7 +118,7 @@ inline void prechauffer(id<MTLDevice> gpu) {
         const Chrono chrono{"tous les programmes"};
         if (@available(macOS 13.3, *)) gpu.shouldMaximizeConcurrentCompilation = YES;
         auto jeu = nuanceurJeu(gpu, nil);
-        auto composition = shader(gpu, @"Composition", optionsTrip(nil));
+        auto composition = nuanceurComposition(gpu, nil);
         auto semis = shader(gpu, @"Semis");
         const NSUInteger ech = [gpu supportsTextureSampleCount:4] ? 4 : 1;
         const bool variantes = [gpu supportsFamily:MTLGPUFamilyApple7];
@@ -127,6 +136,10 @@ inline void prechauffer(id<MTLDevice> gpu) {
             programme(gpu, composition, @"tableau", @"pixel", true);
             programme(gpu, composition, @"tableau", @"verrePanneau", true);
             programme(gpu, composition, @"tableau", @"etalonner", false);
+        });
+        for (NSString* n in composition.functionNames) if ([n hasPrefix:@"garde"]) aFaire.push_back([=] { // Garde.hpp
+            NSError* erreur = nil;
+            if (![gpu newComputePipelineStateWithFunction:[composition newFunctionWithName:n] error:&erreur]) throw std::runtime_error(erreur.localizedDescription.UTF8String);
         });
         aFaire.push_back([=] { // les pièces de verre de l'essai des couleurs (Cristaux.hpp), préparées elles aussi par la vue
             for (NSUInteger e : {ech, NSUInteger(1)}) for (NSString* n in @[@"cristal", @"eclat", @"boule", @"trait", @"repere"])

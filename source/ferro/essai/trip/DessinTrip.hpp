@@ -50,7 +50,9 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     }
     for(const auto& m:t.eclats){
         if(m.reste<=0.f||m.z<sc.vue.oeil.z+30.f)continue;
-        const float u=std::clamp(m.reste/(.55f*kVieEclat),0.f,1.f),k=m.taille*u*(2.f-u);
+        const float u=std::clamp(m.reste/(.55f*kVieEclat),0.f,1.f);
+        const float loin=std::clamp((m.z-sc.vue.oeil.z-kEclatPres)/(kEclatLoin-kEclatPres),0.f,1.f);
+        const float k=m.taille*u*(2.f-u)*(1.f-(1.f-kEclatReste)*t.allure*(1.f-loin));
         constexpr Forme formes[]{Pyramide,Bloc,Bille};
         auto& p=sc.poser(formes[m.forme],Obstacle,{m.x,m.y,m.z},{k,k*1.2f,k*.8f},{1,1,1,1},secteur(m.z));
         const float a=m.tour*(kVieEclat-m.reste);

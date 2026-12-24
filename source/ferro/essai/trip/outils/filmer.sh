@@ -3,7 +3,8 @@
 #   Noms : prisme dub enfer enfer-rates rates ouverture-penombre-fin ; avec -confort à la fin, le même en Confort ;
 #   avec -musique, le même avec la vraie musique, mixée en silence et jetée (TRIP_FILM_MUSIQUE=1) ; avec -plein,
 #   à la taille du plein écran (mettre DUREE : une image pèse 5 Mo) ; avec -habitue, une main plus rapide que celle du débutant ;
-#   avec -s6, départ à la section 6, là où cinq cloisons bougent. Les suffixes se cumulent : prisme-habitue-confort.
+#   avec -s6 ou -s11, départ à cette section ; avec -secoue3 ou -secoue4, une main qui secoue la vitre, trois ou quatre
+#   aller-retour par seconde ; avec -sans, sans le garde-fou (Garde.metal). Les suffixes se cumulent : prisme-habitue-confort.
 # DUREE : secondes de jeu, pour un essai plus court. Toutes les parties commencent au même instant et se rejouent à l'identique.
 # Images de 1024 x 662 pixels (vue de 512 x 331 points), au rapport du plein écran d'un MacBook.
 # APP : application à filmer (par défaut $A de env.sh). Un film fini laisse <nom>.fait ; on ne le refait pas.
@@ -21,7 +22,9 @@ for nom in "$@"; do
       case $nom in *-musique*) export TRIP_FILM_MUSIQUE=1;; esac
       V="${VUE:-512 331}"; case $nom in *-plein*) V="1710 1107";; esac
       P="--pilote debutant-souris"
-      case $nom in *-s6*) export TRIP_SECTION=6;; esac
+      case $nom in *-s6*) export TRIP_SECTION=6;; *-s11*) export TRIP_SECTION=11;; esac
+      case $nom in *-secoue3*) export TRIP_SECOUE=3;; *-secoue4*) export TRIP_SECOUE=4;; esac
+      case $nom in *-sans*) export TRIP_ANTI_ECLAIRS=non;; esac
       case $nom in
         prisme*) s="prisme 60";; dub*) s="dub 60";; enfer-rates*) export TRIP_RATE=4; s="enfer 30"; P="";; enfer*) s="enfer 60";;
         rates*) s="rates 60";; ouverture*) export TRIP_FONDU_FIN=1 TRIP_OUVERTURE=1 TRIP_FUIT=1; s="libre 14"; P="";;

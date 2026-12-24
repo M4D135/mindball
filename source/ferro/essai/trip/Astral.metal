@@ -1515,8 +1515,9 @@ float4 astralPresence(TripVue v,constant TripU& t,thread float& prof){
         if(k.w>-.5f){
             const float dist=k.z-v.oeil.z,eclat=(1.f-smoothstep(4200.f,6200.f,dist))*smoothstep(60.f,320.f,dist);
             // Le mandala de verre qui cercle l'ouverture. Ovale et losange : la figure ronde ou carrée, étirée.
+            // Il fond quand on plonge dedans : ses pétales, tout près de l'œil, défileraient trop vite (tripFile).
             if(eclat>.002f){
-                astF_ACadre m;m.eclat=eclat*(1.f-.55f*t.penombre);
+                astF_ACadre m;m.eclat=eclat*(1.f-.55f*t.penombre)*(1.f-.85f*tripFile(dist,t));
                 m.teinte=mix(float3(1.f,.88f,.76f),vive,.12f);m.teinte2=mix(float3(.58f,.70f,1.f),vive,.12f);
                 const float2 b=t.baie[i].xy;
                 float3 oo=o-float3(k.x,-k.y,k.z),dd=d;

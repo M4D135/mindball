@@ -51,9 +51,14 @@ static float hashPixel(float2 p){
     v+=dot(v,v.yzx+33.33f);
     return fract((v.x+v.y)*v.z);
 }
+#ifdef RICOCHEY_TRIP
+// La même image, que le garde-fou contre les éclairs lit avant qu'elle soit montrée (essai/trip/Garde.metal, avec « etalonner »).
+static float3 imageFinie(Glyph f,texture2d<half> scene,texture2d<half> lumiere,constant Reglage& r){
+#else
 fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)]],
                         texture2d<half> lumiere [[texture(1)]],
                         constant Reglage& r [[buffer(1)]]){
+#endif
     // Le viseur, la bille et le HUD ne servent jamais d'entrée au mirage.
     // La scène HDR change seulement en bordure, avant le compositing du HUD.
     float3 c=float3(scene.sample(bord,f.uv).rgb);
@@ -242,7 +247,11 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
     const float3 film=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);
     const float vignette=1.f-r.base.y*clamp(dot(f.uv-.5,f.uv-.5)*2,0.f,1.f);
     const float3 final=(film-.18)*1.20+.18;
+#ifdef RICOCHEY_TRIP
+    return clamp(final*vignette,0.f,1.f);
+#else
     return half4(half3(clamp(final*vignette,0.f,1.f)),1);
+#endif
 }
 
 // Verre de navigation, jamais appliqué au tunnel en vol. Lit la scène

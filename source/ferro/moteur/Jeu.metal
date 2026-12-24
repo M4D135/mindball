@@ -1527,7 +1527,11 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             // Le liseré n'existe que sur les vrais fragments de la surface.
             // La lèvre et toutes les coupes, même les ouvertures multiples,
             // gardent une réflexion assourdie ancrée à leur vraie normale.
+#ifdef RICOCHEY_TRIP
+            const float crete=creteContact(v.repos,environnement)*(trip.reglages.z>.5f?kTripOndeFace:1.f);
+#else
             const float crete=creteContact(v.repos,environnement);
+#endif
             const float incidence=manche?(.26f+.18f*abs(n.z)):(.46f+.54f*abs(n.z));
             const float prise=crete*incidence*(.70f+.30f*masque.r);
             teinte*=1.f+(.34f+.22f*spec)*prise;

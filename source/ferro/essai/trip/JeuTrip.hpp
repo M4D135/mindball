@@ -29,6 +29,9 @@ inline constexpr float kFondMur = 60.f;       // cm : un mur juste derrière le 
 inline constexpr float kVoileVient = .40f, kVoilePart = .22f; // s : le voile se tend et se retire en fondu
 inline constexpr float kVoileCalme = .60f;    // s : après un choc, il est redevenu lisse
 inline constexpr float kMursReviennent = 1.1f; // s : à l'atterrissage, les murs se referment autour de leurs ouvertures
+// Quand le joueur avance, les morceaux viennent sur l'œil : à moins de kEclatLoin cm ils rapetissent, jusqu'à kEclatReste à
+// kEclatPres. Ils gardent ainsi à peu près leur taille à l'image au lieu de la remplir (jusqu'à quatre éclairs par seconde).
+inline constexpr float kEclatLoin = 900.f, kEclatPres = 200.f, kEclatReste = .15f;
 inline constexpr float kVieEclat = 1.05f;     // s : les morceaux d'un obstacle cassé
 inline constexpr float kTenueDepart = 5.f;   // s : la première boule attend sur la vitre
 inline constexpr float kTenue = 2.f;         // s : les suivantes, comme la colle du jeu
@@ -133,6 +136,15 @@ inline bool choisirPilote(const char* nom) {
     for (Pilote p : {Pilote::Parfait, Pilote::DebutantSouris, Pilote::HabitueSouris})
         if (nom && !std::strcmp(nom, nomPilote(p))) { piloteChoisi() = p; return true; }
     return false;
+}
+
+// TRIP_SECOUE=<f>[,<part>] : la main secoue la vitre de gauche à droite, f allers-retours par seconde, sur cette part du couloir (0,9) ;
+// pour le contrôle des éclairs, avec un robot.
+template <class Entree> void secouer(Entree& in, double temps) {
+    static const char* choix = std::getenv("TRIP_SECOUE");
+    if (!choix) return;
+    double f = 0, part = .9; std::sscanf(choix, "%lf,%lf", &f, &part);
+    in.PaddleX = float(part * std::sin(6.283185307 * f * temps));
 }
 
 struct Etat {

@@ -108,6 +108,8 @@ inline bool voile(const trip::Etat& e, bool astral) {
 inline constexpr float kSigneY = 1.f;
 
 inline bool enTrip(const trip::Etat& e) { return e.genre != trip::Genre::Aucun; }
+// Un film écrit d'avance : l'ouverture, l'envol, l'atterrissage, la fin (Garde.hpp).
+inline bool film(const trip::Etat& e) { return trip::horsJeu(e) || e.phase == trip::Phase::Envol || e.phase == trip::Phase::Retour; }
 inline bool actif(const trip::Etat& e) {
     return enTrip(e) || e.penombre > .0005f || e.phase == trip::Phase::Penombre || e.phase == trip::Phase::Fin;
 }

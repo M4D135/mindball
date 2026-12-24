@@ -1,15 +1,73 @@
 # Contrôle des éclairs de Ricochey Trip (épilepsie photosensible)
 
-**Version 0.1.0, 24 décembre 2026 : les douze films du contrôle sont conformes, avec et sans Confort.** Les sections 0 à 7 gardent l'histoire des mesures.
+**Version 0.1.1, 24 décembre 2026 : les trente-deux films du contrôle sont conformes**, main débutante, main rapide et souris secouée, avec et sans Confort. Le pire est à 3,0 éclairs par seconde, 2,5 en Confort ; la limite est à 3,0. Les sections 0 à 7 gardent l'histoire des mesures.
 
-**Ce que ces douze films ne disent pas** : ils sont joués par une main débutante, au départ à la section 1.
+**Ce que ces trente-deux films ne disent pas** : ils sont joués par des robots, sur quelques couloirs. Une partie réelle peut faire autre chose. Et une personne très sensible peut réagir sous la limite.
 
-- Avec une main plus rapide, qui avance en même temps, le mode normal dépasse encore en Prisme (6,0) et en Dub (5,0).
-- **Avec une main qui secoue la souris, le mode Confort dépassait aussi, et de loin** : 6,5 éclairs par seconde en Prisme à trois secousses par seconde, 8,5 en Enfer et 8,0 en Dub à quatre secousses. Pas remesuré sur cette version.
-
-**On ne promet donc à personne que Confort protège.** Il réduit les éclairs, rien de plus. Une personne sensible ne doit pas jouer sans avis médical. L'écran d'avertissement le dit au premier lancement.
+**On ne promet donc à personne que le garde-fou ou le mode Confort protège.** Ils réduisent les éclairs, rien de plus. Une personne sensible ne doit pas jouer sans avis médical. L'écran d'avertissement le dit au premier lancement.
 
 Ce contrôle ne remplace ni un appareil d'analyse agréé ni un avis médical. La règle est écrite de mémoire, sans réseau.
+
+## La version 0.1.1
+
+La 0.1.0 dépassait encore avec une main rapide (6,0 en Prisme, 5,0 en Dub). En cherchant pourquoi, on a filmé d'autres couloirs que le premier et une main qui secoue la souris : ils dépassaient aussi, jusqu'à 8,5.
+
+**Quatre causes corrigées à la source.** Elles n'agissent que quand le joueur avance ; à l'arrêt, l'image est la même.
+
+- Chaque rebond contre une cloison y fait passer trois anneaux de lumière en 0,2 s. Deux rebonds dans la même seconde, de près, faisaient cinq éclairs. Leur force est au quart (`Trip.metal`, `kTripOndeFace`).
+- Les gravures et les arêtes des obstacles, tout près de l'œil, fondent dans leur teinte moyenne, comme dans un flou de vitesse (`Trip.metal`, `tripFile` ; `Murs.metal`).
+- Les pétales des passages fondent quand on plonge dedans (`Astral.metal`).
+- Les morceaux d'un obstacle cassé rapetissent en venant sur l'œil au lieu de remplir l'image (`JeuTrip.hpp`, `kEclatLoin`).
+
+**Un garde-fou pour le reste** (`Garde.metal`, `Garde.hpp`). Ce que le joueur fait de sa main change tout ce qui défile : aucun décor ne peut promettre seul de ne pas clignoter. Le jeu regarde donc son image finie comme le fait ce contrôle, sur les mêmes cases de 8 points et la même surface. Là où une zone approche de la limite, elle laisse une traînée au lieu de sauter, tant que dure le danger. Partout ailleurs, pas un point ne change.
+
+- **Nets quand même** : la boule en vol et le cadre de la vitre, parce qu'on joue avec. Une vitre secouée plus de trois fois en une seconde rejoint la traînée, et la boule posée dessus aussi : sans cela elles clignoteraient seules. Une boule perdue, passée derrière la vitre, également.
+- **Il se retient dans les films écrits d'avance** : l'ouverture, l'envol, l'atterrissage et la fin. Ils tiennent la limite sans lui, et sa traînée y effaçait ce qu'on doit voir : le personnage assis, la rosace. Il n'y agit que si la main secoue la vitre, ou en Confort.
+- **En Confort**, il intervient plus tôt et sa traînée est plus longue.
+- **Ce qu'il coûte**, en plein écran de MacBook (M5, image du jeu de 1884 × 1220) : rien de mesurable en jeu calme, de 0,2 à 1,4 ms par image dans les moments chargés, qui en prennent 10 à 12 sans lui.
+
+| Éclairs par seconde au pire, cases 32 / 16 / 8 (limite : 3,0) | 0.1.1 | 0.1.1, Confort |
+|---|---|---|
+| Prisme | 2,0 / 2,5 / 2,5 | 2,0 / 2,0 / 2,0 |
+| Dub | 2,0 / 2,5 / 3,0 | 1,5 / 1,5 / 2,0 |
+| Enfer | 2,0 / 2,5 / 2,5 | 1,5 / 2,0 / 2,0 |
+| Enfer avec ratés | 2,0 / 2,0 / 2,5 | 2,0 / 2,0 / 2,0 |
+| Partie « rates » | 2,0 / 2,5 / 3,0 | 1,5 / 1,5 / 2,0 |
+| Ouverture, pénombre, fin | 2,0 / 2,5 / 3,0 | 1,0 / 1,0 / 1,0 |
+
+Avec une main rapide, qui avance en même temps. « Sans garde-fou » : les corrections du décor seules, films de 46 s, ou 60 s en section 1.
+
+| Cases 32 / 16 / 8 (limite : 3,0) | Sans garde-fou | 0.1.1 |
+|---|---|---|
+| Prisme, section 1 | 2,5 / 3,0 / 3,0 (0.1.0 : 3,0 / **4,0** / **6,0**) | 2,0 / 2,5 / 3,0 |
+| Prisme, section 6 | 2,0 / 2,5 / 3,0 | 2,0 / 2,0 / 2,5 |
+| Prisme, section 11 | 2,5 / **4,0** / **6,0** | 2,0 / 2,5 / 2,5 |
+| Dub, section 1 | 2,0 / 2,5 / 3,0 (0.1.0 : 3,0 / **4,5** / **5,0**) | 2,0 / 2,5 / 2,5 |
+| Dub, section 6 | 2,5 / **3,5** / **5,0** | 2,0 / 2,5 / 3,0 |
+| Dub, section 11 | 3,0 / 3,0 / 3,0 | 2,0 / 2,5 / 3,0 |
+| Enfer, section 1 | 2,5 / 3,0 / 3,0 (0.1.0 : 2,5 / 3,0 / 3,0) | 2,5 / 2,5 / 2,5 |
+| Enfer, section 6 | 2,5 / 3,0 / **3,5** | 3,0 / 2,5 / 3,0 |
+| Enfer, section 11 | 3,0 / **3,5** / **4,0** | 3,0 / 3,0 / 3,0 |
+| Prisme, section 11, Confort (32 s) | 2,0 / 2,5 / **3,5** | 2,0 / 2,0 / 2,0 |
+| Dub, section 6, Confort (32 s) | 2,0 / 2,5 / **3,5** | 1,5 / 2,0 / 2,5 |
+| Enfer, section 6, Confort (32 s) | 2,0 / 3,0 / 3,0 | 2,0 / 2,5 / 2,5 |
+
+Avec une main qui secoue la vitre d'un bord à l'autre (sans garde-fou : films de 18 s) :
+
+| Cases 32 / 16 / 8 (limite : 3,0) | Sans garde-fou | 0.1.1 |
+|---|---|---|
+| Prisme, trois aller-retour par seconde | **6,0** / **6,5** / **6,5** | 1,5 / 3,0 / 3,0 |
+| Dub, quatre | **4,5** / **8,0** / **8,0** | 1,5 / 2,5 / 2,5 |
+| Enfer, quatre | **8,5** / **8,5** / **8,5** | 2,0 / 2,5 / 2,5 |
+| Ouverture, pénombre, fin, quatre | **4,5** / **7,0** / **6,0** | 1,5 / 2,0 / 2,5 |
+| Prisme, trois, Confort | **6,0** / **6,0** / **6,5** | 1,5 / 1,5 / 1,5 |
+| Dub, quatre, Confort | **4,5** / **4,5** / **5,0** | 1,5 / 2,0 / 2,0 |
+| Enfer, quatre, Confort | **8,5** / **8,5** / **8,5** | 2,0 / 2,0 / 2,0 |
+| Ouverture, pénombre, fin, quatre, Confort | **4,0** / **4,0** / **4,5** | 1,0 / 1,0 / 1,0 |
+
+**Pour refaire ces mesures** : `bash source/ferro/essai/trip/outils/eclairs.sh <dossier> [films]`. Suffixes nouveaux : `-s11`, `-secoue3`, `-secoue4`, et `-sans` pour enlever le garde-fou (`TRIP_ANTI_ECLAIRS=non`). `TRIP_SECOUE=<f>` : un robot secoue la vitre, f aller-retour par seconde.
+
+**Ce qui n'est pas vérifié** : les parties d'un vrai joueur, les autres départs que les sections 1, 6 et 11, les rayures régulières, et l'écran réel (sa luminosité et sa distance comptent).
 
 ## La version 0.1.0
 

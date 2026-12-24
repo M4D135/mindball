@@ -74,6 +74,7 @@ struct TripPoint {
     float  chemin;    // cm déjà parcourus : repos.z + chemin est continu d'une section à l'autre
     float  horloge;   // secondes depuis le départ, sans arrêt ; figée en Confort
     float  calme;     // 1 en Confort
+    float  file;      // 0..1 : le joueur avance et ce point passe tout près de l'œil (tripFile)
 };
 
 // Ce que rend la fonction « lieu » d'un trip. Deux couches, dans cet ordre :
@@ -168,6 +169,14 @@ float3 tripSolide(float3 monde,float3 normale,float3 oeil,float2 demi,float3 cen
 // couloir de gros anneaux en relief. 1 : comme dans le jeu. À 0,22, les trois anneaux d'un choc près de l'œil, sur une
 // paroi claire, faisaient jusqu'à cinq éclairs par seconde (outils/eclairs.sh) ; à 0,10, encore 3,5.
 static constant float kTripOndeImpact=.05f;
+// La même onde sur la face des cloisons, où elle n'est qu'une lumière. Chaque choc y fait passer trois anneaux en 0,2 s : à pleine
+// force, deux chocs dans la même seconde, contre une cloison déjà proche, y allumaient jusqu'à cinq éclairs par seconde.
+static constant float kTripOndeFace=.25f;
+
+// Ce qui file sous l'œil. 0 : le joueur est arrêté, ou c'est loin ; 1 : il avance et c'est tout près. Un dessin net qui passe là
+// (gravure, arête, pétale) change chaque point de l'image bien plus de trois fois par seconde : il doit fondre dans sa
+// teinte moyenne, comme dans un flou de vitesse. À l'arrêt, l'image ne change pas.
+static float tripFile(float distance,constant TripU& t){return t.choc.z*(1.f-smoothstep(400.f,1000.f,distance));}
 
 // --- Outils communs, libres d'usage dans les deux fichiers. ---
 static float tripLum(float3 c){return dot(c,float3(.2126f,.7152f,.0722f));}
@@ -355,12 +364,13 @@ static float3 tripFace(float3 c,float3 repos,float3 monde,float3 normale,float d
     const float grain=t.reglages.y*dist;
     const float2 dalle=float2(demi.x*.5f,demi.y*(2.f/3.f)),u=(repos.xy+demi)/dalle,k=floor(u),q=(fract(u)-.5f)*dalle;
     const float2 b=.5f*dalle-abs(q);
-    const float joint=min(b.x,b.y),creux=exp(-joint/max(3.f,grain)),chanfrein=exp(-pow((joint-7.f)/max(3.f,grain),2.f));
+    const float net=1.f-.8f*tripFile(dist,t);
+    const float joint=min(b.x,b.y),creux=net*exp(-joint/max(3.f,grain)),chanfrein=net*exp(-pow((joint-7.f)/max(3.f,grain),2.f));
     // Sur chaque dalle, une rosace de cercles gravée.
     const float r=length(q),R=.36f*min(dalle.x,dalle.y);
     float d=abs(r-R);
     for(int i=0;i<6;++i){const float a=1.0472f*float(i);d=min(d,max(abs(length(q-R*.5f*float2(cos(a),sin(a)))-R*.5f),0.f));}
-    const float trait=exp(-pow(d/max(1.5f,.8f*grain),2.f))*min(1.f,1.8f/max(grain,.5f));
+    const float trait=net*exp(-pow(d/max(1.5f,.8f*grain),2.f))*min(1.f,1.8f/max(grain,.5f));
     const float haut=saturate(.60f-.40f*repos.y/demi.y),nuance=.80f+.40f*tripHash(k+3.f),pierre=.82f+.36f*tripNuage(repos.xy*.021f);
     const float3 teinte=mix(mix(float3(.30f,.36f,.56f),tripLisiereTeinte(1.f,t)*.52f,saturate(niveau)),float3(.22f,.46f,.72f),tripPrisme(t)?mue:0.f);
     const float clair=tripEnfer(t)?1.f-saturate(niveau):1.f;
@@ -427,7 +437,7 @@ static float3 tripSurface(float3 teinte,float3 air,float brume,float3 repos,floa
         p.niveau=n;p.crete=etat.y;p.sorte=sorte;
         p.grain=t.reglages.y*dist/max(abs(dot(regard,normale)),.12f);
         p.oeil=oeil;p.boule=t.boule.xyz;p.rayon=t.boule.w;p.lanterne=t.lanterne;p.feu=t.feu.x;p.chose=t.chose;
-        p.chemin=t.chemin;p.horloge=t.horloge;p.calme=t.confort;
+        p.chemin=t.chemin;p.horloge=t.horloge;p.calme=t.confort;p.file=tripFile(dist,t);
         const bool prisme=tripPrisme(t),enfer=tripEnfer(t);
         const float aube=tripAube(n,t);
         if(aube>0.f){

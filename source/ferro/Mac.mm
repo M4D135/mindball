@@ -161,6 +161,7 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
 #include "essai/trip/ImageTrip.hpp"
 #include "essai/trip/Avertissement.hpp"
 #include "essai/trip/NuanceursTrip.hpp"
+#include "essai/trip/Garde.hpp"
 #include "essai/trip/Solidite.hpp"
 #endif
 #ifdef RICOCHEY_ESSAI
@@ -490,6 +491,7 @@ struct PorteGPU {
     id<MTLTexture> affichageTrip;      // l'affichage déjà dessiné, repris tant que rien n'y change
     std::vector<double> marqueTrip;    // ce dont ce dessin dépend
     std::shared_ptr<imagetrip::Suivi> suiviTrip; // ce que la carte graphique et l'écran répondent
+    imagetrip::Garde gardeTrip;        // contre les éclairs, sur l'image finie
     imagetrip::Cibles ciblesTrip;      // les images de travail de chaque marche de l'image souple
     souplesse::Regle soupleTrip;
     std::array<double,5> situationTrip; // écran, taille de la vue, plein écran en cours, définition : un changement fait taire la règle
@@ -1012,7 +1014,8 @@ struct PorteGPU {
     const auto tComposition=virageslocal::Horloge::now();
 #endif
 #ifdef RICOCHEY_TRIP
-    auto composition=shader(gpu,@"Composition",imagetrip::optionsTrip(optionsJeu)); // le panneau de fin arrive en fondu
+    auto composition=imagetrip::nuanceurComposition(gpu,optionsJeu); // le panneau de fin arrive en fondu
+    gardeTrip.preparer(gpu,composition);
 #else
     auto composition=shader(gpu,@"Composition",optionsJeu);
 #endif
@@ -3341,7 +3344,7 @@ struct PorteGPU {
                 }
 #endif
 #ifdef RICOCHEY_TRIP
-                if(partie.enTrip()&&robotEssai){in=partie.piloteTrip(scenarioTrip);etat.avance=in.bAdvance;etat.boost=false;}
+                if(partie.enTrip()&&robotEssai){in=partie.piloteTrip(scenarioTrip);jeutrip::secouer(in,partie.temps());etat.avance=in.bAdvance;etat.boost=false;}
 #endif
                 partie.pas(in);
 #ifdef RICOCHEY_TRIP
@@ -4566,7 +4569,11 @@ struct PorteGPU {
                 threadsPerThreadgroup:MTLSizeMake(8,8,1)];
             [c endEncoding];
         }
+#ifdef RICOCHEY_TRIP
+        id<MTLRenderCommandEncoder> enc=nil; // ouvert après le garde-fou, qui lit l'image finie
+#else
         auto enc=[cmd renderCommandEncoderWithDescriptor:pass];
+#endif
         if(enJeu){
             const auto& theme=partie.stage().Theme.Light;
             const float expo=partie.arcade()?-.20f:partie.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
@@ -4634,12 +4641,22 @@ struct PorteGPU {
                 {expo,etat.confort?.04f:.06f,float(masques.nombre),dose},
                 {ox,oy,partie.temps(),onde.w+optiqueForte},optique,masques.zones,cadres,sas};
             static_assert(sizeof(reglage)==15*sizeof(scene::V));
+#ifdef RICOCHEY_TRIP
+            gardeTrip.passer(cmd,imageFinale,haloHDR,&reglage,sizeof reglage,sceneJeu,float(sortieQA.width)/float(sortieQA.height),
+                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images,etat.confort,partie.etat().bBallStuck,imagetrip::film(trip::courant()));
+            enc=[cmd renderCommandEncoderWithDescriptor:pass];
+            [enc setFragmentBytes:&gardeTrip.u length:sizeof gardeTrip.u atIndex:3];[enc setFragmentTexture:gardeTrip.correction atIndex:2];
+            [enc setFragmentTexture:gardeTrip.forces atIndex:3];
+#endif
             [enc setDepthStencilState:sansProfondeur];[enc setRenderPipelineState:etalonnage];
             [enc setVertexBytes:rect length:sizeof rect atIndex:0];
             [enc setFragmentBytes:&reglage length:sizeof reglage atIndex:1];
             [enc setFragmentTexture:imageFinale atIndex:0];[enc setFragmentTexture:haloHDR atIndex:1];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
+#ifdef RICOCHEY_TRIP
+        if(!enc)enc=[cmd renderCommandEncoderWithDescriptor:pass];
+#endif
         // Lecteur du réglage macOS, pas une modification système. Le
         // diaphragme FERRO est neutre et opaque en Confort ou en accès.
         if(images<2||images%60==0)

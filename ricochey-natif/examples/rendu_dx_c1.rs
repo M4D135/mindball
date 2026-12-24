@@ -1174,7 +1174,7 @@ impl<D: Direct3d + Clone> Banc<D> {
         }
     }
     fn cameras(&mut self, n: i32) {
-        for _ in 0..n {
+        for k in 0..n {
             let demi = windemo::Point {
                 x: self.nombre(100., 500.),
                 y: self.nombre(60., 300.),
@@ -1185,10 +1185,19 @@ impl<D: Direct3d + Clone> Banc<D> {
                 y: self.nombre(-280., 280.),
                 z: self.nombre(0., 9000.),
             };
-            let cible = windemo::Point {
+            let tiree = windemo::Point {
                 x: oeil.x + self.nombre(-300., 300.),
                 y: oeil.y + self.nombre(-200., 200.),
                 z: oeil.z + self.nombre(-200., 900.),
+            };
+            // Une fois sur cinquante, droit dans l'axe du couloir : route d'origine.
+            let cible = if k % 50 != 0 {
+                tiree
+            } else {
+                windemo::Point {
+                    z: oeil.z + 500.,
+                    ..oeil
+                }
             };
             let (support, silhouette, confort) = (!self.sur(8), !self.sur(8), self.sur(8));
             let fixe = windemo::fixe(oeil, cible, demi, support, silhouette, confort);

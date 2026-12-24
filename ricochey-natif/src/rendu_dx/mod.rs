@@ -862,7 +862,7 @@ impl<D: Direct3d + Clone> Moteur<D> {
     /// manque, si elle est vide ou trop courte.
     pub fn charger_cockpit(&mut self, w: u32, h: u32, image: Option<&[u8]>) -> Resultat<()> {
         let Some(image) = image else { return Ok(()) };
-        if w == 0 || h == 0 || (image.len() as u64) < u64::from(w) * u64::from(h) * 4 {
+        if w == 0 || h == 0 || (image.len() as u128) < u128::from(w) * u128::from(h) * 4 {
             return Ok(());
         }
         let d3d = self.d3d.clone();
@@ -918,7 +918,7 @@ impl<D: Direct3d + Clone> Moteur<D> {
         let mut bgra = Vec::new();
         let mut lire = |image: &[u8], pas: u32| {
             if bmp.is_some() {
-                bgra.reserve(largeur * hauteur * 4);
+                bgra.reserve(largeur.saturating_mul(hauteur).saturating_mul(4));
             }
             for y in 0..hauteur {
                 for x in 0..largeur {

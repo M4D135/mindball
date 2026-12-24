@@ -7,6 +7,11 @@ publish.workspace = true
 # Faux GDI des bancs et accès aux règles de partie.
 essais = ["ricochey/essais"]
 
+# Côté Rust de controles/comparer-rendu-dx.sh ; sous Windows, essai WARP.
+[[example]]
+name = "rendu_dx_c1"
+required-features = ["essais"]
+
 # Côté Rust de controles/comparer-cockpit-win.sh.
 [[example]]
 name = "cockpit_win"
@@ -16,6 +21,7 @@ required-features = ["essais"]
 ricochey = { path = "../ricochey" }
 ferro = { path = "../ferro" }
 ferro-rendu = { path = "../rendu" }
+ferro-nuanceurs = { path = "../nuanceurs" }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = [

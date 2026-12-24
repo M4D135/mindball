@@ -16,14 +16,15 @@ required-features = ["essais"]
 ricochey = { path = "../ricochey" }
 ferro = { path = "../ferro" }
 ferro-rendu = { path = "../rendu" }
+ferro-nuanceurs = { path = "../nuanceurs" }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = [
   "std", "MTLAllocation", "MTLArgument", "MTLFunctionConstantValues", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandQueue", "MTLCommandEncoder",
-  "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary",
+  "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLDrawable", "MTLLibrary",
   "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline",
   "MTLResource", "MTLSampler", "MTLVertexDescriptor", "MTLTexture", "MTLTypes"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSError", "NSObject"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSString", "NSError", "NSObject", "NSURL", "NSValue"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "CATransaction", "CAMediaTiming", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
@@ -41,3 +42,6 @@ ricochey = { path = "../ricochey", features = ["essais"] }
 # Côté Rust de controles/comparer-menu-mac.sh.
 [[example]]
 name = "menu_mac_c1"
+# Côté Rust de controles/comparer-rendu-mac.sh.
+[[example]]
+name = "rendu_mac_c1"

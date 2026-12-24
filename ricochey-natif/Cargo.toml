@@ -45,3 +45,7 @@ name = "menu_mac_c1"
 # Côté Rust de controles/comparer-rendu-mac.sh.
 [[example]]
 name = "rendu_mac_c1"
+# Lecture de la partie par le rendu, même banc.
+[[example]]
+name = "vol_c1"
+required-features = ["essais"]

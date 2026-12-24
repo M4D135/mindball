@@ -206,7 +206,7 @@ impl<T: Copy, F: Fn(&T, &T) -> bool> Tri<'_, T, F> {
         } else {
             loop {
                 premier += 1;
-                if !(premier < dernier && !avant(&pivot, &self.v[premier])) {
+                if premier >= dernier || avant(&pivot, &self.v[premier]) {
                     break;
                 }
             }

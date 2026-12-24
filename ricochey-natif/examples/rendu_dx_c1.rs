@@ -80,6 +80,7 @@ const fn v4(x: f32, y: f32, z: f32, w: f32) -> V4 {
 /// Où va le flux : au faux Direct3D, qui y mêle ses appels, ou à un fichier.
 enum Sortie {
     Faux(Faux),
+    #[cfg_attr(not(windows), allow(dead_code))]
     Fichier(BufWriter<File>),
 }
 struct Banc<D: Direct3d + Clone> {
@@ -90,6 +91,7 @@ struct Banc<D: Direct3d + Clone> {
     travail: PathBuf,
     captures: u32,
     file_courte: bool,
+    hors_ecran: bool,
 }
 /// Ce que l'hôte garde d'une image à l'autre.
 struct Vol {
@@ -157,6 +159,35 @@ fn poser(
     });
     let dernier = c.objets.len() - 1;
     &mut c.objets[dernier].pose
+}
+/// Fenêtre de Windows jamais montrée, pour une chaîne d'échange.
+#[cfg(windows)]
+fn fenetre_cachee() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP};
+    use windows::core::w;
+    // SAFETY: classe du système, textes constants, aucune procédure à nous.
+    let f = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            w!("Essai RICOCHEY"),
+            WS_POPUP,
+            0,
+            0,
+            640,
+            400,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    assert!(f.0 != 0, "Fenêtre d'essai impossible");
+    f.0
+}
+#[cfg(not(windows))]
+fn fenetre_cachee() -> isize {
+    0
 }
 fn tableau(w: u32, h: u32, germe: u32) -> Vec<u8> {
     (0..w as usize * h as usize * 4)
@@ -619,10 +650,12 @@ impl<D: Direct3d + Clone> Banc<D> {
         self.u(m.veines_dessinees());
         self.u(m.traits_oeil_dessines());
     }
-    /// Une image fabriquée, toutes options tirées.
-    fn rendre_fabrique(&mut self, m: &mut Moteur<D>, c: &Scene) -> bool {
+    /// Une image fabriquée, toutes options tirées. Une image que le banc va
+    /// relire n'est pas présentée : après `Present`, le tampon de la fenêtre
+    /// n'est plus défini.
+    fn rendre_fabrique(&mut self, m: &mut Moteur<D>, c: &Scene, relue: bool) -> bool {
         let (relief, miroir, cockpit) = (!self.sur(4), !self.sur(3), self.sur(2));
-        let (presenter, ferrures, eclairage) = (!self.sur(5), self.sur(3), !self.sur(3));
+        let (presenter, ferrures, eclairage) = (!self.sur(5) && !relue, self.sur(3), !self.sur(3));
         let volume = self.volume_fabrique(c);
         let oeil = self.oeil_fabrique(c);
         let vision = self.vision_fabriquee();
@@ -698,8 +731,9 @@ impl<D: Direct3d + Clone> Banc<D> {
     }
     /// Une image, comme Application::dessiner. Les réglages d'atelier sont
     /// tirés.
-    fn dessiner(&mut self, m: &mut Moteur<D>, v: &mut Vol) {
-        let (avec_cockpit, presenter, ferrures) = (!self.sur(3), !self.sur(6), !self.sur(4));
+    fn dessiner(&mut self, m: &mut Moteur<D>, v: &mut Vol, relue: bool) {
+        let (avec_cockpit, presenter, ferrures) =
+            (!self.sur(3), !self.sur(6) && !relue, !self.sur(4));
         let (eclairage, teinte_capsule) = (!self.sur(4), !self.sur(5));
         let (dessiner_oeil, refracter, transe_forte) = (!self.sur(6), !self.sur(6), !self.sur(4));
         let (vert_dub, gravure) = (!self.sur(4), !self.sur(5));
@@ -865,14 +899,14 @@ impl<D: Direct3d + Clone> Banc<D> {
                 v.effets.bonus(genre);
             }
             if t % cadence == 0 {
-                self.dessiner(m, v);
+                self.dessiner(m, v, t % capture == 0);
                 if v.dimensionne && t % capture == 0 {
                     self.relire(m, t % (2 * capture) == 0);
                 }
                 self.bilan();
             }
             if v.jeu.perdu() || v.jeu.victoire() {
-                self.dessiner(m, v);
+                self.dessiner(m, v, false);
                 v.jeu.rejouer();
                 v.realisateur.nouveau();
             }
@@ -913,10 +947,17 @@ impl<D: Direct3d + Clone> Banc<D> {
         self.bilan();
         m
     }
-    /// Fenêtre du banc : fausse sur Mac, absente sous Windows où tout est hors
-    /// écran.
+    /// Fenêtre du banc : fausse sur Mac ; sous Windows, une vraie fenêtre
+    /// jamais montrée, neuve à chaque moteur. Après « hors-ecran », plus
+    /// aucune fenêtre.
     fn fenetre_banc(&self, visible: bool) -> isize {
-        (visible && matches!(self.sortie, Sortie::Faux(_))).into()
+        if !visible || self.hors_ecran {
+            return 0;
+        }
+        match self.sortie {
+            Sortie::Faux(_) => 1,
+            Sortie::Fichier(_) => fenetre_cachee(),
+        }
     }
     fn parties(&mut self, n: i32, warp: bool) {
         for k in 0..n {
@@ -951,7 +992,7 @@ impl<D: Direct3d + Clone> Banc<D> {
             let c = self.fabriquer(k % 4 == 0);
             // Une même scène dessinée deux fois : les portes ne sont pas refaites.
             for _ in 0..if self.sur(4) { 2 } else { 1 } {
-                self.rendre_fabrique(&mut m, &c);
+                self.rendre_fabrique(&mut m, &c, false);
             }
             // La même porte, un seul champ changé : son maillage est refait.
             if !c.portes.is_empty() && self.sur(2) {
@@ -980,10 +1021,11 @@ impl<D: Direct3d + Clone> Banc<D> {
                         }
                     }
                 }
-                self.rendre_fabrique(&mut m, &d);
-                self.rendre_fabrique(&mut m, &c);
+                self.rendre_fabrique(&mut m, &d, false);
+                self.rendre_fabrique(&mut m, &c, false);
             }
             if dimensionne && k % 25 == 0 {
+                self.rendre_fabrique(&mut m, &c, true);
                 self.relire(&m, k % 50 == 0);
             }
             self.bilan();
@@ -1070,7 +1112,19 @@ impl<D: Direct3d + Clone> Banc<D> {
             } else {
                 q
             };
-            let (cockpit, presenter) = (self.sur(3), self.sur(2));
+            // Un plan sur trois est sûr d'être cadré : seuls le Confort et la
+            // marge devant le nez de la navette décident alors.
+            let q = if k % 3 == 0 {
+                c.vue.projection = v4(1280., 720., 560., 0.);
+                c.vue.ambiance.0[3] = if k % 12 == 0 { 1. } else { 0. };
+                let marge = if k % 9 == 0 { 29.5 } else { 30.5 };
+                c.vue.monde.0[2] = z + m.nez_vaisseau_demo() + marge;
+                let (oeil, cible) = (point(120., -70., z - 500.), point(0., 0., z + 60.));
+                realisation::regarder(Genre::Poursuite, oeil, cible, 560.)
+            } else {
+                q
+            };
+            let (cockpit, presenter) = (self.sur(3), self.sur(2) && k % 20 != 0);
             let fait = m.rendre_exterieur_demo(&c, &q, z, cockpit, presenter);
             let fait = self.tenter(fait).unwrap_or(false);
             self.b(fait);
@@ -1403,7 +1457,7 @@ impl Banc<Faux> {
                     relief: false,
                     miroir: false,
                     cockpit: true,
-                    presenter: cas % 2 == 0,
+                    presenter: cas % 4 == 0,
                     ferrures: true,
                     eclairage_cockpit: false,
                     ..Default::default()
@@ -1573,7 +1627,7 @@ impl Banc<Faux> {
                 code_panne: CODES[k % 4],
                 ..Default::default()
             });
-            self.identite(&a.gpu, k % 8 < 5, true);
+            self.identite(&a.gpu, k % 8 < 6, true);
             self.bilan();
         }
         self.regler(Default::default());
@@ -1594,7 +1648,7 @@ impl Banc<Faux> {
         }
         let c = self.fabriquer(true);
         for _ in 0..2 {
-            self.rendre_fabrique(&mut m, &c);
+            self.rendre_fabrique(&mut m, &c, false);
         }
         let tout = Image {
             cockpit: true,
@@ -1648,7 +1702,7 @@ impl Banc<Faux> {
         for _ in 0..2 {
             self.tenter(m.charger_cockpit(9, 4, Some(&image)));
         }
-        self.rendre_fabrique(&mut m, &c);
+        self.rendre_fabrique(&mut m, &c, false);
         if dimensionne {
             self.relire(&m, false);
         }
@@ -1696,6 +1750,7 @@ fn usage() -> ! {
 }
 fn commun<D: Direct3d + Clone>(b: &mut Banc<D>, nom: &str, k: i32, logiciel: bool) -> bool {
     match nom {
+        "hors-ecran" => b.hors_ecran = true,
         "cameras" => b.cameras(6000 * k),
         "tris" => b.tris(2500 * k),
         "visions" => b.visions(4000 * k),
@@ -1736,6 +1791,7 @@ fn main() {
                 travail,
                 captures: 0,
                 file_courte: mode == "faux-file-courte",
+                hors_ecran: false,
             };
             for nom in scenarios {
                 b.graine = origine;
@@ -1764,6 +1820,7 @@ fn main() {
                 travail,
                 captures: 0,
                 file_courte: false,
+                hors_ecran: false,
             };
             for nom in scenarios {
                 b.graine = origine;

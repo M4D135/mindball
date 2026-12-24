@@ -13,6 +13,7 @@ pub mod systeme;
 #[cfg(windows)]
 pub mod windows;
 
+use crate::rendu_dx::d3d::Erreur;
 use application::Application;
 use entrees::{HorlogePas, XInput};
 use procedure::creer_fenetre;
@@ -237,14 +238,24 @@ impl Options {
         .find_map(|(demande, essai)| demande.then_some(essai))
     }
 }
+/// `what()` de l'exception d'origine. Une erreur de Windows y joint le texte du
+/// système.
+fn texte<S: Systeme>(s: &S, e: &Echec) -> Vec<u8> {
+    match e.downcast_ref() {
+        Some(&Erreur::Systeme(code, operation)) => {
+            [operation.as_bytes(), b": ", &s.message_systeme(code)].concat()
+        }
+        _ => e.to_string().into_bytes(),
+    }
+}
 /// Ajoute une ligne au journal d'un essai interrompu.
-fn consigner(journal: &Path, ligne: &str) {
+fn consigner(journal: &Path, ligne: &[u8]) {
     let f = std::fs::File::options()
         .append(true)
         .create(true)
         .open(journal);
     if let Ok(mut f) = f {
-        let _ = writeln!(f, "{ligne}");
+        let _ = f.write_all(&[ligne, b"\n"].concat());
     }
 }
 /// `wWinMain` : rend le code de sortie du programme.
@@ -252,7 +263,7 @@ pub fn principal<S: Systeme>(s: &S, montrer: i32) -> i32 {
     let o = Options::lire(s.arguments());
     let echouer = |r: Result<i32, Echec>| {
         r.unwrap_or_else(|e| {
-            consigner(&o.journal, &format!("ECHEC {e}"));
+            consigner(&o.journal, &[b"ECHEC ", &*texte(s, &e)].concat());
             2
         })
     };
@@ -285,9 +296,9 @@ pub fn principal<S: Systeme>(s: &S, montrer: i32) -> i32 {
     };
     r.unwrap_or_else(|e| {
         if o.courant() {
-            consigner(&o.journal, &e.to_string());
+            consigner(&o.journal, &texte(s, &e));
         } else {
-            s.avertir_octets(&e.to_string(), "Ricochey FERRO", MB_ICONERROR | MB_OK);
+            s.avertir_octets(&texte(s, &e), "Ricochey FERRO", MB_ICONERROR | MB_OK);
         }
         2
     })

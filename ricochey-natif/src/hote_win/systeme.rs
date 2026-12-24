@@ -160,9 +160,9 @@ pub const GR_USEROBJECTS: u32 = 1;
 /// Icône de l'exécutable (`Identite.h`).
 pub const ICONE: usize = 101;
 
-/// `MAKELPARAM`.
+/// `MAKELPARAM`, sans signe comme sous Windows.
 pub const fn assembler(x: i32, y: i32) -> isize {
-    (x as u16 as u32 | (y as u16 as u32) << 16) as i32 as isize
+    (x as u16 as u32 | (y as u16 as u32) << 16) as isize
 }
 /// `LOWORD`.
 pub const fn mot_bas(x: usize) -> u16 {
@@ -205,6 +205,8 @@ pub trait Systeme: Clone + 'static {
     /// `GetProcessMemoryInfo` puis `GetProcessHandleCount`.
     fn compteurs(&self) -> Option<Compteurs>;
     fn objets_graphiques(&self, genre: u32) -> u32;
+    /// `std::system_category().message(code)`, tel que Windows l'écrit.
+    fn message_systeme(&self, code: i32) -> Vec<u8>;
 
     // --- Fenêtre ------------------------------------------------------------
     fn metrique(&self, indice: i32) -> i32;
@@ -246,7 +248,7 @@ pub trait Systeme: Clone + 'static {
     fn touche(&self, code: i32) -> i16;
     fn avertir(&self, f: Fenetre, texte: &str, titre: &str, genre: u32) -> i32;
     /// `MessageBoxA` : l'original lui passe de l'UTF-8.
-    fn avertir_octets(&self, texte: &str, titre: &str, genre: u32);
+    fn avertir_octets(&self, texte: &[u8], titre: &str, genre: u32);
 
     // --- Messages -----------------------------------------------------------
     fn traiter_par_defaut(&self, f: Fenetre, message: u32, wp: usize, lp: isize) -> isize;

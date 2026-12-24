@@ -382,8 +382,12 @@ impl Systeme for Banc {
     fn avertir(&self, f: Fenetre, texte: &str, titre: &str, genre: u32) -> i32 {
         unsafe { w_avertir(f.0, t(texte).as_ptr(), t(titre).as_ptr(), genre) }
     }
-    fn avertir_octets(&self, texte: &str, titre: &str, genre: u32) {
-        unsafe { w_avertir(0, t(texte).as_ptr(), t(titre).as_ptr(), genre) };
+    /// Ce qu'écrit la bibliothèque C++ du Mac.
+    fn message_systeme(&self, code: i32) -> Vec<u8> {
+        format!("Unknown error: {code}").into_bytes()
+    }
+    fn avertir_octets(&self, texte: &[u8], titre: &str, genre: u32) {
+        unsafe { w_avertir(0, t(OsStr::from_bytes(texte)).as_ptr(), t(titre).as_ptr(), genre) };
     }
     fn traiter_par_defaut(&self, f: Fenetre, m: u32, w: usize, l: isize) -> isize {
         w_defaut(f.0, m, w, l)
@@ -671,7 +675,7 @@ fn tenter(f: impl FnOnce() -> Result<(), Echec>) -> bool {
     match f() {
         Ok(()) => true,
         Err(e) => {
-            banc().avertir_octets(&e.to_string(), "seule", 0);
+            banc().avertir_octets(e.to_string().as_bytes(), "seule", 0);
             false
         }
     }
@@ -732,6 +736,12 @@ extern "C" fn c_avancer() {
 #[unsafe(no_mangle)]
 extern "C" fn c_point() {
     seule(Application::afficher_titre_vol);
+}
+#[unsafe(no_mangle)]
+extern "C" fn c_capsule(genre: i32) {
+    if let Some((genre, _)) = GenreBonus::TOUS.get(genre as usize) {
+        seule(|a| a.effets.borrow_mut().bonus(*genre));
+    }
 }
 #[unsafe(no_mangle)]
 extern "C" fn c_fin() {

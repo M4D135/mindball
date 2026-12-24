@@ -384,7 +384,7 @@ impl Systeme for Banc {
     }
     /// Ce qu'écrit la bibliothèque C++ du Mac.
     fn message_systeme(&self, code: i32) -> Vec<u8> {
-        format!("Unknown error: {code}").into_bytes()
+        format!("Unknown error {code}").into_bytes()
     }
     fn avertir_octets(&self, texte: &[u8], titre: &str, genre: u32) {
         unsafe { w_avertir(0, t(OsStr::from_bytes(texte)).as_ptr(), t(titre).as_ptr(), genre) };
@@ -654,6 +654,12 @@ extern "C" fn c_ancien_voyage() -> bool {
         let jeu = a.jeu.borrow();
         jeu.voyage_long() && jeu.point_voyage_loot().is_none() && a.actif.get()
     })
+}
+#[unsafe(no_mangle)]
+extern "C" fn c_coller() {
+    if let Some(a) = app() {
+        a.jeu.borrow_mut().etat_mut().glue_arm_time = 9.;
+    }
 }
 #[unsafe(no_mangle)]
 extern "C" fn c_piloter(xy: &mut [f64; 2], etat: &mut [i32; 5]) {

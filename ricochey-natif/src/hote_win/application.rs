@@ -1003,8 +1003,8 @@ impl<S: Systeme> Application<S> {
             return self.quitter_demo();
         }
         match n {
-            TITRE => return self.revenir_titre(),
-            DEMO => return self.commencer_demo(),
+            TITRE => self.revenir_titre(),
+            DEMO => self.commencer_demo(),
             VOYAGE | NOUVEAU if self.route_produit => {
                 if !self.actif.get() {
                     let r = self.routes();
@@ -1014,7 +1014,6 @@ impl<S: Systeme> Application<S> {
                         r.secondaire
                     });
                 }
-                return;
             }
             VOYAGE | INFINI => self.commencer(n, false),
             NOUVEAU => self.nouveau_voyage(),

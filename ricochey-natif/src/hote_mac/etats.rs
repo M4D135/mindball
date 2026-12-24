@@ -191,7 +191,10 @@ impl<S: Systeme> Application<S> {
         if let Some(e) = &a.essai {
             e.preparer(&a.menu, &a.etat);
         }
-        a.audio.set(a.systeme.son_ouvrir());
+        // Un essai sans fenêtre reste muet.
+        if a.essai.as_ref().is_none_or(|e| !e.hors_ecran) {
+            a.audio.set(a.systeme.son_ouvrir());
+        }
         a.appliquer_audio();
         Ok(a)
     }
@@ -685,10 +688,10 @@ impl<S: Systeme> Application<S> {
             Choix::RecommencerCapsules => return self.confirmer_rejeu(),
             _ => {}
         }
-        let graine = match &self.essai {
-            Some(essai) if essai.campagne => Essai::GRAINE,
-            _ => self.systeme.graine(),
-        };
+        let mut graine = self.systeme.graine();
+        if self.essai.as_ref().is_some_and(|e| e.campagne) {
+            graine = Essai::GRAINE;
+        }
         let annonce = if choix == Choix::CreerCapsules {
             -1
         } else {

@@ -43,9 +43,11 @@ const SUIVI: usize = 1 << 1 | 1 << 9 | 1 << 5;
 
 type Objet = Retained<AnyObject>;
 
-#[link(name = "AppKit", kind = "framework")]
 #[link(name = "MetalKit", kind = "framework")]
+unsafe extern "C" {}
 #[link(name = "GameController", kind = "framework")]
+unsafe extern "C" {}
+#[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
     fn arc4random_buf(octets: *mut std::ffi::c_void, taille: usize);
     fn NSTemporaryDirectory() -> Option<Retained<NSString>>;
@@ -64,7 +66,8 @@ define_class!(
     #[unsafe(super(MTKView))]
     #[thread_kind = MainThreadOnly]
     #[name = "Jeu"]
-    #[ivars = OnceCell<Application<Mac>>]
+    // Une variable d'instance ne suit pas l'alignement sur 16 octets du jeu.
+    #[ivars = OnceCell<Box<Application<Mac>>>]
     pub struct Jeu;
 
     impl Jeu {
@@ -195,7 +198,7 @@ impl Jeu {
     }
     /// Absente pendant le chargement.
     fn app(&self) -> Option<&Application<Mac>> {
-        self.ivars().get()
+        self.ivars().get().map(|a| &**a)
     }
     fn avec(&self, f: impl FnOnce(&Application<Mac>)) {
         if let Some(a) = self.app() {
@@ -595,7 +598,7 @@ fn executer(essai: bool) -> Resultat<i32> {
     };
     let jeu = Application::new(mac, &gpu, &ressources, profil, essai)?;
     // Une seule application par vue : la cellule est encore vide.
-    let _ = vue.ivars().set(jeu);
+    let _ = vue.ivars().set(Box::new(jeu));
     let _ = delegue.ivars().set(Weak::from_retained(&vue));
 
     let fenetre = unsafe {

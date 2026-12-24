@@ -175,9 +175,9 @@ pub fn essai<S: Systeme>(s: &S, journal: &Path) -> Result<i32, Echec> {
             verifier(a.pas(), "Progression interrompue avant le sas")?;
         }
         let suivant = point();
-        let Some(p) = suivant.filter(|p| {
-            p.reprise.section == section + 1 && a.lecture_v3.get().point == suivant
-        }) else {
+        let Some(p) = suivant
+            .filter(|p| p.reprise.section == section + 1 && a.lecture_v3.get().point == suivant)
+        else {
             return Err("Sas non franchi".into());
         };
         let tick = || a.jeu.borrow().etat().tick;
@@ -230,7 +230,11 @@ pub fn essai<S: Systeme>(s: &S, journal: &Path) -> Result<i32, Echec> {
         if fermeture {
             a.message(WM_CLOSE, 0, 0);
         }
-        let (w, h) = if ordre == b'T' { (440, 680) } else { (640, 414) };
+        let (w, h) = if ordre == b'T' {
+            (440, 680)
+        } else {
+            (640, 414)
+        };
         verifier(
             s.poster(f, WM_SIZE, SIZE_RESTORED, assembler(w, h)),
             "Envoi WM_SIZE",
@@ -376,9 +380,7 @@ pub fn essai<S: Systeme>(s: &S, journal: &Path) -> Result<i32, Echec> {
                 a.suite_v3.get() == 0 && monde().x > monde().y && sauvegarde() == p.reprise,
                 "Reprise ordinaire alteree",
             )?;
-            out.ecrire(
-                "OK reprise apres restauration en portrait puis R immediat en paysage\n",
-            );
+            out.ecrire("OK reprise apres restauration en portrait puis R immediat en paysage\n");
         }
         out.ecrire(&format!(
             "OK {} sas={} tick={} delai_worker_ms={} repetitions ignorees\n",

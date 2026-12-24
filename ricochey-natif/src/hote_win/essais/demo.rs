@@ -7,8 +7,8 @@ use super::super::systeme::*;
 use super::super::{CROISIERE, secondes};
 use super::{Dossier, Echec, GRAINE, Journal, OCTETS_REPRISE, nombre, octets, voisin};
 use ricochey::nombres::max_std;
-use ricochey::pilote::V;
 use ricochey::partie::{Partie, SECONDES_PRESENTATION};
+use ricochey::pilote::V;
 use ricochey::simulation::genre;
 use std::collections::BTreeSet;
 use std::fs;
@@ -36,12 +36,7 @@ fn meme_simulation(a: &Partie, b: &Partie) -> bool {
         && a.monde() == b.monde()
         && a.evenements().len() == b.evenements().len()
 }
-fn tailler<S: Systeme>(
-    a: &Application<S>,
-    out: &mut Journal,
-    w: i32,
-    h: i32,
-) -> Result<(), Echec> {
+fn tailler<S: Systeme>(a: &Application<S>, out: &mut Journal, w: i32, h: i32) -> Result<(), Echec> {
     let place = a.dimensionner(w, h);
     let zone = a.systeme.zone_cliente(a.fenetre.get());
     let r = zone.unwrap_or_default();
@@ -141,10 +136,7 @@ pub fn essai<S: Systeme>(
     )?;
     a.creer_rendu(f, warp)?;
     let capture = |out: &mut Journal, nom: &str| {
-        out.exiger(
-            photo(nom)? > 500,
-            "Image réelle D3D à ce point de la démo",
-        )
+        out.exiger(photo(nom)? > 500, "Image réelle D3D à ce point de la démo")
     };
     let debut = s.maintenant();
     let mut ancien = debut;
@@ -242,9 +234,7 @@ pub fn essai<S: Systeme>(
     ));
     let fini = {
         let jeu = a.jeu.borrow();
-        !jeu.perdu()
-            && !jeu.victoire()
-            && jeu.etat().tick == i64::from(120 * SECONDES_PRESENTATION)
+        !jeu.perdu() && !jeu.victoire() && jeu.etat().tick == i64::from(120 * SECONDES_PRESENTATION)
     };
     out.exiger(
         !a.presentation.get()

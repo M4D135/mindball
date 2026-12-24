@@ -39,7 +39,10 @@ impl<S: Systeme> Procedure for Application<S> {
             if message == WM_KEYDOWN && wp == touche(b'R') && lp & REPETITION == 0 {
                 self.action(REJOUER);
             }
-            if matches!(message, WM_KEYDOWN | WM_KEYUP | WM_MOUSEFIRST..=WM_MOUSELAST) {
+            if matches!(
+                message,
+                WM_KEYDOWN | WM_KEYUP | WM_MOUSEFIRST..=WM_MOUSELAST
+            ) {
                 return 0;
             }
         }

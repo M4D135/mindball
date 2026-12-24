@@ -362,7 +362,11 @@ impl Systeme for Banc {
         unsafe { w_titrer(f.0, t(titre).as_ptr()) }
     }
     fn lire_titre(&self, f: Fenetre) -> String {
-        lu(w_titre(f.0)).to_string_lossy().chars().take(511).collect()
+        lu(w_titre(f.0))
+            .to_string_lossy()
+            .chars()
+            .take(511)
+            .collect()
     }
     fn invalider(&self, f: Fenetre) {
         w_invalider(f.0);
@@ -387,7 +391,14 @@ impl Systeme for Banc {
         format!("Unknown error {code}").into_bytes()
     }
     fn avertir_octets(&self, texte: &[u8], titre: &str, genre: u32) {
-        unsafe { w_avertir(0, t(OsStr::from_bytes(texte)).as_ptr(), t(titre).as_ptr(), genre) };
+        unsafe {
+            w_avertir(
+                0,
+                t(OsStr::from_bytes(texte)).as_ptr(),
+                t(titre).as_ptr(),
+                genre,
+            )
+        };
     }
     fn traiter_par_defaut(&self, f: Fenetre, m: u32, w: usize, l: isize) -> isize {
         w_defaut(f.0, m, w, l)
@@ -515,17 +526,15 @@ impl Systeme for Banc {
         self.son(2, &[bits(effets), bits(musique)]);
     }
     fn son_ambiance(&self, en_jeu: bool, turbo: bool, vies: i32, arcade: i32) {
-        self.son(3, &[en_jeu.into(), turbo.into(), vies.into(), arcade.into()]);
+        self.son(
+            3,
+            &[en_jeu.into(), turbo.into(), vies.into(), arcade.into()],
+        );
     }
     fn son_filtre(&self, dose: f32, capsule: GenreBonus, variante: Variante, confort: bool) {
         self.son(
             4,
-            &[
-                bits(dose),
-                capsule as i64,
-                variante as i64,
-                confort.into(),
-            ],
+            &[bits(dose), capsule as i64, variante as i64, confort.into()],
         );
     }
     fn son_voyage(&self, c: CapSonore) {
@@ -649,11 +658,12 @@ extern "C" fn c_file_occupee() -> bool {
     app().is_some_and(|a| a.file_occupee())
 }
 #[unsafe(no_mangle)]
-extern "C" fn c_ancien_voyage() -> bool {
-    app().is_some_and(|a| {
-        let jeu = a.jeu.borrow();
-        jeu.voyage_long() && jeu.point_voyage_loot().is_none() && a.actif.get()
-    })
+extern "C" fn c_ancien_voyage() -> u64 {
+    let Some(a) = app() else { return 0 };
+    let jeu = a.jeu.borrow();
+    let ancien = jeu.voyage_long() && jeu.point_voyage_loot().is_none() && a.actif.get();
+    let point = a.point.get().filter(|_| ancien);
+    point.map_or(0, |p| 1 + p.tick as u64 * 1000 + p.section as u64)
 }
 #[unsafe(no_mangle)]
 extern "C" fn c_coller() {
@@ -700,7 +710,9 @@ unsafe extern "C" fn c_creer(
     graine: u64,
     lent: bool,
 ) -> bool {
-    let sauve = PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(sauve) }.to_bytes()));
+    let sauve = PathBuf::from(OsStr::from_bytes(
+        unsafe { CStr::from_ptr(sauve) }.to_bytes(),
+    ));
     tenter(|| {
         let a = Rc::new(Application::new(banc(), &sauve, produit)?);
         a.taille_capture.set(essai);

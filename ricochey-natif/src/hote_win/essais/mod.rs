@@ -17,8 +17,8 @@ use crate::menu_win::cockpit::{Affichage, cockpit_etat};
 use crate::menu_win::consigne::{self, Phase};
 use crate::rendu_dx::identite::identifier_dxgi;
 use crate::rendu_dx::{Image, Moteur, Reglages};
-use ricochey::depot::win32::Systeme as Disque;
 use ferro_rendu::V4;
+use ricochey::depot::win32::Systeme as Disque;
 use ricochey::effets::{Effets, impact_paroi};
 use ricochey::modes::Mode;
 use ricochey::partie::Partie;
@@ -128,8 +128,7 @@ impl<S: Systeme> Application<S> {
     /// Donne à la zone cliente ces dimensions exactes.
     fn dimensionner(&self, largeur: i32, hauteur: i32) -> bool {
         let taille = cadre_de(&self.systeme, largeur, hauteur);
-        self.systeme
-            .placer(self.fenetre.get(), taille, SANS_BOUGER)
+        self.systeme.placer(self.fenetre.get(), taille, SANS_BOUGER)
     }
     fn compter(&self, bmp: Option<&Path>) -> Result<u32, Echec> {
         match self.rendu.borrow().as_ref() {
@@ -393,7 +392,8 @@ pub(super) fn cockpit<S: Systeme>(s: &S, warp: bool, journal: &Path) -> Result<i
 }
 /// Conseils du tableau de bord, du premier service au sas du boss.
 fn phases_partagees() -> bool {
-    let e = |[collee, premier, ouvert, boss, passable]: [bool; 5], [cibles, volees, requis]: [i32; 3]| {
+    let e = |[collee, premier, ouvert, boss, passable]: [bool; 5],
+             [cibles, volees, requis]: [i32; 3]| {
         consigne::lire(consigne::Etat {
             bille_collee: collee,
             premier_sas: premier,

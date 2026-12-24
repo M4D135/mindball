@@ -15,10 +15,10 @@ pub fn essai<S: Systeme>(s: &S, journal: &Path) -> Result<i32, Echec> {
     let fichier = dossier.0.join("Voyage-Prisme.sauve");
     let mut out = Journal::ouvrir(journal, "Journal de reprise inaccessible")?;
     let disque = s.disque();
-    let ouvrir = |fichier: &Path, bareme| RepriseLocale::new(disque.clone(), fichier.into(), bareme);
-    let lancer = |jeu: &mut _, reprise: Option<_>, neuf| {
-        lancer_voyage(jeu, reprise.as_ref(), neuf, (0, 0))
-    };
+    let ouvrir =
+        |fichier: &Path, bareme| RepriseLocale::new(disque.clone(), fichier.into(), bareme);
+    let lancer =
+        |jeu: &mut _, reprise: Option<_>, neuf| lancer_voyage(jeu, reprise.as_ref(), neuf, (0, 0));
     let depot = ouvrir(&fichier, 1);
     out.exiger(
         depot.lire().statut == LectureVoyage::Absent,

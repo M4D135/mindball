@@ -15,6 +15,7 @@ use crate::menu_win::{
 };
 use crate::rendu_dx::refraction::refraction;
 use crate::rendu_dx::{Image, Moteur, volume_capsule};
+use ferro_rendu::V4;
 use ricochey::boss;
 use ricochey::depot::win32::{Croisiere, DepotVoyageV3, ReprisesVoyage};
 use ricochey::depot::{Lecture, terminee};
@@ -22,9 +23,8 @@ use ricochey::effets::Effets;
 use ricochey::manette::Stick;
 use ricochey::modes::Mode;
 use ricochey::nombres::{borner, lerp_std};
-use ricochey::pilote::V;
-use ferro_rendu::V4;
 use ricochey::partie::{Partie, SECONDES_PRESENTATION, VueSasMobile, repos, souris};
+use ricochey::pilote::V;
 use ricochey::realisation::{self, Realisateur};
 use ricochey::reprise::{File, Point, Reprise};
 use ricochey::route_voyage::{Action, EtatV3, Porte, orienter};
@@ -142,7 +142,9 @@ impl<S: Systeme> Application<S> {
     /// partagent son dossier.
     pub fn new(systeme: S, destination: &Path, produit: bool) -> Result<Self, Echec> {
         let sauvegardes = ReprisesVoyage::ouvrir(&systeme.disque(), destination)?;
-        let dossier = destination.parent().map_or_else(PathBuf::new, Path::to_owned);
+        let dossier = destination
+            .parent()
+            .map_or_else(PathBuf::new, Path::to_owned);
         let depot_v3 = DepotVoyageV3::new(systeme.disque(), dossier);
         let lecture = if produit {
             depot_v3.lire()
@@ -381,8 +383,7 @@ impl<S: Systeme> Application<S> {
                     "Move the paddle with the mouse.\nLeft click or Space: serve and move.\nRight click or S: boost.\nEscape: pause.",
                     "Mueve la pala con el ratón.\nClic izquierdo o Espacio: saca y avanza.\nClic derecho o S: turbo.\nEsc: pausa.",
                 );
-                let titre =
-                    self.traduire("Ricochey · Aide", "Ricochey · Help", "Ricochey · Ayuda");
+                let titre = self.traduire("Ricochey · Aide", "Ricochey · Help", "Ricochey · Ayuda");
                 self.systeme
                     .avertir(f, texte, titre, MB_OK | MB_ICONINFORMATION);
             }
@@ -1144,10 +1145,8 @@ impl<S: Systeme> Application<S> {
             let ((x, y), (w, h)) = (self.souris.get(), self.taille.get());
             souris(&mut c, x.into(), y.into(), w.into(), h.into());
         }
-        c.avance = self.clic.get()
-            || self.avance.get()
-            || self.avance_bis.get()
-            || self.avance_pad.get();
+        c.avance =
+            self.clic.get() || self.avance.get() || self.avance_bis.get() || self.avance_pad.get();
         c.turbo = self.droite.get() || self.boost.get() || self.turbo_pad.get();
         let lancers = [&self.lancer, &self.lancer_clic, &self.service_pad];
         c.lancer = lancers.iter().any(|l| l.get());

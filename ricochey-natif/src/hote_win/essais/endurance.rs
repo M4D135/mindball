@@ -428,10 +428,7 @@ pub fn essai<S: Systeme>(s: &S, journal: &Path, warp: bool) -> Result<i32, Echec
         identifier_dxgi(&s.d3d(), gpu, !warp)?
     };
     out.ecrire(&format!("{}\n", id.ligne));
-    verifier(
-        !id.refus,
-        "Adaptateur non admissible pour le test materiel",
-    )?;
+    verifier(!id.refus, "Adaptateur non admissible pour le test materiel")?;
     verifier(
         a.rendu_warp() == warp,
         "Repli logiciel non admissible pour le test materiel",

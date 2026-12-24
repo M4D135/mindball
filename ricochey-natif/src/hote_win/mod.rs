@@ -314,13 +314,24 @@ mod tests {
 
     #[test]
     fn options_de_la_ligne_de_commande() {
-        let o = lire(&["Ricochey.exe", "--warp", "--inconnue", "--essai-demo-temps-reel"]);
+        let o = lire(&[
+            "Ricochey.exe",
+            "--warp",
+            "--inconnue",
+            "--essai-demo-temps-reel",
+        ]);
         assert!(o.warp && o.demo && o.temps_reel && o.courant());
         assert_eq!(o.choisi(), Some(Essai::Demo { temps_reel: true }));
         assert_eq!(o.journal, Path::new("Ricochey-Essai.txt"));
         // Le nom du programme n'est pas une option.
         assert!(!lire(&["--essai"]).essai);
-        let o = lire(&["x", "--journal", "--essai", "--essai-manette", "--essai-reprise"]);
+        let o = lire(&[
+            "x",
+            "--journal",
+            "--essai",
+            "--essai-manette",
+            "--essai-reprise",
+        ]);
         assert_eq!(o.journal, Path::new("--essai"));
         assert_eq!(o.choisi(), Some(Essai::Manette));
         // Sans chemin, l'option est ignorée.

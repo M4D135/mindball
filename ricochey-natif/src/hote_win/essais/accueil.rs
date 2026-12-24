@@ -19,11 +19,7 @@ fn arrondi(x: f32) -> i32 {
 }
 /// Peint l'accueil dans une image, la copie dans `chemin` et vérifie la carte
 /// choisie et la photo.
-fn capturer<S: Systeme>(
-    a: &Application<S>,
-    out: &mut Journal,
-    chemin: &Path,
-) -> Result<(), Echec> {
+fn capturer<S: Systeme>(a: &Application<S>, out: &mut Journal, chemin: &Path) -> Result<(), Echec> {
     let s = &a.systeme;
     let mut gdi = s.gdi();
     let (w, h) = a.largeur_hauteur();
@@ -52,11 +48,7 @@ fn capturer<S: Systeme>(
     let (sx, sy) = (l.sx(), l.sy());
     let infini = a.selection.get() == INFINI;
     let r = l.carte(infini);
-    let couleur = s.lire_point(
-        dc,
-        arrondi((r.x + 1.) * sx),
-        arrondi((r.y + r.h / 2.) * sy),
-    );
+    let couleur = s.lire_point(dc, arrondi((r.x + 1.) * sx), arrondi((r.y + r.h / 2.) * sy));
     let p = l.photo();
     let mut echantillons = Vec::new();
     for yi in 5..9 {

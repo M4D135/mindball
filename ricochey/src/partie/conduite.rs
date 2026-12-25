@@ -22,6 +22,7 @@ impl From<&Etat> for pilote::Etat {
             bonus: e.paddle_bonus_scale,
             niveau: e.stage,
             renvois: e.volleys,
+            mode: e.mode,
         }
     }
 }
@@ -42,20 +43,32 @@ impl Partie {
             let approche = depart + borner(f64::from(but) - depart, -pas, pas);
             borner(approche, -1., 1.) as f32
         };
-        Commandes {
+        let mut commande = Commandes {
             absolue: true,
             x: axe(raquette.x, cible.x, demi.x),
             y: axe(raquette.y, cible.y, demi.y),
             avance: cible.avance,
             turbo: cible.turbo,
             ..super::repos()
+        };
+        // Quand la même face intercepte deux retours sans prise, avancer
+        // juste assez pour replacer la raquette devant le point de contact.
+        if !self.salle_arcade
+            && e.mode == crate::modes::Mode::INFINI.0
+            && self.retours_bloques >= 2
+            && e.travel < self.plan_retour
+            && !e.ball_stuck
+            && !e.service_differe
+        {
+            commande.avance = true;
         }
+        commande
     }
 
     /// Ce que rencontre l'œil de la Démo, en retrait de la raquette.
     pub fn obstruction_demo(&self) -> Option<super::Obstruction> {
         let e = self.etat();
-        let oeil = e.travel - f64::from(self.focale(false));
+        let oeil = e.travel - f64::from(self.focale(e.mode == crate::modes::Mode::INFINI.0));
         self.decor.obstruction(oeil, e.speed, e.tick)
     }
 

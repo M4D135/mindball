@@ -5,7 +5,7 @@ use std::ops::{Add, Mul, Sub};
 const R: f64 = 4800.;
 const DEMI: f64 = 800.;
 pub const LONGUEUR: f64 = 2. * DEMI;
-const LATERAL: f64 = 0.63;
+pub(crate) const LATERAL: f64 = 0.63;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct V(pub f64, pub f64, pub f64);
 impl Add for V {

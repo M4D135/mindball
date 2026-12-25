@@ -633,6 +633,13 @@ impl pilote::Niveau for Section {
     fn passage(&self, i: usize, trou: usize, temps: f32, demi: V) -> pilote::Passage {
         pilote::passage((&self.portes[i].trous[trou]).into(), temps, demi)
     }
+    fn slider(&self, i: usize, trou: usize) -> Option<pilote::Slider> {
+        let trou = self.portes.get(i)?.trous.get(trou)?;
+        (&*trou.mode == "slider").then_some(pilote::Slider {
+            verticale: &*trou.axe == "y",
+            trou: trou.into(),
+        })
+    }
 }
 
 #[cfg(test)]

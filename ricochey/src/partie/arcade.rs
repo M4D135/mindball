@@ -304,6 +304,11 @@ impl Partie {
     pub fn arcade(&self) -> bool {
         self.salle_arcade
     }
+    /// Plateau d'adresse : la raquette ne peut pas dépasser les cibles
+    /// encore fermées.
+    pub fn avance_suspendue(&self) -> bool {
+        self.salle_arcade && !self.sortie_arcade && self.etat().travel >= 1570.
+    }
     /// Porte du sas grande ouverte.
     pub fn sortie_arcade(&self) -> bool {
         self.salle_arcade && self.sortie_arcade

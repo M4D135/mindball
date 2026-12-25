@@ -108,6 +108,7 @@ mod bruitages_ffi;
 
 // Modules du portage intégral, un lot par agent.
 pub mod attract;
+pub mod bille_tenue;
 pub mod cloison;
 pub mod consigne;
 pub mod decors;

@@ -74,8 +74,9 @@ impl Sondes for Relais {
     fn service(&self, e: &Etat, p: [f64; 2], z: f64) -> bool {
         self.point(self.hote.service, e, p, z)
     }
-    fn collee(&self, e: &Etat, avant: [f64; 2], z0: f64, point: [f64; 2], z1: f64) -> bool {
-        self.segment(self.hote.collee, e, (avant, z0), (point, z1))
+    fn collee(&self, e: &Etat, avant: [f64; 2], z0: f64, point: &mut [f64; 2], z1: f64) -> bool {
+        // L'entrée C reçoit le point par valeur : elle ne peut pas le corriger.
+        self.segment(self.hote.collee, e, (avant, z0), (*point, z1))
     }
 }
 
@@ -163,7 +164,6 @@ macro_rules! actions {
 }
 actions! {
     ricochey_sim_section => section(stage: i32, garder: bool);
-    ricochey_sim_suivante => suivante(stage: i32);
     ricochey_sim_victoire => victoire();
     ricochey_sim_brique => brique(cassee: bool);
     ricochey_sim_ramasser => ramasser(i: i32);
@@ -171,6 +171,12 @@ actions! {
     ricochey_sim_rebond_extra => rebond_extra(i: i32, centre: f64, fond: bool, bumper: bool);
     ricochey_sim_rebond_obstacle => rebond_obstacle(centre: f64, fond: bool, bumper: bool);
     ricochey_sim_essai => essai(travel: f64, depth: f32, score: i32, temps: f32);
+}
+/// # Safety
+/// `s` et `e` désignent un moteur et un état vivants, sans autre accès.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ricochey_sim_suivante(s: *mut Simulation, e: *mut Etat, stage: i32) {
+    unsafe { agir(s, e, |s| s.suivante(stage, 0.)) }
 }
 /// # Safety
 /// Mêmes conditions que les actions ci-dessus.

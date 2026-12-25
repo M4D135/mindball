@@ -19,6 +19,8 @@ pub struct Etat {
     pub bonus: f32,
     pub niveau: i32,
     pub renvois: i32,
+    /// Mode de course : 3 pour l'Infini.
+    pub mode: u8,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +62,20 @@ pub trait Niveau {
     fn nb_portes(&self) -> usize;
     fn porte(&self, i: usize) -> Porte;
     fn passage(&self, i: usize, trou: usize, temps: f32, demi: V) -> Passage;
+    fn slider(&self, _porte: usize, _trou: usize) -> Option<Slider> {
+        None
+    }
 }
+
+/// Un trou de mode `slider`, tel qu'il est écrit dans le niveau.
+#[derive(Clone, Copy, Debug)]
+pub struct Slider {
+    pub verticale: bool,
+    pub trou: crate::portes::Trou,
+}
+
+/// Vitesse de la raquette tenue par le pilote, en unités par seconde.
+pub const HUMAN_PADDLE_SPEED: f32 = 2600.0;
 
 const BALL_BOUND_X: f32 = 0.92;
 const BALL_BOUND_Y: f32 = 0.78;
@@ -354,6 +369,34 @@ pub fn piloter(e: &Etat, n: &impl Niveau, demi: V, _raquette: V, _dt: f32) -> Co
             }
         }
 
+        // À la paroi, tir direct et miroir ont la même longueur. Garder le
+        // créneau et la phase float, mais évaluer le sinus en double pour la
+        // seule cible de visée sur cet axe.
+        if gate.nombre == 1
+            && let Some(slider) = n.slider(gi, 0)
+            && (e.mode == 3
+                || if slider.verticale {
+                    landing.y.abs() == f64::from(BALL_BOUND_Y)
+                } else {
+                    landing.x.abs() == f64::from(BALL_BOUND_X)
+                })
+        {
+            let mut opening = crate::portes::adapter(slider.trou, demi);
+            let period = if slider.trou.periode != 0.0 {
+                slider.trou.periode
+            } else {
+                3.0
+            };
+            let phase = 2.0_f32 * std::f32::consts::PI / period * aim_time + slider.trou.phase;
+            let wave = f64::from(phase).sin() as f32;
+            if slider.verticale {
+                opening.y += opening.amplitude * wave;
+            } else {
+                opening.x += opening.amplitude * wave;
+            }
+            target_authored = crate::portes::centre(opening);
+        }
+
         let target_norm_x =
             ((target_authored.x as f32) / scale_x).clamp(-BALL_BOUND_X, BALL_BOUND_X);
         let target_norm_y =
@@ -420,6 +463,25 @@ pub fn piloter(e: &Etat, n: &impl Niveau, demi: V, _raquette: V, _dt: f32) -> Co
         };
     }
 
+    // À l'arrêt devant une ouverture, une prise en butée peut renvoyer la
+    // balle au même point : chercher la bande du côté de la butée.
+    if e.mode == 3
+        && near_unpassed_wall
+        && e.vitesse == 0.0_f32
+        && let Some(gi) = gate_index
+        && n.porte(gi).z - e.distance as f32 >= 2.0 * BALL_GAMEPLAY_RADIUS
+        && n.porte(gi).nombre > 0
+    {
+        let signe = |point: f32| if point < 0. { -1. } else if point > 0. { 1. } else { 0. };
+        let viser = |commande: &mut f32, point: f32, limite: f32| {
+            if point.abs() >= limite && commande.abs() >= 1.0 && *commande * point > 0.0 {
+                *commande = (point - signe(point) * (coverage * CATCH_NET_RATIO)) / limite;
+            }
+        };
+        viser(&mut out.x, landing_world_x, paddle_lim_x);
+        viser(&mut out.y, landing_world_y, paddle_lim_y);
+    }
+
     out.x = out.x.clamp(-1.0_f32, 1.0_f32);
     out.y = out.y.clamp(-1.0_f32, 1.0_f32);
 
@@ -477,6 +539,13 @@ impl Niveau for Parcours {
     fn passage(&self, i: usize, trou: usize, temps: f32, demi: V) -> Passage {
         passage(self.murs[i].ouvertures[trou], temps, demi)
     }
+    fn slider(&self, i: usize, trou: usize) -> Option<Slider> {
+        let trou = self.murs.get(i)?.ouvertures.get(trou)?;
+        (trou.mode == 2).then_some(Slider {
+            verticale: trou.axe == 2,
+            trou: *trou,
+        })
+    }
 }
 
 /// Accès en lecture au niveau déjà chargé par l'hôte. Le contexte reste
@@ -511,6 +580,13 @@ impl Niveau for Lecture {
     }
     fn passage(&self, i: usize, trou: usize, temps: f32, demi: V) -> Passage {
         passage((self.trou)(self.contexte, i, trou), temps, demi)
+    }
+    fn slider(&self, i: usize, trou: usize) -> Option<Slider> {
+        let trou = (self.trou)(self.contexte, i, trou);
+        (trou.mode == 2).then_some(Slider {
+            verticale: trou.axe == 2,
+            trou,
+        })
     }
 }
 

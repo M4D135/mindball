@@ -132,7 +132,13 @@ struct Chocs<'a> {
 }
 
 /// Fixe la matière et l'espace libre autour d'un contact.
-fn ancrer(lieu: Lieu, stage: i32, z: f64, porte: Option<(&Porte, V)>) -> Origine {
+fn ancrer(
+    lieu: Lieu,
+    stage: i32,
+    z: f64,
+    porte: Option<(&Porte, V)>,
+    indice: i32,
+) -> Origine {
     let s = lieu.section;
     let z = z - lieu.decalage;
     let mut avant = max_std(0., f64::from(s.longueur) - z);
@@ -166,6 +172,7 @@ fn ancrer(lieu: Lieu, stage: i32, z: f64, porte: Option<(&Porte, V)>) -> Origine
         longueur: borner(avant + arriere, 600., 12000.) as f32,
         ouverture,
         electrique: false,
+        indice,
     }
 }
 
@@ -258,7 +265,7 @@ impl Chocs<'_> {
             bille: vol.bille(z),
             profondeur: z,
             surface: f.surface(z, vers_fond),
-            origine: ancrer(lieu, self.stage, z, Some((g, vol.demi))),
+            origine: ancrer(lieu, self.stage, z, Some((g, vol.demi)), i as i32),
         });
     }
 
@@ -324,7 +331,7 @@ impl Chocs<'_> {
             surface: f.surface(z, vers_fond),
             origine: Origine {
                 electrique: !percee && est(&o.genre, "electric"),
-                ..ancrer(lieu, self.stage, z, None)
+                ..ancrer(lieu, self.stage, z, None, i as i32)
             },
         });
         true
@@ -385,7 +392,7 @@ impl Chocs<'_> {
             if ici && *self.porte_touchee < 0 {
                 *self.porte_touchee = i as i32;
             }
-            let origine = ancrer(lieu, self.stage, plan, Some((g, vol.demi)));
+            let origine = ancrer(lieu, self.stage, plan, Some((g, vol.demi)), i as i32);
             self.contacts
                 .push(contact(GenreContact::Porte, plan, f, origine));
             return true;
@@ -408,7 +415,7 @@ impl Chocs<'_> {
             let casse = percee || self.abimer(o, i, etat);
             let origine = Origine {
                 electrique: !percee && est(&o.genre, "electric"),
-                ..ancrer(lieu, self.stage, plan, None)
+                ..ancrer(lieu, self.stage, plan, None, i as i32)
             };
             self.contacts.push(contact(genre(casse), plan, f, origine));
             if !percee {
@@ -440,6 +447,8 @@ fn rejeter(lieu: u8, f: Faces) -> (f64, bool) {
 impl Partie {
     /// Remet tous les obstacles debout et situe la bille dans la section.
     pub(super) fn reprendre_traversees(&mut self) {
+        self.retours_bloques = 0;
+        self.plan_retour = 0.;
         self.simulation.virage = if self.decor.indice == 1 {
             self.debut_virage()
         } else {
@@ -633,17 +642,27 @@ impl Partie {
         // Les contacts déjà résolus dans l'aperçu restent acquis.
         let raccord = self.decor.indice_apercu == self.indice_suivant();
         let passage = std::mem::take(&mut self.decor.apercu);
+        // Le pas a déjà déplacé le vaisseau et les billes au-delà du
+        // raccord : conserver cette fraction de pas dans le nouveau repère.
+        let mut avance = 0.;
+        if self.voyage_long() {
+            avance = max_std(0., self.etat().travel - f64::from(self.section().longueur));
+            if self.debut_virage() > 0. {
+                self.simulation
+                    .raccorder_vitesse_virage(self.decor.indice == 0);
+            }
+        }
         self.decor.indice = prochaine;
         if self.decor.infini {
             self.position_infini += 1;
             let numero = self.position_infini.min(1_000_000_000) as i32;
-            self.simulation.suivante(numero);
+            self.simulation.suivante(numero, 0.);
             let futur = self.secteur_infini(self.position_infini + 1);
             if let Some(place) = self.decor.pack.section_mut(1 - prochaine) {
                 *place = futur;
             }
         } else {
-            self.simulation.suivante(prochaine as i32);
+            self.simulation.suivante(prochaine as i32, avance);
         }
         self.oublier_impacts();
         self.pose_forcee = false;

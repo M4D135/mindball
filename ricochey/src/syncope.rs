@@ -3,6 +3,17 @@
 use crate::infini::{melanger, part};
 use crate::types::*;
 
+/// Position du premier secteur du triptyque dans le bloc, ou -1. Le
+/// tirage brut, sans décalage : le décalage du bloc suivant s'en sert.
+pub fn position(bloc: u64, graine: u64) -> i32 {
+    let hasard = melanger(graine ^ (bloc + 1).wrapping_mul(0x7d80_bfb5_0b26_a969));
+    if hasard & 3 == 0 {
+        return -1;
+    }
+    let (premier, places) = if bloc == 0 { (16, 2) } else { (0, 4) };
+    (premier + 8 * ((hasard >> 4) % places)) as i32
+}
+
 /// Rang de la salle, 0 à 2. Aucune avant la section 16, ni sur les ascenseurs
 /// et les doubles guillotines (3 et 7 modulo 8).
 pub fn salle(index: u64, graine: u64) -> Option<usize> {
@@ -10,14 +21,17 @@ pub fn salle(index: u64, graine: u64) -> Option<usize> {
         return None;
     }
     let bloc = index / 32;
-    let hasard = melanger(graine ^ (bloc + 1).wrapping_mul(0x7d80_bfb5_0b26_a969));
-    if hasard & 3 == 0 {
+    let mut debut = position(bloc, graine);
+    if debut < 0 {
         return None;
     }
-    let (premier, places) = if bloc == 0 { (16, 2) } else { (0, 4) };
-    let debut = bloc * 32 + premier + 8 * ((hasard >> 4) % places);
-    let rang = index.checked_sub(debut)?;
-    (rang < 3).then_some(rang as usize)
+    // Si les deux triptyques se suivent à huit secteurs d'écart, décaler
+    // le second d'un seul cran. La position 24 reste toujours inchangée.
+    if debut == 0 && bloc > 0 && position(bloc - 1, graine) == 24 {
+        debut = 8;
+    }
+    let rang = (index % 32) as i32 - debut;
+    (0..3).contains(&rang).then_some(rang as usize)
 }
 
 struct Salle {

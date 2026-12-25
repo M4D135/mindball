@@ -271,7 +271,7 @@ pub trait Sondes {
     fn service(&self, _: &Etat, _p: P, _z: f64) -> bool {
         true
     }
-    fn collee(&self, _: &Etat, _avant: P, _z0: f64, _point: P, _z1: f64) -> bool {
+    fn collee(&self, _: &Etat, _avant: P, _z0: f64, _point: &mut P, _z1: f64) -> bool {
         true
     }
 }
@@ -850,10 +850,12 @@ impl Simulation {
     /// Balle collée : la raquette bouge, mais ne lui fait pas traverser une
     /// paroi. Le trajet est vérifié avant de publier la position.
     fn tenir(&mut self, c: Commandes, sondes: &impl Sondes, dt: f32, (avant, z0): (P, f64)) {
-        let voulue = self.position_service();
+        let mut voulue = self.position_service();
         let z1 = self.etat.travel + 1.;
-        let libre = sondes.collee(&self.etat, avant, z0, voulue, z1);
-        self.placer(if libre { voulue } else { self.etat.ball }, 0., false);
+        let libre = sondes.collee(&self.etat, avant, z0, &mut voulue, z1);
+        // La sonde a déjà ramené la position voulue à un point tenu quand
+        // elle refuse : la publier telle quelle.
+        self.placer(voulue, 0., false);
         let m = ricochey_maintien(
             self.etat.stuck_hold_time,
             dt,
@@ -881,13 +883,31 @@ impl Simulation {
         let balle = self.balle_monde(e.ball);
         if self.couvre(pad, balle) {
             if e.glue_arm_time > 0. {
-                // La colle remplace le renvoi : ni volée ni combo.
-                self.etat.glue_arm_time = 0.;
-                self.etat.ball_stuck = true;
-                self.etat.stuck_hold_time = 0.;
-                self.placer(self.etat.ball, 0., false);
-                let b = (self.etat.ball, self.etat.ball_depth);
-                self.emettre(genre::PRISE, b, 0.62, true, 0);
+                // Au dernier pas de retour, le bord peut empiéter sur une
+                // caisse : vérifier aussi l'appui précédent. Sans point sûr,
+                // garder la colle armée et faire le renvoi ordinaire.
+                let mut cible = self.etat.ball;
+                let mut prise = true;
+                if !sondes.collee(&self.etat, avant, z0, &mut cible, z1) {
+                    let mut appui = cible;
+                    prise =
+                        sondes.collee(&self.etat, avant, z0, &mut appui, z1)
+                            && self.couvre(pad, self.balle_monde(appui));
+                    if prise {
+                        self.etat.ball = appui;
+                    }
+                }
+                if prise {
+                    // La colle remplace le renvoi : ni volée ni combo.
+                    self.etat.glue_arm_time = 0.;
+                    self.etat.ball_stuck = true;
+                    self.etat.stuck_hold_time = 0.;
+                    self.placer(self.etat.ball, 0., false);
+                    let b = (self.etat.ball, self.etat.ball_depth);
+                    self.emettre(genre::PRISE, b, 0.62, true, 0);
+                } else {
+                    self.frapper(pad, balle);
+                }
             } else {
                 self.frapper(pad, balle);
             }
@@ -977,14 +997,30 @@ impl Simulation {
         self.oublier_prises();
     }
 
+    /// Aux deux plans de jonction, les axes monde sont parallèles. Les
+    /// vitesses stockées sont normalisées différemment en vol droit et
+    /// dans la section courbe : conserver les cm/s à la conversion.
+    pub fn raccorder_vitesse_virage(&mut self, entrer: bool) {
+        let droit = f64::from(0.52f32 + self.etat.speed * 0.00022f32);
+        let courbe = crate::voyage::LATERAL;
+        let facteur = if entrer { droit / courbe } else { courbe / droit };
+        self.etat.ball_velocity[0] *= facteur;
+        self.etat.ball_velocity[1] *= facteur;
+        for b in &mut self.etat.extras.balles[..self.etat.extras.nombre as usize] {
+            b.v[0] *= facteur;
+            b.v[1] *= facteur;
+        }
+    }
+
     /// Passage en vol. Balles, raquette, élan et combo traversent la
     /// frontière, seul le décor change.
-    pub fn suivante(&mut self, stage: i32) {
+    pub fn suivante(&mut self, stage: i32, avance: f64) {
         let avant = self.etat;
         let suite = ricochey_passage(self.ferro, avant.stage_time, avant.stage, avant.lives);
         self.section(stage, true);
         let plafond = self.plafond(self.etat.stage);
         let e = &mut self.etat;
+        e.travel = avance;
         e.score = avant.score + suite.bonus;
         e.stage_time += suite.report;
         e.poser(avant.balle());

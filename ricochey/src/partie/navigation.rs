@@ -2,6 +2,7 @@
 //! et pose d'une bille immobile.
 use super::decor::{Decor, Tranche};
 use super::{R, RAYON, epaisseur, temps, vers_monde};
+use crate::bille_tenue;
 use crate::nombres::{borner, hypot3, lerp_std, max_std, min_std, sinus_cosinus};
 use crate::simulation::PAS;
 use crate::types::{Obstacle, Porte, V, est};
@@ -222,7 +223,10 @@ struct Passage<'a> {
     trajet: Trajet,
     /// Tick au début du pas.
     tick: f64,
+    /// Poussée d'une caisse mobile sur un trajet tenu, si la sonde l'attend.
+    poussee: Option<&'a mut [f32; 2]>,
 }
+
 impl Passage<'_> {
     fn instant(&self, f: f64) -> f32 {
         ((self.tick + lerp_std(self.trajet.debut, self.trajet.fin, f)) * PAS) as f32
@@ -248,10 +252,15 @@ impl Passage<'_> {
     fn reste_dedans(&self, g: &Porte, u: f64, v: f64, niveau: u32) -> bool {
         let milieu = (u + v) * 0.5;
         let mut vus = [false; 3];
+        let rayon = if self.trajet.collee && !self.trajet.stricte {
+            RAYON
+        } else {
+            0.
+        };
         for h in &g.trous {
             let passe = [u, milieu, v].map(|f| {
                 let h = portes::ouvrir(h.into(), self.instant(f), self.decor.demi);
-                portes::admet(h, self.trajet.point(f), 0.)
+                portes::admet(h, self.trajet.point(f), rayon)
             });
             if passe == [true; 3] {
                 return true;
@@ -266,7 +275,7 @@ impl Passage<'_> {
             && self.reste_dedans(g, milieu, v, niveau + 1)
     }
 
-    fn obstacle_libre(&self, o: &Obstacle, origine: f64) -> bool {
+    fn obstacle_libre(&mut self, o: &Obstacle, origine: f64) -> bool {
         let t = &self.trajet;
         let z = origine + f64::from(o.z);
         let incline = f64::from(o.rotation_x.abs()) > 0.01 || f64::from(o.rotation_y.abs()) > 0.01;
@@ -282,7 +291,7 @@ impl Passage<'_> {
         })
     }
     /// Même question avec le maillage affiché, incliné ou en mouvement.
-    fn volume_libre(&self, o: &Obstacle, centre: f64) -> bool {
+    fn volume_libre(&mut self, o: &Obstacle, centre: f64) -> bool {
         let t = &self.trajet;
         if o.largeur <= 0. || o.hauteur <= 0. || o.profondeur <= 0. {
             return true;
@@ -342,6 +351,30 @@ impl Passage<'_> {
             let p = profond(t.point(f), lerp_std(t.z0, t.z1, f));
             volumes::local(profond(c, centre), o.taille(), o.rotation(), p)
         };
+        // Ne pas se contenter des extrémités, ni du centre : subdiviser la
+        // trajectoire relative des caisses mobiles au même pas que les
+        // sondes temporelles ci-dessous.
+        let brique_fixe = forme.is_none() && !boule && fixe;
+        let brique_mobile = forme.is_none() && !boule && mobile;
+        if t.collee && !t.stricte && (brique_fixe || brique_mobile) {
+            let n = if brique_mobile { 8 } else { 1 };
+            let mut u = local(lo);
+            for i in 1..=n {
+                let v = local(lerp_std(lo, hi, i as f64 / n as f64));
+                if bille_tenue::longe(o, u, v, R) {
+                    if brique_mobile {
+                        let c1 = portes::deplacer(o.into(), self.instant(1.), self.decor.demi);
+                        let c0 = portes::deplacer(o.into(), self.instant(0.), self.decor.demi);
+                        if let Some(poussee) = &mut self.poussee {
+                            poussee[0] = c1.x as f32 - c0.x as f32;
+                            poussee[1] = c1.y as f32 - c0.y as f32;
+                        }
+                    }
+                    return false;
+                }
+                u = v;
+            }
+        }
         if t.collee && !fixe {
             // L'arrivée et quelques points d'abord : une recherche à court de
             // budget ne doit pas faire oublier une arrivée déjà prouvée.
@@ -489,7 +522,17 @@ impl Decor {
 
     /// Une bille ponctuelle peut-elle suivre ce trajet pendant le pas `tick` ?
     pub fn champ_libre(&self, tick: i64, trajet: Trajet) -> bool {
-        let passage = Passage {
+        self.champ_libre_poussee(tick, trajet, None)
+    }
+    /// Même question, avec la poussée d'une caisse mobile dans `poussee`
+    /// quand un trajet tenu est refusé pour cette raison.
+    pub fn champ_libre_poussee(
+        &self,
+        tick: i64,
+        trajet: Trajet,
+        poussee: Option<&mut [f32; 2]>,
+    ) -> bool {
+        let mut passage = Passage {
             decor: self,
             trajet: Trajet {
                 a: vers_monde(self.demi, trajet.a, R),
@@ -497,6 +540,7 @@ impl Decor {
                 ..trajet
             },
             tick: tick as f64 - 1.,
+            poussee,
         };
         self.tranches().all(|n| {
             let mut portes = n.section.portes.iter();

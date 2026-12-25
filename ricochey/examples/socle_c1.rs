@@ -611,6 +611,7 @@ fn conduite(s: &mut Banc, n: usize) {
             vitesse: s.reel(0., 650.),
             reste: s.reel(0., 140.),
             bonus: s.reel(0.5, 1.5),
+            mode: 0,
         };
         let c = piloter(&e, &section, ecran(i), V::NUL, 1. / 120.);
         sortir!(s, c.x, c.y, c.avance, c.turbo);

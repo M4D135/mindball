@@ -1,7 +1,7 @@
 //! Un pas de jeu, et les questions que la simulation pose au décor.
 use super::decor::{AVANT, Decor, LIEU};
 use super::navigation::{Trajet, ouverte};
-use super::{Partie, R, RAYON, temps, vers_monde};
+use super::{Partie, R, RAYON, epaisseur, temps, vers_monde};
 use crate::nombres::{borner, lerp_simple, max_std, min_std};
 use crate::simulation::{Commandes, Etat, PAS, Simulation, Sondes};
 use crate::types::{Porte, V};
@@ -40,12 +40,74 @@ impl Sondes for Regards<'_> {
         let xy = vers_monde(self.decor.demi, p, R);
         !(self.actives && self.service) || self.decor.service_libre(xy, z, temps(self.tick(e)))
     }
-    fn collee(&self, e: &Etat, a: [f64; 2], z0: f64, b: [f64; 2], z1: f64) -> bool {
-        let trajet = Trajet {
+    fn collee(&self, e: &Etat, a: [f64; 2], z0: f64, b: &mut [f64; 2], z1: f64) -> bool {
+        if !(self.actives && self.collee) {
+            return true;
+        }
+        let tick = self.tick(e);
+        let trajet = |but: [f64; 2]| Trajet {
             collee: true,
-            ..Trajet::new(a, z0, b, z1)
+            ..Trajet::new(a, z0, but, z1)
         };
-        !(self.actives && self.collee) || self.decor.champ_libre(self.tick(e), trajet)
+        if self.decor.champ_libre(tick, trajet(*b)) {
+            return true;
+        }
+        *b = a;
+        // Une caisse peut avancer sur le point retenu. Accompagner son
+        // déplacement seulement si la seconde corde est elle-même libre.
+        let mut delta = [0f32; 2];
+        let libre = self
+            .decor
+            .champ_libre_poussee(tick, trajet(a), Some(&mut delta));
+        if libre || delta[0].hypot(delta[1]) <= 0. {
+            return false;
+        }
+        let m = self.decor.demi;
+        let x = max_std(40., m.x - R);
+        let y = max_std(40., m.y - R);
+        // Le repli est calculé en simple précision, comme le `FVector2D`
+        // de l'original ; le champ libre le lit ensuite en double.
+        let repli = [
+            a[0] as f32 + (f64::from(delta[0]) / x) as f32,
+            a[1] as f32 + (-f64::from(delta[1]) / y) as f32,
+        ];
+        let repli = [f64::from(repli[0]), f64::from(repli[1])];
+        let limite = [borner(repli[0], -0.92, 0.92), borner(repli[1], -0.78, 0.78)];
+        let possible = |q: [f64; 2]| {
+            q[0].abs() <= 0.92 && q[1].abs() <= 0.78 && self.decor.champ_libre(tick, trajet(q))
+        };
+        if possible(limite) {
+            *b = limite;
+            return false;
+        }
+        if limite == repli {
+            return false;
+        }
+        // La face oblique pousse contre la paroi. Chercher un glissement
+        // court le long de celle-ci, en vérifiant chaque trajet entier.
+        let tangent = if limite[0] != repli[0] {
+            [0f32, (1. / y) as f32]
+        } else {
+            [(1. / x) as f32, 0f32]
+        };
+        let maximum = min_std(R * 0.25, 6. * f64::from(delta[0].hypot(delta[1])));
+        for i in 1..=4 {
+            let d = [
+                tangent[0] * (maximum * i as f64 / 4.) as f32,
+                tangent[1] * (maximum * i as f64 / 4.) as f32,
+            ];
+            let plus = [f64::from(limite[0] as f32 + d[0]), f64::from(limite[1] as f32 + d[1])];
+            if possible(plus) {
+                *b = plus;
+                return false;
+            }
+            let moins = [f64::from(limite[0] as f32 - d[0]), f64::from(limite[1] as f32 - d[1])];
+            if possible(moins) {
+                *b = moins;
+                return false;
+            }
+        }
+        false
     }
 }
 
@@ -83,7 +145,7 @@ impl Partie {
             fige: None,
             actives: !self.pose_forcee,
             service: self.voyage_long(),
-            collee: avant.ball_stuck,
+            collee: avant.ball_stuck || avant.glue_arm_time > 0.,
         };
         self.simulation.pas(c, &regards);
         // Résoudre un choc déplace la bille dans la simulation, alors que les
@@ -93,6 +155,7 @@ impl Partie {
 
         let section = self.decor.indice;
         self.progresser(&avant, &apres);
+        self.observer_retours(&avant, section);
         // Au raccord seulement : une prise faite après l'entrée ne doit pas
         // compter au score et réapparaître à la reprise.
         if (self.decor.indice != section || self.victoire) && !self.perdu() {
@@ -109,6 +172,49 @@ impl Partie {
         self.ouvrir_sas();
     }
 
+    /// Observer les vrais rebonds de la bille principale au dos d'un sas
+    /// validé d'Infini, sans supposer que la porte de devant est ouverte.
+    fn observer_retours(&mut self, avant: &Etat, section_avant: usize) {
+        if self.salle_arcade || self.etat().mode != crate::modes::Mode::INFINI.0 {
+            return;
+        }
+        let e = *self.etat();
+        if e.travel >= self.plan_retour
+            || (e.speed > 0. && self.retours_bloques < 2)
+            || e.ball_stuck
+            || e.service_differe
+            || e.lives < avant.lives
+            || e.volleys != avant.volleys
+        {
+            self.retours_bloques = 0;
+        }
+        if section_avant != self.decor.indice
+            || e.speed != 0.
+            || !(0..self.section().portes.len()).contains(&(self.porte_touchee as usize))
+            || avant.ball_depth_velocity >= 0.
+            || e.ball_depth_velocity <= 0.
+        {
+            return;
+        }
+        let masque = self.decor.ici.portes[self.porte_touchee as usize];
+        if masque & 0x83 != 0x82 {
+            return;
+        }
+        let g = &self.section().portes[self.porte_touchee as usize];
+        let plan = f64::from(g.z) + f64::from(epaisseur(g)) + R;
+        let m = self.monde();
+        let vx = e.ball_velocity[0] * max_std(40., m.x - R);
+        let vy = e.ball_velocity[1] * max_std(40., m.y - R);
+        if e.travel >= plan - R && e.travel < plan && vx * vx + vy * vy < R * R {
+            self.retours_bloques = if plan == self.plan_retour {
+                min_std(self.retours_bloques + 1, 2)
+            } else {
+                1
+            };
+            self.plan_retour = plan;
+        }
+    }
+
     /// Commandes du joueur, sans turbo après un choc et sans avance devant
     /// les panneaux encore debout du sas d'arcade.
     fn filtrer(&self, mut c: Commandes) -> Commandes {
@@ -116,7 +222,7 @@ impl Partie {
         if self.choc_coque() > 0.08 {
             c.turbo = false;
         }
-        if self.salle_arcade && !self.sortie_arcade && self.etat().travel >= 1570. {
+        if self.avance_suspendue() {
             c.turbo = false;
             c.avance = false;
         }

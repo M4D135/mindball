@@ -68,6 +68,8 @@ pub struct Origine {
     pub longueur: f32,
     pub ouverture: f32,
     pub electrique: bool,
+    /// Rang dans le secteur du choc, -1 quand il n'y en a pas.
+    pub indice: i32,
 }
 
 /// Une partie en cours, sans rendu ni son.
@@ -95,6 +97,9 @@ pub struct Partie {
     balises_rangees: bool,
     boost: f32,
     porte_touchee: i32,
+    /// Retours bloqués au dos d'un sas d'Infini, pilote uniquement.
+    retours_bloques: i32,
+    plan_retour: f64,
     obstacle_touche: i32,
     contacts: Vec<ContactVisuel>,
     loot_en_vol: bool,
@@ -157,6 +162,8 @@ impl Partie {
             balises_rangees: false,
             boost: 0.,
             porte_touchee: -1,
+            retours_bloques: 0,
+            plan_retour: 0.,
             obstacle_touche: -1,
             contacts: Vec::new(),
             loot_en_vol: false,

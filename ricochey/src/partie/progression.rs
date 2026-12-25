@@ -132,13 +132,7 @@ struct Chocs<'a> {
 }
 
 /// Fixe la matière et l'espace libre autour d'un contact.
-fn ancrer(
-    lieu: Lieu,
-    stage: i32,
-    z: f64,
-    porte: Option<(&Porte, V)>,
-    indice: i32,
-) -> Origine {
+fn ancrer(lieu: Lieu, stage: i32, z: f64, porte: Option<(&Porte, V)>, indice: i32) -> Origine {
     let s = lieu.section;
     let z = z - lieu.decalage;
     let mut avant = max_std(0., f64::from(s.longueur) - z);

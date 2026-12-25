@@ -4,9 +4,9 @@
 use ricochey::bille_tenue;
 use ricochey::boss;
 use ricochey::infini::Plateforme;
-use ricochey::partie::pilote_voyage::PiloteVoyage;
 use ricochey::modes::Mode;
 use ricochey::partie::essais::{self, Masques, Passage};
+use ricochey::partie::pilote_voyage::PiloteVoyage;
 use ricochey::partie::trajet::{Curseur, Refus, Repere, Sens, Trajet};
 use ricochey::partie::{ContactVisuel, Obstruction, Partie, PointVue, VueSasMobile, repos};
 use ricochey::partie::{reprise_ui, souris};
@@ -2524,24 +2524,88 @@ impl Banc {
             [40., 40., 20.],
         ];
         let departs = [
-            P { x: 0., y: 0., z: -1. },
-            P { x: 0.49, y: 0., z: -1. },
-            P { x: 0.5, y: 0., z: -1. },
-            P { x: 0.51, y: 0., z: -1. },
-            P { x: 0., y: 0., z: 0. },
-            P { x: 0., y: 0.49, z: 0. },
-            P { x: 0., y: 0.5, z: 0. },
-            P { x: -1., y: -1., z: -1. },
+            P {
+                x: 0.,
+                y: 0.,
+                z: -1.,
+            },
+            P {
+                x: 0.49,
+                y: 0.,
+                z: -1.,
+            },
+            P {
+                x: 0.5,
+                y: 0.,
+                z: -1.,
+            },
+            P {
+                x: 0.51,
+                y: 0.,
+                z: -1.,
+            },
+            P {
+                x: 0.,
+                y: 0.,
+                z: 0.,
+            },
+            P {
+                x: 0.,
+                y: 0.49,
+                z: 0.,
+            },
+            P {
+                x: 0.,
+                y: 0.5,
+                z: 0.,
+            },
+            P {
+                x: -1.,
+                y: -1.,
+                z: -1.,
+            },
         ];
         let arrives = [
-            P { x: 0., y: 0., z: 1. },
-            P { x: 0.49, y: 0., z: 1. },
-            P { x: 0.5, y: 0., z: 1. },
-            P { x: 0.51, y: 0., z: 1. },
-            P { x: 0., y: 0., z: 0. },
-            P { x: 0., y: 0.49, z: 0. },
-            P { x: 0., y: 0.5, z: 0. },
-            P { x: 1., y: 1., z: 1. },
+            P {
+                x: 0.,
+                y: 0.,
+                z: 1.,
+            },
+            P {
+                x: 0.49,
+                y: 0.,
+                z: 1.,
+            },
+            P {
+                x: 0.5,
+                y: 0.,
+                z: 1.,
+            },
+            P {
+                x: 0.51,
+                y: 0.,
+                z: 1.,
+            },
+            P {
+                x: 0.,
+                y: 0.,
+                z: 0.,
+            },
+            P {
+                x: 0.,
+                y: 0.49,
+                z: 0.,
+            },
+            P {
+                x: 0.,
+                y: 0.5,
+                z: 0.,
+            },
+            P {
+                x: 1.,
+                y: 1.,
+                z: 1.,
+            },
         ];
         for taille in tailles {
             let o = Obstacle {

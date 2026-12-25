@@ -890,9 +890,8 @@ impl Simulation {
                 let mut prise = true;
                 if !sondes.collee(&self.etat, avant, z0, &mut cible, z1) {
                     let mut appui = cible;
-                    prise =
-                        sondes.collee(&self.etat, avant, z0, &mut appui, z1)
-                            && self.couvre(pad, self.balle_monde(appui));
+                    prise = sondes.collee(&self.etat, avant, z0, &mut appui, z1)
+                        && self.couvre(pad, self.balle_monde(appui));
                     if prise {
                         self.etat.ball = appui;
                     }
@@ -1003,7 +1002,11 @@ impl Simulation {
     pub fn raccorder_vitesse_virage(&mut self, entrer: bool) {
         let droit = f64::from(0.52f32 + self.etat.speed * 0.00022f32);
         let courbe = crate::voyage::LATERAL;
-        let facteur = if entrer { droit / courbe } else { courbe / droit };
+        let facteur = if entrer {
+            droit / courbe
+        } else {
+            courbe / droit
+        };
         self.etat.ball_velocity[0] *= facteur;
         self.etat.ball_velocity[1] *= facteur;
         for b in &mut self.etat.extras.balles[..self.etat.extras.nombre as usize] {

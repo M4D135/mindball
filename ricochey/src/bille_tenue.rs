@@ -80,7 +80,7 @@ fn intersection(o: P, direction: P, t: &Face) -> f64 {
     }
     let s = moins(o, t.a);
     let u = produit(s, h) / det;
-    if u < -ERREUR || u > 1. + ERREUR {
+    if !(-ERREUR..=1. + ERREUR).contains(&u) {
         return absent;
     }
     let q = croise(s, t.u);
@@ -140,14 +140,12 @@ fn proche_face(a: P, b: P, f: &Face, r2: f64) -> bool {
         return true;
     }
     let t = intersection(a, moins(b, a), f);
-    if t >= 0. && t <= 1. {
+    if (0. ..=1.).contains(&t) {
         return true;
     }
     let u = plus(f.a, f.u);
     let v = plus(f.a, f.v);
-    proche_arete(a, b, f.a, u, r2)
-        || proche_arete(a, b, u, v, r2)
-        || proche_arete(a, b, v, f.a, r2)
+    proche_arete(a, b, f.a, u, r2) || proche_arete(a, b, u, v, r2) || proche_arete(a, b, v, f.a, r2)
 }
 
 /// La corde `a`-`b`, dans les axes de la caisse, passe-t-elle à moins de
@@ -185,6 +183,15 @@ pub fn longe(o: &Obstacle, mut a: P, mut b: P, rayon: f64) -> bool {
     }
     let limite = rayon - 0.0001; // tangence libre, arrondi de la visée float
     MAILLAGE.iter().any(|f| {
-        proche_face(a, b, &Face { a: cm(f.a), u: cm(f.u), v: cm(f.v) }, limite * limite)
+        proche_face(
+            a,
+            b,
+            &Face {
+                a: cm(f.a),
+                u: cm(f.u),
+                v: cm(f.v),
+            },
+            limite * limite,
+        )
     })
 }

@@ -718,6 +718,7 @@ fn conduite_palier_a(s: &mut Banc) {
             vitesse_profondeur: -1200.,
             balle: V::new(0.92, 0.78),
             reste: 60.,
+            bonus: 1.,
             mode: 3,
             ..Default::default()
         };

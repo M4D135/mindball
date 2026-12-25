@@ -472,7 +472,15 @@ pub fn piloter(e: &Etat, n: &impl Niveau, demi: V, _raquette: V, _dt: f32) -> Co
         && n.porte(gi).z - e.distance as f32 >= 2.0 * BALL_GAMEPLAY_RADIUS
         && n.porte(gi).nombre > 0
     {
-        let signe = |point: f32| if point < 0. { -1. } else if point > 0. { 1. } else { 0. };
+        let signe = |point: f32| {
+            if point < 0. {
+                -1.
+            } else if point > 0. {
+                1.
+            } else {
+                0.
+            }
+        };
         let viser = |commande: &mut f32, point: f32, limite: f32| {
             if point.abs() >= limite && commande.abs() >= 1.0 && *commande * point > 0.0 {
                 *commande = (point - signe(point) * (coverage * CATCH_NET_RATIO)) / limite;

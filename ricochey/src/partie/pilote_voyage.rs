@@ -67,7 +67,9 @@ impl PiloteVoyage {
         if choix.recentrer {
             // Décoller le renvoi de la paroi sans dépasser la vitesse habituelle.
             let axe = |position: f64, but: f32, demi_monade: f64| {
-                let pas = f64::from(HUMAN_PADDLE_SPEED) / 120. / max_std(40., demi_monade - f64::from(jeu.demi_raquette()));
+                let pas = f64::from(HUMAN_PADDLE_SPEED)
+                    / 120.
+                    / max_std(40., demi_monade - f64::from(jeu.demi_raquette()));
                 borner(
                     borner(f64::from(but), -0.9, 0.9),
                     position - pas,
@@ -94,22 +96,70 @@ impl PiloteVoyage {
         // l'ouverture revenir. En dernier recours garder le plus long répit.
         const ESSAIS: [Plan; 17] = [
             Plan::vide(),
-            Plan { boost: 6, ..Plan::vide() },
-            Plan { boost: 18, ..Plan::vide() },
-            Plan { boost: 48, ..Plan::vide() },
-            Plan { attente: 3, ..Plan::vide() },
-            Plan { attente: 6, ..Plan::vide() },
-            Plan { attente: 9, ..Plan::vide() },
-            Plan { attente: 12, ..Plan::vide() },
-            Plan { attente: 16, ..Plan::vide() },
-            Plan { attente: 21, ..Plan::vide() },
-            Plan { attente: 27, ..Plan::vide() },
-            Plan { attente: 34, ..Plan::vide() },
-            Plan { attente: 41, ..Plan::vide() },
-            Plan { attente: 50, ..Plan::vide() },
-            Plan { attente: 62, ..Plan::vide() },
-            Plan { attente: 75, ..Plan::vide() },
-            Plan { attente: 90, ..Plan::vide() },
+            Plan {
+                boost: 6,
+                ..Plan::vide()
+            },
+            Plan {
+                boost: 18,
+                ..Plan::vide()
+            },
+            Plan {
+                boost: 48,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 3,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 6,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 9,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 12,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 16,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 21,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 27,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 34,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 41,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 50,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 62,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 75,
+                ..Plan::vide()
+            },
+            Plan {
+                attente: 90,
+                ..Plan::vide()
+            },
         ];
         let mut meilleur = Plan::default();
         let mut duree = -1;
@@ -161,10 +211,26 @@ impl PiloteVoyage {
     /// vitesse, le même arrondi souris et les mêmes contacts que le jeu.
     fn duel(jeu: &Partie, w: i32, h: i32) -> Plan {
         const ESSAIS: [Plan; 4] = [
-            Plan { recentrer: true, x: 0.12, ..Plan::vide() },
-            Plan { recentrer: true, x: -0.12, ..Plan::vide() },
-            Plan { recentrer: true, y: 0.12, ..Plan::vide() },
-            Plan { recentrer: true, y: -0.12, ..Plan::vide() },
+            Plan {
+                recentrer: true,
+                x: 0.12,
+                ..Plan::vide()
+            },
+            Plan {
+                recentrer: true,
+                x: -0.12,
+                ..Plan::vide()
+            },
+            Plan {
+                recentrer: true,
+                y: 0.12,
+                ..Plan::vide()
+            },
+            Plan {
+                recentrer: true,
+                y: -0.12,
+                ..Plan::vide()
+            },
         ];
         let phase = ((jeu.etat().tick / Self::INTERVALLE as i64) % 4) as usize;
         let mut secours = Plan::default();

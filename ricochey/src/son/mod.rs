@@ -313,6 +313,10 @@ impl Son {
     pub fn impacts_directs(&self) -> u32 {
         self.mix.impacts_directs.load(Relaxed)
     }
+    /// Passages spatialisés envoyés depuis le dernier démarrage.
+    pub fn passages_spatiaux(&self) -> u32 {
+        self.mix.passages_spatiaux.load(Relaxed)
+    }
 }
 
 /// Ce que les bancs lisent de l'état, sans rien y changer.

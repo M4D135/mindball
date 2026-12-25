@@ -151,6 +151,25 @@ impl Son {
         });
     }
 
+    fn jouer_passage_spatial(&mut self, pan: f32, vitesse: f32) {
+        let pan = borner(pan, -0.85, 0.85);
+        let vitesse = borner(vitesse, 0., 1.);
+        let force = 0.52 + 0.28 * vitesse;
+        let graine = combiner(
+            (self.lieu.stage.wrapping_add(17)) as u32,
+            (self.lieu.tick.wrapping_mul(3).wrapping_add(5)) as u32,
+        );
+        if self.mix.en_marche() && self.mix.gain_effets.lire(SeqCst) > 0. {
+            self.mix.passages_spatiaux.fetch_add(1, Relaxed);
+        }
+        self.mix.envoyer(Ordre::Spatial {
+            pan,
+            vitesse,
+            force,
+            graine,
+        });
+    }
+
     /// Rebond audible, au plus un toutes les 20 ms environ.
     fn rebond(&mut self, son: u8, matiere: Option<&str>, boost: bool) {
         if self.lieu.tick.wrapping_sub(self.lieu.dernier_rebond) < 3 {
@@ -191,6 +210,16 @@ impl Son {
             }
             genre::PASSAGE => {
                 self.rebond(timbre::FRANCHI, None, boost);
+                let vitesse = borner(
+                    if self.lieu.longueur < 1. {
+                        0.5
+                    } else {
+                        0.65 + if boost { 0.35 } else { 0. }
+                    },
+                    0.,
+                    1.,
+                );
+                self.jouer_passage_spatial(e.ball[0] as f32 * 0.78, vitesse);
                 if jalon {
                     self.interface(signal::SERIE);
                 }
@@ -289,9 +318,9 @@ impl Son {
             c.franchi |= matches!(e.genre, genre::PASSAGE | genre::VICTOIRE);
         }
         let lecture = ricochey_ecoute(&mut self.lieu.reaction, c);
-        // Voyage long uniquement. L'hystérésis de la poussée requiert une
-        // vitesse réelle et le boss se tait dès que son passage est praticable.
-        let en_voyage = c.actif && jeu.voyage_long() && !jeu.victoire();
+        // Voyage long et Démo 90 s : couches verticales alignées à la croche,
+        // sans couper ni redémarrer la musique lors des transitions.
+        let en_voyage = c.actif && (jeu.voyage_long() || jeu.presentation90()) && !jeu.victoire();
         if nouveau || !en_voyage {
             self.lieu.reste_capsule = 0;
         }

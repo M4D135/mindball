@@ -7,7 +7,7 @@ use super::mixeur::{MESURES, Mixeur, Partage, VOIX, accord_de};
 use super::partitions::{Morceau, PARTITIONS, synthese};
 use super::timbre;
 use crate::bruitages::{self, Espace};
-use crate::nombres::borner;
+use crate::nombres::{borner, lerp_std};
 use crate::sequenceur;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -48,6 +48,12 @@ pub(super) enum Ordre {
     },
     Jingle {
         signal: u8,
+        graine: u32,
+    },
+    Spatial {
+        pan: f32,
+        vitesse: f32,
+        force: f32,
         graine: u32,
     },
 }
@@ -240,6 +246,18 @@ fn produire(mix: &Partage, c: &Commande, voix: &mut [Option<Arc<Voix>>; VOIX]) {
                 generation: c.generation,
                 retrait: 0.,
             },
+            Ordre::Spatial {
+                pan,
+                vitesse,
+                force,
+                graine,
+            } => Voix {
+                pcm: passage_spatial(pan, vitesse, force, graine),
+                pas: 1.,
+                stereo: true,
+                generation: c.generation,
+                retrait: 0.,
+            },
         });
         voix[k] = Some(Arc::clone(&son));
         if mix.envoi.try_send(Publication::Voix(k, son)).is_ok() {
@@ -247,6 +265,40 @@ fn produire(mix: &Partage, c: &Commande, voix: &mut [Option<Arc<Voix>>; VOIX]) {
         }
         return;
     }
+}
+
+/// Passage spatialisé, stéréo 48 kHz : grave centré, souffle passe-bande
+/// panoramiqué avec glissement de fréquence.
+fn passage_spatial(pan: f32, vitesse: f32, force: f32, graine: u32) -> Vec<i16> {
+    let duree = (FREQUENCE as f32 * 0.24) as i32;
+    let pan = borner(pan, -0.85, 0.85);
+    let gain_g = (0.5 * (1. - pan)).sqrt();
+    let gain_d = (0.5 * (1. + pan)).sqrt();
+    let f_depart = 340. + 420. * borner(vitesse, 0., 1.);
+    let f_fin = f_depart * 0.56;
+    let mut s = if graine != 0 { graine } else { 0x51a7 };
+    let mut bp1 = 0.;
+    let mut bp2 = 0.;
+    let mut phase_sub = 0.;
+    let mut pcm = vec![0; (duree * 2) as usize];
+    for i in 0..duree {
+        let u = i as f32 / duree as f32;
+        let env = (3.14159265 * u).sin() * (-u * 1.4).exp();
+        let f = lerp_std(f_depart, f_fin, u);
+        let c = borner(2. * (3.14159265 * f / FREQUENCE as f32).sin(), 0.01, 0.45);
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        let bruit = s as i32 as f32 * (1. / 2147483648.);
+        bp1 += c * (bruit - bp1 - 0.35 * bp2);
+        bp2 += c * bp1;
+        phase_sub += 2. * 3.14159265 * (115. - 38. * u) / FREQUENCE as f32;
+        let grave = 0.14 * phase_sub.sin() * env * force;
+        let souffle = 0.52 * bp1 * env * force;
+        pcm[(2 * i) as usize] = (borner(grave + souffle * gain_g, -0.95, 0.95) * 32767.) as i16;
+        pcm[(2 * i + 1) as usize] = (borner(grave + souffle * gain_d, -0.95, 0.95) * 32767.) as i16;
+    }
+    pcm
 }
 
 /// Lecture de la file par les bancs.
@@ -258,6 +310,9 @@ pub(super) mod essais {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct OrdreReleve {
         pub effet: bool,
+        pub spatial: bool,
+        pub pan: f32,
+        pub vitesse: f32,
         pub espace: Espace,
         pub son: u8,
         pub signal: u8,
@@ -275,6 +330,9 @@ pub(super) mod essais {
         pub fn ordres(&self) -> Vec<OrdreReleve> {
             let neutre = OrdreReleve {
                 effet: false,
+                spatial: false,
+                pan: 0.,
+                vitesse: 0.,
                 espace: Espace {
                     proche: 0.025,
                     lointain: 0.085,
@@ -307,6 +365,20 @@ pub(super) mod essais {
                 },
                 Ordre::Jingle { signal, graine } => OrdreReleve {
                     signal,
+                    graine,
+                    generation: c.generation,
+                    ..neutre
+                },
+                Ordre::Spatial {
+                    pan,
+                    vitesse,
+                    force,
+                    graine,
+                } => OrdreReleve {
+                    spatial: true,
+                    pan,
+                    vitesse,
+                    force,
                     graine,
                     generation: c.generation,
                     ..neutre

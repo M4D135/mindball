@@ -100,6 +100,7 @@ pub struct Partage {
     gestes_joues: AtomicU32,
     morceaux: AtomicU32,
     pub(super) impacts_directs: AtomicU32,
+    pub(super) passages_spatiaux: AtomicU32,
     pub(super) couches_demandees: AtomicU32,
     pub(super) journal_actif: AtomicBool,
     pub(super) journal_pertes: AtomicU32,
@@ -267,6 +268,7 @@ impl Mixeur {
             gestes_joues: AtomicU32::new(0),
             morceaux: AtomicU32::new(0),
             impacts_directs: AtomicU32::new(0),
+            passages_spatiaux: AtomicU32::new(0),
             couches_demandees: AtomicU32::new(0),
             journal_actif: AtomicBool::new(true),
             journal_pertes: AtomicU32::new(0),
@@ -353,7 +355,7 @@ impl Source for Mixeur {
         let compteurs = [&self.ponts, &self.caps, &self.accents, &self.gestes_joues];
         for compteur in compteurs
             .into_iter()
-            .chain([&self.morceaux, &self.impacts_directs])
+            .chain([&self.morceaux, &self.impacts_directs, &self.passages_spatiaux])
         {
             compteur.store(0, SeqCst);
         }

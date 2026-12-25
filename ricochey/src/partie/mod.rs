@@ -26,6 +26,7 @@ pub mod essais;
 mod graines;
 mod navigation;
 mod pas;
+pub mod pilote_voyage;
 mod progression;
 pub mod reprise_ui;
 pub mod trajet;

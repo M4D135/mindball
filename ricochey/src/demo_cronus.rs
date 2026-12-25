@@ -92,8 +92,8 @@ pub struct Instantane {
     pub paddle: [f64; 2],
     pub ball: [f64; 2],
     pub ball_vel: [f64; 2],
-    pub ball_depth: f32,
-    pub ball_depth_vel: f32,
+    pub ball_depth: f64,
+    pub ball_depth_vel: f64,
     pub extra_balls: i32,
 }
 impl Instantane {
@@ -109,8 +109,8 @@ impl Instantane {
             paddle: e.paddle,
             ball: e.ball,
             ball_vel: e.ball_velocity,
-            ball_depth: e.ball_depth,
-            ball_depth_vel: e.ball_depth_velocity,
+            ball_depth: f64::from(e.ball_depth),
+            ball_depth_vel: f64::from(e.ball_depth_velocity),
             extra_balls: e.extras.nombre,
         }
     }

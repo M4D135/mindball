@@ -123,7 +123,9 @@ impl Scene {
         let industriel = galeries && t.atelier_magnetique;
         let fantome = galeries && t.arcade_fantome;
         // La baie spatiale est un vrai passage orbital, pas une vitrine.
-        let baie = o.activer_baie && t.baie_spatiale && !abysses && !industriel && !fantome && !hydro;
+        // Windows n'a pas de commutateur : la baie suit le thème.
+        let activer_baie = !regard.mac || o.activer_baie;
+        let baie = activer_baie && t.baie_spatiale && !abysses && !industriel && !fantome && !hydro;
         let niche = abysses || industriel || fantome || baie;
         let debut_coque = self.objets.len();
         let retrait = if hydro {

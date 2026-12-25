@@ -116,6 +116,8 @@ impl Partie {
         if let Some(s) = self.decor.pack.section_mut(1) {
             *s = crate::demo_cronus::secteur_cloison();
         }
+        // L'aperçu préparé pour l'ancienne section 1 ne convient plus.
+        self.preparer_apercu(false);
         self.croisiere_rapide(rapide);
         #[cfg(any(test, feature = "essais"))]
         {

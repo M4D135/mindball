@@ -377,7 +377,7 @@ impl Banc {
             r.collecte
                 .avancer(instant, bonus.map(|q| GenreBonus::du_rang(q.aux)));
         }
-        r.effets.pas(p, n, r.confort);
+        r.effets.pas(p, n, r.confort, false);
         let vision = r.effets.dose_capsule(r.confort) > 0.001;
         r.realisateur
             .pas(p, r.demo, r.confort, r.largeur, r.hauteur, vision);
@@ -416,6 +416,8 @@ impl Banc {
             condensation,
             galeries,
             lod_atelier,
+            qualite_basse: false,
+            activer_baie: true,
             temoin_loot: r.temoin,
             loot_v43: r.v43,
         };
@@ -1437,7 +1439,7 @@ impl Banc {
                     e.lives = (e.lives - 1).max(0);
                 }
                 let neon = scene::palette_neon(&p.section().theme, r.palette);
-                r.effets.pas(&p, neon, r.confort);
+                r.effets.pas(&p, neon, r.confort, false);
                 let vision = r.effets.dose_capsule(r.confort) > 0.001;
                 r.realisateur
                     .pas(&p, r.demo, r.confort, r.largeur, r.hauteur, vision);

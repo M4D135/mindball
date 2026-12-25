@@ -625,12 +625,58 @@ impl Effets {
             );
         }
     }
+    /// Balayage de vitesse : étincelles qui passent devant le vaisseau quand
+    /// il va vite, à une cadence moindre en qualité basse.
+    pub fn balayage_vitesse(&mut self, j: &Partie, neon: V4, confort: bool, qualite_basse: bool) {
+        if confort {
+            return;
+        }
+        let a = j.etat();
+        let elan = borner((a.speed - 420.) / 620. + j.boost() * 0.85, 0., 1.5);
+        if elan <= 0.18 {
+            return;
+        }
+        let cadence: u32 = if qualite_basse {
+            10
+        } else if j.boost() > 0.15 {
+            3
+        } else {
+            6
+        };
+        if (a.tick as u32) % cadence != 0 {
+            return;
+        }
+        let m = j.monde();
+        // L'original écrit `*2654435761u^0x9e3779b9u` : le XOR est évalué
+        // après la multiplication.
+        let mut s = (a.tick as u32).wrapping_mul(2654435761) ^ 0x9e37_79b9;
+        s ^= s >> 16;
+        s = s.wrapping_mul(0x7feb_352d);
+        s ^= s >> 15;
+        let cote = if s & 1 != 0 { 1. } else { -1. };
+        let fy = ((s >> 8) & 255) as f32 * (2. / 255.) - 1.;
+        let fz = ((s >> 16) & 255) as f32 * (1. / 255.);
+        let e = &mut self.elements[self.curseur as usize % MAX];
+        e.p = V4([
+            cote * (m.x as f32 - 24.),
+            fy * (m.y as f32 - 34.),
+            a.travel as f32 + 580. + 1250. * fz,
+            0.,
+        ]);
+        e.v = V4([0., 0., -(680. + 1150. * elan), 0.]);
+        e.duree = 0.19 + 0.14 * (1. - min_std(1., elan * 0.5));
+        e.reste = e.duree;
+        e.taille = 2.1 + 1.6 * min_std(1., elan);
+        e.c = plus(fois(neon, 0.58), V4([0.42, 0.48, 0.58, 0.]));
+        self.curseur = self.curseur.wrapping_add(1);
+    }
     /// Après chaque pas de la partie. `neon` est la couleur des rails.
     ///
     /// Un événement de bonus d'un rang inconnu, que la simulation n'émet pas,
     /// compte ici pour `Autre` ; l'original prenait le dernier profil.
-    pub fn pas(&mut self, j: &Partie, neon: V4, confort: bool) {
+    pub fn pas(&mut self, j: &Partie, neon: V4, confort: bool, qualite_basse: bool) {
         self.avancer(PAS as f32, confort);
+        self.balayage_vitesse(j, neon, confort, qualite_basse);
         let a = j.etat();
         let monde = j.monde();
         let t = a.tick as u32;

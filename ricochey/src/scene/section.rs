@@ -7,6 +7,7 @@ use super::{
 use crate::effets::{profil_capsule, type_capsule};
 use crate::nombres::{borner, lerp_std, max_std, min_std, sinus_cosinus};
 use crate::types::{Couleur, Section, est};
+use crate::decors::{Plateforme, baie_spatiale};
 use crate::{cloison, portes};
 use ferro_rendu::V4;
 use std::f32::consts::PI;
@@ -118,7 +119,12 @@ impl Scene {
         // Serre et galeries : décors du Mac, que le jeu ne montre pas.
         let galeries = regard.mac && o.galeries;
         let hydro = galeries && s.statut == "serre-voyage";
-        let niche = galeries && (t.galerie_abyssale || t.atelier_magnetique || t.arcade_fantome);
+        let abysses = galeries && t.galerie_abyssale;
+        let industriel = galeries && t.atelier_magnetique;
+        let fantome = galeries && t.arcade_fantome;
+        // La baie spatiale est un vrai passage orbital, pas une vitrine.
+        let baie = o.activer_baie && t.baie_spatiale && !abysses && !industriel && !fantome && !hydro;
+        let niche = abysses || industriel || fantome || baie;
         let debut_coque = self.objets.len();
         let retrait = if hydro {
             crate::decors::serre::RETRAIT
@@ -188,7 +194,9 @@ impl Scene {
         if hydro {
             self.serre(&cadre, s.longueur, o.condensation);
         }
-        if niche {
+        if baie {
+            self.baie(&cadre, s, o.qualite_basse, jeu.plateforme());
+        } else if niche {
             self.galerie(&cadre, s, o.lod_atelier);
         }
         if s.statut == "infini" && !niche {
@@ -521,5 +529,101 @@ impl Scene {
                 _ => {}
             }
         }
+    }
+
+    /// Baie spatiale : vitrage, meneaux, pylônes et ciel directionnel.
+    fn baie(&mut self, c: &Cadre, s: &Section, qualite_basse: bool, plateforme: Plateforme) {
+        use Forme::Bloc;
+        let graine = (s.theme.teinte * 16777216.) as u32
+            ^ (s.longueur * 16.) as u32
+            ^ (c.index as u32).wrapping_mul(0x9e37_79b9)
+            ^ 0x51a7_c92d;
+        let slot = c.slot;
+        baie_spatiale::construire(
+            c.w,
+            c.h,
+            c.base,
+            s.longueur,
+            c.camera,
+            c.visible,
+            c.loin,
+            graine,
+            qualite_basse,
+            plateforme,
+            |d| {
+                let p = [d.p.x, d.p.y, d.p.z];
+                let t = [d.t.x, d.t.y, d.t.z];
+                let o = match d.type_ {
+                    baie_spatiale::Element::CielFond => {
+                        let o = self.poser(Bloc, Surface::CielSpatial, p, t, v4(0.04, 0.07, 0.14, 1.), slot);
+                        o.matiere.0[0] = if qualite_basse { 1. } else { 0. };
+                        o
+                    }
+                    baie_spatiale::Element::Vitre => {
+                        let o = self.poser(Bloc, Surface::Verre, p, t, v4(0.08, 0.19, 0.29, 0.045), slot);
+                        o.matiere.0[0] = -1.;
+                        o
+                    }
+                    baie_spatiale::Element::Meneau => {
+                        self.poser(Bloc, Surface::Fer, p, t, v4(0.068, 0.084, 0.108, 1.), slot)
+                    }
+                    baie_spatiale::Element::Lisere => {
+                        self.poser(Bloc, Surface::Ligne, p, t, v4(0.18, 0.62, 0.82, 1.), slot)
+                    }
+                    baie_spatiale::Element::PyloneMilieu => {
+                        let o = self.poser(
+                            Bloc,
+                            Surface::Fer,
+                            p,
+                            t,
+                            v4(
+                                0.085 + 0.05 * d.nuance,
+                                0.105 + 0.05 * d.nuance,
+                                0.145 + 0.06 * d.nuance,
+                                d.alpha,
+                            ),
+                            slot,
+                        );
+                        o.angles = v4(d.angles.x, d.angles.y, d.angles.z, 0.);
+                        o
+                    }
+                    baie_spatiale::Element::EclatAnneau => {
+                        let o = self.poser(
+                            Forme::Pyramide,
+                            Surface::Fer,
+                            p,
+                            t,
+                            v4(
+                                0.14 + 0.09 * d.nuance,
+                                0.18 + 0.10 * d.nuance,
+                                0.24 + 0.12 * d.nuance,
+                                d.alpha,
+                            ),
+                            slot,
+                        );
+                        o.angles = v4(d.angles.x, d.angles.y, d.angles.z, 0.);
+                        o
+                    }
+                    baie_spatiale::Element::BaliseLoin => {
+                        let o = self.poser(
+                            Bloc,
+                            Surface::Fer,
+                            p,
+                            t,
+                            v4(
+                                0.19 + 0.06 * d.nuance,
+                                0.15 + 0.05 * d.nuance,
+                                0.12 + 0.04 * d.nuance,
+                                d.alpha,
+                            ),
+                            slot,
+                        );
+                        o.angles = v4(d.angles.x, d.angles.y, d.angles.z, 0.);
+                        o
+                    }
+                };
+                o.taille.0[3] = c.base;
+            },
+        );
     }
 }

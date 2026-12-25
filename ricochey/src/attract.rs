@@ -2,8 +2,7 @@
 //! une section de démonstration est jouée pendant quarante-cinq secondes.
 //! L'horloge est celle du mur, pas celle de la simulation.
 //!
-//! Le client Windows n'a pas la présentation lancée à la demande : il
-//! n'appelle jamais [`Cycle::lancer_presentation`], et le reste est le même.
+//! Les deux clients ont la même présentation à la demande depuis le palier B.
 
 /// Secondes d'attente au titre, puis durée d'une démo.
 pub const ATTENTE: f64 = 5.;
@@ -73,6 +72,16 @@ impl Cycle {
         self.presentation = false;
         true
     }
+    /// Prise en main directe de la démo, sans retour au titre ni saut d'état.
+    pub fn prendre_en_main(&mut self, maintenant: f64) -> bool {
+        if !self.active || !self.presentation {
+            return false;
+        }
+        self.entree = maintenant;
+        self.active = false;
+        self.presentation = false;
+        true
+    }
     /// La démo est finie et le titre doit revenir.
     pub fn a_rendre(&self, maintenant: f64, partie_terminee: bool) -> bool {
         self.active && (partie_terminee || (!self.presentation && maintenant - self.debut > DUREE))
@@ -115,5 +124,17 @@ mod tests {
         assert!(c.lancer_presentation(3.) && !c.lancer_presentation(4.));
         assert!(c.presentation() && !c.a_rendre(1e6, false) && c.a_rendre(4., true));
         assert!(c.geste(5.) && !c.presentation() && !c.actif());
+    }
+    #[test]
+    fn prise_en_main_directe() {
+        let mut c = Cycle::default();
+        assert!(!c.prendre_en_main(1.));
+        assert!(c.lancer_presentation(2.) && c.prendre_en_main(3.) && !c.actif() && !c.presentation());
+        assert!(!c.prendre_en_main(4.));
+        // Une démo d'attract ne se prend pas en main ainsi.
+        let mut c = Cycle::default();
+        assert_eq!(c.prochain(10., true, true), None);
+        assert_eq!(c.prochain(15.1, true, true), Some(0));
+        assert!(!c.prendre_en_main(16.) && c.actif());
     }
 }

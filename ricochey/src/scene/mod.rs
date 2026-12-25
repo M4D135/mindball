@@ -97,6 +97,8 @@ pub enum Surface {
     EauProfond,
     MachineAtelier,
     Fantome,
+    NavetteReserve,
+    CielSpatial,
 }
 
 /// Couleurs et matières des deux sections, raquette, atmosphère et vision,
@@ -176,6 +178,10 @@ pub struct Options {
     /// Serre et galeries vitrées : faux en jeu.
     pub galeries: bool,
     pub lod_atelier: bool,
+    /// Balayage de vitesse et baie à densité réduite.
+    pub qualite_basse: bool,
+    /// Baie spatiale activée, comme le thème.
+    pub activer_baie: bool,
     /// Anciens objets à ramasser, et leur taille de la version 43.
     pub temoin_loot: bool,
     pub loot_v43: bool,
@@ -194,6 +200,8 @@ impl Default for Options {
             condensation: true,
             galeries: false,
             lod_atelier: true,
+            qualite_basse: false,
+            activer_baie: true,
             temoin_loot: false,
             loot_v43: false,
         }
@@ -283,6 +291,28 @@ pub fn passage(h: &Trou) -> [V4; 2] {
         v4(h.x, h.y, h.largeur * 0.5, h.hauteur * 0.5),
         v4(cosinus, sinus, forme, portes::rayon_coin(h.into())),
     ]
+}
+
+/// Empreinte au sol d'un objet, atténuée avec la hauteur au-dessus du sol.
+fn ajouter_contact(sol: &mut ContactsSol, p: &Pose, h: f32, prioritaire: bool) {
+    let index = sol.compteur.0[0] as usize;
+    if index >= CONTACTS {
+        return;
+    }
+    let hauteur = max_std(0., h - 3.5 - (p.centre.0[1] + p.taille.0[1] * 0.5));
+    let relache = 1. - borner((hauteur - 60.) / 220., 0., 1.);
+    let poids = p.teinte.0[3]
+        * (if prioritaire { 0.52 } else { 0.44 })
+        * (-hauteur / 165.).exp()
+        * (relache * relache * (3. - 2. * relache));
+    if poids <= 0.008 {
+        return;
+    }
+    let rayon = max_std(p.taille.0[0] * 0.56, 22.) + hauteur * 0.16;
+    let prof = max_std(p.taille.0[2] * 0.56, 22.) + hauteur * 0.18;
+    sol.empreintes[index] = v4(p.centre.0[0], p.centre.0[2], rayon, prof);
+    sol.parametres[index] = v4(poids, 0., 0., 0.);
+    sol.compteur.0[0] = (index + 1) as f32;
 }
 
 /// Ce que la partie montre à l'image : la lecture seule suffit.
@@ -426,7 +456,11 @@ impl Scene {
             if clair { 0.00016 } else { 0.00022 },
             borner(e.fog_time / 1.5, 0., 1.),
             if clair { 0.64 } else { 0.55 },
-            drapeau(o.profondeur),
+            if o.profondeur {
+                if o.qualite_basse { 2. } else { 1. }
+            } else {
+                0.
+            },
         );
         self.reflet.sections = v4(s.longueur, 0., 0., 0.);
         self.vue.oeil.0[3] = jeu.debut_virage() as f32;
@@ -712,23 +746,31 @@ impl Scene {
         }
     }
 
-    /// Ombres de contact : seuls les objets opaques proches en profondeur en
-    /// posent une, pour ne pas en accumuler une par objet de toute la scène.
+    /// Ombres de contact : les corps mobiles d'abord, puis les portes et les
+    /// obstacles, avec relâchement net en vol libre.
     #[allow(clippy::manual_range_contains)]
     fn ombres(&mut self, trajet: f32, w: f32, h: f32) {
         const PORTEE: f32 = 4500.;
-        let sol = &mut self.contacts_sol;
         for objet in &self.objets {
             let p = &objet.pose;
-            let [x, y, z, matiere] = p.centre.0;
+            let matiere = p.centre.0[3] as i32;
+            if matiere != Surface::Chrome as i32 && matiere != Surface::Cadre as i32 {
+                continue;
+            }
+            let d = p.centre.0[2] - trajet;
+            if d < -250. || d > PORTEE {
+                continue;
+            }
+            ajouter_contact(&mut self.contacts_sol, p, h, true);
+        }
+        for objet in &self.objets {
+            let p = &objet.pose;
+            let [x, _, z, matiere] = p.centre.0;
             let matiere = matiere as i32;
-            let opaques = [
-                Surface::Chrome,
-                Surface::Porte,
-                Surface::Obstacle,
-                Surface::Fer,
-            ];
-            if !opaques.iter().any(|s| *s as i32 == matiere) {
+            if matiere != Surface::Porte as i32
+                && matiere != Surface::Obstacle as i32
+                && matiere != Surface::Fer as i32
+            {
                 continue;
             }
             let d = z - trajet;
@@ -739,6 +781,7 @@ impl Scene {
                 .ok()
                 .and_then(|i| self.portes.get(i))
                 .filter(|_| matiere == Surface::Porte as i32);
+            let sol = &mut self.contacts_sol;
             let opacite = p.teinte.0[3];
             if let Some(g) = porte.filter(|_| sol.appuis.0[3] < 3.) {
                 // Une ouverture qui mord la coque n'est pas un appui sur tout
@@ -761,29 +804,22 @@ impl Scene {
                     sol.appuis.0[3] += 1.;
                 }
             }
-            let index = sol.compteur.0[0] as usize;
-            if index >= CONTACTS {
-                continue;
-            }
-            let [largeur, haut, profond, _] = p.taille.0;
-            let dessous = if porte.is_some() { h } else { haut * 0.5 };
-            let hauteur = max_std(0., h - 3.5 - (y + dessous));
-            sol.empreintes[index] = match porte {
-                Some(g) => v4(x, z + g.epaisseur * 0.5, w * 0.96, g.epaisseur * 0.55 + 45.),
-                None => v4(
+            if let Some(g) = porte {
+                let index = sol.compteur.0[0] as usize;
+                if index >= CONTACTS {
+                    continue;
+                }
+                sol.empreintes[index] = v4(
                     x,
-                    z + 0.,
-                    max_std(largeur * 0.54, 22.) + hauteur * 0.14,
-                    max_std(profond * 0.54, 22.) + hauteur * 0.16,
-                ),
-            };
-            let poids = if porte.is_some() {
-                0.45
+                    z + g.epaisseur * 0.5,
+                    w * 0.96,
+                    g.epaisseur * 0.55 + 45.,
+                );
+                sol.parametres[index] = v4(opacite * 0.45, 0., 0., 0.);
+                sol.compteur.0[0] = (index + 1) as f32;
             } else {
-                0.44 * (-hauteur / 220.).exp()
-            };
-            sol.parametres[index] = v4(opacite * poids, 0., 0., 0.);
-            sol.compteur.0[0] = (index + 1) as f32;
+                ajouter_contact(sol, p, h, false);
+            }
         }
     }
 

@@ -4,7 +4,7 @@
 //!
 //! Le réalisateur lit la partie après le pas, sans rien y changer. La raquette
 //! est à `travel` ; le pilote est assis derrière elle.
-use crate::nombres::{borner, hypot3, max_std, min_std, sinus_cosinus};
+use crate::nombres::{borner, hypot3, lerp_std, max_std, min_std, sinus_cosinus};
 use crate::partie::Partie;
 use crate::simulation::genre;
 use crate::types::{Section, est};
@@ -16,6 +16,7 @@ pub enum Genre {
     Poursuite,
     Laterale,
     Passage,
+    Baie,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
@@ -195,6 +196,9 @@ pub fn action_bientot(p: &Partie, secondes: f64) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Realisateur {
     pub plan: Plan,
+    /// Plan d'entrée interpolé en démo 90 s, et fondu d'entrée de 0 à 1.
+    pub plan_precedent: Plan,
+    pub fondu: f32,
     /// Tick où le plan a commencé, premier tick du prochain, et fin de la
     /// retenue après une action.
     pub debut: i64,
@@ -212,6 +216,8 @@ impl Default for Realisateur {
     fn default() -> Self {
         Self {
             plan: Plan::default(),
+            plan_precedent: Plan::default(),
+            fondu: 1.,
             debut: 0,
             prochain: 70,
             jusque: 0,
@@ -226,14 +232,31 @@ impl Realisateur {
     pub fn nouveau(&mut self) {
         *self = Self::default();
     }
-    /// Retour au cockpit ; un plan de passage change le côté du suivant.
+    /// Retour au cockpit ; un plan de passage ou de baie change le côté.
     pub fn cockpit(&mut self, t: i64) {
         if self.plan.exterieur() {
-            if self.plan.genre == Genre::Passage {
+            if matches!(self.plan.genre, Genre::Passage | Genre::Baie) {
                 self.cote = -self.cote;
             }
             self.prochain = t + COCKPIT_MINIMUM;
             self.plan = Plan::default();
+            self.plan_precedent = Plan::default();
+            self.fondu = 1.;
+        }
+    }
+    /// Interpolation continue d'entrée sur un plan extérieur.
+    pub fn interpoler(a: Plan, b: Plan, u: f32) -> Plan {
+        let s = u * u * (3. - 2. * u);
+        Plan {
+            genre: b.genre,
+            oeil: Point {
+                x: lerp_std(a.oeil.x, b.oeil.x, s),
+                y: lerp_std(a.oeil.y, b.oeil.y, s),
+                z: lerp_std(a.oeil.z, b.oeil.z, s),
+            },
+            lacet: lerp_std(a.lacet, b.lacet, s),
+            tangage: lerp_std(a.tangage, b.tangage, s),
+            focale: lerp_std(a.focale, b.focale, s),
         }
     }
     /// Après le pas de la partie. `vision` : une capsule déforme déjà l'image.
@@ -251,9 +274,11 @@ impl Realisateur {
         if !demo || confort || !format(largeur, hauteur) {
             return self.cockpit(tick);
         }
+        let demo90 = p.presentation90();
+        let pause_mini = if demo90 { 4 * 120 } else { COCKPIT_MINIMUM };
         if self.section != e.stage {
             if self.section >= 0 {
-                self.prochain = self.prochain.max(tick + 240);
+                self.prochain = self.prochain.max(tick + if demo90 { 150 } else { 240 });
             }
             self.cockpit(tick);
             self.section = e.stage;
@@ -279,10 +304,36 @@ impl Realisateur {
         let aspect = (largeur / hauteur) as f32;
         let demi = p.monde().y as f32;
         let cote = self.cote as f32;
+        let focale_cockpit = p.focale(false);
+        let plan_cockpit = Plan {
+            genre: Genre::Cockpit,
+            oeil: point(0., 0., e.travel as f32 - focale_cockpit),
+            lacet: 0.,
+            tangage: 0.,
+            focale: focale_cockpit,
+        };
         let modele = |genre: Genre, age: i64, fixe: f64| match genre {
             Genre::Poursuite => {
-                let oeil = point(cote * 145., -92., z - 345.);
-                regarder(genre, oeil, point(0., -10., z + 24.), 377.)
+                let elan = if demo90 {
+                    borner(age as f32 / 245., 0., 1.)
+                } else {
+                    0.
+                };
+                let oeil = point(
+                    cote * (145. - 18. * elan),
+                    -92. + 12. * elan,
+                    z - 345. - 28. * elan,
+                );
+                regarder(genre, oeil, point(0., -10., z + 24. + 16. * elan), 377.)
+            }
+            Genre::Baie => {
+                let u = borner(age as f32 / 220., 0., 1.);
+                let oeil = point(
+                    -cote * min_std(215., limite),
+                    -62. - 16. * u,
+                    z - 315. + 35. * u,
+                );
+                regarder(genre, oeil, point(0., -10., z + 24.), 368.)
             }
             Genre::Laterale => {
                 let u = borner(age as f32 / 205., 0., 1.);
@@ -306,12 +357,22 @@ impl Realisateur {
             let (duree, passee) = match self.plan.genre {
                 Genre::Passage => (165, f64::from(z) > self.borne_fixe + 275.),
                 Genre::Laterale => (205, false),
+                Genre::Baie => (220, false),
                 _ => (245, false),
             };
             if age >= duree || passee || !possible(&prochaine, 90.) {
-                return self.cockpit(tick);
+                self.cockpit(tick);
+                if demo90 {
+                    self.prochain = tick + pause_mini;
+                }
+                return;
             }
-            self.plan = prochaine;
+            if demo90 && self.fondu < 1. {
+                self.fondu = min_std(1., self.fondu + 1. / 42.);
+                self.plan = Self::interpoler(self.plan_precedent, prochaine, self.fondu);
+            } else {
+                self.plan = prochaine;
+            }
             return;
         }
         if tick < self.prochain || tick < self.jusque {
@@ -321,16 +382,28 @@ impl Realisateur {
         if action_bientot(p, 0.76) {
             return;
         }
-        // Trois angles successifs. Le poste fixe est placé devant la navette
-        // et ne bouge pas quand elle passe.
-        const GENRES: [Genre; 3] = [Genre::Poursuite, Genre::Laterale, Genre::Passage];
-        let genre = GENRES[self.index as u32 as usize % 3];
+        // Angles successifs ; en démo 90 s avec baie, Baie entre dans la rotation.
+        let genre = if demo90 && p.section().theme.baie_spatiale {
+            const GENRES90: [Genre; 4] = [Genre::Baie, Genre::Poursuite, Genre::Laterale, Genre::Passage];
+            GENRES90[self.index as usize % 4]
+        } else {
+            const GENRES: [Genre; 3] = [Genre::Poursuite, Genre::Laterale, Genre::Passage];
+            GENRES[self.index as usize % 3]
+        };
         let fixe = f64::from(z) + 100.;
         let essai = modele(genre, 0, fixe);
         if !possible(&essai, min_std(570., e.speed * 0.74)) {
             return;
         }
-        self.plan = essai;
+        if demo90 {
+            self.plan_precedent = plan_cockpit;
+            self.fondu = 0.18;
+            self.plan = Self::interpoler(self.plan_precedent, essai, self.fondu);
+        } else {
+            self.plan_precedent = Plan::default();
+            self.fondu = 1.;
+            self.plan = essai;
+        }
         self.debut = tick;
         self.borne_fixe = fixe;
         self.index = self.index.wrapping_add(1);

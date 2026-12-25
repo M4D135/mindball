@@ -243,7 +243,7 @@ impl Banc {
             r.atmosphere
         );
         sortir!(
-            self, r.arcade, r.chroma, r.optique, r.onde, r.onde_bis, r.rythme
+            self, r.arcade, r.chroma, r.optique, r.onde, r.onde_bis, r.rythme, r.pulsation
         );
         for v in sol.empreintes.iter().chain(&sol.parametres) {
             sortir!(self, *v);
@@ -1760,6 +1760,8 @@ impl Banc {
             sortir!(self, effets::relief_capsule(genre, false) as i32);
             sortir!(
                 self,
+                effets::vision_sculptee(genre),
+                effets::variante_optique(genre),
                 effets::duree_audio(genre),
                 effets::duree_capsule(genre)
             );
@@ -1826,7 +1828,9 @@ impl Banc {
                         let graine = if self.sur(5) { 0 } else { g };
                         f.lancer(ou, ton, compte, force, graine, confort);
                     }
-                    5 => f.amorcer_onde(ou),
+                    5 => {
+                        sortir!(self, f.amorcer_onde(ou));
+                    }
                     6 => {
                         f.derniere_perte = self.plan(1.);
                         f.pertes(vies, g);

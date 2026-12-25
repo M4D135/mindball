@@ -69,6 +69,16 @@ impl Valeur for Vec<Sommet> {
         }
     }
 }
+impl Valeur for Vec<ricochey::maillage::Sommet> {
+    fn ecrire(&self, b: &mut Banc) {
+        (self.len() as i32).ecrire(b);
+        for s in self {
+            s.p.iter().for_each(|x| x.ecrire(b));
+            s.n.iter().for_each(|x| x.ecrire(b));
+            s.t.iter().for_each(|x| x.ecrire(b));
+        }
+    }
+}
 
 struct Banc {
     graine: u64,
@@ -434,9 +444,6 @@ impl Banc {
             relief::VITESSE,
             r.train
         );
-        if p == Plateforme::Windows {
-            sortir!(self, relief::ENTREE);
-        }
         let (pt, pz) = relief::PEAU;
         sortir!(
             self,
@@ -518,6 +525,87 @@ impl Banc {
             }
         }
         self.fin("relief");
+    }
+    fn reliefporte(&mut self, n: i32) {
+        for _ in 0..n {
+            let (w, h, ep) = (self.reel(300., 700.), self.reel(200., 520.), self.reel(40., 700.));
+            let trous: Vec<Trou> = (0..self.entier(5)).map(|_| self.trou()).collect();
+            let portes: Vec<ricochey::portes::Trou> =
+                trous.iter().map(|h| ricochey::portes::Trou::from(h)).collect();
+            let source = ricochey::maillage::maillage(w, h, ep, &portes);
+            sortir!(self, source);
+            sortir!(self, relief_porte::densifier(&source));
+        }
+        for ep in [10., 40., 220., 700., 900.] {
+            sortir!(
+                self,
+                relief_porte::densifier(&ricochey::maillage::maillage(462., 260., ep, &[]))
+            );
+            let grand = Trou {
+                forme: "round".into(),
+                x: 0.,
+                y: 0.,
+                largeur: 900.,
+                hauteur: 520.,
+                ..Default::default()
+            };
+            let portes = [ricochey::portes::Trou::from(&grand)];
+            sortir!(
+                self,
+                relief_porte::densifier(&ricochey::maillage::maillage(462., 260., ep, &portes))
+            );
+        }
+        self.fin("reliefporte");
+    }
+    fn reliefsolide(&mut self, n: i32) {
+        let nrm = V4([0., 0., -1., 0.]);
+        let face = [
+            Sommet { p: V4([-0.5, -0.5, -0.5, 0.]), n: nrm },
+            Sommet { p: V4([-0.5, 0.5, -0.5, 0.]), n: nrm },
+            Sommet { p: V4([0.5, 0.5, -0.5, 0.]), n: nrm },
+        ];
+        sortir!(self, relief_solide::densifier(&face));
+        for _ in 0..n {
+            let tri: Vec<Sommet> = (0..3)
+                .map(|_| Sommet {
+                    p: V4([self.large(-2., 2.), self.large(-2., 2.), self.large(-2., 2.), 0.]),
+                    n: nrm,
+                })
+                .collect();
+            sortir!(self, relief_solide::densifier(&tri));
+            let centre = V4([
+                self.large(-1000., 1000.),
+                self.large(-1000., 1000.),
+                self.large(-1000., 10000.),
+                0.,
+            ]);
+            let taille = V4([
+                self.large(1., 900.),
+                self.large(1., 900.),
+                self.large(1., 9000.),
+                0.,
+            ]);
+            let onde = V4([
+                self.large(-1000., 1000.),
+                self.large(-1000., 1000.),
+                self.large(-1000., 10000.),
+                self.large(-0.1, 1.1),
+            ]);
+            sortir!(
+                self,
+                relief_solide::atteint(centre, taille, onde),
+                relief_solide::dalle(self.large(-1000., 10000.), self.large(0., 900.), onde)
+            );
+        }
+        for age in [0., 0.001, 1.001, 2.] {
+            let onde = V4([0., 0., 0., age]);
+            sortir!(
+                self,
+                relief_solide::atteint(V4([0., 0., 0., 0.]), V4([1., 1., 1., 0.]), onde),
+                relief_solide::dalle(0., 1., onde)
+            );
+        }
+        self.fin("reliefs");
     }
     fn transe(&mut self, n: i32) {
         sortir!(self, transe::maillage(false), transe::maillage(true));
@@ -871,6 +959,8 @@ fn main() {
     b.cockpit(n);
     b.bonus(windows, controle);
     b.relief(p, n * 10);
+    b.reliefporte(n / 20);
+    b.reliefsolide(n / 20);
     b.transe(n);
     b.prisme(n);
     b.limites(p, n);

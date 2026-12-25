@@ -112,6 +112,7 @@ pub mod bille_tenue;
 pub mod cloison;
 pub mod consigne;
 pub mod decors;
+pub mod demo_cronus;
 pub mod depot;
 #[cfg(target_os = "macos")]
 pub mod depot_mac;

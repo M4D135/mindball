@@ -87,6 +87,69 @@ impl Partie {
         c
     }
 
+    /// Pilote de la démo de 90 secondes devant la cloison de neuf briques :
+    /// retient l'avance devant le mur tant que la cellule centrale n'est pas
+    /// brisée, puis franchit la brèche et collecte la capsule dévoilée.
+    pub fn pilote_presentation90(&self) -> Commandes {
+        let mut commande = self.pilote_presentation();
+        let e = self.etat();
+        let s = self.section();
+        if crate::cloison::presente(s) && !crate::cloison::est_prisme(s) {
+            let centre_idx = crate::cloison::dependance(s, 0);
+            let centre_libre = centre_idx >= 0 && self.casse(centre_idx as usize);
+            const DT: f32 = PAS as f32;
+            let axe = |depart: f64, but: f32, demi: f64| {
+                let pas_max = pilote::HUMAN_PADDLE_SPEED * DT / (max_std(40., demi) as f32);
+                borner(
+                    depart + borner(f64::from(but) - depart, -f64::from(pas_max), f64::from(pas_max)),
+                    -1.,
+                    1.,
+                ) as f32
+            };
+            if !centre_libre {
+                if e.travel > 2280. {
+                    commande.avance = false;
+                }
+                commande.turbo = false;
+                if f64::from(e.ball_depth) < 320.
+                    && f64::from(e.ball_depth_velocity) < 0.
+                    && !e.ball_stuck
+                {
+                    let m = self.monde();
+                    let r = f64::from(self.demi_raquette());
+                    let rx = max_std(40., m.x - r);
+                    let ry = max_std(40., m.y - r);
+                    let (bx, by) = (e.ball[0], e.ball[1]);
+                    let cible_x = borner(
+                        bx + (if bx > 0.03 { 0.26 } else if bx < -0.03 { -0.26 } else { 0. }),
+                        -0.95,
+                        0.95,
+                    ) as f32;
+                    let cible_y = borner(
+                        by + (if by > 0.03 { 0.26 } else if by < -0.03 { -0.26 } else { 0. }),
+                        -0.95,
+                        0.95,
+                    ) as f32;
+                    commande.x = axe(e.paddle[0], cible_x, rx);
+                    commande.y = axe(e.paddle[1], cible_y, ry);
+                }
+            } else if e.travel > 2850.
+                && e.travel < 3520.
+                && f64::from(e.ball_depth) > 480.
+                && !e.ball_stuck
+            {
+                let m = self.monde();
+                let r = f64::from(self.demi_raquette());
+                let rx = max_std(40., m.x - r);
+                let ry = max_std(40., m.y - r);
+                commande.x = axe(e.paddle[0], 0., rx);
+                commande.y = axe(e.paddle[1], 0., ry);
+                commande.avance = true;
+            }
+        }
+        commande
+    }
+
     /// Une poussée courte au début d'une section, si tout l'espace autour du
     /// vaisseau est vide et pas seulement le centre d'un trou.
     fn espace_degage(&self) -> bool {

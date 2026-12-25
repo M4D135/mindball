@@ -651,7 +651,10 @@ impl Partie {
             self.position_infini += 1;
             let numero = self.position_infini.min(1_000_000_000) as i32;
             self.simulation.suivante(numero, 0.);
-            let futur = self.secteur_infini(self.position_infini + 1);
+            let mut futur = self.secteur_infini(self.position_infini + 1);
+            if self.presentation90 && (self.position_infini + 1) % 2 == 0 {
+                futur.theme.baie_spatiale = true;
+            }
             if let Some(place) = self.decor.pack.section_mut(1 - prochaine) {
                 *place = futur;
             }

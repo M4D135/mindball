@@ -533,6 +533,8 @@ pub struct Theme {
     pub galerie_abyssale: bool,
     pub atelier_magnetique: bool,
     pub arcade_fantome: bool,
+    /// Fenêtre orbitale, visuel seul, hors RNG et collision.
+    pub baie_spatiale: bool,
     /// Grammaire musicale d'Infini, -1 dans les niveaux fixes.
     pub atelier_musical: i32,
 }
@@ -549,6 +551,7 @@ impl Default for Theme {
             galerie_abyssale: false,
             atelier_magnetique: false,
             arcade_fantome: false,
+            baie_spatiale: false,
             atelier_musical: -1,
         }
     }

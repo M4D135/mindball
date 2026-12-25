@@ -12,6 +12,7 @@ use std::ops::{Add, Mul, Sub};
 
 pub mod arcade;
 pub mod atelier;
+pub mod baie_spatiale;
 pub mod bonus;
 pub mod cockpit;
 pub mod galerie;

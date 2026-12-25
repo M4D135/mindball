@@ -33,7 +33,7 @@ pub mod trajet;
 mod voyage;
 
 pub use camera::{PointVue, VueSasMobile};
-pub use departs::{GRAINE_PRESENTATION, SECONDES_PRESENTATION};
+pub use departs::{GRAINE_PRESENTATION, SECONDES_PRESENTATION, SECONDES_PRESENTATION90};
 pub use navigation::Obstruction;
 
 use decor::Decor;
@@ -103,6 +103,7 @@ pub struct Partie {
     plan_retour: f64,
     obstacle_touche: i32,
     contacts: Vec<ContactVisuel>,
+    presentation90: bool,
     loot_en_vol: bool,
     vitrine_demo: bool,
     largeur_vitrine: i32,
@@ -167,6 +168,7 @@ impl Partie {
             plan_retour: 0.,
             obstacle_touche: -1,
             contacts: Vec::new(),
+            presentation90: false,
             loot_en_vol: false,
             vitrine_demo: false,
             largeur_vitrine: 0,
@@ -249,6 +251,19 @@ impl Partie {
     }
     pub fn victoire(&self) -> bool {
         self.victoire
+    }
+    pub fn presentation90(&self) -> bool {
+        self.presentation90
+    }
+    pub fn prendre_en_main_presentation(&mut self) {
+        self.presentation90 = false;
+    }
+    pub fn curseur_depuis_raquette(
+        paddle: [f64; 2],
+        largeur: f64,
+        hauteur: f64,
+    ) -> (f64, f64) {
+        crate::demo_cronus::curseur_depuis_raquette(paddle, largeur, hauteur)
     }
     pub fn perdu(&self) -> bool {
         self.etat().lives <= 0

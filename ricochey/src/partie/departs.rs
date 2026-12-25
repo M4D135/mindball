@@ -9,6 +9,7 @@ use crate::vitrine;
 /// Graine du parcours de la Démo.
 pub const GRAINE_PRESENTATION: u64 = 0x47731;
 pub const SECONDES_PRESENTATION: u32 = 180;
+pub const SECONDES_PRESENTATION90: u32 = 90;
 
 impl Partie {
     /// Faux si le mode n'a aucun niveau : la partie en cours reste alors en
@@ -56,6 +57,7 @@ impl Partie {
         presentation: bool,
     ) -> bool {
         self.oublier_capsules();
+        self.presentation90 = false;
         self.loot_en_vol = !presentation;
         self.graine_infini = graine;
         self.position_infini = premiere.clamp(0, 1_000_000_000) as u64;
@@ -93,6 +95,27 @@ impl Partie {
     pub fn demarrer_presentation(&mut self, difficulte: i32, rapide: bool) -> bool {
         self.ferro = true;
         self.demarrer_infini(GRAINE_PRESENTATION, 0, difficulte);
+        self.croisiere_rapide(rapide);
+        #[cfg(any(test, feature = "essais"))]
+        {
+            self.journal = true;
+        }
+        true
+    }
+
+    /// Démo de 90 secondes : Infini et cloison, sans altérer Voyage ni Infini.
+    pub fn demarrer_presentation90(&mut self, difficulte: i32, rapide: bool) -> bool {
+        self.ferro = true;
+        if !self.demarrer_infini(crate::demo_cronus::GRAINE, 0, difficulte) {
+            return false;
+        }
+        self.presentation90 = true;
+        if let Some(s) = self.decor.pack.section_mut(0) {
+            s.theme.baie_spatiale = true;
+        }
+        if let Some(s) = self.decor.pack.section_mut(1) {
+            *s = crate::demo_cronus::secteur_cloison();
+        }
         self.croisiere_rapide(rapide);
         #[cfg(any(test, feature = "essais"))]
         {

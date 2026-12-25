@@ -179,8 +179,7 @@ impl Chocs<'_> {
                 return true;
             }
         }
-        (0..lieu.section.obstacles.len().min(etat.obstacles.len()))
-            .any(|i| self.obstacle(lieu, i, etat, vol))
+        (0..lieu.section.obstacles.len()).any(|i| self.obstacle(lieu, i, etat, vol))
     }
 
     /// Une bille partie de l'intérieur d'un volume y est replacée. Au plan de
@@ -393,7 +392,7 @@ impl Chocs<'_> {
             return true;
         }
         for (i, o) in lieu.section.obstacles.iter().enumerate() {
-            if i >= etat.casses.len() || etat.casses[i] {
+            if etat.casses[i] {
                 continue;
             }
             let f = Faces::new(lieu.decalage + f64::from(o.z), profondeur(o), avance);
@@ -497,6 +496,7 @@ impl Partie {
         let Some(i) = self.decor.prochaine() else {
             self.decor.apercu = Traversee::default();
             self.decor.indice_apercu = -1;
+            self.decor.apercu_perime = false;
             return;
         };
         let Some(s) = self.decor.pack.section(i) else {
@@ -511,6 +511,7 @@ impl Partie {
                 casses: vec![false; s.obstacles.len()],
             };
             self.decor.indice_apercu = numero;
+            self.decor.apercu_perime = false;
         }
         let lieu = |face: f32, epaisseur: f32| {
             let a = base + f64::from(face);
@@ -563,8 +564,6 @@ impl Partie {
             section,
             decalage: 0.,
         };
-        // L'aperçu de la démo 90 garde les tailles de l'ancienne section 1 :
-        // la traversée n'en lit que les premières entrées, comme l'original.
         let suite = prochaine
             .and_then(|i| decor.pack.section(i))
             .map(|section| Lieu {
@@ -635,8 +634,11 @@ impl Partie {
         }
         // L'ouverture du boss précédent n'arme pas le suivant.
         self.ouverture_boss_tick = 0;
-        // Les contacts déjà résolus dans l'aperçu restent acquis.
-        let raccord = self.decor.indice_apercu == self.indice_suivant();
+        // Les contacts déjà résolus dans l'aperçu restent acquis, sauf
+        // pour l'aperçu périmé de la démo 90, où la traversée fraîche
+        // l'emporte au raccord.
+        let raccord =
+            self.decor.indice_apercu == self.indice_suivant() && !self.decor.apercu_perime;
         let passage = std::mem::take(&mut self.decor.apercu);
         // Le pas a déjà déplacé le vaisseau et les billes au-delà du
         // raccord : conserver cette fraction de pas dans le nouveau repère.

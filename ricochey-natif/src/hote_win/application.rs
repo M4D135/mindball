@@ -1200,7 +1200,7 @@ impl<S: Systeme> Application<S> {
                 }
             }
             let neon = scene::palette_neon(&jeu.section().theme, false);
-            effets.pas(&jeu, neon, confort);
+            effets.pas(&jeu, neon, confort, false);
             if presentation {
                 let (w, h) = self.taille.get();
                 let vision = effets.dose_capsule(confort) > 0.001;

@@ -68,6 +68,10 @@ pub(super) struct Decor {
     pub apercu: Traversee,
     /// Numéro de la section dont `apercu` parle, -1 sans suite.
     pub indice_apercu: i32,
+    /// Aperçu redimensionné après remplacement de la section 1 : la
+    /// traversée fraîche doit l'emporter au raccord, comme l'original
+    /// dont les tailles périmées empêchaient la restauration.
+    pub apercu_perime: bool,
 }
 impl Default for Decor {
     fn default() -> Self {
@@ -79,6 +83,7 @@ impl Default for Decor {
             ici: Traversee::default(),
             apercu: Traversee::default(),
             indice_apercu: -1,
+            apercu_perime: false,
         }
     }
 }

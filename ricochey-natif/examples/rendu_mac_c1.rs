@@ -154,6 +154,7 @@ mod banc {
             onde: l.v4()?,
             onde_bis: l.v4()?,
             rythme: l.v4()?,
+            pulsation: V4::default(),
         };
         let mut c = ContactsSol::default();
         for v in c.empreintes.iter_mut().chain(&mut c.parametres) {

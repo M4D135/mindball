@@ -188,7 +188,7 @@ impl Banc {
                 t.baie_spatiale
             );
         } else {
-            sortir!(self, false, false, false, false);
+            sortir!(self, false, false, false, t.baie_spatiale);
         }
         sortir!(
             self,

@@ -722,7 +722,7 @@ impl<D: Direct3d + Clone> Banc<D> {
             }
         }
         let n = scene::palette_neon(&p.section().theme, false);
-        v.effets.pas(p, n, v.confort);
+        v.effets.pas(p, n, v.confort, false);
         if v.presentation {
             let vision = v.effets.dose_capsule(v.confort) > 0.001;
             v.realisateur

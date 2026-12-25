@@ -116,6 +116,8 @@ impl Partie {
         if let Some(s) = self.decor.pack.section_mut(1) {
             *s = crate::demo_cronus::secteur_cloison();
         }
+        self.preparer_apercu(false);
+        self.decor.apercu_perime = true;
         self.croisiere_rapide(rapide);
         #[cfg(any(test, feature = "essais"))]
         {

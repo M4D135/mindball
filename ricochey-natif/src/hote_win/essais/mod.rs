@@ -166,7 +166,7 @@ fn verifier_impact_reel(out: &mut Journal) -> bool {
             break;
         }
         jeu.pas(&jeu.pilote());
-        effets.pas(&jeu, V4([0.05, 0.6, 1., 1.]), false);
+        effets.pas(&jeu, V4([0.05, 0.6, 1., 1.]), false, false);
         for e in jeu.evenements() {
             if e.genre != genre::PAROI || e.aux == 0 {
                 continue;

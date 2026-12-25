@@ -194,7 +194,7 @@ impl<S: Systeme> Application<S> {
             prises.map(|q| GenreBonus::du_rang(q.aux)),
         );
         self.collecte.set(collecte);
-        effets.pas(p, neon, e.confort);
+        effets.pas(p, neon, e.confort, false);
         if presentation {
             let confort = e.confort || self.bascule_plein_ecran.get();
             let vision = effets.dose_capsule(e.confort) > 0.001;

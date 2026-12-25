@@ -2371,6 +2371,120 @@ impl Banc {
                 }
             }
         }
+        for axe in 0..2 {
+            for infini in 0..2 {
+                let mut p = self.partie(false);
+                p.demarrer_infini(77, 3, 2);
+                let mut g = Porte {
+                    z: 5000.,
+                    ..Porte::default()
+                };
+                g.trous = vec![Trou {
+                    forme: "rect".into(),
+                    mode: "slider".into(),
+                    axe: if axe == 1 { "y" } else { "x" }.into(),
+                    largeur: 400.,
+                    hauteur: 400.,
+                    periode: 3.4,
+                    amplitude: 100.,
+                    phase: 2.,
+                    ..Trou::default()
+                }];
+                let mut ici = Section {
+                    longueur: 14400.,
+                    ..Section::default()
+                };
+                ici.portes = vec![g];
+                p.poser_section(ici);
+                let e = p.etat_mut();
+                e.mode = if infini == 1 { 3 } else { 0 };
+                e.stage = 7;
+                e.tick = 1000;
+                e.volleys = 3;
+                e.ball = [0., 0.];
+                e.paddle = [0.09f32.into(), 0.09f32.into()];
+                e.ball_velocity = [0., 0.];
+                e.travel = 1000.;
+                e.ball_depth = 100.;
+                e.ball_depth_velocity = -1200.;
+                e.speed = 0.;
+                e.stage_time = 60.;
+                e.paddle_bonus_scale = 1.;
+                sortir!(self, p.pilote());
+            }
+        }
+    }
+    fn retours(&mut self) {
+        let section_gate = |z: f32, ep: f32| {
+            let mut g = Porte {
+                id: "sas".into(),
+                z,
+                epaisseur: ep,
+                ..Porte::default()
+            };
+            g.trous = vec![Trou {
+                forme: "rect".into(),
+                mode: "fixed".into(),
+                x: 400.,
+                largeur: 100.,
+                hauteur: 100.,
+                ..Trou::default()
+            }];
+            let mut g2 = Porte {
+                id: "devant".into(),
+                z: 1300.,
+                epaisseur: 100.,
+                ..Porte::default()
+            };
+            g2.trous = vec![Trou {
+                forme: "rect".into(),
+                mode: "fixed".into(),
+                largeur: 400.,
+                hauteur: 400.,
+                ..Trou::default()
+            }];
+            Section {
+                longueur: 3000.,
+                portes: vec![g, g2],
+                ..Section::default()
+            }
+        };
+        {
+            let mut p = self.partie(false);
+            p.demarrer_infini(77, 3, 2);
+            p.poser_section(section_gate(1000., 100.));
+            let e = p.etat_mut();
+            e.travel = 1100.;
+            e.speed = 1400.;
+            p.boost_visuel(1.);
+            sortir!(self, p.obstruction_demo());
+        }
+        {
+            let mut p = self.partie(false);
+            p.demarrer_infini(77, 3, 2);
+            p.poser_section(section_gate(1000., 100.));
+            for tour in 0..2 {
+                let e = p.etat_mut();
+                e.travel = 1100.;
+                e.speed = 0.;
+                e.ball = [0., 0.];
+                e.paddle = [0., 0.];
+                e.ball_velocity = [0., 0.];
+                e.ball_depth = 50.;
+                e.ball_depth_velocity = -3000.;
+                e.stage_time = 60.;
+                if tour == 0 {
+                    p.resituer_bille();
+                }
+                let c = Commandes {
+                    absolue: true,
+                    ..repos()
+                };
+                p.pas(&c);
+                self.etat(p.etat());
+                sortir!(self, p.pilote());
+            }
+        }
     }
     fn bille_tenue(&mut self, n: i32) {
         for _ in 0..n {
@@ -2584,6 +2698,7 @@ fn main() {
             "commandes" => b.commandes(400 * k),
             "limites" => b.limites(k),
             "pilote" => b.pilote(),
+            "retours" => b.retours(),
             "bille_tenue" => b.bille_tenue(2000 * k),
             "pilote_voyage" => b.pilote_voyage(2 + k),
             "raccords_virage" => b.raccords_virage(2 + k),

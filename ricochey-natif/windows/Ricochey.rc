@@ -1,0 +1,31 @@
+#include "Identite.h"
+RICOCHEY_ICONE ICON "Ricochey.ico"
+
+1 VERSIONINFO
+FILEVERSION RICOCHEY_VERSION_WINDOWS
+PRODUCTVERSION RICOCHEY_VERSION_WINDOWS
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+#ifdef RICOCHEY_CANDIDAT_VOYAGE
+            VALUE "FileDescription", "Ricochey Voyage C1"
+            VALUE "FileVersion", "0.1.9.54"
+            VALUE "ProductVersion", "0.1.9.54"
+#else
+            VALUE "FileDescription", "Ricochey FERRO"
+#endif
+            VALUE "ProductName", "Ricochey FERRO"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -61,20 +61,25 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // L'icône vit hors du dépôt : sans ce suivi, une modification sur place
+    // ne régénérerait pas la ressource liée. Déclaré même si l'icône est
+    // absente, pour qu'une première compilation sans icône régénère quand
+    // elle apparaît, sans changement d'environnement.
     let Some(ressources) = env::var("RICOCHEY_RESSOURCES")
         .ok()
         .filter(|r| !r.is_empty())
-        .filter(|r| PathBuf::from(r).join("Ricochey.ico").is_file())
     else {
         avertir("RICOCHEY_RESSOURCES absent ou sans Ricochey.ico : ressource Windows non jointe");
         return;
     };
-    // L'icône vit hors du dépôt : sans ce suivi, une modification sur place
-    // ne régénérerait pas la ressource liée.
     println!(
         "cargo::rerun-if-changed={}",
         PathBuf::from(&ressources).join("Ricochey.ico").display()
     );
+    if !PathBuf::from(&ressources).join("Ricochey.ico").is_file() {
+        avertir("RICOCHEY_RESSOURCES absent ou sans Ricochey.ico : ressource Windows non jointe");
+        return;
+    }
     let Some(windres) = windres() else {
         avertir(
             "windres indisponible (WINDRES_WINDOWS ou CXX_WINDOWS) : ressource Windows non jointe",

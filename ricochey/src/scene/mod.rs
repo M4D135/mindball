@@ -100,7 +100,7 @@ pub enum Surface {
 }
 
 /// Couleurs et matières des deux sections, raquette, atmosphère et vision,
-/// tels que les lisent les nuanceurs (256 octets).
+/// tels que les lisent les nuanceurs (272 octets).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reflet {
@@ -117,8 +117,9 @@ pub struct Reflet {
     pub onde: V4,
     pub onde_bis: V4,
     pub rythme: V4,
+    pub pulsation: V4,
 }
-const _: () = assert!(size_of::<Reflet>() == 256);
+const _: () = assert!(size_of::<Reflet>() == 272);
 
 pub const CONTACTS: usize = 12;
 /// Ombres posées sur le sol par les objets proches (432 octets).
@@ -365,21 +366,26 @@ impl Scene {
             mac: jeu.plateforme() == Plateforme::Mac,
         };
         let confort = o.confort;
-        self.vue_axiale = suivi.is_some() && jeu.voyage_long();
+        // L'axe d'Infini reste libre, y compris dans la présentation.
+        self.vue_axiale = jeu.mode() == crate::modes::Mode::INFINI
+            || (suivi.is_some() && jeu.voyage_long());
         // Un arrêt contre la coque coupe la poussée d'un coup : la focale de
         // repos évite que cette coupure recule l'œil.
         let focale = jeu.focale(confort || self.vue_axiale);
-        let oeil = match suivi {
-            Some(suivi) if self.vue_axiale => {
+        let oeil = if self.vue_axiale {
+            if let Some(suivi) = suivi {
                 *suivi = VueSasMobile::default();
-                PointVue {
-                    x: 0.,
-                    y: 0.,
-                    z: e.travel - f64::from(focale),
-                }
             }
-            Some(suivi) => jeu.vue_jeu_securisee(suivi, confort),
-            None => jeu.vue_securisee(confort),
+            PointVue {
+                x: 0.,
+                y: 0.,
+                z: e.travel - f64::from(focale),
+            }
+        } else {
+            match suivi {
+                Some(suivi) => jeu.vue_jeu_securisee(suivi, confort),
+                None => jeu.vue_securisee(confort),
+            }
         };
         let (w, h) = (jeu.monde().x as f32, jeu.monde().y as f32);
         let mut energie = 1.;
@@ -693,9 +699,18 @@ impl Scene {
                 continue;
             }
             let f = p.reste / p.duree;
-            let t = p.taille * (0.35 + 0.65 * f);
+            // Le volume n'est que le support du point rond dessiné par le
+            // shader : entrée progressive, sans surbrillance blanche HDR.
+            let t = p.taille
+                * 0.64
+                * (0.35 + 0.65 * f)
+                * min_std(1., (p.duree - p.reste) / 0.045);
+            if t < 0.05 {
+                continue;
+            }
+            let intensite = 0.65 + 0.68 * f;
             let [r, v, b, _] = p.c.0;
-            let ton = v4(r * 9., v * 9., b * 9., 1.);
+            let ton = v4(r * intensite, v * intensite, b * intensite, 1.);
             self.poser(Forme::Bloc, Surface::Etincelle, [x, y, z], [t; 3], ton, 0);
         }
     }

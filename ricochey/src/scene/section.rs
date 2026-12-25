@@ -157,7 +157,18 @@ impl Scene {
             );
             habit.habiller(dalle);
             dalle.ouvertures[0][0].0[0] = s.longueur;
-            dalle.ouvertures[0][1].0[3] = if damier { 1. } else { 0. };
+            // En Dérive, les trois noms passaient tous pour un damier.
+            // Conserver le marquage historique de Voyage et du plafond.
+            let mut motif = if damier { 1. } else { 0. };
+            if bas && jeu.mode() == crate::modes::Mode::INFINI {
+                if &*t.sol == "grid" {
+                    motif = 0.;
+                }
+                if &*t.sol == "checker_grid" {
+                    motif = 2.;
+                }
+            }
+            dalle.ouvertures[0][1].0[3] = motif;
         }
         for i in [-1f32, 1.] {
             for j in [-1f32, 1.] {

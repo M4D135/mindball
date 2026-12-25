@@ -5,8 +5,8 @@
 //! Les effets lisent la partie après chaque pas et ne la changent jamais. Les
 //! positions sont celles de la scène : Y vers le bas, profondeur depuis le
 //! début de la section jouée.
-use crate::nombres::{borner, lerp_std, max_std, min_std, sinus_cosinus};
-use crate::partie::{GenreContact, Partie};
+use crate::nombres::{borner, hypot3, lerp_std, max_std, min_std, sinus_cosinus};
+use crate::partie::{ContactVisuel, GenreContact, Partie};
 use crate::simulation::{Evenement, PAS, genre};
 use crate::types::gabarit::RAYON_BILLE;
 use crate::types::{GenreBonus, V};
@@ -166,6 +166,23 @@ pub const fn relief_capsule(genre: GenreBonus, fortunes: bool) -> Relief {
     };
     if fortunes { ordinaire } else { Relief::Optique }
 }
+/// Les quatre premiers motifs restent communs aux accents brefs ; 32
+/// sélectionne le traitement optique des trois capsules persistantes.
+pub const fn vision_sculptee(genre: GenreBonus) -> bool {
+    matches!(
+        genre,
+        GenreBonus::RealiteRouge | GenreBonus::RealiteBleue | GenreBonus::Ganja
+    )
+}
+/// Variante optique d'une capsule : 32, 8, 16 ou 0.
+pub const fn variante_optique(genre: GenreBonus) -> i32 {
+    match genre {
+        GenreBonus::RealiteRouge | GenreBonus::RealiteBleue | GenreBonus::Ganja => 32,
+        GenreBonus::Colle => 8,
+        GenreBonus::Brouillard => 16,
+        _ => 0,
+    }
+}
 /// Durée de la déformation du son, sans lien avec celle du bonus en jeu.
 pub fn duree_audio(genre: GenreBonus) -> f32 {
     const DUREES: [f32; 16] = [
@@ -197,11 +214,134 @@ pub fn position(bille: V, profondeur: f64, monde: V) -> V4 {
 pub fn impact_paroi(e: &Evenement, trajet: f64, monde: V) -> V4 {
     let mut p = position(e.ball.into(), trajet + f64::from(e.depth), monde);
     let (x, y) = (monde.x as f32, monde.y as f32);
+    // Un seul point sur la sphère, même à la jonction de deux murs.
+    let bras = if e.aux & 3 == 3 {
+        RAYON_BILLE * 0.5f32.sqrt()
+    } else {
+        RAYON_BILLE
+    };
     if e.aux & 1 != 0 {
-        p.0[0] = borner(p.0[0] + RAYON_BILLE.copysign(p.0[0]), -x, x);
+        p.0[0] = borner(p.0[0] + bras.copysign(p.0[0]), -x, x);
     }
     if e.aux & 2 != 0 {
-        p.0[1] = borner(p.0[1] + RAYON_BILLE.copysign(p.0[1]), -y, y);
+        p.0[1] = borner(p.0[1] + bras.copysign(p.0[1]), -y, y);
+    }
+    p
+}
+/// La simulation résout une bille de rayon non nul. Quand son axe tombe
+/// dans un trou, chercher la matière sur les triangles réels de la face,
+/// sans toucher à la position ni au rebond de la bille.
+pub fn sur_dalle(p: V4, v: &[crate::maillage::Sommet]) -> V4 {
+    let mut proche = p;
+    let mut meilleur = 1.0e30;
+    let mut i = 0;
+    while i + 2 < v.len() {
+        if v[i].n[2] < -0.5 {
+            let (mut positif, mut negatif) = (false, false);
+            for j in 0..3 {
+                let a = v[i + j].p;
+                let b = v[i + (j + 1) % 3].p;
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let (x, y) = (p.0[0] - a[0], p.0[1] - a[1]);
+                let signe = dx * y - dy * x;
+                positif |= signe > 0.;
+                negatif |= signe < 0.;
+                let t = borner(
+                    (dx * x + dy * y) / max_std(1.0e-14, dx * dx + dy * dy),
+                    0.,
+                    1.,
+                );
+                let (u, w) = (x - t * dx, y - t * dy);
+                let d = u * u + w * w;
+                if d < meilleur {
+                    meilleur = d;
+                    proche = V4([a[0] + t * dx, a[1] + t * dy, p.0[2], 0.]);
+                }
+            }
+            if positif != negatif {
+                return p;
+            }
+        }
+        i += 3;
+    }
+    proche
+}
+/// Même empreinte XY orientée que le masque physique, sans sa marge de
+/// rayon. Aucune hypothèse de collision sur le relief.
+pub fn sur_obstacle(p: V4, b: &crate::types::Obstacle, centre: V) -> V4 {
+    let a = b.angle * std::f32::consts::PI / 180.;
+    let (c, s) = (a.cos(), a.sin());
+    let (x, y) = (p.0[0] - centre.x as f32, p.0[1] - centre.y as f32);
+    let (w, h) = (
+        max_std(1., 0.5 * b.largeur),
+        max_std(1., 0.5 * b.hauteur),
+    );
+    let (mut u, mut v) = (x * c + y * s, y * c - x * s);
+    if crate::types::est(&b.forme, "sphere")
+        || crate::types::est(&b.forme, "cylinder")
+        || crate::types::est(&b.forme, "cone")
+    {
+        let r = (u / w).hypot(v / h);
+        if r <= 1. {
+            return p;
+        }
+        u /= r;
+        v /= r;
+    } else {
+        if u.abs() <= w && v.abs() <= h {
+            return p;
+        }
+        u = borner(u, -w, w);
+        v = borner(v, -h, h);
+    }
+    V4([
+        centre.x as f32 + u * c - v * s,
+        centre.y as f32 + u * s + v * c,
+        p.0[2],
+        0.,
+    ])
+}
+/// Point d'impact sur le décor : sur la dalle d'une porte, sur l'empreinte
+/// d'un obstacle, sinon le point de la bille.
+pub fn impact_decor(j: &Partie, hit: &ContactVisuel, decalage: f32) -> V4 {
+    let m = j.monde();
+    let p = position(hit.bille, hit.surface - f64::from(decalage), m);
+    let secteur = hit.origine.secteur - j.etat().stage;
+    let section = if secteur == 0 {
+        Some(j.section())
+    } else if secteur == 1 {
+        j.suivante()
+    } else {
+        None
+    };
+    let Some(section) = section else {
+        return p;
+    };
+    let i = hit.origine.indice;
+    if hit.genre == GenreContact::Porte {
+        let Some(g) = section.portes.get(usize::try_from(i).unwrap_or(usize::MAX)) else {
+            return p;
+        };
+        if g.trous.is_empty() {
+            return p;
+        }
+        let trous: Vec<crate::portes::Trou> = g
+            .trous
+            .iter()
+            .map(|h| crate::portes::ouvrir(h.into(), j.temps(), m))
+            .collect();
+        return sur_dalle(
+            p,
+            &crate::maillage::maillage(
+                m.x as f32,
+                m.y as f32,
+                borner(g.epaisseur, 40., 700.),
+                &trous,
+            ),
+        );
+    }
+    if let Some(b) = section.obstacles.get(usize::try_from(i).unwrap_or(usize::MAX)) {
+        return sur_obstacle(p, b, crate::portes::deplacer(b.into(), j.temps(), m));
     }
     p
 }
@@ -429,14 +569,25 @@ impl Effets {
         }
     }
     /// Un front encore visible n'est pas déplacé sur le choc suivant : avec
-    /// deux fronts en cours, les deux se terminent.
-    pub fn amorcer_onde(&mut self, p: V4) {
+    /// deux fronts en cours, les deux se terminent. Une seule naissance si
+    /// deux résolutions décrivent le même choc.
+    pub fn amorcer_onde(&mut self, p: V4) -> bool {
+        for f in &self.fronts {
+            if f.age == 0.
+                && hypot3(p.0[0] - f.origine.0[0], p.0[1] - f.origine.0[1], p.0[2] - f.origine.0[2])
+                    < 0.001
+            {
+                return false;
+            }
+        }
         if let Some(libre) = self.fronts.iter_mut().find(|f| f.age >= 1.) {
             *libre = Front {
                 origine: p,
                 age: 0.,
             };
+            return true;
         }
+        false
     }
     /// Origine d'un des deux fronts, et son âge décalé dans `w` ; nul s'il est
     /// éteint.
@@ -455,12 +606,12 @@ impl Effets {
             self.age_impact = 0.;
             self.force = borner(force, 0.2, 1.);
         }
-        if !confort {
-            self.amorcer_onde(p);
-        }
         self.generation = self.generation.wrapping_add(1);
-        let graine = t.wrapping_mul(7).wrapping_add(13);
-        self.lancer(p, c, compte, force, graine, confort);
+        // Un choc rapproché ne rajoute pas de gerbe devant la bille
+        // lorsque les deux fronts sont déjà visibles.
+        if !confort && self.amorcer_onde(p) {
+            self.lancer(p, c, i32::min(5, compte), force, t.wrapping_mul(7).wrapping_add(13), false);
+        }
     }
     /// Après chaque pas de la partie. `neon` est la couleur des rails.
     ///
@@ -492,7 +643,11 @@ impl Effets {
                 GenreContact::Casse => (26, 1.),
                 GenreContact::Obstacle => (10, 0.75),
             };
-            let p = position(c.bille, c.surface - f64::from(decalage), monde);
+            let p = if confort {
+                position(c.bille, c.surface - f64::from(decalage), monde)
+            } else {
+                impact_decor(j, c, decalage)
+            };
             self.contact(p, neon, compte, force, t, confort);
         }
         for e in j.evenements() {
@@ -500,24 +655,27 @@ impl Effets {
             match e.genre {
                 genre::PAROI => {
                     p = impact_paroi(e, a.travel, monde);
-                    if !confort {
-                        self.amorcer_onde(p);
+                    if !confort && self.amorcer_onde(p) {
+                        self.lancer(p, neon, 3, 0.45, t, false);
                     }
-                    self.lancer(p, neon, 5, 0.45, t, confort);
                 }
                 genre::FOND => self.lancer(p, neon, 8, 0.55, t.wrapping_mul(3), confort),
                 genre::PRISE => {
+                    let rapprochee = self.prise > 0.55;
                     self.prise = 1.;
                     self.qualite = if e.clutch || e.aux == 2 {
                         2
                     } else {
                         i32::from(e.aux == 1)
                     };
-                    let graine = t.wrapping_mul(5);
-                    match self.qualite {
-                        2 => self.lancer(p, V4([0.95, 0.98, 1., 0.]), 16, 1., graine, confort),
-                        1 => self.lancer(p, V4([0.35, 1., 0.74, 0.]), 11, 0.76, graine, confort),
-                        _ => self.lancer(p, neon, 7, 0.58, graine, confort),
+                    // Conserver la prise, éviter le cumul devant la raquette.
+                    if !rapprochee {
+                        let graine = t.wrapping_mul(5);
+                        match self.qualite {
+                            2 => self.lancer(p, V4([0.95, 0.98, 1., 0.]), 7, 1., graine, confort),
+                            1 => self.lancer(p, V4([0.35, 1., 0.74, 0.]), 5, 0.76, graine, confort),
+                            _ => self.lancer(p, neon, 3, 0.58, graine, confort),
+                        }
                     }
                 }
                 genre::MANQUE => {
@@ -567,6 +725,8 @@ impl Effets {
     }
     pub fn lumiere(&self, confort: bool) -> Lumiere {
         let mut l = self.impact;
+        // Le rayon de lumière ne peut pas devancer le front géométrique.
+        l.teinte.0[3] = min_std(125., self.age_impact * (2030. / 1.18));
         l.position.0[3] = if confort {
             0.
         } else {
@@ -704,7 +864,7 @@ mod tests {
         let mut e = Effets::default();
         let p = V4([10., 20., 300., 0.]);
         e.contact(p, V4([1.; 4]), 12, 1., 7, false);
-        assert_eq!((e.nombre(), e.generation, e.fronts[0].age), (12, 1, 0.));
+        assert_eq!((e.nombre(), e.generation, e.fronts[0].age), (5, 1, 0.));
         assert!(e.lumiere(false).position.0[3] == 0. && e.onde(false, 0).0[3] == 0.001);
         e.avancer(0.1, false);
         assert!(e.lumiere(false).position.0[3] > 0.);
@@ -746,5 +906,18 @@ mod tests {
         assert_eq!(relief_capsule(GenreBonus::Vie, true), Relief::Conte);
         assert_eq!(relief_capsule(GenreBonus::Vie, false), Relief::Optique);
         assert_eq!(relief_capsule(GenreBonus::Colle, false), Relief::Conte);
+        assert_eq!(
+            (vision_sculptee(GenreBonus::Ganja), variante_optique(GenreBonus::Ganja)),
+            (true, 32)
+        );
+        assert_eq!(
+            (variante_optique(GenreBonus::Colle), variante_optique(GenreBonus::Brouillard),
+             variante_optique(GenreBonus::Vie)),
+            (8, 16, 0)
+        );
+        let mut e = Effets::default();
+        let p = V4([10., 20., 300., 0.]);
+        assert!(e.amorcer_onde(p) && !e.amorcer_onde(p));
+        assert!(!e.amorcer_onde(p));
     }
 }

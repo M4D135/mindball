@@ -755,6 +755,16 @@ pub(super) mod essais {
                 journal_cible: l.journal_cible,
             }
         }
+        /// État du journal, après lecture des transitions.
+        pub fn journal(&self) -> (u32, u32, u64, u64, u32) {
+            (
+                self.journal_debut,
+                self.journal_fin,
+                self.journal_trames,
+                self.journal_demande,
+                self.journal_cible,
+            )
+        }
         /// Lit la plus ancienne transition du journal, si elle est là.
         pub fn lire_transition(&mut self) -> Option<TransitionVoyage> {
             if self.journal_debut == self.journal_fin {

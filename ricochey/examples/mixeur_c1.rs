@@ -14,10 +14,13 @@ use ricochey::reglages::Reglages;
 use ricochey::reprise::Reprise;
 use ricochey::sequenceur::genre as signal;
 use ricochey::simulation::{Commandes, Evenement};
+use ricochey::musique::{Grille, ricochey_subdivision};
+use ricochey::son::couches_voyage;
 use ricochey::son::partitions::{
     Morceau, enveloppe, grain, intention_infini, masque_infini, synthese,
 };
-use ricochey::son::{Lecteur, Mixeur, Son, Variante, passage_boss};
+use ricochey::son::pulsation::Pulsation;
+use ricochey::son::{Lecteur, Mixeur, PhaseMusicale, Son, Variante, passage_boss};
 use ricochey::sortie::Source;
 use ricochey::types::{GenreBonus, V};
 use std::fs::File;
@@ -265,7 +268,8 @@ impl Banc {
             j.gain_effets,
             j.gain_musique,
             j.filtre,
-            j.generation
+            j.generation,
+            j.couches_demandees
         );
         let s = lecteur.releve(mix);
         for (t, vue) in s.voix.iter().zip(voix_vues) {
@@ -313,7 +317,7 @@ impl Banc {
         for a in s.accord {
             sortir!(*flux, a);
         }
-        sortir!(*flux, s.dub.0, s.dub.1, s.dub.2);
+        sortir!(*flux, s.dub.0, s.dub.1, s.dub.2, s.couches_jouees);
         let ordres = mix.ordres();
         sortir!(*flux, ordres.len());
         for o in ordres {
@@ -337,15 +341,52 @@ impl Banc {
             j.tick,
             j.dernier_rebond
         );
-        sortir!(*flux, j.stage, j.vies, j.termine, j.boss, j.sas_voyage);
+        sortir!(
+            *flux,
+            j.stage,
+            j.vies,
+            j.termine,
+            j.boss,
+            j.sas_voyage,
+            j.reste_capsule
+        );
         let ph = son.phase_musicale();
-        sortir!(*flux, ph.temps, ph.mesure, ph.basses, ph.audible);
+        sortir!(
+            *flux,
+            ph.temps,
+            ph.mesure,
+            ph.basses,
+            ph.audible,
+            ph.couches
+        );
         if *plateforme == Plateforme::Mac {
             let m = son.mesures_voyage();
             sortir!(*flux, m.ponts, m.caps, m.accents, m.gestes, m.morceaux);
             sortir!(*flux, son.impacts_directs());
             sortir!(*flux, mix.musique_prete(lecteur, 256));
             sortir!(*flux, mix.musique_prete(lecteur, 90000), mix.voix_prete());
+            while let Some(t) = lecteur.lire_transition() {
+                sortir!(
+                    *flux,
+                    t.demande,
+                    t.echantillon,
+                    t.depart,
+                    t.arrivee,
+                    t.mesure,
+                    t.index,
+                    t.longueur
+                );
+            }
+            let (debut, fin, trames, demande, cible) = lecteur.journal();
+            sortir!(
+                *flux,
+                debut,
+                fin,
+                trames,
+                demande,
+                cible,
+                son.pertes_transitions_voyage()
+            );
         }
     }
 
@@ -527,6 +568,7 @@ impl Banc {
                     longueur,
                     ouverture,
                     electrique: self.sur(3),
+                    indice: -1,
                 },
             });
         }
@@ -998,6 +1040,108 @@ impl Banc {
             self.son.transmission_relais(true);
         }
     }
+    /// Les quatre couches, hors du mixeur : tous les masques, mesures et grilles.
+    fn couches(&mut self, _n: i32) {
+        const ACCORDS: [[f32; 4]; 3] = [
+            [220., 261.63, 329.63, 246.94],
+            [440., 523.25, 659.25, 493.88],
+            [110., 164.81, 220., 329.63],
+        ];
+        for longueur in [16, 100, 49529, 82286, 1000] {
+            for mesure in -2..4 {
+                let accord = &ACCORDS[((mesure + 2) % 3) as usize];
+                for q in 0..16 {
+                    let index = (q as u64 * (longueur as u64 - 1) / 15) as i32;
+                    let grille = ricochey_subdivision(index, longueur);
+                    for masque in 0..16u32 {
+                        let v = couches_voyage::jouer(masque, mesure, index, longueur, grille, accord);
+                        sortir!(self.flux, v.gauche, v.droite);
+                    }
+                }
+            }
+        }
+        for g in [
+            Grille { index: 0, local: 0, longueur: 100 },
+            Grille { index: 1, local: 10, longueur: 100 },
+            Grille { index: 15, local: 99, longueur: 100 },
+            Grille { index: 8, local: 0, longueur: 100 },
+            Grille { index: 7, local: 50, longueur: 100 },
+        ] {
+            for mesure in -1..3 {
+                for masque in 0..16u32 {
+                    let v = couches_voyage::jouer(
+                        masque,
+                        mesure,
+                        g.index,
+                        g.longueur,
+                        g,
+                        &ACCORDS[0],
+                    );
+                    sortir!(self.flux, v.gauche, v.droite);
+                }
+            }
+        }
+    }
+    /// Pulsation sur des suites de phases, y compris hors du domaine du jeu.
+    fn pulsation(&mut self, _n: i32) {
+        let mut p = Pulsation::default();
+        for basses in [0., 0.2, 0.5, 1., 2., -0.5, f32::NAN, f32::INFINITY] {
+            for couches in [0, 1, 2, 3, 4, 8, 15, 16] {
+                for dt in [-0.1, 0., 0.001, 0.016, 1. / 30., 0.1, 1., f32::INFINITY, -f32::INFINITY, f32::NAN] {
+                    for audible in [false, true] {
+                        for actif in [false, true] {
+                            let v = p.suivre(
+                                &PhaseMusicale {
+                                    temps: 0.,
+                                    mesure: 0.,
+                                    basses,
+                                    audible,
+                                    couches,
+                                },
+                                dt,
+                                actif,
+                            );
+                            sortir!(self.flux, v[0], v[1], v[2], v[3]);
+                        }
+                    }
+                }
+            }
+        }
+        for k in 0..40 {
+            let v = p.suivre(
+                &PhaseMusicale {
+                    temps: 0.,
+                    mesure: 0.,
+                    basses: 0.5 + k as f32 / 40.,
+                    audible: true,
+                    couches: 1 << (k % 4),
+                },
+                0.016,
+                true,
+            );
+            sortir!(self.flux, v[0], v[1], v[2], v[3]);
+        }
+    }
+    /// Voyage long au mixeur : transitions à la croche, journal et blocs inégaux.
+    fn transitions(&mut self, n: i32) {
+        self.regler(0.8, 0.6);
+        self.allumer();
+        for k in 0..2 + n {
+            self.trajet_voyage(k, k % 3, 400);
+            self.arcade(k, k % 3, 400);
+            self.rencontre(k, k % 3, 300);
+            if self.atelier() {
+                self.son.couches_voyage(false);
+                self.blocs_de(400, 6);
+                self.son.couches_voyage(true);
+            }
+            if self.sur(3) {
+                self.eteindre();
+                self.allumer();
+            }
+        }
+        self.eteindre();
+    }
     /// Des parties entières au rythme de la sortie : un pas, 400 trames.
     fn parties(&mut self, n: i32) {
         self.regler(0.7, 0.55);
@@ -1335,6 +1479,9 @@ fn main() {
             "limites" => b.limites(),
             "partitions" => b.partitions(k),
             "bords" => b.bords(k),
+            "couches" => b.couches(k),
+            "pulsation" => b.pulsation(k),
+            "transitions" => b.transitions(k),
             _ => panic!("scénario inconnu : {nom}"),
         }
     }

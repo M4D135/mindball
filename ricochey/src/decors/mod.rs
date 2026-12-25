@@ -18,6 +18,8 @@ pub mod galerie;
 pub mod navette;
 pub mod prisme;
 pub mod relief;
+pub mod relief_porte;
+pub mod relief_solide;
 pub mod serre;
 pub mod transe;
 pub mod vitrail;

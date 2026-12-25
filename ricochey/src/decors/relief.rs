@@ -1,17 +1,17 @@
 //! Onde de choc sur les parois (`ReliefParoi.hpp`) : grille, tranche touchée
 //! et copie de la partie scalaire du nuanceur.
 //!
-//! Le relief diffère entre les deux clients. `crate::paroi` découpe les
+//! La grille est commune aux deux clients. `crate::paroi` découpe les
 //! blocs ; il refait `face` et `zone` à sa façon pour deux ondes.
 use super::{Plateforme, Sommet};
-use crate::nombres::{borner, max_std, min_std, sinus_cosinus};
+use crate::nombres::{borner, max_std, min_std};
 use ferro_rendu::V4;
 
 pub const VITESSE: f32 = 2030.;
 /// Grille de la peau des capsules, commune aux deux clients.
-pub const PEAU: (u16, u16) = (14, 72);
+pub const PEAU: (u16, u16) = (40, 160);
 
-/// Mesures propres à chaque client.
+/// Mesures de la grille, communes aux deux clients.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reglage {
     /// Mailles en travers et en long.
@@ -19,21 +19,12 @@ pub struct Reglage {
     pub profondeur_max: f32,
     pub train: f32,
 }
-/// Montée du front, Windows seulement.
-pub const ENTREE: f32 = 58.;
 impl Reglage {
-    pub const fn de(plateforme: Plateforme) -> Self {
-        match plateforme {
-            Plateforme::Mac => Self {
-                grille: (24, 104),
-                profondeur_max: 26.,
-                train: 368.,
-            },
-            Plateforme::Windows => Self {
-                grille: (16, 144),
-                profondeur_max: 68.,
-                train: 295.,
-            },
+    pub const fn de(_plateforme: Plateforme) -> Self {
+        Self {
+            grille: (48, 128),
+            profondeur_max: 26.,
+            train: 368.,
         }
     }
 }
@@ -103,7 +94,7 @@ pub fn zone(centre: V4, taille: V4, face: i32, onde: V4) -> Intervalle {
 }
 /// Face touchée, ou 0. Les vitrages de serre et leur fond restent rigides.
 pub fn face(centre: V4, taille: V4, demi: V4, onde: V4) -> i32 {
-    if onde.0[3] <= 0. || taille.0[2] <= 180. {
+    if onde.0[3] <= 0.001 || taille.0[2] <= 180. {
         return 0;
     }
     let touche = |i: usize| taille.0[i] <= 5. && (centre.0[i].abs() - demi.0[i]).abs() <= 4.;
@@ -152,42 +143,20 @@ pub fn profil(plateforme: Plateforme, distance: f32, age: f32, bord: f32, joint:
     }
     let (b, j) = (bord / 46., joint / 52.);
     let (w, u) = (doux(b), doux(j));
-    match plateforme {
-        Plateforme::Mac => {
-            let (mut crete, mut radiale) = (0., 0.);
-            for (centre, demi, poids) in [(56., 50., 1.), (184., 52., 0.72), (312., 54., 0.48)] {
-                let u = (retard - centre) / demi;
-                let noyau = max_std(0., 1. - u * u);
-                crete += poids * noyau * noyau;
-                radiale += poids * 4. * u * noyau / demi;
-            }
-            let temps = doux(age / 0.038) * (1. - doux((age - 0.67) / 0.33));
-            let a = reglage.profondeur_max * temps;
-            Profil {
-                profondeur: a * w * u * crete,
-                radiale: a * w * u * radiale,
-                transversale: a * pente(b) / 46. * u * crete,
-                longitudinale: a * w * pente(j) / 52. * crete,
-            }
-        }
-        Plateforme::Windows => {
-            let (avance, sortie) = (retard / ENTREE, (retard - 88.) / (reglage.train - 88.));
-            let (debut, fin) = (doux(avance), 1. - doux(sortie));
-            let temps = doux(age / 0.035) * (1. - doux((age - 0.62) / 0.38));
-            let (sin, cos) = sinus_cosinus((retard - 58.) * 0.021);
-            let (bosse, enveloppe) = (0.55 + 0.45 * cos, debut * fin);
-            let a = reglage.profondeur_max * temps;
-            let radiale = -(pente(avance) / ENTREE * fin
-                - debut * pente(sortie) / (reglage.train - 88.))
-                * bosse
-                + enveloppe * 0.45 * 0.021 * sin;
-            Profil {
-                profondeur: a * w * u * enveloppe * bosse,
-                radiale: a * w * u * radiale,
-                transversale: a * pente(b) / 46. * u * enveloppe * bosse,
-                longitudinale: a * w * pente(j) / 52. * enveloppe * bosse,
-            }
-        }
+    let (mut crete, mut radiale) = (0., 0.);
+    for (centre, demi, poids) in [(56., 50., 1.), (184., 52., 0.72), (312., 54., 0.48)] {
+        let u = (retard - centre) / demi;
+        let noyau = max_std(0., 1. - u * u);
+        crete += poids * noyau * noyau;
+        radiale += poids * 4. * u * noyau / demi;
+    }
+    let temps = doux(age / 0.038) * (1. - doux((age - 0.67) / 0.33));
+    let a = reglage.profondeur_max * temps;
+    Profil {
+        profondeur: a * w * u * crete,
+        radiale: a * w * u * radiale,
+        transversale: a * pente(b) / 46. * u * crete,
+        longitudinale: a * w * pente(j) / 52. * crete,
     }
 }
 
@@ -205,6 +174,14 @@ mod tests {
         assert_eq!(face(v(0., 262., 5000., 0.), sol, monde, onde), 2);
         assert_eq!(face(v(705., 0., 5000., 0.), cote, monde, onde), 0);
         assert_eq!(face(v(404., 0., 21000., 0.), cote, monde, onde), 0);
+    }
+    #[test]
+    fn grille_commune_aux_deux_clients() {
+        for p in [Plateforme::Mac, Plateforme::Windows] {
+            let r = Reglage::de(p);
+            assert_eq!((r.grille, r.profondeur_max, r.train), ((48, 128), 26., 368.));
+        }
+        assert_eq!(PEAU, (40, 160));
     }
     #[test]
     fn front_causal() {

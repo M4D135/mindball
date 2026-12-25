@@ -69,6 +69,12 @@ fn main() {
         avertir("RICOCHEY_RESSOURCES absent ou sans Ricochey.ico : ressource Windows non jointe");
         return;
     };
+    // L'icône vit hors du dépôt : sans ce suivi, une modification sur place
+    // ne régénérerait pas la ressource liée.
+    println!(
+        "cargo::rerun-if-changed={}",
+        PathBuf::from(&ressources).join("Ricochey.ico").display()
+    );
     let Some(windres) = windres() else {
         avertir(
             "windres indisponible (WINDRES_WINDOWS ou CXX_WINDOWS) : ressource Windows non jointe",

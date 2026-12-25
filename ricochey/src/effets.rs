@@ -325,10 +325,12 @@ pub fn impact_decor(j: &Partie, hit: &ContactVisuel, decalage: f32) -> V4 {
         if g.trous.is_empty() {
             return p;
         }
+        // `percage` : le maillage voit `circle` et `ellipse` comme des ronds,
+        // là où la conversion de collision les garde rectangulaires.
         let trous: Vec<crate::portes::Trou> = g
             .trous
             .iter()
-            .map(|h| crate::portes::ouvrir(h.into(), j.temps(), m))
+            .map(|h| crate::portes::ouvrir(h.percage(), j.temps(), m))
             .collect();
         return sur_dalle(
             p,

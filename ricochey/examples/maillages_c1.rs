@@ -127,7 +127,8 @@ impl Banc {
         GenreBonus::du_rang(self.entier(16))
     }
     fn trou(&mut self) -> Trou {
-        let forme = ["round", "rect", "triangle", "Round", "losange"][self.entier(5) as usize];
+        let forme = ["round", "rect", "triangle", "Round", "losange", "circle", "ellipse"]
+            [self.entier(7) as usize];
         let rotation = if self.pile() {
             0.
         } else {
@@ -531,7 +532,7 @@ impl Banc {
             let (w, h, ep) = (self.reel(300., 700.), self.reel(200., 520.), self.reel(40., 700.));
             let trous: Vec<Trou> = (0..self.entier(5)).map(|_| self.trou()).collect();
             let portes: Vec<ricochey::portes::Trou> =
-                trous.iter().map(|h| ricochey::portes::Trou::from(h)).collect();
+                trous.iter().map(|h| h.percage()).collect();
             let source = ricochey::maillage::maillage(w, h, ep, &portes);
             sortir!(self, source);
             sortir!(self, relief_porte::densifier(&source));

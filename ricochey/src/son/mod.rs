@@ -5,9 +5,11 @@
 //! ([`Mixeur`], [`Lecteur`]). Les recettes sont celles de `bruitages` et de
 //! `sequenceur`, l'horloge celle de `musique`, l'écho celui de `mirage`.
 //! Preuve : `controles/comparer-mixeur-c1.sh`.
+pub mod couches_voyage;
 mod mixeur;
 pub mod partitions;
 mod producteur;
+pub mod pulsation;
 mod reactions;
 
 pub use mixeur::{Lecteur, MesuresVoyage, Mixeur};
@@ -75,6 +77,7 @@ pub struct PhaseMusicale {
     pub mesure: f32,
     pub basses: f32,
     pub audible: bool,
+    pub couches: u32,
 }
 
 /// Le son du jeu, vu du fil du jeu. Une panne de la sortie laisse le jeu
@@ -192,6 +195,7 @@ impl Son {
             mesure: (q >> 16 & 65535) as f32 * (1. / 65536.),
             basses: (q >> 40 & 255) as f32 * (1. / 255.),
             audible: true,
+            couches: (q >> 33 & 15) as u32,
         }
     }
 
@@ -235,6 +239,7 @@ impl Son {
     ) {
         let mix = &self.mix;
         if !actif {
+            mix.couches_demandees.store(0, Relaxed);
             // Au menu, aucun pas d'Infini ne viendrait éteindre la phrase.
             if mix.surcouche.load(Relaxed) == cap::RELAIS_TRANSMISSION {
                 mix.surcouche.store(cap::SILENCE, Relaxed);
@@ -250,6 +255,7 @@ impl Son {
     }
     /// Cap d'un atelier de l'Infini.
     pub fn infini(&self, atelier: i32) {
+        self.mix.couches_demandees.store(0, Relaxed);
         self.mix.cap.store(intention_infini(atelier), SeqCst);
     }
 
@@ -313,6 +319,7 @@ impl Son {
 #[cfg(any(test, feature = "essais"))]
 pub mod essais {
     use super::*;
+    pub use mixeur::TransitionVoyage;
     pub use mixeur::essais::{MesureRelevee, Sortie, VoixRelevee};
     pub use producteur::essais::OrdreReleve;
 
@@ -338,6 +345,8 @@ pub mod essais {
         pub termine: bool,
         pub boss: bool,
         pub sas_voyage: bool,
+        pub couches_demandees: u32,
+        pub reste_capsule: i32,
     }
     impl Son {
         pub fn releve(&self) -> Jeu {
@@ -364,7 +373,16 @@ pub mod essais {
                 termine: l.termine,
                 boss: l.boss,
                 sas_voyage: l.sas_voyage,
+                couches_demandees: m.couches_demandees.load(SeqCst),
+                reste_capsule: l.reste_capsule,
             }
+        }
+        /// Journal des transitions désactivé : la demande passe à zéro.
+        pub fn couches_voyage(&self, actif: bool) {
+            self.mix.journal_actif.store(actif, Relaxed);
+        }
+        pub fn pertes_transitions_voyage(&self) -> u32 {
+            self.mix.journal_pertes.load(Relaxed)
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Réactions du son au jeu : après chaque pas à 120 Hz, les impacts, les
 //! jingles et ce que la musique doit savoir de l'action.
+use super::couches_voyage::{CALME, CAPSULE, OBJECTIF, POUSSEE};
 use super::producteur::Ordre;
 use super::{Son, timbre};
 use crate::bruitages::espace;
@@ -35,6 +36,7 @@ pub(super) struct Lieu {
     pub(super) relais_permis: bool,
     pub boss: bool,
     pub sas_voyage: bool,
+    pub reste_capsule: i32,
 }
 impl Default for Lieu {
     fn default() -> Self {
@@ -52,6 +54,7 @@ impl Default for Lieu {
             relais_permis: true,
             boss: false,
             sas_voyage: false,
+            reste_capsule: 0,
         }
     }
 }
@@ -62,6 +65,7 @@ impl Lieu {
         self.transmission = Transmission::default();
         self.boss = false;
         self.sas_voyage = false;
+        self.reste_capsule = 0;
     }
 }
 
@@ -285,6 +289,33 @@ impl Son {
             c.franchi |= matches!(e.genre, genre::PASSAGE | genre::VICTOIRE);
         }
         let lecture = ricochey_ecoute(&mut self.lieu.reaction, c);
+        // Voyage long uniquement. L'hystérésis de la poussée requiert une
+        // vitesse réelle et le boss se tait dès que son passage est praticable.
+        let en_voyage = c.actif && jeu.voyage_long() && !jeu.victoire();
+        if nouveau || !en_voyage {
+            self.lieu.reste_capsule = 0;
+        }
+        let mut couches = 0;
+        if en_voyage {
+            couches = if self.lieu.reaction.poussee {
+                POUSSEE
+            } else {
+                CALME
+            };
+            if (etat.stage == 0 && jeu.cibles_arcade() < 6) || (c.boss && !c.ouvert) {
+                couches |= OBJECTIF;
+            }
+            // La prise reste mémorisée environ une mesure, même entre deux rappels.
+            if c.capsule {
+                self.lieu.reste_capsule =
+                    ((120 * 60 * 4) as f32 / 140. + 0.5) as i32;
+            }
+            if self.lieu.reste_capsule > 0 {
+                couches |= CAPSULE;
+                self.lieu.reste_capsule -= 1;
+            }
+        }
+        self.mix.couches_demandees.store(couches, Relaxed);
         let mix = &self.mix;
         mix.elan.ecrire(lecture.elan, Relaxed);
         let transmission = lire_relais(

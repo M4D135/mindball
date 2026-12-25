@@ -4,6 +4,7 @@
 //! puis le rend en baissant son drapeau. Elle ne prend aucun verrou et ne
 //! réserve ni ne libère de mémoire : la dernière référence d'un son reste au
 //! fil de synthèse.
+use super::couches_voyage::jouer as jouer_couches;
 use super::partitions::{Morceau, cap};
 use super::producteur::{self, FREQUENCE, File, Mesure, Publication, Voix};
 use crate::bruitages::{Ton, ton};
@@ -46,6 +47,19 @@ impl Reel {
     }
 }
 
+/// Transition de couches datée, pour les essais. La demande est datée au
+/// premier bloc qui la reçoit, la transition à la croche jouée.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TransitionVoyage {
+    pub demande: u64,
+    pub echantillon: u64,
+    pub depart: u32,
+    pub arrivee: u32,
+    pub mesure: i32,
+    pub index: i32,
+    pub longueur: i32,
+}
+
 /// Ce que la musique a réellement joué, pour les contrôles d'atelier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MesuresVoyage {
@@ -86,6 +100,9 @@ pub struct Partage {
     gestes_joues: AtomicU32,
     morceaux: AtomicU32,
     pub(super) impacts_directs: AtomicU32,
+    pub(super) couches_demandees: AtomicU32,
+    pub(super) journal_actif: AtomicBool,
+    pub(super) journal_pertes: AtomicU32,
     pub(super) departs: AtomicU32,
     pub(super) file: Mutex<File>,
     pub(super) reveil: Condvar,
@@ -126,6 +143,14 @@ pub struct Lecteur {
     accent: i32,
     /// Musique en retrait sous les jingles, de 0 à 1.
     retrait: f32,
+    /// Couches réellement jouées, à la croche.
+    couches_jouees: u32,
+    journal: [Option<TransitionVoyage>; 128],
+    journal_debut: u32,
+    journal_fin: u32,
+    journal_trames: u64,
+    journal_demande: u64,
+    journal_cible: u32,
     mirage: Filtre,
     historique: Box<[Stereo; 65536]>,
     dub: Dub,
@@ -151,6 +176,13 @@ impl Lecteur {
             niveau_fond: 0.85,
             accent: 0,
             retrait: 0.,
+            couches_jouees: 0,
+            journal: [None; 128],
+            journal_debut: 0,
+            journal_fin: 0,
+            journal_trames: 0,
+            journal_demande: 0,
+            journal_cible: 0,
             mirage: Filtre::default(),
             historique,
             dub: Dub::default(),
@@ -235,6 +267,9 @@ impl Mixeur {
             gestes_joues: AtomicU32::new(0),
             morceaux: AtomicU32::new(0),
             impacts_directs: AtomicU32::new(0),
+            couches_demandees: AtomicU32::new(0),
+            journal_actif: AtomicBool::new(true),
+            journal_pertes: AtomicU32::new(0),
             departs: AtomicU32::new(0),
             file: Mutex::new(File::default()),
             reveil: Condvar::new(),
@@ -306,6 +341,15 @@ impl Source for Mixeur {
         self.phase_jouee.store(0, SeqCst);
         self.surcouche.store(cap::SILENCE, SeqCst);
         self.elan.ecrire(0., SeqCst);
+        self.couches_demandees.store(0, SeqCst);
+        l.couches_jouees = 0;
+        l.journal_debut = 0;
+        l.journal_fin = 0;
+        l.journal_trames = 0;
+        l.journal_demande = 0;
+        l.journal_cible = 0;
+        self.journal_pertes.store(0, SeqCst);
+        self.journal_actif.store(true, SeqCst);
         let compteurs = [&self.ponts, &self.caps, &self.accents, &self.gestes_joues];
         for compteur in compteurs
             .into_iter()
@@ -421,7 +465,17 @@ impl Source for Mixeur {
         };
         let distorsion = (filtre & 65535) as f32 * (0.45 / 65535.);
         let spectre = (filtre >> 16) & 255;
-        for trame in sortie.chunks_exact_mut(2) {
+        let mut demande = self.couches_demandees.load(Relaxed);
+        if !self.journal_actif.load(Relaxed) {
+            demande = 0;
+        }
+        if demande != l.journal_cible {
+            l.journal_cible = demande;
+            l.journal_demande = l.journal_trames;
+        }
+        let debut_bloc = l.journal_trames;
+        l.journal_trames += (sortie.len() / 2) as u64;
+        for (i, trame) in sortie.chunks_exact_mut(2).enumerate() {
             let jeu = Stereo::new(trame[0], trame[1]);
             let (mut temps_filtre, mut periode_filtre) = (-1., 0.49);
             let place = mesure as usize % MESURES;
@@ -497,12 +551,29 @@ impl Source for Mixeur {
                         *x += gain * echantillon * fond_dub;
                         signal += echantillon;
                     }
-                    // Le décor suit le grave vraiment joué : lit en retrait
-                    // et basse Dub compris.
-                    let joue =
-                        signal * (0.5 / 32768.) * fond_dub + 0.44 * (dub.gauche + dub.droite);
-                    let energie = ricochey_basses(&mut l.basses, joue);
                     let grille = ricochey_subdivision(index, trames_mesure);
+                    // Changement à la croche sur le transport qui alimente
+                    // réellement le PCM. Le retrait du mode coupe tout apport
+                    // dès le premier bloc.
+                    if l.couches_jouees != demande
+                        && (demande == 0 || (grille.local == 0 && grille.index % 2 == 0))
+                    {
+                        if l.journal_fin.wrapping_sub(l.journal_debut) >= 128 {
+                            self.journal_pertes.fetch_add(1, Relaxed);
+                        } else {
+                            l.journal[(l.journal_fin % 128) as usize] = Some(TransitionVoyage {
+                                demande: l.journal_demande,
+                                echantillon: debut_bloc + i as u64,
+                                depart: l.couches_jouees,
+                                arrivee: demande,
+                                mesure,
+                                index,
+                                longueur: trames_mesure,
+                            });
+                            l.journal_fin = l.journal_fin.wrapping_add(1);
+                        }
+                        l.couches_jouees = demande;
+                    }
                     if l.division != grille.index {
                         l.division = grille.index;
                         l.accent = ricochey_choisir(self.gestes.swap(0, Relaxed));
@@ -526,13 +597,39 @@ impl Source for Mixeur {
                     trame[1] += (accompagnement + ponctuation * 0.91) * ajustement;
                     trame[0] += dub.gauche * ajustement;
                     trame[1] += dub.droite * ajustement;
+                    // Mesure du bus musical avant volume général. Le grave des
+                    // voix réellement mélangées suit lui aussi le retrait
+                    // pendant le Dub.
+                    let mut joue =
+                        signal * (0.5 / 32768.) * fond_dub + 0.44 * (dub.gauche + dub.droite);
+                    if l.couches_jouees != 0 {
+                        let v = jouer_couches(
+                            l.couches_jouees,
+                            mesure,
+                            index,
+                            trames_mesure,
+                            grille,
+                            &l.accord,
+                        );
+                        let accompagnement_dub = 1. - 0.45 * poids(&l.dub);
+                        let gauche = v.gauche * accompagnement_dub;
+                        let droite = v.droite * accompagnement_dub;
+                        trame[0] += gauche * ajustement;
+                        trame[1] += droite * ajustement;
+                        joue += 0.44 * (gauche + droite);
+                    }
+                    let energie = ricochey_basses(&mut l.basses, joue);
                     // Phase sur seize bits par champ, au dernier échantillon
                     // calculé. La sortie la publie une fois le bloc joué.
                     let (index, total) = (index as u64, trames_mesure as u64);
                     let sous_mesure = index * 65536 / total;
                     let sous_temps = (index * 4 % total) * 65536 / total;
                     let basses = (borner(energie, 0., 1.) * 255. + 0.5) as u64;
-                    phase = basses << 40 | 1 << 32 | sous_mesure << 16 | sous_temps;
+                    phase = basses << 40
+                        | (l.couches_jouees as u64) << 33
+                        | 1 << 32
+                        | sous_mesure << 16
+                        | sous_temps;
                     t.position += 1.;
                     finie = t.position >= (pcm.len() / 2) as f64;
                 }
@@ -604,6 +701,12 @@ pub(super) mod essais {
         pub plan: Plan,
         pub accord: [f32; 4],
         pub dub: (i32, bool, f32),
+        pub couches_jouees: u32,
+        pub journal_debut: u32,
+        pub journal_fin: u32,
+        pub journal_trames: u64,
+        pub journal_demande: u64,
+        pub journal_cible: u32,
     }
     impl Lecteur {
         /// Les sons publiés sont d'abord rangés, sans rien changer au mélange.
@@ -644,7 +747,22 @@ pub(super) mod essais {
                 plan: l.plan,
                 accord: l.accord,
                 dub: (l.dub.ancien, l.dub.relais, l.dub.gain),
+                couches_jouees: l.couches_jouees,
+                journal_debut: l.journal_debut,
+                journal_fin: l.journal_fin,
+                journal_trames: l.journal_trames,
+                journal_demande: l.journal_demande,
+                journal_cible: l.journal_cible,
             }
+        }
+        /// Lit la plus ancienne transition du journal, si elle est là.
+        pub fn lire_transition(&mut self) -> Option<TransitionVoyage> {
+            if self.journal_debut == self.journal_fin {
+                return None;
+            }
+            let t = self.journal[(self.journal_debut % 128) as usize].take();
+            self.journal_debut = self.journal_debut.wrapping_add(1);
+            t
         }
     }
 }

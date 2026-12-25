@@ -50,7 +50,7 @@ pub struct Capteurs {
 #[derive(Default)]
 pub struct Ecoute {
     roulant: bool,
-    poussee: bool,
+    pub poussee: bool,
     ouvert: bool,
     boss: bool,
     noyaux: i32,

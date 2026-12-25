@@ -420,6 +420,25 @@ impl Banc {
             self.bloc(n);
         }
     }
+    /// Un bloc sans relevé : le journal n'est pas vidé entre les mélanges.
+    fn bloc_sans_releve(&mut self, n: i32) {
+        self.travailler();
+        if self.publier {
+            self.mix.publier_phase_jouee(self.marqueur);
+        }
+        self.tampon.clear();
+        self.tampon.resize(2 * n as usize, 7.);
+        comptable::EN_MELANGE.set(self.mix.en_marche());
+        self.marqueur = self.mix.melanger(&mut self.lecteur, &mut self.tampon);
+        comptable::EN_MELANGE.set(false);
+        for x in &self.tampon {
+            sortir!(self.flux, *x);
+        }
+        sortir!(self.flux, self.marqueur);
+        self.blocs += 1;
+        self.trames += n as usize;
+        self.mix.retenir(true);
+    }
     fn allumer(&mut self) {
         self.mix.retenir(false);
         self.son.demarrer(&mut self.lecteur);
@@ -1188,7 +1207,45 @@ impl Banc {
         }
         self.eteindre();
     }
+    /// Journal plein : plus de 128 transitions sans relevé, pertes comptées.
+    /// Un bloc de 12000 trames traverse toujours une croche.
+    fn journal_plein(&mut self, _n: i32) {
+        self.regler(0.8, 0.6);
+        self.allumer();
+        let ferro = self.sur(2);
+        let mut p = self.partie(ferro);
+        self.fenetre(&mut p);
+        sortir!(self.flux, p.demarrer_voyage(0, 0));
+        let mut j = Joueur {
+            style: self.entier(4),
+            cible: V::NUL,
+            turbo: false,
+            avance: true,
+        };
+        let mut r = self.regie(0);
+        for t in 0..20 {
+            self.tour(&mut p, &mut j, &mut r, t);
+        }
+        for _ in 0..90 {
+            if p.perdu() || p.victoire() {
+                p.rejouer();
+            }
+            {
+                let c = p.pilote();
+                p.pas(&c);
+                let boost = c.turbo && p.boost() > 0.02;
+                self.son.pas(&p, boost, true);
+            }
+            self.bloc_sans_releve(12000);
+            self.son.infini(2);
+            self.bloc_sans_releve(400);
+        }
+        self.releve();
+        self.eteindre();
+    }
     /// Voyage long au mixeur : transitions à la croche, journal et blocs inégaux.
+    /// Le segment forcé met le Dub et les couches ensemble, puis redémarre
+    /// sans condition : ni le tirage ni la phase de la mesure ne décident.
     fn transitions(&mut self, n: i32) {
         self.regler(0.8, 0.6);
         self.allumer();
@@ -1196,14 +1253,45 @@ impl Banc {
             self.trajet_voyage(k, k % 3, 400);
             self.arcade(k, k % 3, 400);
             self.rencontre(k, k % 3, 300);
+            {
+                let ferro = self.sur(2);
+                let mut p = self.partie(ferro);
+                self.fenetre(&mut p);
+                sortir!(self.flux, p.demarrer_voyage(k % 7, k % 3 - 1));
+                let mut j = Joueur {
+                    style: self.entier(4),
+                    cible: V::NUL,
+                    turbo: false,
+                    avance: true,
+                };
+                let mut r = self.regie(k % 3);
+                for t in 0..20 {
+                    self.tour(&mut p, &mut j, &mut r, t);
+                }
+                {
+                    let c = p.pilote();
+                    p.pas(&c);
+                    let boost = c.turbo && p.boost() > 0.02;
+                    self.son.pas(&p, boost, true);
+                }
+                self.releve();
+                self.son.filtre_bonus(
+                    0.45,
+                    GenreBonus::Ganja,
+                    Variante::Ganja,
+                    false,
+                );
+                self.releve();
+                self.blocs_de(400, 60);
+                self.releve();
+            }
+            self.eteindre();
+            self.allumer();
+            self.blocs_de(400, 4);
             if self.atelier() {
                 self.son.couches_voyage(false);
                 self.blocs_de(400, 6);
                 self.son.couches_voyage(true);
-            }
-            if self.sur(3) {
-                self.eteindre();
-                self.allumer();
             }
         }
         self.eteindre();
@@ -1549,6 +1637,7 @@ fn main() {
             "pulsation" => b.pulsation(k),
             "transitions" => b.transitions(k),
             "demande" => b.demande(k),
+            "journal_plein" => b.journal_plein(k),
             _ => panic!("scénario inconnu : {nom}"),
         }
     }

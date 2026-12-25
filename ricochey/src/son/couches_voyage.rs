@@ -21,6 +21,9 @@ pub fn jouer(
     g: Grille,
     accord: &[f32; 4],
 ) -> Stereo {
+    if !(0..16).contains(&g.index) {
+        return Stereo::default();
+    }
     let croche = g.index / 2;
     let debut = (croche * longueur + 7) / 8;
     let fin = ((croche + 1) * longueur + 7) / 8;
@@ -114,5 +117,14 @@ mod tests {
             jouer(CALME | OBJECTIF, 0, 0, 100, g, &accord),
             Stereo::default()
         );
+        // Grille hors domaine : silence, pas de panique.
+        for index in [-1, 16, 100] {
+            let g = Grille {
+                index,
+                local: 0,
+                longueur: 100,
+            };
+            assert_eq!(jouer(15, 0, 0, 100, g, &accord), Stereo::default());
+        }
     }
 }

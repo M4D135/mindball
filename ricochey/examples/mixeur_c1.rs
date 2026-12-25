@@ -1243,9 +1243,37 @@ impl Banc {
         self.releve();
         self.eteindre();
     }
+    /// Un pas de voyage long, puis assez de blocs pour traverser une croche :
+    /// les couches sont jouées à la fin, sans dépendre du tirage.
+    fn segment_couches(&mut self, debut: i32) {
+        let ferro = self.sur(2);
+        let mut p = self.partie(ferro);
+        self.fenetre(&mut p);
+        sortir!(self.flux, p.demarrer_voyage(debut % 7, debut % 3 - 1));
+        let mut j = Joueur {
+            style: self.entier(4),
+            cible: V::NUL,
+            turbo: false,
+            avance: true,
+        };
+        let mut r = self.regie(debut % 3);
+        for t in 0..20 {
+            self.tour(&mut p, &mut j, &mut r, t);
+        }
+        {
+            let c = p.pilote();
+            p.pas(&c);
+            let boost = c.turbo && p.boost() > 0.02;
+            self.son.pas(&p, boost, true);
+        }
+        self.releve();
+        self.blocs_de(400, 60);
+        self.releve();
+    }
     /// Voyage long au mixeur : transitions à la croche, journal et blocs inégaux.
-    /// Le segment forcé met le Dub et les couches ensemble, puis redémarre
-    /// sans condition : ni le tirage ni la phase de la mesure ne décident.
+    /// Les segments forcés mettent le Dub et les couches ensemble, basculent
+    /// le journal puis redémarrent sans condition : ni le tirage ni la phase
+    /// de la mesure ne décident.
     fn transitions(&mut self, n: i32) {
         self.regler(0.8, 0.6);
         self.allumer();
@@ -1253,46 +1281,21 @@ impl Banc {
             self.trajet_voyage(k, k % 3, 400);
             self.arcade(k, k % 3, 400);
             self.rencontre(k, k % 3, 300);
-            {
-                let ferro = self.sur(2);
-                let mut p = self.partie(ferro);
-                self.fenetre(&mut p);
-                sortir!(self.flux, p.demarrer_voyage(k % 7, k % 3 - 1));
-                let mut j = Joueur {
-                    style: self.entier(4),
-                    cible: V::NUL,
-                    turbo: false,
-                    avance: true,
-                };
-                let mut r = self.regie(k % 3);
-                for t in 0..20 {
-                    self.tour(&mut p, &mut j, &mut r, t);
-                }
-                {
-                    let c = p.pilote();
-                    p.pas(&c);
-                    let boost = c.turbo && p.boost() > 0.02;
-                    self.son.pas(&p, boost, true);
-                }
-                self.releve();
-                self.son.filtre_bonus(
-                    0.45,
-                    GenreBonus::Ganja,
-                    Variante::Ganja,
-                    false,
-                );
-                self.releve();
-                self.blocs_de(400, 60);
-                self.releve();
-            }
-            self.eteindre();
-            self.allumer();
-            self.blocs_de(400, 4);
+            self.segment_couches(k);
             if self.atelier() {
                 self.son.couches_voyage(false);
                 self.blocs_de(400, 6);
                 self.son.couches_voyage(true);
             }
+            self.segment_couches(k + 1);
+            self.son
+                .filtre_bonus(0.45, GenreBonus::Ganja, Variante::Ganja, false);
+            self.releve();
+            self.blocs_de(400, 60);
+            self.releve();
+            self.eteindre();
+            self.allumer();
+            self.blocs_de(400, 4);
         }
         self.eteindre();
     }

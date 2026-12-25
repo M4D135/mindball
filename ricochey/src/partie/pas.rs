@@ -55,7 +55,7 @@ impl Sondes for Regards<'_> {
         *b = a;
         // Une caisse peut avancer sur le point retenu. Accompagner son
         // déplacement seulement si la seconde corde est elle-même libre.
-        let mut delta = [0f32; 2];
+        let mut delta = [0f64; 2];
         let libre = self
             .decor
             .champ_libre_poussee(tick, trajet(a), Some(&mut delta));
@@ -65,13 +65,7 @@ impl Sondes for Regards<'_> {
         let m = self.decor.demi;
         let x = max_std(40., m.x - R);
         let y = max_std(40., m.y - R);
-        // Le repli est calculé en simple précision, comme le `FVector2D`
-        // de l'original ; le champ libre le lit ensuite en double.
-        let repli = [
-            a[0] as f32 + (f64::from(delta[0]) / x) as f32,
-            a[1] as f32 + (-f64::from(delta[1]) / y) as f32,
-        ];
-        let repli = [f64::from(repli[0]), f64::from(repli[1])];
+        let repli = [a[0] + delta[0] / x, a[1] - delta[1] / y];
         let limite = [borner(repli[0], -0.92, 0.92), borner(repli[1], -0.78, 0.78)];
         let possible = |q: [f64; 2]| {
             q[0].abs() <= 0.92 && q[1].abs() <= 0.78 && self.decor.champ_libre(tick, trajet(q))
@@ -86,22 +80,22 @@ impl Sondes for Regards<'_> {
         // La face oblique pousse contre la paroi. Chercher un glissement
         // court le long de celle-ci, en vérifiant chaque trajet entier.
         let tangent = if limite[0] != repli[0] {
-            [0f32, (1. / y) as f32]
+            [0., 1. / y]
         } else {
-            [(1. / x) as f32, 0f32]
+            [1. / x, 0.]
         };
-        let maximum = min_std(R * 0.25, 6. * f64::from(delta[0].hypot(delta[1])));
+        let maximum = min_std(R * 0.25, 6. * delta[0].hypot(delta[1]));
         for i in 1..=4 {
             let d = [
-                tangent[0] * (maximum * i as f64 / 4.) as f32,
-                tangent[1] * (maximum * i as f64 / 4.) as f32,
+                tangent[0] * (maximum * i as f64 / 4.),
+                tangent[1] * (maximum * i as f64 / 4.),
             ];
-            let plus = [f64::from(limite[0] as f32 + d[0]), f64::from(limite[1] as f32 + d[1])];
+            let plus = [limite[0] + d[0], limite[1] + d[1]];
             if possible(plus) {
                 *b = plus;
                 return false;
             }
-            let moins = [f64::from(limite[0] as f32 - d[0]), f64::from(limite[1] as f32 - d[1])];
+            let moins = [limite[0] - d[0], limite[1] - d[1]];
             if possible(moins) {
                 *b = moins;
                 return false;

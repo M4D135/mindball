@@ -618,6 +618,114 @@ fn conduite(s: &mut Banc, n: usize) {
     }
 }
 
+/// Cas déterministes du palier A : slider unique évalué en double au bord
+/// de la paroi, et bande de prise à l'arrêt en Infini.
+fn conduite_palier_a(s: &mut Banc) {
+    for infini in 0..2 {
+        for ecran in 0..2 {
+            for axe in 0..2 {
+                for forme in 0..2 {
+                    for borne_x in 0..3 {
+                        for borne_y in 0..3 {
+                            for vitesse in 0..2 {
+                                let mut section = Section {
+                                    longueur: 14400.,
+                                    ..Section::default()
+                                };
+                                let mut g = Porte {
+                                    z: 1200.,
+                                    ..Porte::default()
+                                };
+                                let mut h = Trou {
+                                    forme: if forme == 1 { "triangle" } else { "rect" }.into(),
+                                    mode: "slider".into(),
+                                    axe: if axe == 1 { "y" } else { "x" }.into(),
+                                    largeur: 400.,
+                                    hauteur: 400.,
+                                    periode: if axe == 1 { 0. } else { 3.4 },
+                                    amplitude: 100.,
+                                    phase: if axe == 1 { -1. } else { 2. },
+                                    ..Trou::default()
+                                };
+                                h.x = 0.;
+                                h.y = 0.;
+                                g.trous = vec![h];
+                                section.portes = vec![g];
+                                let demi = if ecran == 1 {
+                                    V::new(360., 480.)
+                                } else {
+                                    V::new(640., 360.)
+                                };
+                                let e = Etat {
+                                    niveau: 7,
+                                    tick: 1000,
+                                    renvois: 3,
+                                    balle: V::new(
+                                        match borne_x {
+                                            0 => 0.,
+                                            1 => 0.92,
+                                            _ => -0.92,
+                                        },
+                                        match borne_y {
+                                            0 => 0.,
+                                            1 => 0.78,
+                                            _ => -0.78,
+                                        },
+                                    ),
+                                    distance: 1000.,
+                                    profondeur: 100.,
+                                    vitesse_profondeur: -1200.,
+                                    vitesse: if vitesse == 1 { 100. } else { 0. },
+                                    reste: 60.,
+                                    bonus: 1.,
+                                    mode: if infini == 1 { 3 } else { 0 },
+                                    ..Default::default()
+                                };
+                                let c = piloter(&e, &section, demi, V::NUL, 1. / 120.);
+                                sortir!(s, c.x, c.y, c.avance, c.turbo);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for axe in 0..2 {
+        let mut section = Section {
+            longueur: 14400.,
+            ..Section::default()
+        };
+        let mut g = Porte {
+            z: 1200.,
+            ..Porte::default()
+        };
+        let h = Trou {
+            forme: "rect".into(),
+            mode: "slide".into(),
+            axe: if axe == 1 { "y" } else { "x" }.into(),
+            largeur: 400.,
+            hauteur: 400.,
+            periode: 3.4,
+            amplitude: 100.,
+            phase: 2.,
+            ..Trou::default()
+        };
+        g.trous = vec![h];
+        section.portes = vec![g];
+        let e = Etat {
+            distance: 1000.,
+            profondeur: 100.,
+            vitesse_profondeur: -1200.,
+            balle: V::new(0.92, 0.78),
+            reste: 60.,
+            mode: 3,
+            ..Default::default()
+        };
+        let c = piloter(&e, &section, V::new(462., 260.), V::NUL, 1. / 120.);
+        sortir!(s, c.x, c.y, c.avance, c.turbo);
+    }
+}
+
 /// Tous les triplets de valeurs limites, sans tirage.
 macro_rules! triplets {
     ($s:expr, $t:ident) => {{
@@ -704,6 +812,7 @@ fn main() {
     conversions(&mut s, 60_000);
     charges(&mut s, 20_000);
     conduite(&mut s, 60_000);
+    conduite_palier_a(&mut s);
     limites(&mut s);
     s.sortie.flush().expect("fin du flux");
 }

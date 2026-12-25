@@ -224,7 +224,7 @@ struct Passage<'a> {
     /// Tick au début du pas.
     tick: f64,
     /// Poussée d'une caisse mobile sur un trajet tenu, si la sonde l'attend.
-    poussee: Option<&'a mut [f32; 2]>,
+    poussee: Option<&'a mut [f64; 2]>,
 }
 
 impl Passage<'_> {
@@ -366,8 +366,8 @@ impl Passage<'_> {
                         let c1 = portes::deplacer(o.into(), self.instant(1.), self.decor.demi);
                         let c0 = portes::deplacer(o.into(), self.instant(0.), self.decor.demi);
                         if let Some(poussee) = &mut self.poussee {
-                            poussee[0] = c1.x as f32 - c0.x as f32;
-                            poussee[1] = c1.y as f32 - c0.y as f32;
+                            poussee[0] = c1.x - c0.x;
+                            poussee[1] = c1.y - c0.y;
                         }
                     }
                     return false;
@@ -530,7 +530,7 @@ impl Decor {
         &self,
         tick: i64,
         trajet: Trajet,
-        poussee: Option<&mut [f32; 2]>,
+        poussee: Option<&mut [f64; 2]>,
     ) -> bool {
         let mut passage = Passage {
             decor: self,

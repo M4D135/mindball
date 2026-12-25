@@ -1,8 +1,10 @@
 //! Règles de partie de C1, côté Rust de `controles/partie-c1.cpp` : même
 //! tirage, mêmes appels et même flux binaire. Lancer
 //! `controles/comparer-partie.sh`.
+use ricochey::bille_tenue;
 use ricochey::boss;
 use ricochey::infini::Plateforme;
+use ricochey::partie::pilote_voyage::PiloteVoyage;
 use ricochey::modes::Mode;
 use ricochey::partie::essais::{self, Masques, Passage};
 use ricochey::partie::trajet::{Curseur, Refus, Repere, Sens, Trajet};
@@ -259,7 +261,7 @@ impl Banc {
         let o = &c.origine;
         sortir!(self, c.genre as u8, c.bille, c.profondeur, c.surface);
         sortir!(self, *o.matiere, o.secteur, o.longueur, o.ouverture);
-        sortir!(self, o.electrique);
+        sortir!(self, o.electrique, o.indice);
     }
     fn masques(&mut self, m: &Masques) {
         sortir!(self, *m.portes, *m.obstacles, *m.vies, *m.casses);
@@ -2307,6 +2309,225 @@ impl Banc {
             }
         }
     }
+    fn pilote(&mut self) {
+        for infini in 0..2 {
+            for axe in 0..2 {
+                for forme in 0..2 {
+                    for borne_x in 0..3 {
+                        for borne_y in 0..3 {
+                            for vitesse in 0..2 {
+                                let mut p = self.partie(false);
+                                p.demarrer_infini(77, 3, 2);
+                                let mut g = Porte {
+                                    z: 1200.,
+                                    ..Porte::default()
+                                };
+                                let h = Trou {
+                                    forme: if forme == 1 { "triangle" } else { "rect" }.into(),
+                                    mode: "slider".into(),
+                                    axe: if axe == 1 { "y" } else { "x" }.into(),
+                                    largeur: 400.,
+                                    hauteur: 400.,
+                                    periode: if axe == 1 { 0. } else { 3.4 },
+                                    amplitude: 100.,
+                                    phase: if axe == 1 { -1. } else { 2. },
+                                    ..Trou::default()
+                                };
+                                g.trous = vec![h];
+                                let mut ici = Section {
+                                    longueur: 14400.,
+                                    ..Section::default()
+                                };
+                                ici.portes = vec![g];
+                                p.poser_section(ici);
+                                let e = p.etat_mut();
+                                e.mode = if infini == 1 { 3 } else { 0 };
+                                e.stage = 7;
+                                e.tick = 1000;
+                                e.volleys = 3;
+                                e.ball = [
+                                    match borne_x {
+                                        0 => 0.,
+                                        1 => 0.92,
+                                        _ => -0.92,
+                                    },
+                                    match borne_y {
+                                        0 => 0.,
+                                        1 => 0.78,
+                                        _ => -0.78,
+                                    },
+                                ];
+                                e.ball_velocity = [0., 0.];
+                                e.travel = 1000.;
+                                e.ball_depth = 100.;
+                                e.ball_depth_velocity = -1200.;
+                                e.speed = if vitesse == 1 { 100. } else { 0. };
+                                e.stage_time = 60.;
+                                e.paddle_bonus_scale = 1.;
+                                sortir!(self, p.pilote());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn bille_tenue(&mut self, n: i32) {
+        for _ in 0..n {
+            let mut o = Obstacle {
+                largeur: self.reel(40., 400.),
+                hauteur: self.reel(40., 400.),
+                profondeur: self.reel(20., 500.),
+                ..Obstacle::default()
+            };
+            if self.sur(20) {
+                o.largeur = 0.;
+            }
+            if self.sur(20) {
+                o.profondeur = -5.;
+            }
+            if self.sur(20) {
+                o.profondeur = 800.;
+            }
+            o.mode = self.parmi(&MODES_OBSTACLE).into();
+            let a = P {
+                x: self.reel64(-1.5, 1.5),
+                y: self.reel64(-1.5, 1.5),
+                z: self.reel64(-2., 2.),
+            };
+            let b = P {
+                x: self.reel64(-1.5, 1.5),
+                y: self.reel64(-1.5, 1.5),
+                z: self.reel64(-2., 2.),
+            };
+            let rayon = self.parmi(&[0., 40., 10., 100.]);
+            sortir!(self, bille_tenue::longe(&o, a, b, rayon));
+        }
+        let tailles = [
+            [100., 100., 100.],
+            [200., 80., 120.],
+            [78., 100., 72.],
+            [40., 40., 20.],
+        ];
+        let departs = [
+            P { x: 0., y: 0., z: -1. },
+            P { x: 0.49, y: 0., z: -1. },
+            P { x: 0.5, y: 0., z: -1. },
+            P { x: 0.51, y: 0., z: -1. },
+            P { x: 0., y: 0., z: 0. },
+            P { x: 0., y: 0.49, z: 0. },
+            P { x: 0., y: 0.5, z: 0. },
+            P { x: -1., y: -1., z: -1. },
+        ];
+        let arrives = [
+            P { x: 0., y: 0., z: 1. },
+            P { x: 0.49, y: 0., z: 1. },
+            P { x: 0.5, y: 0., z: 1. },
+            P { x: 0.51, y: 0., z: 1. },
+            P { x: 0., y: 0., z: 0. },
+            P { x: 0., y: 0.49, z: 0. },
+            P { x: 0., y: 0.5, z: 0. },
+            P { x: 1., y: 1., z: 1. },
+        ];
+        for taille in tailles {
+            let o = Obstacle {
+                largeur: taille[0],
+                hauteur: taille[1],
+                profondeur: taille[2],
+                ..Obstacle::default()
+            };
+            for rayon in [0., 39.9999, 40., 40.0001, 80.] {
+                for a in departs {
+                    for b in arrives {
+                        sortir!(self, bille_tenue::longe(&o, a, b, rayon));
+                    }
+                }
+            }
+        }
+    }
+    fn pilote_voyage(&mut self, n: i32) {
+        for k in 0..n {
+            let mut p = self.partie(false);
+            self.fenetre(&mut p);
+            let debut = if k < 7 { k } else { self.entier(9) - 1 };
+            let polarite = if k < 7 { k % 3 - 1 } else { self.entier(5) - 2 };
+            sortir!(self, p.demarrer_voyage(debut, polarite));
+            let mut pilote = PiloteVoyage::default();
+            for _ in 0..12 {
+                sortir!(self, PiloteVoyage::mobile(&p), pilote.prevoir(&p));
+                let c = pilote.pas(&p, 1280, 720);
+                sortir!(self, c);
+                p.pas(&c);
+                self.etat(p.etat());
+            }
+        }
+        for i in 0..160 {
+            let mut p = self.partie(false);
+            let r = Reprise {
+                section: i,
+                polarite: i % 3 - 1,
+                score: i * 1000,
+                vies: 5,
+                tick: i64::from(i) * 120,
+                bouclier: self.sur(2),
+                bareme: 2,
+            };
+            sortir!(self, p.reprendre_voyage(&r));
+            if !boss::est_boss(p.section()) && !PiloteVoyage::mobile(&p) {
+                continue;
+            }
+            let mut pilote = PiloteVoyage::default();
+            for _ in 0..3 {
+                sortir!(self, PiloteVoyage::mobile(&p), pilote.prevoir(&p));
+                let c = pilote.pas(&p, 1100, 690);
+                sortir!(self, c);
+                p.pas(&c);
+                self.etat(p.etat());
+            }
+        }
+    }
+    fn raccords_virage(&mut self, n: i32) {
+        for _ in 0..n {
+            let mut p = self.partie(false);
+            self.fenetre(&mut p);
+            sortir!(self, p.demarrer_voyage(0, 0));
+            for section in [0, 1, 2] {
+                let r = Reprise {
+                    section,
+                    polarite: 0,
+                    score: 0,
+                    vies: 5,
+                    tick: 0,
+                    bouclier: false,
+                    bareme: 2,
+                };
+                sortir!(self, p.reprendre_voyage(&r));
+                let longueur = p.section().longueur;
+                let e = p.etat_mut();
+                e.travel = f64::from(longueur) + self.parmi(&[-20., -5., 0., 10.]);
+                e.speed = 800.;
+                e.ball_velocity = [0.3f32.into(), (-0.2f32).into()];
+                e.ball_depth = 10.;
+                e.ball_depth_velocity = 1200.;
+                e.paddle = [0., 0.];
+                e.ball = [0., 0.];
+                for _ in 0..6 {
+                    let c = p.pilote();
+                    sortir!(self, c);
+                    p.pas(&c);
+                    self.etat(p.etat());
+                    let r = p.releve();
+                    sortir!(
+                        self,
+                        r.simulation.virage,
+                        p.debut_virage(),
+                        p.etat().travel,
+                        p.etat().ball_velocity
+                    );
+                }
+            }
+        }
+    }
     fn limites(&mut self, n: i32) {
         self.virages_refuses();
         self.plans_exacts(1500 * n);
@@ -2362,6 +2583,10 @@ fn main() {
             "raccords" => b.raccords(20000 * k),
             "commandes" => b.commandes(400 * k),
             "limites" => b.limites(k),
+            "pilote" => b.pilote(),
+            "bille_tenue" => b.bille_tenue(2000 * k),
+            "pilote_voyage" => b.pilote_voyage(2 + k),
+            "raccords_virage" => b.raccords_virage(2 + k),
             "reprises" => {
                 b.vides();
                 b.reprises();

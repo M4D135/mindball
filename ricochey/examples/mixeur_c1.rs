@@ -9,12 +9,12 @@
 use ricochey::bruitages::{Ton, ton};
 use ricochey::infini::Plateforme;
 use ricochey::modes::Mode;
+use ricochey::musique::{Grille, ricochey_subdivision};
 use ricochey::partie::{ContactVisuel, GenreContact, Origine, Partie, repos};
 use ricochey::reglages::Reglages;
 use ricochey::reprise::Reprise;
 use ricochey::sequenceur::genre as signal;
 use ricochey::simulation::{Commandes, Evenement};
-use ricochey::musique::{Grille, ricochey_subdivision};
 use ricochey::son::couches_voyage;
 use ricochey::son::partitions::{
     Morceau, enveloppe, grain, intention_infini, masque_infini, synthese,
@@ -352,12 +352,7 @@ impl Banc {
         );
         let ph = son.phase_musicale();
         sortir!(
-            *flux,
-            ph.temps,
-            ph.mesure,
-            ph.basses,
-            ph.audible,
-            ph.couches
+            *flux, ph.temps, ph.mesure, ph.basses, ph.audible, ph.couches
         );
         if *plateforme == Plateforme::Mac {
             let m = son.mesures_voyage();
@@ -1054,29 +1049,44 @@ impl Banc {
                     let index = (q as u64 * (longueur as u64 - 1) / 15) as i32;
                     let grille = ricochey_subdivision(index, longueur);
                     for masque in 0..16u32 {
-                        let v = couches_voyage::jouer(masque, mesure, index, longueur, grille, accord);
+                        let v =
+                            couches_voyage::jouer(masque, mesure, index, longueur, grille, accord);
                         sortir!(self.flux, v.gauche, v.droite);
                     }
                 }
             }
         }
         for g in [
-            Grille { index: 0, local: 0, longueur: 100 },
-            Grille { index: 1, local: 10, longueur: 100 },
-            Grille { index: 15, local: 99, longueur: 100 },
-            Grille { index: 8, local: 0, longueur: 100 },
-            Grille { index: 7, local: 50, longueur: 100 },
+            Grille {
+                index: 0,
+                local: 0,
+                longueur: 100,
+            },
+            Grille {
+                index: 1,
+                local: 10,
+                longueur: 100,
+            },
+            Grille {
+                index: 15,
+                local: 99,
+                longueur: 100,
+            },
+            Grille {
+                index: 8,
+                local: 0,
+                longueur: 100,
+            },
+            Grille {
+                index: 7,
+                local: 50,
+                longueur: 100,
+            },
         ] {
             for mesure in -1..3 {
                 for masque in 0..16u32 {
-                    let v = couches_voyage::jouer(
-                        masque,
-                        mesure,
-                        g.index,
-                        g.longueur,
-                        g,
-                        &ACCORDS[0],
-                    );
+                    let v =
+                        couches_voyage::jouer(masque, mesure, g.index, g.longueur, g, &ACCORDS[0]);
                     sortir!(self.flux, v.gauche, v.droite);
                 }
             }
@@ -1087,7 +1097,18 @@ impl Banc {
         let mut p = Pulsation::default();
         for basses in [0., 0.2, 0.5, 1., 2., -0.5, f32::NAN, f32::INFINITY] {
             for couches in [0, 1, 2, 3, 4, 8, 15, 16] {
-                for dt in [-0.1, 0., 0.001, 0.016, 1. / 30., 0.1, 1., f32::INFINITY, -f32::INFINITY, f32::NAN] {
+                for dt in [
+                    -0.1,
+                    0.,
+                    0.001,
+                    0.016,
+                    1. / 30.,
+                    0.1,
+                    1.,
+                    f32::INFINITY,
+                    -f32::INFINITY,
+                    f32::NAN,
+                ] {
                     for audible in [false, true] {
                         for actif in [false, true] {
                             let v = p.suivre(

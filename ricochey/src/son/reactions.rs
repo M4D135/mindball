@@ -307,8 +307,7 @@ impl Son {
             }
             // La prise reste mémorisée environ une mesure, même entre deux rappels.
             if c.capsule {
-                self.lieu.reste_capsule =
-                    ((120 * 60 * 4) as f32 / 140. + 0.5) as i32;
+                self.lieu.reste_capsule = ((120 * 60 * 4) as f32 / 140. + 0.5) as i32;
             }
             if self.lieu.reste_capsule > 0 {
                 couches |= CAPSULE;

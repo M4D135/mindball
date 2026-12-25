@@ -258,11 +258,7 @@ impl Partie {
     pub fn prendre_en_main_presentation(&mut self) {
         self.presentation90 = false;
     }
-    pub fn curseur_depuis_raquette(
-        paddle: [f64; 2],
-        largeur: f64,
-        hauteur: f64,
-    ) -> (f64, f64) {
+    pub fn curseur_depuis_raquette(paddle: [f64; 2], largeur: f64, hauteur: f64) -> (f64, f64) {
         crate::demo_cronus::curseur_depuis_raquette(paddle, largeur, hauteur)
     }
     pub fn perdu(&self) -> bool {
@@ -379,6 +375,21 @@ mod tests {
         }
         assert_eq!(Some(p.section()), suite.as_ref());
         assert_eq!((p.nombre_sections(), p.indice_suivant()), (2, 5));
+    }
+    #[test]
+    fn presentation90_recompte_la_premiere_porte() {
+        // L'aperçu périmé ne restaure pas la porte comptée en prévisualisation.
+        let mut p = Partie::new(true, Plateforme::Mac);
+        p.demarrer_presentation90(2, true);
+        p.fenetre(1265., 808.);
+        for _ in 0..1188 {
+            let c = p.pilote_presentation90();
+            p.pas(&c);
+        }
+        assert_eq!(
+            (p.etat().stage, p.etat().score, p.etat().combo),
+            (1, 273, 7)
+        );
     }
     #[test]
     fn viseur_et_fenetre() {

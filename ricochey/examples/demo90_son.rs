@@ -124,7 +124,14 @@ impl Banc {
             sortir!(sortie, t.is_some());
             if let Some(t) = t {
                 if !*vue {
-                    sortir!(sortie, t.pcm.len(), t.canaux, t.pas, t.generation, empreinte(t.pcm));
+                    sortir!(
+                        sortie,
+                        t.pcm.len(),
+                        t.canaux,
+                        t.pas,
+                        t.generation,
+                        empreinte(t.pcm)
+                    );
                 }
                 sortir!(sortie, t.position, t.retrait);
             }
@@ -196,7 +203,9 @@ impl Banc {
             j.reste_capsule
         );
         let ph = son.phase_musicale();
-        sortir!(sortie, ph.temps, ph.mesure, ph.basses, ph.audible, ph.couches);
+        sortir!(
+            sortie, ph.temps, ph.mesure, ph.basses, ph.audible, ph.couches
+        );
         if *plateforme == Plateforme::Mac {
             let m = son.mesures_voyage();
             sortir!(
@@ -298,7 +307,11 @@ fn main() {
     };
     banc.allumer();
     let mut p = Partie::new(true, plateforme);
-    sortir!(&mut banc.sortie, p.demarrer_presentation90(1, false), p.presentation90());
+    sortir!(
+        &mut banc.sortie,
+        p.demarrer_presentation90(1, false),
+        p.presentation90()
+    );
     p.fenetre(1280., 720.);
     for t in 0..600 {
         let c = p.pilote_presentation90();

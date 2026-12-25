@@ -643,7 +643,7 @@ impl Effets {
         } else {
             6
         };
-        if (a.tick as u32) % cadence != 0 {
+        if !(a.tick as u32).is_multiple_of(cadence) {
             return;
         }
         let m = j.monde();

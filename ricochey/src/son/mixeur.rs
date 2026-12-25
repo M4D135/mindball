@@ -353,10 +353,11 @@ impl Source for Mixeur {
         self.journal_pertes.store(0, SeqCst);
         self.journal_actif.store(true, SeqCst);
         let compteurs = [&self.ponts, &self.caps, &self.accents, &self.gestes_joues];
-        for compteur in compteurs
-            .into_iter()
-            .chain([&self.morceaux, &self.impacts_directs, &self.passages_spatiaux])
-        {
+        for compteur in compteurs.into_iter().chain([
+            &self.morceaux,
+            &self.impacts_directs,
+            &self.passages_spatiaux,
+        ]) {
             compteur.store(0, SeqCst);
         }
         l.retrait = 0.;

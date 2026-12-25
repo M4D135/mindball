@@ -4,10 +4,10 @@ use super::{
     Forme, PorteActive, Regard, Scene, Surface, dessin_loot, forme_loot, matiere, opacite_obstacle,
     ouverture, palette_neon, passage, teinte, tempo, v4,
 };
+use crate::decors::{Plateforme, baie_spatiale};
 use crate::effets::{profil_capsule, type_capsule};
 use crate::nombres::{borner, lerp_std, max_std, min_std, sinus_cosinus};
 use crate::types::{Couleur, Section, est};
-use crate::decors::{Plateforme, baie_spatiale};
 use crate::{cloison, portes};
 use ferro_rendu::V4;
 use std::f32::consts::PI;
@@ -557,12 +557,26 @@ impl Scene {
                 let t = [d.t.x, d.t.y, d.t.z];
                 let o = match d.type_ {
                     baie_spatiale::Element::CielFond => {
-                        let o = self.poser(Bloc, Surface::CielSpatial, p, t, v4(0.04, 0.07, 0.14, 1.), slot);
+                        let o = self.poser(
+                            Bloc,
+                            Surface::CielSpatial,
+                            p,
+                            t,
+                            v4(0.04, 0.07, 0.14, 1.),
+                            slot,
+                        );
                         o.matiere.0[0] = if qualite_basse { 1. } else { 0. };
                         o
                     }
                     baie_spatiale::Element::Vitre => {
-                        let o = self.poser(Bloc, Surface::Verre, p, t, v4(0.08, 0.19, 0.29, 0.045), slot);
+                        let o = self.poser(
+                            Bloc,
+                            Surface::Verre,
+                            p,
+                            t,
+                            v4(0.08, 0.19, 0.29, 0.045),
+                            slot,
+                        );
                         o.matiere.0[0] = -1.;
                         o
                     }

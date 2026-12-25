@@ -10,6 +10,7 @@ use crate::bruitages::{self, Espace};
 use crate::nombres::{borner, lerp_std};
 use crate::sequenceur;
 use std::collections::VecDeque;
+use std::f32::consts::PI;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Release, SeqCst};
 use std::time::Duration;
@@ -283,16 +284,16 @@ fn passage_spatial(pan: f32, vitesse: f32, force: f32, graine: u32) -> Vec<i16> 
     let mut pcm = vec![0; (duree * 2) as usize];
     for i in 0..duree {
         let u = i as f32 / duree as f32;
-        let env = (3.14159265 * u).sin() * (-u * 1.4).exp();
+        let env = (PI * u).sin() * (-u * 1.4).exp();
         let f = lerp_std(f_depart, f_fin, u);
-        let c = borner(2. * (3.14159265 * f / FREQUENCE as f32).sin(), 0.01, 0.45);
+        let c = borner(2. * (PI * f / FREQUENCE as f32).sin(), 0.01, 0.45);
         s ^= s << 13;
         s ^= s >> 17;
         s ^= s << 5;
         let bruit = s as i32 as f32 * (1. / 2147483648.);
         bp1 += c * (bruit - bp1 - 0.35 * bp2);
         bp2 += c * bp1;
-        phase_sub += 2. * 3.14159265 * (115. - 38. * u) / FREQUENCE as f32;
+        phase_sub += 2. * PI * (115. - 38. * u) / FREQUENCE as f32;
         let grave = 0.14 * phase_sub.sin() * env * force;
         let souffle = 0.52 * bp1 * env * force;
         pcm[(2 * i) as usize] = (borner(grave + souffle * gain_g, -0.95, 0.95) * 32767.) as i16;

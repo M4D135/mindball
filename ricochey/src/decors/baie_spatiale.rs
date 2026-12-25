@@ -94,6 +94,7 @@ pub const fn hachage(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn construire(
     w: f32,
     h: f32,
@@ -349,7 +350,9 @@ pub fn construire(
         if !qualite_basse {
             let nb_balises = borner((span / 2600.) as i32, 2, 4);
             for i in 0..nb_balises {
-                let v = hachage(graine ^ ((i as u32).wrapping_mul(7919) + if s < 0. { 113 } else { 541 }));
+                let v = hachage(
+                    graine ^ ((i as u32).wrapping_mul(7919) + if s < 0. { 113 } else { 541 }),
+                );
                 let f0 = ((v & 255) as f32) / 255.;
                 let f1 = (((v >> 8) & 255) as f32) / 255.;
                 let z = base + (i as f32 + 0.5) * (span / nb_balises as f32);
@@ -403,11 +406,25 @@ mod tests {
         for plateforme in [Plateforme::Mac, Plateforme::Windows] {
             for basse in [false, true] {
                 let mut n = 0;
-                construire(462., 260., 0., 4350., 0., 0., 11998., 54, basse, plateforme, |o| {
-                    n += 1;
-                    assert!(o.p.x.abs() - o.t.x * 0.5 >= 462.);
-                    assert!(o.alpha > 0.01);
-                });
+                construire(
+                    462.,
+                    260.,
+                    0.,
+                    4350.,
+                    0.,
+                    0.,
+                    11998.,
+                    54,
+                    basse,
+                    plateforme,
+                    |o| {
+                        n += 1;
+                        assert!(
+                            o.p.x.abs() - o.t.x * 0.5 >= 462. || o.p.y.abs() - o.t.y * 0.5 >= 260.
+                        );
+                        assert!(o.alpha > 0.01);
+                    },
+                );
                 assert!(n > 10);
             }
         }

@@ -92,9 +92,22 @@ macro_rules! sortir {
     }};
 }
 const FENETRES: [(f64, f64); 16] = [
-    (1280., 720.), (1100., 690.), (440., 680.), (800., 600.), (3000., 1000.), (720., 1280.), (1240., 800.),
-    (1252., 800.), (1000., 1000.), (0., 0.), (-4., 5.), (1265., 808.), (1273.846, 800.), (1298.4616, 800.),
-    (1313.846, 800.), (1243.077, 800.),
+    (1280., 720.),
+    (1100., 690.),
+    (440., 680.),
+    (800., 600.),
+    (3000., 1000.),
+    (720., 1280.),
+    (1240., 800.),
+    (1252., 800.),
+    (1000., 1000.),
+    (0., 0.),
+    (-4., 5.),
+    (1265., 808.),
+    (1273.846, 800.),
+    (1298.4616, 800.),
+    (1313.846, 800.),
+    (1243.077, 800.),
 ];
 
 impl Banc {
@@ -125,84 +138,280 @@ impl Banc {
         p.fenetre(f.0, f.1);
     }
     fn trou(&mut self, h: &Trou) {
-        sortir!(self, *h.forme, *h.mode, *h.axe, h.rotation, h.x, h.y, h.largeur, h.hauteur, h.periode,
-            h.amplitude, h.phase, h.ouverture, h.fermeture, h.transition, h.contour);
+        sortir!(
+            self,
+            *h.forme,
+            *h.mode,
+            *h.axe,
+            h.rotation,
+            h.x,
+            h.y,
+            h.largeur,
+            h.hauteur,
+            h.periode,
+            h.amplitude,
+            h.phase,
+            h.ouverture,
+            h.fermeture,
+            h.transition,
+            h.contour
+        );
     }
     fn section(&mut self, n: &Section) {
         let t = &n.theme;
-        sortir!(self, *n.nom, *n.statut, *n.orientation, *n.conseil, n.temps_auteur, n.longueur);
-        sortir!(self, t.teinte, t.saturation, t.valeur, t.arc_en_ciel, *t.sol, *t.lumiere, *t.mur, t.atelier_musical);
+        sortir!(
+            self,
+            *n.nom,
+            *n.statut,
+            *n.orientation,
+            *n.conseil,
+            n.temps_auteur,
+            n.longueur
+        );
+        sortir!(
+            self,
+            t.teinte,
+            t.saturation,
+            t.valeur,
+            t.arc_en_ciel,
+            *t.sol,
+            *t.lumiere,
+            *t.mur,
+            t.atelier_musical
+        );
         if self.mac() {
-            sortir!(self, t.galerie_abyssale, t.atelier_magnetique, t.arcade_fantome, t.baie_spatiale);
+            sortir!(
+                self,
+                t.galerie_abyssale,
+                t.atelier_magnetique,
+                t.arcade_fantome,
+                t.baie_spatiale
+            );
         } else {
             sortir!(self, false, false, false, false);
         }
-        sortir!(self, n.portes.len(), n.obstacles.len(), n.bonus.len(), n.aimants.len(), n.arrivees.len());
+        sortir!(
+            self,
+            n.portes.len(),
+            n.obstacles.len(),
+            n.bonus.len(),
+            n.aimants.len(),
+            n.arrivees.len()
+        );
         for g in &n.portes {
-            sortir!(self, *g.id, *g.habillage, *g.couleur, g.z, g.x, g.y, g.largeur, g.hauteur, g.epaisseur, g.vies, g.opaque, g.cassable, g.trous.len());
+            sortir!(
+                self,
+                *g.id,
+                *g.habillage,
+                *g.couleur,
+                g.z,
+                g.x,
+                g.y,
+                g.largeur,
+                g.hauteur,
+                g.epaisseur,
+                g.vies,
+                g.opaque,
+                g.cassable,
+                g.trous.len()
+            );
             for h in &g.trous {
                 self.trou(h);
             }
         }
         for o in &n.obstacles {
-            sortir!(self, *o.id, *o.genre, *o.mode, *o.forme, *o.butin, *o.couleur, o.z, o.x, o.y, o.x2, o.y2,
-                o.largeur, o.hauteur, o.profondeur, o.amplitude, o.vitesse, o.phase, o.angle, o.rotation_x, o.rotation_y,
-                o.trajet, o.pause, o.vies, o.cube, o.verrouille, o.cassable);
+            sortir!(
+                self,
+                *o.id,
+                *o.genre,
+                *o.mode,
+                *o.forme,
+                *o.butin,
+                *o.couleur,
+                o.z,
+                o.x,
+                o.y,
+                o.x2,
+                o.y2,
+                o.largeur,
+                o.hauteur,
+                o.profondeur,
+                o.amplitude,
+                o.vitesse,
+                o.phase,
+                o.angle,
+                o.rotation_x,
+                o.rotation_y,
+                o.trajet,
+                o.pause,
+                o.vies,
+                o.cube,
+                o.verrouille,
+                o.cassable
+            );
         }
         for b in &n.bonus {
             sortir!(self, *b.id, *b.genre, b.z, b.x, b.y);
         }
         for a in &n.aimants {
-            sortir!(self, *a.id, a.z, a.cote, a.x, a.y, a.rotation_x, a.rotation_y, a.rotation_z, a.taille,
-                a.epaisseur, a.portee, a.force, a.verrouille);
+            sortir!(
+                self,
+                *a.id,
+                a.z,
+                a.cote,
+                a.x,
+                a.y,
+                a.rotation_x,
+                a.rotation_y,
+                a.rotation_z,
+                a.taille,
+                a.epaisseur,
+                a.portee,
+                a.force,
+                a.verrouille
+            );
         }
         for f in &n.arrivees {
             sortir!(self, *f.id, f.z, f.verrouillee);
         }
     }
     fn etat(&mut self, e: &ricochey::simulation::Etat) {
-        sortir!(self, e.tick, e.travel, e.speed, e.stage_time, e.paddle, e.ball, e.ball_velocity, e.ball_depth,
-            e.ball_depth_velocity, e.score, e.bounces, e.stage, e.lives, e.combo, e.ball_stuck, e.service_differe,
-            e.advance_was_held, e.extras.nombre);
+        sortir!(
+            self,
+            e.tick,
+            e.travel,
+            e.speed,
+            e.stage_time,
+            e.paddle,
+            e.ball,
+            e.ball_velocity,
+            e.ball_depth,
+            e.ball_depth_velocity,
+            e.score,
+            e.bounces,
+            e.stage,
+            e.lives,
+            e.combo,
+            e.ball_stuck,
+            e.service_differe,
+            e.advance_was_held,
+            e.extras.nombre
+        );
     }
     fn scene(&mut self, c: &Scene) {
         let (v, r, sol) = (&c.vue, &c.reflet, &c.contacts_sol);
-        sortir!(self, v.projection, v.monde, v.ambiance, v.neon, v.oeil, c.vue_axiale);
-        sortir!(self, r.tint[0], r.tint[1], r.mat[0], r.mat[1], r.neon[0], r.neon[1], r.sections, r.raquette,
-            r.glow, r.atmosphere, r.arcade, r.chroma, r.optique, r.onde, r.onde_bis, r.rythme, r.pulsation);
+        sortir!(
+            self,
+            v.projection,
+            v.monde,
+            v.ambiance,
+            v.neon,
+            v.oeil,
+            c.vue_axiale
+        );
+        sortir!(
+            self,
+            r.tint[0],
+            r.tint[1],
+            r.mat[0],
+            r.mat[1],
+            r.neon[0],
+            r.neon[1],
+            r.sections,
+            r.raquette,
+            r.glow,
+            r.atmosphere,
+            r.arcade,
+            r.chroma,
+            r.optique,
+            r.onde,
+            r.onde_bis,
+            r.rythme,
+            r.pulsation
+        );
         for v in sol.empreintes.iter().chain(&sol.parametres) {
             sortir!(self, *v);
         }
         sortir!(self, sol.compteur, sol.appuis, sol.poids_appuis);
         sortir!(self, *c.textures[0], *c.textures[1], c.objets.len());
         for o in &c.objets {
-            sortir!(self, o.pose, o.forme.rang(self.plateforme), o.secteur, o.porte);
+            sortir!(
+                self,
+                o.pose,
+                o.forme.rang(self.plateforme),
+                o.secteur,
+                o.porte
+            );
         }
         sortir!(self, c.portes.len());
         for g in &c.portes {
-            sortir!(self, g.cle, g.largeur, g.hauteur, g.epaisseur, g.trous.len());
+            sortir!(
+                self,
+                g.cle,
+                g.largeur,
+                g.hauteur,
+                g.epaisseur,
+                g.trous.len()
+            );
             for h in &g.trous {
                 self.trou(h);
             }
         }
     }
     fn resume(&mut self, f: &Effets) {
-        sortir!(self, f.age_impact, f.danger, f.passage, f.victoire, f.prise, f.force, f.qualite, f.ancien,
-            f.span_ancien, f.curseur, f.generation, f.arcade, f.quantite_radio, f.duree_vision, f.vision_ramassee,
-            f.capsule_son as u8, f.motif as i32, f.bonus_visuels, f.vies, f.nombre(), f.fissures.len(),
-            f.derniere_perte);
+        sortir!(
+            self,
+            f.age_impact,
+            f.danger,
+            f.passage,
+            f.victoire,
+            f.prise,
+            f.force,
+            f.qualite,
+            f.ancien,
+            f.span_ancien,
+            f.curseur,
+            f.generation,
+            f.arcade,
+            f.quantite_radio,
+            f.duree_vision,
+            f.vision_ramassee,
+            f.capsule_son as u8,
+            f.motif as i32,
+            f.bonus_visuels,
+            f.vies,
+            f.nombre(),
+            f.fissures.len(),
+            f.derniere_perte
+        );
         for e in &f.elements {
             sortir!(self, e.p, e.v, e.c, e.reste, e.duree, e.taille);
         }
     }
     fn realisateur(&mut self, d: &Realisateur) {
-        sortir!(self, d.plan, d.plan_precedent, d.fondu, d.debut, d.prochain, d.jusque, d.section, d.index, d.cote, d.borne_fixe);
+        sortir!(
+            self,
+            d.plan,
+            d.plan_precedent,
+            d.fondu,
+            d.debut,
+            d.prochain,
+            d.jusque,
+            d.section,
+            d.index,
+            d.cote,
+            d.borne_fixe
+        );
     }
     fn parcours(&mut self) {
         let mut p = Partie::new(true, self.plateforme);
         let difficulte = 1 + self.entier(2);
         let rapide = self.sur(2);
-        sortir!(self, p.demarrer_presentation90(difficulte, rapide), p.presentation90());
+        sortir!(
+            self,
+            p.demarrer_presentation90(difficulte, rapide),
+            p.presentation90()
+        );
         self.fenetre(&mut p);
         sortir!(self, p.monde());
         self.section(p.section());
@@ -210,8 +419,18 @@ impl Banc {
         if let Some(s) = p.suivante() {
             self.section(s);
         }
-        sortir!(self, demo_cronus::SECONDES, demo_cronus::PAS_TOTAL, demo_cronus::GRAINE, demo_cronus::SPAN_CLOISON);
-        sortir!(self, Partie::curseur_depuis_raquette([-1., 1.], 640., 480.), Partie::curseur_depuis_raquette([0.5, -0.25], 1280., 720.));
+        sortir!(
+            self,
+            demo_cronus::SECONDES,
+            demo_cronus::PAS_TOTAL,
+            demo_cronus::GRAINE,
+            demo_cronus::SPAN_CLOISON
+        );
+        sortir!(
+            self,
+            Partie::curseur_depuis_raquette([-1., 1.], 640., 480.),
+            Partie::curseur_depuis_raquette([0.5, -0.25], 1280., 720.)
+        );
         let mut precedent = -2;
         for i in 0..demo_cronus::PAS_TOTAL {
             let c = p.pilote_presentation90();
@@ -235,7 +454,11 @@ impl Banc {
     fn prise(&mut self) {
         for sous in 0..2 {
             let mut p = Partie::new(true, self.plateforme);
-            sortir!(self, p.demarrer_presentation90(1 + self.entier(2), self.sur(2)), p.presentation90());
+            sortir!(
+                self,
+                p.demarrer_presentation90(1 + self.entier(2), self.sur(2)),
+                p.presentation90()
+            );
             self.fenetre(&mut p);
             if sous == 0 {
                 sortir!(self, Instantane::lire(p.etat()));
@@ -271,7 +494,10 @@ impl Banc {
     }
     fn scene_demo(&mut self) {
         let mut p = Partie::new(true, self.plateforme);
-        sortir!(self, p.demarrer_presentation90(1 + self.entier(2), self.sur(2)));
+        sortir!(
+            self,
+            p.demarrer_presentation90(1 + self.entier(2), self.sur(2))
+        );
         p.fenetre(1280., 720.);
         let mut effets = Effets::default();
         let mut realisateur = Realisateur::default();
@@ -331,10 +557,41 @@ impl Banc {
                                 let graine = self.tirer() as u32;
                                 let proche = (oeil + 2.).max(base - 800.);
                                 let loin = oeil + 11998.;
-                                sortir!(self, w, h, base, span, oeil, proche, loin, graine, qualite_basse);
-                                baie_spatiale::construire(w, h, base, span, oeil, proche, loin, graine, qualite_basse, self.plateforme, |d: ObjetBaie| {
-                                    sortir!(self, d.type_ as i32, d.p, d.t, d.angles, d.nuance, d.alpha);
-                                });
+                                sortir!(
+                                    self,
+                                    w,
+                                    h,
+                                    base,
+                                    span,
+                                    oeil,
+                                    proche,
+                                    loin,
+                                    graine,
+                                    qualite_basse
+                                );
+                                baie_spatiale::construire(
+                                    w,
+                                    h,
+                                    base,
+                                    span,
+                                    oeil,
+                                    proche,
+                                    loin,
+                                    graine,
+                                    qualite_basse,
+                                    self.plateforme,
+                                    |d: ObjetBaie| {
+                                        sortir!(
+                                            self,
+                                            d.type_ as i32,
+                                            d.p,
+                                            d.t,
+                                            d.angles,
+                                            d.nuance,
+                                            d.alpha
+                                        );
+                                    },
+                                );
                             }
                         }
                     }
@@ -343,19 +600,34 @@ impl Banc {
         }
         for q in 0..2 {
             let mut lod = baie_spatiale::EtatLod::default();
-            for d in [0f32, 2000., 3200., 2800., 2700., 5100., 4600., 4500., 100., 6000.] {
+            for d in [
+                0f32, 2000., 3200., 2800., 2700., 5100., 4600., 4500., 100., 6000.,
+            ] {
                 sortir!(self, lod.evaluer(d, q == 1), d);
             }
         }
         for d in [-1f32, 0., 100., 5000., 7600., 9000.] {
-            sortir!(self, baie_spatiale::fondu_distance(d, 5400., 7600.), baie_spatiale::fondu_distance(d, 0., 0.), baie_spatiale::hachage((d * 3. + 7.) as u32));
+            sortir!(
+                self,
+                baie_spatiale::fondu_distance(d, 5400., 7600.),
+                baie_spatiale::fondu_distance(d, 0., 0.),
+                baie_spatiale::hachage((d * 3. + 7.) as u32)
+            );
         }
-        sortir!(self, baie_spatiale::RETRAIT_CIEL, baie_spatiale::RETRAIT_VITRE);
+        sortir!(
+            self,
+            baie_spatiale::RETRAIT_CIEL,
+            baie_spatiale::RETRAIT_VITRE
+        );
     }
     fn attract(&mut self, n: i32) {
         for _ in 0..n {
             let mut c = Cycle::default();
-            let mut t: f64 = if self.sur(3) { -2. } else { self.reel(0., 10.).into() };
+            let mut t: f64 = if self.sur(3) {
+                -2.
+            } else {
+                self.reel(0., 10.).into()
+            };
             for _ in 0..60 {
                 t += f64::from(if self.sur(8) {
                     -self.reel(0., 3.)
@@ -365,13 +637,22 @@ impl Banc {
                     self.reel(0., 2.)
                 });
                 match self.entier(7) {
-                    0 | 1 | 2 => sortir!(self, c.prochain(t, !self.sur(5), !self.sur(5)).unwrap_or(-1)),
+                    0..=2 => sortir!(
+                        self,
+                        c.prochain(t, !self.sur(5), !self.sur(5)).unwrap_or(-1)
+                    ),
                     3 => sortir!(self, c.geste(t)),
                     4 => sortir!(self, c.a_rendre(t, self.sur(6))),
                     5 => sortir!(self, c.lancer_presentation(t), c.presentation()),
                     _ => sortir!(self, c.prendre_en_main(t)),
                 }
-                sortir!(self, c.actif(), c.a_rendre(t, false), c.a_rendre(t + 50., false), c.presentation());
+                sortir!(
+                    self,
+                    c.actif(),
+                    c.a_rendre(t, false),
+                    c.a_rendre(t + 50., false),
+                    c.presentation()
+                );
             }
         }
     }

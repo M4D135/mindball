@@ -809,12 +809,8 @@ impl Scene {
                 if index >= CONTACTS {
                     continue;
                 }
-                sol.empreintes[index] = v4(
-                    x,
-                    z + g.epaisseur * 0.5,
-                    w * 0.96,
-                    g.epaisseur * 0.55 + 45.,
-                );
+                sol.empreintes[index] =
+                    v4(x, z + g.epaisseur * 0.5, w * 0.96, g.epaisseur * 0.55 + 45.);
                 sol.parametres[index] = v4(opacite * 0.45, 0., 0., 0.);
                 sol.compteur.0[0] = (index + 1) as f32;
             } else {

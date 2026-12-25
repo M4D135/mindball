@@ -101,7 +101,12 @@ impl Partie {
             let axe = |depart: f64, but: f32, demi: f64| {
                 let pas_max = pilote::HUMAN_PADDLE_SPEED * DT / (max_std(40., demi) as f32);
                 borner(
-                    depart + borner(f64::from(but) - depart, -f64::from(pas_max), f64::from(pas_max)),
+                    depart
+                        + borner(
+                            f64::from(but) - depart,
+                            -f64::from(pas_max),
+                            f64::from(pas_max),
+                        ),
                     -1.,
                     1.,
                 ) as f32
@@ -121,12 +126,24 @@ impl Partie {
                     let ry = max_std(40., m.y - r);
                     let (bx, by) = (e.ball[0], e.ball[1]);
                     let cible_x = borner(
-                        bx + (if bx > 0.03 { 0.26 } else if bx < -0.03 { -0.26 } else { 0. }),
+                        bx + (if bx > 0.03 {
+                            0.26
+                        } else if bx < -0.03 {
+                            -0.26
+                        } else {
+                            0.
+                        }),
                         -0.95,
                         0.95,
                     ) as f32;
                     let cible_y = borner(
-                        by + (if by > 0.03 { 0.26 } else if by < -0.03 { -0.26 } else { 0. }),
+                        by + (if by > 0.03 {
+                            0.26
+                        } else if by < -0.03 {
+                            -0.26
+                        } else {
+                            0.
+                        }),
                         -0.95,
                         0.95,
                     ) as f32;

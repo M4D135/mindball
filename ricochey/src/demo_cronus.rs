@@ -2,10 +2,10 @@
 //! Windows : même simulation, même générateur Infini et même cloison.
 //!
 //! Preuve : `controles/comparer-fin-rico-demo90.sh`.
+use crate::cloison;
 use crate::nombres::borner;
 use crate::simulation::Etat;
-use crate::types::{Obstacle, Porte, Section, Trou};
-use crate::cloison;
+use crate::types::{Obstacle, Porte, Section, Theme, Trou};
 
 pub const SECONDES: u32 = 90;
 pub const PAS_TOTAL: i32 = SECONDES as i32 * 120;
@@ -21,59 +21,70 @@ pub fn curseur_depuis_raquette(paddle: [f64; 2], largeur: f64, hauteur: f64) -> 
 
 /// Secteur de cloison destructible de la démo, sans toucher Voyage ni Infini.
 pub fn secteur_cloison() -> Section {
-    let mut s = Section::default();
-    s.nom = "DERIVE / CLOISON ORBITALE".into();
-    s.longueur = SPAN_CLOISON;
-    let t = &mut s.theme;
-    t.teinte = 0.79;
-    t.saturation = 0.68;
-    t.valeur = 0.46;
-    t.mur = "riveted_steel".into();
-    t.sol = "checker_grid".into();
-    t.lumiere = "normal".into();
-    t.atelier_musical = 3;
-    t.baie_spatiale = true;
-    let mut entree = Porte::default();
-    entree.id = "dephaseur-entree".into();
-    entree.z = 930.;
-    entree.epaisseur = 122.;
-    entree.couleur = "69d1ca".into();
-    let mut trou = Trou::default();
-    trou.forme = "round".into();
-    trou.largeur = 602.;
-    trou.hauteur = 460.;
-    entree.trous.push(trou);
+    let mut s = Section {
+        nom: "DERIVE / CLOISON ORBITALE".into(),
+        longueur: SPAN_CLOISON,
+        theme: Theme {
+            teinte: 0.79,
+            saturation: 0.68,
+            valeur: 0.46,
+            mur: "riveted_steel".into(),
+            sol: "checker_grid".into(),
+            lumiere: "normal".into(),
+            atelier_musical: 3,
+            baie_spatiale: true,
+            ..Theme::default()
+        },
+        ..Section::default()
+    };
+    let entree = Porte {
+        id: "dephaseur-entree".into(),
+        z: 930.,
+        epaisseur: 122.,
+        couleur: "69d1ca".into(),
+        trous: vec![Trou {
+            forme: "round".into(),
+            largeur: 602.,
+            hauteur: 460.,
+            ..Trou::default()
+        }],
+        ..Porte::default()
+    };
     s.portes.push(entree);
     for i in 0..4 {
-        let mut barrette = Obstacle::default();
-        barrette.id = format!("demo-barrette-{i}").into();
-        barrette.genre = "block".into();
-        barrette.mode = "move_y".into();
-        barrette.forme = "box".into();
-        barrette.x = (if i % 2 != 0 { -1. } else { 1. }) * 288.;
-        barrette.y = (if i < 2 { -1. } else { 1. }) * 127.;
-        barrette.z = 1470. + 365. * i as f32;
-        barrette.largeur = 146.;
-        barrette.hauteur = 73.;
-        barrette.profondeur = 130.;
-        barrette.couleur = (if i % 2 != 0 { "56e5ff" } else { "b486ff" }).into();
-        barrette.amplitude = 48.;
-        barrette.vitesse = 1.6;
-        barrette.phase = 0.5 * i as f32;
-        barrette.cassable = true;
-        barrette.vies = 2;
-        s.obstacles.push(barrette);
+        s.obstacles.push(Obstacle {
+            id: format!("demo-barrette-{i}").into(),
+            genre: "block".into(),
+            mode: "move_y".into(),
+            forme: "box".into(),
+            x: (if i % 2 != 0 { -1. } else { 1. }) * 288.,
+            y: (if i < 2 { -1. } else { 1. }) * 127.,
+            z: 1470. + 365. * i as f32,
+            largeur: 146.,
+            hauteur: 73.,
+            profondeur: 130.,
+            couleur: (if i % 2 != 0 { "56e5ff" } else { "b486ff" }).into(),
+            amplitude: 48.,
+            vitesse: 1.6,
+            phase: 0.5 * i as f32,
+            cassable: true,
+            vies: 2,
+            ..Obstacle::default()
+        });
     }
-    let mut sortie = Porte::default();
-    sortie.id = "dephaseur-sortie".into();
-    sortie.z = cloison::Z;
-    sortie.epaisseur = cloison::EPAISSEUR;
-    sortie.couleur = "69d1ca".into();
-    let mut trou = Trou::default();
-    trou.forme = "rect".into();
-    trou.largeur = cloison::LARGEUR;
-    trou.hauteur = cloison::HAUTEUR;
-    sortie.trous.push(trou);
+    let sortie = Porte {
+        id: "dephaseur-sortie".into(),
+        z: cloison::Z,
+        epaisseur: cloison::EPAISSEUR,
+        couleur: "69d1ca".into(),
+        trous: vec![Trou {
+            forme: "rect".into(),
+            largeur: cloison::LARGEUR,
+            hauteur: cloison::HAUTEUR,
+            ..Trou::default()
+        }],
+        ..Porte::default()
+    };
     s.portes.push(sortie);
     cloison::ajouter(&mut s);
     s
@@ -128,8 +139,14 @@ mod tests {
     #[test]
     fn cloison_de_la_demo() {
         let s = secteur_cloison();
-        assert_eq!((s.longueur, s.theme.baie_spatiale, s.theme.atelier_musical), (SPAN_CLOISON, true, 3));
-        assert_eq!((s.portes.len(), s.obstacles.len(), s.bonus.len()), (2, 13, 2));
+        assert_eq!(
+            (s.longueur, s.theme.baie_spatiale, s.theme.atelier_musical),
+            (SPAN_CLOISON, true, 3)
+        );
+        assert_eq!(
+            (s.portes.len(), s.obstacles.len(), s.bonus.len()),
+            (2, 13, 2)
+        );
         assert_eq!(cloison::dependance(&s, 0), 8);
         assert!(cloison::presente(&s));
     }

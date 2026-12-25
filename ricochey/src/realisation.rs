@@ -384,7 +384,12 @@ impl Realisateur {
         }
         // Angles successifs ; en démo 90 s avec baie, Baie entre dans la rotation.
         let genre = if demo90 && p.section().theme.baie_spatiale {
-            const GENRES90: [Genre; 4] = [Genre::Baie, Genre::Poursuite, Genre::Laterale, Genre::Passage];
+            const GENRES90: [Genre; 4] = [
+                Genre::Baie,
+                Genre::Poursuite,
+                Genre::Laterale,
+                Genre::Passage,
+            ];
             GENRES90[self.index as usize % 4]
         } else {
             const GENRES: [Genre; 3] = [Genre::Poursuite, Genre::Laterale, Genre::Passage];

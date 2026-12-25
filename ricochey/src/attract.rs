@@ -129,7 +129,9 @@ mod tests {
     fn prise_en_main_directe() {
         let mut c = Cycle::default();
         assert!(!c.prendre_en_main(1.));
-        assert!(c.lancer_presentation(2.) && c.prendre_en_main(3.) && !c.actif() && !c.presentation());
+        assert!(
+            c.lancer_presentation(2.) && c.prendre_en_main(3.) && !c.actif() && !c.presentation()
+        );
         assert!(!c.prendre_en_main(4.));
         // Une démo d'attract ne se prend pas en main ainsi.
         let mut c = Cycle::default();

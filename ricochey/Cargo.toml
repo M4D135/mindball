@@ -48,3 +48,10 @@ required-features = ["essais"]
 [[example]]
 name = "mixeur_c1"
 required-features = ["essais"]
+# Côté Rust de controles/comparer-fin-rico-demo90.sh.
+[[example]]
+name = "demo90_c1"
+required-features = ["essais"]
+[[example]]
+name = "demo90_son"
+required-features = ["essais"]

@@ -179,7 +179,8 @@ impl Chocs<'_> {
                 return true;
             }
         }
-        (0..lieu.section.obstacles.len()).any(|i| self.obstacle(lieu, i, etat, vol))
+        (0..lieu.section.obstacles.len().min(etat.obstacles.len()))
+            .any(|i| self.obstacle(lieu, i, etat, vol))
     }
 
     /// Une bille partie de l'intérieur d'un volume y est replacée. Au plan de
@@ -392,7 +393,7 @@ impl Chocs<'_> {
             return true;
         }
         for (i, o) in lieu.section.obstacles.iter().enumerate() {
-            if etat.casses[i] {
+            if i >= etat.casses.len() || etat.casses[i] {
                 continue;
             }
             let f = Faces::new(lieu.decalage + f64::from(o.z), profondeur(o), avance);
@@ -562,9 +563,10 @@ impl Partie {
             section,
             decalage: 0.,
         };
+        // L'aperçu de la démo 90 garde les tailles de l'ancienne section 1 :
+        // la traversée n'en lit que les premières entrées, comme l'original.
         let suite = prochaine
             .and_then(|i| decor.pack.section(i))
-            .filter(|s| decor.apercu.convient(s))
             .map(|section| Lieu {
                 section,
                 decalage: longueur.into(),
@@ -652,7 +654,7 @@ impl Partie {
             let numero = self.position_infini.min(1_000_000_000) as i32;
             self.simulation.suivante(numero, 0.);
             let mut futur = self.secteur_infini(self.position_infini + 1);
-            if self.presentation90 && (self.position_infini + 1) % 2 == 0 {
+            if self.presentation90 && (self.position_infini + 1).is_multiple_of(2) {
                 futur.theme.baie_spatiale = true;
             }
             if let Some(place) = self.decor.pack.section_mut(1 - prochaine) {

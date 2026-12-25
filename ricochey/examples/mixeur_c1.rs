@@ -1122,6 +1122,51 @@ impl Banc {
             sortir!(self.flux, v[0], v[1], v[2], v[3]);
         }
     }
+    /// Demande des couches : un pas de voyage long, puis infini et voyage.
+    fn demande(&mut self, n: i32) {
+        self.regler(0.8, 0.6);
+        self.allumer();
+        for k in 0..2 + n {
+            let ferro = self.sur(2);
+            let mut p = self.partie(ferro);
+            self.fenetre(&mut p);
+            sortir!(self.flux, p.demarrer_voyage(k % 7, k % 3 - 1));
+            let mut j = Joueur {
+                style: self.entier(4),
+                cible: V::NUL,
+                turbo: false,
+                avance: true,
+            };
+            let mut r = self.regie(k % 3);
+            for t in 0..20 {
+                self.tour(&mut p, &mut j, &mut r, t);
+            }
+            {
+                let c = p.pilote();
+                p.pas(&c);
+                let boost = c.turbo && p.boost() > 0.02;
+                self.son.pas(&p, boost, true);
+            }
+            self.releve();
+            self.son.infini(2);
+            self.releve();
+            self.blocs_de(400, 4);
+            self.son.voyage(false, 0, 0, false, false, false, 0);
+            self.releve();
+            self.blocs_de(400, 4);
+            {
+                let c = p.pilote();
+                p.pas(&c);
+                let boost = c.turbo && p.boost() > 0.02;
+                self.son.pas(&p, boost, true);
+            }
+            self.releve();
+            self.son.voyage(true, 1, 1, false, true, false, 0);
+            self.releve();
+            self.blocs_de(400, 4);
+        }
+        self.eteindre();
+    }
     /// Voyage long au mixeur : transitions à la croche, journal et blocs inégaux.
     fn transitions(&mut self, n: i32) {
         self.regler(0.8, 0.6);
@@ -1482,6 +1527,7 @@ fn main() {
             "couches" => b.couches(k),
             "pulsation" => b.pulsation(k),
             "transitions" => b.transitions(k),
+            "demande" => b.demande(k),
             _ => panic!("scénario inconnu : {nom}"),
         }
     }

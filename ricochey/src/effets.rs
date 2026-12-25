@@ -272,10 +272,7 @@ pub fn sur_obstacle(p: V4, b: &crate::types::Obstacle, centre: V) -> V4 {
     let a = b.angle * std::f32::consts::PI / 180.;
     let (c, s) = (a.cos(), a.sin());
     let (x, y) = (p.0[0] - centre.x as f32, p.0[1] - centre.y as f32);
-    let (w, h) = (
-        max_std(1., 0.5 * b.largeur),
-        max_std(1., 0.5 * b.hauteur),
-    );
+    let (w, h) = (max_std(1., 0.5 * b.largeur), max_std(1., 0.5 * b.hauteur));
     let (mut u, mut v) = (x * c + y * s, y * c - x * s);
     if crate::types::est(&b.forme, "sphere")
         || crate::types::est(&b.forme, "cylinder")
@@ -342,7 +339,10 @@ pub fn impact_decor(j: &Partie, hit: &ContactVisuel, decalage: f32) -> V4 {
             ),
         );
     }
-    if let Some(b) = section.obstacles.get(usize::try_from(i).unwrap_or(usize::MAX)) {
+    if let Some(b) = section
+        .obstacles
+        .get(usize::try_from(i).unwrap_or(usize::MAX))
+    {
         return sur_obstacle(p, b, crate::portes::deplacer(b.into(), j.temps(), m));
     }
     p
@@ -576,8 +576,11 @@ impl Effets {
     pub fn amorcer_onde(&mut self, p: V4) -> bool {
         for f in &self.fronts {
             if f.age == 0.
-                && hypot3(p.0[0] - f.origine.0[0], p.0[1] - f.origine.0[1], p.0[2] - f.origine.0[2])
-                    < 0.001
+                && hypot3(
+                    p.0[0] - f.origine.0[0],
+                    p.0[1] - f.origine.0[1],
+                    p.0[2] - f.origine.0[2],
+                ) < 0.001
             {
                 return false;
             }
@@ -612,7 +615,14 @@ impl Effets {
         // Un choc rapproché ne rajoute pas de gerbe devant la bille
         // lorsque les deux fronts sont déjà visibles.
         if !confort && self.amorcer_onde(p) {
-            self.lancer(p, c, i32::min(5, compte), force, t.wrapping_mul(7).wrapping_add(13), false);
+            self.lancer(
+                p,
+                c,
+                i32::min(5, compte),
+                force,
+                t.wrapping_mul(7).wrapping_add(13),
+                false,
+            );
         }
     }
     /// Après chaque pas de la partie. `neon` est la couleur des rails.
@@ -909,12 +919,18 @@ mod tests {
         assert_eq!(relief_capsule(GenreBonus::Vie, false), Relief::Optique);
         assert_eq!(relief_capsule(GenreBonus::Colle, false), Relief::Conte);
         assert_eq!(
-            (vision_sculptee(GenreBonus::Ganja), variante_optique(GenreBonus::Ganja)),
+            (
+                vision_sculptee(GenreBonus::Ganja),
+                variante_optique(GenreBonus::Ganja)
+            ),
             (true, 32)
         );
         assert_eq!(
-            (variante_optique(GenreBonus::Colle), variante_optique(GenreBonus::Brouillard),
-             variante_optique(GenreBonus::Vie)),
+            (
+                variante_optique(GenreBonus::Colle),
+                variante_optique(GenreBonus::Brouillard),
+                variante_optique(GenreBonus::Vie)
+            ),
             (8, 16, 0)
         );
         let mut e = Effets::default();

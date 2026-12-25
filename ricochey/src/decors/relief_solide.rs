@@ -11,7 +11,11 @@ fn milieu(a: V4, b: V4) -> V4 {
     V4(std::array::from_fn(|i| (a.0[i] + b.0[i]) * 0.5))
 }
 fn distance(a: &Sommet, b: &Sommet) -> f32 {
-    let (x, y, z) = (a.p.0[0] - b.p.0[0], a.p.0[1] - b.p.0[1], a.p.0[2] - b.p.0[2]);
+    let (x, y, z) = (
+        a.p.0[0] - b.p.0[0],
+        a.p.0[1] - b.p.0[1],
+        a.p.0[2] - b.p.0[2],
+    );
     x * x + y * y + z * z
 }
 fn triangle(resultat: &mut Vec<Sommet>, a: Sommet, b: Sommet, c: Sommet, niveau: i32) {
@@ -56,7 +60,11 @@ pub fn atteint(centre: V4, taille: V4, onde: V4) -> bool {
     if onde.0[3] <= 0.001 || onde.0[3] >= 1.001 {
         return false;
     }
-    let d = hypot3(centre.0[0] - onde.0[0], centre.0[1] - onde.0[1], centre.0[2] - onde.0[2]);
+    let d = hypot3(
+        centre.0[0] - onde.0[0],
+        centre.0[1] - onde.0[1],
+        centre.0[2] - onde.0[2],
+    );
     let r = 0.5 * hypot3(taille.0[0], taille.0[1], taille.0[2]);
     let front = relief::rayon(onde.0[3] - 0.001);
     d - r < front && d + r > front - relief::Reglage::de(super::Plateforme::Mac).train
@@ -78,9 +86,18 @@ mod tests {
     fn face_unitaire_densifiee() {
         let n = V4([0., 0., -1., 0.]);
         let face = [
-            Sommet { p: V4([-0.5, -0.5, -0.5, 0.]), n },
-            Sommet { p: V4([-0.5, 0.5, -0.5, 0.]), n },
-            Sommet { p: V4([0.5, 0.5, -0.5, 0.]), n },
+            Sommet {
+                p: V4([-0.5, -0.5, -0.5, 0.]),
+                n,
+            },
+            Sommet {
+                p: V4([-0.5, 0.5, -0.5, 0.]),
+                n,
+            },
+            Sommet {
+                p: V4([0.5, 0.5, -0.5, 0.]),
+                n,
+            },
         ];
         let v = densifier(&face);
         assert!(v.len() > 3 && v.len().is_multiple_of(3));
@@ -93,8 +110,16 @@ mod tests {
     #[test]
     fn seuils_d_onde() {
         let onde = V4([0., 0., 0., 0.5]);
-        assert!(atteint(V4([0., 0., 100., 0.]), V4([10., 10., 10., 0.]), onde));
-        assert!(!atteint(V4([0., 0., 100., 0.]), V4([10., 10., 10., 0.]), V4([0., 0., 0., 0.])));
+        assert!(atteint(
+            V4([0., 0., 900., 0.]),
+            V4([10., 10., 10., 0.]),
+            onde
+        ));
+        assert!(!atteint(
+            V4([0., 0., 900., 0.]),
+            V4([10., 10., 10., 0.]),
+            V4([0., 0., 0., 0.])
+        ));
         assert!(dalle(0., 100., onde));
         assert!(!dalle(10_000., 100., onde));
     }

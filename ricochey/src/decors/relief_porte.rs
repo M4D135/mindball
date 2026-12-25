@@ -124,13 +124,16 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
             };
             reste.n += 1;
         }
-        let bas = reste.p[..3].iter().map(|p| p.y).fold(f32::INFINITY, min_std);
+        let bas = reste.p[..3]
+            .iter()
+            .map(|p| p.y)
+            .fold(f32::INFINITY, min_std);
         let mut j = ((bas - y0) / dy) as i32;
         if j < 0 {
             j = 0;
         }
         while (j as usize) < ny && reste.n >= 3 {
-            let mut ligne = decouper(&mut reste, y_axe(j as i32 + 1), false);
+            let mut ligne = decouper(&mut reste, y_axe(j + 1), false);
             if ligne.n < 3 {
                 j += 1;
                 continue;
@@ -144,7 +147,7 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
                 i = 0;
             }
             while (i as usize) < nx && ligne.n >= 3 {
-                let part = decouper(&mut ligne, x_axe(i as i32 + 1), true);
+                let part = decouper(&mut ligne, x_axe(i + 1), true);
                 for t in 2..part.n {
                     let (a, b, c) = (part.p[0], part.p[t - 1], part.p[t]);
                     let aire2 = aire(a, b, c);
@@ -172,7 +175,8 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
     for j in 0..ny {
         for i in 0..nx {
             let cellule = &mut cases[j * nx + i];
-            let plein = 2. * f64::from(x_axe(i as i32 + 1) - x_axe(i as i32))
+            let plein = 2.
+                * f64::from(x_axe(i as i32 + 1) - x_axe(i as i32))
                 * f64::from(y_axe(j as i32 + 1) - y_axe(j as i32));
             cellule.pleine = (cellule.aire_double - plein).abs() <= plein * 2.0e-6;
             if !cellule.pleine {
@@ -194,7 +198,12 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
     for j in 1..ny {
         for i in 1..nx {
             let k = j * pas + i;
-            if poids[k] != 0. && (poids[k + 1] == 0. || poids[k - 1] == 0. || poids[k + pas] == 0. || poids[k - pas] == 0.) {
+            if poids[k] != 0.
+                && (poids[k + 1] == 0.
+                    || poids[k - 1] == 0.
+                    || poids[k + pas] == 0.
+                    || poids[k - pas] == 0.)
+            {
                 poids[k] = 0.62;
             }
         }
@@ -229,8 +238,20 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
                 continue;
             }
             let k = j * pas + i;
-            let a = sommet(Point { x: x_axe(i as i32), y: y_axe(j as i32) }, poids[k]);
-            let b = sommet(Point { x: x_axe(i as i32 + 1), y: y_axe(j as i32) }, poids[k + 1]);
+            let a = sommet(
+                Point {
+                    x: x_axe(i as i32),
+                    y: y_axe(j as i32),
+                },
+                poids[k],
+            );
+            let b = sommet(
+                Point {
+                    x: x_axe(i as i32 + 1),
+                    y: y_axe(j as i32),
+                },
+                poids[k + 1],
+            );
             let c = sommet(
                 Point {
                     x: x_axe(i as i32 + 1),
@@ -238,7 +259,13 @@ pub fn densifier(source: &[Sommet]) -> Vec<Sommet> {
                 },
                 poids[k + pas + 1],
             );
-            let d = sommet(Point { x: x_axe(i as i32), y: y_axe(j as i32 + 1) }, poids[k + pas]);
+            let d = sommet(
+                Point {
+                    x: x_axe(i as i32),
+                    y: y_axe(j as i32 + 1),
+                },
+                poids[k + pas],
+            );
             if (i + j) % 2 != 0 {
                 triangle(a, b, d);
                 triangle(b, c, d);

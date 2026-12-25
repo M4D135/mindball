@@ -367,8 +367,8 @@ impl Scene {
         };
         let confort = o.confort;
         // L'axe d'Infini reste libre, y compris dans la présentation.
-        self.vue_axiale = jeu.mode() == crate::modes::Mode::INFINI
-            || (suivi.is_some() && jeu.voyage_long());
+        self.vue_axiale =
+            jeu.mode() == crate::modes::Mode::INFINI || (suivi.is_some() && jeu.voyage_long());
         // Un arrêt contre la coque coupe la poussée d'un coup : la focale de
         // repos évite que cette coupure recule l'œil.
         let focale = jeu.focale(confort || self.vue_axiale);
@@ -701,10 +701,7 @@ impl Scene {
             let f = p.reste / p.duree;
             // Le volume n'est que le support du point rond dessiné par le
             // shader : entrée progressive, sans surbrillance blanche HDR.
-            let t = p.taille
-                * 0.64
-                * (0.35 + 0.65 * f)
-                * min_std(1., (p.duree - p.reste) / 0.045);
+            let t = p.taille * 0.64 * (0.35 + 0.65 * f) * min_std(1., (p.duree - p.reste) / 0.045);
             if t < 0.05 {
                 continue;
             }

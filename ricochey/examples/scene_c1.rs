@@ -243,7 +243,14 @@ impl Banc {
             r.atmosphere
         );
         sortir!(
-            self, r.arcade, r.chroma, r.optique, r.onde, r.onde_bis, r.rythme, r.pulsation
+            self,
+            r.arcade,
+            r.chroma,
+            r.optique,
+            r.onde,
+            r.onde_bis,
+            r.rythme,
+            r.pulsation
         );
         for v in sol.empreintes.iter().chain(&sol.parametres) {
             sortir!(self, *v);

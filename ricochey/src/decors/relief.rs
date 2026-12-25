@@ -179,7 +179,10 @@ mod tests {
     fn grille_commune_aux_deux_clients() {
         for p in [Plateforme::Mac, Plateforme::Windows] {
             let r = Reglage::de(p);
-            assert_eq!((r.grille, r.profondeur_max, r.train), ((48, 128), 26., 368.));
+            assert_eq!(
+                (r.grille, r.profondeur_max, r.train),
+                ((48, 128), 26., 368.)
+            );
         }
         assert_eq!(PEAU, (40, 160));
     }

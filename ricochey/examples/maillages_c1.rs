@@ -127,8 +127,9 @@ impl Banc {
         GenreBonus::du_rang(self.entier(16))
     }
     fn trou(&mut self) -> Trou {
-        let forme = ["round", "rect", "triangle", "Round", "losange", "circle", "ellipse"]
-            [self.entier(7) as usize];
+        let forme = [
+            "round", "rect", "triangle", "Round", "losange", "circle", "ellipse",
+        ][self.entier(7) as usize];
         let rotation = if self.pile() {
             0.
         } else {
@@ -529,10 +530,13 @@ impl Banc {
     }
     fn reliefporte(&mut self, n: i32) {
         for _ in 0..n {
-            let (w, h, ep) = (self.reel(300., 700.), self.reel(200., 520.), self.reel(40., 700.));
+            let (w, h, ep) = (
+                self.reel(300., 700.),
+                self.reel(200., 520.),
+                self.reel(40., 700.),
+            );
             let trous: Vec<Trou> = (0..self.entier(5)).map(|_| self.trou()).collect();
-            let portes: Vec<ricochey::portes::Trou> =
-                trous.iter().map(|h| h.percage()).collect();
+            let portes: Vec<ricochey::portes::Trou> = trous.iter().map(|h| h.percage()).collect();
             let source = ricochey::maillage::maillage(w, h, ep, &portes);
             sortir!(self, source);
             sortir!(self, relief_porte::densifier(&source));
@@ -561,15 +565,29 @@ impl Banc {
     fn reliefsolide(&mut self, n: i32) {
         let nrm = V4([0., 0., -1., 0.]);
         let face = [
-            Sommet { p: V4([-0.5, -0.5, -0.5, 0.]), n: nrm },
-            Sommet { p: V4([-0.5, 0.5, -0.5, 0.]), n: nrm },
-            Sommet { p: V4([0.5, 0.5, -0.5, 0.]), n: nrm },
+            Sommet {
+                p: V4([-0.5, -0.5, -0.5, 0.]),
+                n: nrm,
+            },
+            Sommet {
+                p: V4([-0.5, 0.5, -0.5, 0.]),
+                n: nrm,
+            },
+            Sommet {
+                p: V4([0.5, 0.5, -0.5, 0.]),
+                n: nrm,
+            },
         ];
         sortir!(self, relief_solide::densifier(&face));
         for _ in 0..n {
             let tri: Vec<Sommet> = (0..3)
                 .map(|_| Sommet {
-                    p: V4([self.large(-2., 2.), self.large(-2., 2.), self.large(-2., 2.), 0.]),
+                    p: V4([
+                        self.large(-2., 2.),
+                        self.large(-2., 2.),
+                        self.large(-2., 2.),
+                        0.,
+                    ]),
                     n: nrm,
                 })
                 .collect();

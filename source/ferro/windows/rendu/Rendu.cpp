@@ -12,6 +12,7 @@
 #undef interface
 #include "Son.hpp"
 #include "OptiqueEcran.hpp"
+#include "Pulsation.hpp"
 #include "ReliefPorte.hpp"
 #include "ReliefSolide.hpp"
 #include "essai/trip/DessinTrip.hpp"
@@ -21,6 +22,7 @@
 #include "../nuanceurs/PerceptionDX.hpp"
 #include "RencontresDX.hpp"
 #include "FichiersDX.hpp"
+#include "Composition.hpp"
 #include <fstream>
 #include <unordered_map>
 
@@ -84,6 +86,7 @@ struct Rendu::Interne {
     unsigned w=0,h=0,largeur=0,hauteur=0,num=0;
     double dernier=-1;
     float phase=0,mesure=0,tempo=0,basse=0;
+    musique::Pulsation pulsationVoyage;
     fs::path hlsl,photo;
     tripdx::Garde garde;
     tripdx::Ouverture ouverture;
@@ -351,10 +354,12 @@ struct Rendu::Interne {
     void peindre(PS* ps,std::initializer_list<Lecture*> vues,UINT n=3){
         ctx->PSSetShaderResources(0,UINT(vues.size()),vues.begin());ctx->PSSetShader(ps,nullptr,0);ctx->Draw(n,0);
     }
-    void couloir(const Partie& jeu,const fx::Effets& effets,const imagetrip::Tampon& t,bool confort,bool miroir){
+    void couloir(const Partie& jeu,const fx::Effets& effets,const imagetrip::Tampon& t,
+                 const VolumeCapsule& vision,bool confort,bool miroir){
         const auto& e=trip::courant();
         auto* surface=utiliser(cle(e.genre,e.variante));
         const bool relief=imagetrip::relief(e);
+        const bool sculpter=vision.dose.x>.001f&&fx::Effets::visionSculptee(effets.capsuleSon);
         const bool envol=imagetrip::envolPlein(e,confort)||imagetrip::couloirCache(e,confort);
         auto& cible=miroir?reflet:aa?couleurMS:monde;auto& z=miroir?refletZ:aa?zMS:sceneZ;
         commencer(miroir?w/2:w,miroir?h/2:h,tunnel.Get(),cible.cible.Get(),z.z.Get());
@@ -364,7 +369,7 @@ struct Rendu::Interne {
         Lecture* textures[]={a[0].Get(),b[0].Get(),fichiers.neons(),miroir?fichiers.neons():reflet.vue.Get()};
         ctx->PSSetShaderResources(3,4,textures);
         const V plan{miroir?1.f:0.f,sc.vue.monde.y-3.5f,miroir?0.f:float(w),miroir?0.f:float(h)};
-        const V fronts[]={sc.reflet.onde,sc.reflet.ondeBis};const V vision[5]{};
+        const V fronts[]={sc.reflet.onde,sc.reflet.ondeBis};
         constante(false,2,sc.vue);constante(false,3,plan);constante(false,4,fronts);constante(false,5,sc.reflet.rythme);
         constante(false,8,vision);constante(false,9,sc.reflet.pulsation);constante(false,10,t);
         constante(true,2,sc.vue);constante(true,3,sc.reflet);constante(true,4,effets.lumiere(confort));
@@ -380,7 +385,7 @@ struct Rendu::Interne {
             const bool onde=reliefsolide::atteint(c,taille,fronts[0])||reliefsolide::atteint(c,taille,fronts[1]);
             if(o.porte>=0){
                 const auto& p=sc.portes[o.porte];auto& stock=portesCache[p.cle];
-                const bool dense=relief||reliefsolide::dalle(c.z,p.epaisseur,fronts[0])||reliefsolide::dalle(c.z,p.epaisseur,fronts[1]);
+                const bool dense=sculpter||relief||reliefsolide::dalle(c.z,p.epaisseur,fronts[0])||reliefsolide::dalle(c.z,p.epaisseur,fronts[1]);
                 if(!stock.identique(p,dense)){
                     auto m=portes::maillage(p.largeur,p.hauteur,p.epaisseur,p.trous);
                     if(dense)m=reliefporte::densifier(m);
@@ -389,9 +394,11 @@ struct Rendu::Interne {
                 forme=&stock.forme;
             }else if(mat==scene::Obstacle){
                 if(o.forme==scene::Bloc)forme=&bloc;
-                else if(peaux[o.forme].n&&((relief&&!miroir)||onde))forme=&peaux[o.forme];
+                else if(peaux[o.forme].n&&(sculpter||(relief&&!miroir)||onde))forme=&peaux[o.forme];
             }else if(o.forme==scene::Bloc&&mat<=scene::Sol&&taille.z>180.f&&
-                     ((relief&&!miroir)||fronts[0].w>.001f||fronts[1].w>.001f)){
+                     (vision.dose.x>.001f||(relief&&!miroir)||fronts[0].w>.001f||fronts[1].w>.001f||
+                      (sc.reflet.pulsation.x>.001f&&c.z+.5f*taille.z-sc.vue.oeil.z>105.f&&
+                       c.z-.5f*taille.z-sc.vue.oeil.z<4400.f))){
                 const auto& d=sc.vue.monde;
                 const int face=taille.x<=5.f&&std::abs(std::abs(c.x)-d.x)<8.f?(c.x<0.f?-1:1):
                                taille.y<=5.f&&std::abs(std::abs(c.y)-d.y)<8.f?(c.y<0.f?-2:2):0;
@@ -476,6 +483,7 @@ struct Rendu::Interne {
         tempo=confort?0.f:std::lerp(tempo,vibre?1.f:0.f,std::min(1.f,dt*8.f));
         basse=confort?0.f:std::lerp(basse,vibre?son.basses:0.f,std::min(1.f,dt*22.f));
         sc.reflet.rythme={phase,mesure,tempo,basse};
+        sc.reflet.pulsation=pulsationVoyage.suivre(son,dt,vibre&&jeu.voyageLong());
         if(jeu.enTrip())jeutrip::accorderCadre(sc,basse,phase,vibre&&!trip::horsJeu(e)&&jeu.jeuTrip().vive<.01f);
         float bille[4]{},vitre[4]{sc.reflet.raquette.x,sc.reflet.raquette.y,
             float(jeu.etat().Travel)+FRicocheyOriginalArtSpec::PaddleDepth,jeu.demiRaquette()};
@@ -490,7 +498,8 @@ struct Rendu::Interne {
         }
         imagetrip::cloisons(t,sc,jeu.jeuTrip());jeutrip::signaler(t,jeu);
         if(portesCache.size()>64)portesCache.clear();
-        couloir(jeu,effets,t,confort,true);couloir(jeu,effets,t,confort,false);
+        const auto vision=volumeCouloir(sc,effets,e,confort);
+        couloir(jeu,effets,t,vision,confort,true);couloir(jeu,effets,t,vision,confort,false);
         if(aa){
             ctx->ResolveSubresource(monde.texture.Get(),0,couleurMS.texture.Get(),0,hdr);
             // Metal utilise le premier échantillon de profondeur pour les présences et le garde-fou.

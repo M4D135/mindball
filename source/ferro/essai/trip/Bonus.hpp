@@ -33,9 +33,19 @@ inline constexpr FicheLoot kFichesLoots[kLoots] = {
     {{{"GROSSE BOULE", "BIG BALL", "BOLA GRANDE"}, {"", "", ""}}, 12, false}, {{{"GRAVITÉ", "GRAVITY", "GRAVEDAD"}, {"la boule retombe", "the ball falls", "la bola cae"}}, 10, true},
     {{{"DANS LE COTON", "IN A HAZE", "ENTRE NUBES"}, {"", "", ""}}, 9, true}, {{{"DISCO", "DISCO", "DISCO"}, {"éclats doublés", "double shards", "fragmentos dobles"}}, 12, false},
     {{{"ARC-EN-CIEL", "RAINBOW", "ARCOÍRIS"}, {"chaque choc paie", "every hit pays", "cada golpe da premio"}}, 12, false}, {{{"PLUIE D'ÉCLATS", "SHARD RAIN", "LLUVIA DE FRAGMENTOS"}, {"", "", ""}}, 0, false}};
-// Ce que chaque produit fait pleuvoir le plus souvent : dans l'ordre Buvard, champignons, Neon, herbe, datura.
-inline constexpr int kGouts[5][6] = {{ArcEnCiel, Disco, Triple, Feu, Attire, Pluie}, {Geante, Minuscule, GrosseBoule, Gravite, Filet, Pluie}, {Triple, Turbo, Disco, Feu, Attire, ArcEnCiel},
-    {Ralenti, Fumee, Colle, Filet, GrosseBoule, Pluie}, {Envers, Minuscule, Gravite, Filet, Feu, Fumee}};
+// Les numéros du carnet sont aussi ceux du module Rust semis/src/bonus.rs.
+static_assert(Geante == 0 && Minuscule == 1 && Triple == 2 && Feu == 3 && Filet == 4 && Ralenti == 5 && Turbo == 6 &&
+              Envers == 7 && Colle == 8 && Attire == 9 && GrosseBoule == 10 && Gravite == 11 && Fumee == 12 &&
+              Disco == 13 && ArcEnCiel == 14 && Pluie == 15 && kLoots == 16);
+static_assert(GrandeVitre == 0 && VentDos == 5 && Souffle == 6 && kCharmes == 12);
+struct Hasard { std::uint32_t graine; float valeur; };
+struct Trouvaille { std::uint32_t graine; std::int32_t objet; };
+struct Offre { std::uint32_t graine; std::int32_t choix[2]; };
+extern "C" Hasard trip_hasard_bonus(std::uint32_t graine);
+extern "C" Trouvaille trip_butin(std::uint32_t graine, std::int32_t produit, std::int32_t dernier, std::uint32_t actifs,
+                                 std::uint32_t malus, std::uint32_t connus, bool recompense, bool appui);
+extern "C" Offre trip_charmes(std::uint32_t graine, std::uint32_t possedes, std::uint32_t doubles, std::uint32_t connus);
+
 inline constexpr int kPrixSouffle = 100, kPrixMonte = 50; // éclats : chaque souffle acheté rend le suivant plus cher
 
 struct Etat {
@@ -47,7 +57,7 @@ struct Etat {
     int ratesDeSuite = 0, appui = 0; // propre à la partie, jamais inscrit au carnet
     float cherte = 1; // ce que coûte un souffle cette nuit (nuit::cherteNuit)
     std::uint32_t tirage = 88172645u;
-    float hasard() { tirage ^= tirage << 13; tirage ^= tirage >> 17; tirage ^= tirage << 5; return float(tirage & 0xffffu) / 65535.f; }
+    float hasard() { const auto h = trip_hasard_bonus(tirage); tirage = h.graine; return h.valeur; }
     bool actif(Loot l) const { return loots[size_t(l)] > 0; }
     int total() const { int n = 0; for (int c : charmes) n += c; return n; }
 };
@@ -73,35 +83,16 @@ inline void guirlande(Etat& b) {
     b.loots[Attire] = std::max(b.loots[Attire], 4.5f);
 }
 inline int tirerLoot(Etat& b, int produit, bool recompense = false, unsigned connus = 0) {
-    // Les percées, les anneaux et les gardiens offrent un vrai pouvoir.
-    // Les malus restent propres aux débris ordinaires, un seul à la fois.
-    bool protege = recompense || b.appui > 0;
-    for (int l = 0; l < kLoots; ++l)
-        if (kFichesLoots[l].malus && b.actif(Loot(l))) protege = true;
-    const auto libre = [&](int l) {
-        if (l == b.dernierLoot || b.actif(Loot(l)) || (protege && kFichesLoots[l].malus)) return false;
-        if ((l == Minuscule && b.actif(Geante)) || (l == Turbo && b.actif(Ralenti))) return false;
-        return true;
-    };
-    // Garder les goûts du lieu. Pour un cadeau, chercher d'abord un objet
-    // absent du carnet. Pluie et Triple sont instantanés, donc toujours libres
-    // à l'exception du dernier tirage.
-    const auto& gouts = kGouts[std::clamp(produit, 0, 4)];
-    std::array<int, kLoots> choix{};
-    int n = 0;
-    for (int tour = recompense ? 0 : 1; tour < 2 && !n; ++tour)
-        for (int l = 0; l < kLoots; ++l)
-            if (libre(l) && (tour || !(connus & (1u << l)))) choix[size_t(n++)] = l;
-    int l = n ? -1 : (b.dernierLoot == Pluie ? Triple : Pluie);
-    if (n && b.hasard() < .75f) {
-        std::array<int, 6> locaux{};
-        int compte = 0;
-        for (int g : gouts)
-            if (std::find(choix.begin(), choix.begin() + n, g) != choix.begin() + n) locaux[size_t(compte++)] = g;
-        if (compte) l = locaux[size_t(std::min(compte - 1, int(b.hasard() * float(compte))))];
-    }
-    if (l < 0) l = choix[size_t(std::min(n - 1, int(b.hasard() * float(n))))];
-    b.dernierLoot = l; b.depuisLoot = 0; return l;
+    constexpr auto malus = [] {
+        std::uint32_t masque = 0;
+        for (int l = 0; l < kLoots; ++l) if (kFichesLoots[l].malus) masque |= 1u << l;
+        return masque;
+    }();
+    std::uint32_t actifs = 0;
+    for (int l = 0; l < kLoots; ++l) if (b.actif(Loot(l))) actifs |= 1u << l;
+    const auto r = trip_butin(b.tirage, produit, b.dernierLoot, actifs, malus, connus, recompense, b.appui > 0);
+    b.tirage = r.graine; b.dernierLoot = r.objet; b.depuisLoot = 0;
+    return r.objet;
 }
 inline void ramasser(Etat& b, int l) {
     if (l < 0 || l >= kLoots) return;
@@ -111,25 +102,14 @@ inline void ramasser(Etat& b, int l) {
 }
 // Deux charmes à choisir : différents, et de préférence de ceux qu'il n'a pas encore. Un même charme se cumule deux fois au plus.
 inline std::array<int, 2> proposer(Etat& b, unsigned connus = 0) {
-    std::array<int, 2> r{-1, -1};
-    for (int k = 0; k < 2; ++k) for (int i = 0; i < 60 && r[size_t(k)] < 0; ++i) {
-        const int c = int(b.hasard() * (float(kCharmes) - .001f)), eu = b.charmes[size_t(c)];
-        const bool unSeul = c == MainSure || c == Aimant || c == Braise || c == Jumelle || c == Echo || c == Gourmand || c == Jackpot || c == Ange || c == OeilLent;
-        if (c == r[0] || eu >= 2 || (unSeul && eu) || (eu && i < 30)) continue;
-        r[size_t(k)] = c;
+    std::uint32_t possedes = 0, doubles = 0;
+    for (int c = 0; c < kCharmes; ++c) {
+        if (b.charmes[size_t(c)]) possedes |= 1u << c;
+        if (b.charmes[size_t(c)] >= 2) doubles |= 1u << c;
     }
-    if (r[0] < 0) r[0] = Souffle;
-    if (r[1] < 0) r[1] = r[0] == Souffle ? GrandeVitre : Souffle;
-    // Si les deux propositions sont déjà au carnet, réserver une des deux
-    // places à une découverte. Le joueur reste libre de prendre l'autre.
-    if ((connus >> r[0] & 1u) && (connus >> r[1] & 1u)) {
-        std::array<int, kCharmes> inedits{};
-        int n = 0;
-        for (int c = 0; c < kCharmes; ++c)
-            if (!(connus >> c & 1u) && !b.charmes[size_t(c)]) inedits[size_t(n++)] = c;
-        if (n) r[0] = inedits[size_t(std::min(n - 1, int(b.hasard() * float(n))))];
-    }
-    return r;
+    const auto r = trip_charmes(b.tirage, possedes, doubles, connus);
+    b.tirage = r.graine;
+    return {r.choix[0], r.choix[1]};
 }
 inline void choisir(Etat& b, int c) { if (c < 0 || c >= kCharmes) return; ++b.charmes[size_t(c)]; if (c == Souffle) ++b.souffles; }
 inline void nouveauTrip(Etat& b) { b.ange = false; b.ratesDeSuite = b.appui = 0; }

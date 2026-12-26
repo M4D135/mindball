@@ -35,6 +35,7 @@ public:
         if (jeu == lib) return;
         file = [NSOperationQueue new]; file.maxConcurrentOperationCount = std::max<NSInteger>(3, NSProcessInfo.processInfo.activeProcessorCount - 3);
         gpu = g; jeu = lib; echantillons = e; variantes = v; debut = CACurrentMediaTime();
+        amorce = nil;
         for (int k = 0; k < Nombre; ++k) { etats[k] = 0; groupes[k] = dispatch_group_create(); }
     }
     // Une vraie partie : elle ne propose que des lieux prêts à être montrés. Les essais, eux, attendent.
@@ -124,6 +125,61 @@ public:
     static bool calme() { return calmeEcrit(); }
     static void calme(bool c) { calmeEcrit() = c; } // le Confort du moment : presences() n'en dit rien
 private:
+    // Sur une carte virtualisée, le premier dessin peut encore coûter plusieurs
+    // secondes après la création du pipeline. Les programmes du Récif réunis
+    // dans la même commande dépassaient parfois le délai du pilote. Les faire
+    // travailler séparément, sur la file de préparation du lieu. Aucune image
+    // du jeu, commande d'écran, horloge ou texture d'historique n'est utilisée.
+    void amorcerRecif(id<MTLRenderPipelineState> programme, NSUInteger ech, int matiere, bool melange, bool quitte) {
+        std::lock_guard<std::mutex> garde(verrouAmorce);
+        if (!amorce) amorce = [gpu newCommandQueue];
+        auto cmd = [amorce commandBuffer];
+        auto passe = [MTLRenderPassDescriptor renderPassDescriptor];
+        auto cible = [&](MTLRenderPassAttachmentDescriptor* a, MTLPixelFormat format) {
+            auto d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:8 height:8 mipmapped:NO];
+            if (ech > 1) d.textureType = MTLTextureType2DMultisample;
+            d.sampleCount = ech; d.storageMode = MTLStorageModePrivate; d.usage = MTLTextureUsageRenderTarget;
+            a.texture = [gpu newTextureWithDescriptor:d];
+            a.loadAction = MTLLoadActionClear; a.storeAction = MTLStoreActionStore;
+        };
+        cible(passe.colorAttachments[0], MTLPixelFormatRGBA16Float);
+        cible(passe.depthAttachment, MTLPixelFormatDepth32Float);
+        auto d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:1 height:1 mipmapped:NO];
+        d.storageMode = MTLStorageModeShared; d.usage = MTLTextureUsageShaderRead;
+        auto neutre = [gpu newTextureWithDescriptor:d];
+        if (!cmd || !passe.colorAttachments[0].texture || !passe.depthAttachment.texture || !neutre)
+            throw std::runtime_error("Metal : surfaces de préparation du Récif indisponibles");
+        const unsigned pixel = 0xff808080;
+        [neutre replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:&pixel bytesPerRow:4];
+        // Un triangle dans le champ de la caméra. Les deux étapes de tunnel
+        // et surface reçoivent les mêmes formats de tampon que pendant le jeu.
+        const Sommet triangle[] = {{{-1,-1,0,0},{0,0,-1,0}},{{3,-1,0,1},{0,0,-1,0}},{{-1,3,0,0},{0,0,-1,1}}};
+        const scene::Pose p{{0,0,256,scene::Paroi},{260,260,32,0},{},{1,1,1,1}};
+        const scene::Camera c{{8,8,260,0},{462,260,0,0}};
+        trip::Etat e{}; e.genre = trip::Genre::Prisme; e.variante = 1; e.phase = trip::Phase::Montee;
+        e.sortie = 1.f; e.base = e.niveau = 3.35f;
+        const float vide[4]{};
+        const auto t = tampon(e, {}, false, vide, vide, .25f, true);
+        const scene::ContactsSol zeros{};
+        static_assert(sizeof(zeros) >= sizeof(scene::Reflet));
+        auto enc = [cmd renderCommandEncoderWithDescriptor:passe];
+        if (!enc) throw std::runtime_error("Metal : préparation du Récif indisponible");
+        [enc setRenderPipelineState:programme];
+        [enc setVertexBytes:triangle length:sizeof triangle atIndex:0];
+        [enc setVertexBytes:&p length:sizeof p atIndex:1]; [enc setFragmentBytes:&p length:sizeof p atIndex:1];
+        [enc setVertexBytes:&c length:sizeof c atIndex:2]; [enc setFragmentBytes:&c length:sizeof c atIndex:2];
+        for (int i : {3,4,5,8,9}) [enc setVertexBytes:&zeros length:sizeof zeros atIndex:i];
+        for (int i = 3; i <= 9; ++i) [enc setFragmentBytes:&zeros length:sizeof zeros atIndex:i];
+        [enc setVertexBytes:&t length:sizeof t atIndex:10]; [enc setFragmentBytes:&t length:sizeof t atIndex:10];
+        for (int i = 0; i <= 6; ++i) [enc setFragmentTexture:neutre atIndex:i];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+        [enc endEncoding]; [cmd commit]; [cmd waitUntilCompleted];
+        if (std::getenv("TRIP_LIEUX"))
+            fprintf(stderr, "Récif Metal : matière %d, %lu×, fondu %d, sortie %d, %.1f ms\n",
+                    matiere, (unsigned long)ech, int(melange), int(quitte), 1000.*(cmd.GPUEndTime-cmd.GPUStartTime));
+        if (cmd.status != MTLCommandBufferStatusCompleted)
+            throw std::runtime_error(cmd.error.localizedDescription.UTF8String ?: "Metal : échec de la préparation du Récif");
+    }
     std::vector<std::function<void()>> taches(int k) {
         constexpr auto hdr = MTLPixelFormatRGBA16Float;
         std::vector<std::function<void()>> r;
@@ -135,7 +191,9 @@ private:
                 auto v = [MTLFunctionConstantValues new];
                 [v setConstantValue:&genre type:MTLDataTypeInt atIndex:23]; [v setConstantValue:&varie type:MTLDataTypeInt atIndex:24];
                 [v setConstantValue:&quitte type:MTLDataTypeBool atIndex:25];
-                return programme(gpu, jeu, @"tunnel", @"surface", melange, hdr, e, true, matiere, v);
+                auto pipeline = programme(gpu, jeu, @"tunnel", @"surface", melange, hdr, e, true, matiere, v);
+                if (k == Prisme0 + 1) amorcerRecif(pipeline, e, matiere, melange, quitte);
+                return pipeline;
             };
             // À un seul échantillon, le reflet et l'image demandent le même programme.
             r.push_back([=] { p->rendu = faire(false, ech, -1, false); });
@@ -195,6 +253,8 @@ private:
     id<MTLDevice> gpu = nil; id<MTLLibrary> jeu = nil; NSUInteger echantillons = 1; bool variantes = false; std::atomic<bool> vivante{false};
     double debut = 0;
     NSOperationQueue* file = nil;
+    std::mutex verrouAmorce;
+    id<MTLCommandQueue> amorce = nil;
     std::array<ProgrammesLieu, Enfer + 1> surfaces{};
     id<MTLRenderPipelineState> seulAstral = nil, image = nil, chairs[3][6]{}, scenes[2 * trip::kScenes][2]{};
     id<MTLComputePipelineState> figes[2 * trip::kScenes][3]{}; Fige fige{}; int cubePour = -1; unsigned cubeTour = 0;

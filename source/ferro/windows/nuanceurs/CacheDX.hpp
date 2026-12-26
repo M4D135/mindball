@@ -76,6 +76,11 @@ inline bool valide(const void* p,size_t n){
 inline Cle controle(const Cle& cle,const void* p,size_t n){
     Empreinte e;e.ajouter(cle.data(),cle.size());e.ajouter(p,n);return e.fin();
 }
+inline std::string nomProgramme(const Cle& cle){
+    std::string hex;
+    for(BYTE b:cle)for(int i:{b>>4,b&15})hex+="0123456789abcdef"[i];
+    return hex+".dxbc";
+}
 inline bool lire(const fs::path& nom,const Cle& cle,ID3DBlob** code){
     std::ifstream f(nom,std::ios::binary|std::ios::ate);
     if(!f)return false;
@@ -147,17 +152,28 @@ inline HRESULT WINAPI compilerDX(LPCWSTR fichier,const D3D_SHADER_MACRO* macros,
     };
     const auto base=_wgetenv(L"LOCALAPPDATA");
     const auto mode=std::getenv("TRIP_CACHE_DX");
-    if(!fichier||!profil||!entree||!code||inclus||!base||!*base||(mode&&*mode=='0'))return compiler();
+    if(!fichier||!profil||!entree||!code||inclus||(mode&&*mode=='0'))return compiler();
     Cle cle{};std::filesystem::path nom;
     try{
+        auto configuration=[&](Empreinte& e){
+            e.ajouter(&options,sizeof options);e.ajouter(&options2,sizeof options2);
+            e.texte(entree);e.texte(profil);
+            for(auto m=macros;m&&m->Name;++m){e.texte(m->Name);e.texte(m->Definition);}
+            e.texte(nullptr);e.fichier(fichier);return e.fin();
+        };
+        // Le bytecode SM5 distribué avec le jeu est indépendant du pilote.
+        // Une autre variante, un fichier tronqué ou une modification du HLSL
+        // rendent le programme inutilisable. Garder alors la compilation locale.
+        Empreinte paquet;paquet.texte("Trip SM5 1");
+        const auto id=configuration(paquet);
+        const auto voisin=fs::path(fichier).parent_path()/L"Prepares"/nomProgramme(id);
+        if(lire(voisin,id,code)){
+            journalDX("Paquet",entree);if(erreurs)*erreurs=nullptr;return S_OK;
+        }
+        if(!base||!*base)throw Indisponible{};
         Empreinte e;e.texte("Trip DXBC 1");e.ajouter(compilateur().data(),32);
-        e.ajouter(&options,sizeof options);e.ajouter(&options2,sizeof options2);
-        e.texte(entree);e.texte(profil);
-        for(auto m=macros;m&&m->Name;++m){e.texte(m->Name);e.texte(m->Definition);}
-        e.texte(nullptr);e.fichier(fichier);cle=e.fin();
-        std::string hex;
-        for(BYTE b:cle)for(int i:{b>>4,b&15})hex+="0123456789abcdef"[i];
-        nom=std::filesystem::path(base)/L"Ricochey Trip"/L"CacheDX"/(hex+".dxbc");
+        cle=configuration(e);
+        nom=fs::path(base)/L"Ricochey Trip"/L"CacheDX"/nomProgramme(cle);
         if(lire(nom,cle,code)){journalDX("Cache",entree);if(erreurs)*erreurs=nullptr;return S_OK;}
     }catch(...){return compiler();}
     const HRESULT r=compiler();

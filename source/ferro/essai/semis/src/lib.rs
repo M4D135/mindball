@@ -3,6 +3,7 @@
 //! Le verre laisse passer sa couleur et la boule le brise ; elle rebondit sur
 //! les autres et y fait pousser la sienne.
 
+pub mod bonus;
 pub mod geometrie;
 pub mod grille;
 pub mod image;

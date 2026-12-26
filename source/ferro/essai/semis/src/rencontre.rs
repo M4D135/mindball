@@ -350,6 +350,7 @@ pub extern "C" fn trip_cibles_guider(
 
 mod actes;
 mod butin;
+mod gardiens;
 
 // Un effet de prise peut changer la trajectoire ou les autres cibles.
 // Conserver la première collision solide jusqu'à la fin des prises, puis

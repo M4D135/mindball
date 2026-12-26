@@ -1,0 +1,408 @@
+use super::*;
+
+struct Essai {
+    cibles: Cibles,
+    p: [f32; 8],
+    tirage: u32,
+    lancers: [i32; 2],
+}
+
+impl Essai {
+    fn nouveau() -> Self {
+        Self {
+            cibles: [Cible::default(); NB_CIBLES],
+            p: [0.0; 8],
+            tirage: 42,
+            lancers: [-1; 2],
+        }
+    }
+    fn monter(&mut self, id: i32, rang: i32) {
+        trip_gardien_monter(id, &mut self.cibles, &mut self.p, rang);
+    }
+    fn pas(&mut self, id: i32, rang: i32, dt: f32) -> i32 {
+        trip_gardien_pas(
+            id,
+            &mut self.cibles,
+            &mut self.p,
+            &mut self.tirage,
+            rang,
+            0.0,
+            462.0,
+            260.0,
+            &Boule::default(),
+            &Vitre {
+                demi: 82.0,
+                ..Vitre::default()
+            },
+            dt,
+            &mut self.lancers,
+        )
+    }
+}
+
+fn plein(cibles: &mut Cibles) {
+    for c in cibles.iter_mut() {
+        *c = Cible::default();
+        c.genre = 99;
+    }
+}
+
+fn remplir_restes(cibles: &mut Cibles, debut: usize) {
+    for c in cibles.iter_mut().skip(debut) {
+        *c = Cible::default();
+        c.genre = 99;
+    }
+}
+
+fn nombre_genre(cibles: &Cibles, genre: i32) -> usize {
+    cibles
+        .iter()
+        .filter(|&c| vive(&c) && c.genre == genre)
+        .count()
+}
+
+fn petale_avec_reste(cibles: &Cibles, reste: i32) -> Option<usize> {
+    cibles
+        .iter()
+        .position(|&c| c.genre == PETALE && c.reste == reste)
+}
+
+fn attendu(mut tirage: u32, fois: usize) -> u32 {
+    for _ in 0..fois {
+        hasard(&mut tirage);
+    }
+    tirage
+}
+
+#[test]
+fn fringale_monter_rangs() {
+    for (rang, vies) in [(0, 12), (5, 14), (9, 16)] {
+        let mut e = Essai::nouveau();
+        e.monter(FRINGALE, rang);
+        assert_eq!(e.cibles[0].genre, BURGER);
+        assert_eq!(e.cibles[0].vies, vies);
+        assert_eq!(e.cibles[0].toutes, vies);
+        assert!(e.cibles[0].compte);
+        assert!(e.cibles[0].ronde);
+        assert_eq!(e.cibles[0].marge, 34.0);
+        assert_eq!(e.cibles[0].finit, 1.9);
+        assert_eq!(e.cibles[0].a, 6.0);
+        assert_eq!(e.cibles[0].points, 50);
+        assert_eq!(e.p[1], 2.2);
+    }
+}
+
+#[test]
+fn fringale_pas_position_et_couches() {
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 0);
+    e.cibles[0].vies = 3;
+
+    let n = e.pas(FRINGALE, 0, 0.0);
+    assert_eq!(n, 0);
+    assert_eq!(e.cibles[0].x, 0.0);
+    assert_eq!(e.cibles[0].y, 38.0);
+    assert_eq!(e.cibles[0].z, 650.0);
+    assert_eq!(e.cibles[0].tour, 9.0);
+    assert_eq!(e.cibles[0].a, 2.0);
+    assert_eq!(e.tirage, 42);
+}
+
+#[test]
+fn fringale_regard_bouche() {
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 0);
+    e.p[1] = 0.4;
+    let mut b = Boule::default();
+    b.x = 600.0;
+    b.y = 440.0;
+
+    trip_gardien_pas(
+        FRINGALE,
+        &mut e.cibles,
+        &mut e.p,
+        &mut e.tirage,
+        0,
+        0.0,
+        462.0,
+        260.0,
+        &b,
+        &Vitre {
+            demi: 82.0,
+            ..Vitre::default()
+        },
+        0.1,
+        &mut e.lancers,
+    );
+    assert!((e.cibles[0].c - 0.6).abs() < 0.001);
+    assert!((e.cibles[0].d - 0.6).abs() < 0.001);
+    assert!((e.cibles[0].b - 0.9).abs() < 0.001);
+    assert!((e.p[1] - 0.3).abs() < 0.001);
+}
+
+#[test]
+fn fringale_tirage_simple() {
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 0);
+    e.p[1] = 0.05;
+    e.tirage = 12345;
+    let n = e.pas(FRINGALE, 0, 0.1);
+    assert_eq!(n, 1);
+    assert_eq!(e.lancers, [1, -1]);
+    assert_eq!(e.cibles[1].genre, CORNICHON);
+    assert!(e.cibles[1].danger);
+    assert!(e.cibles[1].ronde);
+    assert!(!e.cibles[1].solide);
+    assert_eq!(e.cibles[1].points, 0);
+    assert_eq!(e.tirage, attendu(12345, 3));
+    assert!(e.p[1] >= 2.4 && e.p[1] <= 5.0);
+}
+
+#[test]
+fn fringale_double_tirage_seuils() {
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 4);
+    e.cibles[0].vies = 6;
+    e.p[1] = 0.05;
+    e.tirage = 7;
+    let n = e.pas(FRINGALE, 4, 0.1);
+    assert_eq!(n, 2);
+    assert_eq!(e.lancers, [1, 2]);
+    assert_eq!(e.tirage, attendu(7, 5));
+
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 3);
+    e.cibles[0].vies = 6;
+    e.p[1] = 0.05;
+    e.tirage = 7;
+    let n = e.pas(FRINGALE, 3, 0.1);
+    assert_eq!(n, 1);
+    assert_eq!(e.tirage, attendu(7, 3));
+
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 4);
+    e.cibles[0].vies = 7;
+    e.p[1] = 0.05;
+    e.tirage = 7;
+    let n = e.pas(FRINGALE, 4, 0.1);
+    assert_eq!(n, 1);
+    assert_eq!(e.tirage, attendu(7, 3));
+}
+
+#[test]
+fn fringale_pas_sans_tirage() {
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 0);
+    e.p[1] = 1.0;
+
+    let n = e.pas(FRINGALE, 0, 0.1);
+    assert_eq!(n, 0);
+    assert_eq!(e.lancers, [-1, -1]);
+    assert_eq!(e.tirage, 42);
+    assert!((e.p[1] - 0.9).abs() < 0.001);
+}
+
+#[test]
+fn prunelle_monter_rangs_et_petales() {
+    for (rang, vies) in [(0, 9), (6, 11), (9, 12)] {
+        let mut e = Essai::nouveau();
+        e.monter(PRUNELLE, rang);
+        assert_eq!(e.cibles[0].genre, OEIL);
+        assert_eq!(e.cibles[0].vies, vies);
+        assert!(e.cibles[0].compte);
+        assert!(e.cibles[0].ronde);
+        assert_eq!(e.cibles[0].marge, 88.0);
+        assert_eq!(e.cibles[0].finit, 1.9);
+        assert_eq!(e.cibles[0].points, 50);
+        assert_eq!(e.p[1], 3.0);
+        assert_eq!(e.p[3], 4.5);
+        assert_eq!(nombre_genre(&e.cibles, PETALE), 6);
+        for i in 0..6 {
+            let indice = petale_avec_reste(&e.cibles, i).unwrap();
+            assert!((e.cibles[indice].c - i as f32 / 6.0).abs() < 0.001);
+            assert_eq!(e.cibles[indice].marge, 30.0);
+            assert_eq!(e.cibles[indice].finit, 0.6);
+        }
+        let premier = petale_avec_reste(&e.cibles, 0).unwrap();
+        assert_eq!(e.cibles[premier].x, 212.0);
+        assert_eq!(e.cibles[premier].y, 0.0);
+        assert_eq!(e.cibles[premier].tour, 90.0);
+    }
+}
+
+#[test]
+fn prunelle_paupiere_et_dure() {
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.p[3] = -0.5;
+
+    e.pas(PRUNELLE, 0, 0.3);
+    assert!((e.cibles[0].a - 0.5).abs() < 0.001);
+    assert!(!e.cibles[0].dure);
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.p[3] = -0.9;
+
+    e.pas(PRUNELLE, 0, 0.6);
+    assert_eq!(e.cibles[0].a, 1.0);
+    assert!(e.cibles[0].dure);
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.cibles[0].a = 0.5;
+    e.p[3] = 4.5;
+
+    e.pas(PRUNELLE, 0, 0.3);
+    assert_eq!(e.cibles[0].a, 0.0);
+}
+
+#[test]
+fn prunelle_clignement_reinitialise() {
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 8);
+    e.p[3] = -1.7;
+
+    e.pas(PRUNELLE, 8, 0.1);
+    assert!(e.p[3] >= 3.4 && e.p[3] <= 5.4);
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.p[3] = -1.7;
+
+    e.pas(PRUNELLE, 0, 0.1);
+    assert!(e.p[3] >= 5.0 && e.p[3] <= 7.0);
+}
+
+#[test]
+fn prunelle_renouvellement_petales() {
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    let mort = petale_avec_reste(&e.cibles, 2).unwrap();
+    e.cibles[mort].mort = 0.0;
+    e.cibles[0].vies = 4;
+    e.p[1] = 10.0;
+    e.p[3] = 4.5;
+
+    e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(e.p[2], 1.0);
+    assert_eq!(nombre_genre(&e.cibles, PETALE), 6);
+    assert!(petale_avec_reste(&e.cibles, 2).is_some());
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    let mort = petale_avec_reste(&e.cibles, 2).unwrap();
+    e.cibles[mort].mort = 0.0;
+    e.cibles[0].vies = 5;
+    e.p[1] = 10.0;
+    e.p[3] = 4.5;
+
+    e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(e.p[2], 0.0);
+    assert_eq!(nombre_genre(&e.cibles, PETALE), 5);
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    for reste in 0..4 {
+        let mort = petale_avec_reste(&e.cibles, reste).unwrap();
+        e.cibles[mort].mort = 0.0;
+    }
+    e.cibles[0].vies = 4;
+    e.p[1] = 10.0;
+    e.p[3] = 4.5;
+
+    e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(e.p[2], 1.0);
+    assert_eq!(nombre_genre(&e.cibles, PETALE), 5);
+}
+
+#[test]
+fn prunelle_larme_timing_et_porte() {
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.p[1] = 0.05;
+    e.tirage = 12345;
+    let n = e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(n, 1);
+    assert_eq!(e.lancers[0], 7);
+    assert_eq!(e.cibles[7].genre, LARME);
+    assert_eq!(e.tirage, attendu(12345, 3));
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.cibles[0].a = 0.5;
+    e.p[1] = 2.0;
+    e.p[3] = 4.5;
+
+    let n = e.pas(PRUNELLE, 0, 0.06);
+    assert_eq!(n, 0);
+    assert_eq!(e.p[1], 2.0);
+    assert!((e.cibles[0].a - 0.4).abs() < 0.001);
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    e.cibles[0].a = 0.1;
+    e.p[1] = 1.0;
+    e.p[3] = 4.5;
+
+    let n = e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(n, 0);
+    assert!((e.p[1] - 0.9).abs() < 0.001);
+}
+
+#[test]
+fn place_manquante_sans_panique() {
+    let mut e = Essai::nouveau();
+    plein(&mut e.cibles);
+    e.monter(FRINGALE, 0);
+    e.monter(PRUNELLE, 0);
+    assert!(e.cibles.iter().all(|c| c.genre == 99));
+    assert_eq!(e.p, [0.0; 8]);
+
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 0);
+    remplir_restes(&mut e.cibles, 1);
+    e.p[1] = 0.05;
+
+    let n = e.pas(FRINGALE, 0, 0.1);
+    assert_eq!(n, 0);
+    assert_eq!(e.lancers, [-1, -1]);
+    assert_eq!(e.tirage, attendu(42, 3));
+
+    let mut e = Essai::nouveau();
+    e.monter(FRINGALE, 4);
+    remplir_restes(&mut e.cibles, 1);
+    e.cibles[0].vies = 6;
+    e.p[1] = 0.05;
+
+    let n = e.pas(FRINGALE, 4, 0.1);
+    assert_eq!(n, 0);
+    assert_eq!(e.lancers, [-1, -1]);
+    assert_eq!(e.tirage, attendu(42, 5));
+
+    let mut e = Essai::nouveau();
+    e.monter(PRUNELLE, 0);
+    remplir_restes(&mut e.cibles, 7);
+    e.p[1] = 0.05;
+
+    let n = e.pas(PRUNELLE, 0, 0.1);
+    assert_eq!(n, 0);
+    assert_eq!(e.lancers, [-1, -1]);
+    assert_eq!(e.tirage, attendu(42, 3));
+}
+
+#[test]
+fn id_inconnu_et_sans_gardien() {
+    let mut e = Essai::nouveau();
+    e.p = [1.0; 8];
+    e.monter(1, 0);
+    e.monter(99, 0);
+    assert!(e.cibles.iter().all(|c| c.genre == 0));
+    assert_eq!(e.p, [1.0; 8]);
+
+    assert_eq!(e.pas(1, 0, 0.1), 0);
+    assert_eq!(e.tirage, 42);
+    assert_eq!(e.pas(FRINGALE, 0, 0.1), 0);
+    assert_eq!(e.pas(PRUNELLE, 0, 0.1), 0);
+    assert_eq!(e.tirage, 42);
+}

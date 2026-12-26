@@ -46,7 +46,39 @@ static void derniersInstants() {
          r.dits[1].sorte == Dit::Blesse && r.dits[2].sorte == Dit::Prise &&
          r.dits[2].suite == 0 && r.dits[3].sorte == Dit::Gagne);
 }
+// L’hôte doit recevoir un signal par projectile créé, même si le second
+// tir de la Fringale ne trouve plus de place dans la salle.
+static void tirsDesGardiens() {
+    for (int id : {0, 3}) {
+        const auto* f = fiche(id);
+        if (!f) continue;
+        for (int places : {0, 1, 2}) {
+            Rencontre r;
+            commencer(r, id, *f, 4, 17, {});
+            r.dits.clear();
+            r.cibles[0].vies = 1;
+            r.p[1] = 0;
+            r.suite = 6;
+            for (int i = 0; i < kCibles - places; ++i)
+                if (!r.cibles[i].genre) r.cibles[i].genre = 42;
+            f->pas(r, {}, {}, {}, 1.f / 120.f);
+            const int n = std::min(places, id == 0 ? 2 : 1);
+            VRAI(int(r.dits.size()) == n);
+            for (int i = 0; i < n && i < int(r.dits.size()); ++i) {
+                const auto& c = r.cibles[kCibles - places + i];
+                const auto& d = r.dits[i];
+                VRAI(c.vive() && c.danger && c.vz < 0 && d.sorte == Dit::Lance && d.suite == 6);
+                VRAI(d.genre == c.genre && d.x == c.x && d.y == c.y && d.z == c.z);
+            }
+            Rencontre tirage;
+            tirage.tirage = 17;
+            for (int i = 0; i < (id == 0 ? 5 : 3); ++i) tirage.hasard();
+            VRAI(r.tirage == tirage.tirage);
+        }
+    }
+}
 int main(int n, char** a) {
+    tirsDesGardiens();
     derniersInstants();
     // Le pilote et le moteur des rencontres doivent partager les mêmes limites.
     {

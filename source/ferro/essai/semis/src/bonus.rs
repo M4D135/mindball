@@ -9,13 +9,16 @@ pub struct Hasard {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_hasard_bonus(mut graine: u32) -> Hasard {
-    graine ^= graine << 13;
-    graine ^= graine >> 17;
-    graine ^= graine << 5;
-    Hasard {
-        graine,
-        valeur: (graine & 0xffff) as f32 / 65535.,
-    }
+    let valeur = hasard(&mut graine);
+    Hasard { graine, valeur }
+}
+
+// Même suite de tirages pour le carnet et les rencontres.
+pub(crate) fn hasard(graine: &mut u32) -> f32 {
+    *graine ^= *graine << 13;
+    *graine ^= *graine >> 17;
+    *graine ^= *graine << 5;
+    (*graine & 0xffff) as f32 / 65535.
 }
 
 struct Tirage(u32);

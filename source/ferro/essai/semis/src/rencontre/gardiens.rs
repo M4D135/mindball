@@ -1,0 +1,284 @@
+//! La Fringale et l’Œil kaléidoscope. Les fiches gardent leur nom, leur
+//! dessin et leurs sons dans le jeu. Les tirs sont annoncés dans l’ordre.
+use super::actes::Vitre;
+use super::{Boule, Cible, NB_CIBLES, vive};
+use crate::bonus::hasard;
+type Cibles = [Cible; NB_CIBLES];
+
+const FRINGALE: i32 = 0;
+const PRUNELLE: i32 = 3;
+
+const BURGER: i32 = 1;
+const CORNICHON: i32 = 2;
+
+const OEIL: i32 = 1;
+const PETALE: i32 = 2;
+const LARME: i32 = 3;
+
+fn entre(tirage: &mut u32, bas: f32, haut: f32) -> f32 {
+    bas + (haut - bas) * hasard(tirage)
+}
+
+fn creer(
+    cibles: &mut Cibles,
+    genre: i32,
+    [x, y, z]: [f32; 3],
+    [lx, ly, lz]: [f32; 3],
+    vies: i32,
+) -> Option<usize> {
+    let i = cibles.iter().position(|c| c.genre == 0)?;
+    cibles[i] = Cible {
+        genre,
+        x,
+        y,
+        z,
+        lx,
+        ly,
+        lz,
+        vies,
+        toutes: vies,
+        ..Cible::default()
+    };
+    Some(i)
+}
+
+fn premiere(cibles: &Cibles, genre: i32) -> Option<usize> {
+    cibles.iter().position(|c| c.genre == genre && vive(c))
+}
+
+struct Pas<'a> {
+    tirage: &'a mut u32,
+    rang: i32,
+    depuis: f32,
+    mx: f32,
+    my: f32,
+    boule: &'a Boule,
+    vitre: &'a Vitre,
+    dt: f32,
+    lancers: &'a mut [i32; 2],
+}
+
+impl Pas<'_> {
+    fn lancer(
+        &mut self,
+        cibles: &mut Cibles,
+        genre: i32,
+        origine: [f32; 3],
+        largeur: f32,
+        duree: f32,
+        numero: usize,
+    ) -> bool {
+        // Même sans place pour le tir, X et Y sont tirés avant le prochain délai.
+        let x = (self.vitre.x + entre(self.tirage, -largeur, largeur))
+            .clamp(90.0 - self.mx, self.mx - 90.0);
+        let y =
+            (self.vitre.y + entre(self.tirage, -90.0, 90.0)).clamp(80.0 - self.my, self.my - 80.0);
+        let Some(i) = creer(cibles, genre, origine, [34.0; 3], 1) else {
+            return false;
+        };
+        let c = &mut cibles[i];
+        c.danger = true;
+        c.ronde = true;
+        c.solide = false;
+        c.points = 0;
+        c.vx = (x - c.x) / duree;
+        c.vy = (y - c.y) / duree;
+        c.vz = -c.z / duree;
+        self.lancers[numero] = i as i32;
+        true
+    }
+}
+
+// Regard lissé vers la boule, borné entre -1 et 1.
+fn regard(c: &mut Cible, b: &Boule, div_x: f32, div_y: f32, taux: f32, dt: f32) {
+    let k = f32::min(1.0, taux * dt);
+    c.c += (f32::clamp((b.x - c.x) / div_x, -1.0, 1.0) - c.c) * k;
+    c.d += (f32::clamp((b.y - c.y) / div_y, -1.0, 1.0) - c.d) * k;
+}
+
+// Un pétale numéroté, borné entre 0 et 5 par l'appelant.
+fn petale(cibles: &mut Cibles, i: i32) {
+    if let Some(indice) = creer(cibles, PETALE, [0.0, 0.0, 548.0], [40.0, 50.0, 18.0], 1) {
+        cibles[indice].reste = i;
+        cibles[indice].c = i as f32 / 6.0;
+        cibles[indice].marge = 30.0;
+        cibles[indice].points = 10;
+        cibles[indice].finit = 0.6;
+    }
+}
+
+// Position de l'œil et des pétales autour de lui, à l'instant donné.
+fn placer(cibles: &mut Cibles, indice: usize, t: f32) {
+    let c = &mut cibles[indice];
+    c.x = 150.0 * (0.5 * t).sin();
+    c.y = 16.0 * (0.9 * t).sin();
+    let (x_oeil, y_oeil) = (c.x, c.y);
+    for p in cibles.iter_mut().filter(|p| p.genre == PETALE && vive(p)) {
+        let a = 0.42 * t + 1.0472 * p.reste as f32;
+        let k = f32::min(1.0, p.age / 0.6 + if t <= 0.0 { 1.0 } else { 0.0 });
+        p.x = x_oeil + 212.0 * k * a.cos();
+        p.y = y_oeil * 0.5 + 178.0 * k * a.sin();
+        p.tour = a * 57.29578 + 90.0;
+    }
+}
+
+fn monter_fringale(cibles: &mut Cibles, p: &mut [f32; 8], rang: i32) {
+    if let Some(indice) = creer(
+        cibles,
+        BURGER,
+        [0.0, -10.0, 640.0],
+        [212.0, 176.0, 170.0],
+        12 + i32::min(rang / 2, 4),
+    ) {
+        cibles[indice].compte = true;
+        cibles[indice].ronde = true;
+        cibles[indice].marge = 34.0;
+        cibles[indice].finit = 1.9;
+        cibles[indice].a = 6.0;
+        cibles[indice].points = 50;
+        p[1] = 2.2;
+    }
+}
+
+fn monter_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], rang: i32) {
+    if let Some(indice) = creer(
+        cibles,
+        OEIL,
+        [0.0, 0.0, 700.0],
+        [134.0, 134.0, 134.0],
+        9 + i32::min(rang / 3, 3),
+    ) {
+        cibles[indice].compte = true;
+        cibles[indice].ronde = true;
+        cibles[indice].marge = 88.0;
+        cibles[indice].finit = 1.9;
+        cibles[indice].points = 50;
+        for i in 0..6 {
+            petale(cibles, i);
+        }
+        p[1] = 3.0;
+        p[3] = 4.5;
+        placer(cibles, indice, 0.0);
+    }
+}
+
+fn pas_fringale(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
+    let (rang, dt) = (pas.rang, pas.dt);
+    let Some(indice) = premiere(cibles, BURGER) else {
+        return 0;
+    };
+    let c = &mut cibles[indice];
+    let t = pas.depuis;
+    let vite = 1.0 + 0.05 * i32::min(rang, 10) as f32;
+    c.x = 0.46 * pas.mx * (0.62 * vite * t).sin();
+    c.y = 38.0 - 62.0 * (1.45 * vite * t).sin().abs();
+    c.z = 650.0 + 70.0 * (0.41 * t).sin();
+    c.tour = 9.0 * (0.62 * vite * t).cos();
+    c.a = (6.0 * c.vies as f32 / c.toutes as f32).ceil();
+    regard(c, pas.boule, 300.0, 220.0, 6.0, dt);
+    // La bouche annonce le tir une demi-seconde à l’avance.
+    p[1] -= dt;
+    c.b += ((if p[1] < 0.55 { 1.0 } else { 0.12 }) - c.b) * f32::min(1.0, 9.0 * dt);
+    if p[1] > 0.0 {
+        return 0;
+    }
+    let n = if rang >= 4 && c.vies * 2 < c.toutes {
+        2
+    } else {
+        1
+    };
+    let origine = [c.x, c.y + 26.0, c.z - 150.0];
+    let mut nombre = 0;
+    for i in 0..n {
+        let duree = 1.75 / vite + 0.35 * i as f32;
+        nombre += usize::from(pas.lancer(cibles, CORNICHON, origine, 190.0, duree, nombre));
+    }
+    p[1] = (4.2 - 0.16 * rang as f32).max(2.4) + entre(pas.tirage, 0.0, 0.8);
+    nombre as i32
+}
+
+fn pas_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
+    let (rang, dt) = (pas.rang, pas.dt);
+    let Some(indice) = premiere(cibles, OEIL) else {
+        return 0;
+    };
+    placer(cibles, indice, pas.depuis);
+    p[3] -= dt;
+    if p[3] < -1.6 {
+        p[3] = entre(pas.tirage, 5.0, 7.0) - 0.2 * i32::min(rang, 8) as f32;
+    }
+    let c = &mut cibles[indice];
+    c.a = f32::clamp(c.a + (if p[3] < 0.0 { dt } else { -dt }) / 0.6, 0.0, 1.0);
+    c.dure = c.a > 0.6;
+    // À mi-vie, jusqu’à trois pétales reviennent une seule fois.
+    if p[2] == 0.0 && c.vies * 2 <= c.toutes {
+        p[2] = 1.0;
+        let mut presents = [false; 6];
+        for cible in cibles.iter() {
+            if vive(cible) && cible.genre == PETALE && (0..6).contains(&cible.reste) {
+                presents[cible.reste as usize] = true;
+            }
+        }
+        for i in (0..6).filter(|&i| !presents[i]).take(3) {
+            petale(cibles, i as i32);
+        }
+    }
+    let c = &mut cibles[indice];
+    regard(c, pas.boule, 300.0, 200.0, 5.0, dt);
+    if c.a < 0.2 || p[1] < 0.8 {
+        p[1] -= dt;
+    }
+    c.b += ((if p[1] < 0.8 { 1.0 } else { 0.0 }) - c.b) * f32::min(1.0, 5.0 * dt);
+    if p[1] > 0.0 {
+        return 0;
+    }
+    let origine = [c.x, c.y + 70.0, c.z - 150.0];
+    let lance = pas.lancer(cibles, LARME, origine, 180.0, 1.8, 0);
+    p[1] = (4.0 - 0.18 * rang as f32).max(2.4) + entre(pas.tirage, 0.0, 0.7);
+    i32::from(lance)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_gardien_monter(id: i32, cibles: &mut Cibles, p: &mut [f32; 8], rang: i32) {
+    match id {
+        FRINGALE => monter_fringale(cibles, p, rang),
+        PRUNELLE => monter_prunelle(cibles, p, rang),
+        _ => {}
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_gardien_pas(
+    id: i32,
+    cibles: &mut Cibles,
+    p: &mut [f32; 8],
+    tirage: &mut u32,
+    rang: i32,
+    depuis: f32,
+    mx: f32,
+    my: f32,
+    b: &Boule,
+    v: &Vitre,
+    dt: f32,
+    lancers: &mut [i32; 2],
+) -> i32 {
+    let mut pas = Pas {
+        tirage,
+        rang,
+        depuis,
+        mx,
+        my,
+        boule: b,
+        vitre: v,
+        dt,
+        lancers,
+    };
+    match id {
+        FRINGALE => pas_fringale(cibles, p, &mut pas),
+        PRUNELLE => pas_prunelle(cibles, p, &mut pas),
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests;

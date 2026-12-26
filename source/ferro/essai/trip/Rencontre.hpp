@@ -128,6 +128,20 @@ extern "C" {
     int trip_rencontre_transition(Situation*, Cible*, int but, int blessures, float dt);
     float trip_rencontre_venue(const Situation*);
     void trip_rencontre_aider(Situation*, int aide);
+    void trip_gardien_monter(int, Cible*, float*, int);
+    int trip_gardien_pas(int, Cible*, float*, std::uint32_t*, int, float, float, float,
+                         const Boule*, const Vitre*, float, int*);
+}
+
+// La fiche choisit le gardien. Le jeu annonce les tirs dans leur ordre de départ.
+template<int Id> inline void monterGardien(Rencontre& r, const Monde&) {
+    trip_gardien_monter(Id, r.cibles.data(), r.p.data(), r.rang);
+}
+template<int Id> inline void pasGardien(Rencontre& r, const Monde& m, const Boule& b, const Vitre& v, float dt) {
+    int tirs[2];
+    const int n = trip_gardien_pas(Id, r.cibles.data(), r.p.data(), &r.tirage, r.rang, r.depuis,
+                                    m.X, m.Y, &b, &v, dt, tirs);
+    for (int i = 0; i < n; ++i) r.dire(Dit::Lance, r.cibles[tirs[i]]);
 }
 
 inline void signaler(Rencontre& r, const Monde& m, Cible& c, Boule& b, int sorte) {

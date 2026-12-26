@@ -602,118 +602,33 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     Trip.releve = -1;
 #endif
     constexpr float Dt = static_cast<float>(FixedDeltaSeconds);
-    const FVector2D PreviousPaddle = State.Paddle;
-    // Cibles absolues (souris/tactile) : positions normalisees, toujours
-    // bornees a [-1,1]. Axes RELATIFS (clavier/manette) : borne elargie a
-    // +-2 pour laisser la sensibilite utilisateur (x0.25..x2.0, appliquee
-    // cote controleur) s'exprimer au-dela de la pleine deflexion — les
-    // entrees historiques restent dans [-1,1], trajectoire inchangee.
-    const float InputBound = Input.bPaddleAbsolute ? 1.0f : 2.0f;
-    const FVector2D PaddleInput(
-        FMath::Clamp(Input.PaddleX, -InputBound, InputBound),
-        FMath::Clamp(Input.PaddleY, -InputBound, InputBound));
-    if (Input.bPaddleAbsolute)
-    {
-        // Touch and mouse coordinates are targets, exactly like
-        // Paddle.set_from_normalized() in the Godot reference.
-        State.Paddle = PaddleInput;
-    }
-    else
-    {
-        // Keyboard/gamepad axes remain relative movement controls.
-        State.Paddle += PaddleInput * (1.65f * Dt);
-    }
-    State.Paddle.X = FMath::Clamp(State.Paddle.X, -1.0f, 1.0f);
-    State.Paddle.Y = FMath::Clamp(State.Paddle.Y, -1.0f, 1.0f);
-    // Approximation deterministe du delta raquette PAR FRAME DE RENDU : la
-    // souris n'actualise l'entree qu'une frame sur deux a 60 fps ; la somme
-    // geometrique (alpha 0,5) converge vers le delta de frame comme pad.vx
-    // dans l'oracle. Sert au lift et au spin du catch.
-    State.SmoothedPaddleDelta =
-        State.SmoothedPaddleDelta * 0.5f + (State.Paddle - PreviousPaddle);
-
-    // Meme echelle que les stages Godot : avance 500, boost x2.8.
-    const float DifficultySpeed = Difficulty == 0 ? 0.90f : Difficulty == 2 ? 1.12f : 1.0f;
-    float Croisiere=500.0f;
-#if defined(RICOCHEY_FERRO_CORE)
-    if(CroisiereRapide)Croisiere=525.0f;
-#endif
-#ifdef RICOCHEY_TRIP
-    // Envol : le vaisseau avance seul, sans à-coup ; la boule est à l'abri.
-    const bool bVolSeul = Trip.actif && Trip.croisiere >= 0.0f;
-    const float AllureBoule = Trip.actif ? Trip.rythme : 1.0f;
-    // Quand le temps ralentit (Dub), il ralentit pour la boule et pour le
-    // vaisseau : en avançant, on ne rattrape pas une boule devenue lente.
-    const float TargetSpeed = bVolSeul ? Trip.croisiere
-        : (Input.bBoost ? 1400.0f : (Input.bAdvance ? Croisiere : 0.0f)) * DifficultySpeed * AllureBoule;
-    const float Acceleration = bVolSeul ? Trip.acceleration : (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
-#else
-    const float TargetSpeed = (Input.bBoost ? 1400.0f : (Input.bAdvance ? Croisiere : 0.0f)) * DifficultySpeed;
-    const float Acceleration = (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
-    constexpr float AllureBoule = 1.0f;
-#endif
-    State.Speed = FMath::FInterpConstantTo(State.Speed, TargetSpeed, Dt, Acceleration);
-    if (State.BallDepth > 0.0f && State.BallDepth < 320.0f && State.BallDepthVelocity > 0.0f
-#ifdef RICOCHEY_TRIP
-        && !Trip.actif // la boule est emportée avec lui (LoisTrip::portage) : il ne la rattrape jamais
-#endif
-        )
-    {
-        // The player may not overtake an outgoing ball and force repeated
-        // contacts at the paddle plane.  This is the original 85% near-ball
-        // cap from Game._advance_forward().
-        State.Speed = FMath::Min(State.Speed, State.BallDepthVelocity * AllureBoule * 0.85f);
-    }
-#if defined(RICOCHEY_FERRO_CORE)
-    if(Input.TravelLimit>=0.0){
-        const double libre=FMath::Max(0.0, Input.TravelLimit-State.Travel);
-        State.Speed=FMath::Min(State.Speed,float(libre/FixedDeltaSeconds));
-    }
-#endif
     const double PreviousTravel = State.Travel;
-    const double ancienneProfondeur=PreviousTravel+State.BallDepth;
-    const auto ancienneBalle=State.Ball;
-    State.Travel += static_cast<double>(State.Speed) * FixedDeltaSeconds;
-    // Même distance physique et même report; le barème FERRO compte les
-    // mètres plutôt que les centimètres de l'oracle.
-    const double DistanceCm = State.Travel - PreviousTravel;
-    State.DistanceScoreCarry += static_cast<float>(ScoreFerro() ? DistanceCm / 100.0 : DistanceCm);
-    if (State.DistanceScoreCarry >= 1.0f)
-    {
-        const int32 Earned = FMath::FloorToInt(State.DistanceScoreCarry);
-        State.DistanceScoreCarry -= static_cast<float>(Earned);
-        State.Score += Earned;
-    }
-
-    // Timers de l'oracle : combo perime en 3 s, x2 et fog decomptent.
-    if (State.Combo > 0)
-    {
-        State.ComboTimer -= Dt;
-        if (State.ComboTimer <= 0.0f)
-        {
-            State.Combo = 0;
-            State.ComboTimer = 0.0f;
-        }
-    }
-    State.ScoreMultiplierTime = FMath::Max(0.0f, State.ScoreMultiplierTime - Dt);
-    State.FogTime = FMath::Max(0.0f, State.FogTime - Dt);
-    State.GlueArmTime = FMath::Max(0.0f, State.GlueArmTime - Dt);
-    State.PierceTime = FMath::Max(0.0f, State.PierceTime - Dt);
-    State.FastTime = FMath::Max(0.0f, State.FastTime - Dt);
-
-    // Timer de stage avec consequence (game.gd:666-671) : le budget repart
-    // AVANT la sanction ; grace de deux timeouts sur les stages 1-2.
-#ifdef RICOCHEY_TRIP
-    if (!Trip.actif) // l'essai n'a pas de chronomètre
+    const double ancienneProfondeur = PreviousTravel + State.BallDepth;
+    const auto ancienneBalle = State.Ball;
+#if defined(RICOCHEY_FERRO_CORE)
+    const double limite = Input.TravelLimit;
+    const bool rapide = CroisiereRapide;
+#else
+    constexpr double limite = -1.;
+    constexpr bool rapide = false;
 #endif
-    State.StageTime -= Dt;
-    if (State.StageTime <= 0.0f)
+#ifdef RICOCHEY_TRIP
+    const bool actif = Trip.actif;
+    const float rythme = Trip.rythme, croisiere = Trip.croisiere, acceleration = Trip.acceleration;
+#else
+    constexpr bool actif = false;
+    constexpr float rythme = 1.f, croisiere = -1.f, acceleration = 0.f;
+#endif
+    const physique::Commande commande{
+        limite, Input.PaddleX, Input.PaddleY, State.BallDepth, State.BallDepthVelocity,
+        rythme, croisiere, acceleration, Difficulty, State.Stage, Input.bPaddleAbsolute,
+        Input.bAdvance, Input.bBoost, Input.bGodMode, actif, rapide, ScoreFerro()
+    };
+    const int32 expiration = physique::trip_commande(State, commande);
+    if (expiration)
     {
-        const float DifficultyTime = Difficulty == 0 ? 1.18f : Difficulty == 2 ? 0.88f : 1.0f;
-        State.StageTime = StageTimeBudget(State.Stage) * DifficultyTime;
-        ++State.TimeoutCount;
         Emit(ERicocheySimEvent::Timeout, 1.0f);
-        if ((State.Stage >= 2 || State.TimeoutCount > 2) && !Input.bGodMode)
+        if (expiration == 2)
         {
             LoseLifeGuarded();
             // Oracle (_lose_life) : TOUTE perte de vie RE-SERT la balle.

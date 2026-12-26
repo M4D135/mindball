@@ -134,26 +134,17 @@ struct RICOCHEY_API FRicocheySimExtraBall
 #endif
 };
 
-struct RICOCHEY_API FRicocheySimulationState
+// Bloc partagé avec Mouvement dans commandes.rs. Le pas fixe met à jour
+// ces champs directement. Les autres données de la partie restent en C++.
+struct RICOCHEY_API FRicocheyMouvement
 {
-    int64 Tick = 0;
+    FVector2D Paddle = FVector2D::ZeroVector;
+    FVector2D SmoothedPaddleDelta = FVector2D::ZeroVector; // approx. delta raquette par frame de rendu
     double Travel = 0.0;
     float Speed = 0.0f;
-    float StageTime = 140.0f;
-    FVector2D Paddle = FVector2D::ZeroVector;
-    FVector2D Ball = FVector2D(-0.28f, 0.18f);
-    FVector2D BallVelocity = FVector2D(0.48f, 0.36f);
-    float BallDepth = 0.0f;
-    float BallDepthVelocity = 1120.0f;
+    float DistanceScoreCarry = 0.0f; // report fractionnaire du score distance
     int32 Score = 0;
-    int32 Bounces = 0;
-    int32 Stage = 0;
-    int32 Lives = 5;
     int32 Combo = 0;
-    uint32 RandomState = 1u;
-    ERicocheyRunMode Mode = ERicocheyRunMode::Episode1;
-    // --- Bases portees de l'oracle Godot (vague 1) ---
-    int32 TimeoutCount = 0;        // cumulatif par run : grace des stages 1-2
     float ComboTimer = 0.0f;       // combo perime apres 3 s sans prise
     float ScoreMultiplierTime = 0.0f; // bonus x2 (12 s)
     float FogTime = 0.0f;          // bonus fog (5 s, rendu seulement)
@@ -163,16 +154,31 @@ struct RICOCHEY_API FRicocheySimulationState
     float GlueArmTime = 0.0f;
     float PierceTime = 0.0f;
     float FastTime = 0.0f;
+    float StageTime = 140.0f;
+    int32 TimeoutCount = 0;        // cumulatif par run : grace des stages 1-2
+};
+
+struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
+{
+    int64 Tick = 0;
+    FVector2D Ball = FVector2D(-0.28f, 0.18f);
+    FVector2D BallVelocity = FVector2D(0.48f, 0.36f);
+    float BallDepth = 0.0f;
+    float BallDepthVelocity = 1120.0f;
+    int32 Bounces = 0;
+    int32 Stage = 0;
+    int32 Lives = 5;
+    uint32 RandomState = 1u;
+    ERicocheyRunMode Mode = ERicocheyRunMode::Episode1;
+    // --- Bases portees de l'oracle Godot (vague 1) ---
     float StuckHoldTime = 0.0f;
     bool bBallStuck = false;
     bool bServiceDiffere = false; // Position d'attente, pas une bille en vol.
     bool bAdvanceWasHeld = false; // front montant d'AVANCE (relance collee)
     float PaddleBonusScale = 1.0f; // bigger/smaller (x1.3 / x0.75)
-    float DistanceScoreCarry = 0.0f; // report fractionnaire du score distance
     bool bShield = false;          // absorbe la prochaine perte de vie
     // --- Feel de l'oracle (vague 2) ---
     FVector2D BallSpin = FVector2D::ZeroVector;          // effet persistant (PAD_SPIN 4.2, decay 0.965/tick)
-    FVector2D SmoothedPaddleDelta = FVector2D::ZeroVector; // approx. delta raquette par frame de rendu
     int32 Volleys = 0;             // prises raquette (parite du coup anti-blocage)
     // --- Multi-balle + twin (vague 3, phase A : sim seulement) ---
     // Balles supplementaires du bonus Multi (game.gd:1641-1657). Vide par

@@ -4,6 +4,7 @@
 //! les autres et y fait pousser la sienne.
 
 pub mod bonus;
+pub mod commandes;
 pub mod frappe;
 pub mod geometrie;
 pub mod grille;

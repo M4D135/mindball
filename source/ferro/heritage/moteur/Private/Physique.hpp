@@ -52,7 +52,22 @@ static_assert(int32(ERicocheyPaddleCatchQuality::ClutchEdge)==2);
 struct Position { double x, y; };
 static_assert(std::is_trivial_v<Position> && sizeof(Position)==16 && offsetof(Position,y)==8);
 
+// Les commandes sont lues une seule fois au début de chaque pas fixe.
+struct Commande {
+    double limite;
+    float x, y, profondeur, vitesseBoule, rythme, croisiere, acceleration;
+    int32 difficulte, palier;
+    bool absolue, avance, boost, invincible, actif, rapide, ferro;
+};
+
+static_assert(sizeof(Commande)==56 && offsetof(Commande,absolue)==44);
+static_assert(std::is_standard_layout_v<FRicocheyMouvement>);
+static_assert(std::is_trivially_copyable_v<FRicocheyMouvement>);
+static_assert(sizeof(FRicocheyMouvement)==88 && offsetof(FRicocheyMouvement,TimeoutCount)==84);
+static_assert(offsetof(FRicocheyMouvement,Travel)==32 && offsetof(FRicocheyMouvement,Score)==48);
+
 extern "C" {
+    int32 trip_commande(FRicocheyMouvement&, const Commande&);
     float trip_plafond(int32, int32, float);
     float trip_lancement(int32, int32, float);
     float trip_duree_palier(int32);

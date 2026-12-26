@@ -182,7 +182,73 @@ static void verifierFrappesTrip(){
     assert(sim.BallSpeedCap(19)==2180.f&&sim.LaunchSpeed(29)==1900.f*1.03f);
 }
 
+// Le retour après un raté attend une ouverture. Garder la commande enfoncée
+// pendant cette attente ne doit ni lancer la boule ni consommer de service.
+static void verifierServiceTrip(){
+    FRicocheySimulation sim;
+    sim.Reset("service",ERicocheyRunMode::Episode1,ERicocheyBareme::Ferro);
+    sim.SetWorldHalfExtents({440.,360.});
+    constexpr float pas=float(FRicocheySimulation::FixedDeltaSeconds);
+    auto& lois=sim.loisTrip();
+    lois.actif=true;lois.croisiere=0.f;lois.vitesse=800.f;lois.vitre=140.f;
+    lois.pause=pas;lois.tenue=2.f;
+    auto& s=sim.etatEssai();
+    s.Paddle={};s.Speed=0;s.bBallStuck=s.bServiceDiffere=false;
+    s.Ball={.75,0.};s.BallVelocity={};s.BallSpin={};
+    s.BallDepth=2.f;s.BallDepthVelocity=-800.f;
+    const auto vies=s.Lives;
+    FRicocheyInputFrame in{};
+    in.bPaddleAbsolute=true;
+    sim.ClearEvents();sim.StepFixed(in);
+    assert(s.bServiceDiffere&&!s.bBallStuck&&lois.attente==pas&&s.Lives==vies);
+    assert(sim.PendingEvents().Num()==1);
+    const auto& manque=sim.PendingEvents()[0];
+    assert(manque.Type==ERicocheySimEvent::PaddleMiss&&manque.Depth==0);
+    assert(manque.Ball==FVector2D(.75,0.));
+    sim.ClearEvents();
+    in.bAdvance=true;
+    in.SortieSphereLibre=[](const void*,FVector2D,double){return false;};
+    sim.StepFixed(in);
+    assert(s.bServiceDiffere&&!s.bBallStuck&&lois.attente==pas*.5f&&s.bAdvanceWasHeld);
+    in.SortieSphereLibre=nullptr;
+    sim.StepFixed(in);
+    assert(!s.bServiceDiffere&&s.bBallStuck&&lois.attente==0);
+    sim.StepFixed(in);
+    assert(s.bBallStuck&&s.StuckHoldTime==pas&&lois.services==0&&sim.PendingEvents().IsEmpty());
+    in.bAdvance=false;sim.StepFixed(in);
+    in.bAdvance=true;sim.StepFixed(in);
+    assert(!s.bBallStuck&&s.BallDepthVelocity==800.f&&lois.services==1);
+    assert(sim.PendingEvents().Num()==1&&!sim.PendingEvents()[0].bVraiRenvoi);
+}
+
+// La première boule encore en jeu prend le relais de la principale.
+// Son indice d’origine permet aux rencontres de suivre le même projectile.
+static void verifierReleveTrip(){
+    FRicocheySimulation sim;
+    sim.Reset("releve",ERicocheyRunMode::Episode1,ERicocheyBareme::Ferro);
+    sim.SetWorldHalfExtents({440.,360.});
+    auto& lois=sim.loisTrip();
+    lois.actif=true;lois.croisiere=0.f;lois.vitesse=800.f;lois.vitre=140.f;
+    auto& s=sim.etatEssai();
+    s.Paddle={};s.Speed=0;s.bBallStuck=s.bServiceDiffere=false;
+    s.Ball={.75,0.};s.BallVelocity={};s.BallSpin={};
+    s.BallDepth=2.f;s.BallDepthVelocity=-800.f;
+    s.Combo=3;s.ComboTimer=1.f;
+    FRicocheySimExtraBall q;
+    q.Ball={-.75,0.};q.BallDepth=1.f;q.BallDepthVelocity=-800.f;
+    s.ExtraBalls.Add(q);
+    q.Ball={-.25,.25};q.BallDepth=300.f;q.BallDepthVelocity=800.f;
+    s.ExtraBalls.Add(q);
+    const auto vies=s.Lives;
+    sim.ClearEvents();sim.StepFixed({});
+    assert(s.ExtraBalls.IsEmpty()&&lois.releve==1&&s.Ball==q.Ball);
+    assert(s.BallDepth>306.f&&s.BallDepth<307.f&&s.BallDepthVelocity==800.f);
+    assert(s.Lives==vies&&s.Combo==3&&!s.bServiceDiffere&&sim.PendingEvents().IsEmpty());
+}
+
 int main(int argc,char** argv){
+    verifierServiceTrip();
+    verifierReleveTrip();
     verifierFrappesTrip();
     verifierRebondsTrip();
     verifierVitresTrip();

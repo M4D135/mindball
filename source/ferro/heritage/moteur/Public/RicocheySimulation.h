@@ -406,7 +406,7 @@ private:
 #endif
 #ifdef RICOCHEY_TRIP
     LoisTrip Trip;
-    bool RenvoiJumelleTrip(const FRicocheyInputFrame& Input);
+    bool RenvoiJumelleTrip(FRicocheySimExtraBall* Extra = nullptr);
     void MarquerRenvoiTrip();
 #endif
     FRicocheySimulationState State;

@@ -7,7 +7,37 @@
 #include <bitset>
 #include <iostream>
 
+// Boule supplémentaire dirigée vers chaque jumelle de Prisme. Une cloison
+// entre le joueur et la boule doit toujours bloquer le renvoi.
+static void verifierVitresTrip(){
+    for(int n : {1,2,4})for(int i=1;i<4;++i)for(bool libre : {false,true}){
+        FRicocheySimulation sim;
+        sim.Reset("prisme",ERicocheyRunMode::Episode1,ERicocheyBareme::Ferro);
+        sim.SetWorldHalfExtents({462.,260.});
+        auto& lois=sim.loisTrip();
+        lois.actif=true;lois.vitres=n;lois.vitre=250.f;lois.vitesse=1150.f;lois.angle=.7f;lois.croisiere=0.f;
+        auto& s=sim.etatEssai();
+        s.Paddle={.875,.875};s.Speed=0;s.bBallStuck=false;s.bServiceDiffere=false;
+        s.Ball={0,0};s.BallVelocity={0,0};s.BallSpin={0,0};s.BallDepth=780;s.BallDepthVelocity=150;
+        FRicocheySimExtraBall q{};
+        q.Ball=sim.vitreJumelleTrip(i)*.7; // Le centre de la boule doit rester à distance des parois.
+        q.BallDepth=2.f;q.BallDepthVelocity=-1150.f;
+        s.ExtraBalls.Add(q);
+        FRicocheyInputFrame in{};
+        in.bPaddleAbsolute=true;in.PaddleX=in.PaddleY=.875f;
+        if(!libre)in.ContactRaquette=[](const void*,FVector2D,double,FVector2D,double){return false;};
+        sim.ClearEvents();sim.StepFixed(in);
+        const bool renvoi=libre&&i<n;
+        int prises=0;
+        for(const auto& ev:sim.PendingEvents())if(ev.Type==ERicocheySimEvent::PaddleCatch&&ev.bVraiRenvoi)++prises;
+        assert(prises==int(renvoi)&&s.ExtraBalls.Num()==int(renvoi));
+        if(renvoi)assert(s.ExtraBalls[0].BallDepthVelocity>0);
+        assert(s.Volleys==0&&s.Bounces==0);
+    }
+}
+
 int main(int argc,char** argv){
+    verifierVitresTrip();
     using namespace tripwin;
     namespace av=avertissement;
     if(argc!=2&&argc!=3)return 2;

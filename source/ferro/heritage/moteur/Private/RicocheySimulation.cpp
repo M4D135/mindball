@@ -705,6 +705,12 @@ void FRicocheySimulation::StepExtraBalls(const float Dt,const FRicocheyInputFram
 #endif
             ++Index;
         }
+#ifdef RICOCHEY_TRIP
+        else if (permis && RenvoiJumelleTrip(&Extra))
+        {
+            ++Index;
+        }
+#endif
         else
         {
             // Extra ratee : elle DISPARAIT sans perte de vie ni event Miss.
@@ -1131,7 +1137,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 #endif
         }
 #ifdef RICOCHEY_TRIP
-        else if (permis && RenvoiJumelleTrip(Input))
+        else if (permis && RenvoiJumelleTrip())
         {
             // Prisme : une vitre jumelle a renvoyé la boule.
         }
@@ -1381,35 +1387,36 @@ void FRicocheySimulation::MarquerRenvoiTrip()
     }
 }
 
-bool FRicocheySimulation::RenvoiJumelleTrip(const FRicocheyInputFrame& /*Input*/)
+extern "C" bool trip_miroir(int32 Nombre, double Bx, double By, float Portee, double& X, double& Y);
+
+bool FRicocheySimulation::RenvoiJumelleTrip(FRicocheySimExtraBall* Extra)
 {
     if (!Trip.actif || Trip.vitres < 2)
     {
         return false;
     }
-    const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-    const FVector2D BallWorld = BallWorldPosition();
-    for (int32 i = 1; i < FMath::Min(Trip.vitres, 4); ++i)
+    FVector2D& Balle = Extra ? Extra->Ball : State.Ball;
+    const FVector2D Point = BallWorldPositionOf(Balle);
+    FVector2D Centre = PaddleWorldPosition();
+    const float Portee = GetEffectivePaddleHalf(WorldHalfExtents) + FRicocheyOriginalArtSpec::BallGameplayRadius;
+    if (!trip_miroir(Trip.vitres, Point.X, Point.Y, Portee, Centre.X, Centre.Y))
     {
-        const FVector2D Jumelle = vitreJumelleTrip(i);
-        const FVector2D Centre(
-            Jumelle.X * FMath::Max(0.0f, WorldHalfExtents.X - PaddleHalf),
-            Jumelle.Y * FMath::Max(0.0f, WorldHalfExtents.Y - PaddleHalf));
-        if (!PaddleCoversPoint(Centre, BallWorld))
-        {
-            continue;
-        }
-        // Même renvoi nu que la jumelle d'origine : biseau depuis son centre.
-        PlainReturn(
-            State.Ball, State.BallVelocity, State.BallDepth,
-            State.BallDepthVelocity, State.BallSpin, Centre);
-        State.BallVelocity *= Trip.angle;
-        MarquerRenvoiTrip();
+        return false;
+    }
+    FVector2D& Vitesse = Extra ? Extra->BallVelocity : State.BallVelocity;
+    PlainReturn(Balle, Vitesse,
+        Extra ? Extra->BallDepth : State.BallDepth,
+        Extra ? Extra->BallDepthVelocity : State.BallDepthVelocity,
+        Extra ? Extra->BallSpin : State.BallSpin, Centre);
+    Vitesse *= Trip.angle;
+    MarquerRenvoiTrip();
+    // Une boule supplémentaire ne modifie pas les compteurs de la principale.
+    if (!Extra)
+    {
         ++State.Volleys;
         ++State.Bounces;
-        return true;
     }
-    return false;
+    return true;
 }
 #endif
 

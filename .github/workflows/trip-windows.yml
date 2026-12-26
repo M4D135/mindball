@@ -1,4 +1,4 @@
-name: Trip 0.3.0 build 14 sur Mac et Windows
+name: Trip 0.3.1 build 15 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -178,7 +178,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.3.0-build14
+          name: Trip-Windows-x64-0.3.1-build15
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -220,6 +220,7 @@ jobs:
               "$RUNNER_TEMP/test-$test" "$RUNNER_TEMP"
             done
             banc banc-prise 36 300
+            banc banc-charmes
             cargo test --offline --locked --release --manifest-path source/ferro/essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/mac/semis/target"
           )
       - name: Vérifier la disponibilité de Metal pour la comparaison

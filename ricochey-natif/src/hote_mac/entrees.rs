@@ -199,7 +199,7 @@ impl<S: Systeme> Application<S> {
         }
         self.menu.borrow_mut().effacer_focus();
         self.poser_souris(x, y);
-        let c = self.menu.borrow().clic(x, y);
+        let c = self.menu.borrow_mut().presser(x, y);
         if c.action != Action::Aucune {
             self.agir(c);
         } else if self.etat.get().ecran == Ecran::Jeu {
@@ -207,6 +207,7 @@ impl<S: Systeme> Application<S> {
         }
     }
     pub fn bouton_gauche_relache(&self) {
+        self.menu.borrow_mut().relacher();
         self.tenir(|c| c.avance = false);
     }
     pub fn bouton_droit(&self) {

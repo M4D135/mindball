@@ -437,15 +437,14 @@ impl Systeme for Mac {
                 jeu.avec(|a| a.repondre(&d.termine, bouton == SECOND_BOUTON));
             }
         });
+        let boite = super::confirmation::confirmation(
+            d.message,
+            d.detail,
+            d.boutons[0].0,
+            d.boutons[1].0,
+            d.sobre,
+        );
         unsafe {
-            let boite: Objet = msg_send![class!(NSAlert), new];
-            let _: () = msg_send![&*boite, setMessageText: &*NSString::from_str(d.message)];
-            let _: () = msg_send![&*boite, setInformativeText: &*NSString::from_str(d.detail)];
-            for (titre, touche) in d.boutons {
-                let bouton: Objet =
-                    msg_send![&*boite, addButtonWithTitle: &*NSString::from_str(titre)];
-                let _: () = msg_send![&*bouton, setKeyEquivalent: &*NSString::from_str(touche)];
-            }
             let _: () =
                 msg_send![&*boite, beginSheetModalForWindow: &*f, completionHandler: &*reponse];
         }
@@ -562,12 +561,20 @@ fn chemin_profil() -> Option<String> {
     )
 }
 
-fn executer(essai: bool) -> Resultat<i32> {
+/// Comment le programme démarre.
+pub enum Demarrage {
+    Normal,
+    Essai,
+    /// Quatre images du titre, sans fenêtre, profil ni audio.
+    Verification,
+}
+
+fn executer(demarrage: Demarrage) -> Resultat<i32> {
     let m = MainThreadMarker::new().ok_or("Fil principal attendu")?;
-    let essai = if essai {
-        Some(Essai::lire(|nom| std::env::var(nom).ok())?)
-    } else {
-        None
+    let essai = match demarrage {
+        Demarrage::Essai => Some(Essai::lire(|nom| std::env::var(nom).ok())?),
+        Demarrage::Verification => Some(Essai::verification()),
+        Demarrage::Normal => None,
     };
     let hors_ecran = essai.as_ref().filter(|e| e.hors_ecran);
     let hors_ecran = hors_ecran.map(Essai::images_hors_ecran);
@@ -600,6 +607,29 @@ fn executer(essai: bool) -> Resultat<i32> {
     // Une seule application par vue : la cellule est encore vide.
     let _ = vue.ivars().set(Box::new(jeu));
     let _ = delegue.ivars().set(Weak::from_retained(&vue));
+
+    if matches!(demarrage, Demarrage::Verification) {
+        let Some(jeu) = vue.app() else {
+            return Err("Application absente".into());
+        };
+        jeu.changer(|e| e.route_voyage_v3 = true);
+        for _ in 0..4 {
+            autoreleasepool(|_| jeu.dessiner(Sortie::HorsEcran { capturer: false }))?;
+        }
+        let ok = jeu.images() == 4
+            && jeu.etat().ecran == crate::menu_mac::Ecran::Titre
+            && !jeu.a_profil()
+            && !jeu.partie_profil()
+            && !jeu.audio();
+        if ok {
+            println!(
+                "Démarrage Metal {}, quatre images du titre, sans fenêtre, profil ni audio.",
+                jeu.gpu_nom()
+            );
+            return Ok(0);
+        }
+        return Err(Arret::Code(3));
+    }
 
     let fenetre = unsafe {
         let cadre: CGRect = msg_send![&*vue, frame];
@@ -671,8 +701,8 @@ fn barre() -> Objet {
 }
 
 /// Le programme entier ; rend son code de sortie.
-pub fn principal(essai: bool) -> i32 {
-    autoreleasepool(|_| match executer(essai) {
+pub fn principal(demarrage: Demarrage) -> i32 {
+    autoreleasepool(|_| match executer(demarrage) {
         Ok(code) | Err(Arret::Code(code)) => code,
         Err(Arret::Panne(texte)) => {
             eprintln!("Ricochey: {texte}");

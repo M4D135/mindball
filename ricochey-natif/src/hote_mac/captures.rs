@@ -175,6 +175,34 @@ impl Essai {
     pub fn profil(&self) -> Option<&str> {
         self.profil.as_deref()
     }
+    /// Vérification de démarrage : quatre images du titre, sans profil ni
+    /// audio, jamais conclue par un essai.
+    pub fn verification() -> Self {
+        Self {
+            rendu: crate::rendu_mac::Options::default(),
+            hors_ecran: true,
+            campagne: false,
+            clavier: false,
+            croisiere: false,
+            manette: None,
+            choix: None,
+            demo_complete: false,
+            long: false,
+            effets: None,
+            dossier: None,
+            profil: None,
+            phases: None,
+            limite: u32::MAX,
+            impacts: Cell::new(0),
+            etincelles: Cell::new(0),
+            objets: Cell::new(0),
+            captures: Cell::new(0),
+            impact_vu: Cell::new(false),
+            garde: Cell::new(None),
+            courbe_reprise: Cell::new(false),
+            photos_courbe: Cell::new(0),
+        }
+    }
     /// Images dessinées au plus sans fenêtre.
     pub fn images_hors_ecran(&self) -> u32 {
         if self.campagne {

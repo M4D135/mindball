@@ -17,6 +17,8 @@ pub struct Demande {
     pub boutons: [(&'static str, &'static str); 2],
     /// Voyage terminé à remplacer, rendu avec la réponse.
     pub termine: Point,
+    /// Verre sobre : Confort ou transparence réduite.
+    pub sobre: bool,
 }
 
 /// Arguments de `son::voyage`.

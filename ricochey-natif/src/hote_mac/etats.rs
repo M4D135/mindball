@@ -237,6 +237,21 @@ impl<S: Systeme> Application<S> {
     pub fn etat(&self) -> Etat {
         self.etat.get()
     }
+    pub fn images(&self) -> u32 {
+        self.images.get()
+    }
+    pub fn partie_profil(&self) -> bool {
+        self.partie_profil.get()
+    }
+    pub fn audio(&self) -> bool {
+        self.audio.get()
+    }
+    pub fn a_profil(&self) -> bool {
+        self.profil.borrow().is_some()
+    }
+    pub fn gpu_nom(&self) -> &str {
+        &self.gpu
+    }
     pub(super) fn changer(&self, f: impl FnOnce(&mut Etat)) {
         let mut e = self.etat.get();
         f(&mut e);
@@ -280,6 +295,7 @@ impl<S: Systeme> Application<S> {
         self.relacher_clavier();
     }
     pub fn perdre_premier_plan(&self) {
+        self.menu.borrow_mut().relacher();
         // Une notification ou une autre fenêtre ne quitte pas un vol demandé.
         if !self.presentation() {
             self.geste_attract();
@@ -647,6 +663,7 @@ impl<S: Systeme> Application<S> {
                 (tr("Nouveau Voyage", "New Journey", "Nuevo viaje"), ""),
             ],
             termine,
+            sobre: self.etat.get().confort || self.systeme.reduire_transparence(),
         });
     }
     /// Réponse à la boîte de confirmation.

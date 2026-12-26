@@ -5,6 +5,7 @@
 //! [`captures`] les contrôles de `--essai`. Tout ce qui touche au Mac passe
 //! par [`systeme::Systeme`] ; [`fenetre`] en est la version AppKit.
 pub mod captures;
+pub mod confirmation;
 pub mod dessin;
 pub mod entrees;
 pub mod etats;

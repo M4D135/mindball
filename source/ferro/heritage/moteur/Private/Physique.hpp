@@ -63,10 +63,30 @@ struct Commande {
 static_assert(sizeof(Commande)==56 && offsetof(Commande,absolue)==44);
 static_assert(std::is_standard_layout_v<FRicocheyMouvement>);
 static_assert(std::is_trivially_copyable_v<FRicocheyMouvement>);
-static_assert(sizeof(FRicocheyMouvement)==88 && offsetof(FRicocheyMouvement,TimeoutCount)==84);
+static_assert(sizeof(FRicocheyMouvement)==120 && offsetof(FRicocheyMouvement,TimeoutCount)==84);
 static_assert(offsetof(FRicocheyMouvement,Travel)==32 && offsetof(FRicocheyMouvement,Score)==48);
 
+static_assert(offsetof(FRicocheyMouvement,Lives)==88 && offsetof(FRicocheyMouvement,bShield)==96);
+static_assert(offsetof(FRicocheyMouvement,TwinTime)==100 && offsetof(FRicocheyMouvement,TwinPaddle)==104);
+// Ces identifiants sont aussi lus par le moteur de score dans bareme.rs.
+using Objet = ERicocheyPowerUpKind;
+static_assert(uint8(Objet::Life)==0 && uint8(Objet::Bigger)==1 && uint8(Objet::Smaller)==2);
+static_assert(uint8(Objet::X2)==3 && uint8(Objet::Shield)==4 && uint8(Objet::Fog)==5);
+static_assert(uint8(Objet::Glue)==6 && uint8(Objet::Slow)==7 && uint8(Objet::Fast)==8);
+static_assert(uint8(Objet::Pierce)==9 && uint8(Objet::Multi)==10 && uint8(Objet::Twin)==11);
+static_assert(uint8(Objet::Ganja)==13);
+
 extern "C" {
+    bool trip_perdre_vie(FRicocheyMouvement&);
+    void trip_points_porte(FRicocheyMouvement&, bool);
+    void trip_points_frappe(FRicocheyMouvement&, bool, bool);
+    void trip_points_brique(FRicocheyMouvement&, bool, bool);
+    void trip_points_butoir(FRicocheyMouvement&, bool);
+    int32 trip_bonus_temps(float, bool);
+    float trip_fin_palier(FRicocheyMouvement&, bool, int32);
+    bool trip_ramassage(FRicocheyMouvement&, bool, uint8, bool, float, FVector2D&, float&);
+    float trip_delai_palier(int32, int32);
+    void trip_repartir(FRicocheyMouvement&, bool);
     int32 trip_commande(FRicocheyMouvement&, const Commande&);
     float trip_plafond(int32, int32, float);
     float trip_lancement(int32, int32, float);

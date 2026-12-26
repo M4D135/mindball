@@ -43,6 +43,12 @@ pub struct Mouvement {
     pub rapide: f32,
     pub temps: f32,
     pub retards: i32,
+    pub vies: i32,
+    pub taille_bonus: f32,
+    pub bouclier: bool,
+    pub jumelle: bool,
+    pub duree_jumelle: f32,
+    pub vitre_jumelle: Vecteur,
 }
 
 // Bornes et extrema exactement comme les modèles FMath C++ : l'égalité
@@ -76,6 +82,37 @@ fn interp_constante(from: f32, to: f32, dt: f32, acceleration: f32) -> f32 {
         to
     } else {
         from + clamp_f32(d, (-acceleration) * dt, acceleration * dt)
+    }
+}
+
+/// Même durée initiale à l'entrée dans la section et après expiration.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_delai_palier(palier: i32, difficulte: i32) -> f32 {
+    let facteur = match difficulte {
+        0 => 1.18,
+        2 => 0.88,
+        _ => 1.,
+    };
+    trip_duree_palier(palier) * facteur
+}
+
+/// Remet la vitre au centre lors d'un départ arrêté. Le passage en vol
+/// conserve au contraire la trajectoire et ne passe jamais ici.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_repartir(jeu: &mut Mouvement, conserver: bool) {
+    if conserver {
+        jeu.vitre = Vecteur::default();
+        jeu.geste = Vecteur::default();
+        jeu.distance = 0.;
+        jeu.vitesse = 0.;
+        jeu.serie = 0;
+        jeu.duree_serie = 0.;
+    } else {
+        *jeu = Mouvement {
+            vies: 5,
+            taille_bonus: 1.,
+            ..Mouvement::default()
+        };
     }
 }
 
@@ -174,15 +211,7 @@ pub extern "C" fn trip_commande(jeu: &mut Mouvement, entree: &Commande) -> i32 {
         jeu.temps -= dt;
     }
     if jeu.temps <= 0.0f32 {
-        let temps_difficulte = if entree.difficulte == 0 {
-            1.18f32
-        } else if entree.difficulte == 2 {
-            0.88f32
-        } else {
-            1.0f32
-        };
-        // Le palier est numéroté depuis zéro. Réarmer le délai avant la sanction.
-        jeu.temps = trip_duree_palier(entree.palier) * temps_difficulte;
+        jeu.temps = trip_delai_palier(entree.palier, entree.difficulte);
         jeu.retards = jeu.retards.saturating_add(1);
         if (entree.palier >= 2 || jeu.retards > 2) && !entree.invincible {
             return 2;
@@ -226,11 +255,82 @@ mod tests {
     }
 
     #[test]
+    fn nouveau_depart_efface_les_bonus() {
+        let mut j = Mouvement {
+            points: 400,
+            vies: 2,
+            multiplicateur: 3.,
+            taille_bonus: 2.4,
+            jumelle: true,
+            duree_jumelle: 12.,
+            vitre_jumelle: Vecteur { x: 1., y: -1. },
+            bouclier: true,
+            colle: 1.,
+            perce: 2.,
+            retards: 4,
+            report: 0.25,
+            ..Mouvement::default()
+        };
+        trip_repartir(&mut j, false);
+        assert_eq!(
+            j,
+            Mouvement {
+                vies: 5,
+                taille_bonus: 1.,
+                ..Mouvement::default()
+            }
+        );
+    }
+
+    #[test]
+    fn reprise_conserve_les_prises_et_le_report() {
+        let mut j = Mouvement {
+            points: 400,
+            vies: 2,
+            multiplicateur: 3.,
+            taille_bonus: 2.4,
+            jumelle: true,
+            duree_jumelle: 12.,
+            vitre_jumelle: Vecteur { x: 1., y: -1. },
+            bouclier: true,
+            colle: 1.,
+            perce: 2.,
+            retards: 4,
+            report: 0.25,
+            serie: 4,
+            duree_serie: 1.,
+            vitesse: 500.,
+            distance: 4235.,
+            vitre: Vecteur { x: 0.7, y: 0.2 },
+            geste: Vecteur { x: 0.1, y: -0.1 },
+            ..Mouvement::default()
+        };
+        let avant = j;
+        trip_repartir(&mut j, true);
+        assert_eq!(
+            j,
+            Mouvement {
+                vitre: Vecteur::default(),
+                geste: Vecteur::default(),
+                distance: 0.,
+                vitesse: 0.,
+                serie: 0,
+                duree_serie: 0.,
+                ..avant
+            }
+        );
+    }
+
+    #[test]
     fn interfaces_natives() {
         use std::mem::{offset_of, size_of};
         assert_eq!(size_of::<Commande>(), 56);
         assert_eq!(offset_of!(Commande, absolue), 44);
-        assert_eq!(size_of::<Mouvement>(), 88);
+        assert_eq!(size_of::<Mouvement>(), 120);
+        assert_eq!(offset_of!(Mouvement, vies), 88);
+        assert_eq!(offset_of!(Mouvement, bouclier), 96);
+        assert_eq!(offset_of!(Mouvement, duree_jumelle), 100);
+        assert_eq!(offset_of!(Mouvement, vitre_jumelle), 104);
         assert_eq!(offset_of!(Mouvement, retards), 84);
     }
 

@@ -91,17 +91,8 @@ void FRicocheySimulation::Emit(
 
 void FRicocheySimulation::LoseLifeGuarded()
 {
-    // Cascade de l'oracle : le bouclier absorbe AVANT la remise a zero du
-    // combo — c'est ce qui preserve la serie du joueur protege.
-    if (State.bShield)
-    {
-        State.bShield = false;
+    if (physique::trip_perdre_vie(State))
         Emit(ERicocheySimEvent::ShieldSave, 0.8f);
-        return;
-    }
-    State.Combo = 0;
-    State.ComboTimer = 0.0f;
-    State.Lives = FMath::Max(0, State.Lives - 1);
 }
 
 void FRicocheySimulation::SetStagePayload(
@@ -234,73 +225,9 @@ void FRicocheySimulation::CollectPowerUps(int32 contact)
                      PowerUps[J].Kind == ERicocheyPowerUpKind::RealiteBleue))
                     PowerUpTaken[J] = true;
         }
-        State.Score += Gain(ScoreFerro() ? 10 : 150);
-        switch (Item.Kind)
-        {
-        case ERicocheyPowerUpKind::Life:
-            State.Lives = FMath::Min(9, State.Lives + 1);
-            break;
-        case ERicocheyPowerUpKind::Bigger:
-            State.PaddleBonusScale = FMath::Min(2.4f, State.PaddleBonusScale * 1.3f);
-            break;
-        case ERicocheyPowerUpKind::Smaller:
-            State.PaddleBonusScale = FMath::Max(0.42f, State.PaddleBonusScale * 0.75f);
-            break;
-        case ERicocheyPowerUpKind::X2:
-            State.ScoreMultiplierTime = 12.0f;
-            break;
-        case ERicocheyPowerUpKind::Shield:
-            State.bShield = true;
-            break;
-        case ERicocheyPowerUpKind::Fog:
-            State.FogTime = 5.0f;
-            break;
-        case ERicocheyPowerUpKind::Glue:
-            // Arme la capture : le prochain contact raquette COLLE la balle
-            // (game.gd:1609-1611), fenetre de 5 s.
-            State.GlueArmTime = 5.0f;
-            break;
-        case ERicocheyPowerUpKind::Ganja:
-        case ERicocheyPowerUpKind::Slow:
-            // Ponctuel et definitif : x0.6 sur les trois composantes
-            // (game.gd:1612-1617) ; la vitesse remonte par les renvois.
-            if (!State.bBallStuck)
-            {
-                State.BallVelocity *= 0.6f;
-                State.BallDepthVelocity *= 0.6f;
-            }
-            break;
-        case ERicocheyPowerUpKind::Fast:
-            // Malus ponctuel x1.2 plafonne + timer purement cosmetique
-            // (game.gd:1631-1635 : fastT n'a AUCUN effet gameplay).
-            if (!State.bBallStuck)
-            {
-                const float Cap = BallSpeedCap(State.Stage);
-                State.BallDepthVelocity = FMath::Sign(State.BallDepthVelocity)
-                    * FMath::Min(Cap, FMath::Abs(State.BallDepthVelocity) * 1.2f);
-            }
-            State.FastTime = 4.0f;
-            break;
-        case ERicocheyPowerUpKind::Pierce:
-            // 7 s : la balle DETRUIT les obstacles non-boss au lieu de
-            // rebondir (game.gd:1508-1510) — resolution cote pawn.
-            State.PierceTime = 7.0f;
-            break;
-        case ERicocheyPowerUpKind::Multi:
-            // Multi-balle (game.gd:1618-1619) : jusqu'a 2 balles ajoutees,
-            // plafond TOTAL 6 (MAX_BALLS oracle).
+        if (physique::trip_ramassage(State, ScoreFerro(), uint8(Item.Kind), State.bBallStuck,
+                BallSpeedCap(State.Stage), State.BallVelocity, State.BallDepthVelocity))
             SpawnMultiBalls();
-            break;
-        case ERicocheyPowerUpKind::Twin:
-            // Raquette jumelle (game.gd:1620-1624) : armee 14 s (TWIN_TIME),
-            // position initiale = raquette principale.
-            State.bTwinActive = true;
-            State.TwinTime = 14.0f;
-            State.TwinPaddle = State.Paddle;
-            break;
-        default:
-            break;
-        }
         Emit(ERicocheySimEvent::PowerUp, 0.7f, false, static_cast<int32>(Item.Kind));
     }
 }
@@ -821,14 +748,8 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.BallSpin = reponse.effet;
             ++State.Volleys;
             ++State.Bounces;
-            ++State.Combo;
-            State.ComboTimer = 3.0f;
-            State.Score += Gain(ScoreFerro() ? 2 * FMath::Min(State.Combo, 3) : 50 * FMath::Min(State.Combo, 20));
             const bool bClutch = reponse.qualite == int32(ERicocheyPaddleCatchQuality::ClutchEdge);
-            if (bClutch)
-            {
-                State.Score += Gain(ScoreFerro() ? 6 : 120);
-            }
+            physique::trip_points_frappe(State, ScoreFerro(), bClutch);
             Emit(ERicocheySimEvent::PaddleCatch, reponse.force, bClutch, reponse.qualite);
 #ifdef RICOCHEY_TRIP
             MarquerRenvoiTrip();
@@ -1122,55 +1043,30 @@ void FRicocheySimulation::ResetBallOnPaddle()
     State.BallSpin = FVector2D::ZeroVector;
 }
 
+FVector2D FRicocheySimulation::InitialiserPalier(const int32 StageIndex)
+{
+    State.Stage = FMath::Max(0, StageIndex);
+    State.StageTime = physique::trip_delai_palier(State.Stage, Difficulty);
+    PowerUpTaken.Init(false, PowerUps.Num());
+    // Même en vol continu, ces deux tirages maintiennent la suite de la partie.
+    return FVector2D(NextSignedUnit() * 0.22f, NextSignedUnit() * 0.18f);
+}
+
 void FRicocheySimulation::ResetStage(const int32 StageIndex, const bool bKeepScore)
 {
-    // Ne pas vider Events ici : AdvanceStage() passe par ce chemin alors que
-    // le GatePass final du stage n'a pas encore ete draine par le pawn.
-    const int32 SavedScore = State.Score;
-    const int32 SavedLives = State.Lives;
-    State.Stage = FMath::Max(0, StageIndex);
-    const float DifficultyTime = Difficulty == 0 ? 1.18f : Difficulty == 2 ? 0.88f : 1.0f;
-    State.StageTime = StageTimeBudget(State.Stage) * DifficultyTime;
-    State.Travel = 0.0;
-    State.Speed = 0.0f;
-    State.Paddle = FVector2D::ZeroVector;
-    State.Ball = FVector2D(NextSignedUnit() * 0.22f, NextSignedUnit() * 0.18f);
+    physique::trip_repartir(State, bKeepScore);
+    State.Ball = InitialiserPalier(StageIndex);
     State.BallVelocity = FVector2D(0.48f, 0.36f);
     State.BallDepth = 0.0f;
     State.BallDepthVelocity = LaunchSpeed(State.Stage);
     State.BallSpin = FVector2D::ZeroVector;
-    State.SmoothedPaddleDelta = FVector2D::ZeroVector;
-    State.Combo = 0;
-    State.ComboTimer = 0.0f;
-    State.Score = bKeepScore ? SavedScore : 0;
-    State.Lives = bKeepScore ? SavedLives : 5;
     if (!bKeepScore)
-    {
-        // Run neuf : les etats de bonus et la grace de timeout repartent a zero.
-        State.TimeoutCount = 0;
-        State.ScoreMultiplierTime = 0.0f;
-        State.FogTime = 0.0f;
-        State.PaddleBonusScale = 1.0f;
-        State.DistanceScoreCarry = 0.0f;
-        State.bShield = false;
         State.Volleys = 0;
-        State.GlueArmTime = 0.0f;
-        State.PierceTime = 0.0f;
-        State.FastTime = 0.0f;
-        // Run neuf : la twin repart desarmee (vague 3).
-        State.bTwinActive = false;
-        State.TwinTime = 0.0f;
-        State.TwinPaddle = FVector2D::ZeroVector;
-    }
     // La balle est reposee : elle ne peut pas rester collee.
     State.bBallStuck = false;
     State.bServiceDiffere = false;
     State.StuckHoldTime = 0.0f;
-    // Les balles sont reposees dans TOUS les cas : les extras du bonus Multi
-    // ne survivent pas a un ResetStage direct. AdvanceToStage (enchainement
-    // continu) les sauve et les restaure explicitement, comme la primaire.
     State.ExtraBalls.Reset();
-    PowerUpTaken.Init(false, PowerUps.Num());
 }
 
 void FRicocheySimulation::RegisterGateHit(const bool /*bGodMode*/)
@@ -1192,101 +1088,32 @@ void FRicocheySimulation::RegisterGateHit(const bool /*bGodMode*/)
 
 void FRicocheySimulation::RegisterGatePass()
 {
-    ++State.Combo;
-    State.ComboTimer = 3.0f;
-    State.Score += Gain(ScoreFerro() ? 20 + FMath::Min(State.Combo, 5) * 3 : 100 + State.Combo * 25);
+    physique::trip_points_porte(State, ScoreFerro());
     Emit(ERicocheySimEvent::GatePass, 0.40f);
 }
 
 void FRicocheySimulation::RegisterBrickDamage(const bool bBroken)
 {
-    // Bareme de l'oracle : 75 points par impact de brique, 100 a la casse.
-    State.Score += Gain(ScoreFerro() ? (bBroken ? 12 : 6) : (bBroken ? 100 : 75));
+    physique::trip_points_brique(State, ScoreFerro(), bBroken);
 }
 
 int32 FRicocheySimulation::BonusTemps() const
 {
-    const int32 Secondes = FMath::Max(0, FMath::FloorToInt(State.StageTime));
-    return ScoreFerro() ? FMath::Min(Secondes, 25) * 2 : Secondes * 100;
+    return physique::trip_bonus_temps(State.StageTime, ScoreFerro());
 }
 
 void FRicocheySimulation::AdvanceToStage(const int32 StageIndex,double avance)
 {
-    // Passage de stage vivant (game.gd:743-754) : les secondes restantes
-    // rapportent 100 points chacune (sans x2), 35 % du reliquat est reporte
-    // (plafonne a 12 s), et la fin de chapitre recharge les vies jusqu'a 5.
-    const int32 CompletedStage = State.Stage;
-    State.Score += BonusTemps();
-    const float Carryover = FMath::Clamp(FMath::FloorToFloat(State.StageTime * 0.35f), 0.0f, 12.0f);
-
-    // ENCHAINEMENT CONTINU (16/07 : les niveaux s'enchainent, sans
-    // nouvelle scene) : dans l'oracle, stage() derive de
-    // playerZ — on TRAVERSE la frontiere en vol. La balle, la raquette,
-    // l'avance et le combo survivent au passage ; seul le decor change.
-    const FVector2D SavedBall = State.Ball;
-    const FVector2D SavedBallVelocity = State.BallVelocity;
-    const float SavedBallDepth = State.BallDepth;
-    const float SavedBallDepthVelocity = State.BallDepthVelocity;
-    const FVector2D SavedBallSpin = State.BallSpin;
-    const FVector2D SavedPaddle = State.Paddle;
-    const FVector2D SavedSmoothedDelta = State.SmoothedPaddleDelta;
-    const float SavedSpeed = State.Speed;
-    const int32 SavedVolleys = State.Volleys;
-    const int32 SavedCombo = State.Combo;
-    const float SavedComboTimer = State.ComboTimer;
-    const bool bSavedStuck = State.bBallStuck;
-    const bool bSavedService = State.bServiceDiffere;
-    const float SavedStuckHold = State.StuckHoldTime;
-    // Vague 3 : les extras traversent la frontiere en vol comme la primaire.
-    // La twin (bTwinActive/TwinTime/TwinPaddle) n'est PAS touchee par
-    // ResetStage(bKeepScore=true) : elle survit sans sauvegarde.
-    TArray<FRicocheySimExtraBall> SavedExtraBalls = State.ExtraBalls;
-
-    const int32 SavedScore = State.Score;
-    const int32 SavedLives = State.Lives;
-    ResetStage(StageIndex, true);
+    // En vol, toutes les boules, la Colle, les vitres et la série traversent
+    // la frontière. Ne pas réinitialiser la partie pour la restaurer ensuite.
+    const float report = physique::trip_fin_palier(State, ScoreFerro(), State.Stage);
+    InitialiserPalier(StageIndex);
     State.Travel = avance;
-    State.Score = SavedScore;
-    State.Lives = SavedLives;
-    State.StageTime += Carryover;
-
-    State.Ball = SavedBall;
-    State.BallVelocity = SavedBallVelocity;
-    State.BallDepth = SavedBallDepth;
-    State.BallDepthVelocity = FMath::Clamp(
-        SavedBallDepthVelocity, -BallSpeedCap(State.Stage), BallSpeedCap(State.Stage));
-    State.BallSpin = SavedBallSpin;
-    State.Paddle = SavedPaddle;
-    State.SmoothedPaddleDelta = SavedSmoothedDelta;
-    State.Speed = SavedSpeed;
-    State.Volleys = SavedVolleys;
-    State.Combo = SavedCombo;
-    State.ComboTimer = SavedComboTimer;
-    // Les timers de bonus (colle armee, perce, fast) traversent la frontiere
-    // avec le reste de l'etat vivant — ils sont deja preserves par
-    // ResetStage(bKeepScore=true) ; seule la balle collee est relachee par
-    // le repositionnement, on lui rend son etat.
-    State.bBallStuck = bSavedStuck;
-    State.bServiceDiffere = bSavedService;
-    State.StuckHoldTime = SavedStuckHold;
-    // Extras re-injectes avec le meme clamp de profondeur que la primaire :
-    // le plafond du nouveau stage s'applique a toutes les balles.
-    State.ExtraBalls = MoveTemp(SavedExtraBalls);
-    for (FRicocheySimExtraBall& Extra : State.ExtraBalls)
-    {
-        Extra.BallDepthVelocity = FMath::Clamp(
-            Extra.BallDepthVelocity, -BallSpeedCap(State.Stage), BallSpeedCap(State.Stage));
-    }
-
-    // Recovery de campagne : chapitre de 4 stages termine -> +2 vies jusqu'au
-    // stage 10, +1 jusqu'au 20, plus rien ensuite ; jamais au-dela de 5 ni de
-    // reduction d'un stock superieur.
-    const int32 CompletedNumber = CompletedStage + 1;
-    if (CompletedNumber % 4 == 0 && State.Lives < 5)
-    {
-        const int32 RecoveryGain = CompletedNumber <= 10 ? 2 : CompletedNumber <= 20 ? 1 : 0;
-        State.Lives = FMath::Min(5, State.Lives + RecoveryGain);
-    }
+    State.StageTime += report;
+    const float plafond = BallSpeedCap(State.Stage);
+    State.BallDepthVelocity = FMath::Clamp(State.BallDepthVelocity, -plafond, plafond);
+    for (auto& extra : State.ExtraBalls)
+        extra.BallDepthVelocity = FMath::Clamp(extra.BallDepthVelocity, -plafond, plafond);
 }
 
 void FRicocheySimulation::RegisterRunWin()
@@ -1310,7 +1137,7 @@ void FRicocheySimulation::ResolveExtraBallLongitudinalHit(
     auto& extra=State.ExtraBalls[ExtraIndex];
     const auto choc=physique::choc(*this,WorldHalfExtents,AbsoluteCenterDepth,bReflectForward);
     physique::trip_obstacle(extra.BallDepth,extra.BallDepthVelocity,choc,bBumper,true);
-    if (bBumper) State.Score+=ScoreFerro()?3:50;
+    if (bBumper) physique::trip_points_butoir(State, ScoreFerro());
 }
 
 float FRicocheySimulation::ProximityReturn(const float Speed, const double AbsolutePlaneDepth) const
@@ -1323,7 +1150,7 @@ void FRicocheySimulation::ResolveObstacleLongitudinalHit(
 {
     const auto choc=physique::choc(*this,WorldHalfExtents,AbsoluteCenterDepth,bReflectForward);
     physique::trip_obstacle(State.BallDepth,State.BallDepthVelocity,choc,bBumper,false);
-    if (bBumper) State.Score+=ScoreFerro()?3:50;
+    if (bBumper) physique::trip_points_butoir(State, ScoreFerro());
     ++State.Bounces;
     Emit(bBumper ? ERicocheySimEvent::BumperHit : ERicocheySimEvent::ObstacleHit, bBumper ? 0.92f : 0.80f);
 }

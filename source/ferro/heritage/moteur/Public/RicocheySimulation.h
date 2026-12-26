@@ -156,6 +156,15 @@ struct RICOCHEY_API FRicocheyMouvement
     float FastTime = 0.0f;
     float StageTime = 140.0f;
     int32 TimeoutCount = 0;        // cumulatif par run : grace des stages 1-2
+    int32 Lives = 5;
+    float PaddleBonusScale = 1.0f; // bigger/smaller (x1.3 / x0.75)
+    bool bShield = false;          // absorbe la prochaine perte de vie
+    // Raquette jumelle du bonus Twin (game.gd:1620-1624) : suit la balle la
+    // plus proche du plan raquette (game.gd:920-932) et renvoie NU pendant
+    // 14 s (TWIN_TIME oracle). TwinPaddle est normalisee comme Paddle.
+    bool bTwinActive = false;
+    float TwinTime = 0.0f;
+    FVector2D TwinPaddle = FVector2D::ZeroVector;
 };
 
 struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
@@ -167,7 +176,6 @@ struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
     float BallDepthVelocity = 1120.0f;
     int32 Bounces = 0;
     int32 Stage = 0;
-    int32 Lives = 5;
     uint32 RandomState = 1u;
     ERicocheyRunMode Mode = ERicocheyRunMode::Episode1;
     // --- Bases portees de l'oracle Godot (vague 1) ---
@@ -175,8 +183,6 @@ struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
     bool bBallStuck = false;
     bool bServiceDiffere = false; // Position d'attente, pas une bille en vol.
     bool bAdvanceWasHeld = false; // front montant d'AVANCE (relance collee)
-    float PaddleBonusScale = 1.0f; // bigger/smaller (x1.3 / x0.75)
-    bool bShield = false;          // absorbe la prochaine perte de vie
     // --- Feel de l'oracle (vague 2) ---
     FVector2D BallSpin = FVector2D::ZeroVector;          // effet persistant (PAD_SPIN 4.2, decay 0.965/tick)
     int32 Volleys = 0;             // prises raquette (parite du coup anti-blocage)
@@ -185,12 +191,6 @@ struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
     // defaut : les scenarios single-ball gardent leurs empreintes actuelles.
     // Le pawn ne rend encore QUE la primaire (rendu des extras = phase B).
     TArray<FRicocheySimExtraBall> ExtraBalls;
-    // Raquette jumelle du bonus Twin (game.gd:1620-1624) : suit la balle la
-    // plus proche du plan raquette (game.gd:920-932) et renvoie NU pendant
-    // 14 s (TWIN_TIME oracle). TwinPaddle est normalisee comme Paddle.
-    bool bTwinActive = false;
-    float TwinTime = 0.0f;
-    FVector2D TwinPaddle = FVector2D::ZeroVector;
 };
 
 enum class ERicocheyBareme : uint8 { Oracle=1, Ferro=2 };
@@ -364,7 +364,7 @@ private:
     void ApplyMagnets(float Dt);
     void CollectPowerUps(int32 contact=-1);
     bool RamassageBille=false;
-    int32 Gain(int32 Points) const { return State.ScoreMultiplierTime > 0.0f ? Points * 2 : Points; }
+    FVector2D InitialiserPalier(int32 StageIndex);
     uint32 NextRandom();
     float NextSignedUnit();
     // Physique commune primaire/extra (vague 3) : spin, derive laterale,

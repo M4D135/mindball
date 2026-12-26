@@ -35,13 +35,33 @@ static void matiere(float3 p, float3 n, int id, thread const RcCtx& c, thread Rc
     else if (id == 7) { m.couleur = float3(.52f, .96f, .86f); m.lueur = .40f; m.brillant = 1.f; m.peau = 1.f; } else { m.couleur = float3(1.f, .90f, .56f); m.lueur = 1.2f; }
 }
 static float3 ev_sol(float2 u) { float ht = 0.f; float2 g = float2(0); for (int k = 0; k < 3; ++k) { const float e = k == 0 ? 256.f : k == 1 ? 128.f : 64.f; const float2 v = u / e, i = floor(v), o = v - i - .5f - .22f * (float2(rc_hash2(i + 9.f), rc_hash2(i + 21.f)) - .5f); const float R = length(o) / (.18f + .16f * rc_hash2(i + 3.f)); const float s = R < 1.f ? (R * R - 1.f) : 0.f, b = exp(-pow((R - 1.02f) * 6.f, 2.f)); ht += s * .5f + b * .4f; g += normalize(o + 1e-4f) * (R < 1.f ? 1.5f * R : 0.f) - normalize(o + 1e-4f) * b * (R > 1.02f ? 1.6f : -1.f) * .6f; } const float3 N = normalize(float3(-g.x * .55f, 1.f, -g.y * .55f)); const float l = saturate(dot(N, normalize(float3(-.62f, .42f, .40f)))); return mix(float3(.30f, .30f, .42f), float3(.66f, .62f, .68f), rc_bruit(float3(u * .09f, 1.f))) * (.14f + 1.05f * l) * (1.f - .25f * saturate(-ht)); }
+// Fixer la place des étoiles dans leur case et la hauteur des maisons.
+// Une infime variation du sinus entre cartes déplaçait des étoiles entières.
+static uint ev_graine(int2 caseCiel) {
+    uint n = uint(caseCiel.x) * 40503u + uint(caseCiel.y) * 30011u + 7919u;
+    n ^= n >> 16;
+    n *= 0x7feb352du;
+    n ^= n >> 15;
+    n *= 0x846ca68bu;
+    return n ^ (n >> 16);
+}
 static float3 decor(float3 p, float3 n, float3 r, thread const RcCtx& c) { // une lune, un ciel de velours, notre petite ville sous ses cloches
     const float z = p.z + c.a, t = c.temps; const float h = -r.y / max(length(r.xz), .05f), az = atan2(r.x, r.z); float3 col = mix(float3(.055f, .035f, .13f), float3(.012f, .010f, .040f), saturate(h * 1.1f)); col += float3(.22f, .10f, .34f) * .55f * pow(saturate(rc_nuage(float3(az * 2.6f, h * 3.f, 4.f)) * 1.5f - .35f), 2.f);
-    for (int k = 0; k < 2; ++k) { const float e = k ? 34.f : 19.f; const float2 u = float2(az, h) * e, i = floor(u); const float s = rc_hash2(i + 5.f * float(k)); if (s > .86f) col += mix(float3(1.f, .86f, .70f), float3(.72f, .86f, 1.f), rc_hash(s * 91.f)) * smoothstep(.16f, .02f, length(u - i - .3f - .4f * float2(rc_hash(s * 17.f), rc_hash(s * 53.f)))) * (.55f + .45f * sin(1.4f * t + s * 60.f)); }
+    for (int k = 0; k < 2; ++k) {
+        const float e = k ? 34.f : 19.f;
+        const float2 u = float2(az, h) * e, i = floor(u);
+        const float s = rc_hash2(i + 5.f * float(k));
+        if (s > .86f) {
+            const uint g = ev_graine(int2(i) + int2(5 * k));
+            const float2 place = float2(float(g & 1023u), float((g >> 10) & 1023u)) * (1.f / 1024.f);
+            const float3 teinte = mix(float3(1.f, .86f, .70f), float3(.72f, .86f, 1.f), float(g >> 20) * (1.f / 4096.f));
+            col += teinte * smoothstep(.16f, .02f, length(u - i - .3f - .4f * place)) * (.55f + .45f * sin(1.4f * t + s * 60.f));
+        }
+    }
     { const float2 u = float2(az + .52f, h - .40f); const float R = length(u) / .27f; if (R < 1.f) { const float3 s = float3(u / .27f, sqrt(1.f - R * R)); const float g = rc_nuage(float3(s.x * 1.4f + .02f * t, s.y * 4.6f, 2.f) + .5f * rc_nuage(s * 2.f)); col = mix(mix(float3(.96f, .54f, .34f), float3(.98f, .86f, .62f), smoothstep(.35f, .65f, g)), float3(.62f, .26f, .52f), smoothstep(.55f, .8f, g)) * (.10f + .95f * saturate(dot(s, normalize(float3(.72f, .30f, .55f))))); } else col += float3(.80f, .44f, .54f) * .16f * exp(-(R - 1.f) * 7.f); const float2 a = rc_tour(u, -.38f) / .27f; const float A = length(a * float2(1.f, 4.4f)); if (A > 1.30f && A < 2.05f && (R > 1.f || a.y < 0.f)) col = mix(col, mix(float3(.92f, .78f, .60f), float3(.50f, .42f, .62f), rc_bruit(float3(A * 15.f, 1.f, 1.f))), .72f * step(abs(A - 1.72f), .32f)); }
     const float cr = .055f + .035f * rc_nuage(float3(az * 6.f, 0, 7.f)) + .025f * rc_bruit(float3(az * 25.f, 0, 1.f)); if (h < cr) col = float3(.13f, .13f, .21f) * (.55f + .8f * smoothstep(cr - .05f, cr, h));
     if (h <= 0.f && r.y > .003f) { const float s = max(0.f, (257.f - p.y) / r.y), d = length((p + r * s).xz); col = mix(ev_sol(float2(p.x + r.x * s, z + r.z * s)), float3(.20f, .18f, .30f), smoothstep(900.f, 5200.f, d)); }
-    if (abs(n.x) > .5f && p.y > 60.f) { const float i = floor(z / 256.f), f = (fract(z / 256.f) - .5f) * 256.f; const float2 u = float2(f, p.y - 257.f); const float R = length(u * float2(1.f, 1.12f)) - 98.f; if (R < 0.f) { const float b = floor(f / 16.f), H = 26.f + 58.f * rc_hash(b + i * 13.f) * smoothstep(96.f, 20.f, abs(f)); float3 v = float3(.05f, .08f, .15f) + float3(.12f, .30f, .36f) * smoothstep(-40.f, 0.f, R); if (-u.y < H) { v = float3(.10f, .10f, .20f); const float2 w = float2(fract(f / 16.f) * 3.f, -u.y / 9.f), wi = floor(w), wf = fract(w); if (all(wf > .25f) && all(wf < .75f) && rc_hash2(wi + b * 7.f) > .35f) v = mix(float3(1.f, .78f, .38f), float3(.50f, .94f, 1.f), step(.7f, rc_hash2(wi + b))); } col = v + float3(.60f, .92f, 1.f) * (.55f * smoothstep(-5.f, 0.f, R) + .25f * smoothstep(9.f, 0.f, abs(length(u - float2(-38, -58)) - 12.f))); } }
+    if (abs(n.x) > .5f && p.y > 60.f) { const float i = floor(z / 256.f), f = (fract(z / 256.f) - .5f) * 256.f; const float2 u = float2(f, p.y - 257.f); const float R = length(u * float2(1.f, 1.12f)) - 98.f; if (R < 0.f) { const float b = floor(f / 16.f), H = 26.f + 58.f * (float(ev_graine(int2(int(b), int(i))) >> 16) * (1.f / 65536.f)) * smoothstep(96.f, 20.f, abs(f)); float3 v = float3(.05f, .08f, .15f) + float3(.12f, .30f, .36f) * smoothstep(-40.f, 0.f, R); if (-u.y < H) { v = float3(.10f, .10f, .20f); const float2 w = float2(fract(f / 16.f) * 3.f, -u.y / 9.f), wi = floor(w), wf = fract(w); if (all(wf > .25f) && all(wf < .75f) && rc_hash2(wi + b * 7.f) > .35f) v = mix(float3(1.f, .78f, .38f), float3(.50f, .94f, 1.f), step(.7f, rc_hash2(wi + b))); } col = v + float3(.60f, .92f, 1.f) * (.55f * smoothstep(-5.f, 0.f, R) + .25f * smoothstep(9.f, 0.f, abs(length(u - float2(-38, -58)) - 12.f))); } }
     if (n.z < -.5f) { const float2 b = p.xy - float2(0, -232); const float d = rc_nombre(b / 13.f, int(c.b), 6) * 13.f; col = mix(col, float3(.96f, .98f, 1.f), smoothstep(1.f, -1.f, d)); col += float3(.40f, .60f, 1.f) * .16f * exp(-max(d, 0.f) / 12.f); }
     const float2 e = p.xy / float2(459, 257); const float ec = n.z < -.5f ? 1.f : 0.f; col = mix(col, col * (.55f + .75f * ev_bande(p.y)), .55f); col *= 1.f - .10f * ec * step(.5f, fract(p.y / 6.f)); (void)e; return col;
 }

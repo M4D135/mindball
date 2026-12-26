@@ -726,6 +726,9 @@ impl Moteur {
             cmd.waitUntilCompleted();
         }
         self.en_vol.push(cmd.clone());
+        if matches!(cible, Cible::HorsEcran) && cmd.status() != MTLCommandBufferStatus::Completed {
+            return Err("Échec du rendu hors écran".into());
+        }
         let Some(memoire) = pixels else {
             return Ok(None);
         };

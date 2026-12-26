@@ -22,8 +22,8 @@ unsafe extern "C" {
 const MATERIAU_HUD: isize = 13;
 /// `NSVisualEffectBlendingModeWithinWindow`.
 const MELANGE_DANS_FENETRE: isize = 1;
-/// `NSTextAlignmentCenter`.
-const CENTRE: isize = 1;
+/// `NSTextAlignmentCenter` sur macOS (ABI non iOS : Right = 1, Center = 2).
+const CENTRE: isize = 2;
 
 fn teal(alpha: f64) -> Objet {
     unsafe {

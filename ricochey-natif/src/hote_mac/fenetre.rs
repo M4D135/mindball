@@ -614,7 +614,10 @@ fn executer(demarrage: Demarrage) -> Resultat<i32> {
         };
         jeu.changer(|e| e.route_voyage_v3 = true);
         for _ in 0..4 {
-            autoreleasepool(|_| jeu.dessiner(Sortie::HorsEcran { capturer: false }))?;
+            if let Err(_) = autoreleasepool(|_| jeu.dessiner(Sortie::HorsEcran { capturer: false }))
+            {
+                return Err(Arret::Code(3));
+            }
         }
         let ok = jeu.images() == 4
             && jeu.etat().ecran == crate::menu_mac::Ecran::Titre

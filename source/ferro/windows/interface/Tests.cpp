@@ -68,6 +68,11 @@ static void verifierBoutons(){
     verifier(L"COMFORT: OFF",7521);
     verifier(L"REINICIAR",5144);
     verifier(L"CONFORT: SÍ",6335);
+    verifier(L"Étape 1/8",4520);
+    verifier(L"Etapa 4/8",4520);
+    verifier(L"Stage 8/8",4521);
+    assert(!ui::toile::pasBouton(L"Étape 9/8",20.,pas)&&pas.empty());
+    assert(!ui::toile::pasBouton(L"Stage 1/9",20.,pas)&&pas.empty());
     assert(!ui::toile::pasBouton(L"Carnet",20.,pas)&&pas.empty());
     assert(!ui::toile::pasBouton(L"RE\u0301",20.,pas)&&pas.empty());
 }

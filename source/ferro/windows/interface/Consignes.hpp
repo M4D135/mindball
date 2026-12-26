@@ -50,14 +50,20 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
 }
 
 // Même centrage dans la boîte du bouton et même progression des origines
-// que sur Mac. Seules les capitales latines des libellés sont concernées.
+// que sur Mac. Les trois traductions de l’étape ont les mêmes avances,
+// à un millième de corps près sur le S initial de Stage.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
     constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
     pas.clear();
+    const bool etape=texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'
+        && texte.substr(7)==L"/8" && (texte.starts_with(L"Étape ")
+        || texte.starts_with(L"Stage ") || texte.starts_with(L"Etapa "));
+    constexpr int pasEtape[]{648,352,574,611,574,278,556,371,556};
     int position=0, avance=0;
     for(size_t i=0;i<texte.size();++i){
         const wchar_t c=texte[i];
-        if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
+        if(etape) avance+=pasEtape[i]+(i==0&&c==L'S');
+        else if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
         else if(c==L' '||c==L':') avance+=278;
         else if(c==L'Í') avance+=295;
         else {pas.clear();return 0;}

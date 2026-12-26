@@ -4,9 +4,6 @@ on:
     branches: [travail/couloir-trip-windows]
 permissions:
   contents: read
-concurrency:
-  group: trip-controle-pc
-  cancel-in-progress: true
 jobs:
   nuanceurs:
     runs-on: windows-2022
@@ -27,12 +24,14 @@ jobs:
           $erreurs = 0
           foreach ($nom in $fichiers.Keys) {
             $p = $fichiers[$nom]
+            $debut = Get-Date
             $messages = & $fxc.FullName /nologo /O1 /E $p.entree /T $p.profil /Fo essai.cso "hlsl/$nom" 2>&1
             if ($LASTEXITCODE) {
               Write-Host "ECHEC $nom"
               $messages | Select-String 'error|fatal' | Select-Object -First 8 | ForEach-Object { Write-Host $_ }
               $erreurs++
             }
+            Write-Host "$nom $([math]::Round(((Get-Date) - $debut).TotalSeconds, 2)) s"
           }
           Write-Host "$($fichiers.Count - $erreurs) / $($fichiers.Count)"
           if ($erreurs) { exit 1 }
@@ -61,6 +60,19 @@ jobs:
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/mac/Trip.app"
           cd "$RUNNER_TEMP"
           tar cf pc.tar Trip
+      - name: Vérifier la disponibilité de Metal pour la comparaison
+        run: |
+          cd "$RUNNER_TEMP"
+          echo 'import Metal
+          exit(MTLCreateSystemDefaultDevice() == nil ? 1 : 0)' > metal.swift
+          if swift metal.swift; then
+            export TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
+            mkdir images-mac
+            mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4' 640 360
+            tar rf pc.tar images-mac
+          else
+            echo "Pas de périphérique Metal sur cette machine."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: controle-intermediaire
@@ -81,6 +93,8 @@ jobs:
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:TRIP_POSES_AVANCE = '12'
+          $env:TRIP_PLEINE = '1'
+          $env:TRIP_SECTION = '3'
           $env:TRIP_LANGUE = 'fr'
           python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'], check=True, timeout=360)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -102,11 +116,27 @@ jobs:
             Write-Host "$($f.Name) $($palette.Count) couleurs échantillonnées"
             if ($palette.Count -lt 40) { throw "Rendu vide" }
           }
+          if (Test-Path images-mac) {
+            foreach ($f in Get-ChildItem 'poses/*.png') {
+              $win = [System.Drawing.Bitmap]::new($f.FullName)
+              $mac = [System.Drawing.Bitmap]::new((Resolve-Path "images-mac/$($f.Name)").Path)
+              $diff = 0
+              for ($x = 0; $x -lt $win.Width; ++$x) {
+                for ($y = 0; $y -lt $win.Height; ++$y) {
+                  if ($mac.GetPixel($x,$y).ToArgb() -ne $win.GetPixel($x,$y).ToArgb()) { ++$diff }
+                }
+              }
+              $mac.Dispose()
+              $win.Dispose()
+              Write-Host "$($f.Name) $diff pixels différents"
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: vues-direct3d
           path: |
             poses/*.png
             pilote/*.png
+            images-mac/*.png
           retention-days: 3
           if-no-files-found: error

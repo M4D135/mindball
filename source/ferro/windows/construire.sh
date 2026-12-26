@@ -29,6 +29,6 @@ p="$f/heritage/moteur"
     "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp \
     "$tmp/icone.o" "$tmp/semis/$target/release/libsemis.a" \
     -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32 \
-    -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -o "$bin/Trip.exe"
+    -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$bin/Trip.exe"
 mv "$bin" "$out"
 echo "$out/Trip.exe"

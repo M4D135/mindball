@@ -420,8 +420,8 @@ static NSCursor* flecheVide(){
         };
         const bool ouvre=presser(avertissement::OuvrirCarnet)&&etat.avertissement==avertissement::Carnet&&etat.ecran==E::Fin;
         [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.02)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.02)];tourner(.05,@"carnet-fin");
-        const bool reste=etat.avertissement==avertissement::Carnet&&etat.ecran==E::Fin,ferme=presser(avertissement::Fermer)&&!etat.avertissement&&etat.ecran==E::Fin;
-        dire("le carnet s'ouvre et se referme sur le panneau de fin, sans relancer la partie",ouvre&&reste&&ferme);
+        const bool carnetAffiche=etat.avertissement==avertissement::Carnet&&etat.ecran==E::Fin,ferme=presser(avertissement::Fermer)&&!etat.avertissement&&etat.ecran==E::Fin;
+        dire("le carnet s'ouvre et se referme sur le panneau de fin, sans relancer la partie",ouvre&&carnetAffiche&&ferme);
     }
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.9)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.9)];tourner(.05);
     dire("un clic recommence, une fois le panneau vu",tropTot&&etat.ecran==E::Jeu&&e.phase==P::Sobre&&partie.etat().bBallStuck);

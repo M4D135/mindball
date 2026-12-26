@@ -762,6 +762,9 @@ static NSCursor* flecheVide(){
         }
     }
     if(etat.ecran==ui::Ecran::Jeu)[self agir:{ui::Action::Pause}];
+    // Dans --photos seulement, comparer le panneau opaque de deux machines
+    // sans modifier leurs préférences ni désactiver la réduction de transparence.
+    if(std::getenv("TRIP_PHOTOS_OPAQUE"))panneauPose=imagetrip::Panneau::Opaque;
     for(int i=0;i<24;++i){
         if(i==23)photoEssai=nommer(etat.ecran==ui::Ecran::Pause?@"-pause":@"-fin");
         [self drawInMTKView:self];

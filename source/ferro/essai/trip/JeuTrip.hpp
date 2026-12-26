@@ -48,9 +48,7 @@ inline constexpr humain::Depart kDepart{1150.f, humain::kDepartSouris.vitre, hum
 inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du jeu sans rebond
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
-// Il avance tout seul, toujours. Doigt appuyé, il va plus vite ; un anneau le lance. Plus rien ne l'arrête : les murs s'ouvrent.
-inline constexpr float kAvance = 380.f, kAvanceVite = 950.f, kRuee = 2400.f; // cm/s
-inline constexpr float kReprend = 2200.f, kPousse = 6000.f;                  // cm/s² : pour changer d'allure ; lancé par un anneau
+inline constexpr float kRuee = 2400.f; // cm/s, pour le champ de vision pendant la ruée
 inline constexpr float kDureeRuee = 1.12f;   // s de lancée par anneau
 // Un mur s'ouvre quand la boule le touche, ou de lui-même quand le joueur en est là (cm devant la vitre).
 inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; // s ; cm ; cm/s : au-delà, tout ce qu'il touche éclate
@@ -79,21 +77,10 @@ inline constexpr float kPauseObjets = 2.5f;  // s entre deux venues
 using trip::kChoixVol;                       // part du vol où ils paraissent ; la vitre revient en même temps
 inline constexpr float kDepartVol = 2600.f, kVitesseVol = 650.f; // cm devant la vitre, cm/s : quatre secondes pour choisir
 inline constexpr float kPauseService = .18f; // s avant le service après un sommet
-inline constexpr float kVolPrisme = 2400.f;  // cm/s : envol vite et large, quand le couloir ne se voit plus
-inline constexpr float kVolPrismeVu = 700.f; // cm/s : tant que ses cristaux se voient, au début et au retour : plus vite, ils clignotent (outils/eclairs.sh)
-inline constexpr float kVolPrismeConfort = 1000.f; // cm/s : en Confort le couloir reste à l'image pendant tout l'envol
-inline constexpr float kVolDub = 420.f;      // cm/s : on plane
-inline constexpr float kVolEnfer = 900.f;    // cm/s : on tombe, sans aller vite
 inline constexpr float kReculFin = 7000.f;   // cm : couloir vide remis derrière le joueur pour la fin
 // À la prise d'un objet, le temps s'étire : la boule ralentit d'un coup, puis reprend son allure en douceur. En partie réelle,
 // trois boules manquées sur huit l'ont été 0,5 à 1,6 s après une prise : le monde change et l'œil perd la boule.
-inline constexpr float kEtireMin = .30f;     // part de l'allure de la boule, au plus lent
 inline constexpr float kEtireTenue = .75f, kEtireReprise = 1.15f; // s : au plus lent, puis retour à l'allure
-inline float etirer(float age) {             // age : s depuis la prise (négatif : aucune)
-    if (age < 0.f || age >= kEtireTenue + kEtireReprise) return 1.f;
-    const float u = std::clamp(age <= kEtireTenue ? 1.f - age / .12f : (age - kEtireTenue) / kEtireReprise, 0.f, 1.f);
-    return kEtireMin + (1.f - kEtireMin) * u * u * (3.f - 2.f * u);
-}
 inline constexpr float kOuverture = 5.f;     // à l'envol, chaque ouverture grandit jusqu'à dégager tout le couloir
 inline constexpr float kPassageMonte = .12f, kPassageTombe = .55f; // s : un mur s'ouvre, son bord s'éclaire une fois, puis s'éteint
 inline constexpr float kFonduJumelle = .12f; // s : une vitre jumelle vient et s'en va en fondu court. Elle renvoie dès qu'elle
@@ -271,15 +258,6 @@ inline float eclatPassage(const Etat& t) {
     if (t.passage < 0) return 0.f;
     const float k = t.passage < kPassageMonte ? t.passage / kPassageMonte : std::max(0.f, 1.f - (t.passage - kPassageMonte) / kPassageTombe);
     return k * k * (3.f - 2.f * k);
-}
-
-// Vitesse de l'envol du Prisme : lente tant que l'onde n'a pas ouvert le couloir, vite quand il n'y a plus que la fleur,
-// de nouveau lente avant que le couloir ne revienne.
-inline float volPrisme(const trip::Etat& e) {
-    if (enConfort()) return kVolPrismeConfort;
-    if (e.phase != trip::Phase::Envol) return kVolPrismeVu;
-    const auto lisse = [](float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); };
-    return kVolPrismeVu + (kVolPrisme - kVolPrismeVu) * lisse((e.envol - .10f) / .15f) * (1.f - lisse((e.envol - .50f) / .14f)); // il peut se poser dès 0,68
 }
 
 struct Paire { std::uint32_t gauche, droite; };

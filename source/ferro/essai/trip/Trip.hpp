@@ -211,17 +211,10 @@ inline float niveauAu(const Etat& e, float x, float y, float z) {
 // Dub : le temps ralentit. Prisme : la vitre a des jumelles en miroir.
 // Enfer : il fait noir, la boule est la seule lumière, et la Chose du fond
 // avance quand la boule ne l'éclaire pas.
-inline float facteurBoule(const Etat& e) {
-    if (e.phase == Phase::Penombre) return .85f;
-    if (e.phase != Phase::Montee) return 1.f;
-    const float n = std::clamp(e.niveau, 0.f, 4.f);
-    if (e.genre == Genre::Enfer) return .92f; // dans le noir, un peu de temps en plus
-    return e.genre == Genre::Dub ? 1.f - .095f * n : 1.f + .02f * n; // Dub : 0,905 au cran 1, 0,62 au cran 4
-}
-inline int vitres(const Etat& e) { // vitres qui renvoient : symétriques par rapport au centre du couloir
-    if (e.genre != Genre::Prisme || e.phase != Phase::Montee) return 1;
-    return e.niveau >= 3.f ? 4 : 2;  // 2 : miroir gauche-droite ; 4 : et haut-bas
-}
+extern "C" float trip_facteur_boule(const Etat&);
+extern "C" int trip_vitres(const Etat&);
+inline float facteurBoule(const Etat& e) { return trip_facteur_boule(e); }
+inline int vitres(const Etat& e) { return trip_vitres(e); }
 
 inline float chose(const Etat& e) { return std::clamp(e.presence, 0.f, 1.f); } // où elle est vraiment
 inline float noir(const Etat& e) { // raté en Enfer : 1 pendant une demi-seconde, puis la lumière revient

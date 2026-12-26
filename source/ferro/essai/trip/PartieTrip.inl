@@ -111,53 +111,43 @@ float Partie::reculTrip(bool confort) const
     return std::min(trip::recul(e.fin),std::max(0.f,float(etat().Travel)-focale(true)-40.f));
 }
 
+namespace trip {
+struct Conduite {
+    float prise, vitesseBoule, portage, minimum, suivi, vitesse, depart;
+    bool ruee, occupe, confort, collee, lancee, avance, pousse, lancer;
+    float allure, rythme, croisiere, acceleration;
+    int vitres;
+};
+static_assert(sizeof(Conduite)==56 && offsetof(Conduite, lancee)==32 && offsetof(Conduite, vitres)==52);
+extern "C" void trip_conduire(const Etat&, Conduite&);
+}
+
 void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
 {
-    using P=trip::Phase;
+    using Lois = FRicocheySimulation::LoisTrip;
     const auto& e=trip::courant();
+    const auto& s=etat();
     auto& lois=Simulation.loisTrip();
-    const float elan=jeutrip::elanVoyages(e.voyages);
-    Trip.vitesse=jeutrip::kDepart.vitesse*elan;
-    lois.vitesse=Trip.vitesse;
-    lois.rythme=trip::facteurBoule(e);
-    if(Trip.prise>=0.f){ // il vient de prendre un objet : le temps s'étire, sans que la boule partie devant ne revienne sur lui
-        const float v=float(etat().BallDepthVelocity),lent=lois.rythme*jeutrip::etirer(Trip.prise);
-        lois.rythme=v>1.f?std::min(lois.rythme,std::max(lent,(FRicocheySimulation::LoisTrip::portage(float(etat().Speed))+lois.avanceMinimale)/v)):lent;
-    }
-    lois.vitres=trip::vitres(e);
+    trip::Conduite c{
+        Trip.prise, float(s.BallDepthVelocity), Lois::portage(s.Speed), Lois::avanceMinimale,
+        Lois::suivi(s.BallDepth), s.Speed, jeutrip::kDepart.vitesse*jeutrip::elanVoyages(e.voyages),
+        Trip.ruee>0.f, Trip.aventure.occupe(), jeutrip::enConfort(), s.bBallStuck,
+        Trip.lancee, commandes.bAdvance, commandes.bBoost, commandes.bLaunch, 0.f, 0.f, 0.f, 0.f, 0
+    };
+    trip::trip_conduire(e,c);
+    Trip.vitesse=lois.vitesse=c.allure;
+    lois.rythme=c.rythme;
+    lois.vitres=c.vitres;
     lois.abri=Trip.abri;
-    const bool vite=commandes.bAdvance||commandes.bBoost;
-    commandes.bBoost=false; // hors de son corps : pas de vaisseau, donc pas de poussée
+    lois.croisiere=c.croisiere;
+    lois.acceleration=c.acceleration;
+    Trip.lancee=c.lancee;
+    commandes.bAdvance=c.avance;
+    commandes.bBoost=c.pousse;
+    commandes.bLaunch=c.lancer;
     if(trip::horsJeu(e)){
-        // Ouverture et fin : la vitre suit la main, la boule et le couloir attendent.
-        commandes.bAdvance=commandes.bLaunch=false;
-        lois.croisiere=0.f;
-        lois.acceleration=jeutrip::kReprend;
         if(e.sortie<1.f)Simulation.etatEssai().StuckHoldTime=0.f;
-        else lois.attente=1.e9f; // plus de nouvelle boule
-        return;
-    }
-    if(!Trip.lancee&&!etat().bBallStuck)Trip.lancee=true;
-    if(e.phase==P::Envol||e.phase==P::Retour){
-        // Au sommet il est emporté : il avance seul ; à l'atterrissage il se pose en douceur.
-        const float v=e.genre==trip::Genre::Dub?jeutrip::kVolDub:e.genre==trip::Genre::Enfer?jeutrip::kVolEnfer:jeutrip::volPrisme(e);
-        const float r=e.phase==P::Retour?std::clamp(1.f-e.retour,0.f,1.f):1.f;
-        lois.croisiere=v*r*r;
-        lois.acceleration=jeutrip::kReprend;
-        commandes.bAdvance=false;
-    }else{
-        const bool ruee=Trip.ruee>0.f;
-        float c=!Trip.lancee?0.f:ruee?jeutrip::kRuee:vite?jeutrip::kAvanceVite:jeutrip::kAvance;
-        // Un tir bien placé traverse plusieurs cloisons : le couloir défile
-        // alors plus vite pour garder le prochain obstacle à portée de vue.
-        if(Trip.lancee&&!ruee&&!vite&&!Trip.aventure.occupe()){
-            const float u=FRicocheySimulation::LoisTrip::suivi(etat().BallDepth);
-            c+=(jeutrip::kAvanceVite-c)*u*u*(3.f-2.f*u);
-        }
-        if(e.genre==trip::Genre::Dub)c*=.5f*(1.f+trip::facteurBoule(e));
-        lois.croisiere=c;
-        lois.acceleration=ruee&&etat().Speed<c?jeutrip::kPousse:jeutrip::kReprend;
-        commandes.bAdvance=etat().bBallStuck&&vite;
+        else lois.attente=1.e9f;
     }
 }
 

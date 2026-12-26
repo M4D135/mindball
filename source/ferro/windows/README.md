@@ -2,7 +2,7 @@
 
 Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
 
-La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
+La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. En jeu, un appui bref sur A ou sur la gâchette droite donne le service. Un appui maintenu fait avancer le joueur. Relâchez le bouton après un changement de fenêtre pour reprendre la main. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
 Pour prendre un objet, déplacez la vitre vers son côté et touchez-le. Vous pouvez laisser passer les deux en restant au centre, même avec la vitre agrandie. En vol, laisser filer les deux objets ramène au couloir commun.
 

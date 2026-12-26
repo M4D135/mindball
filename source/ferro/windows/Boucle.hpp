@@ -46,6 +46,10 @@ struct Main {
         clic=clic&&principal;
         clicDroit=clicDroit&&secondaire;
     }
+    // Un relâchement entre deux pas n’annule pas une impulsion de service.
+    void boutonsPad(bool avance,bool pousse,bool service){
+        manette=avance;turbo=pousse;lance|=service;
+    }
     void relacher(){*this={};viseeRelative=true;}
     FRicocheyInputFrame entree() {
         FRicocheyInputFrame in{};

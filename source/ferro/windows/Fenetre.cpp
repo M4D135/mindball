@@ -147,7 +147,7 @@ class Application {
         else if(g.nouveauA&&boucle.passerOuverture())gestes.proteger();
         else {
             if(g.visee)m.pad=true;
-            m.axe=g.axe;m.manette=g.avance;m.turbo=g.turbo;
+            m.axe=g.axe;m.boutonsPad(g.avance,g.turbo,g.service);
         }
     }
     void touche(int k,bool tenue) {

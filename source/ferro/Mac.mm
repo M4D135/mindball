@@ -524,6 +524,9 @@ struct PorteGPU {
     BOOL avanceTouche,boostTouche,left,right,haut,bas;
     BOOL manetteActive,manetteAvance,manetteBoost,ancienConfirme,anciennePause;
     bool ancienRetour,ancienneActionPad,ancienneVisee,retenirA,retenirB;
+#ifdef RICOCHEY_TRIP
+    bool ancienneAvancePad,retenirAvancePad;
+#endif
     int ancienneDirection;
     FVector2D brut,lisse;
     GCController* manette;
@@ -1410,6 +1413,12 @@ struct PorteGPU {
     brut.X=std::clamp(brut.X,-1.,1.);
     brut.Y=std::clamp(brut.Y,-1.,1.);
     const bool visee=FRicocheyGamepadControls::HasDirectionalIntent(brut);
+#ifdef RICOCHEY_TRIP
+    if(!p.avanceBis)retenirAvancePad=false;
+    else if(!active||etat.ecran!=E::Jeu||(p.menu&&!anciennePause))retenirAvancePad=true;
+    const bool servicePad=p.avanceBis&&!ancienneAvancePad&&!retenirAvancePad;
+    ancienneAvancePad=p.avanceBis;
+#endif
     const bool lorsAction=p.avanceBis||p.boostBis;
     const bool a=p.a&&!ancienConfirme,b=p.b&&!ancienRetour,
                pause=p.menu&&!anciennePause, action=lorsAction&&!ancienneActionPad,
@@ -1473,10 +1482,17 @@ struct PorteGPU {
             [self agir:{A::Pause}];return;
         }
 #ifdef RICOCHEY_TRIP
-        if(a&&[self clicSortieTrip]){retenirA=true;return;} // A passe l'ouverture, comme un clic
+        if(a&&[self clicSortieTrip]){retenirA=true;retenirAvancePad=p.avanceBis;return;} // A passe l'ouverture, comme un clic
+        // Une impulsion lue entre deux pas de la simulation reste disponible,
+        // comme un clic ou Espace. Elle ne prolonge pas l'accélération.
+        if(partie.enTrip()&&((a&&!retenirA)||servicePad))lance=YES;
 #endif
         if(visee)manetteActive=YES;
+#ifdef RICOCHEY_TRIP
+        manetteAvance=(p.avanceBis&&!retenirAvancePad)||(p.a&&!retenirA);
+#else
         manetteAvance=p.avanceBis||(p.a&&!retenirA);
+#endif
         manetteBoost=p.boostBis||(p.b&&!retenirB);
         return;
     }

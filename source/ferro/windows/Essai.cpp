@@ -1,3 +1,11 @@
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#undef TEXT
+#undef interface
+#include "Manette.hpp"
+#endif
 // Exerce les commandes et les poses de l'hôte sans fenêtre, pilote audio ni carte graphique.
 #include "Poses.hpp"
 #include "../VerreUI.hpp"
@@ -198,6 +206,47 @@ int main(int argc,char** argv){
     b->avancer(1./60.);assert(b->jeu.etat().Tick==2);
     b->main.position(.75,.25);b->main.lance=true;
     const auto in=b->main.entree();assert(in.PaddleX==.5&&in.PaddleY==.5&&in.bLaunch&&!b->main.entree().bLaunch);
+#ifdef _WIN32
+    {
+        win::EvenementsPad gestes;
+        XINPUT_GAMEPAD pad{};
+        pad.bRightTrigger=200;
+        assert(!gestes.actualiser(pad,0,true).disponible);
+        const auto deja=gestes.actualiser(pad,0,true);
+        assert(deja.disponible&&!deja.service&&!deja.avance);
+        pad.bRightTrigger=0;
+        gestes.actualiser(pad,0,true);
+        pad.bRightTrigger=200;
+        const auto pression=gestes.actualiser(pad,0,true);
+        assert(pression.service&&pression.avance);
+        assert(!gestes.actualiser(pad,0,true).service);
+        pad.wButtons=XINPUT_GAMEPAD_A;
+        const auto seconde=gestes.actualiser(pad,0,true);
+        assert(seconde.service&&seconde.nouveauA&&seconde.avance);
+        gestes.proteger();
+        const auto retour=gestes.actualiser(pad,0,true);
+        assert(!retour.avance&&!retour.service);
+        pad={};gestes.actualiser(pad,0,true);
+        pad.wButtons=XINPUT_GAMEPAD_A;
+        const auto appui=gestes.actualiser(pad,0,true);
+        b->main.boutonsPad(appui.avance,appui.turbo,appui.service);
+        pad={};
+        const auto fin=gestes.actualiser(pad,0,true);
+        b->main.boutonsPad(fin.avance,fin.turbo,fin.service);
+        const auto tir=b->main.entree();
+        assert(tir.bLaunch&&!tir.bAdvance&&!b->main.entree().bLaunch);
+    }
+#endif
+    b->main.boutonsPad(true,false,true);
+    b->main.boutonsPad(false,false,false);
+    const auto bref=b->main.entree();
+    assert(bref.bLaunch&&!bref.bAdvance&&!b->main.entree().bLaunch);
+    b->main.boutonsPad(true,false,true);
+    assert(b->main.entree().bLaunch);
+    b->main.boutonsPad(true,false,false);
+    const auto maintenu=b->main.entree();
+    assert(maintenu.bAdvance&&!maintenu.bLaunch);
+    b->main.boutonsPad(false,false,false);
     // Souris à deux boutons, relâchements dans les deux ordres, perte de capture.
     for(bool principal:{false,true}) {
         b->main.clic=b->main.clicDroit=true;

@@ -245,6 +245,33 @@ static NSCursor* flecheVide(){
     dire("aucun objet ne vient pendant l'ouverture",partie.jeuTrip().aucunObjet()&&e.sortie>.05f&&e.sortie<trip::kChezLui);
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.5)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.5)];tourner(.55);
     dire("un clic passe l'ouverture sans lancer la boule",e.sortie==1.f&&partie.etat().bBallStuck);
+    // Une pression puis un relâchement sans pas intermédiaire ne doivent
+    // pas faire perdre le service, ni simuler un bouton maintenu.
+    {
+        EntreePadMac touchePad{};
+        [self routerManette:touchePad active:YES];
+        touchePad.a=true;[self routerManette:touchePad active:YES];
+        touchePad.a=false;[self routerManette:touchePad active:YES];
+        dire("manette, A bref conserve le service sans avancer",lance&&!manetteAvance);
+        lance=NO;
+        touchePad.avanceBis=true;[self routerManette:touchePad active:YES];
+        const bool depart=lance&&manetteAvance;
+        lance=NO;
+        [self routerManette:touchePad active:YES];
+        dire("manette, la gâchette tenue ne redonne pas le service",depart&&!lance&&manetteAvance);
+        touchePad.a=true;[self routerManette:touchePad active:YES];
+        dire("manette, A sert aussi pendant le maintien de la gâchette",lance&&manetteAvance);
+        lance=NO;
+        [self routerManette:touchePad active:NO];
+        [self routerManette:touchePad active:YES];
+        dire("manette, la gâchette enfoncée avant le retour au jeu reste neutralisée",!lance&&!manetteAvance);
+        [self routerManette:{} active:YES];
+        touchePad.a=false;
+        [self routerManette:touchePad active:YES];
+        dire("manette, relâcher puis presser redonne le contrôle",lance&&manetteAvance);
+        lance=NO;
+        [self routerManette:{} active:YES];
+    }
     // La souris tient la vitre ; le clic lance, garder appuyé avance.
     robotEssai=NO;
     [self mouseMoved:souris(NSEventTypeMouseMoved,.75,.25)];tourner(.1);

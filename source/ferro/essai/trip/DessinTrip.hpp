@@ -64,7 +64,7 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     // Son cadre reste clair.
     if(const float k=trip::courant().nuit;k>.001f)
         for(auto& o:sc.objets)if(int(o.pose.centre.w)==Verre)o.pose.teinte.w*=1.f-.82f*k;
-    // La vitre qui file pâlit (jeutrip::kVitreVive).
+    // La vitre qui file pâlit (effets.rs).
     if(t.vive>.001f){
         const auto& reste=enConfort()?kViveConfort:kVive;
         const auto part=[&](float r){return 1.f-(1.f-r)*t.vive;};
@@ -87,7 +87,7 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     // toujours laquelle on tient et que la boule ne s'efface jamais derrière elles :
     // un liseré deux fois plus fin et plus pâle, un verre presque invisible. (Contrôle :
     // quatre vitres pleines de 250 cm superposées effaçaient la boule dès le niveau 3.)
-    // Elles viennent et s'en vont vite (jeutrip::kFonduJumelle) : légères, elles ne
+    // Elles viennent et s'en vont vite (effets.rs) : légères, elles ne
     // changent plus la lumière de l'image, et l'on ne voit jamais une vitre qui ne renvoie pas.
     const float a0=jeu.demiRaquette(),b0=FRicocheyOriginalArtSpec::PaddleStroke*kLisereJumelle;
     constexpr float d=FRicocheyOriginalArtSpec::PaddleDepth;

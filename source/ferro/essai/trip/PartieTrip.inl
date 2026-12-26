@@ -79,7 +79,7 @@ void Partie::decalerTrip(float span)
     for(auto& a:Trip.anneaux)if(a.la)a.z-=span;
     Trip.fantome.z-=span;Trip.tour.z-=span;Trip.appelZ-=span;
     for(auto& trace:Trip.traces)trace.z-=span;
-    for(auto& m:Trip.eclats)m.z-=span;
+    jeutrip::trip_recaler_eclats(Trip.eclats.data(),span);
 }
 
 // La fin : il est aspiré en arrière. On remet du couloir vide derrière lui, on ôte
@@ -215,16 +215,7 @@ void Partie::detourTrip(jeutrip::Objet& o) const
 void Partie::eclaterTrip(float x,float y,float z,float large,float haut,float profond)
 {
     auto& t=Trip;
-    std::uint32_t g=std::uint32_t(etat().Tick)*2654435761u^std::uint32_t(int(x*7.f)+int(y*13.f)*977);
-    const auto hasard=[&]{g^=g<<13;g^=g>>17;g^=g<<5;return float(g&65535u)/65535.f;};
-    for(int i=0;i<14;++i){
-        auto& m=t.eclats[size_t(t.prochainEclat++%int(t.eclats.size()))];
-        const float a=6.2831853f*(float(i)+.7f*hasard())/14.f,r=.25f+.75f*std::sqrt(hasard());
-        const float cx=std::cos(a)*r,cy=std::sin(a)*r,fort=150.f+260.f*hasard();
-        m={x+.42f*large*cx,y+.42f*haut*cy,z+profond*(.2f+.6f*hasard()),cx*fort,cy*fort-60.f,-120.f+330.f*hasard(),
-           (.21f+.22f*hasard())*std::min(large,haut),200.f+420.f*hasard(),jeutrip::kVieEclat*(.75f+.25f*hasard()),int(3.f*hasard())%3};
-        if(hasard()>.5f)m.tour=-m.tour;
-    }
+    jeutrip::trip_eclater(t.eclats.data(),t.prochainEclat,etat().Tick,{x,y,z,large,haut,profond});
     ++t.bilan.casses;
     bonus::payer(t.aventure.bonus,1);trouvailleTrip(x,y,z);
     static const bool dire=std::getenv("TRIP_ECLATS")!=nullptr; // essais : quand les obstacles cassent, pour les photographier
@@ -346,18 +337,11 @@ void Partie::apresPasTrip()
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     // Centre de la vitre dans le repère du rendu (y vers le bas).
     const float vx=float(s.Paddle.X*std::max(40.,m.X-demi)),vy=float(-s.Paddle.Y*std::max(40.,m.Y-demi));
-    if(t.ruee>0.f)t.ruee=std::max(0.f,t.ruee-dt);
-    if(t.passage>=0.f){t.passage+=dt;if(t.passage>=kPassageMonte+kPassageTombe)t.passage=-1.f;}
-    const float butLargeur=trip::horsJeu(e)?0.f:std::clamp((s.Speed-600.f)/(kRuee-600.f),0.f,1.f);
-    t.largeur+=(butLargeur-t.largeur)*(1.f-std::exp(-dt/(butLargeur>t.largeur?.25f:.6f)));
-
-    {
-        const float but=std::clamp((std::hypot(vx-t.vitreX,vy-t.vitreY)/dt-kVitreLente)/(kVitreVive-kVitreLente),0.f,1.f);
-        t.vive+=(but-t.vive)*(1.f-std::exp(-dt/(but>t.vive?kPalitEn:kRevientEn)));
-        t.vitreX=vx;t.vitreY=vy;
-        const float avance=std::clamp((s.Speed-kAllureLente)/(kAllureVive-kAllureLente),0.f,1.f);
-        t.allure+=(avance-t.allure)*(1.f-std::exp(-dt/.25f));
-    }
+    AnimationVitre animation{t.ruee,t.passage,t.largeur,t.vive,t.vitreX,t.vitreY,t.allure};
+    static_assert(FRicocheySimulation::FixedDeltaSeconds==1./120.);
+    trip_ecran(animation,s.Speed,trip::horsJeu(e),vx,vy);
+    t.ruee=animation.ruee;t.passage=animation.passage;t.largeur=animation.largeur;
+    t.vive=animation.vive;t.vitreX=animation.vitreX;t.vitreY=animation.vitreY;t.allure=animation.allure;
 
     // 1. La règle : un vrai renvoi fait monter, un raté défait.
     bool renvoi=false;
@@ -407,10 +391,7 @@ void Partie::apresPasTrip()
             }
         }
     }
-    if(t.fantome.reste>0.f){
-        auto& f=t.fantome;
-        f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;f.reste-=dt;
-    }
+    trip_fantome(t.fantome,dt);
     {
         // Vitesse mesurée de la boule : la preuve que la loi du Dub tient.
         const bool vol=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri;
@@ -636,7 +617,7 @@ void Partie::apresPasTrip()
     }
 
     // Les obstacles : ceux que la boule casse, et ceux que la vitre traverse, partent en morceaux.
-    for(auto& m:t.eclats)if(m.reste>0.f){m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;m.vy+=260.f*dt;m.reste-=dt;}
+    trip_avancer_eclats(t.eclats.data(),dt);
     for(const auto& c:contactsVisuels()){
         if(c.genre!=ContactVisuel::Casse)continue;
         const auto* s2=c.origine.secteur==s.Stage?&stage():c.origine.secteur==s.Stage+1?suivant():nullptr;
@@ -755,10 +736,7 @@ void Partie::apresPasTrip()
         }
 
     // Les vitres jumelles : actives dès qu'elles existent, mais leur image vient en fondu.
-    for(int i=0;i<3;++i){
-        const float cible=i+1<trip::vitres(e)?1.f:0.f;
-        t.jumelles[i]+=std::clamp(cible-t.jumelles[i],-dt/kFonduJumelle,dt/kFonduJumelle);
-    }
+    trip_fondu_jumelles(t.jumelles,trip::vitres(e),dt);
 
     // 5. Ce que l'essai hors écran retient.
     auto& bilan=t.bilan;

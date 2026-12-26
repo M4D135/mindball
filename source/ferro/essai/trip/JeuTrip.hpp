@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 namespace jeutrip {
@@ -48,7 +49,6 @@ inline constexpr humain::Depart kDepart{1150.f, humain::kDepartSouris.vitre, hum
 inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du jeu sans rebond
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
-inline constexpr float kRuee = 2400.f; // cm/s, pour le champ de vision pendant la ruée
 // Un mur s'ouvre quand la boule le touche, ou de lui-même quand le joueur en est là (cm devant la vitre).
 inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; // s ; cm ; cm/s : au-delà, tout ce qu'il touche éclate
 inline float ouvreA(float allure) { return std::max({kOuvrePres, .55f * allure, allure > kFranchit ? 985.f + .5f * allure : 0.f}); }
@@ -70,14 +70,13 @@ inline constexpr float kPauseService = .18f; // s avant le service après un som
 inline constexpr float kReculFin = 7000.f;   // cm : couloir vide remis derrière le joueur pour la fin
 inline constexpr float kOuverture = 5.f;     // à l'envol, chaque ouverture grandit jusqu'à dégager tout le couloir
 inline constexpr float kPassageMonte = .12f, kPassageTombe = .55f; // s : un mur s'ouvre, son bord s'éclaire une fois, puis s'éteint
-inline constexpr float kFonduJumelle = .12f; // s : une vitre jumelle vient et s'en va en fondu court. Elle renvoie dès qu'elle
-                                             // existe et cesse dès que la règle l'ôte : on ne doit pas la voir sans qu'elle renvoie.
+// une vitre jumelle vient et s'en va en fondu court. Elle renvoie dès qu'elle
+// existe et cesse dès que la règle l'ôte : on ne doit pas la voir sans qu'elle renvoie.
 inline constexpr float kLisereJumelle = .5f; // liseré d'une jumelle, en part de celui de la vraie vitre
 inline constexpr float kClarteJumelle = .25f;// sa clarté, en part de celle de la vraie
+// Voir effets.rs pour les durées des fondus et les seuils de vitesse.
 // Une vitre qui file pâlit, comme tout ce qui bouge trop vite pour l'œil, et revient dès qu'elle ralentit : son cadre clair qui
 // balaie l'image faisait à lui seul deux à trois éclairs par seconde, plus avec quatre vitres (outils/eclairs.sh). Immobile, rien ne change.
-inline constexpr float kVitreLente = 150.f, kVitreVive = 650.f; // cm/s : elle commence à pâlir ; elle est au plus pâle
-inline constexpr float kPalitEn = .03f, kRevientEn = .12f;   // s
 // Ce qui reste alors de sa lumière (cadre, verre) et de la matière du cadre, propre à chaque mode. Normal : on ne perd jamais sa
 // raquette des yeux, même si un film repasse au-dessus de trois éclairs par seconde (décision de la direction). Confort : elle s'efface presque.
 struct VitreVive { float cadre, verre, matiere; };
@@ -89,7 +88,6 @@ inline constexpr float kLancee = .70f, kEcartVif = .12f;
 // En Enfer, dès que le joueur avance, arches et plis des murs passent devant l'œil : clair, sombre, clair, plus de trois
 // fois par seconde. Entre ces deux allures (cm/s) la lanterne quitte ce qui est tout près de l'œil (Enfer.metal, enferPres).
 // À l'arrêt, rien ne change.
-inline constexpr float kAllureLente = 300.f, kAllureVive = 900.f;
 inline constexpr float kJumelleVive = .10f, kJumelleViveOpaque = .3f; // les vitres jumelles, dans les deux modes : lumière, matière
 inline constexpr float kJumelleConfort = .5f;                         // Confort : jumelles toujours à demi transparentes
 inline constexpr float kVerreJumelle = .12f; // son verre : presque invisible, la boule passe devant tout
@@ -233,6 +231,22 @@ struct Etat {
     int raterApproche = -1;   // scénario « ratés » : approche qu'il ne regarde pas
     bool aucunObjet() const { return objets[0].genre == trip::Genre::Aucun && objets[1].genre == trip::Genre::Aucun; }
 };
+
+// Les éclats et la boule fantôme sont modifiés sur place. Les sept valeurs
+// de la vitre restent à leur emplacement habituel dans la partie.
+struct Casse { float x,y,z,large,haut,profond; };
+struct AnimationVitre { float ruee,passage,largeur,vive,vitreX,vitreY,allure; };
+static_assert(sizeof(Etat::Eclat)==40 && sizeof(Etat::Fantome)==28);
+static_assert(sizeof(Casse)==24 && sizeof(AnimationVitre)==28 && sizeof(int)==4);
+static_assert(std::tuple_size_v<decltype(Etat::eclats)> == 42 && std::extent_v<decltype(Etat::jumelles)> == 3);
+extern "C" {
+    void trip_eclater(Etat::Eclat*,int&,std::int64_t,Casse);
+    void trip_avancer_eclats(Etat::Eclat*,float);
+    void trip_recaler_eclats(Etat::Eclat*,float);
+    void trip_fantome(Etat::Fantome&,float);
+    void trip_fondu_jumelles(float*,int,float);
+    void trip_ecran(AnimationVitre&,float,bool,float,float);
+}
 
 inline bool murOuvert(const Etat& t, std::uint64_t cle) {
     for (const auto& mu : t.murs) if (mu.cle == cle) return true;

@@ -36,7 +36,7 @@ int main(int n, char** a) {
     for (auto pilote : {jeutrip::Pilote::Parfait, jeutrip::Pilote::DebutantSouris, jeutrip::Pilote::HabitueSouris}) for (bool avance : {false, true}) {
         jeutrip::piloteChoisi() = pilote;
         int renvois = 0, rates = 0, serres = 0, matiere = 0, bloquees = 0, finies = 0, sections = 0, sommets = 0;
-        int murs = 0, solides = 0, voiles = 0, rien = 0, absents = 0, premiers = 0; unsigned casses = 0;
+        int murs = 0, solides = 0, gardes = 0, voiles = 0, rien = 0, absents = 0, premiers = 0; unsigned casses = 0;
         double total = 0, attente = 0, distance = 0, arret = 0, plusCourt = 1e9;
         struct Attente { int fois = 0; double total = 0, pire = 0; }; std::map<std::string, Attente> devant; // par mur : combien d'attentes, combien de temps
         double saut = 0; int manquees[4]{}, venues[4]{}; // boules qui reviennent d'un mur, d'un obstacle, du voile ; manquées
@@ -57,6 +57,7 @@ int main(int n, char** a) {
                 j.Trip.fonce = avance;
                 const double avant = j.etat().Travel; const int section = j.etat().Stage; const double span = j.stage().Span;
                 const auto commande = j.piloteTrip(scenario);
+                const bool seule = j.etat().ExtraBalls.IsEmpty(); // à plusieurs boules, deux peuvent toucher la vitre ensemble
                 j.pas(commande);
                 const auto& s = j.etat();
                 const auto m = j.monde();
@@ -70,7 +71,7 @@ int main(int n, char** a) {
                     if (v.Type == E::PaddleMiss || (v.Type == E::PaddleCatch && v.bVraiRenvoi)) { ++venues[venue]; manquees[venue] += v.Type == E::PaddleMiss; venue = 3; }
                     if (v.Type != E::PaddleCatch || !v.bVraiRenvoi) continue;
                     ++renvois;
-                    if (t - dernier < .3) {
+                    if (t - dernier < .3 && seule) {
                         ++serres;
                         if (detail) {
                             std::printf("  serré : %s avance %d partie %d à %.2f s, %.2f s après, trajet %.0f", jeutrip::nomPilote(pilote), avance, k, t, t - dernier, s.Travel);
@@ -79,7 +80,7 @@ int main(int n, char** a) {
                             std::puts("");
                         }
                     }
-                    if (dernier > 0) plusCourt = std::min(plusCourt, t - dernier);
+                    if (dernier > 0 && seule) plusCourt = std::min(plusCourt, t - dernier);
                     dernier = t;
                 }
                 const bool vol = !s.bBallStuck && !s.bServiceDiffere && !j.Trip.abri;
@@ -107,7 +108,16 @@ int main(int n, char** a) {
                         // Il est là, tendu, et la boule le touche.
                         const double ecart = std::abs(v.z - (ce.z + r));
                         if (v.presence < .9f || ecart > 12) { ++absents; quoi = "VOILE ABSENT"; if (detail) std::printf("  voile : présence %.2f, écart %.1f, phase %d à %.2f s\n", v.presence, ecart, int(e.phase), t); }
-                    } else ++rien;
+                    } else if ([&] { // un gardien ou une salle d'arcade : ce qu'elle vient de toucher, ou ce qui est là
+                        const auto& g = j.Trip.aventure.boss; if (!g.active()) return false;
+                        const double X = s.Ball.X * (m.X - r), Y = -s.Ball.Y * (m.Y - r), Z = s.BallDepth;
+                        for (const auto& d : g.dits) if ((d.sorte == rencontre::Dit::Touche || d.sorte == rencontre::Dit::Casse) && std::abs(d.x - X) < 160 && std::abs(d.y - Y) < 160) return true;
+                        for (const auto& c : g.cibles) if (c.genre && !c.cachee) {
+                            const double k = c.tour * .01745329, co = std::abs(std::cos(k)), si = std::abs(std::sin(k)), lx = co * c.lx + si * c.ly, ly = si * c.lx + co * c.ly, de = c.marge + r + 18;
+                            if (std::abs(c.x - X) < lx + de && std::abs(c.y - Y) < ly + de && std::abs(c.z - Z) < c.lz + de + 14) return true;
+                        }
+                        return false; }()) { ++gardes; quoi = "gardien"; }
+                    else ++rien;
                     venue = mur ? 0 : solide ? 1 : 2;
                     if (premier) { premiers += mur; premier = false; }
                     if (detail > 1 || (detail && quoi[0] < 'a')) std::printf("  %s avance %d partie %d à %.2f s : demi-tour sur %s, à %.0f cm de la vitre (phase %d, x %+.2f y %+.2f)\n",
@@ -159,11 +169,11 @@ int main(int n, char** a) {
             }
             casses += j.Trip.bilan.casses;
         }
-        const int tours = murs + solides + voiles + rien;
+        const int tours = murs + solides + gardes + voiles + rien;
         std::printf("%s, « avancer » %s, %d parties de %.0f s (%.0f minutes) : %d boules sur %d renvoyées (%.1f %%), %d sommets, %d parties finies, %d sections, %.0f m\n",
             jeutrip::nomPilote(pilote), avance ? "toujours gardé" : "à sa guise", parties, duree, total / 60, renvois, renvois + rates, 100. * renvois / std::max(1, renvois + rates), sommets, finies, sections, distance / 100);
-        std::printf("    %d demi-tours au loin : %d sur un mur (%.0f %%), %d sur un obstacle (%.0f %%), %d sur le voile (%.0f %%), %d SUR RIEN, %d sur un voile absent ; premier rebond sur un mur : %d parties sur %d ; %u obstacles cassés\n",
-            tours, murs, 100. * murs / std::max(1, tours), solides, 100. * solides / std::max(1, tours), voiles, 100. * voiles / std::max(1, tours), rien, absents, premiers, parties, casses);
+        std::printf("    %d demi-tours au loin : %d sur un mur (%.0f %%), %d sur un obstacle (%.0f %%), %d sur un gardien, %d sur le voile (%.0f %%), %d SUR RIEN, %d sur un voile absent ; premier rebond sur un mur : %d parties sur %d ; %u obstacles cassés\n",
+            tours, murs, 100. * murs / std::max(1, tours), solides, 100. * solides / std::max(1, tours), gardes, voiles, 100. * voiles / std::max(1, tours), rien, absents, premiers, parties, casses);
         std::printf("    boule dans la matière %d ; parties bloquées %d ; renvois à moins de 0,3 s %d (le plus court : %.2f s) ; plus longue attente de la boule %.1f s ; arrêté devant un mur %.0f %% du temps ; le voile bouge d'au plus %.1f cm par pas devant la vitre\n",
             matiere, bloquees, serres, plusCourt, attente, 100 * arret / std::max(1., total), saut);
         std::printf("    manquées : %.1f %% des boules renvoyées par un mur, %.1f %% par un obstacle, %.1f %% par le voile\n",

@@ -25,11 +25,12 @@ inline constexpr std::array<double, 5> kBornes{.017, .020, .025, .0335, .050}; /
 enum class Ecran : int { Lancement, Jeu, Pause, Panneau };
 enum class Cause : int { Aucune, Touche, Souris, Manette, PremierPlan, SansPremierPlan };
 enum class Sorte : int { Partie, Recommencer, OuvertureRejouee, Objet, Rate, Niveau, Envol, Retour, Atterri, Sobre, Penombre, Lumiere, Fin,
-    Panneau, Pause, Reprise, PlanPerdu, Confort, Definition, Marche, Erreur, Coupure, Taille, PleinEcran };
+    Panneau, Pause, Reprise, PlanPerdu, Confort, Definition, Marche, Erreur, Coupure, Taille, PleinEcran, Pose, Anneau };
 
 struct Evenement {
     double t = 0, jusqua = 0; // s depuis l'ouverture de la fenêtre
     Sorte sorte{}; int genre = 0; Cause cause{};
+    int avant = 0;             // Pose : le genre quitté en plein vol
     unsigned n = 1;           // évènements pareils réunis (erreurs de la carte), ou numéro
     float a = 0, b = 0;
 };
@@ -37,6 +38,7 @@ struct Periode { // une ligne toutes les dix secondes
     double t = 0, duree = 0, pire = 0, pause = 0, panneau = 0;
     Ecran ecran{}; trip::Phase phase{}; int genre = 0; float niveau = 0, sortie = 1;
     unsigned images = 0, enJeu = 0, tard = 0, tardMac = 0, coupures = 0, changements = 0, erreurs = 0, evenements = 0;
+    double allureSomme = 0, allureMoyenne = 0; unsigned allurePas = 0; float allurePointe = 0; // cm/s accumulés, m/s au rendu
     double carte50 = 0, carte95 = 0, cpu50 = 0, cpu95 = 0;
     int marche = 0, chaleur = 0; bool pleine = false;
     bool immobile() const { return duree > 0 && pause + panneau > .98 * duree && !evenements && !erreurs; }
@@ -47,6 +49,7 @@ struct Chemin { // le couloir : ce que la boule touche, et ce que fait le joueur
     unsigned murs = 0, obstacles = 0, voile = 0, casses = 0; // demi-tours de la boule ; obstacles cassés
     unsigned renvoisPrise = 0, ratesPrise = 0;          // la première boule qui suit chaque prise d'un objet
     double attentePrise = 0;                            // s de jeu entre la prise et cette boule, au total
+    double metres = 0;                                  // mètres parcourus, au bilan de la partie
     double prise = -1;                                  // temps du jeu à la prise ; négatif : aucune boule attendue
     // temps : celui de la partie (jeuTrip().temps). Une pause ne le fait pas avancer.
     void objetPris(double temps) { prise = temps; }
@@ -110,6 +113,8 @@ inline std::string dire(const Evenement& e) {
         case Sorte::Coupure: s = fr("coupure : %.2f s sans image pendant le jeu", double(e.a)); break;
         case Sorte::Taille: s = fr("changement de taille de la fenêtre : %.0f x %.0f points", double(e.a), double(e.b)); break;
         case Sorte::PleinEcran: s = e.a > 0 ? "passage en plein écran" : "sortie du plein écran"; break;
+        case Sorte::Pose: s = fr("pris en plein vol : il quitte %s et se pose dans %s, niveau %.1f", nomGenre(e.avant), nomGenre(e.genre), double(e.b)); break;
+        case Sorte::Anneau: s = fr("guirlande d'anneaux complète : %u pris en %s, niveau %.1f", e.n, nomGenre(e.genre), double(e.b)); break;
     }
     return fr("%.1f s : ", e.t) + s;
 }
@@ -136,6 +141,7 @@ inline std::string dire(const Periode& p, bool plusieurs) {
     s += fr(" ; erreurs de la carte %u ; en pause %.1f s", p.erreurs, p.pause);
     if (p.panneau > .05) s += fr(" ; au panneau de fin %.1f s", p.panneau);
     if (p.coupures) s += fr(" ; coupures %u", p.coupures);
+    if (p.allurePas) s += fr(" ; allure moyenne %.1f m/s, pointe %.1f m/s", p.allureMoyenne, double(p.allurePointe));
     s += std::string(" ; chaleur ") + nomChaleur(p.chaleur);
     if (plusieurs) s += fr(" ; cette ligne couvre %.0f s sans jouer", p.duree);
     return s;
@@ -213,20 +219,33 @@ public:
     // --- La partie, à chaque pas du jeu. Ce que le pas a signalé d'abord, puis l'état où il laisse le trip.
     void partie(double t, unsigned numero, Cause cause, bool rejouee) {
         noter(t, rejouee ? Sorte::OuvertureRejouee : numero > 1 ? Sorte::Recommencer : Sorte::Partie, 0, cause).n = numero;
-        parties_ = numero; phase_ = trip::Phase::Sobre; genre_ = 0; niveau_ = 0;
+        parties_ = numero; phase_ = trip::Phase::Sobre; genre_ = 0; niveau_ = 0; palier_ = 0; dernierPas_ = -1;
     }
-    void objet(double t, int genre, float niveau) { ++objets_[rang(genre)]; noter(t, Sorte::Objet, genre, {}, niveau_, niveau); niveau_ = niveau; }
+    void objet(double t, int genre, float niveau) { premierTrip_ = true; ++objets_[rang(genre)]; noter(t, Sorte::Objet, genre, {}, niveau_, niveau); niveau_ = niveau; }
     void rate(double t, int genre, float niveau) { ++rates_[rang(genre)]; noter(t, Sorte::Rate, genre, {}, niveau_, niveau); niveau_ = niveau; }
-    void renvoi(double t, int genre, float niveau) {
-        ++renvois_[rang(genre)];
-        if (niveau != niveau_ && genre) { noter(t, Sorte::Niveau, genre, {}, niveau_, niveau); niveau_ = niveau; }
+    void renvoi(double t, int genre, float niveau) { (void)t; (void)niveau; ++renvois_[rang(genre)]; }
+    void anneau(double t, int genre, float niveau, bool finGuirlande) {
+        ++anneauxPris_; ++poussees_; // chaque anneau pris lance une poussée
+        if (finGuirlande) noter(t, Sorte::Anneau, genre, {}, 0, niveau).n = 4;
     }
+    void anneauManque(double t, int genre, float niveau) { (void)t; (void)genre; (void)niveau; ++anneauxManques_; }
+    void allure(double vitesseCmS) { p_.allureSomme += vitesseCmS; ++p_.allurePas; p_.allurePointe = std::max(p_.allurePointe, float(vitesseCmS)); }
     void pas(double t, const trip::Etat& e) {
         using P = trip::Phase;
         const int g = int(e.genre);
+        if (dernierPas_ >= 0 && premierTrip_ && !g) sansTrip_ += std::max(0., t - dernierPas_);
+        dernierPas_ = t; if (g) premierTrip_ = true;
         if (g) niveauMax_[rang(g)] = std::max(niveauMax_[rang(g)], e.niveau);
+        const bool pose = phase_ == P::Envol && e.phase == P::Montee && e.avant != trip::Genre::Aucun;
+        if (pose) { auto& ev = noter(t, Sorte::Pose, g, {}, 0, e.niveau); ev.avant = int(e.avant); }
+        if (e.palier != palier_ && !pose) {
+            paliers_.push_back(t - t0);
+            const int gg = g ? g : genre_;
+            if (gg) noter(t, Sorte::Niveau, gg, {}, palier_, e.palier);
+        }
+        palier_ = e.palier;
         if (e.phase != phase_) {
-            if (e.phase == P::Envol) { ++envols_[rang(g)]; noter(t, Sorte::Envol, g); }
+            if (e.phase == P::Envol) { ++envols_[rang(g)]; vols_.push_back(t - t0); noter(t, Sorte::Envol, g); }
             else if (e.phase == P::Retour) noter(t, Sorte::Retour, g);
             else if (phase_ == P::Retour) noter(t, Sorte::Atterri).n = unsigned(e.voyages);
             else if (phase_ == P::Montee) noter(t, Sorte::Sobre, genre_);
@@ -246,6 +265,7 @@ public:
         p.t = t - t0; p.duree = t - debutPeriode_; p.ecran = ecran_; p.marche = marche_; p.pleine = pleine_; p.chaleur = chaleur;
         chaleurMax_ = std::max(chaleurMax_, chaleur);
         p.carte50 = part(carte_, .5); p.carte95 = part(carte_, .95); p.cpu50 = part(cpu_, .5); p.cpu95 = part(cpu_, .95);
+        p.allureMoyenne = p.allurePas ? p.allureSomme / double(p.allurePas) / 100. : 0.; p.allurePointe /= 100.f;
         const auto ou = p_; p_ = {}; p_.phase = ou.phase; p_.genre = ou.genre; p_.niveau = ou.niveau; p_.sortie = ou.sortie;
         carte_.clear(); cpu_.clear(); debutPeriode_ = t;
         // Le jeu laissé en pause toute la nuit ne doit pas chasser la partie du fichier.
@@ -254,6 +274,8 @@ public:
         if (p.immobile() && calmes == kImmobiles) {
             auto& d = periodes_.back();
             d.t = p.t; d.duree += p.duree; d.pause += p.pause; d.panneau += p.panneau; d.images += p.images; d.chaleur = std::max(d.chaleur, chaleur);
+            d.allureSomme += p.allureSomme; d.allurePas += p.allurePas; d.allurePointe = std::max(d.allurePointe, p.allurePointe);
+            d.allureMoyenne = d.allurePas ? d.allureSomme / double(d.allurePas) / 100. : 0.;
             return;
         }
         periodes_.push_back(p);
@@ -287,6 +309,25 @@ public:
         for (int g = 1; g < 4; ++g)
             l(std::string(nomGenre(g)) + fr(" : objets pris %u, plus haut niveau %.1f, envols %u, renvois %u, ratés %u",
                 objets_[rang(g)], double(niveauMax_[rang(g)]), envols_[rang(g)], renvois_[rang(g)], rates_[rang(g)]));
+        {
+            std::string v = fr("vols : %zu", vols_.size());
+            if (vols_.size() >= 2) {
+                v += ", écarts entre deux vols :";
+                for (size_t i = 1; i < vols_.size(); ++i) v += fr("%s %.1f s", i > 1 ? ";" : "", vols_[i] - vols_[i - 1]);
+            } else if (vols_.size() == 1) v += ", aucun écart entre deux vols";
+            l(v);
+            if (paliers_.size() >= 2) {
+                std::vector<double> ecarts; for (size_t i = 1; i < paliers_.size(); ++i) ecarts.push_back(paliers_[i] - paliers_[i - 1]);
+                std::sort(ecarts.begin(), ecarts.end());
+                const double med = ecarts.size() % 2 ? ecarts[ecarts.size() / 2] : (ecarts[ecarts.size() / 2 - 1] + ecarts[ecarts.size() / 2]) / 2.;
+                l(fr("changements de niveau : %zu, écart médian %.1f s", paliers_.size(), med));
+            } else l(fr("changements de niveau : %zu, pas d'écart", paliers_.size()));
+            l(fr("anneaux : %u pris, %u manqués, %u poussées", anneauxPris_, anneauxManques_, poussees_));
+            const unsigned venus = anneauxPris_ + anneauxManques_;
+            l(fr("anneaux pris sur anneaux venus : %u sur %u (%.1f %%)", anneauxPris_, venus, venus ? 100. * anneauxPris_ / venus : 0.));
+            l(fr("mètres parcourus : %.1f m", chemin.metres));
+            l(fr("secondes sans trip après le premier : %.1f s", sansTrip_));
+        }
         const unsigned rv = renvois_[0] + renvois_[1] + renvois_[2] + renvois_[3], rt = rates_[0] + rates_[1] + rates_[2] + rates_[3];
         l(fr("sobre : renvois %u, ratés %u", renvois_[0], rates_[0]));
         l(fr("renvois : %u", rv)); l(fr("ratés : %u", rt)); l(fr("boules renvoyées : %.1f %%", rv + rt ? 100. * rv / (rv + rt) : 0.));
@@ -347,7 +388,7 @@ private:
     Evenement& noter(double t, Sorte s, int genre = 0, Cause c = {}, float a = 0, float b = 0) {
         if (evenements_.size() >= kEvenementsMax) { evenements_.erase(evenements_.begin(), evenements_.begin() + kEvenementsMax / 10); evenementsOublies_ += kEvenementsMax / 10; }
         ++p_.evenements;
-        evenements_.push_back({t - t0, t - t0, s, genre, c, 1, a, b});
+        evenements_.push_back({t - t0, t - t0, s, genre, c, 0, 1, a, b});
         return evenements_.back();
     }
 
@@ -361,7 +402,10 @@ private:
     std::array<unsigned, 6> repartition_{};
     std::vector<double> carte_, cpu_;
     unsigned erreursVues_ = 0; int chaleurMax_ = 0;
-    trip::Phase phase_{}; int genre_ = 0; float niveau_ = 0;
+    trip::Phase phase_{}; int genre_ = 0; float niveau_ = 0; float palier_ = 0;
+    double dernierPas_ = -1, sansTrip_ = 0; bool premierTrip_ = false;
+    std::vector<double> vols_, paliers_;
+    unsigned anneauxPris_ = 0, anneauxManques_ = 0, poussees_ = 0;
     unsigned parties_ = 0;
     std::array<unsigned, 4> objets_{}, envols_{}, renvois_{}, rates_{}; // par trip, 0 : sobre
     std::array<float, 4> niveauMax_{};

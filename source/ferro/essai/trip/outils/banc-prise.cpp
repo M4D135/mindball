@@ -56,8 +56,10 @@ int main(int n, char** a) {
                 }
                 if (j.Trip.prise >= 0.f) {
                     lent = std::min(lent, double(j.Simulation.loisTrip().rythme));
+                    // Le terme soustrait à la boule est portage(Speed), pas Speed : avec l'avance automatique,
+                    // Speed reste >= 380 et la vieille comparaison comptait des rattrapages qui n'en sont pas.
                     if (!s.bBallStuck && !s.bServiceDiffere && !j.Trip.abri && s.BallDepthVelocity > 1. &&
-                        s.BallDepthVelocity * j.Simulation.loisTrip().rythme <= s.Speed) ++rattrapee;
+                        s.BallDepthVelocity * j.Simulation.loisTrip().rythme <= FRicocheySimulation::LoisTrip::portage(s.Speed)) ++rattrapee;
                 }
             }
         }

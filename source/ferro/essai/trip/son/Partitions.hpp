@@ -49,6 +49,26 @@ inline constexpr NoteDub kTheme[4][4] = {
 // Envol : une seule note longue, la quinte de l'accord, très haut dans l'écho.
 inline constexpr int8_t kPlane[4] = {31, 27, 34, 29};
 
+// ---------------- Dub roots (variantes 0, 1, 2 ; variante 3 inchangée) ----------------
+// Position c en doubles croches du jeu (0..15, une mesure du jeu = deux temps lents à 70 BPM),
+// durée en cases (1 case ≈ 107 ms). Composition originale sur la grille la, fa, do, sol.
+struct NoteRoots { int8_t c; int8_t hauteur; float duree; float force; float echo; };
+
+// Cuivres à deux voix (trombone grave, saxophone plus haut) : deux mesures jouées, deux mesures de silence.
+inline constexpr NoteRoots kTrombone[2][3] = {
+    {{0, 12, 3.4f, .95f, .25f}, {6, 15, 1.7f, .78f, 0.f}, {8, 19, 4.6f, .92f, .45f}},
+    {{0, 12, 3.2f, .90f, .20f}, {8, 15, 2.1f, .84f, 0.f}, {11, 12, 2.9f, .88f, .62f}}};
+inline constexpr NoteRoots kSaxo[2][3] = {
+    {{0, 19, 3.2f, .90f, .25f}, {6, 22, 1.6f, .76f, 0.f}, {8, 24, 4.8f, .94f, .48f}},
+    {{0, 20, 3.1f, .88f, .22f}, {8, 24, 2.0f, .86f, 0.f}, {11, 20, 2.9f, .90f, .66f}}};
+
+// Mélodica mineure traînante : répond aux cuivres et finit chaque phrase dans l'écho.
+inline constexpr NoteRoots kMelodicaRoots[4][4] = {
+    {{2, 31, 3.5f, .95f, .42f}, {8, 34, 2.5f, .85f, .28f}, {12, 31, 3.4f, .92f, .76f}, {-1, 0, 0, 0, 0}},
+    {{4, 29, 3.2f, .92f, .35f}, {8, 27, 2.8f, .88f, .32f}, {12, 24, 3.3f, .90f, .78f}, {-1, 0, 0, 0, 0}},
+    {{0, 22, 2.5f, .86f, .25f}, {4, 27, 2.3f, .90f, .30f}, {8, 31, 3.2f, .96f, .40f}, {12, 29, 3.3f, .90f, .75f}},
+    {{2, 29, 2.7f, .92f, .32f}, {6, 26, 2.1f, .82f, .28f}, {8, 22, 4.8f, .90f, .82f}, {-1, 0, 0, 0, 0}}};
+
 // ---------------- Prisme ----------------
 inline constexpr int8_t kMotifA[8] = {0, 2, 1, 3, 2, 4, 3, 2};                         // croches
 inline constexpr int8_t kMotifB[16] = {4, 3, 2, 3, 4, 5, 4, 3, 2, 3, 4, 5, 6, 5, 4, 3}; // doubles croches

@@ -21,17 +21,18 @@ static int bandeTrip(int n,char** a){
     son::tripDureeFin(trip::kChoc*trip::kFin);
     const int pas=int(duree*120);
     // Journal : chaque changement d'état du trip, à la seconde du fichier.
-    int genreVu=-1,phaseVue=-1;float niveauVu=-1;
+    int genreVu=-1,phaseVue=-1,avantVu=-1;float niveauVu=-1,palierVu=-1;
     for(int i=0;i<pas;++i){
         if(jeu.perdu())jeu.rejouer();
-        jeu.pas(jeu.piloteTrip(scenario));
+        {auto in=jeu.piloteTrip(scenario);jeutrip::secouer(in,double(i)/120.);jeu.pas(in);}
         son::pas(jeu,false,true);
         jeutrip::sonner(jeu.jeuTrip());
-        if(const auto& e=trip::courant();int(e.genre)!=genreVu||int(e.phase)!=phaseVue||e.niveau!=niveauVu){
+        if(const auto& e=trip::courant();int(e.genre)!=genreVu||int(e.phase)!=phaseVue||e.niveau!=niveauVu||e.palier!=palierVu||int(e.avant)!=avantVu){
             constexpr const char* genres[]{"sobre","Prisme","Dub","Enfer"};
             constexpr const char* phases[]{"sobre","montée","envol","atterrissage","pénombre","fin"};
-            genreVu=int(e.genre);phaseVue=int(e.phase);niveauVu=e.niveau;
-            std::printf("journal %6.2f s : %s, niveau %.1f, %s\n",i/120.,genres[genreVu&3],double(niveauVu),phases[std::clamp(phaseVue,0,5)]);
+            genreVu=int(e.genre);phaseVue=int(e.phase);niveauVu=e.niveau;palierVu=e.palier;avantVu=int(e.avant);
+            std::printf("journal %6.2f s : %s, niveau %.1f, palier %.0f, %s%s%s\n",i/120.,genres[genreVu&3],double(niveauVu),double(palierVu),
+                phases[std::clamp(phaseVue,0,5)],avantVu>0?", quitte ":"",avantVu>0?genres[avantVu&3]:"");
         }
         if(i%2==0){
             // Comme la vue du jeu, une fois par image.
@@ -78,7 +79,7 @@ static int bilanTrip(int n,char** a){
     for(int i=0;i<int(duree*120);++i){
         if(jeu.perdu())jeu.rejouer();
         const double avant=jeu.etat().Travel;
-        jeu.pas(jeu.piloteTrip(scenario));
+        {auto in=jeu.piloteTrip(scenario);jeutrip::secouer(in,double(i)/120.);jeu.pas(in);}
         jeutrip::sonner(jeu.jeuTrip());
         // TRIP_TRACE=<secondes> : quand la boule tarde plus que cela, où elle est, toutes les deux secondes.
         if(trace>0.&&jeu.jeuTrip().sansBoule>trace&&i%240==0){

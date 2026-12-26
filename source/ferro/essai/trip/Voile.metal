@@ -41,9 +41,25 @@ fragment VoilePresence voilePresences(VoileSortie s [[stage_in]],constant Camera
     float prof=1.e5f;
     float4 p=float4(0.f);
     if(avecAstral&&tripAstral(t))p=astralPresence(v,t,prof);
-    if((avecChair||avecGouffre)&&tripEnfer(t)){const float4 e=enferPresence(v,t,prof);p=p*(1.f-e.a)+e;}
+    if((avecChair||avecGouffre)&&(tripEnfer(t)||tripAvant(t)==3)){const float4 e=enferPresence(v,t,prof);p=p*(1.f-e.a)+e;}
     VoilePresence r;r.couleur=max(p,0.f);r.distance=v.distance;
     return r;
+}
+// À demi-définition, les arêtes des arches et des voûtes font des marches. On les lisse le long de l'arête, jamais en travers.
+static float4 voileLisse(texture2d<float> presences,float2 uv,float2 petite,float4 p){
+    constexpr sampler lisse(filter::linear,address::clamp_to_edge);
+    // La demi-définition n'occupe qu'un coin de sa texture : on lit dans ce coin, sans en sortir.
+    const float2 px=1.f/float2(presences.get_width(),presences.get_height()),fin=(petite-.5f)*px;const float3 k=float3(.35f,.50f,.15f);uv=clamp(uv*petite*px,.5f*px,fin);
+    const float a=sqrt(max(dot(presences.sample(lisse,clamp(uv+px*float2(-.75f,-.75f),.5f*px,fin)).rgb,k),0.f)),b=sqrt(max(dot(presences.sample(lisse,clamp(uv+px*float2(.75f,-.75f),.5f*px,fin)).rgb,k),0.f)),
+                c=sqrt(max(dot(presences.sample(lisse,clamp(uv+px*float2(-.75f,.75f),.5f*px,fin)).rgb,k),0.f)),d=sqrt(max(dot(presences.sample(lisse,clamp(uv+px*float2(.75f,.75f),.5f*px,fin)).rgb,k),0.f));
+    const float bas=min(min(a,b),min(c,d)),haut=max(max(a,b),max(c,d));
+    if(haut-bas<.05f*haut+.004f)return p;
+    float2 sens=float2(c+d-a-b,a+c-b-d);
+    sens=clamp(sens/max(min(abs(sens.x),abs(sens.y))+.06f*(a+b+c+d)*.25f,1e-4f),-5.f,5.f)*px;
+    const float4 pres=.5f*(presences.sample(lisse,clamp(uv-sens*.1667f,.5f*px,fin))+presences.sample(lisse,clamp(uv+sens*.1667f,.5f*px,fin)));
+    const float4 loin=.5f*pres+.25f*(presences.sample(lisse,clamp(uv-sens*.5f,.5f*px,fin))+presences.sample(lisse,clamp(uv+sens*.5f,.5f*px,fin)));
+    const float l=sqrt(max(dot(loin.rgb,k),0.f));
+    return mix(p,l<bas||l>haut?pres:loin,smoothstep(.05f,.14f,(haut-bas)/max(haut,1e-4f)));
 }
 fragment half4 voileImage(VoileSortie s [[stage_in]],constant Camera& c [[buffer(0)]],constant TripU& t [[buffer(1)]],
                           texture2d<float> vue [[texture(0)]],depth2d<float> z [[texture(1)]],
@@ -60,17 +76,18 @@ fragment half4 voileImage(VoileSortie s [[stage_in]],constant Camera& c [[buffer
     // Demi-définition vers pleine : on ne mélange que les voisins posés à la même distance.
     const float2 petite=t.feu.zw;
     const float2 g=uv*petite-.5f,k=floor(g),f=g-k;
-    float4 p=float4(0.f);float poids=0.f;
+    float4 p=float4(0.f);float poids=0.f,saut=0.f;
     for(int i=0;i<4;++i){
         const float2 o=float2(i&1,i>>1);
         const uint2 q=uint2(clamp(k+o,0.f,petite-1.f));
         const float d=distances.read(q).r;
         const float w=((o.x>.5f?f.x:1.f-f.x)*(o.y>.5f?f.y:1.f-f.y)+.002f)/(.01f+abs(d-v.distance)/max(v.distance,1.f));
-        p+=w*presences.read(q);poids+=w;
+        p+=w*presences.read(q);poids+=w;saut=max(saut,abs(d-v.distance)/max(v.distance,1.f));
     }
     p/=max(poids,1e-6f);
+    if((tripEnfer(t)||tripAvant(t)==3)&&saut<.06f)p=voileLisse(presences,uv,petite,p);
     image=image*(1.f-saturate(p.a))+p.rgb;
-    if(tripEnfer(t))image=enferVoile(v,image,vue,t);
+    if(tripEnfer(t)||tripAvant(t)==3)image=enferVoile(v,image,vue,t);
     if(tripAstral(t)){
         image=astralVoile(v,image,vue,t);
         if(t.sortie<1.f)image=astralOuverture(v,image,vue,t);

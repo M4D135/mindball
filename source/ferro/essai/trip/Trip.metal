@@ -39,12 +39,22 @@ struct TripU {
                                            // z : secondes depuis son dernier choc (négatif : aucun) ; w : numéro de ce choc
     float4 choc;                           // xy : où la boule l'a touché ; z : allure du joueur, 0 arrêté, 1 il avance ; w : nombre d'obstacles donnés ci-dessous
     float4 solides[12][2];                 // les obstacles proches : centre, demi-taille de leur boîte. En Enfer la chair des murs ne pousse pas dessus
+    float4 rencontre;                      // x : nombre de boîtes ci-dessous ; y : 1 quand un gardien est là ; z : part du carnet déjà trouvée, 0..1 (la couleur de ses tatouages)
+    float4 objets[16][2];                  // le gardien et ce qui flotte vers la vitre : centre, demi-taille de leur boîte. Les murs d'Enfer ne s'y peignent pas
 };
 
 // Passe des présences (Voile.metal) : ce que ce pipeline sait dessiner. Non données : tout.
 constant bool kSansAstral [[function_constant(20)]];
 constant bool kSansChair [[function_constant(21)]];
 constant bool kSansGouffre [[function_constant(22)]];
+// Le lieu pour lequel un programme de surface est préparé (Lieux.hpp). Fixé, le compilateur jette la matière de tous les autres.
+constant int kLieuGenre [[function_constant(23)]];      // 0 aucun trip, 1 Prisme, 2 Dub, 3 Enfer
+constant int kLieuVariante [[function_constant(24)]];
+constant bool kLieuQuitte [[function_constant(25)]];    // ne dessine que le ciel de ce lieu, là où le suivant n'est pas encore posé
+constant int kEnferVariante [[function_constant(26)]];  // le bad trip que montrent les deux passes du voile
+constant bool lieuFixe=is_function_constant_defined(kLieuGenre);
+constant bool lieuQuitte=is_function_constant_defined(kLieuQuitte)&&kLieuQuitte;
+constant bool enferFixe=is_function_constant_defined(kEnferVariante);
 constant bool avecAstral=!(is_function_constant_defined(kSansAstral)&&kSansAstral);
 constant bool avecChair=!(is_function_constant_defined(kSansChair)&&kSansChair);       // enferCouloir : murs, arches, Chose, fantômes
 constant bool avecGouffre=!(is_function_constant_defined(kSansGouffre)&&kSansGouffre); // enferVol : la gueule avale l'œil, le gouffre, l'aube
@@ -100,6 +110,13 @@ struct TripVue {
     float  pixel;     // taille d'un pixel de cette passe, tangente de l'angle de vue
     float  astral;    // 1 au niveau 0, 0 dans un trip (à l'endroit de la vitre) : poids du voyage astral
 };
+// Un lieu s'ouvre en venant du fond : au-delà du front, l'autre décor, entier ; en deçà, les murs d'avant. Le front vient
+// vers l'œil avec l'élan (k1 va de 0 à 0,45 entre deux ondes), et l'onde ouvre le reste. Un fondu sur toute la paroi
+// superposait les deux décors pendant la moitié du palier, et la carte calculait les deux partout.
+static float lieuFront(float distance,float k1){
+    const float front=1.f/(1.f/8000.f+saturate(k1*1.25f)/385.f);
+    return max(smoothstep(front*.80f,front*1.20f,distance)*smoothstep(0.f,.06f,k1),smoothstep(.72f,.95f,k1));
+}
 static TripLieu tripLieuFerme(){TripLieu l;l.couleur=float3(0.f);l.part=0.f;l.verre=float3(1.f);l.ciel=0.f;return l;}
 
 // --- Les cinq fonctions d'un trip. Mêmes signatures dans Prisme.metal et Dub.metal. ---
@@ -114,16 +131,52 @@ static TripLieu tripLieuFerme(){TripLieu l;l.couleur=float3(0.f);l.part=0.f;l.ve
 //              dessine le vol : elle ne dépend que du regard, donc elle est continue d'une
 //              surface à l'autre et le couloir disparaît sans couture. pixel : taille d'un
 //              pixel en tangente de l'angle de vue (pour adoucir les bords ; pas de fwidth).
-float3 prismeCouleur(TripPoint p,float3 jeu);
-float3 prismeMatiere(TripPoint p,float3 couleur,texture2d<float> hdr);
-float2 prismeRelief(float3 repos,float2 demi,float temps,float battement);
-TripLieu prismeLieu(TripPoint p,float k);
-float3 prismeEnvol(float3 regard,float envol,float retour,float temps,float battement,float mesure,float pixel);
-float3 dubCouleur(TripPoint p,float3 jeu);
-float3 dubMatiere(TripPoint p,float3 couleur,texture2d<float> hdr);
-float2 dubRelief(float3 repos,float2 demi,float temps,float battement);
-TripLieu dubLieu(TripPoint p,float k);
-float3 dubEnvol(float3 regard,float envol,float retour,float temps,float battement,float mesure,float pixel);
+#define TRIP_DECLARER(L) float3 L##Couleur(TripPoint p,float3 jeu); float3 L##Matiere(TripPoint p,float3 couleur,texture2d<float> hdr); \
+    float2 L##Relief(float3 repos,float2 demi,float temps,float battement); TripLieu L##Lieu(TripPoint p,float k); \
+    float3 L##Envol(float3 regard,float envol,float retour,float temps,float battement,float mesure,float pixel);
+// Un lieu par produit et par variante (l'ordre de Trip.hpp). Les fichiers sont chargés, et leurs fonctions rebaptisées, par
+// NuanceursTrip.hpp ; un lieu dont le fichier manque montre celui d'origine.
+TRIP_DECLARER(prisme) TRIP_DECLARER(dub)
+#ifdef LIEU_PRISME1
+namespace lieu_prisme1 {TRIP_DECLARER(prisme1)}
+#define TRIP_P1(F,...) if(varie==1)return lieu_prisme1::prisme1##F(__VA_ARGS__);
+#else
+#define TRIP_P1(F,...)
+#endif
+#ifdef LIEU_PRISME2
+namespace lieu_prisme2 {TRIP_DECLARER(prisme2)}
+#define TRIP_P2(F,...) if(varie==2)return lieu_prisme2::prisme2##F(__VA_ARGS__);
+#else
+#define TRIP_P2(F,...)
+#endif
+#ifdef LIEU_PRISME3
+namespace lieu_prisme3 {TRIP_DECLARER(prisme3)}
+#define TRIP_P3(F,...) if(varie==3)return lieu_prisme3::prisme3##F(__VA_ARGS__);
+#else
+#define TRIP_P3(F,...)
+#endif
+#ifdef LIEU_DUB0
+namespace lieu_dub0 {TRIP_DECLARER(dub0)}
+#define TRIP_D0(F,...) if(varie==0)return lieu_dub0::dub0##F(__VA_ARGS__);
+#else
+#define TRIP_D0(F,...)
+#endif
+#ifdef LIEU_DUB1
+namespace lieu_dub1 {TRIP_DECLARER(dub1)}
+#define TRIP_D1(F,...) if(varie==1)return lieu_dub1::dub1##F(__VA_ARGS__);
+#else
+#define TRIP_D1(F,...)
+#endif
+#ifdef LIEU_DUB2
+namespace lieu_dub2 {TRIP_DECLARER(dub2)}
+#define TRIP_D2(F,...) if(varie==2)return lieu_dub2::dub2##F(__VA_ARGS__);
+#else
+#define TRIP_D2(F,...)
+#endif
+#define TRIP_CHOISIR(F,...) \
+    if(genre<2){TRIP_P1(F,__VA_ARGS__) TRIP_P2(F,__VA_ARGS__) TRIP_P3(F,__VA_ARGS__) return prisme##F(__VA_ARGS__);} \
+    if(genre>2)return enfer##F(__VA_ARGS__); \
+    TRIP_D0(F,__VA_ARGS__) TRIP_D1(F,__VA_ARGS__) TRIP_D2(F,__VA_ARGS__) return dub##F(__VA_ARGS__);
 
 // Enfer.metal : les mêmes cinq fonctions, plus la boule-lanterne, ce qui rôde et le noir.
 float3 enferCouleur(TripPoint p,float3 jeu);
@@ -229,6 +282,7 @@ static void tripRepere(float3 n,thread float3& t,thread float3& b){
 // x : niveau 0..5 ; y : crête fine du front. Chaque front, du plus ancien au plus
 // récent, installe son niveau derrière lui ; le bord est adouci sur « largeur » cm.
 static float2 tripNiveau(float3 repos,float oeilZ,constant TripU& t,float largeur){
+    if(lieuFixe&&kLieuGenre==0)return float2(0.f);
     // Un front est rangé à 90 m de son origine : au-delà de 86 m de l'œil on lit
     // le niveau à 86 m, pour que le lointain change avec l'onde et non d'un coup.
     repos.z=min(repos.z,oeilZ+8600.f);
@@ -258,26 +312,119 @@ static float2 tripNiveau(float3 repos,float oeilZ,constant TripU& t,float largeu
     }
     return float2(n,crete);
 }
-static bool tripPrisme(constant TripU& t){return t.genre<1.5f;}
+// Encodage dans t.voyages : variante + 4 × avant + 16 × varianteAvant (Trip.hpp).
+static int tripGenre(constant TripU& t){return lieuFixe?kLieuGenre:int(floor(t.genre+.5f));}
+static int tripVariante(constant TripU& t){return lieuFixe?kLieuVariante:int(floor(t.voyages+.5f))&3;}
+static int tripAvant(constant TripU& t){return (int(floor(t.voyages+.5f))>>2)&3;}
+static int tripVarianteAvant(constant TripU& t){return (int(floor(t.voyages+.5f))>>4)&3;}
+// Front de construction du nouveau monde : naît au loin (au-delà du fond à 0,01), puis avance
+// vers nous (2330 cm à 0,15 ; 1100 cm à 0,40 ; 520 cm à 0,65 ; 447 cm à 0,70 ; -319 cm à 0,80).
+static float tripFrontPose(float oeilZ,constant TripU& t){
+    const float r=saturate(t.retour);
+    const float d=3650.f*exp(-3.0f*r)-650.f*smoothstep(.70f,.80f,r)+9200.f*(1.f-smoothstep(.015f,.10f,r));
+    return oeilZ+d;
+}
+// Découpe stable (cm, positif vers nous) du bord selon la matière du nouveau trip.
+static float tripPoseCoupe(float3 repos,float2 demi,int genre,thread float& pointe){
+    float2 u=repos.xy/max(demi,float2(1.f));
+    if(dot(u,u)<1e-8f)u=float2(1.f,0.f);
+    const float ang=atan2(u.y,u.x);
+    const float tour=fract(ang/6.2831853f);
+    if(genre<2){
+        // Prisme : éclats de cristal taillés en deux rangs de facettes qui s'emboîtent.
+        const float s1=tour*16.f,id1=floor(s1),t1=1.f-abs(fract(s1)-.5f)*2.f;
+        const float s2=tour*32.f+.5f,id2=floor(s2),t2=1.f-abs(fract(s2)-.5f)*2.f;
+        const float h1=tripHash(float2(id1,3.1f)),h2=tripHash(float2(id2,11.7f));
+        pointe=saturate(t1*.7f+t2*.3f);
+        return clamp(t1*(170.f+210.f*h1)-185.f+t2*(70.f+110.f*h2)-55.f,-280.f,280.f);
+    }
+    const float2 dir=normalize(u);
+    if(genre>2){
+        // Enfer : racines et veines noires qui rampent vers nous.
+        const float n1=tripBruit(dir*2.6f+float2(2.3f,5.1f));
+        const float c1=.5f+.5f*cos(ang*9.f+2.6f*n1),rac=c1*c1*c1;
+        const float n2=.5f+.5f*sin(dir.x*6.3f-dir.y*5.1f+n1*4.f);
+        const float s2=.5f+.5f*sin(ang*23.f-2.4f*n2),vei=s2*s2*s2*s2;
+        pointe=saturate(rac*.85f+vei*.55f);
+        return clamp(-240.f+380.f*rac+155.f*vei,-280.f,280.f);
+    }
+    // Dub : planches décalées et volutes de fumée qui s'étirent.
+    const float pId=floor(tour*16.f);
+    const float decal=(tripHash(float2(pId,4.3f))-.5f)*260.f;
+    const float b1=tripBruit(dir*3.2f+float2(3.7f,1.9f));
+    const float b2=.5f+.5f*sin(dir.x*9.7f+dir.y*8.3f+b1*5.f);
+    const float vol=(b1-.5f)*280.f+(b2-.5f)*110.f;
+    pointe=saturate(.5f+vol/300.f);
+    return clamp(.58f*decal+.76f*vol,-280.f,280.f);
+}
+// Écart en cm au front découpé : < 0 ciel de l'envol quitté, >= 0 matière pleine du nouveau trip.
+static float tripEcartPose(float3 repos,float oeilZ,float2 demi,constant TripU& t,thread float& pointe){
+    const float dz=repos.z-tripFrontPose(oeilZ,t);
+    if(dz>290.f||dz<-290.f){pointe=0.f;return dz;}
+    return dz+tripPoseCoupe(repos,demi,int(floor(t.genre+.5f)),pointe);
+}
+// 1 plus près que le front (ciel de l'envol quitté), 0 plus loin (nouveau monde plein), sans fondu laiteux.
+static float tripQuitte(float3 repos,float oeilZ,constant TripU& t){
+    if(tripAvant(t)==0)return 0.f;
+    float pointe=0.f;
+    return 1.f-smoothstep(-10.f,10.f,tripEcartPose(repos,oeilZ,float2(462.f,260.f),t,pointe));
+}
+// Arête vive du nouveau monde sur son front d'avancée (rien dans le ciel quitté).
+static float3 tripBordPose(float3 c,float ecart,float pointe,float3 repos,float2 demi,constant TripU& t){
+    if(ecart<-10.f||ecart>240.f)return c;
+    const float e=max(ecart,0.f);
+    const int g=int(floor(t.genre+.5f));
+    float2 u=repos.xy/max(demi,float2(1.f));
+    if(dot(u,u)<1e-8f)u=float2(1.f,0.f);
+    if(g<2){
+        // Prisme : arête de cristal irisée et facettes qui s'emboîtent.
+        const float id=floor(fract(atan2(u.y,u.x)/6.2831853f)*16.f);
+        const float arete=exp(-e/10.f),halo=exp(-e/48.f);
+        const float facette=smoothstep(.42f,.5f,abs(fract(e/92.f+.18f*pointe)-.5f))*exp(-e/190.f);
+        const float3 iris=.5f+.5f*cos(6.2831853f*(id*.13f+e*.004f+float3(0.f,.67f,.33f)));
+        const float3 teinte=mix(float3(.58f,.84f,1.f),iris,.55f);
+        return c+teinte*(arete*.62f+halo*.22f+facette*.18f);
+    }
+    if(g>2){
+        // Enfer : racines noires au bord, braises contenues à leur pointe.
+        const float noir=smoothstep(4.f,110.f,e);
+        const float braise=exp(-e/10.f)*smoothstep(.36f,.86f,pointe);
+        const float sillon=exp(-e/48.f)*smoothstep(.58f,.95f,pointe);
+        return mix(float3(.003f,.002f,.002f),c,noir)+float3(.82f,.22f,.05f)*(braise*.48f)+float3(.32f,.08f,.025f)*(sillon*.16f);
+    }
+    // Dub : volutes de fumée dorée et chant chaud des planches.
+    const float fumee=tripBruit(normalize(u)*4.2f+float2(e*.006f,1.7f));
+    return c+float3(1.f,.68f,.28f)*(exp(-e/16.f)*.46f+exp(-e/78.f)*(.45f+.85f*fumee)*.22f);
+}
+static bool tripPrisme(constant TripU& t){return tripGenre(t)<2;}
 // Part du relief (niveau 2 à 3). Bord large : les sommets sont espacés de 20 à 90 cm.
 static float tripForme(float3 repos,float oeilZ,constant TripU& t){
     return smoothstep(0.f,1.f,saturate(tripNiveau(repos,oeilZ,t,460.f).x-2.f));
 }
-static bool tripEnfer(constant TripU& t){return t.genre>2.5f;}
+static bool tripEnfer(constant TripU& t){return tripGenre(t)>2;}
 static bool tripAstral(constant TripU& t){return t.reglages.z>.5f;}
+static float3 lieuCouleur(int genre,int varie,TripPoint p,float3 jeu){TRIP_CHOISIR(Couleur,p,jeu)}
+static float3 lieuMatiere(int genre,int varie,TripPoint p,float3 couleur,texture2d<float> hdr){TRIP_CHOISIR(Matiere,p,couleur,hdr)}
+static float2 lieuRelief(int genre,int varie,float3 repos,float2 demi,float temps,float bat){TRIP_CHOISIR(Relief,repos,demi,temps,bat)}
+static TripLieu lieuLieu(int genre,int varie,TripPoint p,float k){TRIP_CHOISIR(Lieu,p,k)}
+static float3 lieuEnvol(int genre,int varie,float3 regard,float envol,float retour,float temps,float bat,float mes,float pixel){
+    TRIP_CHOISIR(Envol,regard,envol,retour,temps,bat,mes,pixel)
+}
+// En Confort les lieux sont les mêmes, mais rien n'y bouge : l'instant de leurs matières est toujours celui-ci.
+static float tripTemps(constant TripU& t){return t.confort>.5f?20.f:t.temps;}
 static float2 tripRelief(float3 repos,float2 demi,constant TripU& t){
-    return max(tripPrisme(t)?prismeRelief(repos,demi,t.temps,t.battement):
-               tripEnfer(t)?enferRelief(repos,demi,t.temps,t.battement):
-                            dubRelief(repos,demi,t.temps,t.battement),float2(0.f));
+    return max(lieuRelief(tripGenre(t),tripVariante(t),repos,demi,tripTemps(t),t.battement),float2(0.f));
 }
 static float3 tripAilleurs(float3 regard,constant TripU& t){
-    const bool calme=t.confort>.5f;
-    const float temps=calme?0.f:t.temps,bat=calme?0.f:t.battement,mes=calme?0.f:t.mesure;
-    // En Confort l'autre monde ne bouge pas : une seule image, celle du milieu du vol.
-    const float envol=calme?.5f:t.envol,retour=calme?0.f:t.retour;
-    return tripPrisme(t)?prismeEnvol(regard,envol,retour,temps,bat,mes,t.reglages.y):
-           tripEnfer(t)?enferEnvol(regard,envol,retour,temps,bat,mes,t.reglages.y):
-                         dubEnvol(regard,envol,retour,temps,bat,mes,t.reglages.y);
+    const int genre=tripGenre(t),varie=tripVariante(t);
+    if(t.confort<.5f)return lieuEnvol(genre,varie,regard,t.envol,t.retour,t.temps,t.battement,t.mesure,t.reglages.y);
+    // En Confort l'autre monde ne bouge pas : par les ouvertures du lieu, son paysage ; puis, une fois en vol, une seule
+    // image, celle du milieu, où l'on passe en deux secondes de fondu. À l'atterrissage, le ciel quitté la garde.
+    const float vol=t.phase>1.5f||tripAvant(t)>0?smoothstep(.02f,.16f,t.envol):0.f;
+    float3 c=float3(0.f);
+    if(vol<1.f)c=lieuEnvol(genre,varie,regard,0.f,0.f,0.f,0.f,0.f,t.reglages.y);
+    if(vol>0.f)c=mix(c,lieuEnvol(genre,varie,regard,.5f,0.f,0.f,0.f,0.f,t.reglages.y),vol);
+    return c;
 }
 // La pénombre : le décor se retire, froid et bas, jamais noir.
 // Le plancher bleu nuit a été relevé à l'assemblage : dans le vrai couloir de
@@ -302,7 +449,7 @@ static float tripOmbreBoule(float3 regard,float distance,float3 oeil,constant Tr
 }
 // Le bout du couloir au niveau n : le ciel astral, puis l'autre monde du trip à partir
 // du niveau 3. En Enfer, la nuit avale le ciel dès le niveau 1.
-static float3 tripBout(float3 regard,float n,constant TripU& t){
+static float3 tripBoutAvec(float3 regard,float n,float3 a,constant TripU& t){
     const float3 nuit=float3(.0015f,.0022f,.006f);
     float3 c=nuit;
     if(tripAstral(t)&&n<3.995f){
@@ -310,13 +457,15 @@ static float3 tripBout(float3 regard,float n,constant TripU& t){
         if(n>.0005f)c=mix(c,tripEnfer(t)?float3(.0035f,.0016f,.0014f):c*.55f,saturate(n));
     }
     if(n>3.f){
-        float3 a=tripAilleurs(regard,t);
         const float exces=max(0.f,a.r-.55f*(a.r+a.g+a.b));
         a.gb+=exces*1.1f+.004f*step(.0001f,exces);
         if(t.confort>.5f)a=mix(nuit,a,.35f);
         c=mix(c,a,saturate(n-3.f));
     }
     return c;
+}
+static float3 tripBout(float3 regard,float n,constant TripU& t){
+    return tripBoutAvec(regard,n,n>3.f?tripAilleurs(regard,t):float3(0.f),t);
 }
 // Fond lointain : ferme l'image derrière la dernière section.
 // Retour d'Enfer : l'aube grise se dissout dans le couloir astral. On ne repasse pas par les
@@ -332,15 +481,51 @@ static float tripAube(float n,constant TripU& t){
 // saute alors tout le calcul de la matière. La crête d'une onde lit la normale : là, on calcule tout.
 static bool tripCouvre(float3 repos,float oeilZ,constant TripU& t){
     if(t.confort>.5f||t.genre<.5f)return false;
+    if(tripAvant(t)>0)return tripQuitte(repos,oeilZ,t)>.9995f;
     const float2 e=tripNiveau(repos,oeilZ,t,150.f);
     if(e.x>4.995f)return true;
     return tripEnfer(t)&&t.phase<2.5f&&e.x>.9996f&&e.y<=.0005f&&(1.f-t.lanterne)*(1.f-smoothstep(3.f,4.f,e.x))<.0005f;
 }
+static float3 tripGarderRouge(float3 c){
+    const float exces=max(0.f,c.r-.55f*(c.r+c.g+c.b));
+    c.gb+=exces*1.1f+.004f*step(.0001f,exces);
+    return c;
+}
+// Là où le monde suivant n'est pas encore posé : rien. Le ciel du vol quitté y est dessiné ensuite, par-dessus, par le
+// programme de son propre lieu (tripQuitteCiel) ; en quittant un bad trip, c'est le noir.
+static bool tripPasPose(float3 repos,float oeilZ,float2 demi,constant TripU& t,thread float3& rien){
+    if(tripAvant(t)==0)return false;
+    float pointe=0.f;
+    if(tripEcartPose(repos,oeilZ,demi,t,pointe)>-10.f)return false;
+    rien=tripAvant(t)==3&&t.confort<.5f?float3(.0010f,.0011f,.0013f):float3(0.f);
+    return true;
+}
+// Le ciel du vol quitté : couleur, et part de l'image qu'il garde.
+static float4 tripQuitteCiel(float3 regard,float dist,float3 repos,float3 oeil,float2 demi,bool fond,bool solide,constant TripU& t){
+    float pointe=0.f;
+    const float q=1.f-smoothstep(-10.f,10.f,tripEcartPose(repos,oeil.z,demi,t,pointe));
+    if(q<=.001f)return float4(0.f);
+    float3 c=tripAilleurs(regard,t);
+    if(t.confort>.5f)c=mix(float3(.0015f,.0022f,.006f),c,.35f);
+    else if(!fond)c*=tripOmbreBoule(regard,dist,oeil,t,5.f);
+    return float4(tripPenombre(tripGarderRouge(c),t.penombre*(solide?.72f:1.f),t),q);
+}
 static float3 tripFond(float3 regard,float3 repos,float3 oeil,constant TripU& t){
+    const float2 demi=float2(462.f,260.f);
+    float3 rien;
+    if(tripPasPose(repos,oeil.z,demi,t,rien))return rien;
     const float n=tripNiveau(repos,oeil.z,t,150.f).x;
-    const float aube=tripAube(n,t);
-    if(aube>0.f)return tripPenombre(mix(tripBout(regard,0.f,t),tripAilleurs(regard,t),aube),t.penombre,t);
-    return tripPenombre(tripBout(regard,n,t),t.penombre,t);
+    const bool pose=tripAvant(t)>0;
+    const float aube=pose?0.f:tripAube(n,t);
+    float3 ailleurs=float3(0.f);
+    if(aube>0.f||n>3.f)ailleurs=tripAilleurs(regard,t);
+    if(pose){
+        float pointe=0.f;
+        const float ecart=tripEcartPose(repos,oeil.z,demi,t,pointe);
+        return tripPenombre(tripGarderRouge(tripBordPose(tripBoutAvec(regard,n,ailleurs,t),ecart,pointe,repos,demi,t)),t.penombre,t);
+    }
+    if(aube>0.f)return tripPenombre(mix(tripBoutAvec(regard,0.f,float3(0.f),t),ailleurs,aube),t.penombre,t);
+    return tripPenombre(tripBoutAvec(regard,n,ailleurs,t),t.penombre,t);
 }
 // --- La lisière du voile : là où il est tendu, il éclaire les quatre parois. On sait où la boule va faire demi-tour. ---
 // k : 0 dans le couloir astral, 1 dans le trip.
@@ -424,45 +609,59 @@ static float3 tripSurface(float3 teinte,float3 air,float brume,float3 repos,floa
     const float dist=max(length(versPoint),1.f);
     const float3 regard=versPoint/dist;
     const bool calme=t.confort>.5f;
-    if(n>4.995f&&!calme){
-        // Envol installé : il ne reste que l'autre monde.
-        c=tripAilleurs(regard,t)*tripOmbreBoule(regard,dist,oeil,t,n);
-    }else if(n>.0005f||etat.y>.0005f||astral){
-        TripPoint p;
+    float3 rien;
+    if(tripPasPose(repos,oeil.z,demi,t,rien))return rien;
+    const bool enVol=n>4.995f&&!calme;
+    const bool corps=!enVol&&(n>.0005f||etat.y>.0005f||astral);
+    const int genre=tripGenre(t),varie=tripVariante(t);
+    const bool prisme=genre<2,enfer=genre>2;
+    TripPoint p;
+    TripLieu l=tripLieuFerme();
+    const float aube=corps?tripAube(n,t):0.f;
+    float loin=0.f,envolCiel=0.f,ciel=0.f;
+    float3 bas=float3(0.f);
+    if(corps){
         p.repos=repos;p.normale=normale;p.regard=regard;p.demi=demi;p.distance=dist;
         const float w=demi.x,h=demi.y;
         p.bord=sorte==1?repos.x+w:sorte==2?4.f*w+2.f*h-(repos.x+w):
                sorte==0?(repos.x>0.f?2.f*w+repos.y+h:4.f*w+4.f*h-(repos.y+h)):repos.x;
-        p.temps=t.temps;p.battement=calme?0.f:t.battement;p.mesure=calme?0.f:t.mesure;
+        p.temps=tripTemps(t);p.battement=calme?0.f:t.battement;p.mesure=calme?0.f:t.mesure;
         p.niveau=n;p.crete=etat.y;p.sorte=sorte;
         p.grain=t.reglages.y*dist/max(abs(dot(regard,normale)),.12f);
         p.oeil=oeil;p.boule=t.boule.xyz;p.rayon=t.boule.w;p.lanterne=t.lanterne;p.feu=t.feu.x;p.chose=t.chose;
         p.chemin=t.chemin;p.horloge=t.horloge;p.calme=t.confort;p.file=tripFile(dist,t);
-        const bool prisme=tripPrisme(t),enfer=tripEnfer(t);
-        const float aube=tripAube(n,t);
         if(aube>0.f){
             // Retour d'Enfer (voir tripAube) : le couloir astral sort de l'aube grise.
-            float3 b=astralSurface(p,c,t);
-            const float loin=astralLointain(dist);
-            if(loin>.001f)b=mix(b,tripBout(regard,0.f,t),loin);
-            return tripPenombre(mix(b,tripAilleurs(regard,t),aube),t.penombre*(sorte==5?.72f:1.f),t);
+            bas=astralSurface(p,c,t);
+            loin=astralLointain(dist);
+            if(loin>.001f)bas=mix(bas,tripBoutAvec(regard,0.f,float3(0.f),t),loin);
+        }else{
+            // Le lieu d'abord : là où la surface est entièrement remplacée ou ouverte,
+            // inutile de calculer sa couleur et sa matière.
+            // Confort : le lieu reste ouvert comme au sommet pendant tout l'envol, il ne se défait pas.
+            if(n>3.0005f&&sorte<=4)l=lieuLieu(genre,varie,p,min(n-3.f,calme?1.f:2.f));
+            if(n>3.0005f){
+                envolCiel=calme?0.f:smoothstep(4.55f,5.f,n);
+                ciel=max(saturate(l.ciel),envolCiel);
+            }
+            if(astral&&n<4.9f)loin=astralLointain(dist);
         }
+    }
+    float3 ailleurs=float3(0.f);
+    if(enVol||aube>0.f||(corps&&n>3.0005f&&((calme&&n>4.f)||ciel>.002f||loin>.001f)))ailleurs=tripAilleurs(regard,t);
+    if(enVol){
+        // Envol installé : il ne reste que l'autre monde.
+        c=ailleurs*tripOmbreBoule(regard,dist,oeil,t,n);
+    }else if(corps){
+        if(aube>0.f)return tripPenombre(mix(bas,ailleurs,aube),t.penombre*(sorte==5?.72f:1.f),t);
         // Niveau 0 : le couloir du jeu tel quel, ou le couloir astral dans l'essai.
-        const float3 bas=!astral?c:n<.9995f?astralSurface(p,c,t):float3(0.f);
+        bas=!astral?c:n<.9995f?astralSurface(p,c,t):float3(0.f);
         if(n<=.0005f)c=bas;
-        // Le lieu d'abord : là où la surface est entièrement remplacée ou ouverte,
-        // inutile de calculer sa couleur et sa matière.
-        const bool avecLieu=!calme&&n>3.0005f&&sorte<=4;
-        TripLieu l=tripLieuFerme();
-        if(avecLieu){
-            const float k=min(n-3.f,2.f);
-            if(prisme)l=prismeLieu(p,k);else if(enfer)l=enferLieu(p,k);else l=dubLieu(p,k);
-        }
         if(n>.0005f&&l.part<.995f&&l.ciel<.995f){
-            float3 m=prisme?prismeCouleur(p,teinte):enfer?enferCouleur(p,teinte):dubCouleur(p,teinte);
+            float3 m=lieuCouleur(genre,varie,p,teinte);
             if(!astral)m=mix(teinte,m,saturate(n));
-            if(!calme&&n>1.0005f&&sorte<=4){
-                m=mix(m,prisme?prismeMatiere(p,m,hdr):enfer?enferMatiere(p,m,hdr):dubMatiere(p,m,hdr),saturate(n-1.f));
+            if(n>1.0005f&&sorte<=4){
+                m=mix(m,lieuMatiere(genre,varie,p,m,hdr),saturate(n-1.f));
                 m*=1.f+rasant*saturate(n-2.f);
             }
             // En Enfer l'air du couloir ne porte aucune lumière : il s'éteint avec elle.
@@ -471,16 +670,10 @@ static float3 tripSurface(float3 teinte,float3 air,float brume,float3 repos,floa
             if(astral)c=mix(bas,c,saturate(n));
         }
         if(n>3.0005f){
-            if(calme){
-                // Confort : la couleur du lieu en lavis, sans ouverture ni mouvement.
-                const float3 ailleurs=tripAilleurs(regard,t);
-                c=mix(c,ailleurs*(.35f+tripLum(c)),.30f*saturate(n-3.f));
-            }else{
-                const float envol=smoothstep(4.55f,5.f,n);
-                c=mix(c,l.couleur,saturate(l.part));
-                const float ciel=max(saturate(l.ciel),envol);
-                if(ciel>.002f)c=mix(c,tripAilleurs(regard,t)*mix(l.verre,float3(1.f),envol),ciel);
-            }
+            c=mix(c,l.couleur,saturate(l.part));
+            if(ciel>.002f)c=mix(c,ailleurs*mix(l.verre,float3(1.f),envolCiel),ciel);
+            // Confort, pendant l'envol : la couleur de l'autre monde en lavis, le couloir reste.
+            if(calme&&n>4.f)c=mix(c,ailleurs*(.35f+tripLum(c)),.30f*saturate(n-4.f));
         }
         // Sur une face qui regarde l'onde (porte, obstacle), le front arrive à plat
         // et couvrirait toute la face d'un coup : la crête y est retenue.
@@ -496,15 +689,18 @@ static float3 tripSurface(float3 teinte,float3 air,float brume,float3 repos,floa
             c=c*(1.f+.45f*k)+fil*(.26f*k*brume);
         }
         // Le lointain se fond dans le bout du couloir : plus de rectangle noir au fond.
-        if(astral&&n<4.9f){
-            const float loin=astralLointain(dist);
-            if(loin>.001f)c=mix(c,tripBout(regard,n,t),loin);
-        }
+        if(loin>.001f)c=mix(c,tripBoutAvec(regard,n,ailleurs,t),loin);
         // En Enfer c'est la boule qui éclaire : pas d'ombre derrière elle.
         if(n>.0005f&&!enfer)c*=(sorte==3&&!prisme)?mix(1.f,tripOmbreBoule(regard,dist,oeil,t,n),.35f):tripOmbreBoule(regard,dist,oeil,t,n);   // Dub : sur le bois sombre, l'ombre entière faisait un trou noir au choc
     }
     if(sorte<=2)c=tripLisiere(c,repos,n,t);
     else if(sorte==3&&(n<2.6f||tripPrisme(t))&&t.reglages.z>.5f)c=tripFace(c,repos,monde,normale,dist,demi,n,t);
+    // Front de pose net : le bord brille côté nouveau monde ; aucun fondu laiteux.
+    if(tripAvant(t)>0){
+        float pointe=0.f;
+        const float ecart=tripEcartPose(repos,oeil.z,demi,t,pointe);
+        c=tripBordPose(c,ecart,pointe,repos,demi,t);
+    }
     // Garde-fou commun : pas de rouge saturé en grande surface. L'étalonnage du
     // jeu resserre encore les couleurs après nous, d'où la marge (0,55 ici pour
     // rester sous 0,75 à l'écran). Les verts et les bleus n'ont pas de limite.

@@ -27,8 +27,10 @@ struct alignas(16) Tampon {
     float rideau[4]{0, 0, -1, 0};            // le voile du demi-tour : son plan, présence 0..1, secondes depuis le dernier choc (négatif : aucun), numéro du choc
     float choc[4]{};                         // où la boule l'a touché ; z : allure du joueur, 0..1 ; w : nombre d'obstacles dans « solides »
     float solides[12][2][4]{};               // obstacles proches : centre, demi-taille de leur boîte
+    float rencontre[4]{};                    // x : nombre de boîtes dans « objets » ; y : 1 quand un gardien est là ; z : part du carnet déjà trouvée
+    float objets[16][2][4]{};                // le gardien et ce qui flotte vers la vitre
 };
-static_assert(sizeof(Tampon) == 720);
+static_assert(sizeof(Tampon) == 1248);
 
 // La taille de l'image du jeu. En plein écran sur un écran Retina, 7,6 millions de pixels ne tiennent pas
 // soixante images par seconde : le jeu est dessiné dans au plus 2,3 millions, au même rapport largeur sur
@@ -45,13 +47,19 @@ inline Taille plafonner(unsigned long largeur, unsigned long hauteur, bool plein
 // En Enfer, une fois la nuit installée partout, le sol est noir et ne reflète plus rien : inutile de
 // dessiner son miroir. Il revient dès qu'un raté lance un front vers un niveau plus bas que 1.
 inline bool solNoir(const trip::Etat& e, bool confort) {
-    if (confort || e.genre != trip::Genre::Enfer || e.base < 1.f || e.lueur < .9995f) return false;
+    if ((confort && !e.variante) || e.genre != trip::Genre::Enfer || e.base < 1.f || e.lueur < .9995f) return false;
+    if (confort && e.phase != trip::Phase::Montee) return false; // Confort : la messe et l'asile se défont à la fin de l'envol
     if (e.phase != trip::Phase::Montee && e.phase != trip::Phase::Envol) return false;
     for (const auto& f : e.fronts) if (f.rayon >= 0.f && f.vers < 1.f) return false;
     return true;
 }
 
 // Le trip est installé partout, plus rien du voyage astral à l'image.
+// Chez lui, au début et au petit matin : des programmes à part (Ouverture.metal), et le couloir ne se voit pas.
+// En Confort, on ne le voit que chez lui : puis un fondu au noir, et le couloir se lève (astralOuverture).
+inline bool ouverture(const trip::Etat& e, bool confort) { return e.sortie < (confort ? trip::kChezLui : 1.f); }
+inline bool matin(const trip::Etat& e) { return e.phase == trip::Phase::Fin && e.matin; }
+inline bool couloirCache(const trip::Etat& e, bool confort) { return (ouverture(e, confort) && e.sortie < .50f) || (matin(e) && e.fin > .12f); }
 inline bool astralCouvert(const trip::Etat& e) {
     return e.genre != trip::Genre::Aucun && e.base >= 1.f && e.penombre < .002f && e.sortie >= 1.f &&
            (e.phase == trip::Phase::Montee || e.phase == trip::Phase::Envol) &&
@@ -60,8 +68,10 @@ inline bool astralCouvert(const trip::Etat& e) {
 // Ce que la passe des présences a à dessiner : le plus petit pipeline qui rend la même image (NuanceursTrip.hpp).
 enum class Presences : int { Astral, AstralEtChair, Chair, ChairEtGouffre, AstralEtGouffre, Tout, Nombre };
 inline Presences genrePresences(const trip::Etat& e, bool confort) {
+    if (e.avant == trip::Genre::Enfer && e.genre != trip::Genre::Enfer)
+        return confort || e.retour > .83f ? Presences::Astral : Presences::AstralEtGouffre;
     if (e.genre != trip::Genre::Enfer) return Presences::Astral;
-    if (confort) return Presences::AstralEtChair;
+    if (confort) return astralCouvert(e) ? Presences::Chair : Presences::AstralEtChair;
     if (e.phase == trip::Phase::Retour) // le gouffre a fini de s'effacer dans l'aube à 0,34
         return e.retour > .345f ? Presences::Astral : Presences::AstralEtGouffre;
     if (e.phase == trip::Phase::Envol) return e.envol > .161f ? Presences::AstralEtGouffre : astralCouvert(e) ? Presences::ChairEtGouffre : Presences::Tout;
@@ -72,9 +82,12 @@ inline Presences genrePresences(const trip::Etat& e, bool confort) {
 // gouffre et le couloir sont dessinés ensemble au début du sommet, 0,85 à la fin du vol, 0,72 quand il se
 // perd dans l'aube. Toujours en rampe, jamais d'un coup ; aux niveaux 1 à 4, rien ne change.
 inline float partPresences(const trip::Etat& e, bool confort) {
-    if (confort || e.genre != trip::Genre::Enfer) return 1.f;
+    if (confort) return 1.f;
     const auto rampe = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3 - 2 * t); };
     const auto entre = [](float a, float b, float k) { return a + (b - a) * k; };
+    if (e.avant == trip::Genre::Enfer && e.genre != trip::Genre::Enfer)
+        return entre(entre(.85f, .72f, rampe(0.f, .10f, e.retour)), 1.f, rampe(.74f, .83f, e.retour));
+    if (e.genre != trip::Genre::Enfer) return 1.f;
     if (e.phase == trip::Phase::Envol)
         return entre(entre(entre(1.f, .62f, rampe(0.f, .018f, e.envol)), 1.f, rampe(.085f, .16f, e.envol)), .85f, rampe(.60f, .76f, e.envol));
     if (e.phase == trip::Phase::Retour) return entre(entre(.85f, .72f, rampe(0.f, .10f, e.retour)), 1.f, rampe(.36f, .46f, e.retour));
@@ -94,7 +107,7 @@ inline float ouvertureFin(const trip::Etat& e, bool confort) {
 // Ce que les deux passes plein écran (Voile.metal) ont à dessiner : rien pendant un trip
 // installé, sauf en Enfer ; inutile alors de les lancer.
 inline bool voile(const trip::Etat& e, bool astral) {
-    if (e.genre == trip::Genre::Enfer) return true;
+    if (e.genre == trip::Genre::Enfer || e.avant == trip::Genre::Enfer) return true;
     return astral && !astralCouvert(e);
 }
 
@@ -108,8 +121,9 @@ inline bool voile(const trip::Etat& e, bool astral) {
 inline constexpr float kSigneY = 1.f;
 
 inline bool enTrip(const trip::Etat& e) { return e.genre != trip::Genre::Aucun; }
-// Un film écrit d'avance : l'ouverture, l'envol, l'atterrissage, la fin (Garde.hpp).
-inline bool film(const trip::Etat& e) { return trip::horsJeu(e) || e.phase == trip::Phase::Envol || e.phase == trip::Phase::Retour; }
+// Un film écrit d'avance : l'ouverture, la fin (Garde.hpp). L'envol et l'atterrissage se jouent, et leurs lieux défilent vite : la garde y veille ;
+// de même quand le couloir arrive, à la fin de l'ouverture : la vitre, la boule et les objets y traversent l'image.
+inline bool film(const trip::Etat& e) { const bool arrive = e.sortie > .56f && e.sortie < 1.f; return (trip::horsJeu(e) && !arrive) || e.phase == trip::Phase::Retour; }
 inline bool actif(const trip::Etat& e) {
     return enTrip(e) || e.penombre > .0005f || e.phase == trip::Phase::Penombre || e.phase == trip::Phase::Fin;
 }
@@ -119,14 +133,19 @@ inline float sommet(const trip::Etat& e) {
     for (const auto& f : e.fronts) if (f.rayon >= 0) n = std::max(n, f.vers);
     return n;
 }
-// Le relief demande les maillages fins ; le lieu demande le fond lointain.
-inline bool relief(const trip::Etat& e, bool confort) { return enTrip(e) && !confort && sommet(e) > 2.f; }
-inline bool lieu(const trip::Etat& e) { return enTrip(e) && sommet(e) > 3.f; }
-// Ce qui reste de la vitre, 0..1 : au sommet elle s'efface en 0,6 s ; elle revient pendant l'atterrissage,
-// entière à 1,65 s sur 3, quand la boule est encore loin (elle met plus de 3 s à la rejoindre).
+// Le relief demande les maillages fins ; le lieu demande le fond lointain (ainsi que la pose depuis un envol).
+// Les Blue Mountains ont leur profondeur dans leurs couches de feuilles : leurs murs restent plats, et un maillage fin y coûterait 3 ms.
+inline bool plat(const trip::Etat& e) { return e.genre == trip::Genre::Dub && e.variante == 1; }
+inline bool relief(const trip::Etat& e) { return enTrip(e) && sommet(e) > 2.f && !plat(e); }
+inline bool lieu(const trip::Etat& e) { return enTrip(e) && (sommet(e) > 3.f || e.avant != trip::Genre::Aucun); }
+// Ce qui reste de la vitre, 0..1 : au sommet elle s'efface en 0,6 s, revient quand paraît le choix du vol
+// pour attraper le trip suivant ; entière pendant la pose.
 inline float resteVitre(const trip::Etat& e) {
     const auto lisse = [](float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); };
-    if (e.phase == trip::Phase::Envol) return 1.f - lisse(e.envol * trip::dureeEnvol(e.genre) / .6f);
+    if (e.phase == trip::Phase::Envol) { // elle s'efface, puis revient dès que paraît le choix du trip suivant
+        const float s = e.envol * trip::dureeEnvol(e.genre), choix = s - trip::kChoixVol * trip::dureeEnvol(e.genre);
+        return std::max(1.f - lisse(s / .6f), lisse(choix / .4f));
+    }
     if (e.phase == trip::Phase::Retour) return lisse((e.retour - .15f) / .40f);
     return 1.f;
 }
@@ -162,7 +181,7 @@ inline Tampon tampon(const trip::Etat& e, Battement b, bool confort, const float
     for (auto& f : t.u.fronts) f[1] *= kSigneY;
     for (int i = 0; i < 4; ++i) { t.boule[i] = boule[i]; t.vitre[i] = vitre[i]; }
     t.feu[0] = e.feu * e.feu * (3 - 2 * e.feu);
-    if (confort) t.u.horloge = 20.f; // Confort : rien ne bouge
+    if (confort && !ouverture(e, true)) t.u.horloge = 20.f; // Confort : rien ne bouge, sauf chez lui, au départ
     t.reglages[0] = astral || actif(e) ? 1.f : 0.f;
     t.reglages[1] = pixel;
     t.reglages[2] = astral ? 1.f : 0.f;
@@ -180,10 +199,13 @@ inline Tampon tampon(const trip::Etat& e, Battement b, bool confort, const float
 //   astral                 le couloir astral, niveau 0 (« sobre » est le couloir nu du jeu)
 //   sortie:0.5             l'ouverture, de 0 (dans son corps) à 1 (dans le couloir)
 //   fin:0.5                la fin, de 0 à 1 (noir)
+//   matin:0.5              la nuit gagnée : chez lui au petit jour ; +s0 à +s4 : sa chambre, la forêt, la plage, les bougies, la salle de bains
 //   prisme:envol:0.4       envol à 40 % ; dub:retour:0.5 : atterrissage à moitié
+//   dub:pose:0.4+dPrisme   pose dans dub depuis l'envol de prisme (0 à 1)
 // Suffixes : +confort, +b0.8 (battement imposé), +m0.3 (place dans le temps de
 // basse), +t12 (secondes depuis la prise de l'objet), +h30 (secondes depuis le départ),
 // +c0.5 (place de la Chose), +z18000 (cm déjà parcourus : teinte des chakras),
+// +dP (trip quitté : prisme, dub ou enfer), +vN (variante du genre), +wN (variante quittée),
 // +nu (le trip posé sur le couloir nu du jeu, sans rien d'astral).
 // (vx, vy, vz) : centre de la vitre, dans le repère des fronts (y vers le bas).
 struct Pose { trip::Etat etat; bool confort = false, astral = true; };
@@ -193,6 +215,12 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     Battement bat{};
     bool impose = false;
     float temps = 20.f, horloge = 20.f, chemin = 0.f, chose = -1.f;
+    int variante = 0, varianteAvant = 0;
+    trip::Genre avant = trip::Genre::Aucun;
+    const auto lireGenre = [](const std::string& nom) {
+        return nom == "prisme" ? trip::Genre::Prisme : nom == "dub" ? trip::Genre::Dub :
+            nom == "enfer" ? trip::Genre::Enfer : trip::Genre::Aucun;
+    };
     for (auto plus = texte.rfind('+'); plus != std::string::npos; plus = texte.rfind('+')) {
         const auto s = texte.substr(plus + 1);
         texte.erase(plus);
@@ -204,6 +232,14 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
         else if (s.size() > 1 && s[0] == 'z') chemin = std::strtof(s.c_str() + 1, nullptr);
         else if (s.size() > 1 && s[0] == 'c') chose = std::strtof(s.c_str() + 1, nullptr);
         else if (s.size() > 1 && s[0] == 't') temps = std::strtof(s.c_str() + 1, nullptr);
+        else if (s.size() > 1 && s[0] == 'v') variante = std::clamp(std::atoi(s.c_str() + 1), 0, 3);
+        else if (s.size() > 1 && s[0] == 'q') p.etat.delire = std::clamp(std::atoi(s.c_str() + 1), 0, trip::kDelires - 1); // le délire
+        else if (s.size() > 1 && s[0] == 's') p.etat.scene = std::clamp(std::atoi(s.c_str() + 1), 0, trip::kScenes - 1); // où il est vraiment
+        else if (s.size() > 1 && s[0] == 'w') varianteAvant = std::clamp(std::atoi(s.c_str() + 1), 0, 3);
+        else if (s.size() > 1 && s[0] == 'd') {
+            avant = lireGenre(s.substr(1));
+            if (avant == trip::Genre::Aucun) return false;
+        }
         else return false;
     }
     if (impose) battementImpose() = bat;
@@ -213,7 +249,13 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     if (texte == "astral") return true;
     if (texte.rfind("sortie:", 0) == 0) {
         e.sortie = std::clamp(std::strtof(texte.c_str() + 7, nullptr), 0.f, 1.f);
-        e.horloge = e.sortie * trip::kSortie;
+        e.horloge = trip::film(e.sortie);
+        return true;
+    }
+    if (texte.rfind("matin:", 0) == 0) { // la nuit gagnée, de 0 à 1
+        e.phase = trip::Phase::Fin; e.matin = true;
+        e.fin = std::clamp(std::strtof(texte.c_str() + 6, nullptr), 0.f, 1.f);
+        e.horloge = horloge + e.fin * trip::kMatin;
         return true;
     }
     if (texte.rfind("fin:", 0) == 0) {
@@ -230,22 +272,37 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     const auto deux = texte.find(':');
     if (deux == std::string::npos) return false;
     const auto genre = texte.substr(0, deux), reste = texte.substr(deux + 1);
-    e.genre = genre == "prisme" ? trip::Genre::Prisme : genre == "dub" ? trip::Genre::Dub :
-        genre == "enfer" ? trip::Genre::Enfer : trip::Genre::Aucun;
+    e.genre = lireGenre(genre);
     if (e.genre == trip::Genre::Aucun || reste.empty()) return false;
+    e.variante = variante;
     e.phase = trip::Phase::Montee;
     e.temps = temps;
     e.lueur = e.nuit = e.genre == trip::Genre::Enfer ? 1.f : 0.f;
     const auto onde = [&](float de, float vers, float depuis) {
-        e.base = de; e.niveau = vers;
+        e.base = de; e.palier = std::floor(vers); e.monte = vers - e.palier; e.niveau = vers;
         const float rayon = trip::kVitesseOnde * depuis;
         if (rayon > trip::kPortee) e.base = vers;
         else e.fronts[0] = {vx, vy, vz, rayon, vers};
         e.presence = chose >= 0 ? chose : trip::choseVisee(e);
     };
+    if (reste.rfind("pose:", 0) == 0) {
+        if (avant == trip::Genre::Aucun) return false;
+        e.phase = trip::Phase::Montee;
+        e.avant = avant; e.varianteAvant = varianteAvant;
+        e.base = e.palier = e.niveau = trip::kNiveauPose; e.monte = 0;
+        e.retour = std::clamp(std::strtof(reste.c_str() + 5, nullptr), 0.f, 1.f);
+        e.envol = .66f;
+        const float age = e.retour * trip::dureePose(e.avant);
+        e.lueur = e.genre == trip::Genre::Enfer ? std::clamp(age / .5f, 0.f, 1.f) : 0.f;
+        e.nuit = e.genre == trip::Genre::Enfer ? std::clamp(age / .5f, 0.f, 1.f)
+               : e.avant == trip::Genre::Enfer ? std::clamp(1.f - age / .9f, 0.f, 1.f) : 0.f;
+        e.temps = temps;
+        e.presence = chose >= 0 ? chose : 0.f;
+        return true;
+    }
     if (reste.rfind("rate:", 0) == 0 && e.genre == trip::Genre::Enfer) {
         // Le vrai enchaînement de la règle : niveau 3 installé, un raté, puis le temps demandé.
-        e.base = e.niveau = 3; e.presence = trip::choseVisee(e); e.renvois = 4;
+        e.base = e.palier = e.niveau = 3; e.monte = 0; e.presence = trip::choseVisee(e); e.renvois = 4;
         trip::rate(e, vx, vy, vz);
         for (float r = std::strtof(reste.c_str() + 5, nullptr); r > 0; r -= 1.f / 120) trip::pas(e, 1.f / 120);
         return true;
@@ -261,7 +318,7 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     if (reste.rfind("retour:", 0) == 0) {
         e.phase = trip::Phase::Retour;
         e.lueur = e.nuit = 0;
-        e.envol = 1; e.base = e.niveau = 5; e.presence = trip::choseVisee(e);
+        e.envol = 1; e.base = e.palier = e.niveau = 5; e.monte = 0; e.presence = trip::choseVisee(e);
         e.retour = std::clamp(std::strtof(reste.c_str() + 7, nullptr), 0.f, 1.f);
         e.temps = temps + trip::dureeEnvol(e.genre) + e.retour * trip::kRetour;
         return true;
@@ -275,7 +332,10 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
         const float depuis = *suite == '@' ? std::strtof(suite + 1, nullptr) : .5f;
         onde(a, b, depuis);
         if (b <= 0) e.phase = trip::Phase::Sobre; // un raté tout en bas : le trip se défait
-    } else { e.base = e.niveau = a; e.presence = chose >= 0 ? chose : trip::choseVisee(e); }
+    } else {
+        e.base = e.niveau = a; e.palier = std::floor(a); e.monte = a - e.palier;
+        e.presence = chose >= 0 ? chose : trip::choseVisee(e);
+    }
     if (e.niveau <= 0 && e.base <= 0 && e.fronts[0].rayon < 0) { e = {}; e.horloge = horloge; e.chemin = chemin; }
     return true;
 }

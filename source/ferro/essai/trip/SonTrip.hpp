@@ -22,12 +22,18 @@ inline void tripEtat(int /*genre*/, float /*niveau*/, bool /*envol*/, float /*pe
 inline void tripCoup(int /*genre*/, float /*niveau*/, float /*x*/, float /*y*/, bool /*change*/) {}
 inline void tripRate(int /*genre*/, float /*niveau*/) {}
 inline void tripObjet(int /*genre*/) {}
+inline void tripAnneau(int /*genre*/, float /*niveau*/, float /*x*/, int /*rang*/) {}
+inline void tripAllure(float /*part*/) {}
 inline void tripOuverture(float /*secondes*/) {}
 inline void tripDureeFin(float /*secondes*/) {}
 inline void tripPassage(float /*pan*/, bool /*joueur*/) {}
 inline void tripFond(int /*genre*/, float /*x*/, float /*y*/) {}
 inline void tripChose(float /*proche*/, bool /*revient*/) {}
 inline void tripConfort(bool /*oui*/) {}
+inline void tripRencontre(int /*quoi*/, float /*part*/) {}
+inline void tripFait(int /*sorte*/, float /*x*/, float /*y*/) {}
+inline void tripButin(int /*quoi*/, float /*x*/, int /*rang*/) {}
+inline void tripChezLui(int /*scene*/, bool /*matin*/, float /*temps*/) {}
 #else
 // genre : 0 aucun, 1 Prisme, 2 Dub, 3 Enfer (trip::Genre). niveau : 0 à 5. Appelée à chaque pas de jeu.
 void tripEtat(int genre, float niveau, bool envol, float penombre);
@@ -38,6 +44,21 @@ void tripCoup(int genre, float niveau, float x, float y, bool change);
 void tripRate(int genre, float niveau);
 // Objet pris : réponse immédiate, la musique change à la barre de mesure suivante.
 void tripObjet(int genre);
+// Anneau franchi ; x de -1 à 1 ; rang de 1 à 4 dans la guirlande.
+void tripAnneau(int genre, float niveau, float x, int rang);
+// Vitesse du joueur : 0 allure normale, 1 pleine lancée. Appelée à chaque pas.
+void tripAllure(float part);
+
+// Ce qui attend au sommet, à chaque pas : 0 rien, 1 un gardien (des tambours poussent la musique), 2 à 9 une salle
+// d'arcade (la borne joue son morceau à elle). part : où il en est, de 0 à 1.
+void tripRencontre(int quoi, float part);
+// Un fait de la rencontre : rencontre::Dit::Sorte ; x, y de -1 à 1.
+void tripFait(int sorte, float x, float y);
+// Ramassé : 0 à 15 une trouvaille (bonus::Loot), 20 un éclat, 21 deux charmes se présentent, 22 un charme gardé, 23 un souffle,
+// 24 le jeton passe, 25 il est pris, 26 un renvoi en plein cœur (rang : combien de suite), 27 le cinquième de suite, 28 un clin d'œil trouvé.
+void tripButin(int quoi, float x, int rang);
+// Chez lui, à chaque pas : le lieu (0 à 4) avant de partir et au petit jour, -1 le reste du temps ; temps : l'horloge de l'image.
+void tripChezLui(int scene, bool matin, float temps);
 
 // --- Facultatif : pour coller à l'image. ---
 // L'ouverture (sortie du corps) dure « secondes » ; l'air s'ouvre à 53 % (le couloir

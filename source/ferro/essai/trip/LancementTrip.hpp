@@ -93,7 +93,7 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         const double t0=CACurrentMediaTime();
-        @autoreleasepool{try{imagetrip::prechauffer(gpu);}catch(const std::exception& e){depart->faute=e.what();}}
+        @autoreleasepool{try{imagetrip::prechauffer(gpu);imagetrip::lieux().jouer();}catch(const std::exception& e){depart->faute=e.what();}}
         depart->nuanceurs=CACurrentMediaTime()-t0;
         depart->pret=true;
     });

@@ -15,18 +15,37 @@
 //           [--case 8|16|32] [--seuil 0.10] [--nom <nom>] [--battement <par seconde>]   code 3 si non conforme
 //   mesurer --eclairs-comparer <sans musique> <avec musique>    ce que le battement change à l'image
 //   mesurer --eclairs-essais <dossier jetable>                  films fabriqués dont on connaît la réponse
-// Construire : xcrun clang++ -std=c++20 -O2 -fobjc-arc mesurer.mm -framework Foundation -framework ImageIO -framework CoreGraphics -o mesurer
+// Construire : xcrun clang++ -std=c++20 -O2 -fobjc-arc mesurer.mm -framework Foundation -framework ImageIO -framework CoreGraphics -lcompression -o mesurer
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 #import <CoreGraphics/CoreGraphics.h>
+#include <compression.h>
 #include <vector>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 struct Image { int w=0,h=0; std::vector<unsigned char> p; };
+// Une image de film écrite par capture.mm ; faux si c'en est une autre.
+static bool lireFilm(const char* chemin,Image& im){
+    FILE* f=std::fopen(chemin,"rb");if(!f)return false;
+    char marque[8];uint32_t t[2];
+    if(std::fread(marque,1,8,f)!=8||std::memcmp(marque,"RICOFILM",8)||std::fread(t,4,2,f)!=2||t[0]>16384||t[1]>16384){std::fclose(f);return false;}
+    std::fseek(f,0,SEEK_END);const long n=std::ftell(f)-16;std::fseek(f,16,SEEK_SET);
+    const size_t w=t[0],h=t[1];std::vector<unsigned char> serre(n>0?n:0),brut(w*h*3);
+    const bool lu=n>0&&std::fread(serre.data(),1,n,f)==size_t(n)&&compression_decode_buffer(brut.data(),brut.size(),serre.data(),n,nullptr,COMPRESSION_LZ4)==brut.size();
+    std::fclose(f);if(!lu)return true; // abîmée : l'image reste vide, « illisible »
+    im.w=int(w);im.h=int(h);im.p.resize(w*h*4);
+    for(size_t y=0;y<h;++y)for(size_t x=0;x<w;++x){
+        unsigned char* p=&im.p[(y*w+x)*4];const unsigned char* d=&brut[(y*w+x)*3];
+        for(int i=0;i<3;++i)p[i]=static_cast<unsigned char>(d[i]+(y?p[i-long(w)*4]:0));
+        p[3]=255;
+    }
+    return true;
+}
 static Image lire(const char* chemin){
     Image im;
+    if(lireFilm(chemin,im))return im;
     auto s=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(chemin)],nullptr);
     if(!s)return im;
     auto g=CGImageSourceCreateImageAtIndex(s,0,nullptr);CFRelease(s);

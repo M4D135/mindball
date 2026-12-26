@@ -38,12 +38,19 @@
         case jeutrip::Signal::Objet:c->s.objet(t,x.genre,x.niveau);pris=true;break;
         case jeutrip::Signal::Coup:c->s.renvoi(t,x.genre,x.niveau);ch.boule(temps,false);break;
         case jeutrip::Signal::Rate:c->s.rate(t,x.genre,x.niveau);ch.boule(temps,true);break;
-        case jeutrip::Signal::Choc:break;
+        case jeutrip::Signal::Anneau:c->s.anneau(t,x.genre,x.niveau,x.change);break;
+        default:break;
     }
     if(pris)ch.objetPris(temps); // après les boules de ce pas : on attend la suivante
+    if(!trip::horsJeu(trip::courant()))c->s.allure(partie.etat().Speed);
     c->s.pas(t,trip::courant());
     const auto& b=partie.jeuTrip().bilan;
-    ch.murs=b.toursMur;ch.obstacles=b.toursObstacle;ch.voile=b.toursVoile;ch.casses=b.casses;
+    ch.murs=b.toursMur;ch.obstacles=b.toursObstacle;ch.voile=b.toursVoile;ch.casses=b.casses;ch.metres=b.metres;
+    { // les anneaux manqués n'ont pas de signal : on les compte d'après le bilan
+        static unsigned manquesVus=0;
+        if(b.anneauxManques<manquesVus)manquesVus=b.anneauxManques;
+        while(manquesVus<b.anneauxManques){++manquesVus;c->s.anneauManque(t,int(trip::courant().genre),trip::courant().niveau);}
+    }
     const auto phase=trip::courant().phase;
     if(partie.etat().Speed>1.&&phase!=trip::Phase::Envol&&phase!=trip::Phase::Retour)ch.mouvement+=FRicocheySimulation::FixedDeltaSeconds;
     ch.section=std::max<unsigned long long>(ch.section,partie.sectionTripAtteinte());

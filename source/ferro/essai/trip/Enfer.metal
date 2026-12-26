@@ -2576,29 +2576,46 @@ float3 enferBoule(float3 jeu,float3 n,float3 v,constant TripU& t){
 }
 
 // ── 7. Ce qui rôde ───────────────────────────────────────────────────────────
+// Un gardien ou une trouvaille : dessinés dans la passe du monde (rencontres/), les murs ne s'y peignent pas.
+static bool enferObjet(float3 point,float2 demi,constant TripU& t){
+    if(any(abs(point.xy)>demi-7.f))return false;                 // le sol et les murs restent au lieu : une dalle nue se voyait sous le gardien
+    for(int i=0;i<int(t.rencontre.x);++i)if(all(abs(point-t.objets[i][0].xyz)<t.objets[i][1].xyz))return true;
+    return false;
+}
 // Le vol : la gueule avale l'œil, puis le gouffre ; au retour, l'aube grise se lève et s'efface.
 static float4 enferVol(TripVue v,constant TripU& t){
     const float3 point=v.oeil+v.regard*v.distance;
-    float a=max(smoothstep(4.55f,5.f,tripNiveau(point,v.oeil.z,t,150.f).x),astralLointain(v.distance)*smoothstep(0.f,.05f,t.envol));
-    a=max(a,smoothstep(.055f,.125f,t.envol));                // l'onde s'éloigne : le bout du couloir est avalé aussi
-    if(t.phase>2.5f)a=1.f-smoothstep(.10f,.34f,t.retour);
-    // La boule et le cadre de la vitre restent devant.
+    const bool pose=t.phase<1.5f&&tripAvant(t)==3;
+    float a=pose?tripQuitte(point,v.oeil.z,t):max(smoothstep(4.55f,5.f,tripNiveau(point,v.oeil.z,t,150.f).x),astralLointain(v.distance)*smoothstep(0.f,.05f,t.envol));
+    if(!pose){
+        a=max(a,smoothstep(.055f,.125f,t.envol));                // l'onde s'éloigne : le bout du couloir est avalé aussi
+        if(t.phase>2.5f)a=1.f-smoothstep(.10f,.34f,t.retour);
+    }
+    // La boule, le cadre de la vitre et un objet qui vient (matière Bonus) restent devant.
     const float3 vb=t.boule.xyz-v.oeil;
     const float le=dot(vb,v.regard);
     if(t.boule.w>0.f&&le>0.f&&length(vb-v.regard*le)<t.boule.w*1.1f&&v.distance<le+t.boule.w)return float4(0.f);
-    if(abs(point.z-t.vitre.z)<14.f&&all(abs(point.xy-t.vitre.xy)<t.vitre.w+14.f))a*=1.f-t.baie[0].w; // elle s'efface au sommet
+    const bool surVitre=abs(point.z-t.vitre.z)<14.f&&all(abs(point.xy-t.vitre.xy)<t.vitre.w+14.f);
+    if(surVitre)a*=1.f-t.baie[0].w; // elle s'efface au sommet
+    else if(t.phase>1.5f&&t.phase<2.5f&&t.envol>.18f&&point.z>v.oeil.z+30.f&&point.z<t.vitre.z+2750.f&&all(abs(point.xy)<v.demi-8.f)){
+        bool decor=false;
+        for(int i=0;i<2;++i)if(t.cloison[i].w>-.5f&&point.z>=t.cloison[i].z-4.f&&point.z<=t.cloison[i].z+t.baie[i].z+4.f)decor=true;
+        for(int i=0;i<int(t.choc.w);++i)if(all(abs(point-t.solides[i][0].xyz)<t.solides[i][1].xyz))decor=true;
+        if(!decor)return float4(0.f);
+    }
     if(a<=.002f)return float4(0.f);
     const float3 dir=float3(v.regard.x,-v.regard.y,v.regard.z);
     float3 c=float3(0.f);
     float touche=0.f;
-    const float u=t.envol,aube=t.phase>2.5f?saturate(t.retour/.30f):0.f;
+    const float u=t.envol,aube=(t.phase>2.5f||pose)?saturate(t.retour/.30f):0.f;
     const float avale=smoothstep(0.f,.18f,u);
-    if(u<.18f&&t.phase<2.5f)c=enferGueule(dir,mix(2600.f,-420.f,avale),t.temps,.55f*(1.f-smoothstep(.030f,.132f,u)),touche);
+    if(u<.18f&&t.phase<2.5f&&!pose)c=enferGueule(dir,mix(2600.f,-420.f,avale),t.temps,.55f*(1.f-smoothstep(.030f,.132f,u)),touche);
     if(touche<.5f&&u>.035f)
-        c=gouffre_ton(gouffre_couleur(dir,saturate((u-.035f)/.965f),aube,t.horloge,0.f).rgb)*(t.phase<2.5f?smoothstep(.035f,.17f,u):1.f);
+        c=gouffre_ton(gouffre_couleur(dir,saturate((u-.035f)/.965f),aube,t.horloge,0.f).rgb)*(t.phase<2.5f&&!pose?smoothstep(.035f,.17f,u):1.f);
     // La gorge est de la chair mouillée, pas de la lave : ses reflets redeviennent froids.
     const float gorge=smoothstep(.40f,.28f,u);
     c=mix(c,tripLum(c)*float3(.92f,1.f,1.10f),.55f*gorge)*(1.f+.9f*gorge*smoothstep(.10f,.18f,u));
+    if(t.phase<2.5f&&!pose)c*=1.f+1.5f*smoothstep(.13f,.24f,u)*smoothstep(.74f,.54f,u)+.35f*smoothstep(.54f,.74f,u); // le gouffre se devine, il ne se noie pas
     return float4(c*a,a);
 }
 static float4 enferCouloir(TripVue v,constant TripU& t);
@@ -2613,19 +2630,55 @@ static float enferCadre(TripVue v,constant TripU& t){
     const float bord=max(d.x,d.y)-t.vitre.w;                  // le montant fait 7 cm, vers l'intérieur
     return bord<.3f&&bord>-7.3f?t.baie[0].w:0.f;
 }
+// Les trois bad trips : la chair (0), la messe noire (1), l'asile au datura (2). La passe du voile est préparée pour un seul.
+#ifdef LIEU_ENFER1
+namespace lieu_enfer1 {static float4 enfer1Couloir(TripVue v,constant TripU& t);static float4 enfer1Vol(TripVue v,constant TripU& t);}
+#endif
+#ifdef LIEU_ENFER2
+namespace lieu_enfer2 {static float4 enfer2Couloir(TripVue v,constant TripU& t);static float4 enfer2Vol(TripVue v,constant TripU& t);}
+#endif
+static float4 enferCouloirDe(int varie,TripVue v,constant TripU& t){
+#ifdef LIEU_ENFER1
+    if(varie==1)return lieu_enfer1::enfer1Couloir(v,t);
+#endif
+#ifdef LIEU_ENFER2
+    if(varie==2)return lieu_enfer2::enfer2Couloir(v,t);
+#endif
+    return enferCouloir(v,t);
+}
+static float4 enferVolDe(int varie,TripVue v,constant TripU& t){
+#ifdef LIEU_ENFER1
+    if(varie==1)return lieu_enfer1::enfer1Vol(v,t);
+#endif
+#ifdef LIEU_ENFER2
+    if(varie==2)return lieu_enfer2::enfer2Vol(v,t);
+#endif
+    return enferVol(v,t);
+}
 float4 enferPresence(TripVue v,constant TripU& t,thread float& prof){
-    if(t.confort>.5f){                                       // Confort : une brume basse, rien d'autre
+    if(t.confort>.5f){                                       // Confort : la messe et l'asile sans rien qui y rôde, immobiles ; ailleurs, une brume basse
+        if(!tripEnfer(t))return float4(0.f);
+        const int lieu=enferFixe?kEnferVariante:tripVariante(t);
+        if(avecChair&&lieu>0){                               // il se défait à la fin de l'envol, avant de partir
+            const float part=(1.f-enferCadre(v,t))*(t.phase<1.5f?1.f:t.phase<2.5f?1.f-smoothstep(.80f,1.f,t.envol):0.f);
+            return part>.001f?enferCouloirDe(lieu,v,t)*part:float4(0.f);
+        }
         const float ici=saturate(t.niveau)*(1.f-v.astral);
         const float a=ici*.10f*smoothstep(.0f,.5f,v.regard.y)*saturate(v.distance/900.f)*tripDegage(v.oeil,v.regard,t);
         return float4(float3(.030f,.038f,.046f)*a,a);
     }
-    if(t.phase>1.5f&&t.phase<3.5f){
+    if(t.phase>1.5f&&t.phase<3.5f||tripAvant(t)==3){
+        const bool enPose=t.phase<1.5f;
         // Le vol gagne le couloir avec l'onde : ce qui n'est pas encore avalé reste éclairé.
-        const float4 vol=avecGouffre?enferVol(v,t):float4(0.f);
-        if(!avecChair||t.phase>2.5f||t.envol>.16f||vol.a>.995f)return vol;
-        return enferCouloir(v,t)*((1.f-vol.a)*(1.f-enferCadre(v,t)))+vol;
+        const float4 vol=avecGouffre?enferVolDe(enferFixe?kEnferVariante:enPose?tripVarianteAvant(t):tripVariante(t),v,t):float4(0.f);
+        if(!avecChair||(enPose&&!tripEnfer(t))||t.phase>2.5f||(!enPose&&t.envol>.16f)||vol.a>.995f)return vol;
+        const float4 sol=enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t);
+        return sol*((1.f-vol.a)*(1.f-enferCadre(v,t)))+vol;
     }
-    if(avecChair&&(t.phase>.5f&&t.phase<1.5f||t.chose>.004f))return enferCadre(v,t)>.999f?float4(0.f):enferCouloir(v,t);
+    if(avecChair&&(t.phase>.5f&&t.phase<1.5f||t.chose>.004f)){
+        if(enferCadre(v,t)>.999f)return float4(0.f);
+        return enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t);
+    }
     return float4(0.f);
 }
 // Le couloir hanté : arches, Chose, fantômes, murs, gueule au loin.
@@ -2633,6 +2686,8 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
     const float3 point=v.oeil+v.regard*v.distance;
     const float3 pente=cross(dfdx(point),dfdy(point));
     const float np=tripNiveau(point,v.oeil.z,t,150.f).x;
+    const bool enPose=tripAvant(t)>0;
+    if(enPose&&tripFrontPose(v.oeil.z,t)-v.oeil.z>12200.f)return float4(0.f);
     const float temps=t.horloge;
     const float3 oeil=enferV(v.oeil,t),dir=float3(v.regard.x,-v.regard.y,v.regard.z);
     const float feu=t.boule.w>0.f?t.lanterne*t.feu.x:0.f;
@@ -2643,7 +2698,7 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
     // La boule et le cadre de la vitre : on n'y dessine pas les murs.
     const float2 cadre=abs(point.xy-t.vitre.xy);
     const bool devant=t.boule.w>0.f&&rb<t.boule.w*1.04f&&abs(v.distance-tb)<t.boule.w*1.2f||
-                      abs(point.z-t.vitre.z)<12.f&&max(cadre.x,cadre.y)<t.vitre.w+10.f;
+                      abs(point.z-t.vitre.z)<12.f&&max(cadre.x,cadre.y)<t.vitre.w+10.f||enferObjet(point,v.demi,t);
 
     // Les arches de côtes, là où la lanterne porte (niveau 4).
     const float nb=tripNiveau(float3(0.f,0.f,t.boule.z),v.oeil.z,t,460.f).x;
@@ -2665,8 +2720,9 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
                                          e.yxy*mc_cotes(m+e.yxy*px,nb)+e.xxx*mc_cotes(m+e.xxx*px,nb));
                 const float3 L=bm-m;const float d=length(L);
                 c=enferEclairer(mc_matiere_os(m,n,temps),-dir,L/d,max(d-t.boule.w,0.f),ENFER_FORCE*feu);
-                opaque=smoothstep(1.02f,1.5f,rb/max(t.boule.w,1.f)+(s<tb?0.f:9.f));
-                c*=opaque*enferPres(s,ENFER_PRES_ARCHE,.15f,t.choc.z);tmax=min(tmax,s);
+                const float partA=enPose?1.f-tripQuitte(v.oeil+v.regard*s,v.oeil.z,t):1.f;
+                opaque=smoothstep(1.02f,1.5f,rb/max(t.boule.w,1.f)+(s<tb?0.f:9.f))*partA;
+                c*=opaque*enferPres(s,ENFER_PRES_ARCHE,.15f,t.choc.z);if(partA>.5f)tmax=min(tmax,s);
             }
         }
     }
@@ -2692,7 +2748,7 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
                 const float3 n=chose_normale(q,P,tc);
                 const ChoseMatiere M=chose_matiere(q,n,P);
                 const float om=t.chose<.80f?chose_ombre(q+n*1.2f*P.echelle,lampe,P,E):1.f;
-                float a=visible*(tc>peau?voilee:1.f);
+                float a=visible*(tc>peau?voilee:1.f)*(enPose?1.f-tripQuitte(v.oeil+v.regard*tc,v.oeil.z,t):1.f);
                 // La boule passe derrière elle : la chair s'ouvre et la laisse voir.
                 if(t.boule.w>0.f&&tb>tc)a*=smoothstep(1.15f,1.75f,rb/t.boule.w);
                 // On ne la montre jamais toute : la lumière tient au visage et aux épaules, le reste se perd.
@@ -2703,7 +2759,8 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
             }
         }
         const float libre=t.boule.w>0.f?smoothstep(1.1f,1.8f,rb/t.boule.w):1.f;
-        c+=chose_yeux(oeil,dir,tc>0.f?tc:tmax,v.pixel,P,feu>.01f?boule:lampe)*visible*libre*(rate?lueur+.12f:1.f)*(1.f-t.noir);
+        const float partY=enPose?1.f-tripQuitte(tc>0.f?v.oeil+v.regard*tc:float3(0.f,0.f,P.tete.z+t.vitre.z),v.oeil.z,t):1.f;
+        c+=chose_yeux(oeil,dir,tc>0.f?tc:tmax,v.pixel,P,feu>.01f?boule:lampe)*visible*libre*partY*(rate?lueur+.12f:1.f)*(1.f-t.noir);
     }
     // Les fantômes : ils longent les murs, du fond jusqu'à la vitre, et ne sont nets que près de la boule.
     const float ng=tripNiveau(float3(0.f,0.f,t.vitre.z+700.f),v.oeil.z,t,460.f).x;
@@ -2723,17 +2780,20 @@ static float4 enferCouloir(TripVue v,constant TripU& t){
             const Fantome f=fantomePreparer(graine,pos,-cote*.18f,0.f,boule,temps,min(ng,4.f));
             float tg;
             float4 g=fantomeRayon(oeil,dir,tmax,f,boule,lum,tg);
-            g*=vie*(tg>peau?voilee:1.f)*(tg<tb?smoothstep(1.1f,3.f,rb/max(t.boule.w,1.f)):1.f);
+            g*=vie*(tg>peau?voilee:1.f)*(tg<tb?smoothstep(1.1f,3.f,rb/max(t.boule.w,1.f)):1.f)*(enPose?1.f-tripQuitte(v.oeil+v.regard*tg,v.oeil.z,t):1.f);
             c=c*(1.f-g.a)+g.rgb;opaque=opaque*(1.f-g.a)+g.a;
         }
     }
     // Les murs, puis la gueule au bout : ce qui est devant les cache.
+    float pointeM=0.f;
+    const float ecartM=enPose?tripEcartPose(point,v.oeil.z,v.demi,t,pointeM):1e5f;
+    const float partM=enPose?smoothstep(4.f,120.f,ecartM):1.f;
     if(opaque<.98f&&!devant&&feu>.002f){
-        const float k=saturate(np);
+        const float k=saturate(np)*partM;
         if(k>.002f&&v.distance<6000.f)c+=enferMur(v,clamp(np,1.f,4.6f),feu,point,pente,t)*(k*(1.f-opaque)*enferPres(v.distance,ENFER_PRES_MUR,.35f,t.choc.z));
     }
     if(opaque<.98f&&np>3.f&&v.distance>3000.f){
-        const float k=saturate(np-3.f)*astralLointain(v.distance)*(t.phase>1.5f?1.f-smoothstep(0.f,.05f,t.envol):1.f);
+        const float k=saturate(np-3.f)*astralLointain(v.distance)*(enPose?smoothstep(-10.f,10.f,ecartM):1.f)*(t.phase>1.5f?1.f-smoothstep(0.f,.05f,t.envol):1.f);
         float a;
         const float3 g=enferGueule(dir,2600.f,t.temps,.55f,a);
         c+=g*(k*(1.f-opaque));opaque+=(1.f-opaque)*a*k;
@@ -2757,7 +2817,9 @@ static float3 enferEnvers(float3 f){                         // l'inverse de l'�
 float3 enferVoile(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){
     const float3 point=v.oeil+v.regard*min(v.distance,8000.f);
     const float n=t.phase>1.5f&&t.phase<2.5f?5.f:tripNiveau(point,v.oeil.z,t,150.f).x;
-    const float k=t.phase>2.5f&&t.phase<3.5f?1.f-smoothstep(.12f,.52f,t.retour):saturate(n);
+    const int avant=tripAvant(t);
+    const float q=avant>0?tripQuitte(point,v.oeil.z,t):0.f;
+    const float k=avant==3?(tripEnfer(t)?1.f:q):t.phase>2.5f&&t.phase<3.5f?1.f-smoothstep(.12f,.52f,t.retour):saturate(n)*(1.f-q);
     if(k>.001f){
         float3 f=enferFilm(max(image,0.f));
         // Les ombres tirent vers un gris-bleu froid ; le rouge ne prend jamais toute la place.

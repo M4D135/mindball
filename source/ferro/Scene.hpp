@@ -25,7 +25,8 @@ namespace scene {
 enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Rebond, Vie, Bouclier, Double, BonusGenerique, Capsule, Comprime, ArbreSerre, FougereSerre, MeduseAbyssale, BobineAtelier, MasselotteAtelier, BobineAtelierLoin, ArcadeVitrine, LootPastille, LootFiole, LootCristal, Nombre };
 enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal, FerrureReserve, VitrailReserve, Meduse, EauProfond, MachineAtelier, Fantome, NavetteReserve, CielSpatial,
                FondTrip /* 23 : l'autre monde d'un trip, derrière la dernière section */,
-               RideauTrip /* 24 : le voile d'un trip, là où la boule fait demi-tour (essai/trip/Murs.metal) */ };
+               RideauTrip /* 24 : le voile d'un trip, là où la boule fait demi-tour (essai/trip/Murs.metal) */,
+               ObjetTrip /* 25 : les objets des trips en champ de distances (essai/trip/Objets.metal) */ };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {
@@ -528,6 +529,7 @@ struct Scene {
         // La fin : seule la caméra est aspirée en arrière ; la vitre et la boule restent où elles sont.
         vue.oeil.z-=jeu.reculTrip(confort);
         vue.projection.z*=imagetrip::ouvertureFin(trip::courant(),confort);
+        if(jeu.enTrip())vue.projection.z/=1.f+(confort?.06f:.18f)*jeu.jeuTrip().largeur;
         const bool astralTrip=imagetrip::astral(jeu.enTrip());
 #endif
         const bool clair=(!jeu.arcade()&&jeu.departClair())||s.Theme.Light=="bright";

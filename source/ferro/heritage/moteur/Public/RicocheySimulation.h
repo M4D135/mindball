@@ -283,6 +283,11 @@ public:
         float tenue = 2.0f;       // s de boule tenue avant le départ seul
         float fond = 3400.0f;     // cm : où la boule fait demi-tour sans mur
         float croisiere = -1.0f;  // cm/s : le vaisseau avance seul ; négatif : commandes du joueur
+        float acceleration = 900.0f; // cm/s² : pour atteindre cette allure
+        float pause = 0.55f;      // s de vitre vide après un raté
+        // Ce que l'avance du joueur retranche à la vitesse de la boule. Elle est emportée avec lui : à pleine allure, une
+        // boule qui n'aurait que sa propre vitesse ne partirait plus de la vitre.
+        static float portage(float Avance) { return FMath::Min(0.35f * Avance, 330.0f); }
         int32 palier = 1;         // section de référence pour les vitesses et la taille de la vitre
         // Réglages de départ de l'atelier « main humaine » (essai/trip/humain/Reglages.hpp).
         float vitesse = 0.0f;     // cm/s : vitesse de la boule en profondeur, constante ; 0 : celle du palier
@@ -291,6 +296,7 @@ public:
         int32 contactsGenes = 0;  // essais : renvois faits alors qu'une cloison occupait le plan de la vitre
         float biais = 0.50f;      // vitesse de côté de la boule servie, à l'échelle du moteur : 0,50 la décale de 2,3 m
                                   // en un aller-retour (la vitre en couvre 1,65 de chaque côté ; avant : 0,30, soit 1,4 m)
+        bool filet = false;       // une trouvaille : la boule manquée rebondit au plan de la vitre
         int32 services = 0;       // boules déjà servies : chacune part dans une autre direction
     };
     LoisTrip& loisTrip() { return Trip; }

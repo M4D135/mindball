@@ -19,8 +19,14 @@
 //     centre du couloir ; elles renvoient comme elle ;
 //   - après un raté la boule reste collée, le joueur la relance ;
 //   - pendant l'envol et l'atterrissage la boule est tenue : rien à perdre ;
-//   - le chronomètre de section est coupé ; le joueur n'avance pas ;
-//   - l'objet est pris dès qu'il arrive (le pilote ne sait pas aller le chercher).
+//   - le chronomètre de section est coupé ; le joueur avance tout seul
+//     (kAvance), et fonce (kAvanceVite) quand l'habitué tient « avancer »
+//     pendant que la boule s'éloigne ;
+//   - l'objet est pris dès qu'il arrive (le pilote ne sait pas aller le chercher) ;
+//   - en plein vol, à 20 % du vol, il choisit l'un des deux autres trips et
+//     se pose dedans au niveau 2 (trip::prendre, tel quel) ;
+//   - la règle est Trip.hpp, tel quel : pas de gain, de perte ni de repos
+//     réglable ici, ce sont kRenvois, kDureePalier et kPerte de Trip.hpp.
 #include "RicocheySimulation.h"
 #include "RicocheyOriginalArtSpec.h"
 #include "../Trip.hpp"
@@ -43,6 +49,8 @@ constexpr float kRayon = FRicocheyOriginalArtSpec::BallGameplayRadius;          
 constexpr float kVitreOrigine = 2 * FRicocheyOriginalArtSpec::PaddleHalfExtent; // 210
 constexpr float kDt = float(FRicocheySimulation::FixedDeltaSeconds);
 constexpr float kTemps = humain::kTempsMusique; // un temps de la musique, à 140
+constexpr float kAvance = 380.f, kAvanceVite = 950.f; // cm/s : JeuTrip (kAvance, kAvanceVite)
+constexpr float kChoixVol = .20f; // part du vol où les deux autres trips paraissent
 
 struct Reglage {
     std::string nom = "origine";
@@ -51,10 +59,9 @@ struct Reglage {
     float vitre = 210;    // côté, cm
     float angle = 1;      // part de la vitesse de côté donnée par la vitre
     float fond = 3400;    // cm : distance du mur qui renvoie la boule
-    float gain = trip::kPas, perte = trip::kPas; // la règle
-    float repos = trip::kRepos;                  // s au moins entre deux montées
-    float parVoyage = 0, plafondVoyage = 1.6f;   // la boule accélère à chaque voyage fait
+    float parVoyage = .04f, plafondVoyage = 1.30f; // la boule accélère à chaque voyage fait (JeuTrip)
     bool coteSuit = true; // Dub : la vitesse de côté ralentit aussi
+    bool fonce = false;   // avance toujours à kAvanceVite
     float premierObjet = 5, objetSuivant = 4;    // s : arrivée des objets [supposé]
     float allerRetour() const { return 2 * fond / vitesse; }
     Reglage& tour(float secondes) { fond = secondes * vitesse / 2; return *this; }
@@ -111,31 +118,7 @@ bool noterContact(const void* contexte, FVector2D, double, FVector2D point, doub
     return true;
 }
 
-// La règle, avec un gain, une perte et un repos réglables. Aux valeurs du cadre c'est Trip.hpp, tel quel.
-void dernierFront(trip::Etat& e, float vers) {
-    for (int i = trip::kFronts - 1; i >= 0; --i) if (e.fronts[i].rayon >= 0) { e.fronts[i].vers = vers; return; }
-}
-bool renvoiRegle(trip::Etat& e, const Reglage& r, float x, float y) {
-    const auto phase = e.phase; const float avant = e.niveau;
-    if (phase == trip::Phase::Montee && e.depuisPas < r.repos) { ++e.renvois; return false; }
-    const bool change = trip::renvoi(e, x, y, 0);
-    if (change && phase == trip::Phase::Montee && r.gain != trip::kPas) {
-        e.niveau = std::min(trip::kSommet, avant + r.gain); dernierFront(e, e.niveau);
-        if (e.niveau >= trip::kSommet) { e.phase = trip::Phase::Envol; e.envol = 0; } else e.phase = trip::Phase::Montee;
-    }
-    return change;
-}
-void rateRegle(trip::Etat& e, const Reglage& r, float x, float y) {
-    const auto phase = e.phase; const float avant = e.niveau;
-    trip::rate(e, x, y, 0);
-    if (phase == trip::Phase::Montee && r.perte != trip::kPas) {
-        e.niveau = avant - r.perte; e.phase = trip::Phase::Montee;
-        if (e.niveau < 1.f) { e.niveau = 0; e.phase = trip::Phase::Sobre; }
-        dernierFront(e, e.niveau);
-    }
-}
-
-// Une partie : la simulation d'origine, la règle, un pilote.
+// Une partie : la simulation d'origine, la règle de Trip.hpp, un pilote.
 struct Monde {
     Reglage r;
     FRicocheySimulation sim;
@@ -150,6 +133,9 @@ struct Monde {
     long renvois = 0, rates = 0;
     double premierEnvol = -1;
     std::vector<float> montees; // s entre la prise de l'objet et l'envol
+    std::vector<float> envols;  // instants des envols de cette partie
+    double tempsNiveau[6]{};    // s : 0 sobre, 1 à 4 paliers, 5 envol
+    bool choixVol = false, habitue = false;
     // Contrôle du pilote : délai avant le premier geste, écart au contact.
     std::vector<float> delais, ecarts; double repere = -1; float repereX = 0, repereY = 0; bool anticipe = false;
     bool palierFixe = false; trip::Genre genreFixe = trip::Genre::Aucun; float niveauFixe = 0; bool penombreFixe = false;
@@ -163,7 +149,8 @@ struct Monde {
 
     void demarrer(const Reglage& reglage, const humain::Profil& p, std::uint64_t graine) {
         r = reglage; e = {}; compte = {}; temps = enVol = prise = 0; coteApplique = 1; service = true;
-        renvois = rates = 0; premierEnvol = -1; montees.clear();
+        renvois = rates = 0; premierEnvol = -1; montees.clear(); envols.clear();
+        for (double& d : tempsNiveau) d = 0; choixVol = habitue = false; habitue = p.niveau == Niveau::Habitue;
         alea = graine * 0x9E3779B97F4A7C15ull + 77; hasard();
         char nom[32]; std::snprintf(nom, sizeof nom, "humain-%llu", static_cast<unsigned long long>(graine));
         sim = FRicocheySimulation();
@@ -185,6 +172,15 @@ struct Monde {
         if (e.voyages == 0) return trip::Genre::Prisme; // le premier arrive seul
         if (e.voyages == 1) return trip::Genre::Dub;    // puis le Dub, seul
         return hasard() < .5f ? trip::Genre::Dub : trip::Genre::Prisme; // ensuite on choisit
+    }
+    // En plein vol : l'un des deux autres trips, le moins visité ; jamais Enfer au premier vol.
+    trip::Genre prochainEnVol() {
+        trip::Genre choix = trip::Genre::Aucun;
+        for (trip::Genre g : {trip::Genre::Prisme, trip::Genre::Dub, trip::Genre::Enfer}) {
+            if (g == e.genre || (g == trip::Genre::Enfer && e.voyages < 2)) continue;
+            if (choix == trip::Genre::Aucun || e.visites[size_t(g)] < e.visites[size_t(choix)]) choix = g;
+        }
+        return choix;
     }
 
     humain::Vue vue() const {
@@ -211,6 +207,8 @@ struct Monde {
         s.PaddleBonusScale = r.vitre / kVitreOrigine;
         const bool vol = e.phase == trip::Phase::Envol || e.phase == trip::Phase::Retour;
         if (vol) { s.bBallStuck = true; s.StuckHoldTime = 0; enVol += kDt; }
+        // L'avance : tout seul à kAvance, l'habitué fonce quand la boule s'éloigne.
+        s.Speed = r.fonce || (habitue && !vol && s.BallDepthVelocity > 0) ? kAvanceVite : kAvance;
 
         const humain::Vue v = vue();
         const humain::Geste g = pilote.pas(v);
@@ -248,6 +246,7 @@ struct Monde {
             sim.StepFixed(in);
             s.Paddle.X *= mx; s.Paddle.Y *= my; s.SmoothedPaddleDelta.X *= mx; s.SmoothedPaddleDelta.Y *= my;
         } else sim.StepFixed(in);
+        s.Speed = r.fonce || (habitue && !vol && s.BallDepthVelocity > 0) ? kAvanceVite : kAvance;
 
         const float cx = float(contact.point.X) * (r.demiLargeur - kRayon), cy = float(contact.point.Y) * (r.demiHauteur - kRayon);
         bool pris = false, rate = false;
@@ -264,12 +263,12 @@ struct Monde {
         }
         if (pris) {
             ++renvois; service = false;
-            if (!palierFixe) renvoiRegle(e, r, cx, cy);
+            if (!palierFixe) trip::renvoi(e, cx, cy, 0);
             const float f = r.coteSuit ? trip::facteurBoule(e) : 1.f;
             s.BallVelocity *= r.angle * f; s.BallSpin *= r.angle * f; coteApplique = f;
         } else if (rate) {
             ++rates;
-            if (!palierFixe) rateRegle(e, r, cx, cy);
+            if (!palierFixe) trip::rate(e, cx, cy, 0);
             s.bBallStuck = true; s.StuckHoldTime = 0; // elle attend sur la vitre
         } else if (collee && !s.bBallStuck) {         // lancer
             const float f = r.coteSuit ? trip::facteurBoule(e) : 1.f;
@@ -294,16 +293,23 @@ struct Monde {
         if (!palierFixe && (e.phase == trip::Phase::Sobre || e.phase == trip::Phase::Penombre) && temps >= objet) {
             if (trip::prendre(e, prochainGenre(), v.vitreX, v.vitreY, 0)) { objet = 1e30f; prise = temps; }
         }
+        if (!palierFixe && e.phase == trip::Phase::Envol && !choixVol && e.envol >= kChoixVol) {
+            choixVol = true;
+            if (const auto g = prochainEnVol(); g != trip::Genre::Aucun) trip::prendre(e, g, v.vitreX, v.vitreY, 0);
+        }
         trip::pas(e, kDt);
         if (!palierFixe) {
             if (e.phase == trip::Phase::Envol && phaseAvant == trip::Phase::Montee) {
                 if (premierEnvol < 0) premierEnvol = temps;
                 montees.push_back(float(temps - prise));
+                envols.push_back(float(temps));
+                choixVol = false;
             }
             // Trip défait, ou atterrissage : un autre objet viendra.
             if ((phaseAvant == trip::Phase::Montee || phaseAvant == trip::Phase::Retour) && e.phase == trip::Phase::Sobre)
                 objet = float(temps) + r.objetSuivant;
         }
+        tempsNiveau[e.phase == trip::Phase::Envol ? 5 : e.phase == trip::Phase::Montee ? std::clamp(int(e.palier), 0, 4) : 0] += kDt;
         temps += kDt;
         return e.phase != trip::Phase::Fin;
     }
@@ -312,7 +318,8 @@ struct Monde {
 struct Resultat {
     Compte compte;
     int parties = 0, envols = 0, envolsMinute = 0, finies = 0;
-    std::vector<float> tempsEnvol, montees;
+    std::vector<float> tempsEnvol, montees, ecarts; // écarts entre deux envols, dans une même partie
+    double tempsNiveau[6]{}; // s : 0 sobre, 1 à 4 paliers, 5 envol
     double voyages = 0, renvois = 0, secondes = 0, enVol = 0;
 };
 float mediane(std::vector<float> v) {
@@ -329,6 +336,8 @@ Resultat jouerParties(const Reglage& r, const humain::Profil& p, int parties, fl
         while (vivant && m.temps < plafond) vivant = m.pas();
         ++res.parties; res.compte.ajouter(m.compte);
         if (m.premierEnvol >= 0) { ++res.envols; res.envolsMinute += m.premierEnvol <= 60.; res.tempsEnvol.push_back(float(m.premierEnvol)); }
+        for (size_t i = 1; i < m.envols.size(); ++i) res.ecarts.push_back(m.envols[i] - m.envols[i - 1]);
+        for (int i = 0; i < 6; ++i) res.tempsNiveau[i] += m.tempsNiveau[i];
         res.montees.insert(res.montees.end(), m.montees.begin(), m.montees.end());
         res.finies += !vivant;
         res.voyages += m.e.voyages + (m.e.phase == trip::Phase::Envol || m.e.phase == trip::Phase::Retour);
@@ -461,14 +470,18 @@ void tableauParties(const char* titre, std::vector<Tache>& taches, int parties, 
     enParallele(int(taches.size()), [&](int i) { taches[i].res = jouerParties(taches[i].r, taches[i].p, parties, plafond, graine); });
     std::printf("\n%s [mesuré dans le banc, %d parties de %.0f s par ligne]\n", titre, parties, plafond);
     const int l = 42;
-    colonne("", l); std::printf(" %7s %7s %7s %7s %7s %7s %7s %7s %7s\n", "envol", "envol", "1er", "montée", "voyages", "en vol", "renvois", "pris", "perdues");
-    colonne("", l); std::printf(" %7s %7s %7s %7s %7s %7s %7s %7s %7s\n", "% part.", "< 60 s", "méd. s", "méd. s", "/partie", "% temps", "/min", "% éch.", "% part.");
+    colonne("", l); std::printf(" %7s %7s %7s %7s %7s %7s %7s %7s %7s %7s\n", "envol", "envol", "1er", "montée", "écart", "voyages", "en vol", "renvois", "pris", "perdues");
+    colonne("", l); std::printf(" %7s %7s %7s %7s %7s %7s %7s %7s %7s %7s\n", "% part.", "< 60 s", "méd. s", "méd. s", "méd. s", "/partie", "% temps", "/min", "% éch.", "% part.");
     for (auto& t : taches) {
         const Resultat& x = t.res;
         colonne(t.nom, l);
-        std::printf(" %7.0f %7.0f %7.0f %7.0f %7.1f %7.0f %7.1f %7.1f %7.1f\n",
-            100. * x.envols / x.parties, 100. * x.envolsMinute / x.parties, mediane(x.tempsEnvol), mediane(x.montees),
+        std::printf(" %7.0f %7.0f %7.0f %7.0f %7.0f %7.1f %7.0f %7.1f %7.1f %7.1f\n",
+            100. * x.envols / x.parties, 100. * x.envolsMinute / x.parties, mediane(x.tempsEnvol), mediane(x.montees), mediane(x.ecarts),
             x.voyages / x.parties, 100. * x.enVol / x.secondes, 60. * x.renvois / std::max(1., x.secondes - x.enVol), x.compte.partTout(), 100. * x.finies / x.parties);
+        std::printf("    part du temps : sobre %.0f %%, niv. 1 %.0f %%, niv. 2 %.0f %%, niv. 3 %.0f %%, niv. 4 %.0f %%, envol %.0f %%\n",
+            100. * x.tempsNiveau[0] / std::max(1., x.secondes), 100. * x.tempsNiveau[1] / std::max(1., x.secondes),
+            100. * x.tempsNiveau[2] / std::max(1., x.secondes), 100. * x.tempsNiveau[3] / std::max(1., x.secondes),
+            100. * x.tempsNiveau[4] / std::max(1., x.secondes), 100. * x.tempsNiveau[5] / std::max(1., x.secondes));
     }
 }
 
@@ -511,14 +524,16 @@ bool memePartie() {
     return a.renvois > 0 && c.sim.Fingerprint() != a.sim.Fingerprint();
 }
 
-// La règle du banc, aux valeurs du cadre, est bien celle de Trip.hpp.
+// Le banc appelle Trip.hpp tel quel : deux états, la même suite de coups, deux fois pareil.
 bool memeRegle() {
-    Reglage r; trip::Etat a, b;
+    trip::Etat a, b;
     trip::prendre(a, trip::Genre::Prisme, 0, 0, 0); trip::prendre(b, trip::Genre::Prisme, 0, 0, 0);
     for (int i = 0; i < 2000; ++i) {
         for (int k = 0; k < 90; ++k) { trip::pas(a, kDt); trip::pas(b, kDt); }
-        if (i % 5 == 3) { rateRegle(a, r, 1, 2); trip::rate(b, 1, 2, 0); } else { renvoiRegle(a, r, 1, 2); trip::renvoi(b, 1, 2, 0); }
-        if (a.niveau != b.niveau || a.phase != b.phase || a.voyages != b.voyages || a.base != b.base) return false;
+        if (i % 20 == 19) { trip::rate(a, 1, 2, 0); trip::rate(b, 1, 2, 0); }
+        else { trip::renvoi(a, 1, 2, 0); trip::renvoi(b, 1, 2, 0); }
+        if (a.niveau != b.niveau || a.phase != b.phase || a.voyages != b.voyages || a.base != b.base || a.elan != b.elan || a.palier != b.palier) return false;
+        if (a.phase == trip::Phase::Envol && i % 11 == 5) { trip::prendre(a, trip::Genre::Dub, 0, 0, 0); trip::prendre(b, trip::Genre::Dub, 0, 0, 0); }
         if (a.phase == trip::Phase::Sobre && a.genre == trip::Genre::Aucun) {
             trip::prendre(a, trip::Genre::Dub, 0, 0, 0); trip::prendre(b, trip::Genre::Dub, 0, 0, 0);
         }
@@ -547,13 +562,13 @@ int main(int argc, char** argv) {
     Reglage lu = conseilSouris(); lu.nom = "essai";
     option(argc, argv, "--vitesse", lu.vitesse); option(argc, argv, "--vitre", lu.vitre); option(argc, argv, "--angle", lu.angle);
     lu.tour(5 * kTemps);
-    option(argc, argv, "--fond", lu.fond); option(argc, argv, "--gain", lu.gain); option(argc, argv, "--perte", lu.perte);
-    option(argc, argv, "--repos", lu.repos); option(argc, argv, "--par-voyage", lu.parVoyage);
+    option(argc, argv, "--fond", lu.fond); option(argc, argv, "--par-voyage", lu.parVoyage); option(argc, argv, "--plafond-voyage", lu.plafondVoyage);
     option(argc, argv, "--demi-largeur", lu.demiLargeur); option(argc, argv, "--demi-hauteur", lu.demiHauteur);
     option(argc, argv, "--premier-objet", lu.premierObjet); option(argc, argv, "--objet-suivant", lu.objetSuivant);
     if (option(argc, argv, "--tour", f)) lu.tour(f);          // aller-retour en secondes
     if (option(argc, argv, "--temps", f)) lu.tour(f * kTemps); // aller-retour en temps de la musique
     if (drapeau(argc, argv, "--cote-libre")) lu.coteSuit = false;
+    if (drapeau(argc, argv, "--fonce")) lu.fonce = true;
     auto tous = joueurs({Commande::Souris, Commande::Pouce, Commande::StickPosition, Commande::StickVitesse});
 
     if (drapeau(argc, argv, "essai")) {          // un seul réglage, donné à la main
@@ -594,20 +609,17 @@ int main(int argc, char** argv) {
             h.push_back({r, j.p, nom, {}});
         }
         tableauParties("Conseil souris, joueur qui s'est avancé", h, parties, plafond, graine);
-        // 6. La règle : ce que vaut un renvoi, ce que coûte un raté, le repos entre deux montées.
+        // 6. L'avance : tout seul, ou toujours foncé (règle de Trip.hpp inchangée).
         std::vector<Tache> g;
-        struct Regle { float gain, perte, repos, parVoyage; const char* nom; };
-        const Regle regles[] = {{.5f, .5f, .75f, 0, "cadre : +0,5 / −0,5"}, {.5f, .25f, .75f, 0, "+0,5 / −0,25"}, {.5f, 1.f, .75f, 0, "+0,5 / −1"},
-                                {1.f, .5f, .75f, 0, "+1 / −0,5"}, {.25f, .5f, .75f, 0, "+0,25 / −0,5"}, {.5f, .5f, 1.7f, 0, "cadre, repos 1,7 s"},
-                                {.5f, .5f, .75f, .08f, "cadre, +8 % par voyage"}};
-        for (int cas = 0; cas < 3; ++cas) for (const auto& rg : regles) {
-            const Joueur& j = cas == 2 ? sh : sd;
-            Reglage r = conseilSouris(); r.gain = rg.gain; r.perte = rg.perte; r.repos = rg.repos; r.parVoyage = rg.parVoyage;
-            if (cas > 0) r.tour(2 * kTemps); // avancé : aller-retour de deux temps
-            char nom[96]; std::snprintf(nom, sizeof nom, "%s, %.2f s / %s", rg.nom, r.allerRetour(), humain::nom(j.p.niveau));
+        for (const auto& j : {sd, sh}) {
+            Reglage r = conseilSouris();
+            char nom[96]; std::snprintf(nom, sizeof nom, "avance tout seul, %.2f s / %s", r.allerRetour(), humain::nom(j.p.niveau));
+            g.push_back({r, j.p, nom, {}});
+            r.fonce = true;
+            std::snprintf(nom, sizeof nom, "toujours foncé, %.2f s / %s", r.allerRetour(), humain::nom(j.p.niveau));
             g.push_back({r, j.p, nom, {}});
         }
-        tableauParties("La règle, à la souris", g, parties, plafond, graine);
+        tableauParties("L'avance, à la souris", g, parties, plafond, graine);
     }
     const double duree = std::chrono::duration<double>(std::chrono::steady_clock::now() - debut).count();
     std::printf("\nDurée du banc : %.1f s.\n", duree);

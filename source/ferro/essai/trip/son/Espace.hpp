@@ -14,12 +14,30 @@ struct Echo {
     int w = 0;
     float lg = 0, ld = 0, hg = 0, hd = 0, phW = 0;
     float retard = 30000, retour = .5f, croise = 0, aigu = .25f, grave = .025f, pleurage = 0;
+    // Transition douce entre deux réglages (sans clic ni mélange de deux tempos).
+    bool change = false;
+    float fondu = 1.f;
+    float cRetard = 30000, cRetour = .5f, cCroise = 0, cAigu = .25f, cGrave = .025f, cPleurage = 0;
     Echo() : g(N, 0.f), d(N, 0.f) {}
     void vider() {
         std::fill(g.begin(), g.end(), 0.f); std::fill(d.begin(), d.end(), 0.f);
-        lg = ld = hg = hd = phW = 0.f; w = 0;
+        lg = ld = hg = hd = phW = 0.f; w = 0; change = false; fondu = 1.f;
+    }
+    void changerDoux(float nRetard, float nRetour, float nCroise, float nAigu, float nGrave, float nPleurage) {
+        cRetard = nRetard; cRetour = nRetour; cCroise = nCroise; cAigu = nAigu; cGrave = nGrave; cPleurage = nPleurage;
+        change = true;
     }
     Stereo pas(float entreeG, float entreeD) {
+        if (change) {
+            fondu = std::max(0.f, fondu - 1.f / (.035f * kFe));
+            if (fondu <= 0.f) {
+                vider();
+                retard = cRetard; retour = cRetour; croise = cCroise; aigu = cAigu; grave = cGrave; pleurage = cPleurage;
+                fondu = 0.f;
+            }
+        } else if (fondu < 1.f) {
+            fondu = std::min(1.f, fondu + 1.f / (.015f * kFe));
+        }
         phW += .63f / kFe; if (phW >= 1.f) phW -= 1.f;
         const float tri = 1.f - 4.f * std::abs(phW - .5f); // triangle lent : pas de sinus par échantillon
         const float pos = float(w) - retard * (1.f + pleurage * tri);
@@ -35,7 +53,7 @@ struct Echo {
         g[size_t(w)] = entreeG + 1.6f * sature(retour * rg * .625f) + 1e-20f;
         d[size_t(w)] = entreeD + 1.6f * sature(retour * rd * .625f) + 1e-20f;
         w = (w + 1) & M;
-        return {fg, fd};
+        return {fg * fondu, fd * fondu};
     }
 };
 

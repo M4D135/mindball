@@ -272,8 +272,9 @@ inline void planche(const Film& f,int fin,Rect r,const std::string& sortie){
     auto x=CGBitmapContextCreate(nullptr,4*w,lignes*h,8,0,esp,kCGImageAlphaNoneSkipLast);
     printf("    images : ");
     for(int i=0;i<n;++i){
-        auto s=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(f.noms[size_t(choix[size_t(i)])].c_str())],nullptr);
-        auto g=s?CGImageSourceCreateImageAtIndex(s,0,nullptr):nullptr;if(s)CFRelease(s);
+        auto lue=lire(f.noms[size_t(choix[size_t(i)])].c_str());
+        auto c=lue.p.empty()?nullptr:CGBitmapContextCreate(lue.p.data(),lue.w,lue.h,8,lue.w*4,esp,kCGImageAlphaNoneSkipLast);
+        auto g=c?CGBitmapContextCreateImage(c):nullptr;if(c)CGContextRelease(c);
         const double ox=i%4*w,oy=(lignes-1-i/4)*h,k=double(w)/kLargeur*f.cote;
         if(g){CGContextDrawImage(x,CGRectMake(ox,oy,w,h),g);CGImageRelease(g);}
         CGContextSetRGBStrokeColor(x,1,1,0,1);CGContextSetLineWidth(x,2);

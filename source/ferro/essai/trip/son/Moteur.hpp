@@ -28,6 +28,7 @@
 #pragma once
 #include "Astral.hpp"
 #include "Partitions.hpp"
+#include "Scenes.hpp"
 #include <atomic>
 #include <climits>
 
@@ -52,17 +53,54 @@ inline constexpr float kNappeEnvolPrisme = 2.4f;
 inline constexpr float kEntreeDub = .50f, kEntreeDubPenombre = .30f;
 
 struct Geste {
-    enum Type : uint8_t { Coup, Rate, Objet, Fin, Ouverture, Passage, Fond };
+    enum Type : uint8_t { Coup, Rate, Objet, Fin, Ouverture, Passage, Fond, Anneau, Fait, Butin };
     Type type = Coup;
     int genre = 0;
     float niveau = 0, x = 0, y = 0;
     bool change = false;
+    uint8_t rang = 1;
+};
+
+// Vent doux qui se lève et retombe avec la vitesse du joueur (largeur 0..1).
+// À 0 : strictement muet et sans calcul.
+struct Vent {
+    Hasard hg{0x13579BDFu}, hd{0x2468ACE1u};
+    Bosse bg1{}, bg2{}, bd1{}, bd2{};
+    float gain = 0, cible = 0, ph = 0;
+    float lg1 = 0, lg2 = 0, ld1 = 0, ld2 = 0, g1g = 0, g2g = 0, g1d = 0, g2d = 0;
+    float aPlafond = pole(1900.f);
+    unsigned n = 0;
+    Stereo pas(bool confort) {
+        gain += (cible - gain) * (cible > gain ? 1.f / (.28f * kFe) : 1.f / (.45f * kFe));
+        if (gain < 1e-4f && cible == 0.f) { gain = 0.f; return {}; }
+        if ((n++ & 31u) == 0u) {
+            ph += 32.f * .34f / kFe; if (ph >= 1.f) ph -= 1.f;
+            const float lfo = 1.f + .08f * (1.f - 4.f * std::abs(ph - .5f));
+            const float u = gain;
+            const float fg1 = (155.f + 275.f * u) * lfo, fg2 = (460.f + 980.f * u) * lfo;
+            const float fd1 = (172.f + 295.f * u) * lfo, fd2 = (510.f + 1060.f * u) * lfo;
+            bg1.regler(fg1, .85f); bg2.regler(fg2, .95f);
+            bd1.regler(fd1, .85f); bd2.regler(fd2, .95f);
+            g1g = .80f / std::sqrt(std::max(1e-5f, fg1 * .85f * (kPi / 3.f) / kFe));
+            g2g = .40f / std::sqrt(std::max(1e-5f, fg2 * .95f * (kPi / 3.f) / kFe));
+            g1d = .80f / std::sqrt(std::max(1e-5f, fd1 * .85f * (kPi / 3.f) / kFe));
+            g2d = .40f / std::sqrt(std::max(1e-5f, fd2 * .95f * (kPi / 3.f) / kFe));
+        }
+        const float ng = hg.pas(), nd = hd.pas();
+        float xg = g1g * bg1.pas(ng) + g2g * bg2.pas(ng);
+        float xd = g1d * bd1.pas(nd) + g2d * bd2.pas(nd);
+        lg1 += aPlafond * (xg - lg1); lg2 += aPlafond * (lg1 - lg2);
+        ld1 += aPlafond * (xd - ld1); ld2 += aPlafond * (ld1 - ld2);
+        const float e = gain * gain * (1.25f - .25f * gain); // presque rien près de 0
+        const float f = (confort ? .028f : .050f) * e;
+        return {lg2 * f, ld2 * f};
+    }
 };
 
 class Moteur {
 public:
     // ------------------------------------------------------------ fil du jeu
-    void etat(int genre, float niveau, bool envol, float penombre, bool retour, bool fin) {
+    void etat(int genre, float niveau, bool envol, float penombre, bool retour, bool fin, int variante = 3) {
         // Sans autre indication, la fin de l'envol est le début de l'atterrissage.
         if (envolVu_ && !envol && genre != 0) atterrit_ = true;
         if (genre == 0 || envol || niveau < 4.75f) atterrit_ = false;
@@ -73,6 +111,7 @@ public:
         const bool actif = genre >= 1 && genre <= 3 && (niveau >= 1.f || envol) && !fin &&
                            (genre == 1 || (!retour && !atterrit_));
         cGenre_.store(actif ? genre : 0, std::memory_order_relaxed);
+        if (genre == 2) cVariante_.store(std::clamp(variante, 0, 3), std::memory_order_relaxed);
         cNiveau_.store(envol ? 5.f : std::clamp(niveau, 0.f, 5.f), std::memory_order_relaxed);
         cEnvol_.store(actif && envol, std::memory_order_relaxed);
         cPenombre_.store(std::clamp(fin ? 1.f : penombre, 0.f, 1.f), std::memory_order_relaxed);
@@ -87,7 +126,14 @@ public:
     // Le raté et la fin peuvent être annoncés deux fois (par le jeu et par la
     // simulation) : la sortie n'en joue qu'un, à l'horloge des échantillons.
     void rate(int genre, float niveau) { pousser({Geste::Rate, genre, niveau}); }
-    void objet(int genre) { pousser({Geste::Objet, genre}); }
+    void objet(int genre, int variante = 3) {
+        if (genre == 2) cVariante_.store(std::clamp(variante, 0, 3), std::memory_order_relaxed);
+        pousser({Geste::Objet, genre, 0.f, 0.f, 0.f, false, uint8_t(std::clamp(variante, 0, 3))});
+    }
+    void anneau(int genre, float niveau, float x, int rang) {
+        pousser({Geste::Anneau, genre, niveau, std::clamp(x, -1.f, 1.f), 0.f, false, uint8_t(std::clamp(rang, 1, 4))});
+    }
+    void allure(float part) { cAllure_.store(std::clamp(part, 0.f, 1.f), std::memory_order_relaxed); }
     void accordFinal() { cFin_.store(true, std::memory_order_relaxed); pousser({Geste::Fin}); }
     // La Chose du fond : 0 au fond, 1 contre la vitre. revient : la boule n'éclaire plus le fond.
     void chose(float proche, bool revient) {
@@ -98,6 +144,13 @@ public:
     // Sortie du corps. 0 seconde : le joueur l'a passée, l'air s'ouvre tout de suite.
     void ouverture(float secondes) { pousser({Geste::Ouverture, 0, std::max(0.f, secondes)}); }
     void dureeFin(float secondes) { cDureeFin_.store(std::clamp(secondes, .2f, 2.f), std::memory_order_relaxed); }
+    // Ce qui attend au sommet : 0 rien, 1 un gardien, 2 à 9 une salle d'arcade. part : où il en est, de 0 à 1.
+    void rencontre(int quoi, float part) { cRencontre_.store(quoi, std::memory_order_relaxed); cPart_.store(std::clamp(part, 0.f, 1.f), std::memory_order_relaxed); }
+    bool salle() const { return cRencontre_.load(std::memory_order_relaxed) >= 2; }
+    void fait(int sorte, float x, float y) { pousser({Geste::Fait, sorte, 0.f, std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f)}); }
+    void butin(int quoi, float x, int rang) { pousser({Geste::Butin, quoi, 0.f, std::clamp(x, -1.f, 1.f), 0.f, false, uint8_t(std::clamp(rang, 0, 255))}); }
+    // Chez lui : 0 à 4, le lieu ; -1, il n'y est pas. matin : la nuit est gagnée. temps : l'horloge de l'image.
+    void chezLui(int scene, bool matin, float temps) { cScene_.store(scene, std::memory_order_relaxed); cMatin_.store(matin, std::memory_order_relaxed); cTemps_.store(temps, std::memory_order_relaxed); }
     void passage(float pan, bool joueur) { pousser({Geste::Passage, 0, 0.f, std::clamp(pan, -1.f, 1.f), 0.f, joueur}); }
     void fondTouche(int genre, float x, float y) { pousser({Geste::Fond, genre, 0.f, std::clamp(x, -1.f, 1.f), std::clamp(y, -1.f, 1.f)}); }
 
@@ -109,8 +162,9 @@ public:
     void remettre() { // hors lecture seulement
         a_ = {}; echo_.vider(); ressort_.vider(); voile_ = {}; lointain_ = {}; bureau_ = {};
         crypte_.vider(); bande_.vider(); sombre_ = {};
-        cGenre_ = 0; cNiveau_ = 0; cEnvol_ = false; cPenombre_ = 0;
+        cGenre_ = 0; cVariante_ = 3; cNiveau_ = 0; cEnvol_ = false; cPenombre_ = 0; cAllure_ = 0;
         cFin_ = cAstral_ = cRevient_ = false; cChose_ = 0;
+        borne_.vider(); chez_.vider(); chez_.scene = -1; cRencontre_ = 0; cPart_ = 0; cScene_ = -1; cMatin_ = false;
         debut_ = 0; fin_ = 0; envolVu_ = atterrit_ = finVue_ = false;
     }
     void vider() { Geste g; while (tirer(g)) {} } // musique coupée : aucun geste gardé en réserve
@@ -124,6 +178,7 @@ public:
         if (c != a.caseVue) { a.caseVue = c; declencher(mesure, c, total); }
         if (a.envol) ++a.tEnvol;
         corpsQuiParle();
+        const float dehors = .5f * (base.g + base.d); // la musique telle qu'elle est : le tourne-disque de sa chambre la joue
         base = musiqueEffondree(base);
 
         // Voix.
@@ -140,7 +195,8 @@ public:
         }
         if (a.noir > 0.f) { const float n = 1.f - .80f * a.noir; sec.g *= n; sec.d *= n; versCrypte *= n; }
         a.retenue *= kRetenue_;
-        const float basse = a.basse.pas(a.retenue);
+        if (a.entreeDub < 1.f) a.entreeDub = std::min(1.f, a.entreeDub + a.penteEntreeDub);
+        const float basse = a.basse.pas(a.retenue) * a.entreeDub;
 
         // Bureau du Dub : passe-bas qui se ferme, passe-haut qui amaigrit. La basse y échappe.
         a.coupeBureau += (a.cibleCoupe - a.coupeBureau) * .0007f;
@@ -155,6 +211,7 @@ public:
         const Stereo e = echo_.pas(versEcho, a.echoGenre == 1 ? 0.f : versEcho);
         const Stereo r = ressort_.pas(versRessort);
         Stereo trip{basse + sec.g + e.g + .5f * r.g, basse + sec.d + e.d + .5f * r.d};
+        if (a.joue == 2 && a.variante != 3 && !a.fin) { const Stereo amb = ambiancePas(); trip.g += amb.g; trip.d += amb.d; }
         a.spheres += std::clamp(a.cibleSpheres - a.spheres, -1.f / (1.2f * kFe), 1.f / (2.5f * kFe));
         for (auto& v : a.chants) if (v.actif) {
             const float x = v.pas() * (v.proche ? 1.f : lisse(a.spheres));
@@ -164,6 +221,8 @@ public:
 
         // Musique du jeu : voilée avant l'entrée du Dub, puis elle cède la place.
         if (a.fondU != a.cibleFond) a.fondU += std::clamp(a.cibleFond - a.fondU, -a.penteFond, a.penteFond);
+        // Enfer -> Dub : on garde gDirect à 0 tant que le fond descend, puis la bande se range en silence.
+        if (a.joue == 2 && a.fondU == 0.f && a.bande == 1 && a.cBande == 0.f) a.cDirect = 1.f;
         const bool avantDub = (a.voulu == 2 && a.joue != 2) || (a.joue == 2 && a.cibleFond == 0.f && a.fondU > 0.f);
         if (avantDub) a.voile = std::min(1.f, a.voile + a.penteVoile);
         else if (a.joue == 2) a.voile = 0.f;
@@ -171,9 +230,8 @@ public:
         if ((a.horloge & 15u) == 0u) voile_.regler(std::round(17000.f * std::pow(380.f / 17000.f, a.voile)));
         const Stereo voilee = voile_.bas(base);
         const float mv = lisse(a.voile * 6.f), f = lisse(a.fondU);
-        // Le niveau du Dub suit la place qu'il a prise : aucune marche, et le Prisme n'est pas touché.
-        if (a.entreeDub < 1.f) a.entreeDub = std::min(1.f, a.entreeDub + a.penteEntreeDub);
-        const float gt = (1.f - (1.f - kNiveauDub) * (1.f - f)) * (a.joue == 2 ? a.entreeDub : 1.f);
+        // entreeDub porte les voix du Dub (pas celles du trip quitté) : aucun saut en Prisme -> Dub.
+        const float gt = 1.f - (1.f - kNiveauDub) * (1.f - f);
         Stereo tout{(base.g + mv * (voilee.g - base.g)) * f + trip.g * gt, (base.d + mv * (voilee.d - base.d)) * f + trip.d * gt};
 
         // Pénombre : toute la musique s'éloigne, filtrée, un peu de ressort autour.
@@ -187,9 +245,20 @@ public:
         const float ml = lisse(loinDe * 6.f), gl = (1.f - .40f * lisse(a.penombre * a.voileAspire)) * (1.f - .88f * lisse(a.recul));
         tout.g = (tout.g + ml * (loin.g - tout.g)) * gl;
         tout.d = (tout.d + ml * (loin.d - tout.d)) * gl;
+        if (a.pullT > 0) { // pull-up : 0,5 s qui s'éteint, puis presque rien ; la barre suivante relance le morceau
+            const float age = 1.5f - float(a.pullT) / kFe;
+            const float pg = age < .5f ? 1.f - .58f * lisse(age / .5f) : .42f; // presque rien, mais pas de trou sous le seuil
+            tout.g *= pg; tout.d *= pg;
+            if (--a.pullT == 0) a.pullT = -1;
+        }
         a.versLointain = .16f * a.penombre * (tout.g + tout.d);
+        // Une salle d'arcade, ou le matin : la musique du voyage se retire.
+        const Stereo borne = borne_.pas(a.rencontre >= 2, total);
+        a.cede += std::clamp((a.rencontre >= 2 || a.matin ? 1.f : 0.f) - a.cede, -1.f / (.9f * kFe), 1.f / ((a.matin ? 2.2f : .45f) * kFe));
+        if (a.cede > 0.f) { const float k = 1.f - lisse(a.cede); tout.g *= k; tout.d *= k; }
+        tout.g += borne.g; tout.d += borne.d;
         // Ce qui n'est pas dans la musique : le bas astral et son corps. Jamais voilé.
-        const Stereo hors = horsMusique(versCrypte);
+        const Stereo hors = horsMusique(versCrypte, dehors);
         tout.g += hors.g; tout.d += hors.d;
         mono = .5f * (tout.g + tout.d);
         return tout;
@@ -201,9 +270,14 @@ private:
         bool rateVu = false, finJouee = false;
         int mesure = INT_MIN, caseVue = -1;
         int joue = 0, voulu = 0, echoGenre = 0, mesureEntree = 0;
+        int variante = 3, skankCpt = 0, coupCpt = 0;
         float niveau = 0;
-        bool envol = false, batterieRevenue = false, rappel = false, motifEnvol = false;
+        int pullT = -1; // pull-up des lieux 0-2 : 0,5 s de rembobinage, puis 1 s de presque rien
+        Hasard ambH{0xA53A91C7u};
+        float ambGain = 0, ambLg = 0, ambLd = 0, ambPh = 0, ambPh2 = 0, ambBuzz = 0;
+        bool envol = false, batterieRevenue = false, rappel = false, motifEnvol = false, departVol = false;
         int tEnvol = 0;
+        float attenuationPrisme = 1;
         float fondU = 1, cibleFond = 1, penteFond = 1.f / (.43f * kFe);
         float entreeDub = 1, penteEntreeDub = 0; bool depuisPenombre = false;
         float voile = 0, penteVoile = 1.f / (.5f * kFe);
@@ -212,8 +286,8 @@ private:
         float retenue = 0;
         Basse basse;
         std::array<Cloche, 40> cloches{};
-        std::array<Tenue, 28> tenues{};
-        std::array<Frappe, 14> frappes{};
+        std::array<Tenue, 36> tenues{};
+        std::array<Frappe, 20> frappes{};
 
         // Voyage astral et Enfer.
         bool astral = false, fin = false, confort = false, revient = false;
@@ -228,6 +302,7 @@ private:
         Bourdon bourdon;
         Grondement grondement;
         Vibration vibration;
+        Vent vent;
         // Bande : 0 à l'arrêt, 1 Enfer, 2 aspirée à l'envers (la fin).
         int bande = 0;
         float allure = 1, cibleAllure = 1, penteAllure = 0, phPleure = 0;
@@ -241,6 +316,8 @@ private:
         // Ouverture et fin, en échantillons ; négatif : pas en cours.
         int tOuv = -1, dOuv = 1, coeurOuv = 0; bool ouvert = false, ouvertVu = false;
         int tFin = -1, dFin = 1; bool choc = false;
+        int rencontre = 0, coups = 0, serie = 0; float part = 0, cede = 0; bool matin = false; unsigned dernierCoup = 0, dernierEclat = 0;
+        Bips<16> bips{};
         float recul = 0, cibleRecul = 0, penteRecul = 1.f / (.25f * kFe), voileAspire = 1;
     } a_;
     Echo echo_;
@@ -248,11 +325,16 @@ private:
     Crypte crypte_;
     Bande bande_;
     Filtre voile_, lointain_, bureau_, sombre_;
+    Borne borne_;
+    Chez chez_;
     const float kRetenue_ = chute(.11f);
 
     // Consignes et file de gestes : un écrivain (le jeu), un lecteur (la sortie).
-    std::atomic<int> cGenre_{0};
-    std::atomic<float> cNiveau_{0}, cPenombre_{0}, cChose_{0}, cDureeFin_{1.72f}; // 1,72 s : le choc de l'image (sortie.metal, 86 % de 2 s)
+    std::atomic<int> cGenre_{0}, cVariante_{3};
+    std::atomic<float> cNiveau_{0}, cPenombre_{0}, cChose_{0}, cAllure_{0}, cDureeFin_{1.72f}; // 1,72 s : le choc de l'image (sortie.metal, 86 % de 2 s)
+    std::atomic<int> cRencontre_{0}, cScene_{-1};
+    std::atomic<float> cPart_{0}, cTemps_{0};
+    std::atomic<bool> cMatin_{false};
     std::atomic<bool> cEnvol_{false}, cFin_{false}, cAstral_{false}, cConfort_{false}, cRevient_{false};
     std::array<Geste, 32> file_{};
     std::atomic<unsigned> debut_{0}, fin_{0};
@@ -297,22 +379,33 @@ private:
                 float versEcho = 0.f, float versRessort = 0.f) {
         libre(a_.frappes).lancer(t, force, pan, attente, ton, versEcho, versRessort);
     }
-    void reglerEcho(int genre, int total) {
-        if (a_.echoGenre != genre) echo_.vider();
-        a_.echoGenre = genre;
-        if (genre == 2) { // croche pointée lente : les répétitions tombent entre les temps
-            echo_.retard = .375f * float(total); echo_.retour = .50f; echo_.croise = 0.f;
-            echo_.aigu = pole(2300.f); echo_.grave = pole(190.f); echo_.pleurage = .0016f;
+    void reglerEcho(int genre, int total, bool doux = false) {
+        const float retard = genre == 2 ? .375f * float(total) : .1875f * float(total);
+        const float retour = genre == 2 ? .50f : .42f;
+        const float croise = genre == 2 ? 0.f : 1.f;
+        const float aigu = pole(genre == 2 ? 2300.f : 7500.f);
+        const float grave = pole(genre == 2 ? 190.f : 320.f);
+        const float pleurage = genre == 2 ? .0016f : 0.f;
+        if (a_.echoGenre != genre && doux && a_.echoGenre != 0) {
+            echo_.changerDoux(retard, retour, croise, aigu, grave, pleurage);
         } else {
-            echo_.retard = .1875f * float(total); echo_.retour = .42f; echo_.croise = 1.f;
-            echo_.aigu = pole(7500.f); echo_.grave = pole(320.f); echo_.pleurage = 0.f;
+            if (a_.echoGenre != genre) echo_.vider();
+            if (echo_.change) {
+                echo_.cRetard = retard; echo_.cRetour = retour; echo_.cCroise = croise;
+                echo_.cAigu = aigu; echo_.cGrave = grave; echo_.cPleurage = pleurage;
+            } else {
+                echo_.retard = retard; echo_.retour = retour; echo_.croise = croise;
+                echo_.aigu = aigu; echo_.grave = grave; echo_.pleurage = pleurage;
+            }
         }
+        a_.echoGenre = genre;
     }
 
     // --------------------------------------------------- consignes et gestes
     void consignes(int mesure, int index, int total) {
         auto& a = a_;
         const int g = cGenre_.load(std::memory_order_relaxed);
+        if (g == 2) a.variante = cVariante_.load(std::memory_order_relaxed);
         a.niveau = cNiveau_.load(std::memory_order_relaxed);
         a.ciblePenombre = cPenombre_.load(std::memory_order_relaxed);
         a.fin = cFin_.load(std::memory_order_relaxed);
@@ -320,16 +413,31 @@ private:
         a.confort = cConfort_.load(std::memory_order_relaxed);
         a.chose = cChose_.load(std::memory_order_relaxed);
         a.revient = cRevient_.load(std::memory_order_relaxed);
+        if (const int r = cRencontre_.load(std::memory_order_relaxed); r != a.rencontre) { a.rencontre = r; a.coups = 0; if (r >= 2) { borne_.vider(); borne_.salle = r - 2; } }
+        a.part = cPart_.load(std::memory_order_relaxed); a.matin = cMatin_.load(std::memory_order_relaxed);
+        // Chez lui, jusqu'à ce que l'air s'ouvre ; et au petit jour, tant qu'on y reste.
+        const int scene = cScene_.load(std::memory_order_relaxed);
+        chez_.scene = a.matin || (a.tOuv >= 0 && !a.ouvert) ? scene : -1; chez_.matin = a.matin; chez_.confort = a.confort; chez_.temps = cTemps_.load(std::memory_order_relaxed);
+        chez_.crise = a.tOuv >= 0 && !a.ouvert && a.dOuv > 0 ? std::max(0, int(.53f * float(a.dOuv)) - a.tOuv) : -1;
+        a.vent.cible = (a.fin || a.tOuv >= 0) ? 0.f : cAllure_.load(std::memory_order_relaxed);
         if (!a.fin && a.tFin >= 0) finirFin(); // on recommence : la fin s'arrête là
         if (!a.fin && a.tFin < 0 && a.tOuv < 0 && a.cibleRecul > 0.f) { a.cibleRecul = 0.f; a.penteRecul = 1.f / (1.2f * kFe); }
         if (g != a.voulu) {
             const int avant = a.voulu;
+            // Envol(A) -> Montee(B) : on laisse l'envol se retirer en douceur jusqu'à la barre.
+            if (a.joue != 0 && g != 0 && g != a.joue && a.envol) a.departVol = true;
             a.voulu = g;
-            if (g == 3) effondrer(index, total);
-            else if (avant == 3) quitterEnfer(mesure);
+            if (g == 3) {
+                effondrer(index, total);
+                // Dub -> Enfer : la musique ralentie monte doucement sur le reste de la mesure.
+                if (a.joue == 2) { a.cibleFond = 1.f; a.penteFond = 1.f / float(std::max(int(.25f * kFe), total - index)); }
+            } else if (avant == 3) quitterEnfer(mesure, g);
             // Le voile se ferme juste à temps pour la barre de mesure.
             if (g == 2 && a.joue != 2) a.penteVoile = 1.f / float(std::max(4800, total - index));
         }
+        // Prisme quitté : ses arpèges s'effacent un peu avant la barre pour céder la place.
+        if (a.joue == 1 && a.voulu != 1) a.attenuationPrisme = std::max(.38f, a.attenuationPrisme - 64.f / (.55f * kFe));
+        else a.attenuationPrisme = 1.f;
         const bool vol = cEnvol_.load(std::memory_order_relaxed) && a.joue != 0;
         if (vol && !a.envol) debutEnvol(mesure, index, total);
         a.envol = vol;
@@ -340,23 +448,35 @@ private:
 
     void barre(int mesure, int total) { // premier échantillon d'une mesure
         auto& a = a_;
+        const int ancien = a.joue;
         // Après l'envol d'Enfer, le vent a au moins une seconde à lui avant la musique.
         const bool attendre = a.joue == 3 && a.voulu == 0 && a.tSortie < a.sortieMin;
         if (a.voulu != a.joue && !attendre) {
-            if (a.joue == 3 && a.voulu != 3) { a.cDirect = 1.f; a.cBande = 0.f; a.penteBande = 1.f / (.95f * kFe); }
+            // Enfer -> Dub : gDirect reste à 0 tant que fondU s'éteint (aucune bouffée du jeu).
+            if (a.joue == 3 && a.voulu != 3 && a.voulu != 2) { a.cDirect = 1.f; a.cBande = 0.f; a.penteBande = 1.f / (.95f * kFe); }
+            else if (a.joue == 3 && a.voulu == 2) { a.cDirect = 0.f; a.cBande = 0.f; a.penteBande = 1.f / (.7f * kFe); }
             // Sortie du Dub : la basse tient une dernière note qui s'éteint sous la
-            // musique du jeu revenue. Le grave redescend en deux mesures, pas en une.
-            if (a.joue == 2) a.basse.note(hz(float(kRacine[accordDe(mesure)])), total, .70f, 1.0f);
+            // musique revenue. Plus courte et douce vers Enfer pour éviter le frottement grave.
+            if (a.joue == 2) {
+                const bool versEnfer = a.voulu == 3;
+                a.basse.note(hz(float(kRacine[accordDe(mesure)])), total, versEnfer ? .45f : a.voulu == 1 ? .60f : .70f, versEnfer ? .50f : a.voulu == 1 ? .85f : 1.0f);
+            }
             a.joue = a.voulu; a.mesureEntree = mesure;
-            if (a.joue == 2) { a.entreeDub = a.depuisPenombre ? kEntreeDubPenombre : kEntreeDub; a.penteEntreeDub = (1.f - a.entreeDub) / float(std::max(1, total)); }
-            else a.entreeDub = 1.f;
-            if (a.joue == 1 || a.joue == 2) reglerEcho(a.joue, total);
+            a.departVol = false; a.attenuationPrisme = 1.f;
+            if (a.joue == 2) {
+                a.variante = cVariante_.load(std::memory_order_relaxed);
+                a.skankCpt = 0;
+                a.entreeDub = a.depuisPenombre ? kEntreeDubPenombre : kEntreeDub;
+                a.penteEntreeDub = (1.f - a.entreeDub) / float(std::max(1, total));
+            } else a.penteEntreeDub = 1.f / (.20f * kFe);
+            if (a.joue == 1 || a.joue == 2) reglerEcho(a.joue, total, ancien != 0);
             a.batterieRevenue = a.rappel = false;
         }
+        if (a.joue == 2) a.variante = cVariante_.load(std::memory_order_relaxed);
         // La musique ralentie reprend sur la barre : elle reste fausse, mais en mesure.
         if (a.bande == 1 && a.joue == 3) bande_.repartir();
         a.cibleFond = a.joue == 2 ? 0.f : 1.f;
-        a.penteFond = a.joue == 2 ? 1.f / (.43f * kFe) : std::max(a.penteFond, 1.f / (.10f * kFe));
+        a.penteFond = a.joue == 2 ? 1.f / (.43f * kFe) : (ancien == 2 && a.joue == 3 ? std::max(a.penteFond, 1.f / (.35f * kFe)) : std::max(a.penteFond, 1.f / (.10f * kFe)));
         if (a.joue != 2) { a.cibleCoupe = 16000.f; a.cibleMaigre = 0.f; }
         a.motifEnvol = a.envol && a.joue == 1; // le Prisme change de morceau sur la barre
         if (a.envol && a.joue == 2) {
@@ -408,6 +528,7 @@ private:
         const int acc = accordDe(mesure);
         switch (e.type) {
             case Geste::Coup: {
+                if (a.rencontre >= 2) { borne_.coup(e.x, e.y); break; }
                 const float f = e.change ? 1.f : .62f;
                 if (e.genre == 1) {
                     // Une note de la gamme, plus haute à chaque demi-cran, déplacée par le point touché.
@@ -419,8 +540,18 @@ private:
                     cloche(note - 12, .10f * f, -e.x * .3f, 1.1f, .2f, Cloche::Verre, 0, .15f, 0.f);
                 } else if (e.genre == 2) {
                     const int degre = std::clamp(2 + int(std::lround(e.x * 2.f)) + int(std::floor(std::clamp(e.niveau, 1.f, 5.f) - 1.f)), 0, 9);
-                    cloche(12 + gamme(acc, degre), .34f * f, e.x * .5f, .95f, .6f, Cloche::Bois, 0, 0.f, .22f);
-                    retoursDub(degre, mesure, index, total, .34f * f, e.x == 0.f ? .5f : e.x);
+                    const int var = a.joue == 2 ? a.variante : cVariante_.load(std::memory_order_relaxed);
+                    if (var == 3) {
+                        cloche(12 + gamme(acc, degre), .34f * f, e.x * .5f, .95f, .6f, Cloche::Bois, 0, 0.f, .22f);
+                        retoursDub(degre, mesure, index, total, .34f * f, e.x == 0.f ? .5f : e.x);
+                    } else if ((a.coupCpt++ & 1) == 0) {
+                        tenue({.f = hz(float(12 + gamme(acc, degre))), .force = .24f * f, .pan = e.x * .5f, .attaque = .002f, .tenue = .022f,
+                               .relache = .058f, .coupeA = 3600.f, .coupeB = 820.f, .glisse = .055f, .echo = .56f, .ressort = .22f, .hp = 290.f});
+                        retoursDub(degre, mesure, index, total, .22f * f, e.x == 0.f ? .5f : e.x);
+                    } else {
+                        cloche(12 + gamme(acc, degre), .30f * f, e.x * .5f, .72f, .68f, Cloche::Bois, 0, .50f, .24f);
+                        retoursDub(degre, mesure, index, total, .24f * f, e.x == 0.f ? .5f : e.x);
+                    }
                 } else if (e.genre == 3) {
                     // Une cloche fendue, plus grave à chaque demi-niveau, et sa voisine fausse.
                     const int k = std::clamp(int(std::lround((std::clamp(e.niveau, 1.f, 5.f) - 1.f) * 2.f)), 0, 8);
@@ -455,9 +586,18 @@ private:
                 } else if (e.genre == 2) {
                     if (a.joue == 0) reglerEcho(2, total);
                     a.depuisPenombre = a.penombre > .25f; // il sort de la pénombre : le Dub entrera de plus bas
-                    frappe(Frappe::Sourd, .50f, 0.f, 0, 0.f, 0.f, .45f);
-                    cloche(12 + gamme(acc, 0), .30f, 0.f, 1.0f, .5f, Cloche::Bois, 0, 0.f, .25f);
-                    retoursDub(0, mesure, index, total, .30f, .5f);
+                    if (e.rang != 3 && e.rang >= 0 && e.rang <= 2) { // pull-up : rembobinage, presque rien, souffle
+                        a.pullT = int(1.5f * kFe);
+                        a.cibleCoupe = 700.f;
+                        souffle({.duree = .45f, .attaque = .05f, .relache = .4f, .f1a = 900.f, .f1b = 180.f, .f2a = 2400.f, .f2b = 420.f,
+                                 .amorti = .6f, .force = .07f, .panA = -.3f, .panB = .3f, .graine = 77u, .proche = true});
+                        souffle({.duree = 1.1f, .attaque = .55f, .relache = .45f, .f1a = 420.f, .f1b = 900.f, .f2a = 1200.f, .f2b = 2600.f,
+                                 .amorti = .55f, .force = .055f, .attente = int(1.05f * kFe), .graine = 78u, .proche = true});
+                    } else {
+                        frappe(Frappe::Sourd, .50f, 0.f, 0, 0.f, 0.f, .45f);
+                        cloche(12 + gamme(acc, 0), .30f, 0.f, 1.0f, .5f, Cloche::Bois, 0, 0.f, .25f);
+                        retoursDub(0, mesure, index, total, .30f, .5f);
+                    }
                 } else if (e.genre == 3) { // la capsule noire : un coup, un glas, une haleine froide
                     coupCorps(Frappe::Sourd, .28f, 0.f, 0, .5f);
                     glas(11.7f, .16f, 0.f); glas(-.3f, .13f, .2f, int(.03f * kFe));
@@ -488,6 +628,62 @@ private:
                     v.crypte = .55f;
                 }
                 break;
+            case Geste::Anneau: jouerAnneau(e, acc); break;
+            case Geste::Fait: if (a.rencontre >= 2) borne_.fait(e.genre, e.x, e.y, a.horloge); else fait(e, acc); break;
+            case Geste::Butin: butinPris(e, acc); break;
+        }
+    }
+
+    // Anneau franchi : un souffle avant -> arrière (~0,5 s) et une note claire du trip.
+    // Quatre de suite montent ; le quatrième s'ouvre (octave + quinte). Enfer : métal frotté grave.
+    void jouerAnneau(const Geste& e, int acc) {
+        auto& a = a_;
+        const int r = std::clamp(int(e.rang), 1, 4), idx = r - 1;
+        const float pan = e.x * .55f, douce = a.confort ? .65f : 1.f;
+        const uint32_t graine = (a.horloge | 1u) ^ uint32_t(r * 131u);
+        if (e.genre == 3) {
+            souffle({.duree = .58f, .attaque = .16f, .relache = .34f, .f1a = 360.f, .f1b = 110.f, .f2a = 1100.f, .f2b = 260.f,
+                     .amorti = .58f, .force = a.confort ? .045f : .080f, .panA = pan, .panB = -pan * .4f, .crypte = .45f,
+                     .plafond = 1400.f, .graine = graine, .proche = true});
+            static constexpr float notesEnfer[4] = {0.f, 3.f, 7.f, 12.f};
+            const float note = notesEnfer[idx], f = hz(note);
+            const auto archet = [&](float freq, float force, float p, float att, float ten, float rel, float cA, float cB, float des, int attente) {
+                auto& v = libre(a.tenues);
+                v.lancer({.f = freq, .force = force, .pan = p, .attaque = att, .tenue = ten, .relache = rel,
+                          .coupeA = cA, .coupeB = cB, .glisse = .32f, .desaccord = des, .creux = .45f, .vibrato = .006f, .attente = attente});
+                v.crypte = .62f;
+            };
+            archet(f, (a.confort ? .072f : .105f) * (r == 4 ? 1.0f : 1.f), pan, .15f, r == 4 ? .48f : .26f, r == 4 ? 1.35f : .90f,
+                   300.f, a.confort ? 760.f : 1120.f + 150.f * float(idx), a.confort ? .004f : .009f, 0);
+            archet(f * 2.756f, (a.confort ? .015f : .032f) * (r == 4 ? 1.1f : 1.f), pan * .3f, .18f, r == 4 ? .42f : .20f, r == 4 ? 1.2f : .80f,
+                   800.f, a.confort ? 1400.f : 2300.f, .007f, 0);
+            if (r == 4) {
+                archet(f * .5f, a.confort ? .068f : .095f, -pan * .2f, .18f, .52f, 1.55f, 260.f, 680.f, .006f, int(.03f * kFe));
+                archet(f * 1.498f, a.confort ? .035f : .055f, pan * .85f, .22f, .46f, 1.45f, 500.f, a.confort ? 950.f : 1500.f, .007f, int(.06f * kFe));
+                glas(note - .16f, a.confort ? .025f : .052f, pan, int(.04f * kFe));
+            }
+            return;
+        }
+        const bool dub = e.genre == 2, prisme = e.genre == 1;
+        souffle({.duree = .52f, .attaque = .14f, .relache = .32f, .f1a = dub ? 560.f : 680.f, .f1b = dub ? 175.f : 210.f,
+                 .f2a = dub ? 1750.f : 2400.f, .f2b = dub ? 440.f : 580.f, .amorti = .52f, .force = .068f * douce,
+                 .panA = pan, .panB = -pan * .35f, .crypte = .22f, .plafond = dub ? 1900.f : prisme ? 3600.f : 2600.f,
+                 .graine = graine, .proche = true});
+        static constexpr int8_t degres[4] = {0, 1, 3, 5}; // strictement montant sur les 4 accords
+        const int base = dub ? 12 : 24;
+        const int note = base + gamme(acc, degres[idx]);
+        const Cloche::Timbre timbre = dub ? Cloche::Bois : Cloche::Verre;
+        const float force = (dub ? .29f : prisme ? .20f : .17f) * douce;
+        const float versEcho = (prisme && a.echoGenre == 1) ? .28f : (dub && a.echoGenre == 2) ? .30f : 0.f;
+        const float versRessort = dub ? .30f : .18f;
+        const float ext = (r == 4 ? (dub ? 1.6f : 2.0f) : (dub ? .95f : prisme ? 1.15f : .90f));
+        const float eclat = (dub ? .50f : prisme ? .60f : .45f) + .10f * float(idx);
+        cloche(note, force, pan, ext, eclat, timbre, 0, versEcho, versRessort);
+        if (prisme && r < 4) cloche(note + 12, .055f * douce, pan * .5f, .80f, .85f, Cloche::Verre, 0, versEcho, .08f);
+        if (r == 4) {
+            cloche(base + gamme(acc, 0), force * .68f, -pan * .2f, ext * .9f, eclat * .75f, timbre, 0, versEcho * .5f, versRessort);
+            cloche(base + gamme(acc, 8), force * .56f, pan * .85f, ext, .85f, timbre, int(.032f * kFe), versEcho, versRessort);
+            if (prisme) cloche(note + 12, .065f * douce, pan * .6f, 1.5f, .9f, Cloche::Verre, int(.064f * kFe), versEcho, .10f);
         }
     }
 
@@ -498,17 +694,20 @@ private:
         if (a.joue == 2) dub(mesure, c, acc, dc);
         else if (a.joue == 1) prisme(mesure, c, acc, dc);
         else if (a.joue == 3 && a.voulu == 3) enfer(mesure, c, dc);
+        if (a.rencontre >= 2) borne_.cas(mesure, c, dc, a.part);
+        else if (a.rencontre == 1) combat(mesure, c, acc, dc);
         spheres(mesure, c);
         coeur(c, dc);
         // Avant l'entrée du Dub : trois toms qui descendent vers la barre.
         if (a.voulu == 2 && a.joue != 2 && c >= 13) roulement(c);
-        // Avant le retour : la musique du jeu remonte sur la dernière case.
-        if (a.joue == 2 && a.voulu != 2 && c == 15) { a.cibleFond = 1.f; a.penteFond = 1.f / float(dc); }
+        // Avant le retour : la musique du jeu remonte (un peu plus tôt vers Prisme).
+        if (a.joue == 2 && a.voulu == 1 && c == 13) { a.cibleFond = 1.f; a.penteFond = 1.f / float(std::max(1, 3 * dc)); }
+        else if (a.joue == 2 && a.voulu != 2 && c == 15 && a.cibleFond < 1.f) { a.cibleFond = 1.f; a.penteFond = 1.f / float(std::max(1, dc)); }
     }
-    void roulement(int c) {
+    void roulement(int c, float gain = 1.f) {
         static constexpr float tons[4] = {147.f, 131.f, 110.f, 98.f}, forces[4] = {.24f, .20f, .25f, .29f};
         const int k = std::clamp(c - 12, 0, 3);
-        frappe(Frappe::Tom, forces[k], -.4f + .27f * float(k), 0, tons[k], 0.f, .25f);
+        frappe(Frappe::Tom, forces[k] * gain, -.4f + .27f * float(k), 0, tons[k], 0.f, .25f);
     }
     void nappeOrgue(int acc, float duree, float force) {
         for (int k = 0; k < 3; ++k)
@@ -527,11 +726,165 @@ private:
         }
     }
 
-    void dub(int mesure, int c, int acc, int dc) {
+    void timbalesRoots(int c, float gd) {
+        static constexpr float tons[3] = {293.66f, 220.f, 174.61f}, forces[3] = {.28f, .24f, .31f}, pans[3] = {-.42f, .06f, .38f};
+        if (c >= 13 && c <= 15) frappe(Frappe::Timbale, forces[c - 13] * gd, pans[c - 13], 0, tons[c - 13], .78f, .30f);
+    }
+
+    Stereo ambiancePas() {
+        auto& a = a_;
+        const float cible = a.joue == 2 && a.variante != 3 && !a.fin ? 1.f : 0.f;
+        a.ambGain += (cible - a.ambGain) * (1.f / (1.2f * kFe));
+        if (a.ambGain < 1e-4f && cible == 0.f) { a.ambGain = 0.f; return {}; }
+        const float per = a.variante == 1 ? 3.6f : a.variante == 2 ? 7.0f : 9.5f;
+        a.ambPh += 1.f / (per * kFe); if (a.ambPh >= 1.f) a.ambPh -= 1.f;
+        a.ambPh2 += 1.f / ((per * .63f + 1.3f) * kFe); if (a.ambPh2 >= 1.f) a.ambPh2 -= 1.f;
+        const float tri = 1.f - 4.f * std::abs(a.ambPh - .5f);
+        const float env = .22f + .78f * std::pow(.5f + .5f * tri, 1.6f);
+        const float cut = a.variante == 1 ? .045f : a.variante == 2 ? .018f : .030f;
+        const float ng = a.ambH.pas(), nd = a.ambH.pas();
+        a.ambLg += cut * (ng - a.ambLg); a.ambLd += cut * (nd - a.ambLd);
+        const float gain = (a.variante == 1 ? .030f : a.variante == 2 ? .020f : .024f) * env * a.ambGain;
+        Stereo y{a.ambLg * gain * 1.6f, a.ambLd * gain * 1.6f};
+        if (a.variante >= 1) {
+            a.ambBuzz += 1.f / (13.f * kFe); if (a.ambBuzz >= 1.f) a.ambBuzz -= 1.f;
+            const float pul = std::exp(-28.f * a.ambBuzz) * (.4f + .6f * (1.f - 4.f * std::abs(a.ambPh2 - .5f)));
+            const float fz = a.variante == 1 ? 4300.f : 3900.f;
+            y.g += .004f * pul * std::sin(kTau * fz * float(a.horloge) / kFe) * a.ambGain;
+            y.d += .004f * pul * std::sin(kTau * (fz * 1.07f) * float(a.horloge) / kFe + 1.3f) * a.ambGain;
+        }
+        return y;
+    }
+
+    void basseLieu(int variante, int mesure, int c, int acc, int dc, float gd, float entree) {
+        static constexpr int tierce[4] = {3, 3, 3, 2};
+        const int tour = (mesure >> 2) & 1;
+        const int racine = kRacine[acc];
+        struct N { int c, iv; float dur, f; };
+        static constexpr N plage0[] = {{0,0,3.4f,.96f},{6,7,1.6f,.80f},{8,3,2.9f,.92f},{12,5,1.6f,.74f},{14,12,1.7f,.82f}};
+        static constexpr N plage1[] = {{0,0,2.7f,.95f},{4,12,1.6f,.82f},{7,2,1.0f,.72f},{8,7,2.9f,.92f},{12,5,1.5f,.76f},{14,7,1.6f,.84f}};
+        static constexpr N mont0[] = {{4,0,3.2f,.95f},{8,7,2.6f,.88f},{12,3,1.7f,.80f}};
+        static constexpr N mont1[] = {{0,0,2.5f,.96f},{8,7,2.4f,.90f},{12,3,1.6f,.82f},{15,12,1.0f,.72f}};
+        static constexpr N king0[] = {{0,0,2.2f,1.f},{4,0,1.4f,.88f},{8,7,2.4f,.96f},{12,3,1.5f,.85f},{15,12,1.0f,.80f}};
+        static constexpr N king1[] = {{0,0,2.2f,1.f},{4,12,1.4f,.90f},{8,7,2.4f,.96f},{11,5,1.2f,.80f},{12,3,1.4f,.85f},{14,7,1.6f,.88f}};
+        const N* tab = variante == 1 ? (tour ? mont1 : mont0) : variante == 2 ? (tour ? king1 : king0) : (tour ? plage1 : plage0);
+        const int nb = variante == 1 ? (tour ? 4 : 3) : variante == 2 ? (tour ? 6 : 5) : (tour ? 6 : 5);
+        for (int i = 0; i < nb; ++i) if (tab[i].c == c) {
+            int iv = tab[i].iv; if (iv == 3) iv = tierce[acc]; if (iv == 2) iv = tierce[acc] - 1;
+            if (iv == 12 && racine + 12 > 0) iv = 10;
+            a_.basse.note(hz(float(racine + iv)), int(tab[i].dur * float(dc)), .80f * tab[i].f * entree * gd, 0.f, variante == 2 ? 2 : 1);
+        }
+    }
+
+    void dubRoots(int mesure, int c, int acc, int dc) {
         auto& a = a_;
         const float n = a.niveau, mesureS = float(16 * dc) / kFe;
+        const float gd = a.entreeDub * (a.variante == 2 ? .76f : a.variante == 0 ? .93f : 1.f); // niveau moyen dans les 1,5 dB du Dub actuel
         const int cycle = ((mesure % 8) + 8) % 8;
-        const bool vol = a.envol, espaceSeul = vol && !a.batterieRevenue;
+        const bool vol = a.envol || a.departVol, espaceSeul = vol && !a.batterieRevenue, confortable = a.confort;
+        const bool geste = n >= 4.f && !vol && (hasard(mesure, 17) % 8u == 0u || (n >= 4.5f && hasard(mesure, 23) % 4u == 0u));
+        a.cibleCoupe = geste ? 850.f + 300.f * float(hasard(mesure, 19) & 255u) / 255.f : 16000.f;
+        a.cibleMaigre = geste ? .55f : 0.f;
+        if (!espaceSeul && a.variante == 1) { // nyabinghi : cœur, funde sur deux coups, repeater improvisé
+            if (c == 0 || c == 8) { frappe(Frappe::Coeur, .58f * gd, 0.f, 0, 47.f, 0.f, .04f); a.retenue = .85f; }
+            if (c == 3 || c == 11) frappe(Frappe::Coeur, .34f * gd, .1f, 0, 60.f, 0.f, .03f);
+            if (c == 4 || c == 12) frappe(Frappe::Tambour, .42f * gd, -.15f, 0, c == 4 ? 43.f : 49.f, .25f, .18f);
+            if ((c == 2 || c == 6 || c == 10 || c == 14 || c == 7 || c == 15) && hasard(mesure, c) % 3u != 0u)
+                frappe(Frappe::Timbale, .17f * gd, -.3f + .13f * float(c % 4), 0, 170.f + 28.f * float((hasard(mesure, c + 40) >> 8) % 4u), .30f, .10f);
+        }
+        if (!espaceSeul && a.variante != 1) {
+            if (a.variante == 2 && n >= 3.f && (c == 0 || c == 4 || c == 12)) // steppers
+                frappe(Frappe::Caisse, .70f * gd, 0.f, 0, 0.f, .12f, .02f);
+            if (c == 8) {
+                frappe(Frappe::Caisse, .72f * gd, 0.f, 0, 0.f, 0.f, .02f);
+                a.retenue = .95f;
+                frappe(Frappe::CercleRoots, .48f * gd, .14f, 0, 0.f, geste ? .95f : (n >= 3.f && (cycle & 3) == 1) ? .68f : .08f, geste ? .32f : .26f);
+            }
+            if ((c & 1) == 0) {
+                const bool surTemps = (c & 3) == 0;
+                const int swing = surTemps ? 0 : int(.30f * float(dc));
+                const float fCh = ((c == 4 || c == 12) ? .19f : surTemps ? .12f : .085f) * gd * (confortable ? .72f : 1.f);
+                if (c == 14 && (cycle == 1 || cycle == 5)) frappe(Frappe::Ouvert, .12f * gd * (confortable ? .70f : 1.f), .32f, swing, 0.f, 0.f, .10f);
+                else frappe(Frappe::Charley, fCh, .32f, swing, 0.f, 0.f, .02f);
+            }
+            if (cycle == 7) timbalesRoots(c, gd);
+        }
+        if (a.rappel && c >= 13) timbalesRoots(c, gd);
+        const float entree = .82f + .18f * lisse(float(mesure - a.mesureEntree) * .5f + float(c) / 32.f);
+        const uint8_t stB = a.variante == 2 ? 2 : 1;
+        if (espaceSeul) {
+            if (c == 0) a.basse.note(hz(float(kRacine[acc])), int(15.4f * float(dc)), .72f, 0.f, stB);
+        } else basseLieu(a.variante, mesure, c, acc, dc, gd, entree);
+        if (!espaceSeul && !geste && (c == 4 || c == 12)) {
+            a.skankCpt = (a.skankCpt + 1) & 3;
+            const float fSk = (confortable ? .18f : .25f) * gd, ress = a.skankCpt == 3 ? .72f : 0.f;
+            for (int k = 0; k < 3; ++k)
+                tenue({.f = hz(float(kContretemps[acc][k])), .force = fSk, .pan = -.44f + .12f * float(k),
+                       .attaque = .0015f, .tenue = .020f, .relache = .052f, .coupeA = confortable ? 3200.f : 4400.f,
+                       .coupeB = 1050.f, .glisse = .048f, .echo = a.variante == 2 ? .35f : .22f, .ressort = ress, .attente = k * int(.004f * kFe), .hp = 310.f});
+        }
+        if (!espaceSeul && !geste && (c == 2 || c == 6 || c == 10 || c == 14 || c == 4 || c == 12)) {
+            const bool mainD = (c == 4 || c == 12);
+            const float fOrg = (mainD ? .105f : .090f) * gd * (confortable ? .80f : 1.f);
+            for (int k = 0; k < 3; ++k)
+                tenue({.f = hz(float(kContretemps[acc][k] - (mainD ? 0 : 12))), .force = fOrg, .pan = mainD ? .40f : .26f,
+                       .attaque = .004f, .tenue = mainD ? .032f : .026f, .relache = mainD ? .048f : .042f,
+                       .coupeA = mainD ? 1280.f : 780.f, .coupeB = mainD ? 940.f : 580.f, .glisse = .045f,
+                       .creux = .90f, .echo = .32f, .ressort = mainD ? .30f : .16f, .attente = mainD ? 0 : int(.20f * float(dc)), .hp = mainD ? 180.f : 115.f});
+        }
+        if (!vol && n >= 2.f && mesure % 16 == 0 && c == 0 && hasard(mesure, 29) % 2u == 0u) { // sirène sound-system, douce
+            static constexpr float sir[8] = {420.f, 560.f, 720.f, 900.f, 1080.f, 900.f, 720.f, 560.f};
+            for (int k = 0; k < 8; ++k)
+                tenue({.f = sir[k], .force = .045f * gd, .pan = -.2f + .07f * float(k), .attaque = .06f, .tenue = .22f, .relache = .12f,
+                       .coupeA = 900.f, .coupeB = 1400.f, .glisse = .1f, .echo = .8f, .ressort = .1f, .attente = int(.32f * kFe) * k});
+        }
+        if (!vol && c == 0) { // événements de lieu, discrets et jamais identiques
+            if (a.variante == 0) souffle({.duree = mesureS * .9f, .attaque = .45f * mesureS, .relache = .45f * mesureS,
+                .f1a = 280.f, .f1b = 900.f, .f2a = 850.f, .f2b = 2300.f, .amorti = .6f, .force = .030f, .panA = -.35f, .panB = .35f, .plafond = 2800.f, .graine = hasard(mesure, 31)});
+            else if (a.variante == 2) souffle({.duree = mesureS, .attaque = .5f, .relache = .5f,
+                .f1a = 180.f, .f1b = 320.f, .f2a = 500.f, .f2b = 900.f, .amorti = .5f, .force = .018f, .panA = .2f, .panB = -.2f, .plafond = 1200.f, .graine = hasard(mesure, 31)});
+        }
+        if (!vol && a.variante == 0 && c == 6 && hasard(mesure, 33) % 3u == 0u) // bois qui craque
+            souffle({.duree = .16f, .attaque = .01f, .relache = .12f, .f1a = 900.f, .f1b = 240.f, .f2a = 2600.f, .f2b = 700.f, .amorti = .55f, .force = .045f, .panA = -.5f, .panB = -.5f, .graine = hasard(mesure, 33)});
+        if (!vol && a.variante == 0 && c == 8 && hasard(mesure, 34) % 4u == 0u) // oiseaux de mer au loin
+            tenue({.f = 2900.f + 500.f * float((hasard(mesure, 34) >> 8) % 4u), .force = .018f * gd, .pan = (hasard(mesure, 34) & 1u) ? .8f : -.8f,
+                   .attaque = .04f, .tenue = .18f, .relache = .12f, .coupeA = 2600.f, .coupeB = 3200.f, .glisse = .1f, .vibrato = .01f, .echo = .3f, .vibHz = 9.f});
+        if (!vol && a.variante == 1 && (c == 2 || c == 6 || c == 10 || c == 14) && hasard(mesure, c + 50) % 2u == 0u) // grenouilles qui se répondent
+            tenue({.f = 2100.f + 700.f * float((hasard(mesure, c + 50) >> 8) % 3u), .force = .022f * gd, .pan = (hasard(mesure, c + 50) & 1u) ? .85f : -.85f,
+                   .attaque = .02f, .tenue = .10f, .relache = .08f, .coupeA = 2000.f, .coupeB = 2900.f, .glisse = .08f, .echo = .45f});
+        if (n >= 3.f && !vol && acc < 2) {
+            for (const auto& nt : kTrombone[acc]) if (nt.c == c)
+                tenue({.f = hz(float(nt.hauteur)) * .9948f, .force = .105f * nt.force * gd * (confortable ? .78f : 1.f), .pan = -.28f,
+                       .attaque = .042f, .tenue = std::max(.05f, nt.duree * float(dc) / kFe - .12f), .relache = .14f,
+                       .coupeA = 780.f, .coupeB = 1450.f, .glisse = .14f, .creux = .25f, .vibrato = .0030f,
+                       .echo = nt.echo, .ressort = .20f, .hp = 150.f, .vibHz = 4.5f, .timbre = 1});
+            for (const auto& nt : kSaxo[acc]) if (nt.c == c)
+                tenue({.f = hz(float(nt.hauteur)) * 1.0040f, .force = .095f * nt.force * gd * (confortable ? .78f : 1.f), .pan = .34f,
+                       .attaque = .034f, .tenue = std::max(.05f, nt.duree * float(dc) / kFe - .11f), .relache = .13f,
+                       .coupeA = 1150.f, .coupeB = 2250.f, .glisse = .12f, .creux = .45f, .vibrato = .0042f,
+                       .echo = nt.echo, .ressort = .22f, .hp = 210.f, .vibHz = 4.7f, .timbre = 1});
+        }
+        if (n >= 3.f && !vol && (n >= 3.5f || acc >= 1)) {
+            const bool loin = a.variante == 1;
+            for (const auto& nt : kMelodicaRoots[acc]) if (nt.c == c)
+                tenue({.f = hz(float(nt.hauteur)), .force = (loin ? .075f : .115f) * nt.force * gd * (confortable ? .80f : 1.f), .pan = loin ? .55f : .18f,
+                       .attaque = .038f, .tenue = std::max(.06f, nt.duree * float(dc) / kFe - .13f), .relache = .16f,
+                       .coupeA = 1750.f, .coupeB = 2350.f, .glisse = .18f, .desaccord = .0028f, .creux = .38f,
+                       .vibrato = .0048f, .echo = loin ? .85f : nt.echo, .ressort = .20f, .hp = 240.f, .vibHz = 3.7f});
+        }
+        if (vol && c == 0 && !(acc & 1))
+            tenue({.f = hz(float(kPlane[acc])), .force = .095f * gd, .pan = -.1f, .attaque = .14f, .tenue = .62f * mesureS, .relache = .34f,
+                   .coupeA = 1650.f, .coupeB = 2250.f, .glisse = .5f, .desaccord = .003f, .creux = .35f,
+                   .vibrato = .0046f, .echo = .72f, .ressort = .30f, .vibHz = 3.6f});
+        if (c == 0 && (vol || n >= 3.5f)) nappeOrgue(acc, mesureS, (vol ? .048f : .032f) * gd);
+    }
+
+    void dub(int mesure, int c, int acc, int dc) {
+        if (a_.variante != 3) { dubRoots(mesure, c, acc, dc); return; }
+        auto& a = a_;
+        const float n = a.niveau, mesureS = float(16 * dc) / kFe, gd = a.entreeDub;
+        const int cycle = ((mesure % 8) + 8) % 8;
+        const bool vol = a.envol || a.departVol, espaceSeul = vol && !a.batterieRevenue;
         const bool bureau = n >= 4.f && !vol && a.voulu == 2;
         const bool sansBatterie = bureau && cycle == 2, sansBasse = bureau && cycle == 5 && c < 6, nu = bureau && cycle == 7;
         // Bureau de mixage : mesure 8, tout se ferme ; mesures 5 et 6, tout s'amaigrit.
@@ -541,23 +894,23 @@ private:
         // Batterie « one drop » : grosse caisse et cercle ensemble sur le troisième temps.
         if (!espaceSeul && !sansBatterie) {
             if (sansBasse && c == 0) { // la basse se tait : un coup part dans l'écho et le ressort
-                frappe(Frappe::Caisse, .56f, 0.f, 0, 0.f, 0.f, .05f);
-                frappe(Frappe::Cercle, .44f, -.15f, 0, 0.f, .75f, .60f);
+                frappe(Frappe::Caisse, .56f * gd, 0.f, 0, 0.f, 0.f, .05f);
+                frappe(Frappe::Cercle, .44f * gd, -.15f, 0, 0.f, .75f, .60f);
             }
-            if (sansBasse && c >= 1 && c <= 3) roulement(c + 12); // et les toms comblent le vide
+            if (sansBasse && c >= 1 && c <= 3) roulement(c + 12, gd); // et les toms comblent le vide
             if (c == 8) {
-                frappe(Frappe::Caisse, .74f, 0.f, 0, 0.f, 0.f, .03f);
+                frappe(Frappe::Caisse, .74f * gd, 0.f, 0, 0.f, 0.f, .03f);
                 a.retenue = 1.f;
-                frappe(Frappe::Cercle, .42f, .12f, 0, 0.f, n >= 3.f && (cycle & 3) == 1 ? .55f : 0.f, n >= 2.5f ? .42f : .16f);
+                frappe(Frappe::Cercle, .42f * gd, .12f, 0, 0.f, n >= 3.f && (cycle & 3) == 1 ? .55f : 0.f, n >= 2.5f ? .42f : .16f);
             }
             if (n >= 1.5f && !nu) {
-                if ((c & 3) == 0) frappe(Frappe::Charley, (c == 4 || c == 12) ? .22f : .14f, .30f, 0, 0.f, 0.f, .03f);
-                else if (n >= 2.5f && (c & 3) == 2) frappe(Frappe::Charley, .08f, .30f);
-                if (n >= 3.5f && c == 14 && (cycle & 1)) frappe(Frappe::Ouvert, .13f, .30f, 0, 0.f, 0.f, .10f);
+                if ((c & 3) == 0) frappe(Frappe::Charley, ((c == 4 || c == 12) ? .22f : .14f) * gd, .30f, 0, 0.f, 0.f, .03f);
+                else if (n >= 2.5f && (c & 3) == 2) frappe(Frappe::Charley, .08f * gd, .30f);
+                if (n >= 3.5f && c == 14 && (cycle & 1)) frappe(Frappe::Ouvert, .13f * gd, .30f, 0, 0.f, 0.f, .10f);
             }
-            if (c >= 12 && ((n >= 3.f && cycle == 3) || nu)) roulement(c);
+            if (c >= 12 && ((n >= 3.f && cycle == 3) || nu)) roulement(c, gd);
         }
-        if (a.rappel && c >= 12) roulement(c); // la batterie s'annonce avant de revenir dans l'envol
+        if (a.rappel && c >= 12) roulement(c, gd); // la batterie s'annonce avant de revenir dans l'envol
 
         // Basse. Elle prend son poids sur les deux premières mesures : pas de marche de volume.
         const float entree = .78f + .22f * lisse(float(mesure - a.mesureEntree) * .5f + float(c) / 32.f);
@@ -573,12 +926,12 @@ private:
             const bool lance = (n >= 3.f && c == 12 && (acc == 1 || acc == 3)) || (sansBasse && c == 4); // écho lancé une mesure sur deux
             for (int k = 0; k < 3; ++k) {
                 const float f = hz(float(kContretemps[acc][k]));
-                tenue({.f = f, .force = .24f, .pan = -.42f + .14f * float(k), .attaque = .002f, .tenue = .034f, .relache = .075f,
+                tenue({.f = f, .force = .24f * gd, .pan = -.42f + .14f * float(k), .attaque = .002f, .tenue = .034f, .relache = .075f,
                        .coupeA = 4200.f, .coupeB = 950.f, .glisse = .065f, .echo = lance ? .85f : .07f, .ressort = .12f});
                 if (n >= 2.5f) {
-                    tenue({.f = f, .force = .13f, .pan = .45f, .attaque = .004f, .tenue = .05f, .relache = .06f,
+                    tenue({.f = f, .force = .13f * gd, .pan = .45f, .attaque = .004f, .tenue = .05f, .relache = .06f,
                            .coupeA = 1900.f, .coupeB = 1500.f, .glisse = .05f, .creux = .8f, .ressort = .2f});
-                    tenue({.f = f, .force = .07f, .pan = .45f, .attaque = .004f, .tenue = .03f, .relache = .05f,
+                    tenue({.f = f, .force = .07f * gd, .pan = .45f, .attaque = .004f, .tenue = .03f, .relache = .05f,
                            .coupeA = 1700.f, .coupeB = 1300.f, .glisse = .05f, .creux = .8f, .ressort = .2f, .attente = dc});
                 }
             }
@@ -588,49 +941,49 @@ private:
         if (n >= 3.f && !vol && !nu && !(c & 1) && (n >= 3.5f || acc < 2)) {
             for (const auto& nt : kTheme[acc])
                 if (nt.croche == c / 2)
-                    tenue({.f = hz(float(nt.hauteur)), .force = .15f * nt.force, .pan = .16f, .attaque = .03f,
+                    tenue({.f = hz(float(nt.hauteur)), .force = .15f * nt.force * gd, .pan = .16f, .attaque = .03f,
                            .tenue = std::max(.04f, nt.duree * 2.f * float(dc) / kFe - .10f), .relache = .09f,
                            .coupeA = 2100.f, .coupeB = 2700.f, .glisse = .12f, .desaccord = .003f, .creux = .35f,
                            .vibrato = .0038f, .echo = .34f, .ressort = .16f});
         }
         if (vol && c == 0 && !(acc & 1))
-            tenue({.f = hz(float(kPlane[acc])), .force = .10f, .pan = -.1f, .attaque = .12f, .tenue = .62f * mesureS, .relache = .30f,
+            tenue({.f = hz(float(kPlane[acc])), .force = .10f * gd, .pan = -.1f, .attaque = .12f, .tenue = .62f * mesureS, .relache = .30f,
                    .coupeA = 1800.f, .coupeB = 2500.f, .glisse = .5f, .desaccord = .003f, .creux = .35f,
                    .vibrato = .0045f, .echo = .70f, .ressort = .30f});
 
         // Espace : nappe d'orgue grave au cran 4,5 et pendant tout l'envol.
-        if (c == 0 && (vol || (n >= 4.5f && !nu))) nappeOrgue(acc, mesureS, vol ? .055f : .040f);
+        if (c == 0 && (vol || (n >= 4.5f && !nu))) nappeOrgue(acc, mesureS, (vol ? .055f : .040f) * gd);
     }
 
     void prisme(int mesure, int c, int acc, int dc) {
         auto& a = a_;
-        const float n = a.niveau, mesureS = float(16 * dc) / kFe;
+        const float n = a.niveau, mesureS = float(16 * dc) / kFe, ap = a.attenuationPrisme;
         if (a.motifEnvol) {
             // Autre morceau : cascade qui monte sur trois octaves, d'un côté à l'autre.
             const int k = (c % 8) + 2 * (c / 8) + (mesure & 1);
             // Niveaux relevés de 3 dB à la finition (kEnvolPrisme) : le sommet était le passage
             // le moins fort de toute la musique (contrôle : -25 dB, contre -21 pendant la montée).
-            cloche(arpege(acc, k) + ((c & 1) ? 12 : 0), .135f * kEnvolPrisme, (c & 1) ? .6f : -.6f, .55f, .85f, Cloche::Verre, 0, .40f, .05f);
-            if (!(c & 3)) cloche(arpege(acc, (c / 4) % 3) - 12, .10f * kEnvolPrisme, 0.f, 1.3f, .25f, Cloche::Verre, 0, .10f, .10f);
+            cloche(arpege(acc, k) + ((c & 1) ? 12 : 0), .135f * kEnvolPrisme * ap, (c & 1) ? .6f : -.6f, .55f, .85f, Cloche::Verre, 0, .40f, .05f);
+            if (!(c & 3)) cloche(arpege(acc, (c / 4) % 3) - 12, .10f * kEnvolPrisme * ap, 0.f, 1.3f, .25f, Cloche::Verre, 0, .10f, .10f);
             if (c == 0) nappeClaire(acc, mesureS, .062f * kNappeEnvolPrisme, true);
             return;
         }
         if (n >= 1.f && !(c & 1)) {
             const int note = arpege(acc, kMotifA[c / 2]);
-            cloche(note, .17f, -.35f, .80f, .40f + .08f * (n - 1.f), Cloche::Verre, 0, n >= 1.5f ? .42f : 0.f, .04f);
-            if (n >= 4.5f) cloche(note + 12, .085f, .10f, .5f, .7f, Cloche::Verre, 0, .30f, 0.f);
+            cloche(note, .17f * ap, -.35f, .80f, .40f + .08f * (n - 1.f), Cloche::Verre, 0, n >= 1.5f ? .42f : 0.f, .04f);
+            if (n >= 4.5f) cloche(note + 12, .085f * ap, .10f, .5f, .7f, Cloche::Verre, 0, .30f, 0.f);
         }
         if (n >= 2.f)
-            cloche(arpege(acc, kMotifB[c]) + 12, .10f, .45f, .45f, n >= 2.5f ? .95f : .55f, Cloche::Verre, 0, n >= 2.5f ? .32f : 0.f, 0.f);
+            cloche(arpege(acc, kMotifB[c]) + 12, .10f * ap, .45f, .45f, n >= 2.5f ? .95f : .55f, Cloche::Verre, 0, n >= 2.5f ? .32f : 0.f, 0.f);
         if (n >= 3.f) {
             const uint32_t h = hasard(mesure, c);
             if (h % (n >= 3.5f ? 2u : 3u) == 0u) // plus serré au demi-cran suivant
-                cloche(arpege(acc, int((h >> 8) % 6u)) + 24, .068f, (float((h >> 16) & 255u) / 127.5f - 1.f) * .8f, .34f, .9f,
+                cloche(arpege(acc, int((h >> 8) % 6u)) + 24, .068f * ap, (float((h >> 16) & 255u) / 127.5f - 1.f) * .8f, .34f, .9f,
                        Cloche::Verre, 0, .45f, 0.f);
         }
         if (n >= 3.5f) {
-            if (c == 0) cloche(kChantA[acc], .115f, -.2f, 2.0f, .7f, Cloche::Verre, 0, .50f, .10f);
-            if (c == 10) cloche(kChantB[acc], .095f, .2f, 1.6f, .7f, Cloche::Verre, 0, .50f, .10f);
+            if (c == 0) cloche(kChantA[acc], .115f * ap, -.2f, 2.0f, .7f, Cloche::Verre, 0, .50f, .10f);
+            if (c == 10) cloche(kChantB[acc], .095f * ap, .2f, 1.6f, .7f, Cloche::Verre, 0, .50f, .10f);
         }
         if (n >= 4.f && c == 0) nappeClaire(acc, mesureS, .046f, false);
     }
@@ -707,18 +1060,19 @@ private:
         a.penteBande = 1.f / (1.1f * kFe);
         a.tSortie = a.sortieMin = 0;
     }
-    void quitterEnfer(int mesure) {
+    void quitterEnfer(int mesure, int vers = 0) {
         auto& a = a_;
-        const bool sommet = a.envol;
+        const bool sommet = a.envol, enchaine = vers != 0;
         a.tSortie = 0; a.sortieMin = int((sommet ? 1.f : .45f) * kFe);
         a.avale = 0.f;
         if (a.joue != 3) { a.cDirect = 1.f; a.cBande = 0.f; } // pris et perdu dans la même mesure
         else { a.cBande = sommet ? 0.f : .45f; a.penteBande = 1.f / (.7f * kFe); }
-        // Le vent se lève, et retombe quand la musique du jeu est revenue.
-        const float f = sommet ? .150f : .060f;
-        souffle({.duree = sommet ? 5.2f : 3.0f, .attaque = .55f, .relache = sommet ? 3.0f : 2.0f, .f1a = 260.f, .f1b = 480.f, .f2a = 620.f, .f2b = 1500.f,
+        // Le vent se lève, et retombe quand la musique revenue reprend la place.
+        const float f = enchaine ? (sommet ? .105f : .055f) : (sommet ? .150f : .060f);
+        const float d = enchaine ? 3.2f : (sommet ? 5.2f : 3.0f);
+        souffle({.duree = d, .attaque = .55f, .relache = enchaine ? 2.0f : (sommet ? 3.0f : 2.0f), .f1a = 260.f, .f1b = 480.f, .f2a = 620.f, .f2b = 1500.f,
                  .amorti = .42f, .force = f, .panA = -.7f, .panB = .5f, .crypte = .25f, .plafond = 2600.f, .graine = hasard(mesure, 60), .proche = true});
-        souffle({.duree = sommet ? 4.6f : 2.6f, .attaque = .9f, .relache = sommet ? 2.6f : 1.6f, .f1a = 420.f, .f1b = 330.f, .f2a = 1100.f, .f2b = 760.f,
+        souffle({.duree = d - .5f, .attaque = .9f, .relache = enchaine ? 1.6f : (sommet ? 2.6f : 1.6f), .f1a = 420.f, .f1b = 330.f, .f2a = 1100.f, .f2b = 760.f,
                  .amorti = .22f, .force = .55f * f, .panA = .7f, .panB = -.6f, .crypte = .25f, .plafond = 2600.f, .graine = hasard(mesure, 61), .proche = true});
     }
     void reglerEnfer() { // toutes les 64 trames
@@ -804,12 +1158,124 @@ private:
         if (c == 4 && !(k & 3)) chant(k ? 7.f : 12.f, .036f, 0.f, 7.0f, 0, false);
     }
 
+    // ------------------------------------------- gardiens et trouvailles
+    // Tant qu'un gardien est là, des tambours et une basse poussent la musique ; plus il faiblit, plus ça serre.
+    void combat(int mesure, int c, int acc, int dc) {
+        auto& a = a_;
+        const float f = (a.confort ? .60f : .80f) + .30f * a.part; const int cycle = ((mesure % 4) + 4) % 4;
+        if (a.joue == 2) { // steppers : la grosse caisse sur chaque temps, et la sirène au bout de quatre mesures
+            if ((c & 3) == 0) frappe(Frappe::Caisse, .36f * f);
+            if (a.part > .35f && (c & 1)) frappe(Frappe::Charley, .055f * f, -.25f);
+            if (cycle == 3 && c == 8) sirene(.045f * f, 520.f, 1.7f);
+        } else if (a.voulu == 3) { // la peau, et un archet qui gratte
+            static constexpr uint16_t peau = 0b0001010001001001; // 0, 3, 6, 10, 12
+            if (peau >> c & 1u) { auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, (c ? .15f : .24f) * f, c & 2 ? .3f : -.2f, 0, c ? 62.f : 44.f, 0.f, 0.f); v.crypte = .45f; }
+            if (!(c & 3)) { static constexpr float note[4] = {0.f, 1.f, 0.f, -2.f}; auto& v = libre(a.tenues); v.lancer({.f = hz(note[c >> 2] + (cycle == 3 ? 1.f : 0.f)), .force = .070f * f, .pan = -.25f, .attaque = .008f, .tenue = .05f, .relache = .14f, .coupeA = 1100.f, .coupeB = 300.f, .glisse = .15f, .desaccord = .010f}); v.crypte = .40f; }
+        } else {
+            static constexpr uint16_t fut = 0b0100100001001001; // 0, 3, 6, 11, 14
+            if (fut >> c & 1u) frappe(Frappe::Tom, (c ? .17f : .26f) * f, -.35f + .05f * float(c), 0, c == 0 ? 82.f : c & 1 ? 110.f : 98.f, 0.f, .10f);
+            if (!(c & 1)) tenue({.f = hz(float(kRacine[acc] + (c == 14 ? 12 : 0))), .force = .115f * f, .pan = 0.f, .attaque = .003f, .tenue = .045f, .relache = .07f, .coupeA = 1300.f + 900.f * a.part, .coupeB = 260.f, .glisse = .09f, .desaccord = .005f});
+            if (a.part > .4f && (c & 3) == 2) frappe(Frappe::Ouvert, .060f * f, .35f);
+            if (a.part > .7f && (c & 1)) frappe(Frappe::Charley, .060f * f, -.3f);
+        }
+        (void)dc;
+    }
+    void sirene(float force, float f, float secondes) { // la sirène des sound-systems ; en Confort, une seule montée douce
+        const bool doux = a_.confort;
+        a_.bips.lancer({.onde = Bip::Triangle, .a = f, .b = doux ? 1.25f * f : 1.7f * f, .force = doux ? .6f * force : force, .pan = .3f, .duree = secondes, .attaque = .06f, .courbe = .5f, .crypte = .75f, .lfo = doux ? 0.f : 5.2f, .prof = doux ? 0.f : 3.2f});
+    }
+    void cuivres(const float* notes, int n, float force, float attaque, float tient, float relache, float ouvre) {
+        for (int k = 0; k < n; ++k) { auto& v = libre(a_.tenues); v.lancer({.f = hz(notes[k]), .force = force, .pan = n > 1 ? -.5f + float(k) / float(n - 1) : 0.f, .attaque = attaque, .tenue = tient, .relache = relache, .coupeA = 320.f, .coupeB = ouvre, .glisse = 1.1f * attaque + .05f, .desaccord = .0045f, .creux = .2f, .ressort = .12f, .timbre = 1}); v.crypte = .35f; }
+    }
+    void fait(const Geste& e, int acc) { // rencontre::Dit::Sorte
+        auto& a = a_;
+        const bool enfer = a.voulu == 3, dub = a.voulu == 2; const float d = a.confort ? .65f : 1.f, p = .6f * e.x;
+        const Cloche::Timbre t = dub ? Cloche::Bois : Cloche::Verre; const int base = dub ? 12 : 24;
+        const auto sourd = [&](float force, float ton, float ecart = 0.f) { auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, force * d, .4f * p, int(ecart * kFe), ton, 0.f, 0.f); v.crypte = .35f; };
+        switch (e.genre) {
+            case 0: { // le voilà
+                static constexpr float clair[3] = {-12.f, -5.f, 0.f}, noir[3] = {-12.f, -11.f, -6.f};
+                cuivres(enfer ? noir : clair, 3, .105f * d, .75f, .55f, 1.3f, enfer ? 900.f : 2300.f);
+                for (int k = 0; k < 4; ++k) sourd(.24f + .07f * float(k), 44.f + 3.f * float(k & 1), .21f * float(k));
+                if (dub) { sirene(.060f * d, 430.f, 2.2f); for (int k = 0; k < 5; ++k) frappe(Frappe::Timbale, (.14f + .03f * float(k)) * d, -.5f + .25f * float(k), int(.107f * kFe) * k, 294.f - 24.f * float(k), .5f, .3f); }
+                else if (enfer) { glas(-.3f, .17f * d, -.3f); glas(5.7f, .11f * d, .4f, int(.42f * kFe)); }
+                else for (int k = 0; k < 10; ++k) cloche(12 + gamme(acc, k), (.05f + .012f * float(k)) * d, k & 1 ? .6f : -.6f, .9f, .8f, Cloche::Verre, int(.082f * kFe) * k, .35f, .10f);
+                break; }
+            case 1: { // touché : le coup sonne, et la série monte
+                a.coups = a.horloge - a.dernierCoup < unsigned(6.f * kFe) ? std::min(a.coups + 1, 9) : 0; a.dernierCoup = a.horloge;
+                sourd(.27f, enfer ? 58.f : 74.f); frappe(Frappe::Cercle, .26f * d, p, 0, 0.f, dub ? .35f : 0.f, .25f);
+                if (enfer) glas(float(kGlas[std::max(0, 8 - a.coups)]) + 12.f, .11f * d, p);
+                else { const int n = base + gamme(acc, a.coups); cloche(n, .24f * d, p, 1.0f, .75f, t, 0, .30f, .20f); cloche(n + 7, .10f * d, -p, .7f, .8f, t, int(.045f * kFe), .30f, .10f); }
+                break; }
+            case 2: cloche(43, .085f * d, p, .22f, .95f, Cloche::Verre); frappe(Frappe::CercleRoots, .20f * d, p); break; // il est à l'abri
+            case 3: { // cassé
+                frappe(Frappe::Cercle, .30f * d, p); a.bips.lancer({.onde = Bip::Grain, .a = 13000.f, .b = 2600.f, .force = .085f * d, .pan = p, .duree = .26f, .courbe = 2.4f, .crypte = .25f});
+                for (int k = 0; k < 4; ++k) cloche(base + 12 + gamme(acc, 6 - k - (k > 1)), (.11f - .015f * float(k)) * d, p + .2f * float(k) - .3f, .35f, .95f, t, int(.034f * kFe) * k, .20f, .08f);
+                break; }
+            case 4: cloche(base + gamme(acc, 4), .15f * d, p, .7f, .7f, t, 0, .25f, .1f); cloche(base + gamme(acc, 7), .15f * d, p, .9f, .7f, t, int(.07f * kFe), .25f, .1f); break;
+            case 5: frappe(Frappe::CercleRoots, .40f * d, p, 0, 0.f, 0.f, .30f); cloche(base + gamme(acc, 2), .15f * d, p, .5f, .8f, Cloche::Bois, 0, .15f, .15f); break; // renvoyé
+            case 6: // il a mal
+                coupCorps(Frappe::Sourd, .50f * d, 0.f, 0, .45f); a.bips.lancer({.onde = Bip::Triangle, .a = 208.f, .b = 78.f, .force = .13f * d, .duree = .48f, .attaque = .006f, .courbe = .9f, .crypte = .35f, .lfo = 11.f, .prof = 1.2f});
+                break;
+            case 7: a.bips.lancer({.onde = Bip::Sinus, .a = enfer ? 520.f : 1250.f, .b = enfer ? 130.f : 420.f, .force = .040f * d, .pan = p, .duree = .24f, .attaque = .012f, .courbe = 1.1f, .crypte = .45f}); break;
+            case 8: { // vaincu : do majeur, enfin
+                static constexpr float accord[5] = {-9.f, 3.f, 7.f, 10.f, 15.f}; static constexpr int8_t monte[9] = {15, 19, 22, 27, 31, 34, 39, 43, 46};
+                cuivres(accord, 5, .085f * d, .05f, 1.1f, 1.9f, 3400.f); sourd(.44f, 46.f); sourd(.22f, 60.f, .16f); sourd(.30f, 46.f, .32f);
+                for (int k = 0; k < 9; ++k) cloche(monte[k] - (dub ? 12 : 0), .15f * d, k & 1 ? .55f : -.55f, 1.6f, .75f, t, int(.074f * kFe) * k, .35f, .15f);
+                a.bips.lancer({.onde = Bip::Grain, .a = 20000.f, .b = 12000.f, .force = .060f * d, .pan = .1f, .duree = 2.6f, .attaque = .004f, .courbe = 3.2f, .crypte = .3f}); // la cymbale
+                break; }
+            case 9: { static constexpr float bas[3] = {-5.f, 0.f, 3.f}; cuivres(bas, 3, .075f * d, .12f, .5f, 1.4f, 700.f); for (int k = 0; k < 4; ++k) cloche(base + gamme(acc, 4 - k), .12f * d, .3f - .2f * float(k), .9f, .3f, Cloche::Bois, int(.17f * kFe) * k, 0.f, .25f); sourd(.24f, 42.f, .5f); break; }
+            default: break;
+        }
+    }
+    // bonus::Loot de 0 à 15 ; 20 un éclat, 21 deux charmes se présentent, 22 un charme gardé, 23 un souffle, 24 le jeton passe, 25 le jeton est pris, 26 plein cœur, 27 cinq de suite.
+    void butinPris(const Geste& e, int acc) {
+        auto& a = a_;
+        const bool dub = a.voulu == 2; const float d = a.confort ? .7f : 1.f, p = .6f * e.x; const Cloche::Timbre t = dub ? Cloche::Bois : Cloche::Verre; const int base = dub ? 12 : 24;
+        const auto bip = [&](Bip::Onde o, float f1, float f2, float force, float duree, float attente = 0.f, float courbe = 1.2f, float crypte = .3f, float lfo = 0.f, float prof = 0.f) {
+            a.bips.lancer({.onde = o, .a = f1, .b = f2, .force = force * d, .pan = p, .duree = duree, .attaque = .004f, .courbe = courbe, .attente = attente, .crypte = crypte, .lfo = lfo, .prof = prof}); };
+        const auto note = [&](int degre, float force, float quand, float tient = .8f) { cloche(base + gamme(acc, degre), force * d, p, tient, .8f, t, int(quand * kFe), .30f, .12f); };
+        if (e.genre < 16) { note(3, .15f, 0.f, .5f); note(5, .15f, .055f, .5f); note(7, .17f, .11f, 1.1f); } // une trouvaille : trois notes, puis son bruit à elle
+        switch (e.genre) {
+            case 0: bip(Bip::Triangle, 82.f, 247.f, .15f, .55f, .10f, .6f); break;                                        // la vitre grandit
+            case 1: bip(Bip::Triangle, 988.f, 2960.f, .055f, .30f, .10f, .8f); break;                                      // elle rapetisse
+            case 2: for (int k = 0; k < 3; ++k) { note(7 + k, .15f, .17f + .09f * float(k), .6f); frappe(Frappe::CercleRoots, .22f * d, -.4f + .4f * float(k), int((.17f + .09f * float(k)) * kFe)); } break; // trois boules
+            case 3: bip(Bip::Grain, 900.f, 9000.f, .12f, .55f, .05f, .7f, .4f); bip(Bip::Triangle, 65.f, 130.f, .13f, .5f, .05f); break; // le feu prend
+            case 4: for (int k = 0; k < 5; ++k) note(k + 2, .085f, .14f + .022f * float(k), 1.3f); break;                  // le filet : une corde grattée
+            case 5: bip(Bip::Triangle, 440.f, 82.f, .13f, .95f, .08f, .5f); break;                                         // le temps s'étire
+            case 6: bip(Bip::Quart, 165.f, 1320.f, .055f, .42f, .08f, .5f); bip(Bip::Grain, 2500.f, 16000.f, .045f, .42f, .08f, .5f); break; // tout file
+            case 7: souffle({.duree = .85f, .attaque = .80f, .relache = .04f, .courbe = 2.f, .f1a = 500.f, .f1b = 1700.f, .f2a = 1500.f, .f2b = 5200.f, .amorti = .6f, .force = .055f * d, .panA = -.4f, .panB = .4f, .graine = a.horloge | 1u, .proche = true}); note(2, .13f, .85f); break; // à l'envers
+            case 8: bip(Bip::Sinus, 160.f, 640.f, .14f, .10f, .12f, .8f); bip(Bip::Sinus, 640.f, 130.f, .14f, .16f, .24f, .8f); break; // ça colle
+            case 9: bip(Bip::Sinus, 220.f, 440.f, .10f, .75f, .08f, .5f, .4f, 9.f, 2.4f); break;                            // l'aimant
+            case 10: { auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, .42f * d, p, int(.12f * kFe), 58.f, 0.f, 0.f); v.crypte = .5f; bip(Bip::Triangle, 110.f, 98.f, .12f, .7f, .12f); break; } // la grosse boule
+            case 11: bip(Bip::Sinus, 1320.f, 98.f, .085f, .70f, .08f, .5f, .5f); { auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, .26f * d, p, int(.76f * kFe), 49.f, 0.f, 0.f); v.crypte = .4f; } break; // tout pèse
+            case 12: souffle({.duree = 1.7f, .attaque = .25f, .relache = 1.3f, .f1a = 620.f, .f1b = 260.f, .f2a = 1900.f, .f2b = 700.f, .amorti = .7f, .force = .060f * d, .panA = -.3f, .panB = .5f, .crypte = .4f, .graine = a.horloge | 1u, .proche = true}); break; // le coton
+            case 13: for (int k = 0; k < 4; ++k) { frappe(Frappe::Ouvert, .12f * d, .3f, int((.11f + .214f * float(k)) * kFe)); for (int j = 0; j < 3; ++j) tenue({.f = hz(float(kContretemps[acc][j] + (k & 1 ? 12 : 0))), .force = .075f * d, .pan = -.4f + .4f * float(j), .attaque = .003f, .tenue = .05f, .relache = .10f, .coupeA = 5200.f, .coupeB = 1800.f, .glisse = .1f, .desaccord = .006f, .ressort = .15f, .attente = int((.11f + .214f * float(k)) * kFe)}); } break; // la boule disco
+            case 14: for (int k = 0; k < 8; ++k) note(k + 1, .10f, .15f + .058f * float(k), .8f); break;                    // l'arc-en-ciel
+            case 15: for (int k = 0; k < 9; ++k) bip(Bip::Sinus, 900.f + 137.f * float((k * 5) % 9), 1500.f + 190.f * float((k * 5) % 9), .045f, .05f, .12f + .075f * float(k) + .02f * float(k % 3), 1.1f, .6f); break; // la pluie
+            case 20: { // un éclat : à la suite, ils font une gamme
+                a.serie = a.horloge - a.dernierEclat < unsigned(.7f * kFe) ? std::min(a.serie + 1, 12) : 0; a.dernierEclat = a.horloge;
+                cloche(base + 12 + gamme(acc, a.serie) - (a.serie > 7 ? 12 : 0), .080f * d, p, .45f, .95f, t, 0, .22f, .06f); break; }
+            case 21: { static constexpr float suspendu[4] = {-2.f, 5.f, 12.f, 17.f}; for (int k = 0; k < 4; ++k) { auto& v = libre(a.tenues); v.lancer({.f = hz(suspendu[k]), .force = .045f * d, .pan = -.6f + .4f * float(k), .attaque = .7f, .tenue = 1.9f, .relache = 1.6f, .coupeA = 500.f, .coupeB = 1900.f, .glisse = 1.8f, .desaccord = .005f, .vibrato = .003f}); v.crypte = .4f; } note(4, .10f, .30f, 1.4f); note(6, .10f, .62f, 1.4f); break; }
+            case 22: { static constexpr float ouvert[5] = {-9.f, 3.f, 10.f, 15.f, 19.f}; cuivres(ouvert, 5, .060f * d, .03f, .8f, 1.7f, 2600.f); auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, .34f * d, 0.f, 0, 48.f, 0.f, 0.f); v.crypte = .5f; static constexpr int8_t haut[5] = {27, 31, 34, 39, 43}; for (int k = 0; k < 5; ++k) cloche(haut[k] - (dub ? 12 : 0), .14f * d, k & 1 ? .4f : -.4f, 1.5f, .8f, t, int(.06f * kFe) * k, .30f, .15f); break; }
+            case 23: { // un souffle de plus : on respire
+                souffle({.duree = 1.3f, .attaque = .95f, .relache = .30f, .f1a = 420.f, .f1b = 820.f, .f2a = 1300.f, .f2b = 2700.f, .amorti = .6f, .force = .075f * d, .crypte = .2f, .graine = a.horloge | 1u, .proche = true});
+                static constexpr float chaud[4] = {3.f, 10.f, 15.f, 19.f}; for (int k = 0; k < 4; ++k) { auto& v = libre(a.tenues); v.lancer({.f = hz(chaud[k]), .force = .050f * d, .pan = -.45f + .3f * float(k), .attaque = .85f, .tenue = .5f, .relache = 1.8f, .coupeA = 400.f, .coupeB = 2100.f, .glisse = 1.f, .desaccord = .004f}); v.crypte = .35f; } note(7, .12f, 1.0f, 1.8f); break; }
+            case 24: for (int k = 0; k < 3; ++k) { bip(Bip::Quart, hz(27.f), hz(27.f), .040f, .07f, .30f * float(k), .6f, .35f); bip(Bip::Quart, hz(34.f), hz(34.f), .040f, .10f, .30f * float(k) + .08f, .8f, .35f); } break; // le jeton clignote au loin
+            case 25: bip(Bip::Carre, hz(31.f), hz(31.f), .085f, .06f, 0.f, .4f, .2f); bip(Bip::Carre, hz(43.f), hz(43.f), .085f, .45f, .06f, 1.2f, .2f); bip(Bip::Triangle, 62.f, 500.f, .14f, .55f, .16f, .4f, .2f); break; // glissé dans la fente
+            case 26: { const int r = std::min(int(e.rang), 5); cloche(base + 12 + gamme(acc, r), .13f * d, p, .9f, .95f, t, 0, .30f, .10f); cloche(base + 12 + gamme(acc, r + 2), .070f * d, -p, .7f, .95f, t, int(.05f * kFe), .30f, .10f); break; }
+            case 27: for (int k = 0; k < 6; ++k) cloche(base + 12 + gamme(acc, k), .11f * d, k & 1 ? .5f : -.5f, .9f, .95f, t, int(.045f * kFe) * k, .35f, .12f); bip(Bip::Grain, 1200.f, 12000.f, .10f, .50f, 0.f, .7f, .4f); { auto& v = libre(a.frappes); v.lancer(Frappe::Tambour, .34f * d, 0.f, 0, 52.f, 0.f, 0.f); v.crypte = .4f; } break;
+            case 28: { static constexpr float tons[6] = {0.f, 4.f, 8.f, 6.f, 10.f, 14.f}; for (int k = 0; k < 6; ++k) { cloche(36.f + tons[k], .12f * d, k & 1 ? .4f : -.4f, .8f, .95f, Cloche::Verre, int((.075f * float(k) + (k > 2 ? .06f : 0.f)) * kFe), .35f, .10f); bip(Bip::Quart, hz(24.f + tons[k]), hz(24.f + tons[k]), .030f, .10f, .075f * float(k) + (k > 2 ? .06f : 0.f), .8f, .4f); } break; } // un clin d'œil
+            default: break;
+        }
+    }
+
     // Le cœur, sur le temps : deux bruits, soixante-dix par minute. En Enfer, il s'affole au niveau 4,5.
     void coeur(int c, int dc) {
         auto& a = a_;
         float f = 0.f;
         bool vite = false;
-        if (a.tOuv >= 0) return; // l'ouverture a le sien
+        if (a.tOuv >= 0 || a.rencontre >= 2) return; // l'ouverture a le sien ; dans une salle d'arcade, plus personne n'a de corps
         if (a.voulu == 3) {
             if (a.noir > .3f) return;
             f = kNiveauEnfer * (a.envol ? .24f : .31f + .020f * a.niveau);
@@ -914,7 +1380,7 @@ private:
     }
 
     // Le bas astral, le corps et la crypte : ajoutés après la musique et ses filtres.
-    Stereo horsMusique(float versCrypte) {
+    Stereo horsMusique(float versCrypte, float dehors) {
         auto& a = a_;
         a.present += std::clamp(a.ciblePresent - a.present, -1.f / (1.9f * kFe), 1.f / (.6f * kFe));
         if (a.resteNoir > 0) { --a.resteNoir; a.noir += (1.f - a.noir) * (1.f / (.045f * kFe)); }
@@ -934,8 +1400,11 @@ private:
         for (auto& v : a.notesCorps) if (v.actif) { const float x = v.pas(); milieu += x; versCrypte += x * v.crypte; }
         const float b = a.bourdon.pas(), g = a.grondement.pas(), t = a.vibration.pas();
         milieu += b + g + t; versCrypte += .10f * b + .30f * g + .12f * t;
+        float perdu = 0.f; const Stereo bips = a.bips.pas(perdu, versCrypte), lieu = chez_.pas(dehors, versCrypte);
+        y.g += bips.g + lieu.g; y.d += bips.d + lieu.d;
+        const Stereo v = a.vent.pas(a.confort);
         const Stereo c = crypte_.pas(versCrypte);
-        y.g += milieu + c.g; y.d += milieu + c.d;
+        y.g += milieu + c.g + v.g; y.d += milieu + c.d + v.d;
         return y;
     }
 };

@@ -1,22 +1,41 @@
 # Ricochey Trip
 
-> **Avertissement.** Ce jeu contient des éclairs, des mouvements rapides et des scènes sombres (sang, monstres). Il peut
-> provoquer des crises d'épilepsie chez les personnes photosensibles, même sans antécédent. Si vous êtes concerné, demandez
-> l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les effets, il ne
-> protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
+> **Avertissement.** Ce jeu contient des éclairs, des mouvements rapides et des scènes sombres (sang, monstres, araignées). Il
+> peut provoquer des crises d'épilepsie chez les personnes photosensibles, même sans antécédent. Si vous êtes concerné,
+> demandez l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les
+> effets, il ne protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
 
-Une variante de Ricochey, à part du jeu principal : autre nom, autre icône dans le Dock, autres réglages. Un personnage assis
-ferme les yeux et sort de son corps ; le couloir devient ce qu'il a dans la tête. On renvoie toujours la boule avec une vitre,
-mais chaque objet attrapé emmène dans un autre monde.
+Une variante de Ricochey, à part du jeu principal : autre nom, autre icône dans le Dock, autres réglages. Quelqu'un panique,
+assis par terre, et sort de son corps ; le couloir devient ce qu'il a dans la tête. On renvoie toujours la boule avec une
+vitre, mais chaque objet attrapé emmène dans un autre monde.
 
-| Monde | Ce qu'on y vit |
+## Tenir jusqu'à l'aube
+
+Une partie est une nuit : elle commence à 22 h et finit à 6 h. Un trip fini vaut une heure, et chacun emmène ailleurs.
+Laisser passer la boule fait reculer le trip ; à force, tout s'éteint et il faut un souffle pour repartir. On en a trois.
+Quand il n'en reste plus, il retombe ; à 6 h, il se réveille au petit jour. Si un trip traîne, chaque renvoi compte davantage.
+Chaque nuit gagnée rend la suivante plus dure.
+
+| Monde | Ses lieux |
 | --- | --- |
-| **Prisme** | Le grand voyage : arcs-en-ciel, cristaux, tapisseries, puis l'envol. |
-| **Dub** | Le moment calme : bois, cuivre, braises et une musique dub qui respire. |
-| **Enfer** | Le mauvais voyage : la nuit, la chair, les fantômes, la gueule au bout du couloir. |
+| **Prisme** | Le cristal, le récif, la forêt aux champignons, les fleurs de néon. |
+| **Dub** | Le moment calme : la plage, les montagnes bleues, la rue de Kingston, la cabane. |
+| **Enfer** | Le mauvais voyage : la chair, la messe noire, l'asile. |
 
-L'image suit la musique, écrite pour le jeu et jouée par son propre synthétiseur. Les couloirs, les matières et les
-apparitions sont calculés par la carte graphique, sans vidéo ni image toute faite.
+- **Le trip monte** à force de bien renvoyer, puis s'envole : un vol au-dessus du lieu, où l'on choisit le trip suivant.
+- **Un gardien** attend à la fin de presque chaque trip : un chat qui n'a plus que son sourire, un hamburger affamé, un mur
+  d'enceintes, un médecin de peste… Le battre donne à choisir entre deux charmes, gardés toute la nuit. S'il gagne, il part
+  avec un souffle, jamais le dernier.
+- **Les trouvailles** flottent dans le couloir : boule géante, trois boules, feu, filet, ralenti, gravité, pluie d'éclats… Les
+  éclats ramassés rachètent un souffle.
+- **Un jeton** ouvre parfois une salle d'arcade : casse-briques, flipper, barils, envahisseurs, labyrinthe, plateformes,
+  boucles, ping-pong.
+- **Six clins d'œil** sont cachés dans la nuit.
+- **Le carnet** garde tout ce qu'on a trouvé, soixante-quatre choses en tout. Il s'ouvre depuis la pause ou la fin de la nuit.
+- Renvoyer **en plein cœur** de la vitre rapporte davantage, et cinq fois de suite, la boule s'enflamme.
+
+L'image suit la musique, écrite pour le jeu et jouée par son propre synthétiseur. Les lieux, les personnages et les apparitions
+sont calculés par la carte graphique, sans vidéo ni image toute faite.
 
 ## Jouer
 
@@ -24,12 +43,13 @@ Mac Apple Silicon, macOS 15 ou ultérieur. Préversion signée localement, non n
 refuse. Ouvrir alors Réglages Système, Confidentialité et sécurité, puis choisir « Ouvrir quand même ».
 
 - Souris, clavier ou manette : diriger la vitre et renvoyer la boule.
-- Clic gauche, **Q** ou **Espace** : lancer la boule, puis avancer.
+- Clic gauche, **Q** ou **Espace** : lancer la boule ; garder appuyé, on fonce.
 - **Échap** : pause. Le mode **Confort** s'y règle : moins d'éclairs et de mouvement, scènes sombres adoucies.
+- Un clic, **Espace** ou **A** à la manette passe l'ouverture. **R** : recommencer.
 - Au premier lancement, un écran d'avertissement propose de jouer tel quel ou en Confort. Il se relit depuis la pause.
 
-Le jeu n'envoie rien sur Internet. Il garde sur l'ordinateur un journal technique des cinquante dernières séances, dans
-`~/Bibliothèque/Application Support/Ricochey Trip`, que l'on peut effacer.
+Le jeu n'envoie rien sur Internet. Il garde sur l'ordinateur un journal technique des cinquante dernières séances, le record et
+le carnet, dans `~/Bibliothèque/Application Support/Ricochey Trip`, que l'on peut effacer.
 
 ## Construire
 
@@ -43,9 +63,11 @@ L'application est créée dans `sortie/Ricochey Trip.app`.
 
 ## Où trouver quoi
 
-- `JeuTrip.hpp`, `PartieTrip.inl` : les règles propres au voyage, au pas fixe de 1/120 s.
-- `Trip.metal`, `Prisme.metal`, `Dub.metal`, `Enfer.metal`, `Astral.metal`, `Murs.metal`, `Voile.metal` : les images.
+- `JeuTrip.hpp`, `PartieTrip.inl`, `Trip.hpp`, `Nuit.hpp`, `Bonus.hpp`, `Secrets.hpp` : les règles, au pas fixe de 1/120 s.
+- `Prisme*.metal`, `Dub*.metal`, `Enfer*.metal`, `Astral.metal`, `Ouverture.metal`, `Perception.metal`, `Voile.metal` : les images.
+- `Rencontre.hpp`, `Rencontres.metal`, `rencontres/` : les gardiens et les salles, un fichier de règles et un d'image chacun.
 - `Garde.metal`, `Garde.hpp` : le garde-fou contre les éclairs. Là où l'image clignoterait trop, elle laisse une traînée.
 - `son/` : la musique et les bruits. `../semis/` : une petite bibliothèque Rust, sans dépendance.
-- `outils/` : robots joueurs, films, mesure des éclairs. [ECLAIRS.md](../../../../ECLAIRS.md) donne les chiffres et leurs limites.
+- `tests/` : les règles, jouées par une main simulée. `outils/` : robots joueurs, films, mesure des éclairs ;
+  [ECLAIRS.md](../../../../ECLAIRS.md) donne les chiffres et leurs limites.
 - [MENTIONS.txt](MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.

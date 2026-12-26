@@ -1014,6 +1014,12 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     // L'œil du reflet du sol est sous le sol : le regard des trips part de là.
     float3 oeilTrip=c.oeil.xyz;
     if(plan.x>.5f)oeilTrip.y=2.f*plan.y-oeilTrip.y;
+    if(lieuQuitte){ // le ciel du vol quitté, là où le trip suivant n'est pas encore posé (Trip.metal)
+        const float3 vers=v.monde-oeilTrip;const float loin=max(length(vers),1.f);
+        const float4 q=tripQuitteCiel(vers/loin,loin,mat==23||mat==3?v.monde:v.repos,oeilTrip,mat==23?float2(462.f,260.f):c.monde.xy,mat==23,mat==3,trip);
+        if(q.a<=.001f)discard_fragment();
+        return half4(half3(q.rgb*q.a),half(q.a));
+    }
     if(mat==23)return half4(half3(tripFond(normalize(v.monde-oeilTrip),v.monde,oeilTrip,trip)),1.h);
 #endif
     const float3 n=normalize(v.normal);

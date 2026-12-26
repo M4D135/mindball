@@ -372,7 +372,7 @@ bool evenementTrip(const FRicocheySimEventRecord& e){
         case Evenement::WallBounce:
             choc(std::abs(e.Ball.X)>=std::abs(e.Ball.Y)?Son::WallX:Son::WallY,genre==3?.44f:.62f,genre==3?"wet_concrete":nullptr);
             return true;
-        case Evenement::PaddleCatch: choc(Son::Paddle,.62f,"carbon_fiber");return true;
+        case Evenement::PaddleCatch: choc(Son::Paddle,mix.trip.salle()?.30f:.62f,"carbon_fiber");return true; // dans une salle, la borne a déjà son bip
         case Evenement::FarBounce: mix.trip.fondTouche(genre,float(e.Ball.X),float(e.Ball.Y));return true;
         case Evenement::GatePass: mix.trip.passage(float(e.Ball.X)*.78f,false);return true;
         case Evenement::PowerUp: case Evenement::ShieldSave: return true;
@@ -612,7 +612,7 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
         mix.gestes.fetch_or(lecture.gestes,std::memory_order_relaxed);
     if (jeu.perdu()) {
 #ifdef RICOCHEY_TRIP
-        mix.trip.accordFinal(); // aspiré à l'envers, choc sourd, longue note grave
+        if(!trip::courant().matin)mix.trip.accordFinal(); // aspiré à l'envers, choc sourd, longue note grave ; la nuit gagnée, rien ne tombe
 #else
         interface(Signal::GameOver);
 #endif
@@ -649,17 +649,23 @@ void pas(const Partie& jeu, bool boost, bool reactif) {
 void tripEtat(int genre,float niveau,bool envol,float penombre){
     const auto& e=trip::courant();
     const bool suivi=genre!=0&&int(e.genre)==genre;
-    mix.trip.etat(genre,niveau,envol,penombre,suivi&&e.phase==trip::Phase::Retour,e.phase==trip::Phase::Fin);
+    mix.trip.etat(genre,niveau,envol,penombre,suivi&&e.phase==trip::Phase::Retour,e.phase==trip::Phase::Fin&&!e.matin,e.variante);
 }
 void tripCoup(int genre,float niveau,float x,float y,bool change){mix.trip.coup(genre,niveau,x,y,change);}
 void tripRate(int genre,float niveau){mix.trip.rate(genre,niveau);}
-void tripObjet(int genre){mix.trip.objet(genre);}
+void tripObjet(int genre){mix.trip.objet(genre,trip::courant().variante);}
+void tripAnneau(int genre,float niveau,float x,int rang){mix.trip.anneau(genre,niveau,x,rang);}
+void tripAllure(float part){mix.trip.allure(part);}
 void tripOuverture(float secondes){mix.trip.ouverture(secondes);}
 void tripDureeFin(float secondes){mix.trip.dureeFin(secondes);}
 void tripPassage(float pan,bool joueur){mix.trip.passage(pan,joueur);}
 void tripFond(int genre,float x,float y){mix.trip.fondTouche(genre,x,y);}
 void tripChose(float proche,bool revient){mix.trip.chose(proche,revient);}
 void tripConfort(bool oui){mix.trip.confort(oui);}
+void tripRencontre(int quoi,float part){mix.trip.rencontre(quoi,part);}
+void tripFait(int sorte,float x,float y){mix.trip.fait(sorte,x,y);}
+void tripButin(int quoi,float x,int rang){mix.trip.butin(quoi,x,rang);}
+void tripChezLui(int scene,bool matin,float temps){mix.trip.chezLui(scene,matin,temps);}
 #endif
 
 namespace detail {

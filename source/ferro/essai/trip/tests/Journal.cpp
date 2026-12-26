@@ -71,6 +71,32 @@ int main(int n, char** v) {
         std::printf("mise en forme d'un fichier plein : %.1f ms\n", 1000. * double(std::clock() - debut) / CLOCKS_PER_SEC / 20);
         dit("un fichier plein, fini, tient encore", (s.fermee = "touche", s.texte().size() <= kTailleMax));
     }
+    { // la nouvelle règle : pose en plein vol, anneaux, vols, paliers
+        Seance s(0); s.situation(0, Ecran::Jeu, {}); s.partie(0, 1, {}, false);
+        auto pas = [&](double t, trip::Genre g, trip::Phase ph, float niveau, float palier, trip::Genre avant = trip::Genre::Aucun) {
+            trip::Etat e; e.genre = g; e.phase = ph; e.niveau = niveau; e.palier = palier; e.avant = avant; s.pas(t, e);
+        };
+        s.objet(0, 1, 1.f); pas(1, trip::Genre::Aucun, trip::Phase::Sobre, 0, 0); pas(4, trip::Genre::Aucun, trip::Phase::Sobre, 0, 0);
+        pas(5, trip::Genre::Prisme, trip::Phase::Montee, 1, 1); pas(15, trip::Genre::Prisme, trip::Phase::Montee, 2, 2);
+        pas(35, trip::Genre::Prisme, trip::Phase::Montee, 3, 3); pas(40, trip::Genre::Prisme, trip::Phase::Envol, 5, 3);
+        pas(45, trip::Genre::Dub, trip::Phase::Montee, 2, 2, trip::Genre::Prisme);
+        s.anneau(46, 2, 2.f, false); s.anneau(47, 2, 2.f, false); s.anneau(48, 2, 2.f, false); s.anneau(49, 2, 2.f, true);
+        s.anneauManque(50, 2, 2.f); s.anneauManque(51, 2, 2.f);
+        pas(70, trip::Genre::Dub, trip::Phase::Envol, 5, 2);
+        s.chemin.metres = 123.4;
+        const auto x = s.texte();
+        dit("prise en plein vol : il quitte Prisme et se pose dans Dub, niveau 2", a(x, "pris en plein vol : il quitte Prisme et se pose dans Dub, niveau 2,0"));
+        dit("une ligne par guirlande complète, pas une par anneau", compte(x, "guirlande d'anneaux complète") == 1 && a(x, "guirlande d'anneaux complète : 4 pris en Dub, niveau 2,0"));
+        dit("anneaux comptés, poussées et part", a(x, "anneaux : 4 pris, 2 manqués, 4 poussées") && a(x, "anneaux pris sur anneaux venus : 4 sur 6 (66,7 %)"));
+        dit("vols et écart entre deux vols", a(x, "vols : 2, écarts entre deux vols : 30,0 s"));
+        dit("changements de niveau et écart médian", a(x, "changement de niveau : Prisme, niveau 1,0 -> 2,0") && a(x, "changements de niveau : 3, écart médian 15,0 s"));
+        dit("mètres et secondes sans trip après le premier", a(x, "mètres parcourus : 123,4 m") && a(x, "secondes sans trip après le premier : 3,0 s"));
+    }
+    { // l'allure d'une période de dix secondes, en m/s
+        Seance s(0); s.situation(0, Ecran::Jeu, {}); s.partie(0, 1, {}, false);
+        s.allure(400); s.allure(800); s.ligne(10., 0);
+        dit("allure moyenne et pointe d'une période", a(s.texte(), "allure moyenne 6,0 m/s, pointe 8,0 m/s"));
+    }
     { // le disque
         dit("le dossier est créé, le fichier écrit", ecrire(d, "seance-20261224-100000.txt", "un") && lire(d / "seance-20261224-100000.txt") == "un");
         dit("réécrit en entier, rien de provisoire ne reste", ecrire(d, "seance-20261224-100000.txt", "deux") && lire(d / "seance-20261224-100000.txt") == "deux" && !std::filesystem::exists(d / ".seance-20261224-100000.txt.tmp"));

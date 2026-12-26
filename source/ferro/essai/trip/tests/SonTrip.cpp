@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -21,7 +22,7 @@ constexpr int kMesure = 82286; // 4 temps à 140, à 48 kHz : la longueur des me
 constexpr double kPi = 3.14159265358979323846;
 
 struct Action {
-    enum Quoi { Prendre, Renvoi, Rate, Ouverture, Passage, Fond, Recommencer } quoi;
+    enum Quoi { Prendre, Renvoi, Rate, Ouverture, Passage, Fond, Recommencer, Avancer, Anneau, Allure, Variante } quoi;
     double t;
     trip::Genre genre = trip::Genre::Aucun;
     float x = 0, y = 0;
@@ -33,14 +34,39 @@ struct Sequence {
     bool confort = false;
 };
 struct Instant { int genre = 0, phase = 0; float niveau = 0, penombre = 0, basses = 0; };
-struct Geste { double t; int quoi; float niveau; int genre; };
+struct Geste { double t; int quoi; float niveau; int genre; float x = 0; int rang = 0; };
+struct PassageTrip { double t; int de, vers; };
 struct Rendu {
     std::vector<float> pcm; std::vector<Instant> etats; std::vector<std::string> journal;
-    std::vector<Geste> gestes;
+    std::vector<Geste> gestes; std::vector<PassageTrip> passages;
     double cout[4]{}; size_t blocs[4]{}; // temps passé dans le mixeur : jeu, Prisme, Dub, Enfer
     double pire = 0;                     // le bloc le plus lent
 };
-enum Muet : unsigned { SansCoups = 1, SansRates = 2, SansAstral = 4 };
+enum Muet : unsigned { SansCoups = 1, SansRates = 2, SansAstral = 4, SansAnneaux = 8 };
+
+// Avance la vraie règle (pas + renvois) sans rendre de son :
+// 0 = remplir l'élan et la montée douce (sans onde) ; 1 = prêt pour que le renvoi suivant lance l'onde.
+std::pair<int, double> avancerRegle(trip::Etat& e, int mode) {
+    constexpr float dt = 1.f / kPas;
+    int renvois = 0; double simule = 0.;
+    if (e.phase != trip::Phase::Montee) return {0, 0.};
+    for (int i = 0; i < 60 * kPas; ++i) {
+        if (mode == 0) {
+            if (e.elan >= .999f && e.monte >= trip::kMonte - .002f && e.depuisPas >= trip::kRepos + .02f) break;
+            if (e.elan < .999f && e.depuisPas >= trip::kRepos + .02f && e.palierDepuis < trip::dureeVoulue(e) - .2f) {
+                trip::renvoi(e, 0, 0, 0); ++renvois;
+            }
+        } else {
+            const float besoin = 1.f - 1.f / trip::renvoisVoulus(e) - .002f;
+            if (e.elan >= besoin && e.palierDepuis >= trip::dureeVoulue(e) && e.depuisPas >= trip::kRepos + .02f) break;
+            if (e.elan < besoin && e.depuisPas >= trip::kRepos + .02f) {
+                trip::renvoi(e, 0, 0, 0); ++renvois;
+            }
+        }
+        trip::pas(e, dt); simule += dt;
+    }
+    return {renvois, simule};
+}
 
 const char* nomPhase(int p) {
     static const char* noms[] = {"sobre", "montée", "envol", "retour", "pénombre", "fin"};
@@ -64,6 +90,7 @@ Rendu rendre(const Sequence& s, unsigned muet = 0) {
     r.pcm.resize(size_t(pas) * 2 * kBloc);
     r.etats.resize(size_t(pas));
     size_t prochaine = 0;
+    float cibleAllure = 0.f, allure = 0.f;
     char ligne[200];
     for (int i = 0; i < pas; ++i) {
         const double t = double(i) / kPas;
@@ -71,14 +98,30 @@ Rendu rendre(const Sequence& s, unsigned muet = 0) {
             const auto& a = s.actions[prochaine++];
             const double mesure = t * kFe / kMesure;
             if (a.quoi == Action::Prendre) {
+                const int genreAvant = int(e.genre);
+                const bool enVol = e.phase == trip::Phase::Envol;
                 const bool pris = trip::prendre(e, a.genre, 0, 0, 0);
-                if (pris) son::tripObjet(int(a.genre));
-                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  objet %s %s", t, mesure, nomGenre(int(a.genre)), pris ? "pris" : "refusé");
+                if (pris) {
+                    son::tripObjet(int(a.genre));
+                    if (enVol && genreAvant != 0) r.passages.push_back({t, genreAvant, int(a.genre)});
+                }
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  objet %s %s (niveau %.1f, %s)", t, mesure, nomGenre(int(a.genre)), pris ? "pris" : "refusé", e.niveau, nomPhase(int(e.phase)));
+            } else if (a.quoi == Action::Avancer) {
+                const auto [nb, sim] = avancerRegle(e, int(a.x));
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  règle avancée (%d renvois, %.1f s) -> niveau %.2f (élan %.2f)", t, mesure, nb, sim, e.niveau, e.elan);
             } else if (a.quoi == Action::Renvoi) {
                 const bool change = trip::renvoi(e, 0, 0, 0);
                 if (!(muet & SansCoups)) son::tripCoup(int(e.genre), e.niveau, a.x, a.y, change);
                 r.gestes.push_back({t, Action::Renvoi, e.niveau, int(e.genre)});
-                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  renvoi x %+.1f -> niveau %.1f (%s)%s", t, mesure, a.x, e.niveau, nomPhase(int(e.phase)), change ? "" : ", sans effet");
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  renvoi x %+.1f -> niveau %.2f (%s)%s", t, mesure, a.x, e.niveau, nomPhase(int(e.phase)), change ? "" : ", sans onde");
+            } else if (a.quoi == Action::Anneau) {
+                const int rang = std::clamp(int(std::lround(a.y)), 1, 4);
+                if (!(muet & SansAnneaux)) son::tripAnneau(int(e.genre), e.niveau, a.x, rang);
+                r.gestes.push_back({t, Action::Anneau, e.niveau, int(e.genre), a.x, rang});
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  anneau rang %d (%s, x %+.1f)", t, mesure, rang, nomGenre(int(e.genre)), a.x);
+            } else if (a.quoi == Action::Allure) {
+                cibleAllure = std::clamp(a.x, 0.f, 1.f);
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  allure cible %.2f", t, mesure, cibleAllure);
             } else if (a.quoi == Action::Ouverture) {
                 son::tripOuverture(a.x);
                 std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  %s", t, mesure, a.x > 0.f ? "ouverture : sortie du corps" : "ouverture passée d'un clic");
@@ -88,15 +131,18 @@ Rendu rendre(const Sequence& s, unsigned muet = 0) {
             } else if (a.quoi == Action::Fond) {
                 son::tripFond(int(e.genre), a.x, a.y);
                 std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  la boule touche le fond", t, mesure);
+            } else if (a.quoi == Action::Variante) {
+                e.variante = std::clamp(int(a.x), 0, 3);
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  lieu Dub -> %d", t, mesure, e.variante);
             } else if (a.quoi == Action::Recommencer) {
-                trip::recommencer(e);
+                trip::recommencer(e); cibleAllure = 0.f;
                 std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  on recommence", t, mesure);
             } else {
                 trip::rate(e, 0, 0, 0);
                 // Annoncé deux fois, comme le feront le jeu et la simulation : un seul coup doit sonner.
                 if (!(muet & SansRates)) { son::tripRate(int(e.genre), e.niveau); son::tripRate(int(e.genre), e.niveau); }
                 r.gestes.push_back({t, Action::Rate, e.niveau, int(e.genre)});
-                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  raté -> niveau %.1f (%s)", t, mesure, e.niveau, nomPhase(int(e.phase)));
+                std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  raté -> niveau %.2f (%s)", t, mesure, e.niveau, nomPhase(int(e.phase)));
             }
             r.journal.push_back(ligne);
         }
@@ -106,7 +152,9 @@ Rendu rendre(const Sequence& s, unsigned muet = 0) {
             std::snprintf(ligne, sizeof ligne, "%7.2f s  mesure %6.2f  %s -> %s", t, t * kFe / kMesure, nomPhase(int(avant)), nomPhase(int(e.phase)));
             r.journal.push_back(ligne);
         }
+        allure += std::clamp(cibleAllure - allure, -1.f / (1.4f * kPas), 1.f / (.35f * kPas));
         if (!(muet & SansAstral)) son::tripEtat(int(e.genre), e.niveau, e.phase == trip::Phase::Envol, e.penombre);
+        son::tripAllure((muet & SansAnneaux) ? 0.f : allure);
         son::tripChose(trip::chose(e), std::fmod(t, 2.14) > 1.07); // la boule va et vient
         const auto limite = std::chrono::steady_clock::now() + 20s;
         while (!son::detail::tripMusiquePrete(kBloc)) {
@@ -244,6 +292,11 @@ void images(const std::string& dossier, const std::string& nom, const std::strin
     if (nom == "enfer-rates") image(dossier + "/enfer-un-rate.bmp", s, 14., 19.);
     if (nom == "corps") image(dossier + "/corps-fin.bmp", s, 17., 27.);
     if (nom == "dub-rates") image(dossier + "/dub-sortie-penombre-fin.bmp", s, 18 * m, 38 * m);
+    if (nom == "suite") {
+        image(dossier + "/suite-prisme-dub.bmp", s, 14., 20.);
+        image(dossier + "/suite-dub-enfer.bmp", s, 32., 38.);
+        image(dossier + "/suite-enfer-prisme.bmp", s, 48.5, 54.5);
+    }
 }
 
 constexpr int kBandes = 5;
@@ -366,11 +419,12 @@ Bilan analyser(std::FILE* f, const Sequence& q, const std::string& chemin, const
     for (const auto& x : m) if (x.stable && x.genre == 0 && x.phase == 0) ajouter(jeu, x);
     std::fprintf(f, "  Moyennes des mesures stables :\n");
     imprimer(f, "jeu (sobre)", jeu, nullptr);
+    constexpr float kCrans[] = {1.f, 1.45f, 1.5f, 2.f, 2.45f, 2.5f, 3.f, 3.45f, 3.5f, 4.f, 4.45f, 4.5f};
     for (int g = 1; g <= 3; ++g) {
-        for (int c = 2; c <= 9; ++c) {
+        for (const float cr : kCrans) {
             Resume r2;
-            for (const auto& x : m) if (x.stable && x.genre == g && x.phase == 1 && x.cran == float(c) * .5f) ajouter(r2, x);
-            char nom[64]; std::snprintf(nom, sizeof nom, "%s niveau %.1f", nomGenre(g), c * .5);
+            for (const auto& x : m) if (x.stable && x.genre == g && x.phase == 1 && std::abs(x.cran - cr) < .02f) ajouter(r2, x);
+            char nom[64]; std::snprintf(nom, sizeof nom, "%s niveau %.2f", nomGenre(g), cr);
             imprimer(f, nom, r2, &jeu);
         }
         Resume vol;
@@ -382,7 +436,30 @@ Bilan analyser(std::FILE* f, const Sequence& q, const std::string& chemin, const
     for (const auto& x : m) { if (x.stable && x.phase == 4) ajouter(ombre, x); if (x.stable && x.phase == 5) ajouter(fin, x); }
     imprimer(f, "pénombre", ombre, &jeu);
     imprimer(f, "fin", fin, &jeu);
-    if (q.nom == "dub-montee" || q.nom == "temoin") profils(f, s, m);
+    if (q.nom == "dub-montee" || q.nom == "temoin" || q.nom.rfind("jamaique-", 0) == 0) profils(f, s, m);
+    if (q.nom == "dub-montee" || q.nom.rfind("jamaique-", 0) == 0) {
+        constexpr size_t N = 131072;
+        std::vector<std::complex<double>> z(N);
+        double pBas = 0, pSkank = 0, pTot = 0; int nb = 0;
+        for (size_t k = 0; k < m.size(); ++k) {
+            if (!(m[k].stable && m[k].genre == 2 && m[k].phase == 1)) continue;
+            std::fill(z.begin(), z.end(), 0.);
+            for (size_t i = 0; i < size_t(kMesure); ++i) {
+                const double w = .5 - .5 * std::cos(2. * kPi * double(i) / double(kMesure - 1));
+                z[i] = .5 * (s[2 * (k * kMesure + i)] + s[2 * (k * kMesure + i) + 1]) / 32768. * w;
+            }
+            fft(z);
+            for (size_t i = 1; i < N / 2; ++i) {
+                const double hz = double(i) * kFe / N, p = std::norm(z[i]);
+                pTot += p;
+                if (hz >= 45. && hz <= 110.) pBas += p;
+                if (hz >= 300. && hz <= 3000.) pSkank += p;
+            }
+            ++nb;
+        }
+        if (nb > 0) std::fprintf(f, "  Reggae (%d mes.) : basse 45-110 Hz %.1f %% ; skank 300-3000 Hz %.1f %%\n",
+                                 nb, 100. * pBas / (pTot + 1e-20), 100. * pSkank / (pTot + 1e-20));
+    }
     // Vitesse des variations : le niveau sur 0,8 s, comparé à celui des 0,8 s d'avant.
     if (s.size() / 2 > size_t(1.6 * kFe)) {
         std::vector<double> bloc; // puissance par tranche de 0,1 s
@@ -530,17 +607,142 @@ void coupsSourds(std::FILE* f, const Sequence& q, const Rendu& avec, const Rendu
     }
 }
 
+// Mesures des passages directs d'un trip au suivant dans « suite ».
+void analyserSuite(std::FILE* f, const std::string& chemin, const Rendu& r) {
+    std::vector<int16_t> s;
+    if (!lireWav(chemin, s)) return;
+    const size_t trames = s.size() / 2;
+    const auto rmsDb = [&](size_t i0, size_t i1) {
+        i0 = std::min(i0, trames); i1 = std::min(i1, trames);
+        if (i1 <= i0) return -120.;
+        double p = 0;
+        for (size_t i = i0; i < i1; ++i) {
+            const double g = s[2 * i] / 32768., d = s[2 * i + 1] / 32768.;
+            p += g * g + d * d;
+        }
+        return dB(p / (2. * double(i1 - i0)));
+    };
+    const auto bandeDb = [&](size_t i0, size_t i1, double fMin, double fMax) {
+        i0 = std::min(i0, trames); i1 = std::min(i1, trames);
+        constexpr size_t N = 16384;
+        if (i1 <= i0) return -120.;
+        std::vector<std::complex<double>> z(N);
+        const size_t len = std::min(N, i1 - i0);
+        double fen = 0;
+        for (size_t k = 0; k < len; ++k) {
+            const double w = .5 - .5 * std::cos(2. * kPi * double(k) / double(std::max<size_t>(1, len - 1)));
+            z[k] = .5 * (s[2 * (i0 + k)] + s[2 * (i0 + k) + 1]) / 32768. * w;
+            fen += w * w;
+        }
+        fft(z);
+        const size_t k0 = std::max<size_t>(1, size_t(fMin * N / kFe)), k1 = std::min(N / 2, size_t(fMax * N / kFe) + 1);
+        double p = 0;
+        for (size_t k = k0; k < k1; ++k) p += std::norm(z[k]);
+        return dB(2. * p / (double(N) * std::max(1e-9, fen)));
+    };
+    std::fprintf(f, "\n=== suite : passages directs d'un envol au trip suivant (niveau 2) ===\n");
+    for (const auto& p : r.passages) {
+        const double tBarre = std::ceil(p.t * kFe / kMesure) * double(kMesure) / kFe;
+        const double delaiBarre = tBarre - p.t;
+        const size_t iBarre = size_t(tBarre * kFe);
+        const double preDb = rmsDb(size_t(std::max(0., p.t - 2.) * kFe), size_t(p.t * kFe));
+        // Bande caractéristique de B (0,5 s avant la barre vs 0,5 s après : vérifie l'entrée effective de B).
+        const double fMin = p.vers == 1 ? 2500. : 30., fMax = p.vers == 1 ? 8000. : 150.;
+        const double avantB = bandeDb(iBarre > size_t(.5 * kFe) ? iBarre - size_t(.5 * kFe) : 0, iBarre, fMin, fMax);
+        const double apresB = bandeDb(iBarre, iBarre + size_t(.5 * kFe), fMin, fMax);
+        // Pic de l'enveloppe après la barre (le moteur bascule a.joue = B et joue c = 0 exactement sur iBarre).
+        const size_t pasMs = size_t(.02 * kFe);
+        double ref = -120., tPic = delaiBarre;
+        for (size_t i = iBarre; i + pasMs <= trames && i < iBarre + size_t(1.0 * kFe); i += pasMs) {
+            const double v = rmsDb(i, i + pasMs);
+            if (v > ref) { ref = v; tPic = double(i) / kFe - p.t; }
+        }
+        std::fprintf(f, "  %s -> %s à %.2f s : entrée sur la barre à +%.3f s (pic d'attaque à +%.3f s ; bande %.0f-%.0f Hz : %.1f -> %.1f dB, %+.1f dB)\n",
+                     nomGenre(p.de), nomGenre(p.vers), p.t, delaiBarre, tPic, fMin, fMax, avantB, apresB, apresB - avantB);
+        std::fprintf(f, "    dB par 0,5 s (-2,0 à +4,0 s) :");
+        double minDemi = 0., tMinDemi = 0.; bool init = false;
+        for (int k = 0; k < 12; ++k) {
+            const double d0 = -2. + .5 * k;
+            const double v = rmsDb(size_t(std::max(0., p.t + d0) * kFe), size_t(std::max(0., p.t + d0 + .5) * kFe));
+            std::fprintf(f, " %+4.1f", v);
+            if (!init || v < minDemi) { minDemi = v; tMinDemi = d0; init = true; }
+        }
+        // Plus grand creux sur fenêtre glissante de 0,4 s dans [-2,0 ; +4,0 s].
+        double creux = 0., tCreux = 0.; bool initC = false;
+        const size_t fen = size_t(.4 * kFe), pasF = size_t(.05 * kFe);
+        const size_t j0 = size_t(std::max(0., p.t - 2.) * kFe), j1 = std::min(trames, size_t((p.t + 4.) * kFe));
+        for (size_t j = j0; j + fen <= j1; j += pasF) {
+            const double v = rmsDb(j, j + fen);
+            if (!initC || v < creux) { creux = v; tCreux = double(j) / kFe - p.t; initC = true; }
+        }
+        std::fprintf(f, "\n    moyenne avant (-2..0 s) %.1f dB ; plus grand creux 0,5 s : %.1f dB (à %+.1f s, %+.1f dB) ; fenêtre 0,4 s : %.1f dB (à %+.2f s)\n",
+                     preDb, minDemi, tMinDemi, minDemi - preDb, creux, tCreux);
+    }
+}
+
+// Anneaux et vent de vitesse, isolés par différence de deux rendus.
+void analyserAnneaux(std::FILE* f, const Rendu& avec, const Rendu& sans, const std::string& chemin) {
+    const auto d = difference(avec, sans);
+    ecrireWav(chemin, d);
+    const auto mono = enMono(d);
+    const size_t trames = mono.size();
+    std::fprintf(f, "\n=== %s : les anneaux et le vent de vitesse isolés ===\n", chemin.substr(chemin.rfind('/') + 1).c_str());
+    for (const auto& g : avec.gestes) {
+        if (g.quoi != Action::Anneau) continue;
+        const size_t i0 = size_t(g.t * kFe), i1 = std::min(trames, i0 + size_t(.85 * kFe));
+        double pG = 0, pD = 0; float crete = 0;
+        for (size_t i = i0; i < i1; ++i) {
+            const float lg = d[2 * i], rd = d[2 * i + 1];
+            pG += double(lg) * lg; pD += double(rd) * rd;
+            crete = std::max({crete, std::abs(lg), std::abs(rd)});
+        }
+        const size_t n = std::max<size_t>(1, i1 - i0);
+        const double rms = dB((pG + pD) / (2. * double(n)));
+        const double bal = dB(pD / double(n)) - dB(pG / double(n)); // positif : à droite
+        // Hauteur dominante (entre 65 Hz et 2500 Hz, après l'attaque du souffle si Enfer).
+        const size_t debutNote = std::min(trames, i0 + size_t((g.genre == 3 ? .15 : .04) * kFe));
+        constexpr size_t N = 32768;
+        std::vector<std::complex<double>> z(N);
+        const size_t len = std::min<size_t>(16384, i1 > debutNote ? i1 - debutNote : 0);
+        for (size_t k = 0; k < len; ++k) z[k] = mono[debutNote + k] * (.5 - .5 * std::cos(2. * kPi * double(k) / double(std::max<size_t>(1, len - 1))));
+        fft(z);
+        double fort = 0; size_t iFort = 0;
+        const size_t k0 = size_t(65. * N / kFe), k1 = size_t(2500. * N / kFe);
+        for (size_t k = k0; k < k1; ++k) { const double p = std::norm(z[k]); if (p > fort) { fort = p; iFort = k; } }
+        std::fprintf(f, "  %-6s rang %d à %5.2f s (x %+.1f) : crête %.3f, RMS %5.1f dB, hauteur dominante %6.0f Hz, balance D-G %+5.1f dB\n",
+                     nomGenre(g.genre), g.rang, g.t, g.x, double(crete), rms, double(iFort) * kFe / N, bal);
+    }
+    const auto ventDb = [&](double t0, double t1) {
+        const size_t i0 = size_t(t0 * kFe), i1 = std::min(trames, size_t(t1 * kFe));
+        double p = 0;
+        for (size_t i = i0; i < i1; ++i) p += double(d[2 * i]) * d[2 * i] + double(d[2 * i + 1]) * d[2 * i + 1];
+        return dB(p / (2. * double(std::max<size_t>(1, i1 - i0))));
+    };
+    std::fprintf(f, "  Vent seul à allure 0 (0,5-2,0 s) : %.1f dB\n", ventDb(.5, 2.));
+    std::fprintf(f, "  Vent seul en lancée sans trip (8,0-8,5 s) : %.1f dB\n", ventDb(8., 8.5));
+    std::fprintf(f, "  Vent seul en lancée Prisme (20,5-21,0 s) : %.1f dB\n", ventDb(20.5, 21.));
+    std::fprintf(f, "  Vent seul en lancée Dub (36,0-36,5 s) : %.1f dB\n", ventDb(36., 36.5));
+    std::fprintf(f, "  Vent seul en lancée Enfer (52,5-53,0 s) : %.1f dB\n", ventDb(52.5, 53.));
+    std::fprintf(f, "  Vent après retour à 0 (57,0-58,0 s) : %.1f dB\n", ventDb(57., 58.));
+}
+
 Sequence montee(const char* nom, const char* titre, trip::Genre g) {
     Sequence s{nom, titre, g != trip::Genre::Prisme ? 70. : 68., {}};
     static const float xs[8] = {-.6f, .3f, .8f, -.2f, .5f, -.9f, .1f, .7f};
     s.actions.push_back({Action::Prendre, 5.5, g});
-    for (int k = 0; k < 8; ++k) s.actions.push_back({Action::Renvoi, 10.7 + 5.2 * k, g, xs[k], k % 3 == 2 ? .8f : 0.f});
+    for (int k = 0; k < 8; ++k) {
+        s.actions.push_back({Action::Avancer, 10.7 + 5.2 * k, g, float(k & 1)});
+        s.actions.push_back({Action::Renvoi, 10.7 + 5.2 * k, g, xs[k], k % 3 == 2 ? .8f : 0.f});
+    }
     return s;
 }
 Sequence rates(const char* nom, const char* titre, trip::Genre g, bool jusquAuBout) {
     Sequence s{nom, titre, jusquAuBout ? 66. : 46., {}};
     s.actions.push_back({Action::Prendre, 3.3, g});
-    for (int k = 0; k < 4; ++k) s.actions.push_back({Action::Renvoi, 4.6 + 1.2 * k, g, -.5f + .35f * float(k)});
+    for (int k = 0; k < 4; ++k) {
+        s.actions.push_back({Action::Avancer, 4.6 + 1.2 * k, g, float(k & 1)});
+        s.actions.push_back({Action::Renvoi, 4.6 + 1.2 * k, g, -.5f + .35f * float(k)});
+    }
     for (const double t : {15.0, 18.6}) s.actions.push_back({Action::Rate, t});
     s.actions.push_back({Action::Renvoi, 22.0, g, .4f});
     for (const double t : {27.0, 29.0, 31.0, 33.0}) s.actions.push_back({Action::Rate, t});
@@ -555,7 +757,65 @@ Sequence rates(const char* nom, const char* titre, trip::Genre g, bool jusquAuBo
 Sequence envol(const char* nom, const char* titre, trip::Genre g) {
     Sequence s{nom, titre, g != trip::Genre::Prisme ? 34. : 32., {}};
     s.actions.push_back({Action::Prendre, 3.0, g});
-    for (int k = 0; k < 8; ++k) s.actions.push_back({Action::Renvoi, 3.9 + .9 * k, g, -.7f + .2f * float(k)});
+    for (int k = 0; k < 8; ++k) {
+        s.actions.push_back({Action::Avancer, 3.9 + .9 * k, g, float(k & 1)});
+        s.actions.push_back({Action::Renvoi, 3.9 + .9 * k, g, -.7f + .2f * float(k)});
+    }
+    return s;
+}
+// Un seul long voyage : Prisme -> Dub -> Enfer -> Prisme -> Enfer -> Dub -> Prisme (109 s).
+Sequence suite() {
+    Sequence s{"suite", "Un seul long voyage : tous les passages directs entre envols (Prisme, Dub, Enfer)", 109., {}};
+    const auto monter = [&](trip::Genre g, double t0, double pas) {
+        for (int k = 0; k < 3; ++k) {
+            s.actions.push_back({Action::Avancer, t0 + pas * k, g, 1.f});
+            s.actions.push_back({Action::Renvoi, t0 + pas * k, g, -.4f + .4f * float(k)});
+        }
+    };
+    s.actions.push_back({Action::Prendre, 3.0, trip::Genre::Prisme});
+    s.actions.push_back({Action::Avancer, 5.0, trip::Genre::Prisme, 1.f});
+    s.actions.push_back({Action::Renvoi, 5.0, trip::Genre::Prisme, -.5f});
+    monter(trip::Genre::Prisme, 7.0, 2.0);               // envol Prisme à 11,0 s
+    s.actions.push_back({Action::Prendre, 16.0, trip::Genre::Dub});     // Prisme -> Dub
+    monter(trip::Genre::Dub, 22.0, 2.5);                 // envol Dub à 27,0 s
+    s.actions.push_back({Action::Prendre, 34.0, trip::Genre::Enfer});   // Dub -> Enfer
+    monter(trip::Genre::Enfer, 40.0, 2.5);               // envol Enfer à 45,0 s
+    s.actions.push_back({Action::Prendre, 50.5, trip::Genre::Prisme});  // Enfer -> Prisme
+    monter(trip::Genre::Prisme, 56.5, 2.5);              // envol Prisme à 61,5 s
+    s.actions.push_back({Action::Prendre, 66.5, trip::Genre::Enfer});   // Prisme -> Enfer
+    monter(trip::Genre::Enfer, 72.5, 2.5);               // envol Enfer à 77,5 s
+    s.actions.push_back({Action::Prendre, 83.0, trip::Genre::Dub});     // Enfer -> Dub
+    monter(trip::Genre::Dub, 89.0, 2.5);                 // envol Dub à 94,0 s
+    s.actions.push_back({Action::Prendre, 101.0, trip::Genre::Prisme}); // Dub -> Prisme
+    return s;
+}
+// Quatre anneaux de suite dans chaque trip et sans trip, avec le vent de vitesse.
+Sequence anneaux(bool confort) {
+    Sequence s{confort ? "anneaux-confort" : "anneaux",
+               confort ? "La même en mode Confort" : "Quatre anneaux de suite sans trip, en Prisme, Dub et Enfer, avec la vitesse",
+               58., {}, confort};
+    const auto guirlande = [&](trip::Genre g, double t0, const float xs[4]) {
+        s.actions.push_back({Action::Allure, t0, g, 1.f});
+        for (int k = 0; k < 4; ++k) s.actions.push_back({Action::Anneau, t0 + 1.1 * k, g, xs[k], float(k + 1)});
+        s.actions.push_back({Action::Allure, t0 + 6.0, g, 0.f});
+    };
+    const float x0[4] = {-.6f, .3f, -.2f, .5f}, x1[4] = {-.7f, .5f, -.3f, .6f};
+    const float x2[4] = {.6f, -.5f, .3f, -.4f}, x3[4] = {-.5f, .7f, -.4f, .2f};
+    guirlande(trip::Genre::Aucun, 2.5, x0);
+    s.actions.push_back({Action::Prendre, 10.5, trip::Genre::Prisme});
+    s.actions.push_back({Action::Avancer, 12.5, trip::Genre::Prisme, 1.f});
+    s.actions.push_back({Action::Renvoi, 12.5, trip::Genre::Prisme, .2f});
+    guirlande(trip::Genre::Prisme, 15.0, x1);
+    s.actions.push_back({Action::Recommencer, 23.5});
+    s.actions.push_back({Action::Prendre, 25.5, trip::Genre::Dub});
+    s.actions.push_back({Action::Avancer, 27.5, trip::Genre::Dub, 1.f});
+    s.actions.push_back({Action::Renvoi, 27.5, trip::Genre::Dub, -.2f});
+    guirlande(trip::Genre::Dub, 30.5, x2);
+    s.actions.push_back({Action::Recommencer, 39.5});
+    s.actions.push_back({Action::Prendre, 42.0, trip::Genre::Enfer});
+    s.actions.push_back({Action::Avancer, 44.0, trip::Genre::Enfer, 1.f});
+    s.actions.push_back({Action::Renvoi, 44.0, trip::Genre::Enfer, .1f});
+    guirlande(trip::Genre::Enfer, 47.0, x3);
     return s;
 }
 // L'ouverture, le couloir sobre et ses membranes ; puis recommencer ; puis passer l'ouverture d'un clic.
@@ -567,13 +827,32 @@ Sequence ouverture(const char* nom, const char* titre) {
     return s;
 }
 // La pénombre, la lumière qui revient, la fin le long de la corde, et une nouvelle partie.
+Sequence jamaique(const char* nom, const char* titre, int variante) {
+    Sequence s{nom, titre, 75., {}};
+    s.actions.push_back({Action::Prendre, 4.0, trip::Genre::Dub});
+    s.actions.push_back({Action::Variante, 4.0, trip::Genre::Dub, float(variante)});
+    static const float xs[4] = {-.55f, .35f, -.25f, .65f};
+    const double paliers[4] = {15.0, 27.0, 39.0, 52.0};
+    int ci = 0;
+    for (double t = 7.2; t < 51.0; t += 3.1) {
+        bool pres = false;
+        for (const double p : paliers) if (std::abs(t - p) < 1.2) pres = true;
+        if (!pres) s.actions.push_back({Action::Renvoi, t, trip::Genre::Dub, xs[ci++ & 3]});
+    }
+    for (int k = 0; k < 4; ++k) {
+        s.actions.push_back({Action::Avancer, paliers[k], trip::Genre::Dub, 0.f});
+        s.actions.push_back({Action::Avancer, paliers[k], trip::Genre::Dub, 1.f});
+        s.actions.push_back({Action::Renvoi, paliers[k], trip::Genre::Dub, xs[k], k == 2 ? .5f : 0.f});
+    }
+    std::stable_sort(s.actions.begin(), s.actions.end(), [](const Action& a, const Action& b) { return a.t < b.t; }); // à 4,0 s : l'objet d'abord, le lieu juste après (prendre() réassigne la variante)
+    return s;
+}
 Sequence corps(const char* nom, const char* titre, bool confort) {
     Sequence s{nom, titre, 38., {}, confort};
     s.actions = {{Action::Rate, 5.}, {Action::Renvoi, 11.}, {Action::Rate, 15.}, {Action::Rate, 19.}, {Action::Recommencer, 31.}, {Action::Ouverture, 31.001, trip::Genre::Aucun, 2.f}};
     return s;
 }
 } // namespace
-
 int main(int n, char** a) {
     if (n < 2) { std::fprintf(stderr, "Usage : %s dossier [séquence]\n", a[0]); return 2; }
     const std::string dossier = a[1], seule = n > 2 ? a[2] : "";
@@ -593,6 +872,12 @@ int main(int n, char** a) {
         ouverture("ouverture", "Sortie du corps (4 s), couloir astral et ses membranes, nouvelle partie (2 s), ouverture passée d'un clic"),
         corps("corps", "Pénombre, la lumière revient, pénombre, fin le long de la corde, nouvelle partie", false),
         corps("corps-confort", "La même en mode Confort", true),
+        suite(),
+        anneaux(false),
+        anneaux(true),
+        jamaique("jamaique-plage", "Jamaïque 0 — la plage", 0),
+        jamaique("jamaique-montagne", "Jamaïque 1 — les Blue Mountains", 1),
+        jamaique("jamaique-kingston", "Jamaïque 2 — Kingston", 2),
     };
     const std::string rapport = dossier + "/analyse.txt";
     std::FILE* f = seule.empty() ? std::fopen(rapport.c_str(), "w") : stdout;
@@ -631,10 +916,16 @@ int main(int n, char** a) {
             std::fprintf(f, "  Chant des sphères seul (spheres-seules.wav) : niveau %.1f dB, crête %.3f, soit %.1f dB sous la musique du jeu\n", dB(p / double(d.size())), c, b.niveau - dB(p / double(d.size())));
         }
         if (s.nom == "dub-rates" || s.nom == "enfer-rates") coupsSourds(f, s, r, rendre(s, SansRates), dossier + "/" + s.nom + "-coups-seuls.wav");
+        if (s.nom == "suite") analyserSuite(f, chemin, r);
+        if (s.nom == "anneaux" || s.nom == "anneaux-confort") {
+            const std::string iso = dossier + "/" + s.nom + "-seuls.wav";
+            analyserAnneaux(f, r, rendre(s, SansAnneaux), iso);
+            if (s.nom == "anneaux") images(dossierImages, "anneaux-seuls", iso);
+        }
         const double duree = std::chrono::duration<double>(std::chrono::steady_clock::now() - debut).count();
         const bool ok = invalides == 0 && b.pleins == 0 && b.creux > -40.;
         bon &= ok;
-        std::printf("%-14s %5.1f s rendues en %4.1f s  crête %.3f  niveau %.1f dB  pleins %zu  >0,8 : %zu  creux %.1f dB  écart max entre mesures %.1f dB  saut d'échantillon %.3f  %s\n",
+        std::printf("%-17s %5.1f s rendues en %4.1f s  crête %.3f  niveau %.1f dB  pleins %zu  >0,8 : %zu  creux %.1f dB  écart max entre mesures %.1f dB  saut d'échantillon %.3f  %s\n",
                     s.nom.c_str(), s.duree, duree, double(pic), b.niveau, b.pleins, b.genou, b.creux, b.sautMax, b.clic, ok ? "bon" : "À REVOIR");
     }
     if (f != stdout) { std::fclose(f); std::printf("Rapport : %s\n", rapport.c_str()); }

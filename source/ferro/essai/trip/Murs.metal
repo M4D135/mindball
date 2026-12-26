@@ -185,10 +185,10 @@ static float4 rideauEnfer(RideauPoint p,float3 oeil,constant TripU& t){
 
 fragment half4 rideauPixel(Sortie v [[stage_in]],constant Camera& c [[buffer(2)]],constant TripU& t [[buffer(10)]]){
     if(v.normal.z>-.5f)discard_fragment();                       // une seule face
-    const float force=t.rideau.y*t.rideau.y*(3.f-2.f*t.rideau.y);
+    const float3 oeil=c.oeil.xyz;
+    const float force=t.rideau.y*t.rideau.y*(3.f-2.f*t.rideau.y)*(tripAvant(t)>0?1.f-tripQuitte(v.monde,oeil.z,t):1.f);
     if(force<=.002f)discard_fragment();
     RideauPoint p;
-    const float3 oeil=c.oeil.xyz;
     const float dist=distance(v.monde,oeil);
     p.xy=v.monde.xy;p.demi=c.monde.xy;p.m=p.xy-t.choc.xy;p.regard=(v.monde-oeil)/dist;
     p.bord=min(p.demi.x-abs(p.xy.x),p.demi.y-abs(p.xy.y));
@@ -420,7 +420,14 @@ float3 tripSolide(float3 monde,float3 normale,float3 oeil,float2 demi,float3 cen
     const float2 etat=tripNiveau(monde,oeil.z,t,150.f);
     const float n=etat.x;const bool calme=t.confort>.5f;
     p.repos=monde;p.normale=normale;p.regard=versPoint/dist;p.demi=demi;p.distance=dist;p.bord=0.f;
-    if(n>4.995f&&!calme)return tripAilleurs(p.regard,t)*tripOmbreBoule(p.regard,dist,oeil,t,n);
+    float3 rien;
+    if(tripPasPose(monde,oeil.z,demi,t,rien))return rien;
+    const bool enVol=n>4.995f&&!calme;
+    const float aube=enVol?0.f:tripAube(n,t);
+    const float loin=!enVol&&n<4.9f?astralLointain(dist):0.f;
+    float3 ailleurs=float3(0.f);
+    if(enVol||aube>0.f||(n>4.f&&!calme)||(loin>.001f&&n>3.f))ailleurs=tripAilleurs(p.regard,t);
+    if(enVol)return ailleurs*tripOmbreBoule(p.regard,dist,oeil,t,n);
     p.temps=calme?0.f:t.temps;p.battement=calme?0.f:t.battement;p.mesure=calme?0.f:t.mesure;p.niveau=n;p.crete=etat.y;p.sorte=4;
     p.grain=t.reglages.y*dist/max(abs(dot(p.regard,normale)),.30f);
     p.oeil=oeil;p.boule=t.boule.xyz;p.rayon=t.boule.w;p.lanterne=t.lanterne;p.feu=t.feu.x;p.chose=t.chose;
@@ -429,14 +436,19 @@ float3 tripSolide(float3 monde,float3 normale,float3 oeil,float2 demi,float3 cen
     s.angles=angles;s.taille=max(taille,float3(1.f));
     s.local=solideRetour(monde-centre,angles);s.u=2.f*s.local/s.taille;s.nl=normalize(solideRetour(normale,angles));
     s.forme=int(quoi.x+.5f);s.graine=quoi.y;s.morceau=quoi.z>.5f;
-    const float aube=tripAube(n,t),k=aube>0.f?0.f:saturate(n);
+    const float k=aube>0.f?0.f:saturate(n);
     float3 c=k<.9995f?solideAstral(s,p,t):float3(0.f);
     if(k>.0005f)c=mix(c,tripPrisme(t)?solidePrisme(s,p,hdr):tripEnfer(t)?solideEnfer(s,p,t):solideDub(s,p),k);
     if(etat.y>.0005f&&!calme)c*=1.f+.30f*etat.y;
-    if(aube>0.f)c=mix(c,tripAilleurs(p.regard,t),aube);
-    else if(n>4.f&&!calme)c=mix(c,tripAilleurs(p.regard,t),smoothstep(4.55f,5.f,n));
-    if(n<4.9f){const float loin=astralLointain(dist);if(loin>.001f)c=mix(c,tripBout(p.regard,n,t),loin);}
+    if(aube>0.f)c=mix(c,ailleurs,aube);
+    else if(n>4.f&&!calme)c=mix(c,ailleurs,smoothstep(4.55f,5.f,n));
+    if(loin>.001f)c=mix(c,tripBoutAvec(p.regard,n,ailleurs,t),loin);
     if(!tripEnfer(t))c*=tripOmbreBoule(p.regard,dist,oeil,t,max(n,.6f));
+    if(tripAvant(t)>0){
+        float pointe=0.f;
+        const float ecart=tripEcartPose(monde,oeil.z,demi,t,pointe);
+        c=tripBordPose(c,ecart,pointe,monde,demi,t);
+    }
     if(n>.0005f){const float exces=max(0.f,c.r-.55f*(c.r+c.g+c.b));c.gb+=exces*1.1f+.004f*step(.0001f,exces);}
     return tripPenombre(max(c,0.f),t.penombre*.72f,t);
 }

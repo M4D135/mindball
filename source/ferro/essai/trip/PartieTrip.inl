@@ -15,16 +15,33 @@ bool Partie::demarrerTrip(bool encore)
     Trip.fonce=std::getenv("TRIP_FONCE")!=nullptr;   // essais : avance tenue en permanence
     if(const char* n=std::getenv("TRIP_RATE"))Trip.rateUnSur=std::max(0,std::atoi(n)); // essais : une boule sur n ratée
     Trip.fuit=std::getenv("TRIP_FUIT")!=nullptr;     // essais : toutes les boules ratées
+    uint64 graine=kGraine;
+    if(auHasard()){
+        try{std::random_device rd;graine=(uint64(rd())<<32)^uint64(rd());}
+        catch(...){graine=kGraine^uint64(std::chrono::steady_clock::now().time_since_epoch().count());}
+    }
+    Trip.graine=graine;
+    Trip.tirage=std::uint32_t(graine^(graine>>32));
+    if(!Trip.tirage)Trip.tirage=2463534242u;
+    Trip.premier=auHasard()&&((graine>>7)&1u)?trip::Genre::Dub:trip::Genre::Prisme;
+    const bool mauvais=encore&&trip::courant().dernier==trip::Genre::Enfer&&!trip::courant().matin; // la nuit d'avant a fini dans un bad trip
     trip::partir(trip::courant(),encore);
+    {static const char* sans=std::getenv("TRIP_GARDIENS");trip::courant().gardiens=!sans||std::strcmp(sans,"non")!=0;
+     static const char* heures=std::getenv("TRIP_NUIT");trip::courant().aube=heures?std::atoi(heures):nuit::kHeures;} // TRIP_NUIT : une nuit plus courte ; 0, sans fin
+    nuit::recommencer(Trip.aventure.laNuit);Trip.aventure.recordAvant=jeutrip::livre().record;Trip.aventure.bonus.cherte=nuit::cherteNuit(jeutrip::livre().nuits);
+    // essais : le voyage sans gardiens
+    if(auHasard())trip::courant().decalage=int(graine%12ULL);
+    if(const char* l=std::getenv("TRIP_LIEU"))trip::courant().decalage=std::atoi(l); // essais : le premier lieu de chaque trip
+    {static const char* s=std::getenv("TRIP_SCENE");auto& c=trip::courant();c.scene=s?std::atoi(s)%trip::kScenes:trip::chezLui(c,Trip.premier,mauvais);} // TRIP_SCENE : où il est vraiment
     PointVoyageLoot.reset();
     LootEnVol=VitrineDemoLoot=Presentation90=false;
     // TRIP_SECTION=<n> : départ dans une autre section, pour les photos.
     const char* depuis=std::getenv("TRIP_SECTION");
-    GraineInfini=kGraine;PositionInfini=depuis?uint64(std::clamp(std::atoi(depuis),kPremiere,1000)):uint64(kPremiere);DifficulteInfini=1;
+    GraineInfini=Trip.graine;PositionInfini=depuis?uint64(std::clamp(std::atoi(depuis),kPremiere,1000)):uint64(kPremiere);DifficulteInfini=1;
     LevelPack=FRicocheyLevelPack{};
     LevelPack.Title="Trip";
-    LevelPack.Stages.Add(sectionTrip(PositionInfini,false));
-    LevelPack.Stages.Add(sectionTrip(PositionInfini+1,false));
+    LevelPack.Stages.Add(sectionTrip(PositionInfini,false,GraineInfini));
+    LevelPack.Stages.Add(sectionTrip(PositionInfini+1,false,GraineInfini));
     CurrentStageIndex=0;
     SalleArcade=SortieArcade=ChargeExpiree=false;OuvertureArcade=0;
     Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;ChocCoqueTick=OuvertureBossTick=0;
@@ -33,8 +50,8 @@ bool Partie::demarrerTrip(bool encore)
     Simulation.Reset("RICOCHEY-TRIP",ERicocheyRunMode::Infinite,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     auto& lois=Simulation.loisTrip();
-    lois={};lois.actif=true;lois.fond=kFond;lois.tenue=kTenueDepart;lois.palier=kPalier;
-    lois.vitesse=kDepart.vitesse;lois.vitre=kDepart.vitre;lois.angle=kDepart.angle;
+    lois={};lois.actif=true;lois.fond=Trip.fond;lois.tenue=kTenueDepart;lois.palier=kPalier;
+    lois.vitesse=Trip.vitesse;lois.vitre=kDepart.vitre;lois.angle=kDepart.angle;
     Simulation.ResetStage(kPremiere,false);
     // La boule attend sur la vitre ; le premier objet est déjà en route.
     Simulation.tenirBouleTrip();
@@ -45,7 +62,7 @@ bool Partie::demarrerTrip(bool encore)
 void Partie::appelerObjetTrip(trip::Genre genre)
 {
     const auto phase=trip::courant().phase;
-    if(!Trip.actif||trip::horsJeu(trip::courant())||phase==trip::Phase::Envol||phase==trip::Phase::Retour||phase==trip::Phase::Fin)return;
+    if(!Trip.actif||Trip.aventure.occupe()||trip::horsJeu(trip::courant())||phase==trip::Phase::Envol||phase==trip::Phase::Retour||phase==trip::Phase::Fin)return;
     auto& e=trip::courant();
     if(e.genre!=trip::Genre::Aucun&&e.genre!=genre){
         // Touches d'essai seulement : un autre trip est en cours. Il s'arrête (une onde le
@@ -70,6 +87,7 @@ void Partie::decalerTrip(float span)
     trip::courant().chemin+=span;
     for(auto& f:trip::courant().fronts)if(f.rayon>=0)f.z-=span;
     for(auto& o:Trip.objets)o.z-=span;
+    for(auto& a:Trip.anneaux)if(a.la)a.z-=span;
     Trip.fantome.z-=span;Trip.tour.z-=span;Trip.appelZ-=span;
     for(auto& trace:Trip.traces)trace.z-=span;
     for(auto& m:Trip.eclats)m.z-=span;
@@ -87,7 +105,7 @@ void Partie::preparerFinTrip()
     for(int i=ici.Obstacles.Num()-1;i>=0;--i) // les comptes des obstacles repartent à zéro plus bas : ceux qui sont cassés ne reviennent pas
         if(casse(i)||ici.Obstacles[i].Z<oeil+120.)ici.Obstacles.RemoveAt(i);
     auto& avant=LevelPack.Stage(1-CurrentStageIndex);
-    avant=sectionTrip(--PositionInfini,true);
+    avant=sectionTrip(--PositionInfini,true,GraineInfini);
     avant.Span=jeutrip::kReculFin;
     CurrentStageIndex=1-CurrentStageIndex;
     auto& b=Simulation.etatEssai();
@@ -100,7 +118,7 @@ void Partie::preparerFinTrip()
 float Partie::reculTrip(bool confort) const
 {
     const auto& e=trip::courant();
-    if(!Trip.actif||confort||e.phase!=trip::Phase::Fin)return 0.f;
+    if(!Trip.actif||confort||e.phase!=trip::Phase::Fin||e.matin)return 0.f;
     return std::min(trip::recul(e.fin),std::max(0.f,float(etat().Travel)-focale(true)-40.f));
 }
 
@@ -109,50 +127,68 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     using P=trip::Phase;
     const auto& e=trip::courant();
     auto& lois=Simulation.loisTrip();
+    const float elan=jeutrip::elanVoyages(e.voyages);
+    Trip.vitesse=jeutrip::kDepart.vitesse*elan;
+    Trip.fond=jeutrip::kFond*elan;
+    lois.vitesse=Trip.vitesse;
     lois.rythme=trip::facteurBoule(e);
     if(Trip.prise>=0.f){ // il vient de prendre un objet : le temps s'étire, sans que la boule partie devant ne revienne sur lui
         const float v=float(etat().BallDepthVelocity),lent=lois.rythme*jeutrip::etirer(Trip.prise);
-        lois.rythme=v>1.f?std::min(lois.rythme,std::max(lent,(float(etat().Speed)+jeutrip::kEtireDevant)/v)):lent;
+        lois.rythme=v>1.f?std::min(lois.rythme,std::max(lent,(FRicocheySimulation::LoisTrip::portage(float(etat().Speed))+jeutrip::kEtireDevant)/v)):lent;
     }
     lois.vitres=trip::vitres(e);
     lois.abri=Trip.abri;
     lois.fond=fondTrip();
+    const bool vite=commandes.bAdvance||commandes.bBoost;
     commandes.bBoost=false; // hors de son corps : pas de vaisseau, donc pas de poussée
     if(trip::horsJeu(e)){
         // Ouverture et fin : la vitre suit la main, la boule et le couloir attendent.
         commandes.bAdvance=commandes.bLaunch=false;
         lois.croisiere=0.f;
+        lois.acceleration=jeutrip::kReprend;
         if(e.sortie<1.f)Simulation.etatEssai().StuckHoldTime=0.f;
         else lois.attente=1.e9f; // plus de nouvelle boule
         return;
     }
+    if(!Trip.lancee&&!etat().bBallStuck)Trip.lancee=true;
     if(e.phase==P::Envol||e.phase==P::Retour){
         // Au sommet il est emporté : il avance seul ; à l'atterrissage il se pose en douceur.
         const float v=e.genre==trip::Genre::Dub?jeutrip::kVolDub:e.genre==trip::Genre::Enfer?jeutrip::kVolEnfer:jeutrip::volPrisme(e);
         const float r=e.phase==P::Retour?std::clamp(1.f-e.retour,0.f,1.f):1.f;
         lois.croisiere=v*r*r;
+        lois.acceleration=jeutrip::kReprend;
         commandes.bAdvance=false;
-    }else lois.croisiere=-1.f;
+    }else{
+        const bool ruee=Trip.ruee>0.f;
+        float c=!Trip.lancee?0.f:ruee?jeutrip::kRuee:vite?jeutrip::kAvanceVite:jeutrip::kAvance;
+        if(e.genre==trip::Genre::Dub)c*=.5f*(1.f+trip::facteurBoule(e));
+        lois.croisiere=c;
+        lois.acceleration=ruee&&etat().Speed<c?jeutrip::kPousse:jeutrip::kReprend;
+        commandes.bAdvance=etat().bBallStuck&&vite;
+    }
 }
 
-// Où la boule fait demi-tour quand rien ne l'arrête : au voile, à kFond. Un mur juste derrière lui le remplace :
+// Où la boule fait demi-tour quand rien ne l'arrête : au voile, à Trip.fond. Un mur juste derrière lui le remplace :
 // le voile recule jusqu'à la face du mur, y ferme l'ouverture, et c'est le mur qui renvoie la boule.
-// Toujours continu quand le joueur avance.
+// Toujours continu quand le joueur avance ; ignore les murs déjà en train de s'ouvrir.
 float Partie::fondTrip() const
 {
     using namespace jeutrip;
-    if(Trip.abri||trip::horsJeu(trip::courant()))return kFond;
+    if(Trip.abri||trip::horsJeu(trip::courant()))return Trip.fond;
     double proche=1e9;
-    for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-        if(!niveau)continue;
-        for(const auto& g:niveau->Gates){
-            const double d=origine+g.Z-BallRadius-etat().Travel-kFond;
+    struct Tranche { const FRicocheyStageData* niveau; double origine; uint64 sec; };
+    const Tranche tranches[]={{&stage(),0.,PositionInfini},{suivant(),double(stage().Span),PositionInfini+1}};
+    for(const auto& tr:tranches){
+        if(!tr.niveau)continue;
+        for(int i=0;i<tr.niveau->Gates.Num();++i){
+            if(murOuvert(Trip,tr.sec*64ULL+uint64(i)+1ULL))continue;
+            const double d=tr.origine+tr.niveau->Gates[i].Z-BallRadius-etat().Travel-Trip.fond;
             if(d>0.)proche=std::min(proche,d);
         }
     }
-    if(proche>=2.*kFondMur)return kFond;
+    if(proche>=2.*kFondMur)return Trip.fond;
     const float x=float(proche),part=x<=kFondMur?1.f:2.f-x/kFondMur;
-    return kFond+part*(x+std::min(10.f,x)); // dix centimètres dans l'ouverture : la boule touche le mur avant le voile
+    return Trip.fond+part*(x+std::min(10.f,x)); // dix centimètres dans l'ouverture : la boule touche le mur avant le voile
 }
 
 // Un choc replace la boule contre la face touchée : entre deux obstacles voisins, elle pouvait ainsi changer de côté
@@ -231,22 +267,22 @@ void Partie::eclaterTrip(float x,float y,float z,float large,float haut,float pr
         if(hasard()>.5f)m.tour=-m.tour;
     }
     ++t.bilan.casses;
+    bonus::payer(t.aventure.bonus,1);trouvailleTrip(x,y,z);
     static const bool dire=std::getenv("TRIP_ECLATS")!=nullptr; // essais : quand les obstacles cassent, pour les photographier
     if(dire)std::printf("obstacle cassé à %.2f s, à %.0f cm de la vitre\n",t.temps,z-float(etat().Travel));
 }
 
-// Il va se poser après un sommet. L'image ne montre encore que l'autre monde : devant l'endroit où il se posera,
-// un mur percé en face, puis tout le reste de la section. Les murs se referment en une seconde (apresPasTrip).
+// Il va se poser après un sommet. L'image ne montre encore que l'autre monde : devant l'endroit où il est,
+// un mur percé en face à 1700 cm, puis tout le reste à partir de 2600 cm. Les murs se referment en une seconde (apresPasTrip).
 void Partie::remurerTrip()
 {
     using namespace jeutrip;
-    const float v=std::max(0.f,Simulation.loisTrip().croisiere);
-    const double pose=etat().Travel+v*trip::kRetour/3.; // la vitesse tombe comme le carré du temps qui reste
-    const double span=stage().Span,mur=pose+murstrip::kMurRetour;
+    const double pose=etat().Travel;
+    const double span=stage().Span,mur=pose+1700.,reprise=pose+2600.;
     for(int k=0;k<2;++k){
         const double base=k?span:0.;
-        auto s=sectionTrip(PositionInfini+uint64(k),false);
-        for(int i=s.Gates.Num()-1;i>=0;--i)if(base+s.Gates[i].Z<pose+murstrip::kReprise)s.Gates.RemoveAt(i);
+        auto s=sectionTrip(PositionInfini+uint64(k),false,GraineInfini);
+        for(int i=s.Gates.Num()-1;i>=0;--i)if(base+s.Gates[i].Z<reprise)s.Gates.RemoveAt(i);
         for(int i=s.Obstacles.Num()-1;i>=0;--i)if(base+s.Obstacles[i].Z<mur+330.)s.Obstacles.RemoveAt(i);
         const bool ici=k==0?mur<span-260.:mur>=span-260.;
         if(ici){
@@ -256,6 +292,7 @@ void Partie::remurerTrip()
         }
         LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex)=s;
     }
+    Trip.ouvrir=false;Trip.murs.clear();
     Trip.refermer=0.f;Trip.refermerJusqua=PositionInfini+1;Trip.ouverture=1.f;
     ResetGateTraversalState();
 }
@@ -307,6 +344,9 @@ void Partie::apresPasTrip()
     constexpr float dt=float(FRicocheySimulation::FixedDeltaSeconds);
     auto& e=trip::courant();
     auto& t=Trip;
+    const int voyagesAvant=e.voyages;
+    const float palierAvant=e.palier;
+    const float finAvant=e.fin;
     t.signaux.clear();
     t.temps+=dt;
     const auto& s=etat();
@@ -316,6 +356,10 @@ void Partie::apresPasTrip()
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     // Centre de la vitre dans le repère du rendu (y vers le bas).
     const float vx=float(s.Paddle.X*std::max(40.,m.X-demi)),vy=float(-s.Paddle.Y*std::max(40.,m.Y-demi));
+    if(t.ruee>0.f)t.ruee=std::max(0.f,t.ruee-dt);
+    if(t.passage>=0.f){t.passage+=dt;if(t.passage>=kPassageMonte+kPassageTombe)t.passage=-1.f;}
+    const float butLargeur=trip::horsJeu(e)?0.f:std::clamp((s.Speed-600.f)/(kRuee-600.f),0.f,1.f);
+    t.largeur+=(butLargeur-t.largeur)*(1.f-std::exp(-dt/(butLargeur>t.largeur?.25f:.6f)));
 
     {
         const float but=std::clamp((std::hypot(vx-t.vitreX,vy-t.vitreY)/dt-kVitreLente)/(kVitreVive-kVitreLente),0.f,1.f);
@@ -345,9 +389,16 @@ void Partie::apresPasTrip()
                 std::clamp(rx/portee,-1.f,1.f),std::clamp(ry/portee,-1.f,1.f),change});
         }else if(ev.Type==E::WallBounce&&ev.Aux==4)++t.bilan.rebondsCloison;
         else if(ev.Type==E::PaddleMiss){
-            trip::rate(e,x,y,plan);
-            ++t.bilan.rates;
-            t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
+            if(t.ruee>0.f||rateRencontreTrip()){
+                ++t.bilan.ratesLibres;
+            }else if(e.phase==trip::Phase::Penombre&&t.aventure.laNuit.souffles+t.aventure.bonus.souffles>0){ // il allait retomber : un souffle, même gagné à l'instant, et la nuit continue
+                auto& n=t.aventure.laNuit;--(n.souffles>0?n.souffles:t.aventure.bonus.souffles);++e.rates;e.phase=trip::Phase::Sobre;++t.bilan.rates;
+                t.aventure.dire(Aventure::Releve,n.souffles);t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
+            }else{
+                trip::rate(e,x,y,plan);
+                ++t.bilan.rates;
+                t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
+            }
             // La boule manquée garde sa vitesse et passe derrière la vitre.
             if(t.traces[0].vol&&t.traces[1].vol){
                 const auto& a=t.traces[1];const auto& b=t.traces[0];
@@ -381,28 +432,31 @@ void Partie::apresPasTrip()
         // Un obstacle qui éclate laisse passer la boule : il ne compte que si elle repart dans l'autre sens.
         const float avant=t.traces[0].vol&&t.traces[1].vol?t.traces[0].z-t.traces[1].z:0.f;
         t.bilan.toursMur+=mur;t.bilan.toursObstacle+=solide&&avant*float(s.BallDepthVelocity)<0.f;
-        // Elle passe l'ouverture de la cloison qui l'arrêtait (elle ne franchit cette face que par là) : jeutrip::reperer.
-        if(t.guette&&vol&&t.traces[0].vol&&t.traces[0].z<=t.appelZ&&trace.z>t.appelZ)t.franchie=true;
         t.traces[1]=t.traces[0];t.traces[0]=trace;
     }
 
     // 2. Les objets viennent seuls jusqu'à la vitre ; elle les prend au point touché.
-    const bool vol=e.phase==P::Envol||e.phase==P::Retour;
-    if(vol||trip::horsJeu(e))t.objets={};
+    // Ils avancent toujours à leur propre allure par rapport au joueur, qu'il coure ou non.
+    const bool enVol=e.phase==P::Envol;
+    if(e.phase==P::Retour||trip::horsJeu(e))t.objets={};
+    if(enVol&&!trip::derniere(e)&&e.envol>=kChoixVol&&!t.choixVol){
+        t.choixVol=true;
+        offrir(t,e,float(s.Travel),float(m.X));
+    }
     // Jamais en même temps que la boule : si elle arrive, l'objet l'attend devant la vitre.
-    const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-s.Speed;
+    const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
     const bool bouleArrive=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri&&relative<0.f&&
         s.BallDepth<-relative*kPrioriteBoule;
     bool pris=false;
     for(auto& o:t.objets){
         if(o.genre==G::Aucun)continue;
-        const float suite=o.z-o.vitesse*dt;
-        // Il attend aussi qu'un autre trip ait fini de se défaire (touches d'essai) : il ne se mélange à rien.
-        const bool autre=e.genre!=G::Aucun&&e.genre!=o.genre;
-        const float garde=plan+kGardeObjet; // « autre » : il reste devant la vitre même si le joueur avance
-        o.z=o.passe?suite:autre?std::max(suite,garde):bouleArrive?std::max(suite,std::min(o.z,garde)):suite;
+        const float suite=o.z+(s.Speed-o.vitesse)*dt;
+        // Hors vol, il attend aussi qu'un autre trip ait fini de se défaire (touches d'essai) : il ne se mélange à rien.
+        const bool autre=!enVol&&e.genre!=G::Aucun&&e.genre!=o.genre;
+        const float garde=plan+kGardeObjet,tenu=std::min(o.z+s.Speed*dt,garde);
+        o.z=o.passe?suite:autre?std::max(suite,garde):bouleArrive?std::max(suite,tenu):suite;
         o.age+=dt;
-        if(!o.passe){
+        if(!o.passe&&!enVol){
             // Il ne cache jamais la boule : quand elle passe derrière lui dans l'axe du
             // regard, il s'écarte doucement, puis revient. (Contrôle : le cristal en attente
             // devant la vitre était le pire cas de lisibilité de la boule.)
@@ -435,8 +489,8 @@ void Partie::apresPasTrip()
         }
         if(o.z<float(s.Travel)-900.f){o={};t.attente=kPauseObjets;}
     }
-    if(pris){t.objets={};t.attente=kPauseObjets;t.prise=0.f;} // on a choisi : l'autre s'efface, le temps s'étire
-    else if(t.prise>=0.f&&((t.prise+=dt)>=kEtireTenue+kEtireReprise||vol||trip::horsJeu(e)))t.prise=-1.f;
+    if(pris){t.objets={};t.attente=kPauseObjets;if(!enVol)t.prise=0.f;} // on a choisi : l'autre s'efface ; hors vol, le temps s'étire
+    else if(t.prise>=0.f&&((t.prise+=dt)>=kEtireTenue+kEtireReprise||enVol||e.phase==P::Retour||trip::horsJeu(e)))t.prise=-1.f;
     if(t.aucunObjet()){
         const bool pret=(e.phase==P::Sobre||e.phase==P::Penombre)&&e.genre==G::Aucun;
         if(trip::horsJeu(e)){}
@@ -445,22 +499,29 @@ void Partie::apresPasTrip()
     }
 
     // 3. Le temps de la règle : ondes, envol, atterrissage, pénombre.
-    const int voyagesAvant=e.voyages;
-    const float finAvant=e.fin;
     // Enfer : tant que la boule part vers le fond, elle tient la Chose en respect.
     e.eclairee=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri&&relative>0.f;
     e.boule=!s.bServiceDiffere;
     trip::pas(e,dt);
     if(e.phase==P::Fin){
         if(t.phase!=P::Fin)preparerFinTrip();
-        if(finAvant<trip::kChoc&&e.fin>=trip::kChoc)t.signaux.push_back({Signal::Choc,0,0.f});
+        if(!e.matin&&finAvant<trip::kChoc&&e.fin>=trip::kChoc)t.signaux.push_back({Signal::Choc,0,0.f});
     }
-    if(e.voyages>voyagesAvant)++t.bilan.voyages;
+    if(e.voyages>voyagesAvant){
+        ++t.bilan.voyages;
+        const float elan=elanVoyages(e.voyages);
+        t.vitesse=kDepart.vitesse*elan;t.fond=kFond*elan;
+        Simulation.loisTrip().vitesse=t.vitesse;
+    }
+    if(e.phase==P::Montee&&t.phase!=P::Envol&&e.palier!=palierAvant)
+        t.bilan.ondes.push_back(float(t.temps));
 
     // 4. L'envol : le couloir s'ouvre, la boule part devant, à l'abri.
     if(e.phase==P::Envol&&t.phase!=P::Envol){
         t.abri=true;t.abriProfondeur=std::max(1.f,s.BallDepth);
         t.ouvrir=true;t.ouverture=1.f;
+        t.ruee=0.f;t.choixVol=false;t.objets={};t.anneaux={};t.guirlande=0;t.prochainAnneau=std::max(t.prochainAnneau,1.5f);t.refermer=-1.f;t.pose=-1.f;t.prise=-1.f;
+        t.bilan.vols.push_back(float(t.temps));t.bilan.genres.push_back(int(e.genre));
         ++(e.genre==G::Dub?t.bilan.envolsDub:e.genre==G::Enfer?t.bilan.envolsEnfer:t.bilan.envolsPrisme);
         if(t.bilan.envolA<0)t.bilan.envolA=float(t.temps);
     }
@@ -479,19 +540,27 @@ void Partie::apresPasTrip()
             for(auto& o:section.Obstacles){o.Z+=.5f*o.Depth*(1.f-r);o.Width*=r;o.Height*=r;o.Depth*=r;}
             if(fini){section.Gates.Reset();section.Obstacles.Reset();}
         }
-        if(fini){t.ouvrir=false;ResetGateTraversalState();}
+        if(fini){t.ouvrir=false;t.murs.clear();ResetGateTraversalState();}
     }
-    // L'atterrissage : les murs reviennent, d'abord grands ouverts, et se referment autour de leur ouverture.
-    if(e.phase==P::Retour&&t.phase==P::Envol)remurerTrip();
+    // L'atterrissage (en plein vol vers un nouveau trip, ou Retour) : les murs reviennent, grands ouverts, puis se referment.
+    const bool poseDebut=t.phase==P::Envol&&(e.phase==P::Montee||e.phase==P::Retour);
+    if(poseDebut){
+        t.pose=0.f;t.ruee=0.f;t.choixVol=false;t.objets={};t.prise=-1.f;
+        remurerTrip();
+    }
     if(t.refermer>=0.f){
         const auto facteur=[](float age){const float u=std::clamp(age/kMursReviennent,0.f,1.f);return 1.f+(kOuverture-1.f)*(1.f-u)*(1.f-u);};
         const float avant=t.refermer>0.f?facteur(t.refermer):1.f;
         t.refermer+=dt;
         const float k=facteur(t.refermer)/avant,r=std::min(1.f,.04f+t.refermer/kMursReviennent)/(avant>1.f?std::min(1.f,.04f+(t.refermer-dt)/kMursReviennent):1.f);
         for(int i=0;i<2;++i){
-            if(PositionInfini+uint64(i)>t.refermerJusqua)continue;
+            const uint64 sec=PositionInfini+uint64(i);
+            if(sec>t.refermerJusqua)continue;
             auto& section=LevelPack.Stage(i?1-CurrentStageIndex:CurrentStageIndex);
-            for(auto& g:section.Gates)for(auto& trou:g.Holes){trou.Width*=k;trou.Height*=k;trou.Amplitude/=k;trou.X/=k;trou.Y/=k;}
+            for(int j=0;j<section.Gates.Num();++j){
+                if(murOuvert(t,sec*64ULL+uint64(j)+1ULL))continue;
+                for(auto& trou:section.Gates[j].Holes){trou.Width*=k;trou.Height*=k;trou.Amplitude/=k;trou.X/=k;trou.Y/=k;}
+            }
             for(auto& o:section.Obstacles){o.Width*=r;o.Height*=r;}
         }
         if(t.refermer>=kMursReviennent)t.refermer=-1.f;
@@ -505,25 +574,96 @@ void Partie::apresPasTrip()
             b.Ball=b.Ball*(1.f-1.6f*dt);
             b.BallDepth=t.abriProfondeur;b.BallDepthVelocity=b.Speed+1300.f;
             b.bServiceDiffere=t.abriProfondeur>=kAbriLoin; // trop loin : plus montrée
-        }else if(e.phase==P::Retour){
-            t.abriProfondeur=900.f+(kAbriLoin-900.f)*std::clamp(1.f-e.retour,0.f,1.f);
-            b.Ball=b.Ball*(1.f-1.6f*dt);
-            b.BallDepth=t.abriProfondeur;b.BallDepthVelocity=b.Speed-kRetourBoule;
-            b.bServiceDiffere=false;
-        }else{
-            // Atterri : c'est de nouveau une vraie boule, lente. La rattraper relance le jeu.
-            b.bServiceDiffere=false;
-            b.BallDepth=std::clamp(t.abriProfondeur,300.f,kFond-100.f);
-            b.BallDepthVelocity=b.Speed-kRetourBoule;
-            b.BallVelocity=FVector2D(.10f,.07f);
-            t.abri=false;
-            auto& lois=Simulation.loisTrip();
-            lois.abri=false;lois.attente=0.f;
-            ResetGateTraversalState();
-            if(t.bilan.sobreA<0)t.bilan.sobreA=float(t.temps);
+        }else if(t.pose>=0.f){
+            t.pose+=dt;
+            const float arrivee=std::max(300.f,t.fond-20.f);
+            if(t.pose<kPoseBoule){
+                // Descente du ciel jusqu'au fond, en arrivant exactement à kRetourBoule.
+                const float u=t.pose/kPoseBoule,d=kPoseLoin-arrivee,v1=kRetourBoule*kPoseBoule;
+                t.abriProfondeur=arrivee+(1.f-u)*(d*(1.f-u)+v1*u);
+                const float dzdt=(-2.f*d*(1.f-u)+v1*(1.f-2.f*u))/kPoseBoule;
+                b.Ball=b.Ball*(1.f-1.6f*dt);
+                b.BallDepth=t.abriProfondeur;
+                b.BallDepthVelocity=(FRicocheySimulation::LoisTrip::portage(b.Speed)+dzdt)/std::max(.1f,Simulation.loisTrip().rythme);
+                b.bServiceDiffere=false;
+            }else{
+                // Atterri : c'est de nouveau une vraie boule, sans saut de place ni de vitesse.
+                t.pose=-1.f;
+                b.bServiceDiffere=false;
+                b.BallDepth=arrivee;
+                b.BallDepthVelocity=(FRicocheySimulation::LoisTrip::portage(b.Speed)-kRetourBoule)/std::max(.1f,Simulation.loisTrip().rythme);
+                b.BallVelocity=FVector2D(.10f,.07f);
+                t.abri=false;
+                auto& lois=Simulation.loisTrip();
+                lois.abri=false;lois.attente=0.f;
+                ResetGateTraversalState();
+                if(t.bilan.sobreA<0)t.bilan.sobreA=float(t.temps);
+            }
         }
     }
     if(e.phase!=P::Sobre||s.Volleys>0)Simulation.loisTrip().tenue=kTenue;
+
+    // 4 bis. Les murs s'ouvrent : touchés par la boule, ou quand la vitre approche (ouvreA).
+    if(!t.ouvrir&&e.phase!=P::Envol&&e.phase!=P::Retour&&!trip::horsJeu(e)){
+        const std::uint64_t minCle=PositionInfini*64ULL+1ULL;
+        t.murs.erase(std::remove_if(t.murs.begin(),t.murs.end(),[&](const Etat::Mur& mu){return mu.cle<minCle;}),t.murs.end());
+        auto ouvrirMur=[&](FRicocheyGateData& g,std::uint64_t cle,float zMur,bool touche){
+            if(g.Holes.IsEmpty())return;
+            for(auto& mu:t.murs)if(mu.cle==cle){
+                if(touche&&!mu.touche){mu.touche=true;++t.bilan.mursTouches;}
+                return;
+            }
+            // Figer l'ouverture à sa valeur effective pour éviter tout saut et empêcher un mode animé de la refermer.
+            const float echelleX=float(m.X)/360.f;
+            float but=kOuverture;
+            for(auto& trou:g.Holes){
+                const auto eff=FRicocheyLevelPack::EffectiveOpening(trou,temps(),m);
+                trou.Mode="fixed";trou.Amplitude=0.f;
+                trou.Width=std::max(1.f,eff.Width);
+                trou.Height=std::max(1.f,eff.Height);
+                trou.X=echelleX>0.f?eff.X/echelleX:eff.X;
+                trou.Y=eff.Y;
+                float b=std::max({kOuverture,2.6f*float(m.X)/trou.Width,2.6f*float(m.Y)/trou.Height});
+                if(trou.Shape=="triangle")b*=1.8f;
+                but=std::max(but,b);
+            }
+            t.murs.push_back({cle,0.f,1.f,but,touche});
+            ++t.bilan.mursOuverts;
+            if(touche)++t.bilan.mursTouches;
+            t.appelZ=zMur;t.passage=0.f;
+        };
+        const float seuil=ouvreA(s.Speed);
+        for(int k=0;k<2;++k){
+            const std::uint64_t sec=PositionInfini+std::uint64_t(k);
+            auto& sd=LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex);
+            const float base=k?stage().Span:0.f;
+            for(int i=0;i<sd.Gates.Num();++i){
+                const std::uint64_t cle=sec*64ULL+std::uint64_t(i)+1ULL;
+                bool touche=false;
+                for(const auto& c:contactsVisuels())
+                    if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle)
+                        touche=true;
+                if(touche||base+sd.Gates[i].Z-plan<seuil)
+                    ouvrirMur(sd.Gates[i],cle,base+sd.Gates[i].Z,touche);
+            }
+        }
+        for(auto& mu:t.murs){
+            if(mu.age>=kOuvreEn)continue;
+            const std::uint64_t sec=(mu.cle-1ULL)/64ULL;
+            const int idx=int((mu.cle-1ULL)%64ULL);
+            FRicocheyStageData* sd=sec==PositionInfini?&LevelPack.Stage(CurrentStageIndex):
+                sec==PositionInfini+1?&LevelPack.Stage(1-CurrentStageIndex):nullptr;
+            if(!sd||!sd->Gates.IsValidIndex(idx))continue;
+            mu.age=std::min(kOuvreEn,mu.age+dt);
+            const float u=mu.age/kOuvreEn,l=u*u*(3.f-2.f*u);
+            const float cible=std::pow(mu.but,l);
+            const float k=cible/std::max(1.f,mu.facteur);
+            mu.facteur=cible;
+            for(auto& trou:sd->Gates[idx].Holes){
+                trou.Width*=k;trou.Height*=k;trou.Amplitude/=k;trou.X/=k;trou.Y/=k;
+            }
+        }
+    }
 
     // Les obstacles : ceux que la boule casse, et ceux que la vitre traverse, partent en morceaux.
     for(auto& m:t.eclats)if(m.reste>0.f){m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;m.vy+=260.f*dt;m.reste-=dt;}
@@ -535,14 +675,120 @@ void Partie::apresPasTrip()
         const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
         eclaterTrip(float(q.X),float(q.Y),o.Z+(s2==&stage()?0.f:stage().Span),o.Width,o.Height,o.Depth);
     }
-    // La boule posée sur la vitre a besoin de sa place : un obstacle collé devant elle éclate aussi.
+    // 4 ter. Les anneaux de lumière : fixes dans le couloir, en guirlandes de quatre au plus.
+    static const bool photoAnneau=std::getenv("TRIP_ANNEAU")!=nullptr&&std::atoi(std::getenv("TRIP_ANNEAU"))!=0;
+    if(photoAnneau){
+        t.anneaux={};
+        t.anneaux[0]={90.f,-20.f,plan+900.f,1.f,-1.f,true,false};
+        t.anneaux[1]={50.f,8.f,plan+1550.f,1.f,-1.f,true,false};
+        t.anneaux[2]={5.f,-12.f,plan+2200.f,1.f,-1.f,true,false};
+        t.anneaux[3]={-40.f,12.f,plan+2850.f,1.f,-1.f,true,false};
+    }else if(trip::horsJeu(e)||e.phase==P::Envol||e.phase==P::Retour){
+        t.anneaux={};t.guirlande=0;
+    }else{
+        auto hasard=[&]{
+            auto& g=t.tirage;if(!g)g=2463534242u;
+            g^=g<<13;g^=g>>17;g^=g<<5;
+            return float(g&65535u)/65535.f;
+        };
+        auto placerAnneau=[&](float zVise,bool suite,float precX,float precY){
+            Anneau* libreSlot=nullptr;
+            for(auto& a:t.anneaux)if(!a.la){libreSlot=&a;break;}
+            if(!libreSlot)return;
+            const float marge=kRayonAnneau+14.f;
+            const float maxX=std::max(0.f,float(m.X)-marge),maxY=std::max(0.f,float(m.Y)-marge);
+            float loX=-maxX,hiX=maxX,loY=-maxY,hiY=maxY;
+            if(suite){
+                loX=std::max(loX,precX-230.f);hiX=std::min(hiX,precX+230.f);
+                loY=std::max(loY,precY-230.f);hiY=std::min(hiY,precY+230.f);
+            }
+            const float rx=loX+hasard()*(hiX-loX),ry=loY+hasard()*(hiY-loY);
+            auto libre=[&](float z,float x,float y){
+                for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+                    if(!niveau)continue;
+                    for(const auto& g:niveau->Gates){
+                        const float f=float(origine)+g.Z,d=f+std::clamp(g.Thickness,40.f,700.f);
+                        if(std::max({f-z,z-d,0.f})<=kEcartMurAnneau)return false;
+                    }
+                    for(int i=0;i<niveau->Obstacles.Num();++i){
+                        if(casse(i,origine!=0.))continue;
+                        const auto& o=niveau->Obstacles[i];
+                        const float f=float(origine)+o.Z,d=f+o.Depth;
+                        if(std::max({f-z,z-d,0.f})>260.f)continue;
+                        const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
+                        const float ampX=o.Mode=="move_x"?o.Amplitude*float(m.X)/360.f:0.f;
+                        const float ampY=o.Mode=="move_y"?o.Amplitude:0.f;
+                        if(std::abs(float(q.X)-x)<.5f*o.Width+ampX+kRayonAnneau&&
+                           std::abs(float(q.Y)-y)<.5f*o.Height+ampY+kRayonAnneau)return false;
+                    }
+                }
+                return true;
+            };
+            float zChoisi=zVise,xChoisi=rx,yChoisi=ry;
+            bool trouve=false;
+            for(float dz=0.f;dz<=1600.f;dz+=40.f)
+                if(libre(zVise+dz,rx,ry)){zChoisi=zVise+dz;trouve=true;break;}
+            if(!trouve){
+                const float cx=std::clamp(0.f,loX,hiX),cy=std::clamp(0.f,loY,hiY);
+                for(float dz=0.f;dz<=1600.f;dz+=40.f)
+                    if(libre(zVise+dz,cx,cy)){zChoisi=zVise+dz;xChoisi=cx;yChoisi=cy;break;}
+            }
+            *libreSlot={xChoisi,yChoisi,zChoisi,0.f,-1.f,true,false};
+        };
+        bool enAttente=false;
+        for(auto& a:t.anneaux){
+            if(!a.la)continue;
+            a.age+=dt;
+            if(a.pris>=0.f){
+                a.pris+=dt;
+                if(a.pris>=kAnneauPart)a={};
+                continue;
+            }
+            if(!a.passe&&a.z<=plan){
+                if(std::abs(vx-a.x)<=kPriseAnneau&&std::abs(vy-a.y)<=kPriseAnneau){
+                    a.pris=0.f;a.passe=true;
+                    t.ruee=kDureeRuee;
+                    trip::elancer(e,kElanAnneau);
+                    ++t.bilan.anneaux;
+                    ++t.guirlande;
+                    const bool finGuirlande=t.guirlande>=kGuirlande;
+                    bonus::payer(t.aventure.bonus,2);if(finGuirlande)trouvailleTrip(a.x,a.y,plan+1100.f,true);
+                    t.signaux.push_back({Signal::Anneau,int(e.genre),e.niveau,
+                        std::clamp(a.x/std::max(1.f,float(m.X)),-1.f,1.f),
+                        std::clamp(a.y/std::max(1.f,float(m.Y)),-1.f,1.f),finGuirlande,t.guirlande});
+                    if(!finGuirlande){placerAnneau(plan+kSuiteAnneau,true,a.x,a.y);enAttente=true;}
+                    else{t.guirlande=0;t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;}
+                    continue;
+                }
+                a.passe=true;
+                ++t.bilan.anneauxManques;
+                t.guirlande=0;
+                t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;
+            }
+            if(a.passe&&a.z<float(s.Travel)-900.f){a={};continue;}
+            if(!a.passe)enAttente=true;
+        }
+        // Silence de 3 s autour d'un changement de niveau, d'un envol ou d'un atterrissage.
+        const bool apresOnde=e.phase==P::Montee&&e.palierDepuis<3.f;
+        const bool avantOnde=e.phase==P::Montee&&e.palierDepuis>=trip::dureeVoulue(e)-3.f&&
+            e.elan>=1.f-2.f/trip::renvoisVoulus(e)-kElanAnneau;
+        const bool jeuAnneaux=!t.aventure.occupe()&&t.lancee&&!t.abri&&t.pose<0.f&&e.avant==G::Aucun&&!apresOnde&&!avantOnde;
+        if(jeuAnneaux&&!enAttente&&(t.prochainAnneau-=dt)<=0.f){
+            placerAnneau(plan+kLoinAnneau,false,0.f,0.f);
+            t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;
+        }
+    }
+
+    // La boule posée sur la vitre a besoin de sa place : un obstacle collé devant elle, ou sur l'axe du regard, éclate aussi.
     const float devant=s.bBallStuck||s.bServiceDiffere?2.f*BallRadius+4.f:0.f;
     if(!t.abri&&!trip::horsJeu(e)&&ObstacleBrokenStates.Num()==stage().Obstacles.Num())
         for(int i=0;i<stage().Obstacles.Num();++i){
             const auto& o=stage().Obstacles[i];
             if(ObstacleBrokenStates[i]||plan+devant<o.Z||plan>o.Z+o.Depth)continue;
             const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
-            if(std::abs(float(q.X)-vx)>demi+.40f*o.Width||std::abs(float(q.Y)-vy)>demi+.40f*o.Height)continue;
+            const bool surVitre=std::abs(float(q.X)-vx)<=demi+.40f*o.Width&&std::abs(float(q.Y)-vy)<=demi+.40f*o.Height;
+            const bool surAxe=std::abs(float(q.X))<.5f*o.Width+40.f&&std::abs(float(q.Y))<.5f*o.Height+40.f;
+            if(!surVitre&&!surAxe)continue;
             ObstacleBrokenStates[i]=true;ObstacleHitPoints[i]=0;
             eclaterTrip(float(q.X),float(q.Y),o.Z,o.Width,o.Height,o.Depth);
         }
@@ -562,8 +808,18 @@ void Partie::apresPasTrip()
 
     // 5. Ce que l'essai hors écran retient.
     auto& bilan=t.bilan;
+    if(!trip::horsJeu(e)){
+        bilan.allureSomme+=double(s.Speed);
+        ++bilan.allurePas;
+        bilan.allurePointe=std::max(bilan.allurePointe,s.Speed);
+        bilan.metres+=s.Speed*dt*.01f;
+        if(e.genre==G::Aucun){
+            if(bilan.vols.empty())bilan.nuAvant+=dt;
+            else bilan.nuApres+=dt;
+        }
+    }
     // Plus long temps sans que la boule revienne à la vitre (renvoi ou raté).
-    bool boule=e.phase==P::Envol||e.phase==P::Retour||trip::horsJeu(e);
+    bool boule=t.abri||t.pose>=0.f||e.phase==P::Envol||e.phase==P::Retour||trip::horsJeu(e);
     for(const auto& ev:evenements())boule=boule||ev.Type==E::PaddleMiss||(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi);
     t.sansBoule=boule?0.f:t.sansBoule+dt;
     bilan.attenteMax=std::max(bilan.attenteMax,t.sansBoule);
@@ -610,7 +866,7 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     const float bx=float(s.Ball.X*std::max(40.,m.X-BallRadius)),by=float(-s.Ball.Y*std::max(40.,m.Y-BallRadius));
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const bool enJeu=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri;
-    const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-s.Speed;
+    const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
     const bool revient=enJeu&&relative<0.f;
     if(revient&&!t.revenait)++t.approches;
     t.revenait=revient;
@@ -619,16 +875,24 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     float x=bx-38.f*std::sin(t.approches*1.7f),y=by-24.f*std::cos(t.approches*2.3f);
     if(!enJeu){x=float(s.Paddle.X)*cx;y=-float(s.Paddle.Y)*cy;}
     const bool paire=t.objets[0].genre!=G::Aucun&&t.objets[1].genre!=G::Aucun;
-    const G prefere=jeutrip::prefere(scenario,e.voyages);
+    const G prefere=jeutrip::prefere(scenario,t,e);
     const Objet* voulu=nullptr;
     for(const auto& o:t.objets){
         if(o.genre==G::Aucun||o.passe||(paire&&o.genre!=prefere))continue;
         if(!voulu||o.z<voulu->z)voulu=&o;
     }
-    if(voulu){
-        const float tObjet=(voulu->z-plan)/std::max(1.f,voulu->vitesse+s.Speed);
-        if(tObjet<.9f&&tObjet<tBoule-.12f){x=voulu->x;y=voulu->y;}
+    const Anneau* anneau=nullptr;
+    for(const auto& a:t.anneaux){
+        if(!a.la||a.passe||a.z<=plan)continue;
+        if(!anneau||a.z<anneau->z)anneau=&a;
     }
+    const float tObjet=voulu?(voulu->z-plan)/std::max(1.f,voulu->vitesse):1.e9f;
+    const float tAnneau=anneau&&s.Speed>50.f?(anneau->z-plan)/s.Speed:1.e9f;
+    const bool veutObjet=voulu&&tObjet<.9f&&tObjet<tBoule-.12f;
+    const bool veutAnneau=enJeu&&anneau&&tAnneau<.9f&&tAnneau<tBoule-.12f;
+    if(piloteRencontreTrip(x,y,tBoule)){}
+    else if(veutObjet&&(!veutAnneau||tObjet<=tAnneau)){x=voulu->x;y=voulu->y;}
+    else if(veutAnneau){x=anneau->x;y=anneau->y;}
     if(scenario==RobotPrisme&&revient&&Simulation.loisTrip().vitres>=2&&t.approches%3==0){
         // Une fois sur trois, c'est la jumelle qui renvoie : ma vitre se met en face.
         x=-bx;y=by;
@@ -676,7 +940,7 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
     const float d=demiRaquette(),r=BallRadius;
     const float lx=float(std::max(40.,m.X-r)),ly=float(std::max(40.,m.Y-r)); // course du centre de la boule
     const float rythme=Simulation.loisTrip().rythme;
-    const float relative=s.BallDepthVelocity*rythme-s.Speed;
+    const float relative=s.BallDepthVelocity*rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
     const bool enJeu=!s.bServiceDiffere&&!t.abri;
     const bool vol=enJeu&&!s.bBallStuck;
     const bool revient=vol&&relative<0.f;
@@ -707,7 +971,7 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
     // L'objet : il y va s'il arrive avant la boule, avec le temps de revenir.
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const bool paire=t.objets[0].genre!=G::Aucun&&t.objets[1].genre!=G::Aucun;
-    const G prefere=jeutrip::prefere(scenario,e.voyages);
+    const G prefere=jeutrip::prefere(scenario,t,e);
     const Objet* voulu=nullptr;
     for(const auto& o:t.objets){
         if(o.genre==G::Aucun||o.passe||(paire&&o.genre!=prefere))continue;
@@ -716,19 +980,50 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
     // Quand la boule sera là : elle revient, ou elle va d'abord jusqu'au fond.
     const float allure=std::max(1.f,s.BallDepthVelocity>0.f?s.BallDepthVelocity*rythme:-relative);
     const float tBoule=!vol?1.e9f:revient?s.BallDepth/std::max(1.f,-relative):
-        (kFond-s.BallDepth)/std::max(1.f,relative)+kFond/allure;
+        (t.fond-s.BallDepth)/std::max(1.f,relative)+t.fond/allure;
     int cible=0;
     if(voulu){
-        const float tObjet=(voulu->z-plan)/std::max(1.f,voulu->vitesse+s.Speed);
+        const float tObjet=(voulu->z-plan)/std::max(1.f,voulu->vitesse);
         if(tObjet<1.4f&&tObjet<tBoule-.2f){
             cible=1;
             v.bouleX=voulu->x;v.bouleY=-voulu->y;
             v.profondeur=std::max(0.f,voulu->z-plan);
             v.vitesseX=v.vitesseY=0.f;
-            v.vitesseProfondeur=-(voulu->vitesse+s.Speed);
+            v.vitesseProfondeur=-voulu->vitesse;
             v.portee=d+kRayonObjet;
             v.collee=false;v.enJeu=true;
         }
+    }
+    if(cible==0&&vol&&s.Speed>50.f&&!(rateTrip(scenario)&&revient)){
+        const Anneau* anneau=nullptr;
+        for(const auto& a:t.anneaux){
+            if(!a.la||a.passe||a.z<=plan)continue;
+            if(!anneau||a.z<anneau->z)anneau=&a;
+        }
+        if(anneau){
+            const float tAnneau=(anneau->z-plan)/s.Speed;
+            if(tAnneau<1.5f&&tAnneau<tBoule-.35f){
+                cible=2;
+                v.bouleX=anneau->x;v.bouleY=-anneau->y;
+                v.profondeur=std::max(0.f,anneau->z-plan);
+                v.vitesseX=v.vitesseY=0.f;
+                v.vitesseProfondeur=-s.Speed;
+                v.portee=kPriseAnneau;
+                v.collee=false;v.enJeu=true;
+            }
+        }
+    }
+    // Ce qu'un gardien lui lance, il le pare ; puis il va prendre un charme, ou ce qui flotte vers lui.
+    {
+        const auto& a=t.aventure;const rencontre::Cible* c=nullptr;float quand=1.3f;int quoi=0;
+        const auto regarder=[&](const rencontre::Rencontre& r2,bool danger,float avance,int sorte){
+            if(c||!r2.active())return;
+            for(const auto& k:r2.cibles)if(k.vive()&&(danger?k.danger:k.cadeau)&&k.vz<0.f&&k.z>0.f){const float u=k.z/-k.vz;if(u<quand&&u<tBoule-avance){quand=u;c=&k;quoi=sorte;}}
+        };
+        regarder(a.boss,true,.15f,3);
+        if(!c&&a.choix>1.f&&tBoule>.6f){cible=5;v.bouleX=a.venus%2?kCoteCharme:-kCoteCharme;v.bouleY=0;v.profondeur=150.f;v.vitesseX=v.vitesseY=0.f;v.vitesseProfondeur=-150.f;v.collee=false;v.enJeu=true;}
+        if(cible==0)regarder(a.butin,false,.35f,4);
+        if(c){cible=quoi;v.bouleX=c->x+c->vx*quand;v.bouleY=-(c->y+c->vy*quand);v.profondeur=c->z;v.vitesseX=v.vitesseY=0.f;v.vitesseProfondeur=c->vz;v.portee=d+.7f*c->lx;v.collee=false;v.enJeu=true;}
     }
     // Changer de cible, c'est une nouvelle décision : un instant sans rien
     // suivre, puis son temps de réaction comme pour une nouvelle boule.

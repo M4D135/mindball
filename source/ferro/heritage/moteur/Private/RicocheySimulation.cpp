@@ -539,7 +539,11 @@ void FRicocheySimulation::StepBallPhysics(
     {
         BallSpin = FVector2D::ZeroVector;
     }
+#ifdef RICOCHEY_TRIP
+    const float BallScale = 0.52f + (Trip.actif ? FMath::Min(State.Speed, 500.0f) : State.Speed) * 0.00022f;
+#else
     const float BallScale = 0.52f + State.Speed * 0.00022f;
+#endif
     Ball += BallVelocity * (BallScale * DtBoule);
     if (Ball.X < -0.92f || Ball.X > 0.92f)
     {
@@ -575,7 +579,7 @@ void FRicocheySimulation::StepBallPhysics(
 #endif
     {
 #ifdef RICOCHEY_TRIP
-        if (Trip.actif) BallDepth += BallDepthVelocity * DtBoule - State.Speed * Dt;
+        if (Trip.actif) BallDepth += BallDepthVelocity * DtBoule - LoisTrip::portage(State.Speed) * Dt;
         else
 #endif
         BallDepth += (BallDepthVelocity - State.Speed) * Dt;
@@ -748,7 +752,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     // vaisseau : en avançant, on ne rattrape pas une boule devenue lente.
     const float TargetSpeed = bVolSeul ? Trip.croisiere
         : (Input.bBoost ? 1400.0f : (Input.bAdvance ? Croisiere : 0.0f)) * DifficultySpeed * AllureBoule;
-    const float Acceleration = bVolSeul ? 900.0f : (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
+    const float Acceleration = bVolSeul ? Trip.acceleration : (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
 #else
     const float TargetSpeed = (Input.bBoost ? 1400.0f : (Input.bAdvance ? Croisiere : 0.0f)) * DifficultySpeed;
     const float Acceleration = (Input.bBoost ? 2100.0f : 1300.0f) * DifficultySpeed;
@@ -757,7 +761,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     State.Speed = FMath::FInterpConstantTo(State.Speed, TargetSpeed, Dt, Acceleration);
     if (State.BallDepth > 0.0f && State.BallDepth < 320.0f && State.BallDepthVelocity > 0.0f
 #ifdef RICOCHEY_TRIP
-        && !Trip.abri
+        && !Trip.actif // la boule est emportée avec lui (LoisTrip::portage) : il ne la rattrape jamais
 #endif
         )
     {
@@ -1104,7 +1108,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         {
             // Prisme : une vitre jumelle a renvoyé la boule.
         }
-        else if (Trip.actif && !cheminLibre)
+        else if (Trip.actif && (Trip.filet || !cheminLibre))
         {
             // La boule a fini dans la matière d'une cloison, pas dans le vide :
             // un mur plein n'est jamais traversé, elle y rebondit et repart.
@@ -1112,7 +1116,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.BallDepthVelocity = FMath::Abs(State.BallDepthVelocity);
             ++State.Bounces;
             // Rebond de paroi, sans axe latéral (Aux = 4 : cloison au plan de la vitre).
-            Emit(ERicocheySimEvent::WallBounce, State.Ball, State.BallDepth, 0.6f, false, 4);
+            Emit(ERicocheySimEvent::WallBounce, State.Ball, State.BallDepth, 0.6f, false, cheminLibre ? 5 : 4);
         }
 #endif
         else
@@ -1158,7 +1162,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.ComboTimer = 0.0f;
             Emit(ERicocheySimEvent::PaddleMiss, Traversee, 0.0f, 1.0f);
             State.bServiceDiffere = true;
-            Trip.attente = 1.0f;
+            Trip.attente = Trip.pause;
             State.Ball = PositionServiceRaquette();
             State.BallDepth = 1.0f;
             State.BallDepthVelocity = 0.0f;

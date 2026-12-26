@@ -86,25 +86,33 @@ struct Recette {
     float desaccord = 0, creux = 0, vibrato = 0;
     float echo = 0, ressort = 0;
     int attente = 0;
+    float hp = 0;        // passe-haut optionnel (Hz, 0 : inactif -> identique à l'original)
+    float vibHz = 5.1f;  // vitesse du vibrato (Hz)
+    uint8_t timbre = 0;  // 0 : original, 1 : cuivre chaud (attaque soufflée, saturation douce)
 };
 struct Tenue {
     bool actif = false;
     int retard = 0, age = 0, attaque = 1, tenue = 0, relache = 1, glisse = 1;
-    float pas1 = 0, pas2 = 0, ph1 = 0, ph2 = .37f, creux = 0, vibrato = 0, phV = 0;
+    float pas1 = 0, pas2 = 0, ph1 = 0, ph2 = .37f, creux = 0, vibrato = 0, phV = 0, vibPas = 5.1f / kFe;
     float force = 0, pG = 0, pD = 0, echo = 0, ressort = 0, crypte = 0;
-    float aA = 0, aB = 0, l1 = 0, l2 = 0;
+    float aA = 0, aB = 0, l1 = 0, l2 = 0, aHp = 0, hpE = 0;
+    uint8_t timbre = 0;
+    uint32_t s = 0x51A7BEEFu;
 
     void lancer(const Recette& r) {
         actif = true; retard = r.attente; age = 0;
         attaque = std::max(1, int(r.attaque * kFe)); tenue = std::max(0, int(r.tenue * kFe));
         relache = std::max(1, int(r.relache * kFe)); glisse = std::max(1, int(r.glisse * kFe));
         pas1 = r.f / kFe; pas2 = r.desaccord > 0.f ? r.f * (1.f + r.desaccord) / kFe : 0.f;
-        ph1 = 0.f; ph2 = .37f; creux = r.creux; vibrato = r.vibrato; phV = 0.f;
+        ph1 = 0.f; ph2 = .37f; creux = r.creux; vibrato = r.vibrato; phV = 0.f; vibPas = r.vibHz / kFe;
         force = r.force * (pas2 > 0.f ? .6f : 1.f);
         const float a = std::clamp(r.pan, -1.f, 1.f);
         pG = std::sqrt(.5f * (1.f - a)); pD = std::sqrt(.5f * (1.f + a));
         echo = r.echo; ressort = r.ressort; crypte = 0.f;
         aA = pole(std::min(r.coupeA, 16000.f)); aB = pole(std::min(r.coupeB, 16000.f)); l1 = l2 = 0.f;
+        aHp = r.hp > 0.f ? pole(std::min(r.hp, 4000.f)) : 0.f; hpE = 0.f;
+        timbre = r.timbre;
+        s = uint32_t(r.f * 131.f) ^ 0x51A7BEEFu;
     }
     float pas() {
         if (retard > 0) { --retard; return 0.f; }
@@ -118,24 +126,32 @@ struct Tenue {
         }
         float v = 1.f;
         if (vibrato > 0.f) {
-            phV += 5.1f / kFe; if (phV >= 1.f) phV -= 1.f;
+            phV += vibPas; if (phV >= 1.f) phV -= 1.f;
             v += vibrato * std::sin(kTau * phV) * std::min(1.f, float(age) * (1.f / (.22f * kFe)));
         }
         ph1 += pas1 * v; if (ph1 >= 1.f) ph1 -= 1.f;
         float x = scie(ph1, pas1);
         if (pas2 > 0.f) { ph2 += pas2 * v; if (ph2 >= 1.f) ph2 -= 1.f; x += scie(ph2, pas2); }
         if (creux > 0.f) { float q = ph1 + .5f; if (q >= 1.f) q -= 1.f; x -= creux * scie(q, pas1); }
+        if (timbre == 1 && age < int(.09f * kFe)) { // léger souffle de cuivre à l'embouchure
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+            const float att = 1.f - float(age) * (1.f / (.09f * kFe));
+            x += .18f * att * att * float(int32_t(s)) * (1.f / 2147483648.f);
+        }
         const float a = aA + (aB - aA) * std::min(1.f, float(age) / float(glisse));
         l1 += a * (x - l1); l2 += a * (l1 - l2);
+        float y = timbre == 1 ? 1.30f * sature(1.18f * l2) : l2;
+        if (aHp > 0.f) { hpE += aHp * (y - hpE); y -= hpE; }
         ++age;
-        return force * e * l2;
+        return force * e * y;
     }
 };
 
 // Percussions : grosse caisse, coup de cercle, charleston, tom, coup sourd ;
-// cœur (un seul des deux bruits, « ton » donne sa hauteur) et grand tambour de peau.
+// cœur (un seul des deux bruits, « ton » donne sa hauteur), grand tambour de peau,
+// et timbres roots/nyabinghi (Timbale, CercleRoots).
 struct Frappe {
-    enum Type : uint8_t { Rien, Caisse, Cercle, Charley, Ouvert, Tom, Sourd, Coeur, Tambour };
+    enum Type : uint8_t { Rien, Caisse, Cercle, Charley, Ouvert, Tom, Sourd, Coeur, Tambour, Timbale, CercleRoots };
     Type type = Rien;
     int retard = 0, age = 0, fin = 0;
     float force = 0, pG = 0, pD = 0, echo = 0, ressort = 0, crypte = 0, ton = 0;
@@ -157,6 +173,8 @@ struct Frappe {
             case Sourd: k1 = chute(.20f); k2 = chute(.07f); k3 = chute(.085f); fin = int(1.05f * kFe); break;
             case Coeur: k1 = chute(.060f); k2 = chute(.045f); k3 = chute(.030f); fin = int(.36f * kFe); break;
             case Tambour: k1 = chute(.42f); k2 = chute(.055f); k3 = chute(.030f); fin = int(1.9f * kFe); break;
+            case Timbale: k1 = chute(.14f); k2 = chute(.024f); k3 = chute(.009f); fin = int(.52f * kFe); break;
+            case CercleRoots: k1 = chute(.012f); k2 = chute(.036f); k3 = chute(.011f); fin = int(.18f * kFe); break;
             default: fin = 1; break;
         }
     }
@@ -213,6 +231,21 @@ struct Frappe {
                 x = std::sin(kTau * ph) * e1 + .42f * std::sin(kTau * ph2) * e1 * e1 + 1.1f * f1 * e3;
                 break;
             }
+            case Timbale: { // fût métallique accordé, attaque claquante pour l'écho roots
+                ph += ton * (1.f + .34f * e2) / kFe; if (ph >= 1.f) ph -= 1.f;
+                ph2 += ton * 1.61f * (1.f + .18f * e2) / kFe; if (ph2 >= 1.f) ph2 -= 1.f;
+                const float b = bruit(); f1 += .48f * (b - f1); f2 += .15f * (b - f2);
+                x = .78f * std::sin(kTau * ph) * e1 + .30f * std::sin(kTau * ph2) * e1 * e1 + .42f * (f1 - f2) * e3;
+                break;
+            }
+            case CercleRoots: { // coup de baguette sec sur le bord de caisse claire (cross-stick boisé)
+                ph += 1960.f / kFe; if (ph >= 1.f) ph -= 1.f;
+                ph2 += 590.f / kFe; if (ph2 >= 1.f) ph2 -= 1.f;
+                const float b = bruit(); f1 += .65f * (b - f1); f2 += .18f * (b - f2);
+                attaque = std::min(1.f, float(age) * (1.f / 20.f));
+                x = .62f * std::sin(kTau * ph) * e1 + .46f * std::sin(kTau * ph2) * e2 + .52f * (f1 - f2) * e3;
+                break;
+            }
             default: break;
         }
         e1 *= k1; e2 *= k2; e3 *= k3;
@@ -225,24 +258,43 @@ struct Frappe {
 // Basse ronde, une seule voix : sinus et deux harmoniques pour qu'elle
 // s'entende aussi sur de petits haut-parleurs. Les notes se lient sans clic.
 struct Basse {
-    float ph = 0, f = 55, cible = 55, env = 0, force = 0, lp = 0, declin = 1;
+    float ph = 0, f = 55, cible = 55, env = 0, force = 0, lp = 0, lp2 = 0, declin = 1;
     int reste = 0;
+    uint8_t style = 0; // 0 : cabane (original exact), 1 : roots, 2 : sound-system
     // extinction : secondes pour que la note s'éteigne d'elle-même (0 : elle tient).
-    void note(float hauteur, int duree, float intensite, float extinction = 0.f) {
+    void note(float hauteur, int duree, float intensite, float extinction = 0.f, uint8_t st = 0) {
         cible = hauteur; if (env < .02f) f = hauteur;
         reste = duree; force = intensite; declin = extinction > 0.f ? chute(extinction) : 1.f;
+        style = st;
     }
     float pas(float retenue) {
-        f += (cible - f) * .0035f;
+        if (style == 0) {
+            f += (cible - f) * .0035f;
+            ph += f / kFe; if (ph >= 1.f) ph -= 1.f;
+            force *= declin;
+            const float but = reste > 0 ? force : 0.f;
+            env += (but - env) * (but > env ? .0045f : .0011f);
+            if (reste > 0) --reste;
+            const float s = std::sin(kTau * ph), c = std::cos(kTau * ph);
+            const float x = s + .30f * (2.f * s * c) + .11f * s * (3.f - 4.f * s * s);
+            lp += .055f * (1.25f * sature(x) - lp); // autour de 430 Hz : rond, sans souffle
+            return env * lp * (1.f - .6f * retenue);
+        }
+        // Basse roots / sound-system : attaque douce, très ronde, dominante entre 45 et 110 Hz.
+        f += (cible - f) * (style == 2 ? .0024f : .0028f);
         ph += f / kFe; if (ph >= 1.f) ph -= 1.f;
         force *= declin;
         const float but = reste > 0 ? force : 0.f;
-        env += (but - env) * (but > env ? .0045f : .0011f);
+        env += (but - env) * (but > env ? .0020f : .00085f);
         if (reste > 0) --reste;
         const float s = std::sin(kTau * ph), c = std::cos(kTau * ph);
-        const float x = s + .30f * (2.f * s * c) + .11f * s * (3.f - 4.f * s * s);
-        lp += .055f * (1.25f * sature(x) - lp); // autour de 430 Hz : rond, sans souffle
-        return env * lp * (1.f - .6f * retenue);
+        const float h2 = style == 2 ? .18f : .22f, h3 = style == 2 ? .04f : .06f;
+        const float x = s + h2 * (2.f * s * c) + h3 * s * (3.f - 4.f * s * s);
+        const float drv = style == 2 ? 1.48f : 1.32f, cut = style == 2 ? .028f : .036f;
+        lp += cut * (drv * sature(x) - lp);
+        lp2 += cut * (lp - lp2);
+        const float poids = style == 2 ? 1.24f : 1.12f;
+        return env * lp2 * poids * (1.f - .52f * retenue);
     }
 };
 

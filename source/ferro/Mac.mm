@@ -136,17 +136,21 @@ static id<MTLLibrary> shader(id<MTLDevice> d,NSString* nom,MTLCompileOptions* op
     if(!lib) throw std::runtime_error(err.localizedDescription.UTF8String);
     return lib;
 }
-static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib,NSString* vs,NSString* fs,bool melange,MTLPixelFormat format=MTLPixelFormatBGRA8Unorm_sRGB,NSUInteger echantillons=1,bool couleur=true,int matiere=-1){
+// Une fonction de nuanceur ; les constantes que rien ne fixe restent facultatives.
+static id<MTLFunction> fonction(id<MTLLibrary> lib,NSString* nom,MTLFunctionConstantValues* valeurs=nil){
+    NSError* err=nil;
+    auto f=[lib newFunctionWithName:nom constantValues:valeurs?:[MTLFunctionConstantValues new] error:&err];
+    if(!f)throw std::runtime_error([NSString stringWithFormat:@"%@ : %@",nom,err.localizedDescription?:@"fonction absente"].UTF8String);
+    return f;
+}
+static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib,NSString* vs,NSString* fs,bool melange,MTLPixelFormat format=MTLPixelFormatBGRA8Unorm_sRGB,NSUInteger echantillons=1,bool couleur=true,int matiere=-1,MTLFunctionConstantValues* valeurs=nil){
     auto d=[MTLRenderPipelineDescriptor new];
-    d.vertexFunction=[lib newFunctionWithName:vs];
-    if(![fs isEqualToString:@"surface"])d.fragmentFunction=[lib newFunctionWithName:fs];
-    else{
-        auto valeurs=[MTLFunctionConstantValues new];
+    d.vertexFunction=fonction(lib,vs);
+    if([fs isEqualToString:@"surface"]){
+        if(!valeurs)valeurs=[MTLFunctionConstantValues new];
         [valeurs setConstantValue:&matiere type:MTLDataTypeInt atIndex:0];
-        NSError* err=nil;
-        d.fragmentFunction=[lib newFunctionWithName:fs constantValues:valeurs error:&err];
-        if(!d.fragmentFunction)throw std::runtime_error(err.localizedDescription.UTF8String);
     }
+    d.fragmentFunction=fonction(lib,fs,valeurs);
     d.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;d.rasterSampleCount=echantillons;
     auto c=d.colorAttachments[0];c.pixelFormat=format;c.blendingEnabled=melange;
     c.writeMask=couleur?MTLColorWriteMaskAll:MTLColorWriteMaskNone;
@@ -160,8 +164,10 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
 // Image des trips : tampon envoyé aux nuanceurs, chargement de leurs fichiers.
 #include "essai/trip/ImageTrip.hpp"
 #include "essai/trip/Avertissement.hpp"
+#include "essai/trip/Lieux.hpp"
 #include "essai/trip/NuanceursTrip.hpp"
 #include "essai/trip/Garde.hpp"
+#include "essai/trip/Perception.hpp"
 #include "essai/trip/Solidite.hpp"
 #endif
 #ifdef RICOCHEY_ESSAI
@@ -171,6 +177,7 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
 #include <map>
 #include <string>
 #include "essai/trip/DessinTrip.hpp"
+#include "essai/trip/DessinRencontre.hpp"
 #include "essai/trip/RelaisSon.hpp"
 #include "essai/trip/Carnet.hpp"
 #endif
@@ -455,7 +462,8 @@ struct PorteGPU {
     id<MTLComputePipelineState> halo;
 #ifdef RICOCHEY_TRIP
     // Passes plein écran des trips (essai/trip/Voile.metal).
-    id<MTLRenderPipelineState> presencesTrip[6], voileTrip, rideauTrip,cadreVif, solideFondu, solideFonduReflet;
+    id<MTLRenderPipelineState> voileTrip, rideauTrip, objetTrip, cadreVif, solideFondu, solideFonduReflet, quitteTrip;
+    bool avecLieux;
     id<MTLTexture> sceneZ, sceneVoile, presencesHDR, presencesZ;
 #endif
     id<MTLTexture> sceneHDR, haloHDR, refletHDR, refletZ, sceneMulti, sceneMultiZ;
@@ -492,6 +500,7 @@ struct PorteGPU {
     std::vector<double> marqueTrip;    // ce dont ce dessin dépend
     std::shared_ptr<imagetrip::Suivi> suiviTrip; // ce que la carte graphique et l'écran répondent
     imagetrip::Garde gardeTrip;        // contre les éclairs, sur l'image finie
+    imagetrip::Perception perceptionTrip; // transformation de perception selon le produit
     imagetrip::Cibles ciblesTrip;      // les images de travail de chaque marche de l'image souple
     souplesse::Regle soupleTrip;
     std::array<double,5> situationTrip; // écran, taille de la vue, plein écran en cours, définition : un changement fait taire la règle
@@ -501,7 +510,6 @@ struct PorteGPU {
     double chargeeTrip;                // heure de la dernière texture lue sur le disque
     BOOL departSonTrip;                // une partie est lancée, son ouverture attend la première image qui avance
     journal::Cause entreeTrip;         // qui a agi en dernier : la cause d'une pause, pour le journal de séance
-    BOOL rejoueTrip;                   // le départ en cours est la reprise d'une ouverture interrompue
     int flecheTrip;                    // la flèche de la souris : 0 visible, 1 cachée sauf au bouton de pause, 2 cachée
 #endif
     double ancien,reste;
@@ -559,6 +567,15 @@ struct PorteGPU {
     if(cronus90MetalQA)return 1u+unsigned(posesCronus90QA.size());
     if(demoMetalQA)return 2u+unsigned(capturesDemoQA.size()); // Titre, prises, retour automatique.
     return rythmeMetalQA?1u+unsigned(posesRythmeQA.size()):0u;
+}
+#endif
+#ifdef RICOCHEY_TRIP
+// Les programmes du lieu où l'on est, et celui du ciel qu'on quitte (essai/trip/Lieux.hpp).
+- (void)poserLieu:(const trip::Etat&)e confort:(bool)confort {
+    auto& tous=imagetrip::lieux();const auto& p=tous.surface(e);const auto* q=tous.quitte(e,confort);
+    rendu=p.rendu;transparent=p.transparent;renduReflet=p.renduReflet;refletTransparent=p.refletTransparent;
+    for(int m=0;m<4;++m){renduMatiere[m]=p.renduMatiere[m];refletMatiere[m]=p.refletMatiere[m];}
+    solideFondu=p.solideFondu;solideFonduReflet=p.solideFonduReflet;quitteTrip=q?q->quitte:nil;tous.calme(confort);voileTrip=tous.voile(e,confort);
 }
 #endif
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)essai{
@@ -766,6 +783,7 @@ struct PorteGPU {
     erreurGPU=std::make_shared<std::atomic_bool>(false);
 #ifdef RICOCHEY_TRIP
     suiviTrip=std::make_shared<imagetrip::Suivi>();
+    etat.langue=FRicocheyUserSettings::LanguageIndex=avertissement::langue(); // celle de macOS : aucun réglage à chercher
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     auto env=NSProcessInfo.processInfo.environment;
@@ -962,28 +980,48 @@ struct PorteGPU {
     // Les trois matériaux couvrent l'essentiel des pixels du corridor.
     // Les shader variants écartent les chemins des autres matériaux sans
     // raccourcir ni déplacer les passages HDR, reflets, MSAA et halo.
+#ifdef RICOCHEY_TRIP
+    avecLieux=[jeu.functionNames containsObject:@"voileSommet"];
+    if(avecLieux){
+        if(optionsJeu||!imagetrip::lieux().ouvert())imagetrip::lieux().ouvrir(gpu,jeu,echantillons,variantesMatiere);
+        rencontre::dessins().ouvrir(gpu,echantillons,NSProcessInfo.processInfo.environment[@"RICOCHEY_TRIP_NUANCEURS"]);
+        [self poserLieu:trip::Etat{} confort:false];
+    }else{
+#endif
     if(variantesMatiere)for(int matiere=0;matiere<3;++matiere){
         renduMatiere[matiere]=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,echantillons,true,matiere);
         refletMatiere[matiere]=echantillons==1?renduMatiere[matiere]:
             programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,1,true,matiere);
     }
     rendu=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,echantillons);
+#ifdef RICOCHEY_TRIP
+    }
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(volume)renduVolume=programme(gpu,jeu,@"tunnelVolume",@"surface",false,MTLPixelFormatRGBA16Float,echantillons);
+#endif
+#ifdef RICOCHEY_TRIP
+    if(!avecLieux){
 #endif
     transparent=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,echantillons);
     renduReflet=echantillons==1?rendu:programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float);
     refletTransparent=echantillons==1?transparent:programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float);
+#ifdef RICOCHEY_TRIP
+    }
+#endif
     masqueObstacle=programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,echantillons,false);
 #ifdef RICOCHEY_TRIP
-    imagetrip::pipelinesVoile(gpu,jeu,presencesTrip,voileTrip);
+    perceptionTrip.preparer(gpu,jeu);
+    if(!avecLieux){
     // Les obstacles ont leur propre programme : leur matière (essai/trip/Murs.metal) alourdirait celui de tout le reste.
     renduMatiere[scene::Obstacle]=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,echantillons,true,scene::Obstacle);
     refletMatiere[scene::Obstacle]=programme(gpu,jeu,@"tunnel",@"surface",false,MTLPixelFormatRGBA16Float,1,true,scene::Obstacle);
     solideFondu=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,echantillons,true,scene::Obstacle);
     solideFonduReflet=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,1,true,scene::Obstacle);
+    }
     cadreVif=programme(gpu,jeu,@"tunnel",@"cadreVif",false,MTLPixelFormatRGBA16Float,echantillons);
     if(voileTrip)rideauTrip=programme(gpu,jeu,@"tunnel",@"rideauPixel",true,MTLPixelFormatRGBA16Float,echantillons);
+    if([jeu.functionNames containsObject:@"objetPixel"])objetTrip=programme(gpu,jeu,@"tunnel",@"objetPixel",true,MTLPixelFormatRGBA16Float,echantillons);
 #endif
     masqueReflet=echantillons==1?masqueObstacle:programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,1,false);
 #ifdef RICOCHEY_VIRAGES_LOCAL
@@ -1420,6 +1458,9 @@ struct PorteGPU {
             retenirA|=p.a;retenirB|=p.b;
             [self agir:{A::Pause}];return;
         }
+#ifdef RICOCHEY_TRIP
+        if(a&&[self clicSortieTrip]){retenirA=true;return;} // A passe l'ouverture, comme un clic
+#endif
         if(visee)manetteActive=YES;
         manetteAvance=p.avanceBis||(p.a&&!retenirA);
         manetteBoost=p.boostBis||(p.b&&!retenirB);
@@ -1427,6 +1468,10 @@ struct PorteGPU {
     }
 #ifdef RICOCHEY_TRIP
     if(etat.avertissement){[self manetteAvertissement:naviguer?direction:0 valider:a retour:b||pause];return;}
+#endif
+#ifdef RICOCHEY_TRIP
+    // La fin : un appui parti juste avant ne relance rien, comme à la souris (clicFinTrip).
+    if((a||b)&&partie.enTrip()&&depart==E::Fin&&CACurrentMediaTime()-finTrip<=.45)return;
 #endif
     if(b||(pause&&depart==E::Pause)){
         menu.effacerFocus();
@@ -1451,6 +1496,9 @@ struct PorteGPU {
         if(choix.action!=A::Aucune)[self agir:choix];
         else if(depart==E::Titre)[self agir:etat.confirmerVol()];
         else if(depart==E::Pause)[self agir:{A::Reprendre}];
+#ifdef RICOCHEY_TRIP
+        else if(partie.enTrip()&&depart==E::Fin)[self agir:{A::Rejouer}];
+#endif
     }
 }
 -(void)mettreManette {
@@ -1879,7 +1927,7 @@ struct PorteGPU {
     [self mettreSouris:e];
 #ifdef RICOCHEY_TRIP
     entreeTrip=journal::Cause::Souris;
-    if([self clicFinTrip]||[self clicSortieTrip])return;
+    if([self clicFinTrip:e]||[self clicSortieTrip])return;
 #endif
     const auto p=[self convertPoint:e.locationInWindow fromView:nil];
     auto c=menu.presser(p.x,p.y);
@@ -2013,6 +2061,9 @@ struct PorteGPU {
         if(choix.action==A::Aucune)return false;
         [self agir:choix];return true;
     };
+#ifdef RICOCHEY_TRIP
+    [self codeTrip:e];
+#endif
     switch(e.keyCode){
         case 48: // Tab / Maj+Tab, uniquement dans les écrans de commande.
             if(!e.isARepeat)menu.tabuler(etat.ecran,mod&NSEventModifierFlagShift?-1:1,etat.vol);
@@ -3641,6 +3692,7 @@ struct PorteGPU {
             // Les objets du trip et les vitres jumelles, avec les formes du jeu.
             const bool astralTrip=imagetrip::astral(partie.enTrip());
             jeutrip::dessiner(sceneJeu,partie);
+            jeutrip::viderCouloir(sceneJeu,partie);
             // Pendant un trip, une seule onde : celle du renvoi. Les ondes d'impact
             // du jeu (rebonds sur les parois) se taisent, sinon le couloir bouge
             // aussi pendant que la boule revient.
@@ -3854,8 +3906,10 @@ struct PorteGPU {
             // Image des trips : l'état unique est lu ici, une fois par image, puis
             // envoyé aux nuanceurs. Pendant un trip c'est lui qui transforme le
             // couloir : la vision chronométrée de la capsule se tait.
+            if(partie.enTrip()&&!imagetrip::pasFixe()&&trip::finie(trip::courant()))trip::vivreMatin(trip::courant(),float(dt));
             const auto& etatTrip=trip::courant();
-            const bool tripRelief=imagetrip::relief(etatTrip,etat.confort);
+            if(avecLieux){imagetrip::lieux().preparer(etatTrip);[self poserLieu:etatTrip confort:etat.confort];}
+            const bool tripRelief=imagetrip::relief(etatTrip);
             const float doseCapsule=imagetrip::enTrip(etatTrip)?0.f:effetsVisuels.doseCapsule(etat.confort);
             float bouleTrip[4]{},vitreTrip[4]{sceneJeu.reflet.raquette.x,sceneJeu.reflet.raquette.y,
                 float(partie.etat().Travel)+FRicocheyOriginalArtSpec::PaddleDepth,partie.demiRaquette()};
@@ -3867,7 +3921,7 @@ struct PorteGPU {
                 bouleTrip[0]=o.pose.centre.x;bouleTrip[1]=o.pose.centre.y;bouleTrip[2]=o.pose.centre.z;
                 bouleTrip[3]=.5f*o.pose.taille.x;break;
             }
-            const bool tripEnvolPlein=imagetrip::envolPlein(etatTrip,etat.confort);
+            const bool tripEnvolPlein=imagetrip::envolPlein(etatTrip,etat.confort)||imagetrip::couloirCache(etatTrip,etat.confort);
             auto tamponTrip=imagetrip::tampon(etatTrip,imagetrip::battement(dernierTempsMusical,
                 derniereMesureMusicale,intensiteTempo,etatTrip.genre),etat.confort,bouleTrip,vitreTrip,
                 2.f*sceneJeu.vue.monde.y/std::max(1.f,sceneJeu.vue.projection.z*float(h)),
@@ -3877,6 +3931,7 @@ struct PorteGPU {
                 tamponTrip.tour[0]=tour.x;tamponTrip.tour[1]=tour.y;tamponTrip.tour[2]=tour.z;tamponTrip.tour[3]=tour.age;
             }
             imagetrip::cloisons(tamponTrip,sceneJeu,partie.jeuTrip());
+            jeutrip::signaler(tamponTrip,partie);
 #else
             constexpr bool tripRelief=false;
             const float doseCapsule=effetsVisuels.doseCapsule(etat.confort);
@@ -4279,7 +4334,7 @@ struct PorteGPU {
             int variante=-1;
             for(const auto& o:sceneJeu.objets){
                 const int mat=int(o.pose.centre.w);
-                if(mat==scene::Verre||mat==scene::Fissure||o.pose.teinte.w<1.f)continue;
+                if(mat==scene::Verre||mat==scene::Fissure||mat==scene::ObjetTrip||o.pose.teinte.w<1.f)continue;
                 if(miroir&&(mat==scene::Sol||mat==scene::Cadre))continue;
 #ifdef RICOCHEY_TRIP
                 // Envol installé : le couloir entier montrerait l'autre monde,
@@ -4355,6 +4410,17 @@ struct PorteGPU {
                 [enc setRenderPipelineState:miroir?refletTransparent:transparent];
                 [enc setDepthStencilState:profondeurEgale];dessiner(*o);
             }
+#ifdef RICOCHEY_TRIP
+            // On se pose dans un trip : là où il n'est pas encore construit, le ciel du vol quitté, par le programme de son lieu.
+            if(!miroir&&quitteTrip){
+                [enc setRenderPipelineState:quitteTrip];[enc setDepthStencilState:profondeurEgale];
+                for(const auto& o:sceneJeu.objets){
+                    const int mat=int(o.pose.centre.w);
+                    if((mat<=scene::Obstacle||mat==scene::Fer||mat==scene::Ligne||mat==scene::FondTrip)&&o.pose.teinte.w>.004f)dessiner(o);
+                }
+                [enc setRenderPipelineState:rendu];[enc setDepthStencilState:profondeur];
+            }
+#endif
 #ifdef RICOCHEY_ESSAI
             if(partie.essai())cristaux.dessiner(enc,miroir);
 #endif
@@ -4372,6 +4438,12 @@ struct PorteGPU {
                 if(rideauTrip&&!tripEnvolPlein)for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::RideauTrip){
                     [enc setRenderPipelineState:rideauTrip];[enc setDepthStencilState:verre];dessiner(o);
                 }
+                // Les objets des trips (essai/trip/Objets.metal) : profondeur testée et écrite pour que la boule reste devant.
+                if(objetTrip)for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::ObjetTrip){
+                    [enc setRenderPipelineState:objetTrip];[enc setDepthStencilState:verre];dessiner(o);
+                }
+                // Le gardien et ce qui flotte vers la vitre (essai/trip/rencontres).
+                jeutrip::dessinerRencontres(enc,profondeur,partie,sceneJeu,etat.confort);
 #endif
                 [enc setRenderPipelineState:transparent];[enc setDepthStencilState:verre];
                 if(familleSas!=vitrailvortex::Aucune){
@@ -4502,19 +4574,24 @@ struct PorteGPU {
             }
 #ifdef RICOCHEY_TRIP
             // Ce qui flotte dans l'air et ce qui passe sur l'image a besoin de la distance du décor.
-            const bool avecVoile=voileTrip&&imagetrip::voile(etatTrip,astralTrip); // sans pipeline : témoin « non »
-            if(avecVoile){
+            const bool avecVoile=voileTrip&&imagetrip::voile(etatTrip,astralTrip)&&!jeutrip::dansSalle(partie); // sans pipeline : témoin « non »
+            // Le garde-fou aussi : il ne fait filer que les parois, pas ce qui se tient devant.
+            const bool avecFond=avecVoile||!imagetrip::film(etatTrip);
+            if(avecFond){
+                auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:w height:h mipmapped:NO];
+                d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
                 if(!sceneZ){
-                    auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:w height:h mipmapped:NO];
-                    d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
                     sceneZ=[self.device newTextureWithDescriptor:d];
+                    bitume::verifier(sceneZ,"Profondeur de la scène indisponible");
+                }
+                if(avecVoile&&!sceneVoile){
                     d.pixelFormat=MTLPixelFormatRGBA16Float;
                     sceneVoile=[self.device newTextureWithDescriptor:d];
                     d.width=std::max<NSUInteger>(1,w/2);d.height=std::max<NSUInteger>(1,h/2);
                     presencesHDR=[self.device newTextureWithDescriptor:d];
                     d.pixelFormat=MTLPixelFormatR32Float;
                     presencesZ=[self.device newTextureWithDescriptor:d];
-                    bitume::verifier(sceneZ&&sceneVoile&&presencesHDR&&presencesZ,"Surfaces du voile indisponibles");
+                    bitume::verifier(sceneVoile&&presencesHDR&&presencesZ,"Surfaces du voile indisponibles");
                 }
                 if(echantillons>1){
                     jeuPass.depthAttachment.resolveTexture=sceneZ;
@@ -4539,9 +4616,11 @@ struct PorteGPU {
                 const float part=imagetrip::partPresences(etatTrip,etat.confort);
                 tamponTrip.feu[2]=std::max(1.f,std::floor(presencesHDR.width*part));
                 tamponTrip.feu[3]=std::max(1.f,std::floor(presencesHDR.height*part));
+                const auto fige=imagetrip::lieux().figer(cmd,etatTrip,etat.confort,&sceneJeu.vue,sizeof sceneJeu.vue,&tamponTrip,sizeof tamponTrip);
                 auto e=[cmd renderCommandEncoderWithDescriptor:passe];
+                if(fige.commun){[e setFragmentBuffer:fige.commun offset:0 atIndex:2];[e setFragmentTexture:fige.lieu atIndex:4];[e setFragmentTexture:fige.lui atIndex:5];}
                 [e setViewport:MTLViewport{0,0,tamponTrip.feu[2],tamponTrip.feu[3],0,1}];
-                [e setRenderPipelineState:presencesTrip[int(imagetrip::genrePresences(etatTrip,etat.confort))]];
+                [e setRenderPipelineState:imagetrip::lieux().presences(etatTrip,int(imagetrip::genrePresences(etatTrip,etat.confort)))];
                 [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
                 [e setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:1];
                 [e setFragmentTexture:sceneZ atIndex:0];
@@ -4553,6 +4632,7 @@ struct PorteGPU {
                 passe.colorAttachments[0].storeAction=MTLStoreActionStore;
                 e=[cmd renderCommandEncoderWithDescriptor:passe];
                 [e setRenderPipelineState:voileTrip];
+                if(fige.commun)[e setFragmentBuffer:fige.commun offset:0 atIndex:2];
                 [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
                 [e setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:1];
                 [e setFragmentTexture:sceneHDR atIndex:0];[e setFragmentTexture:sceneZ atIndex:1];
@@ -4561,6 +4641,8 @@ struct PorteGPU {
                 [e endEncoding];
                 imageFinale=sceneVoile;
             }
+            imageFinale=perceptionTrip.passer(cmd,imageFinale,sceneJeu.vue,tamponTrip,etatTrip,etat.confort,
+                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images);
 #endif
             auto c=[cmd computeCommandEncoder];
             [c setComputePipelineState:halo];
@@ -4642,11 +4724,11 @@ struct PorteGPU {
                 {ox,oy,partie.temps(),onde.w+optiqueForte},optique,masques.zones,cadres,sas};
             static_assert(sizeof(reglage)==15*sizeof(scene::V));
 #ifdef RICOCHEY_TRIP
-            gardeTrip.passer(cmd,imageFinale,haloHDR,&reglage,sizeof reglage,sceneJeu,float(sortieQA.width)/float(sortieQA.height),
+            gardeTrip.passer(cmd,imageFinale,haloHDR,&reglage,sizeof reglage,imagetrip::film(trip::courant())?nil:sceneZ,sceneJeu,float(sortieQA.width)/float(sortieQA.height),
                 float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images,etat.confort,partie.etat().bBallStuck,imagetrip::film(trip::courant()));
             enc=[cmd renderCommandEncoderWithDescriptor:pass];
             [enc setFragmentBytes:&gardeTrip.u length:sizeof gardeTrip.u atIndex:3];[enc setFragmentTexture:gardeTrip.correction atIndex:2];
-            [enc setFragmentTexture:gardeTrip.forces atIndex:3];
+            [enc setFragmentTexture:gardeTrip.forces atIndex:3];[enc setFragmentTexture:sceneZ atIndex:4];
 #endif
             [enc setDepthStencilState:sansProfondeur];[enc setRenderPipelineState:etalonnage];
             [enc setVertexBytes:rect length:sizeof rect atIndex:0];
@@ -4668,7 +4750,7 @@ struct PorteGPU {
         if(!sansTableauQA&&verreui::diffusion(etat.ecran>=E::Pause,etat.confort,etat.reduireTransparence)){
             const bool portrait=a.height>a.width;
 #ifdef RICOCHEY_TRIP
-            const auto panneau=verreui::dialogue(portrait,partie.enTrip()&&etat.ecran==E::Pause);
+            const auto panneau=verreui::dialogue(portrait,partie.enTrip()&&etat.ecran==E::Pause,partie.enTrip()&&etat.ecran==E::Fin,partie.enTrip()&&etat.ecran==E::Fin&&trip::courant().matin);
 #else
             const auto panneau=verreui::dialogue(portrait);
 #endif
@@ -4697,6 +4779,7 @@ struct PorteGPU {
             const auto& e=trip::courant();
             marque={double(w),double(h),double(etat.ecran),double(etat.confort),double(etat.reduireTransparence),
                 double(etat.pleineDefinition),double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),double(e.voyages),double(trip::horsJeu(e))};
+            jeutrip::marquer(marque,partie.jeuTrip().aventure,trip::horsJeu(trip::courant()));
             for(double x:menu.marque())marque.push_back(x);
         }
         auto image=affichageTrip;

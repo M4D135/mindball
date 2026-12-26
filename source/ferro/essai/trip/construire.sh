@@ -53,7 +53,7 @@ xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S "${objets[@]}" "$semi
 r="$app/Resources"
 cp "$f/ressources/"{Ricochey.icns,Pont-R01.jpg} "$r/"
 cp "$f/moteur/"{Jeu,Composition}.metal "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
-for m in "$f"/essai/trip/*.metal; do [ -e "$m" ] && cp "$m" "$r/"; done
+for m in "$f"/essai/trip/*.metal "$f"/essai/trip/rencontres/*.metal; do [ -e "$m" ] && cp "$m" "$r/"; done
 find "$heritage/ressources/Surfaces" -type f \( -name '*_BC.png' -o -name '*_N.png' \) -print0 |
 while IFS= read -r -d '' image; do
     dest="$r/Surfaces/${image##*/}"
@@ -76,8 +76,8 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>Ricochey Trip</string>
 <key>CFBundleIconFile</key><string>Ricochey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.1</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

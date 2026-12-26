@@ -1,0 +1,18 @@
+#include "../Bonus.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+using namespace bonus;
+#define VRAI(c) do { if (!(c)) { std::printf("ÉCHEC ligne %d : %s\n", __LINE__, #c); std::exit(1); } } while (0)
+int main() {
+    { Etat b; const Reglages r = reglages(b); VRAI(r.vitre == 1 && r.rythme == 1 && r.avance == 1 && r.boule == 1 && !r.envers && !r.feu && r.force == 1); } // sans rien : le jeu d'avant
+    { Etat b; payer(b, 99); VRAI(b.souffles == 0); payer(b, 1); VRAI(b.souffles == 1 && b.eclats == 0 && b.gagnes == 100); { Etat c; c.cherte = 1.8f; payer(c, 179); VRAI(c.souffles == 0); payer(c, 1); VRAI(c.souffles == 1 && prix(c) == 270); } choisir(b, Jackpot); payer(b, 5); VRAI(b.eclats == 10); ramasser(b, Envers); const int a = b.eclats; payer(b, 1); VRAI(b.eclats == a + 6); }
+    { Etat b; ramasser(b, Geante); VRAI(reglages(b).vitre > 1.4f); for (int i = 0; i < 120 * 12; ++i) pas(b, 1.f / 120); VRAI(reglages(b).vitre < 1.01f); ramasser(b, Geante); ramasser(b, Minuscule); VRAI(!b.actif(Geante) && reglages(b).vitre < 1.f); }
+    { Etat b; int q = 0; VRAI(!sauver(b, q)); choisir(b, Ange); VRAI(sauver(b, q) && q == Ange); VRAI(!sauver(b, q)); nouveauTrip(b); VRAI(sauver(b, q)); choisir(b, MainSure); int n = 0; for (int i = 0; i < 9; ++i) n += sauver(b, q); VRAI(n == 3); ramasser(b, Filet); VRAI(sauver(b, q) && q == -2); }
+    { std::set<int> vus; for (unsigned g = 1; g < 400; ++g) { Etat b; b.tirage = g * 2654435761u; int avant = -1; for (int k = 0; k < 8; ++k) { const auto r = proposer(b); VRAI(r[0] != r[1] && r[0] >= 0 && r[1] >= 0 && r[0] < kCharmes && r[1] < kCharmes); choisir(b, r[k & 1]); vus.insert(r[0]); }
+          for (int c : b.charmes) VRAI(c <= 2); for (int p = 0; p < 5; ++p) for (int k = 0; k < 6; ++k) { const int l = tirerLoot(b, p); VRAI(l >= 0 && l < kLoots && l != avant); avant = l; } } VRAI(vus.size() == size_t(kCharmes)); }
+    for (const auto& n : kNomsCharmes) for (int l = 0; l < 3; ++l) VRAI(n.nom[l] && n.effet[l] && std::strlen(n.effet[l]) > 4);
+    for (const auto& f : kFichesLoots) for (int l = 0; l < 3; ++l) VRAI(f.nom.nom[l] && std::strlen(f.nom.nom[l]) > 3);
+    std::puts("Bonus : bon"); return 0;
+}

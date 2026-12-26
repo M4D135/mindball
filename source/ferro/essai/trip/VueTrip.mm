@@ -1,5 +1,7 @@
 // Départ, touches et essais hors écran de « Ricochey Trip ». Inclus dans la vue du jeu.
 -(void)lancerTrip{
+    // Le hasard, seulement pour un vrai joueur : pas pour un essai, un robot, une photo ou la fenêtre cachée.
+    jeutrip::auHasard()=!test&&!robotEssai&&!std::getenv("TRIP_CACHEE");
     // Recommencer garde le bilan de la séance ; le premier départ fait une partie neuve.
     if(partie.enTrip())partie.rejouer();
     else{
@@ -14,7 +16,7 @@
     etat.ecran=ui::Ecran::Jeu;
     soupleTrip.silence([self instantTrip]); // une seconde sans juger la vitesse du Mac
     departSonTrip=YES;
-    if(auto* c=journal::carnet()){c->s.situation(CACurrentMediaTime(),journal::Ecran::Jeu,entreeTrip);c->s.partie(CACurrentMediaTime(),partie.jeuTrip().bilan.parties,entreeTrip,rejoueTrip);}
+    if(auto* c=journal::carnet()){c->s.situation(CACurrentMediaTime(),journal::Ecran::Jeu,entreeTrip);c->s.partie(CACurrentMediaTime(),partie.jeuTrip().bilan.parties,entreeTrip,false);}
 }
 // L'avertissement (Avertissement.hpp, AffichageTrip.hpp) : au vrai lancement, tant que cette version du texte n'a pas été passée.
 // Les robots, les photos et la fenêtre cachée le sautent, sauf avec TRIP_AVERTISSEMENT=1.
@@ -37,8 +39,9 @@
 // Oui si un réglage est à enregistrer. « Jouer » éteint Confort, « Jouer en Confort » l'allume : le bouton dit ce qu'on aura.
 -(BOOL)choisirAvertissement:(int)choix{
     if(etat.avertissement!=avertissement::AvantDeJouer){
-        if(etat.ecran!=ui::Ecran::Pause)return NO;
-        if(choix==avertissement::Ouvrir){etat.avertissement=avertissement::Relu;etat.langueAvertissement=avertissement::langue();}
+        if(etat.ecran!=ui::Ecran::Pause&&etat.ecran!=ui::Ecran::Fin)return NO;
+        if(choix==avertissement::OuvrirCarnet)etat.avertissement=avertissement::Carnet;
+        else if(choix==avertissement::Ouvrir){etat.avertissement=avertissement::Relu;etat.langueAvertissement=avertissement::langue();}
         else if(choix==avertissement::Fermer)etat.avertissement=avertissement::Absent;
         menu.effacerFocus();return NO;
     }
@@ -53,7 +56,7 @@
 -(void)validerAvertissement{
     auto choix=menu.confirmerFocus(etat.ecran);
     if(choix.action==ui::Action::Aucune)
-        choix={ui::Action::Avertissement,etat.avertissement==avertissement::Relu?avertissement::Fermer:etat.confort?avertissement::JouerConfort:avertissement::Jouer};
+        choix={ui::Action::Avertissement,etat.avertissement!=avertissement::AvantDeJouer?avertissement::Fermer:etat.confort?avertissement::JouerConfort:avertissement::Jouer};
     [self agir:choix];
 }
 -(void)toucheAvertissement:(NSEvent*)e{
@@ -63,14 +66,14 @@
         case 123:case 126:menu.tabuler(etat.ecran,-1,etat.vol);break;
         case 124:case 125:menu.tabuler(etat.ecran,1,etat.vol);break;
         case 36:case 76:case 49:[self validerAvertissement];break;
-        case 53:if(etat.avertissement==avertissement::Relu)[self choisirAvertissement:avertissement::Fermer];break;
+        case 53:if(etat.avertissement!=avertissement::AvantDeJouer)[self choisirAvertissement:avertissement::Fermer];break;
         default:break;
     }
 }
 -(void)manetteAvertissement:(int)direction valider:(BOOL)valider retour:(BOOL)retour{
     if(direction)menu.tabuler(etat.ecran,direction,etat.vol);
     if(valider)[self validerAvertissement];
-    else if(retour&&etat.avertissement==avertissement::Relu)[self choisirAvertissement:avertissement::Fermer];
+    else if(retour&&etat.avertissement!=avertissement::AvantDeJouer)[self choisirAvertissement:avertissement::Fermer];
 }
 // Essais : le milieu d'un bouton de cet écran, en points, y vers le bas. x négatif : il n'est pas là.
 -(NSPoint)boutonAvertissement:(int)choix{
@@ -105,9 +108,14 @@
 // Rejouée de son début : celle du premier départ reste entière, même si personne n'était devant (LancementTrip.hpp).
 -(BOOL)reprendreOuvertureTrip{
     if(!partie.enTrip()||trip::courant().sortie>=1.f)return NO;
-    const bool courte=trip::courant().courte;
-    rejoueTrip=YES;[self lancerTrip];rejoueTrip=NO;
-    trip::poser(trip::courant(),courte);return YES;
+    auto& e=trip::courant();e.passee=false;trip::poser(e,e.courte); // la même nuit, au même endroit
+    reste=0;[self entreesClavierRelachees];
+    avance=boost=lance=NO;etat.avance=etat.boost=false;
+    etat.ecran=ui::Ecran::Jeu;
+    soupleTrip.silence([self instantTrip]);
+    departSonTrip=YES;
+    if(auto* c=journal::carnet()){c->s.situation(CACurrentMediaTime(),journal::Ecran::Jeu,entreeTrip);c->s.partie(CACurrentMediaTime(),partie.jeuTrip().bilan.parties,entreeTrip,true);}
+    return YES;
 }
 // Au vrai lancement : le joueur a changé d'application pendant l'attente. La partie ne part pas sans lui.
 -(void)lancerSansPremierPlan{
@@ -132,13 +140,19 @@ static NSCursor* flecheVide(){
     if(!partie.enTrip()||etat.ecran!=ui::Ecran::Jeu)return 0;
     return trip::horsJeu(trip::courant())?2:1; // pas de bouton de pause pendant l'ouverture et la fin
 }
--(NSRect)coinPauseTrip{const auto b=self.bounds;return NSMakeRect(b.size.width-130.,0.,130.,76.);} // y vers le bas
+// Là où la flèche reparaît : le bouton de pause (AffichageTrip.hpp) et un peu autour, à toute taille, couché ou debout. y vers le bas.
+-(NSRect)coinPauseTrip{
+    const auto s=self.bounds.size;
+    if(s.height>s.width)return NSMakeRect(168./440.*s.width,764./956.*s.height,104./440.*s.width,63./956.*s.height);
+    return NSMakeRect(848./956.*s.width,0.,108./956.*s.width,62./440.*s.height);
+}
 -(void)resetCursorRects{
     if(!flecheTrip){[super resetCursorRects];return;}
     const auto b=self.bounds,coin=[self coinPauseTrip];
     if(flecheTrip==2||b.size.width<=coin.size.width||b.size.height<=coin.size.height){[self addCursorRect:b cursor:flecheVide()];return;}
-    [self addCursorRect:NSMakeRect(0.,0.,b.size.width-coin.size.width,b.size.height) cursor:flecheVide()];
-    [self addCursorRect:NSMakeRect(coin.origin.x,coin.size.height,coin.size.width,b.size.height-coin.size.height) cursor:flecheVide()];
+    const double x=NSMaxX(coin),y=NSMaxY(coin); // tout autour de lui, elle reste cachée
+    for(const auto r:{NSMakeRect(0.,0.,coin.origin.x,b.size.height),NSMakeRect(x,0.,b.size.width-x,b.size.height),NSMakeRect(coin.origin.x,0.,coin.size.width,coin.origin.y),NSMakeRect(coin.origin.x,y,coin.size.width,b.size.height-y)})
+        if(r.size.width>.5&&r.size.height>.5)[self addCursorRect:r cursor:flecheVide()];
 }
 -(void)suivreFlecheTrip{ // à chaque image ; ne fait rien tant que rien ne change
     const int voulue=[self flecheVoulueTrip];
@@ -152,6 +166,13 @@ static NSCursor* flecheVide(){
     if(!NSPointInRect(p,self.bounds))return;
     [(voulue==2||(voulue==1&&!NSPointInRect(p,[self coinPauseTrip]))?flecheVide():NSCursor.arrowCursor) set];
 }
+// Le code des vieilles consoles : on regarde passer les touches, on n'en garde aucune.
+-(void)codeTrip:(NSEvent*)e{
+    if(e.isARepeat||!partie.enTrip()||etat.ecran!=ui::Ecran::Jeu)return;
+    auto k=e.charactersIgnoringModifiers.lowercaseString;using T=secret::Touche;auto& a=const_cast<jeutrip::Etat&>(partie.jeuTrip()).aventure;
+    const T t=e.keyCode==126?T::Haut:e.keyCode==125?T::Bas:e.keyCode==123?T::Gauche:e.keyCode==124?T::Droite:[k isEqualToString:@"b"]?T::B:[k isEqualToString:@"a"]?T::A:T::Autre;
+    if(a.clavier.frappe(t))a.code=true;
+}
 -(BOOL)toucheTrip:(NSEvent*)e{
     if(!partie.enTrip())return NO;
     auto k=e.charactersIgnoringModifiers.lowercaseString;
@@ -163,8 +184,13 @@ static NSCursor* flecheVide(){
     // 1, 2 et 3 : rangée des chiffres (avec ou sans majuscule) et pavé numérique.
     const bool un=e.keyCode==18||e.keyCode==83,deux=e.keyCode==19||e.keyCode==84,trois=e.keyCode==20||e.keyCode==85;
     if(un||deux||trois){
-        if(!e.isARepeat&&etat.ecran==ui::Ecran::Jeu)
-            partie.appelerObjetTrip(un?trip::Genre::Prisme:deux?trip::Genre::Dub:trip::Genre::Enfer);
+        if(!e.isARepeat&&etat.ecran==ui::Ecran::Jeu){
+            const auto genre=un?trip::Genre::Prisme:deux?trip::Genre::Dub:trip::Genre::Enfer;
+            if(trip::courant().phase==trip::Phase::Envol)
+                // En plein vol, appelerObjetTrip refuse : on fait venir l'objet avec la même fonction, pour se poser dedans.
+                jeutrip::appeler(const_cast<jeutrip::Etat&>(partie.jeuTrip()),genre,float(partie.etat().Travel));
+            else partie.appelerObjetTrip(genre);
+        }
         return YES;
     }
     return NO;
@@ -175,9 +201,11 @@ static NSCursor* flecheVide(){
     if(partie.passerSortieTrip()){departSonTrip=NO;son::tripOuverture(0.f);return YES;} // l'air s'ouvre tout de suite
     return trip::courant().phase==trip::Phase::Fin;
 }
-// Panneau de fin : un clic recommence, une fois le panneau vraiment vu.
--(BOOL)clicFinTrip{
+// Panneau de fin : un clic recommence, une fois le panneau vraiment vu. Le carnet s'ouvre et se ferme par son bouton.
+-(BOOL)clicFinTrip:(NSEvent*)ev{
     if(!partie.enTrip()||etat.ecran!=ui::Ecran::Fin)return NO;
+    const auto p=[self convertPoint:ev.locationInWindow fromView:nil];const auto c=menu.presser(p.x,p.y);
+    if(etat.avertissement||c.action==ui::Action::Avertissement){if(c.action!=ui::Action::Aucune)[self agir:c];return YES;}
     if(CACurrentMediaTime()-finTrip>.45)[self lancerTrip];
     return YES;
 }
@@ -186,7 +214,7 @@ static NSCursor* flecheVide(){
 -(int)verifierTouchesTrip:(NSString*)dossier{
     using E=ui::Ecran;using P=trip::Phase;using G=trip::Genre;
     int echecs=0,photo=0;
-    const auto dire=[&](const char* quoi,bool ok){printf("touches : %s : %s\n",quoi,ok?"oui":"NON");echecs+=!ok;};
+    const auto dire=[&](const char* quoi,bool ok){printf("touches : %s : %s\n",quoi,ok?"oui":"NON");fflush(stdout);echecs+=!ok;};
     const auto touche=[&](unsigned short code,NSString* c){
         for(auto type:{NSEventTypeKeyDown,NSEventTypeKeyUp}){
             auto evt=[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:0 timestamp:0
@@ -208,12 +236,12 @@ static NSCursor* flecheVide(){
     const auto& e=trip::courant();
     scenarioTrip=jeutrip::RobotLibre;
     [self lancerTrip];
-    // L'ouverture : quatre secondes au premier départ, qu'un clic passe sans lancer la boule.
+    // L'ouverture, qu'un clic passe sans lancer la boule.
     robotEssai=NO;
     dire("la partie s'ouvre par la sortie du corps",e.sortie<.05f&&trip::horsJeu(e));
     tourner(1.,@"ouverture");
     touche(19,@"é");
-    dire("aucun objet ne vient pendant l'ouverture",partie.jeuTrip().aucunObjet()&&e.sortie>.2f&&e.sortie<.3f);
+    dire("aucun objet ne vient pendant l'ouverture",partie.jeuTrip().aucunObjet()&&e.sortie>.05f&&e.sortie<trip::kChezLui);
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.5)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.5)];tourner(.55);
     dire("un clic passe l'ouverture sans lancer la boule",e.sortie==1.f&&partie.etat().bBallStuck);
     // La souris tient la vitre ; le clic lance, garder appuyé avance.
@@ -222,17 +250,18 @@ static NSCursor* flecheVide(){
     const auto vitre=partie.etat().Paddle;
     dire("la souris place la vitre",std::abs(vitre.X-.5)<.02&&std::abs(std::abs(vitre.Y)-.5)<.02);
     dire("la première boule attend sur la vitre",partie.etat().bBallStuck);
+    dire("avant le lancement, il ne bouge pas",partie.etat().Speed<1.f);
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.75,.25)];tourner(.05);
     dire("le clic lance la boule",!partie.etat().bBallStuck);
     tourner(.6);
-    dire("garder appuyé fait avancer",partie.etat().Speed>100.f);
+    dire("garder appuyé fait foncer",partie.etat().Speed>700.f);
     [self mouseUp:souris(NSEventTypeLeftMouseUp,.75,.25)];tourner(1.2);
-    dire("relâcher l'arrête : il ne flotte plus en avant",partie.etat().Speed<1.f);
+    dire("relâcher revient à l'allure normale, sans s'arrêter",partie.etat().Speed>100.f&&partie.etat().Speed<600.f);
     // R, puis les touches 2 et 1.
     touche(15,@"r");tourner(.05);
     dire("R recommence aussitôt",partie.jeuTrip().bilan.parties==2&&partie.etat().bBallStuck&&e.phase==P::Sobre&&etat.ecran==E::Jeu);
-    tourner(2.6);const bool encore=e.sortie<1.f;tourner(.25);
-    dire("quand on recommence, l'ouverture dure 2,8 secondes",encore&&e.sortie==1.f);
+    tourner(trip::kSortieCourte-.2);const bool encore=e.sortie<1.f;tourner(.35);
+    dire("quand on recommence, l'ouverture est plus courte",trip::kSortieCourte<trip::kSortie-1.f&&encore&&e.sortie==1.f);
     robotEssai=YES;
     touche(19,@"é");tourner(.05);
     dire("2 fait venir le Dub",partie.jeuTrip().objets[0].genre==G::Dub&&partie.jeuTrip().objets[1].genre==G::Aucun);
@@ -244,8 +273,16 @@ static NSCursor* flecheVide(){
     bool prismePris=false;
     for(int i=0;i<60*9&&!prismePris;++i){[self drawInMTKView:self];prismePris=e.genre==G::Prisme&&e.phase==P::Montee;}
     dire("puis la vitre prend le Prisme : la touche de l'autre trip marche pendant un trip",prismePris&&trip::vitres(e)==2);
+    // Le code des vieilles consoles, tapé pour de vrai : une faute d'abord, puis le bon.
+    {
+        const auto& a=partie.jeuTrip().aventure;const auto souffles=[&]{return a.bonus.souffles+a.laNuit.souffles;};const int avant=souffles();
+        const auto taper=[&](bool faute){for(int k:{126,126,125,125,123,124,123,faute?123:124}){touche((unsigned short)k,@"");tourner(.03);}touche(11,@"b");tourner(.03);touche(0,@"a");tourner(.1);};
+        taper(true);dire("un code mal tapé ne donne rien",souffles()==avant);
+        taper(false);for(int i=0;i<60*12&&souffles()==avant;++i)[self drawInMTKView:self];
+        dire("le code des vieilles consoles donne trois souffles",souffles()==avant+3);tourner(.4,@"code");
+    }
     // L'Enfer, dans une partie neuve : la capsule noire vient, la boule devient la lanterne.
-    touche(15,@"r");tourner(2.9);
+    touche(15,@"r");tourner(trip::kSortieCourte+.1);
     touche(20,@"\"");tourner(.6,@"capsule-noire");
     dire("3 fait venir la capsule noire d'Enfer",partie.jeuTrip().objets[0].genre==G::Enfer&&partie.jeuTrip().objets[1].genre==G::Aucun);
     tourner(3.,@"enfer-pris");
@@ -275,7 +312,7 @@ static NSCursor* flecheVide(){
         dire("un second clic l'éteint, et c'est enregistré",!etat.confort&&!relu()&&etat.ecran==E::Pause);
         // Au clavier : Tab jusqu'au bouton, puis Entrée.
         bool vu=false;
-        for(int i=0;i<4&&!vu;++i){touche(48,@"\t");tourner(.03);vu=menu.confirmerFocus(E::Pause).action==ui::Action::Confort;}
+        for(int i=0;i<6&&!vu;++i){touche(48,@"\t");tourner(.03);vu=menu.confirmerFocus(E::Pause).action==ui::Action::Confort;}
         dire("Tab atteint le bouton Confort",vu);
         profil.reset();[NSFileManager.defaultManager removeItemAtPath:plist error:nil];
     }
@@ -295,6 +332,9 @@ static NSCursor* flecheVide(){
         dire("la ligne « Avertissement » de la pause montre le texte, Échap revient à la pause",ouvert&&seul&&calme&&!etat.avertissement&&etat.ecran==E::Pause);
         cliquer(A::Ouvrir);const bool retour=cliquer(A::Fermer)&&!etat.avertissement&&etat.ecran==E::Pause;
         dire("son bouton Retour aussi, et la partie n'a pas bougé",retour&&partie.etat().Tick==avant);
+        const bool carnet=cliquer(A::OuvrirCarnet)&&etat.avertissement==avertissement::Carnet;tourner(.05,@"carnet");
+        touche(15,@"r");const bool fige=etat.ecran==E::Pause&&partie.etat().Tick==avant;touche(53,@"\x1b");tourner(.05);
+        dire("le carnet s'ouvre depuis la pause, Échap le referme",carnet&&fige&&!etat.avertissement&&etat.ecran==E::Pause);
 
         const Partie partie0=partie;const auto trip0=e;const auto effets0=effetsVisuels;const auto etat0=etat;const double reste0=reste;
         NSString* plist=[dossier stringByAppendingPathComponent:@"Profil-averti.plist"];
@@ -348,11 +388,11 @@ static NSCursor* flecheVide(){
     }
     touche(53,@"\x1b");tourner(.1);
     dire("Échap reprend",etat.ecran==E::Jeu);
-    // La fin : deux ratés de suite tout en bas, le panneau, puis un clic.
+    // La fin : on laisse tout passer. Deux ratés éteignent, un souffle rallume, trois fois ; les deux derniers le font retomber.
     touche(15,@"r");tourner(.05);
     partie.fuirTrip(true);
     bool penombre=false,aspire=false;int imagesFin=0;float recul=0;
-    for(int i=0;i<60*30&&etat.ecran==E::Jeu;++i){
+    for(int i=0;i<60*60&&etat.ecran==E::Jeu;++i){
         [self drawInMTKView:self];penombre|=e.phase==P::Penombre&&e.penombre>.5f;
         if(e.phase!=P::Fin)continue;
         ++imagesFin;recul=std::max(recul,partie.reculTrip(false));
@@ -364,7 +404,7 @@ static NSCursor* flecheVide(){
     dire("un raté sobre amène la pénombre",penombre);
     printf("touches : fin de %d images, recul de %.0f cm\n",imagesFin,recul);
     dire("la fin l'aspire en arrière pendant deux secondes, sur soixante mètres",aspire&&imagesFin>=115&&imagesFin<=125&&recul>6000.f);
-    dire("le second finit la partie",etat.ecran==E::Fin&&e.phase==P::Fin&&e.rates==2);
+    dire("trois souffles dépensés, puis il retombe",etat.ecran==E::Fin&&e.phase==P::Fin&&e.rates==2+2*nuit::kSouffles&&partie.jeuTrip().aventure.laNuit.souffles==0);
     // Un clic parti pendant l'échange ne doit pas faire sauter le panneau.
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.9)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.9)];
     const bool tropTot=etat.ecran==E::Fin;
@@ -372,22 +412,33 @@ static NSCursor* flecheVide(){
     touche(53,@"\x1b");tourner(.05);
     dire("Échap ne quitte pas le panneau de fin",etat.ecran==E::Fin);
     [NSThread sleepForTimeInterval:.5];
+    {
+        const auto presser=[&](int choix){
+            const auto p=[self boutonAvertissement:choix];if(p.x<0)return false;
+            const double x=p.x/self.bounds.size.width,y=1.-p.y/self.bounds.size.height;
+            [self mouseDown:souris(NSEventTypeLeftMouseDown,x,y)];[self mouseUp:souris(NSEventTypeLeftMouseUp,x,y)];tourner(.05);return true;
+        };
+        const bool ouvre=presser(avertissement::OuvrirCarnet)&&etat.avertissement==avertissement::Carnet&&etat.ecran==E::Fin;
+        [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.02)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.02)];tourner(.05,@"carnet-fin");
+        const bool reste=etat.avertissement==avertissement::Carnet&&etat.ecran==E::Fin,ferme=presser(avertissement::Fermer)&&!etat.avertissement&&etat.ecran==E::Fin;
+        dire("le carnet s'ouvre et se referme sur le panneau de fin, sans relancer la partie",ouvre&&reste&&ferme);
+    }
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.9)];[self mouseUp:souris(NSEventTypeLeftMouseUp,.5,.9)];tourner(.05);
     dire("un clic recommence, une fois le panneau vu",tropTot&&etat.ecran==E::Jeu&&e.phase==P::Sobre&&partie.etat().bBallStuck);
     // Enfin R sur le panneau de fin.
     partie.fuirTrip(true);
-    for(int i=0;i<60*30&&etat.ecran==E::Jeu;++i)[self drawInMTKView:self];
+    for(int i=0;i<60*60&&etat.ecran==E::Jeu;++i)[self drawInMTKView:self];
     touche(15,@"r");tourner(.05);
     dire("R recommence depuis le panneau de fin",etat.ecran==E::Jeu&&e.phase==P::Sobre);
 
     // --- Ce que les robots n'avaient jamais essayé. ---
-    // R pendant l'ouverture : elle repart de son début, en 2,8 secondes, et la boule attend.
+    // R pendant l'ouverture : elle repart de son début, en plus court, et la boule attend.
     {
         const auto parties=partie.jeuTrip().bilan.parties;
         tourner(1.);const float avant=e.sortie;
         touche(15,@"r");tourner(1./60);
-        dire("R pendant l'ouverture la reprend au début",avant>.5f&&avant<.6f&&e.sortie<trip::kDepartCourt+.02f&&partie.jeuTrip().bilan.parties==parties+1&&etat.ecran==E::Jeu);
-        tourner(2.6);const bool encore=e.sortie<1.f;tourner(.25);
+        dire("R pendant l'ouverture la reprend au début",avant>trip::kDepartCourt+.05f&&avant<.9f&&e.sortie<trip::kDepartCourt+.02f&&partie.jeuTrip().bilan.parties==parties+1&&etat.ecran==E::Jeu);
+        tourner(trip::kSortieCourte-.2);const bool encore=e.sortie<1.f;tourner(.35);
         dire("puis elle va au bout, et la boule attend sur la vitre",encore&&e.sortie==1.f&&partie.etat().bBallStuck);
     }
     // Pause pendant l'ouverture : elle n'est pas perdue, la reprise la rejoue du début ; image et son repartent ensemble.
@@ -399,8 +450,8 @@ static NSCursor* flecheVide(){
         touche(53,@"\x1b");tourner(.5,@"pause-ouverture");
         const bool pause=etat.ecran==E::Pause&&e.sortie==avant;
         touche(53,@"\x1b");const bool repart=etat.ecran==E::Jeu&&e.sortie==trip::kDepartCourt&&departSonTrip;
-        tourner(2.85);
-        dire("Échap pendant l'ouverture met en pause ; la reprise rejoue la sortie du corps",avant>.45f&&pause&&repart&&e.sortie==1.f&&partie.etat().bBallStuck);
+        tourner(trip::kSortieCourte+.1);
+        dire("Échap pendant l'ouverture met en pause ; la reprise rejoue la sortie du corps",avant>trip::kDepartCourt+.05f&&pause&&repart&&e.sortie==1.f&&partie.etat().bBallStuck);
     }
     // Pause pendant la fin : elle va au bout et le panneau arrive ; la flèche de la souris suit l'écran.
     {
@@ -408,7 +459,7 @@ static NSCursor* flecheVide(){
         touche(53,@"\x1b");tourner(1./60);const bool enPause=flecheTrip==0;
         touche(53,@"\x1b");tourner(1./60);const bool reprise=flecheTrip==1;
         partie.fuirTrip(true);
-        for(int i=0;i<60*30&&e.phase!=P::Fin;++i)[self drawInMTKView:self];
+        for(int i=0;i<60*60&&e.phase!=P::Fin;++i)[self drawInMTKView:self];
         tourner(.5);const float avant=e.fin;const bool cachee=flecheTrip==2;
         touche(53,@"\x1b");[self perdrePremierPlan];tourner(.2);
         dire("ni Échap ni le premier plan perdu n'arrêtent les deux secondes de la fin",etat.ecran==E::Jeu&&e.fin>avant+.08f);
@@ -418,13 +469,13 @@ static NSCursor* flecheVide(){
             enJeu&&enPause&&reprise&&cachee&&etat.ecran==E::Fin&&flecheTrip==0);
         touche(15,@"r");tourner(1./60);
         dire("R repart du panneau, flèche cachée pendant l'ouverture",etat.ecran==E::Jeu&&flecheTrip==2);
-        tourner(2.9);
+        tourner(trip::kSortieCourte+.1);
     }
     // Pause en plein envol. Le même instant est joué deux fois : tout droit, puis avec trois secondes de pause au milieu.
     {
         scenarioTrip=jeutrip::RobotPrisme;robotEssai=YES;
         touche(18,@"&");
-        for(int i=0;i<60*60&&e.phase!=P::Envol;++i)[self drawInMTKView:self];
+        for(int i=0;i<60*180&&e.phase!=P::Envol;++i)[self drawInMTKView:self];
         tourner(2.);
         dire("le robot est en plein envol",e.phase==P::Envol&&e.envol>.2f&&e.envol<.5f);
         const Partie partie0=partie;const auto trip0=e;const auto effets0=effetsVisuels;const double reste0=reste;
@@ -449,10 +500,22 @@ static NSCursor* flecheVide(){
         touche(45,@"n");tourner(.1,@"envol-plafonne");
         dire("N pendant l'envol : pleine définition puis retour, le vol continue",pleine&&CGSizeEqualToSize(imageTrip,petite)&&e.phase==P::Envol&&e.envol>vol);
     }
+    // 2 pendant un envol : il se pose dans le Dub, sans repasser par le couloir nu.
+    {
+        scenarioTrip=jeutrip::RobotDub;robotEssai=YES;
+        touche(15,@"r");tourner(trip::kSortieCourte+.1);touche(18,@"&");
+        for(int i=0;i<60*180&&e.phase!=P::Envol;++i)[self drawInMTKView:self];
+        dire("un envol de Prisme, pour la touche 2",e.phase==P::Envol&&e.genre==G::Prisme);
+        touche(19,@"é");tourner(.1);
+        dire("2 pendant un envol fait venir le Dub",partie.jeuTrip().objets[0].genre==G::Dub);
+        bool couloir=false,pose=false;
+        for(int i=0;i<60*20&&!pose;++i){[self drawInMTKView:self];couloir|=e.phase==P::Retour||e.phase==P::Sobre;pose=e.phase==P::Montee&&e.genre==G::Dub&&e.avant==G::Prisme&&e.niveau==2.f;}
+        dire("2 pendant un envol : il se pose dans le Dub sans repasser par le couloir",pose&&!couloir);
+    }
     // La vue change de taille en pleine partie, comme quand on quitte le plein écran ou qu'on tire la fenêtre.
     {
         const auto depart=self.frame;
-        touche(15,@"r");tourner(2.9);touche(20,@"\"");tourner(6.);
+        touche(15,@"r");tourner(trip::kSortieCourte+.1);touche(20,@"\"");tourner(6.);
         bool format=true,avance_=true,joue=e.genre==G::Enfer;
         const NSSize tailles[]{NSMakeSize(1710,1107),NSMakeSize(700,1000),NSMakeSize(500,400),NSMakeSize(1501,733),NSMakeSize(1280,720)};
         for(const auto& t:tailles){
@@ -496,8 +559,8 @@ static NSCursor* flecheVide(){
         dire("lancé sans premier plan : la partie attend, en pause, sans image de l'ouverture ni son",arret&&etat.ecran==E::Pause&&partie.etat().Tick==tick&&e.sortie==0.f&&parties>0);
         touche(53,@"\x1b");
         const bool repart=etat.ecran==E::Jeu&&e.sortie==0.f&&departSonTrip;
-        tourner(3.8);const bool longue=e.sortie>.9f&&e.sortie<1.f;tourner(.3);
-        dire("il revient, Échap : l'ouverture entière, quatre secondes, image et son ensemble",repart&&longue&&e.sortie==1.f&&partie.etat().bBallStuck);
+        tourner(trip::kSortie-.3);const bool longue=e.sortie>.9f&&e.sortie<1.f;tourner(.5);
+        dire("il revient, Échap : l'ouverture entière, sept secondes, image et son ensemble",repart&&longue&&e.sortie==1.f&&partie.etat().bBallStuck);
     }
     // Image souple : quatre retards serrés font descendre d'une marche, quatre secondes calmes font remonter.
     {
@@ -598,6 +661,19 @@ static NSCursor* flecheVide(){
     // Temps par image, rangés par état du trip : c'est au sommet qu'ils comptent.
     struct Temps{std::vector<double> cpu,gpu;};
     std::map<std::string,Temps> parEtat;
+    // Ce que l'essai a vraiment montré, en images : le contrôle des éclairs (outils/eclairs.sh) refuse un film où ce qu'annonce
+    // son nom n'est pas venu.
+    std::map<std::string,int> vus;
+    const auto noterVus=[&]{
+        const auto& e=trip::courant();const auto& b=partie.jeuTrip().aventure.boss;
+        constexpr const char* noms[]{"couloir","prisme","dub","enfer"};
+        if(e.sortie<1.f)++vus["scene"+std::to_string(e.scene)];
+        else if(e.phase==trip::Phase::Fin)++vus[(e.matin?"matin":"fin")+std::to_string(e.scene)];
+        else if(e.genre==trip::Genre::Aucun)++vus[noms[0]];
+        else ++vus[noms[int(e.genre)]+std::to_string(e.variante)];
+        if(b.active())++vus[(b.quoi>=rencontre::kPremiereSalle&&b.quoi<rencontre::kPremiereSalle+rencontre::kSalles?"salle":"gardien")+std::to_string(b.quoi)];
+        for(int i=0;i<int(bonus::kLoots);++i)if(partie.jeuTrip().aventure.bonus.actif(bonus::Loot(i)))++vus["butin"+std::to_string(i)];
+    };
     for(int i=0;i<images60;++i){
         if(etat.ecran==ui::Ecran::Fin){
             // La partie est finie : montrer le panneau une fois, puis recommencer comme le joueur.
@@ -610,6 +686,9 @@ static NSCursor* flecheVide(){
                 }
                 finVue=true;
             }
+            // TRIP_RESTE=<s> : il regarde le panneau, et le jour qui se lève derrière, avant de recommencer.
+            static const int regarde=std::getenv("TRIP_RESTE")?int(60.*std::atof(std::getenv("TRIP_RESTE"))):0;
+            if(i>=desPhoto)for(int j=0;j<regarde;++j){if(j%pas==pas-1)photoEssai=nommer(@"");mixer();[self drawInMTKView:self];noterVus();}
             [self lancerTrip];
         }
         if(attendre&&!access(attendre,F_OK)){
@@ -625,6 +704,7 @@ static NSCursor* flecheVide(){
         const auto mesures=gpuEssai.size();
         const auto debut=CACurrentMediaTime();
         [self drawInMTKView:self];
+        if(i>=desPhoto)noterVus();
         if(finMesurePlanifiee){ // l'essai des pannes a usé la patience du jeu
             printf("arrêt propre à l'image %d, %u images perdues d'affilée, %.2f s après la première\n",i,suiviTrip->pannes.suite(),CACurrentMediaTime()-panneDebut);
             return 4;
@@ -675,6 +755,9 @@ static NSCursor* flecheVide(){
     printf("détail %s : %d photos, processeur %.2f ms, carte %.2f ms par image (médianes), vue de %.0f × %.0f points, image du jeu de %.0f × %.0f pixels, écran de %.0f × %.0f pixels\n",
         jeutrip::nomScenario(scenarioTrip),photo,mediane(cpuEssai),mediane(gpuEssai),self.frame.size.width,self.frame.size.height,
         imageTrip.width,imageTrip.height,2*self.frame.size.width,2*self.frame.size.height);
+    printf("vu :");
+    for(const auto& [nom,n]:vus)printf(" %s %d,",nom.c_str(),n);
+    printf("\n");
     if(cadence>0){
         printf("cadence %.0f images par seconde : %d images, %d en retard (%.1f %%)\n",cadence,attendues,tardives,100.*tardives/std::max(1,attendues));
         printf("souple %s, Mac %.1f fois plus lent : après 5 s, %d en retard sur %d (%.2f %%), marche moyenne %.2f, %.2f million de pixels en moyenne, %u changements de marche, images par marche",

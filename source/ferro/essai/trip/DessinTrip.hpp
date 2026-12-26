@@ -4,6 +4,7 @@
 #pragma once
 #include "Scene.hpp"
 #include "ImageTrip.hpp"
+#include "Objets.hpp"
 #include <array>
 
 namespace jeutrip {
@@ -14,34 +15,7 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     const auto& e=jeu.etat();
     const float span=jeu.stage().Span;
     const auto secteur=[&](float z){return jeu.suivant()&&z>=span?1:0;};
-    for(const auto& o:t.objets){
-        if(o.genre==trip::Genre::Aucun||o.z<sc.vue.oeil.z+40.f)continue;
-        // Il arrive de loin : il grandit en une demi-seconde, sans surgir.
-        // Manqué, il s'efface juste derrière la vitre, avant d'atteindre l'œil.
-        const float derriere=std::clamp(1.f-(float(e.Travel)-o.z)/240.f,0.f,1.f);
-        const float u=std::clamp(o.age/.5f,0.f,1.f),k=u*u*(3.f-2.f*u)*derriere*derriere;
-        if(k<=.01f)continue;
-        if(o.genre==trip::Genre::Enfer){
-            // La même gélule, noire, avec un coeur rouge sombre qui bat (Jeu.metal, matière 7, w = 1).
-            auto& p=sc.poser(Capsule,Bonus,{o.x,o.y,o.z},{118.f*k,114.f*k,118.f*k},{.010f,.007f,.009f,1},secteur(o.z));
-            p.angles={16.f,-jeu.temps()*42.f,-22.f};
-            p.matiere={1.f,float(ERicocheyPowerUpKind::Ganja),1.f,1.f};
-        }else if(o.genre==trip::Genre::Dub){
-            // La capsule verte Ganja du jeu, en plus grand.
-            auto& p=sc.poser(Capsule,Bonus,{o.x,o.y,o.z},{112.f*k,110.f*k,112.f*k},{.43f,.98f,.30f,1},secteur(o.z));
-            p.angles={18.f,-jeu.temps()*75.f,25.f};
-            p.matiere={1.f,float(ERicocheyPowerUpKind::Ganja),1.f,0.f};
-        }else{
-            // Le cristal taillé du jeu : un prisme de verre qui tourne, dont la
-            // teinte parcourt lentement le spectre.
-            const float h=jeu.temps()*.13f;
-            const auto c=FLinearColor::MakeFromHSV8(uint8((h-std::floor(h))*255.f),uint8(168),uint8(255));
-            auto& p=sc.poser(LootCristal,Bonus,{o.x,o.y,o.z},{104.f*k,132.f*k,104.f*k},
-                {.10f+.80f*c.R,.10f+.80f*c.G,.10f+.80f*c.B,1},secteur(o.z));
-            p.angles={14.f,-jeu.temps()*96.f,9.f};
-            p.matiere={0.f,float(ERicocheyPowerUpKind::Multi),5.f,0.f};
-        }
-    }
+    ob_poserTous(sc,jeu);
     // Les obstacles disent leur forme au nuanceur (Murs.metal) ; ceux qui cassent partent en morceaux.
     for(auto& o:sc.objets)if(int(o.pose.centre.w)==Obstacle){
         if(o.forme==Brique)o.forme=Bloc; // la brique du jeu porte des rainures qui n'ont pas de sens ici
@@ -112,8 +86,9 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
         c.w=FRicocheyOriginalArtSpec::PaddleGlassOpacity*kVerreJumelle*u;
         sc.poser(Bloc,Verre,{x,y,z},{(a-b)*2,(a-b)*2,d},c);
     }
-    // Au sommet on ne joue plus : la vitre s'efface, puis revient avant la boule.
-    const float reste=imagetrip::resteVitre(trip::courant());
+    // Au sommet on ne joue plus : la vitre s'efface, puis revient dès que le choix du trip suivant paraît.
+    const auto& tr=trip::courant();
+    const float reste=imagetrip::resteVitre(tr);
     // Lancée, son cadre garde sa couleur mais ne s'écarte plus de la lumière de ce qu'il recouvre (Jeu.metal, cadreVif).
     const float lancee=std::clamp((t.vive-kLancee)/(1.f-kLancee),0.f,1.f),retenue=lancee*lancee*(3.f-2.f*lancee);
     for(auto& o:sc.objets){
@@ -123,6 +98,113 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
         if(m==Cadre&&retenue>0.f){o.pose.matiere={retenue,kEcartVif,0,0};o.pose.teinte.w=std::min(o.pose.teinte.w,.9999f);}
         // Les montants s'arrêtent aux traverses : translucides, ils se verraient deux fois aux coins.
         if(m==Cadre&&o.pose.teinte.w<1.f&&o.pose.taille.y>o.pose.taille.x)o.pose.taille.y-=2.f*o.pose.taille.x;
+    }
+    // Les anneaux de lumière : posés après la boucle du cadre pour garder leur pleine lumière.
+    constexpr int kSegments=32,kFondSegments=24;
+    constexpr float da=2.f*PI/float(kSegments),daFond=2.f*PI/float(kFondSegments);
+    const bool confort=enConfort();
+    const float tps=jeu.temps();
+    const auto sonAnneau=tr.genre==trip::Genre::Dub&&!confort?son::phaseMusicale():son::PhaseMusicale{};
+    const float basse=sonAnneau.audible?std::clamp(sonAnneau.basses,0.f,1.f):0.f;
+    const float tour=confort?0.f:tr.genre==trip::Genre::Prisme?tps*.20f:tr.genre==trip::Genre::Enfer?0.f:tps*.11f;
+    const float tourFond=confort?0.f:tr.genre==trip::Genre::Prisme?-tps*.16f:-tps*.09f;
+    const auto briser=[](int i,int sel){
+        std::uint32_t g=std::uint32_t(i*747796405u+sel*2891336453u+19u);
+        g^=g>>16;g*=2246822519u;g^=g>>13;
+        return float(g&65535u)/65535.f;
+    };
+    for(const auto& a:t.anneaux){
+        if(!a.la||a.z<sc.vue.oeil.z+40.f)continue;
+        const float entree=std::clamp(a.age/.4f,0.f,1.f),ke=entree*entree*(3.f-2.f*entree);
+        const float derriere=std::clamp(1.f-(float(e.Travel)-a.z)/240.f,0.f,1.f);
+        float prisU=0.f,ouvre=1.f,sortie=1.f;
+        if(a.pris>=0.f){
+            prisU=std::clamp(a.pris/kAnneauPart,0.f,1.f);
+            const float us=prisU*prisU*(3.f-2.f*prisU);
+            ouvre=1.f+(confort?.18f:1.6f)*us;sortie=1.f-us;
+        }
+        const float alpha=ke*sortie*derriere*derriere;
+        if(alpha<=.01f)continue;
+        const bool eclat=a.pris>=0.f&&!confort;
+        const float respire=tr.genre==trip::Genre::Dub&&!confort?1.f+.16f*basse:1.f;
+        const float R=kRayonAnneau*(tr.genre==trip::Genre::Dub&&!confort?1.f+.03f*basse:1.f)*ouvre;
+        const float baseLen=2.f*kRayonAnneau*std::tan(da*.5f)+3.f;
+        const int slot=secteur(a.z);
+        for(int i=0;i<kSegments;++i){
+            const float h1=briser(i,1),h2=briser(i,2),h3=briser(i,3);
+            const float disperse=eclat?prisU*(180.f+240.f*h1):0.f;
+            float ang=float(i)*da+tour;
+            float rx=0.f,dz=0.f;
+            if(tr.genre==trip::Genre::Enfer&&!confort){
+                rx=2.4f*std::sin(tps*19.f+h1*40.f);
+                dz=2.f*std::cos(tps*23.f+h2*40.f);
+                ang+=.035f*std::sin(tps*17.f+h3*40.f);
+            }
+            const float ri=R+disperse+rx+(tr.genre==trip::Genre::Enfer?(h1-.5f)*14.f:0.f);
+            const float px=a.x+ri*std::cos(ang),py=a.y+ri*std::sin(ang);
+            const float pz=a.z+dz+(eclat?prisU*(h2-.5f)*260.f:0.f);
+            const float angDeg=ang*180.f/PI+90.f;
+            const float vrille=eclat?prisU*(h3-.5f)*320.f:0.f;
+            if(tr.genre==trip::Genre::Prisme){
+                float h=float(i)/float(kSegments)+tour*.65f;h-=std::floor(h);
+                const auto c=FLinearColor::MakeFromHSV8(uint8(h*255.f),uint8(255),uint8(250));
+                const bool dent=i%2==0;
+                const float ep=dent?26.f:22.f,prof=dent?22.f:16.f;
+                auto& p=sc.poser(Bloc,Cadre,{px,py,pz},{baseLen*(dent?1.08f:1.0f),ep,prof},{c.R,c.G,c.B,alpha},slot);
+                p.angles={vrille,vrille*.6f,angDeg+vrille*.4f};
+                if(dent){
+                    // Facette taillée vers l'intérieur.
+                    const float rt=ri-17.f;
+                    const auto c2=FLinearColor::MakeFromHSV8(uint8(std::fmod(h+.06f,1.f)*255.f),uint8(255),uint8(255));
+                    auto& q=sc.poser(Bloc,Cadre,{a.x+rt*std::cos(ang),a.y+rt*std::sin(ang),pz-2.f},
+                        {22.f,22.f,18.f},{c2.R,c2.G,c2.B,alpha},slot);
+                    q.angles={vrille,vrille*.5f,angDeg+45.f+vrille};
+                }
+            }else if(tr.genre==trip::Genre::Dub){
+                const V col=i%2==0?V{.98f,.52f,0.f,alpha}:V{.82f,.24f,0.f,alpha};
+                auto& p=sc.poser(Bille,Cadre,{px,py,pz},{baseLen*1.20f,25.f*respire,24.f*respire},col,slot);
+                p.angles={vrille,0.f,angDeg+vrille*.3f};
+            }else if(tr.genre==trip::Genre::Enfer){
+                const float m=h2;
+                const V col={.34f+.60f*m,.01f+.16f*m*m,0.f,alpha};
+                const float ep=18.f+12.f*h3,prof=15.f+10.f*h1,len=baseLen*(.80f+.38f*h2);
+                auto& p=sc.poser(Bloc,Cadre,{px,py,pz+(h3-.5f)*10.f},{len,ep,prof},col,slot);
+                p.angles={(h1-.5f)*18.f+vrille,(h2-.5f)*14.f,angDeg+(h3-.5f)*16.f+vrille*.5f};
+            }else{
+                const V col=i%2==0?V{.06f,.34f,.98f,alpha}:V{.40f,.06f,.96f,alpha};
+                auto& p=sc.poser(Bloc,Cadre,{px,py,pz},{baseLen*1.04f,24.f,18.f},col,slot);
+                p.angles={vrille,vrille*.4f,angDeg+vrille*.4f};
+            }
+        }
+        // Second anneau en retrait : plus fin et un peu plus grand, tournant en sens inverse.
+        const float zFond=a.z+30.f;
+        const float rFond=(kRayonAnneau+24.f)*(eclat?1.f+2.1f*prisU:confort?1.f+.18f*prisU:1.f+.5f*prisU);
+        const float lenFond=2.f*(kRayonAnneau+24.f)*std::tan(daFond*.5f)+2.f;
+        const int slotFond=secteur(zFond);
+        for(int i=0;i<kFondSegments;++i){
+            const float h1=briser(i,7),h2=briser(i,11);
+            const float ang=(float(i)+.5f)*daFond+tourFond;
+            const float px=a.x+rFond*std::cos(ang),py=a.y+rFond*std::sin(ang);
+            const float angDeg=ang*180.f/PI+90.f;
+            if(tr.genre==trip::Genre::Prisme){
+                float h=float(i)/float(kFondSegments)-tourFond*.5f;h-=std::floor(h);
+                const auto c=FLinearColor::MakeFromHSV8(uint8(h*255.f),uint8(255),uint8(165));
+                auto& p=sc.poser(Bloc,Cadre,{px,py,zFond},{lenFond*.86f,7.f,10.f},{c.R,c.G,c.B,alpha},slotFond);
+                p.angles={0.f,0.f,angDeg};
+            }else if(tr.genre==trip::Genre::Dub){
+                const V col=i%2==0?V{.52f,.14f,0.f,alpha}:V{.74f,.36f,0.f,alpha};
+                auto& p=sc.poser(Bille,Cadre,{px,py,zFond},{lenFond*.78f,9.f*respire,10.f*respire},col,slotFond);
+                p.angles={0.f,0.f,angDeg};
+            }else if(tr.genre==trip::Genre::Enfer){
+                const V col={.24f+.30f*h1,.01f+.06f*h1*h2,0.f,alpha};
+                auto& p=sc.poser(Bloc,Cadre,{px,py,zFond+(h2-.5f)*8.f},{lenFond*(.65f+.30f*h1),6.f+4.f*h2,9.f},col,slotFond);
+                p.angles={0.f,0.f,angDeg+(h1-.5f)*12.f};
+            }else{
+                const V col=i%2==0?V{.26f,.04f,.60f,alpha}:V{.04f,.20f,.62f,alpha};
+                auto& p=sc.poser(Bloc,Cadre,{px,py,zFond},{lenFond*.84f,7.f,10.f},col,slotFond);
+                p.angles={0.f,0.f,angDeg};
+            }
+        }
     }
 }
 }
@@ -159,10 +241,7 @@ inline void cloisons(Tampon& t,const scene::Scene& sc,const jeutrip::Etat& jeu){
         t.cloison[i][0]=h.X;t.cloison[i][1]=h.Y;t.cloison[i][2]=p.centre.z;t.cloison[i][3]=losange?2.f:rond?1.f:0.f;
         t.baie[i][0]=.5f*h.Width;t.baie[i][1]=.5f*h.Height;t.baie[i][2]=g.epaisseur;
         if(std::abs(p.centre.z-jeu.appelZ)<20.f){
-            const auto lisse=[](float k){return k*k*(3.f-2.f*k);};
             const float signe=i==0?1.f:-1.f; // le signe dit laquelle des deux
-            t.feu[1]=signe*lisse(jeu.appel);
-            t.feu[2]=signe*lisse(jeu.appelBoule);
             t.feu[3]=t.u.confort>.5f?0.f:signe*jeutrip::eclatPassage(jeu); // Confort : il s'éteint, sans éclat
         }
     }

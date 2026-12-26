@@ -157,6 +157,8 @@ public:
     FRicocheyInputFrame piloteTrip(int scenario); // robot des essais hors écran
     void absenterTrip(bool absent){Trip.absent=absent;}
     void viderObjetsTrip(){Trip.objets={};} // photos : le couloir seul
+    void viderCouloirTrip(){for(auto& s:LevelPack.Stages){s.Gates.Reset();s.Obstacles.Reset();}Trip.murs.clear();ResetGateTraversalState();} // photos : devant un gardien
+    jeutrip::Aventure& aventureEssai(){return Trip.aventure;}
     bool rateTrip(int scenario) const;
     void fuirTrip(bool fuit){Trip.fuit=fuit;}
     int vitresTrip() const {return Simulation.loisTrip().vitres;}
@@ -229,6 +231,12 @@ private:
     void decalerTrip(float span);
     float fondTrip() const;      // cm devant la vitre : où la boule fait demi-tour si rien ne l'arrête avant
     void recalerTraverseesTrip(); // de quel côté de chaque mur et de chaque obstacle est la boule
+    void avantRencontreTrip(FRicocheyInputFrame& commandes); // gardiens, trouvailles, charmes (PartieRencontre.inl)
+    void apresRencontreTrip();
+    bool rateRencontreTrip();
+    void trouvailleTrip(float x,float y,float z,bool sure=false);
+    void bouleEnPlusTrip(int combien);
+    bool piloteRencontreTrip(float& x,float& y,float tBoule);
     void remurerTrip();          // à l'atterrissage : les murs et les obstacles reviennent devant lui
     void detourTrip(jeutrip::Objet& o) const; // un objet passe par les ouvertures, jamais au travers d'un mur
     void eclaterTrip(float x,float y,float z,float large,float haut,float profond); // les morceaux d'un obstacle

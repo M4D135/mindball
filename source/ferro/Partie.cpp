@@ -87,8 +87,8 @@ constexpr uint8 GateInsideReverse = 3;
 namespace {
 // Le couloir de l'essai « Ricochey Trip » : les secteurs du jeu, leurs vraies cloisons, leurs ouvertures et
 // leurs obstacles, sans bonus (essai/trip/MursTrip.hpp). « libre » : rien (l'envol, la fin).
-FRicocheyStageData sectionTrip(uint64 index,bool libre){
-    auto s=infini::secteur(index,jeutrip::kGraine,false);
+FRicocheyStageData sectionTrip(uint64 index,bool libre,uint64 graine){
+    auto s=infini::secteur(index,graine,false);
     s.PowerUps.Reset();s.Magnets.Reset();
     s.Theme.GalerieAbyssale=s.Theme.AtelierMagnetique=s.Theme.ArcadeFantome=s.Theme.BaieSpatiale=false;
     s.Theme.AtelierMusical=0; // une seule musique de base : c'est le trip qui la change
@@ -1291,7 +1291,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     commandes.bGodMode = false;
 #ifdef RICOCHEY_TRIP
     const bool abriAvant=Trip.actif&&Trip.abri;
-    if(Trip.actif)avantPasTrip(commandes);
+    if(Trip.actif){avantPasTrip(commandes);avantRencontreTrip(commandes);}
 #endif
     if(chocCoque()>.08f)commandes.bBoost=false;
     if(avanceSuspendue()){
@@ -1313,7 +1313,12 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         ChargeExpiree=true;
         Simulation.SetStagePayload({},{});
     }
-    if(!PoseForcee){
+#ifdef RICOCHEY_TRIP
+    const bool arrets=!Trip.actif; // hors de son corps, rien ne l'arrête : les murs s'ouvrent devant lui
+#else
+    constexpr bool arrets=true;
+#endif
+    if(!PoseForcee&&arrets){
         const auto route=navigation(avant.Travel,avant.Travel+14.0,18.f,{},temps()+1.f/120.f);
         if(route.solide){
             commandes.TravelLimit=std::max(avant.Travel,route.libre);
@@ -1331,108 +1336,6 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             if(commandes.TravelLimit<0||limite<commandes.TravelLimit)commandes.TravelLimit=limite;
         }
         if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
-#ifdef RICOCHEY_TRIP
-        bool retenu=false,vitreDevant=false; // arrêté devant une cloison ; sa vitre est devant l'ouverture
-        double faceRetenue=0.;
-        const bool reperes=Trip.actif&&!Trip.abri&&!trip::horsJeu(trip::courant());
-        if(reperes){
-            // Essai, deux règles aux cloisons (contrôle : rafales de renvois collé au mur, et
-            // boule servie dans la matière qui n'en repartait plus) :
-            // 1. tant que la boule est de son côté, on n'approche une cloison de plus près que
-            //    kGardeCloison que si la vitre est devant l'ouverture ET si la boule est en train
-            //    d'y passer elle aussi ; sinon il freine sans à-coup et s'arrête là. (La vitre
-            //    seule ne suffisait pas : la boule tapait le mur juste à côté et revenait en
-            //    rafale, et le trip montait sans vrai échange.)
-            // 2. une ouverture se franchit d'un trait : tant que la vitre est dans l'épaisseur
-            //    de la cloison, ou lancée dans les deux derniers mètres derrière la boule, il
-            //    avance seul. Personne ne reste arrêté dans un mur, ni le nez dessus.
-            const auto m=monde();
-            const double demi=demiRaquette();
-            // TRIP_GARDE=<cm> : essayer une autre distance sans recompiler.
-            static const double garde=std::getenv("TRIP_GARDE")?std::atof(std::getenv("TRIP_GARDE")):double(jeutrip::kGardeCloison);
-            const FVector2D xy{avant.Paddle.X*std::max(40.,m.X-demi),-avant.Paddle.Y*std::max(40.,m.Y-demi)};
-            const double z=avant.Travel+1.;
-            // Que devient l'échange s'il s'approche maintenant ? Les prochains pas de la boule, tels que
-            // la simulation les fera (StepBallPhysics : dérive de côté, effet, rebonds aux parois, demi-tour
-            // au fond), et les siens s'il avance. Vrai : la boule passe par l'ouverture, ou elle est déjà de
-            // l'autre côté, et elle n'en revient pas avant qu'il ait traversé. Une boule qui le rattraperait à
-            // un mètre du mur, ou dans l'ouverture, repartirait en rafale contre lui.
-            const auto libre=[&](const FRicocheyGateData& g,double face,double dos){
-                const auto& loi=Simulation.loisTrip();
-                constexpr float dt=float(FRicocheySimulation::FixedDeltaSeconds);
-                const float db=dt*loi.rythme;
-                if(avant.bBallStuck||avant.bServiceDiffere||loi.rythme<=0.f)return false;
-                const float amorti=std::pow(.965f,loi.rythme);
-                FVector2D q=avant.Ball,v=avant.BallVelocity,effet=avant.BallSpin;
-                double vue=avant.BallDepth,vz=avant.BallDepthVelocity,moi=avant.Travel,allure=avant.Speed;
-                bool passee=avant.Travel+avant.BallDepth>face-BallRadius,rentre=false; // rentre : au retour, déjà dans l'ouverture
-                for(int i=1;i<=420;++i){
-                    allure=std::min(500.*loi.rythme,allure+1300.*dt);
-                    v+=effet*db;effet*=amorti;
-                    q+=v*float((.52+allure*.00022)*db);
-                    if(std::abs(q.X)>.92f){q.X=FMath::Clamp(q.X,-.92f,.92f);v.X=-v.X;}
-                    if(std::abs(q.Y)>.78f){q.Y=FMath::Clamp(q.Y,-.78f,.78f);v.Y=-v.Y;}
-                    moi+=allure*dt;
-                    if(moi>dos+BallRadius)return passee; // il a traversé
-                    vue+=vz*db-allure*dt;
-                    if(vue>=loi.fond){vue=loi.fond;vz=-std::abs(vz);}
-                    const double z=moi+vue;
-                    if(z>=face-BallRadius&&z<=dos+BallRadius){
-                        const FVector2D b{q.X*std::max(40.,m.X-BallRadius),-q.Y*std::max(40.,m.Y-BallRadius)};
-                        // Huit centimètres de prudence : elle doit passer franchement, pas en frôlant le bord.
-                        const float quand=float((double(avant.Tick)+i)*FRicocheySimulation::FixedDeltaSeconds),large=BallRadius+(vz<0.?-8.f:8.f);
-                        bool entre=false;
-                        for(const auto& h:g.Holes)
-                            entre|=FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(h,quand,m),b,large);
-                        if(!entre)
-                            {if(!rentre)return passee;} // à l'aller, elle tape le mur ; au retour, elle reste derrière
-                        else{passee=true;rentre=vz<0.;}
-                        if(vz<0.&&vue<=0.)return false; // elle le rattrape dans l'ouverture : elle taperait ses bords
-                    }else if(vz<0.&&z<face-BallRadius)return false; // elle revient de ce côté-ci avant qu'il soit passé
-                }
-                return passee;
-            };
-            double sortie=-1.,arret=-1.; // fin de l'épaisseur où il se trouve ; point d'arrêt le plus proche
-            bool freiner=false;
-            for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-                if(!niveau)continue;
-                for(const auto& g:niveau->Gates){
-                    if(g.bBreakable&&g.Holes.IsEmpty())continue;
-                    const double face=origine+g.Z,dos=face+std::clamp(g.Thickness,40.f,700.f);
-                    if(z>dos+BallRadius+2.||face-garde>avant.Travel+160.)continue;
-                    if(z>face-BallRadius-2.){sortie=std::max(sortie,dos+BallRadius+4.);continue;}
-                    // La boule est passée de l'autre côté : il peut la suivre, sinon elle
-                    // rebondirait longtemps derrière la cloison sans revenir. Si elle revient déjà par
-                    // l'ouverture, il l'attend, tant qu'il peut encore s'arrêter à deux mètres du mur.
-                    const bool derriere=!avant.bBallStuck&&!avant.bServiceDiffere&&avant.Travel+avant.BallDepth>face-BallRadius;
-                    const bool engage=derriere&&face-avant.Travel-double(avant.Speed)*avant.Speed/2600.<200.;
-                    if(engage&&avant.Speed>5.f){sortie=std::max(sortie,dos+BallRadius+4.);continue;}
-                    if(engage||(derriere&&libre(g,face,dos)))continue;
-                    bool devant=false;
-                    for(const auto& h:g.Holes)
-                        devant|=FRicocheyLevelPack::OpeningAdmits(FRicocheyLevelPack::EffectiveOpening(h,temps(),m),xy,BallRadius);
-                    if(devant&&libre(g,face,dos))continue;
-                    const double ici=std::max(avant.Travel,face-garde);
-                    if(arret<0||ici<arret){arret=ici;faceRetenue=face;vitreDevant=devant;}
-                }
-            }
-            if(sortie>=0){
-                // Dans l'épaisseur d'une cloison : il la traverse, quoi que demande la suivante
-                // (deux cloisons proches l'arrêtaient dans la première, où aucune boule ne peut être servie).
-                if(!avant.bBallStuck){
-                    Simulation.loisTrip().croisiere=500.f*Simulation.loisTrip().rythme;
-                    if(commandes.TravelLimit>=0)commandes.TravelLimit=std::max(commandes.TravelLimit,sortie);
-                }
-            }else if(arret>=0){
-                // Arrêté là, il doit comprendre ce qu'il attend : le bord de l'ouverture le dit (jeutrip::reperer).
-                retenu=arret-avant.Travel<40.;
-                if(arret-avant.Travel<double(avant.Speed)*avant.Speed/2600.+double(avant.Speed)/60.+1.)freiner=true;
-                if(commandes.TravelLimit<0||arret<commandes.TravelLimit)commandes.TravelLimit=arret;
-            }
-            if(freiner)commandes.bAdvance=false;
-        }
-        jeutrip::reperer(Trip,reperes,retenu,vitreDevant,float(faceRetenue),float(avant.Travel),float(FRicocheySimulation::FixedDeltaSeconds));
-#endif
     }
     if(!PoseForcee){
         commandes.ContexteRaquette=this;
@@ -1518,7 +1421,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     // À bout portant, l'arrêt de la sphère peut précéder le débouché du
     // vaisseau ce pas-ci. Laisser sa place au renvoi avant de valider le pas ;
     // le contact et son événement sont toujours résolus par le parcours normal.
-    if(!PoseForcee&&!avant.bServiceDiffere&&!avant.bBallStuck&&
+    if(!PoseForcee&&arrets&&!avant.bServiceDiffere&&!avant.bBallStuck&&
        avant.BallDepthVelocity>0.f && avant.BallDepth<14.f){
         const auto m=monde();
         const double debut=avant.Travel+avant.BallDepth;
@@ -1651,7 +1554,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         SortieArcade=t>=1.f;
     }
 #ifdef RICOCHEY_TRIP
-    if(Trip.actif)apresPasTrip();
+    if(Trip.actif){apresPasTrip();apresRencontreTrip();}
 #endif
 }
 
@@ -1778,7 +1681,7 @@ void Partie::AdvanceStage()
         Simulation.AdvanceToStage(int(std::min<uint64>(PositionInfini,1000000000)),avance);
         const auto phase=trip::courant().phase;
         LevelPack.Stage(1-CurrentStageIndex)=sectionTrip(PositionInfini+1,
-            phase==trip::Phase::Envol||phase==trip::Phase::Fin);
+            phase==trip::Phase::Envol||phase==trip::Phase::Fin||Trip.aventure.occupe(),GraineInfini);
         decalerTrip(spanQuitte);
     }else
 #endif
@@ -2248,7 +2151,7 @@ void Partie::ProcessStageProgress(
                     // Le bonus perce détruit les obstacles ordinaires sans rebond.
                     // Essai des trips : tout contre la vitre, l'obstacle éclate et la boule continue (murstrip::kPercer).
 #ifdef RICOCHEY_TRIP
-                    const bool bPres = Trip.actif && Front - Current.Travel < murstrip::kPercer;
+                    const bool bPres = Trip.actif && (Front - Current.Travel < murstrip::kPercer || Trip.ruee > 0.f || Current.Speed > jeutrip::kFranchit);
 #else
                     constexpr bool bPres = false;
 #endif
@@ -2540,4 +2443,5 @@ bool Partie::BallHitsObstacle(
 
 #ifdef RICOCHEY_TRIP
 #include "essai/trip/PartieTrip.inl"
+#include "essai/trip/PartieRencontre.inl"
 #endif

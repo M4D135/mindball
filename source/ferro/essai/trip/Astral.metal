@@ -189,7 +189,7 @@ static float3 astS_sPenche(float l, float a) { return float3(0.0, l * cos(a), l 
 static astS_Squelette astS_sSquelette(float temps, float geste) {
     astS_Squelette k;
     // Recroqueville ; vers 1,3 s il releve la tete d'un coup, bouche ouverte, coudes ecartes ; puis il replonge.
-    float cri = astS_sPas(1.27, 1.51, geste) * (1.0 - astS_sPas(1.96, 2.26, geste)), apres = astS_sPas(1.95, 2.35, geste);
+    float cri = astS_sPas(1.22, 1.51, geste) * (1.0 - astS_sPas(1.96, 2.70, geste)), apres = astS_sPas(1.95, 2.75, geste);
     float depasse = exp(-pow((geste - 1.54) / 0.07, 2.0));      // la tete part un peu trop loin, puis se cale
     k.cri = cri; k.secoue = max(cri, 0.65 * apres);
     // Il se balance, pas tout a fait regulierement, plus fort apres le cri.
@@ -232,8 +232,8 @@ static astS_Squelette astS_sSquelette(float temps, float geste) {
 
 static astS_SortieVue astS_sortieOuvertureVue(float q, float temps, float focale, float confort) {
     // D'abord tout pres de lui, a sa hauteur ; on ne s'en va qu'apres le cri, vers le haut et l'arriere.
-    float leve = astS_sPas(0.42, 0.86, q), dresse = smoothstep(0.47, 1.0, q), monte = astS_sPas(0.42, 0.67, q);   // apres 0,67 : les angles d'avant, pour la meme arrivee
-    float cap  = mix(0.20, 0.0, astS_sPas(0.40, 0.88, q));
+    float leve = astS_sPas(0.355, 0.89, q), dresse = smoothstep(0.47, 1.0, q), monte = astS_sPas(0.335, 0.72, q);   // assez lent pour que le decor ne clignote pas en defilant
+    float cap  = mix(0.20, 0.0, astS_sPas(0.36, 0.90, q));
     float site = mix(mix(-0.21, -1.24, monte), 0.0, dresse);
     float roulis = 0.05 * (1.0 - astS_sPas(0.30, 0.66, q));
     astS_SortieVue v = astS_sVue(float3(0.0), cap, site, roulis, focale);
@@ -302,29 +302,9 @@ static float astS_sBrin(float v, float s, float fin) {
     float modele = 0.13 + 0.40 * nz * nz * nz + 0.72 * pow(saturate(nz * 0.83 - v * 0.55), 9.0);
     return modele * mix(0.72, 0.42 + 0.72 * fibre * fibre, fin);
 }
-// uv : ecran, y en haut, demi-hauteur = 1. prof : profondeur du decor selon v.avant (cm).
-// pix : taille d'un pixel en unites uv (2 / hauteur). Rend premultiplie + opacite.
-static float4 astS_cordeRayon(astS_SortieVue v, float2 uv, astS_Corde k, float prof, float pix) {
-    if (k.presence < 0.003) return float4(0.0);
-    const int N = 20;
-    float mieux = 1e9, t = 0.0, ou = 0.0, total = 0.0, t0 = 0.0; float3 w0 = float3(0.0), c0 = float3(0.0);
-    float seg = 0.0, l0 = 0.0, ta = 0.0, tb = 1.0;
-    for (int i = 0; i <= N; i++) {
-        float ti = pow(float(i) / float(N), 1.55); float3 w = astS_sPoint(k, ti), r = w - v.oeil;
-        float3 c = float3(dot(r, v.droite), dot(r, v.haut), dot(r, v.avant)); c.xy *= v.focale / max(c.z, 1.0);
-        if (i > 0) {
-            float l = length(w - w0);
-            if (c0.z > 4.0 && c.z > 4.0) {
-                float2 e = c.xy - c0.xy, q = uv - c0.xy; float h = saturate(dot(q, e) / max(dot(e, e), 1e-9));
-                float f = h * c0.z / max(c.z - h * (c.z - c0.z), 1e-3), z = mix(c0.z, c.z, f);
-                float d = length(q - e * h) * z;
-                if (d < mieux) { mieux = d; t = mix(t0, ti, f); ou = total + l * f; seg = l; l0 = total; ta = t0; tb = ti; }
-            }
-            total += l;
-        }
-        w0 = w; c0 = c; t0 = ti;
-    }
-    if (mieux > k.rayon * 30.0 * v.focale) return float4(0.0);
+// t : le point de la courbe le plus proche de uv ; l0, seg, ta, tb : la longueur jusqu'a son segment, la sienne, et ses bouts.
+static float4 astS_cordePeinte(astS_SortieVue v, float2 uv, astS_Corde k, float prof, float pix, float t, float l0, float seg, float ta, float tb) {
+    float ou = 0.0;
     float3 c = float3(0.0); float2 e = float2(0.0, 1.0);
     for (int i = 0; i < 3; i++) {                                    // affinage sur la vraie courbe
         float3 r = astS_sPoint(k, t) - v.oeil, s = astS_sPoint(k, t + 0.002) - v.oeil;
@@ -373,6 +353,31 @@ static float4 astS_cordeRayon(astS_SortieVue v, float2 uv, astS_Corde k, float p
     float3 col = teinte * lum * (val * o + (0.42 * fil * fin * bouts * (1.0 - 0.6 * couvre) + lueur) * cache * k.presence);
     return float4(col, o * k.masse);
 }
+// uv : ecran, y en haut, demi-hauteur = 1. prof : profondeur du decor selon v.avant (cm).
+// pix : taille d'un pixel en unites uv (2 / hauteur). Rend premultiplie + opacite.
+static float4 astS_cordeRayon(astS_SortieVue v, float2 uv, astS_Corde k, float prof, float pix) {
+    if (k.presence < 0.003) return float4(0.0);
+    const int N = 20;
+    float mieux = 1e9, t = 0.0, ou = 0.0, total = 0.0, t0 = 0.0; float3 w0 = float3(0.0), c0 = float3(0.0);
+    float seg = 0.0, l0 = 0.0, ta = 0.0, tb = 1.0;
+    for (int i = 0; i <= N; i++) {
+        float ti = pow(float(i) / float(N), 1.55); float3 w = astS_sPoint(k, ti), r = w - v.oeil;
+        float3 c = float3(dot(r, v.droite), dot(r, v.haut), dot(r, v.avant)); c.xy *= v.focale / max(c.z, 1.0);
+        if (i > 0) {
+            float l = length(w - w0);
+            if (c0.z > 4.0 && c.z > 4.0) {
+                float2 e = c.xy - c0.xy, q = uv - c0.xy; float h = saturate(dot(q, e) / max(dot(e, e), 1e-9));
+                float f = h * c0.z / max(c.z - h * (c.z - c0.z), 1e-3), z = mix(c0.z, c.z, f);
+                float d = length(q - e * h) * z;
+                if (d < mieux) { mieux = d; t = mix(t0, ti, f); ou = total + l * f; seg = l; l0 = total; ta = t0; tb = ti; }
+            }
+            total += l;
+        }
+        w0 = w; c0 = c; t0 = ti;
+    }
+    if (mieux > k.rayon * 30.0 * v.focale) return float4(0.0);
+    return astS_cordePeinte(v, uv, k, prof, pix, t, l0, seg, ta, tb);
+}
 // Lumiere douce de la corde sur une surface (point p, normale n), la ou elle traverse le sol.
 static float3 astS_cordeLueur(float3 p, float3 n, astS_Corde k) {
     float3 l = float3(0.0);
@@ -397,9 +402,9 @@ static float astS_sMainCrane(float3 h, float cote, float tremble) {
     // Poignet / talon de la paume colle a la tempe.
     float3 w = astS_sSurCrane(astS_sDirCrane(cote, 0.08, -0.22), 1.55);
     float d = 1e4;
-    // Paume courbee sur le cote du crane (doigts ecartes et enfonces dans les cheveux).
+    // Paume courbee sur le cote du crane rase : les doigts ecartes s'arretent avant le sommet, qui reste nu.
     const float azTab[4] = { 0.60, 0.20, -0.18, -0.52 };
-    const float tipEl[4] = { 1.22, 1.34,  1.26,  1.08 };
+    const float tipEl[4] = { 0.84, 0.95,  0.91,  0.76 };
     const float mcpEl[4] = { 0.24, 0.26,  0.24,  0.18 };
     for (int i = 0; i < 4; i++) {
         float az = azTab[i] + tremble * (float(i) - 1.5) * 0.30;
@@ -410,7 +415,7 @@ static float astS_sMainCrane(float3 h, float cote, float tremble) {
         // Paume (entre poignet et phalanges proximales).
         float pRay = astS_sCone(h, w, mcp, 1.70, 1.40);
         d = i == 0 ? pRay : astS_sMin(d, pRay, 1.7);
-        // Doigt en 3 phalanges bien marquees qui s'enfoncent dans les cheveux.
+        // Doigt en 3 phalanges bien marquees, le bout pose sur la peau.
         float r0 = (i == 3 ? 0.80 : 0.92);
         float f = astS_sCone(h, mcp, pip, r0, r0 * 0.84);
         f = min(f, astS_sCone(h, pip, dip, r0 * 0.84, r0 * 0.68));
@@ -433,9 +438,6 @@ static float2 astS_sRayonOs(float3 o, float3 d, float3 a, float3 b) {
     return float2(length(r - d * dot(r, d)), s);
 }
 // Un bras de chemise : manche courte, coupee net au milieu du bras.
-static float astS_sManche(float3 p, float3 e, float3 c) {
-    float3 l = normalize(c - e); return max(astS_sCone(p, e, e + l * 20.0, 5.9, 6.1), dot(p - e, l) - 15.0);
-}
 static float astS_sBras(float3 p, float3 e, float3 c, float3 w) {
     float3 l = normalize(w - c);
     float a = astS_sMin(astS_sCone(p, mix(e, c, 0.35), c, 4.5, 3.3), length(p - c - normalize(c - 0.5 * (e + w)) * 1.5) - 2.3, 1.8);
@@ -458,93 +460,16 @@ static float astS_sPied(float3 p, float3 c, float cap, float cote) {
     }
     return max(d, -f.y);
 }
-// x : distance, y : matiere (0 peau, 1 chemise, 2 cheveux, 4 pantalon)
-static float2 astS_sCorps(float3 p, thread const astS_Squelette& k) {
-    // Chemise : le tronc est plus large qu'epais, d'ou l'espace resserre en x.
-    float3 e = float3(0.74, 1.0, 1.0), q = p * e; float s0 = 0.7 * k.souffle + 0.8 * k.cri, creux = 1.8 * k.cri;
-    float c = astS_sCone(q, k.lombe * e, k.thorax * e, 10.2 - creux, 11.4 + s0);
-    c = astS_sMin(c, astS_sCone(q, k.bassin * e + float3(0, 2.0, 0), k.lombe * e, 11.4, 10.2 - creux), 4.0);
-    c = astS_sMin(c, astS_sCone(q, k.thorax * e, k.hautDos * e, 11.4 + s0, 8.8), 5.0);
-    c = astS_sMin(c, astS_sCone(p, k.epauleD, k.epauleG, 5.4, 5.4), 7.0);
-    c = astS_sMin(c, min(astS_sManche(p, k.epauleG, k.coudeG), astS_sManche(p, k.epauleD, k.coudeD)), 3.0);
-    float j = min(astS_sJambe(p, k.hancheG, k.genouG, k.chevilleG), astS_sJambe(p, k.hancheD, k.genouD, k.chevilleD));
-    j = astS_sMin(j, astS_sEll(p - k.bassin - float3(0, -0.4, 0.5), float3(16.0, 9.8, 12.2)), 3.5);
-    float d = min(c, j); float2 r = float2(d, c < j ? 1.0 : 4.0);
-    if (d < 5.0) {
-        // Plis du tissu : ils tirent des epaules, du ventre, de l'aine et des genoux.
-        float3 g1 = p - k.genouG, g2 = p - k.genouD, g3 = p - k.lombe - float3(0, -4, 8), g4 = float3(abs(p.x), p.yz) - k.hautDos - float3(15, -5, 2);
-        float zone = exp(-min(min(dot(g1, g1), dot(g2, g2)) / 130.0, min(dot(g3, g3) / 190.0, dot(g4, g4) / 90.0)));
-        float pl = astS_sBruit(float3(p.x * 0.17 + p.z * 0.06, p.y * 0.12, p.z * 0.07 - p.x * 0.09)) - 0.5;
-        float pg = 1.0 - abs(2.0 * astS_sBruit(float3(p.x * 0.09 + p.z * 0.05, p.y * 0.25 + p.x * 0.05, p.z * 0.20) + 9.0) - 1.0);
-        r.x = d + (pl * 1.5 - (pg - 0.55) * (0.5 + 1.6 * zone)) * saturate(1.0 - 0.2 * d);
-    }
-    // Peau : bras, cou, pieds
-    float s = min(astS_sBras(p, k.epauleG, k.coudeG, k.poignetG), astS_sBras(p, k.epauleD, k.coudeD, k.poignetD));
-    s = min(s, astS_sMin(astS_sCone(p, k.baseCou - float3(0, 3, 0), k.tete - k.hdH * 5.0 - k.hdA * 1.5, 5.9, 5.3),
-                         astS_sCone(p, mix(k.epauleD, k.baseCou, 0.45), mix(k.epauleG, k.baseCou, 0.45), 3.2, 3.2), 5.0));
-    s = min(s, min(astS_sPied(p, k.chevilleG, 0.20, 1.0), astS_sPied(p, k.chevilleD, -0.22, -1.0)));
-    // La tete, puis les mains et les cheveux entre les doigts
-    float3 pt = p - k.tete; float dt = length(pt);
-    if (dt > 20.0) s = min(s, dt - 15.5);
-    else {
-        float3 h = float3(dot(pt, k.hdD), dot(pt, k.hdH), dot(pt, k.hdA)), m = float3(abs(h.x), h.yz);
-        float o = smoothstep(0.0, 0.55, k.cri); float3 ma = float3(0.0, -3.0 * o, -1.0 * o);                    // la machoire tombe
-        float t = astS_sEll(h - float3(0, 1.4, -0.6), float3(7.5, 9.3, 9.2));
-        t = astS_sMin(t, astS_sEll(h - float3(0, -4.6 - 0.8 * o, 3.0), float3(5.6, 7.0 + 0.8 * o, 5.6)), 4.0);
-        t = astS_sMin(t, astS_sEll(h - float3(0, -10.4, 6.4) - ma, float3(2.7, 1.9, 2.0)), 3.0);                          // menton
-        t = astS_sMin(t, astS_sCone(m, float3(5.2, -5.6, -0.6), float3(1.9, -10.2, 5.6) + ma, 1.4, 1.2), 2.8);              // machoire
-        t = astS_sMin(t, astS_sEll(m - float3(4.4, -2.2, 5.3), float3(2.2, 1.6, 1.7)), 2.4);                               // pommettes
-        t = astS_sMin(t, astS_sCone(m, float3(0.7, 2.3 + 0.9 * o, 7.9), float3(4.8, 1.9 + 0.3 * o, 6.3), 0.9, 0.7), 2.0);   // arcades
-        t = astS_sMax(t, -astS_sEll(m - float3(3.15, 0.0, 9.0), float3(2.0, 1.5 + 0.5 * o, 1.8)), 1.6);                    // orbites
-        t = astS_sMin(t, astS_sEll(m - float3(3.1, -0.1, 6.5 + 0.3 * o), float3(1.6, 1.2 + 0.25 * o, 1.15)), 0.5);           // yeux
-        t = astS_sMin(t, astS_sCone(h, float3(0, 1.2, 7.8), float3(0, -3.0, 10.3), 0.65, 1.05), 1.5);                       // nez
-        t = astS_sMin(t, astS_sEll(m - float3(1.15, -3.4, 8.9), float3(0.95, 0.75, 1.0)), 0.8);
-        t = astS_sMin(t, astS_sEll(h - float3(0, -5.7, 8.5), float3(2.4, 0.62, 0.95)), 0.7);                               // levres
-        t = astS_sMin(t, astS_sEll(h - float3(0, -7.0, 8.2) - ma, float3(2.0, 0.70, 0.95)), 0.6);
-        if (o > 0.03) t = astS_sMax(t, -astS_sEll(h - float3(0, -6.35 - 1.5 * o, 8.6), float3(1.0 + 1.35 * o, 0.1 + 2.9 * o, 4.2)), 0.5);
-        t = astS_sMin(t, astS_sEll(m - float3(7.5, -1.2, -0.8), float3(0.9, 3.0, 1.9)), 0.8);                              // oreilles
-        s = astS_sMin(s, t, 2.0);
-        // Cheveux en bataille, en meches
-        float ch = astS_sEll(h - float3(0, 2.6, -1.3), float3(8.8, 10.3, 10.2));
-        if (ch < 3.0) {
-            float mec = astS_sBruit(float3(h.x * 0.55 + h.z * 0.25, h.y * 0.35, h.z * 0.30 - h.y * 0.2)) + 0.5 * astS_sBruit(float3(h.x * 1.5, h.y * 0.8 + h.z * 0.6, h.z * 0.7));
-            ch -= (mec - 0.75) * 1.7 * saturate(1.5 - 0.5 * ch);
-        }
-        ch = astS_sMax(ch, -astS_sEll(h - float3(0, -3.4, 9.2), float3(6.9, 8.3, 8.4)), 1.2); ch = max(ch, -(h.y + 3.2));
-        float3 hg = h, hd = h; hg.xz = astS_sTourne(h.xz, -0.34 * o); hd.xz = astS_sTourne(h.xz, 0.34 * o); hg.xy = astS_sTourne(hg.xy, -0.36 * o); hd.xy = astS_sTourne(hd.xy, 0.36 * o);   // les mains montent vers le front
-        float mains = min(astS_sMainCrane(hg, 1.0, k.trembleDoigt), astS_sMainCrane(hd, -1.0, -k.trembleDoigt));
-        s = astS_sMin(s, mains, 0.8);
-        if (ch < s) { s = ch; if (s < r.x) return float2(s, 2.0); }
-    }
-    return s < r.x ? float2(s, 0.0) : r;
-}
 // Le corps en quelques capsules, pour la lumiere qu'il pose sur le drap. xyz : direction qui s'en eloigne ; w : distance.
 static float4 astS_sFond(float4 g, float3 p, float3 a, float3 b, float r, float k) {
     float3 u = b - a, w = p - a; w -= u * saturate(dot(w, u) / dot(u, u)); float l = length(w), e = l - r, h = saturate(0.5 + 0.5 * (g.w - e) / k);
     return float4(mix(g.xyz, w / max(l, 1e-2), h), mix(g.w, e, h) - k * h * (1.0 - h));
 }
-static float4 astS_sCorpsDoux(float3 p, thread const astS_Squelette& k) {
+static float4 astS_sCorpsDoux(float3 p, constant astS_Squelette& k) {
     float4 g = astS_sFond(float4(0, 1, 0, 1e3), p, k.bassin, k.thorax, 14.0, 7.0); g = astS_sFond(g, p, k.thorax, k.tete, 11.5, 7.0);
     g = astS_sFond(g, p, k.hancheG, k.genouG, 8.8, 6.0); g = astS_sFond(g, p, k.genouG, k.chevilleG, 6.2, 6.0);
     g = astS_sFond(g, p, k.hancheD, k.genouD, 8.8, 6.0); g = astS_sFond(g, p, k.genouD, k.chevilleD, 6.2, 6.0);
     g = astS_sFond(g, p, k.epauleG, k.coudeG, 5.8, 7.0); return astS_sFond(g, p, k.epauleD, k.coudeD, 5.8, 7.0);
-}
-// Le drap sombre ou il est assis : plat sous les fesses et les pieds (y = 0), plis doux et arrondis (sans couture).
-static float astS_sDrap(float2 q, float detail) {
-    float2 qc = q - float2(0.0, 10.0);
-    float2 w = qc * 0.017; w += 0.55 * float2(astS_sBruit2(w * 1.3 + 3.0), astS_sBruit2(w * 1.3 + 17.0));
-    float a = astS_sBruit2(w * float2(1.7, 1.0) + 5.0) * 2.0 - 1.0, b = astS_sBruit2(w.yx * float2(2.6, 1.3) + 31.0) * 2.0 - 1.0;
-    a = sqrt(a * a + 0.030); b = sqrt(b * b + 0.040);
-    float r = max(length(qc / float2(28.0, 32.0)) - 1.0, 0.0) * 30.0;
-    float ample = smoothstep(0.0, 52.0, r);
-    float h = (1.0 - a) * mix(0.5, 16.0, ample) + (1.0 - b) * mix(0.35, 8.0, ample) - 0.45 * (1.0 - ample) - 7.0 * ample;
-    if (detail > 0.0) {
-        float2 u = w * 4.3 + 0.8 * float2(a, b); float c = astS_sBruit2(u * float2(1.0, 0.55)) * 2.0 - 1.0;
-        h += (1.0 - sqrt(c * c + 0.05)) * 1.3 * detail * ample;
-    }
-    h += 2.2 * exp(-r * r / 420.0) * ample;
-    float bord = max(length(qc * float2(0.92, 0.86)) - 118.0, 0.0);
-    return h - bord * bord * 0.0036;
 }
 static float astS_sDiffuse(float3 o, float3 d, float t, float3 l, float e) {       // lueur d'un point dans l'air
     float3 r = o - l; float b = dot(d, r), h = sqrt(max(dot(r, r) + e * e - b * b, 1.0));
@@ -557,7 +482,7 @@ static float2 astS_sFOs(float2 g, float3 o, float3 d, float3 droite, float3 a, f
     w -= u * q; w -= d * dot(w, d); float l = length(w), e = l - r, h = saturate(0.5 + (g.x - e) / 6.0);
     return float2(mix(g.x, e, h) - 3.0 * h * (1.0 - h), mix(g.y, dot(w, droite) / max(l, 1e-2), h));
 }
-static float2 astS_sFantome(float3 o, float3 d, thread const astS_Squelette& k) {
+static float2 astS_sFantome(float3 o, float3 d, constant astS_Squelette& k) {
     float3 t = normalize(cross(float3(0, 1, 0), d)), c = float3(0, 4, 3); float2 g = float2(99.0, 0.0);
     g = astS_sFOs(g, o, d, t, k.bassin, k.thorax, 11.6); g = astS_sFOs(g, o, d, t, k.thorax, k.hautDos, 12.0);
     g = astS_sFOs(g, o, d, t, k.epauleD, k.epauleG, 6.0); g = astS_sFOs(g, o, d, t, k.tete - k.hdH * 4.0, k.tete + k.hdH * 4.0, 9.6);
@@ -569,143 +494,6 @@ static float2 astS_sFantome(float3 o, float3 d, thread const astS_Squelette& k) 
 }
 // Une vague de lumiere douce, au rythme du coeur, qui monte du ventre (u = 0) a la tete (u = 1).
 static float astS_sVague(float temps, float u) { float f = fract(temps * (130.0 / 60.0) - 0.95 * u) - 0.5; return exp(-f * f / 0.036); }
-// La peau, les tissus, le visage : de la lumiere sous la peau, claire au bord et la ou c'est mince.
-static float3 astS_sTeinteCorps(float3 p, float3 d, float t, float mat, thread const astS_Squelette& k, float temps) {
-    float e = max(0.13, 0.0012 * t); float3 n = float3(0.0); float mince = 0.0, pres = 0.0;
-    for (int i = 0; i < 6; i++) {                                              // quatre points pour la normale, un derriere, un devant : une seule copie du champ
-        if (i == 4) n = normalize(n);
-        float3 u = float3(i == 0 || i == 3 ? 1.0 : -1.0, i == 2 || i == 3 ? 1.0 : -1.0, i == 1 || i == 3 ? 1.0 : -1.0);
-        float c = astS_sCorps(i < 4 ? p + u * e : i == 4 ? p + d * 5.0 : p + n * 3.5, k).x;
-        if (i < 4) n += u * c; else if (i == 4) mince = saturate(1.0 + c / 5.0); else pres = c;
-    }
-    float nv = saturate(-dot(n, d)), bord = pow(1.0 - nv, 2.2), dr = max(astS_sDrap(p.xz, 0.0), 0.0);
-    float ao = saturate(0.25 + 0.75 * min(pres, p.y + 3.5 * n.y - dr) / 3.0) * saturate(0.35 + 0.65 * min(astS_sCorpsDoux(p + n * 10.0, k).w, p.y + n.y * 10.0 - dr) / 7.0);
-    float3 teint = mat < 0.5 ? float3(0.30, 0.43, 0.82) : mat < 1.5 ? float3(0.17, 0.27, 0.66) : mat < 2.5 ? float3(0.028, 0.042, 0.14) : float3(0.09, 0.17, 0.52);
-    float3 w = p * float3(0.16, 0.07, 0.16) - float3(0, temps * 0.5, 0); w += 0.9 * astS_sBruit(w * 0.8 + 5.0);
-    float veine = astS_sBruit(w * 1.6) * 2.0 - 1.0; veine = exp(-veine * veine * 34.0);           // la lumiere circule dessous
-    float courant = 0.62 + 0.45 * astS_sBruit(w) + 0.60 * veine * smoothstep(0.35, 0.9, nv);
-    float cle = saturate(dot(n, normalize(float3(0.75, 0.62, -0.10))));
-    float3 col = teint * (0.02 + 0.58 * cle * cle + 0.05 * saturate(n.y)) * ao;
-    col += teint * float3(0.9, 1.05, 1.25) * (0.06 + 0.22 * mince * mince) * courant * mix(0.2, 1.0, ao);
-    col += astS_S_ARGENT * bord * (mat > 1.5 && mat < 2.5 ? 0.16 : 0.66) * mix(1.0, 0.5, smoothstep(350.0, 900.0, t)) * (0.25 + 0.75 * ao);
-    col *= 0.64;
-    float3 hc = p - k.coeur, pt = p - k.tete; col += astS_S_OR * exp(-dot(hc, hc) / 420.0) * (0.12 + 0.10 * k.batt) * (0.3 + 0.7 * nv);
-    // La montee : la chaleur court le long de la colonne, vue par transparence, et eclot dans la tete.
-    float3 o = p - d * 60.0; float2 a = astS_sRayonOs(o, d, k.bassin + float3(0, 9, 3), k.thorax), b = astS_sRayonOs(o, d, k.thorax, k.baseCou), c = astS_sRayonOs(o, d, k.baseCou, k.tete);
-    float2 r = float2(a.x, 0.40 * a.y); if (b.x < r.x) r = float2(b.x, 0.40 + 0.38 * b.y); if (c.x < r.x) r = float2(c.x, 0.78 + 0.22 * c.y);
-    float v = astS_sVague(temps, r.y);
-    float3 chaud = mix(float3(1.0, 0.60, 0.32), float3(1.0, 0.80, 0.64), r.y);
-    float tronc = mat > 3.5 ? 0.30 : mat < 0.5 ? 0.40 : mat > 1.5 ? 0.15 : 1.0;
-    col += chaud * tronc * (exp(-r.x * r.x / 7.0) * (0.05 + 0.30 * v) + exp(-r.x * r.x / 90.0) * 0.13 * v) * (0.4 + 0.6 * nv);
-    float dansTete = exp(-dot(pt, pt) / 170.0);
-    col += float3(1.0, 0.84, 0.70) * dansTete * (0.06 + 0.06 * k.cri + 0.03 * astS_sVague(temps, 1.0)) * (mat > 1.5 ? 0.10 : 1.0) * ao * (0.3 + 0.7 * nv);
-    // Le visage : yeux ecarquilles, sourcils leves, bouche grande ouverte.
-    if (mat < 0.5 && dansTete > 0.2) {
-        float3 h = float3(dot(pt, k.hdD), dot(pt, k.hdH), dot(pt, k.hdA)); float2 m = float2(abs(h.x), h.y); float cri = smoothstep(0.0, 0.55, k.cri), feu = smoothstep(0.35, 1.0, k.cri);
-        if (h.z > 3.0 && abs(h.x) < 6.2 && h.y < 6.0) {
-            float oeil = length((m - float2(3.1, -0.1)) / float2(1.75, 0.18 + (m.y > 0.0 ? 0.66 : 0.50) * cri));
-            col *= 1.0 - 0.66 * smoothstep(1.90, 0.95, oeil);                                      // paupieres et cernes
-            col += float3(1.0, 0.58, 0.26) * 0.30 * feu * exp(-1.5 * max(oeil - 0.9, 0.0));         // la lueur sur les paupieres
-            col = mix(col, mix(float3(1.75, 1.60, 1.30), float3(1.15, 0.62, 0.26), smoothstep(0.15, 1.0, oeil)), smoothstep(1.06, 0.80, oeil) * feu);   // la montee lui sort par les yeux
-            float2 s = m - float2(1.0, 3.5 + 1.3 * cri), l = float2(4.0, -0.9 - 0.5 * cri);
-            col *= 1.0 - 0.44 * smoothstep(0.95, 0.15, length(s - l * saturate(dot(s, l) / dot(l, l))));
-        }
-        if (h.z > 0.5 && abs(h.x) < 6.2 && h.y < -2.0) {                                              // la bouche
-            float2 b2 = h.xy - float2(0.0, -6.35 - 1.5 * cri); b2.y += 0.10 * b2.x * b2.x * (1.0 - cri); float bo = length(b2 / float2(1.1 + (1.30 - 0.12 * b2.y) * cri, 0.16 + 3.05 * cri));
-            col += float3(1.0, 0.52, 0.22) * 0.22 * feu * exp(-2.0 * max(bo - 0.9, 0.0));          // les levres et le menton eclaires du dedans
-            float3 gorge = mix(float3(1.70, 1.42, 1.02), float3(0.62, 0.20, 0.10), smoothstep(0.10, 1.0, length((b2 - float2(0.0, -0.5)) / float2(2.1, 2.9))));
-            col = mix(col * (1.0 - 0.96 * smoothstep(1.10, 0.90, bo)), gorge, smoothstep(1.04, 0.84, bo) * feu);
-        }
-    }
-    return col;
-}
-// Le corps, son bord fondu sur un pixel, ses copies. Rend la couleur deja ponderee et l'opacite. Hors ligne, comme le drap :
-// le squelette tient beaucoup de place, il ne doit pas encombrer le reste de la passe.
-__attribute__((noinline)) static float4 astS_sLui(float3 o, float3 d, float temps, float geste, float vie, float pix) {
-    astS_Squelette k = astS_sSquelette(temps, geste);
-    float t = 1400.0; float4 r = float4(0.0); float eclaire = 0.35 + 0.65 * vie;
-    float2 contour = astS_sFantome(o, d, k);
-    float3 iv = 1.0 / (abs(d) + 1e-5) * select(float3(-1.0), float3(1.0), d >= 0.0), ta = (AST_S_BOITE_MIN - o) * iv, tb = (AST_S_BOITE_MAX - o) * iv, ti = min(ta, tb), to = max(ta, tb);
-    float e = max(max(ti.x, ti.y), max(ti.z, 0.0)), f = min(min(to.x, to.y), min(to.z, d.y < -1e-3 ? o.y / -d.y : 1e5)), pas = 0.0;
-    float2 m = float2(1e3, 0.0), avant = m; bool touche = false; float bordE = 0.0, bordA = 0.0, bordM = 0.0;
-    if (contour.x < 5.0) for (int i = 0; i < 44 && e < f; i++) {
-        m = astS_sCorps(o + d * e, k); float px = pix * e;
-        if (m.x < 0.22 * px) { touche = true; t = e; break; }
-        if (i > 0) {
-            if (bordA == 0.0 && m.x > avant.x && avant.x < 1.22 * px) { bordE = e - pas; bordA = 1.22 - avant.x / px; bordM = avant.y; }
-        }
-        avant = m; pas = max(m.x * 0.86, 0.7 * px); e += pas;
-    }
-    float ecart = (0.8 + 4.2 * k.secoue * (0.66 + 0.34 * sin(temps * 11.0 + 0.6))) * vie;
-    if (!touche && ecart > 1.0 && contour.x < 9.0) {
-        float2 g = contour; float x = ecart * abs(g.y), fin = max(0.75, 1.4 * pix * length(k.coeur - o)), ec = g.x - x;
-        r.rgb += mix(float3(0.66, 0.26, 1.0), float3(0.14, 0.78, 1.0), smoothstep(-0.25, 0.25, g.y)) * (0.18 * exp(-ec * ec / (fin * fin)) + 0.10 * saturate(g.x / max(x, 0.1)) * smoothstep(fin, -fin, ec))
-             * smoothstep(0.12, 0.5, abs(g.y)) * smoothstep(1.0, 2.6, ecart) * eclaire;
-    }
-    if (touche) r = float4(astS_sTeinteCorps(o + d * t, d, t, m.y, k, temps) * eclaire, 1.0);
-    // Le bord frole : la clarte du contour, fondue sur un pixel.
-    float3 lisere = (bordM > 1.5 && bordM < 2.5 ? float3(0.06, 0.08, 0.18) : float3(0.33, 0.43, 0.62)) * mix(0.75, 0.5, smoothstep(350.0, 900.0, bordE)) * mix(0.38, 1.0, smoothstep(1.0, 9.0, o.y + d.y * bordE));
-    if (touche) lisere = min(lisere, 1.6 * r.rgb + 0.03);
-    r = mix(r, float4(lisere * eclaire, 1.0), saturate(bordA));
-    float feu = smoothstep(0.35, 1.0, k.cri) * eclaire * smoothstep(-0.15, 0.45, -dot(k.hdA, d));
-    if (feu > 0.0) {                                                            // la montee lui sort par les yeux et la bouche
-        float3 pb = k.tete - k.hdH * 7.6 + k.hdA * 10.0 - o, pg = k.tete + k.hdD * 3.1 + k.hdA * 9.0 - o, pd = k.tete - k.hdD * 3.1 + k.hdA * 9.0 - o;
-        float3 q = float3(length_squared(pb - d * dot(pb, d)), length_squared(pg - d * dot(pg, d)), length_squared(pd - d * dot(pd, d)));
-        r.rgb += feu * (float3(1.0, 0.72, 0.42) * (0.20 * exp(-q.x / 22.0) + 0.15 * (exp(-q.y / 7.0) + exp(-q.z / 7.0))) + float3(1.0, 0.50, 0.24) * 0.13 * exp(-q.x / 240.0));
-    }
-    return r;
-}
-// Le drap ou il est assis. t : sa distance.
-__attribute__((noinline)) static float3 astS_sLeDrap(float3 o, float3 d, float temps, float geste, float vie, thread float& t) {
-    bool drap = false; float3 col = float3(0.0); float eclaire = 0.35 + 0.65 * vie;
-    float e = max((o.y - 14.0) / -d.y, 0.0);
-    float av = e, ha = 0.0;
-    for (int i = 0; i < 5; i++) {
-        float3 p = o + d * e; if (p.y < -90.0 || (dot(p.xz, p.xz) > 57600.0 && dot(p.xz, d.xz) > 0.0)) break;
-        float h = p.y - astS_sDrap(p.xz, 0.0);
-        if (h < 0.0025 * e || i == 4) { if (h < 0.0 && i > 0) e = mix(av, e, ha / (ha - h)); drap = true; break; }
-        av = e; ha = h; e += h / (0.30 - d.y);
-    }
-
-    if (!drap) return col;
-    t = e; astS_Squelette k = astS_sSquelette(temps, geste); float batt = k.batt * vie;
-    float3 p = o + d * t; float kk = max(0.5, 0.00085 * t), h0 = astS_sDrap(p.xz, 1.0);
-    float3 n = normalize(float3(h0 - astS_sDrap(p.xz + float2(kk, 0), 1.0), kk, h0 - astS_sDrap(p.xz + float2(0, kk), 1.0))), v = -d, hc = k.coeur - p;
-    float nv = saturate(dot(n, v)), dc = length(hc);
-    float4 g = astS_sCorpsDoux(p, k); float sd = max(g.w, 0.0);
-    float3 l = normalize(-g.xyz + float3(0.0, 0.25, 0.0));
-    float dif = saturate(0.18 + 0.82 * dot(n, l)), pres = exp(-sd / 32.0) * 0.8 + 0.5 / (1.0 + sd * sd / 1600.0);
-    float ao = saturate(0.12 + 0.88 * max(g.w + 2.5 * g.y, 0.0) / 5.5), soie = pow(saturate(dot(n, normalize(l + v))), 14.0);
-    float3 tissu = float3(0.055, 0.075, 0.19);
-    col = tissu * (dif * dif * pres * 1.25 + 0.02) * float3(0.85, 1.0, 1.2) * ao;
-    col += float3(0.10, 0.16, 0.34) * (soie * 0.42 + pow(1.0 - nv, 3.0) * 0.14) * pres * ao;
-    col += tissu * astS_S_OR * 2.4 * exp(-dc / 34.0) * (0.55 + 0.45 * batt) * saturate(dot(n, hc / max(dc, 1.0)) * 0.6 + 0.4) * ao;
-    float haut = saturate(dot(n, normalize(float3(0.3, 1.0, 0.2)))); col += tissu * 0.13 * haut * haut * exp(-max(length(p.xz - float2(0, 18)) - 72.0, 0.0) / 70.0);
-
-    return col * eclaire * exp(-pow(max(length((p.xz - float2(0, 18)) * float2(0.92, 0.86)) - 56.0, 0.0) / 86.0, 2.0));
-}
-// Ce qu'on voit : lui, le drap, l'air qui luit, et en w ce que lui cache du ciel. pix : tangente d'un pixel de cette passe.
-static float4 astS_sortieCorpsRayon(float3 oeil, float3 dir, float temps, float geste, float vie, float pix) {
-    float3 o = astS_sVersCorps(oeil), d = astS_sDirCorps(dir), ecartC = float3(0, 60, 5) - o; float devant = max(dot(ecartC, d), 0.0), large = length(ecartC - d * devant);
-    float marge = 1.0 - smoothstep(190.0, 260.0, large); if (marge <= 0.0) return float4(0.0);   // loin de lui et de son drap : rien
-    float eclaire = 0.35 + 0.65 * vie, t = 1400.0;
-    float cri = astS_sPas(1.27, 1.51, geste) * (1.0 - astS_sPas(1.96, 2.26, geste));
-    float4 a = length(cross(float3(0, 42, 5) - o, d)) < 78.0 ? astS_sLui(o, d, temps, geste, vie, pix) : float4(0.0);
-    float3 col = a.rgb, coeur = mix(float3(0, 43.4, -3.0), float3(0, 46.2, -6.4), cri), tete = mix(float3(0, 59.8, 10.5), float3(0, 73.3, -9.0), cri);   // l'air se contente d'une place moyenne
-    if (a.w < 1.0 && d.y < -0.005) col += (1.0 - a.w) * astS_sLeDrap(o, d, temps, geste, vie, t);
-    if (a.w > 0.5) t = devant;
-    // L'air luit autour de lui, et l'aura s'echappe vers le haut.
-    float air = astS_sDiffuse(o, d, t, coeur, 34.0) + 0.6 * astS_sDiffuse(o, d, t, tete, 24.0);
-    float3 axe = o + d * max(dot(tete - o, d), 0.0); float hp = axe.y - (coeur.y - 5.0);
-    float2 dxz = axe.xz - tete.xz + float2(5.5 * sin(hp * 0.055 - temps * 1.6), 0.0);
-    float volute = a.w > 0.5 || dot(dxz, dxz) > 3600.0 || hp < -4.0 ? 0.0 : astS_sBruit(float3(axe.x * 0.075, axe.y * 0.036 - temps * 1.1, axe.z * 0.075)), vol2 = volute <= 0.0 ? 0.0 : astS_sBruit(float3(axe.x * 0.15 + 7.0, axe.y * 0.060 - temps * 1.7, axe.z * 0.13));
-    float aura = exp(-dot(dxz, dxz) / 900.0) * smoothstep(-4.0, 30.0, hp) * exp(-max(hp - 20.0, 0.0) / 42.0) * smoothstep(0.25, 0.95, 0.6 * volute + 0.5 * vol2) * (a.w > 0.5 ? 0.15 : 1.0);
-    col += float3(0.09, 0.16, 0.40) * air * (a.w > 0.5 ? 0.10 : 0.24) * eclaire;
-    col += mix(float3(0.22, 0.46, 0.96), float3(0.68, 0.40, 1.0), saturate(hp / 80.0)) * aura * (0.16 + 0.10 * astS_sVague(temps, 1.15) + 0.12 * cri) * eclaire;
-    col += float3(1.0, 0.80, 0.62) * astS_sDiffuse(o, d, t, tete, 12.0) * (0.06 + 0.08 * cri + 0.025 * astS_sVague(temps, 1.0)) * (a.w > 0.5 ? 0.4 : 1.0) * eclaire;
-    return float4(col, a.w) * marge;
-}
-
 // Grains de lumiere en suspension, vrais points dans l'espace. prof : distance du decor.
 static float3 astS_sortiePoussiere(float3 o, float3 d, float prof, float temps, float pix) {
     float3 s = float3(0.0);
@@ -1464,30 +1252,6 @@ static float2 astTour(float2 q,float age){
 }
 static float3 astNacre(float x){return .5f+.5f*cos(6.2832f*(x+float3(0.f,.33f,.62f)));}
 
-// ── La sortie du corps, en demi-définition : le ciel, lui, resté là-bas. ─────
-static float3 astLaBas(TripVue v,constant TripU& t){
-    const float q=saturate(t.sortie),temps=t.horloge;
-    const astS_SortieVue s=astS_sortieOuvertureVue(q,temps,v.focale,0.f);
-    const float3 d=astS_sortieDirection(s,float2(v.ecran.x,-v.ecran.y));
-    const float pix=v.pixel*v.focale;
-    // Lui d'abord : derriere lui le ciel ne se voit pas, et ne se calcule pas.
-    float4 lui=float4(0.f);
-    if(q>.125f&&q<.90f){
-        lui=astS_sortieCorpsRayon(s.oeil,d,temps,q*4.f,astPas(.13f,.42f,q),v.pixel);
-        lui.rgb*=1.35f*exp(-4.2f*(1.f-saturate((q-.08f)/.27f)))*astPas(.09f,.20f,q);   // la lumière monte d'une part égale à chaque image
-    }
-    float3 c=float3(0.f);
-    const float ciel=astPas(.24f,.60f,q)*(1.f-lui.w);
-    if(ciel>.001f){
-        // La clarté n'apparaît qu'avec le couloir : d'abord il n'y a que la nuit.
-        c=(astNuees(d,temps,4)*.46f+astA_etoiles(d,31.f,.26f,.5f*v.pixel,1.1f)+astA_etoiles(d.yzx,89.f,.20f,.5f*v.pixel,.34f))*ciel;
-        c+=astClarte(d,temps)*astPas(.55f,.80f,q);
-    }
-    c+=lui.rgb;
-    c+=astS_sortiePoussiere(s.oeil,d,1500.f,temps,pix)*astPas(.2f,.5f,q);
-    return c;
-}
-
 // 1 : aucune cloison d'ici « z » devant la vitre. Quand la première passe derrière la vitre, la suivante
 // prend le relais avant qu'elle ne quitte la liste : aucun saut.
 static float astLibre(float z,constant TripU& t){
@@ -1497,8 +1261,6 @@ static float astLibre(float z,constant TripU& t){
 }
 
 float4 astralPresence(TripVue v,constant TripU& t,thread float& prof){
-    // Pendant l'ouverture, cette passe porte le corps et le ciel, à la place de l'image (voir astralOuverture).
-    if(t.sortie<.93f&&t.confort<.5f)return float4(astLaBas(v,t),1.f);
     float poids=v.astral*(t.confort>.5f?1.f:astPas(.95f,1.f,t.sortie));
     if(t.phase>4.5f)poids*=1.f-astPas(.05f,.35f,t.fin);
     if(poids<=.002f||v.regard.z<=.05f)return float4(0.f);
@@ -1645,45 +1407,8 @@ float3 astralVoile(TripVue v,float3 image,texture2d<float> vue,constant TripU& t
     return image;
 }
 
-// ── L'ouverture : le noir qui tremble, il se décolle, son corps en bas, le couloir. ──
-float3 astralOuverture(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){
-    const float q=saturate(t.sortie);
-    if(t.confort>.5f)return image*astPas(.05f,1.f,q);
-    constexpr sampler lisse(filter::linear,address::clamp_to_edge);
-    const float temps=t.horloge,pix=v.pixel*v.focale;
-    const float2 uv=float2(v.ecran.x,-v.ecran.y);
-    const astS_SortieVue s=astS_sortieOuvertureVue(q,temps,v.focale,0.f);
-    float3 c=q<.93f?image:float3(0.f);                              // le corps et le ciel, dessinés par astralPresence
-    float fait=0.f,profondeur=1e5f;
-    if(q>.50f){
-        // Le couloir dessiné par le jeu est vu droit devant : on le relit dans la direction où il regarde.
-        const float3 d=astS_sortieDirection(s,uv);
-        const float2 e=float2(d.x,-d.y)/max(d.z,.05f)*v.focale;
-        const float hors=length(s.avant.xy)/max(s.avant.z,.05f)*v.focale;     // de combien l'image est décalée
-        const float2 w=.5f+.5f*e/float2(v.format,1.f)/(1.f+min(hors,.30f));
-        const float3 g=astHaut(d);
-        const float paroi=min(tripParoi(v.oeil,g,v.demi),9000.f);
-        const float3 point=float3(v.oeil.xy,-512.f)+g*paroi;
-        profondeur=paroi*max(dot(d,s.avant),.1f);
-        const float avance=.53f+.47f*saturate((q-.52f)/.41f);        // tout est là à 0,93 : ensuite la vue finit de se poser
-        const float dedans=d.z>.05f?smoothstep(0.f,.10f,min(min(w.x,1.f-w.x),min(w.y,1.f-w.y))+.11f*(1.f-smoothstep(.26f,.36f,hors))):0.f;
-        fait=astS_sortieCondense(astHaut(point),avance)*dedans;
-        // Il naît sombre et presque gris, puis sa lumière monte d'une part égale à chaque image.
-        const float monte=saturate((q-.56f)/.44f);
-        float3 couloir=vue.sample(lisse,clamp(w,0.f,1.f)).rgb;
-        couloir=mix(couloir,image,astPas(.965f,1.f,q));
-        couloir=mix(tripLum(couloir)*float3(.80f,.92f,1.14f),couloir,astPas(.10f,.85f,monte))*exp(-2.6f*(1.f-monte)*(1.f-monte));
-        c=mix(c,couloir,fait)+AST_ARGENT*(.030f*4.f*fait*(1.f-fait)*(1.f-monte));
-        if(q>=.93f)c=couloir*mix(1.f,fait,1.f-astPas(.93f,1.f,q));
-    }
-    if(q>.14f&&q<1.f){
-        astS_Corde k=astS_cordeOuverture(s,q,temps);
-        k.presence*=1.f-smoothstep(.95f,1.f,q);                      // la corde du jeu prend le relais
-        const float4 l=astS_cordeRayon(s,uv,k,mix(1e5f,profondeur,smoothstep(.3f,.9f,fait)),pix);
-        c=c*(1.f-l.a)+l.rgb;
-    }
-    return c+astS_sortieVibration(uv,q,temps,0.f)*1.6f;
-}
+// ── L'ouverture, en Confort : le couloir s'éclaire. Le film est dans Ouverture.metal. ──
+float3 astralOuverture(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){return image*astPas(.30f,.85f,saturate(t.sortie));} // Confort : après le fondu au noir (Ouverture.metal)
 
 // ── La fin : aspiré en arrière le long de la corde, choc sourd, noir. ────────
 float3 astralFin(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){

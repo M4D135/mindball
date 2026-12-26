@@ -1,5 +1,6 @@
 // Exerce les commandes et les poses de l'hôte sans fenêtre, pilote audio ni carte graphique.
 #include "Poses.hpp"
+#include "../OptiqueEcran.hpp"
 #include "../essai/trip/DessinRencontre.hpp"
 #include <cassert>
 #include <bitset>
@@ -52,6 +53,16 @@ int main(int argc,char** argv){
         poses(*b,argv[2],[&](const std::string& nom){
             std::cout<<nom<<"\n";++images;
             sc.construire(b->jeu,1280,720,false,b->vue.confort,&b->effets,true,true,true,true,true,b->jeu.essai()!=nullptr);
+            // Une onde de test doit disparaître dans les décors transformés,
+            // rester au repos sans impulsion et suivre une vraie poussée ailleurs.
+            const auto optique=[&](scene::V onde){
+                return optiqueecran::construire(sc,b->jeu,fx::Effets{},false,0,0,onde,{});
+            };
+            const auto repos=optique({});
+            assert(!repos.onde.x&&!repos.onde.y&&!repos.base.w);
+            const auto tir=optique({.25f,.75f,0,0});
+            if(imagetrip::enTrip(trip::courant()))assert(!tir.onde.x&&!tir.onde.y);
+            else assert(tir.onde.x==.25f&&tir.onde.y==.75f);
             imagetrip::Tampon tampon{};
             jeutrip::signaler(tampon,b->jeu);
             assert(tampon.rencontre[0]>=0&&tampon.rencontre[0]<=16);

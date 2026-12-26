@@ -11,6 +11,7 @@
 #undef TEXT
 #undef interface
 #include "Son.hpp"
+#include "OptiqueEcran.hpp"
 #include "ReliefPorte.hpp"
 #include "ReliefSolide.hpp"
 #include "essai/trip/DessinTrip.hpp"
@@ -520,11 +521,8 @@ struct Rendu::Interne {
         ctx->CSSetSamplers(0,1,filtres[0].GetAddressOf());ctx->Dispatch((w/2+7)/8,(h/2+7)/8,1);
         Lecture* nul=nullptr;ID3D11UnorderedAccessView* vide=nullptr;
         ctx->CSSetShaderResources(0,1,&nul);ctx->CSSetUnorderedAccessViews(1,1,&vide,nullptr);ctx->CSSetShader(nullptr,nullptr,0);
-        const auto& theme=jeu.stage().Theme.Light;
-        const float expo=jeu.arcade()?-.20f:jeu.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
-        struct {V base,onde,bonus,billes[6],cadres[2],sas[4];} reglage{
-            {expo,confort?.04f:.06f,0,0},{.5f,.5f,jeu.temps(),0},sc.reflet.optique};
-        static_assert(sizeof(reglage)==240);
+        const auto reglage=optiqueecran::construire(sc,jeu,effets,confort,tempo,phase,
+                                                     sc.reflet.arcade,sc.reflet.optique);
         bool film=imagetrip::film(e);
         garde.passer(ctx.Get(),finale,lum.vue.Get(),&reglage,sizeof(reglage),film?nullptr:sceneZ.vue.Get(),
                      sc,float(x)/y,dt,num,confort,jeu.etat().bBallStuck,film);

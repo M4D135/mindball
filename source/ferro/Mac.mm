@@ -31,8 +31,7 @@
 #include "NavetteR01.hpp"
 #include "RealisationDemo.hpp"
 #include "FormatFenetre.hpp"
-#include "OptiqueBilles.hpp"
-#include "OptiquePassage.hpp"
+#include "OptiqueEcran.hpp"
 #include "VitrailVortex.hpp"
 #include "IllusionSol.hpp"
 #include "Son.hpp"
@@ -4672,20 +4671,13 @@ struct PorteGPU {
         auto enc=[cmd renderCommandEncoderWithDescriptor:pass];
 #endif
         if(enJeu){
-            const auto& theme=partie.stage().Theme.Light;
-            const float expo=partie.arcade()?-.20f:partie.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
             auto onde=sceneJeu.reflet.arcade;
             auto optique=sceneJeu.reflet.optique;
-            float ecran=montrerNavette?0.f:1.f;
-#ifdef RICOCHEY_TRIP
-            // Pendant un trip, c'est le couloir lui-même qui change : les effets
-            // d'écran limités aux bords sont à zéro.
-            if(imagetrip::enTrip(trip::courant()))ecran=0.f;
-#endif
+            bool ecran=!montrerNavette;
             unsigned limiteMasques=optiquebilles::maximum;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             const auto env=NSProcessInfo.processInfo.environment;
-            if(test&&[env[@"RICOCHEY_QA_ECRAN"] isEqualToString:@"non"])ecran=0.f;
+            if(test&&[env[@"RICOCHEY_QA_ECRAN"] isEqualToString:@"non"])ecran=false;
             if(test&&[env[@"RICOCHEY_QA_MASQUE_MULTI"] isEqualToString:@"non"])limiteMasques=1;
             if(test&&gele&&env[@"RICOCHEY_QA_MIRAGE_AGE"]){
                 const auto signal=effetsVisuels.intensiteArcade(partie.boost(),etat.confort);
@@ -4694,50 +4686,12 @@ struct PorteGPU {
                 optique={signature.x,signature.y,signature.z,signature.w};
             }
 #endif
-            // Le monde 3D continue de se déformer ; la perception ne
-            // distord que le décor périphérique déjà rendu.
-            if(effetsVisuels.capsuleActive())onde.x=0.f;
-            const float ox=onde.x*ecran*(1.f-.12f*intensiteTempo+
-                .12f*intensiteTempo*(.5f+.5f*std::cos(2.f*PI*dernierTempsMusical)));
-            const float oy=onde.y*ecran;
-            float dose=effetsVisuels.doseCapsule(etat.confort)*ecran;
+            bool refraction=true;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
-            if(test&&[env[@"RICOCHEY_QA_REFRACTION"] isEqualToString:@"non"])dose=0.f;
+            if(test&&[env[@"RICOCHEY_QA_REFRACTION"] isEqualToString:@"non"])refraction=false;
 #endif
-            const auto masques=.89f*ox+.61f*oy+dose>.001f?optiquebilles::construire(sceneJeu,limiteMasques):
-                                                            optiquebilles::Masques{};
-            std::array<scene::V,2> cadres{};
-            optiquepassage::Rectangles sas{};
-            if(dose>.001f){
-                const auto& c=sceneJeu.vue;
-                const auto& simulation=partie.etat();
-                const float a=partie.demiRaquette();
-                const float d=float(simulation.Travel)+FRicocheyOriginalArtSpec::PaddleDepth-c.oeil.z;
-                if(d>2.f){
-                    const float sv=.5f*c.projection.z/(c.monde.y*d),su=sv*c.projection.y/c.projection.x;
-                    const auto projeterCadre=[&](FVector2D p){
-                        const auto x=float(p.X)*std::max(40.f,c.monde.x-a);
-                        const auto y=-float(p.Y)*std::max(40.f,c.monde.y-a);
-#ifdef RICOCHEY_VOYAGE_VIRAGE
-                        constexpr float epaisseurPlaque=FRicocheyOriginalArtSpec::PaddleDepth;
-                        const float z=float(simulation.Travel)+epaisseurPlaque;
-                        if(optiquevirage::actif(c,z+epaisseurPlaque*.5f))
-                            return optiquevirage::raquette(c,x,y,a,z);
-#endif
-                        return scene::V{.5f+(x-c.oeil.x)*su,.5f+(y-c.oeil.y)*sv,a*su,a*sv};
-                    };
-                    cadres[0]=projeterCadre(simulation.Paddle);
-                    if(simulation.bTwinActive)cadres[1]=projeterCadre(simulation.TwinPaddle);
-                }
-                sas=optiquepassage::construire(sceneJeu);
-            }
-            const auto genre=effetsVisuels.capsuleSon;
-            const float optiqueForte=dose>.001f?float(fx::Effets::varianteOptique(genre)):0.f;
-            struct {scene::V base,onde,bonus;std::array<scene::V,optiquebilles::maximum> billes;
-                    std::array<scene::V,2> cadres;optiquepassage::Rectangles sas;} reglage{
-                {expo,etat.confort?.04f:.06f,float(masques.nombre),dose},
-                {ox,oy,partie.temps(),onde.w+optiqueForte},optique,masques.zones,cadres,sas};
-            static_assert(sizeof(reglage)==15*sizeof(scene::V));
+            const auto reglage=optiqueecran::construire(sceneJeu,partie,effetsVisuels,etat.confort,
+                intensiteTempo,dernierTempsMusical,onde,optique,ecran,limiteMasques,refraction);
 #ifdef RICOCHEY_TRIP
             gardeTrip.passer(cmd,imageFinale,haloHDR,&reglage,sizeof reglage,imagetrip::film(trip::courant())?nil:sceneZ,sceneJeu,float(sortieQA.width)/float(sortieQA.height),
                 float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images,etat.confort,partie.etat().bBallStuck,imagetrip::film(trip::courant()));

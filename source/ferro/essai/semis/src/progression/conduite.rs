@@ -12,8 +12,8 @@ const K_VOL_PRISME_CONFORT: f32 = 1000.0;
 const K_VOL_DUB: f32 = 420.0;
 const K_VOL_ENFER: f32 = 900.0;
 const K_ETIRE_MIN: f32 = 0.30;
-const K_ETIRE_TENUE: f32 = 0.75;
-const K_ETIRE_REPRISE: f32 = 1.15;
+pub(super) const K_ETIRE_TENUE: f32 = 0.75;
+pub(super) const K_ETIRE_REPRISE: f32 = 1.15;
 
 // Lissage cubique borné.
 fn lisse(x: f32) -> f32 {

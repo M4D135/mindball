@@ -4,6 +4,7 @@
 
 pub mod anneaux;
 pub mod conduite;
+pub mod objets;
 
 pub(crate) const AUCUN: i32 = 0;
 const PRISME: i32 = 1;

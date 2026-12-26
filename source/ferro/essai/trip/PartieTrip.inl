@@ -297,6 +297,19 @@ void Partie::bordsOuvertureTrip(const FRicocheySimulationState& avant)
 }
 
 namespace jeutrip {
+struct Course {
+    float dt, plan, devant, largeur, vitesse, vx, vy, demi;
+    float bx, by, profondeur, relative, focale, pose;
+    float attente, prise;
+    int choix, embranchement;
+    bool bloque, service, abri, occupe, lancee, choixVol;
+};
+static_assert(sizeof(Objet)==52 && offsetof(Objet,passe)==24 && offsetof(Objet,ex)==28 && offsetof(Objet,cote)==48);
+static_assert(sizeof(Course)==80 && offsetof(Course,attente)==56 && offsetof(Course,choix)==64 && offsetof(Course,choixVol)==77);
+using DetourObjet = void (*)(const void*,Objet&);
+using LieuDisponible = bool (*)(int,int);
+extern "C" bool trip_objets(trip::Etat&, Course&, Objet*, const void*, DetourObjet, LieuDisponible);
+
 struct PriseAnneau { float x, y; int rang; };
 struct Guirlande {
     float dt, plan, distance, vx, vy, mx, my;
@@ -418,83 +431,22 @@ void Partie::apresPasTrip()
         t.traces[1]=t.traces[0];t.traces[0]=trace;
     }
 
-    // 2. Les objets viennent seuls jusqu'à la vitre ; elle les prend au point touché.
-    // Ils avancent toujours à leur propre allure par rapport au joueur, qu'il coure ou non.
-    const bool enVol=e.phase==P::Envol;
-    if(e.phase==P::Retour||trip::horsJeu(e))t.objets={};
-    if(enVol&&!trip::derniere(e)&&e.envol>=kChoixVol&&!t.choixVol){
-        if(!t.aucunObjet())t.choixVol=true;
-        else if(e.envol*dureeEnvol(e.genre)+kDepartVol/kVitesseVol<dureeEnvol(e.genre))
-            t.choixVol=proposerProduits(t,e,float(s.Travel),float(m.X),true);
-    }
-    // Jamais en même temps que la boule : si elle arrive, l'objet l'attend devant la vitre.
+    // 2. Le choix au contact, la priorité de la boule et le temps étiré sont communs aux deux hôtes.
     const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
-    const bool bouleArrive=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri&&relative<0.f&&
-        s.BallDepth<-relative*kPrioriteBoule;
-    bool pris=false;
-    for(auto& o:t.objets){
-        if(o.genre==G::Aucun)continue;
-        const float suite=o.z+(s.Speed-o.vitesse)*dt;
-        // Un objet ne change plus de nature pendant que son monde se prépare.
-        const bool autre=!enVol&&e.genre!=G::Aucun&&e.phase!=P::Montee;
-        const float garde=plan+kGardeObjet,tenu=std::min(o.z+s.Speed*dt,garde);
-        o.z=o.passe?suite:autre?std::max(suite,garde):bouleArrive?std::max(suite,tenu):suite;
-        o.age+=dt;
-        if(!o.passe&&!enVol){
-            // Il ne cache jamais la boule : quand elle passe derrière lui dans l'axe du
-            // regard, il s'écarte doucement, puis revient. (Contrôle : le cristal en attente
-            // devant la vitre était le pire cas de lisibilité de la boule.)
-            float cx=0.f,cy=0.f;
-            const float oeil=float(s.Travel)-focale(true),zb=float(s.Travel)+s.BallDepth;
-            if(!s.bServiceDiffere&&!t.abri&&zb>o.z&&o.z-plan<1500.f&&o.z>oeil+50.f){
-                const float k=(o.z-oeil)/(zb-oeil);
-                const float bx=float(s.Ball.X)*w*k,by=-float(s.Ball.Y)*h*k; // la boule, vue à la profondeur de l'objet
-                const float x0=o.x-o.ex,y0=o.y-o.ey;
-                float dx=x0-bx,dy=y0-by;
-                const float d=std::hypot(dx,dy);
-                if(d<kEcartBoule){
-                    if(d<1.f){dx=x0<0.f?-1.f:1.f;dy=0.f;}else{dx/=d;dy/=d;}
-                    cx=dx*(kEcartBoule-d);cy=dy*(kEcartBoule-d);
-                }
-            }
-            const float ax=std::clamp(cx-o.ex,-260.f*dt,260.f*dt),ay=std::clamp(cy-o.ey,-260.f*dt,260.f*dt);
-            o.ex+=ax;o.ey+=ay;o.x+=ax;o.y+=ay;
-            detourTrip(o);
-            // Après le dernier obstacle, les deux produits reprennent leur côté.
-            if(o.cote!=0.f&&o.z-plan<300.f){
-                const float f=std::clamp((o.z-plan)/300.f,0.f,1.f);
-                const float x=o.cote+(o.x-o.cote)*f;
-                o.dx+=x-o.x;o.x=x;
-            }
-        }
-        if(!o.passe&&o.z<=plan){
-            if(!pris&&!t.aventure.occupe()&&attrape(o,vx,vy,demi)&&
-               trip::prendre(e,o.genre,o.x,o.y,plan,o.variante)){
-                ++t.bilan.objets;
-                t.signaux.push_back({Signal::Objet,int(e.genre),e.niveau});
-                pris=true;
-                continue;
-            }
-            o.passe=true; // manqué : cela ne coûte rien, d'autres reviennent
-        }
-        if(o.z<float(s.Travel)-900.f){o={};t.attente=kPauseObjets;}
-    }
-    if(pris){t.objets={};t.attente=kPauseObjets;if(!enVol)t.prise=0.f;} // on a choisi : l'autre s'efface ; hors vol, le temps s'étire
-    else if(t.prise>=0.f&&((t.prise+=dt)>=kEtireTenue+kEtireReprise||enVol||e.phase==P::Retour||trip::horsJeu(e)))t.prise=-1.f;
-    if(t.aucunObjet()){
-        const bool pret=(e.phase==P::Sobre||e.phase==P::Penombre)&&e.genre==G::Aucun;
-        const bool libre=t.lancee&&!trip::horsJeu(e)&&!t.abri&&!t.aventure.occupe()&&t.pose<0.f;
-        if(libre&&pret){
-            if((t.attente-=dt)<=0.f&&!proposerProduits(t,e,float(s.Travel),float(m.X),false))
-                t.attente=.25f; // en attendant les premiers lieux, continuer à jouer
-        }else if(!pret){
-            t.attente=std::max(t.attente,4.f);
-            // Une deuxième chance de choisir, au cœur du parcours. Elle ne
-            // réinitialise ni le palier, ni les points ou les renvois gagnés.
-            if(libre&&e.phase==P::Montee&&e.avant==G::Aucun&&e.palier==2.f&&
-               e.palierDepuis>=4.f&&e.gardien!=trip::Gardien::Fait&&t.embranchement!=e.voyages&&
-               proposerProduits(t,e,float(s.Travel),float(m.X),false))t.embranchement=e.voyages;
-        }
+    // Hors envol les produits ne naissent qu'à la fin du pas. Ils n'ont alors pas encore besoin de la focale.
+    Course course{dt,plan,float(s.Travel),float(m.X),s.Speed,vx,vy,demi,
+        float(s.Ball.X)*w,-float(s.Ball.Y)*h,s.BallDepth,relative,
+        t.aucunObjet()||e.phase==P::Envol?0.f:focale(true),t.pose,t.attente,t.prise,
+        t.choix,t.embranchement,s.bBallStuck,s.bServiceDiffere,t.abri,t.aventure.occupe(),t.lancee,t.choixVol};
+    // Le détour ne lit que les deux sections du couloir et la simulation physique.
+    const bool pris=trip_objets(e,course,t.objets.data(),this,
+        [](const void* partie,Objet& o){static_cast<const Partie*>(partie)->detourTrip(o);},
+        [](int g,int v){return trip::lieuPret(G(g),v);});
+    t.attente=course.attente;t.prise=course.prise;t.choix=course.choix;
+    t.embranchement=course.embranchement;t.choixVol=course.choixVol;
+    if(pris){
+        ++t.bilan.objets;
+        t.signaux.push_back({Signal::Objet,int(e.genre),e.niveau});
     }
 
     // 3. Le temps de la règle : ondes, envol, atterrissage, pénombre.

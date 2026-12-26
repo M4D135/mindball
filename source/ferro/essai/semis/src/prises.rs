@@ -7,8 +7,8 @@ const ENFER: u32 = 3;
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Paire {
-    gauche: u32,
-    droite: u32,
+    pub(crate) gauche: u32,
+    pub(crate) droite: u32,
 }
 
 /// Le masque utilise les bits des genres de Trip. Zéro désigne un côté libre.

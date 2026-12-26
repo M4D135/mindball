@@ -65,19 +65,9 @@ inline constexpr float kVieEclat = 1.05f;     // s : les morceaux d'un obstacle 
 inline constexpr float kTenueDepart = 3.f;   // s : la première boule attend sur la vitre, et lui avec elle
 inline constexpr float kTenue = .9f;         // s : les suivantes
 inline constexpr float kVitesseObjet = 560.f;// cm/s : l'objet vient à lui, toujours à la même allure, qu'il coure ou non
-inline constexpr float kDepartObjet = 1750.f;// cm devant la vitre
 inline constexpr float kRayonObjet = 40.f;   // cm : ce que la vitre doit couvrir
-inline constexpr float kGardeObjet = 420.f;  // cm : l'objet attend là, devant la vitre, que la boule soit renvoyée
-inline constexpr float kPrioriteBoule = 1.8f;// s : la boule qui arrive dans ce délai passe avant l'objet
-inline constexpr float kPauseObjets = 2.5f;  // s entre deux venues
-// En plein vol, les deux autres trips viennent, un de chaque côté : celui qu'il attrape est le suivant, et il s'y pose tout de suite.
-using trip::kChoixVol;                       // part du vol où ils paraissent ; la vitre revient en même temps
-inline constexpr float kDepartVol = 2600.f, kVitesseVol = 650.f; // cm devant la vitre, cm/s : quatre secondes pour choisir
 inline constexpr float kPauseService = .18f; // s avant le service après un sommet
 inline constexpr float kReculFin = 7000.f;   // cm : couloir vide remis derrière le joueur pour la fin
-// À la prise d'un objet, le temps s'étire : la boule ralentit d'un coup, puis reprend son allure en douceur. En partie réelle,
-// trois boules manquées sur huit l'ont été 0,5 à 1,6 s après une prise : le monde change et l'œil perd la boule.
-inline constexpr float kEtireTenue = .75f, kEtireReprise = 1.15f; // s : au plus lent, puis retour à l'allure
 inline constexpr float kOuverture = 5.f;     // à l'envol, chaque ouverture grandit jusqu'à dégager tout le couloir
 inline constexpr float kPassageMonte = .12f, kPassageTombe = .55f; // s : un mur s'ouvre, son bord s'éclaire une fois, puis s'éteint
 inline constexpr float kFonduJumelle = .12f; // s : une vitre jumelle vient et s'en va en fondu court. Elle renvoie dès qu'elle
@@ -103,7 +93,6 @@ inline constexpr float kAllureLente = 300.f, kAllureVive = 900.f;
 inline constexpr float kJumelleVive = .10f, kJumelleViveOpaque = .3f; // les vitres jumelles, dans les deux modes : lumière, matière
 inline constexpr float kJumelleConfort = .5f;                         // Confort : jumelles toujours à demi transparentes
 inline constexpr float kVerreJumelle = .12f; // son verre : presque invisible, la boule passe devant tout
-inline constexpr float kEcartBoule = 95.f;   // cm : l'objet qui attend s'écarte d'autant de la ligne de vue de la boule
 
 struct Objet {
     trip::Genre genre = trip::Genre::Aucun; // Aucun : place libre
@@ -257,39 +246,6 @@ inline float eclatPassage(const Etat& t) {
     return k * k * (3.f - 2.f * k);
 }
 
-struct Paire { std::uint32_t gauche, droite; };
-extern "C" Paire trip_propositions(std::uint32_t tour, std::uint32_t actif, std::uint32_t disponibles);
-
-inline bool proposerProduits(Etat& t, const trip::Etat& e, float devant, float largeur, bool vol) {
-    using G = trip::Genre;
-    std::uint32_t masque = 0;
-    for (auto g : {G::Prisme, G::Dub, G::Enfer})
-        if (trip::lieuPret(g, trip::lieuVoulu(e, g))) masque |= 1u << unsigned(g);
-    const auto p = trip_propositions(std::uint32_t(t.choix), unsigned(e.genre), masque);
-    if (!p.gauche && !p.droite) return false;
-    const float axe = std::clamp(.54f * largeur, 172.f, 261.f);
-    const float hauteur = vol ? 0.f : std::array<float, 4>{0, 66, -64, 32}[unsigned(t.choix) % 4];
-    t.objets = {};
-    auto poser = [&](int i, unsigned num, float x, float y) {
-        if (!num) return;
-        auto& o = t.objets[i];
-        o.genre = G(num); o.variante = trip::lieuVoulu(e, o.genre);
-        o.cote = o.x = x; o.y = y;
-        o.z = devant + (vol ? kDepartVol : kDepartObjet);
-        o.vitesse = vol ? kVitesseVol : kVitesseObjet;
-    };
-    poser(0, p.gauche, -axe, hauteur);
-    poser(1, p.droite, axe, -hauteur);
-    ++t.choix;
-    return true;
-}
-
-inline bool attrape(const Objet& o, float vx, float vy, float demi) {
-    // Une vitre agrandie peut couvrir les deux objets en restant au milieu.
-    // Ne choisir un côté que quand le joueur l'a véritablement atteint.
-    if (o.cote != 0.f && vx * std::copysign(1.f, o.cote) < std::min(62.f, .25f * std::abs(o.cote))) return false;
-    return std::abs(o.x - vx) <= demi + kRayonObjet && std::abs(o.y - vy) <= demi + kRayonObjet;
-}
 // Ce que le robot d'un scénario veut prendre quand il a le choix. En vol, le sien n'est pas toujours là : il prend l'un des deux.
 inline trip::Genre prefere(int scenario, const Etat& t, const trip::Etat& e) {
     using G = trip::Genre;

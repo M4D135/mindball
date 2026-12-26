@@ -2,6 +2,7 @@ name: Trip 0.2.2 sur Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
+    paths: ["source/ferro/**"]
 permissions:
   contents: read
 jobs:

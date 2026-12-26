@@ -1,0 +1,69 @@
+name: Trip Rust sur Mac et Windows
+on:
+  push:
+    branches: [travail/couloir-trip-windows]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/trip-rust.yml'
+permissions:
+  contents: read
+jobs:
+  jeu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Préparer Rust
+        run: |
+          rustup default stable
+          rustc --version
+      - name: Tester les sept salles de Cristaux
+        run: cargo test --manifest-path semis/Cargo.toml --release --locked
+      - name: Tester le moteur, le son et les commandes
+        run: cargo test --release --locked
+      - name: Compiler et jouer cent parties
+        run: |
+          cargo build --release --locked
+          cargo run --release --locked -- --controle images
+          cat images/controle.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scenes-${{ matrix.os }}
+          path: rust/images/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Ouvrir la fenêtre et afficher 120 images
+        run: cargo run --release --locked -- --pilote
+        timeout-minutes: 2
+  pixels:
+    if: always() && !cancelled()
+    needs: jeu
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scenes-*
+          path: scenes
+      - name: Comparer les pixels RVB des onze couloirs
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=scenes/scenes-macos-15
+          b=scenes/scenes-windows-2022
+          diff -u "$a/controle.txt" "$b/controle.txt" || true
+          test "$(ls "$a"/trip-*.png | wc -l)" -eq 11
+          for image in "$a"/*.png; do
+            cmp "$image" "$b/$(basename "$image")"
+            echo "$(basename "$image") identique"
+          done

@@ -113,8 +113,14 @@ int main(int argc,char** argv){
             if(jeutrip::dansSalle(b->jeu)){
                 ++salles;assert(sc.objets.size()<objets&&tampon.rencontre[1]==2);
             }else assert(sc.objets.size()==objets);
-            jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,
+            // Fenêtre logique de 1280 × 720, cible de 2560 × 1440.
+            jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,1440.f,
+                [&](const rencontre::Rencontre&,rencontre::SceneVue s,float){
+                    assert(std::abs(s.projection[2]*s.projection[1]*1440.f-2.f)<1e-5f);
+                });
+            jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,720.f,
                 [&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
+                    assert(std::abs(s.projection[2]*s.projection[1]*720.f-2.f)<1e-5f);
                     rencontre::CiblesVue t{};
                     const int nombre=rencontre::preparerCibles(r,s,0,0,plan,t);
                     if(!nombre)return;

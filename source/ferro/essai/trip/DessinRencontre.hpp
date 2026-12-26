@@ -50,14 +50,17 @@ template <class Scene> void viderCouloir(Scene& sc, const Partie& jeu) {
 }
 // Repère de la caméra, lumière et position de la vitre identiques sur les deux cartes.
 template <class Scene, class Dessiner>
-void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, Dessiner dessiner) {
+void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, float hauteurPixels, Dessiner dessiner) {
     if (!jeu.enTrip()) return;
     const auto& a = jeu.jeuTrip().aventure; const auto& e = trip::courant();
     bool rien = !a.boss.active(); for (const auto& c : a.butin.cibles) rien = rien && !c.genre;
     if (rien) return;
     const auto& v = sc.vue; const float f = v.projection.z / v.monde.y, aspect = v.projection.x / v.projection.y, plan = float(jeu.etat().Travel) + FRicocheyOriginalArtSpec::PaddleDepth;
     const auto m = jeu.monde(); const auto l = a.boss.active() && a.boss.fiche->salle ? Lumiere{{1.f, .94f, .84f, .92f}, {.46f, .52f, .70f, .56f}} : lumiereDe(e); const auto& b = jeu.etat(); const float demi = jeu.demiRaquette(), r = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    rencontre::SceneVue s{{f / aspect, f, 2.f / (v.projection.y * f), float(jeu.jeuTrip().temps)}, {v.oeil.x, v.oeil.y, v.oeil.z, 0},
+    // La fenêtre donne le rapport des côtés. Pour la marche du rayon et
+    // les normales, un pixel dépend de la cible HDR (Retina, image souple).
+    const float grain = 2.f / (std::max(1.f, hauteurPixels) * f);
+    rencontre::SceneVue s{{f / aspect, f, grain, float(jeu.jeuTrip().temps)}, {v.oeil.x, v.oeil.y, v.oeil.z, 0},
         {float(b.Ball.X * std::max(40., m.X - r)), float(-b.Ball.Y * std::max(40., m.Y - r)), float(b.Travel) + b.BallDepth, b.bServiceDiffere || jeu.jeuTrip().abri ? 0.f : r},
         {float(b.Paddle.X * std::max(40., m.X - demi)), float(-b.Paddle.Y * std::max(40., m.Y - demi)), plan, demi}, {}, {l.cle[0], l.cle[1], l.cle[2], l.cle[3]}, {l.ciel[0], l.ciel[1], l.ciel[2], l.ciel[3]}, {confort ? 1.f : 0.f, v.monde.x, v.monde.y, e.genre == trip::Genre::Prisme ? (e.variante == 3 ? .86f : .66f) : e.genre == trip::Genre::Dub ? .30f : 0.f}};
     if (a.boss.active()) dessiner(a.boss, s, plan);
@@ -65,11 +68,11 @@ void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, Dessin
 }
 
 #if defined(__APPLE__) && defined(__OBJC__)
-template <class Scene> void dessinerRencontres(id<MTLRenderCommandEncoder> enc, id<MTLDepthStencilState> ecrit, const Partie& jeu, const Scene& sc, bool confort) {
+template <class Scene> void dessinerRencontres(id<MTLRenderCommandEncoder> enc, id<MTLDepthStencilState> ecrit, const Partie& jeu, const Scene& sc, bool confort, float hauteurPixels) {
     if (!jeu.enTrip()) return;
     const auto& a = jeu.jeuTrip().aventure; auto& d = rencontre::dessins();
     d.preparer(rencontre::kButin); d.preparer(a.quoi); d.preparer(a.salle);
-    projeterRencontres(jeu, sc, confort, [&](const rencontre::Rencontre& r, rencontre::SceneVue s, float plan) {
+    projeterRencontres(jeu, sc, confort, hauteurPixels, [&](const rencontre::Rencontre& r, rencontre::SceneVue s, float plan) {
         [enc setDepthStencilState:ecrit]; [enc setCullMode:MTLCullModeNone];
         d.dessiner(enc, r, s, 0, 0, plan);
     });

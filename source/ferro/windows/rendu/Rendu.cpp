@@ -456,7 +456,7 @@ struct Rendu::Interne {
             ctx->OMSetBlendState(melange.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(verre.Get(),0);
             for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::ObjetTrip)tracer(o,objet.Get());
             ctx->OMSetDepthStencilState(profondeur.Get(),0);
-            rencontres.dessiner(ctx.Get(),sc,jeu,confort,w,h);
+            rencontres.dessiner(ctx.Get(),sc,jeu,confort,h);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(tunnel.Get(),nullptr,0);ctx->OMSetDepthStencilState(verre.Get(),0);
             for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure)tracer(o,surface);

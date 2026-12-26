@@ -4469,7 +4469,7 @@ struct PorteGPU {
                     [enc setRenderPipelineState:objetTrip];[enc setDepthStencilState:verre];dessiner(o);
                 }
                 // Le gardien et ce qui flotte vers la vitre (essai/trip/rencontres).
-                jeutrip::dessinerRencontres(enc,profondeur,partie,sceneJeu,etat.confort);
+                jeutrip::dessinerRencontres(enc,profondeur,partie,sceneJeu,etat.confort,float(h));
 #endif
                 [enc setRenderPipelineState:transparent];[enc setDepthStencilState:verre];
                 if(familleSas!=vitrailvortex::Aucune){

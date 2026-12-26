@@ -81,11 +81,11 @@ public:
     }
     // L'appelant a lié la cible HDR, la profondeur (LEQUAL, écrite), le mélange
     // prémultiplié et le viewport du monde. Les deux faces du cube sont utiles.
-    void dessiner(ID3D11DeviceContext* ctx,const scene::Scene& sc,const Partie& jeu,bool confort,unsigned,unsigned){
+    void dessiner(ID3D11DeviceContext* ctx,const scene::Scene& sc,const Partie& jeu,bool confort,unsigned hauteur){
         if(!jeu.enTrip())return;
         const auto& a=jeu.jeuTrip().aventure;
         if(anticiper){annoncer(a.quoi);annoncer(a.salle);}
-        jeutrip::projeterRencontres(jeu,sc,confort,[&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
+        jeutrip::projeterRencontres(jeu,sc,confort,float(hauteur),[&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
             rencontre::CiblesVue t{};
             const int n=rencontre::preparerCibles(r,s,0,0,plan,t);
             if(!n)return;

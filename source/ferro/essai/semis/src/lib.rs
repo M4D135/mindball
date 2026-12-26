@@ -14,6 +14,7 @@ pub mod interface;
 pub mod livre;
 pub mod matiere;
 pub mod miroir;
+pub mod multiples;
 pub mod murs;
 pub mod niveaux;
 pub mod passages;

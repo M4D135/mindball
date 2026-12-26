@@ -114,70 +114,9 @@ void FRicocheySimulation::SetStagePayload(
 
 void FRicocheySimulation::ApplyMagnets(const float Dt)
 {
-    if (Magnets.IsEmpty())
-    {
-        return;
-    }
-    // Portage de _apply_magnets (game.gd:1359) : force lineairement degressive
-    // avec la distance longitudinale, en unites monde converties vers l'espace
-    // normalise de la balle. Clamp final unique, comme l'oracle.
-    const double BallAbsoluteZ = State.Travel + State.BallDepth;
-    const float BallRadius = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    const float ScaleX = FMath::Max(40.0f, WorldHalfExtents.X - BallRadius);
-    const float ScaleY = FMath::Max(40.0f, WorldHalfExtents.Y - BallRadius);
-    bool bTouched = false;
-    for (const FRicocheySimMagnet& Magnet : Magnets)
-    {
-        const float DepthDistance = FMath::Abs(static_cast<float>(BallAbsoluteZ - Magnet.Z));
-        if (DepthDistance > Magnet.Reach || Magnet.Reach <= 1.0f)
-        {
-            continue;
-        }
-        bTouched = true;
-        const float Pull = (1.0f - DepthDistance / Magnet.Reach) * Magnet.Strength * Dt;
-        const float BallWorldX = State.Ball.X * ScaleX;
-        const float BallWorldY = -State.Ball.Y * ScaleY; // authoring : Y vers le bas
-        // Meme adaptation proportionnelle que le rendu des aimants : le X
-        // d'atelier vit dans l'espace nominal 360 (systeme Godot build 91).
-        const float MagnetWorldX = Magnet.X * (WorldHalfExtents.X / 360.0f);
-        if (Magnet.Side < 0)
-        {
-            const float DeltaX = MagnetWorldX - BallWorldX;
-            const float DeltaY = Magnet.Y - BallWorldY;
-            const float Length = FMath::Sqrt(DeltaX * DeltaX + DeltaY * DeltaY);
-            if (Length > 1.0f)
-            {
-                State.BallVelocity.X += Pull * (DeltaX / Length) / ScaleX;
-                State.BallVelocity.Y += Pull * (-DeltaY / Length) / ScaleY;
-            }
-        }
-        else if (Magnet.Side == 0)
-        {
-            State.BallVelocity.X -= Pull / ScaleX;
-        }
-        else if (Magnet.Side == 1)
-        {
-            State.BallVelocity.X += Pull / ScaleX;
-        }
-        else if (Magnet.Side == 2)
-        {
-            State.BallVelocity.Y += Pull / ScaleY;
-        }
-        else
-        {
-            State.BallVelocity.Y -= Pull / ScaleY;
-        }
-    }
-    if (bTouched)
-    {
-        // Enveloppe NATURELLE de la balle (memes bornes que la derive
-        // periodique) : l'aimant devie mais ne rend jamais la balle plus
-        // rapide que ce que la raquette sait suivre. Le clamp large de la
-        // premiere version (±1,80) rendait les stages a aimant injouables
-        // (game over « pour rien », retour de jeu du 16/07).
-        State.BallVelocity.X = FMath::Clamp(State.BallVelocity.X, -0.72f, 0.72f);
-        State.BallVelocity.Y = FMath::Clamp(State.BallVelocity.Y, -0.62f, 0.62f);
-    }
+    if (Magnets.IsEmpty()) return;
+    const physique::Champ champ{WorldHalfExtents,State.Ball,State.Travel+State.BallDepth,Dt};
+    physique::trip_aimants(State.BallVelocity,champ,Magnets.GetData(),Magnets.Num());
 }
 
 void FRicocheySimulation::CollectPowerUps(int32 contact)
@@ -234,102 +173,27 @@ void FRicocheySimulation::CollectPowerUps(int32 contact)
 
 void FRicocheySimulation::SpawnMultiBalls()
 {
-    // Portage de _spawn_multi (game.gd:1641-1657). Source = balle PRIMAIRE
-    // non collee (l'oracle prend la premiere balle non collee ; en phase A
-    // les extras ne collent jamais, donc primaire collee => no-op).
-    if (State.bBallStuck)
-    {
-        return;
-    }
-    const int32 TotalBalls = 1 + State.ExtraBalls.Num();
-    const int32 Add = FMath::Min(2, 6 - TotalBalls);
-    if (Add <= 0)
-    {
-        return;
-    }
-    const float BallR = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    const float ScaleX = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.X) - BallR);
-    const float ScaleY = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.Y) - BallR);
-    // C.MAX_SIDE_V = 1300 unites monde, converti dans l'espace normalise.
-    const float MaxSideX = 1300.0f / ScaleX;
-    const float MaxSideY = 1300.0f / ScaleY;
-    for (int32 K = 0; K < Add; ++K)
-    {
-        // Eventail de l'oracle : angle (k+1)*0.6 rad, 200 unites monde de
-        // deviation laterale (cos alterne de signe par parite de k).
-        const float Angle = static_cast<float>(K + 1) * 0.6f;
-        const float SideSign = K % 2 == 0 ? 1.0f : -1.0f;
-        FRicocheySimExtraBall Extra;
-        Extra.Ball = State.Ball;
-        Extra.BallVelocity.X = FMath::Clamp(
-            static_cast<float>(State.BallVelocity.X)
-                + FMath::Cos(Angle) * 200.0f * SideSign / ScaleX,
-            -MaxSideX, MaxSideX);
-        Extra.BallVelocity.Y = FMath::Clamp(
-            static_cast<float>(State.BallVelocity.Y)
-                + FMath::Sin(Angle) * 200.0f / ScaleY,
-            -MaxSideY, MaxSideY);
-        Extra.BallDepth = State.BallDepth;
-        // Toujours SORTANTE (abs oracle), au moins 60 % de la relance du
-        // stage, jamais au-dessus du plafond.
-        Extra.BallDepthVelocity = FMath::Min(
-            BallSpeedCap(State.Stage),
-            FMath::Max(LaunchSpeed(State.Stage) * 0.6f, FMath::Abs(State.BallDepthVelocity)));
-        Extra.BallSpin = FVector2D::ZeroVector;
-        State.ExtraBalls.Add(Extra);
-    }
+    const physique::Source source{WorldHalfExtents,physique::principale(State),
+        BallSpeedCap(State.Stage),LaunchSpeed(State.Stage),State.Volleys,
+        State.ExtraBalls.Num(),2,State.bBallStuck,false,false};
+    physique::Projectile boules[5]{};
+    const int32 n=physique::trip_eventail(source,boules);
+    for (int32 i=0;i<n;++i) physique::ajouter(State,boules[i]);
 }
 
 void FRicocheySimulation::UpdateTwin(const float Dt)
 {
-    if (!State.bTwinActive)
+    if (!State.bTwinActive) return;
+    // Six boules au maximum en jeu, dans l’ordre qui départage les égalités.
+    physique::Cible cibles[6];
+    std::size_t n=0;
+    if (!State.bBallStuck) cibles[n++]={State.Ball,State.BallDepth};
+    for (const auto& x:State.ExtraBalls)
     {
-        return;
+        if (n==6) break;
+        cibles[n++]={x.Ball,x.BallDepth};
     }
-    // TTL au pas fixe (game.gd:672-675).
-    State.TwinTime -= Dt;
-    if (State.TwinTime <= 0.0f)
-    {
-        State.bTwinActive = false;
-        State.TwinTime = 0.0f;
-        return;
-    }
-    // Portage de _update_twin (game.gd:920-932) : cible = balle NON collee la
-    // plus proche du plan raquette (profondeur >= 0), lissage k = min(1, dt*5),
-    // centre si aucune cible. L'oracle lisse en coordonnees monde ; on lisse
-    // dans l'espace normalise raquette (transformation affine : equivalent).
-    bool bHasTarget = false;
-    FVector2D TargetBallNormalized = FVector2D::ZeroVector;
-    float BestDepth = 0.0f;
-    if (!State.bBallStuck && State.BallDepth >= 0.0f)
-    {
-        BestDepth = State.BallDepth;
-        TargetBallNormalized = State.Ball;
-        bHasTarget = true;
-    }
-    for (const FRicocheySimExtraBall& Extra : State.ExtraBalls)
-    {
-        if (Extra.BallDepth >= 0.0f && (!bHasTarget || Extra.BallDepth < BestDepth))
-        {
-            BestDepth = Extra.BallDepth;
-            TargetBallNormalized = Extra.Ball;
-            bHasTarget = true;
-        }
-    }
-    FVector2D TargetPaddleNormalized = FVector2D::ZeroVector;
-    if (bHasTarget)
-    {
-        const FVector2D TargetWorld = BallWorldPositionOf(TargetBallNormalized);
-        const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-        TargetPaddleNormalized.X = FMath::Clamp(
-            TargetWorld.X / FMath::Max(1.0f, static_cast<float>(WorldHalfExtents.X) - PaddleHalf),
-            -1.0f, 1.0f);
-        TargetPaddleNormalized.Y = FMath::Clamp(
-            TargetWorld.Y / FMath::Max(1.0f, static_cast<float>(WorldHalfExtents.Y) - PaddleHalf),
-            -1.0f, 1.0f);
-    }
-    const float K = FMath::Min(1.0f, Dt * 5.0f);
-    State.TwinPaddle += (TargetPaddleNormalized - State.TwinPaddle) * K;
+    physique::trip_jumelle(State,WorldHalfExtents,GetEffectivePaddleHalf(WorldHalfExtents),Dt,cibles,n);
 }
 
 #ifdef RICOCHEY_VOYAGE_VIRAGE
@@ -900,28 +764,22 @@ FVector2D FRicocheySimulation::BallWorldPosition() const
 
 FVector2D FRicocheySimulation::BallWorldPositionOf(const FVector2D& NormalizedBall) const
 {
-    const float BallRadius = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    return FVector2D(
-        NormalizedBall.X * FMath::Max(40.0f, WorldHalfExtents.X - BallRadius),
-        NormalizedBall.Y * FMath::Max(40.0f, WorldHalfExtents.Y - BallRadius));
+    const auto p=physique::trip_position_boule(NormalizedBall,WorldHalfExtents);
+    return {p.x,p.y};
 }
 
 FVector2D FRicocheySimulation::PaddleWorldPosition() const
 {
-    const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-    return FVector2D(
-        State.Paddle.X * FMath::Max(0.0f, WorldHalfExtents.X - PaddleHalf),
-        State.Paddle.Y * FMath::Max(0.0f, WorldHalfExtents.Y - PaddleHalf));
+    const auto p=physique::trip_position_vitre(State.Paddle,WorldHalfExtents,
+        GetEffectivePaddleHalf(WorldHalfExtents));
+    return {p.x,p.y};
 }
 
 FVector2D FRicocheySimulation::TwinWorldPosition() const
 {
-    // La twin partage la demi-raquette EFFECTIVE de la principale (meme
-    // Paddle.new() dans l'oracle) : meme mapping normalise -> monde.
-    const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-    return FVector2D(
-        State.TwinPaddle.X * FMath::Max(0.0f, WorldHalfExtents.X - PaddleHalf),
-        State.TwinPaddle.Y * FMath::Max(0.0f, WorldHalfExtents.Y - PaddleHalf));
+    const auto p=physique::trip_position_vitre(State.TwinPaddle,WorldHalfExtents,
+        GetEffectivePaddleHalf(WorldHalfExtents));
+    return {p.x,p.y};
 }
 
 bool FRicocheySimulation::PaddleCoversBall() const
@@ -933,11 +791,7 @@ bool FRicocheySimulation::PaddleCoversPoint(
     const FVector2D& PaddleWorld,
     const FVector2D& BallWorld) const
 {
-    // Meme formule de couverture pour la principale, la twin et les extras.
-    const FVector2D Delta = BallWorld - PaddleWorld;
-    const float Coverage = GetEffectivePaddleHalf(WorldHalfExtents)
-        + FRicocheyOriginalArtSpec::BallGameplayRadius;
-    return FMath::Abs(Delta.X) <= Coverage && FMath::Abs(Delta.Y) <= Coverage;
+    return physique::trip_couvre(PaddleWorld,BallWorld,GetEffectivePaddleHalf(WorldHalfExtents));
 }
 
 FVector2D FRicocheySimulation::PositionServiceRaquette() const

@@ -76,7 +76,51 @@ static_assert(uint8(Objet::Glue)==6 && uint8(Objet::Slow)==7 && uint8(Objet::Fas
 static_assert(uint8(Objet::Pierce)==9 && uint8(Objet::Multi)==10 && uint8(Objet::Twin)==11);
 static_assert(uint8(Objet::Ganja)==13);
 
+// Même ordre et mêmes arrondis que dans multiples.rs.
+struct Projectile {
+    FVector2D position, vitesse;
+    float profondeur, avance;
+};
+struct Source {
+    FVector2D monde;
+    Projectile principale;
+    float plafond, lancement;
+    int32 renvois, presentes, demandee;
+    bool tenue, differee, abri;
+};
+struct Cible { FVector2D position; float profondeur; };
+struct Champ { FVector2D monde, balle; double z; float dt; };
+static_assert(sizeof(Projectile)==40 && offsetof(Projectile,profondeur)==32);
+static_assert(sizeof(Source)==80 && offsetof(Source,tenue)==76);
+static_assert(sizeof(Cible)==24 && offsetof(Cible,profondeur)==16);
+static_assert(sizeof(Champ)==48 && offsetof(Champ,dt)==40);
+static_assert(std::is_standard_layout_v<FRicocheySimMagnet>);
+static_assert(sizeof(FRicocheySimMagnet)==24 && offsetof(FRicocheySimMagnet,Side)==12);
+static_assert(offsetof(FRicocheySimMagnet,Reach)==16 && offsetof(FRicocheySimMagnet,Strength)==20);
+
+inline Projectile principale(const FRicocheySimulationState& s)
+{
+    return {s.Ball,s.BallVelocity,s.BallDepth,s.BallDepthVelocity};
+}
+
+inline void ajouter(FRicocheySimulationState& s, const Projectile& p)
+{
+    FRicocheySimExtraBall extra;
+    extra.Ball=p.position;
+    extra.BallVelocity=p.vitesse;
+    extra.BallDepth=p.profondeur;
+    extra.BallDepthVelocity=p.avance;
+    s.ExtraBalls.Add(extra);
+}
+
 extern "C" {
+    int32 trip_eventail(const Source&, Projectile (&)[5]);
+    int32 trip_eventail_rencontre(const Source&, Projectile (&)[5]);
+    Position trip_position_boule(FVector2D, FVector2D);
+    Position trip_position_vitre(FVector2D, FVector2D, float);
+    bool trip_couvre(FVector2D, FVector2D, float);
+    void trip_jumelle(FRicocheyMouvement&, FVector2D, float, float, const Cible*, std::size_t);
+    void trip_aimants(FVector2D&, const Champ&, const FRicocheySimMagnet*, std::size_t);
     bool trip_perdre_vie(FRicocheyMouvement&);
     void trip_points_porte(FRicocheyMouvement&, bool);
     void trip_points_frappe(FRicocheyMouvement&, bool, bool);

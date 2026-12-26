@@ -1,3 +1,4 @@
+#include "../../heritage/moteur/Private/Physique.hpp"
 // Les gardiens, les trouvailles et les charmes dans la partie. Inclus à la fin de Partie.cpp, après PartieTrip.inl.
 // La règle des rencontres est dans Rencontre.hpp, celle des bonus dans Bonus.hpp ; ici, on leur prête la vraie boule et la vraie vitre.
 
@@ -288,16 +289,14 @@ void Partie::apresRencontreTrip()
 // Une ou deux boules de plus, qui partent de la première en s'écartant.
 void Partie::bouleEnPlusTrip(int combien)
 {
+    static_assert(rencontre::kBoules==6);
     auto& b=Simulation.etatEssai();
-    if(b.bBallStuck||b.bServiceDiffere||Trip.abri)return;
-    const auto m=monde();
-    const float w=float(std::max(40.,m.X-BallRadius)),h=float(std::max(40.,m.Y-BallRadius));
-    for(int k=0;k<combien&&b.ExtraBalls.Num()<rencontre::kBoules-1;++k){
-        FRicocheySimExtraBall x;x.Ball=b.Ball;x.BallDepth=std::max(20.f,b.BallDepth);
-        const float s=(k+b.Volleys)%2?-1.f:1.f;
-        x.BallVelocity.X=b.BallVelocity.X+s*210.f/w;x.BallVelocity.Y=b.BallVelocity.Y+(k?-1.f:1.f)*120.f/h;
-        x.BallDepthVelocity=std::max(Trip.vitesse,std::abs(b.BallDepthVelocity));x.BallSpin=FVector2D::ZeroVector;
-        b.ExtraBalls.Add(x);
+    const physique::Source source{monde(),physique::principale(b),0.f,Trip.vitesse,
+        b.Volleys,b.ExtraBalls.Num(),combien,b.bBallStuck,b.bServiceDiffere,Trip.abri};
+    physique::Projectile boules[5]{};
+    const int32 n=physique::trip_eventail_rencontre(source,boules);
+    for (int32 i=0;i<n;++i) {
+        physique::ajouter(b,boules[i]);
         Trip.aventure.boss.avant[size_t(b.ExtraBalls.Num())].la=false;
     }
 }

@@ -406,3 +406,102 @@ fn id_inconnu_et_sans_gardien() {
     assert_eq!(e.pas(PRUNELLE, 0, 0.1), 0);
     assert_eq!(e.tirage, 42);
 }
+
+#[test]
+fn mante_alterne_les_parades_et_annonce_le_tir() {
+    let mut e = Essai::nouveau();
+    e.monter(MANTE, 0);
+    assert_eq!(e.pas(MANTE, 0, 0.2), 0);
+    assert_eq!((e.cibles[3].a, e.cibles[4].a), (1.0, 0.0));
+    e.p[2] = 2.5;
+    e.p[1] = 0.4;
+    assert_eq!(e.pas(MANTE, 0, 0.2), 0);
+    assert_eq!((e.cibles[3].a, e.cibles[4].a), (0.0, 1.0));
+    assert_eq!(e.cibles[2].a, 1.0);
+    assert_eq!(e.pas(MANTE, 0, 0.2), 1);
+    assert_eq!(e.lancers[0], 5);
+    assert_eq!(e.cibles[5].lx, 36.0);
+}
+
+#[test]
+fn la_porte_se_fend_puis_laisse_passer_la_boule() {
+    let mut e = Essai::nouveau();
+    e.monter(DUEL, 3);
+    for (vies, fissures, decor) in [(5, 0.0, false), (4, 1.0, false), (2, 2.0, true)] {
+        e.cibles[0].vies = vies;
+        assert_eq!(e.pas(DUEL, 3, 0.1), 0);
+        assert_eq!((e.cibles[1].a, e.cibles[1].decor), (fissures, decor));
+    }
+    e.p[1] = 0.0;
+    assert_eq!(e.pas(DUEL, 3, 0.1), 1);
+    assert_eq!(e.cibles[2].lx, 38.0);
+}
+
+#[test]
+fn une_seule_visee_du_medecin_meme_sans_tir() {
+    let mut e = Essai::nouveau();
+    e.monter(MEDECIN, 0);
+    assert_eq!(e.pas(MEDECIN, 0, 0.1), 0);
+    assert_eq!(e.tirage, attendu(42, 2));
+    e.p[1] = 0.0;
+    e.p[2] = 0.0;
+    e.cibles[2].renvoyee = true;
+    assert_eq!(e.pas(MEDECIN, 0, 0.1), 2);
+    assert_eq!(e.tirage, attendu(42, 5));
+    assert_eq!(e.lancers, [3, 5]);
+    let (a, b) = (&e.cibles[3], &e.cibles[5]);
+    assert!(a.danger && !a.solide && b.danger && !b.solide);
+    assert!(((a.x + a.vx * 1.8) - (b.x + b.vx * 1.6)).abs() < 0.0001);
+    assert!(((a.y + a.vy * 1.8) - (b.y + b.vy * 1.6)).abs() < 0.0001);
+    e.p[1] = 0.0;
+    e.p[2] = 0.0;
+    assert_eq!(e.pas(MEDECIN, 0, 0.1), 0);
+    assert!(e.p[2] < 0.0 && e.p[1] > 0.0);
+}
+
+#[test]
+fn le_corbeau_peut_piquer_meme_sur_un_plateau_plein() {
+    let mut e = Essai::nouveau();
+    e.monter(MEDECIN, 2);
+    remplir_restes(&mut e.cibles, 5);
+    e.p[1] = 0.0;
+    e.p[2] = 0.0;
+    assert_eq!(e.pas(MEDECIN, 2, 0.1), 1);
+    assert_eq!(e.lancers, [2, -1]);
+    assert_eq!(e.tirage, attendu(42, 3));
+}
+
+#[test]
+fn les_rangs_tournent_au_bord_et_la_mere_traverse_une_fois() {
+    let mut e = Essai::nouveau();
+    e.monter(ENVAHISSEURS, 0);
+    assert_eq!(e.cibles.iter().filter(|c| c.compte).count(), 18);
+    e.p[0] = 90.0;
+    e.p[2] = 0.0;
+    e.p[5] = 0.0;
+    assert_eq!(e.pas(ENVAHISSEURS, 0, 0.1), 0);
+    assert_eq!((e.p[1], e.p[3], e.cibles[0].z), (-1.0, 52.0, 708.0));
+    assert_eq!(e.cibles[18].points, 300);
+    assert_eq!(e.cibles[18].x.abs(), 600.0);
+    e.cibles[18].x = 621.0;
+    e.pas(ENVAHISSEURS, 0, 0.1);
+    assert_eq!(e.cibles[18].genre, 0);
+    assert_eq!(e.p[5], 8.0);
+}
+
+#[test]
+fn deux_gouttes_au_plus_et_tirages_suspendus_ensuite() {
+    let mut e = Essai::nouveau();
+    e.monter(ENVAHISSEURS, 5);
+    for i in [18, 19] {
+        e.p[6] = 0.0;
+        assert_eq!(e.pas(ENVAHISSEURS, 5, 0.1), 1);
+        assert_eq!(e.lancers[0], i);
+        let c = &e.cibles[i as usize];
+        assert_eq!((c.lx, c.marge), (28.0, 14.0));
+        assert!(c.danger && (0.0..=2.0).contains(&c.b));
+    }
+    e.p[6] = 0.0;
+    assert_eq!(e.pas(ENVAHISSEURS, 5, 0.1), 0);
+    assert_eq!(e.tirage, attendu(42, 6));
+}

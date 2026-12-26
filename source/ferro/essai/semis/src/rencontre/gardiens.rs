@@ -1,12 +1,21 @@
-//! La Fringale et l’Œil kaléidoscope. Les fiches gardent leur nom, leur
-//! dessin et leurs sons dans le jeu. Les tirs sont annoncés dans l’ordre.
+//! Règles des rencontres. Les fiches gardent leur nom, leur dessin et leurs
+//! sons dans le jeu. Les tirs sont annoncés dans l’ordre.
 use super::actes::Vitre;
 use super::{Boule, Cible, NB_CIBLES, vive};
 use crate::bonus::hasard;
+mod duel;
+mod envahisseurs;
+mod mante;
+mod medecin;
+
 type Cibles = [Cible; NB_CIBLES];
 
 const FRINGALE: i32 = 0;
 const PRUNELLE: i32 = 3;
+const MANTE: i32 = 7;
+const DUEL: i32 = 8;
+const MEDECIN: i32 = 9;
+const ENVAHISSEURS: i32 = 13;
 
 const BURGER: i32 = 1;
 const CORNICHON: i32 = 2;
@@ -46,6 +55,13 @@ fn premiere(cibles: &Cibles, genre: i32) -> Option<usize> {
     cibles.iter().position(|c| c.genre == genre && vive(c))
 }
 
+fn compter(cibles: &Cibles, genre: i32) -> usize {
+    cibles
+        .iter()
+        .filter(|c| c.genre == genre && vive(c))
+        .count()
+}
+
 struct Pas<'a> {
     tirage: &'a mut u32,
     rang: i32,
@@ -59,23 +75,26 @@ struct Pas<'a> {
 }
 
 impl Pas<'_> {
-    fn lancer(
-        &mut self,
-        cibles: &mut Cibles,
-        genre: i32,
-        origine: [f32; 3],
-        largeur: f32,
-        duree: f32,
-        numero: usize,
-    ) -> bool {
+    fn viser(&mut self, largeur: f32) -> [f32; 2] {
         // Même sans place pour le tir, X et Y sont tirés avant le prochain délai.
         let x = (self.vitre.x + entre(self.tirage, -largeur, largeur))
             .clamp(90.0 - self.mx, self.mx - 90.0);
         let y =
             (self.vitre.y + entre(self.tirage, -90.0, 90.0)).clamp(80.0 - self.my, self.my - 80.0);
-        let Some(i) = creer(cibles, genre, origine, [34.0; 3], 1) else {
-            return false;
-        };
+        [x, y]
+    }
+
+    fn lancer(
+        &mut self,
+        cibles: &mut Cibles,
+        genre: i32,
+        origine: [f32; 3],
+        [x, y]: [f32; 2],
+        duree: f32,
+        taille: f32,
+        numero: usize,
+    ) -> Option<usize> {
+        let i = creer(cibles, genre, origine, [taille; 3], 1)?;
         let c = &mut cibles[i];
         c.danger = true;
         c.ronde = true;
@@ -85,7 +104,7 @@ impl Pas<'_> {
         c.vy = (y - c.y) / duree;
         c.vz = -c.z / duree;
         self.lancers[numero] = i as i32;
-        true
+        Some(i)
     }
 }
 
@@ -191,7 +210,11 @@ fn pas_fringale(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
     let mut nombre = 0;
     for i in 0..n {
         let duree = 1.75 / vite + 0.35 * i as f32;
-        nombre += usize::from(pas.lancer(cibles, CORNICHON, origine, 190.0, duree, nombre));
+        let vise = pas.viser(190.0);
+        nombre += usize::from(
+            pas.lancer(cibles, CORNICHON, origine, vise, duree, 34.0, nombre)
+                .is_some(),
+        );
     }
     p[1] = (4.2 - 0.16 * rang as f32).max(2.4) + entre(pas.tirage, 0.0, 0.8);
     nombre as i32
@@ -233,7 +256,10 @@ fn pas_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
         return 0;
     }
     let origine = [c.x, c.y + 70.0, c.z - 150.0];
-    let lance = pas.lancer(cibles, LARME, origine, 180.0, 1.8, 0);
+    let vise = pas.viser(180.0);
+    let lance = pas
+        .lancer(cibles, LARME, origine, vise, 1.8, 34.0, 0)
+        .is_some();
     p[1] = (4.0 - 0.18 * rang as f32).max(2.4) + entre(pas.tirage, 0.0, 0.7);
     i32::from(lance)
 }
@@ -243,6 +269,10 @@ pub extern "C" fn trip_gardien_monter(id: i32, cibles: &mut Cibles, p: &mut [f32
     match id {
         FRINGALE => monter_fringale(cibles, p, rang),
         PRUNELLE => monter_prunelle(cibles, p, rang),
+        MANTE => mante::monter(cibles, p, rang),
+        DUEL => duel::monter(cibles, p, rang),
+        MEDECIN => medecin::monter(cibles, p, rang),
+        ENVAHISSEURS => envahisseurs::monter(cibles, p, rang),
         _ => {}
     }
 }
@@ -276,6 +306,10 @@ pub extern "C" fn trip_gardien_pas(
     match id {
         FRINGALE => pas_fringale(cibles, p, &mut pas),
         PRUNELLE => pas_prunelle(cibles, p, &mut pas),
+        MANTE => mante::pas(cibles, p, &mut pas),
+        DUEL => duel::pas(cibles, p, &mut pas),
+        MEDECIN => medecin::pas(cibles, p, &mut pas),
+        ENVAHISSEURS => envahisseurs::pas(cibles, p, &mut pas),
         _ => 0,
     }
 }

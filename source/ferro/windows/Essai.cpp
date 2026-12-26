@@ -1,5 +1,6 @@
 // Exerce les commandes et les poses de l'hôte sans fenêtre, pilote audio ni carte graphique.
 #include "Poses.hpp"
+#include "../VerreUI.hpp"
 #include "../OptiqueEcran.hpp"
 #include "../essai/trip/DessinRencontre.hpp"
 #include <cassert>
@@ -83,16 +84,39 @@ int main(int argc,char** argv){
     assert(e.niveau==trip::kNiveauPose&&b->jeu.jeuTrip().bilan.objets==prises+1);
     b->nouvelle(false);
     int n=0;
-    poses(*b,"sobre,prisme:3,dub:2,enfer:3,prisme:3+g1,dub:3+b,enfer:2+n3_2",[&](auto nom){
+    poses(*b,"sobre,prisme:3,dub:2,enfer:3,prisme:3+g1,dub:3+b,enfer:2+n3_2",[&](auto nom,auto){
         std::cout<<nom<<"\n";++n;
     });
     assert(n==7);
+    b->nouvelle(false);
+    int panneau=0;
+    poses(*b,"astral+plat,astral+pause,astral+opaque,astral+pause+confort,astral",
+          [&](const std::string&,imagetrip::Panneau mode){
+        using P=imagetrip::Panneau;
+        constexpr P attendus[]={P::Plat,P::Verre,P::Opaque,P::Verre,P::Aucun};
+        assert(panneau<5&&mode==attendus[panneau]);
+        const auto& v=b->vue;
+        assert((v.ecran==ui::Ecran::Pause)==(panneau<4));
+        assert(v.reduireTransparence==(panneau==2)&&v.confort==(panneau==3));
+        const bool actif=mode!=P::Plat&&verreui::diffusion(v.ecran==ui::Ecran::Pause,v.confort,v.reduireTransparence);
+        assert(actif==(panneau==1));
+        ++panneau;
+    });
+    assert(panneau==5);
+    for(bool portrait:{false,true})for(bool pause:{false,true})for(bool matin:{false,true}){
+        const auto cadre=verreui::dialogue(portrait,pause,!pause,matin);
+        const float w=portrait?440:956,h=portrait?956:440;
+        const auto u=verreui::uniformes(cadre,portrait,2*w,3*h,b->jeu);
+        assert(u.cadre[0]==cadre.x/w&&u.cadre[1]==cadre.y/h);
+        assert(u.cadre[2]==cadre.w/w&&u.cadre[3]==cadre.h/h);
+        assert(u.mesure[0]==2*cadre.w&&u.mesure[1]==3*cadre.h&&u.mesure[2]==2*cadre.rayon);
+    }
     if(argc==3){
         b->nouvelle(false);
         std::bitset<rencontre::kNombre> programmes;
         int salles=0,images=0;
         scene::Scene sc;
-        poses(*b,argv[2],[&](const std::string& nom){
+        poses(*b,argv[2],[&](const std::string& nom,auto){
             std::cout<<nom<<"\n";++images;
             sc.construire(b->jeu,1280,720,false,b->vue.confort,&b->effets,true,true,true,true,true,b->jeu.essai()!=nullptr);
             // Une onde de test doit disparaître dans les décors transformés,

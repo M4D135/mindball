@@ -11,6 +11,8 @@
 #undef TEXT
 #undef interface
 #include "Son.hpp"
+#include "Menu.hpp"
+#include "VerreUI.hpp"
 #include "OptiqueEcran.hpp"
 #include "Pulsation.hpp"
 #include "ReliefPorte.hpp"
@@ -76,7 +78,7 @@ struct Rendu::Interne {
     ComPtr<ID3D11BlendState> melange,masque;
     ComPtr<ID3D11DepthStencilState> profondeur,verre,egale;
     ComPtr<VS> tunnel,triangle,tableau;
-    ComPtr<PS> objet,voile,etalonner,pixel,cadreVif,profondeurMS;
+    ComPtr<PS> objet,voile,etalonner,verrePanneau,pixel,cadreVif,profondeurMS;
     ComPtr<ID3D11ComputeShader> halo;
     ComPtr<ID3D11Buffer> constantes[2][11];
     unsigned tailles[2][11]{};
@@ -278,7 +280,7 @@ struct Rendu::Interne {
         compiler("voileSommet",triangle,"vs_5_0");utiliser(20);
         compiler("voileImage",voile,"ps_5_0");compiler("halo",halo,"cs_5_0");
         compiler("tableau",tableau,"vs_5_0");compiler("etalonner",etalonner,"ps_5_0");
-        compiler("pixel",pixel,"ps_5_0");
+        compiler("pixel",pixel,"ps_5_0");compiler("verrePanneau",verrePanneau,"ps_5_0");
         if(aa)compiler("profondeurMS",profondeurMS,"ps_5_0");
         rencontres.preparer(gpu.Get(),hlsl,!horsEcran);
         if(!horsEcran){ouverture.preparer(gpu.Get(),hlsl);filmPret=true;}
@@ -463,10 +465,11 @@ struct Rendu::Interne {
         }
         delier();if(miroir)ctx->GenerateMips(reflet.vue.Get());
     }
-    void afficher(const Partie& jeu,const fx::Effets& effets,int x,int y,bool confort,bool pause,double horloge,
-                  const uint8_t* pixels,bool pleine){
+    void afficher(const Partie& jeu,const fx::Effets& effets,int x,int y,const ui::Etat& vue,double horloge,
+                  const uint8_t* pixels,bool temoinPlat){
         if(x<2||y<2)return;
-        redimensionner(x,y,pleine);
+        const bool confort=vue.confort,pause=vue.ecran==ui::Ecran::Pause;
+        redimensionner(x,y,vue.pleineDefinition);
         const float dt=dernier<0||!photo.empty()?1.f/60.f:float(std::clamp(horloge-dernier,0.,.1));
         dernier=horloge;++num;
         if(!photo.empty())++num; // les poses sont discontinues
@@ -545,6 +548,17 @@ struct Rendu::Interne {
         if(pixels){
             ctx->UpdateSubresource(hud.texture.Get(),0,nullptr,pixels,x*4,0);
             ctx->OMSetBlendState(melange.Get(),nullptr,~0u);constante(true,2,V{1,0,0,0});
+            // Le décor diffusé se place sous le texte comme sur Metal.
+            // Le carnet et l’avertissement couvrent déjà toute la scène.
+            const bool fin=vue.ecran==ui::Ecran::Fin;
+            if(!temoinPlat&&!vue.avertissement&&verreui::diffusion(pause||fin,confort,vue.reduireTransparence)){
+                const bool portrait=y>x;
+                const auto p=verreui::dialogue(portrait,pause,fin,fin&&e.matin);
+                const auto u=verreui::uniformes(p,portrait,float(x),float(y),jeu);
+                constante(false,0,u.cadre);constante(true,0,u.cadre);constante(true,1,u.mesure);
+                peindre(verrePanneau.Get(),{finale},6);
+                constante(false,0,V{0,0,1,1});
+            }
             peindre(pixel.Get(),{hud.vue.Get()},6);
         }
         delier();
@@ -556,8 +570,8 @@ struct Rendu::Interne {
 Rendu::Rendu(HWND fenetre,const fs::path& ressources):moteur(std::make_unique<Interne>(fenetre,ressources)){}
 Rendu::~Rendu()=default;
 void Rendu::capturer(const fs::path& chemin){moteur->photo=chemin;}
-void Rendu::afficher(const Partie& jeu,const fx::Effets& effets,int w,int h,bool confort,bool pause,double horloge,
-                     const uint8_t* hud,bool pleine){
-    moteur->afficher(jeu,effets,w,h,confort,pause,horloge,hud,pleine);
+void Rendu::afficher(const Partie& jeu,const fx::Effets& effets,int w,int h,const ui::Etat& vue,double horloge,
+                     const uint8_t* hud,bool temoinPlat){
+    moteur->afficher(jeu,effets,w,h,vue,horloge,hud,temoinPlat);
 }
 } // namespace tripwin

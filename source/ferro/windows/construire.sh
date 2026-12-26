@@ -28,7 +28,7 @@ p="$f/heritage/moteur"
     "$f/windows/"{Fenetre,Sortie,interface/Hud,rendu/Rendu}.cpp "$f/"{Simulation,Niveaux,Partie,Portes,Son,Progression,essai/PartieEssai}.cpp \
     "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp \
     "$tmp/icone.o" "$tmp/semis/$target/release/libsemis.a" \
-    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32 \
+    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32 \
     -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$bin/Trip.exe"
 mv "$bin" "$out"
 echo "$out/Trip.exe"

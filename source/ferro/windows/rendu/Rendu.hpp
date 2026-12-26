@@ -6,6 +6,7 @@
 
 class Partie;
 namespace fx {struct Effets;}
+namespace ui {struct Etat;}
 
 namespace tripwin {
 class Rendu {
@@ -15,7 +16,7 @@ public:
     Rendu(HWND fenetre, const std::filesystem::path& ressources);
     ~Rendu();
     void afficher(const Partie& jeu, const fx::Effets& effets, int largeur, int hauteur,
-                  bool confort, bool pause, double horloge, const std::uint8_t *hud, bool pleineDefinition);
+                  const ui::Etat& vue, double horloge, const std::uint8_t *hud, bool temoinPlat);
     void capturer(const std::filesystem::path& chemin);
 };
 }

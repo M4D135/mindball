@@ -217,7 +217,13 @@ inline Tampon tampon(const trip::Etat& e, Battement b, bool confort, const float
 // +dP (trip quitté : prisme, dub ou enfer), +vN (variante du genre), +wN (variante quittée),
 // +nu (le trip posé sur le couloir nu du jeu, sans rien d'astral).
 // (vx, vy, vz) : centre de la vitre, dans le repère des fronts (y vers le bas).
-struct Pose { trip::Etat etat; bool confort = false, astral = true; };
+// --poses uniquement. Plat sert de témoin sans la diffusion du décor.
+enum class Panneau { Aucun, Verre, Opaque, Plat };
+struct Pose {
+    trip::Etat etat;
+    bool confort = false, astral = true;
+    Panneau panneau = Panneau::Aucun;
+};
 inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     p = {};
     battementImpose().reset();
@@ -233,7 +239,10 @@ inline bool lirePose(std::string texte, float vx, float vy, float vz, Pose& p) {
     for (auto plus = texte.rfind('+'); plus != std::string::npos; plus = texte.rfind('+')) {
         const auto s = texte.substr(plus + 1);
         texte.erase(plus);
-        if (s == "confort") p.confort = true;
+        if (s == "pause") p.panneau = Panneau::Verre;
+        else if (s == "opaque") p.panneau = Panneau::Opaque;
+        else if (s == "plat") p.panneau = Panneau::Plat;
+        else if (s == "confort") p.confort = true;
         else if (s.size() > 1 && s[0] == 'b') { bat.pulsation = std::strtof(s.c_str() + 1, nullptr); impose = true; }
         else if (s.size() > 1 && s[0] == 'm') { bat.mesure = std::strtof(s.c_str() + 1, nullptr); impose = true; }
         else if (s == "nu") p.astral = false;

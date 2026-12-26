@@ -499,6 +499,7 @@ struct PorteGPU {
 #ifdef RICOCHEY_TRIP
     int scenarioTrip;  // jeutrip::Scenario du robot hors écran
     double finTrip;    // heure d'arrivée du panneau de fin
+    imagetrip::Panneau panneauPose;
     float fonduFinTrip; // 0..1 : il arrive en fondu de 0,3 s
     CGSize imageTrip;          // taille de la dernière image du jeu, en pixels
     id<MTLTexture> affichageTrip;      // l'affichage déjà dessiné, repris tant que rien n'y change
@@ -4722,29 +4723,31 @@ struct PorteGPU {
 #endif
         // Lecteur du réglage macOS, pas une modification système. Le
         // diaphragme FERRO est neutre et opaque en Confort ou en accès.
+        bool temoinPlat=false;
+#ifdef RICOCHEY_TRIP
+        if(test&&panneauPose!=imagetrip::Panneau::Aucun){
+            etat.reduireTransparence=panneauPose==imagetrip::Panneau::Opaque;
+            temoinPlat=panneauPose==imagetrip::Panneau::Plat;
+        }else
+#endif
         if(images<2||images%60==0)
             etat.reduireTransparence=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
 #ifdef RICOCHEY_TRIP
         const float presence=partie.enTrip()&&etat.ecran==E::Fin?fonduFinTrip*fonduFinTrip*(3.f-2.f*fonduFinTrip):1.f;
         [enc setFragmentBytes:&presence length:sizeof presence atIndex:2];
 #endif
-        if(!sansTableauQA&&verreui::diffusion(etat.ecran>=E::Pause,etat.confort,etat.reduireTransparence)){
+        if(!sansTableauQA&&!temoinPlat&&verreui::diffusion(etat.ecran>=E::Pause,etat.confort,etat.reduireTransparence)){
             const bool portrait=a.height>a.width;
 #ifdef RICOCHEY_TRIP
             const auto panneau=verreui::dialogue(portrait,partie.enTrip()&&etat.ecran==E::Pause,partie.enTrip()&&etat.ecran==E::Fin,partie.enTrip()&&etat.ecran==E::Fin&&trip::courant().matin);
 #else
             const auto panneau=verreui::dialogue(portrait);
 #endif
-            const float w=portrait?440.f:956.f,h=portrait?956.f:440.f;
-            const float cadre[]{panneau.x/w,panneau.y/h,panneau.w/w,panneau.h/h};
-            const float sx=float(sortieQA.width)/w,sy=float(sortieQA.height)/h;
-            const auto& theme=partie.stage().Theme.Light;
-            const float exposition=partie.arcade()?-.20f:partie.departClair()||theme=="bright"?.34f:theme=="dark"?-.05f:.10f;
-            const float mesures[]{panneau.w*sx,panneau.h*sy,panneau.rayon*std::min(sx,sy),exposition};
+            const auto v=verreui::uniformes(panneau,portrait,float(sortieQA.width),float(sortieQA.height),partie);
             [enc setRenderPipelineState:verrePanneau];[enc setDepthStencilState:sansProfondeur];
-            [enc setVertexBytes:cadre length:sizeof cadre atIndex:0];
-            [enc setFragmentBytes:cadre length:sizeof cadre atIndex:0];
-            [enc setFragmentBytes:mesures length:sizeof mesures atIndex:1];
+            [enc setVertexBytes:v.cadre length:sizeof v.cadre atIndex:0];
+            [enc setFragmentBytes:v.cadre length:sizeof v.cadre atIndex:0];
+            [enc setFragmentBytes:v.mesure length:sizeof v.mesure atIndex:1];
             [enc setFragmentTexture:imageFinale atIndex:0];
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }

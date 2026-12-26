@@ -11,6 +11,9 @@
 #include <d3dcompiler.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <roapi.h>
+#include <winstring.h>
+#include <windows.ui.viewmanagement.h>
 #undef TEXT
 #undef interface
 #include "Manette.hpp"
@@ -74,6 +77,22 @@ struct Essai {
         if(!dossier.empty())fs::create_directories(dossier);
     }
 };
+// Préférences Windows en lecture seule. La transparence reste indépendante
+// du mode Confort et n’est jamais enregistrée dans le carnet du joueur.
+static bool reduireTransparence(){
+    HIGHCONTRASTW contraste{sizeof(HIGHCONTRASTW)};
+    if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof contraste,&contraste,0)&&
+       (contraste.dwFlags&HCF_HIGHCONTRASTON))return true;
+    constexpr wchar_t classe[]=L"Windows.UI.ViewManagement.UISettings";
+    HSTRING_HEADER enTete{};
+    HSTRING nom{};
+    Microsoft::WRL::ComPtr<IInspectable> objet;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::ViewManagement::IUISettings4> effets;
+    boolean actifs=true;
+    return SUCCEEDED(WindowsCreateStringReference(classe,UINT32(std::size(classe)-1),&enTete,&nom))&&
+           SUCCEEDED(RoActivateInstance(nom,&objet))&&SUCCEEDED(objet.As(&effets))&&
+           SUCCEEDED(effets->get_AdvancedEffectsEnabled(&actifs))&&!actifs;
+}
 class Application {
     Boucle boucle;
     ui::Hud hud;
@@ -224,6 +243,10 @@ class Application {
                 }
                 EndPaint(hwnd,&p);return 0;
             }
+            case WM_SETTINGCHANGE:
+            case WM_THEMECHANGED:
+                if(boucle.joueur)boucle.vue.reduireTransparence=reduireTransparence();
+                break;
             case WM_DPICHANGED: {
                 if(!boucle.vue.pleinEcran) {
                     auto r=reinterpret_cast<RECT*>(l);
@@ -286,10 +309,10 @@ class Application {
             if(erreur)std::rethrow_exception(erreur);
         }
     }
-    void image(Rendu& rendu,double dpi) {
+    void image(Rendu& rendu,double dpi,bool temoinPlat=false) {
         const auto& v=boucle.vue;
         const auto* pixels=hud.dessiner(boucle.largeur,boucle.hauteur,v,boucle.jeu,dpi);
-        rendu.afficher(boucle.jeu,boucle.effets,boucle.largeur,boucle.hauteur,v.confort,v.ecran==E::Pause,boucle.horloge,pixels,v.pleineDefinition);
+        rendu.afficher(boucle.jeu,boucle.effets,boucle.largeur,boucle.hauteur,v,boucle.horloge,pixels,temoinPlat);
         // Quand une touche passe de la pause au jeu, la souris peut rester immobile.
         if(actif){
             POINT p;
@@ -318,6 +341,7 @@ public:
         const int langue=PRIMARYLANGID(GetUserDefaultUILanguage());
         BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
         boucle.ouvrir(!test.cache,langue==LANG_FRENCH?"fr":langue==LANG_SPANISH?"es":"en",!test.cache&&!animations);
+        if(!test.cache)boucle.vue.reduireTransparence=reduireTransparence();
         // Même point de départ que BandeTrip.hpp. Seul --pilote démarre
         // directement dans le couloir. --verifier-demarrage garde le film.
         if(test.pilote&&!std::getenv("TRIP_OUVERTURE"))trip::recommencer(trip::courant());
@@ -334,9 +358,9 @@ public:
         if(quitter)return 0;
         pret=true;
         if(test.cache) {
-            if(test.photos)poses(boucle,test.poses,[&](auto nom){
+            if(test.photos)poses(boucle,test.poses,[&](auto nom,imagetrip::Panneau panneau){
                 rendu->capturer(test.dossier/nom);
-                image(*rendu,2.);
+                image(*rendu,2.,panneau==imagetrip::Panneau::Plat);
                 messages();
             },[&]{
                 image(*rendu,2.);
@@ -384,8 +408,8 @@ public:
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    struct Fin{HRESULT r;~Fin(){if(SUCCEEDED(r))CoUninitialize();}} fin{com};
+    const auto com=RoInitialize(RO_INIT_MULTITHREADED);
+    struct Fin{HRESULT r;~Fin(){if(SUCCEEDED(r))RoUninitialize();}} fin{com};
     int n=0;
     auto args=CommandLineToArgvW(GetCommandLineW(),&n);
     if(!args)return 1;

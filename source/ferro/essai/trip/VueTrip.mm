@@ -766,6 +766,7 @@ static NSCursor* flecheVide(){
         if(i==23)photoEssai=nommer(etat.ecran==ui::Ecran::Pause?@"-pause":@"-fin");
         [self drawInMTKView:self];
     }
+    printf("pause : confort %d, transparence réduite %d\n",int(etat.confort),int(etat.reduireTransparence));
     if(musiqueFilm){son::detail::arreter();printf("musique : %d images battues, basses jusqu'à %.2f\n",audibles,crete);}
     const auto mediane=[](std::vector<double> v){
         if(v.empty())return 0.;

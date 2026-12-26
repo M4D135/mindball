@@ -109,7 +109,10 @@
             if(trouvailles){const int k=numero*3;poser(1+k%16,-250,-60,420,42);poser(1+(k+1)%16,40,70,620,42);poser(1+(k+2)%16,260,-20,300,42);for(int i=0;i<9;++i)poser(bt::kEclat,-300+75.f*float(i),150.f-40.f*std::sin(.4f*float(i)),260+70.f*float(i),17);
                 const int l=loot>=0?loot:k%16;a.bonus.loots[size_t(l)]=6.f;if(loot<0)a.bonus.loots[size_t((k+2)%16)]=3.f;a.dire(jeutrip::Aventure::Trouve,l);a.message.age=.6f;}
         }
-        etat.ecran=ui::Ecran::Jeu;fonduFinTrip=0.f;
+        panneauPose=pose.panneau;
+        etat.ecran=panneauPose==imagetrip::Panneau::Aucun?ui::Ecran::Jeu:ui::Ecran::Pause;
+        etat.avertissement=avertissement::Absent;
+        fonduFinTrip=0.f;
         if(essaiTrip&&coeur>0){auto& a=partie.aventureEssai();a.coeur={-70.f,30.f,.16f,coeur};}
         if(essaiTrip&&clin>=0){auto& a=partie.aventureEssai();a.dire(jeutrip::Aventure::Secret,clin);a.message.age=.6f;}
         if(essaiTrip&&heureNuit>=0.f){
@@ -150,6 +153,10 @@
         const std::vector<double> temps(gpuEssai.begin()+long(depart),gpuEssai.end());
         printf("%02d %-28s carte %.2f ms (médiane de %d), au mieux %.2f, au pire %.2f\n",numero,texte.c_str(),
             mediane(temps),mesure,*std::min_element(temps.begin(),temps.end()),*std::max_element(temps.begin(),temps.end()));
+        if(panneauPose!=imagetrip::Panneau::Aucun){
+            panneauPose=imagetrip::Panneau::Aucun;
+            etat.reduireTransparence=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+        }
         ++numero;
     }
     etat.confort=confortDuJoueur;

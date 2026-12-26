@@ -7,7 +7,7 @@
 #include <sstream>
 
 namespace tripwin {
-inline void placer(Boucle& b,std::string texte,int numero) {
+inline imagetrip::Panneau placer(Boucle& b,std::string texte,int numero) {
     auto& p=b.jeu;
     auto& a=p.aventureEssai();
     const auto& s=p.etat();
@@ -91,6 +91,9 @@ inline void placer(Boucle& b,std::string texte,int numero) {
     }
     imagetrip::astralImpose()=pose.astral;trip::courant()=pose.etat;
     jeutrip::enConfort()=pose.confort;
+    if(pose.panneau!=imagetrip::Panneau::Aucun)b.vue.ecran=ui::Ecran::Pause;
+    b.vue.reduireTransparence=pose.panneau==imagetrip::Panneau::Opaque;
+    return pose.panneau;
 }
 template<class Capture, class Preparer=void(*)()>
 void poses(Boucle& b,const std::string& liste,Capture capture,Preparer preparer=+[]{}) {
@@ -111,10 +114,10 @@ void poses(Boucle& b,const std::string& liste,Capture capture,Preparer preparer=
     while(std::getline(lignes,nom,',')){
         if(nom.empty())continue;
         b.jeu=figee;
-        placer(b,nom,numero);
+        const auto panneau=placer(b,nom,numero);
         for(char& c:nom)if(!std::isalnum(static_cast<unsigned char>(c)))c='-';
         char debut[32];std::snprintf(debut,sizeof debut,"%02d-",numero++);
-        capture(debut+nom+".png");
+        capture(debut+nom+".png",panneau);
     }
     if(!numero)throw std::runtime_error("Liste de poses vide");
 }

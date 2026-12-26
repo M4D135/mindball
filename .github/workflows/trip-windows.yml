@@ -1,4 +1,4 @@
-name: Trip 0.3.3 build 17 sur Mac et Windows
+name: Trip 0.3.4 build 18 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -142,10 +142,10 @@ jobs:
           $env:TRIP_LANGUE = 'fr'
           python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4,prisme:4+g1@4,prisme:4+g2@4,prisme:4+g4@4,prisme:4+g5@4,prisme:4+g6@4,prisme:4+g18@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $vues = @(Get-ChildItem 'verre/*.png' | Sort-Object Name)
-          if ($vues.Count -ne 9) { throw "Pauses ou gardiens absents" }
+          if ($vues.Count -ne 15) { throw "Pauses ou gardiens absents" }
           $h = @($vues | Get-FileHash | ForEach-Object { $_.Hash })
           if ($h[1] -ne $h[4]) { throw "La pause garde la trace du réglage précédent" }
           if ($h[0] -eq $h[1] -or $h[1] -eq $h[2]) { throw "Diffusion ou opacité manquante" }
@@ -185,7 +185,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.3.3-build17
+          name: Trip-Windows-x64-0.3.4-build18
           path: Trip/
           retention-days: 30
           if-no-files-found: error

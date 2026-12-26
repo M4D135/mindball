@@ -471,11 +471,21 @@ def corriger_tableaux(nom, source):
 
 def corriger_ouverture(nom, source):
     if nom == 'ouvertureImage':
+        # FXC évalue les deux côtés de || même au premier tour où a2 vaut -1.
+        source = source.replace('a2 < 0 || ds[i] < ds[a2]', 'a2 < 0 || ds[i] < ds[max(a2, 0)]')
+        # Écrire les quatre composantes par indices littéraux, y compris les paramètres de sortie.
+        source = re.sub(r'for \(int i = 0; i < 4; \+\+i\) (ds\[i\] = ov_lit\([^;]+;)',
+                        lambda m: ''.join(re.sub(r'\bi\b', str(i), m[1]) for i in range(4)), source)
         # FXC refuse le ternaire de structures. Seul ov_matLui modifie peau.
         source = re.sub(
             r'\bconst OvMat s = lui \? (ov_matLui\([^;]+?\)) : (ov_matiere\([^;]+?\));',
             r'OvMat s; if (lui) { s = \1; } else { s = \2; }', source)
     elif nom == 'ouvertureLoin':
+        # Une écriture dans om[j] pousse FXC à dérouler les boucles de lumière et d’ombre.
+        source = source.replace('om[j] = a * a * (3.f - 2.f * a);',
+            'float valeur = a * a * (3.f - 2.f * a); if (j == 0) om.x = valeur; else if (j == 1) om.y = valeur; else om.z = valeur;')
+        source = source.replace('for (int j = 0; j < 3; ++j) {\n        const float3 q = l.p[j]',
+                                '[loop] for (int j = 0; j < 3; ++j) {\n        const float3 q = l.p[j]')
         # Les deux volumes ont un seul mip. Les gradients implicites de
         # Sample forceraient FXC à dérouler les marches des rayons et ombres.
         source = re.sub(r'\b(lieu|lui)\.Sample\((dx_s0,[^;]+?)\)\.r\b',

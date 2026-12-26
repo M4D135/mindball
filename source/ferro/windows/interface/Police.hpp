@@ -10,6 +10,13 @@
 namespace ui::toile {
 struct Mesure { double largeur,haut,bas; };
 
+// Proportions de la ligne du menu d’origine, mesurées sur le Mac.
+// Sous Windows, garder la largeur et le masque de la police disponible.
+// Seule la ligne de base du libellé et son centrage suivent la référence.
+inline Mesure mesureLigne(double largeur,double corps,bool gras){
+    return {largeur,corps*(gras?.975:.952),corps*(gras?.217:.213)};
+}
+
 #ifdef _WIN32
 inline std::wstring unicode(std::string_view s){
     const int n=MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),nullptr,0);
@@ -166,7 +173,11 @@ inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLine
     if(s.empty()||c.A<=0)return;
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
     Police police(corps,gras);
+#ifdef _WIN32
+    const auto m=mesureLigne(police.mesurer(s).largeur,corps,gras);
+#else
     const auto m=police.mesurer(s);
+#endif
     const double e=centre?std::min({1.,r.w/std::max(1.,m.largeur),r.h/std::max(1.,m.haut+m.bas)}):1.;
     const double x=centre?r.x+.5*(r.w-m.largeur*e):r.x;
     const double base=centre?r.y+.5*(r.h+(m.haut-m.bas)*e):r.y+m.haut;

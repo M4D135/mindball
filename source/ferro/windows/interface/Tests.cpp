@@ -2,6 +2,9 @@
 // la toile portable à celle de Menu.mm sur la même partie et dans le même état.
 #include "Hud.hpp"
 #include "Toile.hpp"
+#ifdef TRIP_REFERENCE_MAC
+#include "Police.hpp"
+#endif
 #include "../../essai/trip/tests/MainSimulee.hpp"
 #include "../../Partie.hpp"
 #include "../../essai/trip/Avertissement.hpp"
@@ -29,6 +32,14 @@ static void verifierAlpha(){
 int main(){
     using namespace ui;
     namespace av=avertissement;
+#ifdef TRIP_REFERENCE_MAC
+    for (bool gras:{false,true}) for (double taille:{10.,18.,22.,46.,96.}) {
+        const auto m=toile::Police(taille,gras).mesurer("Échap • PAUSE");
+        const auto ligne=toile::mesureLigne(m.largeur,taille,gras);
+        assert(ligne.largeur==m.largeur);
+        assert(std::abs(m.haut-ligne.haut)<.01 && std::abs(m.bas-ligne.bas)<.01);
+    }
+#endif
     Partie jeu{ERicocheyBareme::Ferro};
     Hud hud;
     Etat e;

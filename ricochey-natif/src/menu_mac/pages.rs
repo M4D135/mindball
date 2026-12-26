@@ -139,8 +139,10 @@ pub(super) fn statut_effacement(
     );
     imprimer(modele, &[&n.to_string()])
 }
+/// L'original borne la langue à 0..=2 avant de dessiner (`Menu.mm:1311`) :
+/// une valeur trop grande donne l'espagnol, une valeur négative le français.
 fn vue_langue<'a>(vue: &Etat, fr: &'a str, en: &'a str, es: &'a str) -> &'a str {
-    match vue.langue {
+    match vue.langue.clamp(0, 2) {
         1 => en,
         2 => es,
         _ => fr,
@@ -1571,7 +1573,20 @@ pub(super) fn bilan(
 
 #[cfg(test)]
 mod tests {
-    use super::imprimer;
+    use super::{Etat, imprimer, vue_langue};
+
+    #[test]
+    fn langue_hors_bornes() {
+        let lue = |langue| {
+            let vue = Etat {
+                langue,
+                ..Etat::default()
+            };
+            vue_langue(&vue, "FR", "EN", "ES")
+        };
+        assert_eq!([lue(-1), lue(0), lue(1)], ["FR", "FR", "EN"]);
+        assert_eq!([lue(2), lue(3), lue(i32::MAX)], ["ES", "ES", "ES"]);
+    }
 
     #[test]
     fn gabarits() {

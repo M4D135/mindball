@@ -313,23 +313,25 @@ mod tests {
     }
 
     fn etat(phase: i32) -> Etat {
-        let mut e = Etat::default();
-        e.phase = phase;
-        e.palierDepuis = 10.0;
-        e
+        Etat {
+            phase,
+            palierDepuis: 10.0,
+            ..Etat::default()
+        }
     }
     fn guirlande() -> Guirlande {
-        let mut g = Guirlande::default();
-        g.dt = 0.1;
-        g.plan = 0.0;
-        g.distance = 500.0;
-        g.vx = 0.0;
-        g.vy = 0.0;
-        g.mx = 1000.0;
-        g.my = 1000.0;
-        g.disponible = true;
-        g.prochain = 10.0;
-        g
+        Guirlande {
+            dt: 0.1,
+            plan: 0.0,
+            distance: 500.0,
+            vx: 0.0,
+            vy: 0.0,
+            mx: 1000.0,
+            my: 1000.0,
+            disponible: true,
+            prochain: 10.0,
+            ..Guirlande::default()
+        }
     }
     fn anneau(x: f32, y: f32, z: f32) -> Anneau {
         Anneau {

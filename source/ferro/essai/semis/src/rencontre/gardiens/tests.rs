@@ -73,7 +73,7 @@ fn remplir_restes(cibles: &mut Cibles, debut: usize) {
 fn nombre_genre(cibles: &Cibles, genre: i32) -> usize {
     cibles
         .iter()
-        .filter(|&c| vive(&c) && c.genre == genre)
+        .filter(|&c| vive(c) && c.genre == genre)
         .count()
 }
 
@@ -129,9 +129,11 @@ fn fringale_regard_bouche() {
     let mut e = Essai::nouveau();
     e.monter(FRINGALE, 0);
     e.p[1] = 0.4;
-    let mut b = Boule::default();
-    b.x = 600.0;
-    b.y = 440.0;
+    let b = Boule {
+        x: 600.0,
+        y: 440.0,
+        ..Boule::default()
+    };
 
     trip_gardien_pas(
         FRINGALE,

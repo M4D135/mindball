@@ -201,11 +201,13 @@ mod tests {
     #[test]
     fn changement_voyage_et_depart_suivants() {
         let mut n = Parcours::default();
-        let mut e = Etat::default();
-        e.phase = MONTEE;
-        e.genre = 1;
-        e.variante = 0;
-        e.palier = 1.0;
+        let mut e = Etat {
+            phase: MONTEE,
+            genre: 1,
+            variante: 0,
+            palier: 1.0,
+            ..Etat::default()
+        };
         trip_nuit_suivre(&mut n, &e, &mut [LieuTraverse::default(); 2]);
         e.voyages = 1;
         e.genre = 2;
@@ -269,12 +271,14 @@ mod tests {
     #[test]
     fn aube_une_seule_fois() {
         let mut n = Parcours::default();
-        let mut e = Etat::default();
-        e.voyages = 7;
-        e.phase = MONTEE;
-        e.genre = 1;
-        e.variante = 2;
-        e.palier = 1.0;
+        let mut e = Etat {
+            voyages: 7,
+            phase: MONTEE,
+            genre: 1,
+            variante: 2,
+            palier: 1.0,
+            ..Etat::default()
+        };
         let mut ajouts = [LieuTraverse::default(); 2];
         assert_eq!(trip_nuit_suivre(&mut n, &e, &mut ajouts), 0);
         assert_eq!(n.heures, 7);
@@ -299,10 +303,12 @@ mod tests {
     #[test]
     fn deux_lieux_en_fin_de_voyage() {
         let mut n = Parcours::default();
-        let mut e = Etat::default();
-        e.phase = MONTEE;
-        e.genre = 1;
-        e.variante = 0;
+        let mut e = Etat {
+            phase: MONTEE,
+            genre: 1,
+            variante: 0,
+            ..Etat::default()
+        };
         trip_nuit_suivre(&mut n, &e, &mut [LieuTraverse::default(); 2]);
         e.voyages = 1;
         e.phase = FIN_DE_NUIT;

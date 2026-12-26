@@ -774,10 +774,10 @@ mod tests {
     #[test]
     fn projectile_debut_ignore_les_precedents() {
         let mut cibles = [Cible::default(); NB_CIBLES];
-        for i in 0..2 {
+        for cible_libre in &mut cibles[..2] {
             let mut danger = cible(100.0, 0.0, 0.0);
             danger.danger = true;
-            cibles[i] = danger;
+            *cible_libre = danger;
         }
         let mut e = etat(JOUE);
         let mut action = Action::default();

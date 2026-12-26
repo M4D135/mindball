@@ -1196,9 +1196,11 @@ mod tests {
         c.devant = 0.0;
         c.prise = -1.0;
         c.attente = 7.0;
-        let mut o = Objet::default();
-        o.z = 10.0;
-        o.age = 5.0;
+        let o = Objet {
+            z: 10.0,
+            age: 5.0,
+            ..Objet::default()
+        };
         let mut objets = [o, Objet::default()];
         let pris = pas(&mut e, &mut c, &mut objets, pret_jamais);
         assert!(!pris);

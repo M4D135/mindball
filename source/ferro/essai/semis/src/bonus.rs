@@ -623,8 +623,10 @@ mod tests_etat {
         assert_eq!(b.souffles, 0);
         trip_bonus_payer(&mut b, 1);
         assert_eq!((b.souffles, b.eclats, b.gagnes), (1, 0, 100));
-        let mut c = Etat::default();
-        c.cherte = 1.8;
+        let mut c = Etat {
+            cherte: 1.8,
+            ..Etat::default()
+        };
         trip_bonus_payer(&mut c, 179);
         assert_eq!(c.souffles, 0);
         trip_bonus_payer(&mut c, 1);
@@ -795,8 +797,10 @@ mod tests_etat {
             | (1u32 << (ENVERS as u32))
             | (1u32 << (GRAVITE as u32))
             | (1u32 << (FUMEE as u32));
-        let mut b = Etat::default();
-        b.depuis_loot = 3.0;
+        let mut b = Etat {
+            depuis_loot: 3.0,
+            ..Etat::default()
+        };
         let tirage_avant = b.tirage;
         let l = trip_bonus_tirer_loot(&mut b, 0, true, 0, MALUS);
         assert!((0..(K_LOOTS as i32)).contains(&l));
@@ -853,12 +857,14 @@ mod tests_etat {
 
     #[test]
     fn nouveau_trip_ne_reinitialise_que_l_ange_et_les_rates() {
-        let mut b = Etat::default();
-        b.ange = true;
-        b.rates_de_suite = 2;
-        b.appui = 2;
-        b.renvois = 3;
-        b.souffles = 1;
+        let mut b = Etat {
+            ange: true,
+            rates_de_suite: 2,
+            appui: 2,
+            renvois: 3,
+            souffles: 1,
+            ..Etat::default()
+        };
         trip_bonus_nouveau_trip(&mut b);
         assert!(!b.ange);
         assert_eq!((b.rates_de_suite, b.appui), (0, 0));

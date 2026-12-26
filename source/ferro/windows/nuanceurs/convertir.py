@@ -226,7 +226,7 @@ def syntaxe(s, calcul):
         s=s.replace(avant,apres)
     s = re.sub(r'\b(in|out|point|line|linear|sample|matrix|vector|technique|pass|shared|register|sampler|texture|triangle|namespace|precise|centroid|groupshared|unsigned|snorm|unorm|interface|export|uniform|extern|packoffset|row_major|column_major)\b(?!\s*\()',r'dx_\1',s)
     s = re.sub(r'constexpr dx_sampler [^;]*;','',s)
-    s = re.sub(r'\b(?:thread const|constant)\s+(\w+)\s*&',r'const \1 ',s)
+    s = re.sub(r'\b(?:thread const|const thread|constant)\s+(\w+)\s*&',r'const \1 ',s)
     s = re.sub(r'\bthread\s+(\w+)\s*&',r'inout \1 ',s)
     s = re.sub(r'\bconstant float4\s*\*\s*ondes',r'float4 ondes[2]',s)
     s = re.sub(r'\bdevice const float\s*\*\s*dates',r'float dates[8]',s)
@@ -447,6 +447,83 @@ def film(declarations,nom,ressources):
     return '\n'.join(sorties)
 
 
+def corriger_tableaux(nom, source):
+    """FXC X3500. Les écritures dans un champ de structure ou un vecteur local exigent des indices constants."""
+    if nom in ('gardeCompte', 'gardeForce'):
+        # La remise à zéro et les cinq horloges circulaires gardent leurs huit cases.
+        source = re.sub(r'for\(int i=0;i<8;\+\+i\)(q\.dates\[i\]=[^;]+;)',
+                        lambda m: ''.join(m[1].replace('[i]', f'[{j}]') for j in range(8)), source)
+
+        def horloge(m):
+            champ, indice = m.groups()
+            return '{' + ''.join(f'if(({indice})=={j}u){champ}[{j}]=g.maintenant;' for j in range(8)) + '}'
+
+        return re.sub(r'(q\.\w+)\[(q\.\w+&7)\]=g\.maintenant;', horloge, source)
+    if nom in ('eclatSommet', 'cristalSommet'):
+        # Le bloc préserve les conditions et les boucles qui entourent une seule affectation.
+        def composante(m):
+            vecteur, indice, suite = m.groups()
+            return '{' + ''.join(f'if({indice}=={j}){vecteur}.{axe}' +
+                                 suite.replace(f'[{indice}]', '.' + axe) for j, axe in enumerate('xyz')) + '}'
+
+        return re.sub(r'\b(centre|e|q|p)\[(axe|l[12]?|j)\]([*\-]?=[^;]+;)', composante, source)
+    return source
+
+def corriger_ouverture(nom, source):
+    if nom == 'ouvertureImage':
+        # FXC refuse le ternaire de structures. Seul ov_matLui modifie peau.
+        source = re.sub(
+            r'\bconst OvMat s = lui \? (ov_matLui\([^;]+?\)) : (ov_matiere\([^;]+?\));',
+            r'OvMat s; if (lui) { s = \1; } else { s = \2; }', source)
+    elif nom == 'ouvertureLoin':
+        # Les deux volumes ont un seul mip. Les gradients implicites de
+        # Sample forceraient FXC à dérouler les marches des rayons et ombres.
+        source = re.sub(r'\b(lieu|lui)\.Sample\((dx_s0,[^;]+?)\)\.r\b',
+                        r'\1.SampleLevel(\2,0.f).r', source)
+        source = re.sub(r'(?<!\[loop\] )for (?=\(int i = 0; i < (?:64 && e < loin|\(ovScene == 4 \? 44 : 14\) && y < fin);)',
+                        r'[loop] for ', source)
+    return source
+
+def adapter_fxc(nom, source):
+    source = corriger_tableaux(nom, source)
+    source = corriger_ouverture(nom, source)
+    if nom == 'objetPixel':
+        # La profondeur écrite est identique. Le test conservatif Metal
+        # impose une interpolation interdite à cette entrée en D3D11.
+        source = source.replace('SV_DepthGreaterEqual', 'SV_Depth')
+    if nom == 'rcPixel':
+        # FXC étend la portée de l'indice de boucle au bloc entier.
+        source = re.sub(r'float3 k = p - float3\(0,-25,6\);[^\n]+',
+                        lambda m: re.sub(r'\bk\b', 'dx_pince', m[0]), source)
+    if nom == 'voilePresences':
+        # La pose des deux côtés écrit dans les tableaux de ChoseEnveloppe.
+        debut = source.index('ChoseEnveloppe chose_enveloppe(')
+        boucle = source.index('for (int i = 0; i < 2; i++) {', debut)
+        ouverture = source.index('{', boucle)
+        fin_bloc = fin(source, ouverture)
+        corps = source[ouverture:fin_bloc+1]
+        source = source[:boucle] + ''.join(re.sub(r'\bi\b', str(i), corps) for i in range(2)) + source[fin_bloc+1:]
+    if nom == 'surface':
+        # Sélectionner la fonction avant le développement des appels par FXC.
+        # Les textures, le relief et le ciel proviennent du même décor.
+        for fonction, args in [('Envol','regard,envol,retour,temps,bat,mes,pixel'),
+                               ('Couleur','p,jeu'), ('Matiere','p,couleur,hdr')]:
+            debut = source.index('float3 lieu'+fonction+'(')
+            ouverture = source.index('{',debut)
+            fin_bloc = fin(source, ouverture)
+            choix = ['\n#if dx_present_kLieuGenre']
+            for g,variantes in [(1,['prisme','prisme1','prisme2','prisme3']),
+                                 (2,['dub0','dub1','dub2','dub']), (3,['enfer'])]:
+                for v, prefixe in enumerate(variantes):
+                    condition = 'if' if len(choix)==1 else 'elif'
+                    choix.append(f'#{condition} TRIP_kLieuGenre == {g} && TRIP_kLieuVariante == {v}')
+                    choix.append(f'return {prefixe}{fonction}({args});')
+            choix += ['#else','return float3(0,0,0);','#endif','#else',
+                      source[ouverture+1:fin_bloc],'#endif\n']
+            source = source[:ouverture+1] + '\n'.join(choix) + source[fin_bloc:]
+    return source
+
+
 def hlsl(d,f,nom,e):
     globaux,corps,info=entree(nom,e)
     libs=utiles(f,corps)
@@ -466,7 +543,7 @@ def hlsl(d,f,nom,e):
     source='\n'.join([constantes(d)]+precedent)
     source=source.replace('float4 champs[169];','').replace('f.champs[','dx_film[')
     source=source.replace('bool reflet = false','bool reflet').replace('ov_cielPlage(d, T)','ov_cielPlage(d, T, false)')
-    source=syntaxe(source,e[0]=='kernel')
+    source=adapter_fxc(nom,syntaxe(source,e[0]=='kernel'))
     return ENTETE+dimensions(source)+'\n'+source+'\n',info
 
 

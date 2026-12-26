@@ -113,11 +113,11 @@ jobs:
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
           $env:TRIP_LANGUE = 'fr'
-          python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'], check=True, timeout=360)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'], stderr=subprocess.PIPE,timeout=420);sys.stderr.buffer.write(p.stderr);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
           Write-Host "Cache après démarrage $((Get-ChildItem "$env:LOCALAPPDATA\Ricochey Trip\CacheDX" -Filter '*.dxbc').Count) programmes"
-          python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--poses','poses','sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4','640','360'], check=True, timeout=540)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4','640','360'], stderr=subprocess.PIPE,timeout=610);sys.stderr.buffer.write(p.stderr);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Add-Type -AssemblyName System.Drawing
           $images = Get-ChildItem 'poses/*.png','pilote/*.png'

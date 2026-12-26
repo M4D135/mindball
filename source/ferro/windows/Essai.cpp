@@ -88,6 +88,15 @@ int main(int argc,char** argv){
         std::cout<<nom<<"\n";++n;
     });
     assert(n==7);
+    for(const char* choix:{"16","-1","1x","429496729600",""}){
+        bool refuse=false;
+        try{placer(*b,std::string("prisme:3+l")+choix,0);}
+        catch(const std::runtime_error& erreur){refuse=std::string(erreur.what())=="Trouvaille inconnue";}
+        assert(refuse);
+    }
+    placer(*b,"prisme:2.4+v1+h38+opaque+l13",0);
+    assert(b->jeu.jeuTrip().aventure.bonus.actif(bonus::Disco)&&b->vue.reduireTransparence);
+
     b->nouvelle(false);
     int panneau=0;
     poses(*b,"astral+plat,astral+pause,astral+opaque,astral+pause+confort,astral",

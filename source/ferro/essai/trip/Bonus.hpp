@@ -6,10 +6,20 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <charconv>
+#include <string_view>
 
 namespace bonus {
 enum Charme { GrandeVitre, MainSure, Aimant, Braise, Jumelle, VentDos, Souffle, OeilLent, Echo, Gourmand, Jackpot, Ange, kCharmes };
 enum Loot { Geante, Minuscule, Triple, Feu, Filet, Ralenti, Turbo, Envers, Colle, Attire, GrosseBoule, Gravite, Fumee, Disco, ArcEnCiel, Pluie, kLoots };
+// --poses : l'indice sert directement dans le tableau des trouvailles.
+inline int indiceTrouvaille(std::string_view texte) {
+    if (texte.empty()) return -1;
+    const auto fin = texte.data() + texte.size();
+    int indice = -1;
+    const auto lecture = std::from_chars(texte.data(), fin, indice);
+    return lecture.ec == std::errc{} && lecture.ptr == fin && indice >= 0 && indice < kLoots ? indice : -1;
+}
 struct Nom { const char* nom[3]; const char* effet[3]; }; // français, anglais, espagnol
 inline constexpr Nom kNomsCharmes[kCharmes] = {
     {{"GRANDE VITRE", "BIG GLASS", "GRAN CRISTAL"}, {"ta vitre grandit", "your glass grows", "tu cristal crece"}},
@@ -60,6 +70,23 @@ struct Etat {
 struct Reglages { float vitre = 1, rythme = 1, avance = 1, attraction = 0, gravite = 0, boule = 1; bool envers = false, colle = false, feu = false, attire = false, oeilLent = false; int force = 1; };
 static_assert(sizeof(Etat)==164 && alignof(Etat)==4 && offsetof(Etat,ange)==136 && offsetof(Etat,dernierLoot)==140);
 static_assert(sizeof(Reglages)==36 && offsetof(Reglages,force)==32 && sizeof(Offre)==12);
+// Les tailles de vitre et les accélérations sont calculées dans bonus/effets.rs.
+// La vitesse transversale reste en double précision dans la simulation.
+struct Commandes {
+    float dt, vitre, envers, x, y;
+    bool robot, filet;
+};
+struct Vol {
+    double vx, vy;
+    float dt, rythme, croisiere, portage, minimum, profondeur, vitesse, colle, perce;
+    float largeur, hauteur, x, y, cibleX, cibleY;
+    int nuits;
+    bool envol, retenue;
+};
+static_assert(sizeof(Commandes)==24 && offsetof(Commandes,robot)==20);
+static_assert(sizeof(Vol)==88 && offsetof(Vol,nuits)==76 && offsetof(Vol,retenue)==81);
+extern "C" void trip_bonus_commandes(const Etat&, Reglages&, Commandes&);
+extern "C" void trip_bonus_vol(const Reglages&, Vol&);
 extern "C" {
     bool trip_bonus_actif(const Etat&, int);
     int trip_bonus_total(const Etat&);

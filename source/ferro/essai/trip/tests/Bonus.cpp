@@ -1,3 +1,4 @@
+#include <string>
 #include "../RencontreTrip.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +35,8 @@ static void choixSimultane() {
     VRAI(!jeutrip::charmeRamasse(a, 215.f));
 }
 int main() {
+    for (int i=0;i<bonus::kLoots;++i) VRAI(bonus::indiceTrouvaille(std::to_string(i))==i);
+    for (auto v:{"","-1","16","10.3","1x","429496729600"}) VRAI(bonus::indiceTrouvaille(v)==-1);
     choixSimultane();
     { Etat b; const Reglages r = reglages(b); VRAI(r.vitre == 1 && r.rythme == 1 && r.avance == 1 && r.boule == 1 && !r.envers && !r.feu && r.force == 1); } // sans rien : le jeu d'avant
     { Etat b; payer(b, 99); VRAI(b.souffles == 0); payer(b, 1); VRAI(b.souffles == 1 && b.eclats == 0 && b.gagnes == 100); { Etat c; c.cherte = 1.8f; payer(c, 179); VRAI(c.souffles == 0); payer(c, 1); VRAI(c.souffles == 1 && prix(c) == 270); } choisir(b, Jackpot); payer(b, 5); VRAI(b.eclats == 10); ramasser(b, Envers); const int a = b.eclats; payer(b, 1); VRAI(b.eclats == a + 6); }

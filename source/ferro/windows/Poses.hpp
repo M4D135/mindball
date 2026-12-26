@@ -28,7 +28,7 @@ inline imagetrip::Panneau placer(Boucle& b,std::string texte,int numero) {
     if(pose.etat.phase==trip::Phase::Fin)p.preparerFinTrip();
     if(!option.empty()) {
         const auto valeur=option.substr(1);
-        const int indice=std::atoi(valeur.c_str());
+        const int indice=option[0]=='l'?bonus::indiceTrouvaille(valeur):std::atoi(valeur.c_str());
         namespace bt=rencontre::butin;
         const auto poser=[&](int g,float x,float y,float z,float t){
             if(auto* c=a.butin.creer(g,x,y,z,t,t,t)){c->ronde=true;c->cadeau=true;c->age=z*.004f;}

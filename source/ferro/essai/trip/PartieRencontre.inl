@@ -8,33 +8,28 @@ void Partie::avantRencontreTrip(FRicocheyInputFrame& in)
     constexpr float dt=float(FRicocheySimulation::FixedDeltaSeconds);
     auto& a=Trip.aventure;auto& lois=Simulation.loisTrip();auto& b=Simulation.etatEssai();
     const auto& e=trip::courant();
-    a.reglages=bonus::reglages(a.bonus);
-    const auto& r=a.reglages;
-    a.vitre+=(r.vitre-a.vitre)*(1.f-std::exp(-dt/.12f));
-    lois.vitre=kDepart.vitre*a.vitre;
-    a.envers+=std::clamp((r.envers&&!a.robot?1.f:0.f)-a.envers,-dt/.35f,dt/.35f);
-    const float sens=1.f-2.f*a.envers*a.envers*(3.f-2.f*a.envers);
-    in.PaddleX*=sens;in.PaddleY*=sens;
-    lois.filet=a.bonus.actif(bonus::Filet);
+    bonus::Commandes c{dt,a.vitre,a.envers,in.PaddleX,in.PaddleY,a.robot,false};
+    bonus::trip_bonus_commandes(a.bonus,a.reglages,c);
+    a.vitre=c.vitre;a.envers=c.envers;
+    lois.vitre=kDepart.vitre*c.vitre;lois.filet=c.filet;
+    in.PaddleX=c.x;in.PaddleY=c.y;
     if(trip::horsJeu(e))return;
-    const float relative=b.BallDepthVelocity*lois.rythme-FRicocheySimulation::LoisTrip::portage(b.Speed);
-    float rythme=r.rythme;
-    if(r.oeilLent&&relative<0.f&&b.BallDepth<420.f)rythme*=1.f-.28f*std::clamp((420.f-b.BallDepth)/180.f,0.f,1.f); // elle freine en arrivant sur lui
-    lois.rythme*=rythme*nuit::bonusNuit(livre().nuits); // une nuit gagnée : la suivante va un peu plus vite
-    if(lois.croisiere>0.f&&e.phase!=trip::Phase::Envol)lois.croisiere*=r.avance;
-    if(b.bBallStuck||b.bServiceDiffere||Trip.abri)return;
-    if(b.BallDepthVelocity>1.f)lois.rythme=std::max(lois.rythme,(FRicocheySimulation::LoisTrip::portage(float(b.Speed))+lois.avanceMinimale)/float(b.BallDepthVelocity)); // les ralentis se cumulent : partie devant, elle ne revient jamais sans avoir rien touché
-    if(r.colle)b.GlueArmTime=.1f;
-    if(r.feu)b.PierceTime=std::max(b.PierceTime,.1f);
+
+    // La course utile de la raquette dépend de sa taille après application des bonus.
     const auto m=monde();
     const float w=float(std::max(40.,m.X-BallRadius)),h=float(std::max(40.,m.Y-BallRadius));
-    if(r.gravite>0.f)b.BallVelocity.Y-=560.f*r.gravite*dt/h;
-    if(r.attraction>0.f&&relative<0.f){ // elle revient vers la vitre, sans jamais y être tirée d'un coup
-        const float demi=demiRaquette(),vx=float(b.Paddle.X*std::max(40.,m.X-demi)),vy=float(b.Paddle.Y*std::max(40.,m.Y-demi));
-        const float reste=std::max(.12f,b.BallDepth/std::max(200.f,-relative));
-        const float ax=(vx-float(b.Ball.X)*w)/reste-float(b.BallVelocity.X)*w,ay=(vy-float(b.Ball.Y)*h)/reste-float(b.BallVelocity.Y)*h;
-        b.BallVelocity.X+=std::clamp(ax,-420.f,420.f)*dt/w;b.BallVelocity.Y+=std::clamp(ay,-420.f,420.f)*dt/h;
-    }
+    const bool retenue=b.bBallStuck||b.bServiceDiffere||Trip.abri;
+    const float demi=!retenue&&a.reglages.attraction>0.f?demiRaquette():0.f;
+    bonus::Vol v{
+        b.BallVelocity.X,b.BallVelocity.Y,dt,lois.rythme,lois.croisiere,
+        FRicocheySimulation::LoisTrip::portage(b.Speed),lois.avanceMinimale,b.BallDepth,b.BallDepthVelocity,
+        b.GlueArmTime,b.PierceTime,w,h,float(b.Ball.X),float(b.Ball.Y),
+        float(b.Paddle.X*std::max(40.,m.X-demi)),float(b.Paddle.Y*std::max(40.,m.Y-demi)),
+        livre().nuits,e.phase==trip::Phase::Envol,retenue};
+    bonus::trip_bonus_vol(a.reglages,v);
+    lois.rythme=v.rythme;lois.croisiere=v.croisiere;
+    b.GlueArmTime=v.colle;b.PierceTime=v.perce;
+    b.BallVelocity.X=v.vx;b.BallVelocity.Y=v.vy;
 }
 
 // Un raté : rend vrai s'il ne coûte rien au voyage (un charme le sauve, ou un gardien est là : c'est lui qui compte les coups).

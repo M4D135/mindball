@@ -88,7 +88,11 @@
         else if(const auto c=corps.find("+n");c!=std::string::npos){std::sscanf(corps.c_str()+c+2,"%f.%d",&heureNuit,&souffles);if(const auto p=corps.find('_',c);p!=std::string::npos)souffles=std::atoi(corps.c_str()+p+1);corps.erase(c);}
         else if(const auto c=corps.find("+k");c!=std::string::npos){coeur=std::atoi(corps.c_str()+c+2);corps.erase(c);} // +k<rang> : un renvoi plein cœur
         else if(const auto c=corps.find("+x");c!=std::string::npos){clin=std::atoi(corps.c_str()+c+2);corps.erase(c);} // +x<lequel> : un clin d'œil trouvé
-        else if(const auto c=corps.find("+l");c!=std::string::npos){loot=std::atoi(corps.c_str()+c+2);trouvailles=true;corps.erase(c);}
+        else if(const auto c=corps.find("+l");c!=std::string::npos){
+            loot=bonus::indiceTrouvaille(std::string_view(corps).substr(c+2));
+            if(loot<0){fprintf(stderr,"Trouvaille inconnue\n");return 6;}
+            trouvailles=true;corps.erase(c);
+        }
         else if(corps.size()>2&&corps.compare(corps.size()-2,2,"+b")==0){trouvailles=true;corps.erase(corps.size()-2);}
         if(!imagetrip::lirePose(corps,vx,vy,vz,pose)){fprintf(stderr,"Pose illisible : %s\n",texte.c_str());return 6;}
         std::string nom=texte;

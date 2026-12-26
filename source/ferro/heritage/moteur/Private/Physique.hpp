@@ -148,7 +148,7 @@ extern "C" {
     float trip_lancement(int32, int32, float);
     float trip_duree_palier(int32);
     void trip_frappe(const Frappe&, Reponse&);
-    Position trip_position_service(FVector2D, FVector2D);
+    Position trip_point_service(FVector2D, FVector2D, float);
     float trip_taille_vitre(FVector2D, float, int32, int32, float, float);
     int32 trip_vol(FVector2D&, FVector2D&, float&, float, FVector2D&, const Pas&);
     void trip_renvoi_simple(FVector2D&, float&, FVector2D, FVector2D, float, float);

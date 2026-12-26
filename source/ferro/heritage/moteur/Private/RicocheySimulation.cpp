@@ -446,13 +446,20 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     if (Trip.actif && State.bServiceDiffere && Trip.attente > 0.0f)
     {
         // Après un raté : la vitre reste vide un instant, puis porte une boule.
-        if (physique::trip_attendre(State,PositionServiceRaquette(),Trip.attente,Dt,Input.bAdvance))
+        // Tester et poser au même point, calculé une fois pour ce pas.
+        const auto point=PositionServiceRaquette();
+        if (physique::trip_attendre(State,point,Trip.attente,Dt,Input.bAdvance))
         {
             // La boule n'est posée sur la vitre que là où elle tient hors de la cloison :
             // posée dans la matière, elle n'en repartait plus jamais (contrôle, 13 parties sur 40).
             // Elle paraît dès que la vitre passe devant l'ouverture.
-            if (!Input.SortieSphereLibre || Input.SortieSphereLibre(Input.ContexteRaquette, PositionServiceRaquette(), State.Travel + 1.)) tenirBouleTrip();
-            else Trip.attente = Dt * 0.5f;
+            if (Input.SortieSphereLibre && !Input.SortieSphereLibre(Input.ContexteRaquette,point,State.Travel+1.))
+                Trip.attente = Dt * 0.5f;
+            else
+            {
+                Trip.attente = 0.f;
+                physique::trip_poser(State,point,true);
+            }
         }
         return;
     }
@@ -774,7 +781,8 @@ bool FRicocheySimulation::PaddleCoversPoint(
 
 FVector2D FRicocheySimulation::PositionServiceRaquette() const
 {
-    const auto point = physique::trip_position_service(PaddleWorldPosition(), WorldHalfExtents);
+    const auto point = physique::trip_point_service(State.Paddle,WorldHalfExtents,
+        GetEffectivePaddleHalf(WorldHalfExtents));
     return {point.x, point.y};
 }
 

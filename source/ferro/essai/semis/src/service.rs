@@ -17,6 +17,14 @@ pub struct Bille {
     pub avance_tenue: bool,
 }
 
+/// Enchaîner la projection de la vitre et le placement de la boule sans
+/// renvoyer les coordonnées intermédiaires au moteur.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_point_service(vitre: Vecteur, monde: Vecteur, demi: f32) -> Vecteur {
+    let point = crate::multiples::trip_position_vitre(vitre, monde, demi);
+    crate::frappe::trip_position_service(point, monde)
+}
+
 fn poser(b: &mut Bille, point: Vecteur) {
     b.position = point;
     b.profondeur = 1.0;
@@ -126,6 +134,21 @@ pub extern "C" fn trip_manque(avant: Vecteur, apres: Vecteur, depuis: f64, vers:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_sur_la_vitre_puis_dans_le_couloir() {
+        let monde = vecteur(420., 300.);
+        for vitre in [vecteur(-1., 1.), vecteur(0., 0.), vecteur(0.7, -0.65)] {
+            for demi in [45., 110., 300.] {
+                let position = vecteur(
+                    vitre.x * (420. - demi as f64),
+                    vitre.y * (300. - demi as f64),
+                );
+                let reference = crate::frappe::trip_position_service(position, monde);
+                assert_eq!(trip_point_service(vitre, monde, demi), reference);
+            }
+        }
+    }
 
     fn vecteur(x: f64, y: f64) -> Vecteur {
         Vecteur { x, y }

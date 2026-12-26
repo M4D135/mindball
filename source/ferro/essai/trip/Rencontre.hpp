@@ -128,19 +128,29 @@ extern "C" {
     int trip_rencontre_transition(Situation*, Cible*, int but, int blessures, float dt);
     float trip_rencontre_venue(const Situation*);
     void trip_rencontre_aider(Situation*, int aide);
-    void trip_gardien_monter(int, Cible*, float*, int);
+    void trip_gardien_monter(int, Cible*, float*, int, std::uint32_t*);
+    int trip_gardien_coup(int, Cible*, float*, std::uint32_t*, int, float, float, float,
+                          const Boule*, int, bool, int*);
     int trip_gardien_pas(int, Cible*, float*, std::uint32_t*, int, float, float, float,
                          const Boule*, const Vitre*, float, int*);
 }
 
 // La fiche choisit le gardien. Le jeu annonce les tirs dans leur ordre de départ.
 template<int Id> inline void monterGardien(Rencontre& r, const Monde&) {
-    trip_gardien_monter(Id, r.cibles.data(), r.p.data(), r.rang);
+    trip_gardien_monter(Id, r.cibles.data(), r.p.data(), r.rang, &r.tirage);
 }
 template<int Id> inline void pasGardien(Rencontre& r, const Monde& m, const Boule& b, const Vitre& v, float dt) {
-    int tirs[2];
+    int tirs[2]{};
     const int n = trip_gardien_pas(Id, r.cibles.data(), r.p.data(), &r.tirage, r.rang, r.depuis,
                                     m.X, m.Y, &b, &v, dt, tirs);
+    for (int i = 0; i < n; ++i) r.dire(Dit::Lance, r.cibles[tirs[i]]);
+}
+
+template<int Id> inline void coupGardien(Rencontre& r, const Monde& m, Cible& c, Boule& b, bool morte) {
+    int tirs[2]{};
+    const int indice = int(&c - r.cibles.data());
+    const int n = trip_gardien_coup(Id, r.cibles.data(), r.p.data(), &r.tirage, r.rang, r.depuis,
+                                     m.X, m.Y, &b, indice, morte, tirs);
     for (int i = 0; i < n; ++i) r.dire(Dit::Lance, r.cibles[tirs[i]]);
 }
 

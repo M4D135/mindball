@@ -3,13 +3,25 @@
 use super::actes::Vitre;
 use super::{Boule, Cible, NB_CIBLES, vive};
 use crate::bonus::hasard;
+mod bouc;
+mod chat;
+mod chenille;
 mod duel;
+mod enceintes;
 mod envahisseurs;
 mod mante;
+mod masques;
 mod medecin;
+mod roi;
 
 type Cibles = [Cible; NB_CIBLES];
 
+const ENCEINTES: i32 = 1;
+const CHAT: i32 = 2;
+const CHENILLE: i32 = 4;
+const ROI: i32 = 5;
+const MASQUES: i32 = 6;
+const BOUC: i32 = 18;
 const FRINGALE: i32 = 0;
 const PRUNELLE: i32 = 3;
 const MANTE: i32 = 7;
@@ -60,6 +72,20 @@ fn compter(cibles: &Cibles, genre: i32) -> usize {
         .iter()
         .filter(|c| c.genre == genre && vive(c))
         .count()
+}
+
+// Les numéros manquants se calculent avant de réintroduire les cibles.
+fn manquantes<const N: usize>(cibles: &Cibles, genre: i32) -> impl Iterator<Item = i32> + use<N> {
+    let mut presents = [false; N];
+    for c in cibles.iter().filter(|c| vive(c) && c.genre == genre) {
+        if let Some(place) = presents.get_mut(c.reste as usize) {
+            *place = true;
+        }
+    }
+    presents
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, present)| (!present).then_some(i as i32))
 }
 
 struct Pas<'a> {
@@ -133,7 +159,10 @@ fn placer(cibles: &mut Cibles, indice: usize, t: f32) {
     c.y = 16.0 * (0.9 * t).sin();
     let (x_oeil, y_oeil) = (c.x, c.y);
     for p in cibles.iter_mut().filter(|p| p.genre == PETALE && vive(p)) {
-        let a = 0.42 * t + 1.0472 * p.reste as f32;
+        // Arrondi du jeu d’origine. π/3 décalerait le centre des pétales.
+        #[expect(clippy::approx_constant)]
+        const ANGLE_PETALE: f32 = 1.0472;
+        let a = 0.42 * t + ANGLE_PETALE * p.reste as f32;
         let k = f32::min(1.0, p.age / 0.6 + if t <= 0.0 { 1.0 } else { 0.0 });
         p.x = x_oeil + 212.0 * k * a.cos();
         p.y = y_oeil * 0.5 + 178.0 * k * a.sin();
@@ -236,14 +265,8 @@ fn pas_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
     // À mi-vie, jusqu’à trois pétales reviennent une seule fois.
     if p[2] == 0.0 && c.vies * 2 <= c.toutes {
         p[2] = 1.0;
-        let mut presents = [false; 6];
-        for cible in cibles.iter() {
-            if vive(cible) && cible.genre == PETALE && (0..6).contains(&cible.reste) {
-                presents[cible.reste as usize] = true;
-            }
-        }
-        for i in (0..6).filter(|&i| !presents[i]).take(3) {
-            petale(cibles, i as i32);
+        for i in manquantes::<6>(cibles, PETALE).take(3) {
+            petale(cibles, i);
         }
     }
     let c = &mut cibles[indice];
@@ -265,8 +288,20 @@ fn pas_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn trip_gardien_monter(id: i32, cibles: &mut Cibles, p: &mut [f32; 8], rang: i32) {
+pub extern "C" fn trip_gardien_monter(
+    id: i32,
+    cibles: &mut Cibles,
+    p: &mut [f32; 8],
+    rang: i32,
+    tirage: &mut u32,
+) {
     match id {
+        ENCEINTES => enceintes::monter(cibles, p, rang, tirage),
+        CHAT => chat::monter(cibles, p, rang, tirage),
+        CHENILLE => chenille::monter(cibles, p, rang, tirage),
+        ROI => roi::monter(cibles, p, rang, tirage),
+        MASQUES => masques::monter(cibles, p, rang, tirage),
+        BOUC => bouc::monter(cibles, p, rang, tirage),
         FRINGALE => monter_fringale(cibles, p, rang),
         PRUNELLE => monter_prunelle(cibles, p, rang),
         MANTE => mante::monter(cibles, p, rang),
@@ -304,12 +339,61 @@ pub extern "C" fn trip_gardien_pas(
         lancers,
     };
     match id {
+        ENCEINTES => enceintes::pas(cibles, p, &mut pas),
+        CHAT => chat::pas(cibles, p, &mut pas),
+        CHENILLE => chenille::pas(cibles, p, &mut pas),
+        ROI => roi::pas(cibles, p, &mut pas),
+        MASQUES => masques::pas(cibles, p, &mut pas),
+        BOUC => bouc::pas(cibles, p, &mut pas),
         FRINGALE => pas_fringale(cibles, p, &mut pas),
         PRUNELLE => pas_prunelle(cibles, p, &mut pas),
         MANTE => mante::pas(cibles, p, &mut pas),
         DUEL => duel::pas(cibles, p, &mut pas),
         MEDECIN => medecin::pas(cibles, p, &mut pas),
         ENVAHISSEURS => envahisseurs::pas(cibles, p, &mut pas),
+        _ => 0,
+    }
+}
+
+// Le choc a déjà été enregistré par la simulation. Une riposte éventuelle
+// est annoncée ensuite, dans le même ordre que les autres événements du jeu.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_gardien_coup(
+    id: i32,
+    cibles: &mut Cibles,
+    p: &mut [f32; 8],
+    tirage: &mut u32,
+    rang: i32,
+    depuis: f32,
+    mx: f32,
+    my: f32,
+    boule: &Boule,
+    indice: i32,
+    morte: bool,
+    lancers: &mut [i32; 2],
+) -> i32 {
+    let indice = indice as usize;
+    if indice >= NB_CIBLES {
+        return 0;
+    }
+    let mut pas = Pas {
+        tirage,
+        rang,
+        depuis,
+        mx,
+        my,
+        boule,
+        vitre: &Vitre::default(),
+        dt: 0.0,
+        lancers,
+    };
+    match id {
+        ENCEINTES => enceintes::coup(cibles, p, &mut pas, indice, morte),
+        CHAT => chat::coup(cibles, p, &mut pas, indice, morte),
+        CHENILLE => chenille::coup(cibles, p, &mut pas, indice, morte),
+        ROI => roi::coup(cibles, p, &mut pas, indice, morte),
+        MASQUES => masques::coup(cibles, p, &mut pas, indice, morte),
+        BOUC => bouc::coup(cibles, p, &mut pas, indice, morte),
         _ => 0,
     }
 }

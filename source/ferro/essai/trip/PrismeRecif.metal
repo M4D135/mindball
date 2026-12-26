@@ -48,11 +48,15 @@ static float3 re_eau(float3 d, float temps) {                                   
     const float haut = saturate(-d.y), bas = saturate(d.y); float3 c = mix(float3(.012f, .092f, .165f), float3(.036f, .250f, .320f), pow(haut, .80f)); c = mix(c, float3(.006f, .030f, .085f), smoothstep(0.f, .5f, bas)); c += float3(.040f, .012f, .080f) * exp(-abs(d.y) * 7.f);
     return c + float3(.12f, .25f, .22f) * pow(saturate(dot(d, normalize(float3(.12f, -.62f, .78f)))), 9.f);
 }
-static float3 re_banc(float2 g, float Z, float sens, float graine, float temps, float px, thread float& plein) { // une nappe de poissons à Z mètres
-    float2 q = g * Z; q.y += .55f * sin(q.x * .33f + temps * .35f + graine * 9.f); q.x -= sens * temps * (.8f + .5f * graine); const float2 e = float2(.92f, .50f), k = floor(q / e); const float h = tripHash(k + graine * 53.f); plein = 0.f;
+static float3 re_banc(float2 g, float Z, float sens, int nappe, float temps, float px, thread float& plein) { // une nappe de poissons à Z mètres
+    // L'indice du banc et la case fixent chaque poisson. Un arrondi
+    // flottant sur h se verrait jusqu'à sa taille (multiplication par 911).
+    const float graine = .21f + .23f * float(nappe);
+    float2 q = g * Z; q.y += .55f * sin(q.x * .33f + temps * .35f + graine * 9.f); q.x -= sens * temps * (.8f + .5f * graine); const float2 e = float2(.92f, .50f), k = floor(q / e); const float h = mc_h(int2(k) + int2(37, 61) * (nappe + 1)); plein = 0.f;
     if (h > smoothstep(.45f, .80f, tripBruit(k * .13f + graine * 20.f)) * .85f) return float3(0.f);
     float2 f = ((fract(q / e) - .5f) * e - (float2(fract(h * 171.f), fract(h * 431.f)) - .5f) * float2(.30f, .16f)) / (.24f + .10f * fract(h * 911.f)); f.x *= sens; f.y += .10f * sin(temps * 8.f + h * 90.f) * saturate(-f.x); // la tête vers l'avant
     const float a = .04f + 2.f * px * Z / .28f, corps = (length(f * float2(.78f, 1.75f)) - .66f), queue = max(abs(f.y) + (f.x + .72f) * .75f, -f.x - 1.28f) - .02f, nage = max(length((f - float2(-.05f, .30f)) * float2(1.f, 1.6f)) - .30f, -9.f); plein = 1.f - smoothstep(-a, a, min(min(corps, queue), nage));
+    if (plein <= 0.f) return float3(0.f);
     const float3 t = re_teinte(graine * 3.f + .16f * step(.8f, h * 2.f), 0.f); float3 c = mix(t * 1.25f, float3(.62f, .66f, .50f), smoothstep(.10f, .06f, abs(f.x - .28f)) + smoothstep(.10f, .06f, abs(f.x + .20f))) * (.62f - .55f * f.y) + float3(.05f, .16f, .18f); c *= 1.f - .9f * smoothstep(.11f + a, .06f, length(f - float2(.52f, -.10f))); return c;
 }
 static float3 re_paysage(float3 d, float3 oeil, float temps, float vivant, float pixel) {
@@ -97,7 +101,7 @@ static float3 re_paysage(float3 d, float3 oeil, float temps, float vivant, float
         c = a * (float3(.050f, .170f, .230f) * (.30f + .70f * haut) * om + soleil * mix(om, 1.f, .25f) * .95f) + lu * (.6f + .8f * vivant) + re_kEau * .06f * pow(1.f - saturate(-dot(n, r)), 3.f);
         c = mix(eau, c, exp(-tm * .024f - tm * tm * .0012f)); c = mix(c, c * float3(.72f, .98f, 1.10f), saturate(tm * .05f));
     }
-    if (d.z > .12f) for (int i = 0; i < 4; ++i) { const float Z = i == 0 ? 17.f : i == 1 ? 10.5f : i == 2 ? 6.8f : 4.4f; if (Z > loin * d.z + 1.f) continue; float pl; const float3 f = re_banc(d.xy / d.z + float2(oeil.x / Z, .16f + .05f * float(i)), Z, i & 1 ? 1.f : -1.f, .21f + .23f * float(i), temps, pixel, pl); c = mix(c, mix(f, eau, 1.f - exp(-Z * .045f)), pl * .95f); }
+    if (d.z > .12f) for (int i = 0; i < 4; ++i) { const float Z = i == 0 ? 17.f : i == 1 ? 10.5f : i == 2 ? 6.8f : 4.4f; if (Z > loin * d.z + 1.f) continue; float pl; const float3 f = re_banc(d.xy / d.z + float2(oeil.x / Z, .16f + .05f * float(i)), Z, i & 1 ? 1.f : -1.f, i, temps, pixel, pl); c = mix(c, mix(f, eau, 1.f - exp(-Z * .045f)), pl * .95f); }
     const float rai = tripBruit(float2(atan2(d.x - .14f, .70f - d.y) * 13.f, temps * .13f)); return c + float3(.10f, .26f, .25f) * pow(rai, 3.5f) * smoothstep(.40f, -.45f, d.y) * saturate(d.z) * smoothstep(2.f, 16.f, loin) * .80f;
 }
 

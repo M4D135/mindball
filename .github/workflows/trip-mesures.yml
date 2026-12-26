@@ -1,4 +1,4 @@
-name: Mesurer le coût du Récif sous Direct3D
+name: Mesurer le Récif sous Direct3D et Metal
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        essai: [normal, boucles, sans-optimisation, bloc, paroi]
+        # Le jeu utilise /Od. Tester aussi les options alternatives sur demande.
+        essai: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["normal","boucles","sans-optimisation","bloc","paroi"]' || '["sans-optimisation"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,3 +28,49 @@ jobs:
           if (!$fxc) { throw "SDK Windows introuvable" }
           python -u .github/mesurer-fxc.py $fxc.FullName ${{ matrix.essai }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  recif:
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construire Trip avec un profil de test
+        run: |
+          bash source/ferro/essai/trip/construire.sh "$RUNNER_TEMP/mac"
+          mkdir -p "$RUNNER_TEMP/profil" vues
+          echo "CFFIXED_USER_HOME=$RUNNER_TEMP/profil" >> "$GITHUB_ENV"
+          echo "APP=$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip" >> "$GITHUB_ENV"
+          echo "TRIP_LANGUE=fr" >> "$GITHUB_ENV"
+          echo "TRIP_LIEUX=1" >> "$GITHUB_ENV"
+      - name: Mesurer la première image du Récif en 720p
+        run: |
+          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash .github/metal.sh "$APP" --poses vues/depart 'astral,prisme:3.35+v1+h60' 1280 720
+      - name: Mesurer la même scène à pleine définition après préparation
+        run: |
+          TRIP_PLEINE=1 TRIP_POSES_MESURE=3 "$APP" --poses vues/recif 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
+      - name: Suivre un débutant et les premiers blocs de matière
+        if: always()
+        run: |
+          TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 "$APP" --photos vues/partie prisme 30 1 640 400 --pilote debutant-souris
+      - name: Extraire quelques vues de contrôle
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, subprocess
+          for f in sorted(pathlib.Path("vues").glob("*/*.png")):
+              if f.parent.name == "partie" and int(f.name[:3]) not in (6, 8, 10, 12, 21, 30):
+                  continue
+              subprocess.run(["sips", "-Z", "960", "-s", "format", "jpeg", "-s", "formatOptions", "75",
+                              str(f), "--out", "apercu.jpg"], check=True, stdout=subprocess.DEVNULL)
+              s = base64.b64encode(pathlib.Path("apercu.jpg").read_bytes()).decode()
+              for i in range(0, len(s), 10000):
+                  print("PHOTO", f.parent.name+"-"+f.stem, i, len(s), s[i:i+10000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mesures-recif
+          path: vues/**/*.png
+          retention-days: 3
+          if-no-files-found: error

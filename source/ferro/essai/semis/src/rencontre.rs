@@ -247,8 +247,16 @@ fn trip_cibles_chercher(
         if !vive(c) || c.cadeau || c.danger || c.renvoyee || c.decor {
             continue;
         }
-        let a = [p.x - c.x, p.y - c.y, p.z - c.z];
-        let e = [q.x - c.x, q.y - c.y, q.z - c.z];
+        // Les deux extrémités sont du même côté du volume. Conserver
+        // un centimètre de marge pour les contacts rasants et leurs arrondis.
+        let z0 = p.z - c.z;
+        let z1 = q.z - c.z;
+        let marge = c.lz + rayon + 1.0;
+        if (z0 < -marge && z1 < -marge) || (z0 > marge && z1 > marge) {
+            continue;
+        }
+        let a = [p.x - c.x, p.y - c.y, z0];
+        let e = [q.x - c.x, q.y - c.y, z1];
         if !c.solide {
             // Prise au passage avant le rebond. La fiche peut modifier les cibles.
             if e[0].abs() < c.lx + rayon
@@ -326,12 +334,23 @@ pub extern "C" fn trip_cibles_guider(
         for c in cibles {
             if vive(c) && c.compte && !c.dure && !c.decor && c.z > q.z + 60.0 {
                 let u = (c.z - q.z) / q.vz;
-                let e = ((c.x - q.x - q.vx * u).abs() - 0.5 * c.lx)
-                    .max(0.0)
-                    .hypot(((c.y - q.y - q.vy * u).abs() - 0.5 * c.ly).max(0.0));
+                // La distance ne peut pas être inférieure à l’un des écarts.
+                let dx = ((c.x - q.x - q.vx * u).abs() - 0.5 * c.lx).max(0.0);
+                if dx >= mieux {
+                    continue;
+                }
+                let dy = ((c.y - q.y - q.vy * u).abs() - 0.5 * c.ly).max(0.0);
+                if dy >= mieux {
+                    continue;
+                }
+                let e = dx.hypot(dy);
                 if e < mieux {
                     mieux = e;
                     vise = Some(c);
+                    // La première cible centrée gagne aussi en cas d’égalité.
+                    if e == 0.0 {
+                        break;
+                    }
                 }
             }
         }
@@ -350,6 +369,7 @@ pub extern "C" fn trip_cibles_guider(
 
 mod actes;
 mod butin;
+mod cycle;
 mod gardiens;
 mod salles;
 
@@ -484,11 +504,14 @@ mod tests {
 
     #[test]
     fn pas_de_contact_elliptique_si_le_trajet_est_indefini() {
-        let mut c = cible(0.0,0.0,0.0);
-        c.ronde=true;
-        let mut n=[0.0;3];
-        assert_eq!(entree(&c,0.0,&[f32::NAN,0.0,0.0],&[0.0;3],&mut n),2.0);
-        assert_eq!(n,[0.0;3]);
+        let mut c = cible(0.0, 0.0, 0.0);
+        c.ronde = true;
+        let mut n = [0.0; 3];
+        assert_eq!(
+            entree(&c, 0.0, &[f32::NAN, 0.0, 0.0], &[0.0; 3], &mut n),
+            2.0
+        );
+        assert_eq!(n, [0.0; 3]);
     }
 
     #[test]

@@ -54,6 +54,29 @@ struct Situation {
     int blessures = 0, points = 0, suite = 0;
     int force = 1, aide = 0;
 };
+namespace detail {
+// Le pas revient à l'hôte pour les seuls rappels des fiches et les annonces.
+// Les boules et la trajectoire sont conservées entre deux reprises.
+struct Contact { int indice = -1; float t = 2.f, n[3]{}; };
+struct Trajet { Contact contact; std::uint32_t debut = 0; int cible = -1; };
+struct Cycle {
+    std::array<Boule,kBoules> boules;
+    Boule rien;
+    Vitre vitre;
+    float rayon, dt;
+    int nb, but, blessures, avecPas;
+    Trajet trajet;
+    int etape, joue, i;
+    std::uint32_t debut;
+    int cible, sorte, projectile, dure;
+};
+static_assert(kBoules == 6 && std::is_standard_layout_v<Cycle> && sizeof(Cycle) == 292);
+static_assert(offsetof(Cycle, vitre) == 196 && offsetof(Cycle, rayon) == 208 &&
+              offsetof(Cycle, trajet) == 232 && offsetof(Cycle, etape) == 260 &&
+              offsetof(Cycle, debut) == 272 && offsetof(Cycle, dure) == 288);
+extern "C" int trip_rencontre_cycle(Situation*, Cible*, Boule*, Cycle*);
+}
+
 struct Fiche;
 struct Rencontre : Situation {
     const Fiche* fiche = nullptr;
@@ -65,6 +88,7 @@ struct Rencontre : Situation {
     std::array<float, 8> p{};            // à la fiche
     // Rust réécrit les n premiers événements, sans effacer 56 cases à chaque pas.
     std::array<Dit,kCibles> evenementsSalle{};
+    detail::Cycle cycle{}; // Réutilisé à chaque pas de 120 Hz.
     bool active() const { return phase != Rien && phase != Fini; }
     float hasard() { tirage ^= tirage << 13; tirage ^= tirage >> 17; tirage ^= tirage << 5; return float(tirage & 0xffffu) / 65535.f; }
     float entre(float bas, float haut) { return bas + (haut - bas) * hasard(); }
@@ -103,8 +127,6 @@ inline float lisse(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f -
 
 // Le trajet garde le premier contact solide pendant qu'une prise ou un
 // ricochet rend la main à la fiche. Les indices désignent le tableau fixe.
-struct Contact { int indice = -1; float t = 2.f, n[3]{}; };
-struct Trajet { Contact contact; std::uint32_t debut = 0; int cible = -1; };
 struct Action { int indice = -1, cible = -1; };
 static_assert(std::is_standard_layout_v<Situation> && sizeof(Situation) == 36);
 static_assert(offsetof(Situation, temps) == 4 && offsetof(Situation, blessures) == 16 &&
@@ -208,57 +230,41 @@ inline void finir(Rencontre& r, bool gagne) {
     if (sorte >= 0) r.dits.push_back({Dit::Sorte(sorte)});
 }
 
-// Aucun rappel de fiche ne traverse la pile Rust. Les règles reprennent
-// après le rappel et voient donc les cibles qu'il vient de créer ou de retirer.
+// Chaque rappel a lieu après le retour de Rust. Une prise peut créer une
+// nouvelle cible ou dévier la boule dans le même pas.
 inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int nb, float dt) {
     r.dits.clear();
     if (!r.active()) return;
-    nb = std::min(nb, kBoules);
-    auto* cibles = r.cibles.data();
-    detail::trip_rencontre_ouvrir(&r, cibles, dt);
-    if (r.fiche->pas && r.phase == Rencontre::Joue) {
-        const Boule rien{};
-        int i = 0;
-        while (i < nb - 1 && !b[i].la) ++i;
-        r.fiche->pas(r, m, nb > 0 ? b[i] : rien, v, dt);
-    }
-    const bool joue = r.phase == Rencontre::Joue;
-    for (int i = 0; i < nb; ++i) {
-        auto& q = b[i];
-        const auto p = r.avant[size_t(i)];
-        if (joue && q.la && p.la) {
-            detail::Trajet trajet;
-            for (;;) {
-                const int sorte = detail::trip_rencontre_boule(&r, cibles, &p, &q, m.rayon, dt, &trajet);
-                if (sorte < 0) break;
-                detail::signaler(r, m, cibles[trajet.cible], q, sorte);
-            }
+    nb = b ? std::clamp(nb, 0, kBoules) : 0;
+    auto& t = r.cycle;
+    t.etape = 0;
+    t.rien = {};
+    if (nb == 1) t.boules[0] = b[0];
+    else if (nb > 1) std::copy_n(b, nb, t.boules.begin());
+    t.vitre = v;
+    t.rayon = m.rayon;
+    t.dt = dt;
+    t.nb = nb;
+    t.but = r.fiche->but;
+    t.blessures = r.fiche->blessures;
+    t.avecPas = r.fiche->pas != nullptr;
+    enum { Termine, Pas, Signal, Annonce, Transition };
+    for (;;) {
+        const int action = detail::trip_rencontre_cycle(&r, r.cibles.data(), r.avant.data(), &t);
+        if (action == Termine) break;
+        if (action == Transition) {
+            r.dits.push_back({Dit::Sorte(t.sorte)});
+            break;
         }
-        r.avant[size_t(i)] = q;
-    }
-    for (std::uint32_t debut = 0; debut < kCibles;) {
-        detail::Action a;
-        const int sorte = detail::trip_rencontre_projectile(&r, cibles, &v, debut, &a);
-        if (sorte == -1) break;
-        auto& c = cibles[a.indice];
-        debut = std::uint32_t(a.indice) + 1;
-        if (a.cible >= 0) {
-            // Le projectile renvoyé traverse le bouclier pour ce seul coup.
-            auto& k = cibles[a.cible];
-            Boule rien{c.x, c.y, c.z};
-            const bool dure = k.dure;
-            k.dure = false;
-            frapper(r, m, k, rien, r.force);
-            if (k.genre) k.dure = dure;
-            c.mort = 0;
-        } else if (sorte == Dit::Prise) {
-            Boule rien{c.x, c.y, c.z};
-            detail::signaler(r, m, c, rien, sorte);
-        } else {
-            r.dire(Dit::Sorte(sorte), c);
+        if (action == Annonce) {
+            r.dire(Dit::Sorte(t.sorte), r.cibles[t.cible]);
+            continue;
         }
+        auto& boule = t.i < 0 ? t.rien : t.boules[t.i];
+        if (action == Pas) r.fiche->pas(r, m, boule, v, dt);
+        else if (action == Signal) detail::signaler(r, m, r.cibles[t.cible], boule, t.sorte);
     }
-    const int sorte = detail::trip_rencontre_transition(&r, cibles, r.fiche->but, r.fiche->blessures, dt);
-    if (sorte >= 0) r.dits.push_back({Dit::Sorte(sorte)});
+    if (nb == 1) b[0] = t.boules[0];
+    else if (nb > 1) std::copy_n(t.boules.begin(), nb, b);
 }
 } // namespace rencontre

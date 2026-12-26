@@ -309,3 +309,27 @@ fn growth_leaves_two_open_cells_per_layer() {
         );
     }
 }
+
+#[test]
+fn derniere_vie_et_gardien_fissure() {
+    let mut g = Game::resume(0, 8, 9000);
+    g.view.lives = 2;
+    g.view.phase = Phase::Play;
+    g.view.balls = vec![ball(3., 0., 0.04, -14.)];
+    g.step(Input::default());
+    assert_eq!(g.view.lives, 1);
+    for _ in 0..1200 {
+        g.step(Input::default());
+    }
+    assert_eq!(g.view.wide, 8.);
+    g.step(launch(0., 0.));
+    assert_eq!(g.view.balls[0].vz, 11.5);
+    assert_eq!(g.view.pw, 1.87);
+    for hp in [3, 2, 1, 1] {
+        g.view.phase = Phase::Lost;
+        g.step(launch(0., 0.));
+        assert_eq!(g.view.boss_hp, hp);
+        assert_eq!(g.view.blocks.iter().find(|o| o.kind == 3).unwrap().hp, hp);
+        assert_eq!(g.view.score, 9000);
+    }
+}

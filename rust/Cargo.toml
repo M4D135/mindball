@@ -9,7 +9,7 @@ softbuffer = { version = "0.4.8", default-features = false }
 cpal = "0.16.0"
 gilrs = "0.11.2"
 semis = { path = "semis" }
-libm = "0.2.16"
+libm = { version = "0.2.16", default-features = false }
 png = "0.17.16"
 [profile.release]
 opt-level = 3

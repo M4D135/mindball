@@ -4,7 +4,7 @@ Casse-briques en vue subjective. Onze décors et huit gardiens.
 
 Aux étapes 2, 5 et 7, renvoie la boule depuis la gauche pour jouer en cyan ou depuis la droite pour jouer en ambre. La même couleur ouvre le passage. Un ricochet sur une autre couleur fait pousser un cristal. Une ouverture reste libre dans chaque couche.
 
-Chaque gardien battu rapporte une pièce et sauvegarde la prochaine étape. A ouvre la collection depuis l’accueil, la pause ou la fin de partie. Sélectionne une pièce gagnée avec les flèches pour écouter sa musique. Après une défaite, tu reprends à l’entrée de l’étape avec trois vies et une vitre plus large pendant huit secondes.
+Chaque gardien battu rapporte une pièce et sauvegarde la prochaine étape. A ouvre la collection depuis l’accueil, la pause ou la fin de partie. Sélectionne une pièce gagnée avec les flèches pour écouter sa musique. À la dernière vie, la vitre s’élargit et la boule retrouve la vitesse de départ. Le gardien perd un point de résistance à chaque nouvelle tentative, jusqu’au dernier coup. Après une défaite, tu reprends à l’entrée de l’étape avec trois vies et une vitre plus large pendant huit secondes.
 
 ## Jouer
 

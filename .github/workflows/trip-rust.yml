@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-latest, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     defaults:
@@ -45,6 +45,14 @@ jobs:
       - name: Ouvrir la fenêtre et afficher 120 images
         run: cargo run --release --locked -- --pilote
         timeout-minutes: 2
+      - name: Comparer chaque capture et les cent scores au Mac de référence
+        run: |
+          cd images
+          if command -v sha256sum >/dev/null; then
+            tr -d '\r' < ../temoins.sha256 | sha256sum -c -
+          else
+            shasum -a 256 -c ../temoins.sha256
+          fi
   pixels:
     if: always() && !cancelled()
     needs: jeu
@@ -59,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          a=scenes/scenes-macos-15
+          a=scenes/scenes-macos-latest
           b=scenes/scenes-windows-2022
           diff -u "$a/controle.txt" "$b/controle.txt"
           test "$(ls "$a"/trip-*.png | wc -l)" -eq 11

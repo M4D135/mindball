@@ -104,6 +104,7 @@ pub fn run(folder: Option<PathBuf>) -> Result<()> {
     let mut grown = 0u32;
     let mut broken = 0u32;
     let mut wins = 0;
+    let mut trace = 0u64;
     for seed in 0..100 {
         let mut game = Game::new(seed);
         for _ in 0..72000 {
@@ -125,10 +126,14 @@ pub fn run(folder: Option<PathBuf>) -> Result<()> {
                 break;
             }
         }
+        trace = trace
+            .wrapping_mul(65599)
+            .wrapping_add(u64::from(game.view.score));
         if game.view.phase == Phase::Won {
             wins += 1;
         }
     }
+    report.push_str(&format!("scores {trace:016x}\n"));
     report.push_str(&format!("pousses {grown} bris {broken}\n"));
     assert!(grown > 0 && broken > 0);
     report.push_str(&format!("{wins}/100\n"));

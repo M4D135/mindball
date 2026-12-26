@@ -16,6 +16,7 @@ pub struct Game {
     pub view: View,
     pub seed: u64,
     pub checkpoint: u32,
+    mercy: u8,
     tick: u64,
     route: usize,
     cruise: f32,
@@ -35,7 +36,11 @@ fn coord(value: f32, limit: f32) -> f32 {
     }
 }
 fn pace(stage: u8) -> f32 {
-    11.5 * 1.04f32.powi(i32::from(stage - 1)).min(1.3)
+    // Valeurs de la courbe de vitesse fixées une fois pour les deux cibles.
+    const V: [f32; 8] = [
+        11.5, 11.959999, 12.438399, 12.935934, 13.453371, 13.991506, 14.551166, 14.95,
+    ];
+    V[usize::from(stage - 1)]
 }
 fn fold(x: f32, h: f32) -> f32 {
     h - ((x + h).rem_euclid(4. * h) - 2. * h).abs()
@@ -106,6 +111,7 @@ impl Game {
             },
             seed,
             checkpoint: 0,
+            mercy: 0,
             tick: 0,
             route: (seed % 11) as usize,
             cruise: 0.,
@@ -249,6 +255,15 @@ impl Game {
                 *self = if self.view.phase == Phase::Lost {
                     let mut g = Self::resume(self.seed, self.view.stage, self.checkpoint);
                     g.view.wide = 8.;
+                    // Une nouvelle tentative garde une fissure par échec.
+                    // Il faut toujours atteindre le gardien pour le vaincre.
+                    g.mercy = self.mercy.saturating_add(1).min(3);
+                    g.view.boss_hp = g.view.boss_hp.saturating_sub(g.mercy).max(1);
+                    for block in &mut g.view.blocks {
+                        if block.kind == 3 {
+                            block.hp = g.view.boss_hp;
+                        }
+                    }
                     g
                 } else {
                     Self::new(self.seed.wrapping_add(1))
@@ -261,8 +276,10 @@ impl Game {
         self.tick += 1;
         let v = &mut self.view;
         v.t = self.tick as f32 * DT;
-        v.wide = (v.wide - DT).max(0.);
-        v.fire = (v.fire - DT).max(0.);
+        if v.phase == Phase::Play {
+            v.wide = (v.wide - DT).max(0.);
+            v.fire = (v.fire - DT).max(0.);
+        }
         v.pw = if v.wide > 0. { 1.87 } else { GLASS };
         v.ph = GLASS;
         v.px = coord(input.x, X - v.pw);
@@ -272,7 +289,7 @@ impl Game {
         }
         v.hits.retain(|h| h.age < 0.7);
         matter::light(v);
-        let speed = pace(v.stage);
+        let speed = pace(if v.lives == 1 { 1 } else { v.stage });
         if v.phase == Phase::Serve {
             for o in &mut v.blocks {
                 (o.x, o.y) = position(o, v.t, v.stage);
@@ -386,6 +403,9 @@ impl Game {
             } else {
                 Phase::Serve
             };
+            if v.lives == 1 {
+                v.wide = v.wide.max(8.);
+            }
             self.serve_wait = 66;
             self.cruise = 0.;
         }
@@ -399,6 +419,7 @@ impl Game {
                 v.lives = (v.lives + 1).min(5);
                 v.stage += 1;
                 self.checkpoint = v.score;
+                self.mercy = 0;
                 self.stage();
             }
         }
@@ -410,7 +431,7 @@ impl Game {
             action: v.phase == Phase::Serve,
             ..Input::default()
         };
-        let speed = pace(v.stage);
+        let speed = pace(if v.lives == 1 { 1 } else { v.stage });
         let z = v.blocks.iter().find(|o| o.kind == 3).map_or(9., |o| o.z);
         if v.phase == Phase::Serve && z < 19. {
             let flight = ((z - 1.38) / (speed + 3.8)).max(7.62 / speed);

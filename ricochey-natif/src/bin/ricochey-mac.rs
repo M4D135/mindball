@@ -4,15 +4,21 @@
 #[cfg(target_os = "macos")]
 fn main() {
     use ricochey_natif::hote_mac::fenetre::Demarrage;
-    let args: Vec<String> = std::env::args().collect();
-    let demarrage = match args.get(1).map(String::as_str) {
-        Some("--essai") if args.len() == 2 => Demarrage::Essai,
-        Some("--verifier-demarrage") if args.len() == 2 => Demarrage::Verification,
-        _ if args.len() == 1 => Demarrage::Normal,
-        _ => {
-            eprintln!("Usage : ricochey-mac [--essai | --verifier-demarrage]");
-            std::process::exit(2);
+    use std::ffi::OsStr;
+    // Comme `strcmp` sur argv : aucun argument n'est converti en texte, un
+    // octet non UTF-8 ne fait donc pas échouer le programme.
+    let mut args = std::env::args_os();
+    let _programme = args.next();
+    let premier = args.next();
+    let demarrage = match premier.as_deref() {
+        Some(a) if a == OsStr::new("--essai") => Demarrage::Essai,
+        Some(a) if a == OsStr::new("--verifier-demarrage") => {
+            if args.next().is_some() {
+                std::process::exit(2);
+            }
+            Demarrage::Verification
         }
+        _ => Demarrage::Normal,
     };
     std::process::exit(ricochey_natif::hote_mac::fenetre::principal(demarrage));
 }

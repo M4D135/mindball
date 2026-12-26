@@ -4,7 +4,9 @@
 // Repère : y vers le HAUT, z continu avec le chemin, en centimètres du couloir du jeu.
 constant float da_W = 462.f, da_H = 260.f, da_P = 760.f, da_LOIN = 5600.f;
 
-static float da_h(float a, float b) { return fract(sin(a * 127.1f + b * 311.7f) * 43758.5453f); }
+// Les deux indices désignent des cases entières. Un sinus amplifié donnait
+// des portes et même des fenêtres différentes entre Metal et Direct3D.
+static float da_h(float a, float b) { return mc_h(int2(int(a), int(b))); }
 static float2 da_rot(float2 p, float a) { const float c = cos(a), s = sin(a); return float2(c * p.x - s * p.y, s * p.x + c * p.y); }
 static float da_boite(float3 p, float3 b) { const float3 q = abs(p) - b; return length(max(q, 0.f)) + min(max(q.x, max(q.y, q.z)), 0.f); }
 static float da_tube(float3 p, float3 a, float3 b, float r) { const float3 v = p - a, w = b - a; return length(v - w * saturate(dot(v, w) / dot(w, w))) - r; }

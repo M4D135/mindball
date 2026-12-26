@@ -1422,7 +1422,7 @@ struct Fantome {
 struct FantomePoint { float d, tete, corps, bras, chev, creux; };
 
 // --- petits outils ----------------------------------------------------------
-static float fH(float n) { return fract(sin(n * 127.1 + 3.7) * 43758.5453); }
+static float fH(float n) { return mc_h(int2(int(n), 37)); }
 // Hachage entier : le calcul rapide de Metal casse les hachages a base de fract().
 static float fH3(int3 p) { uint3 q = uint3(p) * uint3(1597334673u, 3812015801u, 2798796415u); uint n = (q.x ^ q.y ^ q.z) * 1597334673u; return float(n >> 8) * (1.0 / 16777216.0); }
 static float fBruit(float3 x) {

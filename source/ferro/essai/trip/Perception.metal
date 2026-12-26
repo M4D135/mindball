@@ -865,7 +865,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         const float insAct = smoothstep(2.4f, 3.2f, niveau) * fBord;
         if (insAct > 0.01f && rEcran > 0.42f) {
             for (int i = 0; i < 9; ++i) {
-                const float fi = float(i), tour = tH * (0.055f + 0.012f * float(i % 4)) + fi * 0.618f, h = fract(sin(floor(tour) * 12.9898f + fi * 78.233f) * 43758.547f), h2 = fract(h * 57.31f);
+                const float fi = float(i), tour = tH * (0.055f + 0.012f * float(i % 4)) + fi * 0.618f, h = mc_h(int2(int(floor(tour)), i)), h2 = fract(h * 57.31f);
                 const float va = fract(tour), arret = va + 0.035f * sin(va * 37.f + fi * 3.f); // il court, s'arrête, repart
                 // Une corde le long d'un bord : entre par un côté, longe, ressort.
                 const float ang0 = h * 6.2831853f, ouv = 0.75f + 0.6f * h2, sens = h2 > 0.5f ? 1.f : -1.f; const float a1 = ang0 + sens * ouv * (arret - 0.5f) * 1.7f, ray = 1.34f - 0.62f * sin(3.14159f * saturate(arret));

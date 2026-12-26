@@ -1,0 +1,52 @@
+// La toute première balle. Palet : a son époque, b et c où il regarde. But : a son époque. decor : c.d = ratés x 10 + buts + passage.
+#define RC_DECOR
+static float pp_carte(float3 p, thread const RcCtx& c, thread int& id);
+static float carte(float3 p, thread const RcCtx& c, thread int& id) { return c.genre == 1 ? .86f * pp_carte(p / .86f, c, id) : pp_carte(p, c, id); }
+static float pp_carte(float3 p, thread const RcCtx& c, thread int& id) {
+    const float e = c.a;
+    if (c.genre == 2) { const float2 q = abs(p.xy); const float r = max(q.x, q.y); float d = max(abs(r - 77.f) - 6.f, abs(p.z) - 11.f); id = 2; const float f = max(r - 72.f, abs(p.z - 7.f) - 3.f); if (f < d) { d = f; id = 3; } return d; }
+    float d = rc_boite(p, float3(84, 84, 14), e < .5f ? 1.f : 16.f); id = 1; if (e < .5f) return d;
+    const float3 q = float3(abs(p.x), p.yz); const float2 vise = 6.f * float2(c.b, c.c); // il s'éveille : des yeux, une bouche, un bandeau
+    const float o = rc_ellipse(q - float3(30, -8, -15), float3(17, 21, 9)); if (o < d) { d = o; id = 4; } if (e > 1.5f) { const float s = rc_capsule(q, float3(14, -33.f + 5.f, -20), float3(47, -39.f - 3.f, -18), 4.5f); if (s < d) { d = s; id = 5; } }
+    if (e > 2.5f) { const float b = max(rc_boite(p - float3(0, -58, 0), float3(87, 12, 17), 5.f), -9e3f); if (b < d) { d = b; id = 6; } const float n = rc_unir(rc_capsule(p, float3(82, -58, 8), float3(104.f + 4.f * sin(5.f * c.age), -44, 12), 6.f), rc_capsule(p, float3(82, -58, 8), float3(100.f + 4.f * sin(5.f * c.age + 1.f), -26, 14), 5.f), 3.f); if (n < d) { d = n; id = 6; } }
+    if (e > 3.5f) { const float m = rc_ellipse(p - float3(0, 36, -15), float3(26, 5.f + 7.f * exp(-4.f * c.choc), 9)); if (m < d) { d = m; id = 5; } const float jo = rc_ellipse(q - float3(56, 24, -14), float3(11, 7, 4)); if (jo < d) { d = jo; id = 7; } } (void)vise; return d * .92f;
+}
+static void matiere(float3 p, float3 n, int id, thread const RcCtx& c, thread RcMat& m) {
+    if (c.genre == 1) p /= .86f;
+    const float e = c.a, flash = exp(-4.f * c.choc);
+    if (id == 1) { m.couleur = e < .5f ? float3(1.f) : e < 1.5f ? float3(.36f, .98f, 1.f) : e < 2.5f ? float3(1.f, .62f, .22f) : mix(float3(.98f, .62f, .24f), float3(1.f, .84f, .48f), rc_bruit(p * .06f)); m.lueur = (e < .5f ? .95f : e < 1.5f ? .6f : .22f) + .6f * flash; m.brillant = e < 1.5f ? 0.f : .7f; m.peau = e > 3.5f ? .5f : 0.f; if (e > 2.5f && max(abs(p.x), abs(p.y)) > 72.f) m.couleur = float3(.98f, .95f, .86f); }
+    else if (id == 2) { m.couleur = e < .5f ? float3(1.f) : e < 1.5f ? float3(1.f, .36f, .98f) : float3(.52f, 1.f, .62f); m.lueur = 1.05f + flash; m.brillant = .6f; }
+    else if (id == 3) { const float r = max(abs(p.x), abs(p.y)), k = fract((r + 26.f * c.temps) / 26.f); m.couleur = (e < .5f ? float3(1.f) : e < 1.5f ? float3(1.f, .36f, .98f) : float3(.40f, 1.f, .70f)) * step(.5f, k) * (.20f + .55f * r / 72.f); m.lueur = 1.1f; }
+    else if (id == 4) { const float2 q = float2(abs(p.x) - 30.f, p.y + 8.f) - float2(p.x > 0.f ? c.b : -c.b, c.c) * 7.f; m.couleur = length(q) < 7.5f ? (length(q + float2(2, 3)) < 2.6f ? float3(1.f) : float3(.05f, .04f, .09f)) : float3(.98f, .97f, .93f); m.lueur = .30f; m.brillant = 1.f; }
+    else if (id == 5) { m.couleur = float3(.22f, .09f, .10f); m.brillant = .6f; } else if (id == 6) { m.couleur = mix(float3(.97f, .96f, .92f), float3(.16f, .56f, .86f), step(abs(p.y + 58.f), 4.5f)); m.brillant = .1f; m.peau = .3f; } else { m.couleur = float3(1.f, .52f, .40f); m.brillant = .4f; }
+}
+static float pp_chiffre(float2 p, int v) { return rc_chiffre(p / 62.f, v) * 62.f; }
+static float pp_lignes(float3 p, float3 n, float z, float buts, float rates) { // ce qui était déjà là en 1972 : les bords, le filet pointillé, deux chiffres
+    float d = 1e3f; if (n.z > -.5f) { const float v = abs(n.x) > .5f ? p.y : p.x; d = max(abs(p.z - 430.f) - 9.f, abs(fract(v / 48.f) - .5f) * 48.f - 14.f); if (n.y < -.5f) d = min(d, abs(abs(p.x) - 400.f) - 7.f); }
+    else d = min(pp_chiffre(p.xy - float2(-150, -96), int(rates)), pp_chiffre(p.xy - float2(150, -96), int(buts))); (void)z; return d;
+}
+static float3 pp_plein(float3 p, float3 n, float3 r, thread const RcCtx& c, float lignes) { // la salle d'aujourd'hui : un stade la nuit, sous l'aurore
+    const float z = p.z + c.a, t = c.temps; const float h = -r.y / max(length(r.xz), .05f), az = atan2(r.x, r.z); float3 col = mix(float3(.10f, .13f, .36f), float3(.02f, .025f, .10f), saturate(h * .8f));
+    { const float a = az * 2.2f + .5f * rc_nuage(float3(az * 2.f, h, .05f * t)); const float v = pow(saturate(1.f - abs(h - .62f - .16f * sin(a * 2.f + .15f * t)) * 1.9f), 2.f) * (.45f + .55f * rc_bruit(float3(az * 22.f, h * .6f, .3f * t))); col += v * mix(float3(.16f, .92f, .60f), float3(.64f, .34f, .96f), saturate(h * 1.3f - .35f)) * .72f; const float2 u = float2(az, h) * 24.f, i = floor(u); col += step(.90f, rc_hash2(i)) * smoothstep(.14f, .03f, length(u - i - .5f)) * .8f; }
+    if (n.y < -.5f) { const float2 u = float2(p.x, z); const float bande = step(.5f, fract(z / 256.f)); col = mix(float3(.06f, .30f, .50f), float3(.08f, .37f, .58f), bande) * (.86f + .20f * rc_bruit(float3(u * .5f, 1.f))); if (abs(p.x) > 400.f) col = float3(.10f, .42f, .36f) * (.86f + .20f * rc_bruit(float3(u * .5f, 1.f))); col += float3(.60f, .78f, 1.f) * .12f * exp(-pow((abs(p.x) - 190.f) / 90.f, 2.f)); }
+    else if (abs(n.x) > .5f) { // les gradins : trois mille lucioles qui font la vague
+        const float y = p.y + 200.f; if (y > 0.f) { const float2 u = float2(z / 21.33f, y / 27.f), i = floor(u), f = fract(u); const float ola = pow(.5f + .5f * sin(z * .0122718f - 2.6f * t), 6.f), g = rc_hash2(i + 5.f); const float2 q = (f - float2(.5f, .62f - .28f * ola - .08f * sin(3.f * t + 40.f * g))) * float2(21.33f, 27.f); col = mix(float3(.05f, .05f, .13f), float3(.13f, .11f, .24f), f.y) * (1.f - .4f * step(.93f, f.y)); const float3 k = .25f + .75f * rc_arc(g); const float co = max(abs(q.x) - 7.f, abs(q.y - 11.f) - 9.f); if (co < 0.f && g > .12f) col = k * .42f; if (length(q) < 6.f && g > .12f) col = mix(float3(.98f, .80f, .60f), float3(.56f, .36f, .26f), step(.55f, fract(g * 7.f))) * .85f; if (g > .80f) col += float3(1.f, .90f, .60f) * smoothstep(5.f, 1.f, length(q + float2(9, 6))) * (.35f + .65f * ola); }
+        const float ba = abs(p.y + 206.f) - 7.f; if (ba < 0.f) col = float3(.86f, .88f, .94f) * .7f; if (p.y > 196.f) { col = float3(.93f, .94f, .98f) * .55f; const float2 u = float2(fract(z / 256.f) * 256.f - 128.f, p.y - 226.f); if (abs(u.x) < 100.f && abs(u.y) < 21.f) col = mix(float3(.98f, .60f, .22f), float3(.98f, .92f, .70f), step(.5f, fract((u.x + u.y) / 34.f))) * .8f; } }
+    else if (n.y > .5f) { const float2 u = float2(p.x, (fract(z / 512.f) - .5f) * 512.f); const float pr = max(abs(abs(u.x) - 330.f) - 52.f, abs(u.y) - 30.f); if (pr < 0.f) { const float2 a = (fract(float2(abs(u.x) - 278.f, u.y + 30.f) / float2(26, 30)) - .5f) * float2(26, 30); col = float3(.10f, .10f, .15f) + float3(1.f, .95f, .82f) * smoothstep(12.f, 7.f, length(a)) * 1.25f; } col += float3(.8f, .86f, 1.f) * .28f * exp(-max(pr, 0.f) / 26.f); }
+    else { const float2 q = p.xy - float2(0, -96); const float cad = max(abs(q.x) - 268.f, abs(q.y) - 96.f); if (cad < 9.f) col = float3(.86f, .88f, .94f) * .6f; if (cad < 0.f) { const float2 g = fract(p.xy / 8.f) - .5f; col = float3(.035f, .035f, .07f) * (1.f + smoothstep(.35f, .2f, length(g))); } if (cad > 9.f && p.y < 150.f) { const float2 u = p.xy / float2(18, 22), i = floor(u); const float g = rc_hash2(i + 91.f); col = float3(.07f, .06f, .15f) + (.25f + .75f * rc_arc(g)) * .32f * step(length((fract(u) - .5f) * float2(18, 22)), 7.f); } if (p.y > 150.f) col = float3(.10f, .30f, .48f); }
+    const float3 encre = n.z < -.5f ? (p.x > 0.f ? float3(.50f, 1.f, .66f) : float3(1.f, .56f, .30f)) * 1.15f : float3(.95f, .97f, 1.f) * .92f; return mix(col, encre, smoothstep(1.f, -1.f, lignes));
+}
+static float3 pp_proche(float3 k, thread const float3* pal, int n) { float m = 9.f; float3 s = k; for (int i = 0; i < n; ++i) { const float3 e = (k - pal[i]) * float3(.9f, 1.2f, .7f); const float d = dot(e, e); if (d < m) { m = d; s = pal[i]; } } return s; }
+static float3 decor(float3 p, float3 n, float3 r, thread const RcCtx& c) {
+    const float rates = floor(c.d / 10.f), u = c.d - 10.f * rates, buts = floor(u), passage = u - buts, loin = (940.f - p.z) / 1540.f; const float epoque = max(0.f, passage * 1.25f > loin ? buts : buts - 1.f), front = passage < .98f ? smoothstep(.045f, 0.f, abs(passage * 1.25f - loin)) * mix(1.f, .13f, smoothstep(.08f, .40f, loin)) : 0.f;
+    const float pas = epoque < .5f ? 16.f : epoque < 1.5f ? 12.8f : epoque < 2.5f ? 8.f : epoque < 3.5f ? 5.33f : epoque < 4.5f ? 3.2f : 0.f; float3 q = p; float2 cel = float2(0); // des pixels de plus en plus fins
+    if (pas > 0.f) { const float3 g = float3(p.xy, p.z + c.a); const float3 b = floor(g / pas); q = (b + .5f) * pas - float3(0, 0, c.a); if (abs(n.x) > .5f) { q.x = p.x; cel = b.zy; } else if (abs(n.y) > .5f) { q.y = p.y; cel = b.xz; } else { q.z = p.z; cel = b.xy; } }
+    const float3 rr = pas > 0.f ? normalize(r + (q - p) / 1400.f) : r; const float li = pp_lignes(q, n, q.z + c.a, buts, rates); const float3 jeu = float3(.45f, .95f, 1.f) * front * .9f;
+    if (epoque < .5f) return float3(.012f) + float3(.93f, .97f, .95f) * smoothstep(1.f, -1.f, li) + jeu; // 1972
+    float3 col = pp_plein(q, n, rr, c, li); if (epoque > 4.5f) return col + jeu;
+    const int2 w = int2(cel) & 3; const int by[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}; const float tr = (float(by[(w.y & 3) * 4 + (w.x & 3)]) + .5f) / 16.f - .5f;
+    if (epoque < 1.5f) { const float3 pal[4] = {float3(.01f), float3(.30f, .96f, 1.f), float3(1.f, .32f, 1.f), float3(1.f)}; col = pp_proche(pow(max(col, 0.f), .75f) * 1.15f + tr * .55f, pal, 4) * .82f; } // quatre couleurs
+    else if (epoque < 2.5f) { const float3 pal[16] = {float3(.02f), float3(.10f, .12f, .42f), float3(.14f, .34f, .22f), float3(.12f, .44f, .62f), float3(.44f, .16f, .30f), float3(.50f, .30f, .62f), float3(.56f, .38f, .18f), float3(.62f, .64f, .68f), float3(.28f, .28f, .36f), float3(.32f, .42f, .92f), float3(.36f, .82f, .40f), float3(.40f, .90f, .92f), float3(.98f, .52f, .36f), float3(.94f, .50f, .82f), float3(.98f, .88f, .42f), float3(.98f)}; col = pp_proche(col * 1.1f + tr * .24f, pal, 16) * .92f; } // seize
+    else if (epoque < 3.5f) col = floor(col * 5.f + .5f + tr) / 5.f; else col = floor(col * 14.f + .5f + tr) / 14.f;
+    return col + jeu;
+}

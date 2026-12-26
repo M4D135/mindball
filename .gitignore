@@ -1,0 +1,6 @@
+.DS_Store
+._*
+# Constructions et dossier de travail
+/sortie/
+/travail/
+target/

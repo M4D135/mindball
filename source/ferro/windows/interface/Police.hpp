@@ -12,8 +12,7 @@ namespace ui::toile {
 struct Mesure { double largeur,haut,bas; };
 
 // Proportions de la ligne du menu d’origine, mesurées sur le Mac.
-// Sous Windows, garder la largeur et le masque de la police disponible.
-// Seule la ligne de base du libellé et son centrage suivent la référence.
+// Sous Windows, GDI dessine le masque avec une police locale.
 inline Mesure mesureLigne(double largeur,double corps,bool gras){
     return {largeur,corps*(gras?.975:.952),corps*(gras?.217:.213)};
 }
@@ -46,7 +45,7 @@ class Police {
     HFONT initiale{};
     TEXTMETRICW mesures{};
     bool titre;
-    double consigne;
+    double consigne, bouton;
     struct Ligne {
         std::wstring texte;
         std::vector<int> pas;
@@ -61,6 +60,10 @@ class Police {
         const auto& u=l.texte;
         if(consigne>0.){
             l.largeur=pasConsigne(u,consigne,l.pas);
+            if(l.largeur>0)return l;
+        }
+        if(bouton>0.){
+            l.largeur=pasBouton(u,bouton,l.pas);
             if(l.largeur>0)return l;
         }
         GetTextExtentPoint32W(dc,u.data(),int(u.size()),&dim);
@@ -89,7 +92,8 @@ class Police {
         return l;
     }
 public:
-    Police(double taille,bool gras,bool ligne=false):titre(gras),consigne(ligne&&!gras?taille*N:0.){
+    Police(double taille,bool gras,bool ligne=false,bool centre=false)
+        :titre(gras),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){
@@ -215,7 +219,7 @@ inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLine
     if(s.empty()||c.A<=0)return;
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
 #ifdef _WIN32
-    Police police(corps,gras,!centre);
+    Police police(corps,gras,!centre,centre);
     const auto m=mesureLigne(police.mesurer(s).largeur,corps,gras);
 #else
     Police police(corps,gras);
@@ -224,7 +228,11 @@ inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLine
     const double e=centre?std::min({1.,r.w/std::max(1.,m.largeur),r.h/std::max(1.,m.haut+m.bas)}):1.;
     const double x=centre?r.x+.5*(r.w-m.largeur*e):r.x;
     const double base=centre?r.y+.5*(r.h+(m.haut-m.bas)*e):r.y+m.haut;
+#ifdef _WIN32
+    if(e<1.)Police(corps*e,gras,!centre,centre).tracer(ctx,s,x,base,srgb(c));
+#else
     if(e<1.)Police(corps*e,gras).tracer(ctx,s,x,base,srgb(c));
+#endif
     else police.tracer(ctx,s,x,base,srgb(c));
 }
 

@@ -48,7 +48,32 @@ static void verifierConsignes(){
     assert(!ui::toile::pasConsigne(L"任意",60.,pas)&&pas.empty());
 }
 
+// Comparer les origines au menu Mac sur plusieurs échelles, avant le
+// dessin des masques par GDI. Pas d'arrondi accumulé en bout de bouton.
+static void verifierBoutons(){
+    std::vector<int> pas;
+    const auto verifier=[&](std::wstring_view mot,int largeur){
+        for(const double taille:{11.,14.,20.,22.,24.,32.,51.5}){
+            const int total=ui::toile::pasBouton(mot,taille*3.,pas);
+            assert(pas.size()==mot.size());
+            assert(std::abs(total/3.-largeur*taille/1000.)<=.167);
+            int position=0;
+            for(int p:pas){assert(p>0);position+=p;}
+            assert(position==total);
+        }
+    };
+    verifier(L"REPRENDRE",6259);
+    verifier(L"RECOMMENCER",8203);
+    verifier(L"RESTART",4538);
+    verifier(L"COMFORT: OFF",7521);
+    verifier(L"REINICIAR",5144);
+    verifier(L"CONFORT: SÍ",6335);
+    assert(!ui::toile::pasBouton(L"Carnet",20.,pas)&&pas.empty());
+    assert(!ui::toile::pasBouton(L"RE\u0301",20.,pas)&&pas.empty());
+}
+
 int main(){
+    verifierBoutons();
     verifierConsignes();
     using namespace ui;
     namespace av=avertissement;

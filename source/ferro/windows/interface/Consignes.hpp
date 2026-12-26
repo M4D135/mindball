@@ -48,4 +48,30 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
     }
     return position;
 }
+
+// Même centrage dans la boîte du bouton et même progression des origines
+// que sur Mac. Seules les capitales latines des libellés sont concernées.
+inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
+    constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
+    pas.clear();
+    int position=0, avance=0;
+    for(size_t i=0;i<texte.size();++i){
+        const wchar_t c=texte[i];
+        if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
+        else if(c==L' '||c==L':') avance+=278;
+        else if(c==L'Í') avance+=295;
+        else {pas.clear();return 0;}
+        if(i+1<texte.size()){
+            const wchar_t d=texte[i+1];
+            if(c==L'P'&&d==L'A')avance-=74;
+            if(c==L'R'&&d==L'T')avance-=18;
+            if(c==L'T'&&d==L'A')avance-=92;
+            if(c==L'T'&&d==L':')avance-=111;
+        }
+        const int suivant=int(std::lround(avance*corps*.001));
+        pas.push_back(suivant-position);
+        position=suivant;
+    }
+    return position;
+}
 }

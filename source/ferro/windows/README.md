@@ -22,7 +22,7 @@ Le script importe la version, les maillages, les textures et les masques depuis 
 
 Un troisième argument facultatif de `windows/construire.sh` désigne un dossier séparé pour les tests. Par exemple, ajoutez `/tmp/trip-essais` à la commande de construction Windows ci-dessus. Les trois programmes obtenus partagent les mêmes fichiers objets que le jeu.
 
-Sous Windows, depuis ce dossier de tests, lancez les commandes suivantes dans PowerShell. Le premier programme vérifie les commandes, les rebonds, les passages et la lecture du carnet dans un profil temporaire neuf. Le second contrôle la prise à gauche et à droite, le refus au centre et le retour au couloir après un vol sans prise. Le troisième vérifie les écrans, leur transparence et la navigation.
+Sous Windows, depuis ce dossier de tests, lancez les commandes suivantes dans PowerShell. Le premier programme vérifie les commandes, le service, la frappe au centre et au bord, la Colle, les rebonds, les passages et la lecture du carnet dans un profil temporaire neuf. Le second contrôle la prise à gauche et à droite, le refus au centre et le retour au couloir après un vol sans prise. Le troisième vérifie les écrans, leur transparence et la navigation.
 
 ```powershell
 $profil = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
@@ -87,7 +87,7 @@ try {
 }
 ```
 
-Le masque de chaque lettre est produit par GDI. Pour les lignes d’aide latines, le jeu arrondit la position cumulée à un tiers de pixel à partir des largeurs du menu Mac. En présence d’un caractère non pris en charge, toute la ligne revient au placement du système.
+Le masque de chaque lettre est produit par GDI. Pour les lignes d’aide latines et les boutons en capitales, le jeu arrondit la position cumulée à un tiers de pixel à partir des largeurs du menu Mac. Le centrage et le tracé du bouton utilisent la même largeur cumulée, même si le texte doit être réduit. En présence d’un caractère non pris en charge, toute la ligne revient au placement du système.
 
 Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
 

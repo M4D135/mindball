@@ -957,9 +957,11 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     const bool absent=t.absent||t.fuit;
     if(t.absent){x=cx;y=-cy;}
     if(t.fuit){
-        // Le pilote de fin de partie évite aussi les deux produits latéraux.
-        // Il reste dans leur intervalle et esquive la boule en hauteur.
-        x=t.aucunObjet()?(bx>0.f?-cx:cx):0.f;
+        // Le pilote esquive la boule sur les deux axes. Il ne revient entre les
+        // deux produits latéraux qu'au moment où ils traversent la vitre.
+        x=bx>0.f?-cx:cx;
+        for(const auto& o:t.objets)
+            if(o.genre!=G::Aucun&&!o.passe&&o.z-plan<kRayonObjet)x=0.f;
         y=by>0.f?-cy:cy;
     }
     FRicocheyInputFrame in{};

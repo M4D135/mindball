@@ -49,6 +49,23 @@ int main(int argc,char** argv){
     assert(b->jeu.monde().X==avant.X&&b->jeu.monde().Y==avant.Y);
     b->taille(1280,720);
     std::cout<<"1202 pas, trajet "<<etat.Travel<<", profondeur "<<etat.BallDepth<<"\n";
+    // Même en vol, 2 propose le Dub. Il faut prendre le produit pour se poser.
+    b->nouvelle(false);
+    assert(b->passerOuverture());
+    auto& e=trip::courant();
+    b->appeler(1);
+    for(int i=0;i<60*220&&e.phase!=trip::Phase::Envol;++i){
+        if(e.phase==trip::Phase::Montee&&e.genre!=trip::Genre::Prisme&&
+           b->jeu.jeuTrip().aucunObjet()&&!b->jeu.jeuTrip().aventure.occupe())b->appeler(1);
+        b->avancer(1./60.,jeutrip::RobotPrisme);
+    }
+    assert(e.phase==trip::Phase::Envol&&e.genre==trip::Genre::Prisme);
+    const int prises=b->jeu.jeuTrip().bilan.objets;
+    b->appeler(2);
+    assert(b->jeu.jeuTrip().objets[0].genre==trip::Genre::Dub&&e.genre==trip::Genre::Prisme);
+    for(int i=0;i<60*8&&e.phase==trip::Phase::Envol;++i)b->avancer(1./60.,jeutrip::RobotDub);
+    assert(e.phase==trip::Phase::Montee&&e.genre==trip::Genre::Dub&&e.avant==trip::Genre::Prisme);
+    assert(e.niveau==trip::kNiveauPose&&b->jeu.jeuTrip().bilan.objets==prises+1);
     b->nouvelle(false);
     int n=0;
     poses(*b,"sobre,prisme:3,dub:2,enfer:3,prisme:3+g1,dub:3+b,enfer:2+n3_2",[&](auto nom){

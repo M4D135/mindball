@@ -63,8 +63,9 @@ bool Partie::demarrerTrip(bool encore)
 
 void Partie::appelerObjetTrip(trip::Genre genre)
 {
-    const auto phase=trip::courant().phase;
-    if(!Trip.actif||Trip.aventure.occupe()||trip::horsJeu(trip::courant())||phase==trip::Phase::Envol||phase==trip::Phase::Retour||phase==trip::Phase::Fin)return;
+    const auto& e=trip::courant();
+    if(!Trip.actif||Trip.aventure.occupe()||trip::horsJeu(e)||e.phase==trip::Phase::Retour)return;
+    if(e.phase==trip::Phase::Envol&&trip::derniere(e))return;
     // Même pour une touche d'essai, seul le contact changera le monde.
     jeutrip::appeler(Trip,genre,float(etat().Travel));
 }
@@ -939,7 +940,10 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     const float tAnneau=anneau&&s.Speed>50.f?(anneau->z-plan)/s.Speed:1.e9f;
     const bool veutObjet=voulu&&tObjet<.9f&&tObjet<tBoule-.12f;
     const bool veutAnneau=enJeu&&anneau&&tAnneau<.9f&&tAnneau<tBoule-.12f;
-    if(piloteRencontreTrip(x,y,tBoule)){}
+    // En vol, un cadeau tardif du gardien ne doit pas détourner le pilote
+    // du produit qu'il vient de demander avec 1, 2 ou 3.
+    if(veutObjet&&e.phase==trip::Phase::Envol&&voulu->cote==0.f){x=voulu->x;y=voulu->y;}
+    else if(piloteRencontreTrip(x,y,tBoule)){}
     else if(veutObjet&&(!veutAnneau||tObjet<=tAnneau)){x=voulu->x;y=voulu->y;}
     else if(veutAnneau){x=anneau->x;y=anneau->y;}
     if(scenario==RobotPrisme&&revient&&Simulation.loisTrip().vitres>=2&&t.approches%3==0){

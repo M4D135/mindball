@@ -187,10 +187,7 @@ static NSCursor* flecheVide(){
     if(un||deux||trois){
         if(!e.isARepeat&&etat.ecran==ui::Ecran::Jeu){
             const auto genre=un?trip::Genre::Prisme:deux?trip::Genre::Dub:trip::Genre::Enfer;
-            if(trip::courant().phase==trip::Phase::Envol)
-                // En plein vol, appelerObjetTrip refuse : on fait venir l'objet avec la même fonction, pour se poser dedans.
-                jeutrip::appeler(const_cast<jeutrip::Etat&>(partie.jeuTrip()),genre,float(partie.etat().Travel));
-            else partie.appelerObjetTrip(genre);
+            partie.appelerObjetTrip(genre);
         }
         return YES;
     }

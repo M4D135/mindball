@@ -156,9 +156,7 @@ struct Boucle {
     void appeler(int i) {
         if(vue.ecran!=E::Jeu)return;
         auto genre=i==1?trip::Genre::Prisme:i==2?trip::Genre::Dub:trip::Genre::Enfer;
-        if(trip::courant().phase==trip::Phase::Envol)
-            jeutrip::appeler(const_cast<jeutrip::Etat&>(jeu.jeuTrip()),genre,float(jeu.etat().Travel));
-        else jeu.appelerObjetTrip(genre);
+        jeu.appelerObjetTrip(genre);
     }
     void avancer(double dt,int scenario=-1) {
         dt=std::clamp(dt,0.,.1);

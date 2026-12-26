@@ -475,7 +475,21 @@ def corriger_ouverture(nom, source):
         # retour. En HLSL, inout forcerait FXC à lire la valeur absente (X4575).
         source = re.sub(r'\bfloat ov_(?:lit|plans|reste|devant)\([^)]*\)',
                         lambda m: m[0].replace('inout ', 'out '), source)
+        # Chaque appel à ov_champ développe tout le décor et le personnage.
+        # Conserver les quatre évaluations de la normale dans la boucle ov_face.
+        normale = 'for (int i = 0; i < 4; ++i) { const float3 u = 0.5773f'
+        source = source.replace(normale, '[loop] ' + normale)
     if nom == 'ouvertureImage':
+        # Les marches de ov_touche / ov_devant et la composition des deux
+        # touches appellent de gros programmes, sans dérivées implicites.
+        for boucle in ('for (int i = 0; i < 9 && t < fin; ++i) { const float3 h = ov_champ(',
+                       'for (int i = 0; i < 12 && t < fin; ++i) { const float3 h = ov_champ(',
+                       'for (int j = 0; j < 2; ++j) if (part[j] > 0.03f)'):
+            source = source.replace(boucle, '[loop] ' + boucle)
+        # FXC peut charger h[j] avant de vérifier part[j]. Le second contact
+        # est absent au milieu des surfaces, il doit quand même être défini.
+        source = source.replace('OvTouche h[2];',
+                                'OvTouche h[2] = {(OvTouche)0, (OvTouche)0};')
         source = source.replace('int ms[4];', 'int ms[4] = {0, 0, 0, 0};')
         # FXC évalue les deux côtés de || même au premier tour où a2 vaut -1.
         source = source.replace('a2 < 0 || ds[i] < ds[a2]', 'a2 < 0 || ds[i] < ds[max(a2, 0)]')

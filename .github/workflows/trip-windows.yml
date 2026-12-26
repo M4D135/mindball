@@ -2,7 +2,7 @@ name: Trip 0.2.3 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
-    paths: ["source/ferro/**", ".github/workflows/trip-windows.yml"]
+    paths: ["source/ferro/**", ".github/workflows/trip-windows.yml", ".github/metal.sh"]
 permissions:
   contents: read
 jobs:
@@ -37,12 +37,15 @@ jobs:
             $p = $fichiers[$nom]
             foreach ($scene in @(${{ matrix.scene }})) {
               foreach ($matin in @(0,1)) {
+                Write-Host "Début $nom scène $scene sortie $matin"
+                $debut = Get-Date
                 $messages = & $fxc.FullName /nologo /O2 /E $p.entree /T $p.profil /Fo essai.cso "/DTRIP_kScene=$scene" "/DTRIP_kMatin=$matin" "hlsl/$nom" 2>&1
                 if ($LASTEXITCODE) {
                   Write-Host "$nom ($scene, $matin)"
                   $messages | Select-String 'error|fatal' | Select-Object -First 12 | ForEach-Object { Write-Host $_ }
                   exit 1
                 }
+                Write-Host "$nom $([math]::Round(((Get-Date) - $debut).TotalSeconds, 2)) s"
               }
             }
           }
@@ -54,7 +57,12 @@ jobs:
           $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           $fichiers = Get-Content hlsl/programmes.json -Raw | ConvertFrom-Json -AsHashtable
           $erreurs = 0
-          foreach ($nom in $fichiers.Keys | Sort-Object { if ($_ -in @('surface.hlsl','voilePresences.hlsl')) { 1 } else { 0 } }) {
+          # Les deux passes du film sont compilées avec leurs vingt jeux
+          # de constantes par les cinq autres tâches, comme dans le jeu.
+          $communs = @($fichiers.Keys | Where-Object { $_ -notin @('ouvertureImage.hlsl','ouvertureLoin.hlsl') })
+          if ($communs.Count -ne 79) { throw "Liste de programmes incomplète" }
+          foreach ($nom in $communs | Sort-Object { if ($_ -in @('surface.hlsl','voilePresences.hlsl')) { 1 } else { 0 } }) {
+            Write-Host "Début $nom"
             $p = $fichiers[$nom]
             $debut = Get-Date
             $options = @()
@@ -72,7 +80,7 @@ jobs:
             }
             Write-Host "$nom $([math]::Round(((Get-Date) - $debut).TotalSeconds, 2)) s"
           }
-          Write-Host "$($fichiers.Count - $erreurs) / $($fichiers.Count)"
+          Write-Host "$($communs.Count - $erreurs) / $($communs.Count)"
           if ($erreurs) { exit 1 }
   compilation:
     runs-on: macos-15
@@ -117,7 +125,7 @@ jobs:
           if swift metal.swift; then
             export TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
             mkdir images-mac
-            mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4' 1280 720
+            bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4' 1280 720
             tar rf pc.tar images-mac
           else
             echo "Pas de périphérique Metal sur cette machine."
@@ -138,7 +146,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: controle-intermediaire
-      - name: Démarrage, simulation, captures des trois mondes et d’une arène
+      - name: Démarrage à froid et simulation
         shell: pwsh
         run: |
           tar xf pc.tar
@@ -152,11 +160,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
           Write-Host "Cache après démarrage $((Get-ChildItem "$env:LOCALAPPDATA\Ricochey Trip\CacheDX" -Filter '*.dxbc').Count) programmes"
+      - name: Captures des trois mondes et d’une arène
+        shell: pwsh
+        run: |
+          $env:TRIP_TRACE_DX = '1'
+          $env:TRIP_POSES_AVANCE = '12'
+          $env:TRIP_PLEINE = '1'
+          $env:TRIP_SECTION = '3'
+          $env:TRIP_LANGUE = 'fr'
           python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Contrôler chaque image disponible et mesurer les écarts
+        if: always()
+        shell: pwsh
+        run: |
           Add-Type -AssemblyName System.Drawing
-          $images = Get-ChildItem 'poses/*.png','pilote/*.png'
-          if ($images.Count -ne 6) { throw "Images absentes" }
+          $images = @(Get-ChildItem 'poses/*.png','pilote/*.png' -ErrorAction SilentlyContinue)
           foreach ($f in $images) {
             $bmp = [System.Drawing.Bitmap]::new($f.FullName)
             $palette = [System.Collections.Generic.HashSet[int]]::new()
@@ -168,10 +187,14 @@ jobs:
             $bmp.Save("$pwd/controle.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
             $bmp.Dispose()
             $image64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/controle.jpg"))
-            Write-Host "VUE PC $($f.Name) $image64"
+            for ($i=0; $i -lt $image64.Length; $i+=10000) {
+              $bloc=$image64.Substring($i,[Math]::Min(10000,$image64.Length-$i))
+              Write-Host "PHOTO pc-$($f.BaseName) $i $($image64.Length) $bloc"
+            }
             Write-Host "$($f.Name) $($palette.Count) couleurs échantillonnées"
             if ($palette.Count -lt 40) { throw "Rendu vide" }
           }
+          if ($images.Count -ne 6) { throw "Images absentes" }
           if (Test-Path images-mac) {
             foreach ($f in Get-ChildItem 'poses/*.png') {
               $win = [System.Drawing.Bitmap]::new($f.FullName)
@@ -220,13 +243,13 @@ jobs:
             app="$RUNNER_TEMP/$p/Trip.app/Contents/MacOS/Trip"
             export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-$p"
             mkdir -p "$CFFIXED_USER_HOME" "vues/$p"
-            "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
+            bash projet/.github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
           done
           app="$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip"
           export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
           mkdir -p vues/test
           # La même image de Prisme avant et après le témoin technique sans couche astrale.
-          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
+          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash projet/.github/metal.sh "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
           cat > controle.swift <<'SWIFT'
           import Foundation
           import ImageIO
@@ -252,7 +275,7 @@ jobs:
         if: always()
         run: |
           export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
-          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 "$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris
+          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 bash projet/.github/metal.sh "$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris
           ls vues/partie
       - name: Examiner les vues sans accès aux sauvegardes
         if: always()

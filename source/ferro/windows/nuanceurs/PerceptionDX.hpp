@@ -5,6 +5,7 @@
 #endif
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "CacheDX.hpp"
 #include <wrl/client.h>
 #undef TEXT
 #undef interface
@@ -57,7 +58,7 @@ public:
         const auto compiler=[&](const char* n,const char* cible) {
             Ptr<ID3DBlob> code,erreur;
             const auto source=dossier/(std::string(n)+".hlsl");
-            const HRESULT hr=D3DCompileFromFile(source.c_str(),nullptr,nullptr,n,cible,D3DCOMPILE_OPTIMIZATION_LEVEL2,
+            const HRESULT hr=::tripdx::compilerDX(source.c_str(),nullptr,nullptr,n,cible,D3DCOMPILE_OPTIMIZATION_LEVEL2,
                                                  0,code.GetAddressOf(),erreur.GetAddressOf());
             if (FAILED(hr)&&erreur) throw std::runtime_error(std::string(n)+" : "+
                 std::string(static_cast<const char*>(erreur->GetBufferPointer()),erreur->GetBufferSize()));

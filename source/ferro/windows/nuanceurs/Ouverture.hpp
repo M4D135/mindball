@@ -6,6 +6,7 @@
 #endif
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "CacheDX.hpp"
 #include <wrl/client.h>
 #undef TEXT
 #undef interface
@@ -51,7 +52,7 @@ class Ouverture {
             {"TRIP_kMatin",indice>=trip::kScenes?"1":"0"},{nullptr,nullptr}};
         Ptr<ID3DBlob> code,erreur;
         const auto source=repertoire/(std::string(nom)+".hlsl");
-        const auto hr=D3DCompileFromFile(source.c_str(),choix,nullptr,nom,cible,D3DCOMPILE_OPTIMIZATION_LEVEL2,
+        const auto hr=::tripdx::compilerDX(source.c_str(),choix,nullptr,nom,cible,D3DCOMPILE_OPTIMIZATION_LEVEL2,
                                          0,code.GetAddressOf(),erreur.GetAddressOf());
         if (FAILED(hr)&&erreur) throw std::runtime_error(std::string(nom)+" : "+
             std::string(static_cast<const char*>(erreur->GetBufferPointer()),erreur->GetBufferSize()));

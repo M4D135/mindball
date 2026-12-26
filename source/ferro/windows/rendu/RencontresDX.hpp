@@ -7,6 +7,7 @@
 #endif
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "../nuanceurs/CacheDX.hpp"
 #include <wrl/client.h>
 #undef TEXT
 #undef interface
@@ -34,7 +35,7 @@ class RencontresDX {
     }
     static Code compiler(const std::filesystem::path& fichier,const char* entree,const char* profil){
         Code code,erreurs;
-        const HRESULT h=D3DCompileFromFile(fichier.c_str(),nullptr,nullptr,entree,profil,
+        const HRESULT h=::tripdx::compilerDX(fichier.c_str(),nullptr,nullptr,entree,profil,
                                           D3DCOMPILE_OPTIMIZATION_LEVEL1,0,&code,&erreurs);
         if(FAILED(h)){
             std::string message=fichier.parent_path().filename().string()+"/"+entree;

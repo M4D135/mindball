@@ -44,3 +44,5 @@ python3 windows/parite.py comparer images-mac images-pc > differences.json
 ```
 
 La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
+
+Les programmes de rendu sont spécialisés par décor et préparés en arrière-plan. Le premier démarrage compile le code Direct3D. Les lancements suivants réutilisent les programmes compilés du dossier `%LOCALAPPDATA%\Ricochey Trip\CacheDX`. Les changements du code, des variantes et du compilateur invalident automatiquement les entrées concernées. Définir `TRIP_CACHE_DX=0` pour contrôler un démarrage sans cache.

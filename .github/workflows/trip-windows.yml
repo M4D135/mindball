@@ -22,10 +22,17 @@ jobs:
           $fichiers = Get-Content hlsl/programmes.json -Raw | ConvertFrom-Json -AsHashtable
           if ($fichiers.Count -ne 81) { throw "Manifeste incomplet" }
           $erreurs = 0
-          foreach ($nom in $fichiers.Keys) {
+          foreach ($nom in $fichiers.Keys | Sort-Object { if ($_ -in @('surface.hlsl','voilePresences.hlsl')) { 1 } else { 0 } }) {
             $p = $fichiers[$nom]
             $debut = Get-Date
-            $messages = & $fxc.FullName /nologo /O1 /E $p.entree /T $p.profil /Fo essai.cso "hlsl/$nom" 2>&1
+            $options = @()
+            if ($nom -eq 'surface.hlsl') {
+              $options = @('/DTRIP_kLieuGenre=0','/DTRIP_kLieuVariante=0','/DTRIP_kLieuQuitte=0','/DTRIP_matiereFixe=-1')
+            }
+            if ($nom -eq 'voilePresences.hlsl') {
+              $options = @('/DTRIP_kSansAstral=0','/DTRIP_kSansChair=1','/DTRIP_kSansGouffre=1','/DTRIP_kEnferVariante=0')
+            }
+            $messages = & $fxc.FullName /nologo /O1 /E $p.entree /T $p.profil /Fo essai.cso @options "hlsl/$nom" 2>&1
             if ($LASTEXITCODE) {
               Write-Host "ECHEC $nom"
               $messages | Select-String 'error|fatal' | Select-Object -First 8 | ForEach-Object { Write-Host $_ }
@@ -92,6 +99,16 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Test-Path images-mac) {
+            Add-Type -AssemblyName System.Drawing
+            foreach ($f in Get-ChildItem 'images-mac/*.png') {
+              $image = [System.Drawing.Bitmap]::new($f.FullName)
+              $image.Save("$pwd/controle.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+              $image.Dispose()
+              $image64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/controle.jpg"))
+              Write-Host "VUE Mac $($f.Name) $image64"
+            }
+          }
           $env:TRIP_POSES_AVANCE = '12'
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
@@ -99,6 +116,7 @@ jobs:
           python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'], check=True, timeout=360)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
+          Write-Host "Cache après démarrage $((Get-ChildItem "$env:LOCALAPPDATA\Ricochey Trip\CacheDX" -Filter '*.dxbc').Count) programmes"
           python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--poses','poses','sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4','640','360'], check=True, timeout=540)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Add-Type -AssemblyName System.Drawing
@@ -112,7 +130,10 @@ jobs:
                 [void]$palette.Add($bmp.GetPixel($x, $y).ToArgb())
               }
             }
+            $bmp.Save("$pwd/controle.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
             $bmp.Dispose()
+            $image64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/controle.jpg"))
+            Write-Host "VUE PC $($f.Name) $image64"
             Write-Host "$($f.Name) $($palette.Count) couleurs échantillonnées"
             if ($palette.Count -lt 40) { throw "Rendu vide" }
           }

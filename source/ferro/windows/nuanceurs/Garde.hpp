@@ -6,6 +6,7 @@
 #endif
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "CacheDX.hpp"
 #include <wrl/client.h>
 #undef TEXT
 #undef interface
@@ -117,7 +118,7 @@ public:
         for (int i=0;i<Nombre;++i) {
             Ptr<ID3DBlob> code,erreur;
             const auto chemin=dossier/(std::string(noms[i])+".hlsl");
-            const HRESULT hr=D3DCompileFromFile(chemin.c_str(),nullptr,nullptr,noms[i],"cs_5_0",
+            const HRESULT hr=::tripdx::compilerDX(chemin.c_str(),nullptr,nullptr,noms[i],"cs_5_0",
                 D3DCOMPILE_OPTIMIZATION_LEVEL2,0,code.GetAddressOf(),erreur.GetAddressOf());
             if (FAILED(hr)&&erreur) throw std::runtime_error(std::string(noms[i])+" : "+
                 std::string(static_cast<const char*>(erreur->GetBufferPointer()),erreur->GetBufferSize()));

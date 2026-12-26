@@ -5,6 +5,7 @@
 #include "Rendu.hpp"
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "../nuanceurs/CacheDX.hpp"
 #include <wrl/client.h>
 #include <wincodec.h>
 #undef TEXT
@@ -72,7 +73,7 @@ struct Rendu::Interne {
     ComPtr<ID3D11BlendState> melange,masque;
     ComPtr<ID3D11DepthStencilState> profondeur,verre,egale;
     ComPtr<VS> tunnel,triangle,tableau;
-    ComPtr<PS> surface,objet,presences,voile,etalonner,pixel,cadreVif,profondeurMS;
+    ComPtr<PS> objet,voile,etalonner,pixel,cadreVif,profondeurMS;
     ComPtr<ID3D11ComputeShader> halo;
     ComPtr<ID3D11Buffer> constantes[2][11];
     unsigned tailles[2][11]{};
@@ -93,10 +94,10 @@ struct Rendu::Interne {
     scene::Scene sc;
     Partie::VueSasMobile suivi{};
 
-    void compiler(const char* nom,auto& stage,const char* profil){
+    void compiler(const char* nom,auto& stage,const char* profil,const D3D_SHADER_MACRO* macros=nullptr){
         ComPtr<ID3DBlob> code,erreur;
         const auto chemin=hlsl/(std::string(nom)+".hlsl");
-        auto resultat=D3DCompileFromFile(chemin.c_str(),nullptr,nullptr,nom,profil,
+        auto resultat=::tripdx::compilerDX(chemin.c_str(),macros,nullptr,nom,profil,
                                         D3DCOMPILE_OPTIMIZATION_LEVEL1,0,&code,&erreur);
         if(FAILED(resultat)&&erreur)throw std::runtime_error(std::string(nom)+" : "+
             std::string((const char*)erreur->GetBufferPointer(),erreur->GetBufferSize()));
@@ -107,6 +108,63 @@ struct Rendu::Interne {
         else if constexpr(std::is_same_v<T,ComPtr<PS>>)exiger(gpu->CreatePixelShader(p,n,nullptr,&stage),nom);
         else exiger(gpu->CreateComputeShader(p,n,nullptr,&stage),nom);
     }
+    // Comme Lieux.hpp, ne garder que le décor actif dans chaque programme.
+    // Les variantes compilent en arrière-plan, sans toucher au contexte immédiat.
+    struct Variante {
+        ComPtr<PS> programme;
+        std::future<ComPtr<PS>> preparation;
+        bool demandee() const { return programme || preparation.valid(); }
+    };
+    std::array<Variante,36> lieux;
+    static int cle(trip::Genre g,int v){
+        return g==trip::Genre::Prisme?1+std::clamp(v,0,3):g==trip::Genre::Dub?
+            5+std::clamp(v,0,3):g==trip::Genre::Enfer?9:0;
+    }
+    static int effet(int sorte,int v){return sorte?20+5*std::clamp(v,0,2)+sorte:20;}
+    ComPtr<PS> decor(int k){
+        ComPtr<PS> resultat;
+        const char* chiffres[]={"0","1","2","3"};
+        if(k<20){
+            const int id=k%10;
+            const int g=id==0?0:id<5?1:id<9?2:3,v=id==0||id==9?0:(id-1)%4;
+            const D3D_SHADER_MACRO choix[]={{"TRIP_kLieuGenre",chiffres[g]},
+                {"TRIP_kLieuVariante",chiffres[v]},{"TRIP_kLieuQuitte",chiffres[k>=10]},
+                {"TRIP_matiereFixe","-1"},{nullptr,nullptr}};
+            compiler("surface",resultat,"ps_5_0",choix);
+        }else{
+            // Même sélection que Lieux::passe pour Astral, Chair et Gouffre.
+            constexpr int sans[][3]={{0,1,1},{0,0,1},{1,0,1},{1,0,0},{0,1,0},{0,0,0}};
+            const int i=k==20?0:1+(k-21)%5,v=k==20?0:(k-21)/5;
+            const D3D_SHADER_MACRO choix[]={{"TRIP_kSansAstral",chiffres[sans[i][0]]},
+                {"TRIP_kSansChair",chiffres[sans[i][1]]},{"TRIP_kSansGouffre",chiffres[sans[i][2]]},
+                {"TRIP_kEnferVariante",chiffres[v]},{nullptr,nullptr}};
+            compiler("voilePresences",resultat,"ps_5_0",choix);
+        }
+        return resultat;
+    }
+    PS* utiliser(int k){
+        auto& p=lieux.at(k);
+        if(!p.programme)p.programme=p.preparation.valid()?p.preparation.get():decor(k);
+        return p.programme.Get();
+    }
+    void anticiper(const trip::Etat& e){
+        using namespace std::chrono_literals;
+        int libres=2;
+        for(auto& p:lieux)
+            if(p.preparation.valid()&&p.preparation.wait_for(0s)!=std::future_status::ready)--libres;
+        auto prevoir=[&](int k){
+            if(libres>0&&!lieux[k].demandee()){
+                lieux[k].preparation=std::async(std::launch::async,[this,k]{return decor(k);});
+                --libres;
+            }
+        };
+        if(e.genre!=trip::Genre::Aucun)prevoir(10+cle(e.genre,e.variante));
+        if(e.genre==trip::Genre::Enfer)for(int i=1;i<=5;++i)prevoir(effet(i,e.variante));
+        for(auto g:{trip::Genre::Prisme,trip::Genre::Dub,trip::Genre::Enfer})
+            prevoir(cle(g,trip::lieuVoulu(e,g)));
+        for(int i=1;i<=2;++i)prevoir(effet(i,trip::lieuVoulu(e,trip::Genre::Enfer)));
+    }
+
     Forme maillage(const auto& v){
         if(v.empty())return {};
         D3D11_BUFFER_DESC b{};b.ByteWidth=UINT(sizeof(v[0])*v.size());b.StructureByteStride=sizeof(V);
@@ -155,7 +213,8 @@ struct Rendu::Interne {
         modeles[scene::MeduseAbyssale]=maillage(galerievitree::meduse<Sommet>());
         for(auto i:{scene::ArbreSerre,scene::FougereSerre})modeles[i]=maillage(serre::maillage<Sommet>(i==scene::FougereSerre));
     }
-    Interne(HWND fenetre,const fs::path& ressources):hlsl(ressources/L"HLSL"){
+    HWND fenetreJeu;
+    Interne(HWND fenetre,const fs::path& ressources):hlsl(ressources/L"HLSL"),fenetreJeu(fenetre){
         DXGI_SWAP_CHAIN_DESC desc{};desc.BufferDesc.Format=bgra;desc.BufferCount=2;
         desc.OutputWindow=fenetre;desc.Windowed=TRUE;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.SampleDesc.Count=1;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -197,9 +256,9 @@ struct Rendu::Interne {
         }
         fichiers.preparer(gpu.Get(),ctx.Get(),ressources);
         geometrie(ressources/L"Maillages");
-        compiler("tunnel",tunnel,"vs_5_0");compiler("surface",surface,"ps_5_0");
+        compiler("tunnel",tunnel,"vs_5_0");utiliser(0);
         compiler("objetPixel",objet,"ps_5_0");compiler("cadreVif",cadreVif,"ps_5_0");
-        compiler("voileSommet",triangle,"vs_5_0");compiler("voilePresences",presences,"ps_5_0");
+        compiler("voileSommet",triangle,"vs_5_0");utiliser(20);
         compiler("voileImage",voile,"ps_5_0");compiler("halo",halo,"cs_5_0");
         compiler("tableau",tableau,"vs_5_0");compiler("etalonner",etalonner,"ps_5_0");
         compiler("pixel",pixel,"ps_5_0");
@@ -278,6 +337,7 @@ struct Rendu::Interne {
     }
     void couloir(const Partie& jeu,const fx::Effets& effets,const imagetrip::Tampon& t,bool confort,bool miroir){
         const auto& e=trip::courant();
+        auto* surface=utiliser(cle(e.genre,e.variante));
         const bool relief=imagetrip::relief(e);
         const bool envol=imagetrip::envolPlein(e,confort)||imagetrip::couloirCache(e,confort);
         auto& cible=miroir?reflet:aa?couleurMS:monde;auto& z=miroir?refletZ:aa?zMS:sceneZ;
@@ -335,7 +395,7 @@ struct Rendu::Interne {
             if(miroir&&(mat==scene::Sol||mat==scene::Cadre))continue;
             if(envol&&mat!=scene::Chrome&&mat!=scene::Cadre&&mat!=scene::Bonus&&mat!=scene::Etincelle&&mat!=scene::FondTrip)continue;
             if(mat==scene::Verre||mat==scene::Fissure||mat==scene::ObjetTrip||mat==scene::RideauTrip)continue;
-            if(o.pose.teinte.w>=1.f)tracer(o,surface.Get());
+            if(o.pose.teinte.w>=1.f)tracer(o,surface);
             else if(o.pose.teinte.w>.004f)fondus.push_back(&o);
         }
         std::stable_sort(fondus.begin(),fondus.end(),[](auto u,auto v){return u->pose.centre.z>v->pose.centre.z;});
@@ -345,7 +405,7 @@ struct Rendu::Interne {
             const bool vif=mat==scene::Cadre&&o->pose.matiere.x>0;
             if(plein){
                 ctx->OMSetBlendState(masque.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(profondeur.Get(),0);
-                tracer(*o,surface.Get());
+                tracer(*o,surface);
                 if(vif){
                     ctx->OMSetRenderTargets(0,nullptr,nullptr);
                     if(aa)ctx->ResolveSubresource(copie.texture.Get(),0,couleurMS.texture.Get(),0,hdr);
@@ -355,17 +415,27 @@ struct Rendu::Interne {
                 }
             }
             ctx->OMSetBlendState(melange.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(plein?egale.Get():verre.Get(),0);
-            tracer(*o,vif?cadreVif.Get():surface.Get());
+            tracer(*o,vif?cadreVif.Get():surface);
             if(vif){Lecture* vide=nullptr;ctx->PSSetShaderResources(7,1,&vide);}
         }
         if(!miroir){
+            // Le décor précédent reste dans les espaces où le suivant se construit.
+            if(e.avant!=trip::Genre::Aucun&&(e.avant!=trip::Genre::Enfer||confort)){
+                auto* ciel=utiliser(10+cle(e.avant,e.varianteAvant));
+                ctx->OMSetBlendState(melange.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(egale.Get(),0);
+                for(const auto& o:sc.objets){
+                    const int m=int(o.pose.centre.w);
+                    if((m<=scene::Obstacle||m==scene::Fer||m==scene::Ligne||m==scene::FondTrip)&&o.pose.teinte.w>.004f)
+                        tracer(o,ciel);
+                }
+            }
             ctx->OMSetBlendState(melange.Get(),nullptr,~0u);ctx->OMSetDepthStencilState(verre.Get(),0);
             for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::ObjetTrip)tracer(o,objet.Get());
             ctx->OMSetDepthStencilState(profondeur.Get(),0);
             rencontres.dessiner(ctx.Get(),sc,jeu,confort,w,h);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(tunnel.Get(),nullptr,0);ctx->OMSetDepthStencilState(verre.Get(),0);
-            for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure)tracer(o,surface.Get());
+            for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure)tracer(o,surface);
         }
         delier();if(miroir)ctx->GenerateMips(reflet.vue.Get());
     }
@@ -377,6 +447,7 @@ struct Rendu::Interne {
         dernier=horloge;++num;
         if(!photo.empty())++num; // les poses sont discontinues
         const auto& e=trip::courant();
+        if(IsWindowVisible(fenetreJeu))anticiper(e);
         const bool astral=imagetrip::astral(jeu.enTrip());
         sc.construire(jeu,float(x),float(y),false,confort,&effets,true,true,true,true,true,jeu.essai()!=nullptr,true,&suivi,true);
         jeutrip::dessiner(sc,jeu);jeutrip::viderCouloir(sc,jeu);
@@ -415,7 +486,8 @@ struct Rendu::Interne {
             if(!ouverture.passer(ctx.Get(),e,confort,sc.vue,t,monde.vue.Get(),sceneZ.vue.Get(),air.cible.Get(),w,h)){
                 commencer(UINT(t.feu[2]),UINT(t.feu[3]),triangle.Get(),brume.cible.Get(),nullptr,distance.cible.Get());
                 constante(true,0,sc.vue);constante(true,1,t);
-                peindre(presences.Get(),{sceneZ.vue.Get()});
+                const int v=e.genre==trip::Genre::Enfer?e.variante:e.avant==trip::Genre::Enfer?e.varianteAvant:0;
+                peindre(utiliser(effet(int(imagetrip::genrePresences(e,confort)),v)),{sceneZ.vue.Get()});
                 commencer(w,h,triangle.Get(),air.cible.Get());
                 peindre(voile.Get(),{monde.vue.Get(),sceneZ.vue.Get(),brume.vue.Get(),distance.vue.Get()});
             }

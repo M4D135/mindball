@@ -50,7 +50,7 @@ fs::path ressources() {
     return r;
 }
 struct Essai {
-    bool cache=false,photos=false;
+    bool cache=false,photos=false,pilote=false;
     int largeur=1280,hauteur=720,images=3,scenario=jeutrip::RobotLibre;
     fs::path dossier;
     std::string poses;
@@ -67,7 +67,7 @@ struct Essai {
             if(!std::getenv("TRIP_SECTION"))_putenv_s("TRIP_SECTION","3");
         } else if(action==L"--verifier-demarrage"&&n==2)cache=true;
         else if(action==L"--pilote"&&(n==4||n==5)) {
-            cache=true;scenario=jeutrip::scenario(texte(a[2]).c_str());images=_wtoi(a[3]);
+            cache=pilote=true;scenario=jeutrip::scenario(texte(a[2]).c_str());images=_wtoi(a[3]);
             if(scenario<0||images<1||images>360000)throw std::runtime_error("Scénario ou nombre d'images incorrect.");
             if(n==5)dossier=a[4];
         } else throw std::runtime_error("Paramètres de Trip non reconnus.");
@@ -309,6 +309,10 @@ public:
         const int langue=PRIMARYLANGID(GetUserDefaultUILanguage());
         BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
         boucle.ouvrir(!test.cache,langue==LANG_FRENCH?"fr":langue==LANG_SPANISH?"es":"en",!test.cache&&!animations);
+        // Même point de départ que BandeTrip.hpp. Seul --pilote démarre
+        // directement dans le couloir. --verifier-demarrage garde le film.
+        if(test.pilote&&!std::getenv("TRIP_OUVERTURE"))trip::recommencer(trip::courant());
+        if(test.cache&&!std::getenv("TRIP_TRACE_DX"))_putenv_s("TRIP_TRACE_DX","1");
         // Certains pilotes prennent plusieurs secondes à préparer les programmes.
         // On continue de servir les messages, y compris si la fenêtre se ferme.
         auto futur=std::async(std::launch::async,[this,dossier=ressources()]{

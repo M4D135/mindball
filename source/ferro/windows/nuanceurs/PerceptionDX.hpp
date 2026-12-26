@@ -32,6 +32,7 @@ class PerceptionDX {
     imagetrip::PerceptionCommune commune;
     Image hist[2],sortie;
     unsigned idx=0;
+    std::filesystem::path repertoire;
 
     static void verifier(HRESULT hr,const char* operation) {
         if (FAILED(hr)) throw std::runtime_error(std::string("Perception Direct3D : ")+operation+" ("+std::to_string(hr)+")");
@@ -53,8 +54,13 @@ public:
     void vider() {
         hist[0]={}; hist[1]={}; sortie={}; idx=0; commune={};
     }
-    void preparer(ID3D11Device* appareil,const std::filesystem::path& dossier) {
-        gpu=appareil; vider();
+    void preparer(ID3D11Device* appareil,const std::filesystem::path& dossier,bool differe=false) {
+        gpu=appareil; vider();repertoire=dossier;
+        if(!differe)compilerPasses();
+    }
+private:
+    void compilerPasses(){
+        const auto& dossier=repertoire;
         const auto compiler=[&](const char* n,const char* cible) {
             Ptr<ID3DBlob> code,erreur;
             const auto source=dossier/(std::string(n)+".hlsl");
@@ -93,12 +99,14 @@ public:
         verifier(gpu->CreateRasterizerState(&desc,raster.ReleaseAndGetAddressOf()),"tracé des effets");
     }
 
+public:
     Lecture* passer(ID3D11DeviceContext* ctx,Lecture* scene,const scene::Camera& cam,const imagetrip::Tampon& t,
                     const trip::Etat& e,bool confort,float dt,unsigned image,unsigned w,unsigned h) {
         if (!scene||!w||!h) return scene;
         const bool changer=w!=sortie.largeur || h!=sortie.hauteur || !sortie.lire;
         const auto u=commune.calculer(cam,t,e,confort,dt,image,changer);
         if (!u) return scene;
+        if(!passeImage)compilerPasses();
         if (changer) {
             hist[0]=creer(w/2,h/2); hist[1]=creer(w/2,h/2);
             sortie=creer(w,h); idx=0;

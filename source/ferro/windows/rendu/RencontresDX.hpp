@@ -30,6 +30,7 @@ class RencontresDX {
     std::array<Objet<ID3D11PixelShader>,rencontre::kNombre> programmes;
     std::array<std::future<Code>,rencontre::kNombre> compilations;
     std::filesystem::path racine;
+    bool anticiper=true;
     static void exiger(HRESULT h,const char* nom){
         if(FAILED(h))throw std::runtime_error(std::string("Direct3D, rencontre : ")+nom+" ("+std::to_string(h)+")");
     }
@@ -60,7 +61,8 @@ class RencontresDX {
         return programmes[q].Get();
     }
 public:
-    void preparer(ID3D11Device* device,const std::filesystem::path& dossierHLSL){
+    void preparer(ID3D11Device* device,const std::filesystem::path& dossierHLSL,bool enJeu=true){
+        anticiper=enJeu;
         carte=device;racine=dossierHLSL/"rencontres";
         // Un même cube en bande de 14 sommets pour toutes les rencontres.
         auto vs=compiler(racine/"Butin"/"rcSommet.hlsl","rcSommet","vs_5_0");
@@ -75,14 +77,14 @@ public:
         d.Format=DXGI_FORMAT_UNKNOWN;d.ViewDimension=D3D11_SRV_DIMENSION_BUFFER;
         d.Buffer.NumElements=rencontre::kCibles+1;
         exiger(carte->CreateShaderResourceView(ciblesGPU.Get(),&d,&vue),"vue RcCible");
-        annoncer(rencontre::kButin);
+        if(anticiper)annoncer(rencontre::kButin);
     }
     // L'appelant a lié la cible HDR, la profondeur (LEQUAL, écrite), le mélange
     // prémultiplié et le viewport du monde. Les deux faces du cube sont utiles.
     void dessiner(ID3D11DeviceContext* ctx,const scene::Scene& sc,const Partie& jeu,bool confort,unsigned,unsigned){
         if(!jeu.enTrip())return;
         const auto& a=jeu.jeuTrip().aventure;
-        annoncer(a.quoi);annoncer(a.salle);
+        if(anticiper){annoncer(a.quoi);annoncer(a.salle);}
         jeutrip::projeterRencontres(jeu,sc,confort,[&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
             rencontre::CiblesVue t{};
             const int n=rencontre::preparerCibles(r,s,0,0,plan,t);

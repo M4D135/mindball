@@ -172,6 +172,7 @@ bool cadre(bool confort) {
             };
             VERIFIER(proche(interieur(p), interieur(q)));
             if (confort || basse == 0.f) {
+                VERIFIER(p.teinte.x == q.teinte.x && p.teinte.y == q.teinte.y && p.teinte.z == q.teinte.z);
                 VERIFIER(p.matiere.z == q.matiere.z && p.matiere.w == q.matiere.w);
                 VERIFIER(proche(p.centre.x, q.centre.x) && proche(p.centre.y, q.centre.y));
                 VERIFIER(proche(p.taille.x, q.taille.x) && proche(p.taille.y, q.taille.y));

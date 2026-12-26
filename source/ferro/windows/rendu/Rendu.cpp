@@ -78,7 +78,7 @@ struct Rendu::Interne {
     ComPtr<ID3D11Buffer> constantes[2][11];
     unsigned tailles[2][11]{};
     Image couleurMS,zMS;
-    bool aa=false;
+    bool aa=false,horsEcran=false,filmPret=false;
     Image ecran,monde,sceneZ,reflet,refletZ,air,brume,distance,lum,hud,copie;
     unsigned w=0,h=0,largeur=0,hauteur=0,num=0;
     double dernier=-1;
@@ -215,6 +215,8 @@ struct Rendu::Interne {
     }
     HWND fenetreJeu;
     Interne(HWND fenetre,const fs::path& ressources):hlsl(ressources/L"HLSL"),fenetreJeu(fenetre){
+        horsEcran=!IsWindowVisible(fenetre);
+        tripdx::journalDX("Initialisation");
         DXGI_SWAP_CHAIN_DESC desc{};desc.BufferDesc.Format=bgra;desc.BufferCount=2;
         desc.OutputWindow=fenetre;desc.Windowed=TRUE;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.SampleDesc.Count=1;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -223,7 +225,10 @@ struct Rendu::Interne {
         for(auto type:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
             resultat=D3D11CreateDeviceAndSwapChain(nullptr,type,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 &niveau,1,D3D11_SDK_VERSION,&desc,&chaine,&gpu,nullptr,&ctx);
-            if(SUCCEEDED(resultat))break;
+            if(SUCCEEDED(resultat)){
+                tripdx::journalDX("Peripherique",type==D3D_DRIVER_TYPE_WARP?"WARP":"GPU");
+                break;
+            }
         }
         exiger(resultat,"initialisation");
         ComPtr<IDXGIFactory> usine;
@@ -263,8 +268,10 @@ struct Rendu::Interne {
         compiler("tableau",tableau,"vs_5_0");compiler("etalonner",etalonner,"ps_5_0");
         compiler("pixel",pixel,"ps_5_0");
         if(aa)compiler("profondeurMS",profondeurMS,"ps_5_0");
-        rencontres.preparer(gpu.Get(),hlsl);ouverture.preparer(gpu.Get(),hlsl);
-        perception.preparer(gpu.Get(),hlsl);garde.preparer(gpu.Get(),hlsl);
+        rencontres.preparer(gpu.Get(),hlsl,!horsEcran);
+        if(!horsEcran){ouverture.preparer(gpu.Get(),hlsl);filmPret=true;}
+        perception.preparer(gpu.Get(),hlsl,horsEcran);garde.preparer(gpu.Get(),hlsl);
+        tripdx::journalDX("Rendu pret");
     }
     Image cible(unsigned x,unsigned y,DXGI_FORMAT format=hdr,bool mips=false,bool calcul=false,unsigned echantillons=1){
         Image a;
@@ -447,7 +454,9 @@ struct Rendu::Interne {
         dernier=horloge;++num;
         if(!photo.empty())++num; // les poses sont discontinues
         const auto& e=trip::courant();
-        if(IsWindowVisible(fenetreJeu))anticiper(e);
+        if(!horsEcran&&IsWindowVisible(fenetreJeu))anticiper(e);
+        const auto debut=horsEcran?GetTickCount64():0;
+        if(horsEcran&&(num==1||!photo.empty()))tripdx::journalDX("Image",photo.empty()?"initiale":"capture");
         const bool astral=imagetrip::astral(jeu.enTrip());
         sc.construire(jeu,float(x),float(y),false,confort,&effets,true,true,true,true,true,jeu.essai()!=nullptr,true,&suivi,true);
         jeutrip::dessiner(sc,jeu);jeutrip::viderCouloir(sc,jeu);
@@ -483,7 +492,10 @@ struct Rendu::Interne {
         if(imagetrip::voile(e,astral)&&!jeutrip::dansSalle(jeu)){
             const float part=imagetrip::partPresences(e,confort);
             t.feu[2]=std::max(1.f,std::floor((w/2)*part));t.feu[3]=std::max(1.f,std::floor((h/2)*part));
-            if(!ouverture.passer(ctx.Get(),e,confort,sc.vue,t,monde.vue.Get(),sceneZ.vue.Get(),air.cible.Get(),w,h)){
+            if(!filmPret&&(imagetrip::ouverture(e,confort)||imagetrip::matin(e))){
+                ouverture.preparer(gpu.Get(),hlsl);filmPret=true;
+            }
+            if(!filmPret||!ouverture.passer(ctx.Get(),e,confort,sc.vue,t,monde.vue.Get(),sceneZ.vue.Get(),air.cible.Get(),w,h)){
                 commencer(UINT(t.feu[2]),UINT(t.feu[3]),triangle.Get(),brume.cible.Get(),nullptr,distance.cible.Get());
                 constante(true,0,sc.vue);constante(true,1,t);
                 const int v=e.genre==trip::Genre::Enfer?e.variante:e.avant==trip::Genre::Enfer?e.varianteAvant:0;
@@ -519,7 +531,8 @@ struct Rendu::Interne {
         }
         delier();
         if(!photo.empty()){fichiers.capturer(ecran.texture.Get(),photo);photo.clear();}
-        exiger(chaine->Present(1,0),"présentation");
+        exiger(chaine->Present(horsEcran?0:1,0),"présentation");
+        if(horsEcran&&(num<=20||num%60==0))tripdx::journalDX("Image rendue",std::to_string(num).c_str(),GetTickCount64()-debut);
     }
 };
 Rendu::Rendu(HWND fenetre,const fs::path& ressources):moteur(std::make_unique<Interne>(fenetre,ressources)){}

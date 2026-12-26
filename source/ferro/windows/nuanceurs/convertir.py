@@ -470,8 +470,12 @@ def corriger_tableaux(nom, source):
     return source
 
 def corriger_ouverture(nom, source):
+    if nom in ('ouvertureImage', 'ouvertureLoin'):
+        # Ces fonctions Metal renseignent toutes leurs sorties avant le premier
+        # retour. En HLSL, inout forcerait FXC à lire la valeur absente (X4575).
+        source = re.sub(r'\bfloat ov_(?:lit|plans|reste|devant)\([^)]*\)',
+                        lambda m: m[0].replace('inout ', 'out '), source)
     if nom == 'ouvertureImage':
-        # Le traducteur passe les sorties de ov_lit par inout. FXC lit donc aussi leur valeur initiale.
         source = source.replace('int ms[4];', 'int ms[4] = {0, 0, 0, 0};')
         # FXC évalue les deux côtés de || même au premier tour où a2 vaut -1.
         source = source.replace('a2 < 0 || ds[i] < ds[a2]', 'a2 < 0 || ds[i] < ds[max(a2, 0)]')
@@ -516,6 +520,10 @@ def adapter_fxc(nom, source):
         corps = source[ouverture:fin_bloc+1]
         source = source[:boucle] + ''.join(re.sub(r'\bi\b', str(i), corps) for i in range(2)) + source[fin_bloc+1:]
     if nom == 'surface':
+        # Le lot Direct3D regroupe les matériaux. La variable mat vaut
+        # matiereFixe si elle est définie, sinon elle vient de la pose.
+        source = source.replace('if(matiereFixe==3&&trip.reglages.z>.5f)',
+                                'if(mat==3&&trip.reglages.z>.5f)')
         # Sélectionner la fonction avant le développement des appels par FXC.
         # Les textures, le relief et le ciel proviennent du même décor.
         for fonction, args in [('Envol','regard,envol,retour,temps,bat,mes,pixel'),

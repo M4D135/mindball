@@ -29,7 +29,9 @@ inline void accorderCadre(scene::Scene& sc,float basses,float phase,bool actif){
         axe+=std::copysign(.5f*d,axe-vitre);
         p.taille.x+=debout?d:2.f*d;
         p.taille.y+=debout?2.f*d:d;
-        p.matiere.z=1.f;p.matiere.w=b;
+        // Même teinte sur les deux cartes. La surface mélange 16 % de blanc.
+        const float pulse=b*b/.84f;
+        p.teinte.x+=.055f*pulse;p.teinte.y+=.14f*pulse;p.teinte.z+=.18f*pulse;
     }
 }
 inline void dessiner(scene::Scene& sc,const Partie& jeu){

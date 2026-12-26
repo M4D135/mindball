@@ -1029,7 +1029,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     const float4 arcade=environnement.arcade;
 #ifdef RICOCHEY_TRIP
     // Un obstacle prend la matière du monde où il est (Murs.metal).
-    if(mat==3&&trip.reglages.z>.5f){
+    if(matiereFixe==3&&trip.reglages.z>.5f){
         const float3 vu=tripSolide(v.monde,n,oeilTrip,c.monde.xy,p.centre.xyz,p.taille.xyz,p.angles.xyz*(M_PI_F/180.f),
                                    p.ouvertures[0].cadre.xyz,trip,hdr);
         return half4(half3(vu*p.teinte.a),half(p.teinte.a));
@@ -1734,13 +1734,6 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte=p.teinte.rgb;
     } else if(mat==9||mat==5) {
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
-#ifdef RICOCHEY_TRIP
-        if(mat==5 && p.matiere.z>.5f){
-            // Le reflet suit le grave et retrouve exactement la teinte du verre au repos.
-            const float pulse=saturate(p.matiere.w);
-            teinte+=float3(.055f,.14f,.18f)*pulse*pulse;
-        }
-#endif
         if(mat==9)teinte*=1.f+.24f*battement(environnement.rythme);
 #if defined(RICOCHEY_QA_ONDE_AXIALE)
         if(mat==9&&environnement.sections.w>.001f){

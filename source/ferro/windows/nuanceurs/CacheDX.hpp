@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 #include <array>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -110,13 +111,31 @@ inline void ecrire(const fs::path& nom,const Cle& cle,ID3DBlob* code){
 }
 
 namespace tripdx {
+inline bool traceDX(){
+    static const bool actif=[]{
+        const char* valeur=std::getenv("TRIP_TRACE_DX");
+        return valeur&&*valeur&&*valeur!='0';
+    }();
+    return actif;
+}
+inline void journalDX(const char* etape,const char* nom="",ULONGLONG duree=0){
+    if(!traceDX())return;
+    std::fprintf(stderr,"[Trip DX %llu] %s %s (%llu ms)\n",GetTickCount64(),etape,nom,duree);
+    std::fflush(stderr);
+}
 // Les includes externes ne figurent pas dans la clé. Avec un gestionnaire
 // d'inclusion ou TRIP_CACHE_DX=0, utiliser le compilateur sans cache.
 inline HRESULT WINAPI compilerDX(LPCWSTR fichier,const D3D_SHADER_MACRO* macros,ID3DInclude* inclus,
                                  LPCSTR entree,LPCSTR profil,UINT options,UINT options2,
                                  ID3DBlob** code,ID3DBlob** erreurs){
     using namespace cache_dx;
-    auto compiler=[&]{return D3DCompileFromFile(fichier,macros,inclus,entree,profil,options,options2,code,erreurs);};
+    auto compiler=[&]{
+        const auto debut=GetTickCount64();
+        journalDX("FXC debut",entree?entree:"");
+        const auto r=D3DCompileFromFile(fichier,macros,inclus,entree,profil,options,options2,code,erreurs);
+        journalDX(FAILED(r)?"FXC erreur":"FXC fin",entree?entree:"",GetTickCount64()-debut);
+        return r;
+    };
     const auto base=_wgetenv(L"LOCALAPPDATA");
     const auto mode=std::getenv("TRIP_CACHE_DX");
     if(!fichier||!profil||!entree||!code||inclus||!base||!*base||(mode&&*mode=='0'))return compiler();
@@ -130,7 +149,7 @@ inline HRESULT WINAPI compilerDX(LPCWSTR fichier,const D3D_SHADER_MACRO* macros,
         std::string hex;
         for(BYTE b:cle)for(int i:{b>>4,b&15})hex+="0123456789abcdef"[i];
         nom=std::filesystem::path(base)/L"Ricochey Trip"/L"CacheDX"/(hex+".dxbc");
-        if(lire(nom,cle,code)){if(erreurs)*erreurs=nullptr;return S_OK;}
+        if(lire(nom,cle,code)){journalDX("Cache",entree);if(erreurs)*erreurs=nullptr;return S_OK;}
     }catch(...){return compiler();}
     const HRESULT r=compiler();
     if(SUCCEEDED(r)&&*code)try{ecrire(nom,cle,*code);}catch(...){}

@@ -44,8 +44,46 @@ class Police {
     HFONT police{};
     HFONT initiale{};
     TEXTMETRICW mesures{};
+    bool titre;
+    struct Ligne {
+        std::wstring texte;
+        std::vector<int> pas;
+        int largeur=0;
+    };
+    // ExtTextOut ne rapproche pas les paires de capitales tout seul.
+    // Le centrage et le tracé doivent partager la même avance. Pour les
+    // autres textes, laisser GDI placer les accents et les caractères liés.
+    Ligne composer(std::string_view s) const {
+        Ligne l{unicode(s)};
+        SIZE dim{};
+        const auto& u=l.texte;
+        GetTextExtentPoint32W(dc,u.data(),int(u.size()),&dim);
+        l.largeur=dim.cx;
+        if(!titre||u.size()<2||!std::all_of(u.begin(),u.end(),[](wchar_t c){return c>=L'A'&&c<=L'Z';}))return l;
+        const DWORD n=GetKerningPairsW(dc,0,nullptr);
+        if(!n)return l;
+        std::vector<KERNINGPAIR> paires(n);
+        const auto count=GetKerningPairsW(dc,n,paires.data());
+        if(!count)return l;
+        for(size_t i=1;i<u.size();++i){
+            const auto fin=paires.begin()+count;
+            const auto paire=std::find_if(paires.begin(),fin,[&](const KERNINGPAIR& p){
+                return p.wFirst==u[i-1]&&p.wSecond==u[i];
+            });
+            if(paire==fin||!paire->iKernAmount)continue;
+            if(l.pas.empty()){
+                std::vector<int> cumul(u.size());
+                if(!GetTextExtentExPointW(dc,u.data(),int(u.size()),0,nullptr,cumul.data(),&dim))return l;
+                for(size_t j=u.size()-1;j>0;--j)cumul[j]-=cumul[j-1];
+                l.pas=std::move(cumul);
+            }
+            l.pas[i-1]+=paire->iKernAmount;
+            l.largeur+=paire->iKernAmount;
+        }
+        return l;
+    }
 public:
-    Police(double taille,bool gras){
+    Police(double taille,bool gras):titre(gras){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){
@@ -74,15 +112,13 @@ public:
         if(police)DeleteObject(police);
     }
     Mesure mesurer(std::string_view s) const {
-        auto u=unicode(s);
-        SIZE dim{};
-        GetTextExtentPoint32W(dc,u.data(),int(u.size()),&dim);
-        return {double(dim.cx)/N,double(mesures.tmAscent)/N,double(mesures.tmDescent)/N};
+        return {double(composer(s).largeur)/N,double(mesures.tmAscent)/N,double(mesures.tmDescent)/N};
     }
     void tracer(Image& img,std::string_view s,double x,double base,FLinearColor c) const {
         if(s.empty()||c.A<=0)return;
-        auto u=unicode(s);
-        const auto m=mesurer(s);
+        const auto ligne=composer(s);
+        const auto& u=ligne.texte;
+        const Mesure m{double(ligne.largeur)/N,double(mesures.tmAscent)/N,double(mesures.tmDescent)/N};
         const int px=int(std::floor(x))-2,py=int(std::floor(base-m.haut))-2;
         const int w=int(std::ceil(m.largeur))+6,h=int(std::ceil(m.haut+m.bas))+6;
         BITMAPINFO b{};
@@ -94,7 +130,7 @@ public:
         if(!surface)throw std::runtime_error("Trip : masque de texte indisponible");
         const auto avant=SelectObject(dc,surface);
         RECT aire{0,0,w*N,h*N};
-        ExtTextOutW(dc,int(std::lround((x-px)*N)),int(std::lround((base-py)*N)),ETO_OPAQUE,&aire,u.data(),UINT(u.size()),nullptr);
+        ExtTextOutW(dc,int(std::lround((x-px)*N)),int(std::lround((base-py)*N)),ETO_OPAQUE,&aire,u.data(),UINT(u.size()),ligne.pas.empty()?nullptr:ligne.pas.data());
         GdiFlush();
         const auto* lignes=static_cast<const std::uint8_t*>(masque);
         img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){

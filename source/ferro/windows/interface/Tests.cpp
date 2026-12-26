@@ -1,10 +1,30 @@
 // Exécutable de contrôle séparé. Sur Mac, TRIP_REFERENCE_MAC compare en plus
 // la toile portable à celle de Menu.mm sur la même partie et dans le même état.
 #include "Hud.hpp"
+#include "Toile.hpp"
+#include "../../essai/trip/tests/MainSimulee.hpp"
 #include "../../Partie.hpp"
 #include "../../essai/trip/Avertissement.hpp"
 #include <cassert>
 #include <cstdio>
+
+// Une jauge épaisse doit garder la même transparence en son centre et au
+// premier pixel plein. Les couches suivantes se composent sur la précédente.
+static void verifierAlpha(){
+    ui::toile::Image image;
+    image.ouvrir(100,50,1.);
+    ui::toile::FDrawCanvas c(image,100,50,100,50);
+    const auto alpha=[&](int x,int y){return image.pixels[4*(100*y+x)+3];};
+    c.capsule(10,10,80,10,{0,0,.02f,.55f});
+    assert(alpha(50,10)==140&&alpha(50,15)==140);
+    assert(alpha(50,9)==0&&alpha(50,20)==0);
+    c.Line({{20,32},{80,32}}, {1,1,1,.25f},6);
+    assert(alpha(50,31)==64);
+    image.deposer(50,15,{1,0,0,.5f});
+    assert(alpha(50,15)==198);
+    image.deposer(1,1,{1,1,1,.5f},.5);
+    assert(alpha(1,1)==64);
+}
 
 int main(){
     using namespace ui;
@@ -18,6 +38,11 @@ int main(){
     a.laNuit.heures=3;
     a.laNuit.avance=.25f;
     a.laNuit.souffles=2;
+    rencontre::Rencontre gardien;
+    rencontre::jouer(0,1,1.f,3,[&](const rencontre::Rencontre& r,const rencontre::Boule&,const rencontre::Vitre&){
+        if(!gardien.active()&&r.temps>=4.f)gardien=r;
+    });
+    assert(gardien.active());
     int vues=0;
 #if defined(TRIP_REFERENCE_MAC)
     Menu reference;
@@ -79,10 +104,14 @@ int main(){
             const double x=w*(h>w?220./440.:900./956.),y=h*(h>w?795./956.:31./440.);
             assert(hud.presser(x,y).action==Action::Pause);
             assert(hud.clic(w/2,h/2).action==Action::Aucune);
+            a.boss=gardien;
+            voir(Ecran::Jeu);
+            a.boss={};
             voir(Ecran::Fin);
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Rejouer);
         }
     }
+    verifierAlpha();
     assert(!hud.dessiner(0,0,e,jeu)&&hud.clic(0,0).action==Action::Aucune);
     std::printf("Toile, alpha et navigation : %d vues.\n",vues);
 #if defined(TRIP_REFERENCE_MAC)

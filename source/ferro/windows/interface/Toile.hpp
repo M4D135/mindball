@@ -34,7 +34,9 @@ struct Image {
         pixels.assign(std::size_t(w)*h*4,0);
     }
     void deposer(int x,int y,FLinearColor s,double couverture=1.){
-        const int a=int(std::clamp(couverture*s.A,0.,1.)*255.+.5);
+        // Les distances signées dépassent 1 au milieu d'une jauge ou d'un
+        // trait épais. Un pixel entièrement couvert garde l'alpha de l'encre.
+        const int a=int(std::clamp(couverture,0.,1.)*std::clamp(s.A,0.f,1.f)*255.+.5);
         if(!a)return;
         auto p=pixels.data()+4*(std::size_t(y)*w+x);
         auto canal=[a](float c,unsigned d){return std::uint8_t(int(c*a+.5f)+(d*(255-a)+127)/255);};

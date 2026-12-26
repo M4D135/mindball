@@ -35,7 +35,7 @@ public:
         if (jeu == lib) return;
         file = [NSOperationQueue new]; file.maxConcurrentOperationCount = std::max<NSInteger>(3, NSProcessInfo.processInfo.activeProcessorCount - 3);
         gpu = g; jeu = lib; echantillons = e; variantes = v; debut = CACurrentMediaTime();
-        amorce = nil;
+        amorce = nil; amorceSuspendue = false;
         for (int k = 0; k < Nombre; ++k) { etats[k] = 0; groupes[k] = dispatch_group_create(); }
     }
     // Une vraie partie : elle ne propose que des lieux prêts à être montrés. Les essais, eux, attendent.
@@ -132,6 +132,17 @@ private:
     // du jeu, commande d'écran, horloge ou texture d'historique n'est utilisée.
     void amorcerRecif(id<MTLRenderPipelineState> programme, NSUInteger ech, int matiere, bool melange, bool quitte) {
         std::lock_guard<std::mutex> garde(verrouAmorce);
+        if (amorceSuspendue) return;
+        try {
+            dessinerAmorce(programme, ech, matiere, melange, quitte);
+        } catch (const std::exception& e) {
+            // Le programme est prêt. Laisser le pilote l'initialiser au premier
+            // vrai dessin si la file ou la petite cible privée est indisponible.
+            amorceSuspendue = true;
+            fprintf(stderr, "Récif Metal : amorce interrompue (%s)\n", e.what());
+        }
+    }
+    void dessinerAmorce(id<MTLRenderPipelineState> programme, NSUInteger ech, int matiere, bool melange, bool quitte) {
         if (!amorce) amorce = [gpu newCommandQueue];
         auto cmd = [amorce commandBuffer];
         auto passe = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -254,6 +265,7 @@ private:
     double debut = 0;
     NSOperationQueue* file = nil;
     std::mutex verrouAmorce;
+    bool amorceSuspendue = false;
     id<MTLCommandQueue> amorce = nil;
     std::array<ProgrammesLieu, Enfer + 1> surfaces{};
     id<MTLRenderPipelineState> seulAstral = nil, image = nil, chairs[3][6]{}, scenes[2 * trip::kScenes][2]{};

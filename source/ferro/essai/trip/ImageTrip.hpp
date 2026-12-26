@@ -157,6 +157,11 @@ inline bool envolPlein(const trip::Etat& e, bool confort) {
     return true;
 }
 
+// Le reflet doit disparaître sur les deux cartes dès que le sol n'est plus visible.
+inline bool refletSol(const trip::Etat& e, bool confort) {
+    return !envolPlein(e, confort) && !solNoir(e, confort);
+}
+
 // Pulsation de la basse pour l'image. Prisme bat sur chaque temps ; Dub joue à
 // demi-temps : deux temps de basse par mesure.
 struct Battement { float pulsation = 0, mesure = 0; };

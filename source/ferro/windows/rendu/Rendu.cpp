@@ -268,7 +268,7 @@ struct Rendu::Interne {
             f.Filter=i==3?D3D11_FILTER_MIN_MAG_MIP_POINT:i==1?D3D11_FILTER_ANISOTROPIC:D3D11_FILTER_MIN_MAG_MIP_LINEAR;
             if(i==1||i==2)f.AddressU=D3D11_TEXTURE_ADDRESS_WRAP;
             if(i==1)f.AddressV=D3D11_TEXTURE_ADDRESS_WRAP;
-            f.MaxLOD=D3D11_FLOAT32_MAX;f.MaxAnisotropy=8;f.ComparisonFunc=D3D11_COMPARISON_NEVER;
+            f.MaxLOD=D3D11_FLOAT32_MAX;f.MaxAnisotropy=4;f.ComparisonFunc=D3D11_COMPARISON_NEVER;
             exiger(gpu->CreateSamplerState(&f,&filtres[i]),"filtre");
         }
         fichiers.preparer(gpu.Get(),ctx.Get(),ressources);
@@ -355,7 +355,7 @@ struct Rendu::Interne {
         ctx->PSSetShaderResources(0,UINT(vues.size()),vues.begin());ctx->PSSetShader(ps,nullptr,0);ctx->Draw(n,0);
     }
     void couloir(const Partie& jeu,const fx::Effets& effets,const imagetrip::Tampon& t,
-                 const VolumeCapsule& vision,bool confort,bool miroir){
+                 const VolumeCapsule& vision,bool confort,bool miroir,bool reflets){
         const auto& e=trip::courant();
         auto* surface=utiliser(cle(e.genre,e.variante));
         const bool relief=imagetrip::relief(e);
@@ -366,9 +366,10 @@ struct Rendu::Interne {
         constexpr float noir[4]={.002f,.003f,.008f,1},fond[4]={.013f,.018f,.032f,1};
         ctx->ClearRenderTargetView(cible.cible.Get(),miroir?fond:noir);ctx->ClearDepthStencilView(z.z.Get(),D3D11_CLEAR_DEPTH,1,0);
         const auto& a=fichiers.cartes(sc.textures[0]);const auto& b=fichiers.cartes(sc.textures[1]);
-        Lecture* textures[]={a[0].Get(),b[0].Get(),fichiers.neons(),miroir?fichiers.neons():reflet.vue.Get()};
+        const bool litReflet=reflets&&!miroir;
+        Lecture* textures[]={a[0].Get(),b[0].Get(),fichiers.neons(),litReflet?reflet.vue.Get():fichiers.neons()};
         ctx->PSSetShaderResources(3,4,textures);
-        const V plan{miroir?1.f:0.f,sc.vue.monde.y-3.5f,miroir?0.f:float(w),miroir?0.f:float(h)};
+        const V plan{miroir?1.f:0.f,sc.vue.monde.y-3.5f,litReflet?float(w):0.f,litReflet?float(h):0.f};
         const V fronts[]={sc.reflet.onde,sc.reflet.ondeBis};
         constante(false,2,sc.vue);constante(false,3,plan);constante(false,4,fronts);constante(false,5,sc.reflet.rythme);
         constante(false,8,vision);constante(false,9,sc.reflet.pulsation);constante(false,10,t);
@@ -499,7 +500,9 @@ struct Rendu::Interne {
         imagetrip::cloisons(t,sc,jeu.jeuTrip());jeutrip::signaler(t,jeu);
         if(portesCache.size()>64)portesCache.clear();
         const auto vision=volumeCouloir(sc,effets,e,confort);
-        couloir(jeu,effets,t,vision,confort,true);couloir(jeu,effets,t,vision,confort,false);
+        const bool reflets=imagetrip::refletSol(e,confort);
+        if(reflets)couloir(jeu,effets,t,vision,confort,true,reflets);
+        couloir(jeu,effets,t,vision,confort,false,reflets);
         if(aa){
             ctx->ResolveSubresource(monde.texture.Get(),0,couleurMS.texture.Get(),0,hdr);
             // Metal utilise le premier échantillon de profondeur pour les présences et le garde-fou.

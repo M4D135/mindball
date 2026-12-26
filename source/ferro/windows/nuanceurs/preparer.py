@@ -79,6 +79,7 @@ def traiter(p, fxc, verifier):
         code = data[:-32]
         if (len(code) < 32 or code[:4] != b"DXBC" or len(code) > 32*1024*1024
                 or struct.unpack_from("<I", code, 24)[0] != len(code)
+                or not 0 < struct.unpack_from("<I", code, 28)[0] <= (len(code) - 32) // 4
                 or data[-32:] != sha256(ident + code).digest()):
             raise ValueError(f"Programme préparé invalide : {fichier}")
         return len(code)

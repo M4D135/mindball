@@ -3861,8 +3861,7 @@ struct PorteGPU {
                 &&!bancVolume
 #endif
 #ifdef RICOCHEY_TRIP
-                &&!imagetrip::envolPlein(trip::courant(),etat.confort) // plus de sol à faire briller
-                &&!imagetrip::solNoir(trip::courant(),etat.confort)
+                &&imagetrip::refletSol(trip::courant(),etat.confort)
 #endif
                 ;
             const float solY=sceneJeu.vue.monde.y-3.5f;

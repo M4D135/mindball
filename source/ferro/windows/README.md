@@ -1,6 +1,6 @@
 # Trip sous Windows x64
 
-Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La première ouverture peut prendre du temps pendant la compilation. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
+Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
 
 La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
@@ -45,4 +45,14 @@ python3 windows/parite.py comparer images-mac images-pc > differences.json
 
 La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
 
-Les programmes de rendu sont spécialisés par décor et préparés en arrière-plan. Le premier démarrage compile le code Direct3D. Les lancements suivants réutilisent les programmes compilés du dossier `%LOCALAPPDATA%\Ricochey Trip\CacheDX`. Les changements du code, des variantes et du compilateur invalident automatiquement les entrées concernées. Définir `TRIP_CACHE_DX=0` pour contrôler un démarrage sans cache.
+Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
+
+```powershell
+$hlsl = 'C:\trip-pc\ressources\HLSL'
+$fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$fxc) { throw 'SDK Windows introuvable' }
+py -3 windows/nuanceurs/preparer.py $hlsl --fxc $fxc.FullName
+py -3 windows/nuanceurs/preparer.py $hlsl --verifier
+```
+
+Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Ricochey Trip\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Trip-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.

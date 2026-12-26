@@ -1,0 +1,37 @@
+"""Réutilise uniquement les ressources communes du paquet publié sur Mac."""
+from hashlib import sha256
+from pathlib import Path
+import plistlib
+import re
+import sys
+import zipfile
+
+archive, dossier = map(Path, sys.argv[1:])
+contenu = dossier / "Contents"
+ressources = contenu / "Resources"
+trip = Path(__file__).resolve().parents[1] / "essai/trip"
+construction = (trip / "construire.sh").read_text(encoding="utf-8")
+version = {}
+for k in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion"):
+    version[k] = re.search(rf"<key>{k}</key><string>([^<]+)</string>", construction)[1]
+entete = 'Trip.app/Contents/Resources/'
+fichiers = {}
+with zipfile.ZipFile(archive) as z:
+    for info in z.infolist():
+        if info.is_dir() or not info.filename.startswith(entete):
+            continue
+        nom = info.filename[len(entete):]
+        if (nom in {"Neons.rgba16f", "MENTIONS.txt", "Pont-R01.jpg"}
+                or nom.startswith(("Maillages/", "Surfaces/"))):
+            if nom in fichiers or info.file_size > 16 * 1024**2 or len(fichiers) >= 75:
+                raise ValueError(nom)
+            fichiers[nom] = z.read(info)
+somme = sha256(b"".join(n.encode() + b"\0" + sha256(fichiers[n]).digest() for n in sorted(fichiers)))
+if len(fichiers) != 75 or somme.hexdigest() != "d6e97a2862c7bee9149c7d01a486b0464d5a6899bedc67af5e98c79bddd4c6ee":
+    raise ValueError("Ressources différentes de la référence. Reconstruire depuis le Mac.")
+for nom, donnees in fichiers.items():
+    f = ressources / nom
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(donnees)
+(contenu / "Info.plist").write_bytes(plistlib.dumps(version))
+print(len(fichiers), "ressources identiques à la référence Mac")

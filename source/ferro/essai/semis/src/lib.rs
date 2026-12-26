@@ -9,6 +9,7 @@ pub mod grille;
 pub mod image;
 pub mod interface;
 pub mod matiere;
+pub mod murs;
 pub mod niveaux;
 pub mod pilote;
 pub mod salle;

@@ -1,4 +1,4 @@
-name: Trip 0.2.5 build 9 sur Mac et Windows
+name: Trip 0.2.6 build 10 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -75,9 +75,11 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app"
           cargo build --lib --locked --offline --release --manifest-path essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/semis" --target x86_64-pc-windows-gnu
-          x86_64-w64-mingw32-clang++ -std=c++20 -ffp-contract=off -O2 -static essai/trip/tests/Bonus.cpp "$RUNNER_TEMP/semis/x86_64-pc-windows-gnu/release/libsemis.a" -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$RUNNER_TEMP/bonus.exe"
+          for test in Bonus Trip Secrets; do
+            x86_64-w64-mingw32-clang++ -std=c++20 -ffp-contract=off -O2 -static "essai/trip/tests/$test.cpp" "$RUNNER_TEMP/semis/x86_64-pc-windows-gnu/release/libsemis.a" -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$RUNNER_TEMP/test-$test.exe"
+          done
           cd "$RUNNER_TEMP"
-          tar cf pc.tar Trip bonus.exe
+          tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe
       - uses: actions/upload-artifact@v4
         with:
           name: controle-intermediaire
@@ -106,8 +108,10 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\bonus.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($nom in 'Bonus','Trip','Secrets') {
+            & ".\test-$nom.exe"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           foreach ($lot in Get-ChildItem 'programmes-*.tar') {
             tar xf $lot.FullName
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -174,7 +178,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.2.5-build9
+          name: Trip-Windows-x64-0.2.6-build10
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -211,11 +215,11 @@ jobs:
             banc banc-produits
             banc banc-matiere
             banc banc-murs 4 1200 1
-            xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 source/ferro/essai/trip/tests/Trip.cpp -o "$RUNNER_TEMP/prise"
-            "$RUNNER_TEMP/prise"
+            for test in Bonus Trip Secrets; do
+              xcrun clang++ -std=c++20 -ffp-contract=off -O2 -mmacosx-version-min=15.0 "source/ferro/essai/trip/tests/$test.cpp" "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/test-$test"
+              "$RUNNER_TEMP/test-$test"
+            done
             banc banc-prise 36 300
-            xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 source/ferro/essai/trip/tests/Bonus.cpp "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/bonus"
-            "$RUNNER_TEMP/bonus"
             cargo test --offline --locked --release --manifest-path source/ferro/essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/mac/semis/target"
           )
       - name: Vérifier la disponibilité de Metal pour la comparaison

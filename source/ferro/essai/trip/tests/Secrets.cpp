@@ -1,4 +1,4 @@
-// xcrun clang++ -std=c++20 -O1 tests/Secrets.cpp -o essai && ./essai
+// xcrun clang++ -std=c++20 -O1 tests/Secrets.cpp "$SEMIS/libsemis.a" -o essai && ./essai
 #include "../Secrets.hpp"
 #include <cstdio>
 #include <initializer_list>

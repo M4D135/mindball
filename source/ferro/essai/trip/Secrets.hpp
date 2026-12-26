@@ -16,35 +16,29 @@ inline constexpr Nom kNoms[kSecrets] = {
 
 // Haut, haut, bas, bas, gauche, droite, gauche, droite, B, A.
 enum Touche { Haut, Bas, Gauche, Droite, B, A, Autre };
+static_assert(Haut == 0 && Bas == 1 && Gauche == 2 && Droite == 3 && B == 4 && A == 5 && Autre == 6);
+struct Secousse;
+struct Renvois;
+extern "C" bool trip_code(int& position, int touche);
+extern "C" bool trip_secousse(Secousse&, float x, float dt);
+extern "C" void trip_series(Renvois&, float ex, float ey, float demi, float x, float y);
+
 struct Clavier {
     int ou = 0;
-    bool frappe(Touche t) {
-        static constexpr Touche suite[10] = {Haut, Haut, Bas, Bas, Gauche, Droite, Gauche, Droite, Touche::B, Touche::A};
-        if (t == suite[ou]) { if (++ou < 10) return false; ou = 0; return true; }
-        ou = t == Haut ? (ou == 2 ? 2 : 1) : 0; return false; // trois fois haut : les deux derniers comptent
-    }
+    bool frappe(Touche t) { return trip_code(ou, t); }
 };
-// La table qu'on secoue : six allers et retours francs, chacun en moins de 0,38 s.
 struct Secousse {
-    float extreme = 0, depuis = 9; int sens = 0, coups = 0;
-    bool pas(float x, float dt) {
-        depuis += dt;
-        if (!sens) { sens = 1; extreme = x; return false; }
-        if ((x - extreme) * float(sens) > 0) { extreme = x; return false; }
-        if ((extreme - x) * float(sens) < 55.f) return false;
-        coups = depuis < .38f ? coups + 1 : 1; depuis = 0; sens = -sens; extreme = x;
-        if (coups < 6) return false;
-        coups = 0; return true;
-    }
+    float extreme = 0, depuis = 9;
+    int sens = 0, coups = 0;
+    bool pas(float x, float dt) { return trip_secousse(*this, x, dt); }
 };
-// Les renvois : plein cœur quand la boule tombe au milieu de la vitre ; immobile quand la vitre n'a pas bougé depuis le précédent.
-inline constexpr float kPleinCoeur = .34f, kImmobile = 4.f; // part de la demi-vitre ; cm
 struct Renvois {
-    int coeurs = 0, immobiles = 0; float vx = 1e9f, vy = 1e9f;
-    void renvoi(float ex, float ey, float demi, float x, float y) { // ex, ey : la boule depuis le milieu de la vitre ; x, y : la vitre
-        coeurs = std::fmax(std::fabs(ex), std::fabs(ey)) < kPleinCoeur * demi ? coeurs + 1 : 0;
-        immobiles = std::hypot(x - vx, y - vy) < kImmobile ? immobiles + 1 : 0; vx = x; vy = y;
+    int coeurs = 0, immobiles = 0;
+    float vx = 1e9f, vy = 1e9f;
+    void renvoi(float ex, float ey, float demi, float x, float y) {
+        trip_series(*this, ex, ey, demi, x, y);
     }
     void rate() { coeurs = immobiles = 0; }
 };
+static_assert(sizeof(Secousse) == 16 && sizeof(Renvois) == 16);
 } // namespace secret

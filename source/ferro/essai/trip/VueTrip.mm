@@ -518,10 +518,17 @@ static NSCursor* flecheVide(){
     }
     // 2 pendant un envol : il se pose dans le Dub, sans repasser par le couloir nu.
     {
-        scenarioTrip=jeutrip::RobotDub;robotEssai=YES;
+        scenarioTrip=jeutrip::RobotPrisme;robotEssai=YES;
         touche(15,@"r");tourner(trip::kSortieCourte+.1);touche(18,@"&");
-        for(int i=0;i<60*180&&e.phase!=P::Envol;++i)[self drawInMTKView:self];
+        for(int i=0;i<60*180&&e.phase!=P::Envol;++i){
+            // Une prise latérale au deuxième palier peut changer le monde.
+            // Revenir au Prisme par la vraie commande avant d'essayer le vol.
+            if(e.phase==P::Montee&&e.genre!=G::Prisme&&partie.jeuTrip().aucunObjet()&&
+               !partie.jeuTrip().aventure.occupe())touche(18,@"&");
+            [self drawInMTKView:self];
+        }
         dire("un envol de Prisme, pour la touche 2",e.phase==P::Envol&&e.genre==G::Prisme);
+        scenarioTrip=jeutrip::RobotDub;
         touche(19,@"é");tourner(.1);
         dire("2 pendant un envol fait venir le Dub",partie.jeuTrip().objets[0].genre==G::Dub);
         bool couloir=false,pose=false;

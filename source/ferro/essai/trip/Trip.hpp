@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 
 namespace trip {
 
@@ -121,196 +122,48 @@ inline constexpr Produit produit(Genre g, int variante) {
     return g == Genre::Dub ? Produit::Herbe : g == Genre::Enfer ? Produit::Datura
          : variante == 2 ? Produit::Champignons : variante == 3 ? Produit::Neon : Produit::Buvard;
 }
-// Le podium d'ouverture donne le choix entre Prisme et la feuille. La première
-// feuille mène à Kingston, le premier bad trip à l'asile. Chaque famille parcourt
-// ensuite ses propres lieux sans répéter deux fois de suite le même produit Prisme.
-inline int lieuVoulu(const Etat& e, Genre g) {
-    const int n = kTableaux[int(g)], visite = e.visites[size_t(g)];
-    const int debut = (e.decalage % n + n) % n;
-    if (e.lieuImpose || g == Genre::Aucun) return (debut + visite) % n;
-    if (g == Genre::Dub || g == Genre::Enfer) return (2 + visite) % n;
-    constexpr int suivant[] = {2,3,1,0}; // Palais, Forêt, Récif, Néon
-    int v = debut;
-    for (int i = 0; i < visite % 4; ++i) v = suivant[v];
-    return v;
+// Le moteur C++ conserve le même état pour le rendu et le son. La progression
+// et les ondes évoluent directement dans cet état dans semis/src/progression.rs.
+static_assert(sizeof(Front) == 20 && sizeof(Etat) == 268 && alignof(Etat) == 4);
+static_assert(offsetof(Etat, visites) == 68 && offsetof(Etat, penombre) == 92 &&
+              offsetof(Etat, scene) == 112 && offsetof(Etat, horloge) == 156 &&
+              offsetof(Etat, gardien) == 184 && offsetof(Etat, fronts) == 188);
+extern "C" {
+    int trip_lieuVoulu(const Etat&, int);
+    void trip_atterrir(Etat&, int, int);
+    bool trip_derniere(const Etat&);
+    bool trip_prendre(Etat&, int, float, float, float, int);
+    float trip_mainTendue(const Etat&);
+    float trip_renvoisVoulus(const Etat&);
+    float trip_dureeVoulue(const Etat&);
+    int trip_ratesPermis(const Etat&);
+    bool trip_renvoi(Etat&, float, float, float);
+    void trip_elancer(Etat&, float);
+    void trip_rate(Etat&, float, float, float);
+    float trip_choseVisee(const Etat&);
+    bool trip_lanterne(const Etat&);
+    void trip_pas(Etat&, float);
 }
+inline int lieuVoulu(const Etat& e, Genre g) { return trip_lieuVoulu(e, int(g)); }
 // Les disponibilités servent à la mise en jeu, jamais à modifier un objet en vol.
 inline std::array<std::atomic<unsigned>, 4>& lieuxPrets() { static std::array<std::atomic<unsigned>, 4> p{~0u, ~0u, ~0u, ~0u}; return p; }
 inline bool lieuPret(Genre g, int v) { return (lieuxPrets()[size_t(g)].load() & (1u << v)) != 0; }
 inline int lieuSuivant(const Etat& e, Genre g) { return lieuVoulu(e, g); }
-
-namespace detail {
-inline void ranger(Etat& e) { // le front le plus ancien a tout dépassé
-    e.base = e.fronts[0].vers;
-    for (int i = 1; i < kFronts; ++i) e.fronts[i - 1] = e.fronts[i];
-    e.fronts[kFronts - 1] = {};
-}
-inline void emettre(Etat& e, float x, float y, float z, float vers) {
-    if (e.fronts[kFronts - 1].rayon >= 0) ranger(e);
-    for (auto& f : e.fronts) if (f.rayon < 0) { f = {x, y, z, 0.f, vers}; return; }
-}
-inline bool calme(const Etat& e) { return e.niveau == 0 && e.base == 0 && e.fronts[0].rayon < 0; }
-// Le niveau du dernier monde installé, ou de celui que la dernière onde installe : lui seul bouge entre deux ondes.
-inline float& dernier(Etat& e) {
-    for (int i = kFronts - 1; i >= 0; --i) if (e.fronts[i].rayon >= 0) return e.fronts[i].vers;
-    return e.base;
-}
-// Un nouveau palier, montré par une onde.
-inline void onde(Etat& e, float x, float y, float z, float palier, float elan) {
-    e.palier = palier; e.elan = elan; e.monte = kMonte * elan; e.palierDepuis = 0; e.niveau = palier + e.monte;
-    emettre(e, x, y, z, e.niveau);
-}
-inline void commencer(Etat& e, Genre g, int lieu = -1) {
-    e.genre = e.dernier = g; e.variante = lieu < 0 ? lieuVoulu(e, g) : lieu; e.delire = (e.visites[size_t(g)] + e.decalage / 4) % kDelires; ++e.visites[size_t(g)];
-    e.gardien = e.gardiens ? Gardien::Attendu : Gardien::Non;
-}
-}
-
-// On se pose : le trip g est déjà là, au niveau kNiveauPose, sous le ciel de l'ancien, qui se retire.
-inline void atterrir(Etat& e, Genre g, int lieu = -1) {
-    e.avant = e.genre; e.varianteAvant = e.variante; e.delireAvant = e.delire;
-    detail::commencer(e, g, lieu); e.temps = 0;
-    e.phase = Phase::Montee; e.palier = e.niveau = e.base = kNiveauPose;
-    e.elan = e.monte = 0; e.palierDepuis = e.depuisPas = 0; e.ratesDeSuite = 0;
-    e.fronts = {}; e.retour = 1e-4f; e.presence = 0; e.effroi = -1;
-    ++e.voyages;
-}
-
-inline bool derniere(const Etat& e) { return e.aube > 0 && e.voyages + 1 >= e.aube; } // le dernier trip de la nuit : son vol mène à l'aube
-
-// Objet attrapé au point (x,y,z) de la vitre. Rend faux s'il ne peut pas être pris.
+inline void atterrir(Etat& e, Genre g, int lieu = -1) { trip_atterrir(e, int(g), lieu); }
+inline bool derniere(const Etat& e) { return trip_derniere(e); }
 inline bool prendre(Etat& e, Genre g, float x, float y, float z, int lieu = -1) {
-    if (g == Genre::Aucun || e.sortie < 1.f || e.phase == Phase::Retour || e.phase == Phase::Fin) return false;
-    if (lieu < -1 || lieu >= kTableaux[int(g)] || e.gardien == Gardien::La) return false;
-    if (e.phase == Phase::Envol && derniere(e)) return false;
-    if (e.phase == Phase::Envol) { atterrir(e, g, lieu); return true; }
-    const bool neuf = e.phase != Phase::Montee;
-    if (neuf && e.genre != Genre::Aucun && !detail::calme(e)) return false;
-    if (!neuf && lieu >= 0 && (e.genre != g || e.variante != lieu)) {
-        // Bifurcation prise en plein jeu : l'onde part du vrai impact, le
-        // rythme et les règles changent. La progression du palier est conservée.
-        if (e.avant != Genre::Aucun || e.gardien == Gardien::Fait) return false;
-        detail::commencer(e, g, lieu);
-        e.temps = e.depuisPas = 0; e.effroi = -1; e.presence = 0;
-        e.fronts = {}; e.base = 0;
-        detail::emettre(e, x, y, z, e.niveau);
-        return true;
-    }
-    if (!neuf && e.genre != g) return false;
-    if (neuf) { detail::commencer(e, g, lieu); e.temps = 0; e.ratesDeSuite = 0; }
-    e.phase = Phase::Montee; e.depuisPas = 0;
-    detail::onde(e, x, y, z, neuf ? 1.f : std::min(kSommet - 1.f, e.palier + 1.f), 0.f);
-    return true;
+    return trip_prendre(e, int(g), x, y, z, lieu);
 }
-
-inline float mainTendue(const Etat& e) { return std::clamp((e.peine - kPeine) / kPeinePleine, 0.f, 1.f); }
-inline float renvoisVoulus(const Etat& e) { return (e.voyages == 0 ? kRenvoisPremier : kRenvois) / (1.f + mainTendue(e)); }
-inline float dureeVoulue(const Etat& e) { return (e.voyages == 0 ? kDureePalierPremier : kDureePalier) * (1.f - .4f * mainTendue(e)); }
-// Combien de ratés d'affilée défont un niveau : deux, trois pour perdre le trip lui-même, et un de plus quand la main est tendue.
-inline int ratesPermis(const Etat& e) { return 2 + (e.palier <= 1.f) + (mainTendue(e) >= .5f); }
-// Vrai renvoi sur la vitre (jamais le service ni la colle). Rend vrai si une onde part, ou si la lumière revient.
-inline bool renvoi(Etat& e, float x, float y, float z) {
-    ++e.renvois; e.ratesDeSuite = 0;
-    if (e.phase == Phase::Penombre) { e.phase = Phase::Sobre; return true; }
-    if (e.phase != Phase::Montee || e.depuisPas < kRepos || e.gardien == Gardien::La) return false;
-    e.depuisPas = 0;
-    e.elan = std::min(1.f, e.elan + 1.f / renvoisVoulus(e));
-    if (e.elan < .999f || e.palierDepuis < dureeVoulue(e)) return false;
-    if (e.palier + 1.f >= kSommet && e.gardien == Gardien::Attendu) { e.gardien = Gardien::La; return false; }
-    detail::onde(e, x, y, z, std::min(kSommet, e.palier + 1.f), 0.f);
-    if (e.palier >= kSommet) { e.phase = Phase::Envol; e.envol = 0; e.peine = 0; }
-    return true;
-}
-// Un anneau franchi donne de l'élan ; il ne fait jamais partir l'onde lui-même.
-inline void elancer(Etat& e, float part) { if (e.phase == Phase::Montee) e.elan = std::min(1.f, e.elan + part); }
-
-// Boule manquée, au point où elle a traversé le plan de la vitre.
-inline void rate(Etat& e, float x, float y, float z) {
-    ++e.rates;
-    switch (e.phase) {
-        case Phase::Montee:
-            if (e.gardien == Gardien::La) break; // c'est lui qui compte les coups
-            if (e.genre == Genre::Enfer) e.effroi = 0;
-            e.depuisPas = 0;
-            if (++e.ratesDeSuite < ratesPermis(e)) { e.elan = std::max(0.f, e.elan - kPerte * (1.f - .6f * mainTendue(e))); break; } // le monde recule un peu, sans onde
-            e.ratesDeSuite = 0;
-            if (e.palier > 1.f) detail::onde(e, x, y, z, e.palier - 1.f, kElanGarde);
-            else { detail::onde(e, x, y, z, 0.f, 0.f); e.phase = Phase::Sobre; }
-            break;
-        case Phase::Sobre: e.phase = Phase::Penombre; break;
-        case Phase::Penombre: e.phase = Phase::Fin; e.fin = 0; break;
-        default: break; // envol, retour : rien à perdre
-    }
-}
-
-// La Chose du fond d'Enfer : la place que le niveau lui donne.
-inline float choseVisee(const Etat& e) { // 0 : tout au fond, invisible ; 1 : contre la vitre
-    if (e.genre != Genre::Enfer) return 0.f;
-    if (e.phase == Phase::Envol || e.phase == Phase::Retour) return 1.f;
-    return e.phase == Phase::Montee ? std::clamp((e.niveau - 1.f) / 4.f, 0.f, 1.f) : 0.f;
-}
-namespace detail {
-// Elle n'avance que quand la boule ne l'éclaire pas. Après un raté elle est
-// contre la vitre dans le noir, y reste un instant quand la lumière revient, puis recule.
-inline void bougerChose(Etat& e, float dt) {
-    float vers = choseVisee(e), vite = .45f;
-    if (e.effroi >= 0) {
-        e.effroi += dt;
-        if (e.effroi < kNoir + .45f) { vers = 1.f; vite = 12.f; } else vite = 1.1f;
-        if (e.effroi > kEffroi) e.effroi = -1;
-    } else if (vers > e.presence && e.eclairee) return;
-    e.presence += std::clamp(vers - e.presence, -(e.effroi >= 0 ? 1.1f : .9f) * dt, vite * dt);
-}
-}
-
-inline bool lanterne(const Etat& e) { // la boule est la seule lumière du couloir
-    return e.genre == Genre::Enfer && e.phase == Phase::Montee;
-}
-
-inline void pas(Etat& e, float dt) {
-    e.horloge += dt;
-    if (e.sortie < 1.f) { // il n'est pas encore là : rien d'autre ne bouge
-        e.sortie = std::min(1.f, e.sortie + dt * (e.passee ? 1.f / kSortiePassee : e.sortie < kChezLui ? kChezLui / kDureeChezLui : (1.f - kChezLui) / kDureeSortie));
-        return;
-    }
-    e.temps += dt; e.depuisPas += dt;
-    if (e.gardien != Gardien::La && (e.phase == Phase::Montee || ((e.phase == Phase::Sobre || e.phase == Phase::Penombre) && e.dernier != Genre::Aucun))) e.peine += dt;
-    for (auto& f : e.fronts) if (f.rayon >= 0) f.rayon += kVitesseOnde * dt;
-    while (e.fronts[0].rayon > kPortee) detail::ranger(e);
-    const float sombre = e.phase == Phase::Penombre || (e.phase == Phase::Fin && !e.matin) ? 1.f : 0.f; // au petit jour, rien ne s'éteint
-    e.penombre += (sombre - e.penombre) * (1.f - std::exp(-dt / .35f));
-    detail::bougerChose(e, dt);
-    e.lueur += std::clamp((lanterne(e) ? 1.f : 0.f) - e.lueur, -dt / .8f, dt / .5f);
-    e.feu = e.boule ? std::min(1.f, e.feu + dt / .7f) : 0.f;
-    e.nuit += std::clamp((e.genre == Genre::Enfer && (e.phase == Phase::Montee || e.phase == Phase::Envol) ? 1.f : 0.f) - e.nuit, -dt / .9f, dt / .5f);
-    if (e.phase == Phase::Fin) e.fin = std::min(1.f, e.fin + dt / (e.matin ? kMatin : kFin));
-    if (e.phase == Phase::Montee) { // entre deux ondes, le monde monte avec l'élan
-        e.palierDepuis += dt;
-        e.monte += std::clamp(kMonte * e.elan - e.monte, -kMonteTombe * dt, kMonteVite * dt);
-        e.niveau = e.palier + e.monte; detail::dernier(e) = e.niveau;
-    }
-    if (e.phase == Phase::Envol) {
-        e.envol += dt / dureeEnvol(e.genre);
-        if (e.envol >= 1.f) {
-            e.envol = 1.f;
-            if (derniere(e)) { e.phase = Phase::Fin; e.fin = 0; e.matin = true; }
-            else { e.retour = 0; e.phase = Phase::Retour; }
-        }
-    } else if (e.avant != Genre::Aucun) { // il se pose : l'ancien ciel continue sa route en se retirant
-        e.envol = std::min(1.f, e.envol + dt / dureeEnvol(e.avant));
-        e.retour += dt / dureePose(e.avant);
-        if (e.retour >= 1.f) { e.envol = e.retour = 0; e.avant = Genre::Aucun; e.varianteAvant = 0; }
-    } else if (e.phase == Phase::Retour) {
-        e.retour += dt / kRetour;
-        if (e.retour >= 1.f) {
-            Etat n; // le couloir est sobre ; seuls les comptes, l'horloge et le chemin continuent
-            n.voyages = e.voyages + 1; n.renvois = e.renvois; n.rates = e.rates; n.penombre = e.penombre;
-            n.horloge = e.horloge; n.chemin = e.chemin; n.sortie = 1; n.visites = e.visites; n.decalage = e.decalage; n.lieuImpose = e.lieuImpose; n.gardiens = e.gardiens; n.aube = e.aube; n.scene = e.scene; n.dernier = e.dernier;
-            e = n;
-        }
-    }
-    if (e.phase != Phase::Montee && e.phase != Phase::Envol && e.phase != Phase::Retour && detail::calme(e)) e.genre = Genre::Aucun;
-}
+inline float mainTendue(const Etat& e) { return trip_mainTendue(e); }
+inline float renvoisVoulus(const Etat& e) { return trip_renvoisVoulus(e); }
+inline float dureeVoulue(const Etat& e) { return trip_dureeVoulue(e); }
+inline int ratesPermis(const Etat& e) { return trip_ratesPermis(e); }
+inline bool renvoi(Etat& e, float x, float y, float z) { return trip_renvoi(e, x, y, z); }
+inline void elancer(Etat& e, float part) { trip_elancer(e, part); }
+inline void rate(Etat& e, float x, float y, float z) { trip_rate(e, x, y, z); }
+inline float choseVisee(const Etat& e) { return trip_choseVisee(e); }
+inline bool lanterne(const Etat& e) { return trip_lanterne(e); }
+inline void pas(Etat& e, float dt) { trip_pas(e, dt); }
 
 inline void recommencer(Etat& e) { const bool g = e.gardiens; const int a = e.aube, s = e.scene, d = e.decalage; const bool fixe = e.lieuImpose; e = {}; e.lieuImpose = fixe; e.gardiens = g; e.aube = a; e.scene = s; e.decalage = d; } // directement dans le couloir (essais, photos)
 // Départ d'une partie : par la sortie du corps, plus courte quand on recommence.

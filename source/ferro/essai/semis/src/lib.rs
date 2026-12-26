@@ -13,7 +13,9 @@ pub mod murs;
 pub mod niveaux;
 pub mod pilote;
 pub mod prises;
+pub mod progression;
 pub mod salle;
+pub mod secrets;
 
 #[cfg(test)]
 mod essais;

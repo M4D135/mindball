@@ -408,7 +408,8 @@ static float3 pc_trouvailles(float3 col, thread const pc_Vue& k, float3 oeil, co
     if (disco > 0.003f) { // la lumière d'une boule à facettes, pendue devant : ses taches glissent sur les parois
         float3 d = normalize(k.pos - float3(0.f, -90.f, oeil.z + 820.f)); d.xz = pc_tourne(d.xz, k.th * (t.confort > 0.5f ? 0.10f : 0.30f));
         const float lat = asin(clamp(d.y, -1.f, 1.f)) * 7.f, rang = floor(lat), nb = max(4.f, round(44.f * cos((rang + 0.5f) / 7.f))), lon = (atan2(d.z, d.x) / 6.2831853f + 0.5f) * nb;
-        const float2 g = float2(fract(lon), fract(lat)) - 0.5f; const float h = pc_hasard(float2(floor(lon), rang)), tache = 1.f - smoothstep(mauvais ? 0.08f : 0.20f, mauvais ? 0.40f : 0.36f, length(g));
+        // Une facette garde la même couleur sur les deux moteurs, même quand son reflet glisse.
+        const float2 g = float2(fract(lon), fract(lat)) - 0.5f; const float h = mc_h(int2(int(floor(lon)), int(rang))), tache = 1.f - smoothstep(mauvais ? 0.08f : 0.20f, mauvais ? 0.40f : 0.36f, length(g));
         const float3 teinte = mix(float3(1.f, 0.96f, 0.88f), pc_arcEnCiel(h + k.th * 0.03f), 0.80f);
         const float recu = mauvais ? 0.014f + 2.4f * min(l, 0.10f) + 0.70f * clamp(l - 0.10f, 0.f, 0.6f) : 0.10f + 1.15f * min(l, 0.7f);
         col = col * (1.f - (mauvais ? 0.15f : 0.42f) * disco) + teinte * tache * recu * disco * step(0.12f, h);

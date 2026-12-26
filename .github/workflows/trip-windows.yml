@@ -39,7 +39,7 @@ jobs:
               foreach ($matin in @(0,1)) {
                 Write-Host "Début $nom scène $scene sortie $matin"
                 $debut = Get-Date
-                $messages = & $fxc.FullName /nologo /O2 /E $p.entree /T $p.profil /Fo essai.cso "/DTRIP_kScene=$scene" "/DTRIP_kMatin=$matin" "hlsl/$nom" 2>&1
+                $messages = & $fxc.FullName /nologo /Od /E $p.entree /T $p.profil /Fo essai.cso "/DTRIP_kScene=$scene" "/DTRIP_kMatin=$matin" "hlsl/$nom" 2>&1
                 if ($LASTEXITCODE) {
                   Write-Host "$nom ($scene, $matin)"
                   $messages | Select-String 'error|fatal' | Select-Object -First 12 | ForEach-Object { Write-Host $_ }
@@ -112,6 +112,7 @@ jobs:
             ln -s "$RUNNER_TEMP/mac/semis" "$T/sortie/$NOM/semis"
             banc banc-libre
             banc banc-matiere
+            banc banc-prise 36 300
             cargo test --offline --locked --release --manifest-path source/ferro/essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/mac/semis/target"
           )
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/mac/Trip.app"
@@ -151,7 +152,7 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:TRIP_TRACE_DX = '1'
+          $env:TRIP_TRACE_DX = '2'
           $env:TRIP_POSES_AVANCE = '12'
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
@@ -163,7 +164,7 @@ jobs:
       - name: Captures des trois mondes et d’une arène
         shell: pwsh
         run: |
-          $env:TRIP_TRACE_DX = '1'
+          $env:TRIP_TRACE_DX = '2'
           $env:TRIP_POSES_AVANCE = '12'
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
@@ -174,6 +175,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          if (Test-Path Trip-DX.log) { Get-Content Trip-DX.log }
           Add-Type -AssemblyName System.Drawing
           $images = @(Get-ChildItem 'poses/*.png','pilote/*.png' -ErrorAction SilentlyContinue)
           foreach ($f in $images) {
@@ -194,8 +196,7 @@ jobs:
             Write-Host "$($f.Name) $($palette.Count) couleurs échantillonnées"
             if ($palette.Count -lt 40) { throw "Rendu vide" }
           }
-          if ($images.Count -ne 6) { throw "Images absentes" }
-          if (Test-Path images-mac) {
+          if ((Test-Path images-mac) -and (Test-Path poses)) {
             foreach ($f in Get-ChildItem 'poses/*.png') {
               $win = [System.Drawing.Bitmap]::new($f.FullName)
               $mac = [System.Drawing.Bitmap]::new((Resolve-Path "images-mac/$($f.Name)").Path)
@@ -210,11 +211,13 @@ jobs:
               Write-Host "$($f.Name) $diff pixels différents"
             }
           }
+          if ($images.Count -ne 6) { throw "Images absentes" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: vues-direct3d
           path: |
+            Trip-DX.log
             poses/*.png
             pilote/*.png
             images-mac/*.png

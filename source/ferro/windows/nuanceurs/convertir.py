@@ -514,6 +514,43 @@ def corriger_ouverture(nom, source):
                         r'[loop] for ', source)
     return source
 
+def regrouper_envol(source):
+    # FXC développe le décor entier à chaque appel de lieuEnvol. Garder un
+    # seul site d'appel pour les parois, le fond et les obstacles. Si les
+    # trois appels Metal changent, conserver alors le code d'origine.
+    a = source.index('{', source.index('float3 tripAilleurs('))
+    b = fin(source, a)
+    original = re.sub(r'\s+', '', source[a+1:b])
+    motif = (
+        r'constintgenre=tripGenre\(t\),varie=tripVariante\(t\);'
+        r'if\(t\.confort<\.5f\)returnlieuEnvol\(genre,varie,regard,t\.envol,t\.retour,t\.temps,t\.battement,t\.mesure,t\.reglages\.y\);'
+        r'constfloatvol=([^;]+);float3c=\(\(float3\)\(0\.f\)\);'
+        r'if\(vol<1\.f\)c=lieuEnvol\(genre,varie,regard,0\.f,0\.f,0\.f,0\.f,0\.f,t\.reglages\.y\);'
+        r'if\(vol>0\.f\)c=lerp\(c,lieuEnvol\(genre,varie,regard,\.5f,0\.f,0\.f,0\.f,0\.f,t\.reglages\.y\),vol\);returnc;')
+    vol = re.fullmatch(motif, original)
+    if not vol:
+        return source
+    # En Confort, vol == 1 saute la première vue mais conserve le lerp
+    # depuis le noir. À vol == 0 seule la première vue est calculée.
+    boucle = f"""
+    const int genre=tripGenre(t),varie=tripVariante(t);
+    const bool direct=t.confort<.5f;
+    float vol=0.f;
+    if(!direct)vol={vol[1]};
+    float3 c=((float3)(0.f));
+    const int debut=vol<1.f?0:1, fin=vol>0.f?2:1;
+    [loop] for(int i=debut;i<fin;++i){{
+        const float3 vue=lieuEnvol(genre,varie,regard,
+            direct?t.envol:(i==0?0.f:.5f),direct?t.retour:0.f,direct?t.temps:0.f,
+            direct?t.battement:0.f,direct?t.mesure:0.f,t.reglages.y);
+        if(i==0)c=vue;
+        else c=lerp(c,vue,vol);
+    }}
+    return c;
+"""
+    return source[:a+1] + boucle + source[b:]
+
+
 def specialiser_dx(nom, source):
     # Écarter les appels hors variante avant l'expansion des fonctions par FXC.
     # Les macros TRIP_k* ont les mêmes valeurs que les constantes Metal.
@@ -544,6 +581,7 @@ def specialiser_dx(nom, source):
         source=re.sub(r'^ +if\(\(avecChair\|\|avecGouffre\).+$',
                       r'#if !TRIP_kSansChair || !TRIP_kSansGouffre\n\g<0>\n#endif',source,flags=re.M)
     if nom == 'surface':
+        source=regrouper_envol(source)
         debut=source.index('float4 surface(')
         a=source.index('if(lieuQuitte){',debut)
         b=fin(source,source.index('{',a))
@@ -598,11 +636,28 @@ def adapter_fxc(nom, source):
         # matiereFixe si elle est définie, sinon elle vient de la pose.
         source = source.replace('if(matiereFixe==3&&trip.reglages.z>.5f)',
                                 'if(mat==3&&trip.reglages.z>.5f)')
+        # Les marches imbriquées du Récif sont reprises dans le fond, les
+        # parois et les obstacles. Empêcher FXC de dupliquer chaque pas.
+        # Ces fonctions procédurales n'emploient pas de dérivées implicites.
+        for signature in ('float3 re_paysage(', 'float re_corail(', 'float3 re_essaim(',
+                          'float3 re_meduse(', 'float3 re_abysse('):
+            debut = source.find(signature)
+            if debut < 0:
+                continue
+            a = source.index('{', debut)
+            b = fin(source, a)
+            corps = re.sub(r'\bfor(?=\s*\()', '[loop] for', source[a:b])
+            source = source[:a] + corps + source[b:]
+        # Les sorties coeur et plein sont renseignées avant tout retour,
+        # y compris quand une itération saute le banc de poissons (X4575).
+        source = re.sub(r'\bfloat3? re_(?:polype|banc)\([^)]*\)',
+                        lambda m: m[0].replace('inout ', 'out '), source)
         # Sélectionner la fonction avant le développement des appels par FXC.
         # Les textures, le relief et le ciel proviennent du même décor.
         for fonction, args in [('Envol','regard,envol,retour,temps,bat,mes,pixel'),
-                               ('Couleur','p,jeu'), ('Matiere','p,couleur,hdr')]:
-            debut = source.index('float3 lieu'+fonction+'(')
+                               ('Couleur','p,jeu'), ('Matiere','p,couleur,hdr'), ('Lieu','p,k')]:
+            type_retour = 'TripLieu' if fonction == 'Lieu' else 'float3'
+            debut = source.index(type_retour+' lieu'+fonction+'(')
             ouverture = source.index('{',debut)
             fin_bloc = fin(source, ouverture)
             choix = ['\n#if dx_present_kLieuGenre']
@@ -612,7 +667,8 @@ def adapter_fxc(nom, source):
                     condition = 'if' if len(choix)==1 else 'elif'
                     choix.append(f'#{condition} TRIP_kLieuGenre == {g} && TRIP_kLieuVariante == {v}')
                     choix.append(f'return {prefixe}{fonction}({args});')
-            choix += ['#else','return float3(0,0,0);','#endif','#else',
+            neutre = 'tripLieuFerme()' if fonction == 'Lieu' else 'float3(0,0,0)'
+            choix += ['#else',f'return {neutre};','#endif','#else',
                       source[ouverture+1:fin_bloc],'#endif\n']
             source = source[:ouverture+1] + '\n'.join(choix) + source[fin_bloc:]
     return specialiser_dx(nom, source)

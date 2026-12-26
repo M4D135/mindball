@@ -94,11 +94,12 @@ struct Rendu::Interne {
     scene::Scene sc;
     Partie::VueSasMobile suivi{};
 
-    void compiler(const char* nom,auto& stage,const char* profil,const D3D_SHADER_MACRO* macros=nullptr){
+    void compiler(const char* nom,auto& stage,const char* profil,const D3D_SHADER_MACRO* macros=nullptr,
+                  UINT options=D3DCOMPILE_OPTIMIZATION_LEVEL1){
         ComPtr<ID3DBlob> code,erreur;
         const auto chemin=hlsl/(std::string(nom)+".hlsl");
         auto resultat=::tripdx::compilerDX(chemin.c_str(),macros,nullptr,nom,profil,
-                                        D3DCOMPILE_OPTIMIZATION_LEVEL1,0,&code,&erreur);
+                                        options,0,&code,&erreur);
         if(FAILED(resultat)&&erreur)throw std::runtime_error(std::string(nom)+" : "+
             std::string((const char*)erreur->GetBufferPointer(),erreur->GetBufferSize()));
         exiger(resultat,nom);
@@ -130,7 +131,11 @@ struct Rendu::Interne {
             const D3D_SHADER_MACRO choix[]={{"TRIP_kLieuGenre",chiffres[g]},
                 {"TRIP_kLieuVariante",chiffres[v]},{"TRIP_kLieuQuitte",chiffres[k>=10]},
                 {"TRIP_matiereFixe","-1"},{nullptr,nullptr}};
-            compiler("surface",resultat,"ps_5_0",choix);
+            // Un décor complet peut monopoliser FXC plus de dix minutes
+            // pendant l'optimisation. Conserver les mêmes calculs et leur
+            // ordre dans le programme des lieux. Le couloir nu reste en O1.
+            compiler("surface",resultat,"ps_5_0",choix,
+                     g?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL1);
         }else{
             // Même sélection que Lieux::passe pour Astral, Chair et Gouffre.
             constexpr int sans[][3]={{0,1,1},{0,0,1},{1,0,1},{1,0,0},{0,1,0},{0,0,0}};

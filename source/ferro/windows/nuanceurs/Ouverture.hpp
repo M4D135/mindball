@@ -52,7 +52,11 @@ class Ouverture {
             {"TRIP_kMatin",indice>=trip::kScenes?"1":"0"},{nullptr,nullptr}};
         Ptr<ID3DBlob> code,erreur;
         const auto source=repertoire/(std::string(nom)+".hlsl");
-        const auto hr=::tripdx::compilerDX(source.c_str(),choix,nullptr,nom,cible,D3DCOMPILE_OPTIMIZATION_LEVEL2,
+        // Les deux passes plein écran développent plusieurs marches de rayons.
+        // Garder les boucles HLSL pendant la compilation du film à froid.
+        const UINT options=std::strcmp(cible,"ps_5_0")==0 ?
+            D3DCOMPILE_SKIP_OPTIMIZATION : D3DCOMPILE_OPTIMIZATION_LEVEL2;
+        const auto hr=::tripdx::compilerDX(source.c_str(),choix,nullptr,nom,cible,options,
                                          0,code.GetAddressOf(),erreur.GetAddressOf());
         if (FAILED(hr)&&erreur) throw std::runtime_error(std::string(nom)+" : "+
             std::string(static_cast<const char*>(erreur->GetBufferPointer()),erreur->GetBufferSize()));

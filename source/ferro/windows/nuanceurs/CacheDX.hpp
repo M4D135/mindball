@@ -120,8 +120,17 @@ inline bool traceDX(){
 }
 inline void journalDX(const char* etape,const char* nom="",ULONGLONG duree=0){
     if(!traceDX())return;
-    std::fprintf(stderr,"[Trip DX %llu] %s %s (%llu ms)\n",GetTickCount64(),etape,nom,duree);
-    std::fflush(stderr);
+    // Un programme graphique n'hérite pas toujours de la console Windows.
+    // En mode diagnostic uniquement, conserver les temps même si le pilote
+    // se bloque avant la première image.
+    static auto* journal=[]{
+        const char* trace=std::getenv("TRIP_TRACE_DX");
+        if(trace && !std::strcmp(trace,"2"))
+            if(auto* f=std::fopen("Trip-DX.log","ab"))return f;
+        return stderr;
+    }();
+    std::fprintf(journal,"[Trip DX %llu] %s %s (%llu ms)\n",GetTickCount64(),etape,nom,duree);
+    std::fflush(journal);
 }
 // Les includes externes ne figurent pas dans la clé. Avec un gestionnaire
 // d'inclusion ou TRIP_CACHE_DX=0, utiliser le compilateur sans cache.

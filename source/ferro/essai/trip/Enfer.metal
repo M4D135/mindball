@@ -2827,8 +2827,10 @@ float3 enferVoile(TripVue v,float3 image,texture2d<float> vue,constant TripU& t)
         f=mix(f,float3(l)*float3(.90f,1.f,1.10f),.30f*smoothstep(.10f,.0f,l));
         const float trop=max(0.f,f.r-.62f*(f.r+f.g+f.b));
         f.gb+=trop*.8f;
-        // Une trame fixe, contre les bandes dans le noir.
-        f+=(tripHash(v.uv*float2(1920.f,1080.f))-.5f)*(.004f+.010f*sqrt(l));
+        // Un grain fixe par pixel contre les bandes dans le noir. Les petites
+        // différences d’interpolation des UV ne changent plus le tirage.
+        const int2 pixel=int2(v.uv*float2(vue.get_width(),vue.get_height()));
+        f+=(mc_h(pixel)-.5f)*(.004f+.010f*sqrt(l));
         image=mix(image,enferEnvers(max(f,0.f)*(1.f-saturate(t.noir))),k);
     }
     // Avant l'étalonnage inversé, le noir descend tout droit : pas de rouge qui reste quand le reste s'éteint.

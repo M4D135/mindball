@@ -18,6 +18,14 @@ static void controler(const Rencontre& r) {
 }
 static Resultat partie(int q, int rang, float adresse, std::uint32_t graine) { return jouer(q, rang, adresse, graine, [](const Rencontre& r, const Boule&, const Vitre&) { controler(r); }); }
 int main(int n, char** a) {
+    // Le pilote et le moteur des rencontres doivent partager les mêmes limites.
+    {
+        Rencontre r;
+        Boule b;
+        b.vx = 900.f; b.vy = -900.f;
+        detail::trip_cibles_guider(r.cibles.data(), &b, 0, 1.f / 120.f);
+        VRAI(b.vx == kCoteX && b.vy == -kCoteY, "limites latérales");
+    }
     if (n > 3) { const char* quoi[] = {"paraît", "touchée", "dure", "cassée", "prise", "parée", "BLESSÉ", "lance", "GAGNÉ", "PERDU", "fini"};
         jouer(std::atoi(a[1]), std::atoi(a[2]), float(std::atof(a[3])), n > 4 ? unsigned(std::atoi(a[4])) : 1u, [&](const Rencontre& r, const Boule&, const Vitre&) {
             for (const auto& d : r.dits) std::printf("%6.2f s  %-8s genre %d en (%.0f %.0f %.0f)\n", double(r.temps), quoi[d.sorte], d.genre, double(d.x), double(d.y), double(d.z)); }); return 0; }

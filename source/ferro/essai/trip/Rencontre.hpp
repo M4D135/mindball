@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <type_traits>
 #include <cstdint>
 #include <vector>
 
@@ -13,7 +15,6 @@ namespace rencontre {
 inline constexpr int kCibles = 56, kBoules = 6;
 inline constexpr float kArrivee = 1.7f, kGagne = 2.0f, kPerdu = 1.6f; // s : il paraît ; il tombe ; il s'en va
 inline constexpr float kCoteX = 520.f, kCoteY = 340.f;                 // cm/s : la boule ne file jamais plus vite de côté, on doit pouvoir la suivre
-inline constexpr float kGuide = 300.f, kPorteeGuide = 95.f;            // cm/s², cm : une boule bien partie se rapproche un peu de sa cible
 inline constexpr int kCadeau = 90;                                     // genre d'une cible qui s'attrape avec la vitre (a : lequel)
 
 struct Monde { float X = 462.f, Y = 260.f, rayon = 40.f; };            // demi-largeur et demi-hauteur du couloir ; rayon de la boule
@@ -96,29 +97,20 @@ struct Fiche {
 
 namespace detail {
 inline float lisse(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
-// Où le trajet p → q (relatif à la cible) entre dans elle, grossie du rayon de la boule. Rend 0 à 1, ou 2 : jamais. n : la face touchée.
-inline float entree(const Cible& c, float r, const float p[3], const float q[3], float n[3]) {
-    const float l[3] = {c.lx + r, c.ly + r, c.lz + r};
-    if (c.ronde) {
-        float a = 0, b = 0, k = -1.f;
-        for (int i = 0; i < 3; ++i) { const float o = p[i] / l[i], d = (q[i] - p[i]) / l[i]; a += d * d; b += o * d; k += o * o; }
-        if (k <= 0.f || a < 1e-9f || b >= 0.f) return 2.f;
-        const float e = b * b - a * k; if (e < 0.f) return 2.f;
-        const float t = (-b - std::sqrt(e)) / a; if (t < 0.f || t > 1.f) return 2.f;
-        float m = 0; for (int i = 0; i < 3; ++i) { n[i] = (p[i] + (q[i] - p[i]) * t) / (l[i] * l[i]); m += n[i] * n[i]; }
-        m = std::sqrt(std::max(m, 1e-12f)); for (int i = 0; i < 3; ++i) n[i] /= m;
-        return t;
-    }
-    float t0 = 0.f, t1 = 1.f; int axe = -1; float signe = 0;
-    for (int i = 0; i < 3; ++i) {
-        const float d = q[i] - p[i];
-        if (std::abs(d) < 1e-6f) { if (std::abs(p[i]) >= l[i]) return 2.f; continue; }
-        float a = (-l[i] - p[i]) / d, b = (l[i] - p[i]) / d; if (a > b) std::swap(a, b);
-        if (a > t0) { t0 = a; axe = i; signe = d > 0 ? -1.f : 1.f; }
-        t1 = std::min(t1, b); if (t0 > t1) return 2.f;
-    }
-    if (axe < 0) return 2.f; // elle partait déjà du dedans
-    n[0] = n[1] = n[2] = 0; n[axe] = signe; return t0;
+
+// Seules des données de taille fixe traversent la frontière avec Rust.
+// La fiche et les effets qu'elle déclenche restent aux mains du jeu.
+struct Contact { int indice = -1; float t = 2.f, n[3]{}; };
+static_assert(kCibles == 56 && std::is_standard_layout_v<Cible> && sizeof(Cible) == 116);
+static_assert(offsetof(Cible, ronde) == 40 && offsetof(Cible, vies) == 52 &&
+              offsetof(Cible, mort) == 76 && offsetof(Cible, compteur) == 112);
+static_assert(sizeof(Boule) == 28 && offsetof(Boule, la) == 24);
+static_assert(sizeof(Contact) == 20 && offsetof(Contact, n) == 8);
+extern "C" {
+    void trip_cibles_avancer(Cible*, bool joue, float dt);
+    int trip_cibles_chercher(const Cible*, const Boule*, const Boule*, float rayon, std::uint32_t debut, Contact*);
+    int trip_cible_rebond(const Cible*, const Boule*, Boule*, float rayon, int force, const Contact*);
+    void trip_cibles_guider(const Cible*, Boule*, int aide, float dt);
 }
 }
 
@@ -155,55 +147,29 @@ inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int 
     r.dits.clear();
     if (!r.active()) return;
     r.temps += dt; r.depuis += dt; nb = std::min(nb, kBoules);
-    for (auto& c : r.cibles) if (c.genre) {
-        c.age += dt; c.choc += dt;
-        if (c.mort >= 0) { c.mort += dt; if (c.mort > c.finit && !(c.compte && r.phase == Rencontre::Joue)) c.genre = 0; }
-        else { c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; }
-    }
+    detail::trip_cibles_avancer(r.cibles.data(), r.phase == Rencontre::Joue, dt);
     if (r.fiche->pas && r.phase == Rencontre::Joue) { const Boule rien{}; int i = 0; while (i < nb - 1 && !b[i].la) ++i; r.fiche->pas(r, m, nb > 0 ? b[i] : rien, v, dt); }
     const bool joue = r.phase == Rencontre::Joue;
     // Les boules.
     for (int i = 0; i < nb; ++i) {
         auto& q = b[i]; const auto p = r.avant[size_t(i)];
         if (joue && q.la && p.la) {
-            const bool saut = std::abs(q.x - p.x) + std::abs(q.y - p.y) + std::abs(q.z - p.z) > 160.f; // servie de nouveau : pas un trajet
-            Cible* quelle = nullptr; float t = 2.f, n[3]{};
-            if (!saut) for (auto& c : r.cibles) {
-                if (!c.vive() || c.cadeau || c.danger || c.renvoyee || c.decor) continue;
-                const float a[3] = {p.x - c.x, p.y - c.y, p.z - c.z}, e[3] = {q.x - c.x, q.y - c.y, q.z - c.z}; float k[3]{};
-                if (!c.solide) { // elle la prend au passage : une fois, sans dévier
-                    if (std::abs(e[0]) < c.lx + m.rayon && std::abs(e[1]) < c.ly + m.rayon && std::abs(e[2]) < c.lz + m.rayon && c.choc > .3f) frapper(r, m, c, q, r.force);
-                    continue;
-                }
-                const float u = detail::entree(c, m.rayon, a, e, k);
-                if (u < t) { t = u; quelle = &c; std::copy(k, k + 3, n); }
+            // Une prise peut changer la suite des cibles. Reprendre juste après
+            // elle en conservant le premier contact solide trouvé jusque-là.
+            detail::Contact contact;
+            std::uint32_t debut = 0;
+            while (debut < kCibles) {
+                const int prise = detail::trip_cibles_chercher(r.cibles.data(), &p, &q, m.rayon, debut, &contact);
+                if (prise < 0) break;
+                frapper(r, m, r.cibles[size_t(prise)], q, r.force);
+                debut = std::uint32_t(prise) + 1;
             }
-            if (quelle && t <= 1.f) {
-                auto& c = *quelle; const float allure = std::abs(q.vz);
-                const bool traverse = q.feu && !c.dure && c.vies <= 3 * r.force;
-                if (!traverse) {
-                    q.x = p.x + (q.x - p.x) * t + n[0] * .5f; q.y = p.y + (q.y - p.y) * t + n[1] * .5f; q.z = p.z + (q.z - p.z) * t + n[2] * .5f;
-                    if (std::abs(n[2]) > .3f) { // de face : elle revient, et s'écarte du côté où elle a touché
-                        q.vz = n[2] < 0 ? -allure : allure;
-                        q.vx = .75f * q.vx + (q.x - c.x) / (c.lx + m.rayon) * 210.f; q.vy = .75f * q.vy + (q.y - c.y) / (c.ly + m.rayon) * 140.f;
-                    } else { // sur le côté : elle ricoche et continue
-                        if (std::abs(n[0]) >= std::abs(n[1])) q.vx = std::copysign(std::max(std::abs(q.vx), 120.f), n[0]);
-                        else q.vy = std::copysign(std::max(std::abs(q.vy), 90.f), n[1]);
-                    }
-                    if (c.pousse > 0) { const float dx = q.x - c.x, dy = q.y - c.y, l = std::max(1.f, std::hypot(dx, dy)); q.vx += dx / l * c.pousse; q.vy += dy / l * c.pousse; }
-                }
-                frapper(r, m, c, q, q.feu ? 3 * r.force : r.force);
+            if (contact.indice >= 0) {
+                auto& c = r.cibles[size_t(contact.indice)];
+                const int degats = detail::trip_cible_rebond(&c, &p, &q, m.rayon, r.force, &contact);
+                frapper(r, m, c, q, degats);
             }
-            // Une boule bien partie se rapproche un peu de ce qu'elle vise : jamais un virage, juste de la chance.
-            if (q.vz > 0) {
-                const Cible* vise = nullptr; float mieux = kPorteeGuide * (1.f + .30f * float(r.aide)); const float guide = kGuide * (1.f + .45f * float(r.aide));
-                for (const auto& c : r.cibles) if (c.vive() && c.compte && !c.dure && !c.decor && c.z > q.z + 60.f) {
-                    const float u = (c.z - q.z) / q.vz, e = std::hypot(std::max(0.f, std::abs(c.x - q.x - q.vx * u) - .5f * c.lx), std::max(0.f, std::abs(c.y - q.y - q.vy * u) - .5f * c.ly));
-                    if (e < mieux) { mieux = e; vise = &c; }
-                }
-                if (vise) { const float u = (vise->z - q.z) / q.vz, ex = vise->x - q.x - q.vx * u, ey = vise->y - q.y - q.vy * u, l = std::max(1.f, std::hypot(ex, ey)); q.vx += ex / l * guide * dt; q.vy += ey / l * guide * dt; }
-            }
-            q.vx = std::clamp(q.vx, -kCoteX, kCoteX); q.vy = std::clamp(q.vy, -kCoteY, kCoteY);
+            detail::trip_cibles_guider(r.cibles.data(), &q, r.aide, dt);
         }
         r.avant[size_t(i)] = q;
     }

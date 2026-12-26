@@ -16,6 +16,7 @@ pub mod nuit;
 pub mod pilote;
 pub mod prises;
 pub mod progression;
+pub mod rencontre;
 pub mod salle;
 pub mod secrets;
 

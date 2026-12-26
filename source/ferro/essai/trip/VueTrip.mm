@@ -272,6 +272,30 @@ static NSCursor* flecheVide(){
         lance=NO;
         [self routerManette:{} active:YES];
     }
+    // Espace et Q sont deux commandes indépendantes. Les répétitions
+    // du système ne sont pas de nouveaux appuis après une pause.
+    {
+        const auto envoyer=[&](unsigned short code,NSString* c,bool enfoncee,bool repetition=false){
+            auto evt=[NSEvent keyEventWithType:enfoncee?NSEventTypeKeyDown:NSEventTypeKeyUp
+                location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                characters:c charactersIgnoringModifiers:c isARepeat:repetition keyCode:code];
+            if(enfoncee)[self keyDown:evt];else [self keyUp:evt];
+        };
+        envoyer(49,@" ",true);envoyer(12,@"q",true);envoyer(49,@" ",false);
+        dire("clavier, relâcher Espace laisse Q actif",avanceTouche&&lance);
+        envoyer(12,@"q",false);
+        dire("clavier, le dernier relâchement arrête l’avance et garde le service",!avanceTouche&&lance);
+        lance=NO;
+        envoyer(12,@"q",true);envoyer(49,@" ",true);envoyer(12,@"q",false);
+        dire("clavier, relâcher Q laisse Espace actif",avanceTouche&&lance);
+        [self entreesClavierRelachees];
+        envoyer(49,@" ",true,true);
+        dire("clavier, une répétition après la reprise ne relance rien",!avanceTouche&&!lance);
+        envoyer(49,@" ",false);
+        envoyer(53,@"\x1b",true,true);
+        dire("clavier, maintenir Échap ne répète pas la pause",etat.ecran==E::Jeu);
+        [self entreesClavierRelachees];
+    }
     // La souris tient la vitre ; le clic lance, garder appuyé avance.
     robotEssai=NO;
     [self mouseMoved:souris(NSEventTypeMouseMoved,.75,.25)];tourner(.1);

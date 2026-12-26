@@ -521,7 +521,9 @@ struct PorteGPU {
 #endif
     double ancien,reste;
     BOOL avance,boost,lance,test;
-    BOOL avanceTouche,boostTouche,left,right,haut,bas;
+    // Deux touches peuvent être enfoncées et relâchées dans n’importe quel ordre.
+    unsigned avanceTouche;
+    BOOL boostTouche,left,right,haut,bas;
     BOOL manetteActive,manetteAvance,manetteBoost,ancienConfirme,anciennePause;
     bool ancienRetour,ancienneActionPad,ancienneVisee,retenirA,retenirB;
 #ifdef RICOCHEY_TRIP
@@ -2084,6 +2086,7 @@ struct PorteGPU {
     if(mod&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)||
        self.window.attachedSheet){[super keyDown:e];return;}
 #ifdef RICOCHEY_TRIP
+    if(partie.enTrip()&&e.isARepeat)return; // les commandes maintenues sont lues au pas fixe
     if(etat.avertissement){[self toucheAvertissement:e];return;}
 #endif
     auto activerFocus=[&](){
@@ -2115,7 +2118,7 @@ struct PorteGPU {
 #ifdef RICOCHEY_TRIP
             if([self clicSortieTrip])break;
 #endif
-            if(etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
+            if(etat.ecran==E::Jeu){avanceTouche|=1u;if(!e.isARepeat)lance=YES;}
             else if(!e.isARepeat)activerFocus();
             break;
         case 123:
@@ -2142,7 +2145,7 @@ struct PorteGPU {
 #ifdef RICOCHEY_ESSAI
             if([self toucheEssai:e])break;
 #endif
-            if([k isEqualToString:@"q"]&&etat.ecran==E::Jeu){avanceTouche=YES;if(!e.isARepeat)lance=YES;}
+            if([k isEqualToString:@"q"]&&etat.ecran==E::Jeu){avanceTouche|=2u;if(!e.isARepeat)lance=YES;}
             else if([k isEqualToString:@"s"]&&etat.ecran==E::Jeu)boostTouche=YES;
             else if([k isEqualToString:@"k"]&&!e.isARepeat)qualiteBasse=!qualiteBasse;
             else if([k isEqualToString:@"d"]){if(!e.isARepeat)[self agir:{ui::Action::Orientation}];}
@@ -2157,7 +2160,8 @@ struct PorteGPU {
 #endif
     if(e.keyCode==toucheDemo){toucheDemo=USHRT_MAX;return;}
     auto k=e.charactersIgnoringModifiers.lowercaseString;
-    if(e.keyCode==49||[k isEqualToString:@"q"])avanceTouche=NO;
+    if(e.keyCode==49)avanceTouche&=~1u;
+    else if([k isEqualToString:@"q"])avanceTouche&=~2u;
     else if([k isEqualToString:@"s"])boostTouche=NO;
     else if(e.keyCode==123)left=NO;
     else if(e.keyCode==124)right=NO;

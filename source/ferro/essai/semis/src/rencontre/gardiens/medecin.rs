@@ -138,11 +138,10 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
             if pas
                 .lancer(
                     cibles,
-                    SERINGUE,
+                    (SERINGUE, 34.0),
                     [ox, oy, oz],
                     dest,
                     1.6,
-                    34.0,
                     tirs as usize,
                 )
                 .is_some()

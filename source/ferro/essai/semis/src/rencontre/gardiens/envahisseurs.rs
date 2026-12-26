@@ -72,7 +72,7 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
             let origine = [c.x, c.y + 20.0, c.z - 40.0];
             let sorte = c.b;
             let dest = pas.viser(180.0);
-            if let Some(g) = pas.lancer(cibles, GOUTTE, origine, dest, 1.85, 28.0, 0) {
+            if let Some(g) = pas.lancer(cibles, (GOUTTE, 28.0), origine, dest, 1.85, 0) {
                 cibles[g].b = sorte;
                 cibles[g].marge = 14.0;
                 tirs = 1;

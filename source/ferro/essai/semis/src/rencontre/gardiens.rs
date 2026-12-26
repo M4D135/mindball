@@ -141,11 +141,10 @@ impl Pas<'_> {
     fn lancer(
         &mut self,
         cibles: &mut Cibles,
-        genre: i32,
+        (genre, taille): (i32, f32),
         origine: [f32; 3],
         destination: [f32; 2],
         duree: f32,
-        taille: f32,
         numero: usize,
     ) -> Option<usize> {
         let i = projectile(cibles, genre, origine, destination, duree, taille)?;
@@ -261,7 +260,7 @@ fn pas_fringale(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
         let duree = 1.75 / vite + 0.35 * i as f32;
         let vise = pas.viser(190.0);
         nombre += usize::from(
-            pas.lancer(cibles, CORNICHON, origine, vise, duree, 34.0, nombre)
+            pas.lancer(cibles, (CORNICHON, 34.0), origine, vise, duree, nombre)
                 .is_some(),
         );
     }
@@ -301,7 +300,7 @@ fn pas_prunelle(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas) -> i32 {
     let origine = [c.x, c.y + 70.0, c.z - 150.0];
     let vise = pas.viser(180.0);
     let lance = pas
-        .lancer(cibles, LARME, origine, vise, 1.8, 34.0, 0)
+        .lancer(cibles, (LARME, 34.0), origine, vise, 1.8, 0)
         .is_some();
     p[1] = (4.0 - 0.18 * rang as f32).max(2.4) + entre(pas.tirage, 0.0, 0.7);
     i32::from(lance)

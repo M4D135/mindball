@@ -114,7 +114,7 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
         let y =
             (pas.vitre.y + entre(pas.tirage, -90.0, 90.0)).clamp(-pas.my + 100.0, pas.my - 90.0);
         if pas
-            .lancer(cibles, VESSE, origin, [x, y], 2.2, 46.0, tirs as usize)
+            .lancer(cibles, (VESSE, 46.0), origin, [x, y], 2.2, tirs as usize)
             .is_some()
         {
             tirs += 1;

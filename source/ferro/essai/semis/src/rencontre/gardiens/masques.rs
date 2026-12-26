@@ -162,7 +162,7 @@ pub(super) fn coup(
         let x = entre(pas.tirage, -pas.mx + 110.0, pas.mx - 110.0);
         let y = entre(pas.tirage, -pas.my + 95.0, pas.my - 95.0);
         if pas
-            .lancer(cibles, GRELOT, origin, [x, y], 1.7, 36.0, tirs as usize)
+            .lancer(cibles, (GRELOT, 36.0), origin, [x, y], 1.7, tirs as usize)
             .is_some()
         {
             tirs += 1;

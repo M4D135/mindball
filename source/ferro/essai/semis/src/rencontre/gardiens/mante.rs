@@ -119,7 +119,7 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
         };
         let dest = pas.viser(180.0);
         let tirs = i32::from(
-            pas.lancer(cibles, SOLIDE, [ox, oy, oz], dest, 1.8, 36.0, 0)
+            pas.lancer(cibles, (SOLIDE, 36.0), [ox, oy, oz], dest, 1.8, 0)
                 .is_some(),
         );
         p[1] = f32::max(2.5, 4.2 - 0.2 * rang as f32) + entre(pas.tirage, 0.0, 0.7);

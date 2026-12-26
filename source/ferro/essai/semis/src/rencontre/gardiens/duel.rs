@@ -85,7 +85,7 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
     }
     let origine = [c.x + 96.0, c.y - 190.0, c.z - 90.0];
     let dest = pas.viser(180.0);
-    let lance = pas.lancer(cibles, LAMBEAU, origine, dest, 1.9, 38.0, 0);
+    let lance = pas.lancer(cibles, (LAMBEAU, 38.0), origine, dest, 1.9, 0);
     p[1] = f32::max(2.6, 4.6 - 0.2 * rang as f32) + entre(pas.tirage, 0.0, 0.8);
     i32::from(lance.is_some())
 }

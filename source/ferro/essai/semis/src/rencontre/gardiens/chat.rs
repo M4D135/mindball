@@ -141,7 +141,7 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
         let origin = [cibles[idx].x, cibles[idx].y + 40.0, cibles[idx].z - 110.0];
         let cible = pas.viser(170.0);
         if pas
-            .lancer(cibles, PELOTE, origin, cible, 1.9, 36.0, tirs as usize)
+            .lancer(cibles, (PELOTE, 36.0), origin, cible, 1.9, tirs as usize)
             .is_some()
         {
             tirs += 1;

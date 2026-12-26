@@ -132,11 +132,10 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
             if pas
                 .lancer(
                     cibles,
-                    ONDE,
+                    (ONDE, 46.0),
                     [x, y, z - 80.0],
                     cible,
                     1.7,
-                    46.0,
                     tirs as usize,
                 )
                 .is_some()
@@ -153,11 +152,10 @@ pub(super) fn pas(cibles: &mut Cibles, p: &mut [f32; 8], pas: &mut Pas<'_>) -> i
                 if pas
                     .lancer(
                         cibles,
-                        ONDE,
+                        (ONDE, 46.0),
                         [x2, y2, z2 - 80.0],
                         cible2,
                         2.1,
-                        46.0,
                         tirs as usize,
                     )
                     .is_some()

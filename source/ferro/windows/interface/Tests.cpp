@@ -2,6 +2,7 @@
 // la toile portable à celle de Menu.mm sur la même partie et dans le même état.
 #include "Hud.hpp"
 #include "Toile.hpp"
+#include "Consignes.hpp"
 #ifdef TRIP_REFERENCE_MAC
 #include "Police.hpp"
 #endif
@@ -29,7 +30,26 @@ static void verifierAlpha(){
     assert(alpha(1,1)==64);
 }
 
+// En 720p, le corps de la pause vaut 20 pixels, à triple définition
+// dans le masque. Trois lignes étalon, dans les trois langues du jeu.
+static void verifierConsignes(){
+    std::vector<int> pas;
+    const auto verifier=[&](std::wstring_view texte,int attendu){
+        const int largeur=ui::toile::pasConsigne(texte,60.,pas);
+        assert(largeur==attendu&&pas.size()==texte.size());
+        int cumul=0;
+        for(int p:pas){assert(p>0);cumul+=p;}
+        assert(cumul==largeur);
+    };
+    verifier(L"Clic ou Espace pour lancer, maintenir pour accélérer",1400);
+    verifier(L"Click or press Space to launch, hold to speed up",1308);
+    verifier(L"Clic o espacio para lanzar, mantén pulsado para acelerar",1521);
+    assert(!ui::toile::pasConsigne(L"e\u0301",60.,pas)&&pas.empty());
+    assert(!ui::toile::pasConsigne(L"任意",60.,pas)&&pas.empty());
+}
+
 int main(){
+    verifierConsignes();
     using namespace ui;
     namespace av=avertissement;
 #ifdef TRIP_REFERENCE_MAC

@@ -63,6 +63,32 @@ python3 windows/parite.py comparer images-mac images-pc > differences.json
 
 La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
 
+Les contrôles Direct3D de la pause utilisent aussi les langues française, anglaise et espagnole. Pour contrôler le bouton de reprise, le titre et les cinq lignes d’aide dans les deux réglages de transparence, lancer ces poses depuis le dossier contenant le jeu.
+
+```powershell
+$initial = @{}
+foreach ($nom in 'TRIP_LANGUE','TRIP_POSES_AVANCE','TRIP_SECTION','TRIP_PLEINE') {
+    $initial[$nom] = [Environment]::GetEnvironmentVariable($nom)
+}
+try {
+    $env:TRIP_POSES_AVANCE = '12'
+    $env:TRIP_SECTION = '3'
+    $env:TRIP_PLEINE = '1'
+    foreach ($langue in 'fr','en','es') {
+        $env:TRIP_LANGUE = $langue
+        $argsJeu = "--poses pause-$langue prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque 1280 720"
+        $essai = Start-Process .\Trip.exe -ArgumentList $argsJeu -Wait -PassThru
+        if ($essai.ExitCode) { throw "Échec des poses pour $langue" }
+    }
+} finally {
+    foreach ($nom in $initial.Keys) {
+        [Environment]::SetEnvironmentVariable($nom, $initial[$nom])
+    }
+}
+```
+
+Le masque de chaque lettre est produit par GDI. Pour les lignes d’aide latines, le jeu arrondit la position cumulée à un tiers de pixel à partir des largeurs du menu Mac. En présence d’un caractère non pris en charge, toute la ligne revient au placement du système.
+
 Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
 
 ```powershell

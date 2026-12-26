@@ -1,5 +1,6 @@
 #pragma once
 #include "Toile.hpp"
+#include "Consignes.hpp"
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -45,6 +46,7 @@ class Police {
     HFONT initiale{};
     TEXTMETRICW mesures{};
     bool titre;
+    double consigne;
     struct Ligne {
         std::wstring texte;
         std::vector<int> pas;
@@ -52,11 +54,15 @@ class Police {
     };
     // ExtTextOut ne rapproche pas les paires de capitales tout seul.
     // Le centrage et le tracé doivent partager la même avance. Pour les
-    // autres textes, laisser GDI placer les accents et les caractères liés.
+    // lignes centrées en minuscules, laisser GDI placer les caractères liés.
     Ligne composer(std::string_view s) const {
         Ligne l{unicode(s)};
         SIZE dim{};
         const auto& u=l.texte;
+        if(consigne>0.){
+            l.largeur=pasConsigne(u,consigne,l.pas);
+            if(l.largeur>0)return l;
+        }
         GetTextExtentPoint32W(dc,u.data(),int(u.size()),&dim);
         l.largeur=dim.cx;
         if(!titre||u.size()<2||!std::all_of(u.begin(),u.end(),[](wchar_t c){return c>=L'A'&&c<=L'Z';}))return l;
@@ -83,7 +89,7 @@ class Police {
         return l;
     }
 public:
-    Police(double taille,bool gras):titre(gras){
+    Police(double taille,bool gras,bool ligne=false):titre(gras),consigne(ligne&&!gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){
@@ -208,10 +214,11 @@ public:
 inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLinearColor c,bool gras,bool centre){
     if(s.empty()||c.A<=0)return;
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
-    Police police(corps,gras);
 #ifdef _WIN32
+    Police police(corps,gras,!centre);
     const auto m=mesureLigne(police.mesurer(s).largeur,corps,gras);
 #else
+    Police police(corps,gras);
     const auto m=police.mesurer(s);
 #endif
     const double e=centre?std::min({1.,r.w/std::max(1.,m.largeur),r.h/std::max(1.,m.haut+m.bas)}):1.;

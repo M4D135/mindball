@@ -23,13 +23,13 @@ enum class Langue : int { Francais = 0, Anglais = 1, Espagnol = 2 };
 
 struct LieuTraverse { int genre = 0; int variante = 0; }; // trip::Genre en entier, variante du lieu
 
-struct Nuit {
+// Le vecteur reste dans l'hôte. Seul le parcours scalaire passe en Rust.
+struct Parcours {
     int heures = 0;                 // heures finies, 0 à kHeures
     float avance = 0;               // avance dans le trip en cours, 0 à 1
     int souffles = kSouffles;       // restants
     bool aube = false;              // huit trips traversés : il rentre dans son corps
     int numero = 1;                 // numéro de la nuit
-    std::vector<LieuTraverse> lieux; // lieux traversés, dans l'ordre
     // Suivi interne : la nuit ne redescend jamais dans un même trip.
     int voyagesVu = -1;
     float avancePlafond = 0;
@@ -37,57 +37,38 @@ struct Nuit {
     bool lieuVu = false;
 };
 
+static_assert(sizeof(Parcours)==40 && alignof(Parcours)==4 && sizeof(LieuTraverse)==8);
+static_assert(offsetof(Parcours,numero)==16 && offsetof(Parcours,lieuVu)==36);
+
+struct Nuit : Parcours {
+    std::vector<LieuTraverse> lieux;
+};
+
+extern "C" {
+    void trip_nuit_recommencer(Parcours&, int);
+    unsigned trip_nuit_suivre(Parcours&, const trip::Etat&, LieuTraverse (&)[2]);
+    int trip_nuit_minutes(const Parcours&);
+    int trip_nuit_etape(const Parcours&);
+    float trip_nuit_bonus(int);
+    int trip_nuit_rang(int);
+    float trip_nuit_cherte(int);
+    bool trip_nuit_reprise(const Parcours&);
+}
 inline void recommencer(Nuit& n, int numero = 1) {
-    n = {}; n.numero = numero; n.souffles = kSouffles;
+    trip_nuit_recommencer(n, numero);
+    n.lieux.clear();
 }
-
-// Une heure de plus quand `voyages` augmente ; l'avance repart de 0. À appeler à chaque pas.
 inline void suivre(Nuit& n, const trip::Etat& e) {
-    if (n.aube) return;
-    if (e.voyages < n.voyagesVu) { n.voyagesVu = e.voyages; n.heures = 0; n.avance = 0; n.avancePlafond = 0; n.lieuVu = false; }
-    if (n.voyagesVu < 0) n.voyagesVu = e.voyages;
-    if (e.voyages > n.voyagesVu) {
-        if (n.lieuVu) n.lieux.push_back({n.genreVu, n.varianteVu});
-        n.heures = std::min(kHeures, e.voyages);
-        n.avance = 0; n.avancePlafond = 0; n.lieuVu = false;
-        n.voyagesVu = e.voyages;
-    } else n.heures = std::max(n.heures, std::min(kHeures, e.voyages));
-    const bool envolFini = e.phase == trip::Phase::Fin && e.envol >= 1.f && e.palier >= trip::kSommet && e.genre != trip::Genre::Aucun;
-    if (envolFini) {
-        if (!n.lieuVu && e.genre != trip::Genre::Aucun) { n.genreVu = int(e.genre); n.varianteVu = e.variante; n.lieuVu = true; }
-        if (n.lieuVu) { n.lieux.push_back({n.genreVu, n.varianteVu}); n.lieuVu = false; }
-        n.heures = kHeures; n.avance = 1; n.avancePlafond = 1; n.aube = true; return;
-    }
-    if (e.genre != trip::Genre::Aucun && (e.phase == trip::Phase::Montee || e.phase == trip::Phase::Envol)) {
-        n.genreVu = int(e.genre); n.varianteVu = e.variante; n.lieuVu = true;
-    }
-    if (e.phase == trip::Phase::Envol) n.avancePlafond = 1;
-    else if (e.phase == trip::Phase::Montee && e.genre != trip::Genre::Aucun) {
-        const float depart = e.voyages == 0 ? 1.f : trip::kNiveauPose;
-        n.avancePlafond = std::max(n.avancePlafond, std::clamp((e.palier - depart + e.elan) / (trip::kSommet - depart), 0.f, 1.f));
-    }
-    n.avance = n.avancePlafond;
+    LieuTraverse ajouts[2];
+    const unsigned nombre = trip_nuit_suivre(n, e, ajouts);
+    for (unsigned i = 0; i < nombre; ++i) n.lieux.push_back(ajouts[i]);
 }
-
-// Record historique codé en 60 graduations par étape, de 0 à 480.
-inline int minutes(const Nuit& n) {
-    if (n.aube) return kHeures * 60;
-    return std::clamp(n.heures * 60 + int(std::lround(n.avance * 60.f)), 0, kHeures * 60);
-}
-
-// L'indicateur avance avec le parcours, même sans limite de temps.
-inline int etape(const Nuit& n) {
-    return n.aube ? kHeures : 1 + std::clamp(n.heures, 0, kHeures - 1);
-}
-
-// La boule va plus vite à chaque nuit déjà gagnée, au plus 24 %.
-inline float bonusNuit(int nuitsGagnees) { return 1.f + std::min(.24f, .06f * float(std::max(0, nuitsGagnees))); }
-// Les gardiens et les salles la commencent avec l'aplomb qu'ils n'avaient qu'à la fin de la précédente ; un souffle y coûte plus cher.
-inline int rangNuit(int nuitsGagnees) { return std::clamp(nuitsGagnees, 0, 4); }
-inline float cherteNuit(int nuitsGagnees) { return 1.f + .35f * float(rangNuit(nuitsGagnees)); }
-
-// Reprise après une chute : à 23 h ou plus, tant qu'il reste un souffle.
-inline bool reprendrePossible(const Nuit& n) { return !n.aube && minutes(n) >= 60 && n.souffles > 0; }
+inline int minutes(const Nuit& n) { return trip_nuit_minutes(n); }
+inline int etape(const Nuit& n) { return trip_nuit_etape(n); }
+inline float bonusNuit(int nuitsGagnees) { return trip_nuit_bonus(nuitsGagnees); }
+inline int rangNuit(int nuitsGagnees) { return trip_nuit_rang(nuitsGagnees); }
+inline float cherteNuit(int nuitsGagnees) { return trip_nuit_cherte(nuitsGagnees); }
+inline bool reprendrePossible(const Nuit& n) { return trip_nuit_reprise(n); }
 
 // Les onze lieux, en trois langues. Genre : 1 Prisme, 2 Dub, 3 Enfer.
 inline const char* nomLieu(int genre, int variante, Langue langue) {

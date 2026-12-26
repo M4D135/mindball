@@ -2,17 +2,17 @@
 //! champs et les mêmes codes de phase que Trip.hpp, sans conversion à chaque pas.
 #![allow(non_snake_case)]
 
-const AUCUN: i32 = 0;
+pub(crate) const AUCUN: i32 = 0;
 const PRISME: i32 = 1;
 const DUB: i32 = 2;
 const ENFER: i32 = 3;
 
 const SOBRE: i32 = 0;
-const MONTEE: i32 = 1;
-const ENVOL: i32 = 2;
+pub(crate) const MONTEE: i32 = 1;
+pub(crate) const ENVOL: i32 = 2;
 const RETOUR_AU_COULOIR: i32 = 3;
 const PENOMBRE: i32 = 4;
-const FIN_DE_NUIT: i32 = 5;
+pub(crate) const FIN_DE_NUIT: i32 = 5;
 
 const SANS_GARDIEN: i32 = 0;
 const ATTENDU: i32 = 1;
@@ -20,7 +20,7 @@ const EN_ARENE: i32 = 2;
 const VAINCU: i32 = 3;
 
 const DELIRES: i32 = 3;
-const SOMMET: f32 = 5.0;
+pub(crate) const SOMMET: f32 = 5.0;
 const RENVOIS: f32 = 10.0;
 const RENVOIS_PREMIER: f32 = 7.0;
 const DUREE_PALIER: f32 = 27.0;
@@ -32,7 +32,7 @@ const PERTE: f32 = 0.15;
 const PEINE: f32 = 110.0;
 const PEINE_PLEINE: f32 = 90.0;
 const ELAN_GARDE: f32 = 0.5;
-const NIVEAU_POSE: f32 = 2.0;
+pub(crate) const NIVEAU_POSE: f32 = 2.0;
 const TABLEAUX: [i32; 4] = [1, 4, 4, 3];
 const VITESSE_ONDE: f32 = 3500.0;
 const PORTEE: f32 = 9000.0;

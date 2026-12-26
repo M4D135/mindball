@@ -12,6 +12,7 @@ pub mod livre;
 pub mod matiere;
 pub mod murs;
 pub mod niveaux;
+pub mod nuit;
 pub mod pilote;
 pub mod prises;
 pub mod progression;

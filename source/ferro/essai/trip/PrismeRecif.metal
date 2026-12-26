@@ -15,7 +15,7 @@ static float re_caustique(float2 p, float temps) { // le filet de lumière que l
 }
 static float re_meandre(float2 p) { return smoothstep(.30f, .70f, .5f + .5f * sin(30.f * tripNuage(p))); } // les sillons d'un corail cerveau
 static float re_polype(float2 p, float graine, float ouvre, thread float& coeur) { // une peau de petites fleurs à huit pétales
-    const float2 k = floor(p); const float a = tripHash(k + graine); const float2 f = fract(p) - .5f - (float2(a, fract(a * 41.f)) - .5f) * .22f; const float r = length(f), o = mix(.22f, .42f, saturate(ouvre + .5f * a - .25f));
+    const int2 k = int2(floor(p)); const float a = mc_h(k + int2(31, 7) * int(round(graine * 256.f))); const float2 f = fract(p) - .5f - (float2(a, fract(a * 41.f)) - .5f) * .22f; const float r = length(f), o = mix(.22f, .42f, saturate(ouvre + .5f * a - .25f));
     coeur = smoothstep(.12f, .05f, r); return smoothstep(o, o - .10f, r * (1.f + .22f * cos(8.f * atan2(f.y, f.x) + a * 6.f)));
 }
 
@@ -190,20 +190,34 @@ float3 prismeBCouleur(TripPoint p, float3 jeu) {
 }
 // 2. Le corail pousse, en trois épaisseurs : cerveaux, étoiles, anémones, éponges, gorgones ; chacun avec son ombre.
 static void re_pousse(TripPoint p, float2 q, float cote, float graine, float seuil, thread float3& c) {
-    const float2 u = q / cote, k = floor(u); const float a = tripHash(k + graine), b = tripHash(k + graine + 7.7f); if (a < seuil) return; const float2 f = (u - k - .5f - (float2(b, fract(a * 37.f)) - .5f) * .26f) * cote; const float R = cote * mix(.33f, .46f, b), ang = atan2(f.y, f.x), px = p.grain / R + .012f;
+    // L'espèce et la position dépendent de la case entière. Un écart d'arrondi
+    // entre Metal et Direct3D se verrait jusqu'au choix des tentacules.
+    const float2 u = q / cote, k = floor(u);
+    const int2 caseCorail = int2(k) + int(graine);
+    const float a = mc_h(caseCorail);
+    if (a < seuil) return;
+    const float b = mc_h(caseCorail + int2(127, 53));
+    const float2 f = (u - k - .5f - (float2(b, fract(a * 37.f)) - .5f) * .26f) * cote; const float R = cote * mix(.33f, .46f, b), ang = atan2(f.y, f.x), px = p.grain / R + .012f;
     const float2 bas = p.sorte == 0 ? float2(1.f, 0.f) : float2(.35f, .45f), e = f / R; const float forme = 1.f + .07f * sin(ang * 3.f + a * 20.f) + .04f * sin(ang * 7.f + b * 20.f), rho = length(e) / forme, onde = .5f + .5f * sin(q.y * .0060f - p.temps * 1.6f + a * 2.f); c *= 1.f - .62f * (1.f - smoothstep(.72f, 1.38f, length(e - bas * .24f))); // son ombre
-    const float genre = fract(a * 53.f) * 5.f; const float3 T = re_teinte(b * 4.f + graine, p.temps), T2 = re_teinte(b * 4.f + graine + .30f, p.temps); const float3 L = normalize(float3(p.sorte == 0 ? -.78f : -.35f, -.25f, .62f)); const float3 n = float3(e / max(forme, .5f), sqrt(max(1.f - rho * rho, 0.f))); const float dif = .22f + .95f * saturate(dot(n, L));
+    // L'ombre peut déborder de la plante. Garder les éponges et les bras
+    // jusqu'à leur propre limite, puis éviter les détails hors silhouette.
+    const float genre = fract(a * 53.f) * 5.f;
+    if (genre < 2.5f || genre >= 4.3f) { if (rho >= 1.f + px) return; }
+    else if (genre < 3.5f) { if (rho > 1.12f) return; }
+    else if (length(e) >= .90f + px) return;
+    const float3 T = re_teinte(b * 4.f + graine, p.temps), T2 = re_teinte(b * 4.f + graine + .30f, p.temps); const float3 L = normalize(float3(p.sorte == 0 ? -.78f : -.35f, -.25f, .62f)); const float3 n = float3(e / max(forme, .5f), sqrt(max(1.f - rho * rho, 0.f))); const float dif = .22f + .95f * saturate(dot(n, L));
     float m = 1.f - smoothstep(1.f - px, 1.f + px, rho); float3 s = T;
     if (genre < 1.35f) { const float me = re_meandre(e * .85f + a * 9.f); s = mix(T * .32f, T2 * 1.05f, me) * dif + T2 * me * .10f * onde; }
     else if (genre < 2.5f) { float co; const float po = re_polype(e * 4.6f, a * 31.f, onde, co); s = mix(T * .30f, T * 1.10f, po) * dif + mix(T2, float3(.70f, .72f, .50f), .5f) * co * (.18f + .45f * onde); }
     else if (genre < 3.5f) { // une anémone : ses bras flottent
-        const float N = 23.f, bal = .30f * sin(p.temps * 1.1f + rho * 3.f + a * 9.f) * rho, x = ang * N / re_tau + bal, id = floor(x), h = tripHash(float2(id, a * 91.f)), l = .74f + .30f * h, w = abs(fract(x) - .5f) * 2.f; const float bras = smoothstep(1.f, .45f, w) * smoothstep(l + .02f, l - .03f, rho), bout = smoothstep(.10f, .03f, abs(rho - l + .05f)) * smoothstep(.9f, .3f, w), coeur = smoothstep(.36f, .28f, rho);
+        const float N = 23.f, bal = .30f * sin(p.temps * 1.1f + rho * 3.f + a * 9.f) * rho, x = ang * N / re_tau + bal, id = floor(x), h = mc_h(caseCorail + int2(int(id), 73)), l = .74f + .30f * h, w = abs(fract(x) - .5f) * 2.f; const float bras = smoothstep(1.f, .45f, w) * smoothstep(l + .02f, l - .03f, rho), bout = smoothstep(.10f, .03f, abs(rho - l + .05f)) * smoothstep(.9f, .3f, w), coeur = smoothstep(.36f, .28f, rho);
         s = mix(T * (.30f + .75f * (1.f - w) + .3f * rho), T2 * .55f * (.6f + .5f * smoothstep(.10f, .05f, abs(rho - .16f))), coeur) * (.65f + .45f * dif) + mix(T2, float3(.75f, .80f, .70f), .45f) * bout * (.35f + .40f * onde); m = max(max(bras, coeur), smoothstep(.62f, .55f, rho) * .85f) * step(rho, 1.12f);
     } else if (genre < 4.3f) { // des éponges, bouche ouverte
         float d = 9.f; float2 o = float2(0.f); float rr = .3f; for (int j = 0; j < 4; ++j) { const float t = float(j) * 1.7f + a * 20.f, r = .27f + .10f * fract(a * 17.f + float(j) * .39f); const float2 z = e - float2(cos(t), sin(t)) * (j ? .52f : .05f); const float x = length(z) - r; if (x < d) { d = x; o = z; rr = r; } } const float r = length(o) / rr, trou = smoothstep(.62f, .54f, r); s = mix(T * (.35f + .95f * saturate(dot(normalize(float3(o / rr, .7f)), L))) + T2 * smoothstep(.12f, .04f, abs(r - .70f)) * (.25f + .30f * onde), T * .06f + float3(.004f, .012f, .02f), trou); m = 1.f - smoothstep(-px, px, d);
     } else { // une gorgone en éventail
         const float2 z = e + bas * .85f; const float r = length(z), an = atan2(z.y, z.x) + .10f * sin(p.temps * .8f + r * 2.f); const float f1 = abs(2.f * tripBruit(float2(an * 7.f + 3.f, r * 1.3f + a * 9.f)) - 1.f), f2 = abs(2.f * tripNuage(e * 5.f + a * 7.f) - 1.f), v = max(smoothstep(.34f, .12f, f1), smoothstep(.22f, .07f, f2)); s = T * (.55f + .75f * v) * (.6f + .5f * dif) + T2 * .14f * v * onde; m *= v * smoothstep(1.0f, .9f, rho);
     }
+    if (m <= 0.f) return;
     c = mix(c, s * (.80f + .5f * re_caustique(q * .0072f, p.temps)), saturate(m));
 }
 float3 prismeBMatiere(TripPoint p, float3 couleur, texture2d<float> hdr) {

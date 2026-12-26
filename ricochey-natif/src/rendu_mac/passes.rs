@@ -5,9 +5,7 @@ use super::{Jeu, Options, Vol};
 use crate::menu_mac::verre;
 use ferro_rendu::V4;
 use ricochey::decors::vitrail::{self, Appui, Famille};
-use ricochey::decors::{
-    Plateforme, Pose, cockpit, navette, prisme, relief, relief_solide, transe,
-};
+use ricochey::decors::{Plateforme, Pose, cockpit, navette, prisme, relief, relief_solide, transe};
 use ricochey::effets::{Lumiere, Relief, relief_capsule, variante_optique, vision_sculptee};
 use ricochey::nombres::{max_std, min_std};
 use ricochey::optique::{
@@ -299,7 +297,9 @@ fn dessiner(p: &Preparation, scene: &Scene, o: &Options, d: &Dessin, passe: &mut
     let paroi = d.forme == Forme::Bloc && matiere(pose) <= Surface::Sol as i32;
     let centre_z = pose.centre.0[2] - scene.vue.oeil.0[2];
     let demi_z = 0.5 * t[2];
-    let musical = scene.reflet.pulsation.0[0] > 0.001 && centre_z + demi_z > 105. && centre_z - demi_z < 4400.;
+    let musical = scene.reflet.pulsation.0[0] > 0.001
+        && centre_z + demi_z > 105.
+        && centre_z - demi_z < 4400.;
     let mut dessiner_peau = || -> bool {
         if !paroi || t[2] <= 180. {
             return false;
@@ -361,11 +361,7 @@ fn dessiner(p: &Preparation, scene: &Scene, o: &Options, d: &Dessin, passe: &mut
                 let mut q = *pose;
                 q.centre.0[2] = (a + b) * 0.5;
                 q.taille.0[2] = b - a;
-                q.ouvertures[1][1].0[3] = if courbe || musical {
-                    face as f32
-                } else {
-                    0.
-                };
+                q.ouvertures[1][1].0[3] = if courbe || musical { face as f32 } else { 0. };
                 let m = if courbe || musical {
                     Maillage::Relief
                 } else {

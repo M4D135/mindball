@@ -10,8 +10,8 @@ use super::ressources::{
     Tampon, Texture, remplir, tampon, texture,
 };
 use super::{Image, Jeu, Options};
-use ferro_rendu::V4;
 use ferro_rendu::PLEIN_ECRAN;
+use ferro_rendu::V4;
 use ferro_rendu::metal::{Encodeur, cible_simple, constantes, couleur, dupliquer};
 use objc2::Message;
 use objc2::rc::{Retained, autoreleasepool};

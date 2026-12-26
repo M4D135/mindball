@@ -385,7 +385,10 @@ impl<'a> Canevas<'a> {
                 &reflets,
                 &coupe,
                 hg,
-                Point::new(hg.x + r.taille.largeur * 0.08, hg.y + r.taille.hauteur * 0.45),
+                Point::new(
+                    hg.x + r.taille.largeur * 0.08,
+                    hg.y + r.taille.hauteur * 0.45,
+                ),
             );
         }
         self.ctx.restaurer();
@@ -395,7 +398,8 @@ impl<'a> Canevas<'a> {
             if actif { 0.89 } else { 0.34 },
         );
         self.ctx.ajouter(&p);
-        self.ctx.epaisseur(trait_fin * if actif { 1.65 } else { 1. });
+        self.ctx
+            .epaisseur(trait_fin * if actif { 1.65 } else { 1. });
         self.ctx.remplacer_chemin_trait();
         self.ctx.decouper();
         let tranche = [

@@ -264,7 +264,6 @@ pub enum Horloge {
     Fixe(f64),
 }
 
-
 /// État interne du menu, pour les bancs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Releve {
@@ -484,11 +483,7 @@ impl Menu {
         // Retour d'appui fixe, sans déplacement de la cible ni animation.
         if self.appui.taille.largeur >= 8. && self.appui.taille.hauteur >= 8. {
             let r = self.appui.retrait(2., 2.);
-            let rayon = plus_petit([
-                18.,
-                r.taille.largeur * 0.47,
-                r.taille.hauteur * 0.47,
-            ]);
+            let rayon = plus_petit([18., r.taille.largeur * 0.47, r.taille.hauteur * 0.47]);
             if let Some(chemin) = quartz::Chemin::arrondi(r, rayon, rayon) {
                 ctx.sauver();
                 ctx.couleur_fond(0.01, 0.04, 0.11, 0.21);

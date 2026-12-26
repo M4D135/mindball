@@ -526,12 +526,7 @@ impl Contexte {
     /// Miniature de diffusion du pont : 18 × 12, pas de ligne imposé,
     /// alpha prémultiplié derrière.
     pub fn image_diffusion() -> Option<Self> {
-        Self::image_memoire_format(
-            18,
-            12,
-            0,
-            ORDRE_32_PETIT | ALPHA_PREMULTIPLIE_DERRIERE,
-        )
+        Self::image_memoire_format(18, 12, 0, ORDRE_32_PETIT | ALPHA_PREMULTIPLIE_DERRIERE)
     }
     fn image_memoire_format(
         largeur: usize,

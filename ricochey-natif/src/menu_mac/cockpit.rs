@@ -311,7 +311,16 @@ fn dessiner(
         let iy = y - if portrait { 57. } else { 55. };
         let ih: f32 = if portrait { 48. } else { 42. };
         if structure {
-            c.verre(ix, iy, iw, ih, if portrait { 13 } else { 15 }, rvb(0.11, 0.59, 0.69), false, 0.89);
+            c.verre(
+                ix,
+                iy,
+                iw,
+                ih,
+                if portrait { 13 } else { 15 },
+                rvb(0.11, 0.59, 0.69),
+                false,
+                0.89,
+            );
         }
         if !instruments {
             continue;
@@ -394,7 +403,16 @@ fn dessiner(
     let panneau_h: f32 = if portrait { 29. } else { 19. };
     let signal = if vol.turbo { cuivre } else { froid };
     if structure {
-        c.verre(cx - cw * 0.5, panneau_y, cw, panneau_h, panneau_h * 0.5, rvb(0.11, 0.59, 0.69), false, 0.88);
+        c.verre(
+            cx - cw * 0.5,
+            panneau_y,
+            cw,
+            panneau_h,
+            panneau_h * 0.5,
+            rvb(0.11, 0.59, 0.69),
+            false,
+            0.88,
+        );
     }
     if !instruments {
         return;
@@ -471,10 +489,15 @@ impl Fond {
         // à 32 bits avant d'être borné, comme dans l'original.
         let cote = |n: f64| borner(n.round() as i64 as i32, 1, 4096);
         let (lw, lh) = (cote(f64::from(w) * c.sx), cote(f64::from(h) * c.sy));
-        if lw != self.largeur || lh != self.hauteur || portrait != self.portrait || c.solide != self.solide {
+        if lw != self.largeur
+            || lh != self.hauteur
+            || portrait != self.portrait
+            || c.solide != self.solide
+        {
             self.bandes = Default::default();
             (self.largeur, self.hauteur, self.portrait, self.solide) = (lw, lh, portrait, c.solide);
-            let Some(image) = Self::peindre(w, h, portrait, [lw as usize, lh as usize], c.solide) else {
+            let Some(image) = Self::peindre(w, h, portrait, [lw as usize, lh as usize], c.solide)
+            else {
                 return false;
             };
             let (fw, fh) = (f64::from(lw), f64::from(lh));

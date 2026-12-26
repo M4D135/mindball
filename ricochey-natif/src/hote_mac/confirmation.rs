@@ -59,74 +59,72 @@ pub fn confirmation(
     recommencer: &str,
     sobre: bool,
 ) -> Objet {
-    autoreleasepool(|_| {
-        unsafe {
-            let boite: Objet = msg_send![class!(NSAlert), new];
-            let _: () = msg_send![&*boite, setMessageText: &*NSString::from_str(titre)];
-            let _: () = msg_send![&*boite, setInformativeText: &*ns_string!("")];
-            let bouton: Objet = msg_send![&*boite, addButtonWithTitle: &*NSString::from_str(garder)];
-            let _: () = msg_send![&*bouton, setKeyEquivalent: &*ns_string!("\r")];
-            let bouton: Objet =
-                msg_send![&*boite, addButtonWithTitle: &*NSString::from_str(recommencer)];
-            let _: () = msg_send![&*bouton, setKeyEquivalent: &*ns_string!("")];
-            let large: f64 = 260.;
-            let marge: f64 = 16.;
-            let texte: Objet =
-                msg_send![class!(NSTextField), wrappingLabelWithString: &*NSString::from_str(explication)];
-            let police: Objet =
-                msg_send![class!(NSFont), systemFontOfSize: 13f64, weight: NSFontWeightMedium];
-            let _: () = msg_send![&*texte, setFont: &*police];
-            let _: () = msg_send![&*texte, setAlignment: CENTRE];
-            let couleur: Objet = msg_send![class!(NSColor), labelColor];
-            let _: () = msg_send![&*texte, setTextColor: &*couleur];
-            let _: () = msg_send![&*texte, setMaximumNumberOfLines: 0isize];
-            let _: () = msg_send![&*texte, setPreferredMaxLayoutWidth: large - 2. * marge];
-            let cellule: Objet = msg_send![&*texte, cell];
-            let taille: CGSize = msg_send![
-                &*cellule,
-                cellSizeForBounds: CGRect::new(
-                    CGPoint::new(0., 0.),
-                    CGSize::new(large - 2. * marge, 1000.)
-                )
-            ];
-            let hauteur = taille.height.ceil() + 2.;
-            let _: () = msg_send![
-                &*texte,
-                setFrame: CGRect::new(
-                    CGPoint::new(marge, marge),
-                    CGSize::new(large - 2. * marge, hauteur)
-                )
-            ];
-            let cadre = CGRect::new(
+    autoreleasepool(|_| unsafe {
+        let boite: Objet = msg_send![class!(NSAlert), new];
+        let _: () = msg_send![&*boite, setMessageText: &*NSString::from_str(titre)];
+        let _: () = msg_send![&*boite, setInformativeText: &*ns_string!("")];
+        let bouton: Objet = msg_send![&*boite, addButtonWithTitle: &*NSString::from_str(garder)];
+        let _: () = msg_send![&*bouton, setKeyEquivalent: &*ns_string!("\r")];
+        let bouton: Objet =
+            msg_send![&*boite, addButtonWithTitle: &*NSString::from_str(recommencer)];
+        let _: () = msg_send![&*bouton, setKeyEquivalent: &*ns_string!("")];
+        let large: f64 = 260.;
+        let marge: f64 = 16.;
+        let texte: Objet = msg_send![class!(NSTextField), wrappingLabelWithString: &*NSString::from_str(explication)];
+        let police: Objet =
+            msg_send![class!(NSFont), systemFontOfSize: 13f64, weight: NSFontWeightMedium];
+        let _: () = msg_send![&*texte, setFont: &*police];
+        let _: () = msg_send![&*texte, setAlignment: CENTRE];
+        let couleur: Objet = msg_send![class!(NSColor), labelColor];
+        let _: () = msg_send![&*texte, setTextColor: &*couleur];
+        let _: () = msg_send![&*texte, setMaximumNumberOfLines: 0isize];
+        let _: () = msg_send![&*texte, setPreferredMaxLayoutWidth: large - 2. * marge];
+        let cellule: Objet = msg_send![&*texte, cell];
+        let taille: CGSize = msg_send![
+            &*cellule,
+            cellSizeForBounds: CGRect::new(
                 CGPoint::new(0., 0.),
-                CGSize::new(large, hauteur + 2. * marge),
-            );
-            let alloue: objc2::rc::Allocated<AnyObject> = msg_send![class!(NSView), alloc];
-            let contenu: Objet = msg_send![alloue, initWithFrame: cadre];
-            let _: () = msg_send![&*contenu, addSubview: &*texte];
-            if !sobre {
-                if let Some(classe) = NSClassFromString(ns_string!("NSGlassEffectView")) {
-                    let alloue: objc2::rc::Allocated<AnyObject> = msg_send![&*classe, alloc];
-                    let verre: Objet = msg_send![alloue, initWithFrame: cadre];
-                    let _: () = msg_send![&*verre, setCornerRadius: 19f64];
-                    let teinte: Objet = teal(0.12);
-                    let _: () = msg_send![&*verre, setTintColor: &*teinte];
-                    let _: () = msg_send![&*verre, setContentView: &*contenu];
-                    let _: () = msg_send![&*boite, setAccessoryView: &*verre];
-                    return boite;
-                }
-                let alloue: objc2::rc::Allocated<AnyObject> = msg_send![class!(NSVisualEffectView), alloc];
-                let mat: Objet = msg_send![alloue, initWithFrame: cadre];
-                let _: () = msg_send![&*mat, setMaterial: MATERIAU_HUD];
-                let _: () = msg_send![&*mat, setBlendingMode: MELANGE_DANS_FENETRE];
-                let _: () = msg_send![&*mat, addSubview: &*contenu];
-                let _: () = msg_send![&*boite, setAccessoryView: &*mat];
-            } else {
-                let _: () = msg_send![&*boite, setAccessoryView: &*contenu];
+                CGSize::new(large - 2. * marge, 1000.)
+            )
+        ];
+        let hauteur = taille.height.ceil() + 2.;
+        let _: () = msg_send![
+            &*texte,
+            setFrame: CGRect::new(
+                CGPoint::new(marge, marge),
+                CGSize::new(large - 2. * marge, hauteur)
+            )
+        ];
+        let cadre = CGRect::new(
+            CGPoint::new(0., 0.),
+            CGSize::new(large, hauteur + 2. * marge),
+        );
+        let alloue: objc2::rc::Allocated<AnyObject> = msg_send![class!(NSView), alloc];
+        let contenu: Objet = msg_send![alloue, initWithFrame: cadre];
+        let _: () = msg_send![&*contenu, addSubview: &*texte];
+        if !sobre {
+            if let Some(classe) = NSClassFromString(ns_string!("NSGlassEffectView")) {
+                let alloue: objc2::rc::Allocated<AnyObject> = msg_send![&*classe, alloc];
+                let verre: Objet = msg_send![alloue, initWithFrame: cadre];
+                let _: () = msg_send![&*verre, setCornerRadius: 19f64];
+                let teinte: Objet = teal(0.12);
+                let _: () = msg_send![&*verre, setTintColor: &*teinte];
+                let _: () = msg_send![&*verre, setContentView: &*contenu];
+                let _: () = msg_send![&*boite, setAccessoryView: &*verre];
+                return boite;
             }
-            let plaque: Objet = msg_send![&*boite, accessoryView];
-            plaque_verre(&plaque, sobre);
-            boite
+            let alloue: objc2::rc::Allocated<AnyObject> =
+                msg_send![class!(NSVisualEffectView), alloc];
+            let mat: Objet = msg_send![alloue, initWithFrame: cadre];
+            let _: () = msg_send![&*mat, setMaterial: MATERIAU_HUD];
+            let _: () = msg_send![&*mat, setBlendingMode: MELANGE_DANS_FENETRE];
+            let _: () = msg_send![&*mat, addSubview: &*contenu];
+            let _: () = msg_send![&*boite, setAccessoryView: &*mat];
+        } else {
+            let _: () = msg_send![&*boite, setAccessoryView: &*contenu];
         }
+        let plaque: Objet = msg_send![&*boite, accessoryView];
+        plaque_verre(&plaque, sobre);
+        boite
     })
 }

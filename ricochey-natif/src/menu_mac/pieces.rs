@@ -17,7 +17,16 @@ pub(super) fn bouton_encadre(
 
 /// Bouton de pause : verre et deux barres.
 pub(super) fn bouton_pause(c: &Canevas, x: f32, y: f32, w: f32, h: f32) {
-    c.verre(x, y, w, h, if 16. < h * 0.48 { 16. } else { h * 0.48 }, rvb(0.35, 0.62, 1.), false, 0.74);
+    c.verre(
+        x,
+        y,
+        w,
+        h,
+        if 16. < h * 0.48 { 16. } else { h * 0.48 },
+        rvb(0.35, 0.62, 1.),
+        false,
+        0.74,
+    );
     for dx in [-5., 1.75] {
         c.capsule(x + w * 0.5 + dx, y + h * 0.27, 3.25, h * 0.46, ENCRE);
     }

@@ -2,7 +2,6 @@
 //! pause ou de fin posé sur le tableau de bord.
 use super::pieces::{bille, bouton_encadre, chiffres_led, icone_orientation, remplir};
 use super::quartz::{Chemin, Contexte, Degrade, Image, Point, Rect, information_du_paquet};
-use std::cell::RefCell;
 use super::toile::{CYAN, Canevas, ENCRE, MAGENTA, ORANGE, VERT, borner, melange, pt, rvb, rvba};
 use super::verre;
 use super::{Action, Ecran, Etat, Vol, Zones};
@@ -11,6 +10,7 @@ use ricochey::route_voyage::{Action as Route, EtatV3};
 use ricochey::simulation;
 use ricochey::textes::{Texte, texte};
 use ricochey::types::{Couleur, V};
+use std::cell::RefCell;
 
 thread_local! {
     /// Une pose du jeu, décodée une fois. Le dessin de repli sert quand le
@@ -104,14 +104,23 @@ pub(super) fn fond_du_pont(c: &Canevas, w: f64, h: f64) {
 
 /// Statut de l'arrêt de l'avance dans la salle des six cibles, en cours de
 /// vol seulement. Vide sans arrêt ou après une défaite.
-pub(super) fn statut_effacement(jeu: &ricochey::partie::Partie, vue: &Etat, detruites: i32) -> String {
+pub(super) fn statut_effacement(
+    jeu: &ricochey::partie::Partie,
+    vue: &Etat,
+    detruites: i32,
+) -> String {
     if vue.ecran != Ecran::Jeu || vue.demo || !jeu.avance_suspendue() || jeu.perdu() {
         return String::new();
     }
     let n = 6 - detruites;
     if n == 0 {
-        return vue_langue(vue, "Ouverture du sas", "Airlock opening", "Abriendo la esclusa")
-            .to_owned();
+        return vue_langue(
+            vue,
+            "Ouverture du sas",
+            "Airlock opening",
+            "Abriendo la esclusa",
+        )
+        .to_owned();
     }
     if n == 1 {
         return vue_langue(
@@ -156,7 +165,7 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) {
         rvb(0.56, 0.71, 0.79),
     );
     let y_service = choisir(774., 603.);
-    fond_du_pont(&c, w.into(), h.into());
+    fond_du_pont(c, w.into(), h.into());
     c.verre(m - 12., 9, w - 2. * m + 24., 50, 22, aqua, false, 0.48);
     c.capsule(m + 6., 21, 25, 4, aqua);
     c.capsule(m + 35., 21, 6, 4, ambre);
@@ -454,7 +463,18 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) {
         };
         c.texte(txt, p + 56., &detail, taille(14, 15), claire, false);
         let (by, bw) = (p + ch - 38., if reprise { 147f32 } else { 188. });
-        c.verre_presence(txt, by, bw, 28, 14, accent, actif && jouable, 0.56, 1., actif && jouable);
+        c.verre_presence(
+            txt,
+            by,
+            bw,
+            28,
+            14,
+            accent,
+            actif && jouable,
+            0.56,
+            1.,
+            actif && jouable,
+        );
         let commande = if jouable {
             if infini {
                 c.tr("DÉCOLLER", "TAKE OFF", "DESPEGAR")
@@ -914,7 +934,7 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
     let (gx, cw) = (choisir(32., 60.), choisir(608., 570.));
     let dx = choisir(gx, 650.);
     let ambre = rvb(0.91, 0.43, 0.12);
-    fond_du_pont(&c, w.into(), h.into());
+    fond_du_pont(c, w.into(), h.into());
     c.capsule(gx, 23, 25, 4, PRISME_UI);
     c.capsule(gx + 29., 23, 6, 4, ambre);
     c.ligne(&[pt(gx, 132), pt(w - gx, 132)], RAIL_UI, 1.3f32);
@@ -1001,7 +1021,16 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
             let (xx, yy) = (ax + 17., ay + 37. + i as f32 * pas);
             let (ww, tw) = (aw - 34., choisir(198., 230.));
             c.verre(xx, yy, ww, pas - 8., 18, BALISE_UI, false, 0.56);
-            c.verre(xx + ww - tw - 8., yy + 12., tw, pas - 32., 15, BALISE_UI, true, 0.58);
+            c.verre(
+                xx + ww - tw - 8.,
+                yy + 12.,
+                tw,
+                pas - 32.,
+                15,
+                BALISE_UI,
+                true,
+                0.58,
+            );
             c.texte(
                 xx + 15.,
                 yy + (pas - 8.) * 0.29,
@@ -1086,13 +1115,7 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
         let (tx, ty) = (x + largeur - 96., y + (b.haut - 22) as f32 * 0.5);
         let teinte = if b.actif { b.voyant } else { ETIQUETTE_UI };
         c.verre(tx, ty, 80, 22, 11, b.voyant, b.actif, 0.80);
-        c.capsule(
-            tx + if b.actif { 61. } else { 4. },
-            ty + 4.,
-            14,
-            14,
-            teinte,
-        );
+        c.capsule(tx + if b.actif { 61. } else { 4. }, ty + 4., 14, 14, teinte);
         let etat = if b.actif {
             c.tr("OUI", "ON", "SÍ")
         } else {
@@ -1193,7 +1216,18 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
         );
         c.capsule(sx, yy + 13., sw, 7, ENCRE_UI);
         c.capsule(sx, yy + 13., sw * fraction, 7, r.accent);
-        c.verre_presence(sx + sw * fraction - 9., yy + 7.5, 18, 18, 9, r.accent, true, 0.95, 1., true);
+        c.verre_presence(
+            sx + sw * fraction - 9.,
+            yy + 7.5,
+            18,
+            18,
+            9,
+            r.accent,
+            true,
+            0.95,
+            1.,
+            true,
+        );
         // Les boutons − et + recouvrent les bouts de la glissière.
         zones.ajouter(c.rect(sx, yy, sw, 33), r.action, -1);
         bouton_ui(

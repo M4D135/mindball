@@ -214,7 +214,18 @@ impl Vue<'_> {
         if alpha <= 0.002 {
             return;
         }
-        c.verre_presence(x, y, w, h, h * 0.49, rvb(0.06, 0.76, 0.79), false, 0.79, alpha, false);
+        c.verre_presence(
+            x,
+            y,
+            w,
+            h,
+            h * 0.49,
+            rvb(0.06, 0.76, 0.79),
+            false,
+            0.79,
+            alpha,
+            false,
+        );
         c.centre(
             x + 8.,
             y,
@@ -364,11 +375,17 @@ impl Menu {
         );
         let vie_y = haut + police_section as f32 + vue.choisir(25., 15.);
         let vies = min(s.lives, 9);
-        let bloc_vies = plus_grand([
-            106.,
-            rayon_vie * 2.16 * max(5, vies) as f32 + 10.,
-        ]);
-        c.verre(gauche - 6., haut - 6., bloc_vies, vie_y - haut + rayon_vie + 12., 14, rvb(0.06, 0.76, 0.79), false, 0.72);
+        let bloc_vies = plus_grand([106., rayon_vie * 2.16 * max(5, vies) as f32 + 10.]);
+        c.verre(
+            gauche - 6.,
+            haut - 6.,
+            bloc_vies,
+            vie_y - haut + rayon_vie + 12.,
+            14,
+            rvb(0.06, 0.76, 0.79),
+            false,
+            0.72,
+        );
         c.centre(
             gauche,
             haut,
@@ -467,7 +484,16 @@ impl Menu {
         if s.combo > 1 {
             let police = arrondi_i32(16. * (1. + 0.45 * pouls_combo));
             let couleur = melange(ORANGE, rvb(1.0, 0.95, 0.6), pouls_combo);
-            c.verre(w - 87., haut + hauteur_temps + 11., 68, 24, 12, ORANGE, false, 0.72);
+            c.verre(
+                w - 87.,
+                haut + hauteur_temps + 11.,
+                68,
+                24,
+                12,
+                ORANGE,
+                false,
+                0.72,
+            );
             c.centre(
                 w - 87.,
                 haut + hauteur_temps + 11.,
@@ -566,8 +592,24 @@ impl Menu {
         if banniere > 0.01 {
             let entree = ricochey::nombres::borner((1. - banniere) * 6., 0., 1.);
             let alpha = min(1.0, banniere * 2.6) * entree;
-            let y = vue.choisir(h * 0.27, 96.) - if etat.confort { 0. } else { (1. - entree) * 26. };
-            c.verre_presence((w - 340.) * 0.5, y, 340, 44, 21, rvb(0.06, 0.76, 0.79), false, 0.68, alpha, false);
+            let y = vue.choisir(h * 0.27, 96.)
+                - if etat.confort {
+                    0.
+                } else {
+                    (1. - entree) * 26.
+                };
+            c.verre_presence(
+                (w - 340.) * 0.5,
+                y,
+                340,
+                44,
+                21,
+                rvb(0.06, 0.76, 0.79),
+                false,
+                0.68,
+                alpha,
+                false,
+            );
             c.centre(
                 (w - 340.) * 0.5,
                 y,
@@ -707,7 +749,11 @@ impl Menu {
                     ligne,
                     30,
                     if retenue { 5. } else { 12. },
-                    if k < n { accent } else { rvb(0.11, 0.065, 0.21) },
+                    if k < n {
+                        accent
+                    } else {
+                        rvb(0.11, 0.065, 0.21)
+                    },
                 );
                 c.capsule(
                     x + 34. + (k * 38) as f32,

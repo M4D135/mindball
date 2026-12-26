@@ -7,7 +7,7 @@
 > demandez l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les
 > effets, il ne protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
 
-Casse-briques en vue subjective. Onze décors et huit salles secrètes.
+Casse-briques en vue subjective. Un couloir, onze mondes et huit salles secrètes.
 
 **[Télécharger](https://github.com/M4D135/trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
 
@@ -20,7 +20,7 @@ Casse-briques en vue subjective. Onze décors et huit salles secrètes.
 
 Visez les ouvertures et interceptez la boule quand elle revient. Maintenez le bouton de tir pour accélérer. Trois passages réussis de suite font apparaître un bonus. La boule peut aussi casser des briques sur le retour.
 
-Le parcours compte huit étapes. Les onze décors ont chacun leur musique. Un jeton ouvre une salle d’arcade. La pause donne accès au carnet et au mode Confort, qui réduit les effets et immobilise le cadre de la raquette.
+Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’un côté pour en prendre un. La première feuille mène à Kingston, les champignons à la forêt géante et la première datura à l’asile. Chaque famille a ses décors et ses musiques. Au sommet, laissez passer les deux objets pour retrouver le couloir commun. Un jeton ouvre une salle d’arcade. La pause donne accès au carnet et au mode Confort, qui réduit les effets et immobilise le cadre de la raquette.
 
 | Action | Commande |
 | --- | --- |
@@ -56,6 +56,7 @@ export C="$PWD" NOM=controle V="$PWD/travail"
 . source/ferro/essai/trip/outils/env.sh
 construire
 banc banc-libre
+banc banc-produits
 banc banc-matiere
 banc banc-murs 24 650 1
 ```

@@ -13,12 +13,27 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
     const auto& l=jeutrip::livre();const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');const auto q=size_t(langue);
     const FLinearColor accent=BaliseUI,doux(.60f,.70f,.80f,1),eteint(.50f,.60f,.72f,.62f);
     c.Box(0,0,w,h,{.0028f,.0036f,.0075f,1});
-    struct Ligne{std::string nom;bool la;std::string indice;};
+    struct Ligne{std::string nom;bool la;std::string indice;int produit=-1;};
     struct Page{const char* titre;std::vector<Ligne> lignes;};
     std::array<Page,6> p{};
     const auto rencontres=[&](Page& g,int debut,int n,unsigned masque){for(int i=0;i<n;++i)if(const auto* f=rencontre::fiche(debut+i))if(f->nom[q][0])g.lignes.push_back({minusculesTrip(f->nom[q]),bool(masque>>i&1u),{}});};
     p[0].titre=traduction("LIEUX","PLACES","LUGARES");
-    for(int genre=1;genre<4;++genre)for(int v=0;v<trip::kTableaux[genre];++v)p[0].lignes.push_back({nuit::nomLieu(genre,v,langue),nuit::decouvert(l,genre,v),{}});
+    // Au premier lieu visité, le carnet révèle l'objet qui y mène. Les autres noms restent masqués.
+    struct Etiquette{const char* nom;FLinearColor couleur;};
+    const Etiquette produits[]{
+        {traduction("Buvard","Blotter","Secante"),{.95f,.35f,.85f,1}},
+        {traduction("Champignons","Mushrooms","Hongos"),{.98f,.58f,.14f,1}},
+        {traduction("Cristal néon","Neon crystal","Cristal de neón"),{.15f,.96f,.86f,1}},
+        {traduction("Weed · Dub","Weed · Dub","Hierba · Dub"),{.38f,.90f,.28f,1}},
+        {traduction("Datura · Bad trip","Datura · Bad trip","Datura · Mal viaje"),{.83f,.43f,.98f,1}}
+    };
+    unsigned connus=0;
+    for(int genre=1;genre<4;++genre)for(int v=0;v<trip::kTableaux[genre];++v){
+        const int produit=int(trip::produit(trip::Genre(genre),v));
+        const bool vu=nuit::decouvert(l,genre,v);
+        if(vu)connus|=1u<<produit;
+        p[0].lignes.push_back({nuit::nomLieu(genre,v,langue),vu,{},produit});
+    }
     p[1].titre=traduction("GARDIENS","GUARDIANS","GUARDIANES");
     rencontres(p[1],0,rencontre::kPremiereSalle,l.gardiens);rencontres(p[1],18,1,l.gardiens>>18);
     p[2].titre=traduction("TROUVAILLES","FINDS","HALLAZGOS");
@@ -42,7 +57,7 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
     // Six colonnes couchées, ou deux colonnes de trois debout.
     const float pas=portrait?17.4f:20.2f,col=portrait?(L+14.f)*.5f:L/6.f,haut=portrait?118.f:78.f;
     const std::array<int,6> ordre=portrait?std::array<int,6>{0,1,2,3,4,5}:std::array<int,6>{0,1,2,3,4,5};
-    float y0=haut;
+    float y0=haut,hauteurGauche=0.f;
     for(int i=0;i<6;++i){
         const auto& g=p[size_t(ordre[size_t(i)])];const float x=marge+float(portrait?i%2:i)*col;
         int la=0;for(const auto& e:g.lignes)la+=e.la;
@@ -50,12 +65,21 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
         const auto n=FString::Printf("%d/%d",la,int(g.lignes.size()));
         c.Text(x+col-(portrait?52.f:42.f),y0,n,portrait?10.5f:10.f,la==int(g.lignes.size())?accent:doux,true);
         float y=y0+(portrait?19.f:21.f);
+        int precedent=-1;
         for(const auto& e:g.lignes){
+            if(e.produit>=0&&e.produit!=precedent&&(connus>>e.produit&1u)){
+                const auto& etiquette=produits[e.produit];
+                c.capsule(x,y+5,9,2,etiquette.couleur);
+                c.Text(x+15,y,etiquette.nom,portrait?9.5f:9.f,etiquette.couleur,true);
+                y+=portrait?14.f:16.f;
+            }
+            precedent=e.produit;
             if(e.la)DrawChromeOrb(c,x+4.5f,y+7.f,4.f,true);
             else c.capsule(x+2.5f,y+5.f,4.f,4.f,eteint);
             c.Text(x+15,y,e.la?e.nom.c_str():e.indice.empty()?"?":e.indice.c_str(),portrait?11.f:9.6f,e.la?Ink:eteint,e.la);
             y+=pas;
         }
-        if(portrait&&i%2)y0+=19.f+pas*float(std::max(p[size_t(i-1)].lignes.size(),p[size_t(i)].lignes.size()))+13.f;
+        if(portrait&&i%2==0)hauteurGauche=y;
+        if(portrait&&i%2)y0=std::max(hauteurGauche,y)+13.f;
     }
 }

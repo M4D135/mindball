@@ -1305,7 +1305,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     // cadence de la vue. Le lissage du champ de vision reste purement visuel.
     const float cible = commandes.bBoost ? 1.0f : 0.0f;
     Boost += (cible - Boost) * (commandes.bBoost ? 6.0f : 3.2f) / 120.0f;
-    const auto avant = etat();
+    auto avant = etat();
     if(ancreVoyage(2)&&!ChargeExpiree&&!Simulation.IsPowerUpTaken(0)&&
        etat().Travel>stage().PowerUps[0].Z+200.f){
         // L'option reste à l'entrée du secteur : pas de collecte invisible
@@ -1465,10 +1465,32 @@ void Partie::pas(const FRicocheyInputFrame& entree)
     }
 #ifdef RICOCHEY_TRIP
     if(Trip.actif&&!Trip.abri&&!PoseForcee){
-        const auto depart=etat();
-        recalerTraverseesTrip();
         Simulation.StepFixed(commandes);
-        bordsOuvertureTrip(depart);
+        // Une balle manquée peut sortir de la liste à ce pas. Conserver
+        // pour chaque survivante son propre point de départ. Le segment
+        // reliant deux balles différentes n'est jamais un tir.
+        auto& suivis=Trip.aventure.boss.avant;
+        const int releve=Simulation.loisTrip().releve;
+        if(avant.ExtraBalls.IsValidIndex(releve)){
+            const auto& active=avant.ExtraBalls[releve];
+            avant.Ball=active.Ball;avant.BallVelocity=active.BallVelocity;
+            avant.BallDepth=active.BallDepth;avant.BallDepthVelocity=active.BallDepthVelocity;
+            avant.BallSpin=active.BallSpin;
+            Trip.traces[0].vol=Trip.traces[1].vol=false;
+            suivis[0]=suivis.at(size_t(releve+1));
+        }
+        const auto& autres=etat().ExtraBalls;
+        if(autres.Num()<avant.ExtraBalls.Num()){
+            for(int i=0;i<autres.Num();++i){
+                const int source=autres[i].origineTrip;
+                if(source==i||!avant.ExtraBalls.IsValidIndex(source))continue;
+                avant.ExtraBalls[i]=avant.ExtraBalls[source];
+                suivis.at(size_t(i+1))=suivis.at(size_t(source+1));
+            }
+            avant.ExtraBalls.resize(size_t(autres.Num()));
+        }
+        recalerTraverseesTrip(avant,releve>=0);
+        bordsOuvertureTrip(avant);
     }else
 #endif
     Simulation.StepFixed(commandes);

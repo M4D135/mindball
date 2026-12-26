@@ -36,7 +36,7 @@ int main(int n, char** a) {
     for (auto pilote : {jeutrip::Pilote::Parfait, jeutrip::Pilote::DebutantSouris, jeutrip::Pilote::HabitueSouris}) for (bool avance : {false, true}) {
         jeutrip::piloteChoisi() = pilote;
         int renvois = 0, rates = 0, serres = 0, matiere = 0, bloquees = 0, finies = 0, sections = 0, sommets = 0;
-        int murs = 0, solides = 0, gardes = 0, retoursForces = 0, rien = 0, premiers = 0; unsigned casses = 0;
+        int murs = 0, solides = 0, gardes = 0, retoursForces = 0, rien = 0, premiers = 0, reprises = 0; unsigned casses = 0;
         double total = 0, attente = 0, distance = 0, arret = 0, plusCourt = 1e9;
         struct Attente { int fois = 0; double total = 0, pire = 0; }; std::map<std::string, Attente> devant; // par mur : combien d'attentes, combien de temps
         int manquees[4]{}, venues[4]{}; // boules qui reviennent d'un mur, d'un obstacle, du gardien ; manquées
@@ -49,7 +49,7 @@ int main(int n, char** a) {
             j.Trip.bilan.parties = 700 + k;
             const int scenario = std::array<int, 4>{jeutrip::RobotPrisme, jeutrip::RobotDub, jeutrip::RobotLibre, jeutrip::RobotEnfer}[size_t(k % 4)];
             double dernier = -9, ici = 0; bool dans = false, bloquee = false, premier = true; P phase = P::Sobre;
-            bool volAvant=false;
+            bool volAvant=false, fausseReprise=false;
             int venue = 3;
             for (int i = 0; i < duree * 120; ++i) {
                 if (j.perdu()) { ++finies; break; }
@@ -89,6 +89,18 @@ int main(int n, char** a) {
                     dernier = t;
                 }
                 const bool vol = !s.bBallStuck && !s.bServiceDiffere && !j.Trip.abri;
+
+                // Les anciens retours d'envol étaient animés hors simulation :
+                // surveiller aussi les transitions, même en l'absence de FarBounce.
+                const bool reprise = (j.Trip.abri && !s.bServiceDiffere)
+                    || (e.phase == P::Retour && !j.Trip.abri)
+                    || (vol && !volAvant && s.BallDepthVelocity < 0.f);
+                if (reprise && !fausseReprise) {
+                    ++reprises;
+                    if (detail) std::printf("  reprise sans service : %s avance %d partie %d à %.2f s, phase %d, z %.1f, vitesse %.1f\n",
+                        jeutrip::nomPilote(pilote), avance, k, t, int(e.phase), s.BallDepth, s.BallDepthVelocity);
+                }
+                fausseReprise = reprise;
 
                 // BANC_SUIVI="<pilote 0 à 2> <avance 0 ou 1> <partie> <de> <à>" : cette partie, pas à pas.
                 if (suivi && int(pilote) == quel[0] && int(avance) == quel[1] && k == quel[2] && t > de && t < a_) {
@@ -179,7 +191,8 @@ int main(int n, char** a) {
         std::printf("    manquées : %.1f %% des boules renvoyées par un mur, %.1f %% par un obstacle, %.1f %% par un gardien\n",
             100. * manquees[0] / std::max(1, venues[0]), 100. * manquees[1] / std::max(1, venues[1]), 100. * manquees[2] / std::max(1, venues[2]));
         if (detail) for (const auto& [nom, d] : devant) std::printf("    attente devant %-52s %3d fois, %.1f s en moyenne, %.1f s au pire\n", nom.c_str(), d.fois, d.total / d.fois, d.pire);
-        code |= rien || retoursForces || matiere || bloquees || serres;
+        std::printf("    reprises sans service %d\n", reprises);
+        code |= rien || retoursForces || reprises || matiere || bloquees || serres;
     }
     std::puts(code ? "BANC DES MURS : des fautes" : "BANC DES MURS : aucune faute");
     return code;

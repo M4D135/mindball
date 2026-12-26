@@ -1,6 +1,6 @@
 // Astral.metal : le niveau 0 de l'essai, hors de son corps.
 //
-// Le couloir du jeu garde ses matières et ses couleurs. Autour de lui : des panneaux s'en vont
+// Entre deux prises, le couloir est fermé. Le long des transitions, des panneaux s'en vont
 // par groupes sur un ciel profond, l'air est plein de poussières qui montent, une clarté tiède
 // tient le bout, des figures de verre tournent loin devant et cerclent les ouvertures, la corde
 // d'argent part de lui. Puis les moments : la sortie du corps, la grande ondulation du retour,
@@ -1054,7 +1054,16 @@ static float3 astNuees(float3 d,float temps,int fin){
     const float l=tripLum(c);
     return mix(float3(l),c,.80f)*(1.75f/(1.f+4.f*l))+float3(.0016f,.0030f,.0085f);
 }
+static bool astCommun(constant TripU& t){
+    // Le film d'ouverture lit déjà le couloir au cours de son fondu.
+    // Garder les mêmes murs de part et d'autre de sa dernière image.
+    return t.genre<.5f&&t.phase<.5f&&tripAvant(t)==0&&t.penombre<=0.f;
+}
 float3 astralCiel(float3 regard,constant TripU& t){
+    if(astCommun(t)){
+        const float axe=saturate(1.f-28.f*dot(regard.xy,regard.xy));
+        return float3(.014f,.023f,.047f)+float3(.042f,.078f,.105f)*axe*axe;
+    }
     const float3 d=astHaut(regard);
     float3 c=astNuees(d,t.horloge,4)*.60f;
     // Le ciel porte la teinte de l'endroit du voyage.
@@ -1071,6 +1080,69 @@ float3 astralCiel(float3 regard,constant TripU& t){
 float astralLointain(float distance){return smoothstep(3400.f,8200.f,distance);}
 
 // ── Le couloir. ──────────────────────────────────────────────────────────────
+// Les détails fins se fondent quand ils occupent moins d'un pixel ou
+// défilent tout près de l'œil. Toutes les distances sont en centimètres.
+static float astBande(float d,float rayon,float grain){
+    return saturate(.5f+(rayon-abs(d))/grain)*min(1.f,2.f*rayon/grain);
+}
+static float3 astGalerie(TripPoint p,float3 jeu){
+    // On travaille sur la matière déjà éclairée et son reflet plan. La
+    // profondeur continue évite un déplacement des joints en changeant de section.
+    const float z=p.repos.z+p.chemin;
+    const bool cote=p.sorte==0,sol=p.sorte==2;
+    const float largeur=cote?p.demi.y:p.demi.x;
+    const float u=cote?p.repos.y:p.repos.x;
+    const float bord=max(0.f,largeur-abs(u));
+    const float grain=max(.8f,p.grain);
+    const float net=(1.f-.86f*p.file)*(1.f-smoothstep(8.f,32.f,grain));
+    const float proche=1.f-smoothstep(1350.f,4300.f,p.distance);
+
+    // Au fil du parcours, la lumière passe lentement de l'opaline à l'ambre.
+    // Son emplacement et sa teinte dépendent du lieu, jamais du temps.
+    const float cuivre=smoothstep(-.4f,.55f,sin(z*.00034f-.95f));
+    const float3 lampe=mix(float3(.36f,.81f,1.f),float3(1.f,.62f,.28f),cuivre);
+    const float3 acier=mix(float3(.45f,.68f,.89f),float3(.82f,.62f,.46f),cuivre);
+    float3 c=mix(jeu,acier*tripLum(jeu),sol?.33f:.22f);
+    c*=1.f-.30f*exp(-bord/22.f);
+    if(sol){
+        // Une double incrustation affleure les deux bords du sol. Le
+        // centre reste libre pour le reflet des obstacles et de la balle.
+        const float d=bord-52.f;
+        const float creux=astBande(d,8.f,grain);
+        c*=1.f-.35f*creux;
+        c+=lampe*proche*(.105f*astBande(d,2.1f,grain)+.036f*astBande(d-13.f,1.f,grain));
+        return c;
+    }
+
+    // Caissons chanfreinés, deux par mur et trois en plafond. Les joues
+    // sont éclairées vers l'entrée, la lèvre opposée porte leur ombre.
+    const float pas=cote?largeur:2.f*largeur/3.f;
+    const float2 cellule=float2(440.f,pas);
+    const float2 q=(fract(float2(z,u+largeur)/cellule)-.5f)*cellule;
+    const float2 b=.5f*cellule-abs(q);
+    const float joint=min(b.x,b.y);
+    const float retrait=min(joint,(b.x+b.y-48.f)*.7071f)-14.f;
+    const float flanc=astBande(retrait,4.f,grain);
+    const float haut=b.x<b.y?step(q.x,0.f):step(q.y,0.f);
+    const float ombre=.48f*astBande(joint,3.f,grain)+.33f*astBande(retrait-7.f,5.f,grain);
+    c*=1.f-net*(ombre+.18f*flanc*(1.f-haut));
+    c+=acier*net*(.075f*haut*flanc+.018f*astBande(joint-5.f,1.3f,grain));
+
+    // Le diffuseur est en retrait de quatre centimètres. Sa lumière
+    // disparaît sous les traverses à mesure qu'on les regarde de biais.
+    const float d=bord-(cote?48.f:86.f);
+    const float incidence=max(.16f,cote?abs(p.regard.x):abs(p.regard.y));
+    const float2 fond=q+4.f*float2(p.regard.z,cote?p.regard.y:p.regard.x)/incidence;
+    const float masque=smoothstep(22.f,40.f,b.x);
+    const float cache=smoothstep(12.f,20.f,220.f-abs(fond.x));
+    const float allume=mix(.78f,masque*cache,net);
+    const float rail=astBande(d,13.f,grain);
+    const float source=rail*astBande(d+(u<0.f?-1.f:1.f)*(q.y-fond.y),5.f,grain);
+    c*=1.f-.46f*rail;
+    c+=lampe*proche*(.060f*exp(-abs(d)/39.f)+.015f*exp(-bord/95.f));
+    c+=mix(lampe,float3(1.f),.32f)*proche*allume*source*(cote?.38f:.50f);
+    return c;
+}
 // Les parois s'en vont panneau par panneau, par groupes : 0 en place, 1 parti. Tout un panneau part
 // ensemble : on lit sa distance en son milieu.
 static float astParti(float2 k,float2 taille,float graine,float origine){
@@ -1103,6 +1175,9 @@ static float astDebris(float2 u,float2 taille,float graine,float origine,float g
 }
 float3 astralSurface(TripPoint p,float3 jeu,constant TripU& t){
     if(t.sortie<.5f&&t.confort<.5f)return jeu;                      // début de l'ouverture : le couloir ne se voit pas encore
+    if(astCommun(t)&&p.sorte<=2&&abs(p.normale.z)<.7f){
+        return astGalerie(p,jeu)*tripOmbreBoule(p.regard,p.distance,p.oeil,t,.85f);
+    }
     const float zc=p.repos.z+p.chemin,avance=p.repos.z-t.vitre.z;
     const float3 teinte=astChakra(zc),vive=astVive(teinte);
     // Lumière sans source : la matière du jeu luit par grandes nappes lentes, d'elle-même.
@@ -1261,6 +1336,7 @@ static float astLibre(float z,constant TripU& t){
 }
 
 float4 astralPresence(TripVue v,constant TripU& t,thread float& prof){
+    if(astCommun(t))return float4(0.f);
     float poids=v.astral*(t.confort>.5f?1.f:astPas(.95f,1.f,t.sortie));
     if(t.phase>4.5f)poids*=1.f-astPas(.05f,.35f,t.fin);
     if(poids<=.002f||v.regard.z<=.05f)return float4(0.f);
@@ -1379,6 +1455,7 @@ static astS_SortieVue astVueJeu(TripVue v,constant TripU& t){
     return astS_sVue(astHaut(v.oeil-float3(0.f,0.f,t.vitre.z)),0.f,0.f,0.f,v.focale);
 }
 float3 astralVoile(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){
+    if(astCommun(t))return image;
     if(t.sortie<.93f&&t.confort<.5f)return image;                    // l'ouverture se sert de l'image telle quelle
     const float pix=v.pixel*v.focale;
     // Le décor se retire un peu derrière la boule.

@@ -1,5 +1,5 @@
 // Banc sans GPU. Après la construction de Trip, sourcer env.sh puis « banc banc-libre ».
-// Le seul état imposé est la disposition du couloir et le tir initial.
+// Chaque cas prépare son couloir, son tir ou une transition précise.
 // Pas de simulation de remplacement : Partie::pas traite les vrais contacts.
 #include <algorithm>
 #include <array>
@@ -24,6 +24,7 @@
 #include "Son.hpp"
 #include "essai/trip/DessinTrip.hpp"
 #include "essai/trip/Geometrie.hpp"
+#include "essai/trip/rencontres/Plateformes.hpp"
 
 namespace {
 constexpr float rayon = FRicocheyOriginalArtSpec::BallGameplayRadius;
@@ -38,6 +39,26 @@ void mur(FRicocheyStageData& section, float z, float x) {
     h.X = x; h.Width = h.Height = 180;
     g.Holes.Add(h);
     section.Gates.Add(g);
+}
+
+// Comparer le plan de contact avec les objets effectivement envoyés au rendu.
+bool faceDessinee(Partie& jeu, float z, scene::Surface matiere) {
+    scene::Scene sc;
+    sc.construire(jeu, 1710, 1107, false, false);
+    jeutrip::dessiner(sc, jeu);
+    for (const auto& o : sc.objets) {
+        const auto& p = o.pose;
+        if (int(p.centre.w) != matiere || p.teinte.w <= 0.f) continue;
+        if (matiere == scene::Porte && proche(p.centre.z, z)) {
+            const auto& g = sc.portes.at(size_t(o.porte));
+            for (const auto& h : g.trous)
+                VERIFIER(!FRicocheyLevelPack::OpeningAdmits(h, FVector2D::ZeroVector, rayon));
+            return true;
+        }
+        if (matiere == scene::Obstacle && proche(p.centre.z - p.taille.z * .5f, z)
+            && proche(p.centre.x, 0) && proche(p.centre.y, 0)) return true;
+    }
+    return false;
 }
 
 enum class Trajet { Vide, Mur, Percee };
@@ -69,6 +90,7 @@ bool tir(Trajet trajet, bool avance) {
     int passages = 0;
     for (int i = 0; i < 12 * 120; ++i) {
         const double avant = s.Travel + s.BallDepth;
+        const float profondeur = s.BallDepth;
         jeu.pas(commande);
         const double z = s.Travel + s.BallDepth;
         VERIFIER(!s.bBallStuck && !s.bServiceDiffere && !jeu.Trip.abri);
@@ -88,20 +110,123 @@ bool tir(Trajet trajet, bool avance) {
             const auto& choc = jeu.contactsVisuels()[0];
             VERIFIER(choc.genre == (percee ? ContactVisuel::Obstacle : ContactVisuel::Porte));
             VERIFIER(proche(choc.surface, face) && proche(z, face - rayon - .5));
+            VERIFIER(faceDessinee(jeu, face, percee ? scene::Obstacle : scene::Porte));
             VERIFIER(s.BallDepthVelocity < 0 && s.BallDepth > 986 && passages == (percee ? 3 : 0));
             std::printf("%s à %.0f cm, retour à %.1f cm de la raquette, %d passages, %d trouvaille(s)\n",
                         percee ? "Bloc" : "Mur", face, s.BallDepth, passages, int(jeu.Trip.aventure.laches));
             return true;
         }
         VERIFIER(s.BallDepthVelocity > 0 && z > avant);
+        if (vide) VERIFIER(s.BallDepth > profondeur);
         if (vide && z >= face) {
-            VERIFIER(s.BallDepth > 1700);
+            VERIFIER(s.BallDepth > 2060);
             std::printf("Vide, avance %d, %.1f cm parcourus, %.1f cm devant la raquette, aucun retour\n", avance, z, s.BallDepth);
             return true;
         }
     }
     std::fprintf(stderr, "Délai dépassé avant %.0f cm\n", face);
     return false;
+}
+
+// Perdre une balle ne doit ni fabriquer un trajet entre deux boules, ni
+// dispenser les survivantes de heurter les vraies faces, même après 34 m.
+bool multiballe(bool releve) {
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    trip::recommencer(trip::courant());
+    jeu.fenetre(1710, 1107);
+    jeu.viderCouloirTrip();
+    auto& section = jeu.LevelPack.Stage(jeu.CurrentStageIndex);
+    section.Span = 12000;
+    const float face = releve ? 650.f : 3800.f;
+    mur(section, face, 200);
+    jeu.ResetGateTraversalState();
+    auto& s = jeu.Simulation.etatEssai();
+    s.bBallStuck = s.bServiceDiffere = false;
+    s.BallVelocity = s.BallSpin = FVector2D::ZeroVector;
+    const float vitesse = jeutrip::kDepart.vitesse;
+    const FVector2D horsVitre{.88, .72};
+    s.Ball = releve ? horsVitre : FVector2D::ZeroVector;
+    s.BallDepth = releve ? 1.f : 300.f;
+    s.BallDepthVelocity = releve ? -vitesse : vitesse;
+    if (!releve) {
+        FRicocheySimExtraBall perdue;
+        perdue.Ball = horsVitre; perdue.BallDepth = 1; perdue.BallDepthVelocity = -vitesse;
+        s.ExtraBalls.Add(perdue);
+    }
+    FRicocheySimExtraBall autre;
+    autre.BallDepth = releve ? 1100.f : face - rayon - .25f;
+    autre.BallDepthVelocity = vitesse;
+    s.ExtraBalls.Add(autre);
+    FRicocheyInputFrame commande{};
+    commande.bPaddleAbsolute = true;
+    jeu.pas(commande);
+    for (const auto& e : jeu.evenements()) VERIFIER(e.Type != ERicocheySimEvent::FarBounce);
+    if (releve) {
+        VERIFIER(s.ExtraBalls.IsEmpty() && jeu.contactsVisuels().IsEmpty());
+        VERIFIER(s.BallDepthVelocity > 0 && s.BallDepth > 1100);
+        std::puts("Relève sans collision fictive entre la boule manquée et sa remplaçante");
+    } else {
+        VERIFIER(s.ExtraBalls.Num() == 1 && s.ExtraBalls[0].BallDepthVelocity < 0);
+        VERIFIER(proche(s.Travel + s.ExtraBalls[0].BallDepth, face - rayon - .5));
+        VERIFIER(faceDessinee(jeu, face, scene::Porte));
+        std::puts("Seconde boule au contact exact du mur à 38 m après la perte de la première");
+    }
+    return true;
+}
+
+bool atterrissage(bool prise) {
+    using P = trip::Phase;
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    auto& e = trip::courant();
+    trip::recommencer(e);
+    jeu.fenetre(1710, 1107);
+    jeu.viderCouloirTrip();
+    auto& s = jeu.Simulation.etatEssai();
+    s.bBallStuck = s.bServiceDiffere = false;
+    s.BallDepth = 200; s.BallDepthVelocity = jeutrip::kDepart.vitesse;
+    e.aube = 0; e.phase = P::Envol; e.genre = trip::Genre::Prisme;
+    jeu.Trip.phase = P::Montee;
+    FRicocheyInputFrame commande{};
+    commande.bLaunch = commande.bAdvance = true;
+    for (int i = 0; i < 120; ++i) {
+        jeu.pas(commande);
+        VERIFIER(e.phase == P::Envol && jeu.Trip.abri && s.bServiceDiffere && s.BallDepthVelocity == 0);
+    }
+    if (prise) { VERIFIER(trip::prendre(e, trip::Genre::Dub, 0, 0, 0)); }
+    else e.envol = .99999f;
+    int retour = 0;
+    for (int i = 0; jeu.Trip.abri && i < 600; ++i) {
+        jeu.pas(commande);
+        VERIFIER(s.BallDepthVelocity == 0 && jeu.contactsVisuels().IsEmpty());
+        if (e.phase == P::Retour) {
+            VERIFIER(jeu.Trip.abri && s.bServiceDiffere && !s.bBallStuck);
+            ++retour;
+        }
+    }
+    VERIFIER(prise ? e.phase == P::Montee && retour == 0 : e.phase == P::Sobre && retour >= int(trip::kRetour * 120));
+    VERIFIER(!jeu.Trip.abri && !s.bServiceDiffere && s.bBallStuck && proche(s.BallDepth, 1));
+    jeu.pas(commande);
+    VERIFIER(!s.bBallStuck && s.BallDepthVelocity > 0);
+    std::printf("Sommet avec prise %d, %d pas de retour sans tir, prochain service sur la vitre\n", prise, retour);
+    return true;
+}
+
+bool coffre() {
+    rencontre::Rencontre salle;
+    rencontre::Monde monde;
+    rencontre::commencer(salle, 0, rencontre::plateformes::fiche, 0, 12, monde);
+    auto* c = salle.premiere(rencontre::plateformes::Cache);
+    VERIFIER(c && c->cachee && !c->solide);
+    salle.phase = rencontre::Rencontre::Joue;
+    rencontre::Boule b{c->x, c->y, c->z - c->lz - monde.rayon - 3, 0, 0, 1150, true};
+    salle.avant[0] = b;
+    b.z += 8;
+    rencontre::avancer(salle, monde, {}, &b, 1, 1.f / 120);
+    VERIFIER(b.vz > 0 && c->genre == rencontre::plateformes::Coffret && !c->cachee && c->solide);
+    std::puts("Coffre secret révélé sans renvoi invisible");
+    return true;
 }
 
 bool bloc() {
@@ -197,6 +322,8 @@ int main() {
     for (bool avance : {false, true}) bon &= tir(Trajet::Vide, avance);
     bon &= tir(Trajet::Mur, false);
     bon &= tir(Trajet::Percee, false);
+    for (bool oui : {false, true}) { bon &= multiballe(oui); bon &= atterrissage(oui); }
+    bon &= coffre();
     bon &= bloc();
     for (bool confort : {false, true}) bon &= cadre(confort);
     return bon ? 0 : 1;

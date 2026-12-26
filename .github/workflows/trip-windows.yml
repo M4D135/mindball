@@ -1,4 +1,4 @@
-name: Trip 0.2.4 build 8 sur Mac et Windows
+name: Trip 0.2.5 build 9 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -136,7 +136,7 @@ jobs:
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
           $env:TRIP_LANGUE = 'fr'
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Contrôler chaque image disponible et mesurer les écarts
         if: always()
@@ -174,9 +174,9 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.2.4-build8
+          name: Trip-Windows-x64-0.2.5-build9
           path: Trip/
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -208,7 +208,11 @@ jobs:
             ln -s "$RUNNER_TEMP/mac/obj" "$T/sortie/$NOM/obj"
             ln -s "$RUNNER_TEMP/mac/semis" "$T/sortie/$NOM/semis"
             banc banc-libre
+            banc banc-produits
             banc banc-matiere
+            banc banc-murs 4 1200 1
+            xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 source/ferro/essai/trip/tests/Trip.cpp -o "$RUNNER_TEMP/prise"
+            "$RUNNER_TEMP/prise"
             banc banc-prise 36 300
             xcrun clang++ -std=c++20 -O2 -mmacosx-version-min=15.0 source/ferro/essai/trip/tests/Bonus.cpp "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/bonus"
             "$RUNNER_TEMP/bonus"
@@ -222,7 +226,7 @@ jobs:
           if swift metal.swift; then
             export TRIP_LIEUX=1 TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
             mkdir images-mac
-            bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4' 1280 720
+            bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720
             test "$(find images-mac -name '*.png' | wc -l | tr -d ' ')" = 5
           else
             echo "Pas de périphérique Metal sur cette machine."; exit 1
@@ -311,6 +315,8 @@ jobs:
           export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
           mkdir -p vues/test
           # La même image de Prisme avant et après le témoin technique sans couche astrale.
+          mkdir -p vues/produits
+          TRIP_OBJETS=1 TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash projet/.github/metal.sh "$app" --poses vues/produits 'astral' 1280 720
           TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash projet/.github/metal.sh "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
           cat > controle.swift <<'SWIFT'
           import Foundation
@@ -349,7 +355,10 @@ jobs:
           import pathlib, subprocess, base64, re
           root = pathlib.Path('vues')
           fichiers = sorted((root / 'temoin').glob('00-*.png')) + sorted((root / 'projet').glob('*.png')) + sorted((root / 'test').glob('02-*.png'))
+          fichiers += sorted((root / 'produits').glob('*.png'))
           jeu = sorted((root / 'partie').glob('*.png'))
+          if len(jeu) > 4:
+              fichiers += [jeu[2], jeu[3]]
           actifs = [p for p in jeu if re.search(r'-n[2-9][0-9]-p1',p.name)]
           if actifs:
               fichiers += [actifs[0],actifs[len(actifs)//2]]

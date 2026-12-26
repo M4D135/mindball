@@ -9,6 +9,7 @@ struct ob_Sortie {
 
 struct ob_Ctx {
     int prod;
+    int lieu;
     float age;
     float graine;
     float echelle;
@@ -54,7 +55,7 @@ static float2 ob_rot2(float2 p, float a) {
     return float2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
-// La feuille de herbe : sept folioles dentelées, l'une vers le haut, les autres de plus en plus courtes. Rend la distance
+// La feuille d'herbe : sept folioles dentelées, l'une vers le haut, les autres de plus en plus courtes. Rend la distance
 // dans son plan ; fol : le long de la foliole la plus proche (0 à 1), en travers, et les dents.
 static float ob_feuille(float2 p, thread float2& fol) {
     const float2 q = float2(abs(p.x), -(p.y - 16.f)); // le cœur de la feuille, un peu sous le centre
@@ -136,12 +137,19 @@ static float3 ob_normale(float3 p, ob_Ctx ctx, float eps) {
         e.xxx * ob_carte(p + e.xxx, ctx, r));
 }
 
-static float3 ob_teinteHalo(int prod) {
-    if (prod == 0) return float3(0.95f, 0.35f, 0.85f); // Buvard magenta/solaire
-    if (prod == 1) return float3(0.88f, 0.62f, 0.22f); // Champignons or/brun
-    if (prod == 2) return float3(0.20f, 0.88f, 0.86f); // Neon turquoise/ambre
-    if (prod == 3) return float3(0.38f, 0.90f, 0.28f); // Herbe vert/or
-    return float3(0.76f, 0.66f, 0.98f);                // Datura blanc/violet
+// La silhouette indique le produit. Son reflet annonce la destination, sans
+// ajouter de signal animé ou de texte devant la boule.
+static float3 ob_teinteHalo(int prod, int lieu) {
+    if (prod == 0) return lieu == 1 ? float3(.15f,.64f,1.f) : float3(.95f,.35f,.85f);
+    if (prod == 1) return float3(.98f,.58f,.14f);
+    if (prod == 2) return float3(.15f,.96f,.86f);
+    if (prod == 3) {
+        if (lieu == 0) return float3(.12f,.93f,.58f); // mer
+        if (lieu == 1) return float3(.26f,.80f,.98f); // montagne
+        return lieu == 2 ? float3(1.f,.72f,.12f) : float3(.38f,.90f,.20f);
+    }
+    if (lieu == 0) return float3(.96f,.20f,.38f);
+    return lieu == 1 ? float3(.79f,.25f,.99f) : float3(.51f,.72f,1.f);
 }
 
 // La matière au point touché ; lueur : la part qui brille d'elle-même.
@@ -153,6 +161,8 @@ static float3 ob_matiere(float3 p, float3 n, int id, ob_Ctx ctx, thread float& l
         const float3 arc = .5f + .5f * cos(6.2831853f * (r * 1.35f - a * 2.f - ctx.tpsAnim * .10f + float3(0.f, .36f, .66f)));
         const float rayon = smoothstep(.20f, .36f, abs(fract(a * 12.f + r * .9f - ctx.tpsAnim * .06f) - .5f));
         float3 c = mix(arc * float3(.62f, .52f, .80f), float3(.92f, .84f, .58f), rayon * .72f);
+        if (ctx.lieu == 1) c = mix(float3(.024f,.11f,.56f), float3(.08f,.96f,.88f),
+            .5f + .5f * sin(q.y * 19.f + sin(q.x * 8.f - ctx.tpsAnim) * 2.f));
         c = mix(c, float3(.90f, .88f, .80f), 1.f - smoothstep(.33f, .35f, length(q * float2(.72f, 1.25f))));
         c = mix(c, arc.zxy * .75f, 1.f - smoothstep(.20f, .215f, r)); c = mix(c, float3(.012f), 1.f - smoothstep(.085f, .10f, r));
         const float2 trait = abs(fract(p.xy / 19.2f) - .5f) * 19.2f, trou = abs(fract(p.xy / 3.2f) - .5f) * 3.2f; // les pointillés à détacher
@@ -162,19 +172,25 @@ static float3 ob_matiere(float3 p, float3 n, int id, ob_Ctx ctx, thread float& l
     if (ctx.prod == 1) {
         if (id == 0) return mix(float3(.62f, .56f, .44f), float3(.12f, .26f, .40f), smoothstep(22.f, 52.f, p.y) * .7f); // le pied bleuit
         const float strie = .5f + .5f * sin(atan2(p.z, p.x) * 34.f); lueur = .16f;
-        return mix(float3(.52f, .32f, .10f), float3(.80f, .60f, .26f), smoothstep(.2f, -.9f, n.y)) * mix(1.f, .55f + .45f * strie, smoothstep(.0f, .55f, n.y + .25f));
+        return mix(float3(.86f, .57f, .17f), float3(.52f, .27f, .06f), smoothstep(-.9f, .2f, n.y)) * mix(1.f, .55f + .45f * strie, smoothstep(.0f, .55f, n.y + .25f));
     }
     if (ctx.prod == 2) { lueur = id == 1 ? .55f : .20f; return id == 1 ? mix(float3(.95f, .62f, .18f), float3(1.f, .86f, .52f), saturate(-n.y)) : .5f + .5f * cos(6.2831853f * (n.y * .7f + n.x * .5f + float3(.50f, .18f, .0f))); }
     if (ctx.prod == 3) {
         if (id == 1) return float3(.26f, .40f, .12f);
-        float2 fol; ob_feuille(p.xy, fol); lueur = .20f;
+        float2 fol; ob_feuille(p.xy, fol); lueur = .35f;
         const float nerf = 1.f - smoothstep(.05f, .13f, fol.y), cote = smoothstep(.72f, 1.f, abs(sin(fol.x * 34.f - fol.y * 4.f))) * (1.f - fol.y);
-        return mix(mix(float3(.045f, .260f, .040f), float3(.170f, .520f, .070f), fol.y * .6f + fol.x * .4f), float3(.52f, .74f, .24f), max(nerf, cote * .45f));
+        const float3 vert = mix(float3(.018f,.31f,.033f), float3(.21f,.76f,.07f), saturate(fol.y * .6f + fol.x * .4f));
+        return mix(vert, ob_teinteHalo(3, ctx.lieu), max(nerf, cote * .68f));
     }
     if (id == 1) return float3(.13f, .30f, .09f);
     const float3 q = ob_penche(p - float3(-4.f, 2.f, 0.f)); const float a = atan2(q.z, q.x) + q.y * .012f, r = length(q.xz), dedans = step(r, ob_trompette(a, q.y)), e = saturate((q.y + 10.f) / 46.f);
-    const float pli = pow(.5f + .5f * cos(5.f * a), 6.f); lueur = .22f;
-    return mix(mix(float3(.74f, .78f, .62f), float3(.90f, .86f, .96f), e), mix(float3(.16f, .05f, .30f), float3(.80f, .70f, .95f), pow(e, 1.8f)), dedans) * (1.f - .22f * pli);
+    // Datura : gorge sombre, cinq nervures et un liseré qui suit la dentelle du calice.
+    const float pli = pow(.5f + .5f * cos(5.f * a), 6.f);
+    const float bord = smoothstep(31.f, 36.f, q.y - 5.f * cos(5.f * a));
+    const float3 veine = ob_teinteHalo(4, ctx.lieu);
+    const float3 petale = mix(float3(.19f,.045f,.28f), float3(.91f,.82f,.95f), e) * (1.f - .65f * dedans);
+    lueur = .18f + .42f * bord;
+    return mix(petale, veine, max(.62f * pli, bord));
 }
 
 static float ob_profondeur(float zHit, float clipZ) {
@@ -209,6 +225,7 @@ fragment ob_Sortie objetPixel(Sortie v [[stage_in]],
 
     ob_Ctx ctx;
     ctx.prod = clamp(int(p.matiere.x + 0.5f), 0, 4);
+    ctx.lieu = clamp(int(p.ouvertures[0].cadre.y + 0.5f), 0, 3);
     ctx.age = p.matiere.y;
     ctx.graine = p.matiere.z;
     ctx.echelle = echelle;
@@ -246,11 +263,11 @@ fragment ob_Sortie objetPixel(Sortie v [[stage_in]],
         s += max(d * 0.92f, epsBase * 0.6f);
     }
 
-    const float3 teinteHalo = ob_teinteHalo(ctx.prod);
+    const float3 teinteHalo = ob_teinteHalo(ctx.prod, ctx.lieu);
     const float lissage = max(1.6f, ctx.grain / echelle);
     // Le halo s'éteint avant le bord de sa boîte : jamais de carré.
     const float3 qPres = abs(ro - rd * dot(ro, rd)) / max(demi / echelle, 1.f);
-    const float halo = exp(-max(dMin, 0.f) / (10.f + 1.8f * lissage)) * 0.32f * smoothstep(1.f, 0.62f, max(qPres.x, qPres.y));
+    const float halo = exp(-max(dMin, 0.f) / (10.f + 1.8f * lissage)) * 0.32f * (1.f - smoothstep(.62f, 1.f, max(qPres.x, qPres.y)));
 
     if (!touche) {
         if (halo < 0.008f) discard_fragment();

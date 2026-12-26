@@ -1,5 +1,5 @@
 // Pose des cinq objets des trips dans la scène (essai/trip/Objets.metal).
-// p.matiere = {produit, âge, graine, facteur k} ; p.ouvertures[0].cadre.x = horloge continue (balancement en Confort).
+// p.matiere = {produit, âge, graine, facteur k}. Le premier cadre porte le balancement et le lieu annoncé.
 #pragma once
 #include "Scene.hpp"
 #include <algorithm>
@@ -23,14 +23,14 @@ inline float ob_graine(trip::Produit prod, float x, int rang) {
 }
 
 inline void ob_poserObjet(scene::Scene& sc, trip::Produit prod, float x, float y, float z,
-                          float age, float graine, float k, float tempsVue, int slot) {
+                          float age, float graine, float k, float tempsVue, int slot, int variante) {
     using namespace scene;
     auto& p = sc.poser(Bloc, ObjetTrip, {x, y, z},
                        {ob_kBoiteX * k, ob_kBoiteY * k, ob_kBoiteZ * k},
                        {1.f, 1.f, 1.f, .5f}, slot);
     p.angles = {0.f, 0.f, 0.f, 0.f};
     p.matiere = {float(int(prod)), age, graine, k};
-    p.ouvertures[0].cadre = {tempsVue, 0.f, 0.f, 0.f};
+    p.ouvertures[0].cadre = {tempsVue, float(variante), 0.f, 0.f};
 }
 
 inline void ob_poserTous(scene::Scene& sc, const Partie& jeu) {
@@ -45,13 +45,14 @@ inline void ob_poserTous(scene::Scene& sc, const Partie& jeu) {
         const float z = float(e.Travel) + FRicocheyOriginalArtSpec::PaddleDepth + dist;
         if (z < sc.vue.oeil.z + 40.f) return;
         const float age = std::max(1.f, tempsVue);
-        constexpr trip::Produit ordre[5]{
-            trip::Produit::Buvard, trip::Produit::Champignons, trip::Produit::Neon,
-            trip::Produit::Herbe, trip::Produit::Datura
-        };
+        // Même correspondance produit/lieu dans la planche d'essai et dans le jeu.
+        using G = trip::Genre;
+        constexpr G genres[5]{G::Prisme, G::Prisme, G::Prisme, G::Dub, G::Enfer};
+        constexpr int variantes[5]{0, 2, 3, 2, 2};
         for (int i = 0; i < 5; ++i) {
             const float x = -300.f + 150.f * float(i);
-            ob_poserObjet(sc, ordre[i], x, 0.f, z, age, ob_graine(ordre[i], x, i), 1.f, tempsVue, secteur(z));
+            const auto prod = trip::produit(genres[i], variantes[i]);
+            ob_poserObjet(sc, prod, x, 0.f, z, age, ob_graine(prod, x, i), 1.f, tempsVue, secteur(z), variantes[i]);
         }
         return;
     }
@@ -65,8 +66,10 @@ inline void ob_poserTous(scene::Scene& sc, const Partie& jeu) {
         const float u = std::clamp(o.age / .5f, 0.f, 1.f);
         const float k = u * u * (3.f - 2.f * u) * derriere * derriere;
         if (k <= .01f) continue;
-        const auto prod = trip::produit(o.genre, trip::lieuSuivant(trip::courant(), o.genre));
-        ob_poserObjet(sc, prod, o.x, o.y, o.z, o.age, ob_graine(prod, o.x, rang), k, tempsVue, secteur(o.z));
+        // Une compilation terminée pendant l'approche ne doit jamais changer le lot affiché.
+        const int variante = o.variante >= 0 ? o.variante : trip::lieuSuivant(trip::courant(), o.genre);
+        const auto prod = trip::produit(o.genre, variante);
+        ob_poserObjet(sc, prod, o.x, o.y, o.z, o.age, ob_graine(prod, o.x, rang), k, tempsVue, secteur(o.z), variante);
     }
 }
 } // namespace jeutrip

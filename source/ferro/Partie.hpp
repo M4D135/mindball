@@ -230,7 +230,7 @@ private:
     void apresPasTrip();
     void decalerTrip(float span);
 
-    void recalerTraverseesTrip(); // de quel côté de chaque mur et de chaque obstacle est la boule
+    void recalerTraverseesTrip(const FRicocheySimulationState& s,bool releve=false); // de quel côté de chaque mur et de chaque obstacle est la boule
     void avantRencontreTrip(FRicocheyInputFrame& commandes); // gardiens, trouvailles, charmes (PartieRencontre.inl)
     void apresRencontreTrip();
     bool rateRencontreTrip();

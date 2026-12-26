@@ -11,7 +11,7 @@ inline void rangee(Rencontre& r) {
 }
 inline void diable(Rencontre& r, int i) { if (auto* c = r.creer(Diable, -245.f + 245.f * float(i), 236, 600, 44, 70, 40)) { c->decor = true; c->b = float(i); c->points = 120; c->marge = 26; c->finit = .8f; } }
 inline void monter(Rencontre& r, const Monde&) { rangee(r); for (int i = 0; i < 3; ++i) { diable(r, i); r.p[size_t(2 + i)] = -1; } r.p[1] = 4;
-    if (auto* c = r.creer(Cache, (r.hasard() < .5f ? -1.f : 1.f) * (r.hasard() < .5f ? 128.f : 290.f), 56, 600, 40, 40, 40, 99)) { c->cachee = true; c->points = 200; c->marge = 40; } }
+    if (auto* c = r.creer(Cache, (r.hasard() < .5f ? -1.f : 1.f) * (r.hasard() < .5f ? 128.f : 290.f), 56, 600, 40, 40, 40, 99)) { c->cachee = true; c->solide = false; c->points = 200; c->marge = 40; } }
 inline void pas(Rencontre& r, const Monde& m, const Boule&, const Vitre& v, float dt) {
     if (r.combien(Coffret) == 0 && (r.p[0] += dt) > .8f) { r.p[0] = 0; r.points += 200; for (auto& c : r.cibles) { if (c.vive() && c.genre == Brique) c.mort = 0; else if (c.genre == Coffret || (c.genre == Canard && !c.vive())) c.genre = 0; } rangee(r); }
     bool la[3]{};
@@ -26,7 +26,7 @@ inline void pas(Rencontre& r, const Monde& m, const Boule&, const Vitre& v, floa
     else if ((r.p[1] -= dt) <= 0.f) { r.p[1] = 6.f; const float s = r.hasard() < .5f ? -1.f : 1.f; if (auto* k = r.creer(Canard, -s * 540.f, 196, 470, 52, 46, 34)) { k->ronde = true; k->compte = true; k->vx = s * 250.f; k->a = s; k->points = 300; k->marge = 26; k->finit = .8f; } }
 }
 inline void coup(Rencontre& r, const Monde&, Cible& c, Boule&, bool) {
-    if (c.genre == Cache) { c.genre = Coffret; c.cachee = false; c.vies = 1; c.toutes = 1; c.finit = .6f; }
+    if (c.genre == Cache) { c.genre = Coffret; c.cachee = false; c.solide = true; c.vies = 1; c.toutes = 1; c.finit = .6f; }
     if (c.genre != Coffret) return;
     c.a = 1; if (auto* k = r.creer(Tresor, c.x, c.y - 46.f, c.z - 50.f, 36, 36, 30)) { k->cadeau = k->ronde = true; k->solide = false; k->points = 150; k->b = std::floor(2.99f * r.hasard()); const float u = k->z / 470.f; k->vz = -470; k->vx = (r.entre(-200.f, 200.f) - k->x) / u; k->vy = (r.entre(-90.f, 90.f) - k->y) / u; k->marge = 10; k->finit = .35f; }
 }

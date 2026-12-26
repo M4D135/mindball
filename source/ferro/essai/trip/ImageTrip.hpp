@@ -94,8 +94,8 @@ inline float partPresences(const trip::Etat& e, bool confort) {
     return 1.f;
 }
 
-// Hors de son corps : pas de cockpit, ciel astral, corde, ouverture, fin. Vrai dans
-// l'essai ; les photos (--poses) peuvent l'imposer ou l'ôter pour voir le couloir nu.
+// Dans Trip, garder la vue sans cockpit, même entre deux prises. Les photos
+// (--poses) peuvent l'ôter pour voir le couloir du jeu d'origine.
 inline std::optional<bool>& astralImpose() { static std::optional<bool> a; return a; }
 inline bool astral(bool enPartieTrip) { return astralImpose().value_or(enPartieTrip); }
 // La focale s'ouvre pendant que la fin l'aspire en arrière.
@@ -107,6 +107,10 @@ inline float ouvertureFin(const trip::Etat& e, bool confort) {
 // Ce que les deux passes plein écran (Voile.metal) ont à dessiner : rien pendant un trip
 // installé, sauf en Enfer ; inutile alors de les lancer.
 inline bool voile(const trip::Etat& e, bool astral) {
+    // Couloir commun : ni corde ni silhouettes dans les ouvertures.
+    // L'ouverture et la fin conservent leurs deux passes plein écran.
+    if (e.genre == trip::Genre::Aucun && e.avant == trip::Genre::Aucun &&
+        e.phase == trip::Phase::Sobre && e.sortie >= 1.f && e.penombre <= 0.f) return false;
     if (e.genre == trip::Genre::Enfer || e.avant == trip::Genre::Enfer) return true;
     return astral && !astralCouvert(e);
 }

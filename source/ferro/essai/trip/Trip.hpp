@@ -2,8 +2,7 @@
 // Un objet pris ouvre un trip. Chaque vrai renvoi remplit l'élan, et le monde monte doucement avec lui. Quand l'élan
 // est plein et que le palier a assez duré, le renvoi lance une onde depuis le point touché sur la vitre : le niveau
 // d'après. Un raté ôte un peu d'élan ; deux ratés de suite défont un niveau. Au sommet : l'envol, où l'on ne peut rien
-// perdre et où l'on attrape le trip suivant. On se pose directement dedans : le couloir nu ne revient que si l'on rate.
-// Aucune dépendance au moteur : se teste seul (tests/Trip.cpp).
+// perdre. Seule la prise d'un produit ouvre un décor. Si on les laisse passer, le couloir commun revient.
 #pragma once
 #include "Nom.hpp"
 #include <algorithm>
@@ -84,9 +83,9 @@ struct Etat {
     int variante = 0;       // lequel des lieux de ce trip (kTableaux)
     int delire = 0, delireAvant = 0; // laquelle des trois façons de voir de ce produit (Perception.metal) ; celle du trip qu'on quitte
     Genre avant = Genre::Aucun; int varianteAvant = 0; // on se pose : le trip qu'on quitte, tant que son ciel est encore là
-    Genre offert = Genre::Aucun; // en vol : où l'on se posera si l'on n'attrape rien
     std::array<int, 4> visites{}; // combien de fois chaque trip a commencé dans la partie
     int decalage = 0;       // premier lieu de la partie : deux parties ne commencent pas pareil
+    bool lieuImpose = false; // prise de vue déterministe du banc
     float penombre = 0; // 0..1, lissée sur une seconde environ
     float temps = 0;    // s depuis la prise de l'objet
     float depuisPas = 1e9f;
@@ -122,16 +121,23 @@ inline constexpr Produit produit(Genre g, int variante) {
     return g == Genre::Dub ? Produit::Herbe : g == Genre::Enfer ? Produit::Datura
          : variante == 2 ? Produit::Champignons : variante == 3 ? Produit::Neon : Produit::Buvard;
 }
-// Le lieu où mènera le trip g s'il est pris maintenant.
-inline int lieuVoulu(const Etat& e, Genre g) { return (e.visites[size_t(g)] + e.decalage) % kTableaux[int(g)]; }
-// Les lieux que l'image peut montrer tout de suite, un bit par variante. Tous, sauf au tout premier lancement, où la carte
-// graphique les prépare encore (Lieux.hpp) : l'objet mène alors au suivant qui est prêt.
-inline std::array<std::atomic<unsigned>, 4>& lieuxPrets() { static std::array<std::atomic<unsigned>, 4> p{~0u, ~0u, ~0u, ~0u}; return p; }
-inline int lieuSuivant(const Etat& e, Genre g) {
-    const int n = kTableaux[int(g)], voulu = lieuVoulu(e, g); const unsigned prets = lieuxPrets()[size_t(g)];
-    for (int k = 0; k < n; ++k) if (prets >> (voulu + k) % n & 1u) return (voulu + k) % n;
-    return voulu;
+// Le podium d'ouverture donne le choix entre Prisme et la feuille. La première
+// feuille mène à Kingston, le premier bad trip à l'asile. Chaque famille parcourt
+// ensuite ses propres lieux sans répéter deux fois de suite le même produit Prisme.
+inline int lieuVoulu(const Etat& e, Genre g) {
+    const int n = kTableaux[int(g)], visite = e.visites[size_t(g)];
+    const int debut = (e.decalage % n + n) % n;
+    if (e.lieuImpose || g == Genre::Aucun) return (debut + visite) % n;
+    if (g == Genre::Dub || g == Genre::Enfer) return (2 + visite) % n;
+    constexpr int suivant[] = {2,3,1,0}; // Palais, Forêt, Récif, Néon
+    int v = debut;
+    for (int i = 0; i < visite % 4; ++i) v = suivant[v];
+    return v;
 }
+// Les disponibilités servent à la mise en jeu, jamais à modifier un objet en vol.
+inline std::array<std::atomic<unsigned>, 4>& lieuxPrets() { static std::array<std::atomic<unsigned>, 4> p{~0u, ~0u, ~0u, ~0u}; return p; }
+inline bool lieuPret(Genre g, int v) { return (lieuxPrets()[size_t(g)].load() & (1u << v)) != 0; }
+inline int lieuSuivant(const Etat& e, Genre g) { return lieuVoulu(e, g); }
 
 namespace detail {
 inline void ranger(Etat& e) { // le front le plus ancien a tout dépassé
@@ -154,32 +160,44 @@ inline void onde(Etat& e, float x, float y, float z, float palier, float elan) {
     e.palier = palier; e.elan = elan; e.monte = kMonte * elan; e.palierDepuis = 0; e.niveau = palier + e.monte;
     emettre(e, x, y, z, e.niveau);
 }
-inline void commencer(Etat& e, Genre g) { // le trip g commence : dans un autre lieu que la dernière fois
-    e.genre = e.dernier = g; e.variante = lieuSuivant(e, g); e.delire = (e.visites[size_t(g)] + e.decalage / 4) % kDelires; ++e.visites[size_t(g)];
+inline void commencer(Etat& e, Genre g, int lieu = -1) {
+    e.genre = e.dernier = g; e.variante = lieu < 0 ? lieuVoulu(e, g) : lieu; e.delire = (e.visites[size_t(g)] + e.decalage / 4) % kDelires; ++e.visites[size_t(g)];
     e.gardien = e.gardiens ? Gardien::Attendu : Gardien::Non;
 }
 }
 
 // On se pose : le trip g est déjà là, au niveau kNiveauPose, sous le ciel de l'ancien, qui se retire.
-inline void atterrir(Etat& e, Genre g) {
+inline void atterrir(Etat& e, Genre g, int lieu = -1) {
     e.avant = e.genre; e.varianteAvant = e.variante; e.delireAvant = e.delire;
-    detail::commencer(e, g);
+    detail::commencer(e, g, lieu); e.temps = 0;
     e.phase = Phase::Montee; e.palier = e.niveau = e.base = kNiveauPose;
     e.elan = e.monte = 0; e.palierDepuis = e.depuisPas = 0; e.ratesDeSuite = 0;
-    e.fronts = {}; e.retour = 1e-4f; e.offert = Genre::Aucun; e.presence = 0; e.effroi = -1;
+    e.fronts = {}; e.retour = 1e-4f; e.presence = 0; e.effroi = -1;
     ++e.voyages;
 }
 
 inline bool derniere(const Etat& e) { return e.aube > 0 && e.voyages + 1 >= e.aube; } // le dernier trip de la nuit : son vol mène à l'aube
 
 // Objet attrapé au point (x,y,z) de la vitre. Rend faux s'il ne peut pas être pris.
-inline bool prendre(Etat& e, Genre g, float x, float y, float z) {
-    if (g == Genre::Aucun || e.phase == Phase::Retour || e.phase == Phase::Fin) return false;
+inline bool prendre(Etat& e, Genre g, float x, float y, float z, int lieu = -1) {
+    if (g == Genre::Aucun || e.sortie < 1.f || e.phase == Phase::Retour || e.phase == Phase::Fin) return false;
+    if (lieu < -1 || lieu >= kTableaux[int(g)] || e.gardien == Gardien::La) return false;
     if (e.phase == Phase::Envol && derniere(e)) return false;
-    if (e.phase == Phase::Envol) { atterrir(e, g); return true; } // attrapé en vol : on se pose dans celui-là
-    if (e.genre != Genre::Aucun && e.genre != g && !detail::calme(e)) return false; // mélange : hors de cet essai
+    if (e.phase == Phase::Envol) { atterrir(e, g, lieu); return true; }
     const bool neuf = e.phase != Phase::Montee;
-    if (neuf) { detail::commencer(e, g); e.temps = 0; e.ratesDeSuite = 0; }
+    if (neuf && e.genre != Genre::Aucun && !detail::calme(e)) return false;
+    if (!neuf && lieu >= 0 && (e.genre != g || e.variante != lieu)) {
+        // Bifurcation prise en plein jeu : l'onde part du vrai impact, le
+        // rythme et les règles changent. La progression du palier est conservée.
+        if (e.avant != Genre::Aucun || e.gardien == Gardien::Fait) return false;
+        detail::commencer(e, g, lieu);
+        e.temps = e.depuisPas = 0; e.effroi = -1; e.presence = 0;
+        e.fronts = {}; e.base = 0;
+        detail::emettre(e, x, y, z, e.niveau);
+        return true;
+    }
+    if (!neuf && e.genre != g) return false;
+    if (neuf) { detail::commencer(e, g, lieu); e.temps = 0; e.ratesDeSuite = 0; }
     e.phase = Phase::Montee; e.depuisPas = 0;
     detail::onde(e, x, y, z, neuf ? 1.f : std::min(kSommet - 1.f, e.palier + 1.f), 0.f);
     return true;
@@ -200,7 +218,7 @@ inline bool renvoi(Etat& e, float x, float y, float z) {
     if (e.elan < .999f || e.palierDepuis < dureeVoulue(e)) return false;
     if (e.palier + 1.f >= kSommet && e.gardien == Gardien::Attendu) { e.gardien = Gardien::La; return false; }
     detail::onde(e, x, y, z, std::min(kSommet, e.palier + 1.f), 0.f);
-    if (e.palier >= kSommet) { e.phase = Phase::Envol; e.envol = 0; e.peine = 0; e.offert = Genre::Aucun; }
+    if (e.palier >= kSommet) { e.phase = Phase::Envol; e.envol = 0; e.peine = 0; }
     return true;
 }
 // Un anneau franchi donne de l'élan ; il ne fait jamais partir l'onde lui-même.
@@ -276,7 +294,6 @@ inline void pas(Etat& e, float dt) {
         if (e.envol >= 1.f) {
             e.envol = 1.f;
             if (derniere(e)) { e.phase = Phase::Fin; e.fin = 0; e.matin = true; }
-            else if (e.offert != Genre::Aucun) atterrir(e, e.offert);
             else { e.retour = 0; e.phase = Phase::Retour; }
         }
     } else if (e.avant != Genre::Aucun) { // il se pose : l'ancien ciel continue sa route en se retirant
@@ -288,14 +305,14 @@ inline void pas(Etat& e, float dt) {
         if (e.retour >= 1.f) {
             Etat n; // le couloir est sobre ; seuls les comptes, l'horloge et le chemin continuent
             n.voyages = e.voyages + 1; n.renvois = e.renvois; n.rates = e.rates; n.penombre = e.penombre;
-            n.horloge = e.horloge; n.chemin = e.chemin; n.sortie = 1; n.visites = e.visites; n.decalage = e.decalage; n.gardiens = e.gardiens; n.aube = e.aube; n.scene = e.scene; n.dernier = e.dernier;
+            n.horloge = e.horloge; n.chemin = e.chemin; n.sortie = 1; n.visites = e.visites; n.decalage = e.decalage; n.lieuImpose = e.lieuImpose; n.gardiens = e.gardiens; n.aube = e.aube; n.scene = e.scene; n.dernier = e.dernier;
             e = n;
         }
     }
     if (e.phase != Phase::Montee && e.phase != Phase::Envol && e.phase != Phase::Retour && detail::calme(e)) e.genre = Genre::Aucun;
 }
 
-inline void recommencer(Etat& e) { const bool g = e.gardiens; const int a = e.aube, s = e.scene, d = e.decalage; e = {}; e.gardiens = g; e.aube = a; e.scene = s; e.decalage = d; } // directement dans le couloir (essais, photos)
+inline void recommencer(Etat& e) { const bool g = e.gardiens; const int a = e.aube, s = e.scene, d = e.decalage; const bool fixe = e.lieuImpose; e = {}; e.lieuImpose = fixe; e.gardiens = g; e.aube = a; e.scene = s; e.decalage = d; } // directement dans le couloir (essais, photos)
 // Départ d'une partie : par la sortie du corps, plus courte quand on recommence.
 inline float depart(const Etat& e) { return e.courte ? kDepartCourt : 0.f; }
 inline void poser(Etat& e, bool courte) { e.courte = courte; e.sortie = depart(e); e.horloge = film(e.sortie); } // l'horloge aussi : c'est le même film

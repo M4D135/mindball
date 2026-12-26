@@ -33,7 +33,7 @@ bool Partie::demarrerTrip(bool encore)
     nuit::recommencer(Trip.aventure.laNuit);Trip.aventure.recordAvant=jeutrip::livre().record;Trip.aventure.bonus.cherte=nuit::cherteNuit(jeutrip::livre().nuits);
     // essais : le voyage sans gardiens
     if(auHasard())trip::courant().decalage=int(graine%12ULL);
-    if(const char* l=std::getenv("TRIP_LIEU"))trip::courant().decalage=std::atoi(l); // essais : le premier lieu de chaque trip
+    if(const char* l=std::getenv("TRIP_LIEU")){trip::courant().decalage=std::max(0,std::atoi(l))%12;trip::courant().lieuImpose=true;} // essais : le premier lieu de chaque trip
     {static const char* s=std::getenv("TRIP_SCENE");auto& c=trip::courant();c.scene=s?std::atoi(s)%trip::kScenes:trip::chezLui(c,Trip.premier,mauvais);} // TRIP_SCENE : où il est vraiment
     PointVoyageLoot.reset();
     LootEnVol=VitrineDemoLoot=Presentation90=false;
@@ -55,7 +55,7 @@ bool Partie::demarrerTrip(bool encore)
     lois={};lois.actif=true;lois.tenue=kTenueDepart;lois.palier=kPalier;
     lois.vitesse=Trip.vitesse;lois.vitre=kDepart.vitre;lois.angle=kDepart.angle;
     Simulation.ResetStage(kPremiere,false);
-    // La boule attend sur la vitre ; le premier objet est déjà en route.
+    // La première balle se joue dans le couloir commun.
     Simulation.tenirBouleTrip();
     ResetGateTraversalState();
     return true;
@@ -65,21 +65,7 @@ void Partie::appelerObjetTrip(trip::Genre genre)
 {
     const auto phase=trip::courant().phase;
     if(!Trip.actif||Trip.aventure.occupe()||trip::horsJeu(trip::courant())||phase==trip::Phase::Envol||phase==trip::Phase::Retour||phase==trip::Phase::Fin)return;
-    auto& e=trip::courant();
-    if(e.genre!=trip::Genre::Aucun&&e.genre!=genre){
-        // Touches d'essai seulement : un autre trip est en cours. Il s'arrête (une onde le
-        // défait depuis la vitre) et le nouvel objet attend devant la vitre que l'onde ait
-        // tout défait (apresPasTrip). Sans cela la touche semblait ne pas marcher : l'objet
-        // traversait la vitre et rien ne se passait.
-        const auto& s=etat();
-        const auto m=monde();
-        const float demi=demiRaquette();
-        if(e.phase==trip::Phase::Montee){
-            e.niveau=0;e.phase=trip::Phase::Sobre;e.depuisPas=0;
-            trip::detail::emettre(e,float(s.Paddle.X*std::max(40.,m.X-demi)),float(-s.Paddle.Y*std::max(40.,m.Y-demi)),
-                float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth,0.f);
-        }
-    }
+    // Même pour une touche d'essai, seul le contact changera le monde.
     jeutrip::appeler(Trip,genre,float(etat().Travel));
 }
 
@@ -135,7 +121,7 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     lois.rythme=trip::facteurBoule(e);
     if(Trip.prise>=0.f){ // il vient de prendre un objet : le temps s'étire, sans que la boule partie devant ne revienne sur lui
         const float v=float(etat().BallDepthVelocity),lent=lois.rythme*jeutrip::etirer(Trip.prise);
-        lois.rythme=v>1.f?std::min(lois.rythme,std::max(lent,(FRicocheySimulation::LoisTrip::portage(float(etat().Speed))+jeutrip::kEtireDevant)/v)):lent;
+        lois.rythme=v>1.f?std::min(lois.rythme,std::max(lent,(FRicocheySimulation::LoisTrip::portage(float(etat().Speed))+lois.avanceMinimale)/v)):lent;
     }
     lois.vitres=trip::vitres(e);
     lois.abri=Trip.abri;
@@ -176,14 +162,14 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
 
 // Un choc replace la boule contre la face touchée : entre deux obstacles voisins, elle pouvait ainsi changer de côté
 // sans que le moteur le note, puis entrer dans le second sans le heurter. Loin d'une épaisseur, on relit sa vraie place.
-void Partie::recalerTraverseesTrip()
+void Partie::recalerTraverseesTrip(const FRicocheySimulationState& s, bool releve)
 {
-    const auto& s=etat();
     if(s.bBallStuck||s.bServiceDiffere)return;
     const double z=s.Travel+s.BallDepth;
     const auto caler=[&](uint8& etat,double face,double dos){
         if(z<face-BallRadius-.01)etat=uint8((etat&GateScoredMask)|GateBefore);
         else if(z>dos+BallRadius+.01)etat=uint8((etat&GateScoredMask)|GateAfter);
+        else if(releve)etat=uint8((etat&GateScoredMask)|(s.BallDepthVelocity>0.f?GateInsideForward:GateInsideReverse));
     };
     const auto section=[&](const FRicocheyStageData& niveau,double base,TArray<uint8>& portes,TArray<uint8>& obstacles){
         if(portes.Num()==niveau.Gates.Num())for(int i=0;i<portes.Num();++i){
@@ -429,8 +415,9 @@ void Partie::apresPasTrip()
     const bool enVol=e.phase==P::Envol;
     if(e.phase==P::Retour||trip::horsJeu(e))t.objets={};
     if(enVol&&!trip::derniere(e)&&e.envol>=kChoixVol&&!t.choixVol){
-        t.choixVol=true;
-        offrir(t,e,float(s.Travel),float(m.X));
+        if(!t.aucunObjet())t.choixVol=true;
+        else if(e.envol*dureeEnvol(e.genre)+kDepartVol/kVitesseVol<dureeEnvol(e.genre))
+            t.choixVol=proposerProduits(t,e,float(s.Travel),float(m.X),true);
     }
     // Jamais en même temps que la boule : si elle arrive, l'objet l'attend devant la vitre.
     const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
@@ -440,8 +427,8 @@ void Partie::apresPasTrip()
     for(auto& o:t.objets){
         if(o.genre==G::Aucun)continue;
         const float suite=o.z+(s.Speed-o.vitesse)*dt;
-        // Hors vol, il attend aussi qu'un autre trip ait fini de se défaire (touches d'essai) : il ne se mélange à rien.
-        const bool autre=!enVol&&e.genre!=G::Aucun&&e.genre!=o.genre;
+        // Un objet ne change plus de nature pendant que son monde se prépare.
+        const bool autre=!enVol&&e.genre!=G::Aucun&&e.phase!=P::Montee;
         const float garde=plan+kGardeObjet,tenu=std::min(o.z+s.Speed*dt,garde);
         o.z=o.passe?suite:autre?std::max(suite,garde):bouleArrive?std::max(suite,tenu):suite;
         o.age+=dt;
@@ -465,10 +452,16 @@ void Partie::apresPasTrip()
             const float ax=std::clamp(cx-o.ex,-260.f*dt,260.f*dt),ay=std::clamp(cy-o.ey,-260.f*dt,260.f*dt);
             o.ex+=ax;o.ey+=ay;o.x+=ax;o.y+=ay;
             detourTrip(o);
+            // Après le dernier obstacle, les deux produits reprennent leur côté.
+            if(o.cote!=0.f&&o.z-plan<300.f){
+                const float f=std::clamp((o.z-plan)/300.f,0.f,1.f);
+                const float x=o.cote+(o.x-o.cote)*f;
+                o.dx+=x-o.x;o.x=x;
+            }
         }
         if(!o.passe&&o.z<=plan){
-            if(!pris&&std::abs(o.x-vx)<=demi+kRayonObjet&&std::abs(o.y-vy)<=demi+kRayonObjet&&
-               trip::prendre(e,o.genre,o.x,o.y,plan)){
+            if(!pris&&!t.aventure.occupe()&&attrape(o,vx,vy,demi)&&
+               trip::prendre(e,o.genre,o.x,o.y,plan,o.variante)){
                 ++t.bilan.objets;
                 t.signaux.push_back({Signal::Objet,int(e.genre),e.niveau});
                 pris=true;
@@ -482,9 +475,18 @@ void Partie::apresPasTrip()
     else if(t.prise>=0.f&&((t.prise+=dt)>=kEtireTenue+kEtireReprise||enVol||e.phase==P::Retour||trip::horsJeu(e)))t.prise=-1.f;
     if(t.aucunObjet()){
         const bool pret=(e.phase==P::Sobre||e.phase==P::Penombre)&&e.genre==G::Aucun;
-        if(trip::horsJeu(e)){}
-        else if(!pret)t.attente=std::max(t.attente,3.f);
-        else if((t.attente-=dt)<=0.f)fairevenir(t,e.voyages,float(s.Travel));
+        const bool libre=t.lancee&&!trip::horsJeu(e)&&!t.abri&&!t.aventure.occupe()&&t.pose<0.f;
+        if(libre&&pret){
+            if((t.attente-=dt)<=0.f&&!proposerProduits(t,e,float(s.Travel),float(m.X),false))
+                t.attente=.25f; // en attendant les premiers lieux, continuer à jouer
+        }else if(!pret){
+            t.attente=std::max(t.attente,4.f);
+            // Une deuxième chance de choisir, au cœur du parcours. Elle ne
+            // réinitialise ni le palier, ni les points ou les renvois gagnés.
+            if(libre&&e.phase==P::Montee&&e.avant==G::Aucun&&e.palier==2.f&&
+               e.palierDepuis>=4.f&&e.gardien!=trip::Gardien::Fait&&t.embranchement!=e.voyages&&
+               proposerProduits(t,e,float(s.Travel),float(m.X),false))t.embranchement=e.voyages;
+        }
     }
 
     // 3. Le temps de la règle : ondes, envol, atterrissage, pénombre.
@@ -505,9 +507,12 @@ void Partie::apresPasTrip()
     if(e.phase==P::Montee&&t.phase!=P::Envol&&e.palier!=palierAvant)
         t.bilan.ondes.push_back(float(t.temps));
 
-    // 4. L'envol : le couloir s'ouvre, la boule part devant, à l'abri.
+    // 4. Le sommet termine l'échange. Pendant l'interlude la boule
+    // n'est pas en vol, il n'y a donc pas de trajet de retour fictif.
     if(e.phase==P::Envol&&t.phase!=P::Envol){
-        t.percees=0;t.abri=true;t.abriProfondeur=std::max(1.f,s.BallDepth);
+        t.percees=0;t.abri=true;
+        t.traces[0].vol=t.traces[1].vol=false;
+        t.tour.age=-1.f;
         t.ouvrir=true;t.ouverture=1.f;
         t.ruee=0.f;t.choixVol=false;t.objets={};t.anneaux={};t.guirlande=0;t.prochainAnneau=std::max(t.prochainAnneau,1.5f);t.refermer=-1.f;t.pose=-1.f;t.prise=-1.f;
         t.bilan.vols.push_back(float(t.temps));t.bilan.genres.push_back(int(e.genre));
@@ -557,37 +562,16 @@ void Partie::apresPasTrip()
     if(t.abri){
         auto& b=Simulation.etatEssai();
         b.bBallStuck=false;b.StuckHoldTime=0.f;b.ExtraBalls.Reset();
+        b.bServiceDiffere=true;b.BallDepthVelocity=0.f;
         b.BallVelocity=FVector2D::ZeroVector;b.BallSpin=FVector2D::ZeroVector;
-        if(e.phase==P::Envol){
-            t.abriProfondeur=std::min(kAbriLoin,t.abriProfondeur+1300.f*dt);
-            b.Ball=b.Ball*(1.f-1.6f*dt);
-            b.BallDepth=t.abriProfondeur;b.BallDepthVelocity=b.Speed+1300.f;
-            b.bServiceDiffere=t.abriProfondeur>=kAbriLoin; // trop loin : plus montrée
-        }else if(t.pose>=0.f){
-            t.pose+=dt;
-            const float arrivee=kPosePres*elanVoyages(e.voyages);
-            if(t.pose<kPoseBoule){
-                // Descente du ciel jusqu'au fond, en arrivant exactement à kRetourBoule.
-                const float u=t.pose/kPoseBoule,d=kPoseLoin-arrivee,v1=kRetourBoule*kPoseBoule;
-                t.abriProfondeur=arrivee+(1.f-u)*(d*(1.f-u)+v1*u);
-                const float dzdt=(-2.f*d*(1.f-u)+v1*(1.f-2.f*u))/kPoseBoule;
-                b.Ball=b.Ball*(1.f-1.6f*dt);
-                b.BallDepth=t.abriProfondeur;
-                b.BallDepthVelocity=(FRicocheySimulation::LoisTrip::portage(b.Speed)+dzdt)/std::max(.1f,Simulation.loisTrip().rythme);
-                b.bServiceDiffere=false;
-            }else{
-                // Atterri : c'est de nouveau une vraie boule, sans saut de place ni de vitesse.
-                t.pose=-1.f;
-                b.bServiceDiffere=false;
-                b.BallDepth=arrivee;
-                b.BallDepthVelocity=(FRicocheySimulation::LoisTrip::portage(b.Speed)-kRetourBoule)/std::max(.1f,Simulation.loisTrip().rythme);
-                b.BallVelocity=FVector2D(.10f,.07f);
-                t.abri=false;
-                auto& lois=Simulation.loisTrip();
-                lois.abri=false;lois.attente=0.f;
-                ResetGateTraversalState();
-                if(t.bilan.sobreA<0)t.bilan.sobreA=float(t.temps);
-            }
+        if(e.phase!=P::Envol&&e.phase!=P::Retour&&e.phase!=P::Fin&&t.pose>=0.f&&(t.pose+=dt)>=kPauseService){
+            // Le terrain reprend. Une nouvelle balle attend sur la vitre,
+            // dans la zone dégagée par remurerTrip, prête au prochain geste.
+            t.pose=-1.f;t.abri=false;
+            Simulation.loisTrip().abri=false;
+            Simulation.tenirBouleTrip();
+            ResetGateTraversalState();
+            if(t.bilan.sobreA<0)t.bilan.sobreA=float(t.temps);
         }
     }
     if(e.phase!=P::Sobre||s.Volleys>0)Simulation.loisTrip().tenue=kTenue;

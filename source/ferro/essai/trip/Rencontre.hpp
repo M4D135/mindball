@@ -1,7 +1,7 @@
 // Les rencontres : un gardien à la fin de chaque trip, ou une salle d'arcade. La règle seule, sans moteur ni image (tests/Rencontre.cpp).
 // Chaque rencontre a sa fiche dans rencontres/<Nom>.hpp (ce qui bouge, ce qui se gagne) et son dessin dans rencontres/<Nom>.metal.
 // Repère : cm, x à droite, y VERS LE BAS, centre du couloir ; z devant la vitre du joueur (0 : son plan). Tout avance avec lui.
-// La boule part de la vitre, touche une cible, revient. Les cibles tiennent entre z = 330 et z = 880 ; à 986 la boule fait demi-tour seule.
+// La boule part de la vitre, touche une cible, revient. Si elle passe derrière les cibles, le tir est sorti et la vitre sert de nouveau.
 #pragma once
 #include <algorithm>
 #include <array>

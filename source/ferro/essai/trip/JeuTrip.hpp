@@ -45,7 +45,6 @@ inline constexpr int kPremiere = 1;          // la section 0 du jeu est très cl
 inline constexpr int kPalier = 0;            // vitesses et vitre de la première section du jeu, pour tout l'essai
 // Vitre et angle de l’atelier « main humaine ». La musique ne fixe plus la longueur des tirs.
 inline constexpr humain::Depart kDepart{1150.f, humain::kDepartSouris.vitre, humain::kDepartSouris.angle, 4.f};
-inline constexpr float kPosePres = 966.f; // cm : fin de la descente depuis le ciel
 inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du jeu sans rebond
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
@@ -73,29 +72,23 @@ inline constexpr float kTenue = .9f;         // s : les suivantes
 inline constexpr float kVitesseObjet = 560.f;// cm/s : l'objet vient à lui, toujours à la même allure, qu'il coure ou non
 inline constexpr float kDepartObjet = 1750.f;// cm devant la vitre
 inline constexpr float kRayonObjet = 40.f;   // cm : ce que la vitre doit couvrir
-inline constexpr float kEcartPaire = 150.f;  // cm : Dub à gauche, Prisme à droite, jamais les deux d'un coup
 inline constexpr float kGardeObjet = 420.f;  // cm : l'objet attend là, devant la vitre, que la boule soit renvoyée
 inline constexpr float kPrioriteBoule = 1.8f;// s : la boule qui arrive dans ce délai passe avant l'objet
 inline constexpr float kPauseObjets = 2.5f;  // s entre deux venues
 // En plein vol, les deux autres trips viennent, un de chaque côté : celui qu'il attrape est le suivant, et il s'y pose tout de suite.
 using trip::kChoixVol;                       // part du vol où ils paraissent ; la vitre revient en même temps
 inline constexpr float kDepartVol = 2600.f, kVitesseVol = 650.f; // cm devant la vitre, cm/s : quatre secondes pour choisir
-inline constexpr float kPoseBoule = 1.1f;    // s : il se pose, la boule redescend du ciel
-inline constexpr float kPoseLoin = 2600.f;   // cm : d'où elle vient
+inline constexpr float kPauseService = .18f; // s avant le service après un sommet
 inline constexpr float kVolPrisme = 2400.f;  // cm/s : envol vite et large, quand le couloir ne se voit plus
 inline constexpr float kVolPrismeVu = 700.f; // cm/s : tant que ses cristaux se voient, au début et au retour : plus vite, ils clignotent (outils/eclairs.sh)
 inline constexpr float kVolPrismeConfort = 1000.f; // cm/s : en Confort le couloir reste à l'image pendant tout l'envol
 inline constexpr float kVolDub = 420.f;      // cm/s : on plane
 inline constexpr float kVolEnfer = 900.f;    // cm/s : on tombe, sans aller vite
 inline constexpr float kReculFin = 7000.f;   // cm : couloir vide remis derrière le joueur pour la fin
-inline constexpr int kChoixEnfer = 3;        // à partir du troisième choix, la capsule noire remplace parfois l'un des deux
-inline constexpr float kAbriLoin = 3000.f;   // cm : la boule partie devant n'est plus montrée
-inline constexpr float kRetourBoule = 700.f; // cm/s : elle revient plus lentement à l'atterrissage
 // À la prise d'un objet, le temps s'étire : la boule ralentit d'un coup, puis reprend son allure en douceur. En partie réelle,
 // trois boules manquées sur huit l'ont été 0,5 à 1,6 s après une prise : le monde change et l'œil perd la boule.
 inline constexpr float kEtireMin = .30f;     // part de l'allure de la boule, au plus lent
 inline constexpr float kEtireTenue = .75f, kEtireReprise = 1.15f; // s : au plus lent, puis retour à l'allure
-inline constexpr float kEtireDevant = 90.f;  // cm/s : partie devant, elle s'éloigne toujours au moins de cela, même s'il avance
 inline float etirer(float age) {             // age : s depuis la prise (négatif : aucune)
     if (age < 0.f || age >= kEtireTenue + kEtireReprise) return 1.f;
     const float u = std::clamp(age <= kEtireTenue ? 1.f - age / .12f : (age - kEtireTenue) / kEtireReprise, 0.f, 1.f);
@@ -136,6 +129,8 @@ struct Objet {
     bool passe = false; // a dépassé la vitre sans être pris
     float ex = 0, ey = 0; // cm : de combien il s'est écarté pour ne pas cacher la boule (déjà compris dans x, y)
     float dx = 0, dy = 0; // cm : son détour par l'ouverture d'un mur ou entre deux obstacles (compris lui aussi dans x, y)
+    int variante = -1; // destination décidée à l'apparition, identique au dessin et au contact
+    float cote = 0.f; // trajectoire de base à l'arrivée, nulle pour les essais dirigés
 };
 
 // Un anneau de lumière debout dans le couloir. z : où il est, fixe comme les murs.
@@ -203,10 +198,10 @@ template <class Entree> void secouer(Entree& in, double temps) {
 struct Etat {
     bool actif = false;
     std::array<Objet, 2> objets{};
-    float attente = .6f;      // s avant la prochaine venue
+    float attente = 5.f;      // le premier échange se joue dans le couloir commun
+    int embranchement = -1;  // au plus une bifurcation par étape
     int choix = 0;            // paires déjà venues dans la partie
     bool abri = false;        // envol : la boule est à l'abri
-    float abriProfondeur = 0; // cm devant la vitre
     float ouverture = 1;      // facteur déjà appliqué aux ouvertures pendant l'envol
     bool ouvrir = false;
     trip::Phase phase = trip::Phase::Sobre; // phase au pas précédent
@@ -287,30 +282,38 @@ inline float volPrisme(const trip::Etat& e) {
     return kVolPrismeVu + (kVolPrisme - kVolPrismeVu) * lisse((e.envol - .10f) / .15f) * (1.f - lisse((e.envol - .50f) / .14f)); // il peut se poser dès 0,68
 }
 
-// Dans le couloir nu, au départ ou après avoir tout perdu : un seul objet la première fois, puis le choix.
-// À partir du troisième choix, un choix sur deux, Enfer prend la place de l'un puis de l'autre.
-inline void fairevenir(Etat& t, int voyages, float devant) {
-    t.objets = {};
-    const auto poser = [&](int i, trip::Genre g, float x) {
-        t.objets[i] = {g, x, 0.f, devant + kDepartObjet, kVitesseObjet, 0.f, false};
-    };
-    if (voyages == 0 && t.bilan.objets == 0) { poser(0, t.premier, 0.f); return; }
-    const int tour = ++t.choix - (voyages ? 1 : kChoixEnfer); // 0, 2, 4… : la capsule noire est là
-    const bool noire = tour >= 0 && tour % 2 == 0, droite = tour % 4 == 0;
-    poser(0, noire && !droite ? trip::Genre::Enfer : trip::Genre::Dub, -kEcartPaire);
-    poser(1, noire && droite ? trip::Genre::Enfer : trip::Genre::Prisme, kEcartPaire);
-}
-// En plein vol : les deux autres trips, un de chaque côté. Il faut aller en chercher un. S'il n'en prend aucun, il se pose dans
-// celui qu'il connaît le moins, jamais dans Enfer au premier vol.
-inline void offrir(Etat& t, trip::Etat& e, float devant, float demiLargeur) {
+struct Paire { std::uint32_t gauche, droite; };
+extern "C" Paire trip_propositions(std::uint32_t tour, std::uint32_t actif, std::uint32_t disponibles);
+
+inline bool proposerProduits(Etat& t, const trip::Etat& e, float devant, float largeur, bool vol) {
     using G = trip::Genre;
-    const G a = e.genre == G::Dub ? G::Enfer : G::Dub, b = e.genre == G::Prisme ? G::Enfer : G::Prisme;
-    const float cote = std::clamp(.55f * demiLargeur, 190.f, 260.f);
-    const bool tourne = e.voyages % 2;
-    t.objets[0] = {tourne ? b : a, -cote, 0.f, devant + kDepartVol, kVitesseVol, 0.f, false};
-    t.objets[1] = {tourne ? a : b, cote, 0.f, devant + kDepartVol, kVitesseVol, 0.f, false};
-    const auto vus = [&](G g) { return e.visites[size_t(g)] + (g == G::Enfer && e.voyages < 2 ? 1000 : 0); };
-    e.offert = vus(b) < vus(a) ? b : a;
+    std::uint32_t masque = 0;
+    for (auto g : {G::Prisme, G::Dub, G::Enfer})
+        if (trip::lieuPret(g, trip::lieuVoulu(e, g))) masque |= 1u << unsigned(g);
+    const auto p = trip_propositions(std::uint32_t(t.choix), unsigned(e.genre), masque);
+    if (!p.gauche && !p.droite) return false;
+    const float axe = std::clamp(.54f * largeur, 172.f, 261.f);
+    const float hauteur = vol ? 0.f : std::array<float, 4>{0, 66, -64, 32}[unsigned(t.choix) % 4];
+    t.objets = {};
+    auto poser = [&](int i, unsigned num, float x, float y) {
+        if (!num) return;
+        auto& o = t.objets[i];
+        o.genre = G(num); o.variante = trip::lieuVoulu(e, o.genre);
+        o.cote = o.x = x; o.y = y;
+        o.z = devant + (vol ? kDepartVol : kDepartObjet);
+        o.vitesse = vol ? kVitesseVol : kVitesseObjet;
+    };
+    poser(0, p.gauche, -axe, hauteur);
+    poser(1, p.droite, axe, -hauteur);
+    ++t.choix;
+    return true;
+}
+
+inline bool attrape(const Objet& o, float vx, float vy, float demi) {
+    // Une vitre agrandie peut couvrir les deux objets en restant au milieu.
+    // Ne choisir un côté que quand le joueur l'a véritablement atteint.
+    if (o.cote != 0.f && vx * std::copysign(1.f, o.cote) < std::min(62.f, .25f * std::abs(o.cote))) return false;
+    return std::abs(o.x - vx) <= demi + kRayonObjet && std::abs(o.y - vy) <= demi + kRayonObjet;
 }
 // Ce que le robot d'un scénario veut prendre quand il a le choix. En vol, le sien n'est pas toujours là : il prend l'un des deux.
 inline trip::Genre prefere(int scenario, const Etat& t, const trip::Etat& e) {
@@ -323,6 +326,7 @@ inline trip::Genre prefere(int scenario, const Etat& t, const trip::Etat& e) {
 inline void appeler(Etat& t, trip::Genre g, float devant) {
     t.objets = {};
     t.objets[0] = {g, 0.f, 0.f, devant + 1100.f, 620.f, 0.f, false};
+    t.objets[0].variante = trip::lieuVoulu(trip::courant(), g);
 }
 
 } // namespace jeutrip

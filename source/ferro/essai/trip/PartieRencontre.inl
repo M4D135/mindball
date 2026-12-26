@@ -23,7 +23,7 @@ void Partie::avantRencontreTrip(FRicocheyInputFrame& in)
     lois.rythme*=rythme*nuit::bonusNuit(livre().nuits); // une nuit gagnée : la suivante va un peu plus vite
     if(lois.croisiere>0.f&&e.phase!=trip::Phase::Envol)lois.croisiere*=r.avance;
     if(b.bBallStuck||b.bServiceDiffere||Trip.abri)return;
-    if(b.BallDepthVelocity>1.f)lois.rythme=std::max(lois.rythme,(FRicocheySimulation::LoisTrip::portage(float(b.Speed))+kEtireDevant)/float(b.BallDepthVelocity)); // les ralentis se cumulent : partie devant, elle ne revient jamais sans avoir rien touché
+    if(b.BallDepthVelocity>1.f)lois.rythme=std::max(lois.rythme,(FRicocheySimulation::LoisTrip::portage(float(b.Speed))+lois.avanceMinimale)/float(b.BallDepthVelocity)); // les ralentis se cumulent : partie devant, elle ne revient jamais sans avoir rien touché
     if(r.colle)b.GlueArmTime=.1f;
     if(r.feu)b.PierceTime=std::max(b.PierceTime,.1f);
     const auto m=monde();
@@ -210,12 +210,16 @@ void Partie::apresRencontreTrip()
         if(a.boss.phase==R::Joue&&!t.abri){
             for(int i=b.ExtraBalls.Num()-1;i>=0;--i){
                 const auto& x=b.ExtraBalls[i];
-                if(x.BallDepth>kHorsArene&&x.BallDepthVelocity>0.f)b.ExtraBalls.RemoveAt(i);
+                if(x.BallDepth>kHorsArene&&x.BallDepthVelocity>0.f){
+                    b.ExtraBalls.RemoveAt(i);
+                    for(int j=i;j<b.ExtraBalls.Num();++j)a.boss.avant[size_t(j+1)]=a.boss.avant[size_t(j+2)];
+                }
             }
             if(!b.bServiceDiffere&&!b.bBallStuck&&b.BallDepth>kHorsArene&&b.BallDepthVelocity>0.f){
                 ++t.bilan.sortiesArene;
                 t.sansBoule=0.f;t.traces[0].vol=t.traces[1].vol=false;
                 if(!b.ExtraBalls.IsEmpty()){
+                    a.boss.avant[0]=a.boss.avant[size_t(b.ExtraBalls.Num())];
                     const auto x=b.ExtraBalls.Last();b.ExtraBalls.RemoveAt(b.ExtraBalls.Num()-1);
                     b.Ball=x.Ball;b.BallVelocity=x.BallVelocity;b.BallSpin=x.BallSpin;
                     b.BallDepth=x.BallDepth;b.BallDepthVelocity=x.BallDepthVelocity;
@@ -304,6 +308,7 @@ void Partie::bouleEnPlusTrip(int combien)
         x.BallVelocity.X=b.BallVelocity.X+s*210.f/w;x.BallVelocity.Y=b.BallVelocity.Y+(k?-1.f:1.f)*120.f/h;
         x.BallDepthVelocity=std::max(Trip.vitesse,std::abs(b.BallDepthVelocity));x.BallSpin=FVector2D::ZeroVector;
         b.ExtraBalls.Add(x);
+        Trip.aventure.boss.avant[size_t(b.ExtraBalls.Num())].la=false;
     }
 }
 

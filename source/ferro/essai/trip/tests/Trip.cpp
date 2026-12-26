@@ -33,11 +33,26 @@ int main() {
     rate(e, 0, 0, 0); VRAI(e.phase == Phase::Envol);                 // rien à perdre en vol
     { Etat a = e; attendre(a, 8.1f); VRAI(a.phase == Phase::Retour);  // aucun trip offert : retour au couloir nu, comme avant
       attendre(a, 3.1f); VRAI(a.phase == Phase::Sobre && a.voyages == 1 && a.genre == Genre::Aucun && a.niveau == 0 && a.visites[1] == 1); }
-    { Etat a = e; a.offert = Genre::Dub; attendre(a, 8.05f); VRAI(a.phase == Phase::Montee && a.genre == Genre::Dub && a.avant == Genre::Prisme && a.niveau == 2); }
+    { Etat a = e; attendre(a, 8.05f); VRAI(a.phase == Phase::Retour && a.visites[2] == 0 && a.visites[3] == 0); }
+    // Une destination acquise est immuable même si une autre variante devient prête.
+    { Etat a; a.sortie = 0.f; VRAI(!prendre(a, Genre::Dub, 0, 0, 0, 2)); a.sortie = 1.f;
+      VRAI(lieuVoulu(a, Genre::Dub) == 2 && lieuVoulu(a, Genre::Enfer) == 2);
+      VRAI(!prendre(a, Genre::Enfer, 0, 0, 0, 3));
+      VRAI(prendre(a, Genre::Dub, 0, 0, 0, 2));
+      a.elan=.75f; a.palierDepuis=7;
+      VRAI(prendre(a, Genre::Enfer, 2, 4, 6, 2));
+      VRAI(a.variante==2 && a.genre==Genre::Enfer && a.elan==.75f && a.palierDepuis==7 && a.voyages==0);
+      VRAI(a.fronts[0].x==2 && a.fronts[0].z==6);
+      a.gardien=Gardien::La; VRAI(!prendre(a, Genre::Prisme, 0, 0, 0, 2)); }
+    { Etat a; for (int i=0; i<4; ++i) {
+          a.decalage=i; int vus=0;
+          for (int j=0; j<4; ++j) { a.visites[1]=j; vus |= 1<<lieuVoulu(a, Genre::Prisme); }
+          VRAI(vus==15);
+      } }
     // Attrapé en vol : on se pose dedans, sans repasser par le couloir nu.
     attendre(e, 5); const float envol = e.envol; VRAI(prendre(e, Genre::Enfer, 0, 0, 0));
     VRAI(e.phase == Phase::Montee && e.genre == Genre::Enfer && e.avant == Genre::Prisme && e.niveau == 2 && e.base == 2 && e.voyages == 1 && e.envol == envol);
-    { const Uniformes u = uniformes(e, 0, false); VRAI(u.voyages == 4 && u.retour > 0 && u.genre == 3); }
+    { const Uniformes u = uniformes(e, 0, false); VRAI(u.voyages == 2 + 4 && u.retour > 0 && u.genre == 3); }
     attendre(e, 1.f); VRAI(e.avant == Genre::Prisme && e.retour > .6f && e.envol > envol); attendre(e, .7f); VRAI(e.avant == Genre::Aucun && e.retour == 0 && e.envol == 0);
     VRAI(lanterne(e) && vitres(e) == 1); attendre(e, .5f); VRAI(std::abs(choseVisee(e) - .25f) < .01f && chose(e) > .2f);
     { Etat a = e; const float s = jusquaOnde(a); VRAI(s >= kDureePalier - 2 && s < kDureePalier + 3.f); }   // ensuite : une onde toutes les vingt-sept secondes
@@ -47,11 +62,11 @@ int main() {
       attendre(a, .8f); VRAI(noir(a) < .01f && chose(a) > .7f); attendre(a, 1.5f); VRAI(a.effroi < 0 && chose(a) < .45f); }
     for (int i = 0; i < 3; ++i) jusquaOnde(e);
     VRAI(e.phase == Phase::Envol && choseVisee(e) == 1); attendre(e, 6);
-    VRAI(prendre(e, Genre::Prisme, 0, 0, 0)); VRAI(e.variante == 1 && e.avant == Genre::Enfer);       // le Prisme revient ailleurs
-    { const Uniformes u = uniformes(e, 0, false); VRAI(u.voyages == 1 + 12); }
+    VRAI(prendre(e, Genre::Prisme, 0, 0, 0)); VRAI(e.variante == 2 && e.avant == Genre::Enfer);       // le Prisme revient ailleurs
+    { const Uniformes u = uniformes(e, 0, false); VRAI(u.voyages == 2 + 12 + 16 * 2); }
     attendre(e, 2.5f); VRAI(e.avant == Genre::Enfer); attendre(e, .2f); VRAI(e.avant == Genre::Aucun);
     { Etat a = e; for (int i = 0; i < 3; ++i) jusquaOnde(a); VRAI(a.phase == Phase::Envol); a.aube = a.voyages + 1; // le dernier vol de la nuit : on n'attrape plus rien, il mène à l'aube
-      VRAI(!prendre(a, Genre::Dub, 0, 0, 0)); a.offert = Genre::Dub; attendre(a, 11.f); VRAI(a.phase == Phase::Fin && a.matin && a.envol == 1 && a.palier == kSommet && !finie(a)); attendre(a, kMatin * kPanneauMatin); VRAI(finie(a) && a.fin < 1 && a.penombre < .05f);
+      VRAI(!prendre(a, Genre::Dub, 0, 0, 0)); attendre(a, 11.f); VRAI(a.phase == Phase::Fin && a.matin && a.envol == 1 && a.palier == kSommet && !finie(a)); attendre(a, kMatin * kPanneauMatin); VRAI(finie(a) && a.fin < 1 && a.penombre < .05f);
       const float f = a.fin; vivreMatin(a, 1.f); VRAI(a.fin > f); vivreMatin(a, 60.f); VRAI(a.fin == 1 && finie(a)); }
     { Etat a; partir(a, false); // d'où il part : le lieu suit le premier produit, la salle de bains suit une nuit qui a mal fini
       VRAI(chezLui(a, Genre::Prisme, false) == 0 && chezLui(a, Genre::Dub, false) == 2 && chezLui(a, Genre::Enfer, false) == 0 && chezLui(a, Genre::Dub, true) == 4); }

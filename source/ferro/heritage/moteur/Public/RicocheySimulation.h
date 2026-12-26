@@ -129,6 +129,9 @@ struct RICOCHEY_API FRicocheySimExtraBall
     float BallDepth = 0.0f;
     float BallDepthVelocity = 0.0f;
     FVector2D BallSpin = FVector2D::ZeroVector;
+#ifdef RICOCHEY_TRIP
+    int32 origineTrip = -1; // indice avant les retraits du pas courant
+#endif
 };
 
 struct RICOCHEY_API FRicocheySimulationState
@@ -278,6 +281,7 @@ public:
         bool actif = false;       // ni vies ni chronomètre ; un raté attend puis rend une boule
         float rythme = 1.0f;      // allure de la boule (trip::facteurBoule), tant que la loi dure
         int32 vitres = 1;         // 1, 2 (miroir gauche-droite) ou 4 (et haut-bas)
+        int32 releve = -1;        // secondaire promue après un raté, indice au début du pas
         bool abri = false;        // envol : la boule n'est plus en jeu, la partie la tient
         double dernierRenvoi = -120.; // pas réel du contact avec la vitre
         float attente = 0.0f;     // s avant la nouvelle boule sur la vitre
@@ -285,13 +289,16 @@ public:
         // En tir libre, la vue accompagne la boule. Son avance dans le monde
         // continue, même après plusieurs ouvertures. Aucun plan de rebond.
         static constexpr float debutSuivi = 1100.f, porteeSuivi = 2060.f;
+        static constexpr float avanceMinimale = 90.f; // cm/s avant suivi, même en cumulant les ralentis
         static float suivi(float profondeur) {
             return FMath::Clamp((profondeur-debutSuivi)/(porteeSuivi-debutSuivi),0.f,1.f);
         }
         static float pasLibre(float profondeur, float pas) {
             if (pas<=0.f) return pas;
-            const float k=suivi(profondeur);
-            return pas*(1.f-k*k);
+            // Le suivi du joueur ne doit jamais immobiliser une balle
+            // au centre de l'image. Le tir continue dans la section suivante.
+            const float k=FMath::Max(0.f,(profondeur-debutSuivi)/(porteeSuivi-debutSuivi));
+            return pas/(1.f+k*k);
         }
         float croisiere = -1.0f;  // cm/s : le vaisseau avance seul ; négatif : commandes du joueur
         float acceleration = 900.0f; // cm/s² : pour atteindre cette allure
@@ -362,7 +369,9 @@ private:
     uint32 NextRandom();
     float NextSignedUnit();
     // Physique commune primaire/extra (vague 3) : spin, derive laterale,
-    // rebonds parois, integration profondeur et far bounce 3400.
+    // rebonds parois et intégration de la profondeur. Le plan du fond
+    // ne concerne que les modes historiques, jamais Trip.
+    float ProfondeurImpact(double centre) const;
     void StepBallPhysics(
         FVector2D& Ball,
         FVector2D& BallVelocity,

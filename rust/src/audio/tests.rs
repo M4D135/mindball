@@ -70,7 +70,7 @@ fn effets_localises_et_changement_de_piece() {
             boss: true,
             ..Cue::default()
         });
-        for kind in 0..9 {
+        for kind in (0..=9).chain([PLAY, WON, LOST, SERVE]) {
             engine.impact(kind, 11, 0.5, 1.);
         }
         for _ in 0..32000 {
@@ -124,6 +124,7 @@ fn un_son_par_impact_et_pas_de_retard_a_la_reprise() {
         lives: 3,
         chain: 0,
         boss_hp: 2,
+        tint: 0,
         px: 0.,
         py: 0.,
         pw: 1.,
@@ -195,4 +196,67 @@ fn silence_si_la_sortie_devient_indisponible() {
     device.copy(&mut buffer, 2, &out);
     assert!(buffer.iter().all(|&s| s == 0));
     assert_eq!(out.bus.bass.load(Acquire), 0);
+}
+
+#[test]
+fn quatre_reponses_de_verre_et_un_seul_depart_par_amas() {
+    let mut signatures = Vec::new();
+    for kind in 5..=9 {
+        let mut single = Mix::new(48000.);
+        let mut cluster = Mix::new(48000.);
+        let mut reference = Mix::new(48000.);
+        let mut energy = 0.;
+        let mut hash = 0u32;
+        for i in 0..18000 {
+            if i == 5000 {
+                single.impact(kind, 7, -0.6, 1.);
+                let n = if kind == 9 { 1 } else { 64 };
+                for _ in 0..n {
+                    cluster.impact(kind, 7, -0.6, 1.);
+                }
+            }
+            let frame = single.sample();
+            assert_eq!(frame, cluster.sample());
+            let clean = reference.sample();
+            let diff = frame[0] - clean[0];
+            energy += diff * diff;
+            hash = hash.rotate_left(5) ^ diff.to_bits();
+        }
+        assert!(energy > 2., "effet {kind} trop faible");
+        assert!(!signatures.contains(&hash));
+        signatures.push(hash);
+    }
+}
+
+#[test]
+fn rafales_de_verre_sans_ecretage() {
+    let mut mix = Mix::new(48000.);
+    let mut peak = 0f32;
+    let mut power = 0f64;
+    let mut count = 0;
+    for world in 0..11 {
+        mix.update(Cue {
+            world,
+            drive: 1.,
+            boss: true,
+            ..Cue::default()
+        });
+        for frame in 0..48000 {
+            if frame % 400 == 0 {
+                for kind in 5..=8 {
+                    mix.impact(kind, 9, 0.9, 1.);
+                }
+            }
+            for sample in mix.sample() {
+                assert!(sample.is_finite());
+                peak = peak.max(sample.abs());
+                power += f64::from(sample * sample);
+                count += 1;
+            }
+        }
+    }
+    let rms = (power / f64::from(count)).sqrt();
+    println!("Rafales de matière, crête {peak:.3}, RMS {rms:.3}");
+    assert!(peak < 0.86);
+    assert!((0.05..0.35).contains(&rms));
 }

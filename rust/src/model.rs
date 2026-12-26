@@ -64,6 +64,7 @@ pub struct View {
     pub lives: u8,
     pub chain: u32,
     pub boss_hp: u8,
+    pub tint: u8, // 0 neutre, 5 cyan, 6 ambre
     pub px: f32,
     pub py: f32,
     pub pw: f32,

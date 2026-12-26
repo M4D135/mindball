@@ -1,7 +1,7 @@
 //! Instruments de Trip : lame de verre, bois, cloche fendue, basse, batterie,
 //! nappes et écho croisé. Les sons et les événements de la partition sont
 //! calculés à la volée, sans échantillons enregistrés.
-use super::Frame;
+use super::{Frame, LOST, PLAY, WON};
 use std::f32::consts::TAU;
 
 #[derive(Default, Copy, Clone)]
@@ -51,6 +51,14 @@ const ROOMS: [Room; 11] = [
 ];
 fn hz(semi: i32) -> f32 {
     55. * 2f32.powf(semi as f32 / 12.)
+}
+fn root(world: usize, bar: usize) -> i32 {
+    ROOMS[world].key
+        + if world >= 8 {
+            [0, -1, 0, 3][bar % 4]
+        } else {
+            [0, -4, 3, -2][bar % 4]
+        }
 }
 fn decay(rate: f32, seconds: f32) -> f32 {
     (-1. / (rate * seconds)).exp()
@@ -104,6 +112,10 @@ pub(super) struct Mix {
     voices: [Tone; 72],
     next: usize,
     grid: u64,
+    frame: u64,
+    glass_next: [u64; 4],
+    glass_load: f32,
+    glass_decay: f32,
     clock: f64,
     beat: f32,
     seed: u32,
@@ -140,6 +152,10 @@ impl Mix {
             voices: [Tone::default(); 72],
             next: 0,
             grid: 0,
+            frame: 0,
+            glass_next: [0; 4],
+            glass_load: 0.,
+            glass_decay: decay(rate, 0.125),
             clock: 0.,
             beat: 60. / ROOMS[0].bpm,
             seed: 0xa5bed277,
@@ -172,6 +188,8 @@ impl Mix {
     pub fn update(&mut self, cue: Cue) {
         if cue.world != self.cue.world {
             self.grid = 0;
+            self.glass_next = [0; 4];
+            self.glass_load = 0.;
             self.clock = 0.;
             self.beat = 60. / ROOMS[cue.world].bpm;
         }
@@ -233,6 +251,87 @@ impl Mix {
             );
         }
     }
+    fn glass(&mut self, kind: u8, pan: f32, gain: f32) {
+        // Les éclats simultanés d’un amas n’émettent qu’une seule réponse par
+        // couleur. Une pousse et un bris restent audibles sur le même temps.
+        let slot = usize::from(kind - 5);
+        if self.frame < self.glass_next[slot] {
+            return;
+        }
+        self.glass_next[slot] = self.frame + (self.rate * self.beat * 0.18) as u64;
+        let g = gain / (1. + self.glass_load).sqrt();
+        self.glass_load += gain * gain;
+
+        // Le séquenceur pointe sur le pas suivant. On reprend l'accord joué et
+        // la dernière note de basse, y compris ses déplacements en contretemps.
+        let bar = self.grid.saturating_sub(1) as usize / 16;
+        let key = root(self.cue.world, bar);
+        let bass = if self.grid == 0 || self.bass < 0.015 {
+            hz(key)
+        } else {
+            self.base
+        };
+        let cyan = kind == 5 || kind == 7;
+        let pitch = hz(key + if cyan { 7 } else { 3 });
+        let beat = self.beat;
+        if kind <= 6 {
+            // Le noyau grave prend de l'ampleur puis deux harmoniques s'ouvrent.
+            self.tone(
+                bass * 2.,
+                0.22 * g,
+                pan * 0.55,
+                beat * 0.98,
+                0.008,
+                0.,
+                0.15,
+            );
+            self.tone(pitch * 4., 0.18 * g, pan, beat * 1.35, 0.024, 0., 0.38);
+            self.tone(
+                pitch * 6.,
+                0.14 * g,
+                pan * 0.65,
+                beat * 0.95,
+                0.016,
+                beat / 12.,
+                0.48,
+            );
+            self.tone(
+                pitch * 8.,
+                0.115 * g,
+                pan * 0.4,
+                beat * 0.92,
+                0.012,
+                beat / 6.,
+                0.46,
+            );
+        } else {
+            // Attaque brève sur la basse, puis quatre éclats désaccordés qui
+            // s'écartent du point d'impact en descendant dans l'aigu.
+            self.tone(
+                bass * 3.,
+                0.235 * g,
+                pan * 0.65,
+                beat * 0.44,
+                0.001,
+                0.,
+                0.1,
+            );
+            self.tone(pitch * 8., 0.18 * g, pan, beat * 1.5, 0.001, 0., 0.38);
+            for (i, ratio) in [32.13, 23.93, 16.08, 11.98].into_iter().enumerate() {
+                let x = pan * 0.70 + [0.19, -0.23, 0.45, -0.51][i];
+                self.tone(
+                    pitch * ratio,
+                    g * (0.092 - i as f32 * 0.009),
+                    x,
+                    beat * (0.27 + i as f32 * 0.17),
+                    0.0008,
+                    beat * [0., 0.015, 0.064, 0.139][i],
+                    0.54,
+                );
+            }
+        }
+    }
+
     pub fn impact(&mut self, kind: u8, height: i32, pan: f32, gain: f32) {
         let key = ROOMS[self.cue.world].key;
         let f = hz(key + [0, 3, 5, 7, 10][height as usize % 5]);
@@ -247,7 +346,8 @@ impl Mix {
                 self.chime(f * 1.5, 0.27 * gain, pan, 0.48, 0.);
                 self.snare = 0.16;
             }
-            4 | 7 => {
+            5..=8 => self.glass(kind, pan, gain),
+            4 | WON => {
                 for (i, n) in [0, 7, 12, 15, 19]
                     .into_iter()
                     .take(if kind == 4 { 3 } else { 5 })
@@ -256,12 +356,12 @@ impl Mix {
                     self.chime(hz(key + n) * 6., 0.16, pan * 0.7, 0.7, i as f32 * 0.067);
                 }
             }
-            5 | 8 => {
+            9 | LOST => {
                 for i in 0..3 {
                     self.chime(hz(key + 12 - i * 5), 0.255, pan, 0.85, i as f32 * 0.10);
                 }
             }
-            6 => self.chime(f * 5., 0.20, pan, 0.30, 0.),
+            PLAY => self.chime(f * 5., 0.20, pan, 0.30, 0.),
             _ => {}
         }
     }
@@ -274,12 +374,7 @@ impl Mix {
         let dub = (4..8).contains(&w);
         let dark = w >= 8;
         let drive = self.cue.drive;
-        let root = r.key
-            + if dark {
-                [0, -1, 0, 3][bar % 4]
-            } else {
-                [0, -4, 3, -2][bar % 4]
-            };
+        let root = root(w, bar);
         let pan = if (s + bar).is_multiple_of(2) {
             0.77
         } else {
@@ -397,6 +492,10 @@ impl Mix {
             self.tick();
         }
         self.clock -= 1.;
+        self.frame += 1;
+        if self.glass_load > 0.0001 {
+            self.glass_load *= self.glass_decay;
+        }
         let r = &ROOMS[self.cue.world];
         // Chute rapide de la hauteur du pied, puis dégagement progressif de
         // la basse. Sa deuxième harmonique reste audible sur petit haut-parleur.

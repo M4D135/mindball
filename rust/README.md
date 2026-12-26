@@ -1,14 +1,18 @@
 # Trip · 0.3.0 alpha 1
 
-Casse-briques en vue subjective. Onze décors, huit gardiens. Cristaux donne accès aux sept salles de Semis.
+Casse-briques en vue subjective. Onze décors et huit gardiens.
+
+Aux étapes 2, 5 et 7, renvoie la boule depuis la gauche pour jouer en cyan ou depuis la droite pour jouer en ambre. La même couleur ouvre le passage. Un ricochet sur une autre couleur fait pousser un cristal. Une ouverture reste libre dans chaque couche.
+
+Chaque gardien battu rapporte une pièce et sauvegarde la prochaine étape. A ouvre la collection depuis l’accueil, la pause ou la fin de partie. Sélectionne une pièce gagnée avec les flèches pour écouter sa musique. Après une défaite, tu reprends à l’entrée de l’étape avec trois vies et une vitre plus large pendant huit secondes.
 
 ## Jouer
 
 Vise à la souris, aux flèches ou au stick gauche. Un clic, Espace ou le bouton sud sert la boule. Maintiens pour avancer plus vite. En visant avec le bord de la vitre, tu changes l’angle du renvoi.
 
-Échap ou Start met le jeu en pause. B ou le bouton ouest permet de changer de mode à l’accueil ou en pause et repart du début. R recommence, M coupe le son et F11 passe en plein écran. Q quitte depuis la pause ou l’accueil.
+Échap ou Start met le jeu en pause. B ou le bouton ouest permet de changer de mode à l’accueil ou en pause et repart du début. R reprend l’étape, M coupe le son et F11 passe en plein écran. Q quitte depuis la pause ou l’accueil.
 
-Le jeu comporte des éclairs et des mouvements rapides. C active ou désactive le mode Confort. Il atténue les effets et désactive la pulsation du cadre. Il est actif au premier lancement. Le record de Trip et les réglages sont conservés dans le profil local TripRust.
+Le jeu comporte des éclairs et des mouvements rapides. C active ou désactive le mode Confort. Il atténue les effets et désactive la pulsation du cadre. Il est actif au premier lancement. Le point de reprise, la collection, le record et les réglages sont conservés dans le profil local TripRust.
 
 ## Compiler
 

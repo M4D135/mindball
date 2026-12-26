@@ -234,3 +234,78 @@ fn serve_remembers_one_click_while_the_ball_is_absent() {
     assert_eq!(g.view.phase, Phase::Play);
     assert!(!g.pending_launch);
 }
+
+#[test]
+fn material_shatters_or_grows_at_the_real_contact() {
+    for ink in [5, 6] {
+        let mut g = Game::resume(0, 2, 900);
+        g.view.blocks.retain(|o| o.kind >= 5 || o.kind == 3);
+        let tile = *g.view.blocks.iter().find(|o| o.kind == 5).unwrap();
+        let count = g.view.blocks.len();
+        let before = g.view.score;
+        g.view.tint = ink;
+        g.view.phase = Phase::Play;
+        g.view.balls = vec![ball(tile.x, tile.y, tile.z - tile.hz - R - 0.001, 12.)];
+        g.step(Input::default());
+        let v = &g.view;
+        if ink == 5 {
+            assert!(v.balls[0].vz > 0. && v.blocks.len() < count && v.score > before);
+            assert!(v.hits.iter().any(|e| e.kind == 7));
+        } else {
+            assert!(v.balls[0].vz < 0. && v.blocks.len() > count);
+            let fresh = v.blocks.last().unwrap();
+            assert!(fresh.hx < 0.1 && fresh.kind == 6);
+            assert!(v.hits.iter().any(|e| e.kind == 6));
+            let x = fresh.x;
+            let y = fresh.y;
+            for _ in 0..24 {
+                g.step(Input::default());
+            }
+            assert!(
+                g.view
+                    .blocks
+                    .iter()
+                    .any(|o| o.kind == 6 && o.x == x && o.y == y && o.hx > 0.5)
+            );
+        }
+    }
+}
+
+#[test]
+fn retry_preserves_stage_and_score_without_farming_points() {
+    let mut g = Game::resume(7, 7, 1500);
+    g.view.score += 900;
+    g.view.lives = 0;
+    g.view.phase = Phase::Lost;
+    g.view.comfort = true;
+    let world = g.view.world;
+    g.step(launch(0., 0.));
+    assert_eq!(
+        (g.view.stage, g.view.world, g.view.lives, g.view.score),
+        (7, world, 3, 1500)
+    );
+    assert!(g.view.comfort && g.view.wide > 0. && g.view.phase == Phase::Serve);
+    assert!(g.view.blocks.iter().any(|b| b.kind == 5));
+}
+
+#[test]
+fn growth_leaves_two_open_cells_per_layer() {
+    for stage in [2, 5, 7] {
+        let mut g = Game::resume(3, stage, 0);
+        let v = &mut g.view;
+        v.tint = 5;
+        let z = v.blocks.iter().find(|o| o.kind >= 5).unwrap().z;
+        for _ in 0..64 {
+            v.hits.clear();
+            add(v, [-4., 0., z], 0);
+            matter::advance(v, 0);
+        }
+        let count = v.blocks.iter().filter(|o| o.kind >= 5).count();
+        assert!(count <= 48);
+        assert!(
+            v.blocks
+                .iter()
+                .all(|o| o.kind < 5 || o.z != z || o.x >= -1.6 || o.y.abs() > 0.1)
+        );
+    }
+}

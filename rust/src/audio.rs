@@ -59,6 +59,12 @@ impl Queue {
         Some(((v >> 32) as u32, v as u32))
     }
 }
+// Réserver le haut de l’octet aux changements de phase. Les codes 0 à 9
+// viennent directement de la simulation, y compris les quatre effets de verre.
+const PLAY: u8 = 0xf0;
+const WON: u8 = 0xf1;
+const LOST: u8 = 0xf2;
+const SERVE: u8 = 0xf3;
 const PAUSE: u32 = 1 << 16;
 const MUTE: u32 = 1 << 17;
 struct Bus {
@@ -102,6 +108,11 @@ impl Audio {
             bus,
             last: Cell::new(None),
         }
+    }
+    pub fn listen(&self, world: u8, muted: bool) {
+        let flags = u32::from(world.min(10)) | (84 << 4) | if muted { MUTE } else { 0 };
+        self.bus.control.store(flags, Release);
+        self.last.set(None);
     }
     pub fn sync(&self, v: &View, pause: bool, mute: bool) -> f32 {
         let prev = self.last.replace(Some((v.t, v.phase)));
@@ -149,12 +160,14 @@ impl Audio {
             }
             if phase != v.phase {
                 let kind = match v.phase {
-                    Phase::Play => 6,
-                    Phase::Won => 7,
-                    Phase::Lost => 8,
-                    Phase::Serve => 9,
+                    Phase::Play => PLAY,
+                    Phase::Won => WON,
+                    Phase::Lost => LOST,
+                    Phase::Serve => SERVE,
                 };
-                self.bus.hits.push(kind | (7 << 8) | (255 << 16), 0);
+                self.bus
+                    .hits
+                    .push(u32::from(kind) | (7 << 8) | (255 << 16), 0);
             }
         }
         f32::from_bits(self.bus.bass.load(Relaxed))

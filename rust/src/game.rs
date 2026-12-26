@@ -2,17 +2,20 @@
 use crate::model::{Ball, Block, Impact, Input, Item, Phase, R, View, X, Y};
 #[path = "game/contact.rs"]
 mod contact;
+#[path = "game/matter.rs"]
+mod matter;
 use contact::V;
 
 const DT: f32 = 1. / 120.;
 const GLASS: f32 = 1.25;
-const ROUTE: [u8; 11] = [0, 4, 1, 8, 2, 5, 9, 3, 6, 10, 7];
+pub(crate) const ROUTE: [u8; 11] = [0, 4, 1, 8, 2, 5, 9, 3, 6, 10, 7];
 const FIRST: f32 = 9.;
 const EXIT: f32 = 17.5;
 
 pub struct Game {
     pub view: View,
-    seed: u64,
+    pub seed: u64,
+    pub checkpoint: u32,
     tick: u64,
     route: usize,
     cruise: f32,
@@ -87,6 +90,7 @@ impl Game {
                 lives: 3,
                 chain: 0,
                 boss_hp: 0,
+                tint: 0,
                 px: 0.,
                 py: 0.,
                 pw: GLASS,
@@ -101,6 +105,7 @@ impl Game {
                 bass: 0.,
             },
             seed,
+            checkpoint: 0,
             tick: 0,
             route: (seed % 11) as usize,
             cruise: 0.,
@@ -115,6 +120,15 @@ impl Game {
         });
         game
     }
+    pub fn resume(seed: u64, stage: u8, score: u32) -> Self {
+        let mut g = Self::new(seed);
+        g.view.stage = stage.clamp(1, 8);
+        g.checkpoint = score;
+        g.view.score = score;
+        g.view.items.clear();
+        g.stage();
+        g
+    }
     pub fn select(&mut self, world: u8) {
         if let Some(i) = ROUTE.iter().position(|&w| w == world) {
             self.route = (i + 12 - self.view.stage as usize) % 11;
@@ -126,6 +140,7 @@ impl Game {
         let s = v.stage;
         v.world = ROUTE[(self.route + usize::from(s) - 1) % 11];
         v.blocks.clear();
+        v.tint = 0;
         // La première ouverture, sur la gauche, donne sur les deux premières cibles.
         let side = if s == 1
             || (self
@@ -146,55 +161,59 @@ impl Game {
         let far = v.balls.iter().map(|b| b.z).fold(0., f32::max);
         let offset = if s == 1 { 0. } else { (far - 4.).max(5.) };
         gate(v, FIRST + offset, -1.85 * side, y, gap, 3.98);
-        for (x, y, z, kind) in [
-            (3.2, 1.12, 6.85, 1),
-            (3.2, -1.08, 7.55, 1),
-            (-2.70, -0.4, 16.2, 4),
-            (2.15, 0.60, 16.9, 1),
-        ] {
-            wall(v, [x * side, y, z + offset], [0.61, 0.63, 0.46], kind, 1);
-        }
-        gate(v, 23. + offset, 1.46 * side, -y, gap + 0.4, 3.80);
-        wall(
-            v,
-            [0.95 * side, 1.34, 28.2 + offset],
-            [1.06, 0.94, 0.52],
-            1,
-            1,
-        );
-        wall(
-            v,
-            [-0.95 * side, -1.34, 29.2 + offset],
-            [1.04, 0.94, 0.53],
-            1,
-            1,
-        );
-        if s > 1 {
-            for i in 0..3 {
-                for j in 0..3 {
-                    if !(s + i + j).is_multiple_of(3) {
-                        wall(
-                            v,
-                            [
-                                2.1 * (f32::from(j) - 1.),
-                                1.48 * (f32::from(i) - 1.),
-                                34. + 0.33 * f32::from(i) + offset,
-                            ],
-                            [0.83, 0.57, 0.32],
-                            if i == j { 4 } else { 1 },
-                            1,
-                        );
+        if matches!(s, 2 | 5 | 7) {
+            matter::corridor(v, offset);
+        } else {
+            for (x, y, z, kind) in [
+                (3.2, 1.12, 6.85, 1),
+                (3.2, -1.08, 7.55, 1),
+                (-2.70, -0.4, 16.2, 4),
+                (2.15, 0.60, 16.9, 1),
+            ] {
+                wall(v, [x * side, y, z + offset], [0.61, 0.63, 0.46], kind, 1);
+            }
+            gate(v, 23. + offset, 1.46 * side, -y, gap + 0.4, 3.80);
+            wall(
+                v,
+                [0.95 * side, 1.34, 28.2 + offset],
+                [1.06, 0.94, 0.52],
+                1,
+                1,
+            );
+            wall(
+                v,
+                [-0.95 * side, -1.34, 29.2 + offset],
+                [1.04, 0.94, 0.53],
+                1,
+                1,
+            );
+            if s > 1 {
+                for i in 0..3 {
+                    for j in 0..3 {
+                        if !(s + i + j).is_multiple_of(3) {
+                            wall(
+                                v,
+                                [
+                                    2.1 * (f32::from(j) - 1.),
+                                    1.48 * (f32::from(i) - 1.),
+                                    34. + 0.33 * f32::from(i) + offset,
+                                ],
+                                [0.83, 0.57, 0.32],
+                                if i == j { 4 } else { 1 },
+                                1,
+                            );
+                        }
+                    }
+                }
+            } else {
+                for x in [-2.6, 2.6] {
+                    for y in [-1., 1.] {
+                        wall(v, [x, y, 33. + x * 0.25], [0.6, 0.64, 0.46], 1, 1);
                     }
                 }
             }
-        } else {
-            for x in [-2.6, 2.6] {
-                for y in [-1., 1.] {
-                    wall(v, [x, y, 33. + x * 0.25], [0.6, 0.64, 0.46], 1, 1);
-                }
-            }
+            gate(v, 40.2 + offset, -side * 1.35, 0., gap + 0.65, 4.1);
         }
-        gate(v, 40.2 + offset, -side * 1.35, 0., gap + 0.65, 4.1);
         for y in [-1.12, 1.12] {
             let kind = if s >= 3 { 2 } else { 4 };
             wall(
@@ -227,7 +246,13 @@ impl Game {
         if matches!(self.view.phase, Phase::Won | Phase::Lost) {
             if input.action {
                 let (comfort, bass) = (self.view.comfort, self.view.bass);
-                *self = Self::new(self.seed.wrapping_add(1));
+                *self = if self.view.phase == Phase::Lost {
+                    let mut g = Self::resume(self.seed, self.view.stage, self.checkpoint);
+                    g.view.wide = 8.;
+                    g
+                } else {
+                    Self::new(self.seed.wrapping_add(1))
+                };
                 self.view.comfort = comfort;
                 self.view.bass = bass;
             }
@@ -246,6 +271,7 @@ impl Game {
             h.age += DT;
         }
         v.hits.retain(|h| h.age < 0.7);
+        matter::light(v);
         let speed = pace(v.stage);
         if v.phase == Phase::Serve {
             for o in &mut v.blocks {
@@ -314,6 +340,7 @@ impl Game {
             self.speeds
                 .push([(x - o.x) / DT, (y - o.y) / DT, -advance / DT]);
         }
+        let first = v.hits.len();
         let mut n = 0;
         while n < v.balls.len() {
             let mut ball = v.balls[n];
@@ -322,7 +349,7 @@ impl Game {
                 n += 1;
             } else {
                 v.balls.swap_remove(n);
-                add(v, spot(ball), 5);
+                add(v, spot(ball), 9);
             }
         }
         for (o, m) in v.blocks.iter_mut().zip(&self.speeds) {
@@ -349,6 +376,7 @@ impl Game {
             }
         }
         v.blocks.retain(|o| o.hp > 0 && o.z - o.hz > 2.92);
+        matter::advance(v, first);
         pickups(v);
         if v.balls.is_empty() {
             v.chain = 0;
@@ -370,6 +398,7 @@ impl Game {
                 // commun avec les cœurs ramassés durant la traversée.
                 v.lives = (v.lives + 1).min(5);
                 v.stage += 1;
+                self.checkpoint = v.score;
                 self.stage();
             }
         }
@@ -557,6 +586,9 @@ fn fly(v: &mut View, b: &mut Ball, motion: &[V], speed: f32) -> bool {
                 b.vz = speed;
                 b.vx = (x / v.pw).clamp(-1., 1.) * 7.;
                 b.vy = (y / v.ph).clamp(-1., 1.) * 7.;
+                if v.tint != 0 {
+                    v.tint = matter::aim(v.px);
+                }
                 v.chain += 1;
                 v.score += 25;
                 if v.chain.is_multiple_of(3) {
@@ -572,6 +604,10 @@ fn fly(v: &mut View, b: &mut Ball, motion: &[V], speed: f32) -> bool {
             }
             Collision::Solid(i, n) => {
                 let o = v.blocks[i];
+                if o.kind >= 5 {
+                    matter::strike(v, i, b, n, motion[i], speed);
+                    continue;
+                }
                 let boss = o.kind == 3;
                 let damage = if v.fire > 0. { 2 } else { 1 };
                 let hp = o.hp.saturating_sub(damage);

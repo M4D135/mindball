@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod album;
 mod audio;
 mod bonus;
 use bonus::Bonus;
@@ -59,7 +60,8 @@ impl Display {
         let (ow, oh) = (size.width as usize, size.height as usize);
         let (w, h) = viewport(ow, oh);
         self.pixels.resize(w * h, 0);
-        if ui.bonus {
+        if ui.album { /* la collection remplit le tampon */
+        } else if ui.bonus {
             bonus.draw(&mut self.pixels, w, h);
         } else {
             render::draw(&mut self.pixels, w, h, &game.view);
@@ -90,12 +92,18 @@ fn profile() -> Option<PathBuf> {
     Some(root.join("TripRust").join("profil.txt"))
 }
 fn load() -> (Overlay, bool) {
+    let data = profile()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    decode(&data)
+}
+fn decode(data: &str) -> (Overlay, bool) {
     let mut ui = Overlay {
         welcome: true,
         ..Overlay::default()
     };
-    let mut comfort = true;
-    if let Some(data) = profile().and_then(|p| std::fs::read_to_string(p).ok()) {
+    let comfort;
+    {
         let mut lines = data.lines();
         ui.best = lines
             .next()
@@ -103,8 +111,39 @@ fn load() -> (Overlay, bool) {
             .unwrap_or_default();
         ui.muted = lines.next() == Some("0");
         comfort = lines.next() != Some("0");
+        ui.stones = lines
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default();
+        ui.selected = (ui.stones.count_ones() as u8).saturating_sub(1);
+        ui.stage = lines
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+            .clamp(1, 8);
+        ui.points = lines
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+            .min(100_000_000);
+        ui.seed = lines
+            .next()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default();
     }
     (ui, comfort)
+}
+fn encode(ui: Overlay, comfort: bool) -> String {
+    format!(
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n",
+        ui.best,
+        u8::from(!ui.muted),
+        u8::from(comfort),
+        ui.stones,
+        ui.stage,
+        ui.points,
+        ui.seed
+    )
 }
 fn save(ui: Overlay, comfort: bool) {
     if let Some(p) = profile() {
@@ -112,17 +151,7 @@ fn save(ui: Overlay, comfort: bool) {
             let _ = std::fs::create_dir_all(dir);
         }
         let tmp = p.with_extension("tmp");
-        if std::fs::write(
-            &tmp,
-            format!(
-                "{}\n{}\n{}\n",
-                ui.best,
-                u8::from(!ui.muted),
-                u8::from(comfort)
-            ),
-        )
-        .is_ok()
-        {
+        if std::fs::write(&tmp, encode(ui, comfort)).is_ok() {
             let _ = std::fs::rename(tmp, p);
         }
     }
@@ -152,7 +181,7 @@ impl App {
         } else {
             load()
         };
-        let mut game = Game::new(0);
+        let mut game = Game::resume(ui.seed, ui.stage, ui.points);
         game.view.comfort = comfort;
         game.step(Input::default());
         Self {
@@ -174,12 +203,14 @@ impl App {
         }
     }
     fn running(&self) -> bool {
-        self.pilot.is_some() || (!self.ui.paused && !self.ui.welcome && self.focused)
+        self.pilot.is_some()
+            || (!self.ui.paused && !self.ui.welcome && self.focused && !self.ui.album)
     }
     fn reset(&mut self) {
         let comfort = self.game.view.comfort;
         self.ui.best = self.ui.best.max(self.game.view.score);
-        self.game = Game::new(0);
+        self.ui.reward = 0.;
+        self.game = Game::resume(self.ui.seed, self.ui.stage, self.ui.points);
         self.bonus = Bonus::new(0);
         self.game.view.comfort = comfort;
         self.game.step(Input::default());
@@ -206,7 +237,23 @@ impl App {
             .audio
             .sync(&self.game.view, self.ui.paused, self.ui.muted);
     }
+    fn album(&mut self) {
+        if self.ui.album
+            || self.ui.paused
+            || self.ui.welcome
+            || matches!(self.game.view.phase, Phase::Lost | Phase::Won)
+        {
+            self.ui.album = !self.ui.album;
+            self.clear_input();
+        }
+    }
     fn action(&mut self, idx: usize, on: bool) {
+        if self.ui.album {
+            if on {
+                self.album();
+            }
+            return;
+        }
         if on && !self.held[idx] && self.focused {
             if self.ui.paused {
                 self.pause();
@@ -221,7 +268,23 @@ impl App {
     fn key(&mut self, code: KeyCode, on: bool, el: &ActiveEventLoop) {
         self.dirty = true;
         use KeyCode::*;
+        if self.ui.album {
+            if on {
+                match code {
+                    KeyA | Escape | Space | Enter => self.album(),
+                    KeyM => {
+                        self.ui.muted = !self.ui.muted;
+                        save(self.ui, self.game.view.comfort);
+                    }
+                    ArrowLeft => self.ui.selected = (self.ui.selected + 7) % 8,
+                    ArrowRight => self.ui.selected = (self.ui.selected + 1) % 8,
+                    _ => {}
+                }
+            }
+            return;
+        }
         match code {
+            KeyA if on => self.album(),
             ArrowLeft => self.arrows[0] = on,
             ArrowRight => self.arrows[1] = on,
             ArrowDown => self.arrows[2] = on,
@@ -260,7 +323,22 @@ impl App {
             if !self.focused {
                 continue;
             }
+            if self.ui.album {
+                match e.event {
+                    EventType::ButtonPressed(Button::DPadLeft, _) => {
+                        self.ui.selected = (self.ui.selected + 7) % 8
+                    }
+                    EventType::ButtonPressed(Button::DPadRight, _) => {
+                        self.ui.selected = (self.ui.selected + 1) % 8
+                    }
+                    EventType::ButtonPressed(_, _) => self.album(),
+                    _ => {}
+                }
+                self.dirty = true;
+                continue;
+            }
             match e.event {
+                EventType::ButtonPressed(Button::East, _) => self.album(),
                 EventType::ButtonPressed(Button::South, _) => self.action(2, true),
                 EventType::ButtonReleased(Button::South, _) | EventType::Disconnected => {
                     self.action(2, false)
@@ -313,7 +391,27 @@ impl App {
             return;
         }
         let prev = self.game.view.phase;
+        let stage = self.game.view.stage;
         self.game.step(self.input);
+        self.ui.reward = (self.ui.reward - DT as f32).max(0.);
+        let won = prev != Phase::Won && self.game.view.phase == Phase::Won;
+        if stage < self.game.view.stage || won {
+            let bit = 1 << (stage - 1);
+            if self.ui.stones & bit == 0 {
+                self.ui.reward = 2.1;
+            }
+            self.ui.stones |= bit;
+            self.ui.selected = stage - 1;
+            self.ui.stage = if won { 1 } else { self.game.view.stage };
+            self.ui.seed = if won {
+                self.game.seed.wrapping_add(1)
+            } else {
+                self.game.seed
+            };
+            self.ui.points = if won { 0 } else { self.game.checkpoint };
+            self.ui.best = self.ui.best.max(self.game.view.score);
+            save(self.ui, self.game.view.comfort);
+        }
         if prev != self.game.view.phase && matches!(self.game.view.phase, Phase::Lost | Phase::Won)
         {
             self.ui.best = self.ui.best.max(self.game.view.score);
@@ -323,6 +421,9 @@ impl App {
     }
     fn paint(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
+        if self.ui.album {
+            self.ui.spin += (now - self.last).as_secs_f32().min(0.10);
+        }
         if self.running() {
             self.acc += (now - self.last).as_secs_f64().min(0.10);
             while self.acc >= DT {
@@ -331,9 +432,14 @@ impl App {
             }
         }
         self.last = now;
-        self.game.view.bass = self
-            .audio
-            .sync(&self.game.view, !self.running(), self.ui.muted);
+        if self.ui.album && self.focused && self.ui.stones & (1 << self.ui.selected) != 0 {
+            self.audio
+                .listen(game::ROUTE[self.ui.selected as usize], self.ui.muted);
+        } else {
+            self.game.view.bass = self
+                .audio
+                .sync(&self.game.view, !self.running(), self.ui.muted);
+        }
         let visible = !self.running() || matches!(self.game.view.phase, Phase::Lost | Phase::Won);
         if let Some(d) = &mut self.display {
             d.window.set_cursor_visible(visible);
@@ -383,6 +489,22 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    let logical = event
+                        .logical_key
+                        .to_text()
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let code = match logical.as_str() {
+                        "q" => KeyCode::KeyQ,
+                        "a" => KeyCode::KeyA,
+                        "m" => KeyCode::KeyM,
+                        _ if matches!(code, KeyCode::KeyA | KeyCode::KeyQ | KeyCode::KeyM)
+                            && !logical.is_empty() =>
+                        {
+                            return;
+                        }
+                        _ => code,
+                    };
                     self.key(code, event.state == ElementState::Pressed, el)
                 }
             }
@@ -395,7 +517,13 @@ impl ApplicationHandler for App {
                 button: MouseButton::Right,
                 state: ElementState::Pressed,
                 ..
-            } => self.pause(),
+            } => {
+                if self.ui.album {
+                    self.album()
+                } else {
+                    self.pause()
+                }
+            }
             WindowEvent::CursorMoved { position, .. } if !self.ui.paused => {
                 if let Some(d) = &self.display {
                     let s = d.window.inner_size();
@@ -413,7 +541,9 @@ impl ApplicationHandler for App {
         self.gamepad();
         let now = Instant::now();
         if self.dirty || now >= self.next {
-            if (self.dirty || self.running())
+            if (self.dirty
+                || self.running()
+                || (self.ui.album && self.focused && !self.game.view.comfort))
                 && let Some(d) = &self.display
             {
                 d.window.request_redraw();
@@ -448,4 +578,43 @@ fn main() {
             arg.as_deref() == Some(std::ffi::OsStr::new("--pilote")),
         ))
         .expect("Boucle du jeu");
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    #[test]
+    fn score_cristaux_et_reprise_apres_fermeture() {
+        let ui = Overlay {
+            best: 5000,
+            points: 1800,
+            stage: 4,
+            stones: 7,
+            seed: 109,
+            muted: true,
+            ..Overlay::default()
+        };
+        let (saved, comfort) = decode(&encode(ui, false));
+        assert_eq!(
+            (
+                saved.best,
+                saved.points,
+                saved.stage,
+                saved.stones,
+                saved.seed
+            ),
+            (5000, 1800, 4, 7, 109)
+        );
+        assert!(!comfort && saved.muted && saved.welcome);
+        let g = Game::resume(saved.seed, saved.stage, saved.points);
+        assert_eq!(g.view.stage, 4);
+        assert_eq!(g.view.score, 1800);
+    }
+    #[test]
+    fn ancien_profil_et_donnees_incompletes() {
+        let (ui, c) = decode("5690\n1\n1\n");
+        assert!(c && ui.stage == 1 && ui.stones == 0 && ui.best == 5690);
+        let (ui, c) = decode("abc\n0\n???\n1000\n0\n4294967295");
+        assert!(c && ui.stage == 1 && ui.stones == 0 && ui.points <= 100_000_000);
+    }
 }

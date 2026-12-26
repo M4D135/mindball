@@ -100,8 +100,20 @@ pub struct Overlay {
     pub muted: bool,
     pub best: u32,
     pub bonus: bool,
+    pub album: bool,
+    pub stones: u8,
+    pub selected: u8,
+    pub stage: u8,
+    pub points: u32,
+    pub seed: u64,
+    pub spin: f32,
+    pub reward: f32,
 }
 pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
+    if ui.album {
+        crate::album::draw(d, w, h, ui.stones, ui.selected, ui.spin, v.comfort);
+        return;
+    }
     let k = (w / 400).min(h / 205).max(1);
     if ui.welcome || ui.paused || (!ui.bonus && matches!(v.phase, Phase::Lost | Phase::Won)) {
         for pixel in &mut *d {
@@ -114,7 +126,7 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
         } else if v.phase == Phase::Won {
             "VICTOIRE"
         } else {
-            "FIN"
+            "REPRISE"
         };
         let y = h.saturating_sub(100 * k) / 2;
         center(d, w, y, title, 5 * k, WHITE);
@@ -132,15 +144,33 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
         }
         if ui.welcome {
             center(d, w, y + 53 * k, "FLASHES ET MOUVEMENTS RAPIDES", k, AMBER);
-            center(d, w, y + 71 * k, "CLIC / ESPACE    JOUER", k, MINT);
-            center(d, w, y + 86 * k, "B    CRISTAUX", k, WHITE);
+            if ui.stage > 1 {
+                center(
+                    d,
+                    w,
+                    y + 71 * k,
+                    &format!("CLIC / ESPACE    REPRENDRE    {}/8", ui.stage),
+                    k,
+                    MINT,
+                );
+            } else {
+                center(d, w, y + 71 * k, "CLIC / ESPACE    JOUER", k, MINT);
+            }
+            center(
+                d,
+                w,
+                y + 86 * k,
+                "B   CRISTAUX     A   COLLECTION",
+                k,
+                WHITE,
+            );
         } else if ui.paused {
             center(d, w, y + 54 * k, "ECHAP   REPRENDRE", k, MINT);
             center(
                 d,
                 w,
                 y + 70 * k,
-                "R   RECOMMENCER     F11   PLEIN ECRAN",
+                "R   REFAIRE L ETAPE     F11   PLEIN ECRAN",
                 k,
                 WHITE,
             );
@@ -148,7 +178,7 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
                 d,
                 w,
                 y + 86 * k,
-                "B   CHANGER DE MODE     Q   QUITTER",
+                "B   CHANGER DE MODE     A   COLLECTION     Q   QUITTER",
                 k,
                 WHITE,
             );
@@ -161,7 +191,26 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
                 k,
                 WHITE,
             );
-            center(d, w, y + 77 * k, "CLIC / ESPACE    REJOUER", k, MINT);
+            if v.phase == Phase::Lost {
+                center(
+                    d,
+                    w,
+                    y + 77 * k,
+                    &format!("CLIC / ESPACE    ETAPE {}/8", v.stage),
+                    k,
+                    MINT,
+                );
+            } else {
+                center(d, w, y + 77 * k, "CLIC / ESPACE    REJOUER", k, MINT);
+            }
+            center(
+                d,
+                w,
+                y + 92 * k,
+                &format!("A   COLLECTION   {}/8", ui.stones.count_ones()),
+                k,
+                WHITE,
+            );
         }
         center(
             d,
@@ -181,7 +230,7 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
         return;
     }
     let p = 8 * k;
-    rect(d, w, p, p, 62 * k, 16 * k, DARK);
+    rect(d, w, p, p, 69 * k, 16 * k, DARK);
     text(
         d,
         w,
@@ -191,7 +240,7 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
         k,
         WHITE,
     );
-    for n in 0..v.lives.min(4) as usize {
+    for n in 0..v.lives.min(5) as usize {
         let x = p + (42 + 5 * n) * k;
         rect(d, w, x, p + 6 * k, 4 * k, 3 * k, MINT);
         rect(d, w, x + k, p + 5 * k, 2 * k, 5 * k, MINT);
@@ -236,6 +285,36 @@ pub fn draw(d: &mut [u32], w: usize, h: usize, v: &View, ui: Overlay) {
                 3 * k,
                 AMBER,
             );
+        }
+    }
+    if ui.reward > 0. && v.stage > 1 {
+        let (name, col) = crate::album::PIECES[v.stage as usize - 2];
+        center(
+            d,
+            w,
+            h.saturating_sub(41 * k),
+            &format!("+ {}    {}/8", name, ui.stones.count_ones()),
+            k,
+            col,
+        )
+    } else if v.tint != 0 {
+        let y = h.saturating_sub(42 * k);
+        let x = w / 2;
+        for (off, col) in [(0, 0x45f2ff), (1, 0xffaf45)] {
+            let bx = x.saturating_sub(55 * k) + off * 57 * k;
+            rect(d, w, bx, y, 53 * k, 13 * k, DARK);
+            text(
+                d,
+                w,
+                bx + 4 * k,
+                y + 3 * k,
+                if off == 0 { "GAUCHE" } else { "DROITE" },
+                k,
+                col,
+            );
+            if v.tint == 5 + off as u8 {
+                rect(d, w, bx, y + 13 * k, 53 * k, k, col);
+            }
         }
     }
     if v.phase == Phase::Serve && !v.balls.is_empty() {

@@ -48,7 +48,7 @@ jobs:
   pixels:
     if: always() && !cancelled()
     needs: jeu
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v4
@@ -61,7 +61,7 @@ jobs:
           set -euo pipefail
           a=scenes/scenes-macos-15
           b=scenes/scenes-windows-2022
-          diff -u "$a/controle.txt" "$b/controle.txt" || true
+          diff -u "$a/controle.txt" "$b/controle.txt"
           test "$(ls "$a"/trip-*.png | wc -l)" -eq 11
           for image in "$a"/*.png; do
             cmp "$image" "$b/$(basename "$image")"

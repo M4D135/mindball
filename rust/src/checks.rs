@@ -67,6 +67,42 @@ pub fn run(folder: Option<PathBuf>) -> Result<()> {
             }
         }
     }
+    if let Some(dir) = &folder {
+        let mut g = Game::resume(0, 2, 1450);
+        for _ in 0..315 {
+            g.step(g.auto())
+        }
+        png(
+            &dir.join("matiere.png"),
+            960,
+            540,
+            &frame(&g, 960, 540, Overlay::default()),
+        )?;
+        png(
+            &dir.join("collection.png"),
+            960,
+            540,
+            &frame(
+                &g,
+                960,
+                540,
+                Overlay {
+                    album: true,
+                    selected: 2,
+                    stones: 7,
+                    spin: 0.87,
+                    ..Overlay::default()
+                },
+            ),
+        )?;
+        let mut bonus = crate::bonus::Bonus::new(0);
+        bonus.step(crate::model::Input::default());
+        let mut dst = vec![0; 960 * 540];
+        bonus.draw(&mut dst, 960, 540);
+        png(&dir.join("cristaux.png"), 960, 540, &dst)?;
+    }
+    let mut grown = 0u32;
+    let mut broken = 0u32;
     let mut wins = 0;
     for seed in 0..100 {
         let mut game = Game::new(seed);
@@ -78,6 +114,13 @@ pub fn run(folder: Option<PathBuf>) -> Result<()> {
                     .iter()
                     .all(|b| b.x.is_finite() && b.y.is_finite() && b.z.is_finite())
             );
+            for h in v.hits.iter().filter(|e| e.age == 0.) {
+                match h.kind {
+                    5 | 6 => grown += 1,
+                    7 | 8 => broken += 1,
+                    _ => {}
+                }
+            }
             if matches!(v.phase, Phase::Won | Phase::Lost) {
                 break;
             }
@@ -86,6 +129,8 @@ pub fn run(folder: Option<PathBuf>) -> Result<()> {
             wins += 1;
         }
     }
+    report.push_str(&format!("pousses {grown} bris {broken}\n"));
+    assert!(grown > 0 && broken > 0);
     report.push_str(&format!("{wins}/100\n"));
     if let Some(dir) = folder {
         File::create(dir.join("controle.txt"))?.write_all(report.as_bytes())?;

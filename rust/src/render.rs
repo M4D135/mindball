@@ -7,6 +7,15 @@ type C = u32;
 type P = (f32, f32);
 const EYE: f32 = 4.4;
 const WHITE: C = 0xffffff;
+const CYAN: C = 0x45f2ff;
+const AMBER: C = 0xffaf45;
+fn mineral(kind: u8) -> Option<C> {
+    match kind {
+        5 => Some(CYAN),
+        6 => Some(AMBER),
+        _ => None,
+    }
+}
 #[inline(always)]
 fn mix8(a: C, b: C, f: u32) -> C {
     let g = 256 - f;
@@ -170,8 +179,40 @@ impl Frame<'_> {
             self.line(pts[i], pts[(i + 1) % pts.len()], width, col, a)
         }
     }
-    fn ball(&mut self, p: P, r: f32, hot: bool) {
-        let (rim, core, light) = if hot {
+    fn emblem(&mut self, p: P, r: f32, kind: u8) {
+        if r < 1.6 {
+            return;
+        }
+        let stroke = (r * 0.25).max(1.15);
+        for (width, col) in [(stroke * 1.95, 0x081323), (stroke, WHITE)] {
+            if kind == 5 {
+                self.frame(
+                    &[
+                        offset(p, 0., -r),
+                        offset(p, r * 0.84, 0.),
+                        offset(p, 0., r),
+                        offset(p, -r * 0.84, 0.),
+                    ],
+                    width,
+                    col,
+                    1.,
+                );
+            } else {
+                for dy in [-0.95, -0.05] {
+                    let a = offset(p, 0., r * dy);
+                    for sx in [-0.85, 0.85] {
+                        self.line(a, offset(a, r * sx, r * 0.76), width, col, 1.);
+                    }
+                }
+            }
+        }
+    }
+    fn ball(&mut self, p: P, r: f32, hot: bool, tint: u8) {
+        let (rim, core, light) = if tint == 5 {
+            (CYAN, 0x04688c, 0x58fdfa)
+        } else if tint == 6 {
+            (AMBER, 0xb64c0c, 0xffdb69)
+        } else if hot {
             (0xff7621, 0x97202b, 0xffdf74)
         } else {
             (0x65eaff, 0x482983, 0xff9af5)
@@ -240,12 +281,18 @@ impl Frame<'_> {
                     q,
                     r,
                     r,
-                    if v.fire > 0. { 0xff7c24 } else { 0x748cdd },
+                    mineral(v.tint).unwrap_or(if v.fire > 0. { 0xff7c24 } else { 0x748cdd }),
                     0.16 * (1. - 9. * dt),
                 );
             }
         }
-        self.ball(p, r, v.fire > 0.);
+        self.ball(p, r, v.fire > 0., v.tint);
+        if mineral(v.tint).is_some() {
+            // À distance, le repère suit la boule en dessous du disque.
+            let mark = (r * 0.29).max(3.2);
+            let d = if r >= 11. { 0.51 * r } else { r + mark + 1. };
+            self.emblem(offset(p, 0., d), mark, v.tint);
+        }
     }
     fn block(&mut self, b: &Block, v: &View) {
         let z = b.z - b.hz;
@@ -261,6 +308,8 @@ impl Frame<'_> {
             2 => 0x68fcb8,
             3 => 0xff395e,
             4 => 0xff68de,
+            5 => CYAN,
+            6 => AMBER,
             _ => self.accent,
         };
         let dark = mix(0x17203e, c, 0.18);
@@ -278,9 +327,17 @@ impl Frame<'_> {
                     dim(dark, [0.95, 0.58, 0.34, 0.73][i]),
                     0.97,
                 );
+                if mineral(b.kind).is_some() {
+                    self.face(&[front[i], front[j], far[j]], c, 0.32);
+                    self.line(front[i], far[j], 1., c, 0.73);
+                }
                 self.line(far[i], far[j], 1., c, 0.58);
                 self.line(front[i], far[i], 1., WHITE, 0.66);
             }
+        }
+        if mineral(b.kind).is_some() {
+            self.crystal(p, w, h, b, v, c);
+            return;
         }
         let bevel = (w.min(h) * 0.37).min(0.27 * s);
         let inner = rect(p, w - bevel, h - bevel);
@@ -342,10 +399,81 @@ impl Frame<'_> {
             3 => self.guardian(p, w, h, v),
             4 => {
                 self.glow(p, r * 2., r * 2., c, 0.72);
-                self.ball(p, r * 0.82, true);
+                self.ball(p, r * 0.82, true, 0);
             }
             _ => {}
         }
+    }
+    fn crystal(&mut self, p: P, w: f32, h: f32, b: &Block, v: &View, c: C) {
+        let size = w.min(h);
+        if size <= 0. {
+            return;
+        }
+        let body = rect(p, w, h);
+        let shade = if b.kind == 5 { 0x072441 } else { 0x44112b };
+        let gleam = if b.kind == 5 { 0x8cfff3 } else { 0xffe189 };
+        let phase = b.x * 1.63 + b.y * 2.7;
+        let t = if v.comfort { 0. } else { v.t };
+        let shine = 0.63 * libm::sinf(t * 1.66 + phase);
+        // Plans de clivage, réseau de veines obliques et reflets du couloir.
+        self.pixels(p, w, h, |bg, x, y| {
+            let u = x / w;
+            let v = y / h;
+            let a = (u + 0.38 * v).abs();
+            let d = (v - 0.45 * u).abs();
+            let wall = a.max(d);
+            let cut = (a - 0.68 * d).abs();
+            let edge = (cut - 0.32).abs().min((a + d * 0.72 - 0.9).abs());
+            let vein = 1. / (1. + sq(edge * size * 0.96));
+            let slab = if cut < 0.32 { 0.15 } else { 0.38 };
+            let flash = 1. / (1. + sq(8. * (u + v * 0.37 - shine)));
+            let base = mix(shade, c, slab + 0.27 * wall - 0.11 * v);
+            let lit = add(base, dim(gleam, 0.43 * vein + 0.24 * flash));
+            mix(bg, lit, 0.95)
+        });
+        let mut tips = [p; 8];
+        let mut corners = [p; 8];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let split = point(body[i], body[j], 0.5 + 0.14 * libm::sinf(phase + i as f32));
+            corners[2 * i] = body[i];
+            corners[2 * i + 1] = split;
+            tips[2 * i] = point(body[i], p, 0.47);
+            tips[2 * i + 1] = point(split, p, 0.19);
+        }
+        for i in 0..8 {
+            let j = (i + 1) % 8;
+            let lum = 0.5 + 0.47 * libm::cosf(i as f32 * 2.21 + phase + t * 0.69);
+            let tone = mix(shade, gleam, lum);
+            self.face(&[corners[i], corners[j], tips[j]], tone, 0.83);
+            self.face(&[corners[i], tips[i], tips[j]], c, 0.16 + 0.43 * (1. - lum));
+            self.line(corners[i], tips[j], 0.82, WHITE, 0.29 + 0.50 * lum);
+            self.line(tips[i], point(p, tips[i], 0.39), 0.87, gleam, 0.48);
+        }
+        self.frame(&body, 2.4, c, 0.97);
+        self.frame(&body, 0.84, WHITE, 0.79);
+        self.frame(&tips, 0.92, gleam, 0.80);
+        let glint = point(tips[0], tips[1], 0.64 + 0.43 * shine);
+        self.glow(glint, size * 0.59, size * 0.31, gleam, 0.56);
+        self.line(
+            offset(glint, -size * 0.31, 0.),
+            offset(glint, size * 0.31, 0.),
+            0.86,
+            WHITE,
+            0.89,
+        );
+        let r = size * 0.62;
+        let badge = [
+            offset(p, 0., -r),
+            offset(p, r * 0.89, -0.52 * r),
+            offset(p, r * 0.89, 0.52 * r),
+            offset(p, 0., r),
+            offset(p, -r * 0.89, 0.52 * r),
+            offset(p, -r * 0.89, -0.52 * r),
+        ];
+        self.face(&badge, shade, 0.90);
+        self.frame(&badge, 1.15, c, 0.93);
+        self.emblem(p, r * 0.64, b.kind);
     }
     fn guardian(&mut self, p: P, w: f32, h: f32, v: &View) {
         let r = w.min(h);
@@ -369,7 +497,7 @@ impl Frame<'_> {
             );
         }
         let beat = if v.comfort { 0. } else { v.bass.clamp(0., 1.) };
-        self.ball(p, r * (0.31 + 0.04 * beat), true);
+        self.ball(p, r * (0.31 + 0.04 * beat), true, 0);
     }
     fn item(&mut self, b: &Item, v: &View) {
         let p = self.at(b.x, b.y, b.z);
@@ -383,8 +511,8 @@ impl Frame<'_> {
         self.glow(p, r * 2., r * 2., c, 0.68);
         self.face(&a, dim(c, 0.35), 0.94);
         self.frame(&a, 1.7, c, 1.);
-        for i in 0..6 {
-            self.line(a[i], p, 1., c, 0.52)
+        for q in a {
+            self.line(q, p, 1., c, 0.52)
         }
         self.glow(p, r * 0.73, r * 0.73, c, 0.71);
         let stroke = (r * 0.13).max(1.0);
@@ -456,11 +584,42 @@ impl Frame<'_> {
             2 => 0xc2ffff,
             3 => 0xff4268,
             4 => 0x77ffa9,
-            5 => 0xff5348,
+            5 | 7 => CYAN,
+            6 | 8 => AMBER,
+            9 => 0xff5348,
             _ => self.accent,
         };
         let f = sq(1. - t) * if v.comfort { 0.25 } else { 1. };
         self.glow(p, r, r, c, f * 0.8);
+        if (5..=8).contains(&h.kind) {
+            // La pousse attire les éclats. La rupture les projette vers l'extérieur.
+            let burst = h.kind >= 7;
+            let scale = self.zoom(h.z);
+            let reach = if burst {
+                0.12 + 1.71 * t
+            } else {
+                0.85 * (1. - t)
+            };
+            let count = if v.comfort { 5 } else { 12 };
+            for j in 0..count {
+                let a = 2.4 * j as f32 + 0.53 * h.x;
+                let x = libm::cosf(a);
+                let y = libm::sinf(a);
+                let d = reach * scale * (0.62 + 0.36 * libm::cosf(a * 5.));
+                let q = offset(
+                    p,
+                    d * x,
+                    d * y + if burst { t * t * scale * 0.46 } else { 0. },
+                );
+                let length = (0.16 - 0.085 * t) * scale;
+                let tip = offset(q, x * length, y * length);
+                let tail = offset(q, -x * length, -y * length);
+                let side = offset(q, -0.35 * y * length, 0.35 * x * length);
+                self.face(&[tail, tip, side], c, f);
+                self.line(tip, tail, 1.25, WHITE, f);
+            }
+            return;
+        }
         for j in 0..14 {
             let a = 2.4 * j as f32 + 0.35 * t;
             let d = r * (0.55 + 0.4 * libm::sinf(j as f32 * 1.68).abs());
@@ -472,7 +631,9 @@ impl Frame<'_> {
         let p = self.at(v.px, v.py, 0.);
         let (w, h) = (self.k * v.pw, self.k * v.ph);
         let k = (self.k / 100.).max(0.6);
-        let c = if v.fire > 0. {
+        let c = if let Some(col) = mineral(v.tint) {
+            col
+        } else if v.fire > 0. {
             0xff9358
         } else if v.wide > 0. {
             0x65ffc5
@@ -499,6 +660,11 @@ impl Frame<'_> {
         self.frame(&rail, 8. * k, 0x103152, 0.43);
         self.frame(&rail, 5. * k, c, 0.74);
         self.frame(&rail, 2.1 * k, WHITE, 0.9);
+        if mineral(v.tint).is_some() {
+            let mark = offset(p, 0., -h);
+            self.oval(mark, 12. * k, 12. * k, 0x0d1525, 0.97);
+            self.emblem(mark, 7. * k, v.tint);
+        }
         for &q in &rail {
             self.glow(q, 12. * k, 12. * k, c, 0.46);
             self.line(
@@ -560,7 +726,13 @@ pub fn draw(dst: &mut [u32], w: usize, h: usize, v: &View) {
         shapes.push((b.z - R, Sprite::Ball(b)));
         let p = f.at(b.x, -Y, b.z);
         let s = f.zoom(b.z) * R;
-        f.glow(p, 1.45 * s, 0.5 * s, f.accent, 0.47);
+        f.glow(
+            p,
+            1.45 * s,
+            0.5 * s,
+            mineral(v.tint).unwrap_or(f.accent),
+            0.47,
+        );
     }
     for i in &v.items {
         shapes.push((i.z, Sprite::Item(i)));

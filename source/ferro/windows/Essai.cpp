@@ -26,9 +26,19 @@ int main(int argc,char** argv){
     b->avancer(1./60.);assert(b->jeu.etat().Tick==2);
     b->main.position(.75,.25);b->main.lance=true;
     const auto in=b->main.entree();assert(in.PaddleX==.5&&in.PaddleY==.5&&in.bLaunch&&!b->main.entree().bLaunch);
+    b->main.gauche=true;assert(b->main.entree().PaddleX<0);
+    b->main.gauche=false;
+    const auto fixe=b->main.entree();
+    assert(!fixe.bPaddleAbsolute&&fixe.PaddleX==0&&fixe.PaddleY==0);
+    b->main.position(.25,.5);assert(b->main.entree().PaddleX==-.5);
+    b->main.pad=true;b->main.axe={1,0};assert(b->main.entree().PaddleX>0);
+    b->main.pad=false;assert(!b->main.entree().bPaddleAbsolute);
     b->main.q=true;b->pauser();b->avancer(.1);assert(!b->main.q&&b->jeu.etat().Tick==2);
     b->agir({ui::Action::Avertissement,av::OuvrirCarnet});b->reprendre();assert(b->vue.ecran==ui::Ecran::Pause);
+    b->main.position(.97,.03); // le pointeur a servi à parcourir le carnet
     b->agir({ui::Action::Avertissement,av::Fermer});b->agir({ui::Action::Confort});b->reprendre();
+    assert(!b->main.entree().bPaddleAbsolute);
+    b->main.position(.6,.4);assert(b->main.entree().bPaddleAbsolute);
     options.lire(b->fichier);assert(!options.confort);
     for(int i=0;i<600;++i)b->avancer(1./60.,jeutrip::RobotPrisme);
     assert(b->jeu.etat().Tick==1202);

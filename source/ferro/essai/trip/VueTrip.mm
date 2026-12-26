@@ -102,6 +102,7 @@
     const auto& e=trip::courant();
     if(e.phase==trip::Phase::Fin)return;
     if(e.sortie<1.f){departSonTrip=NO;son::tripOuverture(0.f);}
+    viseeRelativeTrip=true;manetteActive=NO;lisse={};
     etat.ecran=ui::Ecran::Pause;[self entreesClavierRelachees];
     [self journalArret];
 }
@@ -215,11 +216,14 @@ static NSCursor* flecheVide(){
     using E=ui::Ecran;using P=trip::Phase;using G=trip::Genre;
     int echecs=0,photo=0;
     const auto dire=[&](const char* quoi,bool ok){printf("touches : %s : %s\n",quoi,ok?"oui":"NON");fflush(stdout);echecs+=!ok;};
-    const auto touche=[&](unsigned short code,NSString* c){
+    const auto touche=[&](unsigned short code,NSString* c,int attente=0){
         for(auto type:{NSEventTypeKeyDown,NSEventTypeKeyUp}){
             auto evt=[NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:0 timestamp:0
                 windowNumber:0 context:nil characters:c charactersIgnoringModifiers:c isARepeat:NO keyCode:code];
-            if(type==NSEventTypeKeyDown)[self keyDown:evt];else [self keyUp:evt];
+            if(type==NSEventTypeKeyDown){
+                [self keyDown:evt];
+                for(int i=0;i<attente;++i)[self drawInMTKView:self];
+            }else [self keyUp:evt];
         }
     };
     const auto souris=[&](NSEventType type,double x,double y){
@@ -251,6 +255,14 @@ static NSCursor* flecheVide(){
     dire("la souris place la vitre",std::abs(vitre.X-.5)<.02&&std::abs(std::abs(vitre.Y)-.5)<.02);
     dire("la première boule attend sur la vitre",partie.etat().bBallStuck);
     dire("avant le lancement, il ne bouge pas",partie.etat().Speed<1.f);
+    touche(123,@"\uf702",6);
+    const auto cibleClavier=partie.etat().Paddle;
+    tourner(.1);
+    dire("relâcher la flèche laisse la vitre en place",cibleClavier.X<vitre.X-.05&&partie.etat().Paddle.X==cibleClavier.X);
+    touche(53,@"\x1b");[self mouseMoved:souris(NSEventTypeMouseMoved,.05,.05)];touche(53,@"\x1b");tourner(.1);
+    dire("déplacer le pointeur en pause ne déplace pas la vitre",partie.etat().Paddle.X==cibleClavier.X&&partie.etat().Paddle.Y==cibleClavier.Y);
+    [self mouseMoved:souris(NSEventTypeMouseMoved,.75,.25)];tourner(.1);
+    dire("la souris reprend la main au prochain geste",partie.etat().Paddle.X==vitre.X&&partie.etat().Paddle.Y==vitre.Y);
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.75,.25)];tourner(.05);
     dire("le clic lance la boule",!partie.etat().bBallStuck);
     tourner(.6);
@@ -267,12 +279,16 @@ static NSCursor* flecheVide(){
     dire("2 fait venir le Dub",partie.jeuTrip().objets[0].genre==G::Dub&&partie.jeuTrip().objets[1].genre==G::Aucun);
     tourner(3.,@"dub-pris");
     dire("la vitre prend le Dub : la boule ralentit",e.genre==G::Dub&&e.phase==P::Montee&&trip::facteurBoule(e)<.91f);
+    const auto prisesDub=partie.jeuTrip().bilan.objets;
+    const float palierDub=e.palier;
     touche(18,@"&");tourner(.05);
     dire("1 fait venir le Prisme",partie.jeuTrip().objets[0].genre==G::Prisme);
-    dire("pas de mélange : le Dub s'arrête d'abord",e.phase==P::Sobre&&e.niveau==0.f&&trip::vitres(e)==1&&trip::facteurBoule(e)==1.f);
+    dire("le Dub dure jusqu'au contact avec le Prisme",e.phase==P::Montee&&e.genre==G::Dub&&
+        e.palier==palierDub&&trip::vitres(e)==1&&trip::facteurBoule(e)<.91f&&partie.jeuTrip().bilan.objets==prisesDub);
     bool prismePris=false;
     for(int i=0;i<60*9&&!prismePris;++i){[self drawInMTKView:self];prismePris=e.genre==G::Prisme&&e.phase==P::Montee;}
-    dire("puis la vitre prend le Prisme : la touche de l'autre trip marche pendant un trip",prismePris&&trip::vitres(e)==2);
+    dire("au contact, le Prisme garde le palier du Dub",prismePris&&trip::vitres(e)==2&&
+        e.palier==palierDub&&partie.jeuTrip().bilan.objets==prisesDub+1);
     // Le code des vieilles consoles, tapé pour de vrai : une faute d'abord, puis le bon.
     {
         const auto& a=partie.jeuTrip().aventure;const auto souffles=[&]{return a.bonus.souffles+a.laNuit.souffles;};const int avant=souffles();

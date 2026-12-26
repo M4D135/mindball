@@ -514,6 +514,7 @@ struct PorteGPU {
     unsigned jugeesTrip,tardivesTrip,lentesTrip; // fenêtre cachée des essais
     double chargeeTrip;                // heure de la dernière texture lue sur le disque
     BOOL departSonTrip;                // une partie est lancée, son ouverture attend la première image qui avance
+    bool viseeRelativeTrip;             // la vitre reste en place jusqu'au prochain geste de souris
     journal::Cause entreeTrip;         // qui a agi en dernier : la cause d'une pause, pour le journal de séance
     int flecheTrip;                    // la flèche de la souris : 0 visible, 1 cachée sauf au bouton de pause, 2 cachée
 #endif
@@ -1268,6 +1269,9 @@ struct PorteGPU {
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved|NSTrackingInVisibleRect|NSTrackingActiveInKeyWindow owner:self userInfo:nil]];
 }
 -(void)mettreSouris:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    if(partie.enTrip()&&etat.ecran==ui::Ecran::Jeu)viseeRelativeTrip=false;
+#endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
     if(virages)virages->stick=false;
 #endif
@@ -3354,6 +3358,9 @@ struct PorteGPU {
                 else {
                     using Pad=FRicocheyGamepadControls;
                     const float sensibilite=FRicocheyUserSettings::Sensitivity;
+#ifdef RICOCHEY_TRIP
+                    if(partie.enTrip()&&(manetteActive||left||right||haut||bas))viseeRelativeTrip=true;
+#endif
                     if(manetteActive){
                         lisse=Pad::SmoothStick(lisse,Pad::ShapeStick(brut),1.f/120);
                         in.PaddleX=lisse.X*Pad::MovementGain*sensibilite;
@@ -3361,7 +3368,13 @@ struct PorteGPU {
                     }else if(left||right||haut||bas){
                         in.PaddleX=(int(right)-int(left))*sensibilite;
                         in.PaddleY=(int(haut)-int(bas))*sensibilite;
-                    }else Partie::souris(in,position.x,position.y,1,1);
+                    }
+#ifdef RICOCHEY_TRIP
+                    else if(!partie.enTrip()||!viseeRelativeTrip)
+#else
+                    else
+#endif
+                        Partie::souris(in,position.x,position.y,1,1);
                     in.bAdvance=avance||avanceTouche||manetteAvance;
                     in.bBoost=boost||boostTouche||manetteBoost;
                     in.bLaunch=lance;lance=NO;

@@ -38,19 +38,23 @@ struct Main {
     double x=.5,y=.5;
     FVector2D axe{},lisse{};
     bool pad=false,gauche=false,droite=false,haut=false,bas=false;
+    bool viseeRelative=false;
     bool espace=false,q=false,s=false,clic=false,clicDroit=false,manette=false,turbo=false,lance=false;
-    void position(double px,double py){x=px;y=py;pad=false;lisse={};}
-    void relacher(){auto a=x,b=y;*this={};position(a,b);}
+    void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};}
+    void relacher(){*this={};viseeRelative=true;}
     FRicocheyInputFrame entree() {
         FRicocheyInputFrame in{};
         const auto sensibilite=FRicocheyUserSettings::Sensitivity;
+        // Sans nouvelle visée, garder la vitre là où la main l'a laissée.
+        // Une ancienne position de souris n'est plus une cible.
+        if(pad||gauche||droite||haut||bas)viseeRelative=true;
         if(pad) {
             using P=FRicocheyGamepadControls;
             lisse=P::SmoothStick(lisse,P::ShapeStick(axe),1.f/120);
             in.PaddleX=lisse.X*P::MovementGain*sensibilite;in.PaddleY=lisse.Y*P::MovementGain*sensibilite;
         } else if(gauche||droite||haut||bas) {
             in.PaddleX=(int(droite)-int(gauche))*sensibilite;in.PaddleY=(int(haut)-int(bas))*sensibilite;
-        } else Partie::souris(in,x,y,1.,1.);
+        } else if(!viseeRelative)Partie::souris(in,x,y,1.,1.);
         in.bAdvance=espace||q||clic||manette;
         in.bBoost=s||clicDroit||turbo;
         in.bLaunch=std::exchange(lance,false);

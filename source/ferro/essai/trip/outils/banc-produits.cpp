@@ -51,6 +51,18 @@ static void sansPrise(int largeur) {
     std::printf("Centre, largeur %d : %d propositions laissées, couloir commun intact.\n", largeur, j.Trip.choix);
 }
 
+static void toutEviter(int largeur) {
+    Partie j{ERicocheyBareme::Ferro};
+    partir(j, largeur);
+    j.fuirTrip(true);
+    const auto& e = trip::courant();
+    for (int i = 0; i < 60*120 && !j.perdu(); ++i)
+        j.pas(j.piloteTrip(jeutrip::RobotLibre));
+    VERIFIER(j.perdu() && e.phase == P::Fin);
+    VERIFIER(j.Trip.bilan.objets == 0 && j.Trip.bilan.renvois == 0);
+    VERIFIER(e.rates == 2 + 2*nuit::kSouffles && j.Trip.aventure.laNuit.souffles == 0);
+}
+
 static void prendreUnSeulCote(int largeur, G genre) {
     Partie j{ERicocheyBareme::Ferro};
     partir(j, largeur);
@@ -103,6 +115,7 @@ static void ignorerEnVol() {
 int main() {
     for (int largeur : {600, 1280, 1920}) {
         sansPrise(largeur);
+        toutEviter(largeur);
         for (G g : {G::Prisme, G::Dub, G::Enfer}) prendreUnSeulCote(largeur, g);
     }
     ignorerEnVol();

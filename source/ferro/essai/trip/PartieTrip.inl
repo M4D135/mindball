@@ -956,7 +956,12 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     // boule de service : pour voir la fin, il faut un joueur qui s'écarte vraiment.
     const bool absent=t.absent||t.fuit;
     if(t.absent){x=cx;y=-cy;}
-    if(t.fuit){x=bx>0.f?-cx:cx;y=by>0.f?-cy:cy;}
+    if(t.fuit){
+        // Le pilote de fin de partie évite aussi les deux produits latéraux.
+        // Il reste dans leur intervalle et esquive la boule en hauteur.
+        x=t.aucunObjet()?(bx>0.f?-cx:cx):0.f;
+        y=by>0.f?-cy:cy;
+    }
     FRicocheyInputFrame in{};
     in.bPaddleAbsolute=true;
     in.PaddleX=std::clamp(x/cx,-1.f,1.f);

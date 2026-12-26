@@ -10,7 +10,7 @@ from pathlib import Path
 # Les onze lieux, l'ouverture, les transitions, la vitre et le HUD. Les 19
 # rencontres et le butin sont dessinés par leurs propres programmes.
 POSES = (
-    'sortie:0.22', 'sortie:0.73', 'sobre', 'astral',
+    'sortie:0.22', 'sortie:0.73', 'astral', 'prisme:3.35+v1+h60',
     *(f'{genre}:4+v{i}' for genre, n in [('prisme', 4), ('dub', 4), ('enfer', 3)]
       for i in range(n)),
     'prisme:3+confort', 'dub:2>3@0.6', 'enfer:rate:0.3', 'penombre',

@@ -12,6 +12,7 @@ namespace jeutrip {
 // joueur et la surface de collision restent rigoureusement immobiles.
 inline void accorderCadre(scene::Scene& sc,float basses,float phase,bool actif){
     const float b=actif?std::clamp(basses,0.f,1.f):0.f;
+    if(b<=0.f)return; // au repos et en Confort, la vitre originale est intacte
     const float d=b*(1.52f+.44f*std::cos(phase*18.849556f));
     // Les jumelles et les anneaux lumineux utilisent la même matière
     // que le cadre. Seuls les quatre rails de la vitre principale vibrent.

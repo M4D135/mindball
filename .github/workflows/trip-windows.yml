@@ -1,8 +1,8 @@
-name: Trip 0.2.2 sur Windows
+name: Trip 0.2.3 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
-    paths: ["source/ferro/**"]
+    paths: ["source/ferro/**", ".github/workflows/trip-windows.yml"]
 permissions:
   contents: read
 jobs:
@@ -96,7 +96,7 @@ jobs:
           if swift metal.swift; then
             export TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
             mkdir images-mac
-            mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4' 640 360
+            mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4' 1280 720
             tar rf pc.tar images-mac
           else
             echo "Pas de périphérique Metal sur cette machine."
@@ -110,7 +110,7 @@ jobs:
   direct3d:
     needs: compilation
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -120,16 +120,6 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (Test-Path images-mac) {
-            Add-Type -AssemblyName System.Drawing
-            foreach ($f in Get-ChildItem 'images-mac/*.png') {
-              $image = [System.Drawing.Bitmap]::new($f.FullName)
-              $image.Save("$pwd/controle.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
-              $image.Dispose()
-              $image64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/controle.jpg"))
-              Write-Host "VUE Mac $($f.Name) $image64"
-            }
-          }
           $env:TRIP_POSES_AVANCE = '12'
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
@@ -138,7 +128,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
           Write-Host "Cache après démarrage $((Get-ChildItem "$env:LOCALAPPDATA\Ricochey Trip\CacheDX" -Filter '*.dxbc').Count) programmes"
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4','640','360'], stderr=subprocess.PIPE,timeout=610);sys.stderr.buffer.write(p.stderr);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3,prisme:4+g0@4','1280','720'], stderr=subprocess.PIPE,timeout=610);sys.stderr.buffer.write(p.stderr);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Add-Type -AssemblyName System.Drawing
           $images = Get-ChildItem 'poses/*.png','pilote/*.png'
@@ -181,4 +171,85 @@ jobs:
             pilote/*.png
             images-mac/*.png
           retention-days: 3
+          if-no-files-found: error
+  galerie:
+    runs-on: macos-15
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: projet
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e1d7d8bd88cfe56b928991968ccb23eb6ccb6cc
+          path: temoin
+          persist-credentials: false
+      - name: Comparer la référence et les vues de Trip à taille réelle
+        run: |
+          set -euo pipefail
+          unset RICOCHEY_TRIP_NUANCEURS TRIP_POSES_COULOIR
+          export TRIP_LANGUE=fr TRIP_POSES_MESURE=3
+          for p in temoin projet; do
+            bash "$p/source/ferro/essai/trip/construire.sh" "$RUNNER_TEMP/$p"
+            app="$RUNNER_TEMP/$p/Trip.app/Contents/MacOS/Trip"
+            export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-$p"
+            mkdir -p "$CFFIXED_USER_HOME" "vues/$p"
+            "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
+          done
+          mkdir -p vues/test
+          # La même image de Prisme avant et après le témoin technique sans couche astrale.
+          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
+          cat > controle.swift <<'SWIFT'
+          import Foundation
+          import ImageIO
+          import CoreGraphics
+          func pixels(_ nom:String) -> [UInt8] {
+            let fichier=CGImageSourceCreateWithURL(URL(fileURLWithPath:nom) as CFURL,nil)!
+            let image=CGImageSourceCreateImageAtIndex(fichier,0,nil)!
+            precondition(image.width==1280 && image.height==720)
+            var rgba=[UInt8](repeating:0,count:1280*720*4)
+            rgba.withUnsafeMutableBytes { p in
+              let c=CGContext(data:p.baseAddress,width:1280,height:720,bitsPerComponent:8,bytesPerRow:5120,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+              c.draw(image,in:CGRect(x:0,y:0,width:1280,height:720))
+            }
+            return rgba
+          }
+          let a=pixels("vues/test/00-prisme-3.png"), b=pixels("vues/test/02-prisme-3.png")
+          let ecarts=stride(from:0,to:a.count,by:4).filter{ i in (0..<3).contains{ j in a[i+j] != b[i+j] } }.count
+          print("Prisme avant/après le témoin, pixels différents",ecarts)
+          if ecarts>0 {exit(1)}
+          SWIFT
+          swift controle.swift
+      - name: Suivre une vraie partie au Récif
+        if: always()
+        run: |
+          export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
+          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 "$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 56 4 800 500 --pilote debutant-souris
+          ls vues/partie
+      - name: Examiner les vues sans accès aux sauvegardes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, base64, re
+          root = pathlib.Path('vues')
+          fichiers = sorted((root / 'temoin').glob('00-*.png')) + sorted((root / 'projet').glob('*.png')) + sorted((root / 'test').glob('02-*.png'))
+          jeu = sorted((root / 'partie').glob('*.png'))
+          actifs = [p for p in jeu if re.search(r'-n[2-9][0-9]-p1',p.name)]
+          if actifs:
+              fichiers += [actifs[0],actifs[len(actifs)//2]]
+          elif jeu:
+              fichiers += [jeu[len(jeu)//2]]
+          for f in dict.fromkeys(fichiers):
+              subprocess.run(['sips','-Z','1120','-s','format','jpeg','-s','formatOptions','81',str(f),'--out','apercu.jpg'],check=True,stdout=subprocess.DEVNULL)
+              s=base64.b64encode(pathlib.Path('apercu.jpg').read_bytes()).decode()
+              for i in range(0,len(s),10000):
+                  print('PHOTO',f.parent.name+'-'+f.stem, i, len(s), s[i:i+10000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trip-galerie-metal
+          path: vues/**/*.png
+          retention-days: 5
           if-no-files-found: error

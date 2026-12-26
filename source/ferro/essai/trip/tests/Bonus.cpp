@@ -12,6 +12,33 @@ int main() {
     { Etat b; int q = 0; VRAI(!sauver(b, q)); choisir(b, Ange); VRAI(sauver(b, q) && q == Ange); VRAI(!sauver(b, q)); nouveauTrip(b); VRAI(sauver(b, q)); choisir(b, MainSure); int n = 0; for (int i = 0; i < 9; ++i) n += sauver(b, q); VRAI(n == 3); ramasser(b, Filet); VRAI(sauver(b, q) && q == -2); }
     { std::set<int> vus; for (unsigned g = 1; g < 400; ++g) { Etat b; b.tirage = g * 2654435761u; int avant = -1; for (int k = 0; k < 8; ++k) { const auto r = proposer(b); VRAI(r[0] != r[1] && r[0] >= 0 && r[1] >= 0 && r[0] < kCharmes && r[1] < kCharmes); choisir(b, r[k & 1]); vus.insert(r[0]); }
           for (int c : b.charmes) VRAI(c <= 2); for (int p = 0; p < 5; ++p) for (int k = 0; k < 6; ++k) { const int l = tirerLoot(b, p); VRAI(l >= 0 && l < kLoots && l != avant); avant = l; } } VRAI(vus.size() == size_t(kCharmes)); }
+    { Etat b; rate(b); VRAI(reglages(b).vitre == 1); renvoi(b); rate(b); VRAI(b.appui == 0);
+      rate(b); VRAI(b.appui == 2 && b.renvois == 0 && reglages(b).vitre > 1.1f);
+      renvoi(b); VRAI(b.appui == 1 && reglages(b).vitre > 1.f && reglages(b).vitre < 1.1f);
+      renvoi(b); VRAI(!b.appui && b.renvois == 2 && reglages(b).vitre == 1);
+      rate(b); rate(b); ramasser(b, Geante); VRAI(reglages(b).vitre > 1.4f);
+      nouveauTrip(b); VRAI(b.appui == 0 && b.ratesDeSuite == 0); }
+    { Etat b; guirlande(b); VRAI(reglages(b).attire); pas(b, 4.6f); VRAI(!reglages(b).attire);
+      ramasser(b, Attire); guirlande(b); VRAI(b.loots[Attire] == kFichesLoots[Attire].duree); }
+    for (unsigned g = 1; g <= 512; ++g) {
+        Etat b; b.tirage = g * 2654435761u;
+        const int neuf = int(g % kCharmes);
+        const auto choix = proposer(b, ~(1u << neuf));
+        VRAI(choix[0] != choix[1] && (choix[0] == neuf || choix[1] == neuf));
+        VRAI(tirerLoot(b, int(g % 5), true, ~(1u << Feu)) == Feu);
+        ramasser(b, Feu);
+        for (int p = 0; p < 5; ++p) {
+            const int dernier = b.dernierLoot;
+            const int l = tirerLoot(b, p, true, ~0u);
+            VRAI(l != dernier && l != Feu && !kFichesLoots[l].malus);
+        }
+        rate(b); rate(b);
+        for (int p = 0; p < 5; ++p) VRAI(!kFichesLoots[tirerLoot(b, p)].malus);
+        nouveauTrip(b); ramasser(b, Gravite);
+        for (int p = 0; p < 5; ++p) VRAI(!kFichesLoots[tirerLoot(b, p)].malus);
+    }
+    { Etat b; b.loots.fill(2.f); b.dernierLoot = Pluie;
+      VRAI(tirerLoot(b, 4, true) == Triple && tirerLoot(b, 4, true) == Pluie); }
     for (const auto& n : kNomsCharmes) for (int l = 0; l < 3; ++l) VRAI(n.nom[l] && n.effet[l] && std::strlen(n.effet[l]) > 4);
     for (const auto& f : kFichesLoots) for (int l = 0; l < 3; ++l) VRAI(f.nom.nom[l] && std::strlen(f.nom.nom[l]) > 3);
     std::puts("Bonus : bon"); return 0;

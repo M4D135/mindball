@@ -44,6 +44,7 @@ struct Etat {
     int eclats = 0, gagnes = 0, souffles = 0, achetes = 0; // éclats vers le prochain souffle ; de toute la nuit ; souffles gagnés, à prendre par le jeu
     int ratesVus = 0, renvois = 0; bool ange = false; // l'ange de ce trip a déjà servi
     int dernierLoot = -1; float depuisLoot = 0;
+    int ratesDeSuite = 0, appui = 0; // propre à la partie, jamais inscrit au carnet
     float cherte = 1; // ce que coûte un souffle cette nuit (nuit::cherteNuit)
     std::uint32_t tirage = 88172645u;
     float hasard() { tirage ^= tirage << 13; tirage ^= tirage >> 17; tirage ^= tirage << 5; return float(tirage & 0xffffu) / 65535.f; }
@@ -55,9 +56,51 @@ inline void payer(Etat& b, int n) { // n éclats, plus ce que les bonus ajoutent
     n *= (b.charmes[Jackpot] ? 2 : 1) * (b.actif(Envers) ? 3 : b.actif(Minuscule) || b.actif(Disco) ? 2 : 1);
     b.gagnes += n; b.eclats += n; while (b.eclats >= prix(b)) { b.eclats -= prix(b); ++b.achetes; ++b.souffles; }
 }
-inline constexpr bool pret(int) { return true; }
-inline int tirerLoot(Etat& b, int produit) { // trois fois sur quatre dans le goût du produit, jamais deux fois le même de suite
-    int l = -1; for (int i = 0; i < 12 && (l < 0 || !pret(l) || l == b.dernierLoot || b.actif(Loot(l))); ++i) l = b.hasard() < .75f ? kGouts[std::clamp(produit, 0, 4)][int(b.hasard() * 5.999f)] : int(b.hasard() * (float(kLoots) - .001f));
+// Après deux chutes réelles, un peu plus de portée. Les deux prochains
+// renvois rendent la vitre à sa taille normale, en douceur dans la simulation.
+inline void rate(Etat& b) {
+    b.renvois = 0;
+    b.ratesDeSuite = std::min(2, b.ratesDeSuite + 1);
+    if (b.ratesDeSuite == 2) b.appui = 2;
+}
+inline void renvoi(Etat& b) {
+    ++b.renvois;
+    b.ratesDeSuite = 0;
+    if (b.appui > 0) --b.appui;
+}
+inline void guirlande(Etat& b) {
+    // De quoi récupérer le cadeau du quatrième anneau sans lâcher la boule.
+    b.loots[Attire] = std::max(b.loots[Attire], 4.5f);
+}
+inline int tirerLoot(Etat& b, int produit, bool recompense = false, unsigned connus = 0) {
+    // Les percées, les anneaux et les gardiens offrent un vrai pouvoir.
+    // Les malus restent propres aux débris ordinaires, un seul à la fois.
+    bool protege = recompense || b.appui > 0;
+    for (int l = 0; l < kLoots; ++l)
+        if (kFichesLoots[l].malus && b.actif(Loot(l))) protege = true;
+    const auto libre = [&](int l) {
+        if (l == b.dernierLoot || b.actif(Loot(l)) || (protege && kFichesLoots[l].malus)) return false;
+        if ((l == Minuscule && b.actif(Geante)) || (l == Turbo && b.actif(Ralenti))) return false;
+        return true;
+    };
+    // Garder les goûts du lieu. Pour un cadeau, chercher d'abord un objet
+    // absent du carnet. Pluie et Triple sont instantanés, donc toujours libres
+    // à l'exception du dernier tirage.
+    const auto& gouts = kGouts[std::clamp(produit, 0, 4)];
+    std::array<int, kLoots> choix{};
+    int n = 0;
+    for (int tour = recompense ? 0 : 1; tour < 2 && !n; ++tour)
+        for (int l = 0; l < kLoots; ++l)
+            if (libre(l) && (tour || !(connus & (1u << l)))) choix[size_t(n++)] = l;
+    int l = n ? -1 : (b.dernierLoot == Pluie ? Triple : Pluie);
+    if (n && b.hasard() < .75f) {
+        std::array<int, 6> locaux{};
+        int compte = 0;
+        for (int g : gouts)
+            if (std::find(choix.begin(), choix.begin() + n, g) != choix.begin() + n) locaux[size_t(compte++)] = g;
+        if (compte) l = locaux[size_t(std::min(compte - 1, int(b.hasard() * float(compte))))];
+    }
+    if (l < 0) l = choix[size_t(std::min(n - 1, int(b.hasard() * float(n))))];
     b.dernierLoot = l; b.depuisLoot = 0; return l;
 }
 inline void ramasser(Etat& b, int l) {
@@ -67,7 +110,7 @@ inline void ramasser(Etat& b, int l) {
     b.loots[size_t(l)] = std::max(b.loots[size_t(l)], d); payer(b, l == Pluie ? 12 : 1);
 }
 // Deux charmes à choisir : différents, et de préférence de ceux qu'il n'a pas encore. Un même charme se cumule deux fois au plus.
-inline std::array<int, 2> proposer(Etat& b) {
+inline std::array<int, 2> proposer(Etat& b, unsigned connus = 0) {
     std::array<int, 2> r{-1, -1};
     for (int k = 0; k < 2; ++k) for (int i = 0; i < 60 && r[size_t(k)] < 0; ++i) {
         const int c = int(b.hasard() * (float(kCharmes) - .001f)), eu = b.charmes[size_t(c)];
@@ -75,10 +118,21 @@ inline std::array<int, 2> proposer(Etat& b) {
         if (c == r[0] || eu >= 2 || (unSeul && eu) || (eu && i < 30)) continue;
         r[size_t(k)] = c;
     }
-    if (r[0] < 0) r[0] = Souffle; if (r[1] < 0) r[1] = r[0] == Souffle ? GrandeVitre : Souffle; return r;
+    if (r[0] < 0) r[0] = Souffle;
+    if (r[1] < 0) r[1] = r[0] == Souffle ? GrandeVitre : Souffle;
+    // Si les deux propositions sont déjà au carnet, réserver une des deux
+    // places à une découverte. Le joueur reste libre de prendre l'autre.
+    if ((connus >> r[0] & 1u) && (connus >> r[1] & 1u)) {
+        std::array<int, kCharmes> inedits{};
+        int n = 0;
+        for (int c = 0; c < kCharmes; ++c)
+            if (!(connus >> c & 1u) && !b.charmes[size_t(c)]) inedits[size_t(n++)] = c;
+        if (n) r[0] = inedits[size_t(std::min(n - 1, int(b.hasard() * float(n))))];
+    }
+    return r;
 }
 inline void choisir(Etat& b, int c) { if (c < 0 || c >= kCharmes) return; ++b.charmes[size_t(c)]; if (c == Souffle) ++b.souffles; }
-inline void nouveauTrip(Etat& b) { b.ange = false; }
+inline void nouveauTrip(Etat& b) { b.ange = false; b.ratesDeSuite = b.appui = 0; }
 // Un raté : rend vrai s'il est sauvé, et dit pourquoi (le charme, ou -2 pour le filet).
 inline bool sauver(Etat& b, int& parQui) {
     if (b.actif(Filet)) { parQui = -2; return true; }
@@ -92,6 +146,7 @@ struct Reglages { float vitre = 1, rythme = 1, avance = 1, attraction = 0, gravi
 inline Reglages reglages(const Etat& b) {
     Reglages r; const auto fondu = [&](Loot l) { return std::min(1.f, b.loots[size_t(l)] / .5f); }; // les derniers instants reviennent en douceur
     r.vitre = (1.f + .13f * float(b.charmes[GrandeVitre])) * (1.f + .45f * fondu(Geante)) * (1.f - .30f * fondu(Minuscule));
+    if (b.appui) r.vitre = std::max(r.vitre, 1.f + .07f * float(b.appui));
     r.rythme = (1.f - .34f * fondu(Ralenti)) * (1.f + .12f * fondu(Turbo)); r.avance = (1.f + .16f * float(b.charmes[VentDos])) * (1.f + 1.4f * fondu(Turbo));
     r.attraction = b.charmes[Aimant] ? 1.f : 0.f; r.gravite = fondu(Gravite); r.boule = 1.f + .75f * fondu(GrosseBoule);
     r.envers = b.actif(Envers); r.colle = b.actif(Colle); r.attire = b.actif(Attire); r.oeilLent = b.charmes[OeilLent] > 0;

@@ -45,7 +45,7 @@ bool Partie::rateRencontreTrip()
     if(trip::horsJeu(e)||e.phase==trip::Phase::Envol||e.phase==trip::Phase::Retour)return false;
     int qui=-1;
     if(bonus::sauver(a.bonus,qui)){a.dire(Aventure::Sauve,qui);return true;}
-    a.bonus.renvois=0;a.renvois.rate();
+    bonus::rate(a.bonus);a.renvois.rate();
     if(!a.occupe())return false;
     if(a.boss.phase==rencontre::Rencontre::Joue){++a.boss.blessures;a.boss.suite=0;++a.blessures;}
     Trip.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
@@ -62,7 +62,8 @@ void Partie::trouvailleTrip(float x,float y,float z,bool sure)
     const auto m=monde();
     const float plan=float(etat().Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const auto p=trip::produit(e.genre==trip::Genre::Aucun?trip::Genre::Prisme:e.genre,e.variante);
-    const int l=bonus::tirerLoot(a.bonus,int(p));
+    if(sure&&Trip.guirlande>=kGuirlande)bonus::guirlande(a.bonus);
+    const int l=bonus::tirerLoot(a.bonus,int(p),sure,livre().loots);
     auto* c=a.butin.creer(rencontre::butin::kLoot+l,std::clamp(x,-float(m.X)+95.f,float(m.X)-95.f),std::clamp(y,-float(m.Y)+85.f,float(m.Y)-85.f),std::clamp(z-plan,260.f,1500.f),42,42,42);
     if(!c)return;
     c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-kVitesseButin;c->finit=.45f;a.pause=kPauseButin;++a.laches;
@@ -99,7 +100,7 @@ void Partie::apresRencontreTrip()
     if(e.phase==P::Fin&&!a.comptee){a.comptee=true;auto& l=livre();++l.parties;if(a.laNuit.aube)++l.nuits;l.record=std::max(l.record,nuit::minutes(a.laNuit));ecrireLivre(a.robot);}
     if(!a.butin.active()){rencontre::commencer(a.butin,rencontre::kButin,bt::fiche,0,std::uint32_t(t.graine)|1u,mo);a.butin.phase=R::Joue;a.bonus.tirage=std::uint32_t(t.graine>>13)*2654435761u|1u;}
     for(const auto& ev:evenements())if(ev.Type==ERicocheySimEvent::PaddleCatch&&ev.bVraiRenvoi){
-        ++a.bonus.renvois;if(a.bonus.actif(bonus::ArcEnCiel))bonus::payer(a.bonus,2);
+        bonus::renvoi(a.bonus);if(a.bonus.actif(bonus::ArcEnCiel))bonus::payer(a.bonus,2);
         // Plein cœur : un éclat ; cinq de suite, la boule s'enflamme.
         const float bx=float(ev.Ball.X)*w,by=-float(ev.Ball.Y)*h;
         float rx=bx-v.x,ry=by-v.y;
@@ -199,7 +200,7 @@ void Partie::apresRencontreTrip()
                 b.ExtraBalls.Reset();
                 if(a.boss.fiche->salle){e.gardien=trip::Gardien::Attendu;break;}
                 if(!a.gagne){e.gardien=trip::Gardien::Fait;break;}
-                a.offre=bonus::proposer(a.bonus);a.choix=0.f;signaler(Signal::Butin,21,0,0); // deux charmes : on en garde un
+                a.offre=bonus::proposer(a.bonus,livre().charmes);a.choix=0.f;signaler(Signal::Butin,21,0,0); // deux charmes : on en garde un
                 for(int i=0;i<2;++i)if(auto* c=a.butin.creer(bt::kCharme+a.offre[size_t(i)],i?kCoteCharme:-kCoteCharme,0,1500,58,58,58)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-900;c->finit=.6f;}
                 break;}
             default:if(d.sorte==D::Blesse)++a.blessures;signaler(Signal::Rencontre,d.sorte,d.x,d.y);break;

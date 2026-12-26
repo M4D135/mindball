@@ -471,6 +471,8 @@ def corriger_tableaux(nom, source):
 
 def corriger_ouverture(nom, source):
     if nom == 'ouvertureImage':
+        # Le traducteur passe les sorties de ov_lit par inout. FXC lit donc aussi leur valeur initiale.
+        source = source.replace('int ms[4];', 'int ms[4] = {0, 0, 0, 0};')
         # FXC évalue les deux côtés de || même au premier tour où a2 vaut -1.
         source = source.replace('a2 < 0 || ds[i] < ds[a2]', 'a2 < 0 || ds[i] < ds[max(a2, 0)]')
         # Écrire les quatre composantes par indices littéraux, y compris les paramètres de sortie.

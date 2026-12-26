@@ -4794,6 +4794,9 @@ struct PorteGPU {
             const auto& e=trip::courant();
             marque={double(w),double(h),double(etat.ecran),double(etat.confort),double(etat.reduireTransparence),
                 double(etat.pleineDefinition),double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),double(e.voyages),double(trip::horsJeu(e))};
+            // Une série de photos peut alterner le témoin nu et Trip à temps arrêté.
+            // Le cadre dessiné par Menu.mm dépend aussi du mode de vue.
+            marque.push_back(double(imagetrip::astral(partie.enTrip())));
             jeutrip::marquer(marque,partie.jeuTrip().aventure,trip::horsJeu(trip::courant()));
             for(double x:menu.marque())marque.push_back(x);
         }

@@ -1634,13 +1634,6 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte+=float3(.86,.94,1)*smoothstep(.894,.966,ks)*1.04;
         teinte+=mix(neon,float3(.70,.82,1),.24)*smoothstep(.921,.982,rs)*.66;
         teinte+=mix(float3(1,.34,.64),neon,.28)*smoothstep(.828,.956,fs)*.39;
-#ifdef RICOCHEY_TRIP
-        // Une couronne froide détache le chrome des coins les plus sombres.
-        const float incidence=saturate(-dot(vue,n));
-        const float bande=smoothstep(.15f,.31f,incidence)*(1.f-smoothstep(.31f,.49f,incidence));
-        teinte*=1.f-.39f*bande;
-        teinte+=float3(.49f,.81f,1.f)*(.74f*(1.f-smoothstep(.04f,.28f,incidence)));
-#endif
     } else if(mat==14){
         const float feuille=v.uvPorte.x;
         const float nervure=saturate(v.uvPorte.y);
@@ -1743,18 +1736,9 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         teinte=mix(p.teinte.rgb,float3(.96,.97,1),mat==9?.27:.16);
 #ifdef RICOCHEY_TRIP
         if(mat==5 && p.matiere.z>.5f){
-            // Rail anodisé, âme en fibre optique et deux bagues aux extrémités.
-            const float2 a=abs(v.monde.xy-p.centre.xy);
-            const bool vertical=p.taille.y>p.taille.x;
-            const float r=2.f*(vertical?a.x:a.y)/max(.01f,min(p.taille.x,p.taille.y));
-            const float bout=.5f*max(p.taille.x,p.taille.y)-(vertical?a.y:a.x);
-            const float ame=1.f-smoothstep(.20f,.52f,r);
-            const float levre=1.f-smoothstep(.025f,.17f,abs(r-.78f));
-            const float bague=1.f-smoothstep(1.6f,2.4f,abs(bout-15.f));
-            const float3 fibre=mix(teinte,float3(.66f,.96f,1.f),.24f);
-            teinte=teinte*(.28f+.24f*levre)+fibre*ame*(.79f+.37f*p.matiere.w)
-                    +float3(.60f,.76f,.89f)*levre*.32f;
-            teinte=mix(teinte,float3(.97f,.72f,.41f)*(.64f+.31f*levre),bague*(1.f-ame));
+            // Le reflet suit le grave et retrouve exactement la teinte du verre au repos.
+            const float pulse=saturate(p.matiere.w);
+            teinte+=float3(.055f,.14f,.18f)*pulse*pulse;
         }
 #endif
         if(mat==9)teinte*=1.f+.24f*battement(environnement.rythme);

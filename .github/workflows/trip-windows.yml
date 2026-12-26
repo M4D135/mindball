@@ -1,4 +1,4 @@
-name: Trip 0.3.9 build 23 sur Mac et Windows
+name: Trip 0.4.0 build 24 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -73,13 +73,13 @@ jobs:
           curl -fsSL --retry 3 'https://github.com/M4D135/trip/releases/download/v0.2.1/Trip-Mac-0.2.1.zip' -o "$RUNNER_TEMP/mac.zip"
           python3 windows/importer.py "$RUNNER_TEMP/mac.zip" "$RUNNER_TEMP/Trip.app"
           rustup target add x86_64-pc-windows-gnu
-          bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app"
+          bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app" "$RUNNER_TEMP"
           cargo build --lib --locked --offline --release --manifest-path essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/semis" --target x86_64-pc-windows-gnu
           for test in Bonus Trip Secrets Nuit Rencontre; do
             x86_64-w64-mingw32-clang++ -std=c++20 -ffp-contract=off -O2 -static "essai/trip/tests/$test.cpp" "$RUNNER_TEMP/semis/x86_64-pc-windows-gnu/release/libsemis.a" -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$RUNNER_TEMP/test-$test.exe"
           done
           cd "$RUNNER_TEMP"
-          tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe test-Nuit.exe test-Rencontre.exe
+          tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe test-Nuit.exe test-Rencontre.exe test-Hote.exe test-Produits.exe test-Toile.exe
       - uses: actions/upload-artifact@v4
         with:
           name: controle-intermediaire
@@ -112,6 +112,12 @@ jobs:
             & ".\test-$nom.exe" "$env:RUNNER_TEMP"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          & ".\test-Hote.exe" "$env:RUNNER_TEMP\profil-trip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ".\test-Produits.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ".\test-Toile.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($lot in Get-ChildItem 'programmes-*.tar') {
             tar xf $lot.FullName
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -191,7 +197,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.3.9-build23
+          name: Trip-Windows-x64-0.4.0-build24
           path: Trip/
           retention-days: 30
           if-no-files-found: error

@@ -22,13 +22,28 @@ python3 "$f/niveaux.py" "$tmp"
 target=x86_64-pc-windows-gnu
 cargo build --manifest-path "$f/essai/semis/Cargo.toml" --lib --locked --offline --release --target "$target" --target-dir "$tmp/semis"
 p="$f/heritage/moteur"
-"$cxx" -std=c++20 -O2 -ffp-contract=off -static -municode -UUNICODE -U_UNICODE -mwindows -pthread -Wl,-s -Wl,--stack,8388608 \
-    -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1 \
-    -I"$f" -I"$tmp" -I"$p/Public" -I"$f/essai/semis/include" \
-    "$f/windows/"{Fenetre,Sortie,interface/Hud,rendu/Rendu}.cpp "$f/"{Simulation,Niveaux,Partie,Portes,Son,Progression,essai/PartieEssai}.cpp \
-    "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp \
-    "$tmp/icone.o" "$tmp/semis/$target/release/libsemis.a" \
-    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32 \
-    -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$bin/Trip.exe"
+# Les essais PC sont des exécutables séparés. Ils utilisent exactement les
+# mêmes objets du moteur que Trip.exe et ne sont jamais livrés dans le ZIP.
+options=(-std=c++20 -O2 -ffp-contract=off -UUNICODE -U_UNICODE -pthread
+    -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
+    -I"$f" -I"$tmp" -I"$p/Public" -I"$f/essai/semis/include")
+moteur=()
+for source in "$f/"{Simulation,Niveaux,Partie,Portes,Son,Progression,essai/PartieEssai}.cpp \
+              "$p/Private/"{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp; do
+    objet="$tmp/${source##*/}.o"
+    "$cxx" "${options[@]}" -c "$source" -o "$objet"
+    moteur+=("$objet")
+done
+liaison=(-static -Wl,-s -Wl,--stack,8388608 "${moteur[@]}" "$tmp/semis/$target/release/libsemis.a"
+    -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32
+    -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization)
+"$cxx" -municode -mwindows "${options[@]}" "$f/windows/"{Fenetre,Sortie,interface/Hud,rendu/Rendu}.cpp \
+    "$tmp/icone.o" "${liaison[@]}" -o "$bin/Trip.exe"
+if [[ -n "${3:-}" ]]; then
+    mkdir -p "$3"
+    "$cxx" "${options[@]}" "$f/windows/interface/"{Hud,Tests}.cpp "${liaison[@]}" -o "$3/test-Toile.exe"
+    "$cxx" "${options[@]}" "$f/windows/Essai.cpp" "${liaison[@]}" -o "$3/test-Hote.exe"
+    "$cxx" "${options[@]}" "$f/essai/trip/outils/banc-produits.cpp" "${liaison[@]}" -o "$3/test-Produits.exe"
+fi
 mv "$bin" "$out"
 echo "$out/Trip.exe"

@@ -4,6 +4,8 @@ Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise D
 
 La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
+Pour prendre un objet, déplacez la vitre vers son côté et touchez-le. Vous pouvez laisser passer les deux en restant au centre, même avec la vitre agrandie. En vol, laisser filer les deux objets ramène au couloir commun.
+
 ## Construire les deux versions ensemble
 
 Depuis `source/ferro` sur un Mac Apple Silicon, avec les outils de développement Apple, Python 3, Cargo, les cibles Rust natives et `x86_64-pc-windows-gnu`, et les exécutables x64 de llvm-mingw dans le PATH, lancer les commandes suivantes. Choisir un nouveau répertoire de sortie pour Windows.
@@ -15,6 +17,22 @@ bash windows/construire.sh /tmp/trip-pc /tmp/trip-mac/Trip.app
 ```
 
 Le script importe la version, les maillages, les textures et les masques depuis le paquet Mac. Il génère les programmes HLSL à partir des sources Metal du même arbre. Reconstruire les deux versions après toute modification. Le test de l’hôte exécute sur Mac la partie C++ portable, dont la préparation des volumes des gardiens et des salles. Il ne fait aucun appel Direct3D.
+
+## Tester le moteur sous Windows
+
+Un troisième argument facultatif de `windows/construire.sh` désigne un dossier séparé pour les tests. Par exemple, ajoutez `/tmp/trip-essais` à la commande de construction Windows ci-dessus. Les trois programmes obtenus partagent les mêmes fichiers objets que le jeu.
+
+Sous Windows, depuis ce dossier de tests, lancez les commandes suivantes dans PowerShell. Le premier programme vérifie les commandes, les rebonds, les passages et la lecture du carnet dans un profil temporaire neuf. Le second contrôle la prise à gauche et à droite, le refus au centre et le retour au couloir après un vol sans prise. Le troisième vérifie les écrans, leur transparence et la navigation.
+
+```powershell
+$profil = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+& .\test-Hote.exe $profil
+if ($LASTEXITCODE) { throw "Échec du test de l’hôte" }
+& .\test-Produits.exe
+if ($LASTEXITCODE) { throw "Échec du test de prise" }
+& ".\test-Toile.exe"
+if ($LASTEXITCODE) { throw "Échec du test de la toile" }
+```
 
 ## Vérifier le portage
 

@@ -143,7 +143,10 @@ struct Rendu::Interne {
             const D3D_SHADER_MACRO choix[]={{"TRIP_kSansAstral",chiffres[sans[i][0]]},
                 {"TRIP_kSansChair",chiffres[sans[i][1]]},{"TRIP_kSansGouffre",chiffres[sans[i][2]]},
                 {"TRIP_kEnferVariante",chiffres[v]},{nullptr,nullptr}};
-            compiler("voilePresences",resultat,"ps_5_0",choix);
+            // Même contrainte pour les présences de l'Enfer. L'effet
+            // Astral seul est déjà léger et reste compilé en O1.
+            compiler("voilePresences",resultat,"ps_5_0",choix,
+                     i?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL1);
         }
         return resultat;
     }

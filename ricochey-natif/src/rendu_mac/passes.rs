@@ -195,7 +195,7 @@ impl<'a> Preparation<'a> {
             variante = 0;
         }
         let mut volume = Volume::default();
-        if dose_capsule > 0.001 {
+        if dose_capsule > 0.001 || scene.reflet.pulsation.0[0] > 0.001 {
             let mut repere: Vec<(f32, f32)> = scene
                 .objets
                 .iter()

@@ -564,7 +564,9 @@ impl Menu {
             let alpha = min(1.0, parfait * 1.6);
             c.verre_presence(
                 (w - 260.) * 0.5,
-                vue.choisir(h * 0.36, 143.),
+                // L'original multiplie H (float) par .36 (double) pour le
+                // verre, puis par .36f pour le texte centré.
+                vue.choisir(f64::from(h) * 0.36, 143.),
                 260,
                 32,
                 16,

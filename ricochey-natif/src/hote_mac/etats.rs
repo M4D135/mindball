@@ -119,6 +119,7 @@ pub struct Application<S: Systeme> {
     pub(super) collecte: Cell<Collecte>,
     pub(super) rythme: Cell<Rythme>,
     pub(super) pulsation: Cell<ricochey::son::pulsation::Pulsation>,
+    pub(super) pilote_voyage: RefCell<ricochey::partie::pilote_voyage::PiloteVoyage>,
     /// Heure de la dernière image, 0 avant la première.
     pub(super) ancien: Cell<f64>,
     /// Temps de jeu en attente d'un pas.
@@ -179,6 +180,7 @@ impl<S: Systeme> Application<S> {
             collecte: Cell::default(),
             rythme: Cell::default(),
             pulsation: Cell::default(),
+            pilote_voyage: RefCell::default(),
             ancien: Cell::new(0.),
             reste: Cell::new(0.),
             images: Cell::new(0),

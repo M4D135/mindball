@@ -138,6 +138,22 @@ impl<S: Systeme> Application<S> {
         }
         Ok(())
     }
+    /// Pilotage automatique du Voyage : prévision puis commande, si le
+    /// pilote accepte la partie. Sinon, la commande de repli du jeu.
+    fn pilote_auto(
+        &self,
+        p: &Partie,
+        largeur: f64,
+        hauteur: f64,
+    ) -> Option<ricochey::simulation::Commandes> {
+        let mut pilote = self.pilote_voyage.borrow_mut();
+        if !pilote.prevoir(p) {
+            return None;
+        }
+        let w = (largeur.round() as i32).max(1);
+        let h = (hauteur.round() as i32).max(1);
+        Some(pilote.pas(p, w, h))
+    }
     /// Un pas de la partie et de tout ce qui le suit : menu, son, effets.
     fn pas(&self, (salle, cibles): (i32, i32), (largeur, hauteur): (f64, f64)) {
         let e = self.etat.get();
@@ -152,11 +168,13 @@ impl<S: Systeme> Application<S> {
         let mut entree = repos();
         if auto {
             let p = self.partie.borrow();
-            entree = if presentation {
-                p.pilote_presentation()
+            if presentation {
+                entree = p.pilote_presentation();
+            } else if let Some(commande) = self.pilote_auto(&p, largeur, hauteur) {
+                entree = commande;
             } else {
-                p.pilote()
-            };
+                entree = p.pilote();
+            }
         } else {
             self.commandes(&mut entree);
         }

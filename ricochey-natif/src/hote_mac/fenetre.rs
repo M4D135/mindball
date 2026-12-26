@@ -29,7 +29,7 @@ use ricochey::types::GenreBonus;
 use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 
-const TITRE: &str = "Ricochey · Voyage C1 · 0.1.9 (54) · Profil temporaire";
+const TITRE: &str = "Ricochey · Voyage C1 · 0.1.11 (56) · Profil temporaire";
 // NSWindowStyleMask : titre, fermeture, réduction, redimensionnement.
 const STYLE: usize = 1 | 1 << 1 | 1 << 2 | 1 << 3;
 const PLEIN_ECRAN: usize = 1 << 14;

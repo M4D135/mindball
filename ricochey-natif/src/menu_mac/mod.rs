@@ -263,20 +263,14 @@ pub enum Horloge {
     /// Heure imposée, pour comparer des images.
     Fixe(f64),
 }
-impl Horloge {
-    fn lire(self) -> f64 {
-        match self {
-            Self::Systeme => quartz::maintenant(),
-            Self::Fixe(t) => t,
-        }
-    }
-}
+
 
 /// État interne du menu, pour les bancs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Releve {
     pub ecran_zones: Ecran,
     pub focus: i32,
+    pub appui: Rect,
     pub rappel: Rappel,
     pub dernier_stage: i32,
     pub dernier_score: i32,
@@ -297,6 +291,8 @@ pub struct Menu {
     ecran_zones: Ecran,
     /// Rang de la zone choisie au clavier, -1 sans choix.
     focus: i32,
+    /// Rectangle de la zone pressée, vide sans appui.
+    appui: Rect,
     rappel: Rappel,
     dernier_stage: i32,
     dernier_score: i32,
@@ -318,6 +314,7 @@ impl Default for Menu {
             zones: Vec::new(),
             ecran_zones: Ecran::Titre,
             focus: -1,
+            appui: Rect::default(),
             rappel: Rappel::default(),
             dernier_stage: -1,
             dernier_score: 0,
@@ -343,6 +340,7 @@ impl Menu {
         Releve {
             ecran_zones: self.ecran_zones,
             focus: self.focus,
+            appui: self.appui,
             rappel: self.rappel,
             dernier_stage: self.dernier_stage,
             dernier_score: self.dernier_score,
@@ -360,9 +358,26 @@ impl Menu {
     }
     /// Action de la zone du dessus en ce point de la dernière page dessinée.
     pub fn clic(&self, x: f64, y: f64) -> Clic {
-        let Some(zone) = self.zones.iter().rev().find(|z| z.rect.contient(x, y)) else {
+        Self::chercher(&self.zones, x, y, None)
+    }
+    /// Comme `clic`, en gardant le rectangle de la zone pressée.
+    pub fn presser(&mut self, x: f64, y: f64) -> Clic {
+        Self::chercher(&self.zones, x, y, Some(&mut self.appui))
+    }
+    /// Fin d'un appui : le rectangle est vidé.
+    pub fn relacher(&mut self) {
+        self.appui = Rect::default();
+    }
+    fn chercher(zones: &[Zone], x: f64, y: f64, mut cible: Option<&mut Rect>) -> Clic {
+        if let Some(ref mut cible) = cible {
+            **cible = Rect::default();
+        }
+        let Some(zone) = zones.iter().rev().find(|z| z.rect.contient(x, y)) else {
             return Clic::default();
         };
+        if let Some(ref mut cible) = cible {
+            **cible = zone.rect;
+        }
         let mut c = zone.clic;
         let glissiere = matches!(
             c.action,
@@ -466,6 +481,24 @@ impl Menu {
         (self.impact, self.danger, self.victoire) = (1., 1., 1.);
     }
     fn dessiner_focus(&self, ctx: &Contexte) {
+        // Retour d'appui fixe, sans déplacement de la cible ni animation.
+        if self.appui.taille.largeur >= 8. && self.appui.taille.hauteur >= 8. {
+            let r = self.appui.retrait(2., 2.);
+            let rayon = plus_petit([
+                18.,
+                r.taille.largeur * 0.47,
+                r.taille.hauteur * 0.47,
+            ]);
+            if let Some(chemin) = quartz::Chemin::arrondi(r, rayon, rayon) {
+                ctx.sauver();
+                ctx.couleur_fond(0.01, 0.04, 0.11, 0.21);
+                ctx.couleur_trait(0.76, 1., 0.98, 0.93);
+                ctx.epaisseur(1.8);
+                ctx.ajouter(&chemin);
+                ctx.remplir_et_tracer();
+                ctx.restaurer();
+            }
+        }
         if self.confirmer_focus(self.ecran_zones).action == Action::Aucune {
             return;
         }
@@ -486,9 +519,9 @@ impl Menu {
         ctx.epaisseur(5.);
         let dedans = r.retrait(3., 3.);
         let rayon = plus_petit([
-            11.,
-            dedans.taille.largeur * 0.25,
-            dedans.taille.hauteur * 0.32,
+            19.,
+            dedans.taille.largeur * 0.47,
+            dedans.taille.hauteur * 0.47,
         ]);
         if let Some(chemin) = quartz::Chemin::arrondi(dedans, rayon, rayon) {
             ctx.ajouter(&chemin);
@@ -560,6 +593,7 @@ impl Menu {
         if self.ecran_zones != etat.ecran {
             self.ecran_zones = etat.ecran;
             self.effacer_focus();
+            self.relacher();
         }
         if largeur <= 0. || hauteur <= 0. {
             return;
@@ -588,11 +622,12 @@ impl Menu {
         match etat.ecran {
             Ecran::Titre => {
                 let c = page(choisir(440., 1280.), choisir(956., 720.));
-                pages::titre(&c, portrait, etat, &mut zones, self.temps);
+                pages::titre(&c, portrait, etat, &mut zones);
             }
             Ecran::Carte => {
-                let c = Canevas::new(ctx, largeur, hauteur, 1376., 1032., langue);
-                c.fond_carte(largeur, hauteur);
+                let mut c = Canevas::new(ctx, largeur, hauteur, 1376., 1032., langue);
+                c.solide = etat.confort || etat.reduire_transparence;
+                pages::fond_du_pont(&c, 1376., 1032.);
                 pages::carte(&c, etat, &mut zones);
             }
             _ => {

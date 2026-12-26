@@ -311,40 +311,7 @@ fn dessiner(
         let iy = y - if portrait { 57. } else { 55. };
         let ih: f32 = if portrait { 48. } else { 42. };
         if structure {
-            // Ombre de la console sur le montant.
-            c.boite(ix + 1., iy + 4., iw + 3., ih + 2., creux);
-            let (cg, cd, cb, ca) = (
-                v(ix - 1., iy),
-                v(ix + iw + 1., iy),
-                v(ix + iw, iy + ih),
-                v(ix, iy + ih),
-            );
-            c.quad_degrade(cg, cd, cb, ca, levre, acier, graphite, anthracite);
-            grain_cockpit(c, cg, cd, cb, ca, true, 0.57);
-            // Joint noir autour du verre.
-            c.boite(ix + 2., iy + 3., iw - 4., ih - 6., creux);
-            c.quad_degrade(
-                v(ix + 4., iy + 5.),
-                v(ix + iw - 4., iy + 5.),
-                v(ix + iw - 4., iy + ih - 5.),
-                v(ix + 4., iy + ih - 5.),
-                rvb(0.03, 0.056, 0.078),
-                rvb(0.019, 0.031, 0.043),
-                noir,
-                noir,
-            );
-            c.ligne(
-                &[v(ix + 5., iy + 6.), v(ix + iw - 5., iy + 6.)],
-                reflet,
-                0.72f32,
-            );
-            c.ligne(
-                &[v(ix + 6., iy + ih - 5.), v(ix + iw - 6., iy + ih - 5.)],
-                rvba(0.12, 0.18, 0.24, 0.78),
-                0.68f32,
-            );
-            vis(c, v(ix + 2.5, iy + ih - 3.), 1.6, false);
-            vis(c, v(ix + iw - 2.5, iy + 3.), 1.6, false);
+            c.verre(ix, iy, iw, ih, if portrait { 13 } else { 15 }, rvb(0.11, 0.59, 0.69), false, 0.89);
         }
         if !instruments {
             continue;
@@ -427,33 +394,7 @@ fn dessiner(
     let panneau_h: f32 = if portrait { 29. } else { 19. };
     let signal = if vol.turbo { cuivre } else { froid };
     if structure {
-        c.quad_degrade(
-            v(cx - cw * 0.5 - 3., panneau_y),
-            v(cx + cw * 0.5 + 3., panneau_y),
-            v(cx + cw * 0.5, panneau_y + panneau_h),
-            v(cx - cw * 0.5, panneau_y + panneau_h),
-            graphite,
-            acier,
-            noir,
-            noir,
-        );
-        c.ligne(
-            &[
-                v(cx - cw * 0.5 + 1., panneau_y + 1.),
-                v(cx + cw * 0.5 - 1., panneau_y + 1.),
-            ],
-            levre,
-            0.82,
-        );
-        vis(c, v(cx - cw * 0.5 - 9., panneau_y + 7.), 2.4, false);
-        vis(c, v(cx + cw * 0.5 + 9., panneau_y + 7.), 2.4, true);
-        c.boite(
-            cx - cw * 0.5 + 5.,
-            panneau_y + 3.,
-            cw - 10.,
-            panneau_h - 5.,
-            noir,
-        );
+        c.verre(cx - cw * 0.5, panneau_y, cw, panneau_h, panneau_h * 0.5, rvb(0.11, 0.59, 0.69), false, 0.88);
     }
     if !instruments {
         return;
@@ -510,16 +451,18 @@ struct Fond {
     largeur: i32,
     hauteur: i32,
     portrait: bool,
+    solide: bool,
 }
 impl Fond {
-    fn peindre(w: f32, h: f32, portrait: bool, cote: [usize; 2]) -> Option<Image> {
+    fn peindre(w: f32, h: f32, portrait: bool, cote: [usize; 2], solide: bool) -> Option<Image> {
         let cache = Contexte::image_memoire(cote[0], cote[1])?;
         let [lw, lh] = cote.map(|n| n as f64);
         cache.translater(0., lh);
         cache.echelle(1., -1.);
         cache.jointures_rondes();
         cache.bouts_ronds();
-        let toile = Canevas::new(&cache, lw, lh, w.into(), h.into(), 0);
+        let mut toile = Canevas::new(&cache, lw, lh, w.into(), h.into(), 0);
+        toile.solide = solide;
         dessiner(&toile, w, h, portrait, Vol::default(), true, false);
         cache.image()
     }
@@ -528,10 +471,10 @@ impl Fond {
         // à 32 bits avant d'être borné, comme dans l'original.
         let cote = |n: f64| borner(n.round() as i64 as i32, 1, 4096);
         let (lw, lh) = (cote(f64::from(w) * c.sx), cote(f64::from(h) * c.sy));
-        if lw != self.largeur || lh != self.hauteur || portrait != self.portrait {
+        if lw != self.largeur || lh != self.hauteur || portrait != self.portrait || c.solide != self.solide {
             self.bandes = Default::default();
-            (self.largeur, self.hauteur, self.portrait) = (lw, lh, portrait);
-            let Some(image) = Self::peindre(w, h, portrait, [lw as usize, lh as usize]) else {
+            (self.largeur, self.hauteur, self.portrait, self.solide) = (lw, lh, portrait, c.solide);
+            let Some(image) = Self::peindre(w, h, portrait, [lw as usize, lh as usize], c.solide) else {
                 return false;
             };
             let (fw, fh) = (f64::from(lw), f64::from(lh));

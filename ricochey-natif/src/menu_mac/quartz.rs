@@ -11,6 +11,11 @@ pub struct Point {
     pub x: f64,
     pub y: f64,
 }
+impl Point {
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Taille {
@@ -39,10 +44,13 @@ type Ctx = *mut c_void;
 
 const ORDRE_32_PETIT: u32 = 2 << 12;
 const ALPHA_PREMULTIPLIE_DEVANT: u32 = 2;
+const ALPHA_PREMULTIPLIE_DERRIERE: u32 = 1;
 const ALPHA_IGNORE_DERRIERE: u32 = 5;
 const ROND: i32 = 1;
 const FUSION_LUMIERE_DOUCE: i32 = 8;
 const SANS_INTERPOLATION: i32 = 1;
+const INTERPOLATION_HAUTE: i32 = 3;
+const REMPLIR_ET_TRACER: i32 = 3;
 const UTF8: u32 = 0x0800_0100;
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -80,6 +88,7 @@ unsafe extern "C" {
     fn CGRectInset(r: Rect, dx: f64, dy: f64) -> Rect;
     fn CGRectGetMinY(r: Rect) -> f64;
     fn CGRectGetMaxY(r: Rect) -> f64;
+    fn CGRectGetMaxX(r: Rect) -> f64;
     fn CGRectGetMidX(r: Rect) -> f64;
     fn CGRectGetMidY(r: Rect) -> f64;
     fn CGRectContainsPoint(r: Rect, p: Point) -> bool;
@@ -124,6 +133,17 @@ unsafe extern "C" {
     fn CGContextStrokePath(c: Ctx);
     fn CGContextClip(c: Ctx);
     fn CGContextDrawLinearGradient(c: Ctx, degrade: Objet, de: Point, a: Point, options: u32);
+    fn CGContextDrawRadialGradient(
+        c: Ctx,
+        degrade: Objet,
+        debut: Point,
+        rayon_debut: f64,
+        fin: Point,
+        rayon_fin: f64,
+        options: u32,
+    );
+    fn CGContextReplacePathWithStrokedPath(c: Ctx);
+    fn CGContextDrawPath(c: Ctx, mode: i32);
     fn CGContextDrawImage(c: Ctx, r: Rect, image: Objet);
     fn CGContextDrawTiledImage(c: Ctx, r: Rect, image: Objet);
     fn CGContextSetTextMatrix(c: Ctx, t: Transformation);
@@ -197,6 +217,10 @@ impl Rect {
     pub fn bas(self) -> f64 {
         // SAFETY: calcul pur sur une valeur.
         unsafe { CGRectGetMaxY(self) }
+    }
+    pub fn droite(self) -> f64 {
+        // SAFETY: calcul pur sur une valeur.
+        unsafe { CGRectGetMaxX(self) }
     }
     pub fn milieu_x(self) -> f64 {
         // SAFETY: calcul pur sur une valeur.
@@ -332,11 +356,24 @@ pub struct Degrade(Possede);
 impl Degrade {
     /// Deux couleurs sRGB, la première à l'origine.
     pub fn new(couleurs: &[f64; 8]) -> Option<Self> {
+        Self::avec_positions(couleurs, None)
+    }
+    /// Dégradé de `n` couleurs, aux positions données ou par défaut.
+    pub fn avec_positions(couleurs: &[f64], positions: Option<&[f64]>) -> Option<Self> {
         let espace = espace_srgb()?;
-        // SAFETY: huit composantes pour deux couleurs, positions par défaut.
+        let nombre = couleurs.len() / 4;
+        if nombre == 0 {
+            return None;
+        }
+        // SAFETY: composantes et positions vivent pendant l'appel.
         Possede::new(
             unsafe {
-                CGGradientCreateWithColorComponents(espace.lire(), couleurs.as_ptr(), null(), 2)
+                CGGradientCreateWithColorComponents(
+                    espace.lire(),
+                    couleurs.as_ptr(),
+                    positions.map_or(null(), |p| p.as_ptr()),
+                    nombre,
+                )
             },
             CGGradientRelease,
         )
@@ -479,6 +516,29 @@ impl Contexte {
     /// Image en mémoire BGRA prémultipliée, sRGB, de `largeur` × `hauteur`
     /// pixels.
     pub fn image_memoire(largeur: usize, hauteur: usize) -> Option<Self> {
+        Self::image_memoire_format(
+            largeur,
+            hauteur,
+            largeur.checked_mul(4)?,
+            ORDRE_32_PETIT | ALPHA_PREMULTIPLIE_DEVANT,
+        )
+    }
+    /// Miniature de diffusion du pont : 18 × 12, pas de ligne imposé,
+    /// alpha prémultiplié derrière.
+    pub fn image_diffusion() -> Option<Self> {
+        Self::image_memoire_format(
+            18,
+            12,
+            0,
+            ORDRE_32_PETIT | ALPHA_PREMULTIPLIE_DERRIERE,
+        )
+    }
+    fn image_memoire_format(
+        largeur: usize,
+        hauteur: usize,
+        octets_par_ligne: usize,
+        format: u32,
+    ) -> Option<Self> {
         let espace = espace_srgb()?;
         // SAFETY: mémoire allouée par CoreGraphics pour ces dimensions.
         let ctx = unsafe {
@@ -487,9 +547,9 @@ impl Contexte {
                 largeur,
                 hauteur,
                 8,
-                largeur.checked_mul(4)?,
+                octets_par_ligne,
                 espace.lire(),
-                ORDRE_32_PETIT | ALPHA_PREMULTIPLIE_DEVANT,
+                format,
             )
         };
         Some(Self {
@@ -562,6 +622,7 @@ appels! {
     opacite(a: f64) => CGContextSetAlpha(a);
     fusion_lumiere_douce() => CGContextSetBlendMode(FUSION_LUMIERE_DOUCE);
     sans_interpolation() => CGContextSetInterpolationQuality(SANS_INTERPOLATION);
+    interpolation_haute() => CGContextSetInterpolationQuality(INTERPOLATION_HAUTE);
     remplir_rect(r: Rect) => CGContextFillRect(r);
     tracer_rect(r: Rect) => CGContextStrokeRect(r);
     tracer_ellipse(r: Rect) => CGContextStrokeEllipseInRect(r);
@@ -572,10 +633,14 @@ appels! {
     ajouter(chemin: &Chemin) => CGContextAddPath(chemin.0.lire());
     remplir() => CGContextFillPath();
     tracer() => CGContextStrokePath();
+    remplir_et_tracer() => CGContextDrawPath(REMPLIR_ET_TRACER);
+    remplacer_chemin_trait() => CGContextReplacePathWithStrokedPath();
     decouper() => CGContextClip();
     /// `options` : 1 prolonge avant le départ, 2 après l'arrivée.
     degrade(d: &Degrade, de: Point, a: Point, options: u32) =>
         CGContextDrawLinearGradient(d.0.lire(), de, a, options);
+    degrade_radial(d: &Degrade, debut: Point, rayon_debut: f64, fin: Point, rayon_fin: f64, options: u32) =>
+        CGContextDrawRadialGradient(d.0.lire(), debut, rayon_debut, fin, rayon_fin, options);
     image_dans(r: Rect, image: &Image) => CGContextDrawImage(r, image.0.lire());
     paver(r: Rect, image: &Image) => CGContextDrawTiledImage(r, image.0.lire());
     position_texte(x: f64, y: f64) => CGContextSetTextPosition(x, y);

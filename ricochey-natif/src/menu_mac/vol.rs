@@ -1,9 +1,9 @@
 //! Tableau de bord pendant le vol : plaque du Voyage, compteurs d'Infini,
 //! rappels de commande et dialogues de pause ou de fin.
 use super::cockpit;
-use super::pages::{bilan, imprimer};
-use super::pieces::{bille, chiffres_led, icone_orientation, interrupteur, largeur_led, remplir};
-use super::quartz::{Chemin, Contexte};
+use super::pages::{bilan, imprimer, statut_effacement};
+use super::pieces::{bille, bouton_pause, chiffres_led, icone_orientation, largeur_led, remplir};
+use super::quartz::Contexte;
 use super::toile::{
     Canevas, ENCRE, ORANGE, SOURDINE, VERT, borner, melange, plus_petit, pt, rvb, rvba,
 };
@@ -214,18 +214,7 @@ impl Vue<'_> {
         if alpha <= 0.002 {
             return;
         }
-        let rayon = f64::from(h) * c.k * 0.45;
-        let capsule = Chemin::arrondi(c.rect(x, y, w, h), rayon, rayon);
-        c.encre(rvba(
-            0.008,
-            0.014,
-            0.026,
-            alpha * if c.solide { 0.94 } else { 0.72 },
-        ));
-        if let Some(capsule) = &capsule {
-            c.ctx.ajouter(capsule);
-        }
-        c.ctx.remplir();
+        c.verre_presence(x, y, w, h, h * 0.49, rvb(0.06, 0.76, 0.79), false, 0.79, alpha, false);
         c.centre(
             x + 8.,
             y,
@@ -282,13 +271,12 @@ impl Menu {
                 palette: etat.palette,
             },
         );
-        let bleu = rvb(0.35, 0.62, 1.);
         if jeu.arcade() {
             self.plaque_voyage(&vue);
             let mut zones = Zones(&mut self.zones);
             if etat.ecran == Ecran::Jeu && !etat.demo {
                 let (bx, by) = (vue.choisir(186., w - 90.), vue.choisir(782., 18.));
-                interrupteur(c, [bx, by, 68., 27.], "II", bleu, 10);
+                bouton_pause(c, bx, by, 68., 27.);
                 zones.ajouter(c.rect(bx - 6., by - 6., 80, 39), Action::Pause, 0);
             }
             if etat.ecran != Ecran::Jeu {
@@ -364,19 +352,11 @@ impl Menu {
             }
         }
 
-        let (haut, gauche): (f32, f32) = (vue.choisir(72., 20.), vue.choisir(22., 34.));
+        let (haut, gauche): (f32, f32) = (vue.choisir(72., 20.), vue.choisir(22., 47.));
         let police_section = arrondi_i32(vue.choisir(20f32, 14.) * agrandi);
         let section = remplir(
             texte(Texte::StageFormat, langue),
             &[&s.stage.wrapping_add(1).to_string()],
-        );
-        c.texte(
-            gauche,
-            haut,
-            &section,
-            police_section,
-            vue.choisir(rvb(0.85, 0.87, 0.95), rvb(0.35, 0.44, 0.57)),
-            false,
         );
         let rayon_vie = min(
             vue.choisir(15f32, 9.) * agrandi,
@@ -384,6 +364,21 @@ impl Menu {
         );
         let vie_y = haut + police_section as f32 + vue.choisir(25., 15.);
         let vies = min(s.lives, 9);
+        let bloc_vies = plus_grand([
+            106.,
+            rayon_vie * 2.16 * max(5, vies) as f32 + 10.,
+        ]);
+        c.verre(gauche - 6., haut - 6., bloc_vies, vie_y - haut + rayon_vie + 12., 14, rvb(0.06, 0.76, 0.79), false, 0.72);
+        c.centre(
+            gauche,
+            haut,
+            bloc_vies - 12.,
+            police_section as f32 + 3.,
+            &section,
+            police_section,
+            ENCRE,
+            true,
+        );
         for vie in 0..max(5, vies) {
             bille(
                 c,
@@ -405,9 +400,8 @@ impl Menu {
             );
         }
         if s.score_multiplier_time > 0. {
-            let badge_y = vie_y + rayon_vie + 5.;
-            c.boite(gauche, badge_y, 76, 20, rvba(0.12, 0.08, 0.0, 0.85));
-            c.bordure(gauche, badge_y, 76, 20, rvba(1.0, 0.72, 0.10, 0.85), 1);
+            let badge_y = vie_y + rayon_vie + 9.;
+            c.verre(gauche, badge_y, 76, 20, 10, ORANGE, false, 0.80);
             c.centre(
                 gauche,
                 badge_y,
@@ -427,8 +421,7 @@ impl Menu {
         {
             let x = vue.choisir((w - 54.) * 0.5, w * 0.5 - 112.);
             let y: f32 = vue.choisir(15., 20.);
-            c.boite(x, y, 54, 22, rvba(0.01, 0.01, 0.06, 0.56));
-            c.bordure(x, y, 54, 22, rvba(0.44, 0.0, 0.38, 0.46), 1);
+            c.verre(x, y, 54, 22, 11, rvb(0.06, 0.76, 0.79), false, 0.80);
             c.texte(x + 8., y + 5., "D", 8, SOURDINE, true);
             icone_orientation(c, x + 33., y + 4., portrait, rvba(0.0, 0.72, 0.65, 0.72));
             zones.ajouter(c.rect(x, y, 54, 22), Action::Orientation, 0);
@@ -451,6 +444,16 @@ impl Menu {
         };
         let droite: f32 = vue.choisir(22., 26.);
         let temps_x = w - droite - largeur_temps;
+        c.verre(
+            temps_x - 8.,
+            haut - vue.choisir(16., 13.),
+            largeur_temps + 16.,
+            hauteur_temps + vue.choisir(25., 22.),
+            13,
+            ORANGE,
+            false,
+            0.72,
+        );
         let etiquette = rvba(0.52, 0.62, 0.66, 0.85);
         c.texte(
             temps_x,
@@ -464,9 +467,12 @@ impl Menu {
         if s.combo > 1 {
             let police = arrondi_i32(16. * (1. + 0.45 * pouls_combo));
             let couleur = melange(ORANGE, rvb(1.0, 0.95, 0.6), pouls_combo);
-            c.texte(
-                w - 88.,
-                haut + hauteur_temps + 9.,
+            c.verre(w - 87., haut + hauteur_temps + 11., 68, 24, 12, ORANGE, false, 0.72);
+            c.centre(
+                w - 87.,
+                haut + hauteur_temps + 11.,
+                68,
+                24,
                 &format!("×{}", s.combo),
                 police,
                 couleur,
@@ -490,9 +496,25 @@ impl Menu {
         };
         let record = etat.records[borner(etat.mode, 0, 4) as usize];
         let battu = record > 0 && s.score > record;
+        let panneau_score = plus_grand([largeur_score + 15., 80.]);
+        let gauche_score = score_x + largeur_score * 0.5 - panneau_score * 0.5;
+        c.verre(
+            gauche_score,
+            score_y - vue.choisir(7., 16.),
+            panneau_score,
+            hauteur_score + vue.choisir(14., 22.),
+            14,
+            ORANGE,
+            false,
+            0.76,
+        );
         if !portrait {
             let (libelle, couleur) = if battu {
-                let t = 0.5 + 0.5 * (s.stage_time * 6.).sin();
+                let t = if etat.confort {
+                    0.5
+                } else {
+                    0.5 + 0.5 * (s.stage_time * 6.).sin()
+                };
                 (
                     texte(Texte::NewRecord, langue),
                     melange(rvb(1.0, 0.78, 0.10), rvb(1.0, 1.0, 0.72), t),
@@ -501,9 +523,9 @@ impl Menu {
                 ("SCORE", etiquette)
             };
             c.centre(
-                score_x - 10.,
+                gauche_score,
                 score_y - 12.,
-                max(largeur_score + 15., 80.),
+                panneau_score,
                 11,
                 libelle,
                 8,
@@ -513,21 +535,39 @@ impl Menu {
         }
         chiffres_led(c, score_x, score_y, &score, hauteur_score, couleur_score);
         if parfait > 0.01 {
+            let alpha = min(1.0, parfait * 1.6);
+            c.verre_presence(
+                (w - 260.) * 0.5,
+                vue.choisir(h * 0.36, 143.),
+                260,
+                32,
+                16,
+                ORANGE,
+                true,
+                0.72,
+                alpha,
+                false,
+            );
             c.centre(
                 (w - 260.) * 0.5,
-                vue.choisir(h * 0.36, 130.),
+                vue.choisir(h * 0.36, 143.),
                 260,
-                30,
+                32,
                 texte(Texte::Perfect, langue),
-                arrondi_i32(24. + 5. * parfait),
-                rvba(1.0, 0.95, 0.55, min(1.0, parfait * 1.6)),
+                if etat.confort {
+                    24
+                } else {
+                    arrondi_i32(24. + 5. * parfait)
+                },
+                rvba(1.0, 0.95, 0.55, alpha),
                 true,
             );
         }
         if banniere > 0.01 {
             let entree = ricochey::nombres::borner((1. - banniere) * 6., 0., 1.);
             let alpha = min(1.0, banniere * 2.6) * entree;
-            let y = vue.choisir(h * 0.27, 96.) - (1. - entree) * 26.;
+            let y = vue.choisir(h * 0.27, 96.) - if etat.confort { 0. } else { (1. - entree) * 26. };
+            c.verre_presence((w - 340.) * 0.5, y, 340, 44, 21, rvb(0.06, 0.76, 0.79), false, 0.68, alpha, false);
             c.centre(
                 (w - 340.) * 0.5,
                 y,
@@ -542,7 +582,7 @@ impl Menu {
 
         {
             let mut x: f32 = if s.score_multiplier_time > 0. {
-                115.
+                gauche + 84.
             } else {
                 16.
             };
@@ -550,8 +590,7 @@ impl Menu {
             let mut pastille = |cle: Texte, couleur| {
                 let libelle = texte(cle, langue);
                 let largeur = 14. + 8.2 * libelle.len() as f32;
-                c.boite(x, y, largeur, 22, rvba(0.0, 0.0, 0.0, 0.62));
-                c.bordure(x, y, largeur, 22, couleur, 1.4f32);
+                c.verre(x, y, largeur, 22, 11, couleur, false, 0.80);
                 c.centre(x, y + 4., largeur, 14, libelle, 11, couleur, true);
                 x += largeur + 8.;
             };
@@ -597,14 +636,13 @@ impl Menu {
 
         if !etat.demo {
             let croix = rvba(0.035, 0.010, 0.012, 0.96);
-            c.cercle(20, 20, 11, rvba(0.36, 0.004, 0.008, 0.98), 4);
-            c.cercle(20, 20, 6, rvba(1., 0.18, 0.16, 1.), 12.48f32);
+            c.verre_presence(6, 6, 28, 28, 14, rvb(1., 0.25, 0.19), true, 0.94, 1., true);
             c.ligne(&[pt(14.72, 14.72), pt(25.28, 25.28)], croix, 2);
             c.ligne(&[pt(25.28, 14.72), pt(14.72, 25.28)], croix, 2);
             zones.ajouter(c.rect(2, 2, 36, 36), Action::Menu, 0);
             let (px, py): (f32, f32) = (vue.choisir(186., 442.), vue.choisir(782., 16.));
             let (pw, ph): (f32, f32) = (vue.choisir(68., 72.), vue.choisir(26., 32.));
-            interrupteur(c, [px, py, pw, ph], "II", bleu, 10);
+            bouton_pause(c, px, py, pw, ph);
             zones.ajouter(
                 c.rect(px - 6., py - 6., pw + 12., ph + 12.),
                 Action::Pause,
@@ -617,8 +655,8 @@ impl Menu {
             // Aucun clic ne traverse un écran de fin ou de pause.
             zones.0.clear();
             bilan(c, portrait, etat, w, h, s, &mut zones, false);
-            self.dessiner_focus(ctx);
         }
+        self.dessiner_focus(ctx);
     }
 
     /// Plaque haute du Voyage : nom de la section, progression de la salle
@@ -635,21 +673,16 @@ impl Menu {
         let est_boss = boss::est_boss(section);
         let progression = est_boss || (ancre && (chapitre == 0 || chapitre == 2));
         let haut: f32 = if progression { 48. } else { 26. };
-        c.boite(
-            x,
-            y,
-            284,
-            haut,
-            rvba(0.015, 0.018, 0.041, if etat.confort { 0.94 } else { 0.69 }),
-        );
-        c.bordure(x, y, 284, haut, rvba(accent.r, accent.v, accent.b, 0.52), 1);
+        let statut = statut_effacement(jeu, etat, n);
+        let retenue = !statut.is_empty();
+        c.verre(x, y, 284, haut, 13, accent, false, 0.80);
         c.centre(
             x,
-            y + 3.,
+            y + if retenue { 1. } else { 3. },
             284,
-            21,
+            if retenue { 19 } else { 21 },
             titre_voyage(jeu, c.langue),
-            17,
+            if retenue { 15 } else { 17 },
             ENCRE,
             true,
         );
@@ -663,17 +696,26 @@ impl Menu {
             SOURDINE,
             true,
         );
+        if retenue {
+            c.centre(x + 8., y + 27., 268, 18, &statut, 13, ENCRE, true);
+        }
         if chapitre == 0 && ancre {
             for k in 0..6 {
-                let cx = x + 31. + (k * 38) as f32;
-                c.boite(
-                    cx,
-                    y + 31.,
+                let ligne = y + if retenue { 21. } else { 31. };
+                c.capsule(
+                    x + 31. + (k * 38) as f32,
+                    ligne,
                     30,
-                    13,
-                    if k < n { accent } else { rvb(0.21, 0.10, 0.34) },
+                    if retenue { 5. } else { 12. },
+                    if k < n { accent } else { rvb(0.11, 0.065, 0.21) },
                 );
-                c.bordure(cx, y + 31., 30, 13, rvba(0.86, 0.57, 0.95, 0.8), 1);
+                c.capsule(
+                    x + 34. + (k * 38) as f32,
+                    ligne + 1.,
+                    24,
+                    1,
+                    rvba(0.86, 0.57, 0.95, 0.64),
+                );
             }
         }
         let (cibles_boss, requis_boss) = if est_boss {
@@ -738,11 +780,17 @@ impl Menu {
                 "AIRLOCK OPEN · SPACE OR A",
                 "ESCLUSA ABIERTA · ESPACIO O A",
             )),
-            Phase::SasInitial => Some(c.tr(
-                "Le sas s’ouvre",
-                "The airlock is opening",
-                "Se abre la esclusa",
-            )),
+            Phase::SasInitial => {
+                if retenue {
+                    None
+                } else {
+                    Some(c.tr(
+                        "Le sas s’ouvre",
+                        "The airlock is opening",
+                        "Se abre la esclusa",
+                    ))
+                }
+            }
             Phase::Duel => Some(c.tr(
                 "RENVOIE LA BILLE SUR LES MODULES",
                 "RETURN THE BALL AT THE MODULES",
@@ -803,9 +851,9 @@ impl Menu {
             _ => None,
         };
         if ancre && chapitre == 2 {
-            c.boite(x + 30., y + 33., 224, 6, rvb(0.13, 0.23, 0.28));
+            c.capsule(x + 30., y + 33., 224, 6, rvb(0.13, 0.23, 0.28));
             if s.pierce_time > 0. {
-                c.boite(
+                c.capsule(
                     x + 30.,
                     y + 33.,
                     224. * borner(s.pierce_time / 7., 0., 1.),

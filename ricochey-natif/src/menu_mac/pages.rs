@@ -1,10 +1,11 @@
 //! Pages hors du vol : accueil, carte, options, aide, et le dialogue de
 //! pause ou de fin posé sur le tableau de bord.
-use super::pieces::{bille, bouton_encadre, chiffres_led, icone_orientation, logo, remplir};
-use super::quartz::{Chemin, Image, Rect, information_du_paquet};
+use super::pieces::{bille, bouton_encadre, chiffres_led, icone_orientation, remplir};
+use super::quartz::{Chemin, Contexte, Degrade, Image, Point, Rect, information_du_paquet};
+use std::cell::RefCell;
 use super::toile::{CYAN, Canevas, ENCRE, MAGENTA, ORANGE, VERT, borner, melange, pt, rvb, rvba};
 use super::verre;
-use super::{Action, Ecran, Etat, Horloge, Vol, Zones};
+use super::{Action, Ecran, Etat, Vol, Zones};
 use ricochey::nombres::{max, max_std, min, min_std};
 use ricochey::route_voyage::{Action as Route, EtatV3};
 use ricochey::simulation;
@@ -19,6 +20,8 @@ thread_local! {
     /// un numéro compilé dans le rendu.
     static IDENTIFICATION: [String; 2] =
         ["CFBundleShortVersionString", "CFBundleVersion"].map(information_du_paquet);
+    /// Miniature filtrée du pont, calculée une fois, même sur Retina.
+    static DIFFUSION: RefCell<Option<Option<Image>>> = const { RefCell::new(None) };
 }
 
 /// `FString::Printf` réduit aux `%s` et `%d`, valeurs déjà mises en texte.
@@ -47,9 +50,97 @@ pub(super) fn imprimer(modele: &str, valeurs: &[&str]) -> String {
     sortie + reste
 }
 
+/// Fond du pont : l'illustration embarquée diffusée, puis l'éclairage du
+/// pupitre. En verre opaque, le fond uni suffit.
+pub(super) fn fond_du_pont(c: &Canevas, w: f64, h: f64) {
+    let rectangle = c.rect(0, 0, w, h);
+    c.boite(0, 0, w, h, rvba(0.003, 0.008, 0.025, 1.));
+    if c.solide {
+        return;
+    }
+    DIFFUSION.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.is_none() {
+            *cache = Some(PONT.with(|pont| {
+                pont.as_ref().and_then(|source| {
+                    let pixels = Contexte::image_diffusion()?;
+                    pixels.interpolation_haute();
+                    pixels.image_dans(Rect::new(0., 0., 18., 12.), source);
+                    pixels.image()
+                })
+            }));
+        }
+        if let Some(Some(diffusion)) = cache.as_ref() {
+            c.ctx.sauver();
+            c.ctx.translater(0., rectangle.taille.hauteur);
+            c.ctx.echelle(1., -1.);
+            c.ctx.interpolation_haute();
+            c.ctx.opacite(0.27);
+            c.ctx.image_dans(rectangle, diffusion);
+            c.ctx.restaurer();
+        }
+    });
+    let halo = |x: f32, y: f32, rayon: f32, r: f64, v: f64, b: f64, a: f64| {
+        let couleurs = [r, v, b, a, r, v, b, 0.];
+        if let Some(degrade) = Degrade::avec_positions(&couleurs, None) {
+            let centre = Point::new(
+                f64::from(x) * rectangle.taille.largeur,
+                f64::from(y) * rectangle.taille.hauteur,
+            );
+            c.ctx.degrade_radial(
+                &degrade,
+                centre,
+                0.,
+                centre,
+                f64::from(rayon) * max_std(rectangle.taille.largeur, rectangle.taille.hauteur),
+                0,
+            );
+        }
+    };
+    halo(0.02, 0.63, 0.44, 0.04, 0.68, 0.77, 0.25);
+    halo(0.89, 0.13, 0.61, 0.38, 0.28, 0.96, 0.32);
+    halo(0.59, 0.99, 0.64, 0.005, 0.028, 0.095, 0.89);
+}
+
+/// Statut de l'arrêt de l'avance dans la salle des six cibles, en cours de
+/// vol seulement. Vide sans arrêt ou après une défaite.
+pub(super) fn statut_effacement(jeu: &ricochey::partie::Partie, vue: &Etat, detruites: i32) -> String {
+    if vue.ecran != Ecran::Jeu || vue.demo || !jeu.avance_suspendue() || jeu.perdu() {
+        return String::new();
+    }
+    let n = 6 - detruites;
+    if n == 0 {
+        return vue_langue(vue, "Ouverture du sas", "Airlock opening", "Abriendo la esclusa")
+            .to_owned();
+    }
+    if n == 1 {
+        return vue_langue(
+            vue,
+            "Avance suspendue · 1 cible à briser",
+            "Holding position · 1 target left",
+            "Avance en pausa · 1 blanco restante",
+        )
+        .to_owned();
+    }
+    let modele = vue_langue(
+        vue,
+        "Avance suspendue · %d cibles à briser",
+        "Holding position · %d targets left",
+        "Avance en pausa · %d blancos restantes",
+    );
+    imprimer(modele, &[&n.to_string()])
+}
+fn vue_langue<'a>(vue: &Etat, fr: &'a str, en: &'a str, es: &'a str) -> &'a str {
+    match vue.langue {
+        1 => en,
+        2 => es,
+        _ => fr,
+    }
+}
+
 /// Pont de départ : une verrière de vol enchâssée dans le pupitre et deux
 /// destinations sur le même bornier ; la démo appartient au service.
-pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, horloge: Horloge) {
+pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) {
     let choisir = |debout: f32, couche: f32| if portrait { debout } else { couche };
     let taille = |debout: i32, couche: i32| if portrait { debout } else { couche };
     let (w, h, m) = (choisir(440., 1280.), choisir(956., 720.), choisir(24., 42.));
@@ -58,32 +149,18 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         rvb(0.025, 0.042, 0.060),
         rvb(0.007, 0.014, 0.024),
     );
-    let (fil, arete, claire) = (
-        rvb(0.075, 0.13, 0.18),
-        rvb(0.16, 0.24, 0.28),
-        rvb(0.48, 0.63, 0.73),
-    );
+    let (fil, claire) = (rvb(0.075, 0.13, 0.18), rvb(0.56, 0.71, 0.81));
     let (aqua, ambre, froid) = (
         rvb(0.16, 0.86, 0.79),
         rvb(1., 0.55, 0.19),
         rvb(0.56, 0.71, 0.79),
     );
     let y_service = choisir(774., 603.);
-    c.quad_degrade(
-        pt(0, 0),
-        pt(w, 0),
-        pt(w, h),
-        pt(0, h),
-        nuit,
-        acier,
-        nuit,
-        nuit,
-    );
-    c.boite(0, 0, w, 64, creux);
-    c.ligne(&[pt(m, 64), pt(w - m, 64)], fil, 1);
-    c.boite(m, 22, 25, 4, aqua);
-    c.boite(m + 29., 22, 6, 4, ambre);
-    c.texte(m, 34, "VOYAGE C1", taille(13, 14), claire, true);
+    fond_du_pont(&c, w.into(), h.into());
+    c.verre(m - 12., 9, w - 2. * m + 24., 50, 22, aqua, false, 0.48);
+    c.capsule(m + 6., 21, 25, 4, aqua);
+    c.capsule(m + 35., 21, 6, 4, ambre);
+    c.texte(m + 6., 31, "VOYAGE C1", taille(13, 14), claire, true);
 
     let plaque = IDENTIFICATION.with(|[version, build]| {
         if version.is_empty() || build.is_empty() {
@@ -113,24 +190,24 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
     zones.ajouter(c.rect(ox, 17, w - m - ox, 33), Action::Orientation, 0);
 
     let (vx, vy) = (choisir(m, 543.), choisir(175., 97.));
-    let (vw, vh, coin) = (w - vx - m, choisir(244., 473.), choisir(20., 38.));
-    let (a, b, d, f) = (
-        pt(vx + coin, vy),
-        pt(vx + vw, vy),
-        pt(vx, vy + vh),
-        pt(vx + vw - coin, vy + vh),
-    );
-    c.quad_degrade(a, b, f, d, arete, acier, acier, arete);
+    let (vw, vh, coin) = (w - vx - m, choisir(244., 473.), choisir(22., 30.));
+    c.verre(vx, vy, vw, vh, coin, aqua, false, 0.38);
     let (v0, v1, v2, v3) = (
-        pt(vx + coin + 6., vy + 7.),
-        pt(vx + vw - 9., vy + 7.),
-        pt(vx + vw - coin - 6., vy + vh - 7.),
-        pt(vx + 9., vy + vh - 7.),
+        pt(vx + 7., vy + 7.),
+        pt(vx + vw - 7., vy + 7.),
+        pt(vx + vw - 7., vy + vh - 7.),
+        pt(vx + 7., vy + vh - 7.),
     );
-    c.quad(v0, v1, v2, v3, creux);
     c.ctx.sauver();
-    c.chemin(v0, v1, v2, v3);
-    c.ctx.decouper();
+    let contour = Chemin::arrondi(
+        c.rect(vx + 7., vy + 7., vw - 14., vh - 14.),
+        f64::from(coin - 6.) * c.k,
+        f64::from(coin - 6.) * c.k,
+    );
+    if let Some(contour) = &contour {
+        c.ctx.ajouter(contour);
+        c.ctx.decouper();
+    }
     PONT.with(|image| {
         if let Some(image) = image {
             let place = c.rect(vx + 5., vy + 7., vw - 10., vh - 14.);
@@ -243,29 +320,10 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         ombre(0.32),
     );
     c.ctx.restaurer();
-    c.ligne(&[v3, v0, v1], rvba(0.28, 0.51, 0.54, 0.75), 1.2f32);
-    c.ligne(&[v1, v2, v3], rvba(0.032, 0.058, 0.079, 0.90), 1.8f32);
-    let souffle = if e.confort {
-        0.58
-    } else {
-        (f64::from(0.58f32) + f64::from(0.09f32) * (horloge.lire() * 1.25).sin()) as f32
-    };
-    for i in 0..5 {
-        let (rang, pas) = (i as f32, (8 * i) as f32);
-        c.boite(
-            vx + coin + 10. + pas,
-            vy - 5.,
-            4,
-            2,
-            rvba(aqua.r, aqua.v, aqua.b, souffle * (1. - rang * 0.12)),
-        );
-        c.boite(
-            vx + vw - coin - 10. - pas,
-            vy + vh + 3.,
-            4,
-            2,
-            rvba(ambre.r, ambre.v, ambre.b, 0.6 - rang * 0.10),
-        );
+    c.trait_(rvba(0.43, 0.74, 0.85, 0.52), 0.84);
+    if let Some(contour) = &contour {
+        c.ctx.ajouter(contour);
+        c.ctx.tracer();
     }
 
     c.texte(
@@ -276,8 +334,8 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         ENCRE,
         true,
     );
-    c.boite(m, taille(151, 200), 33, 3, aqua);
-    c.boite(m + 37., taille(151, 200), 12, 3, ambre);
+    c.capsule(m, taille(151, 200), 33, 3, aqua);
+    c.capsule(m + 37., taille(151, 200), 12, 3, ambre);
     let (x, cw, yo) = (m, choisir(w - 2. * m, 461.), choisir(442., 239.));
     c.texte(
         x,
@@ -308,7 +366,7 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         let accent = if infini { aqua } else { ambre };
         let band = choisir(57., 68.);
         let txt = x + band + 14.;
-        c.verre(x, p, cw, ch, taille(22, 25), accent, actif, 0.87);
+        c.verre(x, p, cw, ch, 22, accent, actif, 0.71);
         c.ligne(&[pt(x + band, p + 12.), pt(x + band, p + ch - 12.)], fil, 1);
         c.centre(
             x + 7.,
@@ -394,16 +452,9 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
             )
             .to_owned()
         };
-        c.texte(txt, p + 49., &detail, taille(14, 15), claire, false);
+        c.texte(txt, p + 56., &detail, taille(14, 15), claire, false);
         let (by, bw) = (p + ch - 38., if reprise { 147f32 } else { 188. });
-        if actif && jouable {
-            let forme = Chemin::arrondi(c.rect(txt, by, bw, 28), 12. * c.k, 12. * c.k);
-            c.encre(accent);
-            if let Some(forme) = &forme {
-                c.ctx.ajouter(forme);
-            }
-            c.ctx.remplir();
-        }
+        c.verre_presence(txt, by, bw, 28, 14, accent, actif && jouable, 0.56, 1., actif && jouable);
         let commande = if jouable {
             if infini {
                 c.tr("DÉCOLLER", "TAKE OFF", "DESPEGAR")
@@ -602,16 +653,24 @@ pub(super) fn titre(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones, ho
         true,
     );
     if e.voyage_non_sauve {
-        c.texte(
-            m,
-            taille(924, 703),
+        let (ax, ay, aw) = (
+            if portrait { m } else { w - m - 340. },
+            if portrait { 912. } else { 672. },
+            if portrait { cw } else { 340. },
+        );
+        c.verre(ax, ay, aw, 32, 16, ambre, true, 0.80);
+        c.centre(
+            ax + 8.,
+            ay,
+            aw - 16.,
+            32,
             c.tr(
                 "Sauvegarde Voyage indisponible",
                 "Journey save unavailable",
                 "Guardado de viaje no disponible",
             ),
-            taille(13, 12),
-            ambre,
+            13,
+            ENCRE,
             true,
         );
     }
@@ -622,18 +681,10 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
     let langue = c.langue;
     let termines = borner(e.termines[0], 0, 50);
     let record = e.records[0];
-    logo(
-        c,
-        [335., 53., 706., 130.],
-        77,
-        [
-            rvba(0.0, 0.045, 0.11, 0.98),
-            rvba(0.0, 0.20, 0.52, 0.88),
-            rvba(0.0, 0.0, 0.0, 0.78),
-        ],
-    );
-    c.boite(91, 198, 1194, 697, rvba(0.0, 0.0, 0.0, 0.95));
-    c.bordure(97, 205, 1182, 682, CYAN, 2);
+    c.centre(335, 53, 706, 130, "RICOCHEY", 77, ENCRE, true);
+    c.capsule(640, 175, 63, 5, CYAN);
+    c.capsule(711, 175, 25, 5, ORANGE);
+    c.verre(91, 198, 1194, 697, 32, CYAN, false, 0.72);
     c.centre(
         370,
         213,
@@ -659,7 +710,7 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
         rvb(0.32, 0.66, 1.0),
         false,
     );
-    c.boite(112, 284, 1152, 1, rvba(0.78, 0.0, 0.40, 0.65));
+    c.capsule(112, 284, 1152, 1, rvba(0.13, 0.64, 0.76, 0.45));
     const CW: f32 = 223.;
     const CH: f32 = 159.;
     let position = |chapitre: i32| {
@@ -695,8 +746,7 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
         } else {
             rvb(0.05, 0.10, 0.18)
         };
-        c.boite(x, y, CW, CH, rvba(0.0, 0.005, 0.01, 0.92));
-        c.bordure(x, y, CW, CH, accent, if choisi { 3. } else { 1.5 });
+        c.verre(x, y, CW, CH, 19, accent, choisi, 0.82);
         c.texte(
             x + 11.,
             y + 10.,
@@ -761,8 +811,8 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
                 rvb(0.54, 0.66, 0.83),
                 true,
             );
-            c.boite(x + 9., y + 149., CW - 18., 4, rvb(0.02, 0.05, 0.10));
-            c.boite(
+            c.capsule(x + 9., y + 149., CW - 18., 4, rvb(0.02, 0.05, 0.10));
+            c.capsule(
                 x + 9.,
                 y + 149.,
                 (CW - 18.) * faits as f32 / max(1, nombre) as f32,
@@ -833,7 +883,6 @@ pub(super) fn carte(c: &Canevas, e: &Etat, zones: &mut Zones) {
 }
 
 // Écrans secondaires : un seul bouton par réglage, tout son libellé se clique.
-const SURFACE_UI: Couleur = rvba(0.018, 0.033, 0.050, 0.99);
 const ENCRE_UI: Couleur = rvba(0.004, 0.010, 0.022, 1.);
 const RAIL_UI: Couleur = rvba(0.085, 0.17, 0.22, 0.95);
 const ETIQUETTE_UI: Couleur = rvba(0.45, 0.61, 0.72, 0.96);
@@ -865,19 +914,9 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
     let (gx, cw) = (choisir(32., 60.), choisir(608., 570.));
     let dx = choisir(gx, 650.);
     let ambre = rvb(0.91, 0.43, 0.12);
-    c.quad_degrade(
-        pt(0, 0),
-        pt(w, 0),
-        pt(w, h),
-        pt(0, h),
-        ENCRE_UI,
-        SURFACE_UI,
-        ENCRE_UI,
-        ENCRE_UI,
-    );
-    c.boite(0, 0, w, 124, ENCRE_UI);
-    c.boite(gx, 23, 25, 4, PRISME_UI);
-    c.boite(gx + 29., 23, 6, 4, ambre);
+    fond_du_pont(&c, w.into(), h.into());
+    c.capsule(gx, 23, 25, 4, PRISME_UI);
+    c.capsule(gx + 29., 23, 6, 4, ambre);
     c.ligne(&[pt(gx, 132), pt(w - gx, 132)], RAIL_UI, 1.3f32);
     c.texte(
         gx + 45.,
@@ -911,7 +950,7 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
     );
 
     let panneau = |x: f32, y: f32, largeur: f32, haut: f32, titre: &str, accent: Couleur| {
-        c.verre(x, y, largeur, haut, 22, accent, false, 0.92);
+        c.verre(x, y, largeur, haut, 22, accent, false, 0.72);
         c.texte(x + 16., y + 11., titre, 13, accent, true);
     };
     if aide {
@@ -961,8 +1000,8 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
         for (i, (nom, touche)) in lignes.into_iter().enumerate() {
             let (xx, yy) = (ax + 17., ay + 37. + i as f32 * pas);
             let (ww, tw) = (aw - 34., choisir(198., 230.));
-            c.boite(xx, yy, ww, pas - 8., ENCRE_UI);
-            c.bordure(xx, yy, ww, pas - 8., RAIL_UI, 1);
+            c.verre(xx, yy, ww, pas - 8., 18, BALISE_UI, false, 0.56);
+            c.verre(xx + ww - tw - 8., yy + 12., tw, pas - 32., 15, BALISE_UI, true, 0.58);
             c.texte(
                 xx + 15.,
                 yy + (pas - 8.) * 0.29,
@@ -1047,12 +1086,12 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
         let (tx, ty) = (x + largeur - 96., y + (b.haut - 22) as f32 * 0.5);
         let teinte = if b.actif { b.voyant } else { ETIQUETTE_UI };
         c.verre(tx, ty, 80, 22, 11, b.voyant, b.actif, 0.80);
-        c.cercle(
-            tx + if b.actif { 68. } else { 11. },
-            ty + 11.,
-            3.8,
+        c.capsule(
+            tx + if b.actif { 61. } else { 4. },
+            ty + 4.,
+            14,
+            14,
             teinte,
-            2.4,
         );
         let etat = if b.actif {
             c.tr("OUI", "ON", "SÍ")
@@ -1152,9 +1191,9 @@ pub(super) fn options(c: &Canevas, portrait: bool, e: &Etat, zones: &mut Zones) 
             r.accent,
             true,
         );
-        c.boite(sx, yy + 13., sw, 7, ENCRE_UI);
-        c.boite(sx, yy + 13., sw * fraction, 7, r.accent);
-        c.boite(sx + sw * fraction - 2., yy + 8., 4, 17, ENCRE);
+        c.capsule(sx, yy + 13., sw, 7, ENCRE_UI);
+        c.capsule(sx, yy + 13., sw * fraction, 7, r.accent);
+        c.verre_presence(sx + sw * fraction - 9., yy + 7.5, 18, 18, 9, r.accent, true, 0.95, 1., true);
         // Les boutons − et + recouvrent les bouts de la glissière.
         zones.ajouter(c.rect(sx, yy, sw, 33), r.action, -1);
         bouton_ui(

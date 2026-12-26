@@ -135,7 +135,6 @@ pub(super) const CYAN: Couleur = rvba(0.00, 0.88, 1.00, 1.00);
 pub(super) const VERT: Couleur = rvba(0.05, 0.96, 0.28, 1.00);
 pub(super) const ORANGE: Couleur = rvba(1.00, 0.50, 0.00, 1.00);
 pub(super) const MAGENTA: Couleur = rvba(1.00, 0.00, 0.56, 1.00);
-pub(super) const PANNEAU_NOIR: Couleur = rvba(0.002, 0.008, 0.015, 0.94);
 
 /// Les couleurs du jeu sont linéaires, l'image est en sRGB.
 pub fn srgb(c: f32) -> f64 {
@@ -223,20 +222,6 @@ impl<'a> Canevas<'a> {
             h.into() * self.sy,
         )
     }
-    /// Fond de navigation de la carte, en pixels de l'image.
-    pub fn fond_carte(&self, w: f64, h: f64) {
-        let (bas, rideau) = (rvb(0.006, 0.012, 0.026), rvb(0.019, 0.029, 0.054));
-        for i in 0..24 {
-            let p = i as f32 / 23.;
-            self.encre(rvb(
-                lerp_std(rideau.r, bas.r, p),
-                lerp_std(rideau.v, bas.v, p),
-                lerp_std(rideau.b, bas.b, p),
-            ));
-            self.ctx
-                .remplir_rect(Rect::new(0., f64::from(i) * h / 24., w, h / 24. + 1.));
-        }
-    }
     pub fn encre(&self, c: Couleur) {
         self.ctx
             .couleur_fond(srgb(c.r), srgb(c.v), srgb(c.b), c.a.into());
@@ -276,7 +261,7 @@ impl<'a> Canevas<'a> {
         self.ctx
             .tracer_rect(self.rect(x, y, w, h).retrait(retrait, retrait));
     }
-    /// Plaque de verre arrondie : un dégradé, un reflet haut et un bord.
+    /// Plaque de verre arrondie, présence et luminosité par défaut.
     #[allow(clippy::too_many_arguments)]
     pub fn verre(
         &self,
@@ -289,34 +274,78 @@ impl<'a> Canevas<'a> {
         actif: bool,
         alpha: f32,
     ) {
+        self.verre_presence(x, y, w, h, rayon, accent, actif, alpha, 1., false);
+    }
+    /// Tous les tracés partagent le même relief : surface teintée, reflet
+    /// diffus et une seule tranche spéculaire continue.
+    #[allow(clippy::too_many_arguments)]
+    pub fn verre_presence(
+        &self,
+        x: impl Into<f64>,
+        y: impl Into<f64>,
+        w: impl Into<f64>,
+        h: impl Into<f64>,
+        rayon: impl Into<f64>,
+        accent: Couleur,
+        actif: bool,
+        alpha: f32,
+        presence: f32,
+        lumineux: bool,
+    ) {
         let (w, h) = (w.into(), h.into());
-        if w <= 2. || h <= 2. {
+        if w <= 2. || h <= 2. || presence <= 0. {
             return;
         }
-        let r = self.rect(x, y, w, h);
+        let place = self.rect(x, y, w, h);
+        let trait_fin = borner(self.k * 0.92, 0.8, 1.65);
+        let r = place.retrait(trait_fin * 0.6, trait_fin * 0.6);
+        if r.taille.largeur < 1. || r.taille.hauteur < 1. {
+            return;
+        }
         let rayon = plus_petit([
             rayon.into() * self.k,
-            r.taille.largeur * 0.49,
-            r.taille.hauteur * 0.49,
+            r.taille.largeur * 0.5,
+            r.taille.hauteur * 0.5,
         ]);
-        let Some(p) = Chemin::arrondi(r.retrait(0.6, 0.6), rayon, rayon) else {
+        let Some(p) = Chemin::arrondi(r, rayon, rayon) else {
             return;
         };
-        self.ctx.sauver();
-        self.ctx.ajouter(&p);
-        self.ctx.decouper();
-        let clair = melange(
-            rvb(0.028, 0.052, 0.084),
-            accent,
-            if actif { 0.18 } else { 0.055 },
-        );
-        let sombre = melange(
-            rvb(0.006, 0.012, 0.026),
-            accent,
-            if actif { 0.065 } else { 0.012 },
-        );
-        let a = f64::from(if self.solide { 1. } else { alpha });
-        let couleurs = [
+        let lumiere = |couleurs: &[f64], points: &[f64], de: Point, a: Point| {
+            if let Some(degrade) = Degrade::avec_positions(couleurs, Some(points)) {
+                self.ctx.degrade(&degrade, de, a, 3);
+            }
+        };
+        let clair = if lumineux {
+            melange(accent, ENCRE, 0.47)
+        } else {
+            melange(
+                rvb(0.026, 0.066, 0.115),
+                accent,
+                if actif { 0.18 } else { 0.037 },
+            )
+        };
+        let sombre = if lumineux {
+            melange(accent, rvb(0.18, 0.32, 0.40), 0.14)
+        } else {
+            melange(
+                rvb(0.003, 0.012, 0.032),
+                accent,
+                if actif { 0.032 } else { 0.004 },
+            )
+        };
+        let pied = if lumineux {
+            accent
+        } else {
+            melange(sombre, accent, if actif { 0.07 } else { 0.016 })
+        };
+        let a = f64::from(if self.solide {
+            1.
+        } else if lumineux {
+            0.94
+        } else {
+            alpha
+        });
+        let surface = [
             srgb(clair.r),
             srgb(clair.v),
             srgb(clair.b),
@@ -325,37 +354,92 @@ impl<'a> Canevas<'a> {
             srgb(sombre.v),
             srgb(sombre.b),
             a,
+            srgb(pied.r),
+            srgb(pied.v),
+            srgb(pied.b),
+            a,
         ];
-        if let Some(degrade) = Degrade::new(&couleurs) {
-            let x = r.milieu_x();
-            self.ctx.degrade(
-                &degrade,
-                Point { x, y: r.haut() },
-                Point { x, y: r.bas() },
-                0,
-            );
+        let etapes = [0., 0.71, 1.];
+        let (hg, bd) = (r.origine, Point::new(r.droite(), r.bas()));
+        self.ctx.sauver();
+        self.ctx.opacite(presence.into());
+        if !self.solide && h > 44. && w > 160. {
+            self.ctx.sauver();
+            self.ctx.translater(0., 2. * self.k);
+            self.ctx.couleur_trait(0.002, 0.013, 0.047, 0.22);
+            self.ctx.epaisseur(3. * self.k);
+            self.ctx.ajouter(&p);
+            self.ctx.tracer();
+            self.ctx.restaurer();
         }
-        // Une seule peau, une réflexion haute, pas de cadres empilés.
+        self.ctx.sauver();
+        self.ctx.ajouter(&p);
+        self.ctx.decouper();
+        lumiere(&surface, &etapes, hg, Point::new(hg.x, bd.y));
         if !self.solide {
-            let reflet = Rect::new(
-                r.origine.x,
-                r.origine.y,
-                r.taille.largeur,
-                r.taille.hauteur * 0.18,
+            let reflets = [
+                0.88, 0.99, 1., 0.16, 0.86, 0.96, 1., 0.028, 0.65, 0.93, 1., 0.,
+            ];
+            let coupe = [0., 0.36, 1.];
+            lumiere(
+                &reflets,
+                &coupe,
+                hg,
+                Point::new(hg.x + r.taille.largeur * 0.08, hg.y + r.taille.hauteur * 0.45),
             );
-            let force: f32 = if actif { 0.085 } else { 0.042 };
-            self.ctx.couleur_fond(1., 1., 1., force.into());
-            self.ctx.remplir_rect(reflet);
         }
         self.ctx.restaurer();
         let bord = melange(
-            rvba(0.26, 0.39, 0.49, if self.solide { 0.90 } else { 0.68 }),
+            rvba(0.19, 0.44, 0.56, 1.),
             accent,
-            if actif { 0.63 } else { 0.12 },
+            if actif { 0.89 } else { 0.34 },
         );
-        self.trait_(bord, if actif { 1.4 } else { 1. });
         self.ctx.ajouter(&p);
-        self.ctx.tracer();
+        self.ctx.epaisseur(trait_fin * if actif { 1.65 } else { 1. });
+        self.ctx.remplacer_chemin_trait();
+        self.ctx.decouper();
+        let tranche = [
+            0.94,
+            1.,
+            1.,
+            0.94,
+            srgb(bord.r),
+            srgb(bord.v),
+            srgb(bord.b),
+            if actif { 0.93 } else { 0.67 },
+            srgb(bord.r),
+            srgb(bord.v),
+            srgb(bord.b),
+            if actif { 0.72 } else { 0.28 },
+            0.80,
+            0.97,
+            1.,
+            if actif { 0.91 } else { 0.64 },
+        ];
+        let segments = [0., 0.24, 0.68, 1.];
+        lumiere(&tranche, &segments, hg, bd);
+        self.ctx.restaurer();
+    }
+    /// Petite plaque entièrement arrondie.
+    pub fn capsule(
+        &self,
+        x: impl Into<f64>,
+        y: impl Into<f64>,
+        w: impl Into<f64>,
+        h: impl Into<f64>,
+        c: Couleur,
+    ) {
+        let (w, h) = (w.into(), h.into());
+        if w <= 0. || h <= 0. {
+            return;
+        }
+        let rect = self.rect(x, y, w, h);
+        let rayon = 0.5 * min_std(rect.taille.largeur, rect.taille.hauteur);
+        if let Some(p) = Chemin::arrondi(rect, rayon, rayon) {
+            self.encre(c);
+            self.ctx.ajouter(&p);
+            self.ctx.remplir();
+        }
     }
     pub fn ligne(&self, points: &[V], c: Couleur, e: impl Into<f64>) {
         self.trait_(c, e.into());

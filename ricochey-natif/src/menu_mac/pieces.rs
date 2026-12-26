@@ -1,6 +1,6 @@
 //! Pièces communes aux pages et au tableau de bord : afficheurs à segments,
 //! billes de vie, boutons et logo.
-use super::toile::{Canevas, ENCRE, PANNEAU_NOIR, melange, pt, rvb, rvba};
+use super::toile::{Canevas, ENCRE, melange, pt, rvb, rvba};
 use ricochey::nombres::max;
 use ricochey::types::Couleur;
 
@@ -11,64 +11,16 @@ pub(super) fn bouton_encadre(
     accent: Couleur,
     taille: i32,
 ) {
-    // L'original prévoit aussi un bouton choisi ou éteint, sans appelant.
-    c.boite(x, y, w, h, PANNEAU_NOIR);
-    c.bordure(x, y, w, h, accent, 1.5f32);
-    c.boite(x + 9., y + 5., w - 18., 1f32, rvba(0.72, 0.84, 0.94, 0.55));
+    c.verre(x, y, w, h, 19, accent, false, 0.80);
     c.centre(x, y, w, h, libelle, taille, ENCRE, true);
 }
 
-/// Interrupteur de verre du tableau de bord.
-pub(super) fn interrupteur(
-    c: &Canevas,
-    [x, y, w, h]: [f32; 4],
-    libelle: &str,
-    accent: Couleur,
-    taille: i32,
-) {
-    let rayon = h * 0.48;
-    c.verre(
-        x,
-        y,
-        w,
-        h,
-        if rayon < 16. { rayon } else { 16. },
-        accent,
-        false,
-        0.74,
-    );
-    c.centre(x, y, w, h, libelle, taille, ENCRE, true);
-}
-
-/// Logo de la carte : une ombre, huit contours décalés et le cœur.
-pub(super) fn logo(c: &Canevas, [x, y, w, h]: [f32; 4], taille: i32, couleurs: [Couleur; 3]) {
-    const NOM: &str = "RICOCHEY";
-    let [coeur, contour, ombre] = couleurs;
-    c.centre(x + 6., y + 5., w, h, NOM, taille, ombre, true);
-    let decalages: [[f32; 2]; 8] = [
-        [-3., 0.],
-        [3., 0.],
-        [0., -3.],
-        [0., 3.],
-        [-2., -2.],
-        [2., -2.],
-        [-2., 2.],
-        [2., 2.],
-    ];
-    for [dx, dy] in decalages {
-        // Les décalages sont ajoutés en double précision.
-        c.centre(
-            f64::from(x) + f64::from(dx),
-            f64::from(y) + f64::from(dy),
-            w,
-            h,
-            NOM,
-            taille,
-            contour,
-            true,
-        );
+/// Bouton de pause : verre et deux barres.
+pub(super) fn bouton_pause(c: &Canevas, x: f32, y: f32, w: f32, h: f32) {
+    c.verre(x, y, w, h, if 16. < h * 0.48 { 16. } else { h * 0.48 }, rvb(0.35, 0.62, 1.), false, 0.74);
+    for dx in [-5., 1.75] {
+        c.capsule(x + w * 0.5 + dx, y + h * 0.27, 3.25, h * 0.46, ENCRE);
     }
-    c.centre(x, y, w, h, NOM, taille, coeur, true);
 }
 
 pub(super) fn largeur_led(chiffres: i32, hauteur: f32) -> f32 {

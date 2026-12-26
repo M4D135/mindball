@@ -49,16 +49,13 @@ inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
 inline constexpr float kRuee = 2400.f; // cm/s, pour le champ de vision pendant la ruée
-inline constexpr float kDureeRuee = 1.12f;   // s de lancée par anneau
 // Un mur s'ouvre quand la boule le touche, ou de lui-même quand le joueur en est là (cm devant la vitre).
 inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; // s ; cm ; cm/s : au-delà, tout ce qu'il touche éclate
 inline float ouvreA(float allure) { return std::max({kOuvrePres, .55f * allure, allure > kFranchit ? 985.f + .5f * allure : 0.f}); }
 // Les anneaux : la vitre passe dedans, et le couloir défile. Pris, il en vient un autre plus loin, jusqu'à quatre de suite.
 inline constexpr float kRayonAnneau = 162.f, kPriseAnneau = 128.f; // cm : son rayon ; du centre de la vitre au sien, au plus, sur chaque axe
-inline constexpr float kLoinAnneau = 2600.f, kSuiteAnneau = 2650.f, kEcartMurAnneau = 330.f; // cm : où il paraît ; le suivant ; loin des murs
-inline constexpr float kElanAnneau = .10f;   // l'élan qu'il donne au trip
+inline constexpr float kEcartMurAnneau = 330.f; // cm entre le mur et un anneau
 inline constexpr int kGuirlande = 4;
-inline constexpr float kPauseAnneau = 8.4f, kPauseAnneauPlus = 3.5f; // s avant le suivant : au moins, et au hasard en plus
 inline constexpr float kAnneauPart = .35f;   // s : pris, il s'ouvre et se défait
 inline constexpr float kMursReviennent = 1.1f; // s : à l'atterrissage, les murs se referment autour de leurs ouvertures
 // Quand le joueur avance, les morceaux viennent sur l'œil : à moins de kEclatLoin cm ils rapetissent, jusqu'à kEclatReste à

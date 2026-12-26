@@ -2,6 +2,7 @@
 //! champs et les mêmes codes de phase que Trip.hpp, sans conversion à chaque pas.
 #![allow(non_snake_case)]
 
+pub mod anneaux;
 pub mod conduite;
 
 pub(crate) const AUCUN: i32 = 0;

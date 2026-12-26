@@ -297,6 +297,24 @@ void Partie::bordsOuvertureTrip(const FRicocheySimulationState& avant)
     }
 }
 
+namespace jeutrip {
+struct PriseAnneau { float x, y; int rang; };
+struct Guirlande {
+    float dt, plan, distance, vx, vy, mx, my;
+    bool photo, disponible;
+    std::uint32_t tirage;
+    int rang;
+    float prochain, ruee;
+    float elan = 0.f;
+    int manques = 0, nombre = 0, reports = 0;
+    PriseAnneau prises[4]{};
+};
+static_assert(sizeof(Anneau)==24 && offsetof(Anneau,la)==20 && offsetof(Anneau,passe)==21);
+static_assert(sizeof(Guirlande)==112 && offsetof(Guirlande,tirage)==32 && offsetof(Guirlande,prises)==64);
+using PassageAnneau = bool (*)(const void*,float,float,float);
+extern "C" void trip_anneaux(const trip::Etat&, Guirlande&, Anneau*, const void*, PassageAnneau);
+}
+
 void Partie::apresPasTrip()
 {
     using namespace jeutrip;
@@ -695,107 +713,55 @@ void Partie::apresPasTrip()
     }
     // 4 ter. Les anneaux de lumière : fixes dans le couloir, en guirlandes de quatre au plus.
     static const bool photoAnneau=std::getenv("TRIP_ANNEAU")!=nullptr&&std::atoi(std::getenv("TRIP_ANNEAU"))!=0;
-    if(photoAnneau){
-        t.anneaux={};
-        t.anneaux[0]={90.f,-20.f,plan+900.f,1.f,-1.f,true,false};
-        t.anneaux[1]={50.f,8.f,plan+1550.f,1.f,-1.f,true,false};
-        t.anneaux[2]={5.f,-12.f,plan+2200.f,1.f,-1.f,true,false};
-        t.anneaux[3]={-40.f,12.f,plan+2850.f,1.f,-1.f,true,false};
-    }else if(trip::horsJeu(e)||e.phase==P::Envol||e.phase==P::Retour){
-        t.anneaux={};t.guirlande=0;
-    }else{
-        auto hasard=[&]{
-            auto& g=t.tirage;if(!g)g=2463534242u;
-            g^=g<<13;g^=g>>17;g^=g<<5;
-            return float(g&65535u)/65535.f;
-        };
-        auto placerAnneau=[&](float zVise,bool suite,float precX,float precY){
-            Anneau* libreSlot=nullptr;
-            for(auto& a:t.anneaux)if(!a.la){libreSlot=&a;break;}
-            if(!libreSlot)return;
-            const float marge=kRayonAnneau+14.f;
-            const float maxX=std::max(0.f,float(m.X)-marge),maxY=std::max(0.f,float(m.Y)-marge);
-            float loX=-maxX,hiX=maxX,loY=-maxY,hiY=maxY;
-            if(suite){
-                loX=std::max(loX,precX-230.f);hiX=std::min(hiX,precX+230.f);
-                loY=std::max(loY,precY-230.f);hiY=std::min(hiY,precY+230.f);
+    const auto passage=[&](float z,float x,float y){
+        for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+            if(!niveau)continue;
+            for(const auto& g:niveau->Gates){
+                const float f=float(origine)+g.Z,d=f+std::clamp(g.Thickness,40.f,700.f);
+                if(std::max({f-z,z-d,0.f})<=kEcartMurAnneau)return false;
             }
-            const float rx=loX+hasard()*(hiX-loX),ry=loY+hasard()*(hiY-loY);
-            auto libre=[&](float z,float x,float y){
-                for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-                    if(!niveau)continue;
-                    for(const auto& g:niveau->Gates){
-                        const float f=float(origine)+g.Z,d=f+std::clamp(g.Thickness,40.f,700.f);
-                        if(std::max({f-z,z-d,0.f})<=kEcartMurAnneau)return false;
-                    }
-                    for(int i=0;i<niveau->Obstacles.Num();++i){
-                        if(casse(i,origine!=0.))continue;
-                        const auto& o=niveau->Obstacles[i];
-                        const float f=float(origine)+o.Z,d=f+o.Depth;
-                        if(std::max({f-z,z-d,0.f})>260.f)continue;
-                        const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
-                        const float ampX=o.Mode=="move_x"?o.Amplitude*float(m.X)/360.f:0.f;
-                        const float ampY=o.Mode=="move_y"?o.Amplitude:0.f;
-                        if(std::abs(float(q.X)-x)<.5f*o.Width+ampX+kRayonAnneau&&
-                           std::abs(float(q.Y)-y)<.5f*o.Height+ampY+kRayonAnneau)return false;
-                    }
-                }
-                return true;
-            };
-            float zChoisi=zVise,xChoisi=rx,yChoisi=ry;
-            bool trouve=false;
-            for(float dz=0.f;dz<=1600.f;dz+=40.f)
-                if(libre(zVise+dz,rx,ry)){zChoisi=zVise+dz;trouve=true;break;}
-            if(!trouve){
-                const float cx=std::clamp(0.f,loX,hiX),cy=std::clamp(0.f,loY,hiY);
-                for(float dz=0.f;dz<=1600.f;dz+=40.f)
-                    if(libre(zVise+dz,cx,cy)){zChoisi=zVise+dz;xChoisi=cx;yChoisi=cy;break;}
+            for(int i=0;i<niveau->Obstacles.Num();++i){
+                if(casse(i,origine!=0.))continue;
+                const auto& o=niveau->Obstacles[i];
+                const float f=float(origine)+o.Z,d=f+o.Depth;
+                if(std::max({f-z,z-d,0.f})>260.f)continue;
+                const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
+                const float ampX=o.Mode=="move_x"?o.Amplitude*float(m.X)/360.f:0.f;
+                const float ampY=o.Mode=="move_y"?o.Amplitude:0.f;
+                if(std::abs(float(q.X)-x)<.5f*o.Width+ampX+kRayonAnneau&&
+                   std::abs(float(q.Y)-y)<.5f*o.Height+ampY+kRayonAnneau)return false;
             }
-            *libreSlot={xChoisi,yChoisi,zChoisi,0.f,-1.f,true,false};
-        };
-        bool enAttente=false;
-        for(auto& a:t.anneaux){
-            if(!a.la)continue;
-            a.age+=dt;
-            if(a.pris>=0.f){
-                a.pris+=dt;
-                if(a.pris>=kAnneauPart)a={};
-                continue;
-            }
-            if(!a.passe&&a.z<=plan){
-                if(std::abs(vx-a.x)<=kPriseAnneau&&std::abs(vy-a.y)<=kPriseAnneau){
-                    a.pris=0.f;a.passe=true;
-                    t.ruee=kDureeRuee;
-                    trip::elancer(e,kElanAnneau);
-                    ++t.bilan.anneaux;
-                    ++t.guirlande;
-                    const bool finGuirlande=t.guirlande>=kGuirlande;
-                    bonus::payer(t.aventure.bonus,2);if(finGuirlande)trouvailleTrip(a.x,a.y,plan+1100.f,true);
-                    t.signaux.push_back({Signal::Anneau,int(e.genre),e.niveau,
-                        std::clamp(a.x/std::max(1.f,float(m.X)),-1.f,1.f),
-                        std::clamp(a.y/std::max(1.f,float(m.Y)),-1.f,1.f),finGuirlande,t.guirlande});
-                    if(!finGuirlande){placerAnneau(plan+kSuiteAnneau,true,a.x,a.y);enAttente=true;}
-                    else{t.guirlande=0;t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;}
-                    continue;
-                }
-                a.passe=true;
-                ++t.bilan.anneauxManques;
-                t.guirlande=0;
-                t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;
-            }
-            if(a.passe&&a.z<float(s.Travel)-900.f){a={};continue;}
-            if(!a.passe)enAttente=true;
         }
-        // Silence de 3 s autour d'un changement de niveau, d'un envol ou d'un atterrissage.
-        const bool apresOnde=e.phase==P::Montee&&e.palierDepuis<3.f;
-        const bool avantOnde=e.phase==P::Montee&&e.palierDepuis>=trip::dureeVoulue(e)-3.f&&
-            e.elan>=1.f-2.f/trip::renvoisVoulus(e)-kElanAnneau;
-        const bool jeuAnneaux=!t.aventure.occupe()&&t.lancee&&!t.abri&&t.pose<0.f&&e.avant==G::Aucun&&!apresOnde&&!avantOnde;
-        if(jeuAnneaux&&!enAttente&&(t.prochainAnneau-=dt)<=0.f){
-            placerAnneau(plan+kLoinAnneau,false,0.f,0.f);
-            t.prochainAnneau=kPauseAnneau+hasard()*kPauseAnneauPlus;
+        return true;
+    };
+    Guirlande serie{
+        dt,plan,float(s.Travel),vx,vy,float(m.X),float(m.Y),
+        photoAnneau,!t.aventure.occupe()&&t.lancee&&!t.abri&&t.pose<0.f,
+        t.tirage,t.guirlande,t.prochainAnneau,t.ruee
+    };
+    trip_anneaux(e,serie,t.anneaux.data(),&passage,[](const void* ctx,float z,float x,float y){
+        return (*static_cast<const decltype(passage)*>(ctx))(z,x,y);
+    });
+    e.elan=serie.elan;
+    t.tirage=serie.tirage;
+    t.ruee=serie.ruee;
+    t.prochainAnneau=serie.prochain;
+    t.bilan.anneauxManques+=serie.manques;
+    t.bilan.anneaux+=serie.nombre;
+    for(int i=0;i<serie.nombre;++i){
+        const auto& a=serie.prises[i];
+        const bool fin=a.rang>=kGuirlande;
+        bonus::payer(t.aventure.bonus,2);
+        // Le tirage du cadeau doit voir le quatrième anneau avant la remise à zéro.
+        if(fin){
+            t.guirlande=a.rang;
+            trouvailleTrip(a.x,a.y,plan+1100.f,true);
         }
+        t.signaux.push_back({Signal::Anneau,int(e.genre),e.niveau,
+            std::clamp(a.x/std::max(1.f,float(m.X)),-1.f,1.f),
+            std::clamp(a.y/std::max(1.f,float(m.Y)),-1.f,1.f),fin,a.rang});
     }
+    t.guirlande=serie.rang;
 
     // Au raccord entre deux briques, une seule normale décide du rebond.
     // Si la sphère touche en même temps une autre brique, celle-ci se

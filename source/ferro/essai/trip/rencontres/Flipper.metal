@@ -39,7 +39,7 @@ static void matiere(float3 p, float3 n, int id, thread const RcCtx& c, thread Rc
 static float3 fl_ampoule(float2 q, float l, float on) { const float d = length(q); return mix(float3(1.f, .70f, .26f), float3(1.f, .93f, .74f), smoothstep(7.f, 2.f, d)) * (smoothstep(8.f, 6.4f, d) * mix(.30f, 1.25f, on) + .22f * on * exp(-d / l)); }
 static float3 decor(float3 p, float3 n, float3 r, thread const RcCtx& c) {
     const float z = p.z + c.a, loin = saturate((p.z + 350.f) / 1290.f), t = c.temps; float3 col;
-    const auto bois = [&](float2 u, float larg) { const float k = floor(u.x / larg), f = abs(fract(u.x / larg) - .5f) * larg; const float g = rc_bruit(float3(u.x * .35f, u.y * .012f + 9.f * rc_hash(k), k)), g2 = rc_bruit(float3(u.x * 1.7f, u.y * .05f, k + 3.f)); return mix(float3(.50f, .27f, .10f), float3(.86f, .56f, .25f), .25f + .5f * g + .25f * g2) * (.82f + .3f * rc_hash(k + 31.f)) * smoothstep(.5f * larg, .5f * larg - 1.2f - c.grain, f); };
+    const auto bois = [&](float2 u, float larg) { const float k = floor(u.x / larg), f = abs(fract(u.x / larg) - .5f) * larg; const float g = rc_bruit(float3(u.x * .35f, u.y * .012f + 9.f * rc_motif(k), k)), g2 = rc_bruit(float3(u.x * 1.7f, u.y * .05f, k + 3.f)); return mix(float3(.50f, .27f, .10f), float3(.86f, .56f, .25f), .25f + .5f * g + .25f * g2) * (.82f + .3f * rc_motif(k + 31.f)) * smoothstep(.5f * larg, .5f * larg - 1.2f - c.grain, f); };
     const auto lampe = [&](float i, float n) { return smoothstep(.34f, .02f, abs(fract(t * .30f - i / n) - .5f)); };
     if (n.y < -.5f) { // le plateau : bois verni, incrustations, flèches qui s'allument l'une après l'autre
         col = .62f * bois(float2(p.x, z), 46.f); const float2 q = float2(p.x, fract(z / 1024.f) * 1024.f - 512.f); const float R = length(q);

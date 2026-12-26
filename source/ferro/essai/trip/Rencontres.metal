@@ -24,6 +24,18 @@ struct RcMat { float3 couleur; float lueur, brillant, metal, peau; }; // lueur :
 
 // --- Outils ---
 static float rc_hash(float n) { return fract(sin(n * 12.9898f) * 43758.5453f); }
+// Numéros de fenêtres, de planches et de cases. Le sinus amplifié donnait
+// des couleurs et des silhouettes différentes selon la carte graphique.
+// Garder les 24 bits de poids fort, représentables exactement en float.
+static float rc_motif(float numero) {
+    uint n = uint(int(numero)) * 40503u + 7919u;
+    n ^= n >> 16;
+    n *= 0x7feb352du;
+    n ^= n >> 15;
+    n *= 0x846ca68bu;
+    n ^= n >> 16;
+    return float(n >> 8) * (1.f / 16777216.f);
+}
 static float rc_hash2(float2 p) { float3 v = fract(float3(p.xyx) * .1031f); v += dot(v, v.yzx + 33.33f); return fract((v.x + v.y) * v.z); }
 static float rc_hash3(float3 p) { p = fract(p * .1031f); p += dot(p, p.zyx + 31.32f); return fract((p.x + p.y) * p.z); }
 static float rc_bruit(float3 p) {

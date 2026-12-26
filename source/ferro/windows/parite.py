@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Captures hors écran de Trip et contrôle strict des pixels décodés."""
+import argparse
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+# Les onze lieux, l'ouverture, les transitions, la vitre et le HUD. Les 19
+# rencontres et le butin sont dessinés par leurs propres programmes.
+POSES = (
+    'sortie:0.22', 'sortie:0.73', 'sobre', 'astral',
+    *(f'{genre}:4+v{i}' for genre, n in [('prisme', 4), ('dub', 4), ('enfer', 3)]
+      for i in range(n)),
+    'prisme:3+confort', 'dub:2>3@0.6', 'enfer:rate:0.3', 'penombre',
+    'prisme:envol:0.5', 'dub:retour:0.3', 'fin:0.8', 'prisme:3+b', 'dub:3+c1.2',
+    *(f'prisme:4+g{i}@4' for i in range(19)),
+)
+
+
+def capturer(args):
+    exe = args.jeu.resolve(strict=True)
+    if exe.is_dir():
+        exe = exe / 'Contents/MacOS/Trip'
+    # Les anciens résultats ne doivent jamais combler un trou de cette série.
+    dossier = args.sortie.resolve()
+    dossier.mkdir(parents=True, exist_ok=False)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('TRIP_', 'RICOCHEY_'))}
+    env.update(TRIP_LANGUE='fr', TRIP_SECTION='3', TRIP_POSES_AVANCE='110', TRIP_PLEINE='1')
+    subprocess.run([exe, '--poses', dossier, ','.join(POSES), str(args.largeur), str(args.hauteur)],
+                   check=True, env=env)
+    attendus = {f'{i:02}-{re.sub("[^A-Za-z0-9]", "-", p)}.png' for i, p in enumerate(POSES)}
+    fournis = {p.name for p in dossier.glob('*.png')}
+    if attendus != fournis:
+        raise ValueError(f'Captures absentes ou inattendues : {sorted(attendus ^ fournis)}')
+    print(f'{len(attendus)} captures dans {dossier}')
+    return 0
+
+
+def comparer(a, b):
+    # Comparaison de tous les pixels, sans recadrage, redimensionnement, seuil
+    # ou compression. Les deux moteurs exportent du RVB opaque.
+    from PIL import Image, ImageChops
+    with Image.open(a) as gauche, Image.open(b) as droite:
+        if gauche.format != 'PNG' or droite.format != 'PNG':
+            raise ValueError('Un fichier ne contient pas une capture PNG.')
+        if gauche.size != droite.size:
+            return dict(erreur='dimensions', mac=gauche.size, windows=droite.size)
+        if gauche.mode not in ('RGB', 'RGBA') or droite.mode not in ('RGB', 'RGBA'):
+            raise ValueError('Une capture de Trip doit être en RVB ou RVBA.')
+        diff = ImageChops.difference(gauche.convert('RGBA'), droite.convert('RGBA'))
+        r, g, b, alpha = diff.split()
+        maxi = ImageChops.lighter(ImageChops.lighter(r, g), ImageChops.lighter(b, alpha))
+        n = gauche.width * gauche.height
+        return dict(dimensions=gauche.size, pixels=n, differents=n-maxi.histogram()[0],
+                    ecart_max=maxi.getextrema()[1], rectangle=maxi.getbbox())
+
+
+def mesurer(args):
+    noms_mac = {p.name for p in args.mac.glob('*.png')}
+    noms_win = {p.name for p in args.windows.glob('*.png')}
+    if not noms_mac or not noms_win:
+        raise ValueError('Chaque dossier doit contenir au moins une capture PNG.')
+    if noms_mac != noms_win:
+        raise ValueError(f'Séries différentes : {sorted(noms_mac ^ noms_win)}')
+    rapport = {}
+    for nom in sorted(noms_mac):
+        rapport[nom] = comparer(args.mac / nom, args.windows / nom)
+    print(json.dumps(rapport, indent=2, ensure_ascii=False))
+    return int(any('erreur' in v or v['differents'] for v in rapport.values()))
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    commandes = p.add_subparsers(required=True)
+    c = commandes.add_parser('capturer', help='Créer les poses dans un nouveau dossier.')
+    c.add_argument('jeu', type=Path, help='Trip.app ou Trip.exe')
+    c.add_argument('sortie', type=Path)
+    c.add_argument('--largeur', type=int, default=1280)
+    c.add_argument('--hauteur', type=int, default=720)
+    c.set_defaults(executer=capturer)
+    m = commandes.add_parser('comparer', help='Requiert Pillow. Retourne 1 au premier écart de pixels.')
+    m.add_argument('mac', type=Path)
+    m.add_argument('windows', type=Path)
+    m.set_defaults(executer=mesurer)
+    a = p.parse_args()
+    try:
+        raise SystemExit(a.executer(a))
+    except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as e:
+        p.error(str(e))

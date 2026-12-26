@@ -229,7 +229,7 @@ private:
     void avantPasTrip(FRicocheyInputFrame& commandes);
     void apresPasTrip();
     void decalerTrip(float span);
-    float fondTrip() const;      // cm devant la vitre : où la boule fait demi-tour si rien ne l'arrête avant
+
     void recalerTraverseesTrip(); // de quel côté de chaque mur et de chaque obstacle est la boule
     void avantRencontreTrip(FRicocheyInputFrame& commandes); // gardiens, trouvailles, charmes (PartieRencontre.inl)
     void apresRencontreTrip();

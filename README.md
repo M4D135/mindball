@@ -1,14 +1,13 @@
 # Trip
 
-![Une plage, la nuit. Quelqu'un est assis près d'un feu, les mains sur la tête.](images/ouverture.jpg)
+![La vitre et la boule dans le récif.](images/recif.jpg)
 
 > **Avertissement.** Ce jeu contient des éclairs, des mouvements rapides et des scènes sombres (sang, monstres, araignées). Il
 > peut provoquer des crises d'épilepsie chez les personnes photosensibles, même sans antécédent. Si vous êtes concerné,
 > demandez l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les
 > effets, il ne protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
 
-Un jeu d'arcade en 3D pour Mac. Quelqu'un panique, assis par terre, et sort de son corps ; le couloir devient ce qu'il a dans
-la tête. On renvoie la boule avec une vitre, et chaque objet attrapé emmène dans un autre monde.
+Un jeu d’arcade 3D pour Mac et Windows x64, en préversion. Vise les ouvertures, casse les blocs et déplace la vitre pour intercepter le retour. Chaque objet attrapé peut changer le décor et la musique.
 
 **[Télécharger](https://github.com/M4D135/trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
 
@@ -16,6 +15,12 @@ la tête. On renvoie la boule avec une vitre, et chaque objet attrapé emmène d
 | --- | --- |
 | ![Le couloir sous l'eau, le corail pousse sur les murs.](images/recif.jpg) | ![Une rue en fête, la nuit, entre les enceintes.](images/kingston.jpg) |
 | ![Un couloir d'hôpital, un médecin de peste attend au bout.](images/asile.jpg) | ![Un flipper géant dans une salle d'arcade.](images/flipper.jpg) |
+
+## Traverser le couloir
+
+Dans la 0.2.2, la boule traverse les ouvertures jusqu’au prochain obstacle. Le couloir accélère sur les tirs longs. Trois ouvertures franchies d’affilée libèrent une trouvaille. Au retour, la boule peut briser les briques par derrière. Dans une arène, un tir qui dépasse toutes les cibles laisse la place à la boule suivante ou à un nouveau service gratuit.
+
+Chaque lieu a sa propre phrase musicale. Les basses animent le cadre sans déplacer la surface de frappe. Le mode Confort garde le cadre immobile.
 
 ## Tenir jusqu'à l'aube
 
@@ -45,9 +50,9 @@ Chaque nuit gagnée rend la suivante plus dure.
 L'image suit la musique, écrite pour le jeu et jouée par son propre synthétiseur. Les lieux, les personnages et les apparitions
 sont calculés par la carte graphique, sans vidéo ni image toute faite.
 
-![Le petit matin : le soleil se lève sur la plage.](images/matin.jpg)
-
 ## Jouer
+
+Windows x64 en test. Décompresser le dossier complet, laisser le répertoire `ressources` à côté de `Trip.exe` et lancer l’exécutable. L’hôte utilise Direct3D 11. Le [guide Windows](source/ferro/windows/README.md) décrit les contrôles, la compilation et la comparaison des rendus.
 
 Mac Apple Silicon, macOS 15 ou ultérieur. Préversion signée localement, non notariée par Apple : au premier lancement, macOS la
 refuse. Ouvrir alors Réglages Système, Confidentialité et sécurité, puis choisir « Ouvrir quand même ».
@@ -58,7 +63,7 @@ refuse. Ouvrir alors Réglages Système, Confidentialité et sécurité, puis ch
 - Un clic, **Espace** ou **A** à la manette passe l'ouverture. **R** : recommencer.
 - Au premier lancement, un écran d'avertissement propose de jouer tel quel ou en Confort. Il se relit depuis la pause.
 
-Le jeu n'envoie rien sur Internet. Il garde sur l'ordinateur un journal technique des cinquante dernières séances, le record et
+Le jeu n'envoie rien sur Internet. Sur Mac, il garde sur l'ordinateur un journal technique des cinquante dernières séances, le record et
 le carnet, dans `~/Bibliothèque/Application Support/Ricochey Trip`, que l'on peut effacer.
 
 ## Construire
@@ -70,6 +75,18 @@ bash source/ferro/essai/trip/construire.sh sortie
 ```
 
 L'application est créée dans `sortie/Trip.app`.
+
+## Vérifier la physique
+
+Après la compilation sur Mac, depuis la racine du dépôt, ces commandes testent les trajectoires et les collisions sans ouvrir de fenêtre. La dernière simule trois niveaux de jeu avec deux vitesses d’avance.
+
+```bash
+export C="$PWD" NOM=controle V="$PWD/travail"
+. source/ferro/essai/trip/outils/env.sh
+construire
+banc banc-libre
+banc banc-murs 24 650 1
+```
 
 ## Où trouver quoi
 

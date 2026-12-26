@@ -279,9 +279,20 @@ public:
         float rythme = 1.0f;      // allure de la boule (trip::facteurBoule), tant que la loi dure
         int32 vitres = 1;         // 1, 2 (miroir gauche-droite) ou 4 (et haut-bas)
         bool abri = false;        // envol : la boule n'est plus en jeu, la partie la tient
+        double dernierRenvoi = -120.; // pas réel du contact avec la vitre
         float attente = 0.0f;     // s avant la nouvelle boule sur la vitre
         float tenue = 2.0f;       // s de boule tenue avant le départ seul
-        float fond = 3400.0f;     // cm : où la boule fait demi-tour sans mur
+        // En tir libre, la vue accompagne la boule. Son avance dans le monde
+        // continue, même après plusieurs ouvertures. Aucun plan de rebond.
+        static constexpr float debutSuivi = 1100.f, porteeSuivi = 2060.f;
+        static float suivi(float profondeur) {
+            return FMath::Clamp((profondeur-debutSuivi)/(porteeSuivi-debutSuivi),0.f,1.f);
+        }
+        static float pasLibre(float profondeur, float pas) {
+            if (pas<=0.f) return pas;
+            const float k=suivi(profondeur);
+            return pas*(1.f-k*k);
+        }
         float croisiere = -1.0f;  // cm/s : le vaisseau avance seul ; négatif : commandes du joueur
         float acceleration = 900.0f; // cm/s² : pour atteindre cette allure
         float pause = 0.55f;      // s de vitre vide après un raté

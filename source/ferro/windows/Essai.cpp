@@ -1,0 +1,84 @@
+// Exerce les commandes et les poses de l'hôte sans fenêtre, pilote audio ni carte graphique.
+#include "Poses.hpp"
+#include "../essai/trip/DessinRencontre.hpp"
+#include <cassert>
+#include <bitset>
+#include <iostream>
+
+int main(int argc,char** argv){
+    using namespace tripwin;
+    namespace av=avertissement;
+    if(argc!=2&&argc!=3)return 2;
+    const auto dossier=std::filesystem::path(argv[1]);
+    if(std::filesystem::exists(dossier))return 3;
+    auto b=std::make_unique<Boucle>();
+    b->fichier=dossier/"options.txt";b->taille(1280,720);b->ouvrir(true,"es",true);
+    assert(b->vue.avertissement==av::AvantDeJouer && b->vue.confort);
+    assert(b->vue.langue==2&&b->vue.langueAvertissement==2);
+    b->agir({ui::Action::Reprendre});b->avancer(1./60.);
+    assert(b->jeu.etat().Tick==0&&b->vue.avertissement==av::AvantDeJouer);
+    // L'essai garde la graine fixe et ne touche jamais au vrai carnet.
+    b->joueur=false;
+    b->agir({ui::Action::Avertissement,av::JouerConfort});
+    Options options;options.lire(b->fichier);assert(options.confort&&options.version==av::kVersion);
+    assert(b->passerOuverture());
+    b->avancer(1./60.);assert(b->jeu.etat().Tick==2);
+    b->main.position(.75,.25);b->main.lance=true;
+    const auto in=b->main.entree();assert(in.PaddleX==.5&&in.PaddleY==.5&&in.bLaunch&&!b->main.entree().bLaunch);
+    b->main.q=true;b->pauser();b->avancer(.1);assert(!b->main.q&&b->jeu.etat().Tick==2);
+    b->agir({ui::Action::Avertissement,av::OuvrirCarnet});b->reprendre();assert(b->vue.ecran==ui::Ecran::Pause);
+    b->agir({ui::Action::Avertissement,av::Fermer});b->agir({ui::Action::Confort});b->reprendre();
+    options.lire(b->fichier);assert(!options.confort);
+    for(int i=0;i<600;++i)b->avancer(1./60.,jeutrip::RobotPrisme);
+    assert(b->jeu.etat().Tick==1202);
+    auto& etat=b->jeu.etat();
+    assert(!b->jeu.essai()&&b->jeu.enTrip());
+    const auto avant=b->jeu.monde();
+    b->taille(720,1280);
+    assert(b->jeu.monde().X==avant.X&&b->jeu.monde().Y==avant.Y);
+    b->taille(1280,720);
+    std::cout<<"1202 pas, trajet "<<etat.Travel<<", profondeur "<<etat.BallDepth<<"\n";
+    b->nouvelle(false);
+    int n=0;
+    poses(*b,"sobre,prisme:3,dub:2,enfer:3,prisme:3+g1,dub:3+b,enfer:2+n3_2",[&](auto nom){
+        std::cout<<nom<<"\n";++n;
+    });
+    assert(n==7);
+    if(argc==3){
+        b->nouvelle(false);
+        std::bitset<rencontre::kNombre> programmes;
+        int salles=0,images=0;
+        scene::Scene sc;
+        poses(*b,argv[2],[&](const std::string& nom){
+            std::cout<<nom<<"\n";++images;
+            sc.construire(b->jeu,1280,720,false,b->vue.confort,&b->effets,true,true,true,true,true,b->jeu.essai()!=nullptr);
+            imagetrip::Tampon tampon{};
+            jeutrip::signaler(tampon,b->jeu);
+            assert(tampon.rencontre[0]>=0&&tampon.rencontre[0]<=16);
+            const auto objets=sc.objets.size();
+            jeutrip::viderCouloir(sc,b->jeu);
+            if(jeutrip::dansSalle(b->jeu)){
+                ++salles;assert(sc.objets.size()<objets&&tampon.rencontre[1]==2);
+            }else assert(sc.objets.size()==objets);
+            jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,
+                [&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
+                    rencontre::CiblesVue t{};
+                    const int nombre=rencontre::preparerCibles(r,s,0,0,plan,t);
+                    if(!nombre)return;
+                    programmes.set(r.quoi);
+                    assert(nombre>0&&nombre<=int(t.size())&&std::isfinite(s.projection[0]));
+                    if(r.fiche->salle&&r.quoi!=rencontre::kButin)assert(t[0].centre[3]==98);
+                    for(int i=0;i<nombre;++i)
+                        for(auto coordonnee:t[i].centre)assert(std::isfinite(coordonnee));
+            });
+        });
+        std::cout<<images<<" images, "<<programmes.count()<<" programmes, "<<salles<<" salles\n";
+        assert(programmes.all()&&salles==rencontre::kSalles);
+    }
+    nuit::Livre livre;livre.nuits=4;
+    const auto carnet=dossier/u8"étape"/u8"nuits d'été.txt";
+    assert(nuit::ecrire(carnet,livre)&&nuit::lire(carnet).nuits==4);
+    livre.nuits=5;livre.salles=255;
+    assert(nuit::ecrire(carnet,livre)&&nuit::lire(carnet).nuits==5&&nuit::nombreCarnet(nuit::lire(carnet))==8);
+    return 0;
+}

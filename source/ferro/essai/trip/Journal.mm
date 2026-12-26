@@ -45,7 +45,7 @@
     if(!trip::horsJeu(trip::courant()))c->s.allure(partie.etat().Speed);
     c->s.pas(t,trip::courant());
     const auto& b=partie.jeuTrip().bilan;
-    ch.murs=b.toursMur;ch.obstacles=b.toursObstacle;ch.voile=b.toursVoile;ch.casses=b.casses;ch.metres=b.metres;
+    ch.murs=b.toursMur;ch.obstacles=b.toursObstacle;ch.sortiesArene=b.sortiesArene;ch.casses=b.casses;ch.metres=b.metres;
     { // les anneaux manqués n'ont pas de signal : on les compte d'après le bilan
         static unsigned manquesVus=0;
         if(b.anneauxManques<manquesVus)manquesVus=b.anneauxManques;

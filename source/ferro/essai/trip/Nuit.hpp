@@ -191,9 +191,15 @@ inline Livre lire(const std::filesystem::path& chemin) {
 inline bool ecrire(const std::filesystem::path& chemin, const Livre& l) {
     std::error_code err;
     if (chemin.has_parent_path() && !chemin.parent_path().empty()) std::filesystem::create_directories(chemin.parent_path(), err);
-    const auto provisoire = chemin.has_parent_path() ? chemin.parent_path() / ("." + chemin.filename().string() + ".tmp")
-                                                     : std::filesystem::path("." + chemin.filename().string() + ".tmp");
+    auto provisoire = chemin.parent_path() / ".";
+    provisoire += chemin.filename();
+    provisoire += ".tmp";
+#ifdef _WIN32
+    // Garder le chemin en Unicode et les mêmes fins de ligne que sur Mac.
+    FILE* f = _wfopen(provisoire.c_str(), L"wb");
+#else
     FILE* f = std::fopen(provisoire.c_str(), "w");
+#endif
     if (!f) return false;
     char b[320];
     const int n = std::snprintf(b, sizeof b, "record %d\nnuits %d\nparties %d\nlieux %u\nsecrets %u\ngardiens %u\nsalles %u\ntrouvailles %u\ncharmes %u\n",

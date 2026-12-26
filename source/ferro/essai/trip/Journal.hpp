@@ -46,7 +46,7 @@ struct Periode { // une ligne toutes les dix secondes
 struct Chemin { // le couloir : ce que la boule touche, et ce que fait le joueur
     double mouvement = 0;                               // s où il bouge, qu'il appuie ou qu'il finisse sur son élan
     unsigned long long section = 0;                     // la plus lointaine, 1 : la première
-    unsigned murs = 0, obstacles = 0, voile = 0, casses = 0; // demi-tours de la boule ; obstacles cassés
+    unsigned murs = 0, obstacles = 0, sortiesArene = 0, casses = 0; // demi-tours de la boule ; obstacles cassés
     unsigned renvoisPrise = 0, ratesPrise = 0;          // la première boule qui suit chaque prise d'un objet
     double attentePrise = 0;                            // s de jeu entre la prise et cette boule, au total
     double metres = 0;                                  // mètres parcourus, au bilan de la partie
@@ -333,7 +333,7 @@ public:
         l(fr("renvois : %u", rv)); l(fr("ratés : %u", rt)); l(fr("boules renvoyées : %.1f %%", rv + rt ? 100. * rv / (rv + rt) : 0.));
         const unsigned apres = chemin.renvoisPrise + chemin.ratesPrise;
         l(fr("première boule après une prise : renvoyée %u, ratée %u", chemin.renvoisPrise, chemin.ratesPrise) + (apres ? fr(", arrivée %.1f s après en moyenne", chemin.attentePrise / apres) : ""));
-        l(fr("demi-tours de la boule : mur %u, obstacle %u, voile %u", chemin.murs, chemin.obstacles, chemin.voile));
+        l(fr("demi-tours de la boule : mur %u, obstacle %u, tirs sortis de l’arène %u", chemin.murs, chemin.obstacles, chemin.sortiesArene));
         l(fr("obstacles cassés : %u", chemin.casses));
         l(fr("temps en mouvement : %.0f s", chemin.mouvement)); l(fr("section la plus lointaine : %llu", chemin.section));
         l(fr("images présentées : %u, dont %u pendant le jeu", std::max(montrees, total_.images), total_.enJeu));

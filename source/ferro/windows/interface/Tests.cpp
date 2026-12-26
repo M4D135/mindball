@@ -1,0 +1,91 @@
+// Exécutable de contrôle séparé. Sur Mac, TRIP_REFERENCE_MAC compare en plus
+// la toile portable à celle de Menu.mm sur la même partie et dans le même état.
+#include "Hud.hpp"
+#include "../../Partie.hpp"
+#include "../../essai/trip/Avertissement.hpp"
+#include <cassert>
+#include <cstdio>
+
+int main(){
+    using namespace ui;
+    namespace av=avertissement;
+    Partie jeu{ERicocheyBareme::Ferro};
+    Hud hud;
+    Etat e;
+    if(!jeu.demarrerTrip())return 1;
+    trip::courant().sortie=1;
+    auto& a=jeu.aventureEssai();
+    a.laNuit.heures=3;
+    a.laNuit.avance=.25f;
+    a.laNuit.souffles=2;
+    int vues=0;
+#if defined(TRIP_REFERENCE_MAC)
+    Menu reference;
+    long long somme=0,octets=0,ecartsClic=0,nbClic=0;
+#endif
+    struct Taille{int w,h;double dpi;};
+    for(auto [w,h,dpi]:{Taille{956,440,1.},Taille{440,956,1.},Taille{400,330,1.},Taille{1760,1136,2.}}){
+        auto voir=[&](Ecran ecran,int panneau=av::Absent){
+            e.ecran=ecran;e.avertissement=panneau;
+            hud.relacher();hud.effacerFocus();
+            auto p=hud.dessiner(w,h,e,jeu,dpi);
+            assert(p&&hud.dessiner(w,h,e,jeu,dpi)==p);
+            int visibles=0;
+            for(int i=0;i<w*h;++i){
+                auto q=p+4*i;
+                assert(q[0]<=q[3]&&q[1]<=q[3]&&q[2]<=q[3]);
+                if(panneau)assert(q[3]==255);
+                visibles+=q[3]>0;
+            }
+            assert(visibles>0 && (ecran!=Ecran::Jeu || visibles<w*h/2));
+#if defined(TRIP_REFERENCE_MAC)
+            std::vector<std::uint8_t> v(w*h*4);
+            auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            auto ctx=CGBitmapContextCreate(v.data(),w,h,8,w*4,espace,
+                std::uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
+            CGColorSpaceRelease(espace);
+            CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,dpi,-dpi);
+            CGContextSetLineJoin(ctx,kCGLineJoinRound);CGContextSetLineCap(ctx,kCGLineCapRound);
+            reference.dessiner(ctx,w/dpi,h/dpi,e,jeu);
+            CGContextRelease(ctx);
+            long long delta=0;
+            for(std::size_t i=0;i<v.size();++i)delta+=std::abs(int(p[i])-v[i]);
+            somme+=delta;octets+=v.size();
+            int ecarts=0;
+            for(int y=1;y<h;y+=4)for(int x=1;x<w;x+=4){
+                auto ca=hud.clic(x,y),cb=reference.clic(x/dpi,y/dpi);
+                if(ca.action!=cb.action||ca.valeur!=cb.valeur)++ecarts;
+                ++nbClic;
+            }
+            if(ecarts||double(delta)/v.size()>1.)
+                std::printf("%dx%d vue=%d panneau=%d langue=%d, écart %.3f, clics différents %d\n",w,h,int(ecran),panneau,e.langue,double(delta)/v.size(),ecarts);
+            ecartsClic+=ecarts;
+#endif
+            ++vues;
+        };
+        for(int langue=0;langue<3;++langue){
+            e.langue=e.langueAvertissement=langue;
+            voir(Ecran::Pause,av::AvantDeJouer);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).valeur==av::Jouer);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).valeur==av::JouerConfort);
+            voir(Ecran::Pause,av::Relu);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).valeur==av::Fermer);
+            voir(Ecran::Pause,av::Carnet);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).valeur==av::Fermer);
+            voir(Ecran::Pause);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Confort);
+            voir(Ecran::Jeu);
+            assert(!hud.tabuler(e.ecran,1));
+            const double x=w*(h>w?220./440.:900./956.),y=h*(h>w?795./956.:31./440.);
+            assert(hud.presser(x,y).action==Action::Pause);
+            assert(hud.clic(w/2,h/2).action==Action::Aucune);
+            voir(Ecran::Fin);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Rejouer);
+        }
+    }
+    assert(!hud.dessiner(0,0,e,jeu)&&hud.clic(0,0).action==Action::Aucune);
+    std::printf("Toile, alpha et navigation : %d vues.\n",vues);
+#if defined(TRIP_REFERENCE_MAC)
+    std::printf("Toile portable avec CoreText et référence Mac : écart absolu moyen %.4f/255, %lld écarts sur %lld clics.\n",double(somme)/octets,ecartsClic,nbClic);
+#endif
+}

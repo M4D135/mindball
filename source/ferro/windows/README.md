@@ -1,0 +1,46 @@
+# Trip sous Windows x64
+
+Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La première ouverture peut prendre du temps pendant la compilation. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
+
+La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
+
+## Construire les deux versions ensemble
+
+Depuis `source/ferro` sur un Mac Apple Silicon, avec les outils de développement Apple, Python 3, Cargo, les cibles Rust natives et `x86_64-pc-windows-gnu`, et les exécutables x64 de llvm-mingw dans le PATH, lancer les commandes suivantes. Choisir un nouveau répertoire de sortie pour Windows.
+
+```sh
+bash essai/trip/construire.sh /tmp/trip-mac
+bash windows/tester-hote.sh /tmp/trip-mac
+bash windows/construire.sh /tmp/trip-pc /tmp/trip-mac/Trip.app
+```
+
+Le script importe la version, les maillages, les textures et les masques depuis le paquet Mac. Il génère les programmes HLSL à partir des sources Metal du même arbre. Reconstruire les deux versions après toute modification. Le test de l’hôte exécute sur Mac la partie C++ portable, dont la préparation des volumes des gardiens et des salles. Il ne fait aucun appel Direct3D.
+
+## Vérifier le portage
+
+Sous Windows, exécuter les contrôles ci-dessous dans PowerShell depuis le dossier contenant le jeu. Le premier produit trois images sans ouvrir de fenêtre visible. Le second joue dix secondes simulées et écrit la dernière image et l’état de la boule dans le dossier indiqué.
+
+```powershell
+$essai = Start-Process .\Trip.exe -ArgumentList '--verifier-demarrage' -Wait -PassThru
+$essai.ExitCode
+$pilote = Start-Process .\Trip.exe -ArgumentList '--pilote prisme 600 controles' -Wait -PassThru
+$pilote.ExitCode
+```
+
+Le code de sortie attendu est 0. Pour vérifier les pixels, utiliser `windows/parite.py` sur chaque machine avec le paquet correspondant et un nouveau dossier pour chaque série.
+
+```sh
+python3 windows/parite.py capturer /tmp/trip-mac/Trip.app images-mac
+```
+
+```powershell
+py -3 windows/parite.py capturer .\Trip.exe images-pc
+```
+
+Réunir les deux dossiers, puis comparer les PNG avec Python et Pillow.
+
+```sh
+python3 windows/parite.py comparer images-mac images-pc > differences.json
+```
+
+La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.

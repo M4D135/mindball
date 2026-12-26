@@ -21,9 +21,15 @@ inline constexpr std::uint64_t kGraine = 20261222ULL; // le couloir des essais :
 inline bool& auHasard() { static bool h = false; return h; } // au vrai lancement : un autre couloir et un autre premier trip à chaque partie
 // Ce qui reste d'une partie à l'autre : le record, les nuits gagnées, les lieux déjà vus. Lu une fois ; les essais n'y touchent pas, sauf TRIP_LIVRE=<fichier>.
 inline std::filesystem::path cheminLivre() {
+#ifdef _WIN32
+    if (const wchar_t* p = _wgetenv(L"TRIP_LIVRE")) return p;
+    const wchar_t* d = _wgetenv(L"LOCALAPPDATA");
+    return !d || !*d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / TRIP_DOSSIER / "nuits.txt";
+#else
     if (const char* p = std::getenv("TRIP_LIVRE")) return p;
     const char* d = std::getenv("CFFIXED_USER_HOME"); if (!d) d = std::getenv("HOME");
     return !d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/" TRIP_DOSSIER "/nuits.txt";
+#endif
 }
 inline nuit::Livre& livre() {
     static nuit::Livre l; static bool lu = false; // l'avertissement prépare une partie avant que le chemin soit connu : on ne le tient pas pour lu
@@ -37,11 +43,10 @@ inline nuit::Livre& livre() {
 inline void ecrireLivre(bool robot) { const auto p = cheminLivre(); if (!p.empty() && (!robot || std::getenv("TRIP_LIVRE"))) nuit::ecrire(p, livre()); }
 inline constexpr int kPremiere = 1;          // la section 0 du jeu est très claire : on part de la suivante
 inline constexpr int kPalier = 0;            // vitesses et vitre de la première section du jeu, pour tout l'essai
-// Vitre et angle de l'atelier « main humaine » (humain/Reglages.hpp), Mac à la souris. La boule va plus vite que son réglage de
-// départ (900 cm/s, cinq temps de musique l'aller-retour) : « là c'est mou » (retour du 25 décembre 2026). Quatre temps, 1,71 s.
+// Vitre et angle de l’atelier « main humaine ». La musique ne fixe plus la longueur des tirs.
 inline constexpr humain::Depart kDepart{1150.f, humain::kDepartSouris.vitre, humain::kDepartSouris.angle, 4.f};
-inline constexpr float kFond = humain::mur(kDepart); // cm : demi-tour de la boule quand rien ne l'arrête (986 cm au premier trip)
-// À chaque trip traversé, tout va un peu plus vite ; le fond recule d'autant, l'aller-retour reste sur quatre temps.
+inline constexpr float kPosePres = 966.f; // cm : fin de la descente depuis le ciel
+inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du jeu sans rebond
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
 // Il avance tout seul, toujours. Doigt appuyé, il va plus vite ; un anneau le lance. Plus rien ne l'arrête : les murs s'ouvrent.
@@ -58,9 +63,6 @@ inline constexpr float kElanAnneau = .10f;   // l'élan qu'il donne au trip
 inline constexpr int kGuirlande = 4;
 inline constexpr float kPauseAnneau = 8.4f, kPauseAnneauPlus = 3.5f; // s avant le suivant : au moins, et au hasard en plus
 inline constexpr float kAnneauPart = .35f;   // s : pris, il s'ouvre et se défait
-inline constexpr float kFondMur = 60.f;       // cm : un mur juste derrière le voile renvoie lui-même la boule, jusqu'à cette distance (0,13 s de plus)
-inline constexpr float kVoileVient = .40f, kVoilePart = .22f; // s : le voile se tend et se retire en fondu
-inline constexpr float kVoileCalme = .60f;    // s : après un choc, il est redevenu lisse
 inline constexpr float kMursReviennent = 1.1f; // s : à l'atterrissage, les murs se referment autour de leurs ouvertures
 // Quand le joueur avance, les morceaux viennent sur l'œil : à moins de kEclatLoin cm ils rapetissent, jusqu'à kEclatReste à
 // kEclatPres. Ils gardent ainsi à peu près leur taille à l'image au lieu de la remplir (jusqu'à quatre éclairs par seconde).
@@ -157,7 +159,7 @@ struct Signal {
 struct Bilan {
     unsigned renvois = 0, rates = 0, objets = 0, voyages = 0, parties = 1;
     unsigned envolsPrisme = 0, envolsDub = 0, envolsEnfer = 0, renvoisJumelles = 0;
-    unsigned toursMur = 0, toursObstacle = 0, toursVoile = 0, casses = 0; // sur quoi la boule a fait demi-tour au loin
+    unsigned toursMur = 0, toursObstacle = 0, sortiesArene = 0, casses = 0; // sur quoi la boule a fait demi-tour au loin
     unsigned anneaux = 0, anneauxManques = 0, mursOuverts = 0, mursTouches = 0, ratesLibres = 0; // ratés pendant une lancée : ils ne coûtent rien
     float metres = 0;
     std::vector<float> vols, ondes;
@@ -212,9 +214,9 @@ struct Etat {
     struct Fantome { float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, reste = 0; } fantome;
     struct Trace { float x = 0, y = 0, z = 0; bool vol = false; } traces[2]; // deux derniers pas de la boule
     struct Tour { float x = 0, y = 0, z = 0, age = -1; } tour; // dernier demi-tour de la boule au loin (négatif : aucun)
-    // Le voile tendu là où la boule fait demi-tour quand aucun mur ne l'arrête. Il se voit avant qu'elle n'arrive.
     std::array<Anneau, 4> anneaux{};
     int guirlande = 0;           // anneaux pris de suite
+    unsigned percees = 0;        // ouvertures enchaînées sur le même tir
     float prochainAnneau = 1.5f; // s de jeu avant qu'il en vienne un
     float ruee = 0;              // s de lancée qui restent
     float largeur = 0;           // 0..1 : l'image s'ouvre avec la vitesse
@@ -223,12 +225,11 @@ struct Etat {
     // Les murs qui s'ouvrent devant lui. cle : section × 64 + rang du mur + 1 ; but : combien de fois son ouverture grandit.
     struct Mur { std::uint64_t cle = 0; float age = 0, facteur = 1, but = kOuverture; bool touche = false; };
     std::vector<Mur> murs;
-    float vitesse = kDepart.vitesse, fond = kFond; // la boule et son demi-tour, dans ce trip
+    float vitesse = kDepart.vitesse;
     bool lancee = false;         // la première boule est partie : il avance
     bool choixVol = false;       // les deux objets du vol sont venus
     float pose = -1;             // s depuis qu'il se pose dans le trip suivant (négatif : non)
     trip::Genre premier = trip::Genre::Prisme; // le premier objet de la partie
-    struct Voile { float presence = 0, z = 0, x = 0, y = 0, age = -1; int chocs = 0; } voile; // z : plan touché par la boule ; x, y, age : dernier choc
     // Morceaux des obstacles cassés, dans la matière du monde où ils étaient.
     struct Eclat { float x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, taille = 0, tour = 0, reste = 0; int forme = 0; };
     std::array<Eclat, 42> eclats{};

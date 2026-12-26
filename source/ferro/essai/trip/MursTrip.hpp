@@ -12,7 +12,7 @@
 
 namespace murstrip {
 inline constexpr float kPremierMur = 900.f; // cm devant le départ : la première boule y rebondit
-inline constexpr float kPercer = 240.f;     // cm devant la vitre : plus près, un obstacle touché éclate et la boule continue.
+inline constexpr float kPercer = 292.f;     // cm devant la vitre : plus près, un obstacle touché éclate et la boule continue.
                                             // Elle reviendrait sinon en moins de trois dixièmes de seconde, en rafale.
 inline constexpr float kMurRetour = 1040.f; // cm devant l'endroit où il se pose après un sommet : un mur l'attend, percé en face
 inline constexpr float kReprise = 1750.f;   // cm : au-delà, la section a de nouveau tous ses murs et ses obstacles
@@ -50,15 +50,20 @@ inline void premiere(FRicocheyStageData& s) {
     flanquer(s, kPremierMur - kDevantMur, 1.f, 0);
     s.Obstacles.Add(solide("trip-solide-1a", 1620, "sphere", -245, 40, 124, 124, 100));
     s.Obstacles.Add(solide("trip-solide-1b", 1690, "box", 215, -60, 116, 130, 92));
-    s.Gates.Add(mur("trip-mur-2", 2450, "round", 78, -8, 610, 450));
+    s.Gates.Add(mur("trip-mur-2", 2300, "round", 115, -32, 445, 392));
+    // Deux battants désaxés. Le premier tir dans leur intervalle
+    // récompense immédiatement une trajectoire vers le centre.
+    s.Obstacles.Add(solide("trip-verrou-haut", 2820, "box", 80, -118, 212, 200, 104));
+    s.Obstacles.Add(solide("trip-verrou-bas", 2920, "box", -78, 124, 208, 192, 106));
     s.Obstacles.Add(solide("trip-solide-2a", 3230, "cylinder", -235, -85, 122, 122, 90));
     s.Obstacles.Add(solide("trip-solide-2b", 3250, "pyramid", 235, -80, 122, 128, 96));
     s.Obstacles.Add(solide("trip-solide-2c", 3390, "box", -240, 95, 112, 118, 88));
     s.Obstacles.Add(solide("trip-solide-2d", 3370, "sphere", 240, 95, 120, 120, 98));
-    s.Gates.Add(mur("trip-mur-3", 4180, "losange", -40, 0, 700, 480));
+    s.Gates.Add(mur("trip-mur-3", 4020, "losange", -132, 0, 524, 455));
     s.Obstacles.Add(solide("trip-solide-3a", 4960, "cone", -225, -40, 124, 132, 100));
     s.Obstacles.Add(solide("trip-solide-3b", 5010, "cylinder", 225, 50, 124, 124, 92));
-    s.Span = 5650;
+    s.Gates.Add(mur("trip-mur-4", 5470, "rect", 140, 27, 375, 370));
+    s.Span = 6140;
 }
 // Les suivantes. rang : 1 pour la deuxième section de la partie, 2 pour la troisième…
 inline void adoucir(FRicocheyStageData& s, int rang) {
@@ -88,6 +93,81 @@ inline void adoucir(FRicocheyStageData& s, int rang) {
                 if (place) flanquer(s, g.Z - kDevantMur, -cote, i + rang);
             }
         }
+    }
+    // À chaque section sa cadence. On alterne flancs et hauteur.
+    // Les guillotines et les ascenseurs de l'Infini gardent leur course.
+    const float sens=(rang&1)?1.f:-1.f;
+    for(int i=0;i<s.Gates.Num();++i){
+        auto& g=s.Gates[i];if(g.Holes.IsEmpty())continue;
+        auto& h=g.Holes[0];
+        const float cote=(i&1)?-sens:sens;
+        if(rang>=2&&(h.Mode=="double_guillotine"||g.Id=="derive-ascenseur"))continue;
+        if(i==0){
+            h.Shape=rang%3?"rect":"round";
+            h.X=165.f*cote;h.Y=rang%4<2?-28.f:28.f;
+            h.Width=rang<3?404.f:338.f;h.Height=365.f;
+            h.Axis="y";h.Amplitude=rang<3?0.f:32.f;
+            h.Mode=rang<3?"fixed":"slider";h.Period=3.8f;
+        }else if(h.Shape!="triangle"){
+            const bool haut=(rang+i)%3==0;
+            h.X=cote*(haut?65.f:126.f);
+            h.Y=(i%2?1.f:-1.f)*(haut?77.f:28.f);
+            h.Width=h.Shape=="losange"?535.f:haut?455.f:394.f;
+            h.Height=haut?307.f:376.f;
+            if(h.Mode=="slider")h.Amplitude=std::min(h.Amplitude,36.f);
+        }
+    }
+    // Chicane de fin de section. Les deux ouvertures sont praticables
+    // à la raquette mais ne partagent pas d'axe de tir. On conserve une
+    // marge de 260 cm derrière la dernière formation, même en mouvement.
+    const float fin=s.Span-415.f;
+    float dos=0.f;
+    for(const auto& o:s.Obstacles)dos=std::max(dos,o.Z+o.Depth);
+    for(const auto& g:s.Gates)dos=std::max(dos,g.Z+g.Thickness);
+    if(rang>=2&&fin-535.f>dos+260.f){
+        auto porte=mur("trip-sas",fin-535.f,"rect",-sens*169.f,-27.f,321.f,355.f,84.f);
+        if(rang%3==0){
+            auto& h=porte.Holes[0];h.Axis="y";h.Mode="slider";
+            h.Amplitude=44.f;h.Period=3.2f;
+        }
+        s.Gates.Add(porte);
+    }
+    s.Gates.Add(mur("trip-sortie",fin,rang%3?"rect":"round",
+        sens*172.f,32.f,rang<2?384.f:317.f,360.f,88.f));
+    // Un rideau ajouré de briques cassables entre les secteurs. Le joueur
+    // choisit son passage : milieu libre, diagonale ou cible à abattre.
+    if(rang>=2){
+        for(int i=0;i<3;i++){
+            const int vide=(rang+i)%3;
+            for(int j=0;j<3;j++){
+                if(j==vide)continue;
+                auto b=solide("trip-brique",480.f+30.f*i,"box",
+                    (j-1)*181.f,(i-1)*134.f,162.f,115.f,76.f);
+                s.Obstacles.Add(b);
+            }
+        }
+    }
+    // Une cible en quinconce dans une rangee dégagée. Elle se lit de loin,
+    // a sa propre profondeur et s'effrite dès le premier coup. Les deux
+    // côtés restent jouables. Aucun objet ajouté dans une porte.
+    for (int i=0, rangee=0, n=s.Obstacles.Num(); i<n; ++i) {
+        const auto& o=s.Obstacles[i];
+        if (!o.Id.ends_with("-0")) continue;
+        const int motif=(rang+rangee++)%4;
+        const float z=o.Z+435.f;
+        if (z+215.f>s.Span) continue;
+        bool libre=true;
+        for(const auto& g:s.Gates) if(z>g.Z-280.f&&z<g.Z+g.Thickness+215.f)libre=false;
+        for(const auto& b:s.Obstacles) if(z>b.Z-190.f&&z<b.Z+b.Depth+95.f)libre=false;
+        if(!libre)continue;
+        constexpr const char* formes[]={"box","cylinder","sphere","pyramid"};
+        auto bloc=solide("trip-noyau",z,formes[motif],motif&1?58.f:-58.f,
+                         motif<2?48.f:-48.f,172.f,169.f,100.f);
+        if(rang>2){
+            bloc.Mode="move_y";bloc.Amplitude=71.f;
+            bloc.Speed=1.35f+.16f*motif;bloc.Phase=.75f*rang;
+        }
+        s.Obstacles.Add(bloc);
     }
     if (rang < 2) for (auto& o : s.Obstacles) { o.Mode = "fixed"; o.Amplitude = 0; o.HitPoints = 1; }
 }

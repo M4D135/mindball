@@ -569,21 +569,36 @@ void FRicocheySimulation::StepBallPhysics(
 
     // BallDepth est RELATIF au joueur ; BallDepthVelocity est absolue, on
     // retranche donc l'avance du joueur. Le virage l'a déjà retranchée.
-#ifdef RICOCHEY_TRIP
-    const float Fond = Trip.actif ? Trip.fond : 3400.0f;
-#else
-    const float Fond = 3400.0f;
-#endif
+    constexpr float Fond = 3400.0f;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     if(DebutVirage==0.)
 #endif
     {
 #ifdef RICOCHEY_TRIP
-        if (Trip.actif) BallDepth += BallDepthVelocity * DtBoule - LoisTrip::portage(State.Speed) * Dt;
+        if (Trip.actif) {
+            float pas = BallDepthVelocity * DtBoule - LoisTrip::portage(State.Speed) * Dt;
+            if(BallDepthVelocity<0.f){
+                // Quand le joueur traverse un anneau, la caméra peut avancer
+                // plus vite que le retour. Le même mur ne doit pas compter
+                // comme une nouvelle collision à chacun des pas de la ruée.
+                pas=FMath::Min(pas,-(State.Speed+60.f)*Dt);
+                // Un renvoi très court garde un temps de réaction. Étaler
+                // les derniers centimètres sans inverser la trajectoire.
+                if(State.ExtraBalls.IsEmpty() && BallDepth>0.f){
+                    const double reste=.315-(double(State.Tick)-Trip.dernierRenvoi)*FixedDeltaSeconds;
+                    if(reste>Dt) pas=FMath::Max(pas,-BallDepth*float(Dt/reste));
+                }
+            }
+            BallDepth += LoisTrip::pasLibre(BallDepth,pas);
+            return; // Trip : seules les collisions avec la scène ou une cible renvoient la boule.
+        }
         else
 #endif
         BallDepth += (BallDepthVelocity - State.Speed) * Dt;
     }
+#ifdef RICOCHEY_TRIP
+    if (Trip.actif) return; // un virage a déjà intégré sa trajectoire
+#endif
     if (BallDepth >= Fond)
     {
         BallDepth = Fond;
@@ -1347,6 +1362,7 @@ void FRicocheySimulation::MarquerRenvoiTrip()
     if (!Events.IsEmpty() && Events.Last().Type == ERicocheySimEvent::PaddleCatch)
     {
         Events.Last().bVraiRenvoi = true;
+        Trip.dernierRenvoi = double(State.Tick);
     }
 }
 

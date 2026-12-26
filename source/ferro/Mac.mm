@@ -18,6 +18,9 @@
 #include "MiseAJour.hpp"
 #endif
 #include "ReliefParoi.hpp"
+#ifdef RICOCHEY_TRIP
+#include "essai/trip/Geometrie.hpp"
+#endif
 #include "TranseConte.hpp"
 #include "OeilSas.hpp"
 #include "RamureSas.hpp"
@@ -462,7 +465,7 @@ struct PorteGPU {
     id<MTLComputePipelineState> halo;
 #ifdef RICOCHEY_TRIP
     // Passes plein écran des trips (essai/trip/Voile.metal).
-    id<MTLRenderPipelineState> voileTrip, rideauTrip, objetTrip, cadreVif, solideFondu, solideFonduReflet, quitteTrip;
+    id<MTLRenderPipelineState> voileTrip, objetTrip, cadreVif, solideFondu, solideFonduReflet, quitteTrip;
     bool avecLieux;
     id<MTLTexture> sceneZ, sceneVoile, presencesHDR, presencesZ;
 #endif
@@ -480,6 +483,9 @@ struct PorteGPU {
     int dernierStageGPU;
     id<MTLDepthStencilState> profondeur, sansProfondeur, verre, profondeurEgale;
     id<MTLBuffer> formes[scene::Nombre], peaux[scene::Nombre];
+#ifdef RICOCHEY_TRIP
+    id<MTLBuffer> blocTrip;
+#endif
     id<MTLBuffer> ferruresCockpit;
     NSUInteger nbFerruresCockpit;
     id<MTLBuffer> prismesSas[5];
@@ -1020,7 +1026,6 @@ struct PorteGPU {
     solideFonduReflet=programme(gpu,jeu,@"tunnel",@"surface",true,MTLPixelFormatRGBA16Float,1,true,scene::Obstacle);
     }
     cadreVif=programme(gpu,jeu,@"tunnel",@"cadreVif",false,MTLPixelFormatRGBA16Float,echantillons);
-    if(voileTrip)rideauTrip=programme(gpu,jeu,@"tunnel",@"rideauPixel",true,MTLPixelFormatRGBA16Float,echantillons);
     if([jeu.functionNames containsObject:@"objetPixel"])objetTrip=programme(gpu,jeu,@"tunnel",@"objetPixel",true,MTLPixelFormatRGBA16Float,echantillons);
 #endif
     masqueReflet=echantillons==1?masqueObstacle:programme(gpu,jeu,@"tunnel",@"profondeurObstacle",false,MTLPixelFormatRGBA16Float,1,false);
@@ -1099,6 +1104,11 @@ struct PorteGPU {
     }
 
 
+#ifdef RICOCHEY_TRIP
+    const auto bloc=jeutrip::blocBiseaute<Sommet>();
+    blocTrip=[gpu newBufferWithBytes:bloc.data() length:bloc.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
+    bitume::verifier(blocTrip!=nil,"Maillage du bloc indisponible");
+#endif
     NSArray* ressources=@[@"Ball",@"",@"Cylinder",@"Cone",@"Pyramid",@"Brick",@"MagnetBody",@"MagnetTips",@"Bumper",
                            @"PickupLife",@"PickupShield",@"PickupX2",@"PickupGeneric"];
     for(int i=0;i<scene::Nombre;++i){
@@ -3745,6 +3755,10 @@ struct PorteGPU {
             intensiteBasses=etat.confort?0.f:std::lerp(intensiteBasses,vibre?sonVisible.basses:0.f,
                 float(std::min(1.,dt*22.)));
             sceneJeu.reflet.rythme={dernierTempsMusical,derniereMesureMusicale,intensiteTempo,intensiteBasses};
+#ifdef RICOCHEY_TRIP
+            if(partie.enTrip())jeutrip::accorderCadre(sceneJeu,intensiteBasses,dernierTempsMusical,
+                vibre&&!trip::horsJeu(trip::courant())&&partie.jeuTrip().vive<.01f);
+#endif
             sceneJeu.reflet.pulsation=pulsationVoyage.suivre(sonVisible,float(dt),vibre&&partie.voyageLong());
 #ifdef RICOCHEY_ESSAI
             if(const auto* m=partie.essai()){
@@ -4052,6 +4066,11 @@ struct PorteGPU {
                 const int f=o.forme;
                 id<MTLBuffer> sommets=formes[f];
                 NSUInteger compte=nb[f];
+#ifdef RICOCHEY_TRIP
+                if(f==scene::Bloc&&int(o.pose.centre.w)==scene::Obstacle){
+                    sommets=blocTrip;compte=blocTrip.length/sizeof(Sommet);
+                }
+#endif
                 if(int(o.pose.centre.w)==scene::Obstacle&&peaux[f]&&
                    (sculpter||(tripRelief&&!miroir)||reliefsolide::atteint(o.pose.centre,o.pose.taille,fronts[0])||
                     reliefsolide::atteint(o.pose.centre,o.pose.taille,fronts[1]))){
@@ -4434,10 +4453,6 @@ struct PorteGPU {
                     }
 #endif
 #ifdef RICOCHEY_TRIP
-                // Le voile du demi-tour (essai/trip/Murs.metal) : derrière la vitre et tout ce qui est plus près que lui.
-                if(rideauTrip&&!tripEnvolPlein)for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::RideauTrip){
-                    [enc setRenderPipelineState:rideauTrip];[enc setDepthStencilState:verre];dessiner(o);
-                }
                 // Les objets des trips (essai/trip/Objets.metal) : profondeur testée et écrite pour que la boule reste devant.
                 if(objetTrip)for(const auto& o:sceneJeu.objets)if(int(o.pose.centre.w)==scene::ObjetTrip){
                     [enc setRenderPipelineState:objetTrip];[enc setDepthStencilState:verre];dessiner(o);

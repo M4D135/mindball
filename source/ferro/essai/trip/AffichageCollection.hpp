@@ -1,11 +1,13 @@
 // Le carnet : tout ce qu'on peut trouver, en six pages. Ce qui manque reste un point d'interrogation ; un clin d'œil caché donne un indice.
 // Ouvert depuis la pause ou la fin de la nuit. Inclus dans Menu.mm par AffichageTrip.hpp.
+#ifndef TRIP_TOILE_PORTABLE
 inline std::string minusculesTrip(const char* s){ // « L'ŒIL LENT » s'écrit « L'œil lent » : plus étroit, plus doux
     auto m=CFStringCreateMutable(nullptr,0);auto src=CFStringCreateWithCString(nullptr,s,kCFStringEncodingUTF8);CFStringAppend(m,src);CFRelease(src);
     CFStringLowercase(m,nullptr);
     if(CFStringGetLength(m)>0){auto tete=CFStringCreateMutable(nullptr,0);const UniChar u=CFStringGetCharacterAtIndex(m,0);CFStringAppendCharacters(tete,&u,1);CFStringUppercase(tete,nullptr);CFStringReplace(m,CFRangeMake(0,1),tete);CFRelease(tete);}
     char b[160]="";CFStringGetCString(m,b,sizeof b,kCFStringEncodingUTF8);CFRelease(m);return b;
 }
+#endif
 template<class Hit>
 void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
     const auto& l=jeutrip::livre();const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');const auto q=size_t(langue);

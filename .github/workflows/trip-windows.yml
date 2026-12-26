@@ -1,0 +1,112 @@
+name: Trip 0.2.2 sur Windows
+on:
+  push:
+    branches: [travail/couloir-trip-windows]
+permissions:
+  contents: read
+concurrency:
+  group: trip-controle-pc
+  cancel-in-progress: true
+jobs:
+  nuanceurs:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tester les 81 programmes avec le compilateur Direct3D 11
+        shell: pwsh
+        run: |
+          python source/ferro/windows/nuanceurs/convertir.py hlsl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw "SDK Windows introuvable" }
+          $fichiers = Get-Content hlsl/programmes.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($fichiers.Count -ne 81) { throw "Manifeste incomplet" }
+          $erreurs = 0
+          foreach ($nom in $fichiers.Keys) {
+            $p = $fichiers[$nom]
+            $messages = & $fxc.FullName /nologo /O1 /E $p.entree /T $p.profil /Fo essai.cso "hlsl/$nom" 2>&1
+            if ($LASTEXITCODE) {
+              Write-Host "ECHEC $nom"
+              $messages | Select-String 'error|fatal' | Select-Object -First 8 | ForEach-Object { Write-Host $_ }
+              $erreurs++
+            }
+          }
+          Write-Host "$($fichiers.Count - $erreurs) / $($fichiers.Count)"
+          if ($erreurs) { exit 1 }
+  compilation:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construire les ressources communes et le jeu
+        working-directory: source/ferro
+        run: |
+          set -euo pipefail
+          archive=llvm-mingw-20261215-ucrt-macos-universal.tar.xz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$archive" -o "$archive"
+          echo "b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c  $archive" | shasum -a 256 -c -
+          mkdir llvm
+          tar xf "$archive" -C llvm --strip-components=1
+          export PATH="$RUNNER_TEMP/llvm/bin:$PATH"
+          cd "$GITHUB_WORKSPACE/source/ferro"
+          rustup target add x86_64-pc-windows-gnu
+          bash essai/trip/construire.sh "$RUNNER_TEMP/mac"
+          bash windows/tester-hote.sh "$RUNNER_TEMP/mac"
+          bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/mac/Trip.app"
+          cd "$RUNNER_TEMP"
+          tar cf pc.tar Trip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: controle-intermediaire
+          path: ${{ runner.temp }}/pc.tar
+          retention-days: 1
+          if-no-files-found: error
+  direct3d:
+    needs: compilation
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: controle-intermediaire
+      - name: Démarrage, simulation, captures des trois mondes et d’une arène
+        shell: pwsh
+        run: |
+          tar xf pc.tar
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:TRIP_POSES_AVANCE = '12'
+          $env:TRIP_LANGUE = 'fr'
+          python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'], check=True, timeout=360)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content pilote/pilote.txt
+          python -c "import subprocess;subprocess.run(['Trip/Trip.exe','--poses','poses','sobre,prisme:3,dub:2,enfer:3,prisme:4+g0@4','640','360'], check=True, timeout=540)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Type -AssemblyName System.Drawing
+          $images = Get-ChildItem 'poses/*.png','pilote/*.png'
+          if ($images.Count -ne 6) { throw "Images absentes" }
+          foreach ($f in $images) {
+            $bmp = [System.Drawing.Bitmap]::new($f.FullName)
+            $palette = [System.Collections.Generic.HashSet[int]]::new()
+            for ($x = 0; $x -lt $bmp.Width; $x += 7) {
+              for ($y = 0; $y -lt $bmp.Height; $y += 7) {
+                [void]$palette.Add($bmp.GetPixel($x, $y).ToArgb())
+              }
+            }
+            $bmp.Dispose()
+            Write-Host "$($f.Name) $($palette.Count) couleurs échantillonnées"
+            if ($palette.Count -lt 40) { throw "Rendu vide" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vues-direct3d
+          path: |
+            poses/*.png
+            pilote/*.png
+          retention-days: 3
+          if-no-files-found: error

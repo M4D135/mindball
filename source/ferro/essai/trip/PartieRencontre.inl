@@ -77,6 +77,7 @@ void Partie::apresRencontreTrip()
     auto& t=Trip;auto& a=t.aventure;auto& e=trip::courant();auto& b=Simulation.etatEssai();auto& lois=Simulation.loisTrip();
     const auto m=monde();
     const float w=float(std::max(40.,m.X-BallRadius)),h=float(std::max(40.,m.Y-BallRadius)),demi=demiRaquette();
+    const bool enArene=a.occupe();
     const float plan=float(b.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const rencontre::Monde mo{float(m.X),float(m.Y),BallRadius*a.reglages.boule};
     const rencontre::Vitre v{float(b.Paddle.X*std::max(40.,m.X-demi)),float(-b.Paddle.Y*std::max(40.,m.Y-demi)),demi};
@@ -196,15 +197,34 @@ void Partie::apresRencontreTrip()
                 signaler(Signal::Rencontre,d.sorte,0,0,true);break;
             case D::Fini:{
                 b.ExtraBalls.Reset();
-                if(a.boss.fiche->salle){e.gardien=trip::Gardien::Attendu;break;} // le trip reprend où il en était
+                if(a.boss.fiche->salle){e.gardien=trip::Gardien::Attendu;break;}
                 if(!a.gagne){e.gardien=trip::Gardien::Fait;break;}
                 a.offre=bonus::proposer(a.bonus);a.choix=0.f;signaler(Signal::Butin,21,0,0); // deux charmes : on en garde un
                 for(int i=0;i<2;++i)if(auto* c=a.butin.creer(bt::kCharme+a.offre[size_t(i)],i?kCoteCharme:-kCoteCharme,0,1500,58,58,58)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-900;c->finit=.6f;}
                 break;}
             default:if(d.sorte==D::Blesse)++a.blessures;signaler(Signal::Rencontre,d.sorte,d.x,d.y);break;
         }
+        // Les salles n'ont plus de cloisons. Un tir passé derrière toutes
+        // les cibles sort du terrain. Les autres boules restent en jeu.
+        if(a.boss.phase==R::Joue&&!t.abri){
+            for(int i=b.ExtraBalls.Num()-1;i>=0;--i){
+                const auto& x=b.ExtraBalls[i];
+                if(x.BallDepth>kHorsArene&&x.BallDepthVelocity>0.f)b.ExtraBalls.RemoveAt(i);
+            }
+            if(!b.bServiceDiffere&&!b.bBallStuck&&b.BallDepth>kHorsArene&&b.BallDepthVelocity>0.f){
+                ++t.bilan.sortiesArene;
+                t.sansBoule=0.f;t.traces[0].vol=t.traces[1].vol=false;
+                if(!b.ExtraBalls.IsEmpty()){
+                    const auto x=b.ExtraBalls.Last();b.ExtraBalls.RemoveAt(b.ExtraBalls.Num()-1);
+                    b.Ball=x.Ball;b.BallVelocity=x.BallVelocity;b.BallSpin=x.BallSpin;
+                    b.BallDepth=x.BallDepth;b.BallDepthVelocity=x.BallDepthVelocity;
+                }else{
+                    b.bServiceDiffere=true;lois.attente=.18f;
+                }
+            }
+        }
         // La deuxième boule : perdue, elle revient quatre secondes plus tard.
-        if(a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue&&b.ExtraBalls.IsEmpty()&&q[0].la&&(a.deuxieme-=dt)<=0.f){a.deuxieme=4.f;bouleEnPlusTrip(1);}
+        if(a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue&&!b.bServiceDiffere&&b.ExtraBalls.IsEmpty()&&q[0].la&&(a.deuxieme-=dt)<=0.f){a.deuxieme=4.f;bouleEnPlusTrip(1);}
     }
 
     // Ce qui flotte vers lui.
@@ -247,6 +267,17 @@ void Partie::apresRencontreTrip()
     // Il s'envole, ou tout est perdu : le gardien n'attend pas.
     if(a.boss.phase==R::Fini&&(e.gardien!=trip::Gardien::La||a.boss.fiche->salle))a.boss.phase=R::Rien;
     if(plusRien){a.boss.phase=R::Rien;a.choix=-1.f;}
+
+    // Une salle ou un gardien évacue les deux secteurs. La remise
+    // en jeu attend la fin du choix de charme, pas la section suivante.
+    if(enArene&&!a.occupe()&&!plusRien&&e.phase==P::Montee){
+        remurerTrip();
+        b.ExtraBalls.Reset();
+        if(!b.bBallStuck){
+            b.bServiceDiffere=true;lois.attente=.18f;
+            t.traces[0].vol=t.traces[1].vol=false;
+        }
+    }
 
     // En vol : des ribambelles d'éclats à suivre des yeux et de la vitre.
     if(e.phase==P::Envol&&e.envol>.10f&&e.envol<.66f){

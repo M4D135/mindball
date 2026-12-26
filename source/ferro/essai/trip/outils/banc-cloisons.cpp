@@ -2,8 +2,8 @@
 //   . env.sh ; bancCloisons            (dix parties de trois minutes par pilote)
 //   "$O/banc-cloisons" [parties] [secondes] [détail]
 // Compte les renvois serrés (moins de 0,3 s après le précédent), les montées gagnées ainsi,
-// les fois où la boule entre dans la matière d'une cloison et les parties bloquées ; et ce que dit le
-// bord de l'ouverture pendant l'arrêt : chaud (la vitre), froid (la boule d'abord), ou rien.
+// les fois où la boule entre dans la matière d'une cloison et les parties bloquées.
+// Mesure les ouvertures et les percées du joueur pendant la partie.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -39,15 +39,15 @@ int main(int n, char** a) {
     for (auto pilote : {jeutrip::Pilote::DebutantSouris, jeutrip::Pilote::HabitueSouris}) for (int part : {100, 50}) {
         jeutrip::piloteChoisi() = pilote;
         int renvois = 0, serres = 0, courts = 0, montees = 0, rafale = 0, matiere = 0, bloquees = 0, franchies = 0, sommets = 0, finies = 0;
-        double arret = 0, arretMax = 0, total = 0, distance = 0, attente = 0, chaud = 0, froid = 0, muet = 0, muetMax = 0, eclatMin = 1e9;
-        int eclats = 0, repris = 0; // passages de la boule montrés ; arrêts de nouveau devant la même cloison après l'un d'eux
+        double arret = 0, arretMax = 0, total = 0, distance = 0, attente = 0;
+        int ouvertures=0,percees=0;
         for (int k = 0; k < parties; ++k) {
             Partie j{ERicocheyBareme::Ferro};
             j.demarrerTrip();
             auto& e = trip::courant();
             trip::recommencer(e);
             j.Trip.bilan.parties = 300 + k; // la main simulée change à chaque partie
-            double dernier = -9, ici = 0, sans = 0, eclat = -1e9, faceEclat = -1; int suite = 0; bool dans = false, bloquee = false; P phase = P::Sobre;
+            double dernier = -9, ici = 0; int suite = 0; bool dans = false, bloquee = false; P phase = P::Sobre;
             for (int i = 0; i < duree * 120; ++i) {
                 if (j.perdu()) { ++finies; break; }
                 const double t = i / 120.;
@@ -112,15 +112,9 @@ int main(int n, char** a) {
                 if (enJeu && (e.phase == P::Montee || e.phase == P::Sobre || e.phase == P::Penombre) && commande.bAdvance && s.Stage == section && (s.Travel - avant) * 120 < 5) {
                     arret += 1 / 120.; ici += 1 / 120.; arretMax = std::max(arretMax, ici);
                 } else ici = 0;
-                // Pendant l'arrêt, un repère à moitié allumé au moins dit pourquoi.
-                if (ici > 0) {
-                    (j.Trip.appel >= .5f ? chaud : j.Trip.appelBoule >= .5f ? froid : muet) += 1 / 120.;
-                    sans = std::max(j.Trip.appel, j.Trip.appelBoule) < .5f ? sans + 1 / 120. : 0;
-                    if (sans > muetMax && detail && int(sans * 120) % 12 == 0) std::printf("  sans repère : pilote %s partie %d à %.1f s depuis %.2f s, trajet %.0f, chaud %.2f froid %.2f guette %d phase %d\n", jeutrip::nomPilote(pilote), k, t, sans, s.Travel, j.Trip.appel, j.Trip.appelBoule, j.Trip.guette, int(e.phase));
-                    muetMax = std::max(muetMax, sans);
-                } else sans = 0;
-                if (j.Trip.passage > 0.f && j.Trip.passage < 1.5f / 120) { ++eclats; eclatMin = std::min(eclatMin, t - eclat); eclat = t; faceEclat = j.Trip.appelZ; }
-                else if (t - eclat < 5 && j.Trip.guette && std::abs(j.Trip.appelZ - faceEclat) < 1) { ++repris; faceEclat = -1; }
+                if(j.Trip.passage==0.f)++ouvertures;
+                if(j.Trip.percees>=3&&j.Trip.percees%3==0)
+                    for(const auto& v:j.evenements())if(v.Type==E::GatePass)++percees;
                 attente = std::max(attente, double(j.Trip.sansBoule));
                 if (!bloquee && ((s.bBallStuck && s.StuckHoldTime > 8) || j.Trip.sansBoule > 20 || ici > 60)) {
                     bloquee = true; ++bloquees;
@@ -134,8 +128,7 @@ int main(int n, char** a) {
             jeutrip::nomPilote(pilote), part, parties, duree, renvois, serres, courts, serres ? rafale + 1 : 0, montees, matiere, bloquees, sommets, finies);
         std::printf("    parcours : %.0f m, %d sections ; arrêté devant une cloison %.0f %% du temps, au plus %.1f s de suite ; plus longue attente de la boule %.1f s\n",
             distance / 100, franchies, 100 * arret / std::max(1., total), arretMax, attente);
-        std::printf("    pendant l'arrêt : bord chaud %.1f %% du temps de jeu, froid %.1f %%, sans aucun repère %.2f %% (au plus %.2f s de suite) ; boule passée montrée %d fois (jamais à moins de %.1f s de la précédente), %d fois suivie d'un nouvel arrêt à la même cloison\n",
-            100 * chaud / total, 100 * froid / total, 100 * muet / total, muetMax, eclats, eclats > 1 ? eclatMin : 0., repris);
+        std::printf("    %d ouvertures signalées, %d séries de trois passages\n",ouvertures,percees);
         code |= matiere || bloquees;
     }
     return code;

@@ -56,10 +56,10 @@ inline void imprimerBilan(const Etat& t,int scenario,double secondes,int images,
         double(b.rythmeMin),double(b.rythmeMax),double(b.vitesseMin>1e8f?0.f:b.vitesseMin),double(b.vitesseMax),
         b.vitresMax,b.contactsGenes,b.rebondsCloison,b.parties,images,msImage);
     const unsigned boules=b.renvois+b.rates;
-    std::printf("pilote %s : %u boules sur %u renvoyées (%.1f %%), %.1f renvois par minute, plus longue attente de la boule %.1f s ; départ : boule %.0f cm/s, vitre %.0f cm, angle %.0f %%, fond %.0f cm\n",
+    std::printf("pilote %s : %u boules sur %u renvoyées (%.1f %%), %.1f renvois par minute, plus longue attente de la boule %.1f s ; départ : boule %.0f cm/s, vitre %.0f cm, angle %.0f %%\n",
         nomPilote(piloteChoisi()),b.renvois,boules,boules?100.*b.renvois/boules:0.,secondes>0?60.*b.renvois/secondes:0.,double(b.attenteMax),
-        double(kDepart.vitesse),double(kDepart.vitre),double(kDepart.angle*100.f),double(kFond));
-    std::printf("demi-tours au loin : %u sur un mur, %u sur un obstacle, %u sur le voile ; obstacles cassés %u\n",b.toursMur,b.toursObstacle,b.toursVoile,b.casses);
+        double(kDepart.vitesse),double(kDepart.vitre),double(kDepart.angle*100.f));
+    std::printf("demi-tours au loin : %u sur un mur, %u sur un obstacle, %u tirs sortis de l’arène ; obstacles cassés %u\n",b.toursMur,b.toursObstacle,b.sortiesArene,b.casses);
     const double moyenne=b.allurePas?b.allureSomme/double(b.allurePas):0.;
     std::printf("mesures {\"scenario\":\"%s\",\"pilote\":\"%s\",\"duree\":%.0f,\"vols\":[",
         nomScenario(scenario),nomPilote(piloteChoisi()),secondes);

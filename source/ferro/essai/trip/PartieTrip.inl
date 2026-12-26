@@ -50,7 +50,7 @@ bool Partie::demarrerTrip(bool encore)
     Simulation.Reset("RICOCHEY-TRIP",ERicocheyRunMode::Infinite,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     auto& lois=Simulation.loisTrip();
-    lois={};lois.actif=true;lois.fond=Trip.fond;lois.tenue=kTenueDepart;lois.palier=kPalier;
+    lois={};lois.actif=true;lois.tenue=kTenueDepart;lois.palier=kPalier;
     lois.vitesse=Trip.vitesse;lois.vitre=kDepart.vitre;lois.angle=kDepart.angle;
     Simulation.ResetStage(kPremiere,false);
     // La boule attend sur la vitre ; le premier objet est déjà en route.
@@ -129,7 +129,6 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     auto& lois=Simulation.loisTrip();
     const float elan=jeutrip::elanVoyages(e.voyages);
     Trip.vitesse=jeutrip::kDepart.vitesse*elan;
-    Trip.fond=jeutrip::kFond*elan;
     lois.vitesse=Trip.vitesse;
     lois.rythme=trip::facteurBoule(e);
     if(Trip.prise>=0.f){ // il vient de prendre un objet : le temps s'étire, sans que la boule partie devant ne revienne sur lui
@@ -138,7 +137,6 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     }
     lois.vitres=trip::vitres(e);
     lois.abri=Trip.abri;
-    lois.fond=fondTrip();
     const bool vite=commandes.bAdvance||commandes.bBoost;
     commandes.bBoost=false; // hors de son corps : pas de vaisseau, donc pas de poussée
     if(trip::horsJeu(e)){
@@ -161,34 +159,17 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     }else{
         const bool ruee=Trip.ruee>0.f;
         float c=!Trip.lancee?0.f:ruee?jeutrip::kRuee:vite?jeutrip::kAvanceVite:jeutrip::kAvance;
+        // Un tir bien placé traverse plusieurs cloisons : le couloir défile
+        // alors plus vite pour garder le prochain obstacle à portée de vue.
+        if(Trip.lancee&&!ruee&&!vite&&!Trip.aventure.occupe()){
+            const float u=FRicocheySimulation::LoisTrip::suivi(etat().BallDepth);
+            c+=(jeutrip::kAvanceVite-c)*u*u*(3.f-2.f*u);
+        }
         if(e.genre==trip::Genre::Dub)c*=.5f*(1.f+trip::facteurBoule(e));
         lois.croisiere=c;
         lois.acceleration=ruee&&etat().Speed<c?jeutrip::kPousse:jeutrip::kReprend;
         commandes.bAdvance=etat().bBallStuck&&vite;
     }
-}
-
-// Où la boule fait demi-tour quand rien ne l'arrête : au voile, à Trip.fond. Un mur juste derrière lui le remplace :
-// le voile recule jusqu'à la face du mur, y ferme l'ouverture, et c'est le mur qui renvoie la boule.
-// Toujours continu quand le joueur avance ; ignore les murs déjà en train de s'ouvrir.
-float Partie::fondTrip() const
-{
-    using namespace jeutrip;
-    if(Trip.abri||trip::horsJeu(trip::courant()))return Trip.fond;
-    double proche=1e9;
-    struct Tranche { const FRicocheyStageData* niveau; double origine; uint64 sec; };
-    const Tranche tranches[]={{&stage(),0.,PositionInfini},{suivant(),double(stage().Span),PositionInfini+1}};
-    for(const auto& tr:tranches){
-        if(!tr.niveau)continue;
-        for(int i=0;i<tr.niveau->Gates.Num();++i){
-            if(murOuvert(Trip,tr.sec*64ULL+uint64(i)+1ULL))continue;
-            const double d=tr.origine+tr.niveau->Gates[i].Z-BallRadius-etat().Travel-Trip.fond;
-            if(d>0.)proche=std::min(proche,d);
-        }
-    }
-    if(proche>=2.*kFondMur)return Trip.fond;
-    const float x=float(proche),part=x<=kFondMur?1.f:2.f-x/kFondMur;
-    return Trip.fond+part*(x+std::min(10.f,x)); // dix centimètres dans l'ouverture : la boule touche le mur avant le voile
 }
 
 // Un choc replace la boule contre la face touchée : entre deux obstacles voisins, elle pouvait ainsi changer de côté
@@ -372,6 +353,15 @@ void Partie::apresPasTrip()
     // 1. La règle : un vrai renvoi fait monter, un raté défait.
     for(const auto& ev:evenements()){
         const float x=float(ev.Ball.X)*w,y=-float(ev.Ball.Y)*h;
+        if(ev.Type==E::PaddleCatch||ev.Type==E::PaddleMiss)t.percees=0;
+        // Récompenser le tir à travers les vraies ouvertures sans simuler
+        // un renvoi de raquette. Le troisième passage lâche une trouvaille.
+        if(ev.Type==E::GatePass&&ev.Depth>kOuvrePres&&s.BallDepthVelocity>0.f&&
+           !t.abri&&!t.aventure.occupe()&&!t.ouvrir&&!trip::horsJeu(e)){
+            ++t.percees;
+            trip::elancer(e,t.percees==1?.065f:.12f);
+            if(t.percees%3==0)trouvailleTrip(x,y,float(s.Travel)+s.BallDepth,true);
+        }
         if(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi){
             const bool change=trip::renvoi(e,x,y,plan);
             ++t.bilan.renvois;
@@ -418,17 +408,12 @@ void Partie::apresPasTrip()
             const float v=std::abs(trace.z-t.traces[0].z)/dt;
             if(v>50.f&&v<4000.f){t.bilan.vitesseMin=std::min(t.bilan.vitesseMin,v);t.bilan.vitesseMax=std::max(t.bilan.vitesseMax,v);}
         }
-        // Où la boule fait demi-tour au loin, sur le vide ou sur une cloison.
+        // Où la boule fait demi-tour au loin, après une collision.
         if(t.tour.age>=0.f)t.tour.age=t.tour.age>3.f?-1.f:t.tour.age+dt;
         if(vol&&t.traces[0].vol&&t.traces[1].vol&&trace.z<t.traces[0].z-1.f&&t.traces[0].z>t.traces[1].z&&s.BallDepth>200.f)
             t.tour={t.traces[0].x,t.traces[0].y,t.traces[0].z,0.f};
-        // Sur quoi : un mur, un obstacle, ou le voile, qui garde la marque du choc.
-        if(t.voile.age>=0.f)t.voile.age=t.voile.age>kVoileCalme?-1.f:t.voile.age+dt;
         bool mur=false,solide=false;
         for(const auto& c:contactsVisuels())(c.genre==ContactVisuel::Porte?mur:solide)=true;
-        for(const auto& ev:evenements())if(ev.Type==E::FarBounce&&!mur&&!solide){
-            t.voile.x=float(ev.Ball.X)*w;t.voile.y=-float(ev.Ball.Y)*h;t.voile.age=0.f;++t.voile.chocs;++t.bilan.toursVoile;
-        }
         // Un obstacle qui éclate laisse passer la boule : il ne compte que si elle repart dans l'autre sens.
         const float avant=t.traces[0].vol&&t.traces[1].vol?t.traces[0].z-t.traces[1].z:0.f;
         t.bilan.toursMur+=mur;t.bilan.toursObstacle+=solide&&avant*float(s.BallDepthVelocity)<0.f;
@@ -510,7 +495,7 @@ void Partie::apresPasTrip()
     if(e.voyages>voyagesAvant){
         ++t.bilan.voyages;
         const float elan=elanVoyages(e.voyages);
-        t.vitesse=kDepart.vitesse*elan;t.fond=kFond*elan;
+        t.vitesse=kDepart.vitesse*elan;
         Simulation.loisTrip().vitesse=t.vitesse;
     }
     if(e.phase==P::Montee&&t.phase!=P::Envol&&e.palier!=palierAvant)
@@ -518,7 +503,7 @@ void Partie::apresPasTrip()
 
     // 4. L'envol : le couloir s'ouvre, la boule part devant, à l'abri.
     if(e.phase==P::Envol&&t.phase!=P::Envol){
-        t.abri=true;t.abriProfondeur=std::max(1.f,s.BallDepth);
+        t.percees=0;t.abri=true;t.abriProfondeur=std::max(1.f,s.BallDepth);
         t.ouvrir=true;t.ouverture=1.f;
         t.ruee=0.f;t.choixVol=false;t.objets={};t.anneaux={};t.guirlande=0;t.prochainAnneau=std::max(t.prochainAnneau,1.5f);t.refermer=-1.f;t.pose=-1.f;t.prise=-1.f;
         t.bilan.vols.push_back(float(t.temps));t.bilan.genres.push_back(int(e.genre));
@@ -576,7 +561,7 @@ void Partie::apresPasTrip()
             b.bServiceDiffere=t.abriProfondeur>=kAbriLoin; // trop loin : plus montrée
         }else if(t.pose>=0.f){
             t.pose+=dt;
-            const float arrivee=std::max(300.f,t.fond-20.f);
+            const float arrivee=kPosePres*elanVoyages(e.voyages);
             if(t.pose<kPoseBoule){
                 // Descente du ciel jusqu'au fond, en arrivant exactement à kRetourBoule.
                 const float u=t.pose/kPoseBoule,d=kPoseLoin-arrivee,v1=kRetourBoule*kPoseBoule;
@@ -643,7 +628,11 @@ void Partie::apresPasTrip()
                 for(const auto& c:contactsVisuels())
                     if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle)
                         touche=true;
-                if(touche||base+sd.Gates[i].Z-plan<seuil)
+                // La boule a franchi la cloison entière : le champ est libre
+                // derrière elle, pas de ping-pong au dos de la porte.
+                const bool franchie=!s.bServiceDiffere&&!s.bBallStuck&&
+                    s.Travel+s.BallDepth>base+sd.Gates[i].Z+sd.Gates[i].Thickness+BallRadius;
+                if(franchie||touche||base+sd.Gates[i].Z-plan<seuil)
                     ouvrirMur(sd.Gates[i],cle,base+sd.Gates[i].Z,touche);
             }
         }
@@ -654,7 +643,12 @@ void Partie::apresPasTrip()
             FRicocheyStageData* sd=sec==PositionInfini?&LevelPack.Stage(CurrentStageIndex):
                 sec==PositionInfini+1?&LevelPack.Stage(1-CurrentStageIndex):nullptr;
             if(!sd||!sd->Gates.IsValidIndex(idx))continue;
-            mu.age=std::min(kOuvreEn,mu.age+dt);
+            // Une accélération peut faire parcourir les derniers mètres
+            // avant la fin de l'animation. La baie doit être dégagée quand
+            // la vitre arrive, y compris si un sprint débute contre le mur.
+            const float distance=sd->Gates[idx].Z+(sec==PositionInfini?0.f:stage().Span)-plan;
+            const float ouverture=std::clamp((kOuvrePres-distance)/(kOuvrePres-125.f),0.f,1.f);
+            mu.age=std::min(kOuvreEn,std::max(mu.age+dt,kOuvreEn*ouverture));
             const float u=mu.age/kOuvreEn,l=u*u*(3.f-2.f*u);
             const float cible=std::pow(mu.but,l);
             const float k=cible/std::max(1.f,mu.facteur);
@@ -779,6 +773,32 @@ void Partie::apresPasTrip()
         }
     }
 
+    // Au raccord entre deux briques, une seule normale décide du rebond.
+    // Si la sphère touche en même temps une autre brique, celle-ci se
+    // brise sur place, sans deuxième inversion. Traiter aussi l'atterrissage
+    // et le service qui démarrent parfois dans l'épaisseur d'un solide.
+    if(!t.abri&&!s.bServiceDiffere&&!s.bBallStuck&&!trip::horsJeu(e)){
+        const auto contacts=[&](const FRicocheyStageData& section,double base,auto& casses,auto& vies){
+            if(casses.Num()!=section.Obstacles.Num()||vies.Num()!=casses.Num())return;
+            for(int i=0;i<casses.Num();++i){
+                const auto& o=section.Obstacles[i];
+                if(casses[i]||!o.bBreakable)continue;
+                const auto recouvre=[&](const auto& balle){
+                    const double z=s.Travel+balle.BallDepth-base;
+                    if(z<o.Z||z>o.Z+o.Depth)return false;
+                    const FVector2D xy{balle.Ball.X*w,-balle.Ball.Y*h};
+                    return FRicocheyLevelPack::ObstacleContainsBall(o,xy,temps(),m,BallRadius);
+                };
+                if(!recouvre(s)&&std::none_of(s.ExtraBalls.begin(),s.ExtraBalls.end(),recouvre))continue;
+                casses[i]=true;vies[i]=0;
+                const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
+                eclaterTrip(float(q.X),float(q.Y),float(base+o.Z),o.Width,o.Height,o.Depth);
+            }
+        };
+        contacts(stage(),0.,ObstacleBrokenStates,ObstacleHitPoints);
+        if(const auto* suite=suivant();suite&&Apercu.indice==indiceSuivant())
+            contacts(*suite,stage().Span,Apercu.Casses,Apercu.Vies);
+    }
     // La boule posée sur la vitre a besoin de sa place : un obstacle collé devant elle, ou sur l'axe du regard, éclate aussi.
     const float devant=s.bBallStuck||s.bServiceDiffere?2.f*BallRadius+4.f:0.f;
     if(!t.abri&&!trip::horsJeu(e)&&ObstacleBrokenStates.Num()==stage().Obstacles.Num())
@@ -792,13 +812,6 @@ void Partie::apresPasTrip()
             ObstacleBrokenStates[i]=true;ObstacleHitPoints[i]=0;
             eclaterTrip(float(q.X),float(q.Y),o.Z,o.Width,o.Height,o.Depth);
         }
-
-    // Le voile : là où la boule fera demi-tour, tendu dès qu'on joue.
-    {
-        const bool tendu=!t.abri&&!trip::horsJeu(e)&&e.phase!=P::Envol&&e.phase!=P::Retour;
-        t.voile.presence=std::clamp(t.voile.presence+(tendu?dt/kVoileVient:-dt/kVoilePart),0.f,1.f);
-        if(tendu)t.voile.z=float(s.Travel)+Simulation.loisTrip().fond+BallRadius;
-    }
 
     // Les vitres jumelles : actives dès qu'elles existent, mais leur image vient en fondu.
     for(int i=0;i<3;++i){
@@ -818,9 +831,12 @@ void Partie::apresPasTrip()
             else bilan.nuApres+=dt;
         }
     }
-    // Plus long temps sans que la boule revienne à la vitre (renvoi ou raté).
-    bool boule=t.abri||t.pose>=0.f||e.phase==P::Envol||e.phase==P::Retour||trip::horsJeu(e);
-    for(const auto& ev:evenements())boule=boule||ev.Type==E::PaddleMiss||(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi);
+    // Une boule collée est aussi revenue à la vitre, même sans renvoi immédiat.
+    bool boule=s.bBallStuck||t.abri||t.pose>=0.f||e.phase==P::Envol||e.phase==P::Retour||trip::horsJeu(e);
+    // Une boule rattrapée par le filet a elle aussi atteint le plan du
+    // joueur. Ne pas lui attribuer le point d'un vrai coup de raquette.
+    for(const auto& ev:evenements())boule=boule||ev.Type==E::PaddleMiss||
+        (ev.Type==E::PaddleCatch&&ev.bVraiRenvoi)||(ev.Type==E::WallBounce&&(ev.Aux==4||ev.Aux==5));
     t.sansBoule=boule?0.f:t.sansBoule+dt;
     bilan.attenteMax=std::max(bilan.attenteMax,t.sansBoule);
     bilan.contactsGenes+=unsigned(Simulation.loisTrip().contactsGenes);
@@ -977,10 +993,8 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
         if(o.genre==G::Aucun||o.passe||(paire&&o.genre!=prefere))continue;
         if(!voulu||o.z<voulu->z)voulu=&o;
     }
-    // Quand la boule sera là : elle revient, ou elle va d'abord jusqu'au fond.
-    const float allure=std::max(1.f,s.BallDepthVelocity>0.f?s.BallDepthVelocity*rythme:-relative);
-    const float tBoule=!vol?1.e9f:revient?s.BallDepth/std::max(1.f,-relative):
-        (t.fond-s.BallDepth)/std::max(1.f,relative)+t.fond/allure;
+    // Aucun retour prévisible avant un véritable choc.
+    const float tBoule=vol&&revient?s.BallDepth/std::max(1.f,-relative):1.e9f;
     int cible=0;
     if(voulu){
         const float tObjet=(voulu->z-plan)/std::max(1.f,voulu->vitesse);

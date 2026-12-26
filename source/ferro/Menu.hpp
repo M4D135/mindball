@@ -1,5 +1,7 @@
 #pragma once
+#ifdef __APPLE__
 #include <CoreGraphics/CoreGraphics.h>
+#endif
 #include "ConsigneVoyage.hpp"
 #include "RouteVoyage.hpp"
 #include <array>
@@ -67,6 +69,7 @@ struct Etat {
         return y<-.55?1:y>.55?-1:0;
     }
 };
+#ifdef __APPLE__
 class Menu {
 public:
     // Coordonnées logiques, en points, (0,0) en haut à gauche.
@@ -104,4 +107,5 @@ private:
     float impact = 0, danger = 0, victoire = 0;
     double horloge = 0, debutStage = -2, debutScore = -1, debutCombo = -1, debutParfait = -1, score = 0;
 };
+#endif
 }

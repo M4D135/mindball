@@ -1,7 +1,9 @@
 // L'avertissement avant de jouer : le texte, sa version, et dans quelle langue le montrer. Dessin : AffichageTrip.hpp ;
 // entrées : VueTrip.mm. Inclus par l'affichage et par la vue du jeu.
 #pragma once
+#ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#endif
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -42,15 +44,18 @@ inline constexpr std::array<Texte, 3> kTextes{{
      "Jugar", "Jugar en modo Confort", "menos destellos y movimiento, escenas oscuras suavizadas", "Volver"},
 }};
 
-// La première langue de macOS : 0 français, 1 anglais, 2 espagnol, comme FRicocheyUserSettings. Toute autre : anglais.
+// La première langue du système : 0 français, 1 anglais, 2 espagnol, comme FRicocheyUserSettings. Toute autre : anglais.
 // TRIP_LANGUE=fr, en ou es : pour les photos.
-inline int langue() {
+inline int langue(const char* langueSysteme = nullptr) {
     char code[16] = "en";
     if (const char* v = std::getenv("TRIP_LANGUE")) std::snprintf(code, sizeof code, "%s", v);
+    else if (langueSysteme) std::snprintf(code, sizeof code, "%s", langueSysteme);
+#ifdef __APPLE__
     else if (CFArrayRef langues = CFLocaleCopyPreferredLanguages()) {
         if (CFArrayGetCount(langues) > 0) CFStringGetCString(CFStringRef(CFArrayGetValueAtIndex(langues, 0)), code, sizeof code, kCFStringEncodingUTF8);
         CFRelease(langues);
     }
+#endif
     const auto est = [&](char a, char b) { return code[0] == a && code[1] == b && (!code[2] || code[2] == '-' || code[2] == '_'); };
     return est('f', 'r') ? 0 : est('e', 's') ? 2 : 1;
 }

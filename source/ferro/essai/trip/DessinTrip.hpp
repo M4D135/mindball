@@ -8,6 +8,29 @@
 #include <array>
 
 namespace jeutrip {
+// Les montants poussent vers l’extérieur. Le verre, la position du
+// joueur et la surface de collision restent rigoureusement immobiles.
+inline void accorderCadre(scene::Scene& sc,float basses,float phase,bool actif){
+    const float b=actif?std::clamp(basses,0.f,1.f):0.f;
+    const float d=b*(1.52f+.44f*std::cos(phase*18.849556f));
+    // Les jumelles et les anneaux lumineux utilisent la même matière
+    // que le cadre. Seuls les quatre rails de la vitre principale vibrent.
+    const auto verre=std::find_if(sc.objets.begin(),sc.objets.end(),[](const auto& o){
+        return int(o.pose.centre.w)==scene::Verre;
+    });
+    if(verre-sc.objets.begin()<4||verre==sc.objets.end())return;
+    for(auto i=verre-4;i!=verre;++i){
+        auto& p=i->pose;
+        if(int(p.centre.w)!=scene::Cadre||i->forme!=scene::Bloc)continue;
+        const bool debout=p.taille.y>p.taille.x;
+        float& axe=debout?p.centre.x:p.centre.y;
+        const float vitre=debout?sc.reflet.raquette.x:sc.reflet.raquette.y;
+        axe+=std::copysign(.5f*d,axe-vitre);
+        p.taille.x+=debout?d:2.f*d;
+        p.taille.y+=debout?2.f*d:d;
+        p.matiere.z=1.f;p.matiere.w=b;
+    }
+}
 inline void dessiner(scene::Scene& sc,const Partie& jeu){
     using namespace scene;
     if(!jeu.enTrip())return;
@@ -34,9 +57,6 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
         const float g=m.taille*.173f+m.vx*.0131f;
         p.ouvertures[0].cadre={float(formes[m.forme]),g-std::floor(g),1,0};
     }
-    // Le voile, là où la boule fait demi-tour.
-    if(t.voile.presence>.002f)
-        sc.poser(Bloc,RideauTrip,{0,0,t.voile.z},{2.f*sc.vue.monde.x,2.f*sc.vue.monde.y,.5f},{1,1,1,.5f},secteur(t.voile.z));
     // Dans la nuit d'Enfer le verre de la vitre ne luit plus : il cacherait ce qui vient.
     // Son cadre reste clair.
     if(const float k=trip::courant().nuit;k>.001f)
@@ -213,8 +233,7 @@ namespace imagetrip {
 // Les deux prochaines cloisons devant l'œil, pour les nuanceurs : ouverture telle que dessinée.
 // jeu : ce que dit le bord de l'ouverture de la cloison qui arrête le joueur (jeutrip::reperer).
 inline void cloisons(Tampon& t,const scene::Scene& sc,const jeutrip::Etat& jeu){
-    t.rideau[0]=jeu.voile.z;t.rideau[1]=jeu.voile.presence;t.rideau[2]=jeu.voile.age;t.rideau[3]=float(jeu.voile.chocs%64);
-    t.choc[0]=jeu.voile.x;t.choc[1]=jeu.voile.y;t.choc[2]=jeu.allure;
+    t.choc[2]=jeu.allure;
     int m=0;
     for(const auto& o:sc.objets){
         const auto& p=o.pose;

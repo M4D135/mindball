@@ -156,7 +156,7 @@
     imagetrip::battementImpose().reset();
     imagetrip::astralImpose().reset();
     trip::recommencer(trip::courant());
-    printf("%d poses, image de %.0f × %.0f, pas %lld de la simulation, distance %.0f cm ; boule à %.0f cm, voile à %.0f cm, son dernier choc il y a %.2f s (négatif : aucun)\n",numero,
-        largeur,hauteur,(long long)partie.etat().Tick,partie.etat().Travel,partie.etat().BallDepth,partie.jeuTrip().voile.z-partie.etat().Travel,partie.jeuTrip().voile.age);
+    printf("%d poses, image de %.0f × %.0f, pas %lld de la simulation, distance %.0f cm ; boule à %.0f cm\n",numero,
+        largeur,hauteur,(long long)partie.etat().Tick,partie.etat().Travel,partie.etat().BallDepth);
     return 0;
 }

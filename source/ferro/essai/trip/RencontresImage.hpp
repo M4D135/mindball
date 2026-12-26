@@ -1,7 +1,9 @@
 // Le dessin des rencontres : un petit nuanceur par rencontre, compilé d'un autre fil dès qu'on sait laquelle vient (Rencontres.metal).
 // Sert au jeu et à l'atelier (outils/atelier-rencontre.mm).
 #pragma once
+#if defined(__APPLE__) && defined(__OBJC__)
 #import <Metal/Metal.h>
+#endif
 #include "rencontres/Toutes.hpp"
 #include <atomic>
 #include <cstdio>
@@ -12,6 +14,36 @@ namespace rencontre {
 struct alignas(16) CibleVue { float centre[4], taille[4], etat[4], suite[4], plus[4]; };
 struct alignas(16) SceneVue { float projection[4], oeil[4], boule[4], vitre[4], jeu[4], cle[4], ciel[4], reglages[4]; };
 
+using CiblesVue = std::array<CibleVue, kCibles + 1>;
+static_assert(sizeof(CibleVue)==80 && sizeof(SceneVue)==128);
+
+// Paquet commun au dessin Metal et Direct3D. Les boîtes sont ordonnées de la
+// même façon, y compris le décor plein écran d'une salle et le fond du gardien.
+inline int preparerCibles(const Rencontre& r, SceneVue& s, float x0, float y0, float z0, CiblesVue& t) {
+    if (!r.active()) return 0;
+    const float v = venue(r); if (v <= .001f) return 0;
+    std::array<int, kCibles> ordre{}; int n = 0;
+    for (int i = 0; i < kCibles; ++i) { const auto& c = r.cibles[size_t(i)]; if (c.genre && !c.cachee && c.genre != kCadeau) ordre[size_t(n++)] = i; }
+    if (!n) return 0;
+    std::sort(ordre.begin(), ordre.begin() + n, [&](int a, int b) { return r.cibles[size_t(a)].z > r.cibles[size_t(b)].z; }); // du fond vers l'œil : les contours doux se fondent
+    for (int i = 0; i < n; ++i) {
+        const auto& c = r.cibles[size_t(ordre[size_t(i)])]; const float graine = float((ordre[size_t(i)] * 37 + 11) % 97) / 97.f;
+        t[size_t(i)] = {{x0 + c.x, y0 + c.y, z0 + c.z + (c.danger || c.renvoyee ? 0.f : (1.f - v) * 2600.f), float(c.genre)}, {c.lx, c.ly, c.lz, c.marge}, {c.a, c.b, c.c, c.d},
+            {c.age, c.choc, c.mort < 0 ? -1.f : std::min(1.f, c.mort / std::max(.05f, c.finit)), c.tour * .01745329f}, {float(c.vies) / float(std::max(1, c.toutes)), graine, 0, 0}};
+    }
+    if (r.fiche->salle && r.quoi != kButin) { // une salle d'arcade a son décor : une boîte qui couvre tout le couloir (decor, dans son fichier)
+        for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
+        const float la = r.phase == Rencontre::Gagne ? 1.f - detail::lisse((r.depuis - 1.1f) / .9f) : v;
+        t[0] = {{x0, y0, z0 + 170.f, 98.f}, {s.reglages[1] - 3.f, s.reglages[2] - 3.f, 770.f, 0}, {std::fmod(z0, 8192.f), float(r.points), float(r.fiche->but), r.p[0]}, {r.temps, 9, -1, 0}, {la, 0, 0, 0}}; ++n;
+    } else if (s.reglages[3] > 0 && r.quoi != kButin) { // un fond sombre derrière le gardien : il se détache comme sur une scène
+        for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
+        t[0] = {{x0, y0, z0 + 940.f, 99.f}, {s.reglages[1], s.reglages[2], 1.f, 0}, {}, {0, 9, -1, 0}, {1, 0, 0, 0}}; ++n;
+    }
+    s.jeu[0] = float(r.phase); s.jeu[1] = r.vie(); s.jeu[2] = v; s.jeu[3] = float(r.rang);
+    return n;
+}
+
+#if defined(__APPLE__) && defined(__OBJC__)
 class Dessins {
 public:
     void ouvrir(id<MTLDevice> g, NSUInteger e, NSString* d) { gpu = g; echantillons = e; dossier = d; } // d : où chercher d'abord (essais), ou nul
@@ -45,25 +77,9 @@ public:
     // enc : la passe de l'image, avec sa profondeur. x0, y0, z0 : le centre du couloir au plan de la vitre, dans le repère de l'image.
     void dessiner(id<MTLRenderCommandEncoder> enc, const Rencontre& r, SceneVue s, float x0, float y0, float z0) const {
         if (!r.active() || !pret(r.quoi)) return;
-        const float v = venue(r); if (v <= .001f) return;
-        std::array<CibleVue, kCibles + 1> t; std::array<int, kCibles> ordre{}; int n = 0;
-        for (int i = 0; i < kCibles; ++i) { const auto& c = r.cibles[size_t(i)]; if (c.genre && !c.cachee && c.genre != kCadeau) ordre[size_t(n++)] = i; }
+        CiblesVue t;
+        const int n = preparerCibles(r, s, x0, y0, z0, t);
         if (!n) return;
-        std::sort(ordre.begin(), ordre.begin() + n, [&](int a, int b) { return r.cibles[size_t(a)].z > r.cibles[size_t(b)].z; }); // du fond vers l'œil : les contours doux se fondent
-        for (int i = 0; i < n; ++i) {
-            const auto& c = r.cibles[size_t(ordre[size_t(i)])]; const float graine = float((ordre[size_t(i)] * 37 + 11) % 97) / 97.f;
-            t[size_t(i)] = {{x0 + c.x, y0 + c.y, z0 + c.z + (c.danger || c.renvoyee ? 0.f : (1.f - v) * 2600.f), float(c.genre)}, {c.lx, c.ly, c.lz, c.marge}, {c.a, c.b, c.c, c.d},
-                {c.age, c.choc, c.mort < 0 ? -1.f : std::min(1.f, c.mort / std::max(.05f, c.finit)), c.tour * .01745329f}, {float(c.vies) / float(std::max(1, c.toutes)), graine, 0, 0}};
-        }
-        if (r.fiche->salle && r.quoi != kButin) { // une salle d'arcade a son décor : une boîte qui couvre tout le couloir (decor, dans son fichier)
-            for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
-            const float la = r.phase == Rencontre::Gagne ? 1.f - detail::lisse((r.depuis - 1.1f) / .9f) : v;
-            t[0] = {{x0, y0, z0 + 170.f, 98.f}, {s.reglages[1] - 3.f, s.reglages[2] - 3.f, 770.f, 0}, {std::fmod(z0, 8192.f), float(r.points), float(r.fiche->but), r.p[0]}, {r.temps, 9, -1, 0}, {la, 0, 0, 0}}; ++n;
-        } else if (s.reglages[3] > 0 && r.quoi != kButin) { // un fond sombre derrière le gardien : il se détache comme sur une scène
-            for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
-            t[0] = {{x0, y0, z0 + 940.f, 99.f}, {s.reglages[1], s.reglages[2], 1.f, 0}, {}, {0, 9, -1, 0}, {1, 0, 0, 0}}; ++n;
-        }
-        s.jeu[0] = float(r.phase); s.jeu[1] = r.vie(); s.jeu[2] = v; s.jeu[3] = float(r.rang);
         [enc setRenderPipelineState:programmes[size_t(r.quoi)]];
         [enc setVertexBytes:&s length:sizeof s atIndex:0]; [enc setFragmentBytes:&s length:sizeof s atIndex:0];
         const size_t taille = sizeof(CibleVue) * size_t(n); // au-delà de 4 Ko, setBytes est refusé : par paquets
@@ -87,4 +103,5 @@ private:
     std::array<id<MTLRenderPipelineState>, kNombre> programmes{};
 };
 inline Dessins& dessins() { static Dessins d; return d; }
+#endif
 }

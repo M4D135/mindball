@@ -70,10 +70,49 @@ inline constexpr NoteRoots kMelodicaRoots[4][4] = {
     {{2, 29, 2.7f, .92f, .32f}, {6, 26, 2.1f, .82f, .28f}, {8, 22, 4.8f, .90f, .82f}, {-1, 0, 0, 0, 0}}};
 
 // ---------------- Prisme ----------------
-inline constexpr int8_t kMotifA[8] = {0, 2, 1, 3, 2, 4, 3, 2};                         // croches
+// Croches (-1 laisse résonner la précédente). La seconde main occupe les
+// espaces du chant, puis retrouve ses seize doubles croches quand il se tait.
+inline constexpr int8_t kMotifA[4][8] = {
+    {0, 2, 1, 3, 2, 4, 3, 2}, {3, 2, 0, -1, 1, 2, 4, -1},
+    {0, -1, 1, 2, -1, 3, 2, 1}, {0, 3, 0, 4, 0, 3, 2, 4}
+};
+inline constexpr uint16_t kReponsePrisme[4] = {0xaaaa, 0xe8e8, 0x9292, 0xbaba};
 inline constexpr int8_t kMotifB[16] = {4, 3, 2, 3, 4, 5, 4, 3, 2, 3, 4, 5, 6, 5, 4, 3}; // doubles croches
 inline constexpr int8_t kChantA[4] = {38, 34, 41, 36}; // neuvième de l'accord, tenue
 inline constexpr int8_t kChantB[4] = {43, 39, 34, 41}; // quinte, en réponse
+
+// Chants des lieux. Appel et réponse sur deux mesures. La hauteur est un
+// degré de gamme(), donc la phrase peut commencer sur n'importe quel accord.
+// Un appui long peut vivre seul avant que les notes de passage n'arrivent.
+struct NoteLieu { int8_t caseDebut, degre, cases; };
+inline constexpr NoteLieu kChantPrisme[4][8] = {
+    // Palais de cristal : quinte ascendante et retombée en escalier.
+    {{0, 5, 5}, {6, 8, 3}, {9, 9, 2}, {12, 8, 4}, {17, 7, 5}, {23, 6, 2}, {26, 5, 5}},
+    // Récif : deux vagues décalées, la seconde plus ample.
+    {{2, 4, 6}, {9, 5, 2}, {11, 6, 4}, {18, 5, 5}, {23, 8, 2}, {25, 7, 2}, {27, 6, 4}},
+    // Forêt géante : bois frappés, accents groupés par trois.
+    {{0, 3, 5}, {5, 5, 2}, {8, 4, 2}, {11, 3, 4}, {16, 6, 4}, {21, 5, 2}, {24, 3, 2}, {27, 4, 4}},
+    // Ceux qui regardent : syncopes courtes autour d'une note pivot.
+    {{0, 6, 4}, {5, 6, 2}, {7, 8, 2}, {10, 5, 4}, {15, 6, 2}, {18, 9, 4}, {23, 8, 2}, {26, 6, 5}}
+};
+inline constexpr NoteLieu kChantDub[4][8] = {
+    // Negril : les lames répondent aux cuivres.
+    {{2, 8, 4}, {7, 6, 2}, {10, 5, 5}, {17, 5, 2}, {19, 6, 3}, {23, 8, 2}, {26, 7, 5}},
+    // Blue Mountains : flûte au loin, de la place pour les tambours.
+    {{3, 6, 6}, {10, 8, 2}, {12, 9, 3}, {18, 8, 5}, {24, 5, 6}},
+    // Kingston : réponses de cuivre à contretemps des quatre grosses caisses.
+    {{1, 4, 2}, {3, 5, 3}, {7, 6, 2}, {10, 8, 4}, {17, 8, 2}, {19, 6, 2}, {22, 5, 4}, {29, 4, 2}},
+    // Cabane : guitare pincée, dernière note laissée à la bande.
+    {{0, 5, 4}, {6, 3, 2}, {9, 4, 4}, {14, 5, 2}, {17, 6, 5}, {22, 4, 2}, {25, 3, 6}}
+};
+
+// L'Enfer suit les intervalles du bourdon au lieu des accords du couloir.
+// Les indices désignent les voix des deux grappes de kGrappe (Astral.hpp).
+inline constexpr NoteLieu kChantEnfer[3][8] = {
+    {{0, 0, 3}, {3, 0, 2}, {6, 1, 2}, {10, 2, 4}, {16, 0, 4}, {19, 2, 2}, {25, 1, 3}, {28, 0, 4}}, // Chair
+    {{0, 0, 8}, {8, 2, 7}, {16, 1, 11}, {27, 0, 4}},                                               // Messe
+    {{2, 3, 4}, {6, 2, 2}, {9, 1, 5}, {17, 3, 4}, {22, 2, 2}, {24, 1, 2}, {27, 0, 4}}                 // Asile
+};
 
 // Accord de fin : la mineur avec sa neuvième, grave, qui s'éteint.
 inline constexpr int8_t kFin[6] = {0, 7, 12, 15, 19, 26};

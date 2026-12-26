@@ -2151,7 +2151,10 @@ void Partie::ProcessStageProgress(
                     // Le bonus perce détruit les obstacles ordinaires sans rebond.
                     // Essai des trips : tout contre la vitre, l'obstacle éclate et la boule continue (murstrip::kPercer).
 #ifdef RICOCHEY_TRIP
-                    const bool bPres = Trip.actif && (Front - Current.Travel < murstrip::kPercer || Trip.ruee > 0.f || Current.Speed > jeutrip::kFranchit);
+                    // Au retour, une brique rencontrée dans le dos éclate.
+                    // La boule ne reste plus prisonnière de deux rangées.
+                    const bool bPres = Trip.actif && ((Obstacle.bBreakable && Current.BallDepthVelocity<0.f)
+                        || Front - Current.Travel < murstrip::kPercer || Trip.ruee > 0.f || Current.Speed > jeutrip::kFranchit);
 #else
                     constexpr bool bPres = false;
 #endif
@@ -2355,7 +2358,12 @@ void Partie::ProcessStageProgress(
                     auto touche=ExtraPointAt(Plane);
                     auto bille=FVector2D(touche.X/FMath::Max(40.,WorldHalf.X-BallRadius),
                                         -touche.Y/FMath::Max(40.,WorldHalf.Y-BallRadius));
-                    if (Simulation.GetState().PierceTime > 0.0f
+                    bool traverse=Simulation.GetState().PierceTime>0.f;
+#ifdef RICOCHEY_TRIP
+                    traverse|=Trip.actif&&((Obstacle.bBreakable&&CurExtra.BallDepthVelocity<0.f)
+                        ||Front-Current.Travel<murstrip::kPercer||Trip.ruee>0.f||Current.Speed>jeutrip::kFranchit);
+#endif
+                    if (traverse
                         && !Obstacle.Kind.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
                     {
                         vies[ObstacleIndex] = 0;

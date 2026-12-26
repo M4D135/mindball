@@ -13,6 +13,7 @@ inline void perlesTrip(FDrawCanvas& c,float x,float y,int voyages,float rayon,fl
 }
 
 // Un paragraphe dans la largeur w, en unités du dessin. Rend sa hauteur ; ne dessine rien si montrer est faux.
+#ifndef TRIP_TOILE_PORTABLE
 inline float paragrapheTrip(FDrawCanvas& c,float x,float y,float w,const char* texte,float taille,FLinearColor couleur,bool gras,bool montrer,bool centre=false){
     const double corps=taille*c.k*1.16,ligne=std::ceil(corps*1.36); // la même échelle de lettre que FDrawCanvas::ecrire
     auto police=CTFontCreateWithName(gras?CFSTR("HelveticaNeue-Bold"):CFSTR("HelveticaNeue"),corps,nullptr);
@@ -45,6 +46,7 @@ inline float paragrapheTrip(FDrawCanvas& c,float x,float y,float w,const char* t
     CFRelease(coupe);CFRelease(riche);CFRelease(attributs);CFRelease(chaine);CFRelease(police);
     return float(n*ligne/c.sy);
 }
+#endif
 
 #include "AffichageRencontre.hpp"
 #include "AffichageCollection.hpp"

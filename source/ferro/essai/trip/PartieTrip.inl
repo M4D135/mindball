@@ -3,6 +3,8 @@
 // (trip::courant()) et pose en retour les deux lois : allure de la boule (Dub),
 // vitres jumelles (Prisme). Aucun appel de rendu ni de son ici.
 
+#include "Matiere.hpp"
+
 bool Partie::demarrerTrip(bool encore)
 {
     using namespace jeutrip;
@@ -351,6 +353,7 @@ void Partie::apresPasTrip()
     }
 
     // 1. La règle : un vrai renvoi fait monter, un raté défait.
+    bool renvoi=false;
     for(const auto& ev:evenements()){
         const float x=float(ev.Ball.X)*w,y=-float(ev.Ball.Y)*h;
         if(ev.Type==E::PaddleCatch||ev.Type==E::PaddleMiss)t.percees=0;
@@ -363,6 +366,7 @@ void Partie::apresPasTrip()
             if(t.percees%3==0)trouvailleTrip(x,y,float(s.Travel)+s.BallDepth,true);
         }
         if(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi){
+            renvoi=true;
             const bool change=trip::renvoi(e,x,y,plan);
             ++t.bilan.renvois;
             // Sur quelle vitre : la mienne, ou la jumelle la plus proche.
@@ -659,6 +663,34 @@ void Partie::apresPasTrip()
         }
     }
 
+    // Une grappe de Semis au premier trip. Le service et le couloir de
+    // départ restent libres. Aucun tir en cours ne reçoit un bloc devant lui.
+    auto& gr=t.grappe;
+    if(renvoi&&gr.secteur<0&&e.voyages==0&&e.phase==P::Montee&&!t.abri&&!t.aventure.occupe()&&
+       t.ruee<=0.f&&s.ExtraBalls.IsEmpty()&&s.BallDepth<150.f&&s.Speed<kFranchit){
+        auto& sd=LevelPack.Stage(CurrentStageIndex);
+        const int n=sd.Obstacles.Num();
+        const float z=matiere::emplacement(sd,plan);
+        if(z>0.f&&ObstacleBrokenStates.Num()==n&&ObstacleTraversalStates.Num()==n&&ObstacleHitPoints.Num()==n){
+            gr={s.Stage,n,0.f,s.Ball.X>=0.,s.Ball.Y<=0.};
+            for(int i=0;i<matiere::taille;++i){
+                const auto b=matiere::trip_pousse(i,0.f,gr.droite,gr.bas);
+                sd.Obstacles.Add(murstrip::solide("trip-semis",z,"box",b.x,b.y,b.cote,b.cote,b.cote));
+                // Conserver toutes les casses et les traversées déjà acquises.
+                ObstacleBrokenStates.Add(false);ObstacleTraversalStates.Add(GateBefore);ObstacleHitPoints.Add(1);
+            }
+        }
+    }
+    if(gr.secteur==s.Stage&&gr.age<.42f&&!t.ouvrir&&e.phase==P::Montee){
+        auto& obstacles=LevelPack.Stage(CurrentStageIndex).Obstacles;
+        gr.age+=dt;
+        for(int i=0;i<matiere::taille;++i){
+            if(!obstacles.IsValidIndex(gr.debut+i))break;
+            auto& o=obstacles[gr.debut+i];
+            if(o.Id=="trip-semis")o.Width=o.Height=o.Depth=matiere::trip_pousse(i,gr.age,gr.droite,gr.bas).cote;
+        }
+    }
+
     // Les obstacles : ceux que la boule casse, et ceux que la vitre traverse, partent en morceaux.
     for(auto& m:t.eclats)if(m.reste>0.f){m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;m.vy+=260.f*dt;m.reste-=dt;}
     for(const auto& c:contactsVisuels()){
@@ -668,6 +700,23 @@ void Partie::apresPasTrip()
         const auto& o=s2->Obstacles[c.origine.indice];
         const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
         eclaterTrip(float(q.X),float(q.Y),o.Z+(s2==&stage()?0.f:stage().Span),o.Width,o.Height,o.Depth);
+        // Une seule collision et un seul rebond. Les voisins solidaires
+        // rapportent chacun les éclats et le gain ordinaire d'une casse.
+        if(o.Id=="trip-semis"&&gr.secteur==s.Stage&&s2==&stage()){
+            const int impact=c.origine.indice-gr.debut;
+            if(impact<0||impact>=matiere::taille)continue;
+            unsigned presents=1u<<impact;
+            for(int i=0;i<matiere::taille;++i)if(!casse(gr.debut+i))presents|=1u<<i;
+            const auto amas=matiere::trip_amas(impact,presents);
+            for(int i=0;i<matiere::taille;++i){
+                const int j=gr.debut+i;
+                if(!(amas&(1u<<i))||casse(j))continue;
+                const auto& voisin=s2->Obstacles[j];
+                ObstacleBrokenStates[j]=true;ObstacleHitPoints[j]=0;
+                const auto centre=FRicocheyLevelPack::EffectiveObstacleCenter(voisin,temps(),m);
+                eclaterTrip(float(centre.X),float(centre.Y),voisin.Z,voisin.Width,voisin.Height,voisin.Depth);
+            }
+        }
     }
     // 4 ter. Les anneaux de lumière : fixes dans le couloir, en guirlandes de quatre au plus.
     static const bool photoAnneau=std::getenv("TRIP_ANNEAU")!=nullptr&&std::atoi(std::getenv("TRIP_ANNEAU"))!=0;

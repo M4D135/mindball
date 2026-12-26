@@ -7,13 +7,13 @@
 > demandez l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les
 > effets, il ne protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
 
-Un jeu d’arcade 3D pour Mac et Windows x64, en préversion. Vise les ouvertures, casse les blocs et déplace la vitre pour intercepter le retour. Chaque objet attrapé peut changer le décor et la musique.
+Casse-briques en vue subjective. Onze décors et huit salles secrètes.
 
 **[Télécharger](https://github.com/M4D135/trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
 
 | | |
 | --- | --- |
-| ![Le couloir sous l'eau, le corail pousse sur les murs.](images/recif.jpg) | ![Une rue en fête, la nuit, entre les enceintes.](images/kingston.jpg) |
+| ![Le couloir sous l'eau, le corail pousse sur les murs.](images/recif.jpg) | ![La rue de Kingston et ses murs d’enceintes.](images/kingston.jpg) |
 | ![Un couloir d'hôpital, un médecin de peste attend au bout.](images/asile.jpg) | ![Un flipper géant dans une salle d'arcade.](images/flipper.jpg) |
 
 ## Jouer
@@ -56,7 +56,15 @@ export C="$PWD" NOM=controle V="$PWD/travail"
 . source/ferro/essai/trip/outils/env.sh
 construire
 banc banc-libre
+banc banc-matiere
 banc banc-murs 24 650 1
+```
+
+Pour contrôler les décors à l’arrêt, utilisez la vue `astral`. La pose technique `sobre` affiche volontairement l’ancien cockpit. La commande suivante garde les sauvegardes du joueur à l’écart et affiche le Récif puis Kingston.
+
+```bash
+T=$(mktemp -d)
+CFFIXED_USER_HOME="$T" TRIP_POSES_MESURE=3 sortie/Trip.app/Contents/MacOS/Trip --poses "$T/vues" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
 ```
 
 ## Où trouver quoi

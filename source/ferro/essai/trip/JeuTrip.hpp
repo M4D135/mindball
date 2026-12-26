@@ -226,6 +226,11 @@ struct Etat {
     struct Mur { std::uint64_t cle = 0; float age = 0, facteur = 1, but = kOuverture; bool touche = false; };
     std::vector<Mur> murs;
     float vitesse = kDepart.vitesse;
+    struct Grappe {
+        int secteur = -1, debut = -1;
+        float age = 0.f;
+        bool droite = false, bas = false;
+    } grappe;
     bool lancee = false;         // la première boule est partie : il avance
     bool choixVol = false;       // les deux objets du vol sont venus
     float pose = -1;             // s depuis qu'il se pose dans le trip suivant (négatif : non)

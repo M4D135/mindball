@@ -7,13 +7,17 @@ permissions:
   contents: read
 jobs:
   nuanceurs:
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [0, 1, 2, 3, 4, 'communs']
     runs-on: windows-2022
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Vérifier les cinq scènes d’ouverture et de fin avec FXC
+      - name: Préparer les programmes Direct3D
         shell: pwsh
         run: |
           python source/ferro/windows/nuanceurs/convertir.py hlsl
@@ -22,10 +26,16 @@ jobs:
           if (!$fxc) { throw "SDK Windows introuvable" }
           $fichiers = Get-Content hlsl/programmes.json -Raw | ConvertFrom-Json -AsHashtable
           if ($fichiers.Count -ne 81) { throw "Manifeste incomplet" }
-          # Les macros d'ouverture dépendent du lieu et du sens de la transition.
+      - name: Vérifier la scène en entrée et en sortie
+        if: matrix.scene != 'communs'
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $fichiers = Get-Content hlsl/programmes.json -Raw | ConvertFrom-Json -AsHashtable
+          # Les macros dépendent du lieu et du sens de la transition.
           foreach ($nom in @('ouvertureImage.hlsl','ouvertureLoin.hlsl')) {
             $p = $fichiers[$nom]
-            foreach ($scene in @(0,1,2,3,4)) {
+            foreach ($scene in @(${{ matrix.scene }})) {
               foreach ($matin in @(0,1)) {
                 $messages = & $fxc.FullName /nologo /O2 /E $p.entree /T $p.profil /Fo essai.cso "/DTRIP_kScene=$scene" "/DTRIP_kMatin=$matin" "hlsl/$nom" 2>&1
                 if ($LASTEXITCODE) {
@@ -36,8 +46,9 @@ jobs:
               }
             }
           }
-          Write-Host "20 variantes d'ouverture validées"
+          Write-Host "Les quatre programmes de la scène $scene sont valides"
       - name: Tester tous les programmes
+        if: matrix.scene == 'communs'
         shell: pwsh
         run: |
           $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
@@ -85,6 +96,16 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           bash essai/trip/construire.sh "$RUNNER_TEMP/mac"
           bash windows/tester-hote.sh "$RUNNER_TEMP/mac"
+          (
+            cd "$GITHUB_WORKSPACE"
+            export V="$RUNNER_TEMP/essais" NOM=controle
+            . source/ferro/essai/trip/outils/env.sh
+            ln -s "$RUNNER_TEMP/mac/obj" "$T/sortie/$NOM/obj"
+            ln -s "$RUNNER_TEMP/mac/semis" "$T/sortie/$NOM/semis"
+            banc banc-libre
+            banc banc-matiere
+            cargo test --offline --locked --release --manifest-path source/ferro/essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/mac/semis/target"
+          )
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/mac/Trip.app"
           cd "$RUNNER_TEMP"
           tar cf pc.tar Trip
@@ -122,6 +143,7 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:TRIP_TRACE_DX = '1'
           $env:TRIP_POSES_AVANCE = '12'
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
@@ -166,6 +188,7 @@ jobs:
             }
           }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: vues-direct3d
           path: |

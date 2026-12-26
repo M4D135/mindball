@@ -500,6 +500,66 @@ def corriger_ouverture(nom, source):
                         r'[loop] for ', source)
     return source
 
+def specialiser_dx(nom, source):
+    # Écarter les appels hors variante avant l'expansion des fonctions par FXC.
+    # Les macros TRIP_k* ont les mêmes valeurs que les constantes Metal.
+    if nom == 'voilePresences':
+        for fonction, masque in [('Couloir','Chair'),('Vol','Gouffre')]:
+            debut=source.index('float4 enfer'+fonction+'De(')
+            a=source.index('{',debut)
+            b=fin(source,a)
+            corps=source[a+1:b]
+            # Le test de présence dans enferPresence garantit que le résultat
+            # ne sert que si la passe correspondante est active.
+            choix=f"""
+#if TRIP_kSans{masque}
+    return float4(0.f,0.f,0.f,0.f);
+#elif !dx_present_kEnferVariante
+{corps}
+#elif TRIP_kEnferVariante == 1
+    return enfer1{fonction}(v,t);
+#elif TRIP_kEnferVariante == 2
+    return enfer2{fonction}(v,t);
+#else
+    return enfer{fonction}(v,t);
+#endif
+"""
+            source=source[:a+1]+choix+source[b:]
+        source=re.sub(r'^ +if\(avecAstral&&tripAstral\(t\)\).+$',
+                      r'#if !TRIP_kSansAstral\n\g<0>\n#endif',source,flags=re.M)
+        source=re.sub(r'^ +if\(\(avecChair\|\|avecGouffre\).+$',
+                      r'#if !TRIP_kSansChair || !TRIP_kSansGouffre\n\g<0>\n#endif',source,flags=re.M)
+    if nom == 'surface':
+        debut=source.index('float4 surface(')
+        a=source.index('if(lieuQuitte){',debut)
+        b=fin(source,source.index('{',a))
+        c=fin(source,source.index('{',debut))
+        source=(source[:a]+'\n#if TRIP_kLieuQuitte\n'+source[source.index('{',a):b+1]
+                +'\n#else\n'+source[b+1:c]+'\n#endif\n'+source[c:])
+    if nom.startswith('ouverture') and 'float ov_lieu(' in source:
+        a=source.index('{',source.index('float ov_lieu('))
+        b=fin(source,a)
+        corps=source[a+1:b]
+        # Reprendre jusqu'aux arguments des cinq appels Metal, sans réécrire
+        # les décalages de chambre et de bougies. Si le sélecteur change de
+        # forme, conserver son corps original au lieu de choisir un mauvais lieu.
+        modeles=[]
+        for i,lieu in enumerate(('chambre','foret','plage','bougies','bain')):
+            condition=rf'if \(ovScene == {i}\) ' if i<4 else ''
+            modeles.append(condition+rf'(return ov_{lieu}\([^;]+;)')
+        selection=re.fullmatch(r'\s*'+r'\s+'.join(modeles)+r'\s*',corps)
+        if not selection:
+            return source
+        retours=selection.groups()
+        choix=[]
+        for i,retour in enumerate(retours):
+            choix.append(('#if' if i==0 else '#elif')+f' dx_present_kScene && TRIP_kScene == {i}')
+            choix.append(retour)
+        choix.extend(['#else',corps,'#endif'])
+        source=source[:a+1]+'\n'+'\n'.join(choix)+'\n'+source[b:]
+    return source
+
+
 def adapter_fxc(nom, source):
     source = corriger_tableaux(nom, source)
     source = corriger_ouverture(nom, source)
@@ -541,7 +601,7 @@ def adapter_fxc(nom, source):
             choix += ['#else','return float3(0,0,0);','#endif','#else',
                       source[ouverture+1:fin_bloc],'#endif\n']
             source = source[:ouverture+1] + '\n'.join(choix) + source[fin_bloc:]
-    return source
+    return specialiser_dx(nom, source)
 
 
 def hlsl(d,f,nom,e):
@@ -602,17 +662,40 @@ float profondeurMS(float4 p : SV_Position) : SV_Target0 {
     return manifeste
 
 
+def variantes_dx(nom):
+    # Le test sans macros vérifie le chemin de repli des programmes.
+    yield {}
+    if nom.startswith('ouverture'):
+        for scene in range(5):
+            for matin in (0,1):
+                yield dict(kScene=scene,kMatin=matin)
+    if nom == 'surface':
+        for genre,nombre in enumerate((1,4,4,1)):
+            for variante in range(nombre):
+                for quitte in (0,1):
+                    yield dict(kLieuGenre=genre,kLieuVariante=variante,kLieuQuitte=quitte,matiereFixe=-1)
+    if nom == 'voilePresences':
+        for masque in ('011','001','101','100','010','000'):
+            for variante in range(1 if masque=='011' else 3):
+                yield dict(kSansAstral=masque[0],kSansChair=masque[1],kSansGouffre=masque[2],kEnferVariante=variante)
+        # Mélange dynamique des variantes si l'hôte ne fige que les passes.
+        yield dict(kSansAstral=1,kSansChair=0,kSansGouffre=0)
+
+
 def verifier(rep,programmes,outillage):
     with tempfile.TemporaryDirectory() as d:
-        erreurs=0
+        erreurs=total=0
         for chemin,info in programmes.items():
             stage={'vs':'vert','ps':'frag','cs':'comp'}[info['profil'][:2]]
-            cmd=[outillage,'-D','-V','-Od','-S',stage,'-e',info['entree'],str(rep/chemin),'-o',str(Path(d)/'temoin.spv')]
-            r=subprocess.run(cmd,capture_output=True,text=True)
-            if r.returncode or 'Entry point not found' in r.stdout:
-                erreurs+=1
-                print(chemin, r.returncode, r.stdout+r.stderr,flush=True)
-        print(f'{len(programmes)-erreurs}/{len(programmes)} entrées compilées.')
+            for macros in variantes_dx(info['entree']):
+                total+=1
+                defs=[f'-DTRIP_{k}={v}' for k,v in macros.items()]
+                cmd=[outillage,'-D','-V','-Od','-S',stage,'-e',info['entree'],*defs,str(rep/chemin),'-o',str(Path(d)/'temoin.spv')]
+                r=subprocess.run(cmd,capture_output=True,text=True)
+                if r.returncode or 'Entry point not found' in r.stdout:
+                    erreurs+=1
+                    print(chemin, macros, r.returncode, r.stdout+r.stderr,flush=True)
+        print(f'{total-erreurs}/{total} entrées et variantes compilées.')
         if erreurs:
             raise SystemExit(1)
 

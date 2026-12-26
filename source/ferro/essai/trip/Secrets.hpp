@@ -7,10 +7,10 @@ namespace secret {
 enum Quoi { Tilt, Code, Quatre, Bloc, MainDor, Zen, kSecrets };
 struct Nom { const char* nom[3]; const char* effet[3]; }; // français, anglais, espagnol
 inline constexpr Nom kNoms[kSecrets] = {
-    {{"TILT", "TILT", "TILT"}, {"on ne secoue pas la table", "no shaking the table", "no se sacude la mesa"}},
-    {{"LE CODE", "THE CODE", "EL CÓDIGO"}, {"tu connais tes classiques", "you know your classics", "conoces tus clásicos"}},
-    {{"4 H 20", "4:20", "4:20"}, {"pile à l'heure", "right on time", "justo a tiempo"}},
-    {{"BLOC CACHÉ", "HIDDEN BLOCK", "BLOQUE OCULTO"}, {"il y en a toujours un", "there is always one", "siempre hay uno"}},
+    {{"TILT", "TILT", "TILT"}, {"", "", ""}},
+    {{"LE CODE", "THE CODE", "EL CÓDIGO"}, {"+3 souffles", "+3 breaths", "+3 alientos"}},
+    {{"NUAGE DUB", "DUB CLOUD", "NUBE DUB"}, {"Fumée", "Smoke", "Humo"}},
+    {{"BLOC CACHÉ", "HIDDEN BLOCK", "BLOQUE OCULTO"}, {"", "", ""}},
     {{"MAIN D'OR", "GOLDEN HAND", "MANO DE ORO"}, {"dix pleins cœurs de suite", "ten bullseyes in a row", "diez dianas seguidas"}},
     {{"ZEN", "ZEN", "ZEN"}, {"six renvois sans bouger", "six returns without moving", "seis golpes sin moverte"}}};
 

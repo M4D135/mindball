@@ -1,6 +1,6 @@
 // Essai de la nuit (Nuit.hpp), sans jeu ni écran :
 //   xcrun clang++ -std=c++20 -O2 tests/Nuit.cpp -o nuit && ./nuit <dossier jetable>
-// Vérifications : l'avance qui ne redescend pas, l'heure dans les trois langues, l'aube au huitième,
+// Vérifications : l'avance qui ne redescend pas, le numéro d'étape, la victoire au huitième passage,
 // les souffles, le livre absent, coupé, faux et relu, les onze lieux, le bonus de nuit.
 #include "../Nuit.hpp"
 #include <cstdio>
@@ -15,34 +15,24 @@ static void dit(const char* quoi, bool ok) {
 }
 static bool est(const std::string& a, const char* b) { return a == b; }
 
-static void testerConstantesEtHeures() {
-    dit("le debut de la nuit est a 22 h", kDebut == 22);
-    dit("la nuit compte huit heures", kHeures == 8);
-    dit("trois souffles par nuit", kSouffles == 3);
-    dit("heure francaise a 22 h", est(heure(0, Langue::Francais), "22 h"));
-    dit("heure francaise a 23 h", est(heure(60, Langue::Francais), "23 h"));
-    dit("heure francaise a minuit", est(heure(120, Langue::Francais), "0 h"));
-    dit("heure francaise a 23 h 40", est(heure(100, Langue::Francais), "23 h 40"));
-    dit("heure francaise a 3 h 40", est(heure(340, Langue::Francais), "3 h 40"));
-    dit("heure francaise a l'aube", est(heure(480, Langue::Francais), "6 h"));
-    dit("heure anglaise a 22 h", est(heure(0, Langue::Anglais), "10:00 PM"));
-    dit("heure anglaise a 23 h", est(heure(60, Langue::Anglais), "11:00 PM"));
-    dit("heure anglaise a minuit", est(heure(120, Langue::Anglais), "12:00 AM"));
-    dit("heure anglaise a 3 h 40", est(heure(340, Langue::Anglais), "3:40 AM"));
-    dit("heure anglaise a l'aube", est(heure(480, Langue::Anglais), "6:00 AM"));
-    dit("heure espagnole a 22 h", est(heure(0, Langue::Espagnol), "22:00"));
-    dit("heure espagnole a 3 h 40", est(heure(340, Langue::Espagnol), "3:40"));
-    dit("heure espagnole a l'aube", est(heure(480, Langue::Espagnol), "6:00"));
-    dit("heure par numero de langue 0", est(heure(340, 0), "3 h 40"));
-    dit("heure par numero de langue 1", est(heure(340, 1), "3:40 AM"));
-    dit("heure par numero de langue 2", est(heure(340, 2), "3:40"));
-    dit("heure en dessous de 22 h ramenee a 22 h", est(heure(-5, Langue::Francais), "22 h"));
-    dit("heure au-dela de l'aube ramenee a 6 h", est(heure(9999, Langue::Francais), "6 h"));
-    dit("heure en dessous de 22 h en anglais", est(heure(-5, Langue::Anglais), "10:00 PM"));
-    dit("heure au-dela de l'aube en espagnol", est(heure(9999, Langue::Espagnol), "6:00"));
-    dit("heure a 1 h 30 en francais", est(heure(90, Langue::Francais), "23 h 30"));
-    dit("heure a 1 h 30 en anglais", est(heure(90, Langue::Anglais), "11:30 PM"));
-    dit("heure a 1 h 30 en espagnol", est(heure(90, Langue::Espagnol), "23:30"));
+static void testerEtapes() {
+    dit("huit etapes", kHeures == 8);
+    dit("trois souffles", kSouffles == 3);
+    Nuit n;
+    for (int i = 0; i < kHeures; ++i) {
+        n.heures = i;
+        n.avance = 0.f;
+        dit("entree dans une etape", etape(n) == i+1);
+        n.avance = 1.f;
+        dit("pas de saut avant l'ouverture du passage", etape(n) == i+1);
+        dit("record compatible", minutes(n) == (i+1)*60);
+    }
+    n.heures = kHeures;
+    dit("pas de neuvieme etape", etape(n) == 8);
+    n.heures = -1;
+    dit("borne basse", etape(n) == 1);
+    n.aube = true;
+    dit("victoire", etape(n) == 8 && minutes(n) == 480);
 }
 static void testerLieux() {
     dit("Prisme 0 en francais", est(nomLieu(trip::Genre::Prisme, 0, Langue::Francais), "Le palais de cristal"));
@@ -51,15 +41,15 @@ static void testerLieux() {
     dit("Prisme 3 en anglais", est(nomLieu(trip::Genre::Prisme, 3, Langue::Anglais), "The Watchers"));
     dit("Prisme 3 en francais", est(nomLieu(trip::Genre::Prisme, 3, Langue::Francais), "Ceux qui regardent"));
     dit("Prisme 3 en espagnol", est(nomLieu(trip::Genre::Prisme, 3, Langue::Espagnol), "Los que miran"));
-    dit("Dub 0 en francais", est(nomLieu(trip::Genre::Dub, 0, Langue::Francais), "Negril, le soir"));
-    dit("Dub 0 en espagnol", est(nomLieu(trip::Genre::Dub, 0, Langue::Espagnol), "Negril al atardecer"));
-    dit("Dub 0 en anglais", est(nomLieu(trip::Genre::Dub, 0, Langue::Anglais), "Negril at Dusk"));
+    dit("Dub 0 en francais", est(nomLieu(trip::Genre::Dub, 0, Langue::Francais), "Negril"));
+    dit("Dub 0 en espagnol", est(nomLieu(trip::Genre::Dub, 0, Langue::Espagnol), "Negril"));
+    dit("Dub 0 en anglais", est(nomLieu(trip::Genre::Dub, 0, Langue::Anglais), "Negril"));
     dit("Dub 1 en francais", est(nomLieu(trip::Genre::Dub, 1, Langue::Francais), "Blue Mountains"));
     dit("Dub 1 en anglais", est(nomLieu(trip::Genre::Dub, 1, Langue::Anglais), "Blue Mountains"));
     dit("Dub 1 en espagnol", est(nomLieu(trip::Genre::Dub, 1, Langue::Espagnol), "Blue Mountains"));
-    dit("Dub 2 en anglais", est(nomLieu(trip::Genre::Dub, 2, Langue::Anglais), "Kingston by Night"));
-    dit("Dub 2 en francais", est(nomLieu(trip::Genre::Dub, 2, Langue::Francais), "Kingston, la nuit"));
-    dit("Dub 2 en espagnol", est(nomLieu(trip::Genre::Dub, 2, Langue::Espagnol), "Kingston de noche"));
+    dit("Dub 2 en anglais", est(nomLieu(trip::Genre::Dub, 2, Langue::Anglais), "Kingston"));
+    dit("Dub 2 en francais", est(nomLieu(trip::Genre::Dub, 2, Langue::Francais), "Kingston"));
+    dit("Dub 2 en espagnol", est(nomLieu(trip::Genre::Dub, 2, Langue::Espagnol), "Kingston"));
     dit("Dub 3 en francais", est(nomLieu(trip::Genre::Dub, 3, Langue::Francais), "La cabane"));
     dit("Dub 3 en anglais", est(nomLieu(trip::Genre::Dub, 3, Langue::Anglais), "The Shack"));
     dit("Dub 3 en espagnol", est(nomLieu(trip::Genre::Dub, 3, Langue::Espagnol), "La cabaña"));
@@ -260,7 +250,7 @@ static void testerLivre(const std::filesystem::path& base) {
 }
 
 int main(int n, char** v) {
-    testerConstantesEtHeures();
+    testerEtapes();
     testerLieux();
     testerAvance();
     testerAube();

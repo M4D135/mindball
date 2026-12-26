@@ -1,6 +1,5 @@
 // Affichage de l'essai « Trip », inclus dans Menu.mm.
-// Ni vies, ni score, ni jauge, ni consigne en jeu : seulement les voyages, en
-// petites perles. Le lieu et la musique disent le reste.
+// Les huit étapes sont communes au jeu, à la pause et au bilan.
 
 // Voile 2D de la pénombre. À zéro depuis l'assemblage : le couloir lui-même
 // s'assombrit (Trip.metal lit trip::Uniformes.penombre) ; un voile en plus
@@ -102,7 +101,12 @@ void ecranAvertissement(FDrawCanvas& plein,float w,float h,const Etat& e,Hit hit
     }
 }
 
-// La nuit en huit perles : une par heure finie, un cercle pour celles qui restent, un arc pour celle qui passe.
+// La sauvegarde compte les étapes terminées. On affiche celle en cours.
+inline FString etapeTrip(const nuit::Nuit& n){
+    const int numero=nuit::etape(n);
+    return FString::Printf(traduction("Étape %d/%d","Stage %d/%d","Etapa %d/%d"),numero,nuit::kHeures);
+}
+
 inline void lignePerles(FDrawCanvas& c,float x,float y,const nuit::Nuit& n,float rayon,float pas){
     const auto arc=[&](float cx,float part,const FLinearColor& t,float trait){const int k=std::max(2,int(26*part)+1);const auto ici=[&](int i){const float a=-1.5707963f+6.2831853f*part*float(i)/float(k-1);return FVector2D{cx+rayon*std::cos(a),y+rayon*std::sin(a)};};for(int i=1;i<k;++i)c.Line({ici(i-1),ici(i)},t,trait);};
     for(int i=0;i<nuit::kHeures;++i){const float cx=x+float(i)*pas;
@@ -112,7 +116,7 @@ inline void lignePerles(FDrawCanvas& c,float x,float y,const nuit::Nuit& n,float
 
 template<class Hit>
 void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const jeutrip::Aventure& a,Hit hit){
-    const auto& n=a.laNuit;const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');
+    const auto& n=a.laNuit;
     const bool pause=e.ecran==Ecran::Pause;
     const bool jour=!pause&&trip::courant().matin&&!portrait;
     const auto cadre=verreui::dialogue(portrait,pause,!pause,jour);
@@ -120,8 +124,8 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
     const FLinearColor accent=BaliseUI;
     c.Box(0,0,w,h,{0,0,.02f,pause?.32f:jour?.12f:.40f});
     c.Verre(px,py,pw,ph,cadre.rayon,accent,false,.62f);
-    c.Text(px+22,py+15,TRIP_NOM_GRAND,10,accent,true);
-    c.Text(px+22,py+36,pause?Str(T::Pause):n.aube?traduction("L'aube","Dawn","El alba"):traduction("Il retombe","He comes down","El bajón"),portrait?25:30,Ink,true);
+    c.Text(px+22,py+15,pause?etapeTrip(n):FString(TRIP_NOM_GRAND),10,accent,true);
+    c.Text(px+22,py+36,pause?Str(T::Pause):n.aube?traduction("Victoire","Victory","Victoria"):traduction("Fin","Game over","Fin"),portrait?25:30,Ink,true);
     c.Line({{px+22,py+87},{px+pw-22,py+87}},RailUI,1.25f);
     // En haut à droite, petit : relire l'avertissement.
     if(pause)boutonUI(c,hit,px+pw-22-(portrait?128.f:122.f),py+44,portrait?128.f:122.f,27,traduction("Avertissement","Warning","Advertencia"),
@@ -132,41 +136,36 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
     const float by=py+ph-64,bw=(pw-56)*.5f;
     if(pause){
         const char* lignes[]{
-            traduction("Souris : la vitre   ·   Clic : lancer   ·   Garder appuyé : foncer",
-                       "Mouse: the glass   ·   Click: serve   ·   Hold: rush",
-                       "Ratón: el cristal   ·   Clic: sacar   ·   Mantener pulsado: acelerar"),
-            traduction("Attrape un objet avec la vitre, puis renvoie la boule",
-                       "Catch an object with the glass, then return the ball",
-                       "Atrapa un objeto con el cristal y devuelve la bola"),
-            traduction("1 : le Prisme   ·   2 : le Dub   ·   3 : l’Enfer",
-                       "1: Prism   ·   2: Dub   ·   3: Hell",
-                       "1: Prisma   ·   2: Dub   ·   3: Infierno"),
-            traduction("R : recommencer   ·   Échap : reprendre","R: restart   ·   Esc: resume","R: reiniciar   ·   Esc: seguir"),
-            // La définition de l'image du jeu (imagetrip::plafonner) : la ligne dit aussi où on en est.
+            traduction("Raquette   ·   souris, flèches ou stick","Paddle   ·   mouse, arrows or stick","Pala   ·   ratón, flechas o palanca"),
+            traduction("Clic ou Espace pour lancer, maintenir pour accélérer",
+                       "Click or press Space to launch, hold to speed up",
+                       "Clic o espacio para lanzar, mantén pulsado para acelerar"),
+            traduction("1  Prisme    ·    2  Dub    ·    3  Enfer","1  Prism    ·    2  Dub    ·    3  Hell","1  Prisma    ·    2  Dub    ·    3  Infierno"),
+            traduction("R  Recommencer    ·    Échap  Reprendre","R  Restart    ·    Esc  Resume","R  Reiniciar    ·    Esc  Reanudar"),
             e.pleineDefinition?
-                traduction("N : image allégée   ·   en ce moment : pleine définition","N: lower detail   ·   now: full resolution","N: menos detalle   ·   ahora: resolución completa"):
-                traduction("N : pleine définition   ·   en ce moment : image allégée","N: full resolution   ·   now: lower detail","N: resolución completa   ·   ahora: menos detalle")};
-        for(int i=0;i<5;++i)c.Text(px+22,py+99+i*22,lignes[i],portrait?10:13,i==1?Ink:EtiquetteUI);
+                traduction("N  Réduire la résolution","N  Lower resolution","N  Reducir la resolución"):
+                traduction("N  Pleine résolution","N  Full resolution","N  Resolución completa")};
+        for(int i=0;i<5;++i)c.Text(px+22,py+99+i*22,lignes[i],portrait?10:13,i<2?Ink:EtiquetteUI);
         boutonUI(c,hit,px+22,by,bw,43,Str(T::Resume),accent,portrait?14:16,Action::Reprendre,0,true);
         boutonUI(c,hit,px+34+bw,by,bw,43,traduction("RECOMMENCER","RESTART","REINICIAR"),RailUI,portrait?12:14,Action::Rejouer);
         // Couleurs calmes, rien ne bouge. Le réglage est enregistré.
         boutonUI(c,hit,px+22,by-49,pw-44,39,e.confort?traduction("CONFORT : OUI","COMFORT: ON","CONFORT: SÍ"):traduction("CONFORT : NON","COMFORT: OFF","CONFORT: NO"),
                  e.confort?accent:RailUI,portrait?12:14,Action::Confort,e.confort,e.confort);
     }else{
-        const auto& l=jeutrip::livre();const int m=nuit::minutes(n);const float g=portrait?13.f:15.f;const FLinearColor doux{.74f,.82f,.90f,1};
-        const auto heure=nuit::heure(m,langue);
-        c.Text(px+22,py+97,n.aube?FString(traduction("Toute la nuit, de 22 h à 6 h","All night, 10 PM to 6 AM","Toda la noche, de 22 a 6")):FString::Printf(traduction("Il était %s","It was %s",m>=180&&m<240?"Era la %s":"Eran las %s"),heure.c_str()),portrait?18:21,Ink,true);
+        const auto& l=jeutrip::livre();
+        const int avance=nuit::minutes(n),k=nuit::nombreCarnet(l);
+        const float g=portrait?13.f:15.f;
+        const FLinearColor doux{.74f,.82f,.90f,1};
+        c.Text(px+22,py+97,etapeTrip(n),portrait?18:21,Ink,true);
         lignePerles(c,px+30,py+136,n,portrait?5.f:6.f,portrait?22.f:26.f);
-        const bool record=m>a.recordAvant&&(a.recordAvant>=0||m>0);float y=py+158;
-        if(n.aube||record)c.Text(px+22,y,n.aube?l.nuits<=1?traduction("Ta première nuit entière","Your first full night","Tu primera noche entera"):FString::Printf(traduction("%d nuits entières","%d full nights","%d noches enteras"),l.nuits):traduction("Ton nouveau record","Your new record","Tu nuevo récord"),g,accent,true);
-        else if(a.recordAvant>m)c.Text(px+22,y,FString::Printf(traduction("Ton record : %s","Your record: %s","Tu récord: %s"),nuit::heure(a.recordAvant,langue).c_str()),g,doux,true);
-        y+=portrait?20:23;const int vus=nuit::nombreDecouverts(l),reste=11-vus;
-        c.Text(px+22,y,n.aube?FString(traduction("La prochaine nuit sera plus dure","The next night will be harder","La próxima noche será más dura")):reste>0?FString::Printf(reste==1?traduction("Il reste un lieu que tu n'as jamais vu","One place you have never seen","Queda un lugar que nunca has visto"):
-            traduction("Il reste %d lieux que tu n'as jamais vus","%d places you have never seen","Quedan %d lugares que nunca has visto"),reste):FString(traduction("Tu as vu les onze lieux","You have seen all eleven places","Has visto los once lugares")),g,doux,false);
-        const int k=nuit::nombreCarnet(l);
-        c.Text(px+22,y+(portrait?20:23),a.neufs>0?FString::Printf(traduction("Carnet : %d sur %d   ·   +%d cette nuit","Notebook: %d of %d   ·   +%d tonight","Cuaderno: %d de %d   ·   +%d esta noche"),k,nuit::kCarnet,a.neufs):
-            FString::Printf(traduction("Carnet : %d sur %d","Notebook: %d of %d","Cuaderno: %d de %d"),k,nuit::kCarnet),g,a.neufs>0?accent:doux,a.neufs>0);
-        boutonUI(c,hit,px+22,by,pw-44,43,traduction("NOUVELLE NUIT   ·   R ou clic","NEW NIGHT   ·   R or click","NUEVA NOCHE   ·   R o clic"),
+        if(n.aube)c.Text(px+22,py+158,FString::Printf(traduction("Victoires  %d","Wins  %d","Victorias  %d"),l.nuits),g,accent,true);
+        else if(avance>a.recordAvant&&avance>0)c.Text(px+22,py+158,traduction("Nouveau record","New record","Nuevo récord"),g,accent,true);
+        else if(a.recordAvant>=0)c.Text(px+22,py+158,FString::Printf(traduction("Meilleure étape  %d/%d","Best stage  %d/%d","Mejor etapa  %d/%d"),
+            std::min(nuit::kHeures,1+a.recordAvant/60),nuit::kHeures),g,doux,true);
+        c.Text(px+22,py+181,FString::Printf(traduction("Lieux  %d/11","Places  %d/11","Lugares  %d/11"),nuit::nombreDecouverts(l)),g,doux,false);
+        c.Text(px+22,py+204,a.neufs>0?FString::Printf(traduction("Carnet  %d/%d  (+%d)","Notebook  %d/%d  (+%d)","Cuaderno  %d/%d  (+%d)"),k,nuit::kCarnet,a.neufs):
+            FString::Printf(traduction("Carnet  %d/%d","Notebook  %d/%d","Cuaderno  %d/%d"),k,nuit::kCarnet),g,a.neufs>0?accent:doux,a.neufs>0);
+        boutonUI(c,hit,px+22,by,pw-44,43,traduction("REJOUER   ·   R","PLAY AGAIN   ·   R","VOLVER A JUGAR   ·   R"),
                  accent,portrait?13:15,Action::Rejouer,0,true);
     }
 }
@@ -182,7 +181,7 @@ void dessinerTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& etat,
     if(!trip::horsJeu(e)&&etat.ecran==Ecran::Jeu){
         const auto& n=jeu.jeuTrip().aventure.laNuit;const float pas=portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
         lignePerles(c,x,cy,n,4.f,pas);
-        const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');const auto s=nuit::heure(nuit::minutes(n)/10*10,langue);
+        const auto s=etapeTrip(n);
         c.Centered(1,cy-22,w,14,s.c_str(),11,{0,0,.03f,.5f},true);c.Centered(0,cy-23,w,14,s.c_str(),11,{Ink.R,Ink.G,Ink.B,.88f},true);
         for(int i=0;i<n.souffles;++i)c.capsule(x+8.2f*pas+i*8.f,cy-5.f,4.f,10.f,{BaliseUI.R,BaliseUI.G,BaliseUI.B,.92f}); // les souffles qui restent
     }

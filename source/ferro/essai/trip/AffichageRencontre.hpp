@@ -11,15 +11,11 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     const auto lisible=[&](float y,float haut,const char* s,float corps,const FLinearColor& t,bool gras){c.Centered(1.4f,y+1.4f,w,haut,s,corps,{0,0,.03f,.55f*t.A},gras);c.Centered(0,y,w,haut,s,corps,t,gras);};
     const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');
     const float travers=float(c.sy/c.sx); // le dessin est étiré à la fenêtre : ce qui se compte en cm du couloir s'y corrige en travers
-    // Le lieu où l'on arrive, et l'heure qu'il est.
+    // Seul le nom du lieu apparaît à l'entrée.
     if(a.carte.age>0.f&&a.carte.age<jeutrip::kCarte&&!a.occupe()){
         const float k=fondu(a.carte.age,.6f,2.1f,.7f),y=h*(portrait?.25f:.24f),L=(portrait?46.f:70.f)*std::min(1.f,a.carte.age/.9f);
-        lisible(y-22,18,nuit::heure(a.laNuit.heures*60,langue).c_str(),portrait?12:14,{.80f,.88f,.96f,.95f*k},true);
         lisible(y,44,nuit::nomLieu(a.carte.genre,a.carte.variante,langue),portrait?25:36,{Ink.R,Ink.G,Ink.B,k},true);
         c.Line({{w*.5f-L,y+50},{w*.5f+L,y+50}},{accent.R,accent.G,accent.B,.9f*k},1.6f);
-        const char* vu=jeutrip::nomDelire(trip::produit(trip::Genre(a.carte.genre),a.carte.variante),a.carte.delire,langue);
-        const std::string dit=a.carte.neuf?std::string(traduction("premier passage","first visit","primera visita"))+"  ·  "+vu:std::string(vu);
-        lisible(y+55,18,dit.c_str(),portrait?11.5f:13.5f,{.80f,.88f,.96f,.92f*k},false);
     }
     // Le gardien.
     if(a.boss.active()&&a.boss.fiche){
@@ -41,7 +37,7 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     // Deux charmes : un seul se garde.
     if(a.choix>=0.f&&a.offre[0]>=0){
         const float k=std::clamp((a.choix-.7f)/.45f,0.f,1.f),L=portrait?150.f:216.f;
-        c.Centered(0,h*(portrait?.20f:.16f),w,30,traduction("GARDE UN CHARME POUR LA NUIT","KEEP ONE CHARM FOR THE NIGHT","GUARDA UN AMULETO PARA LA NOCHE"),portrait?13:19,{Ink.R,Ink.G,Ink.B,k},true);
+        c.Centered(0,h*(portrait?.20f:.16f),w,30,traduction("CHOISIS UN CHARME","CHOOSE A CHARM","ELIGE UN AMULETO"),portrait?13:19,{Ink.R,Ink.G,Ink.B,k},true);
         const float ecart=std::min(.5f*h*travers*jeutrip::kCoteCharme*1.965f/(511.f+jeutrip::kAttenteCharme)*(portrait?.62f:1.f),.5f*(w-L)-8.f);
         for(int i=0;i<2;++i){
             const auto& n=bonus::kNomsCharmes[a.offre[size_t(i)]];const float cx=w*.5f+(i?ecart:-ecart),y=h*.5f+(portrait?70.f:104.f);
@@ -67,19 +63,17 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
         const float k=fondu(a.message.age,.16f,1.45f,.55f),y=h*(portrait?.70f:.74f);const char* gros="";const char* petit="";
         switch(a.message.sorte){
             case Aventure::Trouve:gros=mot(bonus::kFichesLoots[a.message.quoi].nom.nom);petit=mot(bonus::kFichesLoots[a.message.quoi].nom.effet);break;
-            case Aventure::Garde:gros=mot(bonus::kNomsCharmes[a.message.quoi].nom);petit=traduction("à toi pour toute la nuit","yours for the whole night","tuyo toda la noche");break;
-            case Aventure::Sauve:gros=a.message.quoi>=0?mot(bonus::kNomsCharmes[a.message.quoi].nom):"";petit=traduction("rien n'est perdu","nothing is lost","nada se ha perdido");break;
-            case Aventure::Vaincu:gros=traduction("VAINCU","DEFEATED","VENCIDO");break;
-            case Aventure::Parti:gros=traduction("IL S'EN VA","IT FADES AWAY","SE DESVANECE");petit=traduction("pas de charme cette fois","no charm this time","sin amuleto esta vez");break;
-            case Aventure::Emporte:gros=traduction("IL S'EN VA","IT FADES AWAY","SE DESVANECE");petit=traduction("avec un de tes souffles","with one of your breaths","con uno de tus alientos");break;
-            case Aventure::Reussi:gros=traduction("ÉPREUVE RÉUSSIE","CHALLENGE CLEARED","PRUEBA SUPERADA");petit=traduction("un souffle de plus","one more breath","un aliento más");break;
-            case Aventure::Finie:gros=traduction("PARTIE TERMINÉE","GAME OVER","FIN DE LA PARTIDA");petit=traduction("le voyage continue","the journey goes on","el viaje continúa");break;
-            case Aventure::Releve:gros=traduction("TU REPRENDS TON SOUFFLE","YOU CATCH YOUR BREATH","RECUPERAS EL ALIENTO");petit=a.message.quoi<=0?traduction("c'était le dernier","that was the last one","era el último"):a.message.quoi==1?traduction("il t'en reste un","one left","te queda uno"):traduction("la nuit continue","the night goes on","la noche sigue");break;
+            case Aventure::Garde:gros=mot(bonus::kNomsCharmes[a.message.quoi].nom);break;
+            case Aventure::Sauve:gros=traduction("SAUVÉ","SAVED","A SALVO");petit=a.message.quoi>=0?mot(bonus::kNomsCharmes[a.message.quoi].nom):"";break;
+            case Aventure::Vaincu:gros=traduction("GARDIEN VAINCU","GUARDIAN DEFEATED","GUARDIÁN VENCIDO");break;
+            case Aventure::Parti:gros=traduction("AUCUN CHARME","NO CHARM","SIN AMULETO");break;
+            case Aventure::Emporte:case Aventure::Releve:gros=traduction("−1 SOUFFLE","−1 BREATH","−1 ALIENTO");break;
+            case Aventure::Reussi:case Aventure::Souffle:gros=traduction("+1 SOUFFLE","+1 BREATH","+1 ALIENTO");break;
+            case Aventure::Finie:gros=traduction("FIN DE L’ÉPREUVE","CHALLENGE OVER","FIN DE LA PRUEBA");break;
             case Aventure::Secret:gros=mot(secret::kNoms[a.message.quoi].nom);petit=mot(secret::kNoms[a.message.quoi].effet);break;
-            case Aventure::Souffle:gros=traduction("UN SOUFFLE DE PLUS","ONE MORE BREATH","UN ALIENTO MÁS");break;
             default:break;
         }
-        if(a.message.neuf)lisible(y+(*petit?48.f:29.f),16,traduction("nouveau dans ton carnet","new in your notebook","nuevo en tu cuaderno"),portrait?10:11.5f,{accent.R,accent.G,accent.B,.95f*k},true);
+        if(a.message.neuf)lisible(y+(*petit?48.f:29.f),16,traduction("Ajout au carnet","Added to notebook","Añadido al cuaderno"),portrait?10:11.5f,{accent.R,accent.G,accent.B,.95f*k},true);
         if(*gros)lisible(y,30,gros,portrait?19:25,{Ink.R,Ink.G,Ink.B,k},true);
         if(*petit)lisible(y+29,20,petit,portrait?11:13,{.80f,.88f,.96f,.95f*k},false);
     }

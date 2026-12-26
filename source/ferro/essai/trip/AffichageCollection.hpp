@@ -1,5 +1,5 @@
 // Le carnet : tout ce qu'on peut trouver, en six pages. Ce qui manque reste un point d'interrogation ; un clin d'œil caché donne un indice.
-// Ouvert depuis la pause ou la fin de la nuit. Inclus dans Menu.mm par AffichageTrip.hpp.
+// Ouvert depuis la pause ou la fin de partie. Inclus dans Menu.mm par AffichageTrip.hpp.
 #ifndef TRIP_TOILE_PORTABLE
 inline std::string minusculesTrip(const char* s){ // « L'ŒIL LENT » s'écrit « L'œil lent » : plus étroit, plus doux
     auto m=CFStringCreateMutable(nullptr,0);auto src=CFStringCreateWithCString(nullptr,s,kCFStringEncodingUTF8);CFStringAppend(m,src);CFRelease(src);
@@ -29,17 +29,13 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
     rencontres(p[4],rencontre::kPremiereSalle,rencontre::kSalles,l.salles);
     p[5].titre=traduction("CLINS D'ŒIL","SECRETS","GUIÑOS");
     static const char* const indices[secret::kSecrets][3]={{"une table à secouer","a table you shake","una mesa para sacudir"},{"les vieilles consoles","the old consoles","las viejas consolas"},
-        {"une heure bien précise","one precise time","una hora muy precisa"},{"un bloc invisible","a block you can't see","un bloque invisible"},{"dix fois au milieu","ten times dead center","diez veces en el centro"},{"ne bouge plus","stop moving","no te muevas"}};
+        {"Dub, étape 7","Dub, stage 7","Dub, etapa 7"},{"un bloc invisible","a block you can't see","un bloque invisible"},{"dix fois au milieu","ten times dead center","diez veces en el centro"},{"ne bouge plus","stop moving","no te muevas"}};
     for(int i=0;i<secret::kSecrets;++i)p[5].lignes.push_back({minusculesTrip(secret::kNoms[i].nom[q]),bool(l.secrets>>i&1u),indices[i][q]});
     // L'en-tête : combien, et le bouton pour revenir.
     const int k=nuit::nombreCarnet(l);const float marge=portrait?20.f:34.f,L=w-2*marge;
-    c.Text(marge,portrait?40.f:18.f,traduction("Le carnet","Notebook","El cuaderno"),portrait?27:28,Ink,true);
-    const auto dit=[&]{std::string s=FString::Printf(traduction("%d sur %d","%d of %d","%d de %d"),k,nuit::kCarnet).c_str();
-        if(l.nuits>0)s+=std::string("   ·   ")+FString::Printf(l.nuits==1?traduction("une nuit entière","one full night","una noche entera"):traduction("%d nuits entières","%d full nights","%d noches enteras"),l.nuits).c_str();
-        else if(l.record>=0)s+=std::string("   ·   ")+traduction("record : ","record: ","récord: ")+nuit::heure(l.record,langue);
-        return s;}();
-    c.Text(marge+(portrait?0.f:200.f),portrait?76.f:31.f,dit.c_str(),portrait?13:14,doux,true);
-    c.Text(marge+(portrait?0.f:200.f),portrait?24.f:16.f,traduction("Ses tatouages prennent les couleurs de ce que tu trouves","His tattoos take the colors of what you find","Sus tatuajes toman los colores de lo que encuentras"),portrait?10.5f:11.f,doux,false);
+    c.Text(marge,portrait?23.f:18.f,traduction("Le carnet","Notebook","El cuaderno"),portrait?27:28,Ink,true);
+    const auto dit=FString::Printf("%d/%d",k,nuit::kCarnet);
+    c.Text(marge+(portrait?0.f:200.f),portrait?76.f:29.f,dit.c_str(),portrait?13:14,doux,true);
     const float bw=portrait?L:116.f;
     boutonUI(c,hit,portrait?marge:w-marge-bw,portrait?h-70.f:20.f,bw,portrait?44.f:32.f,traduction("Retour","Back","Volver"),accent,portrait?15:13,Action::Avertissement,avertissement::Fermer,true);
     const float yb=portrait?100.f:62.f;c.capsule(marge,yb,L,4,{1,1,1,.12f});if(k)c.capsule(marge,yb,std::max(6.f,L*float(k)/float(nuit::kCarnet)),4,accent);

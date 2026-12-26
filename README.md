@@ -16,55 +16,26 @@ Un jeu d’arcade 3D pour Mac et Windows x64, en préversion. Vise les ouverture
 | ![Le couloir sous l'eau, le corail pousse sur les murs.](images/recif.jpg) | ![Une rue en fête, la nuit, entre les enceintes.](images/kingston.jpg) |
 | ![Un couloir d'hôpital, un médecin de peste attend au bout.](images/asile.jpg) | ![Un flipper géant dans une salle d'arcade.](images/flipper.jpg) |
 
-## Traverser le couloir
-
-Dans la 0.2.2, la boule traverse les ouvertures jusqu’au prochain obstacle. Le couloir accélère sur les tirs longs. Trois ouvertures franchies d’affilée libèrent une trouvaille. Au retour, la boule peut briser les briques par derrière. Dans une arène, un tir qui dépasse toutes les cibles laisse la place à la boule suivante ou à un nouveau service gratuit.
-
-Chaque lieu a sa propre phrase musicale. Les basses animent le cadre sans déplacer la surface de frappe. Le mode Confort garde le cadre immobile.
-
-## Tenir jusqu'à l'aube
-
-Une partie est une nuit : elle commence à 22 h et finit à 6 h. Un trip fini vaut une heure, et chacun emmène ailleurs.
-Laisser passer la boule fait reculer le trip ; à force, tout s'éteint et il faut un souffle pour repartir. On en a trois.
-Quand il n'en reste plus, il retombe ; à 6 h, il se réveille au petit jour. Si un trip traîne, chaque renvoi compte davantage.
-Chaque nuit gagnée rend la suivante plus dure.
-
-| Monde | Ses lieux |
-| --- | --- |
-| **Prisme** | Le cristal, le récif, la forêt aux champignons, les fleurs de néon. |
-| **Dub** | Le moment calme : la plage, les montagnes bleues, la rue de Kingston, la cabane. |
-| **Enfer** | Le mauvais voyage : la chair, la messe noire, l'asile. |
-
-- **Le trip monte** à force de bien renvoyer, puis s'envole : un vol au-dessus du lieu, où l'on choisit le trip suivant.
-- **Un gardien** attend à la fin de presque chaque trip : un chat qui n'a plus que son sourire, un hamburger affamé, un mur
-  d'enceintes, un médecin de peste… Le battre donne à choisir entre deux charmes, gardés toute la nuit. S'il gagne, il part
-  avec un souffle, jamais le dernier.
-- **Les trouvailles** flottent dans le couloir : boule géante, trois boules, feu, filet, ralenti, gravité, pluie d'éclats… Les
-  éclats ramassés rachètent un souffle.
-- **Un jeton** ouvre parfois une salle d'arcade : casse-briques, flipper, barils, envahisseurs, labyrinthe, plateformes,
-  boucles, ping-pong.
-- **Six clins d'œil** sont cachés dans la nuit.
-- **Le carnet** garde tout ce qu'on a trouvé, soixante-quatre choses en tout. Il s'ouvre depuis la pause ou la fin de la nuit.
-- Renvoyer **en plein cœur** de la vitre rapporte davantage, et cinq fois de suite, la boule s'enflamme.
-
-L'image suit la musique, écrite pour le jeu et jouée par son propre synthétiseur. Les lieux, les personnages et les apparitions
-sont calculés par la carte graphique, sans vidéo ni image toute faite.
-
 ## Jouer
 
-Windows x64 en test. Décompresser le dossier complet, laisser le répertoire `ressources` à côté de `Trip.exe` et lancer l’exécutable. L’hôte utilise Direct3D 11. Le [guide Windows](source/ferro/windows/README.md) décrit les contrôles, la compilation et la comparaison des rendus.
+Visez les ouvertures et interceptez la boule quand elle revient. Maintenez le bouton de tir pour accélérer. Trois passages réussis de suite font apparaître un bonus. La boule peut aussi casser des briques sur le retour.
 
-Mac Apple Silicon, macOS 15 ou ultérieur. Préversion signée localement, non notariée par Apple : au premier lancement, macOS la
-refuse. Ouvrir alors Réglages Système, Confidentialité et sécurité, puis choisir « Ouvrir quand même ».
+Le parcours compte huit étapes. Les onze décors ont chacun leur musique. Un jeton ouvre une salle d’arcade. La pause donne accès au carnet et au mode Confort, qui réduit les effets et immobilise le cadre de la raquette.
 
-- Souris, clavier ou manette : diriger la vitre et renvoyer la boule.
-- Clic gauche, **Q** ou **Espace** : lancer la boule ; garder appuyé, on fonce.
-- **Échap** : pause. Le mode **Confort** s'y règle : moins d'éclairs et de mouvement, scènes sombres adoucies.
-- Un clic, **Espace** ou **A** à la manette passe l'ouverture. **R** : recommencer.
-- Au premier lancement, un écran d'avertissement propose de jouer tel quel ou en Confort. Il se relit depuis la pause.
+| Action | Commande |
+| --- | --- |
+| Déplacer la raquette | Souris, flèches ou stick |
+| Lancer ou accélérer | Clic, Espace ou bouton A |
+| Pause | Échap |
+| Recommencer | R |
 
-Le jeu n'envoie rien sur Internet. Sur Mac, il garde sur l'ordinateur un journal technique des cinquante dernières séances, le record et
-le carnet, dans `~/Bibliothèque/Application Support/Ricochey Trip`, que l'on peut effacer.
+## Installer
+
+**Mac** · Apple Silicon avec macOS 15 ou ultérieur. La préversion est signée localement et sans notarisation Apple.
+
+**Windows x64** · Décompressez le dossier complet et lancez `Trip.exe` en laissant `ressources` à côté. Le [guide Windows](source/ferro/windows/README.md) détaille les essais Direct3D 11 et la comparaison avec le rendu Mac.
+
+Les scores et le carnet restent sur votre ordinateur. Les sauvegardes se trouvent dans `~/Library/Application Support/Ricochey Trip` sur Mac et `%LOCALAPPDATA%\Ricochey Trip` sous Windows.
 
 ## Construire
 

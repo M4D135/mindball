@@ -1,5 +1,5 @@
-// La nuit : une partie, de 22 h à l'aube. Chaque trip traversé vaut une heure ; huit trips, et il rentre.
-// La règle des trips ne change pas : la nuit la regarde, elle ne la modifie pas. Aucune dépendance au moteur ni à AppKit.
+// Parcours de huit étapes. Les noms internes et la graduation des records
+// restent compatibles avec les sauvegardes des versions précédentes.
 #pragma once
 #include "Trip.hpp"
 #include <algorithm>
@@ -15,8 +15,7 @@
 
 namespace nuit {
 
-inline constexpr int kDebut = 22;    // h : l'homme sort de son corps
-inline constexpr int kHeures = 8;    // trips traversés, de 22 h à 6 h
+inline constexpr int kHeures = 8;    // étapes du parcours
 inline constexpr int kSouffles = 3;  // reprises après une chute, par nuit
 
 enum class Langue : int { Francais = 0, Anglais = 1, Espagnol = 2 };
@@ -69,27 +68,16 @@ inline void suivre(Nuit& n, const trip::Etat& e) {
     n.avance = n.avancePlafond;
 }
 
-// Minutes écoulées depuis 22 h, de 0 à 480.
+// Record historique codé en 60 graduations par étape, de 0 à 480.
 inline int minutes(const Nuit& n) {
     if (n.aube) return kHeures * 60;
     return std::clamp(n.heures * 60 + int(std::lround(n.avance * 60.f)), 0, kHeures * 60);
 }
 
-// « 3 h 40 », « 22 h » ; « 3:40 AM » ; « 3:40 ».
-inline std::string heure(int minutes, Langue langue) {
-    minutes = std::clamp(minutes, 0, kHeures * 60);
-    const int h24 = (kDebut + minutes / 60) % 24, m = minutes % 60;
-    char b[32];
-    switch (langue) {
-        case Langue::Anglais: {
-            int h = h24 % 12; if (!h) h = 12;
-            std::snprintf(b, sizeof b, "%d:%02d %s", h, m, h24 < 12 ? "AM" : "PM"); return b;
-        }
-        case Langue::Espagnol: std::snprintf(b, sizeof b, "%d:%02d", h24, m); return b;
-        default: std::snprintf(b, sizeof b, m ? "%d h %02d" : "%d h", h24, m); return b;
-    }
+// L'indicateur avance avec le parcours, même sans limite de temps.
+inline int etape(const Nuit& n) {
+    return n.aube ? kHeures : 1 + std::clamp(n.heures, 0, kHeures - 1);
 }
-inline std::string heure(int minutes, int langue) { return heure(minutes, Langue(std::clamp(langue, 0, 2))); }
 
 // La boule va plus vite à chaque nuit déjà gagnée, au plus 24 %.
 inline float bonusNuit(int nuitsGagnees) { return 1.f + std::min(.24f, .06f * float(std::max(0, nuitsGagnees))); }
@@ -107,9 +95,9 @@ inline const char* nomLieu(int genre, int variante, Langue langue) {
         {"Le récif", "The Reef", "El arrecife"},
         {"La forêt géante", "The Giant Forest", "El bosque gigante"},
         {"Ceux qui regardent", "The Watchers", "Los que miran"},
-        {"Negril, le soir", "Negril at Dusk", "Negril al atardecer"},
+        {"Negril", "Negril", "Negril"},
         {"Blue Mountains", "Blue Mountains", "Blue Mountains"},
-        {"Kingston, la nuit", "Kingston by Night", "Kingston de noche"},
+        {"Kingston", "Kingston", "Kingston"},
         {"La cabane", "The Shack", "La cabaña"},
         {"La chair", "The Flesh", "La carne"},
         {"La messe noire", "The Black Mass", "La misa negra"},

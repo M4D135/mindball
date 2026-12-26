@@ -82,7 +82,7 @@ struct Boucle {
         if(encore)jeu.rejouer();
         else {
             jeu=Partie{ERicocheyBareme::Ferro};
-            if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de démarrer la nuit.");
+            if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de démarrer la partie.");
         }
         jeu.fenetre(largeur,hauteur);
         main.relacher();effets={};reste=horloge=fin=0;
@@ -99,7 +99,7 @@ struct Boucle {
         vue.confort=options.confort||(!options.version&&reduire);
         if(joueur&&options.version<avertissement::kVersion) {
             jeutrip::auHasard()=false;
-            if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de préparer la nuit.");
+            if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de préparer la partie.");
             jeu.fenetre(largeur,hauteur);
             vue.avertissement=avertissement::AvantDeJouer;vue.ecran=E::Pause;
         } else nouvelle(false);

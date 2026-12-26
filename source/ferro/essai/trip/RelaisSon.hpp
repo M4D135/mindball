@@ -46,7 +46,7 @@ inline void imprimerBilan(const Etat& t,int scenario,double secondes,int images,
     const auto& b=t.bilan;
     const auto& e=trip::courant();
     const auto& a=t.aventure;
-    std::printf("aventure : %d gardiens venus, %d vaincus, %d coups reçus, %d trouvailles sur %d, %d éclats, %d charmes, %d épreuves dont %d gagnées, il est %s, %d souffles, clins d'œil %02x ;",a.venus,a.vaincus,a.blessures,a.ramasses,a.laches,a.bonus.gagnes,a.bonus.total(),a.salles,a.reussies,nuit::heure(nuit::minutes(a.laNuit),0).c_str(),a.laNuit.souffles,a.trouves);
+    std::printf("aventure : %d gardiens venus, %d vaincus, %d coups reçus, %d trouvailles sur %d, %d éclats, %d charmes, %d épreuves dont %d gagnées, étape %d/%d, %d souffles, clins d'œil %02x ;",a.venus,a.vaincus,a.blessures,a.ramasses,a.laches,a.bonus.gagnes,a.bonus.total(),a.salles,a.reussies,nuit::etape(a.laNuit),nuit::kHeures,a.laNuit.souffles,a.trouves);
     for(int i=0;i<bonus::kCharmes;++i)if(a.bonus.charmes[size_t(i)])std::printf(" %s",bonus::kNomsCharmes[i].nom[0]);
     std::printf("\nbilan %s %.0f s : renvois %u (dont jumelles %u), ratés %u, objets %u, voyages %u (Prisme %u, Dub %u, Enfer %u), "
         "niveau le plus haut %.1f, niveau final %.1f, phase finale %d, premier envol %.1f s, sobre ensuite %.1f s, "

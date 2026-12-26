@@ -50,25 +50,31 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
 }
 
 // Même centrage dans la boîte du bouton et même progression des origines
-// que sur Mac. Les trois traductions de l’étape ont les mêmes avances,
-// à un millième de corps près sur le S initial de Stage.
+// que sur Mac. Pour les minuscules, on ne règle ici que les libellés de
+// l’étape et les deux boutons en haut de la pause dans les trois langues.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
     constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
     pas.clear();
     const bool etape=texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'
         && texte.substr(7)==L"/8" && (texte.starts_with(L"Étape ")
         || texte.starts_with(L"Stage ") || texte.starts_with(L"Etapa "));
-    constexpr int pasEtape[]{648,352,574,611,574,278,556,371,556};
+    const bool outil=texte==L"Carnet" || texte==L"Notebook" || texte==L"Cuaderno"
+        || texte==L"Avertissement" || texte==L"Warning" || texte==L"Advertencia";
+    constexpr int minuscules[]{574,611,574,611,574,333,611,593,258,278,574,258,906,593,611,611,611,389,537,352,593,520,814,537,519,519};
     int position=0, avance=0;
     for(size_t i=0;i<texte.size();++i){
         const wchar_t c=texte[i];
-        if(etape) avance+=pasEtape[i]+(i==0&&c==L'S');
-        else if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
+        if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
+        else if((etape||outil)&&c>=L'a'&&c<=L'z') avance+=minuscules[c-L'a'];
+        else if(etape) avance+=c==L'É'?648:c==L' '?278:c==L'/'?371:556;
         else if(c==L' '||c==L':') avance+=278;
         else if(c==L'Í') avance+=295;
         else {pas.clear();return 0;}
         if(i+1<texte.size()){
             const wchar_t d=texte[i+1];
+            if(c==L'A'&&d==L'v')avance-=18;
+            if(c==L'r'&&d==L'n')avance+=18;
+            if(c==L'W'&&d==L'a')avance-=37;
             if(c==L'P'&&d==L'A')avance-=74;
             if(c==L'R'&&d==L'T')avance-=18;
             if(c==L'T'&&d==L'A')avance-=92;

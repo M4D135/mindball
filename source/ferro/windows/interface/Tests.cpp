@@ -73,7 +73,13 @@ static void verifierBoutons(){
     verifier(L"Stage 8/8",4521);
     assert(!ui::toile::pasBouton(L"Étape 9/8",20.,pas)&&pas.empty());
     assert(!ui::toile::pasBouton(L"Stage 1/9",20.,pas)&&pas.empty());
-    assert(!ui::toile::pasBouton(L"Carnet",20.,pas)&&pas.empty());
+    verifier(L"Carnet",3241);
+    verifier(L"Notebook",4685);
+    verifier(L"Cuaderno",4704);
+    verifier(L"Avertissement",6833);
+    verifier(L"Warning",3943);
+    verifier(L"Advertencia",5704);
+    assert(!ui::toile::pasBouton(L"Carnets",20.,pas)&&pas.empty());
     assert(!ui::toile::pasBouton(L"RE\u0301",20.,pas)&&pas.empty());
 }
 

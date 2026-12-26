@@ -34,8 +34,8 @@ inline std::filesystem::path cheminLivre() {
 inline nuit::Livre& livre() {
     static nuit::Livre l; static bool lu = false; // l'avertissement prépare une partie avant que le chemin soit connu : on ne le tient pas pour lu
     if (!lu) if (const auto p = cheminLivre(); !p.empty()) {
-        lu = true; l = nuit::lire(p); std::error_code e;
-        if (!l.parties && !l.nuits && !nuit::nombreCarnet(l) && l.record < 0 && std::filesystem::file_size(p, e) > 0 && !e) // illisible : une copie reste à côté
+        lu = true; std::error_code e;
+        if (!nuit::charger(p, l) && std::filesystem::file_size(p, e) > 0 && !e) // illisible : une copie reste à côté
             std::filesystem::copy_file(p, p.parent_path() / "nuits-illisible.txt", std::filesystem::copy_options::skip_existing, e);
     }
     return l;

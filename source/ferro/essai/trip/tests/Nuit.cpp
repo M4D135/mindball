@@ -1,5 +1,5 @@
 // Essai de la nuit (Nuit.hpp), sans jeu ni écran :
-//   xcrun clang++ -std=c++20 -O2 tests/Nuit.cpp -o nuit && ./nuit <dossier jetable>
+//   xcrun clang++ -std=c++20 -O2 tests/Nuit.cpp "$SEMIS/libsemis.a" -o nuit && ./nuit <dossier jetable>
 // Vérifications : l'avance qui ne redescend pas, le numéro d'étape, la victoire au huitième passage,
 // les souffles, le livre absent, coupé, faux et relu, les onze lieux, le bonus de nuit.
 #include "../Nuit.hpp"
@@ -216,6 +216,14 @@ static void testerLivre(const std::filesystem::path& base) {
       dit("carnet faux - avant les quatre premieres lignes", lire(d / "nuits.txt").record == -1); }
     { std::ofstream(d / "nuits.txt") << "record\nnuits 1\nparties 2\nlieux 3\n";
       dit("livre faux - ligne sans valeur", lire(d / "nuits.txt").record == -1); }
+    { std::ofstream(d / "nuits.txt",std::ios::binary) << "lieux 3\r\nrecord 240\r\nparties 2\r\nnuits 1\r\n";
+      const auto a=lire(d / "nuits.txt");
+      dit("ancien format Windows, quatre clés dans un autre ordre", a.record==240 && a.parties==2 && a.nuits==1 && a.lieux==3); }
+    { std::ofstream(d / "nuits.txt") << "record 240\nnuits 1\nparties 2\nparties 3\n";
+      Livre a; a.record=123;
+      dit("une clé répétée ne remplace pas une clé absente", !charger(d / "nuits.txt",a) && a.record==123); }
+    { std::ofstream(d / "nuits.txt") << "record 240\nnuits 2147483648\nparties 2\nlieux 3\n";
+      dit("dépassement du compteur", lire(d / "nuits.txt").record==-1); }
     Livre l; l.record = 260; l.nuits = 2; l.parties = 17; l.gardiens = 1u << 18 | 5u; l.salles = 129; l.loots = 32769; l.charmes = 2048;
     decouvrir(l, trip::Genre::Prisme, 0);
     decouvrir(l, trip::Genre::Dub, 3);
@@ -246,6 +254,10 @@ static void testerLivre(const std::filesystem::path& base) {
     Livre l3; l3.record = -1; l3.nuits = 0; l3.parties = 0; l3.lieux = 0;
     dit("un livre vide s'ecrit", ecrire(d / "vide.txt", l3));
     dit("un livre vide se relit vide", lire(d / "vide.txt").record == -1);
+    Livre existe; existe.record=90;
+    dit("un carnet vierge valide reste lisible", charger(d / "vide.txt", existe) && existe.record==-1);
+    Livre faux=l2; faux.secrets=64;
+    dit("une sauvegarde impossible préserve le fichier précédent", !ecrire(d / "sous" / "nuits.txt", faux) && lire(d / "sous" / "nuits.txt").parties==18);
     { std::error_code err; std::filesystem::remove_all(d, err); }
 }
 

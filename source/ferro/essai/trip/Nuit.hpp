@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -142,41 +143,28 @@ inline int nombreCarnet(const Livre& l) {
 }
 
 // « clé valeur », écrit dans un fichier voisin puis renommé. Absent, coupé ou faux : livre vide.
+static_assert(sizeof(Livre)==36 && alignof(Livre)==4 && offsetof(Livre, charmes)==32);
+extern "C" bool trip_lire_livre(const char*, std::size_t, Livre&);
+extern "C" std::size_t trip_texte_livre(const Livre&, char (&)[320]);
+extern "C" void trip_bilan_nuit(Livre&, bool, int);
+
+inline bool charger(const std::filesystem::path& chemin, Livre& livre) {
+    std::ifstream f(chemin, std::ios::binary);
+    if (!f) return false;
+    std::string contenu;
+    char bloc[320];
+    while (f.read(bloc, sizeof bloc) || f.gcount()) contenu.append(bloc, std::size_t(f.gcount()));
+    return f.eof() && !f.bad() && trip_lire_livre(contenu.data(), contenu.size(), livre);
+}
 inline Livre lire(const std::filesystem::path& chemin) {
     Livre l;
-    std::ifstream f(chemin);
-    if (!f) return Livre{};
-    static constexpr struct { const char* cle; int bits; unsigned Livre::*ou; } enPlus5[]{{"secrets", 6, &Livre::secrets}, {"gardiens", 19, &Livre::gardiens},
-        {"salles", 8, &Livre::salles}, {"trouvailles", 16, &Livre::loots}, {"charmes", 12, &Livre::charmes}};
-    std::string ligne; int vu = 0; unsigned dejaVu = 0;
-    auto entier = [](const std::string& s, long& v) {
-        if (s.empty()) return false;
-        char* fin = nullptr; v = std::strtol(s.c_str(), &fin, 10);
-        return fin && *fin == '\0';
-    };
-    while (std::getline(f, ligne)) {
-        if (ligne.empty()) return Livre{};
-        const auto e = ligne.find(' ');
-        if (e == std::string::npos) return Livre{};
-        const std::string cle = ligne.substr(0, e), val = ligne.substr(e + 1);
-        long v; if (!entier(val, v)) return Livre{};
-        // Les quatre premières lignes, puis celles qui sont venues après : chacune une fois au plus, dans l'ordre qu'on veut.
-        bool enPlus = false;
-        for (int i = 0; i < 5; ++i) if (cle == enPlus5[i].cle) {
-            if (vu < 4 || (dejaVu >> i & 1u) || v < 0 || v >= 1L << enPlus5[i].bits) return Livre{};
-            dejaVu |= 1u << i; l.*enPlus5[i].ou = unsigned(v); enPlus = true;
-        }
-        if (enPlus) continue;
-        if (++vu > 4) return Livre{};
-        if (cle == "record") { if (v < -1 || v > kHeures * 60) return Livre{}; l.record = int(v); }
-        else if (cle == "nuits") { if (v < 0) return Livre{}; l.nuits = int(v); }
-        else if (cle == "parties") { if (v < 0) return Livre{}; l.parties = int(v); }
-        else if (cle == "lieux") { if (v < 0 || v >= 1 << 11) return Livre{}; l.lieux = unsigned(v); }
-        else return Livre{};
-    }
-    return vu >= 4 && f.eof() ? l : Livre{};
+    charger(chemin, l);
+    return l;
 }
 inline bool ecrire(const std::filesystem::path& chemin, const Livre& l) {
+    char b[320];
+    const auto n = trip_texte_livre(l, b);
+    if (!n) return false;
     std::error_code err;
     if (chemin.has_parent_path() && !chemin.parent_path().empty()) std::filesystem::create_directories(chemin.parent_path(), err);
     auto provisoire = chemin.parent_path() / ".";
@@ -189,10 +177,7 @@ inline bool ecrire(const std::filesystem::path& chemin, const Livre& l) {
     FILE* f = std::fopen(provisoire.c_str(), "w");
 #endif
     if (!f) return false;
-    char b[320];
-    const int n = std::snprintf(b, sizeof b, "record %d\nnuits %d\nparties %d\nlieux %u\nsecrets %u\ngardiens %u\nsalles %u\ntrouvailles %u\ncharmes %u\n",
-        l.record, l.nuits, l.parties, l.lieux, l.secrets, l.gardiens, l.salles, l.loots, l.charmes);
-    const bool ecrit = n > 0 && std::fwrite(b, 1, size_t(n), f) == size_t(n);
+    const bool ecrit = std::fwrite(b, 1, n, f) == n;
     const bool ferme = std::fclose(f) == 0;
     if (ecrit && ferme) { std::filesystem::rename(provisoire, chemin, err); if (!err) return true; }
     std::filesystem::remove(provisoire, err);

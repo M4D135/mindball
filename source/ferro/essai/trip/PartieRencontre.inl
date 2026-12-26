@@ -97,7 +97,11 @@ void Partie::apresRencontreTrip()
     if(a.aide<0)a.aide=livre().nuits>0?0:1; // tant qu'il n'a pas vu l'aube, un cran d'aide
     // La nuit : une heure par trip. Tout est écrit dans le livre dès que la partie s'arrête.
     nuit::suivre(a.laNuit,e);
-    if(e.phase==P::Fin&&!a.comptee){a.comptee=true;auto& l=livre();++l.parties;if(a.laNuit.aube)++l.nuits;l.record=std::max(l.record,nuit::minutes(a.laNuit));ecrireLivre(a.robot);}
+    if(e.phase==P::Fin&&!a.comptee){
+        a.comptee=true;
+        nuit::trip_bilan_nuit(livre(),a.laNuit.aube,nuit::minutes(a.laNuit));
+        ecrireLivre(a.robot);
+    }
     if(!a.butin.active()){rencontre::commencer(a.butin,rencontre::kButin,bt::fiche,0,std::uint32_t(t.graine)|1u,mo);a.butin.phase=R::Joue;a.bonus.tirage=std::uint32_t(t.graine>>13)*2654435761u|1u;}
     for(const auto& ev:evenements())if(ev.Type==ERicocheySimEvent::PaddleCatch&&ev.bVraiRenvoi){
         bonus::renvoi(a.bonus);if(a.bonus.actif(bonus::ArcEnCiel))bonus::payer(a.bonus,2);

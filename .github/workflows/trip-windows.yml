@@ -75,11 +75,11 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app"
           cargo build --lib --locked --offline --release --manifest-path essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/semis" --target x86_64-pc-windows-gnu
-          for test in Bonus Trip Secrets; do
+          for test in Bonus Trip Secrets Nuit; do
             x86_64-w64-mingw32-clang++ -std=c++20 -ffp-contract=off -O2 -static "essai/trip/tests/$test.cpp" "$RUNNER_TEMP/semis/x86_64-pc-windows-gnu/release/libsemis.a" -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$RUNNER_TEMP/test-$test.exe"
           done
           cd "$RUNNER_TEMP"
-          tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe
+          tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe test-Nuit.exe
       - uses: actions/upload-artifact@v4
         with:
           name: controle-intermediaire
@@ -108,8 +108,8 @@ jobs:
         run: |
           tar xf pc.tar
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($nom in 'Bonus','Trip','Secrets') {
-            & ".\test-$nom.exe"
+          foreach ($nom in 'Bonus','Trip','Secrets','Nuit') {
+            & ".\test-$nom.exe" "$env:RUNNER_TEMP"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           foreach ($lot in Get-ChildItem 'programmes-*.tar') {
@@ -215,9 +215,9 @@ jobs:
             banc banc-produits
             banc banc-matiere
             banc banc-murs 4 1200 1
-            for test in Bonus Trip Secrets; do
+            for test in Bonus Trip Secrets Nuit; do
               xcrun clang++ -std=c++20 -ffp-contract=off -O2 -mmacosx-version-min=15.0 "source/ferro/essai/trip/tests/$test.cpp" "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/test-$test"
-              "$RUNNER_TEMP/test-$test"
+              "$RUNNER_TEMP/test-$test" "$RUNNER_TEMP"
             done
             banc banc-prise 36 300
             cargo test --offline --locked --release --manifest-path source/ferro/essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/mac/semis/target"

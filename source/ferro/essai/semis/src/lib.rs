@@ -8,6 +8,7 @@ pub mod geometrie;
 pub mod grille;
 pub mod image;
 pub mod interface;
+pub mod livre;
 pub mod matiere;
 pub mod murs;
 pub mod niveaux;

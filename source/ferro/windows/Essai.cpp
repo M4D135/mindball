@@ -125,7 +125,57 @@ static void verifierRebondsTrip(){
     assert(s.BallDepth==59.f);
 }
 
+// Cas de bout en bout communs aux deux hôtes. Le centre rapide alterne,
+// le bord ajoute des points et la Colle intercepte avant la frappe.
+static void verifierFrappesTrip(){
+    FRicocheySimulation sim;
+    sim.Reset("frappe",ERicocheyRunMode::Episode1,ERicocheyBareme::Ferro);
+    sim.SetWorldHalfExtents({440.,360.});
+    auto& lois=sim.loisTrip();
+    lois.actif=true;lois.croisiere=0.f;lois.vitesse=800.f;lois.vitre=200.f;lois.angle=.5f;
+    auto& s=sim.etatEssai();
+    FRicocheyInputFrame in{};
+    in.bPaddleAbsolute=true;
+    const auto retour=[&](double ecart,bool colle){
+        sim.ClearEvents();
+        s.Speed=0;s.Paddle={};s.SmoothedPaddleDelta={};
+        // Deux échanges distincts, après la protection contre un retour immédiat.
+        s.Tick+=60;
+        s.Ball={ecart/400.,0.};s.BallVelocity={};s.BallSpin={};
+        s.BallDepth=1.f;s.BallDepthVelocity=-800.f;
+        s.bBallStuck=s.bServiceDiffere=false;s.GlueArmTime=colle?1.f:0.f;
+        sim.StepFixed(in);
+        assert(sim.PendingEvents().Num()==1);
+        assert(sim.PendingEvents()[0].Type==ERicocheySimEvent::PaddleCatch);
+    };
+    s.Volleys=s.Score=s.Combo=0;
+    for(int i=0;i<2;++i){
+        retour(0.,false);
+        assert(s.BallVelocity.X==double(i==0?.8f:-.8f)*.5);
+        assert(s.BallDepthVelocity==800.f&&s.Volleys==i+1);
+        const auto& e=sim.PendingEvents()[0];
+        assert(e.bVraiRenvoi&&!e.bClutch&&e.Aux==int32(ERicocheyPaddleCatchQuality::CleanCenter));
+    }
+    const int score=s.Score;
+    retour(120.,false);
+    assert(s.Score==score+12&&s.BallVelocity.X>1.5);
+    assert(sim.PendingEvents()[0].bClutch);
+    assert(sim.PendingEvents()[0].Aux==int32(ERicocheyPaddleCatchQuality::ClutchEdge));
+    retour(0.,true);
+    assert(s.bBallStuck&&s.GlueArmTime==0&&s.Volleys==3&&s.Score==score+12);
+    assert(!sim.PendingEvents()[0].bVraiRenvoi);
+    in.PaddleX=.875f;in.bLaunch=true;
+    sim.StepFixed(in);
+    assert(!s.bBallStuck&&s.BallVelocity.X<0&&s.BallDepthVelocity==800.f);
+    assert(lois.services==1&&s.Ball.X==(.875*340.)/400.);
+    assert(s.BallVelocity.Y>0&&s.BallSpin==FVector2D::ZeroVector);
+    assert(sim.BallSpeedCap(17)==800.f&&sim.LaunchSpeed(27)==800.f);
+    lois.actif=false;sim.SetDifficulty(1);
+    assert(sim.BallSpeedCap(19)==2180.f&&sim.LaunchSpeed(29)==1900.f*1.03f);
+}
+
 int main(int argc,char** argv){
+    verifierFrappesTrip();
     verifierRebondsTrip();
     verifierVitresTrip();
     verifierPassagesTrip();

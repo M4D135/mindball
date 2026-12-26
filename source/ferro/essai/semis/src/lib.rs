@@ -4,6 +4,7 @@
 //! les autres et y fait pousser la sienne.
 
 pub mod bonus;
+pub mod frappe;
 pub mod geometrie;
 pub mod grille;
 pub mod image;
@@ -23,6 +24,7 @@ pub mod rencontre;
 pub mod salle;
 pub mod secrets;
 pub mod traversee;
+pub mod vitesse;
 
 #[cfg(test)]
 mod essais;

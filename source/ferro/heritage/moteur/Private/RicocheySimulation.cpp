@@ -26,84 +26,23 @@ uint64 MixFingerprint(uint64 Hash, const uint64 Value)
 
 float FRicocheySimulation::BallSpeedCap(const int32 StageIndex) const
 {
-    // Rampe de plafond de l'oracle (_ball_speed_cap, game.gd:295-310) :
-    // progression douce en debut de partie, quasi-plateau apres le stage 20.
 #ifdef RICOCHEY_TRIP
-    // Essai : une seule vitesse, réglée sur une main humaine. Ni rampe, ni
-    // relance près d'une cloison ; seul trip::facteurBoule la change (temps de la boule).
-    if (Trip.actif && Trip.vitesse > 0.0f) return Trip.vitesse;
-    const int32 Stage = (Trip.actif ? Trip.palier : StageIndex) + 1;
-#else
-    const int32 Stage = StageIndex + 1;
+    if (Trip.actif) return physique::trip_plafond(Trip.palier, Difficulty, Trip.vitesse);
 #endif
-    float Cap;
-    if (Stage <= 3)
-    {
-        Cap = 1300.0f + (Stage - 1) * 50.0f;
-    }
-    else if (Stage <= 8)
-    {
-        Cap = 1400.0f + (Stage - 3) * 60.0f;
-    }
-    else if (Stage <= 20)
-    {
-        Cap = 1700.0f + (Stage - 8) * 40.0f;
-    }
-    else
-    {
-        Cap = 2180.0f + (Stage - 20) * 15.0f;
-    }
-    const float DifficultyScale = Difficulty == 0 ? 0.90f : Difficulty == 2 ? 1.08f : 1.0f;
-    return FMath::Clamp(Cap * DifficultyScale, 1012.5f, 2950.0f);
+    return physique::trip_plafond(StageIndex, Difficulty, 0.f);
 }
 
 float FRicocheySimulation::LaunchSpeed(const int32 StageIndex) const
 {
-    // Vitesse de relance par stage (_launch_speed, game.gd:551-562).
 #ifdef RICOCHEY_TRIP
-    if (Trip.actif && Trip.vitesse > 0.0f) return Trip.vitesse;
-    const int32 Stage = (Trip.actif ? Trip.palier : StageIndex) + 1;
-#else
-    const int32 Stage = StageIndex + 1;
+    if (Trip.actif) return physique::trip_lancement(Trip.palier, Difficulty, Trip.vitesse);
 #endif
-    float Launch;
-    if (Stage <= 3)
-    {
-        Launch = 1120.0f + (Stage - 1) * 40.0f;
-    }
-    else if (Stage <= 8)
-    {
-        Launch = 1240.0f + (Stage - 3) * 40.0f;
-    }
-    else
-    {
-        Launch = FMath::Min(1900.0f, 1500.0f + (Stage - 8) * 20.0f);
-    }
-    const float DifficultyScale = Difficulty == 0 ? 0.8f : Difficulty == 2 ? 1.2f : 1.0f;
-    // CORRECTIF DE PORTAGE 05/08 : l'oracle multiplie aussi par une escalade
-    // « par decennie » (game.gd:562, `1.0 + 0.01 * floori(s / 10.0)`) que ce
-    // portage avait perdue. Sans elle, la vitesse de lancement restait FIGEE du
-    // stage 28 au stage 50 (mesure : zero mort du bot sur ces 22 stages).
-    const float DecadeScale = 1.0f + 0.01f * FMath::FloorToInt(Stage / 10.0f);
-    return FMath::Min(Launch * DifficultyScale * DecadeScale, BallSpeedCap(StageIndex));
+    return physique::trip_lancement(StageIndex, Difficulty, 0.f);
 }
 
 float FRicocheySimulation::StageTimeBudget(const int32 StageIndex)
 {
-    const int32 Stage = StageIndex + 1;
-    if (Stage <= 1)
-    {
-        return 140.0f;
-    }
-    if (Stage <= 3)
-    {
-        return 135.0f;
-    }
-    if (Stage <= 8)
-    {
-        return 130.0f;
-    }
-    return FMath::Max(120.0f, 135.0f - FMath::FloorToFloat(static_cast<float>(Stage - 8) / 4.0f));
+    return physique::trip_duree_palier(StageIndex);
 }
 
 void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode,
@@ -862,19 +801,12 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             State.StuckHoldTime = 0.0f;
             State.BallVelocity = FVector2D(State.Lives % 2 == 0 ? -0.48f : 0.48f, 0.36f);
 #ifdef RICOCHEY_TRIP
-            // Sans vies, c'est le compte des échanges qui alterne le côté du départ.
             if (Trip.actif)
             {
-                // La boule servie ne part jamais droit, et jamais deux fois pareil : une vitre
-                // qui ne bouge pas finit par la manquer (avant, elle rattrapait sa propre boule
-                // et ne perdait jamais). Le biais reste petit : un geste court suffit.
-                const uint32 n = static_cast<uint32>(Trip.services++);
-                const float tour = 2.3999632f * static_cast<float>(n) + 0.7f; // angle d'or : aucune suite ne se répète
-                // Elle part du côté où il y a de la place : contre un mur, elle rebondirait
-                // et reviendrait d'elle-même sur la vitre.
-                // La toute première part vers la droite, où le premier mur est plein (essai/trip/MursTrip.hpp).
-                const float sens = n == 0 && State.Paddle.X < 0.5 ? 1.0f : State.Paddle.X > 0.08 ? -1.0f : State.Paddle.X < -0.08 ? 1.0f : (n % 2 == 0 ? 1.0f : -1.0f);
-                State.BallVelocity = FVector2D(sens * (Trip.biais + 0.05f * FMath::Sin(tour)), 0.24f * FMath::Sin(tour * 1.7f + 1.0f));
+                // Le côté et le biais du départ dépendent du nombre de services.
+                const auto depart = physique::trip_depart(
+                    State.Paddle.X, Trip.biais, static_cast<uint32>(Trip.services++));
+                State.BallVelocity = {depart.x, depart.y};
             }
 #endif
             State.BallDepthVelocity = LaunchSpeed(State.Stage);
@@ -954,93 +886,36 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         }
         else if (permis && PaddleCoversBall())
         {
-            // Refonte fidele du catch de l'oracle (game.gd:1670-1719) :
-            // biseau lineaire PAD_SIDE_MULT=10, lift PAD_LIFT=1.6, spin
-            // persistant PAD_SPIN=4.2, chanfrein 45 degres au bord (>0,72),
-            // coup anti-blocage deterministe, vitesses par stage.
-            const FVector2D Offset = BallWorldPosition() - PaddleWorldPosition();
-            const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-            const float Coverage = FMath::Max(
-                1.0f,
-                PaddleHalf + FRicocheyOriginalArtSpec::BallGameplayRadius);
-            const float BallR = FRicocheyOriginalArtSpec::BallGameplayRadius;
-            const float ScaleX = FMath::Max(40.0f, WorldHalfExtents.X - BallR);
-            const float ScaleY = FMath::Max(40.0f, WorldHalfExtents.Y - BallR);
-            const float FrameDeltaX = static_cast<float>(State.SmoothedPaddleDelta.X)
-                * FMath::Max(0.0f, static_cast<float>(WorldHalfExtents.X) - PaddleHalf);
-            const float FrameDeltaY = static_cast<float>(State.SmoothedPaddleDelta.Y)
-                * FMath::Max(0.0f, static_cast<float>(WorldHalfExtents.Y) - PaddleHalf);
-            float VxWorld = FMath::Clamp(
-                static_cast<float>(Offset.X) * 10.0f + FrameDeltaX * 1.6f, -1300.0f, 1300.0f);
-            float VyWorld = FMath::Clamp(
-                static_cast<float>(Offset.Y) * 10.0f + FrameDeltaY * 1.6f, -1300.0f, 1300.0f);
-            const float EdgeX = static_cast<float>(Offset.X) / Coverage;
-            const float EdgeY = static_cast<float>(Offset.Y) / Coverage;
-            const float AbsDepthSpeed = FMath::Abs(State.BallDepthVelocity);
-            if (FMath::Abs(EdgeX) > 0.72f)
-            {
-                VxWorld = FMath::Clamp(
-                    VxWorld + FMath::Sign(EdgeX) * AbsDepthSpeed
-                        * FMath::SmoothStep(0.72f, 1.0f, FMath::Abs(EdgeX)),
-                    -FMath::Max(1300.0f, AbsDepthSpeed),
-                    FMath::Max(1300.0f, AbsDepthSpeed));
-            }
-            if (FMath::Abs(EdgeY) > 0.72f)
-            {
-                VyWorld = FMath::Clamp(
-                    VyWorld + FMath::Sign(EdgeY) * AbsDepthSpeed
-                        * FMath::SmoothStep(0.72f, 1.0f, FMath::Abs(EdgeY)),
-                    -FMath::Max(1300.0f, AbsDepthSpeed),
-                    FMath::Max(1300.0f, AbsDepthSpeed));
-            }
-            State.BallDepth = 1.0f;
-            State.BallDepthVelocity = FMath::Min(
-                BallSpeedCap(State.Stage),
-                FMath::Max(LaunchSpeed(State.Stage), AbsDepthSpeed));
-            // Anti-blocage : un volley parfait au centre a vitesse plafond
-            // recoit un coup lateral de 320, alterne par parite des volleys.
-            if (State.BallDepthVelocity >= BallSpeedCap(State.Stage) * 0.985f
-                && FMath::Abs(VxWorld) < 140.0f && FMath::Abs(VyWorld) < 140.0f)
-            {
-                VxWorld += State.Volleys % 2 == 0 ? 320.0f : -320.0f;
-            }
-            State.BallVelocity.X = VxWorld / ScaleX;
-            State.BallVelocity.Y = VyWorld / ScaleY;
-            State.BallSpin.X = FrameDeltaX * 4.2f / ScaleX;
-            State.BallSpin.Y = FrameDeltaY * 4.2f / ScaleY;
+            // La frappe comprend le biseau, le lift, la rotation et la parade anti-blocage.
+#ifdef RICOCHEY_TRIP
+            const float angle = Trip.actif ? Trip.angle : 1.f;
+#else
+            constexpr float angle = 1.f;
+#endif
+            const physique::Frappe frappe{
+                WorldHalfExtents, BallWorldPosition() - PaddleWorldPosition(),
+                State.SmoothedPaddleDelta, GetEffectivePaddleHalf(WorldHalfExtents),
+                State.BallDepthVelocity, BallSpeedCap(State.Stage), LaunchSpeed(State.Stage),
+                angle, State.Volleys
+            };
+            physique::Reponse reponse{};
+            physique::trip_frappe(frappe, reponse);
+            State.BallDepth = 1.f;
+            State.BallDepthVelocity = reponse.profondeur;
+            State.BallVelocity = reponse.vitesse;
+            State.BallSpin = reponse.effet;
             ++State.Volleys;
             ++State.Bounces;
             ++State.Combo;
             State.ComboTimer = 3.0f;
             State.Score += Gain(ScoreFerro() ? 2 * FMath::Min(State.Combo, 3) : 50 * FMath::Min(State.Combo, 20));
-            // Attrape in extremis pres du bord du cadre : seuil ET bonus de
-            // l'oracle (game.gd:1683-1689, PERFECT = +120).
-            // Garder exactement le calcul double/float historique pour que le
-            // seuil PERFECT et les fingerprints restent bit-identiques.
-            const double ContactMagnitude =
-                FMath::Max(FMath::Abs(Offset.X), FMath::Abs(Offset.Y));
-            const bool bClutch = ContactMagnitude > Coverage * 0.78f;
+            const bool bClutch = reponse.qualite == int32(ERicocheyPaddleCatchQuality::ClutchEdge);
             if (bClutch)
             {
                 State.Score += Gain(ScoreFerro() ? 6 : 120);
             }
-            const ERicocheyPaddleCatchQuality CatchQuality = bClutch
-                ? ERicocheyPaddleCatchQuality::ClutchEdge
-                : ContactMagnitude <= Coverage * 0.20f
-                    ? ERicocheyPaddleCatchQuality::CleanCenter
-                    : ERicocheyPaddleCatchQuality::Standard;
-            Emit(
-                ERicocheySimEvent::PaddleCatch,
-                FMath::Clamp(0.55f + FMath::Abs(State.BallDepthVelocity) / 5200.0f, 0.55f, 1.0f),
-                bClutch,
-                static_cast<int32>(CatchQuality));
+            Emit(ERicocheySimEvent::PaddleCatch, reponse.force, bClutch, reponse.qualite);
 #ifdef RICOCHEY_TRIP
-            if (Trip.actif)
-            {
-                // Angle de renvoi adouci : la boule part moins de côté.
-                State.BallVelocity *= Trip.angle;
-                State.BallSpin *= Trip.angle;
-            }
             MarquerRenvoiTrip();
 #endif
         }
@@ -1171,32 +1046,15 @@ void FRicocheySimulation::SetWorldHalfExtents(const FVector2D& InWorldHalfExtent
 
 float FRicocheySimulation::GetEffectivePaddleHalf(const FVector2D& InWorldHalfExtents) const
 {
-    const float DifficultyScale = Difficulty == 0 ? 2.0f : Difficulty == 2 ? 0.5f : 1.0f;
 #ifdef RICOCHEY_TRIP
-    if (Trip.actif && Trip.vitre > 0.0f)
-    {
-        return FMath::Clamp(
-            Trip.vitre * 0.5f,
-            45.0f,
-            FMath::Min(
-                static_cast<float>(FMath::Max(45.0, InWorldHalfExtents.X)),
-                static_cast<float>(FMath::Max(45.0, InWorldHalfExtents.Y))));
-    }
-    const int32 StagePourTaille = Trip.actif ? Trip.palier : State.Stage;
+    const float largeur = Trip.actif ? Trip.vitre : 0.f;
+    const int32 palier = Trip.actif ? Trip.palier : State.Stage;
 #else
-    const int32 StagePourTaille = State.Stage;
+    constexpr float largeur = 0.f;
+    const int32 palier = State.Stage;
 #endif
-    const float StageScale = FMath::Max(
-        0.45f,
-        1.0f - 0.01f * FMath::FloorToFloat(static_cast<float>(StagePourTaille) / 2.0f));
-    // PaddleBonusScale = bonus bigger/smaller de l'oracle ; plancher absolu 45
-    // pour que la raquette reste jouable, rendu = hitbox comme toujours.
-    return FMath::Clamp(
-        FRicocheyOriginalArtSpec::PaddleHalfExtent * DifficultyScale * StageScale * State.PaddleBonusScale,
-        45.0f,
-        FMath::Min(
-            static_cast<float>(FMath::Max(45.0, InWorldHalfExtents.X)),
-            static_cast<float>(FMath::Max(45.0, InWorldHalfExtents.Y))));
+    return physique::trip_taille_vitre(InWorldHalfExtents, largeur, palier, Difficulty,
+        State.PaddleBonusScale, FRicocheyOriginalArtSpec::PaddleHalfExtent);
 }
 
 FVector2D FRicocheySimulation::BallWorldPosition() const
@@ -1248,11 +1106,8 @@ bool FRicocheySimulation::PaddleCoversPoint(
 
 FVector2D FRicocheySimulation::PositionServiceRaquette() const
 {
-    const FVector2D PaddleWorld = PaddleWorldPosition();
-    const float r = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    return FVector2D(
-        FMath::Clamp(PaddleWorld.X / FMath::Max(40.0f, WorldHalfExtents.X-r), -0.92f, 0.92f),
-        FMath::Clamp(PaddleWorld.Y / FMath::Max(40.0f, WorldHalfExtents.Y-r), -0.78f, 0.78f));
+    const auto point = physique::trip_position_service(PaddleWorldPosition(), WorldHalfExtents);
+    return {point.x, point.y};
 }
 
 void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)

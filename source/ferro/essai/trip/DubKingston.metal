@@ -7,7 +7,8 @@ constant float3 kg_Or = float3(.980f, .640f, .160f), kg_Vert = float3(.060f, .47
 constant float3 kg_Peintures[6] = {float3(.050f, .420f, .430f), float3(.760f, .530f, .140f), float3(.620f, .300f, .330f), float3(.110f, .420f, .170f), float3(.090f, .210f, .500f), float3(.620f, .550f, .420f)};
 static float2 kg_rot(float2 p, float a) { const float c = cos(a), s = sin(a); return float2(c * p.x - s * p.y, s * p.x + c * p.y); }
 static float kg_seg(float2 p, float2 a, float2 b) { const float2 v = p - a, w = b - a; return length(v - w * saturate(dot(v, w) / dot(w, w))); }
-static float3 kg_rasta(float k) { const int i = int(fmod(abs(k), 3.f)); return i == 0 ? kg_Vert : i == 1 ? kg_Or * .85f : kg_Braise * .85f; }
+// L'indice est entier. Une division flottante par trois peut changer la couleur après troncature sous Direct3D.
+static float3 kg_rasta(float k) { const int i = int(abs(k)) % 3; return i == 0 ? kg_Vert : i == 1 ? kg_Or * .85f : kg_Braise * .85f; }
 static float kg_etoile(float2 p) { const float a = atan2(p.x, -p.y), s = kg_tau / 5.f, b = abs(fract(a / s + .5f) - .5f) * s; return length(p) * (cos(b) + 1.45f * sin(b)); } // 1 au bout des branches
 
 // ── Les enceintes ───────────────────────────────────────────────────────────
@@ -25,7 +26,7 @@ static float4 kg_membrane(float2 q, float pousse, float3 L, float3 teinte, float
 // Un mur de caissons peints : un rang de graves, un rang de médiums par deux, un rang de pavillons.
 static float3 kg_enceintes(float2 p, float2 pas, float pousse, float3 L, float grain) {
     const float2 k = floor(p / pas), f = (fract(p / pas) - .5f) * pas; const float petit = min(pas.x, pas.y), h = tripHash(k + 5.f), b = min(pas.x * .5f - abs(f.x), pas.y * .5f - abs(f.y));
-    const int sorte = int(fmod(abs(k.y) + 8.f, 3.f)); const float3 t = kg_rasta(k.x + k.y); const float usure = tripBruit(p * (9.f / petit) + h * 31.f);
+    const int sorte = (int(abs(k.y)) + 8) % 3; const float3 t = kg_rasta(k.x + k.y); const float usure = tripBruit(p * (9.f / petit) + h * 31.f);
     float3 c = mix(t * .52f, float3(.026f, .023f, .027f), h > .5f ? .80f : .08f) * (.35f + .75f * L.z) * (.72f + .40f * usure);
     c = mix(c, float3(.170f, .125f, .085f), smoothstep(.055f * petit, .015f * petit, b) * smoothstep(.45f, .70f, usure)); // les arêtes, usées par les tournées
     float4 m;
@@ -109,7 +110,7 @@ static float4 kg_guirlandes(float3 o, float3 rd, float tMax, float temps, float 
         const float yc = 4.55f + 1.1f * a + .050f * x * x + .05f * sin(temps * .8f + k), g = t * pixel, brume = exp(-t * .012f);
         const float fil = (1.f - smoothstep(.012f, .012f + g * 1.5f, abs(y - yc))) * saturate(.02f / max(g, .005f)); c += vu * fil * float3(.010f); vu *= 1.f - fil;
         if (fract(a * 5.f) > .45f) { // fanions vert, or, noir
-            const float u = x / .46f, ku = floor(u), b = yc - y, l = (.20f * (1.f - b / .42f)) - abs(u - ku - .5f + .10f * b * sin(temps * 1.7f + ku)) * .46f; const float m = smoothstep(-g, g, l) * step(0.f, b); const int s = int(fmod(abs(ku), 3.f));
+            const float u = x / .46f, ku = floor(u), b = yc - y, l = (.20f * (1.f - b / .42f)) - abs(u - ku - .5f + .10f * b * sin(temps * 1.7f + ku)) * .46f; const float m = smoothstep(-g, g, l) * step(0.f, b); const int s = int(abs(ku)) % 3;
             c += vu * m * (s == 0 ? kg_Vert : s == 1 ? kg_Or * .8f : float3(.022f)) * mix(.95f, .22f + .30f * (1.f - b / .42f), nuit) * brume; vu *= 1.f - m;
         } else {
             const float u = x / .80f, ku = floor(u), r = length(float2((u - ku - .5f) * .80f, y - yc + .10f)), h = tripHash(float2(ku, k)), rb = .060f + g * .9f;
@@ -294,7 +295,7 @@ static float3 kg_paroi(TripPoint p, float ouvre, float pousse) {
         const float pot = abs(abs(dz) - kg_kBaie * .5f); if (pot < 15.f) { const float u = (abs(dz) - kg_kBaie * .5f) / 15.f; c = kg_rasta(floor((y + 400.f) / 46.f)) * (.35f + .65f * sqrt(max(1.f - u * u, 0.f))); lueur = float3(0.f); }
     } else if (p.sorte == 1) { // au-dessus : la nuit, des fils, des fanions, des ampoules
         c = mix(float3(.012f, .018f, .046f), float3(.062f, .044f, .066f), tripNuage(q * .0035f)); const float pas = 165.f, kz = floor(z / pas), fz = z - (kz + .5f) * pas - 26.f * (1.f - pow(p.repos.x / max(p.demi.x, 1.f), 2.f)), u = p.repos.x / 34.f, ku = floor(u), hh = tripHash(float2(ku, kz));
-        if (fmod(abs(kz), 2.f) < .5f) { const float b = fz / 44.f, l = .46f * (1.f - b) - abs(u - ku - .5f); c = mix(c, (int(fmod(abs(ku), 3.f)) == 2 ? float3(.030f) : kg_rasta(ku)) * (.50f + .45f * (1.f - b)), smoothstep(-px / 34.f, px / 34.f, l) * step(0.f, b)); }
+        if (fmod(abs(kz), 2.f) < .5f) { const float b = fz / 44.f, l = .46f * (1.f - b) - abs(u - ku - .5f); c = mix(c, (int(abs(ku)) % 3 == 2 ? float3(.030f) : kg_rasta(ku)) * (.50f + .45f * (1.f - b)), smoothstep(-px / 34.f, px / 34.f, l) * step(0.f, b)); }
         else { const float r = length(float2((u - ku - .5f) * 34.f, fz)), rb = 5.f + px; lueur += (hh < .6f ? kg_Lampe : hh < .8f ? kg_Vert * 1.6f : kg_Or) * (1.5f * exp(-r * r / (rb * rb)) + .20f * exp(-r * .045f)); }
         c = mix(c, float3(.006f), (1.f - smoothstep(1.f, 1.f + px * 1.3f, abs(fz))) * .8f);
     } else if (p.sorte == 2) { // la chaussée mouillée, où les lumières s'étirent

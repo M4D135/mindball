@@ -7,7 +7,8 @@ constant float bm_tau = 6.2831853f, bm_kPas = 400.f, bm_Jour = .50f; // bm_Jour 
 constant float3 bm_Or = float3(.980f, .640f, .160f), bm_Vert = float3(.060f, .470f, .160f), bm_Braise = float3(.800f, .380f, .240f), bm_Soleil = float3(.2616f, .2429f, .9341f);
 static float2 bm_rot(float2 p, float a) { const float c = cos(a), s = sin(a); return float2(c * p.x - s * p.y, s * p.x + c * p.y); }
 static float bm_seg(float2 p, float2 a, float2 b) { const float2 v = p - a, w = b - a; return length(v - w * saturate(dot(v, w) / dot(w, w))); }
-static float3 bm_rasta(float k) { const int i = int(fmod(abs(k), 3.f)); return i == 0 ? bm_Vert : i == 1 ? bm_Or * .85f : bm_Braise * .85f; }
+// L'indice est entier. Une division flottante par trois peut changer la couleur après troncature sous Direct3D.
+static float3 bm_rasta(float k) { const int i = int(abs(k)) % 3; return i == 0 ? bm_Vert : i == 1 ? bm_Or * .85f : bm_Braise * .85f; }
 static void bm_poser(thread float4& r, float3 c, float a) { a = saturate(a); r = float4(c * a, a) + r * (1.f - a); } // couleurs prémultipliées
 static float3 bm_brume(float3 d) { return mix(float3(.130f, .235f, .320f), float3(.860f, .620f, .330f), .05f + .80f * pow(saturate(dot(d, bm_Soleil)), 7.f)); }
 

@@ -1,7 +1,8 @@
-//! Déplacement, contacts et guidage des boules dans les rencontres.
+//! Physique des rencontres et déroulement du pas de simulation.
 //! Les positions sont en centimètres, avec Y orienté vers le bas.
 //! La fiche du gardien applique les effets entre chaque prise.
 
+const NB_CIBLES: usize = 56;
 const K_COTE_X: f32 = 520.0;
 const K_COTE_Y: f32 = 340.0;
 const K_GUIDE: f32 = 300.0;
@@ -207,8 +208,7 @@ fn entree(c: &Cible, r: f32, p: &[f32; 3], q: &[f32; 3], n: &mut [f32; 3]) -> f3
     t0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_cibles_avancer(cibles: &mut [Cible; 56], joue: bool, dt: f32) {
+fn trip_cibles_avancer(cibles: &mut [Cible; NB_CIBLES], joue: bool, dt: f32) {
     // Boucle initiale seulement : âge, mort et positions avant le pas de fiche.
     for c in cibles.iter_mut() {
         if c.genre != 0 {
@@ -228,9 +228,8 @@ pub extern "C" fn trip_cibles_avancer(cibles: &mut [Cible; 56], joue: bool, dt: 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_cibles_chercher(
-    cibles: &[Cible; 56],
+fn trip_cibles_chercher(
+    cibles: &[Cible; NB_CIBLES],
     p: &Boule,
     q: &Boule,
     rayon: f32,
@@ -251,7 +250,7 @@ pub extern "C" fn trip_cibles_chercher(
         let a = [p.x - c.x, p.y - c.y, p.z - c.z];
         let e = [q.x - c.x, q.y - c.y, q.z - c.z];
         if !c.solide {
-            // Prise au passage : retour immédiat, le C++ frappe puis rappelle.
+            // Prise au passage avant le rebond. La fiche peut modifier les cibles.
             if e[0].abs() < c.lx + rayon
                 && e[1].abs() < c.ly + rayon
                 && e[2].abs() < c.lz + rayon
@@ -274,8 +273,7 @@ pub extern "C" fn trip_cibles_chercher(
     -1
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_cible_rebond(
+fn trip_cible_rebond(
     c: &Cible,
     p: &Boule,
     q: &mut Boule,
@@ -314,7 +312,12 @@ pub extern "C" fn trip_cible_rebond(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn trip_cibles_guider(cibles: &[Cible; 56], q: &mut Boule, aide: i32, dt: f32) {
+pub extern "C" fn trip_cibles_guider(
+    cibles: &[Cible; NB_CIBLES],
+    q: &mut Boule,
+    aide: i32,
+    dt: f32,
+) {
     // L'appelant garantit joue && p.la && q.la.
     if q.vz > 0.0 {
         let mut vise = None;
@@ -345,6 +348,70 @@ pub extern "C" fn trip_cibles_guider(cibles: &[Cible; 56], q: &mut Boule, aide: 
     q.vy = q.vy.clamp(-K_COTE_Y, K_COTE_Y);
 }
 
+mod actes;
+
+// Un effet de prise peut changer la trajectoire ou les autres cibles.
+// Conserver la première collision solide jusqu'à la fin des prises, puis
+// laisser la fiche du gardien agir avant d'appliquer le guidage.
+#[repr(C)]
+pub struct Trajet {
+    contact: Contact,
+    debut: u32,
+    cible: i32,
+}
+const APRES_REBOND: u32 = NB_CIBLES as u32 + 1;
+const _: () = {
+    use std::mem::offset_of;
+    assert!(size_of::<Trajet>() == 28 && offset_of!(Trajet, debut) == 20);
+    assert!(size_of::<actes::Etat>() == 36 && align_of::<actes::Etat>() == 4);
+    assert!(offset_of!(actes::Etat, temps) == 4 && offset_of!(actes::Etat, blessures) == 16);
+    assert!(offset_of!(actes::Etat, suite) == 24 && offset_of!(actes::Etat, aide) == 32);
+    assert!(size_of::<actes::Vitre>() == 12 && offset_of!(actes::Vitre, demi) == 8);
+    assert!(size_of::<actes::Action>() == 8 && offset_of!(actes::Action, cible) == 4);
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_rencontre_ouvrir(
+    e: &mut actes::Etat,
+    cibles: &mut [Cible; NB_CIBLES],
+    dt: f32,
+) {
+    e.temps += dt;
+    e.depuis += dt;
+    trip_cibles_avancer(cibles, e.phase == actes::JOUE, dt);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_rencontre_boule(
+    e: &mut actes::Etat,
+    cibles: &mut [Cible; NB_CIBLES],
+    p: &Boule,
+    q: &mut Boule,
+    rayon: f32,
+    dt: f32,
+    trajet: &mut Trajet,
+) -> i32 {
+    if trajet.debut < APRES_REBOND {
+        let prise = trip_cibles_chercher(cibles, p, q, rayon, trajet.debut, &mut trajet.contact);
+        if prise >= 0 {
+            trajet.debut = prise as u32 + 1;
+            trajet.cible = prise;
+            let force = e.force;
+            return actes::trip_rencontre_frapper(e, &mut cibles[prise as usize], force);
+        }
+        let indice = trajet.contact.indice;
+        if indice >= 0 {
+            let cible = &mut cibles[indice as usize];
+            trajet.debut = APRES_REBOND;
+            trajet.cible = indice;
+            let force = trip_cible_rebond(cible, p, q, rayon, e.force, &trajet.contact);
+            return actes::trip_rencontre_frapper(e, cible, force);
+        }
+    }
+    trip_cibles_guider(cibles, q, e.aide, dt);
+    -1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,7 +438,7 @@ mod tests {
 
     #[test]
     fn boite_face() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         cibles[0] = cible(0.0, 0.0, 200.0);
         let mut p = boule(0.0, 0.0, 100.0);
         let mut q = boule(0.0, 0.0, 200.0);
@@ -395,7 +462,7 @@ mod tests {
 
     #[test]
     fn sphere_ellipsoide() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         let mut c = cible(0.0, 0.0, 200.0);
         c.ronde = true;
         c.lx = 30.0;
@@ -414,7 +481,7 @@ mod tests {
 
     #[test]
     fn depart_interieur() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         cibles[0] = cible(0.0, 0.0, 200.0);
         let p = boule(0.0, 0.0, 200.0);
         let q = boule(0.0, 0.0, 300.0);
@@ -425,7 +492,7 @@ mod tests {
         );
         assert_eq!(contact.indice, -1);
         assert_eq!(contact.t, 2.0);
-        let mut cibles2 = [Cible::default(); 56];
+        let mut cibles2 = [Cible::default(); NB_CIBLES];
         let mut c = cible(0.0, 0.0, 200.0);
         c.ronde = true;
         cibles2[0] = c;
@@ -438,7 +505,7 @@ mod tests {
 
     #[test]
     fn priorite_et_etat_entre_appels() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         cibles[0] = cible(0.0, 0.0, 260.0); // solide lointain : t = 0.70
         let mut prise = cible(0.0, 0.0, 200.0);
         prise.solide = false;
@@ -467,7 +534,7 @@ mod tests {
 
     #[test]
     fn derniere_prise_et_contacts_ex_aequo() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         cibles[4] = cible(0., 0., 170.);
         cibles[19] = cibles[4];
         cibles[55] = cible(0., 0., 130.);
@@ -490,7 +557,7 @@ mod tests {
 
     #[test]
     fn saut_ne_se_verifie_que_depart_zero() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         cibles[1] = cible(100.0, 0.0, 0.0);
         let p = boule(0.0, 0.0, 0.0);
         let q = boule(200.0, 0.0, 0.0);
@@ -562,7 +629,7 @@ mod tests {
 
     #[test]
     fn aide_accroche_et_plafonne() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         let mut c = cible(100.0, 0.0, 500.0);
         c.compte = true;
         cibles[0] = c;
@@ -584,7 +651,7 @@ mod tests {
 
     #[test]
     fn avancer_age_mort_et_position() {
-        let mut cibles = [Cible::default(); 56];
+        let mut cibles = [Cible::default(); NB_CIBLES];
         let mut morte = cible(10.0, 0.0, 0.0);
         morte.mort = 0.8;
         morte.finit = 0.7;

@@ -17,7 +17,37 @@ static void controler(const Rencontre& r) {
     }
 }
 static Resultat partie(int q, int rang, float adresse, std::uint32_t graine) { return jouer(q, rang, adresse, graine, [](const Rencontre& r, const Boule&, const Vitre&) { controler(r); }); }
+// La première prise peut changer la suite du pas. Le tir renvoyé traverse
+// le bouclier, puis le rappel crée un cadeau à attraper immédiatement.
+static void derniersInstants() {
+    Fiche f{};
+    f.blessures = 1;
+    f.coup = [](Rencontre& r, const Monde&, Cible& c, Boule& b, bool morte) {
+        VRAI(morte && c.mort == 0 && !c.dure);
+        if (c.genre == 1) {
+            VRAI(b.z == 420 && r.points == 10 && r.cibles[1].vive());
+            auto* cadeau = r.creer(kCadeau, 0, 0, 0, 20, 20, 20);
+            cadeau->cadeau = true;
+        } else {
+            VRAI(c.genre == kCadeau && r.cibles[0].dure && r.points == 20);
+        }
+    };
+    Rencontre r;
+    r.phase = Rencontre::Joue;
+    r.fiche = &f;
+    r.reste = 1.f / 120.f;
+    auto* gardien = r.creer(1, 0, 0, 400, 50, 50, 50);
+    gardien->compte = gardien->dure = true;
+    r.creer(2, 0, 0, 420, 10, 10, 10)->renvoyee = true;
+    r.creer(3, 300, 0, 0, 10, 10, 10)->danger = true;
+    avancer(r, {}, {}, nullptr, 0, r.reste);
+    VRAI(r.phase == Rencontre::Gagne && r.reste == 0 && r.blessures == 1 && r.points == 20);
+    VRAI(r.dits.size() == 4 && r.dits[0].sorte == Dit::Casse && r.dits[0].suite == 1 &&
+         r.dits[1].sorte == Dit::Blesse && r.dits[2].sorte == Dit::Prise &&
+         r.dits[2].suite == 0 && r.dits[3].sorte == Dit::Gagne);
+}
 int main(int n, char** a) {
+    derniersInstants();
     // Le pilote et le moteur des rencontres doivent partager les mêmes limites.
     {
         Rencontre r;

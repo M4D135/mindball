@@ -1,4 +1,4 @@
-name: Trip 0.4.0 build 24 sur Mac et Windows
+name: Trip 0.4.1 build 25 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -152,6 +152,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','facettes','prisme:2.4+v1+h38+l13,prisme:2.4+v1+h38+opaque+l13,prisme:2.4+v1+h38+confort+l13,dub:2+v2+l13,enfer:3+v2+l13,prisme:2.4+v1+h38,prisme:2.4+v1+h38+l14,prisme:2.4+v1+h38+l12','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($langue in 'en','es') {
+            $env:TRIP_LANGUE = $langue
+            python -c "import os,subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','pause-'+os.environ['TRIP_LANGUE'],'prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque','1280','720'],timeout=240);sys.exit(p.returncode)"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $env:TRIP_LANGUE = 'fr'
+          $pauses = @(Get-ChildItem 'pause-en/*.png','pause-es/*.png','verre/01-*.png','verre/02-*.png')
+          if ($pauses.Count -ne 6 -or ($pauses | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 6) {
+            throw "Captures de pause manquantes ou identiques entre deux langues"
+          }
           $bonus = @(Get-ChildItem 'facettes/*.png' | Sort-Object Name)
           if ($bonus.Count -ne 8) { throw "Vues des trouvailles manquantes" }
           $b = @($bonus | Get-FileHash | ForEach-Object { $_.Hash })
@@ -197,7 +207,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.0-build24
+          name: Trip-Windows-x64-0.4.1-build25
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -210,6 +220,8 @@ jobs:
             poses/*.png
             verre/*.png
             facettes/*.png
+            pause-en/*.png
+            pause-es/*.png
             pilote/*.png
           retention-days: 3
           if-no-files-found: error

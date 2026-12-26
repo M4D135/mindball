@@ -446,14 +446,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
     if (Trip.actif && State.bServiceDiffere && Trip.attente > 0.0f)
     {
         // Après un raté : la vitre reste vide un instant, puis porte une boule.
-        Trip.attente -= Dt;
-        State.Ball = PositionServiceRaquette();
-        State.BallDepth = 1.0f;
-        State.BallDepthVelocity = 0.0f;
-        State.BallVelocity = FVector2D::ZeroVector;
-        State.BallSpin = FVector2D::ZeroVector;
-        State.bAdvanceWasHeld = Input.bAdvance;
-        if (Trip.attente <= 0.0f)
+        if (physique::trip_attendre(State,PositionServiceRaquette(),Trip.attente,Dt,Input.bAdvance))
         {
             // La boule n'est posée sur la vitre que là où elle tient hors de la cloison :
             // posée dans la matière, elle n'en repartait plus jamais (contrôle, 13 parties sur 40).
@@ -488,34 +481,26 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             deplacementLibre=Input.ContactBilleCollee(Input.ContexteRaquette,
                 ancienneBalle,ancienneProfondeur,voulue,State.Travel+1.);
 #endif
-        State.Ball=voulue;
-        State.BallDepth = 1.0f;
-        State.BallDepthVelocity = 0.0f;
-        State.BallVelocity = FVector2D::ZeroVector;
-        State.BallSpin = FVector2D::ZeroVector;
-        State.StuckHoldTime += Dt;
-        const bool bLaunchTap = Input.bLaunch || (Input.bAdvance && !State.bAdvanceWasHeld);
 #ifdef RICOCHEY_TRIP
-        const float Tenue = Trip.actif ? Trip.tenue : 2.0f;
+        const float tenue = actif ? Trip.tenue : 2.f;
 #else
-        constexpr float Tenue = 2.0f;
+        constexpr float tenue = 2.f;
 #endif
-        if ((bLaunchTap || State.StuckHoldTime >= Tenue) && deplacementLibre &&
+        const bool depart=physique::trip_preparer_service(
+            State,voulue,Dt,tenue,Input.bLaunch,Input.bAdvance);
+        if (depart && deplacementLibre &&
             ContactPermis(Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.))
         {
-            State.bBallStuck = false;
-            State.StuckHoldTime = 0.0f;
-            State.BallVelocity = FVector2D(State.Lives % 2 == 0 ? -0.48f : 0.48f, 0.36f);
+            // Le numéro de service ne change qu’après validation des deux contacts.
 #ifdef RICOCHEY_TRIP
-            if (Trip.actif)
-            {
-                // Le côté et le biais du départ dépendent du nombre de services.
-                const auto depart = physique::trip_depart(
-                    State.Paddle.X, Trip.biais, static_cast<uint32>(Trip.services++));
-                State.BallVelocity = {depart.x, depart.y};
-            }
+            const float biais=Trip.biais;
+            const uint32 numero=actif ? static_cast<uint32>(Trip.services++) : 0;
+#else
+            constexpr float biais=0.f;
+            constexpr uint32 numero=0;
 #endif
-            State.BallDepthVelocity = LaunchSpeed(State.Stage);
+            physique::trip_servir(State,LaunchSpeed(State.Stage),State.Lives,actif,
+                                  State.Paddle.X,biais,numero);
             Emit(ERicocheySimEvent::PaddleCatch, 0.55f);
         }
         State.bAdvanceWasHeld = Input.bAdvance;
@@ -687,20 +672,13 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         {
             // Raté sans vie perdue. L'évènement porte le point exact où la
             // boule a traversé le plan de la vitre ; une boule revient ensuite.
-            const double Depuis = ancienneProfondeur - State.Travel;
-            const double Vers = static_cast<double>(State.BallDepth);
-            const double Alpha = Depuis > Vers ? FMath::Clamp(Depuis / (Depuis - Vers), 0.0, 1.0) : 1.0;
-            const FVector2D Traversee = FMath::Lerp(ancienneBalle, State.Ball, static_cast<float>(Alpha));
+            const auto point=physique::trip_manque(ancienneBalle,State.Ball,
+                ancienneProfondeur-State.Travel,State.BallDepth);
             State.Combo = 0;
             State.ComboTimer = 0.0f;
-            Emit(ERicocheySimEvent::PaddleMiss, Traversee, 0.0f, 1.0f);
-            State.bServiceDiffere = true;
+            Emit(ERicocheySimEvent::PaddleMiss, {point.x,point.y}, 0.0f, 1.0f);
             Trip.attente = Trip.pause;
-            State.Ball = PositionServiceRaquette();
-            State.BallDepth = 1.0f;
-            State.BallDepthVelocity = 0.0f;
-            State.BallVelocity = FVector2D::ZeroVector;
-            State.BallSpin = FVector2D::ZeroVector;
+            physique::trip_poser(State,PositionServiceRaquette(),false);
         }
 #endif
         else
@@ -817,26 +795,14 @@ void FRicocheySimulation::ServirEnZoneLibre(const FRicocheyInputFrame& Input)
         ResetBallOnPaddle();
         return;
     }
-    State.bServiceDiffere=true;
-    State.Ball = point;
-    State.BallDepth = 1.0f;
-    State.BallDepthVelocity = 0.0f;
-    State.BallVelocity = FVector2D::ZeroVector;
-    State.BallSpin = FVector2D::ZeroVector;
+    physique::trip_poser(State,point,false);
 }
 
 #ifdef RICOCHEY_TRIP
 void FRicocheySimulation::tenirBouleTrip()
 {
     Trip.attente = 0.0f;
-    State.bServiceDiffere = false;
-    State.bBallStuck = true;
-    State.StuckHoldTime = 0.0f;
-    State.Ball = PositionServiceRaquette();
-    State.BallDepth = 1.0f;
-    State.BallDepthVelocity = 0.0f;
-    State.BallVelocity = FVector2D::ZeroVector;
-    State.BallSpin = FVector2D::ZeroVector;
+    physique::trip_poser(State,PositionServiceRaquette(),true);
 }
 
 FVector2D FRicocheySimulation::vitreJumelleTrip(const int32 i) const
@@ -889,12 +855,7 @@ bool FRicocheySimulation::RenvoiJumelleTrip(FRicocheySimExtraBall* Extra)
 
 void FRicocheySimulation::ResetBallOnPaddle()
 {
-    State.bServiceDiffere=false;
-    State.Ball = PositionServiceRaquette();
-    State.BallVelocity = FVector2D(State.Lives % 2 == 0 ? -0.48f : 0.48f, 0.36f);
-    State.BallDepth = 1.0f;
-    State.BallDepthVelocity = LaunchSpeed(State.Stage);
-    State.BallSpin = FVector2D::ZeroVector;
+    physique::trip_replacer(State,PositionServiceRaquette(),State.Lives,LaunchSpeed(State.Stage));
 }
 
 FVector2D FRicocheySimulation::InitialiserPalier(const int32 StageIndex)

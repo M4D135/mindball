@@ -26,6 +26,7 @@ pub mod progression;
 pub mod rencontre;
 pub mod salle;
 pub mod secrets;
+pub mod service;
 pub mod traversee;
 pub mod vitesse;
 

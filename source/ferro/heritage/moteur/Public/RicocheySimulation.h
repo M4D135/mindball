@@ -167,24 +167,28 @@ struct RICOCHEY_API FRicocheyMouvement
     FVector2D TwinPaddle = FVector2D::ZeroVector;
 };
 
-struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement
+// Bloc partagé avec Bille dans service.rs. Les coordonnées restent en
+// double, les durées et la profondeur en simple précision.
+struct RICOCHEY_API FRicocheyBille
 {
-    int64 Tick = 0;
     FVector2D Ball = FVector2D(-0.28f, 0.18f);
     FVector2D BallVelocity = FVector2D(0.48f, 0.36f);
+    FVector2D BallSpin = FVector2D::ZeroVector;          // effet persistant (PAD_SPIN 4.2, decay 0.965/tick)
     float BallDepth = 0.0f;
     float BallDepthVelocity = 1120.0f;
-    int32 Bounces = 0;
-    int32 Stage = 0;
-    uint32 RandomState = 1u;
-    ERicocheyRunMode Mode = ERicocheyRunMode::Episode1;
-    // --- Bases portees de l'oracle Godot (vague 1) ---
     float StuckHoldTime = 0.0f;
     bool bBallStuck = false;
     bool bServiceDiffere = false; // Position d'attente, pas une bille en vol.
     bool bAdvanceWasHeld = false; // front montant d'AVANCE (relance collee)
-    // --- Feel de l'oracle (vague 2) ---
-    FVector2D BallSpin = FVector2D::ZeroVector;          // effet persistant (PAD_SPIN 4.2, decay 0.965/tick)
+};
+
+struct RICOCHEY_API FRicocheySimulationState : FRicocheyMouvement, FRicocheyBille
+{
+    int64 Tick = 0;
+    int32 Bounces = 0;
+    int32 Stage = 0;
+    uint32 RandomState = 1u;
+    ERicocheyRunMode Mode = ERicocheyRunMode::Episode1;
     int32 Volleys = 0;             // prises raquette (parite du coup anti-blocage)
     // --- Multi-balle + twin (vague 3, phase A : sim seulement) ---
     // Balles supplementaires du bonus Multi (game.gd:1641-1657). Vide par

@@ -113,7 +113,19 @@ inline void ajouter(FRicocheySimulationState& s, const Projectile& p)
     s.ExtraBalls.Add(extra);
 }
 
+static_assert(std::is_standard_layout_v<FRicocheyBille>);
+static_assert(std::is_trivially_copyable_v<FRicocheyBille>);
+static_assert(sizeof(FRicocheyBille)==64 && offsetof(FRicocheyBille,BallSpin)==32);
+static_assert(offsetof(FRicocheyBille,BallDepth)==48 && offsetof(FRicocheyBille,StuckHoldTime)==56);
+static_assert(offsetof(FRicocheyBille,bBallStuck)==60 && offsetof(FRicocheyBille,bAdvanceWasHeld)==62);
+
 extern "C" {
+    void trip_poser(FRicocheyBille&, FVector2D, bool);
+    bool trip_attendre(FRicocheyBille&, FVector2D, float&, float, bool);
+    bool trip_preparer_service(FRicocheyBille&, FVector2D, float, float, bool, bool);
+    void trip_servir(FRicocheyBille&, float, int32, bool, double, float, uint32);
+    void trip_replacer(FRicocheyBille&, FVector2D, int32, float);
+    Position trip_manque(FVector2D, FVector2D, double, float);
     int32 trip_eventail(const Source&, Projectile (&)[5]);
     int32 trip_eventail_rencontre(const Source&, Projectile (&)[5]);
     Position trip_position_boule(FVector2D, FVector2D);
@@ -138,7 +150,6 @@ extern "C" {
     void trip_frappe(const Frappe&, Reponse&);
     Position trip_position_service(FVector2D, FVector2D);
     float trip_taille_vitre(FVector2D, float, int32, int32, float, float);
-    Position trip_depart(double, float, uint32);
     int32 trip_vol(FVector2D&, FVector2D&, float&, float, FVector2D&, const Pas&);
     void trip_renvoi_simple(FVector2D&, float&, FVector2D, FVector2D, float, float);
     void trip_cloison(FVector2D&, float&, float&, const Choc&);

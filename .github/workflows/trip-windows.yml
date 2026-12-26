@@ -1,4 +1,4 @@
-name: Trip 0.3.4 build 18 sur Mac et Windows
+name: Trip 0.3.5 build 19 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -142,10 +142,10 @@ jobs:
           $env:TRIP_LANGUE = 'fr'
           python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4,prisme:4+g1@4,prisme:4+g2@4,prisme:4+g4@4,prisme:4+g5@4,prisme:4+g6@4,prisme:4+g18@4','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4,prisme:4+g1@4,prisme:4+g2@4,prisme:4+g4@4,prisme:4+g5@4,prisme:4+g6@4,prisme:4+g18@4,prisme:4+g10@4,prisme:4+g11@4,prisme:4+g12@4,prisme:4+g14@4,prisme:4+g15@4,prisme:4+g16@4,prisme:4+g17@4,prisme:4+g3@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $vues = @(Get-ChildItem 'verre/*.png' | Sort-Object Name)
-          if ($vues.Count -ne 15) { throw "Pauses ou gardiens absents" }
+          if ($vues.Count -ne 23) { throw "Pauses ou gardiens absents" }
           $h = @($vues | Get-FileHash | ForEach-Object { $_.Hash })
           if ($h[1] -ne $h[4]) { throw "La pause garde la trace du réglage précédent" }
           if ($h[0] -eq $h[1] -or $h[1] -eq $h[2]) { throw "Diffusion ou opacité manquante" }
@@ -185,7 +185,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.3.4-build18
+          name: Trip-Windows-x64-0.3.5-build19
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -202,7 +202,7 @@ jobs:
           if-no-files-found: error
   mac:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -251,6 +251,98 @@ jobs:
           path: ${{ runner.temp }}/images-mac/*.png
           retention-days: 1
           if-no-files-found: error
+      # La galerie reprend le binaire testé sur cette même machine Metal.
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e1d7d8bd88cfe56b928991968ccb23eb6ccb6cc
+          path: temoin
+          persist-credentials: false
+      - name: Comparer la référence et les vues de Trip à taille réelle
+        run: |
+          set -euo pipefail
+          unset RICOCHEY_TRIP_NUANCEURS TRIP_POSES_COULOIR
+          export TRIP_LIEUX=1 TRIP_LANGUE=fr TRIP_POSES_MESURE=3
+          for p in projet temoin; do
+            app="$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip"
+            if [[ "$p" == temoin ]]; then
+              bash temoin/source/ferro/essai/trip/construire.sh "$RUNNER_TEMP/temoin"
+              app="$RUNNER_TEMP/temoin/Trip.app/Contents/MacOS/Trip"
+            fi
+            export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-$p"
+            mkdir -p "$CFFIXED_USER_HOME" "vues/$p"
+            if [[ "$p" == temoin ]]; then
+              # L’ancienne version peut échouer à froid sur une carte virtuelle.
+              bash .github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000 || echo '::warning::Témoin historique indisponible'
+            else
+              bash .github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
+            fi
+          done
+          app="$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip"
+          export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
+          mkdir -p vues/test
+          # La même image de Prisme avant et après le témoin technique sans couche astrale.
+          mkdir -p vues/produits
+          TRIP_OBJETS=1 TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash .github/metal.sh "$app" --poses vues/produits 'astral' 1280 720
+          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash .github/metal.sh "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
+          cat > controle.swift <<'SWIFT'
+          import Foundation
+          import ImageIO
+          import CoreGraphics
+          func pixels(_ nom:String) -> [UInt8] {
+            let fichier=CGImageSourceCreateWithURL(URL(fileURLWithPath:nom) as CFURL,nil)!
+            let image=CGImageSourceCreateImageAtIndex(fichier,0,nil)!
+            precondition(image.width==1280 && image.height==720)
+            var rgba=[UInt8](repeating:0,count:1280*720*4)
+            rgba.withUnsafeMutableBytes { p in
+              let c=CGContext(data:p.baseAddress,width:1280,height:720,bitsPerComponent:8,bytesPerRow:5120,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+              c.draw(image,in:CGRect(x:0,y:0,width:1280,height:720))
+            }
+            return rgba
+          }
+          let a=pixels("vues/test/00-prisme-3.png"), b=pixels("vues/test/02-prisme-3.png")
+          let ecarts=stride(from:0,to:a.count,by:4).filter{ i in (0..<3).contains{ j in a[i+j] != b[i+j] } }.count
+          print("Prisme avant/après le témoin, pixels différents",ecarts)
+          if ecarts>0 {exit(1)}
+          SWIFT
+          swift controle.swift
+      - name: Suivre une vraie partie au Récif
+        if: always()
+        run: |
+          set -euo pipefail
+          export TRIP_LIEUX=1
+          export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
+          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 bash .github/metal.sh "$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris 2>&1 | tee pilote-mac.log
+          grep -Eq '^vu .* prisme1 [1-9][0-9]*,' pilote-mac.log
+          ls vues/partie
+      - name: Examiner les vues sans accès aux sauvegardes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, base64, re
+          root = pathlib.Path('vues')
+          fichiers = sorted((root / 'temoin').glob('00-*.png')) + sorted((root / 'projet').glob('*.png')) + sorted((root / 'test').glob('02-*.png'))
+          fichiers += sorted((root / 'produits').glob('*.png'))
+          jeu = sorted((root / 'partie').glob('*.png'))
+          if len(jeu) > 4:
+              fichiers += [jeu[2], jeu[3]]
+          actifs = [p for p in jeu if re.search(r'-n[2-9][0-9]-p1',p.name)]
+          if actifs:
+              fichiers += [actifs[0],actifs[len(actifs)//2]]
+          elif jeu:
+              fichiers += [jeu[len(jeu)//2]]
+          for f in dict.fromkeys(fichiers):
+              subprocess.run(['sips','-Z','960','-s','format','jpeg','-s','formatOptions','70',str(f),'--out','apercu.jpg'],check=True,stdout=subprocess.DEVNULL)
+              s=base64.b64encode(pathlib.Path('apercu.jpg').read_bytes()).decode()
+              for i in range(0,len(s),10000):
+                  print('PHOTO',f.parent.name+'-'+f.stem, i, len(s), s[i:i+10000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trip-galerie-metal
+          path: vues/**/*.png
+          retention-days: 5
+          if-no-files-found: error
   comparaison:
     needs: [mac, direct3d]
     runs-on: windows-2022
@@ -294,99 +386,3 @@ jobs:
               Write-Host "$($f.Name) $diff pixels différents, $visible à plus de huit niveaux, écart absolu moyen $moyenne/255"
             }
           }
-  galerie:
-    runs-on: macos-15
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: projet
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 2e1d7d8bd88cfe56b928991968ccb23eb6ccb6cc
-          path: temoin
-          persist-credentials: false
-      - name: Comparer la référence et les vues de Trip à taille réelle
-        run: |
-          set -euo pipefail
-          unset RICOCHEY_TRIP_NUANCEURS TRIP_POSES_COULOIR
-          export TRIP_LIEUX=1 TRIP_LANGUE=fr TRIP_POSES_MESURE=3
-          for p in projet temoin; do
-            bash "$p/source/ferro/essai/trip/construire.sh" "$RUNNER_TEMP/$p"
-            app="$RUNNER_TEMP/$p/Trip.app/Contents/MacOS/Trip"
-            export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-$p"
-            mkdir -p "$CFFIXED_USER_HOME" "vues/$p"
-            if [[ "$p" == temoin ]]; then
-              # L’ancienne version peut échouer à froid sur une carte virtuelle.
-              bash projet/.github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000 || echo '::warning::Témoin historique indisponible'
-            else
-              bash projet/.github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
-            fi
-          done
-          app="$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip"
-          export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
-          mkdir -p vues/test
-          # La même image de Prisme avant et après le témoin technique sans couche astrale.
-          mkdir -p vues/produits
-          TRIP_OBJETS=1 TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash projet/.github/metal.sh "$app" --poses vues/produits 'astral' 1280 720
-          TRIP_PLEINE=1 TRIP_POSES_AVANCE=12 bash projet/.github/metal.sh "$app" --poses vues/test 'prisme:3,sobre,prisme:3' 1280 720
-          cat > controle.swift <<'SWIFT'
-          import Foundation
-          import ImageIO
-          import CoreGraphics
-          func pixels(_ nom:String) -> [UInt8] {
-            let fichier=CGImageSourceCreateWithURL(URL(fileURLWithPath:nom) as CFURL,nil)!
-            let image=CGImageSourceCreateImageAtIndex(fichier,0,nil)!
-            precondition(image.width==1280 && image.height==720)
-            var rgba=[UInt8](repeating:0,count:1280*720*4)
-            rgba.withUnsafeMutableBytes { p in
-              let c=CGContext(data:p.baseAddress,width:1280,height:720,bitsPerComponent:8,bytesPerRow:5120,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-              c.draw(image,in:CGRect(x:0,y:0,width:1280,height:720))
-            }
-            return rgba
-          }
-          let a=pixels("vues/test/00-prisme-3.png"), b=pixels("vues/test/02-prisme-3.png")
-          let ecarts=stride(from:0,to:a.count,by:4).filter{ i in (0..<3).contains{ j in a[i+j] != b[i+j] } }.count
-          print("Prisme avant/après le témoin, pixels différents",ecarts)
-          if ecarts>0 {exit(1)}
-          SWIFT
-          swift controle.swift
-      - name: Suivre une vraie partie au Récif
-        if: always()
-        run: |
-          set -euo pipefail
-          export TRIP_LIEUX=1
-          export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
-          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 bash projet/.github/metal.sh "$RUNNER_TEMP/projet/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris 2>&1 | tee pilote-mac.log
-          grep -Eq '^vu .* prisme1 [1-9][0-9]*,' pilote-mac.log
-          ls vues/partie
-      - name: Examiner les vues sans accès aux sauvegardes
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import pathlib, subprocess, base64, re
-          root = pathlib.Path('vues')
-          fichiers = sorted((root / 'temoin').glob('00-*.png')) + sorted((root / 'projet').glob('*.png')) + sorted((root / 'test').glob('02-*.png'))
-          fichiers += sorted((root / 'produits').glob('*.png'))
-          jeu = sorted((root / 'partie').glob('*.png'))
-          if len(jeu) > 4:
-              fichiers += [jeu[2], jeu[3]]
-          actifs = [p for p in jeu if re.search(r'-n[2-9][0-9]-p1',p.name)]
-          if actifs:
-              fichiers += [actifs[0],actifs[len(actifs)//2]]
-          elif jeu:
-              fichiers += [jeu[len(jeu)//2]]
-          for f in dict.fromkeys(fichiers):
-              subprocess.run(['sips','-Z','960','-s','format','jpeg','-s','formatOptions','70',str(f),'--out','apercu.jpg'],check=True,stdout=subprocess.DEVNULL)
-              s=base64.b64encode(pathlib.Path('apercu.jpg').read_bytes()).decode()
-              for i in range(0,len(s),10000):
-                  print('PHOTO',f.parent.name+'-'+f.stem, i, len(s), s[i:i+10000])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: trip-galerie-metal
-          path: vues/**/*.png
-          retention-days: 5
-          if-no-files-found: error

@@ -85,6 +85,7 @@ class Application {
     std::exception_ptr erreur;
     void relacher() {
         gestes.proteger();boucle.main.relacher();hud.relacher();hud.effacerFocus();
+        if(GetCapture()==hwnd)ReleaseCapture();
     }
     void agir(ui::Clic c) {
         if(!vueMontree||c.action==A::Aucune)return;
@@ -171,7 +172,11 @@ class Application {
     void souris(UINT message,int x,int y) {
         auto& m=boucle.main;
         m.position(double(x)/boucle.largeur,double(y)/boucle.hauteur);
-        if(message==WM_RBUTTONDOWN)m.clicDroit=boucle.vue.ecran==E::Jeu;
+        if(message==WM_RBUTTONDOWN&&boucle.vue.ecran==E::Jeu) {
+            // Recevoir aussi le relâchement du turbo hors de la fenêtre.
+            SetCapture(hwnd);
+            m.clicDroit=true;
+        }
         if(message!=WM_LBUTTONDOWN)return;
         SetCapture(hwnd);
         if(boucle.passerOuverture())return;
@@ -248,11 +253,15 @@ class Application {
                 if(w==VK_F11&&msg==WM_KEYDOWN)pleinEcran();
                 else if(pret&&actif&&vueMontree)touche(int(w),msg==WM_KEYDOWN);
                 return 0;
-            case WM_CAPTURECHANGED:case WM_LBUTTONUP:
-                hud.relacher();boucle.main.clic=false;
-                if(msg==WM_LBUTTONUP&&GetCapture()==hwnd)ReleaseCapture();
+            case WM_CANCELMODE:case WM_CAPTURECHANGED:
+                hud.relacher();boucle.main.boutonsRestants(false,false);
+                if(msg==WM_CANCELMODE&&GetCapture()==hwnd)ReleaseCapture();
                 return 0;
-            case WM_RBUTTONUP:boucle.main.clicDroit=false;return 0;
+            case WM_LBUTTONUP:case WM_RBUTTONUP:
+                boucle.main.boutonsRestants(w&MK_LBUTTON,w&MK_RBUTTON);
+                if(!(w&MK_LBUTTON))hud.relacher();
+                if(!(w&(MK_LBUTTON|MK_RBUTTON))&&GetCapture()==hwnd)ReleaseCapture();
+                return 0;
             case WM_MOUSEMOVE:case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:
                 if(pret&&actif&&vueMontree)souris(msg,GET_X_LPARAM(l),GET_Y_LPARAM(l));
                 return 0;

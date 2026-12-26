@@ -41,6 +41,11 @@ struct Main {
     bool viseeRelative=false;
     bool espace=false,q=false,s=false,clic=false,clicDroit=false,manette=false,turbo=false,lance=false;
     void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};}
+    // Un bouton déjà tenu au retour de pause ne doit pas se réarmer.
+    void boutonsRestants(bool principal,bool secondaire) {
+        clic=clic&&principal;
+        clicDroit=clicDroit&&secondaire;
+    }
     void relacher(){*this={};viseeRelative=true;}
     FRicocheyInputFrame entree() {
         FRicocheyInputFrame in{};

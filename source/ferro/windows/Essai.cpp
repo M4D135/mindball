@@ -26,6 +26,21 @@ int main(int argc,char** argv){
     b->avancer(1./60.);assert(b->jeu.etat().Tick==2);
     b->main.position(.75,.25);b->main.lance=true;
     const auto in=b->main.entree();assert(in.PaddleX==.5&&in.PaddleY==.5&&in.bLaunch&&!b->main.entree().bLaunch);
+    // Souris à deux boutons, relâchements dans les deux ordres, perte de capture.
+    for(bool principal:{false,true}) {
+        b->main.clic=b->main.clicDroit=true;
+        b->main.boutonsRestants(principal,!principal);
+        const auto tenu=b->main.entree();
+        assert(tenu.bAdvance==principal&&tenu.bBoost!=principal);
+        b->main.boutonsRestants(false,false);
+        b->main.boutonsRestants(true,true);
+        const auto libre=b->main.entree();
+        assert(!libre.bAdvance&&!libre.bBoost&&!libre.bLaunch);
+    }
+    b->main.clic=b->main.clicDroit=b->main.s=true;
+    b->main.boutonsRestants(false,false);
+    assert(!b->main.entree().bAdvance&&b->main.entree().bBoost);
+    b->main.s=false;assert(!b->main.entree().bBoost);
     b->main.gauche=true;assert(b->main.entree().PaddleX<0);
     b->main.gauche=false;
     const auto fixe=b->main.entree();

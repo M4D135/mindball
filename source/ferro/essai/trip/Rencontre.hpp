@@ -1,5 +1,5 @@
 // Les rencontres : un gardien à la fin de chaque trip, ou une salle d'arcade. La règle seule, sans moteur ni image (tests/Rencontre.cpp).
-// Chaque rencontre a sa fiche dans rencontres/<Nom>.hpp (ce qui bouge, ce qui se gagne) et son dessin dans rencontres/<Nom>.metal.
+// Chaque rencontre a sa fiche dans rencontres/<Nom>.hpp, ses règles dans semis/src/rencontre et son dessin dans rencontres/<Nom>.metal.
 // Repère : cm, x à droite, y VERS LE BAS, centre du couloir ; z devant la vitre du joueur (0 : son plan). Tout avance avec lui.
 // La boule part de la vitre, touche une cible, revient. Si elle passe derrière les cibles, le tir est sorti et la vitre sert de nouveau.
 #pragma once
@@ -46,7 +46,7 @@ struct Dit { // ce qui vient de se passer : pour le son, les éclats, l'affichag
     enum Sorte : int { Paru, Touche, Dur, Casse, Prise, Pare, Blesse, Lance, Gagne, Perdu, Fini } sorte;
     float x = 0, y = 0, z = 0; int genre = 0; float a = 0; int suite = 0;
 };
-// Seul cet état numérique passe à Rust. La fiche du gardien, les événements
+// Rust reçoit cet état numérique et les tableaux du jeu. La fiche, la liste des événements
 // du jeu, le dessin et les rappels restent du côté de l'hôte.
 struct Situation {
     enum Phase : int { Rien, Arrive, Joue, Gagne, Perdu, Fini } phase = Rien;
@@ -63,6 +63,8 @@ struct Rencontre : Situation {
     std::vector<Dit> dits;               // vidé à chaque pas
     std::uint32_t tirage = 2463534242u;
     std::array<float, 8> p{};            // à la fiche
+    // Rust réécrit les n premiers événements, sans effacer 56 cases à chaque pas.
+    std::array<Dit,kCibles> evenementsSalle{};
     bool active() const { return phase != Rien && phase != Fini; }
     float hasard() { tirage ^= tirage << 13; tirage ^= tirage >> 17; tirage ^= tirage << 5; return float(tirage & 0xffffu) / 65535.f; }
     float entre(float bas, float haut) { return bas + (haut - bas) * hasard(); }
@@ -152,6 +154,36 @@ template<int Id> inline void coupGardien(Rencontre& r, const Monde& m, Cible& c,
     const int n = trip_gardien_coup(Id, r.cibles.data(), r.p.data(), &r.tirage, r.rang, r.depuis,
                                      m.X, m.Y, &b, indice, morte, tirs);
     for (int i = 0; i < n; ++i) r.dire(Dit::Lance, r.cibles[tirs[i]]);
+}
+
+// Pour chaque salle l’hôte transmet les dimensions et la cible du coup.
+// Les explosions en chaîne sont rendues au jeu dans leur ordre d’origine.
+struct CadreSalle {
+    int numero, rang;
+    float mx, my, rayon;
+    Vitre vitre;
+    float dt;
+    int indice, morte;
+};
+static_assert(sizeof(CadreSalle) == 44 && offsetof(CadreSalle, vitre) == 20 && offsetof(CadreSalle, indice) == 36);
+static_assert(sizeof(Dit) == 28 && offsetof(Dit, genre) == 16 && offsetof(Dit, suite) == 24 && Dit::Lance == 7);
+extern "C" int trip_salle(Situation*, Cible*, float*, std::uint32_t*, const CadreSalle*, Boule*, Dit*);
+inline void salle(Rencontre& r, const CadreSalle& cadre, Boule& b) {
+    auto& dits = r.evenementsSalle;
+    const int n = trip_salle(&r,r.cibles.data(),r.p.data(),&r.tirage,&cadre,&b,dits.data());
+    if(n>0) r.dits.insert(r.dits.end(),dits.begin(),dits.begin()+n);
+}
+template<int Id> inline void monterSalle(Rencontre& r, const Monde& m) {
+    Boule rien{};
+    salle(r,{Id,r.rang,m.X,m.Y,m.rayon,{},0,-2,0},rien);
+}
+template<int Id> inline void pasSalle(Rencontre& r, const Monde& m, const Boule& b, const Vitre& v, float dt) {
+    Boule vue=b;
+    salle(r,{Id,r.rang,m.X,m.Y,m.rayon,v,dt,-1,0},vue);
+}
+template<int Id> inline void coupSalle(Rencontre& r, const Monde& m, Cible& c, Boule& b, bool morte) {
+    const int indice=int(&c-r.cibles.data());
+    salle(r,{Id,r.rang,m.X,m.Y,m.rayon,{},0,indice,int(morte)},b);
 }
 
 inline void signaler(Rencontre& r, const Monde& m, Cible& c, Boule& b, int sorte) {

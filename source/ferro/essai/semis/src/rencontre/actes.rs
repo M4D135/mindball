@@ -14,10 +14,10 @@ const PHASE_FINI: i32 = 5;
 
 const SORTE_TOUCHE: i32 = 1;
 const SORTE_DUR: i32 = 2;
-const SORTE_CASSE: i32 = 3;
+pub(super) const SORTE_CASSE: i32 = 3;
 const SORTE_PRISE: i32 = 4;
 const SORTE_PARE: i32 = 5;
-const SORTE_BLESSE: i32 = 6;
+pub(super) const SORTE_BLESSE: i32 = 6;
 const SORTE_GAGNE: i32 = 8;
 const SORTE_PERDU: i32 = 9;
 const SORTE_FINI: i32 = 10;

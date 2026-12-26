@@ -1,0 +1,254 @@
+use super::*;
+
+struct Jeu {
+    cadre: Cadre,
+    etat: Situation,
+    cibles: Cibles,
+    p: [f32; 8],
+    b: Boule,
+    tirage: u32,
+    dits: [Dit; NB_CIBLES],
+}
+impl Jeu {
+    fn nouveau(numero: i32) -> Self {
+        let mut jeu = Self {
+            cadre: Cadre {
+                numero,
+                mx: 462.0,
+                my: 260.0,
+                rayon: 40.0,
+                vitre: Vitre {
+                    demi: 82.0,
+                    ..Vitre::default()
+                },
+                ..Cadre::default()
+            },
+            etat: Situation::default(),
+            cibles: [Cible::default(); NB_CIBLES],
+            p: [0.0; 8],
+            b: Boule::default(),
+            tirage: 42,
+            dits: [Dit::default(); NB_CIBLES],
+        };
+        assert_eq!(jeu.appel(MONTER, false, 0.0), 0);
+        jeu
+    }
+
+    fn appel(&mut self, indice: i32, morte: bool, dt: f32) -> i32 {
+        self.cadre.indice = indice;
+        self.cadre.morte = i32::from(morte);
+        self.cadre.dt = dt;
+        trip_salle(
+            &mut self.etat,
+            &mut self.cibles,
+            &mut self.p,
+            &mut self.tirage,
+            &self.cadre,
+            &mut self.b,
+            &mut self.dits,
+        )
+    }
+    fn pas(&mut self, dt: f32) -> i32 {
+        self.appel(AVANCER, false, dt)
+    }
+    fn coup(&mut self, i: usize, morte: bool) -> i32 {
+        if morte {
+            self.cibles[i].mort = 0.0;
+            self.cibles[i].vies = 0;
+        }
+        self.appel(i as i32, morte, 0.0)
+    }
+    fn cible(&self, genre: i32) -> usize {
+        premiere(&self.cibles, genre).unwrap()
+    }
+}
+
+#[test]
+fn la_poudre_se_propage_dans_l_ordre_et_chaque_brique_ne_compte_qu_une_fois() {
+    let mut j = Jeu::nouveau(10);
+    assert_eq!(compter(&j.cibles, 1), 35);
+    for valeur in [2.0, 3.0] {
+        assert_eq!(j.cibles.iter().filter(|c| c.b == valeur).count(), 4);
+    }
+    for c in &mut j.cibles {
+        if vive(c) {
+            c.b = 2.0;
+        }
+    }
+    let total = j.cibles[1..35].iter().map(|c| c.points).sum::<i32>();
+    j.etat.suite = 9;
+    assert_eq!(j.coup(0, true), 34);
+    assert_eq!(j.etat.points, total);
+    assert_eq!(compter(&j.cibles, 1), 0);
+    assert!(
+        j.dits[..34]
+            .iter()
+            .all(|d| d.sorte == CASSE && d.suite == 9)
+    );
+    assert_eq!(j.dits[0].x, j.cibles[1].x);
+    let fond = j.p[0];
+    j.pas(0.1);
+    assert_eq!(compter(&j.cibles, 1), 35);
+    assert_eq!(j.p[0], fond);
+}
+
+#[test]
+fn capsule_percante_et_effet_de_feu_ne_doublent_pas_le_retournement() {
+    let mut j = Jeu::nouveau(10);
+    j.cibles[0].b = 3.0;
+    j.coup(0, true);
+    let i = j.cible(2);
+    assert!(j.cibles[i].cadeau && !j.cibles[i].solide);
+    j.cibles[i].b = 0.0;
+    j.coup(i, true);
+    assert_eq!(j.p[1], 4.0);
+    j.b.vz = -450.0;
+    for k in [1, 2] {
+        j.cibles[k].b = 0.0;
+    }
+    j.coup(1, true);
+    assert_eq!(j.b.vz, 450.0);
+    j.b.feu = true;
+    j.coup(2, true);
+    assert_eq!(j.b.vz, 450.0);
+}
+
+#[test]
+fn flipper_bonus_de_rangee_et_tilt() {
+    let mut j = Jeu::nouveau(11);
+    for c in &mut j.cibles {
+        if c.genre == 3 {
+            c.mort = 0.0;
+        }
+    }
+    j.p[1] = 0.69;
+    j.pas(0.02);
+    assert_eq!(j.etat.points, 300);
+    assert_eq!(j.p[0], 2.0);
+    assert_eq!(compter(&j.cibles, 3), 5);
+    j.p[2] = 0.1;
+    j.pas(0.01);
+    assert_eq!(j.p[0], 1.0);
+    assert!(j.cibles[j.cible(4)].decor);
+    assert_eq!(j.cibles[j.cible(1)].points, 0);
+}
+
+#[test]
+fn le_choc_retarde_le_baril_sans_annuler_son_depart() {
+    let mut j = Jeu::nouveau(12);
+    j.p[1] = 0.1;
+    j.coup(j.cible(1), false);
+    assert_eq!(j.p[1], 0.8);
+    j.pas(0.1);
+    assert_eq!(compter(&j.cibles, 2), 0);
+    j.p[1] = 0.0;
+    j.pas(0.01);
+    assert_eq!(compter(&j.cibles, 2), 1);
+}
+
+#[test]
+fn labyrinthe_le_fruit_inverse_les_roles_et_double_la_prime() {
+    let mut j = Jeu::nouveau(14);
+    j.coup(j.cible(2), true);
+    assert_eq!(j.p[0], 6.5);
+    j.pas(0.1);
+    let i = j.cible(3);
+    assert!(!j.cibles[i].dure && j.cibles[i].compte);
+    assert_eq!(j.cibles[i].points, 150);
+    j.coup(i, true);
+    j.pas(0.1);
+    assert_eq!(j.cibles[j.cible(3)].points, 300);
+}
+
+#[test]
+fn le_coffret_cache_devient_solide_et_libere_un_tresor() {
+    let mut j = Jeu::nouveau(15);
+    let i = j.cible(7);
+    assert!(j.cibles[i].cachee && !j.cibles[i].solide);
+    j.coup(i, false);
+    assert_eq!(j.cibles[i].genre, 1);
+    assert!(!j.cibles[i].cachee && j.cibles[i].solide);
+    let cadeau = &j.cibles[j.cible(5)];
+    assert!(cadeau.cadeau && !cadeau.solide && cadeau.vz < 0.0);
+    assert_eq!(cadeau.points, 150);
+}
+
+#[test]
+fn epines_au_contact_une_seule_blessure_et_six_anneaux_laches() {
+    let mut j = Jeu::nouveau(16);
+    j.etat.points = 100;
+    j.etat.suite = 7;
+    j.cadre.vitre.demi = 180.0;
+    let proche = creer(&mut j.cibles, 2, [0.0; 3], [30.0; 3], 1).unwrap();
+    let loin = creer(&mut j.cibles, 2, [120.0, 0.0, 0.0], [30.0; 3], 1).unwrap();
+    assert_eq!(j.pas(0.01), 1);
+    assert_eq!((j.etat.blessures, j.etat.suite, j.etat.points), (1, 0, 0));
+    assert_eq!((j.dits[0].sorte, j.dits[0].suite), (BLESSE, 0));
+    assert!(!vive(&j.cibles[proche]) && vive(&j.cibles[loin]));
+    assert_eq!(compter(&j.cibles, 1), 6);
+    assert_eq!(j.pas(0.01), 0);
+}
+
+#[test]
+fn le_but_change_d_epoque_et_reparait_apres_un_delai() {
+    let mut j = Jeu::nouveau(17);
+    j.coup(j.cible(2), true);
+    assert_eq!(j.p[2], 1.0);
+    j.pas(0.5);
+    assert_eq!(compter(&j.cibles, 2), 0);
+    j.pas(0.1);
+    assert_eq!(compter(&j.cibles, 2), 1);
+    j.coup(j.cible(2), true);
+    assert_eq!(j.p[2], 2.0);
+}
+
+#[test]
+fn pas_de_boucle_au_montage_avec_une_graine_nulle() {
+    // Même valeur de secours que commencer() dans l’hôte.
+    let mut nul = Jeu::nouveau(10);
+    let mut temoin = Jeu::nouveau(10);
+    for j in [&mut nul, &mut temoin] {
+        j.cibles.fill(Cible::default());
+        j.p = [0.0; 8];
+    }
+    nul.tirage = 0;
+    temoin.tirage = 2463534242;
+    assert_eq!(nul.appel(MONTER, false, 0.0), 0);
+    assert_eq!(temoin.appel(MONTER, false, 0.0), 0);
+    assert_eq!(nul.tirage, temoin.tirage);
+    assert_eq!(nul.p, temoin.p);
+    assert_eq!(nul.cibles, temoin.cibles);
+}
+
+#[test]
+fn grille_pleine_et_indice_absent_sans_effet_secondaire() {
+    for id in [10, 11, 12, 14, 15, 16, 17] {
+        let mut j = Jeu::nouveau(id);
+        j.cibles.fill(Cible {
+            genre: 76,
+            decor: true,
+            ..Cible::default()
+        });
+        let avant = j.cibles;
+        assert_eq!(j.appel(MONTER, false, 0.0), 0);
+        let hasard = j.tirage;
+        let p = j.p;
+        for i in [-3, NB_CIBLES as i32, i32::MAX] {
+            assert_eq!(j.appel(i, true, 0.01), 0);
+        }
+        assert_eq!(j.cibles, avant);
+        assert_eq!(j.tirage, hasard);
+        assert_eq!(j.p, p);
+        assert_eq!(j.etat.points, 0);
+    }
+}
+
+#[test]
+fn palet_regarde_la_boule_sur_les_deux_axes() {
+    let mut j = Jeu::nouveau(17);
+    j.b.x = 130.0;
+    j.b.y = 90.0;
+    j.pas(1.0 / 6.0);
+    let palet = &j.cibles[j.cible(1)];
+    assert_eq!((palet.b, palet.c), (0.5, 0.5));
+}

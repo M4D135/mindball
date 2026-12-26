@@ -14,7 +14,7 @@ mod masques;
 mod medecin;
 mod roi;
 
-type Cibles = [Cible; NB_CIBLES];
+pub(super) type Cibles = [Cible; NB_CIBLES];
 
 const ENCEINTES: i32 = 1;
 const CHAT: i32 = 2;
@@ -36,11 +36,11 @@ const OEIL: i32 = 1;
 const PETALE: i32 = 2;
 const LARME: i32 = 3;
 
-fn entre(tirage: &mut u32, bas: f32, haut: f32) -> f32 {
+pub(super) fn entre(tirage: &mut u32, bas: f32, haut: f32) -> f32 {
     bas + (haut - bas) * hasard(tirage)
 }
 
-fn creer(
+pub(super) fn creer(
     cibles: &mut Cibles,
     genre: i32,
     [x, y, z]: [f32; 3],
@@ -63,11 +63,11 @@ fn creer(
     Some(i)
 }
 
-fn premiere(cibles: &Cibles, genre: i32) -> Option<usize> {
+pub(super) fn premiere(cibles: &Cibles, genre: i32) -> Option<usize> {
     cibles.iter().position(|c| c.genre == genre && vive(c))
 }
 
-fn compter(cibles: &Cibles, genre: i32) -> usize {
+pub(super) fn compter(cibles: &Cibles, genre: i32) -> usize {
     cibles
         .iter()
         .filter(|c| c.genre == genre && vive(c))
@@ -100,42 +100,62 @@ struct Pas<'a> {
     lancers: &'a mut [i32; 2],
 }
 
+pub(super) fn viser(
+    tirage: &mut u32,
+    vitre: &Vitre,
+    mx: f32,
+    my: f32,
+    largeur: f32,
+    hauteur: f32,
+) -> [f32; 2] {
+    // Même sans place pour le tir, X et Y sont tirés avant le prochain délai.
+    let x = (vitre.x + entre(tirage, -largeur, largeur)).clamp(90.0 - mx, mx - 90.0);
+    let y = (vitre.y + entre(tirage, -hauteur, hauteur)).clamp(80.0 - my, my - 80.0);
+    [x, y]
+}
+
+pub(super) fn projectile(
+    cibles: &mut Cibles,
+    genre: i32,
+    origine: [f32; 3],
+    [x, y]: [f32; 2],
+    duree: f32,
+    taille: f32,
+) -> Option<usize> {
+    let i = creer(cibles, genre, origine, [taille; 3], 1)?;
+    let c = &mut cibles[i];
+    c.danger = true;
+    c.ronde = true;
+    c.solide = false;
+    c.points = 0;
+    c.vx = (x - c.x) / duree;
+    c.vy = (y - c.y) / duree;
+    c.vz = -c.z / duree;
+    Some(i)
+}
+
 impl Pas<'_> {
     fn viser(&mut self, largeur: f32) -> [f32; 2] {
-        // Même sans place pour le tir, X et Y sont tirés avant le prochain délai.
-        let x = (self.vitre.x + entre(self.tirage, -largeur, largeur))
-            .clamp(90.0 - self.mx, self.mx - 90.0);
-        let y =
-            (self.vitre.y + entre(self.tirage, -90.0, 90.0)).clamp(80.0 - self.my, self.my - 80.0);
-        [x, y]
+        viser(self.tirage, self.vitre, self.mx, self.my, largeur, 90.0)
     }
-
     fn lancer(
         &mut self,
         cibles: &mut Cibles,
         genre: i32,
         origine: [f32; 3],
-        [x, y]: [f32; 2],
+        destination: [f32; 2],
         duree: f32,
         taille: f32,
         numero: usize,
     ) -> Option<usize> {
-        let i = creer(cibles, genre, origine, [taille; 3], 1)?;
-        let c = &mut cibles[i];
-        c.danger = true;
-        c.ronde = true;
-        c.solide = false;
-        c.points = 0;
-        c.vx = (x - c.x) / duree;
-        c.vy = (y - c.y) / duree;
-        c.vz = -c.z / duree;
+        let i = projectile(cibles, genre, origine, destination, duree, taille)?;
         self.lancers[numero] = i as i32;
         Some(i)
     }
 }
 
 // Regard lissé vers la boule, borné entre -1 et 1.
-fn regard(c: &mut Cible, b: &Boule, div_x: f32, div_y: f32, taux: f32, dt: f32) {
+pub(super) fn regard(c: &mut Cible, b: &Boule, div_x: f32, div_y: f32, taux: f32, dt: f32) {
     let k = f32::min(1.0, taux * dt);
     c.c += (f32::clamp((b.x - c.x) / div_x, -1.0, 1.0) - c.c) * k;
     c.d += (f32::clamp((b.y - c.y) / div_y, -1.0, 1.0) - c.d) * k;

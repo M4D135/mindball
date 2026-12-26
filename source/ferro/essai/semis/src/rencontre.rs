@@ -157,7 +157,7 @@ fn entree(c: &Cible, r: f32, p: &[f32; 3], q: &[f32; 3], n: &mut [f32; 3]) -> f3
             return 2.0;
         }
         let t = (-b - e.sqrt()) / a;
-        if t < 0.0 || t > 1.0 {
+        if !(0.0..=1.0).contains(&t) {
             return 2.0;
         }
         let mut m = 0.0f32;
@@ -351,6 +351,7 @@ pub extern "C" fn trip_cibles_guider(
 mod actes;
 mod butin;
 mod gardiens;
+mod salles;
 
 // Un effet de prise peut changer la trajectoire ou les autres cibles.
 // Conserver la première collision solide jusqu'à la fin des prises, puis
@@ -479,6 +480,15 @@ mod tests {
         );
         assert!((contact.t - 0.50).abs() < 1e-6);
         assert_eq!(contact.n, [0.0, 0.0, -1.0]);
+    }
+
+    #[test]
+    fn pas_de_contact_elliptique_si_le_trajet_est_indefini() {
+        let mut c = cible(0.0,0.0,0.0);
+        c.ronde=true;
+        let mut n=[0.0;3];
+        assert_eq!(entree(&c,0.0,&[f32::NAN,0.0,0.0],&[0.0;3],&mut n),2.0);
+        assert_eq!(n,[0.0;3]);
     }
 
     #[test]

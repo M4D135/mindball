@@ -82,7 +82,7 @@ inline id<MTLLibrary> nuanceurJeu(id<MTLDevice> gpu, MTLCompileOptions* options)
     NSError* erreur = nil;
     if (choix.length && !sansTrips) {
         if (auto lib = compiler(choix, &erreur)) return lib;
-        fprintf(stderr, "Ricochey Trip : nuanceurs de %s refusés, ceux de l'application servent.\n%s\n",
+        fprintf(stderr, TRIP_NOM " : nuanceurs de %s refusés, ceux de l'application servent.\n%s\n",
                 choix.UTF8String, erreur.localizedDescription.UTF8String);
         erreur = nil;
     }

@@ -85,7 +85,7 @@ constexpr uint8 GateInsideReverse = 3;
 #ifdef RICOCHEY_TRIP
 #include "essai/trip/MursTrip.hpp"
 namespace {
-// Le couloir de l'essai « Ricochey Trip » : les secteurs du jeu, leurs vraies cloisons, leurs ouvertures et
+// Le couloir de l'essai « Trip » : les secteurs du jeu, leurs vraies cloisons, leurs ouvertures et
 // leurs obstacles, sans bonus (essai/trip/MursTrip.hpp). « libre » : rien (l'envol, la fin).
 FRicocheyStageData sectionTrip(uint64 index,bool libre,uint64 graine){
     auto s=infini::secteur(index,graine,false);

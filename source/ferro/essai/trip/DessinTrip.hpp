@@ -1,4 +1,4 @@
-// Ce que l'essai « Ricochey Trip » ajoute à la scène du jeu, avec les formes et
+// Ce que l'essai « Trip » ajoute à la scène du jeu, avec les formes et
 // les matières existantes : les deux objets qui viennent à la vitre, et les
 // vitres jumelles de Prisme. Appelé après scene::Scene::construire.
 #pragma once

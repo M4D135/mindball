@@ -286,7 +286,7 @@ public:
     std::string texte() const {
         const double total = dernier_ - t0;
         const auto dit = [](const std::string& s) { return s.empty() ? std::string("inconnu") : s; };
-        std::string h = "Ricochey Trip : journal de séance\n";
+        std::string h = TRIP_NOM " : journal de séance\n";
         const auto l = [&h](const std::string& s) { h += s; h += '\n'; };
         l("version : " + dit(tete.version)); l("commit de la construction : " + dit(tete.commit)); l("début : " + dit(tete.date));
         l("macOS : " + dit(tete.systeme)); l("Mac : " + dit(tete.modele)); l("écran : " + dit(tete.ecran));

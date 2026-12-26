@@ -1,4 +1,4 @@
-// Trip.metal : partie commune de l'image des trips (essai « Ricochey Trip »).
+// Trip.metal : partie commune de l'image des trips (essai « Trip »).
 // Au chargement, la source du nuanceur du jeu devient :
 //     Trip.metal + moteur/Jeu.metal + Prisme.metal + Dub.metal + Enfer.metal + Astral.metal + Murs.metal + Voile.metal
 // Ce fichier donne à Jeu.metal le niveau du trip en chaque point du couloir et

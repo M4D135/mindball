@@ -1,4 +1,4 @@
-// Le jeu de l'essai « Ricochey Trip » : le couloir, les objets qui viennent à la
+// Le jeu de l'essai « Trip » : le couloir, les objets qui viennent à la
 // vitre, l'envol et ce que la partie signale au son. La règle elle-même est dans
 // Trip.hpp ; ici on ne fait que la brancher sur la vraie simulation du jeu.
 // Repère des objets et des ondes : celui du rendu (x vers la droite, y vers le
@@ -23,7 +23,7 @@ inline bool& auHasard() { static bool h = false; return h; } // au vrai lancemen
 inline std::filesystem::path cheminLivre() {
     if (const char* p = std::getenv("TRIP_LIVRE")) return p;
     const char* d = std::getenv("CFFIXED_USER_HOME"); if (!d) d = std::getenv("HOME");
-    return !d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/Ricochey Trip/nuits.txt";
+    return !d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/" TRIP_DOSSIER "/nuits.txt";
 }
 inline nuit::Livre& livre() {
     static nuit::Livre l; static bool lu = false; // l'avertissement prépare une partie avant que le chemin soit connu : on ne le tient pas pour lu

@@ -1,4 +1,4 @@
-// Départ, touches et essais hors écran de « Ricochey Trip ». Inclus dans la vue du jeu.
+// Départ, touches et essais hors écran de « Trip ». Inclus dans la vue du jeu.
 -(void)lancerTrip{
     // Le hasard, seulement pour un vrai joueur : pas pour un essai, un robot, une photo ou la fenêtre cachée.
     jeutrip::auHasard()=!test&&!robotEssai&&!std::getenv("TRIP_CACHEE");

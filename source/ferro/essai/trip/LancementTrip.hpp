@@ -1,4 +1,4 @@
-// Le vrai lancement de « Ricochey Trip » (sans argument). Inclus par Mac.mm après l'application.
+// Le vrai lancement de « Trip » (sans argument). Inclus par Mac.mm après l'application.
 // Au tout premier lancement, macOS compile les nuanceurs pendant plusieurs secondes. Avant, rien ne s'affichait
 // pendant ce temps. Maintenant la fenêtre s'ouvre noire et passe en plein écran tout de suite ; la compilation se
 // fait d'un autre fil ; la vue du jeu prend la place du noir quand elle est prête et que le plein écran est installé.
@@ -59,9 +59,9 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
     auto win=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1100,690) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|
         NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
     auto barre=[NSMenu new];auto application=[NSMenuItem new];[barre addItem:application];
-    auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter Ricochey Trip" action:@selector(terminate:) keyEquivalent:@"q"];
+    auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter " TRIP_NOM action:@selector(terminate:) keyEquivalent:@"q"];
     application.submenu=commandes;app.mainMenu=barre;
-    win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@"Ricochey Trip";win.contentMinSize=NSMakeSize(400,330);
+    win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@TRIP_NOM;win.contentMinSize=NSMakeSize(400,330);
     win.backgroundColor=NSColor.blackColor;
     if(const char* taille=cachee?std::getenv("TRIP_VUE"):nullptr){
         double w=0,h=0;if(std::sscanf(taille,"%lf%*[ x]%lf",&w,&h)==2&&w>=400&&h>=330)[win setContentSize:NSMakeSize(w,h)];
@@ -80,10 +80,10 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
     struct Depart {std::atomic_bool pret{false};std::string faute;Jeu* __strong vue=nil;double jeuA=0,nuanceurs=0;bool devant=false;std::vector<std::pair<double,std::string>> gestes;};
     const auto depart=std::make_shared<Depart>();
     const auto echouer=[](const std::string& faute){
-        fprintf(stderr,"Ricochey Trip : %s\n",faute.c_str());
+        fprintf(stderr,TRIP_NOM " : %s\n",faute.c_str());
         if(auto* c=journal::carnet())c->finir("le jeu n'a pas pu démarrer");
         if(std::getenv("TRIP_CACHEE"))exit(2);
-        auto alerte=[NSAlert new];alerte.messageText=@"Ricochey Trip ne peut pas démarrer";
+        auto alerte=[NSAlert new];alerte.messageText=@TRIP_NOM " ne peut pas démarrer";
         alerte.informativeText=[NSString stringWithUTF8String:faute.c_str()]?:@"";
         [alerte runModal];[NSApp terminate:nil];
     };

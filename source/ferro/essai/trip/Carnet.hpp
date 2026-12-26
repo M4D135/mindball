@@ -40,7 +40,7 @@ public:
     explicit Carnet(double t) : s(t) {
         file_ = dispatch_queue_create("ricochey.trip.journal", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         if (NSURL* u = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject)
-            dossier_ = std::filesystem::path(u.fileSystemRepresentation) / "Ricochey Trip" / "journal";
+            dossier_ = std::filesystem::path(u.fileSystemRepresentation) / TRIP_DOSSIER / "journal";
         nom_ = "seance-" + heure("%Y%m%d-%H%M%S") + ".txt";
         auto& h = s.tete;
         h.version = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] description].UTF8String ?: "";

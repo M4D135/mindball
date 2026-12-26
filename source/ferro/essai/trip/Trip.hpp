@@ -1,10 +1,11 @@
-// Règle commune de l'essai « Ricochey Trip » : un seul long voyage.
+// Règle commune de l'essai « Trip » : un seul long voyage.
 // Un objet pris ouvre un trip. Chaque vrai renvoi remplit l'élan, et le monde monte doucement avec lui. Quand l'élan
 // est plein et que le palier a assez duré, le renvoi lance une onde depuis le point touché sur la vitre : le niveau
 // d'après. Un raté ôte un peu d'élan ; deux ratés de suite défont un niveau. Au sommet : l'envol, où l'on ne peut rien
 // perdre et où l'on attrape le trip suivant. On se pose directement dedans : le couloir nu ne revient que si l'on rate.
 // Aucune dépendance au moteur : se teste seul (tests/Trip.cpp).
 #pragma once
+#include "Nom.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>

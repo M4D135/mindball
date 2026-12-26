@@ -1,6 +1,6 @@
 // Photos d'essai des trips, sans le déroulement du jeu. Inclus dans la vue du jeu.
 //
-//   "Ricochey Trip" --poses <dossier> <liste> [largeur] [hauteur]
+//   Trip --poses <dossier> <liste> [largeur] [hauteur]
 //
 // Photographie hors écran le vrai couloir de l'essai, à la section 3, dans des états de trip forcés. Le robot
 // joue d'abord quelques secondes, puis la simulation est figée : toutes

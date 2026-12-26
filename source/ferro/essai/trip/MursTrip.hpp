@@ -1,4 +1,4 @@
-// Les murs et les obstacles de l'essai « Ricochey Trip ».
+// Les murs et les obstacles de l'essai « Trip ».
 // Les vrais secteurs du jeu (Infini.hpp) : cloisons percées, cylindres, cubes, sphères, cônes, pyramides, cassables.
 // La première section est écrite à la main : c'est elle qui apprend, sans un mot, que la boule rebondit
 // sur un mur et qu'il faut amener la vitre devant son ouverture. La suivante ne bouge pas encore ;

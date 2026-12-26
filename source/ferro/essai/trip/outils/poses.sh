@@ -7,7 +7,8 @@
 V=${V:-$(git rev-parse --show-toplevel)/travail}   # le dossier de travail : constructions, films, photos
 NOM=${NOM:-image}
 S=$V/trips/lots/$NOM/source/ferro
-A="$V/trips/sortie/$NOM/Ricochey Trip.app/Contents"
+JEU=$(sed -n 's/^#define TRIP_NOM "\(.*\)".*/\1/p' "$S/essai/trip/Nom.hpp")
+A="$V/trips/sortie/$NOM/$JEU.app/Contents"
 cp "$S/moteur/Jeu.metal" "$S/moteur/Composition.metal" "$A/Resources/"
 export RICOCHEY_TRIP_NUANCEURS="${RICOCHEY_TRIP_NUANCEURS-$S/essai/trip}"
-CFFIXED_USER_HOME=$V/trips/domicile/$NOM "$A/MacOS/Ricochey Trip" --poses "$V/trips/photos/$NOM/$1" "$2" ${3:-1920} ${4:-1080}
+CFFIXED_USER_HOME=$V/trips/domicile/$NOM "$A/MacOS/$JEU" --poses "$V/trips/photos/$NOM/$1" "$2" ${3:-1920} ${4:-1080}

@@ -465,7 +465,7 @@ struct CockpitEssai { bool vu=false; int metres=0,suite[2]{}; };
 static CockpitEssai cockpitEssai;
 #endif
 #ifdef RICOCHEY_TRIP
-// Essai « Ricochey Trip » : la verrière reste, sans cadrans ni jauge.
+// Essai « Trip » : la verrière reste, sans cadrans ni jauge.
 static bool cockpitSansInstruments=false;
 #endif
 void dessinerCockpit(FDrawCanvas& c,float w,float h,bool portrait,

@@ -18,11 +18,11 @@ R=${1:-$T/photos/revue-4/$NOM}; ETAPES=${2:-regle touches pannes marches souple 
 W=$T/tmp/$NOM-solidite; VUE=${VUE:-1710 1107}; SCENES=${SCENES:-prisme dub enfer}; STOP=$W/attendre
 mkdir -p "$R" "$W"
 # Une copie figée : reconstruire pendant l'essai n'y change rien.
-rm -rf "${W:?}/Ricochey Trip.app"; cp -Rp "$T/sortie/$NOM/Ricochey Trip.app" "$W/"; APP="$W/Ricochey Trip.app"; A="$APP/Contents/MacOS/Ricochey Trip"
+rm -rf "${W:?}/${JEU:?}.app"; cp -Rp "$T/sortie/$NOM/$JEU.app" "$W/"; APP="$W/$JEU.app"; A="$APP/Contents/MacOS/$JEU"
 veut() { case " $ETAPES " in *" $1 "*) return 0;; esac; return 1; }
-joueur() { pgrep -f '^/Users/[^/]*/Downloads/Ricochey[A-Za-z ]*\.app/Contents/MacOS/' >/dev/null; }
+joueur() { pgrep -f '^/Users/[^/]*/Downloads/(Ricochey[A-Za-z ]*|Trip)\.app/Contents/MacOS/' >/dev/null; }
 attendreJoueur() { while joueur; do sleep 10; done; }
-autres() { pgrep -f '^/Users/.*MacOS/Ricochey Trip' | while read -r p; do ps -o command= -p "$p"; done | grep -v -c "$W/"; }
+autres() { pgrep -f '^/Users/.*Trip\.app/Contents/MacOS/' | while read -r p; do ps -o command= -p "$p"; done | grep -v -c "$W/"; }
 etat() { echo "$(date +%H:%M:%S), $(pmset -g batt | sed -n 's/.*from //p' | tr -d "'") $(pmset -g batt | tail -1 | grep -o '[0-9]*%'), charge$(uptime | sed 's/.*averages://'), hote_webgpu $(pgrep hote_webgpu | wc -l | tr -d ' '), autres rendus $(autres)"; }
 # Le guetteur : pose le fichier d'attente tant que le Mac n'est pas calme (batterie, partie en cours, autre rendu). TRIP_ATTENDRE le lit.
 guetter() { ( while :; do if pmset -g batt | grep -q 'AC Power' && ! pgrep hote_webgpu >/dev/null && ! joueur && [ "$(autres)" = 0 ]; then rm -f "$STOP"; else touch "$STOP"; fi; sleep .3; done ) & GUET=$!; }
@@ -81,8 +81,8 @@ if veut cachee; then
 fi
 if veut lancement; then
   ID=fr.estrasse.ricochey.trip.essai-lancement; CACHE=$(getconf DARWIN_USER_CACHE_DIR)$ID; F=$R/premier-lancement-final.txt
-  copie() { rm -rf "$W/$1"; mkdir -p "$W/$1"; cp -Rp "$APP" "$W/$1/"; /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID" "$W/$1/Ricochey Trip.app/Contents/Info.plist"; codesign --force --sign - "$W/$1/Ricochey Trip.app" 2>/dev/null; }
-  partir() { echo "$1 ($(etat))"; TRIP_TEMPS=1 TRIP_CACHEE=1 "$W/$2/Ricochey Trip.app/Contents/MacOS/Ricochey Trip" 2>/dev/null | grep "fenêtre noire"; }
+  copie() { rm -rf "$W/$1"; mkdir -p "$W/$1"; cp -Rp "$APP" "$W/$1/"; /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID" "$W/$1/$JEU.app/Contents/Info.plist"; codesign --force --sign - "$W/$1/$JEU.app" 2>/dev/null; }
+  partir() { echo "$1 ($(etat))"; TRIP_TEMPS=1 TRIP_CACHEE=1 "$W/$2/$JEU.app/Contents/MacOS/$JEU" 2>/dev/null | grep "fenêtre noire"; }
   copie un; copie deux; rm -rf "${CACHE:?}"
   { partir "cache vide" un; partir "second lancement" un; partir "application déplacée" deux; } > "$F"; cat "$F"; rm -rf "${CACHE:?}" "$W/un" "$W/deux"
 fi
@@ -95,7 +95,7 @@ if veut parties; then
     for s in $SCENES; do for c in 0 1; do f=$W/partie-$c-$s.txt; echo; echo "== $s, $([ $c = 1 ] && echo Confort || echo normal) : $(tail -1 "$f"), $(grep -c '^Metal' "$f") erreur de la carte"; grep "^bilan\|^pilote\|^détail" "$f"; done
       diff <(net "$W/partie-0-$s.txt") <(net "$W/partie-1-$s.txt") > /dev/null && echo "règle : la partie en Confort est exactement la même" || echo "règle : parties DIFFÉRENTES"
       if [ -n "${TEMOIN:-}" ]; then # TEMOIN=<ancienne application> : même partie qu'avant, à une petite taille de même format
-        read -r L H <<< "$VUE"; "$TEMOIN/Contents/MacOS/Ricochey Trip" --photos "$W/temoin" $s 600 600 $((L/3)) $((H/3)) --pilote debutant-souris > "$W/temoin-$s.txt" 2>&1
+        read -r L H <<< "$VUE"; "$TEMOIN/Contents/MacOS/$(basename "$TEMOIN" .app)" --photos "$W/temoin" $s 600 600 $((L/3)) $((H/3)) --pilote debutant-souris > "$W/temoin-$s.txt" 2>&1
         diff <(net "$W/partie-0-$s.txt") <(net "$W/temoin-$s.txt") > /dev/null && echo "règle : exactement la même partie qu'avec l'ancienne version" || { echo "règle : DIFFÉRENTE de l'ancienne version"; net "$W/temoin-$s.txt"; }
       fi; done; } > "$R/parties-10-minutes.txt"
   grep "^==\|^règle" "$R/parties-10-minutes.txt"; rm -rf "$W"/partie-?-*/ "$W/temoin"

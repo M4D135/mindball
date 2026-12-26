@@ -145,7 +145,7 @@ public:
     bool demarrerEssai(uint64 graine,unsigned salle);
     essai::Moteur* essai() const {return Essai.get();}
 #ifdef RICOCHEY_TRIP
-    // Essai « Ricochey Trip » : la vraie simulation du jeu, la règle de trip::courant().
+    // Essai « Trip » : la vraie simulation du jeu, la règle de trip::courant().
     bool demarrerTrip(bool encore=false); // encore : on recommence, l'ouverture est plus courte
     bool enTrip() const {return Trip.actif;}
     const jeutrip::Etat& jeuTrip() const {return Trip;}

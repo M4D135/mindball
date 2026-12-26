@@ -1,4 +1,4 @@
-// Pannes de la carte graphique et image souple de « Ricochey Trip ». Inclus dans la vue du jeu (Mac.mm).
+// Pannes de la carte graphique et image souple de « Trip ». Inclus dans la vue du jeu (Mac.mm).
 
 // Les versions réduites d'une texture sont faites une fois par la carte graphique : si cette commande échoue, on le sait.
 -(void)surveillerMips:(id<MTLCommandBuffer>)commande{
@@ -44,7 +44,7 @@
 -(void)arreterTrip:(const char*)raison{
     if(finMesurePlanifiee)return;
     finMesurePlanifiee=true;self.paused=YES;
-    fprintf(stderr,"Ricochey Trip : %s Le jeu s'arrête.\n",raison);
+    fprintf(stderr,TRIP_NOM " : %s Le jeu s'arrête.\n",raison);
     if(etat.ecran==ui::Ecran::Jeu)etat.ecran=ui::Ecran::Pause;
     if(test)return; // l'essai hors écran rend son code
     // Écrit avant l'alerte : le joueur peut ne jamais la fermer. Un message qui contient un chemin n'est pas recopié.
@@ -53,7 +53,7 @@
     NSString* detail=[NSString stringWithUTF8String:raison]?:@"";
     dispatch_async(dispatch_get_main_queue(),^{
         auto alerte=[NSAlert new];
-        alerte.messageText=@"Ricochey Trip doit s’arrêter";
+        alerte.messageText=@TRIP_NOM " doit s’arrêter";
         alerte.informativeText=[detail stringByAppendingString:@"\n\nUn autre programme l’occupe peut-être. Tes réglages sont gardés : tu peux relancer le jeu."];
         [alerte addButtonWithTitle:@"Quitter"];
         [alerte runModal];

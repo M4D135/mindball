@@ -1,6 +1,6 @@
 # Sources et ressources reprises de Ricochey
 
-Ricochey Trip est parti de Ricochey. Il se compile depuis le seul
+Trip est parti de Ricochey. Il se compile depuis le seul
 répertoire `source/ferro`. Il ne faut ni Unreal Engine, ni éditeur, ni paquet de projet externe.
 
 - `moteur/` : logique C++ que le jeu réutilise pour la simulation,

@@ -4,7 +4,8 @@ C=${C:-$(git rev-parse --show-toplevel)}   # la copie (réglable : C=... devant)
 V=${V:-$C/travail}; T=$V/trips         # le dossier de travail : constructions, films, photos
 NOM=${NOM:-final}
 S=$C/source/ferro/essai/trip          # les sources de l'essai
-A="$T/sortie/$NOM/Ricochey Trip.app/Contents/MacOS/Ricochey Trip"
+JEU=$(sed -n 's/^#define TRIP_NOM "\(.*\)".*/\1/p' "$S/Nom.hpp")   # le nom de l'application
+A="$T/sortie/$NOM/$JEU.app/Contents/MacOS/$JEU"
 O=$T/sortie/$NOM/outils               # mesurer, mesurer-son
 PL=$V/essai/obj/planche
 export CFFIXED_USER_HOME=$T/domicile/$NOM

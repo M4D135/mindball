@@ -1,5 +1,5 @@
 // Pilote « main humaine » : un robot qui joue comme une personne, pour régler
-// la difficulté de Ricochey Trip. Bibliothèque standard seulement.
+// la difficulté de Trip. Bibliothèque standard seulement.
 //
 // AUCUN HUMAIN N'A ÉTÉ MESURÉ. Les valeurs viennent de la note
 // « trips-main-humaine.md » (études lues, puis réglages supposés). Le pilote

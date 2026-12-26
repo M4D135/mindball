@@ -1,4 +1,4 @@
-// Réglages de départ conseillés pour Ricochey Trip, sortis du banc « main
+// Réglages de départ conseillés pour Trip, sortis du banc « main
 // humaine » (Banc.cpp) le 22 décembre 2026. Aucun humain n'a joué : ce sont
 // des robots qui imitent une main. À corriger avec de vraies parties.
 //

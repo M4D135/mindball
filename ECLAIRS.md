@@ -1,6 +1,8 @@
-# Contrôle des éclairs de Ricochey Trip (épilepsie photosensible)
+# Contrôle des éclairs de Trip (épilepsie photosensible)
 
 **Version 0.2.0, 26 décembre 2026 : les 143 films du contrôle sont conformes**, main débutante, main rapide et souris secouée, avec et sans Confort. Le pire est à 3,0 éclairs par seconde, 2,5 en Confort ; la limite est à 3,0.
+
+**La 0.2.1 ne change que le nom du jeu** : mêmes règles, mêmes nuanceurs. Ces résultats valent aussi pour elle.
 
 **Ce que ces films ne disent pas** : ils sont joués par des robots, une minute ou deux par lieu, par gardien ou par salle. Une partie réelle peut faire autre chose. Et une personne très sensible peut réagir sous la limite.
 

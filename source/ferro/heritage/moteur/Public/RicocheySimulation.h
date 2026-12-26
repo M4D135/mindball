@@ -272,7 +272,7 @@ public:
 #endif
     const FRicocheySimulationState& GetState() const { return State; }
 #ifdef RICOCHEY_TRIP
-    // Essai « Ricochey Trip ». La partie lit trip::courant() et pose ces lois ;
+    // Essai « Trip ». La partie lit trip::courant() et pose ces lois ;
     // la simulation les applique. Tout est neutre tant que « actif » est faux.
     struct LoisTrip {
         bool actif = false;       // ni vies ni chronomètre ; un raté attend puis rend une boule

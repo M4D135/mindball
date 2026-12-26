@@ -1,4 +1,4 @@
-// La partie de l'essai « Ricochey Trip ». Inclus à la fin de Partie.cpp.
+// La partie de l'essai « Trip ». Inclus à la fin de Partie.cpp.
 // La vraie simulation joue ; ce fichier lit ses évènements, écrit la règle
 // (trip::courant()) et pose en retour les deux lois : allure de la boule (Dub),
 // vitres jumelles (Prisme). Aucun appel de rendu ni de son ici.

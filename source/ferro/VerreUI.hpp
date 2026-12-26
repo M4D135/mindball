@@ -2,7 +2,7 @@
 
 namespace verreui {
 struct Cadre { float x,y,w,h,rayon; };
-// pauseTrip : la pause de « Ricochey Trip » a une ligne et un bouton de plus.
+// pauseTrip : la pause de « Trip » a une ligne et un bouton de plus.
 // matin : la nuit est gagnée, le panneau se range à droite : on voit le joueur chez lui, au petit jour.
 inline Cadre dialogue(bool portrait,bool pauseTrip=false,bool finTrip=false,bool matin=false){
     const float w=portrait?440.f:956.f,h=portrait?956.f:440.f;

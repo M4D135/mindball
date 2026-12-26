@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construit « Ricochey Trip.app », à part du jeu : autre nom, autre identifiant,
+# Construit l'application (son nom est dans Nom.hpp), à part du jeu : autre nom, autre identifiant,
 # autre dossier de sauvegarde, sans mise à jour. Compilation par fichier.
 set -euo pipefail
 f="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,7 +14,8 @@ if [[ -z "$semis" ]]; then
     cmp -s "$semis/target/release/libsemis.a" "$semis/libsemis.a" || cp "$semis/target/release/libsemis.a" "$semis/libsemis.a"
 fi
 heritage="$f/heritage"; p="$heritage/moteur"
-bundle="$out/Ricochey Trip.app"; app="$bundle/Contents"
+nom="$(sed -n 's/^#define TRIP_NOM "\(.*\)".*/\1/p' "$f/essai/trip/Nom.hpp")"; : "${nom:?}"
+bundle="$out/$nom.app"; app="$bundle/Contents"
 mkdir -p "$app"/{MacOS,Resources/Surfaces}
 drapeaux=(-DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
     -arch arm64 -mmacosx-version-min=15.0 -Werror=unguarded-availability-new
@@ -49,7 +50,7 @@ for l in ${lances[@]+"${lances[@]}"}; do wait "$l"; done
 # -S : aucun chemin de l'ordinateur qui construit ne reste dans le programme.
 xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S "${objets[@]}" "$semis/libsemis.a" \
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox \
-    -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/Ricochey Trip"
+    -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/$nom"
 r="$app/Resources"
 cp "$f/ressources/"{Ricochey.icns,Pont-R01.jpg} "$r/"
 cp "$f/moteur/"{Jeu,Composition}.metal "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
@@ -71,13 +72,13 @@ cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Ricochey Trip</string>
+<key>CFBundleExecutable</key><string>$nom</string>
 <key>CFBundleIdentifier</key><string>fr.estrasse.ricochey.trip</string>
-<key>CFBundleName</key><string>Ricochey Trip</string>
+<key>CFBundleName</key><string>$nom</string>
 <key>CFBundleIconFile</key><string>Ricochey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.2.1</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

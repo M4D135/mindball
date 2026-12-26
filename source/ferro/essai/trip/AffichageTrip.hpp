@@ -1,4 +1,4 @@
-// Affichage de l'essai « Ricochey Trip », inclus dans Menu.mm.
+// Affichage de l'essai « Trip », inclus dans Menu.mm.
 // Ni vies, ni score, ni jauge, ni consigne en jeu : seulement les voyages, en
 // petites perles. Le lieu et la musique disent le reste.
 
@@ -69,7 +69,7 @@ void ecranAvertissement(FDrawCanvas& plein,float w,float h,const Etat& e,Hit hit
         const auto mettre=[&](float px,float py,bool montrer){
             const float x=px+bord;float y=py+(W<620?16.f:28.f);
             const auto para=[&](const char* s,float taille,FLinearColor couleur,bool gras,float apres){y+=paragrapheTrip(c,x,y,lw,s,taille,couleur,gras,montrer)+apres;};
-            para("RICOCHEY TRIP",10,accent,true,3);
+            para(TRIP_NOM_GRAND,10,accent,true,3);
             para(t.titre,27,Ink,true,10);
             if(montrer)c.Line({{x,y},{x+lw,y}},RailUI,1.25f);
             y+=17;
@@ -118,7 +118,7 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
     const FLinearColor accent=BaliseUI;
     c.Box(0,0,w,h,{0,0,.02f,pause?.32f:jour?.12f:.40f});
     c.Verre(px,py,pw,ph,cadre.rayon,accent,false,.62f);
-    c.Text(px+22,py+15,"RICOCHEY TRIP",10,accent,true);
+    c.Text(px+22,py+15,TRIP_NOM_GRAND,10,accent,true);
     c.Text(px+22,py+36,pause?Str(T::Pause):n.aube?traduction("L'aube","Dawn","El alba"):traduction("Il retombe","He comes down","El bajón"),portrait?25:30,Ink,true);
     c.Line({{px+22,py+87},{px+pw-22,py+87}},RailUI,1.25f);
     // En haut à droite, petit : relire l'avertissement.

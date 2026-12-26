@@ -1,4 +1,4 @@
-// Ce qui garde « Ricochey Trip » debout et fluide, côté Metal. Inclus par Mac.mm seulement. Les règles sont dans
+// Ce qui garde « Trip » debout et fluide, côté Metal. Inclus par Mac.mm seulement. Les règles sont dans
 // Souplesse.hpp ; ici, ce que la carte graphique rend compte, et les images de travail de chaque marche.
 //   TRIP_PANNE=<n>   essai : une image sur n finit comme une erreur de la carte graphique, par le même chemin
 //                    que la vraie ; hors écran, tout ce qui est gardé d'une image à l'autre est en plus abîmé.

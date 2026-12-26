@@ -20,8 +20,8 @@ set -u
 . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 outils
 R=${1:-$T/photos/revue-4}; ETAPES=${2:-photos cloisons reperes temoin lumiere temps son parties}
-TEMOIN=${TEMOIN:-$T/sortie/livree-3412142/Ricochey Trip.app}
-attendreJoueur() { while pgrep -f '^/Users/[^/]*/Downloads/Ricochey[A-Za-z ]*\.app/Contents/MacOS/' > /dev/null; do sleep 10; done; }
+TEMOIN=${TEMOIN:-$T/sortie/temoin/$JEU.app}
+attendreJoueur() { while pgrep -f '^/Users/[^/]*/Downloads/(Ricochey[A-Za-z ]*|Trip)\.app/Contents/MacOS/' > /dev/null; do sleep 10; done; }
 poser() { attendreJoueur; "$A" --poses "$@"; }
 read -r LARGEUR HAUTEUR <<< "${VUE:-1710 1107}"; VUE="$LARGEUR $HAUTEUR"
 F=$T/tmp/$NOM-film
@@ -118,7 +118,7 @@ fi
 
 if veut temoin; then
   [ -x "$O/comparer" ] && [ ! "$S/outils/comparer.mm" -nt "$O/comparer" ] || xcrun clang++ -std=c++20 -O2 -fobjc-arc "$S/outils/comparer.mm" -framework Foundation -framework ImageIO -framework CoreGraphics -o "$O/comparer"
-  C4=$R/photos/temoin; rm -rf "${C4:?}"; mkdir -p "$C4"; AVANT="$TEMOIN/Contents/MacOS/Ricochey Trip"
+  C4=$R/photos/temoin; rm -rf "${C4:?}"; mkdir -p "$C4"; AVANT="$TEMOIN/Contents/MacOS/$(basename "$TEMOIN" .app)"
   LT="astral+h12,penombre+h12,sortie:0.35,sortie:0.7,fin:0.35,fin:0.55,fin:0.75"
   for g in prisme dub enfer; do for k in 1 2 3 4; do LT="$LT,$g:$k+h12"; done; for k in 0.02 0.1 0.2 0.4 0.8; do LT="$LT,$g:envol:$k+h12"; done; LT="$LT,$g:retour:0.3+h12,$g:retour:0.6+h12"; done
   LT="$LT,enfer:rate:0.75,astral+confort,prisme:3+confort,dub:3+confort,enfer:3+confort+h12"

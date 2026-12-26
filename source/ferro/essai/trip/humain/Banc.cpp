@@ -551,7 +551,7 @@ int main(int argc, char** argv) {
     const float plafond = option(argc, argv, "--plafond", f) ? f : 240.f;
     const float secondes = option(argc, argv, "--secondes", f) ? f : 900.f;
 
-    std::printf("Banc « main humaine » de Ricochey Trip. Aucun humain n'a joué : ce sont des robots qui imitent une main.\n");
+    std::printf("Banc « main humaine » de Trip. Aucun humain n'a joué : ce sont des robots qui imitent une main.\n");
     std::printf("Simulation d'origine (heritage/moteur), règle de Trip.hpp, pilotes de PiloteHumain.hpp. Graine %llu.\n",
         static_cast<unsigned long long>(graine));
     if (!memePartie()) { std::printf("ÉCHEC : même graine, parties différentes (ou graines différentes, même partie)\n"); return 1; }

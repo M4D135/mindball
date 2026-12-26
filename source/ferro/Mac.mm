@@ -685,8 +685,8 @@ struct PorteGPU {
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
 #endif
 #ifdef RICOCHEY_TRIP
-        // Réglages de « Ricochey Trip » seulement : ni le profil du jeu, ni celui de l'essai des couleurs.
-        auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey Trip" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+        // Réglages de « Trip » seulement : ni le profil du jeu, ni celui de l'essai des couleurs.
+        auto chemin=[[repertoire URLByAppendingPathComponent:@TRIP_DOSSIER isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
 #elif defined(RICOCHEY_ESSAI)
         // Réglages de l'essai seulement : le profil du jeu n'est jamais ouvert.
         auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey Essai" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
@@ -5601,7 +5601,7 @@ int main(int argc,char** argv){
             win.title=@"Ricochey Essai · Les rebonds qui construisent";
 #endif
 #ifdef RICOCHEY_TRIP
-            win.title=@"Ricochey Trip";
+            win.title=@TRIP_NOM;
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
             win.title=@"Ricochey · Virages locaux · V depuis le pont · Sans sauvegarde";

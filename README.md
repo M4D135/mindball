@@ -1,4 +1,4 @@
-# Ricochey Trip
+# Trip
 
 ![Une plage, la nuit. Quelqu'un est assis près d'un feu, les mains sur la tête.](images/ouverture.jpg)
 
@@ -10,7 +10,7 @@
 Un jeu d'arcade en 3D pour Mac. Quelqu'un panique, assis par terre, et sort de son corps ; le couloir devient ce qu'il a dans
 la tête. On renvoie la boule avec une vitre, et chaque objet attrapé emmène dans un autre monde.
 
-**[Télécharger](https://github.com/M4D135/ricochey-trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
+**[Télécharger](https://github.com/M4D135/trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
 
 | | |
 | --- | --- |
@@ -69,7 +69,7 @@ Il faut Xcode, Python 3 et Rust. Aucune autre bibliothèque n'est téléchargée
 bash source/ferro/essai/trip/construire.sh sortie
 ```
 
-L'application est créée dans `sortie/Ricochey Trip.app`.
+L'application est créée dans `sortie/Trip.app`.
 
 ## Où trouver quoi
 

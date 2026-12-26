@@ -203,26 +203,12 @@ public:
         const FRicocheyHoleData& Hole,
         float TimeSeconds,
         const FVector2D& WorldHalf);
+    static int OpeningShape(const FRicocheyHoleData& Hole);
     static bool OpeningAdmits(const FRicocheyHoleData& Hole, const FVector2D& Point, float Radius);
-    static float OpeningCornerRadius(const FRicocheyHoleData& Hole)
-    {
-        if (!(Hole.Shape.IsEmpty() || Hole.Shape.Equals(TEXT("rect"), ESearchCase::IgnoreCase)
-            || Hole.Shape.Equals(TEXT("rectangle"), ESearchCase::IgnoreCase))) return 0.f;
-        return FMath::Clamp(FMath::Min(Hole.Width,Hole.Height)*.065f,0.f,26.f);
-    }
+    static float OpeningCornerRadius(const FRicocheyHoleData& Hole);
     // Distance orientée du rectangle à 4 facettes par coin. Les normes
     // et plans sont ceux du chant maillé, jamais ceux d'un disque idéal.
-    static float OpeningRectDistance(const FRicocheyHoleData& Hole,float X,float Y)
-    {
-        const float HalfWidth=Hole.Width*.5f,HalfHeight=Hole.Height*.5f;
-        const float Rect=FMath::Max(FMath::Abs(X)-HalfWidth,FMath::Abs(Y)-HalfHeight);
-        const float R=OpeningCornerRadius(Hole);
-        if(R<=0.f)return Rect;
-        const float U=FMath::Abs(X)-HalfWidth+R,V=FMath::Abs(Y)-HalfHeight+R;
-        const float A=FMath::Max(.98078528f*U+.195090322f*V,.195090322f*U+.98078528f*V);
-        const float B=FMath::Max(.831469612f*U+.555570233f*V,.555570233f*U+.831469612f*V);
-        return FMath::Max(Rect,FMath::Max(A,B)-.98078528f*R);
-    }
+    static float OpeningRectDistance(const FRicocheyHoleData& Hole,float X,float Y);
     static FVector2D OpeningPassCenter(const FRicocheyHoleData& Hole);
     static FVector2D EffectiveObstacleCenter(
         const FRicocheyObstacleData& Obstacle,

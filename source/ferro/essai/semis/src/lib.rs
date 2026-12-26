@@ -13,6 +13,7 @@ pub mod matiere;
 pub mod miroir;
 pub mod murs;
 pub mod niveaux;
+pub mod passages;
 pub mod nuit;
 pub mod pilote;
 pub mod prises;

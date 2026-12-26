@@ -20,7 +20,14 @@ mkdir -p "$app"/{MacOS,Resources/Surfaces}
 drapeaux=(-DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
     -arch arm64 -mmacosx-version-min=15.0 -Werror=unguarded-availability-new
     -std=c++20 -O2 -ffp-contract=off -fobjc-arc -I"$f" -I"$obj" -I"$p/Public" -I"$semis/include")
-[[ -s "$obj/niveaux.ok" && ! "$f/niveaux.py" -nt "$obj/niveaux.ok" ]] || { python3 "$f/niveaux.py" "$obj"; date > "$obj/niveaux.ok"; }
+# Les fragments de règles peuvent changer sans modification de niveaux.py.
+for source in "$f/niveaux.py" "$heritage/regles/"*.inc "$heritage/niveaux/"*.json; do
+    if [[ ! -s "$obj/niveaux.ok" || "$source" -nt "$obj/niveaux.ok" ]]; then
+        python3 "$f/niveaux.py" "$obj"
+        date > "$obj/niveaux.ok"
+        break
+    fi
+done
 sources=("$f"/{Mac.mm,Menu.mm,Sortie.mm,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,Sauvegarde.mm}
     "$f/essai/PartieEssai.cpp" "$p"/Private/{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp)
 objets=(); lances=()

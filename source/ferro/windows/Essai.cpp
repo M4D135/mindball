@@ -36,8 +36,53 @@ static void verifierVitresTrip(){
     }
 }
 
+// Même géométrie à la lecture des packs et au contact. Vérifie aussi les
+// alias et la casse des anciens noms dans le passage du C++ à Rust.
+static void verifierPassagesTrip(){
+    using Pack=FRicocheyLevelPack;
+    const FVector2D monde{360.,480.};
+    FRicocheyHoleData h;
+    h.Width=400;h.Height=200;h.Period=4;h.Axis="Y";
+    for(auto nom:{"elevator","IRIS"}){
+        h.Mode=nom;
+        auto q=Pack::EffectiveOpening(h,3,monde);
+        assert(q.Width==400&&q.Height==16);
+        assert(!Pack::OpeningAdmits(q,{0.,0.},40));
+    }
+    h.Amplitude=50;
+    for(auto nom:{"Slide","slider"}){
+        h.Mode=nom;
+        assert(Pack::EffectiveOpening(h,1,monde).Y==50);
+        assert(Pack::AdaptOpeningToWorld(h,monde).Y==0);
+    }
+    for(auto nom:{"porte","Door"}){
+        h.Mode=nom;h.OpenTime=1;h.CloseTime=2;h.TransitionTime=.5f;
+        assert(Pack::EffectiveOpening(h,-2,monde).Height==0);
+        assert(Pack::EffectiveOpening(h,0,monde).Height==200);
+    }
+    for(auto nom:{"round","Losange","DIAMOND","triangle"}){
+        h.Shape=nom;
+        assert(Pack::OpeningAdmits(h,{0.,0.},40));
+        assert(!Pack::OpeningAdmits(h,{159.,59.},40));
+    }
+    h.Shape="rectangle";
+    assert(Pack::OpeningAdmits(h,{150.,50.},40));
+    assert(!Pack::OpeningAdmits(h,{200.,100.},0));
+    FRicocheyObstacleData b;
+    b.Mode="Move_AB";b.X2=100;b.TravelTime=1;b.PauseTime=1;
+    b.Width=200;b.Height=100;
+    const auto centre=Pack::EffectiveObstacleCenter(b,.5f,monde);
+    assert(centre.X==50&&centre.Y==0);
+    for(auto nom:{"Sphere","cylinder","CONE","box"}){
+        b.Shape=nom;
+        assert(Pack::ObstacleContainsBall(b,{190.,0.},.5f,monde,40));
+        assert(Pack::ObstacleContainsBall(b,{180.,80.},.5f,monde,40)==(b.Shape=="box"));
+    }
+}
+
 int main(int argc,char** argv){
     verifierVitresTrip();
+    verifierPassagesTrip();
     using namespace tripwin;
     namespace av=avertissement;
     if(argc!=2&&argc!=3)return 2;

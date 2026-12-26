@@ -174,42 +174,41 @@ void Partie::recalerTraverseesTrip(const FRicocheySimulationState& s, bool relev
     if(const auto* apres=suivant();apres&&Apercu.indice==indiceSuivant())section(*apres,stage().Span,Apercu.Portes,Apercu.Obstacles);
 }
 
+namespace jeutrip {
+struct Detour { float x,y,dx=0.f,dy=0.f; };
+static_assert(sizeof(Detour)==16);
+extern "C" void trip_detour_mur(Detour&,float,int,float,float,float,float,float,float,float);
+extern "C" void trip_detour_obstacle(Detour&,float,float,float,float,float);
+}
+
 // Un objet qui vient passe par l'ouverture des murs et entre les obstacles. Son détour ne dépend que de sa
 // place : il est continu, et nul loin de tout.
 void Partie::detourTrip(jeutrip::Objet& o) const
 {
     const auto m=monde();
-    const auto lisse=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);};
-    const float bx=o.x-o.dx,by=o.y-o.dy; // sa route
-    float dx=0.f,dy=0.f;
+    jeutrip::Detour route{o.x-o.dx,o.y-o.dy};
     for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
         if(!niveau)continue;
         for(const auto& g:niveau->Gates){
             if(g.Holes.IsEmpty())continue;
-            const float milieu=float(origine)+g.Z+.5f*g.Thickness,k=lisse((520.f-std::abs(o.z-milieu))/(420.f-.5f*g.Thickness));
+            const float milieu=float(origine)+g.Z+.5f*g.Thickness,k=(520.f-std::abs(o.z-milieu))/(420.f-.5f*g.Thickness);
             if(k<=0.f)continue;
             const auto h=FRicocheyLevelPack::EffectiveOpening(g.Holes[0],temps(),m);
-            const FVector2D centre{h.X,h.Shape=="triangle"?h.Y+.16f*h.Height:h.Y},ici{bx,by};
-            const auto passe=[&](double t){return FRicocheyLevelPack::OpeningAdmits(h,ici+(centre-ici)*t,62.f);};
-            double bas=0.,haut=1.;
-            if(!passe(0.)){for(int i=0;i<9;++i){const double t=.5*(bas+haut);(passe(t)?haut:bas)=t;}}else haut=0.;
-            const auto but=(centre-ici)*haut;
-            dx+=float(but.X)*k;dy+=float(but.Y)*k;
+            const int forme=FRicocheyLevelPack::OpeningShape(h);
+            const float cibleY=h.Shape=="triangle"?h.Y+.16f*h.Height:h.Y;
+            trip_detour_mur(route,k,forme,h.X,h.Y,cibleY,h.Width,h.Height,
+                            forme?0.f:FRicocheyLevelPack::OpeningCornerRadius(h),h.Rotation);
         }
         for(int i=0;i<niveau->Obstacles.Num();++i){
             if(casse(i,origine!=0.))continue;
             const auto& b=niveau->Obstacles[i];
-            const float milieu=float(origine)+b.Z+.5f*b.Depth,k=lisse((420.f-std::abs(o.z-milieu))/330.f);
+            const float milieu=float(origine)+b.Z+.5f*b.Depth,k=(420.f-std::abs(o.z-milieu))/330.f;
             if(k<=0.f)continue;
             const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,temps(),m);
-            if(std::abs(float(c.Y)-by)>.5f*b.Height+66.f||(c.X>0.)!=(bx>0.f)&&std::abs(bx)>1.f)continue;
-            const float limite=std::max(0.f,std::abs(float(c.X))-.5f*b.Width-62.f);
-            if(std::abs(bx)<=limite)continue;
-            const float pousse=(std::copysign(limite,bx)-bx)*k;
-            if(std::abs(pousse)>std::abs(dx))dx=pousse;
+            trip_detour_obstacle(route,k,float(c.X),float(c.Y),b.Width,b.Height);
         }
     }
-    o.x+=dx-o.dx;o.y+=dy-o.dy;o.dx=dx;o.dy=dy;
+    o.x+=route.dx-o.dx;o.y+=route.dy-o.dy;o.dx=route.dx;o.dy=route.dy;
 }
 
 // Un obstacle cassé part en morceaux, dans la même matière que lui (dessinés par DessinTrip.hpp).

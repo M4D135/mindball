@@ -118,6 +118,7 @@ pub struct Application<S: Systeme> {
     pub(super) effets: RefCell<Effets>,
     pub(super) collecte: Cell<Collecte>,
     pub(super) rythme: Cell<Rythme>,
+    pub(super) pulsation: Cell<ricochey::son::pulsation::Pulsation>,
     /// Heure de la dernière image, 0 avant la première.
     pub(super) ancien: Cell<f64>,
     /// Temps de jeu en attente d'un pas.
@@ -177,6 +178,7 @@ impl<S: Systeme> Application<S> {
             effets: RefCell::default(),
             collecte: Cell::default(),
             rythme: Cell::default(),
+            pulsation: Cell::default(),
             ancien: Cell::new(0.),
             reste: Cell::new(0.),
             images: Cell::new(0),

@@ -10,6 +10,7 @@ use super::ressources::{
     Tampon, Texture, remplir, tampon, texture,
 };
 use super::{Image, Jeu, Options};
+use ferro_rendu::V4;
 use ferro_rendu::PLEIN_ECRAN;
 use ferro_rendu::metal::{Encodeur, cible_simple, constantes, couleur, dupliquer};
 use objc2::Message;
@@ -63,6 +64,7 @@ struct PorteGpu {
     hauteur: f32,
     epaisseur: f32,
     trous: Vec<Trou>,
+    dense: bool,
 }
 impl PorteGpu {
     fn meme(&self, p: &PorteActive) -> bool {
@@ -180,12 +182,15 @@ impl Passe for PasseMetal<'_> {
         let c = self.cartes[usize::from(secteur != 0)];
         textures(self.enc, 0, &[&c[0], &c[1], &c[2]]);
     }
-    fn porte(&mut self, _: usize, p: &PorteActive) -> bool {
+    fn porte(&mut self, _: usize, p: &PorteActive, dense: bool) -> bool {
         self.porte = None;
         let g = self.portes.entry(p.cle).or_default();
-        if !g.meme(p) {
+        if g.dense != dense || !g.meme(p) {
             let trous: Vec<_> = p.trous.iter().map(Into::into).collect();
-            let sommets = maillage::maillage(p.largeur, p.hauteur, p.epaisseur, &trous);
+            let mut sommets = maillage::maillage(p.largeur, p.hauteur, p.epaisseur, &trous);
+            if dense {
+                sommets = ricochey::decors::relief_porte::densifier(&sommets);
+            }
             if sommets.is_empty() {
                 return false;
             }
@@ -198,6 +203,7 @@ impl Passe for PasseMetal<'_> {
             }
             (g.largeur, g.hauteur, g.epaisseur) = (p.largeur, p.hauteur, p.epaisseur);
             g.trous = p.trous.clone();
+            g.dense = dense;
         }
         self.porte = Some(p.cle);
         true
@@ -212,6 +218,11 @@ impl Passe for PasseMetal<'_> {
                 .and_then(|p| p.tampon.as_ref()),
             Maillage::Relief => Some(&g.relief),
             Maillage::Peau => Some(&g.peau),
+            Maillage::PeauDense(f) => g
+                .peaux
+                .get(f as usize)
+                .and_then(|p| p.as_ref())
+                .or_else(|| g.formes.get(f as usize)),
             Maillage::Ferrures => Some(&g.ferrures),
             Maillage::Prisme(f) => g.prisme(f),
             Maillage::Arche { rond } => Some(&g.arches[usize::from(rond)]),
@@ -427,8 +438,14 @@ impl Moteur {
         unsafe {
             constantes(&enc, true, 2, &scene.vue);
             constantes(&enc, true, 3, &plan_sommet);
-            constantes(&enc, true, 4, &[scene.reflet.onde, scene.reflet.onde_bis]);
+            let fronts = if self.options.relief {
+                [scene.reflet.onde, scene.reflet.onde_bis]
+            } else {
+                [V4::default(); 2]
+            };
+            constantes(&enc, true, 4, &fronts);
             constantes(&enc, true, 5, &scene.reflet.rythme);
+            constantes(&enc, true, 9, &scene.reflet.pulsation);
             constantes(&enc, true, 8, &p.volume);
             constantes(&enc, false, 8, &p.volume);
             constantes(&enc, false, 2, &scene.vue);

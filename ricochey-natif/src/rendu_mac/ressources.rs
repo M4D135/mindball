@@ -212,6 +212,8 @@ pub struct Maillages {
     pub arches: [Tampon; 2],
     /// Dans l'ordre des rangs de [`Forme`].
     pub formes: Vec<Tampon>,
+    /// Versions densifiées des obstacles que les ondes soulèvent.
+    pub peaux: Vec<Option<Tampon>>,
     pub ferrures: Tampon,
     /// Œil, pyramide, piliers et fréquence.
     pub prismes: [Tampon; 4],
@@ -267,8 +269,9 @@ pub const FORMES: [Forme; 25] = {
         LootCristal,
     ]
 };
-/// Maillage d'une forme : calculé, ou lu dans les ressources du jeu.
-fn forme(gpu: &Appareil, dossier: &Path, f: Forme) -> Resultat<Tampon> {
+/// Maillage d'une forme : calculé, ou lu dans les ressources du jeu, avec
+/// sa version densifiée quand les ondes la soulèvent.
+fn forme(gpu: &Appareil, dossier: &Path, f: Forme) -> Resultat<(Tampon, Option<Tampon>)> {
     use Forme::*;
     let absent = "Tampon de maillage indisponible";
     let calcule = match f {
@@ -311,10 +314,19 @@ fn forme(gpu: &Appareil, dossier: &Path, f: Forme) -> Resultat<Tampon> {
             }
             let mut t = tampon(gpu, &m, absent)?;
             t.nombre = m.len() / sommet;
-            return Ok(t);
+            let peau = if matches!(f, Brique | Cylindre | Cone | Pyramide | Rebond) {
+                // SAFETY: longueur multiple de la taille du sommet, vérifiée.
+                let sommets: &[decors::Sommet] =
+                    unsafe { std::slice::from_raw_parts(m.as_ptr().cast(), m.len() / sommet) };
+                let dense = decors::relief_solide::densifier(sommets);
+                Some(tampon(gpu, &dense, "Maillage des obstacles indisponible")?)
+            } else {
+                None
+            };
+            return Ok((t, peau));
         }
     };
-    tampon(gpu, &calcule, absent)
+    Ok((tampon(gpu, &calcule, absent)?, None))
 }
 
 /// Cartes d'une matière : couleur, normale, puis occlusion, rugosité, métal
@@ -532,10 +544,12 @@ impl Ressources {
             )
         };
         let arches = [arche(false)?, arche(true)?];
-        let formes = FORMES
+        let (formes, peaux): (Vec<_>, Vec<_>) = FORMES
             .iter()
             .map(|f| forme(gpu, dossier, *f))
-            .collect::<Resultat<Vec<_>>>()?;
+            .collect::<Resultat<Vec<_>>>()?
+            .into_iter()
+            .unzip();
         let ferrures = tampon(
             gpu,
             &cockpit::maillage(),
@@ -578,6 +592,7 @@ impl Ressources {
                 cristaux,
                 arches,
                 formes,
+                peaux,
                 ferrures,
                 prismes,
                 navette: None,

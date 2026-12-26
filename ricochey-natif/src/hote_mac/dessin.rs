@@ -303,6 +303,16 @@ impl<S: Systeme> Application<S> {
             let mut rythme = self.rythme.get();
             scene.reflet.rythme = rythme.avancer(phase, en_musique, e.confort, dt);
             self.rythme.set(rythme);
+            let vibre = son.audible
+                && e.musique_active
+                && e.musique > 0
+                && e.ecran == Ecran::Jeu
+                && (!e.demo || self.presentation())
+                && !e.confort;
+            let mut pulsation = self.pulsation.get();
+            scene.reflet.pulsation =
+                ferro_rendu::V4(pulsation.suivre(&son, dt as f32, vibre && partie.voyage_long()));
+            self.pulsation.set(pulsation);
         }
         let collecte = self.collecte.get();
         let image = Image {

@@ -5,8 +5,10 @@ use super::{Jeu, Options, Vol};
 use crate::menu_mac::verre;
 use ferro_rendu::V4;
 use ricochey::decors::vitrail::{self, Appui, Famille};
-use ricochey::decors::{Plateforme, Pose, cockpit, navette, prisme, relief, transe};
-use ricochey::effets::{Lumiere, Relief, relief_capsule};
+use ricochey::decors::{
+    Plateforme, Pose, cockpit, navette, prisme, relief, relief_solide, transe,
+};
+use ricochey::effets::{Lumiere, Relief, relief_capsule, variante_optique, vision_sculptee};
 use ricochey::nombres::{max_std, min_std};
 use ricochey::optique::{
     self, Zone, ricochey_optique_actif, ricochey_optique_bille, ricochey_optique_passage,
@@ -43,6 +45,8 @@ pub enum Maillage {
     Porte(usize),
     Relief,
     Peau,
+    /// Version densifiée d'une forme d'obstacle.
+    PeauDense(Forme),
     Ferrures,
     Prisme(Famille),
     Arche {
@@ -57,8 +61,8 @@ pub trait Passe {
     fn profondeur(&mut self, p: Profondeur);
     /// Cartes de matière de la section jouée (0) ou de la suivante.
     fn cartes(&mut self, secteur: i32);
-    /// Prépare le maillage d'une porte ; faux s'il est vide.
-    fn porte(&mut self, rang: usize, porte: &PorteActive) -> bool;
+    /// Prépare le maillage d'une porte, densifié si `dense` ; faux s'il est vide.
+    fn porte(&mut self, rang: usize, porte: &PorteActive, dense: bool) -> bool;
     fn maillage(&mut self, m: Maillage);
     /// Trace le maillage courant ; le fragment garde la pose de l'objet entier.
     fn tracer(&mut self, sommet: &Pose, fragment: &Pose);
@@ -120,6 +124,8 @@ pub struct Preparation<'a> {
     pub illusion: V4,
     pub volume: Volume,
     dose_capsule: f32,
+    /// Vision sculptée : les formes denses et les portes densifiées.
+    pub sculpter: bool,
     conte: bool,
     prisme_fractal: bool,
     /// Glyphes de la réalité bleue, âge de la vision, temps musical et tempo.
@@ -184,6 +190,7 @@ impl<'a> Preparation<'a> {
 
         let genre = effets.capsule_son;
         let mut variante = relief_capsule(genre, o.reliefs_precoces) as i32;
+        let sculpter = dose_capsule > 0.001 && vision_sculptee(genre);
         let conte = dose_capsule > 0.001 && variante == Relief::Conte as i32;
         let prisme_fractal = dose_capsule > 0.001 && variante == Relief::Cristaux as i32;
         if genre == GenreBonus::Ganja && !o.dub_visuel {
@@ -238,6 +245,7 @@ impl<'a> Preparation<'a> {
             illusion,
             volume,
             dose_capsule,
+            sculpter,
             conte,
             prisme_fractal,
             matrice: V4([
@@ -271,22 +279,31 @@ fn emettre(passe: &mut impl Passe, m: Maillage, sommet: &Pose, fragment: &Pose) 
 }
 fn dessiner(p: &Preparation, scene: &Scene, o: &Options, d: &Dessin, passe: &mut impl Passe) {
     passe.cartes(d.secteur);
-    let maillage = match usize::try_from(d.porte) {
+    let pose = &d.pose;
+    let mut maillage = match usize::try_from(d.porte) {
         Ok(rang) => {
             let Some(porte) = scene.portes.get(rang) else {
                 return;
             };
-            if !passe.porte(rang, porte) {
+            let dense = p.sculpter
+                || relief_solide::dalle(pose.centre.0[2], porte.epaisseur, scene.reflet.onde)
+                || relief_solide::dalle(pose.centre.0[2], porte.epaisseur, scene.reflet.onde_bis);
+            if !passe.porte(rang, porte, dense) {
                 return;
             }
             Maillage::Porte(rang)
         }
         Err(_) => Maillage::Forme(d.forme),
     };
-    let pose = &d.pose;
     let (c, t) = (pose.centre.0, pose.taille.0);
     let paroi = d.forme == Forme::Bloc && matiere(pose) <= Surface::Sol as i32;
-    if p.volume.dose.0[0] > 0.001 && paroi && t[2] > 180. {
+    let centre_z = pose.centre.0[2] - scene.vue.oeil.0[2];
+    let demi_z = 0.5 * t[2];
+    let musical = scene.reflet.pulsation.0[0] > 0.001 && centre_z + demi_z > 105. && centre_z - demi_z < 4400.;
+    let mut dessiner_peau = || -> bool {
+        if !paroi || t[2] <= 180. {
+            return false;
+        }
         let m = scene.vue.monde.0;
         let colle = |i: usize| t[i] <= 5. && (c[i].abs() - m[i]).abs() < 8.;
         let face = if colle(0) {
@@ -296,11 +313,23 @@ fn dessiner(p: &Preparation, scene: &Scene, o: &Options, d: &Dessin, passe: &mut
         } else {
             0
         };
-        if face != 0 {
-            let mut q = *pose;
-            q.ouvertures[1][1].0[3] = face as f32;
-            return emettre(passe, Maillage::Peau, &q, pose);
+        if face == 0 {
+            return false;
         }
+        let mut q = *pose;
+        q.ouvertures[1][1].0[3] = face as f32;
+        emettre(passe, Maillage::Peau, &q, pose);
+        true
+    };
+    if p.volume.dose.0[0] > 0.001 && dessiner_peau() {
+        return;
+    }
+    if matiere(pose) == Surface::Obstacle as i32
+        && (p.sculpter
+            || relief_solide::atteint(pose.centre, pose.taille, scene.reflet.onde)
+            || relief_solide::atteint(pose.centre, pose.taille, scene.reflet.onde_bis))
+    {
+        maillage = Maillage::PeauDense(d.forme);
     }
     if o.relief && paroi {
         let mut face = 0;
@@ -332,12 +361,23 @@ fn dessiner(p: &Preparation, scene: &Scene, o: &Options, d: &Dessin, passe: &mut
                 let mut q = *pose;
                 q.centre.0[2] = (a + b) * 0.5;
                 q.taille.0[2] = b - a;
-                q.ouvertures[1][1].0[3] = if courbe { face as f32 } else { 0. };
-                let m = if courbe { Maillage::Relief } else { maillage };
+                q.ouvertures[1][1].0[3] = if courbe || musical {
+                    face as f32
+                } else {
+                    0.
+                };
+                let m = if courbe || musical {
+                    Maillage::Relief
+                } else {
+                    maillage
+                };
                 emettre(passe, m, &q, pose);
             }
             return;
         }
+    }
+    if musical && dessiner_peau() {
+        return;
     }
     emettre(passe, maillage, pose, pose);
 }
@@ -646,11 +686,7 @@ pub fn reglage(jeu: &Jeu, confort: bool, o: &Options) -> [V4; 15] {
         sas = passages(scene);
     }
     let forte = if dose > 0.001 {
-        match effets.capsule_son {
-            GenreBonus::Colle => 8.,
-            GenreBonus::Brouillard => 16.,
-            _ => 0.,
-        }
+        variante_optique(effets.capsule_son) as f32
     } else {
         0.
     };
@@ -710,8 +746,8 @@ mod tests {
         fn cartes(&mut self, secteur: i32) {
             self.0.push(format!("cartes {secteur}"));
         }
-        fn porte(&mut self, rang: usize, porte: &PorteActive) -> bool {
-            self.0.push(format!("porte {rang}"));
+        fn porte(&mut self, rang: usize, porte: &PorteActive, dense: bool) -> bool {
+            self.0.push(format!("porte {rang} dense={dense}"));
             !porte.trous.is_empty()
         }
         fn maillage(&mut self, m: Maillage) {

@@ -614,8 +614,7 @@ fn executer(demarrage: Demarrage) -> Resultat<i32> {
         };
         jeu.changer(|e| e.route_voyage_v3 = true);
         for _ in 0..4 {
-            if let Err(_) = autoreleasepool(|_| jeu.dessiner(Sortie::HorsEcran { capturer: false }))
-            {
+            if autoreleasepool(|_| jeu.dessiner(Sortie::HorsEcran { capturer: false })).is_err() {
                 return Err(Arret::Code(3));
             }
         }

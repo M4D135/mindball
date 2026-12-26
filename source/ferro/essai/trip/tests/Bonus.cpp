@@ -1,11 +1,40 @@
-#include "../Bonus.hpp"
+#include "../RencontreTrip.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <set>
 using namespace bonus;
 #define VRAI(c) do { if (!(c)) { std::printf("ÉCHEC ligne %d : %s\n", __LINE__, #c); std::exit(1); } } while (0)
+static void choixSimultane() {
+    namespace bt = rencontre::butin;
+    using D = rencontre::Dit;
+    jeutrip::Aventure a;
+    a.choix = 14.3f;
+    a.offre = {MainSure, Aimant};
+    auto& r = a.butin;
+    rencontre::commencer(r, rencontre::kButin, bt::fiche, 0, 7, {});
+    r.phase = rencontre::Rencontre::Joue;
+    // À l'expiration du choix, la première offre rejoint la seconde.
+    // La vitre couvre les deux charmes, ainsi qu'un éclat et un jeton.
+    for (int genre : {bt::kCharme + MainSure, bt::kEclat, bt::kCharme + Aimant, bt::kJeton}) {
+        auto* c = r.creer(genre, genre == bt::kCharme + MainSure ? 118.f : 215.f, 0, 0, 58, 58, 58);
+        c->cadeau = true;
+    }
+    rencontre::avancer(r, {}, {215.f, 0, 125.f}, nullptr, 0, 1.f / 120.f);
+    auto& dits = r.dits;
+    VRAI(dits.size() == 4 && dits[1].genre == bt::kEclat && dits[3].genre == bt::kJeton);
+    VRAI(jeutrip::charmeRamasse(a, 215.f) == &dits[2]);
+    VRAI(jeutrip::charmeRamasse(a, 0.f) == &dits[0]);
+    std::swap(dits[0], dits[2]);
+    VRAI(jeutrip::charmeRamasse(a, 215.f) == &dits[0]);
+    VRAI(jeutrip::charmeRamasse(a, -1.f) == &dits[2]);
+    dits[2].sorte = D::Touche;
+    VRAI(jeutrip::charmeRamasse(a, -1.f) == &dits[0]);
+    a.choix = -1.f;
+    VRAI(!jeutrip::charmeRamasse(a, 215.f));
+}
 int main() {
+    choixSimultane();
     { Etat b; const Reglages r = reglages(b); VRAI(r.vitre == 1 && r.rythme == 1 && r.avance == 1 && r.boule == 1 && !r.envers && !r.feu && r.force == 1); } // sans rien : le jeu d'avant
     { Etat b; payer(b, 99); VRAI(b.souffles == 0); payer(b, 1); VRAI(b.souffles == 1 && b.eclats == 0 && b.gagnes == 100); { Etat c; c.cherte = 1.8f; payer(c, 179); VRAI(c.souffles == 0); payer(c, 1); VRAI(c.souffles == 1 && prix(c) == 270); } choisir(b, Jackpot); payer(b, 5); VRAI(b.eclats == 10); ramasser(b, Envers); const int a = b.eclats; payer(b, 1); VRAI(b.eclats == a + 6); }
     { Etat b; ramasser(b, Geante); VRAI(reglages(b).vitre > 1.4f); for (int i = 0; i < 120 * 12; ++i) pas(b, 1.f / 120); VRAI(reglages(b).vitre < 1.01f); ramasser(b, Geante); ramasser(b, Minuscule); VRAI(!b.actif(Geante) && reglages(b).vitre < 1.f); }

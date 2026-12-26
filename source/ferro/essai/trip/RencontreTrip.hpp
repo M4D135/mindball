@@ -47,6 +47,35 @@ struct Aventure {
     void dire(int sorte, int q, bool neuf = false) { message = {sorte, q, 0, neuf}; }
 };
 
+extern "C" {
+    void trip_butin_avancer(rencontre::Cible*, const rencontre::Vitre*, float dt, float choix, int premier,
+                            bool bouleArrive, bool plusRien, bool attire);
+    bool trip_butin_piloter(const rencontre::Cible* boss, const rencontre::Cible* butin, bool actif,
+                            float choix, int venus, float tBoule, float* position);
+    int trip_butin_choisir(const int* offre, std::uint32_t prises, float x);
+}
+
+static_assert(rencontre::butin::kCharme == 21 && rencontre::butin::kEclat == 40 && bonus::kCharmes <= 32);
+static_assert(kCoteCharme == 215.f && kAttenteCharme == 150.f && kChoixTombe == 14.f);
+
+// Les deux prises peuvent arriver dans le même pas. Seule la récompense
+// du côté visé est attribuée. Les autres objets gardent leur ordre.
+inline const rencontre::Dit* charmeRamasse(const Aventure& a, float x) {
+    if (a.choix < 0.f || a.butin.dits.empty()) return nullptr;
+    constexpr int debut = rencontre::butin::kCharme;
+    std::uint32_t prises = 0;
+    for (const auto& d : a.butin.dits) {
+        if (d.sorte == rencontre::Dit::Prise && d.genre >= debut && d.genre < debut + bonus::kCharmes)
+            prises |= std::uint32_t{1} << (d.genre - debut);
+    }
+    if (!prises) return nullptr;
+    const int garde = trip_butin_choisir(a.offre.data(), prises, x);
+    if (garde < 0) return nullptr;
+    for (const auto& d : a.butin.dits)
+        if (d.sorte == rencontre::Dit::Prise && d.genre == debut + garde) return &d;
+    return nullptr;
+}
+
 // Ce dont l'affichage dépend : il n'est redessiné que si une de ces valeurs change (Mac.mm).
 inline void marquer(std::vector<double>& m, const Aventure& a, bool horsJeu) {
     m.push_back(nuit::minutes(a.laNuit)); m.push_back(a.laNuit.aube ? 1. : 0.); m.push_back(a.recordAvant);

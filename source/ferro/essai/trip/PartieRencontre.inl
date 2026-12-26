@@ -241,20 +241,10 @@ void Partie::apresRencontreTrip()
     const bool bouleArrive=!b.bBallStuck&&!b.bServiceDiffere&&!t.abri&&relative<0.f&&b.BallDepth<-relative*.38f;
     const bool plusRien=trip::horsJeu(e)||e.phase==P::Retour;
     if(a.choix>=0.f&&(a.choix+=dt)>kChoixTombe+8.f){if(a.offre[0]>=0){bonus::choisir(a.bonus,a.offre[0]);a.dire(Aventure::Garde,a.offre[0],noter(&nuit::Livre::charmes,a.offre[0]));signaler(Signal::Butin,22,0,0,true);}for(auto& k:a.butin.cibles)if(k.vive()&&k.genre>=bt::kCharme&&k.genre<bt::kEclat)k.mort=0.f;a.choix=-1.f;a.offre={-1,-1};e.gardien=trip::Gardien::Fait;} // jamais bloqué là
-    for(auto& c:a.butin.cibles){
-        if(!c.vive())continue;
-        if(plusRien){c.genre=0;continue;}
-        const float ex=v.x-c.x,ey=v.y-c.y;
-        if(c.genre>=bt::kCharme&&c.genre<bt::kEclat){ // un charme attend devant la vitre qu'elle vienne à lui, et que la boule soit passée
-            const bool vise=std::abs(ex)<demi+30.f&&std::abs(ey)<demi+60.f&&!bouleArrive,tard=a.choix>kChoixTombe;
-            c.b+=std::clamp((vise?1.f:0.f)-c.b,-dt/.2f,dt/.2f);
-            if(tard&&c.genre==bt::kCharme+a.offre[0]){c.x+=ex*std::min(1.f,5.f*dt);c.y+=ey*std::min(1.f,5.f*dt);}
-            else c.y=10.f*std::sin(c.age*1.9f+c.x);
-            c.vz=c.z>kAttenteCharme+4.f?-std::clamp((c.z-kAttenteCharme)*2.6f,60.f,900.f):vise||tard?-420.f:std::clamp((kAttenteCharme-c.z)*4.f,-60.f,60.f);
-        }else if(a.reglages.attire||c.genre==bt::kEclat){const float k=std::min(1.f,(a.reglages.attire?3.2f:1.1f)*dt*std::clamp(1.f-c.z/900.f,0.f,1.f));c.x+=ex*k;c.y+=ey*k;}
-    }
+    trip_butin_avancer(a.butin.cibles.data(), &v, dt, a.choix, a.offre[0], bouleArrive, plusRien, a.reglages.attire);
     a.butin.reste=1e9f; // rien ne presse ici
     rencontre::avancer(a.butin,mo,v,nullptr,0,dt);
+    const auto* charme = charmeRamasse(a, v.x);
     for(const auto& d:a.butin.dits){
         if(d.sorte!=D::Prise)continue;
         if(d.genre==bt::kJeton){
@@ -264,6 +254,7 @@ void Partie::apresRencontreTrip()
         }
         else if(d.genre==bt::kEclat){bonus::payer(a.bonus,1);signaler(Signal::Butin,20,d.x,d.y);}
         else if(d.genre>=bt::kCharme){
+            if (&d != charme) continue;
             const int c=d.genre-bt::kCharme;bonus::choisir(a.bonus,c);a.dire(Aventure::Garde,c,noter(&nuit::Livre::charmes,c));signaler(Signal::Butin,22,d.x,d.y,true);
             for(auto& k:a.butin.cibles)if(k.vive()&&k.genre>=bt::kCharme&&k.genre<bt::kEclat)k.mort=0.f; // l'autre s'en va
             a.choix=-1.f;a.offre={-1,-1};e.gardien=trip::Gardien::Fait;
@@ -321,16 +312,9 @@ bool Partie::piloteRencontreTrip(float& x,float& y,float tBoule)
 {
     using namespace jeutrip;
     auto& a=Trip.aventure;a.robot=true;
-    float mieux=std::min(.8f,tBoule-.14f);bool oui=false;
-    const auto regarder=[&](const rencontre::Rencontre& r,bool danger){
-        for(const auto& c:r.cibles)if(c.vive()&&(danger?c.danger:c.cadeau)&&c.vz<0.f&&c.z>0.f){
-            const float u=c.z/-c.vz;
-            if(u<mieux){mieux=u;x=c.x+c.vx*u;y=c.y+c.vy*u;oui=true;}
-        }
-    };
-    if(a.boss.active())regarder(a.boss,true);
-    if(oui)return true;
-    if(a.choix>=0.f){if(tBoule>.45f){x=a.venus%2?kCoteCharme:-kCoteCharme;y=0;return true;}return false;}
-    regarder(a.butin,false);
-    return oui;
+    float position[2]{};
+    if (!trip_butin_piloter(a.boss.cibles.data(), a.butin.cibles.data(), a.boss.active(), a.choix,
+                            a.venus, tBoule, position)) return false;
+    x = position[0]; y = position[1];
+    return true;
 }

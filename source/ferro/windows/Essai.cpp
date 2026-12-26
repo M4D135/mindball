@@ -80,7 +80,53 @@ static void verifierPassagesTrip(){
     }
 }
 
+// Le son d'un rebond latéral est placé avant l'avance en profondeur.
+// Un coin compte pour un seul rebond, même quand les deux axes changent.
+static void verifierRebondsTrip(){
+    FRicocheySimulation sim;
+    sim.Reset("parois",ERicocheyRunMode::Episode1,ERicocheyBareme::Ferro);
+    sim.SetWorldHalfExtents({440.,360.});
+    auto& lois=sim.loisTrip();
+    lois.actif=true;lois.croisiere=0.f;lois.vitesse=800.f;
+    auto& s=sim.etatEssai();
+    s.Speed=0;s.bBallStuck=s.bServiceDiffere=false;
+    s.Ball={.92f,.78f};s.BallVelocity={1.,1.};s.BallSpin={};
+    s.BallDepth=3450.f;s.BallDepthVelocity=800.f;s.Bounces=0;
+    sim.ClearEvents();
+    sim.StepFixed({});
+    assert(s.Bounces==1&&s.BallVelocity.X<0&&s.BallVelocity.Y<0);
+    assert(s.BallDepth>3450.f&&s.BallDepthVelocity>0);
+    int murs=0;
+    for(const auto& e:sim.PendingEvents()){
+        if(e.Type!=ERicocheySimEvent::WallBounce)continue;
+        assert(e.Depth==3450.f&&e.Aux==3);++murs;
+    }
+    assert(murs==1);
+    // À 60 cm la vitesse de côté reste intacte. En deçà, le
+    // déblocage s'appuie sur les parités des deux compteurs.
+    s.Travel=1210.;s.Bounces=4;s.Volleys=5;s.BallVelocity={};
+    sim.ResolveGateLongitudinalHit(1270.,false);
+    assert(s.BallDepth==60.f&&s.BallDepthVelocity==-800.f);
+    assert(s.BallVelocity==FVector2D::ZeroVector);
+    sim.ResolveGateLongitudinalHit(1269.,false);
+    assert(s.BallDepth==59.f&&s.BallVelocity.X>0.&&s.BallVelocity.Y<0.);
+    s.BallDepthVelocity=350.f;
+    sim.ResolveObstacleLongitudinalHit(1269.,false,false);
+    assert(s.BallDepthVelocity < -350.f&&s.BallDepthVelocity >= -800.f);
+    const int score=s.Score,rebonds=s.Bounces;
+    FRicocheySimExtraBall extra;
+    extra.BallDepthVelocity=490.f;
+    s.ExtraBalls.Add(extra);
+    sim.ResolveExtraBallLongitudinalHit(1,1400.,true,true);
+    assert(s.Score==score&&s.ExtraBalls[0].BallDepthVelocity==490.f);
+    sim.ResolveExtraBallLongitudinalHit(0,1400.,true,true);
+    assert(s.Score==score+3&&s.Bounces==rebonds);
+    assert(s.ExtraBalls[0].BallDepth==190.f&&s.ExtraBalls[0].BallDepthVelocity==800.f);
+    assert(s.BallDepth==59.f);
+}
+
 int main(int argc,char** argv){
+    verifierRebondsTrip();
     verifierVitresTrip();
     verifierPassagesTrip();
     using namespace tripwin;

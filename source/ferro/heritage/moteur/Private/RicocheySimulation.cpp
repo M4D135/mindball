@@ -1,6 +1,7 @@
 #include "RicocheySimulation.h"
 
 #include "RicocheyOriginalArtSpec.h"
+#include "Physique.hpp"
 
 namespace
 {
@@ -487,19 +488,8 @@ void FRicocheySimulation::StepBallPhysics(
     FVector2D& BallSpin,
     const float Dt)
 {
-    // Physique commune primaire/extra (vague 3) : sequence STRICTEMENT
-    // identique a l'ancien corps de StepFixed pour preserver les empreintes
-    // single-ball. Spin persistant de l'oracle (ball.gd:49-53), derive
-    // laterale, rebonds parois ±0.92/±0.78, integration profondeur relative
-    // sans plan de fond pour Trip. MEME BallScale pour toutes les balles.
-    int32 AxesMur = 0;
-#ifdef RICOCHEY_TRIP
-    // Le temps de la boule : toute sa trajectoire ralentit ou presse ensemble,
-    // et le reste tant que la loi dure. Le vaisseau garde son propre temps.
-    const float DtBoule = Trip.actif ? Dt * Trip.rythme : Dt;
-#else
-    const float DtBoule = Dt;
-#endif
+    int32 AxesMur=0;
+    float profondeurChoc=BallDepth;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     if(DebutVirage>0.){
         using namespace viragevoyage;
@@ -519,89 +509,33 @@ void FRicocheySimulation::StepBallPhysics(
         BallDepthVelocity=float(vol.vitesse.dot(g.avant));
         BallSpin=FVector2D::ZeroVector;
         AxesMur=vol.axes;
+        profondeurChoc=BallDepth;
     }else{
 #endif
-    if (!BallSpin.IsNearlyZero(0.0001f))
-    {
-        const float BallRadiusSpin = FRicocheyOriginalArtSpec::BallGameplayRadius;
-        const float MaxSideX = 1300.0f / FMath::Max(40.0f, WorldHalfExtents.X - BallRadiusSpin);
-        const float MaxSideY = 1300.0f / FMath::Max(40.0f, WorldHalfExtents.Y - BallRadiusSpin);
-        BallVelocity += BallSpin * DtBoule;
-        BallVelocity.X = FMath::Clamp(BallVelocity.X, -MaxSideX, MaxSideX);
-        BallVelocity.Y = FMath::Clamp(BallVelocity.Y, -MaxSideY, MaxSideY);
+        // Trajectoire commune aux boules principale et supplémentaires.
+        // Le virage ci-dessus utilise son propre repère dans l'espace.
 #ifdef RICOCHEY_TRIP
-        BallSpin *= DtBoule == Dt ? 0.965f : std::pow(0.965f, DtBoule / Dt);
+        const physique::Pas pas{WorldHalfExtents,double(State.Tick)-Trip.dernierRenvoi,
+                                 Dt,State.Speed,Trip.rythme,Trip.actif,State.ExtraBalls.IsEmpty()};
 #else
-        BallSpin *= 0.965f;
+        const physique::Pas pas{WorldHalfExtents,0.,Dt,State.Speed,1.f,false,State.ExtraBalls.IsEmpty()};
 #endif
-    }
-    else
-    {
-        BallSpin = FVector2D::ZeroVector;
-    }
-#ifdef RICOCHEY_TRIP
-    const float BallScale = 0.52f + (Trip.actif ? FMath::Min(State.Speed, 500.0f) : State.Speed) * 0.00022f;
-#else
-    const float BallScale = 0.52f + State.Speed * 0.00022f;
-#endif
-    Ball += BallVelocity * (BallScale * DtBoule);
-    if (Ball.X < -0.92f || Ball.X > 0.92f)
-    {
-        Ball.X = FMath::Clamp(Ball.X, -0.92f, 0.92f);
-        BallVelocity.X *= -1.0f;
-        AxesMur |= 1;
-    }
-    if (Ball.Y < -0.78f || Ball.Y > 0.78f)
-    {
-        Ball.Y = FMath::Clamp(Ball.Y, -0.78f, 0.78f);
-        BallVelocity.Y *= -1.0f;
-        AxesMur |= 2;
-    }
+        AxesMur=physique::trip_vol(Ball,BallVelocity,BallDepth,BallDepthVelocity,BallSpin,pas);
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     }
 #endif
     if (AxesMur!=0)
     {
         ++State.Bounces;
-        Emit(ERicocheySimEvent::WallBounce, Ball, BallDepth,
+        Emit(ERicocheySimEvent::WallBounce, Ball, profondeurChoc,
             FMath::Clamp(0.30f + State.Speed / 2800.0f, 0.30f, 0.85f), false, AxesMur);
     }
 
-    // BallDepth est RELATIF au joueur ; BallDepthVelocity est absolue, on
-    // retranche donc l'avance du joueur. Le virage l'a déjà retranchée.
-    constexpr float Fond = 3400.0f;
-#ifdef RICOCHEY_VOYAGE_VIRAGE
-    if(DebutVirage==0.)
-#endif
-    {
+    // En tir libre, seuls les objets de la scène renvoient la boule.
 #ifdef RICOCHEY_TRIP
-        if (Trip.actif) {
-            float pas = BallDepthVelocity * DtBoule - LoisTrip::portage(State.Speed) * Dt;
-            // L'allure peut avoir changé depuis le calcul du ralenti. Une
-            // secondaire plus lente doit elle aussi continuer à s'éloigner.
-            if(BallDepthVelocity>0.f)pas=FMath::Max(pas,FMath::Min(LoisTrip::avanceMinimale,BallDepthVelocity)*Dt);
-            if(BallDepthVelocity<0.f){
-                // Quand le joueur traverse un anneau, la caméra peut avancer
-                // plus vite que le retour. Le même mur ne doit pas compter
-                // comme une nouvelle collision à chacun des pas de la ruée.
-                pas=FMath::Min(pas,-(State.Speed+60.f)*Dt);
-                // Un renvoi très court garde un temps de réaction. Étaler
-                // les derniers centimètres sans inverser la trajectoire.
-                if(State.ExtraBalls.IsEmpty() && BallDepth>0.f){
-                    const double reste=.315-(double(State.Tick)-Trip.dernierRenvoi)*FixedDeltaSeconds;
-                    if(reste>Dt) pas=FMath::Max(pas,-BallDepth*float(Dt/reste));
-                }
-            }
-            BallDepth += LoisTrip::pasLibre(BallDepth,pas);
-            return; // Trip : seules les collisions avec la scène ou une cible renvoient la boule.
-        }
-        else
+    if (Trip.actif) return;
 #endif
-        BallDepth += (BallDepthVelocity - State.Speed) * Dt;
-    }
-#ifdef RICOCHEY_TRIP
-    if (Trip.actif) return; // un virage a déjà intégré sa trajectoire
-#endif
+    constexpr float Fond=3400.f;
     if (BallDepth >= Fond)
     {
         BallDepth = Fond;
@@ -619,24 +553,12 @@ void FRicocheySimulation::PlainReturn(
     FVector2D& BallSpin,
     const FVector2D& PaddleWorld)
 {
-    // Renvoi NU (branche isTwin de _hit_ball, game.gd:1670-1701) : biseau
-    // lineaire PAD_SIDE_MULT=10 clampe ±1300 monde, profondeur relancee a
-    // min(cap, max(LaunchSpeed, |vz|)). AUCUN lift/spin/chanfrein/anti-pin,
-    // aucun combo/volley/score/bounce : simplicite phase A, fidele a l'esprit
-    // du renvoi twin de l'oracle qui zappe tout le juice.
-    const float BallR = FRicocheyOriginalArtSpec::BallGameplayRadius;
-    const float ScaleX = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.X) - BallR);
-    const float ScaleY = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.Y) - BallR);
-    const FVector2D Offset = BallWorldPositionOf(Ball) - PaddleWorld;
-    const float VxWorld = FMath::Clamp(static_cast<float>(Offset.X) * 10.0f, -1300.0f, 1300.0f);
-    const float VyWorld = FMath::Clamp(static_cast<float>(Offset.Y) * 10.0f, -1300.0f, 1300.0f);
-    BallVelocity.X = VxWorld / ScaleX;
-    BallVelocity.Y = VyWorld / ScaleY;
-    BallSpin = FVector2D::ZeroVector;
-    BallDepth = 1.0f;
-    BallDepthVelocity = FMath::Min(
-        BallSpeedCap(State.Stage),
-        FMath::Max(LaunchSpeed(State.Stage), FMath::Abs(BallDepthVelocity)));
+    // Les jumelles ne déclenchent ni effet ni supplément de score.
+    const FVector2D decalage=BallWorldPositionOf(Ball)-PaddleWorld;
+    physique::trip_renvoi_simple(BallVelocity,BallDepthVelocity,WorldHalfExtents,decalage,
+                          BallSpeedCap(State.Stage),LaunchSpeed(State.Stage));
+    BallSpin=FVector2D::ZeroVector;
+    BallDepth=1.f;
     Emit(ERicocheySimEvent::PaddleCatch, Ball, BallDepth, 0.45f);
 }
 
@@ -1604,123 +1526,34 @@ void FRicocheySimulation::RegisterRunWin()
     Emit(ERicocheySimEvent::Win, 1.0f);
 }
 
-float FRicocheySimulation::ProfondeurImpact(const double centre) const
-{
-    const float relative = static_cast<float>(centre - State.Travel);
-#ifdef RICOCHEY_TRIP
-    // La position du choc vient de la géométrie réellement touchée,
-    // y compris si le tir a traversé plusieurs ouvertures.
-    if (Trip.actif) return FMath::Max(relative, 0.0f);
-#endif
-    return FMath::Clamp(relative, 0.0f, 3400.0f);
-}
-
 void FRicocheySimulation::ResolveGateLongitudinalHit(
-    const double AbsoluteCenterDepth,
-    const bool bReflectForward)
+    const double AbsoluteCenterDepth, const bool bReflectForward)
 {
-    State.BallDepth = ProfondeurImpact(AbsoluteCenterDepth);
-#ifdef RICOCHEY_TRIP
-    // Essai : la boule garde sa vitesse en rebondissant sur une cloison. Le plancher du jeu
-    // (1 120 cm/s) la relançait de 24 % près d'un obstacle (contrôle : 558 vers 694 cm/s en Dub).
-    const float Magnitude = Trip.actif && Trip.vitesse > 0.0f
-        ? Trip.vitesse : FMath::Max(1120.0f, FMath::Abs(State.BallDepthVelocity));
-#else
-    const float Magnitude = FMath::Max(1120.0f, FMath::Abs(State.BallDepthVelocity));
-#endif
-    State.BallDepthVelocity = bReflectForward ? Magnitude : -Magnitude;
-    // Anti-deadlock a BOUT PORTANT : renvoyee a <60 unites de la raquette,
-    // la balle n'a aucun temps lateral et rejouerait EXACTEMENT le meme
-    // point a l'infini (41k hits/tick observes au stage 3 en QA). Kick
-    // deterministe dans l'esprit de l'anti-pin de l'oracle (±320, parites).
-    if (!bReflectForward && State.BallDepth < 60.0f)
-    {
-        const float BallR = FRicocheyOriginalArtSpec::BallGameplayRadius;
-        const float ScaleX = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.X) - BallR);
-        const float ScaleY = FMath::Max(40.0f, static_cast<float>(WorldHalfExtents.Y) - BallR);
-        const float MaxSideX = 1300.0f / ScaleX;
-        const float MaxSideY = 1300.0f / ScaleY;
-        const float KickX = (State.Bounces % 2 == 0 ? 320.0f : -320.0f) / ScaleX;
-        const float KickY = (State.Volleys % 2 == 0 ? 192.0f : -192.0f) / ScaleY;
-        State.BallVelocity.X = FMath::Clamp(State.BallVelocity.X + KickX, -MaxSideX, MaxSideX);
-        State.BallVelocity.Y = FMath::Clamp(State.BallVelocity.Y + KickY, -MaxSideY, MaxSideY);
-    }
+    const auto choc=physique::choc(*this,WorldHalfExtents,AbsoluteCenterDepth,bReflectForward);
+    physique::trip_cloison(State.BallVelocity,State.BallDepth,State.BallDepthVelocity,choc);
 }
 
 void FRicocheySimulation::ResolveExtraBallLongitudinalHit(
-    const int32 ExtraIndex,
-    const double AbsoluteCenterDepth,
-    const bool bReflectForward,
-    const bool bBumper)
+    const int32 ExtraIndex, const double AbsoluteCenterDepth, const bool bReflectForward, const bool bBumper)
 {
-    if (!State.ExtraBalls.IsValidIndex(ExtraIndex))
-    {
-        return;
-    }
-    FRicocheySimExtraBall& Extra = State.ExtraBalls[ExtraIndex];
-    Extra.BallDepth = ProfondeurImpact(AbsoluteCenterDepth);
-    float Magnitude = FMath::Max(1120.0f, FMath::Abs(Extra.BallDepthVelocity));
-    if (bBumper)
-    {
-        Magnitude = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
-        State.Score += ScoreFerro() ? 3 : 50;
-    }
-    Extra.BallDepthVelocity = bReflectForward ? Magnitude : -Magnitude;
+    if (!State.ExtraBalls.IsValidIndex(ExtraIndex)) return;
+    auto& extra=State.ExtraBalls[ExtraIndex];
+    const auto choc=physique::choc(*this,WorldHalfExtents,AbsoluteCenterDepth,bReflectForward);
+    physique::trip_obstacle(extra.BallDepth,extra.BallDepthVelocity,choc,bBumper,true);
+    if (bBumper) State.Score+=ScoreFerro()?3:50;
 }
 
 float FRicocheySimulation::ProximityReturn(const float Speed, const double AbsolutePlaneDepth) const
 {
-    static constexpr float ProxReact = 950.0f;
-    static constexpr float ProxReturn = 0.32f;
-
-    // Reproduit l'oracle Godot _prox_return (game.gd:320).
-    const float Cap = BallSpeedCap(State.Stage);
-    const float Ahead = static_cast<float>(AbsolutePlaneDepth - State.Travel);
-    if (Ahead <= 0.0f)
-    {
-        return FMath::Min(Cap, Speed);
-    }
-    const float Prox = FMath::Max(0.0f, 1.0f - Ahead / ProxReact);
-    return FMath::Min(Cap, Speed * (1.0f + ProxReturn * Prox));
+    return physique::trip_proximite(Speed,AbsolutePlaneDepth-State.Travel,BallSpeedCap(State.Stage));
 }
 
 void FRicocheySimulation::ResolveObstacleLongitudinalHit(
-    const double AbsoluteCenterDepth,
-    const bool bReflectForward,
-    const bool bBumper)
+    const double AbsoluteCenterDepth, const bool bReflectForward, const bool bBumper)
 {
-    State.BallDepth = ProfondeurImpact(AbsoluteCenterDepth);
-    // CORRECTIF 18/07 (un rebond ralentissait un instant, comme si la
-    // balle tapait la raquette). L'ancien code FORCAIT la vitesse a au moins
-    // 1120 (plancher absent de l'oracle) : un rebond d'obstacle relancait donc
-    // la balle comme une prise de raquette. L'oracle (_rebound_from_plane,
-    // game.gd:1564) CONSERVE |vz| et applique seulement le retour de proximite
-    // quand le plan est proche du joueur.
-    // ATTENTION au sens : ici bReflectForward=true signifie que la balle repart
-    // VERS LE FOND (profondeur croissante) ; bReflectForward=false = elle revient
-    // VERS LE JOUEUR. C'est l'inverse du nom `forward` de l'oracle, ou forward
-    // veut dire « elle allait vers le fond et rebondit donc vers le joueur ».
-    // Le retour de proximite ne s'applique qu'au renvoi VERS LE JOUEUR.
-    const float Magnitude = FMath::Abs(State.BallDepthVelocity);
-    if (bBumper)
-    {
-        // Bumper : boost dedie de l'oracle (game.gd:1528), inchange.
-        const float Boosted = FMath::Min(BallSpeedCap(State.Stage), Magnitude * 1.12f + 150.0f);
-        State.Score += ScoreFerro() ? 3 : 50;
-        State.BallDepthVelocity = bReflectForward ? Boosted : -Boosted;
-    }
-    else if (!bReflectForward)
-    {
-        // Vers le joueur = `forward` de l'oracle : proximite active.
-        State.BallDepthVelocity = -ProximityReturn(Magnitude, AbsoluteCenterDepth);
-    }
-    else
-    {
-        // Vers le fond : simple plafonnement, aucune relance (oracle l.1576).
-        State.BallDepthVelocity = FMath::Min(BallSpeedCap(State.Stage), Magnitude);
-    }
-    // Le combo n'est PLUS casse par un obstacle : l'oracle ne le fait pas
-    // (seule une balle ratee/porte le remet a zero).
+    const auto choc=physique::choc(*this,WorldHalfExtents,AbsoluteCenterDepth,bReflectForward);
+    physique::trip_obstacle(State.BallDepth,State.BallDepthVelocity,choc,bBumper,false);
+    if (bBumper) State.Score+=ScoreFerro()?3:50;
     ++State.Bounces;
     Emit(bBumper ? ERicocheySimEvent::BumperHit : ERicocheySimEvent::ObstacleHit, bBumper ? 0.92f : 0.80f);
 }

@@ -194,7 +194,12 @@ struct PerceptionCommune {
             const auto choisir = [&](int p, int d) { if (p >= 0 && (neuf || poids[p] < 0.02f)) delire[p] = force_ ? std::atoi(force_) : d; };
             if (e.avant != trip::Genre::Aucun) choisir(produitDepuis(e.avant, e.varianteAvant), e.delireAvant);
             choisir(forceEnv >= 0 ? forceEnv : produitDepuis(e.genre, e.variante), e.delire);
-            for (size_t i = 0; i < 3; ++i) trouve[i] += (trouvailles()[i] - trouve[i]) * (neuf ? 1.f : 1.f - std::exp(-dtf / 0.22f));
+            // Le lissage des trois bonus suit la simulation, même si le moteur
+            // redessine le panneau de pause avec un temps d’image positif.
+            if (neuf || horlogeAvance) {
+                const float k = neuf ? 1.f : 1.f - std::exp(-dtf / 0.22f);
+                for (size_t i = 0; i < 3; ++i) trouve[i] += (trouvailles()[i] - trouve[i]) * k;
+            }
         }
 
         // Si le poids total ou la force est nul, on ne lance aucune passe.

@@ -296,7 +296,9 @@ static void verifierReleveTrip(){
 // Le moteur Direct3D se cale sur le temps du jeu. Pendant la pause
 // ou entre deux pas de simulation, il peut afficher le même instant.
 static void verifierPauseVisuelle(){
+    const auto origine=imagetrip::trouvailles();
     for(bool confort:{false,true}){
+        imagetrip::trouvailles()={};
         imagetrip::PerceptionCommune rendu;
         scene::Camera cam{};
         imagetrip::Tampon t{};
@@ -312,17 +314,21 @@ static void verifierPauseVisuelle(){
         constexpr float pas=1.f/60.f;
         assert(tracer(pas,true).neuf==1.f);
         e.temps+=pas;e.horloge+=pas;e.niveau=5.f;
+        imagetrip::trouvailles()={.25f,.5f,1.f};
         const auto avant=tracer(pas);
         assert(avant.neuf==0.f&&avant.poids1[2]<e.niveau);
+        assert(avant.extra[1]>0.f&&avant.extra[2]>avant.extra[1]&&avant.extra[3]>avant.extra[2]&&avant.extra[3]<1.f);
         const auto temoin=rendu;
         for(int i=0;i<181;++i){
-            const auto pause=tracer(0.f);
+            const auto pause=tracer(i%2?pas:0.f);
+            assert(rendu.trouve==temoin.trouve);
             assert(pause.neuf==0.f&&pause.poids1[3]==0.f);
             assert(pause.poids1[2]==avant.poids1[2]&&pause.echoAge[3]==avant.echoAge[3]);
             assert(rendu.pisteTete==temoin.pisteTete);
         }
         e.temps+=pas;e.horloge+=pas;
         const auto apres=tracer(pas);
+        assert(apres.extra[3]>avant.extra[3]);
         auto direct=temoin;
         const auto attendu=direct.calculer(cam,t,e,confort,pas,temoin.derniere+1,false);
         assert(attendu&&std::memcmp(&apres,&*attendu,sizeof apres)==0);
@@ -334,6 +340,7 @@ static void verifierPauseVisuelle(){
         e.horloge-=1.f;
         assert(tracer(0.f).neuf==1.f);
     }
+    imagetrip::trouvailles()=origine;
 }
 
 // Une seconde de mouvement suffit à faire le tour des 48 places.

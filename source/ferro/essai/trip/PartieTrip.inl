@@ -692,21 +692,23 @@ void Partie::apresPasTrip()
     // Si la sphère touche en même temps une autre brique, celle-ci se
     // brise sur place, sans deuxième inversion. Traiter aussi l'atterrissage
     // et le service qui démarrent parfois dans l'épaisseur d'un solide.
+    const matiere::Monde espace{float(m.X),float(m.Y),temps()};
     if(!t.abri&&!s.bServiceDiffere&&!s.bBallStuck&&!trip::horsJeu(e)){
         const auto contacts=[&](const FRicocheyStageData& section,double base,auto& casses,auto& vies){
             if(casses.Num()!=section.Obstacles.Num()||vies.Num()!=casses.Num())return;
             for(int i=0;i<casses.Num();++i){
                 const auto& o=section.Obstacles[i];
                 if(casses[i]||!o.bBreakable)continue;
+                FVector2D q;
                 const auto recouvre=[&](const auto& balle){
                     const double z=s.Travel+balle.BallDepth-base;
                     if(z<o.Z||z>o.Z+o.Depth)return false;
-                    const FVector2D xy{balle.Ball.X*w,-balle.Ball.Y*h};
-                    return FRicocheyLevelPack::ObstacleContainsBall(o,xy,temps(),m,BallRadius);
+                    const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
+                    const matiere::Bille bille{balle.Ball.X,balle.Ball.Y,w,h,o.Angle,obstacle_trip::arrondi(o)};
+                    return matiere::trip_casse_bille(bloc,espace,bille,q);
                 };
                 if(!recouvre(s)&&std::none_of(s.ExtraBalls.begin(),s.ExtraBalls.end(),recouvre))continue;
                 casses[i]=true;vies[i]=0;
-                const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
                 eclaterTrip(float(q.X),float(q.Y),float(base+o.Z),o.Width,o.Height,o.Depth);
             }
         };
@@ -720,10 +722,9 @@ void Partie::apresPasTrip()
         for(int i=0;i<stage().Obstacles.Num();++i){
             const auto& o=stage().Obstacles[i];
             if(ObstacleBrokenStates[i]||plan+devant<o.Z||plan>o.Z+o.Depth)continue;
-            const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
-            const bool surVitre=std::abs(float(q.X)-vx)<=demi+.40f*o.Width&&std::abs(float(q.Y)-vy)<=demi+.40f*o.Height;
-            const bool surAxe=std::abs(float(q.X))<.5f*o.Width+40.f&&std::abs(float(q.Y))<.5f*o.Height+40.f;
-            if(!surVitre&&!surAxe)continue;
+            const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
+            FVector2D q;
+            if(!matiere::trip_casse_vitre(bloc,espace,{vx,vy,demi},q))continue;
             ObstacleBrokenStates[i]=true;ObstacleHitPoints[i]=0;
             eclaterTrip(float(q.X),float(q.Y),o.Z,o.Width,o.Height,o.Depth);
         }

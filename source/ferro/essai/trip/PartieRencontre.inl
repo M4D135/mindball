@@ -79,7 +79,7 @@ void Partie::apresRencontreTrip()
     const rencontre::Monde mo{float(m.X),float(m.Y),BallRadius*a.reglages.boule};
     const rencontre::Vitre v{float(b.Paddle.X*std::max(40.,m.X-demi)),float(-b.Paddle.Y*std::max(40.,m.Y-demi)),demi};
     const auto signaler=[&](Signal::Sorte s,int quoi,float x,float y,bool fort=false){t.signaux.push_back({s,quoi,e.niveau,std::clamp(x/float(m.X),-1.f,1.f),std::clamp(y/float(m.Y),-1.f,1.f),fort});};
-    a.message.age+=dt;a.pause-=dt;a.carte.age+=dt;a.coeur.age+=dt;bonus::pas(a.bonus,dt);
+    a.message.age+=dt;a.pause-=dt;a.coeur.age+=dt;bonus::pas(a.bonus,dt);
     static const char* butin=std::getenv("TRIP_BUTIN");if(butin)a.bonus.loots[size_t(std::clamp(std::atoi(butin),0,int(bonus::kLoots)-1))]=2.f; // essais : cette trouvaille, tout du long
     // Le carnet : vrai la toute première fois. Un essai qui joue tout seul n'y écrit rien.
     const auto noter=[&](unsigned nuit::Livre::*page,int i){
@@ -130,8 +130,8 @@ void Partie::apresRencontreTrip()
     const std::uint32_t cle=e.genre==G::Aucun?0u:1u+std::uint32_t(e.genre)+8u*std::uint32_t(e.variante)+64u*std::uint32_t(e.voyages);
     if(cle&&cle!=a.trip){
         a.trip=cle;bonus::nouveauTrip(a.bonus);
-        {auto& l=livre();a.carte={int(e.genre),e.variante,e.avant==G::Aucun?-.5f:-1.f,!nuit::decouvert(l,e.genre,e.variante),e.delire};
-         if(a.carte.neuf)++a.neufs;
+        {auto& l=livre();
+         if(!nuit::decouvert(l,e.genre,e.variante))++a.neufs;
          nuit::decouvrir(l,e.genre,e.variante);if(const int mi=nuit::minutes(a.laNuit);mi>0)l.record=std::max(l.record,mi);ecrireLivre(a.robot);}
         const int p=int(trip::produit(e.genre,e.variante));
         static const char* force=std::getenv("TRIP_GARDIEN"); // essais : toujours celui-là

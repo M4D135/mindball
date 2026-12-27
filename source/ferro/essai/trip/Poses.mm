@@ -121,7 +121,7 @@
         if(essaiTrip&&clin>=0){auto& a=partie.aventureEssai();a.dire(jeutrip::Aventure::Secret,clin);a.message.age=.6f;}
         if(essaiTrip&&heureNuit>=0.f){
             auto& a=partie.aventureEssai();auto& n=a.laNuit;n.heures=std::min(int(heureNuit),nuit::kHeures);n.avance=heureNuit-float(int(heureNuit));n.souffles=souffles;n.aube=n.heures>=nuit::kHeures;
-            a.bonus.gagnes=137;a.bonus.eclats=37;a.carte={int(pose.etat.genre),pose.etat.variante,1.2f,true,pose.etat.delire};
+            a.bonus.gagnes=137;a.bonus.eclats=37;
             if(pose.etat.phase==trip::Phase::Fin){a.recordAvant=n.heures>4?120:300;a.neufs=3;etat.ecran=ui::Ecran::Fin;fonduFinTrip=1.f;etat.avertissement=std::getenv("TRIP_CARNET")?avertissement::Carnet:avertissement::Absent;} // TRIP_CARNET=1 : le carnet ouvert
         }
         imagetrip::astralImpose()=pose.astral;

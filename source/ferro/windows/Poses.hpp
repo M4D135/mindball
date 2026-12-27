@@ -80,7 +80,6 @@ inline imagetrip::Panneau placer(Boucle& b,std::string texte,int numero) {
                 const auto sep=valeur.find('_');
                 n.souffles=sep==std::string::npos?3:std::clamp(std::atoi(valeur.c_str()+sep+1),0,jeutrip::kSoufflesMax);
                 a.bonus.gagnes=137;a.bonus.eclats=37;
-                a.carte={int(pose.etat.genre),pose.etat.variante,1.2f,true,pose.etat.delire};
                 if(pose.etat.phase==trip::Phase::Fin){
                     a.recordAvant=n.heures>4?120:300;a.neufs=3;b.vue.ecran=ui::Ecran::Fin;
                     if(std::getenv("TRIP_CARNET"))b.vue.avertissement=avertissement::Carnet;

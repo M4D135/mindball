@@ -193,8 +193,26 @@ int main(){
             const double x=w*(h>w?220./440.:900./956.),y=h*(h>w?795./956.:31./440.);
             assert(hud.presser(x,y).action==Action::Pause);
             assert(hud.clic(w/2,h/2).action==Action::Aucune);
+            // Le décor reste visible pendant l’arrivée. Ensuite la jauge
+            // apparaît et le nom de la fiche ne change aucun pixel.
+            auto pixels=[&]{
+                Hud couche;
+                const auto* p=couche.dessiner(w,h,e,jeu,dpi);
+                return std::vector<std::uint8_t>(p,p+4*w*h);
+            };
+            const auto vide=pixels();
+            a.boss=gardien;
+            a.boss.phase=rencontre::Rencontre::Arrive;
+            a.boss.depuis=.75f;
+            assert(pixels()==vide);
             a.boss=gardien;
             voir(Ecran::Jeu);
+            const auto jauge=pixels();
+            assert(jauge!=vide);
+            auto fiche=*gardien.fiche;
+            for(auto& nom:fiche.nom)nom="TEST";
+            a.boss.fiche=&fiche;
+            assert(pixels()==jauge);
             a.boss={};
             voir(Ecran::Fin);
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Rejouer);

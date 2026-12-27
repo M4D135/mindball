@@ -10,15 +10,19 @@ inline std::string minusculesTrip(const char* s){ // « L'ŒIL LENT » s'écrit 
 #endif
 template<class Hit>
 void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
-    const auto& l=jeutrip::livre();const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');const auto q=size_t(langue);
+    const auto& l=jeutrip::livre();const auto q=size_t(traduction("0","1","2")[0]-'0');
     const FLinearColor accent=BaliseUI,doux(.60f,.70f,.80f,1),eteint(.50f,.60f,.72f,.62f);
     c.Box(0,0,w,h,{.0028f,.0036f,.0075f,1});
     struct Ligne{std::string nom;bool la;std::string indice;int produit=-1;};
     struct Page{const char* titre;std::vector<Ligne> lignes;};
     std::array<Page,6> p{};
-    const auto rencontres=[&](Page& g,int debut,int n,unsigned masque){for(int i=0;i<n;++i)if(const auto* f=rencontre::fiche(debut+i))if(f->nom[q][0])g.lignes.push_back({minusculesTrip(f->nom[q]),bool(masque>>i&1u),{}});};
+    // L'ordre des fiches et les bits du carnet restent ceux des sauvegardes.
+    const auto rencontres=[&](Page& g,int debut,int n,unsigned masque){
+        for(int i=0;i<n;++i)if(rencontre::fiche(debut+i))
+            g.lignes.push_back({std::to_string(g.lignes.size()+1),bool(masque>>i&1u),{}});
+    };
     p[0].titre=traduction("LIEUX","PLACES","LUGARES");
-    // Au premier lieu visité, le carnet révèle l'objet qui y mène. Les autres noms restent masqués.
+    // Au premier lieu visité, le carnet révèle l'objet qui y mène. Les autres cases restent masquées.
     struct Etiquette{const char* nom;FLinearColor couleur;};
     const Etiquette produits[]{
         {traduction("Buvard","Blotter","Secante"),{.95f,.35f,.85f,1}},
@@ -32,7 +36,7 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
         const int produit=int(trip::produit(trip::Genre(genre),v));
         const bool vu=nuit::decouvert(l,genre,v);
         if(vu)connus|=1u<<produit;
-        p[0].lignes.push_back({nuit::nomLieu(genre,v,langue),vu,{},produit});
+        p[0].lignes.push_back({std::to_string(p[0].lignes.size()+1),vu,{},produit});
     }
     p[1].titre=traduction("GARDIENS","GUARDIANS","GUARDIANES");
     rencontres(p[1],0,rencontre::kPremiereSalle,l.gardiens);rencontres(p[1],18,1,l.gardiens>>18);
@@ -44,7 +48,7 @@ void ecranCarnet(FDrawCanvas& c,bool portrait,float w,float h,Hit hit){
     rencontres(p[4],rencontre::kPremiereSalle,rencontre::kSalles,l.salles);
     p[5].titre=traduction("CLINS D'ŒIL","SECRETS","GUIÑOS");
     static const char* const indices[secret::kSecrets][3]={{"une table à secouer","a table you shake","una mesa para sacudir"},{"les vieilles consoles","the old consoles","las viejas consolas"},
-        {"Dub, étape 7","Dub, stage 7","Dub, etapa 7"},{"un bloc invisible","a block you can't see","un bloque invisible"},{"dix fois au milieu","ten times dead center","diez veces en el centro"},{"ne bouge plus","stop moving","no te muevas"}};
+        {"Dub · 7/8","Dub · 7/8","Dub · 7/8"},{"un bloc invisible","a block you can't see","un bloque invisible"},{"dix fois au milieu","ten times dead center","diez veces en el centro"},{"ne bouge plus","stop moving","no te muevas"}};
     for(int i=0;i<secret::kSecrets;++i)p[5].lignes.push_back({minusculesTrip(secret::kNoms[i].nom[q]),bool(l.secrets>>i&1u),indices[i][q]});
     // L'en-tête : combien, et le bouton pour revenir.
     const int k=nuit::nombreCarnet(l);const float marge=portrait?20.f:34.f,L=w-2*marge;

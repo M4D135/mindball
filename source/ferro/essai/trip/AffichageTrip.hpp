@@ -104,7 +104,7 @@ void ecranAvertissement(FDrawCanvas& plein,float w,float h,const Etat& e,Hit hit
 // La sauvegarde compte les étapes terminées. On affiche celle en cours.
 inline FString etapeTrip(const nuit::Nuit& n){
     const int numero=nuit::etape(n);
-    return FString::Printf(traduction("Étape %d/%d","Stage %d/%d","Etapa %d/%d"),numero,nuit::kHeures);
+    return FString::Printf("%d/%d",numero,nuit::kHeures);
 }
 
 inline void lignePerles(FDrawCanvas& c,float x,float y,const nuit::Nuit& n,float rayon,float pas){
@@ -160,7 +160,7 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
         lignePerles(c,px+30,py+136,n,portrait?5.f:6.f,portrait?22.f:26.f);
         if(n.aube)c.Text(px+22,py+158,FString::Printf(traduction("Victoires  %d","Wins  %d","Victorias  %d"),l.nuits),g,accent,true);
         else if(avance>a.recordAvant&&avance>0)c.Text(px+22,py+158,traduction("Nouveau record","New record","Nuevo récord"),g,accent,true);
-        else if(a.recordAvant>=0)c.Text(px+22,py+158,FString::Printf(traduction("Meilleure étape  %d/%d","Best stage  %d/%d","Mejor etapa  %d/%d"),
+        else if(a.recordAvant>=0)c.Text(px+22,py+158,FString::Printf(traduction("Record  %d/%d","Best  %d/%d","Récord  %d/%d"),
             std::min(nuit::kHeures,1+a.recordAvant/60),nuit::kHeures),g,doux,true);
         c.Text(px+22,py+181,FString::Printf(traduction("Lieux  %d/11","Places  %d/11","Lugares  %d/11"),nuit::nombreDecouverts(l)),g,doux,false);
         c.Text(px+22,py+204,a.neufs>0?FString::Printf(traduction("Carnet  %d/%d  (+%d)","Notebook  %d/%d  (+%d)","Cuaderno  %d/%d  (+%d)"),k,nuit::kCarnet,a.neufs):
@@ -181,8 +181,6 @@ void dessinerTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& etat,
     if(!trip::horsJeu(e)&&etat.ecran==Ecran::Jeu){
         const auto& n=jeu.jeuTrip().aventure.laNuit;const float pas=portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
         lignePerles(c,x,cy,n,4.f,pas);
-        const auto s=etapeTrip(n);
-        c.Centered(1,cy-22,w,14,s.c_str(),11,{0,0,.03f,.5f},true);c.Centered(0,cy-23,w,14,s.c_str(),11,{Ink.R,Ink.G,Ink.B,.88f},true);
         for(int i=0;i<n.souffles;++i)c.capsule(x+8.2f*pas+i*8.f,cy-5.f,4.f,10.f,{BaliseUI.R,BaliseUI.G,BaliseUI.B,.92f}); // les souffles qui restent
     }
     if(etat.ecran==Ecran::Jeu){

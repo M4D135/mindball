@@ -1,5 +1,5 @@
 // Ce que l'écran dit des gardiens et de ce qu'on ramasse. Inclus dans Menu.mm après AffichageTrip.hpp, dont il prend paragrapheTrip.
-// Peu de mots, jamais au milieu du jeu : le nom du gardien et ce qu'il lui reste en haut, les trouvailles et les éclats en bas à gauche.
+// La jauge de la rencontre en haut, les trouvailles et les éclats en bas à gauche.
 inline FLinearColor teinteTrip(float r,float v,float b,float a){return {r,v,b,a};}
 inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const Partie& jeu){
     using jeutrip::Aventure;using R=rencontre::Rencontre;
@@ -9,30 +9,16 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     const auto fondu=[](float age,float monte,float tient,float tombe){return std::clamp(age/monte,0.f,1.f)*std::clamp((monte+tient+tombe-age)/tombe,0.f,1.f);};
     const FLinearColor accent=BaliseUI;
     const auto lisible=[&](float y,float haut,const char* s,float corps,const FLinearColor& t,bool gras){c.Centered(1.4f,y+1.4f,w,haut,s,corps,{0,0,.03f,.55f*t.A},gras);c.Centered(0,y,w,haut,s,corps,t,gras);};
-    const auto langue=nuit::Langue(traduction("0","1","2")[0]-'0');
     const float travers=float(c.sy/c.sx); // le dessin est étiré à la fenêtre : ce qui se compte en cm du couloir s'y corrige en travers
-    // Seul le nom du lieu apparaît à l'entrée.
-    if(a.carte.age>0.f&&a.carte.age<jeutrip::kCarte&&!a.occupe()){
-        const float k=fondu(a.carte.age,.6f,2.1f,.7f),y=h*(portrait?.25f:.24f),L=(portrait?46.f:70.f)*std::min(1.f,a.carte.age/.9f);
-        lisible(y,44,nuit::nomLieu(a.carte.genre,a.carte.variante,langue),portrait?25:36,{Ink.R,Ink.G,Ink.B,k},true);
-        c.Line({{w*.5f-L,y+50},{w*.5f+L,y+50}},{accent.R,accent.G,accent.B,.9f*k},1.6f);
-    }
-    // Le gardien.
-    if(a.boss.active()&&a.boss.fiche){
-        const auto& b=a.boss;const char* nom=mot(b.fiche->nom);
-        if(b.phase==R::Arrive){
-            const float k=fondu(b.depuis,.35f,.95f,.40f);
-            lisible(h*.20f,44,nom,portrait?27:38,{Ink.R,Ink.G,Ink.B,k},true);
-        }else{
-            const float k=b.phase==R::Joue?std::min(1.f,b.depuis/.4f):std::max(0.f,1.f-b.depuis/.8f),y=portrait?74.f:20.f,L=portrait?200.f:270.f,x=(w-L)*.5f;
-            lisible(y-4,20,nom,portrait?12:13,{Ink.R,Ink.G,Ink.B,.92f*k},true);
-            const float part=b.fiche->but>0?std::clamp(float(b.points)/float(b.fiche->but),0.f,1.f):b.vie();
-            c.capsule(x-2,y+19,L+4,11,{0,0,.02f,.55f*k});
-            if(part>.004f)c.capsule(x,y+21,std::max(7.f,L*part),7,{accent.R,accent.G,accent.B,.95f*k});
-            const int reste=std::max(0,b.fiche->blessures+b.aide-b.blessures); // les coups qu'il peut encore prendre
-            if(b.fiche->blessures<9&&k>.5f)for(int i=0;i<reste;++i)DrawChromeOrb(c,x+L+16+i*13.f,y+24.5f,4.6f,true);
-            if(b.phase==R::Joue&&b.reste<10.f)c.Centered(0,y+32,w,18,FString::Printf("%d",int(std::ceil(b.reste))),portrait?12:13,{Ink.R,Ink.G,Ink.B,.85f},true);
-        }
+    const auto& b=a.boss;
+    if(b.active()&&b.fiche&&b.phase!=R::Arrive){
+        const float k=b.phase==R::Joue?std::min(1.f,b.depuis/.4f):std::max(0.f,1.f-b.depuis/.8f),y=portrait?74.f:20.f,L=portrait?200.f:270.f,x=(w-L)*.5f;
+        const float part=b.fiche->but>0?std::clamp(float(b.points)/float(b.fiche->but),0.f,1.f):b.vie();
+        c.capsule(x-2,y+19,L+4,11,{0,0,.02f,.55f*k});
+        if(part>.004f)c.capsule(x,y+21,std::max(7.f,L*part),7,{accent.R,accent.G,accent.B,.95f*k});
+        const int reste=std::max(0,b.fiche->blessures+b.aide-b.blessures); // les coups qu'il peut encore prendre
+        if(b.fiche->blessures<9&&k>.5f)for(int i=0;i<reste;++i)DrawChromeOrb(c,x+L+16+i*13.f,y+24.5f,4.6f,true);
+        if(b.phase==R::Joue&&b.reste<10.f)c.Centered(0,y+32,w,18,FString::Printf("%d",int(std::ceil(b.reste))),portrait?12:13,{Ink.R,Ink.G,Ink.B,.85f},true);
     }
     // Deux charmes : un seul se garde.
     if(a.choix>=0.f&&a.offre[0]>=0){

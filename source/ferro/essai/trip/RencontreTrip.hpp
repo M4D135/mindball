@@ -17,7 +17,6 @@ inline constexpr float kCoteCharme = 215.f, kAttenteCharme = 150.f; // cm : les 
 inline constexpr float kChoixTombe = 14.f;                          // s : s'il ne choisit pas, le premier vient à lui
 inline constexpr float kMessage = 2.2f;                             // s à l'écran
 inline constexpr int kEclatsGardien = 25;
-inline constexpr float kCarte = 3.4f;                               // s : le nom du lieu où l'on arrive
 inline constexpr int kSoufflesMax = 6;
 inline constexpr int kEclatsHeure = 42;                             // ce que rapporte l'heure pile
 inline constexpr float kCoeur = .75f;                               // s : le cercle d'un renvoi plein cœur
@@ -28,7 +27,6 @@ struct Aventure {
     int salle = -1, essais = 0, trips = 0; unsigned jouees = 0; float jeton = 1e9f; // la salle d'arcade de ce trip, son jeton qui passe (s avant le prochain), celles déjà jouées
     int salles = 0, reussies = 0;             // pour le bilan
     nuit::Nuit laNuit; int recordAvant = -1; bool comptee = false; // l'heure, les souffles ; le record d'avant cette partie ; elle est écrite dans le livre
-    struct Carte { int genre = 0, variante = 0; float age = 99; bool neuf = false; int delire = 0; } carte; // le lieu qui se présente en arrivant
     int quoi = -1;                            // le gardien de ce trip, choisi dès son début
     std::uint32_t trip = 0;                   // lequel : pour voir qu'un autre commence
     std::array<int, 5> dernier{-1, -1, -1, -1, -1}; // par produit : le gardien de la dernière fois
@@ -81,9 +79,11 @@ inline void marquer(std::vector<double>& m, const Aventure& a, bool horsJeu) {
     m.push_back(nuit::minutes(a.laNuit)); m.push_back(a.laNuit.aube ? 1. : 0.); m.push_back(a.recordAvant);
     if (horsJeu) { m.push_back(-1); return; }
     const auto cran = [](float x, float n) { return double(std::floor(x * n)); };
-    m.push_back(a.laNuit.souffles); m.push_back(a.carte.age < kCarte ? cran(std::max(0.f, a.carte.age), 30) : -1.); m.push_back(a.carte.genre * 32 + a.carte.variante * 4 + a.carte.delire);
-    const auto& b = a.boss; m.push_back(b.active() ? double(b.phase) : -1.);
-    if (b.active() && b.fiche) {
+    m.push_back(a.laNuit.souffles);
+    const auto& b = a.boss;
+    const bool jauge = b.active() && b.fiche && b.phase != rencontre::Rencontre::Arrive;
+    m.push_back(jauge ? double(b.phase) : -1.);
+    if (jauge) {
         m.push_back(b.phase == rencontre::Rencontre::Joue && b.depuis > .5f ? -1. : cran(b.depuis, 30));
         m.push_back(b.fiche->but > 0 ? double(b.points) : cran(b.vie(), 270)); m.push_back(b.blessures); m.push_back(b.reste < 10.f ? std::ceil(b.reste) : 99.);
     }

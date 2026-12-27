@@ -1,5 +1,6 @@
 #pragma once
 #include "Cordes.hpp"
+#include <array>
 #include "ObstacleTrip.hpp"
 
 // L’hôte donne les contours et les états de départ. Le calcul du
@@ -18,6 +19,8 @@ struct Degat {
 };
 static_assert(sizeof(Impact)==24 && offsetof(Impact,trip)==16);
 static_assert(sizeof(Degat)==8 && offsetof(Degat,etat)==7);
+static_assert(sizeof(std::array<double,2>)==2*sizeof(double));
+extern "C" void trip_recaler_passages(uint8*,const std::array<double,2>*,int32,double,bool,bool);
 extern "C" uint8 trip_origine(double,double,double,bool,uint8,bool);
 extern "C" Degat trip_impact_obstacle(const Impact&);
 struct Trajet {

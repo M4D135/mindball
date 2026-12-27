@@ -6,6 +6,7 @@ import os
 import re
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 # Les onze lieux, l'ouverture, les transitions, la vitre et le HUD. Les 19
@@ -52,11 +53,15 @@ def capturer(args):
     return serie(args.jeu, args.sortie, POSES, args.largeur, args.hauteur, 110)
 
 
+FORMATS = ((500, 400), (700, 1000), (1501, 733), (1710, 1107), (1107, 1710))
+
+
 def formats(args):
     # La passe à demi-définition lit la profondeur de la passe pleine.
     # Tester aussi une seule dimension impaire, en paysage puis en portrait.
     args.sortie.mkdir(parents=True, exist_ok=False)
-    for w, h in ((500, 400), (700, 1000), (1501, 733), (1710, 1107), (1107, 1710)):
+    for i, (w, h) in enumerate(FORMATS, 1):
+        print(f'Format {i}/{len(FORMATS)}  {w}x{h}', file=sys.stderr, flush=True)
         serie(args.jeu, args.sortie / f'{w}x{h}', ('enfer:3+v2', 'enfer:3+v2+l13'), w, h, 12)
     return 0
 
@@ -103,7 +108,7 @@ if __name__ == '__main__':
     c.add_argument('--largeur', type=int, default=1280)
     c.add_argument('--hauteur', type=int, default=720)
     c.set_defaults(executer=capturer)
-    f = commandes.add_parser('formats', help='Contrôler le cadre et la profondeur en quatre tailles.')
+    f = commandes.add_parser('formats', help=f'Contrôler le cadre et la profondeur sur {len(FORMATS)} formats.')
     f.add_argument('jeu', type=Path, help='Trip.app ou Trip.exe')
     f.add_argument('sortie', type=Path)
     f.set_defaults(executer=formats)

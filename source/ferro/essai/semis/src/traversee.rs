@@ -4,6 +4,7 @@
 
 mod decoupes;
 mod impact;
+mod recalage;
 
 use std::ffi::c_void;
 

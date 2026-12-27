@@ -1615,6 +1615,9 @@ static_assert(GateBefore==0 && GateInsideForward==1 && GateAfter==2 && GateInsid
 
 void Partie::preparerApercu(bool conserver)
 {
+#ifdef RICOCHEY_TRIP
+    if(!conserver)suiteTrip.vider();
+#endif
     const auto* prochain=suivant();
     if(!prochain){Apercu={};return;}
     conserver=conserver&&Apercu.indice==indiceSuivant()&&
@@ -1664,6 +1667,9 @@ double Partie::debutVirageVoyage() const{
 
 void Partie::ResetGateTraversalState()
 {
+#ifdef RICOCHEY_TRIP
+    iciTrip.vider();
+#endif
     RetoursBloques=0;
     PlanRetour=0.;
 #ifdef RICOCHEY_VOYAGE_VIRAGE

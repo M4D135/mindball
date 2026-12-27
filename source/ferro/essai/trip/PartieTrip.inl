@@ -175,21 +175,25 @@ void Partie::recalerTraverseesTrip(const FRicocheySimulationState& s, bool relev
 {
     if(s.bBallStuck||s.bServiceDiffere)return;
     const double z=s.Travel+s.BallDepth;
-    const auto caler=[&](uint8& etat,double face,double dos){
-        if(z<face-BallRadius-.01)etat=uint8((etat&GateScoredMask)|GateBefore);
-        else if(z>dos+BallRadius+.01)etat=uint8((etat&GateScoredMask)|GateAfter);
-        else if(releve)etat=uint8((etat&GateScoredMask)|(s.BallDepthVelocity>0.f?GateInsideForward:GateInsideReverse));
-    };
-    const auto section=[&](const FRicocheyStageData& niveau,double base,TArray<uint8>& portes,TArray<uint8>& obstacles){
-        if(portes.Num()==niveau.Gates.Num())for(int i=0;i<portes.Num();++i){
-            const auto& g=niveau.Gates[i];caler(portes[i],base+g.Z,base+g.Z+std::clamp(g.Thickness,40.f,700.f));
+    const auto caler=[&](auto& bornes,auto& etats,const auto& pieces,double base,auto epaisseur){
+        const int n=etats.Num();
+        if(!n||n!=pieces.Num())return;
+        if(bornes.size()!=size_t(n)){
+            bornes.resize(size_t(n));
+            for(int i=0;i<n;++i){
+                const double face=base+pieces[i].Z;
+                bornes[i]={face-BallRadius-.01,face+epaisseur(pieces[i])+BallRadius+.01};
+            }
         }
-        if(obstacles.Num()==niveau.Obstacles.Num())for(int i=0;i<obstacles.Num();++i){
-            const auto& o=niveau.Obstacles[i];caler(obstacles[i],base+o.Z,base+o.Z+std::clamp(o.Depth,10.f,700.f));
-        }
+        traversee::trip_recaler_passages(etats.GetData(),bornes.data(),n,z,releve,s.BallDepthVelocity>0.f);
     };
-    section(stage(),0.,GateTraversalStates,ObstacleTraversalStates);
-    if(const auto* apres=suivant();apres&&Apercu.indice==indiceSuivant())section(*apres,stage().Span,Apercu.Portes,Apercu.Obstacles);
+    const auto section=[&](BornesTrip& bornes,const FRicocheyStageData& niveau,double base,TArray<uint8>& portes,TArray<uint8>& obstacles){
+        caler(bornes.portes,portes,niveau.Gates,base,[](const auto& g){return std::clamp(g.Thickness,40.f,700.f);});
+        caler(bornes.obstacles,obstacles,niveau.Obstacles,base,[](const auto& o){return std::clamp(o.Depth,10.f,700.f);});
+    };
+    section(iciTrip,stage(),0.,GateTraversalStates,ObstacleTraversalStates);
+    if(const auto* apres=suivant();apres&&Apercu.indice==indiceSuivant())
+        section(suiteTrip,*apres,stage().Span,Apercu.Portes,Apercu.Obstacles);
 }
 
 namespace jeutrip {
@@ -491,6 +495,8 @@ void Partie::apresPasTrip()
             for(auto& o:section.Obstacles){o.Z+=.5f*o.Depth*(1.f-r);o.Width*=r;o.Height*=r;o.Depth*=r;}
             if(fini){section.Gates.Reset();section.Obstacles.Reset();}
         }
+        iciTrip.obstacles.clear();
+        suiteTrip.obstacles.clear();
         if(fini){t.ouvrir=false;t.murs.clear();ResetGateTraversalState();}
     }
     // L'atterrissage (en plein vol vers un nouveau trip, ou Retour) : les murs reviennent, grands ouverts, puis se referment.
@@ -617,6 +623,7 @@ void Partie::apresPasTrip()
     }
     if(gr.secteur==s.Stage&&gr.age<.42f&&!t.ouvrir&&e.phase==P::Montee){
         auto& obstacles=LevelPack.Stage(CurrentStageIndex).Obstacles;
+        iciTrip.obstacles.clear(); // Les nouvelles briques prennent de l'épaisseur.
         gr.age+=dt;
         matiere::Bloc blocs[matiere::taille];
         matiere::trip_grappe(gr.age,gr.droite,gr.bas,blocs);
@@ -709,18 +716,22 @@ void Partie::apresPasTrip()
     if(!t.abri&&!s.bServiceDiffere&&!s.bBallStuck&&!trip::horsJeu(e)){
         const auto contacts=[&](const FRicocheyStageData& section,double base,auto& casses,auto& vies){
             if(casses.Num()!=section.Obstacles.Num()||vies.Num()!=casses.Num())return;
+            const double z=s.Travel+s.BallDepth-base;
+            const bool seule=s.ExtraBalls.IsEmpty();
             for(int i=0;i<casses.Num();++i){
                 const auto& o=section.Obstacles[i];
-                if(casses[i]||!o.bBreakable)continue;
+                const bool loin=z<o.Z||z>o.Z+o.Depth;
+                if((loin&&seule)||casses[i]||!o.bBreakable)continue;
                 FVector2D q;
-                const auto recouvre=[&](const auto& balle){
-                    const double z=s.Travel+balle.BallDepth-base;
-                    if(z<o.Z||z>o.Z+o.Depth)return false;
+                const auto touche=[&](const auto& balle){
                     const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
                     const matiere::Bille bille{balle.Ball.X,balle.Ball.Y,w,h,o.Angle,obstacle_trip::arrondi(o)};
                     return matiere::trip_casse_bille(bloc,espace,bille,q);
                 };
-                if(!recouvre(s)&&std::none_of(s.ExtraBalls.begin(),s.ExtraBalls.end(),recouvre))continue;
+                if((loin||!touche(s))&&std::none_of(s.ExtraBalls.begin(),s.ExtraBalls.end(),[&](const auto& b){
+                    const double u=s.Travel+b.BallDepth-base;
+                    return !(u<o.Z||u>o.Z+o.Depth)&&touche(b);
+                }))continue;
                 casses[i]=true;vies[i]=0;
                 eclaterTrip(float(q.X),float(q.Y),float(base+o.Z),o.Width,o.Height,o.Depth);
             }
@@ -734,7 +745,7 @@ void Partie::apresPasTrip()
     if(!t.abri&&!trip::horsJeu(e)&&ObstacleBrokenStates.Num()==stage().Obstacles.Num())
         for(int i=0;i<stage().Obstacles.Num();++i){
             const auto& o=stage().Obstacles[i];
-            if(ObstacleBrokenStates[i]||plan+devant<o.Z||plan>o.Z+o.Depth)continue;
+            if(plan+devant<o.Z||plan>o.Z+o.Depth||ObstacleBrokenStates[i])continue;
             const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
             FVector2D q;
             if(!matiere::trip_casse_vitre(bloc,espace,{vx,vy,demi},q))continue;

@@ -11,6 +11,7 @@ namespace essai { class Moteur; }
 #endif
 #ifdef RICOCHEY_TRIP
 #include "essai/trip/JeuTrip.hpp"
+#include <vector>
 #endif
 
 // Le pas fixe et le rendu lisent les mêmes sections et le même repère.
@@ -225,6 +226,11 @@ private:
 #endif
 #ifdef RICOCHEY_TRIP
     jeutrip::Etat Trip;
+    // Profondeurs absolues de la section courante et de son aperçu.
+    struct BornesTrip {
+        std::vector<std::array<double,2>> portes,obstacles;
+        void vider(){portes.clear();obstacles.clear();}
+    } iciTrip,suiteTrip;
     void bordsOuvertureTrip(const FRicocheySimulationState& avant); // la boule rebondit sur les bords d'une ouverture
     void avantPasTrip(FRicocheyInputFrame& commandes);
     void apresPasTrip();

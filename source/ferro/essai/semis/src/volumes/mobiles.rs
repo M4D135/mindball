@@ -2,6 +2,8 @@
 //! le déplacement du centre pendant chaque intervalle. Seul un point
 //! intérieur à son instant exact confirme une collision. Une recherche
 //! inachevée reste distincte d'un contact pour la visée stricte.
+pub mod champ;
+
 use super::{
     BOITE, CYLINDRE, Face, P, Rotation, SPHERE, dedans, intersection, moins, produit,
     trip_volume_interne,
@@ -726,7 +728,7 @@ pub extern "C" fn trip_balayer(r: &Requete, tables: &Tables<'_>) -> Resultat {
 mod tests {
     use super::*;
 
-    struct TablesTest {
+    pub(super) struct TablesTest {
         brique: Box<[Face; 756]>,
         sommets: Box<[[i32; 3]; 2310]>,
         triangles: Box<[[u16; 3]; 4700]>,
@@ -736,7 +738,7 @@ mod tests {
     }
 
     impl TablesTest {
-        fn nouvelles() -> Self {
+        pub(super) fn nouvelles() -> Self {
             Self {
                 brique: Box::new(std::array::from_fn(|_| Face::default())),
                 sommets: Box::new(std::array::from_fn(|_| [0, 0, 0])),
@@ -747,7 +749,7 @@ mod tests {
             }
         }
 
-        fn tables(&self) -> Tables<'_> {
+        pub(super) fn tables(&self) -> Tables<'_> {
             Tables {
                 brique: &self.brique,
                 sommets: &self.sommets,

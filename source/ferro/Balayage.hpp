@@ -67,7 +67,7 @@ inline const Tables& tables(){
 extern "C" Resultat trip_balayer(const Requete&,const Tables&);
 inline Resultat chercher(const FRicocheyObstacleData& o,FVector2D monde,double centre,
                          P a,P b,double t0,double t1,double debut,double fin,int forme){
-    const int mode=o.Mode=="fixed"?0:o.Mode=="move_ab"?1:o.Mode=="move_x"?2:o.Mode=="move_y"?3:-1;
+    const int mode=obstacle_trip::modeExact(o);
     return trip_balayer({a,b,{o.RotationX,o.RotationY,o.Angle},monde.X,monde.Y,centre,o.Depth,
                           t0,t1,debut,fin,obstacle_trip::donnees(o,mode),forme},tables());
 }

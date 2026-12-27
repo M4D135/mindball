@@ -6,9 +6,7 @@
 #ifdef RICOCHEY_ESSAI
 #include "essai/Semis.hpp"
 #endif
-#include "VolumeObstacle.hpp"
-#include "Balayage.hpp"
-#include "BilleTenue.hpp"
+#include "ChampLibre.hpp"
 #include "Infini.hpp"
 #include "LootEnVol.hpp"
 #include "LootRaquette.hpp"
@@ -1107,7 +1105,6 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
     };
     const double tick0=double(etat().Tick)-1.;
     const double temps0=(tick0+debut)*dt,temps1=(tick0+fin)*dt;
-    const auto instant=[&](double f){return float((tick0+std::lerp(debut,fin,f))*dt);};
     for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
         if(!niveau)continue;
         for(const auto& g:niveau->Gates){
@@ -1129,107 +1126,23 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
             if(casse(k,origine!=0.))continue;
             double lo=0.,hi=1.;const auto z=origine+o.Z;
             const bool incline=std::abs(o.RotationX)>.01||std::abs(o.RotationY)>.01;
-            if(incline||collee){
-                using namespace volume_obstacle;
-                const auto bloque=[&](double centre,int forme){
-                    const auto mobile=balayage::chercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                                                         temps0,temps1,lo,hi,forme);
-                    return mobile.contact||(stricte&&mobile.incertain);
-                };
-                // La silhouette du bumper n'est jamais celle de son
-                // champ Shape : Scene lui donne son propre maillage.
+            const bool volume=incline||collee;
+            const double centre=z+o.Depth*.5;
+            if(volume){
                 if(o.Width<=0.||o.Height<=0.||o.Depth<=0.)continue;
-                if(o.Kind.Equals("bumper",ESearchCase::IgnoreCase)){
-                    const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
-                    if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
-                    if(o.Mode!="fixed"&&o.Mode!="move_x"&&o.Mode!="move_y"){
-                        if(stricte)return false;
-                        continue;
-                    }
-                    if(bloque(centre,6))return false;
-                    continue;
-                }
-                const auto forme=o.Shape=="pyramid"?std::optional{Forme::pyramide}:
-                    o.Shape=="cone"?std::optional{Forme::cone}:
-                    o.Shape=="cylinder"?std::optional{Forme::cylindre}:
-                    o.Shape=="sphere"&&o.Mode=="fixed"?std::optional{Forme::sphere}:std::nullopt;
-                const bool sphereMobile=o.Shape=="sphere"&&(o.Mode=="move_x"||o.Mode=="move_y"||o.Mode=="move_ab");
-                // Les formes restantes rendues en Brick ne sont
-                // traitées à pose fixe ou en mouvement ; jamais un bumper/sphère.
-                const bool briqueFixe=!forme&&o.Shape!="sphere"&&o.Mode=="fixed";
-                const bool briqueMobile=!forme&&o.Shape!="sphere"&&(o.Mode=="move_x"||o.Mode=="move_y"||o.Mode=="move_ab");
-                const double centre=z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
+                const double rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
                 if(!coupe(centre-rayon,centre+rayon,lo,hi)||hi-lo<eps)continue;
-                if(!forme&&!sphereMobile&&!briqueFixe&&!briqueMobile){
-                    if(stricte)return false;
-                    continue;
-                }
-                if(tenue&&(briqueFixe||briqueMobile)){
-                    // Ne pas se contenter des extrémités, ni du centre.
-                    // Subdiviser la trajectoire relative des caisses mobiles
-                    // au même pas que les sondes temporelles ci-dessous.
-                    const auto relatif=[&](double f){
-                        const auto p=a+(b-a)*f;
-                        return local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
-                                     centre,{p.X,p.Y,std::lerp(z0,z1,f)});
-                    };
-                    const int n=briqueMobile?8:1;
-                    auto u=relatif(lo);
-                    for(int i=1;i<=n;++i){
-                        const auto v=relatif(std::lerp(lo,hi,double(i)/n));
-                        if(bille_tenue::longe(o,u,v,BallRadius)){
-                            if(poussee&&briqueMobile)
-                                *poussee=FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(1.),m)-
-                                         FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(0.),m);
-                            return false;
-                        }
-                        u=v;
-                    }
-                }
-                if(collee&&o.Mode!="fixed"){
-                    const auto dedans=[&](P p){
-                        return forme?volume_obstacle::coupe(*forme,p,p):
-                            o.Shape=="sphere"?volume_obstacle::coupe(Forme::sphere,p,p):volume_brique::dedans(p);
-                    };
-                    // Vérifier le terminus et divers points physiques
-                    // avant de raffiner : un budget épuisé à l'entrée
-                    // ne doit pas faire oublier ce terminus prouvé.
-                    auto exact=[&](double f){
-                        const auto p=a+(b-a)*f;
-                        return dedans(local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
-                                             centre,{p.X,p.Y,std::lerp(z0,z1,f)}));
-                    };
-                    if(exact(hi))return false;
-                    for(double h:{.5,.25,.75,.125,.375,.625,.875})
-                        if(exact(std::lerp(lo,hi,h)))return false;
-                }
-                if(sphereMobile||briqueMobile){
-                    if(bloque(centre,sphereMobile?4:5))return false;
-                    continue;
-                }
-                const auto versLocal=[&](double f){
-                    const auto p=a+(b-a)*f;
-                    return local(o,FRicocheyLevelPack::EffectiveObstacleCenter(o,instant(f),m),
-                                 centre,{p.X,p.Y,std::lerp(z0,z1,f)});
-                };
-                if(o.Mode=="fixed"){
-                    const auto a=versLocal(lo),b=versLocal(hi);
-                    if(briqueFixe?volume_brique::coupe(a,b):volume_obstacle::coupe(*forme,a,b))return false;
-                }else if(collee&&forme){
-                    // Une cible absolue peut sauter d'un bord à l'autre
-                    // en un seul pas. Pour les silhouettes mobiles
-                    // convexes, chercher aussi dans les sous-intervalles
-                    // de la vraie corde relative.
-                    if(bloque(centre,static_cast<int>(*forme)))return false;
-                }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
-                    const auto p=versLocal(f);
-                    if(volume_obstacle::coupe(*forme,p,p))return false;
-                }
-                continue;
-            }
-            if(!coupe(z,z+o.Depth,lo,hi)||hi-lo<eps)continue;
-            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi})
-                if(FRicocheyLevelPack::ObstacleContainsBall(o,a+(b-a)*f,instant(f),m,0.f))return false;
+            }else if(!coupe(z,z+o.Depth,lo,hi)||hi-lo<eps)continue;
+
+            const int forme=volume?balayage::forme3D(o):obstacle_trip::arrondi(o)?-2:-3;
+            const int mode=volume?obstacle_trip::modeExact(o):-1;
+            const int modeCentre=mode<0?obstacle_trip::modeCentre(o):mode;
+            const balayage::Requete r{{a.X,a.Y,z0},{b.X,b.Y,z1},{o.RotationX,o.RotationY,o.Angle},
+                m.X,m.Y,centre,o.Depth,temps0,temps1,lo,hi,obstacle_trip::donnees(o,volume?mode:modeCentre),forme};
+            const balayage::Trajet trajet{r,tick0,debut,fin,BallRadius,modeCentre,collee,stricte};
+            const auto v=balayage::trip_champ_obstacle(trajet,balayage::tables());
+            if(poussee&&v.pousse)*poussee={v.x,v.y};
+            if(v.bloque)return false;
         }
     }
     return true;

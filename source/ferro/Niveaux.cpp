@@ -78,14 +78,7 @@ extern "C" {
     PointPassage trip_centre_obstacle(const Obstacle&,float,float,float);
     bool trip_touche_obstacle(bool,float,float,float,float,float,float);
 }
-// Les noms des packs sont des mots ASCII minuscules. Ne pas construire
-// de chaîne temporaire lors de chaque essai d'ouverture ou de collision.
-inline bool est(std::string_view valeur,std::string_view nom){
-    return valeur.size()==nom.size() && (valeur==nom ||
-        std::equal(valeur.begin(),valeur.end(),nom.begin(),[](unsigned char a,char b){
-            return FString::Lower(a)==b;
-        }));
-}
+using obstacle_trip::est;
 int mouvement(const FString& mode) {
     if(mode=="fixed")return 0;
     if(est(mode,"elevator")||est(mode,"iris"))return 1;
@@ -190,7 +183,7 @@ bool FRicocheyLevelPack::OpeningAdmits(const FRicocheyHoleData& h, const FVector
 }
 
 FVector2D FRicocheyLevelPack::EffectiveObstacleCenter(const FRicocheyObstacleData& b,float temps,const FVector2D& monde) {
-    const int mode=b.Mode=="fixed"?0:est(b.Mode,"move_ab")?1:est(b.Mode,"move_x")?2:est(b.Mode,"move_y")?3:0;
+    const int mode=obstacle_trip::modeCentre(b);
     const auto o=obstacle_trip::donnees(b,mode);
     const auto p=trip_centre_obstacle(o,float(monde.X),float(monde.Y),temps);
     return {p.x,p.y};
@@ -199,7 +192,7 @@ FVector2D FRicocheyLevelPack::EffectiveObstacleCenter(const FRicocheyObstacleDat
 bool FRicocheyLevelPack::ObstacleContainsBall(const FRicocheyObstacleData& b,const FVector2D& p,
                                              float temps,const FVector2D& monde,float rayon) {
     const auto c=EffectiveObstacleCenter(b,temps,monde);
-    const bool rond=est(b.Shape,"sphere")||est(b.Shape,"cylinder")||est(b.Shape,"cone");
+    const bool rond=obstacle_trip::arrondi(b);
     return trip_touche_obstacle(rond,b.Width,b.Height,b.Angle,float(p.X-c.X),float(p.Y-c.Y),rayon);
 }
 

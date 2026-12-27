@@ -59,7 +59,7 @@ bool Partie::demarrerTrip(bool encore)
     const char* depuis=std::getenv("TRIP_SECTION");
     GraineInfini=Trip.graine;PositionInfini=depuis?uint64(std::clamp(std::atoi(depuis),kPremiere,1000)):uint64(kPremiere);DifficulteInfini=jeutrip::difficulte;
     LevelPack=FRicocheyLevelPack{};
-    LevelPack.Title="Trip";
+    LevelPack.Title=TRIP_NOM;
     LevelPack.Stages.Add(sectionTrip(PositionInfini,false,GraineInfini));
     LevelPack.Stages.Add(sectionTrip(PositionInfini+1,false,GraineInfini));
     CurrentStageIndex=0;

@@ -40,7 +40,7 @@ jobs:
           bash source/ferro/essai/trip/construire.sh "$RUNNER_TEMP/mac"
           mkdir -p "$RUNNER_TEMP/profil" vues
           echo "CFFIXED_USER_HOME=$RUNNER_TEMP/profil" >> "$GITHUB_ENV"
-          echo "APP=$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip" >> "$GITHUB_ENV"
+          echo "APP=$RUNNER_TEMP/mac/Mindball.app/Contents/MacOS/Mindball" >> "$GITHUB_ENV"
           echo "TRIP_LANGUE=fr" >> "$GITHUB_ENV"
           echo "TRIP_LIEUX=1" >> "$GITHUB_ENV"
       - name: Mesurer la première image du Récif en 720p

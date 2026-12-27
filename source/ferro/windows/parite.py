@@ -24,7 +24,7 @@ POSES = (
 def serie(jeu, sortie, poses, largeur, hauteur, avance):
     exe = jeu.resolve(strict=True)
     if exe.is_dir():
-        exe = exe / 'Contents/MacOS/Trip'
+        exe = exe / 'Contents/MacOS' / exe.stem
     # Les anciens résultats ne doivent jamais combler un trou de cette série.
     dossier = sortie.resolve()
     dossier.mkdir(parents=True, exist_ok=False)
@@ -103,13 +103,13 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     commandes = p.add_subparsers(required=True)
     c = commandes.add_parser('capturer', help='Créer les poses dans un nouveau dossier.')
-    c.add_argument('jeu', type=Path, help='Trip.app ou Trip.exe')
+    c.add_argument('jeu', type=Path, help='Mindball.app ou Mindball.exe')
     c.add_argument('sortie', type=Path)
     c.add_argument('--largeur', type=int, default=1280)
     c.add_argument('--hauteur', type=int, default=720)
     c.set_defaults(executer=capturer)
     f = commandes.add_parser('formats', help=f'Contrôler le cadre et la profondeur sur {len(FORMATS)} formats.')
-    f.add_argument('jeu', type=Path, help='Trip.app ou Trip.exe')
+    f.add_argument('jeu', type=Path, help='Mindball.app ou Mindball.exe')
     f.add_argument('sortie', type=Path)
     f.set_defaults(executer=formats)
     m = commandes.add_parser('comparer', help='Requiert Pillow. Retourne 1 au premier écart de pixels.')

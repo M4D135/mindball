@@ -23,9 +23,9 @@ const PENOMBRE: i32 = 4;
 pub(crate) const FIN_DE_NUIT: i32 = 5;
 
 const SANS_GARDIEN: i32 = 0;
-const ATTENDU: i32 = 1;
+pub(crate) const ATTENDU: i32 = 1;
 const EN_ARENE: i32 = 2;
-const VAINCU: i32 = 3;
+pub(crate) const VAINCU: i32 = 3;
 
 const DELIRES: i32 = 3;
 pub(crate) const SOMMET: f32 = 5.0;

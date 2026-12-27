@@ -1,4 +1,4 @@
-# Trip
+# Mindball
 
 ![La vitre et la boule dans le récif.](images/recif.jpg)
 
@@ -33,7 +33,7 @@ Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’u
 
 **Mac** · Apple Silicon avec macOS 15 ou ultérieur. La préversion est signée localement et sans notarisation Apple.
 
-**Windows x64** · Décompressez le dossier complet et lancez `Trip.exe` en laissant `ressources` à côté. Le [guide Windows](source/ferro/windows/README.md) détaille les essais Direct3D 11 et la comparaison avec le rendu Mac.
+**Windows x64** · Décompressez le dossier complet et lancez `Mindball.exe` en laissant `ressources` à côté. Le [guide Windows](source/ferro/windows/README.md) détaille les essais Direct3D 11 et la comparaison avec le rendu Mac.
 
 Les scores et le carnet restent sur votre ordinateur. Les sauvegardes se trouvent dans `~/Library/Application Support/Ricochey Trip` sur Mac et `%LOCALAPPDATA%\Ricochey Trip` sous Windows.
 
@@ -45,7 +45,7 @@ Il faut Xcode, Python 3 et Rust. Aucune autre bibliothèque n'est téléchargée
 bash source/ferro/essai/trip/construire.sh sortie
 ```
 
-L'application est créée dans `sortie/Trip.app`.
+L'application est créée dans `sortie/Mindball.app`.
 
 ## Vérifier la physique
 
@@ -65,7 +65,7 @@ Pour contrôler les décors à l’arrêt, utilisez la vue `astral`. La pose tec
 
 ```bash
 T=$(mktemp -d)
-CFFIXED_USER_HOME="$T" TRIP_POSES_MESURE=3 sortie/Trip.app/Contents/MacOS/Trip --poses "$T/vues" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
+CFFIXED_USER_HOME="$T" TRIP_POSES_MESURE=3 sortie/Mindball.app/Contents/MacOS/Mindball --poses "$T/vues" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
 ```
 
 ## Où trouver quoi
@@ -82,4 +82,4 @@ Le jeu est dans [`source/ferro/essai/trip/`](source/ferro/essai/trip) :
 - [MENTIONS.txt](source/ferro/essai/trip/MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.
 
 Le reste de `source/ferro` est la part du moteur FERRO (C++ et Metal) dont le jeu a besoin. Elle vient de Ricochey, le jeu
-d'arcade dont Trip est parti.
+d'arcade dont Mindball est parti.

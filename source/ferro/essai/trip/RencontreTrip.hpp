@@ -14,9 +14,8 @@
 namespace jeutrip {
 inline constexpr float kCoteCharme = 215.f, kAttenteCharme = 150.f; // cm : les deux charmes, à gauche et à droite, attendent là qu'on en prenne un
 inline constexpr float kChoixTombe = 14.f;                          // s : s'il ne choisit pas, le premier vient à lui
-inline constexpr float kMessage = 2.2f;                             // s à l'écran
-inline constexpr int kEclatsGardien = 25;
 inline constexpr int kSoufflesMax = 6;
+inline constexpr float kMessage = 2.2f;                             // s à l'écran
 inline constexpr int kEclatsHeure = 42;                             // ce que rapporte l'heure pile
 inline constexpr float kCoeur = .75f;                               // s : le cercle d'un renvoi plein cœur
 
@@ -115,7 +114,25 @@ struct Trouvaille {
 static_assert(sizeof(SuiteRate)==8 && offsetof(SuiteRate,signal)==4 && offsetof(SuiteRate,blessure)==5);
 static_assert(sizeof(Trouvaille)==40 && offsetof(Trouvaille,produit)==24 && offsetof(Trouvaille,sure)==36);
 static_assert(rencontre::kCibles==56 && rencontre::butin::kLoot==1);
+struct BilanDuel {
+    int aide, souffles, vaincus, reussies;
+    bool gagne;
+};
+enum class SuiteDuel : int { Couloir, Revanche, Charmes };
+static_assert(sizeof(BilanDuel)==20 && offsetof(BilanDuel,gagne)==16);
+static_assert(Aventure::Vaincu==5 && Aventure::Parti==6 && Aventure::Reussi==8 &&
+              Aventure::Finie==9 && Aventure::Emporte==13 && kMessage==2.2f && kSoufflesMax==6);
+static_assert(rencontre::butin::kJeton==44 && int(trip::Gardien::Fait)==3 && int(trip::Gardien::Attendu)==1);
 extern "C" {
+    int trip_arene_resultat(bonus::Etat&, BilanDuel&, bool salle, bool victoire);
+    bool trip_arene_souffle(bonus::Etat&, int& souffles, float age, bool dernierSouffle);
+    SuiteDuel trip_arene_fin(trip::Etat&, bool salle, bool gagne);
+    bool trip_butin_jeton(rencontre::Cible*, PositionJeton);
+    void trip_butin_offrir(bonus::Etat&, rencontre::Cible*, unsigned connus, int* offre, float& choix);
+    std::size_t trip_butin_indice(const rencontre::Dit*, std::size_t, const int* offre, float x);
+    void trip_butin_garder(bonus::Etat&, rencontre::Cible*, trip::Etat&, int* offre, float& choix, int id);
+    int trip_butin_delai(bonus::Etat&, rencontre::Cible*, trip::Etat&, int* offre, float& choix, float dt);
+    void trip_butin_envol(rencontre::Cible*, int& indice, float& attente, float envol, float dt);
     int trip_gardien_de(std::uint32_t fiches, int produit, int variante, int dernier, float hasard);
     void trip_programmer(Programme*, std::uint32_t* graine, const Debut*);
     void trip_jeton_secret(Programme*, std::uint32_t* graine, std::uint32_t fiches);
@@ -144,18 +161,9 @@ static_assert(kCoteCharme == 215.f && kAttenteCharme == 150.f && kChoixTombe == 
 // du côté visé est attribuée. Les autres objets gardent leur ordre.
 inline const rencontre::Dit* charmeRamasse(const Aventure& a, float x) {
     if (a.choix < 0.f || a.butin.dits.empty()) return nullptr;
-    constexpr int debut = rencontre::butin::kCharme;
-    std::uint32_t prises = 0;
-    for (const auto& d : a.butin.dits) {
-        if (d.sorte == rencontre::Dit::Prise && d.genre >= debut && d.genre < debut + bonus::kCharmes)
-            prises |= std::uint32_t{1} << (d.genre - debut);
-    }
-    if (!prises) return nullptr;
-    const int garde = trip_butin_choisir(a.offre.data(), prises, x);
-    if (garde < 0) return nullptr;
-    for (const auto& d : a.butin.dits)
-        if (d.sorte == rencontre::Dit::Prise && d.genre == debut + garde) return &d;
-    return nullptr;
+    const auto& dits = a.butin.dits;
+    const auto i = trip_butin_indice(dits.data(), dits.size(), a.offre.data(), x);
+    return i < dits.size() ? &dits[i] : nullptr;
 }
 
 // Ce dont l'affichage dépend : il n'est redessiné que si une de ces valeurs change (Mac.mm).

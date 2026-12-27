@@ -1,4 +1,4 @@
-name: Trip 0.4.34 build 58 sur Mac et Windows
+name: Mindball 0.4.35 build 59 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -132,7 +132,7 @@ jobs:
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
           $env:TRIP_LANGUE = 'fr'
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--pilote','prisme','15','pilote'],timeout=420);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--pilote','prisme','15','pilote'],timeout=420);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
           if (!(Test-Path Trip-DX.log)) { throw "Journal absent" }
@@ -150,15 +150,15 @@ jobs:
           $env:TRIP_PLEINE = '1'
           $env:TRIP_SECTION = '3'
           $env:TRIP_LANGUE = 'fr'
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--poses','poses','astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4,prisme:4+g1@4,prisme:4+g2@4,prisme:4+g4@4,prisme:4+g5@4,prisme:4+g6@4,prisme:4+g18@4,prisme:4+g10@4,prisme:4+g11@4,prisme:4+g12@4,prisme:4+g14@4,prisme:4+g15@4,prisme:4+g16@4,prisme:4+g17@4,prisme:4+g3@4','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--poses','verre','prisme:3.35+v1+h60+plat,prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque,prisme:3.35+v1+h60+pause+confort,prisme:3.35+v1+h60+pause,prisme:4+g7@4,prisme:4+g8@4,prisme:4+g9@4,prisme:4+g13@4,prisme:4+g1@4,prisme:4+g2@4,prisme:4+g4@4,prisme:4+g5@4,prisme:4+g6@4,prisme:4+g18@4,prisme:4+g10@4,prisme:4+g11@4,prisme:4+g12@4,prisme:4+g14@4,prisme:4+g15@4,prisme:4+g16@4,prisme:4+g17@4,prisme:4+g3@4','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','facettes','prisme:2.4+v1+h38+l13,prisme:2.4+v1+h38+opaque+l13,prisme:2.4+v1+h38+confort+l13,dub:2+v2+l13,enfer:3+v2+l13,prisme:2.4+v1+h38,prisme:2.4+v1+h38+l14,prisme:2.4+v1+h38+l12','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--poses','facettes','prisme:2.4+v1+h38+l13,prisme:2.4+v1+h38+opaque+l13,prisme:2.4+v1+h38+confort+l13,dub:2+v2+l13,enfer:3+v2+l13,prisme:2.4+v1+h38,prisme:2.4+v1+h38+l14,prisme:2.4+v1+h38+l12','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($langue in 'en','es') {
             $env:TRIP_LANGUE = $langue
-            python -c "import os,subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','pause-'+os.environ['TRIP_LANGUE'],'prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque','1280','720'],timeout=240);sys.exit(p.returncode)"
+            python -c "import os,subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--poses','pause-'+os.environ['TRIP_LANGUE'],'prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque','1280','720'],timeout=240);sys.exit(p.returncode)"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $env:TRIP_LANGUE = 'fr'
@@ -166,7 +166,7 @@ jobs:
           if ($pauses.Count -ne 6 -or ($pauses | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 6) {
             throw "Captures de pause manquantes ou identiques entre deux langues"
           }
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','ondes','prisme:4+g10@2.22,prisme:4+g10@2.29,prisme:4+g10@2.39,prisme:4+g10@2.51,prisme:4+g10@2.69,prisme:4+g10@2.84,prisme:4+confort+g10@2.39,prisme:4+g10@3.57,prisme:4+g10@14.76','1280','720'],timeout=610);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--poses','ondes','prisme:4+g10@2.22,prisme:4+g10@2.29,prisme:4+g10@2.39,prisme:4+g10@2.51,prisme:4+g10@2.69,prisme:4+g10@2.84,prisme:4+confort+g10@2.39,prisme:4+g10@3.57,prisme:4+g10@14.76','1280','720'],timeout=610);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $ondes = @(Get-ChildItem 'ondes/*.png')
           if ($ondes.Count -ne 9) { throw "Vues des impacts manquantes" }
@@ -179,7 +179,7 @@ jobs:
           $h = @($vues | Get-FileHash | ForEach-Object { $_.Hash })
           if ($h[1] -ne $h[4]) { throw "La pause garde la trace du réglage précédent" }
           if ($h[0] -eq $h[1] -or $h[1] -eq $h[2]) { throw "Diffusion ou opacité manquante" }
-          python -B source/ferro/windows/parite.py formats Trip/Trip.exe formats
+          python -B source/ferro/windows/parite.py formats Trip/Mindball.exe formats
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Contrôler chaque image disponible et mesurer les écarts
         if: always()
@@ -212,12 +212,18 @@ jobs:
         shell: pwsh
         run: |
           $env:TRIP_TRACE_DX = '2'
-          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--verifier-demarrage'],timeout=240);sys.exit(p.returncode)"
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--verifier-demarrage'],timeout=240);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($taille in @("2560 1440","720 1280")) {
+            $largeur,$hauteur = $taille.Split(' ')
+            $dossier = "titre/$largeur"
+            python -c "import subprocess,sys;sys.exit(subprocess.run(['Trip/Mindball.exe','--titre','$dossier','$largeur','$hauteur'],timeout=150).returncode)"
+            if ($LASTEXITCODE -or !(Test-Path "$dossier/titre.png")) { throw "Échec du titre $largeur" }
+          }
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.34-build58
+          name: Mindball-Windows-x64-0.4.35-build59
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -235,6 +241,7 @@ jobs:
             pause-en/*.png
             pause-es/*.png
             pilote/*.png
+            titre/*/*.png
           retention-days: 3
           if-no-files-found: error
   mac:
@@ -273,24 +280,24 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          codesign --verify --strict --deep mac/Trip.app
+          codesign --verify --strict --deep mac/Mindball.app
           python3 - <<'PYTHON'
           import os
           from pathlib import Path
           masques = Path(os.environ["GITHUB_WORKSPACE"]) / "source/ferro/essai/semis/src/pause/libelles.bin"
-          if masques.read_bytes() in Path("mac/Trip.app/Contents/MacOS/Trip").read_bytes():
+          if masques.read_bytes() in Path("mac/Mindball.app/Contents/MacOS/Mindball").read_bytes():
               raise SystemExit("Le paquet Mac contient les masques de texte Windows")
           PYTHON
-          ditto -c -k --norsrc --keepParent mac/Trip.app Trip-Mac-0.4.34.zip
-          ditto -x -k Trip-Mac-0.4.34.zip controle-mac
-          codesign --verify --strict --deep controle-mac/Trip.app
-          diff -rq mac/Trip.app controle-mac/Trip.app
-          shasum -a 256 Trip-Mac-0.4.34.zip > Trip-Mac.sha256
+          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.35.zip
+          ditto -x -k Mindball-Mac-0.4.35.zip controle-mac
+          codesign --verify --strict --deep controle-mac/Mindball.app
+          diff -rq mac/Mindball.app controle-mac/Mindball.app
+          shasum -a 256 Mindball-Mac-0.4.35.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Mac-arm64-0.4.34-build58
+          name: Mindball-Mac-arm64-0.4.35-build59
           path: |
-            ${{ runner.temp }}/Trip-Mac-0.4.34.zip
+            ${{ runner.temp }}/Mindball-Mac-0.4.35.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error
@@ -308,7 +315,7 @@ jobs:
             # Deux processus indépendants sur le même GPU, y compris à froid.
             for dossier in images-mac images-reprise; do
               mkdir "$dossier"
-              bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses "$dossier" 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720
+              bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Mindball.app/Contents/MacOS/Mindball --poses "$dossier" 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720
               test "$(find "$dossier" -name '*.png' | wc -l | tr -d ' ')" = 5
             done
           else
@@ -326,7 +333,7 @@ jobs:
           CFFIXED_USER_HOME: ${{ runner.temp }}/profil-formats
         run: |
           mkdir -p "$CFFIXED_USER_HOME"
-          python3 -B source/ferro/windows/parite.py formats "$RUNNER_TEMP/mac/Trip.app" "$RUNNER_TEMP/formats-metal"
+          python3 -B source/ferro/windows/parite.py formats "$RUNNER_TEMP/mac/Mindball.app" "$RUNNER_TEMP/formats-metal"
       - uses: actions/upload-artifact@v4
         with:
           name: formats-metal
@@ -345,7 +352,7 @@ jobs:
           unset RICOCHEY_TRIP_NUANCEURS TRIP_POSES_COULOIR
           export TRIP_LIEUX=1 TRIP_LANGUE=fr TRIP_POSES_MESURE=3
           for p in projet temoin; do
-            app="$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip"
+            app="$RUNNER_TEMP/mac/Mindball.app/Contents/MacOS/Mindball"
             if [[ "$p" == temoin ]]; then
               bash temoin/source/ferro/essai/trip/construire.sh "$RUNNER_TEMP/temoin"
               app="$RUNNER_TEMP/temoin/Trip.app/Contents/MacOS/Trip"
@@ -359,7 +366,7 @@ jobs:
               bash .github/metal.sh "$app" --poses "vues/$p" 'prisme:3.35+v1+h60,dub:3.5+v2+h50' 1600 1000
             fi
           done
-          app="$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip"
+          app="$RUNNER_TEMP/mac/Mindball.app/Contents/MacOS/Mindball"
           export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
           mkdir -p vues/test
           # La même image de Prisme avant et après le témoin technique sans couche astrale.
@@ -428,7 +435,7 @@ jobs:
           set -euo pipefail
           export TRIP_LIEUX=1
           export CFFIXED_USER_HOME="$RUNNER_TEMP/profil-projet"
-          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 bash .github/metal.sh "$RUNNER_TEMP/mac/Trip.app/Contents/MacOS/Trip" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris 2>&1 | tee pilote-mac.log
+          TRIP_LANGUE=fr TRIP_LIEU=1 TRIP_FILM_MUSIQUE=1 bash .github/metal.sh "$RUNNER_TEMP/mac/Mindball.app/Contents/MacOS/Mindball" --photos vues/partie prisme 38 3 640 400 --pilote debutant-souris 2>&1 | tee pilote-mac.log
           grep -Eq '^vu .* prisme1 [1-9][0-9]*,' pilote-mac.log
           ls vues/partie
       - name: Examiner les vues sans accès aux sauvegardes

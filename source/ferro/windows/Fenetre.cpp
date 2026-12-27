@@ -32,7 +32,7 @@ using Horloge=std::chrono::steady_clock;
 
 std::wstring unicode(const char* s) {
     const int n=MultiByteToWideChar(CP_UTF8,0,s,-1,nullptr,0);
-    if(!n)return L"Trip";
+    if(!n)return L"Mindball";
     std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,0,s,-1,r.data(),n);
     r.pop_back();return r;
 }
@@ -45,15 +45,15 @@ std::string texte(const wchar_t* s) {
 fs::path ressources() {
     std::wstring nom(32768,0);
     const auto n=GetModuleFileNameW(nullptr,nom.data(),DWORD(nom.size()));
-    if(!n||n>=nom.size())throw std::runtime_error("Chemin de Trip.exe inaccessible.");
+    if(!n||n>=nom.size())throw std::runtime_error("Chemin de Mindball.exe inaccessible.");
     nom.resize(n);
     auto r=fs::path(nom).parent_path()/L"ressources";
     if(!fs::is_regular_file(r/L"HLSL/programmes.json"))
-        throw std::runtime_error("Le dossier ressources doit rester à côté de Trip.exe.");
+        throw std::runtime_error("Le dossier ressources doit rester à côté de Mindball.exe.");
     return r;
 }
 struct Essai {
-    bool cache=false,photos=false,pilote=false;
+    bool cache=false,photos=false,pilote=false,titre=false;
     int largeur=1280,hauteur=720,images=3,scenario=jeutrip::RobotLibre;
     fs::path dossier;
     std::string poses;
@@ -68,12 +68,16 @@ struct Essai {
             cache=photos=true;dossier=a[2];poses=texte(a[3]);
             dimensions(n==6?_wtoi(a[4]):1920,n==6?_wtoi(a[5]):1080);
             if(!std::getenv("TRIP_SECTION"))_putenv_s("TRIP_SECTION","3");
+        } else if(action==L"--titre"&&(n==3||n==5)) {
+            cache=titre=true;dossier=a[2];
+            if(dossier.empty())throw std::runtime_error("Dossier du titre manquant.");
+            dimensions(n==5?_wtoi(a[3]):2560,n==5?_wtoi(a[4]):1440);
         } else if(action==L"--verifier-demarrage"&&n==2)cache=true;
         else if(action==L"--pilote"&&(n==4||n==5)) {
             cache=pilote=true;scenario=jeutrip::scenario(texte(a[2]).c_str());images=_wtoi(a[3]);
             if(scenario<0||images<1||images>360000)throw std::runtime_error("Scénario ou nombre d'images incorrect.");
             if(n==5)dossier=a[4];
-        } else throw std::runtime_error("Paramètres de Trip non reconnus.");
+        } else throw std::runtime_error("Paramètres de Mindball non reconnus.");
         if(!dossier.empty())fs::create_directories(dossier);
     }
 };
@@ -371,6 +375,16 @@ public:
         if(quitter)return 0;
         pret=true;
         if(test.cache) {
+            if(test.titre){
+                // Même horloge que le contrôle d'accueil Metal. Aucune écriture de profil.
+                boucle.accueil();
+                for(int i=0;i<3;++i){
+                    boucle.avancer(1./60.,test.scenario);
+                    if(i==2)rendu->capturer(test.dossier/L"titre.png");
+                    image(*rendu,2.);messages();if(quitter)return 2;
+                }
+                return boucle.vue.ecran==E::Titre?0:2;
+            }
             if(test.photos)poses(boucle,test.poses,[&](auto nom,imagetrip::Panneau panneau){
                 rendu->capturer(test.dossier/nom);
                 image(*rendu,2.,panneau==imagetrip::Panneau::Plat);
@@ -433,7 +447,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int) {
         return app->executer(instance,test);
     } catch(const std::exception& e) {
         OutputDebugStringW(tripwin::unicode(e.what()).c_str());
-        if(n==1)MessageBoxW(nullptr,tripwin::unicode(e.what()).c_str(),L"Trip",MB_OK|MB_ICONERROR);
+        if(n==1)MessageBoxW(nullptr,tripwin::unicode(e.what()).c_str(),L"Mindball",MB_OK|MB_ICONERROR);
         else std::fprintf(stderr,"Trip : %s\n",e.what());
         return 1;
     }

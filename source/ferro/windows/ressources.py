@@ -12,7 +12,7 @@ source = contenu / 'Resources'
 with (contenu / 'Info.plist').open('rb') as fichier:
     infos = plistlib.load(fichier)
 if infos['CFBundleIdentifier'] != 'fr.estrasse.ricochey.trip':
-    raise ValueError('Ce paquet ne correspond pas à Trip.')
+    raise ValueError('Ce paquet ne correspond pas à Mindball.')
 v = infos['CFBundleShortVersionString'] + '.' + infos['CFBundleVersion']
 if not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', v):
     raise ValueError('Version du paquet illisible.')
@@ -28,4 +28,4 @@ for nom in noms:
     destination = sortie / nom
     destination.parent.mkdir(exist_ok=True, parents=True)
     shutil.copyfile(fichier, destination)
-print(f'Trip {v}, {len(noms)} ressources communes importées.')
+print(f'Mindball {v}, {len(noms)} ressources communes importées.')

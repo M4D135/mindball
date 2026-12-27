@@ -1,5 +1,7 @@
 //! Ce que la vitre peut ramasser et les priorités du pilote des essais.
 
+mod cadeaux;
+
 use super::actes::Vitre;
 use super::{Cible, NB_CIBLES, vive};
 const CYCLE_COMPLET: i32 = -2;

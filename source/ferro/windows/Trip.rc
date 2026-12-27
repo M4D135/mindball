@@ -12,11 +12,11 @@ BEGIN
     BEGIN
         BLOCK "040c04b0"
         BEGIN
-            VALUE "FileDescription", "Trip"
+            VALUE "FileDescription", "Mindball"
             VALUE "FileVersion", TRIP_VERSION_TEXTE
             VALUE "ProductVersion", TRIP_VERSION_TEXTE
-            VALUE "ProductName", "Trip"
-            VALUE "OriginalFilename", "Trip.exe"
+            VALUE "ProductName", "Mindball"
+            VALUE "OriginalFilename", "Mindball.exe"
         END
     END
     BLOCK "VarFileInfo"

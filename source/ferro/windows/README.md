@@ -1,6 +1,6 @@
-# Trip sous Windows x64
+# Mindball sous Windows x64
 
-Conserver `Trip.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
+Conserver `Mindball.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
 
 La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. En jeu, un appui bref sur A ou sur la gâchette droite donne le service. Un appui maintenu fait avancer le joueur. Relâchez le bouton après un changement de fenêtre pour reprendre la main. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
@@ -13,7 +13,7 @@ Depuis `source/ferro` sur un Mac Apple Silicon, avec les outils de développemen
 ```sh
 bash essai/trip/construire.sh /tmp/trip-mac
 bash windows/tester-hote.sh /tmp/trip-mac
-bash windows/construire.sh /tmp/trip-pc /tmp/trip-mac/Trip.app
+bash windows/construire.sh /tmp/trip-pc /tmp/trip-mac/Mindball.app
 ```
 
 Le script importe la version, les maillages, les textures et les masques depuis le paquet Mac. Il génère les programmes HLSL à partir des sources Metal du même arbre. Reconstruire les deux versions après toute modification. Le test de l’hôte exécute sur Mac la partie C++ portable, dont la préparation des volumes des gardiens et des salles. Il ne fait aucun appel Direct3D.
@@ -39,20 +39,20 @@ if ($LASTEXITCODE) { throw "Échec du test de la toile" }
 Sous Windows, exécuter les contrôles ci-dessous dans PowerShell depuis le dossier contenant le jeu. Le premier produit trois images sans ouvrir de fenêtre visible. Le second joue dix secondes simulées et écrit la dernière image et l’état de la boule dans le dossier indiqué.
 
 ```powershell
-$essai = Start-Process .\Trip.exe -ArgumentList '--verifier-demarrage' -Wait -PassThru
+$essai = Start-Process .\Mindball.exe -ArgumentList '--verifier-demarrage' -Wait -PassThru
 $essai.ExitCode
-$pilote = Start-Process .\Trip.exe -ArgumentList '--pilote prisme 600 controles' -Wait -PassThru
+$pilote = Start-Process .\Mindball.exe -ArgumentList '--pilote prisme 600 controles' -Wait -PassThru
 $pilote.ExitCode
 ```
 
 Le code de sortie attendu est 0. Pour vérifier les pixels, utiliser `windows/parite.py` sur chaque machine avec le paquet correspondant et un nouveau dossier pour chaque série.
 
 ```sh
-python3 windows/parite.py capturer /tmp/trip-mac/Trip.app images-mac
+python3 windows/parite.py capturer /tmp/trip-mac/Mindball.app images-mac
 ```
 
 ```powershell
-py -3 windows/parite.py capturer .\Trip.exe images-pc
+py -3 windows/parite.py capturer .\Mindball.exe images-pc
 ```
 
 Réunir les deux dossiers, puis comparer les PNG avec Python et Pillow.
@@ -77,7 +77,7 @@ try {
     foreach ($langue in 'fr','en','es') {
         $env:TRIP_LANGUE = $langue
         $argsJeu = "--poses pause-$langue prisme:3.35+v1+h60+pause,prisme:3.35+v1+h60+opaque 1280 720"
-        $essai = Start-Process .\Trip.exe -ArgumentList $argsJeu -Wait -PassThru
+        $essai = Start-Process .\Mindball.exe -ArgumentList $argsJeu -Wait -PassThru
         if ($essai.ExitCode) { throw "Échec des poses pour $langue" }
     }
 } finally {
@@ -117,3 +117,5 @@ py -3 windows/nuanceurs/preparer.py $hlsl --verifier
 ```
 
 Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Ricochey Trip\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Trip-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.
+
+Pour capturer le titre hors écran, lancez « Mindball.exe --titre dossier 2560 1440 ». Le programme produit dossier/titre.png sans charger votre profil. Utilisez 720 1280 pour vérifier la disposition verticale.

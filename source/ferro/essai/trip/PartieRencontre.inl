@@ -169,10 +169,8 @@ void Partie::apresRencontreTrip()
         if((programme.salle==10||(direct&&*direct=='n'))&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
         else{
             const auto pos=trip_position_jeton(&a.bonus.tirage);
-            if(auto* c=a.butin.creer(bt::kJeton,pos.x,pos.y,1500,50,50,50)){
-                c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-400.f;c->finit=.5f;
-                signaler(Signal::Butin,24,c->x,c->y);
-            }
+            if(trip_butin_jeton(a.butin.cibles.data(),pos))
+                signaler(Signal::Butin,24,pos.x,pos.y);
         }
     }
     // Le gardien paraît au sommet du trip : les murs s'ouvrent, les anneaux et les lancées s'arrêtent.
@@ -224,27 +222,29 @@ void Partie::apresRencontreTrip()
             case D::Touche:case D::Casse:case D::Prise:bonus::payer(a.bonus,1);
                 if(a.boss.quoi==rencontre::kSallePlateformes&&d.genre==rencontre::plateformes::Cache&&trouver(secret::Bloc))++a.bonus.souffles;
                 signaler(Signal::Rencontre,d.sorte,d.x,d.y);if(d.sorte==D::Casse&&a.bonus.hasard()<.16f&&a.pause<=0.f)trouvailleTrip(d.x,d.y,plan+d.z,true);break;
-            case D::Gagne:
-                a.aide=std::max(0,a.aide-1); // il s'en sort : la main se retire, un cran à la fois
-                if(a.boss.fiche->salle){++a.reussies;++a.bonus.souffles;a.dire(Aventure::Reussi,a.boss.quoi,noter(&nuit::Livre::salles,a.boss.quoi-rencontre::kPremiereSalle));bonus::payer(a.bonus,kEclatsGardien);signaler(Signal::Rencontre,d.sorte,0,0,true);break;}
-                ++a.vaincus;a.gagne=true;a.dire(Aventure::Vaincu,a.boss.quoi,noter(&nuit::Livre::gardiens,a.boss.quoi));bonus::payer(a.bonus,kEclatsGardien);signaler(Signal::Rencontre,d.sorte,0,0,true);break;
-            case D::Perdu:a.gagne=false;a.aide=std::min(3,a.aide+1);bonus::payer(a.bonus,10);
-                if(!a.boss.fiche->salle&&a.laNuit.souffles>1){--a.laNuit.souffles;a.dire(Aventure::Emporte,a.boss.quoi);} // un gardien ne part pas les mains vides, mais il laisse toujours le dernier souffle
-                else a.dire(a.boss.fiche->salle?Aventure::Finie:Aventure::Parti,a.boss.quoi);
-                signaler(Signal::Rencontre,d.sorte,0,0,true);break;
-            case D::Fini:{
-                b.ExtraBalls.Reset();
-                if(a.boss.fiche->salle){e.gardien=trip::Gardien::Attendu;break;}
-                if(!a.gagne){
-                    // Le passage reste défendu. Un nouvel échange relance
-                    // le même adversaire avec un cran d'aide supplémentaire.
-                    e.gardien=trip::Gardien::Attendu;e.elan=0.f;
-                    revanche=true;
-                    break;
-                }
-                a.offre=bonus::proposer(a.bonus,livre().charmes);a.choix=0.f;signaler(Signal::Butin,21,0,0); // deux charmes : on en garde un
-                for(int i=0;i<2;++i)if(auto* c=a.butin.creer(bt::kCharme+a.offre[size_t(i)],i?kCoteCharme:-kCoteCharme,0,1500,58,58,58)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-900;c->finit=.6f;}
+            case D::Gagne:case D::Perdu:{
+                const bool salle=a.boss.fiche->salle;
+                BilanDuel bilan{a.aide,a.laNuit.souffles,a.vaincus,a.reussies,a.gagne};
+                const int message=trip_arene_resultat(a.bonus,bilan,salle,d.sorte==D::Gagne);
+                a.aide=bilan.aide;a.laNuit.souffles=bilan.souffles;
+                a.vaincus=bilan.vaincus;a.reussies=bilan.reussies;a.gagne=bilan.gagne;
+                const bool neuf=d.sorte==D::Gagne && (salle
+                    ? noter(&nuit::Livre::salles,a.boss.quoi-rencontre::kPremiereSalle)
+                    : noter(&nuit::Livre::gardiens,a.boss.quoi));
+                a.dire(message,a.boss.quoi,neuf);
+                signaler(Signal::Rencontre,d.sorte,0,0,true);
                 break;}
+            case D::Fini:
+                b.ExtraBalls.Reset();
+                switch(trip_arene_fin(e,a.boss.fiche->salle,a.gagne)){
+                    case SuiteDuel::Couloir:break;
+                    case SuiteDuel::Revanche:revanche=true;break;
+                    case SuiteDuel::Charmes:
+                        trip_butin_offrir(a.bonus,a.butin.cibles.data(),livre().charmes,a.offre.data(),a.choix);
+                        signaler(Signal::Butin,21,0,0);
+                        break;
+                }
+                break;
             default:if(d.sorte==D::Blesse)++a.blessures;signaler(Signal::Rencontre,d.sorte,d.x,d.y);break;
         }
         if(revanche){
@@ -281,7 +281,14 @@ void Partie::apresRencontreTrip()
     const float relative=b.BallDepthVelocity*lois.rythme-FRicocheySimulation::LoisTrip::portage(b.Speed);
     const bool bouleArrive=!b.bBallStuck&&!b.bServiceDiffere&&!t.abri&&relative<0.f&&b.BallDepth<-relative*.38f;
     const bool plusRien=trip::horsJeu(e)||e.phase==P::Retour;
-    if(a.choix>=0.f&&(a.choix+=dt)>kChoixTombe+8.f){if(a.offre[0]>=0){bonus::choisir(a.bonus,a.offre[0]);a.dire(Aventure::Garde,a.offre[0],noter(&nuit::Livre::charmes,a.offre[0]));signaler(Signal::Butin,22,0,0,true);}for(auto& k:a.butin.cibles)if(k.vive()&&k.genre>=bt::kCharme&&k.genre<bt::kEclat)k.mort=0.f;a.choix=-1.f;a.offre={-1,-1};e.gardien=trip::Gardien::Fait;} // jamais bloqué là
+    const auto annoncerCharme=[&](int c,float x,float y){
+        a.dire(Aventure::Garde,c,noter(&nuit::Livre::charmes,c));
+        signaler(Signal::Butin,22,x,y,true);
+    };
+    if(a.choix>=0.f){
+        const int c=trip_butin_delai(a.bonus,a.butin.cibles.data(),e,a.offre.data(),a.choix,dt);
+        if(c>=0)annoncerCharme(c,0,0);
+    }
     // Le butin n'a ni boule ni rappel de fiche. Quand toutes les cases
     // sont vides, Rust avance les horloges sans parcourir le tableau à nouveau.
     const PasButin pasButin{v,dt,a.choix,a.offre[0],bt::fiche.but,bt::fiche.blessures,
@@ -303,15 +310,17 @@ void Partie::apresRencontreTrip()
         else if(d.genre==bt::kEclat){bonus::payer(a.bonus,1);signaler(Signal::Butin,20,d.x,d.y);}
         else if(d.genre>=bt::kCharme){
             if (&d != charme) continue;
-            const int c=d.genre-bt::kCharme;bonus::choisir(a.bonus,c);a.dire(Aventure::Garde,c,noter(&nuit::Livre::charmes,c));signaler(Signal::Butin,22,d.x,d.y,true);
-            for(auto& k:a.butin.cibles)if(k.vive()&&k.genre>=bt::kCharme&&k.genre<bt::kEclat)k.mort=0.f; // l'autre s'en va
-            a.choix=-1.f;a.offre={-1,-1};e.gardien=trip::Gardien::Fait;
+            const int c=d.genre-bt::kCharme;
+            trip_butin_garder(a.bonus,a.butin.cibles.data(),e,a.offre.data(),a.choix,c);
+            annoncerCharme(c,d.x,d.y);
         }else{
             const int l=d.genre-bt::kLoot;bonus::ramasser(a.bonus,l);++a.ramasses;a.dire(Aventure::Trouve,l,noter(&nuit::Livre::loots,l));signaler(Signal::Butin,l,d.x,d.y);
             if(l==bonus::Triple)bouleEnPlusTrip(2);
         }
     }
-    if(a.bonus.souffles>0&&a.laNuit.souffles<kSoufflesMax&&a.message.age>1.2f&&(a.message.sorte!=Aventure::Souffle||a.message.age>kMessage)){--a.bonus.souffles;a.laNuit.souffles=std::min(kSoufflesMax,a.laNuit.souffles+1);a.dire(Aventure::Souffle,0);signaler(Signal::Butin,23,0,0,true);}
+    if(a.bonus.souffles>0&&trip_arene_souffle(a.bonus,a.laNuit.souffles,a.message.age,a.message.sorte==Aventure::Souffle)){
+        a.dire(Aventure::Souffle,0);signaler(Signal::Butin,23,0,0,true);
+    }
     // Il s'envole, ou tout est perdu : le gardien n'attend pas.
     if(a.boss.phase==R::Fini&&(e.gardien!=trip::Gardien::La||a.boss.fiche->salle))a.boss.phase=R::Rien;
     if(plusRien){a.boss.phase=R::Rien;a.choix=-1.f;}
@@ -328,14 +337,8 @@ void Partie::apresRencontreTrip()
     }
 
     // En vol : des ribambelles d'éclats à suivre des yeux et de la vitre.
-    if(e.phase==P::Envol&&e.envol>.10f&&e.envol<.66f){
-        if((a.prochaineRibambelle-=dt)<=0.f){
-            const int i=a.ribambelle++,k=i/9;const float u=float(i%9)/8.f,f=float(k*37%11)/11.f,s=k&1?-1.f:1.f;
-            const float x=s*(230.f*std::sin(1.2f+2.6f*u+6.f*f)),y=(120.f-60.f*f)*std::cos(2.1f*u+4.f*f);
-            if(auto* c=a.butin.creer(bt::kEclat,x,y,1250,17,17,17)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-720.f;c->a=u;c->finit=.3f;c->marge=9.f;}
-            a.prochaineRibambelle=i%9==8?.75f:.13f;
-        }
-    }
+    if(e.phase==P::Envol)
+        trip_butin_envol(a.butin.cibles.data(),a.ribambelle,a.prochaineRibambelle,e.envol,dt);
 }
 
 // Une ou deux boules de plus, qui partent de la première en s'écartant.

@@ -3,7 +3,7 @@
 # Réutilise les octets préparés par la construction Mac, y compris les masques de réflexion.
 set -euo pipefail
 f="$(cd "$(dirname "$0")/.." && pwd -P)"
-out="${1:?Usage : construire.sh nouveau-dossier chemin/Trip.app}"
+out="${1:?Usage : construire.sh nouveau-dossier chemin/Mindball.app}"
 app="${2:?Indiquer le paquet Mac du même jeu}"
 if [[ -e "$out" ]]; then echo "Choisir un nouveau dossier de sortie." >&2; exit 1; fi
 cxx="${CXX_WINDOWS:-x86_64-w64-mingw32-clang++}"
@@ -23,7 +23,7 @@ target=x86_64-pc-windows-gnu
 cargo build --manifest-path "$f/essai/semis/Cargo.toml" --lib --locked --offline --release --target "$target" --target-dir "$tmp/semis"
 p="$f/heritage/moteur"
 # Les essais PC sont des exécutables séparés. Ils utilisent exactement les
-# mêmes objets du moteur que Trip.exe et ne sont jamais livrés dans le ZIP.
+# mêmes objets du moteur que Mindball.exe et ne sont jamais livrés dans le ZIP.
 options=(-std=c++20 -O2 -ffp-contract=off -UUNICODE -U_UNICODE -pthread
     -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
     -I"$f" -I"$tmp" -I"$p/Public" -I"$f/essai/semis/include")
@@ -38,7 +38,7 @@ liaison=(-static -Wl,-s -Wl,--stack,8388608 "${moteur[@]}" "$tmp/semis/$target/r
     -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32
     -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization)
 "$cxx" -municode -mwindows "${options[@]}" "$f/windows/"{Fenetre,Sortie,interface/Hud,rendu/Rendu}.cpp \
-    "$tmp/icone.o" "${liaison[@]}" -o "$bin/Trip.exe"
+    "$tmp/icone.o" "${liaison[@]}" -o "$bin/Mindball.exe"
 if [[ -n "${3:-}" ]]; then
     mkdir -p "$3"
     "$cxx" "${options[@]}" "$f/windows/interface/"{Hud,Tests}.cpp "${liaison[@]}" -o "$3/test-Toile.exe"
@@ -46,4 +46,4 @@ if [[ -n "${3:-}" ]]; then
     "$cxx" "${options[@]}" "$f/essai/trip/outils/banc-produits.cpp" "${liaison[@]}" -o "$3/test-Produits.exe"
 fi
 mv "$bin" "$out"
-echo "$out/Trip.exe"
+echo "$out/Mindball.exe"

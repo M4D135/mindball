@@ -91,18 +91,53 @@ static float titreBoite(float2 p,float2 r){
     const float2 d=abs(p)-r;
     return length(max(d,0.f))+min(0.f,max(d.x,d.y));
 }
+// MINDBALL. Une unité par hauteur de capitale, de gauche à droite.
+// Chaque groupe partage ses fûts et ses évidements. Les contours
+// voisins se recouvrent pour garder le halo continu entre deux lettres.
 static float titreLogo(float2 p){
-    p.x-=.206f*(1.f-p.y);
-    float d=min(titreBoite(p-float2(.431f,.129f),float2(.431f,.129f)),titreBoite(p-float2(.437f,.52f),float2(.155f,.48f)));
-    d=min(d,titreBoite(p-float2(2.07f,.5f),float2(.162f,.5f)));
-    const float x=p.x-(p.x>2.31f?2.36f:.935f);
-    const float2 q=float2(x,p.y);
-    const float fut=titreBoite(q-float2(.154f,.5f),float2(.154f,.5f));
-    const float boucle=titreBoite(q-float2(.466f,.342f),float2(.346f,.218f))-.124f;
-    const float trou=titreBoite(q-float2(.464f,.348f),float2(.135f,.058f))-.04f;
-    d=min(d,max(min(fut,boucle),-trou));
-    const float2 jambe=float2(p.x-1.557f-(p.y-.78f)*.69f,p.y-.78f);
-    return min(d,titreBoite(jambe,float2(.158f,.22f)));
+    p.x-=.207f*(1.f-p.y);
+    const float y=p.y-.5f;
+    float d=titreBoite(float2(p.x-1.23f,y),float2(.13f,.5f));
+    if(p.x<1.72f){
+        const float u=abs(p.x-.51f);
+        const float fut=titreBoite(float2(u-.383f,y),float2(.127f,.5f));
+        const float aile=titreBoite(float2(u+.525f*p.y-.349f,p.y-.394f),float2(.137f,.394f));
+        d=min(d,min(fut,aile));
+    }
+    if(p.x>.72f&&p.x<3.04f){
+        const float x=p.x-1.88f;
+        const float fut=titreBoite(float2(abs(x)-.314f,y),float2(.126f,.5f));
+        const float biais=titreBoite(float2(x-y*.625f,y),float2(.138f,.5f));
+        d=min(d,min(fut,biais));
+    }
+    if(p.x>1.68f&&p.x<4.04f){
+        const float2 q=float2(p.x-2.40f,p.y);
+        const float fut=titreBoite(q-float2(.132f,.5f),float2(.132f,.5f));
+        const float dos=titreBoite(q-float2(.42f,.5f),float2(.158f,.238f))-.262f;
+        const float vide=titreBoite(q-float2(.42f,.5f),float2(.069f,.183f))-.093f;
+        d=min(d,max(min(fut,dos),-vide));
+    }
+    if(p.x>2.65f&&p.x<4.91f){
+        const float x=p.x-3.37f;
+        const float fut=titreBoite(float2(x-.13f,y),float2(.13f,.5f));
+        const float2 q=float2(x,abs(y));
+        const float dos=titreBoite(q-float2(.41f,.232f),float2(.22f,.078f))-.19f;
+        const float vide=titreBoite(q-float2(.404f,.207f),float2(.101f,.041f))-.054f;
+        d=min(d,max(min(fut,dos),-vide));
+    }
+    if(p.x>3.5f&&p.x<5.86f){
+        const float x=abs(p.x-4.68f);
+        const float flanc=titreBoite(float2(x-.316f*p.y-.006f,y),float2(.138f,.5f));
+        const float barre=titreBoite(float2(x,p.y-.694f),float2(.233f,.097f));
+        d=min(d,min(flanc,barre));
+    }
+    if(p.x>4.47f){
+        const float u=abs(p.x-5.685f)-.36f;
+        const float v=abs(p.x-5.88f)-.36f;
+        d=min(d,titreBoite(float2(u,y),float2(.135f,.5f)));
+        d=min(d,titreBoite(float2(v,p.y-.884f),float2(.33f,.116f)));
+    }
+    return d;
 }
 static float3 titreTrip(float2 uv,float4 cadre){
     const float t=cadre.y,aspect=cadre.z;
@@ -139,24 +174,25 @@ static float3 titreTrip(float2 uv,float4 cadre){
     const float hasard=titreGrain(floor(grille));
     const float2 centreGrain=fract(grille)-float2(.2f+.6f*hasard,.5f+.18f*sin(hasard*31.f));
     fond+=lueur*titreTrait(length(centreGrain),.026f)*smoothstep(.76f,.99f,hasard)*smoothstep(.96f,1.35f,dist)*dVoile;
-    float2 l=(uv-(debout?float2(.095f,.45f):float2(.073f,.247f)))*(debout?float2(4.32f,9.3f):float2(7.86f,4.51f));
-    if(l.x>-.35f&&l.x<3.86f&&l.y>-.6f&&l.y<1.62f){
+    float2 l=(uv-(debout?float2(.094f,.452f):float2(.074f,.252f)))*(debout?float2(8.33f,9.5f):float2(14.55f,5.55f));
+    const float aa=clamp(.52f*max(abs(dfdx(l.x)),abs(dfdy(l.y))),.002f,.027f);
+    if(l.x>-.35f&&l.x<7.18f&&l.y>-.6f&&l.y<1.62f){
         const float u=titreLogo(l);
         const float s=titreLogo(l-float2(.038f,.071f));
         fond+=float3(.018f,.091f,.23f)*exp(-9.f*abs(u));
         if(s<0.f)fond=mix(float3(.004f,.008f,.019f),bleu*.65f,titreTrait(s+.012f,.008f));
-        if(u<.008f){
+        if(u<aa){
             const float dx=titreLogo(l+float2(.003f,0.f))-u,dy=titreLogo(l+float2(0.f,.003f))-u;
             const float3 n=normalize(float3(float2(dx,dy)*smoothstep(-.039f,-.003f,u),.0014f));
-            const float z=l.y+.038f*l.x+.024f*sin(l.x*5.f+t*.32f);
+            const float z=l.y+.017f*l.x+.024f*sin(l.x*2.7f+t*.32f);
             float3 argent=mix(float3(.51f,.74f,1.f),float3(1.f),saturate(z*2.22f));
             argent=mix(argent,float3(.04f,.12f,.28f),smoothstep(.514f,.559f,z));
             argent+=float3(.56f,.85f,1.f)*smoothstep(.52f,1.13f,z);
             argent+=bleu*.41f*titreTrait(z-.665f,.09f);
-            argent+=float3(1.f)*titreTrait(l.x+.38f*l.y-1.27f-1.12f*sin(.38f*t),.091f)*.76f;
+            argent+=float3(1.f)*titreTrait(l.x+.52f*l.y-3.59f-3.7f*sin(.38f*t),.136f)*.76f;
             argent=mix(argent,mix(float3(.018f,.069f,.14f),float3(1.8f),saturate(.38f-.73f*n.y-.38f*n.x)),smoothstep(-.041f,-.022f,u));
             argent+=float3(.38f,.76f,1.f)*titreTrait(u+.005f,.003f);
-            fond=mix(fond,argent,1.f-smoothstep(-.004f,.004f,u));
+            fond=mix(fond,argent,1.f-smoothstep(-aa,aa,u));
         }
     }
     const float3 ecran=fond/(1.f+.57f*fond);

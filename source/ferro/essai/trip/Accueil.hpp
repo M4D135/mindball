@@ -6,7 +6,7 @@ void accueilTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& e,Hit 
         blanc{.91f,.96f,1.f,1};
     const bool titre=e.ecran==Ecran::Titre;
     if(titre){
-        // Le fond animé et le mot TRIP sont usinés par Composition.metal.
+        // Le fond animé et le mot MINDBALL sont usinés par Composition.metal.
         const float l=portrait?54.f:74.f,t=portrait?606.f:236.f;
         const float large=portrait?332.f:312.f;
         const float pas=portrait?62.f:39.f;

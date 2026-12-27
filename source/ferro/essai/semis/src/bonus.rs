@@ -147,7 +147,7 @@ pub extern "C" fn trip_butin(
 #[repr(C)]
 pub struct Offre {
     graine: u32,
-    choix: [i32; 2],
+    pub(crate) choix: [i32; 2],
 }
 
 #[unsafe(no_mangle)]

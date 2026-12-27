@@ -207,7 +207,7 @@ static float3 da_capiton(float3 p, float3 n, float3 rd, float3 boule, float feu,
 }
 
 // ── 1. Le couloir (niveaux 1 à 4) ───────────────────────────────────────────
-static float4 enferBCouloir(TripVue v, constant TripU& t) {
+static float4 enferBCouloir(TripVue v, constant TripU& t, float3 g) {
     const float3 point = v.oeil + v.regard * v.distance; const float np = tripNiveau(point, v.oeil.z, t, 150.f).x;
     const float nVis = max(np, tripNiveau(float3(0.f, 0.f, v.oeil.z + 500.f), v.oeil.z, t, 300.f).x), time = t.horloge, feu = t.boule.w > 0.f ? t.lanterne * t.feu.x : 0.f;
     const float3 oeilV = enferV(v.oeil, t), dirV = float3(v.regard.x, -v.regard.y, v.regard.z), bouleV = enferV(t.boule.xyz, t);
@@ -224,7 +224,7 @@ static float4 enferBCouloir(TripVue v, constant TripU& t) {
                 const float o = t.cloison[i].w < 0.5f ? max(e.x - b.x, e.y - b.y) : t.cloison[i].w < 1.5f ? (length(e / b) - 1.f) * min(b.x, b.y) : (e.x / b.x + e.y / b.y - 1.f) * min(b.x, b.y);
                 bordure = max(bordure, smoothstep(26.f, 4.f, abs(o)));
             }
-            if (n.z > -0.99f) { const float3 g = cross(dfdx(point), dfdy(point)); if (dot(g, g) > 1e-9f) { n = normalize(g) * float3(1.f, -1.f, 1.f); if (dot(n, rd) > 0.f) n = -n; } }
+            if (n.z > -0.99f) { if (dot(g, g) > 1e-9f) { n = normalize(g) * float3(1.f, -1.f, 1.f); if (dot(n, rd) > 0.f) n = -n; } }
             c = da_capiton(point * ech + float3(0.f, 0.f, t.chemin), n, rd, boule, feu, n2, bordure); c = mix(float3(0.0050f, 0.0078f, 0.0066f), c, exp(-max(v.distance - 250.f, 0.f) / 2300.f));
         } else {
             da_Vie w; w.ouvre = smoothstep(0.05f, 0.95f, n3); w.pousse = smoothstep(0.f, 1.f, n3); w.tord = n4; w.temps = time; w.z0 = ro.z;

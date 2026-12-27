@@ -562,17 +562,18 @@ def specialiser_dx(nom, source):
             corps=source[a+1:b]
             # Le test de présence dans enferPresence garantit que le résultat
             # ne sert que si la passe correspondante est active.
+            arguments='v,t,pente' if fonction=='Couloir' else 'v,t'
             choix=f"""
 #if TRIP_kSans{masque}
     return float4(0.f,0.f,0.f,0.f);
 #elif !dx_present_kEnferVariante
 {corps}
 #elif TRIP_kEnferVariante == 1
-    return enfer1{fonction}(v,t);
+    return enfer1{fonction}({arguments});
 #elif TRIP_kEnferVariante == 2
-    return enfer2{fonction}(v,t);
+    return enfer2{fonction}({arguments});
 #else
-    return enfer{fonction}(v,t);
+    return enfer{fonction}({arguments});
 #endif
 """
             source=source[:a+1]+choix+source[b:]

@@ -2618,7 +2618,7 @@ static float4 enferVol(TripVue v,constant TripU& t){
     if(t.phase<2.5f&&!pose)c*=1.f+1.5f*smoothstep(.13f,.24f,u)*smoothstep(.74f,.54f,u)+.35f*smoothstep(.54f,.74f,u); // le gouffre se devine, il ne se noie pas
     return float4(c*a,a);
 }
-static float4 enferCouloir(TripVue v,constant TripU& t);
+static float4 enferCouloir(TripVue v,constant TripU& t,float3 pente);
 // La vitre est la main du joueur : son cadre reste devant tout ce qui rôde. Une arche de côtes entre l'œil et
 // elle en cachait le bord haut (niveau 4). Rend ce que ce pixel montre du cadre, 0..1 (il s'efface au sommet).
 // On suit le regard jusqu'au plan de la vitre : pendant qu'il franchit une cloison, elle passe devant la vitre,
@@ -2632,19 +2632,19 @@ static float enferCadre(TripVue v,constant TripU& t){
 }
 // Les trois bad trips : la chair (0), la messe noire (1), l'asile au datura (2). La passe du voile est préparée pour un seul.
 #ifdef LIEU_ENFER1
-namespace lieu_enfer1 {static float4 enfer1Couloir(TripVue v,constant TripU& t);static float4 enfer1Vol(TripVue v,constant TripU& t);}
+namespace lieu_enfer1 {static float4 enfer1Couloir(TripVue v,constant TripU& t,float3 pente);static float4 enfer1Vol(TripVue v,constant TripU& t);}
 #endif
 #ifdef LIEU_ENFER2
-namespace lieu_enfer2 {static float4 enfer2Couloir(TripVue v,constant TripU& t);static float4 enfer2Vol(TripVue v,constant TripU& t);}
+namespace lieu_enfer2 {static float4 enfer2Couloir(TripVue v,constant TripU& t,float3 pente);static float4 enfer2Vol(TripVue v,constant TripU& t);}
 #endif
-static float4 enferCouloirDe(int varie,TripVue v,constant TripU& t){
+static float4 enferCouloirDe(int varie,TripVue v,constant TripU& t,float3 pente){
 #ifdef LIEU_ENFER1
-    if(varie==1)return lieu_enfer1::enfer1Couloir(v,t);
+    if(varie==1)return lieu_enfer1::enfer1Couloir(v,t,pente);
 #endif
 #ifdef LIEU_ENFER2
-    if(varie==2)return lieu_enfer2::enfer2Couloir(v,t);
+    if(varie==2)return lieu_enfer2::enfer2Couloir(v,t,pente);
 #endif
-    return enferCouloir(v,t);
+    return enferCouloir(v,t,pente);
 }
 static float4 enferVolDe(int varie,TripVue v,constant TripU& t){
 #ifdef LIEU_ENFER1
@@ -2656,12 +2656,16 @@ static float4 enferVolDe(int varie,TripVue v,constant TripU& t){
     return enferVol(v,t);
 }
 float4 enferPresence(TripVue v,constant TripU& t,thread float& prof){
+    // Les quatre pixels du groupe doivent encore participer au calcul de la
+    // normale. Après le masque de la vitre, un voisin peut être absent.
+    const float3 point=v.oeil+v.regard*v.distance;
+    const float3 pente=avecChair?cross(dfdx(point),dfdy(point)):float3(0.f);
     if(t.confort>.5f){                                       // Confort : la messe et l'asile sans rien qui y rôde, immobiles ; ailleurs, une brume basse
         if(!tripEnfer(t))return float4(0.f);
         const int lieu=enferFixe?kEnferVariante:tripVariante(t);
         if(avecChair&&lieu>0){                               // il se défait à la fin de l'envol, avant de partir
             const float part=(1.f-enferCadre(v,t))*(t.phase<1.5f?1.f:t.phase<2.5f?1.f-smoothstep(.80f,1.f,t.envol):0.f);
-            return part>.001f?enferCouloirDe(lieu,v,t)*part:float4(0.f);
+            return part>.001f?enferCouloirDe(lieu,v,t,pente)*part:float4(0.f);
         }
         const float ici=saturate(t.niveau)*(1.f-v.astral);
         const float a=ici*.10f*smoothstep(.0f,.5f,v.regard.y)*saturate(v.distance/900.f)*tripDegage(v.oeil,v.regard,t);
@@ -2672,19 +2676,18 @@ float4 enferPresence(TripVue v,constant TripU& t,thread float& prof){
         // Le vol gagne le couloir avec l'onde : ce qui n'est pas encore avalé reste éclairé.
         const float4 vol=avecGouffre?enferVolDe(enferFixe?kEnferVariante:enPose?tripVarianteAvant(t):tripVariante(t),v,t):float4(0.f);
         if(!avecChair||(enPose&&!tripEnfer(t))||t.phase>2.5f||(!enPose&&t.envol>.16f)||vol.a>.995f)return vol;
-        const float4 sol=enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t);
+        const float4 sol=enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t,pente);
         return sol*((1.f-vol.a)*(1.f-enferCadre(v,t)))+vol;
     }
     if(avecChair&&(t.phase>.5f&&t.phase<1.5f||t.chose>.004f)){
         if(enferCadre(v,t)>.999f)return float4(0.f);
-        return enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t);
+        return enferCouloirDe(enferFixe?kEnferVariante:tripVariante(t),v,t,pente);
     }
     return float4(0.f);
 }
 // Le couloir hanté : arches, Chose, fantômes, murs, gueule au loin.
-static float4 enferCouloir(TripVue v,constant TripU& t){
+static float4 enferCouloir(TripVue v,constant TripU& t,float3 pente){
     const float3 point=v.oeil+v.regard*v.distance;
-    const float3 pente=cross(dfdx(point),dfdy(point));
     const float np=tripNiveau(point,v.oeil.z,t,150.f).x;
     const bool enPose=tripAvant(t)>0;
     if(enPose&&tripFrontPose(v.oeil.z,t)-v.oeil.z>12200.f)return float4(0.f);

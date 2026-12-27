@@ -146,7 +146,17 @@
         }
         imagetrip::battementImpose()=batPose;
         const auto depart=gpuEssai.size();
+        // Chaque rendu chronométré doit partir du même écho. La première
+        // passe lit une texture et écrit l’autre, on conserve donc la source
+        // et on refait tout le calcul sans remélanger le résultat précédent.
+        const auto perceptionAvant=perceptionTrip.commune;
+        const auto echoAvant=perceptionTrip.historique;
         for(int k=0;k<mesure;++k){
+            if(k){
+                perceptionTrip.commune=perceptionAvant;
+                perceptionTrip.commune.derniere+=unsigned(k);
+                perceptionTrip.historique=echoAvant;
+            }
             trip::courant()=pose.etat;
             reste=-1.; // aucun pas de simulation : l'instant reste le même
             if(k==mesure-1)photoEssai=[dossier stringByAppendingPathComponent:

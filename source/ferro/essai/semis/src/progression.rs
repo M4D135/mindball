@@ -5,6 +5,7 @@
 pub mod anneaux;
 pub mod conduite;
 pub mod echange;
+pub mod envol;
 pub mod objets;
 
 pub(crate) const AUCUN: i32 = 0;
@@ -522,6 +523,12 @@ pub extern "C" fn trip_lanterne(e: &Etat) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_pas(e: &mut Etat, dt: f32) {
+    avancer(e, dt);
+}
+
+// Même règle pour le pas isolé et le couloir, y compris au moment d’une prise.
+#[inline(always)]
+fn avancer(e: &mut Etat, dt: f32) {
     if !dt.is_finite() || dt < 0.0 {
         return;
     }

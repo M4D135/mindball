@@ -241,23 +241,38 @@ void Partie::eclaterTrip(float x,float y,float z,float large,float haut,float pr
     if(dire)std::printf("obstacle cassé à %.2f s, à %.0f cm de la vitre\n",t.temps,z-float(etat().Travel));
 }
 
+namespace trip {
+struct SuitePas {
+    float pose;
+    bool preparerFin,choc,voyage,onde,envol,atterrir,proteger,servir;
+};
+struct RepriseMurs {
+    double seuilMur,seuilObstacle;
+    float position,cote;
+    bool suivante,flancs;
+};
+static_assert(sizeof(SuitePas)==12 && offsetof(SuitePas,servir)==11);
+static_assert(sizeof(RepriseMurs)==32 && offsetof(RepriseMurs,suivante)==24);
+extern "C" RepriseMurs trip_reprise_murs(double pose,double span,int voyages);
+}
+
 // Il va se poser après un sommet. L'image ne montre encore que l'autre monde : devant l'endroit où il est,
 // un mur percé en face à 1700 cm, puis tout le reste à partir de 2600 cm. Les murs se referment en une seconde (apresPasTrip).
 void Partie::remurerTrip()
 {
     using namespace jeutrip;
-    const double pose=etat().Travel;
-    const double span=stage().Span,mur=pose+1700.,reprise=pose+2600.;
+    static_assert(murstrip::kDevantMur==215.f);
+    const double span=stage().Span;
+    const auto retour=trip::trip_reprise_murs(etat().Travel,span,trip::courant().voyages);
     for(int k=0;k<2;++k){
         const double base=k?span:0.;
         auto s=sectionTrip(PositionInfini+uint64(k),false,GraineInfini);
-        for(int i=s.Gates.Num()-1;i>=0;--i)if(base+s.Gates[i].Z<reprise)s.Gates.RemoveAt(i);
-        for(int i=s.Obstacles.Num()-1;i>=0;--i)if(base+s.Obstacles[i].Z<mur+330.)s.Obstacles.RemoveAt(i);
-        const bool ici=k==0?mur<span-260.:mur>=span-260.;
-        if(ici){
-            const float z=float(std::max(mur-base,60.)),cote=trip::courant().voyages%2?-1.f:1.f;
-            s.Gates.insert(s.Gates.begin(),murstrip::mur("trip-mur-retour",z,trip::courant().voyages%2?"rect":"round",cote*62.f,0.f,560.f,420.f));
-            if(z>murstrip::kDevantMur+60.f)murstrip::flanquer(s,z-murstrip::kDevantMur,-cote,trip::courant().voyages);
+        for(int i=s.Gates.Num()-1;i>=0;--i)if(base+s.Gates[i].Z<retour.seuilMur)s.Gates.RemoveAt(i);
+        for(int i=s.Obstacles.Num()-1;i>=0;--i)if(base+s.Obstacles[i].Z<retour.seuilObstacle)s.Obstacles.RemoveAt(i);
+        if((k!=0)==retour.suivante){
+            const auto z=retour.position,cote=retour.cote;
+            s.Gates.insert(s.Gates.begin(),murstrip::mur("trip-mur-retour",z,cote<0.f?"rect":"round",cote*62.f,0.f,560.f,420.f));
+            if(retour.flancs)murstrip::flanquer(s,z-murstrip::kDevantMur,-cote,trip::courant().voyages);
         }
         LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex)=s;
     }
@@ -313,6 +328,8 @@ static_assert(sizeof(Course)==80 && offsetof(Course,attente)==56 && offsetof(Cou
 using DetourObjet = void (*)(const void*,Objet&);
 using LieuDisponible = bool (*)(int,int);
 extern "C" bool trip_objets(trip::Etat&, Course&, Objet*, const void*, DetourObjet, LieuDisponible);
+
+extern "C" trip::SuitePas trip_pas_couloir(trip::Etat&,const Course&,trip::Phase,int,float,float);
 
 struct PriseAnneau { float x, y; int rang; };
 struct Guirlande {
@@ -437,31 +454,27 @@ void Partie::apresPasTrip()
     }
 
     // 3. Le temps de la règle : ondes, envol, atterrissage, pénombre.
-    // Enfer : tant que la boule part vers le fond, elle tient la Chose en respect.
-    e.eclairee=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri&&relative>0.f;
-    e.boule=!s.bServiceDiffere;
-    trip::pas(e,dt);
-    if(e.phase==P::Fin){
-        if(t.phase!=P::Fin)preparerFinTrip();
-        if(!e.matin&&finAvant<trip::kChoc&&e.fin>=trip::kChoc)t.signaux.push_back({Signal::Choc,0,0.f});
-    }
-    if(e.voyages>voyagesAvant){
+    static_assert(kPauseService==.18f && trip::kChoc==.86f);
+    const auto suite=trip_pas_couloir(e,course,t.phase,voyagesAvant,palierAvant,finAvant);
+    if(suite.preparerFin)preparerFinTrip();
+    if(suite.choc)t.signaux.push_back({Signal::Choc,0,0.f});
+    if(suite.voyage){
         ++t.bilan.voyages;
         const float elan=elanVoyages(e.voyages);
         t.vitesse=kDepart.vitesse*elan;
         Simulation.loisTrip().vitesse=t.vitesse;
     }
-    if(e.phase==P::Montee&&t.phase!=P::Envol&&e.palier!=palierAvant)
+    if(suite.onde)
         t.bilan.ondes.push_back(float(t.temps));
 
     // 4. Le sommet termine l'échange. Pendant l'interlude la boule
     // n'est pas en vol, il n'y a donc pas de trajet de retour fictif.
-    if(e.phase==P::Envol&&t.phase!=P::Envol){
+    if(suite.envol){
         t.percees=0;t.abri=true;
         t.traces[0].vol=t.traces[1].vol=false;
         t.tour.age=-1.f;
         t.ouvrir=true;t.ouverture=1.f;
-        t.ruee=0.f;t.choixVol=false;t.objets={};t.anneaux={};t.guirlande=0;t.prochainAnneau=std::max(t.prochainAnneau,1.5f);t.refermer=-1.f;t.pose=-1.f;t.prise=-1.f;
+        t.ruee=0.f;t.choixVol=false;t.objets={};t.anneaux={};t.guirlande=0;t.prochainAnneau=std::max(t.prochainAnneau,1.5f);t.refermer=-1.f;t.prise=-1.f;
         t.bilan.vols.push_back(float(t.temps));t.bilan.genres.push_back(int(e.genre));
         ++(e.genre==G::Dub?t.bilan.envolsDub:e.genre==G::Enfer?t.bilan.envolsEnfer:t.bilan.envolsPrisme);
         if(t.bilan.envolA<0)t.bilan.envolA=float(t.temps);
@@ -481,9 +494,8 @@ void Partie::apresPasTrip()
         if(fini){t.ouvrir=false;t.murs.clear();ResetGateTraversalState();}
     }
     // L'atterrissage (en plein vol vers un nouveau trip, ou Retour) : les murs reviennent, grands ouverts, puis se referment.
-    const bool poseDebut=t.phase==P::Envol&&(e.phase==P::Montee||e.phase==P::Retour);
-    if(poseDebut){
-        t.pose=0.f;t.ruee=0.f;t.choixVol=false;t.objets={};t.prise=-1.f;
+    if(suite.atterrir){
+        t.ruee=0.f;t.choixVol=false;t.objets={};t.prise=-1.f;
         remurerTrip();
     }
     if(t.refermer>=0.f){
@@ -500,15 +512,16 @@ void Partie::apresPasTrip()
             for(auto& o:section.Obstacles){o.Width*=r;o.Height*=r;}
         }
     }
-    if(t.abri){
+    t.pose=suite.pose;
+    if(suite.proteger){
         auto& b=Simulation.etatEssai();
         b.bBallStuck=false;b.StuckHoldTime=0.f;b.ExtraBalls.Reset();
         b.bServiceDiffere=true;b.BallDepthVelocity=0.f;
         b.BallVelocity=FVector2D::ZeroVector;b.BallSpin=FVector2D::ZeroVector;
-        if(e.phase!=P::Envol&&e.phase!=P::Retour&&e.phase!=P::Fin&&t.pose>=0.f&&(t.pose+=dt)>=kPauseService){
+        if(suite.servir){
             // Le terrain reprend. Une nouvelle balle attend sur la vitre,
             // dans la zone dégagée par remurerTrip, prête au prochain geste.
-            t.pose=-1.f;t.abri=false;
+            t.abri=false;
             Simulation.loisTrip().abri=false;
             Simulation.tenirBouleTrip();
             ResetGateTraversalState();

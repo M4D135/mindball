@@ -1,6 +1,7 @@
 // Tables hors ligne. Le lecteur d'origine s'exécute sur une vue en lecture
 // seule des valeurs JSON, contrôlées et converties par niveaux.py au build.
 #include "RicocheyLevelData.h"
+#include "Cordes.hpp"
 #include <bit>
 #include <optional>
 #include <span>
@@ -61,11 +62,7 @@ bool Boolean(Objet objet, const char* nom, bool defaut) {
 // Les chaînes des packs s'arrêtent ici. Les transformations en centimètres et
 // les tests de contact sont partagés avec les objets dans semis/src/passages.rs.
 namespace {
-struct Ouverture {
-    float x,y,largeur,hauteur,amplitude,rotation,periode,phase,ouverte,fermee,transition;
-    int axe,mode;
-    bool entiere;
-};
+using cordes::Ouverture;
 struct Obstacle {
     float x,y,x2,y2,largeur,hauteur,amplitude,vitesse,phase,trajet,pause;
     int mode;
@@ -102,11 +99,17 @@ int mouvement(const FString& mode) {
     if(est(mode,"porte")||est(mode,"door"))return 5;
     return 0;
 }
-FRicocheyHoleData decoupe(const FRicocheyHoleData& h, FVector2D monde, float temps, int mode) {
+bool rectangleArrondi(const FString& forme) {
+    return forme.empty()||est(forme,"rect")||est(forme,"rectangle");
+}
+Ouverture geometrie(const FRicocheyHoleData& h, int mode) {
     const char axeLu=h.Axis.size()==1?FString::Lower(h.Axis.front()):0;
     const int axe=axeLu=='x'?1:axeLu=='y'?2:0;
-    Ouverture o{h.X,h.Y,h.Width,h.Height,h.Amplitude,h.Rotation,h.Period,h.Phase,
+    return {h.X,h.Y,h.Width,h.Height,h.Amplitude,h.Rotation,h.Period,h.Phase,
                 h.OpenTime,h.CloseTime,h.TransitionTime,axe,mode,h.bContourEntier};
+}
+FRicocheyHoleData decoupe(const FRicocheyHoleData& h, FVector2D monde, float temps, int mode) {
+    auto o=geometrie(h,mode);
     trip_ouverture(o,float(monde.X),float(monde.Y),temps);
     auto r=h;
     r.X=o.x;r.Y=o.y;r.Width=o.largeur;r.Height=o.hauteur;r.Amplitude=o.amplitude;
@@ -123,7 +126,37 @@ FRicocheyHoleData FRicocheyLevelPack::EffectiveOpening(const FRicocheyHoleData& 
 }
 
 float FRicocheyLevelPack::OpeningCornerRadius(const FRicocheyHoleData& h) {
-    return h.Shape.empty()||est(h.Shape,"rect")||est(h.Shape,"rectangle")?trip_coin(h.Width,h.Height):0.f;
+    return rectangleArrondi(h.Shape)?trip_coin(h.Width,h.Height):0.f;
+}
+
+
+namespace cordes {
+extern "C" bool trip_corde(const Corde&,const Trou*,std::size_t);
+extern "C" bool trip_sortie(const Sortie&,const Trou*,std::size_t);
+
+// Les ouvertures d'une même porte sont réévaluées à plusieurs instants.
+// Lire les noms une seule fois. La plupart des portes tiennent sur la pile.
+template<class T>
+static bool verifier(const T& test,const TArray<FRicocheyHoleData>& trous,
+                     bool (*admet)(const T&,const Trou*,std::size_t)){
+    Trou pile[4];
+    std::vector<Trou> autres;
+    const auto n=trous.size();
+    if(n>std::size(pile))autres.resize(n);
+    auto* donnees=autres.empty()?pile:autres.data();
+    for(std::size_t i=0;i<n;++i){
+        const auto& h=trous[i];
+        donnees[i]={geometrie(h,mouvement(h.Mode)),FRicocheyLevelPack::OpeningShape(h),
+                    rectangleArrondi(h.Shape)};
+    }
+    return admet(test,donnees,n);
+}
+bool passage(const Corde& c,const TArray<FRicocheyHoleData>& trous){
+    return verifier(c,trous,trip_corde);
+}
+bool sortie(const Sortie& s,const TArray<FRicocheyHoleData>& trous){
+    return verifier(s,trous,trip_sortie);
+}
 }
 
 FVector2D FRicocheyLevelPack::OpeningPassCenter(const FRicocheyHoleData& h) {
@@ -138,7 +171,7 @@ void FRicocheyLevelPack::ApplyPassageComfort(FRicocheyStageData& section) {
         Ouverture o{h.X,h.Y,h.Width,h.Height,h.Amplitude,h.Rotation};
         o.mode=h.Mode=="slider"?2:0;
         o.axe=h.Axis=="y"?2:1;
-        const bool rectangle=h.Shape.empty()||est(h.Shape,"rect")||est(h.Shape,"rectangle");
+        const bool rectangle=rectangleArrondi(h.Shape);
         trip_confort_passage(o,OpeningShape(h),rectangle,h.Shape=="triangle");
         h.X=o.x;h.Y=o.y;h.Width=o.largeur;h.Height=o.hauteur;h.Amplitude=o.amplitude;
     }

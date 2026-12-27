@@ -1,6 +1,8 @@
 //! Les portes et les obstacles vus par le pilote, les objets, le son et la boule.
 //! Les coordonnées de la simulation sont en double précision. Le décor est en
 //! centimètres f32. Réduire la précision avant la soustraction change les contacts.
+pub mod cordes;
+
 use std::f32::consts::TAU;
 
 #[derive(Default, Clone, Copy)]

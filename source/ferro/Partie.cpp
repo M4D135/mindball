@@ -2,6 +2,7 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#include "Cordes.hpp"
 #ifdef RICOCHEY_ESSAI
 #include "essai/Semis.hpp"
 #endif
@@ -1121,36 +1122,10 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
             // Une frontière seule abandonnée ne constitue pas un trajet
             // à travers une épaisseur. Les points intérieurs, si.
             if(hi-lo<eps)continue;
-            const auto ouverte=[&](const FRicocheyHoleData& h,double f){
-                const auto p=a+(b-a)*f;
-                return FRicocheyLevelPack::OpeningAdmits(
-                    FRicocheyLevelPack::EffectiveOpening(h,instant(f),m),p,tenue?BallRadius:0.f);
-            };
-            if(collee){
-                // Deux ouvertures disjointes ne permettent pas un saut
-                // de souris à travers le montant qui les sépare. On peut
-                // cependant passer d'un trou à l'autre là où ils se
-                // chevauchent vraiment. Le mouvement de la porte lit
-                // la même phase que le rendu au milieu de l'intervalle.
-                const auto lie=[&](const auto& soi,double u,double v,unsigned niveau){
-                    const double milieu=(u+v)*.5;
-                    bool avant=false,pendant=false,apres=false;
-                    for(const auto& h:g.Holes){
-                        const bool aa=ouverte(h,u),bb=ouverte(h,milieu),cc=ouverte(h,v);
-                        if(aa&&bb&&cc)return true;
-                        avant|=aa;pendant|=bb;apres|=cc;
-                    }
-                    if(niveau==6||!avant||!pendant||!apres)return false;
-                    return soi(soi,u,milieu,niveau+1)&&soi(soi,milieu,v,niveau+1);
-                };
-                if(!lie(lie,lo,hi,0))return false;
-                continue;
-            }
-            for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
-                bool libre=false;
-                for(const auto& h:g.Holes)libre|=ouverte(h,f);
-                if(!libre)return false;
-            }
+            static_assert(FRicocheySimulation::FixedDeltaSeconds==1./120.);
+            const cordes::Corde trajet{{a.X,a.Y},{b.X,b.Y},tick0,debut,fin,lo,hi,
+                {float(m.X),float(m.Y)},tenue?BallRadius:0.f,collee};
+            if(!cordes::passage(trajet,g.Holes))return false;
         }
         for(int k=0;k<niveau->Obstacles.Num();++k){
             const auto& o=niveau->Obstacles[k];
@@ -1351,15 +1326,13 @@ void Partie::pas(const FRicocheyInputFrame& entree)
             if(!niveau)continue;
             for(const auto& g:niveau->Gates){
                 if(g.bBreakable&&g.Holes.IsEmpty())continue;
-                const double devant=origine+g.Z,derriere=devant+std::clamp(g.Thickness,40.f,700.f);
-                const double distance=std::max({devant-z,z-derriere,0.});
-                if(distance>=BallRadius)continue;
-                const float section=float(std::sqrt(BallRadius*BallRadius-distance*distance));
-                bool libre=false;
-                for(const auto& h:g.Holes)
-                    libre|=FRicocheyLevelPack::OpeningAdmits(
-                        FRicocheyLevelPack::EffectiveOpening(h,p.temps(),m),xy,section);
-                if(!libre)return false;
+                const double devant=origine+g.Z;
+                // Rejet large avant la conversion des ouvertures. La section
+                // exacte de la boule et les deux tangences sont testées en Rust.
+                if(z<devant-BallRadius||z>devant+700.+BallRadius)continue;
+                const cordes::Sortie s{{xy.X,xy.Y},z,devant,g.Thickness,BallRadius,
+                    {float(m.X),float(m.Y)},p.temps()};
+                if(!cordes::sortie(s,g.Holes))return false;
             }
         }
         return true;

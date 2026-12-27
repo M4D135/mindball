@@ -123,14 +123,9 @@ namespace cordes {
 extern "C" bool trip_corde(const Corde&,const Trou*,std::size_t);
 extern "C" bool trip_sortie(const Sortie&,const Trou*,std::size_t);
 
-// Les ouvertures d'une même porte sont réévaluées à plusieurs instants.
-// Lire les noms une seule fois. La plupart des portes tiennent sur la pile.
-template<class T>
-static bool verifier(const T& test,const TArray<FRicocheyHoleData>& trous,
-                     bool (*admet)(const T&,const Trou*,std::size_t)){
-    Trou pile[4];
-    std::vector<Trou> autres;
-    const auto n=trous.size();
+// La géométrie seule circule entre les deux moteurs, même quand
+// plusieurs instants du même mouvement sont examinés.
+Decoupes::Decoupes(const TArray<FRicocheyHoleData>& trous):n(trous.size()){
     if(n>std::size(pile))autres.resize(n);
     auto* donnees=autres.empty()?pile:autres.data();
     for(std::size_t i=0;i<n;++i){
@@ -138,13 +133,14 @@ static bool verifier(const T& test,const TArray<FRicocheyHoleData>& trous,
         donnees[i]={geometrie(h,mouvement(h.Mode)),FRicocheyLevelPack::OpeningShape(h),
                     rectangleArrondi(h.Shape)};
     }
-    return admet(test,donnees,n);
 }
 bool passage(const Corde& c,const TArray<FRicocheyHoleData>& trous){
-    return verifier(c,trous,trip_corde);
+    const Decoupes d(trous);
+    return trip_corde(c,d.data(),d.n);
 }
 bool sortie(const Sortie& s,const TArray<FRicocheyHoleData>& trous){
-    return verifier(s,trous,trip_sortie);
+    const Decoupes d(trous);
+    return trip_sortie(s,d.data(),d.n);
 }
 }
 

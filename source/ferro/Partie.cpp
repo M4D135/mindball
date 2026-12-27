@@ -2,7 +2,7 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
-#include "Cordes.hpp"
+#include "Traversees.hpp"
 #ifdef RICOCHEY_ESSAI
 #include "essai/Semis.hpp"
 #endif
@@ -1608,6 +1608,11 @@ bool Partie::validationSasQA(int i,bool apercu) const
 }
 #endif
 
+#ifdef RICOCHEY_TRIP
+static_assert(murstrip::kPercer==292.f && jeutrip::kFranchit==1250.f);
+#endif
+static_assert(GateBefore==0 && GateInsideForward==1 && GateAfter==2 && GateInsideReverse==3 && GateScoredMask==128);
+
 void Partie::preparerApercu(bool conserver)
 {
     const auto* prochain=suivant();
@@ -1627,19 +1632,17 @@ void Partie::preparerApercu(bool conserver)
     const double z=e.Travel+e.BallDepth;
     const bool forward=e.Speed+e.BallDepthVelocity>=0.;
     const double base=stage().Span;
-    const auto suivantEtat=[&](double a,double b){
-        return z<a-BallRadius?GateBefore:z>b+BallRadius?GateAfter:forward?GateInsideForward:GateInsideReverse;
-    };
     for(int i=0;i<prochain->Gates.Num();++i){
         const auto& g=prochain->Gates[i];
         const auto a=base+g.Z;
-        const auto ancien=Apercu.Portes[i]&GateScoredMask;
-        Apercu.Portes[i]=ancien|suivantEtat(a,a+std::clamp(g.Thickness,40.f,700.f));
+        Apercu.Portes[i]=traversee::trip_origine(z,a-BallRadius,
+            a+std::clamp(g.Thickness,40.f,700.f)+BallRadius,forward,Apercu.Portes[i],false);
     }
     for(int i=0;i<prochain->Obstacles.Num();++i){
         const auto& o=prochain->Obstacles[i];
         const auto a=base+o.Z;
-        Apercu.Obstacles[i]=suivantEtat(a,a+std::clamp(o.Depth,10.f,700.f));
+        Apercu.Obstacles[i]=traversee::trip_origine(z,a-BallRadius,
+            a+std::clamp(o.Depth,10.f,700.f)+BallRadius,forward,0,false);
     }
 }
 
@@ -1731,20 +1734,9 @@ void Partie::ResetGateTraversalState()
         const FRicocheyGateData& Gate = Stage.Gates[GateIndex];
         const double FrontContact = Gate.Z - BallRadius;
         const double BackContact = Gate.Z + FMath::Clamp(Gate.Thickness, 40.0f, 700.0f) + BallRadius;
-        if (AbsoluteDepth < FrontContact)
-        {
-            GateTraversalStates[GateIndex] = GateBefore;
-        }
-        else if (AbsoluteDepth > BackContact)
-        {
-            // A runtime/QA reset beyond a gate must neither collide with it nor
-            // award its score retroactively.
-            GateTraversalStates[GateIndex] = GateAfter | GateScoredMask;
-        }
-        else
-        {
-            GateTraversalStates[GateIndex] = bMovingForward ? GateInsideForward : GateInsideReverse;
-        }
+        // Une porte derrière la boule au chargement ne rapporte rien rétroactivement.
+        GateTraversalStates[GateIndex] = traversee::trip_origine(
+            AbsoluteDepth, FrontContact, BackContact, bMovingForward, 0, true);
     }
 
     ObstacleTraversalStates.SetNumUninitialized(Stage.Obstacles.Num());
@@ -1757,18 +1749,8 @@ void Partie::ResetGateTraversalState()
         const double BackContact = Obstacle.Z
             + FMath::Clamp(Obstacle.Depth, 10.0f, 700.0f)
             + BallRadius;
-        if (AbsoluteDepth < FrontContact)
-        {
-            ObstacleTraversalStates[ObstacleIndex] = GateBefore;
-        }
-        else if (AbsoluteDepth > BackContact)
-        {
-            ObstacleTraversalStates[ObstacleIndex] = GateAfter;
-        }
-        else
-        {
-            ObstacleTraversalStates[ObstacleIndex] = bMovingForward ? GateInsideForward : GateInsideReverse;
-        }
+        ObstacleTraversalStates[ObstacleIndex] = traversee::trip_origine(
+            AbsoluteDepth, FrontContact, BackContact, bMovingForward, 0, false);
         ObstacleHitPoints[ObstacleIndex] = Obstacle.bBreakable
             ? FMath::Max(1, Obstacle.HitPoints)
             : 0;
@@ -1776,25 +1758,7 @@ void Partie::ResetGateTraversalState()
     preparerApercu(false);
 }
 
-namespace traversee {
-struct Trajet {
-    FVector2D depart,arrivee;
-    double z0,z1;
-    FVector2D echelle;
-    int64 avant,apres;
-    bool libre,extra;
-};
-struct Contact {
-    double x,y,profondeur,surface,centre;
-    uint8 etat;
-    bool touche,fond;
-};
-using Sonde=bool(*)(const void*,double,double,float);
-extern "C" Contact trip_traversee(const Trajet&,double,double,bool,bool,uint8,const void*,Sonde);
-static_assert(sizeof(Trajet)==88&&offsetof(Trajet,libre)==80);
-static_assert(sizeof(Contact)==48&&offsetof(Contact,etat)==40);
 static_assert(FRicocheyOriginalArtSpec::BallGameplayRadius==40.f&&FRicocheySimulation::FixedDeltaSeconds==1./120.);
-}
 
 void Partie::ProcessStageProgress(
     const FRicocheySimulationState& Previous,
@@ -1819,35 +1783,21 @@ void Partie::ProcessStageProgress(
         preparerApercu(true);
         const double z=Current.Travel+Current.BallDepth;
         const bool enAvant=Current.Speed+Current.BallDepthVelocity>=0.;
-        const auto depuis=[&](double face,double fond){
-            if(z<face-BallRadius)return GateBefore;
-            if(z>fond+BallRadius)return GateAfter;
-            return enAvant?GateInsideForward:GateInsideReverse;
+        const auto depuis=[&](double face,double fond,uint8 ancien){
+            return traversee::trip_origine(z,face-BallRadius,fond+BallRadius,enAvant,ancien,false);
         };
         for(int i=0;i<Stage.Gates.Num();++i){
             const auto& g=Stage.Gates[i];
-            GateTraversalStates[i]=(GateTraversalStates[i]&GateScoredMask)|
-                depuis(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f));
+            GateTraversalStates[i]=depuis(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f),GateTraversalStates[i]);
         }
         for(int i=0;i<Stage.Obstacles.Num();++i){
             const auto& o=Stage.Obstacles[i];
-            ObstacleTraversalStates[i]=depuis(o.Z,o.Z+std::clamp(o.Depth,10.f,700.f));
+            ObstacleTraversalStates[i]=depuis(o.Z,o.Z+std::clamp(o.Depth,10.f,700.f),0);
         }
     }
     // L'état de départ reste figé pendant les impacts de toutes les boules.
     const auto mondeJeu=monde();
     const FVector2D echelle{std::max(40.,mondeJeu.X-BallRadius),std::max(40.,mondeJeu.Y-BallRadius)};
-    struct Cible {
-        const Partie& jeu;
-        const FVector2D& monde;
-        const FRicocheyGateData* porte;
-        const FRicocheyObstacleData* obstacle;
-    };
-    const auto bloque=[](const void* ctx,double x,double y,float temps) {
-        const auto& c=*static_cast<const Cible*>(ctx);
-        return c.porte ? !c.jeu.BallFitsOpening(*c.porte,{x,y},temps,c.monde)
-                       : c.jeu.BallHitsObstacle(*c.obstacle,{x,y},temps,c.monde);
-    };
     const auto simuler=[&](const auto& depart,const auto& arrivee,int indice){
         const bool extra=indice>=0;
         const double z0=Previous.Travel+depart.BallDepth,z1=Current.Travel+arrivee.BallDepth;
@@ -1864,9 +1814,10 @@ void Partie::ProcessStageProgress(
                 const auto& p=section.Gates[i];
                 const double face=base+p.Z,dos=face+std::clamp(p.Thickness,40.f,700.f);
                 if(face>loin||dos<pres)continue;
-                const Cible cible{*this,mondeJeu,&p,nullptr};
                 const uint8 avant=extra?0:portes[i];
-                const auto c=traversee::trip_traversee(trajet,face,dos,true,apercu,avant,&cible,bloque);
+                const traversee::Cible cible{face,dos,{float(mondeJeu.X),float(mondeJeu.Y)},apercu,avant,p.bBreakable};
+                const cordes::Decoupes trous(p.Holes);
+                const auto c=traversee::trip_porte(trajet,cible,trous.data(),trous.n);
                 if(!extra)portes[i]=c.etat;
                 if(c.touche){
                     if(extra)Simulation.ResolveExtraBallLongitudinalHit(indice,c.centre,c.fond,false);
@@ -1885,36 +1836,34 @@ void Partie::ProcessStageProgress(
                 const auto& o=section.Obstacles[i];
                 const double face=base+o.Z,dos=face+std::clamp(o.Depth,10.f,700.f);
                 if(face>loin||dos<pres||(casses.IsValidIndex(i)&&casses[i]))continue;
-                const Cible cible{*this,mondeJeu,nullptr,&o};
-                const auto c=traversee::trip_traversee(trajet,face,dos,false,apercu,extra?0:obstacles[i],&cible,bloque);
+                const uint8 avant=extra?0:obstacles[i];
+                const traversee::Cible cible{face,dos,{float(mondeJeu.X),float(mondeJeu.Y)},apercu,avant,o.bBreakable};
+                const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
+                const auto c=traversee::trip_bloc(trajet,cible,bloc,o.Angle,obstacle_trip::arrondi(o));
                 if(!extra)obstacles[i]=c.etat;
                 if(!c.touche)continue;
                 if(!apercu&&(!extra||ObstacleTouche<0))ObstacleTouche=i;
-                bool perce=Simulation.GetState().PierceTime>0.f;
+                traversee::Impact choc{face-Current.Travel,Current.Speed,vies.IsValidIndex(i)?vies[i]:0,
+                    false,Simulation.GetState().PierceTime>0.f,false,o.bBreakable,arrivee.BallDepthVelocity<0.f,
+                    o.Kind.Equals(TEXT("boss"),ESearchCase::IgnoreCase),extra,avance};
 #ifdef RICOCHEY_TRIP
-                // Tout près de la vitre, dans une ruée ou au retour à travers
-                // une brique, la boule traverse au lieu de rester prisonnière.
-                perce|=Trip.actif&&((o.bBreakable&&arrivee.BallDepthVelocity<0.f)
-                    ||face-Current.Travel<murstrip::kPercer||Trip.ruee>0.f||Current.Speed>jeutrip::kFranchit);
+                choc.trip=Trip.actif;
+                choc.ruee=Trip.ruee>0.f;
 #endif
-                perce=perce&&!o.Kind.Equals(TEXT("boss"),ESearchCase::IgnoreCase);
-                bool brise=false;
-                if(perce){
-                    vies[i]=0;
-                    brise=casses[i]=true;
-                    if(!extra)obstacles[i]=avance?GateAfter:GateBefore;
-                    Simulation.RegisterBrickDamage(true);
-                }else{
-                    if(o.bBreakable&&vies.IsValidIndex(i)&&vies[i]>0){
-                        brise=casses[i]=--vies[i]<=0;
-                        Simulation.RegisterBrickDamage(brise);
-                    }
+                const auto degat=traversee::trip_impact_obstacle(choc);
+                if(degat.touche){
+                    vies[i]=degat.vies;
+                    casses[i]=degat.brise;
+                    if(degat.etat!=255)obstacles[i]=degat.etat;
+                    Simulation.RegisterBrickDamage(degat.brise);
+                }
+                if(!degat.perce){
                     const bool bumper=o.Kind.Equals(TEXT("bumper"),ESearchCase::IgnoreCase);
                     if(extra)Simulation.ResolveExtraBallLongitudinalHit(indice,c.centre,c.fond,bumper);
                     else Simulation.ResolveObstacleLongitudinalHit(c.centre,c.fond,bumper);
                 }
-                const bool electrique=!perce&&o.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase);
-                ContactsVisuels.Add(ancrer({brise?ContactVisuel::Casse:ContactVisuel::Obstacle,
+                const bool electrique=!degat.perce&&o.Kind.Equals(TEXT("electric"),ESearchCase::IgnoreCase);
+                ContactsVisuels.Add(ancrer({degat.brise?ContactVisuel::Casse:ContactVisuel::Obstacle,
                     {c.x,c.y},c.profondeur,c.surface},section,base,secteur,mondeJeu,nullptr,electrique,i));
                 return true;
             }
@@ -1950,19 +1899,10 @@ bool Partie::BallFitsOpening(
     const float TimeSeconds,
     const FVector2D& WorldHalf) const
 {
-    if (Gate.Holes.IsEmpty())
-    {
-        return Gate.bBreakable;
-    }
-    for (const FRicocheyHoleData& Hole : Gate.Holes)
-    {
-        const FRicocheyHoleData Effective = FRicocheyLevelPack::EffectiveOpening(Hole, TimeSeconds, WorldHalf);
-        if (FRicocheyLevelPack::OpeningAdmits(Effective, ImpactPoint, BallRadius))
-        {
-            return true;
-        }
-    }
-    return false;
+    if (Gate.Holes.IsEmpty()) return Gate.bBreakable;
+    const cordes::Decoupes trous(Gate.Holes);
+    const float monde[]{float(WorldHalf.X),float(WorldHalf.Y)};
+    return traversee::trip_libre(ImpactPoint,monde,TimeSeconds,trous.data(),trous.n);
 }
 
 bool Partie::BallHitsObstacle(

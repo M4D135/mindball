@@ -1,6 +1,7 @@
 #pragma once
 #include "RicocheyLevelData.h"
 #include <cstddef>
+#include <vector>
 
 // À la frontière avec passages/cordes.rs seules les données géométriques
 // voyagent. Les chaînes de caractères et les conteneurs du niveau restent ici.
@@ -11,6 +12,16 @@ struct Ouverture {
     bool entiere;
 };
 struct Trou { Ouverture source; int forme; bool arrondi; };
+// En général, les découpes d’une porte tiennent sur la pile.
+// Les packs plus complexes ne sont pas limités à quatre ouvertures.
+class Decoupes {
+    Trou pile[4];
+    std::vector<Trou> autres;
+public:
+    const std::size_t n;
+    explicit Decoupes(const TArray<FRicocheyHoleData>& trous);
+    const Trou* data() const { return autres.empty()?pile:autres.data(); }
+};
 struct Corde {
     double a[2],b[2],tick0,debut,fin,lo,hi;
     float monde[2],rayon;

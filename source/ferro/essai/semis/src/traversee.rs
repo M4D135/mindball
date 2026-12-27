@@ -2,6 +2,9 @@
 //! Un seul contact est traité par balle et par pas. Une sphère qui a évité
 //! la face peut encore être rattrapée par un obstacle mobile dans sa profondeur.
 
+mod decoupes;
+mod impact;
+
 use std::ffi::c_void;
 
 const AVANT: u8 = 0;

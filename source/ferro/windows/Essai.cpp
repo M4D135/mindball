@@ -9,6 +9,7 @@
 // Exerce les commandes et les poses de l'hôte sans fenêtre, pilote audio ni carte graphique.
 #include "Poses.hpp"
 #include "../VerreUI.hpp"
+#include "../Traversees.hpp"
 #include "../OptiqueEcran.hpp"
 #include "../essai/trip/DessinRencontre.hpp"
 #include <cassert>
@@ -46,6 +47,51 @@ static void verifierVitresTrip(){
 
 // Même géométrie à la lecture des packs et au contact. Vérifie aussi les
 // alias et la casse des anciens noms dans le passage du C++ à Rust.
+// Les mêmes découpes sont lues dès l'entrée, puis lors du rebond latéral.
+static void verifierTraverseesTrip(){
+    using namespace traversee;
+    assert(trip_origine(41.,40.,200.,false,128,false)==131);
+    assert(trip_origine(201.,40.,200.,true,0,true)==130);
+    assert(trip_origine(200.,40.,200.,true,0,true)==1);
+    Impact choc{292.,1250.f,2,true,false,false,true,false,false,false,true};
+    auto d=trip_impact_obstacle(choc);
+    assert(d.touche&&!d.perce&&!d.brise&&d.vies==1&&d.etat==255);
+    choc.revient=true;
+    d=trip_impact_obstacle(choc);
+    assert(d.perce&&d.brise&&d.vies==0&&d.etat==2);
+    choc.extra=true;
+    assert(trip_impact_obstacle(choc).etat==255);
+    choc.boss=true;
+    assert(!trip_impact_obstacle(choc).perce);
+
+    const Trajet trajet{{0.,0.},{0.,0.},510.,590.,{320.,440.},0,1,true,false};
+    Cible cible{600.,800.,{360.f,480.f},false,0,false};
+    assert(trip_porte(trajet,cible,nullptr,0).touche);
+    cible.cassable=true;
+    assert(!trip_porte(trajet,cible,nullptr,0).touche);
+    FRicocheyObstacleData bloc;
+    assert(trip_bloc(trajet,cible,obstacle_trip::donnees(bloc,0),0.f,false).touche);
+
+    TArray<FRicocheyHoleData> trous;
+    FRicocheyHoleData h;
+    h.Width=h.Height=200;h.Mode="slider";h.Axis="x";h.Amplitude=48;h.Period=4;
+    trous.Add(h);
+    const cordes::Decoupes un(trous);
+    assert(!trip_porte(trajet,cible,un.data(),un.n).touche);
+    Bord b{{0.,0.},{.75,.5},{.6,.4},{.1,.2},{320.,440.},{360.f,480.f},{0.f,1.f}};
+    assert(trip_bord(b,un.data(),un.n));
+    assert(b.arrivee.X==48./320. && b.arrivee.Y==0. && b.vitesse.X==-.6 && b.vitesse.Y==-.4);
+    assert(b.effet.X==0. && b.effet.Y==0.);
+    // La cinquième découpe (hors des quatre emplacements locaux) ouvre le chemin.
+    for(int i=1;i<4;++i)trous.Add(h);
+    h.Mode="fixed";h.X=240;h.Y=-220;
+    trous.Add(h);
+    const cordes::Decoupes cinq(trous);
+    b.arrivee={.75,.5};
+    assert(trip_libre({240.,-220.},b.monde,1.f,cinq.data(),cinq.n));
+    assert(!trip_bord(b,cinq.data(),cinq.n) && b.arrivee.X==.75 && b.arrivee.Y==.5);
+}
+
 static void verifierPassagesTrip(){
     using Pack=FRicocheyLevelPack;
     const FVector2D monde{360.,480.};
@@ -253,6 +299,7 @@ int main(int argc,char** argv){
     verifierRebondsTrip();
     verifierVitresTrip();
     verifierPassagesTrip();
+    verifierTraverseesTrip();
     using namespace tripwin;
     namespace av=avertissement;
     if(argc!=2&&argc!=3)return 2;

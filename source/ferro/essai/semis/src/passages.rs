@@ -8,8 +8,8 @@ use std::f32::consts::TAU;
 #[derive(Default, Clone, Copy)]
 #[repr(C)]
 pub struct Ouverture {
-    x: f32,
-    y: f32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
     largeur: f32,
     hauteur: f32,
     amplitude: f32,

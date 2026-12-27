@@ -44,6 +44,25 @@ const _: () = {
     assert!(size_of::<Sortie>() == 56 && offset_of!(Sortie, temps) == 48);
 };
 
+#[cfg(test)]
+impl Trou {
+    pub(crate) fn exemple(x: f32, amplitude: f32) -> Self {
+        Self {
+            source: Ouverture {
+                x,
+                amplitude,
+                largeur: 200.,
+                hauteur: 200.,
+                axe: super::HORIZONTAL,
+                mode: super::GLISSIERE,
+                periode: 4.,
+                ..Ouverture::default()
+            },
+            ..Self::default()
+        }
+    }
+}
+
 const PAS_TEMPS: f64 = 1.0 / 120.0;
 
 /// Convertit un pointeur et un nombre en tranche de trous.
@@ -53,7 +72,7 @@ const PAS_TEMPS: f64 = 1.0 / 120.0;
 /// Si `n` est différent de zéro, `trous` doit pointer sur `n` valeurs
 /// `Trou` valides, alignées et lisibles pendant la durée `'a`. Si `n`
 /// vaut zéro, `trous` peut être nul.
-unsafe fn tranche_trous<'a>(trous: *const Trou, n: usize) -> &'a [Trou] {
+pub(crate) unsafe fn tranche_trous<'a>(trous: *const Trou, n: usize) -> &'a [Trou] {
     if n == 0 {
         return &[];
     }
@@ -90,20 +109,27 @@ fn coin(trou: &Trou, ouverture: &Ouverture) -> f32 {
     }
 }
 
-fn admet(trou: &Trou, point: [f64; 2], monde: [f32; 2], temps: f32, rayon: f32) -> bool {
-    let mut ouverture = trou.source;
-    let rotation = ouverture.rotation;
-    trip_ouverture(&mut ouverture, monde[0], monde[1], temps);
+pub(crate) fn position(trou: &Trou, monde: [f32; 2], temps: f32) -> Ouverture {
+    let mut o = trou.source;
+    trip_ouverture(&mut o, monde[0], monde[1], temps);
+    o
+}
+
+pub(crate) fn admet_position(trou: &Trou, o: &Ouverture, point: [f64; 2], rayon: f32) -> bool {
     trip_admet(
         trou.forme,
-        ouverture.largeur,
-        ouverture.hauteur,
-        coin(trou, &ouverture),
-        rotation,
-        (point[0] - f64::from(ouverture.x)) as f32,
-        (point[1] - f64::from(ouverture.y)) as f32,
+        o.largeur,
+        o.hauteur,
+        coin(trou, o),
+        o.rotation,
+        (point[0] - f64::from(o.x)) as f32,
+        (point[1] - f64::from(o.y)) as f32,
         rayon,
     )
+}
+
+pub(crate) fn admet(trou: &Trou, point: [f64; 2], monde: [f32; 2], temps: f32, rayon: f32) -> bool {
+    admet_position(trou, &position(trou, monde, temps), point, rayon)
 }
 
 fn admet_corde(c: &Corde, trou: &Trou, fraction: f64) -> bool {

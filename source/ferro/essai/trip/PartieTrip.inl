@@ -264,23 +264,14 @@ void Partie::bordsOuvertureTrip(const FRicocheySimulationState& avant)
             if(g.Holes.IsEmpty())continue;
             const double face=origine+g.Z-BallRadius,dos=origine+g.Z+std::clamp(g.Thickness,40.f,700.f)+BallRadius;
             if(z0<=face||z0>=dos||z1<=face||z1>=dos)continue;
-            const FVector2D p0{avant.Ball.X*w,-avant.Ball.Y*h},p1{b.Ball.X*w,-b.Ball.Y*h};
-            const float t0=float(avant.Tick*dt),t1=float(b.Tick*dt);
-            if(BallFitsOpening(g,p1,t1,m))return;
-            for(const auto& trou:g.Holes){
-                const auto ici=FRicocheyLevelPack::EffectiveOpening(trou,t0,m),la=FRicocheyLevelPack::EffectiveOpening(trou,t1,m);
-                if(!FRicocheyLevelPack::OpeningAdmits(ici,p0,BallRadius))continue;
-                const auto tient=[&](const FVector2D& q){return FRicocheyLevelPack::OpeningAdmits(la,q,BallRadius);};
-                const FVector2D base{p0.X+la.X-ici.X,p0.Y+la.Y-ici.Y}; // où l'ouverture l'a emportée
-                if(!tient(base))return;
-                const FVector2D cx{p1.X,base.Y},cy{base.X,p1.Y};
-                const bool garderX=tient(cx),garderY=!garderX&&tient(cy);
-                const auto q=garderX?cx:garderY?cy:base;
-                if(!garderX){b.BallVelocity.X=-b.BallVelocity.X;b.BallSpin.X=0;}
-                if(!garderY){b.BallVelocity.Y=-b.BallVelocity.Y;b.BallSpin.Y=0;}
-                b.Ball=FVector2D(FMath::Clamp(q.X/w,-.92,.92),FMath::Clamp(-q.Y/h,-.78,.78));
-                Simulation.RegisterGateHit(false); // le son du choc
-                return;
+            const cordes::Decoupes trous(g.Holes);
+            traversee::Bord bord{avant.Ball,b.Ball,b.BallVelocity,b.BallSpin,{w,h},
+                                  {float(m.X),float(m.Y)},{float(avant.Tick*dt),float(b.Tick*dt)}};
+            if(traversee::trip_bord(bord,trous.data(),trous.n)){
+                b.Ball=bord.arrivee;
+                b.BallVelocity=bord.vitesse;
+                b.BallSpin=bord.effet;
+                Simulation.RegisterGateHit(false);
             }
             return;
         }

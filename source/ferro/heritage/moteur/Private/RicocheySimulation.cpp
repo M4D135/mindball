@@ -177,6 +177,13 @@ void FRicocheySimulation::raccorderVitesseVirage(bool entrer)
     for(auto& extra:State.ExtraBalls)extra.BallVelocity=extra.BallVelocity*facteur;
 }
 #endif
+#ifdef RICOCHEY_TRIP
+namespace physique {
+using Route=FRicocheySimulation::RouteTrip;
+static_assert(sizeof(Route)==24 && offsetof(Route,sens)==16);
+extern "C" int32 trip_vol_courbe(FVector2D&,FVector2D&,float&,float&,FVector2D&,const Pas&,const Route&);
+}
+#endif
 void FRicocheySimulation::StepBallPhysics(
     FVector2D& Ball,
     FVector2D& BallVelocity,
@@ -216,6 +223,12 @@ void FRicocheySimulation::StepBallPhysics(
                                  Dt,State.Speed,Trip.rythme,Trip.actif,State.ExtraBalls.IsEmpty()};
 #else
         const physique::Pas pas{WorldHalfExtents,0.,Dt,State.Speed,1.f,false,State.ExtraBalls.IsEmpty()};
+#endif
+#ifdef RICOCHEY_TRIP
+        if(Trip.actif&&Trip.route.sens){
+            AxesMur=physique::trip_vol_courbe(Ball,BallVelocity,BallDepth,BallDepthVelocity,BallSpin,pas,Trip.route);
+            profondeurChoc=BallDepth;
+        }else
 #endif
         AxesMur=physique::trip_vol(Ball,BallVelocity,BallDepth,BallDepthVelocity,BallSpin,pas);
 #ifdef RICOCHEY_VOYAGE_VIRAGE
@@ -574,7 +587,12 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 #else
         constexpr bool enVirage=false;
 #endif
-        physique::trip_inflechir(State.BallVelocity,State.RandomState,enVirage);
+#ifdef RICOCHEY_TRIP
+        const bool enCourbe=Trip.actif&&Trip.route.contient(State.Travel+State.BallDepth);
+#else
+        constexpr bool enCourbe=false;
+#endif
+        physique::trip_inflechir(State.BallVelocity,State.RandomState,enVirage||enCourbe);
     }
     // L'ancienne formule relationnelle max(travel+bounces*50+stage*1000) est
     // remplacee par le score de distance exact de l'oracle (plus haut).

@@ -86,17 +86,9 @@ fn echelle(demi: f64) -> f32 {
     (demi as f32 - RAYON).max(RAYON)
 }
 
-/// Renvoie le masque des axes touchés. Un coin vaut un seul choc.
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_vol(
-    b: &mut Vecteur,
-    v: &mut Vecteur,
-    z: &mut f32,
-    vz: f32,
-    effet: &mut Vecteur,
-    p: &Pas,
-) -> i32 {
-    let dt_boule = if p.actif { p.dt * p.rythme } else { p.dt };
+mod virage;
+
+fn appliquer_effet(v: &mut Vecteur, effet: &mut Vecteur, p: &Pas, dt_boule: f32) {
     if !presque_zero(effet) {
         v.x = derive(v.x, effet.x, p.monde.x, dt_boule);
         v.y = derive(v.y, effet.y, p.monde.y, dt_boule);
@@ -110,6 +102,49 @@ pub extern "C" fn trip_vol(
     } else {
         *effet = Vecteur::default();
     }
+}
+
+fn depart_retour(z: &mut f32, vz: f32, p: &Pas) {
+    // La face d'une porte qui rejoint la vitre peut ramener la profondeur à
+    // zéro au pas même du renvoi. Reprendre le jeu de 1 cm du service :
+    // le temps minimal de retour reste applicable à ce contact simultané.
+    if p.actif && p.seule && vz < 0. && *z == 0. && p.depuis_renvoi * PAS_FIXE < 0.315 {
+        *z = 1.;
+    }
+}
+
+fn profondeur_libre(z: f32, vz: f32, p: &Pas, dt_boule: f32) -> f32 {
+    let mut pas: f32 = vz * dt_boule - portage(p.vitesse) * p.dt;
+    if vz > 0.0f32 {
+        pas = pas.max(90_f32.min(vz) * p.dt);
+    }
+    if vz < 0.0f32 {
+        // En pleine ruée, une même paroi ne peut pas renvoyer la
+        // boule à chaque pas. Préserver le délai des renvois courts.
+        pas = pas.min(-(p.vitesse + 60.) * p.dt);
+        if p.seule && z > 0.0f32 {
+            let reste: f64 = 0.315f64 - p.depuis_renvoi * PAS_FIXE;
+            if reste > (p.dt as f64) {
+                pas = pas.max(-z * ((f64::from(p.dt) / reste) as f32));
+            }
+        }
+    }
+    pas_libre(z, pas)
+}
+
+/// Renvoie le masque des axes touchés. Un coin vaut un seul choc.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_vol(
+    b: &mut Vecteur,
+    v: &mut Vecteur,
+    z: &mut f32,
+    vz: f32,
+    effet: &mut Vecteur,
+    p: &Pas,
+) -> i32 {
+    depart_retour(z, vz, p);
+    let dt_boule = if p.actif { p.dt * p.rythme } else { p.dt };
+    appliquer_effet(v, effet, p, dt_boule);
     let vitesse_base = if p.actif {
         p.vitesse.min(500.)
     } else {
@@ -123,22 +158,7 @@ pub extern "C" fn trip_vol(
     let y = rebond(&mut b.y, &mut v.y, 0.78);
     let axes = i32::from(x) | (i32::from(y) << 1);
     if p.actif {
-        let mut pas: f32 = vz * dt_boule - portage(p.vitesse) * p.dt;
-        if vz > 0.0f32 {
-            pas = pas.max(90_f32.min(vz) * p.dt);
-        }
-        if vz < 0.0f32 {
-            // En pleine ruée, une même paroi ne peut pas renvoyer la
-            // boule à chaque pas. Préserver le délai des renvois courts.
-            pas = pas.min(-(p.vitesse + 60.) * p.dt);
-            if p.seule && *z > 0.0f32 {
-                let reste: f64 = 0.315f64 - p.depuis_renvoi * PAS_FIXE;
-                if reste > (p.dt as f64) {
-                    pas = pas.max(-*z * ((f64::from(p.dt) / reste) as f32));
-                }
-            }
-        }
-        *z += pas_libre(*z, pas);
+        *z += profondeur_libre(*z, vz, p, dt_boule);
         return axes;
     }
     *z += (vz - p.vitesse) * p.dt;

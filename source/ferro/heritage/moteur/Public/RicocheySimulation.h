@@ -287,7 +287,17 @@ public:
 #ifdef RICOCHEY_TRIP
     // Essai « Trip ». La partie lit trip::courant() et pose ces lois ;
     // la simulation les applique. Tout est neutre tant que « actif » est faux.
+    struct RouteTrip {
+        double avant=0.;
+        float debut=0.f,suite=0.f;
+        unsigned sens=0;
+        bool contient(double z) const {
+            return (debut>0.f&&z>=debut&&z<=debut+1600.) ||
+                   (suite>0.f&&z>=suite&&z<=suite+1600.);
+        }
+    };
     struct LoisTrip {
+        RouteTrip route;
         bool actif = false;       // ni vies ni chronomètre ; un raté attend puis rend une boule
         float rythme = 1.0f;      // allure de la boule (trip::facteurBoule), tant que la loi dure
         int32 vitres = 1;         // 1, 2 (miroir gauche-droite) ou 4 (et haut-bas)

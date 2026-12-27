@@ -16,6 +16,10 @@
 #include <vector>
 
 namespace jeutrip {
+// Même départ pour le décor, la physique et l’aperçu de la section suivante.
+inline float debutCourbe(float span){
+    return span<2550.f?0.f:std::clamp(.31f*span,650.f,span-1900.f);
+}
 
 // --- Réglages de l'essai, tous au même endroit. ---
 inline constexpr std::uint64_t kGraine = 20261222ULL; // le couloir des essais : le même à chaque fois, on peut comparer

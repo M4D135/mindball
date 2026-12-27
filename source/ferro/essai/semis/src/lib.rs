@@ -6,6 +6,7 @@
 pub mod bareme;
 pub mod bonus;
 pub mod commandes;
+mod couloir;
 pub mod effets;
 pub mod frappe;
 pub mod geometrie;

@@ -541,14 +541,14 @@ struct Scene {
         // Une abscisse curviligne en cm pour tout le secteur, parois, sas,
         // billes et vitre. Garder la vue axiale des salles et du mode Confort.
         if(jeu.enTrip()&&!confort&&!jeu.jeuTrip().aventure.occupe()&&!trip::horsJeu(trip::courant())){
-            const auto depart=[](float span){return std::clamp(.31f*span,650.f,std::max(650.f,span-1900.f));};
-            float debut=depart(s.Span),portee=s.Span;
+            float debut=jeutrip::debutCourbe(s.Span);
             auto rang=jeu.sectionTripAtteinte();
-            if(vue.oeil.z>=debut+1600.f)if(auto* apres=jeu.suivant()){
-                portee=apres->Span;debut=s.Span+depart(portee);++rang;
+            if(debut==0.f||vue.oeil.z>=debut+1600.f)if(auto* apres=jeu.suivant()){
+                const float prochain=jeutrip::debutCourbe(apres->Span);
+                debut=prochain==0.f?0.f:s.Span+prochain;++rang;
             }
             const float approche=std::clamp((4400.f-debut+vue.oeil.z)/2050.f,0.f,1.f);
-            if(portee>=2550.f&&approche>0.f&&vue.oeil.z<debut+1600.f){
+            if(debut>0.f&&approche>0.f&&vue.oeil.z<debut+1600.f){
                 vue.oeil.w=debut;
                 // 10,20,30,40 choisissent l'axe. La fraction raccorde l'aperçu.
                 vue.monde.w=10.f*float(1+(rang%4))+approche*approche*(3.f-2.f*approche);

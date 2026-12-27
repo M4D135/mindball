@@ -152,6 +152,14 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
         Trip.ruee>0.f, Trip.aventure.occupe(), jeutrip::enConfort(), s.bBallStuck,
         Trip.lancee, commandes.bAdvance, commandes.bBoost, commandes.bLaunch, 0.f, 0.f, 0.f, 0.f, 0
     };
+    lois.route={};
+    if(!jeutrip::enConfort()&&!Trip.aventure.occupe()&&!trip::horsJeu(e)){
+        const auto* apres=suivant();
+        const float span=stage().Span;
+        const float prochain=apres?jeutrip::debutCourbe(apres->Span):0.f;
+        lois.route={s.Travel,jeutrip::debutCourbe(span),prochain>0.f?span+prochain:0.f,
+                    unsigned(1+PositionInfini%4)};
+    }
     trip::trip_conduire(e,c);
     Trip.vitesse=lois.vitesse=c.allure;
     lois.rythme=c.rythme*(jeutrip::difficulte==0?.86f:jeutrip::difficulte==2?1.12f:1.f);

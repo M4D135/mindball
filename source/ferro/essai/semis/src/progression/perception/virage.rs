@@ -1,39 +1,7 @@
-//! Vue tangentielle des deux arcs du couloir. Le plan de chaque section
-//! reste droit dans la simulation. Seule sa projection tourne à l'écran.
+//! Vue du rail depuis la tangente de la caméra.
 use super::piste::lerp;
 use super::projection::Vue;
-
-#[derive(Clone, Copy)]
-pub(super) struct Repere {
-    x: f64,
-    z: f64,
-    cos: f64,
-    sin: f64,
-}
-
-impl Repere {
-    // Même construction en double précision que viragevoyage::pose.
-    fn nouveau(s: f64, rayon: f64) -> Self {
-        let u = s.min(1600. - s).clamp(0., 800.);
-        let (sin, cos) = (u / rayon).sin_cos();
-        let mut x = rayon * (1. - cos);
-        let mut z = rayon * sin;
-        if s > 800. {
-            let (sd, cd) = (800. / rayon).sin_cos();
-            x = rayon * (1. - cd) * 2. - x;
-            z = rayon * sd * 2. - z;
-        }
-        z += s - s.clamp(0., 1600.);
-        Self { x, z, cos, sin }
-    }
-
-    fn monde(self, u: f32) -> (f64, f64) {
-        (
-            self.x + self.cos * f64::from(u),
-            self.z - self.sin * f64::from(u),
-        )
-    }
-}
+use crate::couloir::{R, Repere};
 
 pub(super) struct Courbe<'a> {
     vue: &'a Vue,
@@ -51,7 +19,7 @@ impl<'a> Courbe<'a> {
         let (gain, rayon) = if sens == 0 {
             (1., 4800.)
         } else {
-            (vue.monde[3] - sens as f32 * 10., 2750.)
+            (vue.monde[3] - sens as f32 * 10., R)
         };
         let axe = match sens {
             ..=1 => (1., 0.),

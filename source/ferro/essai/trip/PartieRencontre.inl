@@ -74,6 +74,7 @@ void Partie::apresRencontreTrip()
     auto& t=Trip;auto& a=t.aventure;auto& e=trip::courant();auto& b=Simulation.etatEssai();auto& lois=Simulation.loisTrip();
     const auto m=monde();
     const float w=float(std::max(40.,m.X-BallRadius)),h=float(std::max(40.,m.Y-BallRadius)),demi=demiRaquette();
+    auto& programme=a.programme;
     const bool enArene=a.occupe();
     const float plan=float(b.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const rencontre::Monde mo{float(m.X),float(m.Y),BallRadius*a.reglages.boule};
@@ -123,7 +124,11 @@ void Partie::apresRencontreTrip()
         a.minuteVue=minute;
         if(a.code&&e.genre!=G::Aucun&&!a.occupe()){ // le code : trois souffles, et un jeton tout de suite
             a.code=false;
-            if(trouver(secret::Code)){a.bonus.souffles+=3;if(e.genre!=G::Enfer&&e.gardien==trip::Gardien::Attendu){if(a.salle<0||a.jeton>1e8f)a.salle=salleDe(a.jouees,a.bonus.hasard());a.jeton=1.5f;a.essais=0;}}
+            if(trouver(secret::Code)){
+                a.bonus.souffles+=3;
+                if(e.genre!=G::Enfer&&e.gardien==trip::Gardien::Attendu)
+                    trip_jeton_secret(&programme,&a.bonus.tirage,fichesDisponibles());
+            }
         }
     }
     // Un trip commence : on sait déjà quel gardien l'attend, son dessin a tout le trip pour se préparer.
@@ -133,36 +138,41 @@ void Partie::apresRencontreTrip()
         {auto& l=livre();
          if(!nuit::decouvert(l,e.genre,e.variante))++a.neufs;
          nuit::decouvrir(l,e.genre,e.variante);if(const int mi=nuit::minutes(a.laNuit);mi>0)l.record=std::max(l.record,mi);ecrireLivre(a.robot);}
-        const int p=int(trip::produit(e.genre,e.variante));
-        static const char* force=std::getenv("TRIP_GARDIEN"); // essais : toujours celui-là
-        a.quoi=force?std::atoi(force):gardienDe(trip::Produit(p),e.variante,a.dernier[size_t(p)],a.bonus.hasard());
-        if(a.quoi>=0)a.dernier[size_t(p)]=a.quoi;
-        // Un trip sur trois environ passe sans jeton ; jamais de salle d'arcade au fond d'un bad trip.
-        static const char* salle=std::getenv("TRIP_SALLE"); // essais : toujours celle-là, tout de suite
-        ++a.trips;a.essais=0;a.salle=e.genre==G::Enfer?-1:salle?std::atoi(salle):a.trips%3!=1?salleDe(a.jouees,a.bonus.hasard()):-1;
-        a.jeton=a.salle<0||!rencontre::fiche(a.salle)?1e9f:salle?3.f:13.f+9.f*a.bonus.hasard();
+        static const char* force=std::getenv("TRIP_GARDIEN"); // essais
+        static const char* salle=std::getenv("TRIP_SALLE");
+        const Debut debut{fichesDisponibles(),int(trip::produit(e.genre,e.variante)),e.variante,
+                          force?std::atoi(force):0,salle?std::atoi(salle):0,
+                          e.genre==G::Enfer,force!=nullptr,salle!=nullptr};
+        trip_programmer(&programme,&a.bonus.tirage,&debut);
     }
     const auto ouvrirSalle=[&](const rencontre::Fiche& f){
-        a.jouees|=1u<<unsigned(a.salle-rencontre::kPremiereSalle);a.jeton=1e9f;++a.salles;e.gardien=trip::Gardien::La;
-        rencontre::commencer(a.boss,a.salle,f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*40503u+977u),mo);
-        a.boss.force=a.reglages.force;rencontre::aider(a.boss,a.aide);a.dire(Aventure::Jeton,a.salle);a.deuxieme=2.4f;
+        trip_salle_ouverte(&programme);
+        ++a.salles;e.gardien=trip::Gardien::La;
+        rencontre::commencer(a.boss,programme.salle,f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*40503u+977u),mo);
+        a.boss.force=a.reglages.force;rencontre::aider(a.boss,a.aide);a.dire(Aventure::Jeton,programme.salle);a.deuxieme=2.4f;
         t.ouvrir=true;t.ouverture=1.f;t.ruee=0.f;t.anneaux={};t.guirlande=0;t.refermer=-1.f;
         signaler(Signal::Rencontre,D::Paru,0,0,true);
     };
     // Le jeton : il passe lentement ; l'attraper ouvre la salle. Manqué, il repasse deux fois.
-    if(a.salle>=0&&!a.occupe()&&!trip::horsJeu(e)&&e.phase==P::Montee&&e.gardien==trip::Gardien::Attendu&&e.niveau>1.2f&&a.essais<3&&(a.jeton-=dt)<=0.f){
-        a.jeton=13.f;++a.essais;
+    if(!a.occupe()&&!trip::horsJeu(e)&&e.phase==P::Montee&&e.gardien==trip::Gardien::Attendu
+       &&trip_jeton_passe(&programme,e.niveau,dt)){
         static const char* direct=std::getenv("TRIP_JETON"); // essais, TRIP_JETON=non : la salle s'ouvre sans lui
-        if(direct&&*direct=='n'&&rencontre::fiche(a.salle))ouvrirSalle(*rencontre::fiche(a.salle));
-        else if(auto* c=a.butin.creer(bt::kJeton,(a.bonus.hasard()<.5f?-1.f:1.f)*(60.f+150.f*a.bonus.hasard()),-60.f+120.f*a.bonus.hasard(),1500,50,50,50)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-400.f;c->finit=.5f;signaler(Signal::Butin,24,c->x,c->y);}
+        if(direct&&*direct=='n'&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
+        else{
+            const auto pos=trip_position_jeton(&a.bonus.tirage);
+            if(auto* c=a.butin.creer(bt::kJeton,pos.x,pos.y,1500,50,50,50)){
+                c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-400.f;c->finit=.5f;
+                signaler(Signal::Butin,24,c->x,c->y);
+            }
+        }
     }
     // Le gardien paraît au sommet du trip : les murs s'ouvrent, les anneaux et les lancées s'arrêtent.
     if(e.gardien==trip::Gardien::La&&!a.occupe()&&a.boss.phase!=R::Fini){
-        const auto* f=a.quoi>=0?rencontre::fiche(a.quoi):nullptr;
+        const auto* f=programme.quoi>=0?rencontre::fiche(programme.quoi):nullptr;
         if(!f)e.gardien=trip::Gardien::Fait;
         else{
-            rencontre::commencer(a.boss,a.quoi,*f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*2654435761u),mo);
-            a.boss.force=a.reglages.force;rencontre::aider(a.boss,a.aide);++a.venus;a.dire(Aventure::Paru,a.quoi);a.deuxieme=2.4f;
+            rencontre::commencer(a.boss,programme.quoi,*f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*2654435761u),mo);
+            a.boss.force=a.reglages.force;rencontre::aider(a.boss,a.aide);++a.venus;a.dire(Aventure::Paru,programme.quoi);a.deuxieme=2.4f;
             t.ouvrir=true;t.ouverture=1.f;t.ruee=0.f;t.anneaux={};t.guirlande=0;t.refermer=-1.f;
             signaler(Signal::Rencontre,D::Paru,0,0,true);
         }
@@ -244,7 +254,7 @@ void Partie::apresRencontreTrip()
     for(const auto& d:a.butin.dits){
         if(d.sorte!=D::Prise)continue;
         if(d.genre==bt::kJeton){
-            const auto* f=a.salle>=0?rencontre::fiche(a.salle):nullptr;bonus::payer(a.bonus,3);signaler(Signal::Butin,25,d.x,d.y);
+            const auto* f=programme.salle>=0?rencontre::fiche(programme.salle):nullptr;bonus::payer(a.bonus,3);signaler(Signal::Butin,25,d.x,d.y);
             if(!f||a.occupe()||e.gardien!=trip::Gardien::Attendu)continue;
             ouvrirSalle(*f);
         }

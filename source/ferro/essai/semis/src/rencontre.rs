@@ -2,6 +2,8 @@
 //! Les positions sont en centimètres, avec Y orienté vers le bas.
 //! La fiche du gardien applique les effets entre chaque prise.
 
+pub mod programme;
+
 const NB_CIBLES: usize = 56;
 const K_COTE_X: f32 = 520.0;
 const K_COTE_Y: f32 = 340.0;

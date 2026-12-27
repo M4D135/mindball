@@ -84,7 +84,7 @@ public:
     void dessiner(ID3D11DeviceContext* ctx,const scene::Scene& sc,const Partie& jeu,bool confort,unsigned hauteur){
         if(!jeu.enTrip())return;
         const auto& a=jeu.jeuTrip().aventure;
-        if(anticiper){annoncer(a.quoi);annoncer(a.salle);}
+        if(anticiper){annoncer(a.programme.quoi);annoncer(a.programme.salle);}
         jeutrip::projeterRencontres(jeu,sc,confort,float(hauteur),[&](const rencontre::Rencontre& r,rencontre::SceneVue s,float plan){
             rencontre::CiblesVue t{};
             const int n=rencontre::preparerCibles(r,s,0,0,plan,t);

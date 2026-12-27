@@ -1,5 +1,6 @@
 // Chaque rencontre, jouée par une main simulée : elle se gagne, elle se perd, rien ne sort du couloir, tout est reproductible.
 #include "MainSimulee.hpp"
+#include "../RencontreTrip.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -77,7 +78,34 @@ static void tirsDesGardiens() {
         }
     }
 }
+// Passer un cycle complet par l'interface native, y compris le retour
+// d'une position par valeur (conventions d'appel ARM64 et x86-64).
+static void programmeDesRencontres() {
+    using namespace jeutrip;
+    Programme p;
+    std::uint32_t graine = 17;
+    const Debut d{(1u << 18) | (1u << 8) | (1u << 17), int(trip::Produit::Datura), 1, 0, 0, false, false, false};
+    trip_programmer(&p, &graine, &d);
+    VRAI(p.quoi == 18 && p.dernier[4] == 18 && p.salle == -1 && p.trips == 1);
+    trip_programmer(&p, &graine, &d);
+    VRAI(p.salle == 17 && p.jeton >= 13.f && p.jeton <= 22.f && p.essais == 0);
+    trip_jeton_secret(&p, &graine, d.fiches);
+    VRAI(!trip_jeton_passe(&p, 1.2f, 4.f) && p.jeton == 1.5f);
+    VRAI(trip_jeton_passe(&p, 2.f, 1.5f) && p.essais == 1 && p.jeton == 13.f);
+    bonus::Etat temoin;
+    temoin.tirage = graine;
+    const float cote = temoin.hasard() < .5f ? -1.f : 1.f;
+    const float x = cote * (60.f + 150.f * temoin.hasard());
+    const float y = -60.f + 120.f * temoin.hasard();
+    const auto pos = trip_position_jeton(&graine);
+    VRAI(graine == temoin.tirage && pos.x == x && pos.y == y);
+    trip_salle_ouverte(&p);
+    VRAI(p.jouees == 128 && p.jeton == 1e9f);
+    trip_programmer(&p, &graine, &d);
+    VRAI(p.salle == 17 && p.jouees == 0 && p.essais == 0);
+}
 int main(int n, char** a) {
+    programmeDesRencontres();
     tirsDesGardiens();
     derniersInstants();
     // Le pilote et le moteur des rencontres doivent partager les mêmes limites.

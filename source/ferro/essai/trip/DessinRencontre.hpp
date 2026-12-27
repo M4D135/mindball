@@ -71,7 +71,7 @@ void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, float 
 template <class Scene> void dessinerRencontres(id<MTLRenderCommandEncoder> enc, id<MTLDepthStencilState> ecrit, const Partie& jeu, const Scene& sc, bool confort, float hauteurPixels) {
     if (!jeu.enTrip()) return;
     const auto& a = jeu.jeuTrip().aventure; auto& d = rencontre::dessins();
-    d.preparer(rencontre::kButin); d.preparer(a.quoi); d.preparer(a.salle);
+    d.preparer(rencontre::kButin); d.preparer(a.programme.quoi); d.preparer(a.programme.salle);
     projeterRencontres(jeu, sc, confort, hauteurPixels, [&](const rencontre::Rencontre& r, rencontre::SceneVue s, float plan) {
         [enc setDepthStencilState:ecrit]; [enc setCullMode:MTLCullModeNone];
         d.dessiner(enc, r, s, 0, 0, plan);

@@ -7,6 +7,7 @@
 #include "Trip.hpp"
 #include "rencontres/Toutes.hpp"
 #include <array>
+#include <cstddef>
 #include <initializer_list>
 #include <vector>
 
@@ -21,15 +22,45 @@ inline constexpr int kSoufflesMax = 6;
 inline constexpr int kEclatsHeure = 42;                             // ce que rapporte l'heure pile
 inline constexpr float kCoeur = .75f;                               // s : le cercle d'un renvoi plein cœur
 
+// Le tirage dépend des fiches effectivement compilées. Le masque garde les
+// numéros du carnet, même si une fiche manque entre deux rencontres.
+inline std::uint32_t fichesDisponibles() {
+    static const auto masque = [] {
+        std::uint32_t bits = 0;
+        for (int i = 0; i < rencontre::kNombre; ++i)
+            if (rencontre::fiche(i)) bits |= 1u << i;
+        return bits;
+    }();
+    return masque;
+}
+
+struct Programme {
+    int quoi = -1;
+    std::array<int, 5> dernier{-1, -1, -1, -1, -1}; // par produit
+    int salle = -1, essais = 0, trips = 0;
+    std::uint32_t jouees = 0;
+    float jeton = 1e9f; // secondes avant le prochain passage
+};
+struct PositionJeton { float x, y; };
+static_assert(sizeof(PositionJeton) == 8);
+struct Debut {
+    std::uint32_t fiches;
+    int produit, variante, gardien, salle;
+    bool enfer, forcerGardien, forcerSalle;
+};
+static_assert(sizeof(Programme) == 44 && offsetof(Programme, salle) == 24 && offsetof(Programme, jeton) == 40);
+static_assert(sizeof(Debut) == 24 && offsetof(Debut, enfer) == 20);
+static_assert(rencontre::kNombre == 20 && rencontre::kPremiereSalle == 10 && rencontre::kSalles == 8);
+static_assert(int(trip::Produit::Buvard) == 0 && int(trip::Produit::Champignons) == 1
+              && int(trip::Produit::Neon) == 2 && int(trip::Produit::Herbe) == 3 && int(trip::Produit::Datura) == 4);
+
 struct Aventure {
+    Programme programme;
     rencontre::Rencontre boss, butin;         // le gardien ou la salle ; ce qui flotte vers lui
     bonus::Etat bonus; bonus::Reglages reglages;
-    int salle = -1, essais = 0, trips = 0; unsigned jouees = 0; float jeton = 1e9f; // la salle d'arcade de ce trip, son jeton qui passe (s avant le prochain), celles déjà jouées
     int salles = 0, reussies = 0;             // pour le bilan
     nuit::Nuit laNuit; int recordAvant = -1; bool comptee = false; // l'heure, les souffles ; le record d'avant cette partie ; elle est écrite dans le livre
-    int quoi = -1;                            // le gardien de ce trip, choisi dès son début
     std::uint32_t trip = 0;                   // lequel : pour voir qu'un autre commence
-    std::array<int, 5> dernier{-1, -1, -1, -1, -1}; // par produit : le gardien de la dernière fois
     std::array<int, 2> offre{-1, -1}; float choix = -1; // les deux charmes proposés ; s depuis qu'ils sont là (négatif : aucun)
     float pause = 3, envers = 0, vitre = 1, deuxieme = 0; // s avant la prochaine trouvaille ; commandes à l'envers, 0..1 ; taille de la vitre, lissée ; s avant la prochaine boule jumelle
     int ribambelle = 0; float prochaineRibambelle = 0;
@@ -46,6 +77,12 @@ struct Aventure {
 };
 
 extern "C" {
+    int trip_gardien_de(std::uint32_t fiches, int produit, int variante, int dernier, float hasard);
+    void trip_programmer(Programme*, std::uint32_t* graine, const Debut*);
+    void trip_jeton_secret(Programme*, std::uint32_t* graine, std::uint32_t fiches);
+    bool trip_jeton_passe(Programme*, float niveau, float dt);
+    PositionJeton trip_position_jeton(std::uint32_t* graine);
+    void trip_salle_ouverte(Programme*);
     void trip_butin_avancer(rencontre::Cible*, const rencontre::Vitre*, float dt, float choix, int premier,
                             bool bouleArrive, bool plusRien, bool attire);
     bool trip_butin_piloter(const rencontre::Cible* boss, const rencontre::Cible* butin, bool actif,
@@ -103,27 +140,7 @@ inline const char* nomDelire(trip::Produit p, int d, nuit::Langue l) {
         {{"les ombres", "the shadows", "las sombras"}, {"les absences", "the blackouts", "las ausencias"}, {"la fièvre", "the fever", "la fiebre"}}};
     return n[size_t(p)][size_t(std::clamp(d, 0, 2))][size_t(l)];
 }
-// La prochaine salle d'arcade : jamais deux fois la même avant de les avoir toutes jouées.
-inline int salleDe(unsigned& jouees, float hasard) {
-    int n = 0, la[rencontre::kSalles]{};
-    for (int tour = 0; tour < 2 && !n; ++tour) { if (tour) jouees = 0; for (int i = 0; i < rencontre::kSalles; ++i) if (rencontre::fiche(rencontre::kPremiereSalle + i) && !(jouees >> i & 1u)) la[n++] = i; }
-    if (!n) return -1;
-    return rencontre::kPremiereSalle + la[std::min(n - 1, int(hasard * float(n)))];
-}
-// Les gardiens que ce produit peut réveiller, dans ce lieu. Ceux dont le fichier manque ne viennent pas.
 inline int gardienDe(trip::Produit p, int variante, int dernier, float hasard) {
-    std::array<int, 2> c{-1, -1};
-    switch (p) {
-        case trip::Produit::Buvard: c = {2, 3}; break;
-        case trip::Produit::Champignons: c = {4, 5}; break;
-        case trip::Produit::Neon: c = {6, 7}; break;
-        case trip::Produit::Herbe: c = {0, 1}; break;
-        case trip::Produit::Datura: c = {variante == 1 ? 18 : variante == 2 ? 9 : 8, 8}; break;
-    }
-    for (int& q : c) if (q >= 0 && !rencontre::fiche(q)) q = -1;
-    if (c[0] < 0 || c[0] == c[1]) return c[1];
-    if (c[1] < 0) return c[0];
-    if (p == trip::Produit::Datura) return c[0];
-    return dernier == c[0] ? c[1] : dernier == c[1] ? c[0] : c[hasard < .5f ? 0 : 1];
+    return trip_gardien_de(fichesDisponibles(), int(p), variante, dernier, hasard);
 }
 }

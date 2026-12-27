@@ -1,4 +1,4 @@
-"""Importer uniquement les ressources d'exécution de Trip depuis le même paquet Mac."""
+"""Importer uniquement les ressources d'exécution de Mindball depuis le même paquet Mac."""
 import plistlib
 import re
 import shutil
@@ -11,7 +11,7 @@ contenu = app / 'Contents'
 source = contenu / 'Resources'
 with (contenu / 'Info.plist').open('rb') as fichier:
     infos = plistlib.load(fichier)
-if infos['CFBundleIdentifier'] != 'fr.estrasse.ricochey.trip':
+if infos['CFBundleIdentifier'] != 'fr.estrasse.mindball':
     raise ValueError('Ce paquet ne correspond pas à Mindball.')
 v = infos['CFBundleShortVersionString'] + '.' + infos['CFBundleVersion']
 if not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', v):

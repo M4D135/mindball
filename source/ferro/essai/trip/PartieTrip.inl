@@ -67,7 +67,8 @@ bool Partie::demarrerTrip(bool encore)
     Boost=0;Victoire=false;PorteTouchee=ObstacleTouche=-1;ChocCoqueTick=OuvertureBossTick=0;
     ContactsVisuels.Reset();PoseForcee=false;
     Simulation.SetDifficulty(1);
-    Simulation.Reset("RICOCHEY-TRIP",ERicocheyRunMode::Infinite,Bareme);
+    // Graine de référence des replays, indépendante du titre du jeu.
+    Simulation.ResetFromSeed(0x691f2db9u,ERicocheyRunMode::Infinite,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     auto& lois=Simulation.loisTrip();
     lois={};lois.actif=true;lois.tenue=kTenueDepart;lois.palier=kPalier;

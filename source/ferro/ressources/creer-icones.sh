@@ -6,13 +6,13 @@ f="$(cd "$(dirname "$0")" && pwd)"
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 xcrun swift "$f/dessiner-icone.swift" "$d/PNG"
-mkdir "$d/Ricochey.iconset"
+mkdir "$d/Mindball.iconset"
 for n in 16 32 128 256 512; do
-    cp "$d/PNG/$n.png" "$d/Ricochey.iconset/icon_${n}x${n}.png"
-    cp "$d/PNG/$((n*2)).png" "$d/Ricochey.iconset/icon_${n}x${n}@2x.png"
+    cp "$d/PNG/$n.png" "$d/Mindball.iconset/icon_${n}x${n}.png"
+    cp "$d/PNG/$((n*2)).png" "$d/Mindball.iconset/icon_${n}x${n}@2x.png"
 done
-iconutil -c icns "$d/Ricochey.iconset" -o "$d/Ricochey.icns"
-python3 - "$d/PNG" "$d/Ricochey.ico" <<'PY'
+iconutil -c icns "$d/Mindball.iconset" -o "$d/Mindball.icns"
+python3 - "$d/PNG" "$d/Mindball.ico" <<'PY'
 from pathlib import Path
 import struct
 import sys
@@ -26,4 +26,5 @@ for n,data in zip(noms,donnees):
     offset+=len(data)
 Path(sys.argv[2]).write_bytes(en_tete+b''.join(donnees))
 PY
-cp "$d/Ricochey.icns" "$d/Ricochey.ico" "$f/"
+cp "$d/Mindball.icns" "$f/"
+cp "$d/Mindball.ico" "$f/../windows/"

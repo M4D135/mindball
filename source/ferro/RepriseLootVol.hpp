@@ -4,7 +4,7 @@
 // Format V3 indépendant de V1/V2. Le plan versionne uniquement la
 // collecte ; la graine et le placement de la campagne ne changent pas.
 namespace voyage::loot {
-inline constexpr std::string_view format="RICOCHEY-PRISME-LOOT/3\n";
+inline constexpr std::string_view format="MINDBALL-PRISME-LOOT/3\n";
 inline constexpr std::string_view fichier="Voyage-Prisme-Loot3.sauve";
 inline constexpr unsigned planBille=1;
 inline constexpr unsigned planBilleEtRaquette=2;

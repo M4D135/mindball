@@ -9,7 +9,7 @@
 
 Casse-briques en vue subjective. Un couloir, onze mondes et huit salles secrètes.
 
-**[Télécharger](https://github.com/M4D135/trip/releases)** · [La page du jeu](https://index.estrasse.fr/jeux/ricochey/)
+**[Télécharger](https://github.com/M4D135/trip/releases)**
 
 | | |
 | --- | --- |
@@ -35,7 +35,7 @@ Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’u
 
 **Windows x64** · Décompressez le dossier complet et lancez `Mindball.exe` en laissant `ressources` à côté. Le [guide Windows](source/ferro/windows/README.md) détaille les essais Direct3D 11 et la comparaison avec le rendu Mac.
 
-Les scores et le carnet restent sur votre ordinateur. Les sauvegardes se trouvent dans `~/Library/Application Support/Ricochey Trip` sur Mac et `%LOCALAPPDATA%\Ricochey Trip` sous Windows.
+Au premier lancement, Mindball crée son propre profil. Les réglages, les scores et le carnet restent sur votre ordinateur, dans `~/Library/Application Support/Mindball` sur Mac et `%LOCALAPPDATA%\Mindball` sous Windows.
 
 ## Construire
 

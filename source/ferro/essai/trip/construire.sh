@@ -61,7 +61,7 @@ xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S,-dead_strip "${objets
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox \
     -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/$nom"
 r="$app/Resources"
-cp "$f/ressources/"{Ricochey.icns,Pont-R01.jpg} "$r/"
+cp "$f/ressources/"{Mindball.icns,Pont-R01.jpg} "$r/"
 cp "$f/moteur/"{Jeu,Composition}.metal "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
 for m in "$f"/essai/trip/*.metal "$f"/essai/trip/rencontres/*.metal; do [ -e "$m" ] && cp "$m" "$r/"; done
 find "$heritage/ressources/Surfaces" -type f \( -name '*_BC.png' -o -name '*_N.png' \) -print0 |
@@ -82,12 +82,12 @@ cat > "$app/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$nom</string>
-<key>CFBundleIdentifier</key><string>fr.estrasse.ricochey.trip</string>
+<key>CFBundleIdentifier</key><string>fr.estrasse.mindball</string>
 <key>CFBundleName</key><string>$nom</string>
-<key>CFBundleIconFile</key><string>Ricochey.icns</string>
+<key>CFBundleIconFile</key><string>Mindball.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.36</string>
-<key>CFBundleVersion</key><string>60</string>
+<key>CFBundleShortVersionString</key><string>0.4.37</string>
+<key>CFBundleVersion</key><string>61</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

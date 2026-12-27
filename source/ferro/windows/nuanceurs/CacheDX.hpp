@@ -1,4 +1,5 @@
 #pragma once
+#include "essai/trip/Nom.hpp"
 #include <windows.h>
 #include <bcrypt.h>
 #include <d3dcompiler.h>
@@ -131,10 +132,10 @@ inline void journalDX(const char* etape,const char* nom="",ULONGLONG duree=0){
     static auto* journal=[]{
         const char* trace=std::getenv("TRIP_TRACE_DX");
         if(trace && !std::strcmp(trace,"2"))
-            if(auto* f=std::fopen("Trip-DX.log","ab"))return f;
+            if(auto* f=std::fopen(TRIP_NOM "-DX.log","ab"))return f;
         return stderr;
     }();
-    std::fprintf(journal,"[Trip DX %llu] %s %s (%llu ms)\n",GetTickCount64(),etape,nom,duree);
+    std::fprintf(journal,"[" TRIP_NOM " DX %llu] %s %s (%llu ms)\n",GetTickCount64(),etape,nom,duree);
     std::fflush(journal);
 }
 // Les includes externes ne figurent pas dans la clé. Avec un gestionnaire
@@ -173,7 +174,7 @@ inline HRESULT WINAPI compilerDX(LPCWSTR fichier,const D3D_SHADER_MACRO* macros,
         if(!base||!*base)throw Indisponible{};
         Empreinte e;e.texte("Trip DXBC 1");e.ajouter(compilateur().data(),32);
         cle=configuration(e);
-        nom=fs::path(base)/L"Ricochey Trip"/L"CacheDX"/nomProgramme(cle);
+        nom=fs::path(base)/TRIP_NOM/L"CacheDX"/nomProgramme(cle);
         if(lire(nom,cle,code)){journalDX("Cache",entree);if(erreurs)*erreurs=nullptr;return S_OK;}
     }catch(...){return compiler();}
     const HRESULT r=compiler();

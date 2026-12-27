@@ -1,4 +1,4 @@
-// Le vrai lancement de « Trip » (sans argument). Inclus par Mac.mm après l'application.
+// Le vrai lancement de Mindball (sans argument). Inclus par Mac.mm après l'application.
 // Au tout premier lancement, macOS compile les nuanceurs pendant plusieurs secondes. Avant, rien ne s'affichait
 // pendant ce temps. Maintenant la fenêtre s'ouvre noire et passe en plein écran tout de suite ; la compilation se
 // fait d'un autre fil ; la vue du jeu prend la place du noir quand elle est prête et que le plein écran est installé.
@@ -15,7 +15,7 @@
 // Le journal de séance s'ouvre ici (Carnet.hpp) ; TRIP_JOURNAL=0 : pas de journal.
 #pragma once
 // Un geste d'essai en fenêtre cachée (TRIP_GESTES).
-static void gesteTrip(const std::string& g,NSWindow* win,Jeu* vue,RicocheyApp* delegue){
+static void gesteTrip(const std::string& g,NSWindow* win,Jeu* vue,MindballApp* delegue){
     const auto touche=[&](unsigned short code,NSString* c,NSEventModifierFlags avec=0){
         return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:avec timestamp:CACurrentMediaTime()
             windowNumber:win.windowNumber context:nil characters:c charactersIgnoringModifiers:c isARepeat:NO keyCode:code];
@@ -48,7 +48,7 @@ static void gesteTrip(const std::string& g,NSWindow* win,Jeu* vue,RicocheyApp* d
     else{fprintf(stderr,"Geste inconnu : %s\n",g.c_str());exit(2);}
     printf("geste : %s\n",g.c_str());fflush(stdout);
 }
-static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu){
+static int ouvrirTrip(NSApplication* app,MindballApp* delegue,id<MTLDevice> gpu){
     const char* essai=std::getenv("TRIP_CACHEE");
     const bool cachee=essai!=nullptr;
     const double duree=essai?std::max(1.,std::atof(essai)):0.;
@@ -78,7 +78,7 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
     else{
         // La fenêtre apparaît avant la création du jeu et la lecture du profil.
         auto support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
-        auto fichier=[[support URLByAppendingPathComponent:@TRIP_DOSSIER isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+        auto fichier=[[support URLByAppendingPathComponent:@TRIP_NOM isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
         id regles=[NSDictionary dictionaryWithContentsOfURL:fichier error:nil][@"Options"];
         NSDictionary* options=[regles isKindOfClass:NSDictionary.class]?regles:nil;
         auto choix=[&](NSString* cle, bool sinon){

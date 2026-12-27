@@ -29,11 +29,11 @@ inline std::filesystem::path cheminLivre() {
 #ifdef _WIN32
     if (const wchar_t* p = _wgetenv(L"TRIP_LIVRE")) return p;
     const wchar_t* d = _wgetenv(L"LOCALAPPDATA");
-    return !d || !*d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / TRIP_DOSSIER / "nuits.txt";
+    return !d || !*d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / TRIP_NOM / "nuits.txt";
 #else
     if (const char* p = std::getenv("TRIP_LIVRE")) return p;
     const char* d = std::getenv("CFFIXED_USER_HOME"); if (!d) d = std::getenv("HOME");
-    return !d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/" TRIP_DOSSIER "/nuits.txt";
+    return !d || !*d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/" TRIP_NOM "/nuits.txt";
 #endif
 }
 // Un pilote de démonstration a son propre carnet, même si le joueur

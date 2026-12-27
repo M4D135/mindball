@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Captures hors écran de Trip et contrôle strict des pixels décodés."""
+"""Captures hors écran de Mindball et contrôle strict des pixels décodés."""
 import argparse
 import json
 import os
@@ -76,7 +76,7 @@ def comparer(a, b):
         if gauche.size != droite.size:
             return dict(erreur='dimensions', mac=gauche.size, windows=droite.size)
         if gauche.mode not in ('RGB', 'RGBA') or droite.mode not in ('RGB', 'RGBA'):
-            raise ValueError('Une capture de Trip doit être en RVB ou RVBA.')
+            raise ValueError('Une capture de Mindball doit être en RVB ou RVBA.')
         diff = ImageChops.difference(gauche.convert('RGBA'), droite.convert('RGBA'))
         r, g, b, alpha = diff.split()
         maxi = ImageChops.lighter(ImageChops.lighter(r, g), ImageChops.lighter(b, alpha))

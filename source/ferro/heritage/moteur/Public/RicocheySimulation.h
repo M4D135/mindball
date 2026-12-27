@@ -206,6 +206,7 @@ public:
 
     void Reset(const FString& Seed, ERicocheyRunMode Mode,
         ERicocheyBareme Bareme=ERicocheyBareme::Oracle);
+    void ResetFromSeed(uint32 Seed, ERicocheyRunMode Mode, ERicocheyBareme Bareme);
     ERicocheyBareme GetBareme() const { return Bareme; }
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     void virageVoyage(double debut){DebutVirage=debut;}

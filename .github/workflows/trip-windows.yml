@@ -1,4 +1,4 @@
-name: Mindball 0.4.36 build 60 sur Mac et Windows
+name: Mindball 0.4.37 build 61 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -135,11 +135,11 @@ jobs:
           python -c "import subprocess,sys;p=subprocess.run(['Trip/Mindball.exe','--pilote','prisme','15','pilote'],timeout=420);sys.exit(p.returncode)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Content pilote/pilote.txt
-          if (!(Test-Path Trip-DX.log)) { throw "Journal absent" }
-          if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "Le jeu a recompilé un programme au démarrage" }
-          if (!(Select-String '\] Paquet ' Trip-DX.log -Quiet)) { throw "Paquet inutilisé" }
-          $envois = @(Select-String '\] Toile envoyee ' Trip-DX.log).Count
-          $reprises = @(Select-String '\] Toile conservee ' Trip-DX.log).Count
+          if (!(Test-Path Mindball-DX.log)) { throw "Journal absent" }
+          if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "Le jeu a recompilé un programme au démarrage" }
+          if (!(Select-String '\] Paquet ' Mindball-DX.log -Quiet)) { throw "Paquet inutilisé" }
+          $envois = @(Select-String '\] Toile envoyee ' Mindball-DX.log).Count
+          $reprises = @(Select-String '\] Toile conservee ' Mindball-DX.log).Count
           if (!$envois -or !$reprises -or ($envois + $reprises) -ne 15) { throw "Vérifier le renouvellement de la toile Direct3D" }
           Write-Host "Toile sur 15 images, $envois envois et $reprises réutilisations"
       - name: Captures des trois mondes et d’une arène
@@ -185,7 +185,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if (Test-Path Trip-DX.log) { Get-Content Trip-DX.log }
+          if (Test-Path Mindball-DX.log) { Get-Content Mindball-DX.log }
           Add-Type -AssemblyName System.Drawing
           $images = @(Get-ChildItem 'poses/*.png','pilote/*.png' -ErrorAction SilentlyContinue)
           foreach ($f in $images) {
@@ -207,7 +207,7 @@ jobs:
             if ($palette.Count -lt 40) { throw "Rendu vide" }
           }
           if ($images.Count -ne 6) { throw "Images absentes" }
-          if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "Une scène a requis une compilation locale" }
+          if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "Une scène a requis une compilation locale" }
       - name: Vérifier le lancement du film
         shell: pwsh
         run: |
@@ -220,10 +220,10 @@ jobs:
             python -c "import subprocess,sys;sys.exit(subprocess.run(['Trip/Mindball.exe','--titre','$dossier','$largeur','$hauteur'],timeout=150).returncode)"
             if ($LASTEXITCODE -or !(Test-Path "$dossier/titre.png")) { throw "Échec du titre $largeur" }
           }
-          if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
+          if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Windows-x64-0.4.36-build60
+          name: Mindball-Windows-x64-0.4.37-build61
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -232,7 +232,7 @@ jobs:
         with:
           name: vues-direct3d
           path: |
-            Trip-DX.log
+            Mindball-DX.log
             poses/*.png
             verre/*.png
             facettes/*.png
@@ -288,16 +288,16 @@ jobs:
           if masques.read_bytes() in Path("mac/Mindball.app/Contents/MacOS/Mindball").read_bytes():
               raise SystemExit("Le paquet Mac contient les masques de texte Windows")
           PYTHON
-          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.36.zip
-          ditto -x -k Mindball-Mac-0.4.36.zip controle-mac
+          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.37.zip
+          ditto -x -k Mindball-Mac-0.4.37.zip controle-mac
           codesign --verify --strict --deep controle-mac/Mindball.app
           diff -rq mac/Mindball.app controle-mac/Mindball.app
-          shasum -a 256 Mindball-Mac-0.4.36.zip > Trip-Mac.sha256
+          shasum -a 256 Mindball-Mac-0.4.37.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Mac-arm64-0.4.36-build60
+          name: Mindball-Mac-arm64-0.4.37-build61
           path: |
-            ${{ runner.temp }}/Mindball-Mac-0.4.36.zip
+            ${{ runner.temp }}/Mindball-Mac-0.4.37.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error

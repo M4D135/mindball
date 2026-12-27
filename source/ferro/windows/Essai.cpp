@@ -492,8 +492,12 @@ int main(int argc,char** argv){
     if(argc!=2&&argc!=3)return 2;
     const auto dossier=std::filesystem::path(argv[1]);
     if(std::filesystem::exists(dossier))return 3;
+    // Vérifier le profil vierge puis sa relecture sans modifier le dossier personnel.
+    const auto profil=dossier/"Mindball";
+    assert(profil.filename()==TRIP_NOM);
+    assert(nuit::lire(profil/"nuits.txt").nuits==0);
     auto b=std::make_unique<Boucle>();
-    b->fichier=dossier/"options.txt";b->taille(1280,720);b->ouvrir(true,"es",true);
+    b->fichier=profil/"options.txt";b->taille(1280,720);b->ouvrir(true,"es",true);
     assert(b->vue.avertissement==av::AvantDeJouer && b->vue.confort);
     assert(b->vue.langue==2&&b->vue.langueAvertissement==2);
     b->agir({ui::Action::Reprendre});b->avancer(1./60.);
@@ -745,6 +749,8 @@ int main(int argc,char** argv){
         assert(programmes.all()&&salles==rencontre::kSalles);
     }
     nuit::Livre livre;livre.nuits=4;
+    assert(nuit::ecrire(profil/"nuits.txt",livre));
+    assert(nuit::lire(profil/"nuits.txt").nuits==4);
     const auto carnet=dossier/u8"étape"/u8"nuits d'été.txt";
     assert(nuit::ecrire(carnet,livre)&&nuit::lire(carnet).nuits==4);
     livre.nuits=5;livre.salles=255;

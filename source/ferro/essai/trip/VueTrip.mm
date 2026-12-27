@@ -722,7 +722,7 @@ static NSCursor* flecheVide(){
     {
         robotEssai=NO;
         [self mouseDown:souris(NSEventTypeLeftMouseDown,.5,.5)];tourner(.2);
-        NSObject<NSWindowDelegate>* delegue=[NSClassFromString(@"RicocheyApp") new];[delegue setValue:self forKey:@"jeu"]; // celui de la vraie fenêtre
+        NSObject<NSWindowDelegate>* delegue=[NSClassFromString(@"MindballApp") new];[delegue setValue:self forKey:@"jeu"]; // celui de la vraie fenêtre
         basculePleinEcran=YES;[delegue windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:nil]];
         dire("pendant le passage en plein écran, perdre le premier plan ne met pas en pause",etat.ecran==E::Jeu);
         basculePleinEcran=NO;[delegue windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:nil]];

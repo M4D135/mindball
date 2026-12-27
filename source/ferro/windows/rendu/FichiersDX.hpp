@@ -1,4 +1,5 @@
 #pragma once
+#include "essai/trip/Nom.hpp"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -34,7 +35,7 @@ class FichiersDX {
     std::map<std::string,Cartes> cache;
     static constexpr UINT cote=512;
     static void exiger(HRESULT h,const char* nom){
-        if(FAILED(h))throw std::runtime_error(std::string("Trip : ")+nom+" ("+std::to_string(h)+")");
+        if(FAILED(h))throw std::runtime_error(std::string(TRIP_NOM " : ")+nom+" ("+std::to_string(h)+")");
     }
     static Octets bruts(const Chemin& nom,UINT largeur,UINT hauteur,bool hdr){
         std::ifstream fichier(nom,std::ios::binary);

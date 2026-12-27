@@ -7,7 +7,7 @@
 
 namespace voyage {
 inline constexpr int sections=160;
-inline constexpr std::string_view format="RICOCHEY-PRISME/1\n", formatFerro="RICOCHEY-PRISME/2\n";
+inline constexpr std::string_view format="MINDBALL-PRISME/1\n", formatFerro="MINDBALL-PRISME/2\n";
 
 // Sauvegarde du sas d'entrée : jamais un état de collision en plein vol.
 // Les effets temporaires de gélule expirent ; le bouclier durable est conservé.

@@ -1,4 +1,4 @@
-// Trip, hôte Windows. La fenêtre fournit les commandes et une horloge au même
+// Mindball, hôte Windows. La fenêtre fournit les commandes et une horloge au même
 // pas fixe que Mac.mm. Le test hors écran n'ouvre ni profil ni sortie audio.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -255,7 +255,7 @@ class Application {
                 if(!pret){
                     RECT r;GetClientRect(hwnd,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(BLACK_BRUSH));
                     SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(165,165,165));
-                    DrawTextW(dc,L"Trip  ·  Préparation des images…",-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER);
+                    DrawTextW(dc,L"" TRIP_NOM L"  ·  Préparation des images…",-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER);
                 }
                 EndPaint(hwnd,&p);return 0;
             }
@@ -344,7 +344,7 @@ public:
     }
     int executer(HINSTANCE instance,const Essai& test) {
         WNDCLASSW classe{};
-        classe.hInstance=instance;classe.lpfnWndProc=procedure;classe.lpszClassName=L"Trip.FERRO";
+        classe.hInstance=instance;classe.lpfnWndProc=procedure;classe.lpszClassName=L"" TRIP_NOM L".FERRO";
         classe.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));classe.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
         if(!RegisterClassW(&classe))throw std::runtime_error("Classe de fenêtre indisponible.");
         DWORD style=test.cache?WS_POPUP:WS_OVERLAPPEDWINDOW;
@@ -353,7 +353,7 @@ public:
             nullptr,nullptr,instance,this))throw std::runtime_error("Impossible d’ouvrir la fenêtre.");
         if(!test.cache){ShowWindow(hwnd,SW_SHOW);pleinEcran();UpdateWindow(hwnd);}
         RECT r;GetClientRect(hwnd,&r);boucle.taille(r.right,r.bottom);
-        if(!test.cache)if(auto p=_wgetenv(L"LOCALAPPDATA");p&&*p)boucle.fichier=fs::path(p)/TRIP_DOSSIER/L"options.txt";
+        if(!test.cache)if(auto p=_wgetenv(L"LOCALAPPDATA");p&&*p)boucle.fichier=fs::path(p)/TRIP_NOM/L"options.txt";
         const int langue=PRIMARYLANGID(GetUserDefaultUILanguage());
         BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
         boucle.ouvrir(!test.cache,langue==LANG_FRENCH?"fr":langue==LANG_SPANISH?"es":"en",!test.cache&&!animations);
@@ -447,8 +447,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int) {
         return app->executer(instance,test);
     } catch(const std::exception& e) {
         OutputDebugStringW(tripwin::unicode(e.what()).c_str());
-        if(n==1)MessageBoxW(nullptr,tripwin::unicode(e.what()).c_str(),L"Mindball",MB_OK|MB_ICONERROR);
-        else std::fprintf(stderr,"Trip : %s\n",e.what());
+        if(n==1)MessageBoxW(nullptr,tripwin::unicode(e.what()).c_str(),L"" TRIP_NOM,MB_OK|MB_ICONERROR);
+        else std::fprintf(stderr,TRIP_NOM " : %s\n",e.what());
         return 1;
     }
 }

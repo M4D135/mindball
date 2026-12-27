@@ -699,8 +699,8 @@ struct PorteGPU {
         auto repertoire=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
 #endif
 #ifdef RICOCHEY_TRIP
-        // Réglages de « Trip » seulement : ni le profil du jeu, ni celui de l'essai des couleurs.
-        auto chemin=[[repertoire URLByAppendingPathComponent:@TRIP_DOSSIER isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+        // Même dossier que celui utilisé pour le premier affichage.
+        auto chemin=[[repertoire URLByAppendingPathComponent:@TRIP_NOM isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
 #elif defined(RICOCHEY_ESSAI)
         // Réglages de l'essai seulement : le profil du jeu n'est jamais ouvert.
         auto chemin=[[repertoire URLByAppendingPathComponent:@"Ricochey Essai" isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
@@ -755,7 +755,7 @@ struct PorteGPU {
     if(etat.routeVoyageV3&&!cheminProfil)etat.natureVoyageV3=routevoyage::EtatV3::Invalide;
     if(cheminProfil){
         profil.emplace(cheminProfil.UTF8String);
-        fileVoyage=dispatch_queue_create("fr.estrasse.ricochey.voyage",DISPATCH_QUEUE_SERIAL);
+        fileVoyage=dispatch_queue_create("fr.estrasse.mindball.voyage",DISPATCH_QUEUE_SERIAL);
         pointVoyage=profil->lireVoyage(voyageInvalide);
         etat.repriseVoyage=pointVoyage&&!pointVoyage->terminee()?pointVoyage->section:-1;
         if(etat.routeVoyageV3){
@@ -769,9 +769,9 @@ struct PorteGPU {
             etat.proposerVoyageV3=etat.repriseVoyageV3!=-2;
         }
 #endif
-        if(profil&&!profil->lire())fprintf(stderr,"Ricochey : profil illisible, original conservé.\n");
+        if(profil&&!profil->lire())fprintf(stderr,"Mindball : profil illisible, original conservé.\n");
         if(profil){
-            if(!profil->lireRecordsFerro())fprintf(stderr,"Ricochey : records FERRO illisibles, original conservé.\n");
+            if(!profil->lireRecordsFerro())fprintf(stderr,"Mindball : records FERRO illisibles, original conservé.\n");
             etat.baremeScore=2;
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(profilTest)etat.baremeScore=1;
@@ -1046,10 +1046,10 @@ struct PorteGPU {
     dernierStageGPU=-1;
     auto hdr=[[NSBundle mainBundle] URLForResource:@"Neons" withExtension:@"rgba16f"];
     auto pixels=hdr?[NSData dataWithContentsOfURL:hdr]:nil;
-    bitume::verifier(pixels.length>8,"Environnement HDR Ricochey absent");
+    bitume::verifier(pixels.length>8,"Environnement HDR absent");
     uint32_t wh[2];std::memcpy(wh,pixels.bytes,sizeof wh);
     const NSUInteger w=wh[0],h=wh[1];
-    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR Ricochey invalide");
+    bitume::verifier(w>0&&w<=8192&&h>0&&h<=4096&&pixels.length==8+w*h*8,"Environnement HDR invalide");
     auto td=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:YES];
     td.storageMode=MTLStorageModeShared;td.usage=MTLTextureUsageShaderRead;
     lumiereHDR=[gpu newTextureWithDescriptor:td];
@@ -1650,7 +1650,7 @@ struct PorteGPU {
     profil->options.avertissement=averti;
     profil->options.demoAuto=etat.autoDemo;profil->options.definition=etat.pleineDefinition;
 #endif
-    if(!profil->sauver())fprintf(stderr,"Ricochey : sauvegarde non écrite.\n");
+    if(!profil->sauver())fprintf(stderr,"Mindball : sauvegarde non écrite.\n");
 }
 -(void)enregistrerPointVoyage{
     if(etat.routeVoyageV3&&partie.pointVoyageLoot()){
@@ -1668,7 +1668,7 @@ struct PorteGPU {
         if(profil->sauverVoyageLootQA(point)){
             etat.repriseVoyageV3=point.reprise.section;
             etat.proposerVoyageV3=!point.reprise.terminee();
-        }else fprintf(stderr,"Ricochey : point de l’essai capsules non écrit.\n");
+        }else fprintf(stderr,"Mindball : point de l’essai capsules non écrit.\n");
         return; // ne jamais transmettre ce point au codec V1/V2
     }
     ecritureAutorisee|=ecritureVoyageQA;
@@ -1685,7 +1685,7 @@ struct PorteGPU {
         dispatch_async(dispatch_get_main_queue(),^{
             Jeu* jeu=vue;
             if(jeu)jeu->etat.voyageNonSauve=true;
-            fprintf(stderr,"Ricochey : point de Voyage non écrit.\n");
+            fprintf(stderr,"Mindball : point de Voyage non écrit.\n");
         });
     });
 }
@@ -1698,7 +1698,7 @@ struct PorteGPU {
     auto& records=ferro?profil->recordsFerro:profil->progression;
     if(victoire)records.RegisterStageClear(mode,partie.etat().Stage,score);
     etat.nouveauRecord=records.RegisterRunEnd(mode,score);
-    if(ferro&&!profil->sauverRecordsFerro())fprintf(stderr,"Ricochey : records FERRO non écrits.\n");
+    if(ferro&&!profil->sauverRecordsFerro())fprintf(stderr,"Mindball : records FERRO non écrits.\n");
     partieProfil=false;
     [self rafraichirProgression];[self enregistrerProfil];
 }
@@ -3614,7 +3614,7 @@ struct PorteGPU {
                     const bool ferro=partie.bareme()==ERicocheyBareme::Ferro;
                     auto& records=ferro?profil->recordsFerro:profil->progression;
                     records.RegisterStageClear(partie.etat().Mode,dernierStageProfil,partie.etat().Score);
-                    if(ferro&&!profil->sauverRecordsFerro())fprintf(stderr,"Ricochey : records FERRO non écrits.\n");
+                    if(ferro&&!profil->sauverRecordsFerro())fprintf(stderr,"Mindball : records FERRO non écrits.\n");
                     dernierStageProfil=partie.etat().Stage;
                     [self rafraichirProgression];[self enregistrerProfil];
                 }
@@ -5581,13 +5581,13 @@ struct PorteGPU {
 #ifdef RICOCHEY_TRIP
 #include "essai/trip/BandeTrip.hpp"
 #endif
-@interface RicocheyApp : NSObject<NSApplicationDelegate,NSWindowDelegate>
+@interface MindballApp : NSObject<NSApplicationDelegate,NSWindowDelegate>
 @property (nonatomic,weak) Jeu* jeu;
 #ifdef RICOCHEY_TRIP
 @property (nonatomic) BOOL pleinEcranRepondu; // macOS a fini le passage en plein écran, ou l'a refusé
 #endif
 @end
-@implementation RicocheyApp
+@implementation MindballApp
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return YES;}
 #ifdef RICOCHEY_TRIP
 // Le son s'arrête avant que le programme ne range ses données : sinon le fil audio pouvait les lire en train de disparaître.
@@ -5674,7 +5674,7 @@ int main(int argc,char** argv){
             if(posesTrip)essai=true;
 #endif
             auto app=[NSApplication sharedApplication];
-            auto delegue=[RicocheyApp new];app.delegate=delegue;
+            auto delegue=[MindballApp new];app.delegate=delegue;
 #ifdef RICOCHEY_ESSAI
             [app setActivationPolicy:essai||mesureEssai?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
 #else
@@ -5786,6 +5786,6 @@ int main(int argc,char** argv){
             [app run];
             app.delegate=nil;
             return 0;
-        }catch(const std::exception& e){fprintf(stderr,"Ricochey: %s\n",e.what());return 2;}
+        }catch(const std::exception& e){fprintf(stderr,"Mindball : %s\n",e.what());return 2;}
     }
 }

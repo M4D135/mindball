@@ -80,7 +80,7 @@ if veut cachee; then
   done; done; echo "cachee fait"
 fi
 if veut lancement; then
-  ID=fr.estrasse.ricochey.trip.essai-lancement; CACHE=$(getconf DARWIN_USER_CACHE_DIR)$ID; F=$R/premier-lancement-final.txt
+  ID=fr.estrasse.mindball.essai-lancement; CACHE=$(getconf DARWIN_USER_CACHE_DIR)$ID; F=$R/premier-lancement-final.txt
   copie() { rm -rf "$W/$1"; mkdir -p "$W/$1"; cp -Rp "$APP" "$W/$1/"; /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $ID" "$W/$1/$JEU.app/Contents/Info.plist"; codesign --force --sign - "$W/$1/$JEU.app" 2>/dev/null; }
   partir() { echo "$1 ($(etat))"; TRIP_TEMPS=1 TRIP_CACHEE=1 "$W/$2/$JEU.app/Contents/MacOS/$JEU" 2>/dev/null | grep "fenêtre noire"; }
   copie un; copie deux; rm -rf "${CACHE:?}"

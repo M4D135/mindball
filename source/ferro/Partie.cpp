@@ -122,7 +122,7 @@ bool Partie::demarrer(ERicocheyRunMode mode, int premierStage, int difficulte)
     PorteTouchee = ObstacleTouche = -1;
     Simulation.SetDifficulty(difficulte);
     ContactsVisuels.Reset();
-    Simulation.Reset(mode == Mode::Daily ? TEXT("RICOCHEY-DAILY") : TEXT("RICOCHEY-RUN"), mode, Bareme);
+    Simulation.ResetFromSeed(mode == Mode::Daily ? 0xf043429fu : 0xf11bb97bu, mode, Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(CurrentStageIndex, false);
     ResetGateTraversalState();
@@ -311,7 +311,7 @@ bool Partie::demarrerArcade()
     PorteTouchee=ObstacleTouche=-1;ContactsVisuels.Reset();
     PoseForcee=false;
     Simulation.SetDifficulty(1);
-    Simulation.Reset("RICOCHEY-ARCADE-EFFACEMENT-6",ERicocheyRunMode::Episode1,Bareme);
+    Simulation.ResetFromSeed(0x53da21d0u,ERicocheyRunMode::Episode1,Bareme);
     Simulation.SetWorldHalfExtents(DemiMonde);
     Simulation.ResetStage(0,false);
     ResetGateTraversalState();

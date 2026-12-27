@@ -1,6 +1,6 @@
 # Mindball sous Windows x64
 
-Conserver `Mindball.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Ricochey Trip`.
+Conserver `Mindball.exe` et le dossier `ressources` côte à côte. Le jeu utilise Direct3D 11 (niveau 11.0), le compilateur de nuanceurs du système et WinMM. La préversion Windows préparée contient aussi les programmes graphiques compilés. Les réglages et le carnet se trouvent dans `%LOCALAPPDATA%\Mindball`.
 
 La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. En jeu, un appui bref sur A ou sur la gâchette droite donne le service. Un appui maintenu fait avancer le joueur. Relâchez le bouton après un changement de fenêtre pour reprendre la main. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
@@ -116,6 +116,6 @@ py -3 windows/nuanceurs/preparer.py $hlsl --fxc $fxc.FullName
 py -3 windows/nuanceurs/preparer.py $hlsl --verifier
 ```
 
-Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Ricochey Trip\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Trip-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.
+Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Mindball\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Mindball-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.
 
 Pour capturer le titre hors écran, lancez « Mindball.exe --titre dossier 2560 1440 ». Le programme produit dossier/titre.png sans charger votre profil. Utilisez 720 1280 pour vérifier la disposition verticale.

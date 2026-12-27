@@ -1,7 +1,7 @@
 // Le journal de séance, branché sur le jeu (Journal.hpp dit ce qu'il retient). Inclus par Mac.mm.
 // Seulement pour une vraie séance : LancementTrip.hpp l'ouvre, les photos, les poses et les mesures n'en ont pas. Le fil du jeu
 // compte et copie ; la mise en forme et le disque sont sur un autre fil. TRIP_JOURNAL=0 : pas de journal.
-//   ~/Library/Application Support/Ricochey Trip/journal/seance-AAAAMMJJ-HHMMSS.txt, les cinquante dernières.
+//   ~/Library/Application Support/Mindball/journal/seance-AAAAMMJJ-HHMMSS.txt, les cinquante dernières.
 #pragma once
 #import <Cocoa/Cocoa.h>
 #include "Journal.hpp"
@@ -38,9 +38,9 @@ public:
     std::atomic<double> pireDisque{0}; std::atomic<unsigned> ecritures{0}, refus{0};
 
     explicit Carnet(double t) : s(t) {
-        file_ = dispatch_queue_create("ricochey.trip.journal", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+        file_ = dispatch_queue_create("fr.estrasse.mindball.journal", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         if (NSURL* u = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject)
-            dossier_ = std::filesystem::path(u.fileSystemRepresentation) / TRIP_DOSSIER / "journal";
+            dossier_ = std::filesystem::path(u.fileSystemRepresentation) / TRIP_NOM / "journal";
         nom_ = "seance-" + heure("%Y%m%d-%H%M%S") + ".txt";
         auto& h = s.tete;
         h.version = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] description].UTF8String ?: "";

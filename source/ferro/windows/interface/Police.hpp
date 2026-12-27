@@ -1,4 +1,5 @@
 #pragma once
+#include "essai/trip/Nom.hpp"
 #include "Toile.hpp"
 #include "Consignes.hpp"
 #include <stdexcept>
@@ -101,7 +102,7 @@ public:
         :titre(gras),pause(enPause),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.),
          entete(ligne&&gras?taille*N:0.),legende(centre&&!gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
-        if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
+        if(!dc)throw std::runtime_error(TRIP_NOM " : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){
             return CreateFontW(-std::max(1,int(std::lround(taille*N))),0,0,0,gras?FW_BOLD:FW_NORMAL,
                 FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_TT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,
@@ -144,7 +145,7 @@ public:
         b.bmiHeader.biPlanes=1;b.bmiHeader.biBitCount=32;b.bmiHeader.biCompression=BI_RGB;
         void* masque{};
         const auto surface=CreateDIBSection(dc,&b,DIB_RGB_COLORS,&masque,nullptr,0);
-        if(!surface)throw std::runtime_error("Trip : masque de texte indisponible");
+        if(!surface)throw std::runtime_error(TRIP_NOM " : masque de texte indisponible");
         const auto avant=SelectObject(dc,surface);
         RECT aire{0,0,w*N,h*N};
         const int retrait=pause?retraitTitrePause(u,entete/N,arial):0;
@@ -233,7 +234,7 @@ public:
         auto ctx=CGBitmapContextCreate(img.pixels.data(),img.w,img.h,8,img.w*4,espace,
             std::uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
         CGColorSpaceRelease(espace);
-        if(!ctx)throw std::runtime_error("Trip : masque de texte indisponible");
+        if(!ctx)throw std::runtime_error(TRIP_NOM " : masque de texte indisponible");
         auto ligne=composer(s);
         CGContextSetRGBFillColor(ctx,c.R,c.G,c.B,c.A);
         CGContextSetTextPosition(ctx,x,img.h-base);

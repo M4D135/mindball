@@ -41,7 +41,7 @@ static_assert(sizeof(Sommet)==32 && sizeof(portes::Sommet)==48);
 static constexpr auto hdr=DXGI_FORMAT_R16G16B16A16_FLOAT;
 static constexpr auto bgra=DXGI_FORMAT_B8G8R8A8_UNORM;
 static void exiger(HRESULT h,const std::string& nom){
-    if(FAILED(h))throw std::runtime_error("Trip Direct3D, "+nom+" ("+std::to_string(h)+")");
+    if(FAILED(h))throw std::runtime_error(TRIP_NOM " Direct3D, "+nom+" ("+std::to_string(h)+")");
 }
 struct Image {
     ComPtr<ID3D11Texture2D> texture;

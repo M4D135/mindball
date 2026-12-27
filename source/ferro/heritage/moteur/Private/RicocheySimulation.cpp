@@ -14,7 +14,7 @@ uint32 HashSeed(const FString& Seed)
         Hash ^= static_cast<uint8>(Utf8.Get()[Index]);
         Hash *= 16777619u;
     }
-    return Hash == 0u ? 1u : Hash;
+    return Hash;
 }
 
 uint64 MixFingerprint(uint64 Hash, const uint64 Value)
@@ -48,11 +48,16 @@ float FRicocheySimulation::StageTimeBudget(const int32 StageIndex)
 void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode,
     const ERicocheyBareme NouveauBareme)
 {
+    ResetFromSeed(HashSeed(Seed), Mode, NouveauBareme);
+}
+
+void FRicocheySimulation::ResetFromSeed(uint32 Seed, ERicocheyRunMode Mode, ERicocheyBareme NouveauBareme)
+{
     Bareme = NouveauBareme;
     Events.Reset();
     State = FRicocheySimulationState{};
     State.Mode = Mode;
-    State.RandomState = HashSeed(Seed);
+    State.RandomState = Seed ? Seed : 1u;
     physique::trip_premier_elan(State,State.RandomState);
 }
 

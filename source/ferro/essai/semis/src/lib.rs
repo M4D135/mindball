@@ -1,4 +1,4 @@
-//! Essai de règle pour RICOCHEY : les rebonds construisent le couloir.
+//! Règles de Mindball : les rebonds construisent le couloir.
 //!
 //! Le verre laisse passer sa couleur et la boule le brise ; elle rebondit sur
 //! les autres et y fait pousser la sienne.

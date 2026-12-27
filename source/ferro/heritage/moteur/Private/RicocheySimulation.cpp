@@ -53,10 +53,7 @@ void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode
     State = FRicocheySimulationState{};
     State.Mode = Mode;
     State.RandomState = HashSeed(Seed);
-    State.Ball = FVector2D(NextSignedUnit() * 0.35f, NextSignedUnit() * 0.28f);
-    State.BallVelocity = FVector2D(0.44f + FMath::Abs(NextSignedUnit()) * 0.18f, 0.32f + FMath::Abs(NextSignedUnit()) * 0.16f);
-    State.BallDepth = 0.0f;
-    State.BallDepthVelocity = 1120.0f;
+    physique::trip_premier_elan(State,State.RandomState);
 }
 
 void FRicocheySimulation::Emit(const ERicocheySimEvent Type, const float Strength, const bool bClutch, const int32 Aux)
@@ -275,23 +272,6 @@ void FRicocheySimulation::StepBallPhysics(
     }
 }
 
-void FRicocheySimulation::PlainReturn(
-    FVector2D& Ball,
-    FVector2D& BallVelocity,
-    float& BallDepth,
-    float& BallDepthVelocity,
-    FVector2D& BallSpin,
-    const FVector2D& PaddleWorld)
-{
-    // Les jumelles ne déclenchent ni effet ni supplément de score.
-    const FVector2D decalage=BallWorldPositionOf(Ball)-PaddleWorld;
-    physique::trip_renvoi_simple(BallVelocity,BallDepthVelocity,WorldHalfExtents,decalage,
-                          BallSpeedCap(State.Stage),LaunchSpeed(State.Stage));
-    BallSpin=FVector2D::ZeroVector;
-    BallDepth=1.f;
-    Emit(ERicocheySimEvent::PaddleCatch, Ball, BallDepth, 0.45f);
-}
-
 namespace {
 bool ContactPermis(const FRicocheyInputFrame& in,FVector2D avant,double z0,FVector2D point,double z1){
 #if defined(RICOCHEY_FERRO_CORE)
@@ -309,8 +289,6 @@ void FRicocheySimulation::StepExtraBalls(const float Dt,const FRicocheyInputFram
     {
         return;
     }
-    const FVector2D PaddleWorld = PaddleWorldPosition();
-    const FVector2D TwinWorld = TwinWorldPosition();
 #ifdef RICOCHEY_TRIP
     int32 origine = 0;
 #endif
@@ -330,39 +308,30 @@ void FRicocheySimulation::StepExtraBalls(const float Dt,const FRicocheyInputFram
             ++Index;
             continue;
         }
-        const FVector2D BallWorld = BallWorldPositionOf(Extra.Ball);
         const bool permis=ContactPermis(Input,ancien,z0,Extra.Ball,State.Travel+1.);
-        if (permis && PaddleCoversPoint(PaddleWorld, BallWorld))
+#ifdef RICOCHEY_TRIP
+        const int32 vitres=Trip.vitres;
+        const bool actif=Trip.actif;
+        const float angle=actif?Trip.angle:1.f;
+#else
+        constexpr int32 vitres=1;
+        constexpr bool actif=false;
+        constexpr float angle=1.f;
+#endif
+        // Une boule supplémentaire ne prend ni colle ni points, même sur la vitre principale.
+        const physique::ContactRetour contact{
+            WorldHalfExtents,GetEffectivePaddleHalf(WorldHalfExtents),
+            BallSpeedCap(State.Stage),LaunchSpeed(State.Stage),angle,0,vitres,
+            false,permis,actif,false,true,false
+        };
+        if(physique::trip_retour_extra(Extra,State,contact))
         {
-            // Raquette principale : renvoi NU. Pas de colle sur les extras
-            // en phase A (l'oracle collerait via _hit_ball, choix documente
-            // de simplicite : GlueArmTime reste reserve a la primaire).
-            PlainReturn(
-                Extra.Ball, Extra.BallVelocity, Extra.BallDepth,
-                Extra.BallDepthVelocity, Extra.BallSpin, PaddleWorld);
+            Emit(ERicocheySimEvent::PaddleCatch,Extra.Ball,Extra.BallDepth,0.45f);
 #ifdef RICOCHEY_TRIP
             MarquerRenvoiTrip();
 #endif
             ++Index;
         }
-        else if (permis && State.bTwinActive && PaddleCoversPoint(TwinWorld, BallWorld))
-        {
-            // Twin (game.gd:1665-1666) : elle couvre avec la MEME
-            // demi-raquette effective et ne colle jamais.
-            PlainReturn(
-                Extra.Ball, Extra.BallVelocity, Extra.BallDepth,
-                Extra.BallDepthVelocity, Extra.BallSpin, TwinWorld);
-#ifdef RICOCHEY_TRIP
-            MarquerRenvoiTrip();
-#endif
-            ++Index;
-        }
-#ifdef RICOCHEY_TRIP
-        else if (permis && RenvoiJumelleTrip(&Extra))
-        {
-            ++Index;
-        }
-#endif
         else
         {
             // Extra ratee : elle DISPARAIT sans perte de vie ni event Miss.
@@ -371,19 +340,6 @@ void FRicocheySimulation::StepExtraBalls(const float Dt,const FRicocheyInputFram
             State.ExtraBalls.RemoveAt(Index);
         }
     }
-}
-
-uint32 FRicocheySimulation::NextRandom()
-{
-    uint32 Value = (State.RandomState += 0x6D2B79F5u);
-    Value = (Value ^ (Value >> 15u)) * (Value | 1u);
-    Value ^= Value + ((Value ^ (Value >> 7u)) * (Value | 61u));
-    return Value ^ (Value >> 14u);
-}
-
-float FRicocheySimulation::NextSignedUnit()
-{
-    return static_cast<float>(NextRandom() & 0x00ffffffu) / 8388607.5f - 1.0f;
 }
 
 void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
@@ -549,7 +505,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
         const bool permis=decolleEnZoneLibre&&ContactPermis(
             Input,ancienneBalle,ancienneProfondeur,State.Ball,State.Travel+1.);
 #endif
-        bool prise = permis && PaddleCoversBall() && State.GlueArmTime > 0.0f;
+        bool prise = permis && State.GlueArmTime > 0.0f && PaddleCoversBall();
 #if defined(RICOCHEY_FERRO_CORE)
         if(prise&&Input.ContactBilleCollee){
             // Au dernier pas de retour, le centre peut encore passer mais
@@ -568,86 +524,37 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
             }
         }
 #endif
-        if (prise)
-        {
-            // COLLE consommee a la capture (game.gd:1677-1680) : la balle
-            // se colle a la raquette AU LIEU du renvoi — pas de volley, pas
-            // de combo, relance par appui ou 2 s de maintien.
-            State.GlueArmTime = 0.0f;
-            State.bBallStuck = true;
-            State.StuckHoldTime = 0.0f;
-            State.BallDepth = 1.0f;
-            State.BallDepthVelocity = 0.0f;
-            State.BallVelocity = FVector2D::ZeroVector;
-            State.BallSpin = FVector2D::ZeroVector;
-            Emit(ERicocheySimEvent::PaddleCatch, 0.62f, true);
-        }
-        else if (permis && PaddleCoversBall())
-        {
-            // La frappe comprend le biseau, le lift, la rotation et la parade anti-blocage.
+        // Les obstacles ont déjà validé la dernière position de la boule.
+        // La colle, la vitre, la jumelle, les miroirs puis le filet ont priorité dans cet ordre.
 #ifdef RICOCHEY_TRIP
-            const float angle = Trip.actif ? Trip.angle : 1.f;
+        const int32 vitres=Trip.vitres;
+        const float angle=actif?Trip.angle:1.f;
+        const bool filet=Trip.filet;
 #else
-            constexpr float angle = 1.f;
+        constexpr int32 vitres=1;
+        constexpr float angle=1.f;
+        constexpr bool filet=false,cheminLibre=true;
 #endif
-            const physique::Frappe frappe{
-                WorldHalfExtents, BallWorldPosition() - PaddleWorldPosition(),
-                State.SmoothedPaddleDelta, GetEffectivePaddleHalf(WorldHalfExtents),
-                State.BallDepthVelocity, BallSpeedCap(State.Stage), LaunchSpeed(State.Stage),
-                angle, State.Volleys
-            };
-            physique::Reponse reponse{};
-            physique::trip_frappe(frappe, reponse);
-            State.BallDepth = 1.f;
-            State.BallDepthVelocity = reponse.profondeur;
-            State.BallVelocity = reponse.vitesse;
-            State.BallSpin = reponse.effet;
-            ++State.Volleys;
-            ++State.Bounces;
-            const bool bClutch = reponse.qualite == int32(ERicocheyPaddleCatchQuality::ClutchEdge);
-            physique::trip_points_frappe(State, ScoreFerro(), bClutch);
-            Emit(ERicocheySimEvent::PaddleCatch, reponse.force, bClutch, reponse.qualite);
-#ifdef RICOCHEY_TRIP
-            MarquerRenvoiTrip();
-#endif
-        }
-        else if (permis && State.bTwinActive
-            && PaddleCoversPoint(TwinWorldPosition(), BallWorldPosition()))
+        const physique::ContactRetour contact{
+            WorldHalfExtents,GetEffectivePaddleHalf(WorldHalfExtents),
+            BallSpeedCap(State.Stage),LaunchSpeed(State.Stage),angle,State.Volleys,vitres,
+            prise,permis,actif,filet,cheminLibre,ScoreFerro()
+        };
+        const auto resultat=physique::trip_retour(State,State,contact);
+        State.Volleys+=resultat.renvoi;
+        State.Bounces+=resultat.rebond;
+        if(resultat.genre==physique::Retour::Vitre)
         {
-            // Twin sur la primaire (game.gd:1665-1666) : renvoi NU meme si la
-            // raquette principale ne couvre pas. La twin NE CONSOMME PAS la
-            // colle armee (game.gd:1677 : glue ignoree quand isTwin) et ne
-            // colle jamais — GlueArmTime reste intact.
-            PlainReturn(
-                State.Ball, State.BallVelocity, State.BallDepth,
-                State.BallDepthVelocity, State.BallSpin, TwinWorldPosition());
+            Emit(ERicocheySimEvent::PaddleCatch,resultat.force,resultat.juste,resultat.aux);
 #ifdef RICOCHEY_TRIP
-            MarquerRenvoiTrip();
+            if(!prise)MarquerRenvoiTrip();
 #endif
         }
-#ifdef RICOCHEY_TRIP
-        else if (permis && RenvoiJumelleTrip())
-        {
-            // Prisme : une vitre jumelle a renvoyé la boule.
-        }
-        else if (Trip.actif && (Trip.filet || !cheminLibre))
-        {
-            // La boule a fini dans la matière d'une cloison, pas dans le vide :
-            // un mur plein n'est jamais traversé, elle y rebondit et repart.
-            State.BallDepth = 1.0f;
-            State.BallDepthVelocity = FMath::Abs(State.BallDepthVelocity);
-            ++State.Bounces;
-            // Rebond de paroi, sans axe latéral (Aux = 4 : cloison au plan de la vitre).
-            Emit(ERicocheySimEvent::WallBounce, State.Ball, State.BallDepth, 0.6f, false, cheminLibre ? 5 : 4);
-        }
-#endif
+        else if(resultat.genre==physique::Retour::Paroi)
+            Emit(ERicocheySimEvent::WallBounce,resultat.force,resultat.juste,resultat.aux);
         else
-        {
-            // Resolution DIFFEREE apres le pas des extras : une extra encore
-            // vivante promeut au lieu de couter une vie (oracle : on ne perd
-            // une vie que quand balls est vide, game.gd:740-741).
-            bPrimaryMissed = true;
-        }
+            // Une autre boule peut encore prendre le relais après son propre pas.
+            bPrimaryMissed=true;
 #ifdef RICOCHEY_TRIP
         // Essais : contacts qu'une cloison gênait et que le jeu d'origine aurait comptés perdus.
         if (Trip.actif && gene && !bPrimaryMissed) ++Trip.contactsGenes;
@@ -708,15 +615,13 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     if (State.Tick % 600 == 0)
     {
-        const auto variation=FVector2D(NextSignedUnit(), NextSignedUnit()) * 0.035f;
+        // Les deux tirages sont consommés même en virage, sans dévier la boule.
 #ifdef RICOCHEY_VOYAGE_VIRAGE
-        // Conserver le tirage qui cadence la campagne sans imprimer
-        // de changement de cap artificiel à la bille monde.
-        if(DebutVirage>0.)return;
+        const bool enVirage=DebutVirage>0.;
+#else
+        constexpr bool enVirage=false;
 #endif
-        State.BallVelocity += variation;
-        State.BallVelocity.X = FMath::Clamp(State.BallVelocity.X, -0.72f, 0.72f);
-        State.BallVelocity.Y = FMath::Clamp(State.BallVelocity.Y, -0.62f, 0.62f);
+        physique::trip_inflechir(State.BallVelocity,State.RandomState,enVirage);
     }
     // L'ancienne formule relationnelle max(travel+bounces*50+stage*1000) est
     // remplacee par le score de distance exact de l'oracle (plus haut).
@@ -828,37 +733,6 @@ void FRicocheySimulation::MarquerRenvoiTrip()
     }
 }
 
-extern "C" bool trip_miroir(int32 Nombre, double Bx, double By, float Portee, double& X, double& Y);
-
-bool FRicocheySimulation::RenvoiJumelleTrip(FRicocheySimExtraBall* Extra)
-{
-    if (!Trip.actif || Trip.vitres < 2)
-    {
-        return false;
-    }
-    FVector2D& Balle = Extra ? Extra->Ball : State.Ball;
-    const FVector2D Point = BallWorldPositionOf(Balle);
-    FVector2D Centre = PaddleWorldPosition();
-    const float Portee = GetEffectivePaddleHalf(WorldHalfExtents) + FRicocheyOriginalArtSpec::BallGameplayRadius;
-    if (!trip_miroir(Trip.vitres, Point.X, Point.Y, Portee, Centre.X, Centre.Y))
-    {
-        return false;
-    }
-    FVector2D& Vitesse = Extra ? Extra->BallVelocity : State.BallVelocity;
-    PlainReturn(Balle, Vitesse,
-        Extra ? Extra->BallDepth : State.BallDepth,
-        Extra ? Extra->BallDepthVelocity : State.BallDepthVelocity,
-        Extra ? Extra->BallSpin : State.BallSpin, Centre);
-    Vitesse *= Trip.angle;
-    MarquerRenvoiTrip();
-    // Une boule supplémentaire ne modifie pas les compteurs de la principale.
-    if (!Extra)
-    {
-        ++State.Volleys;
-        ++State.Bounces;
-    }
-    return true;
-}
 #endif
 
 void FRicocheySimulation::ResetBallOnPaddle()
@@ -872,7 +746,8 @@ FVector2D FRicocheySimulation::InitialiserPalier(const int32 StageIndex)
     State.StageTime = physique::trip_delai_palier(State.Stage, Difficulty);
     PowerUpTaken.Init(false, PowerUps.Num());
     // Même en vol continu, ces deux tirages maintiennent la suite de la partie.
-    return FVector2D(NextSignedUnit() * 0.22f, NextSignedUnit() * 0.18f);
+    const auto ecart=physique::trip_ecart_palier(State.RandomState);
+    return FVector2D(ecart.x,ecart.y);
 }
 
 void FRicocheySimulation::ResetStage(const int32 StageIndex, const bool bKeepScore)

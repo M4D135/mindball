@@ -369,8 +369,6 @@ private:
     void CollectPowerUps(int32 contact=-1);
     bool RamassageBille=false;
     FVector2D InitialiserPalier(int32 StageIndex);
-    uint32 NextRandom();
-    float NextSignedUnit();
     // Physique commune primaire/extra (vague 3) : spin, derive laterale,
     // rebonds parois et intégration de la profondeur. Le plan du fond
     // ne concerne que les modes historiques, jamais Trip.
@@ -381,15 +379,6 @@ private:
         float& BallDepthVelocity,
         FVector2D& BallSpin,
         float Dt);
-    // Renvoi NU au plan raquette (branche isTwin de game.gd:1670-1701) :
-    // biseau simple, pas de lift/spin/chanfrein/anti-pin/combo/volley.
-    void PlainReturn(
-        FVector2D& Ball,
-        FVector2D& BallVelocity,
-        float& BallDepth,
-        float& BallDepthVelocity,
-        FVector2D& BallSpin,
-        const FVector2D& PaddleWorld);
     void StepExtraBalls(float Dt,const FRicocheyInputFrame& Input,double PreviousTravel);
     void SpawnMultiBalls();
     void UpdateTwin(float Dt);
@@ -408,7 +397,6 @@ private:
 #endif
 #ifdef RICOCHEY_TRIP
     LoisTrip Trip;
-    bool RenvoiJumelleTrip(FRicocheySimExtraBall* Extra = nullptr);
     void MarquerRenvoiTrip();
 #endif
     FRicocheySimulationState State;

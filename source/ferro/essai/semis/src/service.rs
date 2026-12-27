@@ -1,5 +1,7 @@
 //! Service de la boule principale, du retour sur la vitre au prochain départ.
 //! L’hôte contrôle les obstacles entre la demande de départ et sa validation.
+mod elan;
+
 use crate::frappe::trip_depart;
 use crate::physique::Vecteur;
 

@@ -119,7 +119,35 @@ static_assert(sizeof(FRicocheyBille)==64 && offsetof(FRicocheyBille,BallSpin)==3
 static_assert(offsetof(FRicocheyBille,BallDepth)==48 && offsetof(FRicocheyBille,StuckHoldTime)==56);
 static_assert(offsetof(FRicocheyBille,bBallStuck)==60 && offsetof(FRicocheyBille,bAdvanceWasHeld)==62);
 
+struct ContactRetour {
+    FVector2D monde;
+    float demi,plafond,lancement,angle;
+    int32 renvois,vitres;
+    bool prise,permis,actif,filet,cheminLibre,ferro;
+};
+enum class Retour : uint8 { Rate,Vitre,Paroi };
+struct ResultatRetour {
+    float force;
+    int32 aux;
+    Retour genre;
+    bool juste,renvoi,rebond;
+};
+// Les 56 premiers octets d'une boule supplémentaire sont partagés avec Rust.
+// Son indice d'origine et sa place dans le tableau restent sous la responsabilité de l'hôte.
+static_assert(offsetof(FRicocheySimExtraBall,Ball)==0 && offsetof(FRicocheySimExtraBall,BallVelocity)==16);
+static_assert(offsetof(FRicocheySimExtraBall,BallDepth)==32 && offsetof(FRicocheySimExtraBall,BallDepthVelocity)==36);
+static_assert(offsetof(FRicocheySimExtraBall,BallSpin)==40 && sizeof(FRicocheySimExtraBall)>=56);
+#ifdef RICOCHEY_TRIP
+static_assert(offsetof(FRicocheySimExtraBall,origineTrip)==56);
+#endif
+static_assert(sizeof(ContactRetour)==48 && offsetof(ContactRetour,prise)==40);
+static_assert(sizeof(ResultatRetour)==12 && offsetof(ResultatRetour,genre)==8);
 extern "C" {
+    void trip_premier_elan(FRicocheyBille&, uint32&);
+    Position trip_ecart_palier(uint32&);
+    void trip_inflechir(FVector2D&, uint32&, bool);
+    bool trip_retour_extra(FRicocheySimExtraBall&, const FRicocheyMouvement&, const ContactRetour&);
+    ResultatRetour trip_retour(FRicocheyBille&, FRicocheyMouvement&, const ContactRetour&);
     void trip_poser(FRicocheyBille&, FVector2D, bool);
     bool trip_attendre(FRicocheyBille&, FVector2D, float&, float, bool);
     bool trip_preparer_service(FRicocheyBille&, FVector2D, float, float, bool, bool);

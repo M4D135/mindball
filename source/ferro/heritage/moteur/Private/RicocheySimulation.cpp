@@ -565,49 +565,32 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 
     if (bPrimaryMissed)
     {
-        if (!State.ExtraBalls.IsEmpty())
+        // Les survivantes ont toutes effectué leur pas. Rust tranche avant tout
+        // retrait pour que la première conserve son effet et son indice d’origine.
+        const auto* autre=State.ExtraBalls.IsEmpty()?nullptr:&State.ExtraBalls[0];
+        auto point=ancienneBalle;
+        const auto suite=physique::trip_relais(State,State,autre,
+            ancienneProfondeur,actif,Input.bGodMode,point);
+        if(suite==physique::Suite::Relais)
         {
-            // PROMOTION : la premiere ExtraBall (deja avancee ce tick, comme
-            // les survivantes de l'oracle) devient la primaire — pas de perte
-            // de vie, pas d'event Miss, combo intact.
-            const FRicocheySimExtraBall Promoted = State.ExtraBalls[0];
-            State.ExtraBalls.RemoveAt(0);
 #ifdef RICOCHEY_TRIP
-            if (Trip.actif) Trip.releve = Promoted.origineTrip;
+            if(actif)Trip.releve=autre->origineTrip;
 #endif
-            State.Ball = Promoted.Ball;
-            State.BallVelocity = Promoted.BallVelocity;
-            State.BallDepth = Promoted.BallDepth;
-            State.BallDepthVelocity = Promoted.BallDepthVelocity;
-            State.BallSpin = Promoted.BallSpin;
+            State.ExtraBalls.RemoveAt(0);
         }
 #ifdef RICOCHEY_TRIP
-        else if (Trip.actif)
+        else if(suite==physique::Suite::Attente)
         {
-            // Raté sans vie perdue. L'évènement porte le point exact où la
-            // boule a traversé le plan de la vitre ; une boule revient ensuite.
-            const auto point=physique::trip_manque(ancienneBalle,State.Ball,
-                ancienneProfondeur-State.Travel,State.BallDepth);
-            State.Combo = 0;
-            State.ComboTimer = 0.0f;
-            Emit(ERicocheySimEvent::PaddleMiss, {point.x,point.y}, 0.0f, 1.0f);
-            Trip.attente = Trip.pause;
+            Emit(ERicocheySimEvent::PaddleMiss,point,0.0f,1.0f);
+            Trip.attente=Trip.pause;
             physique::trip_poser(State,PositionServiceRaquette(),false);
         }
 #endif
         else
         {
-            if (!Input.bGodMode)
-            {
-                LoseLifeGuarded();
-            }
-            else
-            {
-                State.Combo = 0;
-                State.ComboTimer = 0.0f;
-            }
+            if(suite==physique::Suite::Bouclier)Emit(ERicocheySimEvent::ShieldSave,0.8f);
             ServirEnZoneLibre(Input);
-            Emit(ERicocheySimEvent::PaddleMiss, 1.0f);
+            Emit(ERicocheySimEvent::PaddleMiss,1.0f);
         }
     }
 

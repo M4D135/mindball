@@ -1,5 +1,6 @@
 //! Service et renvoi sur la vitre principale. Le mouvement et les seuils
 //! gardent la précision du jeu original, y compris au bord de la vitre.
+mod relais;
 mod retour;
 
 use crate::physique::Vecteur;

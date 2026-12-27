@@ -125,6 +125,7 @@ struct ContactRetour {
     int32 renvois,vitres;
     bool prise,permis,actif,filet,cheminLibre,ferro;
 };
+enum class Suite : uint8 { Relais, Attente, Service, Bouclier };
 enum class Retour : uint8 { Rate,Vitre,Paroi };
 struct ResultatRetour {
     float force;
@@ -153,6 +154,8 @@ extern "C" {
     bool trip_preparer_service(FRicocheyBille&, FVector2D, float, float, bool, bool);
     void trip_servir(FRicocheyBille&, float, int32, bool, double, float, uint32);
     void trip_replacer(FRicocheyBille&, FVector2D, int32, float);
+    Suite trip_relais(FRicocheyBille&, FRicocheyMouvement&, const FRicocheySimExtraBall*,
+                      double, bool, bool, FVector2D&);
     Position trip_manque(FVector2D, FVector2D, double, float);
     int32 trip_eventail(const Source&, Projectile (&)[5]);
     int32 trip_eventail_rencontre(const Source&, Projectile (&)[5]);

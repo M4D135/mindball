@@ -239,14 +239,29 @@ struct PerceptionCommune {
 
         // 8 échantillons passés de la boule (de 0.06 à 0.62 s).
         constexpr float ages[8]{0.06f, 0.13f, 0.20f, 0.28f, 0.36f, 0.44f, 0.52f, 0.62f};
+        // La piste est circulaire. En partant de la tête, les âges
+        // augmentent jusqu'à la première place périmée ou au tour complet.
+        int index = pisteTete, reste = int(piste.size());
+        const auto suivant = [&]() -> const EchBille* {
+            if (!reste || !piste[index].valide) return nullptr;
+            const auto* p = &piste[index];
+            // En cas d'égalité, garder le premier emplacement du tableau.
+            do {
+                if (&piste[index] < p) p = &piste[index];
+                if (!index) index = int(piste.size());
+                --index;
+            } while (--reste && piste[index].valide && piste[index].age == p->age);
+            return p;
+        };
+        const EchBille* a = nullptr;
+        const EchBille* b = suivant();
         for (int k = 0; k < 8; ++k) {
             const float cibleAge = ages[k];
-            const EchBille* a = nullptr; const EchBille* b = nullptr;
-            for (const auto& s : piste) {
-                if (!s.valide) continue;
-                if (s.age <= cibleAge && (!a || s.age > a->age)) a = &s;
-                if (s.age >= cibleAge && (!b || s.age < b->age)) b = &s;
+            while (b && b->age < cibleAge) {
+                a = b;
+                b = suivant();
             }
+            if (b && b->age == cibleAge) a = b;
             if (!a && !b) continue;
             float px, py, pz, pr, pa;
             if (a && b && b->age > a->age + 1e-4f) {

@@ -336,7 +336,59 @@ static void verifierPauseVisuelle(){
     }
 }
 
+// Une seconde de mouvement suffit à faire le tour des 48 places.
+// La projection choisie fait avancer la boule de 1/200 d'écran par image.
+static void verifierTrainee(){
+    imagetrip::PerceptionCommune rendu;
+    scene::Camera cam{};
+    cam.projection.x=cam.projection.y=cam.projection.z=cam.monde.y=100.f;
+    imagetrip::Tampon t{};
+    trip::Etat e{};
+    e.phase=trip::Phase::Envol;e.genre=trip::Genre::Prisme;e.niveau=4.5f;
+    unsigned image=0;
+    auto tracer=[&](float dt,bool taille=false){
+        e.temps+=dt;e.horloge+=dt;
+        const auto u=rendu.calculer(cam,t,e,false,dt,++image,taille);
+        assert(u);
+        return *u;
+    };
+    t.boule[2]=100.f;t.boule[3]=4.f;
+    for(int i=0;i<60;++i){
+        t.boule[0]=float(i);
+        tracer(.02f);
+    }
+    const auto pause=tracer(0.f);
+    constexpr float ages[]={.06f,.13f,.20f,.28f,.36f,.44f,.52f,.62f};
+    for(int k=0;k<8;++k){
+        const auto& p=pause.trailUV[k];
+        const float x=59.f-ages[k]/.02f;
+        assert(std::abs(p[0]-(.5f+x/200.f))<1e-6f);
+        assert(p[1]==.5f&&p[2]==.02f&&std::abs(p[3]-ages[k])<1e-6f);
+    }
+
+    // À âge égal, le premier emplacement physique prime, même à la jonction.
+    rendu.piste={};rendu.pisteTete=1;
+    rendu.piste[1]={30.f,0.f,100.f,4.f,.06f,true};
+    rendu.piste[0]={10.f,0.f,100.f,4.f,.06f,true};
+    rendu.piste.back()={20.f,0.f,100.f,4.f,.06f,true};
+    const auto doublet=tracer(0.f);
+    assert(doublet.trailUV[0][0]==.55f&&doublet.trailUV[1][0]==.55f);
+    assert(doublet.trailUV[2][2]==0.f);
+
+    t.boule[3]=0.f;
+    for(int i=0;i<9;++i)tracer(.1f);
+    for(const auto& p:rendu.piste)assert(!p.valide);
+    t.boule[3]=4.f;
+    const auto retour=tracer(.02f);
+    assert(retour.trailUV[0][2]>0.f);
+    t.boule[3]=0.f;
+    const auto neuf=tracer(0.f,true);
+    for(const auto& p:neuf.trailUV)assert(p[2]==0.f);
+}
+
+
 int main(int argc,char** argv){
+    verifierTrainee();
     verifierPauseVisuelle();
     verifierServiceTrip();
     verifierReleveTrip();

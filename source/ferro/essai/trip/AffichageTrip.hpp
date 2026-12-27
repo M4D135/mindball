@@ -140,7 +140,9 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
             traduction("Clic ou Espace pour lancer, maintenir pour accélérer",
                        "Click or press Space to launch, hold to speed up",
                        "Clic o espacio para lanzar, mantén pulsado para acelerar"),
-            traduction("1  Prisme    ·    2  Dub    ·    3  Enfer","1  Prism    ·    2  Dub    ·    3  Hell","1  Prisma    ·    2  Dub    ·    3  Infierno"),
+            traduction("1, 2 ou 3    ·    Faire apparaître un objet",
+                       "1, 2 or 3    ·    Make an item appear",
+                       "1, 2 o 3    ·    Hacer aparecer un objeto"),
             traduction("R  Recommencer    ·    Échap  Reprendre","R  Restart    ·    Esc  Resume","R  Reiniciar    ·    Esc  Reanudar"),
             e.pleineDefinition?
                 traduction("N  Réduire la résolution","N  Lower resolution","N  Reducir la resolución"):

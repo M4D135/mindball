@@ -298,6 +298,9 @@ void Partie::bordsOuvertureTrip(const FRicocheySimulationState& avant)
 }
 
 namespace jeutrip {
+extern "C" bool trip_percee(trip::Etat&,unsigned&,float,float,bool,bool,bool);
+extern "C" bool trip_rate_nuit(trip::Etat&,int&,int&,float,float,float);
+
 struct Course {
     float dt, plan, devant, largeur, vitesse, vx, vy, demi;
     float bx, by, profondeur, relative, focale, pose;
@@ -376,12 +379,9 @@ void Partie::apresPasTrip()
         if(ev.Type==E::PaddleCatch||ev.Type==E::PaddleMiss)t.percees=0;
         // Récompenser le tir à travers les vraies ouvertures sans simuler
         // un renvoi de raquette. Le troisième passage lâche une trouvaille.
-        if(ev.Type==E::GatePass&&ev.Depth>kOuvrePres&&s.BallDepthVelocity>0.f&&
-           !t.abri&&!t.aventure.occupe()&&!t.ouvrir&&!trip::horsJeu(e)){
-            ++t.percees;
-            trip::elancer(e,t.percees==1?.065f:.12f);
-            if(t.percees%3==0)trouvailleTrip(x,y,float(s.Travel)+s.BallDepth,true);
-        }
+        if(ev.Type==E::GatePass&&trip_percee(e,t.percees,ev.Depth,s.BallDepthVelocity,
+                                             t.abri,t.aventure.occupe(),t.ouvrir))
+            trouvailleTrip(x,y,float(s.Travel)+s.BallDepth,true);
         if(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi){
             renvoi=true;
             const bool change=trip::renvoi(e,x,y,plan);
@@ -393,11 +393,10 @@ void Partie::apresPasTrip()
         else if(ev.Type==E::PaddleMiss){
             if(t.ruee>0.f||rateRencontreTrip()){
                 ++t.bilan.ratesLibres;
-            }else if(e.phase==trip::Phase::Penombre&&t.aventure.laNuit.souffles+t.aventure.bonus.souffles>0){ // il allait retomber : un souffle, même gagné à l'instant, et la nuit continue
-                auto& n=t.aventure.laNuit;--(n.souffles>0?n.souffles:t.aventure.bonus.souffles);++e.rates;e.phase=trip::Phase::Sobre;++t.bilan.rates;
-                t.aventure.dire(Aventure::Releve,n.souffles);t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
             }else{
-                trip::rate(e,x,y,plan);
+                auto& n=t.aventure.laNuit;
+                if(trip_rate_nuit(e,n.souffles,t.aventure.bonus.souffles,x,y,plan))
+                    t.aventure.dire(Aventure::Releve,n.souffles);
                 ++t.bilan.rates;
                 t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
             }

@@ -4,6 +4,7 @@
 
 pub mod anneaux;
 pub mod conduite;
+pub mod echange;
 pub mod objets;
 
 pub(crate) const AUCUN: i32 = 0;
@@ -132,6 +133,10 @@ const _: () = {
     assert!(offset_of!(Etat, scene) == 112 && offset_of!(Etat, horloge) == 156);
     assert!(offset_of!(Etat, gardien) == 184 && offset_of!(Etat, fronts) == 188);
 };
+
+fn hors_jeu(e: &Etat) -> bool {
+    e.sortie < 1.0 || e.phase == FIN_DE_NUIT
+}
 
 impl Default for Etat {
     fn default() -> Self {

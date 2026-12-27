@@ -1,6 +1,6 @@
 //! Anneaux du couloir à 120 Hz.
 use super::{
-    AUCUN, ENVOL, Etat, FIN_DE_NUIT, MONTEE, RETOUR_AU_COULOIR, trip_dureeVoulue, trip_elancer,
+    AUCUN, ENVOL, Etat, MONTEE, RETOUR_AU_COULOIR, hors_jeu, trip_dureeVoulue, trip_elancer,
     trip_renvoisVoulus,
 };
 
@@ -115,10 +115,6 @@ fn tirer(g: &mut Guirlande) -> f32 {
 
 fn pause_suivante(g: &mut Guirlande) {
     g.prochain = PAUSE_ANNEAU + tirer(g) * PAUSE_ANNEAU_PLUS;
-}
-
-fn hors_jeu(e: &Etat) -> bool {
-    e.sortie < 1.0 || e.phase == FIN_DE_NUIT
 }
 
 // Recherche bornée : aléatoire, puis centre, z croissant.

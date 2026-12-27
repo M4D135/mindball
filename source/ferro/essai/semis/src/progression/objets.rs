@@ -1,5 +1,5 @@
 //! Déplacement, attentes et choix des produits au contact de la vitre.
-use super::Etat;
+use super::{Etat, hors_jeu};
 
 const K_VITESSE_OBJET: f32 = 560.0;
 const K_DEPART_OBJET: f32 = 1750.0;
@@ -121,10 +121,6 @@ const _: () = {
     assert!(offset_of!(Course, lancee) == 76);
     assert!(offset_of!(Course, choix_vol) == 77);
 };
-
-fn hors_jeu(e: &Etat) -> bool {
-    e.sortie < 1.0 || e.phase == super::FIN_DE_NUIT
-}
 
 fn aucun_objet(objets: &[Objet; 2]) -> bool {
     objets[0].genre == super::AUCUN && objets[1].genre == super::AUCUN

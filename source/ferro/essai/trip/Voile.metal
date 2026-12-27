@@ -37,7 +37,10 @@ fragment VoilePresence voilePresences(VoileSortie s [[stage_in]],constant Camera
                                       depth2d<float> z [[texture(0)]]){
     const float2 taille=float2(z.get_width(),z.get_height());
     TripVue v=voileVue(s.uv,t.feu.zw,c,t);
-    v.distance=voileDistance(z.read(uint2(min(s.uv*taille,taille-1.f))),float3(v.ecran/v.focale,1.f));
+    // À demi-définition, le centre tombe entre quatre pixels de profondeur.
+    // Les UV interpolées peuvent arrondir ce point de part et d'autre du bord.
+    const float2 texel=all(t.feu.zw*2.f==taille)?s.clip.xy*2.f:s.uv*taille;
+    v.distance=voileDistance(z.read(uint2(min(texel,taille-1.f))),float3(v.ecran/v.focale,1.f));
     float prof=1.e5f;
     float4 p=float4(0.f);
     if(avecAstral&&tripAstral(t))p=astralPresence(v,t,prof);

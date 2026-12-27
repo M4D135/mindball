@@ -143,7 +143,20 @@ static_assert(offsetof(FRicocheySimExtraBall,origineTrip)==56);
 #endif
 static_assert(sizeof(ContactRetour)==48 && offsetof(ContactRetour,prise)==40);
 static_assert(sizeof(ResultatRetour)==12 && offsetof(ResultatRetour,genre)==8);
+struct Selection {
+    FVector2D vitre;
+    double distance;
+    float demi;
+    int32 contact;
+    bool differe;
+};
+static_assert(offsetof(Selection,distance)==16 && offsetof(Selection,contact)==28);
+static_assert(sizeof(Selection)==40 && offsetof(Selection,differe)==32);
+static_assert(sizeof(FRicocheySimPowerUp)==20 && offsetof(FRicocheySimPowerUp,X)==4);
+static_assert(offsetof(FRicocheySimPowerUp,bMasque)==16);
+static_assert(uint8(Objet::RealiteRouge)==14 && uint8(Objet::RealiteBleue)==15);
 extern "C" {
+    int32 trip_prochaine_prise(const Selection&, const FRicocheySimPowerUp*, uint8*, int32, int32);
     void trip_premier_elan(FRicocheyBille&, uint32&);
     Position trip_ecart_palier(uint32&);
     void trip_inflechir(FVector2D&, uint32&, bool);

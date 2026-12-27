@@ -402,7 +402,7 @@ private:
     FRicocheySimulationState State;
     TArray<FRicocheySimEventRecord> Events;
     TArray<FRicocheySimPowerUp> PowerUps;
-    TArray<bool> PowerUpTaken;
+    TArray<uint8> PowerUpTaken;
     TArray<FRicocheySimMagnet> Magnets;
     int32 Difficulty = 1;
 #if defined(RICOCHEY_FERRO_CORE)

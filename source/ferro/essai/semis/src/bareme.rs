@@ -1,5 +1,7 @@
 //! Score du moteur pour le barème historique et celui de Trip.
 //! Les points de distance, de temps et de butoir ignorent le multiplicateur.
+pub mod collecte;
+
 use crate::commandes::Mouvement;
 use crate::physique::Vecteur;
 

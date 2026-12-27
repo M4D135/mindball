@@ -118,49 +118,19 @@ void FRicocheySimulation::ApplyMagnets(const float Dt)
 
 void FRicocheySimulation::CollectPowerUps(int32 contact)
 {
-    if(RamassageBille!=(contact>=0))return;
-    if (PowerUps.IsEmpty())
+    if(RamassageBille!=(contact>=0) || PowerUps.IsEmpty())return;
+    if(PowerUpTaken.Num()!=PowerUps.Num())return;
+    // La portée est celle du début du pas, même si un bonus agrandit
+    // la vitre. Les effets et les événements gardent l’ordre des indices.
+    const physique::Selection selection{PaddleWorldPosition(),State.Travel,
+        GetEffectivePaddleHalf(WorldHalfExtents),contact,State.bServiceDiffere};
+    for (int32 debut=0;debut<PowerUps.Num();)
     {
-        return;
-    }
-    // Portage de _collect_powerups (game.gd:1591) : c'est la RAQUETTE qui
-    // ramasse, marge 30, quand le joueur a atteint la profondeur du bonus.
-    const float PaddleHalf = GetEffectivePaddleHalf(WorldHalfExtents);
-    const FVector2D PaddleWorld = PaddleWorldPosition();
-    for (int32 Index = 0; Index < PowerUps.Num(); ++Index)
-    {
-        if ((contact>=0 && Index!=contact)||PowerUpTaken[Index])
-        {
-            continue;
-        }
-        const FRicocheySimPowerUp& Item = PowerUps[Index];
-        // Un Multi a besoin d'une primaire réelle comme origine. Il
-        // reste ramassable après le service, sans engendrer d'extra fictive
-        // à l'emplacement en attente. Les bonus qui ne créent pas de
-        // bille et les extras déjà en vol ne sont pas suspendus.
-        if (Item.bMasque || (contact<0&&State.Travel<Item.Z) ||
-            (State.bServiceDiffere && Item.Kind == ERicocheyPowerUpKind::Multi))
-        {
-            continue;
-        }
-        const float Coverage = PaddleHalf + 30.0f;
-        if (contact<0&&(FMath::Abs(PaddleWorld.X - Item.X) > Coverage
-            || FMath::Abs(PaddleWorld.Y - (-Item.Y)) > Coverage))
-        {
-            continue;
-        }
-        PowerUpTaken[Index] = true;
-        // La paire authored est exclusive : ni création de chemin, ni
-        // changement de déplacement, ni deuxième récompense.
-        if (Item.Kind == ERicocheyPowerUpKind::RealiteRouge ||
-            Item.Kind == ERicocheyPowerUpKind::RealiteBleue)
-        {
-            for (int32 J = 0; J < PowerUps.Num(); ++J)
-                if (J != Index && PowerUps[J].Z == Item.Z &&
-                    (PowerUps[J].Kind == ERicocheyPowerUpKind::RealiteRouge ||
-                     PowerUps[J].Kind == ERicocheyPowerUpKind::RealiteBleue))
-                    PowerUpTaken[J] = true;
-        }
+        const int32 Index=physique::trip_prochaine_prise(selection,PowerUps.GetData(),
+            PowerUpTaken.GetData(),PowerUps.Num(),debut);
+        if(Index<0)break;
+        debut=Index+1;
+        const auto& Item=PowerUps[Index];
         if (physique::trip_ramassage(State, ScoreFerro(), uint8(Item.Kind), State.bBallStuck,
                 BallSpeedCap(State.Stage), State.BallVelocity, State.BallDepthVelocity))
             SpawnMultiBalls();

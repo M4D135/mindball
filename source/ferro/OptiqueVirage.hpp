@@ -25,7 +25,19 @@ inline XYZ relatif(const scene::Camera& c,float x,float y,float z){
 }
 // Les huit coins protègent les deux lèvres des sas et les bords de la
 // raquette. La perspective n'est plus symétrique autour de leur centre.
+struct Vue { scene::V projection, monde, oeil; };
+static_assert(sizeof(Vue) == 48 && offsetof(Vue, oeil) == 32);
+#ifdef RICOCHEY_TRIP
+static_assert(viragevoyage::longueur == 1600. && viragevoyage::rayon == 4800.);
+extern "C" void trip_cadre_virage(const Vue&,const float (&)[6],scene::V&);
+#endif
 inline scene::V cadre(const scene::Camera& c,float x,float y,float rx,float ry,float face,float dos){
+#ifdef RICOCHEY_TRIP
+    const float boite[]={x,y,rx,ry,face,dos};
+    scene::V r;
+    trip_cadre_virage({c.projection,c.monde,c.oeil},boite,r);
+    return r;
+#else
     constexpr float inf=std::numeric_limits<float>::infinity();
     float x0=inf,y0=inf,x1=-inf,y1=-inf;
     for(float z:{face,dos})for(float cote:{x-rx,x+rx})for(float haut:{y-ry,y+ry}){
@@ -37,6 +49,7 @@ inline scene::V cadre(const scene::Camera& c,float x,float y,float rx,float ry,f
         y1=std::max(y1,.5f+p.y*sy);
     }
     return {x0,y0,x1,y1};
+#endif
 }
 inline scene::V raquette(const scene::Camera& c,float x,float y,float a,float z){
     constexpr float demi=FRicocheyOriginalArtSpec::PaddleDepth*.5f;

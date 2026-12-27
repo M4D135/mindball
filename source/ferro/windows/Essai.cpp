@@ -11,6 +11,7 @@
 #include "../VerreUI.hpp"
 #include "../Traversees.hpp"
 #include "../OptiqueEcran.hpp"
+#include "../OptiqueVirage.hpp"
 #include "../essai/trip/DessinRencontre.hpp"
 #include <cassert>
 #include <bitset>
@@ -422,7 +423,61 @@ static void verifierTrainee(){
 }
 
 
+// Garder l'onde et la traînée dans la même caméra que les protections
+// de la bille. L'optique du couloir sert de référence indépendante.
+static void verifierProjection(){
+    const float libre=-1.f;
+    unsigned comptes=0;
+    for(int sens=0;sens<=4;++sens)for(float gain:{.25f,1.f})
+    for(float oeil:{-120.f,0.f,270.f,800.f,1030.f,1599.f,1600.f})
+    for(float distance:{1.f,2.f,8.f,180.f,800.f,1550.f,2400.f}){
+        scene::Camera cam{};
+        cam.projection={1440.f,900.f,520.f,0.f};
+        cam.monde={462.f,260.f,0.f,sens*10.f+gain};
+        cam.oeil={7.f,-13.f,oeil+240.f,240.f};
+        imagetrip::PerceptionCommune rendu;
+        trip::Etat e{};
+        e.phase=trip::Phase::Montee;e.genre=trip::Genre::Prisme;e.niveau=3.f;
+        e.temps=12.f;e.horloge=31.f;
+        imagetrip::Tampon t{};
+        for(auto& f:t.u.fronts)f[3]=libre;
+        const float x=-80.f,y=62.f,z=cam.oeil.z+distance;
+        t.tour[0]=x;t.tour[1]=y;t.tour[2]=z;t.tour[3]=1.6f;
+        t.u.fronts[0][3]=trip::kVitesseOnde*1.7f;
+        t.u.fronts[1][0]=x;t.u.fronts[1][1]=y;t.u.fronts[1][2]=z;
+        t.u.fronts[1][3]=trip::kVitesseOnde*.5f;
+        auto debut=rendu.calculer(cam,t,e,false,1.f/60.f,1,true);
+        assert(debut);
+        rendu.piste[0]={x,y,z,40.f,.06f,true};rendu.pisteTete=0;
+        auto bloc=rendu.calculer(cam,t,e,false,0.f,2,false);
+        assert(bloc);
+        float px=x,py=y,pz=z-cam.oeil.z;
+        if(optiquevirage::actif(cam,z)){
+            auto relatif=optiquevirage::relatif(cam,x,y,z);
+            px=cam.oeil.x+relatif.x;py=cam.oeil.y+relatif.y;pz=relatif.z;
+        }
+        float u=.5f,v=.5f;
+        const auto& trace=bloc->trailUV[0];
+        if(pz>2.f){
+            u+=(px-cam.oeil.x)*.625f/pz;
+            v+=(py-cam.oeil.y)/pz;
+            assert(std::abs(trace[0]-u)<.00001f && std::abs(trace[1]-v)<.00001f);
+            assert(std::abs(trace[2]-40.f/pz)<.00001f && trace[3]==.06f);
+        }else assert(trace[2]==0.f);
+        for(int k=0;k<2;k++){
+            const auto& choc=bloc->chocUV[k];
+            assert(std::abs(choc[0]-std::clamp(u,-.5f,1.5f))<.00001f);
+            assert(std::abs(choc[1]-std::clamp(v,-.5f,1.5f))<.00001f);
+            assert(choc[2]==(k?.5f:1.6f)&&choc[3]==(k?3.f:1.f));
+        }
+        assert(bloc->chocUV[2][2]==libre && bloc->chocUV[3][2]==libre);
+        ++comptes;
+    }
+    assert(comptes==490);
+}
+
 int main(int argc,char** argv){
+    verifierProjection();
     verifierTrainee();
     verifierPauseVisuelle();
     verifierServiceTrip();

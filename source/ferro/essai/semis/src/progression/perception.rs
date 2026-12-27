@@ -1,6 +1,7 @@
-//! Horloge, battement et traînée des effets de Trip. Les deux moteurs
-//! projettent ensuite les points dans leur caméra, y compris en virage.
+//! Horloge, battement, traînée et chocs projetés dans la caméra de Trip.
 mod piste;
+mod projection;
+mod virage;
 
 use super::{AUCUN, DUB, ENFER, ENVOL, Etat, MONTEE, PRISME, RETOUR_AU_COULOIR};
 use piste::{EchBille, Entree};
@@ -43,9 +44,8 @@ pub struct Instant {
     sans_historique: bool,
 }
 
-#[repr(C)]
 #[derive(Default)]
-pub struct Rythme {
+struct Rythme {
     dt: f32,
     battement: f32,
     neuf: bool,
@@ -54,12 +54,15 @@ pub struct Rythme {
 
 // Même disposition que PerceptionCommune.hpp.
 const _: () = {
-    use std::mem::{offset_of, size_of};
+    use std::mem::{align_of, offset_of, size_of};
     assert!(size_of::<Perception>() == 1260);
     assert!(offset_of!(Perception, piste) == 104 && offset_of!(Perception, tete) == 1256);
     assert!(size_of::<Instant>() == 56 && offset_of!(Instant, produit) == 44);
     assert!(offset_of!(Instant, sans_historique) == 54);
-    assert!(size_of::<Rythme>() == 12 && offset_of!(Rythme, neuf) == 8);
+    assert!(size_of::<projection::Vue>() == 48 && offset_of!(projection::Vue, oeil) == 32);
+    assert!(size_of::<Uniformes>() == 288 && align_of::<Uniformes>() == 16);
+    assert!(offset_of!(Uniformes, trainee) == 64 && offset_of!(Uniformes, chocs) == 192);
+    assert!(offset_of!(Uniformes, delires) == 256 && offset_of!(Uniformes, extra) == 272);
 };
 
 fn produit(genre: i32, variante: i32) -> Option<usize> {
@@ -202,8 +205,7 @@ impl Perception {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_perception(
+fn avancer(
     p: &mut Perception,
     e: &Etat,
     i: &Instant,
@@ -251,6 +253,56 @@ pub extern "C" fn trip_perception(
         (-(d * d)).exp()
     };
     r.battement = (pic(0.16, 0.065) + 0.65 * pic(0.36, 0.075)).clamp(0., 1.);
+    true
+}
+
+// Disposition identique au bloc PerceptionU de Metal et Direct3D.
+#[derive(Default)]
+#[repr(C, align(16))]
+pub struct Uniformes {
+    force: f32,
+    neuf: f32,
+    confort: f32,
+    dt: f32,
+    poids0: [f32; 4],
+    poids1: [f32; 4],
+    ages: [f32; 4],
+    trainee: [[f32; 4]; 8],
+    chocs: [[f32; 4]; 4],
+    delires: [f32; 4],
+    extra: [f32; 4],
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_perception_image(
+    p: &mut Perception,
+    e: &Etat,
+    i: &Instant,
+    vue: &projection::Vue,
+    impact: &[f32; 4],
+    fronts: &[[f32; 4]; super::FRONTS],
+    u: &mut Uniformes,
+) -> bool {
+    let mut r = Rythme::default();
+    let mut points = [EchBille::default(); 8];
+    if !avancer(p, e, i, &mut r, &mut points) {
+        return false;
+    }
+
+    u.force = p.force;
+    u.neuf = f32::from(r.neuf);
+    u.confort = f32::from(i.confort);
+    u.dt = r.dt;
+    u.poids0.copy_from_slice(&p.poids[..4]);
+    u.poids1 = [p.poids[4], r.battement, p.niveau, f32::from(r.maj)];
+    u.ages[..3].copy_from_slice(&p.echos);
+    u.ages[3] = p.coeur;
+    u.delires = std::array::from_fn(|k| p.delires[k] as f32);
+    u.extra[0] = p.delires[4] as f32;
+    for (x, bonus) in u.extra[1..].iter_mut().zip(p.trouvailles) {
+        *x = if bonus < 0.004 { 0. } else { bonus };
+    }
+    projection::projeter(vue, &points, impact, fronts, &mut u.trainee, &mut u.chocs);
     true
 }
 
@@ -305,9 +357,79 @@ mod tests {
             self.e.horloge += dt;
             self.i.image = self.i.image.wrapping_add(1);
             let mut points = [EchBille::default(); 8];
-            trip_perception(&mut self.p, &self.e, &self.i, &mut self.r, &mut points)
+            avancer(&mut self.p, &self.e, &self.i, &mut self.r, &mut points)
         }
     }
+    #[test]
+    fn blocs_ecrits_pour_les_deux_moteurs() {
+        let mut a = Essai::lancer();
+        a.i.bonus = [0.0039, 0.004, 1.];
+        a.i.impose = true;
+        a.i.delire = 2;
+        a.i.produit = 4;
+        a.i.sans_historique = true;
+        let mut u = Uniformes {
+            trainee: [[99.; 4]; 8],
+            chocs: [[99.; 4]; 4],
+            ..Default::default()
+        };
+        let vue = projection::Vue {
+            projection: [1280., 720., 520., 0.],
+            monde: [462., 260., 0., 0.],
+            oeil: [0.; 4],
+        };
+        let fronts = [[20., -10., 100., super::super::VITESSE_ONDE]; 4];
+        assert!(trip_perception_image(
+            &mut a.p,
+            &a.e,
+            &a.i,
+            &vue,
+            &[0., 0., 100., 0.25],
+            &fronts,
+            &mut u
+        ));
+        assert_eq!(u.extra, [2., 0., 0.004, 1.]);
+        assert_eq!(u.poids1[0], 1.);
+        assert_eq!(u.poids1[3], 1.);
+        assert_eq!(u.chocs[0], [0.5, 0.5, 0.25, 1.]);
+        assert_eq!(u.chocs[3], [0.6125, 0.4, 1., 3.]);
+        assert_eq!(u.trainee[7], [0.; 4]);
+        a.i.sans_historique = false;
+        a.i.image += 1;
+        a.i.confort = true;
+        assert!(trip_perception_image(
+            &mut a.p,
+            &a.e,
+            &a.i,
+            &vue,
+            &[0., 0., 0., -1.],
+            &[[0., 0., 0., -1.]; 4],
+            &mut u
+        ));
+        assert_eq!(u.chocs, [[0., 0., -1., 0.]; 4]);
+        assert_eq!([u.confort, u.neuf, u.poids1[3]], [1., 0., 0.]);
+    }
+
+    #[test]
+    fn aucun_effet_aucune_ecriture_dans_le_tampon() {
+        let mut a = Essai::lancer();
+        a.e.genre = AUCUN;
+        let mut u = Uniformes {
+            force: 0.72,
+            ..Default::default()
+        };
+        assert!(!trip_perception_image(
+            &mut a.p,
+            &a.e,
+            &a.i,
+            &projection::Vue::default(),
+            &[0.; 4],
+            &[[0.; 4]; 4],
+            &mut u
+        ));
+        assert_eq!(u.force, 0.72);
+    }
+
     #[test]
     fn montee_et_retour_sur_un_couloir_vide() {
         let mut a = Essai::lancer();

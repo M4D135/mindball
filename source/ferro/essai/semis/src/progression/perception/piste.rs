@@ -1,6 +1,6 @@
 //! Mémoire spatiale de la bille : recalage, vieillissement,
 //! enregistrement et extraction des huit points 3D.
-//! L’hôte les projette ensuite dans la caméra.
+//! La projection dans la caméra est faite dans le même appel.
 
 const _: () = assert!(core::mem::size_of::<EchBille>() == 24);
 const _: () = assert!(core::mem::offset_of!(EchBille, valide) == 20);
@@ -139,7 +139,7 @@ fn suivant<'a>(
 }
 
 // Même ordre de calcul que std::lerp, y compris au passage de zéro.
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
+pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
     if (a <= 0. && b >= 0.) || (a >= 0. && b <= 0.) {
         return t * b + (1. - t) * a;
     }

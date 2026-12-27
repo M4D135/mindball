@@ -13,7 +13,7 @@ const PHASE_PERDU: i32 = 4;
 const PHASE_FINI: i32 = 5;
 
 const SORTE_TOUCHE: i32 = 1;
-const SORTE_DUR: i32 = 2;
+pub(super) const SORTE_DUR: i32 = 2;
 pub(super) const SORTE_CASSE: i32 = 3;
 pub(super) const SORTE_PRISE: i32 = 4;
 const SORTE_PARE: i32 = 5;
@@ -107,7 +107,8 @@ pub extern "C" fn trip_rencontre_projectile(
 ) -> i32 {
     for indice in debut as usize..NB_CIBLES {
         let c = &cibles[indice];
-        if !vive(c) {
+        // Seuls ces trois genres peuvent franchir la vitre ou toucher une cible.
+        if !(c.danger | c.cadeau | c.renvoyee) || !vive(c) {
             continue;
         }
         if (c.danger || c.cadeau) && c.z <= 0.0 {
@@ -197,17 +198,28 @@ pub extern "C" fn trip_rencontre_transition(
     limite_blessures: i32,
     dt: f32,
 ) -> i32 {
+    let gagne = e.phase == JOUE
+        && if but > 0 {
+            e.points >= but
+        } else {
+            !cibles.iter().any(|c| c.compte && vive(c))
+        };
+    transition(e, cibles, gagne, limite_blessures, dt)
+}
+
+pub(super) fn transition(
+    e: &mut Etat,
+    cibles: &mut [Cible; NB_CIBLES],
+    gagne: bool,
+    limite_blessures: i32,
+    dt: f32,
+) -> i32 {
     if e.phase == PHASE_ARRIVE && e.depuis >= K_ARRIVEE {
         e.phase = JOUE;
         e.depuis = 0.0;
         return -1;
     } else if e.phase == JOUE {
         e.reste -= dt;
-        let gagne = if but > 0 {
-            e.points >= but
-        } else {
-            !cibles.iter().any(|c| c.compte && vive(c))
-        };
         if gagne {
             return trip_rencontre_finir(e, cibles, true);
         }

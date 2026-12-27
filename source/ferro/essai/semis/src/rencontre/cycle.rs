@@ -5,11 +5,11 @@ use super::{
     Boule, Cible, Contact, NB_CIBLES, Trajet, actes, trip_rencontre_boule, trip_rencontre_ouvrir,
 };
 
-const RETOUR_FINI: i32 = 0;
-const RETOUR_PAS: i32 = 1;
-const RETOUR_SIGNALER: i32 = 2;
-const RETOUR_DIRE: i32 = 3;
-const RETOUR_TERMINAL: i32 = 4;
+pub(super) const RETOUR_FINI: i32 = 0;
+pub(super) const RETOUR_PAS: i32 = 1;
+pub(super) const RETOUR_SIGNALER: i32 = 2;
+pub(super) const RETOUR_DIRE: i32 = 3;
+pub(super) const RETOUR_TERMINAL: i32 = 4;
 
 const ETAPE_DEBUT: i32 = 0;
 const ETAPE_APRES_PAS: i32 = 1;

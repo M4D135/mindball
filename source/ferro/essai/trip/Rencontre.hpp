@@ -89,7 +89,8 @@ struct Rencontre : Situation {
     std::uint32_t tirage = 2463534242u;
     std::array<float, 8> p{};            // à la fiche
     // Rust réécrit les n premiers événements, sans effacer 56 cases à chaque pas.
-    std::array<Dit,kCibles> evenementsSalle{};
+    std::array<Dit,kCibles+1> evenementsSalle{}; // le coup, puis les effets en chaîne
+    int arcade = -1;
     detail::Cycle cycle{}; // Réutilisé à chaque pas de 120 Hz.
     bool duel = false;
     bool active() const { return phase != Rien && phase != Fini; }
@@ -147,12 +148,10 @@ static_assert(sizeof(Boule) == 28 && offsetof(Boule, la) == 24);
 static_assert(sizeof(Contact) == 20 && offsetof(Contact, n) == 8);
 extern "C" {
     void trip_cibles_guider(const Cible*, Boule*, int aide, float dt);
-    void trip_rencontre_ouvrir(Situation*, Cible*, float dt);
     int trip_rencontre_boule(Situation*, Cible*, const Boule*, Boule*, float rayon, float dt, Trajet*);
     int trip_rencontre_frapper(Situation*, Cible*, int force);
     int trip_rencontre_projectile(Situation*, Cible*, const Vitre*, std::uint32_t debut, Action*);
     int trip_rencontre_finir(Situation*, Cible*, bool gagne);
-    int trip_rencontre_transition(Situation*, Cible*, int but, int blessures, float dt);
     float trip_rencontre_venue(const Situation*);
     void trip_rencontre_aider(Situation*, int aide);
     void trip_gardien_monter(int, Cible*, float*, int, std::uint32_t*);
@@ -167,38 +166,22 @@ extern "C" {
 struct CadreDefi { int id,rang;float x,y,rayon,dt; };
 static_assert(sizeof(CadreDefi)==24 && offsetof(CadreDefi,dt)==20);
 extern "C" void trip_defi_monter(Cible*, const CadreDefi&);
-extern "C" void trip_defi_garde(Cible*,float*,const CadreDefi&,float,const Boule*,int);
-extern "C" int trip_defi_contact(Situation*,Cible*,const CadreDefi&,const Vitre&,const Boule&,Boule&);
+struct PasDefi { CadreDefi cadre; Vitre vitre; std::uint32_t tirage; int blessures, nb; };
+static_assert(sizeof(PasDefi)==48 && offsetof(PasDefi,tirage)==36 && offsetof(PasDefi,nb)==44);
+static_assert(sizeof(Rencontre::PointImpact)==8 && offsetof(Rencontre::PointImpact,y)==4);
+extern "C" int trip_defi_pas(Situation*, Cible*, float*, const PasDefi&, Boule*, Boule*, Rencontre::PointImpact*, Dit*);
+template<int Id> inline void pasGardien(Rencontre&, const Monde&, const Boule&, const Vitre&, float);
 template<int Id> inline void monterGardien(Rencontre& r, const Monde& m) {
     trip_gardien_monter(Id, r.cibles.data(), r.p.data(), r.rang, &r.tirage);
     // La vague d'envahisseurs utilise aussi ce constructeur, mais elle
     // appartient aux huit salles et garde sa propre règle de collision.
-    if(r.fiche&&r.fiche->salle)return;
+    if(r.fiche && r.fiche->salle){
+        if constexpr(Id==13) if(r.fiche->pas==pasGardien<Id> && !r.fiche->coup) r.arcade=Id;
+        return;
+    }
     r.duel=true;
     r.p={};
     trip_defi_monter(r.cibles.data(),{Id,r.rang,m.X,m.Y,m.rayon,0.f});
-}
-inline void echanger(Rencontre& r,const Monde& m,const Vitre& v,Boule* b,int nb,float dt) {
-    auto* c=r.cibles.data();
-    trip_rencontre_ouvrir(&r,c,dt);
-    if(r.phase==Rencontre::Joue){
-        const CadreDefi cadre{r.quoi,r.rang,m.X,m.Y,m.rayon,dt};
-        auto& q=r.cycle.boules;
-        if(nb)std::copy_n(b,nb,q.begin());
-        trip_defi_garde(c,r.p.data(),cadre,r.depuis+float(r.tirage%4096)*.001f,q.data(),nb);
-        for(int i=0;i<nb;++i){
-            const int signal=trip_defi_contact(&r,c,cadre,v,r.avant[i],b[i]);
-            if(signal<0)continue;
-            const int indice=signal==Dit::Dur?kCibles-1:kCibles-2;
-            const auto& piece=c[indice];
-            r.impacts[indice]={b[i].x-piece.x,b[i].y-piece.y};
-            r.dits.push_back({Dit::Sorte(signal),b[i].x,b[i].y,b[i].z,piece.genre,piece.a,r.suite});
-        }
-    }
-    if(nb)std::copy_n(b,nb,r.avant.begin());
-    for(int i=nb;i<kBoules;++i)r.avant[i].la=false;
-    const int fin=trip_rencontre_transition(&r,c,0,r.fiche->blessures,dt);
-    if(fin>=0)r.dits.push_back({Dit::Sorte(fin)});
 }
 template<int Id> inline void pasGardien(Rencontre& r, const Monde& m, const Boule& b, const Vitre& v, float dt) {
     int tirs[2]{};
@@ -232,7 +215,15 @@ inline void salle(Rencontre& r, const CadreSalle& cadre, Boule& b) {
     const int n = trip_salle(&r,r.cibles.data(),r.p.data(),&r.tirage,&cadre,&b,dits.data());
     if(n>0) r.dits.insert(r.dits.end(),dits.begin(),dits.begin()+n);
 }
+struct Lot { int nombre, fini; };
+static_assert(sizeof(Lot)==8 && offsetof(Lot,fini)==4);
+extern "C" Lot trip_arcade_pas(Situation*, Cible*, float*, std::uint32_t*, const CadreSalle&,
+                               Boule*, Cycle*, Rencontre::PointImpact*, Dit*);
+template<int Id> inline void pasSalle(Rencontre&, const Monde&, const Boule&, const Vitre&, float);
+template<int Id> inline void coupSalle(Rencontre&, const Monde&, Cible&, Boule&, bool);
 template<int Id> inline void monterSalle(Rencontre& r, const Monde& m) {
+    // Une fiche personnalisée conserve ses rappels.
+    if(r.fiche && r.fiche->pas==pasSalle<Id> && r.fiche->coup==coupSalle<Id>) r.arcade=Id;
     Boule rien{};
     salle(r,{Id,r.rang,m.X,m.Y,m.rayon,{},0,-2,0},rien);
 }
@@ -267,27 +258,42 @@ inline void finir(Rencontre& r, bool gagne) {
     if (sorte >= 0) r.dits.push_back({Dit::Sorte(sorte)});
 }
 
-// Chaque rappel a lieu après le retour de Rust. Une prise peut créer une
-// nouvelle cible ou dévier la boule dans le même pas.
+// Duels et salles renvoient les événements dans leur ordre d'apparition.
+// Seules les fiches personnalisées interrompent le pas pour un rappel C++.
 inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int nb, float dt) {
     r.dits.clear();
     if (!r.active()) return;
     nb = b ? std::clamp(nb, 0, kBoules) : 0;
-    if(r.duel){detail::echanger(r,m,v,b,nb,dt);return;}
     auto& t = r.cycle;
-    t.etape = 0;
-    t.rien = {};
     if (nb == 1) t.boules[0] = b[0];
     else if (nb > 1) std::copy_n(b, nb, t.boules.begin());
-    t.vitre = v;
-    t.rayon = m.rayon;
-    t.dt = dt;
-    t.nb = nb;
-    t.but = r.fiche->but;
-    t.blessures = r.fiche->blessures;
-    t.avecPas = r.fiche->pas != nullptr;
+    if (!r.duel) {
+        t.etape = 0;
+        t.rien = {};
+        t.vitre = v;
+        t.rayon = m.rayon;
+        t.dt = dt;
+        t.nb = nb;
+        t.but = r.fiche->but;
+        t.blessures = r.fiche->blessures;
+        t.avecPas = r.fiche->pas != nullptr;
+    }
     enum { Termine, Pas, Signal, Annonce, Transition };
-    for (;;) {
+    auto* dits = r.evenementsSalle.data();
+    if (r.duel) {
+        const detail::PasDefi pas{{r.quoi,r.rang,m.X,m.Y,m.rayon,dt},v,r.tirage,r.fiche->blessures,nb};
+        const int n = detail::trip_defi_pas(&r,r.cibles.data(),r.p.data(),pas,r.avant.data(),
+                                           t.boules.data(),r.impacts.data(),dits);
+        if(n) r.dits.insert(r.dits.end(),dits,dits+n);
+    } else if (r.arcade >= 0) {
+        const detail::CadreSalle cadre{r.arcade,r.rang,m.X,m.Y,m.rayon,v,dt,-1,0};
+        for (;;) {
+            const auto lot = detail::trip_arcade_pas(&r,r.cibles.data(),r.p.data(),&r.tirage,cadre,
+                                                     r.avant.data(),&t,r.impacts.data(),dits);
+            if(lot.nombre) r.dits.insert(r.dits.end(),dits,dits+lot.nombre);
+            if(lot.fini) break;
+        }
+    } else for (;;) {
         const int action = detail::trip_rencontre_cycle(&r, r.cibles.data(), r.avant.data(), &t);
         if (action == Termine) break;
         if (action == Transition) {
@@ -295,24 +301,12 @@ inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int 
             break;
         }
         if (action == Annonce) {
-            if(r.quoi==10&&t.i>=0&&t.i<nb){
-                const auto& cible=r.cibles[t.cible];
-                r.impacts[t.cible]={t.boules[t.i].x-cible.x,t.boules[t.i].y-cible.y};
-            }
             r.dire(Dit::Sorte(t.sorte), r.cibles[t.cible]);
             continue;
         }
         auto& boule = t.i < 0 ? t.rien : t.boules[t.i];
         if (action == Pas) r.fiche->pas(r, m, boule, v, dt);
         else if (action == Signal) detail::signaler(r, m, r.cibles[t.cible], boule, t.sorte);
-    }
-    // Le fond du casse-briques reste dans le champ même au dernier pavé.
-    if(r.quoi==10&&r.phase==Situation::Joue)for(int i=0;i<nb;++i){
-        auto& balle=t.boules[i];
-        if(balle.la&&balle.vz>0.f&&balle.z>=940.f-m.rayon){
-            balle.z=940.f-m.rayon;balle.vz=-balle.vz;r.avant[i]=balle;
-            r.dits.push_back({Dit::Dur,balle.x,balle.y,balle.z});
-        }
     }
     if (nb == 1) b[0] = t.boules[0];
     else if (nb > 1) std::copy_n(t.boules.begin(), nb, b);

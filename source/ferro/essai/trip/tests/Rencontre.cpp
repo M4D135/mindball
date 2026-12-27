@@ -1,6 +1,7 @@
 // Chaque rencontre, jouée par une main simulée : elle se gagne, elle se perd, rien ne sort du couloir, tout est reproductible.
 #include "MainSimulee.hpp"
 #include "../RencontreTrip.hpp"
+#include "../RencontresImage.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -131,6 +132,75 @@ static void projectionEtButin() {
     c.back().mort = .2f;
     VRAI(trip_butin_pas(&e, c.data(), &b) == kCycleButin && e.temps == .5f);
 }
+// Une brique isolée permet de lire la position du choc sans dépendre
+// du tirage du mur. À 120 Hz, son plan de frappe passe vers z=585.
+static void ondesDesBriques() {
+    const auto* f=fiche(10);
+    if(!f) return;
+    const float dt=1.f/120;
+    for(int cas=0;cas<4;++cas){
+        Rencontre r;
+        commencer(r,10,*f,0,17,{});
+        r.phase=Rencontre::Joue;
+        r.cibles={};
+        auto& c=*r.creer(1,120,0,655,53,29,30,cas==0?2:1);
+        c.compte=true;
+        const bool feu=cas==1;
+        if(cas==3){
+            c.b=2;
+            auto& voisine=*r.creer(1,234,0,655,53,29,30);
+            voisine.c=1;voisine.compte=true;
+        }
+        const float x=cas==2?190.f:144.f;
+        r.avant[0]={x,-9,575,0,0,2400,true,feu};
+        Boule b{x+16,-9,595,0,0,2400,true,feu};
+        avancer(r,{}, {},&b,1,dt);
+        const float t=(c.z-70.f-575.f)/20.f;
+        const float u=std::min(c.lx,x+16.f*t-c.x);
+        VRAI(t>0.f && t<1.f && c.choc==0.f);
+        VRAI(std::abs(r.impacts[0].x-u)<.001f && r.impacts[0].y==-9.f);
+        VRAI((b.vz>0)==feu && r.avant[0].vz==b.vz);
+        VRAI(r.dits.size()==(cas==3?2u:1u));
+        if(!r.dits.empty()) VRAI(r.dits.front().sorte==(cas==0?Dit::Touche:Dit::Casse));
+        if(cas==3 && r.dits.size()==2) VRAI(r.dits[0].x==120 && r.dits[1].x==234);
+    }
+    Rencontre r;
+    commencer(r,10,*f,0,17,{});
+    r.phase=Rencontre::Joue;
+    Boule balles[kBoules];
+    for(int i=0;i<kBoules;++i) balles[i]={float(i),0,906,0,0,1200,true,false};
+    avancer(r,{}, {},balles,kBoules,dt);
+    VRAI(r.dits.size()==kBoules);
+    for(int i=0;i<kBoules;++i){
+        VRAI(balles[i].z==900 && r.avant[i].z==900 && balles[i].vz==-1200);
+        if(i<int(r.dits.size())) VRAI(r.dits[i].sorte==Dit::Dur && r.dits[i].x==float(i));
+    }
+    avancer(r,{}, {},balles,kBoules,dt);
+    VRAI(r.dits.empty());
+}
+
+static void frontsDuVerre(){
+    const auto* f=fiche(10);
+    if(!f) return;
+    Rencontre r;
+    commencer(r,10,*f,0,17,{});
+    r.phase=Rencontre::Joue;
+    // Trois frappes décentrées sur des rangées différentes. La face
+    // avant du verre reste la référence quand l'œil est décalé.
+    r.cibles[0].choc=.2f;r.cibles[7].choc=.125f;r.cibles[14].choc=.4f;
+    r.impacts[0]={22,-7};r.impacts[7]={-12,9};
+    SceneVue s{};CiblesVue t{};
+    auto projeter=[&]{return preparerCibles(r,s,51,13,1423,t);};
+    VRAI(projeter()==36);
+    VRAI(s.ondeA[0]==51+r.cibles[7].x-12 && s.ondeA[1]==13+r.cibles[7].y+9);
+    VRAI(s.ondeA[2]==1423+r.cibles[7].z-r.cibles[7].lz && s.ondeA[3]==.125f);
+    VRAI(s.ondeB[0]==51+r.cibles[0].x+22 && s.ondeB[1]==13+r.cibles[0].y-7 && s.ondeB[3]==.2f);
+    VRAI(t[0].centre[3]==98 && t[0].suite[3]==0);
+    s.reglages[0]=1;VRAI(projeter()==36 && s.ondeA[3]>=.55f && s.ondeB[3]>=.55f);
+    s.reglages[0]=0;r.cibles[0].choc=r.cibles[7].choc=.56f;
+    VRAI(projeter()==36 && s.ondeA[3]==.4f && s.ondeB[3]>=.55f);
+}
+
 static void duels() {
     for(int id=0;id<kNombre;++id){
         const auto* f=fiche(id);
@@ -138,7 +208,7 @@ static void duels() {
         Rencontre r;
         commencer(r,id,*f,0,17,{});
         r.phase=Rencontre::Joue;
-        if(f->salle){VRAI(!r.duel);continue;}
+        if(f->salle){VRAI(!r.duel && r.arcade==(id==kButin?-1:id));continue;}
         VRAI(r.duel && r.vie()==1.f);
         Boule b{0,0,775,0,0,1150,true,false};
         auto pas=[&]{
@@ -162,6 +232,8 @@ static void duels() {
     }
 }
 int main(int n, char** a) {
+    frontsDuVerre();
+    ondesDesBriques();
     duels();
     projectionEtButin();
     programmeDesRencontres();

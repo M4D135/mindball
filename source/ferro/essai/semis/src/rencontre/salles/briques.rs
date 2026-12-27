@@ -1,6 +1,6 @@
 use super::*;
 
-const BRIQUE: i32 = 1;
+pub(super) const BRIQUE: i32 = 1;
 const CAPSULE: i32 = 2;
 const K_LARGE: usize = 7;
 const K_HAUT: usize = 5;

@@ -12,10 +12,10 @@
 
 namespace rencontre {
 struct alignas(16) CibleVue { float centre[4], taille[4], etat[4], suite[4], plus[4]; };
-struct alignas(16) SceneVue { float projection[4], oeil[4], boule[4], vitre[4], jeu[4], cle[4], ciel[4], reglages[4]; };
+struct alignas(16) SceneVue { float projection[4], oeil[4], boule[4], vitre[4], jeu[4], cle[4], ciel[4], reglages[4], ondeA[4]{}, ondeB[4]{}; };
 
 using CiblesVue = std::array<CibleVue, kCibles + 1>;
-static_assert(sizeof(CibleVue)==80 && sizeof(SceneVue)==128);
+static_assert(sizeof(CibleVue)==80 && sizeof(SceneVue)==160 && offsetof(SceneVue,ondeA)==128);
 
 // Paquet commun au dessin Metal et Direct3D. Les boîtes sont ordonnées de la
 // même façon, y compris le décor plein écran d'une salle et le fond du gardien.
@@ -35,6 +35,24 @@ inline int preparerCibles(const Rencontre& r, SceneVue& s, float x0, float y0, f
         for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
         const float la = r.phase == Rencontre::Gagne ? 1.f - detail::lisse((r.depuis - 1.1f) / .9f) : v;
         t[0] = {{x0, y0, z0 + 170.f, 98.f}, {s.reglages[1] - 3.f, s.reglages[2] - 3.f, 770.f, 0}, {std::fmod(z0, 8192.f), float(r.points), float(r.fiche->but), r.p[0]}, {r.temps, 9, -1, 0}, {la, 0, 0, 0}}; ++n;
+        // Les deux fronts traversent aussi les vides. Projeter chacun
+        // au plan de la face touchée, même pour les rangées en retrait.
+        if(r.quoi==10){
+            s.ondeA[3]=s.ondeB[3]=.55f;
+            if(s.reglages[0]<=.5f) for(int i=0;i<kCibles;++i){
+                const auto& c=r.cibles[i];
+                if(c.genre!=1 || c.choc>=s.ondeB[3]) continue;
+                float* dst=s.ondeB;
+                if(c.choc<s.ondeA[3]){
+                    std::copy_n(s.ondeA,4,s.ondeB);
+                    dst=s.ondeA;
+                }
+                dst[0]=x0+c.x+r.impacts[i].x;
+                dst[1]=y0+c.y+r.impacts[i].y;
+                dst[2]=z0+c.z-c.lz+(1.f-v)*2600.f;
+                dst[3]=c.choc;
+            }
+        }
     } else if(r.duel){
         for(int i=n;i>0;--i)t[size_t(i)]=t[size_t(i-1)];
         t[0]={{x0,y0,z0+480.f,100.f},{s.reglages[1],s.reglages[2],1460.f,0},

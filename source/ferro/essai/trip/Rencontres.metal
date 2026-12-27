@@ -9,7 +9,7 @@ using namespace metal;
 struct RcCible { float4 centre, taille, etat, suite, plus; };
 // centre : xyz, genre ; taille : demi-tailles, marge ; etat : a b c d ; suite : âge, s depuis le dernier coup, fin 0..1 (négatif : vivante), tour (rad) ;
 // plus : vie qui reste 0..1, graine 0..1
-struct RcScene { float4 projection, oeil, boule, vitre, jeu, cle, ciel, reglages; };
+struct RcScene { float4 projection, oeil, boule, vitre, jeu, cle, ciel, reglages, ondeA, ondeB; };
 // projection : focale/format, focale, un pixel (tangente), temps ; oeil ; boule : xyz, rayon ; vitre : xyz, demi ; jeu : phase, vie 0..1, venue 0..1, rang ;
 // cle : teinte de la lumière, force ; ciel : teinte du fond, force ; reglages : confort, demi-largeur et demi-hauteur du couloir
 struct RcCtx {
@@ -154,7 +154,22 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         const float3 q = depart + regard * sort, k = abs(q) / t.taille.xyz; const float3 n = k.x > k.y && k.x > k.z ? float3(-sign(q.x), 0, 0) : k.y > k.z ? float3(0, -sign(q.y), 0) : float3(0, 0, -sign(q.z)), p = q + float3(0, 0, 170);
         const float2 uv = floor((abs(n.x) > .5f ? p.zy : abs(n.y) > .5f ? p.xz : p.xy) / 38.f); const float seuil = .60f * (1.f - saturate((p.z + 420.f) / 1360.f)) + .36f * rc_hash2(uv + 7.f), la = t.plus.x * 1.04f - seuil;
         if (la < 0.f) discard_fragment();
-        float3 col = decor(p, n, regard, c); if (t.plus.x < .999f) col = mix(col, float3(.55f, .95f, 1.f), .85f * smoothstep(.10f, 0.f, la));
+        float3 fond=p;
+#ifdef RC_VERRE
+        // Projeter le fond à la profondeur du mur. La vague reste continue
+        // dans les ouvertures, y compris après la disparition des fragments.
+        float3 eau=float3(0.f);
+        if(n.z<-.5f && !c.calme && s.ondeA.w<.55f){
+            const float2 pente=regard.xy*inv.z;
+            eau=br_ride(s.oeil.xyz,pente,s.ondeA)+br_ride(s.oeil.xyz,pente,s.ondeB);
+            fond.xy+=eau.xy*9.f;
+        }
+#endif
+        float3 col=decor(fond,n,regard,c);
+#ifdef RC_VERRE
+        col=br_reflet(col,eau.z);
+#endif
+        if (t.plus.x < .999f) col = mix(col, float3(.55f, .95f, 1.f), .85f * smoothstep(.10f, 0.f, la));
         col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 1.1f * float3(0.f, 1.f, 1.f); const float z = regard.z * sort;
         RcPixel r; r.couleur = half4(half3(max(col, 0.f)), 1.h); r.profondeur = clamp((z - 2.f) * (12000.f / 11998.f) / max(z, 2.f), 0.f, 1.f); return r;
     }
@@ -224,6 +239,14 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
     if (!touche) { k = kPres; id = idPres; }
     const float3 p = o + r * k; const float e = max(.35f, .7f * c.grain); int rien; const float2 h = float2(1.f, -1.f);
     float3 n = normalize(h.xyy * rc_carte(p + h.xyy * e, c, mort, rien) + h.yyx * rc_carte(p + h.yyx * e, c, mort, rien) + h.yxy * rc_carte(p + h.yxy * e, c, mort, rien) + h.xxx * rc_carte(p + h.xxx * e, c, mort, rien) + 1e-6f);
+#ifdef RC_VERRE
+    float3 eau=float3(0.f);
+    if(c.genre==1 && !c.calme && s.ondeA.w<.55f){
+        const float2 pente=regard.xy*inv.z;
+        eau=br_ride(s.oeil.xyz,pente,s.ondeA)+br_ride(s.oeil.xyz,pente,s.ondeB);
+        n=normalize(n+float3(eau.xy*.53f,0.f));
+    }
+#endif
     RcMat m; m.couleur = float3(.5f); m.lueur = 0.f; m.brillant = .25f; m.metal = 0.f; m.peau = 0.f; matiere(p, n, id, c, m);
     // La lumière : une clé en haut à gauche, le ciel du lieu, et la boule, qui éclaire ce dont elle approche.
     const float3 jour = normalize(float3(-.46f, -.72f, -.52f)), oeil = -normalize(r);
@@ -237,11 +260,15 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
     if (m.metal > 0.f) { const float3 q = reflect(-oeil, n); col += m.metal * m.couleur * (s.ciel.rgb * s.ciel.w * (.75f - .6f * q.y) + s.cle.rgb * pow(saturate(dot(q, jour)), 6.f) * ombre); }
     if (s.boule.w > 0.f) { const float3 l = c.boule - p; const float d = max(length(l), 1.f); col += float3(1.f, .93f, .82f) * (m.couleur * eclairer(l / d) + eclat(l / d)) * 1.5f * min(1.f, s.cle.w) / (1.f + pow(d / 105.f, 2.f)) * creux; }
     col += m.couleur * m.lueur * min(1.f, s.cle.w);
+#ifdef RC_VERRE
+    col=br_reflet(col,eau.z);
+#else
     if(!c.calme&&c.choc<.55f){
         const float front=length(p.xy-t.plus.zw)-c.choc*340.f;
         const float ride=sin(front*.24f)*exp(-abs(front+13.f)*.058f-3.1f*c.choc);
         col=col*(1.f+.25f*ride)+float3(.17f,.38f,.46f)*max(ride,0.f);
     }
+#endif
     if (mort >= 0.f) { const float bord = (mort * 1.35f - .1f - rc_nuage(p * .035f)) * 46.f; col = mix(col, float3(1.25f, .66f, .17f), smoothstep(-5.f, -.5f, bord)); }
     col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 1.1f * float3(0.f, 1.f, 1.f);
     const float z = (s.oeil.xyz + regard * k).z - s.oeil.z;

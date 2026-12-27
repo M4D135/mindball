@@ -3,7 +3,7 @@
 // suite sont copiées au moment de l’événement, avant les effets suivants.
 use super::actes::{Etat as Situation, SORTE_BLESSE as BLESSE, SORTE_CASSE as CASSE, Vitre};
 use super::gardiens::{Cibles, compter, creer, entre, premiere, projectile, regard, viser};
-use super::{Boule, Cible, NB_CIBLES, vive};
+use super::{Boule, Cible, Dit, NB_CIBLES, vive};
 use crate::bonus::hasard;
 
 mod barils;
@@ -11,22 +11,11 @@ mod boucles;
 mod briques;
 mod flipper;
 mod labyrinthe;
+mod pas;
 mod pingpong;
 mod plateformes;
 
 const LANCE: i32 = 7;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Dit {
-    sorte: i32,
-    x: f32,
-    y: f32,
-    z: f32,
-    genre: i32,
-    a: f32,
-    suite: i32,
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

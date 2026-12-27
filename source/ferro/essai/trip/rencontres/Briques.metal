@@ -1,5 +1,23 @@
 // Le casse-briques. Brique : a rangée, b sorte (0 verre, 1 cerclée, 2 poudre, 3 surprise), c colonne, d perçante. Capsule : b lequel.
 #define RC_DECOR
+#define RC_VERRE
+// Une onde courte et son sillage. xy dévie la normale du verre, z
+// sépare les crêtes lumineuses des creux. Les deux chocs se superposent.
+static float3 br_ride(float3 oeil, float2 pente, float4 choc) {
+    if(choc.w>=.55f) return float3(0.f);
+    const float2 d=oeil.xy-choc.xy+pente*(choc.z-oeil.z);
+    const float r=length(d), front=r-535.f*choc.w;
+    const float enveloppe=(1.f-smoothstep(0.f,16.f,front))*
+        (1.f-smoothstep(.35f,.55f,choc.w))*exp(-abs(front+10.f)*.018f-1.32f*choc.w);
+    const float phase=front*.148f;
+    return float3(d/max(1.f,r)*cos(phase),sin(phase+2.6f))*enveloppe;
+}
+static float3 br_reflet(float3 col, float h) {
+    const float crete=saturate(h);
+    const float creux=saturate(-h);
+    const float3 verre=mix(col,col*float3(.07f,.17f,.27f),creux);
+    return verre*(1.f+.32f*crete)+float3(.35f,.83f,1.f)*crete*crete;
+}
 static float br_etoile(float2 q, float R, float creux) { q = float2(abs(q.x), -q.y); const float2 k1 = float2(.809f, -.588f), k2 = float2(-.809f, -.588f); q -= 2.f * max(dot(k1, q), 0.f) * k1; q -= 2.f * max(dot(k2, q), 0.f) * k2; q.x = abs(q.x); q.y -= R; const float2 ba = float2(.588f, .809f) * creux - float2(0, 1); const float h = clamp(dot(q, ba) / dot(ba, ba), 0.f, R); return length(q - ba * h) * sign(q.y * ba.x - q.x * ba.y); }
 static float carte(float3 p, thread const RcCtx& c, thread int& id) {
     if (c.genre == 2) { p.xy = rc_tour(p.xy, .5f * sin(2.f * c.age)); p.yz = rc_tour(p.yz, 1.6f * c.age); float d = rc_capsule(p, float3(-18, 0, 0), float3(18, 0, 0), 21.f); id = p.x < 0.f ? 5 : 6; const float a = rc_boite(float3(rc_tour(p.yz, 0.f), p.x).zxy, float3(3, 22, 22), 1.f); const float an = max(a, length(p.yz) - 22.6f); if (an < d) { d = an; id = 2; } return d; }

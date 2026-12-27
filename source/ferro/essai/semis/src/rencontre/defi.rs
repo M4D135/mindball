@@ -1,8 +1,9 @@
 //! Duel de fond de couloir. La seule munition est la balle en jeu.
 //! Un retour sur la garde est neutre. Derrière elle, le plastron encaisse.
+mod pas;
 mod style;
 use super::{
-    Boule, Cible, NB_CIBLES,
+    Boule, Cible, Dit, NB_CIBLES,
     actes::{self, Etat, Vitre},
 };
 

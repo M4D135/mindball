@@ -1,4 +1,4 @@
-name: Trip 0.4.27 build 51 sur Mac et Windows
+name: Trip 0.4.28 build 52 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -162,6 +162,10 @@ jobs:
           if ($pauses.Count -ne 6 -or ($pauses | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -ne 6) {
             throw "Captures de pause manquantes ou identiques entre deux langues"
           }
+          python -c "import subprocess,sys;p=subprocess.run(['Trip/Trip.exe','--poses','ondes','prisme:4+g10@2.22,prisme:4+g10@2.29,prisme:4+g10@2.39,prisme:4+g10@2.51,prisme:4+g10@2.69,prisme:4+g10@2.84,prisme:4+confort+g10@2.39,prisme:4+g10@3.57,prisme:4+g10@14.76','1280','720'],timeout=610);sys.exit(p.returncode)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ondes = @(Get-ChildItem 'ondes/*.png')
+          if ($ondes.Count -ne 9) { throw "Vues des impacts manquantes" }
           $bonus = @(Get-ChildItem 'facettes/*.png' | Sort-Object Name)
           if ($bonus.Count -ne 8) { throw "Vues des trouvailles manquantes" }
           $b = @($bonus | Get-FileHash | ForEach-Object { $_.Hash })
@@ -209,7 +213,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.27-build51
+          name: Trip-Windows-x64-0.4.28-build52
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -222,6 +226,7 @@ jobs:
             poses/*.png
             verre/*.png
             facettes/*.png
+            ondes/*.png
             formats/*/*.png
             pause-en/*.png
             pause-es/*.png

@@ -249,7 +249,7 @@ fn trip_cibles_chercher(
         }
     }
     for (indice, c) in cibles.iter().enumerate().skip(debut as usize) {
-        if !vive(c) || c.cadeau || c.danger || c.renvoyee || c.decor {
+        if c.genre == 0 {
             continue;
         }
         // Les deux extrémités sont du même côté du volume. Conserver
@@ -258,6 +258,9 @@ fn trip_cibles_chercher(
         let z1 = q.z - c.z;
         let marge = c.lz + rayon + 1.0;
         if (z0 < -marge && z1 < -marge) || (z0 > marge && z1 > marge) {
+            continue;
+        }
+        if !vive(c) || c.cadeau || c.danger || c.renvoyee || c.decor {
             continue;
         }
         let a = [p.x - c.x, p.y - c.y, z0];
@@ -294,7 +297,7 @@ fn trip_cible_rebond(
     force: i32,
     contact: &Contact,
 ) -> i32 {
-    // L'appelant garantit une cible et t <= 1 ; frapper reste en C++.
+    // L'appelant garantit une cible et t <= 1.
     let t = contact.t;
     let n = contact.n;
     let allure = q.vz.abs();
@@ -337,7 +340,7 @@ pub extern "C" fn trip_cibles_guider(
         let mut mieux = K_PORTEE_GUIDE * (1.0 + 0.30 * aide as f32);
         let guide = K_GUIDE * (1.0 + 0.45 * aide as f32);
         for c in cibles {
-            if vive(c) && c.compte && !c.dure && !c.decor && c.z > q.z + 60.0 {
+            if c.compte && c.z > q.z + 60.0 && vive(c) && !c.dure && !c.decor {
                 let u = (c.z - q.z) / q.vz;
                 // La distance ne peut pas être inférieure à l’un des écarts.
                 let dx = ((c.x - q.x - q.vx * u).abs() - 0.5 * c.lx).max(0.0);
@@ -370,6 +373,18 @@ pub extern "C" fn trip_cibles_guider(
     }
     q.vx = q.vx.clamp(-K_COTE_X, K_COTE_X);
     q.vy = q.vy.clamp(-K_COTE_Y, K_COTE_Y);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dit {
+    sorte: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    genre: i32,
+    a: f32,
+    suite: i32,
 }
 
 mod actes;

@@ -1,0 +1,238 @@
+//! Une garde pour toutes les boules, puis la transition après le dernier impact.
+use super::super::{trip_rencontre_ouvrir, vive};
+use super::*;
+
+#[repr(C)]
+pub struct Pas {
+    cadre: Cadre,
+    vitre: Vitre,
+    tirage: u32,
+    blessures: i32,
+    nb: i32,
+}
+
+const _: () = {
+    use std::mem::offset_of;
+
+    assert!(size_of::<Pas>() == 48);
+    assert!(offset_of!(Pas, cadre) == 0);
+    assert!(offset_of!(Pas, vitre) == 24);
+    assert!(offset_of!(Pas, tirage) == 36);
+    assert!(offset_of!(Pas, blessures) == 40);
+    assert!(offset_of!(Pas, nb) == 44);
+};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_defi_pas(
+    e: &mut Etat,
+    c: &mut [Cible; NB_CIBLES],
+    p: &mut [f32; 8],
+    m: &Pas,
+    avant: &mut [Boule; 6],
+    boules: &mut [Boule; 6],
+    impacts: &mut [[f32; 2]; NB_CIBLES],
+    dits: &mut [Dit; NB_CIBLES],
+) -> i32 {
+    trip_rencontre_ouvrir(e, c, m.cadre.dt);
+    let nb = m.nb.clamp(0, 6) as usize;
+    let mut ecrits = 0usize;
+    if e.phase == actes::JOUE {
+        trip_defi_garde(
+            c,
+            p,
+            &m.cadre,
+            e.depuis + ((m.tirage % 4096) as f32 * 0.001),
+            boules,
+            m.nb,
+        );
+        for i in 0..nb {
+            let signal = trip_defi_contact(e, c, &m.cadre, &m.vitre, &avant[i], &mut boules[i]);
+            if signal < 0 {
+                continue;
+            }
+            let indice = if signal == actes::SORTE_DUR {
+                GARDE
+            } else {
+                FOND
+            };
+            let piece = &c[indice];
+            impacts[indice] = [boules[i].x - piece.x, boules[i].y - piece.y];
+            dits[ecrits] = Dit {
+                sorte: signal,
+                x: boules[i].x,
+                y: boules[i].y,
+                z: boules[i].z,
+                genre: piece.genre,
+                a: piece.a,
+                suite: e.suite,
+            };
+            ecrits += 1;
+        }
+    }
+    avant[..nb].copy_from_slice(&boules[..nb]);
+    for a in &mut avant[nb..] {
+        a.la = false;
+    }
+    // Seul le plastron compte. Aucune des pièces de la sculpture
+    // n'a besoin d'être parcourue pour décider de la victoire.
+    let gagne = !vive(&c[FOND]);
+    let fin = actes::transition(e, c, gagne, m.blessures, m.cadre.dt);
+    if fin >= 0 {
+        dits[ecrits] = Dit {
+            sorte: fin,
+            ..Dit::default()
+        };
+        ecrits += 1;
+    }
+    ecrits as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Jeu {
+        m: Pas,
+        e: Etat,
+        c: [Cible; NB_CIBLES],
+        p: [f32; 8],
+        avant: [Boule; 6],
+        b: [Boule; 6],
+        impacts: [[f32; 2]; NB_CIBLES],
+        dits: [Dit; NB_CIBLES],
+    }
+    impl Jeu {
+        fn nouveau(nb: i32) -> Self {
+            let m = Pas {
+                cadre: Cadre {
+                    id: 1,
+                    rang: 0,
+                    mx: 462.,
+                    my: 260.,
+                    rayon: 40.,
+                    dt: 0.01,
+                },
+                vitre: Vitre {
+                    demi: 82.,
+                    ..Vitre::default()
+                },
+                tirage: u32::MAX,
+                blessures: 3,
+                nb,
+            };
+            let mut c = [Cible::default(); NB_CIBLES];
+            trip_defi_monter(&mut c, &m.cadre);
+            let balle = Boule {
+                vz: 1000.,
+                la: true,
+                feu: true,
+                z: 900.,
+                ..Boule::default()
+            };
+            Self {
+                m,
+                c,
+                e: Etat {
+                    phase: actes::JOUE,
+                    reste: 10.,
+                    force: 1,
+                    ..Etat::default()
+                },
+                p: [0.; 8],
+                avant: [Boule { z: 890., ..balle }; 6],
+                b: [balle; 6],
+                impacts: [[0.; 2]; NB_CIBLES],
+                dits: [Dit::default(); NB_CIBLES],
+            }
+        }
+        fn pas(&mut self) -> i32 {
+            trip_defi_pas(
+                &mut self.e,
+                &mut self.c,
+                &mut self.p,
+                &self.m,
+                &mut self.avant,
+                &mut self.b,
+                &mut self.impacts,
+                &mut self.dits,
+            )
+        }
+    }
+
+    #[test]
+    fn aucune_boule_ou_boule_encore_loin() {
+        for n in [-1, 0, 1] {
+            let mut j = Jeu::nouveau(n);
+            j.b[0].z = 760.;
+            assert_eq!(j.pas(), 0);
+            assert_eq!(j.c[FOND].vies, 6);
+            assert!(j.avant[n.max(0) as usize..].iter().all(|b| !b.la));
+        }
+    }
+
+    #[test]
+    fn six_coups_distincts_puis_une_seule_victoire() {
+        for n in [6, 7] {
+            let mut j = Jeu::nouveau(n);
+            for (i, b) in j.b.iter_mut().enumerate() {
+                b.x = 20. * i as f32;
+            }
+            j.dits[7].sorte = 123;
+            assert_eq!(j.pas(), 7);
+            for i in 0..6 {
+                let d = j.dits[i];
+                assert_eq!(d.sorte, if i == 5 { actes::SORTE_CASSE } else { 1 });
+                assert_eq!(d.suite, i as i32 + 1);
+                assert_eq!((d.genre, d.x), (PLAQUE, j.b[i].x));
+                assert_eq!(j.b[i].vz, -1000.);
+            }
+            assert_eq!(j.avant, j.b);
+            assert_eq!(j.impacts[FOND], [100., 0.]);
+            assert_eq!(
+                j.dits[6],
+                Dit {
+                    sorte: 8,
+                    ..Dit::default()
+                }
+            );
+            assert_eq!(j.dits[7].sorte, 123);
+            assert_eq!(j.e.phase, 3);
+            assert_eq!(j.pas(), 0);
+        }
+    }
+
+    #[test]
+    fn la_garde_renvoie_sans_perdre_de_vie() {
+        let mut j = Jeu::nouveau(1);
+        j.avant[0].z = 775.;
+        j.b[0].z = 785.;
+        j.b[0].feu = false;
+        assert_eq!(j.pas(), 1);
+        assert_eq!(j.dits[0].sorte, actes::SORTE_DUR);
+        assert_eq!(j.dits[0].genre, RAQUETTE);
+        assert_eq!(j.c[FOND].vies, 6);
+        assert_eq!(j.b[0].vz, -1000.);
+        assert_eq!(j.c[GARDE].choc, 0.);
+        assert_eq!(
+            j.impacts[GARDE],
+            [j.b[0].x - j.c[GARDE].x, j.b[0].y - j.c[GARDE].y]
+        );
+    }
+
+    #[test]
+    fn aucun_contact_pendant_les_transitions() {
+        for (phase, depuis, fin) in [(1, 1.699, 2), (3, 2., 5), (4, 1.6, 5), (5, 0., 5)] {
+            let mut j = Jeu::nouveau(1);
+            j.e.phase = phase;
+            j.e.depuis = depuis;
+            let n = j.pas();
+            assert_eq!(j.e.phase, fin);
+            assert_eq!(n, i32::from(phase == 3 || phase == 4));
+            if n > 0 {
+                assert_eq!(j.dits[0].sorte, 10);
+            }
+            assert_eq!(j.c[FOND].vies, 6);
+            assert_eq!(j.b[0].vz, 1000.);
+            assert_eq!(j.b[0], j.avant[0]);
+        }
+    }
+}

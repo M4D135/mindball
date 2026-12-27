@@ -272,6 +272,46 @@ static NSCursor* flecheVide(){
         lance=NO;
         [self routerManette:{} active:YES];
     }
+    // Une commande tenue pendant une interruption ne doit pas faire
+    // dévier la vitre ni enclencher le turbo à la première image du jeu.
+    {
+        const auto relative=viseeRelativeTrip;
+        bool axe=true,turbo=true,libre=true,independant=true;
+        for(bool pause:{false,true})for(double x:{-1.,0.,1.})for(double y:{-1.,0.,1.}){
+            if(x==0.&&y==0.)continue;
+            [self routerManette:{} active:NO];
+            EntreePadMac pad{.axe={x,y},.boostBis=true};
+            if(pause){
+                [self pauserTrip];
+                [self routerManette:pad active:YES];
+                pad.menu=true;
+                [self routerManette:pad active:YES];
+                pad.menu=false;
+            }else [self routerManette:pad active:NO];
+            [self routerManette:pad active:YES];
+            axe&=etat.ecran==ui::Ecran::Jeu&&!manetteActive&&brut.X==0.&&brut.Y==0.;
+            turbo&=!manetteBoost;
+            // Une nouvelle touche reste immédiatement utilisable, même
+            // si l'autre commande n'a pas encore été relâchée.
+            const auto v=pad.axe;
+            if(pause)pad.boostBis=false;else pad.axe={};
+            [self routerManette:pad active:YES];
+            pad.axe=v;pad.boostBis=true;
+            [self routerManette:pad active:YES];
+            independant&=pause?(manetteBoost&&!manetteActive):(!manetteBoost&&manetteActive);
+            [self routerManette:{} active:YES];
+            [self routerManette:pad active:YES];
+            libre&=manetteActive&&brut.X==x&&brut.Y==y&&manetteBoost&&!manetteAvance&&!lance;
+        }
+        [self routerManette:{} active:NO];
+        menu.effacerFocus();
+        viseeRelativeTrip=relative;
+        dire("manette, le stick tenu à la reprise attend le retour au neutre",axe);
+        dire("manette, le turbo tenu à la reprise attend un nouvel appui",turbo);
+        dire("manette, le stick et le turbo se réarment séparément",independant);
+        dire("manette, les huit directions et le turbo repartent après relâchement",libre);
+    }
+
     // Espace et Q sont deux commandes indépendantes. Les répétitions
     // du système ne sont pas de nouveaux appuis après une pause.
     {

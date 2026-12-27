@@ -527,7 +527,7 @@ struct PorteGPU {
     BOOL manetteActive,manetteAvance,manetteBoost,ancienConfirme,anciennePause;
     bool ancienRetour,ancienneActionPad,ancienneVisee,retenirA,retenirB;
 #ifdef RICOCHEY_TRIP
-    bool ancienneAvancePad,retenirAvancePad;
+    bool ancienneAvancePad,retenirAvancePad,retenirBoostPad,retenirViseePad;
 #endif
     int ancienneDirection;
     FVector2D brut,lisse;
@@ -1414,13 +1414,18 @@ struct PorteGPU {
     brut=active?p.axe:FVector2D{};
     brut.X=std::clamp(brut.X,-1.,1.);
     brut.Y=std::clamp(brut.Y,-1.,1.);
-    const bool visee=FRicocheyGamepadControls::HasDirectionalIntent(brut);
 #ifdef RICOCHEY_TRIP
-    if(!p.avanceBis)retenirAvancePad=false;
-    else if(!active||etat.ecran!=E::Jeu||(p.menu&&!anciennePause))retenirAvancePad=true;
+    // Le stick sert aussi à naviguer dans la pause. Pour le jeu, chaque
+    // commande déjà tenue attend son propre relâchement, comme sous XInput.
+    const bool suspendre=!active||etat.ecran!=E::Jeu||(p.menu&&!anciennePause);
+    retenirAvancePad=p.avanceBis&&(suspendre||retenirAvancePad);
+    retenirBoostPad=p.boostBis&&(suspendre||retenirBoostPad);
+    retenirViseePad=FRicocheyGamepadControls::HasDirectionalIntent(p.axe)&&(suspendre||retenirViseePad);
+    if(etat.ecran==E::Jeu&&retenirViseePad){manetteActive=NO;brut={};lisse={};}
     const bool servicePad=p.avanceBis&&!ancienneAvancePad&&!retenirAvancePad;
     ancienneAvancePad=p.avanceBis;
 #endif
+    const bool visee=FRicocheyGamepadControls::HasDirectionalIntent(brut);
     const bool lorsAction=p.avanceBis||p.boostBis;
     const bool a=p.a&&!ancienConfirme,b=p.b&&!ancienRetour,
                pause=p.menu&&!anciennePause, action=lorsAction&&!ancienneActionPad,
@@ -1484,7 +1489,11 @@ struct PorteGPU {
             [self agir:{A::Pause}];return;
         }
 #ifdef RICOCHEY_TRIP
-        if(a&&[self clicSortieTrip]){retenirA=true;retenirAvancePad=p.avanceBis;return;} // A passe l'ouverture, comme un clic
+        if(a&&[self clicSortieTrip]){
+            retenirA=true;retenirAvancePad=p.avanceBis;retenirBoostPad=p.boostBis;
+            retenirViseePad|=visee;manetteActive=NO;brut={};lisse={};
+            return;
+        }
         // Une impulsion lue entre deux pas de la simulation reste disponible,
         // comme un clic ou Espace. Elle ne prolonge pas l'accélération.
         if(partie.enTrip()&&((a&&!retenirA)||servicePad))lance=YES;
@@ -1492,10 +1501,11 @@ struct PorteGPU {
         if(visee)manetteActive=YES;
 #ifdef RICOCHEY_TRIP
         manetteAvance=(p.avanceBis&&!retenirAvancePad)||(p.a&&!retenirA);
+        manetteBoost=(p.boostBis&&!retenirBoostPad)||(p.b&&!retenirB);
 #else
         manetteAvance=p.avanceBis||(p.a&&!retenirA);
-#endif
         manetteBoost=p.boostBis||(p.b&&!retenirB);
+#endif
         return;
     }
 #ifdef RICOCHEY_TRIP

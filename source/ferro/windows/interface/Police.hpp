@@ -44,7 +44,7 @@ class Police {
     HFONT police{};
     HFONT initiale{};
     TEXTMETRICW mesures{};
-    bool titre;
+    bool titre, arial=false;
     double consigne, bouton, entete;
     struct Ligne {
         std::wstring texte;
@@ -111,6 +111,7 @@ public:
             if(initiale)SelectObject(dc,initiale);
             if(police)DeleteObject(police);
             police=creer(L"Arial");
+            arial=true;
             initiale=static_cast<HFONT>(SelectObject(dc,police));
         }
         GetTextMetricsW(dc,&mesures);
@@ -146,11 +147,19 @@ public:
         ExtTextOutW(dc,int(std::lround((x-px)*N)),int(std::lround((base-py)*N)),ETO_OPAQUE,&aire,u.data(),UINT(u.size()),ligne.pas.empty()?nullptr:ligne.pas.data());
         GdiFlush();
         const auto* lignes=static_cast<const std::uint8_t*>(masque);
+        // Uniquement les lignes non grasses composées aux avances du Mac.
+        // Préserver les contreformes des petits corps et le dessin natif des autres polices.
+        const double renfort=arial&&!ligne.pas.empty()?std::clamp((consigne/N-10.)*.1,0.,1.):0.;
         img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){
-            const auto* p=lignes+4*((j-py)*N*w*N+(i-px)*N);
-            unsigned cumul=0;
-            for(int t=0;t<N;++t)for(int r=0;r<N;++r)cumul+=p[4*(t*w*N+r)];
-            if(cumul)img.deposer(i,j,c,double(cumul)/(N*N*255));
+            const int x0=(i-px)*N, y0=(j-py)*N;
+            const auto* p=lignes+4*(y0*w*N+x0);
+            unsigned cumul=0,renforce=0;
+            for(int t=0;t<N;++t)for(int r=0;r<N;++r){
+                const auto* q=p+4*(t*w*N+r);
+                cumul+=*q;
+                if(renfort>0.)renforce+=encreConsigne(q,4*w*N,x0+r+1<w*N,y0+t+1<h*N);
+            }
+            if(cumul||renforce)img.deposer(i,j,c,(cumul*(1.-renfort)+renforce*renfort)/(N*N*255));
         });
         SelectObject(dc,avant);
         DeleteObject(surface);

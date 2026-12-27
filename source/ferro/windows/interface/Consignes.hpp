@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <vector>
@@ -49,7 +50,18 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
     return position;
 }
 
+// Le dessin Arial de repli est plus fin et légèrement plus bas et à droite.
+// Reprendre au plus un sous-pixel sur les bords gauche et haut, sans
+// déplacer les origines ni épaissir deux fois les intersections.
+inline unsigned encreConsigne(const unsigned char* p,int pas,bool droite,bool dessous) {
+    unsigned char encre=*p;
+    if(droite)encre=std::max(encre,p[4]);
+    if(dessous)encre=std::max(encre,p[pas]);
+    return encre;
+}
+
 inline bool estEtape(std::wstring_view texte) {
+    if(texte.size()==3)return texte[0]>=L'1' && texte[0]<=L'8' && texte.substr(1)==L"/8";
     return texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'
         && texte.substr(7)==L"/8" && (texte.starts_with(L"Étape ")
         || texte.starts_with(L"Stage ") || texte.starts_with(L"Etapa "));
@@ -59,10 +71,8 @@ inline bool titrePause(std::wstring_view texte) {
     return texte==L"PAUSE" || texte==L"PAUSA" || estEtape(texte);
 }
 
-// Même centrage dans la boîte du bouton et même progression des origines
-// que sur Mac, y compris les noms des gardiens. Pour les minuscules,
-// on ne règle ici que les libellés de
-// l’étape et les deux boutons en haut de la pause dans les trois langues.
+// Les repères numériques et les deux boutons supérieurs de la pause
+// suivent les mêmes avances que sur Mac dans les trois langues.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
     constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
     pas.clear();

@@ -41,6 +41,12 @@ static void verifierConsignes(){
         for(int p:pas){assert(p>0);cumul+=p;}
         assert(cumul==largeur);
     };
+    // Fond, bords, intersection et dernier sous-pixel du masque.
+    const unsigned char masque[]{0,0,0,0,180,0,0,0,140,0,0,0,0,0,0,0};
+    assert(ui::toile::encreConsigne(masque,8,true,true)==180);
+    assert(ui::toile::encreConsigne(masque,8,false,true)==140);
+    assert(ui::toile::encreConsigne(masque+4,8,false,true)==180);
+    assert(ui::toile::encreConsigne(masque+12,8,false,false)==0);
     verifier(L"Clic ou Espace pour lancer, maintenir pour accélérer",1400);
     verifier(L"Click or press Space to launch, hold to speed up",1308);
     verifier(L"Clic o espacio para lanzar, mantén pulsado para acelerar",1521);
@@ -62,10 +68,11 @@ static void verifierBoutons(){
             assert(position==total);
         }
     };
-    for(auto titre:{L"PAUSE",L"PAUSA",L"Étape 1/8",L"Etapa 4/8",L"Stage 8/8"})
+    for(auto titre:{L"1/8",L"8/8",L"PAUSE",L"PAUSA",L"Étape 1/8",L"Etapa 4/8",L"Stage 8/8"})
         assert(ui::toile::titrePause(titre));
-    for(auto autre:{L"Pause",L"Étape 9/8",L"Stage 8/9",L"REPRENDRE",L"FIN",L"Carnet"})
+    for(auto autre:{L"0/8",L"9/8",L"8/9",L"Pause",L"Étape 9/8",L"Stage 8/9",L"REPRENDRE",L"FIN",L"Carnet"})
         assert(!ui::toile::titrePause(autre));
+    for(wchar_t i=L'1';i<=L'8';++i)verifier(std::wstring(1,i)+L"/8",1483);
     verifier(L"PAUSE",3316);
     verifier(L"PAUSA",3353);
     verifier(L"REPRENDRE",6259);

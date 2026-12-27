@@ -2,25 +2,42 @@
 
 use super::actes::Vitre;
 use super::{Cible, NB_CIBLES, vive};
+const CYCLE_COMPLET: i32 = -2;
 const CHARME: i32 = 21;
 const ECLAT: i32 = 40;
 const COTE_CHARME: f32 = 215.0;
 const ATTENTE_CHARME: f32 = 150.0;
 const CHOIX_TOMBE: f32 = 14.0;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_butin_avancer(
-    cibles: &mut [Cible; NB_CIBLES],
-    v: &Vitre,
-    dt: f32,
-    choix: f32,
-    premier: i32,
-    boule_arrive: bool,
-    plus_rien: bool,
-    attire: bool,
-) {
+#[repr(C)]
+pub struct PasButin {
+    pub vitre: Vitre,
+    pub dt: f32,
+    pub choix: f32,
+    pub premier: i32,
+    pub but: i32,
+    pub blessures: i32,
+    pub boule_arrive: bool,
+    pub plus_rien: bool,
+    pub attire: bool,
+}
+
+// Une case occupée, même en fin d'animation, exige le cycle complet.
+fn preparer(cibles: &mut [Cible; NB_CIBLES], p: &PasButin) -> bool {
+    let PasButin {
+        vitre: v,
+        dt,
+        choix,
+        premier,
+        boule_arrive,
+        plus_rien,
+        attire,
+        ..
+    } = *p;
+    let mut genre_present = false;
     for c in cibles.iter_mut() {
         if !vive(c) {
+            genre_present |= c.genre != 0;
             continue;
         }
         if plus_rien {
@@ -53,7 +70,52 @@ pub extern "C" fn trip_butin_avancer(
             c.x += ex * k;
             c.y += ey * k;
         }
+        genre_present = true;
     }
+    genre_present
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_butin_avancer(
+    cibles: &mut [Cible; NB_CIBLES],
+    v: &Vitre,
+    dt: f32,
+    choix: f32,
+    premier: i32,
+    boule_arrive: bool,
+    plus_rien: bool,
+    attire: bool,
+) {
+    preparer(
+        cibles,
+        &PasButin {
+            vitre: *v,
+            dt,
+            choix,
+            premier,
+            boule_arrive,
+            plus_rien,
+            attire,
+            but: 0,
+            blessures: 0,
+        },
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_butin_pas(
+    e: &mut super::actes::Etat,
+    cibles: &mut [Cible; NB_CIBLES],
+    p: &PasButin,
+) -> i32 {
+    let genre_present = preparer(cibles, p);
+    e.reste = 1e9;
+    if genre_present || e.phase != super::actes::JOUE {
+        return CYCLE_COMPLET;
+    }
+    e.temps += p.dt;
+    e.depuis += p.dt;
+    super::actes::trip_rencontre_transition(e, cibles, p.but, p.blessures, p.dt)
 }
 
 #[unsafe(no_mangle)]
@@ -331,5 +393,117 @@ mod tests {
         cibles[1].z = 0.0;
         trip_butin_avancer(&mut cibles, &v, 1.0, -1.0, 0, false, false, true);
         assert_eq!((cibles[1].x, cibles[1].y), (10.0, 20.0));
+    }
+}
+
+#[cfg(test)]
+mod tests_pas_butin {
+    use super::super::actes::{Etat, JOUE, Vitre};
+    use super::{Cible, NB_CIBLES, PasButin};
+
+    fn cible(genre: i32) -> Cible {
+        Cible {
+            genre,
+            ..Cible::default()
+        }
+    }
+
+    fn pas() -> PasButin {
+        PasButin {
+            vitre: Vitre {
+                x: 0.0,
+                y: 0.0,
+                demi: 10.0,
+            },
+            dt: 0.5,
+            choix: -1.0,
+            premier: 0,
+            but: 100,
+            blessures: 3,
+            boule_arrive: false,
+            plus_rien: false,
+            attire: false,
+        }
+    }
+
+    #[test]
+    fn pas_vide_chronos_et_reste() {
+        assert_eq!(core::mem::size_of::<PasButin>(), 36);
+        assert_eq!(core::mem::offset_of!(PasButin, boule_arrive), 32);
+        let mut e = Etat {
+            phase: JOUE,
+            temps: 10.0,
+            depuis: 2.0,
+            reste: 5.0,
+            points: 0,
+            ..Etat::default()
+        };
+        let mut cibles = [cible(0); NB_CIBLES];
+        let p = pas();
+        assert_eq!(super::trip_butin_pas(&mut e, &mut cibles, &p), -1);
+        assert_eq!(e.temps, 10.5);
+        assert_eq!(e.depuis, 2.5);
+        assert_eq!(e.reste, 1e9 - 0.5);
+    }
+
+    #[test]
+    fn derniere_cible_effacee() {
+        let mut e = Etat {
+            phase: JOUE,
+            temps: 1.0,
+            depuis: 1.0,
+            reste: 5.0,
+            points: 0,
+            ..Etat::default()
+        };
+        let mut cibles = [cible(0); NB_CIBLES];
+        cibles[0] = cible(1);
+        let mut p = pas();
+        p.plus_rien = true;
+        assert_eq!(super::trip_butin_pas(&mut e, &mut cibles, &p), -1);
+        assert_eq!(cibles[0].genre, 0);
+        assert_eq!(e.temps, 1.5);
+        assert_eq!(e.depuis, 1.5);
+        assert_eq!(e.reste, 1e9 - 0.5);
+    }
+
+    #[test]
+    fn animation_de_fin_conservee() {
+        let mut e = Etat {
+            phase: JOUE,
+            temps: 3.0,
+            depuis: 4.0,
+            reste: 5.0,
+            ..Etat::default()
+        };
+        let mut cibles = [cible(0); NB_CIBLES];
+        cibles[0] = Cible {
+            mort: 0.1,
+            ..cible(1)
+        };
+        let mut p = pas();
+        p.plus_rien = true;
+        assert_eq!(super::trip_butin_pas(&mut e, &mut cibles, &p), -2);
+        assert_eq!(cibles[0].genre, 1);
+        assert_eq!(e.reste, 1e9);
+        assert_eq!(e.temps, 3.0);
+        assert_eq!(e.depuis, 4.0);
+    }
+
+    #[test]
+    fn cycle_normal_avant_le_debut() {
+        let mut e = Etat {
+            phase: 1,
+            temps: 3.0,
+            depuis: 4.0,
+            reste: 5.0,
+            ..Etat::default()
+        };
+        let mut cibles = [cible(0); NB_CIBLES];
+        let p = pas();
+        assert_eq!(super::trip_butin_pas(&mut e, &mut cibles, &p), -2);
+        assert_eq!(e.reste, 1e9);
+        assert_eq!(e.temps, 3.0);
+        assert_eq!(e.depuis, 4.0);
     }
 }

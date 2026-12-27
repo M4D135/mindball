@@ -213,6 +213,61 @@ bool atterrissage(bool prise) {
     return true;
 }
 
+// Les six tirs franchissent le fond dans toutes les combinaisons possibles.
+// Après la relève, la boule reprend aussi l'effet et la trajectoire de la dernière survivante.
+bool sortiesSimultanees() {
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    trip::recommencer(trip::courant());
+    jeu.fenetre(1710, 1107);
+    auto& t = jeu.Trip;
+    t.aventure.robot = true;
+    auto& r = t.aventure.boss;
+    auto& s = jeu.Simulation.etatEssai();
+    for (unsigned masque = 0; masque < 64; ++masque) {
+        rencontre::commencer(r, rencontre::kButin, rencontre::butin::fiche, 0, 17, {});
+        r.phase = rencontre::Rencontre::Joue; // arène sans cibles, sans action de fiche
+        s.ExtraBalls.Reset();
+        s.bBallStuck = s.bServiceDiffere = false;
+        const auto placer = [&](auto& b, int i) {
+            b.Ball = {.05 * i, -.02 * i};
+            b.BallVelocity = {0, 0};
+            b.BallSpin = {double(i), -double(i)};
+            b.BallDepth = (masque & (1u << i)) ? 1751.f : 1750.f - i;
+            b.BallDepthVelocity = 950.f;
+        };
+        placer(s, 0);
+        std::vector<int> gardees;
+        for (int i = 1; i < 6; ++i) {
+            FRicocheySimExtraBall extra;
+            placer(extra, i);
+            s.ExtraBalls.Add(extra);
+            if (!(masque & (1u << i))) gardees.push_back(i);
+        }
+        const int sorties = t.bilan.sortiesArene;
+        jeu.apresRencontreTrip();
+        VERIFIER(t.bilan.sortiesArene == sorties + int(masque & 1u));
+        VERIFIER(s.bServiceDiffere == (masque == 63));
+        if (masque == 63) {
+            VERIFIER(proche(jeu.Simulation.loisTrip().attente, .18));
+            VERIFIER(s.ExtraBalls.IsEmpty());
+            continue;
+        }
+        const int principale = (masque & 1u) ? gardees.back() : 0;
+        if (masque & 1u) gardees.pop_back();
+        VERIFIER(s.BallSpin.X == principale && s.BallSpin.Y == -principale);
+        VERIFIER(s.BallDepth == 1750.f - principale && r.avant[0].z == s.BallDepth);
+        VERIFIER(s.ExtraBalls.Num() == int(gardees.size()));
+        for (int i = 0; i < s.ExtraBalls.Num(); ++i) {
+            const auto& b = s.ExtraBalls[i];
+            VERIFIER(b.BallSpin.X == gardees[size_t(i)]);
+            VERIFIER(r.avant[size_t(i+1)].z == b.BallDepth && b.BallDepth == 1750.f - b.BallSpin.X);
+        }
+    }
+    std::puts("64 sorties simultanées, relève, effet et trajectoires intacts");
+    return true;
+}
+
 bool coffre() {
     rencontre::Rencontre salle;
     rencontre::Monde monde;
@@ -323,6 +378,7 @@ int main() {
     bon &= tir(Trajet::Mur, false);
     bon &= tir(Trajet::Percee, false);
     for (bool oui : {false, true}) { bon &= multiballe(oui); bon &= atterrissage(oui); }
+    bon &= sortiesSimultanees();
     bon &= coffre();
     bon &= bloc();
     for (bool confort : {false, true}) bon &= cadre(confort);

@@ -104,7 +104,32 @@ static void programmeDesRencontres() {
     trip_programmer(&p, &graine, &d);
     VRAI(p.salle == 17 && p.jouees == 0 && p.essais == 0);
 }
+static void projectionEtButin() {
+    using namespace jeutrip;
+    std::array<Boule, kBoules> q{};
+    ProjectionArene p{100, 200, 2, 10, 2};
+    q[0] = {.5f, .25f, 1751, .5f, .25f, 3, true, true};
+    q[1] = {0, 0, 1800, 0, 0, 20, true};
+    trip_arene_entrer(&p, q.data());
+    VRAI(q[0].x == 50 && q[0].y == -50 && q[0].vz == -4 && p.versVitre == 1);
+    q[0].vz = 1; // le rebond inverse l'avance relative à l'arène
+    VRAI(trip_arene_revenir(&p, q.data()) == 2);
+    VRAI(q[0].vz == -3 && q[0].x == .5f && q[0].y == .25f && q[0].feu);
+    float attente = .25f;
+    VRAI(!trip_arene_jumelle(&attente, .25f, false) && attente == .25f);
+    VRAI(trip_arene_jumelle(&attente, .25f, true) && attente == 4);
+
+    Situation e{};
+    e.phase = Rencontre::Joue;
+    std::array<Cible, kCibles> c{};
+    const PasButin b{{}, .5f, -1, 0, 100, 3, false, false, false};
+    VRAI(trip_butin_pas(&e, c.data(), &b) == -1 && e.temps == .5f);
+    c.back().genre = 1;
+    c.back().mort = .2f;
+    VRAI(trip_butin_pas(&e, c.data(), &b) == kCycleButin && e.temps == .5f);
+}
 int main(int n, char** a) {
+    projectionEtButin();
     programmeDesRencontres();
     tirsDesGardiens();
     derniersInstants();

@@ -2,6 +2,7 @@
 //! Les positions sont en centimètres, avec Y orienté vers le bas.
 //! La fiche du gardien applique les effets entre chaque prise.
 
+pub mod arene;
 pub mod programme;
 
 const NB_CIBLES: usize = 56;

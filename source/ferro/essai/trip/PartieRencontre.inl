@@ -179,20 +179,29 @@ void Partie::apresRencontreTrip()
     }
     if(a.boss.active()){
         if(a.boss.quoi==rencontre::kSalleFlipper&&a.boss.phase==R::Joue&&a.secousse.pas(v.x,dt)&&a.boss.p[2]<=0.f){a.boss.p[2]=2.5f;if(!trouver(secret::Tilt)){a.dire(Aventure::Secret,secret::Tilt);signaler(Signal::Rencontre,D::Blesse,0,0,true);}}
-        std::array<rencontre::Boule,rencontre::kBoules> q{};std::array<float,rencontre::kBoules> allure{};
-        const float portage=FRicocheySimulation::LoisTrip::portage(b.Speed),rythme=std::max(.1f,lois.rythme);
-        const auto lire=[&](const FVector2D& o,const FVector2D& vit,float z,float vz,bool la){return rencontre::Boule{float(o.X)*w,-float(o.Y)*h,z,float(vit.X)*w*rythme,-float(vit.Y)*h*rythme,vz*rythme-portage,la,a.reglages.feu};};
-        q[0]=lire(b.Ball,b.BallVelocity,b.BallDepth,b.BallDepthVelocity,!b.bBallStuck&&!b.bServiceDiffere&&!t.abri);
+        // Seule la rencontre travaille en centimètres, avec Y vers le bas.
+        // Le même tableau fait l'aller-retour. L'effet reste dans la simulation.
+        static_assert(kHorsArene==1750.f);
+        std::array<rencontre::Boule,rencontre::kBoules> q{};
         const int n=1+std::min(int(b.ExtraBalls.Num()),rencontre::kBoules-1);
-        for(int i=1;i<n;++i){const auto& x=b.ExtraBalls[i-1];q[size_t(i)]=lire(x.Ball,x.BallVelocity,x.BallDepth,x.BallDepthVelocity,true);}
-        for(int i=0;i<n;++i)allure[size_t(i)]=q[size_t(i)].vz;
+        ProjectionArene projection{w,h,lois.rythme,FRicocheySimulation::LoisTrip::portage(b.Speed),n};
+        const auto lire=[&](const auto& bille,bool la){
+            return rencontre::Boule{float(bille.Ball.X),float(bille.Ball.Y),bille.BallDepth,
+                float(bille.BallVelocity.X),float(bille.BallVelocity.Y),bille.BallDepthVelocity,la,a.reglages.feu};
+        };
+        q[0]=lire(b,!b.bBallStuck&&!b.bServiceDiffere&&!t.abri);
+        for(int i=1;i<n;++i)q[size_t(i)]=lire(b.ExtraBalls[i-1],true);
+        trip_arene_entrer(&projection,q.data());
         rencontre::avancer(a.boss,mo,v,q.data(),n,dt);
-        const auto ecrire=[&](const rencontre::Boule& s,float avant,FVector2D& o,FVector2D& vit,float& z,float& vz){
-            const float mx=rencontre::kCoteX/w,my=rencontre::kCoteY/h;
-            o={s.x/w,-s.y/h};vit={std::clamp(s.vx/(w*rythme),-mx,mx),std::clamp(-s.vy/(h*rythme),-my,my)};z=std::max(1.f,s.z);if((s.vz<0.f)!=(avant<0.f))vz=-vz;};
+        std::uint32_t sorties=0;
         if(a.boss.phase==R::Joue||a.boss.phase==R::Gagne){
-            if(q[0].la)ecrire(q[0],allure[0],b.Ball,b.BallVelocity,b.BallDepth,b.BallDepthVelocity);
-            for(int i=1;i<n;++i){auto& x=b.ExtraBalls[i-1];ecrire(q[size_t(i)],allure[size_t(i)],x.Ball,x.BallVelocity,x.BallDepth,x.BallDepthVelocity);}
+            sorties=trip_arene_revenir(&projection,q.data());
+            const auto ecrire=[](const rencontre::Boule& s,auto& bille){
+                bille.Ball={s.x,s.y};bille.BallVelocity={s.vx,s.vy};
+                bille.BallDepth=s.z;bille.BallDepthVelocity=s.vz;
+            };
+            if(q[0].la)ecrire(q[0],b);
+            for(int i=1;i<n;++i)ecrire(q[size_t(i)],b.ExtraBalls[i-1]);
         }
         for(const auto& d:a.boss.dits)switch(d.sorte){
             case D::Touche:case D::Casse:case D::Prise:bonus::payer(a.bonus,1);
@@ -217,15 +226,14 @@ void Partie::apresRencontreTrip()
         }
         // Les salles n'ont plus de cloisons. Un tir passé derrière toutes
         // les cibles sort du terrain. Les autres boules restent en jeu.
-        if(a.boss.phase==R::Joue&&!t.abri){
-            for(int i=b.ExtraBalls.Num()-1;i>=0;--i){
-                const auto& x=b.ExtraBalls[i];
-                if(x.BallDepth>kHorsArene&&x.BallDepthVelocity>0.f){
+        if(sorties&&a.boss.phase==R::Joue&&!t.abri){
+            for(int i=n-2;i>=0;--i){
+                if(sorties & (1u << (i+1))){
                     b.ExtraBalls.RemoveAt(i);
                     for(int j=i;j<b.ExtraBalls.Num();++j)a.boss.avant[size_t(j+1)]=a.boss.avant[size_t(j+2)];
                 }
             }
-            if(!b.bServiceDiffere&&!b.bBallStuck&&b.BallDepth>kHorsArene&&b.BallDepthVelocity>0.f){
+            if(sorties & 1u){
                 ++t.bilan.sortiesArene;
                 t.sansBoule=0.f;t.traces[0].vol=t.traces[1].vol=false;
                 if(!b.ExtraBalls.IsEmpty()){
@@ -239,7 +247,9 @@ void Partie::apresRencontreTrip()
             }
         }
         // La deuxième boule : perdue, elle revient quatre secondes plus tard.
-        if(a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue&&!b.bServiceDiffere&&b.ExtraBalls.IsEmpty()&&q[0].la&&(a.deuxieme-=dt)<=0.f){a.deuxieme=4.f;bouleEnPlusTrip(1);}
+        const bool disponible=a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue
+            &&!b.bServiceDiffere&&b.ExtraBalls.IsEmpty()&&q[0].la;
+        if(trip_arene_jumelle(&a.deuxieme,dt,disponible))bouleEnPlusTrip(1);
     }
 
     // Ce qui flotte vers lui.
@@ -247,9 +257,16 @@ void Partie::apresRencontreTrip()
     const bool bouleArrive=!b.bBallStuck&&!b.bServiceDiffere&&!t.abri&&relative<0.f&&b.BallDepth<-relative*.38f;
     const bool plusRien=trip::horsJeu(e)||e.phase==P::Retour;
     if(a.choix>=0.f&&(a.choix+=dt)>kChoixTombe+8.f){if(a.offre[0]>=0){bonus::choisir(a.bonus,a.offre[0]);a.dire(Aventure::Garde,a.offre[0],noter(&nuit::Livre::charmes,a.offre[0]));signaler(Signal::Butin,22,0,0,true);}for(auto& k:a.butin.cibles)if(k.vive()&&k.genre>=bt::kCharme&&k.genre<bt::kEclat)k.mort=0.f;a.choix=-1.f;a.offre={-1,-1};e.gardien=trip::Gardien::Fait;} // jamais bloqué là
-    trip_butin_avancer(a.butin.cibles.data(), &v, dt, a.choix, a.offre[0], bouleArrive, plusRien, a.reglages.attire);
-    a.butin.reste=1e9f; // rien ne presse ici
-    rencontre::avancer(a.butin,mo,v,nullptr,0,dt);
+    // Le butin n'a ni boule ni rappel de fiche. Quand toutes les cases
+    // sont vides, Rust avance les horloges sans parcourir le tableau à nouveau.
+    const PasButin pasButin{v,dt,a.choix,a.offre[0],bt::fiche.but,bt::fiche.blessures,
+                            bouleArrive,plusRien,a.reglages.attire};
+    const int suiteButin=trip_butin_pas(&a.butin,a.butin.cibles.data(),&pasButin);
+    if(suiteButin==kCycleButin)rencontre::avancer(a.butin,mo,v,nullptr,0,dt);
+    else{
+        a.butin.dits.clear();
+        if(suiteButin>=0)a.butin.dits.push_back({D::Sorte(suiteButin)});
+    }
     const auto* charme = charmeRamasse(a, v.x);
     for(const auto& d:a.butin.dits){
         if(d.sorte!=D::Prise)continue;

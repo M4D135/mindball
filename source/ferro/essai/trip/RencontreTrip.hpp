@@ -76,6 +76,25 @@ struct Aventure {
     void dire(int sorte, int q, bool neuf = false) { message = {sorte, q, 0, neuf}; }
 };
 
+// Le bit i décrit la boule i de la rencontre. La principale occupe le bit 0.
+struct ProjectionArene {
+    float largeur, hauteur, rythme, portage;
+    int nombre;
+    std::array<float, rencontre::kBoules> avance{};
+    std::uint32_t versVitre = 0;
+};
+static_assert(rencontre::kBoules == 6 && sizeof(ProjectionArene) == 48);
+static_assert(offsetof(ProjectionArene, avance) == 20 && offsetof(ProjectionArene, versVitre) == 44);
+static_assert(rencontre::kCoteX == 520.f && rencontre::kCoteY == 340.f);
+
+inline constexpr int kCycleButin = -2; // la fiche doit terminer le pas
+struct PasButin {
+    rencontre::Vitre vitre;
+    float dt, choix;
+    int premier, but, blessures;
+    bool bouleArrive, plusRien, attire;
+};
+static_assert(sizeof(PasButin) == 36 && offsetof(PasButin, dt) == 12 && offsetof(PasButin, bouleArrive) == 32);
 extern "C" {
     int trip_gardien_de(std::uint32_t fiches, int produit, int variante, int dernier, float hasard);
     void trip_programmer(Programme*, std::uint32_t* graine, const Debut*);
@@ -83,6 +102,10 @@ extern "C" {
     bool trip_jeton_passe(Programme*, float niveau, float dt);
     PositionJeton trip_position_jeton(std::uint32_t* graine);
     void trip_salle_ouverte(Programme*);
+    void trip_arene_entrer(ProjectionArene*, rencontre::Boule*);
+    std::uint32_t trip_arene_revenir(const ProjectionArene*, rencontre::Boule*);
+    bool trip_arene_jumelle(float* attente, float dt, bool disponible);
+    int trip_butin_pas(rencontre::Situation*, rencontre::Cible*, const PasButin*);
     void trip_butin_avancer(rencontre::Cible*, const rencontre::Vitre*, float dt, float choix, int premier,
                             bool bouleArrive, bool plusRien, bool attire);
     bool trip_butin_piloter(const rencontre::Cible* boss, const rencontre::Cible* butin, bool actif,

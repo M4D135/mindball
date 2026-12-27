@@ -2097,6 +2097,9 @@ struct PorteGPU {
 #ifdef RICOCHEY_TRIP
     [self codeTrip:e];
 #endif
+    // Le premier geste du stick après une flèche repart du neutre,
+    // sans reprendre le mouvement laissé en mémoire avant le clavier.
+    const auto fleche=[&]{manetteActive=NO;lisse={};};
     switch(e.keyCode){
         case 48: // Tab / Maj+Tab, uniquement dans les écrans de commande.
             if(!e.isARepeat)menu.tabuler(etat.ecran,mod&NSEventModifierFlagShift?-1:1,etat.vol);
@@ -2123,19 +2126,19 @@ struct PorteGPU {
             break;
         case 123:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(-1);}
-            else if(etat.ecran==E::Jeu){left=YES;manetteActive=NO;}
+            else if(etat.ecran==E::Jeu){left=YES;fleche();}
             break;
         case 124:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(1);}
-            else if(etat.ecran==E::Jeu){right=YES;manetteActive=NO;}
+            else if(etat.ecran==E::Jeu){right=YES;fleche();}
             break;
         case 125:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(1);}
-            else if(etat.ecran==E::Jeu){bas=YES;manetteActive=NO;}
+            else if(etat.ecran==E::Jeu){bas=YES;fleche();}
             break;
         case 126:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(-1);}
-            else if(etat.ecran==E::Jeu){haut=YES;manetteActive=NO;}
+            else if(etat.ecran==E::Jeu){haut=YES;fleche();}
             break;
         default: {
             auto k=e.charactersIgnoringModifiers.lowercaseString;

@@ -294,6 +294,17 @@ static NSCursor* flecheVide(){
         envoyer(49,@" ",false);
         envoyer(53,@"\x1b",true,true);
         dire("clavier, maintenir Échap ne répète pas la pause",etat.ecran==E::Jeu);
+        bool neutre=true;
+        for(unsigned short code=123;code<=126;++code){
+            manetteActive=YES;lisse={.8,-.4};
+            NSString* caractere=[NSString stringWithFormat:@"%C",unichar(
+                code==123?NSLeftArrowFunctionKey:code==124?NSRightArrowFunctionKey:
+                code==125?NSDownArrowFunctionKey:NSUpArrowFunctionKey)];
+            envoyer(code,caractere,true);
+            neutre&=!manetteActive&&lisse.X==0.&&lisse.Y==0.;
+            envoyer(code,caractere,false);
+        }
+        dire("clavier, les quatre flèches effacent le mouvement précédent du stick",neutre);
         [self entreesClavierRelachees];
     }
     // La souris tient la vitre ; le clic lance, garder appuyé avance.

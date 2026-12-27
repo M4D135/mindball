@@ -40,6 +40,9 @@ struct Main {
     bool pad=false,gauche=false,droite=false,haut=false,bas=false;
     bool viseeRelative=false;
     bool espace=false,q=false,s=false,clic=false,clicDroit=false,manette=false,turbo=false,lance=false;
+    // Après le clavier, un nouveau geste du stick repart du neutre.
+    // Ne pas effacer l'impulsion de service ni les boutons encore tenus.
+    void fleche(){pad=false;lisse={};}
     void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};}
     // Un bouton déjà tenu au retour de pause ne doit pas se réarmer.
     void boutonsRestants(bool principal,bool secondaire) {

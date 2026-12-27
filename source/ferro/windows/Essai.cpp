@@ -313,6 +313,23 @@ int main(int argc,char** argv){
     const auto maintenu=b->main.entree();
     assert(maintenu.bAdvance&&!maintenu.bLaunch);
     b->main.boutonsPad(false,false,false);
+    // Stick à droite, flèche gauche, puis retour au stick à gauche.
+    // Le lissage de la première direction ne doit pas survivre au clavier.
+    {
+        Main commandes;
+        commandes.pad=true;
+        commandes.axe={1.,0.};
+        for(int i=0;i<24;++i)assert(commandes.entree().PaddleX>0);
+        commandes.boutonsPad(true,true,true);
+        commandes.fleche();commandes.gauche=true;
+        const auto gauche=commandes.entree();
+        assert(gauche.PaddleX<0&&gauche.bLaunch&&gauche.bBoost&&gauche.bAdvance);
+        commandes.gauche=false;
+        const auto repos=commandes.entree();
+        assert(!repos.bPaddleAbsolute&&repos.PaddleX==0&&!repos.bLaunch);
+        commandes.axe={-.45,0.};commandes.pad=true;
+        assert(commandes.entree().PaddleX<0);
+    }
     // Souris à deux boutons, relâchements dans les deux ordres, perte de capture.
     for(bool principal:{false,true}) {
         b->main.clic=b->main.clicDroit=true;

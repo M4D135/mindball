@@ -62,6 +62,12 @@ static void verifierBoutons(){
             assert(position==total);
         }
     };
+    for(auto titre:{L"PAUSE",L"PAUSA",L"Étape 1/8",L"Etapa 4/8",L"Stage 8/8"})
+        assert(ui::toile::titrePause(titre));
+    for(auto autre:{L"Pause",L"Étape 9/8",L"Stage 8/9",L"REPRENDRE",L"FIN",L"Carnet"})
+        assert(!ui::toile::titrePause(autre));
+    verifier(L"PAUSE",3316);
+    verifier(L"PAUSA",3353);
     verifier(L"REPRENDRE",6259);
     verifier(L"RECOMMENCER",8203);
     verifier(L"RESTART",4538);
@@ -75,7 +81,7 @@ static void verifierBoutons(){
     assert(!ui::toile::pasBouton(L"Stage 1/9",20.,pas)&&pas.empty());
     verifier(L"Carnet",3241);
     verifier(L"Notebook",4685);
-    verifier(L"Cuaderno",4704);
+    assert(!ui::toile::pasBouton(L"Cuaderno",20.,pas)&&pas.empty());
     verifier(L"Avertissement",6833);
     verifier(L"Warning",3943);
     verifier(L"Advertencia",5704);

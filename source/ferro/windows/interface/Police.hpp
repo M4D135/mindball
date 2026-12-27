@@ -45,7 +45,7 @@ class Police {
     HFONT initiale{};
     TEXTMETRICW mesures{};
     bool titre;
-    double consigne, bouton;
+    double consigne, bouton, entete;
     struct Ligne {
         std::wstring texte;
         std::vector<int> pas;
@@ -62,8 +62,10 @@ class Police {
             l.largeur=pasConsigne(u,consigne,l.pas);
             if(l.largeur>0)return l;
         }
-        if(bouton>0.){
-            l.largeur=pasBouton(u,bouton,l.pas);
+        // En haut à gauche, garder le point de départ choisi par le jeu.
+        // Seule la progression des lettres rejoint celle des boutons.
+        if(bouton>0.||(entete>0.&&titrePause(u))){
+            l.largeur=pasBouton(u,bouton>0.?bouton:entete,l.pas);
             if(l.largeur>0)return l;
         }
         GetTextExtentPoint32W(dc,u.data(),int(u.size()),&dim);
@@ -93,7 +95,8 @@ class Police {
     }
 public:
     Police(double taille,bool gras,bool ligne=false,bool centre=false)
-        :titre(gras),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.){
+        :titre(gras),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.),
+         entete(ligne&&gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){

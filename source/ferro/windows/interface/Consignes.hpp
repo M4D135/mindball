@@ -49,16 +49,26 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
     return position;
 }
 
+inline bool estEtape(std::wstring_view texte) {
+    return texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'
+        && texte.substr(7)==L"/8" && (texte.starts_with(L"Étape ")
+        || texte.starts_with(L"Stage ") || texte.starts_with(L"Etapa "));
+}
+
+inline bool titrePause(std::wstring_view texte) {
+    return texte==L"PAUSE" || texte==L"PAUSA" || estEtape(texte);
+}
+
 // Même centrage dans la boîte du bouton et même progression des origines
 // que sur Mac. Pour les minuscules, on ne règle ici que les libellés de
 // l’étape et les deux boutons en haut de la pause dans les trois langues.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
     constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
     pas.clear();
-    const bool etape=texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'
-        && texte.substr(7)==L"/8" && (texte.starts_with(L"Étape ")
-        || texte.starts_with(L"Stage ") || texte.starts_with(L"Etapa "));
-    const bool outil=texte==L"Carnet" || texte==L"Notebook" || texte==L"Cuaderno"
+    const bool etape=estEtape(texte);
+    // Pour « Cuaderno », les avances natives de Windows rapprochent davantage
+    // les lettres du dessin Mac sur fond de verre comme sur fond opaque.
+    const bool outil=texte==L"Carnet" || texte==L"Notebook"
         || texte==L"Avertissement" || texte==L"Warning" || texte==L"Advertencia";
     constexpr int minuscules[]{574,611,574,611,574,333,611,593,258,278,574,258,906,593,611,611,611,389,537,352,593,520,814,537,519,519};
     int position=0, avance=0;

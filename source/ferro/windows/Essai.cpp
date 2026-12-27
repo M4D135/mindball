@@ -312,28 +312,50 @@ static void verifierPauseVisuelle(){
             return *u;
         };
         constexpr float pas=1.f/60.f;
-        assert(tracer(pas,true).neuf==1.f);
+        imagetrip::HistoriquePerception historique;
+        const auto debut=tracer(pas,true);
+        const auto premier=historique.destination(debut,true);
+        assert(debut.neuf==1.f&&premier==1);
         e.temps+=pas;e.horloge+=pas;e.niveau=5.f;
         imagetrip::trouvailles()={.25f,.5f,1.f};
         const auto avant=tracer(pas);
         assert(avant.neuf==0.f&&avant.poids1[2]<e.niveau);
         assert(avant.extra[1]>0.f&&avant.extra[2]>avant.extra[1]&&avant.extra[3]>avant.extra[2]&&avant.extra[3]<1.f);
+        const unsigned actif=historique.destination(avant,false);
+        assert(actif==0&&historique.courant==unsigned(confort));
         const auto temoin=rendu;
         for(int i=0;i<181;++i){
             const auto pause=tracer(i%2?pas:0.f);
             assert(rendu.trouve==temoin.trouve);
             assert(pause.neuf==0.f&&pause.poids1[3]==0.f);
+            const unsigned precedente=historique.courant;
+            const unsigned cible=historique.destination(pause,true);
+            assert(historique.courant==precedente&&(cible==precedente)==!confort);
             assert(pause.poids1[2]==avant.poids1[2]&&pause.echoAge[3]==avant.echoAge[3]);
             assert(rendu.pisteTete==temoin.pisteTete);
         }
         e.temps+=pas;e.horloge+=pas;
         const auto apres=tracer(pas);
         assert(apres.extra[3]>avant.extra[3]);
+        const unsigned ancienne=historique.courant;
+        const unsigned nouvelle=historique.destination(apres,false);
+        assert(nouvelle!=ancienne&&historique.courant==(confort?ancienne:nouvelle));
         auto direct=temoin;
         const auto attendu=direct.calculer(cam,t,e,confort,pas,temoin.derniere+1,false);
         assert(attendu&&std::memcmp(&apres,&*attendu,sizeof apres)==0);
         // Une nouvelle texture ou une coupure exige toujours une première image.
-        assert(tracer(0.f,true).neuf==1.f);
+        const auto avantTaille=historique.courant;
+        const auto taille=tracer(0.f,true);
+        const auto redimensionne=historique.destination(taille,true);
+        assert(taille.neuf==1.f&&redimensionne!=avantTaille);
+        // Activer puis enlever Confort pendant la pause ne doit pas faire
+        // réapparaître un écho de la scène précédente.
+        auto fixe=taille;
+        fixe.neuf=0.f;fixe.poids1[3]=0.f;fixe.confort=1.f;
+        const auto flou=historique.destination(fixe,true);
+        fixe.confort=0.f;
+        const auto retour=historique.destination(fixe,true);
+        assert(flou!=redimensionne&&retour==flou&&historique.courant==redimensionne);
         assert(tracer(0.f).neuf==0.f);
         ++image;
         assert(tracer(0.f).neuf==1.f);

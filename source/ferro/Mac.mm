@@ -4714,7 +4714,7 @@ struct PorteGPU {
                 imageFinale=sceneVoile;
             }
             imageFinale=perceptionTrip.passer(cmd,imageFinale,sceneJeu.vue,tamponTrip,etatTrip,etat.confort,
-                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images);
+                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images,etat.ecran==E::Pause);
 #endif
             auto c=[cmd computeCommandEncoder];
             [c setComputePipelineState:halo];

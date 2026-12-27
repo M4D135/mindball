@@ -529,7 +529,7 @@ struct Rendu::Interne {
             }
             delier();finale=air.vue.Get();
         }
-        finale=perception.passer(ctx.Get(),finale,sc.vue,t,e,confort,dt,num,w,h);
+        finale=perception.passer(ctx.Get(),finale,sc.vue,t,e,confort,dt,num,w,h,pause);
         delier();
         ctx->CSSetShader(halo.Get(),nullptr,0);ctx->CSSetShaderResources(0,1,&finale);
         ctx->CSSetUnorderedAccessViews(1,1,lum.calcul.GetAddressOf(),nullptr);

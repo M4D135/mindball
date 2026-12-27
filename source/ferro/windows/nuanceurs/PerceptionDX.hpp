@@ -31,7 +31,7 @@ class PerceptionDX {
     Ptr<ID3D11RasterizerState> raster;
     imagetrip::PerceptionCommune commune;
     Image hist[2],sortie;
-    unsigned idx=0;
+    imagetrip::HistoriquePerception historique;
     std::filesystem::path repertoire;
 
     static void verifier(HRESULT hr,const char* operation) {
@@ -52,7 +52,7 @@ class PerceptionDX {
     }
 public:
     void vider() {
-        hist[0]={}; hist[1]={}; sortie={}; idx=0; commune={};
+        hist[0]={}; hist[1]={}; sortie={}; historique={}; commune={};
     }
     void preparer(ID3D11Device* appareil,const std::filesystem::path& dossier,bool differe=false) {
         gpu=appareil; vider();repertoire=dossier;
@@ -101,7 +101,7 @@ private:
 
 public:
     Lecture* passer(ID3D11DeviceContext* ctx,Lecture* scene,const scene::Camera& cam,const imagetrip::Tampon& t,
-                    const trip::Etat& e,bool confort,float dt,unsigned image,unsigned w,unsigned h) {
+                    const trip::Etat& e,bool confort,float dt,unsigned image,unsigned w,unsigned h,bool pause) {
         if (!scene||!w||!h) return scene;
         const bool changer=w!=sortie.largeur || h!=sortie.hauteur || !sortie.lire;
         const auto u=commune.calculer(cam,t,e,confort,dt,image,changer);
@@ -109,7 +109,7 @@ public:
         if(!passeImage)compilerPasses();
         if (changer) {
             hist[0]=creer(w/2,h/2); hist[1]=creer(w/2,h/2);
-            sortie=creer(w,h); idx=0;
+            sortie=creer(w,h); historique={};
         }
         ctx->UpdateSubresource(camera.Get(),0,nullptr,&cam,0,0);
         ctx->UpdateSubresource(etat.Get(),0,nullptr,&t,0,0);
@@ -135,10 +135,10 @@ public:
             Lecture* vide[2]={};
             ctx->PSSetShaderResources(0,2,vide);
         };
-        const unsigned dst=1u-idx;
-        peindre(passeHist.Get(),hist[dst],hist[idx]);
+        const unsigned src=historique.courant;
+        const unsigned dst=historique.destination(*u,pause);
+        if (dst!=src) peindre(passeHist.Get(),hist[dst],hist[src]);
         peindre(passeImage.Get(),sortie,hist[dst]);
-        if (u->poids1[3]>.5f) idx=dst;
         return sortie.lire.Get();
     }
 };

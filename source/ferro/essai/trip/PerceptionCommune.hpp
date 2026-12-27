@@ -27,6 +27,25 @@ struct alignas(16) PerceptionU {
     float extra[4]{};      // datura ; disco, arc-en-ciel, coton (0..1)
 };
 static_assert(sizeof(PerceptionU) == 288);
+
+// Même alternance de textures sur Metal et Direct3D. En pause le dernier
+// écho est déjà prêt. Le recalculer le mélangerait une seconde fois.
+// Confort produit un flou de la scène courante, sans écho réutilisable.
+struct HistoriquePerception {
+    unsigned courant = 0;
+    bool echo = false;
+
+    unsigned destination(const PerceptionU& u, bool pause) {
+        if (u.poids1[3] > .5f) {
+            echo = u.confort < .5f;
+            courant = 1u - courant;
+            return courant;
+        }
+        if (u.confort > .5f) echo = false;
+        return pause && echo ? courant : 1u - courant;
+    }
+};
+
 // Ce qu'il a ramassé et qui se voit : disco, arc-en-ciel, coton (écrit par jeutrip::signaler).
 inline std::array<float, 3>& trouvailles() { static std::array<float, 3> v{}; return v; }
 

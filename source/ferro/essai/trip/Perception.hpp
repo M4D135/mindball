@@ -9,7 +9,7 @@ struct Perception {
     id<MTLRenderPipelineState> passeHist = nil, passeImage = nil;
     id<MTLTexture> sortie = nil, hist[2]{nil, nil};
     NSUInteger largeur = 0, hauteur = 0;
-    unsigned idx = 0;
+    HistoriquePerception historique;
 
     void preparer(id<MTLDevice> gpu, id<MTLLibrary> lib) {
         if (![lib.functionNames containsObject:@"voileSommet"]) return; // RICOCHEY_TRIP_NUANCEURS=non
@@ -29,7 +29,7 @@ struct Perception {
     }
 
     id<MTLTexture> passer(id<MTLCommandBuffer> cmd, id<MTLTexture> scene, const scene::Camera& cam,
-                          const Tampon& t, const trip::Etat& e, bool confort, float dt, unsigned image) {
+                          const Tampon& t, const trip::Etat& e, bool confort, float dt, unsigned image, bool pause) {
         if (!passeHist || !passeImage || !scene) return scene;
         const bool nouvelleTaille = !sortie || scene.width != largeur || scene.height != hauteur;
         const auto calcul = commune.calculer(cam, t, e, confort, dt, image, nouvelleTaille);
@@ -51,26 +51,26 @@ struct Perception {
             hist[0] = faireTex(w / 2, h / 2);
             hist[1] = faireTex(w / 2, h / 2);
             if (!sortie || !hist[0] || !hist[1]) throw std::runtime_error("Textures de perception indisponibles");
-            largeur = w; hauteur = h; idx = 0;
+            largeur = w; hauteur = h; historique = {};
         }
 
-        const unsigned src = idx, dst = 1u - idx;
-        if (u.poids1[3] > .5f) idx = dst;
-
-        // Passe 1 : historique / flou demi-taille.
-        auto pH = [MTLRenderPassDescriptor renderPassDescriptor];
-        pH.colorAttachments[0].texture = hist[dst];
-        pH.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        pH.colorAttachments[0].storeAction = MTLStoreActionStore;
-        auto eH = [cmd renderCommandEncoderWithDescriptor:pH];
-        [eH setRenderPipelineState:passeHist];
-        [eH setFragmentBytes:&cam length:sizeof cam atIndex:0];
-        [eH setFragmentBytes:&t length:sizeof t atIndex:1];
-        [eH setFragmentBytes:&u length:sizeof u atIndex:2];
-        [eH setFragmentTexture:scene atIndex:0];
-        [eH setFragmentTexture:hist[src] atIndex:1];
-        [eH drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        [eH endEncoding];
+        const unsigned src = historique.courant;
+        const unsigned dst = historique.destination(u, pause);
+        if (dst != src) {
+            auto pH = [MTLRenderPassDescriptor renderPassDescriptor];
+            pH.colorAttachments[0].texture = hist[dst];
+            pH.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+            pH.colorAttachments[0].storeAction = MTLStoreActionStore;
+            auto eH = [cmd renderCommandEncoderWithDescriptor:pH];
+            [eH setRenderPipelineState:passeHist];
+            [eH setFragmentBytes:&cam length:sizeof cam atIndex:0];
+            [eH setFragmentBytes:&t length:sizeof t atIndex:1];
+            [eH setFragmentBytes:&u length:sizeof u atIndex:2];
+            [eH setFragmentTexture:scene atIndex:0];
+            [eH setFragmentTexture:hist[src] atIndex:1];
+            [eH drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            [eH endEncoding];
+        }
 
         // Passe 2 : image transformée pleine taille.
         auto pI = [MTLRenderPassDescriptor renderPassDescriptor];

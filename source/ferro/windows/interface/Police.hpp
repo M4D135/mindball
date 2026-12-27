@@ -44,7 +44,7 @@ class Police {
     HFONT police{};
     HFONT initiale{};
     TEXTMETRICW mesures{};
-    bool titre, arial=false;
+    bool titre, pause, arial=false;
     double consigne, bouton, entete, legende;
     struct Ligne {
         std::wstring texte;
@@ -97,8 +97,8 @@ class Police {
         return l;
     }
 public:
-    Police(double taille,bool gras,bool ligne=false,bool centre=false)
-        :titre(gras),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.),
+    Police(double taille,bool gras,bool ligne=false,bool centre=false,bool enPause=false)
+        :titre(gras),pause(enPause),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.),
          entete(ligne&&gras?taille*N:0.),legende(centre&&!gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
@@ -157,6 +157,8 @@ public:
         const bool grandTitre=entete>0. && titrePause(u) && !estEtape(u);
         const double corps=(centre?bouton:grandTitre?entete:std::max(consigne,legende))/N;
         const double renfort=arial&&!ligne.pas.empty()?std::clamp((corps-10.)*.1,0.,1.):0.;
+        const double contraste=pause&&arial&&!ligne.pas.empty()
+            ?contrastePause(u,std::max(entete/N,corps),titre,centre,c.A):0.;
         img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){
             const int x0=(i-px)*N, y0=(j-py)*N;
             const auto* p=lignes+4*(y0*w*N+x0);
@@ -168,7 +170,10 @@ public:
                     ?encreGrasse(q,x0+r,y0+t,w*N,centre)
                     :encreConsigne(q,4*w*N,x0+r+1<w*N,y0+t+1<h*N);
             }
-            if(cumul||renforce)img.deposer(i,j,c,(cumul*(1.-renfort)+renforce*renfort)/(N*N*255));
+            if(cumul||renforce){
+                const double couverture=(cumul*(1.-renfort)+renforce*renfort)/(N*N*255);
+                img.deposer(i,j,c,encrePause(couverture,contraste));
+            }
         });
         SelectObject(dc,avant);
         DeleteObject(surface);
@@ -240,7 +245,7 @@ inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLine
     if(s.empty()||c.A<=0)return;
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
 #ifdef _WIN32
-    Police police(corps,gras,!centre,centre);
+    Police police(corps,gras,!centre,centre,pause);
     const auto m=mesureLigne(police.mesurer(s).largeur,corps,gras);
 #else
     Police police(corps,gras);
@@ -250,7 +255,7 @@ inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLine
     const double x=centre?r.x+.5*(r.w-m.largeur*e):r.x;
     const double base=centre?r.y+.5*(r.h+(m.haut-m.bas)*e):r.y+m.haut;
 #ifdef _WIN32
-    if(e<1.)Police(corps*e,gras,!centre,centre).tracer(ctx,s,x,base,srgb(c));
+    if(e<1.)Police(corps*e,gras,!centre,centre,pause).tracer(ctx,s,x,base,srgb(c));
 #else
     if(e<1.)Police(corps*e,gras).tracer(ctx,s,x,base,srgb(c));
 #endif

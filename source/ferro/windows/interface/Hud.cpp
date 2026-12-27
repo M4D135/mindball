@@ -156,6 +156,7 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
     const bool portrait=hauteur>largeur;
     const float w=portrait?440:956,h=portrait?956:440;
     toile::FDrawCanvas c(d.image,largeur/echelle,hauteur/echelle,w,h);
+    c.pause=etat.ecran==Ecran::Pause&&!etat.avertissement;
     c.solide=etat.confort||etat.reduireTransparence;
     langue=std::clamp(etat.langue,0,2);
     dessinerTrip(c,portrait,w,h,etat,jeu,[&](toile::Rectangle r,Action action,int valeur){

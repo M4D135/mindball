@@ -97,6 +97,23 @@ inline bool titrePause(std::wstring_view texte) {
     return texte==L"PAUSE" || texte==L"PAUSA" || estEtape(texte);
 }
 
+// Au repli sur Arial, les lettres claires perdent du contraste sur le verre.
+// Ne renforcer que les bords déjà couverts, sans élargir le masque ni
+// modifier l’opacité des pixels pleins. Les petites tailles restent natives.
+inline double contrastePause(std::wstring_view texte,double corps,bool gras,bool centre,float alpha) {
+    if(alpha<1.f||corps<=10.)return 0.;
+    const double intensite=std::min(1.,(corps-10.)/6.);
+    if(!gras)return centre?0.:.55*intensite;
+    if(!centre)return intensite*(estEtape(texte)?.70:titrePause(texte)?.50:0.);
+    // Les boutons secondaires en casse mixte ont un autre dessin.
+    for(const wchar_t c:texte)if(c>=L'a'&&c<=L'z')return 0.;
+    return .28*intensite;
+}
+
+inline double encrePause(double couverture,double contraste) {
+    return couverture+contraste*couverture*(1.-couverture);
+}
+
 // Les repères numériques et les deux boutons supérieurs de la pause
 // suivent les mêmes avances que sur Mac dans les trois langues.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {

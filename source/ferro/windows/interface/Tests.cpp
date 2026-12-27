@@ -33,6 +33,25 @@ static void verifierAlpha(){
 // En 720p, le corps de la pause vaut 20 pixels, à triple définition
 // dans le masque. Trois lignes étalon, dans les trois langues du jeu.
 static void verifierConsignes(){
+    using ui::toile::contrastePause;
+    using ui::toile::encrePause;
+    assert(contrastePause(L"PAUSA",45.,true,false,1.f)==.50);
+    assert(contrastePause(L"1/8",16.,true,false,1.f)==.70);
+    assert(contrastePause(L"1/8",10.,true,false,1.f)==0.);
+    assert(contrastePause(L"Notebook",19.,true,true,1.f)==0.);
+    assert(contrastePause(L"REPRENDRE",24.,true,true,1.f)==.28);
+    assert(contrastePause(L"Échap",20.,false,false,.96f)==0.);
+    assert(contrastePause(L"Raquette",20.,false,false,1.f)==.55);
+    assert(contrastePause(L"chaque choc paie",20.,false,true,1.f)==0.);
+    for(const double k:{0.,.28,.50,.55,.70}){
+        double avant=0.;
+        for(int i=0;i<=9*255;++i){
+            const double a=i/(9.*255),v=encrePause(a,k);
+            assert(v>=a&&v>=avant&&v<=1.);
+            if(!k||i==0||i==9*255)assert(v==a);
+            avant=v;
+        }
+    }
     std::vector<int> pas;
     const auto verifier=[&](std::wstring_view texte,int attendu){
         const int largeur=ui::toile::pasConsigne(texte,60.,pas);

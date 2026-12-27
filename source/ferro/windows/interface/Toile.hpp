@@ -68,7 +68,7 @@ struct Image {
 struct FDrawCanvas {
     Image& ctx;
     double sx,sy,k;
-    bool solide=false;
+    bool solide=false,pause=false;
     FDrawCanvas(Image& i,double w,double h,double l,double t):ctx(i),sx(w/l),sy(h/t),k(std::min(sx,sy)){}
     Rectangle Rect(double x,double y,double w,double h) const {
         return {x*sx*ctx.dpi,y*sy*ctx.dpi,w*sx*ctx.dpi,h*sy*ctx.dpi};

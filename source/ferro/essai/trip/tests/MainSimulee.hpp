@@ -28,14 +28,15 @@ template <class Regard> Resultat jouer(int q, int rang, float adresse, std::uint
         const float pas = (adresse > .9f ? 2400.f : 1100.f) * dt;
         if (adresse > 0) { v.x += std::clamp(bx + erreurX - v.x, -pas, pas); v.y += std::clamp(by + erreurY - v.y, -pas, pas); }
         v.x = std::clamp(v.x, -m.X + v.demi, m.X - v.demi); v.y = std::clamp(v.y, -m.Y + v.demi, m.Y - v.demi);
-        // La boule du jeu : tout droit, les parois, le demi-tour au loin, la vitre.
-        if (r.duel && r.phase==Rencontre::Arrive) {
+        // La rencontre elle-même assure le rebond de fond pendant le jeu.
+        if (r.phase==Rencontre::Arrive || (r.phase==Rencontre::Joue && r.depuis<=.35f)) {
             balle.z=40.f;balle.x=v.x;balle.y=v.y;
+        } else if (r.phase!=Rencontre::Joue) {
+            balle.la=false;
         } else if (balle.la) {
             balle.x += balle.vx * dt; balle.y += balle.vy * dt; balle.z += balle.vz * dt;
             if (std::abs(balle.x) > X) { balle.x = std::copysign(X, balle.x); balle.vx = -balle.vx; }
             if (std::abs(balle.y) > Y) { balle.y = std::copysign(Y, balle.y); balle.vy = -balle.vy; }
-            if (!r.duel && balle.z > 986.f) { balle.z = 986.f; balle.vz = -std::abs(balle.vz); }
             if (balle.z < 0.f) {
                 const float ex = balle.x - v.x, ey = balle.y - v.y;
                 if (std::abs(ex) < v.demi + .5f * m.rayon && std::abs(ey) < v.demi + .5f * m.rayon) {

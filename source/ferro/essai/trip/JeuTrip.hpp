@@ -17,7 +17,7 @@
 
 namespace jeutrip {
 // Même départ pour le décor, la physique et l’aperçu de la section suivante.
-inline constexpr float longueurCourbe=3200.f,rayonCourbe=2750.f;
+inline constexpr float longueurCourbe=3200.f,rayonCourbe=10000.f;
 inline float debutCourbe(float span){
     // Laisser la caméra sortir du second arc avant le raccord de secteur.
     const float fin=span-longueurCourbe-720.f;
@@ -242,6 +242,7 @@ struct Etat {
     int rateUnSur = 0;   // le pilote des essais laisse passer une boule sur n (0 : aucune)
     bool fuit = false;   // le joueur qui rate tout : la vitre part à l'opposé de la boule (pour voir la fin)
     bool fonce = false;  // le joueur qui garde toujours le doigt sur « avancer »
+    bool parcoursDemo = false; // démo du menu, distincte des robots de test
     int approches = 0;
     bool revenait = false;
     // Main humaine simulée : la même à chaque partie de même rang.

@@ -1,5 +1,5 @@
 //! Repère commun à la perception et à la trajectoire de la boule.
-pub(crate) const R: f64 = 2750.;
+pub(crate) const R: f64 = 10000.;
 pub(crate) const DEMI: f64 = 1600.;
 pub(crate) const LONGUEUR: f64 = 2. * DEMI;
 

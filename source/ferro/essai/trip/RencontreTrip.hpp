@@ -53,6 +53,7 @@ static_assert(int(trip::Produit::Buvard) == 0 && int(trip::Produit::Champignons)
 
 struct Aventure {
     Programme programme;
+    bool salleEnAttente=false; // jeton acquis, échange à terminer
     rencontre::Rencontre boss, butin;         // le gardien ou la salle ; ce qui flotte vers lui
     bonus::Etat bonus; bonus::Reglages reglages;
     int salles = 0, reussies = 0;             // pour le bilan

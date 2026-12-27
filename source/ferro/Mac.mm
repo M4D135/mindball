@@ -3619,7 +3619,7 @@ struct PorteGPU {
                     [self rafraichirProgression];[self enregistrerProfil];
                 }
 #ifdef RICOCHEY_TRIP
-                if(etat.demoTrip&&(partie.perdu()||partie.etat().Tick>=120*125)){[self accueilTrip];break;}
+                if(etat.demoTrip&&partie.perdu()){[self accueilTrip];break;}
 #endif
                 if(etat.demo){
                     const unsigned dureeDemo=partie.presentation90()?Partie::secondesPresentation90:Partie::secondesPresentation;

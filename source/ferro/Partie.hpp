@@ -148,6 +148,7 @@ public:
 #ifdef RICOCHEY_TRIP
     // Essai « Trip » : la vraie simulation du jeu, la règle de trip::courant().
     bool demarrerTrip(bool encore=false); // encore : on recommence, l'ouverture est plus courte
+    bool demarrerTripParcoursDemo();
     bool enTrip() const {return Trip.actif;}
     const jeutrip::Etat& jeuTrip() const {return Trip;}
     uint64 sectionTripAtteinte() const {return PositionInfini;} // la section où il est, pour le journal de séance
@@ -232,6 +233,7 @@ private:
         void vider(){portes.clear();obstacles.clear();}
     } iciTrip,suiteTrip;
     void bordsOuvertureTrip(const FRicocheySimulationState& avant); // la boule rebondit sur les bords d'une ouverture
+    void filtrerObjetsDemoTrip();
     void avantPasTrip(FRicocheyInputFrame& commandes);
     void apresPasTrip();
     void decalerTrip(float span);

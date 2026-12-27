@@ -139,8 +139,8 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         const float coins=smoothstep(.5f,.92f,min(abs(u.x),abs(u.y)));
         const float3 orage=mix(float3(1.f,.23f,.079f),float3(1.f,.68f,.12f),fract(.37f*t.etat.x));
         const float3 ton=garde?orage:mix(float3(1.f,.16f,.12f),float3(.19f,.81f,1.f),vie);
-        const float base=garde?.58f+.16f*verre+.22f*croix:.014f+.04f*filet;
-        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.18f)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
+        const float base=garde?.58f+.16f*verre+.22f*croix:.065f+.085f*filet+.12f*flash;
+        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.24f)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
         if(alpha<.016f)discard_fragment();
         const float3 col=ton*(.28f+.24f*verre+contour*.8f+.38f*liseret+coins*.5f)+float3(1.f,.97f,.88f)*(.38f*contour+onde+flash*.23f);
         const float zf=regard.z*k;

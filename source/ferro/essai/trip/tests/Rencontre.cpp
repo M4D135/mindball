@@ -179,6 +179,30 @@ static void ondesDesBriques() {
     VRAI(r.dits.empty());
 }
 
+static void fondsDeSalle(){
+    for(int id=kPremiereSalle;id<kPremiereSalle+kSalles;++id){
+        const auto* f=fiche(id);
+        if(!f)continue;
+        // Aucun tir ne doit retrouver la vitre sans contact, même au feu
+        // et sur un pas qui achève le chrono. Même face que le décor.
+        for(float rayon:{30.f,40.f,54.f})for(bool dernier:{false,true}){
+            Rencontre r;
+            Monde m{462,260,rayon};
+            commencer(r,id,*f,0,17,m);
+            r.phase=Rencontre::Joue;
+            if(dernier)r.reste=.001f;
+            SceneVue s{};CiblesVue t{};
+            VRAI(preparerCibles(r,s,0,0,0,t)>0&&t[0].centre[3]==98.f);
+            const float contact=t[0].centre[2]+t[0].taille[2]-rayon;
+            Boule b[kBoules];
+            for(int i=0;i<kBoules;++i)b[i]={float(i),0,contact+4,0,0,1200,true,bool(i%2)};
+            avancer(r,m,{},b,kBoules,1.f/120.f);
+            VRAI(std::count_if(r.dits.begin(),r.dits.end(),[](auto& d){return d.sorte==Dit::Dur;})==kBoules);
+            for(int i=0;i<kBoules;++i)VRAI(b[i].z==contact&&b[i].vz==-1200&&r.avant[i].vz==-1200);
+        }
+    }
+}
+
 static void frontsDuVerre(){
     const auto* f=fiche(10);
     if(!f) return;
@@ -232,6 +256,7 @@ static void duels() {
     }
 }
 int main(int n, char** a) {
+    fondsDeSalle();
     frontsDuVerre();
     ondesDesBriques();
     duels();

@@ -137,9 +137,12 @@ struct Boucle {
         if(!jeu.enTrip()&&!jeu.demarrerTrip())throw std::runtime_error("Impossible de préparer le titre.");
     }
     void nouvelle(bool encore) {
-        jeutrip::presenter(vue.demoTrip,vue.difficulte,vue.croisiereRapide);
+        if(!vue.demoTrip)jeutrip::presenter(false,vue.difficulte,vue.croisiereRapide);
         jeutrip::auHasard()=joueur&&!vue.demoTrip;
-        if(encore)jeu.rejouer();
+        if(vue.demoTrip){
+            jeu=Partie{ERicocheyBareme::Ferro};
+            if(!jeu.demarrerTripParcoursDemo())throw std::runtime_error("Impossible de démarrer la démo.");
+        }else if(encore)jeu.rejouer();
         else {
             jeu=Partie{ERicocheyBareme::Ferro};
             if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de démarrer la partie.");
@@ -150,7 +153,6 @@ struct Boucle {
         vue.ecran=E::Jeu;vue.avertissement=avertissement::Absent;
         vue.avance=vue.boost=vue.nouveauRecord=false;
         departSon=joueur;
-        if(vue.demoTrip){jeu.passerSortieTrip();departSon=false;jeu.appelerObjetTrip(trip::Genre::Prisme);}
     }
     // Avant validation explicite, l'écran est entièrement couvert, sans son ni simulation.
     void ouvrir(bool interactif,const char* langue,bool reduire) {
@@ -268,7 +270,7 @@ struct Boucle {
                 jeutrip::sonner(jeu.jeuTrip());son::pas(jeu,false);
                 const auto c=scene::Scene::paletteNeon(jeu.stage().Theme,vue.palette);
                 effets.pas(jeu,{c.x,c.y,c.z,c.w},vue.confort);
-                if(vue.demoTrip&&(jeu.perdu()||jeu.etat().Tick>=125*120)){accueil();break;}
+                if(vue.demoTrip&&jeu.perdu()){accueil();break;}
                 if(jeu.perdu()){vue.ecran=E::Fin;fin=0;main.relacher();}
             }
         }

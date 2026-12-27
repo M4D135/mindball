@@ -461,7 +461,7 @@ static float3 eclairerNervure(float3 c,float2 relief,float4 jeu){
 }
 
 static float4 repereVoyage(float s,float rayon){
-    const float demi=rayon==2750.f?1600.f:800.f;
+    const float demi=rayon==10000.f?1600.f:800.f;
     const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
     const float c=cos(angle), b=sin(angle);
     // 1 - cos(a) sans perte de précision à proximité des raccords.
@@ -632,7 +632,7 @@ vertex Sortie tunnel(uint n [[vertex_id]],constant Sommet* v [[buffer(0)]],const
             const float2 axe=sens<1.5f?float2(1.f,0.f):sens<2.5f?float2(0.f,-1.f):sens<3.5f?float2(-1.f,0.f):float2(0.f,1.f);
             const float2 sommet=float2(dot(float2(q.x,vueY+c.oeil.y),axe),q.z);
             const float4 oeilRail=float4(dot(c.oeil.xy,axe),0.f,c.oeil.zw);
-            const float2 rail=vueVoyage(sommet,ancre,oeilRail,2750.f);
+            const float2 rail=vueVoyage(sommet,ancre,oeilRail,10000.f);
             const float correction=gain*(rail.x-(sommet.x-oeilRail.x));
             relatifXZ.x+=axe.x*correction;
             vueY+=axe.y*correction;
@@ -1377,7 +1377,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             const float2 axeSol=sensSol<1.5f?float2(1.f,0.f):sensSol<2.5f?float2(0.f,-1.f):sensSol<3.5f?float2(-1.f,0.f):float2(0.f,1.f);
             const float4 dalle=float4(dot(v.monde.xy,axeSol),0.f,v.monde.z,c.oeil.w);
             const float2 cameraSol=float2(dot(c.oeil.xy,axeSol),c.oeil.z);
-            const float2 localSol=-vueVoyage(cameraSol,c.oeil.z,dalle,2750.f);
+            const float2 localSol=-vueVoyage(cameraSol,c.oeil.z,dalle,10000.f);
             const float correctionSol=gainSol*(localSol.x-dot(rayonSol.xy,axeSol));
             rayonSol.xy+=axeSol*correctionSol;
             rayonSol.z=mix(rayonSol.z,localSol.y,gainSol);

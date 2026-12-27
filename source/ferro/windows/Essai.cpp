@@ -516,6 +516,8 @@ int main(int argc,char** argv){
     b->agir({ui::Action::Demonstration});
     assert(b->vue.demoTrip&&jeutrip::demonstration);
     b->avancer(.1);assert(b->jeu.etat().Tick>=11);
+    for(int i=0;i<4;i++)b->avancer(.1);
+    assert(b->jeu.etat().Tick>=58&&trip::courant().sortie>0.f&&trip::courant().sortie<.1f);
     b->agir({ui::Action::Menu});assert(!jeutrip::demonstration&&b->vue.ecran==ui::Ecran::Titre);
     b->agir({ui::Action::Jouer});
     assert(b->passerOuverture());

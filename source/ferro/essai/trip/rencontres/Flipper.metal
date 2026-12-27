@@ -17,6 +17,16 @@ static float carte(float3 p, thread const RcCtx& c, thread int& id) {
         const float l = rc_sphere(float3(q - float2(24, 18), p.z + 10.f), 16.f); if (l < d) { d = l; id = 4; } return d * .92f;
     }
     if (c.genre == 3) { float d = rc_boite(p, float3(43, 47, 6), 7.f); id = 8; d = rc_unir(d, rc_toreZ(p - float3(0, -4, -6), 30.f, 2.6f), 2.f); const float s = rc_boite(p - float3(0, 40, 6), float3(48, 8, 9), 2.f); if (s < d) { d = s; id = 2; } return d; }
+    if (c.genre == 5) {
+        // Même enveloppe et même course que les deux batteurs physiques.
+        float d = rc_boite(p, float3(58.f,16.f,15.f), 11.f);
+        id = 11;
+        const float pivot = rc_cylindreZ(p - float3(c.b * 42.f, 0.f, 0.f), 12.f, 18.f, 2.f);
+        if (pivot < d) { d = pivot; id = 2; }
+        const float ligne = rc_boite(p - float3(-c.b * 9.f, 0.f, -14.f), float3(31.f, 4.f, 2.f), 1.5f);
+        if (ligne < d) { d = ligne; id = 4; }
+        return d * .92f;
+    }
     float d = rc_ellipse(p, float3(62, 62, 22)); float3 q = p; d = rc_unir(d, rc_ellipse(q - float3(-4, 6, -21), float3(9, 13, 9)), 7.f); d = rc_unir(d, rc_ellipse(float3(abs(q.x + 3.f) - 25.f, q.y - 14.f, q.z + 17.f), float3(13, 11, 7)), 8.f); id = 9; // la lune : une face joufflue
     const float2 cr[4] = {float2(-34, -26), float2(28, -34), float2(38, 22), float2(-16, 44)}; for (int i = 0; i < 4; ++i) d = max(d, -(rc_sphere(p - float3(cr[i], -25), 8.f + 2.f * float(i & 1)))); const float m = rc_ellipse(p - float3(-3, 32, -19), float3(17, 2.f + 9.f * c.a, 9)); if (-m > d) { d = -m; id = 10; } return d * .85f;
 }
@@ -34,6 +44,7 @@ static void matiere(float3 p, float3 n, int id, thread const RcCtx& c, thread Rc
         m.couleur = mix(prune, ambre, smoothstep(1.f, -1.f, ecl)); m.couleur = mix(m.couleur, creme, smoothstep(2.6f, 1.6f, abs(t + 1.f))); m.brillant = .95f; m.lueur = .20f + 1.1f * flash; m.peau = .5f; }
     else if (id == 8) { const float r = length(p.xy + float2(0, 4)); const float3 k = rc_arc(.12f + .14f * c.b); m.couleur = mix(creme, .25f + .65f * k, step(fract(r / 20.f), .5f) * step(r, 30.f)); m.brillant = .7f; m.lueur = .22f; }
     else if (id == 9) { m.couleur = mix(creme, float3(.72f, .74f, .90f), saturate(.5f + .012f * (p.x + p.y)) * .6f); const float2 e = float2(abs(p.x + 3.f) - 21.f, p.y + 8.f + 3.f * (1.f - c.a)); m.couleur = mix(m.couleur, encre, smoothstep(1.7f, .7f, abs(length(e * float2(.85f, 1.f)) - 9.f)) * step(c.a > .4f ? e.y : -e.y, 1.f)); m.lueur = .30f + .9f * c.a; m.brillant = .35f; m.peau = .5f; }
+    else if (id == 11) { const float actif = c.calme ? 0.f : c.a; m.couleur = mix(sarcelle, ambre, actif); m.lueur = .3f + 1.4f * actif + .6f * flash; m.brillant = .9f; m.peau = .5f; }
     else { m.couleur = encre; }
 }
 static float3 fl_ampoule(float2 q, float l, float on) { const float d = length(q); return mix(float3(1.f, .70f, .26f), float3(1.f, .93f, .74f), smoothstep(7.f, 2.f, d)) * (smoothstep(8.f, 6.4f, d) * mix(.30f, 1.25f, on) + .22f * on * exp(-d / l)); }

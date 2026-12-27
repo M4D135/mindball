@@ -143,18 +143,30 @@ void Partie::apresRencontreTrip()
     // Un trip commence : on sait déjà quel gardien l'attend, son dessin a tout le trip pour se préparer.
     const std::uint32_t cle=e.genre==G::Aucun?0u:1u+std::uint32_t(e.genre)+8u*std::uint32_t(e.variante)+64u*std::uint32_t(e.voyages);
     if(cle&&cle!=a.trip){
+        a.salleEnAttente=false;
         a.trip=cle;bonus::nouveauTrip(a.bonus);
         {auto& l=livre();
          if(!nuit::decouvert(l,e.genre,e.variante))++a.neufs;
          nuit::decouvrir(l,e.genre,e.variante);if(const int mi=nuit::minutes(a.laNuit);mi>0)l.record=std::max(l.record,mi);ecrireLivre(a.robot);}
         static const char* force=std::getenv("TRIP_GARDIEN"); // essais
         static const char* salle=std::getenv("TRIP_SALLE");
+        const auto* etape=t.parcoursDemo&&unsigned(e.voyages)<std::size(parcours)?&parcours[e.voyages]:nullptr;
         const Debut debut{fichesDisponibles(),int(trip::produit(e.genre,e.variante)),e.variante,
-                          force?std::atoi(force):0,salle?std::atoi(salle):0,
-                          e.genre==G::Enfer,force!=nullptr,salle!=nullptr};
+                          etape?etape->duel:(force?std::atoi(force):0),etape?etape->salle:(salle?std::atoi(salle):0),
+                          e.genre==G::Enfer,etape||force,etape||salle};
         trip_programmer(&programme,&a.bonus.tirage,&debut);
     }
+    // Fermer le couloir seulement quand la bille est revenue à la vitre.
+    // Un service vient aussi de z=0. Seul un contact réel peut clore le tir.
+    const auto& contacts=evenements();
+    const bool aLaVitre=b.bBallStuck||b.bServiceDiffere||
+        (b.BallDepth<=BallRadius&&std::any_of(contacts.begin(),contacts.end(),[](const auto& choc){
+            return choc.Type==ERicocheySimEvent::PaddleCatch&&choc.bVraiRenvoi;
+        }));
     const auto ouvrirSalle=[&](const rencontre::Fiche& f){
+        // Laisser finir la pousse des trois blocs du premier échange.
+        a.salleEnAttente=!aLaVitre||(t.grappe.secteur==b.Stage&&t.grappe.age<.42f);
+        if(a.salleEnAttente)return;
         trip_salle_ouverte(&programme);
         ++a.salles;e.gardien=trip::Gardien::La;
         rencontre::commencer(a.boss,programme.salle,f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*40503u+977u),mo);
@@ -164,17 +176,19 @@ void Partie::apresRencontreTrip()
     };
     // Le jeton : il passe lentement ; l'attraper ouvre la salle. Manqué, il repasse deux fois.
     if(!a.occupe()&&!trip::horsJeu(e)&&e.phase==P::Montee&&e.gardien==trip::Gardien::Attendu
-       &&trip_jeton_passe(&programme,e.niveau,dt)){
+       &&!a.salleEnAttente&&trip_jeton_passe(&programme,e.niveau,dt)){
         static const char* direct=std::getenv("TRIP_JETON"); // essais, TRIP_JETON=non : la salle s'ouvre sans lui
-        if((programme.salle==10||(direct&&*direct=='n'))&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
+        if((programme.salle==10||t.parcoursDemo||(direct&&*direct=='n'))&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
         else{
             const auto pos=trip_position_jeton(&a.bonus.tirage);
             if(trip_butin_jeton(a.butin.cibles.data(),pos))
                 signaler(Signal::Butin,24,pos.x,pos.y);
         }
     }
+    if(a.salleEnAttente&&aLaVitre&&!a.occupe()&&e.phase==P::Montee)
+        if(const auto* f=rencontre::fiche(programme.salle))ouvrirSalle(*f);
     // Le gardien paraît au sommet du trip : les murs s'ouvrent, les anneaux et les lancées s'arrêtent.
-    if(e.gardien==trip::Gardien::La&&!a.occupe()&&a.boss.phase!=R::Fini){
+    if(aLaVitre&&e.gardien==trip::Gardien::La&&!a.occupe()&&a.boss.phase!=R::Fini){
         const auto* f=programme.quoi>=0?rencontre::fiche(programme.quoi):nullptr;
         if(!f)e.gardien=trip::Gardien::Fait;
         else{
@@ -185,9 +199,10 @@ void Partie::apresRencontreTrip()
         }
     }
     if(a.boss.active()){
-        // Les deux joueurs partent du service. Aucun tir lancé dans le
-        // couloir précédent ne peut marquer pendant l'arrivée du rival.
-        if((a.boss.duel||a.boss.quoi==10)&&a.boss.phase==R::Arrive){
+        // Une victoire laisse finir le dernier rebond. Une fois la bille
+        // revenue, la vitre la garde jusqu'à la reprise du couloir.
+        const bool fin=a.boss.phase==R::Gagne||a.boss.phase==R::Perdu;
+        if(a.boss.phase==R::Arrive||(fin&&aLaVitre)){
             b.ExtraBalls.Reset();
             Simulation.tenirBouleTrip();
             t.traces[0].vol=t.traces[1].vol=false;
@@ -206,9 +221,17 @@ void Partie::apresRencontreTrip()
         q[0]=lire(b,!b.bBallStuck&&!b.bServiceDiffere&&!t.abri);
         for(int i=1;i<n;++i)q[size_t(i)]=lire(b.ExtraBalls[i-1],true);
         trip_arene_entrer(&projection,q.data());
+        // Fin au chrono, parfois en plein tir. Le fond reste à sa place
+        // jusqu'au dernier retour. Aucun nouveau point pendant ce délai.
+        if(fin&&!aLaVitre)a.boss.depuis=0.f;
         rencontre::avancer(a.boss,mo,v,q.data(),n,dt);
+        if(fin&&q[0].la&&q[0].vz>0.f&&q[0].z>=940.f-mo.rayon){
+            auto& balle=q[0];
+            balle.z=940.f-mo.rayon;balle.vz=-balle.vz;
+            a.boss.dits.push_back({D::Dur,balle.x,balle.y,balle.z});
+        }
         std::uint32_t sorties=0;
-        if(a.boss.phase==R::Joue||a.boss.phase==R::Gagne){
+        if(a.boss.phase==R::Joue||a.boss.phase==R::Gagne||a.boss.phase==R::Perdu){
             sorties=trip_arene_revenir(&projection,q.data());
             const auto ecrire=[](const rencontre::Boule& s,auto& bille){
                 bille.Ball={s.x,s.y};bille.BallVelocity={s.vx,s.vy};
@@ -223,6 +246,7 @@ void Partie::apresRencontreTrip()
                 if(a.boss.quoi==rencontre::kSallePlateformes&&d.genre==rencontre::plateformes::Cache&&trouver(secret::Bloc))++a.bonus.souffles;
                 signaler(Signal::Rencontre,d.sorte,d.x,d.y);if(d.sorte==D::Casse&&a.bonus.hasard()<.16f&&a.pause<=0.f)trouvailleTrip(d.x,d.y,plan+d.z,true);break;
             case D::Gagne:case D::Perdu:{
+                b.ExtraBalls.Reset();
                 const bool salle=a.boss.fiche->salle;
                 BilanDuel bilan{a.aide,a.laNuit.souffles,a.vaincus,a.reussies,a.gagne};
                 const int message=trip_arene_resultat(a.bonus,bilan,salle,d.sorte==D::Gagne);
@@ -251,8 +275,8 @@ void Partie::apresRencontreTrip()
             a.boss={};
             Simulation.tenirBouleTrip();
         }
-        // Les salles n'ont plus de cloisons. Un tir passé derrière toutes
-        // les cibles sort du terrain. Les autres boules restent en jeu.
+        // Repli des fiches de test sans décor. Les salles jouables
+        // et les duels ont tous un fond solide en amont de cette limite.
         if(sorties&&a.boss.phase==R::Joue&&!t.abri){
             const auto suite=trip_arene_sorties(a.boss.avant.data(),b.ExtraBalls.Num(),sorties);
             if(suite.relais>=0||suite.service){
@@ -272,11 +296,12 @@ void Partie::apresRencontreTrip()
             b.ExtraBalls.SetNum(suite.nombre);
         }
         // La deuxième boule : perdue, elle revient quatre secondes plus tard.
-        const bool disponible=a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue
+        const bool disponible=a.bonus.charmes[bonus::Jumelle]&&!a.boss.duel&&a.boss.phase==R::Joue
             &&!b.bServiceDiffere&&b.ExtraBalls.IsEmpty()&&q[0].la;
         if(trip_arene_jumelle(&a.deuxieme,dt,disponible))bouleEnPlusTrip(1);
     }
 
+    if(a.choix>=0.f)Simulation.tenirBouleTrip();
     // Ce qui flotte vers lui.
     const float relative=b.BallDepthVelocity*lois.rythme-FRicocheySimulation::LoisTrip::portage(b.Speed);
     const bool bouleArrive=!b.bBallStuck&&!b.bServiceDiffere&&!t.abri&&relative<0.f&&b.BallDepth<-relative*.38f;
@@ -344,6 +369,7 @@ void Partie::apresRencontreTrip()
 // Une ou deux boules de plus, qui partent de la première en s'écartant.
 void Partie::bouleEnPlusTrip(int combien)
 {
+    if(Trip.aventure.boss.active()&&Trip.aventure.boss.duel)return;
     static_assert(rencontre::kBoules==6);
     auto& b=Simulation.etatEssai();
     const physique::Source source{monde(),physique::principale(b),0.f,Trip.vitesse,

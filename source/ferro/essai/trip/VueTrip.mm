@@ -9,11 +9,13 @@
 }
 -(void)lancerTrip{
     const bool spectacle=etat.demoTrip;
-    jeutrip::presenter(spectacle,etat.difficulte,etat.croisiereRapide);
+    if(!spectacle)jeutrip::presenter(false,etat.difficulte,etat.croisiereRapide);
     // Le hasard, seulement pour un vrai joueur : pas pour un essai, un robot, une photo ou la fenêtre cachée.
     jeutrip::auHasard()=!spectacle&&!test&&!robotEssai&&!std::getenv("TRIP_CACHEE");
-    // Recommencer garde le bilan de la séance ; le premier départ fait une partie neuve.
-    if(partie.enTrip()&&etat.ecran!=ui::Ecran::Titre)partie.rejouer();
+    if(spectacle){
+        partie=Partie{ERicocheyBareme::Ferro};
+        if(!partie.demarrerTripParcoursDemo())return;
+    }else if(partie.enTrip()&&etat.ecran!=ui::Ecran::Titre)partie.rejouer();
     else{
         partie=Partie{ERicocheyBareme::Ferro};
         if(!partie.demarrerTrip())return;
@@ -26,10 +28,7 @@
     etat.ecran=ui::Ecran::Jeu;
     soupleTrip.silence([self instantTrip]); // une seconde sans juger la vitesse du Mac
     departSonTrip=YES;
-    if(spectacle){
-        partie.passerSortieTrip();departSonTrip=NO;
-        partie.appelerObjetTrip(trip::Genre::Prisme);return;
-    }
+    if(spectacle)return; // même ouverture et même son que la partie jouée
     if(auto* c=journal::carnet()){c->s.situation(CACurrentMediaTime(),journal::Ecran::Jeu,entreeTrip);c->s.partie(CACurrentMediaTime(),partie.jeuTrip().bilan.parties,entreeTrip,false);}
 }
 // L'avertissement (Avertissement.hpp, AffichageTrip.hpp) : au vrai lancement, tant que cette version du texte n'a pas été passée.
@@ -274,7 +273,7 @@ static NSCursor* flecheVide(){
         touche(53,@"\x1b");tourner(.05);
         const int record=jeutrip::livre().record;
         touche(125,@"");touche(36,@"\r");tourner(.5,@"demo");
-        dire("le pilote joue dans une copie séparée",etat.demoTrip&&jeutrip::demonstration&&partie.etat().Tick>=58&&e.sortie>=1.f);
+        dire("le pilote joue dans une copie séparée",etat.demoTrip&&jeutrip::demonstration&&partie.etat().Tick>=58&&!e.passee&&e.sortie>0.f&&e.sortie<.1f);
         jeutrip::livre().record=999;
         EntreePadMac pad{};[self routerManette:pad active:YES];pad.b=true;[self routerManette:pad active:YES];
         pad.b=false;[self routerManette:pad active:YES];[self routerManette:pad active:NO];tourner(.05);
@@ -832,9 +831,10 @@ static NSCursor* flecheVide(){
         const auto s=son::phaseMusicale();crete=std::max(crete,s.basses);audibles+=s.audible;
         if(std::getenv("TRIP_FILM_JOURNAL"))fprintf(stderr,"son %.4f %.4f %.3f %d\n",s.phaseTemps,s.phaseMesure,s.basses,int(s.audible));
     };
+    etat.demoTrip=std::getenv("TRIP_TEST_DEMO")!=nullptr;
     [self lancerTrip];
-    if(!std::getenv("TRIP_OUVERTURE"))trip::recommencer(trip::courant()); // sans l'ouverture, sauf si on la demande
-    if(scenarioTrip==jeutrip::RobotDub)partie.appelerObjetTrip(trip::Genre::Dub);
+    if(!etat.demoTrip&&!std::getenv("TRIP_OUVERTURE"))trip::recommencer(trip::courant()); // sans l'ouverture, sauf si on la demande
+    if(!etat.demoTrip&&scenarioTrip==jeutrip::RobotDub)partie.appelerObjetTrip(trip::Genre::Dub);
     robotEssai=YES;
     const int images60=int(duree*60),pas=std::max(1,int(ecart*60));
     const int desPhoto=std::getenv("TRIP_PHOTO_DES")?int(60.*std::atof(std::getenv("TRIP_PHOTO_DES"))):0; // pas de photo avant tant de secondes

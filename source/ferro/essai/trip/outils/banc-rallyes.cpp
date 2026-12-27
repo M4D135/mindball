@@ -27,6 +27,8 @@ int main(){
             const auto& t=jeu.jeuTrip();
             const auto& r=t.aventure.boss;
             const auto& e=jeu.etat();
+            const bool tir=r.active()&&r.phase==R::Joue&&!e.bBallStuck&&!e.bServiceDiffere&&e.BallDepthVelocity>0;
+            const auto sorties=t.bilan.sortiesArene;
             auto in=jeu.piloteTrip(pilote);
             secouer(in,jeu.temps());jeu.pas(in);
             fx.pas(jeu,{.27f,.85f,1,1},false);
@@ -64,7 +66,20 @@ int main(){
                     if(ouvre==t.murs.end()){++murs;break;}
                 }
             }
+            if(t.bilan.sortiesArene!=sorties)return 9;
             if(!r.active())continue;
+            // Une salle ne s'ouvre plus au milieu d'un tir. À la fin du
+            // duel, la dernière balle reste devant le plastron jusqu'au
+            // contact avec la vitre, même pendant le départ de l'adversaire.
+            if(!e.bBallStuck&&!e.bServiceDiffere&&!t.abri){
+                if(r.phase==R::Arrive||e.BallDepth>941.f)return 10;
+                if(tir&&e.BallDepthVelocity<0.f){
+                    const bool choc=std::any_of(r.dits.begin(),r.dits.end(),[](const auto& d){
+                        return d.sorte==D::Dur||d.sorte==D::Touche||d.sorte==D::Casse;
+                    });
+                    if(!choc)return 11;
+                }
+            }
             if(r.quoi==10&&r.phase==R::Joue){
                 ++petites;
                 if(!e.bBallStuck&&!e.bServiceDiffere&&e.BallDepth>941.f)return 4;

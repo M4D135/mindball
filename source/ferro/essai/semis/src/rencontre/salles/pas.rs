@@ -42,6 +42,8 @@ fn choc(c: &Cible, avant: &Boule, b: &Boule, t: &Cycle) -> [f32; 2] {
 }
 
 fn fond(avant: &mut [Boule; 6], t: &mut Cycle, dits: &mut [Dit]) -> i32 {
+    // Face arrière de la salle dessinée dans RencontresImage.hpp, au-delà
+    // de toutes les cibles. Le rayon porte sur la surface et non le centre.
     let z = 940.0 - t.rayon;
     let mut n = 0;
     for (a, b) in avant.iter_mut().zip(&mut t.boules[..t.nb as usize]) {
@@ -80,7 +82,7 @@ pub extern "C" fn trip_arcade_pas(
         let action = trip_rencontre_cycle(e, c, avant, t);
         match action {
             RETOUR_FINI => {
-                let nombre = if m.numero == BRIQUES && e.phase == actes::JOUE {
+                let nombre = if e.phase == actes::JOUE {
                     fond(avant, t, dits)
                 } else {
                     0
@@ -88,11 +90,16 @@ pub extern "C" fn trip_arcade_pas(
                 return Lot { nombre, fini: 1 };
             }
             RETOUR_TERMINAL => {
-                dits[0] = Dit {
+                // Même le dernier pas du chronomètre peut porter un impact.
+                let i = fond(avant, t, dits);
+                dits[i as usize] = Dit {
                     sorte: t.sorte,
                     ..Dit::default()
                 };
-                return Lot { nombre: 1, fini: 1 };
+                return Lot {
+                    nombre: i + 1,
+                    fini: 1,
+                };
             }
             RETOUR_DIRE => {
                 dits[0] = effet(t.sorte, &c[t.cible as usize], e.suite);

@@ -342,20 +342,33 @@ mod tests {
     }
     #[test]
     fn rebond_monde_sur_les_deux_arcs() {
-        // Un tir axial ne peut plus atteindre la sortie sans toucher le bord.
+        // Le tir excentré touche le bord extérieur, aller et retour.
         for retour in [false, true] {
-            let (s, vz) = if retour {
-                (LONGUEUR, -1200.)
+            let (s, u, vz) = if retour {
+                (LONGUEUR, 260., -1200.)
             } else {
-                (0., 1200.)
+                (0., -260., 1200.)
             };
-            let (fin, x, vx, z, choc) = avancer(s, 0., 0., vz, 1.4, 380.);
+            let (fin, x, vx, z, choc) = avancer(s, u, 0., vz, 1.4, 380.);
             assert!(choc && x.abs() <= 380. && (0. ..LONGUEUR).contains(&fin));
             assert!(vx * vz > 0.);
             assert!((vx.hypot(z) - vz.abs()).abs() < 1e-6);
         }
     }
 
+    #[test]
+    fn tir_centre_32m_traverse_droit() {
+        // La bille va droit en coordonnées monde. À la sortie, l'axe du
+        // couloir s'est décalé d'environ 2,55 m, la bille est donc excentrée.
+        let (fin, x, vx, z, choc) = avancer(0., 0., 0., 1200., 2.8, 380.);
+        assert!(!choc);
+        assert!(fin >= LONGUEUR - 1e-6);
+        let decalage = 2. * R * (1. - (DEMI / R).cos());
+        assert!((250. ..260.).contains(&decalage));
+        assert!((x + decalage).abs() < 1e-6);
+        assert!(vx.abs() < 1e-6);
+        assert!((z - 1200.).abs() < 1e-6);
+    }
     #[test]
     fn impact_exterieur_quatre_cotes_et_multiballe() {
         for sens in 1..=4 {
@@ -378,7 +391,7 @@ mod tests {
                 let mut z = 100.;
                 let mut vz = 1150.;
                 let mut chocs = 0;
-                for _ in 0..80 {
+                for _ in 0..220 {
                     let masque = trip_vol_courbe(
                         &mut b,
                         &mut v,

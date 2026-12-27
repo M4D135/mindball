@@ -80,6 +80,55 @@ bool Partie::demarrerTrip(bool encore)
     return true;
 }
 
+namespace jeutrip {
+// Un duel par lieu. Les huit salles se répartissent sur les deux premières
+// ambiances. En Enfer la montée mène directement au duel.
+struct EtapeDemo { trip::Genre genre; int lieu, duel, salle; };
+inline constexpr EtapeDemo parcours[]={
+    {trip::Genre::Prisme,0,2,11},{trip::Genre::Dub,0,0,10},{trip::Genre::Enfer,0,8,-1},
+    {trip::Genre::Prisme,1,3,12},{trip::Genre::Dub,1,1,13},{trip::Genre::Enfer,1,18,-1},
+    {trip::Genre::Prisme,2,4,14},{trip::Genre::Dub,2,5,15},{trip::Genre::Enfer,2,9,-1},
+    {trip::Genre::Prisme,3,6,16},{trip::Genre::Dub,3,7,17}
+};
+}
+
+bool Partie::demarrerTripParcoursDemo()
+{
+    jeutrip::presenter(true);
+    jeutrip::auHasard()=false;
+    if(!demarrerTrip(false))return false;
+    Trip.parcoursDemo=true;
+    // Le préchargement Metal demande les mêmes variantes que le pilote.
+    auto& e=trip::courant();
+    e.decalage=0;
+    e.lieuImpose=true;
+    e.aube=int(std::size(jeutrip::parcours));
+    return true;
+}
+
+void Partie::filtrerObjetsDemoTrip()
+{
+    if(Trip.aucunObjet())return;
+    const auto& e=trip::courant();
+    if(e.phase==trip::Phase::Montee){
+        Trip.objets={}; // pas de bifurcation en pleine montée
+        return;
+    }
+    const int idx=e.voyages+(e.phase==trip::Phase::Envol);
+    if(idx<0||idx>=int(std::size(jeutrip::parcours)))return;
+    const auto& voulu=jeutrip::parcours[idx];
+    if(!trip::lieuPret(voulu.genre,voulu.lieu)){
+        Trip.objets={}; // laisser le lieu se préparer avant de proposer la prise
+        return;
+    }
+    // Une seule proposition à la fois, que le pilote doit réellement attraper.
+    auto& objets=Trip.objets;
+    const int cote=objets[0].genre==trip::Genre::Aucun||objets[1].genre==voulu.genre?1:0;
+    objets[cote].genre=voulu.genre;
+    objets[cote].variante=voulu.lieu;
+    objets[1-cote]={};
+}
+
 void Partie::appelerObjetTrip(trip::Genre genre)
 {
     const auto& e=trip::courant();
@@ -477,6 +526,7 @@ void Partie::apresPasTrip()
         t.signaux.push_back({Signal::Objet,int(e.genre),e.niveau});
     }
 
+    if(t.parcoursDemo)filtrerObjetsDemoTrip();
     // 3. Le temps de la règle : ondes, envol, atterrissage, pénombre.
     static_assert(kPauseService==.18f && trip::kChoc==.86f);
     const auto suite=trip_pas_couloir(e,course,t.phase,voyagesAvant,palierAvant,finAvant);

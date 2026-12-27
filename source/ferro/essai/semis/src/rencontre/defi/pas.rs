@@ -159,6 +159,37 @@ mod tests {
     }
 
     #[test]
+    fn la_garde_est_solide_jusqu_au_bord() {
+        let mut j = Jeu::nouveau(1);
+        j.c[GARDE].x = 0.0;
+        j.c[GARDE].y = 0.0;
+        j.c[GARDE].b = 0.0;
+        j.c[GARDE].c = 0.0;
+        j.c[GARDE].lx = 78.0;
+        j.c[GARDE].ly = 56.0;
+        let avant = Boule {
+            x: 110.0,
+            y: 0.0,
+            z: 775.0,
+            vz: 1000.0,
+            la: true,
+            ..Boule::default()
+        };
+        let mut b = Boule {
+            x: 110.0,
+            y: 0.0,
+            z: 785.0,
+            vz: 1000.0,
+            la: true,
+            ..Boule::default()
+        };
+        let signal = trip_defi_contact(&mut j.e, &mut j.c, &j.m.cadre, &j.m.vitre, &avant, &mut b);
+        assert_eq!(signal, actes::SORTE_DUR);
+        assert!(b.vz < 0.0);
+        assert!(b.z <= 780.0);
+    }
+
+    #[test]
     fn aucune_boule_ou_boule_encore_loin() {
         for n in [-1, 0, 1] {
             let mut j = Jeu::nouveau(n);

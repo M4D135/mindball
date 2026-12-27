@@ -114,6 +114,45 @@ fn capsule_percante_et_effet_de_feu_ne_doublent_pas_le_retournement() {
 }
 
 #[test]
+fn flipper_actif_impulsion_sur_le_revers() {
+    let mut j = Jeu::nouveau(11);
+    let i = j.cible(5);
+    j.cadre.vitre.x = -60.0;
+    j.pas(0.035);
+    assert!(j.cibles[i].z > 200.0 && j.cibles[i].a > 0.6);
+    j.b.x = j.cibles[i].x - 45.0;
+    j.b.y = j.cibles[i].y;
+    j.b.vz = 800.0; // après le rebond du moteur
+    j.coup(i, false);
+    assert_eq!(j.b.vz, 800.0);
+    assert!(j.b.vx < 0.0);
+}
+
+#[test]
+fn flipper_pare_impulsion_radiale_sans_double_rebond() {
+    let mut j = Jeu::nouveau(11);
+    let i = j.cible(1);
+    j.b.x = j.cibles[i].x + 30.0;
+    j.b.y = j.cibles[i].y;
+    j.b.vz = -800.0;
+    j.coup(i, false);
+    assert_eq!(j.b.vz, -800.0);
+    assert!(j.b.vx > 0.0);
+}
+
+#[test]
+fn flipper_bande_impulsion_interieure_sans_double_rebond() {
+    let mut j = Jeu::nouveau(11);
+    let i = j.cible(2);
+    j.b.x = j.cibles[i].x;
+    j.b.y = j.cibles[i].y;
+    j.b.vz = -800.0;
+    j.coup(i, false);
+    assert_eq!(j.b.vz, -800.0);
+    assert!(j.b.vx > 0.0); // premiere bande : cote gauche, rebond vers l'interieur
+}
+
+#[test]
 fn flipper_bonus_de_rangee_et_tilt() {
     let mut j = Jeu::nouveau(11);
     for c in &mut j.cibles {

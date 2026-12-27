@@ -26,7 +26,7 @@ inline constexpr Nom kNomsCharmes[kCharmes] = {
     {{"MAIN SÛRE", "SAFE HANDS", "MANO SEGURA"}, {"un raté sur trois ne compte pas", "one miss in three is free", "uno de cada tres fallos no cuenta"}},
     {{"AIMANT", "MAGNET", "IMÁN"}, {"la boule revient vers toi", "the ball comes back to you", "la bola vuelve hacia ti"}},
     {{"BRAISE", "EMBER", "BRASA"}, {"tous les cinq renvois, la boule s'enflamme", "every fifth return, the ball ignites", "cada cinco golpes, la bola arde"}},
-    {{"DEUXIÈME BOULE", "SECOND BALL", "SEGUNDA BOLA"}, {"deux boules contre les gardiens", "two balls against guardians", "dos bolas contra los guardianes"}},
+    {{"DEUXIÈME BOULE", "SECOND BALL", "SEGUNDA BOLA"}, {"deux boules en salle d’arcade", "two balls in arcade rooms", "dos bolas en salas arcade"}},
     {{"VENT DANS LE DOS", "TAILWIND", "VIENTO A FAVOR"}, {"tu avances plus vite", "you move faster", "avanzas más rápido"}},
     {{"SOUFFLE", "BREATH", "ALIENTO"}, {"une chance de plus", "one more chance", "una oportunidad más"}},
     {{"ŒIL LENT", "SLOW EYE", "OJO LENTO"}, {"la boule ralentit près de toi", "the ball slows near you", "la bola frena cerca de ti"}},

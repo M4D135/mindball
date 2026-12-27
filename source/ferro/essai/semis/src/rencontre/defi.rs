@@ -43,7 +43,7 @@ pub extern "C" fn trip_defi_monter(c: &mut [Cible; NB_CIBLES], m: &Cadre) {
         a.vx = 0.;
         a.vy = 0.;
         a.vz = 0.;
-        a.z = 1190. + (a.z - 600.) * 0.68;
+        a.z = (1190. + (a.z - 600.) * 0.68).max(BUT + 12. + a.lz + a.marge);
     }
     let vie = 6 + m.rang.clamp(0, 8) / 3;
     c[FOND] = Cible {
@@ -145,7 +145,8 @@ pub extern "C" fn trip_defi_contact(
     let dx = (a.x - g.b) * (1. - f) + (b.x - g.x) * f;
     let dy = (a.y - g.c) * (1. - f) + (b.y - g.y) * f;
     let ecart = (dx.abs() - g.lx).max(0.).hypot((dy.abs() - g.ly).max(0.));
-    let pare = franc && ecart <= m.rayon * 0.65 && !b.feu;
+    // La garde inclut le bord de la bille. Le feu perce seulement la garde.
+    let pare = franc && ecart <= m.rayon && !b.feu;
     let but = BUT - m.rayon;
     if !pare && b.z < but {
         return -1;

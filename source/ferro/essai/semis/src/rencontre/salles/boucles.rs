@@ -55,7 +55,8 @@ pub(super) fn monter(cibles: &mut Cibles, p: &mut [f32; 8], s: &mut Salle<'_>) {
             c.b = i as f32;
         }
     }
-    p[1] = 0.3;
+    // Laisser au premier service (0,35 s) le temps de quitter la vitre.
+    p[1] = 0.85;
     p[3] = (3.99 * hasard(s.tirage)).floor();
 }
 

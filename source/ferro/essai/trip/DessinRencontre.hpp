@@ -41,7 +41,9 @@ inline bool dansSalle(const Partie& jeu) {
 #if defined(__APPLE__) && defined(__OBJC__)
     if (!rencontre::dessins().pret(r.quoi)) return false;
 #endif
-    return r.active() && (r.fiche->salle||r.duel) && (r.phase == rencontre::Rencontre::Joue || (r.phase == rencontre::Rencontre::Gagne && r.depuis < 1.1f));
+    using R=rencontre::Rencontre;
+    return r.active() && (r.fiche->salle||r.duel)
+        && (r.phase==R::Joue || (r.phase==R::Gagne&&r.depuis<1.1f) || (r.phase==R::Perdu&&r.depuis<.02f));
 }
 template <class Scene> void viderCouloir(Scene& sc, const Partie& jeu) {
     if (!dansSalle(jeu)) return;

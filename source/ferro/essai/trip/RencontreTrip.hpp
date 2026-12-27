@@ -12,8 +12,6 @@
 #include <vector>
 
 namespace jeutrip {
-inline constexpr float kVitesseButin = 430.f;                       // cm/s : une trouvaille vient à la vitre
-inline constexpr float kPauseButin = 6.5f, kChanceButin = .60f;     // s entre deux trouvailles ; part des obstacles cassés qui en lâchent une
 inline constexpr float kCoteCharme = 215.f, kAttenteCharme = 150.f; // cm : les deux charmes, à gauche et à droite, attendent là qu'on en prenne un
 inline constexpr float kChoixTombe = 14.f;                          // s : s'il ne choisit pas, le premier vient à lui
 inline constexpr float kMessage = 2.2f;                             // s à l'écran
@@ -104,6 +102,19 @@ struct SuiteSorties {
 };
 static_assert(rencontre::kBoules==6 && sizeof(SuiteSorties)==8);
 static_assert(offsetof(SuiteSorties,nombre)==5 && offsetof(SuiteSorties,relais)==6 && offsetof(SuiteSorties,service)==7);
+struct SuiteRate {
+    int cause; // -1 si la boule est perdue, -2 pour le filet, sinon le charme
+    bool signal, blessure;
+};
+struct Trouvaille {
+    float x, y, z, plan, demiX, demiY;
+    int produit;
+    unsigned connus, malus;
+    bool sure;
+};
+static_assert(sizeof(SuiteRate)==8 && offsetof(SuiteRate,signal)==4 && offsetof(SuiteRate,blessure)==5);
+static_assert(sizeof(Trouvaille)==40 && offsetof(Trouvaille,produit)==24 && offsetof(Trouvaille,sure)==36);
+static_assert(rencontre::kCibles==56 && rencontre::butin::kLoot==1);
 extern "C" {
     int trip_gardien_de(std::uint32_t fiches, int produit, int variante, int dernier, float hasard);
     void trip_programmer(Programme*, std::uint32_t* graine, const Debut*);
@@ -113,6 +124,9 @@ extern "C" {
     void trip_salle_ouverte(Programme*);
     void trip_arene_entrer(ProjectionArene*, rencontre::Boule*);
     std::uint32_t trip_arene_revenir(const ProjectionArene*, rencontre::Boule*);
+    SuiteRate trip_arene_rate(bonus::Etat&, secret::Renvois&, bool occupe, bool joue);
+    bool trip_tenter_butin(bonus::Etat&, float pause, bool sure, bool guirlande);
+    bool trip_arene_trouvaille(bonus::Etat&, rencontre::Cible*, float& pause, const Trouvaille&);
     SuiteSorties trip_arene_sorties(rencontre::Boule*, int nombre, std::uint32_t sorties);
     bool trip_arene_jumelle(float* attente, float dt, bool disponible);
     int trip_butin_pas(rencontre::Situation*, rencontre::Cible*, const PasButin*);

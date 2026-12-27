@@ -4,6 +4,7 @@
 
 pub mod arene;
 pub mod programme;
+pub mod recompenses;
 pub mod sorties;
 
 const NB_CIBLES: usize = 56;

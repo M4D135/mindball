@@ -111,13 +111,13 @@ inline void payer(Etat& b, int n) { trip_bonus_payer(b, n); }
 inline void rate(Etat& b) { trip_bonus_rate(b); }
 inline void renvoi(Etat& b) { trip_bonus_renvoi(b); }
 inline void guirlande(Etat& b) { trip_bonus_guirlande(b); }
+inline constexpr auto kMasqueMalus = [] {
+    std::uint32_t masque = 0;
+    for (int l = 0; l < kLoots; ++l) if (kFichesLoots[l].malus) masque |= 1u << l;
+    return masque;
+}();
 inline int tirerLoot(Etat& b, int produit, bool recompense = false, unsigned connus = 0) {
-    constexpr auto malus = [] {
-        std::uint32_t masque = 0;
-        for (int l = 0; l < kLoots; ++l) if (kFichesLoots[l].malus) masque |= 1u << l;
-        return masque;
-    }();
-    return trip_bonus_tirer_loot(b, produit, recompense, connus, malus);
+    return trip_bonus_tirer_loot(b, produit, recompense, connus, kMasqueMalus);
 }
 inline void ramasser(Etat& b, int l) {
     if (l < 0 || l >= kLoots) return;

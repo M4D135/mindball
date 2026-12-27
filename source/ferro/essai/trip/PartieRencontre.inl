@@ -39,11 +39,10 @@ bool Partie::rateRencontreTrip()
     using namespace jeutrip;
     auto& a=Trip.aventure;const auto& e=trip::courant();
     if(trip::horsJeu(e)||e.phase==trip::Phase::Envol||e.phase==trip::Phase::Retour)return false;
-    int qui=-1;
-    if(bonus::sauver(a.bonus,qui)){a.dire(Aventure::Sauve,qui);return true;}
-    bonus::rate(a.bonus);a.renvois.rate();
-    if(!a.occupe())return false;
-    if(a.boss.phase==rencontre::Rencontre::Joue){++a.boss.blessures;a.boss.suite=0;++a.blessures;}
+    const auto suite=trip_arene_rate(a.bonus,a.renvois,a.occupe(),a.boss.phase==rencontre::Rencontre::Joue);
+    if(suite.cause!=-1){a.dire(Aventure::Sauve,suite.cause);return true;}
+    if(!suite.signal)return false;
+    if(suite.blessure){++a.boss.blessures;a.boss.suite=0;++a.blessures;}
     Trip.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
     return true;
 }
@@ -54,15 +53,13 @@ void Partie::trouvailleTrip(float x,float y,float z,bool sure)
     using namespace jeutrip;
     auto& a=Trip.aventure;const auto& e=trip::courant();
     if(trip::horsJeu(e)||e.phase==trip::Phase::Envol||e.phase==trip::Phase::Retour)return;
-    if(!sure&&(a.pause>0.f||a.bonus.hasard()>kChanceButin))return;
+    // Le premier accès au carnet peut charger un fichier. Attendre la décision du tirage.
+    if(!trip_tenter_butin(a.bonus,a.pause,sure,Trip.guirlande>=kGuirlande))return;
     const auto m=monde();
     const float plan=float(etat().Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
     const auto p=trip::produit(e.genre==trip::Genre::Aucun?trip::Genre::Prisme:e.genre,e.variante);
-    if(sure&&Trip.guirlande>=kGuirlande)bonus::guirlande(a.bonus);
-    const int l=bonus::tirerLoot(a.bonus,int(p),sure,livre().loots);
-    auto* c=a.butin.creer(rencontre::butin::kLoot+l,std::clamp(x,-float(m.X)+95.f,float(m.X)-95.f),std::clamp(y,-float(m.Y)+85.f,float(m.Y)-85.f),std::clamp(z-plan,260.f,1500.f),42,42,42);
-    if(!c)return;
-    c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-kVitesseButin;c->finit=.45f;a.pause=kPauseButin;++a.laches;
+    const Trouvaille t{x,y,z,plan,float(m.X),float(m.Y),int(p),livre().loots,bonus::kMasqueMalus,sure};
+    if(trip_arene_trouvaille(a.bonus,a.butin.cibles.data(),a.pause,t))++a.laches;
 }
 
 namespace bonus {

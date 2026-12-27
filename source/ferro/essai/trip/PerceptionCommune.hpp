@@ -115,12 +115,14 @@ struct PerceptionCommune {
             return std::nullopt;
         }
 
-        const bool neuf = sansHistorique || image != derniere + 1 || dt <= 0.f ||
-                          e.horloge + 0.5f < derniereHorloge;
-        derniere = image;
-        const float dtf = std::clamp(dt, 0.f, 0.1f);
         const bool horlogeAvance = std::abs(e.horloge - derniereHorloge) > 1e-5f ||
                                    std::abs(e.temps - dernierTemps) > 1e-5f;
+        // Un écran peut redessiner le même instant sans pas de simulation.
+        // La pause conserve alors la traînée, le battement et les poids en cours.
+        const bool neuf = sansHistorique || image != derniere + 1 || dt < 0.f ||
+                          (dt == 0.f && horlogeAvance) || e.horloge + 0.5f < derniereHorloge;
+        derniere = image;
+        const float dtf = std::clamp(dt, 0.f, 0.1f);
         const bool majHist = neuf || (horlogeAvance && !confort);
 
         // Cible des poids par produit.

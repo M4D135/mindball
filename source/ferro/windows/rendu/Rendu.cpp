@@ -540,7 +540,7 @@ struct Rendu::Interne {
                                                      sc.reflet.arcade,sc.reflet.optique);
         bool film=imagetrip::film(e);
         garde.passer(ctx.Get(),finale,lum.vue.Get(),&reglage,sizeof(reglage),film?nullptr:sceneZ.vue.Get(),
-                     sc,float(x)/y,dt,num,confort,jeu.etat().bBallStuck,film);
+                     sc,float(x)/y,pause?0.f:dt,num,confort,jeu.etat().bBallStuck,film);
         commencer(x,y,tableau.Get(),ecran.cible.Get());
         constante(false,0,V{0,0,1,1});constante(true,1,reglage);
         garde.lier(ctx.Get());ctx->PSSetShaderResources(4,1,sceneZ.vue.GetAddressOf());

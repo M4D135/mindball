@@ -14,6 +14,7 @@
 #include "../essai/trip/DessinRencontre.hpp"
 #include <cassert>
 #include <bitset>
+#include <cstring>
 #include <iostream>
 
 // Boule supplémentaire dirigée vers chaque jumelle de Prisme. Une cloison
@@ -292,7 +293,51 @@ static void verifierReleveTrip(){
     assert(s.Lives==vies&&s.Combo==3&&!s.bServiceDiffere&&sim.PendingEvents().IsEmpty());
 }
 
+// Le moteur Direct3D se cale sur le temps du jeu. Pendant la pause
+// ou entre deux pas de simulation, il peut afficher le même instant.
+static void verifierPauseVisuelle(){
+    for(bool confort:{false,true}){
+        imagetrip::PerceptionCommune rendu;
+        scene::Camera cam{};
+        imagetrip::Tampon t{};
+        trip::Etat e{};
+        e.phase=trip::Phase::Envol;e.genre=trip::Genre::Prisme;e.niveau=4.5f;
+        e.temps=7.f;e.horloge=31.f;
+        unsigned image=0;
+        auto tracer=[&](float dt,bool taille=false){
+            auto u=rendu.calculer(cam,t,e,confort,dt,++image,taille);
+            assert(u);
+            return *u;
+        };
+        constexpr float pas=1.f/60.f;
+        assert(tracer(pas,true).neuf==1.f);
+        e.temps+=pas;e.horloge+=pas;e.niveau=5.f;
+        const auto avant=tracer(pas);
+        assert(avant.neuf==0.f&&avant.poids1[2]<e.niveau);
+        const auto temoin=rendu;
+        for(int i=0;i<181;++i){
+            const auto pause=tracer(0.f);
+            assert(pause.neuf==0.f&&pause.poids1[3]==0.f);
+            assert(pause.poids1[2]==avant.poids1[2]&&pause.echoAge[3]==avant.echoAge[3]);
+            assert(rendu.pisteTete==temoin.pisteTete);
+        }
+        e.temps+=pas;e.horloge+=pas;
+        const auto apres=tracer(pas);
+        auto direct=temoin;
+        const auto attendu=direct.calculer(cam,t,e,confort,pas,temoin.derniere+1,false);
+        assert(attendu&&std::memcmp(&apres,&*attendu,sizeof apres)==0);
+        // Une nouvelle texture ou une coupure exige toujours une première image.
+        assert(tracer(0.f,true).neuf==1.f);
+        assert(tracer(0.f).neuf==0.f);
+        ++image;
+        assert(tracer(0.f).neuf==1.f);
+        e.horloge-=1.f;
+        assert(tracer(0.f).neuf==1.f);
+    }
+}
+
 int main(int argc,char** argv){
+    verifierPauseVisuelle();
     verifierServiceTrip();
     verifierReleveTrip();
     verifierFrappesTrip();

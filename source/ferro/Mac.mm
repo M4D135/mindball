@@ -4751,8 +4751,11 @@ struct PorteGPU {
             const auto reglage=optiqueecran::construire(sceneJeu,partie,effetsVisuels,etat.confort,
                 intensiteTempo,dernierTempsMusical,onde,optique,ecran,limiteMasques,refraction);
 #ifdef RICOCHEY_TRIP
+            // Le filtre anti-éclairs reste actif sur le fond immobile.
+            const float pasGarde=etat.ecran==E::Pause?0.f:
+                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt);
             gardeTrip.passer(cmd,imageFinale,haloHDR,&reglage,sizeof reglage,imagetrip::film(trip::courant())?nil:sceneZ,sceneJeu,float(sortieQA.width)/float(sortieQA.height),
-                float((test&&!attract.presentation())||imagetrip::pasFixe()?1./60.:dt),images,etat.confort,partie.etat().bBallStuck,imagetrip::film(trip::courant()));
+                pasGarde,images,etat.confort,partie.etat().bBallStuck,imagetrip::film(trip::courant()));
             enc=[cmd renderCommandEncoderWithDescriptor:pass];
             [enc setFragmentBytes:&gardeTrip.u length:sizeof gardeTrip.u atIndex:3];[enc setFragmentTexture:gardeTrip.correction atIndex:2];
             [enc setFragmentTexture:gardeTrip.forces atIndex:3];[enc setFragmentTexture:sceneZ atIndex:4];

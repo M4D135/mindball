@@ -2,6 +2,7 @@
 //! le texte du jeu. Le dessin reste indépendant de la taille de la fenêtre,
 //! des couleurs, de la position des boutons et des zones de sélection.
 mod filtrage;
+use super::toile::{Encre, Toile};
 
 const LIBELLES: &[u8] = include_bytes!("pause/libelles.bin");
 
@@ -106,7 +107,7 @@ pub struct Libelle {
 }
 
 impl Libelle {
-    fn dessiner(&self, image: &mut [u8], l: &Ligne, centre: bool) -> Option<()> {
+    fn dessiner(&self, toile: &mut Toile<'_>, l: &Ligne, centre: bool) -> Option<()> {
         let [x, y, w, h] = self.cadre;
         if !self.cadre.iter().all(|v| v.is_finite())
             || !(5.0..=512.0).contains(&self.corps)
@@ -160,22 +161,26 @@ impl Libelle {
         let renfort =
             (1. - (k as f32 - 0.30).max(0.) * 0.90 - (15. - self.corps as f32).max(0.) * 0.027)
                 .max(0.);
-        let [r, g, b, alpha] = self.couleur;
-        for (j, ligne) in couverture.chunks_exact(pas).enumerate() {
-            let debut = ((y0 + j) * self.largeur as usize + x0) * 4;
-            for (&gris, pixel) in ligne.iter().zip(image[debut..].chunks_exact_mut(4)) {
-                let q = f32::from(gris) / 255.;
-                let a = ((q * (1. + renfort * (1. - q))) * 255.0 * alpha + 0.5) as u32;
-                if a == 0 {
-                    continue;
+        // Un même gris de masque donne toujours la même encre pour cette ligne.
+        // Garder le calcul en simple précision jusqu’à l’arrondi de l’alpha.
+        let encres: [Encre; 256] = std::array::from_fn(|gris| {
+            let q = gris as f32 / 255.;
+            let a = ((q * (1. + renfort * (1. - q))) * 255.0 * self.couleur[3] + 0.5) as u8;
+            Encre::avec_alpha(self.couleur, a)
+        });
+        toile.lignes(
+            [x0 as f64, y0 as f64, pas as f64, (y1 - y0) as f64],
+            0.,
+            |_, j, ligne| {
+                let debut = (j - y0) * pas;
+                for (&gris, pixel) in couverture[debut..debut + pas]
+                    .iter()
+                    .zip(ligne.chunks_exact_mut(4))
+                {
+                    encres[gris as usize].poser(pixel);
                 }
-                // Source sur destination en BGRA prémultiplié, comme Image::deposer.
-                for (d, c) in pixel.iter_mut().zip([b, g, r, 1.]) {
-                    let source = (c * a as f32 + 0.5) as u32;
-                    *d = (source + (u32::from(*d) * (255 - a) + 127) / 255) as u8;
-                }
-            }
-        }
+            },
+        );
         Some(())
     }
 }
@@ -195,22 +200,17 @@ pub unsafe extern "C" fn trip_libelle_pause(
     pixels: *mut u8,
     taille: usize,
 ) -> bool {
-    if texte.is_null()
-        || pixels.is_null()
-        || !(1..=255).contains(&n)
-        || !(1..=32768).contains(&p.largeur)
-        || !(1..=32768).contains(&p.hauteur)
-        || u64::from(p.largeur) * u64::from(p.hauteur) * 4 != taille as u64
-        || taille > isize::MAX as usize
-    {
+    if texte.is_null() || !(1..=255).contains(&n) {
         return false;
     }
+    let Some(mut toile) = (unsafe { Toile::ouvrir(pixels, taille, p.largeur, p.hauteur) }) else {
+        return false;
+    };
     let texte = unsafe { std::slice::from_raw_parts(texte, n) };
     let Some(l) = Ligne::chercher(texte, gras) else {
         return false;
     };
-    let image = unsafe { std::slice::from_raw_parts_mut(pixels, taille) };
-    p.dessiner(image, &l, centre).is_some()
+    p.dessiner(&mut toile, &l, centre).is_some()
 }
 
 #[cfg(test)]

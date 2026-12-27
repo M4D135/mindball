@@ -1,6 +1,6 @@
 //! Toile de l’hôte Direct3D. Sur chaque ligne, la teinte verticale du verre
 //! est constante. Seuls changent la couverture, le reflet et le filet extérieur.
-type Couleur = [f32; 4];
+use super::toile::{Couleur, Encre, Toile, distance};
 
 #[repr(C)]
 pub struct Vitre {
@@ -27,31 +27,8 @@ fn melange(a: Couleur, b: Couleur, t: f64) -> Couleur {
     std::array::from_fn(|i| a[i] + t * (b[i] - a[i]))
 }
 
-// Composition source sur destination en BGRA prémultiplié.
-#[derive(Clone, Copy)]
-struct Encre([u8; 4]);
-impl Encre {
-    #[inline]
-    fn nouvelle([r, g, b, a]: Couleur, masque: f64) -> Self {
-        let a = (masque.clamp(0., 1.) * f64::from(a.clamp(0., 1.)) * 255. + 0.5) as u8;
-        let canal = |c: f32| (c * f32::from(a) + 0.5) as u8;
-        Self([canal(b), canal(g), canal(r), a])
-    }
-    #[inline]
-    fn poser(self, p: &mut [u8]) {
-        let reste = 255 - u32::from(self.0[3]);
-        if reste == 0 {
-            p.copy_from_slice(&self.0);
-        } else if reste < 255 {
-            for (d, s) in p.iter_mut().zip(self.0) {
-                *d = (u32::from(s) + (u32::from(*d) * reste + 127) / 255) as u8;
-            }
-        }
-    }
-}
-
 impl Vitre {
-    fn peindre(&self, image: &mut [u8], largeur: usize, hauteur: usize) -> bool {
+    fn peindre(&self, toile: &mut Toile<'_>) -> bool {
         let [x, y, w, h] = self.cadre;
         if !self.cadre.iter().all(|v| v.is_finite())
             || w < 1.
@@ -67,13 +44,6 @@ impl Vitre {
         }
         let rayon = self.rayon.min(w * 0.5).min(h * 0.5);
         let marge = self.epaisseur * 0.5 + 1.;
-        let x0 = (x - marge).floor() as usize;
-        let x1 = ((x + w + marge).ceil() as usize).min(largeur);
-        let y0 = (y - marge).floor() as usize;
-        let y1 = ((y + h + marge).ceil() as usize).min(hauteur);
-        if x1 <= x0 || y1 <= y0 {
-            return true;
-        }
         let (lx, ly) = (0.08 * w, 0.45 * h);
         let presence = f64::from(self.presence);
         let actif = self.actif != 0;
@@ -84,7 +54,7 @@ impl Vitre {
         bas[3] = if actif { 0.72 } else { 0.28 };
         let fin = [0.80, 0.97, 1., if actif { 0.91 } else { 0.64 }];
         let milieu = [0.86, 0.96, 1., 0.028];
-        for j in y0..y1 {
+        toile.lignes(self.cadre, marge, |x0, j, ligne| {
             let b = j as f64 + 0.5 - y;
             let v = b / h;
             let mut couleur = if v < 0.71 {
@@ -95,15 +65,10 @@ impl Vitre {
             couleur[3] = if solide { 1. } else { self.alpha };
             let fond = Encre::nouvelle(couleur, presence);
             let dy = (b - h * 0.5).abs() - h * 0.5 + rayon;
-            let ligne = &mut image[(j * largeur + x0) * 4..(j * largeur + x1) * 4];
             for (i, p) in ligne.chunks_exact_mut(4).enumerate() {
                 let a = (x0 + i) as f64 + 0.5 - x;
                 let dx = (a - w * 0.5).abs() - w * 0.5 + rayon;
-                let d = if dx > 0. && dy > 0. {
-                    (dx * dx + dy * dy).sqrt()
-                } else {
-                    dx.max(dy)
-                } - rayon;
+                let d = distance(dx, dy, rayon);
                 if d < 0.5 {
                     let couverture = presence * (0.5 - d).min(1.);
                     if d <= -0.5 {
@@ -136,7 +101,7 @@ impl Vitre {
                     Encre::nouvelle(tranche, presence * bordure.min(1.)).poser(p);
                 }
             }
-        }
+        });
         true
     }
 }
@@ -152,19 +117,10 @@ pub unsafe extern "C" fn trip_verre(
     w: u32,
     h: u32,
 ) -> bool {
-    if pixels.is_null()
-        || !(1..=32768).contains(&w)
-        || !(1..=32768).contains(&h)
-        || u64::from(w) * u64::from(h) * 4 != taille as u64
-        || taille > isize::MAX as usize
-    {
+    let Some(mut toile) = (unsafe { Toile::ouvrir(pixels, taille, w, h) }) else {
         return false;
-    }
-    v.peindre(
-        unsafe { std::slice::from_raw_parts_mut(pixels, taille) },
-        w as usize,
-        h as usize,
-    )
+    };
+    v.peindre(&mut toile)
 }
 
 #[cfg(test)]

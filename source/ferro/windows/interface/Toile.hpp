@@ -26,6 +26,16 @@ inline FLinearColor srgb(FLinearColor a){
     auto f=[](float v){return v<=.0031308f? v*12.92f:1.055f*std::pow(v,1.f/2.4f)-.055f;};
     return {f(a.R),f(a.G),f(a.B),a.A};
 }
+// En pixels physiques. Pour le segment, cadre contient les deux extrémités.
+enum class Mode : std::uint32_t { Rectangle, Capsule, Contour, Segment };
+struct Trace {
+    Rectangle cadre;
+    double rayon,epaisseur;
+    FLinearColor couleur,fond{0,0,0,0};
+};
+static_assert(sizeof(Trace)==80 && offsetof(Trace,couleur)==48);
+extern "C" bool trip_tracer(Mode,const Trace&,std::uint8_t*,std::size_t,std::uint32_t,std::uint32_t);
+
 struct Image {
     int w{},h{};
     double dpi{1};
@@ -34,6 +44,10 @@ struct Image {
         w=largeur;h=hauteur;dpi=echelle;
         pixels.assign(std::size_t(w)*h*4,0);
     }
+    void tracer(Mode mode,const Trace& t){
+        trip_tracer(mode,t,pixels.data(),pixels.size(),w,h);
+    }
+    // Le texte système de secours fournit sa propre couverture par pixel.
     void deposer(int x,int y,FLinearColor s,double couverture=1.){
         // Les distances signées dépassent 1 au milieu d'une jauge ou d'un
         // trait épais. Un pixel entièrement couvert garde l'alpha de l'encre.
@@ -50,20 +64,8 @@ struct Image {
         const int y0=std::max(0,int(std::floor(r.y-marge))),y1=std::min(h,int(std::ceil(r.y+r.h+marge)));
         for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x)tracer(x,y);
     }
-    template<class Tracer>
-    void arrondi(Rectangle r,double rayon,double marge,Tracer tracer){
-        rayon=std::min({rayon,r.w*.5,r.h*.5});
-        region(r,marge+1,[&](int x,int y){
-            const auto dx=std::abs(x+.5-r.x-r.w*.5)-r.w*.5+rayon,dy=std::abs(y+.5-r.y-r.h*.5)-r.h*.5+rayon;
-            const auto distance=(dx>0 && dy>0?std::sqrt(dx*dx+dy*dy):std::max(dx,dy))-rayon;
-            tracer(x,y,distance);
-        });
-    }
     void contour(Rectangle r,double rayon,double trait,FLinearColor couleur,FLinearColor fond={0,0,0,0}){
-        arrondi(r,rayon,trait*.5,[&](int x,int y,double d){
-            if(fond.A>0)deposer(x,y,fond,.5-d);
-            deposer(x,y,couleur,.5+trait*.5-std::abs(d));
-        });
+        tracer(Mode::Contour,{r,rayon,trait,couleur,fond});
     }
 };
 // Rectangle et épaisseurs en pixels physiques. La palette du menu est
@@ -87,39 +89,26 @@ struct FDrawCanvas {
         return {x*sx*ctx.dpi,y*sy*ctx.dpi,w*sx*ctx.dpi,h*sy*ctx.dpi};
     }
     void Box(double x,double y,double w,double h,FLinearColor c){
-        const auto r=Rect(x,y,w,h);
-        auto couleur=srgb(c);
-        ctx.region(r,0,[&](int i,int j){ctx.deposer(i,j,couleur);});
+        ctx.tracer(Mode::Rectangle,{Rect(x,y,w,h),0,0,srgb(c)});
     }
     void capsule(double x,double y,double w,double h,FLinearColor c){
         if(w<=0||h<=0)return;
         const auto r=Rect(x,y,w,h);
-        auto couleur=srgb(c);
-        ctx.arrondi(r,.5*std::min(r.w,r.h),0,[&](int i,int j,double d){ctx.deposer(i,j,couleur,.5-d);});
+        ctx.tracer(Mode::Capsule,{r,.5*std::min(r.w,r.h),0,srgb(c)});
     }
     void Circle(double x,double y,double r,int,FLinearColor c,double e=1){
         const double rayon=r*k*ctx.dpi,trait=e*k*ctx.dpi;
         double cx=x*sx*ctx.dpi,cy=y*sy*ctx.dpi;
         ctx.contour({cx-rayon,cy-rayon,2*rayon,2*rayon},rayon,trait,srgb(c));
     }
-    // Si les deux bords du trait traversent le même pixel, limiter la
-    // couverture à la largeur du trait, même quand il passe au centre.
-    static double couvertureTrait(double demi,double distance){
-        return std::min(2*demi,demi+.5-distance);
-    }
     void Line(std::initializer_list<FVector2D> p,FLinearColor c,double e=1.){
         if(p.size()<2)return;
         const auto couleur=srgb(c);
         const auto pt=[&](FVector2D f){return FVector2D{f.X*sx*ctx.dpi,f.Y*sy*ctx.dpi};};
-        const double rayon=e*k*ctx.dpi*.5;
+        const double epaisseur=e*k*ctx.dpi;
         for(auto i=p.begin()+1;i!=p.end();++i){
-            const auto a=pt(*(i-1)),b=pt(*i),v=b-a;
-            const auto longue=std::max(1e-8,v.SizeSquared());
-            ctx.region({std::min(a.X,b.X),std::min(a.Y,b.Y),std::abs(v.X),std::abs(v.Y)},rayon+1,[&](int x,int y){
-                const auto d=FVector2D{x+.5,y+.5}-a;
-                const auto t=std::clamp((d.X*v.X+d.Y*v.Y)/longue,0.,1.);
-                ctx.deposer(x,y,couleur,couvertureTrait(rayon,(d-v*t).Size()));
-            });
+            const auto a=pt(*(i-1)),b=pt(*i);
+            ctx.tracer(Mode::Segment,{{a.X,a.Y,b.X,b.Y},0,epaisseur,couleur});
         }
     }
     // Dégradés, tranche et reflet oblique du verre de Menu.mm, sans lecture de la scène.

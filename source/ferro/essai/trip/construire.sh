@@ -86,8 +86,8 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>$nom</string>
 <key>CFBundleIconFile</key><string>Ricochey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.32</string>
-<key>CFBundleVersion</key><string>56</string>
+<key>CFBundleShortVersionString</key><string>0.4.33</string>
+<key>CFBundleVersion</key><string>57</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

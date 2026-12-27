@@ -93,6 +93,10 @@ La préparation mesure également la répartition de l’encre de chaque libell�
 
 Le dessin du verre est assuré par `essai/semis/src/verre.rs`. L’hôte transmet un rectangle en pixels physiques, les couleurs sRGB et les paramètres du bouton par appel. La teinte verticale est calculée une fois par rangée, le reflet oblique et la couverture de la tranche restent évalués au centre de chaque pixel. La sélection, le focus et le calcul des zones de clic restent dans l’hôte. Le paquet Mac conserve sa composition CoreText et élimine les données propres à Windows lors de l’édition de liens.
 
+Les rectangles, capsules, cercles, contours et segments utilisent la même toile Rust dans `essai/semis/src/toile.rs`. Le segment conserve les extrémités rondes et limite la couverture des traits fins à leur largeur. La découpe par rangée évite de visiter tout le rectangle d’une longue diagonale. Le verre, les tracés et les libellés de pause partagent le contrôle des dimensions et la composition BGRA prémultipliée. L’hôte garde les transformations de coordonnées et le traitement des glyphes système.
+
+Le filtre de pause calcule une fois les limites de chaque colonne du masque. Les cases intérieures ont une largeur entière. Le calcul conserve l’ordre des additions pour que les couvertures à mi-teinte gardent le même arrondi. Le dessin prépare les 256 niveaux d’encre une fois par libellé.
+
 Après une modification des libellés, sur un Mac avec le jeu déjà construit, depuis `source/ferro`, régénérer les masques avec la commande suivante. Le premier chemin désigne le dossier de construction contenant `obj` et `semis`.
 
 ```sh

@@ -33,6 +33,14 @@ static void verifierAlpha(){
 // En 720p, le corps de la pause vaut 20 pixels, à triple définition
 // dans le masque. Trois lignes étalon, dans les trois langues du jeu.
 static void verifierConsignes(){
+    using ui::toile::retraitTitrePause;
+    assert(retraitTitrePause(L"PAUSE",45.,true)==1);
+    assert(retraitTitrePause(L"PAUSA",20.,true)==1);
+    assert(retraitTitrePause(L"PAUSA",19.99,true)==0);
+    assert(retraitTitrePause(L"PAUSE",45.,false)==0);
+    assert(retraitTitrePause(L"1/8",24.,true)==0);
+    assert(retraitTitrePause(L"REPRENDRE",24.,true)==0);
+    assert(retraitTitrePause(L"PAUSE",0.,true)==0);
     using ui::toile::contrastePause;
     using ui::toile::encrePause;
     assert(contrastePause(L"PAUSA",45.,true,false,1.f)==.50);

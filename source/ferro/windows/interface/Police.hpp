@@ -147,7 +147,8 @@ public:
         if(!surface)throw std::runtime_error("Trip : masque de texte indisponible");
         const auto avant=SelectObject(dc,surface);
         RECT aire{0,0,w*N,h*N};
-        ExtTextOutW(dc,int(std::lround((x-px)*N)),int(std::lround((base-py)*N)),ETO_OPAQUE,&aire,u.data(),UINT(u.size()),ligne.pas.empty()?nullptr:ligne.pas.data());
+        const int retrait=pause?retraitTitrePause(u,entete/N,arial):0;
+        ExtTextOutW(dc,int(std::lround((x-px)*N))-retrait,int(std::lround((base-py)*N)),ETO_OPAQUE,&aire,u.data(),UINT(u.size()),ligne.pas.empty()?nullptr:ligne.pas.data());
         GdiFlush();
         const auto* lignes=static_cast<const std::uint8_t*>(masque);
         // Compenser le repli Arial uniquement sur les lignes aux avances

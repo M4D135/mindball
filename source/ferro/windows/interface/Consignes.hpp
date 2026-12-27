@@ -97,6 +97,12 @@ inline bool titrePause(std::wstring_view texte) {
     return texte==L"PAUSE" || texte==L"PAUSA" || estEtape(texte);
 }
 
+// Sur le masque à triple définition, un seul point vers la marge
+// compense le bord droit du grand titre en Arial. La mesure reste intacte.
+inline int retraitTitrePause(std::wstring_view texte,double corps,bool arial) {
+    return arial && corps>=20. && (texte==L"PAUSE" || texte==L"PAUSA") ? 1 : 0;
+}
+
 // Au repli sur Arial, les lettres claires perdent du contraste sur le verre.
 // Ne renforcer que les bords déjà couverts, sans élargir le masque ni
 // modifier l’opacité des pixels pleins. Les petites tailles restent natives.

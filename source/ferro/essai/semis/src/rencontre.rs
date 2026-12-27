@@ -4,6 +4,7 @@
 
 pub mod arene;
 pub mod programme;
+pub mod sorties;
 
 const NB_CIBLES: usize = 56;
 const K_COTE_X: f32 = 520.0;

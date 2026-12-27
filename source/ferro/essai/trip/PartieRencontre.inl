@@ -239,24 +239,22 @@ void Partie::apresRencontreTrip()
         // Les salles n'ont plus de cloisons. Un tir passé derrière toutes
         // les cibles sort du terrain. Les autres boules restent en jeu.
         if(sorties&&a.boss.phase==R::Joue&&!t.abri){
-            for(int i=n-2;i>=0;--i){
-                if(sorties & (1u << (i+1))){
-                    b.ExtraBalls.RemoveAt(i);
-                    for(int j=i;j<b.ExtraBalls.Num();++j)a.boss.avant[size_t(j+1)]=a.boss.avant[size_t(j+2)];
-                }
-            }
-            if(sorties & 1u){
+            const auto suite=trip_arene_sorties(a.boss.avant.data(),b.ExtraBalls.Num(),sorties);
+            if(suite.relais>=0||suite.service){
                 ++t.bilan.sortiesArene;
                 t.sansBoule=0.f;t.traces[0].vol=t.traces[1].vol=false;
-                if(!b.ExtraBalls.IsEmpty()){
-                    a.boss.avant[0]=a.boss.avant[size_t(b.ExtraBalls.Num())];
-                    const auto x=b.ExtraBalls.Last();b.ExtraBalls.RemoveAt(b.ExtraBalls.Num()-1);
+                if(suite.service){
+                    b.bServiceDiffere=true;lois.attente=.18f;
+                }else{
+                    const auto& x=b.ExtraBalls[suite.relais];
                     b.Ball=x.Ball;b.BallVelocity=x.BallVelocity;b.BallSpin=x.BallSpin;
                     b.BallDepth=x.BallDepth;b.BallDepthVelocity=x.BallDepthVelocity;
-                }else{
-                    b.bServiceDiffere=true;lois.attente=.18f;
                 }
             }
+            // Les indices sont croissants. Chaque copie lit une source encore intacte.
+            for(int i=0;i<suite.nombre;++i)
+                if(i!=suite.garder[i])b.ExtraBalls[i]=b.ExtraBalls[suite.garder[i]];
+            b.ExtraBalls.SetNum(suite.nombre);
         }
         // La deuxième boule : perdue, elle revient quatre secondes plus tard.
         const bool disponible=a.bonus.charmes[bonus::Jumelle]&&a.boss.phase==R::Joue

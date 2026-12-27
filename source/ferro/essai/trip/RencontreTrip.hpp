@@ -95,6 +95,15 @@ struct PasButin {
     bool bouleArrive, plusRien, attire;
 };
 static_assert(sizeof(PasButin) == 36 && offsetof(PasButin, dt) == 12 && offsetof(PasButin, bouleArrive) == 32);
+// Les indices de garder et de relais désignent les boules supplémentaires
+// avant retrait. La principale reste en dehors de ce tableau.
+struct SuiteSorties {
+    std::uint8_t garder[5],nombre;
+    std::int8_t relais;
+    bool service;
+};
+static_assert(rencontre::kBoules==6 && sizeof(SuiteSorties)==8);
+static_assert(offsetof(SuiteSorties,nombre)==5 && offsetof(SuiteSorties,relais)==6 && offsetof(SuiteSorties,service)==7);
 extern "C" {
     int trip_gardien_de(std::uint32_t fiches, int produit, int variante, int dernier, float hasard);
     void trip_programmer(Programme*, std::uint32_t* graine, const Debut*);
@@ -104,6 +113,7 @@ extern "C" {
     void trip_salle_ouverte(Programme*);
     void trip_arene_entrer(ProjectionArene*, rencontre::Boule*);
     std::uint32_t trip_arene_revenir(const ProjectionArene*, rencontre::Boule*);
+    SuiteSorties trip_arene_sorties(rencontre::Boule*, int nombre, std::uint32_t sorties);
     bool trip_arene_jumelle(float* attente, float dt, bool disponible);
     int trip_butin_pas(rencontre::Situation*, rencontre::Cible*, const PasButin*);
     void trip_butin_avancer(rencontre::Cible*, const rencontre::Vitre*, float dt, float choix, int premier,

@@ -91,6 +91,7 @@ struct Hud::Dessin {
     Ecran ecran=Ecran::Titre;
     int panneau=-1,focus=-1,appui=-1;
     std::vector<double> marque;
+    std::uint64_t revision{};
 
     int chercher(double x,double y) const{
         for(int i=int(zones.size())-1;i>=0;--i)if(zones[i].rect.contient(x,y))return i;
@@ -114,6 +115,7 @@ struct Hud::Dessin {
 };
 Hud::Hud():dessin(std::make_unique<Dessin>()){}
 Hud::~Hud()=default;
+std::uint64_t Hud::revision() const{return dessin->revision;}
 Clic Hud::clic(double x,double y) const{return dessin->bouton(dessin->chercher(x,y));}
 Clic Hud::presser(double x,double y){
     dessin->appui=dessin->chercher(x,y);
@@ -166,6 +168,7 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
     });
     d.surligner();
     d.marque=std::move(signature);
+    ++d.revision;
     return d.image.pixels.data();
 }
 }

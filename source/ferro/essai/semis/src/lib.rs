@@ -19,6 +19,7 @@ pub mod multiples;
 pub mod murs;
 pub mod niveaux;
 pub mod passages;
+pub mod pause;
 pub mod nuit;
 pub mod physique;
 pub mod pilote;

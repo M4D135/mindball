@@ -85,6 +85,7 @@ struct Rendu::Interne {
     Image couleurMS,zMS;
     bool aa=false,horsEcran=false,filmPret=false;
     Image ecran,monde,sceneZ,reflet,refletZ,air,brume,distance,lum,hud,copie;
+    std::uint64_t revisionToile{};
     unsigned w=0,h=0,largeur=0,hauteur=0,num=0;
     double dernier=-1;
     float phase=0,mesure=0,tempo=0,basse=0;
@@ -323,6 +324,7 @@ struct Rendu::Interne {
         air=cible(w,h);copie=cible(w,h);brume=cible(w/2,h/2);distance=cible(w/2,h/2,DXGI_FORMAT_R32_FLOAT);
         lum=cible(imagetrip::coteHalo(w),imagetrip::coteHalo(h),hdr,false,true);
         hud=cible(x,y,bgra);
+        revisionToile=0;
     }
     void constante(bool fragment,unsigned i,const auto& u){
         const unsigned n=(sizeof(u)+15u)&~15u;
@@ -467,7 +469,7 @@ struct Rendu::Interne {
         delier();if(miroir)ctx->GenerateMips(reflet.vue.Get());
     }
     void afficher(const Partie& jeu,const fx::Effets& effets,int x,int y,const ui::Etat& vue,double horloge,
-                  const uint8_t* pixels,bool temoinPlat){
+                  const uint8_t* pixels,std::uint64_t revisionHud,bool temoinPlat){
         if(x<2||y<2)return;
         const bool confort=vue.confort,pause=vue.ecran==ui::Ecran::Pause;
         redimensionner(x,y,vue.pleineDefinition);
@@ -547,7 +549,14 @@ struct Rendu::Interne {
         garde.lier(ctx.Get());ctx->PSSetShaderResources(4,1,sceneZ.vue.GetAddressOf());
         peindre(etalonner.Get(),{finale,lum.vue.Get()},6);
         if(pixels){
-            ctx->UpdateSubresource(hud.texture.Get(),0,nullptr,pixels,x*4,0);
+            // Le décor continue de bouger sous la vitre. Seul l’envoi de la
+            // toile BGRA est évité lorsque son contenu est encore en mémoire.
+            const bool envoyer=!revisionToile || revisionToile!=revisionHud;
+            if(envoyer){
+                ctx->UpdateSubresource(hud.texture.Get(),0,nullptr,pixels,x*4,0);
+                revisionToile=revisionHud;
+            }
+            if(horsEcran&&num<=20)tripdx::journalDX(envoyer?"Toile envoyee":"Toile conservee");
             ctx->OMSetBlendState(melange.Get(),nullptr,~0u);constante(true,2,V{1,confort?0.f:float(vue.tempsTitre),float(x)/y,vue.ecran==ui::Ecran::Titre?1.f:0.f});
             // Le décor diffusé se place sous le texte comme sur Metal.
             // Le carnet et l’avertissement couvrent déjà toute la scène.
@@ -572,7 +581,7 @@ Rendu::Rendu(HWND fenetre,const fs::path& ressources):moteur(std::make_unique<In
 Rendu::~Rendu()=default;
 void Rendu::capturer(const fs::path& chemin){moteur->photo=chemin;}
 void Rendu::afficher(const Partie& jeu,const fx::Effets& effets,int w,int h,const ui::Etat& vue,double horloge,
-                     const uint8_t* hud,bool temoinPlat){
-    moteur->afficher(jeu,effets,w,h,vue,horloge,hud,temoinPlat);
+                     const uint8_t* hud,std::uint64_t revisionHud,bool temoinPlat){
+    moteur->afficher(jeu,effets,w,h,vue,horloge,hud,revisionHud,temoinPlat);
 }
 } // namespace tripwin

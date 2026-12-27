@@ -14,6 +14,12 @@ compiler_essai_trip() {
     "$@" "$out/obj/"{Simulation,Niveaux,Partie,Portes,Son,Progression,PartieEssai,RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp.o \
     "$out/semis/libsemis.a" -framework Security -framework CoreFoundation
 }
+if [[ "${2:-}" = --imprimer-pause ]]; then
+    compiler_essai_trip -DTRIP_IMPRIMER_PAUSE=1 "$f/windows/interface/"{Hud,Imprimer}.cpp \
+        -framework Cocoa -framework CoreText -framework CoreGraphics -o "$tmp/imprimer"
+    CFFIXED_USER_HOME="$tmp" "$tmp/imprimer" "${3:?Indiquer le fichier à produire}"
+    exit
+fi
 compiler_essai_trip "$f/windows/Essai.cpp" -o "$tmp/essai"
 compiler_essai_trip -DTRIP_REFERENCE_MAC=1 "$f/windows/interface/"{Hud,Tests}.cpp "$out/obj/Menu.mm.o" \
     -framework Cocoa -framework CoreText -framework CoreGraphics -o "$tmp/interface"

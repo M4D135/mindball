@@ -262,7 +262,9 @@ int main(){
             e.ecran=ecran;e.avertissement=panneau;
             hud.relacher();hud.effacerFocus();
             auto p=hud.dessiner(w,h,e,jeu,dpi);
-            assert(p&&hud.dessiner(w,h,e,jeu,dpi)==p);
+            const auto signature=hud.revision();
+            assert(signature && p && hud.dessiner(w,h,e,jeu,dpi)==p);
+            assert(hud.revision()==signature);
             int visibles=0;
             for(int i=0;i<w*h;++i){
                 auto q=p+4*i;
@@ -292,6 +294,10 @@ int main(){
             }
             if(ecarts||double(delta)/v.size()>1.)
                 std::printf("%dx%d vue=%d panneau=%d langue=%d, écart %.3f, clics différents %d\n",w,h,int(ecran),panneau,e.langue,double(delta)/v.size(),ecarts);
+            if(ecran==Ecran::Pause && !panneau){
+                assert(!ecarts);
+                assert(double(delta)/v.size()<1.5);
+            }
             ecartsClic+=ecarts;
 #endif
             ++vues;
@@ -310,7 +316,16 @@ int main(){
             voir(Ecran::Pause,av::Carnet);
             assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).valeur==av::Fermer);
             voir(Ecran::Pause);
+            const auto simple=hud.revision();
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Confort);
+            assert(hud.dessiner(w,h,e,jeu,dpi)&&hud.revision()!=simple);
+            const auto surligne=hud.revision();
+            hud.effacerFocus();
+            assert(hud.dessiner(w,h,e,jeu,dpi)&&hud.revision()!=surligne);
+            const auto sansFocus=hud.revision();
+            e.confort=!e.confort;
+            assert(hud.dessiner(w,h,e,jeu,dpi)&&hud.revision()!=sansFocus);
+            e.confort=!e.confort;
             voir(Ecran::Jeu);
             assert(!hud.tabuler(e.ecran,1));
             const double x=w*(h>w?220./440.:900./956.),y=h*(h>w?795./956.:31./440.);
@@ -354,6 +369,6 @@ int main(){
     assert(!hud.dessiner(0,0,e,jeu)&&hud.clic(0,0).action==Action::Aucune);
     std::printf("Toile, alpha et navigation : %d vues.\n",vues);
 #if defined(TRIP_REFERENCE_MAC)
-    std::printf("Toile portable avec CoreText et référence Mac : écart absolu moyen %.4f/255, %lld écarts sur %lld clics.\n",double(somme)/octets,ecartsClic,nbClic);
+    std::printf("Toile portable (Rust et CoreText) et référence Mac : écart absolu moyen %.4f/255, %lld écarts sur %lld clics.\n",double(somme)/octets,ecartsClic,nbClic);
 #endif
 }

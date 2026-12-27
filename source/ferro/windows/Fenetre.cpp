@@ -324,7 +324,7 @@ class Application {
     void image(Rendu& rendu,double dpi,bool temoinPlat=false) {
         const auto& v=boucle.vue;
         const auto* pixels=hud.dessiner(boucle.largeur,boucle.hauteur,v,boucle.jeu,dpi);
-        rendu.afficher(boucle.jeu,boucle.effets,boucle.largeur,boucle.hauteur,v,boucle.horloge,pixels,temoinPlat);
+        rendu.afficher(boucle.jeu,boucle.effets,boucle.largeur,boucle.hauteur,v,boucle.horloge,pixels,hud.revision(),temoinPlat);
         // Quand une touche passe de la pause au jeu, la souris peut rester immobile.
         if(actif){
             POINT p;

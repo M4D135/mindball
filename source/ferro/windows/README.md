@@ -63,7 +63,7 @@ python3 windows/parite.py comparer images-mac images-pc > differences.json
 
 La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
 
-Les contrôles Direct3D de la pause utilisent aussi les langues française, anglaise et espagnole. Pour contrôler le bouton de reprise, le titre et les cinq lignes d’aide dans les deux réglages de transparence, lancer ces poses depuis le dossier contenant le jeu.
+Les contrôles Direct3D de la pause utilisent aussi les langues française, anglaise et espagnole. Pour contrôler le bouton de reprise, le titre et les quatre lignes d’aide dans les deux réglages de transparence, lancer ces poses depuis le dossier contenant le jeu.
 
 ```powershell
 $initial = @{}
@@ -87,7 +87,16 @@ try {
 }
 ```
 
-Le masque de chaque lettre est produit par GDI. Pour les lignes d’aide latines et les boutons en capitales, le jeu arrondit la position cumulée à un tiers de pixel à partir des largeurs du menu Mac. Le centrage et le tracé du bouton utilisent la même largeur cumulée, même si le texte doit être réduit. En présence d’un caractère non pris en charge, toute la ligne revient au placement du système.
+La pause affiche les libellés complets du jeu préparés sur Mac. Les 42 lignes en français, anglais et espagnol proviennent de `panneauTrip` et de la toile portable. L’outil `interface/Imprimer.cpp` visite les huit étapes, les deux états de Confort et les deux orientations. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
+
+Après une modification des libellés, sur un Mac avec le jeu déjà construit, depuis `source/ferro`, régénérer les masques avec la commande suivante. Le premier chemin désigne le dossier de construction contenant `obj` et `semis`.
+
+```sh
+bash windows/tester-hote.sh "$DOSSIER_MAC" --imprimer-pause "$DOSSIER_MAC/pause.bin"
+cmp "$DOSSIER_MAC/pause.bin" essai/semis/src/pause/libelles.bin
+```
+
+En cas de différence attendue, remplacer `essai/semis/src/pause/libelles.bin` par le résultat et recompiler. Vérifier les marges, le centrage, les clics et les trois langues. Le numéro de révision de la toile permet à Direct3D de conserver la texture lorsque son contenu est inchangé. Le redimensionnement de la cible invalide cette révision.
 
 Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
 

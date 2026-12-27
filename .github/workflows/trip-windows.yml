@@ -1,4 +1,4 @@
-name: Trip 0.4.30 build 54 sur Mac et Windows
+name: Trip 0.4.31 build 55 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -138,6 +138,10 @@ jobs:
           if (!(Test-Path Trip-DX.log)) { throw "Journal absent" }
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "Le jeu a recompilé un programme au démarrage" }
           if (!(Select-String '\] Paquet ' Trip-DX.log -Quiet)) { throw "Paquet inutilisé" }
+          $envois = @(Select-String '\] Toile envoyee ' Trip-DX.log).Count
+          $reprises = @(Select-String '\] Toile conservee ' Trip-DX.log).Count
+          if (!$envois -or !$reprises -or ($envois + $reprises) -ne 15) { throw "Vérifier le renouvellement de la toile Direct3D" }
+          Write-Host "Toile sur 15 images, $envois envois et $reprises réutilisations"
       - name: Captures des trois mondes et d’une arène
         shell: pwsh
         run: |
@@ -213,7 +217,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.30-build54
+          name: Trip-Windows-x64-0.4.31-build55
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -270,16 +274,16 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           codesign --verify --strict --deep mac/Trip.app
-          ditto -c -k --norsrc --keepParent mac/Trip.app Trip-Mac-0.4.30.zip
-          ditto -x -k Trip-Mac-0.4.30.zip controle-mac
+          ditto -c -k --norsrc --keepParent mac/Trip.app Trip-Mac-0.4.31.zip
+          ditto -x -k Trip-Mac-0.4.31.zip controle-mac
           codesign --verify --strict --deep controle-mac/Trip.app
           diff -rq mac/Trip.app controle-mac/Trip.app
-          shasum -a 256 Trip-Mac-0.4.30.zip > Trip-Mac.sha256
+          shasum -a 256 Trip-Mac-0.4.31.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Mac-arm64-0.4.30-build54
+          name: Trip-Mac-arm64-0.4.31-build55
           path: |
-            ${{ runner.temp }}/Trip-Mac-0.4.30.zip
+            ${{ runner.temp }}/Trip-Mac-0.4.31.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error

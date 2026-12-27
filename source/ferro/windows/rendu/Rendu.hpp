@@ -16,7 +16,8 @@ public:
     Rendu(HWND fenetre, const std::filesystem::path& ressources);
     ~Rendu();
     void afficher(const Partie& jeu, const fx::Effets& effets, int largeur, int hauteur,
-                  const ui::Etat& vue, double horloge, const std::uint8_t *hud, bool temoinPlat);
+                  const ui::Etat& vue, double horloge, const std::uint8_t *hud,
+                  std::uint64_t revisionHud, bool temoinPlat);
     void capturer(const std::filesystem::path& chemin);
 };
 }

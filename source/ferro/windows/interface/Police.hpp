@@ -246,9 +246,30 @@ public:
 #error "La toile nécessite GDI sous Windows ou CoreText pour sa comparaison sur Mac."
 #endif
 
+struct Libelle {
+    Rectangle cadre;
+    double corps;
+    float couleur[4];
+    std::uint32_t largeur,hauteur;
+};
+static_assert(sizeof(Libelle)==64 && offsetof(Libelle,couleur)==40);
+extern "C" bool trip_libelle_pause(const Libelle&,const char*,std::size_t,bool,bool,std::uint8_t*,std::size_t);
+
+#ifdef TRIP_IMPRIMER_PAUSE
+void relever(const FString&,bool);
+#endif
+
 inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLinearColor c,bool gras,bool centre){
     if(s.empty()||c.A<=0)return;
+#ifdef TRIP_IMPRIMER_PAUSE
+    if(pause){relever(s,gras);return;}
+#endif
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
+    if(pause){
+        const auto encre=srgb(c);
+        const Libelle l{r,corps,{encre.R,encre.G,encre.B,encre.A},std::uint32_t(ctx.w),std::uint32_t(ctx.h)};
+        if(trip_libelle_pause(l,s.data(),s.size(),gras,centre,ctx.pixels.data(),ctx.pixels.size()))return;
+    }
 #ifdef _WIN32
     Police police(corps,gras,!centre,centre,pause);
     const auto m=mesureLigne(police.mesurer(s).largeur,corps,gras);

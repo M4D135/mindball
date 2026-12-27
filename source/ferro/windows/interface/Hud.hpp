@@ -14,6 +14,8 @@ public:
     ~Hud();
     const std::uint8_t* dessiner(int largeur, int hauteur, const Etat& etat,
                                 const Partie& jeu, double echelle = 1.);
+    // Identifie le contenu dessiné, même si le tampon a gardé son adresse.
+    std::uint64_t revision() const;
     Clic clic(double x, double y) const;
     Clic presser(double x, double y);
     void relacher();

@@ -594,9 +594,14 @@ static NSCursor* flecheVide(){
         tourner(2.);
         dire("le robot est en plein envol",e.phase==P::Envol&&e.envol>.2f&&e.envol<.5f);
         const Partie partie0=partie;const auto trip0=e;const auto effets0=effetsVisuels;const double reste0=reste;
+        // Rembobiner la partie ne restaure pas les textures. Signaler la même
+        // coupure avant chaque trajet, jamais à l'entrée ou à la sortie de pause.
+        ++images;
         tourner(1.);tourner(1./60,@"envol-sans-pause");
         const auto fin1=partie.etat();const auto trip1=e;
+        const auto vue1=perceptionTrip.commune;
         partie=partie0;trip::courant()=trip0;effetsVisuels=effets0;reste=reste0;
+        ++images;
         tourner(.5);
         const auto tick1=partie.etat().Tick;const auto avantPause=e;
         touche(53,@"\x1b");tourner(3.,@"envol-en-pause");
@@ -608,6 +613,10 @@ static NSCursor* flecheVide(){
         dire("la reprise repart du même point : partie et trip au même endroit qu'une partie sans pause",e.phase==trip1.phase&&
             fin1.Tick==fin2.Tick&&fin1.Travel==fin2.Travel&&fin1.Ball.X==fin2.Ball.X&&fin1.Ball.Y==fin2.Ball.Y&&fin1.BallDepth==fin2.BallDepth&&
             e.envol==trip1.envol&&e.horloge==trip1.horloge&&e.temps==trip1.temps&&e.chemin==trip1.chemin);
+        const auto& vue2=perceptionTrip.commune;
+        dire("la reprise conserve la traînée, les effets et le battement de l'envol",
+            vue1.pisteTete==vue2.pisteTete&&vue1.force==vue2.force&&vue1.niveauLisse==vue2.niveauLisse&&
+            vue1.coeurPhase==vue2.coeurPhase&&vue1.poids==vue2.poids&&vue1.trouve==vue2.trouve);
         // N pendant l'envol : l'image change de définition, le vol continue.
         const auto petite=imageTrip;const float vol=e.envol;
         touche(45,@"n");tourner(.1,@"envol-pleine-definition");

@@ -186,13 +186,23 @@ struct Scene {
         // Un seul bloc couvrant toute la section couperait la corde
         // du virage. Aussi découper les rails et le sol de l'aperçu.
         const float debut=vue.oeil.w;
-        if(debut>0.f&&debut>=lo&&debut+1600.f<=hi){
+        float longueur=1600.f;
+#ifdef RICOCHEY_TRIP
+        if(vue.monde.w>=10.f)longueur=jeutrip::longueurCourbe;
+#endif
+        if(debut>0.f&&debut>=lo&&debut+longueur<=hi){
+            // En virage, un même plan de coupe tous les 80 cm sur les
+            // quatre faces et les rails. Flèche extérieure inférieure à 4 mm.
+            const float pas=vue.monde.w>=10.f?80.f:100.f;
+            const int tranches=int(longueur/pas);
             const auto finCoque=objets.size();
             for(auto i=debutCoque;i<finCoque;++i){
                 auto morceau=objets[i];
                 auto de=lo;
-                for(int j=0;j<=17;++j){
-                    const auto a=j==17?hi:debut+100.f*j;
+                // Deux raccords droits en plus des arcs. Le dernier sommet
+                // de la courbe ne doit jamais être remplacé par la fin du secteur.
+                for(int j=0;j<=tranches+1;++j){
+                    const auto a=j>tranches?hi:debut+pas*j;
                     morceau.pose.centre.z=(de+a)*.5f;
                     morceau.pose.taille.z=a-de;
                     if(!j)objets[i]=morceau;
@@ -543,12 +553,16 @@ struct Scene {
         if(jeu.enTrip()&&!confort&&!jeu.jeuTrip().aventure.occupe()&&!trip::horsJeu(trip::courant())){
             float debut=jeutrip::debutCourbe(s.Span);
             auto rang=jeu.sectionTripAtteinte();
-            if(debut==0.f||vue.oeil.z>=debut+1600.f)if(auto* apres=jeu.suivant()){
+            if(debut==0.f||vue.oeil.z>=debut+jeutrip::longueurCourbe)if(auto* apres=jeu.suivant()){
                 const float prochain=jeutrip::debutCourbe(apres->Span);
                 debut=prochain==0.f?0.f:s.Span+prochain;++rang;
             }
-            const float approche=std::clamp((4400.f-debut+vue.oeil.z)/2050.f,0.f,1.f);
-            if(debut>0.f&&approche>0.f&&vue.oeil.z<debut+1600.f){
+            // Le secteur suivant apparaît en douceur après la sortie :
+            // le même poids des deux côtés du changement de secteur.
+            const float entree=debut>=s.Span?debut-s.Span:debut;
+            const float horizon=std::min(4400.f,entree+720.f);
+            const float approche=std::clamp((horizon-debut+vue.oeil.z)/std::min(1300.f,horizon-780.f),0.f,1.f);
+            if(debut>0.f&&approche>0.f&&vue.oeil.z<debut+jeutrip::longueurCourbe){
                 vue.oeil.w=debut;
                 // 10,20,30,40 choisissent l'axe. La fraction raccorde l'aperçu.
                 vue.monde.w=10.f*float(1+(rang%4))+approche*approche*(3.f-2.f*approche);

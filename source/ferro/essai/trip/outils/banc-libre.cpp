@@ -61,7 +61,37 @@ bool faceDessinee(Partie& jeu, float z, scene::Surface matiere) {
     return false;
 }
 
-enum class Trajet { Vide, Mur, Percee };
+// Balayer les deux sens, y compris derrière le douzième solide du tampon
+// de relief. Les parois sont délibérément insérées dans le désordre.
+bool obstacleChose(){
+    scene::Scene sc;
+    sc.vue.monde={462,260,0,0};
+    for(int i=14;i>=0;--i){
+        auto& p=sc.poser(scene::Bloc,scene::Obstacle,{0,0,800.f+i*820.f},{180,160,160},{1,1,1,1});
+        p.angles={0,0,25};
+    }
+    sc.poser(scene::Bloc,scene::Porte,{0,0,2080},{1,1,1},{1,1,1,1});
+    sc.objets.back().porte=0;
+    sc.portes.push_back({0,462,260,110,{}});
+    int poses=0;
+    for(int z=0;z<=4800;z+=10)for(int n=1;n<=100;++n){
+        const auto place=imagetrip::placeChose(sc,float(z),n*.01f);
+        VERIFIER(place.visible>=0.f && place.visible<=1.f);
+        if(place.visible==0.f)continue;
+        ++poses;
+        VERIFIER(place.avant>=50.f && place.arriere-place.avant>=430.f);
+        for(int i=0;i<15;++i){
+            const float milieu=800.f+i*820.f-z;
+            VERIFIER(place.arriere<=milieu-80.f || place.avant>=milieu+80.f);
+        }
+        VERIFIER(place.arriere<=2080.f-z || place.avant>=2190.f-z);
+    }
+    VERIFIER(poses>45000);
+    std::printf("Créature, %d intervalles libres contrôlés entre 15 blocs et une cloison\n",poses);
+    return true;
+}
+
+enum class Trajet { Vide, Mur, Percee, Aide };
 bool tir(Trajet trajet, bool avance) {
     Partie jeu{ERicocheyBareme::Ferro};
     VERIFIER(jeu.demarrerTrip());
@@ -74,6 +104,11 @@ bool tir(Trajet trajet, bool avance) {
     const bool vide = trajet == Trajet::Vide, percee = trajet == Trajet::Percee;
     const float face = vide ? 8000.f : percee ? 3500.f : 2200.f;
     if (trajet == Trajet::Mur) mur(section, face, 200);
+    if (trajet == Trajet::Aide) {
+        mur(section, face, 0);
+        // Une ouverture de secours déjà engagée ne compte pas comme un tir.
+        jeu.Trip.murs.push_back({jeu.PositionInfini*64ULL+1ULL,.45f,1.f,1.f,false});
+    }
     if (percee) {
         for (float z : {1250.f, 1950.f, 2650.f}) mur(section, z, 0);
         FRicocheyObstacleData bloc;
@@ -104,7 +139,18 @@ bool tir(Trajet trajet, bool avance) {
                 VERIFIER(avant < sortie && z >= sortie);
             }
         }
-        VERIFIER(jeu.Trip.percees == passages && jeu.Trip.aventure.laches == passages / 3);
+        VERIFIER(jeu.Trip.percees == passages);
+        if(trajet==Trajet::Aide && z>face+180.){
+            VERIFIER(passages==0 && jeu.Trip.aventure.bonus.gagnes==0 && jeu.Trip.aventure.laches==0);
+            std::puts("Aucune récompense sur une ouverture automatique");
+            return true;
+        }
+        if(percee){
+            const auto& a=jeu.Trip.aventure;
+            VERIFIER(a.bonus.gagnes == 3*passages*(passages+1)/2);
+            VERIFIER(a.percee.serie == unsigned(passages) && a.percee.gain == 3*passages);
+            if(passages==3)VERIFIER(a.laches>=1 && a.percee.objet);
+        }
         if (!jeu.contactsVisuels().IsEmpty()) {
             VERIFIER(!vide && jeu.contactsVisuels().Num() == 1);
             const auto& choc = jeu.contactsVisuels()[0];
@@ -377,6 +423,8 @@ int main() {
     for (bool avance : {false, true}) bon &= tir(Trajet::Vide, avance);
     bon &= tir(Trajet::Mur, false);
     bon &= tir(Trajet::Percee, false);
+    bon &= tir(Trajet::Aide, false);
+    bon &= obstacleChose();
     for (bool oui : {false, true}) { bon &= multiballe(oui); bon &= atterrissage(oui); }
     bon &= sortiesSimultanees();
     bon &= coffre();

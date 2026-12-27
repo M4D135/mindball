@@ -34,7 +34,12 @@ pub(super) fn projeter(
 
     // Choisir la transformation une seule fois pour les douze points.
     let droit = |x: f32, y: f32, z: f32| [x - ox, y - oy, z - oz];
-    if debut > 0. && oz < debut + 1600. {
+    let longueur = if vue.monde[3] >= 10. {
+        crate::couloir::LONGUEUR as f32
+    } else {
+        1600.
+    };
+    if debut > 0. && oz < debut + longueur {
         let c = Courbe::nouvelle(vue);
         let relatif = |x, y, z| {
             if z <= debut {

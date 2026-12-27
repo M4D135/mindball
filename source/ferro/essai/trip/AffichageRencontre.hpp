@@ -71,6 +71,15 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
         c.Text(bx+21,by-7,FString::Printf("%d",a.bonus.gagnes),13,{0,0,.03f,.5f},true);c.Text(bx+20,by-8,FString::Printf("%d",a.bonus.gagnes),13,{Ink.R,Ink.G,Ink.B,k},true);
         c.capsule(bx,by+13,64,3,{1,1,1,.14f});c.capsule(bx,by+13,std::max(3.f,64.f*float(a.bonus.eclats)/float(bonus::prix(a.bonus))),3,{accent.R,accent.G,accent.B,k});
     }
+    if(a.percee.age<1.2f){
+        const auto& p=a.percee;
+        const float k=fondu(p.age,.06f,.76f,.38f);
+        const float x=bx+75.f,y=by-9.f-6.f*std::min(p.age*3.f,1.f);
+        const auto motPercee=p.objet?traduction("BUTIN","LOOT","BOTÍN"):traduction("PASSAGE","CLEAR","PASO");
+        const auto texte=FString::Printf("%s ×%u  +%d",motPercee,p.serie,p.gain);
+        c.capsule(x-7,y-3,148,23,{.01f,.025f,.045f,.8f*k});
+        c.Text(x,y,texte,13,{accent.R,accent.G,accent.B,k},true);
+    }
     by-=30;
     for(int i=0,n=0;i<bonus::kLoots&&n<4;++i){
         const float reste=a.bonus.loots[size_t(i)];if(reste<=0.f)continue;

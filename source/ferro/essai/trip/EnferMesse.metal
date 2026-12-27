@@ -254,34 +254,38 @@ static float4 enferBCouloir(TripVue v, constant TripU& t, float3 g) {
     const float peau = t.rideau.y > 0.002f ? (t.rideau.x - v.oeil.z) / max(v.regard.z, 0.05f) : 1e5f;
     const float voilee = 1.f - 0.80f * t.rideau.y;
     float tmax = min(v.distance, tmaxLieu);
-    if (t.chose > 0.004f && !calme) {
+    if (t.chose > 0.004f && t.loge.z > 0.f && !calme) {
         const bool rate = t.effroi >= 0.f;
         const float ou = t.chose > 0.75f ? 0.75f + 0.25f * pow(saturate((t.chose - 0.75f) * 4.f), rate ? 1.f : 2.2f) : t.chose;
-        ChosePose P = chose_pose(ou, 0.f, time, t.niveau);
+        const float3 axeChose=normalize(t.axeChose.xyz);
+        const float3 origineChose=chose_repere(t.oeilChose.xyz,axeChose)+float3(0.f,0.f,t.loge.w);
+        const float3 rayonChose=chose_repere(float3(v.regard.x,-v.regard.y,v.regard.z),axeChose);
+        const float limiteChose=min(tmax-2.f,t.rideau.y>.9f?peau:1.e5f);
+        ChosePose P = chose_pose(ou, 0.f, time, t.niveau,t.loge.xy);
         const float lueur = rate ? smoothstep(0.50f, 0.86f, t.effroi) * (1.f - smoothstep(1.15f, 2.1f, t.effroi)) : 0.f;
         const float3 lampe = rate ? mix(float3(-150.f, -215.f, -130.f), bouleV, feu) : bouleV;
         const float force = max(feu, 1.15f * lueur);
         float tc = -1.f;
-        const float visible = smoothstep(0.01f, 0.06f, t.chose);
+        const float visible = t.loge.z * smoothstep(0.01f, 0.06f, t.chose);
         if (force > 0.004f && chose_eclairee(P, lampe)) {
             const ChoseEnveloppe E = chose_enveloppe(P);
-            tc = chose_trace(oeilV, dirV, v.distance, P, E);
+            tc = chose_trace(origineChose, rayonChose, limiteChose, P, E);
             if (tc > 0.f) {
-                const float3 q = oeilV + dirV * tc;
+                const float3 q = origineChose + rayonChose * tc;
                 const float3 n = chose_normale(q, P, tc);
                 const ChoseMatiere M = chose_matiere(q, n, P);
                 const float om = t.chose < 0.80f ? chose_ombre(q + n * 1.2f * P.echelle, lampe, P, E) : 1.f;
                 float a = visible * (tc > peau ? voilee : 1.f);
                 if (t.boule.w > 0.f && tb > tc) a *= smoothstep(1.15f, 1.75f, rb / t.boule.w);
                 const float montre = mix(0.16f, 1.f, smoothstep(230.f, 45.f, distance(q, P.tete) / P.echelle));
-                const float3 k = 4.2f * force * montre * chose_lumiere(q, dirV, M, lampe, om);
+                const float3 k = 4.2f * force * montre * chose_lumiere(q, rayonChose, M, lampe, om);
                 c = c * (1.f - a) + k * a;
                 opaque = opaque * (1.f - a) + a;
                 if (a > 0.5f) tmax = min(tmax, tc);
             }
         }
         const float libre = t.boule.w > 0.f ? smoothstep(1.1f, 1.8f, rb / t.boule.w) : 1.f;
-        c += chose_yeux(oeilV, dirV, tc > 0.f ? tc : tmax, v.pixel, P, feu > 0.01f ? bouleV : lampe) *
+        c += (P.tete.z+t.vitre.z>t.rideau.x?voilee:1.f) * chose_yeux(origineChose, rayonChose, tc > 0.f ? tc : limiteChose-4.5f*P.echelle, v.pixel, P, feu > 0.01f ? bouleV : lampe) *
              visible * libre * (rate ? lueur + 0.12f : 1.f) * (1.f - t.noir);
     }
 

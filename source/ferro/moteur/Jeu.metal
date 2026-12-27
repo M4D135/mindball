@@ -461,7 +461,7 @@ static float3 eclairerNervure(float3 c,float2 relief,float4 jeu){
 }
 
 static float4 repereVoyage(float s,float rayon){
-    const float demi=800.f;
+    const float demi=rayon==2750.f?1600.f:800.f;
     const float angle=clamp(min(s,2.f*demi-s),0.f,demi)/rayon;
     const float c=cos(angle), b=sin(angle);
     // 1 - cos(a) sans perte de précision à proximité des raccords.
@@ -1367,7 +1367,23 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         const float stries=sin(striesUV.x*.16+striesUV.y*.007)*sin(striesUV.y*.19);
         const float rugosite=clamp((clair?.20:.14)+.022*stries+.20*couture,.08,.5);
         const float metal=clair?.58:.74;
-        const float3 vue=normalize(v.monde-c.oeil.xyz);
+        // Pour le reflet et le Fresnel, exprimer le rayon dans la tangente
+        // de la dalle. Le miroir horizontal cesse d'être fiable sur les pentes.
+        float3 rayonSol=v.monde-c.oeil.xyz;
+        float penteSol=0.f;
+        if(c.oeil.w>0.f&&c.monde.w>=10.f){
+            const float sensSol=floor(c.monde.w*.1f);
+            const float gainSol=c.monde.w-sensSol*10.f;
+            const float2 axeSol=sensSol<1.5f?float2(1.f,0.f):sensSol<2.5f?float2(0.f,-1.f):sensSol<3.5f?float2(-1.f,0.f):float2(0.f,1.f);
+            const float4 dalle=float4(dot(v.monde.xy,axeSol),0.f,v.monde.z,c.oeil.w);
+            const float2 cameraSol=float2(dot(c.oeil.xy,axeSol),c.oeil.z);
+            const float2 localSol=-vueVoyage(cameraSol,c.oeil.z,dalle,2750.f);
+            const float correctionSol=gainSol*(localSol.x-dot(rayonSol.xy,axeSol));
+            rayonSol.xy+=axeSol*correctionSol;
+            rayonSol.z=mix(rayonSol.z,localSol.y,gainSol);
+            penteSol=smoothstep(2.f,85.f,abs(axeSol.y*correctionSol));
+        }
+        const float3 vue=normalize(rayonSol);
         const float3 F0=mix(float3(.04),sol,metal);
         const float F=pow(1-clamp(abs(dot(n,vue)),0.f,1.f),5.f);
         const float3 env=neons(hdr,reflect(vue,n),rugosite*7.f);
@@ -1386,7 +1402,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
             // Le plan montre les objets réellement rendus, l'environnement
             // assure le repli doux pour la lumière hors du champ.
             const float masque=smoothstep(.50,.54,uv.y)*(1-.42*couture);
-            ref=mix(ref,miroir,masque*.82);
+            ref=mix(ref,miroir,masque*.82*(1.f-penteSol));
         }
         float abris=1;
         for(int i=0;i<int(contacts.compteur.x);++i){

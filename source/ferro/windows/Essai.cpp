@@ -429,7 +429,8 @@ static void verifierProjection(){
     const float libre=-1.f;
     unsigned comptes=0;
     for(int sens=0;sens<=4;++sens)for(float gain:{.25f,1.f})
-    for(float oeil:{-120.f,0.f,270.f,800.f,1030.f,1599.f,1600.f})
+    for(float oeil:{-120.f,0.f,270.f,800.f,1030.f,1599.f,1600.f,
+                    1599.f,1600.f,1601.f,2400.f,3199.f,3200.f,3201.f})
     for(float distance:{1.f,2.f,8.f,180.f,800.f,1550.f,2400.f}){
         scene::Camera cam{};
         cam.projection={1440.f,900.f,520.f,0.f};
@@ -473,7 +474,7 @@ static void verifierProjection(){
         assert(bloc->chocUV[2][2]==libre && bloc->chocUV[3][2]==libre);
         ++comptes;
     }
-    assert(comptes==490);
+    assert(comptes==980);
 }
 
 int main(int argc,char** argv){

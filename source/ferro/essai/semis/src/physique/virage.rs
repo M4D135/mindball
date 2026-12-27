@@ -298,7 +298,11 @@ mod tests {
             for signe in [1., -1.] {
                 let mut b = Vecteur::default();
                 let mut v = b;
-                let mut z = if signe > 0. { 100. } else { 1700. };
+                let mut z = if signe > 0. {
+                    100.
+                } else {
+                    100. + LONGUEUR as f32
+                };
                 let mut vz = signe * 1150.;
                 let route = Route {
                     avant: 0.,
@@ -329,13 +333,29 @@ mod tests {
                     let origine = if signe > 0. {
                         0.
                     } else {
-                        Repere::nouveau(1600., R).x
+                        Repere::nouveau(LONGUEUR, R).x
                     };
                     assert!((f.x + u * f.cos - origine).abs() < 0.002);
                 }
             }
         }
     }
+    #[test]
+    fn rebond_monde_sur_les_deux_arcs() {
+        // Un tir axial ne peut plus atteindre la sortie sans toucher le bord.
+        for retour in [false, true] {
+            let (s, vz) = if retour {
+                (LONGUEUR, -1200.)
+            } else {
+                (0., 1200.)
+            };
+            let (fin, x, vx, z, choc) = avancer(s, 0., 0., vz, 1.4, 380.);
+            assert!(choc && x.abs() <= 380. && (0. ..LONGUEUR).contains(&fin));
+            assert!(vx * vz > 0.);
+            assert!((vx.hypot(z) - vz.abs()).abs() < 1e-6);
+        }
+    }
+
     #[test]
     fn impact_exterieur_quatre_cotes_et_multiballe() {
         for sens in 1..=4 {
@@ -536,7 +556,7 @@ mod tests {
                 sens: 3,
             },
             Route {
-                avant: 3000.,
+                avant: 1000. + LONGUEUR + 400.,
                 debut: 1000.,
                 suite: 7500.,
                 sens: 2,

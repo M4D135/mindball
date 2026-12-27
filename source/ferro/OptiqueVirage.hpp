@@ -7,16 +7,23 @@
 // le sommet du tunnel. Conserver la projection habituelle dans les droites.
 namespace optiquevirage {
 inline bool actif(const scene::Camera& c,float fond){
-    return c.oeil.w>0.f&&fond>c.oeil.w&&c.oeil.z<c.oeil.w+viragevoyage::longueur;
+    double longueur=viragevoyage::longueur;
+#ifdef RICOCHEY_TRIP
+    if(c.monde.w>=10.f)longueur=jeutrip::longueurCourbe;
+#endif
+    return c.oeil.w>0.f&&fond>c.oeil.w&&c.oeil.z<c.oeil.w+longueur;
 }
 struct XYZ {float x,y,z;};
 inline XYZ relatif(const scene::Camera& c,float x,float y,float z){
     const int sens=int(c.monde.w*.1f);
     const float gain=sens?c.monde.w-sens*10.f:1.f;
     const float ax=sens<2?1.f:sens==3?-1.f:0.f,ay=sens==2?-1.f:sens==4?1.f:0.f;
-    const double r=sens?2750.:viragevoyage::rayon;
-    const auto oeil=viragevoyage::pose(double(c.oeil.z)-c.oeil.w,r);
-    const auto objet=viragevoyage::pose(double(z)-c.oeil.w,r);
+    double r=viragevoyage::rayon,arc=viragevoyage::demi;
+#ifdef RICOCHEY_TRIP
+    if(sens){r=jeutrip::rayonCourbe;arc=jeutrip::longueurCourbe*.5;}
+#endif
+    const auto oeil=viragevoyage::pose(double(c.oeil.z)-c.oeil.w,r,arc);
+    const auto objet=viragevoyage::pose(double(z)-c.oeil.w,r,arc);
     const float u=x*ax+y*ay,v=c.oeil.x*ax+c.oeil.y*ay;
     const auto delta=objet.monde(u,0.)-oeil.monde(v,0.);
     const float correction=gain*(float(delta.dot(oeil.droite))-(u-v));

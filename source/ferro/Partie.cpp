@@ -1840,7 +1840,15 @@ void Partie::ProcessStageProgress(
                     ContactsVisuels.Add(ancrer({ContactVisuel::Porte,{c.x,c.y},c.profondeur,c.surface},
                         section,base,secteur,mondeJeu,&p,false,i));
                 }
-                if(!extra&&!(avant&GateScoredMask)&&(c.etat&GateScoredMask))Simulation.RegisterGatePass();
+                if(!extra&&!(avant&GateScoredMask)&&(c.etat&GateScoredMask)){
+#ifdef RICOCHEY_TRIP
+                    // Identifier le mur avant de changer de secteur. Un sas qui
+                    // s'écarte pour la vitre est franchi, mais ne paie rien.
+                    const auto cle=(PositionInfini+std::uint64_t(apercu))*64ULL+std::uint64_t(i)+1ULL;
+                    if(!enTrip()||(!Trip.ouvrir&&!jeutrip::murOuvert(Trip,cle)))
+#endif
+                        Simulation.RegisterGatePass();
+                }
                 if(c.touche)return true;
             }
             for(int i=0;i<section.Obstacles.Num();++i){

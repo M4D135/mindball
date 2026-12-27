@@ -60,6 +60,7 @@ struct Aventure {
     std::uint32_t trip = 0;                   // lequel : pour voir qu'un autre commence
     std::array<int, 2> offre{-1, -1}; float choix = -1; // les deux charmes proposés ; s depuis qu'ils sont là (négatif : aucun)
     float pause = 3, envers = 0, vitre = 1, deuxieme = 0; // s avant la prochaine trouvaille ; commandes à l'envers, 0..1 ; taille de la vitre, lissée ; s avant la prochaine boule jumelle
+    struct Percee { int gain=0; unsigned serie=0; float age=2.f; bool objet=false; } percee;
     int ribambelle = 0; float prochaineRibambelle = 0;
     enum Quoi { Rien, Trouve, Garde, Sauve, Paru, Vaincu, Parti, Souffle, Reussi, Finie, Jeton, Releve, Secret, Emporte };
     struct Message { int sorte = 0, quoi = 0; float age = 99; bool neuf = false; } message; // neuf : pour la première fois, à écrire dans le carnet
@@ -172,6 +173,8 @@ inline void marquer(std::vector<double>& m, const Aventure& a, bool horsJeu) {
     if (horsJeu) { m.push_back(-1); return; }
     const auto cran = [](float x, float n) { return double(std::floor(x * n)); };
     m.push_back(a.laNuit.souffles);
+    m.push_back(a.percee.age<1.2f ? cran(a.percee.age,30) : -1.);
+    m.push_back(a.percee.gain); m.push_back(a.percee.serie); m.push_back(a.percee.objet);
     const auto& b = a.boss;
     const bool jauge = b.active() && b.fiche && b.phase != rencontre::Rencontre::Arrive;
     m.push_back(jauge ? double(b.phase) : -1.);

@@ -3,6 +3,7 @@
 // vitres jumelles de Prisme. Appelé après scene::Scene::construire.
 #pragma once
 #include "Scene.hpp"
+#include "OptiqueVirage.hpp"
 #include "ImageTrip.hpp"
 #include "Objets.hpp"
 #include <array>
@@ -233,9 +234,70 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
 }
 
 namespace imagetrip {
+// Les bras vont d'un mur à l'autre. Réserver toute la largeur et garder
+// le corps entre deux faces, même si sa tête passerait dans une baie.
+// Les intervalles sont ceux de la scène, y compris le secteur suivant.
+struct LimitesChose { float avant,arriere,visible; };
+inline LimitesChose placeChose(const scene::Scene& sc,float vitre,float envie){
+    std::vector<std::pair<float,float>> pleins;
+    const auto ajouter=[&](float a,float b){
+        if(b>vitre&&a<vitre+5300.f)pleins.emplace_back(a-vitre-36.f,b-vitre+36.f);
+    };
+    for(const auto& o:sc.objets){
+        const auto& p=o.pose;
+        const float z=p.centre.z;
+        if(o.porte>=0){
+            const auto& g=sc.portes[o.porte];
+            // Une baie dilatée au-delà des murs ne retient plus la Chose.
+            bool ouvert=false;
+            for(const auto& h:g.trous)
+                ouvert|=h.Width>3.f*sc.vue.monde.x&&h.Height>3.f*sc.vue.monde.y;
+            if(!ouvert)ajouter(z,z+g.epaisseur);
+        }else if(int(p.centre.w)==scene::Obstacle){
+            const float a=p.angles.y*PI/180.f,b=p.angles.x*PI/180.f;
+            const float r=.5f*(p.taille.z*std::abs(std::cos(a)*std::cos(b))+
+                p.taille.x*std::abs(std::sin(a))+p.taille.y*std::abs(std::sin(b)*std::cos(a)));
+            ajouter(z-r,z+r);
+        }
+    }
+    std::sort(pleins.begin(),pleins.end());
+    // Un passage étroit convient à la bille, pas aux deux mains et au dos.
+    // Les deux côtés d'une séparation s'éteignent avant le changement de case.
+    const float cible=std::lerp(2820.f,570.f,std::clamp(envie,0.f,1.f));
+    float debut=50.f,poids=1.f;
+    for(const auto& [a,b]:pleins){
+        if(b<=debut)continue;
+        if(a-debut>=430.f){
+            const float limite=std::max(debut+215.f,a-125.f);
+            if(cible<limite)return {debut,a,std::min(poids,(limite-cible)/115.f)};
+            poids=std::min(poids,(cible-limite)/115.f);
+        }
+        debut=std::max(debut,b);
+    }
+    return {debut,5300.f,debut+430.f<=5300.f?poids:0.f};
+}
+
+inline void placerChose(Tampon& t,const scene::Scene& sc){
+    if(t.u.chose<=.004f)return;
+    const auto l=placeChose(sc,t.vitre[2],t.u.chose);
+    const float pivot=std::clamp(std::lerp(2900.f,480.f,t.u.chose),l.avant,std::max(l.avant,l.arriere));
+    t.loge[0]=l.avant;t.loge[1]=l.arriere;t.loge[2]=std::clamp(l.visible,0.f,1.f);t.loge[3]=pivot;
+    // Lancer le rayon dans le repère local du monstre. La profondeur du
+    // décor reste celle du tampon Z, dans les mêmes unités que le rayon.
+    const float z=t.vitre[2]+pivot;
+    auto relatif=[&](float d){
+        if(optiquevirage::actif(sc.vue,d))return optiquevirage::relatif(sc.vue,0.f,0.f,d);
+        return optiquevirage::XYZ{-sc.vue.oeil.x,-sc.vue.oeil.y,d-sc.vue.oeil.z};
+    };
+    const auto o=relatif(z),u=relatif(z-2.f),v=relatif(z+2.f);
+    t.oeilChose[0]=-o.x;t.oeilChose[1]=o.y;t.oeilChose[2]=-o.z;
+    t.axeChose[0]=v.x-u.x;t.axeChose[1]=u.y-v.y;t.axeChose[2]=v.z-u.z;
+}
+
 // Les deux prochaines cloisons devant l'œil, pour les nuanceurs : ouverture telle que dessinée.
 // jeu : ce que dit le bord de l'ouverture de la cloison qui arrête le joueur (jeutrip::reperer).
 inline void cloisons(Tampon& t,const scene::Scene& sc,const jeutrip::Etat& jeu){
+    placerChose(t,sc);
     t.choc[2]=jeu.allure;
     int m=0;
     for(const auto& o:sc.objets){

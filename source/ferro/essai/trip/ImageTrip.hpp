@@ -29,8 +29,10 @@ struct alignas(16) Tampon {
     float solides[12][2][4]{};               // obstacles proches : centre, demi-taille de leur boîte
     float rencontre[4]{};                    // x : nombre de boîtes dans « objets » ; y : 1 quand un gardien est là ; z : part du carnet déjà trouvée
     float objets[16][2][4]{};                // le gardien et ce qui flotte vers la vitre
+    float loge[4]{};                         // intervalle libre, fondu et pivot en cm depuis la vitre
+    float oeilChose[4]{}, axeChose[4]{};     // vue dans la tangente de la créature
 };
-static_assert(sizeof(Tampon) == 1248);
+static_assert(sizeof(Tampon) == 1296);
 
 // La taille de l'image du jeu. En plein écran sur un écran Retina, 7,6 millions de pixels ne tiennent pas
 // soixante images par seconde : le jeu est dessiné dans au plus 2,3 millions, au même rapport largeur sur

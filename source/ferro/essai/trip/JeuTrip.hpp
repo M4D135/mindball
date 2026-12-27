@@ -17,8 +17,11 @@
 
 namespace jeutrip {
 // Même départ pour le décor, la physique et l’aperçu de la section suivante.
+inline constexpr float longueurCourbe=3200.f,rayonCourbe=2750.f;
 inline float debutCourbe(float span){
-    return span<2550.f?0.f:std::clamp(.31f*span,650.f,span-1900.f);
+    // Laisser la caméra sortir du second arc avant le raccord de secteur.
+    const float fin=span-longueurCourbe-720.f;
+    return fin<800.f?0.f:std::clamp(.26f*span,800.f,fin);
 }
 
 // --- Réglages de l'essai, tous au même endroit. ---

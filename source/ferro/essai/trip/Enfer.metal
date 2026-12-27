@@ -772,7 +772,11 @@ static float3 ch_monde(const thread ChosePose& P, float3 l, float cote) {       
     a = float2(P.roulis.x * a.x - P.roulis.y * a.y, P.roulis.y * a.x + P.roulis.x * a.y);
     return P.racine + P.echelle * float3(a.x, a.y + P.hanche, l.z);
 }
-static ChosePose chose_pose(float proximite, float bond, float temps, float niveau) {
+// Le virage est sur un seul axe. Rotation inverse de la tangente locale.
+static float3 chose_repere(float3 q, float3 axe) {
+    return float3(q.xy - axe.xy * (q.z + dot(axe.xy,q.xy)/(1.f+axe.z)), dot(q,axe));
+}
+static ChosePose chose_pose(float proximite, float bond, float temps, float niveau, float2 loge) {
     ChosePose P;
     float k = saturate(proximite);
     float b = saturate(bond);
@@ -867,7 +871,18 @@ static ChosePose chose_pose(float proximite, float bond, float temps, float nive
     float zAvant = min(min(zFace - 50.0 * s, min(cD.z, cG.z) - 75.0 * s), P.racine.z + s * (min(P.coude.z, P.coudeG.z) - 12.0));
     float zArriere = P.racine.z + s * max(max(45.0, max(P.coude.z, P.coudeG.z) + 12.0), max(P.genou.z, P.cheville.z) + 34.0);
     float xMax = min(CH_DEMI_L + 4.0, s * (max(max(max(P.poignet.x, P.poignetG.x), max(P.coude.x, P.coudeG.x)), P.genou.x) + 85.0));
-    P.boiteMin = float3(-xMax, -CH_DEMI_H - 2.0, max(zAvant, 0.0));
+    // Reculer la pose entière, mains et yeux compris. Dans une alcôve
+    // courte la créature se ramasse en conservant toutes ses proportions.
+    float place = max(loge.y-loge.x,1.f);
+    float facteur = min(1.f,place/max(zArriere-zAvant,1.f));
+    float avant = clamp(zAvant,loge.x,max(loge.x,loge.y-facteur*(zArriere-zAvant)));
+    float3 pied = float3(0.f,-CH_DEMI_H,zAvant);
+    float3 appui = float3(0.f,-CH_DEMI_H,avant);
+    P.racine = appui + (P.racine-pied)*facteur;
+    P.tete = appui + (P.tete-pied)*facteur;
+    P.echelle *= facteur;
+    zArriere = avant + facteur*(zArriere-zAvant);
+    P.boiteMin = float3(-xMax, -CH_DEMI_H - 2.0, avant);
     P.boiteMax = float3(xMax, min(CH_DEMI_H + 2.0, -CH_DEMI_H + s * (max(P.teteL.y + 150.0, max(P.coude.y, P.coudeG.y) + 15.0))), zArriere);
     return P;
 }
@@ -1201,7 +1216,7 @@ static bool chose_boite(const thread ChosePose& P, float3 oeil, float3 dir, thre
 // sauf la ou un mur eclaire se trouve derriere elle (sa silhouette).
 static bool chose_eclairee(const thread ChosePose& P, float3 boule) {
     float3 v = max(max(P.boiteMin - boule, boule - P.boiteMax), float3(0.0));
-    return dot(v, v) < (CH_PORTEE + 40.0) * (CH_PORTEE + 40.0);
+    return P.boiteMin.z<3400.f || dot(v,v)<(CH_PORTEE+40.f)*(CH_PORTEE+40.f);
 }
 
 static float chose_trace(float3 oeil, float3 dir, float tMax, const thread ChosePose& P, const thread ChoseEnveloppe& E) {
@@ -1365,7 +1380,13 @@ static float3 chose_lumiere(float3 pm, float3 dir, ChoseMatiere M, float3 boule,
     float3 Hh = normalize(L - dir);
     float spec = pow(saturate(dot(M.normale, Hh)), M.finesse) * M.brillance * (M.finesse + 8.0) / 40.0 * saturate(ndl * 4.0 + 0.3);
     float3 chair = float3(0.20, 0.035, 0.025) * saturate(0.35 - abs(ndl)) * 0.6;   // un peu de sang sous la peau, a la limite de l'ombre
-    return froid * I * M.creux * (M.albedo * diff + M.albedo * chair + float3(spec) * 0.35);
+    // Le liseré et la lumière haute détachent les arcades et les
+    // phalanges dans la pénombre quand la bille éclaire le premier plan.
+    float bord = 1.f-saturate(dot(M.normale,-dir));
+    float haut = saturate(dot(M.normale,float3(-.44f,.72f,-.53f)));
+    float3 contre = float3(.14f,.22f,.33f)*haut*M.albedo
+                  + float3(.12f,.023f,.013f)*bord*bord*haut;
+    return M.creux * (contre + froid * I * (M.albedo * diff + M.albedo * chair + float3(spec) * 0.35));
 }
 
 // Les yeux : ils renvoient la lumiere de la boule, de tres loin, et ne s'eteignent jamais tout a fait.
@@ -2734,22 +2755,26 @@ static float4 enferCouloir(TripVue v,constant TripU& t,float3 pente){
     // Derrière la peau tendue du demi-tour (Murs.metal), on ne devine plus que des ombres.
     const float peau=t.rideau.y>.002f?(t.rideau.x-v.oeil.z)/max(v.regard.z,.05f):1e5f,voilee=1.f-.80f*t.rideau.y;
     // La Chose.
-    if(t.chose>.004f){
+    if(t.chose>.004f&&t.loge.z>0.f){
         const bool rate=t.effroi>=0.f;
         // En chemin elle ne se jette sur la vitre qu'à la toute fin ; après un raté elle recule d'un trait régulier.
         const float ou=t.chose>.75f?.75f+.25f*pow(saturate((t.chose-.75f)*4.f),rate?1.f:2.2f):t.chose;
-        ChosePose P=chose_pose(ou,0.f,temps,t.niveau);
+        const float3 axeChose=normalize(t.axeChose.xyz);
+        const float3 origineChose=chose_repere(t.oeilChose.xyz,axeChose)+float3(0.f,0.f,t.loge.w);
+        const float3 rayonChose=chose_repere(float3(v.regard.x,-v.regard.y,v.regard.z),axeChose);
+        const float limiteChose=min(tmax-2.f,t.rideau.y>.9f?peau:1.e5f);
+        ChosePose P=chose_pose(ou,0.f,temps,t.niveau,t.loge.xy);
         // Au raté la boule n'est plus là : une lueur froide et basse, de notre côté de la vitre, la montre.
         const float lueur=rate?smoothstep(.50f,.86f,t.effroi)*(1.f-smoothstep(1.15f,2.1f,t.effroi)):0.f;
         const float3 lampe=rate?mix(float3(-150.f,-215.f,-130.f),boule,feu):boule;
         const float force=max(feu,1.15f*lueur);
         float tc=-1.f;
-        const float visible=smoothstep(.01f,.06f,t.chose);
+        const float visible=t.loge.z*smoothstep(.01f,.06f,t.chose);
         if(force>.004f&&chose_eclairee(P,lampe)){
             const ChoseEnveloppe E=chose_enveloppe(P);
-            tc=chose_trace(oeil,dir,tmax,P,E);
+            tc=chose_trace(origineChose,rayonChose,limiteChose,P,E);
             if(tc>0.f){
-                const float3 q=oeil+dir*tc;
+                const float3 q=origineChose+rayonChose*tc;
                 const float3 n=chose_normale(q,P,tc);
                 const ChoseMatiere M=chose_matiere(q,n,P);
                 const float om=t.chose<.80f?chose_ombre(q+n*1.2f*P.echelle,lampe,P,E):1.f;
@@ -2758,14 +2783,14 @@ static float4 enferCouloir(TripVue v,constant TripU& t,float3 pente){
                 if(t.boule.w>0.f&&tb>tc)a*=smoothstep(1.15f,1.75f,rb/t.boule.w);
                 // On ne la montre jamais toute : la lumière tient au visage et aux épaules, le reste se perd.
                 const float montre=mix(.16f,1.f,smoothstep(230.f,45.f,distance(q,P.tete)/P.echelle));
-                const float3 k=4.2f*force*montre*chose_lumiere(q,dir,M,lampe,om);
+                const float3 k=4.2f*force*montre*chose_lumiere(q,rayonChose,M,lampe,om);
                 c=c*(1.f-a)+k*a;opaque=opaque*(1.f-a)+a;
                 if(a>.5f)tmax=tc;
             }
         }
         const float libre=t.boule.w>0.f?smoothstep(1.1f,1.8f,rb/t.boule.w):1.f;
         const float partY=enPose?1.f-tripQuitte(tc>0.f?v.oeil+v.regard*tc:float3(0.f,0.f,P.tete.z+t.vitre.z),v.oeil.z,t):1.f;
-        c+=chose_yeux(oeil,dir,tc>0.f?tc:tmax,v.pixel,P,feu>.01f?boule:lampe)*visible*libre*partY*(rate?lueur+.12f:1.f)*(1.f-t.noir);
+        c+=(P.tete.z+t.vitre.z>t.rideau.x?voilee:1.f)*chose_yeux(origineChose,rayonChose,tc>0.f?tc:limiteChose-4.5f*P.echelle,v.pixel,P,feu>.01f?boule:lampe)*visible*libre*partY*(rate?lueur+.12f:1.f)*(1.f-t.noir);
     }
     // Les fantômes : ils longent les murs, du fond jusqu'à la vitre, et ne sont nets que près de la boule.
     const float ng=tripNiveau(float3(0.f,0.f,t.vitre.z+700.f),v.oeil.z,t,460.f).x;

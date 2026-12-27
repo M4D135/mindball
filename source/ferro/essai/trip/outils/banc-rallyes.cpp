@@ -5,6 +5,8 @@
 #include "OptiqueVirage.hpp"
 #include <cstdio>
 #include <set>
+#include <vector>
+#include <algorithm>
 int main(){
     using namespace jeutrip;
     using R=rencontre::Rencontre;
@@ -36,6 +38,23 @@ int main(){
                 if(c.oeil.w>0.f&&c.monde.w>=10.f){
                     const auto projection=optiquevirage::relatif(c,0,0,c.oeil.w+1500.f);
                     if(!std::isfinite(projection.z+projection.x+projection.y))return 3;
+                    // Vérifier le sol réellement envoyé à la carte, aperçu compris.
+                    // Un bloc reliant les deux bouts du coude coupe le virage.
+                    const float fin=c.oeil.w+longueurCourbe;
+                    std::vector<std::pair<float,float>> morceaux;
+                    for(const auto& o:rendu.objets){
+                        if(int(o.pose.centre.w)!=scene::Sol)continue;
+                        const float z=o.pose.centre.z,dz=.5f*o.pose.taille.z;
+                        const float debut=std::max(c.oeil.w,z-dz),dos=std::min(fin,z+dz);
+                        if(dos>debut+.01f)morceaux.emplace_back(debut,dos);
+                    }
+                    std::sort(morceaux.begin(),morceaux.end());
+                    float z=c.oeil.w;
+                    for(const auto& [a,b]:morceaux){
+                        if(std::abs(z-a)>.02f||b-a>80.02f)return 7;
+                        z=b;
+                    }
+                    if(std::abs(fin-z)>.02f)return 8;
                     ++poses;axes.insert(int(c.monde.w*.1f));
                 }
             }

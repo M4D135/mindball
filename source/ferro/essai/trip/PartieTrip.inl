@@ -388,6 +388,7 @@ void Partie::apresPasTrip()
     const float palierAvant=e.palier;
     const float finAvant=e.fin;
     t.signaux.clear();
+    t.aventure.percee.age+=dt;
     t.temps+=dt;
     const auto& s=etat();
     const auto m=monde();
@@ -407,11 +408,21 @@ void Partie::apresPasTrip()
     for(const auto& ev:evenements()){
         const float x=float(ev.Ball.X)*w,y=-float(ev.Ball.Y)*h;
         if(ev.Type==E::PaddleCatch||ev.Type==E::PaddleMiss)t.percees=0;
-        // Récompenser le tir à travers les vraies ouvertures sans simuler
-        // un renvoi de raquette. Le troisième passage lâche une trouvaille.
-        if(ev.Type==E::GatePass&&trip_percee(e,t.percees,ev.Depth,s.BallDepthVelocity,
-                                             t.abri,t.aventure.occupe(),t.ouvrir))
-            trouvailleTrip(x,y,float(s.Travel)+s.BallDepth,true);
+        // La sortie complète de la bille valide le tir. L'élan et la
+        // guirlande de trois sont indépendants du compteur de renvois.
+        if(ev.Type==E::GatePass){
+            auto& a=t.aventure;
+            const auto avant=t.percees;
+            const bool triple=trip_percee(e,t.percees,ev.Depth,s.BallDepthVelocity,
+                                           t.abri,a.occupe(),t.ouvrir);
+            if(t.percees!=avant){
+                const int total=a.bonus.gagnes,laches=a.laches;
+                bonus::payer(a.bonus,3*int(std::min(3u,t.percees)));
+                if(triple||a.pause<=0.f)trouvailleTrip(x,y,float(s.Travel)+ev.Depth,true);
+                a.percee={a.bonus.gagnes-total,t.percees,0.f,a.laches>laches};
+                t.signaux.push_back({Signal::Butin,20,e.niveau,x,y});
+            }
+        }
         if(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi){
             renvoi=true;
             const bool change=trip::renvoi(e,x,y,plan);

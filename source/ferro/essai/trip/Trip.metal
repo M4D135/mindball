@@ -41,6 +41,7 @@ struct TripU {
     float4 solides[12][2];                 // les obstacles proches : centre, demi-taille de leur boîte. En Enfer la chair des murs ne pousse pas dessus
     float4 rencontre;                      // x : nombre de boîtes ci-dessous ; y : 1 quand un gardien est là ; z : part du carnet déjà trouvée, 0..1 (la couleur de ses tatouages)
     float4 objets[16][2];                  // le gardien et ce qui flotte vers la vitre : centre, demi-taille de leur boîte. Les murs d'Enfer ne s'y peignent pas
+    float4 loge,oeilChose,axeChose;
 };
 
 // Passe des présences (Voile.metal) : ce que ce pipeline sait dessiner. Non données : tout.

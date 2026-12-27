@@ -584,15 +584,18 @@ void Partie::apresPasTrip()
     // Une grappe de Semis au premier trip. Le service et le couloir de
     // départ restent libres. Aucun tir en cours ne reçoit un bloc devant lui.
     auto& gr=t.grappe;
-    if(renvoi&&gr.secteur<0&&e.voyages==0&&e.phase==P::Montee&&!t.abri&&!t.aventure.occupe()&&
-       t.ruee<=0.f&&s.ExtraBalls.IsEmpty()&&s.BallDepth<150.f&&s.Speed<kFranchit){
+    if(renvoi&&gr.secteur<0){
+        static_assert(kFranchit==1250.f);
         auto& sd=LevelPack.Stage(CurrentStageIndex);
         const int n=sd.Obstacles.Num();
-        const float z=matiere::emplacement(sd,plan);
+        const matiere::Section section{plan,sd.Span,s.BallDepth,s.Speed,t.ruee,
+            sd.Gates.Num(),n,t.abri,t.aventure.occupe(),!s.ExtraBalls.IsEmpty()};
+        const float z=matiere::trip_emplacement(e,section,&sd,matiere::tranche);
         if(z>0.f&&ObstacleBrokenStates.Num()==n&&ObstacleTraversalStates.Num()==n&&ObstacleHitPoints.Num()==n){
             gr={s.Stage,n,0.f,s.Ball.X>=0.,s.Ball.Y<=0.};
-            for(int i=0;i<matiere::taille;++i){
-                const auto b=matiere::trip_pousse(i,0.f,gr.droite,gr.bas);
+            matiere::Bloc blocs[matiere::taille];
+            matiere::trip_grappe(0.f,gr.droite,gr.bas,blocs);
+            for(const auto& b:blocs){
                 sd.Obstacles.Add(murstrip::solide("trip-semis",z,"box",b.x,b.y,b.cote,b.cote,b.cote));
                 // Conserver toutes les casses et les traversées déjà acquises.
                 ObstacleBrokenStates.Add(false);ObstacleTraversalStates.Add(GateBefore);ObstacleHitPoints.Add(1);
@@ -602,10 +605,12 @@ void Partie::apresPasTrip()
     if(gr.secteur==s.Stage&&gr.age<.42f&&!t.ouvrir&&e.phase==P::Montee){
         auto& obstacles=LevelPack.Stage(CurrentStageIndex).Obstacles;
         gr.age+=dt;
+        matiere::Bloc blocs[matiere::taille];
+        matiere::trip_grappe(gr.age,gr.droite,gr.bas,blocs);
         for(int i=0;i<matiere::taille;++i){
             if(!obstacles.IsValidIndex(gr.debut+i))break;
             auto& o=obstacles[gr.debut+i];
-            if(o.Id=="trip-semis")o.Width=o.Height=o.Depth=matiere::trip_pousse(i,gr.age,gr.droite,gr.bas).cote;
+            if(o.Id=="trip-semis")o.Width=o.Height=o.Depth=blocs[i].cote;
         }
     }
 
@@ -638,23 +643,19 @@ void Partie::apresPasTrip()
     }
     // 4 ter. Les anneaux de lumière : fixes dans le couloir, en guirlandes de quatre au plus.
     static const bool photoAnneau=std::getenv("TRIP_ANNEAU")!=nullptr&&std::atoi(std::getenv("TRIP_ANNEAU"))!=0;
+    static_assert(kEcartMurAnneau==330.f && kRayonAnneau==162.f);
+    const matiere::Monde espace{float(m.X),float(m.Y),temps()};
     const auto passage=[&](float z,float x,float y){
-        for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
+        for(const auto& [niveau,origine]:{std::pair{&stage(),0.f},std::pair{suivant(),float(stage().Span)}}){
             if(!niveau)continue;
-            for(const auto& g:niveau->Gates){
-                const float f=float(origine)+g.Z,d=f+std::clamp(g.Thickness,40.f,700.f);
-                if(std::max({f-z,z-d,0.f})<=kEcartMurAnneau)return false;
-            }
+            for(const auto& g:niveau->Gates)
+                if(matiere::trip_mur_anneau(z,origine,g.Z,g.Thickness))return false;
             for(int i=0;i<niveau->Obstacles.Num();++i){
-                if(casse(i,origine!=0.))continue;
+                if(casse(i,origine!=0.f))continue;
                 const auto& o=niveau->Obstacles[i];
-                const float f=float(origine)+o.Z,d=f+o.Depth;
-                if(std::max({f-z,z-d,0.f})>260.f)continue;
-                const auto q=FRicocheyLevelPack::EffectiveObstacleCenter(o,temps(),m);
-                const float ampX=o.Mode=="move_x"?o.Amplitude*float(m.X)/360.f:0.f;
-                const float ampY=o.Mode=="move_y"?o.Amplitude:0.f;
-                if(std::abs(float(q.X)-x)<.5f*o.Width+ampX+kRayonAnneau&&
-                   std::abs(float(q.Y)-y)<.5f*o.Height+ampY+kRayonAnneau)return false;
+                if(!matiere::trip_proche_anneau(z,origine,o.Z,o.Depth))continue;
+                const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
+                if(matiere::trip_gene_anneau(bloc,espace,obstacle_trip::modeExact(o),x,y))return false;
             }
         }
         return true;
@@ -692,7 +693,6 @@ void Partie::apresPasTrip()
     // Si la sphère touche en même temps une autre brique, celle-ci se
     // brise sur place, sans deuxième inversion. Traiter aussi l'atterrissage
     // et le service qui démarrent parfois dans l'épaisseur d'un solide.
-    const matiere::Monde espace{float(m.X),float(m.Y),temps()};
     if(!t.abri&&!s.bServiceDiffere&&!s.bBallStuck&&!trip::horsJeu(e)){
         const auto contacts=[&](const FRicocheyStageData& section,double base,auto& casses,auto& vies){
             if(casses.Num()!=section.Obstacles.Num()||vies.Num()!=casses.Num())return;

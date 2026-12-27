@@ -19,17 +19,27 @@ static_assert(sizeof(Bille)==32 && offsetof(Bille,largeur)==16 && offsetof(Bille
 extern "C" bool trip_casse_bille(const obstacle_trip::Obstacle&,const Monde&,const Bille&,FVector2D&);
 extern "C" bool trip_casse_vitre(const obstacle_trip::Obstacle&,const Monde&,const Vitre&,FVector2D&);
 
-// Chercher une tranche vide dans la section courante, assez loin pour que
-// le dernier bloc ait fini de pousser avant l'arrivée de la boule.
-inline float emplacement(const FRicocheyStageData& section, float plan) {
-    for (float z = plan + 980.f; z <= plan + 1750.f && z + 240.f < section.Span; z += 45.f) {
-        bool libre = true;
-        for (const auto& g : section.Gates)
-            if (z + 220.f > g.Z && z < g.Z + g.Thickness + 120.f) libre = false;
-        for (const auto& o : section.Obstacles)
-            if (z + 170.f > o.Z && z < o.Z + o.Depth + 70.f) libre = false;
-        if (libre) return z;
-    }
-    return -1.f;
+extern "C" bool trip_mur_anneau(float z,float origine,float position,float epaisseur);
+extern "C" bool trip_proche_anneau(float z,float origine,float position,float profondeur);
+extern "C" bool trip_gene_anneau(const obstacle_trip::Obstacle&,const Monde&,int modeExact,float x,float y);
+
+// Les tranches appartiennent à l’hôte. Rust demande chaque profondeur
+// par indice sans recopier la section ni conserver de pointeur.
+struct Section {
+    float plan,longueur,profondeur,vitesse,ruee;
+    int murs,obstacles;
+    bool abri,occupe,multiple;
+};
+struct Intervalle { float z,epaisseur; };
+static_assert(sizeof(Section)==32 && offsetof(Section,murs)==20 && offsetof(Section,abri)==28);
+static_assert(sizeof(Intervalle)==8 && sizeof(Bloc)==12 && taille==3);
+using LireIntervalle=Intervalle (*)(const void*,bool,int);
+extern "C" float trip_emplacement(const trip::Etat&,const Section&,const void*,LireIntervalle);
+extern "C" void trip_grappe(float age,bool droite,bool bas,Bloc (&blocs)[taille]);
+
+inline Intervalle tranche(const void* contexte,bool obstacle,int i) {
+    const auto& s=*static_cast<const FRicocheyStageData*>(contexte);
+    if(obstacle){const auto& o=s.Obstacles[i];return {o.Z,o.Depth};}
+    const auto& g=s.Gates[i];return {g.Z,g.Thickness};
 }
 }

@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: source/ferro/windows/nuanceurs
+          sparse-checkout: source/ferro/windows
       - uses: actions/download-artifact@v4
         with:
           name: controle-intermediaire
@@ -171,6 +171,8 @@ jobs:
           $h = @($vues | Get-FileHash | ForEach-Object { $_.Hash })
           if ($h[1] -ne $h[4]) { throw "La pause garde la trace du réglage précédent" }
           if ($h[0] -eq $h[1] -or $h[1] -eq $h[2]) { throw "Diffusion ou opacité manquante" }
+          python -B source/ferro/windows/parite.py formats Trip/Trip.exe formats
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Contrôler chaque image disponible et mesurer les écarts
         if: always()
         shell: pwsh
@@ -220,6 +222,7 @@ jobs:
             poses/*.png
             verre/*.png
             facettes/*.png
+            formats/*/*.png
             pause-en/*.png
             pause-es/*.png
             pilote/*.png

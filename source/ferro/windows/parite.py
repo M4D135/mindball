@@ -19,22 +19,35 @@ POSES = (
 )
 
 
-def capturer(args):
-    exe = args.jeu.resolve(strict=True)
+def serie(jeu, sortie, poses, largeur, hauteur, avance):
+    exe = jeu.resolve(strict=True)
     if exe.is_dir():
         exe = exe / 'Contents/MacOS/Trip'
     # Les anciens résultats ne doivent jamais combler un trou de cette série.
-    dossier = args.sortie.resolve()
+    dossier = sortie.resolve()
     dossier.mkdir(parents=True, exist_ok=False)
     env = {k: v for k, v in os.environ.items() if not k.startswith(('TRIP_', 'RICOCHEY_'))}
-    env.update(TRIP_LANGUE='fr', TRIP_SECTION='3', TRIP_POSES_AVANCE='110', TRIP_PLEINE='1')
-    subprocess.run([exe, '--poses', dossier, ','.join(POSES), str(args.largeur), str(args.hauteur)],
+    env.update(TRIP_LANGUE='fr', TRIP_SECTION='3', TRIP_POSES_AVANCE=str(avance), TRIP_PLEINE='1')
+    subprocess.run([exe, '--poses', dossier, ','.join(poses), str(largeur), str(hauteur)],
                    check=True, env=env)
-    attendus = {f'{i:02}-{re.sub("[^A-Za-z0-9]", "-", p)}.png' for i, p in enumerate(POSES)}
+    attendus = {f'{i:02}-{re.sub("[^A-Za-z0-9]", "-", p)}.png' for i, p in enumerate(poses)}
     fournis = {p.name for p in dossier.glob('*.png')}
     if attendus != fournis:
         raise ValueError(f'Captures absentes ou inattendues : {sorted(attendus ^ fournis)}')
     print(f'{len(attendus)} captures dans {dossier}')
+    return 0
+
+
+def capturer(args):
+    return serie(args.jeu, args.sortie, POSES, args.largeur, args.hauteur, 110)
+
+
+def formats(args):
+    # La passe à demi-définition lit la profondeur de la passe pleine.
+    # Contrôler les deux axes, les tailles impaires et la position du cadre.
+    args.sortie.mkdir(parents=True, exist_ok=False)
+    for w, h in ((500, 400), (700, 1000), (1501, 733), (1710, 1107)):
+        serie(args.jeu, args.sortie / f'{w}x{h}', ('enfer:3+v2', 'enfer:3+v2+l13'), w, h, 12)
     return 0
 
 
@@ -80,6 +93,10 @@ if __name__ == '__main__':
     c.add_argument('--largeur', type=int, default=1280)
     c.add_argument('--hauteur', type=int, default=720)
     c.set_defaults(executer=capturer)
+    f = commandes.add_parser('formats', help='Contrôler le cadre et la profondeur en quatre tailles.')
+    f.add_argument('jeu', type=Path, help='Trip.app ou Trip.exe')
+    f.add_argument('sortie', type=Path)
+    f.set_defaults(executer=formats)
     m = commandes.add_parser('comparer', help='Requiert Pillow. Retourne 1 au premier écart de pixels.')
     m.add_argument('mac', type=Path)
     m.add_argument('windows', type=Path)

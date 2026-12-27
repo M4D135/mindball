@@ -53,6 +53,13 @@ static void verifierConsignes(){
     assert(ui::toile::encreGrasse(gras+12,0,1,3,true)==50);
     assert(ui::toile::encreGrasse(gras+20,2,1,3,true)==220);
     assert(ui::toile::encreGrasse(gras+12,0,0,1,false)==0);
+    assert(ui::toile::pasLegende(L"chaque choc paie",60.,pas)==478);
+    assert(ui::toile::pasLegende(L"every hit pays",60.,pas)==371);
+    assert(ui::toile::pasLegende(L"cada golpe da premio",60.,pas)==586);
+    assert(ui::toile::pasLegende(L"éclats doublés",60.,pas)==390);
+    for(auto texte:{L"BREATH",L"1/8",L"arc-en-ciel",L"filet",L"flou",L"e\u0301",L"autre ×2"}){
+        assert(!ui::toile::pasLegende(texte,60.,pas)&&pas.empty());
+    }
     verifier(L"Clic ou Espace pour lancer, maintenir pour accélérer",1400);
     verifier(L"Click or press Space to launch, hold to speed up",1308);
     verifier(L"Clic o espacio para lanzar, mantén pulsado para acelerar",1521);

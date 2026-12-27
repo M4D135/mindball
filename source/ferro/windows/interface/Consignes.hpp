@@ -50,6 +50,20 @@ inline int pasConsigne(std::wstring_view texte,double corps,std::vector<int>& pa
     return position;
 }
 
+// Sous un bonus, les phrases en minuscules ont les mêmes avances que
+// les consignes. Pour les noms en capitales, chiffres, ligatures et
+// alphabets non mesurés, conserver le placement du système.
+inline int pasLegende(std::wstring_view texte,double corps,std::vector<int>& pas) {
+    pas.clear();
+    if(texte.find(L"fi")!=texte.npos||texte.find(L"fl")!=texte.npos)return 0;
+    bool lettre=false;
+    for(const auto c:texte){
+        if(c>=L'a'&&c<=L'z')lettre=true;
+        else if(c!=L' '&&c!=L','&&c!=L'.'&&(c<L'à'||c>L'ü'))return 0;
+    }
+    return lettre?pasConsigne(texte,corps,pas):0;
+}
+
 // Le dessin Arial de repli est plus fin et légèrement plus bas et à droite.
 // Reprendre au plus un sous-pixel sur les bords gauche et haut, sans
 // déplacer les origines ni épaissir deux fois les intersections.

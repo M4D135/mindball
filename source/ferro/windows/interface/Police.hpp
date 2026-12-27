@@ -45,19 +45,22 @@ class Police {
     HFONT initiale{};
     TEXTMETRICW mesures{};
     bool titre, arial=false;
-    double consigne, bouton, entete;
+    double consigne, bouton, entete, legende;
     struct Ligne {
         std::wstring texte;
         std::vector<int> pas;
         int largeur=0;
     };
     // ExtTextOut ne rapproche pas les paires de capitales tout seul.
-    // Le centrage et le tracé doivent partager la même avance. Pour les
-    // lignes centrées en minuscules, laisser GDI placer les caractères liés.
+    // Le centrage et le tracé doivent partager la même avance.
     Ligne composer(std::string_view s) const {
         Ligne l{unicode(s)};
         SIZE dim{};
         const auto& u=l.texte;
+        if(arial&&legende>0.){
+            l.largeur=pasLegende(u,legende,l.pas);
+            if(l.largeur>0)return l;
+        }
         if(consigne>0.){
             l.largeur=pasConsigne(u,consigne,l.pas);
             if(l.largeur>0)return l;
@@ -96,7 +99,7 @@ class Police {
 public:
     Police(double taille,bool gras,bool ligne=false,bool centre=false)
         :titre(gras),consigne(ligne&&!gras?taille*N:0.),bouton(centre&&gras?taille*N:0.),
-         entete(ligne&&gras?taille*N:0.){
+         entete(ligne&&gras?taille*N:0.),legende(centre&&!gras?taille*N:0.){
         dc=CreateCompatibleDC(nullptr);
         if(!dc)throw std::runtime_error("Trip : contexte de texte indisponible");
         auto creer=[&](const wchar_t* famille){
@@ -152,7 +155,7 @@ public:
         // gardent le masque d'origine.
         const bool centre=bouton>0.;
         const bool grandTitre=entete>0. && titrePause(u) && !estEtape(u);
-        const double corps=(centre?bouton:grandTitre?entete:consigne)/N;
+        const double corps=(centre?bouton:grandTitre?entete:std::max(consigne,legende))/N;
         const double renfort=arial&&!ligne.pas.empty()?std::clamp((corps-10.)*.1,0.,1.):0.;
         img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){
             const int x0=(i-px)*N, y0=(j-py)*N;

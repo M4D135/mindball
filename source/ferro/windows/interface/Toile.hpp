@@ -89,6 +89,11 @@ struct FDrawCanvas {
         double cx=x*sx*ctx.dpi,cy=y*sy*ctx.dpi;
         ctx.contour({cx-rayon,cy-rayon,2*rayon,2*rayon},rayon,trait,srgb(c));
     }
+    // Si les deux bords du trait traversent le même pixel, limiter la
+    // couverture à la largeur du trait, même quand il passe au centre.
+    static double couvertureTrait(double demi,double distance){
+        return std::min(2*demi,demi+.5-distance);
+    }
     void Line(std::initializer_list<FVector2D> p,FLinearColor c,double e=1.){
         if(p.size()<2)return;
         const auto couleur=srgb(c);
@@ -100,7 +105,7 @@ struct FDrawCanvas {
             ctx.region({std::min(a.X,b.X),std::min(a.Y,b.Y),std::abs(v.X),std::abs(v.Y)},rayon+1,[&](int x,int y){
                 const auto d=FVector2D{x+.5,y+.5}-a;
                 const auto t=std::clamp((d.X*v.X+d.Y*v.Y)/longue,0.,1.);
-                ctx.deposer(x,y,couleur,rayon+.5-(d-v*t).Size());
+                ctx.deposer(x,y,couleur,couvertureTrait(rayon,(d-v*t).Size()));
             });
         }
     }
@@ -134,7 +139,7 @@ struct FDrawCanvas {
                 const double t=(a*lx+b*ly)/(lx*lx+ly*ly);
                 if(!solide&&t<1.)ctx.deposer(i,j,t<.36?melange(ref1,ref2,t/.36):melange(ref2,ref3,(t-.36)/.64),masque);
             }
-            const double bordure=.5+trait*.5-std::abs(d);
+            const double bordure=couvertureTrait(trait*.5,std::abs(d));
             if(bordure>0){
                 const double t=(a*r.w+b*r.h)/(r.w*r.w+r.h*r.h);
                 ctx.deposer(i,j,t<.24?melange(debut,bord,t/.24):t<.68?melange(bord,bas,(t-.24)/.44):melange(bas,finBord,(t-.68)/.32),presence*std::min(1.,bordure));

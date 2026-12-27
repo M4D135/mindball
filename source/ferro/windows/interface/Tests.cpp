@@ -28,6 +28,14 @@ static void verifierAlpha(){
     assert(alpha(50,15)==198);
     image.deposer(1,1,{1,1,1,.5f},.5);
     assert(alpha(1,1)==64);
+    // À demi-pixel d’épaisseur, la même encre se répartit sur une ligne
+    // ou sur deux selon la position du centre.
+    c.Line({{20,23.5},{80,23.5}},{1,1,1,1},.5);
+    assert(alpha(50,22)==0&&alpha(50,23)==128&&alpha(50,24)==0);
+    c.Line({{20,27},{80,27}},{1,1,1,1},.5);
+    assert(alpha(50,26)==64&&alpha(50,27)==64);
+    c.Line({{20,40.5},{80,40.5}},{1,1,1,1},0.);
+    assert(alpha(50,40)==0);
 }
 
 // En 720p, le corps de la pause vaut 20 pixels, à triple définition

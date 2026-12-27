@@ -41,6 +41,22 @@ static void verifierConsignes(){
     assert(retraitTitrePause(L"1/8",24.,true)==0);
     assert(retraitTitrePause(L"REPRENDRE",24.,true)==0);
     assert(retraitTitrePause(L"PAUSE",0.,true)==0);
+    using ui::toile::renfortOutil;
+    using ui::toile::encreOutil;
+    for(auto nom:{L"Carnet",L"Notebook",L"Cuaderno",L"Avertissement",L"Warning",L"Advertencia"}){
+        assert(renfortOutil(nom,19.,true,true)==.25);
+        assert(renfortOutil(nom,13.,true,true)==.125);
+        assert(renfortOutil(nom,10.,true,true)==0.);
+        assert(renfortOutil(nom,19.,false,true)==0.);
+        assert(renfortOutil(nom,19.,true,false)==0.);
+    }
+    for(auto nom:{L"PAUSE",L"1/8",L"REPRENDRE",L"Carnets",L""})
+        assert(renfortOutil(nom,19.,true,true)==0.);
+    assert(encreOutil(0.,1.,.25)==.25);
+    assert(encreOutil(.5,1.,.25)==.625);
+    assert(encreOutil(1.,0.,.25)==1.);
+    assert(encreOutil(.5,.5,.25)==.5);
+    assert(encreOutil(.5,1.,0.)==.5);
     using ui::toile::contrastePause;
     using ui::toile::encrePause;
     assert(contrastePause(L"PAUSA",45.,true,false,1.f)==.50);

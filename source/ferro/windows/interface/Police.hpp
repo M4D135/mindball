@@ -160,8 +160,8 @@ public:
         const double renfort=arial&&!ligne.pas.empty()?std::clamp((corps-10.)*.1,0.,1.):0.;
         const double contraste=pause&&arial&&!ligne.pas.empty()
             ?contrastePause(u,std::max(entete/N,corps),titre,centre,c.A):0.;
-        img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){
-            const int x0=(i-px)*N, y0=(j-py)*N;
+        const double outil=centre?renfortOutil(u,corps,pause,arial):0.;
+        const auto couverture=[&](int x0,int y0){
             const auto* p=lignes+4*(y0*w*N+x0);
             unsigned cumul=0,renforce=0;
             for(int t=0;t<N;++t)for(int r=0;r<N;++r){
@@ -171,10 +171,14 @@ public:
                     ?encreGrasse(q,x0+r,y0+t,w*N,centre)
                     :encreConsigne(q,4*w*N,x0+r+1<w*N,y0+t+1<h*N);
             }
-            if(cumul||renforce){
-                const double couverture=(cumul*(1.-renfort)+renforce*renfort)/(N*N*255);
-                img.deposer(i,j,c,encrePause(couverture,contraste));
-            }
+            return (cumul*(1.-renfort)+renforce*renfort)/(N*N*255);
+        };
+        img.region({double(px),double(py),double(w),double(h)},0,[&](int i,int j){
+            const int x0=(i-px)*N, y0=(j-py)*N;
+            double a=couverture(x0,y0);
+            if(outil>0.&&x0+N<w*N)
+                a=encreOutil(a,couverture(x0+N,y0),outil);
+            if(a>0.)img.deposer(i,j,c,encrePause(a,contraste));
         });
         SelectObject(dc,avant);
         DeleteObject(surface);

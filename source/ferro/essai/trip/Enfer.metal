@@ -2561,18 +2561,20 @@ float3 enferEnvol(float3 regard,float envol,float retour,float temps,float batte
     return float3(.0010f,.0011f,.0013f);                       // la gueule aussi
 }
 
-// ── 6. La boule-lanterne : du verre dépoli, froid, allumé du dedans. ─────────
-// n : normale de la bille, v : du point vers l'œil (y vers le bas). Un globe : clair en haut à gauche,
-// plus dense en bas à droite, et le reflet d'une petite fenêtre. Rien ne dépasse de son contour.
+// ── 6. Acier poli, avec la lumière froide de la lanterne. ───────────────
+// La sphère projette toujours la même lumière autour d'elle. Son reflet
+// suit la direction de vue et le couloir, y compris derrière la vitre.
 float3 enferBoule(float3 jeu,float3 n,float3 v,constant TripU& t){
-    const float coeur=smoothstep(.02f,.80f,saturate(dot(n,v)));
-    const float3 L=normalize(v+float3(-.55f,-.72f,0.f));     // la lueur du dedans est décalée vers le haut
-    const float haut=smoothstep(-.10f,.98f,dot(n,L));
-    float3 c=mix(float3(.22f,.31f,.43f),float3(.72f,.79f,.82f),coeur);
-    c*=mix(float3(.22f,.30f,.42f),float3(1.f),haut);
+    const float3 r=reflect(-v,n);
+    const float bord=1.f-saturate(dot(n,v));
+    const float3 froid=float3(.28f,.73f,1.f);
+    const float horizon=r.y-.13f*r.x;
+    const float ciel=1.f-smoothstep(-.35f,.018f,horizon);
+    const float3 acier=mix(float3(.009f,.019f,.046f),float3(.082f,.16f,.245f),ciel);
     const float3 h=normalize(v+normalize(v+float3(-.95f,-1.15f,0.f)));
-    const float reflet=smoothstep(.978f,.992f,dot(n,h));     // net, petit, immobile sur la bille
-    return mix(c,float3(1.9f,1.95f,1.95f),.88f*reflet)+jeu*.05f;
+    const float reflet=smoothstep(.978f,.995f,dot(n,h));
+    const float3 chant=froid*(bord*bord*.83f+.29f*(1.f-smoothstep(.012f,.056f,abs(horizon+.46f))));
+    return jeu*float3(.88f,.95f,1.f)+acier+chant+float3(.83f,.95f,1.f)*reflet;
 }
 
 // ── 7. Ce qui rôde ───────────────────────────────────────────────────────────

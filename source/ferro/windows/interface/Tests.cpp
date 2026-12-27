@@ -47,6 +47,12 @@ static void verifierConsignes(){
     assert(ui::toile::encreConsigne(masque,8,false,true)==140);
     assert(ui::toile::encreConsigne(masque+4,8,false,true)==180);
     assert(ui::toile::encreConsigne(masque+12,8,false,false)==0);
+    const unsigned char gras[]{50,0,0,0,30,0,0,0,220,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+    assert(ui::toile::encreGrasse(gras,0,0,3,false)==220);
+    assert(ui::toile::encreGrasse(gras,0,0,3,true)==50);
+    assert(ui::toile::encreGrasse(gras+12,0,1,3,true)==50);
+    assert(ui::toile::encreGrasse(gras+20,2,1,3,true)==220);
+    assert(ui::toile::encreGrasse(gras+12,0,0,1,false)==0);
     verifier(L"Clic ou Espace pour lancer, maintenir pour accélérer",1400);
     verifier(L"Click or press Space to launch, hold to speed up",1308);
     verifier(L"Clic o espacio para lanzar, mantén pulsado para acelerar",1521);

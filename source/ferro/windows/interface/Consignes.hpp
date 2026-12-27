@@ -60,6 +60,18 @@ inline unsigned encreConsigne(const unsigned char* p,int pas,bool droite,bool de
     return encre;
 }
 
+// Les capitales grasses d'Arial manquent de poids sur les montants.
+// Garder le centre des boutons. Le titre aligné à gauche grandit vers la
+// marge, sans décaler la fin du mot. Le masque est à triple définition.
+inline unsigned encreGrasse(const unsigned char* p,int x,int y,int largeur,bool centre) {
+    unsigned char encre=*p;
+    if(x+1<largeur)encre=std::max(encre,p[4]);
+    if(centre && x>0)encre=std::max(encre,p[-4]);
+    if(!centre && x+2<largeur)encre=std::max(encre,p[8]);
+    if(y>0)encre=std::max(encre,p[-4*largeur]);
+    return encre;
+}
+
 inline bool estEtape(std::wstring_view texte) {
     if(texte.size()==3)return texte[0]>=L'1' && texte[0]<=L'8' && texte.substr(1)==L"/8";
     return texte.size()==9 && texte[6]>=L'1' && texte[6]<=L'8'

@@ -101,7 +101,7 @@ struct Cibles {
         MTLPixelFormat f = MTLPixelFormatRGBA16Float;
         MTLTextureUsage u = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
         bool mips = false;
-        if (i == Halo) { w = std::max<NSUInteger>(1, w / 4); h = std::max<NSUInteger>(1, h / 4); u = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead; }
+        if (i == Halo) { w = coteHalo(w); h = coteHalo(h); u = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead; }
         if (i == Presences || i == PresencesZ || i == Reflet || i == RefletZ) { w = moitie(w); h = moitie(h); }
         if (i == MultiZ || i == SceneZ || i == RefletZ) f = MTLPixelFormatDepth32Float;
         if (i == PresencesZ) f = MTLPixelFormatR32Float;

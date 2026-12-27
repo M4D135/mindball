@@ -44,6 +44,10 @@ inline Taille plafonner(unsigned long largeur, unsigned long hauteur, bool plein
     return {pair(largeur), pair(hauteur)};
 }
 
+// Le filtre de Composition.metal mesure ses distances en pixels du halo.
+// Une même grille garde aux reflets leur largeur sur les deux moteurs.
+constexpr unsigned long coteHalo(unsigned long scene) { return std::max(1ul, scene / 4); }
+
 // En Enfer, une fois la nuit installée partout, le sol est noir et ne reflète plus rien : inutile de
 // dessiner son miroir. Il revient dès qu'un raté lance un front vers un niveau plus bas que 1.
 inline bool solNoir(const trip::Etat& e, bool confort) {

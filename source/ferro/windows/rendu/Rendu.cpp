@@ -321,7 +321,8 @@ struct Rendu::Interne {
         }
         reflet=cible(w/2,h/2,hdr,true);refletZ=cible(w/2,h/2,DXGI_FORMAT_R32_TYPELESS);
         air=cible(w,h);copie=cible(w,h);brume=cible(w/2,h/2);distance=cible(w/2,h/2,DXGI_FORMAT_R32_FLOAT);
-        lum=cible(w/2,h/2,hdr,false,true);hud=cible(x,y,bgra);
+        lum=cible(imagetrip::coteHalo(w),imagetrip::coteHalo(h),hdr,false,true);
+        hud=cible(x,y,bgra);
     }
     void constante(bool fragment,unsigned i,const auto& u){
         const unsigned n=(sizeof(u)+15u)&~15u;
@@ -532,7 +533,8 @@ struct Rendu::Interne {
         delier();
         ctx->CSSetShader(halo.Get(),nullptr,0);ctx->CSSetShaderResources(0,1,&finale);
         ctx->CSSetUnorderedAccessViews(1,1,lum.calcul.GetAddressOf(),nullptr);
-        ctx->CSSetSamplers(0,1,filtres[0].GetAddressOf());ctx->Dispatch((w/2+7)/8,(h/2+7)/8,1);
+        ctx->CSSetSamplers(0,1,filtres[0].GetAddressOf());
+        ctx->Dispatch((imagetrip::coteHalo(w)+7)/8,(imagetrip::coteHalo(h)+7)/8,1);
         Lecture* nul=nullptr;ID3D11UnorderedAccessView* vide=nullptr;
         ctx->CSSetShaderResources(0,1,&nul);ctx->CSSetUnorderedAccessViews(1,1,&vide,nullptr);ctx->CSSetShader(nullptr,nullptr,0);
         const auto reglage=optiqueecran::construire(sc,jeu,effets,confort,tempo,phase,

@@ -59,6 +59,7 @@ int main(int argc, char**) {
                             tailleTemporaire+=t.allocatedSize;
                         }else assert(c.tas[i]&&t.storageMode==MTLStorageModePrivate);
                     }
+                    assert(jeu.t[C::Halo].width==m.largeur/4 && jeu.t[C::Halo].height==m.hauteur/4);
                     auto cmd=[file commandBuffer];
                     auto p=[MTLRenderPassDescriptor renderPassDescriptor];
                     auto a=p.colorAttachments[0];

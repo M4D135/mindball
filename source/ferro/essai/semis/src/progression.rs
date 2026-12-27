@@ -8,6 +8,7 @@ pub mod conduite;
 pub mod echange;
 pub mod envol;
 pub mod objets;
+pub mod perception;
 
 pub(crate) const AUCUN: i32 = 0;
 const PRISME: i32 = 1;

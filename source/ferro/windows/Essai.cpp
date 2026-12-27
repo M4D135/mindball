@@ -17,6 +17,12 @@
 #include <cstring>
 #include <iostream>
 
+// Halo HDR à 320 × 180 pour une scène 720p. Couvrir les tailles impaires
+// et les très petites fenêtres sans réserver de surface vide.
+static_assert(imagetrip::coteHalo(1280)==320 && imagetrip::coteHalo(720)==180);
+static_assert(imagetrip::coteHalo(1501)==375 && imagetrip::coteHalo(733)==183);
+static_assert(imagetrip::coteHalo(3)==1 && imagetrip::coteHalo(1)==1);
+
 // Boule supplémentaire dirigée vers chaque jumelle de Prisme. Une cloison
 // entre le joueur et la boule doit toujours bloquer le renvoi.
 static void verifierVitresTrip(){

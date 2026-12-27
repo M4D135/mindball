@@ -1,4 +1,4 @@
-name: Trip 0.4.28 build 52 sur Mac et Windows
+name: Trip 0.4.29 build 53 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -213,7 +213,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.28-build52
+          name: Trip-Windows-x64-0.4.29-build53
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -451,6 +451,7 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
+          $duel = $false
           foreach ($serie in 'poses', 'formats') {
             $standard = $serie -eq 'poses'
             $reference = if ($standard) { 'images-mac' } else { 'formats-metal' }
@@ -479,8 +480,17 @@ jobs:
                 }
               }
               $moyenne = [Math]::Round($somme / (3 * $mac.Width * $mac.Height),4)
+              # Le halo au mauvais format décalait la lumière du plastron sur
+              # plus de 3 % de cette image. Garder une marge pour le matériel.
+              if ($standard -and $nom -eq '04-prisme-4-g0-4.png') {
+                $duel = $true
+                if ($visible * 100 -gt $mac.Width * $mac.Height) {
+                  throw "Duel, plus de 1 % des pixels divergent de plus de huit niveaux sur un canal"
+                }
+              }
               $mac.Dispose()
               $win.Dispose()
               Write-Host "$nom $diff pixels différents, $visible à plus de huit niveaux, écart absolu moyen $moyenne/255"
             }
           }
+          if (!$duel) { throw "Image du duel absente" }

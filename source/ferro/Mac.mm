@@ -3770,7 +3770,11 @@ struct PorteGPU {
                 auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:NO];
                 d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
                 sceneHDR=[self.device newTextureWithDescriptor:d];
+#ifdef RICOCHEY_TRIP
+                d.width=imagetrip::coteHalo(w);d.height=imagetrip::coteHalo(h);
+#else
                 d.width=std::max<NSUInteger>(1,w/4);d.height=std::max<NSUInteger>(1,h/4);
+#endif
                 d.usage=MTLTextureUsageShaderWrite|MTLTextureUsageShaderRead;
                 haloHDR=[self.device newTextureWithDescriptor:d];
                 bitume::verifier(sceneHDR&&haloHDR,"Surfaces HDR indisponibles");

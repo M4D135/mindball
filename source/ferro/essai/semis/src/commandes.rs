@@ -603,3 +603,45 @@ mod tests {
         assert!(j.temps > 165.19 && j.temps < 165.21);
     }
 }
+
+/// Un appui entre deux pas vaut un seul déplacement. Les touches encore
+/// tenues priment sur leur axe. Deux directions opposées se neutralisent
+/// sans rendre la main à une ancienne position de souris.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_fleches(tenues: u8, appuis: u8) -> u8 {
+    const HORIZONTALE: u8 = 0b0011;
+    const VERTICALE: u8 = 0b1100;
+    let axe = |masque: u8| {
+        if tenues & masque != 0 {
+            tenues & masque
+        } else {
+            appuis & masque
+        }
+    };
+    axe(HORIZONTALE) | axe(VERTICALE)
+}
+
+#[cfg(test)]
+mod fleches {
+    use super::trip_fleches;
+
+    #[test]
+    fn appui_bref_sans_maintien() {
+        assert_eq!(trip_fleches(0, 1), 1);
+        assert_eq!(trip_fleches(0, 0b1111), 0b1111);
+        assert_eq!(trip_fleches(0, 0b1111_0000), 0);
+    }
+
+    #[test]
+    fn maintien_prime_sur_son_axe_seulement() {
+        assert_eq!(trip_fleches(2, 1), 2);
+        assert_eq!(trip_fleches(1, 4), 1 | 4);
+        assert_eq!(trip_fleches(3, 0), 3);
+    }
+
+    #[test]
+    fn appuis_opposes_brefs_restent_presents() {
+        assert_eq!(trip_fleches(0, 1 | 2), 1 | 2);
+        assert_eq!(trip_fleches(0, 4 | 8), 4 | 8);
+    }
+}

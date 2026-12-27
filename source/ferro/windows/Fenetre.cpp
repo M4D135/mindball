@@ -146,7 +146,7 @@ class Application {
         } else if(g.nouveauMenu)retour();
         else if(g.nouveauA&&boucle.passerOuverture())gestes.proteger();
         else {
-            if(g.visee)m.pad=true;
+            if(g.visee)m.stick();
             m.axe=g.axe;m.boutonsPad(g.avance,g.turbo,g.service);
         }
     }
@@ -176,13 +176,12 @@ class Application {
             if(k>=VK_NUMPAD1&&k<=VK_NUMPAD3)boucle.appeler(k-VK_NUMPAD0);
             if(k==VK_SPACE&&boucle.passerOuverture())return;
             if(k==VK_SPACE||k=='Q')m.lance=true;
-            if(k>=VK_LEFT&&k<=VK_DOWN)m.fleche();
         }
         switch(k){
-            case VK_LEFT:m.gauche=tenue;break;
-            case VK_RIGHT:m.droite=tenue;break;
-            case VK_UP:m.haut=tenue;break;
-            case VK_DOWN:m.bas=tenue;break;
+            case VK_LEFT:m.gauche=tenue;if(tenue)m.fleche(jeutrip::Fleches::Gauche);break;
+            case VK_RIGHT:m.droite=tenue;if(tenue)m.fleche(jeutrip::Fleches::Droite);break;
+            case VK_UP:m.haut=tenue;if(tenue)m.fleche(jeutrip::Fleches::Haut);break;
+            case VK_DOWN:m.bas=tenue;if(tenue)m.fleche(jeutrip::Fleches::Bas);break;
             case VK_SPACE:m.espace=tenue;break;
             case 'Q':m.q=tenue;break;
             case 'S':m.s=tenue;break;

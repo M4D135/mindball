@@ -494,7 +494,7 @@ int main(int argc,char** argv){
         commandes.axe={1.,0.};
         for(int i=0;i<24;++i)assert(commandes.entree().PaddleX>0);
         commandes.boutonsPad(true,true,true);
-        commandes.fleche();commandes.gauche=true;
+        commandes.fleche(jeutrip::Fleches::Gauche);commandes.gauche=true;
         const auto gauche=commandes.entree();
         assert(gauche.PaddleX<0&&gauche.bLaunch&&gauche.bBoost&&gauche.bAdvance);
         commandes.gauche=false;
@@ -502,6 +502,32 @@ int main(int argc,char** argv){
         assert(!repos.bPaddleAbsolute&&repos.PaddleX==0&&!repos.bLaunch);
         commandes.axe={-.45,0.};commandes.pad=true;
         assert(commandes.entree().PaddleX<0);
+    }
+    // La fenêtre peut livrer les deux événements avant le prochain pas.
+    {
+        using F=jeutrip::Fleches;
+        Main m;
+        m.position(.25,.5);
+        m.fleche(F::Droite);
+        m.fleche(F::Haut);
+        m.boutonsPad(true,false,true);
+        const auto bref=m.entree();
+        assert(bref.PaddleX>0&&bref.PaddleY>0&&bref.bLaunch&&bref.bAdvance);
+        const auto repos=m.entree();
+        assert(!repos.bPaddleAbsolute&&repos.PaddleX==0&&repos.PaddleY==0&&!repos.bLaunch);
+        m.fleche(F::Gauche);m.droite=true;
+        assert(m.entree().PaddleX>0&&m.entree().PaddleX>0);
+        m.droite=false;
+        assert(m.entree().PaddleX==0);
+        m.fleche(F::Bas);m.position(.75,.5);
+        assert(m.entree().bPaddleAbsolute);
+        m.fleche(F::Gauche);m.fleche(F::Droite);
+        const auto annule=m.entree();
+        assert(!annule.bPaddleAbsolute&&annule.PaddleX==0);
+        m.fleche(F::Haut);m.relacher();
+        assert(m.entree().PaddleY==0);
+        m.fleche(F::Droite);m.stick();m.pad=false;
+        assert(m.entree().PaddleX==0);
     }
     // Souris à deux boutons, relâchements dans les deux ordres, perte de capture.
     for(bool principal:{false,true}) {

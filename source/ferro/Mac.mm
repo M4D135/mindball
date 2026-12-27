@@ -162,6 +162,7 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
     if(!p)throw std::runtime_error(error.localizedDescription.UTF8String);
     return p;
 }
+#include "essai/trip/Fleches.hpp"
 #ifdef RICOCHEY_TRIP
 // Image des trips : tampon envoyé aux nuanceurs, chargement de leurs fichiers.
 #include "essai/trip/ImageTrip.hpp"
@@ -515,6 +516,7 @@ struct PorteGPU {
     unsigned jugeesTrip,tardivesTrip,lentesTrip; // fenêtre cachée des essais
     double chargeeTrip;                // heure de la dernière texture lue sur le disque
     BOOL departSonTrip;                // une partie est lancée, son ouverture attend la première image qui avance
+    jeutrip::Fleches appuisTrip;
     bool viseeRelativeTrip;             // la vitre reste en place jusqu'au prochain geste de souris
     journal::Cause entreeTrip;         // qui a agi en dernier : la cause d'une pause, pour le journal de séance
     int flecheTrip;                    // la flèche de la souris : 0 visible, 1 cachée sauf au bouton de pause, 2 cachée
@@ -1276,7 +1278,7 @@ struct PorteGPU {
 }
 -(void)mettreSouris:(NSEvent*)e{
 #ifdef RICOCHEY_TRIP
-    if(partie.enTrip()&&etat.ecran==ui::Ecran::Jeu)viseeRelativeTrip=false;
+    if(partie.enTrip()&&etat.ecran==ui::Ecran::Jeu){viseeRelativeTrip=false;appuisTrip.annuler();}
 #endif
 #ifdef RICOCHEY_VIRAGES_LOCAL
     if(virages)virages->stick=false;
@@ -1407,6 +1409,9 @@ struct PorteGPU {
 #endif
 #endif
     avance=boost=lance=avanceTouche=boostTouche=left=right=haut=bas=NO;
+#ifdef RICOCHEY_TRIP
+    appuisTrip.annuler();
+#endif
 }
 -(void)routerManette:(EntreePadMac)p active:(BOOL)active {
     using E=ui::Ecran;using A=ui::Action;
@@ -1500,6 +1505,7 @@ struct PorteGPU {
 #endif
         if(visee)manetteActive=YES;
 #ifdef RICOCHEY_TRIP
+        if(visee)appuisTrip.annuler();
         manetteAvance=(p.avanceBis&&!retenirAvancePad)||(p.a&&!retenirA);
         manetteBoost=(p.boostBis&&!retenirBoostPad)||(p.b&&!retenirB);
 #else
@@ -2109,7 +2115,15 @@ struct PorteGPU {
 #endif
     // Le premier geste du stick après une flèche repart du neutre,
     // sans reprendre le mouvement laissé en mémoire avant le clavier.
-    const auto fleche=[&]{manetteActive=NO;lisse={};};
+    using F=jeutrip::Fleches;
+    const auto fleche=[&](F::Sens sens){
+        manetteActive=NO;lisse={};
+#ifdef RICOCHEY_TRIP
+        if(partie.enTrip())appuisTrip.noter(sens);
+#else
+        (void)sens;
+#endif
+    };
     switch(e.keyCode){
         case 48: // Tab / Maj+Tab, uniquement dans les écrans de commande.
             if(!e.isARepeat)menu.tabuler(etat.ecran,mod&NSEventModifierFlagShift?-1:1,etat.vol);
@@ -2136,19 +2150,19 @@ struct PorteGPU {
             break;
         case 123:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(-1);}
-            else if(etat.ecran==E::Jeu){left=YES;fleche();}
+            else if(etat.ecran==E::Jeu){left=YES;fleche(F::Gauche);}
             break;
         case 124:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(1);}
-            else if(etat.ecran==E::Jeu){right=YES;fleche();}
+            else if(etat.ecran==E::Jeu){right=YES;fleche(F::Droite);}
             break;
         case 125:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(1);}
-            else if(etat.ecran==E::Jeu){bas=YES;fleche();}
+            else if(etat.ecran==E::Jeu){bas=YES;fleche(F::Bas);}
             break;
         case 126:
             if(etat.ecran==E::Titre){menu.effacerFocus();etat.orienterVol(-1);}
-            else if(etat.ecran==E::Jeu){haut=YES;fleche();}
+            else if(etat.ecran==E::Jeu){haut=YES;fleche(F::Haut);}
             break;
         default: {
             auto k=e.charactersIgnoringModifiers.lowercaseString;
@@ -3392,16 +3406,21 @@ struct PorteGPU {
                 else {
                     using Pad=FRicocheyGamepadControls;
                     const float sensibilite=FRicocheyUserSettings::Sensitivity;
+                    using F=jeutrip::Fleches;
+                    auto direction=F::masque(left,right,haut,bas);
 #ifdef RICOCHEY_TRIP
-                    if(partie.enTrip()&&(manetteActive||left||right||haut||bas))viseeRelativeTrip=true;
+                    if(partie.enTrip()){
+                        direction=appuisTrip.lire(direction);
+                        if(manetteActive||direction)viseeRelativeTrip=true;
+                    }
 #endif
                     if(manetteActive){
                         lisse=Pad::SmoothStick(lisse,Pad::ShapeStick(brut),1.f/120);
                         in.PaddleX=lisse.X*Pad::MovementGain*sensibilite;
                         in.PaddleY=lisse.Y*Pad::MovementGain*sensibilite;
-                    }else if(left||right||haut||bas){
-                        in.PaddleX=(int(right)-int(left))*sensibilite;
-                        in.PaddleY=(int(haut)-int(bas))*sensibilite;
+                    }else if(direction){
+                        in.PaddleX=F::x(direction)*sensibilite;
+                        in.PaddleY=F::y(direction)*sensibilite;
                     }
 #ifdef RICOCHEY_TRIP
                     else if(!partie.enTrip()||!viseeRelativeTrip)

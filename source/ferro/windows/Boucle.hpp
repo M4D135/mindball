@@ -5,6 +5,7 @@
 #include "../Son.hpp"
 #include "../essai/trip/Avertissement.hpp"
 #include "../essai/trip/RelaisSon.hpp"
+#include "../essai/trip/Fleches.hpp"
 #include "interface/Hud.hpp"
 #include "RicocheyGamepadControls.h"
 #include "RicocheyUserSettings.h"
@@ -35,6 +36,8 @@ struct Options {
     }
 };
 struct Main {
+    using F=jeutrip::Fleches;
+    F appuis;
     double x=.5,y=.5;
     FVector2D axe{},lisse{};
     bool pad=false,gauche=false,droite=false,haut=false,bas=false;
@@ -42,8 +45,9 @@ struct Main {
     bool espace=false,q=false,s=false,clic=false,clicDroit=false,manette=false,turbo=false,lance=false;
     // Après le clavier, un nouveau geste du stick repart du neutre.
     // Ne pas effacer l'impulsion de service ni les boutons encore tenus.
-    void fleche(){pad=false;lisse={};}
-    void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};}
+    void fleche(F::Sens sens){pad=false;lisse={};appuis.noter(sens);}
+    void stick(){pad=true;appuis.annuler();}
+    void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};appuis.annuler();}
     // Un bouton déjà tenu au retour de pause ne doit pas se réarmer.
     void boutonsRestants(bool principal,bool secondaire) {
         clic=clic&&principal;
@@ -59,13 +63,14 @@ struct Main {
         const auto sensibilite=FRicocheyUserSettings::Sensitivity;
         // Sans nouvelle visée, garder la vitre là où la main l'a laissée.
         // Une ancienne position de souris n'est plus une cible.
-        if(pad||gauche||droite||haut||bas)viseeRelative=true;
+        const auto direction=appuis.lire(F::masque(gauche,droite,haut,bas));
+        if(pad||direction)viseeRelative=true;
         if(pad) {
             using P=FRicocheyGamepadControls;
             lisse=P::SmoothStick(lisse,P::ShapeStick(axe),1.f/120);
             in.PaddleX=lisse.X*P::MovementGain*sensibilite;in.PaddleY=lisse.Y*P::MovementGain*sensibilite;
-        } else if(gauche||droite||haut||bas) {
-            in.PaddleX=(int(droite)-int(gauche))*sensibilite;in.PaddleY=(int(haut)-int(bas))*sensibilite;
+        } else if(direction) {
+            in.PaddleX=F::x(direction)*sensibilite;in.PaddleY=F::y(direction)*sensibilite;
         } else if(!viseeRelative)Partie::souris(in,x,y,1.,1.);
         in.bAdvance=espace||q||clic||manette;
         in.bBoost=s||clicDroit||turbo;

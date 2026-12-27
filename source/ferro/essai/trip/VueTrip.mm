@@ -705,6 +705,26 @@ static NSCursor* flecheVide(){
         dire("quatre retards serrés : une marche de moins, 15 % de pixels au plus, l'affichage ne bouge pas",part<1.&&part>=.85&&bouton);
         dire("quatre secondes calmes : retour au plafond",CGSizeEqualToSize(imageTrip,haute));
     }
+    // Appui et relâchement entre deux images. Ne consommer le geste qu'une fois,
+    // même si une image contient plusieurs pas de simulation.
+    {
+        robotEssai=NO;
+        [self mouseMoved:souris(NSEventTypeMouseMoved,.5,.5)];tourner(.05);
+        const auto& s=partie.etat();
+        const auto centre=s.Paddle;
+        touche(124,@"\uf703");tourner(1./60.);
+        const auto pas=s.Paddle.X-centre.X;
+        tourner(.1);
+        dire("un appui bref à droite déplace la vitre une seule fois",pas>0.&&s.Paddle.X==centre.X+pas&&s.bBallStuck);
+        touche(123,@"\uf702");touche(126,@"\uf700");tourner(.05);
+        dire("deux appuis brefs sur les deux axes donnent une diagonale",std::abs(s.Paddle.X-centre.X)<1.e-6&&std::abs(s.Paddle.Y-centre.Y-pas)<1.e-6);
+        touche(125,@"\uf701");tourner(.05);
+        dire("les quatre directions ramènent la vitre au centre",std::abs(s.Paddle.Y-centre.Y)<1.e-6);
+        touche(124,@"\uf703");touche(53,@"\x1b");touche(53,@"\x1b");tourner(.05);
+        dire("la pause efface une flèche en attente",etat.ecran==E::Jeu&&std::abs(s.Paddle.X-centre.X)<1.e-6);
+        touche(123,@"\uf702");[self mouseMoved:souris(NSEventTypeMouseMoved,.75,.5)];tourner(.05);
+        dire("un geste de souris annule la flèche en attente",std::abs(s.Paddle.X-.5)<1.e-6);
+    }
     printf("touches : %d échec%s, %d photos\n",echecs,echecs>1?"s":"",photo);
     return echecs?5:0;
 }

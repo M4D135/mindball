@@ -35,7 +35,18 @@ fn preparer(cibles: &mut [Cible; NB_CIBLES], p: &PasButin) -> bool {
         ..
     } = *p;
     let mut genre_present = false;
-    for c in cibles.iter_mut() {
+    // Les cadeaux prennent la première place libre. Vérifier la queue
+    // du tableau à chaque pas, car une animation peut encore l'occuper.
+    let mut fin = cibles.len();
+    while fin >= 4
+        && cibles[fin - 4..fin]
+            .iter()
+            .fold(0, |genres, c| genres | c.genre)
+            == 0
+    {
+        fin -= 4;
+    }
+    for c in &mut cibles[..fin] {
         if !vive(c) {
             genre_present |= c.genre != 0;
             continue;
@@ -423,6 +434,53 @@ mod tests_pas_butin {
             boule_arrive: false,
             plus_rien: false,
             attire: false,
+        }
+    }
+
+    #[test]
+    fn une_case_peut_reapparaitre_a_toute_position() {
+        let p = pas();
+        let mut cibles = [cible(0); NB_CIBLES];
+        for i in 0..NB_CIBLES {
+            assert!(!super::preparer(&mut cibles, &p));
+            cibles[i] = Cible {
+                z: 200.0,
+                ..cible(super::CHARME)
+            };
+            assert!(super::preparer(&mut cibles, &p));
+            assert_eq!(cibles[i].vz, -130.0);
+            cibles[i].genre = 0;
+        }
+    }
+
+    #[test]
+    fn deux_charmes_separes_par_des_cases_vides() {
+        let mut cibles = [cible(0); NB_CIBLES];
+        for i in [0, NB_CIBLES - 1] {
+            cibles[i] = Cible {
+                z: 200.0,
+                ..cible(super::CHARME)
+            };
+        }
+        assert!(super::preparer(&mut cibles, &pas()));
+        assert_eq!(cibles[0].vz, -130.0);
+        assert_eq!(cibles[NB_CIBLES - 1].vz, -130.0);
+    }
+
+    #[test]
+    fn seule_une_animation_terminale_impose_encore_le_cycle() {
+        let mut p = pas();
+        p.plus_rien = true;
+        for mort in [0.0, 0.1] {
+            let mut cibles = [cible(0); NB_CIBLES];
+            let fin = NB_CIBLES - 1;
+            cibles[0] = cible(1);
+            cibles[fin] = Cible { mort, ..cible(2) };
+            assert!(super::preparer(&mut cibles, &p));
+            assert_eq!(cibles[0].genre, 0);
+            assert_eq!(cibles[fin].genre, 2);
+            cibles[fin].genre = 0;
+            assert!(!super::preparer(&mut cibles, &p));
         }
     }
 

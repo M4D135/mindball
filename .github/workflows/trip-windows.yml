@@ -286,6 +286,18 @@ jobs:
           path: ${{ runner.temp }}/images-mac/*.png
           retention-days: 1
           if-no-files-found: error
+      - name: Vérifier les fenêtres paires et impaires sur Metal
+        env:
+          CFFIXED_USER_HOME: ${{ runner.temp }}/profil-formats
+        run: |
+          mkdir -p "$CFFIXED_USER_HOME"
+          python3 -B source/ferro/windows/parite.py formats "$RUNNER_TEMP/mac/Trip.app" "$RUNNER_TEMP/formats-metal"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formats-metal
+          path: ${{ runner.temp }}/formats-metal/*/*.png
+          retention-days: 1
+          if-no-files-found: error
       # La galerie reprend le binaire testé sur cette même machine Metal.
       - uses: actions/checkout@v4
         with:
@@ -425,16 +437,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: vues-direct3d
+      - uses: actions/download-artifact@v4
+        with:
+          name: formats-metal
+          path: formats-metal
       - name: Comparer les pixels entre les deux cartes
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
-          if (@(Get-ChildItem 'poses/*.png').Count -ne 5) { throw "Série Direct3D incomplète" }
-          if (@(Get-ChildItem 'images-mac/*.png').Count -ne 5) { throw "Série Metal incomplète" }
-          if ((Test-Path images-mac) -and (Test-Path poses)) {
-            foreach ($f in Get-ChildItem 'poses/*.png') {
+          foreach ($serie in 'poses', 'formats') {
+            $standard = $serie -eq 'poses'
+            $reference = if ($standard) { 'images-mac' } else { 'formats-metal' }
+            $nombre = if ($standard) { 5 } else { 10 }
+            $captures = @(Get-ChildItem -Path $serie -Filter '*.png' -File -Recurse)
+            if ($captures.Count -ne $nombre) { throw "Série Direct3D incomplète dans $serie" }
+            if (@(Get-ChildItem -Path $reference -Filter '*.png' -File -Recurse).Count -ne $nombre) { throw "Série Metal incomplète dans $reference" }
+            foreach ($f in $captures) {
+              $nom = if ($standard) { $f.Name } else { "$($f.Directory.Name)/$($f.Name)" }
               $win = [System.Drawing.Bitmap]::new($f.FullName)
-              $mac = [System.Drawing.Bitmap]::new((Resolve-Path "images-mac/$($f.Name)").Path)
+              $mac = [System.Drawing.Bitmap]::new((Resolve-Path "$reference/$nom").Path)
+              if ($win.Width -ne $mac.Width -or $win.Height -ne $mac.Height) { throw "Dimensions incompatibles pour $nom" }
               $diff = 0
               [long]$somme = 0
               $visible = 0
@@ -453,6 +475,6 @@ jobs:
               $moyenne = [Math]::Round($somme / (3 * $mac.Width * $mac.Height),4)
               $mac.Dispose()
               $win.Dispose()
-              Write-Host "$($f.Name) $diff pixels différents, $visible à plus de huit niveaux, écart absolu moyen $moyenne/255"
+              Write-Host "$nom $diff pixels différents, $visible à plus de huit niveaux, écart absolu moyen $moyenne/255"
             }
           }

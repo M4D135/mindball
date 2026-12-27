@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import struct
 import subprocess
 from pathlib import Path
 
@@ -34,6 +35,15 @@ def serie(jeu, sortie, poses, largeur, hauteur, avance):
     fournis = {p.name for p in dossier.glob('*.png')}
     if attendus != fournis:
         raise ValueError(f'Captures absentes ou inattendues : {sorted(attendus ^ fournis)}')
+    # Le contrôle de taille ne doit pas nécessiter Pillow sur les hôtes du jeu.
+    for nom in sorted(fournis):
+        with (dossier / nom).open('rb') as image:
+            entete = image.read(24)
+        if len(entete) != 24 or entete[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR':
+            raise ValueError(f'En-tête PNG absent ou tronqué dans {nom}')
+        w, h = struct.unpack_from('>II', entete, 16)
+        if (w, h) != (largeur, hauteur):
+            raise ValueError(f'{nom} mesure {w} × {h}, attendu {largeur} × {hauteur}')
     print(f'{len(attendus)} captures dans {dossier}')
     return 0
 
@@ -44,9 +54,9 @@ def capturer(args):
 
 def formats(args):
     # La passe à demi-définition lit la profondeur de la passe pleine.
-    # Contrôler les deux axes, les tailles impaires et la position du cadre.
+    # Tester aussi une seule dimension impaire, en paysage puis en portrait.
     args.sortie.mkdir(parents=True, exist_ok=False)
-    for w, h in ((500, 400), (700, 1000), (1501, 733), (1710, 1107)):
+    for w, h in ((500, 400), (700, 1000), (1501, 733), (1710, 1107), (1107, 1710)):
         serie(args.jeu, args.sortie / f'{w}x{h}', ('enfer:3+v2', 'enfer:3+v2+l13'), w, h, 12)
     return 0
 

@@ -89,6 +89,10 @@ try {
 
 La pause affiche les libellés complets du jeu préparés sur Mac. Les 42 lignes en français, anglais et espagnol proviennent de `panneauTrip` et de la toile portable. L’outil `interface/Imprimer.cpp` visite les huit étapes, les deux états de Confort et les deux orientations. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
 
+La préparation mesure également la répartition de l’encre de chaque libellé aux corps entiers de 5 à 36 pixels, jusqu’à 72 pour le titre. Deux octets signés par corps donnent les corrections horizontale et verticale en soixante-quatrièmes de pixel. Le format `RTP2` conserve le masque complet à haute définition et ses dimensions. Les tailles fractionnaires et les corps sans correction passent par le filtre continu. Les masques de mesure ne sont pas embarqués.
+
+Le dessin du verre est assuré par `essai/semis/src/verre.rs`. L’hôte transmet un rectangle en pixels physiques, les couleurs sRGB et les paramètres du bouton par appel. La teinte verticale est calculée une fois par rangée, le reflet oblique et la couverture de la tranche restent évalués au centre de chaque pixel. La sélection, le focus et le calcul des zones de clic restent dans l’hôte. Le paquet Mac conserve sa composition CoreText et élimine les données propres à Windows lors de l’édition de liens.
+
 Après une modification des libellés, sur un Mac avec le jeu déjà construit, depuis `source/ferro`, régénérer les masques avec la commande suivante. Le premier chemin désigne le dossier de construction contenant `obj` et `semis`.
 
 ```sh

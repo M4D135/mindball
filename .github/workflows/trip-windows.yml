@@ -1,4 +1,4 @@
-name: Trip 0.4.31 build 55 sur Mac et Windows
+name: Trip 0.4.32 build 56 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -217,7 +217,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.31-build55
+          name: Trip-Windows-x64-0.4.32-build56
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -274,16 +274,23 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           codesign --verify --strict --deep mac/Trip.app
-          ditto -c -k --norsrc --keepParent mac/Trip.app Trip-Mac-0.4.31.zip
-          ditto -x -k Trip-Mac-0.4.31.zip controle-mac
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          masques = Path(os.environ["GITHUB_WORKSPACE"]) / "source/ferro/essai/semis/src/pause/libelles.bin"
+          if masques.read_bytes() in Path("mac/Trip.app/Contents/MacOS/Trip").read_bytes():
+              raise SystemExit("Le paquet Mac contient les masques de texte Windows")
+          PYTHON
+          ditto -c -k --norsrc --keepParent mac/Trip.app Trip-Mac-0.4.32.zip
+          ditto -x -k Trip-Mac-0.4.32.zip controle-mac
           codesign --verify --strict --deep controle-mac/Trip.app
           diff -rq mac/Trip.app controle-mac/Trip.app
-          shasum -a 256 Trip-Mac-0.4.31.zip > Trip-Mac.sha256
+          shasum -a 256 Trip-Mac-0.4.32.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Mac-arm64-0.4.31-build55
+          name: Trip-Mac-arm64-0.4.32-build56
           path: |
-            ${{ runner.temp }}/Trip-Mac-0.4.31.zip
+            ${{ runner.temp }}/Trip-Mac-0.4.32.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error

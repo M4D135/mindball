@@ -55,7 +55,9 @@ commit="$(git -C "$f" rev-parse --short=7 HEAD 2>/dev/null || echo inconnu)"
 objets+=("$obj/Version.o")
 for l in ${lances[@]+"${lances[@]}"}; do wait "$l"; done
 # -S : aucun chemin de l'ordinateur qui construit ne reste dans le programme.
-xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S "${objets[@]}" "$semis/libsemis.a" \
+# Écarter les fonctions et données de l’hôte Windows, en particulier le
+# lettrage de pause. Le Mac utilise sa propre composition CoreText.
+xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S,-dead_strip "${objets[@]}" "$semis/libsemis.a" \
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox \
     -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/$nom"
 r="$app/Resources"
@@ -84,8 +86,8 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>$nom</string>
 <key>CFBundleIconFile</key><string>Ricochey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.31</string>
-<key>CFBundleVersion</key><string>55</string>
+<key>CFBundleShortVersionString</key><string>0.4.32</string>
+<key>CFBundleVersion</key><string>56</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

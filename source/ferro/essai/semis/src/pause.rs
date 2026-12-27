@@ -14,6 +14,7 @@ struct Ligne<'a> {
     avance: f64,
     haut: f64,
     bas: f64,
+    ancrages: &'a [u8],
     plages: &'a [u8],
 }
 
@@ -31,8 +32,12 @@ impl<'a> Ligne<'a> {
         let entier = |i| u16::from_le_bytes([e[i], e[i + 1]]);
         let reel = |i| f64::from(f32::from_le_bytes([e[i], e[i + 1], e[i + 2], e[i + 3]]));
         let n = u32::from_le_bytes(e[20..].try_into().ok()?) as usize;
+        let texte = prendre(lecture, e[0] as usize)?;
+        // À partir du corps 5, un couple de déplacements au 1/64 de pixel.
+        let nombre = prendre(lecture, 1)?[0] as usize;
         Some(Self {
-            texte: prendre(lecture, e[0] as usize)?,
+            texte,
+            ancrages: prendre(lecture, nombre * 2)?,
             gras: e[1] != 0,
             corps: f64::from(entier(2)),
             largeur: entier(4) as usize,
@@ -45,7 +50,7 @@ impl<'a> Ligne<'a> {
     }
 
     fn chercher(texte: &[u8], gras: bool) -> Option<Self> {
-        let mut lecture = LIBELLES.strip_prefix(b"RTP1")?;
+        let mut lecture = LIBELLES.strip_prefix(b"RTP2")?;
         while !lecture.is_empty() {
             let l = Self::lire(&mut lecture)?;
             if l.texte == texte && l.gras == gras {
@@ -53,6 +58,18 @@ impl<'a> Ligne<'a> {
             }
         }
         None
+    }
+
+    fn ancrage(&self, corps: f64) -> [f64; 2] {
+        // Les corps fractionnaires ou hors de la plage de mesure conservent
+        // le filtre continu. Pas de saut vers la taille entière voisine.
+        if corps.fract() == 0. && (5.0..=256.0).contains(&corps) {
+            let i = (corps as usize - 5) * 2;
+            if let Some(pair) = self.ancrages.get(i..i + 2) {
+                return [pair[0], pair[1]].map(|v| f64::from(v as i8) / 64.);
+            }
+        }
+        [-0.125, -0.16]
     }
 
     fn masque(&self) -> Option<Vec<u8>> {
@@ -114,11 +131,10 @@ impl Libelle {
         } else {
             y + l.haut * k
         };
-        // CoreText aligne la ligne de base sur la grille. Le centre du
-        // filtre de couverture est décalé d’un huitième de pixel.
         let marge = (l.largeur as f64 - l.avance.ceil()) * 0.5;
-        let ox = gauche - 0.125 - marge * k;
-        let oy = base.ceil() - 0.125 - (l.haut.ceil() + marge) * k;
+        let [dx, dy] = l.ancrage(k * l.corps);
+        let ox = gauche + dx - marge * k;
+        let oy = base.ceil() + dy - (l.haut.ceil() + marge) * k;
         let x0 = ox.floor() as usize;
         let y0 = oy.floor() as usize;
         let x1 = self.largeur.min((ox + k * l.largeur as f64).ceil() as u32) as usize;
@@ -139,13 +155,17 @@ impl Libelle {
         ) {
             return None;
         }
+        // Les très petits caractères et les masques peu réduits sont
+        // naturellement plus denses. Alléger la seconde couche d’encre.
+        let renfort =
+            (1. - (k as f32 - 0.30).max(0.) * 0.90 - (15. - self.corps as f32).max(0.) * 0.027)
+                .max(0.);
         let [r, g, b, alpha] = self.couleur;
         for (j, ligne) in couverture.chunks_exact(pas).enumerate() {
             let debut = ((y0 + j) * self.largeur as usize + x0) * 4;
             for (&gris, pixel) in ligne.iter().zip(image[debut..].chunks_exact_mut(4)) {
                 let q = f32::from(gris) / 255.;
-                // Deux couches de la même encre, y compris aux petits corps.
-                let a = ((q * (2. - q)) * 255.0 * alpha + 0.5) as u32;
+                let a = ((q * (1. + renfort * (1. - q))) * 255.0 * alpha + 0.5) as u32;
                 if a == 0 {
                     continue;
                 }
@@ -200,13 +220,15 @@ mod tests {
 
     #[test]
     fn toutes_les_lignes_sont_uniques_et_ont_une_marge() {
-        let mut lecture = LIBELLES.strip_prefix(b"RTP1").unwrap();
+        let mut lecture = LIBELLES.strip_prefix(b"RTP2").unwrap();
         let mut textes = BTreeSet::new();
         while !lecture.is_empty() {
             let l = Ligne::lire(&mut lecture).unwrap();
             let texte = str::from_utf8(l.texte).unwrap();
             assert!(textes.insert((texte, l.gras)));
             assert!(!texte.is_empty());
+            assert_eq!(l.ancrages.len(), if l.corps >= 100. { 136 } else { 64 });
+            assert!(l.ancrages.iter().all(|v| (-32..=32).contains(&(*v as i8))));
             let pixels = l.masque().unwrap();
             assert!(pixels.contains(&255));
             for (i, &v) in pixels.iter().enumerate() {
@@ -234,6 +256,28 @@ mod tests {
             "COMFORT: OFF",
         ] {
             assert!(textes.contains(&(t, true)));
+        }
+    }
+
+    #[test]
+    fn corps_et_decalages_signes() {
+        let mut l = Ligne::chercher(b"REPRENDRE", true).unwrap();
+        l.ancrages = &[224, 16, 24, 248];
+        assert_eq!(l.ancrage(5.), [-0.5, 0.25]);
+        assert_eq!(l.ancrage(6.), [0.375, -0.125]);
+        for hors in [4., 5.5, 7., 512., f64::NAN] {
+            assert_eq!(l.ancrage(hors), [-0.125, -0.16]);
+        }
+    }
+
+    #[test]
+    fn ligne_incomplete_refusee() {
+        let mut ligne = &LIBELLES[4..];
+        let avant = ligne.len();
+        Ligne::lire(&mut ligne).unwrap();
+        let n = avant - ligne.len();
+        for coupe in [0, 1, 23, 24, 25, 32, n - 1] {
+            assert!(Ligne::lire(&mut &LIBELLES[4..4 + coupe]).is_none());
         }
     }
 

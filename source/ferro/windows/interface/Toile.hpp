@@ -2,6 +2,7 @@
 #include "../../CoreMinimal.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -65,6 +66,18 @@ struct Image {
         });
     }
 };
+// Rectangle et épaisseurs en pixels physiques. La palette du menu est
+// déjà convertie en sRGB. Une traversée de l’interface par panneau.
+struct Vitre {
+    Rectangle cadre;
+    double rayon,trait;
+    float alpha,presence;
+    std::uint32_t solide,actif;
+    FLinearColor clair,sombre,pied,bord;
+};
+static_assert(sizeof(Vitre)==128 && offsetof(Vitre,clair)==64 && sizeof(FLinearColor)==16);
+extern "C" bool trip_verre(const Vitre&,std::uint8_t*,std::size_t,std::uint32_t,std::uint32_t);
+
 struct FDrawCanvas {
     Image& ctx;
     double sx,sy,k;
@@ -122,29 +135,9 @@ struct FDrawCanvas {
         const auto clair=srgb(melange({.026f,.066f,.115f,1},accent,actif?.18:.037));
         const auto base=melange({.003f,.012f,.032f,1},accent,actif?.032:.004);
         const auto sombre=srgb(base),pied=srgb(melange(base,accent,actif?.07:.016));
-        auto bord=srgb(melange({.19f,.44f,.56f,1},accent,actif?.89:.34));
-        bord.A=actif?.93f:.67f;
-        auto bas=bord;bas.A=actif?.72f:.28f;
-        constexpr FLinearColor debut{.94f,1,1,.94f};
-        const FLinearColor finBord{.80f,.97f,1,actif?.91f:.64f};
-        constexpr FLinearColor ref1{.88f,.99f,1,.16f},ref2{.86f,.96f,1,.028f},ref3{.65f,.93f,1,0};
-        const double trait=fin*(actif?1.65:1),lx=.08*r.w,ly=.45*r.h;
-        ctx.arrondi(r,rayon,trait*.5,[&](int i,int j,double d){
-            const double a=i+.5-r.x,b=j+.5-r.y,v=b/r.h;
-            if(d<.5){
-                const double masque=presence*std::min(1.,.5-d);
-                auto surface=v<.71?melange(clair,sombre,v/.71):melange(sombre,pied,(v-.71)/.29);
-                surface.A=solide?1.f:alpha;
-                ctx.deposer(i,j,surface,masque);
-                const double t=(a*lx+b*ly)/(lx*lx+ly*ly);
-                if(!solide&&t<1.)ctx.deposer(i,j,t<.36?melange(ref1,ref2,t/.36):melange(ref2,ref3,(t-.36)/.64),masque);
-            }
-            const double bordure=couvertureTrait(trait*.5,std::abs(d));
-            if(bordure>0){
-                const double t=(a*r.w+b*r.h)/(r.w*r.w+r.h*r.h);
-                ctx.deposer(i,j,t<.24?melange(debut,bord,t/.24):t<.68?melange(bord,bas,(t-.24)/.44):melange(bas,finBord,(t-.68)/.32),presence*std::min(1.,bordure));
-            }
-        });
+        const auto bord=srgb(melange({.19f,.44f,.56f,1},accent,actif?.89:.34));
+        const Vitre v{r,rayon,fin*(actif?1.65:1),alpha,presence,solide,actif,clair,sombre,pied,bord};
+        trip_verre(v,ctx.pixels.data(),ctx.pixels.size(),ctx.w,ctx.h);
     }
     void ecrire(Rectangle r,const FString& s,double taille,FLinearColor c,bool gras,bool centre);
     void Centered(double x,double y,double w,double h,const FString& s,double taille,FLinearColor c,bool gras=false){

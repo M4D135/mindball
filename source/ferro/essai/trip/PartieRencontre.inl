@@ -65,6 +65,20 @@ void Partie::trouvailleTrip(float x,float y,float z,bool sure)
     c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-kVitesseButin;c->finit=.45f;a.pause=kPauseButin;++a.laches;
 }
 
+namespace bonus {
+struct ContactCoeur {
+    float bx,by,x,y,demi;
+    int vitres;
+};
+struct SuiteCoeur {
+    int rang,signal;
+    bool feu,mainDor,zen;
+};
+static_assert(sizeof(ContactCoeur)==24 && offsetof(ContactCoeur,vitres)==20);
+static_assert(sizeof(SuiteCoeur)==12 && offsetof(SuiteCoeur,zen)==10);
+extern "C" SuiteCoeur trip_plein_coeur(Etat&,secret::Renvois&,const ContactCoeur&);
+}
+
 void Partie::apresRencontreTrip()
 {
     using namespace jeutrip;
@@ -100,22 +114,20 @@ void Partie::apresRencontreTrip()
         ecrireLivre(a.robot);
     }
     if(!a.butin.active()){rencontre::commencer(a.butin,rencontre::kButin,bt::fiche,0,std::uint32_t(t.graine)|1u,mo);a.butin.phase=R::Joue;a.bonus.tirage=std::uint32_t(t.graine>>13)*2654435761u|1u;}
-    for(const auto& ev:evenements())if(ev.Type==ERicocheySimEvent::PaddleCatch&&ev.bVraiRenvoi){
-        bonus::renvoi(a.bonus);if(a.bonus.actif(bonus::ArcEnCiel))bonus::payer(a.bonus,2);
-        // Plein cœur : un éclat ; cinq de suite, la boule s'enflamme.
+    for(const auto& ev:evenements())if(ev.Type==ERicocheySimEvent::PaddleCatch&&ev.bVraiRenvoi) [[unlikely]] {
         const float bx=float(ev.Ball.X)*w,by=-float(ev.Ball.Y)*h;
-        float rx=bx-v.x,ry=by-v.y;
-        for(int i=1;i<trip::vitres(e);++i){ // renvoyée par une jumelle : c'est son milieu à elle qui compte
-            const float jx=(i==2?1.f:-1.f)*v.x,jy=(i==1?1.f:-1.f)*v.y;
-            if(std::hypot(bx-jx,by-jy)<std::hypot(rx,ry)){rx=bx-jx;ry=by-jy;}
+        const bonus::ContactCoeur impact{bx,by,v.x,v.y,demi,trip::vitres(e)};
+        const auto suite=bonus::trip_plein_coeur(a.bonus,a.renvois,impact);
+        if(suite.rang){
+            a.coeur={bx,by,0.f,suite.rang};
+            signaler(Signal::Butin,suite.signal,bx,by);
+            if(suite.feu){a.dire(Aventure::Trouve,bonus::Feu);signaler(Signal::Butin,27,bx,by,true);}
+            if(suite.mainDor&&trouver(secret::MainDor)){
+                if(a.bonus.charmes[bonus::MainSure])++a.bonus.souffles;
+                else{bonus::choisir(a.bonus,bonus::MainSure);noter(&nuit::Livre::charmes,bonus::MainSure);}
+            }
         }
-        a.renvois.renvoi(rx,ry,demi,v.x,v.y);
-        if(const int n=a.renvois.coeurs){
-            a.coeur={bx,by,0.f,n};bonus::payer(a.bonus,n>2?2:1);signaler(Signal::Butin,26+32*std::min((n-1)%5,4),bx,by);
-            if(n%5==0){a.bonus.loots[bonus::Feu]=std::max(a.bonus.loots[bonus::Feu],8.f);a.dire(Aventure::Trouve,bonus::Feu);signaler(Signal::Butin,27,bx,by,true);}
-            if(n==10&&trouver(secret::MainDor)){if(a.bonus.charmes[bonus::MainSure])++a.bonus.souffles;else{bonus::choisir(a.bonus,bonus::MainSure);noter(&nuit::Livre::charmes,bonus::MainSure);}}
-        }
-        if(a.renvois.immobiles>=6&&trouver(secret::Zen))bonus::ramasser(a.bonus,bonus::Filet);
+        if(suite.zen&&trouver(secret::Zen))bonus::ramasser(a.bonus,bonus::Filet);
     }
 
     if(!trip::horsJeu(e)){

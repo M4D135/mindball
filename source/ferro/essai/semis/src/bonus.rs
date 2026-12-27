@@ -1,6 +1,7 @@
 //! Règles des charmes, des trouvailles et des éclats. Les hôtes conservent
 //! les textes traduits et fournissent les durées des fiches de chaque objet.
 
+pub mod coeurs;
 pub mod effets;
 
 #[repr(C)]

@@ -60,10 +60,21 @@ pub extern "C" fn trip_secousse(s: &mut Secousse, x: f32, dt: f32) -> bool {
 
 #[repr(C)]
 pub struct Renvois {
-    coeurs: i32,
-    immobiles: i32,
+    pub(crate) coeurs: i32,
+    pub(crate) immobiles: i32,
     x: f32,
     y: f32,
+}
+
+impl Default for Renvois {
+    fn default() -> Self {
+        Self {
+            coeurs: 0,
+            immobiles: 0,
+            x: 1.0e9,
+            y: 1.0e9,
+        }
+    }
 }
 
 #[unsafe(no_mangle)]

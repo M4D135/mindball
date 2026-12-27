@@ -1,4 +1,4 @@
-name: Trip 0.4.19 build 43 sur Mac et Windows
+name: Trip 0.4.20 build 44 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -207,7 +207,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.19-build43
+          name: Trip-Windows-x64-0.4.20-build44
           path: Trip/
           retention-days: 30
           if-no-files-found: error

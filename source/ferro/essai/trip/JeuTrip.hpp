@@ -198,6 +198,7 @@ struct Etat {
     } grappe;
     bool lancee = false;         // la première boule est partie : il avance
     bool choixVol = false;       // les deux objets du vol sont venus
+    bool eclatsActifs = false;  // au moins un morceau reste à animer après le dernier pas
     float pose = -1;             // s depuis qu'il se pose dans le trip suivant (négatif : non)
     trip::Genre premier = trip::Genre::Prisme; // le premier objet de la partie
     // Morceaux des obstacles cassés, dans la matière du monde où ils étaient.
@@ -240,7 +241,7 @@ static_assert(sizeof(Casse)==24 && sizeof(AnimationVitre)==28 && sizeof(int)==4)
 static_assert(std::tuple_size_v<decltype(Etat::eclats)> == 42 && std::extent_v<decltype(Etat::jumelles)> == 3);
 extern "C" {
     void trip_eclater(Etat::Eclat*,int&,std::int64_t,Casse);
-    void trip_avancer_eclats(Etat::Eclat*,float);
+    bool trip_avancer_eclats(Etat::Eclat*,float);
     void trip_recaler_eclats(Etat::Eclat*,float);
     void trip_fantome(Etat::Fantome&,float);
     void trip_fondu_jumelles(float*,int,float);

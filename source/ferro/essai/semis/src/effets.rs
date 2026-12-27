@@ -119,7 +119,8 @@ pub extern "C" fn trip_eclater(eclats: &mut [Eclat; 42], prochain: &mut i32, tic
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn trip_avancer_eclats(eclats: &mut [Eclat; 42], dt: f32) {
+pub extern "C" fn trip_avancer_eclats(eclats: &mut [Eclat; 42], dt: f32) -> bool {
+    let mut actifs = false;
     for m in eclats.iter_mut() {
         if m.reste > 0.0 {
             m.x += m.vx * dt;
@@ -127,8 +128,10 @@ pub extern "C" fn trip_avancer_eclats(eclats: &mut [Eclat; 42], dt: f32) {
             m.z += m.vz * dt;
             m.vy += 260.0 * dt;
             m.reste -= dt;
+            actifs |= m.reste > 0.0;
         }
     }
+    actifs
 }
 
 #[unsafe(no_mangle)]
@@ -480,5 +483,56 @@ mod tests {
         assert!(t.allure > 0.0 && t.allure < 1.0);
         assert_eq!(t.vitre_x, 10.0);
         assert_eq!(t.vitre_y, 20.0);
+    }
+
+    #[test]
+    fn eclats_au_dernier_pas_et_sans_avancer() {
+        let mut e = [Eclat::default(); 42];
+        assert!(!trip_avancer_eclats(&mut e, 0.0));
+        e[0].reste = 0.5;
+        e[41].reste = 0.25;
+        let avant = e;
+        assert!(trip_avancer_eclats(&mut e, 0.0));
+        assert_eq!(e, avant);
+        assert!(trip_avancer_eclats(&mut e, 0.25));
+        assert_eq!(e[41].reste, 0.0);
+        assert!(!trip_avancer_eclats(&mut e, 0.25));
+        assert_eq!(e[0].reste, 0.0);
+    }
+
+    #[test]
+    fn eclats_reveilles_apres_extinction_et_remplacement() {
+        let mut e = [Eclat::default(); 42];
+        let mut temoin = e;
+        let mut prochain = 0;
+        let mut actifs = false;
+        for pas in 0..4096 {
+            if matches!(pas % 512, 5 | 12 | 40 | 60) {
+                let c = Casse {
+                    x: 21.,
+                    y: -3.,
+                    z: 90.,
+                    large: 72.,
+                    haut: 45.,
+                    profond: 54.,
+                };
+                let mut indice = prochain;
+                trip_eclater(&mut e, &mut prochain, pas, c);
+                trip_eclater(&mut temoin, &mut indice, pas, c);
+                actifs = true;
+            }
+            if pas % 101 == 0 {
+                trip_recaler_eclats(&mut e, 111.);
+                trip_recaler_eclats(&mut temoin, 111.);
+            }
+            let dt = if pas % 17 == 0 { 0. } else { 1. / 120. };
+            if actifs {
+                actifs = trip_avancer_eclats(&mut e, dt);
+            }
+            trip_avancer_eclats(&mut temoin, dt);
+            assert_eq!(actifs, temoin.iter().any(|m| m.reste > 0.));
+            assert_eq!(e, temoin, "pas {pas}");
+        }
+        assert!(!actifs);
     }
 }

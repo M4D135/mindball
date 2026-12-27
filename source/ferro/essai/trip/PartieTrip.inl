@@ -234,6 +234,7 @@ void Partie::eclaterTrip(float x,float y,float z,float large,float haut,float pr
 {
     auto& t=Trip;
     jeutrip::trip_eclater(t.eclats.data(),t.prochainEclat,etat().Tick,{x,y,z,large,haut,profond});
+    t.eclatsActifs=true;
     ++t.bilan.casses;
     bonus::payer(t.aventure.bonus,1);trouvailleTrip(x,y,z);
     static const bool dire=std::getenv("TRIP_ECLATS")!=nullptr; // essais : quand les obstacles cassent, pour les photographier
@@ -610,7 +611,7 @@ void Partie::apresPasTrip()
     }
 
     // Les obstacles : ceux que la boule casse, et ceux que la vitre traverse, partent en morceaux.
-    trip_avancer_eclats(t.eclats.data(),dt);
+    if(t.eclatsActifs)t.eclatsActifs=trip_avancer_eclats(t.eclats.data(),dt);
     for(const auto& c:contactsVisuels()){
         if(c.genre!=ContactVisuel::Casse)continue;
         const auto* s2=c.origine.secteur==s.Stage?&stage():c.origine.secteur==s.Stage+1?suivant():nullptr;

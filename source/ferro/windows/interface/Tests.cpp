@@ -105,6 +105,54 @@ static void verifierBoutons(){
     assert(!ui::toile::pasBouton(L"RE\u0301",20.,pas)&&pas.empty());
 }
 
+// Les variantes ne suivent pas l'ordre des bits du carnet. Vérifier chaque
+// position contre le choix du jeu, avec une seule découverte retirée.
+static void verifierPerles(Partie& jeu){
+    auto& l=jeutrip::livre();
+    const auto avant=l;
+    l={};
+    l.lieux=2047u;l.gardiens=1023u|(1u<<18);
+    ui::Etat e;
+    e.ecran=ui::Ecran::Pause;e.avertissement=avertissement::Carnet;
+    auto image=[&](){
+        ui::Hud h;
+        const auto* p=h.dessiner(956,440,e,jeu);
+        assert(p);
+        return std::vector<std::uint8_t>(p,p+956*440*4);
+    };
+    const auto complet=image();
+    auto caseRetiree=[&](unsigned& masque,int id,int colonne,int produit,int rang){
+        assert(id>=0&&id<19&&(masque>>id&1u));
+        masque^=1u<<id;
+        const auto partiel=image();
+        masque^=1u<<id;
+        const int x=42+148*colonne+18*rang,y=124+53*produit;
+        bool different=false;
+        for(int j=y-3;j<=y+3;++j)for(int i=x-3;i<=x+3;++i){
+            const auto k=4*(j*956+i);
+            different|=complet[k]!=partiel[k];
+        }
+        assert(different);
+    };
+    int precedent=-1,rang=0;
+    for(int genre=1;genre<4;++genre)for(int v=0;v<trip::kTableaux[genre];++v){
+        const int produit=int(trip::produit(trip::Genre(genre),v));
+        if(produit!=precedent)rang=0;
+        precedent=produit;
+        caseRetiree(l.lieux,nuit::indiceLieu(genre,v),0,produit,rang++);
+    }
+    for(int g=0;g<5;++g){
+        const auto produit=trip::Produit(g);
+        const bool variantes=produit==trip::Produit::Datura;
+        for(int i=0;i<(variantes?3:2);++i){
+            const int id=jeutrip::gardienDe(produit,variantes?i:0,-1,i?.75f:.25f);
+            caseRetiree(l.gardiens,id,1,g,i);
+        }
+    }
+    assert(image()==complet);
+    l=avant;
+}
+
 int main(){
     verifierBoutons();
     verifierConsignes();
@@ -218,6 +266,7 @@ int main(){
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Rejouer);
         }
     }
+    verifierPerles(jeu);
     verifierAlpha();
     assert(!hud.dessiner(0,0,e,jeu)&&hud.clic(0,0).action==Action::Aucune);
     std::printf("Toile, alpha et navigation : %d vues.\n",vues);

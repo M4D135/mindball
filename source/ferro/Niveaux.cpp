@@ -2,6 +2,7 @@
 // seule des valeurs JSON, contrôlées et converties par niveaux.py au build.
 #include "RicocheyLevelData.h"
 #include "Cordes.hpp"
+#include "ObstacleTrip.hpp"
 #include <bit>
 #include <optional>
 #include <span>
@@ -63,14 +64,9 @@ bool Boolean(Objet objet, const char* nom, bool defaut) {
 // les tests de contact sont partagés avec les objets dans semis/src/passages.rs.
 namespace {
 using cordes::Ouverture;
-struct Obstacle {
-    float x,y,x2,y2,largeur,hauteur,amplitude,vitesse,phase,trajet,pause;
-    int mode;
-    bool brique;
-};
+using obstacle_trip::Obstacle;
 struct PointPassage { double x, y; };
 static_assert(sizeof(Ouverture)==56 && offsetof(Ouverture,entiere)==52);
-static_assert(sizeof(Obstacle)==52 && offsetof(Obstacle,brique)==48);
 static_assert(sizeof(PointPassage)==16);
 extern "C" {
     float trip_coin(float,float);
@@ -195,8 +191,7 @@ bool FRicocheyLevelPack::OpeningAdmits(const FRicocheyHoleData& h, const FVector
 
 FVector2D FRicocheyLevelPack::EffectiveObstacleCenter(const FRicocheyObstacleData& b,float temps,const FVector2D& monde) {
     const int mode=b.Mode=="fixed"?0:est(b.Mode,"move_ab")?1:est(b.Mode,"move_x")?2:est(b.Mode,"move_y")?3:0;
-    const Obstacle o{b.X,b.Y,b.X2,b.Y2,b.Width,b.Height,b.Amplitude,b.Speed,b.Phase,
-                     b.TravelTime,b.PauseTime,mode,b.Kind=="brique-prisme"};
+    const auto o=obstacle_trip::donnees(b,mode);
     const auto p=trip_centre_obstacle(o,float(monde.X),float(monde.Y),temps);
     return {p.x,p.y};
 }

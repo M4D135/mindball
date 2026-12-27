@@ -1,6 +1,8 @@
 //! Contacts en trois dimensions dans le repère des modèles de Trip.
 //! Une tangence seule laisse le passage libre. Les tests de la boule
 //! tenue mesurent les distances en centimètres après la coupe en profondeur.
+pub mod mobiles;
+
 use std::sync::LazyLock;
 
 #[repr(C)]
@@ -121,28 +123,52 @@ fn carre(p: P) -> f64 {
     produit(p, p)
 }
 
-// Inverse des rotations du rendu, puis normalisation suivant chaque axe.
-fn local_interne(p: P, centre: P, taille: P, angles: P) -> P {
-    const RAD: f64 = std::f64::consts::PI / 180.0;
-    let ax = angles.x * RAD;
-    let ay = angles.y * RAD;
-    let az = angles.z * RAD;
-    let cx = ax.cos();
-    let sx = ax.sin();
-    let cy = ay.cos();
-    let sy = ay.sin();
-    let cz = az.cos();
-    let sz = az.sin();
-    let x = p.x - centre.x;
-    let y = p.y - centre.y;
-    let z = p.z - centre.z;
-    let u = cz * x + sz * y;
-    let v = -sz * x + cz * y;
-    P {
-        x: (cy * u - sy * z) / taille.x,
-        y: (cx * v + sx * (sy * u + cy * z)) / taille.y,
-        z: (-sx * v + cx * (sy * u + cy * z)) / taille.z,
+// Les angles restent fixes pendant tout un trajet, même si le centre se
+// déplace. Les six valeurs sont communes aux deux extrémités et aux essais
+// intermédiaires. Garder l'ordre des opérations près des arêtes du maillage.
+struct Rotation {
+    cx: f64,
+    sx: f64,
+    cy: f64,
+    sy: f64,
+    cz: f64,
+    sz: f64,
+}
+
+impl Rotation {
+    fn nouvelle(angles: P) -> Self {
+        const RAD: f64 = std::f64::consts::PI / 180.0;
+        let ax = angles.x * RAD;
+        let ay = angles.y * RAD;
+        let az = angles.z * RAD;
+        Self {
+            cx: ax.cos(),
+            sx: ax.sin(),
+            cy: ay.cos(),
+            sy: ay.sin(),
+            cz: az.cos(),
+            sz: az.sin(),
+        }
     }
+
+    // Inverse des rotations du rendu, puis normalisation suivant chaque axe.
+    fn local(&self, p: P, centre: P, taille: P) -> P {
+        let x = p.x - centre.x;
+        let y = p.y - centre.y;
+        let z = p.z - centre.z;
+        let u = self.cz * x + self.sz * y;
+        let v = -self.sz * x + self.cz * y;
+        let w = self.sy * u + self.cy * z;
+        P {
+            x: (self.cy * u - self.sy * z) / taille.x,
+            y: (self.cx * v + self.sx * w) / taille.y,
+            z: (-self.sx * v + self.cx * w) / taille.z,
+        }
+    }
+}
+
+fn local_interne(p: P, centre: P, taille: P, angles: P) -> P {
+    Rotation::nouvelle(angles).local(p, centre, taille)
 }
 
 fn demi_espace(bas: &mut f64, haut: &mut f64, a: P, b: P, n: P, d: f64) -> bool {

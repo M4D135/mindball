@@ -7,11 +7,8 @@
 #include "essai/Semis.hpp"
 #endif
 #include "VolumeObstacle.hpp"
-#include "VolumeSphereMobile.hpp"
-#include "VolumeBrique.hpp"
+#include "Balayage.hpp"
 #include "BilleTenue.hpp"
-#include "VolumeBriqueMobile.hpp"
-#include "VolumeBumper.hpp"
 #include "Infini.hpp"
 #include "LootEnVol.hpp"
 #include "LootRaquette.hpp"
@@ -1134,6 +1131,11 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
             const bool incline=std::abs(o.RotationX)>.01||std::abs(o.RotationY)>.01;
             if(incline||collee){
                 using namespace volume_obstacle;
+                const auto bloque=[&](double centre,int forme){
+                    const auto mobile=balayage::chercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
+                                                         temps0,temps1,lo,hi,forme);
+                    return mobile.contact||(stricte&&mobile.incertain);
+                };
                 // La silhouette du bumper n'est jamais celle de son
                 // champ Shape : Scene lui donne son propre maillage.
                 if(o.Width<=0.||o.Height<=0.||o.Depth<=0.)continue;
@@ -1144,11 +1146,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                         if(stricte)return false;
                         continue;
                     }
-                    volume_bumper::Compte compte;
-                    const auto dedans=[&](P p){return volume_bumper::dedans(p,compte);};
-                    const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,temps1,lo,hi,true,volume_bumper::peutContenir,dedans);
-                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
+                    if(bloque(centre,6))return false;
                     continue;
                 }
                 const auto forme=o.Shape=="pyramid"?std::optional{Forme::pyramide}:
@@ -1205,16 +1203,8 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                     for(double h:{.5,.25,.75,.125,.375,.625,.875})
                         if(exact(std::lerp(lo,hi,h)))return false;
                 }
-                if(sphereMobile){
-                    const auto mobile=sphere_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,temps1,lo,hi);
-                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
-                    continue;
-                }
-                if(briqueMobile){
-                    const auto mobile=brique_mobile::balayer(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,temps1,lo,hi);
-                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
+                if(sphereMobile||briqueMobile){
+                    if(bloque(centre,sphereMobile?4:5))return false;
                     continue;
                 }
                 const auto versLocal=[&](double f){
@@ -1230,15 +1220,7 @@ bool Partie::champLibre(FVector2D a,double z0,FVector2D b,double z1,bool collee,
                     // en un seul pas. Pour les silhouettes mobiles
                     // convexes, chercher aussi dans les sous-intervalles
                     // de la vraie corde relative.
-                    const auto enveloppe=[](P a,P b,double marge){
-                        const double e=1./(1.+2.*(marge+4.e-6));
-                        const auto dilater=[&](P p){return P{p.x*e,p.y*e,p.z*e};};
-                        return volume_obstacle::coupe(Forme::boite,dilater(a),dilater(b));
-                    };
-                    const auto dedans=[&](P p){return volume_obstacle::coupe(*forme,p,p);};
-                    const auto mobile=brique_mobile::rechercher(o,m,centre,{a.X,a.Y,z0},{b.X,b.Y,z1},
-                        temps0,temps1,lo,hi,false,enveloppe,dedans);
-                    if(mobile.contact||(stricte&&mobile.bordIncertain))return false;
+                    if(bloque(centre,static_cast<int>(*forme)))return false;
                 }else for(double f:{lo,std::lerp(lo,hi,.25),(lo+hi)*.5,std::lerp(lo,hi,.75),hi}){
                     const auto p=versLocal(f);
                     if(volume_obstacle::coupe(*forme,p,p))return false;

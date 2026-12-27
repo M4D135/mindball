@@ -27,26 +27,26 @@ pub struct Ouverture {
 #[derive(Default, Clone, Copy)]
 #[repr(C)]
 pub struct Obstacle {
-    x: f32,
-    y: f32,
-    x2: f32,
-    y2: f32,
-    largeur: f32,
-    hauteur: f32,
-    amplitude: f32,
-    vitesse: f32,
-    phase: f32,
-    trajet: f32,
-    pause: f32,
-    mode: i32,
-    brique: bool,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) x2: f32,
+    pub(crate) y2: f32,
+    pub(crate) largeur: f32,
+    pub(crate) hauteur: f32,
+    pub(crate) amplitude: f32,
+    pub(crate) vitesse: f32,
+    pub(crate) phase: f32,
+    pub(crate) trajet: f32,
+    pub(crate) pause: f32,
+    pub(crate) mode: i32,
+    pub(crate) brique: bool,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Point {
-    x: f64,
-    y: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
 }
 
 const _: () = {

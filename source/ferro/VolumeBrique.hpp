@@ -1,10 +1,6 @@
 #pragma once
 #include "VolumeObstacle.hpp"
-#include <algorithm>
 #include <array>
-#include <cmath>
-#include <limits>
-#include <vector>
 
 namespace volume_brique {
 using volume_obstacle::P;
@@ -12,9 +8,6 @@ using volume_obstacle::P;
 
 struct Face {P a,u,v;};
 inline P moins(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
-inline P croise(P a,P b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-inline double produit(P a,P b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-
 inline const auto& maillage(){
     static const auto surface=[](){
         std::array<Face,std::size(Faces)> t{};
@@ -32,21 +25,6 @@ inline const auto& maillage(){
     return surface;
 }
 
-inline double intersection(P o,P direction,const Face& t){
-    constexpr double erreur=1.e-8;
-    constexpr double absent=std::numeric_limits<double>::quiet_NaN();
-    const auto h=croise(direction,t.v);
-    const auto det=produit(t.u,h);
-    if(std::abs(det)<1.e-11)return absent;
-    const auto s=moins(o,t.a);
-    const double u=produit(s,h)/det;
-    if(u< -erreur||u>1.+erreur)return absent;
-    const auto q=croise(s,t.u);
-    const double v=produit(direction,q)/det;
-    return v>=-erreur&&u+v<=1.+erreur?produit(t.v,q)/det:absent;
-}
-
-inline constexpr double marge=2.e-6;
 // Les mêmes 756 triangles sont utilisés pour les tests de parité,
 // la traversée du volume et le contact avec la boule tenue par la vitre.
 static_assert(std::size(Faces)==756 && sizeof(Face)==72);

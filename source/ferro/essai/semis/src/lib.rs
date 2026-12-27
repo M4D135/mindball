@@ -30,6 +30,7 @@ pub mod secrets;
 pub mod service;
 pub mod traversee;
 pub mod vitesse;
+pub mod volumes;
 
 #[cfg(test)]
 mod essais;

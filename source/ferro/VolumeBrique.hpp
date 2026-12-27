@@ -47,39 +47,21 @@ inline double intersection(P o,P direction,const Face& t){
 }
 
 inline constexpr double marge=2.e-6;
-inline std::vector<double> racines(P o,P d,double min,double max){
-    std::vector<double> r;
-    for(const auto& face:maillage())if(const auto t=intersection(o,d,face);t>min&&t<max)r.push_back(t);
-    std::sort(r.begin(),r.end());
-    r.erase(std::unique(r.begin(),r.end(),[](double a,double b){return b-a<1.e-7;}),r.end());
-    return r;
-}
-inline bool dedans(P p){
-    // Parités indépendantes d'un volume fermé, sans enveloppe convexe.
-    // Un contact au bord ou une classification divergente ne suffit
-    // pas à refuser un renvoi. La parité est insensible au winding.
-    for(const auto d:{P{3.17,.239,.647},P{.281,4.812,.975},P{.581,.213,3.737}}){
-        const auto r=racines(p,d,-marge,2.);
-        if(r.empty()||r.front()<marge||r.size()%2==0)return false;
-    }
+// Les mêmes 756 triangles sont utilisés pour les tests de parité,
+// la traversée du volume et le contact avec la boule tenue par la vitre.
+static_assert(std::size(Faces)==756 && sizeof(Face)==72);
+// Le rejet rapide de Rust s'appuie sur ces bornes du modèle en millionièmes.
+static_assert([]{
+    for(const auto& v:SommetsBruts)for(int c:v)
+        if(c< -500000||c>500000)return false;
     return true;
+}());
+extern "C" bool trip_dans_brique(P p,const Face* faces);
+extern "C" bool trip_coupe_brique(P a,P b,const Face* faces);
+inline bool dedans(P p){
+    return trip_dans_brique(p,maillage().data());
 }
 inline bool coupe(P a,P b){
-    if(!volume_obstacle::coupe(volume_obstacle::Forme::boite,a,b))return false;
-    if(dedans(a))return true;
-    const auto d=moins(b,a);
-    if(produit(d,d)<1.e-20)return false;
-    if(dedans(b))return true;
-    auto r=racines(a,d,0.,1.);
-    // Chercher un intervalle réellement dans la matière, pas le simple
-    // contact tangent à une arête, ni un crochet à travers le chanfrein.
-    double gauche=0.;
-    r.push_back(1.);
-    for(const double droite:r){
-        const auto t=(gauche+droite)*.5;
-        if(droite-gauche>1.e-7&&dedans({a.x+t*d.x,a.y+t*d.y,a.z+t*d.z}))return true;
-        gauche=droite;
-    }
-    return false;
+    return trip_coupe_brique(a,b,maillage().data());
 }
 }

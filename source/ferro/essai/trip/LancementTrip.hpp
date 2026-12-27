@@ -75,7 +75,24 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
     [noir addSubview:mot];
     win.contentView=noir;[win center];
     if(cachee)delegue.pleinEcranRepondu=YES; // jamais montrée, jamais en plein écran
-    else{[win makeKeyAndOrderFront:nil];[app activate];[win toggleFullScreen:nil];}
+    else{
+        // La fenêtre apparaît avant la création du jeu et la lecture du profil.
+        auto support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        auto fichier=[[support URLByAppendingPathComponent:@TRIP_DOSSIER isDirectory:YES] URLByAppendingPathComponent:@"Profil.plist"];
+        id regles=[NSDictionary dictionaryWithContentsOfURL:fichier error:nil][@"Options"];
+        NSDictionary* options=[regles isKindOfClass:NSDictionary.class]?regles:nil;
+        auto choix=[&](NSString* cle, bool sinon){
+            id v=options[cle];
+            return [v isKindOfClass:NSNumber.class]?bool([v boolValue]):sinon;
+        };
+        bool plein=choix(@"PleinEcran",true);
+        if(!plein&&choix(@"Portrait",false)){
+            CGFloat h=std::min<CGFloat>(900,win.screen.visibleFrame.size.height-60);
+            [win setContentSize:NSMakeSize(h*.65,h)];[win center];
+        }
+        [win makeKeyAndOrderFront:nil];[app activate];
+        if(plein)[win toggleFullScreen:nil];else delegue.pleinEcranRepondu=YES;
+    }
 
     struct Depart {std::atomic_bool pret{false};std::string faute;Jeu* __strong vue=nil;double jeuA=0,nuanceurs=0;bool devant=false;std::vector<std::pair<double,std::string>> gestes;};
     const auto depart=std::make_shared<Depart>();
@@ -132,7 +149,8 @@ static int ouvrirTrip(NSApplication* app,RicocheyApp* delegue,id<MTLDevice> gpu)
                 c->decrire(win,vue,[vue confortDuJournal]);
             }
             if([vue avertissementDu])[vue avertirTrip]; // au premier lancement : la partie part quand il est passé
-            else [vue lancerTrip];
+            else if(cachee)[vue lancerTrip];
+            else [vue accueilTrip];
             if(auto* c=journal::carnet())c->ecrire(false);
             if(cachee){
                 // Écran éteint, macOS ne demande plus d'images : on bat la mesure à sa place, toujours pareil.

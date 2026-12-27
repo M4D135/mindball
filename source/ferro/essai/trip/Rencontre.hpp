@@ -1,7 +1,7 @@
 // Les rencontres : un gardien à la fin de chaque trip, ou une salle d'arcade. La règle seule, sans moteur ni image (tests/Rencontre.cpp).
 // Chaque rencontre a sa fiche dans rencontres/<Nom>.hpp, ses règles dans semis/src/rencontre et son dessin dans rencontres/<Nom>.metal.
 // Repère : cm, x à droite, y VERS LE BAS, centre du couloir ; z devant la vitre du joueur (0 : son plan). Tout avance avec lui.
-// La boule part de la vitre, touche une cible, revient. Si elle passe derrière les cibles, le tir est sorti et la vitre sert de nouveau.
+// En duel, la garde ou le plastron adverse renvoie la vraie balle. Dans les salles, les cibles gardent leurs propres règles.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -82,6 +82,8 @@ struct Rencontre : Situation {
     const Fiche* fiche = nullptr;
     int quoi = -1, rang = 0;
     std::array<Cible, kCibles> cibles{};
+    struct PointImpact {float x=0,y=0;};
+    std::array<PointImpact,kCibles> impacts{};
     std::array<Boule, kBoules> avant{};  // les boules au pas précédent
     std::vector<Dit> dits;               // vidé à chaque pas
     std::uint32_t tirage = 2463534242u;
@@ -89,6 +91,7 @@ struct Rencontre : Situation {
     // Rust réécrit les n premiers événements, sans effacer 56 cases à chaque pas.
     std::array<Dit,kCibles> evenementsSalle{};
     detail::Cycle cycle{}; // Réutilisé à chaque pas de 120 Hz.
+    bool duel = false;
     bool active() const { return phase != Rien && phase != Fini; }
     float hasard() { tirage ^= tirage << 13; tirage ^= tirage >> 17; tirage ^= tirage << 5; return float(tirage & 0xffffu) / 65535.f; }
     float entre(float bas, float haut) { return bas + (haut - bas) * hasard(); }
@@ -159,9 +162,43 @@ extern "C" {
                          const Boule*, const Vitre*, float, int*);
 }
 
-// La fiche choisit le gardien. Le jeu annonce les tirs dans leur ordre de départ.
-template<int Id> inline void monterGardien(Rencontre& r, const Monde&) {
+// Le gardien conserve son modèle. Sa garde et le fond qu'il défend
+// sont les deux dernières pièces, communes à toutes les sculptures.
+struct CadreDefi { int id,rang;float x,y,rayon,dt; };
+static_assert(sizeof(CadreDefi)==24 && offsetof(CadreDefi,dt)==20);
+extern "C" void trip_defi_monter(Cible*, const CadreDefi&);
+extern "C" void trip_defi_garde(Cible*,float*,const CadreDefi&,float,const Boule*,int);
+extern "C" int trip_defi_contact(Situation*,Cible*,const CadreDefi&,const Vitre&,const Boule&,Boule&);
+template<int Id> inline void monterGardien(Rencontre& r, const Monde& m) {
     trip_gardien_monter(Id, r.cibles.data(), r.p.data(), r.rang, &r.tirage);
+    // La vague d'envahisseurs utilise aussi ce constructeur, mais elle
+    // appartient aux huit salles et garde sa propre règle de collision.
+    if(r.fiche&&r.fiche->salle)return;
+    r.duel=true;
+    r.p={};
+    trip_defi_monter(r.cibles.data(),{Id,r.rang,m.X,m.Y,m.rayon,0.f});
+}
+inline void echanger(Rencontre& r,const Monde& m,const Vitre& v,Boule* b,int nb,float dt) {
+    auto* c=r.cibles.data();
+    trip_rencontre_ouvrir(&r,c,dt);
+    if(r.phase==Rencontre::Joue){
+        const CadreDefi cadre{r.quoi,r.rang,m.X,m.Y,m.rayon,dt};
+        auto& q=r.cycle.boules;
+        if(nb)std::copy_n(b,nb,q.begin());
+        trip_defi_garde(c,r.p.data(),cadre,r.depuis+float(r.tirage%4096)*.001f,q.data(),nb);
+        for(int i=0;i<nb;++i){
+            const int signal=trip_defi_contact(&r,c,cadre,v,r.avant[i],b[i]);
+            if(signal<0)continue;
+            const int indice=signal==Dit::Dur?kCibles-1:kCibles-2;
+            const auto& piece=c[indice];
+            r.impacts[indice]={b[i].x-piece.x,b[i].y-piece.y};
+            r.dits.push_back({Dit::Sorte(signal),b[i].x,b[i].y,b[i].z,piece.genre,piece.a,r.suite});
+        }
+    }
+    if(nb)std::copy_n(b,nb,r.avant.begin());
+    for(int i=nb;i<kBoules;++i)r.avant[i].la=false;
+    const int fin=trip_rencontre_transition(&r,c,0,r.fiche->blessures,dt);
+    if(fin>=0)r.dits.push_back({Dit::Sorte(fin)});
 }
 template<int Id> inline void pasGardien(Rencontre& r, const Monde& m, const Boule& b, const Vitre& v, float dt) {
     int tirs[2]{};
@@ -236,6 +273,7 @@ inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int 
     r.dits.clear();
     if (!r.active()) return;
     nb = b ? std::clamp(nb, 0, kBoules) : 0;
+    if(r.duel){detail::echanger(r,m,v,b,nb,dt);return;}
     auto& t = r.cycle;
     t.etape = 0;
     t.rien = {};
@@ -257,12 +295,24 @@ inline void avancer(Rencontre& r, const Monde& m, const Vitre& v, Boule* b, int 
             break;
         }
         if (action == Annonce) {
+            if(r.quoi==10&&t.i>=0&&t.i<nb){
+                const auto& cible=r.cibles[t.cible];
+                r.impacts[t.cible]={t.boules[t.i].x-cible.x,t.boules[t.i].y-cible.y};
+            }
             r.dire(Dit::Sorte(t.sorte), r.cibles[t.cible]);
             continue;
         }
         auto& boule = t.i < 0 ? t.rien : t.boules[t.i];
         if (action == Pas) r.fiche->pas(r, m, boule, v, dt);
         else if (action == Signal) detail::signaler(r, m, r.cibles[t.cible], boule, t.sorte);
+    }
+    // Le fond du casse-briques reste dans le champ même au dernier pavé.
+    if(r.quoi==10&&r.phase==Situation::Joue)for(int i=0;i<nb;++i){
+        auto& balle=t.boules[i];
+        if(balle.la&&balle.vz>0.f&&balle.z>=940.f-m.rayon){
+            balle.z=940.f-m.rayon;balle.vz=-balle.vz;r.avant[i]=balle;
+            r.dits.push_back({Dit::Dur,balle.x,balle.y,balle.z});
+        }
     }
     if (nb == 1) b[0] = t.boules[0];
     else if (nb > 1) std::copy_n(t.boules.begin(), nb, b);

@@ -16,11 +16,27 @@ namespace tripwin {
 struct Options {
     int version=0;
     bool confort=false;
+    ui::Etat profil;
+    bool complet=false;
+    void appliquer(ui::Etat& vue)const{
+        if(!complet)return;
+        const bool plein=vue.pleinEcran;
+        vue=profil;vue.pleinEcran=plein;
+    }
     void lire(const std::filesystem::path& fichier) {
         std::ifstream entree(fichier);
         int v,c;
         if(entree>>v>>c && v>=1 && v<=avertissement::kVersion && (c==0||c==1)) {
             version=v; confort=c!=0;
+            ui::Etat p;
+            if(entree>>p.langue>>p.difficulte>>p.sensibilite>>p.croisiereRapide
+                    >>p.autoDemo>>p.pleineDefinition>>p.palette>>p.grandHUD
+                    >>p.sonActif>>p.musiqueActive>>p.effets>>p.musique>>p.pleinEcran){
+                if(p.langue<0||p.langue>2||p.difficulte<0||p.difficulte>2||
+                    p.sensibilite<50||p.sensibilite>200||p.effets<0||p.effets>100||
+                    p.musique<0||p.musique>100)return;
+                profil=p;complet=true;
+            }
         }
     }
     void sauver(const std::filesystem::path& fichier) const {
@@ -30,7 +46,12 @@ struct Options {
         auto tmp=fichier; tmp+=".tmp";
         std::ofstream f(tmp);
         if(!f)return;
-        f<<version<<' '<<int(confort)<<'\n';f.close();
+        f<<version<<' '<<int(confort)<<'\n';
+        const auto& p=profil;
+        if(complet)f<<p.langue<<' '<<p.difficulte<<' '<<p.sensibilite<<' '<<p.croisiereRapide
+            <<' '<<p.autoDemo<<' '<<p.pleineDefinition<<' '<<p.palette<<' '<<p.grandHUD
+            <<' '<<p.sonActif<<' '<<p.musiqueActive<<' '<<p.effets<<' '<<p.musique<<' '<<p.pleinEcran<<'\n';
+        f.close();
         if(f)std::filesystem::rename(tmp,fichier,e);
         if(!f||e)std::filesystem::remove(tmp,e);
     }
@@ -98,8 +119,26 @@ struct Boucle {
         if(jeu.enTrip()&&jeu.etat().bBallStuck&&jeu.etat().Volleys==0&&
            e.phase==trip::Phase::Sobre&&e.rates==0&&e.voyages==0)jeu.fenetre(w,h);
     }
+    void appliquer() {
+        FRicocheyUserSettings::Sensitivity=vue.sensibilite/100.f;
+        FRicocheyUserSettings::LanguageIndex=vue.langue;
+        son::volumes(vue.sonActif?vue.effets/100.f:0.f,vue.musiqueActive?vue.musique/100.f:0.f);
+    }
+    void enregistrer(){
+        appliquer();
+        options.confort=vue.confort;options.profil=vue;options.complet=true;
+        options.sauver(fichier);
+    }
+    void accueil(){
+        vue.ecran=E::Titre;vue.avertissement=0;vue.aideEnPause=false;
+        vue.demoTrip=false;vue.attenteTitre=0;main.relacher();
+        departSon=false;reste=0;son::tripOuverture(0.f);
+        jeutrip::presenter(false);jeutrip::auHasard()=false;
+        if(!jeu.enTrip()&&!jeu.demarrerTrip())throw std::runtime_error("Impossible de préparer le titre.");
+    }
     void nouvelle(bool encore) {
-        jeutrip::auHasard()=joueur;
+        jeutrip::presenter(vue.demoTrip,vue.difficulte,vue.croisiereRapide);
+        jeutrip::auHasard()=joueur&&!vue.demoTrip;
         if(encore)jeu.rejouer();
         else {
             jeu=Partie{ERicocheyBareme::Ferro};
@@ -111,21 +150,25 @@ struct Boucle {
         vue.ecran=E::Jeu;vue.avertissement=avertissement::Absent;
         vue.avance=vue.boost=vue.nouveauRecord=false;
         departSon=joueur;
+        if(vue.demoTrip){jeu.passerSortieTrip();departSon=false;jeu.appelerObjetTrip(trip::Genre::Prisme);}
     }
     // Avant validation explicite, l'écran est entièrement couvert, sans son ni simulation.
     void ouvrir(bool interactif,const char* langue,bool reduire) {
         joueur=interactif;
         if(joueur)options.lire(fichier);
         vue.langue=vue.langueAvertissement=FRicocheyUserSettings::LanguageIndex=avertissement::langue(langue);
+        options.appliquer(vue);
+        appliquer();
         vue.confort=options.confort||(!options.version&&reduire);
         if(joueur&&options.version<avertissement::kVersion) {
             jeutrip::auHasard()=false;
             if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de préparer la partie.");
             jeu.fenetre(largeur,hauteur);
             vue.avertissement=avertissement::AvantDeJouer;vue.ecran=E::Pause;
-        } else nouvelle(false);
+        } else if(joueur)accueil();else nouvelle(false);
     }
     void pauser() {
+        if(vue.demoTrip){accueil();return;}
         const auto& e=trip::courant();
         if(vue.ecran!=E::Jeu||e.phase==trip::Phase::Fin)return;
         if(e.sortie<1){departSon=false;son::tripOuverture(0);}
@@ -150,19 +193,47 @@ struct Boucle {
         if(vue.avertissement==av::AvantDeJouer) {
             if(clic.action!=A::Avertissement||(valeur!=av::Jouer&&valeur!=av::JouerConfort))return;
             vue.confort=valeur==av::JouerConfort;
-            options={av::kVersion,vue.confort};options.sauver(fichier);
-            nouvelle(false);return;
+            options.version=av::kVersion;enregistrer();accueil();return;
         }
         if(vue.avertissement) {
             if(clic.action==A::Avertissement&&valeur==av::Fermer)vue.avertissement=av::Absent;
             return;
         }
+        vue.attenteTitre=0;
+        if(vue.demoTrip||clic.action==A::Menu){accueil();return;}
+        if(vue.ecran==E::Options){
+            switch(clic.action){
+                case A::Onglet:vue.onglet=valeur;return;
+                case A::Retour:vue.ecran=vue.aideEnPause?E::Pause:E::Titre;vue.aideEnPause=false;return;
+                case A::Effets:vue.effets=valeur;break;
+                case A::Musique:vue.musique=valeur;break;
+                case A::SonActif:vue.sonActif=valeur;break;
+                case A::MusiqueActive:vue.musiqueActive=valeur;break;
+                case A::Langue:vue.langue=valeur;break;
+                case A::Difficulte:vue.difficulte=valeur;break;
+                case A::Sensibilite:vue.sensibilite=valeur;break;
+                case A::CroisiereRapide:vue.croisiereRapide=valeur;break;
+                case A::GrandHUD:vue.grandHUD=!vue.grandHUD;break;
+                case A::Palette:vue.palette=!vue.palette;break;
+                case A::Confort:vue.confort=!vue.confort;break;
+                case A::Definition:vue.pleineDefinition=valeur;break;
+                case A::AutoDemo:vue.autoDemo=valeur;break;
+                case A::PleinEcran:break;
+                default:return;
+            }
+            if(vue.aideEnPause)jeutrip::presenter(false,vue.difficulte,vue.croisiereRapide);
+            enregistrer();return;
+        }
         switch(clic.action) {
+            case A::Jouer:case A::Demonstration:
+                if(vue.ecran==E::Titre){vue.demoTrip=clic.action==A::Demonstration;nouvelle(false);}
+                break;
+            case A::Options:vue.aideEnPause=vue.ecran==E::Pause;vue.ecran=E::Options;vue.onglet=0;break;
             case A::Pause:pauser();break;
             case A::Reprendre:reprendre();break;
             case A::Rejouer:if(vue.ecran!=E::Fin||fin>.45)nouvelle(true);break;
             case A::Confort:
-                vue.confort=!vue.confort;options.confort=vue.confort;options.sauver(fichier);break;
+                vue.confort=!vue.confort;enregistrer();break;
             case A::Avertissement:
                 if(valeur==av::OuvrirCarnet)vue.avertissement=av::Carnet;
                 if(valeur==av::Ouvrir)vue.avertissement=av::Relu;
@@ -177,6 +248,9 @@ struct Boucle {
     }
     void avancer(double dt,int scenario=-1) {
         dt=std::clamp(dt,0.,.1);
+        if(vue.ecran==E::Titre)vue.tempsTitre+=dt;
+        if(vue.ecran==E::Titre&&(vue.attenteTitre+=dt)>=40.&&vue.autoDemo)agir({A::Demonstration});
+        if(vue.demoTrip)scenario=jeutrip::RobotPrisme;
         if(vue.ecran==E::Jeu) {
             reste+=dt;
             while(reste>=1./120.&&vue.ecran==E::Jeu) {
@@ -194,6 +268,7 @@ struct Boucle {
                 jeutrip::sonner(jeu.jeuTrip());son::pas(jeu,false);
                 const auto c=scene::Scene::paletteNeon(jeu.stage().Theme,vue.palette);
                 effets.pas(jeu,{c.x,c.y,c.z,c.w},vue.confort);
+                if(vue.demoTrip&&(jeu.perdu()||jeu.etat().Tick>=125*120)){accueil();break;}
                 if(jeu.perdu()){vue.ecran=E::Fin;fin=0;main.relacher();}
             }
         }

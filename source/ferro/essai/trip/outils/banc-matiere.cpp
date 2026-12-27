@@ -46,7 +46,9 @@ int main() {
                     })) return faute("pousse sans vrai renvoi du premier trip");
                 pousse = pas;
             }
-            if (jeu.etat().Stage != g.secteur || e.phase == trip::Phase::Envol) break;
+            // La salle escamote les trois blocs ensemble, comme l'envol.
+            // La croissance complète est vérifiée ci-dessous dans les deux cas.
+            if (jeu.etat().Stage != g.secteur || e.phase == trip::Phase::Envol || t.ouvrir) break;
             const auto& obs = jeu.stage().Obstacles;
             if (g.debut < 0 || g.debut + 3 != obs.Num()) return faute("grappe incomplète");
             for (int i = 0; i < 3; ++i) {

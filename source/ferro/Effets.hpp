@@ -22,6 +22,9 @@ struct Effets {
     Lumiere impact{};
     struct Front {V origine{};float age=1.f;};
     std::array<Front,2> fronts{};
+#ifdef RICOCHEY_TRIP
+    Front vagueVitre{};
+#endif
     std::vector<Fissure> fissures;
     FVector2D dernierePerte{};
     int vies=-1;
@@ -154,6 +157,9 @@ struct Effets {
     }
 
     void avancer(float dt,bool confort){
+#ifdef RICOCHEY_TRIP
+        vagueVitre.age=confort?1.f:std::min(1.f,vagueVitre.age+dt/.61f);
+#endif
         ageImpact=confort?attenteImpact:std::min(attenteImpact,ageImpact+dt);
         // En Confort on abandonne les fronts en cours, au lieu de les
         // masquer puis de les faire réapparaître en quittant ce mode.
@@ -349,6 +355,13 @@ struct Effets {
                     break;
                 case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
                 case E::PaddleCatch:{
+#ifdef RICOCHEY_TRIP
+                    if(j.enTrip()&&!confort&&e.bVraiRenvoi){
+                        const auto demi=j.demiRaquette();
+                        vagueVitre={{p.x-float(a.Paddle.X)*std::max(40.f,float(monde.X)-demi),
+                                     p.y+float(a.Paddle.Y)*std::max(40.f,float(monde.Y)-demi),0,0},0.f};
+                    }
+#endif
                     const bool rapprochee=prise>.55f;
                     prise=1;
                     qualite=e.bClutch||e.Aux==2?2:e.Aux==1?1:0;

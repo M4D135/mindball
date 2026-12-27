@@ -110,6 +110,44 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
     const float3 inv = 1.f / select(regard, float3(1e-6f), abs(regard) < 1e-6f), a = (-demi - depart) * inv, b = (demi - depart) * inv;
     const float3 bas = min(a, b), haut = max(a, b); const float entre = max(max(max(bas.x, bas.y), bas.z), 3.f), sort = min(min(haut.x, haut.y), haut.z);
     if (sort <= entre || loin < .5f * (entre + sort)) discard_fragment(); // la face du fond seule : chaque pixel ne marche qu'une fois
+    // Une garde de verre mobile devant la sculpture, un plastron qui
+    // épouse le couloir. Le cercle du choc naît au vrai point d'impact.
+    if(t.centre.w>95.5f&&t.centre.w<97.5f){
+        const bool garde=t.centre.w>96.5f;
+        const float k=(-depart.z-t.taille.z)*inv.z;
+        if(k<entre-.1f||k>sort+.1f)discard_fragment();
+        const float2 uv=depart.xy+k*regard.xy;
+        const float2 q=abs(uv)-t.taille.xy;
+        const float rayon=garde?13.f:28.f;
+        const float bord=length(max(q+rayon,0.f))+min(0.f,max(q.x,q.y)+rayon)-rayon;
+        const float grain=max(.55f,s.projection.z*k);
+        if(bord>grain)discard_fragment();
+        const float vie=s.jeu.y;
+        const float age=t.suite.y;
+        const float2 choc=garde?t.plus.zw:t.etat.yz;
+        const float bruit=length(uv-choc);
+        const float uChoc=bruit-age*535.f;
+        const float onde=s.reglages.x>.5f?0.f:exp(-age*2.7f)*exp(-abs(uChoc+13.f)*.046f)*(.58f+.42f*cos(.21f*uChoc));
+        const float flash=s.reglages.x>.5f?0.f:exp(-age*6.f);
+        const float contour=1.f-smoothstep(2.f,5.f+grain,abs(bord+4.f));
+        const float2 u=uv/max(t.taille.xy,1.f);
+        const float liseret=1.f-smoothstep(1.f,2.f+grain,abs(bord+(garde?11.f:18.f)));
+        const float croix=1.f-smoothstep(0.f,1.f+grain,min(abs(uv.x),abs(uv.y)));
+        const float verre=.5f+.5f*cos(4.5f*u.x-6.f*u.y);
+        const float2 trame=abs(fract((uv+float2(24.f))/48.f)-.5f);
+        const float filet=smoothstep(.467f,.499f,max(trame.x,trame.y));
+        const float coins=smoothstep(.5f,.92f,min(abs(u.x),abs(u.y)));
+        const float3 orage=mix(float3(1.f,.23f,.079f),float3(1.f,.68f,.12f),fract(.37f*t.etat.x));
+        const float3 ton=garde?orage:mix(float3(1.f,.16f,.12f),float3(.19f,.81f,1.f),vie);
+        const float base=garde?.58f+.16f*verre+.22f*croix:.014f+.04f*filet;
+        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.18f)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
+        if(alpha<.016f)discard_fragment();
+        const float3 col=ton*(.28f+.24f*verre+contour*.8f+.38f*liseret+coins*.5f)+float3(1.f,.97f,.88f)*(.38f*contour+onde+flash*.23f);
+        const float zf=regard.z*k;
+        RcPixel r; r.couleur=half4(half3(col*alpha),half(alpha));
+        r.profondeur=clamp((zf-2.f)*(12000.f/11998.f)/max(zf,2.f),0.f,1.f);return r;
+    }
+
     if (t.centre.w > 97.5f && t.centre.w < 98.5f) { // le décor d'une salle d'arcade : on est dedans. Il se construit en petits carrés, du fond vers nous
         RcCtx c; c.genre = 98; c.a = t.etat.x; c.b = t.etat.y; c.c = t.etat.z; c.d = t.etat.w; c.age = t.suite.x; c.choc = 9.f; c.vie = 1.f; c.graine = 0.f; c.calme = s.reglages.x > .5f; c.temps = c.calme ? 0.f : s.projection.w; c.grain = s.projection.z * sort;
         c.l = t.taille.xyz; c.monde = s.reglages.yz; c.rang = s.jeu.w; c.boule = float3(s.boule.xyz - t.centre.xyz) + float3(0, 0, 170);
@@ -119,6 +157,49 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         float3 col = decor(p, n, regard, c); if (t.plus.x < .999f) col = mix(col, float3(.55f, .95f, 1.f), .85f * smoothstep(.10f, 0.f, la));
         col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 1.1f * float3(0.f, 1.f, 1.f); const float z = regard.z * sort;
         RcPixel r; r.couleur = half4(half3(max(col, 0.f)), 1.h); r.profondeur = clamp((z - 2.f) * (12000.f / 11998.f) / max(z, 2.f), 0.f, 1.f); return r;
+    }
+    if(t.centre.w>99.5f){
+        // Piste de duel. Les nervures suivent les vraies dimensions de
+        // l'arène. Le mobile éclaire le sol et les bandes à sa verticale.
+        const float3 p=depart+regard*sort;
+        const float3 ratio=abs(p/t.taille.xyz);
+        const bool cote=ratio.x>ratio.y;
+        const bool loinDerriere=ratio.z>max(ratio.x,ratio.y);
+        const float z=p.z+480.f;
+        const float u=cote?p.y:p.x;
+        const float v=cote?t.taille.y:t.taille.x;
+        const float temps=s.reglages.x>.5f?0.f:t.etat.y;
+        const float3 teinte=.53f+.47f*cos(float3(0.f,2.1f,4.2f)+t.etat.x*2.39f+.32f);
+        const float3 neon=mix(float3(.08f,.8f,1.f),teinte,.52f);
+        const float3 adverse=mix(float3(1.f,.21f,.048f),teinte,.14f);
+        const float3 camp=mix(neon,adverse,smoothstep(360.f,515.f,z));
+        const float rayon=length(p.xy);
+        const float grain=rc_hash2(floor(p.xy*.83f));
+        const float bord=abs(v-abs(u));
+        const float2 cellule=abs(fract(float2(u,z)/float2(78.f,130.f))-.5f);
+        const float grille=smoothstep(.467f,.499f,max(cellule.x,cellule.y));
+        const float rail=abs(bord-16.f);
+        const float traverse=min(abs(z-820.f),abs(z-440.f));
+        const float ligne=min(rail,traverse);
+        float3 col=float3(.006f,.009f,.023f)+camp*(.006f+.024f*grille+.06f*exp(-bord*.016f));
+        const float fente=abs(fract(z/172.f)-.5f);
+        col+=camp*(exp(-ligne*.087f)*.21f+.72f*(1.f-smoothstep(1.1f,3.8f,ligne)));
+        col+=camp*exp(-.009f*abs(z-440.f))*.071f;
+        col+=(cote?1.f:.35f)*camp*exp(-abs(bord-58.f)*.21f)*smoothstep(.06f,.15f,fente)*.67f;
+        const float2 surPiste=cote?p.yz:p.xz;
+        const float3 balle=s.boule.xyz-t.centre.xyz;
+        const float2 d=surPiste-(cote?balle.yz:balle.xz);
+        const float reflet=length(d*float2(1.f,.48f));
+        col+=float3(.27f,.67f,1.f)*exp(-reflet*.011f)*.19f;
+        if(loinDerriere){
+            const float bande=abs(fract((rayon-temps*12.f)/54.f)-.5f);
+            col=float3(.007f,.009f,.025f)+neon*(.05f+.07f*exp(-rayon*.006f)+.12f*exp(-bande*34.f));
+        }
+        col*=.94f+.06f*grain;
+        const float profondeur=regard.z*sort;
+        const float visible=s.jeu.z;
+        RcPixel r;r.couleur=half4(half3(col*visible),half(visible));
+        r.profondeur=clamp((profondeur-2.f)*(12000.f/11998.f)/max(profondeur,2.f),0.f,1.f);return r;
     }
     if (t.centre.w > 98.5f) { // le fond sombre
         const float2 q = (s.oeil.xy + regard.xy * entre - t.centre.xy) / max(t.taille.xy, 1.f); const float a = s.reglages.w * s.jeu.z * smoothstep(1.02f, .92f, max(abs(q.x), abs(q.y))) * mix(1.f, .62f, smoothstep(.2f, 1.1f, length(q))), zf = regard.z * entre;
@@ -156,7 +237,11 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
     if (m.metal > 0.f) { const float3 q = reflect(-oeil, n); col += m.metal * m.couleur * (s.ciel.rgb * s.ciel.w * (.75f - .6f * q.y) + s.cle.rgb * pow(saturate(dot(q, jour)), 6.f) * ombre); }
     if (s.boule.w > 0.f) { const float3 l = c.boule - p; const float d = max(length(l), 1.f); col += float3(1.f, .93f, .82f) * (m.couleur * eclairer(l / d) + eclat(l / d)) * 1.5f * min(1.f, s.cle.w) / (1.f + pow(d / 105.f, 2.f)) * creux; }
     col += m.couleur * m.lueur * min(1.f, s.cle.w);
-    if (!c.calme) col *= 1.f + .30f * exp(-8.f * c.choc);
+    if(!c.calme&&c.choc<.55f){
+        const float front=length(p.xy-t.plus.zw)-c.choc*340.f;
+        const float ride=sin(front*.24f)*exp(-abs(front+13.f)*.058f-3.1f*c.choc);
+        col=col*(1.f+.25f*ride)+float3(.17f,.38f,.46f)*max(ride,0.f);
+    }
     if (mort >= 0.f) { const float bord = (mort * 1.35f - .1f - rc_nuage(p * .035f)) * 46.f; col = mix(col, float3(1.25f, .66f, .17f), smoothstep(-5.f, -.5f, bord)); }
     col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 1.1f * float3(0.f, 1.f, 1.f);
     const float z = (s.oeil.xyz + regard * k).z - s.oeil.z;

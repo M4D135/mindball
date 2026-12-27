@@ -104,31 +104,97 @@ static float ov_mainLache(float3 p, float3 w, float3 l, float cote) {
 // Un pied nu. x : distance, y : 1 sur un ongle.
 static float2 ov_pied(float3 p, float3 c, float cap, float cote) {
     float3 f = p - float3(c.x, 0.f, c.z); f.xz = ov_rot(f.xz, -cap); f.x *= cote; if (length(f - float3(0.f, 5.f, 5.f)) > 24.f) return float2(length(f - float3(0.f, 5.f, 5.f)) - 20.f, 0.f);
-    float d = astS_sCone(f, float3(0.f, 14.f, -0.8f), float3(0.f, 7.f, -0.8f), 3.9f, 3.7f); d = astS_sMin(d, astS_sEll(f - float3(-0.1f, 3.1f, -4.0f), float3(3.3f, 3.3f, 3.9f)), 2.6f);                  // la cheville, le talon
-    d = astS_sMin(d, astS_sCone(f, float3(0.f, 6.6f, 0.4f), float3(0.9f, 2.9f, 10.2f), 3.4f, 2.5f), 3.0f); d = astS_sMin(d, astS_sCone(f, float3(-1.9f, 2.2f, -1.f), float3(-2.6f, 1.8f, 9.6f), 2.1f, 1.8f), 2.2f); // le cou-de-pied, le bord du dehors
-    d = astS_sMin(d, astS_sCone(f, float3(2.3f, 2.3f, 10.6f), float3(-3.0f, 1.8f, 8.9f), 2.3f, 1.75f), 1.8f); d = astS_sMin(d, min(length(f - float3(3.5f, 7.6f, -0.4f)), length(f - float3(-3.5f, 6.8f, -1.0f))) - 1.15f, 1.5f); // les têtes d'os, les malléoles
-    float o = 1e3f, ongle = 0.f; for (int i = 0; i < 5; ++i) { const float u = float(i), x = 3.2f - 1.72f * u + 0.06f * u * u, z = 12.6f - 0.62f * u - 0.16f * u * u, l = i == 0 ? 3.9f : 3.1f - 0.34f * u, ra = i == 0 ? 1.28f : 0.90f - 0.045f * u; const float3 a = float3(x, ra + 0.75f, z - 1.2f), b = float3(x + 0.12f * (2.f - u), ra + (i == 0 ? 0.10f : 0.55f), z + l * 0.55f), e = float3(x + 0.18f * (2.f - u), ra * 0.92f, z + l);
-        const float g = min(astS_sCone(f, a, b, ra * 1.05f, ra * 0.92f), astS_sCone(f, b, e, ra * 0.95f, ra * 0.88f)); if (g < o) { o = g; const float3 q = (f - e - float3(0.f, ra * 0.62f, 0.05f)) / float3(ra * 0.62f, ra * 0.55f, ra * 0.72f); ongle = smoothstep(1.12f, 0.86f, length(q)); } }
-    d = astS_sMin(d, o, 0.55f); return float2(max(d, 0.02f - p.y), ongle);
+    float d = astS_sCone(f, float3(0.f, 14.f, -0.8f), float3(0.f, 7.f, -0.8f), 4.0f, 3.8f);
+    d = astS_sMin(d, astS_sEll(f - float3(-0.1f, 3.2f, -4.2f), float3(3.6f, 3.5f, 4.2f)), 2.6f);
+    d = astS_sMin(d, astS_sCone(f, float3(0.f, 6.8f, 0.2f), float3(0.9f, 3.1f, 10.4f), 3.6f, 2.8f), 3.0f);
+    d = astS_sMin(d, astS_sCone(f, float3(-2.0f, 2.3f, -1.f), float3(-2.8f, 2.0f, 9.8f), 2.3f, 2.0f), 2.2f);
+    d = astS_sMin(d, astS_sCone(f, float3(2.4f, 2.4f, 10.8f), float3(-3.2f, 2.0f, 9.2f), 2.5f, 2.0f), 1.8f);
+    d = astS_sMin(d, astS_sCone(f, float3(0.f, 2.3f, -3.5f), float3(0.f, 2.3f, 11.5f), 2.4f, 2.2f), 2.4f);
+    d = astS_sMin(d, min(length(f - float3(3.6f, 7.8f, -0.4f)), length(f - float3(-3.6f, 7.0f, -1.0f))) - 1.35f, 1.5f);
+    float o = 1e3f, ongle = 0.f;
+    for (int i = 0; i < 5; ++i) {
+        const float u = float(i);
+        const float x = 3.9f - 2.42f * u + 0.095f * u * u;
+        const float z = 12.2f - 0.55f * u - 0.14f * u * u;
+        const float l = i == 0 ? 5.2f : 4.4f - 0.32f * u;
+        const float ra = i == 0 ? 1.47f : 1.17f - 0.092f * u;
+        const float3 a = float3(x, ra + 0.85f, z - 2.0f);
+        const float3 b = float3(x + 0.10f * (2.f - u), ra + (i == 0 ? 0.15f : 0.65f), z + l * 0.52f);
+        const float3 e = float3(x + 0.16f * (2.f - u), ra * 0.95f, z + l);
+        const float g = min(min(astS_sCone(f, a, b, ra * 1.08f, ra * 0.98f), astS_sCone(f, b, e, ra * 0.98f, ra * 0.90f)), length(f - b) - ra * 0.98f);
+        if (g < o) {
+            o = g;
+            const float3 q = (f - e - float3(0.f, ra * 0.62f, 0.05f)) / float3(ra * 0.62f, ra * 0.55f, ra * 0.72f);
+            ongle = smoothstep(1.12f, 0.86f, length(q));
+        }
+    }
+    d = astS_sMin(d, o, 0.45f);
+    return float2(max(d, 0.02f - p.y), ongle);
 }
-// Une jambe de pantalon. x : distance ; y : 0 à la hanche, 1 au genou, 2 à l'ourlet, ouvert sur la cheville.
 static float2 ov_jambe(float3 p, float3 h, float3 g, float3 c) {
-    const float2 a = ov_os(p, h, g, 9.4f, 5.8f), b = ov_os(p, g, c, 5.9f, 5.5f); const float3 l = normalize(c - g), u = normalize(h - g); const float s = dot(p - g, l), ourlet = ovCourt ? 13.f : 36.f;
-    float jb = b.x - 0.8f * exp(-(s - 13.f) * (s - 13.f) / 90.f) - (ovCourt ? 0.9f : 0.f); jb = min(max(jb, s - ourlet + 5.f), astS_sMax(abs(jb + 0.30f) - 0.50f, s - ourlet, 0.7f));
-    const float3 bis = -normalize(u + l), tr = normalize(l - u), q = p - g - bis * 1.9f; const float rotule = ov_boite(float3(dot(q, cross(bis, tr)), dot(q, tr), dot(q, bis)), float3(5.7f, 5.3f, 4.3f), 2.7f);
-    float d = astS_sMin(a.x, jb, 2.4f); d = astS_sMin(d, rotule, 2.6f); return float2(d, a.x < jb ? a.y : 1.f + b.y);
+    const float2 a = ov_os(p, h, g, 9.4f, 5.8f), b = ov_os(p, g, c, 5.9f, 5.5f);
+    const float3 l = normalize(c - g), u = normalize(h - g);
+    const float s = dot(p - g, l);
+    const float ourlet = ovCourt ? 13.f : 36.f;
+    // Tension au genou, volume du quadriceps et couture latérale.
+    const float da = a.x - 0.55f * exp(-pow(abs((a.y - 0.38f) / 0.34f), 2.f)) - 0.35f * exp(-pow(a.y / 0.25f, 2.f)) + 0.30f * smoothstep(0.78f, 1.f, a.y);
+    float jb = b.x - 0.45f * exp(-pow(abs((b.y - 0.30f) / 0.30f), 2.f)) - 0.8f * exp(-(s - 13.f) * (s - 13.f) / 90.f) - (ovCourt ? 0.9f : 0.f);
+    jb = min(max(jb, s - ourlet + 5.f), astS_sMax(abs(jb + 0.30f) - 0.50f, s - ourlet, 0.7f));
+    float3 bis = u + l;
+    bis = length(bis) > 0.25f ? -normalize(bis) : float3(0.f, 0.f, 1.f);
+    const float3 tr = normalize(l - u);
+    const float3 q = p - g - bis * 1.9f;
+    float d = astS_sMin(da, jb, 2.4f);
+    d = astS_sMin(d, ov_boite(float3(dot(q, cross(bis, tr)), dot(q, tr), dot(q, bis)), float3(5.7f, 5.3f, 4.3f), 2.7f), 2.6f);
+    d = astS_sMin(d, astS_sEll(q - bis * 1.2f, float3(4.6f, 4.2f, 3.2f)), 2.2f);
+    const float proche = 1.f - smoothstep(1.2f, 3.5f, min(da, jb));
+    if (proche > 0.001f) {
+        const float3 axe = da < jb ? normalize(g - h) : l;
+        const float3 org = da < jb ? h : g;
+        const float t = da < jb ? a.y : b.y;
+        const float3 rad = (p - org) - axe * dot(p - org, axe);
+        float3 fwd = cross(float3(1.f, 0.f, 0.f), axe);
+        fwd = length(fwd) > 0.2f ? normalize(fwd) : float3(0.f, 0.f, 1.f);
+        const float3 side = cross(axe, fwd);
+        const float ang = atan2(dot(rad, side), dot(rad, fwd)+.0001f);
+        const float creux = pow(max(0.f, 1.f - abs(sin(1.5f * ang + 2.2f * t))), 2.f);
+        const float zone = min(exp(-pow(abs((t - 1.f) / 0.18f), 2.f)) + exp(-pow(abs((t - 0.15f) / 0.22f), 2.f)) + 0.35f * exp(-pow(abs((t - 0.85f) / 0.15f), 2.f)), 1.2f);
+        const float bande = pow(max(0.f, sin(6.28318f * 2.f * t + 0.8f * sin(2.f * ang))), 8.f);
+        const float rl = length(rad);
+        const float3 rn = rl > 0.001f ? rad / rl : fwd;
+        const float couture = exp(-pow((dot(rn, fwd) + 1.f) / 0.16f, 2.f)) + 0.7f * exp(-pow((dot(rn, side) - 1.f) / 0.16f, 2.f));
+        d -= proche * (0.16f * creux * zone + 0.10f * bande + 0.09f * couture);
+    }
+    return float2(d, da < jb ? a.y : 1.f + b.y);
 }
-// Un mollet nu, du genou à la cheville.
 static float ov_mollet(float3 p, float3 h, float3 g, float3 c) {
-    const float3 l = normalize(c - g), ar = normalize(0.5f * (h + c) - g); // ar : derrière le tibia
-    float d = astS_sCone(p, g, c, 4.6f, 3.3f); d = astS_sMin(d, astS_sCone(p, g + l * 8.f + ar * 1.9f, g + l * 19.f + ar * 1.0f, 4.0f, 2.9f), 2.4f); return astS_sMin(d, astS_sCone(p, g + l * 24.f + ar * 1.4f, c + ar * 2.4f, 1.8f, 1.7f), 2.0f);
+    const float3 l = normalize(c - g);
+    float3 ar = 0.5f * (h + c) - g;
+    ar = length(ar) > 0.5f ? normalize(ar) : float3(0.f, 0.f, -1.f);
+    const float3 cr = cross(l, ar);
+    const float3 side = length(cr) > 0.3f ? normalize(cr) : float3(1.f, 0.f, 0.f);
+    float d = astS_sCone(p, g, c, 4.3f, 3.1f);
+    d = astS_sMin(d, astS_sCone(p, g + l * 6.f + ar * 2.1f, g + l * 21.f + ar * 1.1f, 3.7f, 2.9f), 2.2f);
+    d = astS_sMin(d, astS_sCone(p, g + l * 7.f + ar * 2.4f + side * 1.8f, g + l * 19.f + ar * 1.4f + side * 1.2f, 3.3f, 2.6f), 1.6f);
+    d = astS_sMin(d, astS_sCone(p, g + l * 7.f + ar * 2.4f - side * 1.8f, g + l * 19.f + ar * 1.4f - side * 1.2f, 3.3f, 2.6f), 1.6f);
+    d = astS_sMin(d, astS_sCone(p, g + l * 28.f + ar * 2.7f, c + ar * 2.5f, 1.15f, 0.95f), 1.4f);
+    return astS_sMin(d, length(p - c - ar * 0.7f) - 2.7f, 1.6f);
 }
-// Un bras nu : l'épaule ronde, le biceps devant, le triceps derrière, le coude, l'avant-bras, le poignet.
 static float ov_bras(float3 p, float3 e, float3 c, float3 w) {
-    const float3 l = normalize(w - c), b = normalize(c - e), pli = normalize(0.5f * (e + w) - c); // pli : vers le creux du coude
-    float a = astS_sCone(p, e, c, 4.3f, 3.2f); a = astS_sMin(a, astS_sCone(p, e + b * 9.f + pli * 1.5f, e + b * 19.f + pli * 1.2f, 2.9f, 2.4f), 1.6f); a = astS_sMin(a, astS_sCone(p, e + b * 5.f - pli * 1.5f, e + b * 18.f - pli * 1.1f, 2.9f, 2.2f), 1.8f);
-    a = astS_sMin(a, astS_sCone(p, e + float3(0.f, 0.4f, 0.f), e + b * 7.f, 5.4f, 3.4f), 2.0f); a = astS_sMin(a, length(p - c + pli * 1.6f) - 2.2f, 1.8f);
-    return astS_sMin(a, astS_sMin(astS_sCone(p, c, c + l * 8.f, 3.2f, 4.1f), astS_sCone(p, c + l * 8.f, w, 4.1f, 2.5f), 1.5f), 1.6f);
+    const float3 l = normalize(w - c), b = normalize(c - e);
+    float3 pli = 0.5f * (e + w) - c;
+    pli = length(pli) > 0.5f ? normalize(pli) : float3(0.f, 0.f, 1.f);
+    const float3 cr = cross(b, pli);
+    const float3 side = length(cr) > 0.3f ? normalize(cr) : float3(1.f, 0.f, 0.f);
+    float a = astS_sCone(p, e, c, 3.9f, 3.0f);
+    a = astS_sMin(a, astS_sCone(p, e + b * 8.f + pli * 1.9f + side * 1.4f, e + b * 20.f + pli * 1.5f + side * 1.1f, 2.9f, 2.4f), 1.6f);
+    a = astS_sMin(a, astS_sCone(p, e + b * 8.f + pli * 1.9f - side * 1.4f, e + b * 20.f + pli * 1.5f - side * 1.1f, 2.9f, 2.4f), 1.6f);
+    a = astS_sMin(a, astS_sCone(p, e + b * 5.f - pli * 1.7f, e + b * 19.f - pli * 1.3f, 3.0f, 2.4f), 1.8f);
+    a = astS_sMin(a, astS_sCone(p, e + float3(0.f, 0.4f, 0.f), e + b * 7.f, 5.4f, 3.4f), 2.0f);
+    a = astS_sMin(a, length(p - c - pli * 0.6f) - 2.6f, 1.6f);
+    a = astS_sMin(a, length(p - c + pli * 2.8f) - 1.7f, 1.2f);
+    const float av = astS_sMin(astS_sCone(p, c, c + l * 8.f, 3.0f, 3.8f), astS_sCone(p, c + l * 8.f, w, 3.8f, 2.4f), 1.5f);
+    return astS_sMin(a, astS_sMin(av, astS_sCone(p, c + l * 3.f + pli * 1.4f, c + l * 14.f + pli * 1.0f, 2.8f, 2.2f), 1.4f), 1.6f);
 }
 // La tête, le crâne rasé, et les mains qui s'y accrochent.
 constant float ovBouche = ovMatin ? -5.75f : -6.30f; // la hauteur de la bouche ; la nuit, celle du corps de lumière qui va le quitter
@@ -149,11 +215,18 @@ static float2 ov_tete(float3 p, constant astS_Squelette& k, bool fin) {
     t = astS_sMin(t, astS_sCone(h, float3(0.f, 1.3f, 7.7f), float3(0.f, -2.5f, 9.75f), 0.55f, 0.80f), 1.3f);                        // le nez
     t = astS_sMin(t, astS_sEll(h - float3(0.f, -2.85f, 9.75f), float3(0.95f, 0.85f, 0.95f)), 0.7f);
     t = astS_sMin(t, astS_sEll(m - float3(1.05f, -3.15f, 8.75f), float3(0.80f, 0.68f, 0.95f)), 0.7f);
+    // Aile du nez, creux des narines et sillon entre le nez et la lèvre.
+    if(fin&&m.z>7.f&&m.y<-.8f){
+        t=astS_sMax(t,-astS_sEll(m-float3(.84f,-3.56f,9.43f),float3(.39f,.245f,.54f)),.19f);
+        t=astS_sMin(t,astS_sCone(m,float3(.34f,-3.62f,8.52f),float3(.56f,ovBouche+.59f,8.9f),.27f,.20f),.34f);
+    }
     const float ly = h.y - ovBouche - (ovMatin ? 0.050f * h.x * h.x : 0.f);                                                      // au matin, les coins remontent un peu
     t = astS_sMin(t, astS_sEll(float3(h.x, ly - 0.42f, h.z - 8.45f), float3(2.15f, 0.50f, 0.80f)), 0.55f);                          // les lèvres
     t = astS_sMin(t, astS_sEll(float3(h.x, ly + 0.52f, h.z - 8.35f) - ma, float3(1.80f, 0.60f, 0.85f)), 0.50f);
     if (o > 0.03f) t = astS_sMax(t, -astS_sEll(h - float3(0.f, -6.35f - 1.5f * o, 8.6f), float3(1.0f + 1.35f * o, 0.1f + 2.9f * o, 4.2f)), 0.5f);
-    float3 or_ = m - float3(7.05f, -1.2f, -0.7f); or_.xz = ov_rot(or_.xz, -0.44f); or_.yz = ov_rot(or_.yz, 0.16f); float oreille = astS_sEll(or_ - float3(0.35f, 0.f, 0.f), float3(0.78f, 2.95f, 1.85f)); oreille = astS_sMax(oreille, -astS_sEll(or_ - float3(1.10f, 0.30f, 0.25f), float3(0.62f, 2.05f, 1.15f)), 0.45f); t = astS_sMin(t, oreille, 0.7f);
+    float3 or_ = m - float3(7.05f, -1.2f, -0.7f); or_.xz = ov_rot(or_.xz, -0.44f); or_.yz = ov_rot(or_.yz, 0.16f); float oreille = astS_sEll(or_ - float3(0.35f, 0.f, 0.f), float3(0.78f, 2.95f, 1.85f)); oreille = astS_sMax(oreille, -astS_sEll(or_ - float3(1.10f, 0.30f, 0.25f), float3(0.62f, 2.05f, 1.15f)), 0.45f); oreille=astS_sMin(oreille,astS_sCone(or_,float3(.94f,-.89f,.2f),float3(.91f,1.48f,-.35f),.26f,.21f),.25f);
+    oreille=astS_sMin(oreille,astS_sEll(or_-float3(.48f,-2.14f,.32f),float3(.65f,.91f,.8f)),.29f);
+    t = astS_sMin(t, oreille, 0.7f);
     if (!ovMatin) {
         float3 hg = h, hd = h; hg.xz = astS_sTourne(h.xz, -0.34f * o); hd.xz = astS_sTourne(h.xz, 0.34f * o); hg.xy = astS_sTourne(hg.xy, -0.36f * o); hd.xy = astS_sTourne(hd.xy, 0.36f * o); // les mains montent vers le front
         t = astS_sMin(t, min(astS_sMainCrane(hg, 1.f, k.trembleDoigt), astS_sMainCrane(hd, -1.f, -k.trembleDoigt)), 0.6f);

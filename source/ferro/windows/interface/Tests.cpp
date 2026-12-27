@@ -298,6 +298,10 @@ int main(){
         };
         for(int langue=0;langue<3;++langue){
             e.langue=e.langueAvertissement=langue;
+            voir(Ecran::Titre);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).action==Action::Demonstration);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Jouer);
+            for(int page=0;page<3;++page){e.onglet=page;voir(Ecran::Options);}
             voir(Ecran::Pause,av::AvantDeJouer);
             assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).valeur==av::Jouer);
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).valeur==av::JouerConfort);
@@ -320,6 +324,13 @@ int main(){
                 return std::vector<std::uint8_t>(p,p+4*w*h);
             };
             const auto vide=pixels();
+            e.demoTrip=true;
+            const auto demo=pixels();
+            assert(demo!=vide);
+            // Seul le cartouche et le bouton de pause doivent changer.
+            const auto milieu=(h/2)*w*4;
+            assert(std::equal(vide.begin()+milieu,vide.begin()+milieu+w*4,demo.begin()+milieu));
+            e.demoTrip=false;
             a.boss=gardien;
             a.boss.phase=rencontre::Rencontre::Arrive;
             a.boss.depuis=.75f;
@@ -334,6 +345,7 @@ int main(){
             assert(pixels()==jauge);
             a.boss={};
             voir(Ecran::Fin);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Menu);
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Rejouer);
         }
     }

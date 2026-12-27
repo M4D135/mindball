@@ -33,6 +33,7 @@ bool Profil::lire(){
     options.difficulte=std::clamp(lire(@"Difficulte",1),0,2);
     options.croisiereRapide=lire(@"CroisiereRapide",0)==1;
 #ifdef RICOCHEY_TRIP
+    options.demoAuto=lire(@"DemoAuto",1)!=0;options.definition=lire(@"DefinitionNative",0)!=0;
     options.avertissement=lire(@"Avertissement",0);
 #endif
     return true;
@@ -52,6 +53,7 @@ bool Profil::sauver() const{
             @"PleinEcran":@(options.pleinEcran),@"Difficulte":@(options.difficulte),
             @"CroisiereRapide":@(options.croisiereRapide),
 #ifdef RICOCHEY_TRIP
+            @"DemoAuto":@(options.demoAuto),@"DefinitionNative":@(options.definition),
             @"Avertissement":@(options.avertissement),
 #endif
         }

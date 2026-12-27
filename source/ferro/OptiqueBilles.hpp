@@ -12,17 +12,16 @@ constexpr unsigned maximum=6; // plafond total de RicocheySimulation
 constexpr float RayonMinimal=.075f, Pourtour=.117f, EtirementX=1.15f;
 struct Masques {std::array<scene::V,maximum> zones{};unsigned nombre=0;};
 inline std::optional<scene::V> projeter(const scene::Camera& c,const scene::Pose& balle){
-    float z=balle.centre.z-c.oeil.z,dx=balle.centre.x-c.oeil.x;
+    float z=balle.centre.z-c.oeil.z,dx=balle.centre.x-c.oeil.x,dy=balle.centre.y-c.oeil.y;
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     if(optiquevirage::actif(c,balle.centre.z)){
-        const auto p=optiquevirage::relatif(c,balle.centre.x,balle.centre.z);
-        z=p.z;dx=p.x;
+        const auto p=optiquevirage::relatif(c,balle.centre.x,balle.centre.y,balle.centre.z);
+        z=p.z;dx=p.x;dy=p.y;
     }
 #endif
     if(z<=2.f||c.projection.x<=0.f||c.projection.y<=0.f||c.monde.y<=0.f)return {};
     const float echelle=c.projection.z/c.monde.y;
     const float aspect=c.projection.y/c.projection.x;
-    const float dy=balle.centre.y-c.oeil.y;
     const float x=.5f+.5f*dx*echelle*aspect/z,y=.5f+.5f*dy*echelle/z;
     const float rayonMonde=.5f*std::max({balle.taille.x,balle.taille.y,balle.taille.z});
     // Cercle qui englobe même le rectangle projeté des points extrêmes :

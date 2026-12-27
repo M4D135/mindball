@@ -47,6 +47,7 @@ inline float paragrapheTrip(FDrawCanvas& c,float x,float y,float w,const char* t
 }
 #endif
 
+#include "Accueil.hpp"
 #include "AffichageRencontre.hpp"
 #include "AffichageCollection.hpp"
 
@@ -147,7 +148,9 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
             e.pleineDefinition?
                 traduction("N  Réduire la résolution","N  Lower resolution","N  Reducir la resolución"):
                 traduction("N  Pleine résolution","N  Full resolution","N  Resolución completa")};
-        for(int i=0;i<5;++i)c.Text(px+22,py+99+i*22,lignes[i],portrait?10:13,i<2?Ink:EtiquetteUI);
+        for(int i=0;i<4;++i)c.Text(px+22,py+95+i*19,lignes[i],portrait?10:12,i<2?Ink:EtiquetteUI);
+        boutonUI(c,hit,px+22,by-87,bw,30,"Options",RailUI,12,Action::Options);
+        boutonUI(c,hit,px+34+bw,by-87,bw,30,"Menu",RailUI,12,Action::Menu);
         boutonUI(c,hit,px+22,by,bw,43,Str(T::Resume),accent,portrait?14:16,Action::Reprendre,0,true);
         boutonUI(c,hit,px+34+bw,by,bw,43,traduction("RECOMMENCER","RESTART","REINICIAR"),RailUI,portrait?12:14,Action::Rejouer);
         // Couleurs calmes, rien ne bouge. Le réglage est enregistré.
@@ -167,8 +170,9 @@ void panneauTrip(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,cons
         c.Text(px+22,py+181,FString::Printf(traduction("Lieux  %d/11","Places  %d/11","Lugares  %d/11"),nuit::nombreDecouverts(l)),g,doux,false);
         c.Text(px+22,py+204,a.neufs>0?FString::Printf(traduction("Carnet  %d/%d  (+%d)","Notebook  %d/%d  (+%d)","Cuaderno  %d/%d  (+%d)"),k,nuit::kCarnet,a.neufs):
             FString::Printf(traduction("Carnet  %d/%d","Notebook  %d/%d","Cuaderno  %d/%d"),k,nuit::kCarnet),g,a.neufs>0?accent:doux,a.neufs>0);
-        boutonUI(c,hit,px+22,by,pw-44,43,traduction("REJOUER   ·   R","PLAY AGAIN   ·   R","VOLVER A JUGAR   ·   R"),
+        boutonUI(c,hit,px+22,by,bw+20,43,traduction("REJOUER   ·   R","PLAY AGAIN   ·   R","VOLVER A JUGAR   ·   R"),
                  accent,portrait?13:15,Action::Rejouer,0,true);
+        boutonUI(c,hit,px+bw+54,by,bw-20,43,"Menu",RailUI,13,Action::Menu);
     }
 }
 
@@ -177,18 +181,23 @@ void dessinerTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& etat,
     const auto& e=trip::courant();
     if(etat.avertissement==avertissement::Carnet){ecranCarnet(c,portrait,w,h,hit);return;}
     if(etat.avertissement){ecranAvertissement(c,w,h,etat,hit);return;} // rien du jeu derrière
+    if(etat.ecran==Ecran::Titre||etat.ecran==Ecran::Options){accueilTrip(c,portrait,w,h,etat,hit);return;}
+    if(etat.demoTrip){
+        c.capsule(18,18,portrait?242:264,29,{.003f,.006f,.025f,.85f});
+        c.Centered(18,18,portrait?242:264,29,traduction("DÉMO    ·    Appuyer pour quitter","DEMO    ·    Press to exit","DEMO    ·    Pulsa para salir"),12,BaliseUI,true);
+    }
     if(e.penombre>.01f&&kVoilePenombre>0.f)c.Box(0,0,w,h,{0,0,.015f,kVoilePenombre*e.penombre});
     // Les voyages faits : une petite perle chacun, tout en bas de l'image. C'est le
     // seul signe à l'écran. Elles se taisent pendant l'ouverture et la fin.
     if(!trip::horsJeu(e)&&etat.ecran==Ecran::Jeu){
-        const auto& n=jeu.jeuTrip().aventure.laNuit;const float pas=portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
-        lignePerles(c,x,cy,n,4.f,pas);
+        const auto& n=jeu.jeuTrip().aventure.laNuit;const float pas=etat.grandHUD?21.f:portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
+        lignePerles(c,x,cy,n,etat.grandHUD?6.f:4.f,pas);
         for(int i=0;i<n.souffles;++i)c.capsule(x+8.2f*pas+i*8.f,cy-5.f,4.f,10.f,{BaliseUI.R,BaliseUI.G,BaliseUI.B,.92f}); // les souffles qui restent
     }
-    if(etat.ecran==Ecran::Jeu){
+    if(etat.ecran==Ecran::Jeu&&!etat.demoTrip){
         const float bx=portrait?186.f:w-90.f,by=portrait?782.f:18.f;
         boutonPause(c,bx,by,68,27);
         hit(c.Rect(bx-6,by-6,80,39),Action::Pause,0);
-    }else panneauTrip(c,portrait,etat,w,h,jeu.jeuTrip().aventure,hit);
+    }else if(etat.ecran!=Ecran::Jeu)panneauTrip(c,portrait,etat,w,h,jeu.jeuTrip().aventure,hit);
     if(etat.ecran==Ecran::Jeu)dessinerAventure(c,portrait,w,h,jeu);
 }

@@ -10,6 +10,7 @@ struct OptionsMac {
     int difficulte=1;
     bool croisiereRapide=false;
 #ifdef RICOCHEY_TRIP
+    bool definition=false,demoAuto=true;
     int avertissement=0; // version du texte d'avertissement déjà lu, 0 : jamais
 #endif
 };

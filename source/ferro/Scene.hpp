@@ -537,6 +537,24 @@ struct Scene {
         reflet.sections={s.Span,0,0,0};
 #ifdef RICOCHEY_VOYAGE_VIRAGE
         vue.oeil.w=float(jeu.debutVirageVoyage());
+#ifdef RICOCHEY_TRIP
+        // Une abscisse curviligne en cm pour tout le secteur, parois, sas,
+        // billes et vitre. Garder la vue axiale des salles et du mode Confort.
+        if(jeu.enTrip()&&!confort&&!jeu.jeuTrip().aventure.occupe()&&!trip::horsJeu(trip::courant())){
+            const auto depart=[](float span){return std::clamp(.31f*span,650.f,std::max(650.f,span-1900.f));};
+            float debut=depart(s.Span),portee=s.Span;
+            auto rang=jeu.sectionTripAtteinte();
+            if(vue.oeil.z>=debut+1600.f)if(auto* apres=jeu.suivant()){
+                portee=apres->Span;debut=s.Span+depart(portee);++rang;
+            }
+            const float approche=std::clamp((4400.f-debut+vue.oeil.z)/2050.f,0.f,1.f);
+            if(portee>=2550.f&&approche>0.f&&vue.oeil.z<debut+1600.f){
+                vue.oeil.w=debut;
+                // 10,20,30,40 choisissent l'axe. La fraction raccorde l'aperçu.
+                vue.monde.w=10.f*float(1+(rang%4))+approche*approche*(3.f-2.f*approche);
+            }
+        }
+#endif
 #endif
         section(jeu,s,e.Stage,0,0.f,fondu,repere,condensation,galeries,lodAtelier,qualiteBasse,activerBaie);
         if(auto* apres=jeu.suivant())section(jeu,*apres,jeu.indiceSuivant(),1,s.Span,fondu,repere,condensation,galeries,lodAtelier,qualiteBasse,activerBaie);
@@ -616,7 +634,14 @@ struct Scene {
                 poser(Bloc,Cadre,{x,y+signe*(a-b/2),float(e.Travel)+d},{a*2,b,d},bord);
             }
             c.w=FRicocheyOriginalArtSpec::PaddleGlassOpacity;
-            poser(Bloc,Verre,{x,y,float(e.Travel)+d},{(a-b)*2,(a-b)*2,d},c);
+            auto& vitre=poser(Bloc,Verre,{x,y,float(e.Travel)+d},{(a-b)*2,(a-b)*2,d},c);
+#ifdef RICOCHEY_TRIP
+            if(principale&&jeu.enTrip()&&effets&&!confort&&effets->vagueVitre.age<1.f){
+                const auto& onde=effets->vagueVitre;
+                vitre.ouvertures[0].cadre={onde.origine.x,onde.origine.y,onde.age,1.f};
+            }
+#endif
+            (void)vitre;
             const float choc=principale?jeu.chocCoque():0.f;
             if(choc>.01f){
                 constexpr std::array<V,7> traits{

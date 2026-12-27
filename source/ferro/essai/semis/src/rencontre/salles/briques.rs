@@ -23,12 +23,19 @@ pub(super) fn monter(cibles: &mut Cibles, p: &mut [f32; 8], s: &mut Salle<'_>) {
         if sorte_case == 0 && rang == 0 && (col & 1) != 0 {
             sorte_case = 1;
         }
+        // Gradin en V, créneaux et vague. L'écart entre colonnes est
+        // constant, les cinq briques d'une colonne se déplacent ensemble.
+        let decalage = match p[0] as i32 {
+            0 => 27.0 * col.abs_diff(3) as f32,
+            1 => 78.0 * (col % 2) as f32,
+            _ => 40.0 + 39.0 * (col as f32 * 0.96).sin(),
+        };
         if let Some(indice) = creer(
             cibles,
             BRIQUE,
             [
                 114.0 * (col as f32 - 3.0),
-                -186.0 + 66.0 * rang as f32,
+                -186.0 + decalage + 66.0 * rang as f32,
                 700.0,
             ],
             [53.0, 29.0, 30.0],
@@ -58,7 +65,7 @@ pub(super) fn pas(
     p[1] = f32::max(0.0, p[1] - dt);
     for c in cibles.iter_mut() {
         if vive(c) && c.genre == BRIQUE {
-            c.z = 700.0 + 7.0 * (1.1 * s.depuis + 0.7 * c.c + 0.5 * c.a).sin();
+            c.z = 655.0 + 22.0 * c.a + 9.0 * (1.1 * s.depuis + 0.7 * c.c + 0.5 * c.a).sin();
             c.d = if p[1] > 0.0 { 1.0 } else { 0.0 };
         }
     }

@@ -57,7 +57,7 @@ bool Partie::demarrerTrip(bool encore)
     LootEnVol=VitrineDemoLoot=Presentation90=false;
     // TRIP_SECTION=<n> : départ dans une autre section, pour les photos.
     const char* depuis=std::getenv("TRIP_SECTION");
-    GraineInfini=Trip.graine;PositionInfini=depuis?uint64(std::clamp(std::atoi(depuis),kPremiere,1000)):uint64(kPremiere);DifficulteInfini=1;
+    GraineInfini=Trip.graine;PositionInfini=depuis?uint64(std::clamp(std::atoi(depuis),kPremiere,1000)):uint64(kPremiere);DifficulteInfini=jeutrip::difficulte;
     LevelPack=FRicocheyLevelPack{};
     LevelPack.Title="Trip";
     LevelPack.Stages.Add(sectionTrip(PositionInfini,false,GraineInfini));
@@ -154,10 +154,10 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     };
     trip::trip_conduire(e,c);
     Trip.vitesse=lois.vitesse=c.allure;
-    lois.rythme=c.rythme;
+    lois.rythme=c.rythme*(jeutrip::difficulte==0?.86f:jeutrip::difficulte==2?1.12f:1.f);
     lois.vitres=c.vitres;
     lois.abri=Trip.abri;
-    lois.croisiere=c.croisiere;
+    lois.croisiere=c.croisiere*(jeutrip::rapide&&!Trip.aventure.occupe()?1.22f:1.f);
     lois.acceleration=c.acceleration;
     Trip.lancee=c.lancee;
     commandes.bAdvance=c.avance;
@@ -280,7 +280,7 @@ void Partie::remurerTrip()
         }
         LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex)=s;
     }
-    Trip.ouvrir=false;Trip.murs.clear();
+    Trip.ouvrir=false;Trip.murs.clear();Trip.heurtes.clear();
     Trip.refermer=0.f;Trip.refermerJusqua=PositionInfini+1;Trip.ouverture=1.f;
     ResetGateTraversalState();
 }
@@ -497,7 +497,7 @@ void Partie::apresPasTrip()
         }
         iciTrip.obstacles.clear();
         suiteTrip.obstacles.clear();
-        if(fini){t.ouvrir=false;t.murs.clear();ResetGateTraversalState();}
+        if(fini){t.grappe={};t.ouvrir=false;t.murs.clear();t.heurtes.clear();ResetGateTraversalState();}
     }
     // L'atterrissage (en plein vol vers un nouveau trip, ou Retour) : les murs reviennent, grands ouverts, puis se referment.
     if(suite.atterrir){
@@ -536,14 +536,15 @@ void Partie::apresPasTrip()
     }
     if(e.phase!=P::Sobre||s.Volleys>0)Simulation.loisTrip().tenue=kTenue;
 
-    // 4 bis. Les murs s'ouvrent : touchés par la boule, ou quand la vitre approche (ouvreA).
+    // 4 bis. Les murs s'ouvrent : franchis par la boule, ou quand la vitre approche (ouvreA).
     if(!t.ouvrir&&e.phase!=P::Envol&&e.phase!=P::Retour&&!trip::horsJeu(e)){
         const std::uint64_t minCle=PositionInfini*64ULL+1ULL;
         t.murs.erase(std::remove_if(t.murs.begin(),t.murs.end(),[&](const Etat::Mur& mu){return mu.cle<minCle;}),t.murs.end());
+        std::erase_if(t.heurtes,[&](auto cle){return cle<minCle;});
         auto ouvrirMur=[&](FRicocheyGateData& g,std::uint64_t cle,float zMur,bool touche){
             if(g.Holes.IsEmpty())return;
             for(auto& mu:t.murs)if(mu.cle==cle){
-                if(touche&&!mu.touche){mu.touche=true;++t.bilan.mursTouches;}
+                mu.touche|=touche;
                 return;
             }
             // Figer l'ouverture à sa valeur effective pour éviter tout saut et empêcher un mode animé de la refermer.
@@ -557,7 +558,6 @@ void Partie::apresPasTrip()
             }
             t.murs.push_back({cle,0.f,1.f,but,touche});
             ++t.bilan.mursOuverts;
-            if(touche)++t.bilan.mursTouches;
             t.appelZ=zMur;t.passage=0.f;
         };
         const auto limites=baies::trip_murs_limites(s.Travel+s.BallDepth,s.Speed,!s.bServiceDiffere&&!s.bBallStuck);
@@ -579,7 +579,10 @@ void Partie::apresPasTrip()
                         touche=true;
                         break;
                     }
-                if(ouvrir||touche)ouvrirMur(g,cle,z,touche);
+                if(!touche&&!ouvrir)continue;
+                const bool deja=std::find(t.heurtes.begin(),t.heurtes.end(),cle)!=t.heurtes.end();
+                if(touche&&!deja){t.heurtes.push_back(cle);++t.bilan.mursTouches;}
+                if(ouvrir)ouvrirMur(g,cle,z,touche||deja);
             }
         }
         for(auto& mu:t.murs){

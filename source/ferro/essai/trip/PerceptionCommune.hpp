@@ -6,6 +6,9 @@
 #pragma once
 #include <optional>
 #include "../../Scene.hpp"
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+#include "../../OptiqueVirage.hpp"
+#endif
 #include "ImageTrip.hpp"
 #include <algorithm>
 #include <array>
@@ -113,7 +116,13 @@ struct PerceptionCommune {
     }
 
     static bool projeter(const scene::Camera& c, float px, float py, float pz, float& u, float& v, float& zOut) {
-        const float z = pz - c.oeil.z;
+        float z = pz - c.oeil.z;
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+        if(optiquevirage::actif(c,pz)){
+            const auto v3=optiquevirage::relatif(c,px,py,pz);
+            px=c.oeil.x+v3.x;py=c.oeil.y+v3.y;z=v3.z;
+        }
+#endif
         zOut = z;
         if (z <= 2.f || c.projection.x <= 0.f || c.projection.y <= 0.f || c.monde.y <= 0.f) return false;
         const float echelle = c.projection.z / c.monde.y;
@@ -153,7 +162,7 @@ struct PerceptionCommune {
             const int cur = produitDepuis(e.genre, e.variante);
             if (cur >= 0) cible[cur] = 1.f;
         }
-        const float fCible = forceCible(e) * (t.rencontre[1] > 1.5f ? .15f : t.rencontre[1] > .5f ? .62f : 1.f); // devant un gardien, on doit le voir ; une salle d'arcade a sa propre image
+        const float fCible = forceCible(e) * (t.rencontre[1] > 1.5f ? .15f : t.rencontre[1] > .5f ? .07f : 1.f); // devant un gardien, on doit le voir ; une salle d'arcade a sa propre image
 
         if (neuf) {
             force = fCible;

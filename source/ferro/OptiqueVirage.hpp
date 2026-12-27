@@ -9,25 +9,32 @@ namespace optiquevirage {
 inline bool actif(const scene::Camera& c,float fond){
     return c.oeil.w>0.f&&fond>c.oeil.w&&c.oeil.z<c.oeil.w+viragevoyage::longueur;
 }
-struct XZ {float x,z;};
-inline XZ relatif(const scene::Camera& c,float x,float z){
-    const auto oeil=viragevoyage::pose(double(c.oeil.z)-c.oeil.w);
-    const auto objet=viragevoyage::pose(double(z)-c.oeil.w);
-    const auto delta=objet.monde(x,0.)-oeil.monde(c.oeil.x,0.);
-    return {float(delta.dot(oeil.droite)),float(delta.dot(oeil.avant))};
+struct XYZ {float x,y,z;};
+inline XYZ relatif(const scene::Camera& c,float x,float y,float z){
+    const int sens=int(c.monde.w*.1f);
+    const float gain=sens?c.monde.w-sens*10.f:1.f;
+    const float ax=sens<2?1.f:sens==3?-1.f:0.f,ay=sens==2?-1.f:sens==4?1.f:0.f;
+    const double r=sens?2750.:viragevoyage::rayon;
+    const auto oeil=viragevoyage::pose(double(c.oeil.z)-c.oeil.w,r);
+    const auto objet=viragevoyage::pose(double(z)-c.oeil.w,r);
+    const float u=x*ax+y*ay,v=c.oeil.x*ax+c.oeil.y*ay;
+    const auto delta=objet.monde(u,0.)-oeil.monde(v,0.);
+    const float correction=gain*(float(delta.dot(oeil.droite))-(u-v));
+    return {x-c.oeil.x+ax*correction,y-c.oeil.y+ay*correction,
+            std::lerp(z-c.oeil.z,float(delta.dot(oeil.avant)),gain)};
 }
 // Les huit coins protègent les deux lèvres des sas et les bords de la
 // raquette. La perspective n'est plus symétrique autour de leur centre.
 inline scene::V cadre(const scene::Camera& c,float x,float y,float rx,float ry,float face,float dos){
     constexpr float inf=std::numeric_limits<float>::infinity();
     float x0=inf,y0=inf,x1=-inf,y1=-inf;
-    for(float z:{face,dos})for(float cote:{x-rx,x+rx}){
-        const auto p=relatif(c,cote,z);
+    for(float z:{face,dos})for(float cote:{x-rx,x+rx})for(float haut:{y-ry,y+ry}){
+        const auto p=relatif(c,cote,haut,z);
         const float sy=.5f*c.projection.z/(c.monde.y*std::max(2.f,p.z));
         const float u=.5f+p.x*sy*c.projection.y/c.projection.x;
         x0=std::min(x0,u);x1=std::max(x1,u);
-        y0=std::min(y0,.5f+(y-ry-c.oeil.y)*sy);
-        y1=std::max(y1,.5f+(y+ry-c.oeil.y)*sy);
+        y0=std::min(y0,.5f+p.y*sy);
+        y1=std::max(y1,.5f+p.y*sy);
     }
     return {x0,y0,x1,y1};
 }

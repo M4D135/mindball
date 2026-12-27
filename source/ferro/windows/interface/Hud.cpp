@@ -125,7 +125,7 @@ bool Hud::tabuler(Ecran courant,int direction,Vol){
     auto& d=*dessin;
     const int n=int(d.zones.size());
     if(!direction||courant!=d.ecran||!n||(courant==Ecran::Jeu&&!d.panneau))return false;
-    d.focus=d.focus<0?(direction>0?0:n-1):(d.focus+(direction>0?1:-1)+n)%n;
+    d.focus=d.focus<0?(direction>0?(courant==Ecran::Titre&&n>1?1:0):n-1):(d.focus+(direction>0?1:-1)+n)%n;
     return true;
 }
 Clic Hud::confirmerFocus(Ecran courant) const{
@@ -149,6 +149,7 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
         double(etat.confort),double(etat.reduireTransparence),double(etat.pleineDefinition),
         double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),
         double(t.voyages),double(trip::horsJeu(t)),double(t.matin),double(d.focus),double(d.appui)};
+    etat.marquerOptions(signature);
     jeutrip::marquer(signature,aventure,trip::horsJeu(t));
     if(signature==d.marque)return d.image.pixels.data();
     d.zones.clear();

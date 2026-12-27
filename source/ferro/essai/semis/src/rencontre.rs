@@ -375,6 +375,7 @@ pub extern "C" fn trip_cibles_guider(
 mod actes;
 mod butin;
 mod cycle;
+mod defi;
 mod gardiens;
 mod salles;
 

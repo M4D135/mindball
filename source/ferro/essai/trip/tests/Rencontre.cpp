@@ -55,7 +55,10 @@ static void tirsDesGardiens() {
         if (!f) continue;
         for (int places : {0, 1, 2}) {
             Rencontre r;
-            commencer(r, id, *f, 4, 17, {});
+            // Le générateur historique isolé reste testable. La partie
+            // active est contrôlée séparément, sans aucun de ces tirs.
+            r.rang=4;r.tirage=17;
+            detail::trip_gardien_monter(id,r.cibles.data(),r.p.data(),r.rang,&r.tirage);
             r.dits.clear();
             r.cibles[0].vies = 1;
             r.p[1] = 0;
@@ -128,7 +131,38 @@ static void projectionEtButin() {
     c.back().mort = .2f;
     VRAI(trip_butin_pas(&e, c.data(), &b) == kCycleButin && e.temps == .5f);
 }
+static void duels() {
+    for(int id=0;id<kNombre;++id){
+        const auto* f=fiche(id);
+        if(!f)continue;
+        Rencontre r;
+        commencer(r,id,*f,0,17,{});
+        r.phase=Rencontre::Joue;
+        if(f->salle){VRAI(!r.duel);continue;}
+        VRAI(r.duel && r.vie()==1.f);
+        Boule b{0,0,775,0,0,1150,true,false};
+        auto pas=[&]{
+            avancer(r,{}, {},&b,1,1.f/120.f);
+            for(const auto& d:r.dits)VRAI(d.sorte!=Dit::Lance);
+            for(const auto& c:r.cibles)VRAI(!c.danger&&!c.renvoyee);
+        };
+        pas();
+        b.z=785;pas();
+        VRAI(b.vz<0.f&&b.z<=780.f&&r.vie()==1.f);
+        VRAI(r.dits.size()==1&&r.dits[0].sorte==Dit::Dur);
+        VRAI(std::abs(b.vx)>180.f);
+        for(int i=0;i<6;++i) {
+            b={320,120,775,0,0,1150,true,false};pas();
+            b.z=785;pas();VRAI(b.vz>0);
+            b.z=905;pas();VRAI(b.vz<0 && b.z<=900.f);
+            const float vie=r.vie();
+            b.z-=10.f;pas();VRAI(r.vie()==vie);
+        }
+        VRAI(r.phase==Rencontre::Gagne&&r.vie()==0.f);
+    }
+}
 int main(int n, char** a) {
+    duels();
     projectionEtButin();
     programmeDesRencontres();
     tirsDesGardiens();
@@ -146,15 +180,16 @@ int main(int n, char** a) {
             for (const auto& d : r.dits) std::printf("%6.2f s  %-8s genre %d en (%.0f %.0f %.0f)\n", double(r.temps), quoi[d.sorte], d.genre, double(d.x), double(d.y), double(d.z)); }); return 0; }
     for (int q = 0; q < kNombre; ++q) {
         if (q == kButin || !fiche(q) || (std::getenv("SEUL") && std::strcmp(std::getenv("SEUL"), nomFichier(q)))) continue;
-        const Fiche& f = *fiche(q); int gagne[3]{}; float duree[3]{}; int blesse = 0, dangers = 0, coups = 0;
+        const Fiche& f = *fiche(q); int gagne[3]{}; float duree[3]{}; int blesse = 0, dangers = 0, coups = 0, parades=0;
         for (unsigned g = 1; g <= 12; ++g) {
             const auto p0 = partie(q, 0, 1.f, g), p7 = partie(q, 7, 1.f, g), o = partie(q, 1, .6f, g); if (echecs > 20) return 1;
             gagne[0] += p0.gagne; gagne[1] += p7.gagne; gagne[2] += o.gagne; duree[0] += p0.duree / 12; duree[1] += p7.duree / 12; duree[2] += o.duree / 12;
-            blesse += o.blessures; dangers += p0.dangers; coups += p0.coups; VRAI(p0.fini && p7.fini && o.fini);
+            blesse += o.blessures; dangers += p0.dangers; coups += p0.coups; parades+=p0.parades+p7.parades+o.parades; VRAI(p0.fini && p7.fini && o.fini);
         }
         const auto x = partie(q, 3, .6f, 5), y = partie(q, 3, .6f, 5), rien = partie(q, 0, 0.f, 3);
         std::printf("%-14s main sûre : %2d/12 gagnées en %4.1f s, à l'aube %2d/12 en %4.1f s ; main ordinaire : %2d/12 en %4.1f s, %.1f blessures ; %.1f coups, %.1f projectiles ; personne : %s en %.1f s\n", nomFichier(q),
             gagne[0], double(duree[0]), gagne[1], double(duree[1]), gagne[2], double(duree[2]), blesse / 12., coups / 12., dangers / 12., rien.gagne ? "GAGNÉ" : "perdu", double(rien.duree));
+        if(!f.salle){VRAI(dangers==0);VRAI(parades>0);std::printf("  %d parades en 36 duels\n",parades);}
         VRAI(x.somme == y.somme && x.duree == y.duree, "deux parties pareilles donnent deux résultats"); VRAI(!rien.gagne, "gagné sans jouer");
         VRAI(gagne[0] >= 10, "une main sûre doit gagner au début de la nuit"); VRAI(gagne[2] >= 4, "une main ordinaire doit gagner au moins une fois sur trois");
         if (!f.salle) VRAI(duree[0] > 11.f && duree[0] < 34.f, "un gardien dure de 12 à 32 s"); else VRAI(duree[0] > 18.f && duree[0] < 60.f, "une salle dure de 20 à 55 s");

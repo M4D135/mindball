@@ -1,9 +1,19 @@
 // Départ, touches et essais hors écran de « Trip ». Inclus dans la vue du jeu.
+-(void)accueilTrip{
+    [self entreesClavierRelachees];menu.effacerFocus();reste=0;effetsVisuels={};
+    etat.demoTrip=false;etat.attenteTitre=0;etat.ecran=ui::Ecran::Titre;
+    etat.aideEnPause=false;etat.avertissement=0;etat.avance=etat.boost=false;
+    jeutrip::presenter(false);jeutrip::auHasard()=false;
+    departSonTrip=NO;son::tripOuverture(0.f);
+    if(!partie.enTrip())partie.demarrerTrip();
+}
 -(void)lancerTrip{
+    const bool spectacle=etat.demoTrip;
+    jeutrip::presenter(spectacle,etat.difficulte,etat.croisiereRapide);
     // Le hasard, seulement pour un vrai joueur : pas pour un essai, un robot, une photo ou la fenêtre cachée.
-    jeutrip::auHasard()=!test&&!robotEssai&&!std::getenv("TRIP_CACHEE");
+    jeutrip::auHasard()=!spectacle&&!test&&!robotEssai&&!std::getenv("TRIP_CACHEE");
     // Recommencer garde le bilan de la séance ; le premier départ fait une partie neuve.
-    if(partie.enTrip())partie.rejouer();
+    if(partie.enTrip()&&etat.ecran!=ui::Ecran::Titre)partie.rejouer();
     else{
         partie=Partie{ERicocheyBareme::Ferro};
         if(!partie.demarrerTrip())return;
@@ -16,6 +26,10 @@
     etat.ecran=ui::Ecran::Jeu;
     soupleTrip.silence([self instantTrip]); // une seconde sans juger la vitesse du Mac
     departSonTrip=YES;
+    if(spectacle){
+        partie.passerSortieTrip();departSonTrip=NO;
+        partie.appelerObjetTrip(trip::Genre::Prisme);return;
+    }
     if(auto* c=journal::carnet()){c->s.situation(CACurrentMediaTime(),journal::Ecran::Jeu,entreeTrip);c->s.partie(CACurrentMediaTime(),partie.jeuTrip().bilan.parties,entreeTrip,false);}
 }
 // L'avertissement (Avertissement.hpp, AffichageTrip.hpp) : au vrai lancement, tant que cette version du texte n'a pas été passée.
@@ -49,7 +63,8 @@
     etat.confort=choix==avertissement::JouerConfort;etat.avertissement=avertissement::Absent;menu.effacerFocus();
     if(profil)profil->options.avertissement=avertissement::kVersion;
     if(!audio&&!test&&!std::getenv("TRIP_CACHEE"))audio=son::ouvrir();
-    partie=Partie{ERicocheyBareme::Ferro};[self lancerTrip]; // le vrai premier départ, avec l'ouverture entière
+    if(!test&&!std::getenv("TRIP_CACHEE"))[self accueilTrip];
+    else{partie=Partie{ERicocheyBareme::Ferro};[self lancerTrip];}
     return YES;
 }
 // Le bouton choisi au clavier ou à la manette ; sinon celui que l'écran met en avant.
@@ -99,6 +114,7 @@
 // seul : pendant l'ouverture, l'air s'ouvre donc tout de suite, et la reprise rejoue la sortie du corps, image et son
 // ensemble. Pendant les deux secondes de la fin, pas de pause : il n'y a plus rien à perdre et le panneau arrive.
 -(void)pauserTrip{
+    if(etat.demoTrip){[self accueilTrip];return;}
     const auto& e=trip::courant();
     if(e.phase==trip::Phase::Fin)return;
     if(e.sortie<1.f){departSonTrip=NO;son::tripOuverture(0.f);}
@@ -179,7 +195,7 @@ static NSCursor* flecheVide(){
     auto k=e.charactersIgnoringModifiers.lowercaseString;
     if([k isEqualToString:@"r"]){if(!e.isARepeat)[self lancerTrip];return YES;}
     // L'image du jeu plafonnée, ou à la définition de l'écran.
-    if([k isEqualToString:@"n"]){if(!e.isARepeat)etat.pleineDefinition=!etat.pleineDefinition;return YES;}
+    if([k isEqualToString:@"n"]){if(!e.isARepeat)[self agir:{ui::Action::Definition,!etat.pleineDefinition}];return YES;}
     // Ni changement d'orientation de la fenêtre, ni mise à jour dans l'essai.
     if([k isEqualToString:@"d"]||[k isEqualToString:@"u"])return YES;
     // 1, 2 et 3 : rangée des chiffres (avec ou sans majuscule) et pavé numérique.
@@ -204,7 +220,7 @@ static NSCursor* flecheVide(){
     if(!partie.enTrip()||etat.ecran!=ui::Ecran::Fin)return NO;
     const auto p=[self convertPoint:ev.locationInWindow fromView:nil];const auto c=menu.presser(p.x,p.y);
     if(etat.avertissement||c.action==ui::Action::Avertissement){if(c.action!=ui::Action::Aucune)[self agir:c];return YES;}
-    if(CACurrentMediaTime()-finTrip>.45)[self lancerTrip];
+    if(CACurrentMediaTime()-finTrip>.45){if(c.action==ui::Action::Menu)[self accueilTrip];else [self lancerTrip];}
     return YES;
 }
 // --photos <dossier> touches : les vraies entrées du joueur, envoyées hors écran
@@ -236,6 +252,43 @@ static NSCursor* flecheVide(){
     };
     const auto& e=trip::courant();
     scenarioTrip=jeutrip::RobotLibre;
+    {
+        const auto initial=etat;
+        [self accueilTrip];tourner(.05,@"titre");
+        const auto tickTitre=partie.etat().Tick;
+        touche(125,@"");touche(125,@"");touche(36,@"\r");tourner(.05,@"options-jeu");
+        dire("le titre attend et ouvre les options au clavier",etat.ecran==E::Options&&partie.etat().Tick==tickTitre);
+        const auto appuyer=[&](ui::Action action,int valeur){
+            for(int y=3;y<self.bounds.size.height;y+=6)for(int x=3;x<self.bounds.size.width;x+=6){
+                const auto choix=menu.clic(x,y);
+                if(choix.action==action&&choix.valeur==valeur){
+                    [self mouseDown:souris(NSEventTypeLeftMouseDown,x/self.bounds.size.width,1.-y/self.bounds.size.height)];
+                    [self mouseUp:souris(NSEventTypeLeftMouseUp,x/self.bounds.size.width,1.-y/self.bounds.size.height)];return true;
+                }
+            }
+            return false;
+        };
+        bool image=appuyer(ui::Action::Onglet,1);tourner(.05,@"options-image");
+        bool audioMenu=appuyer(ui::Action::Onglet,2);tourner(.05,@"options-audio");
+        dire("la souris change les pages image et audio",image&&audioMenu&&etat.onglet==2);
+        touche(53,@"\x1b");tourner(.05);
+        const int record=jeutrip::livre().record;
+        touche(125,@"");touche(36,@"\r");tourner(.5,@"demo");
+        dire("le pilote joue dans une copie séparée",etat.demoTrip&&jeutrip::demonstration&&partie.etat().Tick>=58&&e.sortie>=1.f);
+        jeutrip::livre().record=999;
+        EntreePadMac pad{};[self routerManette:pad active:YES];pad.b=true;[self routerManette:pad active:YES];
+        pad.b=false;[self routerManette:pad active:YES];[self routerManette:pad active:NO];tourner(.05);
+        dire("retour de démo à la manette sans modifier le carnet",!etat.demoTrip&&!jeutrip::demonstration&&etat.ecran==E::Titre&&jeutrip::livre().record==record);
+        touche(36,@"\r");tourner(.05);dire("Entrée commence l'intro",etat.ecran==E::Jeu&&e.sortie<.1f);
+        touche(53,@"\x1b");tourner(.05,@"pause-titre");
+        const bool choix=appuyer(ui::Action::Options,0);tourner(.05);
+        touche(53,@"\x1b");tourner(.05);
+        dire("retour des options à la pause",choix&&etat.ecran==E::Pause);
+        const bool retour=appuyer(ui::Action::Menu,0);tourner(.05);
+        dire("la pause permet de rejoindre le titre",retour&&etat.ecran==E::Titre);
+        if(std::getenv("TRIP_TEST_ACCUEIL"))return echecs?5:0;
+        etat=initial;partie=Partie{ERicocheyBareme::Ferro};
+    }
     [self lancerTrip];
     // L'ouverture, qu'un clic passe sans lancer la boule.
     robotEssai=NO;
@@ -427,7 +480,7 @@ static NSCursor* flecheVide(){
         dire("un second clic l'éteint, et c'est enregistré",!etat.confort&&!relu()&&etat.ecran==E::Pause);
         // Au clavier : Tab jusqu'au bouton, puis Entrée.
         bool vu=false;
-        for(int i=0;i<6&&!vu;++i){touche(48,@"\t");tourner(.03);vu=menu.confirmerFocus(E::Pause).action==ui::Action::Confort;}
+        for(int i=0;i<9&&!vu;++i){touche(48,@"\t");tourner(.03);vu=menu.confirmerFocus(E::Pause).action==ui::Action::Confort;}
         dire("Tab atteint le bouton Confort",vu);
         profil.reset();[NSFileManager.defaultManager removeItemAtPath:plist error:nil];
     }

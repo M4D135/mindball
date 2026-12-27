@@ -2,7 +2,7 @@
 #pragma once
 #include "../rencontres/Toutes.hpp"
 namespace rencontre {
-struct Resultat { bool gagne = false, fini = false; float duree = 0; int blessures = 0, coups = 0, renvois = 0, rates = 0, dangers = 0; double somme = 0; };
+struct Resultat { bool gagne = false, fini = false; float duree = 0; int blessures = 0, coups = 0, renvois = 0, rates = 0, dangers = 0, parades = 0; double somme = 0; };
 // adresse : 1 vise et ne rate jamais ; 0,6 : une main ordinaire ; 0 : personne.
 template <class Regard> Resultat jouer(int q, int rang, float adresse, std::uint32_t graine, Regard&& regard) {
     const Monde m; const Fiche& f = *fiche(q); Rencontre r; Resultat b; commencer(r, q, f, rang, graine, m);
@@ -19,16 +19,23 @@ template <class Regard> Resultat jouer(int q, int rang, float adresse, std::uint
         // Il décale sa vitre pour envoyer la boule vers la cible la plus proche de l'axe.
         const Cible* but = nullptr; float mieux = 1e9f;
         for (const auto& c : r.cibles) if (c.vive() && c.compte && !c.dure) { const float e = std::hypot(c.x - bx, c.y - by); if (e < mieux) { mieux = e; but = &c; } }
-        if (but && arrive < 9.f && adresse > 0) { bx -= std::clamp((but->x - bx) * .19f, -55.f, 55.f); by -= std::clamp((but->y - by) * .24f, -55.f, 55.f); }
+        if(r.duel && arrive<9.f && adresse>0){
+            // Jouer le côté découvert, sans connaître la prochaine position de la garde.
+            const auto& g=r.cibles.back();
+            bx-=std::copysign(44.f,g.x<0.f?1.f:-1.f)*adresse;
+            by-=std::copysign(30.f,g.y<0.f?1.f:-1.f)*adresse;
+        } else if (but && arrive < 9.f && adresse > 0) { bx -= std::clamp((but->x - bx) * .19f, -55.f, 55.f); by -= std::clamp((but->y - by) * .24f, -55.f, 55.f); }
         const float pas = (adresse > .9f ? 2400.f : 1100.f) * dt;
         if (adresse > 0) { v.x += std::clamp(bx + erreurX - v.x, -pas, pas); v.y += std::clamp(by + erreurY - v.y, -pas, pas); }
         v.x = std::clamp(v.x, -m.X + v.demi, m.X - v.demi); v.y = std::clamp(v.y, -m.Y + v.demi, m.Y - v.demi);
         // La boule du jeu : tout droit, les parois, le demi-tour au loin, la vitre.
-        if (balle.la) {
+        if (r.duel && r.phase==Rencontre::Arrive) {
+            balle.z=40.f;balle.x=v.x;balle.y=v.y;
+        } else if (balle.la) {
             balle.x += balle.vx * dt; balle.y += balle.vy * dt; balle.z += balle.vz * dt;
             if (std::abs(balle.x) > X) { balle.x = std::copysign(X, balle.x); balle.vx = -balle.vx; }
             if (std::abs(balle.y) > Y) { balle.y = std::copysign(Y, balle.y); balle.vy = -balle.vy; }
-            if (balle.z > 986.f) { balle.z = 986.f; balle.vz = -std::abs(balle.vz); }
+            if (!r.duel && balle.z > 986.f) { balle.z = 986.f; balle.vz = -std::abs(balle.vz); }
             if (balle.z < 0.f) {
                 const float ex = balle.x - v.x, ey = balle.y - v.y;
                 if (std::abs(ex) < v.demi + .5f * m.rayon && std::abs(ey) < v.demi + .5f * m.rayon) {
@@ -38,7 +45,7 @@ template <class Regard> Resultat jouer(int q, int rang, float adresse, std::uint
             }
         } else if ((sert -= dt) <= 0.f) balle = {v.x, v.y, 40, 40, 20, 1150, true, false};
         avancer(r, m, v, &balle, 1, dt);
-        for (const auto& d : r.dits) { b.coups += d.sorte == Dit::Touche || d.sorte == Dit::Casse; b.dangers += d.sorte == Dit::Lance; b.gagne |= d.sorte == Dit::Gagne; b.fini |= d.sorte == Dit::Fini;
+        for (const auto& d : r.dits) { b.coups += d.sorte == Dit::Touche || d.sorte == Dit::Casse; b.dangers += d.sorte == Dit::Lance; b.parades += r.duel && d.sorte==Dit::Dur; b.gagne |= d.sorte == Dit::Gagne; b.fini |= d.sorte == Dit::Fini;
             (void)0; }
         regard(r, balle, v);
         b.somme = b.somme * .999 + double(balle.x + balle.y + balle.z);

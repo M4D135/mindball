@@ -9,13 +9,13 @@ using trajet_couloir::V;
 using trajet_couloir::Repere;
 constexpr double rayon=4800., demi=800., longueur=2.*demi;
 constexpr double lateral=.63; // 0.52 + 500 x 0.00022, indépendant du turbo
-inline V centre(double s){
-    return {rayon*(1.-std::cos(s/rayon)),0.,rayon*std::sin(s/rayon)};
+inline V centre(double s,double r=rayon){
+    return {r*(1.-std::cos(s/r)),0.,r*std::sin(s/r)};
 }
-inline Repere pose(double s){
+inline Repere pose(double s,double r=rayon){
     const double u=std::clamp(std::min(s,longueur-s),0.,demi);
-    const auto a=u/rayon;
-    const auto c=s<=demi?centre(u):centre(demi)*2.-centre(u);
+    const auto a=u/r;
+    const auto c=s<=demi?centre(u,r):centre(demi,r)*2.-centre(u,r);
     return {c+V{0.,0.,s-std::clamp(s,0.,longueur)},
             {std::cos(a),0.,-std::sin(a)},{0.,1.,0.},{std::sin(a),0.,std::cos(a)}};
 }

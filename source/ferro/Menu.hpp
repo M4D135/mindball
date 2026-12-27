@@ -16,7 +16,7 @@ enum class Action {
     Pause, Reprendre, Rejouer, Menu, Difficulte, Effets, Musique, SonActif, MusiqueActive, Sensibilite, Confort,
     Palette, PleinEcran, GrandHUD, Langue, MiseAJour, Infini, NouveauVoyage, Demonstration, CroisiereRapide, VoyageV3
 #ifdef RICOCHEY_TRIP
-    , Avertissement // valeur : avertissement::Choix
+    , Onglet, Definition, AutoDemo, Quitter, Avertissement // valeur : avertissement::Choix
 #endif
 };
 struct Clic {
@@ -38,6 +38,15 @@ struct Etat {
     bool reduireTransparence = false, aideEnPause = false;
 #ifdef RICOCHEY_TRIP
     int avertissement = 0, langueAvertissement = 0; // l'écran d'avertissement : avertissement::Place ; sa langue, celle de macOS
+    bool demoTrip=false, autoDemo=true;
+    int onglet=0;
+    void marquerOptions(std::vector<double>& m) const{
+        m.insert(m.end(),{double(demoTrip),double(grandHUD),double(palette)});
+        if(ecran==Ecran::Options)m.insert(m.end(),{double(onglet),double(autoDemo),double(pleinEcran),
+            double(sonActif),double(musiqueActive),double(effets),double(musique),double(sensibilite),
+            double(difficulte),double(croisiereRapide)});
+    }
+    double attenteTitre=0,tempsTitre=0;
     bool pleineDefinition = false; // essai : N, l'image du jeu à la définition de l'écran (plus lourde)
 #endif
     int repriseVoyage=-1;

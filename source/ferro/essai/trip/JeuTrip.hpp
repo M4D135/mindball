@@ -32,7 +32,19 @@ inline std::filesystem::path cheminLivre() {
     return !d || !auHasard() ? std::filesystem::path{} : std::filesystem::path(d) / "Library/Application Support/" TRIP_DOSSIER "/nuits.txt";
 #endif
 }
+// Un pilote de démonstration a son propre carnet, même si le joueur
+// revient au titre après une nuit et que son livre est déjà chargé.
+inline bool demonstration=false,rapide=false;
+inline int difficulte=1;
+inline nuit::Livre spectateur{};
+inline void presenter(bool actif,int niveau=1,bool vitesse=false){
+    demonstration=actif;
+    if(actif)spectateur={};
+    difficulte=actif?1:std::clamp(niveau,0,2);
+    rapide=!actif&&vitesse;
+}
 inline nuit::Livre& livre() {
+    if(demonstration)return spectateur;
     static nuit::Livre l; static bool lu = false; // l'avertissement prépare une partie avant que le chemin soit connu : on ne le tient pas pour lu
     if (!lu) if (const auto p = cheminLivre(); !p.empty()) {
         lu = true; std::error_code e;
@@ -41,7 +53,7 @@ inline nuit::Livre& livre() {
     }
     return l;
 }
-inline void ecrireLivre(bool robot) { const auto p = cheminLivre(); if (!p.empty() && (!robot || std::getenv("TRIP_LIVRE"))) nuit::ecrire(p, livre()); }
+inline void ecrireLivre(bool robot) { if(demonstration)return; const auto p = cheminLivre(); if (!p.empty() && (!robot || std::getenv("TRIP_LIVRE"))) nuit::ecrire(p, livre()); }
 inline constexpr int kPremiere = 1;          // la section 0 du jeu est très claire : on part de la suivante
 inline constexpr int kPalier = 0;            // vitesses et vitre de la première section du jeu, pour tout l'essai
 // Vitre et angle de l’atelier « main humaine ». La musique ne fixe plus la longueur des tirs.
@@ -49,7 +61,7 @@ inline constexpr humain::Depart kDepart{1150.f, humain::kDepartSouris.vitre, hum
 inline constexpr float kHorsArene = 1750.f; // après les cibles, le tir sort du jeu sans rebond
 inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
-// Un mur s'ouvre quand la boule le touche, ou de lui-même quand le joueur en est là (cm devant la vitre).
+// Un mur s’ouvre après la traversée de la boule, ou tout près du joueur (cm devant la vitre).
 inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; // s ; cm ; cm/s : au-delà, tout ce qu'il touche éclate
 // Les anneaux : la vitre passe dedans, et le couloir défile. Pris, il en vient un autre plus loin, jusqu'à quatre de suite.
 inline constexpr float kRayonAnneau = 162.f, kPriseAnneau = 128.f; // cm : son rayon ; du centre de la vitre au sien, au plus, sur chaque axe
@@ -190,6 +202,7 @@ struct Etat {
     // Les murs qui s'ouvrent devant lui. cle : section × 64 + rang du mur + 1 ; but : combien de fois son ouverture grandit.
     struct Mur { std::uint64_t cle = 0; float age = 0, facteur = 1, but = kOuverture; bool touche = false; };
     std::vector<Mur> murs;
+    std::vector<std::uint64_t> heurtes; // un impact compte une fois, même avant le franchissement
     float vitesse = kDepart.vitesse;
     struct Grappe {
         int secteur = -1, debut = -1;

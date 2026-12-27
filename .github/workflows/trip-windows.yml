@@ -1,4 +1,4 @@
-name: Trip 0.4.25 build 49 sur Mac et Windows
+name: Trip 0.4.26 build 50 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -209,7 +209,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.25-build49
+          name: Trip-Windows-x64-0.4.26-build50
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -251,6 +251,7 @@ jobs:
             banc banc-produits
             banc banc-matiere
             banc banc-murs 4 1200 1
+            banc banc-rallyes
             for test in Bonus Trip Secrets Nuit Rencontre; do
               xcrun clang++ -std=c++20 -ffp-contract=off -O2 -mmacosx-version-min=15.0 "source/ferro/essai/trip/tests/$test.cpp" "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/test-$test"
               "$RUNNER_TEMP/test-$test" "$RUNNER_TEMP"

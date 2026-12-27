@@ -108,7 +108,7 @@ pub extern "C" fn trip_programmer(p: &mut Programme, graine: &mut u32, d: &Debut
     }
     p.trips = p.trips.saturating_add(1);
     p.essais = 0;
-    // Un répit au premier trip puis tous les trois trips. En enfer, aucun jeton.
+    // Le casse-briques revient une fois sur trois. En enfer, place au duel.
     p.salle = if d.enfer {
         AUCUN
     } else if d.forcer_salle {
@@ -117,6 +117,8 @@ pub extern "C" fn trip_programmer(p: &mut Programme, graine: &mut u32, d: &Debut
         } else {
             AUCUN
         }
+    } else if p.trips % 3 == 1 && !d.forcer_gardien && fiche(d.fiches, 10) {
+        10
     } else if p.trips % 3 != 1 {
         salle_de(d.fiches, &mut p.jouees, hasard(graine))
     } else {
@@ -126,6 +128,8 @@ pub extern "C" fn trip_programmer(p: &mut Programme, graine: &mut u32, d: &Debut
         SANS_JETON
     } else if d.forcer_salle {
         3.0
+    } else if p.salle == 10 {
+        6.5
     } else {
         13.0 + 9.0 * hasard(graine)
     };
@@ -294,10 +298,13 @@ mod tests {
     }
 
     #[test]
-    fn aucune_salle_en_enfer_ni_au_quatrieme_trip() {
+    fn briques_au_premier_et_au_quatrieme_trip_sauf_en_enfer() {
         let mut p = programme();
         let mut graine = 7u32;
         let mut d = debut(toutes_les_fiches());
+        trip_programmer(&mut p, &mut graine, &d);
+        assert_eq!((p.salle, p.jeton), (10, 6.5));
+        p.trips = 0;
         d.enfer = true;
         trip_programmer(&mut p, &mut graine, &d);
         assert_eq!(p.salle, -1);
@@ -308,7 +315,7 @@ mod tests {
         assert!(SALLES.contains(&p.salle));
         assert_eq!(p.trips, 3);
         trip_programmer(&mut p, &mut graine, &d);
-        assert_eq!(p.salle, -1);
+        assert_eq!((p.salle, p.jeton), (10, 6.5));
     }
 
     #[test]

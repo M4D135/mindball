@@ -56,7 +56,11 @@ bool Menu::clavier(const Clic& c) const {
     using A=Action;using E=Ecran;
     if(c.action==A::Aucune||(c.valeur==-1&&c.action!=A::VoyageV3))return false; // les boutons −/+ couvrent les curseurs
     switch(ecranZones){
-    case E::Titre:return c.action==A::Arcade||c.action==A::NouveauVoyage||c.action==A::Infini||
+    case E::Titre:
+#ifdef RICOCHEY_TRIP
+        if(c.action==A::Jouer||c.action==A::Quitter)return true;
+#endif
+        return c.action==A::Arcade||c.action==A::NouveauVoyage||c.action==A::Infini||
                          c.action==A::Demonstration||c.action==A::Aide||c.action==A::Options||c.action==A::Orientation||c.action==A::VoyageV3;
     case E::Options:return true;
     case E::Aide:return c.action==A::Retour;
@@ -64,7 +68,7 @@ bool Menu::clavier(const Clic& c) const {
     case E::Pause:
         if(c.action==A::Aide||c.action==A::Confort)return true;
 #ifdef RICOCHEY_TRIP
-        if(c.action==A::Avertissement)return true;
+        if(c.action==A::Avertissement||c.action==A::Options)return true;
 #endif
         [[fallthrough]];
     case E::Fin:case E::Victoire:
@@ -80,7 +84,7 @@ bool Menu::tabuler(Ecran courant,int direction,Vol vol){
     if(parcours.empty()){focusIndex=-1;return false;}
     auto rang=[&](int i){
         switch(zones[i].clic.action){
-        case Action::Arcade:return 0;
+        case Action::Jouer:case Action::Arcade:return 0;
         case Action::NouveauVoyage:return 1;
         case Action::Infini:return 2;
         case Action::Demonstration:return 3;
@@ -1356,6 +1360,14 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     };
     FRicocheyUserSettings::LanguageIndex=std::clamp(etat.langue,0,2);
     const bool bPortrait=hauteur>largeur;
+#ifdef RICOCHEY_TRIP
+    if(jeu.enTrip()&&(etat.ecran==Ecran::Titre||etat.ecran==Ecran::Options)){
+        const float w=bPortrait?440:956,h=bPortrait?956:440;
+        FDrawCanvas c(ctx,largeur,hauteur,w,h);
+        accueilTrip(c,bPortrait,w,h,etat,AddHit);
+        dessinerFocus(ctx);return;
+    }
+#endif
     if(etat.ecran<=Ecran::Aide) {
         dernierStage=-1;
         if(!etat.aideEnPause)rappel={};

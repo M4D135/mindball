@@ -797,7 +797,8 @@ struct PorteGPU {
     erreurGPU=std::make_shared<std::atomic_bool>(false);
 #ifdef RICOCHEY_TRIP
     suiviTrip=std::make_shared<imagetrip::Suivi>();
-    etat.langue=FRicocheyUserSettings::LanguageIndex=avertissement::langue(); // celle de macOS : aucun réglage à chercher
+    if(!profil||!profil->options.avertissement)etat.langue=FRicocheyUserSettings::LanguageIndex=avertissement::langue();
+    if(profil){etat.autoDemo=profil->options.demoAuto;etat.pleineDefinition=profil->options.definition;}
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     auto env=NSProcessInfo.processInfo.environment;
@@ -1469,6 +1470,10 @@ struct PorteGPU {
     }
 #ifdef RICOCHEY_TRIP
     if(b||pause||a)entreeTrip=journal::Cause::Manette;
+    if(a||b||pause||action||naviguer||debutVisee){
+        etat.attenteTitre=0;
+        if(etat.demoTrip){retenirA|=p.a;retenirB|=p.b;[self accueilTrip];return;}
+    }
 #endif
     const E depart=etat.ecran;
     if(depart!=E::Jeu){
@@ -1643,6 +1648,7 @@ struct PorteGPU {
         etat.grandHUD,self.bounds.size.height>self.bounds.size.width,etat.pleinEcran,etat.difficulte,etat.croisiereRapide};
 #ifdef RICOCHEY_TRIP
     profil->options.avertissement=averti;
+    profil->options.demoAuto=etat.autoDemo;profil->options.definition=etat.pleineDefinition;
 #endif
     if(!profil->sauver())fprintf(stderr,"Ricochey : sauvegarde non écrite.\n");
 }
@@ -1843,6 +1849,25 @@ struct PorteGPU {
     if([self gesteAttract])return;
     son::interface(ERicocheyStinger::UiClick);
     bool reglage=false;
+#ifdef RICOCHEY_TRIP
+    if(partie.enTrip()){
+        etat.attenteTitre=0;
+        if(etat.demoTrip||c.action==A::Menu){[self accueilTrip];return;}
+        if(etat.ecran==E::Titre){
+            if(c.action==A::Jouer||c.action==A::Arcade||c.action==A::Infini||c.action==A::NouveauVoyage||c.action==A::Demonstration){
+                etat.demoTrip=c.action==A::Demonstration;
+                [self lancerTrip];return;
+            }
+            if(c.action==A::Quitter){[NSApp terminate:nil];return;}
+        }
+        if(c.action==A::Options){etat.aideEnPause=etat.ecran==E::Pause;etat.onglet=0;etat.ecran=E::Options;return;}
+        if(etat.aideEnPause&&(c.action==A::Difficulte||c.action==A::CroisiereRapide))
+            jeutrip::presenter(false,c.action==A::Difficulte?c.valeur:etat.difficulte,c.action==A::CroisiereRapide?c.valeur:etat.croisiereRapide);
+        if(c.action==A::Onglet){etat.onglet=c.valeur;return;}
+        if(c.action==A::Definition){etat.pleineDefinition=c.valeur;[self enregistrerProfil];return;}
+        if(c.action==A::AutoDemo){etat.autoDemo=c.valeur;[self enregistrerProfil];return;}
+    }
+#endif
     switch(c.action){
         case A::Mode:etat.mode=c.valeur;break;
         case A::Jouer:
@@ -1890,7 +1915,7 @@ struct PorteGPU {
             [[fallthrough]];
         case A::Menu:
 #ifdef RICOCHEY_TRIP
-            if(partie.enTrip()){[self lancerTrip];break;} // pas d'écran titre dans l'essai
+            if(partie.enTrip()){[self accueilTrip];break;}
 #endif
 #ifdef RICOCHEY_ESSAI
             if(partie.essai()){[self lancerEssai:0];break;}
@@ -1962,6 +1987,10 @@ struct PorteGPU {
     if(reglage)[self enregistrerProfil];
 }
 -(void)mouseDown:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    etat.attenteTitre=0;
+    if(etat.demoTrip){[self accueilTrip];return;}
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(defiAutoriseQA){[self mettreSouris:e];avance=YES;return;}
 #endif
@@ -1984,6 +2013,9 @@ struct PorteGPU {
 }
 -(void)mouseUp:(NSEvent*)e{menu.relacher();avance=NO;}
 -(void)rightMouseDown:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    if(etat.demoTrip){[self accueilTrip];return;}
+#endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
     if(defiAutoriseQA){[self mettreSouris:e];defiServiceQA=true;return;}
 #endif
@@ -2104,6 +2136,23 @@ struct PorteGPU {
 #ifdef RICOCHEY_TRIP
     if(partie.enTrip()&&e.isARepeat)return; // les commandes maintenues sont lues au pas fixe
     if(etat.avertissement){[self toucheAvertissement:e];return;}
+    etat.attenteTitre=0;
+    if(etat.demoTrip){[self accueilTrip];return;}
+    if(partie.enTrip()&&(etat.ecran==E::Titre||etat.ecran==E::Options)){
+        const bool titre=etat.ecran==E::Titre;
+        if(e.keyCode==53){if(!titre)[self agir:{A::Retour}];return;}
+        if(e.keyCode==36||e.keyCode==76||e.keyCode==49){
+            auto focus=menu.confirmerFocus(etat.ecran);
+            if(focus.action==A::Aucune&&titre)focus={A::Jouer};
+            [self agir:focus];return;
+        }
+        if(e.keyCode==48||e.keyCode>=123){
+            const int sens=e.keyCode==123||e.keyCode==126||(e.keyCode==48&&(mod&NSEventModifierFlagShift))?-1:1;
+            if(titre&&sens>0&&menu.confirmerFocus(E::Titre).action==A::Aucune)menu.tabuler(E::Titre,1,etat.vol);
+            menu.tabuler(etat.ecran,sens,etat.vol);
+        }
+        return;
+    }
 #endif
     auto activerFocus=[&](){
         const auto choix=menu.confirmerFocus(etat.ecran);
@@ -3100,7 +3149,15 @@ struct PorteGPU {
         if(!test&&!defiActif){if(!self.window.isKeyWindow)[self entreesClavierRelachees];[self mettreManette];}
 #endif
         // Plus de lancement implicite d’un ancien épisode au titre public.
+#ifdef RICOCHEY_TRIP
+        if(partie.enTrip()&&etat.ecran==E::Titre&&!test&&self.window.isKeyWindow){
+            etat.tempsTitre+=std::min(.1,double(dt));
+            if((etat.attenteTitre+=std::min(.1,double(dt)))>=40.&&etat.autoDemo)[self agir:{ui::Action::Demonstration}];
+        }
+        const int demoStage=partie.enTrip()?-1:attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
+#else
         const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
+#endif
         if(demoStage>=0)[self demarrerAttract:demoStage];
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
         if(stressArcade&&etat.ecran==E::Jeu&&images>=24&&images%90==24){
@@ -3470,7 +3527,7 @@ struct PorteGPU {
                 }
 #endif
 #ifdef RICOCHEY_TRIP
-                if(partie.enTrip()&&robotEssai){in=partie.piloteTrip(scenarioTrip);jeutrip::secouer(in,partie.temps());etat.avance=in.bAdvance;etat.boost=false;}
+                if(partie.enTrip()&&(robotEssai||etat.demoTrip)){in=partie.piloteTrip(etat.demoTrip?jeutrip::RobotPrisme:scenarioTrip);jeutrip::secouer(in,partie.temps());etat.avance=in.bAdvance;etat.boost=false;}
 #endif
                 partie.pas(in);
 #ifdef RICOCHEY_TRIP
@@ -3561,6 +3618,9 @@ struct PorteGPU {
                     dernierStageProfil=partie.etat().Stage;
                     [self rafraichirProgression];[self enregistrerProfil];
                 }
+#ifdef RICOCHEY_TRIP
+                if(etat.demoTrip&&(partie.perdu()||partie.etat().Tick>=120*125)){[self accueilTrip];break;}
+#endif
                 if(etat.demo){
                     const unsigned dureeDemo=partie.presentation90()?Partie::secondesPresentation90:Partie::secondesPresentation;
                     if(attract.aRendre(t,partie.perdu()||partie.victoire())||
@@ -3776,12 +3836,6 @@ struct PorteGPU {
             const bool astralTrip=imagetrip::astral(partie.enTrip());
             jeutrip::dessiner(sceneJeu,partie);
             jeutrip::viderCouloir(sceneJeu,partie);
-            // Pendant un trip, une seule onde : celle du renvoi. Les ondes d'impact
-            // du jeu (rebonds sur les parois) se taisent, sinon le couloir bouge
-            // aussi pendant que la boule revient.
-            if(imagetrip::enTrip(trip::courant()))sceneJeu.reflet.onde.w=sceneJeu.reflet.ondeBis.w=0.f;
-            // Au niveau 0 elles restent, adoucies dans le nuanceur (kTripOndeImpact, Trip.metal) :
-            // leur relief est réduit, pas leur âge (réduire l'âge rétrécissait l'anneau sans l'adoucir).
 #endif
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
             if(test&&gele&&[NSProcessInfo.processInfo.environment[@"RICOCHEY_QA_MIRAGE_MULTI"] isEqualToString:@"oui"]){
@@ -4801,7 +4855,9 @@ struct PorteGPU {
             etat.reduireTransparence=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
 #ifdef RICOCHEY_TRIP
         const float presence=partie.enTrip()&&etat.ecran==E::Fin?fonduFinTrip*fonduFinTrip*(3.f-2.f*fonduFinTrip):1.f;
-        [enc setFragmentBytes:&presence length:sizeof presence atIndex:2];
+        const scene::V ecranTrip{presence,etat.confort?0.f:float(etat.tempsTitre),float(a.width/a.height),
+            partie.enTrip()&&etat.ecran==E::Titre?1.f:0.f};
+        [enc setFragmentBytes:&ecranTrip length:sizeof ecranTrip atIndex:2];
 #endif
         if(!sansTableauQA&&!temoinPlat&&verreui::diffusion(etat.ecran>=E::Pause,etat.confort,etat.reduireTransparence)){
             const bool portrait=a.height>a.width;
@@ -4821,7 +4877,7 @@ struct PorteGPU {
         if(!sansTableauQA){
 #ifdef RICOCHEY_TRIP
         // Dans l'essai, l'affichage est dessiné à la définition de l'écran, et seulement quand il change.
-        const bool netTrip=partie.enTrip()&&etat.ecran>=E::Jeu;
+        const bool netTrip=partie.enTrip();
         const float finesse=netTrip?float(sortieQA.width/a.width):1.f;
         const int w=netTrip?int(sortieQA.width):int(std::max(1.,std::round(a.width))),
                   h=netTrip?int(sortieQA.height):int(std::max(1.,std::round(a.height)));
@@ -4833,6 +4889,7 @@ struct PorteGPU {
             // Une série de photos peut alterner le témoin nu et Trip à temps arrêté.
             // Le cadre dessiné par Menu.mm dépend aussi du mode de vue.
             marque.push_back(double(imagetrip::astral(partie.enTrip())));
+            etat.marquerOptions(marque);
             jeutrip::marquer(marque,partie.jeuTrip().aventure,trip::horsJeu(trip::courant()));
             for(double x:menu.marque())marque.push_back(x);
         }

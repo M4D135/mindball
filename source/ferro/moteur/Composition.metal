@@ -14,13 +14,170 @@ vertex Glyph tableau(uint id [[vertex_id]],constant float4& cadre [[buffer(0)]])
     return {float4((cadre.xy+uv*cadre.zw)*float2(2,-2)+float2(-1,1),0,1),uv};
 }
 #ifdef RICOCHEY_TRIP
+// Le titre est rendu à la résolution de l'écran. Le couloir se prolonge
+// dans le chrome par le même calcul d'intersection que le rayon primaire.
+static float titreGrain(float2 p){
+    float3 q=fract(p.xyx*float3(.1031f,.1030f,.0973f));
+    q+=dot(q,q.yzx+33.33f);
+    return fract((q.x+q.y)*q.z);
+}
+static float titreTrait(float x,float largeur){
+    return 1.f/(1.f+x*x/(largeur*largeur));
+}
+static float3 titreRails(float3 o,float3 rayon,float t){
+    const float3 azur=float3(.024f,.45f,1.f), ambre=float3(1.f,.122f,.026f);
+    const float3 dir=rayon+float3(.000013f,.000013f,.000013f);
+    const float2 dim=float2(1.38f,1.f);
+    const float2 rencontre=(dim*sign(dir.xy)-o.xy)/dir.xy;
+    const float trajet=min(rencontre.x,rencontre.y);
+    const float3 q=o+trajet*dir;
+    const bool paroi=rencontre.x<rencontre.y;
+    const float u=paroi?q.y:q.x/1.38f;
+    const float z=q.z+.34f*t;
+    const float loin=abs(q.z);
+    const float a=abs(u),b=abs(fract(z*.285f)-.5f);
+    const float3 teinte=mix(azur,ambre,smoothstep(-.21f,.31f,q.x+.23f*q.y));
+    const float paix=1.f/(1.f+.014f*loin*loin);
+    const float caisson=smoothstep(.03f,.05f,b)*(1.f-smoothstep(.475f,.496f,b));
+    const float neon=paroi?.57f:.74f;
+    const float l=abs(a-neon);
+    const float tube=titreTrait(l,.010f)*2.9f+titreTrait(l,.055f)*.38f+titreTrait(l,.29f)*.065f;
+    const float fenetre=titreTrait(a-.37f,.013f)*1.6f+titreTrait(a-.45f,.004f)*.90f;
+    const float coude=titreTrait(1.f-a,.023f);
+    float3 mat=float3(.005f,.008f,.025f)*(.3f+.7f*caisson);
+    mat+=teinte*(tube*(.24f+.76f*caisson)+coude*1.7f+fenetre*caisson);
+    mat+=(teinte+.14f)*titreTrait(b-.03f,.0045f)*(.08f+1.6f*smoothstep(.46f,.95f,a));
+    mat+=teinte*titreTrait(a-.25f,.095f)*.18f*smoothstep(.15f,.46f,b);
+    mat+=float3(.44f,.67f,1.f)*smoothstep(.955f,.981f,-dir.y)*.65f;
+    const float battement=abs(fract(z*.05f-t*.05f)-.5f);
+    mat+=teinte*(.18f+.3f*caisson)*titreTrait(battement,.025f);
+    mat+=float3(.06f,.12f,.28f)*titreTrait(a-.72f,.55f)*titreTrait(b-.31f,.18f);
+    return mat*paix+mix(float3(.025f,.09f,.25f),float3(.95f,.56f,.29f),saturate((loin-10.f)*.04f))*(1.f-paix);
+}
+static float3 titreBille(float2 uv,float t){
+    const float3 n=normalize(float3(uv,-sqrt(max(.0000001f,1.f-dot(uv,uv)))));
+    const float3 r=reflect(float3(0.f,0.f,1.f),n);
+    const float3 ray=normalize(float3(r.x-.115f*r.z,r.y+.07f*r.x,r.z+.115f*r.x));
+    const float3 monde=titreRails(float3(.02f,.13f,.01f)+n*.48f,ray,t);
+    const float ciel=smoothstep(-.09f,.02f,-ray.y+.09f*ray.x);
+    const float3 base=mix(float3(.011f,.013f,.025f),float3(.057f,.112f,.22f),ciel);
+    const float horizon=titreTrait(ray.y-.15f*ray.x,.022f);
+    const float3 cle=normalize(float3(-.72f+.12f*sin(t*.4f),-.88f,-.21f));
+    const float3 retour=normalize(float3(.84f,.03f,.46f));
+    const float3 contour=normalize(float3(-.61f,-.58f,.78f));
+    const float k=saturate(dot(r,cle)),a=saturate(dot(r,retour)),b=saturate(dot(r,contour));
+    const float3 studio=mix(float3(.006f,.009f,.021f),float3(.26f,.39f,.55f),ciel);
+    const float ceinture=abs(ray.y-.16f*ray.x);
+    const float latitude=abs(ray.y+.23f*ray.x-.42f);
+    const float panneaux=(1.f-smoothstep(.014f,.039f,latitude))*smoothstep(-.7f,.1f,ray.x);
+    const float voile=smoothstep(-.6f,.87f,ray.z);
+    const float3 azur=float3(.07f,.42f,1.f),orPale=float3(1.f,.36f,.15f);
+    float3 miroir=base*.12f+studio*(.12f+.94f*abs(ray.y))+monde*(.38f+.67f*voile);
+    miroir*=.12f+.88f*smoothstep(.05f,.37f,ceinture);
+    miroir+=float3(.72f,.91f,1.f)*panneaux*1.64f;
+    miroir+=mix(azur,orPale,smoothstep(-.35f,.35f,ray.x))*(1.f-smoothstep(.005f,.023f,abs(ceinture-.18f)))*1.13f;
+    miroir+=float3(.61f,.78f,1.f)*smoothstep(.68f,.738f,-ray.y)*smoothstep(.95f,.89f,-ray.y)*.87f;
+    miroir+=float3(.75f,.89f,1.f)*(smoothstep(.97f,.983f,k)*4.5f+pow(k,14.f)*.73f);
+    miroir+=float3(1.f,.12f,.032f)*(pow(a,48.f)*3.f+.14f*pow(a,5.f));
+    miroir+=float3(.06f,.5f,1.f)*(pow(b,25.f)*2.3f+.12f*pow(b,3.f));
+    miroir+=float3(.024f,.038f,.064f)*horizon;
+    const float rebord=pow(1.f+n.z,5.5f);
+    miroir+=mix(float3(.12f,.94f,1.8f),float3(2.f,.31f,.056f),smoothstep(-.3f,.6f,n.x))*rebord*2.7f;
+    return miroir;
+}
+// Lettrage d'arcade usiné. Une distance signée commune détermine
+// le chanfrein, l'ombre portée, la tranche et la normale de la face.
+static float titreBoite(float2 p,float2 r){
+    const float2 d=abs(p)-r;
+    return length(max(d,0.f))+min(0.f,max(d.x,d.y));
+}
+static float titreLogo(float2 p){
+    p.x-=.206f*(1.f-p.y);
+    float d=min(titreBoite(p-float2(.431f,.129f),float2(.431f,.129f)),titreBoite(p-float2(.437f,.52f),float2(.155f,.48f)));
+    d=min(d,titreBoite(p-float2(2.07f,.5f),float2(.162f,.5f)));
+    const float x=p.x-(p.x>2.31f?2.36f:.935f);
+    const float2 q=float2(x,p.y);
+    const float fut=titreBoite(q-float2(.154f,.5f),float2(.154f,.5f));
+    const float boucle=titreBoite(q-float2(.466f,.342f),float2(.346f,.218f))-.124f;
+    const float trou=titreBoite(q-float2(.464f,.348f),float2(.135f,.058f))-.04f;
+    d=min(d,max(min(fut,boucle),-trou));
+    const float2 jambe=float2(p.x-1.557f-(p.y-.78f)*.69f,p.y-.78f);
+    return min(d,titreBoite(jambe,float2(.158f,.22f)));
+}
+static float3 titreTrip(float2 uv,float4 cadre){
+    const float t=cadre.y,aspect=cadre.z;
+    const bool debout=aspect<1.f;
+    float2 p=(uv-(debout?float2(.5f,.253f):float2(.73f,.485f)))*float2(aspect,1.f);
+    if(debout)p*=1.35f/aspect;
+    const float2 pointFuite=float2(-.112f,-.06f)+float2(.021f*sin(t*.29f),.018f*cos(t*.27f));
+    const float2 e=p-pointFuite;
+    const float2 q=float2(.965f*e.x-.262f*e.y,.262f*e.x+.965f*e.y);
+    const float3 o=float3(.16f*sin(t*.23f),.04f,.1f);
+    const float3 d=normalize(float3(q,.415f));
+    float3 fond=titreRails(o,d,t);
+    const float3 bleu=float3(.025f,.39f,.98f),feu=float3(1.f,.132f,.028f);
+    const float halo=titreTrait(length(e),.34f);
+    fond=fond*.46f+bleu*.16f*halo+feu*.18f*titreTrait(length(p-float2(.32f,.06f)),.19f);
+    const float2 centre=float2(.009f*sin(t*.48f),-.01f*cos(t*.55f));
+    const float2 bille=(p-centre)/.235f;
+    const float dist=length(bille);
+    const float3 lueur=mix(bleu,feu,smoothstep(-.02f,.15f,p.x));
+    fond+=lueur*(.11f*titreTrait(dist-1.f,.19f)+.67f*titreTrait(dist-1.f,.022f));
+    if(dist<1.008f){
+        const float3 chrome=titreBille(bille,t);
+        fond=mix(chrome,fond,smoothstep(.996f,1.004f,dist));
+    }
+    const float2 f=p-centre+float2(.194f,.132f);
+    fond+=bleu*(1.9f*titreTrait(f.y+.065f*f.x,.0018f)*titreTrait(f.x,.18f)+.47f*titreTrait(length(f),.073f));
+    fond+=float3(1.f)*3.1f*titreTrait(length(f),.009f);
+    const float dVoile=debout?1.f-smoothstep(.355f,.546f,uv.y):smoothstep(.17f,.746f,uv.x);
+    const float2 bord=uv*2.f-1.f;
+    fond*=1.f-.36f*saturate(dot(bord,bord));
+    fond=mix(float3(.002f,.004f,.012f)+bleu*.012f*halo,fond,.052f+.948f*dVoile);
+    // Poussières de verre, éclairées tangentiellement.
+    float2 grille=p*31.f+float2(t*.28f,t*.16f);
+    const float hasard=titreGrain(floor(grille));
+    const float2 centreGrain=fract(grille)-float2(.2f+.6f*hasard,.5f+.18f*sin(hasard*31.f));
+    fond+=lueur*titreTrait(length(centreGrain),.026f)*smoothstep(.76f,.99f,hasard)*smoothstep(.96f,1.35f,dist)*dVoile;
+    float2 l=(uv-(debout?float2(.095f,.45f):float2(.073f,.247f)))*(debout?float2(4.32f,9.3f):float2(7.86f,4.51f));
+    if(l.x>-.35f&&l.x<3.86f&&l.y>-.6f&&l.y<1.62f){
+        const float u=titreLogo(l);
+        const float s=titreLogo(l-float2(.038f,.071f));
+        fond+=float3(.018f,.091f,.23f)*exp(-9.f*abs(u));
+        if(s<0.f)fond=mix(float3(.004f,.008f,.019f),bleu*.65f,titreTrait(s+.012f,.008f));
+        if(u<.008f){
+            const float dx=titreLogo(l+float2(.003f,0.f))-u,dy=titreLogo(l+float2(0.f,.003f))-u;
+            const float3 n=normalize(float3(float2(dx,dy)*smoothstep(-.039f,-.003f,u),.0014f));
+            const float z=l.y+.038f*l.x+.024f*sin(l.x*5.f+t*.32f);
+            float3 argent=mix(float3(.51f,.74f,1.f),float3(1.f),saturate(z*2.22f));
+            argent=mix(argent,float3(.04f,.12f,.28f),smoothstep(.514f,.559f,z));
+            argent+=float3(.56f,.85f,1.f)*smoothstep(.52f,1.13f,z);
+            argent+=bleu*.41f*titreTrait(z-.665f,.09f);
+            argent+=float3(1.f)*titreTrait(l.x+.38f*l.y-1.27f-1.12f*sin(.38f*t),.091f)*.76f;
+            argent=mix(argent,mix(float3(.018f,.069f,.14f),float3(1.8f),saturate(.38f-.73f*n.y-.38f*n.x)),smoothstep(-.041f,-.022f,u));
+            argent+=float3(.38f,.76f,1.f)*titreTrait(u+.005f,.003f);
+            fond=mix(fond,argent,1.f-smoothstep(-.004f,.004f,u));
+        }
+    }
+    const float3 ecran=fond/(1.f+.57f*fond);
+    return max(0.f,ecran+float3(.003f)*(titreGrain(uv*float2(2160.f,1120.f))-.5f));
+}
+
 // presence : 0..1, le panneau de fin d'un voyage arrive en fondu.
-fragment half4 pixel(Glyph f [[stage_in]],texture2d<half> image [[texture(0)]],constant float& presence [[buffer(2)]]){
+fragment half4 pixel(Glyph f [[stage_in]],texture2d<half> image [[texture(0)]],constant float4& spectacle [[buffer(2)]]){
+    const float presence=spectacle.x;
 #else
 constant float presence=1.f;
 fragment half4 pixel(Glyph f [[stage_in]],texture2d<half> image [[texture(0)]]){
 #endif
     float4 couleur=float4(image.sample(bord,f.uv));
+#ifdef RICOCHEY_TRIP
+    if(spectacle.w>.5f){
+        const float3 fond=titreTrip(f.uv,spectacle);
+        const float3 dessus=clamp(couleur.rgb/max(.001f,couleur.a),0.f,1.f);
+        return half4(half3(mix(fond,pow(dessus,float3(2.2f)),couleur.a)),1.h);
+    }
+#endif
     if(couleur.a<=0)return half4(0);
     float3 c=clamp(couleur.rgb/couleur.a,0.f,1.f);
     float3 lin=select(c/12.92,pow((c+.055)/1.055,float3(2.4)),c>.04045);

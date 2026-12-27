@@ -2,7 +2,6 @@
 const K_OUVERTURE: f32 = 5.0;
 const K_OUVRE_PRES: f32 = 380.0;
 const K_OUVRE_EN: f32 = 0.45;
-const K_FRANCHIT: f32 = 1250.0;
 const K_MURS_REVIENNENT: f32 = 1.1;
 
 #[repr(C)]
@@ -156,14 +155,9 @@ pub extern "C" fn trip_mur_etape(mu: &mut Mur, distance: f32, dt: f32) -> f32 {
 /// On ne transporte entre le moteur et Rust que les deux seuils du pas.
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_murs_limites(profondeur: f64, vitesse: f32, libre: bool) -> Limites {
-    let seuil = f32::max(
-        f32::max(K_OUVRE_PRES, 0.55 * vitesse),
-        if vitesse > K_FRANCHIT {
-            985.0 + 0.5 * vitesse
-        } else {
-            0.0
-        },
-    );
+    // Garder le labyrinthe même pendant un sprint. Le dernier dégagement
+    // est asservi à la distance restante à la vitre (125 cm).
+    let seuil = (0.32 * vitesse).clamp(K_OUVRE_PRES, 475.0);
     Limites {
         profondeur: if libre { profondeur } else { f64::NEG_INFINITY },
         seuil,
@@ -180,9 +174,10 @@ mod tests {
         assert_eq!(a.seuil, 380.);
         let b = trip_murs_limites(550., 1250., true);
         assert_eq!(b.profondeur, 550.);
-        assert_eq!(b.seuil, 687.5);
+        assert_eq!(b.seuil, 400.);
         let c = trip_murs_limites(551., 1250.0_f32.next_up(), true);
-        assert!(c.seuil >= 1610.);
+        assert!(c.seuil < 401.);
+        assert_eq!(trip_murs_limites(550., 3200., true).seuil, 475.);
         assert!(c.profondeur > 550.);
     }
     #[test]

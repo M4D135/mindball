@@ -166,7 +166,7 @@ void Partie::apresRencontreTrip()
     if(!a.occupe()&&!trip::horsJeu(e)&&e.phase==P::Montee&&e.gardien==trip::Gardien::Attendu
        &&trip_jeton_passe(&programme,e.niveau,dt)){
         static const char* direct=std::getenv("TRIP_JETON"); // essais, TRIP_JETON=non : la salle s'ouvre sans lui
-        if(direct&&*direct=='n'&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
+        if((programme.salle==10||(direct&&*direct=='n'))&&rencontre::fiche(programme.salle))ouvrirSalle(*rencontre::fiche(programme.salle));
         else{
             const auto pos=trip_position_jeton(&a.bonus.tirage);
             if(auto* c=a.butin.creer(bt::kJeton,pos.x,pos.y,1500,50,50,50)){
@@ -187,6 +187,13 @@ void Partie::apresRencontreTrip()
         }
     }
     if(a.boss.active()){
+        // Les deux joueurs partent du service. Aucun tir lancé dans le
+        // couloir précédent ne peut marquer pendant l'arrivée du rival.
+        if((a.boss.duel||a.boss.quoi==10)&&a.boss.phase==R::Arrive){
+            b.ExtraBalls.Reset();
+            Simulation.tenirBouleTrip();
+            t.traces[0].vol=t.traces[1].vol=false;
+        }
         if(a.boss.quoi==rencontre::kSalleFlipper&&a.boss.phase==R::Joue&&a.secousse.pas(v.x,dt)&&a.boss.p[2]<=0.f){a.boss.p[2]=2.5f;if(!trouver(secret::Tilt)){a.dire(Aventure::Secret,secret::Tilt);signaler(Signal::Rencontre,D::Blesse,0,0,true);}}
         // Seule la rencontre travaille en centimètres, avec Y vers le bas.
         // Le même tableau fait l'aller-retour. L'effet reste dans la simulation.
@@ -212,6 +219,7 @@ void Partie::apresRencontreTrip()
             if(q[0].la)ecrire(q[0],b);
             for(int i=1;i<n;++i)ecrire(q[size_t(i)],b.ExtraBalls[i-1]);
         }
+        bool revanche=false;
         for(const auto& d:a.boss.dits)switch(d.sorte){
             case D::Touche:case D::Casse:case D::Prise:bonus::payer(a.bonus,1);
                 if(a.boss.quoi==rencontre::kSallePlateformes&&d.genre==rencontre::plateformes::Cache&&trouver(secret::Bloc))++a.bonus.souffles;
@@ -227,11 +235,21 @@ void Partie::apresRencontreTrip()
             case D::Fini:{
                 b.ExtraBalls.Reset();
                 if(a.boss.fiche->salle){e.gardien=trip::Gardien::Attendu;break;}
-                if(!a.gagne){e.gardien=trip::Gardien::Fait;break;}
+                if(!a.gagne){
+                    // Le passage reste défendu. Un nouvel échange relance
+                    // le même adversaire avec un cran d'aide supplémentaire.
+                    e.gardien=trip::Gardien::Attendu;e.elan=0.f;
+                    revanche=true;
+                    break;
+                }
                 a.offre=bonus::proposer(a.bonus,livre().charmes);a.choix=0.f;signaler(Signal::Butin,21,0,0); // deux charmes : on en garde un
                 for(int i=0;i<2;++i)if(auto* c=a.butin.creer(bt::kCharme+a.offre[size_t(i)],i?kCoteCharme:-kCoteCharme,0,1500,58,58,58)){c->cadeau=true;c->ronde=true;c->solide=false;c->vz=-900;c->finit=.6f;}
                 break;}
             default:if(d.sorte==D::Blesse)++a.blessures;signaler(Signal::Rencontre,d.sorte,d.x,d.y);break;
+        }
+        if(revanche){
+            a.boss={};
+            Simulation.tenirBouleTrip();
         }
         // Les salles n'ont plus de cloisons. Un tir passé derrière toutes
         // les cibles sort du terrain. Les autres boules restent en jeu.

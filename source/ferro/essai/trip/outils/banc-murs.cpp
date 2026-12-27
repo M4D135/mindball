@@ -126,7 +126,7 @@ int main(int n, char** a) {
                     } else if ([&] { // un gardien ou une salle d'arcade : ce qu'elle vient de toucher, ou ce qui est là
                         const auto& g = j.Trip.aventure.boss; if (!g.active()) return false;
                         const double X = s.Ball.X * (m.X - r), Y = -s.Ball.Y * (m.Y - r), Z = s.BallDepth;
-                        for (const auto& d : g.dits) if ((d.sorte == rencontre::Dit::Touche || d.sorte == rencontre::Dit::Casse) && std::abs(d.x - X) < 160 && std::abs(d.y - Y) < 160) return true;
+                        for (const auto& d : g.dits) if ((d.sorte == rencontre::Dit::Touche || d.sorte == rencontre::Dit::Dur || d.sorte == rencontre::Dit::Casse) && std::abs(d.x - X) < 160 && std::abs(d.y - Y) < 160) return true;
                         for (const auto& c : g.cibles) if (c.genre && !c.cachee) {
                             const double k = c.tour * .01745329, co = std::abs(std::cos(k)), si = std::abs(std::sin(k)), lx = co * c.lx + si * c.ly, ly = si * c.lx + co * c.ly, de = c.marge + r + 18;
                             if (std::abs(c.x - X) < lx + de && std::abs(c.y - Y) < ly + de && std::abs(c.z - Z) < c.lz + de + 14) return true;

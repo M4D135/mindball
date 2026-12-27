@@ -478,9 +478,8 @@ struct Rendu::Interne {
         const auto debut=horsEcran?GetTickCount64():0;
         if(horsEcran&&(num==1||!photo.empty()))tripdx::journalDX("Image",photo.empty()?"initiale":"capture");
         const bool astral=imagetrip::astral(jeu.enTrip());
-        sc.construire(jeu,float(x),float(y),false,confort,&effets,true,true,true,true,true,jeu.essai()!=nullptr,true,&suivi,true);
+        sc.construire(jeu,float(x),float(y),vue.palette,confort,&effets,true,true,true,true,true,jeu.essai()!=nullptr,true,&suivi,true);
         jeutrip::dessiner(sc,jeu);jeutrip::viderCouloir(sc,jeu);
-        if(imagetrip::enTrip(e))sc.reflet.onde.w=sc.reflet.ondeBis.w=0.f;
         const auto son=son::phaseMusicale();
         const bool vibre=son.audible&&!pause&&!confort;
         if(vibre){phase=son.phaseTemps;mesure=son.phaseMesure;}
@@ -547,7 +546,7 @@ struct Rendu::Interne {
         peindre(etalonner.Get(),{finale,lum.vue.Get()},6);
         if(pixels){
             ctx->UpdateSubresource(hud.texture.Get(),0,nullptr,pixels,x*4,0);
-            ctx->OMSetBlendState(melange.Get(),nullptr,~0u);constante(true,2,V{1,0,0,0});
+            ctx->OMSetBlendState(melange.Get(),nullptr,~0u);constante(true,2,V{1,confort?0.f:float(vue.tempsTitre),float(x)/y,vue.ecran==ui::Ecran::Titre?1.f:0.f});
             // Le décor diffusé se place sous le texte comme sur Metal.
             // Le carnet et l’avertissement couvrent déjà toute la scène.
             const bool fin=vue.ecran==ui::Ecran::Fin;

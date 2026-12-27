@@ -441,6 +441,17 @@ int main(int argc,char** argv){
     b->joueur=false;
     b->agir({ui::Action::Avertissement,av::JouerConfort});
     Options options;options.lire(b->fichier);assert(options.confort&&options.version==av::kVersion);
+    assert(b->vue.ecran==ui::Ecran::Titre);
+    b->agir({ui::Action::Options});b->agir({ui::Action::Sensibilite,130});
+    b->agir({ui::Action::AutoDemo,0});b->agir({ui::Action::Langue,2});
+    options.lire(b->fichier);
+    assert(options.complet&&options.profil.sensibilite==130&&!options.profil.autoDemo&&options.profil.langue==2);
+    b->agir({ui::Action::Sensibilite,100});b->agir({ui::Action::Retour});
+    b->agir({ui::Action::Demonstration});
+    assert(b->vue.demoTrip&&jeutrip::demonstration);
+    b->avancer(.1);assert(b->jeu.etat().Tick>=11);
+    b->agir({ui::Action::Menu});assert(!jeutrip::demonstration&&b->vue.ecran==ui::Ecran::Titre);
+    b->agir({ui::Action::Jouer});
     assert(b->passerOuverture());
     b->avancer(1./60.);assert(b->jeu.etat().Tick==2);
     b->main.position(.75,.25);b->main.lance=true;
@@ -646,7 +657,9 @@ int main(int argc,char** argv){
             const auto objets=sc.objets.size();
             jeutrip::viderCouloir(sc,b->jeu);
             if(jeutrip::dansSalle(b->jeu)){
-                ++salles;assert(sc.objets.size()<objets&&tampon.rencontre[1]==2);
+                assert(sc.objets.size()<objets);
+                if(b->jeu.jeuTrip().aventure.boss.duel)assert(tampon.rencontre[1]==1);
+                else{++salles;assert(tampon.rencontre[1]==2);}
             }else assert(sc.objets.size()==objets);
             // Fenêtre logique de 1280 × 720, cible de 2560 × 1440.
             jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,1440.f,
@@ -661,6 +674,7 @@ int main(int argc,char** argv){
                     if(!nombre)return;
                     programmes.set(r.quoi);
                     assert(nombre>0&&nombre<=int(t.size())&&std::isfinite(s.projection[0]));
+                    if(r.duel)assert(t[0].centre[3]==100);
                     if(r.fiche->salle&&r.quoi!=rencontre::kButin)assert(t[0].centre[3]==98);
                     for(int i=0;i<nombre;++i)
                         for(auto coordonnee:t[i].centre)assert(std::isfinite(coordonnee));

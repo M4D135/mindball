@@ -111,6 +111,8 @@ class Application {
         const auto e=boucle.vue.ecran;
         const auto av=boucle.vue.avertissement;
         if(audio)son::interface(ERicocheyStinger::UiClick);
+        if(c.action==A::Quitter){quitter=true;return;}
+        if(c.action==A::PleinEcran)pleinEcran();
         boucle.agir(c);
         if(av!=boucle.vue.avertissement||e!=boucle.vue.ecran||c.action==A::Rejouer) {
             relacher();tempsCoupe=true;vueMontree=false;
@@ -122,6 +124,7 @@ class Application {
             if(boucle.vue.avertissement==avertissement::AvantDeJouer)
                 c={A::Avertissement,boucle.vue.confort?avertissement::JouerConfort:avertissement::Jouer};
             else if(boucle.vue.avertissement)c={A::Avertissement,avertissement::Fermer};
+            else if(boucle.vue.ecran==E::Titre)c={A::Jouer};
             else if(boucle.vue.ecran==E::Pause)c={A::Reprendre};
             else if(boucle.vue.ecran==E::Fin)c={A::Rejouer};
         }
@@ -129,6 +132,7 @@ class Application {
     }
     void retour() {
         if(boucle.vue.avertissement)agir({A::Avertissement,avertissement::Fermer});
+        else if(boucle.vue.ecran==E::Options)agir({A::Retour});
         else if(boucle.vue.ecran==E::Pause)agir({A::Reprendre});
         else if(boucle.vue.ecran==E::Jeu)agir({A::Pause});
     }
@@ -139,6 +143,10 @@ class Application {
         auto& m=boucle.main;
         m.manette=m.turbo=false;
         if(!g.disponible){m.pad=false;m.lisse={};return;}
+        if(g.direction||g.nouveauA||g.nouveauB||g.nouveauMenu||g.service){
+            boucle.vue.attenteTitre=0;
+            if(boucle.vue.demoTrip){agir({A::Menu});return;}
+        }
         if(boucle.vue.ecran!=E::Jeu) {
             if(g.direction)hud.tabuler(boucle.vue.ecran,g.direction,boucle.vue.vol);
             if(g.nouveauA)valider();
@@ -153,11 +161,12 @@ class Application {
     void touche(int k,bool tenue) {
         auto& m=boucle.main;
         const auto e=boucle.vue.ecran;
+        if(tenue){boucle.vue.attenteTitre=0;if(boucle.vue.demoTrip){agir({A::Menu});return;}}
         if(k==VK_ESCAPE&&tenue){retour();return;}
         if(k==VK_TAB&&tenue){hud.tabuler(e,GetKeyState(VK_SHIFT)<0?-1:1,boucle.vue.vol);return;}
-        if(!boucle.vue.avertissement) {
+        if(!boucle.vue.avertissement&&e>=E::Jeu) {
             if(k=='R'&&tenue){agir({A::Rejouer});return;}
-            if(k=='N'&&tenue){boucle.vue.pleineDefinition=!boucle.vue.pleineDefinition;return;}
+            if(k=='N'&&tenue){boucle.vue.pleineDefinition=!boucle.vue.pleineDefinition;boucle.enregistrer();return;}
         }
         if(e!=E::Jeu) {
             if(!tenue)return;
@@ -188,6 +197,10 @@ class Application {
         }
     }
     void souris(UINT message,int x,int y) {
+        if(message==WM_LBUTTONDOWN||message==WM_RBUTTONDOWN){
+            boucle.vue.attenteTitre=0;
+            if(boucle.vue.demoTrip){agir({A::Menu});return;}
+        }
         auto& m=boucle.main;
         m.position(double(x)/boucle.largeur,double(y)/boucle.hauteur);
         if(message==WM_RBUTTONDOWN&&boucle.vue.ecran==E::Jeu) {
@@ -343,6 +356,7 @@ public:
         if(!test.cache)boucle.vue.reduireTransparence=reduireTransparence();
         // Même point de départ que BandeTrip.hpp. Seul --pilote démarre
         // directement dans le couloir. --verifier-demarrage garde le film.
+        if(!test.cache&&boucle.options.complet&&boucle.vue.pleinEcran!=boucle.options.profil.pleinEcran)pleinEcran();
         if(test.pilote&&!std::getenv("TRIP_OUVERTURE"))trip::recommencer(trip::courant());
         if(test.cache&&!std::getenv("TRIP_TRACE_DX"))_putenv_s("TRIP_TRACE_DX","1");
         // Certains pilotes prennent plusieurs secondes à préparer les programmes.
@@ -391,7 +405,7 @@ public:
             }
             if(!charge&&boucle.vue.avertissement!=avertissement::AvantDeJouer){
                 charge=true;audio=son::ouvrir();
-                if(audio)son::volumes(1.f,1.f);
+                if(audio)boucle.appliquer();
                 tempsCoupe=true;
             }
             const auto maintenant=Horloge::now();

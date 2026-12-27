@@ -260,13 +260,6 @@ inline float eclatPassage(const Etat& t) {
     return k * k * (3.f - 2.f * k);
 }
 
-// Ce que le robot d'un scénario veut prendre quand il a le choix. En vol, le sien n'est pas toujours là : il prend l'un des deux.
-inline trip::Genre prefere(int scenario, const Etat& t, const trip::Etat& e) {
-    using G = trip::Genre;
-    const G g = scenario == RobotDub ? G::Dub : scenario == RobotPrisme ? G::Prisme : scenario == RobotEnfer ? G::Enfer : e.voyages % 2 ? G::Prisme : G::Dub;
-    for (const auto& o : t.objets) if (o.genre == g) return g;
-    return t.objets[size_t(e.voyages / 2 % 2)].genre;
-}
 // Touches 1, 2 et 3 : cet objet, seul, tout de suite.
 inline void appeler(Etat& t, trip::Genre g, float devant) {
     t.objets = {};

@@ -781,6 +781,22 @@ bool Partie::rateTrip(int scenario) const
     const int unSur=scenario==jeutrip::RobotRates?3:Trip.rateUnSur;
     return unSur>0&&Trip.approches%unSur==0;
 }
+namespace jeutrip {
+struct Recherche {
+    int scenario,voyages;
+    float plan,vitesse,tempsBoule;
+    bool vol,humain,rate;
+};
+struct Visee {
+    int objet,anneau;
+    float tempsObjet,tempsAnneau;
+};
+static_assert(RobotPrisme==1 && RobotDub==2 && RobotEnfer==5);
+static_assert(sizeof(Recherche)==24 && offsetof(Recherche,vol)==20 && offsetof(Recherche,rate)==22);
+static_assert(sizeof(Visee)==16 && offsetof(Visee,tempsObjet)==8);
+extern "C" Visee trip_cibles(const Recherche&,const Objet*,const Anneau*);
+}
+
 FRicocheyInputFrame Partie::piloteTrip(int scenario)
 {
     using namespace jeutrip;
@@ -816,28 +832,16 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     // Un peu d'angle à chaque renvoi : la boule ne refait pas le même aller-retour.
     float x=bx-38.f*std::sin(t.approches*1.7f),y=by-24.f*std::cos(t.approches*2.3f);
     if(!enJeu){x=float(s.Paddle.X)*cx;y=-float(s.Paddle.Y)*cy;}
-    const bool paire=t.objets[0].genre!=G::Aucun&&t.objets[1].genre!=G::Aucun;
-    const G prefere=jeutrip::prefere(scenario,t,e);
-    const Objet* voulu=nullptr;
-    for(const auto& o:t.objets){
-        if(o.genre==G::Aucun||o.passe||(paire&&o.genre!=prefere))continue;
-        if(!voulu||o.z<voulu->z)voulu=&o;
-    }
-    const Anneau* anneau=nullptr;
-    for(const auto& a:t.anneaux){
-        if(!a.la||a.passe||a.z<=plan)continue;
-        if(!anneau||a.z<anneau->z)anneau=&a;
-    }
-    const float tObjet=voulu?(voulu->z-plan)/std::max(1.f,voulu->vitesse):1.e9f;
-    const float tAnneau=anneau&&s.Speed>50.f?(anneau->z-plan)/s.Speed:1.e9f;
-    const bool veutObjet=voulu&&tObjet<.9f&&tObjet<tBoule-.12f;
-    const bool veutAnneau=enJeu&&anneau&&tAnneau<.9f&&tAnneau<tBoule-.12f;
+    const Recherche recherche{scenario,e.voyages,plan,s.Speed,tBoule,enJeu,false,false};
+    const auto visee=trip_cibles(recherche,t.objets.data(),t.anneaux.data());
+    const auto* voulu=visee.objet<0?nullptr:&t.objets[size_t(visee.objet)];
+    const auto* anneau=visee.anneau<0?nullptr:&t.anneaux[size_t(visee.anneau)];
     // En vol, un cadeau tardif du gardien ne doit pas détourner le pilote
     // du produit qu'il vient de demander avec 1, 2 ou 3.
-    if(veutObjet&&e.phase==trip::Phase::Envol&&voulu->cote==0.f){x=voulu->x;y=voulu->y;}
+    if(voulu&&e.phase==trip::Phase::Envol&&voulu->cote==0.f){x=voulu->x;y=voulu->y;}
     else if(piloteRencontreTrip(x,y,tBoule)){}
-    else if(veutObjet&&(!veutAnneau||tObjet<=tAnneau)){x=voulu->x;y=voulu->y;}
-    else if(veutAnneau){x=anneau->x;y=anneau->y;}
+    else if(voulu&&(!anneau||visee.tempsObjet<=visee.tempsAnneau)){x=voulu->x;y=voulu->y;}
+    else if(anneau){x=anneau->x;y=anneau->y;}
     if(scenario==RobotPrisme&&revient&&Simulation.loisTrip().vitres>=2&&t.approches%3==0){
         // Une fois sur trois, c'est la jumelle qui renvoie : ma vitre se met en face.
         x=-bx;y=by;
@@ -878,7 +882,6 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
 FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
 {
     using namespace jeutrip;
-    using G=trip::Genre;
     const auto& s=etat();
     const auto& e=trip::courant();
     auto& t=Trip;
@@ -914,7 +917,8 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
 
     // Scénario « ratés » : une boule sur trois, il regarde ailleurs (hors de
     // portée, jumelles comprises : elles sont symétriques).
-    if(rateTrip(scenario)&&revient){
+    const bool rate=revient&&rateTrip(scenario);
+    if(rate){
         const float portee=d+r+25.f;
         v.bouleX=std::abs(v.bouleX)<=portee?v.courseX:0.f;
         v.vitesseX=0.f;
@@ -922,46 +926,29 @@ FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
 
     // L'objet : il y va s'il arrive avant la boule, avec le temps de revenir.
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
-    const bool paire=t.objets[0].genre!=G::Aucun&&t.objets[1].genre!=G::Aucun;
-    const G prefere=jeutrip::prefere(scenario,t,e);
-    const Objet* voulu=nullptr;
-    for(const auto& o:t.objets){
-        if(o.genre==G::Aucun||o.passe||(paire&&o.genre!=prefere))continue;
-        if(!voulu||o.z<voulu->z)voulu=&o;
-    }
     // Aucun retour prévisible avant un véritable choc.
     const float tBoule=vol&&revient?s.BallDepth/std::max(1.f,-relative):1.e9f;
+    const Recherche recherche{scenario,e.voyages,plan,s.Speed,tBoule,vol,true,rate};
+    const auto visee=trip_cibles(recherche,t.objets.data(),t.anneaux.data());
     int cible=0;
-    if(voulu){
-        const float tObjet=(voulu->z-plan)/std::max(1.f,voulu->vitesse);
-        if(tObjet<1.4f&&tObjet<tBoule-.2f){
-            cible=1;
-            v.bouleX=voulu->x;v.bouleY=-voulu->y;
-            v.profondeur=std::max(0.f,voulu->z-plan);
-            v.vitesseX=v.vitesseY=0.f;
-            v.vitesseProfondeur=-voulu->vitesse;
-            v.portee=d+kRayonObjet;
-            v.collee=false;v.enJeu=true;
-        }
-    }
-    if(cible==0&&vol&&s.Speed>50.f&&!(rateTrip(scenario)&&revient)){
-        const Anneau* anneau=nullptr;
-        for(const auto& a:t.anneaux){
-            if(!a.la||a.passe||a.z<=plan)continue;
-            if(!anneau||a.z<anneau->z)anneau=&a;
-        }
-        if(anneau){
-            const float tAnneau=(anneau->z-plan)/s.Speed;
-            if(tAnneau<1.5f&&tAnneau<tBoule-.35f){
-                cible=2;
-                v.bouleX=anneau->x;v.bouleY=-anneau->y;
-                v.profondeur=std::max(0.f,anneau->z-plan);
-                v.vitesseX=v.vitesseY=0.f;
-                v.vitesseProfondeur=-s.Speed;
-                v.portee=kPriseAnneau;
-                v.collee=false;v.enJeu=true;
-            }
-        }
+    if(visee.objet>=0){
+        const auto& o=t.objets[size_t(visee.objet)];
+        cible=1;
+        v.bouleX=o.x;v.bouleY=-o.y;
+        v.profondeur=std::max(0.f,o.z-plan);
+        v.vitesseX=v.vitesseY=0.f;
+        v.vitesseProfondeur=-o.vitesse;
+        v.portee=d+kRayonObjet;
+        v.collee=false;v.enJeu=true;
+    }else if(visee.anneau>=0){
+        const auto& a=t.anneaux[size_t(visee.anneau)];
+        cible=2;
+        v.bouleX=a.x;v.bouleY=-a.y;
+        v.profondeur=std::max(0.f,a.z-plan);
+        v.vitesseX=v.vitesseY=0.f;
+        v.vitesseProfondeur=-s.Speed;
+        v.portee=kPriseAnneau;
+        v.collee=false;v.enJeu=true;
     }
     // Ce qu'un gardien lui lance, il le pare ; puis il va prendre un charme, ou ce qui flotte vers lui.
     {

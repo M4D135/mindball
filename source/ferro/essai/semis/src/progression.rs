@@ -3,6 +3,7 @@
 #![allow(non_snake_case)]
 
 pub mod anneaux;
+pub mod cibles;
 pub mod conduite;
 pub mod echange;
 pub mod envol;

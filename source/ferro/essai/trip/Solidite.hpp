@@ -113,13 +113,38 @@ struct Cibles {
         d.hazardTrackingMode = MTLHazardTrackingModeTracked;
         return d;
     }
+    // La couleur et la profondeur multisamples sont résolues dans deux autres
+    // textures. Le reflet ne conserve pas sa profondeur. Ces trois cibles sont
+    // effacées avant le dessin et ne sont jamais relues après la passe Metal.
+    static id<MTLTexture> temporaire(id<MTLDevice> gpu, MTLTextureDescriptor* d) {
+        if (d.usage != MTLTextureUsageRenderTarget || ![gpu supportsFamily:MTLGPUFamilyApple7]) return nil;
+        d.storageMode = MTLStorageModeMemoryless;
+        auto t = [gpu newTextureWithDescriptor:d];
+        d.storageMode = MTLStorageModePrivate;
+        return t;
+    }
+    static id<MTLTexture> individuelle(id<MTLDevice> gpu, MTLTextureDescriptor* d) {
+        if (auto t = temporaire(gpu, d)) return t;
+        return [gpu newTextureWithDescriptor:d];
+    }
     // Faux si la mémoire manque : le jeu garde alors ses images à lui, à la taille demandée.
     bool preparer(id<MTLDevice> gpu, souplesse::Taille t, NSUInteger ech) {
         if (haut == t && echantillons == ech) return !refusee;
         *this = {};
         haut = t; echantillons = ech; marches = souplesse::marches(t);
+        jeux.resize(marches.size());
         for (int i = 0; i < Nombre; ++i) {
             if (ech < 2 && (i == Multi || i == MultiZ)) continue;
+            if (i == Multi || i == MultiZ || i == RefletZ) {
+                size_t k = 0;
+                for (const auto& m : marches) {
+                    auto t = temporaire(gpu, description(i, m.largeur, m.hauteur, ech));
+                    if (!t) break;
+                    jeux[k++].t[i] = t;
+                }
+                if (k == marches.size()) continue;
+                // En cas de refus, le tas privé remplace toutes les marches de cette cible.
+            }
             NSUInteger octets = 0;
             for (const auto& m : marches) {
                 const auto s = [gpu heapTextureSizeAndAlignWithDescriptor:description(i, m.largeur, m.hauteur, ech)];
@@ -131,7 +156,6 @@ struct Cibles {
             tas[i] = [gpu newHeapWithDescriptor:d];
             if (!tas[i]) return renoncer(t, ech);
         }
-        jeux.resize(marches.size());
         for (size_t k = 0; k < marches.size(); ++k) for (int i = 0; i < Nombre; ++i) if (tas[i]) {
             jeux[k].t[i] = [tas[i] newTextureWithDescriptor:description(i, marches[k].largeur, marches[k].hauteur, ech) offset:0];
             if (!jeux[k].t[i]) return renoncer(t, ech);

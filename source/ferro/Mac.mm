@@ -3699,9 +3699,17 @@ struct PorteGPU {
                     auto multi=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:w height:h mipmapped:NO];
                     multi.textureType=MTLTextureType2DMultisample;multi.sampleCount=echantillons;
                     multi.storageMode=MTLStorageModePrivate;multi.usage=MTLTextureUsageRenderTarget;
+#ifdef RICOCHEY_TRIP
+                    sceneMulti=imagetrip::Cibles::individuelle(self.device,multi);
+#else
                     sceneMulti=[self.device newTextureWithDescriptor:multi];
+#endif
                     multi.pixelFormat=MTLPixelFormatDepth32Float;
+#ifdef RICOCHEY_TRIP
+                    sceneMultiZ=imagetrip::Cibles::individuelle(self.device,multi);
+#else
                     sceneMultiZ=[self.device newTextureWithDescriptor:multi];
+#endif
                     bitume::verifier(sceneMulti&&sceneMultiZ,"Anticrénelage HDR indisponible");
                 }
 #ifdef RICOCHEY_TRIP
@@ -3918,7 +3926,11 @@ struct PorteGPU {
                 d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
                 refletHDR=[self.device newTextureWithDescriptor:d];
                 d.pixelFormat=MTLPixelFormatDepth32Float;d.mipmapLevelCount=1;d.usage=MTLTextureUsageRenderTarget;
+#ifdef RICOCHEY_TRIP
+                refletZ=imagetrip::Cibles::individuelle(self.device,d);
+#else
                 refletZ=[self.device newTextureWithDescriptor:d];
+#endif
                 bitume::verifier(refletHDR&&refletZ,"Surfaces de reflet indisponibles");
             }
             bool reliefActif=true,cockpitActif=true;

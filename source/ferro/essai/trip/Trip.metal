@@ -52,7 +52,7 @@ constant int kLieuGenre [[function_constant(23)]];      // 0 aucun trip, 1 Prism
 constant int kLieuVariante [[function_constant(24)]];
 constant bool kLieuQuitte [[function_constant(25)]];    // ne dessine que le ciel de ce lieu, là où le suivant n'est pas encore posé
 constant int kEnferVariante [[function_constant(26)]];  // le bad trip que montrent les deux passes du voile
-constant bool lieuFixe=is_function_constant_defined(kLieuGenre);
+constant bool lieuFixe=is_function_constant_defined(kLieuGenre)&&is_function_constant_defined(kLieuVariante);
 constant bool lieuQuitte=is_function_constant_defined(kLieuQuitte)&&kLieuQuitte;
 constant bool enferFixe=is_function_constant_defined(kEnferVariante);
 constant bool avecAstral=!(is_function_constant_defined(kSansAstral)&&kSansAstral);

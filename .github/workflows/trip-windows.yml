@@ -262,6 +262,10 @@ jobs:
           echo 'import Metal
           exit(MTLCreateSystemDefaultDevice() == nil ? 1 : 0)' > metal.swift
           if swift metal.swift; then
+            xcrun clang++ -fobjc-arc -mmacosx-version-min=15.0 -std=c++20 -O2 -ffp-contract=off -I"$GITHUB_WORKSPACE/source/ferro" "$GITHUB_WORKSPACE/source/ferro/essai/trip/tests/Cibles.mm" -framework Foundation -framework Metal -o cibles
+            ./cibles
+            ./cibles prive
+            ./cibles prive partiel
             export TRIP_LIEUX=1 TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
             mkdir images-mac
             bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720

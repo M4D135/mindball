@@ -73,7 +73,10 @@
     if(photoEssai){fprintf(stderr,"photo perdue dans la panne : %s\n",photoEssai.lastPathComponent.UTF8String);photoEssai=nil;}
     if(!simulee)return YES;
     auto abime=[file commandBuffer];
-    for(id<MTLTexture> t in @[sceneHDR,sceneMulti,sceneZ,sceneMultiZ,sceneVoile,presencesHDR,presencesZ,refletHDR,refletZ]){
+    // Seules les surfaces conservées peuvent être salies par une panne.
+    id<MTLTexture> cibles[]={sceneHDR,sceneMulti,sceneZ,sceneMultiZ,sceneVoile,presencesHDR,presencesZ,refletHDR,refletZ};
+    for(id<MTLTexture> t : cibles){
+        if(!t||t.storageMode==MTLStorageModeMemoryless)continue;
         auto passe=[MTLRenderPassDescriptor renderPassDescriptor];
         const bool z=t.pixelFormat==MTLPixelFormatDepth32Float;
         if(z){passe.depthAttachment.texture=t;passe.depthAttachment.loadAction=MTLLoadActionClear;passe.depthAttachment.clearDepth=.3;passe.depthAttachment.storeAction=MTLStoreActionStore;}

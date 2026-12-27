@@ -1,8 +1,6 @@
-TRIP : MENTIONS TIERCES
+MINDBALL · MENTIONS TIERCES
 
-Le jeu, ses images, ses nuanceurs, ses musiques et ses niveaux sont ceux du projet Ricochey.
-Il contient aussi les éléments suivants, utilisés selon leur licence.
-
+Le jeu utilise les éléments suivants selon leur licence.
 
 1. « Hash without Sine », de David Hoskins (https://www.shadertoy.com/view/4djSRW)
 

@@ -1,3 +1,26 @@
+// Signature de BITUME. Les deux toiles sont en BGRA prémultiplié.
+// Le disque garde son diamètre physique même sur un écran très allongé.
+extern "C" bool trip_avatar(std::uint8_t*,std::size_t,std::uint32_t,std::uint32_t,double,double,double);
+
+inline void signerTitre(FDrawCanvas& c,double largeur,double hauteur){
+    const double diametre=24.*c.k;
+    const double centreY=hauteur*c.sy-27.*c.k;
+    // Même marge basse et droite. Réserver la largeur du pseudo à côté de l'avatar.
+    const double x=largeur*c.sx-(15.+54.+7.)*c.k-diametre, y=centreY-diametre*.5;
+#ifdef TRIP_TOILE_PORTABLE
+    const double e=c.ctx.dpi;
+    trip_avatar(c.ctx.pixels.data(),c.ctx.pixels.size(),c.ctx.w,c.ctx.h,x*e,y*e,diametre*e);
+#else
+    const double e=CGContextGetCTM(c.ctx).a;
+    const auto w=CGBitmapContextGetWidth(c.ctx),h=CGBitmapContextGetHeight(c.ctx);
+    if(CGBitmapContextGetBytesPerRow(c.ctx)==w*4 && CGBitmapContextGetBitsPerPixel(c.ctx)==32)
+        trip_avatar(static_cast<std::uint8_t*>(CGBitmapContextGetData(c.ctx)),w*h*4,w,h,x*e,y*e,diametre*e);
+#endif
+    // Couleur papier de la signature (#f2ecdf en sRGB).
+    c.Text((x+diametre+7.*c.k)/c.sx,(centreY-9.6*c.k)/c.sy,"m4d135",13,{.888f,.839f,.738f,1},true);
+}
+
+
 // Décor orbital tracé à la définition de la fenêtre. Un seul dessin pour
 // Metal et Direct3D, y compris les rectangles actifs et les traductions.
 template<class Hit>
@@ -10,7 +33,7 @@ void accueilTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& e,Hit 
         const float l=portrait?54.f:74.f,t=portrait?606.f:236.f;
         const float large=portrait?332.f:312.f;
         const float pas=portrait?62.f:39.f;
-        c.Text(l,portrait?402.f:77.f,"R  I  C  O  C  H  E  Y",portrait?12:11,menthe,true);
+        signerTitre(c,w,h);
         const auto choix=[&](int i,const char* libelle,Action action){
             const float y=t+i*pas,ep=portrait?46.f:32.f;
             const auto encre=i?blanc:ciel;

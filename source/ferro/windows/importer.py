@@ -30,9 +30,11 @@ somme = sha256(b"".join(n.encode() + b"\0" + sha256(fichiers[n]).digest() for n 
 print("Ressources Mac", len(fichiers), somme.hexdigest(), sorted(set(noms) - fichiers.keys()))
 if len(fichiers) != 75 or somme.hexdigest() != "d6e97a2862c7bee9149c7d01a486b0464d5a6899bedc67af5e98c79bddd4c6ee":
     raise ValueError("Ressources différentes de la référence. Reconstruire depuis le Mac.")
+# Après contrôle de l'archive historique, prendre la notice du jeu actuel.
+fichiers['MENTIONS.txt'] = (trip / 'MENTIONS.txt').read_bytes()
 for nom, donnees in fichiers.items():
     f = ressources / nom
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_bytes(donnees)
 (contenu / "Info.plist").write_bytes(plistlib.dumps(version))
-print(len(fichiers), "ressources identiques à la référence Mac")
+print(len(fichiers), "ressources importées, dont la notice à jour")

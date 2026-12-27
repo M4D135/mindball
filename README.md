@@ -81,5 +81,4 @@ Le jeu est dans [`source/ferro/essai/trip/`](source/ferro/essai/trip) :
   [ECLAIRS.md](ECLAIRS.md) donne les chiffres et leurs limites.
 - [MENTIONS.txt](source/ferro/essai/trip/MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.
 
-Le reste de `source/ferro` est la part du moteur FERRO (C++ et Metal) dont le jeu a besoin. Elle vient de Ricochey, le jeu
-d'arcade dont Mindball est parti.
+Le reste de `source/ferro` est la part du moteur FERRO (C++ et Metal) dont le jeu a besoin.

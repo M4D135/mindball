@@ -31,6 +31,7 @@ pub mod salle;
 pub mod secrets;
 pub mod service;
 pub mod traversee;
+mod signature;
 mod toile;
 mod verre;
 pub mod vitesse;

@@ -1816,8 +1816,13 @@ void Partie::ProcessStageProgress(
                 if(face>loin||dos<pres)continue;
                 const uint8 avant=extra?0:portes[i];
                 const traversee::Cible cible{face,dos,{float(mondeJeu.X),float(mondeJeu.Y)},apercu,avant,p.bBreakable};
-                const cordes::Decoupes trous(p.Holes);
-                const auto c=traversee::trip_porte(trajet,cible,trous.data(),trous.n);
+                // Les boules supplémentaires ne sondent que la face d’entrée.
+                // Éviter la double vérification pour le trajet libre de la boule principale.
+                traversee::Contact c{};
+                if((!extra&&trajet.libre)||!traversee::trip_sans_sonde(trajet,cible,true,c.etat)){
+                    const cordes::Decoupes trous(p.Holes);
+                    c=traversee::trip_porte(trajet,cible,trous.data(),trous.n);
+                }
                 if(!extra)portes[i]=c.etat;
                 if(c.touche){
                     if(extra)Simulation.ResolveExtraBallLongitudinalHit(indice,c.centre,c.fond,false);
@@ -1838,8 +1843,11 @@ void Partie::ProcessStageProgress(
                 if(face>loin||dos<pres||(casses.IsValidIndex(i)&&casses[i]))continue;
                 const uint8 avant=extra?0:obstacles[i];
                 const traversee::Cible cible{face,dos,{float(mondeJeu.X),float(mondeJeu.Y)},apercu,avant,o.bBreakable};
-                const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
-                const auto c=traversee::trip_bloc(trajet,cible,bloc,o.Angle,obstacle_trip::arrondi(o));
+                traversee::Contact c{};
+                if((!extra&&trajet.libre)||!traversee::trip_sans_sonde(trajet,cible,false,c.etat)){
+                    const auto bloc=obstacle_trip::donnees(o,obstacle_trip::modeCentre(o));
+                    c=traversee::trip_bloc(trajet,cible,bloc,o.Angle,obstacle_trip::arrondi(o));
+                }
                 if(!extra)obstacles[i]=c.etat;
                 if(!c.touche)continue;
                 if(!apercu&&(!extra||ObstacleTouche<0))ObstacleTouche=i;

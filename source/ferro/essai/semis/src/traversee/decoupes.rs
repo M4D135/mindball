@@ -106,6 +106,22 @@ fn rebond(b: &mut Bord, trous: &[Trou]) -> bool {
     false
 }
 
+/// Sans aucune sonde, la seule modification possible est celle de l'état
+/// de passage (y compris les points d'une sortie). La première demande de
+/// sonde suffit à passer la main au test complet de la géométrie.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_sans_sonde(t: &Trajet, c: &Cible, porte: bool, etat: &mut u8) -> bool {
+    let mut simple = true;
+    let r = t.passage(c.face, c.dos, porte, c.apercu, c.etat, |_, _| {
+        simple = false;
+        true
+    });
+    if simple {
+        *etat = r.etat;
+    }
+    simple
+}
+
 /// Teste un trajet contre une porte percée de trous.
 ///
 /// # Safety
@@ -289,5 +305,62 @@ mod tests {
         let c = trip_bloc(&trajet(), &cible(), &o, 0., false);
         assert!(c.touche);
         assert_eq!(c.profondeur, 559.5);
+    }
+    #[test]
+    fn billes_supplementaires_et_sorties_sans_geometrie() {
+        let mut t = trajet();
+        let mut c = cible();
+        let mut etat = 255;
+        t.extra = true;
+        assert!(!trip_sans_sonde(&t, &c, true, &mut etat));
+        assert_eq!(etat, 255);
+        t.z0 = 590.;
+        t.z1 = 610.;
+        assert!(trip_sans_sonde(&t, &c, true, &mut etat));
+        assert_eq!(etat, c.etat);
+        t.extra = false;
+        t.libre = false;
+        t.z0 = 799.;
+        t.z1 = 841.;
+        c.etat = super::super::ALLER;
+        assert!(trip_sans_sonde(&t, &c, true, &mut etat));
+        assert_eq!(etat, super::super::APRES | super::super::FRANCHIE);
+        assert!(trip_sans_sonde(&t, &c, false, &mut etat));
+        assert_eq!(etat, super::super::APRES);
+        // Il faut consulter la porte sur son dernier plan intérieur.
+        t.z0 = 755.;
+        assert!(!trip_sans_sonde(&t, &c, true, &mut etat));
+    }
+
+    #[test]
+    fn filtre_et_sonde_d_origine_sont_d_accord_aux_limites() {
+        let plans = [559., 560., 600., 640., 735., 760., 800., 840., 841.];
+        for z0 in plans {
+            for z1 in plans {
+                if z0 == z1 {
+                    continue;
+                }
+                for flags in 0..128 {
+                    let mut t = trajet();
+                    let mut c = cible();
+                    t.z0 = z0;
+                    t.z1 = z1;
+                    t.extra = flags & 1 != 0;
+                    t.libre = flags & 2 != 0;
+                    c.apercu = flags & 4 != 0;
+                    c.etat = (flags >> 3) & 3 | (flags & 32) << 2;
+                    let porte = flags & 64 != 0;
+                    let mut sonde = false;
+                    let r = t.passage(c.face, c.dos, porte, c.apercu, c.etat, |_, _| {
+                        sonde = true;
+                        false
+                    });
+                    let mut etat = 255;
+                    let simple = trip_sans_sonde(&t, &c, porte, &mut etat);
+                    assert_eq!(simple, !sonde);
+                    assert_eq!(etat, if simple { r.etat } else { 255 });
+                }
+            }
+        }
     }
 }

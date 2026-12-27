@@ -51,7 +51,6 @@ inline constexpr float kPlusVite = 1.04f, kPlusViteMax = 1.30f;
 inline float elanVoyages(int voyages) { return std::min(kPlusViteMax, std::pow(kPlusVite, float(voyages))); }
 // Un mur s'ouvre quand la boule le touche, ou de lui-même quand le joueur en est là (cm devant la vitre).
 inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; // s ; cm ; cm/s : au-delà, tout ce qu'il touche éclate
-inline float ouvreA(float allure) { return std::max({kOuvrePres, .55f * allure, allure > kFranchit ? 985.f + .5f * allure : 0.f}); }
 // Les anneaux : la vitre passe dedans, et le couloir défile. Pris, il en vient un autre plus loin, jusqu'à quatre de suite.
 inline constexpr float kRayonAnneau = 162.f, kPriseAnneau = 128.f; // cm : son rayon ; du centre de la vitre au sien, au plus, sur chaque axe
 inline constexpr float kEcartMurAnneau = 330.f; // cm entre le mur et un anneau

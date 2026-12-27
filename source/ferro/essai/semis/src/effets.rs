@@ -1,6 +1,8 @@
 //! Débris, boule fantôme, fondu des vitres et champ de vision de Trip.
 //! Distances en cm, vitesses en cm/s, durées en secondes.
 
+mod suivi;
+
 const K_RUEE: f32 = 2400.0; // cm/s : champ de vision pendant la ruée
 const K_VIE_ECLAT: f32 = 1.05; // s : vie des morceaux d'un obstacle cassé
 const K_PASSAGE_MONTE: f32 = 0.12; // s : ouverture d'un mur

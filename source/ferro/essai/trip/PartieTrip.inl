@@ -5,6 +5,24 @@
 
 #include "Matiere.hpp"
 
+namespace baies {
+struct Echelle { float trou,obstacle;bool fini; };
+struct Figer {float x,y,largeur,hauteur,mondeX,mondeY;bool triangle;};
+using Mur = jeutrip::Etat::Mur;
+struct Limites { double profondeur;float seuil; };
+static_assert(sizeof(Echelle)==12&&sizeof(Figer)==28&&sizeof(Mur)==24&&sizeof(Limites)==16);
+extern "C" Echelle trip_murs_envol(float&,float);
+extern "C" Echelle trip_murs_retour(float&,float);
+extern "C" float trip_mur_figer(Figer&);
+extern "C" float trip_mur_etape(Mur&,float,float);
+extern "C" Limites trip_murs_limites(double,float,bool);
+static_assert(offsetof(Mur,age)==8&&offsetof(Mur,touche)==20&&offsetof(Limites,seuil)==8);
+static_assert(offsetof(Echelle,fini)==8&&offsetof(Figer,triangle)==24);
+// Valeurs partagées avec murs/ouvertures.rs.
+static_assert(BallRadius==40.f&&jeutrip::kOuverture==5.f&&jeutrip::kOuvreEn==.45f);
+static_assert(jeutrip::kOuvrePres==380.f&&jeutrip::kFranchit==1250.f&&jeutrip::kMursReviennent==1.1f);
+}
+
 bool Partie::demarrerTrip(bool encore)
 {
     using namespace jeutrip;
@@ -309,6 +327,22 @@ using PassageAnneau = bool (*)(const void*,float,float,float);
 extern "C" void trip_anneaux(const trip::Etat&, Guirlande&, Anneau*, const void*, PassageAnneau);
 }
 
+namespace suivi {
+using Etat=jeutrip::Etat;
+struct Appui { float x,y; bool jumelle; };
+struct Pas { Etat::Trace trace; float profondeur,vitesse; bool mesurer,mur,solide; };
+struct Mesure { float vitesse; bool mur,obstacle; };
+static_assert(sizeof(Etat::Trace)==16 && offsetof(Etat::Trace,vol)==12);
+static_assert(sizeof(Etat::Tour)==16 && offsetof(Etat::Tour,age)==12);
+static_assert(sizeof(Etat::Fantome)==28 && offsetof(Etat::Fantome,reste)==24);
+static_assert(sizeof(Appui)==12 && offsetof(Appui,jumelle)==8);
+static_assert(sizeof(Pas)==28 && offsetof(Pas,mesurer)==24);
+static_assert(sizeof(Mesure)==8 && offsetof(Mesure,mur)==4);
+extern "C" Appui trip_appui(float,float,float,float,float);
+extern "C" void trip_perte(Etat::Fantome&,const Etat::Trace (&)[2],float,float,float);
+extern "C" Mesure trip_suivre(Etat::Fantome&,Etat::Trace (&)[2],Etat::Tour&,const Pas&);
+}
+
 void Partie::apresPasTrip()
 {
     using namespace jeutrip;
@@ -351,18 +385,9 @@ void Partie::apresPasTrip()
             renvoi=true;
             const bool change=trip::renvoi(e,x,y,plan);
             ++t.bilan.renvois;
-            // Sur quelle vitre : la mienne, ou la jumelle la plus proche.
-            float rx=x-vx,ry=y-vy;
-            if(std::max(std::abs(rx),std::abs(ry))>demi+BallRadius){
-                ++t.bilan.renvoisJumelles;
-                for(int i=1;i<4;++i){
-                    const float jx=(i==2?1.f:-1.f)*vx,jy=(i==1?1.f:-1.f)*vy;
-                    if(std::hypot(x-jx,y-jy)<std::hypot(rx,ry)){rx=x-jx;ry=y-jy;}
-                }
-            }
-            const float portee=demi+BallRadius;
-            t.signaux.push_back({Signal::Coup,int(e.genre),e.niveau,
-                std::clamp(rx/portee,-1.f,1.f),std::clamp(ry/portee,-1.f,1.f),change});
+            const auto impact=suivi::trip_appui(x,y,vx,vy,demi+BallRadius);
+            t.bilan.renvoisJumelles+=impact.jumelle;
+            t.signaux.push_back({Signal::Coup,int(e.genre),e.niveau,impact.x,impact.y,change});
         }else if(ev.Type==E::WallBounce&&ev.Aux==4)++t.bilan.rebondsCloison;
         else if(ev.Type==E::PaddleMiss){
             if(t.ruee>0.f||rateRencontreTrip()){
@@ -376,31 +401,21 @@ void Partie::apresPasTrip()
                 t.signaux.push_back({Signal::Rate,int(e.genre),e.niveau});
             }
             // La boule manquée garde sa vitesse et passe derrière la vitre.
-            if(t.traces[0].vol&&t.traces[1].vol){
-                const auto& a=t.traces[1];const auto& b=t.traces[0];
-                t.fantome={x,y,plan,(b.x-a.x)/dt,(b.y-a.y)/dt,std::min(-200.f,(b.z-a.z)/dt),.9f};
-            }
+            suivi::trip_perte(t.fantome,t.traces,x,y,plan);
         }
     }
-    trip_fantome(t.fantome,dt);
     {
-        // Vitesse mesurée de la boule : la preuve que la loi du Dub tient.
         const bool vol=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri;
         const Etat::Trace trace{float(s.Ball.X)*w,-float(s.Ball.Y)*h,float(s.Travel)+s.BallDepth,vol};
-        if(vol&&t.traces[0].vol&&t.prise<0.f&&e.phase==P::Montee&&evenements().IsEmpty()&&contactsVisuels().IsEmpty()){
-            const float v=std::abs(trace.z-t.traces[0].z)/dt;
-            if(v>50.f&&v<4000.f){t.bilan.vitesseMin=std::min(t.bilan.vitesseMin,v);t.bilan.vitesseMax=std::max(t.bilan.vitesseMax,v);}
+        const bool mesurer=t.prise<0.f&&e.phase==P::Montee&&evenements().IsEmpty()&&contactsVisuels().IsEmpty();
+        suivi::Pas pas{trace,s.BallDepth,s.BallDepthVelocity,mesurer,false,false};
+        for(const auto& c:contactsVisuels())(c.genre==ContactVisuel::Porte?pas.mur:pas.solide)=true;
+        const auto v=suivi::trip_suivre(t.fantome,t.traces,t.tour,pas);
+        if(v.vitesse>0.f){
+            t.bilan.vitesseMin=std::min(t.bilan.vitesseMin,v.vitesse);
+            t.bilan.vitesseMax=std::max(t.bilan.vitesseMax,v.vitesse);
         }
-        // Où la boule fait demi-tour au loin, après une collision.
-        if(t.tour.age>=0.f)t.tour.age=t.tour.age>3.f?-1.f:t.tour.age+dt;
-        if(vol&&t.traces[0].vol&&t.traces[1].vol&&trace.z<t.traces[0].z-1.f&&t.traces[0].z>t.traces[1].z&&s.BallDepth>200.f)
-            t.tour={t.traces[0].x,t.traces[0].y,t.traces[0].z,0.f};
-        bool mur=false,solide=false;
-        for(const auto& c:contactsVisuels())(c.genre==ContactVisuel::Porte?mur:solide)=true;
-        // Un obstacle qui éclate laisse passer la boule : il ne compte que si elle repart dans l'autre sens.
-        const float avant=t.traces[0].vol&&t.traces[1].vol?t.traces[0].z-t.traces[1].z:0.f;
-        t.bilan.toursMur+=mur;t.bilan.toursObstacle+=solide&&avant*float(s.BallDepthVelocity)<0.f;
-        t.traces[1]=t.traces[0];t.traces[0]=trace;
+        t.bilan.toursMur+=v.mur;t.bilan.toursObstacle+=v.obstacle;
     }
 
     // 2. Le choix au contact, la priorité de la boule et le temps étiré sont communs aux deux hôtes.
@@ -454,15 +469,12 @@ void Partie::apresPasTrip()
     if(t.ouvrir){
         // Les ouvertures grandissent dans la vraie géométrie des cloisons,
         // puis les cloisons dégagées sont retirées : rien à heurter en vol.
-        const float k=std::pow(kOuverture,dt/.7f);
-        t.ouverture*=k;
-        const bool fini=t.ouverture>=kOuverture;
+        const auto [k,r,fini]=baies::trip_murs_envol(t.ouverture,dt);
         for(auto& section:LevelPack.Stages){
             for(auto& g:section.Gates)for(auto& trou:g.Holes){
                 trou.Width*=k;trou.Height*=k;trou.Amplitude/=k;trou.X/=k;trou.Y/=k;
             }
             // Les obstacles rentrent en eux-mêmes et s'effacent avec les murs.
-            const float s=std::max(.02f,(kOuverture-t.ouverture)/(kOuverture-1.f)),r=s/std::max(.02f,(kOuverture-t.ouverture/k)/(kOuverture-1.f));
             for(auto& o:section.Obstacles){o.Z+=.5f*o.Depth*(1.f-r);o.Width*=r;o.Height*=r;o.Depth*=r;}
             if(fini){section.Gates.Reset();section.Obstacles.Reset();}
         }
@@ -475,10 +487,8 @@ void Partie::apresPasTrip()
         remurerTrip();
     }
     if(t.refermer>=0.f){
-        const auto facteur=[](float age){const float u=std::clamp(age/kMursReviennent,0.f,1.f);return 1.f+(kOuverture-1.f)*(1.f-u)*(1.f-u);};
-        const float avant=t.refermer>0.f?facteur(t.refermer):1.f;
-        t.refermer+=dt;
-        const float k=facteur(t.refermer)/avant,r=std::min(1.f,.04f+t.refermer/kMursReviennent)/(avant>1.f?std::min(1.f,.04f+(t.refermer-dt)/kMursReviennent):1.f);
+        const auto retour=baies::trip_murs_retour(t.refermer,dt);
+        const float k=retour.trou,r=retour.obstacle;
         for(int i=0;i<2;++i){
             const uint64 sec=PositionInfini+uint64(i);
             if(sec>t.refermerJusqua)continue;
@@ -489,7 +499,6 @@ void Partie::apresPasTrip()
             }
             for(auto& o:section.Obstacles){o.Width*=r;o.Height*=r;}
         }
-        if(t.refermer>=kMursReviennent)t.refermer=-1.f;
     }
     if(t.abri){
         auto& b=Simulation.etatEssai();
@@ -519,41 +528,39 @@ void Partie::apresPasTrip()
                 return;
             }
             // Figer l'ouverture à sa valeur effective pour éviter tout saut et empêcher un mode animé de la refermer.
-            const float echelleX=float(m.X)/360.f;
             float but=kOuverture;
             for(auto& trou:g.Holes){
                 const auto eff=FRicocheyLevelPack::EffectiveOpening(trou,temps(),m);
                 trou.Mode="fixed";trou.Amplitude=0.f;
-                trou.Width=std::max(1.f,eff.Width);
-                trou.Height=std::max(1.f,eff.Height);
-                trou.X=echelleX>0.f?eff.X/echelleX:eff.X;
-                trou.Y=eff.Y;
-                float b=std::max({kOuverture,2.6f*float(m.X)/trou.Width,2.6f*float(m.Y)/trou.Height});
-                if(trou.Shape=="triangle")b*=1.8f;
-                but=std::max(but,b);
+                baies::Figer f{eff.X,eff.Y,eff.Width,eff.Height,float(m.X),float(m.Y),trou.Shape=="triangle"};
+                but=std::max(but,baies::trip_mur_figer(f));
+                trou.Width=f.largeur;trou.Height=f.hauteur;trou.X=f.x;trou.Y=f.y;
             }
             t.murs.push_back({cle,0.f,1.f,but,touche});
             ++t.bilan.mursOuverts;
             if(touche)++t.bilan.mursTouches;
             t.appelZ=zMur;t.passage=0.f;
         };
-        const float seuil=ouvreA(s.Speed);
+        const auto limites=baies::trip_murs_limites(s.Travel+s.BallDepth,s.Speed,!s.bServiceDiffere&&!s.bBallStuck);
+        const auto& contacts=contactsVisuels();
         for(int k=0;k<2;++k){
-            const std::uint64_t sec=PositionInfini+std::uint64_t(k);
-            auto& sd=LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex);
+            const auto origine=(PositionInfini+std::uint64_t(k))*64ULL;
+            auto& murs=LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex).Gates;
             const float base=k?stage().Span:0.f;
-            for(int i=0;i<sd.Gates.Num();++i){
-                const std::uint64_t cle=sec*64ULL+std::uint64_t(i)+1ULL;
+            for(int i=0;i<murs.Num();++i){
+                auto& g=murs[i];
+                const float z=base+g.Z;
+                // La profondeur est celle de la boule, le seuil est relatif à la vitre.
+                const bool ouvrir=limites.profondeur>z+g.Thickness+BallRadius||z-plan<limites.seuil;
+                if(!ouvrir&&contacts.IsEmpty())continue;
+                const auto cle=origine+std::uint64_t(i)+1ULL;
                 bool touche=false;
-                for(const auto& c:contactsVisuels())
-                    if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle)
+                for(const auto& c:contacts)
+                    if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle){
                         touche=true;
-                // La boule a franchi la cloison entière : le champ est libre
-                // derrière elle, pas de ping-pong au dos de la porte.
-                const bool franchie=!s.bServiceDiffere&&!s.bBallStuck&&
-                    s.Travel+s.BallDepth>base+sd.Gates[i].Z+sd.Gates[i].Thickness+BallRadius;
-                if(franchie||touche||base+sd.Gates[i].Z-plan<seuil)
-                    ouvrirMur(sd.Gates[i],cle,base+sd.Gates[i].Z,touche);
+                        break;
+                    }
+                if(ouvrir||touche)ouvrirMur(g,cle,z,touche);
             }
         }
         for(auto& mu:t.murs){
@@ -567,12 +574,7 @@ void Partie::apresPasTrip()
             // avant la fin de l'animation. La baie doit être dégagée quand
             // la vitre arrive, y compris si un sprint débute contre le mur.
             const float distance=sd->Gates[idx].Z+(sec==PositionInfini?0.f:stage().Span)-plan;
-            const float ouverture=std::clamp((kOuvrePres-distance)/(kOuvrePres-125.f),0.f,1.f);
-            mu.age=std::min(kOuvreEn,std::max(mu.age+dt,kOuvreEn*ouverture));
-            const float u=mu.age/kOuvreEn,l=u*u*(3.f-2.f*u);
-            const float cible=std::pow(mu.but,l);
-            const float k=cible/std::max(1.f,mu.facteur);
-            mu.facteur=cible;
+            const float k=baies::trip_mur_etape(mu,distance,dt);
             for(auto& trou:sd->Gates[idx].Holes){
                 trou.Width*=k;trou.Height*=k;trou.Amplitude/=k;trou.X/=k;trou.Y/=k;
             }

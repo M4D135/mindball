@@ -47,6 +47,7 @@ static_assert(sizeof(Trajet)==88 && offsetof(Trajet,libre)==80);
 static_assert(sizeof(Contact)==48 && offsetof(Contact,etat)==40);
 static_assert(sizeof(Cible)==32 && offsetof(Cible,etat)==25);
 static_assert(sizeof(Bord)==96 && offsetof(Bord,temps)==88);
+extern "C" bool trip_sans_sonde(const Trajet&,const Cible&,bool,uint8&);
 extern "C" bool trip_bord(Bord&,const cordes::Trou*,std::size_t);
 extern "C" Contact trip_porte(const Trajet&,const Cible&,const cordes::Trou*,std::size_t);
 extern "C" Contact trip_bloc(const Trajet&,const Cible&,const obstacle_trip::Obstacle&,float,bool);

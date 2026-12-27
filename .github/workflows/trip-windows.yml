@@ -1,4 +1,4 @@
-name: Trip 0.4.22 build 46 sur Mac et Windows
+name: Trip 0.4.23 build 47 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -207,7 +207,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Trip-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Trip-Windows-x64-0.4.22-build46
+          name: Trip-Windows-x64-0.4.23-build47
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -267,9 +267,12 @@ jobs:
             ./cibles prive
             ./cibles prive partiel
             export TRIP_LIEUX=1 TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
-            mkdir images-mac
-            bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses images-mac 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720
-            test "$(find images-mac -name '*.png' | wc -l | tr -d ' ')" = 5
+            # Deux processus indépendants sur le même GPU, y compris à froid.
+            for dossier in images-mac images-reprise; do
+              mkdir "$dossier"
+              bash "$GITHUB_WORKSPACE/.github/metal.sh" mac/Trip.app/Contents/MacOS/Trip --poses "$dossier" 'astral,prisme:3.35+v1+h60,dub:2+v2,enfer:3+v2,prisme:4+g0@4' 1280 720
+              test "$(find "$dossier" -name '*.png' | wc -l | tr -d ' ')" = 5
+            done
           else
             echo "Pas de périphérique Metal sur cette machine."; exit 1
           fi
@@ -342,6 +345,24 @@ jobs:
           print("Prisme avant/après le témoin, pixels différents",ecarts)
           if ecarts>0 {exit(1)}
           let tmp=ProcessInfo.processInfo.environment["RUNNER_TEMP"]!
+          // Comparer les mêmes pixels décodés, indépendamment des métadonnées PNG.
+          let vitre="03-enfer-3-v2.png"
+          let gauche=pixels("\(tmp)/images-mac/\(vitre)")
+          let droite=pixels("\(tmp)/images-reprise/\(vitre)")
+          var variables=0, marques=0, horsCadre=0
+          for i in stride(from:0,to:gauche.count,by:4) {
+            var ecart=0
+            for j in 0..<3 {
+              ecart=max(ecart,abs(Int(gauche[i+j])-Int(droite[i+j])))
+            }
+            if ecart>0 {variables+=1}
+            if ecart>32 {
+              marques+=1
+              let x=(i/4)%1280
+              if !(476...483).contains(x) && !(797...804).contains(x) {horsCadre+=1}
+            }
+          }
+          print("Stabilité Metal à 1280 × 720, pixels différents \(variables), au-delà de 32 \(marques), dont hors des montants \(horsCadre)")
           for film in [0,12] {
             let prefixe="\(tmp)/echo-\(film)-"
             let simple=pixels(prefixe+"1/00-dub-2-v2.png")

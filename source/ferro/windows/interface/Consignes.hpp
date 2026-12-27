@@ -60,7 +60,8 @@ inline bool titrePause(std::wstring_view texte) {
 }
 
 // Même centrage dans la boîte du bouton et même progression des origines
-// que sur Mac. Pour les minuscules, on ne règle ici que les libellés de
+// que sur Mac, y compris les noms des gardiens. Pour les minuscules,
+// on ne règle ici que les libellés de
 // l’étape et les deux boutons en haut de la pause dans les trois langues.
 inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas) {
     constexpr int capitales[]{685,704,741,741,648,593,759,741,295,556,722,593,907,741,778,667,778,722,649,611,741,630,944,667,667,648};
@@ -77,8 +78,13 @@ inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas)
         if(c>=L'A'&&c<=L'Z') avance+=capitales[c-L'A'];
         else if((etape||outil)&&c>=L'a'&&c<=L'z') avance+=minuscules[c-L'a'];
         else if(etape) avance+=c==L'É'?648:c==L' '?278:c==L'/'?371:556;
-        else if(c==L' '||c==L':') avance+=278;
-        else if(c==L'Í') avance+=295;
+        else if(c==L' '||c==L':'||c==L'\'') avance+=278;
+        else if(c==L'-') avance+=407;
+        else if(c==L'Œ') avance+=1093;
+        else if(c==L'Á') avance+=capitales[0];
+        else if(c==L'É'||c==L'È') avance+=capitales[L'E'-L'A'];
+        else if(c==L'Í') avance+=capitales[L'I'-L'A'];
+        else if(c==L'Ó') avance+=capitales[L'O'-L'A'];
         else {pas.clear();return 0;}
         if(i+1<texte.size()){
             const wchar_t d=texte[i+1];
@@ -87,6 +93,8 @@ inline int pasBouton(std::wstring_view texte,double corps,std::vector<int>& pas)
             if(c==L'W'&&d==L'a')avance-=37;
             if(c==L'P'&&d==L'A')avance-=74;
             if(c==L'R'&&d==L'T')avance-=18;
+            if(c==L'W'&&d==L'A')avance-=24;
+            if((c==L'A'||c==L'L')&&d==L'T')avance-=92;
             if(c==L'T'&&d==L'A')avance-=92;
             if(c==L'T'&&d==L':')avance-=111;
         }

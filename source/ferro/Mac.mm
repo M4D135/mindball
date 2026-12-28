@@ -1312,6 +1312,9 @@ struct PorteGPU {
     return YES;
 }
 -(void)perdrePremierPlan{
+#ifdef RICOCHEY_TRIP
+    etat.attenteTitre=0;
+#endif
     menu.relacher();
     // Perdre le focus (notifications, autre fenêtre) n'est pas quitter
     // un vol demandé explicitement. La démo d'attente reste annulable.
@@ -1380,6 +1383,9 @@ struct PorteGPU {
     son::lancer();
 }
 -(void)mouseMoved:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    etat.attenteTitre=0;
+#endif
     const auto p=[self convertPoint:e.locationInWindow fromView:nil];
     if(!sourisReperee||std::abs(p.x-derniereSouris.x)>4||std::abs(p.y-derniereSouris.y)>4){
         derniereSouris=p;sourisReperee=true;if(!attract.presentation())[self gesteAttract];
@@ -1399,6 +1405,10 @@ struct PorteGPU {
     [self gesteAttract];
 }
 -(void)scrollWheel:(NSEvent*)e{
+#ifdef RICOCHEY_TRIP
+    etat.attenteTitre=0;
+    if(etat.demoTrip){[self accueilTrip];return;}
+#endif
     if(attract.presentation())return;
     if(![self gesteAttract])[super scrollWheel:e];
 }
@@ -3150,10 +3160,7 @@ struct PorteGPU {
 #endif
         // Plus de lancement implicite d’un ancien épisode au titre public.
 #ifdef RICOCHEY_TRIP
-        if(partie.enTrip()&&etat.ecran==E::Titre&&!test&&self.window.isKeyWindow){
-            etat.tempsTitre+=std::min(.1,double(dt));
-            if((etat.attenteTitre+=std::min(.1,double(dt)))>=40.&&etat.autoDemo)[self agir:{ui::Action::Demonstration}];
-        }
+        if(etat.ecran==E::Titre&&!test&&self.window.isKeyWindow)[self avancerTitreTrip:dt];
         const int demoStage=partie.enTrip()?-1:attract.prochain(t,etat.ecran==E::Titre,verifierDemo);
 #else
         const int demoStage=attract.prochain(t,etat.ecran==E::Titre,verifierDemo);

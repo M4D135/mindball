@@ -48,9 +48,8 @@ void accueilTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& e,Hit 
             hit(c.Rect(l-6,y,large+8,ep),action,0);
         };
         choix(0,traduction("JOUER","PLAY","JUGAR"),Action::Jouer);
-        choix(1,traduction("DÉMO","DEMO","DEMO"),Action::Demonstration);
-        choix(2,traduction("OPTIONS","OPTIONS","OPCIONES"),Action::Options);
-        choix(3,traduction("QUITTER","QUIT","SALIR"),Action::Quitter);
+        choix(1,traduction("OPTIONS","OPTIONS","OPCIONES"),Action::Options);
+        choix(2,traduction("QUITTER","QUIT","SALIR"),Action::Quitter);
         return;
     }
     c.Box(0,0,w,h,ciel);

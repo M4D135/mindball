@@ -7,6 +7,9 @@
     departSonTrip=NO;son::tripOuverture(0.f);
     if(!partie.enTrip())partie.demarrerTrip();
 }
+-(void)avancerTitreTrip:(double)dt{
+    if(partie.enTrip()&&etat.avancerTitre(dt))[self agir:{ui::Action::Demonstration}];
+}
 -(void)lancerTrip{
     const bool spectacle=etat.demoTrip;
     if(!spectacle)jeutrip::presenter(false,etat.difficulte,etat.croisiereRapide);
@@ -255,7 +258,7 @@ static NSCursor* flecheVide(){
         const auto initial=etat;
         [self accueilTrip];tourner(.05,@"titre");
         const auto tickTitre=partie.etat().Tick;
-        touche(125,@"");touche(125,@"");touche(36,@"\r");tourner(.05,@"options-jeu");
+        touche(125,@"");touche(36,@"\r");tourner(.05,@"options-jeu");
         dire("le titre attend et ouvre les options au clavier",etat.ecran==E::Options&&partie.etat().Tick==tickTitre);
         const auto appuyer=[&](ui::Action action,int valeur){
             for(int y=3;y<self.bounds.size.height;y+=6)for(int x=3;x<self.bounds.size.width;x+=6){
@@ -272,7 +275,17 @@ static NSCursor* flecheVide(){
         dire("la souris change les pages image et audio",image&&audioMenu&&etat.onglet==2);
         touche(53,@"\x1b");tourner(.05);
         const int record=jeutrip::livre().record;
-        touche(125,@"");touche(36,@"\r");tourner(.5,@"demo");
+        etat.autoDemo=false;
+        for(int i=0;i<60;++i)[self avancerTitreTrip:.1];
+        dire("la démo désactivée ne démarre pas",etat.ecran==E::Titre&&!etat.demoTrip);
+        etat.autoDemo=true;
+        for(int i=0;i<49;++i)[self avancerTitreTrip:.1];
+        [self mouseMoved:souris(NSEventTypeMouseMoved,.36,.25)];
+        for(int i=0;i<49;++i)[self avancerTitreTrip:.1];
+        dire("un mouvement de souris repousse la démo",etat.ecran==E::Titre&&!etat.demoTrip);
+        [self avancerTitreTrip:.1];
+        dire("la démo démarre seule après cinq secondes",etat.demoTrip&&jeutrip::demonstration);
+        tourner(.5,@"demo");
         dire("le pilote joue dans une copie séparée",etat.demoTrip&&jeutrip::demonstration&&partie.etat().Tick>=58&&!e.passee&&e.sortie>0.f&&e.sortie<.1f);
         jeutrip::livre().record=999;
         EntreePadMac pad{};[self routerManette:pad active:YES];pad.b=true;[self routerManette:pad active:YES];

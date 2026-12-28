@@ -194,7 +194,7 @@ static astS_Squelette astS_sSquelette(float temps, float geste) {
     k.cri = cri; k.secoue = max(cri, 0.65 * apres);
     // Il se balance, pas tout a fait regulierement, plus fort apres le cri.
     float ph = temps * (0.82 * 2.0 * astS_SPI) + 0.40 * sin(temps * 1.91 + 0.7);
-    float bal = sin(ph) + 0.22 * sin(2.0 * ph + 0.55), amp = mix(0.075, 0.135, apres) * (1.0 - 0.6 * cri);
+    float bal = sin(ph) + 0.22 * sin(2.0 * ph + 0.55), amp = mix(0.075, 0.083, apres) * (1.0 - 0.6 * cri);
     k.souffle = 0.5 + 0.5 * sin(temps * 13.0);  // il halete
     k.batt = astS_sortieCoeur(temps, 130.0);
     float tr = 0.26 + 0.12 * cri;                              // tremblement, en cm
@@ -205,9 +205,9 @@ static astS_Squelette astS_sSquelette(float temps, float geste) {
     k.bassin  = float3(0.0, 10.0, -9.0);
     k.lombe   = k.bassin + astS_sPenche(15.0, mix(-0.30, -0.20, cri) + 0.5 * a);
     k.thorax  = k.lombe + astS_sPenche(15.5 + 0.8 * cri, mix(0.16, -0.02, cri) + a) + float3(0.4 * vx, 0.0, 0.0);
-    k.hautDos = k.thorax + astS_sPenche(13.5 + 0.7 * k.souffle + 1.2 * cri, mix(0.66, 0.16, cri) + 1.2 * a) + float3(0.5 * vx, 0.0, 0.0);
+    k.hautDos = k.thorax + astS_sPenche(13.5 + 0.7 * k.souffle + 1.2 * cri, mix(0.32, 0.16, cri) + 1.2 * a) + float3(0.5 * vx, 0.0, 0.0);
     k.baseCou = k.hautDos + astS_sPenche(4.0, mix(0.80, 0.15, cri) + a);
-    k.tete    = k.baseCou + astS_sPenche(12.0 + 1.5 * cri, mix(1.00, 0.02, cri) + 1.3 * a - 0.12 * depasse) + trT;
+    k.tete    = k.baseCou + astS_sPenche(12.0 + 1.5 * cri, mix(0.96, 0.02, cri) + 1.3 * a - 0.12 * depasse) + trT;
     k.coeur   = mix(k.thorax, k.hautDos, 0.35) + float3(0.0, 0.0, 5.0);
     float hausse = 1.6 + 1.6 * k.souffle + 1.2 * cri;           // les epaules montent vers les oreilles
     k.epauleG = k.hautDos + float3( 17.6, hausse, mix(3.6, 0.5, cri)); k.epauleD = k.hautDos + float3(-17.6, hausse, mix(3.6, 0.5, cri));
@@ -216,15 +216,15 @@ static astS_Squelette astS_sSquelette(float temps, float geste) {
     float cp = cos(pi), sp = sin(pi), cy = cos(la), sy = sin(la), cr = cos(ro), sr = sin(ro);
     float3 u0 = float3(sy * sp, cp, cy * sp), r0 = float3(cy, 0.0, -sy);
     k.hdA = float3(sy * cp, -sp, cy * cp); k.hdD = r0 * cr + u0 * sr; k.hdH = u0 * cr - r0 * sr;
-    // Les jambes : genoux hauts contre la poitrine, talons pres des fesses.
+    // Talons au sol, un peu plus loin pour abaisser les genoux sous les avant-bras.
     k.hancheG = k.bassin + float3( 8.8, 0.0, 3.0); k.hancheD = k.bassin + float3(-8.8, 0.0, 3.0);
-    k.chevilleG = float3(12.0, 7.4, 27.5); k.chevilleD = float3(-10.5, 7.4, 24.0);
+    k.chevilleG = float3(12.0, 7.4, 32.5); k.chevilleD = float3(-10.5, 7.4, 32.0);
     k.genouG = astS_sIK(k.hancheG, k.chevilleG, 43.0, 41.5, float3( 14.5 + 0.4 * vx, 90.0, 22.0));
     k.genouD = astS_sIK(k.hancheD, k.chevilleD, 43.0, 41.5, float3(-13.5 + 0.4 * vx, 90.0, 20.0));
-    // Les mains tiennent le crane ; les bras suivent, longueurs vraies. Coudes serres devant, puis grands ouverts.
+    // Les mains tiennent le crane ; les bras suivent, longueurs vraies. Coudes en dehors des genoux, meme au creux du balancement.
     float az = 0.16 + 0.34 * cri; float3 wg = astS_sSurCrane(float3(cos(az), mix(-0.26, 0.10, cri), sin(az)), 1.6), wd = float3(-wg.x, wg.yz);
     k.poignetG = k.tete + k.hdD * wg.x + k.hdH * wg.y + k.hdA * wg.z; k.poignetD = k.tete + k.hdD * wd.x + k.hdH * wd.y + k.hdA * wd.z;
-    float3 dir = mix(float3(0.42, -0.42, 0.80), float3(0.95, -0.55, -0.20), cri) * 60.0, dird = mix(float3(-0.42, -0.42, 0.80), float3(-0.95, -0.55, 0.25), cri) * 60.0;
+    float3 dir = mix(float3(0.85, -0.11, 0.80), float3(0.95, -0.55, -0.20), cri) * 60.0, dird = mix(float3(-0.85, -0.11, 0.80), float3(-0.95, -0.55, 0.25), cri) * 60.0;
     k.coudeG = astS_sIK(k.epauleG, k.poignetG, 28.5, 25.5, 0.5 * (k.epauleG + k.poignetG) + dir);
     k.coudeD = astS_sIK(k.epauleD, k.poignetD, 28.5, 25.5, 0.5 * (k.epauleD + k.poignetD) + dird);
     return k;

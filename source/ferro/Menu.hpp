@@ -4,6 +4,7 @@
 #endif
 #include "ConsigneVoyage.hpp"
 #include "RouteVoyage.hpp"
+#include <algorithm>
 #include <array>
 #include <vector>
 class Partie;
@@ -47,6 +48,14 @@ struct Etat {
             double(difficulte),double(croisiereRapide)});
     }
     double attenteTitre=0,tempsTitre=0;
+    // Le même délai sur les deux plateformes, y compris au retour des options.
+    bool avancerTitre(double dt){
+        if(ecran!=Ecran::Titre||avertissement||!autoDemo)attenteTitre=0;
+        if(ecran!=Ecran::Titre||avertissement)return false;
+        const double pas=std::clamp(dt,0.,.1);
+        tempsTitre+=pas;
+        return autoDemo&&(attenteTitre+=pas)>=5.-1e-9;
+    }
     bool pleineDefinition = false; // essai : N, l'image du jeu à la définition de l'écran (plus lourde)
 #endif
     int repriseVoyage=-1;

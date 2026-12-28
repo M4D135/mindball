@@ -1,4 +1,4 @@
-name: Mindball 0.4.41 build 65 sur Mac et Windows
+name: Mindball 0.4.41 build 66 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -223,7 +223,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Windows-x64-0.4.41-build65
+          name: Mindball-Windows-x64-0.4.41-build66
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -295,7 +295,7 @@ jobs:
           shasum -a 256 Mindball-Mac-0.4.41.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Mac-arm64-0.4.41-build65
+          name: Mindball-Mac-arm64-0.4.41-build66
           path: |
             ${{ runner.temp }}/Mindball-Mac-0.4.41.zip
             ${{ runner.temp }}/Trip-Mac.sha256

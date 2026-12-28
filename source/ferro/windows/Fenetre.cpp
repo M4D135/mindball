@@ -201,8 +201,8 @@ class Application {
         }
     }
     void souris(UINT message,int x,int y) {
+        boucle.vue.attenteTitre=0;
         if(message==WM_LBUTTONDOWN||message==WM_RBUTTONDOWN){
-            boucle.vue.attenteTitre=0;
             if(boucle.vue.demoTrip){agir({A::Menu});return;}
         }
         auto& m=boucle.main;
@@ -275,7 +275,7 @@ class Application {
                 tempsCoupe=true;return 0;
             case WM_ACTIVATEAPP:
                 actif=w!=0;tempsCoupe=true;
-                if(!actif&&pret){relacher();boucle.pauser();}
+                if(!actif&&pret){relacher();boucle.pauser();boucle.vue.attenteTitre=0;}
                 return 0;
             case WM_SETCURSOR:
                 if(LOWORD(l)==HTCLIENT&&pret&&actif) {
@@ -300,6 +300,12 @@ class Application {
                 boucle.main.boutonsRestants(w&MK_LBUTTON,w&MK_RBUTTON);
                 if(!(w&MK_LBUTTON))hud.relacher();
                 if(!(w&(MK_LBUTTON|MK_RBUTTON))&&GetCapture()==hwnd)ReleaseCapture();
+                return 0;
+            case WM_MOUSEWHEEL:
+                if(pret&&actif&&vueMontree){
+                    boucle.vue.attenteTitre=0;
+                    if(boucle.vue.demoTrip)agir({A::Menu});
+                }
                 return 0;
             case WM_MOUSEMOVE:case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:
                 if(pret&&actif&&vueMontree)souris(msg,GET_X_LPARAM(l),GET_Y_LPARAM(l));
@@ -413,6 +419,7 @@ public:
             messages();if(quitter)break;
             pad();
             if(IsIconic(hwnd)||!actif){
+                boucle.vue.attenteTitre=0;
                 if(audio)son::ambiance(false,false,boucle.jeu.etat().Lives);
                 MsgWaitForMultipleObjects(0,nullptr,FALSE,40,QS_ALLINPUT);
                 tempsCoupe=true;continue;

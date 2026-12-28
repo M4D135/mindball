@@ -305,7 +305,9 @@ int main(){
         for(int langue=0;langue<3;++langue){
             e.langue=e.langueAvertissement=langue;
             voir(Ecran::Titre);
-            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).action==Action::Demonstration);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).action==Action::Options);
+            assert(hud.tabuler(e.ecran,1)&&hud.confirmerFocus(e.ecran).action==Action::Quitter);
+            assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Options);
             assert(hud.tabuler(e.ecran,-1)&&hud.confirmerFocus(e.ecran).action==Action::Jouer);
             for(int page=0;page<3;++page){e.onglet=page;voir(Ecran::Options);}
             voir(Ecran::Pause,av::AvantDeJouer);

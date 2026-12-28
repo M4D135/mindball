@@ -513,7 +513,15 @@ int main(int argc,char** argv){
     options.lire(b->fichier);
     assert(options.complet&&options.profil.sensibilite==130&&!options.profil.autoDemo&&options.profil.langue==2);
     b->agir({ui::Action::Sensibilite,100});b->agir({ui::Action::Retour});
-    b->agir({ui::Action::Demonstration});
+    for(int i=0;i<60;++i)b->avancer(.1);
+    assert(b->vue.ecran==ui::Ecran::Titre&&!b->vue.demoTrip);
+    b->agir({ui::Action::Options});b->agir({ui::Action::AutoDemo,1});
+    for(int i=0;i<60;++i)b->avancer(.1);
+    assert(b->vue.ecran==ui::Ecran::Options&&!b->vue.demoTrip);
+    b->agir({ui::Action::Retour});
+    for(int i=0;i<49;++i)b->avancer(.1);
+    assert(b->vue.ecran==ui::Ecran::Titre&&!b->vue.demoTrip);
+    b->avancer(.1);
     assert(b->vue.demoTrip&&jeutrip::demonstration);
     b->avancer(.1);assert(b->jeu.etat().Tick>=11);
     for(int i=0;i<4;i++)b->avancer(.1);

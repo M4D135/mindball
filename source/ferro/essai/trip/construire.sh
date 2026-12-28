@@ -87,7 +87,7 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleIconFile</key><string>Mindball.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.4.41</string>
-<key>CFBundleVersion</key><string>65</string>
+<key>CFBundleVersion</key><string>66</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

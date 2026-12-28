@@ -250,8 +250,7 @@ struct Boucle {
     }
     void avancer(double dt,int scenario=-1) {
         dt=std::clamp(dt,0.,.1);
-        if(vue.ecran==E::Titre)vue.tempsTitre+=dt;
-        if(vue.ecran==E::Titre&&(vue.attenteTitre+=dt)>=40.&&vue.autoDemo)agir({A::Demonstration});
+        if(vue.avancerTitre(dt))agir({A::Demonstration});
         if(vue.demoTrip)scenario=jeutrip::RobotPrisme;
         if(vue.ecran==E::Jeu) {
             reste+=dt;

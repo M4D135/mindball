@@ -702,6 +702,11 @@ static float3 tripSurface(float3 teinte,float3 air,float brume,float3 repos,floa
         const float ecart=tripEcartPose(repos,oeil.z,demi,t,pointe);
         c=tripBordPose(c,ecart,pointe,repos,demi,t);
     }
+    // Garder le contraste des objets en comprimant seulement les éclats du décor.
+    if(sorte<=2&&!enfer&&!calme&&n>2.f&&n<5.f){
+        const float k=smoothstep(2.f,3.f,n)*(1.f-smoothstep(4.3f,5.f,n));
+        c*=1.f-.22f*k*smoothstep(.55f,1.3f,tripLum(c));
+    }
     // Garde-fou commun : pas de rouge saturé en grande surface. L'étalonnage du
     // jeu resserre encore les couleurs après nous, d'où la marge (0,55 ici pour
     // rester sous 0,75 à l'écran). Les verts et les bleus n'ont pas de limite.

@@ -153,7 +153,7 @@ inline bool lieu(const trip::Etat& e) { return enTrip(e) && (sommet(e) > 3.f || 
 inline float resteVitre(const trip::Etat& e) {
     const auto lisse = [](float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); };
     if (e.phase == trip::Phase::Envol) { // elle s'efface, puis revient dès que paraît le choix du trip suivant
-        const float s = e.envol * trip::dureeEnvol(e.genre), choix = s - trip::kChoixVol * trip::dureeEnvol(e.genre);
+        const float s = e.envol * trip::dureeEnvol(e.genre), choix = s - trip::choixVol(e.genre, e.variante) * trip::dureeEnvol(e.genre);
         return std::max(1.f - lisse(s / .6f), lisse(choix / .4f));
     }
     if (e.phase == trip::Phase::Retour) return lisse((e.retour - .15f) / .40f);

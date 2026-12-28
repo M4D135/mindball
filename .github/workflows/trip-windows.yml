@@ -1,4 +1,4 @@
-name: Mindball 0.4.39 build 63 sur Mac et Windows
+name: Mindball 0.4.40 build 64 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -223,7 +223,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Windows-x64-0.4.39-build63
+          name: Mindball-Windows-x64-0.4.40-build64
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -288,16 +288,16 @@ jobs:
           if masques.read_bytes() in Path("mac/Mindball.app/Contents/MacOS/Mindball").read_bytes():
               raise SystemExit("Le paquet Mac contient les masques de texte Windows")
           PYTHON
-          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.39.zip
-          ditto -x -k Mindball-Mac-0.4.39.zip controle-mac
+          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.40.zip
+          ditto -x -k Mindball-Mac-0.4.40.zip controle-mac
           codesign --verify --strict --deep controle-mac/Mindball.app
           diff -rq mac/Mindball.app controle-mac/Mindball.app
-          shasum -a 256 Mindball-Mac-0.4.39.zip > Trip-Mac.sha256
+          shasum -a 256 Mindball-Mac-0.4.40.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Mac-arm64-0.4.39-build63
+          name: Mindball-Mac-arm64-0.4.40-build64
           path: |
-            ${{ runner.temp }}/Mindball-Mac-0.4.39.zip
+            ${{ runner.temp }}/Mindball-Mac-0.4.40.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error

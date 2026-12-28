@@ -1858,20 +1858,22 @@ static float3 gouffre_chemin(float z) {
     return float3(x * mix(140.0, 420.0, g_ss(7000.0, 12000.0, z)) * g_ss(33000.0, 25000.0, z), y, z);
 }
 
+
 static void gouffre_camera(float u, float temps, thread float3& oeil, thread float3x3& base) {
     float s = mix(u, u * u * (3.0 - 2.0 * u), 0.7);
     float z = -900.0 + 32700.0 * s;
     oeil = gouffre_chemin(z);
-    float monte = g_ss(0.84, 1.0, u);                           // on finit de trois quarts, en s'elevant devant lui
-    oeil.x -= 1900.0 * monte;
-    oeil.y += 1000.0 * monte;
     float cav = g_ss(6000.0, 9500.0, z);
     float3 cible = gouffre_chemin(z + mix(700.0, 3000.0, cav));
-    cible.y += 1050.0 * cav * g_ss(20000.0, 11000.0, z);         // on ne pique pas du nez dans la caverne
-    float fin = g_ss(0.70, 0.97, u);
-    cible = mix(cible, G_TRONE + float3(0.0, 2250.0, -600.0), fin);
+    cible.y += 1050.0 * cav * g_ss(20000.0, 11000.0, z);
+    // Garder le trône entier dans le champ et laisser le regard se poser avant le choix.
+    float plateau = g_ss(0.675, 0.80, u);
+    float3 oeilFin = float3(0.0, -3040.0, 28400.0 + 300.0 * g_ss(0.80, 0.96, u));
+    float3 cibleFin = G_TRONE + float3(0.0, 2420.0, 0.0);
+    oeil = mix(oeil, oeilFin, plateau);
+    cible = mix(cible, cibleFin, g_ss(0.52, 0.82, u));
     float3 f = normalize(cible - oeil);
-    float roul = 0.17 * cos(z * 0.0011 + 0.5) * (1.0 - fin) + 0.03 * sin(temps * 0.45);
+    float roul = (0.17 * cos(z * 0.0011 + 0.5) + 0.03 * sin(temps * 0.45)) * (1.0 - plateau);
     float3 h0 = float3(sin(roul), cos(roul), 0.0);
     float3 r = normalize(cross(h0, f));
     base = float3x3(r, cross(f, r), f);
@@ -1992,7 +1994,7 @@ static float2 g_pendus(float3 p, float temps, float confort, float dcur) {
     float2 ctr = (c + float2(0.0, 0.5)) * per + (h2 - 0.5) * per * float2(0.25, 0.4);
     ctr.x -= sign(c.x) * 230.0 * step(abs(c.x), 1.5);    // le premier rang se serre contre le chemin
     float3 l = float3(p.x - ctr.x, p.y, p.z - ctr.y);
-    if (length(l.xz) - 520.0 > min(dcur, bord) || ctr.y < 17400.0 || ctr.y > (c.x == -1.0 ? 28400.0 : 32300.0)) return float2(bord, 2.0);
+    if (length(l.xz) - 520.0 > min(dcur, bord) || ctr.y < 17400.0 || ctr.y > (abs(c.x) == 1.0 ? 28400.0 : 32300.0)) return float2(bord, 2.0);
     float h3 = fract(h2.x * 7.31 + h2.y * 3.17);
     float2 wh = g_section(ctr.y);
     float kx = ctr.x / wh.x;
@@ -2030,7 +2032,7 @@ static float2 g_pendus(float3 p, float temps, float confort, float dcur) {
 
 // tete du colosse : coordonnees locales (face vers -z, haut +y)
 static float3 g_tete_locale(float3 q, float u) {
-    float tang = mix(1.42, 0.74, g_ss(0.74, 0.96, u));
+    float tang = mix(1.42, 0.74, g_ss(0.68, 0.85, u));
     float3 w = q - float3(0.0, 2750.0, -520.0);
     float c = cos(tang), s = sin(tang);
     return float3(w.x, c * w.y - s * w.z, s * w.y + c * w.z) / 1.45;
@@ -2272,7 +2274,7 @@ static float3 g_ombrer(float3 p, float3 n, float3 rd, float id, float t, float t
         if (dot(q, q) < 4200.0 * 4200.0) {
             float3 l = g_tete_locale(float3(abs(q.x), q.y, q.z), u);
             float de = length(l - float3(170.0, 235.0, -330.0));
-            emis += float3(1.0, 0.24, 0.04) * 3.5 * g_ss(42.0, 8.0, de) * g_ss(0.80, 0.97, u) * eteint;
+            emis += float3(1.0, 0.24, 0.04) * 3.5 * g_ss(42.0, 8.0, de) * g_ss(0.68, 0.84, u) * eteint;
         }
     } else if (id < 4.5) {                               // linceul
         float pl = 0.5 + 0.5 * sin(p.y * 0.11 + 4.0 * gr);
@@ -2337,6 +2339,12 @@ static float3 g_ombrer(float3 p, float3 n, float3 rd, float id, float t, float t
         // 5. le rai pale
         h = normalize(Lp + v);
         col += G_PALE * 0.42 * wp * ocp * (alb * saturate(dot(n, Lp)) + spec * 0.4 * pow(saturate(dot(n, h)), brill));
+        float distTrone = length(p - G_TRONE);
+        if (u > 0.65f && distTrone < 7000.0f) {
+            float3 Lside = normalize(float3(1.0, 0.36, -0.62));
+            float side = g_ss(0.65f, 0.82f, u) * g_ss(7000.0f, 5500.0f, distTrone);
+            col += float3(0.95f, 0.55f, 0.35f) * 0.24f * side * ao * (alb * saturate(dot(n, Lside)) + 0.25f * pow(saturate(dot(n, normalize(Lside + v))), 24.0f));
+        }
         // 6. le lac renvoie un peu de rouge par-dessous
         float Il = g_ss(16500.0, 20000.0, p.z) * exp(-max(p.y - G_YLAC, 0.0) / 3000.0) * (0.3 + 0.7 / (1.0 + df2 / (7000.0 * 7000.0)));
         float3 lac = mix(float3(0.50, 0.075, 0.035), float3(0.20, 0.24, 0.28), froid);

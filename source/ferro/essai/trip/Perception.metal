@@ -499,7 +499,13 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
     const float wNeon = u.poids0.w;
     const float wDat = u.poids1.x;
     const float sommeW = wCan + wBuvard + wChp + wNeon + wDat;
-    if (u.force <= 0.0005f || sommeW <= 0.0005f) {
+    // Le dernier plan du trône doit rester libre des silhouettes et des échos.
+    float trone = 0.f;
+    if (u.confort < 0.5f && tripEnfer(t) && tripVariante(t) < 2) {
+        if (t.phase > 1.5f && t.phase < 2.5f) trone = smoothstep(0.52f, 0.72f, t.envol);
+        else if (t.phase > 2.5f && t.phase < 3.5f) trone = 1.f - smoothstep(0.09f, 0.34f, t.retour);
+    }
+    if (u.force <= 0.0005f || sommeW <= 0.0005f || trone >= 1.f) {
         return half4(half3(intact), 1.h);
     }
 
@@ -586,7 +592,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
             echo += chaud * env;
         }
         const float bordEcho = mix(0.45f, 1.f, smoothstep(0.22f, 0.90f, rEcran));
-        col += echo * (0.36f * fBord * bordEcho);
+        col += echo * (0.19f * fBord * bordEcho);
 
         // Traînée de fumée derrière la boule (positions passées réelles).
         float fumeeBoule = 0.f;
@@ -665,11 +671,11 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
 
         // Kaléidoscope poussant depuis les bords hors de l'ellipse protectrice.
         const float partKal = clamp(mix(0.0f, 0.46f, smoothstep(1.f, 4.f, niveau)), 0.f, 0.48f);
-        const float rayonEll = mix(1.22f, 0.54f, partKal / 0.46f);
+        const float rayonEll = mix(1.22f, 0.86f, partKal / 0.46f);
         const float ell = length(qNorm * float2(0.86f, 1.04f));
         const float kalM = smoothstep(rayonEll - 0.14f, rayonEll + 0.18f, ell) * smoothstep(0.f, 0.05f, partKal) * fBord;
 
-        const float2 uvW = pc_plierUV(s.uv + dUV);
+        const float2 uvW = pc_plierUV(s.uv + dUV * 0.52f);
         // Franges d'arc-en-ciel sur les arêtes.
         const float2 disp = (qNorm * 0.0055f + float2(w2 * 0.003f, w1 * 0.002f)) * f;
         float3 col;
@@ -682,28 +688,29 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
             const float2 uvK = pc_plierUV(0.5f + 0.5f * kp / float2(format, 1.f) + dUV * 0.6f);
             const float3 kCol = scene.sample(pc_lisse, uvK).rgb;
             const float3 irise = pc_arcEnCiel(atan2(v.ecran.y, v.ecran.x) * 0.477f + rEcran * 0.6f - tH * 0.08f);
-            // Le cadre du joueur ne se reflète pas : huit cadres brisés, on ne saurait plus lequel est le sien.
-            const float propre = pc_libreCadre(voileVue(uvK, taille, c, t), t);
-            col = mix(col, kCol * mix(float3(1.f), 0.72f + 0.75f * irise, 0.45f), kalM * propre * propre);
+            // Le miroir ne doit dédoubler ni la bille ni le cadre du joueur.
+            const TripVue miroir = voileVue(uvK, taille, c, t);
+            const float propre = pc_libreCadre(miroir, t) * tripDegage(miroir.oeil, miroir.regard, t);
+            col = mix(col, kCol * mix(float3(1.f), 0.72f + 0.75f * irise, 0.45f), 0.55f * kalM * propre * propre);
         }
 
         // Halo doux + saturation vive psychédélique.
         const float3 flou = hist.sample(pc_lisse, uvW).rgb;
-        col = mix(col, col + flou * 0.22f, f);
+        col = mix(col, col + flou * 0.12f, f);
         const float l = tripLum(col);
         col = max(float3(l) + (col - l) * (1.f + 0.65f * f), 0.f);
         col += chocTeinte * fBord;
 
-        // 5 à 7 traînées colorées derrière la boule (jamais plus claires qu'elle, strictement derrière).
-        for (int i = 0; i < 7; ++i) {
+        // Trois traînées colorées derrière la boule (jamais plus claires qu'elle, strictement derrière).
+        for (int i = 0; i < 3; ++i) {
             const float4 tr = u.trailUV[i];
             if (tr.z <= 0.f || tr.w > 0.55f) continue;
             const float2 d = (s.uv - tr.xy) * float2(format, 1.f);
             const float distB = length(d) / max(tr.z, 0.006f);
             if (distB > 1.35f) continue;
             const float disque = (1.f - smoothstep(0.72f, 1.15f, distB)) * (1.f - smoothstep(0.05f, 0.55f, tr.w));
-            const float3 teinteB = pc_arcEnCiel(float(i) / 7.f + tH * 0.35f);
-            col = mix(col, teinteB * (0.35f + 0.45f * l), disque * 0.46f * fBord);
+            const float3 teinteB = pc_arcEnCiel(float(i) / 3.f + tH * 0.35f);
+            col = mix(col, teinteB * (0.35f + 0.45f * l), disque * 0.32f * fBord);
         }
 
         acc += wBuvard * pc_limiteRouge(col, 0.60f);
@@ -904,5 +911,8 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
 
     float3 finalCol = acc / max(sommeW, 1e-4f);
     if (u.extra.y + u.extra.z + u.extra.w > 0.003f) { k.bord = libre; finalCol = pc_limiteRouge(pc_trouvailles(finalCol, k, v.oeil, t, u), 0.62f); }
+    // Garder les distorsions en périphérie et une seule trajectoire lisible dans l'axe.
+    const float effets = mix(0.16f, 0.74f, smoothstep(0.28f, 1.07f, rEcran));
+    finalCol = mix(intact, finalCol, effets * (1.f - trone));
     return half4(half3(clamp(max(finalCol, 0.f), 0.f, 12.f)), 1.h);
 }

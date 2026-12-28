@@ -167,10 +167,10 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
 #endif
         float3 col=decor(fond,n,regard,c);
 #ifdef RC_VERRE
-        col=br_reflet(col,eau.z);
+        col=mix(col,br_reflet(col,eau.z),0.45f);
 #endif
         if (t.plus.x < .999f) col = mix(col, float3(.55f, .95f, 1.f), .85f * smoothstep(.10f, 0.f, la));
-        col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 1.1f * float3(0.f, 1.f, 1.f); const float z = regard.z * sort;
+        col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 0.55f * float3(0.f, 1.f, 1.f); const float z = regard.z * sort;
         RcPixel r; r.couleur = half4(half3(max(col, 0.f)), 1.h); r.profondeur = clamp((z - 2.f) * (12000.f / 11998.f) / max(z, 2.f), 0.f, 1.f); return r;
     }
     if(t.centre.w>99.5f){
@@ -196,19 +196,19 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         const float rail=abs(bord-16.f);
         const float traverse=min(abs(z-820.f),abs(z-440.f));
         const float ligne=min(rail,traverse);
-        float3 col=float3(.006f,.009f,.023f)+camp*(.006f+.024f*grille+.06f*exp(-bord*.016f));
+        float3 col=float3(.006f,.009f,.023f)+camp*(.006f+.010f*grille+.06f*exp(-bord*.016f));
         const float fente=abs(fract(z/172.f)-.5f);
-        col+=camp*(exp(-ligne*.087f)*.21f+.72f*(1.f-smoothstep(1.1f,3.8f,ligne)));
+        col+=camp*(exp(-ligne*.087f)*.12f+.38f*(1.f-smoothstep(1.1f,3.8f,ligne)));
         col+=camp*exp(-.009f*abs(z-440.f))*.071f;
-        col+=(cote?1.f:.35f)*camp*exp(-abs(bord-58.f)*.21f)*smoothstep(.06f,.15f,fente)*.67f;
+        col+=(cote?1.f:.35f)*camp*exp(-abs(bord-58.f)*.21f)*smoothstep(.06f,.15f,fente)*.28f;
         const float2 surPiste=cote?p.yz:p.xz;
         const float3 balle=s.boule.xyz-t.centre.xyz;
         const float2 d=surPiste-(cote?balle.yz:balle.xz);
         const float reflet=length(d*float2(1.f,.48f));
-        col+=float3(.27f,.67f,1.f)*exp(-reflet*.011f)*.19f;
+        col+=float3(.27f,.67f,1.f)*exp(-reflet*.011f)*.09f;
         if(loinDerriere){
             const float bande=abs(fract((rayon-temps*12.f)/54.f)-.5f);
-            col=float3(.007f,.009f,.025f)+neon*(.05f+.07f*exp(-rayon*.006f)+.12f*exp(-bande*34.f));
+            col=float3(.007f,.009f,.025f)+neon*(.05f+.07f*exp(-rayon*.006f)+.06f*exp(-bande*34.f));
         }
         col*=.94f+.06f*grain;
         const float profondeur=regard.z*sort;

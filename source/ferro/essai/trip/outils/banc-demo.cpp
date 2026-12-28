@@ -1,6 +1,7 @@
 // . source/ferro/essai/trip/outils/env.sh && banc banc-demo
 // Le même parcours que la démo du menu. Aucune avance rapide et aucun tir injecté.
 #include "Partie.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <cstdio>
 #include <set>
@@ -18,6 +19,7 @@ int main(int argc,char** argv){
     // demande réellement à Metal, y compris au retour d'un vol.
     for(auto& masque:trip::lieuxPrets())masque=0;
     int prevVoyages=-1, prevGenre=0, prevVariante=-1;
+    float finEnfer[2]={};
     int introTick=-1;
     bool introA5=false;
     int echanges=0, parades=0, touches=0, pas=0;
@@ -37,6 +39,8 @@ int main(int argc,char** argv){
             lieux.insert({int(e.genre), e.variante});
             prevVoyages=e.voyages; prevGenre=int(e.genre); prevVariante=e.variante;
         }
+        if(e.phase==trip::Phase::Envol&&e.genre==trip::Genre::Enfer&&e.variante>=0&&e.variante<2)
+            finEnfer[e.variante]=std::max(finEnfer[e.variante],e.envol);
         const auto& r=t.aventure.boss;
         if(t.bilan.sortiesArene||e.passee)return 3;
         if(r.active()&&r.phase==R::Joue){
@@ -59,6 +63,9 @@ int main(int argc,char** argv){
     }
     const auto& e=trip::courant();
     const auto& t=jeu.jeuTrip();
+    // Une bifurcation trop tôt cachait le trône dans le dernier quart du vol.
+    std::printf("Vol Enfer avant transition %.3f et %.3f\n",finEnfer[0],finEnfer[1]);
+    if(finEnfer[0]<.95f||finEnfer[1]<.95f)return 7;
     std::printf("Démo, intro %.3f s (normale %s), durée %.1f s, lieux %zu/11, salles %zu/8, duels %zu/11, pas en retour %d, parades %d, touches %d, renvois %u, ratés %u, aube %s.\n",
         introTick>=0?introTick/120.0:-1.0, introA5?"oui":"non", pas/120.0,
         lieux.size(), salles.size(), duels.size(), echanges, parades, touches,

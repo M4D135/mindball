@@ -254,6 +254,12 @@ float3 prismeMatiere(TripPoint p,float3 couleur,texture2d<float> hdr){
         c=mix(c,baguette,m);
         c*=1.f-.35f*forme*(1.f-smoothstep(large,large+26.f,d))*step(large,d);
     }
+    // Au fond, séparer la porte et les obstacles des facettes qui les entourent.
+    if(p.sorte<=2){
+        const float profondeur=smoothstep(480.f,1680.f,p.distance);
+        const float ombre=(.18f+.53f*profondeur)*smoothstep(1.f,2.6f,p.niveau);
+        c=mix(c,float3(.012f,.026f,.061f),ombre);
+    }
     return c;
 }
 
@@ -285,7 +291,7 @@ TripLieu prismeLieu(TripPoint p,float k){
     // Le sol porte le regard et les ombres : son verre reste plus fumé.
     const float part=(p.sorte==2?.62f:1.f);                   // verre plein ouvert : la matière dessous n'est pas calculée
     const float3 teinte=prismePierre(fract(s.numero*.55f+p.repos.z*.00012f+.10f*s.numero2));
-    l.verre=mix(float3(1.f),teinte*1.7f,.55f*(1.f-k2));
+    l.verre=mix(float3(1.f),teinte*1.7f,.55f*(1.f-k2))*.54f;
     l.ciel=ouvre*part;
     const float angle=atan2(p.repos.y/p.demi.y,p.repos.x/p.demi.x);
     const float petale=pow(abs(cos(4.f*angle)),.8f);

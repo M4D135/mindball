@@ -32,6 +32,8 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
                 paragrapheTrip(c,cx-L*.5f+12,y+30,L-24,mot(n.effet),portrait?9.5f:11.f,{.74f,.82f,.90f,k},false,true,true);}
         }
     }
+    // Pendant le vol, laisser le choix à l'écran sans les compteurs d'aventure.
+    if(e.phase==trip::Phase::Envol)return;
     // Un renvoi plein cœur : un cercle s'ouvre là où la boule est partie, et la suite se compte.
     if(a.coeur.age<jeutrip::kCoeur){
         const float u=a.coeur.age/jeutrip::kCoeur,cm=.5f*h*1.965f/511.f*(portrait?.62f:1.f),cx=w*.5f+a.coeur.x*cm*travers,cy=h*.5f+a.coeur.y*cm;
@@ -46,7 +48,7 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     }
     // Ce qui vient d'arriver.
     if(a.message.age<jeutrip::kMessage){
-        const float k=fondu(a.message.age,.16f,1.45f,.55f),y=h*(portrait?.70f:.74f);const char* gros="";const char* petit="";
+        const float k=fondu(a.message.age,.16f,1.45f,.55f),y=h*(portrait?.76f:.82f);const char* gros="";const char* petit="";
         switch(a.message.sorte){
             case Aventure::Trouve:gros=mot(bonus::kFichesLoots[a.message.quoi].nom.nom);petit=mot(bonus::kFichesLoots[a.message.quoi].nom.effet);break;
             case Aventure::Garde:gros=mot(bonus::kNomsCharmes[a.message.quoi].nom);break;

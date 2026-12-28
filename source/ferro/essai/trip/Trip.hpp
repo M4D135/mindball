@@ -35,7 +35,10 @@ inline constexpr int kTableaux[4] = {1, 4, 4, 3}; // combien de lieux différent
 inline constexpr float kVitesseOnde = 3500.f; // cm/s : toujours devant la boule
 inline constexpr float kPortee = 9000.f;      // cm : au-delà, le front est rangé
 inline constexpr float kRepos = .75f;         // s au moins entre deux renvois qui comptent : pas de mitraille
-inline constexpr float kChoixVol = .20f;     // part du vol où paraît le choix du trip suivant ; la vitre revient avec lui
+// Même repère que le choix de vol de progression/objets.rs, pour la vitre et le banc humain.
+inline constexpr float choixVol(Genre genre, int variante) {
+    return genre == Genre::Enfer && (variante == 0 || variante == 1) ? .52f : .20f;
+}
 inline constexpr float kRetour = 3.f;         // s d'atterrissage dans le couloir nu, si aucun trip ne suit
 inline constexpr int kFronts = 4;
 

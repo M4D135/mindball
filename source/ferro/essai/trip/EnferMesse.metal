@@ -299,7 +299,7 @@ static float3 eb_volNef(float3 d, float k, float time, float px) {             /
     const float3 ro = float3(34.f * sin(k * 5.f), -40.f + 150.f * k * k, 4700.f * k * (.45f + .55f * k)); float3 rd = d; rd.xy = eb_rot(rd.xy, .16f * sin(k * 4.5f)); float tt; const float3 boule = ro + float3(0.f, -60.f, 330.f);
     const float zA = 5750.f, ta = rd.z > .05f ? (zA - ro.z) / rd.z : 1e5f, tm = min(ta, 5000.f); float3 c = eb_voir(ro, rd, tm, w, 1.f, 1.f, 1.f, boule, .55f, px, tt);
     if (tt >= tm - 1.f && rd.z > .3f) { const float2 q = (ro.xy + rd.xy * ta - float2(0.f, 130.f)) / 640.f; c = mix(c, eb_autel(q, smoothstep(.45f, .95f, k), time, px * ta / 640.f), smoothstep(1.55f, 1.05f, length(q - float2(0.f, .1f))) * mix(.55f, 1.f, smoothstep(5200.f, 1800.f, ta))); }
-    return (c + eb_flammes(ro, rd, min(tt, 3600.f), w, 1.f, 1.f, px)) * (1.f + .15f * k) * (1.f - smoothstep(.86f, 1.f, k));
+    return (c + eb_flammes(ro, rd, min(tt, 3600.f), w, 1.f, 1.f, px)) * (1.f + .15f * k);
 }
 static float eb_crane(float3 q) {                                              // un crâne de 34 cm, tourné vers +z
     const float ax = abs(q.x); float f = (length((q - float3(0.f, 6.f, -5.f)) * float3(1.06f, 1.f, .88f)) - 27.f) * .94f;
@@ -334,7 +334,7 @@ static float3 eb_volPuits(float3 d, float k, float time, float px) {           /
     float s = 0.f, w = 0.f; const float i0 = floor(ro.z / (eb_kPas / 7.f));
     for (int i = 0; i < 30; ++i) { const float j = i0 + float(i), an = (fmod(j, 7.f) * 3.f + .5f) / 21.f * eb_TAU, z0 = (floor(j / 7.f) * 21.f + fmod(j, 7.f) * 3.f + .5f) / 21.f * eb_kPas - 60.f; const float3 q = float3((eb_kR - 84.f) * cos(an), (eb_kR - 84.f) * sin(an), z0) - ro; const float b = dot(q, rd); if (b < 6.f) continue; const float r2 = dot(q, q) - b * b, u = 1.f / (1.f + pow(px * b * .42f, 2.f));
         w += .045f * exp(-r2 / 1600.f) * smoothstep(-80.f, 30.f, t - b); if (b < t + 8.f) s += u * exp(-u * r2 * .035f) * exp(-b / 2600.f); }
-    c += float3(1.f, .70f, .36f) * 1.1f * s + eb_kFeu * w; return c * smoothstep(0.f, .10f, k) * (1.f - smoothstep(.88f, 1.f, k));
+    c += float3(1.f, .70f, .36f) * 1.1f * s + eb_kFeu * w; return c;
 }
 // La mer : des centaines de fidèles, de l'encre jusqu'aux genoux, tournés vers le soleil noir. Devant lui se dresse le grand prêtre.
 static float3 eb_fidelePlace(float2 id, float3 ro, float time) { const float h = eb_h(id.x, id.y); return float3((id.x + .5f + .34f * (h - .5f)) * 250.f, -64.f + 9.f * sin(time * .8f + h * 9.f), (id.y + .5f + .30f * (eb_h(id.y, id.x) - .5f)) * 330.f); }
@@ -373,7 +373,7 @@ static float3 eb_volMer(float3 d, float k, float time, float px) {
         if (b < t + 50.f) s += f * u * exp(-u * (dot(o.xz, o.xz) * .038f + o.y * o.y * .0085f)); w += f * .075f * exp(-r2 / 3600.f); const float3 qm = float3(q.x, -q.y - 2.f * ro.y, q.z); const float bm = dot(qm, d); const float3 om = qm - d * bm; tr += f * .10f * exp(-(om.x * om.x * .006f + om.y * om.y * .00022f)) * step(d.y, 0.f);
     }
     c += (float3(1.f, .74f, .40f) * 1.9f * s + float3(1.f, .66f, .32f) * (w + (ok ? 0.f : tr))) ; c = mix(float3(0.f), c, d.y < .02f || k < .8f ? reste : 1.f);
-    return c * smoothstep(0.f, .10f, k) * (1.f - smoothstep(.90f, 1.f, k));
+    return c;
 }
 // Le matin : la même nef, en ruine depuis longtemps. L'herbe a poussé, la brume se lève, plus rien ne brûle.
 static float3 eb_aube(float3 d, float time, float avance) {
@@ -388,11 +388,47 @@ static float3 eb_aube(float3 d, float time, float avance) {
     float3 c = alb * (ENFER_AUBE * 2.0f * (.45f + .55f * n.y) * om + float3(1.20f, .84f, .52f) * 1.35f * saturate(dot(n, so) * .75f + .25f) * mix(om, 1.f, .4f)); c += float3(.55f, .40f, .27f) * .35f * pow(1.f - saturate(-dot(n, d)), 3.f) * saturate(dot(d, so)); // le contre-jour
     const float bas = saturate((-150.f - p.y) / 110.f) * (.45f + .7f * tripNuage(float2(p.x * .004f + time * .05f, p.z * .003f))); return mix(c, horizon, saturate(1.f - exp(-max(t - 300.f, 0.f) / 2700.f) + .38f * bas * smoothstep(300.f, 1300.f, t)));
 }
-static float3 eb_vol(float3 d, float u, float time, float px) {                // quatre actes ; entre deux, le noir
-    if (u < 0.27f) return eb_volNef(d, u / 0.27f, time, px);
-    if (u < 0.53f) return eb_volPuits(d, (u - 0.27f) / 0.26f, time, px);
-    if (u < 0.82f) return eb_volMer(d, (u - 0.53f) / 0.29f, time, px);
-    const float k = (u - 0.82f) / 0.18f; return eb_aube(d, time, k - 1.f) * smoothstep(0.f, .45f, k);
+
+// Les deux montants de pierre encadrent la rosace. Les vitraux restent en retrait.
+static float3 eb_trone(float2 q, float bras, float time, float aa) {
+    const float x = abs(q.x);
+    const float2 cote = float2(x - 1.51f, q.y + .80f);
+    const float grain = tripNuage(q * 7.f);
+    float3 fond = float3(.027f, .017f, .042f) * (.4f + grain) + eb_vitrail(cote * 228.f, 1.f) * .32f;
+    const float arcade = abs(eb_ogive(cote - float2(0.f, .90f), .69f, 1.03f));
+    fond += float3(.091f, .055f, .064f) * (1.f - smoothstep(.015f, .038f + aa, arcade));
+    const float bord = abs(x - .83f) - .065f;
+    const float f = max(bord, q.y - .59f + .22f * abs(x - .83f) / .065f);
+    const float3 pierre = float3(.22f, .128f, .082f) * (.3f + .5f * grain) * (.7f + .25f * cos(x * 106.f));
+    fond = mix(fond, pierre, 1.f - smoothstep(-aa, aa, f));
+    fond += float3(.31f, .17f, .072f) * exp(-abs(f) * 112.f);
+    float3 idole = eb_autel(q, bras, time, aa);
+    const float masque = 1.f - smoothstep(.0f, .006f, eb_boucH(q, bras));
+    idole += fond * masque;
+    const float accoudoir = max(abs(x - .80f) - .20f, q.y + .85f + .12f * abs(x - .80f));
+    return mix(idole, pierre + float3(.36f,.20f,.086f) * exp(-abs(accoudoir) * 60.f), 1.f - smoothstep(-aa, aa, accoudoir));
+}
+
+// Les actes se recouvrent brièvement. La lumière de l'aube n'arrive qu'au retour.
+static float3 eb_vol(float3 d, float u, float time, float px) {
+    float3 c = float3(0.f);
+    if (u < .29f) c = eb_volNef(d, u / .29f, time, px);
+    if (u > .25f && u < .55f) {
+        const float3 puits = eb_volPuits(d, (u - .25f) / .30f, time, px);
+        c = mix(c, puits, smoothstep(.25f, .29f, u));
+    }
+    if (u > .51f && u < .81f) {
+        const float3 mer = eb_volMer(d, (u - .51f) / .30f, time, px);
+        c = mix(c, mer, smoothstep(.51f, .55f, u));
+    }
+    if (u > .735f) {
+        const float bras = smoothstep(.76f, .925f, u);
+        const float zoom = mix(2.62f, 2.40f, bras);
+        const float2 q = d.xy / max(d.z, .20f) * zoom - float2(0.f, .08f);
+        const float3 autel = eb_trone(q, bras, time, px * zoom);
+        c = mix(c, autel, smoothstep(.735f, .81f, u));
+    }
+    return c;
 }
 static float4 enferBVol(TripVue v, constant TripU& t) {
     const float3 point = v.oeil + v.regard * v.distance; const bool pose = t.phase < 1.5f && tripAvant(t) == 3;

@@ -165,7 +165,11 @@ fn proposer_produits(
     if p.gauche == 0 && p.droite == 0 {
         return false;
     }
-    let axe = (0.54 * c.largeur).clamp(172.0, 261.0);
+    let axe = if vol && fin_sur_trone(e) {
+        (0.62 * c.largeur).clamp(215.0, 315.0)
+    } else {
+        (0.54 * c.largeur).clamp(172.0, 261.0)
+    };
     let hauteur = if vol {
         0.0
     } else {
@@ -215,6 +219,14 @@ fn degager_la_boule(o: &mut Objet, c: &Course) {
     o.y += ay;
 }
 
+fn fin_sur_trone(e: &Etat) -> bool {
+    e.genre == super::ENFER && matches!(e.variante, 0 | 1)
+}
+
+fn seuil_choix_vol(e: &Etat) -> f32 {
+    if fin_sur_trone(e) { 0.52 } else { K_CHOIX_VOL }
+}
+
 /// Le détour ne consulte que les sections du niveau et la géométrie.
 /// Le chargement des décors intervient lors de la proposition, jamais
 /// pour substituer une destination au moment de la prise.
@@ -231,7 +243,7 @@ pub extern "C" fn trip_objets(
     if e.phase == super::RETOUR_AU_COULOIR || hors_jeu(e) {
         *objets = [Objet::default(); 2];
     }
-    if en_vol && !super::trip_derniere(e) && e.envol >= K_CHOIX_VOL && !c.choix_vol {
+    if en_vol && !super::trip_derniere(e) && e.envol >= seuil_choix_vol(e) && !c.choix_vol {
         if !aucun_objet(objets) {
             c.choix_vol = true;
         } else {
@@ -338,7 +350,9 @@ pub extern "C" fn trip_objets(
 #[cfg(test)]
 mod tests {
     use super::super::Etat;
-    use super::{Course, Objet, attrape, proposer_produits, trip_objets};
+    use super::{
+        Course, K_CHOIX_VOL, Objet, attrape, proposer_produits, seuil_choix_vol, trip_objets,
+    };
 
     fn etat() -> Etat {
         Etat::default()
@@ -1203,5 +1217,55 @@ mod tests {
         assert_eq!(objets[0].z, 10.0);
         assert_eq!(objets[0].age, 5.0);
         assert_eq!(c.attente, 7.0);
+    }
+    #[test]
+    fn le_choix_des_deux_trones_est_accessible_en_fin_de_vol_a_120_hz() {
+        for variante in [0, 1] {
+            for cote in [0, 1] {
+                let mut e = etat();
+                e.phase = super::super::ENVOL;
+                e.genre = super::super::ENFER;
+                e.variante = variante;
+                e.aube = 0;
+                e.sortie = 1.0;
+                e.voyages = 1;
+                let mut c = course();
+                c.dt = 1.0 / 120.0;
+                c.largeur = 390.0;
+                c.plan = 0.0;
+                c.devant = 0.0;
+                c.vitesse = 0.0;
+                c.service = true;
+                c.demi = 82.0;
+                let mut objets = [Objet::default(); 2];
+                let mut contact = None;
+                for i in 0..1080 {
+                    let u = i as f32 / 1080.0;
+                    e.envol = u;
+                    if pas(&mut e, &mut c, &mut objets, pret_toujours) {
+                        contact = Some(u);
+                        break;
+                    }
+                    assert_eq!(c.choix_vol, u >= 0.52);
+                    if c.choix_vol {
+                        assert_ne!(objets[cote].genre, super::super::AUCUN);
+                        c.vx = objets[cote].x;
+                        c.vy = objets[cote].y;
+                        assert!(c.vx.abs() <= c.largeur - c.demi);
+                    }
+                }
+                assert!((0.96..0.97).contains(&contact.expect("prise avant la fin du vol")));
+            }
+        }
+        let mut autre = etat();
+        for (genre, variante) in [
+            (super::super::PRISME, 0),
+            (super::super::DUB, 1),
+            (super::super::ENFER, 2),
+        ] {
+            autre.genre = genre;
+            autre.variante = variante;
+            assert_eq!(seuil_choix_vol(&autre), K_CHOIX_VOL);
+        }
     }
 }

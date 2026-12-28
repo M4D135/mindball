@@ -50,7 +50,6 @@ constexpr float kVitreOrigine = 2 * FRicocheyOriginalArtSpec::PaddleHalfExtent; 
 constexpr float kDt = float(FRicocheySimulation::FixedDeltaSeconds);
 constexpr float kTemps = humain::kTempsMusique; // un temps de la musique, à 140
 constexpr float kAvance = 380.f, kAvanceVite = 950.f; // cm/s : JeuTrip (kAvance, kAvanceVite)
-constexpr float kChoixVol = .20f; // part du vol où les deux autres trips paraissent
 
 struct Reglage {
     std::string nom = "origine";
@@ -293,7 +292,7 @@ struct Monde {
         if (!palierFixe && (e.phase == trip::Phase::Sobre || e.phase == trip::Phase::Penombre) && temps >= objet) {
             if (trip::prendre(e, prochainGenre(), v.vitreX, v.vitreY, 0)) { objet = 1e30f; prise = temps; }
         }
-        if (!palierFixe && e.phase == trip::Phase::Envol && !choixVol && e.envol >= kChoixVol) {
+        if (!palierFixe && e.phase == trip::Phase::Envol && !choixVol && e.envol >= trip::choixVol(e.genre, e.variante)) {
             choixVol = true;
             if (const auto g = prochainEnVol(); g != trip::Genre::Aucun) trip::prendre(e, g, v.vitreX, v.vitreY, 0);
         }

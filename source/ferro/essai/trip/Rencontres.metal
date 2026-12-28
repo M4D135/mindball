@@ -137,12 +137,23 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         const float2 trame=abs(fract((uv+float2(24.f))/48.f)-.5f);
         const float filet=smoothstep(.467f,.499f,max(trame.x,trame.y));
         const float coins=smoothstep(.5f,.92f,min(abs(u.x),abs(u.y)));
-        const float3 orage=mix(float3(1.f,.23f,.079f),float3(1.f,.68f,.12f),fract(.37f*t.etat.x));
-        const float3 ton=garde?orage:mix(float3(1.f,.16f,.12f),float3(.19f,.81f,1.f),vie);
-        const float base=garde?.58f+.16f*verre+.22f*croix:.065f+.085f*filet+.12f*flash;
-        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.24f)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
+        // La teinte appartient à l'adversaire et suit celle de sa piste.
+        const float3 spectre=.53f+.47f*cos(float3(0.f,2.1f,4.2f)+t.etat.x*2.39f+.32f);
+        const float3 ton=garde?mix(spectre,float3(1.f,.42f,.09f),.31f):mix(float3(1.f,.16f,.12f),float3(.19f,.81f,1.f),vie);
+        const float base=garde?.22f+.12f*verre+.06f*croix:.048f+.055f*filet+.12f*flash;
+        const float patin=garde?smoothstep(.72f,.81f,abs(u.x)):0.f;
+        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.24f+patin)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
         if(alpha<.016f)discard_fragment();
-        const float3 col=ton*(.28f+.24f*verre+contour*.8f+.38f*liseret+coins*.5f)+float3(1.f,.97f,.88f)*(.38f*contour+onde+flash*.23f);
+        float3 col=ton*(.28f+.24f*verre+contour*.8f+.38f*liseret+coins*.5f)+float3(1.f,.97f,.88f)*(.38f*contour+onde+flash*.23f);
+        if(garde){
+            const float gorge=exp(-19.f*abs(abs(u.x)-.73f));
+            const float joint=1.f-smoothstep(.09f,.17f,abs(u.y+.19f*abs(u.x)));
+            const float aile=pow(saturate(1.f-abs(u.y+.51f)),6.f)+.44f*pow(saturate(abs(u.y)),4.f);
+            const float3 chrome=float3(.035f,.055f,.09f)+float3(.76f,.85f,.97f)*aile+ton*(.2f+.8f*joint);
+            col=mix(col,chrome,patin*(1.f-.61f*contour));
+            col*=.67f;
+            col+=ton*(gorge+.27f*joint+.41f*flash)+float3(1.f,.93f,.78f)*(.34f*contour+.42f*onde);
+        }
         const float zf=regard.z*k;
         RcPixel r; r.couleur=half4(half3(col*alpha),half(alpha));
         r.profondeur=clamp((zf-2.f)*(12000.f/11998.f)/max(zf,2.f),0.f,1.f);return r;

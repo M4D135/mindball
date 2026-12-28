@@ -26,8 +26,6 @@ pub struct Cadre {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_defi_monter(c: &mut [Cible; NB_CIBLES], m: &Cadre) {
-    // Réutiliser la sculpture et ses pièces. Les anciens tirs et boucliers
-    // n'ont pas de collisions propres. Le plastron porte la vie du challenger.
     for a in &mut c[..FOND] {
         if a.genre == 0 {
             continue;
@@ -63,8 +61,8 @@ pub extern "C" fn trip_defi_monter(c: &mut [Cible; NB_CIBLES], m: &Cadre) {
     c[GARDE] = Cible {
         genre: RAQUETTE,
         z: FACE + 7.,
-        lx: 78.,
-        ly: 56.,
+        lx: 96.,
+        ly: 64.,
         lz: 7.,
         marge: 2.,
         dure: true,
@@ -74,8 +72,6 @@ pub extern "C" fn trip_defi_monter(c: &mut [Cible; NB_CIBLES], m: &Cadre) {
     };
 }
 
-// Une seule raquette même avec six balles. Elle suit celle qui menace
-// d'arriver la première. Pas de prédiction parfaite du prochain rebond.
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_defi_garde(
     c: &mut [Cible; NB_CIBLES],
@@ -94,6 +90,7 @@ pub extern "C" fn trip_defi_garde(
         .copied()
         .unwrap_or_default();
     let cadre = [(m.mx - 40.).max(40.), (m.my - 40.).max(40.)];
+    p[7] = c[GARDE].compteur;
     let [x, y, l, h] = style::garde(m.id, m.rang, temps, m.dt, &b, cadre, p);
     let g = &mut c[GARDE];
     g.lx = l.min(m.mx * 0.40);
@@ -116,9 +113,6 @@ pub extern "C" fn trip_defi_garde(
     }
 }
 
-// L'intersection est calculée sur le segment parcouru, même lors d'un
-// changement de balle principale. Une balle déjà derrière la garde ne
-// peut plus être sauvée par un déplacement tardif du challenger.
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_defi_contact(
     e: &mut Etat,
@@ -145,8 +139,7 @@ pub extern "C" fn trip_defi_contact(
     let dx = (a.x - g.b) * (1. - f) + (b.x - g.x) * f;
     let dy = (a.y - g.c) * (1. - f) + (b.y - g.y) * f;
     let ecart = (dx.abs() - g.lx).max(0.).hypot((dy.abs() - g.ly).max(0.));
-    // La garde inclut le bord de la bille. Le feu perce seulement la garde.
-    let pare = franc && ecart <= m.rayon && !b.feu;
+    let pare = franc && ecart <= m.rayon;
     let but = BUT - m.rayon;
     if !pare && b.z < but {
         return -1;
@@ -184,6 +177,16 @@ pub extern "C" fn trip_defi_contact(
     if c[FOND].vies <= 0 {
         return -1;
     }
+    c[GARDE].compteur = if pare && !b.feu {
+        c[GARDE].compteur + 1.
+    } else {
+        0.
+    };
+    if pare && b.feu {
+        // Feu rebondit comme une garde, mais marque pour le joueur.
+        c[GARDE].choc = 0.;
+        return actes::trip_rencontre_frapper(e, &mut c[FOND], 1);
+    }
     let cible = &mut c[indice];
     if !pare {
         cible.b = b.x;
@@ -199,4 +202,145 @@ pub extern "C" fn trip_defi_contact(
         }
     }
     signal
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cadre() -> Cadre {
+        Cadre {
+            id: 11,
+            rang: 0,
+            mx: 390.,
+            my: 260.,
+            rayon: 40.,
+            dt: 0.01,
+        }
+    }
+
+    #[test]
+    fn monter_plastron_et_garde_large() {
+        let mut c = [Cible::default(); NB_CIBLES];
+        trip_defi_monter(&mut c, &cadre());
+        assert_eq!(c[FOND].vies, 6);
+        assert_eq!(c[FOND].points, 75);
+        assert_eq!(c[GARDE].genre, RAQUETTE);
+        assert!(c[GARDE].lx >= 82. && c[GARDE].ly >= 54.);
+    }
+
+    #[test]
+    fn feu_rebondit_et_prend_un_point() {
+        let mut c = [Cible::default(); NB_CIBLES];
+        trip_defi_monter(&mut c, &cadre());
+        c[GARDE].x = 0.;
+        c[GARDE].y = 0.;
+        c[GARDE].b = 0.;
+        c[GARDE].c = 0.;
+        c[GARDE].lx = 96.;
+        c[GARDE].ly = 64.;
+        let mut e = Etat {
+            phase: actes::JOUE,
+            force: 1,
+            ..Etat::default()
+        };
+        let v = Vitre {
+            demi: 38.,
+            ..Vitre::default()
+        };
+        let avant = Boule {
+            x: 0.,
+            y: 0.,
+            z: 775.,
+            vz: 1000.,
+            la: true,
+            ..Boule::default()
+        };
+        let mut b = Boule {
+            x: 0.,
+            y: 0.,
+            z: 785.,
+            vz: 1000.,
+            la: true,
+            feu: true,
+            ..Boule::default()
+        };
+        assert_eq!(
+            trip_defi_contact(&mut e, &mut c, &cadre(), &v, &avant, &mut b),
+            1
+        );
+        assert!(b.vz < 0.);
+        assert_eq!(c[FOND].vies, 5);
+    }
+
+    #[test]
+    fn garde_dur_et_fond_renvoient() {
+        let mut c = [Cible::default(); NB_CIBLES];
+        trip_defi_monter(&mut c, &cadre());
+        c[GARDE].lx = 96.;
+        c[GARDE].ly = 64.;
+        let mut e = Etat {
+            phase: actes::JOUE,
+            force: 1,
+            ..Etat::default()
+        };
+        let v = Vitre::default();
+        let avant = Boule {
+            z: 775.,
+            vz: 1000.,
+            la: true,
+            ..Boule::default()
+        };
+        let mut b = Boule {
+            z: 785.,
+            vz: 1000.,
+            la: true,
+            ..Boule::default()
+        };
+        assert_eq!(
+            trip_defi_contact(&mut e, &mut c, &cadre(), &v, &avant, &mut b),
+            actes::SORTE_DUR
+        );
+        let avant2 = Boule {
+            x: 300.,
+            z: 890.,
+            vz: 1000.,
+            la: true,
+            ..Boule::default()
+        };
+        let mut b2 = Boule {
+            x: 300.,
+            z: 900.,
+            vz: 1000.,
+            la: true,
+            ..Boule::default()
+        };
+        assert_eq!(
+            trip_defi_contact(&mut e, &mut c, &cadre(), &v, &avant2, &mut b2),
+            1
+        );
+        assert_eq!(c[FOND].vies, 5);
+        assert!(b2.vz < 0.);
+    }
+
+    #[test]
+    fn balle_recule_ne_renvoie_pas() {
+        let mut c = [Cible::default(); NB_CIBLES];
+        trip_defi_monter(&mut c, &cadre());
+        let mut e = Etat {
+            phase: actes::JOUE,
+            ..Etat::default()
+        };
+        let avant = Boule {
+            z: 785.,
+            vz: -1000.,
+            la: true,
+            ..Boule::default()
+        };
+        let mut b = avant;
+        assert_eq!(
+            trip_defi_contact(&mut e, &mut c, &cadre(), &Vitre::default(), &avant, &mut b),
+            -1
+        );
+    }
 }

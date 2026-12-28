@@ -32,7 +32,7 @@ template <class Tampon> void signaler(Tampon& u, const Partie& jeu) {
             std::memcpy(u.objets[n++], boite, sizeof boite);
         }
     }
-    u.rencontre[0] = float(n); u.rencontre[1] = !a.boss.active() ? 0.f : a.boss.fiche->salle ? 2.f : 1.f;
+    u.rencontre[0] = float(n); u.rencontre[1] = !a.boss.active() ? 0.f : a.boss.fiche->salle && !a.boss.duel ? 2.f : 1.f;
 }
 // Une salle bien montée couvre tout le couloir : son lieu n'est plus dessiné, ni son air.
 inline bool dansSalle(const Partie& jeu) {
@@ -58,7 +58,7 @@ void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, float 
     bool rien = !a.boss.active(); for (const auto& c : a.butin.cibles) rien = rien && !c.genre;
     if (rien) return;
     const auto& v = sc.vue; const float f = v.projection.z / v.monde.y, aspect = v.projection.x / v.projection.y, plan = float(jeu.etat().Travel) + FRicocheyOriginalArtSpec::PaddleDepth;
-    const auto m = jeu.monde(); const auto l = a.boss.active() && a.boss.fiche->salle ? Lumiere{{1.f, .94f, .84f, .92f}, {.46f, .52f, .70f, .56f}} : lumiereDe(e); const auto& b = jeu.etat(); const float demi = jeu.demiRaquette(), r = FRicocheyOriginalArtSpec::BallGameplayRadius;
+    const auto m = jeu.monde(); const auto l = a.boss.active() && a.boss.fiche->salle && !a.boss.duel ? Lumiere{{1.f, .94f, .84f, .92f}, {.46f, .52f, .70f, .56f}} : lumiereDe(e); const auto& b = jeu.etat(); const float demi = jeu.demiRaquette(), r = FRicocheyOriginalArtSpec::BallGameplayRadius;
     // La fenêtre donne le rapport des côtés. Pour la marche du rayon et
     // les normales, un pixel dépend de la cible HDR (Retina, image souple).
     const float grain = 2.f / (std::max(1.f, hauteurPixels) * f);

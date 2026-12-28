@@ -1,7 +1,12 @@
-// Le flipper : on est dans la table. Les champignons renvoient la boule sur les bandes, qui la relancent vers le fond : plus elle rebondit, plus ça paie.
+// Le onzième emplacement garde sa clé de carnet et sa place dans le parcours.
 #pragma once
 #include "../Rencontre.hpp"
 namespace rencontre::flipper {
-enum { Pare = 1, Bande, Volet, Lune, Flipper }; // Flipper : b côté, a course. p[0] multiplicateur, p[2] tilt, p[3..4] vitre, p[5..6] batteurs.
-inline const Fiche fiche{{"LE FLIPPER", "PINBALL", "EL PINBALL"}, true, 50.f, 4, 4000, detail::monterSalle<11>, detail::pasSalle<11>, detail::coupSalle<11>};
+inline void monter(Rencontre& r,const Monde& m){
+    auto& tete=r.cibles[0];
+    tete.genre=1;tete.z=600.f;tete.lx=189.f;tete.ly=156.f;tete.lz=108.f;
+    r.duel=true;
+    detail::trip_defi_monter(r.cibles.data(),{11,r.rang,m.X,m.Y,m.rayon,0.f});
+}
+inline const Fiche fiche{{"DUEL", "DUEL", "DUELO"},true,55.f,4,0,monter,nullptr,nullptr};
 }

@@ -48,7 +48,10 @@ int main(int argc,char** argv){
             const auto& b=jeu.etat();
             if(!b.bBallStuck&&!b.bServiceDiffere&&b.BallDepth>941.f)return 4;
             if(!b.bBallStuck&&!b.bServiceDiffere&&r.depuis>1.f)
-                (r.duel?duels:salles).insert(r.quoi);
+                {
+                    if(r.duel)duels.insert(r.quoi);
+                    if(r.fiche->salle)salles.insert(r.quoi);
+                }
             if(r.duel){
                 if(!b.ExtraBalls.IsEmpty())return 5;
                 for(const auto& d:r.dits){
@@ -66,10 +69,10 @@ int main(int argc,char** argv){
     // Une bifurcation trop tôt cachait le trône dans le dernier quart du vol.
     std::printf("Vol Enfer avant transition %.3f et %.3f\n",finEnfer[0],finEnfer[1]);
     if(finEnfer[0]<.95f||finEnfer[1]<.95f)return 7;
-    std::printf("Démo, intro %.3f s (normale %s), durée %.1f s, lieux %zu/11, salles %zu/8, duels %zu/11, pas en retour %d, parades %d, touches %d, renvois %u, ratés %u, aube %s.\n",
+    std::printf("Démo, intro %.3f s (normale %s), durée %.1f s, lieux %zu/11, salles %zu/8, duels %zu/12, pas en retour %d, parades %d, touches %d, renvois %u, ratés %u, aube %s.\n",
         introTick>=0?introTick/120.0:-1.0, introA5?"oui":"non", pas/120.0,
         lieux.size(), salles.size(), duels.size(), echanges, parades, touches,
         t.bilan.renvois, t.bilan.rates, e.matin&&trip::finie(e)?"oui":"non");
     return !(introTick>=851&&introTick<=854&&introA5&&echanges>0&&parades>0&&touches>0
-        &&lieux.size()==11&&salles.size()==8&&duels.size()==11&&trip::finie(e)&&e.matin);
+        &&lieux.size()==11&&salles.size()==8&&duels.size()==12&&trip::finie(e)&&e.matin);
 }

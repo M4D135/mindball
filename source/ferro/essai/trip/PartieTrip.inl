@@ -9,14 +9,12 @@ namespace baies {
 struct Echelle { float trou,obstacle;bool fini; };
 struct Figer {float x,y,largeur,hauteur,mondeX,mondeY;bool triangle;};
 using Mur = jeutrip::Etat::Mur;
-struct Limites { double profondeur;float seuil; };
-static_assert(sizeof(Echelle)==12&&sizeof(Figer)==28&&sizeof(Mur)==24&&sizeof(Limites)==16);
+static_assert(sizeof(Echelle)==12&&sizeof(Figer)==28&&sizeof(Mur)==24);
 extern "C" Echelle trip_murs_envol(float&,float);
 extern "C" Echelle trip_murs_retour(float&,float);
 extern "C" float trip_mur_figer(Figer&);
 extern "C" float trip_mur_etape(Mur&,float,float);
-extern "C" Limites trip_murs_limites(double,float,bool);
-static_assert(offsetof(Mur,age)==8&&offsetof(Mur,touche)==20&&offsetof(Limites,seuil)==8);
+static_assert(offsetof(Mur,age)==8&&offsetof(Mur,touche)==20);
 static_assert(offsetof(Echelle,fini)==8&&offsetof(Figer,triangle)==24);
 // Valeurs partagées avec murs/ouvertures.rs.
 static_assert(BallRadius==40.f&&jeutrip::kOuverture==5.f&&jeutrip::kOuvreEn==.45f);
@@ -145,7 +143,7 @@ void Partie::decalerTrip(float span)
     for(auto& f:trip::courant().fronts)if(f.rayon>=0)f.z-=span;
     for(auto& o:Trip.objets)o.z-=span;
     for(auto& a:Trip.anneaux)if(a.la)a.z-=span;
-    Trip.fantome.z-=span;Trip.tour.z-=span;Trip.appelZ-=span;
+    Trip.fantome.z-=span;Trip.tour.z-=span;Trip.appelZ-=span;Trip.verrouZ-=span;
     for(auto& trace:Trip.traces)trace.z-=span;
     jeutrip::trip_recaler_eclats(Trip.eclats.data(),span);
 }
@@ -217,6 +215,33 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     lois.abri=Trip.abri;
     lois.croisiere=c.croisiere*(jeutrip::rapide&&!Trip.aventure.occupe()?1.22f:1.f);
     lois.acceleration=c.acceleration;
+    // La vitre freine devant la première ouverture encore à franchir.
+    // La limite s'applique à la course, jamais à la vitesse de la bille.
+    Trip.traversees.fill(0);
+    Trip.verrou=false;
+    if(!Trip.ouvrir&&!Trip.abri&&!Trip.aventure.occupe()&&!trip::horsJeu(e)
+       &&e.phase!=trip::Phase::Envol&&e.phase!=trip::Phase::Retour){
+        double libre=1.e9;
+        for(int k=0;k<2;++k){
+            const auto* section=k?suivant():&stage();
+            if(!section)continue;
+            for(int i=0;i<section->Gates.Num();++i){
+                const auto& g=section->Gates[i];
+                const double d=(k?stage().Span:0.)+g.Z-s.Travel;
+                if(d<0.||d>=libre||g.Holes.IsEmpty())continue;
+                const auto cle=(PositionInfini+k)*64ULL+std::uint64_t(i)+1ULL;
+                if(!jeutrip::murOuvert(Trip,cle))libre=d;
+            }
+        }
+        Trip.verrou=libre<=825.;
+        if(Trip.verrou)Trip.verrouZ=float(s.Travel+libre);
+        if(libre<2200.){
+            const double marge=std::max(0.,libre-670.);
+            const double vitesse=std::sqrt(2.*2600.*marge);
+            const double but=s.Travel+std::min(marge,vitesse*FRicocheySimulation::FixedDeltaSeconds);
+            if(commandes.TravelLimit<0.||but<commandes.TravelLimit)commandes.TravelLimit=but;
+        }
+    }
     Trip.lancee=c.lancee;
     commandes.bAdvance=c.avance;
     commandes.bBoost=c.pousse;
@@ -474,7 +499,10 @@ void Partie::apresPasTrip()
         }
         if(ev.Type==E::PaddleCatch&&ev.bVraiRenvoi){
             renvoi=true;
-            const bool change=trip::renvoi(e,x,y,plan);
+            // Le dernier renvoi ne doit pas déclencher un envol à travers un mur fermé.
+            const bool attend=t.verrou&&e.phase==P::Montee;
+            if(attend){++t.tentatives;++e.renvois;e.ratesDeSuite=0;}
+            const bool change=!attend&&trip::renvoi(e,x,y,plan);
             ++t.bilan.renvois;
             const auto impact=suivi::trip_appui(x,y,vx,vy,demi+BallRadius);
             t.bilan.renvoisJumelles+=impact.jumelle;
@@ -606,7 +634,7 @@ void Partie::apresPasTrip()
     }
     if(e.phase!=P::Sobre||s.Volleys>0)Simulation.loisTrip().tenue=kTenue;
 
-    // 4 bis. Les murs s'ouvrent : franchis par la boule, ou quand la vitre approche (ouvreA).
+    // 4 bis. La bille entière doit sortir par le dos du mur, même en sprint.
     if(!t.ouvrir&&e.phase!=P::Envol&&e.phase!=P::Retour&&!trip::horsJeu(e)){
         const std::uint64_t minCle=PositionInfini*64ULL+1ULL;
         t.murs.erase(std::remove_if(t.murs.begin(),t.murs.end(),[&](const Etat::Mur& mu){return mu.cle<minCle;}),t.murs.end());
@@ -628,9 +656,9 @@ void Partie::apresPasTrip()
             }
             t.murs.push_back({cle,0.f,1.f,but,touche});
             ++t.bilan.mursOuverts;
+            t.tentatives=0;
             t.appelZ=zMur;t.passage=0.f;
         };
-        const auto limites=baies::trip_murs_limites(s.Travel+s.BallDepth,s.Speed,!s.bServiceDiffere&&!s.bBallStuck);
         const auto& contacts=contactsVisuels();
         for(int k=0;k<2;++k){
             const auto origine=(PositionInfini+std::uint64_t(k))*64ULL;
@@ -639,10 +667,9 @@ void Partie::apresPasTrip()
             for(int i=0;i<murs.Num();++i){
                 auto& g=murs[i];
                 const float z=base+g.Z;
-                // La profondeur est celle de la boule, le seuil est relatif à la vitre.
-                const bool ouvrir=limites.profondeur>z+g.Thickness+BallRadius||z-plan<limites.seuil;
-                if(!ouvrir&&contacts.IsEmpty())continue;
                 const auto cle=origine+std::uint64_t(i)+1ULL;
+                const bool ouvrir=std::find(t.traversees.begin(),t.traversees.end(),cle)!=t.traversees.end();
+                if(!ouvrir&&contacts.IsEmpty())continue;
                 bool touche=false;
                 for(const auto& c:contacts)
                     if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle){
@@ -929,6 +956,43 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     if(scenario==RobotPrisme&&revient&&Simulation.loisTrip().vitres>=2&&t.approches%3==0){
         // Une fois sur trois, c'est la jumelle qui renvoie : ma vitre se met en face.
         x=-bx;y=by;
+    }
+    // Comme à la main, décentrer le contact pour envoyer la bille dans
+    // le jour. Le pilote ne commande que la vitre. Prévoir le déplacement
+    // du trou pendant l'aller, et les rebonds latéraux avant la réception.
+    if(t.verrou&&revient&&tBoule<.38f){
+        float distance=1.e6f,tx=0,ty=0;
+        for(int k=0;k<2;++k){
+            const auto* section=k?suivant():&stage();
+            if(!section)continue;
+            for(int i=0;i<section->Gates.Num();++i){
+                const auto& g=section->Gates[i];
+                const float d=(k?stage().Span:0.f)+g.Z-plan;
+                if(d<0.f||d>=distance||g.Holes.IsEmpty()||murOuvert(t,(PositionInfini+k)*64ULL+i+1))continue;
+                distance=d;
+                const float delai=tBoule+(d+g.Thickness*.5f)/std::max(100.f,-relative);
+                const auto h=FRicocheyLevelPack::EffectiveOpening(g.Holes[0],temps()+delai,m);
+                tx=h.X;ty=h.Y;
+            }
+        }
+        if(distance<900.f){
+            const auto& lois=Simulation.loisTrip();
+            const float gain=std::abs(s.BallDepthVelocity)/(10.f*std::max(.1f,lois.angle)*(distance+65.f));
+            const auto viser=[&](float pos,double vitesse,float largeur,float but,float ecart){
+                const float futur=pos+float(vitesse)*largeur*tBoule*lois.rythme;
+                const float contact=std::clamp(futur,-largeur,largeur)*2.f-futur;
+                // Près du bord la vitre ne peut plus se placer derrière la bille.
+                // Viser le reflet du trou pour ressortir par une bande.
+                if(t.tentatives>=2&&std::abs(contact)>.55f*largeur&&t.tentatives%3!=0)
+                    but=std::copysign(2.f*largeur,contact)-but;
+                return contact-std::clamp(gain*(but-contact)+ecart,-demi*.74f,demi*.74f);
+            };
+            // Après un échec, varier le point de contact et tenter une bande
+            // pour sortir d'un aller-retour coincé dans un angle.
+            const float amplitude=t.tentatives%5>=3?.74f*demi:11.f;
+            x=viser(bx,s.BallVelocity.X,float(m.X)-BallRadius,tx,amplitude*std::sin(t.approches*1.71f));
+            y=viser(by,-s.BallVelocity.Y,float(m.Y)-BallRadius,ty,amplitude*.81f*std::cos(t.approches*2.35f));
+        }
     }
     if(rateTrip(scenario)&&revient){
         // Hors de portée de la boule, jumelles comprises (elles sont symétriques).

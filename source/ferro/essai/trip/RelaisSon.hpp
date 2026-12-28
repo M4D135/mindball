@@ -19,8 +19,8 @@ inline void sonner(const Etat& t){
     son::tripChezLui(matin||e.sortie<1.f?e.scene:-1,matin,e.horloge);
     const auto& r=t.aventure.boss;
     const bool la=r.active()&&r.fiche;
-    son::tripRencontre(!la?0:r.fiche->salle?2+std::clamp(r.quoi-rencontre::kPremiereSalle,0,7):1,
-        !la?0.f:r.fiche->but>0?float(r.points)/float(r.fiche->but):r.fiche->salle?1.f-r.reste/std::max(1.f,r.fiche->duree):1.f-r.vie());
+    son::tripRencontre(!la?0:r.fiche->salle&&!r.duel?2+std::clamp(r.quoi-rencontre::kPremiereSalle,0,7):1,
+        !la?0.f:r.fiche->but>0?float(r.points)/float(r.fiche->but):r.fiche->salle&&!r.duel?1.f-r.reste/std::max(1.f,r.fiche->duree):1.f-r.vie());
     for(const auto& s:t.signaux)switch(s.sorte){
         case Signal::Objet:son::tripObjet(s.genre);break;
         // x, y : de -1 à 1 sur la vitre touchée (x vers la droite, y vers le bas).

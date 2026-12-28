@@ -1184,7 +1184,7 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         Simulation.SetStagePayload({},{});
     }
 #ifdef RICOCHEY_TRIP
-    const bool arrets=!Trip.actif; // hors de son corps, rien ne l'arrête : les murs s'ouvrent devant lui
+    const bool arrets=!Trip.actif; // avantPasTrip a déjà borné la course au prochain mur
 #else
     constexpr bool arrets=true;
 #endif
@@ -1822,12 +1822,16 @@ void Partie::ProcessStageProgress(
                 if(face>loin||dos<pres)continue;
                 const uint8 avant=extra?0:portes[i];
                 const traversee::Cible cible{face,dos,{float(mondeJeu.X),float(mondeJeu.Y)},apercu,avant,p.bBreakable};
-                // Les boules supplémentaires ne sondent que la face d’entrée.
-                // Éviter la double vérification pour le trajet libre de la boule principale.
+                auto sonde=trajet;
+#ifdef RICOCHEY_TRIP
+                // Une seconde bille peut devenir la principale au prochain
+                // raté. Vérifier aussi l'intérieur et le dos du mur pour elle.
+                if(enTrip()&&extra&&avance)sonde.extra=false;
+#endif
                 traversee::Contact c{};
-                if((!extra&&trajet.libre)||!traversee::trip_sans_sonde(trajet,cible,true,c.etat)){
+                if((!sonde.extra&&sonde.libre)||!traversee::trip_sans_sonde(sonde,cible,true,c.etat)){
                     const cordes::Decoupes trous(p.Holes);
-                    c=traversee::trip_porte(trajet,cible,trous.data(),trous.n);
+                    c=traversee::trip_porte(sonde,cible,trous.data(),trous.n);
                 }
                 if(!extra)portes[i]=c.etat;
                 if(c.touche){
@@ -1840,14 +1844,19 @@ void Partie::ProcessStageProgress(
                     ContactsVisuels.Add(ancrer({ContactVisuel::Porte,{c.x,c.y},c.profondeur,c.surface},
                         section,base,secteur,mondeJeu,&p,false,i));
                 }
-                if(!extra&&!(avant&GateScoredMask)&&(c.etat&GateScoredMask)){
+                if(!sonde.extra&&!c.touche&&!(avant&GateScoredMask)&&(c.etat&GateScoredMask)){
 #ifdef RICOCHEY_TRIP
-                    // Identifier le mur avant de changer de secteur. Un sas qui
-                    // s'écarte pour la vitre est franchi, mais ne paie rien.
-                    const auto cle=(PositionInfini+std::uint64_t(apercu))*64ULL+std::uint64_t(i)+1ULL;
-                    if(!enTrip()||(!Trip.ouvrir&&!jeutrip::murOuvert(Trip,cle)))
+                    if(enTrip()){
+                        const auto cle=(PositionInfini+std::uint64_t(apercu))*64ULL+std::uint64_t(i)+1ULL;
+                        if(Trip.ouvrir||jeutrip::murOuvert(Trip,cle))continue;
+                        // La géométrie change en fin de pas. Deux billes
+                        // simultanées ne paient jamais deux fois le même mur.
+                        auto& passages=Trip.traversees;
+                        if(std::find(passages.begin(),passages.end(),cle)!=passages.end())continue;
+                        if(avance&&!p.Holes.IsEmpty())passages.at(size_t(indice+1))=cle;
+                    }
 #endif
-                        Simulation.RegisterGatePass();
+                    Simulation.RegisterGatePass();
                 }
                 if(c.touche)return true;
             }

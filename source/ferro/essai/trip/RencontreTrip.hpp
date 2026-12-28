@@ -68,7 +68,7 @@ struct Aventure {
     int neufs = 0;                            // ce que cette nuit a ajouté au carnet
     int aide = -1;                            // la main tendue à qui perd (Rencontre.hpp) ; -1 : pas encore réglée
     int venus = 0, vaincus = 0, blessures = 0, ramasses = 0, laches = 0; // pour le bilan
-    secret::Renvois renvois; secret::Secousse secousse; secret::Clavier clavier; bool code = false; unsigned trouves = 0; int minuteVue = 0; // les clins d'œil ; un bit par trouvé cette nuit
+    secret::Renvois renvois; int parades=0; secret::Clavier clavier; bool code = false; unsigned trouves = 0; int minuteVue = 0; // les clins d'œil ; un bit par trouvé cette nuit
     struct Coeur { float x = 0, y = 0, age = 99; int rang = 0; } coeur; // le dernier renvoi plein cœur, au plan de la vitre
     bool robot = false, gagne = false;                       // le pilote des essais : ses commandes ne s'inversent pas
     bool occupe() const { return boss.active() || choix >= 0; }
@@ -179,6 +179,12 @@ inline void marquer(std::vector<double>& m, const Aventure& a, bool horsJeu) {
     const auto& b = a.boss;
     const bool jauge = b.active() && b.fiche && b.phase != rencontre::Rencontre::Arrive;
     m.push_back(jauge ? double(b.phase) : -1.);
+    if (b.active() && b.duel) {
+        m.push_back(b.quoi);
+        m.push_back(b.aide);
+        m.push_back(b.cibles[rencontre::kCibles-2].toutes);
+        m.push_back(cran(std::min(1.6f,b.depuis),30));
+    }
     if (jauge) {
         m.push_back(b.phase == rencontre::Rencontre::Joue && b.depuis > .5f ? -1. : cran(b.depuis, 30));
         m.push_back(b.fiche->but > 0 ? double(b.points) : cran(b.vie(), 270)); m.push_back(b.blessures); m.push_back(b.reste < 10.f ? std::ceil(b.reste) : 99.);

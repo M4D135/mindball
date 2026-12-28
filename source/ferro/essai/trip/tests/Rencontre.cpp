@@ -192,6 +192,18 @@ static void fondsDeSalle(){
             r.phase=Rencontre::Joue;
             if(dernier)r.reste=.001f;
             SceneVue s{};CiblesVue t{};
+            if(id==kSalleFlipper){
+                VRAI(r.duel&&preparerCibles(r,s,0,0,0,t)>0&&t[0].centre[3]==100.f);
+                const auto& garde=r.cibles.back();
+                const float contact=garde.z-garde.lz-rayon;
+                Boule b{0,0,contact-4,0,0,1200,true,true};
+                avancer(r,m,{},&b,1,1.f/120.f);
+                b.z=contact+4;
+                avancer(r,m,{},&b,1,1.f/120.f);
+                VRAI(b.z<=contact&&b.vz==-1200&&r.avant[0].vz==-1200);
+                VRAI(r.phase==Rencontre::Joue&&r.cibles[kCibles-2].vies==5);
+                continue;
+            }
             VRAI(preparerCibles(r,s,0,0,0,t)>0&&t[0].centre[3]==98.f);
             const float contact=t[0].centre[2]+t[0].taille[2]-rayon;
             Boule b[kBoules];
@@ -232,7 +244,7 @@ static void duels() {
         Rencontre r;
         commencer(r,id,*f,0,17,{});
         r.phase=Rencontre::Joue;
-        if(f->salle){VRAI(!r.duel && r.arcade==(id==kButin?-1:id));continue;}
+        if(f->salle&&id!=kSalleFlipper){VRAI(!r.duel && r.arcade==(id==kButin?-1:id));continue;}
         VRAI(r.duel && r.vie()==1.f);
         Boule b{0,0,775,0,0,1150,true,false};
         auto pas=[&]{
@@ -286,10 +298,10 @@ int main(int n, char** a) {
         const auto x = partie(q, 3, .6f, 5), y = partie(q, 3, .6f, 5), rien = partie(q, 0, 0.f, 3);
         std::printf("%-14s main sûre : %2d/12 gagnées en %4.1f s, à l'aube %2d/12 en %4.1f s ; main ordinaire : %2d/12 en %4.1f s, %.1f blessures ; %.1f coups, %.1f projectiles ; personne : %s en %.1f s\n", nomFichier(q),
             gagne[0], double(duree[0]), gagne[1], double(duree[1]), gagne[2], double(duree[2]), blesse / 12., coups / 12., dangers / 12., rien.gagne ? "GAGNÉ" : "perdu", double(rien.duree));
-        if(!f.salle){VRAI(dangers==0);VRAI(parades>0);std::printf("  %d parades en 36 duels\n",parades);}
+        if(!f.salle||q==kSalleFlipper){VRAI(dangers==0);VRAI(parades>0);std::printf("  %d parades en 36 duels\n",parades);}
         VRAI(x.somme == y.somme && x.duree == y.duree, "deux parties pareilles donnent deux résultats"); VRAI(!rien.gagne, "gagné sans jouer");
         VRAI(gagne[0] >= 10, "une main sûre doit gagner au début de la nuit"); VRAI(gagne[2] >= 4, "une main ordinaire doit gagner au moins une fois sur trois");
-        if (!f.salle) VRAI(duree[0] > 11.f && duree[0] < 34.f, "un gardien dure de 12 à 32 s"); else VRAI(duree[0] > 18.f && duree[0] < 60.f, "une salle dure de 20 à 55 s");
+        if (!f.salle||q==kSalleFlipper) VRAI(duree[0] > 11.f && duree[0] < 34.f, "un gardien dure de 12 à 32 s"); else VRAI(duree[0] > 18.f && duree[0] < 60.f, "une salle dure de 20 à 55 s");
         VRAI(f.nom[0] && f.nom[1] && f.nom[2] && f.duree >= 30.f && f.duree <= 60.f);
     }
     std::printf(echecs ? "ÉCHECS : %d\n" : "Rencontres : bon\n", echecs); return echecs != 0;

@@ -26,7 +26,8 @@ enum Forme { Bille, Bloc, Cylindre, Cone, Pyramide, Brique, Aimant, Embouts, Reb
 enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Ligne, Etincelle, Fissure, Ruban, Tube, Vegetal, FerrureReserve, VitrailReserve, Meduse, EauProfond, MachineAtelier, Fantome, NavetteReserve, CielSpatial,
                FondTrip /* 23 : l'autre monde d'un trip, derrière la dernière section */,
                RideauTrip /* 24 : le voile d'un trip, là où la boule fait demi-tour (essai/trip/Murs.metal) */,
-               ObjetTrip /* 25 : les objets des trips en champ de distances (essai/trip/Objets.metal) */ };
+               ObjetTrip /* 25 : les objets des trips en champ de distances (essai/trip/Objets.metal) */,
+               CouronneTrip /* 26 : effets des trouvailles */ };
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {

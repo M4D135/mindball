@@ -50,11 +50,8 @@ pub extern "C" fn trip_defi_pas(
             if signal < 0 {
                 continue;
             }
-            let indice = if signal == actes::SORTE_DUR {
-                GARDE
-            } else {
-                FOND
-            };
+            // Position de rebond : garde avant FACE, plastron après.
+            let indice = if boules[i].z < FACE { GARDE } else { FOND };
             let piece = &c[indice];
             impacts[indice] = [boules[i].x - piece.x, boules[i].y - piece.y];
             dits[ecrits] = Dit {
@@ -73,10 +70,11 @@ pub extern "C" fn trip_defi_pas(
     for a in &mut avant[nb..] {
         a.la = false;
     }
-    // Seul le plastron compte. Aucune des pièces de la sculpture
-    // n'a besoin d'être parcourue pour décider de la victoire.
     let gagne = !vive(&c[FOND]);
-    let fin = actes::transition(e, c, gagne, m.blessures, m.cadre.dt);
+    // Le duel se joue aux points. Les phases d'arrivée et de sortie
+    // gardent leur horloge, la durée de la fiche ne décide pas du match.
+    let objectif = c[FOND].toutes;
+    let fin = actes::transition(e, c, gagne, objectif, 0.);
     if fin >= 0 {
         dits[ecrits] = Dit {
             sorte: fin,
@@ -247,6 +245,58 @@ mod tests {
             j.impacts[GARDE],
             [j.b[0].x - j.c[GARDE].x, j.b[0].y - j.c[GARDE].y]
         );
+    }
+
+    #[test]
+    fn feu_rebondit_et_marque_sur_la_garde() {
+        let mut j = Jeu::nouveau(1);
+        j.avant[0].z = 775.;
+        j.b[0].z = 785.;
+        j.b[0].feu = true;
+        assert_eq!(j.pas(), 1);
+        assert_eq!(j.dits[0].sorte, 1);
+        assert_eq!(j.dits[0].genre, RAQUETTE);
+        assert_eq!(j.c[FOND].vies, 5);
+        assert!(j.b[0].vz < 0.);
+    }
+
+    #[test]
+    fn garde_rate_frappe_le_plastron_et_renvoie() {
+        let mut j = Jeu::nouveau(1);
+        j.avant[0].x = 300.;
+        j.b[0].x = 300.;
+        j.b[0].feu = false;
+        assert_eq!(j.pas(), 1);
+        assert_eq!(j.dits[0].genre, PLAQUE);
+        assert_eq!(j.c[FOND].vies, 5);
+        assert!(j.b[0].vz < 0.);
+    }
+
+    #[test]
+    fn seuls_les_points_decident_du_duel() {
+        let mut j = Jeu::nouveau(0);
+        j.e.reste = 0.01;
+        for _ in 0..240 {
+            assert_eq!(j.pas(), 0);
+        }
+        assert_eq!(j.e.phase, actes::JOUE);
+        j.e.blessures = j.c[FOND].toutes;
+        assert_eq!(j.pas(), 1);
+        assert_eq!(j.dits[0].sorte, 9);
+    }
+
+    #[test]
+    fn demo_peut_finir_par_points() {
+        let mut j = Jeu::nouveau(1);
+        for _ in 0..6 {
+            j.avant[0].z = 890.;
+            j.b[0].z = 900.;
+            j.b[0].vz = 1000.;
+            j.b[0].feu = false;
+            j.pas();
+        }
+        assert_eq!(j.c[FOND].vies, 0);
+        assert_eq!(j.e.phase, 3);
     }
 
     #[test]

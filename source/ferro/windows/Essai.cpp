@@ -651,7 +651,8 @@ int main(int argc,char** argv){
     assert(b->passerOuverture());
     auto& e=trip::courant();
     b->appeler(1);
-    for(int i=0;i<60*220&&e.phase!=trip::Phase::Envol;++i){
+    // Le trajet dépend des tirs qui traversent vraiment les cloisons.
+    for(int i=0;i<60*600&&e.phase!=trip::Phase::Envol;++i){
         if(e.phase==trip::Phase::Montee&&e.genre!=trip::Genre::Prisme&&
            b->jeu.jeuTrip().aucunObjet()&&!b->jeu.jeuTrip().aventure.occupe())b->appeler(1);
         b->avancer(1./60.,jeutrip::RobotPrisme);
@@ -704,7 +705,7 @@ int main(int argc,char** argv){
     if(argc==3){
         b->nouvelle(false);
         std::bitset<rencontre::kNombre> programmes;
-        int salles=0,images=0;
+        int salles=0,duels=0,images=0;
         scene::Scene sc;
         poses(*b,argv[2],[&](const std::string& nom,auto){
             std::cout<<nom<<"\n";++images;
@@ -726,7 +727,7 @@ int main(int argc,char** argv){
             jeutrip::viderCouloir(sc,b->jeu);
             if(jeutrip::dansSalle(b->jeu)){
                 assert(sc.objets.size()<objets);
-                if(b->jeu.jeuTrip().aventure.boss.duel)assert(tampon.rencontre[1]==1);
+                if(b->jeu.jeuTrip().aventure.boss.duel){++duels;assert(tampon.rencontre[1]==1);}
                 else{++salles;assert(tampon.rencontre[1]==2);}
             }else assert(sc.objets.size()==objets);
             // Fenêtre logique de 1280 × 720, cible de 2560 × 1440.
@@ -743,13 +744,13 @@ int main(int argc,char** argv){
                     programmes.set(r.quoi);
                     assert(nombre>0&&nombre<=int(t.size())&&std::isfinite(s.projection[0]));
                     if(r.duel)assert(t[0].centre[3]==100);
-                    if(r.fiche->salle&&r.quoi!=rencontre::kButin)assert(t[0].centre[3]==98);
+                    else if(r.fiche->salle&&r.quoi!=rencontre::kButin)assert(t[0].centre[3]==98);
                     for(int i=0;i<nombre;++i)
                         for(auto coordonnee:t[i].centre)assert(std::isfinite(coordonnee));
             });
         });
-        std::cout<<images<<" images, "<<programmes.count()<<" programmes, "<<salles<<" salles\n";
-        assert(programmes.all()&&salles==rencontre::kSalles);
+        std::cout<<images<<" images, "<<programmes.count()<<" programmes, "<<salles<<" salles, "<<duels<<" duels\n";
+        assert(programmes.all()&&salles==rencontre::kSalles-1&&duels==12);
     }
     nuit::Livre livre;livre.nuits=4;
     assert(nuit::ecrire(profil/"nuits.txt",livre));

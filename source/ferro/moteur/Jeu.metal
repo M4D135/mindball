@@ -1014,6 +1014,188 @@ static float3 cielSpatialFerro(float3 dir,float temps,bool confort,bool qualiteB
 }
 
 constant int matiereFixe [[function_constant(0)]];
+#ifdef RICOCHEY_TRIP
+// Couronne en coordonnées de la bille. L'enveloppe ne sert qu'à borner
+// les fragments, les anneaux ont chacun leur plan et passent derrière elle.
+static half4 mb_couronne(float3 pointMonde,float3 oeil,constant Pose& p,float t){
+    const float3 q=(pointMonde-p.centre.xyz)*(3.24f/p.taille.x);
+    const float3 v=normalize(oeil-pointMonde);
+    if(dot(q,v)<=0.f)discard_fragment();
+    const float3 d=q-dot(q,v)*v;
+    const float r=length(d);
+    const float4 a=p.ouvertures[0].cadre, b=p.ouvertures[0].rotation;
+    const float4 h=p.ouvertures[1].cadre, j=p.ouvertures[1].rotation;
+    const float flamme=a.w, turbo=b.z;
+    const float3 axe=normalize(float3(.47f*sin(t*1.35f),.86f,.52f+.22f*cos(t*1.35f)));
+    const float plan=-dot(axe,d)/max(.14f,dot(axe,v));
+    const float3 localAnneau=d+plan*v;
+    const float s=length(localAnneau);
+    const float phase=atan2(localAnneau.z,localAnneau.x+.0001f)+t*2.7f;
+    const float visible=smoothstep(.98f,1.02f,r)+step(r,.98f)*smoothstep(.97f,1.02f,s)*step(0.f,plan);
+    const float orbite=max(max(h.z,h.w),max(max(a.x,b.y),max(h.y,j.z)));
+    const float fil=exp(-38.f*abs(s-1.28f))+.33f*exp(-19.f*abs(s-1.37f));
+    const float perle=exp(-41.f*abs(s-1.28f))*pow(saturate(.5f+.5f*cos(phase*3.f)),22.f);
+    const float anneau=visible*orbite*(fil*(.55f+.32f*cos(phase))+1.65f*perle);
+    const float silhouette=smoothstep(.93f,1.01f,r)*(1.f-smoothstep(1.43f,1.59f,r));
+    const float arc=atan2(d.y,d.x+.0001f);
+    const float courant=sin(arc*9.f+2.f*sin(arc*4.f-t*4.f)+r*7.f-t*5.f);
+    const float braise=.5f+.5f*sin(arc*19.f+1.6f*courant-t*4.2f);
+    const float feu=flamme*silhouette*saturate((1.26f+.125f*courant+.139f*braise-r)*6.f);
+    const float turbine=turbo*silhouette*exp(-9.f*abs(r-1.14f))*(.52f+.48f*cos(arc*6.f-t*9.f));
+    const float3 rubis=mix(float3(1.f,.23f,.025f),float3(1.f,.83f,.21f),saturate((1.25f-r)*4.5f));
+    const float3 argent=mix(float3(.07f,.88f,1.f),float3(1.f,.53f,.12f),h.z);
+    const float3 irise=.58f+.42f*cos(phase+float3(0,2.1f,4.2f));
+    const float3 lueur=mix(argent,irise,j.z);
+    const float halo=exp(-11.f*abs(r-1.f))*silhouette*p.teinte.x;
+    const float3 lumiere=anneau*lueur+rubis*feu+float3(.15f,.79f,1.f)*turbine+mix(lueur,rubis,flamme)*(.42f*halo);
+    const float alpha=saturate(anneau+.64f*feu+.56f*turbine+.2f*halo);
+    if(alpha<.006f)discard_fragment();
+    return half4(half3(lumiere),half(alpha));
+}
+#endif
+#ifdef RICOCHEY_TRIP
+static float3 mb_tourne(float3 p, float a1, float a2){
+  float c1 = cos(a1);
+  float s1 = sin(a1);
+  float x = c1 * p.x + s1 * p.z;
+  float z = -s1 * p.x + c1 * p.z;
+  float c2 = cos(a2);
+  float s2 = sin(a2);
+  float y = c2 * p.y - s2 * z;
+  z = s2 * p.y + c2 * z;
+  return float3(x, y, z);
+}
+static float mb_fres(float3 n, float3 v){
+  float f = pow(1.0f - saturate(dot(n, v)), 3.0f);
+  return f * 0.85f + 0.15f;
+}
+static float mb_spec(float3 n, float3 v, float3 l, float pwr, float str){
+  float3 h = normalize(v + l);
+  return pow(saturate(dot(n, h)), pwr) * str;
+}
+static float3 mb_arc(float t){
+  return float3(0.5f + 0.5f * cos(6.28318f * (t + float3(0.0f, 0.66667f, 0.33333f))));
+}
+static float mb_fil(float x, float w){
+  return smoothstep(0.5f - w, 0.5f, abs(fract(x) - 0.5f));
+}
+static float mb_grille(float2 p, float w){
+  return max(mb_fil(p.x, w), mb_fil(p.y, w));
+}
+static float3 mb_bille(float3 chrome, float3 n, float3 V, float temps, float4 a, float4 b, float4 c, float4 d){
+  float total = a.x + a.y + a.z + a.w + b.x + b.y + b.z + b.w + c.x + c.y + c.z + c.w + d.x + d.y + d.z + d.w;
+  if(total < 0.001f){ return chrome; }
+  float3 pr = mb_tourne(n, temps * 0.35f, temps * 0.17f);
+  float3 pr2 = mb_tourne(n, -temps * 0.22f + 1.7f, temps * 0.11f);
+  float fres = mb_fres(n, V);
+  float ndv = saturate(dot(n, V));
+  float rim = pow(1.0f - ndv, 2.0f);
+  float3 L1 = normalize(float3(-0.55f, 0.75f, 0.65f));
+  float3 L2 = normalize(float3(0.80f, -0.25f, -0.55f));
+  float specA = mb_spec(n, V, L1, 42.0f, 1.0f);
+  float specB = mb_spec(n, V, L2, 90.0f, 1.0f);
+  float specFine = mb_spec(n, V, L1, 180.0f, 1.0f);
+  float specLarge = mb_spec(n, V, L1, 14.0f, 1.0f);
+  float2 uv1 = pr.xy * 3.1f + pr.z * 1.7f;
+  float2 uv2 = pr.xz * 3.4f + pr.y * 1.9f;
+  float nuage = tripNuage(uv1 * 0.7f + float2(temps * 0.12f, -temps * 0.07f));
+  float nuage2 = tripNuage(pr2.xz * 1.4f + float2(-temps * 0.09f, temps * 0.15f));
+  // Réserver de la marge à l'émission pour préserver les reflets du métal.
+  float3 base = chrome * (1.0f - .35f * saturate(total));
+  float3 add = float3(0.0f);
+  float ang = atan2(pr.x, pr.z);
+  float lobe = pow(0.5f + 0.5f * cos(3.0f * ang + temps * 0.4f), 2.0f);
+  float3 triCol = mb_arc(lobe * 0.33f + 0.08f);
+  base = mix(base, float3(0.55f, 0.85f, 1.0f), a.x * 0.18f);
+  add += float3(0.65f, 0.90f, 1.0f) * (specLarge * 1.2f + specA * 0.6f + fres * 0.35f) * a.x;
+  base = mix(base, float3(0.35f, 0.55f, 0.75f), a.y * 0.15f);
+  add += float3(0.85f, 0.97f, 1.10f) * specFine * 1.6f * a.y;
+  float hexagone=abs(fract(pr.y*3.0f+abs(fract(ang*1.91f)-.5f)*.65f)-.5f);
+  add += float3(.025f,.51f,1.1f)*a.x*(1.f-smoothstep(.02f,.06f,hexagone));
+  float etoile=pow(saturate(1.f-abs(sin(ang*4.f+pr.z*1.4f))),6.f);
+  add += float3(.08f,.96f,.52f)*a.y*(etoile+.38f*rim);
+  base = mix(base, triCol, a.z * lobe * 0.35f);
+  add += triCol * (specA * 0.9f + fres * 0.25f) * a.z * (0.4f + 0.6f * lobe);
+  float lave = tripNuage(uv1 * 1.4f + float2(temps * 0.28f, -temps * 0.18f));
+  float lave2 = tripNuage(uv2 * 1.6f + float2(-temps * 0.22f, temps * 0.24f));
+  float magma = smoothstep(0.38f, 0.78f, lave * 0.65f + nuage2 * 0.35f);
+  float veine = pow(1.0f - abs(2.0f * lave - 1.0f), 3.0f) * smoothstep(0.35f, 0.6f, nuage);
+  float bulle = mb_grille(uv1 * 2.2f + float2(temps * 0.15f, 0.0f), 0.08f) * smoothstep(0.45f, 0.70f, lave2);
+  float3 feuCol = mix(float3(0.55f, 0.03f, 0.0f), float3(1.35f, 0.28f, 0.02f), magma);
+  feuCol = mix(feuCol, float3(1.60f, 0.85f, 0.18f), smoothstep(0.65f, 0.92f, lave * 0.6f + lave2 * 0.4f));
+  feuCol = mix(feuCol, float3(2.20f, 1.60f, 0.55f), veine * 0.55f);
+  feuCol = float3(min(feuCol.r, 1.70f + 0.50f * veine), feuCol.g, feuCol.b);
+  base = mix(base, .24f*base + float3(.055f,.008f,.004f) + feuCol*(.47f*magma+.21f*veine), a.w);
+  add += feuCol * (fres * 0.55f + specLarge * 0.35f + veine * 0.60f + bulle * 0.50f) * a.w;
+  add += float3(1.00f, 0.45f, 0.08f) * bulle * a.w * 0.80f;
+  float net = mb_grille(uv1 * 1.8f, 0.12f) * 0.6f + mb_grille(uv2 * 1.8f, 0.12f) * 0.4f;
+  base = mix(base, float3(0.25f, 0.28f, 0.32f), b.x * 0.22f * (1.0f - net * 0.5f));
+  add += float3(1.10f, 0.85f, 0.45f) * net * (0.45f + specA * 0.7f) * b.x;
+  base = mix(base, float3(0.55f, 0.75f, 0.95f), b.y * 0.30f);
+  add += float3(0.70f, 0.88f, 1.10f) * (specLarge * 0.8f + fres * 0.45f) * b.y;
+  add += float3(0.40f, 0.60f, 0.80f) * nuage * b.y * 0.18f;
+  float stree = pow(0.5f + 0.5f * cos(pr.y * 18.0f + temps * 5.0f + pr.x * 3.0f), 3.0f);
+  base = mix(base, float3(1.0f, 0.35f, 0.08f), b.z * stree * 0.45f);
+  add += float3(1.50f, 0.55f, 0.12f) * stree * (0.5f + specA * 1.0f) * b.z;
+  float eclair=exp(-19.f*abs(pr.y-.24f*sin(ang*5.f+temps)));
+  base = mix(base, float3(.21f,.028f,.36f)*(.23f+.82f*(1.f-saturate(base)))+base.bgr*.36f, b.w);
+  add += float3(.88f,.12f,1.45f)*b.w*eclair;
+  add += float3(0.65f, 0.35f, 1.0f) * (rim * 0.8f + specA * 0.4f) * b.w;
+  float colleN = tripNuage(uv2 * 1.1f + float2(temps * 0.05f, 0.0f));
+  base = mix(base, mix(float3(0.45f, 0.22f, 0.05f), float3(0.85f, 0.55f, 0.15f), colleN), c.x * 0.45f);
+  add += float3(0.90f, 0.55f, 0.15f) * (specLarge * 0.9f + fres * 0.3f) * c.x;
+  float pole = pr.y * 0.5f + 0.5f;
+  float3 magCol = mix(float3(0.90f, 0.12f, 0.12f), float3(0.15f, 0.35f, 0.95f), pole);
+  float anneaux = pow(0.5f + 0.5f * cos(pr.y * 22.0f - temps * 1.2f), 3.0f);
+  base = mix(base, magCol, c.y * 0.28f * (0.4f + 0.6f * anneaux));
+  add += magCol * (anneaux * 0.7f + specB * 0.9f + fres * 0.2f) * c.y;
+  // Des pièces jointives découpées sur le métal et un biseau directionnel.
+  float2 puv = float2(ang*1.59154943f,pr.y*3.25f);
+  puv.x+=.5f*fract(floor(puv.y)*.5f)*2.f;
+  float2 pcell = floor(puv);
+  float joint = max(mb_fil(puv.x, 0.06f), mb_fil(puv.y, 0.06f));
+  float hPlaque = tripHash(pcell);
+  float3 titane = mix(float3(.014f,.022f,.036f),float3(.092f,.137f,.19f), hPlaque);
+  float2 distanceJoint=abs(fract(puv+.5f)-.5f);
+  float biseau=exp(-19.f*abs(min(distanceJoint.x,distanceJoint.y)-.09f));
+  float refletPlaque=pow(saturate(1.f-abs(pr.y+.16f*sin(ang*2.f)-.26f)),9.f);
+  titane+=float3(.34f,.45f,.61f)*refletPlaque*max(.12f,hPlaque)+float3(.17f,.21f,.25f)*biseau;
+  base = mix(base, titane+.22f*base, c.z);
+  base *= 1.0f - c.z * 0.15f + c.z * hPlaque * 0.20f;
+  float3 jointCol = mix(float3(1.38f, 0.37f, 0.028f), feuCol, a.w * magma * 0.75f);
+  add += jointCol * joint * (0.9f + specA * 1.2f) * c.z;
+  add += float3(0.90f, 0.97f, 1.05f) * specA * (0.35f + 0.65f * hPlaque) * c.z * 0.8f;
+  add += feuCol * (1.0f - joint) * a.w * magma * c.z * 0.35f;
+  float grav = pow(0.5f + 0.5f * cos(pr.y * 14.0f - temps * 0.8f), 2.0f);
+  base = mix(base, float3(0.28f, 0.16f, 0.38f), c.w * 0.35f);
+  add += float3(0.55f, 0.25f, 0.75f) * (grav * 0.4f + specLarge * 0.5f + fres * 0.25f) * c.w;
+  add += float3(0.35f, 0.20f, 0.12f) * nuage * c.w * 0.20f;
+  base = mix(base, float3(0.18f, 0.18f, 0.20f), d.x * (0.25f + 0.45f * nuage2));
+  add += float3(0.55f, 0.55f, 0.58f) * fres * 0.35f * d.x;
+  float2 facUV = uv2 * 2.4f;
+  float hFac = tripHash(floor(facUV));
+  float facSpec = mb_spec(n, V, normalize(L1 + float3(hFac - 0.5f, 0.30f, 0.20f)), 120.0f, 1.0f);
+  base = mix(base, mb_arc(hFac), d.y * 0.30f);
+  add += float3(1.10f, 1.10f, 1.15f) * step(0.82f, hFac) * (0.5f + facSpec * 1.4f) * d.y;
+  add += float3(0.90f, 0.90f, 0.90f) * mb_grille(facUV, 0.05f) * d.y * 0.25f;
+  float arcT = pr.y * 0.5f + 0.5f + ang * 0.08f + temps * 0.03f;
+  float3 arcCol = mb_arc(arcT);
+  base = mix(base, arcCol, d.z * (0.25f + 0.45f * fres));
+  add += arcCol * (fres * 0.6f + specA * 0.5f) * d.z;
+  float2 shardUV = float2(pr.x * 5.0f, pr.y * 3.0f - temps * 1.8f);
+  float shardCell = tripHash(floor(shardUV));
+  float goutte = smoothstep(0.85f, 0.95f, tripNuage(shardUV * float2(1.0f, 0.35f)));
+  base = mix(base, float3(0.70f, 0.90f, 1.10f), d.w * goutte * 0.35f);
+  add += float3(1.20f, 1.40f, 1.70f) * goutte * (0.6f + specB * 1.2f) * d.w;
+  add += float3(1.00f, 1.20f, 1.50f) * mb_fil(shardUV.x, 0.04f) * step(0.75f, shardCell) * 0.7f * d.w;
+  float comp = 1.0f / (1.0f + 0.32f * max(0.0f, total - 1.0f));
+  float3 res = base + add * comp * .76f;
+  res += float3(0.80f, 0.92f, 1.10f) * rim * (.14f * min(total, 1.0f));
+  float mmax = max(max(res.r, res.g), res.b);
+  res *= 1.0f / (1.0f + max(0.0f, mmax - 3.5f) * 0.18f);
+  return res;
+}
+#endif
 fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],constant Camera& c [[buffer(2)]],
     constant Reflet& environnement [[buffer(3)]],constant Lumiere& impact [[buffer(4)]],constant float4& plan [[buffer(5)]],constant ContactsSol& contacts [[buffer(6)]],constant float4& projectionSol [[buffer(7)]],constant TranseVolume& vision [[buffer(8)]],constant float4& glyphes [[buffer(9)]],
 #ifdef RICOCHEY_TRIP
@@ -1028,6 +1210,7 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     // L'œil du reflet du sol est sous le sol : le regard des trips part de là.
     float3 oeilTrip=c.oeil.xyz;
     if(plan.x>.5f)oeilTrip.y=2.f*plan.y-oeilTrip.y;
+    if(mat==26)return mb_couronne(v.monde,oeilTrip,p,trip.confort>.5f?0.f:trip.horloge);
     if(lieuQuitte){ // le ciel du vol quitté, là où le trip suivant n'est pas encore posé (Trip.metal)
         const float3 vers=v.monde-oeilTrip;const float loin=max(length(vers),1.f);
         const float4 q=tripQuitteCiel(vers/loin,loin,mat==23||mat==3?v.monde:v.repos,oeilTrip,mat==23?float2(462.f,260.f):c.monde.xy,mat==23,mat==3,trip);
@@ -1994,6 +2177,10 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
         // Enfer : la boule est la lanterne, dès que l'onde l'a dépassée.
         const float ici=trip.lanterne*trip.feu.x*saturate(tripNiveau(p.centre.xyz,c.oeil.z,trip,150.f).x);
         final=mix(final,enferBoule(final,n,normalize(oeilTrip-v.monde),trip),ici);
+    }
+    if(mat==4){
+        final=mb_bille(final,n,normalize(oeilTrip-v.monde),trip.confort>.5f?0.f:trip.horloge,
+            p.ouvertures[0].cadre,p.ouvertures[0].rotation,p.ouvertures[1].cadre,p.ouvertures[1].rotation);
     }
 #endif
     return half4(half3(final*alpha),half(alpha));

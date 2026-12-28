@@ -209,6 +209,10 @@ struct Etat {
     // Les murs qui s'ouvrent devant lui. cle : section × 64 + rang du mur + 1 ; but : combien de fois son ouverture grandit.
     struct Mur { std::uint64_t cle = 0; float age = 0, facteur = 1, but = kOuverture; bool touche = false; };
     std::vector<Mur> murs;
+    int tentatives = 0;
+    float verrouZ = 0.f;
+    bool verrou = false; // une cloison bloque encore l'accès à la prochaine rencontre
+    std::array<std::uint64_t,rencontre::kBoules> traversees{}; // événement du pas courant, avant un éventuel raccord
     std::vector<std::uint64_t> heurtes; // un impact compte une fois, même avant le franchissement
     float vitesse = kDepart.vitesse;
     struct Grappe {

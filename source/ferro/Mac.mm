@@ -4691,7 +4691,7 @@ struct PorteGPU {
 #endif
                 }
                 for(const auto& o:sceneJeu.objets)
-                    if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure)dessiner(o);
+                    if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure||int(o.pose.centre.w)==scene::CouronneTrip)dessiner(o);
                 if(montrerNavette)dessinerNavette(navetter01::Verriere);
 
             }

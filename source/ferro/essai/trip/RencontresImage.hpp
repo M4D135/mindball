@@ -31,7 +31,7 @@ inline int preparerCibles(const Rencontre& r, SceneVue& s, float x0, float y0, f
         t[size_t(i)] = {{x0 + c.x, y0 + c.y, z0 + c.z + (c.danger || c.renvoyee ? 0.f : (1.f - v) * 2600.f), float(c.genre)}, {c.lx, c.ly, c.lz, c.marge}, {c.a, c.b, c.c, c.d},
             {c.age, c.choc, c.mort < 0 ? -1.f : std::min(1.f, c.mort / std::max(.05f, c.finit)), c.tour * .01745329f}, {float(c.vies) / float(std::max(1, c.toutes)), graine, r.impacts[ordre[size_t(i)]].x, r.impacts[ordre[size_t(i)]].y}};
     }
-    if (r.fiche->salle && r.quoi != kButin) { // une salle d'arcade a son décor : une boîte qui couvre tout le couloir (decor, dans son fichier)
+    if (!r.duel && r.fiche->salle && r.quoi != kButin) { // une salle d'arcade a son décor : une boîte qui couvre tout le couloir (decor, dans son fichier)
         for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
         const float la = r.phase == Rencontre::Gagne ? 1.f - detail::lisse((r.depuis - 1.1f) / .9f) : v;
         t[0] = {{x0, y0, z0 + 170.f, 98.f}, {s.reglages[1] - 3.f, s.reglages[2] - 3.f, 770.f, 0}, {std::fmod(z0, 8192.f), float(r.points), float(r.fiche->but), r.p[0]}, {r.temps, 9, -1, 0}, {la, 0, 0, 0}}; ++n;

@@ -4,16 +4,19 @@ const Z_FACE: f32 = 820.0;
 const VX_MAX: f32 = 520.0;
 const VY_MAX: f32 = 340.0;
 
-fn h01(mut n: i64) -> f32 {
-    n = n.wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as i64);
-    n ^= n >> 33;
-    n = n.wrapping_mul(0xFF51_AFD7_ED56_C351u64 as i64);
-    n ^= n >> 33;
-    ((n as u64 & 0xFFFF_FFFF) as f32) / 4_294_967_295.0
+fn h01(n: i64) -> f32 {
+    let mut x = (n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xFF51_AFD7_ED56_C351);
+    x ^= x >> 33;
+    ((x & 0xFFFF_FFFF) as f32) / 4_294_967_295.0
 }
 
 fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
     v.clamp(lo, hi)
+}
+fn signe(v: f32) -> f32 {
+    if v < 0.0 { -1.0 } else { 1.0 }
 }
 
 fn miroir(mut p: f32, demi: f32) -> f32 {
@@ -29,21 +32,36 @@ fn miroir(mut p: f32, demi: f32) -> f32 {
     }
 }
 
+// vitesse, acceleration, erreur, demi-largeur, demi-hauteur
 fn style(id: i32) -> (f32, f32, f32, f32, f32) {
-    // vitesse, accélération, erreur, demi-largeur, demi-hauteur
     match id {
-        0 => (330.0, 1500.0, 28.0, 44.0, 36.0),
-        1 => (260.0, 1100.0, 48.0, 38.0, 32.0),
-        2 => (300.0, 1800.0, 55.0, 34.0, 28.0),
-        3 => (290.0, 1300.0, 22.0, 36.0, 30.0),
-        4 => (240.0, 900.0, 42.0, 40.0, 34.0),
-        5 => (190.0, 700.0, 52.0, 52.0, 44.0),
-        6 => (280.0, 1200.0, 62.0, 36.0, 30.0),
-        7 => (230.0, 1600.0, 48.0, 38.0, 32.0),
-        8 => (270.0, 1100.0, 38.0, 38.0, 32.0),
-        9 => (250.0, 1000.0, 45.0, 42.0, 36.0),
-        18 => (300.0, 1400.0, 65.0, 36.0, 30.0),
-        _ => (260.0, 1100.0, 45.0, 38.0, 32.0),
+        0 => (224.0, 1200.0, 38.0, 99.0, 64.0), // bouche : large, lente, centre
+        1 => (330.0, 1700.0, 34.0, 95.0, 62.0), // enceintes : battements pause/rattrapage
+        2 => (307.0, 1900.0, 45.0, 88.0, 58.0), // chat : bonds latéraux brefs
+        3 => (390.0, 2000.0, 16.0, 82.0, 54.0), // oeil : précise, étroite, rapide
+        4 => (230.0, 900.0, 38.0, 98.0, 66.0),  // chenille : serpenteur lent
+        5 => (190.0, 700.0, 44.0, 112.0, 76.0), // champignon : énorme, arcs lents
+        6 => (340.0, 1900.0, 40.0, 90.0, 60.0), // masques : feinte miroir puis vraie cible
+        7 => (360.0, 2400.0, 36.0, 92.0, 60.0), // mante : attend au centre, détente
+        8 => (340.0, 1800.0, 32.0, 100.0, 68.0), // raquette : miroir de la balle
+        9 => (280.0, 1200.0, 34.0, 104.0, 70.0), // médecin : défensive, resserre le centre
+        11 => (320.0, 1800.0, 28.0, 96.0, 64.0), // automate : pas quantifiés, un axe à la fois
+        18 => (300.0, 1500.0, 48.0, 86.0, 56.0), // bouc : erratique, lent malgré tout
+        _ => (260.0, 1100.0, 40.0, 92.0, 60.0),
+    }
+}
+
+fn caps(id: i32) -> (f32, f32) {
+    match id {
+        0 | 4 | 9 => (360.0, 230.0),
+        5 => (300.0, 190.0),
+        1 | 6 => (480.0, 300.0),
+        2 | 7 => (500.0, 320.0),
+        3 => (VX_MAX, VY_MAX),
+        8 => (460.0, 300.0),
+        11 => (440.0, 280.0),
+        18 => (480.0, 310.0),
+        _ => (420.0, 280.0),
     }
 }
 
@@ -58,14 +76,15 @@ pub(super) fn garde(
 ) -> [f32; 4] {
     let (vit_base, accel, err_base, demi_x, demi_y) = style(id);
     let rang_f = clamp(rang as f32, 0.0, 7.0);
-    let vitesse = clamp(vit_base + rang_f * 11.0, 0.0, 380.0);
-    let erreur = clamp(err_base - rang_f * 3.0, 12.0, 70.0);
-
+    // Après plusieurs parades, la garde récupère plus lentement.
+    // Les angles restent jouables, même contre le dernier adversaire.
+    let fatigue = (etat[7] * 0.16).min(0.78);
+    let vitesse = (vit_base + rang_f * 6.0) * (1.0 - fatigue);
+    let erreur = clamp(err_base - rang_f * 2.5, 18.0, 70.0);
     let mut cx = etat[0];
     let mut cy = etat[1];
     let mut vx = etat[2];
     let mut vy = etat[3];
-
     let mut tx = 0.0_f32;
     let mut ty = 0.0_f32;
     if balle.la && balle.vz > 0.0 {
@@ -73,7 +92,6 @@ pub(super) fn garde(
         if tt >= 0.0 {
             let mut px = miroir(balle.x + balle.vx * tt, cadre[0]);
             let mut py = miroir(balle.y + balle.vy * tt, cadre[1]);
-            // Anticipation imparfaite, tenue par intervalles de 0,5 s.
             let q = (t.max(0.0) * 2.0) as i32;
             let ex = (h01(id as i64 * 1_000_003 + rang as i64 * 9176 + q as i64 * 131) - 0.5)
                 * 2.0
@@ -83,78 +101,91 @@ pub(super) fn garde(
                 * erreur
                 * 0.7;
             match id {
+                0 => {
+                    px *= 0.9;
+                    py *= 0.9;
+                }
                 1 => {
-                    // Rythme : pauses puis rattrapages.
-                    let puls = (t * 1.4 * std::f32::consts::TAU).sin();
-                    if puls < -0.55 {
+                    if ((t * 2.0) as i32) % 2 == 0 {
                         px = cx;
                         py = cy;
                     }
-                }
+                } // pause sur la pulsation
                 2 => {
-                    // Bonds latéraux brefs.
-                    if ((t * 1.7) as i32) % 3 == 1 {
-                        px += 55.0 * (if q % 2 == 0 { 1.0 } else { -1.0 });
+                    if q % 3 == 1 {
+                        let d = if (q / 3) % 2 == 0 { 1.0 } else { -1.0 };
+                        px += 80.0 * d;
+                        py += 40.0 * d;
+                    } else {
+                        px = cx * 0.6 + px * 0.4;
+                        py = cy * 0.6 + py * 0.4;
                     }
                 }
                 4 => {
                     px += (t * 2.2).sin() * 34.0;
                     py += (t * 1.6).cos() * 22.0;
                 }
+                5 => {
+                    px = px * 0.7 + (t * 1.1).sin() * 26.0;
+                    py = py * 0.7 + (t * 0.9).cos() * 18.0;
+                }
                 6 => {
-                    // Feinte : cible miroir pendant un temps, puis vraie cible.
                     if q % 3 == 0 {
                         px = -px;
                         py = -py;
                     }
-                }
+                } // feinte miroir
                 7 => {
-                    // Attente puis détente.
-                    if ((t * 0.9) as i32) % 4 != 3 {
-                        px = cx * 0.6;
-                        py = cy * 0.6;
+                    if tt > 0.57 {
+                        px = cx * 0.5;
+                        py = cy * 0.5;
                     }
-                }
+                } // embuscade
                 8 => {
-                    // Miroir : symétrie imparfaite autour du centre.
-                    px = -px * 0.85 + balle.x * 0.15;
-                    py = -py * 0.85 + balle.y * 0.15;
+                    px = px * 0.28 + balle.x * 0.72;
+                    py = py * 0.28 + balle.y * 0.72;
                 }
                 9 => {
-                    // Défense : resserre vers le centre.
-                    px *= 0.82;
-                    py *= 0.82;
+                    px *= 0.75;
+                    py *= 0.75;
+                }
+                11 => {
+                    px = (px / 90.0).round() * 90.0;
+                    py = (py / 60.0).round() * 60.0;
+                    if q % 2 == 0 {
+                        py = cy;
+                    } else {
+                        px = cx;
+                    }
                 }
                 18 => {
-                    // Erratique, sans perdre toute lecture de la balle.
-                    px += (h01(id as i64 * 31 + q as i64 * 7) - 0.5) * 70.0;
-                    py += (h01(id as i64 * 37 + q as i64 * 11) - 0.5) * 50.0;
+                    px += (h01(id as i64 * 31 + q as i64 * 7) - 0.5) * 80.0;
+                    py += (h01(id as i64 * 37 + q as i64 * 11) - 0.5) * 60.0;
                 }
                 _ => {}
             }
-            px += ex;
-            py += ey;
-            tx = px;
-            ty = py;
+            tx = px + ex;
+            ty = py + ey;
         }
     } else if balle.la {
-        tx = balle.x * 0.35;
+        tx = balle.x * 0.35 + fatigue * cadre[0] * (t * 1.75).sin();
         ty = balle.y * 0.35;
     }
-
-    // Lissage : inertie perceptible, jamais de suivi parfait.
-    let k = clamp(dt * 3.2, 0.0, 1.0);
+    let ks = match id {
+        3 | 7 => 5.0,
+        11 => 4.5,
+        _ => 3.2,
+    };
+    let k = clamp(dt * ks, 0.0, 1.0);
     let sx = etat[4] + (tx - etat[4]) * k;
     let sy = etat[5] + (ty - etat[5]) * k;
     etat[4] = sx;
     etat[5] = sy;
-
     let dx = sx - cx;
     let dy = sy - cy;
     let dist = (dx * dx + dy * dy).sqrt();
-    let dead = 6.0_f32;
-    if dist > dead && dt > 0.0 {
-        let want = vitesse * clamp((dist - dead) / 18.0, 0.0, 1.0);
+    if dist > 6.0 && dt > 0.0 {
+        let want = vitesse * clamp((dist - 6.0) / 18.0, 0.0, 1.0);
         let dvx = (dx / dist) * want - vx;
         let dvy = (dy / dist) * want - vy;
         let max_dv = accel * dt;
@@ -171,16 +202,13 @@ pub(super) fn garde(
         vx *= 1.0 - clamp(dt * 6.0, 0.0, 1.0);
         vy *= 1.0 - clamp(dt * 6.0, 0.0, 1.0);
     }
-    cx += vx * dt;
-    cy += vy * dt;
-    cx = clamp(cx, -cadre[0] + demi_x, cadre[0] - demi_x);
-    cy = clamp(cy, -cadre[1] + demi_y, cadre[1] - demi_y);
+    cx = clamp(cx + vx * dt, -cadre[0] + demi_x, cadre[0] - demi_x);
+    cy = clamp(cy + vy * dt, -cadre[1] + demi_y, cadre[1] - demi_y);
     etat[0] = cx;
     etat[1] = cy;
     etat[2] = vx;
     etat[3] = vy;
     etat[6] = t;
-    etat[7] = 0.0;
     [cx, cy, demi_x, demi_y]
 }
 
@@ -193,97 +221,110 @@ pub(super) fn retour(
     cadre: [f32; 2],
     decentre: [f32; 2],
 ) -> [f32; 2] {
-    let t = (b.z.max(780.0) / b.vz.abs().max(1.0)).clamp(0.25, 2.0);
+    let t = clamp(820.0 / b.vz.abs().max(1.0), 0.6, 1.0);
     let ox = clamp(decentre[0], -1.0, 1.0) * 24.0;
     let oy = clamp(decentre[1], -1.0, 1.0) * 18.0;
-    let (mut tx, mut ty);
     let seed = h01(id as i64 * 1_000_003 + rang as i64 * 9176 + numero as i64 * 131);
-
+    let (cx, cy) = caps(id);
     if numero <= 0 {
-        // Premier retour : aile éloignée du centre.
         let cote = if seed < 0.5 { -1.0 } else { 1.0 };
-        tx = cote * cadre[0] * (0.62 + seed * 0.12);
-        ty = if !(0.25..0.75).contains(&seed) {
-            cadre[1] * 0.45
+        let tx = cote * cadre[0] * (0.64 + seed * 0.10) - ox;
+        let ty = (if seed < 0.5 {
+            cadre[1] * 0.5
         } else {
-            -cadre[1] * 0.45
-        };
-    } else {
-        // Croisés alternés, rythme variable.
-        let cote = if numero % 2 == 0 { 1.0 } else { -1.0 } * if seed < 0.35 { -1.0 } else { 1.0 };
-        let lat = 0.38 + seed * 0.30;
-        tx = cote * cadre[0] * lat;
-        ty = if numero % 4 >= 2 {
-            cadre[1] * 0.48
-        } else {
-            -cadre[1] * 0.48
-        };
-        match id {
-            1 => {
-                // Dub : alternance de tempo latéral.
-                if numero % 2 == 0 {
-                    tx *= 0.55;
-                } else {
-                    tx *= 1.35;
-                }
-            }
-            2 => {
-                if numero % 3 == 0 {
-                    tx += 70.0 * cote;
-                    ty *= 0.4;
-                }
-            }
-            3 => {
-                tx = cote * cadre[0] * 0.52;
-                ty = cadre[1] * (if numero % 2 == 0 { 0.55 } else { -0.55 });
-            }
-            4 => {
-                tx += (seed - 0.5) * 110.0;
-                ty += ((seed * 3.0).fract() - 0.5) * 70.0;
-            }
-            5 => {
-                tx *= 0.62;
-                ty *= 0.62;
-            }
-            6 => {
-                // Feinte : coup lent vers un côté, puis coup franc inverse.
-                if numero % 3 == 0 {
-                    tx *= 0.45;
-                    ty *= 0.3;
-                } else {
-                    tx = -tx;
-                }
-            }
-            7 => {
-                if numero % 3 == 1 {
-                    tx *= 1.45;
-                    ty *= 0.75;
-                }
-            }
-            8 => {
-                tx = -v.x * 0.9 + tx * 0.38;
-                ty = -v.y * 0.9 + ty * 0.38;
-            }
-            9 => {
-                tx *= 0.70;
-                ty *= 0.70;
-            }
-            18 => {
-                tx += (h01(numero as i64 * 97 + id as i64) - 0.5) * 160.0;
-                ty += (h01(numero as i64 * 113 + id as i64 * 3) - 0.5) * 90.0;
-            }
-            _ => {}
-        }
-        // Quelques rebonds : viser au-delà d'un mur, puis loi du miroir.
-        if numero % 5 == 3 || (id == 0 && numero % 4 == 2) {
-            tx = tx.signum() * (cadre[0] + 45.0 + seed * 60.0);
-        }
-        if numero % 7 == 5 {
-            ty = ty.signum() * (cadre[1] + 35.0 + seed * 40.0);
-        }
+            -cadre[1] * 0.5
+        }) - oy;
+        return [
+            clamp((tx - b.x) / t, -cx, cx),
+            clamp((ty - b.y) / t, -cy, cy),
+        ];
     }
-
-    // Écart de contact : léger, sans annuler la lecture du coup.
+    let side = if numero % 2 == 0 { 1.0 } else { -1.0 };
+    let up = if (numero / 2) % 2 == 0 { 1.0 } else { -1.0 };
+    let mut tx = side * cadre[0] * 0.58;
+    let mut ty = up * cadre[1] * 0.55;
+    match id {
+        0 => {
+            tx *= 0.88;
+            ty *= 0.45;
+        } // lob lent central
+        1 => {
+            if numero % 2 == 0 {
+                tx *= 0.5;
+                ty *= 0.5;
+            } else {
+                tx *= 1.15;
+                ty *= 0.8;
+            }
+        } // tempo doux puis fort
+        2 => {
+            if numero % 3 == 1 {
+                tx = -side * cadre[0] * 0.95;
+                ty = up * cadre[1] * 0.9;
+            } else {
+                tx *= 0.75;
+                ty *= 0.6;
+            }
+        } // bond inverse
+        3 => {
+            tx = side * cadre[0] * 0.92;
+            ty = up * cadre[1] * 0.92;
+        } // coins precis
+        4 => {
+            tx = cadre[0] * (numero as f32).sin() * 0.45;
+            ty = cadre[1] * (numero as f32).cos() * 0.45;
+        } // serpenteur
+        5 => {
+            tx *= 0.45;
+            ty *= 0.4;
+        } // lent, laisse le temps
+        6 => {
+            if numero % 3 == 0 {
+                tx *= 0.87;
+                ty *= 0.3;
+            } else {
+                tx = -tx * 1.15;
+                ty = -ty * 1.1;
+            }
+        } // appeau puis croise
+        7 => {
+            if numero % 3 != 2 {
+                tx *= 0.87;
+                ty *= 0.73;
+            } else {
+                tx = side * cadre[0];
+                ty = up * cadre[1] * 0.95;
+            }
+        } // attente puis frappe
+        8 => {
+            tx = -v.x * 0.85 + side * cadre[0] * 0.58;
+            ty = -v.y * 0.85 + up * cadre[1] * 0.56;
+        } // miroir de la vitre
+        9 => {
+            tx *= 0.5;
+            ty *= 0.45;
+        } // defensif
+        11 => {
+            let g = numero % 4;
+            tx = side * cadre[0] * (if g == 1 { 0.9 } else { 0.45 });
+            ty = up * cadre[1] * (if g == 2 { 0.9 } else { 0.45 });
+        } // grille pas a pas
+        18 => {
+            tx += (h01(numero as i64 * 97 + id as i64) - 0.5) * 180.0;
+            ty += (h01(numero as i64 * 113 + id as i64 * 3) - 0.5) * 100.0;
+        }
+        _ => {}
+    }
+    if numero % 5 == 3
+        || (id == 3 && numero % 4 == 2)
+        || (id == 2 && numero % 3 == 1)
+        || (id == 11 && numero % 4 == 3)
+    {
+        tx = signe(tx) * (cadre[0] + 50.0 + seed * 50.0); // rebond latéral calculé
+    }
+    if numero % 7 == 5 || (id == 3 && numero % 4 == 3) {
+        ty = signe(ty) * (cadre[1] + 40.0 + seed * 35.0); // rebond haut/bas calculé
+    }
     tx -= ox;
     ty -= oy;
     let mut vx = (tx - b.x) / t;
@@ -294,7 +335,7 @@ pub(super) fn retour(
     if !vy.is_finite() {
         vy = 0.0;
     }
-    [clamp(vx, -VX_MAX, VX_MAX), clamp(vy, -VY_MAX, VY_MAX)]
+    [clamp(vx, -cx, cx), clamp(vy, -cy, cy)]
 }
 
 #[cfg(test)]
@@ -313,42 +354,67 @@ mod tests {
             feu: false,
         }
     }
+    fn vitre() -> Vitre {
+        Vitre {
+            x: 0.0,
+            y: 0.0,
+            demi: 38.0,
+        }
+    }
 
     #[test]
-    fn garde_reste_dans_le_cadre() {
+    fn garde_reste_dans_le_cadre_et_large() {
+        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 18] {
+            let mut etat = [0.0; 8];
+            let mut r = [0.0; 4];
+            for i in 0..60 {
+                let bb = Boule {
+                    x: 80.0 * (i as f32 % 3.0 - 1.0),
+                    ..balle()
+                };
+                r = garde(
+                    id,
+                    0,
+                    i as f32 * 0.016,
+                    0.016,
+                    &bb,
+                    [350.0, 220.0],
+                    &mut etat,
+                );
+            }
+            assert!(r[0].abs() <= 350.0 - r[2] + 0.001, "id {id}");
+            assert!(r[1].abs() <= 220.0 - r[3] + 0.001, "id {id}");
+            assert!(r[2] >= 82.0 && r[3] >= 54.0, "id {id}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn garde_mobile() {
         let mut etat = [0.0; 8];
-        let b = balle();
+        let bb = Boule {
+            x: 200.0,
+            z: 700.0,
+            ..balle()
+        };
         let mut r = [0.0; 4];
-        for i in 0..60 {
-            let bb = Boule {
-                x: 80.0 * (i as f32 % 3.0 - 1.0),
-                ..b
-            };
+        for i in 0..30 {
             r = garde(
-                3,
+                7,
                 0,
                 i as f32 * 0.016,
                 0.016,
                 &bb,
-                [422.0, 220.0],
+                [350.0, 220.0],
                 &mut etat,
             );
         }
-        assert!(r[0].abs() <= 422.0 - r[2] + 0.001);
-        assert!(r[1].abs() <= 220.0 - r[3] + 0.001);
-        assert!(r[2] > 0.0 && r[3] > 0.0);
+        assert!(r[0].abs() > 10.0 || r[1].abs() > 10.0, "{r:?}");
     }
 
     #[test]
     fn premier_retour_vise_une_aile() {
-        let b = balle();
-        let v = Vitre {
-            x: 0.0,
-            y: 0.0,
-            demi: 38.0,
-        };
-        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 18] {
-            let r = retour(id, 0, 0, &b, &v, [422.0, 220.0], [0.0, 0.0]);
+        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 18] {
+            let r = retour(id, 0, 0, &balle(), &vitre(), [422.0, 220.0], [0.0, 0.0]);
             assert!(r[0].abs() >= 180.0, "id {id}: {r:?}");
             assert!(r[0].abs() <= VX_MAX && r[1].abs() <= VY_MAX);
         }
@@ -356,15 +422,9 @@ mod tests {
 
     #[test]
     fn retours_limites_et_deterministes() {
-        let b = balle();
-        let v = Vitre {
-            x: 0.0,
-            y: 0.0,
-            demi: 38.0,
-        };
         for n in 0..40 {
-            let a = retour(18, 7, n, &b, &v, [422.0, 220.0], [0.5, -0.5]);
-            let c = retour(18, 7, n, &b, &v, [422.0, 220.0], [0.5, -0.5]);
+            let a = retour(18, 7, n, &balle(), &vitre(), [422.0, 220.0], [0.5, -0.5]);
+            let c = retour(18, 7, n, &balle(), &vitre(), [422.0, 220.0], [0.5, -0.5]);
             assert_eq!(a, c);
             assert!(a[0].abs() <= VX_MAX && a[1].abs() <= VY_MAX);
         }
@@ -372,17 +432,25 @@ mod tests {
 
     #[test]
     fn styles_distincts() {
-        let b = balle();
-        let v = Vitre {
-            x: 0.0,
-            y: 0.0,
-            demi: 38.0,
-        };
         let mut vus = Vec::new();
-        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 18] {
-            let r = [1, 2, 3, 4, 5].map(|n| retour(id, 0, n, &b, &v, [422.0, 220.0], [0.0, 0.0]));
+        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 18] {
+            let r = [1, 2, 3, 4, 5]
+                .map(|n| retour(id, 0, n, &balle(), &vitre(), [422.0, 220.0], [0.0, 0.0]));
             assert!(!vus.contains(&r), "doublon {id}: {r:?}");
             vus.push(r);
         }
+    }
+
+    #[test]
+    fn retours_alternent_cotes_et_mur() {
+        let s: Vec<[f32; 2]> = (1..=4)
+            .map(|n| retour(0, 0, n, &balle(), &vitre(), [422.0, 220.0], [0.0, 0.0]))
+            .collect();
+        assert!(
+            s[0][0] < 0.0 && s[1][0] > 0.0 && s[2][0] < 0.0 && s[3][0] > 0.0,
+            "{s:?}"
+        );
+        assert!(retour(0, 0, 3, &balle(), &vitre(), [422.0, 220.0], [0.0, 0.0])[0] <= -300.0); // mur latéral
+        assert!(retour(3, 0, 1, &balle(), &vitre(), [422.0, 220.0], [0.0, 0.0])[0].abs() >= 400.0); // oeil coin
     }
 }

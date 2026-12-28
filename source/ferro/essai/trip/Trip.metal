@@ -594,7 +594,7 @@ static float3 tripAppel(float3 c,float bord,float3 monde,constant TripU& t){
     const float sillon=exp(-d*d/900.f)*max(.88f*froid*saturate(1.3f*cote),.60f*passe);
     const float fil=.85f*exp(-d*d/52.f)+.11f*exp(-d/20.f);
     return c*(1.f-sillon)+float3(.44f,.74f,1.f)*(froid*cote*fil*(1.f-passe))+
-           float3(.62f,.86f,1.f)*(passe*(exp(-d*d/26.f)+.20f*exp(-d/18.f)));
+           float3(.18f,1.f,.68f)*(passe*(1.55f*exp(-d*d/68.f)+.45f*exp(-d/40.f)));
 }
 // Toute surface du couloir passe ici. teinte : la couleur du jeu, éclairée, avant sa
 // brume (air, brume). Au niveau 0 et sans pénombre, rend exactement l'image du jeu.

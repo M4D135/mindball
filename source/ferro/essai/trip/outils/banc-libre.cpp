@@ -91,6 +91,60 @@ bool obstacleChose(){
     return true;
 }
 
+// Accélération tenue, mur plein face à la balle. Rater plusieurs fois
+// ne déplace ni le mur ni la limite de la vitre. Une traversée les libère.
+bool verrou(bool multiple){
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    trip::recommencer(trip::courant());
+    jeu.fenetre(1440,900);
+    jeu.viderCouloirTrip();
+    jeu.Trip.attente=jeu.Trip.prochainAnneau=60.f;
+    auto& section=jeu.LevelPack.Stage(jeu.CurrentStageIndex);
+    section.Span=12000;
+    mur(section,1500,200);
+    jeu.ResetGateTraversalState();
+    auto& s=jeu.Simulation.etatEssai();
+    s.bBallStuck=s.bServiceDiffere=false;
+    s.Ball=s.BallVelocity=s.BallSpin=FVector2D::ZeroVector;
+    s.BallDepth=1;s.BallDepthVelocity=jeutrip::kDepart.vitesse;
+    FRicocheyInputFrame in{};
+    in.bAdvance=in.bBoost=in.bPaddleAbsolute=true;
+    int rebonds=0;
+    for(int i=0;i<720;++i){
+        jeu.pas(in);
+        for(auto& c:jeu.contactsVisuels())if(c.genre==ContactVisuel::Porte)++rebonds;
+        VERIFIER(jeu.Trip.murs.empty()&&section.Gates[0].Holes[0].Width==180);
+        VERIFIER(s.Travel<=830.001);
+    }
+    const auto halte=s.Travel;
+    VERIFIER(rebonds>=2&&proche(halte,830.)&&s.Speed==0.f);
+    const FVector2D axe{200./(jeu.monde().X-rayon),0};
+    s.Ball=multiple?FVector2D::ZeroVector:axe;
+    s.BallDepth=1;s.BallDepthVelocity=jeutrip::kDepart.vitesse;
+    s.BallVelocity=s.BallSpin=FVector2D::ZeroVector;
+    jeu.ResetGateTraversalState();
+    if(multiple){
+        FRicocheySimExtraBall extra;
+        extra.Ball=axe;extra.BallDepth=1;extra.BallDepthVelocity=jeutrip::kDepart.vitesse;
+        s.ExtraBalls.Add(extra);s.ExtraBalls.Add(extra);
+    }
+    int paiements=0;
+    for(int i=0;i<130;++i){
+        jeu.pas(in);
+        for(auto& e:jeu.evenements())if(e.Type==ERicocheySimEvent::GatePass)++paiements;
+        if(!paiements)VERIFIER(proche(s.Travel,halte));
+        if(jeu.Trip.passage==0.f){
+            const auto profondeur=multiple?s.ExtraBalls[0].BallDepth:s.BallDepth;
+            VERIFIER(profondeur+halte>=1500+80+rayon);
+        }
+    }
+    VERIFIER(paiements==1&&jeu.Trip.murs.size()==1&&s.Travel>halte+30.);
+    std::printf("Mur, %d rebonds à vide, arrêt à %.1f, %d passage payé, reprise à %.1f%s\n",
+        rebonds,halte,paiements,s.Travel,multiple?" (deux autres billes simultanées)":"");
+    return true;
+}
+
 enum class Trajet { Vide, Mur, Percee, Aide };
 bool tir(Trajet trajet, bool avance) {
     Partie jeu{ERicocheyBareme::Ferro};
@@ -106,7 +160,7 @@ bool tir(Trajet trajet, bool avance) {
     if (trajet == Trajet::Mur) mur(section, face, 200);
     if (trajet == Trajet::Aide) {
         mur(section, face, 0);
-        // Une ouverture de secours déjà engagée ne compte pas comme un tir.
+        // Une ouverture déjà engagée ne compte pas comme un tir.
         jeu.Trip.murs.push_back({jeu.PositionInfini*64ULL+1ULL,.45f,1.f,1.f,false});
     }
     if (percee) {
@@ -425,6 +479,8 @@ int main() {
     bon &= tir(Trajet::Percee, false);
     bon &= tir(Trajet::Aide, false);
     bon &= obstacleChose();
+    bon &= verrou(false);
+    bon &= verrou(true);
     for (bool oui : {false, true}) { bon &= multiballe(oui); bon &= atterrissage(oui); }
     bon &= sortiesSimultanees();
     bon &= coffre();

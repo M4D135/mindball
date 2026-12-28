@@ -115,8 +115,39 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     const float reste=imagetrip::resteVitre(tr);
     // Lancée, son cadre garde sa couleur mais ne s'écarte plus de la lumière de ce qu'il recouvre (Jeu.metal, cadreVif).
     const float lancee=std::clamp((t.vive-kLancee)/(1.f-kLancee),0.f,1.f),retenue=lancee*lancee*(3.f-2.f*lancee);
-    for(auto& o:sc.objets){
+    // Les seize intensités occupent les deux découpes inutilisées du chrome.
+    // Les effets instantanés suivent les billes en jeu ou le ramassage.
+    const auto& aventure=t.aventure;
+    auto forces=aventure.bonus.loots;
+    for(auto& f:forces)f=std::clamp(f*2.f,0.f,1.f);
+    if(!e.ExtraBalls.IsEmpty())forces[bonus::Triple]=1.f;
+    if(aventure.reglages.feu)forces[bonus::Feu]=std::max(forces[bonus::Feu],.48f);
+    if(aventure.message.sorte==Aventure::Trouve&&aventure.message.quoi==bonus::Pluie)
+        forces[bonus::Pluie]=std::max(forces[bonus::Pluie],std::clamp((1.8f-aventure.message.age)*2.f,0.f,1.f));
+    const float force=*std::max_element(forces.begin(),forces.end());
+    const auto quatre=[&](int i){return V{forces[i],forces[i+1],forces[i+2],forces[i+3]};};
+    const auto nombre=sc.objets.size();
+    for(size_t i=0;i<nombre;++i){
+        auto& o=sc.objets[i];
         const int m=int(o.pose.centre.w);
+        if(m==Chrome&&force>0.f){
+            auto& p=o.pose;
+            p.ouvertures[0]={quatre(0),quatre(4)};
+            p.ouvertures[1]={quatre(8),quatre(12)};
+            // Le noyau conserve le gabarit du labyrinthe. L'armure compte
+            // pour les contacts en arène, avec le même fondu que le bonus.
+            const float diametre=p.taille.x*(1.f+.75f*forces[bonus::GrosseBoule]);
+            p.taille.x=p.taille.y=p.taille.z=diametre;
+            if(p.centre.z>=e.Travel&&!t.abri){
+                auto coque=o;
+                const float d=diametre*1.62f;
+                coque.pose.centre.w=CouronneTrip;
+                coque.pose.taille={d,d,d,0};
+                coque.pose.teinte={force,0,0,.99f};
+                sc.objets.push_back(coque);
+            }
+            continue;
+        }
         if(m!=Cadre&&m!=Verre)continue;
         o.pose.teinte.w*=reste;
         if(m==Cadre&&retenue>0.f){o.pose.matiere={retenue,kEcartVif,0,0};o.pose.teinte.w=std::min(o.pose.teinte.w,.9999f);}
@@ -324,9 +355,15 @@ inline void cloisons(Tampon& t,const scene::Scene& sc,const jeutrip::Etat& jeu){
         const bool rond=h.Shape=="round",losange=h.Shape=="losange"||h.Shape=="diamond";
         t.cloison[i][0]=h.X;t.cloison[i][1]=h.Y;t.cloison[i][2]=p.centre.z;t.cloison[i][3]=losange?2.f:rond?1.f:0.f;
         t.baie[i][0]=.5f*h.Width;t.baie[i][1]=.5f*h.Height;t.baie[i][2]=g.epaisseur;
-        if(std::abs(p.centre.z-jeu.appelZ)<20.f){
-            const float signe=i==0?1.f:-1.f; // le signe dit laquelle des deux
-            t.feu[3]=t.u.confort>.5f?0.f:signe*jeutrip::eclatPassage(jeu); // Confort : il s'éteint, sans éclat
+        // Un seul repère. La confirmation verte précède la cible suivante.
+        const float signe=i==0?1.f:-1.f;
+        if(jeu.verrou&&std::abs(p.centre.z-jeu.verrouZ)<1.f&&std::abs(t.feu[3])<.002f){
+            const bool dedans=t.boule[3]>0.f&&t.boule[2]>p.centre.z-t.boule[3];
+            t.feu[dedans?2:1]=signe*.85f;
+        }
+        if(std::abs(p.centre.z-jeu.appelZ)<1.f&&jeutrip::eclatPassage(jeu)>.002f){
+            t.feu[1]=t.feu[2]=0.f;
+            t.feu[3]=signe*jeutrip::eclatPassage(jeu)*(t.u.confort>.5f?.28f:1.f);
         }
     }
 }

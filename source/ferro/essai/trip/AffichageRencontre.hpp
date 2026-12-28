@@ -13,12 +13,57 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     const auto& b=a.boss;
     if(b.active()&&b.fiche&&b.phase!=R::Arrive){
         const float k=b.phase==R::Joue?std::min(1.f,b.depuis/.4f):std::max(0.f,1.f-b.depuis/.8f),y=portrait?74.f:20.f,L=portrait?200.f:270.f,x=(w-L)*.5f;
-        const float part=b.fiche->but>0?std::clamp(float(b.points)/float(b.fiche->but),0.f,1.f):b.vie();
-        c.capsule(x-2,y+19,L+4,11,{0,0,.02f,.55f*k});
-        if(part>.004f)c.capsule(x,y+21,std::max(7.f,L*part),7,{accent.R,accent.G,accent.B,.95f*k});
-        const int reste=std::max(0,b.fiche->blessures+b.aide-b.blessures); // les coups qu'il peut encore prendre
-        if(b.fiche->blessures<9&&k>.5f)for(int i=0;i<reste;++i)DrawChromeOrb(c,x+L+16+i*13.f,y+24.5f,4.6f,true);
-        if(b.phase==R::Joue&&b.reste<10.f)c.Centered(0,y+32,w,18,FString::Printf("%d",int(std::ceil(b.reste))),portrait?12:13,{Ink.R,Ink.G,Ink.B,.85f},true);
+        if(b.duel){
+            // Le score lit les mêmes compteurs que les collisions du fond et les ratés.
+            const auto& fond=b.cibles[rencontre::kCibles-2];
+            const int pour=std::max(0,fond.toutes-fond.vies),contre=b.blessures;
+            const int but=std::max(1,fond.toutes),limite=but+b.aide;
+            const float milieu=w*.5f;
+            const auto bleu=FLinearColor{.28f,.95f,1.f,k};
+            const auto orage=FLinearColor{1.f,.53f,.21f,k};
+            c.capsule(milieu-111,y,222,34,{.008f,.018f,.05f,.89f*k});
+            c.Centered(milieu-102,y,53,33,traduction("TOI","YOU","TÚ"),12,bleu,true);
+            c.Centered(milieu+49,y,53,33,traduction("RIVAL","RIVAL","RIVAL"),12,orage,true);
+            c.Centered(milieu-43,y-1,36,32,FString::Printf("%d",pour),21,bleu,true);
+            c.Centered(milieu+7,y-1,36,32,FString::Printf("%d",contre),21,orage,true);
+            c.capsule(milieu-1,y+10,2,14,{.6f,.68f,.84f,k*.62f});
+            const auto repere=[&](float origine,int score,int total,FLinearColor ton){
+                const float pas=45.f/std::max(total,1);
+                for(int i=0;i<total;++i){
+                    ton.A=k*(i<score?1.f:.25f);
+                    c.capsule(origine+pas*i,y+26,std::max(2.f,pas-2.f),2.6f,ton);
+                }
+            };
+            repere(milieu-98,pour,but,bleu);
+            repere(milieu+53,contre,limite,orage);
+        }else{
+            const float part=b.fiche->but>0?std::clamp(float(b.points)/float(b.fiche->but),0.f,1.f):b.vie();
+            c.capsule(x-2,y+19,L+4,11,{0,0,.02f,.55f*k});
+            if(part>.004f)c.capsule(x,y+21,std::max(7.f,L*part),7,{accent.R,accent.G,accent.B,.95f*k});
+            const int reste=std::max(0,b.fiche->blessures+b.aide-b.blessures); // les coups qu'il peut encore prendre
+            if(b.fiche->blessures<9&&k>.5f)for(int i=0;i<reste;++i)DrawChromeOrb(c,x+L+16+i*13.f,y+24.5f,4.6f,true);
+            if(b.phase==R::Joue&&b.reste<10.f)c.Centered(0,y+32,w,18,FString::Printf("%d",int(std::ceil(b.reste))),portrait?12:13,{Ink.R,Ink.G,Ink.B,.85f},true);
+        }
+    }
+    // La spécialité accompagne le premier service, sans masquer l'arrivée.
+    if(b.duel&&b.phase==R::Joue&&b.depuis<1.6f){
+        const char* conseil="";
+        switch(b.quoi){
+            case 0: conseil=traduction("GARDE LARGE","WIDE GUARD","DEFENSA AMPLIA");break;
+            case 1: conseil=traduction("RYTHME ALTERNÉ","CHANGING TEMPO","RITMO ALTERNO");break;
+            case 2: conseil=traduction("BONDS LATÉRAUX","SIDE LEAPS","SALTOS LATERALES");break;
+            case 3: conseil=traduction("TIRS EN COIN","CORNER SHOTS","TIROS A LA ESQUINA");break;
+            case 4: conseil=traduction("RETOURS EN ZIGZAG","ZIGZAG RETURNS","TIROS EN ZIGZAG");break;
+            case 5: conseil=traduction("GARDE LENTE","SLOW GUARD","DEFENSA LENTA");break;
+            case 6: conseil=traduction("FEINTES CROISÉES","CROSSCOURT FEINTS","FINTAS CRUZADAS");break;
+            case 7: conseil=traduction("DÉTENTE TARDIVE","LATE LUNGE","SALTO TARDÍO");break;
+            case 8: conseil=traduction("TIRS À CONTRE-PIED","WRONG-FOOT SHOTS","A CONTRAPIÉ");break;
+            case 9: conseil=traduction("DÉFENSE CENTRALE","CENTRE DEFENCE","DEFENSA CENTRAL");break;
+            case 11: conseil=traduction("UN AXE À LA FOIS","ONE AXIS AT A TIME","UN EJE A LA VEZ");break;
+            case 18: conseil=traduction("ANGLES IMPRÉVISIBLES","WILD ANGLES","ÁNGULOS IMPREVISIBLES");break;
+        }
+        const float k=fondu(b.depuis,.12f,1.08f,.40f);
+        lisible(h*.77f,22,conseil,portrait?12:15,{.93f,.97f,1.f,k},true);
     }
     // Deux charmes : un seul se garde.
     if(a.choix>=0.f&&a.offre[0]>=0){

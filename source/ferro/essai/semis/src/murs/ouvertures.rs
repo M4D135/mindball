@@ -34,13 +34,6 @@ pub struct Mur {
     pub touche: bool,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct Limites {
-    pub profondeur: f64,
-    pub seuil: f32,
-}
-
 const _: () = assert!(std::mem::size_of::<Echelle>() == 12);
 const _: () = assert!(std::mem::offset_of!(Echelle, trou) == 0);
 const _: () = assert!(std::mem::offset_of!(Echelle, obstacle) == 4);
@@ -62,8 +55,6 @@ const _: () = assert!(std::mem::offset_of!(Mur, facteur) == 12);
 const _: () = assert!(std::mem::offset_of!(Mur, but) == 16);
 const _: () = assert!(std::mem::offset_of!(Mur, touche) == 20);
 
-const _: () = assert!(std::mem::size_of::<Limites>() == 16);
-const _: () = assert!(std::mem::offset_of!(Limites, seuil) == 8);
 
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_murs_envol(ouverture: &mut f32, dt: f32) -> Echelle {
@@ -151,35 +142,9 @@ pub extern "C" fn trip_mur_etape(mu: &mut Mur, distance: f32, dt: f32) -> f32 {
     k
 }
 
-/// Sans bille libre, aucune cloison ne peut déjà se trouver derrière elle.
-/// On ne transporte entre le moteur et Rust que les deux seuils du pas.
-#[unsafe(no_mangle)]
-pub extern "C" fn trip_murs_limites(profondeur: f64, vitesse: f32, libre: bool) -> Limites {
-    // Garder le labyrinthe même pendant un sprint. Le dernier dégagement
-    // est asservi à la distance restante à la vitre (125 cm).
-    let seuil = (0.32 * vitesse).clamp(K_OUVRE_PRES, 475.0);
-    Limites {
-        profondeur: if libre { profondeur } else { f64::NEG_INFINITY },
-        seuil,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn ouverture_au_sprint_et_sortie_avec_bille_libre() {
-        let a = trip_murs_limites(550.0, 0.0, false);
-        assert!(a.profondeur < 0.);
-        assert_eq!(a.seuil, 380.);
-        let b = trip_murs_limites(550., 1250., true);
-        assert_eq!(b.profondeur, 550.);
-        assert_eq!(b.seuil, 400.);
-        let c = trip_murs_limites(551., 1250.0_f32.next_up(), true);
-        assert!(c.seuil < 401.);
-        assert_eq!(trip_murs_limites(550., 3200., true).seuil, 475.);
-        assert!(c.profondeur > 550.);
-    }
     #[test]
     fn acceleration_collee() {
         let mut mur = Mur {

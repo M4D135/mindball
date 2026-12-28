@@ -7,7 +7,7 @@ namespace secret {
 enum Quoi { Tilt, Code, Quatre, Bloc, MainDor, Zen, kSecrets };
 struct Nom { const char* nom[3]; const char* effet[3]; }; // français, anglais, espagnol
 inline constexpr Nom kNoms[kSecrets] = {
-    {{"TILT", "TILT", "TILT"}, {"", "", ""}},
+    {{"ÉCHANGE", "RALLY", "INTERCAMBIO"}, {"", "", ""}},
     {{"LE CODE", "THE CODE", "EL CÓDIGO"}, {"+3 souffles", "+3 breaths", "+3 alientos"}},
     {{"NUAGE DUB", "DUB CLOUD", "NUBE DUB"}, {"Fumée", "Smoke", "Humo"}},
     {{"BLOC CACHÉ", "HIDDEN BLOCK", "BLOQUE OCULTO"}, {"", "", ""}},

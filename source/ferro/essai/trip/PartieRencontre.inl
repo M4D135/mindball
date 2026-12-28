@@ -165,10 +165,10 @@ void Partie::apresRencontreTrip()
         }));
     const auto ouvrirSalle=[&](const rencontre::Fiche& f){
         // Laisser finir la pousse des trois blocs du premier échange.
-        a.salleEnAttente=!aLaVitre||(t.grappe.secteur==b.Stage&&t.grappe.age<.42f);
+        a.salleEnAttente=t.verrou||!aLaVitre||(t.grappe.secteur==b.Stage&&t.grappe.age<.42f);
         if(a.salleEnAttente)return;
         trip_salle_ouverte(&programme);
-        ++a.salles;e.gardien=trip::Gardien::La;
+        ++a.salles;a.parades=0;e.gardien=trip::Gardien::La;
         rencontre::commencer(a.boss,programme.salle,f,e.voyages+nuit::rangNuit(livre().nuits),std::uint32_t(t.graine)^(a.trip*40503u+977u),mo);
         a.boss.force=a.reglages.force;rencontre::aider(a.boss,a.aide);a.dire(Aventure::Jeton,programme.salle);a.deuxieme=2.4f;
         t.ouvrir=true;t.ouverture=1.f;t.ruee=0.f;t.anneaux={};t.guirlande=0;t.refermer=-1.f;
@@ -188,7 +188,7 @@ void Partie::apresRencontreTrip()
     if(a.salleEnAttente&&aLaVitre&&!a.occupe()&&e.phase==P::Montee)
         if(const auto* f=rencontre::fiche(programme.salle))ouvrirSalle(*f);
     // Le gardien paraît au sommet du trip : les murs s'ouvrent, les anneaux et les lancées s'arrêtent.
-    if(aLaVitre&&e.gardien==trip::Gardien::La&&!a.occupe()&&a.boss.phase!=R::Fini){
+    if(!t.verrou&&!a.salleEnAttente&&aLaVitre&&e.gardien==trip::Gardien::La&&!a.occupe()&&a.boss.phase!=R::Fini){
         const auto* f=programme.quoi>=0?rencontre::fiche(programme.quoi):nullptr;
         if(!f)e.gardien=trip::Gardien::Fait;
         else{
@@ -207,7 +207,6 @@ void Partie::apresRencontreTrip()
             Simulation.tenirBouleTrip();
             t.traces[0].vol=t.traces[1].vol=false;
         }
-        if(a.boss.quoi==rencontre::kSalleFlipper&&a.boss.phase==R::Joue&&a.secousse.pas(v.x,dt)&&a.boss.p[2]<=0.f){a.boss.p[2]=2.5f;if(!trouver(secret::Tilt)){a.dire(Aventure::Secret,secret::Tilt);signaler(Signal::Rencontre,D::Blesse,0,0,true);}}
         // Seule la rencontre travaille en centimètres, avec Y vers le bas.
         // Le même tableau fait l'aller-retour. L'effet reste dans la simulation.
         static_assert(kHorsArene==1750.f);
@@ -242,16 +241,20 @@ void Partie::apresRencontreTrip()
         }
         bool revanche=false;
         for(const auto& d:a.boss.dits)switch(d.sorte){
+            case D::Dur:
+                if(a.boss.quoi==rencontre::kSalleFlipper&&++a.parades>=3)trouver(secret::Tilt);
+                signaler(Signal::Rencontre,d.sorte,d.x,d.y);
+                break;
             case D::Touche:case D::Casse:case D::Prise:bonus::payer(a.bonus,1);
                 if(a.boss.quoi==rencontre::kSallePlateformes&&d.genre==rencontre::plateformes::Cache&&trouver(secret::Bloc))++a.bonus.souffles;
                 signaler(Signal::Rencontre,d.sorte,d.x,d.y);if(d.sorte==D::Casse&&a.bonus.hasard()<.16f&&a.pause<=0.f)trouvailleTrip(d.x,d.y,plan+d.z,true);break;
             case D::Gagne:case D::Perdu:{
                 b.ExtraBalls.Reset();
-                const bool salle=a.boss.fiche->salle;
+                const bool salle=a.boss.fiche->salle&&(!a.boss.duel||d.sorte==D::Gagne);
                 BilanDuel bilan{a.aide,a.laNuit.souffles,a.vaincus,a.reussies,a.gagne};
                 const int message=trip_arene_resultat(a.bonus,bilan,salle,d.sorte==D::Gagne);
                 a.aide=bilan.aide;a.laNuit.souffles=bilan.souffles;
-                a.vaincus=bilan.vaincus;a.reussies=bilan.reussies;a.gagne=bilan.gagne;
+                a.vaincus=bilan.vaincus;a.reussies=bilan.reussies;a.gagne=salle&&a.boss.duel?d.sorte==D::Gagne:bilan.gagne;
                 const bool neuf=d.sorte==D::Gagne && (salle
                     ? noter(&nuit::Livre::salles,a.boss.quoi-rencontre::kPremiereSalle)
                     : noter(&nuit::Livre::gardiens,a.boss.quoi));
@@ -260,7 +263,7 @@ void Partie::apresRencontreTrip()
                 break;}
             case D::Fini:
                 b.ExtraBalls.Reset();
-                switch(trip_arene_fin(e,a.boss.fiche->salle,a.gagne)){
+                switch(trip_arene_fin(e,a.boss.fiche->salle&&(!a.boss.duel||a.gagne),a.gagne)){
                     case SuiteDuel::Couloir:break;
                     case SuiteDuel::Revanche:revanche=true;break;
                     case SuiteDuel::Charmes:
@@ -272,6 +275,11 @@ void Partie::apresRencontreTrip()
             default:if(d.sorte==D::Blesse)++a.blessures;signaler(Signal::Rencontre,d.sorte,d.x,d.y);break;
         }
         if(revanche){
+            // Le duel pris sur jeton se rejoue lui aussi contre le même adversaire.
+            if(a.boss.fiche->salle){
+                a.salleEnAttente=true;
+                --a.salles;
+            }
             a.boss={};
             Simulation.tenirBouleTrip();
         }

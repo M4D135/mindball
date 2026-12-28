@@ -1,4 +1,4 @@
-name: Mindball 0.4.41 build 66 sur Mac et Windows
+name: Mindball 0.4.42 build 67 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
@@ -66,7 +66,7 @@ jobs:
           mkdir llvm
           tar xf llvm.tar.xz -C llvm --strip-components=1
           echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
-      - name: Compiler le PC avec les 75 ressources d’origine vérifiées
+      - name: Compiler le PC avec les 75 ressources vérifiées et les plans du dépôt
         working-directory: source/ferro
         run: |
           set -euo pipefail
@@ -74,10 +74,6 @@ jobs:
           python3 windows/importer.py "$RUNNER_TEMP/mac.zip" "$RUNNER_TEMP/Trip.app"
           rustup target add x86_64-pc-windows-gnu
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app" "$RUNNER_TEMP"
-          cargo build --lib --locked --offline --release --manifest-path essai/semis/Cargo.toml --target-dir "$RUNNER_TEMP/semis" --target x86_64-pc-windows-gnu
-          for test in Bonus Trip Secrets Nuit Rencontre; do
-            x86_64-w64-mingw32-clang++ -std=c++20 -ffp-contract=off -O2 -static "essai/trip/tests/$test.cpp" "$RUNNER_TEMP/semis/x86_64-pc-windows-gnu/release/libsemis.a" -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$RUNNER_TEMP/test-$test.exe"
-          done
           cd "$RUNNER_TEMP"
           tar cf pc.tar Trip test-Bonus.exe test-Trip.exe test-Secrets.exe test-Nuit.exe test-Rencontre.exe test-Hote.exe test-Produits.exe test-Toile.exe
       - uses: actions/upload-artifact@v4
@@ -223,7 +219,7 @@ jobs:
           if (Select-String 'FXC debut|\] Cache ' Mindball-DX.log -Quiet) { throw "L’ouverture a requis une compilation locale" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Windows-x64-0.4.41-build66
+          name: Mindball-Windows-x64-0.4.42-build67
           path: Trip/
           retention-days: 30
           if-no-files-found: error
@@ -268,6 +264,7 @@ jobs:
             banc banc-matiere
             banc banc-murs 4 1200 1
             banc banc-rallyes
+            banc banc-nuits 2 600
             for test in Bonus Trip Secrets Nuit Rencontre; do
               xcrun clang++ -std=c++20 -ffp-contract=off -O2 -mmacosx-version-min=15.0 "source/ferro/essai/trip/tests/$test.cpp" "$RUNNER_TEMP/mac/semis/libsemis.a" -o "$RUNNER_TEMP/test-$test"
               "$RUNNER_TEMP/test-$test" "$RUNNER_TEMP"
@@ -288,16 +285,16 @@ jobs:
           if masques.read_bytes() in Path("mac/Mindball.app/Contents/MacOS/Mindball").read_bytes():
               raise SystemExit("Le paquet Mac contient les masques de texte Windows")
           PYTHON
-          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.41.zip
-          ditto -x -k Mindball-Mac-0.4.41.zip controle-mac
+          ditto -c -k --norsrc --keepParent mac/Mindball.app Mindball-Mac-0.4.42.zip
+          ditto -x -k Mindball-Mac-0.4.42.zip controle-mac
           codesign --verify --strict --deep controle-mac/Mindball.app
           diff -rq mac/Mindball.app controle-mac/Mindball.app
-          shasum -a 256 Mindball-Mac-0.4.41.zip > Trip-Mac.sha256
+          shasum -a 256 Mindball-Mac-0.4.42.zip > Trip-Mac.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Mindball-Mac-arm64-0.4.41-build66
+          name: Mindball-Mac-arm64-0.4.42-build67
           path: |
-            ${{ runner.temp }}/Mindball-Mac-0.4.41.zip
+            ${{ runner.temp }}/Mindball-Mac-0.4.42.zip
             ${{ runner.temp }}/Trip-Mac.sha256
           retention-days: 5
           if-no-files-found: error
@@ -311,6 +308,8 @@ jobs:
             ./cibles
             ./cibles prive
             ./cibles prive partiel
+            xcrun clang++ -fobjc-arc -mmacosx-version-min=15.0 -std=c++20 -O2 "$GITHUB_WORKSPACE/source/ferro/essai/trip/outils/banc-satellites.mm" -framework Foundation -framework Metal -o banc-satellites
+            ./banc-satellites mac/Mindball.app/Contents/Resources/Satellites.metal
             export TRIP_LIEUX=1 TRIP_SECTION=3 TRIP_POSES_AVANCE=12 TRIP_PLEINE=1 TRIP_LANGUE=fr
             # Deux processus indépendants sur le même GPU, y compris à froid.
             for dossier in images-mac images-reprise; do

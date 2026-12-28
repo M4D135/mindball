@@ -55,6 +55,26 @@ inline double lum(const float* p){return .2126*p[0]+.7152*p[1]+.0722*p[2];}
 
 inline bool lireFilm(Film& f){
     if(f.noms.empty())return false;
+    if(f.noms.front().ends_with(".cases")){
+        static_assert(kLargeur==1024&&kFine==8);
+        f.images=int(f.noms.size());f.hauteur=662;f.cols=128;f.lignes=83;
+        constexpr size_t n=128*83*3;
+        f.rvb.resize(f.noms.size()*n);
+        for(size_t i=0;i<f.noms.size();++i){
+            const auto& p=f.noms[i];
+            auto* entree=std::fopen(p.c_str(),"rb");if(!entree)return false;
+            char marque[8];
+            auto* d=f.rvb.data()+i*n;
+            const bool ok=std::fread(marque,1,8,entree)==8&&!std::memcmp(marque,"MB8x662\0",8)&&
+                          std::fread(d,sizeof(float),n,entree)==n&&std::fgetc(entree)==EOF&&!std::ferror(entree);
+            std::fclose(entree);
+            if(!ok||!std::all_of(d,d+n,[](float v){return v>=0.f&&v<=1.f;})){
+                fprintf(stderr,"Grille de mesure incorrecte : %s\n",p.c_str());
+                return false;
+            }
+        }
+        return true;
+    }
     const auto un=lire(f.noms[0].c_str());if(un.p.empty())return false;
     f.images=int(f.noms.size());f.hauteur=double(un.h)*kLargeur/un.w;
     f.cote=kFine;f.cols=(kLargeur+kFine-1)/kFine;f.lignes=int(std::ceil(f.hauteur/kFine-1e-9));
@@ -470,7 +490,7 @@ inline int principal(int c,char** v){
         struct stat s{};if(stat(chemin,&s))return false;
         if(!S_ISDIR(s.st_mode))return reprendre(f,chemin);
         for(NSString* n in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:@(chemin) error:nil] sortedArrayUsingComparator:^(NSString* a,NSString* b){return [@(a.intValue) compare:@(b.intValue)];}])
-            if([n hasSuffix:@".png"]&&![n hasPrefix:@"."]&&![n containsString:@"-pause"]&&isdigit([n characterAtIndex:0]))f.noms.push_back(std::string(chemin)+"/"+n.UTF8String);
+            if(([n hasSuffix:@".png"]||[n hasSuffix:@".cases"])&&![n hasPrefix:@"."]&&![n containsString:@"-pause"]&&isdigit([n characterAtIndex:0]))f.noms.push_back(std::string(chemin)+"/"+n.UTF8String);
         return lireFilm(f);
     };
     Film f;if(!charger(v[2],f)){fprintf(stderr,"film illisible : %s\n",v[2]);return 1;}
@@ -482,6 +502,10 @@ inline int principal(int c,char** v){
         else if(!strcmp(v[i],"--battement"))hz.push_back(atof(v[i+1]));
         else if(!strcmp(v[i],"--garder")){if(!garder(f,v[i+1])){fprintf(stderr,"écriture refusée : %s\n",v[i+1]);return 1;}}
         else{fprintf(stderr,"option inconnue : %s\n",v[i]);return 2;}
+    }
+    if(!images.empty()&&!f.noms.empty()&&f.noms[0].ends_with(".cases")){
+        fprintf(stderr,"Les grilles de mesure ne conservent pas les photos. Refilmer sans CASES=1 pour les planches.\n");
+        return 2;
     }
     if(cote%kFine||cote<0){fprintf(stderr,"--case : un multiple de 8\n");return 2;}
     bool conforme=true;

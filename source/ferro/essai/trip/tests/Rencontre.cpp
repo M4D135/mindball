@@ -19,6 +19,45 @@ static void controler(const Rencontre& r) {
     }
 }
 static Resultat partie(int q, int rang, float adresse, std::uint32_t graine) { return jouer(q, rang, adresse, graine, [](const Rencontre& r, const Boule&, const Vitre&) { controler(r); }); }
+// Mesurer l'enveloppe visible pendant des échanges entiers, y compris le
+// balancement, l'écrasement à l'impact, le lâcher et le renvoi de la vitre.
+// La marge de dessin seule inclut beaucoup de vide autour des mains.
+static void barilsEnJeu() {
+    if (!fiche(12)) return;
+    int tenus=0, roules=0, vol=0, renvois=0;
+    float marge=1e6f;
+    const Monde m;
+    for (int rang : {1, 8, 15}) for (float adresse : {.6f, 1.f}) for (unsigned graine=1; graine<=12; ++graine) {
+        jouer(12, rang, adresse, graine, [&](const Rencontre& r, const Boule&, const Vitre&) {
+            if (r.phase!=Rencontre::Joue) return;
+            for (const auto& c : r.cibles) {
+                if (!c.vive()) continue;
+                const bool tenu=c.genre==barils::Ours && c.a>.25f;
+                if (!tenu && c.genre!=barils::Baril && c.genre!=barils::Vol) continue;
+                // Le diamètre comprend les deux cercles de fer de Barils.metal.
+                const float rebond=.085f*std::exp(-6.5f*c.choc)*std::sin(27.f*c.choc);
+                const float angle=c.tour*.01745329f;
+                const float bras=tenu ? (58.f-170.f*c.a)*.78f-21.f : 0.f;
+                for(float onde : {0.f,rebond}) {
+                    const float dy=bras*(1.f-onde);
+                    const float rayon=39.f*(1.f+std::abs(onde));
+                    // La face intérieure de l'échafaudage est à trois cm du mur.
+                    const float libre=std::min(m.X-std::abs(c.x-dy*std::sin(angle)),
+                                               m.Y-std::abs(c.y+dy*std::cos(angle)))-3.f-rayon;
+                    marge=std::min(marge,libre);
+                    if (echecs<20) VRAI(libre>0.f, "baril : %.2f cm, rang %d à %.3f s", double(libre), rang, double(r.temps));
+                }
+                if(tenu) ++tenus;
+                else if(c.genre==barils::Baril) ++roules;
+                else if(c.renvoyee) ++renvois;
+                else ++vol;
+            }
+        });
+    }
+    VRAI(tenus && roules && vol && renvois);
+    std::printf("Barils : %d en main, %d en course, %d en vol, %d au retour ; marge minimale %.2f cm\n",
+                tenus,roules,vol,renvois,double(marge));
+}
 // La première prise peut changer la suite du pas. Le tir renvoyé traverse
 // le bouclier, puis le rappel crée un cadeau à attraper immédiatement.
 static void derniersInstants() {
@@ -192,7 +231,7 @@ static void fondsDeSalle(){
             r.phase=Rencontre::Joue;
             if(dernier)r.reste=.001f;
             SceneVue s{};CiblesVue t{};
-            if(id==kSalleFlipper){
+            if(id==kSalleAutomate){
                 VRAI(r.duel&&preparerCibles(r,s,0,0,0,t)>0&&t[0].centre[3]==100.f);
                 const auto& garde=r.cibles.back();
                 const float contact=garde.z-garde.lz-rayon;
@@ -244,7 +283,7 @@ static void duels() {
         Rencontre r;
         commencer(r,id,*f,0,17,{});
         r.phase=Rencontre::Joue;
-        if(f->salle&&id!=kSalleFlipper){VRAI(!r.duel && r.arcade==(id==kButin?-1:id));continue;}
+        if(f->salle&&id!=kSalleAutomate){VRAI(!r.duel && r.arcade==(id==kButin?-1:id));continue;}
         VRAI(r.duel && r.vie()==1.f);
         Boule b{0,0,775,0,0,1150,true,false};
         auto pas=[&]{
@@ -268,6 +307,7 @@ static void duels() {
     }
 }
 int main(int n, char** a) {
+    barilsEnJeu();
     fondsDeSalle();
     frontsDuVerre();
     ondesDesBriques();
@@ -298,10 +338,10 @@ int main(int n, char** a) {
         const auto x = partie(q, 3, .6f, 5), y = partie(q, 3, .6f, 5), rien = partie(q, 0, 0.f, 3);
         std::printf("%-14s main sûre : %2d/12 gagnées en %4.1f s, à l'aube %2d/12 en %4.1f s ; main ordinaire : %2d/12 en %4.1f s, %.1f blessures ; %.1f coups, %.1f projectiles ; personne : %s en %.1f s\n", nomFichier(q),
             gagne[0], double(duree[0]), gagne[1], double(duree[1]), gagne[2], double(duree[2]), blesse / 12., coups / 12., dangers / 12., rien.gagne ? "GAGNÉ" : "perdu", double(rien.duree));
-        if(!f.salle||q==kSalleFlipper){VRAI(dangers==0);VRAI(parades>0);std::printf("  %d parades en 36 duels\n",parades);}
+        if(!f.salle||q==kSalleAutomate){VRAI(dangers==0);VRAI(parades>0);std::printf("  %d parades en 36 duels\n",parades);}
         VRAI(x.somme == y.somme && x.duree == y.duree, "deux parties pareilles donnent deux résultats"); VRAI(!rien.gagne, "gagné sans jouer");
         VRAI(gagne[0] >= 10, "une main sûre doit gagner au début de la nuit"); VRAI(gagne[2] >= 4, "une main ordinaire doit gagner au moins une fois sur trois");
-        if (!f.salle||q==kSalleFlipper) VRAI(duree[0] > 11.f && duree[0] < 34.f, "un gardien dure de 12 à 32 s"); else VRAI(duree[0] > 18.f && duree[0] < 60.f, "une salle dure de 20 à 55 s");
+        if (!f.salle||q==kSalleAutomate) VRAI(duree[0] > 11.f && duree[0] < 34.f, "un gardien dure de 12 à 32 s"); else VRAI(duree[0] > 18.f && duree[0] < 60.f, "une salle dure de 20 à 55 s");
         VRAI(f.nom[0] && f.nom[1] && f.nom[2] && f.duree >= 30.f && f.duree <= 60.f);
     }
     std::printf(echecs ? "ÉCHECS : %d\n" : "Rencontres : bon\n", echecs); return echecs != 0;

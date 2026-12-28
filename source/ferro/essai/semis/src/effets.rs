@@ -203,6 +203,98 @@ fn animer_ecran(t: &mut Ecran, vitesse: f32, hors_jeu: bool, vx: f32, vy: f32, d
     t.allure = amortir(t.allure, avance, dt, 0.25);
 }
 
+/// Grand axe du fragment, plafonné en angle apparent, même à l'arrêt.
+/// Seul le dessin change. La simulation garde sa taille et sa durée de vie.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_taille_eclat(m: &Eclat, distance: f32, allure: f32, confort: bool) -> f32 {
+    if ![
+        m.x, m.y, m.z, m.vx, m.vy, m.vz, m.taille, m.tour, m.reste, distance,
+    ]
+    .into_iter()
+    .all(f32::is_finite)
+        || m.taille <= 0.0
+        || m.reste <= 0.0
+        || distance <= 30.0
+        || !(0.0..=1.0).contains(&allure)
+        || !(0..=2).contains(&m.forme)
+    {
+        return 0.0;
+    }
+    let (part, pente) = if confort {
+        (0.40, 0.0095)
+    } else {
+        (0.60, 0.015)
+    };
+    let loin = ((distance - 200.0) / 700.0).clamp(0.0, 1.0);
+    let taille = (part * m.taille * (1.0 - 0.85 * allure * (1.0 - loin))).min(pente * distance);
+    let entree = ((distance - 30.0) / 60.0).min(1.0);
+    let u = (m.reste / (0.55 * K_VIE_ECLAT)).min(1.0);
+    taille * entree * (u * (2.0 - u)).min(1.0)
+}
+
+#[cfg(test)]
+mod taille_eclat {
+    use super::*;
+    #[test]
+    fn perspective_et_disparition() {
+        for d in [30.0, 30.01, 90.0, 200.0, 400.0, 900.0, 1300.0, f32::MAX] {
+            for taille in [0.2, 12.0, 65.0, f32::MAX] {
+                let mut m = Eclat {
+                    taille,
+                    ..Eclat::default()
+                };
+                let mut precedent = 0.0;
+                for i in 0..=100 {
+                    m.reste = K_VIE_ECLAT * (i as f32 / 100.0);
+                    let normal = trip_taille_eclat(&m, d, 0.0, false);
+                    assert!(
+                        normal.is_finite()
+                            && normal >= precedent
+                            && normal <= (taille * 0.60).min(d * 0.015)
+                    );
+                    precedent = normal;
+                    let mut avant = normal;
+                    for allure in [0.0, 0.5, 1.0] {
+                        let n = trip_taille_eclat(&m, d, allure, false);
+                        let c = trip_taille_eclat(&m, d, allure, true);
+                        assert!(
+                            n <= avant
+                                && c <= n
+                                && c >= 0.0
+                                && c <= (0.40 * taille).min(d * 0.0095)
+                        );
+                        avant = n;
+                    }
+                }
+                if d > 30.0 {
+                    assert!(precedent > 0.0);
+                } else {
+                    assert_eq!(precedent, 0.0);
+                }
+            }
+        }
+    }
+    #[test]
+    fn bords_et_entrees_invalides() {
+        let m = Eclat {
+            taille: 20.0,
+            reste: 1.0,
+            ..Eclat::default()
+        };
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            assert_eq!(trip_taille_eclat(&m, x, 0.0, false), 0.0);
+            assert_eq!(trip_taille_eclat(&m, 400.0, x, false), 0.0);
+            for e in [Eclat { taille: x, ..m }, Eclat { reste: x, ..m }] {
+                assert_eq!(trip_taille_eclat(&e, 400.0, 1.0, true), 0.0);
+            }
+        }
+        assert_eq!(trip_taille_eclat(&m, 400.0, 1.1, false), 0.0);
+        assert!(trip_taille_eclat(&m, 30.01, 0.0, false) < 0.001);
+        assert!(trip_taille_eclat(&m, 400.0, 1.0, true) > 2.0);
+        assert!(trip_taille_eclat(&m, 1300.0, 1.0, false) > 10.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

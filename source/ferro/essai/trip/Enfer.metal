@@ -2256,7 +2256,9 @@ static float3 g_ombrer(float3 p, float3 n, float3 rd, float id, float t, float t
             float ov = saturate(1.0 - k * k);
             float larg = 150.0 * sqrt(ov) * saturate(1.9 * g_bruit(float3(yy * 0.0045, 2.0, 5.0)) - 0.25);
             float dx = abs(p.x - cx);
-            float coeur = g_ss(larg, larg * 0.25, dx) * step(0.001, ov);
+            // Quand la faille se referme, les deux bornes de g_ss étaient
+            // nulles. Le GPU pouvait alors éclairer toute la ligne du mur.
+            float coeur = (1.0 - g_ss(0.25, 1.0, dx / max(larg, 0.001))) * step(0.001, larg) * step(0.001, ov);
             float3 chaud = mix(float3(1.0, 0.50, 0.22), float3(0.62, 0.70, 0.78), froid);
             emis = chaud * (1.5 * coeur + 0.22 * exp(-dx / 260.0) * ov);
         }

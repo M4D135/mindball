@@ -3,10 +3,12 @@ import plistlib
 import re
 import shutil
 import sys
-from inventaire import noms
+from inventaire import noms, plans, verifier_plans
+from filecmp import cmp
 from pathlib import Path
 
 app, sortie, version = map(Path, sys.argv[1:])
+verifier_plans()
 contenu = app / 'Contents'
 source = contenu / 'Resources'
 with (contenu / 'Info.plist').open('rb') as fichier:
@@ -23,8 +25,13 @@ for nom in noms:
         raise ValueError(f'Ressource absente ou vide : {nom}')
     if nom.endswith('.rgba') and fichier.stat().st_size != 512*512*4:
         raise ValueError(f'Masque de matière incomplet : {nom}')
-    if nom.endswith('.png') and fichier.read_bytes()[16:24] != b'\x00\x00\x02\x00' * 2:
-        raise ValueError(f'Texture de dimensions incorrectes : {nom}')
+    if nom in plans and not cmp(plans[nom], fichier, shallow=False):
+        raise ValueError(f'Plan différent des sources : {nom}')
+    if nom.endswith('.png'):
+        taille = 2048 if nom in plans and nom != 'Plans/Sourcils.png' else 512
+        with fichier.open('rb') as f:
+            if f.read(24)[16:24] != taille.to_bytes(4, 'big') * 2:
+                raise ValueError(f'Texture de dimensions incorrectes : {nom}')
     destination = sortie / nom
     destination.parent.mkdir(exist_ok=True, parents=True)
     shutil.copyfile(fichier, destination)

@@ -11,10 +11,15 @@ void Partie::avantRencontreTrip(FRicocheyInputFrame& in)
     const auto& e=trip::courant();
     bonus::Commandes c{dt,a.vitre,a.envers,in.PaddleX,in.PaddleY,a.robot,false};
     bonus::trip_bonus_commandes(a.bonus,a.reglages,c);
+    a.alliage.appliquer(a.bonus,a.reglages,c);
     a.vitre=c.vitre;a.envers=c.envers;
     lois.vitre=kDepart.vitre*c.vitre;lois.filet=c.filet;
     in.PaddleX=c.x;in.PaddleY=c.y;
     if(trip::horsJeu(e))return;
+    // Filtrer le service avant la physique. Le clic et le front montant
+    // d'« avancer » peuvent tous deux décoller la bille dès le pas suivant.
+    if((b.bBallStuck||b.bServiceDiffere)&&trip_arene_service(a.boss.phase,a.choix,true)==ServiceArene::Retenu)
+        in.bLaunch=in.bAdvance=in.bBoost=false;
 
     // La course utile de la raquette dépend de sa taille après application des bonus.
     const auto m=monde();
@@ -91,7 +96,7 @@ void Partie::apresRencontreTrip()
     const rencontre::Monde mo{float(m.X),float(m.Y),BallRadius*a.reglages.boule};
     const rencontre::Vitre v{float(b.Paddle.X*std::max(40.,m.X-demi)),float(-b.Paddle.Y*std::max(40.,m.Y-demi)),demi};
     const auto signaler=[&](Signal::Sorte s,int quoi,float x,float y,bool fort=false){t.signaux.push_back({s,quoi,e.niveau,std::clamp(x/float(m.X),-1.f,1.f),std::clamp(y/float(m.Y),-1.f,1.f),fort});};
-    a.message.age+=dt;a.pause-=dt;a.coeur.age+=dt;bonus::pas(a.bonus,dt);
+    a.message.age+=dt;a.pause-=dt;a.coeur.age+=dt;bonus::pas(a.bonus,dt);a.alliage.pas(dt);
     static const char* butin=std::getenv("TRIP_BUTIN");if(butin)a.bonus.loots[size_t(std::clamp(std::atoi(butin),0,int(bonus::kLoots)-1))]=2.f; // essais : cette trouvaille, tout du long
     // Le carnet : vrai la toute première fois. Un essai qui joue tout seul n'y écrit rien.
     const auto noter=[&](unsigned nuit::Livre::*page,int i){
@@ -201,8 +206,8 @@ void Partie::apresRencontreTrip()
     if(a.boss.active()){
         // Une victoire laisse finir le dernier rebond. Une fois la bille
         // revenue, la vitre la garde jusqu'à la reprise du couloir.
-        const bool fin=a.boss.phase==R::Gagne||a.boss.phase==R::Perdu;
-        if(a.boss.phase==R::Arrive||(fin&&aLaVitre)){
+        const auto service=trip_arene_service(a.boss.phase,a.choix,aLaVitre);
+        if(service==ServiceArene::Retenu){
             b.ExtraBalls.Reset();
             Simulation.tenirBouleTrip();
             t.traces[0].vol=t.traces[1].vol=false;
@@ -222,11 +227,10 @@ void Partie::apresRencontreTrip()
         trip_arene_entrer(&projection,q.data());
         // Fin au chrono, parfois en plein tir. Le fond reste à sa place
         // jusqu'au dernier retour. Aucun nouveau point pendant ce délai.
-        if(fin&&!aLaVitre)a.boss.depuis=0.f;
+        if(service==ServiceArene::DernierTir)a.boss.depuis=0.f;
         rencontre::avancer(a.boss,mo,v,q.data(),n,dt);
-        if(fin&&q[0].la&&q[0].vz>0.f&&q[0].z>=940.f-mo.rayon){
-            auto& balle=q[0];
-            balle.z=940.f-mo.rayon;balle.vz=-balle.vz;
+        if(service==ServiceArene::DernierTir&&trip_arene_dernier_tir(q[0],mo.rayon)){
+            const auto& balle=q[0];
             a.boss.dits.push_back({D::Dur,balle.x,balle.y,balle.z});
         }
         std::uint32_t sorties=0;
@@ -242,7 +246,7 @@ void Partie::apresRencontreTrip()
         bool revanche=false;
         for(const auto& d:a.boss.dits)switch(d.sorte){
             case D::Dur:
-                if(a.boss.quoi==rencontre::kSalleFlipper&&++a.parades>=3)trouver(secret::Tilt);
+                if(a.boss.quoi==rencontre::kSalleAutomate&&++a.parades>=3)trouver(secret::Echange);
                 signaler(Signal::Rencontre,d.sorte,d.x,d.y);
                 break;
             case D::Touche:case D::Casse:case D::Prise:bonus::payer(a.bonus,1);
@@ -347,7 +351,9 @@ void Partie::apresRencontreTrip()
             trip_butin_garder(a.bonus,a.butin.cibles.data(),e,a.offre.data(),a.choix,c);
             annoncerCharme(c,d.x,d.y);
         }else{
-            const int l=d.genre-bt::kLoot;bonus::ramasser(a.bonus,l);++a.ramasses;a.dire(Aventure::Trouve,l,noter(&nuit::Livre::loots,l));signaler(Signal::Butin,l,d.x,d.y);
+            const int l=d.genre-bt::kLoot;bonus::ramasser(a.bonus,l);
+            a.alliage.prendre(a.bonus,l);
+            ++a.ramasses;a.dire(Aventure::Trouve,l,noter(&nuit::Livre::loots,l));signaler(Signal::Butin,l,d.x,d.y);
             if(l==bonus::Triple)bouleEnPlusTrip(2);
         }
     }

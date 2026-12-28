@@ -50,16 +50,17 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
         o.pose.ouvertures[0].cadre={float(o.forme),g-std::floor(g),0,0};
     }
     for(const auto& m:t.eclats){
-        if(m.reste<=0.f||m.z<sc.vue.oeil.z+30.f)continue;
-        const float u=std::clamp(m.reste/(.55f*kVieEclat),0.f,1.f);
-        const float loin=std::clamp((m.z-sc.vue.oeil.z-kEclatPres)/(kEclatLoin-kEclatPres),0.f,1.f);
-        const float k=m.taille*u*(2.f-u)*(1.f-(1.f-kEclatReste)*t.allure*(1.f-loin));
-        constexpr Forme formes[]{Pyramide,Bloc,Bille};
-        auto& p=sc.poser(formes[m.forme],Obstacle,{m.x,m.y,m.z},{k,k*1.2f,k*.8f},{1,1,1,1},secteur(m.z));
+        if(m.reste<=0.f)continue;
+        const float k=trip_taille_eclat(m,m.z-sc.vue.oeil.z,t.allure,enConfort());
+        if(k<=0.f)continue;
+        // Lamelles et pointes mates. La bille en jeu garde seule sa silhouette ronde.
+        const Forme forme=m.forme==1?Bloc:Pyramide;
+        const float largeur=m.forme==2?.29f:.48f;
+        auto& p=sc.poser(forme,Obstacle,{m.x,m.y,m.z},{k*largeur,k,k*.22f},{1,1,1,1},secteur(m.z));
         const float a=m.tour*(kVieEclat-m.reste);
         p.angles={a,a*.7f+20.f,a*.4f,1.f};
         const float g=m.taille*.173f+m.vx*.0131f;
-        p.ouvertures[0].cadre={float(formes[m.forme]),g-std::floor(g),1,0};
+        p.ouvertures[0].cadre={float(forme),g-std::floor(g),1,0};
     }
     // Dans la nuit d'Enfer le verre de la vitre ne luit plus : il cacherait ce qui vient.
     // Son cadre reste clair.
@@ -118,27 +119,37 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     // Les seize intensités occupent les deux découpes inutilisées du chrome.
     // Les effets instantanés suivent les billes en jeu ou le ramassage.
     const auto& aventure=t.aventure;
-    auto forces=aventure.bonus.loots;
-    for(auto& f:forces)f=std::clamp(f*2.f,0.f,1.f);
-    if(!e.ExtraBalls.IsEmpty())forces[bonus::Triple]=1.f;
-    if(aventure.reglages.feu)forces[bonus::Feu]=std::max(forces[bonus::Feu],.48f);
-    if(aventure.message.sorte==Aventure::Trouve&&aventure.message.quoi==bonus::Pluie)
-        forces[bonus::Pluie]=std::max(forces[bonus::Pluie],std::clamp((1.8f-aventure.message.age)*2.f,0.f,1.f));
-    const float force=*std::max_element(forces.begin(),forces.end());
+    const bool pluie=aventure.message.sorte==Aventure::Trouve&&aventure.message.quoi==bonus::Pluie;
+    const auto parure=bonus::trip_bonus_parure(aventure.bonus,!e.ExtraBalls.IsEmpty(),
+                                                aventure.reglages.feu,pluie,aventure.message.age);
+    const auto& forces=parure.forces;
+    const float intensite=aventure.alliage.intensite(aventure.bonus);
+    const V motif={float(aventure.alliage.objet),float(aventure.alliage.indice),
+                   intensite<0.f?-1.f:1.f,std::abs(intensite)};
+    const float force=parure.maximum;
+    // Le profilé reste accordé au pouvoir le plus visible après les quatre
+    // secondes de la gravure. La vitesse ou la transparence ne l'éteint pas.
+    V fibre=motif;
+    const int dominant=int(std::max_element(forces.begin(),forces.end())-forces.begin());
+    if(fibre.w<=0.f&&force>0.f)
+        fibre={float(dominant),0.f,bonus::kFichesLoots[dominant].malus?-1.f:1.f,force*.62f};
     const auto quatre=[&](int i){return V{forces[i],forces[i+1],forces[i+2],forces[i+3]};};
     const auto nombre=sc.objets.size();
     for(size_t i=0;i<nombre;++i){
         auto& o=sc.objets[i];
         const int m=int(o.pose.centre.w);
-        if(m==Chrome&&force>0.f){
+        if(m==Chrome&&(force>0.f||motif.w>0.f)){
+            // Les 16 poids occupent les ouvertures. La matière du noyau
+            // porte la sculpture, celle des montants reste au garde-fou.
+            o.pose.matiere=motif;
             auto& p=o.pose;
             p.ouvertures[0]={quatre(0),quatre(4)};
             p.ouvertures[1]={quatre(8),quatre(12)};
             // Le noyau conserve le gabarit du labyrinthe. L'armure compte
             // pour les contacts en arène, avec le même fondu que le bonus.
-            const float diametre=p.taille.x*(1.f+.75f*forces[bonus::GrosseBoule]);
+            const float diametre=p.taille.x*(motif.w>0.f?aventure.reglages.boule:parure.diametre);
             p.taille.x=p.taille.y=p.taille.z=diametre;
-            if(p.centre.z>=e.Travel&&!t.abri){
+            if(force>0.f&&p.centre.z>=e.Travel&&!t.abri){
                 auto coque=o;
                 const float d=diametre*1.62f;
                 coque.pose.centre.w=CouronneTrip;
@@ -149,6 +160,8 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
             continue;
         }
         if(m!=Cadre&&m!=Verre)continue;
+        o.pose.ouvertures[1].rotation.w=1.f;
+        o.pose.ouvertures[1].cadre=fibre;
         o.pose.teinte.w*=reste;
         if(m==Cadre&&retenue>0.f){o.pose.matiere={retenue,kEcartVif,0,0};o.pose.teinte.w=std::min(o.pose.teinte.w,.9999f);}
         // Les montants s'arrêtent aux traverses : translucides, ils se verraient deux fois aux coins.
@@ -269,53 +282,45 @@ namespace imagetrip {
 // le corps entre deux faces, même si sa tête passerait dans une baie.
 // Les intervalles sont ceux de la scène, y compris le secteur suivant.
 struct LimitesChose { float avant,arriere,visible; };
-inline LimitesChose placeChose(const scene::Scene& sc,float vitre,float envie){
-    std::vector<std::pair<float,float>> pleins;
-    const auto ajouter=[&](float a,float b){
-        if(b>vitre&&a<vitre+5300.f)pleins.emplace_back(a-vitre-36.f,b-vitre+36.f);
-    };
+static_assert(sizeof(ObjetLoge)==32 && sizeof(ResultatLoge)==20);
+inline ResultatLoge calculerLoge(const scene::Scene& sc,float vitre,float envie){
+    // Réutiliser les objets visibles, sans limite au nombre de cloisons.
+    thread_local std::vector<ObjetLoge> solides;
+    solides.clear();
     for(const auto& o:sc.objets){
         const auto& p=o.pose;
-        const float z=p.centre.z;
         if(o.porte>=0){
-            const auto& g=sc.portes[o.porte];
+            const auto index=static_cast<size_t>(o.porte);
+            if(index>=sc.portes.size())return {};
+            const auto& g=sc.portes[index];
             // Une baie dilatée au-delà des murs ne retient plus la Chose.
             bool ouvert=false;
             for(const auto& h:g.trous)
                 ouvert|=h.Width>3.f*sc.vue.monde.x&&h.Height>3.f*sc.vue.monde.y;
-            if(!ouvert)ajouter(z,z+g.epaisseur);
+            // portes::maillage va de -largeur à +largeur et de 0 à epaisseur.
+            if(!ouvert)solides.push_back({p.centre.z,{2*g.largeur,2*g.hauteur,g.epaisseur},
+                                          {p.angles.x,p.angles.y,p.angles.z},1});
         }else if(int(p.centre.w)==scene::Obstacle){
-            const float a=p.angles.y*PI/180.f,b=p.angles.x*PI/180.f;
-            const float r=.5f*(p.taille.z*std::abs(std::cos(a)*std::cos(b))+
-                p.taille.x*std::abs(std::sin(a))+p.taille.y*std::abs(std::sin(b)*std::cos(a)));
-            ajouter(z-r,z+r);
+            solides.push_back({p.centre.z,{p.taille.x,p.taille.y,p.taille.z},
+                               {p.angles.x,p.angles.y,p.angles.z},0});
         }
     }
-    std::sort(pleins.begin(),pleins.end());
-    // Un passage étroit convient à la bille, pas aux deux mains et au dos.
-    // Les deux côtés d'une séparation s'éteignent avant le changement de case.
-    const float cible=std::lerp(2820.f,570.f,std::clamp(envie,0.f,1.f));
-    float debut=50.f,poids=1.f;
-    for(const auto& [a,b]:pleins){
-        if(b<=debut)continue;
-        if(a-debut>=430.f){
-            const float limite=std::max(debut+215.f,a-125.f);
-            if(cible<limite)return {debut,a,std::min(poids,(limite-cible)/115.f)};
-            poids=std::min(poids,(cible-limite)/115.f);
-        }
-        debut=std::max(debut,b);
-    }
-    return {debut,5300.f,debut+430.f<=5300.f?poids:0.f};
+    return trip_loge(solides.data(),solides.size(),vitre,envie);
+}
+inline LimitesChose placeChose(const scene::Scene& sc,float vitre,float envie){
+    const auto l=calculerLoge(sc,vitre,envie);
+    return {l.avant,l.arriere,l.visible};
 }
 
 inline void placerChose(Tampon& t,const scene::Scene& sc){
-    if(t.u.chose<=.004f)return;
-    const auto l=placeChose(sc,t.vitre[2],t.u.chose);
-    const float pivot=std::clamp(std::lerp(2900.f,480.f,t.u.chose),l.avant,std::max(l.avant,l.arriere));
-    t.loge[0]=l.avant;t.loge[1]=l.arriere;t.loge[2]=std::clamp(l.visible,0.f,1.f);t.loge[3]=pivot;
+    t.loge[2]=0.f;
+    if(!(t.u.chose>0.f))return;
+    const auto l=calculerLoge(sc,t.vitre[2],t.u.chose);
+    if(!l.actif||l.visible<=0.f)return;
+    t.loge[0]=l.avant;t.loge[1]=l.arriere;t.loge[2]=l.visible;t.loge[3]=l.pivot;
     // Lancer le rayon dans le repère local du monstre. La profondeur du
     // décor reste celle du tampon Z, dans les mêmes unités que le rayon.
-    const float z=t.vitre[2]+pivot;
+    const float z=t.vitre[2]+l.pivot;
     auto relatif=[&](float d){
         if(optiquevirage::actif(sc.vue,d))return optiquevirage::relatif(sc.vue,0.f,0.f,d);
         return optiquevirage::XYZ{-sc.vue.oeil.x,-sc.vue.oeil.y,d-sc.vue.oeil.z};

@@ -28,6 +28,11 @@ enum Surface { Paroi, Sol, Porte, Obstacle, Chrome, Cadre, Verre, Bonus, Fer, Li
                RideauTrip /* 24 : le voile d'un trip, là où la boule fait demi-tour (essai/trip/Murs.metal) */,
                ObjetTrip /* 25 : les objets des trips en champ de distances (essai/trip/Objets.metal) */,
                CouronneTrip /* 26 : effets des trouvailles */ };
+// Ces transparences lisent la profondeur des rencontres. Les deux cartes
+// les dessinent dans le même ordre et uniquement dans la vue directe.
+inline constexpr bool apresRencontres(int m) {
+    return m == Verre || m == Fissure || m == CouronneTrip;
+}
 struct alignas(16) V { float x=0,y=0,z=0,w=0; };
 struct Passage { V cadre, rotation; };
 struct Pose {

@@ -48,6 +48,7 @@ int main(int n, char** a) {
             trip::recommencer(e);
             j.Trip.bilan.parties = 300 + k; // la main simulée change à chaque partie
             double dernier = -9, ici = 0; int suite = 0; bool dans = false, bloquee = false; P phase = P::Sobre;
+            int pasArene=0,contactsArene=0;
             for (int i = 0; i < duree * 120; ++i) {
                 if (j.perdu()) { ++finies; break; }
                 const double t = i / 120.;
@@ -111,7 +112,12 @@ int main(int n, char** a) {
                 // Arrêté en gardant « avancer », la boule en jeu.
                 if (enJeu && (e.phase == P::Montee || e.phase == P::Sobre || e.phase == P::Penombre) && commande.bAdvance && s.Stage == section && (s.Travel - avant) * 120 < 5) {
                     arret += 1 / 120.; ici += 1 / 120.; arretMax = std::max(arretMax, ici);
-                } else ici = 0;
+                    const auto& rencontre=j.Trip.aventure.boss;
+                    if(rencontre.active()){
+                        ++pasArene;
+                        contactsArene+=int(rencontre.dits.size());
+                    }
+                } else {ici=0;pasArene=contactsArene=0;}
                 if(j.Trip.passage==0.f)++ouvertures;
                 if(j.Trip.percees>=3&&j.Trip.percees%3==0)
                     for(const auto& v:j.evenements())if(v.Type==E::GatePass)++percees;
@@ -120,6 +126,9 @@ int main(int n, char** a) {
                     bloquee = true; ++bloquees;
                     if (detail) std::printf("  bloquée : pilote %s partie %d à %.1f s, trajet %.0f, boule tenue %d, sans boule %.1f s, arrêté %.1f s\n",
                         jeutrip::nomPilote(pilote), k, t, s.Travel, int(s.bBallStuck), j.Trip.sansBoule, ici);
+                    const auto& rencontre=j.Trip.aventure.boss;
+                    std::printf("  diagnostic : partie %d à %.2f s, section %d, trajet %.0f, phase %d, rencontre %d phase %d temps %.2f, %d pas en arène sur %.0f, %d événements\n",
+                        k,t,s.Stage,s.Travel,int(e.phase),rencontre.quoi,int(rencontre.phase),rencontre.temps,pasArene,ici*120.,contactsArene);
                 }
             }
         }

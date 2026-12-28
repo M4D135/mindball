@@ -91,6 +91,37 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
         if(a.coeur.rang>1){const auto s=FString::Printf("×%d",a.coeur.rang);const float k=std::min(1.f,(1.f-u)*2.4f),y=cy-cm*62.f-26.f-14.f*u,L=80.f;
             c.Text(cx-L*.5f+1.2f+(a.coeur.rang>9?22.f:27.f),y+1.2f,s,feu?21:17,{0,0,.03f,.5f*k},true);c.Text(cx-L*.5f+(a.coeur.rang>9?22.f:27.f),y,s,feu?21:17,{Ink.R,Ink.G,Ink.B,k},true);}
     }
+    // Les deux sens des cinq effets, puis leurs associations. Même ordre
+    // que les masques de bonus/alliages.rs, dans les trois langues du jeu.
+    if(a.alliage.reste>0.f && a.message.sorte==Aventure::Trouve && a.alliage.objet==a.message.quoi){
+        const float u=a.alliage.intensite(a.bonus);
+        const float k=fondu(a.message.age,.15f,1.4f,.55f)*std::abs(u);
+        if(k>0.f){
+            const bool aide=u>0.f;
+            const char* const effets[][3]={
+                {"Vitre","Glass","Cristal"},{"Bille","Ball","Bola"},{"Temps","Time","Tiempo"},
+                {"Avance","Travel","Avance"},{"Champ","Field","Campo"},
+                {"Vitre et bille","Glass and ball","Cristal y bola"},
+                {"Vitre et temps","Glass and time","Cristal y tiempo"},
+                {"Vitre et avance","Glass and travel","Cristal y avance"},
+                {"Vitre et champ","Glass and field","Cristal y campo"},
+                {"Bille et temps","Ball and time","Bola y tiempo"},
+                {"Bille et avance","Ball and travel","Bola y avance"},
+                {"Bille et champ","Ball and field","Bola y campo"},
+                {"Temps et avance","Time and travel","Tiempo y avance"},
+                {"Temps et champ","Time and field","Tiempo y campo"},
+                {"Avance et champ","Travel and field","Avance y campo"},
+                {"Cinq effets","Five effects","Cinco efectos"}
+            };
+            const auto legende=FString::Printf("%s   %s   4 s",
+                aide?traduction("BONUS","BOOST","BONO"):traduction("MALUS","PENALTY","PENALIZACIÓN"),
+                mot(effets[a.alliage.indice]));
+            const float y=h*(portrait?.76f:.82f)-23.f;
+            const auto ton=aide?teinteTrip(.54f,1.f,.94f,k):teinteTrip(1.f,.63f,.36f,k);
+            c.capsule(w*.5f-112.f,y,224.f,20.f,{.008f,.018f,.04f,.88f*k});
+            lisible(y,20,*legende,portrait?10.f:11.5f,ton,true);
+        }
+    }
     // Ce qui vient d'arriver.
     if(a.message.age<jeutrip::kMessage){
         const float k=fondu(a.message.age,.16f,1.45f,.55f),y=h*(portrait?.76f:.82f);const char* gros="";const char* petit="";

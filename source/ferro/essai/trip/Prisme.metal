@@ -140,8 +140,9 @@ static PrismeTaille prismeTaille(TripPoint p){
         s.moitie=.5f*pas;
         cellule.x=abs(cellule.x+.5f);                         // miroir
     }
-    s.numero=tripHash(cellule+float2(float(p.sorte==2?1:p.sorte)*7.3f,2.7f));
-    s.numero2=tripHash(cellule*1.7f+float2(19.1f,float(min(p.sorte,1))*3.1f));
+    const int2 indice=int2(cellule*2.f); // les panneaux en miroir sont à la demi-case
+    s.numero=tripMotif(indice,11u+uint(p.sorte==2?1:p.sorte));
+    s.numero2=tripMotif(indice,31u+uint(min(p.sorte,1)));
     const float2 h=s.moitie-abs(s.local);
     const float coupe=.42f*min(s.moitie.x,s.moitie.y);
     const float3 d=float3(h,(h.x+h.y-coupe)*.7071f);
@@ -215,7 +216,7 @@ float3 prismeMatiere(TripPoint p,float3 couleur,texture2d<float> hdr){
             const float tour=atan2(b.y,b.x)*1.2732395f+.5f*step(.62f,rayon); // huit facettes par rang
             const float id=floor(tour),f=abs(fract(tour)-.5f);
             // Chaque facette de la culasse renvoie la lumière d'une autre direction.
-            const float h=tripHash(float2(abs(id-3.5f),step(.62f,rayon)*3.f+s.numero*9.f));
+            const float h=tripMotif(int2(int(id),rayon>=.62f?1:0),uint(s.numero*16777216.f));
             const float miroir=sin(6.2831853f*(h+1.7f*d.z+1.1f*d.x+.9f*d.y)+p.temps*.22f+rayon*1.9f);
             const float feu=smoothstep(.15f,.98f,miroir);
             const float arete=smoothstep(.5f-adouci,.5f,f)*.35f+(1.f-smoothstep(0.f,adouci,abs(rayon-.62f)))*.25f;

@@ -44,6 +44,12 @@ if [[ -n "${3:-}" ]]; then
     "$cxx" "${options[@]}" "$f/windows/interface/"{Hud,Tests}.cpp "${liaison[@]}" -o "$3/test-Toile.exe"
     "$cxx" "${options[@]}" "$f/windows/Essai.cpp" "${liaison[@]}" -o "$3/test-Hote.exe"
     "$cxx" "${options[@]}" "$f/essai/trip/outils/banc-produits.cpp" "${liaison[@]}" -o "$3/test-Produits.exe"
+    # Les suites autonomes appellent la même bibliothèque Rust que le jeu.
+    for test in Bonus Trip Secrets Nuit Rencontre; do
+        "$cxx" -std=c++20 -ffp-contract=off -O2 -static -Wl,--stack,8388608 \
+            "$f/essai/trip/tests/$test.cpp" "$tmp/semis/$target/release/libsemis.a" \
+            -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$3/test-$test.exe"
+    done
 fi
 mv "$bin" "$out"
 echo "$out/Mindball.exe"

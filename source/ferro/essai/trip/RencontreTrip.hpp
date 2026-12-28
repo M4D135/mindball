@@ -55,7 +55,7 @@ struct Aventure {
     Programme programme;
     bool salleEnAttente=false; // jeton acquis, échange à terminer
     rencontre::Rencontre boss, butin;         // le gardien ou la salle ; ce qui flotte vers lui
-    bonus::Etat bonus; bonus::Reglages reglages;
+    bonus::Etat bonus; bonus::Reglages reglages; bonus::Alliage alliage;
     int salles = 0, reussies = 0;             // pour le bilan
     nuit::Nuit laNuit; int recordAvant = -1; bool comptee = false; // l'heure, les souffles ; le record d'avant cette partie ; elle est écrite dans le livre
     std::uint32_t trip = 0;                   // lequel : pour voir qu'un autre commence
@@ -121,11 +121,14 @@ struct BilanDuel {
     bool gagne;
 };
 enum class SuiteDuel : int { Couloir, Revanche, Charmes };
+enum class ServiceArene : int { Libre, DernierTir, Retenu };
 static_assert(sizeof(BilanDuel)==20 && offsetof(BilanDuel,gagne)==16);
 static_assert(Aventure::Vaincu==5 && Aventure::Parti==6 && Aventure::Reussi==8 &&
               Aventure::Finie==9 && Aventure::Emporte==13 && kMessage==2.2f && kSoufflesMax==6);
 static_assert(rencontre::butin::kJeton==44 && int(trip::Gardien::Fait)==3 && int(trip::Gardien::Attendu)==1);
 extern "C" {
+    ServiceArene trip_arene_service(int phase, float choix, bool aLaVitre);
+    bool trip_arene_dernier_tir(rencontre::Boule&, float rayon);
     int trip_arene_resultat(bonus::Etat&, BilanDuel&, bool salle, bool victoire);
     bool trip_arene_souffle(bonus::Etat&, int& souffles, float age, bool dernierSouffle);
     SuiteDuel trip_arene_fin(trip::Etat&, bool salle, bool gagne);
@@ -191,6 +194,11 @@ inline void marquer(std::vector<double>& m, const Aventure& a, bool horsJeu) {
     }
     m.push_back(a.choix < 0 ? -1. : cran(std::min(a.choix, 1.3f), 30)); m.push_back(a.offre[0]); m.push_back(a.offre[1]);
     m.push_back(a.message.age < kMessage ? cran(a.message.age, 30) : -1.); m.push_back(a.message.sorte); m.push_back(a.message.quoi); m.push_back(a.bonus.gagnes);
+    // Deux ramassages d'une même famille peuvent porter des alliages différents.
+    const bool visible=a.message.age<kMessage && a.message.sorte==Aventure::Trouve && a.alliage.objet==a.message.quoi;
+    m.push_back(visible ? a.alliage.indice : -1.);
+    m.push_back(visible ? cran(a.alliage.intensite(a.bonus),30) : 0.);
+    m.push_back(a.message.neuf);
     m.push_back(a.coeur.age < kCoeur ? cran(a.coeur.age, 60) : -1.); m.push_back(a.coeur.x);
     for (float l : a.bonus.loots) m.push_back(l <= 0 ? -1. : l < .4f ? 1000. + cran(l, 30) : cran(l, 8));
 }

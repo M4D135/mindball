@@ -161,6 +161,38 @@ public:
     void viderObjetsTrip(){Trip.objets={};} // photos : le couloir seul
     void viderCouloirTrip(){for(auto& s:LevelPack.Stages){s.Gates.Reset();s.Obstacles.Reset();}Trip.murs.clear();ResetGateTraversalState();} // photos : devant un gardien
     jeutrip::Aventure& aventureEssai(){return Trip.aventure;}
+    // --poses : figer la vitre une fois sa transition de taille achevée.
+    void poserReglages(){
+        auto& a=Trip.aventure;
+        a.reglages=bonus::reglages(a.bonus);
+        bonus::Commandes c{};
+        a.alliage.appliquer(a.bonus,a.reglages,c);
+        a.vitre=a.reglages.vitre;
+        a.envers=a.reglages.envers?1.f:0.f;
+        Simulation.loisTrip().vitre=jeutrip::kDepart.vitre*a.vitre;
+        Simulation.loisTrip().filet=a.bonus.actif(bonus::Filet);
+    }
+    // --poses : la vitre et la bille doivent être celles du même échange
+    // que l'adversaire, même si le robot de préchauffage vient de servir.
+    void poserEchange(const rencontre::Boule& balle,const rencontre::Vitre& vitre){
+        auto& s=Simulation.etatEssai();
+        const auto m=monde();
+        const auto rayon=rencontre::Monde{}.rayon;
+        const auto demi=demiRaquette();
+        s.Paddle={vitre.x/std::max(40.,m.X-demi),-vitre.y/std::max(40.,m.Y-demi)};
+        std::array<rencontre::Boule,rencontre::kBoules> q{balle};
+        jeutrip::ProjectionArene projection{
+            float(std::max(40.,m.X-rayon)),float(std::max(40.,m.Y-rayon)),1.f,0.f,1};
+        projection.avance[0]=balle.vz;
+        projection.versVitre=balle.vz<0.f;
+        jeutrip::trip_arene_revenir(&projection,q.data());
+        s.bBallStuck=false;s.bServiceDiffere=!balle.la;
+        s.ExtraBalls.Reset();
+        s.Ball=balle.la?FVector2D{q[0].x,q[0].y}:FVector2D::ZeroVector;
+        s.BallDepth=balle.la?q[0].z:rayon;
+        s.BallVelocity={q[0].vx,q[0].vy};s.BallDepthVelocity=q[0].vz;
+        Trip.traces[0].vol=Trip.traces[1].vol=false;
+    }
     bool rateTrip(int scenario) const;
     void fuirTrip(bool fuit){Trip.fuit=fuit;}
     int vitresTrip() const {return Simulation.loisTrip().vitres;}

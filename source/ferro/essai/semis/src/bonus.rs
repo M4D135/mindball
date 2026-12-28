@@ -1,8 +1,10 @@
 //! Règles des charmes, des trouvailles et des éclats. Les hôtes conservent
 //! les textes traduits et fournissent les durées des fiches de chaque objet.
 
+pub mod alliages;
 pub mod coeurs;
 pub mod effets;
+pub mod parure;
 
 #[repr(C)]
 pub struct Hasard {
@@ -364,7 +366,7 @@ fn actif(b: &Etat, l: i32) -> bool {
 
 // Les effets s'effacent progressivement pendant la dernière demi-seconde.
 fn fondu(b: &Etat, l: i32) -> f32 {
-    (b.loots[l as usize] / 0.5).min(1.0)
+    parure::poids(b.loots[l as usize])
 }
 
 #[unsafe(no_mangle)]
@@ -572,7 +574,7 @@ fn reglages(b: &Etat) -> Reglages {
             0.0
         },
         gravite: fondu(b, GRAVITE),
-        boule: 1.0 + 0.75 * fondu(b, GROSSE_BOULE),
+        boule: parure::diametre(fondu(b, GROSSE_BOULE), fondu(b, MINUSCULE)),
         envers: actif(b, ENVERS),
         colle: actif(b, COLLE),
         feu: actif(b, FEU)

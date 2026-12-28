@@ -1,14 +1,33 @@
 # Contrôle des éclairs de Trip (épilepsie photosensible)
 
-**Version 0.2.0, 26 décembre 2026 : les 143 films du contrôle sont conformes**, main débutante, main rapide et souris secouée, avec et sans Confort. Le pire est à 3,0 éclairs par seconde, 2,5 en Confort ; la limite est à 3,0.
+## Préversion locale 0.4.42 · build 67
 
-**La 0.2.1 ne change que le nom du jeu** : mêmes règles, mêmes nuanceurs. Ces résultats valent aussi pour elle.
+**Les 174 films contrôlés sur Mac respectent le seuil de l’outil aux trois échelles.** Le maximum hors Confort atteint exactement la limite de trois éclairs par seconde sur `matin-c0`. La mesure porte sur 560 040 images du jeu, à 60 images par seconde, en 1 024 × 662. Le tableau donne les maxima par seconde. Chaque colonne peut correspondre à un film différent.
+
+| Mode | Films | Images | Cases de 32 px | 16 px | 8 px | Simultanés |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hors Confort | 109 | 353 940 | 2,0 | 2,0 | 3,0 | 2,5 |
+| Confort | 65 | 206 100 | 1,5 | 1,5 | 2,0 | 1,5 |
+
+Les quatorze lots comprennent dix ouvertures, dix matins, seize passages en salle, vingt-deux duels, quarante-huit films de bonus, trente-trois parcours dans les lieux, dix variantes et vingt-cinq essais de mouvement, de rythme et de ratés. Les films de bonus couvrent les seize familles à trois reprises. Les 256 images fixes du guide sont un contrôle graphique distinct.
+
+Une première campagne a relevé des dépassements, notamment en déplaçant la raquette très vite. Le rendu atténue désormais les variations de luminosité répétées. Les mesures finales gardent les mêmes seuils. Les prises trop courtes du matin s’arrêtaient avant l’aube ou la montraient trop peu. Le pilote du build 67 l’atteint vers 179,13 s et 199,38 s en Confort. La prise commence à 154 s, avec une durée de simulation demandée de 192 s ou 218 s. La salle 16 dispose de 83 s. Les journaux vérifient que le sujet demandé apparaît suffisamment longtemps.
+
+La campagne du 28 décembre 2026 a utilisé l’application extraite du ZIP Mac, avec `ENSEMBLE=2` et `CASES=1`. Les fichiers de mesure contiennent les moyennes linéaires des cases. Les 174 journaux et comptes rendus ont été relus et rapprochés du même paquet.
+
+**Limites.** La mesure ne couvre ni toutes les combinaisons en mouvement, ni les écrans réels, ni la version Windows, ni la vidéo de présentation. Les écarts entre cartes graphiques font l’objet d’une comparaison d’images fixes. La CI distante du build 67 n’a pas été lancée. Ces résultats techniques ne constituent pas une garantie pour les personnes photosensibles.
 
 **Ce que ces films ne disent pas** : ils sont joués par des robots, une minute ou deux par lieu, par gardien ou par salle. Une partie réelle peut faire autre chose. Et une personne très sensible peut réagir sous la limite.
 
 **On ne promet donc à personne que le garde-fou ou le mode Confort protège.** Ils réduisent les éclairs, rien de plus. Une personne sensible ne doit pas jouer sans avis médical. L'écran d'avertissement le dit au premier lancement.
 
 Ce contrôle ne remplace ni un appareil d'analyse agréé ni un avis médical. La règle est écrite de mémoire, sans réseau.
+
+## Archives des versions 0.2.0 et 0.2.1
+
+**Version 0.2.0, 26 décembre 2026 : les 143 films du contrôle sont conformes**, main débutante, main rapide et souris secouée, avec et sans Confort. Le pire est à 3,0 éclairs par seconde, 2,5 en Confort ; la limite est à 3,0.
+
+**La 0.2.1 ne change que le nom du jeu** : mêmes règles, mêmes nuanceurs. Ces résultats valent aussi pour elle.
 
 ## La version 0.2.0
 

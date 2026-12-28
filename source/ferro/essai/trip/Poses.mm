@@ -1,6 +1,6 @@
 // Photos d'essai des trips, sans le déroulement du jeu. Inclus dans la vue du jeu.
 //
-//   Trip --poses <dossier> <liste> [largeur] [hauteur]
+//   Mindball --poses <dossier> <liste> [largeur] [hauteur]
 //
 // Photographie hors écran le vrai couloir de l'essai, à la section 3, dans des états de trip forcés. Le robot
 // joue d'abord quelques secondes, puis la simulation est figée : toutes
@@ -18,6 +18,7 @@
 // Cette option remplit trip::courant() elle-même et ne sert qu'aux essais.
 -(int)photographierPoses:(int)n choix:(char**)a{
     if(!test||profil||audio||self.window)return 3;
+    imagetrip::SeancePoses seance(etat.confort);
     self.paused=YES;limiteQA=~0u;
     NSString* dossier=[NSString stringWithUTF8String:a[0]];
     [NSFileManager.defaultManager createDirectoryAtPath:dossier withIntermediateDirectories:YES attributes:nil error:nil];
@@ -68,7 +69,6 @@
         if(t.empty())return 0.;
         std::sort(t.begin(),t.end());return t[t.size()/2];
     };
-    const bool confortDuJoueur=etat.confort;
     etat.pleineDefinition=std::getenv("TRIP_PLEINE")!=nullptr;
     if(essaiTrip)partie.viderObjetsTrip();
     const Partie figee=partie; // la fin déplace le couloir : chaque pose repart du même instant
@@ -81,50 +81,30 @@
         debut=fin+1;
         if(texte.empty())continue;
         imagetrip::Pose pose;
-        // En fin de pose : +g<gardien>@<secondes>[@rang] le montre après tant de secondes d'une partie simulée ; +c<a>.<b> propose ces deux charmes ; +t : des trouvailles.
-        std::string corps=texte;int gardien=-1,rangGardien=1,charmeA=-1,charmeB=-1;float quandGardien=4.f;bool trouvailles=false;int loot=-1,coeur=0,clin=-1;float heureNuit=-1.f;int souffles=3; // +n<heures>[_souffles] : la nuit à cette heure, le lieu qui se présente ; sur la fin, le panneau
-        if(const auto g=corps.find("+g");g!=std::string::npos){std::sscanf(corps.c_str()+g+2,"%d@%f@%d",&gardien,&quandGardien,&rangGardien);corps.erase(g);}
-        else if(const auto c=corps.find("+c");c!=std::string::npos&&std::isdigit(static_cast<unsigned char>(corps[c+2]))){std::sscanf(corps.c_str()+c+2,"%d.%d",&charmeA,&charmeB);corps.erase(c);}
-        else if(const auto c=corps.find("+n");c!=std::string::npos){std::sscanf(corps.c_str()+c+2,"%f.%d",&heureNuit,&souffles);if(const auto p=corps.find('_',c);p!=std::string::npos)souffles=std::atoi(corps.c_str()+p+1);corps.erase(c);}
-        else if(const auto c=corps.find("+k");c!=std::string::npos){coeur=std::atoi(corps.c_str()+c+2);corps.erase(c);} // +k<rang> : un renvoi plein cœur
-        else if(const auto c=corps.find("+x");c!=std::string::npos){clin=std::atoi(corps.c_str()+c+2);corps.erase(c);} // +x<lequel> : un clin d'œil trouvé
-        else if(const auto c=corps.find("+l");c!=std::string::npos){
-            loot=bonus::indiceTrouvaille(std::string_view(corps).substr(c+2));
-            if(loot<0){fprintf(stderr,"Trouvaille inconnue\n");return 6;}
-            trouvailles=true;corps.erase(c);
-        }
-        else if(corps.size()>2&&corps.compare(corps.size()-2,2,"+b")==0){trouvailles=true;corps.erase(corps.size()-2);}
-        if(!imagetrip::lirePose(corps,vx,vy,vz,pose)){fprintf(stderr,"Pose illisible : %s\n",texte.c_str());return 6;}
+        if(!imagetrip::lirePose(texte,vx,vy,vz,pose)){fprintf(stderr,"Pose illisible : %s\n",texte.c_str());return 6;}
         std::string nom=texte;
         for(auto& c:nom)if(!std::isalnum(static_cast<unsigned char>(c)))c='-';
         etat.confort=pose.confort;
+        jeutrip::enConfort()=pose.confort;
         partie=figee;
-        if(essaiTrip&&pose.etat.phase==trip::Phase::Fin)partie.preparerFinTrip();
-        if(essaiTrip&&(gardien>=0||charmeA>=0||trouvailles)){
-            auto& a=partie.aventureEssai();const rencontre::Monde m;auto& d=rencontre::dessins();namespace bt=rencontre::butin;
-            partie.viderCouloirTrip();d.compiler(rencontre::kButin);
-            rencontre::commencer(a.butin,rencontre::kButin,bt::fiche,0,7,m);a.butin.phase=rencontre::Rencontre::Joue;a.bonus.gagnes=137;a.bonus.eclats=37;
-            const auto poser=[&](int g,float x,float y,float z,float t){if(auto* c=a.butin.creer(g,x,y,z,t,t,t)){c->ronde=true;c->cadeau=true;c->age=z*.004f;}};
-            if(gardien>=0&&rencontre::fiche(gardien)){
-                d.compiler(gardien);bool pris=false;
-                rencontre::jouer(gardien,rangGardien,1.f,3,[&](const rencontre::Rencontre& r,const rencontre::Boule&,const rencontre::Vitre&){if(!pris&&r.temps>=quandGardien){a.boss=r;pris=true;}});
-            }
-            if(charmeA>=0){a.offre={charmeA,charmeB};a.choix=3.f;poser(bt::kCharme+charmeA,-jeutrip::kCoteCharme,0,jeutrip::kAttenteCharme,58);poser(bt::kCharme+charmeB,jeutrip::kCoteCharme,0,jeutrip::kAttenteCharme,58);}
-            if(trouvailles){const int k=numero*3;poser(1+k%16,-250,-60,420,42);poser(1+(k+1)%16,40,70,620,42);poser(1+(k+2)%16,260,-20,300,42);for(int i=0;i<9;++i)poser(bt::kEclat,-300+75.f*float(i),150.f-40.f*std::sin(.4f*float(i)),260+70.f*float(i),17);
-                const int l=loot>=0?loot:k%16;a.bonus.loots[size_t(l)]=6.f;if(loot<0)a.bonus.loots[size_t((k+2)%16)]=3.f;a.dire(jeutrip::Aventure::Trouve,l);a.message.age=.6f;}
+        const auto& q=pose.parametres;
+        if(essaiTrip&&!imagetrip::placerRencontre(partie,pose,numero)){
+            fprintf(stderr,"Instant indisponible : %s\n",texte.c_str());return 6;
+        }
+        if(essaiTrip&&(q.option==PoseRencontre||q.option==PoseCharmes||q.option==PoseButin||q.option==PoseTrouvaille)){
+            auto& d=rencontre::dessins();
+            d.compiler(rencontre::kButin);
+            if(q.option==PoseRencontre)d.compiler(q.indice);
         }
         panneauPose=pose.panneau;
         etat.ecran=panneauPose==imagetrip::Panneau::Aucun?ui::Ecran::Jeu:ui::Ecran::Pause;
         etat.avertissement=avertissement::Absent;
         fonduFinTrip=0.f;
-        if(essaiTrip&&coeur>0){auto& a=partie.aventureEssai();a.coeur={-70.f,30.f,.16f,coeur};}
-        if(essaiTrip&&clin>=0){auto& a=partie.aventureEssai();a.dire(jeutrip::Aventure::Secret,clin);a.message.age=.6f;}
-        if(essaiTrip&&heureNuit>=0.f){
-            auto& a=partie.aventureEssai();auto& n=a.laNuit;n.heures=std::min(int(heureNuit),nuit::kHeures);n.avance=heureNuit-float(int(heureNuit));n.souffles=souffles;n.aube=n.heures>=nuit::kHeures;
-            a.bonus.gagnes=137;a.bonus.eclats=37;
-            if(pose.etat.phase==trip::Phase::Fin){a.recordAvant=n.heures>4?120:300;a.neufs=3;etat.ecran=ui::Ecran::Fin;fonduFinTrip=1.f;etat.avertissement=std::getenv("TRIP_CARNET")?avertissement::Carnet:avertissement::Absent;} // TRIP_CARNET=1 : le carnet ouvert
+        if(essaiTrip&&q.option==PoseNuit&&pose.etat.phase==trip::Phase::Fin){
+            etat.ecran=ui::Ecran::Fin;fonduFinTrip=1.f;
+            etat.avertissement=std::getenv("TRIP_CARNET")?avertissement::Carnet:avertissement::Absent;
         }
-        imagetrip::astralImpose()=pose.astral;
+        imagetrip::vuePose()=pose.vue();
         ++images; // coupure franche pour le garde-fou contre les éclairs (Garde.hpp)
         const auto batPose=imagetrip::battementImpose();
         for(int f=0;f<filmPoses;++f){
@@ -173,11 +153,7 @@
         }
         ++numero;
     }
-    etat.confort=confortDuJoueur;
-    imagetrip::battementImpose().reset();
-    imagetrip::astralImpose().reset();
-    trip::recommencer(trip::courant());
     printf("%d poses, image de %.0f × %.0f, pas %lld de la simulation, distance %.0f cm ; boule à %.0f cm\n",numero,
         largeur,hauteur,(long long)partie.etat().Tick,partie.etat().Travel,partie.etat().BallDepth);
-    return 0;
+    return numero ? 0 : 6;
 }

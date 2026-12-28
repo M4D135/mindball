@@ -14,6 +14,9 @@ extern "C" Echelle trip_murs_envol(float&,float);
 extern "C" Echelle trip_murs_retour(float&,float);
 extern "C" float trip_mur_figer(Figer&);
 extern "C" float trip_mur_etape(Mur&,float,float);
+using Patience = jeutrip::Etat::Patience;
+static_assert(sizeof(Patience)==24&&offsetof(Patience,impacts)==8&&offsetof(Patience,hauteur)==20);
+extern "C" void trip_patience(Patience&,std::uint64_t,bool,bool,float,float,float&,float&);
 static_assert(offsetof(Mur,age)==8&&offsetof(Mur,touche)==20);
 static_assert(offsetof(Echelle,fini)==8&&offsetof(Figer,triangle)==24);
 // Valeurs partagées avec murs/ouvertures.rs.
@@ -219,6 +222,7 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     // La limite s'applique à la course, jamais à la vitesse de la bille.
     Trip.traversees.fill(0);
     Trip.verrou=false;
+    Trip.verrouCle=0;
     if(!Trip.ouvrir&&!Trip.abri&&!Trip.aventure.occupe()&&!trip::horsJeu(e)
        &&e.phase!=trip::Phase::Envol&&e.phase!=trip::Phase::Retour){
         double libre=1.e9;
@@ -230,7 +234,7 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
                 const double d=(k?stage().Span:0.)+g.Z-s.Travel;
                 if(d<0.||d>=libre||g.Holes.IsEmpty())continue;
                 const auto cle=(PositionInfini+k)*64ULL+std::uint64_t(i)+1ULL;
-                if(!jeutrip::murOuvert(Trip,cle))libre=d;
+                if(!jeutrip::murOuvert(Trip,cle)){libre=d;Trip.verrouCle=cle;}
             }
         }
         Trip.verrou=libre<=825.;
@@ -363,7 +367,7 @@ void Partie::remurerTrip()
         }
         LevelPack.Stage(k?1-CurrentStageIndex:CurrentStageIndex)=s;
     }
-    Trip.ouvrir=false;Trip.murs.clear();Trip.heurtes.clear();
+    Trip.ouvrir=false;Trip.murs.clear();Trip.heurtes.clear();Trip.patience={};
     Trip.refermer=0.f;Trip.refermerJusqua=PositionInfini+1;Trip.ouverture=1.f;
     ResetGateTraversalState();
 }
@@ -595,7 +599,7 @@ void Partie::apresPasTrip()
         }
         iciTrip.obstacles.clear();
         suiteTrip.obstacles.clear();
-        if(fini){t.grappe={};t.ouvrir=false;t.murs.clear();t.heurtes.clear();ResetGateTraversalState();}
+        if(fini){t.grappe={};t.ouvrir=false;t.murs.clear();t.heurtes.clear();t.patience={};ResetGateTraversalState();}
     }
     // L'atterrissage (en plein vol vers un nouveau trip, ou Retour) : les murs reviennent, grands ouverts, puis se referment.
     if(suite.atterrir){
@@ -669,17 +673,33 @@ void Partie::apresPasTrip()
                 const float z=base+g.Z;
                 const auto cle=origine+std::uint64_t(i)+1ULL;
                 const bool ouvrir=std::find(t.traversees.begin(),t.traversees.end(),cle)!=t.traversees.end();
-                if(!ouvrir&&contacts.IsEmpty())continue;
+                const bool devant=t.verrou&&cle==t.verrouCle&&t.refermer<0.f&&!g.Holes.IsEmpty();
+                if(!ouvrir&&!devant&&contacts.IsEmpty())continue;
                 bool touche=false;
                 for(const auto& c:contacts)
                     if(c.genre==ContactVisuel::Porte&&std::uint64_t(std::max(0,c.origine.secteur))*64ULL+std::uint64_t(c.origine.indice)+1ULL==cle){
                         touche=true;
                         break;
                     }
+                if(devant&&!ouvrir){
+                    // Laisser le trou immobile autour d'une bille, y compris
+                    // en multibille. Les deux moteurs relisent cette géométrie.
+                    const auto loin=[&](float profondeur){
+                        const double d=s.Travel+profondeur-z;
+                        return d < -BallRadius-1. || d > std::clamp(g.Thickness,40.f,700.f)+BallRadius+1.;
+                    };
+                    bool libre=loin(s.BallDepth);
+                    for(const auto& b:s.ExtraBalls)libre&=loin(b.BallDepth);
+                    auto& h=g.Holes[0];
+                    baies::trip_patience(t.patience,cle,touche,libre,float(m.X),float(m.Y),h.Width,h.Height);
+                }
                 if(!touche&&!ouvrir)continue;
                 const bool deja=std::find(t.heurtes.begin(),t.heurtes.end(),cle)!=t.heurtes.end();
                 if(touche&&!deja){t.heurtes.push_back(cle);++t.bilan.mursTouches;}
-                if(ouvrir)ouvrirMur(g,cle,z,touche||deja);
+                if(ouvrir){
+                    if(cle==t.patience.cle)t.patience={};
+                    ouvrirMur(g,cle,z,touche||deja);
+                }
             }
         }
         for(auto& mu:t.murs){

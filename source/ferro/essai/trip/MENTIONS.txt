@@ -35,3 +35,10 @@ Double licence MIT ou Apache 2.0, au choix ; utilisée ici selon la licence MIT,
 est celui reproduit ci-dessus. Tables Unicode : Copyright (c) 1991-2024 Unicode, Inc.,
 licence Unicode 3.0 (https://www.unicode.org/license.txt).
 Détail : https://github.com/rust-lang/rust/blob/master/COPYRIGHT
+
+3. Plans de l'ouverture et du matin : modèles et matières CC0 1.0.
+
+Personnage MakeHuman / MPFB et ressources système MakeHuman sous CC0.
+Mobilier et matières Poly Haven sous CC0. Auteurs, liens des ressources,
+empreinte du paquet et créations originales : Plans/ORIGINES.md.
+Licence : https://creativecommons.org/publicdomain/zero/1.0/

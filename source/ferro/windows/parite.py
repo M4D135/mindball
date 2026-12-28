@@ -11,6 +11,12 @@ from pathlib import Path
 
 # Les onze lieux, l'ouverture, les transitions, la vitre et le HUD. Les 19
 # rencontres et le butin sont dessinés par leurs propres programmes.
+PLANS = tuple(f'{moment}+s{i}' for i in range(5)
+              for moment in ('sortie:0.09', 'sortie:0.32', 'sortie:0.56',
+                             'sortie:0.14+confort', 'matin:0.24', 'matin:0.85'))
+BONUS = tuple(f'prisme:3+v1+l{i}' for i in range(16))
+RETOURS = tuple(f'enfer:{moment}+v{i}' for i in (0, 1)
+                for moment in ('envol:0.94', 'retour:0.02', 'retour:0.32'))
 POSES = (
     'sortie:0.22', 'sortie:0.73', 'astral', 'prisme:3.35+v1+h60',
     *(f'{genre}:4+v{i}' for genre, n in [('prisme', 4), ('dub', 4), ('enfer', 3)]
@@ -18,6 +24,9 @@ POSES = (
     'prisme:3+confort', 'dub:2>3@0.6', 'enfer:rate:0.3', 'penombre',
     'prisme:envol:0.5', 'dub:retour:0.3', 'fin:0.8', 'prisme:3+b', 'dub:3+c1.2',
     *(f'prisme:4+g{i}@4' for i in range(19)),
+    *PLANS, *BONUS, *RETOURS,
+    'enfer:4+chose0.5', 'enfer:4+c0.95+nu', 'dub:3+charmes0.5',
+    'matin:0.9+s4+n8_3', 'dub:pose:0.4+dprisme+w2+v1',
 )
 
 

@@ -6,20 +6,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
-#include <charconv>
-#include <string_view>
 
 namespace bonus {
 enum Charme { GrandeVitre, MainSure, Aimant, Braise, Jumelle, VentDos, Souffle, OeilLent, Echo, Gourmand, Jackpot, Ange, kCharmes };
 enum Loot { Geante, Minuscule, Triple, Feu, Filet, Ralenti, Turbo, Envers, Colle, Attire, GrosseBoule, Gravite, Fumee, Disco, ArcEnCiel, Pluie, kLoots };
-// --poses : l'indice sert directement dans le tableau des trouvailles.
-inline int indiceTrouvaille(std::string_view texte) {
-    if (texte.empty()) return -1;
-    const auto fin = texte.data() + texte.size();
-    int indice = -1;
-    const auto lecture = std::from_chars(texte.data(), fin, indice);
-    return lecture.ec == std::errc{} && lecture.ptr == fin && indice >= 0 && indice < kLoots ? indice : -1;
-}
 struct Nom { const char* nom[3]; const char* effet[3]; }; // français, anglais, espagnol
 inline constexpr Nom kNomsCharmes[kCharmes] = {
     {{"GRANDE VITRE", "BIG GLASS", "GRAN CRISTAL"}, {"ta vitre grandit", "your glass grows", "tu cristal crece"}},
@@ -36,7 +26,7 @@ inline constexpr Nom kNomsCharmes[kCharmes] = {
     {{"ANGE GARDIEN", "GUARDIAN ANGEL", "ÁNGEL GUARDIÁN"}, {"un raté sauvé à chaque trip", "one miss saved each trip", "te salva un fallo en cada viaje"}}};
 struct FicheLoot { Nom nom; float duree; bool malus; }; // duree 0 : tout de suite
 inline constexpr FicheLoot kFichesLoots[kLoots] = {
-    {{{"GÉANTE", "GIANT", "GIGANTE"}, {"", "", ""}}, 12, false}, {{{"MINUSCULE", "TINY", "DIMINUTO"}, {"éclats doublés", "double shards", "fragmentos dobles"}}, 8, true},
+    {{{"GÉANTE", "GIANT", "GIGANTE"}, {"", "", ""}}, 12, false}, {{{"MINUSCULE", "TINY", "DIMINUTO"}, {"petite boule, éclats doublés", "small ball, double shards", "bola pequeña, fragmentos dobles"}}, 8, true},
     {{{"TROIS BOULES", "THREE BALLS", "TRES BOLAS"}, {"", "", ""}}, 0, false}, {{{"BOULE DE FEU", "FIREBALL", "BOLA DE FUEGO"}, {"", "", ""}}, 10, false},
     {{{"FILET", "SAFETY NET", "RED DE SEGURIDAD"}, {"rien ne passe", "nothing gets by", "nada se escapa"}}, 14, false}, {{{"AU RALENTI", "SLOW MOTION", "CÁMARA LENTA"}, {"", "", ""}}, 9, false},
     {{{"TURBO", "TURBO", "TURBO"}, {"", "", ""}}, 4, false}, {{{"À L'ENVERS", "UPSIDE DOWN", "AL REVÉS"}, {"éclats triplés", "triple shards", "fragmentos triples"}}, 7, true},
@@ -70,6 +60,12 @@ struct Etat {
 struct Reglages { float vitre = 1, rythme = 1, avance = 1, attraction = 0, gravite = 0, boule = 1; bool envers = false, colle = false, feu = false, attire = false, oeilLent = false; int force = 1; };
 static_assert(sizeof(Etat)==164 && alignof(Etat)==4 && offsetof(Etat,ange)==136 && offsetof(Etat,dernierLoot)==140);
 static_assert(sizeof(Reglages)==36 && offsetof(Reglages,force)==32 && sizeof(Offre)==12);
+struct Parure {
+    std::array<float, kLoots> forces;
+    float maximum, diametre;
+};
+static_assert(sizeof(Parure)==72 && alignof(Parure)==4 && offsetof(Parure,diametre)==68);
+extern "C" Parure trip_bonus_parure(const Etat&, bool plusieurs, bool feu, bool pluie, float age);
 // Les tailles de vitre et les accélérations sont calculées dans bonus/effets.rs.
 // La vitesse transversale reste en double précision dans la simulation.
 struct Commandes {
@@ -86,6 +82,34 @@ struct Vol {
 static_assert(sizeof(Commandes)==24 && offsetof(Commandes,robot)==20);
 static_assert(sizeof(Vol)==88 && offsetof(Vol,nuits)==76 && offsetof(Vol,retenue)==81);
 extern "C" void trip_bonus_commandes(const Etat&, Reglages&, Commandes&);
+extern "C" void trip_bonus_alliage(const Etat&, Reglages&, Commandes&, int, float);
+// Un second effet pendant quatre secondes. Le compteur est propre à chaque
+// famille. Un cycle couvre les seize alliages sans consommer le hasard du jeu.
+struct Alliage {
+    std::array<std::uint8_t,kLoots> cycle{};
+    int objet=-1, indice=0;
+    float reste=0.f;
+    void prendre(const Etat& b,int l){
+        if(l<0||l>=kLoots)return;
+        auto& rang=cycle[size_t(l)];
+        if(!rang)rang=1+int(((b.tirage>>12)+7u*unsigned(l))&15u);
+        objet=l;
+        indice=int(rang)-1;
+        rang=1+((indice+5)&15);
+        reste=4.f;
+    }
+    void pas(float dt){reste=std::max(0.f,reste-dt);}
+    float intensite(const Etat& b)const{
+        if(reste<=0.f||objet<0)return 0.f;
+        const bool malus=kFichesLoots[objet].malus;
+        if(malus&&b.appui>0)return 0.f;
+        const float k=std::min(1.f,reste*2.f);
+        return malus?-k:k;
+    }
+    void appliquer(const Etat& b,Reglages& r,Commandes& c)const{
+        if(reste>0.f)trip_bonus_alliage(b,r,c,indice,intensite(b));
+    }
+};
 extern "C" void trip_bonus_vol(const Reglages&, Vol&);
 extern "C" {
     bool trip_bonus_actif(const Etat&, int);

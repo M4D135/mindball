@@ -1,4 +1,4 @@
-// Un automate de compétition. Carénage en céramique, visière fumée,
+// L'automate de la salle 11. Carénage en céramique, visière fumée,
 // deux optiques sur cardan et une paire de turbines en laiton.
 static float carte(float3 p, thread const RcCtx& c, thread int& id) {
     const float h=c.calme?0.f:3.f*sin(c.age*2.7f);

@@ -102,10 +102,11 @@ static float eb_boucH(float2 p, float bras) {
     return h;
 }
 static float3 eb_rosace(float2 q, float rot, float time, float aa) { // le verre d'une rose, éclairé de derrière ; le reste : noir
-    const float r = length(q), a = atan2(q.y, q.x) + rot, n = 12.f; const float k = (fract(a / eb_TAU * n) - .5f) * eb_TAU / n; const float2 p = r * float2(cos(k), sin(k)); const float id = fmod(floor(a / eb_TAU * n) + 24.f, n);
+    const float r = length(q), a = atan2(q.y, q.x) + rot, n = 12.f; const float k = (fract(a / eb_TAU * n) - .5f) * eb_TAU / n; const float2 p = r * float2(cos(k), sin(k));
+    const int id = int(floor(a / eb_TAU * n)); // douze pétales : une alternance exacte, même au raccord
     const float pet = .115f - length((p - float2(.60f, 0.f)) * float2(.62f, 1.f)), bouton = .062f - length(p - float2(.86f, 0.f)); const float k2 = (fract(a / eb_TAU * n + .5f) - .5f) * eb_TAU / n; const float2 p2 = r * float2(cos(k2), sin(k2)); const float bou2 = .045f - length(p2 - float2(.775f, 0.f));
     const float coeur = .34f - r, penta = eb_pentacle(q / .325f) * .325f; const float grain = .55f + .9f * tripNuage(q * 9.f), plomb = smoothstep(.0f, .010f + aa, abs(fract(r * 9.f + .3f * sin(a * 5.f)) - .5f) * .11f);
-    float3 c = float3(0.f); c += mix(float3(.42f, .10f, .22f), float3(.16f, .07f, .42f), fmod(id, 2.f)) * smoothstep(0.f, .012f + aa, pet) * plomb; c += float3(.62f, .36f, .11f) * smoothstep(0.f, .010f + aa, bouton); c += float3(.10f, .22f, .40f) * smoothstep(0.f, .010f + aa, bou2);
+    float3 c = float3(0.f); c += mix(float3(.42f, .10f, .22f), float3(.16f, .07f, .42f), float(id & 1)) * smoothstep(0.f, .012f + aa, pet) * plomb; c += float3(.62f, .36f, .11f) * smoothstep(0.f, .010f + aa, bouton); c += float3(.10f, .22f, .40f) * smoothstep(0.f, .010f + aa, bou2);
     c += float3(.60f, .25f, .13f) * smoothstep(0.f, .010f + aa, coeur) * smoothstep(.006f, .014f + aa, penta) * (1.f - .5f * r / .34f); return c * grain * (.85f + .15f * sin(time * .8f));
 }
 static float3 eb_autel(float2 q, float bras, float time, float aa) { // la rosace, le bouc devant elle ; une torche brûle entre ses cornes
@@ -125,7 +126,7 @@ static float3 eb_autel(float2 q, float bras, float time, float aa) { // la rosac
 
 static float3 eb_vitrail(float2 q, float i) {                                  // une lunette : deux lancettes, un oculus ; q : depuis la naissance
     const float2 l = float2(abs(q.x) - 84.f, q.y - 130.f); const float lan = min(eb_ogive(l, 60.f, 86.f), q.y - 34.f), ocu = 50.f - length(q - float2(0.f, 268.f)), f = max(lan, ocu); if (f < 0.f) return float3(0.f);
-    const float2 g = eb_rot(q, .7853982f) / 25.f, u = abs(fract(g) - .5f); const float h = eb_h(floor(g.x) + 17.f * i, floor(g.y));
+    const float2 g = eb_rot(q, .7853982f) / 25.f, u = abs(fract(g) - .5f); const float h = tripMotif(int2(floor(g)), uint(int(i)) + 13u);
     float3 c = h < .34f ? float3(.060f, .120f, .360f) : h < .62f ? float3(.190f, .070f, .320f) : h < .84f ? float3(.060f, .210f, .220f) : float3(.420f, .250f, .080f);
     if (q.y < 230.f) { // un saint cornu, en verre sombre
         const float2 s = float2(abs(l.x), q.y); const float corps = max(s.x - mix(38.f, 13.f, saturate((s.y - 40.f) / 100.f)), s.y - 142.f), tete = length(s - float2(0.f, 156.f)) - 14.f, corne = eb_seg(s, float2(8.f, 166.f), float2(18.f, 190.f)) - 3.f; const float d = min(min(corps, tete), corne);

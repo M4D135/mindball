@@ -20,7 +20,7 @@ Le script importe la version, les maillages, les textures et les masques depuis 
 
 ## Tester le moteur sous Windows
 
-Un troisième argument facultatif de `windows/construire.sh` désigne un dossier séparé pour les tests. Par exemple, ajoutez `/tmp/trip-essais` à la commande de construction Windows ci-dessus. Les trois programmes obtenus partagent les mêmes fichiers objets que le jeu.
+Un troisième argument facultatif de `windows/construire.sh` désigne un dossier séparé pour les tests. Par exemple, ajoutez `/tmp/trip-essais` à la commande de construction Windows ci-dessus. Les huit programmes de test utilisent la bibliothèque Rust du jeu. Les trois premiers partagent aussi les fichiers objets du moteur.
 
 Sous Windows, depuis ce dossier de tests, lancez les commandes suivantes dans PowerShell. Le premier programme vérifie les commandes, le service, la frappe au centre et au bord, la Colle, les rebonds, les passages et la lecture du carnet dans un profil temporaire neuf. Le second contrôle la prise à gauche et à droite, le refus au centre et le retour au couloir après un vol sans prise. Le troisième vérifie les écrans, leur transparence et la navigation.
 
@@ -32,6 +32,10 @@ if ($LASTEXITCODE) { throw "Échec du test de l’hôte" }
 if ($LASTEXITCODE) { throw "Échec du test de prise" }
 & ".\test-Toile.exe"
 if ($LASTEXITCODE) { throw "Échec du test de la toile" }
+foreach ($suite in "Bonus","Trip","Secrets","Nuit","Rencontre") {
+    & ".\test-$suite.exe" $profil
+    if ($LASTEXITCODE) { throw "Échec de la suite $suite" }
+}
 ```
 
 ## Vérifier le portage
@@ -61,7 +65,7 @@ Réunir les deux dossiers, puis comparer les PNG avec Python et Pillow.
 python3 windows/parite.py comparer images-mac images-pc > differences.json
 ```
 
-La commande de capture prépare 43 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
+La commande de capture prépare 100 états reproductibles à 1280 × 720, avec la même section et les mêmes 110 images d’avance. Elle couvre notamment les cinq ouvertures et leurs matins, les transitions, les deux trônes, les seize bonus et les dix-neuf rencontres. La comparaison porte sur chaque pixel décodé, sans seuil de tolérance. Le code de sortie vaut 0 si tous les pixels des deux séries sont identiques, 1 si les pixels ou les dimensions diffèrent et 2 en cas d’erreur de lecture ou de série absente ou incomplète. Les polices système et la précision des pilotes peuvent produire des écarts. Une compilation ou un test du moteur de jeu seul ne valide pas cette comparaison.
 
 Les contrôles Direct3D de la pause utilisent aussi les langues française, anglaise et espagnole. Pour contrôler le bouton de reprise, le titre et les quatre lignes d’aide dans les deux réglages de transparence, lancer ces poses depuis le dossier contenant le jeu.
 

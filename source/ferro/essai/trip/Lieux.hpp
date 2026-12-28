@@ -20,8 +20,8 @@ struct ProgrammesLieu {
 class Lieux {
 public:
     // Les surfaces : sans trip, quatre Prisme, quatre Dub, le bad trip. Puis les passes du voile, communes, et ce qui rôde dans chaque bad trip.
-    // Enfin les cinq endroits où il est vraiment : quand il part (Scene0), et au petit matin quand la nuit est gagnée (Matin0).
-    enum Cle { Aucun, Prisme0, Dub0 = Prisme0 + 4, Enfer = Dub0 + 4, Voile, Chair0, Scene0 = Chair0 + 3, Matin0 = Scene0 + trip::kScenes, Nombre = Matin0 + trip::kScenes };
+    // Le même raccord du voile sert aux cinq décors et au retour au matin.
+    enum Cle { Aucun, Prisme0, Dub0 = Prisme0 + 4, Enfer = Dub0 + 4, Voile, Chair0, Nombre = Chair0 + 3 };
     static int cle(trip::Genre g, int variante) {
         switch (g) {
             case trip::Genre::Prisme: return Prisme0 + std::clamp(variante, 0, 3);
@@ -72,8 +72,6 @@ public:
             const int v = trip::lieuVoulu(e, g);
             demander(cle(g, v)); if (g == trip::Genre::Enfer) demander(Chair0 + v);
         }
-        if (e.sortie >= 1.f) for (int s = 0; s < trip::kScenes; ++s) demander(Scene0 + s); // la partie suivante peut commencer n'importe où
-        if (e.aube > 0 && e.voyages + 3 >= e.aube) demander(Matin0 + e.scene);
     }
     const ProgrammesLieu& surface(const trip::Etat& e) { const int k = cle(e.genre, e.variante); attendre(k); return surfaces[k]; }
     // Le lieu qu'on quitte pendant qu'on se pose dans le suivant ; rien si c'est la nuit d'un bad trip.
@@ -83,47 +81,15 @@ public:
     }
     // Ce qui rôde : le bad trip où l'on est, ou celui qu'on quitte.
     id<MTLRenderPipelineState> presences(const trip::Etat& e, int sorte) {
-        if (const int s = scene(e, false); s >= 0) { attendre(s); return scenes[s - Scene0][0]; }
         attendre(Voile);
         if (!sorte) return seulAstral;
         const int v = std::clamp(e.genre == trip::Genre::Enfer ? e.variante : e.avant == trip::Genre::Enfer ? e.varianteAvant : 0, 0, 2);
         attendre(Chair0 + v); return chairs[v][sorte];
     }
     id<MTLRenderPipelineState> voile(const trip::Etat& e, bool confort) {
-        if (const int s = scene(e, confort); s >= 0) { attendre(s); return scenes[s - Scene0][1]; }
-        attendre(Voile); return image;
+        attendre(Voile);
+        return ouverture(e, confort) || matin(e) ? raccord : image;
     }
-
-    // Chez lui : ce qui est le même pour tous les pixels, calculé une fois par image avant les deux passes. Rien ailleurs.
-    struct Fige { id<MTLBuffer> commun; id<MTLTexture> lieu, lui; };
-    Fige figer(id<MTLCommandBuffer> cmd, const trip::Etat& e, bool confort, const void* camera, size_t c, const void* tampon, size_t t) {
-        const int s = scene(e, confort); if (s < 0) return {};
-        attendre(s);
-        if (!fige.commun) {
-            fige.commun = [gpu newBufferWithLength:8192 options:MTLResourceStorageModePrivate]; // OvFige, Ouverture.metal
-            auto d = [MTLTextureDescriptor new]; d.textureType = MTLTextureType3D; d.pixelFormat = MTLPixelFormatR16Float; d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite; d.storageMode = MTLStorageModePrivate;
-            d.width = 160; d.height = 96; d.depth = 160; fige.lieu = [gpu newTextureWithDescriptor:d]; d.width = d.height = 64; d.depth = 60; fige.lui = [gpu newTextureWithDescriptor:d];
-        }
-        auto p = [cmd computeCommandEncoder]; [p setComputePipelineState:figes[s - Scene0][0]]; [p setBuffer:fige.commun offset:0 atIndex:0];
-        [p setBytes:camera length:c atIndex:1]; [p setBytes:tampon length:t atIndex:2];
-        [p dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
-        // Le lieu ne bouge pas : une fois suffit. Sauf dans la forêt, où les champignons poussent : un huitième par image.
-        const bool neuf = cubePour != s; const unsigned tranche = 20, z = neuf ? 0 : tranche * (cubeTour++ % 8);
-        if (neuf || e.scene == 1) {
-            cubePour = s; [p setComputePipelineState:figes[s - Scene0][1]]; [p setBytes:&z length:sizeof z atIndex:1]; [p setTexture:fige.lieu atIndex:0];
-            [p dispatchThreads:MTLSizeMake(160, 96, neuf ? 160 : tranche) threadsPerThreadgroup:MTLSizeMake(4, 4, 4)];
-        }
-        [p setComputePipelineState:figes[s - Scene0][2]]; [p setTexture:fige.lui atIndex:0]; [p dispatchThreads:MTLSizeMake(64, 64, 60) threadsPerThreadgroup:MTLSizeMake(4, 4, 4)];
-        [p endEncoding];
-        return fige;
-    }
-
-private:
-    static int scene(const trip::Etat& e, bool confort) { return ouverture(e, confort || calme()) ? Scene0 + e.scene : matin(e) ? Matin0 + e.scene : -1; }
-    static bool& calmeEcrit() { static bool c = false; return c; }
-public:
-    static bool calme() { return calmeEcrit(); }
-    static void calme(bool c) { calmeEcrit() = c; } // le Confort du moment : presences() n'en dit rien
 private:
     // Sur une carte virtualisée, le premier dessin peut encore coûter plusieurs
     // secondes après la création du pipeline. Les programmes du Récif réunis
@@ -221,23 +187,18 @@ private:
         } else if (k == Voile) {
             r.push_back([this] { seulAstral = passe(@"voilePresences", true, 0, 0); });
             r.push_back([this] { image = passe(@"voileImage", false, 0, 0); });
-        } else if (k < Scene0) for (int i = 1; i < 6; ++i) r.push_back([=, this] { chairs[k - Chair0][i] = passe(@"voilePresences", true, i, k - Chair0); });
-        else for (int i = 0; i < 2; ++i) r.push_back([=, this] { scenes[k - Scene0][i] = passe(i ? @"ouvertureImage" : @"ouvertureLoin", !i, 0, 0, k < Matin0 ? k - Scene0 : k - Matin0, k >= Matin0); });
-        if (k >= Scene0) for (int i = 0; i < 3; ++i) r.push_back([=, this] {
-            NSString* noms[] = {@"ouvertureFige", @"ouvertureCubeLieu", @"ouvertureCubeLui"};
-            figes[k - Scene0][i] = calcul(noms[i], k < Matin0 ? k - Scene0 : k - Matin0, k >= Matin0);
-        });
+            r.push_back([this] { raccord = passe(@"raccordImage", false, 0, 0); });
+        } else for (int i = 1; i < 6; ++i) r.push_back([=, this] { chairs[k - Chair0][i] = passe(@"voilePresences", true, i, k - Chair0); });
         return r;
     }
     // Les deux passes de Voile.metal : présences à demi-définition (couleur et distance), puis l'image.
-    id<MTLRenderPipelineState> passe(NSString* nom, bool deux, int sorte, int enfer, int scene = -1, bool aube = false) {
+    id<MTLRenderPipelineState> passe(NSString* nom, bool deux, int sorte, int enfer) {
         auto d = [MTLRenderPipelineDescriptor new];
         auto v = [MTLFunctionConstantValues new];
         // Ce que chaque sorte laisse de côté : le voyage astral, la chair, le gouffre (ordre de imagetrip::Presences).
         const bool sans[6][3] = {{false, true, true}, {false, false, true}, {true, false, true}, {true, false, false}, {false, true, false}, {false, false, false}};
         for (int i = 0; i < 3; ++i) [v setConstantValue:&sans[sorte][i] type:MTLDataTypeBool atIndex:20 + i];
         if (deux) [v setConstantValue:&enfer type:MTLDataTypeInt atIndex:26];
-        if (scene >= 0) { [v setConstantValue:&scene type:MTLDataTypeInt atIndex:27]; [v setConstantValue:&aube type:MTLDataTypeBool atIndex:28]; }
         d.vertexFunction = fonction(jeu, @"voileSommet"); d.fragmentFunction = fonction(jeu, nom, v);
         d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA16Float;
         if (deux) d.colorAttachments[1].pixelFormat = MTLPixelFormatR32Float;
@@ -246,19 +207,11 @@ private:
         if (!p) throw std::runtime_error(erreur.localizedDescription.UTF8String);
         return p;
     }
-    id<MTLComputePipelineState> calcul(NSString* nom, int scene, bool aube) {
-        auto v = [MTLFunctionConstantValues new]; [v setConstantValue:&scene type:MTLDataTypeInt atIndex:27]; [v setConstantValue:&aube type:MTLDataTypeBool atIndex:28];
-        NSError* erreur = nil; auto p = [gpu newComputePipelineStateWithFunction:fonction(jeu, nom, v) error:&erreur];
-        if (!p) throw std::runtime_error(erreur.localizedDescription.UTF8String);
-        return p;
-    }
     void annoncer() {
         if (!vivante) return;
         unsigned p = 0, d = 0, e = 0;
         for (int v = 0; v < 4; ++v) { if (etats[Prisme0 + v] == 2) p |= 1u << v; if (etats[Dub0 + v] == 2) d |= 1u << v; }
         for (int v = 0; v < 3; ++v) if (etats[Enfer] == 2 && etats[Chair0 + v] == 2) e |= 1u << v;
-        unsigned s = 0; for (int v = 0; v < trip::kScenes; ++v) if (etats[Scene0 + v] == 2) s |= 1u << v;
-        trip::scenesPretes() = s;
         trip::lieuxPrets()[size_t(trip::Genre::Prisme)] = p; trip::lieuxPrets()[size_t(trip::Genre::Dub)] = d; trip::lieuxPrets()[size_t(trip::Genre::Enfer)] = e;
     }
     id<MTLDevice> gpu = nil; id<MTLLibrary> jeu = nil; NSUInteger echantillons = 1; bool variantes = false; std::atomic<bool> vivante{false};
@@ -268,8 +221,7 @@ private:
     bool amorceSuspendue = false;
     id<MTLCommandQueue> amorce = nil;
     std::array<ProgrammesLieu, Enfer + 1> surfaces{};
-    id<MTLRenderPipelineState> seulAstral = nil, image = nil, chairs[3][6]{}, scenes[2 * trip::kScenes][2]{};
-    id<MTLComputePipelineState> figes[2 * trip::kScenes][3]{}; Fige fige{}; int cubePour = -1; unsigned cubeTour = 0;
+    id<MTLRenderPipelineState> seulAstral = nil, image = nil, raccord = nil, chairs[3][6]{};
     std::array<std::atomic<int>, Nombre> etats{};
     std::array<dispatch_group_t, Nombre> groupes{};
     std::mutex verrou; std::string faute;

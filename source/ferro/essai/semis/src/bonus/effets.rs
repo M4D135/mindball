@@ -93,8 +93,8 @@ pub extern "C" fn trip_bonus_vol(r: &Reglages, v: &mut Vol) {
         let reste = (v.profondeur / (-relative).max(200.0)).max(0.12);
         let ax = (v.cible_x - v.x * v.largeur) / reste - (v.vx as f32) * v.largeur;
         let ay = (v.cible_y - v.y * v.hauteur) / reste - (v.vy as f32) * v.hauteur;
-        v.vx += (ax.clamp(-420.0, 420.0) * v.dt / v.largeur) as f64;
-        v.vy += (ay.clamp(-420.0, 420.0) * v.dt / v.hauteur) as f64;
+        v.vx += (ax.clamp(-420.0, 420.0) * r.attraction * v.dt / v.largeur) as f64;
+        v.vy += (ay.clamp(-420.0, 420.0) * r.attraction * v.dt / v.hauteur) as f64;
     }
 }
 

@@ -275,7 +275,7 @@ struct Boucle {
         }
         if(vue.ecran==E::Fin) {
             fin+=dt;effets.avancer(float(dt),vue.confort);
-            if(joueur)trip::vivreMatin(trip::courant(),float(dt));
+            if(joueur)imagetrip::avancerMatin(float(dt));
         }
         if(vue.avertissement==avertissement::AvantDeJouer)return;
         const bool actif=vue.ecran==E::Jeu;

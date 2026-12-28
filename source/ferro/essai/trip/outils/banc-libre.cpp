@@ -1,4 +1,4 @@
-// Banc sans GPU. Après la construction de Trip, sourcer env.sh puis « banc banc-libre ».
+// Banc sans GPU. Après la construction de Mindball, sourcer env.sh puis « banc banc-libre ».
 // Chaque cas prépare son couloir, son tir ou une transition précise.
 // Pas de simulation de remplacement : Partie::pas traite les vrais contacts.
 #include <algorithm>
@@ -88,6 +88,26 @@ bool obstacleChose(){
     }
     VERIFIER(poses>45000);
     std::printf("Créature, %d intervalles libres contrôlés entre 15 blocs et une cloison\n",poses);
+    // Les dimensions d'une porte sont des demi-étendues, contrairement au bloc.
+    // À 90° sur Y, c'est la largeur qui devient la profondeur, même après Z.
+    sc.objets.erase(sc.objets.begin(),sc.objets.end()-1);
+    sc.objets.back().pose.angles={0,90,14};
+    const auto pres=imagetrip::calculerLoge(sc,0,1);
+    const auto loin=imagetrip::calculerLoge(sc,0,.01f);
+    VERIFIER(proche(pres.arriere,2080-462-36) && proche(loin.avant,2080+462+36));
+    VERIFIER(pres.actif && pres.visible>0 && loin.actif && loin.visible>0);
+    FRicocheyHoleData trou;
+    trou.Width=3.1f*sc.vue.monde.x;trou.Height=3.1f*sc.vue.monde.y;
+    sc.portes.back().trous.Add(trou);
+    const auto libre=imagetrip::calculerLoge(sc,0,1);
+    VERIFIER(proche(libre.avant,50) && proche(libre.arriere,5300));
+    imagetrip::Tampon t{};
+    t.u.chose=1;
+    imagetrip::placerChose(t,sc);
+    VERIFIER(proche(t.loge[2],1) && proche(t.loge[3],480));
+    t.u.chose=.004f;
+    imagetrip::placerChose(t,sc);
+    VERIFIER(t.loge[2]==0);
     return true;
 }
 
@@ -142,6 +162,76 @@ bool verrou(bool multiple){
     VERIFIER(paiements==1&&jeu.Trip.murs.size()==1&&s.Travel>halte+30.);
     std::printf("Mur, %d rebonds à vide, arrêt à %.1f, %d passage payé, reprise à %.1f%s\n",
         rebonds,halte,paiements,s.Travel,multiple?" (deux autres billes simultanées)":"");
+    return true;
+}
+
+// Même avec une baie élargie au maximum, un tir contre le bord plein ne
+// libère pas la route. Seul le placement de départ est imposé à chaque tir.
+bool insister() {
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    trip::recommencer(trip::courant());
+    jeu.fenetre(1440,900);
+    jeu.viderCouloirTrip();
+    jeu.Trip.attente=jeu.Trip.prochainAnneau=60.f;
+    auto& section=jeu.LevelPack.Stage(jeu.CurrentStageIndex);
+    section.Span=12000;
+    mur(section,1500,200);
+    auto& trou=section.Gates[0].Holes[0];
+    auto& s=jeu.Simulation.etatEssai();
+    s.Travel=830.;
+    s.Speed=0;
+    s.bBallStuck=s.bServiceDiffere=false;
+    FRicocheyInputFrame in{};
+    in.bAdvance=in.bBoost=in.bPaddleAbsolute=true;
+    const auto tirer=[&](double x){
+        s.Ball={x,0};s.BallVelocity=s.BallSpin=FVector2D::ZeroVector;
+        s.BallDepth=1;s.BallDepthVelocity=jeutrip::kDepart.vitesse;
+        jeu.ResetGateTraversalState();
+    };
+    for(unsigned k=1;k<=15;++k){
+        tirer(-.76);
+        int chocs=0,apres=0;
+        for(int i=0;i<160 && apres<36;++i){
+            const float largeur=trou.Width;
+            jeu.pas(in);
+            for(const auto& c:jeu.contactsVisuels())if(c.genre==ContactVisuel::Porte)++chocs;
+            for(const auto& e:jeu.evenements())VERIFIER(e.Type!=ERicocheySimEvent::GatePass);
+            VERIFIER(jeu.Trip.murs.empty()&&jeu.Trip.passage<0&&jeu.Trip.verrou);
+            VERIFIER(proche(s.Travel,830.)&&proche(section.Gates[0].Z,1500.));
+            VERIFIER(trou.Width>=largeur&&trou.Width-largeur<2.f);
+            if(k<=6)VERIFIER(trou.Width==180&&trou.Height==180);
+            if(chocs)++apres;
+        }
+        VERIFIER(chocs==1&&apres==36&&s.BallDepthVelocity<0&&s.BallDepth>1);
+        VERIFIER(jeu.Trip.patience.impacts==k);
+        if(k==7)VERIFIER(trou.Width>180&&jeu.Trip.patience.fraction<.125f);
+        const auto h=FRicocheyLevelPack::EffectiveOpening(trou,jeu.temps(),jeu.monde());
+        scene::Scene sc;
+        sc.construire(jeu,1440,900,false,false);
+        jeutrip::dessiner(sc,jeu);
+        VERIFIER(!sc.portes.empty()&&sc.portes.front().trous.Num()==1);
+        const auto& vue=sc.portes.front().trous[0];
+        VERIFIER(proche(h.Width,vue.Width)&&proche(h.Height,vue.Height));
+        VERIFIER(proche(h.X,vue.X)&&proche(h.Y,vue.Y));
+        VERIFIER(!FRicocheyLevelPack::OpeningAdmits(vue,{-.76*(jeu.monde().X-rayon),0},rayon));
+    }
+    VERIFIER(jeu.Trip.patience.fraction==1.f);
+    const auto h=FRicocheyLevelPack::EffectiveOpening(trou,jeu.temps(),jeu.monde());
+    tirer(h.X/(jeu.monde().X-rayon));
+    int paiements=0,signaux=0;
+    for(int i=0;i<130;++i){
+        jeu.pas(in);
+        for(const auto& e:jeu.evenements())if(e.Type==ERicocheySimEvent::GatePass)++paiements;
+        if(jeu.Trip.passage==0.f){
+            ++signaux;
+            VERIFIER(paiements==1&&s.BallDepth+s.Travel>=1580+rayon);
+        }
+        if(!paiements)VERIFIER(jeu.Trip.murs.empty()&&proche(s.Travel,830.));
+    }
+    VERIFIER(paiements==1&&signaux==1&&jeu.Trip.murs.size()==1&&s.Travel>860.);
+    VERIFIER(!jeu.Trip.patience.impacts&&!jeu.Trip.verrou);
+    std::printf("15 tirs excentrés sans passage, baie de 180 à %.1f cm, 1 traversée, 1 signal et 1 paiement\n",h.Width);
     return true;
 }
 
@@ -470,6 +560,71 @@ bool cadre(bool confort) {
     std::printf("Cadre %s, verre, centre et limites de collision intacts\n", confort ? "fixe en Confort" : "pulsé");
     return true;
 }
+
+// Sondes de la même scène que les deux cartes. Une trouvaille doit parvenir
+// à la bille principale et aux autres billes pendant toute sa durée.
+bool effetsBille(bool confort) {
+    Partie jeu{ERicocheyBareme::Ferro};
+    VERIFIER(jeu.demarrerTrip());
+    trip::recommencer(trip::courant());
+    jeu.fenetre(1280,720);
+    jeu.viderCouloirTrip();
+    jeutrip::enConfort()=confort;
+    auto& a=jeu.Trip.aventure;
+    auto& s=jeu.Simulation.etatEssai();
+    s.bBallStuck=s.bServiceDiffere=false;
+    s.BallDepth=300.f;
+    s.BallDepthVelocity=1150.f;
+    s.Ball=FVector2D::ZeroVector;
+    static_assert(bonus::kLoots==16);
+    int controles=0;
+    for(int k=0;k<bonus::kLoots;++k){
+        s.ExtraBalls.Reset();
+        a.bonus={};
+        bonus::ramasser(a.bonus,k);
+        a.dire(jeutrip::Aventure::Trouve,k);
+        if(k==bonus::Triple){
+            jeu.bouleEnPlusTrip(2);
+            VERIFIER(s.ExtraBalls.Num()==2);
+        }
+        const float duree=k==bonus::Pluie?1.8f:bonus::kFichesLoots[k].duree;
+        for(float reste : {duree,.25f,0.f}){
+            const bool multiple=k==bonus::Triple;
+            if(multiple&&reste==0.f)continue;
+            if(!multiple&&k!=bonus::Pluie)a.bonus.loots[k]=reste;
+            a.message.age=duree-reste;
+            a.reglages=bonus::reglages(a.bonus);
+            scene::Scene sc;
+            sc.construire(jeu,1280,720,false,confort);
+            jeutrip::dessiner(sc,jeu);
+            int noyaux=0,couronnes=0;
+            for(const auto& o:sc.objets){
+                const auto& p=o.pose;
+                const int mat=int(p.centre.w);
+                if(mat!=scene::Chrome&&mat!=scene::CouronneTrip)continue;
+                const bool couronne=mat==scene::CouronneTrip;
+                if(couronne)++couronnes;else ++noyaux;
+                VERIFIER(couronne==scene::apresRencontres(mat));
+                const float diametre=2.f*rayon*a.reglages.boule*(couronne?1.62f:1.f);
+                VERIFIER(proche(p.taille.x,diametre)&&proche(p.taille.y,diametre)&&proche(p.taille.z,diametre));
+                if(!multiple&&reste==0.f)continue;
+                int indice=0;
+                for(const auto& passage:p.ouvertures)for(const auto v:{passage.cadre,passage.rotation})
+                    for(float force:{v.x,v.y,v.z,v.w}){
+                        const float attendu=indice==k?(multiple?1.f:std::min(1.f,2.f*reste)):0.f;
+                        VERIFIER(proche(force,attendu));
+                        ++indice;
+                    }
+            }
+            VERIFIER(noyaux==1+s.ExtraBalls.Num());
+            VERIFIER(couronnes==(multiple||reste>0.f?noyaux:0));
+            ++controles;
+        }
+    }
+    std::printf("16 effets, %d états de bille, transmission et extinction des couronnes%s\n",
+                controles,confort?" en Confort":"");
+    return true;
+}
 }
 
 int main() {
@@ -481,10 +636,11 @@ int main() {
     bon &= obstacleChose();
     bon &= verrou(false);
     bon &= verrou(true);
+    bon &= insister();
     for (bool oui : {false, true}) { bon &= multiballe(oui); bon &= atterrissage(oui); }
     bon &= sortiesSimultanees();
     bon &= coffre();
     bon &= bloc();
-    for (bool confort : {false, true}) bon &= cadre(confort);
+    for (bool confort : {false, true}) { bon &= cadre(confort); bon &= effetsBille(confort); }
     return bon ? 0 : 1;
 }

@@ -169,6 +169,7 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
 #include "essai/trip/Avertissement.hpp"
 #include "essai/trip/Lieux.hpp"
 #include "essai/trip/NuanceursTrip.hpp"
+#include "essai/trip/Plateau.hpp"
 #include "essai/trip/Garde.hpp"
 #include "essai/trip/Perception.hpp"
 #include "essai/trip/Solidite.hpp"
@@ -181,6 +182,7 @@ static id<MTLRenderPipelineState> programme(id<MTLDevice> gpu,id<MTLLibrary> lib
 #include <string>
 #include "essai/trip/DessinTrip.hpp"
 #include "essai/trip/DessinRencontre.hpp"
+#include "essai/trip/PoseRencontre.hpp"
 #include "essai/trip/RelaisSon.hpp"
 #include "essai/trip/Carnet.hpp"
 #endif
@@ -467,6 +469,7 @@ struct PorteGPU {
     // Passes plein écran des trips (essai/trip/Voile.metal).
     id<MTLRenderPipelineState> voileTrip, objetTrip, cadreVif, solideFondu, solideFonduReflet, quitteTrip;
     bool avecLieux;
+    imagetrip::Plateau plateauTrip;
     id<MTLTexture> sceneZ, sceneVoile, presencesHDR, presencesZ;
 #endif
     id<MTLTexture> sceneHDR, haloHDR, refletHDR, refletZ, sceneMulti, sceneMultiZ;
@@ -589,7 +592,7 @@ struct PorteGPU {
     auto& tous=imagetrip::lieux();const auto& p=tous.surface(e);const auto* q=tous.quitte(e,confort);
     rendu=p.rendu;transparent=p.transparent;renduReflet=p.renduReflet;refletTransparent=p.refletTransparent;
     for(int m=0;m<4;++m){renduMatiere[m]=p.renduMatiere[m];refletMatiere[m]=p.refletMatiere[m];}
-    solideFondu=p.solideFondu;solideFonduReflet=p.solideFonduReflet;quitteTrip=q?q->quitte:nil;tous.calme(confort);voileTrip=tous.voile(e,confort);
+    solideFondu=p.solideFondu;solideFonduReflet=p.solideFonduReflet;quitteTrip=q?q->quitte:nil;voileTrip=tous.voile(e,confort);
 }
 #endif
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)essai{
@@ -2441,6 +2444,12 @@ struct PorteGPU {
 #endif
             return;
         }
+        // Jusqu’au commit, une exception (texture absente, erreur d’encodage…)
+        // n’aura aucun rappel Metal pour rendre la place à la file.
+        struct ReservationImage {
+            dispatch_semaphore_t file;
+            ~ReservationImage(){if(file)dispatch_semaphore_signal(file);}
+        } reservationImage{fileImages};
         auto t=CACurrentMediaTime();
         const double dt=ancien?std::min(t-ancien,.1):0;ancien=t;
 #ifdef RICOCHEY_TRIP
@@ -3686,6 +3695,7 @@ struct PorteGPU {
 #endif
         self.clearColor=MTLClearColorMake(.002,.003,.008,1);
         auto cmd=[file commandBuffer];
+        if(!cmd)throw std::runtime_error("Tampon de commandes Metal indisponible.");
         const bool enJeu=etat.ecran>=E::Jeu;
         const float rect[4]={0,0,1,1};
         const bool presentation=etat.ecran==E::Jeu&&etat.demo&&attract.presentation()&&!partieProfil;
@@ -4061,7 +4071,8 @@ struct PorteGPU {
             // Image des trips : l'état unique est lu ici, une fois par image, puis
             // envoyé aux nuanceurs. Pendant un trip c'est lui qui transforme le
             // couloir : la vision chronométrée de la capsule se tait.
-            if(partie.enTrip()&&!imagetrip::pasFixe()&&trip::finie(trip::courant()))trip::vivreMatin(trip::courant(),float(dt));
+            if(partie.enTrip()&&!imagetrip::pasFixe()&&trip::finie(trip::courant()))
+                imagetrip::avancerMatin(test?1.f/60.f:float(dt));
             const auto& etatTrip=trip::courant();
             if(avecLieux){imagetrip::lieux().preparer(etatTrip);[self poserLieu:etatTrip confort:etat.confort];}
             const bool tripRelief=imagetrip::relief(etatTrip);
@@ -4494,7 +4505,7 @@ struct PorteGPU {
             int variante=-1;
             for(const auto& o:sceneJeu.objets){
                 const int mat=int(o.pose.centre.w);
-                if(mat==scene::Verre||mat==scene::Fissure||mat==scene::ObjetTrip||o.pose.teinte.w<1.f)continue;
+                if(scene::apresRencontres(mat)||mat==scene::ObjetTrip||o.pose.teinte.w<1.f)continue;
                 if(miroir&&(mat==scene::Sol||mat==scene::Cadre))continue;
 #ifdef RICOCHEY_TRIP
                 // Envol installé : le couloir entier montrerait l'autre monde,
@@ -4543,8 +4554,7 @@ struct PorteGPU {
             // Une instanciation à l'avant de l'œil, pas de collision ni
             // d'objet mondial dans le miroir du sol. Le HUD reste en surimpression.
 #ifdef RICOCHEY_TRIP
-            if(astralTrip){} // hors de son corps : pas de cockpit
-            else
+            if(imagetrip::cockpit(partie.enTrip()))
 #endif
             if(!miroir&&cockpitActif&&!montrerNavette){
                 auto p=cockpitmetal::montage(sceneJeu.vue,etat.confort);
@@ -4698,7 +4708,7 @@ struct PorteGPU {
 #endif
                 }
                 for(const auto& o:sceneJeu.objets)
-                    if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure||int(o.pose.centre.w)==scene::CouronneTrip)dessiner(o);
+                    if(scene::apresRencontres(int(o.pose.centre.w)))dessiner(o);
                 if(montrerNavette)dessinerNavette(navetter01::Verriere);
 
             }
@@ -4762,7 +4772,13 @@ struct PorteGPU {
             rendre(jeuPass,false);
             imageFinale=sceneHDR;
 #ifdef RICOCHEY_TRIP
+            const bool plan=avecVoile&&(imagetrip::ouverture(etatTrip,etat.confort)||imagetrip::matin(etatTrip));
+            if(!plan)plateauTrip.liberer();
             if(avecVoile){
+                id<MTLTexture> presence=presencesHDR;
+                if(plan){
+                    presence=plateauTrip.dessiner(cmd,etatTrip,tamponTrip,sceneHDR,sceneMulti,sceneMultiZ,profondeur,echantillons);
+                }else{
                 auto passe=[MTLRenderPassDescriptor renderPassDescriptor];
                 passe.colorAttachments[0].texture=presencesHDR;passe.colorAttachments[1].texture=presencesZ;
                 for(int i=0;i<2;++i){
@@ -4772,9 +4788,7 @@ struct PorteGPU {
                 const float part=imagetrip::partPresences(etatTrip,etat.confort);
                 tamponTrip.feu[2]=std::max(1.f,std::floor(presencesHDR.width*part));
                 tamponTrip.feu[3]=std::max(1.f,std::floor(presencesHDR.height*part));
-                const auto fige=imagetrip::lieux().figer(cmd,etatTrip,etat.confort,&sceneJeu.vue,sizeof sceneJeu.vue,&tamponTrip,sizeof tamponTrip);
                 auto e=[cmd renderCommandEncoderWithDescriptor:passe];
-                if(fige.commun){[e setFragmentBuffer:fige.commun offset:0 atIndex:2];[e setFragmentTexture:fige.lieu atIndex:4];[e setFragmentTexture:fige.lui atIndex:5];}
                 [e setViewport:MTLViewport{0,0,tamponTrip.feu[2],tamponTrip.feu[3],0,1}];
                 [e setRenderPipelineState:imagetrip::lieux().presences(etatTrip,int(imagetrip::genrePresences(etatTrip,etat.confort)))];
                 [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
@@ -4782,17 +4796,17 @@ struct PorteGPU {
                 [e setFragmentTexture:sceneZ atIndex:0];
                 [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
                 [e endEncoding];
-                passe=[MTLRenderPassDescriptor renderPassDescriptor];
+                }
+                auto passe=[MTLRenderPassDescriptor renderPassDescriptor];
                 passe.colorAttachments[0].texture=sceneVoile;
                 passe.colorAttachments[0].loadAction=MTLLoadActionDontCare;
                 passe.colorAttachments[0].storeAction=MTLStoreActionStore;
-                e=[cmd renderCommandEncoderWithDescriptor:passe];
+                auto e=[cmd renderCommandEncoderWithDescriptor:passe];
                 [e setRenderPipelineState:voileTrip];
-                if(fige.commun)[e setFragmentBuffer:fige.commun offset:0 atIndex:2];
                 [e setFragmentBytes:&sceneJeu.vue length:sizeof sceneJeu.vue atIndex:0];
                 [e setFragmentBytes:&tamponTrip length:sizeof tamponTrip atIndex:1];
                 [e setFragmentTexture:sceneHDR atIndex:0];[e setFragmentTexture:sceneZ atIndex:1];
-                [e setFragmentTexture:presencesHDR atIndex:2];[e setFragmentTexture:presencesZ atIndex:3];
+                [e setFragmentTexture:presence atIndex:2];[e setFragmentTexture:presencesZ atIndex:3];
                 [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
                 [e endEncoding];
                 imageFinale=sceneVoile;
@@ -4900,6 +4914,8 @@ struct PorteGPU {
             // Une série de photos peut alterner le témoin nu et Trip à temps arrêté.
             // Le cadre dessiné par Menu.mm dépend aussi du mode de vue.
             marque.push_back(double(imagetrip::astral(partie.enTrip())));
+            // « sobre » et « +nu » sont tous deux hors de l'astral. Seul « sobre » porte le cockpit.
+            marque.push_back(double(imagetrip::cockpit(netTrip)));
             etat.marquerOptions(marque);
             jeutrip::marquer(marque,partie.jeuTrip().aventure,trip::horsJeu(trip::courant()));
             for(double x:menu.marque())marque.push_back(x);
@@ -5220,6 +5236,7 @@ struct PorteGPU {
             dispatch_semaphore_signal(libre);
         }];
         if(!horsEcran)[cmd presentDrawable:drawable];[cmd commit];
+        reservationImage.file=nil; // Le rappel de fin de la commande s’en charge.
         if(horsEcran){
             [cmd waitUntilCompleted];
 #ifdef RICOCHEY_TRIP

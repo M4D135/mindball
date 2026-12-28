@@ -7,18 +7,20 @@
 > demandez l'avis d'un médecin avant de jouer. Arrêtez-vous tout de suite en cas de malaise. Le mode Confort atténue les
 > effets, il ne protège pas : une vitre agitée très vite peut encore faire clignoter l'image.
 
-Casse-briques en vue subjective. Un couloir, onze mondes et huit salles secrètes.
+Jeu d’arcade en vue subjective. Un couloir, onze mondes, douze adversaires et huit salles secrètes.
 
 **[Télécharger](https://github.com/M4D135/trip/releases)**
 
 | | |
 | --- | --- |
 | ![Le couloir sous l'eau, le corail pousse sur les murs.](images/recif.jpg) | ![La rue de Kingston et ses murs d’enceintes.](images/kingston.jpg) |
-| ![Un couloir d'hôpital, un médecin de peste attend au bout.](images/asile.jpg) | ![Un flipper géant dans une salle d'arcade.](images/flipper.jpg) |
+| ![Un couloir d'hôpital, un médecin de peste attend au bout.](images/asile.jpg) | ![Duel de raquettes face à un automate, avec le score en haut de l’écran.](images/duel.jpg) |
 
 ## Jouer
 
-Visez les ouvertures et interceptez la boule quand elle revient. Maintenez le bouton de tir pour accélérer. Trois passages réussis de suite font apparaître un bonus. La boule peut aussi casser des briques sur le retour.
+Visez les ouvertures et interceptez la boule quand elle revient. Maintenez le bouton de tir pour accélérer. Pour avancer, faites passer la boule à travers le mur. Trois passages réussis de suite font apparaître un bonus. La boule peut aussi casser des briques sur le retour.
+
+En duel, placez la boule hors de portée de la raquette adverse pour marquer sur la paroi du fond. Chaque adversaire a sa façon de défendre et de renvoyer la boule. Remplissez votre ligne de points avant lui.
 
 Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’un côté pour en prendre un. La première feuille mène à Kingston, les champignons à la forêt géante et la première datura à l’asile. Chaque famille a ses décors et ses musiques. Au sommet, laissez passer les deux objets pour retrouver le couloir commun. Un jeton ouvre une salle d’arcade. La pause donne accès au carnet et au mode Confort, qui réduit les effets et immobilise le cadre de la raquette.
 
@@ -28,6 +30,30 @@ Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’u
 | Lancer ou accélérer | Clic, Espace ou bouton A |
 | Pause | Échap |
 | Recommencer | R |
+
+## Préversion locale 0.4.42 · build 67
+
+### Franchir une cloison
+
+La cloison reste devant vous jusqu’à ce que la bille la traverse complètement. L’avancée ralentit pour s’arrêter à 6,70 m du mur fermé. Après six chocs contre la même cloison, chaque nouveau choc agrandit progressivement la première ouverture, jusqu’à huit crans. Le passage garde sa forme tant qu’une bille le traverse, même si vous en jouez plusieurs. Le compteur repart à zéro à la cloison suivante.
+
+### Reconnaître une trouvaille
+
+La bille reprend les reflets du titre. En Disco, ses facettes tournent et les éclats comptent double. En Boule de feu, les flammes entourent la bille qui transperce les obstacles. Les montants de la raquette et les motifs de la bille changent ensemble. Les yeux rougeoyants signalent un malus.
+
+Les **16 familles de trouvailles** se combinent avec **16 effets temporaires** appelés alliages. Cela donne **192 bonus et 64 malus**. L’affichage indique le sens de l’effet, son nom et le temps restant. L’alliage dure quatre secondes et s’estompe pendant la dernière demi-seconde. La prochaine trouvaille le remplace. Quand l’aide après deux chutes est active, elle suspend le malus de l’alliage.
+
+L’alliage agit sur la largeur de la vitre, la taille de la bille en arène, la cadence, l’avance, l’attraction ou la gravité. Par exemple, avec *Boule de feu* et *Vitre*, vous pouvez transpercer les obstacles et vous disposez temporairement d’une raquette plus large. *Grosse boule* et *Minuscule* modifient aussi le rayon de contact en arène. Dans le couloir, la bille garde son rayon de collision habituel.
+
+Le guide hors ligne **Pouvoirs** montre chaque combinaison. L’aperçu vidéo isole six animations en vue fixe. Le compte à rebours y reste figé pour comparer les matières.
+
+### Contrôles de cette préversion
+
+Les tests locaux couvrent 762 tests Rust, 735 bilans de partie, 109 interactions sur Mac et huit suites natives sur le PC Windows. Les 176 paires d’images Metal et Direct3D présentent un écart absolu moyen de 0,330 sur 255. Pour le duel de référence, 0,148 % des pixels dépassent huit niveaux d’écart sur au moins un canal, sous la limite de 1 %. Les écarts les plus marqués en moyenne concernent le titre. Une seconde série compare les 256 combinaisons dans la même scène sur les deux cartes.
+
+Sur le PC de test, deux captures successives de la première série ont parfois été espacées de plusieurs dizaines de secondes. Ces temps incluent l’initialisation et l’export des images. Ils ne mesurent pas la cadence en jeu. Dans la vue technique `sobre`, le décor peut aussi varier légèrement entre deux prises.
+
+Les [mesures des éclairs](ECLAIRS.md) concernent les parcours automatisés sur Mac. La CI distante du build 67 n’a pas été lancée. La 0.4.41, build 66, reste la version publique.
 
 ## Installer
 
@@ -73,10 +99,11 @@ CFFIXED_USER_HOME="$T" TRIP_POSES_MESURE=3 sortie/Mindball.app/Contents/MacOS/Mi
 Le jeu est dans [`source/ferro/essai/trip/`](source/ferro/essai/trip) :
 
 - `JeuTrip.hpp`, `PartieTrip.inl`, `Trip.hpp`, `Nuit.hpp`, `Bonus.hpp`, `Secrets.hpp` : les règles, au pas fixe de 1/120 s.
-- `Prisme*.metal`, `Dub*.metal`, `Enfer*.metal`, `Astral.metal`, `Ouverture.metal`, `Perception.metal`, `Voile.metal` : les images.
+- `Prisme*.metal`, `Dub*.metal`, `Enfer*.metal`, `Astral.metal`, `Plateau.metal`, `Ambiance.metal`, `Ouverture.metal`, `Perception.metal`, `Voile.metal` : les images.
+- `plateau/` : [origine des modèles et des matières de l’introduction](source/ferro/essai/trip/plateau/ORIGINES.md), import et animation.
 - `Rencontre.hpp`, `Rencontres.metal`, `rencontres/` : les gardiens et les salles, un fichier de règles et un d'image chacun.
 - `Garde.metal`, `Garde.hpp` : le garde-fou contre les éclairs. Là où l'image clignoterait trop, elle laisse une traînée.
-- `son/` : la musique et les bruits. `../semis/` : une petite bibliothèque Rust, sans dépendance.
+- `son/` : la musique et les bruits. `../semis/` : la bibliothèque Rust de simulation, de progression et de mise en scène, sans dépendance.
 - `tests/` : les règles, jouées par une main simulée. `outils/` : robots joueurs, films, mesure des éclairs ;
   [ECLAIRS.md](ECLAIRS.md) donne les chiffres et leurs limites.
 - [MENTIONS.txt](source/ferro/essai/trip/MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.

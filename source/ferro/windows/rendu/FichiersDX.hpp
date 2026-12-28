@@ -49,14 +49,14 @@ class FichiersDX {
             throw std::runtime_error("Texture absente ou tronquée : "+nom.filename().string());
         return donnees;
     }
-    Octets lirePNG(const Chemin& nom){
+    Octets lirePNG(const Chemin& nom, UINT dimension=cote){
         Objet<IWICBitmapDecoder> lecteur;
         exiger(wic->CreateDecoderFromFilename(nom.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&lecteur),"lecture d'une surface PNG");
         Objet<IWICBitmapFrameDecode> image;
         exiger(lecteur->GetFrame(0,&image),"lecture de l'image");
         UINT w=0,h=0;
         exiger(image->GetSize(&w,&h),"dimensions de la surface");
-        if(w!=cote||h!=cote)throw std::runtime_error("Surface hors 512 × 512 : "+nom.filename().string());
+        if(w!=dimension||h!=dimension)throw std::runtime_error("Dimensions incorrectes : "+nom.filename().string());
         Objet<IWICFormatConverter> convertisseur;
         exiger(wic->CreateFormatConverter(&convertisseur),"convertisseur RGBA");
         exiger(convertisseur->Initialize(image.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom),"conversion de la surface");
@@ -84,6 +84,10 @@ public:
         panorama=texture(bruts(racine/L"Neons.rgba16f",1024,512,true),1024,512,DXGI_FORMAT_R16G16B16A16_FLOAT);
     }
     ID3D11ShaderResourceView* neons() const{return panorama.Get();}
+    Vue imagePlan(const Chemin& nom,bool srgb,UINT taille=2048){
+        return texture(lirePNG(nom,taille),taille,taille,
+            srgb?DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM);
+    }
     const Cartes& cartes(std::string token){
         if(token.empty())token="riveted_steel";
         if(auto i=cache.find(token);i!=cache.end())return i->second;

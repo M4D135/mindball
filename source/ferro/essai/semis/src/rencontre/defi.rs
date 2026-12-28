@@ -14,6 +14,18 @@ const RAQUETTE: i32 = 97;
 const FACE: f32 = 820.;
 const BUT: f32 = 940.;
 
+/// Le chrono a expiré en plein échange. Le plastron reste solide ;
+/// aucune frappe ne rapporte de point après l'annonce du résultat.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_arene_dernier_tir(b: &mut Boule, rayon: f32) -> bool {
+    if !b.la || b.vz <= 0. || b.z < BUT - rayon {
+        return false;
+    }
+    b.z = BUT - rayon;
+    b.vz = -b.vz;
+    true
+}
+
 #[repr(C)]
 pub struct Cadre {
     id: i32,
@@ -26,6 +38,18 @@ pub struct Cadre {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_defi_monter(c: &mut [Cible; NB_CIBLES], m: &Cadre) {
+    if m.id == 11 {
+        // Le corps du rival n'est pas une cible. Sa garde et le plastron
+        // occupent les mêmes plans de contact que pour les onze autres.
+        c[0] = Cible {
+            genre: 1,
+            z: 600.,
+            lx: 189.,
+            ly: 156.,
+            lz: 108.,
+            ..Cible::default()
+        };
+    }
     for a in &mut c[..FOND] {
         if a.genre == 0 {
             continue;
@@ -217,6 +241,37 @@ mod tests {
             rayon: 40.,
             dt: 0.01,
         }
+    }
+
+    #[test]
+    fn dernier_tir_ne_revient_que_du_plastron_et_une_seule_fois() {
+        for rayon in [20., 40., 64.] {
+            let mut b = Boule {
+                z: BUT - rayon,
+                vz: 1150.,
+                ..Boule::default()
+            };
+            assert!(!trip_arene_dernier_tir(&mut b, rayon));
+            b.la = true;
+            b.z -= 0.01;
+            assert!(!trip_arene_dernier_tir(&mut b, rayon));
+            b.z += 2.;
+            assert!(trip_arene_dernier_tir(&mut b, rayon));
+            assert_eq!((b.z, b.vz), (BUT - rayon, -1150.));
+            assert!(!trip_arene_dernier_tir(&mut b, rayon));
+        }
+    }
+
+    #[test]
+    fn automate_derriere_le_but_sans_cible_parasite() {
+        let mut c = [Cible::default(); NB_CIBLES];
+        trip_defi_monter(&mut c, &cadre());
+        assert_eq!(c.iter().filter(|a| a.genre != 0).count(), 3);
+        let tete = c[0];
+        assert!(tete.decor && !tete.compte && !tete.solide);
+        assert!(tete.z - tete.lz > c[FOND].z + c[FOND].lz);
+        assert!(c[GARDE].dure && c[GARDE].solide && c[FOND].compte);
+        assert!(c.iter().all(|a| !a.danger && !a.renvoyee));
     }
 
     #[test]

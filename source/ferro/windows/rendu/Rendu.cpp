@@ -77,13 +77,14 @@ struct Rendu::Interne {
     ComPtr<ID3D11SamplerState> filtres[4];
     ComPtr<ID3D11BlendState> melange,masque;
     ComPtr<ID3D11DepthStencilState> profondeur,verre,egale;
-    ComPtr<VS> tunnel,triangle,tableau;
+    ComPtr<VS> tunnel,triangle,tableau,plateauSommet;
+    ComPtr<PS> plateauPixel,raccord;
     ComPtr<PS> objet,voile,etalonner,verrePanneau,pixel,cadreVif,profondeurMS;
     ComPtr<ID3D11ComputeShader> halo;
     ComPtr<ID3D11Buffer> constantes[2][11];
     unsigned tailles[2][11]{};
-    Image couleurMS,zMS;
-    bool aa=false,horsEcran=false,filmPret=false;
+    Image couleurMS,zMS,zPlan;
+    bool aa=false,horsEcran=false;
     Image ecran,monde,sceneZ,reflet,refletZ,air,brume,distance,lum,hud,copie;
     std::uint64_t revisionToile{};
     unsigned w=0,h=0,largeur=0,hauteur=0,num=0;
@@ -284,9 +285,14 @@ struct Rendu::Interne {
         compiler("pixel",pixel,"ps_5_0");compiler("verrePanneau",verrePanneau,"ps_5_0");
         if(aa)compiler("profondeurMS",profondeurMS,"ps_5_0");
         rencontres.preparer(gpu.Get(),hlsl,!horsEcran);
-        if(!horsEcran){ouverture.preparer(gpu.Get(),hlsl);filmPret=true;}
+        if(!horsEcran)preparerFilm();
         perception.preparer(gpu.Get(),hlsl,horsEcran);garde.preparer(gpu.Get(),hlsl);
         tripdx::journalDX("Rendu pret");
+    }
+    void preparerFilm(){
+        compiler("plateauSommet",plateauSommet,"vs_5_0");
+        compiler("plateauPixel",plateauPixel,"ps_5_0");
+        compiler("raccordImage",raccord,"ps_5_0");
     }
     Image cible(unsigned x,unsigned y,DXGI_FORMAT format=hdr,bool mips=false,bool calcul=false,unsigned echantillons=1){
         Image a;
@@ -319,7 +325,7 @@ struct Rendu::Interne {
         if(aa){
             couleurMS=cible(w,h,hdr,false,false,4);
             zMS=cible(w,h,DXGI_FORMAT_R32_TYPELESS,false,false,4);
-        }
+        }else zPlan=cible(w,h,DXGI_FORMAT_R32_TYPELESS);
         reflet=cible(w/2,h/2,hdr,true);refletZ=cible(w/2,h/2,DXGI_FORMAT_R32_TYPELESS);
         air=cible(w,h);copie=cible(w,h);brume=cible(w/2,h/2);distance=cible(w/2,h/2,DXGI_FORMAT_R32_FLOAT);
         lum=cible(imagetrip::coteHalo(w),imagetrip::coteHalo(h),hdr,false,true);
@@ -423,7 +429,7 @@ struct Rendu::Interne {
             const int mat=int(o.pose.centre.w);
             if(miroir&&(mat==scene::Sol||mat==scene::Cadre))continue;
             if(envol&&mat!=scene::Chrome&&mat!=scene::Cadre&&mat!=scene::Bonus&&mat!=scene::Etincelle&&mat!=scene::FondTrip)continue;
-            if(mat==scene::Verre||mat==scene::Fissure||mat==scene::ObjetTrip||mat==scene::RideauTrip)continue;
+            if(scene::apresRencontres(mat)||mat==scene::ObjetTrip||mat==scene::RideauTrip)continue;
             if(o.pose.teinte.w>=1.f)tracer(o,surface);
             else if(o.pose.teinte.w>.004f)fondus.push_back(&o);
         }
@@ -464,7 +470,7 @@ struct Rendu::Interne {
             rencontres.dessiner(ctx.Get(),sc,jeu,confort,h);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(tunnel.Get(),nullptr,0);ctx->OMSetDepthStencilState(verre.Get(),0);
-            for(auto& o:sc.objets)if(int(o.pose.centre.w)==scene::Verre||int(o.pose.centre.w)==scene::Fissure)tracer(o,surface);
+            for(auto& o:sc.objets)if(scene::apresRencontres(int(o.pose.centre.w)))tracer(o,surface);
         }
         delier();if(miroir)ctx->GenerateMips(reflet.vue.Get());
     }
@@ -515,13 +521,30 @@ struct Rendu::Interne {
             peindre(profondeurMS.Get(),{zMS.vue.Get()});delier();
         }
         Lecture* finale=monde.vue.Get();
+        const bool plan=imagetrip::ouverture(e,confort)||imagetrip::matin(e);
+        if(!plan)ouverture.liberer();
         if(imagetrip::voile(e,astral)&&!jeutrip::dansSalle(jeu)){
             const float part=imagetrip::partPresences(e,confort);
             t.feu[2]=std::max(1.f,std::floor((w/2)*part));t.feu[3]=std::max(1.f,std::floor((h/2)*part));
-            if(!filmPret&&(imagetrip::ouverture(e,confort)||imagetrip::matin(e))){
-                ouverture.preparer(gpu.Get(),hlsl);filmPret=true;
-            }
-            if(!filmPret||!ouverture.passer(ctx.Get(),e,confort,sc.vue,t,monde.vue.Get(),sceneZ.vue.Get(),air.cible.Get(),w,h)){
+            if(plan){
+                if(!raccord)preparerFilm();
+                // Le couloir est résolu : réutiliser ses cibles MSAA et la
+                // copie de réfraction sans perturber la profondeur du garde-fou.
+                auto* couleur=(aa?couleurMS:copie).cible.Get();
+                auto* z=(aa?zMS:zPlan).z.Get();
+                commencer(w,h,plateauSommet.Get(),couleur,z);
+                const float ciel[]={.005f,.008f,.014f,0.f};
+                ctx->ClearRenderTargetView(couleur,ciel);
+                ctx->ClearDepthStencilView(z,D3D11_CLEAR_DEPTH,1,0);
+                ctx->PSSetShader(plateauPixel.Get(),nullptr,0);
+                ouverture.dessiner(gpu.Get(),ctx.Get(),fichiers,hlsl.parent_path()/L"Plans",e,t,float(w)/h,
+                    [&](const PlanFilm& f){constante(false,1,f);constante(true,1,f);});
+                delier();
+                if(aa)ctx->ResolveSubresource(copie.texture.Get(),0,couleurMS.texture.Get(),0,hdr);
+                commencer(w,h,triangle.Get(),air.cible.Get());
+                constante(true,0,sc.vue);constante(true,1,t);
+                peindre(raccord.Get(),{monde.vue.Get(),nullptr,copie.vue.Get()});
+            }else{
                 commencer(UINT(t.feu[2]),UINT(t.feu[3]),triangle.Get(),brume.cible.Get(),nullptr,distance.cible.Get());
                 constante(true,0,sc.vue);constante(true,1,t);
                 const int v=e.genre==trip::Genre::Enfer?e.variante:e.avant==trip::Genre::Enfer?e.varianteAvant:0;

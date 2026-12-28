@@ -28,7 +28,7 @@ static ch_Bois ch_champignon(float3 p, float h, float r, float graine, float sou
 }
 constant float ch_kCase = 5.8f; // un champignon par case ; on avance sur la frontière entre deux rangées
 static ch_Bois ch_foret(float3 p, float souffle, thread float2& centre) {
-    const float2 c = floor(p.xz / ch_kCase); const float a = tripHash(c + 3.7f), b = tripHash(c + 19.1f);
+    const float2 c = floor(p.xz / ch_kCase); const float a = tripMotif(int2(c), 37u), b = tripMotif(int2(c), 191u);
     centre = (c + .5f + (float2(a, b) - .5f) * .20f) * ch_kCase;
     return ch_champignon(float3(p.x - centre.x, p.y, p.z - centre.y), mix(2.3f, 8.6f, .55f * a + .45f * b * b), mix(1.05f, 2.45f, b), a, souffle);
 }
@@ -213,7 +213,7 @@ float3 prismeBCouleur(TripPoint p, float3 jeu) {
 }
 // 2. Les champignons poussent : chapeaux vus d'en haut au sol, lamelles vues d'en dessous au plafond, étagères sur les murs.
 static void ch_pousse(TripPoint p, float2 q, float cote, float graine, float souffle, thread float3& c) {
-    const float2 u = q / cote, k = floor(u); const float a = tripHash(k + graine), b = tripHash(k + graine + 7.7f);
+    const float2 u = q / cote, k = floor(u); const float a = tripMotif(int2(k), uint(graine)), b = tripMotif(int2(k), uint(graine) + 77u);
     if (a < .22f) return;
     const float2 f = (u - k - .5f - (float2(b, fract(a * 37.f)) - .5f) * .30f) * cote; const float R = cote * mix(.20f, .35f, b) * (.96f + .08f * souffle), px = p.grain / R + .015f;
     const float3 teinte = ch_kChapeaux[int(a * 97.f) & 3];
@@ -235,7 +235,7 @@ static void ch_pousse(TripPoint p, float2 q, float cote, float graine, float sou
     float3 s;
     if (p.sorte == 2) {
         const float3 n = float3(f / R, sqrt(max(1.f - rho * rho, 0.f)));
-        const float2 v = f / R * 2.9f, kv = floor(v); const float h = tripHash(kv + a * 31.f), pt = 1.f - smoothstep(.20f, .28f + px * 2.f, length(fract(v) - .5f - (float2(h, fract(h * 17.f)) - .5f) * .4f));
+        const float2 v = f / R * 2.9f, kv = floor(v); const float h = tripMotif(int2(kv), uint(a * 16777216.f)), pt = 1.f - smoothstep(.20f, .28f + px * 2.f, length(fract(v) - .5f - (float2(h, fract(h * 17.f)) - .5f) * .4f));
         s = teinte * (.35f + 1.15f * saturate(dot(n, normalize(float3(-.45f, -.35f, .82f))))) + teinte * pow(rho, 5.f) * .8f;
         s = mix(s, float3(.480f, .420f, .300f), pt * step(.3f, h) * .8f) + mix(ch_kLueur, ch_kOr, .5f) * pt * step(.3f, h) * souffle * .20f;
     } else {

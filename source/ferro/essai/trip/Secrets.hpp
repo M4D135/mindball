@@ -4,7 +4,7 @@
 #include <cmath>
 
 namespace secret {
-enum Quoi { Tilt, Code, Quatre, Bloc, MainDor, Zen, kSecrets };
+enum Quoi { Echange = 0, Code, Quatre, Bloc, MainDor, Zen, kSecrets };
 struct Nom { const char* nom[3]; const char* effet[3]; }; // français, anglais, espagnol
 inline constexpr Nom kNoms[kSecrets] = {
     {{"ÉCHANGE", "RALLY", "INTERCAMBIO"}, {"", "", ""}},

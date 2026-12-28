@@ -1,5 +1,5 @@
 // Chargement du nuanceur du jeu avec les trips. Inclus par Mac.mm seulement.
-// Source compilée : Trip.metal + Jeu.metal + Prisme.metal + Dub.metal + Enfer.metal
+// Source compilée : Trip.metal + Satellites.metal + Jeu.metal + Prisme.metal + Dub.metal + Enfer.metal
 // + Astral.metal + Voile.metal, avec RICOCHEY_TRIP défini.
 //   RICOCHEY_TRIP_NUANCEURS=<dossier> : chacun de ces fichiers (sauf Jeu.metal) qui
 //       se trouve dans ce dossier, un seul suffit, est lu dans ce dossier plutôt que dans l'application.
@@ -68,7 +68,8 @@ inline id<MTLLibrary> nuanceurJeu(id<MTLDevice> gpu, MTLCompileOptions* options)
         if (sansTrips) return [gpu newLibraryWithSource:sourceNuanceur(@"Jeu", nil) options:o error:erreur];
         MTLCompileOptions* oc = [o copy];
         NSMutableDictionary* macros = [NSMutableDictionary dictionaryWithDictionary:oc.preprocessorMacros ?: @{}];
-        NSMutableArray<NSString*>* parts = [NSMutableArray arrayWithObjects:sourceNuanceur(@"Trip", dossier), sourceNuanceur(@"Jeu", nil),
+        NSMutableArray<NSString*>* parts = [NSMutableArray arrayWithObjects:sourceNuanceur(@"Trip", dossier),
+            sourceNuanceur(@"Chrome", dossier), sourceNuanceur(@"Satellites", dossier), sourceNuanceur(@"Jeu", nil),
             sourceNuanceur(@"Prisme", dossier), sourceNuanceur(@"Dub", dossier), sourceNuanceur(@"Enfer", dossier), nil];
         for (const auto& l : kFichiersLieux) if (NSString* source = sourceOptionnelle(l.fichier, dossier)) {
             [parts addObject:[NSString stringWithFormat:@"namespace lieu_%@ {\n%@\n}\n", l.nom, [source stringByReplacingOccurrencesOfString:l.ecrit withString:l.nom]]]; // chacun chez soi : deux auteurs ont pu choisir le même nom
@@ -94,7 +95,8 @@ inline id<MTLLibrary> nuanceurJeu(id<MTLDevice> gpu, MTLCompileOptions* options)
 inline id<MTLLibrary> nuanceurComposition(id<MTLDevice> gpu, MTLCompileOptions* options) {
     NSString* choix = NSProcessInfo.processInfo.environment[@"RICOCHEY_TRIP_NUANCEURS"];
     NSError* erreur = nil;
-    auto lib = [gpu newLibraryWithSource:[sourceNuanceur(@"Composition", nil) stringByAppendingString:sourceNuanceur(@"Garde", [choix isEqualToString:@"non"] ? nil : choix)]
+    auto lib = [gpu newLibraryWithSource:[@[sourceNuanceur(@"Chrome", nil), sourceNuanceur(@"Composition", nil),
+            sourceNuanceur(@"Garde", [choix isEqualToString:@"non"] ? nil : choix)] componentsJoinedByString:@"\n"]
                                  options:optionsTrip(options) error:&erreur];
     if (!lib) throw std::runtime_error(erreur.localizedDescription.UTF8String);
     return lib;
@@ -117,7 +119,7 @@ inline void prechauffer(id<MTLDevice> gpu) {
         std::vector<std::function<void()>> aFaire;
         // Le couloir sans trip et les passes communes du voile ; les lieux des trips suivent, d'un autre fil (Lieux.hpp).
         lieux().ouvrir(gpu, jeu, ech, variantes);
-        lieux().demander(Lieux::Aucun, true); lieux().demander(Lieux::Voile, true); lieux().demander(Lieux::Scene0, true); // la première nuit part de sa chambre
+        lieux().demander(Lieux::Aucun, true); lieux().demander(Lieux::Voile, true);
         for (NSUInteger e : {ech, NSUInteger(1)}) aFaire.push_back([=] { programme(gpu, jeu, @"tunnel", @"profondeurObstacle", false, hdr, e, false); });
         for (NSString* n in @[@"rideauPixel", @"objetPixel", @"cadreVif"]) aFaire.push_back([=] { programme(gpu, jeu, @"tunnel", n, ![n isEqualToString:@"cadreVif"], hdr, ech); });
         aFaire.push_back([=] {
@@ -140,7 +142,7 @@ inline void prechauffer(id<MTLDevice> gpu) {
             @autoreleasepool { try { (*taches)[i](); } catch (const std::exception& e) { (*mots)[i] = e.what(); } }
         });
         for (const auto& r : refus) if (!r.empty()) throw std::runtime_error(r);
-        lieux().attendre(Lieux::Aucun); lieux().attendre(Lieux::Voile); lieux().attendre(Lieux::Scene0);
+        lieux().attendre(Lieux::Aucun); lieux().attendre(Lieux::Voile);
     });
 }
 }

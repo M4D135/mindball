@@ -114,62 +114,20 @@ fn capsule_percante_et_effet_de_feu_ne_doublent_pas_le_retournement() {
 }
 
 #[test]
-fn flipper_actif_impulsion_sur_le_revers() {
+fn la_cle_du_duel_ne_peut_pas_monter_une_salle_a_cibles() {
     let mut j = Jeu::nouveau(11);
-    let i = j.cible(5);
-    j.cadre.vitre.x = -60.0;
-    j.pas(0.035);
-    assert!(j.cibles[i].z > 200.0 && j.cibles[i].a > 0.6);
-    j.b.x = j.cibles[i].x - 45.0;
-    j.b.y = j.cibles[i].y;
-    j.b.vz = 800.0; // après le rebond du moteur
-    j.coup(i, false);
-    assert_eq!(j.b.vz, 800.0);
-    assert!(j.b.vx < 0.0);
-}
-
-#[test]
-fn flipper_pare_impulsion_radiale_sans_double_rebond() {
-    let mut j = Jeu::nouveau(11);
-    let i = j.cible(1);
-    j.b.x = j.cibles[i].x + 30.0;
-    j.b.y = j.cibles[i].y;
-    j.b.vz = -800.0;
-    j.coup(i, false);
-    assert_eq!(j.b.vz, -800.0);
-    assert!(j.b.vx > 0.0);
-}
-
-#[test]
-fn flipper_bande_impulsion_interieure_sans_double_rebond() {
-    let mut j = Jeu::nouveau(11);
-    let i = j.cible(2);
-    j.b.x = j.cibles[i].x;
-    j.b.y = j.cibles[i].y;
-    j.b.vz = -800.0;
-    j.coup(i, false);
-    assert_eq!(j.b.vz, -800.0);
-    assert!(j.b.vx > 0.0); // premiere bande : cote gauche, rebond vers l'interieur
-}
-
-#[test]
-fn flipper_bonus_de_rangee_et_tilt() {
-    let mut j = Jeu::nouveau(11);
-    for c in &mut j.cibles {
-        if c.genre == 3 {
-            c.mort = 0.0;
-        }
+    assert_eq!(j.cibles, [Cible::default(); NB_CIBLES]);
+    j.tirage = 0;
+    j.b.vz = 800.;
+    let avant = j.b;
+    for appel in [MONTER, AVANCER, 0, 1, 5, 55] {
+        assert_eq!(j.appel(appel, false, 1. / 120.), 0);
+        assert_eq!(j.cibles, [Cible::default(); NB_CIBLES]);
+        assert_eq!(j.b, avant);
+        assert_eq!(j.p, [0.; 8]);
+        assert_eq!(j.tirage, 0);
+        assert_eq!(j.etat.points, 0);
     }
-    j.p[1] = 0.69;
-    j.pas(0.02);
-    assert_eq!(j.etat.points, 300);
-    assert_eq!(j.p[0], 2.0);
-    assert_eq!(compter(&j.cibles, 3), 5);
-    j.p[2] = 0.1;
-    j.pas(0.01);
-    assert_eq!(j.p[0], 1.0);
-    assert!(j.cibles[j.cible(4)].decor);
-    assert_eq!(j.cibles[j.cible(1)].points, 0);
 }
 
 #[test]

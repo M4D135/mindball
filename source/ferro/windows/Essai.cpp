@@ -677,15 +677,60 @@ int main(int argc,char** argv){
     poses(*b,"sobre,prisme:3,dub:2,enfer:3,prisme:3+g1,dub:3+b,enfer:2+n3_2",[&](auto nom,auto){
         std::cout<<nom<<"\n";++n;
     });
-    assert(n==7);
-    for(const char* choix:{"16","-1","1x","429496729600",""}){
+    assert(n==7&&!imagetrip::vuePose()&&!imagetrip::battementImpose());
+    // Échec d'écriture au milieu d'une série : le temps, le rendu et les
+    // réglages de l'utilisateur doivent rester ceux de la partie.
+    b->nouvelle(false);
+    b->vue.confort=jeutrip::enConfort()=false;
+    e.phase=trip::Phase::Fin;e.matin=true;e.fin=.4f;e.horloge=9.f;
+    bool interrompu=false;
+    try{
+        poses(*b,"matin:0.85+s2+b0.4+confort,astral",[&](const std::string&,auto){
+            assert(imagetrip::vuePose()&&imagetrip::battementImpose()&&jeutrip::enConfort());
+            assert(e.matin&&e.fin==.85f&&e.scene==2);
+            const float horloge=e.horloge;
+            imagetrip::avancerMatin(.5f);
+            assert(e.horloge==horloge&&e.fin==.85f);
+            throw std::runtime_error("Capture interrompue");
+        });
+    }catch(const std::runtime_error& erreur){interrompu=std::string(erreur.what())=="Capture interrompue";}
+    assert(interrompu&&!imagetrip::vuePose()&&!imagetrip::battementImpose());
+    assert(!jeutrip::enConfort()&&!b->vue.confort&&imagetrip::astral(true)&&!imagetrip::cockpit(true));
+    assert(e.matin&&e.fin==.4f&&e.horloge==9.f);
+    imagetrip::avancerMatin(.5f);
+    assert(e.horloge==9.5f&&e.fin>.4f);
+    b->nouvelle(false);
+    for(const char* choix:{"+l16","+l-1","+l1x","+l429496729600","+l","+g19","+x6","+n8.9",
+                           "+n2_7","+g1@4@0","+s5","+v4","+charmes0.12","+chose1.2","+nu+nul"}){
         bool refuse=false;
-        try{placer(*b,std::string("prisme:3+l")+choix,0);}
-        catch(const std::runtime_error& erreur){refuse=std::string(erreur.what())=="Trouvaille inconnue";}
+        const auto texte=std::string("prisme:3")+choix;
+        try{placer(*b,texte,0);}
+        catch(const std::runtime_error& erreur){refuse=std::string(erreur.what())=="Pose inconnue : "+texte;}
         assert(refuse);
     }
+    b->nouvelle(false);
+    placer(*b,"sobre",0);
+    assert(imagetrip::cockpit(true)&&!imagetrip::astral(true));
+    placer(*b,"enfer:4+nu+c0.5+confort",0);
+    assert(e.presence==.5f&&b->vue.confort&&!imagetrip::astral(true));
+    assert(imagetrip::vuePose()&&!imagetrip::cockpit(true));
+    assert(b->jeu.jeuTrip().aventure.choix<=0);
+    placer(*b,"enfer:4+charmes0.5+chose.75",0);
+    const auto& a=b->jeu.jeuTrip().aventure;
+    assert(e.presence==.75f&&a.choix>0&&a.offre[0]==0&&a.offre[1]==5);
+    b->nouvelle(false);
+    placer(*b,"prisme:4+g11@2.8@2",0);
+    assert(a.boss.quoi==11&&a.boss.duel&&a.boss.temps>=2.8f&&a.boss.temps<2.81f);
+    assert(!b->jeu.etat().bBallStuck&&b->jeu.etat().BallDepth>0.f&&b->jeu.etat().BallDepth<950.f);
+    b->nouvelle(false);
     placer(*b,"prisme:2.4+v1+h38+opaque+l13",0);
     assert(b->jeu.jeuTrip().aventure.bonus.actif(bonus::Disco)&&b->vue.reduireTransparence);
+    assert(std::none_of(a.butin.cibles.begin(),a.butin.cibles.end(),[](const auto& c){return c.genre;}));
+    const float verre=b->jeu.demiRaquette();
+    placer(*b,"prisme:2.4+l0",1);
+    assert(b->jeu.demiRaquette()>verre&&!a.bonus.actif(bonus::Disco));
+    placer(*b,"prisme:2.4+l1",2);
+    assert(b->jeu.demiRaquette()<verre&&!a.bonus.actif(bonus::Geante));
 
     b->nouvelle(false);
     int panneau=0;

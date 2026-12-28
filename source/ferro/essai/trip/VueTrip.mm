@@ -429,10 +429,16 @@ static NSCursor* flecheVide(){
     dire("la souris reprend la main au prochain geste",partie.etat().Paddle.X==vitre.X&&partie.etat().Paddle.Y==vitre.Y);
     [self mouseDown:souris(NSEventTypeLeftMouseDown,.75,.25)];tourner(.05);
     dire("le clic lance la boule",!partie.etat().bBallStuck);
-    tourner(.6);
+    // Départ : la première cloison est à 9 m. À 0,65 s la vitre a déjà
+    // freiné et attend son ouverture. Sonder le maintien avant le freinage.
+    tourner(17./60);
     dire("garder appuyé fait foncer",partie.etat().Speed>700.f);
-    [self mouseUp:souris(NSEventTypeLeftMouseUp,.75,.25)];tourner(1.2);
+    [self mouseUp:souris(NSEventTypeLeftMouseUp,.75,.25)];tourner(.15);
     dire("relâcher revient à l'allure normale, sans s'arrêter",partie.etat().Speed>100.f&&partie.etat().Speed<600.f);
+    tourner(1.);
+    const auto& attente=partie.jeuTrip();
+    dire("le premier tir excentré laisse la vitre à 6,70 m du mur",attente.verrou&&
+         std::abs(attente.verrouZ-partie.etat().Travel-670.)<.02&&partie.etat().Speed==0.f);
     // R, puis les touches 2 et 1.
     touche(15,@"r");tourner(.05);
     dire("R recommence aussitôt",partie.jeuTrip().bilan.parties==2&&partie.etat().bBallStuck&&e.phase==P::Sobre&&etat.ecran==E::Jeu);
@@ -651,13 +657,29 @@ static NSCursor* flecheVide(){
         dire("R repart du panneau, flèche cachée pendant l'ouverture",etat.ecran==E::Jeu&&flecheTrip==2);
         tourner(trip::kSortieCourte+.1);
     }
+    // Un duel peut nécessiter plusieurs manches et une prise latérale peut
+    // changer le parcours. Attendre le vrai départ du vol, dans la limite
+    // d'une partie de huit minutes, sans écrire dans l'état de la simulation.
+    const auto atteindreVol=[&](bool prisme){
+        int imagesAttendues=0;
+        while(imagesAttendues<60*480&&etat.ecran==E::Jeu&&e.phase!=P::Envol&&e.phase!=P::Fin){
+            if(prisme&&e.phase==P::Montee&&e.genre!=G::Prisme&&partie.jeuTrip().aucunObjet()&&
+               !partie.jeuTrip().aventure.occupe())touche(18,@"&");
+            [self drawInMTKView:self];
+            ++imagesAttendues;
+        }
+        printf("arrivée du vol : %.3f s, phase %d, monde %d, palier %.2f, section %d\n",
+            imagesAttendues/60.,int(e.phase),int(e.genre),e.niveau,partie.etat().Stage);
+        return e.phase==P::Envol&&(!prisme||e.genre==G::Prisme);
+    };
     // Pause en plein envol. Le même instant est joué deux fois : tout droit, puis avec trois secondes de pause au milieu.
     {
         scenarioTrip=jeutrip::RobotPrisme;robotEssai=YES;
         touche(18,@"&");
-        for(int i=0;i<60*180&&e.phase!=P::Envol;++i)[self drawInMTKView:self];
-        tourner(2.);
-        dire("le robot est en plein envol",e.phase==P::Envol&&e.envol>.2f&&e.envol<.5f);
+        const bool arrive=atteindreVol(false);
+        // Selon le parcours, le vol dure de huit à dix secondes.
+        for(int i=0;i<60*3&&e.phase==P::Envol&&e.envol<.25f;++i)[self drawInMTKView:self];
+        dire("le robot est en plein envol",arrive&&e.phase==P::Envol&&e.envol>.2f&&e.envol<.5f);
         const Partie partie0=partie;const auto trip0=e;const auto effets0=effetsVisuels;const double reste0=reste;
         // Rembobiner la partie ne restaure pas les textures. Signaler la même
         // coupure avant chaque trajet, jamais à l'entrée ou à la sortie de pause.
@@ -693,14 +715,7 @@ static NSCursor* flecheVide(){
     {
         scenarioTrip=jeutrip::RobotPrisme;robotEssai=YES;
         touche(15,@"r");tourner(trip::kSortieCourte+.1);touche(18,@"&");
-        for(int i=0;i<60*180&&e.phase!=P::Envol;++i){
-            // Une prise latérale au deuxième palier peut changer le monde.
-            // Revenir au Prisme par la vraie commande avant d'essayer le vol.
-            if(e.phase==P::Montee&&e.genre!=G::Prisme&&partie.jeuTrip().aucunObjet()&&
-               !partie.jeuTrip().aventure.occupe())touche(18,@"&");
-            [self drawInMTKView:self];
-        }
-        dire("un envol de Prisme, pour la touche 2",e.phase==P::Envol&&e.genre==G::Prisme);
+        dire("un envol de Prisme, pour la touche 2",atteindreVol(true));
         scenarioTrip=jeutrip::RobotDub;
         touche(19,@"é");tourner(.1);
         dire("2 pendant un envol fait venir le Dub",partie.jeuTrip().objets[0].genre==G::Dub);
@@ -804,7 +819,9 @@ static NSCursor* flecheVide(){
     NSString* dossier=[NSString stringWithUTF8String:a[0]];
     [NSFileManager.defaultManager createDirectoryAtPath:dossier withIntermediateDirectories:YES attributes:nil error:nil];
     if(n>1&&!std::strcmp(a[1],"touches")){
-        self.frame=NSMakeRect(0,0,1280,720);
+        // Comme les autres films, les tests d’accueil acceptent aussi le
+        // portrait : --photos dossier touches 0 0 360 640 pour 720 × 1280.
+        self.frame=NSMakeRect(0,0,std::max(64.,lire(4,1280)),std::max(64.,lire(5,720)));
         return [self verifierTouchesTrip:dossier];
     }
     if(std::getenv("TRIP_AVERTISSEMENT")){ // --photos <dossier> avertissement 0 0 [largeur] [hauteur] : l'écran, dans les trois langues
@@ -851,6 +868,7 @@ static NSCursor* flecheVide(){
     robotEssai=YES;
     const int images60=int(duree*60),pas=std::max(1,int(ecart*60));
     const int desPhoto=std::getenv("TRIP_PHOTO_DES")?int(60.*std::atof(std::getenv("TRIP_PHOTO_DES"))):0; // pas de photo avant tant de secondes
+    const bool filmContinu=pas==1&&std::getenv("TRIP_FILM_CONTINU");
     int photo=0;
     const auto nommer=[&](NSString* suite){
         const auto& e=trip::courant();
@@ -894,12 +912,18 @@ static NSCursor* flecheVide(){
     for(int i=0;i<images60;++i){
         if(etat.ecran==ui::Ecran::Fin){
             // La partie est finie : montrer le panneau une fois, puis recommencer comme le joueur.
-            if(!finVue){
+            if(!finVue||filmContinu){
                 for(int j=0;j<24;++j){
-                    if(j==23)photoEssai=nommer(@"-fin");
-                    else if(j<20&&std::getenv("TRIP_FONDU_FIN"))photoEssai=nommer([NSString stringWithFormat:@"-fondu-%02d",j]);
+                    // Au contrôle des éclairs, les 24 images du fondu comptent
+                    // et gardent le même intervalle que le reste du film.
+                    if(!filmContinu||i>=desPhoto){
+                        if(j==23)photoEssai=nommer(@"-fin");
+                        else if(filmContinu||(j<20&&std::getenv("TRIP_FONDU_FIN")))
+                            photoEssai=nommer([NSString stringWithFormat:@"-fondu-%02d",j]);
+                    }
                     mixer();
                     [self drawInMTKView:self];
+                    if(filmContinu&&i>=desPhoto)noterVus();
                 }
                 finVue=true;
             }
@@ -963,10 +987,13 @@ static NSCursor* flecheVide(){
     // sans modifier leurs préférences ni désactiver la réduction de transparence.
     if(std::getenv("TRIP_PHOTOS_OPAQUE"))panneauPose=imagetrip::Panneau::Opaque;
     for(int i=0;i<24;++i){
-        if(i==23)photoEssai=nommer(etat.ecran==ui::Ecran::Pause?@"-pause":@"-fin");
+        // Cette image de contrôle est prise après 24 dessins supplémentaires.
+        // Toujours l'exclure des mesures, même si la partie finit au dernier pas.
+        if(i==23)photoEssai=nommer(filmContinu||etat.ecran==ui::Ecran::Pause?@"-pause":@"-fin");
         [self drawInMTKView:self];
     }
     printf("pause : confort %d, transparence réduite %d\n",int(etat.confort),int(etat.reduireTransparence));
+    if(filmContinu)printf("séquence : %d à %d, 60 images/s, puis pause\n",desPhoto+1,photo-1);
     if(musiqueFilm){son::detail::arreter();printf("musique : %d images battues, basses jusqu'à %.2f\n",audibles,crete);}
     const auto mediane=[](std::vector<double> v){
         if(v.empty())return 0.;

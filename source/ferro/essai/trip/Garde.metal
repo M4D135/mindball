@@ -115,9 +115,9 @@ kernel void gardeForce(constant GardeU& g [[buffer(2)]],device GardeCase* cases 
     const int ensemble=max(gardeCompter(q.datesZone,g.maintenant-1.1f),gardeCompter(q.rDatesZone,g.maintenant-1.1f));
     // Une main qui secoue la vitre fait tout clignoter : on n'attend pas de l'avoir compté.
     const float but=g.rafale.w*max(max(gardePente(g.surface,s.x),gardePente(g.battements,float(ensemble))),g.creux.w);
-    // La force monte en trois images, et en six sur l'image rendue (coupe : la seconde série) : rien ne saute dans la traînée.
-    q.force=max(min(but,q.force+g.dt/(g.coupe>.5f?.10f:.05f)),q.force-g.dt/g.lache);
-    if(g.coupe<.5f&&(q.force>0.f||s.x>.02f||ensemble>=2))atomic_store_explicit(&liste[4],1u,memory_order_relaxed);
+    // La force monte en deux images à 60 Hz, et en cinq sur l'image rendue (coupe : la seconde série) : rien ne saute dans la traînée.
+    q.force=max(min(but,q.force+g.dt/(g.coupe>.5f?.07f:.03f)),q.force-g.dt/g.lache);
+    if(q.force>0.f||s.x>.01f||ensemble>=2)atomic_store_explicit(&liste[4],1u,memory_order_relaxed);
 }
 // Elle passe en fondu d'une case à l'autre, sans jamais faiblir dans la case qui la demande : étendue de quatre cases, puis lissée sur
 // autant. De même pour l'insistance, qui vient de l'image rendue (cases de « rendu »).
@@ -146,11 +146,12 @@ kernel void gardeFondre(constant GardeU& g [[buffer(2)]],device GardeCase* cases
         const int2 q=clamp(int2(p)+int2(x,y),int2(0),fin);
         s+=champ[uint(q.y)*g.grille.x+uint(q.x)].xy*float((kGardeF+1-abs(x))*(kGardeF+1-abs(y)));
     }
+    s.x=max(s.x,s.y); // L’insistance persiste même après le recul du signal brut.
     forces.write(float4(s/float((kGardeF+1)*(kGardeF+1)*(kGardeF+1)*(kGardeF+1)),0.f,0.f),p);
     cases[c].suite=liste[3]?cases[c].suite+1u:0u;
 }
 // Ce que le joueur suit des yeux, jamais dans la traînée : les boules et le cadre de sa vitre, là où ils sont dessinés. x : 1 c'en est ;
-// y : ce que sa lumière est contenue. La boule en vol, jamais ; le cadre, quand il repasse trop souvent au même endroit. z : au travers du
+// y : ce que sa lumière est contenue. La bille en vol garde son contour. Seule une alerte sur l’image rendue modère son reflet. z : au travers du
 // cadre, 1 au milieu, -1 sur ses deux bords, autant de l'un que de l'autre (moins s'il est épais) : le trait qu'on y dessine alors.
 // Le cadre : seulement là où l'on voit sa couleur, un turquoise ; un mur peut en cacher une partie.
 // « marge » : où finit la boule, en points de la traînée au-delà de son bord. Large pour ne rien en laisser dans les mémoires, juste pour l'écran.
@@ -164,8 +165,8 @@ static float3 gardeMain(float2 uv,float3 c,float insiste,float2 marge,float loin
     float3 main=0.f;
     for(int i=0;i<int(g.nombre);++i){
         if(gardeCachee(i,loin,g))continue;
-        const float la=1.f-smoothstep(marge.x,marge.y,gardeBoule(uv,i,g)),tient=1.f-g.billes[i].w;
-        if(la>main.x||(la==main.x&&tient<main.y))main=float3(la,tient,0.f); // deux boules l'une sur l'autre : celle qui vole l'emporte
+        const float la=1.f-smoothstep(marge.x,marge.y,gardeBoule(uv,i,g)),tient=max(1.f-g.billes[i].w,.88f*smoothstep(.05f,.69f,insiste));
+        if(la>main.x||(la==main.x&&tient<main.y))main=float3(la,tient,0.f);
     }
     const float2 d=abs(uv-g.vitre.xy),dehors=(d-g.vitre.zw)*float2(g.rafale.z,1.f),dedans=(d-g.creux.xy)*float2(g.rafale.z,1.f);
     const float cadre=g.cadre.x*smoothstep(-.004f,-.001f,max(dedans.x,dedans.y))*(1.f-smoothstep(.001f,.004f,max(dehors.x,dehors.y)))
@@ -242,7 +243,8 @@ kernel void gardeTrainee(texture2d<half> scene [[texture(0)]],texture2d<half> lu
     const float2 ici=(float2(p)+.5f)*g.maille/float(kGardeP);
     constexpr sampler pres(filter::nearest,address::clamp_to_edge);const float loin=g.objets.x>.5f?gardeLoin(profondeur.sample(pres,ici)):1e9f;
     const float3 main=gardeMain(ici,vrai,insiste,float2(.5f,2.5f),loin,g),vu=gardeMain(ici,vrai,insiste,float2(0.f,1.f),loin,g); // pour les mémoires, pour l'écran
-    const float devant=vu.x<1.f&&g.objets.x>.5f?gardeDevant(ici,profondeur,vue,g):0.f,net=max(main.x,devant),garde=exp(-g.dt/(g.fondu*(1.f+g.objets.w*insiste)));
+    const float devant=vu.x<1.f&&g.objets.x>.5f?gardeDevant(ici,profondeur,vue,g):0.f,net=max(main.x,devant),garde=exp(-g.dt/(g.fondu*(1.f+g.objets.w*insiste)*(1.f+.55f*force)));
+    const float gardeTout=exp(-g.dt/(.5f*(1.f+force)));
     const bool suite=cases[c].suite>1;
     // Sous un objet, la paroi se complète avec ce qu'on en voit autour, de proche en proche (a : 1 vue, moins si elle est devinée). Laissée
     // telle qu'elle était avant lui, elle réapparaîtrait vieillie : la vitre et la boule laisseraient derrière elles une empreinte. Les traits
@@ -263,12 +265,22 @@ kernel void gardeTrainee(texture2d<half> scene [[texture(0)]],texture2d<half> lu
     }
     // Tout ce qu'on voit, sauf la boule et le cadre : derrière eux, ce qu'on y voyait avant, un mur ou un anneau, puis peu à peu la paroi.
     const bool connu=tout.a>.5h&&suite;const float3 avant=connu?float3(tout.rgb):paroi;
-    const float3 plein=mix(connu?mix(vrai,avant,garde):vrai,mix(paroi,avant,exp(-g.dt/.5f)),main.x);tout=half4(half3(plein),sure||connu?1.h:0.h);
-    const float calme=mix(max(insiste,g.creux.w),vu.y,vu.x); // une main qui secoue : tout se calme
+    const float3 plein=mix(connu?mix(vrai,avant,garde):vrai,mix(paroi,avant,gardeTout),main.x);tout=half4(half3(plein),sure||connu?1.h:0.h);
+    const float calme=mix(max(max(insiste,g.creux.w),force),vu.y,vu.x); // une main qui secoue : tout se calme
     // Un objet se compare à cette traînée, où il est encore ; la boule et le cadre aussi : c'est ce qu'on reverra dès qu'ils seront passés.
     const float trait=vu.z*(1.f-g.creux.w);
-    const float3 tenu=trait!=0.f?gardeTrait(vrai,plein,trait):gardeTenir(vrai,plein,mix(.035f,.06f,vu.x));
-    const float3 montre=gardePalir(mix(vrai,mix(paroi,mix(vrai,tenu,calme),max(vu.x,devant)),force),force*insiste);
+    float3 tenu=trait!=0.f?gardeTrait(vrai,plein,trait):gardeTenir(vrai,plein,.029f);
+    if(vu.x>0.f && trait==0.f){
+        // Comprimer la luminance sans imprimer les couleurs de la paroi sur
+        // le chrome. Une marge pour les creux et les reflets du studio.
+        const float l=dot(vrai,kGardeLum),fond=dot(plein,kGardeLum);
+        const float cible=fond+.17f*(l-.34f);
+        const float3 ajuste=cible<l?vrai*(max(0.f,cible)/max(.0001f,l)):
+            mix(vrai,float3(1.f),saturate((cible-l)/max(.0001f,1.f-l)));
+        tenu=mix(tenu,ajuste,vu.x);
+    }
+    // Même référence de lumière en zone instable quand la profondeur bascule entre paroi et objet.
+    const float3 montre=gardePalir(mix(vrai,mix(mix(paroi,tenu,force),mix(vrai,tenu,calme),max(vu.x,devant)),force),force*insiste);
     correction.write(half4(half3(montre-vrai),half(dot(vrai,kGardeLum))),p);
 }
 
@@ -293,6 +305,6 @@ fragment half4 etalonner(Glyph f [[stage_in]],texture2d<half> scene [[texture(0)
     const float3 main=gardeMain(f.uv,c,saturate(force.y),float2(0.f,1.f),loin,g);
     const float part=1.f-main.x*(1.f-smoothstep(0.f,.3f,main.y)); // telle quelle, elle garde ses bords au point près
     // Là où la traînée efface un objet, elle efface aussi ses arêtes : sans cela il en resterait un dessin au trait.
-    const float trait=(dot(c,kGardeLum)-lu.a)*smoothstep(.015f,.09f,max3(abs(lu.r),abs(lu.g),abs(lu.b)));
+    const float trait=(1.f-main.x)*(dot(c,kGardeLum)-lu.a)*smoothstep(.015f,.09f,max3(abs(lu.r),abs(lu.g),abs(lu.b)));
     return half4(half3(clamp(c+part*(lu.rgb-trait),0.f,1.f)),1);
 }

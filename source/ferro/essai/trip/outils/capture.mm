@@ -8,8 +8,12 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 #include <compression.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -18,6 +22,42 @@
 
 static thread_local std::string chemin;
 static thread_local CGImageRef image;
+
+// Essais longs à 1024 x 662. Mêmes moyennes linéaires que lireFilm dans
+// eclairs.hpp, avant de faire les regroupements en 16 et en 32. À cette
+// définition les bords des cases tombent sur des coordonnées entières.
+// Chaque fichier contient les trois valeurs float de chaque case de 8.
+static bool cases(const uint8_t* bgra,size_t pas){
+    constexpr size_t w=1024,h=662,cote=8;
+    static const auto tab=[]{
+        std::array<float,256> t;
+        for(int i=0;i<256;++i){
+            const double c=i/255.;
+            t[i]=float(c<=.04045?c/12.92:std::pow((c+.055)/1.055,2.4));
+        }
+        return t;
+    }();
+    static thread_local std::array<float,(w/cote)*((h+cote-1)/cote)*3> valeurs;
+    float* sortie=valeurs.data();
+    for(size_t y=0;y<h;y+=cote)for(size_t x=0;x<w;x+=cote){
+        const size_t dy=std::min(cote,h-y);
+        double r=0,v=0,b=0;
+        for(size_t j=0;j<dy;++j){
+            const uint8_t* p=bgra+(y+j)*pas+x*4;
+            for(size_t k=0;k<cote;++k,p+=4){
+                r+=tab[p[2]];v+=tab[p[1]];b+=tab[p[0]];
+            }
+        }
+        for(double s:{r,v,b})*sortie++=float(s/double(cote*dy));
+    }
+    if(!chemin.ends_with(".png"))return false;
+    const auto nom=chemin.substr(0,chemin.size()-4)+".cases";
+    FILE* f=std::fopen(nom.c_str(),"wb");
+    if(!f)return false;
+    const bool ok=std::fwrite("MB8x662\0",1,8,f)==8&&
+                  std::fwrite(valeurs.data(),sizeof(float),valeurs.size(),f)==valeurs.size();
+    return std::fclose(f)==0&&ok;
+}
 
 static CGImageDestinationRef ouvrir(CFURLRef url, CFStringRef type, size_t n, CFDictionaryRef options) {
     chemin = ((__bridge NSURL*)url).path.UTF8String ?: "";
@@ -37,6 +77,11 @@ static bool finir(CGImageDestinationRef) {
     auto octets = connue ? CGDataProviderCopyData(CGImageGetDataProvider(image)) : nullptr;
     CGImageRelease(image); image = nullptr;
     if (!octets || size_t(CFDataGetLength(octets)) < pas * (h - 1) + w * 4) { if (octets) CFRelease(octets); return false; }
+    if(std::getenv("TRIP_FILM_CASES")){
+        const bool ok=w==1024&&h==662&&cases(CFDataGetBytePtr(octets),pas);
+        CFRelease(octets);
+        return ok;
+    }
     static thread_local std::vector<uint8_t> brut, serre;
     brut.resize(w * h * 3); serre.resize(16 + w * h * 3 + w * h / 16 + 4096);
     const uint8_t* p = CFDataGetBytePtr(octets); uint8_t* q = brut.data();

@@ -25,12 +25,12 @@ def sources():
     def lire(p):
         return (TRIP / (p + '.metal')).read_text(encoding='utf-8')
     lieux = ['#define LIEU_' + n.upper() + ' 1' for _, n in LIEUX]
-    jeu = [lire(p) for p in ['Trip', '../../moteur/Jeu', 'Prisme', 'Dub', 'Enfer']]
+    jeu = [lire(p) for p in ['Trip', 'Chrome', 'Satellites', '../../moteur/Jeu', 'Prisme', 'Dub', 'Enfer']]
     for p, n in LIEUX:
         jeu.append(lire(p).replace(n[:-1]+'B', n))
     jeu.extend(lire(p) for p in ['Astral', 'Murs', 'Objets', 'Voile', 'Ouverture', 'Perception'])
     yield '', '\n'.join(lieux + jeu)
-    yield '', lire('../../moteur/Composition') + '\n' + lire('Garde')
+    yield '', lire('Chrome') + '\n' + lire('../../moteur/Composition') + '\n' + lire('Garde')
     yield '', lire('../Semis')
     rc = lire('Rencontres')
     for p in sorted((TRIP / 'rencontres').glob('*.metal')):
@@ -317,9 +317,6 @@ def entree(nom, definition):
     if nom=='tunnel':
         corps = re.sub(r'constant SommetPorte\* g=.*?const float4 tangente=[^;]*;',
                        'uint debut=n*(porte?3u:2u);float4 point=v[debut],normale=v[debut+1u],tangente=porte?v[debut+2u]:float4(0);',corps,flags=re.S)
-    if nom=='ouvertureFige':
-        local.append('OvFige g=(OvFige)0;')
-        finitions.append('dx_film[0]=g;')
     for m in re.finditer(r'([^\[\]]+?)\s*\[\[(\w+)(?:\((\d+)\))?\]\]',params):
         param = m[1].strip().lstrip(',').strip()
         attribut, indice = m[2],m[3]
@@ -346,13 +343,7 @@ def entree(nom, definition):
             lier(typ,n,('u' if ecrit else 't')+indice)
         elif attribut=='buffer':
             t = re.search(r'(\w+)\s*[*&]',param)[1].replace('atomic_uint','uint')
-            if t=='OvFige':
-                if nom=='ouvertureFige':
-                    lier('RWStructuredBuffer<OvFige>','dx_film','u0')
-                else:
-                    lier('StructuredBuffer<OvFige>','dx_film','t16')
-                    local.append('OvFige '+n+'=dx_film[0];')
-            elif '&' in param or n=='ondes':
+            if '&' in param or n=='ondes':
                 tableau='[2]' if n=='ondes' else ''
                 donnees['b'+indice]=n
                 globaux.append(f'cbuffer dx_b{indice} : register(b{indice}) {{ {t} {n}{tableau}; }};')
@@ -383,11 +374,8 @@ def entree(nom, definition):
         if nom in ('gardeCompte','gardeTrainee'):
             groupe=(64,1,1)
             local.append('if(c>=g.grille.x*g.grille.y)return;')
-        elif nom in ('gardeListe','ouvertureFige'):
+        elif nom=='gardeListe':
             groupe=(1,1,1)
-        elif nom.startswith('ouvertureCube'):
-            groupe=(4,4,4)
-            local.append('if(any(i>=uint3(cube.get_width(),cube.get_height(),cube.get_depth())))return;')
         elif nom.startswith('garde'):
             local.append('if(any(p>=g.grille))return;')
         ann = '[numthreads('+','.join(map(str,groupe))+')]\n'
@@ -398,53 +386,6 @@ def entree(nom, definition):
     if groupe:
         info['groupe']=groupe
     return '\n'.join(globaux),corps,info
-
-
-def film(declarations,nom,ressources):
-    # Le pas maximal de StructuredBuffer est de 2 048 octets, plus petit
-    # qu'OvFige. Les 169 touffes sont indexées directement, chaque autre
-    # champ a sa case de 16 octets, en écriture et en lecture.
-    champs = {}
-    for d in declarations:
-        m = re.fullmatch(r'struct (\w+)\s*\{([^{}]+)\};',d,re.S)
-        if m:
-            champs[m[1]]=m[2]
-    sorties=[]
-    avance = 169
-    ecrit = nom=='ouvertureFige'
-    def parcourir(t,s):
-        nonlocal avance
-        for ligne in champs[t].split(';'):
-            if not ligne.strip():
-                continue
-            typeChamp,noms=ligne.strip().split(None,1)
-            for name in noms.split(','):
-                m=re.fullmatch(r'(\w+)(?:\[(\d+)\])?',name.strip())
-                var=s+'.'+m[1]
-                if var=='g.f.champs':
-                    continue
-                if typeChamp in champs:
-                    parcourir(typeChamp,var)
-                    continue
-                nb=int(m[2] or 1)
-                k={'float':1,'float2':2,'float3':3,'float4':4}[typeChamp]
-                prefixe=''
-                index=str(avance)
-                if m[2]:
-                    prefixe=f'[unroll] for(int dx_i=0;dx_i<{nb};++dx_i) '
-                    var+='[dx_i]'
-                    index+='+dx_i'
-                if ecrit:
-                    membre=var if k==4 else 'float4('+var+',0'*(4-k)+')'
-                    sorties.append(prefixe+'dx_film['+index+']='+membre+';')
-                else:
-                    sorties.append(prefixe+var+'=dx_film['+index+'].'+'xyzw'[:k]+';')
-                avance+=nb
-    parcourir('OvFige','g')
-    if avance>512:
-        raise ValueError('OvFige excède les 8192 octets prévus')
-    ressources['tampon_film']=avance*16
-    return '\n'.join(sorties)
 
 
 def corriger_tableaux(nom, source):
@@ -467,51 +408,6 @@ def corriger_tableaux(nom, source):
                                  suite.replace(f'[{indice}]', '.' + axe) for j, axe in enumerate('xyz')) + '}'
 
         return re.sub(r'\b(centre|e|q|p)\[(axe|l[12]?|j)\]([*\-]?=[^;]+;)', composante, source)
-    return source
-
-def corriger_ouverture(nom, source):
-    if nom in ('ouvertureImage', 'ouvertureLoin'):
-        # Ces fonctions Metal renseignent toutes leurs sorties avant le premier
-        # retour. En HLSL, inout forcerait FXC à lire la valeur absente (X4575).
-        source = re.sub(r'\bfloat ov_(?:lit|plans|reste|devant)\([^)]*\)',
-                        lambda m: m[0].replace('inout ', 'out '), source)
-        # Chaque appel à ov_champ développe tout le décor et le personnage.
-        # Conserver les quatre évaluations de la normale dans la boucle ov_face.
-        normale = 'for (int i = 0; i < 4; ++i) { const float3 u = 0.5773f'
-        source = source.replace(normale, '[loop] ' + normale)
-    if nom == 'ouvertureImage':
-        # Les marches de ov_touche / ov_devant et la composition des deux
-        # touches appellent de gros programmes, sans dérivées implicites.
-        for boucle in ('for (int i = 0; i < 9 && t < fin; ++i) { const float3 h = ov_champ(',
-                       'for (int i = 0; i < 12 && t < fin; ++i) { const float3 h = ov_champ(',
-                       'for (int j = 0; j < 2; ++j) if (part[j] > 0.03f)'):
-            source = source.replace(boucle, '[loop] ' + boucle)
-        # FXC peut charger h[j] avant de vérifier part[j]. Le second contact
-        # est absent au milieu des surfaces, il doit quand même être défini.
-        source = source.replace('OvTouche h[2];',
-                                'OvTouche h[2] = {(OvTouche)0, (OvTouche)0};')
-        source = source.replace('int ms[4];', 'int ms[4] = {0, 0, 0, 0};')
-        # FXC évalue les deux côtés de || même au premier tour où a2 vaut -1.
-        source = source.replace('a2 < 0 || ds[i] < ds[a2]', 'a2 < 0 || ds[i] < ds[max(a2, 0)]')
-        # Écrire les quatre composantes par indices littéraux, y compris les paramètres de sortie.
-        source = re.sub(r'for \(int i = 0; i < 4; \+\+i\) (ds\[i\] = ov_lit\([^;]+;)',
-                        lambda m: ''.join(re.sub(r'\bi\b', str(i), m[1]) for i in range(4)), source)
-        # FXC refuse le ternaire de structures. Seul ov_matLui modifie peau.
-        source = re.sub(
-            r'\bconst OvMat s = lui \? (ov_matLui\([^;]+?\)) : (ov_matiere\([^;]+?\));',
-            r'OvMat s; if (lui) { s = \1; } else { s = \2; }', source)
-    elif nom == 'ouvertureLoin':
-        # Une écriture dans om[j] pousse FXC à dérouler les boucles de lumière et d’ombre.
-        source = source.replace('om[j] = a * a * (3.f - 2.f * a);',
-            'float valeur = a * a * (3.f - 2.f * a); if (j == 0) om.x = valeur; else if (j == 1) om.y = valeur; else om.z = valeur;')
-        source = source.replace('for (int j = 0; j < 3; ++j) {\n        const float3 q = l.p[j]',
-                                '[loop] for (int j = 0; j < 3; ++j) {\n        const float3 q = l.p[j]')
-        # Les deux volumes ont un seul mip. Les gradients implicites de
-        # Sample forceraient FXC à dérouler les marches des rayons et ombres.
-        source = re.sub(r'\b(lieu|lui)\.Sample\((dx_s0,[^;]+?)\)\.r\b',
-                        r'\1.SampleLevel(\2,0.f).r', source)
-        source = re.sub(r'(?<!\[loop\] )for (?=\(int i = 0; i < (?:64 && e < loin|\(ovScene == 4 \? 44 : 14\) && y < fin);)',
-                        r'[loop] for ', source)
     return source
 
 def regrouper_envol(source):
@@ -589,33 +485,11 @@ def specialiser_dx(nom, source):
         c=fin(source,source.index('{',debut))
         source=(source[:a]+'\n#if TRIP_kLieuQuitte\n'+source[source.index('{',a):b+1]
                 +'\n#else\n'+source[b+1:c]+'\n#endif\n'+source[c:])
-    if nom.startswith('ouverture') and 'float ov_lieu(' in source:
-        a=source.index('{',source.index('float ov_lieu('))
-        b=fin(source,a)
-        corps=source[a+1:b]
-        # Reprendre jusqu'aux arguments des cinq appels Metal, sans réécrire
-        # les décalages de chambre et de bougies. Si le sélecteur change de
-        # forme, conserver son corps original au lieu de choisir un mauvais lieu.
-        modeles=[]
-        for i,lieu in enumerate(('chambre','foret','plage','bougies','bain')):
-            condition=rf'if \(ovScene == {i}\) ' if i<4 else ''
-            modeles.append(condition+rf'(return ov_{lieu}\([^;]+;)')
-        selection=re.fullmatch(r'\s*'+r'\s+'.join(modeles)+r'\s*',corps)
-        if not selection:
-            return source
-        retours=selection.groups()
-        choix=[]
-        for i,retour in enumerate(retours):
-            choix.append(('#if' if i==0 else '#elif')+f' dx_present_kScene && TRIP_kScene == {i}')
-            choix.append(retour)
-        choix.extend(['#else',corps,'#endif'])
-        source=source[:a+1]+'\n'+'\n'.join(choix)+'\n'+source[b:]
     return source
 
 
 def adapter_fxc(nom, source):
     source = corriger_tableaux(nom, source)
-    source = corriger_ouverture(nom, source)
     if nom == 'objetPixel':
         # La profondeur écrite est identique. Le test conservatif Metal
         # impose une interpolation interdite à cette entrée en D3D11.
@@ -682,18 +556,7 @@ def hlsl(d,f,nom,e):
     for bloc in [libs,globaux,corps]:
         bloc = re.sub(r'return\s+(\{[^;]*\});',lambda m:'{ '+('Facette' if bloc==libs else e[1])+' dx_ret='+m[1]+'; return dx_ret; }',bloc)
         precedent.append(bloc)
-    if nom.startswith('ouverture'):
-        globalFilm=next(l for l in precedent[1].splitlines() if 'StructuredBuffer<OvFige>' in l)
-        precedent[1]=precedent[1].replace(globalFilm,'')
-        precedent.insert(0,globalFilm.replace('StructuredBuffer<OvFige>','StructuredBuffer<float4>'))
-        transfert=film(d,nom,info)
-        if nom=='ouvertureFige':
-            precedent[-1]=precedent[-1].replace('dx_film[0]=g;',transfert)
-        else:
-            precedent[-1]=re.sub(r'OvFige (g|fige)=dx_film\[0\];',lambda m:'OvFige '+m[1]+';\n'+re.sub(r'\bg\.',m[1]+'.',transfert),precedent[-1])
     source='\n'.join([constantes(d)]+precedent)
-    source=source.replace('float4 champs[169];','').replace('f.champs[','dx_film[')
-    source=source.replace('bool reflet = false','bool reflet').replace('ov_cielPlage(d, T)','ov_cielPlage(d, T, false)')
     source=adapter_fxc(nom,syntaxe(source,e[0]=='kernel'))
     return ENTETE+dimensions(source)+'\n'+source+'\n',info
 
@@ -720,6 +583,19 @@ def generer(rep,filtre=None):
             (rep/dossier).mkdir(parents=True,exist_ok=True)
             (rep/chemin).write_text(source,encoding='utf-8')
             manifeste[chemin]=info
+    # Les matériaux du plateau sont partagés en source entre les deux API.
+    for nom, profil, registres in (
+        ('plateauSommet', 'vs_5_0', {'t0':'sommets', 't2':'classes', 't3':'pose'}),
+        ('plateauPixel', 'ps_5_0', {'t0':'eclaire', 't1':'relief', 't2':'sourcils', 't3':'details', 't4':'distanceMM'}),
+    ):
+        if filtre and not re.search(filtre, nom):
+            continue
+        rep.mkdir(parents=True, exist_ok=True)
+        chemin = nom + '.hlsl'
+        code = (TRIP / 'Plateau.metal').read_text(encoding='utf-8')
+        code = code.replace('#include "Ambiance.metal"', (TRIP / 'Ambiance.metal').read_text(encoding='utf-8'))
+        (rep/chemin).write_text(f'#define PLATEAU_SOMMET {int(nom == "plateauSommet")}\n' + code, encoding='utf-8')
+        manifeste[chemin] = {'entree': nom, 'profil': profil, 'registres': {'b1':'film', **registres}}
     # Direct3D ne résout pas la profondeur via ResolveSubresource.
     if not filtre or re.search(filtre,'profondeurMS'):
         rep.mkdir(parents=True,exist_ok=True)
@@ -736,10 +612,6 @@ float profondeurMS(float4 p : SV_Position) : SV_Target0 {
 def variantes_dx(nom):
     # Le test sans macros vérifie le chemin de repli des programmes.
     yield {}
-    if nom.startswith('ouverture'):
-        for scene in range(5):
-            for matin in (0,1):
-                yield dict(kScene=scene,kMatin=matin)
     if nom == 'surface':
         for genre,nombre in enumerate((1,4,4,1)):
             for variante in range(nombre):

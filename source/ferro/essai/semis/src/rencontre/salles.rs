@@ -1,4 +1,5 @@
-// Les sept salles restantes, sur le même pas de 120 Hz que les gardiens.
+// Six salles à cibles, sur le même pas de 120 Hz que les gardiens.
+// Les deux autres clés du carnet relèvent de defi (11) et gardiens (13).
 // Chaque appel produit au plus un événement par cible. Les positions et la
 // suite sont copiées au moment de l’événement, avant les effets suivants.
 use super::actes::{Etat as Situation, SORTE_BLESSE as BLESSE, SORTE_CASSE as CASSE, Vitre};
@@ -9,7 +10,6 @@ use crate::bonus::hasard;
 mod barils;
 mod boucles;
 mod briques;
-mod flipper;
 mod labyrinthe;
 mod pas;
 mod pingpong;
@@ -94,6 +94,9 @@ pub extern "C" fn trip_salle(
     b: &mut Boule,
     dits: &mut [Dit; NB_CIBLES],
 ) -> i32 {
+    if !matches!(cadre.numero, 10 | 12 | 14..=17) {
+        return 0;
+    }
     // Comme commencer() côté hôte, éviter le point fixe de xorshift.
     if cadre.indice == MONTER && *tirage == 0 {
         *tirage = 2_463_534_242;
@@ -123,7 +126,6 @@ pub extern "C" fn trip_salle(
     }
     match cadre.numero {
         10 => jouer!(briques),
-        11 => jouer!(flipper),
         12 => jouer!(barils),
         14 => jouer!(labyrinthe),
         15 => jouer!(plateformes),

@@ -236,6 +236,32 @@ pub(super) fn transition(
     -1
 }
 
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Service {
+    Libre,
+    DernierTir,
+    Retenu,
+}
+
+/// Même décision à la lecture des commandes et après le pas de physique.
+/// Le résultat peut tomber en plein tir. Une fois la bille revenue, même
+/// un clic répété ne doit plus réarmer le délai de départ du rival.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_arene_service(phase: i32, choix: f32, a_la_vitre: bool) -> Service {
+    if choix >= 0.0 || phase == PHASE_ARRIVE {
+        Service::Retenu
+    } else if matches!(phase, PHASE_GAGNE | PHASE_PERDU) {
+        if a_la_vitre {
+            Service::Retenu
+        } else {
+            Service::DernierTir
+        }
+    } else {
+        Service::Libre
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn trip_rencontre_venue(e: &Etat) -> f32 {
     if e.phase == PHASE_ARRIVE {
@@ -266,6 +292,24 @@ mod tests {
         Etat {
             phase,
             ..Etat::default()
+        }
+    }
+
+    #[test]
+    fn dernier_tir_puis_service_verrouille_jusqua_la_sortie() {
+        for phase in [PHASE_GAGNE, PHASE_PERDU] {
+            assert_eq!(trip_arene_service(phase, -1., false), Service::DernierTir);
+            assert_eq!(trip_arene_service(phase, -1., true), Service::Retenu);
+        }
+        for contact in [false, true] {
+            for phase in [PHASE_RIEN, JOUE, PHASE_FINI] {
+                assert_eq!(trip_arene_service(phase, -1., contact), Service::Libre);
+                assert_eq!(trip_arene_service(phase, 0., contact), Service::Retenu);
+            }
+            assert_eq!(
+                trip_arene_service(PHASE_ARRIVE, -1., contact),
+                Service::Retenu
+            );
         }
     }
 

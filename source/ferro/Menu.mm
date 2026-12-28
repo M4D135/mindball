@@ -1415,7 +1415,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
 #ifdef RICOCHEY_TRIP
     // Hors de son corps : ni cockpit ni cadran, l'image est plein cadre.
     cockpitSansInstruments=jeu.enTrip();
-    if(!imagetrip::astral(jeu.enTrip()))
+    if(imagetrip::cockpit(jeu.enTrip()))
 #endif
     DrawCockpitFrame(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette);
     auto consigne=[&](int code,const char* libelle){

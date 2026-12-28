@@ -1,6 +1,6 @@
 // Trip.metal : partie commune de l'image des trips (essai « Trip »).
 // Au chargement, la source du nuanceur du jeu devient :
-//     Trip.metal + moteur/Jeu.metal + Prisme.metal + Dub.metal + Enfer.metal + Astral.metal + Murs.metal + Voile.metal
+//     Trip.metal + Satellites.metal + moteur/Jeu.metal + Prisme.metal + Dub.metal + Enfer.metal + Astral.metal + Murs.metal + Voile.metal
 // Ce fichier donne à Jeu.metal le niveau du trip en chaque point du couloir et
 // la suite des cinq fonctions que chaque trip écrit dans son propre fichier.
 // Astral.metal est le niveau 0 : le couloir du jeu, vu hors de son corps.
@@ -238,6 +238,15 @@ static float tripHash(float2 p){
     float3 v=fract(float3(p.xyx)*.1031f);
     v+=dot(v,v.yzx+33.33f);
     return fract((v.x+v.y)*v.z);
+}
+// Quand le tirage choisit une facette, une couleur ou une silhouette, le
+// moindre écart d'arrondi change tout un motif. Les indices de la grille et
+// le mélange restent entiers ; les 24 bits restants tiennent dans un float.
+static float tripMotif(int2 cellule,uint graine){
+    uint n=uint(cellule.x)*0x9e3779b1u+uint(cellule.y)*0x85ebca77u+graine*0xc2b2ae3du;
+    n=(n^(n>>16u))*0x7feb352du;
+    n=(n^(n>>15u))*0x846ca68bu;
+    return float((n^(n>>16u))>>8u)*(1.f/16777216.f);
 }
 // Bruit de valeur lissé, 0..1.
 static float tripBruit(float2 p){

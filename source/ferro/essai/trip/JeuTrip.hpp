@@ -76,9 +76,6 @@ inline constexpr float kEcartMurAnneau = 330.f; // cm entre le mur et un anneau
 inline constexpr int kGuirlande = 4;
 inline constexpr float kAnneauPart = .35f;   // s : pris, il s'ouvre et se défait
 inline constexpr float kMursReviennent = 1.1f; // s : à l'atterrissage, les murs se referment autour de leurs ouvertures
-// Quand le joueur avance, les morceaux viennent sur l'œil : à moins de kEclatLoin cm ils rapetissent, jusqu'à kEclatReste à
-// kEclatPres. Ils gardent ainsi à peu près leur taille à l'image au lieu de la remplir (jusqu'à quatre éclairs par seconde).
-inline constexpr float kEclatLoin = 900.f, kEclatPres = 200.f, kEclatReste = .15f;
 inline constexpr float kVieEclat = 1.05f;     // s : les morceaux d'un obstacle cassé
 inline constexpr float kTenueDepart = 3.f;   // s : la première boule attend sur la vitre, et lui avec elle
 inline constexpr float kTenue = .9f;         // s : les suivantes
@@ -209,6 +206,14 @@ struct Etat {
     // Les murs qui s'ouvrent devant lui. cle : section × 64 + rang du mur + 1 ; but : combien de fois son ouverture grandit.
     struct Mur { std::uint64_t cle = 0; float age = 0, facteur = 1, but = kOuverture; bool touche = false; };
     std::vector<Mur> murs;
+    // Une seule baie peut retenir la vitre. Ces impacts la rendent plus
+    // accessible, sans valider la traversée ni ajouter une entrée dans murs.
+    struct Patience {
+        std::uint64_t cle = 0;
+        std::uint32_t impacts = 0;
+        float fraction = 0, largeur = 0, hauteur = 0;
+    } patience;
+    std::uint64_t verrouCle = 0;
     int tentatives = 0;
     float verrouZ = 0.f;
     bool verrou = false; // une cloison bloque encore l'accès à la prochaine rencontre
@@ -265,6 +270,7 @@ static_assert(sizeof(Etat::Eclat)==40 && sizeof(Etat::Fantome)==28);
 static_assert(sizeof(Casse)==24 && sizeof(AnimationVitre)==28 && sizeof(int)==4);
 static_assert(std::tuple_size_v<decltype(Etat::eclats)> == 42 && std::extent_v<decltype(Etat::jumelles)> == 3);
 extern "C" {
+    float trip_taille_eclat(const Etat::Eclat&,float distance,float allure,bool confort);
     void trip_eclater(Etat::Eclat*,int&,std::int64_t,Casse);
     bool trip_avancer_eclats(Etat::Eclat*,float);
     void trip_recaler_eclats(Etat::Eclat*,float);

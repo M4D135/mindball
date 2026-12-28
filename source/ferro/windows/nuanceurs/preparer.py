@@ -31,14 +31,9 @@ def cle(source, entree, profil, option, macros):
 
 def choix(nom):
     if nom == "voileSommet":
-        # Couloir, perception et ouverture n'utilisent pas les mêmes options.
+        # Le couloir et la perception n'utilisent pas les mêmes options.
         yield "/O2", {}
-        yield "/O2", dict(kScene=0, kMatin=0)
-    if nom.startswith("ouverture"):
-        for m in variantes_dx(nom):
-            if m:
-                yield "/Od" if nom in ("ouvertureImage", "ouvertureLoin") else "/O2", m
-    elif nom == "surface":
+    if nom == "surface":
         for m in variantes_dx(nom):
             if m:
                 yield "/Od" if m["kLieuGenre"] else "/O1", m
@@ -55,19 +50,32 @@ def choix(nom):
 
 def programmes(racine):
     spec = json.loads((racine / "programmes.json").read_text(encoding="utf-8"))
-    if len(spec) != 81:
+    if len(spec) != 79 or not {"plateauSommet.hlsl", "plateauPixel.hlsl", "raccordImage.hlsl"} <= spec.keys():
         raise ValueError("Le manifeste HLSL a changé")
     # Répartir séparément les familles les plus longues à compiler.
     groupes = {}
     for chemin, f in sorted(spec.items()):
         n = f["entree"]
-        groupe = n if n in ("surface", "voilePresences", "ouvertureImage", "rcPixel") else "autres"
+        groupe = n if n in ("surface", "voilePresences", "rcPixel") else "autres"
         for op, m in choix(n):
             groupes.setdefault(groupe, []).append((racine / chemin, n, f["profil"], op, m))
     for g, items in groupes.items():
         if g == "surface":
             items.sort(key=lambda i: i[-1]["kLieuQuitte"])
         yield from enumerate(items)
+
+
+def liste_native(racine, selection):
+    """Liste indépendante des chemins du poste qui prépare le jeu."""
+    for source, entree, profil, op, macros in selection:
+        nom = source.relative_to(racine).as_posix()
+        ident = cle(source, entree, profil, op, macros)
+        termes = [ident.hex(), nom, entree, profil, str(OPTIONS[op])]
+        for k, v in macros.items():
+            termes.extend([k, str(v)])
+        if any(not x.isascii() or len(x.split()) != 1 or x.strip() != x for x in termes):
+            raise ValueError(f"Champ invalide pour Preparer.exe : {termes}")
+        yield " ".join(termes) + "\n"
 
 
 def traiter(p, fxc, verifier):
@@ -106,10 +114,14 @@ def main():
     parser.add_argument("--lots", type=int, default=1)
     parser.add_argument("--verifier", action="store_true")
     parser.add_argument("--inventaire", action="store_true")
+    parser.add_argument("--liste-native", type=Path, help="Créer une liste pour Preparer.exe")
     opts = parser.parse_args()
     if not 0 <= opts.lot < opts.lots:
         parser.error("Numéro de lot invalide")
     selection = [p for i, p in programmes(opts.racine) if i % opts.lots == opts.lot]
+    if opts.liste_native:
+        opts.liste_native.write_text("".join(liste_native(opts.racine, selection)), encoding="ascii")
+        return
     if opts.inventaire:
         print(len(selection), "programmes", len({cle(*p) for p in selection}), "empreintes")
         return

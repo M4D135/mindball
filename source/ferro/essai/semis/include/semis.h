@@ -2,12 +2,51 @@
 // Centimètres, x à droite, y vers le bas, z depuis le début de la salle.
 #pragma once
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef struct Semis Semis;
+
+// Plans d'ouverture : triangles Ferro (position, u, normale, v), 0 si invalides.
+uint32_t trip_chambre_verifier(const uint8_t* octets, size_t taille);
+typedef struct { float projection[16], oeil[4]; } CadreFilm;
+typedef struct {
+    CadreFilm camera, poses[2];
+    float jeu[4], mouvement[4], expression[4];
+} PlanFilm;
+bool trip_film_cadrer(PlanFilm* film, int32_t scene, bool matin, bool calme,
+                      float progression, float temps, float format, float encre);
+
+// Scènes de contrôle (--poses). Même grammaire et mêmes limites sur les deux hôtes.
+enum ModePose {
+    PoseSobre, PoseAstral, PosePenombre, PoseSortie, PoseMatin, PoseFin,
+    PoseNiveau, PoseOnde, PoseArrivee, PoseRate, PoseEnvol, PoseRetour
+};
+enum OptionPose {
+    PoseSimple, PoseRencontre, PoseCharmes, PoseButin, PoseTrouvaille,
+    PoseCoeur, PoseSecret, PoseNuit
+};
+typedef struct {
+    int32_t mode, genre, avant, variante, variante_avant, delire, scene, confort, astral, panneau;
+    float de, vers, position, temps, horloge, chemin, chose, pulsation, mesure;
+    int32_t option, indice, autre;
+    float instant;
+} ParametresPose;
+bool trip_lire_pose(const uint8_t* octets, size_t taille, ParametresPose* sortie);
+
+// Solides visibles dans les deux secteurs. En cm, angles en degrés.
+typedef struct {
+    float centre_z, taille[3], angles[3];
+    uint32_t cloison; // ancrée sur la face avant, les obstacles sont centrés
+} ObjetLoge;
+typedef struct {
+    float avant, arriere, visible, pivot;
+    uint32_t actif;
+} ResultatLoge;
+ResultatLoge trip_loge(const ObjetLoge* objets, size_t compte, float vitre, float envie);
 
 enum SemisPhase { SemisService=0, SemisVol=1, SemisManque=2, SemisEnvol=3, SemisFin=4 };
 enum SemisGenre {

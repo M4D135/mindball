@@ -157,10 +157,10 @@ public:
         derniere = image;
         u.maille[0] = 1.f / cols; u.maille[1] = largeurSurHauteur / cols;
         u.dt = std::clamp(dt, 0.f, .1f); u.maintenant = u.neuf > .5f ? 0.f : u.maintenant + u.dt;
-        // Réglé sur vingt-quatre films (ECLAIRS.md) : le moins d'effet qui garde de la marge partout. En Confort, il intervient plus tôt.
-        u.compte = confort ? 5 : 6; u.rafale.x = confort ? 3 : 4; u.fondu = confort ? .35f : .25f;
-        u.surface[0] = confort ? .10f : .12f; u.surface[1] = confort ? .20f : .22f;
-        u.battements[0] = confort ? 4.f : 5.f; u.battements[1] = confort ? 6.f : 6.5f;
+        // Déclencher le fondu avant la troisième alternance, même si les zones se déplacent.
+        u.compte = confort ? 3 : 4; u.rafale.x = 3; u.fondu = confort ? .38f : .29f;
+        u.surface[0] = confort ? .045f : .065f; u.surface[1] = confort ? .11f : .14f;
+        u.battements[0] = confort ? 2.f : 3.f; u.battements[1] = confort ? 4.f : 5.f;
         u.objets.x = profondeur ? 1.f : 0.f; u.objets.y = sc.reflet.raquette.z - 60.f - sc.vue.oeil.z; // le reflet de la vitre se cherche 60 cm derrière elle (Scene.hpp)
         u.rafale.z = largeurSurHauteur; vitre(sc); billes(sc, tenue);
         u.cadre.w = sc.vue.monde.y / std::max(sc.vue.projection.z, 1.f); u.cadre.z = u.cadre.w * sc.vue.projection.x / std::max(sc.vue.projection.y, 1.f);
@@ -210,8 +210,9 @@ public:
             if (p==Liste) ctx->CopyResource(groupes.Get(),liste.tampon.Get());
         };
         for (int i=0;i<Nombre;++i) lancer(Passe(i),cases,mesure);
-        GardeU v = u; v.coupe = 1; v.compte = confort ? 4 : 5; v.rafale.x = confort ? 3 : 4; v.lache = .4f;
-        v.surface[0] = confort ? .10f : .16f; v.surface[1] = confort ? .18f : .23f; v.battements[0] = confort ? 3.f : 4.5f; v.battements[1] = confort ? 5.f : 6.f;
+        GardeU v = u; v.coupe = 1; v.compte = 3; v.lache = .6f;
+        v.surface[0] = confort ? .04f : .05f; v.surface[1] = confort ? .09f : .12f;
+        v.battements[0] = 2.f; v.battements[1] = 4.f;
         ctx->UpdateSubresource(param.Get(),0,nullptr,&v,0,0);
         for (Passe p:{Compte,Largeur,Force}) lancer(p,casesRendu,montree);
         ctx->CSSetShader(nullptr,nullptr,0);

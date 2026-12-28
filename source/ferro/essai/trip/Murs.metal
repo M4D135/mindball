@@ -439,7 +439,9 @@ float3 tripSolide(float3 monde,float3 normale,float3 oeil,float2 demi,float3 cen
     const float k=aube>0.f?0.f:saturate(n);
     float3 c=k<.9995f?solideAstral(s,p,t):float3(0.f);
     if(k>.0005f)c=mix(c,tripPrisme(t)?solidePrisme(s,p,hdr):tripEnfer(t)?solideEnfer(s,p,t):solideDub(s,p),k);
-    if(etat.y>.0005f&&!calme)c*=1.f+.30f*etat.y;
+    // La cassure garde la couleur locale sans le reflet vif de la bille.
+    if(s.morceau)c*=.62f/(1.f+max(c.r,max(c.g,c.b))*.8f);
+    else if(etat.y>.0005f&&!calme)c*=1.f+.30f*etat.y;
     if(aube>0.f)c=mix(c,ailleurs,aube);
     else if(n>4.f&&!calme)c=mix(c,ailleurs,smoothstep(4.55f,5.f,n));
     if(loin>.001f)c=mix(c,tripBoutAvec(p.regard,n,ailleurs,t),loin);

@@ -2,6 +2,7 @@
 //! leurs passages et ajoute les flancs, la chicane, les briques et les noyaux.
 //! Repère Ferro en cm, y vers le bas. Aucun tirage supplémentaire.
 mod ouvertures;
+mod patience;
 
 use std::ffi::{CStr, c_char, c_void};
 

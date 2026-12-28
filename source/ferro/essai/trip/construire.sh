@@ -4,6 +4,7 @@
 set -euo pipefail
 f="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:?Usage : construire.sh dossier-de-sortie}"
+python3 -B "$f/windows/inventaire.py" >/dev/null
 mkdir -p "$out/obj"; out="$(cd "$out" && pwd)"; obj="$out/obj"
 # La bibliothèque Rust « semis », construite depuis ses sources (../semis, sans dépendance) ; SEMIS en désigne une déjà prête.
 semis="${SEMIS:-}"
@@ -61,6 +62,14 @@ xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S,-dead_strip "${objets
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox \
     -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/$nom"
 r="$app/Resources"
+for ancien in "$r"/*.metal; do
+    nomSource="${ancien##*/}"
+    if [[ -f "$ancien" && ! -f "$f/essai/trip/$nomSource" && ! -f "$f/essai/trip/rencontres/$nomSource" &&
+          ! -f "$f/moteur/$nomSource" && ! -f "$f/essai/$nomSource" ]]; then
+        rm -f -- "$ancien"
+    fi
+done
+python3 -B "$f/windows/inventaire.py" --ressources "$r" >/dev/null
 cp "$f/ressources/"{Mindball.icns,Pont-R01.jpg} "$r/"
 cp "$f/moteur/"{Jeu,Composition}.metal "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
 for m in "$f"/essai/trip/*.metal "$f"/essai/trip/rencontres/*.metal; do [ -e "$m" ] && cp "$m" "$r/"; done
@@ -86,8 +95,8 @@ cat > "$app/Info.plist" <<PLIST
 <key>CFBundleName</key><string>$nom</string>
 <key>CFBundleIconFile</key><string>Mindball.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.41</string>
-<key>CFBundleVersion</key><string>66</string>
+<key>CFBundleShortVersionString</key><string>0.4.42</string>
+<key>CFBundleVersion</key><string>67</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.action-games</string>
 <key>GCSupportsGameMode</key><true/>
 <key>LSSupportsGameMode</key><true/>

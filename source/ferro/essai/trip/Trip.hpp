@@ -176,15 +176,11 @@ inline void partir(Etat& e, bool encore) { e = {}; poser(e, encore); }
 // La durée à donner au son, qui ouvre l'air à kAirOuvre de ce qu'on lui dit : au moment où le couloir paraît à l'image.
 inline float dureeSon(const Etat& e) { return e.sortie >= 1.f ? 0.f : (film(kAirOuvre) - film(depart(e))) / kAirOuvre; }
 // Où il est quand la nuit commence : là où l'on prend ce que donne le premier objet. Après une nuit finie dans un bad trip : la salle
-// de bains. Une scène que la carte graphique prépare encore (tout premier lancement) laisse la place à une qui est prête.
+// de bains. Les cinq décors emploient désormais le même programme.
 inline constexpr int kScenes = 5;
-inline std::atomic<unsigned>& scenesPretes() { static std::atomic<unsigned> p{~0u}; return p; }
 inline int chezLui(const Etat& e, Genre premier, bool mauvais) {
     const Produit p = produit(premier, lieuVoulu(e, premier));
-    const int voulu = mauvais ? 4 : p == Produit::Champignons ? 1 : p == Produit::Herbe ? 2 : p == Produit::Neon ? 3 : 0;
-    const unsigned pretes = scenesPretes();
-    for (int k = 0; k < kScenes; ++k) if (pretes >> (voulu + k) % kScenes & 1u) return (voulu + k) % kScenes;
-    return voulu;
+    return mauvais ? 4 : p == Produit::Champignons ? 1 : p == Produit::Herbe ? 2 : p == Produit::Neon ? 3 : 0;
 }
 // Derrière le panneau, le matin continue de vivre alors que la partie est arrêtée.
 inline void vivreMatin(Etat& e, float dt) { if (e.phase == Phase::Fin && e.matin) { e.horloge += dt; e.fin = std::min(1.f, e.fin + dt / kMatin); } }

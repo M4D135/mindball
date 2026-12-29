@@ -19,9 +19,9 @@ bash "$f/ressources-ferro.sh" entetes "$tmp"
 python3 -B "$f/windows/ressources.py" "$app" "$r" "$tmp/Version.h"
 python3 "$f/windows/nuanceurs/convertir.py" "$r/HLSL"
 (cd "$f/windows" && "$windres" -I . -I "$tmp" -i Trip.rc -o "$tmp/icone.o" -O coff)
-python3 "$f/niveaux.py" "$tmp"
 target=x86_64-pc-windows-gnu
-cargo build --manifest-path "$f/essai/semis/Cargo.toml" --lib --locked --offline --release --target "$target" --target-dir "$tmp/semis"
+cible="${CARGO_TARGET_DIR:-$tmp/semis}"
+cargo build --manifest-path "$f/essai/semis/Cargo.toml" --lib --locked --offline --release --target "$target" --target-dir "$cible"
 p="$f/heritage/moteur"
 # Les essais PC sont des exécutables séparés. Ils utilisent exactement les
 # mêmes objets du moteur que Mindball.exe et ne sont jamais livrés dans le ZIP.
@@ -35,7 +35,7 @@ for source in "$f/"{Simulation,Niveaux,Partie,Portes,Son,Progression,essai/Parti
     "$cxx" "${options[@]}" -c "$source" -o "$objet"
     moteur+=("$objet")
 done
-liaison=(-static -Wl,-s -Wl,--stack,8388608 "${moteur[@]}" "$tmp/semis/$target/release/libsemis.a"
+liaison=(-static -Wl,-s -Wl,--stack,8388608 "${moteur[@]}" "$cible/$target/release/libsemis.a"
     -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32
     -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization)
 "$cxx" -municode -mwindows "${options[@]}" "$f/windows/"{Fenetre,interface/Hud,rendu/Rendu}.cpp \
@@ -48,7 +48,7 @@ if [[ -n "${3:-}" ]]; then
     # Les suites autonomes appellent la même bibliothèque Rust que le jeu.
     for test in Bonus Trip Secrets Nuit Rencontre; do
         "$cxx" -std=c++20 -ffp-contract=off -O2 -static -Wl,--stack,8388608 \
-            "$f/essai/trip/tests/$test.cpp" "$tmp/semis/$target/release/libsemis.a" \
+            "$f/essai/trip/tests/$test.cpp" "$cible/$target/release/libsemis.a" \
             -lwinmm -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$3/test-$test.exe"
     done
 fi

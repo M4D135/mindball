@@ -3,24 +3,21 @@
 #include "RicocheyOriginalArtSpec.h"
 #include "Physique.hpp"
 
-namespace
-{
-uint32 HashSeed(const FString& Seed)
-{
-    uint32 Hash = 2166136261u;
-    const FTCHARToUTF8 Utf8(*Seed);
-    for (int32 Index = 0; Index < Utf8.Length(); ++Index)
-    {
-        Hash ^= static_cast<uint8>(Utf8.Get()[Index]);
-        Hash *= 16777619u;
-    }
-    return Hash;
-}
-
-uint64 MixFingerprint(uint64 Hash, const uint64 Value)
-{
-    Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6u) + (Hash >> 2u);
-    return Hash;
+namespace {
+struct SuiviPartie {
+    int64 tick;
+    int32 rebonds,palier;
+    uint32 hasard;
+    int32 renvois,difficulte;
+};
+static_assert(sizeof(SuiviPartie)==32);
+static_assert(sizeof(FRicocheySimExtraBall)==64 && offsetof(FRicocheySimExtraBall, BallSpin)==40);
+extern "C" uint32 ferro_graine(const char*,size_t);
+extern "C" uint64 ferro_empreinte(const FRicocheyMouvement&,const FRicocheyBille&,
+    const SuiviPartie&,const FRicocheySimExtraBall*,size_t,const uint8*,size_t,bool);
+uint64 empreinte(const FRicocheySimulationState& s,int32 difficulte,const TArray<uint8>& pris,bool trajet){
+    const SuiviPartie suivi{s.Tick,s.Bounces,s.Stage,s.RandomState,s.Volleys,difficulte};
+    return ferro_empreinte(s,s,suivi,s.ExtraBalls.data(),s.ExtraBalls.size(),pris.data(),pris.size(),trajet);
 }
 }
 
@@ -48,7 +45,7 @@ float FRicocheySimulation::StageTimeBudget(const int32 StageIndex)
 void FRicocheySimulation::Reset(const FString& Seed, const ERicocheyRunMode Mode,
     const ERicocheyBareme NouveauBareme)
 {
-    ResetFromSeed(HashSeed(Seed), Mode, NouveauBareme);
+    ResetFromSeed(ferro_graine(Seed.data(),Seed.size()), Mode, NouveauBareme);
 }
 
 void FRicocheySimulation::ResetFromSeed(uint32 Seed, ERicocheyRunMode Mode, ERicocheyBareme NouveauBareme)
@@ -864,124 +861,9 @@ void FRicocheySimulation::SetQaPaddleCollisionState(
 }
 #endif
 
-uint64 FRicocheySimulation::Fingerprint() const
-{
-    uint64 Hash = 0xcbf29ce484222325ULL;
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Tick));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt64(State.Travel * 1000000.0)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Speed * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.StageTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Paddle.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Paddle.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Ball.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Ball.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallDepth * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallDepthVelocity * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Score));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Bounces));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Stage));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Lives));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Combo));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.RandomState));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(Difficulty));
-    // Bases vague 1 : tout etat de jeu nouveau entre dans l'empreinte complete.
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.TimeoutCount));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.ComboTimer * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.ScoreMultiplierTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.FogTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.PaddleBonusScale * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.DistanceScoreCarry * 100000.0f)));
-    Hash = MixFingerprint(Hash, State.bShield ? 1ULL : 0ULL);
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallSpin.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallSpin.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.SmoothedPaddleDelta.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.SmoothedPaddleDelta.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Volleys));
-    // Phase 2 : colle/perce/fast et l'etat de balle collee.
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.GlueArmTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.PierceTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.FastTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.StuckHoldTime * 1000.0f)));
-    Hash = MixFingerprint(Hash, State.bBallStuck ? 1ULL : 0ULL);
-    for (int32 Index = 0; Index < PowerUpTaken.Num(); ++Index)
-    {
-        Hash = MixFingerprint(Hash, PowerUpTaken[Index] ? static_cast<uint64>(Index) * 2ULL + 3ULL : 1ULL);
-    }
-    // Vague 3 (multi-balle + twin), APRES tous les champs actuels : on mixe
-    // UNIQUEMENT si la twin est active ou si des extras existent — un etat
-    // inactif/vide ne contribue RIEN, pour preserver les empreintes goldens
-    // des scenarios single-ball anterieurs (choix documente, phase A).
-    // TwinPaddle residuelle apres expiration n'est volontairement pas mixee :
-    // elle n'a aucun effet gameplay quand la twin est inactive.
-    if (State.bTwinActive || !State.ExtraBalls.IsEmpty())
-    {
-        Hash = MixFingerprint(Hash, State.bTwinActive ? 1ULL : 0ULL);
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinTime * 1000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinPaddle.X * 100000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinPaddle.Y * 100000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(State.ExtraBalls.Num()));
-        for (const FRicocheySimExtraBall& Extra : State.ExtraBalls)
-        {
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.Ball.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.Ball.Y * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallVelocity.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallVelocity.Y * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallDepth * 1000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallDepthVelocity * 1000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallSpin.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallSpin.Y * 100000.0f)));
-        }
-    }
-    return Hash;
+uint64 FRicocheySimulation::Fingerprint() const {
+    return empreinte(State,Difficulty,PowerUpTaken,false);
 }
-
-uint64 FRicocheySimulation::TrajectoryFingerprint() const
-{
-    // Trajectoire pure : stable tant que la physique de la balle, la raquette
-    // et le RNG ne changent pas — les refontes de bareme n'y touchent pas.
-    uint64 Hash = 0x9e3779b97f4a7c15ULL;
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Tick));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt64(State.Travel * 1000000.0)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Speed * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Paddle.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Paddle.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Ball.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.Ball.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallVelocity.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallVelocity.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallDepth * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallDepthVelocity * 1000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Stage));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.RandomState));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(Difficulty));
-    // Vague 2 : le spin, le delta raquette lisse et la parite de volleys
-    // pilotent la trajectoire — ils appartiennent a l'empreinte trajectoire.
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallSpin.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.BallSpin.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.SmoothedPaddleDelta.X * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.SmoothedPaddleDelta.Y * 100000.0f)));
-    Hash = MixFingerprint(Hash, static_cast<uint64>(State.Volleys));
-    // Vague 3 : la twin et les extras PILOTENT la trajectoire (renvois nus,
-    // promotion). Meme regle que Fingerprint() : contribution UNIQUEMENT si
-    // actifs, pour ne pas invalider les empreintes single-ball existantes.
-    if (State.bTwinActive || !State.ExtraBalls.IsEmpty())
-    {
-        Hash = MixFingerprint(Hash, State.bTwinActive ? 1ULL : 0ULL);
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinTime * 1000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinPaddle.X * 100000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(State.TwinPaddle.Y * 100000.0f)));
-        Hash = MixFingerprint(Hash, static_cast<uint64>(State.ExtraBalls.Num()));
-        for (const FRicocheySimExtraBall& Extra : State.ExtraBalls)
-        {
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.Ball.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.Ball.Y * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallVelocity.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallVelocity.Y * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallDepth * 1000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallDepthVelocity * 1000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallSpin.X * 100000.0f)));
-            Hash = MixFingerprint(Hash, static_cast<uint64>(FMath::RoundToInt(Extra.BallSpin.Y * 100000.0f)));
-        }
-    }
-    return Hash;
+uint64 FRicocheySimulation::TrajectoryFingerprint() const {
+    return empreinte(State,Difficulty,PowerUpTaken,true);
 }

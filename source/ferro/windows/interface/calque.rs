@@ -9,7 +9,14 @@ fn main() -> io::Result<()> {
         .nth(1)
         .expect("chemin de sortie du calque");
     let mut out = io::BufWriter::new(std::fs::File::create(fichier)?);
-    for (w, h) in [(960, 540), (540, 960)] {
+    for (w, h) in [
+        (960, 540),
+        (540, 960),
+        (1280, 720),
+        (720, 1280),
+        (1920, 1080),
+        (1080, 1920),
+    ] {
         for solide in [false, true] {
             let mut image = vec![0u8; 4 * (w * h) as usize];
             // SAFETY : CoreGraphics reçoit l'intégralité du tampon pendant l'appel.

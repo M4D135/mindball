@@ -424,11 +424,6 @@ void evenement(const FRicocheySimEventRecord& e, bool boost) {
     }
 }
 
-float limiter(float x) {
-    const float amplitude = std::abs(x);
-    if (amplitude <= 0.8f) return x;
-    return std::copysign(1.f-0.2f*std::exp((0.8f-amplitude)*5.f),x);
-}
 } // namespace
 
 void volumes(float effets, float musique) {
@@ -896,8 +891,8 @@ uint64 melanger(float* sortie, int trames) {
         // stéréo, puis le même limiteur de sortie que le signal sec.
         const auto humide=mix.mirage.pas({sortie[i*2],sortie[i*2+1]},distorsion,frequence,spectre,
             tempsFiltre,periodeFiltre,jeuGauche,jeuDroite);
-        sortie[i*2] = limiter(humide.gauche);
-        sortie[i*2+1] = limiter(humide.droite);
+        sortie[i*2] = detail::ricochey_limiteur(humide.gauche);
+        sortie[i*2+1] = detail::ricochey_limiteur(humide.droite);
     }
     return phase;
 }

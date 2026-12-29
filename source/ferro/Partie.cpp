@@ -1200,11 +1200,9 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         // Une bille collée ignore sa collision ordinaire : le vaisseau
         // reste donc immobile tout le pas, même en appuyant sur turbo.
         // On laisse l'impulsion de relance au moteur d'origine.
-        if(bossvoyage::estBoss(stage())&&
-           (OuvertureBossTick==0||avant.Tick-OuvertureBossTick<bossvoyage::dureeOuverture)){
-            const double limite=std::max(avant.Travel,double(bossvoyage::butVol));
-            if(commandes.TravelLimit<0||limite<commandes.TravelLimit)commandes.TravelLimit=limite;
-        }
+        if(bossvoyage::estBoss(stage()))
+            commandes.TravelLimit=bossvoyage::ricochey_boss_vol(
+                avant.Tick,OuvertureBossTick,avant.Travel,commandes.TravelLimit);
         if(avant.bBallStuck)commandes.TravelLimit=avant.Travel;
     }
     if(!PoseForcee){
@@ -1424,10 +1422,13 @@ void Partie::pas(const FRicocheyInputFrame& entree)
         for(unsigned i=0;i<cloisonbriques::nbCapsules;++i)
             if(casse(cloisonbriques::dependance(stage(),int(i))))Simulation.DevoilerBonus(int(i));
     }
-    if(bossvoyage::estBoss(stage())&&noyauxDetruits()>=bossvoyage::requis(stage())){
-        if(!OuvertureBossTick)OuvertureBossTick=etat().Tick;
-        bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),noyauxDetruits(),
-            float(etat().Tick-OuvertureBossTick)/bossvoyage::dureeOuverture,monde());
+    if(bossvoyage::estBoss(stage())){
+        const int n=noyauxDetruits();
+        const auto h=bossvoyage::ricochey_boss_temps(etat().Tick,OuvertureBossTick,n,bossvoyage::requis(stage()));
+        if(h.active){
+            OuvertureBossTick=h.debut;
+            bossvoyage::progression(LevelPack.Stage(CurrentStageIndex),n,h.fraction,monde());
+        }
     }
 
     if(SalleArcade&&!SortieArcade&&ciblesArcade()==6){

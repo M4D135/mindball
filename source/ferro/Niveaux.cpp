@@ -1,64 +1,244 @@
-// Tables hors ligne. Le lecteur d'origine s'exécute sur une vue en lecture
-// seule des valeurs JSON, contrôlées et converties par niveaux.py au build.
+// Les niveaux, correctifs et règles de progression sont chargés par Ferro.
 #include "RicocheyLevelData.h"
 #include "Cordes.hpp"
+#include "Infini.hpp"
+#include <exception>
 #include "ObstacleTrip.hpp"
-#include <bit>
-#include <optional>
-#include <span>
-#include <string_view>
 
 namespace {
-struct Champ {
-    uint16 cle;
-    uint16 type; // 0 nombre, 1 chaîne, 2 booléen, 3+n collection de n champs
-    uint32 valeur;
+struct FfiStr {
+    const char* ptr;
+    std::size_t len;
 };
-#include "Packs.inc"
-
-struct Objet {
-    std::span<const Champ> contenu;
-    bool IsValid() const { return contenu.data() != nullptr; }
-    const Champ* trouver(std::string_view nom) const {
-        for (const auto& champ : contenu)
-            if (nom == textes[champ.cle]) return &champ;
-        return nullptr;
-    }
+struct ThemeVue {
+    float teinte, saturation, valeur;
+    bool arc_en_ciel;
+    FfiStr sol, lumiere, mur;
+    bool galerie_abyssale, atelier_magnetique, arcade_fantome, baie_spatiale;
+    int32 atelier_musical;
+};
+struct TrouVue {
+    FfiStr forme, mode, axe;
+    float rotation, x, y, largeur, hauteur, periode, amplitude, phase, ouverture, fermeture, transition;
+    bool contour;
+};
+struct PorteVue {
+    FfiStr id, habillage, couleur;
+    float z, x, y, largeur, hauteur, epaisseur;
+    int32 vies;
+    bool opaque, cassable;
+};
+struct ObstacleVue {
+    FfiStr id, genre, mode, forme, butin, couleur;
+    float z, x, y, x2, y2, largeur, hauteur, profondeur, amplitude, vitesse, phase, angle, rotation_x, rotation_y, trajet, pause;
+    int32 vies;
+    bool cube, verrouille, cassable;
+};
+struct BonusVue {
+    FfiStr id, genre;
+    float z, x, y;
+};
+struct AimantVue {
+    FfiStr id;
+    float z;
+    int32 cote;
+    float x, y, rotation_x, rotation_y, rotation_z, taille, epaisseur, portee, force;
+    bool verrouille;
+};
+struct ArriveeVue {
+    FfiStr id;
+    float z;
+    bool verrouillee;
+};
+struct SectionVue {
+    FfiStr nom, statut, orientation, conseil;
+    float temps_auteur, longueur;
+    ThemeVue theme;
+};
+struct FfiRappels {
+    void (*titre)(void*, FfiStr);
+    void (*section)(void*, const SectionVue*);
+    void (*porte)(void*, const PorteVue*);
+    void (*trou)(void*, const TrouVue*);
+    void (*obstacle)(void*, const ObstacleVue*);
+    void (*bonus)(void*, const BonusVue*);
+    void (*aimant)(void*, const AimantVue*);
+    void (*arrivee)(void*, const ArriveeVue*);
 };
 
-Objet JsonObject(const Champ& champ) {
-    if (champ.type < 3) return {};
-    return {std::span(champs).subspan(champ.valeur, champ.type - 3)};
+struct CouleurFerro { float r,g,b,a; };
+extern "C" {
+bool ferro_infini_secteur(uint64_t,uint64_t,bool,const FfiRappels*,void*);
+bool ferro_pack_niveaux_charger(int32, const FfiRappels*, void*);
+bool ferro_pack_niveaux_episode_present(int32);
+int32 ferro_budget_trous(int32);
+int32 ferro_budget_obstacles(int32);
+CouleurFerro ferro_couleur_theme(float,float,float);
+CouleurFerro ferro_couleur_hex(const char*,size_t,CouleurFerro);
 }
-Objet ObjectField(Objet objet, const char* nom) {
-    const auto* champ = objet.trouver(nom);
-    return champ ? JsonObject(*champ) : Objet{};
+FString Texte(FfiStr v){return v.len ? FString(v.ptr,v.len) : FString{};}
+using Episode = FRicocheyLevelPack;
+void titre(void* ctx, FfiStr nom) noexcept {
+    static_cast<Episode*>(ctx)->Title = Texte(nom);
 }
-std::optional<std::span<const Champ>> ArrayField(Objet objet, const char* nom) {
-    auto liste = ObjectField(objet, nom);
-    if (!liste.IsValid()) return std::nullopt;
-    return liste.contenu;
+void section(void* ctx, const SectionVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyStageData& Stage = pack.Stages.AddDefaulted_GetRef();
+    Stage.Name = Texte(Vue->nom);
+    Stage.Status = Texte(Vue->statut);
+    Stage.OrientationPreference = Texte(Vue->orientation);
+    Stage.OrientationHint = Texte(Vue->conseil);
+    Stage.AuthorTime = Vue->temps_auteur;
+    Stage.Span = Vue->longueur;
+    Stage.Theme.Hue = Vue->theme.teinte;
+    Stage.Theme.Saturation = Vue->theme.saturation;
+    Stage.Theme.ValueScale = Vue->theme.valeur;
+    Stage.Theme.bRainbow = Vue->theme.arc_en_ciel;
+    Stage.Theme.Floor = Texte(Vue->theme.sol);
+    Stage.Theme.Light = Texte(Vue->theme.lumiere);
+    Stage.Theme.Wall = Texte(Vue->theme.mur);
+    Stage.Theme.GalerieAbyssale = Vue->theme.galerie_abyssale;
+    Stage.Theme.AtelierMagnetique = Vue->theme.atelier_magnetique;
+    Stage.Theme.ArcadeFantome = Vue->theme.arcade_fantome;
+    Stage.Theme.BaieSpatiale = Vue->theme.baie_spatiale;
+    Stage.Theme.AtelierMusical = Vue->theme.atelier_musical;
 }
-float Number(Objet objet, const char* nom, float defaut) {
-    const auto* champ = objet.trouver(nom);
-    return champ && champ->type == 0 ? std::bit_cast<float>(champ->valeur) : defaut;
+void porte(void* ctx, const PorteVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyGateData& Gate = pack.Stages.back().Gates.AddDefaulted_GetRef();
+    Gate.Id = Texte(Vue->id);
+    Gate.Cover = Texte(Vue->habillage);
+    Gate.Color = Texte(Vue->couleur);
+    Gate.Z = Vue->z;
+    Gate.X = Vue->x;
+    Gate.Y = Vue->y;
+    Gate.Width = Vue->largeur;
+    Gate.Height = Vue->hauteur;
+    Gate.Thickness = Vue->epaisseur;
+    Gate.HitPoints = Vue->vies;
+    Gate.bOpaque = Vue->opaque;
+    Gate.bBreakable = Vue->cassable;
 }
-int32 Integer(Objet objet, const char* nom, int32 defaut) {
-    return FMath::RoundToInt(Number(objet, nom, static_cast<float>(defaut)));
+void trou(void* ctx, const TrouVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyHoleData& Hole = pack.Stages.back().Gates.back().Holes.AddDefaulted_GetRef();
+    Hole.Shape = Texte(Vue->forme);
+    Hole.Mode = Texte(Vue->mode);
+    Hole.Axis = Texte(Vue->axe);
+    Hole.Rotation = Vue->rotation;
+    Hole.X = Vue->x;
+    Hole.Y = Vue->y;
+    Hole.Width = Vue->largeur;
+    Hole.Height = Vue->hauteur;
+    Hole.Period = Vue->periode;
+    Hole.Amplitude = Vue->amplitude;
+    Hole.Phase = Vue->phase;
+    Hole.OpenTime = Vue->ouverture;
+    Hole.CloseTime = Vue->fermeture;
+    Hole.TransitionTime = Vue->transition;
+    Hole.bContourEntier = Vue->contour;
 }
-FString String(Objet objet, const char* nom, const FString& defaut = {}) {
-    const auto* champ = objet.trouver(nom);
-    return champ && champ->type == 1 ? FString(textes[champ->valeur]) : defaut;
+void obstacle(void* ctx, const ObstacleVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyObstacleData& Ob = pack.Stages.back().Obstacles.AddDefaulted_GetRef();
+    Ob.Id = Texte(Vue->id);
+    Ob.Kind = Texte(Vue->genre);
+    Ob.Mode = Texte(Vue->mode);
+    Ob.Shape = Texte(Vue->forme);
+    Ob.Drop = Texte(Vue->butin);
+    Ob.Color = Texte(Vue->couleur);
+    Ob.Z = Vue->z;
+    Ob.X = Vue->x;
+    Ob.Y = Vue->y;
+    Ob.X2 = Vue->x2;
+    Ob.Y2 = Vue->y2;
+    Ob.Width = Vue->largeur;
+    Ob.Height = Vue->hauteur;
+    Ob.Depth = Vue->profondeur;
+    Ob.Amplitude = Vue->amplitude;
+    Ob.Speed = Vue->vitesse;
+    Ob.Phase = Vue->phase;
+    Ob.Angle = Vue->angle;
+    Ob.RotationX = Vue->rotation_x;
+    Ob.RotationY = Vue->rotation_y;
+    Ob.TravelTime = Vue->trajet;
+    Ob.PauseTime = Vue->pause;
+    Ob.HitPoints = Vue->vies;
+    Ob.bCube = Vue->cube;
+    Ob.bLocked = Vue->verrouille;
+    Ob.bBreakable = Vue->cassable;
 }
-bool Boolean(Objet objet, const char* nom, bool defaut) {
-    const auto* champ = objet.trouver(nom);
-    return champ && champ->type == 2 ? champ->valeur != 0 : defaut;
+void bonus(void* ctx, const BonusVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyPowerUpData& Power = pack.Stages.back().PowerUps.AddDefaulted_GetRef();
+    Power.Id = Texte(Vue->id);
+    Power.Kind = Texte(Vue->genre);
+    Power.Z = Vue->z;
+    Power.X = Vue->x;
+    Power.Y = Vue->y;
 }
+void aimant(void* ctx, const AimantVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyMagnetData& Magnet = pack.Stages.back().Magnets.AddDefaulted_GetRef();
+    Magnet.Id = Texte(Vue->id);
+    Magnet.Z = Vue->z;
+    Magnet.Side = Vue->cote;
+    Magnet.X = Vue->x;
+    Magnet.Y = Vue->y;
+    Magnet.RotationX = Vue->rotation_x;
+    Magnet.RotationY = Vue->rotation_y;
+    Magnet.RotationZ = Vue->rotation_z;
+    Magnet.Size = Vue->taille;
+    Magnet.Thickness = Vue->epaisseur;
+    Magnet.Reach = Vue->portee;
+    Magnet.Strength = Vue->force;
+    Magnet.bLocked = Vue->verrouille;
+}
+void arrivee(void* ctx, const ArriveeVue* Vue) noexcept {
+    auto& pack=*static_cast<Episode*>(ctx);
+    FRicocheyFinishData& Finish = pack.Stages.back().Finishes.AddDefaulted_GetRef();
+    Finish.Id = Texte(Vue->id);
+    Finish.Z = Vue->z;
+    Finish.bLocked = Vue->verrouillee;
+}
+const FfiRappels rappels{titre,section,porte,trou,obstacle,bonus,aimant,arrivee};
 } // namespace
 
-// Les méthodes de gameplay, la progression et le réglage des passages sont
-// prélevés dans RicocheyLevelData.cpp, sans recopier leurs calculs.
-#include "Regles.inc"
+FRicocheyStageData infini::secteur(uint64_t index,uint64_t graine,bool syncope) {
+    FRicocheyLevelPack charge;
+    if(!ferro_infini_secteur(index,graine,syncope,&rappels,&charge) || charge.Num()!=1)
+        std::terminate();
+    return std::move(charge.Stages.front());
+}
+
+bool FRicocheyLevelPack::LoadBundledEpisode(int32 numero) {
+    FRicocheyLevelPack charge;
+    if(!ferro_pack_niveaux_charger(numero,&rappels,&charge))return false;
+    *this=std::move(charge);
+    return true;
+}
+bool FRicocheyLevelPack::IsEpisodeAvailable(int32 numero) {
+    return ferro_pack_niveaux_episode_present(numero);
+}
+int32 RicocheyMovingHoleBudget(int32 n){return ferro_budget_trous(n);}
+int32 RicocheyMovingObstacleBudget(int32 n){return ferro_budget_obstacles(n);}
+FLinearColor FRicocheyStageTheme::MainColor(float valeur) const {
+    const auto c=ferro_couleur_theme(Hue,Saturation,valeur);
+    return {c.r,c.g,c.b,c.a};
+}
+FLinearColor FRicocheyLevelPack::ParseHexColor(const FString& s,const FLinearColor& repli) {
+    const auto c=ferro_couleur_hex(s.data(),s.size(),{repli.R,repli.G,repli.B,repli.A});
+    return {c.r,c.g,c.b,c.a};
+}
+float FRicocheyLevelPack::StageStart(int32 index) const {
+    float z=0;
+    for(int32 i=0;i<FMath::Clamp(index,0,Stages.Num());++i)z+=Stages[i].Span;
+    return z;
+}
+float FRicocheyLevelPack::TotalSpan() const { return StageStart(Stages.Num()); }
+FRicocheyHoleData FRicocheyLevelPack::EffectiveOpening(const FRicocheyHoleData& h,float t) {
+    return EffectiveOpening(h,t,{360,480});
+}
 
 // Les chaînes des packs s'arrêtent ici. Les transformations en centimètres et
 // les tests de contact sont partagés avec les objets dans semis/src/passages.rs.
@@ -192,8 +372,5 @@ bool FRicocheyLevelPack::ObstacleContainsBall(const FRicocheyObstacleData& b,con
     return trip_touche_obstacle(rond,b.Width,b.Height,b.Angle,float(p.X-c.X),float(p.Y-c.Y),rayon);
 }
 
-bool FRicocheyLevelPack::IsEpisodeAvailable(int32 numero) {
-    return numero >= 1 && numero <= static_cast<int32>(std::size(episodes));
-}
 bool FRicocheyLevelPack::LoadBundledEpisodeOne() { return LoadBundledEpisode(1); }
 bool FRicocheyLevelPack::LoadDraftOrBundled() { return LoadBundledEpisodeOne(); }

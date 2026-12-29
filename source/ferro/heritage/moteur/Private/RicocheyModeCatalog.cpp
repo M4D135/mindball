@@ -1,118 +1,39 @@
 #include "RicocheyModeCatalog.h"
-
-#include "RicocheyLevelData.h"
-
-namespace
-{
-const TArray<FRicocheyModeDefinition> GMainModes = {
-    {
-        ERicocheyRunMode::Episode1,
-        TEXT("EPISODE 1"),
-        TEXT("PACK FIXE · 1 / 3"),
-        TEXT("50 STAGES GENERES, RETOUCHES ET VALIDES A LA MAIN"),
-        FLinearColor(0.10f, 0.92f, 1.00f),
-        FRicocheyModeCatalog::FixedEpisodeSize,
-        true,
-        false,
-    },
-    {
-        ERicocheyRunMode::Episode2,
-        TEXT("EPISODE 2"),
-        TEXT("PACK FIXE · 2 / 3"),
-        // Pack GENERE et prouve passable (50 stages x 4 profils), mais pas
-        // encore RETOUCHE A LA MAIN : il reste verrouille tant que la
-        // passe d'edition n'est pas faite.
-        TEXT("50 STAGES GENERES · RETOUCHE A LA MAIN A FAIRE"),
-        FLinearColor(0.42f, 1.00f, 0.28f),
-        FRicocheyModeCatalog::FixedEpisodeSize,
-        false,
-        false,
-    },
-    {
-        ERicocheyRunMode::Episode3,
-        TEXT("EPISODE 3"),
-        TEXT("PACK FIXE · 3 / 3"),
-        TEXT("50 STAGES · EN PREPARATION"),
-        FLinearColor(1.00f, 0.52f, 0.12f),
-        FRicocheyModeCatalog::FixedEpisodeSize,
-        false,
-        false,
-    },
-    {
-        ERicocheyRunMode::Infinite,
-        TEXT("INFINI"),
-        TEXT("MODE PROCEDURAL"),
-        TEXT("UN TUNNEL DIFFERENT A CHAQUE RUN"),
-        FLinearColor(0.82f, 0.30f, 1.00f),
-        0,
-        true,
-        true,
-    },
+namespace {
+struct ModeNatif {
+    const char* textes[3]; size_t longueurs[3]; float accent[4];
+    int32 taille; ERicocheyRunMode numero; bool disponible,procedural;
 };
-
-const FRicocheyModeDefinition GDailyMode = {
-    ERicocheyRunMode::Daily,
-    TEXT("DEFI DU JOUR"),
-    TEXT("RUN QUOTIDIEN · 5 STAGES"),
-    TEXT("MEME SEED POUR TOUS · CHANGE DEMAIN"),
-    FLinearColor(1.00f, 0.72f, 0.10f),
-    5,
-    true,
-    false,
-};
+static_assert(sizeof(ModeNatif)==72);
+extern "C" {
+ModeNatif ferro_mode(ERicocheyRunMode);
+size_t ferro_modes_total();
+ERicocheyRunMode ferro_mode_voisin(ERicocheyRunMode,int32);
+bool ferro_mode_accessible(ERicocheyRunMode,bool,bool);
 }
-
-const TArray<FRicocheyModeDefinition>& FRicocheyModeCatalog::MainModes()
-{
-    return GMainModes;
+FRicocheyModeDefinition lireMode(ERicocheyRunMode mode){
+    const auto m=ferro_mode(mode);
+    auto texte=[&](size_t i){return FString(m.textes[i],m.longueurs[i]);};
+    return {m.numero,texte(0),texte(1),texte(2),{m.accent[0],m.accent[1],m.accent[2],m.accent[3]},
+            m.taille,m.disponible,m.procedural};
 }
-
-const FRicocheyModeDefinition& FRicocheyModeCatalog::Definition(const ERicocheyRunMode Mode)
-{
-    if (Mode == ERicocheyRunMode::Daily)
-    {
-        return GDailyMode;
-    }
-
-    const int32 Index = static_cast<int32>(Mode);
-    return GMainModes.IsValidIndex(Index) ? GMainModes[Index] : GMainModes[0];
 }
-
-ERicocheyRunMode FRicocheyModeCatalog::Step(const ERicocheyRunMode Current, const int32 Delta)
-{
-    int32 Index = Current == ERicocheyRunMode::Daily ? 0 : static_cast<int32>(Current);
-    Index = ((Index + Delta) % GMainModes.Num() + GMainModes.Num()) % GMainModes.Num();
-    return GMainModes[Index].Mode;
+const TArray<FRicocheyModeDefinition>& FRicocheyModeCatalog::MainModes(){
+    static const auto modes=[]{
+        TArray<FRicocheyModeDefinition> v;
+        const auto n=ferro_modes_total();
+        for(size_t i=0;i<n;++i)v.push_back(lireMode(ERicocheyRunMode(i)));
+        return v;
+    }();
+    return modes;
 }
-
-bool FRicocheyModeCatalog::CanStart(const ERicocheyRunMode Mode, const bool bFullGameUnlocked)
-{
-    const FRicocheyModeDefinition& Data = Definition(Mode);
-
-    // Un episode fixe n'est JAMAIS jouable sans son pack, quelle que soit la
-    // configuration : le menu ne doit pas ouvrir un couloir vide.
-    if (Mode == ERicocheyRunMode::Episode2 && !FRicocheyLevelPack::IsEpisodeAvailable(2))
-    {
-        return false;
-    }
-    if (Mode == ERicocheyRunMode::Episode3 && !FRicocheyLevelPack::IsEpisodeAvailable(3))
-    {
-        return false;
-    }
-
-#if !UE_BUILD_SHIPPING
-    // Regle du 17/07 : dans CETTE version (Development), tout est ouvert —
-    // c'est l'outil de travail, il faut pouvoir jouer/tuner les packs generes.
-    // Le verrouillage est le probleme de la version PUBLIQUE, ci-dessous.
-    return true;
-#else
-    // Version publique : comportement inchange. Un episode reste verrouille
-    // tant que son pack n'est pas retouche a la main (bAvailable), et Infini
-    // reste derriere le deblocage de progression.
-    if (!Data.bAvailable)
-    {
-        return false;
-    }
-    return Mode != ERicocheyRunMode::Infinite || bFullGameUnlocked;
-#endif
+const FRicocheyModeDefinition& FRicocheyModeCatalog::Definition(ERicocheyRunMode m){
+    static const auto defi=lireMode(ERicocheyRunMode::Daily);
+    if(m==ERicocheyRunMode::Daily)return defi;
+    const auto& v=MainModes();
+    return v[v.IsValidIndex(int(m))?int(m):0];
+}
+ERicocheyRunMode FRicocheyModeCatalog::Step(ERicocheyRunMode m,int32 d){return ferro_mode_voisin(m,d);}
+bool FRicocheyModeCatalog::CanStart(ERicocheyRunMode m,bool complet){
+    return ferro_mode_accessible(m,complet,UE_BUILD_SHIPPING!=0);
 }

@@ -1,6 +1,6 @@
 // Les sons autour des trips, sans haut-parleur : chaque salle, chaque gardien, chaque trouvaille,
 // chez lui la nuit et au petit jour. Joués par le vrai moteur (son/Moteur.hpp), écrits en WAV, mesurés.
-// xcrun clang++ -std=c++20 -O2 tests/SonScenes.cpp -o essai && ./essai <dossier> [début de nom]
+// xcrun clang++ -std=c++20 -O2 tests/SonScenes.cpp "$out/semis/libsemis.a" -framework Foundation -framework AudioToolbox -o essai && ./essai <dossier> [début de nom]
 #include "../son/Moteur.hpp"
 #include <chrono>
 #include <cstdio>

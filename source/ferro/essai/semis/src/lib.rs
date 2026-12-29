@@ -3,7 +3,7 @@
 //! Le verre laisse passer sa couleur et la boule le brise ; elle rebondit sur
 //! les autres et y fait pousser la sienne.
 
-pub mod bareme;
+pub use ferro_arcade::bareme;
 pub mod bonus;
 pub use ferro_arcade::chambre;
 pub use ferro_arcade::commandes;
@@ -11,7 +11,7 @@ pub use ferro_arcade::couloir;
 pub use ferro_arcade::effets;
 pub use ferro_arcade::film;
 mod fenetre_pc;
-pub mod frappe;
+pub use ferro_arcade::frappe;
 pub use ferro_arcade::geometrie;
 pub mod grille;
 pub mod image;
@@ -22,7 +22,7 @@ pub mod livre;
 mod loge;
 pub mod matiere;
 pub use ferro_arcade::miroir;
-pub mod multiples;
+pub use ferro_arcade::multiples;
 pub use ferro_arcade::murs;
 pub mod niveaux;
 pub use ferro_arcade::passages;
@@ -37,7 +37,7 @@ pub mod progression;
 pub mod rencontre;
 pub mod salle;
 pub mod secrets;
-pub mod service;
+pub use ferro_arcade::service;
 pub use ferro_arcade::signature;
 pub use ferro_arcade::toile;
 pub use ferro_arcade::traversee;

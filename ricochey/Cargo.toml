@@ -12,11 +12,12 @@ crate-type = ["rlib", "staticlib"]
 essais = []
 
 [dependencies]
+ferro-arcade = { path = "../arcade" }
 ferro = { path = "../ferro", features = ["manettes"] }
 ferro-nuanceurs = { path = "../nuanceurs" }
 ferro-rendu = { path = "../rendu" }
 png = "0.18"
-zlib-rs = { version = "0.6", default-features = false, features = ["std"] }
+ferro-ressources = { path = "../ressources" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"

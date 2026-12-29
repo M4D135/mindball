@@ -13,17 +13,9 @@ use std::{
     time::Instant,
 };
 
-pub mod demi;
-pub mod environnement;
-mod image;
-mod json;
-pub mod maillages;
+use ferro_ressources::image::{encoder, surface_wic};
+pub use ferro_ressources::{COTE, demi, environnement, maillages, masque};
 
-pub use image::masque;
-use image::{Entete, Image};
-
-/// Côté des surfaces livrées, en pixels.
-pub const COTE: u32 = 512;
 /// Matériaux × (couleur, relief).
 const SURFACES: usize = 40;
 
@@ -208,54 +200,6 @@ pub fn preparer_mac(ferro: &Path, sortie: &Path, journal: &mut impl Write) -> Re
         journal,
     )?;
     environnement(&sortie.join("Neons.rgba16f"), journal)
-}
-
-/// Pixels RGBA rendus par WIC pour une surface du jeu.
-///
-/// La réduction Fant de 4096 à 512 est une moyenne 8 × 8 arrondie au plus
-/// proche, vérifiée sur les 40 surfaces du paquet C1. Les autres rapports n’ont
-/// pas de référence et sont refusés.
-fn surface_wic(png: &[u8]) -> Resultat<(u32, u32, Vec<u8>)> {
-    let e = Entete::lire(png)?;
-    let (w, h) = (e.largeur, e.hauteur);
-    if w == 0 || h == 0 || w > 4096 || h > 4096 {
-        return Err("Dimensions PNG hors contrat".into());
-    }
-    let canaux = match e.format {
-        [8, 2, 0, 0, 0] => 3,
-        [8, 6, 0, 0, 0] => 4,
-        _ => return Err("Le PNG doit être RGB8 ou RGBA8 non entrelacé".into()),
-    };
-    let facteur = match (w, h, canaux) {
-        (4096, 4096, 3) => 8,
-        _ if w.max(h) <= COTE => 1,
-        _ => return Err(format!("Réduction WIC sans référence : {w} × {h}")),
-    };
-    let pixels = Image::decoder(png, &e, canaux)?.reduire(facteur);
-    let rgba = if canaux == 4 {
-        pixels
-    } else {
-        pixels
-            .chunks_exact(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect()
-    };
-    Ok((w / facteur as u32, h / facteur as u32, rgba))
-}
-
-fn encoder(w: u32, h: u32, rgba: &[u8]) -> Resultat<Vec<u8>> {
-    let mut sortie = Vec::new();
-    let mut png = png::Encoder::new(&mut sortie, w, h);
-    png.set_color(png::ColorType::Rgba);
-    png.set_depth(png::BitDepth::Eight);
-    png.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    png.write_header()
-        .and_then(|mut image| {
-            image.write_image_data(rgba)?;
-            image.finish()
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(sortie)
 }
 
 /// Prépare des surfaces comme `PreparerSurfaces.exe` et renvoie leurs tailles.

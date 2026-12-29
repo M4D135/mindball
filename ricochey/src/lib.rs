@@ -71,9 +71,9 @@ pub extern "C" fn ricochey_hlsl_virages() -> SourceDx {
 pub mod voyage;
 
 pub mod maillage;
-pub mod manette;
-pub mod pilote;
-pub mod portes;
+pub use ferro_arcade::manette;
+pub use ferro_arcade::pilote;
+pub use ferro_arcade::portes;
 pub mod reprise;
 
 pub mod bonus;
@@ -125,7 +125,7 @@ pub mod matieres;
 pub mod modes;
 pub mod niveaux;
 pub mod niveaux_donnees;
-pub mod nombres;
+pub use ferro_arcade::nombres;
 pub mod partie;
 pub mod progression;
 pub mod realisation;

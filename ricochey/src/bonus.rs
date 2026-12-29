@@ -469,3 +469,17 @@ mod tests {
         assert!(!ricochey_horloge(h(3), 2, 0, true, 0.01).perte);
     }
 }
+
+mod conversions {
+    use crate::pilote::V;
+    impl From<V> for crate::bonus::Plan {
+        fn from(V { x, y }: V) -> Self {
+            Self { x, y }
+        }
+    }
+    impl From<crate::bonus::Plan> for V {
+        fn from(p: crate::bonus::Plan) -> Self {
+            Self { x: p.x, y: p.y }
+        }
+    }
+}

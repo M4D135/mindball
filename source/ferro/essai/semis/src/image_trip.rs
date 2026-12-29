@@ -113,6 +113,7 @@ pub enum Panneau {
     Plat,
 }
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VuePose {
     pub astral: bool,
@@ -324,6 +325,16 @@ pub extern "C" fn part_presences(e: &Etat, confort: bool) -> f32 {
     }
     1.0
 }
+#[unsafe(no_mangle)]
+extern "C" fn trip_vue_pose(vue: &VuePose, imposee: bool, en_partie: bool, cockpit: bool) -> bool {
+    let mode = imposee.then_some(*vue);
+    if cockpit {
+        cockpit_pour(mode, en_partie)
+    } else {
+        astral_pour(mode, en_partie)
+    }
+}
+
 pub fn astral_pour(vue: Option<VuePose>, en_partie_trip: bool) -> bool {
     vue.map_or(en_partie_trip, |v| v.astral)
 }

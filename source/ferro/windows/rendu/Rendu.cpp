@@ -14,6 +14,7 @@
 #include "Menu.hpp"
 #include "VerreUI.hpp"
 #include "OptiqueEcran.hpp"
+#include "CockpitMetal.hpp"
 #include "Pulsation.hpp"
 #include "ReliefPorte.hpp"
 #include "ReliefSolide.hpp"
@@ -97,7 +98,7 @@ struct Rendu::Interne {
     tripdx::PerceptionDX perception;
     tripdx::RencontresDX rencontres;
     tripdx::FichiersDX fichiers;
-    Forme modeles[scene::Nombre],peaux[scene::Nombre],bloc,pres,loin;
+    Forme modeles[scene::Nombre],peaux[scene::Nombre],bloc,pres,loin,ferrures;
     std::unordered_map<int,Porte> portesCache;
     scene::Scene sc;
     Partie::VueSasMobile suivi{};
@@ -215,6 +216,7 @@ struct Rendu::Interne {
             cube.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]}});
         }
         modeles[scene::Bloc]=maillage(cube);
+        ferrures=maillage(cockpitmetal::maillage<Sommet>());
         bloc=maillage(jeutrip::blocBiseaute<Sommet>());
         pres=maillage(reliefparoi::maillage<Sommet>(40,160));
         loin=maillage(reliefparoi::maillage<Sommet>(24,96));
@@ -432,6 +434,13 @@ struct Rendu::Interne {
             if(scene::apresRencontres(mat)||mat==scene::ObjetTrip||mat==scene::RideauTrip)continue;
             if(o.pose.teinte.w>=1.f)tracer(o,surface);
             else if(o.pose.teinte.w>.004f)fondus.push_back(&o);
+        }
+        if(!miroir && imagetrip::cockpit(jeu.enTrip())){
+            const auto pose=cockpitmetal::montage(sc.vue,confort);
+            constante(false,1,pose);constante(true,1,pose);
+            ctx->VSSetShaderResources(0,1,ferrures.sommets.GetAddressOf());
+            ctx->PSSetShader(surface,nullptr,0);
+            ctx->Draw(ferrures.n,0);
         }
         std::stable_sort(fondus.begin(),fondus.end(),[](auto u,auto v){return u->pose.centre.z>v->pose.centre.z;});
         for(auto o:fondus){

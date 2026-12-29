@@ -81,8 +81,9 @@ inline float partPresences(const trip::Etat& e, bool confort) { return trip_imag
 // l'ancien cockpit du Mac. L'horloge des poses reste fixe, même après l'aube.
 struct VuePose { bool astral, sobre; };
 inline std::optional<VuePose>& vuePose() { static std::optional<VuePose> v; return v; }
-inline bool astral(bool enPartieTrip) { return vuePose() ? vuePose()->astral : enPartieTrip; }
-inline bool cockpit(bool enPartieTrip) { return vuePose() ? vuePose()->sobre : !enPartieTrip; }
+extern "C" bool trip_vue_pose(const VuePose&, bool, bool, bool);
+inline bool astral(bool enPartie) { return trip_vue_pose(vuePose().value_or(VuePose{}),vuePose().has_value(),enPartie,false); }
+inline bool cockpit(bool enPartie) { return trip_vue_pose(vuePose().value_or(VuePose{}),vuePose().has_value(),enPartie,true); }
 inline void avancerMatin(float dt) {
     if (!vuePose()) trip::vivreMatin(trip::courant(), dt);
 }

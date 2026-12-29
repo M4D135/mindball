@@ -125,3 +125,14 @@ py -3 windows/nuanceurs/preparer.py $hlsl --verifier
 Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Mindball\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Mindball-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.
 
 Pour capturer le titre hors écran, lancez « Mindball.exe --titre dossier 2560 1440 ». Le programme produit dossier/titre.png sans charger votre profil. Utilisez 720 1280 pour vérifier la disposition verticale.
+
+## Verrière
+
+Ferro calcule le maillage, la pose des ferrures et les masques de réfraction en Rust. Sur Windows, il compose également le fond statique avant les commandes du HUD. Le calque comporte les orientations paysage et portrait, avec verre opaque ou transparent. Le centre reste vide. La scène 3D et les instruments sont rendus séparément.
+
+Après une modification du fond dans Menu.mm, reconstruire le jeu sur Mac et régénérer le calque depuis source/ferro.
+
+```sh
+bash windows/interface/calque.sh /tmp/trip-mac /tmp/verriere.bin
+cmp /tmp/verriere.bin ../../ferro-rust/arcade/src/cockpit/verriere.bin
+```

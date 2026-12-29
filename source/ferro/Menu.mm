@@ -1804,3 +1804,23 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     dessinerFocus(ctx);
 }
 } // namespace ui
+
+#ifdef TRIP_CALQUE_COCKPIT
+#include "heritage/moteur/Private/RicocheyUserSettings.cpp"
+// Export hors jeu du seul cadre de la verrière. FondCockpit écarte le centre.
+extern "C" bool trip_calque_cockpit(unsigned char* bgra,int w,int h,bool solide){
+    auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto ctx=CGBitmapContextCreate(bgra,w,h,8,w*4,espace,
+        uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
+    CGColorSpaceRelease(espace);
+    if(!ctx)return false;
+    CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,1,-1);
+    const bool portrait=h>w;
+    const float l=portrait?440:956,t=portrait?956:440;
+    ui::FDrawCanvas c(ctx,w,h,l,t);c.solide=solide;
+    ui::FondCockpit fond;
+    const bool ok=fond.placer(c,l,t,portrait);
+    CGContextRelease(ctx);
+    return ok;
+}
+#endif

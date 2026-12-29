@@ -12,9 +12,12 @@
 #include "Hud.hpp"
 #include "Police.hpp"
 #include "../../Partie.hpp"
+#include "../../essai/trip/ImageTrip.hpp"
 #include "../../VerreUI.hpp"
 #include "../../essai/trip/Avertissement.hpp"
 #include "../../essai/trip/Nom.hpp"
+
+extern "C" bool ferro_verriere(std::uint8_t*,size_t,unsigned,unsigned,bool);
 
 namespace ui {
 namespace {
@@ -151,6 +154,9 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
         double(etat.confort),double(etat.reduireTransparence),double(etat.pleineDefinition),
         double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),
         double(t.voyages),double(trip::horsJeu(t)),double(t.matin),double(d.focus),double(d.appui)};
+    const bool cockpit=etat.ecran>=Ecran::Jeu && imagetrip::cockpit(jeu.enTrip());
+    signature.push_back(double(cockpit));
+    signature.push_back(double(imagetrip::astral(jeu.enTrip())));
     etat.marquerOptions(signature);
     jeutrip::marquer(signature,aventure,trip::horsJeu(t));
     if(signature==d.marque)return d.image.pixels.data();
@@ -161,6 +167,7 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
     toile::FDrawCanvas c(d.image,largeur/echelle,hauteur/echelle,w,h);
     c.pause=etat.ecran==Ecran::Pause&&!etat.avertissement;
     c.solide=etat.confort||etat.reduireTransparence;
+    if(cockpit)ferro_verriere(d.image.pixels.data(),d.image.pixels.size(),largeur,hauteur,c.solide);
     langue=std::clamp(etat.langue,0,2);
     dessinerTrip(c,portrait,w,h,etat,jeu,[&](toile::Rectangle r,Action action,int valeur){
         if(action==Action::Confort)valeur=!valeur;

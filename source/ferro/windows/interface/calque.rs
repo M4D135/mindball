@@ -16,6 +16,8 @@ fn main() -> io::Result<()> {
         (720, 1280),
         (1920, 1080),
         (1080, 1920),
+        (640, 360),
+        (360, 640),
     ] {
         for solide in [false, true] {
             let mut image = vec![0u8; 4 * (w * h) as usize];

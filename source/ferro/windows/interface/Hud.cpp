@@ -17,7 +17,7 @@
 #include "../../essai/trip/Avertissement.hpp"
 #include "../../essai/trip/Nom.hpp"
 
-extern "C" bool ferro_verriere(std::uint8_t*,size_t,unsigned,unsigned,bool);
+extern "C" bool ferro_verriere_echelle(std::uint8_t*,size_t,unsigned,unsigned,bool,double);
 
 namespace ui {
 namespace {
@@ -167,7 +167,7 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
     toile::FDrawCanvas c(d.image,largeur/echelle,hauteur/echelle,w,h);
     c.pause=etat.ecran==Ecran::Pause&&!etat.avertissement;
     c.solide=etat.confort||etat.reduireTransparence;
-    if(cockpit)ferro_verriere(d.image.pixels.data(),d.image.pixels.size(),largeur,hauteur,c.solide);
+    if(cockpit)ferro_verriere_echelle(d.image.pixels.data(),d.image.pixels.size(),largeur,hauteur,c.solide,echelle);
     langue=std::clamp(etat.langue,0,2);
     dessinerTrip(c,portrait,w,h,etat,jeu,[&](toile::Rectangle r,Action action,int valeur){
         if(action==Action::Confort)valeur=!valeur;

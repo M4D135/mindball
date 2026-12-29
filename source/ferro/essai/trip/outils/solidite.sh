@@ -30,8 +30,8 @@ finir() { [ -n "${GUET:-}" ] && kill "$GUET" 2>/dev/null; rm -f "$STOP"; }
 trap finir EXIT
 
 if veut regle; then
-  { xcrun clang++ -std=c++20 -ffp-contract=off -O2 "$S/tests/Trip.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework AudioToolbox -o "$W/t-trip" && "$W/t-trip"
-    xcrun clang++ -std=c++20 -O2 "$S/tests/Souplesse.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework AudioToolbox -o "$W/t-souplesse" && "$W/t-souplesse"; } > "$R/regle.txt" 2>&1
+  { xcrun clang++ -std=c++20 -ffp-contract=off -O2 "$S/tests/Trip.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework Foundation -framework AudioToolbox -o "$W/t-trip" && "$W/t-trip"
+    xcrun clang++ -std=c++20 -O2 "$S/tests/Souplesse.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework Foundation -framework AudioToolbox -o "$W/t-souplesse" && "$W/t-souplesse"; } > "$R/regle.txt" 2>&1
   grep "passe\|ÉCHEC" "$R/regle.txt"
 fi
 if veut touches; then

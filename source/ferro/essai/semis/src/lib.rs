@@ -31,6 +31,7 @@ pub mod pause;
 pub use ferro_arcade::physique;
 pub mod pilote;
 mod poses;
+mod profil;
 pub mod prises;
 pub mod progression;
 pub mod rencontre;

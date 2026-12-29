@@ -33,7 +33,7 @@ for source in "$f/niveaux.py" "$heritage/regles/"*.inc "$heritage/niveaux/"*.jso
         break
     fi
 done
-sources=("$f"/{Mac.mm,Menu.mm,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,Sauvegarde.mm}
+sources=("$f"/{Mac.mm,Menu.mm,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,ProfilMac.cpp}
     "$f/essai/PartieEssai.cpp" "$p"/Private/{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp)
 objets=(); lances=()
 for s in "${sources[@]}"; do

@@ -15,7 +15,7 @@ struct RICOCHEY_API FRicocheyEpisodeProgress
 {
     int32 HighestStageCleared = 0;      // nombre de stages terminés (0 = aucun), max 50
     int32 BestScore = 0;                // meilleur score de run sur l'épisode
-    TArray<int32> BestStageScores;      // record par stage, taille 50, 0 = jamais joué
+    int32 BestStageScores[50]{};      // record par stage, taille 50, 0 = jamais joué
 };
 
 class RICOCHEY_API FRicocheyProgress

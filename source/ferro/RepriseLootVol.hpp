@@ -22,25 +22,16 @@ inline std::optional<Point> nouvelle(bool choisie,bool repriseExistante,std::uin
     if(!choisie||repriseExistante)return {};
     return Point{{.bareme=2},graine};
 }
+extern "C" size_t trip_point_encoder(const Point&,char*);
+extern "C" bool trip_point_decoder(const char*,size_t,Point&);
 inline std::string encoder(const Point& p){
-    if(!planConnu(p.plan)||p.reprise.bareme!=2||!p.reprise.valide())return {};
-    const auto charge=voyage::encoder(p.reprise);
-    return std::string(format)+std::to_string(p.plan)+","+std::to_string(p.graine)+"\n"+charge;
+    char texte[180]{};
+    const auto taille=trip_point_encoder(p,texte);
+    return {texte,taille};
 }
 inline std::optional<Point> decoder(std::string_view s){
-    if(s.size()>180||!s.starts_with(format))return {};
-    s.remove_prefix(format.size());
-    Point p;
-    auto champ=[&](auto& n,char c){
-        const auto i=s.find(c);if(i==s.npos||i==0)return false;
-        const auto [fin,statut]=std::from_chars(s.data(),s.data()+i,n);
-        if(statut!=std::errc{}||fin!=s.data()+i)return false;
-        s.remove_prefix(i+1);return true;
-    };
-    if(!champ(p.plan,',')||!planConnu(p.plan)||!champ(p.graine,'\n')||!s.starts_with(voyage::formatFerro))return {};
-    const auto r=voyage::decoder(s);
-    if(!r)return {};
-    p.reprise=*r;
-    return p;
+    Point valeur{};
+    if(!trip_point_decoder(s.data(),s.size(),valeur))return {};
+    return valeur;
 }
 }

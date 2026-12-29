@@ -65,7 +65,7 @@ def main():
     sortie = Path(sys.argv[1])
     sortie.mkdir(parents=True, exist_ok=True)
     regles = tuple((nom, (HERITAGE / "regles" / nom).read_text(encoding="utf-8"))
-                   for nom in ("Regles.inc", "Portes.inc", "Progression.inc"))
+                   for nom in ("Regles.inc", "Portes.inc"))
     for nom, contenu in (("Packs.inc", donnees()), *regles):
         chemin = sortie / nom
         if not chemin.exists() or chemin.read_text(encoding="utf-8") != contenu:

@@ -3,17 +3,7 @@
 //! Les textes du catalogue sont seulement en français ; les versions traduites
 //! viennent de `textes::nom_mode` et `textes::genre_mode`.
 
-/// Numéro de mode, tel que la simulation et les sauvegardes le conservent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Mode(pub u8);
-
-impl Mode {
-    pub const EPISODE_1: Self = Self(0);
-    pub const EPISODE_2: Self = Self(1);
-    pub const EPISODE_3: Self = Self(2);
-    pub const INFINI: Self = Self(3);
-    pub const DEFI: Self = Self(4);
-}
+pub use ferro_arcade::modes::Mode;
 
 /// `UE_BUILD_SHIPPING` de l'original. Le client Mac de C1 est une version
 /// d'atelier : `RICOCHEY_CANDIDAT_VOYAGE` y entraîne `UE_BUILD_SHIPPING=0`.

@@ -115,7 +115,7 @@ pub mod decors;
 pub mod demo_cronus;
 pub mod depot;
 #[cfg(target_os = "macos")]
-pub mod depot_mac;
+pub use ferro_arcade::depot_mac;
 #[cfg(windows)]
 pub mod depot_win;
 pub mod effets;
@@ -127,11 +127,11 @@ pub mod niveaux;
 pub mod niveaux_donnees;
 pub use ferro_arcade::nombres;
 pub mod partie;
-pub mod progression;
+pub use ferro_arcade::progression;
 pub mod realisation;
-pub mod reglages;
+pub use ferro_arcade::reglages;
 pub mod ressources;
-pub mod route_voyage;
+pub use ferro_arcade::route_voyage;
 pub mod scene;
 pub mod sequenceur;
 pub mod son;

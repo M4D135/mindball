@@ -5,16 +5,7 @@ use super::{Pt, Sommet, bande, pt, sommet};
 use crate::nombres::{borner, sinus_cosinus};
 use std::f32::consts::TAU;
 
-/// Quelles sections d'Infini portent quel thème.
-pub const fn est_bassin(index: u64, graine: u64) -> bool {
-    index >= 8 && index % 11 == 8 + graine % 3
-}
-pub const fn est_atelier(index: u64, graine: u64) -> bool {
-    index >= 13 && index % 11 == 2 + (graine / 3) % 2
-}
-pub const fn est_fantome(index: u64, graine: u64) -> bool {
-    index >= 16 && index % 11 == 5 + (graine / 6) % 2
-}
+pub use ferro_arcade::infini::{est_atelier, est_bassin, est_fantome};
 
 /// Profondeur de la niche derrière la vitre.
 pub const RETRAIT: f32 = 465.;

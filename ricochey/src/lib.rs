@@ -81,7 +81,7 @@ pub use ferro_arcade::depot_mac;
 #[cfg(windows)]
 pub mod depot_win;
 pub mod effets;
-pub mod infini;
+pub use ferro_arcade::infini;
 pub mod loot;
 pub use ferro_arcade::matieres;
 pub use ferro_arcade::modes;
@@ -102,7 +102,7 @@ pub use ferro_arcade::sortie;
 pub use ferro_arcade::sortie_mac;
 #[cfg(any(windows, target_os = "macos"))]
 pub use ferro_arcade::sortie_win;
-pub mod syncope;
+pub use ferro_arcade::syncope;
 pub use ferro_arcade::textes;
 pub use ferro_arcade::trame;
 pub use ferro_arcade::types;

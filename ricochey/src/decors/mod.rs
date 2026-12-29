@@ -27,12 +27,7 @@ pub mod vitrail;
 
 pub use crate::paroi::Pose;
 
-/// Client d'origine à reproduire, là où ses deux versions diffèrent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Plateforme {
-    Mac,
-    Windows,
-}
+pub use ferro_arcade::infini::Plateforme;
 
 /// Sommet de 32 octets des tampons de maillage : position et normale.
 #[repr(C)]

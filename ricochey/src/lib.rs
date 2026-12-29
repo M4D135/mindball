@@ -64,8 +64,7 @@ pub use ferro_arcade::solides as volumes;
 
 pub use ferro_arcade::mobiles;
 
-pub mod simulation;
-mod simulation_ffi;
+pub use ferro_arcade::simulation;
 
 pub use ferro_arcade::bruitages;
 

@@ -3,29 +3,10 @@ use super::{Partie, R, RAYON, epaisseur, navigation::Trajet, temps};
 use crate::nombres::{borner, max_std, min_std};
 use crate::pilote::{self, V};
 use crate::portes;
-use crate::simulation::{Commandes, Etat, PAS};
+use crate::simulation::{Commandes, PAS};
 
 /// Vitesse de la raquette tenue par le pilote, en unités par seconde.
 const VITESSE_RAQUETTE: f32 = 2600.;
-
-impl From<&Etat> for pilote::Etat {
-    fn from(e: &Etat) -> Self {
-        Self {
-            balle: e.ball.into(),
-            vitesse_balle: e.ball_velocity.into(),
-            distance: e.travel,
-            tick: e.tick,
-            profondeur: e.ball_depth,
-            vitesse_profondeur: e.ball_depth_velocity,
-            vitesse: e.speed,
-            reste: e.stage_time,
-            bonus: e.paddle_bonus_scale,
-            niveau: e.stage,
-            renvois: e.volleys,
-            mode: e.mode,
-        }
-    }
-}
 
 impl Partie {
     /// Vise et avance comme le pilote de démonstration du jeu, à la vitesse

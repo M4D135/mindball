@@ -51,7 +51,7 @@ mod programmes;
 
 #[cfg(windows)]
 pub use programmes::verifier_warp;
-pub mod boss;
+pub use ferro_arcade::boss;
 pub use ferro_arcade::mirage;
 pub use ferro_arcade::musique;
 pub mod optique;

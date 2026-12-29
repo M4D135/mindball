@@ -138,21 +138,7 @@ fn suivant<'a>(
     Some(&piste[p])
 }
 
-// Même ordre de calcul que std::lerp, y compris au passage de zéro.
-pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    if (a <= 0. && b >= 0.) || (a >= 0. && b <= 0.) {
-        return t * b + (1. - t) * a;
-    }
-    if t == 1. {
-        return b;
-    }
-    let x = a + t * (b - a);
-    if (t > 1.) == (b > a) {
-        x.max(b)
-    } else {
-        x.min(b)
-    }
-}
+use ferro_arcade::virage::lerp;
 
 #[cfg(test)]
 mod tests {

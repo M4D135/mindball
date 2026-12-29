@@ -926,3 +926,18 @@ MesuresVoyage mesuresVoyage(){
 #endif
 } // namespace detail
 } // namespace son
+
+namespace son {
+struct Mixage {
+    void (*demarrer)();
+    void (*arreter)();
+    uint64 (*melanger)(float*, int);
+    void (*publier)(uint64);
+};
+extern "C" bool trip_sortie_audio(const Mixage&, bool);
+static constexpr Mixage rappels {
+    detail::demarrer, detail::arreter, detail::melanger, detail::publierPhaseJouee
+};
+bool ouvrir() { return trip_sortie_audio(rappels, true); }
+void fermer() { trip_sortie_audio(rappels, false); }
+}

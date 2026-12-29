@@ -13,6 +13,15 @@
 #include <utility>
 
 namespace tripwin {
+// Les noms et les types du profil utilisateur restent ceux des menus natifs.
+// Le format disque et les règles de saisie sont communs aux essais et au jeu.
+struct ProfilPC {
+    int version,confort,complet,langue,difficulte,sensibilite,croisiereRapide,autoDemo,
+        pleineDefinition,palette,grandHUD,sonActif,musiqueActive,effets,musique,pleinEcran;
+};
+extern "C" void trip_options_lire(const char8_t*,size_t,int,ProfilPC&);
+extern "C" bool trip_options_sauver(const char8_t*,size_t,const ProfilPC&);
+static_assert(sizeof(ProfilPC)==64);
 struct Options {
     int version=0;
     bool confort=false;
@@ -24,38 +33,41 @@ struct Options {
         vue=profil;vue.pleinEcran=plein;
     }
     void lire(const std::filesystem::path& fichier) {
-        std::ifstream entree(fichier);
-        int v,c;
-        if(entree>>v>>c && v>=1 && v<=avertissement::kVersion && (c==0||c==1)) {
-            version=v; confort=c!=0;
-            ui::Etat p;
-            if(entree>>p.langue>>p.difficulte>>p.sensibilite>>p.croisiereRapide
-                    >>p.autoDemo>>p.pleineDefinition>>p.palette>>p.grandHUD
-                    >>p.sonActif>>p.musiqueActive>>p.effets>>p.musique>>p.pleinEcran){
-                if(p.langue<0||p.langue>2||p.difficulte<0||p.difficulte>2||
-                    p.sensibilite<50||p.sensibilite>200||p.effets<0||p.effets>100||
-                    p.musique<0||p.musique>100)return;
-                profil=p;complet=true;
-            }
-        }
+        const auto nom=fichier.u8string();
+        ProfilPC p{};
+        trip_options_lire(nom.data(),nom.size(),avertissement::kVersion,p);
+        if(!p.version)return;
+        version=p.version;confort=p.confort;
+        if(!p.complet)return;
+        profil={};complet=true;
+        profil.langue=p.langue;profil.difficulte=p.difficulte;profil.sensibilite=p.sensibilite;
+        profil.croisiereRapide=p.croisiereRapide;profil.autoDemo=p.autoDemo;profil.pleineDefinition=p.pleineDefinition;
+        profil.palette=p.palette;profil.grandHUD=p.grandHUD;profil.sonActif=p.sonActif;
+        profil.musiqueActive=p.musiqueActive;profil.effets=p.effets;profil.musique=p.musique;
+        profil.pleinEcran=p.pleinEcran;
     }
     void sauver(const std::filesystem::path& fichier) const {
-        if(fichier.empty()||!version)return;
-        std::error_code e;
-        std::filesystem::create_directories(fichier.parent_path(),e);
-        auto tmp=fichier; tmp+=".tmp";
-        std::ofstream f(tmp);
-        if(!f)return;
-        f<<version<<' '<<int(confort)<<'\n';
+        const auto nom=fichier.u8string();
         const auto& p=profil;
-        if(complet)f<<p.langue<<' '<<p.difficulte<<' '<<p.sensibilite<<' '<<p.croisiereRapide
-            <<' '<<p.autoDemo<<' '<<p.pleineDefinition<<' '<<p.palette<<' '<<p.grandHUD
-            <<' '<<p.sonActif<<' '<<p.musiqueActive<<' '<<p.effets<<' '<<p.musique<<' '<<p.pleinEcran<<'\n';
-        f.close();
-        if(f)std::filesystem::rename(tmp,fichier,e);
-        if(!f||e)std::filesystem::remove(tmp,e);
+        trip_options_sauver(nom.data(),nom.size(),{version,confort,complet,p.langue,p.difficulte,
+            p.sensibilite,p.croisiereRapide,p.autoDemo,p.pleineDefinition,p.palette,p.grandHUD,
+            p.sonActif,p.musiqueActive,p.effets,p.musique,p.pleinEcran});
     }
 };
+struct Main;
+struct EntreeMain {
+    double x=0,y=0;
+    bool avance=false,boost=false,lance=false,absolue=false;
+};
+extern "C" {
+    void ferro_main_fleche(Main&,jeutrip::Fleches::Sens);
+    void ferro_main_stick(Main&);
+    void ferro_main_position(Main&,double,double);
+    void ferro_main_boutons_restants(Main&,bool,bool);
+    void ferro_main_boutons_pad(Main&,bool,bool,bool);
+    void ferro_main_relacher(Main&);
+    void ferro_main_entree(Main&,float,EntreeMain&);
+}
 struct Main {
     using F=jeutrip::Fleches;
     F appuis;
@@ -64,41 +76,23 @@ struct Main {
     bool pad=false,gauche=false,droite=false,haut=false,bas=false;
     bool viseeRelative=false;
     bool espace=false,q=false,s=false,clic=false,clicDroit=false,manette=false,turbo=false,lance=false;
-    // Après le clavier, un nouveau geste du stick repart du neutre.
-    // Ne pas effacer l'impulsion de service ni les boutons encore tenus.
-    void fleche(F::Sens sens){pad=false;lisse={};appuis.noter(sens);}
-    void stick(){pad=true;appuis.annuler();}
-    void position(double px,double py){x=px;y=py;pad=viseeRelative=false;lisse={};appuis.annuler();}
-    // Un bouton déjà tenu au retour de pause ne doit pas se réarmer.
-    void boutonsRestants(bool principal,bool secondaire) {
-        clic=clic&&principal;
-        clicDroit=clicDroit&&secondaire;
-    }
-    // Un relâchement entre deux pas n’annule pas une impulsion de service.
-    void boutonsPad(bool avance,bool pousse,bool service){
-        manette=avance;turbo=pousse;lance|=service;
-    }
-    void relacher(){*this={};viseeRelative=true;}
+    void fleche(F::Sens sens){ferro_main_fleche(*this,sens);}
+    void stick(){ferro_main_stick(*this);}
+    void position(double px,double py){ferro_main_position(*this,px,py);}
+    void boutonsRestants(bool principal,bool secondaire){ferro_main_boutons_restants(*this,principal,secondaire);}
+    void boutonsPad(bool avance,bool pousse,bool service){ferro_main_boutons_pad(*this,avance,pousse,service);}
+    void relacher(){ferro_main_relacher(*this);}
     FRicocheyInputFrame entree() {
+        EntreeMain e;
+        ferro_main_entree(*this,FRicocheyUserSettings::Sensitivity,e);
         FRicocheyInputFrame in{};
-        const auto sensibilite=FRicocheyUserSettings::Sensitivity;
-        // Sans nouvelle visée, garder la vitre là où la main l'a laissée.
-        // Une ancienne position de souris n'est plus une cible.
-        const auto direction=appuis.lire(F::masque(gauche,droite,haut,bas));
-        if(pad||direction)viseeRelative=true;
-        if(pad) {
-            using P=FRicocheyGamepadControls;
-            lisse=P::SmoothStick(lisse,P::ShapeStick(axe),1.f/120);
-            in.PaddleX=lisse.X*P::MovementGain*sensibilite;in.PaddleY=lisse.Y*P::MovementGain*sensibilite;
-        } else if(direction) {
-            in.PaddleX=F::x(direction)*sensibilite;in.PaddleY=F::y(direction)*sensibilite;
-        } else if(!viseeRelative)Partie::souris(in,x,y,1.,1.);
-        in.bAdvance=espace||q||clic||manette;
-        in.bBoost=s||clicDroit||turbo;
-        in.bLaunch=std::exchange(lance,false);
+        in.PaddleX=float(e.x);in.PaddleY=float(e.y);in.bPaddleAbsolute=e.absolue;
+        in.bAdvance=e.avance;in.bBoost=e.boost;in.bLaunch=e.lance;
         return in;
     }
 };
+static_assert(sizeof(Main)==72 && offsetof(Main,lance)==69 && offsetof(Main,axe)==24);
+static_assert(sizeof(EntreeMain)==24 && offsetof(EntreeMain,absolue)==19);
 struct Boucle {
     using E=ui::Ecran;
     using A=ui::Action;

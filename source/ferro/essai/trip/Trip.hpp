@@ -168,43 +168,35 @@ inline float choseVisee(const Etat& e) { return trip_choseVisee(e); }
 inline bool lanterne(const Etat& e) { return trip_lanterne(e); }
 inline void pas(Etat& e, float dt) { trip_pas(e, dt); }
 
-inline void recommencer(Etat& e) { const bool g = e.gardiens; const int a = e.aube, s = e.scene, d = e.decalage; const bool fixe = e.lieuImpose; e = {}; e.lieuImpose = fixe; e.gardiens = g; e.aube = a; e.scene = s; e.decalage = d; } // directement dans le couloir (essais, photos)
-// Départ d'une partie : par la sortie du corps, plus courte quand on recommence.
-inline float depart(const Etat& e) { return e.courte ? kDepartCourt : 0.f; }
-inline void poser(Etat& e, bool courte) { e.courte = courte; e.sortie = depart(e); e.horloge = film(e.sortie); } // l'horloge aussi : c'est le même film
-inline void partir(Etat& e, bool encore) { e = {}; poser(e, encore); }
-// La durée à donner au son, qui ouvre l'air à kAirOuvre de ce qu'on lui dit : au moment où le couloir paraît à l'image.
-inline float dureeSon(const Etat& e) { return e.sortie >= 1.f ? 0.f : (film(kAirOuvre) - film(depart(e))) / kAirOuvre; }
-// Où il est quand la nuit commence : là où l'on prend ce que donne le premier objet. Après une nuit finie dans un bad trip : la salle
-// de bains. Les cinq décors emploient désormais le même programme.
 inline constexpr int kScenes = 5;
-inline int chezLui(const Etat& e, Genre premier, bool mauvais) {
-    const Produit p = produit(premier, lieuVoulu(e, premier));
-    return mauvais ? 4 : p == Produit::Champignons ? 1 : p == Produit::Herbe ? 2 : p == Produit::Neon ? 3 : 0;
+extern "C" {
+    void trip_cycle_recommencer(Etat& e);
+    float trip_cycle_depart(const Etat& e);
+    void trip_cycle_poser(Etat& e, bool courte);
+    void trip_cycle_partir(Etat& e, bool encore);
+    float trip_cycle_duree_son(const Etat& e);
+    int trip_cycle_chez_lui(const Etat& e, int premier, bool mauvais);
+    void trip_cycle_vivre_matin(Etat& e, float dt);
+    bool trip_cycle_passer(Etat& e);
+    float trip_cycle_recul(float fin);
+    bool trip_cycle_hors_jeu(const Etat& e);
+    bool trip_cycle_finie(const Etat& e);
 }
-// Derrière le panneau, le matin continue de vivre alors que la partie est arrêtée.
-inline void vivreMatin(Etat& e, float dt) { if (e.phase == Phase::Fin && e.matin) { e.horloge += dt; e.fin = std::min(1.f, e.fin + dt / kMatin); } }
-// Un clic passe l'ouverture : ce qui reste défile vite, jamais d'un coup. Faux s'il n'y a rien à passer.
-inline bool passer(Etat& e) { if (e.sortie >= 1.f) return false; e.passee = true; return true; }
-// Recul de la caméra pendant la fin, en cm : un souffle en avant, puis 62 m en arrière
-// le long de la corde (même courbe que sortieFinRecul de l'étude « sortie »).
-inline float recul(float fin) {
-    const float t = std::clamp((fin - .14f) / .72f, 0.f, 1.f), a = std::clamp(fin / .2f, 0.f, 1.f);
-    return 6200.f * std::pow(t, 2.3f) - 16.f * std::sin(3.14159265f * a);
-}
-inline bool horsJeu(const Etat& e) { return e.sortie < 1.f || e.phase == Phase::Fin; } // ouverture ou fin : on regarde
-inline bool finie(const Etat& e) { return e.phase == Phase::Fin && e.fin >= (e.matin ? kPanneauMatin : 1.f); } // le noir est là, ou le jour : le panneau
+inline void recommencer(Etat& e) { trip_cycle_recommencer(e); }
+inline float depart(const Etat& e) { return trip_cycle_depart(e); }
+inline void poser(Etat& e, bool courte) { trip_cycle_poser(e, courte); }
+inline void partir(Etat& e, bool encore) { trip_cycle_partir(e, encore); }
+inline float dureeSon(const Etat& e) { return trip_cycle_duree_son(e); }
+inline int chezLui(const Etat& e, Genre premier, bool mauvais) { return trip_cycle_chez_lui(e, int(premier), mauvais); }
+inline void vivreMatin(Etat& e, float dt) { trip_cycle_vivre_matin(e, dt); }
+inline bool passer(Etat& e) { return trip_cycle_passer(e); }
+inline float recul(float fin) { return trip_cycle_recul(fin); }
+inline bool horsJeu(const Etat& e) { return trip_cycle_hors_jeu(e); }
+inline bool finie(const Etat& e) { return trip_cycle_finie(e); }
 
 // Niveau installé en un point : référence pour le nuanceur (qui adoucit le bord).
-inline float niveauAu(const Etat& e, float x, float y, float z) {
-    float n = e.base;
-    for (const auto& f : e.fronts) {
-        if (f.rayon < 0) break;
-        const float dx = x - f.x, dy = y - f.y, dz = z - f.z;
-        if (dx * dx + dy * dy + dz * dz < f.rayon * f.rayon) n = f.vers;
-    }
-    return n;
-}
+extern "C" float trip_image_niveau_au(const Etat& e, float x, float y, float z);
+inline float niveauAu(const Etat& e, float x, float y, float z) { return trip_image_niveau_au(e, x, y, z); }
 
 // --- Ce que chaque trip change à jouer : une seule chose. ---
 // Dub : le temps ralentit. Prisme : la vitre a des jumelles en miroir.
@@ -215,12 +207,10 @@ extern "C" int trip_vitres(const Etat&);
 inline float facteurBoule(const Etat& e) { return trip_facteur_boule(e); }
 inline int vitres(const Etat& e) { return trip_vitres(e); }
 
-inline float chose(const Etat& e) { return std::clamp(e.presence, 0.f, 1.f); } // où elle est vraiment
-inline float noir(const Etat& e) { // raté en Enfer : 1 pendant une demi-seconde, puis la lumière revient
-    if (e.effroi < 0) return 0.f;
-    const float a = std::clamp(e.effroi / .10f, 0.f, 1.f), b = std::clamp((e.effroi - .10f - kNoir) / .35f, 0.f, 1.f);
-    return a * a * (3 - 2 * a) * (1 - b * b * (3 - 2 * b));
-}
+extern "C" float trip_image_chose(const Etat& e);
+inline float chose(const Etat& e) { return trip_image_chose(e); } // où elle est vraiment
+extern "C" float trip_image_noir(const Etat& e);
+inline float noir(const Etat& e) { return trip_image_noir(e); }
 
 // --- Ce que l'image reçoit : 160 octets, alignés sur 16. ---
 struct alignas(16) Uniformes {
@@ -232,18 +222,10 @@ struct alignas(16) Uniformes {
     float sortie, fin, effroi, horloge;   // ouverture et fin 0..1 ; s depuis un raté en Enfer (négatif : rien) ; s depuis le départ
     float lanterne, chose, noir, chemin;  // Enfer : la boule éclaire (0..1, en fondu), place de la Chose, noir du raté ; cm déjà parcourus
 };
+extern "C" void trip_image_uniformes(const Etat&, float, bool, Uniformes&);
 inline Uniformes uniformes(const Etat& e, float battement, bool confort) {
     Uniformes u{};
-    u.genre = float(int(e.genre)); u.phase = float(int(e.phase)); u.base = e.base; u.niveau = e.niveau;
-    u.envol = e.envol; u.retour = e.retour; u.penombre = e.penombre; u.temps = e.temps;
-    u.battement = battement; u.confort = confort ? 1.f : 0.f;
-    u.voyages = float(e.variante + 4 * int(e.avant) + 16 * e.varianteAvant); // Trip.metal : tripVariante, tripAvant, tripVarianteAvant
-    for (int i = 0; i < kFronts; ++i) {
-        const auto& f = e.fronts[i];
-        u.vers[i] = f.vers; u.fronts[i][0] = f.x; u.fronts[i][1] = f.y; u.fronts[i][2] = f.z; u.fronts[i][3] = f.rayon;
-    }
-    u.sortie = e.sortie; u.fin = e.phase == Phase::Fin ? e.fin : 0.f; u.effroi = e.effroi; u.horloge = e.horloge;
-    u.lanterne = e.lueur; u.chose = chose(e); u.noir = noir(e); u.chemin = e.chemin;
+    trip_image_uniformes(e, battement, confort, u);
     return u;
 }
 static_assert(sizeof(Uniformes) == 160);

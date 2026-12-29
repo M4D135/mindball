@@ -258,7 +258,7 @@ fn option(p: &mut ParametresPose, cle: &str, valeur: &str) -> Option<()> {
     Some(())
 }
 
-fn analyser(texte: &str) -> Option<ParametresPose> {
+pub(crate) fn analyser(texte: &str) -> Option<ParametresPose> {
     if !texte.is_ascii() {
         return None;
     }

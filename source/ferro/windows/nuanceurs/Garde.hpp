@@ -10,7 +10,7 @@
 #include <wrl/client.h>
 #undef TEXT
 #undef interface
-#include "../../OptiqueBilles.hpp"
+#include "../../essai/trip/GardeCommune.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -20,16 +20,7 @@
 #include <string>
 
 namespace tripdx {
-struct GardeU {
-    uint32_t cols = 0, lignes = 0; float maille[2]{};
-    float dt = 0, maintenant = 0, neuf = 1, compte = 6;
-    float surface[2]{.12f, .22f}, battements[2]{5.f, 6.5f};
-    float fondu = .25f, lache = .6f, nombre = 0, coupe = 0;
-    scene::V billes[6]{}, rafale{4, .4f, 1, 1}, vitre{}, creux{}, objets{1, 0, 14, .5f}, cadre{};
-    float devant[8]{};
-};
-static_assert(sizeof(GardeU) == 272);
-
+using garde::GardeU;
 class Garde {
     template<typename T> using Ptr = Microsoft::WRL::ComPtr<T>;
     using Lecture = ID3D11ShaderResourceView;
@@ -46,9 +37,7 @@ class Garde {
     Ptr<ID3D11SamplerState> lisse, proche;
     Champ mesure, cases, champ, somme, memoires[2], liste, memoireTout, montree, casesRendu, correction, forces;
     GardeU u; unsigned derniere = 0;
-    // La main : ses demi-tours sur chaque axe. Une vitre secouée fait clignoter tout ce qu'elle balaie : la lumière de son cadre est alors contenue.
-    struct Axe { float extreme = 0, sens = 0, dates[4]{-9, -9, -9, -9}; unsigned k = 0; } axes[2];
-    float net = 1, secoue = 0, depuisFilm = 9; // le cadre : 1 tel quel, 0 contenu ; la main : 1 elle secoue, les objets se calment aussi
+    garde::Suivi suivi;
     static void verifier(HRESULT hr,const char* operation) {
         if (FAILED(hr)) throw std::runtime_error(std::string("Garde Direct3D : ")+operation+" ("+std::to_string(hr)+")");
     }
@@ -155,18 +144,7 @@ public:
         if (!correction.ecrire || lignes!=u.lignes) reserver(ctx,cols,lignes);
         else u.neuf=image!=derniere+1 || u.maintenant>3600.f;
         derniere = image;
-        u.maille[0] = 1.f / cols; u.maille[1] = largeurSurHauteur / cols;
-        u.dt = std::clamp(dt, 0.f, .1f); u.maintenant = u.neuf > .5f ? 0.f : u.maintenant + u.dt;
-        // Déclencher le fondu avant la troisième alternance, même si les zones se déplacent.
-        u.compte = confort ? 3 : 4; u.rafale.x = 3; u.fondu = confort ? .38f : .29f;
-        u.surface[0] = confort ? .045f : .065f; u.surface[1] = confort ? .11f : .14f;
-        u.battements[0] = confort ? 2.f : 3.f; u.battements[1] = confort ? 4.f : 5.f;
-        u.objets.x = profondeur ? 1.f : 0.f; u.objets.y = sc.reflet.raquette.z - 60.f - sc.vue.oeil.z; // le reflet de la vitre se cherche 60 cm derrière elle (Scene.hpp)
-        u.rafale.z = largeurSurHauteur; vitre(sc); billes(sc, tenue);
-        u.cadre.w = sc.vue.monde.y / std::max(sc.vue.projection.z, 1.f); u.cadre.z = u.cadre.w * sc.vue.projection.x / std::max(sc.vue.projection.y, 1.f);
-        depuisFilm = film ? 0.f : depuisFilm + u.dt;
-        const float veut = confort ? 1.f : std::max({1.f - net, secoue, std::clamp((depuisFilm - .7f) / .4f, 0.f, 1.f)});
-        u.rafale.w = u.neuf > .5f ? veut : std::max(veut, u.rafale.w - u.dt / .25f);
+        garde::calculer(u,suivi,sc,largeurSurHauteur,dt,confort,tenue,film,profondeur!=nullptr,false);
         ctx->UpdateSubresource(etalon.Get(),0,nullptr,reglage,0,0);
         ctx->UpdateSubresource(camera.Get(),0,nullptr,&sc.vue,0,0);
         ctx->UpdateSubresource(param.Get(),0,nullptr,&u,0,0);
@@ -210,78 +188,11 @@ public:
             if (p==Liste) ctx->CopyResource(groupes.Get(),liste.tampon.Get());
         };
         for (int i=0;i<Nombre;++i) lancer(Passe(i),cases,mesure);
-        GardeU v = u; v.coupe = 1; v.compte = 3; v.lache = .6f;
-        v.surface[0] = confort ? .04f : .05f; v.surface[1] = confort ? .09f : .12f;
-        v.battements[0] = 2.f; v.battements[1] = 4.f;
+        GardeU v = u; garde::ferro_garde_rendu(v, confort);
         ctx->UpdateSubresource(param.Get(),0,nullptr,&v,0,0);
         for (Passe p:{Compte,Largeur,Force}) lancer(p,casesRendu,montree);
         ctx->CSSetShader(nullptr,nullptr,0);
         ctx->UpdateSubresource(param.Get(),0,nullptr,&u,0,0);
-    }
-private:
-    // Les boules, là où elles sont dessinées : le garde-fou ne touche pas à celles qui volent. Posée sur la vitre, la boule suit son sort ;
-    // passée derrière elle, elle est perdue.
-    void billes(const scene::Scene& sc, bool tenue) {
-        const auto& r = sc.reflet.raquette; const float plan = r.z - 60.f;
-        int n = 0, posee = -1; float ecart = 1e9f; // avec deux ou trois boules, une seule est posée : la plus proche du milieu de la vitre
-        for (const auto& o : sc.objets) {
-            if (n == 6) break;
-            if (int(o.pose.centre.w) != scene::Chrome) continue;
-            const auto p = optiquebilles::projeter(sc.vue, o.pose);
-            if (!p) continue;
-            const float z = o.pose.centre.z - sc.vue.oeil.z, rayon = .5f * std::max({o.pose.taille.x, o.pose.taille.y, o.pose.taille.z});
-            const auto& b = o.pose.centre; const float d = std::hypot(b.x - r.x, b.y - r.y) + std::abs(b.z - plan - rayon);
-            if (tenue && d < std::min(ecart, 3.f * rayon)) { posee = n; ecart = d; }
-            u.devant[n] = z - 2.f * rayon;
-            u.billes[n++] = {p->x, p->y, rayon / std::max(2.f, z),
-                std::clamp(1.f + (b.z - plan) / 60.f, 0.f, 1.f)};
-        }
-        if (posee >= 0) u.billes[posee].w *= net * (1.f - secoue);
-        u.nombre = float(n);
-    }
-    // Le cadre de la vitre du joueur, de sa face avant au bord du trou de sa face arrière.
-    void vitre(const scene::Scene& sc) {
-        const auto& c = sc.vue; const auto& r = sc.reflet.raquette;
-        if (u.dt > 0.f || u.neuf > .5f) secousse(r.x, r.y); // en pause, rien ne se compte
-        u.vitre = {}; u.creux = {0, 0, 0, secoue}; u.cadre = {};
-        int traverses = 0; // deux par vitre, au plan de la vitre : les anneaux de lumière sont faits de la même matière
-        for (const auto& o : sc.objets) traverses += int(o.pose.centre.w) == scene::Cadre && o.pose.taille.y < o.pose.taille.x && std::abs(o.pose.centre.z - r.z + 60.f) < .5f;
-        for (const auto& o : sc.objets) { // une traverse de la vraie vitre, pas d'une jumelle ; les montants, eux, raccourcissent quand elle file
-            const auto& p = o.pose; const float a = .5f * p.taille.x, b = p.taille.y;
-            if (int(p.centre.w) != scene::Cadre || b >= a || std::abs(p.centre.x - r.x) > .5f ||
-                std::abs(std::abs(p.centre.y - r.y) - (a - .5f * b)) > .5f) continue;
-            const auto projeter = [&](float demi, float z) {
-#ifdef RICOCHEY_VOYAGE_VIRAGE
-                if (optiquevirage::actif(c, z)) return optiquevirage::raquette(c, r.x, r.y, demi, z);
-#endif
-                const float d = std::max(2.f, z - c.oeil.z), sv = .5f * c.projection.z / (c.monde.y * d), su = sv * c.projection.y / c.projection.x;
-                return scene::V{.5f + (r.x - c.oeil.x) * su, .5f + (r.y - c.oeil.y) * sv, demi * su, demi * sv};
-            };
-            u.vitre = projeter(a, p.centre.z - .5f * p.taille.z);
-            if (u.objets.x > .5f) u.objets.x = traverses >= 8 ? 3.f : traverses >= 4 ? 2.f : 1.f;
-            const auto trou = projeter(a - b, p.centre.z + .5f * p.taille.z);
-            u.creux = {trou.z, trou.w, 0, secoue}; u.cadre = {std::clamp(p.teinte.w, 0.f, 1.f), 1.f - net * (1.f - secoue)};
-            return;
-        }
-    }
-    // Ses demi-tours dans la dernière seconde : à deux le cadre est tel quel, à quatre il est contenu. Deux en moins d'une demi-seconde, ou trois
-    // dans la seconde : la main secoue. Il faut le voir tôt : à trois allers-retours par seconde, la limite est atteinte en 0,4 s.
-    void secousse(float x, float y) {
-        constexpr float course = 30.f; // cm : en deçà, ce n'est pas un demi-tour
-        if (u.neuf > .5f) { axes[0] = {x}; axes[1] = {y}; net = 1; secoue = 0; }
-        const float place[2]{x, y}; int tours = 0, vite = 0;
-        for (int i = 0; i < 2; ++i) {
-            auto& q = axes[i]; const float v = place[i];
-            if (q.sens == 0) { if (std::abs(v - q.extreme) > course) { q.sens = v > q.extreme ? 1.f : -1.f; q.extreme = v; } }
-            else if ((v - q.extreme) * q.sens > 0) q.extreme = v;
-            else if ((q.extreme - v) * q.sens > course) { q.sens = -q.sens; q.extreme = v; q.dates[q.k++ % 4] = u.maintenant; }
-            int n = 0, m = 0; for (float t : q.dates) { n += t > u.maintenant - 1.1f; m += t > u.maintenant - .45f; }
-            tours = std::max(tours, n); vite = std::max(vite, m);
-        }
-        const bool agite = vite >= 2 || tours >= 3;
-        secoue += ((agite ? 1.f : 0.f) - secoue) * (1.f - std::exp(-u.dt / (agite ? .03f : .3f)));
-        const float s = std::clamp((float(tours) - 1.5f) / 2.f, 0.f, 1.f), cible = 1.f - s * s * (3.f - 2.f * s);
-        net += (cible - net) * (1.f - std::exp(-u.dt / .1f));
     }
 };
 }

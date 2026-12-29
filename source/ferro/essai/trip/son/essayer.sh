@@ -14,7 +14,7 @@ xcrun clang++ -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -D
     -arch arm64 -mmacosx-version-min=15.0 -std=c++20 -O2 -ffp-contract=off \
     -I"$f" -I"$obj" -I"$f/heritage/moteur/Public" -I"$semis/include" \
     "$f/essai/trip/tests/SonTrip.cpp" \
-    "$obj"/{Son,Partie,Simulation,Niveaux,Portes,PartieEssai,RicocheyAutoPilotBrain}.cpp.o "$semis/libsemis.a" \
+    "$obj"/{Son,Partie,Simulation,Niveaux,Portes,PartieEssai,RicocheyAutoPilotBrain}.cpp.o "$semis/libsemis.a" -framework AudioToolbox \
     -o "$obj/son-trip"
 if [[ -n "${IMAGES:-}" ]]; then mkdir -p "$IMAGES"; export SON_TRIP_IMAGES="$(cd "$IMAGES" && pwd)"; fi
 statut=0

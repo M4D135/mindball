@@ -20,6 +20,6 @@ for s in "$lib" "$ici/Banc.cpp" "$ici/PiloteHumain.hpp" "$ici/../Trip.hpp" "$f/S
 done
 if [[ $refaire == 1 ]]; then
     xcrun clang++ -std=c++20 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -DRICOCHEY_ESSAI=1 \
-        -I"$f" -I"$f/heritage/moteur/Public" "$ici/Banc.cpp" "$f/Simulation.cpp" "$lib" -o "$banc"
+        -I"$f" -I"$f/heritage/moteur/Public" "$ici/Banc.cpp" "$f/Simulation.cpp" "$lib" -framework AudioToolbox -o "$banc"
 fi
 exec "$banc" "$@"

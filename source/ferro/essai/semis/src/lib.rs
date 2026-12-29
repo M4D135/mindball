@@ -10,11 +10,14 @@ pub use ferro_arcade::commandes;
 pub use ferro_arcade::couloir;
 pub use ferro_arcade::effets;
 pub use ferro_arcade::film;
+mod fenetre_pc;
 pub mod frappe;
 pub use ferro_arcade::geometrie;
 pub mod grille;
 pub mod image;
+pub mod image_trip;
 pub mod interface;
+pub mod journal;
 pub mod livre;
 mod loge;
 pub mod matiere;
@@ -45,3 +48,6 @@ pub use ferro_arcade::volumes;
 mod essais;
 
 pub use ferro_arcade::{avatar, fenetre};
+
+#[cfg(any(windows, target_os = "macos"))]
+mod sortie;

@@ -5,21 +5,22 @@
 pub mod anneaux;
 pub mod cibles;
 pub mod conduite;
+pub mod cycle;
 pub mod echange;
 pub mod envol;
 pub mod objets;
 pub mod perception;
 
 pub(crate) const AUCUN: i32 = 0;
-const PRISME: i32 = 1;
-const DUB: i32 = 2;
-const ENFER: i32 = 3;
+pub(crate) const PRISME: i32 = 1;
+pub(crate) const DUB: i32 = 2;
+pub(crate) const ENFER: i32 = 3;
 
-const SOBRE: i32 = 0;
+pub(crate) const SOBRE: i32 = 0;
 pub(crate) const MONTEE: i32 = 1;
 pub(crate) const ENVOL: i32 = 2;
-const RETOUR_AU_COULOIR: i32 = 3;
-const PENOMBRE: i32 = 4;
+pub(crate) const RETOUR_AU_COULOIR: i32 = 3;
+pub(crate) const PENOMBRE: i32 = 4;
 pub(crate) const FIN_DE_NUIT: i32 = 5;
 
 const SANS_GARDIEN: i32 = 0;
@@ -42,19 +43,19 @@ const PEINE_PLEINE: f32 = 90.0;
 const ELAN_GARDE: f32 = 0.5;
 pub(crate) const NIVEAU_POSE: f32 = 2.0;
 const TABLEAUX: [i32; 4] = [1, 4, 4, 3];
-const VITESSE_ONDE: f32 = 3500.0;
-const PORTEE: f32 = 9000.0;
+pub(crate) const VITESSE_ONDE: f32 = 3500.0;
+pub(crate) const PORTEE: f32 = 9000.0;
 const REPOS: f32 = 0.75;
-const FRONTS: usize = 4;
-const CHEZ_LUI: f32 = 0.30;
+pub(crate) const FRONTS: usize = 4;
+pub(crate) const CHEZ_LUI: f32 = 0.30;
 const DUREE_CHEZ_LUI: f32 = 3.6;
 const DUREE_SORTIE: f32 = 3.5;
 const SORTIE_PASSEE: f32 = 0.45;
-const NOIR: f32 = 0.5;
+pub(crate) const NOIR: f32 = 0.5;
 const EFFROI: f32 = 2.4;
-const MATIN: f32 = 14.0;
-const FIN: f32 = 2.0;
-const RETOUR: f32 = 3.0;
+pub(crate) const MATIN: f32 = 14.0;
+pub(crate) const FIN: f32 = 2.0;
+pub(crate) const RETOUR: f32 = 3.0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -137,7 +138,8 @@ const _: () = {
     assert!(offset_of!(Etat, gardien) == 184 && offset_of!(Etat, fronts) == 188);
 };
 
-fn hors_jeu(e: &Etat) -> bool {
+#[unsafe(export_name="trip_cycle_hors_jeu")]
+pub extern "C" fn hors_jeu(e: &Etat) -> bool {
     e.sortie < 1.0 || e.phase == FIN_DE_NUIT
 }
 
@@ -194,11 +196,11 @@ impl Default for Etat {
     }
 }
 
-fn duree_pose(avant: i32) -> f32 {
+pub(crate) fn duree_pose(avant: i32) -> f32 {
     if avant == ENFER { 2.6 } else { 1.6 }
 }
 
-fn duree_envol(g: i32) -> f32 {
+pub(crate) fn duree_envol(g: i32) -> f32 {
     if g == DUB {
         10.0
     } else if g == ENFER {

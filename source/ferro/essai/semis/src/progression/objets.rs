@@ -223,7 +223,7 @@ fn fin_sur_trone(e: &Etat) -> bool {
     e.genre == super::ENFER && matches!(e.variante, 0 | 1)
 }
 
-fn seuil_choix_vol(e: &Etat) -> f32 {
+pub(crate) fn seuil_choix_vol(e: &Etat) -> f32 {
     if fin_sur_trone(e) { 0.52 } else { K_CHOIX_VOL }
 }
 

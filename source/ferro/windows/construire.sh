@@ -38,7 +38,7 @@ done
 liaison=(-static -Wl,-s -Wl,--stack,8388608 "${moteur[@]}" "$tmp/semis/$target/release/libsemis.a"
     -ld3d11 -ld3dcompiler -ldxgi -lwinmm -lshell32 -lole32 -lruntimeobject -lwindowscodecs -luuid -lgdi32 -lversion -ladvapi32
     -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization)
-"$cxx" -municode -mwindows "${options[@]}" "$f/windows/"{Fenetre,Sortie,interface/Hud,rendu/Rendu}.cpp \
+"$cxx" -municode -mwindows "${options[@]}" "$f/windows/"{Fenetre,interface/Hud,rendu/Rendu}.cpp \
     "$tmp/icone.o" "${liaison[@]}" -o "$bin/Mindball.exe"
 if [[ -n "${3:-}" ]]; then
     mkdir -p "$3"
@@ -49,7 +49,7 @@ if [[ -n "${3:-}" ]]; then
     for test in Bonus Trip Secrets Nuit Rencontre; do
         "$cxx" -std=c++20 -ffp-contract=off -O2 -static -Wl,--stack,8388608 \
             "$f/essai/trip/tests/$test.cpp" "$tmp/semis/$target/release/libsemis.a" \
-            -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$3/test-$test.exe"
+            -lwinmm -luserenv -lntdll -lws2_32 -lbcrypt -ldbghelp -lsynchronization -o "$3/test-$test.exe"
     done
 fi
 mv "$bin" "$out"

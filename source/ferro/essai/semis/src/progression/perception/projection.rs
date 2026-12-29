@@ -2,15 +2,8 @@
 //! sortir du cadre. Un point derrière l'œil n'a pas de rayon visible.
 use super::super::VITESSE_ONDE;
 use super::piste::EchBille;
-use super::virage::Courbe;
-
-#[derive(Default)]
-#[repr(C, align(16))]
-pub struct Vue {
-    pub projection: [f32; 4],
-    pub monde: [f32; 4],
-    pub oeil: [f32; 4],
-}
+use ferro_arcade::virage::Courbe;
+pub use ferro_arcade::virage::Vue;
 
 #[inline]
 pub(super) fn projeter(

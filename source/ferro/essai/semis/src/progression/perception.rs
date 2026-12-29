@@ -1,7 +1,6 @@
 //! Horloge, battement, traînée et chocs projetés dans la caméra de Trip.
 mod piste;
 mod projection;
-mod virage;
 
 use super::{AUCUN, DUB, ENFER, ENVOL, Etat, MONTEE, PRISME, RETOUR_AU_COULOIR};
 use piste::{EchBille, Entree};

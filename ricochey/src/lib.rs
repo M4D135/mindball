@@ -135,11 +135,11 @@ pub mod route_voyage;
 pub mod scene;
 pub mod sequenceur;
 pub mod son;
-pub mod sortie;
+pub use ferro_arcade::sortie;
 #[cfg(target_os = "macos")]
-pub mod sortie_mac;
+pub use ferro_arcade::sortie_mac;
 #[cfg(any(windows, target_os = "macos"))]
-pub mod sortie_win;
+pub use ferro_arcade::sortie_win;
 pub mod syncope;
 pub mod textes;
 pub mod trame;

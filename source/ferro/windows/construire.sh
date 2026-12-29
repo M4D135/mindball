@@ -15,7 +15,8 @@ trap 'rm -rf -- "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P)
 bin="$tmp/Trip"; r="$bin/ressources"
 mkdir -p "$r"
-python3 "$f/windows/ressources.py" "$app" "$r" "$tmp/Version.h"
+bash "$f/ressources-ferro.sh" entetes "$tmp"
+python3 -B "$f/windows/ressources.py" "$app" "$r" "$tmp/Version.h"
 python3 "$f/windows/nuanceurs/convertir.py" "$r/HLSL"
 (cd "$f/windows" && "$windres" -I . -I "$tmp" -i Trip.rc -o "$tmp/icone.o" -O coff)
 python3 "$f/niveaux.py" "$tmp"

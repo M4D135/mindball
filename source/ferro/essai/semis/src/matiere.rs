@@ -1,6 +1,6 @@
 //! Une grappe de Semis dans le couloir de Trip. La simulation de Ferro reste
 //! seule responsable du choc, la grille donne les voisins qui se détachent.
-pub mod contacts;
+pub use ferro_arcade::contacts;
 pub mod pousses;
 
 use crate::grille::{Case, Grille};

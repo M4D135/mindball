@@ -2,7 +2,7 @@ name: Mindball 0.4.42 build 67 sur Mac et Windows
 on:
   push:
     branches: [travail/couloir-trip-windows]
-    paths: ["source/ferro/**", ".github/workflows/trip-windows.yml", ".github/metal.sh"]
+    paths: ["ferro-rust", "source/ferro/**", ".github/workflows/trip-windows.yml", ".github/metal.sh"]
 permissions:
   contents: read
 jobs:
@@ -52,6 +52,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: true
       - name: Préparer les outils de compilation croisée
         env:
           GH_TOKEN: ${{ github.token }}
@@ -70,8 +71,8 @@ jobs:
         working-directory: source/ferro
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 'https://github.com/M4D135/trip/releases/download/v0.2.1/Trip-Mac-0.2.1.zip' -o "$RUNNER_TEMP/mac.zip"
-          python3 windows/importer.py "$RUNNER_TEMP/mac.zip" "$RUNNER_TEMP/Trip.app"
+          cargo fetch --locked --manifest-path ../../ferro-rust/Cargo.toml --target x86_64-unknown-linux-gnu
+          python3 -B windows/importer.py "$RUNNER_TEMP/Trip.app"
           rustup target add x86_64-pc-windows-gnu
           bash windows/construire.sh "$RUNNER_TEMP/Trip" "$RUNNER_TEMP/Trip.app" "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
@@ -247,10 +248,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: true
       - name: Construire les ressources communes et le jeu
         working-directory: source/ferro
         run: |
           set -euo pipefail
+          cargo fetch --locked --manifest-path ../../ferro-rust/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
           bash essai/trip/construire.sh "$RUNNER_TEMP/mac"
           bash windows/tester-hote.sh "$RUNNER_TEMP/mac"
           (

@@ -6,18 +6,22 @@ f="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:?Usage : construire.sh dossier-de-sortie}"
 python3 -B "$f/windows/inventaire.py" >/dev/null
 mkdir -p "$out/obj"; out="$(cd "$out" && pwd)"; obj="$out/obj"
-# La bibliothèque Rust « semis », construite depuis ses sources (../semis, sans dépendance) ; SEMIS en désigne une déjà prête.
+# La bibliothèque Rust « semis », construite depuis ses sources (../semis, liée à FERRO) ; SEMIS en désigne une déjà prête.
 semis="${SEMIS:-}"
 if [[ -z "$semis" ]]; then
     semis="$out/semis"; mkdir -p "$semis"
-    MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --release --offline --quiet --manifest-path "$f/essai/semis/Cargo.toml" --target-dir "$semis/target"
+    cible="${CARGO_TARGET_DIR:-$semis/target}"
+    MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --locked --release --offline --quiet --manifest-path "$f/essai/semis/Cargo.toml" --target-dir "$cible"
     ln -sfn "$f/essai/semis/include" "$semis/include"
-    cmp -s "$semis/target/release/libsemis.a" "$semis/libsemis.a" || cp "$semis/target/release/libsemis.a" "$semis/libsemis.a"
+    cmp -s "$cible/release/libsemis.a" "$semis/libsemis.a" || cp "$cible/release/libsemis.a" "$semis/libsemis.a"
 fi
 heritage="$f/heritage"; p="$heritage/moteur"
 nom="$(sed -n 's/^#define TRIP_NOM "\(.*\)".*/\1/p' "$f/essai/trip/Nom.hpp")"; : "${nom:?}"
 bundle="$out/$nom.app"; app="$bundle/Contents"
 mkdir -p "$app"/{MacOS,Resources/Surfaces}
+# Préparer les volumes avant la compilation et les mêmes ressources que sur PC.
+bash "$f/ressources-ferro.sh" preparer "$app/Resources" "$obj"
+bash "$f/ressources-ferro.sh" composition "$f/moteur/Titre.metal" > "$app/Resources/Composition.metal"
 drapeaux=(-DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
     -arch arm64 -mmacosx-version-min=15.0 -Werror=unguarded-availability-new
     -std=c++20 -O2 -ffp-contract=off -fobjc-arc -I"$f" -I"$obj" -I"$p/Public" -I"$semis/include")
@@ -64,28 +68,15 @@ xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S,-dead_strip "${objets
 r="$app/Resources"
 for ancien in "$r"/*.metal; do
     nomSource="${ancien##*/}"
-    if [[ -f "$ancien" && ! -f "$f/essai/trip/$nomSource" && ! -f "$f/essai/trip/rencontres/$nomSource" &&
+    if [[ -f "$ancien" && "$nomSource" != Composition.metal && ! -f "$f/essai/trip/$nomSource" && ! -f "$f/essai/trip/rencontres/$nomSource" &&
           ! -f "$f/moteur/$nomSource" && ! -f "$f/essai/$nomSource" ]]; then
         rm -f -- "$ancien"
     fi
 done
 python3 -B "$f/windows/inventaire.py" --ressources "$r" >/dev/null
 cp "$f/ressources/"{Mindball.icns,Pont-R01.jpg} "$r/"
-cp "$f/moteur/"{Jeu,Composition}.metal "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
+cp "$f/moteur/Jeu.metal" "$f/essai/Semis.metal" "$f/essai/trip/MENTIONS.txt" "$r/"
 for m in "$f"/essai/trip/*.metal "$f"/essai/trip/rencontres/*.metal; do [ -e "$m" ] && cp "$m" "$r/"; done
-find "$heritage/ressources/Surfaces" -type f \( -name '*_BC.png' -o -name '*_N.png' \) -print0 |
-while IFS= read -r -d '' image; do
-    dest="$r/Surfaces/${image##*/}"
-    [ -s "$dest" ] && [ ! "$image" -nt "$dest" ] || sips -Z 512 "$image" --out "$dest" >/dev/null
-done
-[[ -x "$obj/masques" ]] || xcrun clang++ -std=c++20 -O2 "$f/moteur/Masques.cpp" -lz -o "$obj/masques"
-find "$heritage/ressources/Surfaces" -type f -name '*_ORME.png' -print0 |
-while IFS= read -r -d '' image; do
-    nom="${image##*/}"; dest="$r/Surfaces/${nom%.png}.rgba"
-    [ -s "$dest" ] && [ ! "$image" -nt "$dest" ] || "$obj/masques" "$image" "$dest"
-done
-[[ -d "$r/Maillages" ]] || python3 "$f/moteur/maillages.py" "$heritage/ressources/Maillages" "$r/Maillages"
-[[ -s "$r/Neons.rgba16f" ]] || python3 "$f/moteur/environnement.py" "$r/Neons.rgba16f"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -3,7 +3,8 @@ import plistlib
 import re
 import shutil
 import sys
-from inventaire import noms, plans, verifier_plans
+from hashlib import sha256
+from inventaire import empreintes, noms, plans, verifier_plans
 from filecmp import cmp
 from pathlib import Path
 
@@ -23,6 +24,8 @@ for nom in noms:
     fichier = source / nom
     if not fichier.is_file() or fichier.stat().st_size == 0:
         raise ValueError(f'Ressource absente ou vide : {nom}')
+    if nom in empreintes and sha256(fichier.read_bytes()).hexdigest() != empreintes[nom]:
+        raise ValueError(f'Ressource différente du catalogue FERRO · {nom}')
     if nom.endswith('.rgba') and fichier.stat().st_size != 512*512*4:
         raise ValueError(f'Masque de matière incomplet : {nom}')
     if nom in plans and not cmp(plans[nom], fichier, shallow=False):

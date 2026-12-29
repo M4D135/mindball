@@ -8,6 +8,8 @@ Pour prendre un objet, déplacez la vitre vers son côté et touchez-le. Vous po
 
 ## Construire les deux versions ensemble
 
+Initialiser le moteur et le cache Cargo selon le [guide du jeu](../../../README.md#construire). Le PC et le Mac partagent le catalogue de FERRO. Les fichiers de plans, les mentions et l’image du pont restent dans le jeu.
+
 Depuis `source/ferro` sur un Mac Apple Silicon, avec les outils de développement Apple, Python 3, Cargo, les cibles Rust natives et `x86_64-pc-windows-gnu`, et les exécutables x64 de llvm-mingw dans le PATH, lancer les commandes suivantes. Choisir un nouveau répertoire de sortie pour Windows.
 
 ```sh

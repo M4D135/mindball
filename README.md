@@ -65,9 +65,10 @@ Au premier lancement, Mindball crée son propre profil. Les réglages, les score
 
 ## Construire
 
-Il faut Xcode, Python 3 et Rust. Aucune autre bibliothèque n'est téléchargée.
+Il faut Xcode, Python 3 et Rust. Le sous-module `ferro-rust` fixe la version du moteur. Une archive de sources complète contient déjà ce dossier. Pour une copie Git, initialisez le sous-module avec `git submodule update --init ferro-rust`. Amorcer le cache Cargo une fois avant la construction hors ligne.
 
 ```bash
+cargo fetch --locked --manifest-path ferro-rust/Cargo.toml --target aarch64-apple-darwin
 bash source/ferro/essai/trip/construire.sh sortie
 ```
 
@@ -103,7 +104,7 @@ Le jeu est dans [`source/ferro/essai/trip/`](source/ferro/essai/trip) :
 - `plateau/` : [origine des modèles et des matières de l’introduction](source/ferro/essai/trip/plateau/ORIGINES.md), import et animation.
 - `Rencontre.hpp`, `Rencontres.metal`, `rencontres/` : les gardiens et les salles, un fichier de règles et un d'image chacun.
 - `Garde.metal`, `Garde.hpp` : le garde-fou contre les éclairs. Là où l'image clignoterait trop, elle laisse une traînée.
-- `son/` : la musique et les bruits. `../semis/` : la bibliothèque Rust de simulation, de progression et de mise en scène, sans dépendance.
+- `son/` : la musique et les bruits. `../semis/` : la bibliothèque Rust de simulation, de progression et de mise en scène, liée à FERRO Arcade.
 - `tests/` : les règles, jouées par une main simulée. `outils/` : robots joueurs, films, mesure des éclairs ;
   [ECLAIRS.md](ECLAIRS.md) donne les chiffres et leurs limites.
 - [MENTIONS.txt](source/ferro/essai/trip/MENTIONS.txt) : les éléments repris d'ailleurs et leurs licences.

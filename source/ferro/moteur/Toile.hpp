@@ -3,6 +3,7 @@
 #import <Metal/Metal.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <array>
+#include "../FormatFenetre.hpp"
 #include <cstring>
 #include <stdexcept>
 namespace bitume {
@@ -23,8 +24,9 @@ struct Toile {
     Toile& operator=(const Toile&)=delete;
     ~Toile(){if(ctx)CGContextRelease(ctx);}
     Texture ouvrir(id<MTLDevice> gpu,int largeur,int hauteur,float e,bool remplaceTout=false){
-        if(!ctx||w!=largeur||h!=hauteur||e!=echelle){
-            textures={};w=largeur;h=hauteur;echelle=e;tour=0;
+        const auto decision=ferro_toile(ctx!=nullptr,w,h,echelle,tour,largeur,hauteur,e,remplaceTout);
+        if(decision.recreer){
+            textures={};w=largeur;h=hauteur;echelle=e;
             if(ctx)CGContextRelease(ctx);
             auto s=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
             ctx=CGBitmapContextCreate(nullptr,w,h,8,w*4,s,uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
@@ -32,11 +34,12 @@ struct Toile {
             verifier(ctx,"Initialisation du tableau impossible");
             CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,e,-e);
             CGContextSetLineJoin(ctx,kCGLineJoinRound);CGContextSetLineCap(ctx,kCGLineCapRound);
-        }else if(!remplaceTout){
+        }else if(decision.effacer){
             // Nettoyer aussi les fractions de pixel aux dimensions non entières.
             std::memset(CGBitmapContextGetData(ctx),0,size_t(w)*h*4);
         }
-        auto& t=textures[tour++%textures.size()];
+        tour=decision.tour;
+        auto& t=textures[decision.indice];
         if(!t){
             auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:NO];
             d.usage=MTLTextureUsageShaderRead;d.storageMode=MTLStorageModeShared;

@@ -2,11 +2,17 @@
 from pathlib import Path
 
 ferro = Path(__file__).resolve().parents[1]
-noms = ['Neons.rgba16f', 'Pont-R01.jpg', 'MENTIONS.txt']
-for png in sorted((ferro / 'heritage/ressources/Surfaces').rglob('*.png')):
-    noms.append('Surfaces/' + (png.with_suffix('.rgba').name if png.stem.endswith('_ORME') else png.name))
-for glb in sorted((ferro / 'heritage/ressources/Maillages').glob('SM_Ricochey*.glb')):
-    noms.append('Maillages/' + glb.stem[len('SM_Ricochey'):] + '.sommets')
+catalogue = ferro.parents[1] / 'ferro-rust/ressources/catalogue.tsv'
+empreintes = {}
+for ligne in catalogue.read_text(encoding='utf-8').splitlines():
+    mode, source, original, nom, empreinte = ligne.split('\t')
+    if mode in ('hdr', 'orme', 'png512', 'glb'):
+        if nom in empreintes or '..' in Path(nom).parts or Path(nom).is_absolute():
+            raise ValueError(f'Nom de ressource invalide · {nom}')
+        empreintes[nom] = empreinte
+if len(empreintes) != 73:
+    raise ValueError('Catalogue FERRO incomplet')
+noms = [*empreintes, 'Pont-R01.jpg', 'MENTIONS.txt']
 
 # Les 75 ressources de base ont leur propre preuve d'origine. Les plans
 # Blender sont versionnés avec le jeu, y compris quand la CI part de ce socle.

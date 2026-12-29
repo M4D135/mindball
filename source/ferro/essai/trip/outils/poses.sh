@@ -9,6 +9,7 @@ NOM=${NOM:-image}
 S=$V/trips/lots/$NOM/source/ferro
 JEU=$(sed -n 's/^#define TRIP_NOM "\(.*\)".*/\1/p' "$S/essai/trip/Nom.hpp")
 A="$V/trips/sortie/$NOM/$JEU.app/Contents"
-cp "$S/moteur/Jeu.metal" "$S/moteur/Composition.metal" "$A/Resources/"
+cp "$S/moteur/Jeu.metal" "$A/Resources/"
+bash "$S/ressources-ferro.sh" composition "$S/moteur/Titre.metal" > "$A/Resources/Composition.metal"
 export RICOCHEY_TRIP_NUANCEURS="${RICOCHEY_TRIP_NUANCEURS-$S/essai/trip}"
 CFFIXED_USER_HOME=$V/trips/domicile/$NOM "$A/MacOS/$JEU" --poses "$V/trips/photos/$NOM/$1" "$2" ${3:-1920} ${4:-1080}

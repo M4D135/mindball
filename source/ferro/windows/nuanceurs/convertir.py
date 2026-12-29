@@ -30,7 +30,12 @@ def sources():
         jeu.append(lire(p).replace(n[:-1]+'B', n))
     jeu.extend(lire(p) for p in ['Astral', 'Murs', 'Objets', 'Voile', 'Ouverture', 'Perception'])
     yield '', '\n'.join(lieux + jeu)
-    yield '', lire('Chrome') + '\n' + lire('../../moteur/Composition') + '\n' + lire('Garde')
+    manifeste = FERRO.parents[1] / 'ferro-rust/ressources/Cargo.toml'
+    composition = subprocess.check_output([
+        'cargo', 'run', '--quiet', '--locked', '--offline', '--release',
+        '--manifest-path', str(manifeste), '--', 'composition', str(FERRO / 'moteur/Titre.metal')
+    ]).decode('utf-8')
+    yield '', lire('Chrome') + '\n' + composition + '\n' + lire('Garde')
     yield '', lire('../Semis')
     rc = lire('Rencontres')
     for p in sorted((TRIP / 'rencontres').glob('*.metal')):

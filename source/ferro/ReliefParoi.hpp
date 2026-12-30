@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <utility>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>

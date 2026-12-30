@@ -89,12 +89,8 @@ struct Maille {
     NSUInteger compte=0;
     Maille()=default;
     Maille(id<MTLDevice> gpu,int nt,int nz){
-        std::vector<Sommet> v;
-        for(int j=0;j<=nz;++j)for(int i=0;i<=nt;++i)v.push_back({{float(i)/nt-.5f,float(j)/nz-.5f,0.f,0.f},{0.f,0.f,1.f,0.f}});
         std::vector<uint16_t> t;
-        const auto n=[&](int i,int j){return uint16_t(j*(nt+1)+i);};
-        for(int b=0;b<nt;b+=8)for(int j=0;j<nz;++j)for(int i=b;i<std::min(nt,b+8);++i)
-            for(auto k:{n(i,j),n(i+1,j),n(i+1,j+1),n(i,j),n(i+1,j+1),n(i,j+1)})t.push_back(k);
+        const auto v=reliefparoi::maillage<Sommet>(nt,nz,&t);
         compte=t.size();
         sommets=[gpu newBufferWithBytes:v.data() length:v.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
         indices=[gpu newBufferWithBytes:t.data() length:t.size()*sizeof(uint16_t) options:MTLResourceStorageModeShared];
@@ -102,16 +98,6 @@ struct Maille {
     }
 };
 #endif
-static std::vector<Sommet> cube(){
-    std::vector<Sommet> m;
-    for(int axe=0;axe<3;++axe) for(float s:{-1.f,1.f})for(int i:{0,1,2,0,2,3}){
-        float p[3]{},n[3]{};
-        p[axe]=.5f*s;n[axe]=s;
-        p[(axe+1)%3]=(i==1||i==2)?.5f:-.5f; p[(axe+2)%3]=(i>=2)?.5f:-.5f;
-        m.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]}});
-    }
-    return m;
-}
 static bool png(id<MTLBuffer> buffer,NSUInteger w,NSUInteger h,NSUInteger stride,NSString* nom){
     auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     auto contexte=CGBitmapContextCreate(buffer.contents,w,h,8,stride,espace,
@@ -1139,7 +1125,7 @@ struct PorteGPU {
             const auto m=loot::maillage<Sommet>(genre);
             nb[i]=m.size();formes[i]=[gpu newBufferWithBytes:m.data() length:m.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
         }else if(i==scene::Bloc||i==scene::ArbreSerre||i==scene::FougereSerre){
-            auto m=i==scene::Bloc?cube():serre::maillage<Sommet>(i==scene::FougereSerre);
+            auto m=i==scene::Bloc?reliefparoi::cube<Sommet>():serre::maillage<Sommet>(i==scene::FougereSerre);
             nb[i]=m.size();formes[i]=[gpu newBufferWithBytes:m.data() length:m.size()*sizeof(Sommet) options:MTLResourceStorageModeShared];
         }else{
             auto url=[[NSBundle mainBundle] URLForResource:ressources[i] withExtension:@"sommets" subdirectory:@"Maillages"];

@@ -210,13 +210,7 @@ struct Rendu::Interne {
             if(i==scene::Brique||i==scene::Cylindre||i==scene::Cone||i==scene::Pyramide||i==scene::Rebond)
                 peaux[i]=maillage(reliefsolide::densifier(points.data(),points.size()));
         }
-        std::vector<Sommet> cube;
-        for(int axe=0;axe<3;++axe)for(float s:{-1.f,1.f})for(int i:{0,1,2,0,2,3}){
-            float p[3]{},n[3]{};p[axe]=.5f*s;n[axe]=s;
-            p[(axe+1)%3]=(i==1||i==2)?.5f:-.5f;p[(axe+2)%3]=i>=2?.5f:-.5f;
-            cube.push_back({{p[0],p[1],p[2]},{n[0],n[1],n[2]}});
-        }
-        modeles[scene::Bloc]=maillage(cube);
+        modeles[scene::Bloc]=maillage(reliefparoi::cube<Sommet>());
         ferrures=maillage(cockpitmetal::maillage<Sommet>());
         bloc=maillage(jeutrip::blocBiseaute<Sommet>());
         pres=maillage(reliefparoi::maillage<Sommet>(40,160));

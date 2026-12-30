@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <array>
 
 // Dosage de la montee en difficulte, expose pour que l'implementation ET les
 // tests partagent UNE SEULE table. Elle etait dupliquee des deux cotes : le
@@ -170,6 +171,7 @@ class RICOCHEY_API FRicocheyLevelPack
 public:
     static constexpr int32 FormatVersion = 1;
 
+    bool chargerArcade(std::array<int,7>* ancres=nullptr);
     bool LoadBundledEpisodeOne();
     // Charge le pack fixe d'un episode (1..3). Les rustines « official mobile
     // first » restent gardees par IsOfficialEpisodeOnePack : elles ne touchent

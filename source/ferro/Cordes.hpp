@@ -22,18 +22,6 @@ public:
     explicit Decoupes(const TArray<FRicocheyHoleData>& trous);
     const Trou* data() const { return autres.empty()?pile:autres.data(); }
 };
-struct Corde {
-    double a[2],b[2],tick0,debut,fin,lo,hi;
-    float monde[2],rayon;
-    bool collee;
-};
-struct Sortie {
-    double xy[2],z,devant;
-    float epaisseur,rayon,monde[2],temps;
-};
 static_assert(sizeof(Trou)==64 && offsetof(Trou,arrondi)==60);
-static_assert(sizeof(Corde)==88 && offsetof(Corde,collee)==84);
-static_assert(sizeof(Sortie)==56 && offsetof(Sortie,temps)==48);
-bool passage(const Corde&,const TArray<FRicocheyHoleData>&);
-bool sortie(const Sortie&,const TArray<FRicocheyHoleData>&);
+Trou lire(const FRicocheyHoleData&);
 }

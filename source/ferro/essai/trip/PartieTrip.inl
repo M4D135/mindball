@@ -191,6 +191,18 @@ static_assert(sizeof(Conduite)==56 && offsetof(Conduite, lancee)==32 && offsetof
 extern "C" void trip_conduire(const Etat&, Conduite&);
 }
 
+namespace nav {
+struct Verrou {uint64 cle; double limite; float position; bool actif;};
+struct Detour {float x,y,dx,dy;};
+struct Mouvement {FVector2D depart,arrivee,vitesse,effet; double z0,z1; int64 avant,apres;};
+static_assert(sizeof(Verrou)==24 && offsetof(Verrou,actif)==20);
+static_assert(sizeof(jeutrip::Etat::Mur)==24 && offsetof(jeutrip::Etat::Mur,touche)==20);
+static_assert(sizeof(Detour)==16 && sizeof(Mouvement)==96 && offsetof(Mouvement,z0)==64);
+extern "C" Verrou ferro_verrou(const Lecture&,uint64,double,double,const jeutrip::Etat::Mur*,size_t);
+extern "C" void ferro_detour(const Lecture&,Detour&,float,float);
+extern "C" bool ferro_bords(const Lecture&,Mouvement&);
+}
+
 void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
 {
     using Lois = FRicocheySimulation::LoisTrip;
@@ -225,26 +237,12 @@ void Partie::avantPasTrip(FRicocheyInputFrame& commandes)
     Trip.verrouCle=0;
     if(!Trip.ouvrir&&!Trip.abri&&!Trip.aventure.occupe()&&!trip::horsJeu(e)
        &&e.phase!=trip::Phase::Envol&&e.phase!=trip::Phase::Retour){
-        double libre=1.e9;
-        for(int k=0;k<2;++k){
-            const auto* section=k?suivant():&stage();
-            if(!section)continue;
-            for(int i=0;i<section->Gates.Num();++i){
-                const auto& g=section->Gates[i];
-                const double d=(k?stage().Span:0.)+g.Z-s.Travel;
-                if(d<0.||d>=libre||g.Holes.IsEmpty())continue;
-                const auto cle=(PositionInfini+k)*64ULL+std::uint64_t(i)+1ULL;
-                if(!jeutrip::murOuvert(Trip,cle)){libre=d;Trip.verrouCle=cle;}
-            }
-        }
-        Trip.verrou=libre<=825.;
-        if(Trip.verrou)Trip.verrouZ=float(s.Travel+libre);
-        if(libre<2200.){
-            const double marge=std::max(0.,libre-670.);
-            const double vitesse=std::sqrt(2.*2600.*marge);
-            const double but=s.Travel+std::min(marge,vitesse*FRicocheySimulation::FixedDeltaSeconds);
-            if(commandes.TravelLimit<0.||but<commandes.TravelLimit)commandes.TravelLimit=but;
-        }
+        const auto v=nav::ferro_verrou(nav::lire(*this),PositionInfini,s.Travel,commandes.TravelLimit,
+                                        Trip.murs.data(),Trip.murs.size());
+        Trip.verrouCle=v.cle;
+        Trip.verrou=v.actif;
+        if(v.actif)Trip.verrouZ=v.position;
+        commandes.TravelLimit=v.limite;
     }
     Trip.lancee=c.lancee;
     commandes.bAdvance=c.avance;
@@ -283,41 +281,10 @@ void Partie::recalerTraverseesTrip(const FRicocheySimulationState& s, bool relev
         section(suiteTrip,*apres,stage().Span,Apercu.Portes,Apercu.Obstacles);
 }
 
-namespace jeutrip {
-struct Detour { float x,y,dx=0.f,dy=0.f; };
-static_assert(sizeof(Detour)==16);
-extern "C" void trip_detour_mur(Detour&,float,int,float,float,float,float,float,float,float);
-extern "C" void trip_detour_obstacle(Detour&,float,float,float,float,float);
-}
-
-// Un objet qui vient passe par l'ouverture des murs et entre les obstacles. Son détour ne dépend que de sa
-// place : il est continu, et nul loin de tout.
-void Partie::detourTrip(jeutrip::Objet& o) const
-{
-    const auto m=monde();
-    jeutrip::Detour route{o.x-o.dx,o.y-o.dy};
-    for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-        if(!niveau)continue;
-        for(const auto& g:niveau->Gates){
-            if(g.Holes.IsEmpty())continue;
-            const float milieu=float(origine)+g.Z+.5f*g.Thickness,k=(520.f-std::abs(o.z-milieu))/(420.f-.5f*g.Thickness);
-            if(k<=0.f)continue;
-            const auto h=FRicocheyLevelPack::EffectiveOpening(g.Holes[0],temps(),m);
-            const int forme=FRicocheyLevelPack::OpeningShape(h);
-            const float cibleY=h.Shape=="triangle"?h.Y+.16f*h.Height:h.Y;
-            trip_detour_mur(route,k,forme,h.X,h.Y,cibleY,h.Width,h.Height,
-                            forme?0.f:FRicocheyLevelPack::OpeningCornerRadius(h),h.Rotation);
-        }
-        for(int i=0;i<niveau->Obstacles.Num();++i){
-            if(casse(i,origine!=0.))continue;
-            const auto& b=niveau->Obstacles[i];
-            const float milieu=float(origine)+b.Z+.5f*b.Depth,k=(420.f-std::abs(o.z-milieu))/330.f;
-            if(k<=0.f)continue;
-            const auto c=FRicocheyLevelPack::EffectiveObstacleCenter(b,temps(),m);
-            trip_detour_obstacle(route,k,float(c.X),float(c.Y),b.Width,b.Height);
-        }
-    }
-    o.x+=route.dx-o.dx;o.y+=route.dy-o.dy;o.dx=route.dx;o.dy=route.dy;
+void Partie::detourTrip(jeutrip::Objet& o) const{
+    nav::Detour route{o.x,o.y,o.dx,o.dy};
+    nav::ferro_detour(nav::lire(*this),route,o.z,temps());
+    o.x=route.x;o.y=route.y;o.dx=route.dx;o.dy=route.dy;
 }
 
 // Un obstacle cassé part en morceaux, dans la même matière que lui (dessinés par DessinTrip.hpp).
@@ -379,27 +346,13 @@ void Partie::bordsOuvertureTrip(const FRicocheySimulationState& avant)
 {
     auto& b=Simulation.etatEssai();
     if(avant.bBallStuck||b.bBallStuck||avant.bServiceDiffere||b.bServiceDiffere||avant.Stage!=b.Stage)return;
-    constexpr double dt=FRicocheySimulation::FixedDeltaSeconds;
-    const auto m=monde();
-    const double w=std::max(40.,m.X-BallRadius),h=std::max(40.,m.Y-BallRadius);
-    const double z0=avant.Travel+avant.BallDepth,z1=b.Travel+b.BallDepth;
-    for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-        if(!niveau)continue;
-        for(const auto& g:niveau->Gates){
-            if(g.Holes.IsEmpty())continue;
-            const double face=origine+g.Z-BallRadius,dos=origine+g.Z+std::clamp(g.Thickness,40.f,700.f)+BallRadius;
-            if(z0<=face||z0>=dos||z1<=face||z1>=dos)continue;
-            const cordes::Decoupes trous(g.Holes);
-            traversee::Bord bord{avant.Ball,b.Ball,b.BallVelocity,b.BallSpin,{w,h},
-                                  {float(m.X),float(m.Y)},{float(avant.Tick*dt),float(b.Tick*dt)}};
-            if(traversee::trip_bord(bord,trous.data(),trous.n)){
-                b.Ball=bord.arrivee;
-                b.BallVelocity=bord.vitesse;
-                b.BallSpin=bord.effet;
-                Simulation.RegisterGateHit(false);
-            }
-            return;
-        }
+    nav::Mouvement m{avant.Ball,b.Ball,b.BallVelocity,b.BallSpin,avant.Travel+avant.BallDepth,
+                     b.Travel+b.BallDepth,avant.Tick,b.Tick};
+    if(nav::ferro_bords(nav::lire(*this),m)){
+        b.Ball=m.arrivee;
+        b.BallVelocity=m.vitesse;
+        b.BallSpin=m.effet;
+        Simulation.RegisterGateHit(false);
     }
 }
 

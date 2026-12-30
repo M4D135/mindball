@@ -12,21 +12,9 @@ inline constexpr float positionPorte = 3500.f;
 inline constexpr float epaisseurPorte = 148.f;
 inline constexpr float longueurSecteur = 4210.f;
 
-struct Cible {
-    const char *id,*genre,*forme,*ton,*mode;
-    float position[3],taille[3],mouvement[3];
-    int coups;
-};
-struct Rencontre {
-    const char *nom,*statut,*lumiere,*mur,*sol,*porte,*couverture,*couleur,*item,*bonus;
-    float longueur,teinte,saturation,valeur,z,epaisseur,ravitaillement;
-    int nombre;
-    Cible cibles[4];
-};
 struct Ouverture { float largeur,hauteur; int etat; };
 struct Horloge { int64 debut; float fraction; int active; };
 extern "C" const char* ricochey_boss_nom(int);
-extern "C" Rencontre ricochey_boss(int);
 extern "C" Ouverture ricochey_boss_porte(int,int,float,double,double);
 extern "C" double ricochey_boss_vol(int64,int64,double,double);
 extern "C" Horloge ricochey_boss_temps(int64,int64,int,int);
@@ -41,32 +29,6 @@ inline int requis(const FRicocheyStageData& stage){
     for(const auto& b:stage.Obstacles)if(b.bBreakable)++nombre;
     return nombre;
 }
-inline FRicocheyStageData fabriquer(int variante){
-    const auto r=ricochey_boss(variante);
-    FRicocheyStageData s;
-    s.Name=r.nom;s.Status=r.statut;s.Span=r.longueur;
-    s.Theme.Light=r.lumiere;s.Theme.Saturation=r.saturation;s.Theme.ValueScale=r.valeur;
-    s.Theme.Hue=r.teinte;s.Theme.Wall=r.mur;s.Theme.Floor=r.sol;
-    FRicocheyGateData g;
-    g.Id=r.porte;g.Cover=r.couverture;g.Color=r.couleur;
-    g.Z=r.z;g.Thickness=r.epaisseur;g.bOpaque=true;g.bBreakable=false;
-    s.Gates.Add(g);
-    for(int i=0;i<r.nombre;++i){
-        const auto& c=r.cibles[i];
-        FRicocheyObstacleData b;
-        b.Id=c.id;b.Kind=c.genre;b.Shape=c.forme;b.Color=c.ton;b.Mode=c.mode;
-        b.X=c.position[0];b.Y=c.position[1];b.Z=c.position[2];
-        b.Width=c.taille[0];b.Height=c.taille[1];b.Depth=c.taille[2];
-        b.Amplitude=c.mouvement[0];b.Speed=c.mouvement[1];b.Phase=c.mouvement[2];
-        b.bBreakable=true;b.HitPoints=c.coups;
-        s.Obstacles.Add(b);
-    }
-    FRicocheyPowerUpData item;
-    item.Id=r.item;item.Kind=r.bonus;item.Z=r.ravitaillement;
-    s.PowerUps.Add(item);
-    return s;
-}
-
 inline bool progression(FRicocheyStageData& stage,int detruits,float fraction,
                         FVector2D monde={624.f,480.f}){
     if(!estBoss(stage))return false;

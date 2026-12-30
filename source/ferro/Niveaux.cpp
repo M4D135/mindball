@@ -2,7 +2,10 @@
 #include "RicocheyLevelData.h"
 #include "Cordes.hpp"
 #include "Infini.hpp"
+#include "DemoCronus.hpp"
+#include "LootEnVol.hpp"
 #include <exception>
+#include <cstdlib>
 #include "ObstacleTrip.hpp"
 
 namespace {
@@ -66,9 +69,21 @@ struct FfiRappels {
     void (*arrivee)(void*, const ArriveeVue*);
 };
 
+struct PlanCapsules {
+    const FRicocheyStageData* stage;
+    size_t portes,obstacles,bonus;
+    float longueur;
+    void (*porte)(const FRicocheyStageData*,size_t,float*);
+    void (*bloc)(const FRicocheyStageData*,size_t,float*);
+    BonusVue (*objet)(const FRicocheyStageData*,size_t);
+};
+static_assert(sizeof(PlanCapsules)==64 && offsetof(PlanCapsules,porte)==40);
+extern "C" bool ferro_cloison_demo(const FfiRappels*,void*);
+extern "C" bool ferro_placer(const PlanCapsules&,uint64_t,uint64_t,int,int,const FfiRappels*,void*);
 struct CouleurFerro { float r,g,b,a; };
 extern "C" {
 bool ferro_infini_secteur(uint64_t,uint64_t,bool,const FfiRappels*,void*);
+bool ferro_pack_arcade(int*,bool,const FfiRappels*,void*);
 bool ferro_pack_niveaux_charger(int32, const FfiRappels*, void*);
 bool ferro_pack_niveaux_episode_present(int32);
 int32 ferro_budget_trous(int32);
@@ -204,11 +219,43 @@ void arrivee(void* ctx, const ArriveeVue* Vue) noexcept {
 const FfiRappels rappels{titre,section,porte,trou,obstacle,bonus,aimant,arrivee};
 } // namespace
 
+FRicocheyStageData democronus::secteurCloison(){
+    Episode pack;
+    if(!ferro_cloison_demo(&rappels,&pack)||pack.Num()!=1)std::terminate();
+    return std::move(pack.Stages.front());
+}
+
+void lootvol::placer(FRicocheyStageData& s,uint64_t graine,uint64_t section,Mode mode,int largeur){
+    const PlanCapsules plan{&s,s.Gates.size(),s.Obstacles.size(),s.PowerUps.size(),s.Span,
+        [](const auto* s,size_t i,float* v){const auto& g=s->Gates[i];v[0]=g.Z;v[1]=g.Thickness;},
+        [](const auto* s,size_t i,float* v){
+            const auto& b=s->Obstacles[i];v[0]=b.Z;v[1]=b.Width;v[2]=b.Height;v[3]=b.Depth;
+        },
+        [](const auto* s,size_t i)->BonusVue{
+            const auto& b=s->PowerUps[i];
+            return {{b.Id.data(),b.Id.size()},{b.Kind.data(),b.Kind.size()},b.Z,b.X,b.Y};
+        }};
+    Episode pack;
+    if(!ferro_placer(plan,graine,section,int(mode),largeur,&rappels,&pack)||pack.Num()!=1)std::terminate();
+    s.PowerUps=std::move(pack.Stages.front().PowerUps);
+}
+
 FRicocheyStageData infini::secteur(uint64_t index,uint64_t graine,bool syncope) {
     FRicocheyLevelPack charge;
     if(!ferro_infini_secteur(index,graine,syncope,&rappels,&charge) || charge.Num()!=1)
         std::terminate();
     return std::move(charge.Stages.front());
+}
+
+bool FRicocheyLevelPack::chargerArcade(std::array<int,7>* ancres){
+    bool sansTrame=false;
+#if defined(RICOCHEY_QA) && RICOCHEY_QA
+    sansTrame=std::getenv("RICOCHEY_QA_TRAME_TEMOIN")!=nullptr;
+#endif
+    FRicocheyLevelPack charge;
+    if(!ferro_pack_arcade(ancres?ancres->data():nullptr,sansTrame,&rappels,&charge))return false;
+    *this=std::move(charge);
+    return true;
 }
 
 bool FRicocheyLevelPack::LoadBundledEpisode(int32 numero) {
@@ -300,28 +347,18 @@ float FRicocheyLevelPack::OpeningCornerRadius(const FRicocheyHoleData& h) {
 
 
 namespace cordes {
-extern "C" bool trip_corde(const Corde&,const Trou*,std::size_t);
-extern "C" bool trip_sortie(const Sortie&,const Trou*,std::size_t);
+Trou lire(const FRicocheyHoleData& h){
+    return {geometrie(h,mouvement(h.Mode)),FRicocheyLevelPack::OpeningShape(h),rectangleArrondi(h.Shape)};
+}
 
 // La géométrie seule circule entre les deux moteurs, même quand
 // plusieurs instants du même mouvement sont examinés.
 Decoupes::Decoupes(const TArray<FRicocheyHoleData>& trous):n(trous.size()){
     if(n>std::size(pile))autres.resize(n);
     auto* donnees=autres.empty()?pile:autres.data();
-    for(std::size_t i=0;i<n;++i){
-        const auto& h=trous[i];
-        donnees[i]={geometrie(h,mouvement(h.Mode)),FRicocheyLevelPack::OpeningShape(h),
-                    rectangleArrondi(h.Shape)};
-    }
+    for(std::size_t i=0;i<n;++i)donnees[i]=lire(trous[i]);
 }
-bool passage(const Corde& c,const TArray<FRicocheyHoleData>& trous){
-    const Decoupes d(trous);
-    return trip_corde(c,d.data(),d.n);
-}
-bool sortie(const Sortie& s,const TArray<FRicocheyHoleData>& trous){
-    const Decoupes d(trous);
-    return trip_sortie(s,d.data(),d.n);
-}
+
 }
 
 FVector2D FRicocheyLevelPack::OpeningPassCenter(const FRicocheyHoleData& h) {

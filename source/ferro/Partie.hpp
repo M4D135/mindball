@@ -304,7 +304,6 @@ private:
     void preparerApercu(bool conserver);
     void ProcessStageProgress(const FRicocheySimulationState& Previous, const FRicocheySimulationState& Current);
     bool BallFitsOpening(const FRicocheyGateData&, const FVector2D&, float, const FVector2D&) const;
-    bool BallHitsObstacle(const FRicocheyObstacleData&, const FVector2D&, float, const FVector2D&) const;
     int prochaineSection() const;
     bool demarrerInfini(uint64 graine,int premiere,int difficulte,bool presentation=false);
     uint64 GraineInfini=0, PositionInfini=0;

@@ -2,6 +2,7 @@
 // ou qu'on le conduise par le pilote pour vérifier la parité avec Metal.
 #pragma once
 #include "../Scene.hpp"
+#include "../VitrailVortex.hpp"
 #include "../Son.hpp"
 #include "../essai/trip/Avertissement.hpp"
 #include "../essai/trip/RelaisSon.hpp"
@@ -98,6 +99,7 @@ struct Boucle {
     using A=ui::Action;
     Partie jeu{ERicocheyBareme::Ferro};
     fx::Effets effets;
+    vitrailvortex::Collecte collecte;
     ui::Etat vue;
     Main main;
     Options options;
@@ -142,7 +144,7 @@ struct Boucle {
             if(!jeu.demarrerTrip())throw std::runtime_error("Impossible de démarrer la partie.");
         }
         jeu.fenetre(largeur,hauteur);
-        main.relacher();effets={};reste=horloge=fin=0;
+        main.relacher();effets={};collecte={};reste=horloge=fin=0;
         vue.mode=int(ERicocheyRunMode::Infinite);
         vue.ecran=E::Jeu;vue.avertissement=avertissement::Absent;
         vue.avance=vue.boost=vue.nouveauRecord=false;
@@ -262,6 +264,7 @@ struct Boucle {
                 jeu.pas(in);horloge+=1./120.;
                 jeutrip::sonner(jeu.jeuTrip());son::pas(jeu,false);
                 const auto c=scene::Scene::paletteNeon(jeu.stage().Theme,vue.palette);
+                collecte.avancer(jeu);
                 effets.pas(jeu,{c.x,c.y,c.z,c.w},vue.confort);
                 if(vue.demoTrip&&jeu.perdu()){accueil();break;}
                 if(jeu.perdu()){vue.ecran=E::Fin;fin=0;main.relacher();}

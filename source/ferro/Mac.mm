@@ -4033,9 +4033,7 @@ struct PorteGPU {
             vitrailvortex::Appui prisme{};
             float doseSas=0.f;
             if(optiqueSas&&collecteVision.dose(effetsVisuels,etat.confort)>.001f){
-                if(partie.ancreVoyage(5))prisme=vitrailvortex::appui(sceneJeu,0.f);
-                else if(partie.suivant()&&partie.ancreVoyage(5,partie.indiceSuivant()))
-                    prisme=vitrailvortex::appui(sceneJeu,partie.stage().Span);
+                prisme=vitrailvortex::appui(partie,sceneJeu);
                 if(prisme.porte)doseSas=collecteVision.dose(effetsVisuels,etat.confort);
             }
             const auto familleSas=doseSas>.001f?vitrailvortex::vision(collecteVision.genre):vitrailvortex::Aucune;
@@ -4659,35 +4657,14 @@ struct PorteGPU {
 #endif
                 }
                 if(prismeFractal){
-                    const float oeil=sceneJeu.vue.oeil.z;
-                    constexpr float distance=720.f;
-                    const float repere=std::floor((oeil+350.f)/distance)*distance;
-                    int groupes=0;
-                    for(int i=0;i<prismefractal::limite/2;++i){
-                        const float z=repere+(i+1)*distance;
-                        // Réserver les colliers des sas et garder les
-                        // veines ancrées au tunnel, pas au pare-brise.
-                        bool sas=false;
-                        for(int j=0;j<int(volumeCapsule.dose.w);++j)
-                            if(std::abs(z-volumeCapsule.sas[j])<205.f)sas=true;
-                        if(sas)continue;
-                        for(float cote:{-1.f,1.f}){
-                            const float x=cote*sceneJeu.vue.monde.x;
-                            const bool paroi=std::any_of(sceneJeu.objets.begin(),sceneJeu.objets.end(),[&](const auto& o){
-                                return int(o.pose.centre.w)==scene::Paroi&&o.pose.taille.x<=5.f&&
-                                    std::abs(o.pose.centre.x-x)<8.f&&
-                                    std::abs(o.pose.centre.z-z)<o.pose.taille.z*.5f;
-                            });
-                            if(!paroi)continue;
-                            const float h=.24f+.19f*std::sin(z*.008f+cote);
-                            const auto p=prismefractal::montage(z,cote,h,sceneJeu.vue,doseCapsule);
-                            if(p.teinte.w<=.001f)continue;
-                            [enc setVertexBuffer:cristauxFractals offset:0 atIndex:0];
-                            [enc setVertexBytes:&p length:sizeof p atIndex:1];
-                            [enc setFragmentBytes:&p length:sizeof p atIndex:1];
-                            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:nbCristauxFractals];
-                            ++groupes;
-                        }
+                    const auto veines=prismefractal::parois(sceneJeu,volumeCapsule.sas,int(volumeCapsule.dose.w),doseCapsule);
+                    const int groupes=veines.n;
+                    for(int i=0;i<groupes;++i){
+                        const auto& p=veines.poses[i];
+                        [enc setVertexBuffer:cristauxFractals offset:0 atIndex:0];
+                        [enc setVertexBytes:&p length:sizeof p atIndex:1];
+                        [enc setFragmentBytes:&p length:sizeof p atIndex:1];
+                        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:nbCristauxFractals];
                     }
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
                     if(test&&images%60==0)printf("FRACTAL : %d veines, %zu triangles chacune.\n",groupes,nbCristauxFractals/3);

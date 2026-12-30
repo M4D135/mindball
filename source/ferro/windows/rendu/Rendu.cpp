@@ -16,6 +16,9 @@
 #include "OptiqueEcran.hpp"
 #include "CockpitMetal.hpp"
 #include "Pulsation.hpp"
+#include "PrismeFractal.hpp"
+#include "TranseConte.hpp"
+#include "VitrailVortex.hpp"
 #include "ReliefPorte.hpp"
 #include "ReliefSolide.hpp"
 #include "essai/trip/DessinTrip.hpp"
@@ -100,6 +103,7 @@ struct Rendu::Interne {
     tripdx::RencontresDX rencontres;
     tripdx::FichiersDX fichiers;
     Forme modeles[scene::Nombre],peaux[scene::Nombre],bloc,pres,loin,ferrures;
+    Forme prismesSas[5],archeConte[2],cristauxFractals;
     std::unordered_map<int,Porte> portesCache;
     scene::Scene sc;
     Partie::VueSasMobile suivi{};
@@ -212,6 +216,9 @@ struct Rendu::Interne {
         }
         modeles[scene::Bloc]=maillage(reliefparoi::cube<Sommet>());
         ferrures=maillage(cockpitmetal::maillage<Sommet>());
+        for(int i=1;i<=4;++i)prismesSas[i]=maillage(vitrailvortex::maillage<Sommet>(vitrailvortex::Famille(i)));
+        for(int i=0;i<2;++i)archeConte[i]=maillage(transeconte::maillage<Sommet>(i!=0));
+        cristauxFractals=maillage(prismefractal::maillage<Sommet>());
         bloc=maillage(jeutrip::blocBiseaute<Sommet>());
         pres=maillage(reliefparoi::maillage<Sommet>(40,160));
         loin=maillage(reliefparoi::maillage<Sommet>(24,96));
@@ -363,7 +370,7 @@ struct Rendu::Interne {
     void peindre(PS* ps,std::initializer_list<Lecture*> vues,UINT n=3){
         ctx->PSSetShaderResources(0,UINT(vues.size()),vues.begin());ctx->PSSetShader(ps,nullptr,0);ctx->Draw(n,0);
     }
-    void couloir(const Partie& jeu,const fx::Effets& effets,const imagetrip::Tampon& t,
+    void couloir(const Partie& jeu,const fx::Effets& effets,const vitrailvortex::Collecte& collecte,const imagetrip::Tampon& t,
                  const VolumeCapsule& vision,bool confort,bool miroir,bool reflets){
         const auto& e=trip::courant();
         auto* surface=utiliser(cle(e.genre,e.variante));
@@ -475,11 +482,36 @@ struct Rendu::Interne {
             rencontres.dessiner(ctx.Get(),sc,jeu,confort,h);
             ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx->VSSetShader(tunnel.Get(),nullptr,0);ctx->OMSetDepthStencilState(verre.Get(),0);
+            ctx->OMSetBlendState(melange.Get(),nullptr,~0u);
+            auto decor=[&](const Forme& forme,const scene::Pose& pose){
+                constante(false,1,pose);constante(true,1,pose);
+                ctx->VSSetShaderResources(0,1,forme.sommets.GetAddressOf());
+                ctx->PSSetShader(surface,nullptr,0);
+                ctx->Draw(forme.n,0);
+            };
+            if(const auto dose=collecte.dose(effets,confort);dose>.001f){
+                const auto prisme=vitrailvortex::appui(jeu,sc);
+                const auto famille=vitrailvortex::vision(collecte.genre);
+                if(prisme.porte)decor(prismesSas[famille],vitrailvortex::montage(prisme,famille,dose));
+            }
+            if(vision.dose.x>.001f){
+                const int variante=fx::Effets::reliefCapsule(effets.capsuleSon,true);
+                if(variante==fx::Effets::Conte){
+                    for(const auto& o:sc.objets)if(o.porte>=0){
+                        const auto& porte=sc.portes[o.porte];
+                        const auto pose=transeconte::montage(o,porte,sc.vue,vision.dose.x);
+                        if(pose.teinte.w>.001f)decor(archeConte[porte.trous[0].Shape=="round"],pose);
+                    }
+                }else if(variante==fx::Effets::Cristaux){
+                    const auto g=prismefractal::parois(sc,vision.sas,int(vision.dose.w),vision.dose.x);
+                    for(int i=0;i<g.n;++i)decor(cristauxFractals,g.poses[i]);
+                }
+            }
             for(auto& o:sc.objets)if(scene::apresRencontres(int(o.pose.centre.w)))tracer(o,surface);
         }
         delier();if(miroir)ctx->GenerateMips(reflet.vue.Get());
     }
-    void afficher(const Partie& jeu,const fx::Effets& effets,int x,int y,const ui::Etat& vue,double horloge,
+    void afficher(const Partie& jeu,const fx::Effets& effets,const vitrailvortex::Collecte& collecte,int x,int y,const ui::Etat& vue,double horloge,
                   const uint8_t* pixels,std::uint64_t revisionHud,bool temoinPlat){
         if(x<2||y<2)return;
         const bool confort=vue.confort,pause=vue.ecran==ui::Ecran::Pause;
@@ -517,8 +549,8 @@ struct Rendu::Interne {
         if(portesCache.size()>64)portesCache.clear();
         const auto vision=volumeCouloir(sc,effets,e,confort);
         const bool reflets=imagetrip::refletSol(e,confort);
-        if(reflets)couloir(jeu,effets,t,vision,confort,true,reflets);
-        couloir(jeu,effets,t,vision,confort,false,reflets);
+        if(reflets)couloir(jeu,effets,collecte,t,vision,confort,true,reflets);
+        couloir(jeu,effets,collecte,t,vision,confort,false,reflets);
         if(aa){
             ctx->ResolveSubresource(monde.texture.Get(),0,couleurMS.texture.Get(),0,hdr);
             // Metal utilise le premier échantillon de profondeur pour les présences et le garde-fou.
@@ -610,8 +642,8 @@ struct Rendu::Interne {
 Rendu::Rendu(HWND fenetre,const fs::path& ressources):moteur(std::make_unique<Interne>(fenetre,ressources)){}
 Rendu::~Rendu()=default;
 void Rendu::capturer(const fs::path& chemin){moteur->photo=chemin;}
-void Rendu::afficher(const Partie& jeu,const fx::Effets& effets,int w,int h,const ui::Etat& vue,double horloge,
+void Rendu::afficher(const Partie& jeu,const fx::Effets& effets,const vitrailvortex::Collecte& collecte,int w,int h,const ui::Etat& vue,double horloge,
                      const uint8_t* hud,std::uint64_t revisionHud,bool temoinPlat){
-    moteur->afficher(jeu,effets,w,h,vue,horloge,hud,revisionHud,temoinPlat);
+    moteur->afficher(jeu,effets,collecte,w,h,vue,horloge,hud,revisionHud,temoinPlat);
 }
 } // namespace tripwin

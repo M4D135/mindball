@@ -202,19 +202,16 @@ void FRicocheySimulation::StepBallPhysics(
         const double r=FRicocheyOriginalArtSpec::BallGameplayRadius;
         const double w=WorldHalfExtents.X-r,h=WorldHalfExtents.Y-r;
         const auto s=State.Travel-State.Speed*FixedDeltaSeconds+BallDepth-DebutVirage;
-        const auto f=pose(s);
-        const auto p=f.monde(Ball.X*w,Ball.Y*h);
-        const auto v=f.droite*(BallVelocity.X*w*lateral)+f.haut*(BallVelocity.Y*h*lateral)+f.avant*BallDepthVelocity;
-        const auto vol=avancer(p,v,FixedDeltaSeconds,.92f*w,.78f*h);
-        const auto suite=abscisse(vol.position);
-        const auto g=pose(suite);
-        const auto q=vol.position-g.centre;
-        Ball=FVector2D(q.dot(g.droite)/w,q.y/h);
-        BallDepth=float(DebutVirage+suite-State.Travel);
-        BallVelocity=FVector2D(vol.vitesse.dot(g.droite)/(w*lateral),vol.vitesse.y/(h*lateral));
-        BallDepthVelocity=float(vol.vitesse.dot(g.avant));
-        BallSpin=FVector2D::ZeroVector;
-        AxesMur=vol.axes;
+        const auto pas=ricochey_virage({Ball.X,Ball.Y,BallVelocity.X,BallVelocity.Y,
+                                        BallSpin.X,BallSpin.Y,BallDepth,BallDepthVelocity},
+                                       s,w,h,FixedDeltaSeconds,DebutVirage,State.Travel);
+        const auto& b=pas.bille;
+        Ball=FVector2D(b.x,b.y);
+        BallDepth=b.profondeur;
+        BallVelocity=FVector2D(b.vx,b.vy);
+        BallDepthVelocity=b.vz;
+        BallSpin=FVector2D(b.sx,b.sy);
+        AxesMur=pas.axes;
         profondeurChoc=BallDepth;
     }else{
 #endif

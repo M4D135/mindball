@@ -57,16 +57,12 @@ struct Sas {
 impl Partie {
     /// Distance de l'œil à la raquette.
     pub fn focale(&self, confort: bool) -> f32 {
-        const DEGRE: f32 = 0.017_453_292;
-        let h = self.monde().y as f32;
-        let base = 2. * (h / 600.).atan() * 1.15 / DEGRE;
-        let vitesse = 4. * borner(self.etat().speed / 1400., 0., 1.) * (1. - self.boost);
-        let angle = if confort {
-            base
-        } else {
-            base + (93. - base) * self.boost + vitesse
-        };
-        h / (borner(angle, 30., 132.) * DEGRE * 0.5).tan()
+        ferro_arcade::fenetre::ferro_focale(
+            self.monde().y as f32,
+            self.etat().speed,
+            self.boost,
+            confort,
+        )
     }
 
     /// L'œil peut-il se tenir en `axe`, à cinq unités près en profondeur ?

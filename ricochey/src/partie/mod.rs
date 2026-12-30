@@ -292,26 +292,25 @@ impl Partie {
     }
     /// Couloir assorti à la fenêtre. Une taille nulle est ignorée.
     pub fn fenetre(&mut self, largeur: f64, hauteur: f64) {
-        if !(largeur > 0. && hauteur > 0.) {
-            return;
+        use ferro_arcade::fenetre::{Taille, ferro_demi_monde};
+        let m = ferro_demi_monde(Taille { largeur, hauteur });
+        if m.largeur > 0. {
+            self.dimensions(V::new(m.largeur, m.hauteur));
         }
-        self.dimensions(if largeur < hauteur {
-            V::new(360., 480.)
-        } else {
-            let rapport = borner((largeur / hauteur) as f32, 1.5, 2.4);
-            V::new((260. * rapport).round().into(), 260.)
-        });
     }
 }
 
 /// Vise un point de la vue, compté depuis son coin supérieur gauche.
 pub fn souris(c: &mut Commandes, x: f64, y: f64, largeur: f64, hauteur: f64) {
-    if !(largeur > 0. && hauteur > 0. && x.is_finite() && y.is_finite()) {
-        return;
+    use ferro_arcade::fenetre::{Origine, Taille, ferro_viser};
+    if ferro_viser(
+        Taille { largeur, hauteur },
+        Origine { x, y },
+        &mut c.x,
+        &mut c.y,
+    ) {
+        c.absolue = true;
     }
-    c.absolue = true;
-    c.x = borner(x / largeur * 2. - 1., -1., 1.) as f32;
-    c.y = borner(1. - y / hauteur * 2., -1., 1.) as f32;
 }
 
 #[cfg(test)]

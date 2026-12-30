@@ -3638,8 +3638,15 @@ struct PorteGPU {
             }
         }
         if(etat.ecran==E::Victoire||etat.ecran==E::Fin){
-            effetsVisuels.avancer(float(dt),etat.confort);
-            menu.tempsEffets(float(dt));
+            // Une photo de fin ne doit pas faire vieillir les effets figés
+            // selon le temps réel écoulé depuis la photo précédente.
+#ifdef RICOCHEY_TRIP
+            if(!imagetrip::vuePose())
+#endif
+            {
+                effetsVisuels.avancer(float(dt),etat.confort);
+                menu.tempsEffets(float(dt));
+            }
 #ifdef RICOCHEY_TRIP
             fonduFinTrip=std::min(1.f,fonduFinTrip+float(test?1./60.:dt)/.3f);
 #endif

@@ -62,6 +62,18 @@ def capturer(args):
     return serie(args.jeu, args.sortie, POSES, args.largeur, args.hauteur, 110)
 
 
+def ordre(args):
+    # Le panneau de fin ne doit ni animer les effets figés ni changer
+    # l'atterrissage suivant selon le temps réel de rendu du GPU.
+    arrivee = 'dub:pose:0.4+dprisme+w2+v1'
+    serie(args.jeu, args.sortie, (arrivee, 'matin:0.9+s4+n8_3', arrivee), 1280, 720, 110)
+    avant, _, apres = sorted(args.sortie.glob('*.png'))
+    if avant.read_bytes() != apres.read_bytes():
+        raise ValueError('Le panneau de fin modifie la pose suivante.')
+    print('Arrivée Dub identique avant et après le panneau de fin.')
+    return 0
+
+
 FORMATS = ((500, 400), (700, 1000), (1501, 733), (1710, 1107), (1107, 1710))
 
 
@@ -117,6 +129,10 @@ if __name__ == '__main__':
     c.add_argument('--largeur', type=int, default=1280)
     c.add_argument('--hauteur', type=int, default=720)
     c.set_defaults(executer=capturer)
+    o = commandes.add_parser('ordre', help="Vérifier que la fin ne modifie pas la pose suivante.")
+    o.add_argument('jeu', type=Path)
+    o.add_argument('sortie', type=Path)
+    o.set_defaults(executer=ordre)
     f = commandes.add_parser('formats', help=f'Contrôler le cadre et la profondeur sur {len(FORMATS)} formats.')
     f.add_argument('jeu', type=Path, help='Mindball.app ou Mindball.exe')
     f.add_argument('sortie', type=Path)

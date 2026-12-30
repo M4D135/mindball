@@ -7,7 +7,7 @@
 mod cockpit;
 mod pages;
 mod pieces;
-pub mod quartz;
+pub use ricochey::quartz;
 pub mod toile;
 pub mod verre;
 mod vol;

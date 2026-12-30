@@ -1205,7 +1205,7 @@ impl<S: Systeme> Application<S> {
                 let (w, h) = self.taille.get();
                 let vision = effets.dose_capsule(confort) > 0.001;
                 let mut plan = self.realisateur.borrow_mut();
-                plan.pas(&jeu, true, confort, w.into(), h.into(), vision);
+                plan.pas(&*jeu, true, confort, w.into(), h.into(), vision);
             }
             let turbo = entree.turbo && turbo_actif(&jeu);
             let cibles = if jeu.arcade() {

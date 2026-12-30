@@ -1,9 +1,5 @@
 #pragma once
 // Adaptateur des hôtes Mac et Windows. Moteur et partitions dans ferro_arcade::ambiance.
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdint>
 namespace tripson {
 struct Stereo { float g=0, d=0; };
 struct Commandes;
@@ -14,8 +10,6 @@ Paire ferro_son_creer();
 void ferro_son_detruire(Paire);
 void ferro_son_remettre(Commandes*, Sortie*);
 void ferro_son_pas(Sortie*, int, int, int, const Stereo*, float*, Stereo*);
-int ferro_son_racine(int);
-float ferro_instrument_hz(float);
 void ferro_son_etat(Commandes*, int, float, bool, float, bool, bool, int);
 void ferro_son_coup(Commandes*, int, float, float, float, bool);
 void ferro_son_rate(Commandes*, int, float);
@@ -38,9 +32,6 @@ bool ferro_son_occupe(Sortie*);
 float ferro_son_fond(Sortie*);
 void ferro_son_vider(Sortie*);
 }
-inline constexpr float kFe=48000.f, kTau=6.283185307179586f;
-inline float hz(float demiTons){ return ferro_instrument_hz(demiTons); }
-inline constexpr struct Racines { int operator[](int i) const { return ferro_son_racine(i); } } kRacine{};
 class Moteur {
     const Paire p=ferro_son_creer();
 public:

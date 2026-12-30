@@ -7,7 +7,7 @@
 mod cockpit;
 mod pages;
 mod pieces;
-pub use ricochey::quartz;
+pub use ferro_arcade::quartz;
 pub mod toile;
 pub mod verre;
 mod vol;

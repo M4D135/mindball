@@ -5,8 +5,6 @@ pub use ferro_arcade::{
 };
 #[cfg(target_os = "macos")]
 mod metal;
-#[cfg(target_os = "macos")]
-pub use ferro_arcade::quartz;
 pub mod paroi;
 
 /// Vue empruntée du code généré, valide jusqu'à la fin du processus.

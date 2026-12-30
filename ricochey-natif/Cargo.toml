@@ -29,6 +29,7 @@ ferro = { path = "../ferro" }
 ferro-rendu = { path = "../rendu" }
 ferro-nuanceurs = { path = "../nuanceurs" }
 [target.'cfg(target_os = "macos")'.dependencies]
+ferro-arcade = { path = "../arcade", features = ["quartz"] }
 block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = [

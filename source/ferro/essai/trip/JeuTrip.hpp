@@ -74,9 +74,7 @@ inline constexpr float kOuvreEn = .45f, kOuvrePres = 380.f, kFranchit = 1250.f; 
 inline constexpr float kRayonAnneau = 162.f, kPriseAnneau = 128.f; // cm : son rayon ; du centre de la vitre au sien, au plus, sur chaque axe
 inline constexpr float kEcartMurAnneau = 330.f; // cm entre le mur et un anneau
 inline constexpr int kGuirlande = 4;
-inline constexpr float kAnneauPart = .35f;   // s : pris, il s'ouvre et se défait
 inline constexpr float kMursReviennent = 1.1f; // s : à l'atterrissage, les murs se referment autour de leurs ouvertures
-inline constexpr float kVieEclat = 1.05f;     // s : les morceaux d'un obstacle cassé
 inline constexpr float kTenueDepart = 3.f;   // s : la première boule attend sur la vitre, et lui avec elle
 inline constexpr float kTenue = .9f;         // s : les suivantes
 inline constexpr float kVitesseObjet = 560.f;// cm/s : l'objet vient à lui, toujours à la même allure, qu'il coure ou non
@@ -84,28 +82,7 @@ inline constexpr float kRayonObjet = 40.f;   // cm : ce que la vitre doit couvri
 inline constexpr float kPauseService = .18f; // s avant le service après un sommet
 inline constexpr float kReculFin = 7000.f;   // cm : couloir vide remis derrière le joueur pour la fin
 inline constexpr float kOuverture = 5.f;     // à l'envol, chaque ouverture grandit jusqu'à dégager tout le couloir
-inline constexpr float kPassageMonte = .12f, kPassageTombe = .55f; // s : un mur s'ouvre, son bord s'éclaire une fois, puis s'éteint
-// une vitre jumelle vient et s'en va en fondu court. Elle renvoie dès qu'elle
-// existe et cesse dès que la règle l'ôte : on ne doit pas la voir sans qu'elle renvoie.
-inline constexpr float kLisereJumelle = .5f; // liseré d'une jumelle, en part de celui de la vraie vitre
-inline constexpr float kClarteJumelle = .25f;// sa clarté, en part de celle de la vraie
-// Voir effets.rs pour les durées des fondus et les seuils de vitesse.
-// Une vitre qui file pâlit, comme tout ce qui bouge trop vite pour l'œil, et revient dès qu'elle ralentit : son cadre clair qui
-// balaie l'image faisait à lui seul deux à trois éclairs par seconde, plus avec quatre vitres (outils/eclairs.sh). Immobile, rien ne change.
-// Ce qui reste alors de sa lumière (cadre, verre) et de la matière du cadre, propre à chaque mode. Normal : on ne perd jamais sa
-// raquette des yeux, même si un film repasse au-dessus de trois éclairs par seconde (décision de la direction). Confort : elle s'efface presque.
-struct VitreVive { float cadre, verre, matiere; };
-inline constexpr VitreVive kVive{.60f, .50f, .90f}, kViveConfort{.15f, .20f, .40f};
-// Un cadre clair qui balaie un couloir sombre compte pour un éclair à chaque passage (outils/eclairs.hpp). Au-delà de
-// cette part de « vive » (5 m/s), sa lumière ne dépasse plus que de kEcartVif celle de ce qu'il recouvre : on le voit
-// toujours, il ne balaie plus.
-inline constexpr float kLancee = .70f, kEcartVif = .12f;
-// En Enfer, dès que le joueur avance, arches et plis des murs passent devant l'œil : clair, sombre, clair, plus de trois
-// fois par seconde. Entre ces deux allures (cm/s) la lanterne quitte ce qui est tout près de l'œil (Enfer.metal, enferPres).
-// À l'arrêt, rien ne change.
-inline constexpr float kJumelleVive = .10f, kJumelleViveOpaque = .3f; // les vitres jumelles, dans les deux modes : lumière, matière
-inline constexpr float kJumelleConfort = .5f;                         // Confort : jumelles toujours à demi transparentes
-inline constexpr float kVerreJumelle = .12f; // son verre : presque invisible, la boule passe devant tout
+// Les couleurs, les opacités et le fondu des vitres sont dans ferro_arcade::decor.
 
 struct Objet {
     trip::Genre genre = trip::Genre::Aucun; // Aucun : place libre
@@ -282,13 +259,6 @@ extern "C" {
 inline bool murOuvert(const Etat& t, std::uint64_t cle) {
     for (const auto& mu : t.murs) if (mu.cle == cle) return true;
     return false;
-}
-
-// Ce que montre le bord d'un mur qui s'ouvre, 0 à 1.
-inline float eclatPassage(const Etat& t) {
-    if (t.passage < 0) return 0.f;
-    const float k = t.passage < kPassageMonte ? t.passage / kPassageMonte : std::max(0.f, 1.f - (t.passage - kPassageMonte) / kPassageTombe);
-    return k * k * (3.f - 2.f * k);
 }
 
 // Touches 1, 2 et 3 : cet objet, seul, tout de suite.

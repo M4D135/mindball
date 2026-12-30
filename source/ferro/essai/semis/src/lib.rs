@@ -19,7 +19,7 @@ pub mod image_trip;
 pub mod interface;
 pub mod journal;
 pub mod livre;
-mod loge;
+pub use ferro_arcade::decor::loge;
 pub mod matiere;
 pub use ferro_arcade::miroir;
 pub use ferro_arcade::multiples;

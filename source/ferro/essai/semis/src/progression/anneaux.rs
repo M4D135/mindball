@@ -5,7 +5,8 @@ use super::{
 };
 
 const DUREE_RUEE: f32 = 1.12;
-const RAYON_ANNEAU: f32 = 162.0;
+pub use ferro_arcade::passages::anneaux::Anneau;
+use ferro_arcade::passages::anneaux::{ANNEAU_PART, RAYON_ANNEAU};
 const PRISE_ANNEAU: f32 = 128.0;
 const LOIN_ANNEAU: f32 = 2600.0;
 const SUITE_ANNEAU: f32 = 2650.0;
@@ -13,35 +14,8 @@ const ELAN_ANNEAU: f32 = 0.10;
 const GUIRLANDE_MAX: i32 = 4;
 const PAUSE_ANNEAU: f32 = 8.4;
 const PAUSE_ANNEAU_PLUS: f32 = 3.5;
-const ANNEAU_PART: f32 = 0.35;
 const DELAI_REPORT: f32 = 0.25;
 const GRAINE_TIRAGE: u32 = 2463534242;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Anneau {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-    pub age: f32,
-    pub pris: f32,
-    pub la: bool,
-    pub passe: bool,
-}
-
-impl Default for Anneau {
-    fn default() -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-            age: 0.0,
-            pris: -1.0,
-            la: false,
-            passe: false,
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Default)]

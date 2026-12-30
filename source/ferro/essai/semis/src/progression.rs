@@ -46,7 +46,7 @@ const TABLEAUX: [i32; 4] = [1, 4, 4, 3];
 pub(crate) const VITESSE_ONDE: f32 = 3500.0;
 pub(crate) const PORTEE: f32 = 9000.0;
 const REPOS: f32 = 0.75;
-pub(crate) const FRONTS: usize = 4;
+pub(crate) use ferro_arcade::decor::tampon::FRONTS;
 pub(crate) const CHEZ_LUI: f32 = 0.30;
 const DUREE_CHEZ_LUI: f32 = 3.6;
 const DUREE_SORTIE: f32 = 3.5;

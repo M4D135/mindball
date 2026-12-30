@@ -17,6 +17,8 @@
 #include "CockpitMetal.hpp"
 #include "Pulsation.hpp"
 #include "PrismeFractal.hpp"
+#include "OeilSas.hpp"
+#include "RamureSas.hpp"
 #include "TranseConte.hpp"
 #include "VitrailVortex.hpp"
 #include "ReliefPorte.hpp"
@@ -494,6 +496,10 @@ struct Rendu::Interne {
                 const auto famille=vitrailvortex::vision(collecte.genre);
                 if(prisme.porte)decor(prismesSas[famille],vitrailvortex::montage(prisme,famille,dose));
             }
+            const auto oeil=oeilsas::construire(sc,effets,confort);
+            for(size_t i=0;i<oeil.nombre;++i)decor(modeles[scene::Bloc],oeil.traits[i]);
+            const auto ramure=ramuresas::construire(sc,effets,confort);
+            for(size_t i=0;i<ramure.nombre;++i)decor(modeles[scene::Bloc],ramure.poses[i]);
             if(vision.dose.x>.001f){
                 const int variante=fx::Effets::reliefCapsule(effets.capsuleSon,true);
                 if(variante==fx::Effets::Conte){

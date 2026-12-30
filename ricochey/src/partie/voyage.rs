@@ -1,63 +1,12 @@
 //! Voyage : une heure de couloir, sept salles, trois rencontres et les cent
 //! cinquante sections des épisodes, avec ses points de reprise.
 use super::{Partie, epaisseur};
-use crate::cloison::{self, SECTION_PRISME};
-use crate::niveaux::PackNiveaux;
+use crate::cloison;
+
 use crate::reprise::{Point, Reprise, SECTIONS};
-use crate::types::{Bonus, Section};
-use crate::{boss, depot, loot, trame, voyage};
 
-/// Une heure à la vitesse normale, sans turbo ni arrêt.
-const LONGUEUR: f64 = 60. * 60. * 500.;
-const PAR_CHAPITRE: usize = 25;
+use crate::{boss, depot, loot, voyage};
 
-/// Contracte les espacements en profondeur. La géométrie des ouvertures ne
-/// change ni de taille ni de place dans le plan.
-fn contracter(s: &mut Section, k: f32) {
-    s.longueur *= k;
-    for g in &mut s.portes {
-        g.z *= k;
-        g.epaisseur *= k;
-    }
-    for o in &mut s.obstacles {
-        o.z *= k;
-        o.profondeur *= k;
-    }
-    for b in &mut s.bonus {
-        b.z *= k;
-    }
-    for a in &mut s.aimants {
-        a.z *= k;
-        a.portee *= k;
-    }
-    for f in &mut s.arrivees {
-        f.z *= k;
-    }
-}
-/// Rendez-vous ajoutés à deux sections d'épisode.
-fn rendez_vous(s: &mut Section, chapitre: usize, i: usize, k: f32) {
-    if (chapitre, i) == (0, 4) {
-        s.bonus.push(Bonus {
-            id: "capsule-ganja-respiration".into(),
-            genre: "ganja".into(),
-            x: 112.,
-            y: -63.,
-            z: 7020.,
-        });
-    }
-    // Paire hors de l'axe, assez tôt pour vivre les dix secondes de vision.
-    if (chapitre, i) == (2, 20) {
-        for (genre, x) in [("realite-rouge", -208.), ("realite-bleue", 208.)] {
-            s.bonus.push(Bonus {
-                id: genre.into(),
-                genre: genre.into(),
-                x,
-                y: -34.,
-                z: 960. * k,
-            });
-        }
-    }
-}
 fn sans_trame() -> bool {
     #[cfg(any(test, feature = "essais"))]
     return std::env::var_os("RICOCHEY_QA_TRAME_TEMOIN").is_some();
@@ -71,56 +20,10 @@ impl Partie {
         if !self.demarrer_arcade() {
             return false;
         }
-        let salles = std::mem::take(&mut self.decor.pack.sections);
-        let mut episodes = Vec::with_capacity(3);
-        let mut brut = 0.;
-        for numero in 1..=3 {
-            let Some(e) = PackNiveaux::charger(numero).filter(|e| e.nombre() == 50) else {
-                return false;
-            };
-            brut += f64::from(e.longueur_totale());
-            episodes.push(e);
-        }
-        let rencontres = [0, 1, 2].map(boss::section);
-        let ajouts = salles.iter().chain(&rencontres);
-        let ancre = ajouts.fold(0., |t, s| t + f64::from(s.longueur));
-        let echelle = ((LONGUEUR - ancre) / brut) as f32;
-
-        let mut etapes = episodes.into_iter().flat_map(|e| e.sections);
-        let mut rencontres = rencontres.into_iter();
-        let suite = &mut self.decor.pack.sections;
-        let mut total = 0.;
-        let mut poser = |suite: &mut Vec<Section>, s: Section| {
-            total += f64::from(s.longueur);
-            suite.push(s);
+        let Some(ancres) = ferro_arcade::salles::voyage(&mut self.decor.pack, sans_trame()) else {
+            return false;
         };
-        for (c, salle) in salles.into_iter().enumerate() {
-            self.ancres[c] = suite.len() as i32;
-            poser(suite, salle);
-            if c == 6 {
-                break;
-            }
-            for (i, mut s) in etapes.by_ref().take(PAR_CHAPITRE).enumerate() {
-                contracter(&mut s, echelle);
-                rendez_vous(&mut s, c, i, echelle);
-                if suite.len() == SECTION_PRISME {
-                    cloison::ajouter_prisme(&mut s);
-                }
-                if !sans_trame() {
-                    trame::adapter(&mut s, suite.len());
-                }
-                poser(suite, s);
-            }
-            if c % 2 == 1
-                && let Some(s) = rencontres.next()
-            {
-                poser(suite, s);
-            }
-        }
-        if let Some(derniere) = suite.last_mut() {
-            derniere.longueur += (LONGUEUR - total) as f32;
-        }
-        self.decor.pack.titre = "Voyage Prisme".into();
+        self.ancres = ancres;
         self.voyage_long = true;
         let debut = debut.clamp(0, 6) as usize;
         if debut > 0 {

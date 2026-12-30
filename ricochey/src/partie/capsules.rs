@@ -1,10 +1,9 @@
 //! Prise des capsules en vol par la bille, puis par la raquette.
-use super::{GenreContact, Partie, R, navigation::Trajet, vers_monde};
-use crate::loot::{self, P, RAYON_OBJET};
-use crate::nombres::max_std;
+use super::{GenreContact, Partie, navigation::Trajet};
+use crate::loot::P;
 use crate::simulation::{Etat, genre};
-use crate::types::gabarit::EPAISSEUR_RAQUETTE;
-use crate::types::{Bonus, V};
+use crate::types::Bonus;
+use ferro_arcade::collecte::{Prise, Segment};
 
 fn lieu(b: &Bonus) -> P {
     P {
@@ -14,15 +13,6 @@ fn lieu(b: &Bonus) -> P {
     }
 }
 
-struct Prise {
-    /// Part du pas où la capsule est touchée.
-    contact: f64,
-    index: Option<usize>,
-    /// Pour le journal d'atelier.
-    #[cfg_attr(not(any(test, feature = "essais")), expect(dead_code))]
-    raquette: bool,
-}
-
 impl Partie {
     /// `pre` est l'état du pas avant la résolution des chocs.
     pub(super) fn collecter_en_vol(&mut self, avant: &Etat, pre: &Etat, raquette: bool) {
@@ -30,11 +20,7 @@ impl Partie {
         if avant.stage != apres.stage || avant.lives != apres.lives {
             return;
         }
-        let mut prise = Prise {
-            contact: 2.,
-            index: None,
-            raquette: false,
-        };
+        let mut prise = Prise::default();
         // Aucune corde ne relie l'entrée et la sortie d'un rebond, ni un
         // service à la position précédente.
         let rompue = |g: u8| {
@@ -67,9 +53,32 @@ impl Partie {
             && pre.travel == apres.travel
             && avant.paddle_bonus_scale == apres.paddle_bonus_scale
         {
-            self.balayer_raquette(&mut prise, avant);
+            let s = Segment {
+                a: avant.paddle.into(),
+                z0: avant.travel,
+                b: apres.paddle.into(),
+                z1: apres.travel,
+            };
+            prise.raquette(
+                self.monde(),
+                s,
+                self.demi_raquette().into(),
+                self.capsules_libres(),
+                |s, debut, fin| {
+                    self.decor.champ_libre(
+                        apres.tick,
+                        Trajet {
+                            collee: true,
+                            stricte: true,
+                            debut,
+                            fin,
+                            ..Trajet::new(s.a, s.z0, s.b, s.z1)
+                        },
+                    )
+                },
+            );
         }
-        if let Some(i) = prise.index {
+        if let Ok(i) = usize::try_from(prise.index) {
             self.simulation.ramasser(i as i32);
             #[cfg(any(test, feature = "essais"))]
             self.journaliser(i, prise.contact, prise.raquette);
@@ -77,11 +86,13 @@ impl Partie {
     }
 
     /// Capsules encore à prendre. Un Multi attend qu'une bille soit en jeu.
-    fn capsules_libres(&self) -> impl Iterator<Item = (usize, &Bonus)> {
+    fn capsules_libres(&self) -> impl Iterator<Item = (usize, P)> {
         let e = self.etat();
         let sans_bille = e.service_differe || e.ball_stuck;
         let toutes = self.section().bonus.iter().enumerate();
-        toutes.filter(move |(i, b)| !(self.pris(*i as i32) || sans_bille && b.genre == "multi"))
+        toutes
+            .filter(move |(i, b)| !(self.pris(*i as i32) || sans_bille && b.genre == "multi"))
+            .map(|(i, b)| (i, lieu(b)))
     }
 
     fn balayer(
@@ -91,70 +102,12 @@ impl Partie {
         (a, za): ([f64; 2], f32),
         (b, zb): ([f64; 2], f32),
     ) {
-        let point = |p: [f64; 2], z: f64| {
-            let V { x, y } = vers_monde(self.monde(), p, R);
-            P { x, y, z }
+        let s = Segment {
+            a: a.into(),
+            z0: avant.travel + f64::from(za),
+            b: b.into(),
+            z1: self.etat().travel + f64::from(zb),
         };
-        let debut = point(a, avant.travel + f64::from(za));
-        let fin = point(b, self.etat().travel + f64::from(zb));
-        for (i, v) in self.capsules_libres() {
-            let t = loot::premier_contact(debut, fin, lieu(v), R + RAYON_OBJET);
-            if t < prise.contact {
-                prise.contact = t;
-                prise.index = Some(i);
-            }
-        }
-    }
-
-    fn balayer_raquette(&self, prise: &mut Prise, avant: &Etat) {
-        let m = self.monde();
-        let apres = self.etat();
-        let demi = f64::from(self.demi_raquette());
-        let epaisseur = f64::from(EPAISSEUR_RAQUETTE);
-        let cadre = P {
-            x: demi,
-            y: demi,
-            z: epaisseur * 0.5,
-        };
-        let centre = |e: &Etat| {
-            let V { x, y } = vers_monde(m, e.paddle, demi);
-            let z = e.travel + epaisseur;
-            P { x, y, z }
-        };
-        let normaliser = |p: P| V::new(p.x / max_std(40., m.x - R), -p.y / max_std(40., m.y - R));
-        let (depuis, vers) = (centre(avant), centre(apres));
-        for (i, v) in self.capsules_libres() {
-            let cible = lieu(v);
-            let t = loot::contact_raquette(depuis, vers, cible, cadre);
-            // À égalité, la bille puis la première capsule gardent la prise.
-            let plus_tot = t < prise.contact;
-            if !plus_tot {
-                continue;
-            }
-            let cc = loot::position(depuis, vers, t);
-            let contact = loot::proche(cc, cible, cadre);
-            let depart = P {
-                x: depuis.x + contact.x - cc.x,
-                y: depuis.y + contact.y - cc.y,
-                z: depuis.z + contact.z - cc.z,
-            };
-            let libre = |a: P, b: P, debut: f64| {
-                let trajet = Trajet {
-                    collee: true,
-                    stricte: true,
-                    debut,
-                    fin: t,
-                    ..Trajet::new(normaliser(a), a.z, normaliser(b), b.z)
-                };
-                self.decor.champ_libre(apres.tick, trajet)
-            };
-            if libre(depart, contact, 0.) && libre(contact, cible, t) {
-                *prise = Prise {
-                    contact: t,
-                    index: Some(i),
-                    raquette: true,
-                };
-            }
-        }
+        prise.bille(self.monde(), s, self.capsules_libres());
     }
 }

@@ -4,7 +4,12 @@
 #include "Portes.hpp"
 #endif
 #include "RicocheyOriginalArtSpec.h"
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+#include <vector>
 
 namespace fx {
 struct alignas(16) V {
@@ -25,27 +30,65 @@ void ferro_impact_dalle(V&,const portes::Sommet*,size_t);
 #endif
 }
 struct Etincelle {V p,v,c;float reste=0,duree=1,taille=0;};
-struct Effets {
+struct Front {V origine{};float age=1.f;};
+
+// Base Rust : champs contigus, aucune #ifdef de disposition, vagueVitre toujours présent.
+struct FxPartage {
+    enum Motif { Prisme=0, Rangee=1, Orbites=2, Courant=3 };
+    enum Relief { Optique=0, Conte=8, Cassure=16, Caustique=24, Cristaux=32, Dub=40, Voute=48, Damier=56 };
+    struct Capsule { V couleur, vision; float radio; int motif; bool capsule; };
     static constexpr unsigned Max=96;
+    static constexpr float dureeImpact=.42f, attenteImpact=.56f, monteeImpact=.075f;
     std::array<Etincelle,Max> elements{};
     Lumiere impact{};
-    struct Front {V origine{};float age=1.f;};
     std::array<Front,2> fronts{};
-#ifdef RICOCHEY_TRIP
     Front vagueVitre{};
-#endif
-    std::vector<Fissure> fissures;
-    FVector2D dernierePerte{};
-    int vies=-1;
-    // La lumière locale a un fondu et un intervalle entre deux départs.
-    static constexpr float dureeImpact=.42f, attenteImpact=.56f, monteeImpact=.075f;
     float ageImpact=attenteImpact,danger=0,passage=0,victoire=0,prise=0,force=0;
     int qualite=0,ancien=-1;
     float spanAncien=0;
     unsigned curseur=0;
     unsigned generation=0;
-    enum Motif { Prisme=0, Rangee=1, Orbites=2, Courant=3 };
-    struct Capsule {V couleur,vision;float radio;int motif;bool capsule;};
+    float arcade=0,quantiteRadio=0,dureeVision=0;
+    bool visionRamassee=false;
+    ERicocheyPowerUpKind capsuleSon=ERicocheyPowerUpKind::Other;
+    int motif=Prisme;
+    V couleurArcade{},signatureVision{};
+    unsigned bonusVisuels=0;
+};
+using Capsule = FxPartage::Capsule;
+}
+extern "C" {
+void ferro_fx_commencer_vision(fx::FxPartage*,uint8_t,bool);
+void ferro_fx_bonus(fx::FxPartage*,uint8_t);
+bool ferro_fx_capsule_active(const fx::FxPartage*);
+void ferro_fx_accent_arcade(fx::FxPartage*,uint8_t);
+float ferro_fx_dose_capsule(const fx::FxPartage*,bool);
+float ferro_fx_deformation_son(const fx::FxPartage*,bool);
+float ferro_fx_dose_vision(const fx::FxPartage*);
+void ferro_fx_intensite_arcade(const fx::FxPartage*,float,bool,fx::V*);
+void ferro_fx_avancer(fx::FxPartage*,float,bool);
+float ferro_fx_flash(float,float,bool);
+unsigned ferro_fx_nombre(const fx::FxPartage*);
+void ferro_fx_lancer(fx::FxPartage*,const fx::V*,const fx::V*,int,float,uint32_t,bool);
+bool ferro_fx_amorcer_onde(fx::FxPartage*,const fx::V*);
+void ferro_fx_onde(const fx::FxPartage*,bool,int,fx::V*);
+void ferro_fx_contact(fx::FxPartage*,const fx::V*,const fx::V*,int,float,uint32_t,bool);
+void ferro_fx_lumiere(const fx::FxPartage*,bool,fx::Lumiere*);
+void ferro_fx_teinte_palette(const fx::FxPartage*,const fx::V*,fx::V*);
+void ferro_fx_profil_capsule(uint8_t,fx::Capsule*);
+float ferro_fx_duree_audio(uint8_t);
+float ferro_fx_duree_capsule(uint8_t);
+int ferro_fx_relief_capsule(uint8_t,bool);
+bool ferro_fx_vision_sculptee(uint8_t);
+int ferro_fx_variante_optique(uint8_t);
+float ferro_fx_lisse(float);
+}
+namespace fx {
+struct Effets : FxPartage {
+    using Front=fx::Front;
+    std::vector<Fissure> fissures;
+    FVector2D dernierePerte{};
+    int vies=-1;
     static ERicocheyPowerUpKind typeCapsule(const FString& k){
         using B=ERicocheyPowerUpKind;
         if(k.Equals("life",ESearchCase::IgnoreCase))return B::Life;if(k.Equals("bigger",ESearchCase::IgnoreCase))return B::Bigger;if(k.Equals("smaller",ESearchCase::IgnoreCase))return B::Smaller;
@@ -57,140 +100,26 @@ struct Effets {
         if(k.Equals("realite-bleue",ESearchCase::IgnoreCase))return B::RealiteBleue;
         return B::Other;
     }
-    static Capsule profilCapsule(ERicocheyPowerUpKind k){
-        // optique : réfraction radiale signée, torsion, dispersion, fréquence
-        // spatiale. radio : mélange temporaire du son, jamais son volume.
-        constexpr Capsule profils[]={
-            {{.35f,1,.35f,1},{ .35f, .31f,.36f,16.f},.29f,Prisme,false},   // vie : respiration
-            {{.11f,.81f,1,1},{ .96f, .20f,.60f,11.f},.33f,Prisme,true},    // agrandissement
-            {{1,.51f,.23f,1},{-.79f, .27f,.48f,22.f},0,Prisme,false},   // contraction
-            {{1,.79f,.14f,1},{ .22f, .09f,.84f,34.f},0,Rangee,false},   // x2
-            {{.13f,1,.73f,1},{ .54f, .48f,.25f,19.f},0,Prisme,false},   // verre vert
-            {{.59f,.44f,.91f,1},{ .32f, .82f,.61f,12.f},.43f,Courant,false},// brume radio
-            {{.96f,.25f,.53f,1},{ .62f,-.65f,.34f,14.f},.27f,Orbites,true},// étirement
-            {{.24f,.57f,1,1},{ .28f,-.29f,.26f, 8.f},.34f,Courant,false},// traînée
-            {{1,.30f,.16f,1},{ .79f, .80f,.93f,31.f},.27f,Courant,true},// accélération
-            {{.19f,1,.60f,1},{ .42f, .15f,1.f,40.f},.31f,Rangee,true}, // coupe
-            {{.55f,.24f,1,1},{ .53f, .88f,.89f,26.f},.36f,Orbites,true},   // multibille
-            {{.35f,.90f,1,1},{-.33f,-.86f,.74f,29.f},.21f,Orbites,false},// jumeau
-            {{1,.19f,.67f,1},{ .39f, .60f,.70f,17.f},0,Prisme,true},
-            {{.43f,.98f,.30f,1},{ .34f,-.35f,.31f,8.f},.34f,Courant,true},// Ganja : traînée verte, dub
-            {{1.f,.17f,.09f,1},{-.21f,.31f,.29f,13.f},.32f,Rangee,true}, // Rouge : prismes plissés
-            {{.09f,.57f,1.f,1},{ .53f,.12f,.18f,9.f},.32f,Orbites,true}  // Bleu : caustique ample
-        };
-        const unsigned i=unsigned(k);
-        return profils[i<std::size(profils)?i:std::size(profils)-1];
-    }
-    enum Relief { Optique=0, Conte=8, Cassure=16, Caustique=24, Cristaux=32, Dub=40, Voute=48, Damier=56 };
-    static constexpr Relief reliefCapsule(ERicocheyPowerUpKind genre,bool fortunes=true){
-        using B=ERicocheyPowerUpKind;
-        switch(genre){
-            case B::Life: return fortunes?Conte:Optique;
-            case B::Multi: return fortunes?Cristaux:Optique;
-            case B::Bigger: return fortunes?Dub:Optique;
-            case B::Shield: return fortunes?Voute:Optique;
-            case B::X2: return fortunes?Damier:Optique;
-            case B::Glue: return Conte;
-            case B::Fog: return Cristaux;
-            case B::Ganja: return Dub;
-            case B::RealiteRouge: return Cassure;
-            case B::RealiteBleue: return Caustique;
-            default: return Optique;
-        }
-    }
-    // Les quatre premiers motifs restent communs aux accents brefs.
-    // 32 sélectionne le traitement optique des trois capsules persistantes.
-    static constexpr bool visionSculptee(ERicocheyPowerUpKind type){
-        using B=ERicocheyPowerUpKind;
-        return type==B::RealiteRouge||type==B::RealiteBleue||type==B::Ganja;
-    }
-    static constexpr int varianteOptique(ERicocheyPowerUpKind type){
-        using B=ERicocheyPowerUpKind;
-        return visionSculptee(type)?32:type==B::Glue?8:type==B::Fog?16:0;
-    }
-    float arcade=0,quantiteRadio=0,dureeVision=0;
-    bool visionRamassee=false;
-    ERicocheyPowerUpKind capsuleSon=ERicocheyPowerUpKind::Other;
-    int motif=Prisme;
-    V couleurArcade{},signatureVision{};
-    unsigned bonusVisuels=0;
-    static float dureeAudio(ERicocheyPowerUpKind type){
-        // Durées de mise en scène, indépendantes des bonus de simulation.
-        constexpr float durees[]{5.5f,6.6f,6.f,6.4f,7.2f,9.5f,8.5f,9.f,7.f,8.f,9.f,8.5f,6.5f,9.f,10.f,10.f};
-        const auto i=unsigned(type);
-        return durees[i<std::size(durees)?i:std::size(durees)-1];
-    }
-    static float dureeCapsule(ERicocheyPowerUpKind type){
-        // Seulement la durée visuelle : ni acquisition ni lois du bonus.
-        return dureeAudio(type)+3.5f;
-    }
-    void commencerVision(ERicocheyPowerUpKind kind, bool ramassee){
-        const auto p=profilCapsule(kind);
-        motif=p.motif;couleurArcade=p.couleur;signatureVision=p.vision;
-        quantiteRadio=ramassee?p.radio:0.f;
-        capsuleSon=kind;visionRamassee=ramassee;
-        dureeVision=ramassee?dureeCapsule(kind):1.34f;
-        arcade=1;++bonusVisuels;
-    }
-    void bonus(ERicocheyPowerUpKind kind){commencerVision(kind,true);}
-    bool capsuleActive() const{return visionRamassee&&arcade>0.f;}
-    void accentArcade(ERicocheyPowerUpKind kind){
-        if(!capsuleActive())commencerVision(kind,false);
-    }
-    float doseCapsule(bool confort) const{
-        return !confort&&capsuleActive()?doseVision():0.f;
-    }
-    float deformationSon(bool confort) const{
-        if(confort||!capsuleActive()||quantiteRadio<=0.f)return 0;
-        const float age=(1.f-arcade)*dureeVision;
-        const float reste=dureeAudio(capsuleSon)-age;
-        // Audio seul : entrée brève et queue encore lisible jusqu'au dernier reflet.
-        return quantiteRadio*lisse(age/.28f)*lisse((reste-.12f)/.72f);
-    }
-    static float lisse(float u){
-        const float a=std::clamp(u,0.f,1.f);
-        return a*a*(3.f-2.f*a);
-    }
-    float doseVision() const{
-        if(arcade<=0.f)return 0.f;
-        const float age=(1.f-arcade)*dureeVision, reste=arcade*dureeVision;
-        return lisse(age/(visionRamassee?.43f:.25f))*lisse(reste/(visionRamassee?3.2f:.80f));
-    }
-    V intensiteArcade(float boost,bool confort) const {
-        if(confort)return {};
-        const float phase=1.f-std::clamp(arcade,0.f,1.f);
-        // Un seul gonflement lisse, pas de stroboscope ni de flash de plein écran.
-        const float enveloppe=doseVision();
-        const float vitesse=std::clamp(boost,0.f,1.f);
-        return {enveloppe,vitesse*vitesse,phase,float(motif)};
-    }
-
+    static Capsule profilCapsule(ERicocheyPowerUpKind k){ Capsule out{}; ferro_fx_profil_capsule(static_cast<uint8_t>(k),&out); return out; }
+    static Relief reliefCapsule(ERicocheyPowerUpKind genre,bool fortunes=true){ return static_cast<Relief>(ferro_fx_relief_capsule(static_cast<uint8_t>(genre),fortunes)); }
+    static bool visionSculptee(ERicocheyPowerUpKind type){ return ferro_fx_vision_sculptee(static_cast<uint8_t>(type)); }
+    static int varianteOptique(ERicocheyPowerUpKind type){ return ferro_fx_variante_optique(static_cast<uint8_t>(type)); }
+    static float dureeAudio(ERicocheyPowerUpKind type){ return ferro_fx_duree_audio(static_cast<uint8_t>(type)); }
+    static float dureeCapsule(ERicocheyPowerUpKind type){ return ferro_fx_duree_capsule(static_cast<uint8_t>(type)); }
+    void commencerVision(ERicocheyPowerUpKind kind, bool ramassee){ ferro_fx_commencer_vision(this,static_cast<uint8_t>(kind),ramassee); }
+    void bonus(ERicocheyPowerUpKind kind){ ferro_fx_bonus(this,static_cast<uint8_t>(kind)); }
+    bool capsuleActive() const{ return ferro_fx_capsule_active(this); }
+    void accentArcade(ERicocheyPowerUpKind kind){ ferro_fx_accent_arcade(this,static_cast<uint8_t>(kind)); }
+    float doseCapsule(bool confort) const{ return ferro_fx_dose_capsule(this,confort); }
+    float deformationSon(bool confort) const{ return ferro_fx_deformation_son(this,confort); }
+    static float lisse(float u){ return ferro_fx_lisse(u); }
+    float doseVision() const{ return ferro_fx_dose_vision(this); }
+    V intensiteArcade(float boost,bool confort) const{ V out{}; ferro_fx_intensite_arcade(this,boost,confort,&out); return out; }
     void avancer(float dt,bool confort){
-#ifdef RICOCHEY_TRIP
-        vagueVitre.age=confort?1.f:std::min(1.f,vagueVitre.age+dt/.61f);
-#endif
-        ageImpact=confort?attenteImpact:std::min(attenteImpact,ageImpact+dt);
-        // En Confort on abandonne les fronts en cours, au lieu de les
-        // masquer puis de les faire réapparaître en quittant ce mode.
-        for(auto& f:fronts)f.age=confort?1.f:std::min(1.f,f.age+dt/1.18f);
-        danger=std::max(0.f,danger-dt/.30f);
-        passage=std::max(0.f,passage-dt/.16f);
-        victoire=std::max(0.f,victoire-dt/.80f);
-        prise=std::max(0.f,prise-dt/.35f);
-        if(arcade>0.f)arcade=std::max(0.f,arcade-dt/dureeVision);
-        for(auto& f:fissures)f.flash=confort?0.f:std::max(0.f,f.flash-dt/.20f);
-        for(auto& e:elements){
-            if(confort){e.reste=0;continue;}
-            if(e.reste<=0)continue;
-            e.reste=std::max(0.f,e.reste-dt);
-            e.v.y+=860.f*dt; // gravité Unreal en +Y FERRO
-            e.v=e.v*(1.f/(1.f+2.1f*dt));
-            e.p=e.p+e.v*dt;
-        }
+        ferro_fx_avancer(this,dt,confort);
+        for(auto& f:fissures)f.flash=ferro_fx_flash(f.flash,dt,confort);
     }
-    unsigned nombre() const{
-        return unsigned(std::count_if(elements.begin(),elements.end(),[](auto& e){return e.reste>0;}));
-    }
+    unsigned nombre() const{ return ferro_fx_nombre(this); }
     static V position(FVector2D balle,double profondeur,FVector2D monde){
         V p; ferro_impact_paroi(p,balle,profondeur,monde,0); return p;
     }
@@ -230,46 +159,10 @@ struct Effets {
     static V impactParoi(const FRicocheySimEventRecord& e,double travel,FVector2D monde){
         V p; ferro_impact_paroi(p,e.Ball,travel+e.Depth,monde,e.Aux); return p;
     }
-    void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){
-        if(confort)return;
-        uint32 s=graine?graine:1;
-        auto alea=[&]{s^=s<<13;s^=s>>17;s^=s<<5;return (s&0xffffffu)/8388607.5f-1.f;};
-        for(int i=0;i<compte;++i){
-            auto& e=elements[curseur++%Max];
-            const float v=(240.f+540.f*std::abs(alea()))*(.55f+.75f*streng);
-            V dir{alea(),-alea(),alea()*.9f-.55f,0};
-            const float len=std::max(.0001f,std::sqrt(dir.x*dir.x+dir.y*dir.y+dir.z*dir.z));
-            e.v=dir*(v/len);
-            e.p=p+V{8*alea(),-8*alea(),8*alea(),0};
-            e.duree=e.reste=.30f+.28f*std::abs(alea());
-            e.taille=3.2f+5.f*std::abs(alea());e.c=c;
-        }
-    }
-    bool amorcerOnde(V p){
-        // Ne pas téléporter un front encore visible sur le prochain choc.
-        // Avec deux fronts actifs, on laisse terminer les deux animations.
-        // Une seule naissance si deux résolutions décrivent le même choc.
-        for(const auto& f:fronts)
-            if(f.age==0.f&&std::hypot(p.x-f.origine.x,p.y-f.origine.y,p.z-f.origine.z)<.001f)return false;
-        auto libre=std::find_if(fronts.begin(),fronts.end(),[](auto& f){return f.age>=1.f;});
-        if(libre==fronts.end())return false;
-        *libre={p,0.f};
-        return true;
-    }
-    V onde(bool confort,int indice=0) const {
-        const auto& f=fronts[indice==1?1:0];
-        return confort||f.age>=1.f?V{}:V{f.origine.x,f.origine.y,f.origine.z,.001f+f.age};
-    }
-    void contact(V p,V c,int compte,float streng,uint32 t,bool confort){
-        if(!confort&&ageImpact>=attenteImpact){
-            impact.position=p;impact.teinte=c*.74f+V{1,1,1,0}*.26f;
-            ageImpact=0;force=std::clamp(streng,.2f,1.f);
-        }
-        ++generation;
-        // Un choc rapproché ne rajoute pas de gerbe devant la bille
-        // lorsque les deux fronts sont déjà visibles.
-        if(!confort&&amorcerOnde(p))lancer(p,c,std::min(5,compte),streng,t*7u+13u,false);
-    }
+    void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){ ferro_fx_lancer(this,&p,&c,compte,streng,graine,confort); }
+    bool amorcerOnde(V p){ return ferro_fx_amorcer_onde(this,&p); }
+    V onde(bool confort,int indice=0) const{ V out{}; ferro_fx_onde(this,confort,indice,&out); return out; }
+    void contact(V p,V c,int compte,float streng,uint32 t,bool confort){ ferro_fx_contact(this,&p,&c,compte,streng,t,confort); }
     void balayageVitesse(const Partie& j,V neon,bool confort,bool qualiteBasse){
         if(confort)return;
         const auto& a=j.etat();
@@ -362,21 +255,40 @@ struct Effets {
         v.resize(ferro_fissure(v.data(),f.bille,f.graine,indice,monde));
         return v;
     }
-    Lumiere lumiere(bool confort) const{
-        auto l=impact;
-        // Le rayon de lumière ne peut pas devancer le front géométrique.
-        l.teinte.w=std::min(125.f,ageImpact*(2030.f/1.18f));
-        l.position.w=confort?0.f:.84f*force*lisse(ageImpact/monteeImpact)*
-            lisse((dureeImpact-ageImpact)/(dureeImpact-monteeImpact));
-        return l;
-    }
-    V teintePalette(V base) const{
-        if(prise<=0)return base;
-        const auto blanc=V{1,1,1,1};
-        const auto cible=qualite==2?blanc:qualite==1?V{.35f,1,.74f,1}:base*.45f+blanc*.55f;
-        auto c=(base*(1-prise)+cible*prise)*(1+(qualite==2?1.2f:qualite==1?.9f:.65f)*prise);
-        c.w=base.w;
-        return c;
-    }
+    Lumiere lumiere(bool confort) const{ Lumiere out{}; ferro_fx_lumiere(this,confort,&out); return out; }
+    V teintePalette(V base) const{ V out{}; ferro_fx_teinte_palette(this,&base,&out); return out; }
 };
+static_assert(std::is_standard_layout_v<FxPartage>);
+static_assert(std::is_trivially_copyable_v<FxPartage>);
+static_assert(sizeof(V)==16&&alignof(V)==16);
+static_assert(sizeof(Lumiere)==32&&alignof(Lumiere)==16);
+static_assert(sizeof(Etincelle)==64&&alignof(Etincelle)==16);
+static_assert(sizeof(Front)==32&&alignof(Front)==16);
+static_assert(sizeof(FxPartage::Capsule)==48&&alignof(FxPartage::Capsule)==16);
+static_assert(sizeof(ERicocheyPowerUpKind)==1);
+static_assert(sizeof(FxPartage)==6384&&alignof(FxPartage)==16);
+static_assert(offsetof(FxPartage,elements)==0);
+static_assert(offsetof(FxPartage,impact)==6144);
+static_assert(offsetof(FxPartage,fronts)==6176);
+static_assert(offsetof(FxPartage,vagueVitre)==6240);
+static_assert(offsetof(FxPartage,ageImpact)==6272);
+static_assert(offsetof(FxPartage,danger)==6276);
+static_assert(offsetof(FxPartage,passage)==6280);
+static_assert(offsetof(FxPartage,victoire)==6284);
+static_assert(offsetof(FxPartage,prise)==6288);
+static_assert(offsetof(FxPartage,force)==6292);
+static_assert(offsetof(FxPartage,qualite)==6296);
+static_assert(offsetof(FxPartage,ancien)==6300);
+static_assert(offsetof(FxPartage,spanAncien)==6304);
+static_assert(offsetof(FxPartage,curseur)==6308);
+static_assert(offsetof(FxPartage,generation)==6312);
+static_assert(offsetof(FxPartage,arcade)==6316);
+static_assert(offsetof(FxPartage,quantiteRadio)==6320);
+static_assert(offsetof(FxPartage,dureeVision)==6324);
+static_assert(offsetof(FxPartage,visionRamassee)==6328);
+static_assert(offsetof(FxPartage,capsuleSon)==6329);
+static_assert(offsetof(FxPartage,motif)==6332);
+static_assert(offsetof(FxPartage,couleurArcade)==6336);
+static_assert(offsetof(FxPartage,signatureVision)==6352);
+static_assert(offsetof(FxPartage,bonusVisuels)==6368);
 }

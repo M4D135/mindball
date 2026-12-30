@@ -254,22 +254,22 @@ struct Libelle {
     std::uint32_t largeur,hauteur;
 };
 static_assert(sizeof(Libelle)==64 && offsetof(Libelle,couleur)==40);
-extern "C" bool trip_libelle_pause(const Libelle&,const char*,std::size_t,bool,bool,std::uint8_t*,std::size_t);
+extern "C" bool trip_libelle(const Libelle&,const char*,std::size_t,bool,bool,std::uint8_t*,std::size_t,bool);
 
-#ifdef TRIP_IMPRIMER_PAUSE
+#ifdef TRIP_IMPRIMER_LIBELLES
 void relever(const FString&,bool);
 #endif
 
 inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLinearColor c,bool gras,bool centre){
     if(s.empty()||c.A<=0)return;
-#ifdef TRIP_IMPRIMER_PAUSE
-    if(pause){relever(s,gras);return;}
+#ifdef TRIP_IMPRIMER_LIBELLES
+    relever(s,gras);return;
 #endif
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
-    if(pause){
+    {
         const auto encre=srgb(c);
         const Libelle l{r,corps,{encre.R,encre.G,encre.B,encre.A},std::uint32_t(ctx.w),std::uint32_t(ctx.h)};
-        if(trip_libelle_pause(l,s.data(),s.size(),gras,centre,ctx.pixels.data(),ctx.pixels.size()))return;
+        if(trip_libelle(l,s.data(),s.size(),gras,centre,ctx.pixels.data(),ctx.pixels.size(),pause))return;
     }
 #ifdef _WIN32
     Police police(corps,gras,!centre,centre,pause);

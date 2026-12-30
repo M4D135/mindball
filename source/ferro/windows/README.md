@@ -93,24 +93,26 @@ try {
 }
 ```
 
-La pause affiche les libellés complets du jeu préparés sur Mac. Les 42 lignes en français, anglais et espagnol proviennent de `panneauTrip` et de la toile portable. L’outil `interface/Imprimer.cpp` visite les huit étapes, les deux états de Confort et les deux orientations. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
+La toile portable affiche des lignes complètes préparées sur Mac, en français, anglais et espagnol. Le collecteur `interface/Imprimer.cpp` parcourt la pause (42 libellés), les offres de charmes, les messages d’aventure, les écrans de fin et la démo (190 libellés). Il visite les huit étapes de la nuit et les deux orientations. L’exemple Rust `imprimer` de Ferro transforme chaque ligne en masque avec CoreText et le module `ferro_arcade::lettrage`. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
 
 La préparation mesure également la répartition de l’encre de chaque libellé aux corps entiers de 5 à 36 pixels, jusqu’à 72 pour le titre. Deux octets signés par corps donnent les corrections horizontale et verticale en soixante-quatrièmes de pixel. Le format `RTP2` conserve le masque complet à haute définition et ses dimensions. Les tailles fractionnaires et les corps sans correction passent par le filtre continu. Les masques de mesure ne sont pas embarqués.
 
-Le dessin du verre est assuré par `essai/semis/src/verre.rs`. L’hôte transmet un rectangle en pixels physiques, les couleurs sRGB et les paramètres du bouton par appel. La teinte verticale est calculée une fois par rangée, le reflet oblique et la couverture de la tranche restent évalués au centre de chaque pixel. La sélection, le focus et le calcul des zones de clic restent dans l’hôte. Le paquet Mac conserve sa composition CoreText et élimine les données propres à Windows lors de l’édition de liens.
+Le dessin du verre est assuré par `ferro_arcade::verre`. L’hôte transmet un rectangle en pixels physiques, les couleurs sRGB et les paramètres du bouton par appel. La teinte verticale est calculée une fois par rangée, le reflet oblique et la couverture de la tranche restent évalués au centre de chaque pixel. La sélection, le focus et le calcul des zones de clic restent dans l’hôte. Le paquet Mac conserve sa composition CoreText et élimine les données propres à Windows lors de l’édition de liens.
 
-Les rectangles, capsules, cercles, contours et segments utilisent la même toile Rust dans `essai/semis/src/toile.rs`. Le segment conserve les extrémités rondes et limite la couverture des traits fins à leur largeur. La découpe par rangée évite de visiter tout le rectangle d’une longue diagonale. Le verre, les tracés et les libellés de pause partagent le contrôle des dimensions et la composition BGRA prémultipliée. L’hôte garde les transformations de coordonnées et le traitement des glyphes système.
+Les rectangles, capsules, cercles, contours et segments utilisent la même toile Rust dans `ferro_arcade::toile`. Le segment conserve les extrémités rondes et limite la couverture des traits fins à leur largeur. La découpe par rangée évite de visiter tout le rectangle d’une longue diagonale. Le verre, les tracés et les libellés de pause partagent le contrôle des dimensions et la composition BGRA prémultipliée. L’hôte garde les transformations de coordonnées et le traitement des glyphes système.
 
-Le filtre de pause calcule une fois les limites de chaque colonne du masque. Les cases intérieures ont une largeur entière. Le calcul conserve l’ordre des additions pour que les couvertures à mi-teinte gardent le même arrondi. Le dessin prépare les 256 niveaux d’encre une fois par libellé.
+Le filtre commun de Ferro calcule une fois les limites de chaque colonne du masque. Les cases intérieures ont une largeur entière. Le calcul conserve l’ordre des additions pour que les couvertures à mi-teinte gardent le même arrondi. Le dessin prépare les 256 niveaux d’encre une fois par libellé.
 
 Après une modification des libellés, sur un Mac avec le jeu déjà construit, depuis `source/ferro`, régénérer les masques avec la commande suivante. Le premier chemin désigne le dossier de construction contenant `obj` et `semis`.
 
 ```sh
 bash windows/tester-hote.sh "$DOSSIER_MAC" --imprimer-pause "$DOSSIER_MAC/pause.bin"
 cmp "$DOSSIER_MAC/pause.bin" essai/semis/src/pause/libelles.bin
+bash windows/tester-hote.sh "$DOSSIER_MAC" --imprimer-aventure "$DOSSIER_MAC/aventure.bin"
+cmp "$DOSSIER_MAC/aventure.bin" essai/semis/src/pause/aventure.bin
 ```
 
-En cas de différence attendue, remplacer `essai/semis/src/pause/libelles.bin` par le résultat et recompiler. Vérifier les marges, le centrage, les clics et les trois langues. Le numéro de révision de la toile permet à Direct3D de conserver la texture lorsque son contenu est inchangé. Le redimensionnement de la cible invalide cette révision.
+En cas de différence attendue, remplacer le masque correspondant dans `essai/semis/src/pause/` par le résultat et recompiler. Vérifier les marges, le centrage, les clics et les trois langues. Le numéro de révision de la toile permet à Direct3D de conserver la texture lorsque son contenu est inchangé. Le redimensionnement de la cible invalide cette révision.
 
 Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
 

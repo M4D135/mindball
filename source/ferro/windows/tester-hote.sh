@@ -14,10 +14,12 @@ compiler_essai_trip() {
     "$@" "$out/obj/"{Simulation,Niveaux,Partie,Portes,Son,Progression,PartieEssai,RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp.o \
     "$out/semis/libsemis.a" -framework Security -framework CoreFoundation -framework Foundation -framework AudioToolbox
 }
-if [[ "${2:-}" = --imprimer-pause ]]; then
-    compiler_essai_trip -DTRIP_IMPRIMER_PAUSE=1 "$f/windows/interface/"{Hud,Imprimer}.cpp \
+if [[ "${2:-}" = --imprimer-pause || "${2:-}" = --imprimer-aventure ]]; then
+    compiler_essai_trip -DTRIP_IMPRIMER_LIBELLES=1 "$f/windows/interface/"{Hud,Imprimer}.cpp \
         -framework Cocoa -framework CoreText -framework CoreGraphics -o "$tmp/imprimer"
-    CFFIXED_USER_HOME="$tmp" "$tmp/imprimer" "${3:?Indiquer le fichier à produire}"
+    CFFIXED_USER_HOME="$tmp" "$tmp/imprimer" "$tmp/textes" "$2"
+    cargo run --quiet --locked --offline --release --manifest-path "$f/../../ferro-rust/arcade/Cargo.toml" \
+        --features quartz --example imprimer -- "$tmp/textes" "${3:?Indiquer le fichier à produire}"
     exit
 fi
 compiler_essai_trip "$f/windows/Essai.cpp" -o "$tmp/essai"

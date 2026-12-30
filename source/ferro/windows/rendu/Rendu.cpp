@@ -86,6 +86,7 @@ struct Rendu::Interne {
     unsigned tailles[2][11]{};
     Image couleurMS,zMS,zPlan;
     bool aa=false,horsEcran=false;
+    ComPtr<Ecriture> ecranBrut;
     Image ecran,monde,sceneZ,reflet,refletZ,air,brume,distance,lum,hud,copie;
     std::uint64_t revisionToile{};
     unsigned w=0,h=0,largeur=0,hauteur=0,num=0;
@@ -316,9 +317,10 @@ struct Rendu::Interne {
     }
     void redimensionner(unsigned x,unsigned y,bool pleine){
         const auto taille=imagetrip::plafonner(x,y,pleine);if(x==largeur&&y==hauteur&&w==taille.width&&h==taille.height)return;
-        ctx->ClearState();ecran={};perception.vider();
+        ctx->ClearState();ecranBrut.Reset();ecran={};perception.vider();
         exiger(chaine->ResizeBuffers(0,x,y,DXGI_FORMAT_UNKNOWN,0),"redimensionnement");
         exiger(chaine->GetBuffer(0,IID_PPV_ARGS(&ecran.texture)),"image");
+        exiger(gpu->CreateRenderTargetView(ecran.texture.Get(),nullptr,&ecranBrut),"sortie UNORM");
         D3D11_RENDER_TARGET_VIEW_DESC v{};v.ViewDimension=D3D11_RTV_DIMENSION_TEXTURE2D;v.Format=DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
         exiger(gpu->CreateRenderTargetView(ecran.texture.Get(),&v,&ecran.cible),"sortie sRGB");
         largeur=x;hauteur=y;
@@ -576,11 +578,13 @@ struct Rendu::Interne {
         bool film=imagetrip::film(e);
         garde.passer(ctx.Get(),finale,lum.vue.Get(),&reglage,sizeof(reglage),film?nullptr:sceneZ.vue.Get(),
                      sc,float(x)/y,pause?0.f:dt,num,confort,jeu.etat().bBallStuck,film);
-        commencer(x,y,tableau.Get(),ecran.cible.Get());
+        commencer(x,y,tableau.Get(),ecranBrut.Get());
         constante(false,0,V{0,0,1,1});constante(true,1,reglage);
         garde.lier(ctx.Get());ctx->PSSetShaderResources(4,1,sceneZ.vue.GetAddressOf());
         peindre(etalonner.Get(),{finale,lum.vue.Get()},6);
         if(pixels){
+            // Les couleurs du décor sont déjà encodées. Mélanger la toile en linéaire.
+            ctx->OMSetRenderTargets(1,ecran.cible.GetAddressOf(),nullptr);
             // Le décor continue de bouger sous la vitre. Seul l’envoi de la
             // toile BGRA est évité lorsque son contenu est encore en mémoire.
             const bool envoyer=!revisionToile || revisionToile!=revisionHud;

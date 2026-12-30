@@ -610,6 +610,12 @@ float profondeurMS(float4 p : SV_Position) : SV_Target0 {
 }
 """,encoding='utf-8')
         manifeste['profondeurMS.hlsl']={'entree':'profondeurMS','profil':'ps_5_0','registres':{'t0':'sceneZ'}}
+    # Restaurer les sorties demi-précision et la conversion sRGB dans Ferro.
+    subprocess.run([
+        'cargo', 'run', '--quiet', '--locked', '--offline', '--release',
+        '--manifest-path', str(FERRO.parents[1] / 'ferro-rust/ressources/Cargo.toml'),
+        '--', 'sortie-dx', str(rep), *manifeste
+    ], check=True)
     (rep/'programmes.json').write_text(json.dumps(manifeste,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return manifeste
 

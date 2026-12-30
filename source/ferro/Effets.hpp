@@ -15,6 +15,15 @@ struct alignas(16) V {
 struct Lumiere { V position,teinte; };
 struct Fente { FVector2D a,b;float largeur=0,relief=0; };
 struct Fissure { FVector2D bille;uint32 graine;float flash=1; };
+static_assert(sizeof(Fente)==40 && offsetof(Fente,largeur)==32 && sizeof(V)==16);
+extern "C" {
+void ferro_impact_paroi(V&,const FVector2D&,double,const FVector2D&,int);
+void ferro_impact_obstacle(V&,const FVector2D&,float,float,float,bool);
+size_t ferro_fissure(Fente*,const FVector2D&,uint32,int,const FVector2D&);
+#ifdef RICOCHEY_VOYAGE_VIRAGE
+void ferro_impact_dalle(V&,const portes::Sommet*,size_t);
+#endif
+}
 struct Etincelle {V p,v,c;float reste=0,duree=1,taille=0;};
 struct Effets {
     static constexpr unsigned Max=96;
@@ -183,50 +192,16 @@ struct Effets {
         return unsigned(std::count_if(elements.begin(),elements.end(),[](auto& e){return e.reste>0;}));
     }
     static V position(FVector2D balle,double profondeur,FVector2D monde){
-        constexpr float r=FRicocheyOriginalArtSpec::BallGameplayRadius;
-        return {float(balle.X*std::max(40.,monde.X-r)),float(-balle.Y*std::max(40.,monde.Y-r)),float(profondeur),0};
+        V p; ferro_impact_paroi(p,balle,profondeur,monde,0); return p;
     }
-    // La simulation résout une bille de rayon non nul. Quand son axe
-    // tombe dans un trou, chercher la matière sur les triangles réels de
-    // la face, sans toucher à la position ni au rebond de la bille.
 #ifdef RICOCHEY_VOYAGE_VIRAGE
     static V surDalle(V p,const std::vector<portes::Sommet>& v){
-        V proche=p;
-        float meilleur=1.e30f;
-        for(size_t i=0;i+2<v.size();i+=3){
-            if(v[i].n[2]>=-.5f)continue;
-            bool positif=false,negatif=false;
-            for(int j=0;j<3;++j){
-                const auto& a=v[i+j].p;
-                const auto& b=v[i+(j+1)%3].p;
-                const float dx=b[0]-a[0],dy=b[1]-a[1],x=p.x-a[0],y=p.y-a[1];
-                const float signe=dx*y-dy*x;
-                positif|=signe>0.f;negatif|=signe<0.f;
-                const float t=std::clamp((dx*x+dy*y)/std::max(1.e-14f,dx*dx+dy*dy),0.f,1.f);
-                const float u=x-t*dx,w=y-t*dy,d=u*u+w*w;
-                if(d<meilleur){meilleur=d;proche={a[0]+t*dx,a[1]+t*dy,p.z,0};}
-            }
-            if(positif!=negatif)return p;
-        }
-        return proche;
+        ferro_impact_dalle(p,v.data(),v.size()); return p;
     }
     static V surObstacle(V p,const FRicocheyObstacleData& b,FVector2D centre){
-        // Même empreinte XY orientée que le masque physique, sans sa
-        // marge de rayon. Aucune hypothèse de collision sur le relief.
-        const float a=b.Angle*PI/180.f,c=std::cos(a),s=std::sin(a);
-        const float x=p.x-float(centre.X),y=p.y-float(centre.Y);
-        const float w=std::max(1.f,.5f*b.Width),h=std::max(1.f,.5f*b.Height);
-        float u=x*c+y*s,v=y*c-x*s;
-        if(b.Shape.Equals("sphere",ESearchCase::IgnoreCase)||b.Shape.Equals("cylinder",ESearchCase::IgnoreCase)
-           ||b.Shape.Equals("cone",ESearchCase::IgnoreCase)){
-            const float r=std::hypot(u/w,v/h);
-            if(r<=1.f)return p;
-            u/=r;v/=r;
-        }else{
-            if(std::abs(u)<=w&&std::abs(v)<=h)return p;
-            u=std::clamp(u,-w,w);v=std::clamp(v,-h,h);
-        }
-        return {float(centre.X)+u*c-v*s,float(centre.Y)+u*s+v*c,p.z,0};
+        const bool rond=b.Shape.Equals("sphere",ESearchCase::IgnoreCase)||
+            b.Shape.Equals("cylinder",ESearchCase::IgnoreCase)||b.Shape.Equals("cone",ESearchCase::IgnoreCase);
+        ferro_impact_obstacle(p,centre,b.Angle,b.Width,b.Height,rond); return p;
     }
 #endif
     static V impactDecor(const Partie& j,const ContactVisuel& hit,float decalage=0){
@@ -253,18 +228,7 @@ struct Effets {
         return p;
     }
     static V impactParoi(const FRicocheySimEventRecord& e,double travel,FVector2D monde){
-        auto p=position(e.Ball,travel+e.Depth,monde);
-        // Aux donne les axes effectivement heurtés, plutôt qu'une
-        // déduction de la couleur du décor ou de la caméra.
-        constexpr float rayon=FRicocheyOriginalArtSpec::BallGameplayRadius;
-        // Point de la sphère sur l'axe du rebond simulé. Le bord visuel
-        // du tunnel est parfois en retrait de ce plan de jeu historique :
-        // ne pas téléporter la source sur ce décor.
-        // Un seul point sur la sphère, même à la jonction de deux murs.
-        const float bras=(e.Aux&3)==3?rayon*std::sqrt(.5f):rayon;
-        if(e.Aux&1)p.x=std::clamp(p.x+std::copysign(bras,p.x),-float(monde.X),float(monde.X));
-        if(e.Aux&2)p.y=std::clamp(p.y+std::copysign(bras,p.y),-float(monde.Y),float(monde.Y));
-        return p;
+        V p; ferro_impact_paroi(p,e.Ball,travel+e.Depth,monde,e.Aux); return p;
     }
     void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){
         if(confort)return;
@@ -394,46 +358,9 @@ struct Effets {
         if(fissures.size()>garde)fissures.erase(fissures.begin(),fissures.end()-garde);
     }
     static std::vector<Fente> segments(const Fissure& f,int indice,FVector2D monde){
-        std::vector<Fente> segments;segments.reserve(30);
-        auto hasard=[s=f.graine](float a,float b) mutable{
-            s=s*196314165u+907633515u;
-            return a+(b-a)*((s&0x7fffffu)/8388608.f);
-        };
-        auto origine=position(f.bille,0,monde);
-        const FVector2D centre(std::clamp(double(origine.x),-.82*monde.X,.82*monde.X),
-                               std::clamp(double(origine.y),-.82*monde.Y,.82*monde.Y));
-        const float rayon=std::lerp(16.f,30.f,std::lerp(.42f,.95f,std::min(1.f,indice/3.f)));
-        auto point=[](float angle){return FVector2D{std::cos(angle),std::sin(angle)};};
-        auto ajouter=[&](FVector2D a,FVector2D b,float largeur){
-            if(segments.size()>=30)return;
-            auto limite=[&](FVector2D p){return FVector2D{
-                std::clamp(p.X,-monde.X,monde.X),std::clamp(p.Y,-monde.Y,monde.Y)};};
-            a=limite(a);b=limite(b);
-            if((a-b).Size()>=4)segments.push_back({a,b,largeur,hasard(-2.4f,2.4f)});
-        };
-        const float base=hasard(0,2*PI);
-        for(int j=0;j<7;++j){
-            float angle=base+2*PI*j/7+hasard(-.18f,.18f);
-            const float longueur=rayon*hasard(.75f,1.35f)/3;
-            auto a=centre;
-            for(int n=0;n<3;++n){
-                angle+=hasard(-.2f,.2f);
-                auto b=a+point(angle)*longueur;
-                ajouter(a,b,std::lerp(.85f,.18f,n*.5f));a=b;
-            }
-        }
-        for(int ring=0;ring<2;++ring){
-            const int arcs=6+ring*2;
-            for(int n=0;n<arcs;++n){
-                if(hasard(0,1)<.34f)continue;
-                const float a=2*PI*n/arcs,b=2*PI*(n+.72f)/arcs;
-                const float r=rayon*(ring?.62f:.34f);
-                const auto p=centre+point(a)*(r*hasard(.9f,1.1f));
-                const auto q=centre+point(b)*(r*hasard(.9f,1.1f));
-                ajouter(p,q,ring?.24f:.42f);
-            }
-        }
-        return segments;
+        std::vector<Fente> v(30);
+        v.resize(ferro_fissure(v.data(),f.bille,f.graine,indice,monde));
+        return v;
     }
     Lumiere lumiere(bool confort) const{
         auto l=impact;

@@ -2,6 +2,7 @@
 // ResetGateTraversalState, ProcessStageProgress et AdvanceStage). Aucun appel de
 // rendu ou d'audio dans cette unité. Les contacts sont lus après chaque pas.
 #include "Partie.hpp"
+#include "FormatFenetre.hpp"
 #include "Traversees.hpp"
 #ifdef RICOCHEY_ESSAI
 #include "essai/Semis.hpp"
@@ -1036,28 +1037,19 @@ void Partie::fenetre(double largeur, double hauteur)
 #ifdef RICOCHEY_ESSAI
     if (Essai) { dimensions({essai::demiLargeur, essai::demiHauteur}); return; }
 #endif
-    if (largeur < hauteur)
-        dimensions({360, 480});
-    else
-        dimensions({std::round(260.0f * std::clamp(static_cast<float>(largeur / hauteur), 1.5f, 2.4f)), 260});
+    const auto m=ferro_demi_monde({largeur,hauteur});
+    dimensions({m.largeur,m.hauteur});
 }
 
 void Partie::souris(FRicocheyInputFrame& entree, double x, double y, double largeur, double hauteur)
 {
-    if (!(largeur > 0 && hauteur > 0) || !std::isfinite(x) || !std::isfinite(y)) return;
-    entree.bPaddleAbsolute = true;
-    entree.PaddleX = static_cast<float>(std::clamp(x / largeur * 2 - 1, -1.0, 1.0));
-    entree.PaddleY = static_cast<float>(std::clamp(1 - y / hauteur * 2, -1.0, 1.0));
+    if(ferro_viser({largeur,hauteur},{x,y},&entree.PaddleX,&entree.PaddleY))
+        entree.bPaddleAbsolute=true;
 }
 
 float Partie::focale(bool confort) const
 {
-    constexpr float degre = 0.01745329252f;
-    const float h = static_cast<float>(DemiMonde.Y);
-    const float base = 2.0f * std::atan(h / 600.0f) * 1.15f / degre;
-    const float vitesse = 4.0f * std::clamp(etat().Speed / 1400.0f, 0.0f, 1.0f) * (1 - Boost);
-    const float angle = std::clamp(confort?base:base + (93.0f - base) * Boost + vitesse, 30.0f, 132.0f);
-    return h / std::tan(angle * degre * 0.5f);
+    return ferro_focale(float(DemiMonde.Y),etat().Speed,Boost,confort);
 }
 
 const FRicocheyStageData& Partie::stage() const

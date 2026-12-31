@@ -46,8 +46,23 @@
 // par GameController et la recette native, sans toucher à la simulation.
 struct EntreePadMac {
     FVector2D axe{};
-    bool a=false,b=false,menu=false,avanceBis=false,boostBis=false;
+    bool a=false,b=false,menu=false,avanceBis=false,boostBis=false,titre=false;
 };
+struct GestesPadMac {
+    FVector2D axe{};
+    bool a,b,pause,titre,action,debutVisee,avance,turbo,service,visee,disponible;
+    int direction;
+};
+struct alignas(8) EtatPadMac {std::byte memoire[48];};
+static_assert(sizeof(EntreePadMac)==24 && offsetof(EntreePadMac,a)==16);
+static_assert(sizeof(GestesPadMac)==32 && offsetof(GestesPadMac,direction)==28);
+extern "C" {
+    void ferro_pad_initialiser(EtatPadMac&);
+    bool ferro_pad_mac(EtatPadMac&,const EntreePadMac&,bool,bool,GestesPadMac&);
+    void ferro_pad_retenir_mac(EtatPadMac&,bool);
+    void ferro_pad_sortie_mac(EtatPadMac&);
+    float ferro_pad_axe_mac(float);
+}
 
 struct Sommet {scene::V p,n;};
 // La grille de reliefparoi::maillage, chaque sommet écrit une seule fois. Les carreaux sont rangés par
@@ -284,10 +299,8 @@ bool ui::Etat::disponible() const {
     // Deux touches peuvent être enfoncées et relâchées dans n’importe quel ordre.
     unsigned avanceTouche;
     BOOL boostTouche,left,right,haut,bas;
-    BOOL manetteActive,manetteAvance,manetteBoost,ancienConfirme,anciennePause;
-    bool ancienRetour,ancienneActionPad,ancienneVisee,retenirA,retenirB;
-    bool ancienneAvancePad,retenirAvancePad,retenirBoostPad,retenirViseePad;
-    int ancienneDirection;
+    BOOL manetteActive,manetteAvance,manetteBoost;
+    EtatPadMac etatPad;
     FVector2D brut,lisse;
     GCController* manette;
     BOOL audio;
@@ -306,6 +319,7 @@ bool ui::Etat::disponible() const {
 }
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)essai{
     if(!(self=[super initWithFrame:NSMakeRect(0,0,1100,690) device:gpu])) return nil;
+    ferro_pad_initialiser(etatPad);
     test=essai;limiteQA=240;departQA=0;
     dernierStageProfil=-1;partieProfil=false;toucheDemo=USHRT_MAX;
     NSString* cheminProfil=nil;
@@ -636,78 +650,46 @@ bool ui::Etat::disponible() const {
 -(void)routerManette:(EntreePadMac)p active:(BOOL)active {
     using E=ui::Ecran;using A=ui::Action;
     manetteAvance=manetteBoost=NO;
-    brut=active?p.axe:FVector2D{};
-    brut.X=std::clamp(brut.X,-1.,1.);
-    brut.Y=std::clamp(brut.Y,-1.,1.);
-    // Le stick sert aussi à naviguer dans la pause. Pour le jeu, chaque
-    // commande déjà tenue attend son propre relâchement, comme sous XInput.
-    const bool suspendre=!active||etat.ecran!=E::Jeu||(p.menu&&!anciennePause);
-    retenirAvancePad=p.avanceBis&&(suspendre||retenirAvancePad);
-    retenirBoostPad=p.boostBis&&(suspendre||retenirBoostPad);
-    retenirViseePad=FRicocheyGamepadControls::HasDirectionalIntent(p.axe)&&(suspendre||retenirViseePad);
-    if(etat.ecran==E::Jeu&&retenirViseePad){manetteActive=NO;brut={};lisse={};}
-    const bool servicePad=p.avanceBis&&!ancienneAvancePad&&!retenirAvancePad;
-    ancienneAvancePad=p.avanceBis;
-    const bool visee=FRicocheyGamepadControls::HasDirectionalIntent(brut);
-    const bool lorsAction=p.avanceBis||p.boostBis;
-    const bool a=p.a&&!ancienConfirme,b=p.b&&!ancienRetour,
-               pause=p.menu&&!anciennePause, action=lorsAction&&!ancienneActionPad,
-               debutVisee=visee&&!ancienneVisee;
-    int direction=ui::Etat::directionVol(brut.X,brut.Y);
-    // Le stick doit repasser sous 40 % avant de pouvoir se répéter dans le
-    // même sens ; ne pas retrigger si l'axe oscille autour de 55 %.
-    if(!direction&&std::max(std::abs(brut.X),std::abs(brut.Y))>.40)
-        direction=ancienneDirection;
-    const bool naviguer=direction&&direction!=ancienneDirection;
-    ancienConfirme=p.a;ancienRetour=p.b;anciennePause=p.menu;
-    ancienneActionPad=lorsAction;ancienneVisee=visee;ancienneDirection=direction;
-    if(!p.a)retenirA=false;
-    if(!p.b)retenirB=false;
-    if(!active){
-        retenirA=p.a;retenirB=p.b;
-        manetteActive=NO;lisse={};
-        return;
-    }
+    GestesPadMac g{};
+    if(ferro_pad_mac(etatPad,p,active,etat.ecran==E::Jeu,g)){manetteActive=NO;lisse={};}
+    brut=g.axe;
+    if(!active)return;
+    const bool a=g.a,b=g.b,pause=g.pause,action=g.action;
+    const int direction=g.direction;
+    const bool naviguer=direction!=0, geste=a||b||pause||action||naviguer||g.debutVisee;
     if(b||pause||a)entreeTrip=journal::Cause::Manette;
-    if(a||b||pause||action||naviguer||debutVisee){
+    if(geste){
         etat.attenteTitre=0;
-        if(etat.demoTrip){retenirA|=p.a;retenirB|=p.b;[self accueilTrip];return;}
+        if(etat.demoTrip){ferro_pad_retenir_mac(etatPad,true);[self accueilTrip];return;}
     }
     const E depart=etat.ecran;
-    if(depart!=E::Jeu){
-        retenirA|=p.a;retenirB|=p.b;
-    }
     if(etat.demo){
         // En Démo pilotée : A/action prend la main sans saut d'état ; B/Menu revient au titre.
         if(attract.presentation()){
-            if(b||pause){retenirA|=p.a;retenirB|=p.b;[self gesteAttract];}
-            else if(a||action){retenirA|=p.a;[self prendreEnMainDemo];}
+            if(b||pause){ferro_pad_retenir_mac(etatPad,true);[self gesteAttract];}
+            else if(a||action){ferro_pad_retenir_mac(etatPad,false);[self prendreEnMainDemo];}
             return;
         }
-        const bool quitter=a||b||pause||action||naviguer||debutVisee;
-        if(quitter){
-            retenirA|=p.a;retenirB|=p.b;
+        if(geste){
+            ferro_pad_retenir_mac(etatPad,true);
             [self gesteAttract];
         }
         return;
     }
     if(depart==E::Jeu){
         if(pause){
-            retenirA|=p.a;retenirB|=p.b;
             [self agir:{A::Pause}];return;
         }
         if(a&&[self clicSortieTrip]){
-            retenirA=true;retenirAvancePad=p.avanceBis;retenirBoostPad=p.boostBis;
-            retenirViseePad|=visee;manetteActive=NO;brut={};lisse={};
+            ferro_pad_sortie_mac(etatPad);manetteActive=NO;brut={};lisse={};
             return;
         }
         // Une impulsion lue entre deux pas de la simulation reste disponible,
         // comme un clic ou Espace. Elle ne prolonge pas l'accélération.
-        if(partie.enTrip()&&((a&&!retenirA)||servicePad))lance=YES;
-        if(visee)manetteActive=YES;
-        if(visee)appuisTrip.annuler();
-        manetteAvance=(p.avanceBis&&!retenirAvancePad)||(p.a&&!retenirA);
-        manetteBoost=(p.boostBis&&!retenirBoostPad)||(p.b&&!retenirB);
+        if(partie.enTrip()&&g.service)lance=YES;
+        if(g.visee){manetteActive=YES;appuisTrip.annuler();}
+        manetteAvance=g.avance;
+        manetteBoost=g.turbo;
         return;
     }
     if(etat.avertissement){[self manetteAvertissement:naviguer?direction:0 valider:a retour:b||pause];return;}
@@ -742,7 +724,7 @@ bool ui::Etat::disponible() const {
     manette=nouvelle;
     auto pad=manette.extendedGamepad;
     if(!pad){[self routerManette:{} active:NO];return;}
-    auto axe=[](float x){const float v=std::abs(x);return v>.05f?std::copysign((v-.05f)/.95f,x):0.f;};
+    const auto axe=ferro_pad_axe_mac;
     EntreePadMac source;
     source.axe={axe(pad.leftThumbstick.xAxis.value)+axe(pad.rightThumbstick.xAxis.value)+pad.dpad.xAxis.value,
                 axe(pad.leftThumbstick.yAxis.value)+axe(pad.rightThumbstick.yAxis.value)+pad.dpad.yAxis.value};

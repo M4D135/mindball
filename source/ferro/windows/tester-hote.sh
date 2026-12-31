@@ -12,7 +12,7 @@ compiler_essai_trip() {
     -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1 \
     -I"$f" -I"$out/obj" -I"$p/Public" -I"$f/essai/semis/include" \
     "$@" "$out/obj/"{Simulation,Niveaux,Partie,Portes,Son,Progression,PartieEssai,RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp.o \
-    "$out/semis/libsemis.a" -framework Security -framework CoreFoundation -framework Foundation -framework AudioToolbox
+    "$out/semis/libsemis.a" -framework Security -framework CoreFoundation -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework AudioToolbox
 }
 if [[ "${2:-}" = --imprimer-pause || "${2:-}" = --imprimer-aventure ]]; then
     compiler_essai_trip -DTRIP_IMPRIMER_LIBELLES=1 "$f/windows/interface/"{Hud,Imprimer}.cpp \

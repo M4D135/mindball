@@ -232,7 +232,16 @@ static void fondsDeSalle(){
             if(dernier)r.reste=.001f;
             SceneVue s{};CiblesVue t{};
             if(id==kSalleAutomate){
-                VRAI(r.duel&&preparerCibles(r,s,0,0,0,t)>0&&t[0].centre[3]==100.f);
+                // L’automate conserve son plastron et sa garde dans le lieu.
+                s.reglages[3]=.66f;
+                const int n=preparerCibles(r,s,0,0,0,t);
+                bool plastron=false,parade=false;
+                for(int i=0;i<n;++i){
+                    VRAI(t[i].centre[3]<98.f);
+                    plastron|=t[i].centre[3]==96.f;
+                    parade|=t[i].centre[3]==97.f;
+                }
+                VRAI(r.duel&&plastron&&parade);
                 const auto& garde=r.cibles.back();
                 const float contact=garde.z-garde.lz-rayon;
                 Boule b{0,0,contact-4,0,0,1200,true,true};

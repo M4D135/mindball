@@ -79,7 +79,9 @@ pub(super) fn garde(
     // Après plusieurs parades, la garde récupère plus lentement.
     // Les angles restent jouables, même contre le dernier adversaire.
     let fatigue = (etat[7] * 0.16).min(0.78);
-    let vitesse = (vit_base + rang_f * 6.0) * (1.0 - fatigue);
+    // D'abord le temps de viser dans l'ouverture, puis une garde qui
+    // se replace plus vite. Les parades successives la fatiguent toujours.
+    let vitesse = (vit_base * (0.82 + 0.045 * rang_f) + rang_f * 3.0) * (1.0 - fatigue);
     let erreur = clamp(err_base - rang_f * 2.5, 18.0, 70.0);
     let mut cx = etat[0];
     let mut cy = etat[1];
@@ -225,7 +227,12 @@ pub(super) fn retour(
     let ox = clamp(decentre[0], -1.0, 1.0) * 24.0;
     let oy = clamp(decentre[1], -1.0, 1.0) * 18.0;
     let seed = h01(id as i64 * 1_000_003 + rang as i64 * 9176 + numero as i64 * 131);
+    // La première nuit, chaque étape élargit la palette de retours.
+    // Les nuits suivantes reprennent plus haut, sans dépasser les plafonds.
+    let niveau = rang.clamp(0, 7) as f32 / 7.0;
     let (cx, cy) = caps(id);
+    let cx = cx * (0.86 + 0.14 * niveau);
+    let cy = cy * (0.86 + 0.14 * niveau);
     if numero <= 0 {
         let cote = if seed < 0.5 { -1.0 } else { 1.0 };
         let tx = cote * cadre[0] * (0.64 + seed * 0.10) - ox;
@@ -324,6 +331,13 @@ pub(super) fn retour(
     }
     if numero % 7 == 5 || (id == 3 && numero % 4 == 3) {
         ty = signe(ty) * (cadre[1] + 40.0 + seed * 35.0); // rebond haut/bas calculé
+    }
+    // Dès le milieu du parcours, une parade sur trois peut jouer
+    // dans l'espace libre. Les autres gardent la signature du rival.
+    if numero % 3 == 2 && rang >= 3 {
+        let lecture = (niveau - 2.0 / 7.0) * 0.75;
+        tx -= lecture * clamp(v.x, -cadre[0], cadre[0]);
+        ty -= lecture * clamp(v.y, -cadre[1], cadre[1]);
     }
     tx -= ox;
     ty -= oy;
@@ -427,6 +441,31 @@ mod tests {
             let c = retour(18, 7, n, &balle(), &vitre(), [422.0, 220.0], [0.5, -0.5]);
             assert_eq!(a, c);
             assert!(a[0].abs() <= VX_MAX && a[1].abs() <= VY_MAX);
+        }
+    }
+
+    #[test]
+    fn le_rival_apprend_a_jouer_dans_le_cote_decouvert() {
+        let viser = |rang, x| {
+            let v = Vitre { x, ..vitre() };
+            retour(9, rang, 2, &balle(), &v, [422., 220.], [0.; 2])[0]
+        };
+        assert_eq!(viser(0, 180.), viser(0, -180.));
+        let ecart = |rang| viser(rang, -180.) - viser(rang, 180.);
+        assert!(ecart(3) > 0. && ecart(7) > ecart(3));
+        assert_eq!(ecart(7), ecart(100));
+    }
+
+    #[test]
+    fn les_plafonds_restent_jouables_a_toutes_les_etapes() {
+        for id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 18] {
+            let (x, y) = caps(id);
+            for rang in 0..=8 {
+                for n in 0..30 {
+                    let [vx, vy] = retour(id, rang, n, &balle(), &vitre(), [422., 220.], [0.; 2]);
+                    assert!(vx.abs() <= x && vy.abs() <= y);
+                }
+            }
         }
     }
 

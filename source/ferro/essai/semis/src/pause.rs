@@ -173,7 +173,7 @@ mod tests {
     fn libelles_aventure_trois_langues() {
         let c = catalogue(false).unwrap();
         let textes: BTreeSet<_> = c.textes().collect();
-        assert_eq!(textes.len(), 286);
+        assert_eq!(textes.len(), 316);
         for &(texte, gras) in &textes {
             assert!(c.masque_valide(texte, gras), "{texte}");
         }
@@ -186,6 +186,8 @@ mod tests {
             "Victoria",
             "AIMANT",
             "GÉANTE",
+            "BRAISES", "EMBERS", "BRASAS", "SILLAGE", "WAKE", "ESTELA",
+            "ÉTAPE 1/8", "STAGE 4/8", "ETAPA 8/8",
             "MALUS   Bille et avance   4 s",
             "BOOST   Glass and ball   4 s",
             "PENALIZACIÓN   Cinco efectos   4 s",

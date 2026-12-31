@@ -56,8 +56,39 @@ pub extern "C" fn trip_bonus_parure(
     }
 }
 
+/// Un bonus déjà ramassé continue à payer après un changement de décor.
+/// Son satellite multicolore disparaît pendant tout le passage en Enfer.
+#[unsafe(no_mangle)]
+pub extern "C" fn trip_parure_decor(
+    b: &Etat,
+    plusieurs: bool,
+    feu: bool,
+    pluie: bool,
+    age: f32,
+    genre: i32,
+) -> Parure {
+    let mut p = trip_bonus_parure(b, plusieurs, feu, pluie, age);
+    if genre == crate::progression::ENFER {
+        p.forces[super::DISCO as usize] = 0.;
+        p.forces[super::ARC_EN_CIEL as usize] = 0.;
+        p.maximum = p.forces.iter().copied().fold(0., f32::max);
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pouvoir_conserve_sans_satellite_colore_en_enfer() {
+        let mut b = etat();
+        b.loots[crate::bonus::DISCO as usize] = 4.;
+        b.loots[crate::bonus::ARC_EN_CIEL as usize] = 4.;
+        let image = |genre| trip_parure_decor(&b, false, false, false, 0., genre);
+        assert_eq!(image(crate::progression::ENFER).maximum, 0.);
+        assert_eq!(image(crate::progression::PRISME).maximum, 1.);
+        assert_eq!(b.loots[crate::bonus::DISCO as usize], 4.);
+    }
+
     use super::*;
 
     fn etat() -> Etat {

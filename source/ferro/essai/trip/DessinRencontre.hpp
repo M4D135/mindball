@@ -42,7 +42,7 @@ inline bool dansSalle(const Partie& jeu) {
     if (!rencontre::dessins().pret(r.quoi)) return false;
 #endif
     using R=rencontre::Rencontre;
-    return r.active() && (r.fiche->salle||r.duel)
+    return r.active() && r.fiche->salle && !r.duel
         && (r.phase==R::Joue || (r.phase==R::Gagne&&r.depuis<1.1f) || (r.phase==R::Perdu&&r.depuis<.02f));
 }
 template <class Scene> void viderCouloir(Scene& sc, const Partie& jeu) {
@@ -66,6 +66,8 @@ void projeterRencontres(const Partie& jeu, const Scene& sc, bool confort, float 
         {float(b.Ball.X * std::max(40., m.X - r)), float(-b.Ball.Y * std::max(40., m.Y - r)), float(b.Travel) + b.BallDepth, b.bServiceDiffere || jeu.jeuTrip().abri ? 0.f : r},
         {float(b.Paddle.X * std::max(40., m.X - demi)), float(-b.Paddle.Y * std::max(40., m.Y - demi)), plan, demi}, {}, {l.cle[0], l.cle[1], l.cle[2], l.cle[3]}, {l.ciel[0], l.ciel[1], l.ciel[2], l.ciel[3]}, {confort ? 1.f : 0.f, v.monde.x, v.monde.y, e.genre == trip::Genre::Prisme ? (e.variante == 3 ? .86f : .66f) : e.genre == trip::Genre::Dub ? .30f : 0.f}};
     if (a.boss.active()) dessiner(a.boss, s, plan);
+    // Le quatrième canal de l’œil est réservé au style du butin.
+    s.oeil[3]=e.genre==trip::Genre::Enfer?1.f:0.f;
     dessiner(a.butin, s, plan);
 }
 

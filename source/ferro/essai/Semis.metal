@@ -360,20 +360,16 @@ fragment half4 boulePixel(SBoule v [[stage_in]],constant Camera& c [[buffer(2)]]
     if(face<=0.f)discard_fragment();
     const float3 col=im.teinteBoule.rgb;
     if(cachee>.5f){
-        // Vue à travers la matière : un disque net, sans halo.
-        const float bord=1.f-smoothstep(.20f,.52f,face);
-        const float a=.20f+.46f*bord;
-        return half4(half3(mix(col,float3(1.f),.35f)*a),half(a*.72f));
+        // Quand la matière cache la bille, en conserver le volume opaque.
+        return half4(half3(mix(col*.18f,mix(col,float3(1.f),.35f),smoothstep(.10f,.55f,face))),1.h);
     }
     const float coeur=pow(face,1.7f);
     const float reflet=pow(saturate(dot(reflect(V,N),-normalize(lampe))),38.f);
     float3 teinte=col*(.20f+.62f*coeur)+float3(1.f)*(.16f*pow(face,14.f)+.55f*reflet);
-    float alpha=saturate(.50f+.34f*coeur);
     // Bord sombre et net : la boule se détache d'un verre de sa couleur.
     const float bord=1.f-smoothstep(.13f,.36f,face);
     teinte=mix(teinte,col*.035f,bord*.88f);
-    alpha=mix(alpha,.94f,bord);
-    return half4(half3(teinte),half(alpha));
+    return half4(half3(teinte),1.h);
 }
 
 // ---- Le trajet annoncé : un filet de lumière et ses points de choc.

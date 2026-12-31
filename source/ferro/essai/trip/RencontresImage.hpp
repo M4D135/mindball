@@ -28,7 +28,9 @@ inline int preparerCibles(const Rencontre& r, SceneVue& s, float x0, float y0, f
     std::sort(ordre.begin(), ordre.begin() + n, [&](int a, int b) { return r.cibles[size_t(a)].z > r.cibles[size_t(b)].z; }); // du fond vers l'œil : les contours doux se fondent
     for (int i = 0; i < n; ++i) {
         const auto& c = r.cibles[size_t(ordre[size_t(i)])]; const float graine = float((ordre[size_t(i)] * 37 + 11) % 97) / 97.f;
-        t[size_t(i)] = {{x0 + c.x, y0 + c.y, z0 + c.z + (c.danger || c.renvoyee ? 0.f : (1.f - v) * 2600.f), float(c.genre)}, {c.lx, c.ly, c.lz, c.marge}, {c.a, c.b, c.c, c.d},
+        // Seule la copie graphique change quand un objet a traversé la transition.
+        const bool sombre=r.quoi==kButin && s.oeil[3]>.5f && (c.genre==14 || c.genre==15);
+        t[size_t(i)] = {{x0 + c.x, y0 + c.y, z0 + c.z + (c.danger || c.renvoyee ? 0.f : (1.f - v) * 2600.f), float(sombre?c.genre+3:c.genre)}, {c.lx, c.ly, c.lz, c.marge}, {c.a, c.b, c.c, c.d},
             {c.age, c.choc, c.mort < 0 ? -1.f : std::min(1.f, c.mort / std::max(.05f, c.finit)), c.tour * .01745329f}, {float(c.vies) / float(std::max(1, c.toutes)), graine, r.impacts[ordre[size_t(i)]].x, r.impacts[ordre[size_t(i)]].y}};
     }
     if (!r.duel && r.fiche->salle && r.quoi != kButin) { // une salle d'arcade a son décor : une boîte qui couvre tout le couloir (decor, dans son fichier)
@@ -53,12 +55,7 @@ inline int preparerCibles(const Rencontre& r, SceneVue& s, float x0, float y0, f
                 dst[3]=c.choc;
             }
         }
-    } else if(r.duel){
-        for(int i=n;i>0;--i)t[size_t(i)]=t[size_t(i-1)];
-        t[0]={{x0,y0,z0+480.f,100.f},{s.reglages[1],s.reglages[2],1460.f,0},
-            {float(r.quoi),r.temps,0,0},{0,9,-1,0},{1,0,0,0}};
-        ++n;
-    } else if (s.reglages[3] > 0 && r.quoi != kButin) { // un fond sombre derrière le gardien : il se détache comme sur une scène
+    } else if (!r.duel && s.reglages[3] > 0 && r.quoi != kButin) { // un fond sombre derrière le gardien : il se détache comme sur une scène
         for (int i = n; i > 0; --i) t[size_t(i)] = t[size_t(i - 1)];
         t[0] = {{x0, y0, z0 + 940.f, 99.f}, {s.reglages[1], s.reglages[2], 1.f, 0}, {}, {0, 9, -1, 0}, {1, 0, 0, 0}}; ++n;
     }

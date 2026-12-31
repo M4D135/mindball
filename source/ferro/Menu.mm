@@ -35,110 +35,36 @@ bool Etat::disponible() const {
 
 Clic Menu::clic(double x,double y) const {return chercher(x,y,nullptr);}
 Clic Menu::presser(double x,double y){return chercher(x,y,&appui);}
-Clic Menu::chercher(double x,double y,CGRect* cible) const {
-    if(cible)*cible=CGRectZero;
-    for (auto it=zones.rbegin(); it!=zones.rend(); ++it) {
-        if (!CGRectContainsPoint(it->rect, CGPointMake(x,y))) continue;
-        if(cible)*cible=it->rect;
-        Clic c = it->clic;
-        if (c.valeur == -1 && (c.action == Action::Effets || c.action == Action::Musique || c.action == Action::Sensibilite)) {
-            const double t=std::clamp((x-it->rect.origin.x)/it->rect.size.width,0.,1.);
-            c.valeur=c.action==Action::Sensibilite?std::lround(25+t*175):std::lround(t*100);
-        }
-        return c;
-    }
-    return {};
+// Navigation commune, sans conserver d'adresse de l'hôte dans Ferro.
+static_assert(sizeof(Clic)==8 && int(Action::Sensibilite)==19 && int(Action::VoyageV3)==30);
+#ifdef RICOCHEY_TRIP
+static_assert(int(Action::Quitter)==34 && int(Action::Avertissement)==35);
+constexpr bool menuTrip=true;
+#else
+constexpr bool menuTrip=false;
+#endif
+struct ClicNatif {Action action;int valeur;};
+extern "C" {
+    ClicNatif ferro_menu_chercher(const void*,size_t,double,double,CGRect*);
+    bool ferro_menu_tabuler(const void*,size_t,Ecran,Ecran,int,Vol,bool,int*);
+    ClicNatif ferro_menu_confirmer(const void*,size_t,Ecran,Ecran,bool,int);
+    void ferro_menu_focus(CGContextRef,CGRect,CGRect);
 }
-
-bool Menu::clavier(const Clic& c) const {
-    using A=Action;using E=Ecran;
-    if(c.action==A::Aucune||(c.valeur==-1&&c.action!=A::VoyageV3))return false; // les boutons −/+ couvrent les curseurs
-    switch(ecranZones){
-    case E::Titre:
-#ifdef RICOCHEY_TRIP
-        if(c.action==A::Jouer||c.action==A::Quitter)return true;
-#endif
-        return c.action==A::Arcade||c.action==A::NouveauVoyage||c.action==A::Infini||
-                         c.action==A::Demonstration||c.action==A::Aide||c.action==A::Options||c.action==A::Orientation||c.action==A::VoyageV3;
-    case E::Options:return true;
-    case E::Aide:return c.action==A::Retour;
-    case E::Carte:return c.action==A::Retour||c.action==A::CarteJouer;
-    case E::Pause:
-        if(c.action==A::Aide||c.action==A::Confort)return true;
-#ifdef RICOCHEY_TRIP
-        if(c.action==A::Avertissement||c.action==A::Options)return true;
-#endif
-        [[fallthrough]];
-    case E::Fin:case E::Victoire:
-        return c.action==A::Reprendre||c.action==A::Rejouer||c.action==A::Menu;
-    case E::Jeu:return false;
-    }
-    return false;
+Clic Menu::chercher(double x,double y,CGRect* cible) const {
+    static_assert(sizeof(Zone)==40 && offsetof(Zone,clic)==32);
+    const auto c=ferro_menu_chercher(zones.data(),zones.size(),x,y,cible);
+    return {c.action,c.valeur};
 }
 bool Menu::tabuler(Ecran courant,int direction,Vol vol){
-    if(courant!=ecranZones||direction==0)return false;
-    std::vector<int> parcours;parcours.reserve(zones.size());
-    for(int i=0;i<int(zones.size());++i)if(clavier(zones[i].clic))parcours.push_back(i);
-    if(parcours.empty()){focusIndex=-1;return false;}
-    auto rang=[&](int i){
-        switch(zones[i].clic.action){
-        case Action::Jouer:case Action::Arcade:return 0;
-        case Action::NouveauVoyage:return 1;
-        case Action::Infini:return 2;
-        case Action::Demonstration:return 3;
-        case Action::Aide:return 4;
-        case Action::Options:return 5;
-        case Action::VoyageV3:return 7;
-        default:return 6;
-        }
-    };
-    if(courant==Ecran::Titre)std::stable_sort(parcours.begin(),parcours.end(),[&](int a,int b){return rang(a)<rang(b);});
-    const auto it=std::find(parcours.begin(),parcours.end(),focusIndex);
-    if(it==parcours.end()){
-        focusIndex=direction<0?parcours.back():parcours.front();
-        if(courant==Ecran::Titre&&direction>0&&vol==Vol::Infini){
-            for(int i:parcours)if(zones[i].clic.action==Action::Infini){focusIndex=i;break;}
-        }
-    }else{
-        const int n=int(parcours.size()),place=int(it-parcours.begin());
-        focusIndex=parcours[(place+(direction>0?1:-1)+n)%n];
-    }
-    return true;
+    return ferro_menu_tabuler(zones.data(),zones.size(),ecranZones,courant,direction,vol,menuTrip,&focusIndex);
 }
 Clic Menu::confirmerFocus(Ecran courant) const {
-    if(courant!=ecranZones||focusIndex<0||focusIndex>=int(zones.size()))return {};
-    const auto c=zones[focusIndex].clic;
-    return clavier(c)?c:Clic{};
+    const auto c=ferro_menu_confirmer(zones.data(),zones.size(),ecranZones,courant,menuTrip,focusIndex);
+    return {c.action,c.valeur};
 }
 void Menu::dessinerFocus(CGContextRef ctx) const {
-    // Retour d’appui fixe, sans déplacement de la cible ni animation.
-    if(appui.size.width>=8&&appui.size.height>=8){
-        const auto r=CGRectInset(appui,2,2);
-        const auto rayon=std::min({18.,r.size.width*.47,r.size.height*.47});
-        auto chemin=CGPathCreateWithRoundedRect(r,rayon,rayon,nullptr);
-        CGContextSaveGState(ctx);
-        CGContextSetRGBFillColor(ctx,.01,.04,.11,.21);
-        CGContextSetRGBStrokeColor(ctx,.76,1.,.98,.93);
-        CGContextSetLineWidth(ctx,1.8);
-        CGContextAddPath(ctx,chemin);CGContextDrawPath(ctx,kCGPathFillStroke);
-        CGContextRestoreGState(ctx);
-        CGPathRelease(chemin);
-    }
-    if(confirmerFocus(ecranZones).action==Action::Aucune)return;
-    const auto r=zones[focusIndex].rect;
-    if(r.size.width<8||r.size.height<8)return;
-    // Un double trait statique : visible sur verre, clair ou foncé, peu
-    // importe la palette. Ni variante clignotante ni changement de layout.
-    CGContextSaveGState(ctx);
-    CGContextSetRGBStrokeColor(ctx,.01,.025,.048,.96); CGContextSetLineWidth(ctx,5);
-    const auto dedans=CGRectInset(r,3,3);
-    const double rayon=std::min({19.,dedans.size.width*.47,dedans.size.height*.47});
-    auto chemin=CGPathCreateWithRoundedRect(dedans,rayon,rayon,nullptr);
-    CGContextAddPath(ctx,chemin);CGContextStrokePath(ctx);
-    CGContextSetRGBStrokeColor(ctx,.93,1,.95,1); CGContextSetLineWidth(ctx,2);
-    CGContextAddPath(ctx,chemin);CGContextStrokePath(ctx);
-    CGPathRelease(chemin);
-    CGContextRestoreGState(ctx);
+    const bool actif=confirmerFocus(ecranZones).action!=Action::Aucune;
+    ferro_menu_focus(ctx,appui,actif?zones[focusIndex].rect:CGRectZero);
 }
 
 namespace {
@@ -192,587 +118,73 @@ const FLinearColor Magenta(1.00f, 0.00f, 0.56f, 1.00f);
 const FLinearColor Violet(0.45f, 0.24f, 1.00f, 1.00f);
 
 
-// Le menu, le HUD, la bille de vie et les
-// afficheurs sont dessinés avec les données de la simulation.
-struct Polices {
-    CTFontRef cache[2][257] = {};
-    CTFontRef charger(double taille,bool gras) {
-        const int indice = std::clamp(int(std::lround(taille)),5,256);
-        auto& f = cache[gras][indice];
-        if (!f) f = CTFontCreateWithName(gras?CFSTR("HelveticaNeue-Bold"):CFSTR("HelveticaNeue"),indice,nullptr);
-        return f;
-    }
-    ~Polices() { for(auto& style:cache) for(auto f:style) if(f) CFRelease(f); }
-};
-
-// Les couleurs Slate sont linéaires, la cible CPU FERRO est en sRGB.
-CGFloat srgb(float c) {
-    c=std::clamp(c,0.f,1.f);
-    return c<=.0031308f ? c*12.92f : 1.055f*std::pow(c,1.f/2.4f)-.055f;
+// Les hôtes empruntent la même toile Ferro. Les coordonnées restent virtuelles.
+struct FDrawCanvas;
+struct PorteCockpit {int metres; FLinearColor suite[2];};
+static_assert(sizeof(PorteCockpit)==36 && sizeof(FLinearColor)==16 && sizeof(FVector2D)==16);
+extern "C" {
+    void ferro_cg_encre(const FDrawCanvas&,FLinearColor);
+    void ferro_cg_trait(const FDrawCanvas&,FLinearColor,double);
+    void ferro_cg_boite(const FDrawCanvas&,double,double,double,double,FLinearColor);
+    void ferro_cg_bordure(const FDrawCanvas&,double,double,double,double,FLinearColor,double);
+    void ferro_cg_capsule(const FDrawCanvas&,double,double,double,double,FLinearColor);
+    void ferro_cg_verre_menu(const FDrawCanvas&,double,double,double,double,double,FLinearColor,bool,float,float,bool);
+    void ferro_cg_cercle(const FDrawCanvas&,double,double,double,FLinearColor,double);
+    void ferro_cg_polyligne(const FDrawCanvas&,const FVector2D*,size_t,FLinearColor,double);
+    void ferro_cg_quad(const FDrawCanvas&,FVector2D,FVector2D,FVector2D,FVector2D,FLinearColor);
+    void ferro_cg_degrade(const FDrawCanvas&,FVector2D,FVector2D,FVector2D,FVector2D,FLinearColor,FLinearColor,FLinearColor,FLinearColor);
+    void ferro_cg_texte_menu(const FDrawCanvas&,double,double,double,double,const char*,double,FLinearColor,bool,bool);
+    void ferro_cg_cadre_menu(const FDrawCanvas&,float,float,float,float,const char*,FLinearColor,int);
+    void ferro_cg_pause_menu(const FDrawCanvas&,float,float,float,float);
+    float ferro_cg_largeur_led(int,float);
+    void ferro_cg_chiffres_led(const FDrawCanvas&,float,float,const char*,float,FLinearColor);
+    void ferro_cg_bille_menu(const FDrawCanvas&,float,float,float,bool);
+    void ferro_cg_orientation_menu(const FDrawCanvas&,float,float,bool,FLinearColor);
+    void ferro_cg_verriere(const FDrawCanvas&,float,float,bool,float,bool,bool,bool,bool,bool,const PorteCockpit*);
 }
 struct FDrawCanvas {
     CGContextRef ctx;
     double sx,sy,k;
+    int langue=FRicocheyUserSettings::LanguageIndex;
     bool solide=false;
-    FDrawCanvas(CGContextRef gc, double w, double h, double l, double t):
+    FDrawCanvas(CGContextRef gc,double w,double h,double l,double t):
         ctx(gc),sx(w/l),sy(h/t),k(std::min(sx,sy)) {}
-    CGRect Rect(double x,double y,double w,double h) const {
-        return CGRectMake(x*sx,y*sy,w*sx,h*sy);
+    CGRect Rect(double x,double y,double w,double h) const {return CGRectMake(x*sx,y*sy,w*sx,h*sy);}
+    void encre(FLinearColor c){ferro_cg_encre(*this,c);}
+    void trait(FLinearColor c,double e){ferro_cg_trait(*this,c,e);}
+    void Box(double x,double y,double w,double h,FLinearColor c){ferro_cg_boite(*this,x,y,w,h,c);}
+    void Border(double x,double y,double w,double h,FLinearColor c,double e=2){ferro_cg_bordure(*this,x,y,w,h,c,e);}
+    void capsule(double x,double y,double w,double h,FLinearColor c){ferro_cg_capsule(*this,x,y,w,h,c);}
+    void Verre(double x,double y,double w,double h,double r,FLinearColor c,bool actif=false,float alpha=.80f,float presence=1.f,bool lumineux=false){
+        ferro_cg_verre_menu(*this,x,y,w,h,r,c,actif,alpha,presence,lumineux);
     }
-    void encre(FLinearColor c) {
-        CGContextSetRGBFillColor(ctx,srgb(c.R),srgb(c.G),srgb(c.B),c.A);
+    void Line(std::initializer_list<FVector2D> p,FLinearColor c,double e=1){ferro_cg_polyligne(*this,p.begin(),p.size(),c,e);}
+    void Circle(double x,double y,double r,int,FLinearColor c,double e=1){ferro_cg_cercle(*this,x,y,r,c,e);}
+    void Quad(FVector2D a,FVector2D b,FVector2D c,FVector2D d,FLinearColor couleur){ferro_cg_quad(*this,a,b,c,d,couleur);}
+    void QuadGradient(FVector2D a,FVector2D b,FVector2D c,FVector2D d,FLinearColor ca,FLinearColor cb,FLinearColor cc,FLinearColor cd){
+        ferro_cg_degrade(*this,a,b,c,d,ca,cb,cc,cd);
     }
-    void trait(FLinearColor c,double epaisseur) {
-        CGContextSetRGBStrokeColor(ctx,srgb(c.R),srgb(c.G),srgb(c.B),c.A);
-        CGContextSetLineWidth(ctx,epaisseur*k);
+    void Centered(double x,double y,double w,double h,const FString& s,double taille,FLinearColor c,bool gras=false){
+        ferro_cg_texte_menu(*this,x,y,w,h,s.c_str(),taille,c,gras,true);
     }
-    void Box(double x,double y,double w,double h,FLinearColor c) {
-        if(w<=0 || h<=0) return;
-        encre(c);
-        CGContextFillRect(ctx,Rect(x,y,w,h));
-    }
-    void Border(double x,double y,double w,double h,FLinearColor c,double e=2) {
-        trait(c,e);
-        CGContextStrokeRect(ctx,CGRectInset(Rect(x,y,w,h),e*k/2,e*k/2));
-    }
-    // Tous les tracés partagent le même relief, du grand panneau de pause
-    // au rappel de service. Aucun pixel de la scène n'est relu sur le CPU.
-    void Verre(double x,double y,double w,double h,double rayon,FLinearColor accent,
-               bool actif=false,float alpha=.80f,float presence=1.f,bool lumineux=false){
-        if(w<=2||h<=2||presence<=0.f)return;
-        const auto place=Rect(x,y,w,h);
-        const CGFloat traitFin=std::clamp(k*.92,.8,1.65);
-        const auto r=CGRectInset(place,traitFin*.6,traitFin*.6);
-        if(r.size.width<1||r.size.height<1)return;
-        rayon=std::min({rayon*k,r.size.width*.5,r.size.height*.5});
-        auto p=CGPathCreateWithRoundedRect(r,rayon,rayon,nullptr);
-        static auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        auto lumiere=[&](const CGFloat *couleurs,const CGFloat *points,size_t n,CGPoint a,CGPoint b){
-            auto g=CGGradientCreateWithColorComponents(espace,couleurs,points,n);
-            CGContextDrawLinearGradient(ctx,g,a,b,kCGGradientDrawsBeforeStartLocation|kCGGradientDrawsAfterEndLocation);
-            CGGradientRelease(g);
-        };
-        // Surface teintée par la famille du contrôle. Le contraste ne
-        // dépend jamais de la luminosité de la salle derrière le texte.
-        const auto clair=lumineux?melange(accent,Ink,.47f):
-            melange({.026f,.066f,.115f,1},accent,actif?.18f:.037f);
-        const auto sombre=lumineux?melange(accent,{.18f,.32f,.40f,1},.14f):
-            melange({.003f,.012f,.032f,1},accent,actif?.032f:.004f);
-        const auto pied=lumineux?accent:melange(sombre,accent,actif?.07f:.016f);
-        const CGFloat a=solide?1.:lumineux?.94:alpha;
-        const CGFloat surface[]{srgb(clair.R),srgb(clair.G),srgb(clair.B),a,
-                               srgb(sombre.R),srgb(sombre.G),srgb(sombre.B),a,
-                               srgb(pied.R),srgb(pied.G),srgb(pied.B),a};
-        const CGFloat etapes[]{0,.71,1};
-        const auto hg=r.origin,bd=CGPointMake(CGRectGetMaxX(r),CGRectGetMaxY(r));
-        CGContextSaveGState(ctx);
-        CGContextSetAlpha(ctx,presence);
-        if(!solide&&h>44&&w>160){
-            // Le filet d'ombre porte seulement sur les grands panneaux.
-            CGContextSaveGState(ctx);
-            CGContextTranslateCTM(ctx,0,2*k);
-            CGContextSetRGBStrokeColor(ctx,.002,.013,.047,.22);
-            CGContextSetLineWidth(ctx,3*k);
-            CGContextAddPath(ctx,p);CGContextStrokePath(ctx);
-            CGContextRestoreGState(ctx);
-        }
-        CGContextSaveGState(ctx);
-        CGContextAddPath(ctx,p);CGContextClip(ctx);
-        lumiere(surface,etapes,3,hg,CGPointMake(hg.x,bd.y));
-        if(!solide){
-            // Reflet diffus coupé en biseau. Le bombé ne constitue
-            // jamais une seconde plaque opaque au-dessus des libellés.
-            const CGFloat reflets[]{.88,.99,1.,.16, .86,.96,1.,.028, .65,.93,1.,0.};
-            const CGFloat coupe[]{0,.36,1};
-            lumiere(reflets,coupe,3,hg,CGPointMake(hg.x+r.size.width*.08,hg.y+r.size.height*.45));
-        }
-        CGContextRestoreGState(ctx);
-        // Une seule tranche spéculaire continue, claire en haut à gauche,
-        // reprise plus discrètement à droite au bas de la courbe.
-        const auto bord=melange({.19f,.44f,.56f,1},accent,actif?.89f:.34f);
-        CGContextAddPath(ctx,p);
-        CGContextSetLineWidth(ctx,traitFin*(actif?1.65:1.));
-        CGContextReplacePathWithStrokedPath(ctx);CGContextClip(ctx);
-        const CGFloat tranche[]{.94,1.,1.,.94,
-            srgb(bord.R),srgb(bord.G),srgb(bord.B),actif?.93:.67,
-            srgb(bord.R),srgb(bord.G),srgb(bord.B),actif?.72:.28,
-            .80,.97,1.,actif?.91:.64};
-        const CGFloat segments[]{0,.24,.68,1};
-        lumiere(tranche,segments,4,hg,bd);
-        CGContextRestoreGState(ctx);
-        CGPathRelease(p);
-    }
-    void capsule(double x,double y,double w,double h,FLinearColor c){
-        if(w<=0||h<=0)return;
-        auto rect=Rect(x,y,w,h);
-        const auto rayon=.5*std::min(rect.size.width,rect.size.height);
-        auto p=CGPathCreateWithRoundedRect(rect,rayon,rayon,nullptr);
-        encre(c);CGContextAddPath(ctx,p);CGContextFillPath(ctx);CGPathRelease(p);
-    }
-    void Line(std::initializer_list<FVector2D> p,FLinearColor c,double e=1) {
-        trait(c,e);
-        CGContextBeginPath(ctx);
-        for(auto i=p.begin();i!=p.end();++i) {
-            if(i==p.begin()) CGContextMoveToPoint(ctx,i->X*sx,i->Y*sy);
-            else CGContextAddLineToPoint(ctx,i->X*sx,i->Y*sy);
-        }
-        CGContextStrokePath(ctx);
-    }
-    void Circle(double x,double y,double r,int,FLinearColor c,double e=1) {
-        trait(c,e);
-        CGContextStrokeEllipseInRect(ctx,CGRectMake(x*sx-r*k,y*sy-r*k,2*r*k,2*r*k));
-    }
-    void chemin(FVector2D a,FVector2D b,FVector2D c,FVector2D d) {
-        CGContextBeginPath(ctx);
-        CGContextMoveToPoint(ctx,a.X*sx,a.Y*sy);
-        for(auto p:{b,c,d}) CGContextAddLineToPoint(ctx,p.X*sx,p.Y*sy);
-        CGContextClosePath(ctx);
-    }
-    void Quad(FVector2D a,FVector2D b,FVector2D c,FVector2D d,FLinearColor couleur) {
-        encre(couleur);
-        chemin(a,b,c,d);
-        CGContextFillPath(ctx);
-    }
-    void QuadGradient(FVector2D a,FVector2D b,FVector2D c,FVector2D d,
-                      FLinearColor ca,FLinearColor cb,FLinearColor cc,FLinearColor cd) {
-        // La casquette et les montants ont leurs sommets dans un ordre
-        // différent. Interpoler sur la hauteur réelle de chaque facette.
-        const auto teinte = [](FLinearColor v) { return v.R+v.G+v.B; };
-        const bool croise = std::abs(teinte(ca)-teinte(cb))+std::abs(teinte(cc)-teinte(cd))
-                          > std::abs(teinte(ca)-teinte(cd))+std::abs(teinte(cb)-teinte(cc));
-        const auto debut = melange(ca,croise?cd:cb,.5f), fin = melange(cc,croise?cb:cd,.5f);
-        const auto p = (a + (croise ? d : b))*.5, q = (c + (croise ? b : d))*.5;
-        CGFloat couleurs[] = {srgb(debut.R),srgb(debut.G),srgb(debut.B),debut.A,
-                              srgb(fin.R),srgb(fin.G),srgb(fin.B),fin.A};
-        CGColorSpaceRef espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CGGradientRef g=CGGradientCreateWithColorComponents(espace,couleurs,nullptr,2);
-        CGColorSpaceRelease(espace);
-        CGContextSaveGState(ctx);
-        chemin(a,b,c,d);
-        CGContextClip(ctx);
-        CGContextDrawLinearGradient(ctx,g,CGPointMake(p.X*sx,p.Y*sy),CGPointMake(q.X*sx,q.Y*sy),
-                                   kCGGradientDrawsBeforeStartLocation|kCGGradientDrawsAfterEndLocation);
-        CGContextRestoreGState(ctx);
-        CGGradientRelease(g);
-    }
-    void ecrire(CGRect r,const FString& s,double taille,FLinearColor c,bool gras,bool centre) {
-        if(s.empty()) return;
-        static Polices polices;
-        CTFontRef f=polices.charger(taille*k*1.16,gras);
-        CFStringRef chaine=CFStringCreateWithCString(nullptr,s.c_str(),kCFStringEncodingUTF8);
-        if(!chaine) return;
-        const void* cles[]={kCTFontAttributeName,kCTForegroundColorFromContextAttributeName};
-        const void* valeurs[]={f,kCFBooleanTrue};
-        CFDictionaryRef attributs=CFDictionaryCreate(nullptr,cles,valeurs,2,
-            &kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
-        CFAttributedStringRef texte=CFAttributedStringCreate(nullptr,chaine,attributs);
-        CTLineRef ligne=CTLineCreateWithAttributedString(texte);
-        CGFloat asc=0,desc=0;
-        const double largeur=CTLineGetTypographicBounds(ligne,&asc,&desc,nullptr);
-        const double e=centre?std::min({1.,r.size.width/std::max(1.,largeur),r.size.height/std::max(1.,asc+desc)}):1.;
-        const double x=centre ? CGRectGetMidX(r)-e*largeur*.5 : r.origin.x;
-        const double y=centre ? CGRectGetMidY(r)+(asc-desc)*e*.5 : r.origin.y+asc;
-        CGContextSaveGState(ctx);
-        encre(c);
-        CGContextTranslateCTM(ctx,x,y);
-        CGContextScaleCTM(ctx,e,-e);
-        CGContextSetTextMatrix(ctx,CGAffineTransformIdentity);
-        CGContextSetTextPosition(ctx,0,0);
-        CTLineDraw(ligne,ctx);
-        CGContextRestoreGState(ctx);
-        CFRelease(ligne); CFRelease(texte); CFRelease(attributs); CFRelease(chaine);
-    }
-    void Centered(double x,double y,double w,double h,const FString& s,double taille,FLinearColor c,bool gras=false) {
-        ecrire(Rect(x,y,w,h),s,taille,c,gras,true);
-    }
-    void Text(double x,double y,const FString& s,double taille,FLinearColor c,bool gras=false) {
-        ecrire(Rect(x,y,0,0),s,taille,c,gras,false);
+    void Text(double x,double y,const FString& s,double taille,FLinearColor c,bool gras=false){
+        ferro_cg_texte_menu(*this,x,y,0,0,s.c_str(),taille,c,gras,false);
     }
 };
-void DrawFramedButton(
-    FDrawCanvas& C,
-    const float X,
-    const float Y,
-    const float W,
-    const float H,
-    const FString& Label,
-    const FLinearColor& Accent,
-    const int32 FontSize,
-    const bool bSelected = false,
-    const bool bEnabled = true)
-{
-    C.Verre(X,Y,W,H,19,bEnabled?Accent:Muted,bSelected);
-    C.Centered(X, Y, W, H, Label, FontSize, bEnabled ? Ink : FLinearColor(0.35f, 0.38f, 0.40f), true);
+static_assert(sizeof(FDrawCanvas)==40 && offsetof(FDrawCanvas,solide)==36);
+void DrawFramedButton(FDrawCanvas& c,float x,float y,float w,float h,const FString& s,FLinearColor t,int taille){
+    ferro_cg_cadre_menu(c,x,y,w,h,s.c_str(),t,taille);
 }
-// Grains natifs (sans asset généré ni chargement par frame). Les valeurs
-// neutres sont mélangées à l’éclairage déjà dessiné, pas posées en aplat.
-struct GrainsCockpit {
-    CGImageRef brosse=nullptr, graphite=nullptr;
-    static uint32_t grain(uint32_t x,uint32_t y){
-        uint32_t n=x*0x85ebca6bu+y*0xc2b2ae35u+0x9e3779b9u;
-        n=(n^(n>>15))*0x7feb352du; return n^(n>>16);
-    }
-    static CGImageRef texture(bool metal){
-        constexpr int w=192,h=96;
-        std::array<uint8_t,w*h*4> pixels{};
-        for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-            const auto v=int(grain(x,y)&31u)-15;
-            const auto fil=int(grain(0,y)&63u)-31;
-            const auto filLong=int(grain(x/48,y)&15u)-7;
-            const auto trame=((x/3+y/3)%4<2?1:-1)*8;
-            const unsigned char ton=static_cast<uint8_t>(128+(metal?fil+filLong+v/3:trame+v/2));
-            const auto off=4*(y*w+x);pixels[off]=pixels[off+1]=pixels[off+2]=ton;pixels[off+3]=255;
-        }
-        auto data=CFDataCreate(nullptr,pixels.data(),pixels.size());
-        if(!data)return nullptr;
-        auto support=CGDataProviderCreateWithCFData(data);
-        CFRelease(data);
-        if(!support)return nullptr;
-        auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        auto image=CGImageCreate(w,h,8,32,w*4,espace,kCGImageAlphaNoneSkipLast,support,nullptr,
-                                false,kCGRenderingIntentDefault);
-        CGColorSpaceRelease(espace);
-        CGDataProviderRelease(support);
-        return image;
-    }
-    GrainsCockpit():brosse(texture(true)),graphite(texture(false)){}
-    ~GrainsCockpit(){if(brosse)CGImageRelease(brosse);if(graphite)CGImageRelease(graphite);}
-};
-void grainCockpit(FDrawCanvas& c,FVector2D a,FVector2D b,FVector2D d,FVector2D e,bool metal,float force){
-    static const GrainsCockpit gris;
-    const auto image=metal?gris.brosse:gris.graphite;
-    if(!image)return;
-    CGContextSaveGState(c.ctx);
-    c.chemin(a,b,d,e);
-    CGContextClip(c.ctx);
-    CGContextSetAlpha(c.ctx,force);
-    CGContextSetBlendMode(c.ctx,kCGBlendModeSoftLight);
-    CGContextDrawTiledImage(c.ctx,CGRectMake(0,0,192*c.k,96*c.k),image);
-    CGContextRestoreGState(c.ctx);
-}
-void visCockpit(FDrawCanvas& c,FVector2D pt,float r,bool cuivre=false){
-    using C=FLinearColor;
-    c.Circle(pt.X+.32f,pt.Y+.48f,r,16,C(.002f,.004f,.007f,.93f),r*.66f);
-    c.Circle(pt.X,pt.Y,r*.98f,16,C(.10f,.13f,.16f),r*.39f);
-    c.Circle(pt.X-.25f,pt.Y-.30f,r*.54f,12,
-             cuivre?C(.46f,.34f,.23f):C(.34f,.39f,.42f),r*.48f);
-    c.Line({{pt.X-r*.31f,pt.Y+r*.32f},{pt.X+r*.35f,pt.Y-r*.33f}},
-           C(.014f,.024f,.03f),std::max(.7f,r*.28f));
+void DrawLedDigits(FDrawCanvas& c,float x,float y,const FString& s,float h,FLinearColor t){
+    ferro_cg_chiffres_led(c,x,y,s.c_str(),h,t);
 }
 
-// Assemblage de la verrière en aluminium anodisé. Aucune pièce nouvelle
-// n'entre dans le rectangle central [0,20 ; 0,80] × [0,15 ; 0,85].
-#ifdef RICOCHEY_ESSAI
-struct CockpitEssai { bool vu=false; int metres=0,suite[2]{}; };
-static CockpitEssai cockpitEssai;
-#endif
-#ifdef RICOCHEY_TRIP
-// Essai « Trip » : la verrière reste, sans cadrans ni jauge.
-static bool cockpitSansInstruments=false;
-#endif
-void dessinerCockpit(FDrawCanvas& c,float w,float h,bool portrait,
-                      float speed,bool boost,bool shield,bool comfort,bool palette,bool structure,bool instruments)
-{
-    using C=FLinearColor;
-    const C noir(.003f,.005f,.008f,.99f), graphite(.027f,.032f,.037f,.98f);
-    const C anthracite(.012f,.018f,.024f,.99f), acier(.22f,.26f,.30f,1),
-            levre(.41f,.47f,.49f,.95f), creux(.006f,.009f,.013f,.98f);
-    const C reflet(.26f,.39f,.44f,.83f), refletChaud(.34f,.25f,.22f,.83f);
-    const FLinearColor origine=palette?FLinearColor(.07f,.47f,.92f,.85f):FLinearColor(.025f,.76f,.72f,.94f);
-    const FLinearColor froid=comfort?melange(origine,acier,.63f):origine;
-    const FLinearColor cuivre=comfort?FLinearColor(.47f,.24f,.13f,.88f):FLinearColor(.98f,.32f,.048f,.94f);
-    const FLinearColor armure=comfort?FLinearColor(.29f,.63f,.44f,1):FLinearColor(.12f,.84f,.34f,1);
-    const FLinearColor encreLecture=comfort?FLinearColor(.48f,.68f,.71f,1):froid;
-    const FLinearColor encreEtiquette=FLinearColor(.45f,.59f,.65f,.98f);
-    const float y=h*(portrait?.93f:.94f), aile=w*(portrait?.15f:.17f);
-    const float k=std::clamp(speed/1400.f,0.f,1.f);
-    auto v=[](float x,float yy){return FVector2D(x,yy);};
-    if(structure){
-        c.QuadGradient(v(0,y),v(w,y),v(w,h),v(0,h),acier,acier,anthracite,anthracite);
-        grainCockpit(c,v(0,y),v(w,y),v(w,h),v(0,h),true,.67f);
-        c.QuadGradient(v(w*.14f,y+2),v(w*.86f,y+2),v(w*.81f,h-2),v(w*.19f,h-2),
-                       graphite,graphite,noir,noir);
-        grainCockpit(c,v(w*.14f,y+2),v(w*.86f,y+2),v(w*.81f,h-2),v(w*.19f,h-2),false,.53f);
-        c.Line({v(0,y+1),v(w,y+1)},creux,2.1);
-        c.Line({v(w*.15f,y+2.7f),v(w*.85f,y+2.7f)},levre,1.35);
-        c.Line({v(w*.25f,y+5),v(w*.75f,y+5)},reflet,.85);
-    }
-    for(int sens:{-1,1}){
-        auto x=[&](float a){return sens<0?a:w-a;};
-        auto q=[&](float a,float b){return v(x(a),b);};
-        if(structure){
-            const auto rebord=sens<0?reflet:refletChaud;
-            const auto gainage=sens<0?C(.080f,.105f,.126f):C(.104f,.091f,.081f);
-            // Fût, ombre de joint et insert brossé suivent les mêmes lignes
-            // d’assemblage, avec un reflet différent de chaque côté du verre.
-            const auto s0=q(0,h*.45f),s1=q(aile*.17f,h*.65f),s2=q(aile,y),s3=q(0,y+4);
-            c.QuadGradient(s0,s1,s2,s3,creux,gainage,acier,noir);
-            grainCockpit(c,s0,s1,s2,s3,true,.72f);
-            const auto i0=q(0,h*.64f),i1=q(aile*.26f,y-22),i2=q(aile*.80f,y+5),i3=q(0,y+7);
-            c.QuadGradient(i0,i1,i2,i3,graphite,creux,gainage,noir);
-            grainCockpit(c,i0,i1,i2,i3,false,.54f);
-            c.QuadGradient(q(0,h*.60f),q(aile*.54f,y-44.f),q(aile*.40f,y-19.f),q(0,y-52.f),
-                           anthracite,acier,rebord,noir);
-            c.Line({q(1,h*.49f),q(aile*.19f,h*.68f),q(aile*.93f,y-1)},creux,3.8);
-            c.Line({q(1,h*.49f),q(aile*.18f,h*.68f),q(aile*.90f,y-2)},levre,.96);
-            c.Line({q(3,h*.61f),q(aile*.25f,h*.755f),q(aile*.53f,y-33.f)},rebord,1.15);
-            c.Line({q(5,h*.70f),q(aile*.43f,y-4),q(aile*.62f,y-4)},melange(reflet,rebord,.57f),1.2);
-            c.Line({q(3,h*.75f),q(aile*.34f,y-5),q(aile*.67f,y-2)},anthracite,1.7);
-            const auto hg=q(0,0),hd=q(w*.19f,0),bd=q(w*.12f,h*.025f),bg=q(0,h*.13f);
-            c.QuadGradient(hg,hd,bd,bg,acier,acier,graphite,noir);
-            grainCockpit(c,hg,hd,bd,bg,true,.8f);
-            c.QuadGradient(q(0,2),q(w*.116f,2),q(w*.081f,h*.033f),q(0,h*.093f),
-                           graphite,rebord,creux,noir);
-            c.Line({q(2,h*.103f),q(w*.12f,h*.021f),q(w*.173f,1)},creux,3.2);
-            c.Line({q(2,h*.104f),q(w*.12f,h*.022f),q(w*.173f,1)},levre,1.05);
-            // Petites lames de refroidissement : un creux noir et son arête
-            // usinée, jamais de barres flottantes.
-            for(int i=0;i<5;++i){
-                const float xx=aile*.33f+i*4.8f, yy=y+9.f+(i%2)*2.f;
-                c.Line({q(xx,yy),q(xx-2.f,yy+8.f)},creux,2.55f);
-                c.Line({q(xx+.5f,yy),q(xx-1.5f,yy+8.f)},rebord,.75);
-            }
-            for(int i=0;i<3;++i){
-                const float t=float(i+1)/4.f;
-                const float gx=aile*(.19f+.35f*t),gy=h*.76f+t*(y-h*.76f-23.f);
-                c.Line({q(gx-8.f,gy+4.f),q(gx+3.f,gy)},noir,3.8);
-                c.Line({q(gx-8.f,gy+3.1f),q(gx+3.f,gy-.9f)},acier,1.15);
-            }
-            visCockpit(c,q(8,h*.098f),3.2f,sens>0);
-            visCockpit(c,q(aile*.94f,y+8.f),3.45f);
-            visCockpit(c,q(aile*.15f,h*.70f),2.65f);
-            visCockpit(c,q(aile*.46f,y-23.f),2.8f,sens>0);
-        }
-        // Les deux instruments sont cadrés strictement dans les 14 % latéraux.
-        // On n'éclaire que le texte et les diodes : aucun flash dans la verrière.
-        const float iw=w*(portrait?.124f:.119f);
-        const float ix=sens<0?w*.021f:w*.979f-iw;
-        const float iy=y-(portrait?57.f:55.f), ih=portrait?48.f:42.f;
-        if(structure){
-            c.Verre(ix,iy,iw,ih,portrait?13:15,{.11f,.59f,.69f,1},false,.89f);
-        }
-        if(!instruments)continue;
-#ifdef RICOCHEY_ESSAI
-        if(cockpitEssai.vu){
-            // Les deux cadrans disent ce qui compte ici : la porte et la suite.
-            if(sens<0){
-                c.Text(ix+7,iy+8,traduction("PORTE","DOOR","PUERTA"),portrait?7:8,encreEtiquette,true);
-                c.Text(ix+7,iy+19,FString::Printf("%02d m",cockpitEssai.metres),16,encreLecture,true);
-            }else{
-                c.Text(ix+7,iy+8,traduction("ENSUITE","NEXT","LUEGO"),portrait?7:8,encreEtiquette,true);
-                for(int j=0;j<2;++j){
-                    const auto t=essai::teinte(cockpitEssai.suite[j]);
-                    const float cote=j?11.f:15.f,gx=ix+8.f+j*21.f,gy=iy+28.f-cote*.5f;
-                    c.Box(gx-1.f,gy-1.f,cote+2.f,cote+2.f,{t.r*.25f,t.g*.25f,t.b*.25f,1});
-                    c.Box(gx,gy,cote,cote,{t.r*.72f,t.g*.72f,t.b*.72f,1});
-                    c.Box(gx+cote*.24f,gy+cote*.24f,cote*.52f,cote*.52f,{t.r,t.g,t.b,1});
-                }
-            }
-            continue;
-        }
-#endif
-        if(sens<0){
-            c.Text(ix+7,iy+8,traduction("VITESSE","SPEED","VELOCIDAD"),portrait?7:8,encreEtiquette,true);
-            c.Text(ix+7,iy+19,FString::Printf("%04d",std::clamp(int(speed+.5f),0,9999)),
-                   16,encreLecture,true);
-            if(!portrait)for(int j=0;j<4;++j)
-                c.Box(ix+iw-17.f+j*3.f,iy+26.f-j*3.f,2.f,7.f+j*3.f,k>(j+1)*.18f?froid:acier);
-        }else{
-            c.Text(ix+7,iy+8,traduction("BOUCLIER","SHIELD","ESCUDO"),portrait?7:8,encreEtiquette,true);
-            const char* statut=portrait?(shield?traduction("OUI","ON","SÍ"):traduction("NON","OFF","NO")):
-                    (shield?traduction("ACTIF","ON","ACTIVO"):traduction("COUPÉ","OFF","INACTIVO"));
-            c.Text(ix+7,iy+20,statut,portrait?14:13,shield?armure:encreEtiquette,true);
-            if(!portrait){c.Box(ix+iw-14,iy+14,6,6,shield?armure:acier);c.Box(ix+iw-14,iy+26,6,3,froid);}
-        }
-    }
 
-    const float cx=w*.5f, cw=w*(portrait?.50f:.36f);
-    const float panelY=y+5.f, panneauH=portrait?29.f:19.f;
-    const auto signal=boost?cuivre:froid;
-    if(structure){
-        c.Verre(cx-cw*.5f,panelY,cw,panneauH,panneauH*.5,{.11f,.59f,.69f,1},false,.88f);
-    }
-    if(!instruments)return;
-    const float barre=cw*(portrait?.60f:.73f), debut=cx-cw*.5f+8.f;
-    c.Box(debut,panelY+panneauH*.55f,barre,4.7f,anthracite);
-    const float seg=barre/16.f;
-    for(int n=0;n<16;++n)
-        c.Box(debut+n*seg,panelY+panneauH*.55f,seg-2.f,4.4f,
-              k>float(n)/16.f?signal:FLinearColor(.043f,.085f,.096f,.96f));
-    c.Centered(debut+barre+3,panelY+2.f,cw-13.f-barre,panneauH-4.f,
-               boost?traduction("TURBO","BOOST","TURBO"):traduction("POUSSÉE","THRUST","IMPULSO"),
-               portrait?10:8,boost&&!comfort?cuivre:encreEtiquette,true);
-}
-// Le grain, la visserie et la verrière ne changent pas en vol. Le fond
-// est recalculé seulement si la taille ou le traitement du verre changent.
-// Trois bandes rognées préservent les pixels du centre et limitent le blit.
-struct FondCockpit {
-    struct Bande {CGImageRef image=nullptr;CGRect region=CGRectZero;};
-    std::array<Bande,3> bandes{};
-    int largeur=0,hauteur=0;
-    bool portrait=false,solide=false;
-    void vider(){for(auto& b:bandes){if(b.image)CGImageRelease(b.image);b={};}}
-    ~FondCockpit(){vider();}
-    bool placer(FDrawCanvas& c,float w,float h,bool p){
-        const int W=std::min(4096,std::max(1,int(std::lround(w*c.sx)))),
-                  H=std::min(4096,std::max(1,int(std::lround(h*c.sy))));
-        if(W!=largeur||H!=hauteur||p!=portrait||solide!=c.solide){
-            vider();
-            largeur=W;hauteur=H;portrait=p;solide=c.solide;
-            auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            auto cache=CGBitmapContextCreate(nullptr,W,H,8,size_t(W)*4,espace,
-                uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
-            CGColorSpaceRelease(espace);
-            if(!cache)return false;
-            CGContextTranslateCTM(cache,0,H);
-            CGContextScaleCTM(cache,1,-1);
-            CGContextSetLineJoin(cache,kCGLineJoinRound);
-            CGContextSetLineCap(cache,kCGLineCapRound);
-            FDrawCanvas toile(cache,W,H,w,h);
-            toile.solide=solide;
-            dessinerCockpit(toile,w,h,p,0,false,false,false,false,true,false);
-            auto image=CGBitmapContextCreateImage(cache);
-            CGContextRelease(cache);
-            if(!image)return false;
-            const auto ex=std::min<double>(W*.5,std::ceil(W*.202)), ey=std::ceil(H*.915);
-            bandes[0].region=CGRectMake(0,0,ex,ey);
-            bandes[1].region=CGRectMake(W-ex,0,ex,ey);
-            bandes[2].region=CGRectMake(0,ey,W,H-ey);
-            for(auto& b:bandes)if(!CGRectIsEmpty(b.region))b.image=CGImageCreateWithImageInRect(image,b.region);
-            CGImageRelease(image);
-        }
-        // Pas de demi-verrière si une ressource CoreGraphics est indisponible.
-        if(!bandes[0].image||!bandes[1].image||!bandes[2].image)return false;
-        const double sx=w*c.sx/W,sy=h*c.sy/H;
-        CGContextSaveGState(c.ctx);
-        CGContextSetInterpolationQuality(c.ctx,kCGInterpolationNone);
-        for(const auto& b:bandes){
-            const auto r=b.region;
-            const auto dst=CGRectMake(r.origin.x*sx,r.origin.y*sy,r.size.width*sx,r.size.height*sy);
-            CGContextSaveGState(c.ctx);
-            CGContextTranslateCTM(c.ctx,0,CGRectGetMinY(dst)+CGRectGetMaxY(dst));
-            CGContextScaleCTM(c.ctx,1,-1);
-            CGContextDrawImage(c.ctx,dst,b.image);
-            CGContextRestoreGState(c.ctx);
-        }
-        CGContextRestoreGState(c.ctx);
-        return true;
-    }
-};
-void DrawCockpitFrame(FDrawCanvas& c,float w,float h,bool portrait,
-                      float speed,bool boost,bool shield,bool comfort,bool palette)
-{
-    static thread_local FondCockpit fond;
-    const bool cache=fond.placer(c,w,h,portrait);
-#ifdef RICOCHEY_TRIP
-    if(cockpitSansInstruments){dessinerCockpit(c,w,h,portrait,speed,boost,shield,comfort,palette,!cache,false);return;}
-#endif
-    dessinerCockpit(c,w,h,portrait,speed,boost,shield,comfort,palette,!cache,true);
-}
-void boutonPause(FDrawCanvas& c,float x,float y,float w,float h){
-    c.Verre(x,y,w,h,std::min(16.f,h*.48f),{.35f,.62f,1.f},false,.74f);
-    for(float dx:{-5.f,1.75f})c.capsule(x+w*.5f+dx,y+h*.27f,3.25f,h*.46f,Ink);
-}
+void boutonPause(FDrawCanvas& c,float x,float y,float w,float h){ferro_cg_pause_menu(c,x,y,w,h);}
+void DrawChromeOrb(FDrawCanvas& c,float x,float y,float r,bool actif){ferro_cg_bille_menu(c,x,y,r,actif);}
+void DrawLayoutSwitchIcon(FDrawCanvas& c,float x,float y,bool portrait,FLinearColor t){ferro_cg_orientation_menu(c,x,y,portrait,t);}
+float LedWidth(int n,float h){return ferro_cg_largeur_led(n,h);}
 
-float LedWidth(const int32 Digits, const float Height)
-{
-    return FMath::Max(1, Digits) * (Height * 0.58f + Height * 0.30f);
-}
-
-void DrawLedDigits(
-    FDrawCanvas& C,
-    const float X,
-    const float Y,
-    const FString& Value,
-    const float Height,
-    const FLinearColor& Color)
-{
-    static constexpr uint8 SegmentMasks[] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111};
-    const float Width = Height * 0.58f;
-    const float Gap = Height * 0.30f;
-    const float Thickness = FMath::Max(1.25f, Height * 0.10f);
-    float CursorX = X;
-    for (const TCHAR Character : Value)
-    {
-        if (Character < TEXT('0') || Character > TEXT('9'))
-        {
-            CursorX += Width + Gap;
-            continue;
-        }
-        const uint8 Mask = SegmentMasks[Character - TEXT('0')];
-        const float MiddleY = Y + Height * 0.5f;
-        const float BottomY = Y + Height;
-        const FVector2D Starts[] = {
-            FVector2D(CursorX, Y), FVector2D(CursorX + Width, Y), FVector2D(CursorX + Width, MiddleY),
-            FVector2D(CursorX, BottomY), FVector2D(CursorX, MiddleY), FVector2D(CursorX, Y), FVector2D(CursorX, MiddleY)};
-        const FVector2D Ends[] = {
-            FVector2D(CursorX + Width, Y), FVector2D(CursorX + Width, MiddleY), FVector2D(CursorX + Width, BottomY),
-            FVector2D(CursorX + Width, BottomY), FVector2D(CursorX, BottomY), FVector2D(CursorX, MiddleY), FVector2D(CursorX + Width, MiddleY)};
-        for (int32 Segment = 0; Segment < 7; ++Segment)
-        {
-            const bool bOn = (Mask & (1 << Segment)) != 0;
-            if (bOn)
-            {
-                C.Line({Starts[Segment], Ends[Segment]}, FLinearColor(Color.R, Color.G, Color.B, 0.14f), Thickness * 2.0f);
-            }
-            C.Line({Starts[Segment], Ends[Segment]}, bOn ? Color : FLinearColor(Color.R, Color.G, Color.B, 0.10f), Thickness);
-        }
-        CursorX += Width + Gap;
-    }
-}
-
-void DrawChromeOrb(FDrawCanvas& C, const float CenterX, const float CenterY, const float Radius, const bool bActive)
-{
-    const int32 Segments = 44;
-
-    if (bActive)
-    {
-        C.Circle(CenterX, CenterY, Radius * 1.34f, Segments,
-            FLinearColor(0.10f, 0.62f, 1.0f, 0.20f), Radius * 0.42f);
-    }
-
-    const int32 Rings = 9;   // degrade du corps plus continu
-    for (int32 Ring = Rings; Ring >= 1; --Ring)
-    {
-        const float T = static_cast<float>(Ring) / static_cast<float>(Rings);
-        const float R = Radius * T;
-        const FLinearColor Shell = bActive
-            ? melange(FLinearColor(0.58f, 0.72f, 0.88f), FLinearColor(0.03f, 0.06f, 0.13f), T)
-            : melange(FLinearColor(0.16f, 0.18f, 0.22f), FLinearColor(0.02f, 0.03f, 0.05f), T);
-        C.Circle(CenterX, CenterY, R, Segments, Shell, FMath::Max(1.0f, Radius * 0.22f));
-    }
-
-    if (bActive)
-    {
-        C.Circle(CenterX, CenterY + Radius * 0.34f, Radius * 0.56f, Segments,
-            FLinearColor(0.20f, 0.52f, 0.86f, 0.55f), Radius * 0.26f);
-
-        C.Circle(CenterX - Radius * 0.34f, CenterY - Radius * 0.36f, Radius * 0.20f, 20,
-            FLinearColor(0.96f, 0.99f, 1.0f, 0.95f), Radius * 0.22f);
-
-        C.Circle(CenterX, CenterY, Radius * 0.97f, Segments,
-            FLinearColor(0.55f, 0.80f, 1.0f, 0.60f), FMath::Max(0.8f, Radius * 0.11f));
-    }
-    else
-    {
-        C.Circle(CenterX, CenterY, Radius * 0.95f, Segments,
-            FLinearColor(0.22f, 0.25f, 0.30f, 0.55f), FMath::Max(0.8f, Radius * 0.10f));
-    }
-}
-void DrawLayoutSwitchIcon(FDrawCanvas& C, const float X, const float Y, const bool bPortrait, const FLinearColor& Color)
-{
-    if (bPortrait)
-    {
-        C.Border(X + 4.0f, Y, 9.0f, 18.0f, Color, 1.2f);
-        C.Box(X + 6.0f, Y + 3.0f, 5.0f, 1.2f, Color);
-        return;
-    }
-    C.Border(X, Y + 4.0f, 18.0f, 9.0f, Color, 1.2f);
-    C.Box(X + 3.0f, Y + 6.0f, 1.2f, 5.0f, Color);
-}
-
-// Une pose native du jeu, décodée une fois. Le dessin procédural est
-// le repli autonome si le fichier n'est pas livré (p. ex. banc sans bundle).
 CGImageRef imageDuPont(){
     static const auto image=[]() -> CGImageRef {
         NSURL* url=[NSBundle.mainBundle URLForResource:@"Pont-R01" withExtension:@"jpg"];
@@ -1403,19 +815,25 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     };
     if(etat.demo&&etat.planExterieurDemo){badgeDemo();return;}
     // Horloge de simulation : une pause gèle les effets de présentation.
+    const PorteCockpit* cadrans=nullptr;
 #ifdef RICOCHEY_ESSAI
-    cockpitEssai={};
+    PorteCockpit porte{};
     if(const auto* m=jeu.essai()){
         const auto& s=m->etat();
-        cockpitEssai={true,std::max(0,int((s.porte-s.distance)*.01f+.5f)),{int(s.file[1]),int(s.file[2])}};
+        porte.metres=std::max(0,int((s.porte-s.distance)*.01f+.5f));
+        for(int i=0;i<2;++i){
+            const auto t=essai::teinte(int(s.file[i+1]));
+            porte.suite[i]={t.r,t.g,t.b,1};
+        }
+        cadrans=&porte;
     }
 #endif
+    bool instruments=true;
 #ifdef RICOCHEY_TRIP
-    // Hors de son corps : ni cockpit ni cadran, l'image est plein cadre.
-    cockpitSansInstruments=jeu.enTrip();
+    instruments=!jeu.enTrip();
     if(imagetrip::cockpit(jeu.enTrip()))
 #endif
-    DrawCockpitFrame(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette);
+        ferro_cg_verriere(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette,instruments,cadrans);
     auto consigne=[&](int code,const char* libelle){
         if(etat.ecran!=Ecran::Jeu||etat.demo)return;
         float alpha=rappel.lire(State.Stage,code,State.Tick,etat.confort);
@@ -1786,23 +1204,3 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     dessinerFocus(ctx);
 }
 } // namespace ui
-
-#ifdef TRIP_CALQUE_COCKPIT
-#include "heritage/moteur/Private/RicocheyUserSettings.cpp"
-// Export hors jeu du seul cadre de la verrière. FondCockpit écarte le centre.
-extern "C" bool trip_calque_cockpit(unsigned char* bgra,int w,int h,bool solide){
-    auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    auto ctx=CGBitmapContextCreate(bgra,w,h,8,w*4,espace,
-        uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaPremultipliedFirst);
-    CGColorSpaceRelease(espace);
-    if(!ctx)return false;
-    CGContextTranslateCTM(ctx,0,h);CGContextScaleCTM(ctx,1,-1);
-    const bool portrait=h>w;
-    const float l=portrait?440:956,t=portrait?956:440;
-    ui::FDrawCanvas c(ctx,w,h,l,t);c.solide=solide;
-    ui::FondCockpit fond;
-    const bool ok=fond.placer(c,l,t,portrait);
-    CGContextRelease(ctx);
-    return ok;
-}
-#endif

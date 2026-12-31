@@ -20,6 +20,10 @@ Jeu d’arcade en vue subjective. Un couloir, onze mondes, douze adversaires et 
 
 Visez les ouvertures et interceptez la boule quand elle revient. Maintenez le bouton de tir pour accélérer. Pour avancer, faites passer la boule à travers le mur. Trois passages réussis de suite font apparaître un bonus. La boule peut aussi casser des briques sur le retour.
 
+Brossez la bille au moment du service ou du renvoi avec la souris, les flèches ou le stick. Un geste vers le haut donne du lift, la bille monte puis plonge. Vers le bas, la coupe donne la courbe inverse. Un balayage latéral permet de contourner la garde et un geste en diagonale combine les deux effets. Pour jouer à plat, stabilisez la raquette avant le contact.
+
+La jauge en haut à gauche suit la progression vers le gardien. Les huit perles en bas comptent les étapes de la nuit. En duel, le gardien reste dans le décor du lieu. Plus vous avancez, plus il se replace vite et tente de jouer dans l’espace que vous laissez libre. Les salles accessibles par jeton gardent leur propre décor.
+
 En duel, placez la boule hors de portée de la raquette adverse pour marquer sur la paroi du fond. Chaque adversaire a sa façon de défendre et de renvoyer la boule. Remplissez votre ligne de points avant lui.
 
 Gardez la vitre au centre pour laisser passer les produits ou déplacez-la d’un côté pour en prendre un. La première feuille mène à Kingston, les champignons à la forêt géante et la première datura à l’asile. Chaque famille a ses décors et ses musiques. Au sommet, laissez passer les deux objets pour retrouver le couloir commun. Un jeton ouvre une salle d’arcade. La pause donne accès au carnet et au mode Confort, qui réduit les effets et immobilise le cadre de la raquette.

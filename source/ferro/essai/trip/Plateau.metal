@@ -399,17 +399,6 @@ float4 plateauPixel(PlateauSurface p) : SV_Target {
 #endif
         }
     }
-    if (lot == 1 && q.z > 1.4799f && q.z < 1.4801f) {
-        float2 s = 1.5f / 2048.0f * float2(1.0f, 0.0f);
-#ifdef __METAL_VERSION__
-        float3 flou = (eclaire.sample(filtre, p.uv + s).rgb + eclaire.sample(filtre, p.uv - s).rgb
-                     + eclaire.sample(filtre, p.uv + s.yx).rgb + eclaire.sample(filtre, p.uv - s.yx).rgb) * 0.25f;
-#else
-        float3 flou = (eclaire.Sample(filtre, p.uv + s).rgb + eclaire.Sample(filtre, p.uv - s).rgb
-                     + eclaire.Sample(filtre, p.uv + s.yx).rgb + eclaire.Sample(filtre, p.uv - s.yx).rgb) * 0.25f;
-#endif
-        base = PL_MIX(base, flou, 0.48f);
-    }
     if (lot == 2)
         base = pl_animerMatiere(base, q, n, vue, k, scene, tEff, matinFlag);
     base *= exposition;

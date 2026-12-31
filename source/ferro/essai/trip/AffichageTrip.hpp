@@ -187,12 +187,23 @@ void dessinerTrip(FDrawCanvas& c,bool portrait,float w,float h,const Etat& etat,
         c.Centered(18,18,portrait?242:264,29,traduction("DÉMO    ·    Appuyer pour quitter","DEMO    ·    Press to exit","DEMO    ·    Pulsa para salir"),12,BaliseUI,true);
     }
     if(e.penombre>.01f&&kVoilePenombre>0.f)c.Box(0,0,w,h,{0,0,.015f,kVoilePenombre*e.penombre});
-    // Les voyages faits : une petite perle chacun, tout en bas de l'image. C'est le
-    // seul signe à l'écran. Elles se taisent pendant l'ouverture et la fin.
     if(!trip::horsJeu(e)&&etat.ecran==Ecran::Jeu){
-        const auto& n=jeu.jeuTrip().aventure.laNuit;const float pas=etat.grandHUD?21.f:portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
+        const auto& a=jeu.jeuTrip().aventure;
+        const auto& n=a.laNuit;
+        const float pas=etat.grandHUD?21.f:portrait?15.f:17.f,cy=h-(portrait?22.f:16.f),x=w*.5f-3.5f*pas;
         lignePerles(c,x,cy,n,etat.grandHUD?6.f:4.f,pas);
-        for(int i=0;i<n.souffles;++i)c.capsule(x+8.2f*pas+i*8.f,cy-5.f,4.f,10.f,{BaliseUI.R,BaliseUI.G,BaliseUI.B,.92f}); // les souffles qui restent
+        for(int i=0;i<n.souffles;++i)c.capsule(x+8.2f*pas+i*8.f,cy-5.f,4.f,10.f,{BaliseUI.R,BaliseUI.G,BaliseUI.B,.92f});
+        if(!etat.demoTrip){
+            // Les perles comptent les étapes. Ici on suit le trajet jusqu'au gardien.
+            const float largeur=etat.grandHUD?132.f:108.f;
+            const auto legende=FString::Printf(traduction("ÉTAPE %d/%d","STAGE %d/%d","ETAPA %d/%d"),nuit::etape(n),nuit::kHeures);
+            const auto ton=a.boss.active()&&a.boss.duel?FLinearColor{1.f,.72f,.38f,1.f}:BaliseUI;
+            c.capsule(18,18,largeur,34,{.008f,.018f,.05f,.89f});
+            c.Centered(18,19,largeur,22,legende,etat.grandHUD?14:12,ton,true);
+            c.capsule(35,42,largeur-34,3,{1.f,1.f,1.f,.20f});
+            const float trajet=a.boss.active()&&a.boss.duel?1.f:std::clamp(n.avance,0.f,1.f);
+            if(trajet>0)c.capsule(35,42,std::max(3.f,(largeur-34)*trajet),3,ton);
+        }
     }
     if(etat.ecran==Ecran::Jeu&&!etat.demoTrip){
         const float bx=portrait?186.f:w-90.f,by=portrait?782.f:18.f;

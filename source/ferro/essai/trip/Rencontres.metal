@@ -134,15 +134,13 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         const float liseret=1.f-smoothstep(1.f,2.f+grain,abs(bord+(garde?11.f:18.f)));
         const float croix=1.f-smoothstep(0.f,1.f+grain,min(abs(uv.x),abs(uv.y)));
         const float verre=.5f+.5f*cos(4.5f*u.x-6.f*u.y);
-        const float2 trame=abs(fract((uv+float2(24.f))/48.f)-.5f);
-        const float filet=smoothstep(.467f,.499f,max(trame.x,trame.y));
         const float coins=smoothstep(.5f,.92f,min(abs(u.x),abs(u.y)));
-        // La teinte appartient à l'adversaire et suit celle de sa piste.
-        const float3 spectre=.53f+.47f*cos(float3(0.f,2.1f,4.2f)+t.etat.x*2.39f+.32f);
-        const float3 ton=garde?mix(spectre,float3(1.f,.42f,.09f),.31f):mix(float3(1.f,.16f,.12f),float3(.19f,.81f,1.f),vie);
-        const float base=garde?.22f+.12f*verre+.06f*croix:.048f+.055f*filet+.12f*flash;
+        // La garde prend la lumière du lieu. Le fond ne se révèle qu'au contact
+        // pour laisser la matière et la profondeur du couloir intactes.
+        const float3 ton=garde?mix(s.cle.rgb,float3(1.f,.48f,.16f),.38f):mix(float3(1.f,.16f,.12f),s.cle.rgb,vie);
+        const float base=garde?.22f+.12f*verre+.06f*croix:.12f*flash;
         const float patin=garde?smoothstep(.72f,.81f,abs(u.x)):0.f;
-        const float alpha=saturate(base+contour+.6f*liseret+onde+coins*.36f+flash*.24f+patin)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
+        const float alpha=saturate(base+(contour+.6f*liseret+coins*.36f)*(garde?1.f:flash)+onde+flash*.24f+patin)*s.jeu.z*(1.f-smoothstep(-grain,grain,bord));
         if(alpha<.016f)discard_fragment();
         float3 col=ton*(.28f+.24f*verre+contour*.8f+.38f*liseret+coins*.5f)+float3(1.f,.97f,.88f)*(.38f*contour+onde+flash*.23f);
         if(garde){
@@ -183,49 +181,6 @@ fragment RcPixel rcPixel(RcSortie v [[stage_in]], constant RcScene& s [[buffer(0
         if (t.plus.x < .999f) col = mix(col, float3(.55f, .95f, 1.f), .85f * smoothstep(.10f, 0.f, la));
         col += max(0.f, col.r - .55f * (col.r + col.g + col.b)) * 0.55f * float3(0.f, 1.f, 1.f); const float z = regard.z * sort;
         RcPixel r; r.couleur = half4(half3(max(col, 0.f)), 1.h); r.profondeur = clamp((z - 2.f) * (12000.f / 11998.f) / max(z, 2.f), 0.f, 1.f); return r;
-    }
-    if(t.centre.w>99.5f){
-        // Piste de duel. Les nervures suivent les vraies dimensions de
-        // l'arène. Le mobile éclaire le sol et les bandes à sa verticale.
-        const float3 p=depart+regard*sort;
-        const float3 ratio=abs(p/t.taille.xyz);
-        const bool cote=ratio.x>ratio.y;
-        const bool loinDerriere=ratio.z>max(ratio.x,ratio.y);
-        const float z=p.z+480.f;
-        const float u=cote?p.y:p.x;
-        const float v=cote?t.taille.y:t.taille.x;
-        const float temps=s.reglages.x>.5f?0.f:t.etat.y;
-        const float3 teinte=.53f+.47f*cos(float3(0.f,2.1f,4.2f)+t.etat.x*2.39f+.32f);
-        const float3 neon=mix(float3(.08f,.8f,1.f),teinte,.52f);
-        const float3 adverse=mix(float3(1.f,.21f,.048f),teinte,.14f);
-        const float3 camp=mix(neon,adverse,smoothstep(360.f,515.f,z));
-        const float rayon=length(p.xy);
-        const float grain=rc_hash2(floor(p.xy*.83f));
-        const float bord=abs(v-abs(u));
-        const float2 cellule=abs(fract(float2(u,z)/float2(78.f,130.f))-.5f);
-        const float grille=smoothstep(.467f,.499f,max(cellule.x,cellule.y));
-        const float rail=abs(bord-16.f);
-        const float traverse=min(abs(z-820.f),abs(z-440.f));
-        const float ligne=min(rail,traverse);
-        float3 col=float3(.006f,.009f,.023f)+camp*(.006f+.010f*grille+.06f*exp(-bord*.016f));
-        const float fente=abs(fract(z/172.f)-.5f);
-        col+=camp*(exp(-ligne*.087f)*.12f+.38f*(1.f-smoothstep(1.1f,3.8f,ligne)));
-        col+=camp*exp(-.009f*abs(z-440.f))*.071f;
-        col+=(cote?1.f:.35f)*camp*exp(-abs(bord-58.f)*.21f)*smoothstep(.06f,.15f,fente)*.28f;
-        const float2 surPiste=cote?p.yz:p.xz;
-        const float3 balle=s.boule.xyz-t.centre.xyz;
-        const float2 d=surPiste-(cote?balle.yz:balle.xz);
-        const float reflet=length(d*float2(1.f,.48f));
-        col+=float3(.27f,.67f,1.f)*exp(-reflet*.011f)*.09f;
-        if(loinDerriere){
-            const float bande=abs(fract((rayon-temps*12.f)/54.f)-.5f);
-            col=float3(.007f,.009f,.025f)+neon*(.05f+.07f*exp(-rayon*.006f)+.06f*exp(-bande*34.f));
-        }
-        col*=.94f+.06f*grain;
-        const float profondeur=regard.z*sort;
-        const float visible=s.jeu.z;
-        RcPixel r;r.couleur=half4(half3(col*visible),half(visible));
-        r.profondeur=clamp((profondeur-2.f)*(12000.f/11998.f)/max(profondeur,2.f),0.f,1.f);return r;
     }
     if (t.centre.w > 98.5f) { // le fond sombre
         const float2 q = (s.oeil.xy + regard.xy * entre - t.centre.xy) / max(t.taille.xy, 1.f); const float a = s.reglages.w * s.jeu.z * smoothstep(1.02f, .92f, max(abs(q.x), abs(q.y))) * mix(1.f, .62f, smoothstep(.2f, 1.1f, length(q))), zf = regard.z * entre;

@@ -446,6 +446,7 @@ void FRicocheySimulation::StepFixed(const FRicocheyInputFrame& Input)
 #endif
             physique::trip_servir(State,LaunchSpeed(State.Stage),State.Lives,actif,
                                   State.Paddle.X,biais,numero);
+            if(actif)physique::trip_brosser_service(State,State.SmoothedPaddleDelta);
             Emit(ERicocheySimEvent::PaddleCatch, 0.55f);
         }
         State.bAdvanceWasHeld = Input.bAdvance;

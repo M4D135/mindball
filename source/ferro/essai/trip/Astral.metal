@@ -1497,15 +1497,11 @@ float3 astralFin(TripVue v,float3 image,texture2d<float> vue,constant TripU& t){
     // Il bascule un peu en partant : l'image tourne avec lui, et le recul file vers le centre.
     const float roulis=.16f*vite*vite,cr=cos(roulis),sr=sin(roulis);
     const float2 e=float2(cr*v.ecran.x-sr*v.ecran.y,sr*v.ecran.x+cr*v.ecran.y);
-    const float flou=.13f*astPas(.22f,.75f,p)*(1.f-astPas(.80f,.90f,p));
-    if(roulis>.0005f||flou>.002f){
-        // Les échantillons viennent de la vue brute : on leur rend l'ombre que la pénombre a posée sur « image ».
+    if(roulis>.0005f){
+        // Garder le roulis et la pénombre, sans traînée le long du rayon.
         const float ombre=min(1.f,(tripLum(image)+.002f)/(tripLum(vue.sample(lisse,v.uv).rgb)+.002f));
         const float2 w=e/float2(max(v.format,.2f),1.f);
-        const float g=tripHash(v.uv*1973.f);
-        float3 somme=float3(0.f);
-        for(int i=0;i<9;++i)somme+=vue.sample(lisse,.5f+.5f*w*(1.f-flou*(float(i)+g)/9.f)).rgb;
-        image=mix(image,somme*(ombre/9.f),saturate(astPas(.12f,.26f,p)));
+        image=mix(image,vue.sample(lisse,.5f+.5f*w).rgb*ombre,astPas(.12f,.26f,p));
     }
     float3 c=mix(image,tripLum(image)*float3(.80f,.92f,1.15f),.60f*astPas(0.f,.25f,p));
     // Le couloir n'est plus qu'une fenêtre qui s'éloigne.

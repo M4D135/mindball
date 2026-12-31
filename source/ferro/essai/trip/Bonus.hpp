@@ -65,7 +65,7 @@ struct Parure {
     float maximum, diametre;
 };
 static_assert(sizeof(Parure)==72 && alignof(Parure)==4 && offsetof(Parure,diametre)==68);
-extern "C" Parure trip_bonus_parure(const Etat&, bool plusieurs, bool feu, bool pluie, float age);
+extern "C" Parure trip_parure_decor(const Etat&, bool plusieurs, bool feu, bool pluie, float age, int genre);
 // Les tailles de vitre et les accélérations sont calculées dans bonus/effets.rs.
 // La vitesse transversale reste en double précision dans la simulation.
 struct Commandes {

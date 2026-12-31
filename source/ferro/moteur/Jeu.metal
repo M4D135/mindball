@@ -2580,20 +2580,18 @@ fragment half4 surface(Sortie v [[stage_in]],constant Pose& p [[buffer(1)]],cons
     float3 final=mix(air,max(teinte,0.f),brume);
 #ifdef RICOCHEY_TRIP
     if(mat==4){
-        // L'écart entre le rayon et le centre est le rayon projeté sur le disque
-        // du titre. Pas de couture au pôle ni de facettes du maillage dans les néons.
+        // Bille en céramique pleine. Éclairage local, sans image de couloir
+        // ni reflet des rails du titre, y compris au travers de la vitre.
         const float3 V=normalize(oeilTrip-v.monde);
-        const float3 axe=normalize(cross(V,float3(0.f,1.f,0.f)));
-        const float3 delta=(v.monde-p.centre.xyz)*(2.f/max(.01f,p.taille.x));
-        const float2 uv=float2(dot(delta,axe),dot(delta,cross(axe,V)));
-        const float temps=trip.confort>.5f?0.f:trip.horloge;
-        const float3 chrome=titreBille(uv,temps);
-        // Les murs se reflètent sous les sources du studio. Le film du jeu
-        // expose déjà les hautes lumières et leur ajoute une diffusion.
-        const float2 f=uv*0.235f+float2(.194f,.132f);
-        const float3 eclat=float3(.025f,.39f,.98f)*(.66f*titreTrait(f.y+.065f*f.x,.0018f)*titreTrait(f.x,.18f)
-            +.22f*titreTrait(length(f),.073f))+float3(1.f)*1.25f*titreTrait(length(f),.009f);
-        final=(chrome+eclat)*.405f+final*.035f+float3(.025f,.032f,.046f);
+        const float3 N=normalize(v.monde-p.centre.xyz);
+        const float3 L=normalize(V+float3(-.72f,-.95f,0.f));
+        const float face=saturate(dot(N,V));
+        const float jour=saturate(.22f+.78f*dot(N,L));
+        const float lustre=pow(saturate(dot(N,normalize(V+L))),48.f);
+        const float3 email=mix(float3(.105f,.165f,.24f),float3(.95f,.97f,.92f),jour);
+        final=mix(float3(.015f,.033f,.054f),email,smoothstep(.12f,.37f,face))
+            +float3(.63f,.68f,.71f)*lustre;
+        alpha=1.f;
     }
     if(mat==4&&trip.lanterne>.001f){
         // Enfer : la boule est la lanterne, dès que l'onde l'a dépassée.

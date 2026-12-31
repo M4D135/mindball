@@ -7,12 +7,17 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <map>
 
 using Libelle = std::pair<std::string,bool>;
-static std::set<Libelle> textes;
+static std::map<Libelle,std::set<int>> textes;
 
-void ui::toile::relever(const FString& s,bool gras){
-    textes.emplace(s,gras);
+void ui::toile::relever(const FString& s,bool gras,double taille){
+    // Tailles physiques des familles de fenêtres, y compris à double densité.
+    // Les positions et les couleurs ne font jamais partie des masques.
+    auto& corps=textes[{s,gras}];
+    for(double large:{960.,1280.,1920.})for(double dpi:{1.,2.})
+        corps.insert(int(std::clamp(std::round(taille*(large/dpi/956.)*1.16),5.,256.)*dpi));
 }
 
 // Seul le jeu connaît ses états et ses traductions. L’outil Rust de Ferro
@@ -38,6 +43,12 @@ int main(int argc,char** argv){
             vue.confort=n%2!=0;
             a.laNuit.heures=n;
             visiter(pause?ui::Ecran::Pause:ui::Ecran::Fin);
+            if(!pause){
+                visiter(ui::Ecran::Jeu);
+                vue.grandHUD=true;
+                visiter(ui::Ecran::Jeu);
+                vue.grandHUD=false;
+            }
         }
         if(pause)continue;
         a.laNuit.aube=true;
@@ -77,12 +88,17 @@ int main(int argc,char** argv){
         visiter(ui::Ecran::Jeu);
         vue.demoTrip=false;
     }
+    if(!pause)for(const auto* nom:{"BRAISES","EMBERS","BRASAS","SILLAGE","WAKE","ESTELA"}){
+        ui::toile::relever(nom,true,10.5);
+    }
     if(textes.empty())return 1;
     std::ofstream f(argv[1],std::ios::binary);
     f.exceptions(std::ios::failbit|std::ios::badbit);
-    for(const auto& [s,gras]:textes){
+    for(const auto& [libelle,corps]:textes){
+        const auto& [s,gras]=libelle;
         if(s.find_first_of("\r\n")!=s.npos||s.empty())return 1;
-        f<<gras<<s<<'\n';
+        for(const auto point:corps)f<<point<<' ';
+        f<<'\t'<<gras<<s<<'\n';
     }
     f.close();
 }

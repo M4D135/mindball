@@ -165,6 +165,7 @@ extern "C" {
     void trip_poser(FRicocheyBille&, FVector2D, bool);
     bool trip_attendre(FRicocheyBille&, FVector2D, float&, float, bool);
     bool trip_preparer_service(FRicocheyBille&, FVector2D, float, float, bool, bool);
+    void trip_brosser_service(FRicocheyBille&, FVector2D);
     void trip_servir(FRicocheyBille&, float, int32, bool, double, float, uint32);
     void trip_replacer(FRicocheyBille&, FVector2D, int32, float);
     Suite trip_relais(FRicocheyBille&, FRicocheyMouvement&, const FRicocheySimExtraBall*,

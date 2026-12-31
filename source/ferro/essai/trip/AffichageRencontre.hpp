@@ -6,6 +6,13 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     const auto& a=jeu.jeuTrip().aventure;const auto& e=trip::courant();
     if(trip::horsJeu(e))return;
     const auto mot=[](const char* const* n){return traduction(n[0],n[1],n[2]);};
+    const auto nomButin=[&](int i){
+        if(e.genre==trip::Genre::Enfer){
+            if(i==bonus::Disco)return traduction("BRAISES","EMBERS","BRASAS");
+            if(i==bonus::ArcEnCiel)return traduction("SILLAGE","WAKE","ESTELA");
+        }
+        return mot(bonus::kFichesLoots[i].nom.nom);
+    };
     const auto fondu=[](float age,float monte,float tient,float tombe){return std::clamp(age/monte,0.f,1.f)*std::clamp((monte+tient+tombe-age)/tombe,0.f,1.f);};
     const FLinearColor accent=BaliseUI;
     const auto lisible=[&](float y,float haut,const char* s,float corps,const FLinearColor& t,bool gras){c.Centered(1.4f,y+1.4f,w,haut,s,corps,{0,0,.03f,.55f*t.A},gras);c.Centered(0,y,w,haut,s,corps,t,gras);};
@@ -126,7 +133,7 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     if(a.message.age<jeutrip::kMessage){
         const float k=fondu(a.message.age,.16f,1.45f,.55f),y=h*(portrait?.76f:.82f);const char* gros="";const char* petit="";
         switch(a.message.sorte){
-            case Aventure::Trouve:gros=mot(bonus::kFichesLoots[a.message.quoi].nom.nom);petit=mot(bonus::kFichesLoots[a.message.quoi].nom.effet);break;
+            case Aventure::Trouve:gros=nomButin(a.message.quoi);petit=mot(bonus::kFichesLoots[a.message.quoi].nom.effet);break;
             case Aventure::Garde:gros=mot(bonus::kNomsCharmes[a.message.quoi].nom);break;
             case Aventure::Sauve:gros=traduction("SAUVÉ","SAVED","A SALVO");petit=a.message.quoi>=0?mot(bonus::kNomsCharmes[a.message.quoi].nom):"";break;
             case Aventure::Vaincu:gros=traduction("GARDIEN VAINCU","GUARDIAN DEFEATED","GUARDIÁN VENCIDO");break;
@@ -162,7 +169,7 @@ inline void dessinerAventure(FDrawCanvas& c,bool portrait,float w,float h,const 
     for(int i=0,n=0;i<bonus::kLoots&&n<4;++i){
         const float reste=a.bonus.loots[size_t(i)];if(reste<=0.f)continue;
         const float k=std::min(1.f,reste/.4f),d=std::max(.1f,bonus::kFichesLoots[i].duree*(a.bonus.charmes[bonus::Gourmand]&&!bonus::kFichesLoots[i].malus?2.f:1.f));
-        c.Text(bx,by-10,mot(bonus::kFichesLoots[i].nom.nom),10.5f,{Ink.R,Ink.G,Ink.B,.92f*k},true);
+        c.Text(bx,by-10,nomButin(i),10.5f,{Ink.R,Ink.G,Ink.B,.92f*k},true);
         const FLinearColor t=bonus::kFichesLoots[i].malus?teinteTrip(1.f,.45f,.32f,k):teinteTrip(accent.R,accent.G,accent.B,k);
         c.capsule(bx,by+5,92,3,{1,1,1,.14f*k});c.capsule(bx,by+5,std::max(3.f,92.f*std::min(1.f,reste/d)),3,t);
         by-=25;++n;

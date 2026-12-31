@@ -780,9 +780,14 @@ int main(int argc,char** argv){
             jeutrip::viderCouloir(sc,b->jeu);
             if(jeutrip::dansSalle(b->jeu)){
                 assert(sc.objets.size()<objets);
-                if(b->jeu.jeuTrip().aventure.boss.duel){++duels;assert(tampon.rencontre[1]==1);}
-                else{++salles;assert(tampon.rencontre[1]==2);}
-            }else assert(sc.objets.size()==objets);
+                assert(!b->jeu.jeuTrip().aventure.boss.duel);
+                ++salles;assert(tampon.rencontre[1]==2);
+            }else{
+                assert(sc.objets.size()==objets);
+                if(b->jeu.enTrip()&&b->jeu.jeuTrip().aventure.boss.duel){
+                    ++duels;assert(tampon.rencontre[1]==1);
+                }
+            }
             // Fenêtre logique de 1280 × 720, cible de 2560 × 1440.
             jeutrip::projeterRencontres(b->jeu,sc,b->vue.confort,1440.f,
                 [&](const rencontre::Rencontre&,rencontre::SceneVue s,float){
@@ -796,7 +801,7 @@ int main(int argc,char** argv){
                     if(!nombre)return;
                     programmes.set(r.quoi);
                     assert(nombre>0&&nombre<=int(t.size())&&std::isfinite(s.projection[0]));
-                    if(r.duel)assert(t[0].centre[3]==100);
+                    if(r.duel){for(int i=0;i<nombre;++i)assert(t[i].centre[3]<98);}
                     else if(r.fiche->salle&&r.quoi!=rencontre::kButin)assert(t[0].centre[3]==98);
                     for(int i=0;i<nombre;++i)
                         for(auto coordonnee:t[i].centre)assert(std::isfinite(coordonnee));

@@ -45,6 +45,13 @@ static float carte(float3 p, thread const RcCtx& c, thread int& id) {
     else if (g == 13) { const float r = c.calme ? 0.f : 2.f * sin(c.temps * 1.7f); s = rc_unir(rc_sphere(p - float3(-17, 6, 0), 17.f + r), rc_sphere(p - float3(3, -6, 0), 23.f), 9.f); s = rc_unir(s, rc_sphere(p - float3(23, 7, 2), 15.f - r), 9.f); s += 3.f * (rc_nuage(p * .09f + c.graine * 9.f) - .5f); s *= .8f; q = bu_nuage; }
     else if (g == 14) { s = rc_sphere(p - float3(0, 4, 0), 30.f); q = bu_disco; bu_garder(s, q, rc_cylindreY(p - float3(0, -29, 0), 7.f, 4.f, 1.5f), bu_or); }
     else if (g == 15) { const float2 r = float2(length(p.xy - float2(0, 18)) - 28.f, p.z); s = max(length(max(abs(r) - float2(9, 4), 0.f)) - 2.f, p.y - 18.f); q = bu_arc; bu_garder(s, q, rc_unir(rc_sphere(float3(abs(p.x) - 28.f, p.y - 20.f, p.z), 10.f), rc_sphere(float3(abs(p.x) - 18.f, p.y - 24.f, p.z), 7.f), 5.f), bu_nuage); }
+    else if (g == 17) { // Braises, trois éclats incandescents
+        s = min(bu_octa(p, 23.f), bu_octa(float3(abs(p.x) - 25.f, p.y - 14.f, p.z), 11.f)); q = bu_feu;
+    }
+    else if (g == 18) { // Sillage, deux croissants de métal rouge
+        s = max(rc_toreZ(p, 27.f, 5.f), p.x - 12.f);
+        s = min(s, max(rc_toreZ(p, 14.f, 3.f), p.x - 5.f)); q = bu_rouge;
+    }
     else if (g == 16) { s = bu_octa(p - float3(0, -20, 0), 17.f); s = min(s, bu_octa(float3(abs(p.x) - 18.f, p.y - 2.f, p.z - 4.f), 16.f)); s = min(s, bu_octa(p - float3(0, 22, -4), 18.f)); q = bu_eclat; }
     else if (g == 42) { s = rc_boite(p - float3(0, 9, 0), float3(17, 17, 5.f), 5.f); for (int i = 0; i < 4; ++i) { const float x = -13.5f + 9.f * float(i); s = rc_unir(s, rc_capsule(p, float3(x, -8, 0), float3(x * 1.25f, i == 0 || i == 3 ? -26.f : -32.f, 0), 4.2f), 2.5f); } s = rc_unir(s, rc_capsule(p, float3(15, 12, 0), float3(30, -4, 0), 4.8f), 4.f); q = bu_vert; }
     else if (g == 45) { s = rc_sphere(p - float3(-15, 7, 0), 18.f); q = bu_chrome; bu_garder(s, q, rc_sphere(p - float3(17, -8, 4), 18.f), bu_or); }

@@ -257,13 +257,13 @@ static_assert(sizeof(Libelle)==64 && offsetof(Libelle,couleur)==40);
 extern "C" bool trip_libelle(const Libelle&,const char*,std::size_t,bool,bool,std::uint8_t*,std::size_t,bool);
 
 #ifdef TRIP_IMPRIMER_LIBELLES
-void relever(const FString&,bool);
+void relever(const FString&,bool,double);
 #endif
 
 inline void FDrawCanvas::ecrire(Rectangle r,const FString& s,double taille,FLinearColor c,bool gras,bool centre){
     if(s.empty()||c.A<=0)return;
 #ifdef TRIP_IMPRIMER_LIBELLES
-    relever(s,gras);return;
+    relever(s,gras,taille*k);return;
 #endif
     const auto corps=std::clamp(std::round(taille*k*1.16),5.,256.)*ctx.dpi;
     {

@@ -113,7 +113,6 @@ public:
 #endif
 private:
     Clic chercher(double x,double y,CGRect* cible) const;
-    bool clavier(const Clic&) const;
     void dessinerFocus(CGContextRef) const;
     struct Zone { CGRect rect; Clic clic; };
     std::vector<Zone> zones;

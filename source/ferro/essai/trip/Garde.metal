@@ -271,10 +271,10 @@ kernel void gardeTrainee(texture2d<half> scene [[texture(0)]],texture2d<half> lu
     const float trait=vu.z*(1.f-g.creux.w);
     float3 tenu=trait!=0.f?gardeTrait(vrai,plein,trait):gardeTenir(vrai,plein,.029f);
     if(vu.x>0.f && trait==0.f){
-        // Comprimer la luminance sans imprimer les couleurs de la paroi sur
-        // le chrome. Une marge pour les creux et les reflets du studio.
-        const float l=dot(vrai,kGardeLum),fond=dot(plein,kGardeLum);
-        const float cible=fond+.17f*(l-.34f);
+        // La bille garde un modelé propre, même quand la main secoue.
+        // Atténuer les pics sans recopier la luminosité du décor.
+        const float l=dot(vrai,kGardeLum);
+        const float cible=min(l,.44f+.20f*l);
         const float3 ajuste=cible<l?vrai*(max(0.f,cible)/max(.0001f,l)):
             mix(vrai,float3(1.f),saturate((cible-l)/max(.0001f,1.f-l)));
         tenu=mix(tenu,ajuste,vu.x);

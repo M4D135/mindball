@@ -4,6 +4,10 @@ Conserver `Mindball.exe` et le dossier `ressources` côte à côte. Le jeu utili
 
 La souris déplace la vitre. Un clic passe l’ouverture, le suivant lance la boule. Maintenir le bouton pour accélérer. Les flèches et Espace, ou un stick et A sur une manette XInput, donnent les mêmes commandes de base. En jeu, un appui bref sur A ou sur la gâchette droite donne le service. Un appui maintenu fait avancer le joueur. Relâchez le bouton après un changement de fenêtre pour reprendre la main. Échap met en pause et permet de consulter le carnet. N change la définition, R recommence la partie, F11 ou Alt+Entrée bascule le plein écran.
 
+Brossez la bille au moment du service ou du renvoi avec la souris, les flèches ou le stick. Un geste vers le haut donne du lift, la bille monte puis plonge. Vers le bas, la coupe donne la courbe inverse. Un balayage latéral permet de contourner la garde et un geste en diagonale combine les deux effets. Pour jouer à plat, stabilisez la raquette avant le contact.
+
+La jauge en haut à gauche suit la progression vers le gardien. Les huit perles en bas comptent les étapes de la nuit. En duel, le gardien reste dans le décor du lieu. Plus vous avancez, plus il se replace vite et tente de jouer dans l’espace que vous laissez libre. Les salles accessibles par jeton gardent leur propre décor.
+
 Pour prendre un objet, déplacez la vitre vers son côté et touchez-le. Vous pouvez laisser passer les deux en restant au centre, même avec la vitre agrandie. En vol, laisser filer les deux objets ramène au couloir commun.
 
 ## Construire les deux versions ensemble
@@ -93,9 +97,9 @@ try {
 }
 ```
 
-La toile portable affiche des lignes complètes préparées sur Mac, en français, anglais et espagnol. Le collecteur `interface/Imprimer.cpp` parcourt la pause (42 libellés), les offres de charmes, les messages d’aventure, les écrans de fin et la démo (190 libellés). Il visite les huit étapes de la nuit et les deux orientations. L’exemple Rust `imprimer` de Ferro transforme chaque ligne en masque avec CoreText et le module `ferro_arcade::lettrage`. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
+La toile portable affiche des lignes complètes préparées sur Mac, en français, anglais et espagnol. Le collecteur `interface/Imprimer.cpp` parcourt la pause (42 libellés), les offres de charmes, les messages d’aventure, les écrans de fin et la démo (316 libellés). Il visite les huit étapes de la nuit et les deux orientations. L’exemple Rust `imprimer` de Ferro transforme chaque ligne en masque avec CoreText et le module `ferro_arcade::lettrage`. Il ne distribue ni fichier de police ni table de glyphes. Les masques de couverture sont intégrés dans la bibliothèque Rust. La couleur, le centrage, la taille et la composition sont calculés dans la fenêtre courante. Une traduction sans masque ou une taille hors plage utilise le texte système. Le tracé GDI garde les avances cumulées du menu pour les caractères pris en charge.
 
-La préparation mesure également la répartition de l’encre de chaque libellé aux corps entiers de 5 à 36 pixels, jusqu’à 72 pour le titre. Deux octets signés par corps donnent les corrections horizontale et verticale en soixante-quatrièmes de pixel. Le format `RTP2` conserve le masque complet à haute définition et ses dimensions. Les tailles fractionnaires et les corps sans correction passent par le filtre continu. Les masques de mesure ne sont pas embarqués.
+Le format `RTP3` conserve le masque de référence et les corrections `RTP2`. Il ajoute les corps utilisés aux largeurs 960, 1280 et 1920 en densité simple et double, avec quatre phases horizontales au quart de pixel. À taille correspondante le jeu applique la couverture native. Le filtre continu sert aux tailles intermédiaires et aux anciens fichiers `RTP2`.
 
 Le dessin du verre est assuré par `ferro_arcade::verre`. L’hôte transmet un rectangle en pixels physiques, les couleurs sRGB et les paramètres du bouton par appel. La teinte verticale est calculée une fois par rangée, le reflet oblique et la couverture de la tranche restent évalués au centre de chaque pixel. La sélection, le focus et le calcul des zones de clic restent dans l’hôte. Le paquet Mac conserve sa composition CoreText et élimine les données propres à Windows lors de l’édition de liens.
 
@@ -114,15 +118,25 @@ cmp "$DOSSIER_MAC/aventure.bin" essai/semis/src/pause/aventure.bin
 
 En cas de différence attendue, remplacer le masque correspondant dans `essai/semis/src/pause/` par le résultat et recompiler. Vérifier les marges, le centrage, les clics et les trois langues. Le numéro de révision de la toile permet à Direct3D de conserver la texture lorsque son contenu est inchangé. Le redimensionnement de la cible invalide cette révision.
 
-Pour préparer le rendu avant de distribuer le jeu, installer le SDK Windows 10 ou 11. Dans PowerShell, depuis `source/ferro`, indiquer le chemin du dossier HLSL produit par la construction.
+Pour préparer les programmes avant distribution, utiliser le préparateur Rust de Ferro sur Windows. Depuis le dossier source/ferro, indiquer le chemin absolu du dossier HLSL produit par la construction. Le compilateur graphique fourni par Windows reste nécessaire.
 
 ```powershell
 $hlsl = 'C:\trip-pc\ressources\HLSL'
-$fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-if (!$fxc) { throw 'SDK Windows introuvable' }
-py -3 windows/nuanceurs/preparer.py $hlsl --fxc $fxc.FullName
+$liste = Join-Path $hlsl 'liste.txt'
+py -3 windows/nuanceurs/preparer.py $hlsl --liste-native $liste
+if ($LASTEXITCODE) {throw 'Liste incomplète'}
+$projet = (Resolve-Path ../../ferro-rust/Cargo.toml).Path
+Push-Location $hlsl
+try {
+    cargo run --locked --release --manifest-path $projet -p ferro-rendu --example preparer -- $liste
+    if ($LASTEXITCODE) {throw 'Programmes incomplets'}
+} finally {
+    Pop-Location
+}
 py -3 windows/nuanceurs/preparer.py $hlsl --verifier
 ```
+
+Avec un exécutable déjà compilé, ouvrir le dossier HLSL puis appeler `preparer.exe liste.txt`. Le préparateur lit les chemins relatifs depuis le répertoire courant.
 
 Le jeu utilise en priorité les programmes du sous-dossier `Prepares` qui correspondent au code HLSL et aux réglages de la scène. Si un programme manque ou si le contrôle échoue, le jeu consulte `%LOCALAPPDATA%\Mindball\CacheDX`, puis compile localement si nécessaire. Cette compilation peut prendre plusieurs minutes. Définir `TRIP_TRACE_DX=2` pour relever dans `Mindball-DX.log` la provenance des programmes et le temps du premier rendu. `TRIP_CACHE_DX=0` désactive les deux caches.
 

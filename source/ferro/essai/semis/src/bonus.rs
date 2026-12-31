@@ -100,6 +100,11 @@ pub extern "C" fn trip_butin(
     appui: bool,
 ) -> Trouvaille {
     let mut libres = 0xffff & !actifs;
+    // Datura (Enfer) exclut ces couleurs avant le tirage local, la pioche
+    // générale et la priorité aux objets encore absents du carnet.
+    if produit == 4 {
+        libres &= !((1 << DISCO) | (1 << ARC_EN_CIEL));
+    }
     if (0..16).contains(&dernier) {
         libres &= !(1 << dernier);
     }
@@ -219,6 +224,23 @@ mod tests {
             let r = trip_butin(h, produit, dernier, actifs, MALUS, connus, cadeau, appui);
             assert_eq!((r.objet, r.graine), (objet as i32, suite));
             (dernier, h) = (r.objet, r.graine);
+        }
+    }
+
+    #[test]
+    fn enfer_ecarte_les_deux_lumieres_meme_en_recompense() {
+        let vifs = (1 << Disco as i32) | (1 << ArcEnCiel as i32);
+        for graine in 0..2048 {
+            for recompense in [false, true] {
+                for actifs in [0, !vifs, !(vifs | (1 << Filet as i32))] {
+                    let r = trip_butin(graine, 4, -1, actifs, MALUS, !vifs, recompense, false);
+                    assert_eq!(vifs & (1 << r.objet), 0);
+                }
+            }
+        }
+        for objet in [Disco, ArcEnCiel] {
+            let r = trip_butin(73, 2, -1, 0, MALUS, !(1 << objet as i32), true, false);
+            assert_eq!(r.objet, objet as i32);
         }
     }
 

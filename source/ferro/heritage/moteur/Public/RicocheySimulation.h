@@ -139,7 +139,7 @@ struct RICOCHEY_API FRicocheySimExtraBall
 struct RICOCHEY_API FRicocheyMouvement
 {
     FVector2D Paddle = FVector2D::ZeroVector;
-    FVector2D SmoothedPaddleDelta = FVector2D::ZeroVector; // approx. delta raquette par frame de rendu
+    FVector2D SmoothedPaddleDelta = FVector2D::ZeroVector; // geste lissé au pas fixe
     double Travel = 0.0;
     float Speed = 0.0f;
     float DistanceScoreCarry = 0.0f; // report fractionnaire du score distance
@@ -173,7 +173,7 @@ struct RICOCHEY_API FRicocheyBille
 {
     FVector2D Ball = FVector2D(-0.28f, 0.18f);
     FVector2D BallVelocity = FVector2D(0.48f, 0.36f);
-    FVector2D BallSpin = FVector2D::ZeroVector;          // effet persistant (PAD_SPIN 4.2, decay 0.965/tick)
+    FVector2D BallSpin = FVector2D::ZeroVector;          // courbure à l’aller, amortie à chaque pas
     float BallDepth = 0.0f;
     float BallDepthVelocity = 1120.0f;
     float StuckHoldTime = 0.0f;

@@ -53,7 +53,7 @@ inline void dessiner(scene::Scene& sc,const Partie& jeu){
     const auto sonAnneau=tr.genre==trip::Genre::Dub&&!confort?son::phaseMusicale():son::PhaseMusicale{};
     const float basse=sonAnneau.audible?std::clamp(sonAnneau.basses,0.f,1.f):0.f;
     const bool pluie=a.message.sorte==Aventure::Trouve&&a.message.quoi==bonus::Pluie;
-    const auto parure=bonus::trip_bonus_parure(a.bonus,!e.ExtraBalls.IsEmpty(),a.reglages.feu,pluie,a.message.age);
+    const auto parure=bonus::trip_parure_decor(a.bonus,!e.ExtraBalls.IsEmpty(),a.reglages.feu,pluie,a.message.age,int(tr.genre));
     const float intensite=a.alliage.intensite(a.bonus);
     static constexpr unsigned malus=[]{
         unsigned masque=0;

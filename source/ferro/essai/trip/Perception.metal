@@ -144,8 +144,7 @@ static float3 pc_rire(thread const pc_Vue& k, constant Camera& c, constant TripU
     const float sourire = q.x * q.x * (0.62f + 0.30f * sin(k.th * 0.5f));
     const float2 d = float2((-0.040f * gelee * q.x + flan) , (0.046f * gelee * q.y + 0.085f * (sourire - 0.24f))) * k.f;
     float3 col = pc_ailleurs(k, k.uv + d, c, t, scene);
-    const float3 flou = hist.sample(pc_lin, k.uv).rgb;
-    col = pc_vif(col + flou * float3(0.30f, 0.22f, 0.14f) * k.f, 1.f + 0.55f * k.f) * mix(float3(1.f), float3(1.12f, 1.00f, 0.80f), 0.6f * k.f);
+    col = pc_vif(col, 1.f + 0.55f * k.f) * mix(float3(1.f), float3(1.12f, 1.00f, 0.80f), 0.6f * k.f);
     // Les éclats de rire : des traits jaunes qui partent du bord à chaque secousse, comme dans une bande dessinée.
     const float ang = atan2(k.e.y, k.e.x) * 5.4112680f; // 34 rayons
     const float rayon = abs(fract(ang) - 0.5f), h = pc_hasard(float2(floor(ang), 3.f));
@@ -159,7 +158,7 @@ static float3 pc_rire(thread const pc_Vue& k, constant Camera& c, constant TripU
     // Les pommettes : quand on rit, les joues montent dans le champ.
     const float xj = (abs(q.x) - 0.62f) / 0.38f, haut = 1.05f - (0.30f + 0.09f * gelee + 0.03f * sin(k.th * 0.9f)) * exp(-xj * xj), pj = q.y - haut;
     const float joue = smoothstep(-0.07f, 0.07f, pj), rond = exp(-xj * xj * 2.2f);
-    const float3 peau = mix(float3(0.34f, 0.125f, 0.075f), float3(0.86f, 0.36f, 0.26f), rond * smoothstep(-0.02f, 0.20f, pj)) * (0.45f + 0.75f * saturate(1.6f * tripLum(flou)));
+    const float3 peau = mix(float3(0.34f, 0.125f, 0.075f), float3(0.86f, 0.36f, 0.26f), rond * smoothstep(-0.02f, 0.20f, pj)) * (0.45f + 0.75f * saturate(1.6f * tripLum(k.intact)));
     return mix(col, peau, joue * 0.94f * k.teinte);
 }
 
@@ -167,8 +166,7 @@ static float3 pc_rire(thread const pc_Vue& k, constant Camera& c, constant TripU
 static float3 pc_coton(thread const pc_Vue& k, constant Camera& c, constant TripU& t, constant pc_U& u, texture2d<float> scene, texture2d<float> hist) {
     const float2 q = k.q;
     const float n = tripNuage(k.e * 1.9f + float2(k.th * 0.05f, k.th * 0.12f)), n2 = tripNuage(k.e * 4.6f + n * 2.f - float2(0.f, k.th * 0.18f));
-    const float3 flou = hist.sample(pc_lin, clamp(k.uv + (float2(n, n2) - 0.5f) * 0.030f * k.f, 0.f, 1.f)).rgb;
-    float3 col = mix(k.intact, flou, 0.85f * k.f * smoothstep(0.22f, 0.85f, k.r));
+    float3 col = k.intact;
     col = mix(col, col * float3(1.05f, 1.00f, 0.86f) + float3(0.030f, 0.028f, 0.020f), 0.7f * k.f);
     for (int i = 0; i < 3; ++i) {
         const float a = u.echoAge[i]; if (a < 0.f || a > 2.05f) continue;
@@ -220,13 +218,13 @@ static float3 pc_dessin(thread const pc_Vue& k, constant Camera& c, constant Tri
     const float2 px = 1.f / k.taille;
     const float2 bouge = (float2(tripNuage(k.e * 5.f + k.th * 0.9f), tripNuage(k.e * 5.f + 31.f - k.th * 0.9f)) - 0.5f) * 0.016f * k.f;
     const float2 w = k.uv + bouge, o = px * max(1.f, k.taille.y / 720.f) * 1.7f;
-    const float3 net = pc_ailleurs(k, w, c, t, scene), doux = mix(net, hist.sample(pc_lin, clamp(w, 0.f, 1.f)).rgb, 0.60f);
+    const float3 net = pc_ailleurs(k, w, c, t, scene);
     const float bordX = pc_ton(scene, w + float2(o.x, 0.f)) - pc_ton(scene, w - float2(o.x, 0.f)), bordY = pc_ton(scene, w + float2(0.f, o.y)) - pc_ton(scene, w - float2(0.f, o.y));
     const float contour = smoothstep(0.42f, 1.05f, length(float2(bordX, bordY)));
-    const float l = tripLum(doux), g = sqrt(saturate(1.30f * l / (l + 0.30f)));
+    const float l = tripLum(net), g = sqrt(saturate(1.30f * l / (l + 0.30f)));
     const float x = g * 4.f, bande = (floor(x) + smoothstep(0.44f, 0.56f, fract(x))) * 0.25f;
     // Les teintes tournent lentement, une par bande : l'affiche acide.
-    float3 teinte = doux / max(l, 1e-3f); teinte = max(1.f + (teinte - 1.f) * 1.9f, 0.f);
+    float3 teinte = net / max(l, 1e-3f); teinte = max(1.f + (teinte - 1.f) * 1.9f, 0.f);
     const float3 acide = pc_arcEnCiel(0.62f - 0.70f * bande + k.th * 0.021f + 0.10f * k.r);
     teinte = mix(teinte, acide * 1.7f, 0.46f);
     float3 plat = teinte * (0.045f + 0.62f * bande * bande);
@@ -246,7 +244,7 @@ static float3 pc_tailles(thread const pc_Vue& k, constant Camera& c, constant Tr
     col *= 1.f + 0.42f * cos(zc) * k.f * loin;
     const float petit = saturate(-a * 1.3f);
     const float maquette = petit * smoothstep(0.30f, 0.80f, abs(q.y)) * k.bord;
-    col = mix(col, pc_vif(hist.sample(pc_lin, k.uv).rgb, 1.5f) * 1.12f, 0.90f * maquette);
+    col = mix(col, pc_vif(col, 1.5f) * 1.12f, 0.90f * maquette);
     col = pc_vif(col, 1.f + 0.30f * k.f) * mix(float3(1.f), float3(1.05f, 1.05f, 0.88f), 0.5f * k.f);
     // Les herbes, floues et traversées de lumière, qui montent quand il devient minuscule.
     if (petit > 0.01f && abs(q.x) > 0.28f) {
@@ -351,7 +349,7 @@ static float3 pc_machine(thread const pc_Vue& k, constant Camera& c, constant Tr
 static float pc_gel(float th) { const float ph = fract(th / 10.5f); return smoothstep(0.48f, 0.51f, ph) * (1.f - smoothstep(0.78f, 0.82f, ph)); }
 static float3 pc_absences(thread const pc_Vue& k, constant Camera& c, constant TripU& t, texture2d<float> scene, texture2d<float> hist) {
     const float ph = fract(k.th / 10.5f), n = floor(k.th / 10.5f + 0.18f), gel = pc_gel(k.th), dehors = smoothstep(0.26f, 0.60f, k.r) * k.bord;
-    float3 col = mix(pc_ailleurs(k, k.uv + float2(0.010f * sin(k.th * 0.9f), 0.006f * sin(k.th * 1.3f)) * k.f, c, t, scene), hist.sample(pc_lin, k.uv).rgb, gel * dehors);
+    float3 col = mix(pc_ailleurs(k, k.uv + float2(0.010f * sin(k.th * 0.9f), 0.006f * sin(k.th * 1.3f)) * k.f, c, t, scene), hist.sample(pc_lin, k.uv).rgb, 0.12f * gel * dehors);
     const float l = tripLum(col), rouge = smoothstep(0.16f, 0.52f, (col.r - max(col.g, col.b)) / max(col.r, 1e-3f));
     col = mix(col, mix(l * float3(0.74f, 0.80f, 0.92f), float3(min(col.r * 1.3f, 0.5f), col.g * 0.3f, col.b * 0.3f), rouge * 0.8f), saturate(0.90f * k.teinte * mix(0.55f, 1.f, smoothstep(0.10f, 0.45f, k.r)) + 0.10f * gel)) * (1.f + 0.4f * k.f * (1.f - smoothstep(0.02f, 0.3f, l)));
     // Lui. Toujours d'un autre côté, toujours plus près ; il part pendant que les yeux sont fermés.
@@ -404,21 +402,20 @@ static float3 pc_fievre(thread const pc_Vue& k, constant Camera& c, constant Tri
 // ── Les trouvailles qui se voient : la boule à facettes, l'arc-en-ciel, le coton ─────────────
 static float3 pc_trouvailles(float3 col, thread const pc_Vue& k, float3 oeil, constant TripU& t, constant pc_U& u) {
     const float disco = u.extra.y * k.bord, arc = u.extra.z * k.bord, coton = u.extra.w, l = tripLum(col);
-    const bool mauvais = tripGenre(t) == 3; // dans un bad trip, ces lumières éclairent la matière au lieu de la couvrir : le noir reste noir
-    if (disco > 0.003f) { // la lumière d'une boule à facettes, pendue devant : ses taches glissent sur les parois
+    const bool sombre = tripGenre(t) == 3;
+    if (!sombre && disco > 0.003f) { // la lumière d'une boule à facettes, pendue devant : ses taches glissent sur les parois
         float3 d = normalize(k.pos - float3(0.f, -90.f, oeil.z + 820.f)); d.xz = pc_tourne(d.xz, k.th * (t.confort > 0.5f ? 0.10f : 0.30f));
         const float lat = asin(clamp(d.y, -1.f, 1.f)) * 7.f, rang = floor(lat), nb = max(4.f, round(44.f * cos((rang + 0.5f) / 7.f))), lon = (atan2(d.z, d.x) / 6.2831853f + 0.5f) * nb;
         // Une facette garde la même couleur sur les deux moteurs, même quand son reflet glisse.
-        const float2 g = float2(fract(lon), fract(lat)) - 0.5f; const float h = mc_h(int2(int(floor(lon)), int(rang))), tache = 1.f - smoothstep(mauvais ? 0.08f : 0.20f, mauvais ? 0.40f : 0.36f, length(g));
+        const float2 g = float2(fract(lon), fract(lat)) - 0.5f; const float h = mc_h(int2(int(floor(lon)), int(rang))), tache = 1.f - smoothstep(0.20f, 0.36f, length(g));
         const float3 teinte = mix(float3(1.f, 0.96f, 0.88f), pc_arcEnCiel(h + k.th * 0.03f), 0.80f);
-        const float recu = mauvais ? 0.014f + 2.4f * min(l, 0.10f) + 0.70f * clamp(l - 0.10f, 0.f, 0.6f) : 0.10f + 1.15f * min(l, 0.7f);
-        col = col * (1.f - (mauvais ? 0.15f : 0.42f) * disco) + teinte * tache * recu * disco * step(0.12f, h);
+        const float recu = 0.10f + 1.15f * min(l, 0.7f);
+        col = col * (1.f - 0.42f * disco) + teinte * tache * recu * disco * step(0.12f, h);
     }
-    if (arc > 0.003f) { // sept couleurs derrière la boule, et qui coulent le long du couloir
+    if (!sombre && arc > 0.003f) { // sept couleurs derrière la boule, et qui coulent le long du couloir
         float3 b = pc_arcEnCiel((k.pos.z + t.chemin) * 0.00075f - k.th * 0.16f + 0.0006f * (k.pos.x + k.pos.y));
         b *= mix(1.f, 0.5f / max(tripLum(b), 0.05f), 0.85f); // la vague change la couleur, presque pas la clarté : elle file vite quand il fonce
-        const float eclaire = mauvais ? smoothstep(0.015f, 0.11f, l) : 1.f;
-        col = mix(col, col * (0.35f + 1.5f * b) + 0.05f * b, 0.55f * arc * eclaire);
+        col = mix(col, col * (0.35f + 1.5f * b) + 0.05f * b, 0.55f * arc);
         const float2 p = k.uv * float2(k.format, 1.f);
         for (int i = 0; i < 7; ++i) {
             const float4 A = u.trailUV[i], B = u.trailUV[i + 1]; if (A.z <= 0.f || B.z <= 0.f) continue;
@@ -567,32 +564,15 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
 
     float3 acc = float3(0.f);
 
-    // ── 0. CANNABIS : écho à bande dub, halo doré, paupières lourdes, fumée ─
+    // ── 0. CANNABIS : halo doré, paupières lourdes, fumée ─
     if (wCan > 0.002f && u.delires.x < 0.5f) {
         float3 col = intact;
         const float3 flou = hist.sample(pc_lisse, s.uv).rgb;
         const float flouLum = tripLum(flou);
         // Lumières douces et dorées, noirs réchauffés.
         const float3 orDoux = float3(1.18f, 0.84f, 0.42f);
-        col += flou * orDoux * (0.30f * smoothstep(0.18f, 0.85f, flouLum) * f);
+        col += flou * orDoux * (0.055f * smoothstep(0.18f, 0.85f, flouLum) * f);
         col = mix(col, col * float3(1.06f, 0.96f, 0.78f) + float3(0.020f, 0.012f, 0.004f), 0.42f * f);
-
-        // Deux ou trois copies chaudes et floues qui s'échappent à chaque contretemps.
-        float3 echo = float3(0.f);
-        for (int i = 0; i < 3; ++i) {
-            const float age = u.echoAge[i];
-            if (age < 0.f || age > 2.05f) continue;
-            const float k = age / 2.0f;
-            const float env = smoothstep(0.f, 0.20f, age) * pow(max(1.f - k, 0.f), 1.55f);
-            const float echelle = 1.f + 0.21f * k;
-            const float2 uvE = clamp((s.uv - 0.5f) / echelle + 0.5f + float2(0.f, 0.036f * k), 0.f, 1.f);
-            const float3 ec = hist.sample(pc_lisse, uvE).rgb;
-            const float el = tripLum(ec);
-            const float3 chaud = mix(ec, el * float3(1.24f, 0.88f, 0.36f), saturate(0.45f + 0.55f * k));
-            echo += chaud * env;
-        }
-        const float bordEcho = mix(0.45f, 1.f, smoothstep(0.22f, 0.90f, rEcran));
-        col += echo * (0.19f * fBord * bordEcho);
 
         // Traînée de fumée derrière la boule (positions passées réelles).
         float fumeeBoule = 0.f;
@@ -638,7 +618,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         acc += wCan * pc_limiteRouge(col, 0.62f);
     }
 
-    // ── 1. Buvard : murs qui respirent/coulent, kaléidoscope, traînées, ondes ───
+    // ── 1. Buvard : kaléidoscope et ondes de choc ───
     if (wBuvard > 0.002f && u.delires.y < 0.5f) {
         const float bordCouloir = pc_bordCouloir(pos);
         const float zCont = pos.z + t.chemin;
@@ -675,14 +655,8 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         const float ell = length(qNorm * float2(0.86f, 1.04f));
         const float kalM = smoothstep(rayonEll - 0.14f, rayonEll + 0.18f, ell) * smoothstep(0.f, 0.05f, partKal) * fBord;
 
-        const float2 uvW = pc_plierUV(s.uv + dUV * 0.52f);
-        // Franges d'arc-en-ciel sur les arêtes.
-        const float2 disp = (qNorm * 0.0055f + float2(w2 * 0.003f, w1 * 0.002f)) * f;
-        float3 col;
-        col.r = scene.sample(pc_lisse, pc_plierUV(uvW + disp)).r;
-        col.g = scene.sample(pc_lisse, uvW).g;
-        col.b = scene.sample(pc_lisse, pc_plierUV(uvW - disp)).b;
-
+        // Les ondulations appartiennent au miroir, pas à la zone jouable.
+        float3 col = intact;
         if (kalM > 0.002f) {
             const float2 kp = pc_secteursMiroir(v.ecran, 8.f, tH * 0.085f);
             const float2 uvK = pc_plierUV(0.5f + 0.5f * kp / float2(format, 1.f) + dUV * 0.6f);
@@ -691,12 +665,11 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
             // Le miroir ne doit dédoubler ni la bille ni le cadre du joueur.
             const TripVue miroir = voileVue(uvK, taille, c, t);
             const float propre = pc_libreCadre(miroir, t) * tripDegage(miroir.oeil, miroir.regard, t);
-            col = mix(col, kCol * mix(float3(1.f), 0.72f + 0.75f * irise, 0.45f), 0.55f * kalM * propre * propre);
+            col = mix(col, kCol * mix(float3(1.f), 0.72f + 0.75f * irise, 0.45f), 0.22f * kalM * propre * propre);
         }
 
         // Halo doux + saturation vive psychédélique.
-        const float3 flou = hist.sample(pc_lisse, uvW).rgb;
-        col = mix(col, col + flou * 0.12f, f);
+
         const float l = tripLum(col);
         col = max(float3(l) + (col - l) * (1.f + 0.65f * f), 0.f);
         col += chocTeinte * fBord;
@@ -716,34 +689,11 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         acc += wBuvard * pc_limiteRouge(col, 0.60f);
     }
 
-    // ── 2. CHAMPIGNONS : respiration 7s, œil de poisson, bokeh, mycélium ─────
+    // ── 2. CHAMPIGNONS : respiration 7s et mycélium ─────
     if (wChp > 0.002f && u.delires.z < 0.5f) {
-        // Respiration de 7 secondes (4 à 6 % au bord à pleine force).
+        // La lumière respire sans superposer deux positions du décor.
         const float resp = sin(tH * (6.2831853f / 7.0f));
-        const float ech = 1.f + (0.052f * resp) * f;
-        // Déformation œil de poisson douce : les bords fuient.
-        const float r2 = dot(qNorm, qNorm);
-        const float poisson = 1.f + 0.22f * r2 * f;
-        const float2 uvW = pc_plierUV(0.5f + (s.uv - 0.5f) / max(ech * poisson, 0.4f));
-        const float propre = pc_libreCadre(voileVue(uvW, taille, c, t), t); // un seul cadre à l'écran
-        float3 col = mix(intact, scene.sample(pc_lisse, uvW).rgb, propre);
-
-        // Profondeur de champ très proche : pourtour flou avec gros ronds de lumière.
-        const float flouK = smoothstep(0.26f, 0.92f, rEcran) * fBord;
-        if (flouK > 0.01f) {
-            const float rayon = (0.008f + 0.018f * flouK);
-            float3 bokeh = float3(0.f);
-            float poidsB = 0.f;
-            for (int i = 0; i < 9; ++i) { // neuf prises en spirale : un rond de lumière, pas quatre points
-                const float ang = float(i) * 2.39996f + tH * 0.05f;
-                const float2 oB = float2(cos(ang), sin(ang)) * rayon * sqrt((float(i) + 0.5f) / 9.f) * float2(1.f / format, 1.f);
-                const float3 e = hist.sample(pc_lisse, clamp(uvW + oB, 0.f, 1.f)).rgb;
-                const float w = 1.f + 2.8f * pow(saturate(tripLum(e)), 1.6f); // gros ronds lumineux
-                bokeh += e * w;
-                poidsB += w;
-            }
-            col = mix(col, bokeh / max(poidsB, 1e-4f), saturate(flouK * 0.92f) * propre * propre);
-        }
+        float3 col = intact * (1.f + 0.045f * resp * f);
 
         // Filaments de mycélium s'allumant au choc et courant sur l'image en 1,5 s.
         for (int i = 0; i < 4; ++i) {
@@ -780,7 +730,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         acc += wChp * pc_limiteRouge(col, 0.62f);
     }
 
-    // ── 3. Neon : chrysanthème néon, flou radial, arêtes directionnelles ──────
+    // ── 3. Neon : chrysanthème néon, arêtes directionnelles ──────
     if (wNeon > 0.002f && u.delires.w < 0.5f) {
         // Éclosion d'un cran à chaque mesure (courbe douce sans saut brutal).
         const float cran = smoothstep(0.f, 0.25f, t.mesure) - smoothstep(0.85f, 1.f, t.mesure);
@@ -788,15 +738,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         const float nbSect = 14.f;
         const float2 kp = pc_secteursMiroir(v.ecran, nbSect, tH * 0.22f + floor(tH * 0.5f) * 0.0f);
 
-        // Étirement radial vers le centre (4 échantillons).
-        const float2 versCentre = (0.5f - s.uv) * (0.055f * f * smoothstep(0.10f, 0.95f, rEcran));
-        float3 col = float3(0.f);
-        for (int i = 0; i < 4; ++i) {
-            const float k = float(i) / 3.f;
-            const float2 uvR = clamp(s.uv + versCentre * k, 0.f, 1.f);
-            col += (i < 2 ? scene.sample(pc_lisse, uvR).rgb : hist.sample(pc_lisse, uvR).rgb);
-        }
-        col *= 0.25f;
+        float3 col = intact;
 
         // Arêtes du décor en traits de lumière colorés selon leur direction.
         const float lC = tripLum(scene.sample(pc_lisse, s.uv).rgb);
@@ -835,12 +777,7 @@ fragment half4 perceptionImage(VoileSortie s [[stage_in]],
         const float serreEffroi = ef >= 0.f ? smoothstep(0.f, 0.18f, ef) * (1.f - smoothstep(0.55f, 2.2f, ef)) : 0.f;
         const float bat = u.poids1.y; // 0..1 double battement intégré 50 -> 80 bpm
 
-        // Vision dédoublée sur le côté (fantôme plus sombre, ne trompe pas sur la boule).
-        const float ecart = (0.011f + 0.015f * sin(tH * 1.35f) * sin(tH * 0.42f)) * f;
-        const float3 base = scene.sample(pc_lisse, s.uv).rgb;
-        const float3 doubleG = scene.sample(pc_lisse, clamp(s.uv + float2(ecart, 0.f), 0.f, 1.f)).rgb;
-        const float3 flou = hist.sample(pc_lisse, clamp(s.uv - float2(ecart * 0.6f, 0.f), 0.f, 1.f)).rgb;
-        float3 col = mix(base, doubleG * 0.72f + flou * 0.28f, 0.34f * f * smoothstep(0.18f, 0.62f, rEcran));
+        float3 col = intact;
 
         // Couleurs vidées vers le gris-vert ; seul le rouge reste (sobre, jamais néon).
         const float l = tripLum(col);

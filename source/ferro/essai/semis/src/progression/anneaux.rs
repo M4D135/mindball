@@ -7,7 +7,7 @@ use super::{
 const DUREE_RUEE: f32 = 1.12;
 pub use ferro_arcade::passages::anneaux::Anneau;
 use ferro_arcade::passages::anneaux::{ANNEAU_PART, RAYON_ANNEAU};
-const PRISE_ANNEAU: f32 = 128.0;
+pub(crate) const PRISE_ANNEAU: f32 = 128.0;
 const LOIN_ANNEAU: f32 = 2600.0;
 const SUITE_ANNEAU: f32 = 2650.0;
 const ELAN_ANNEAU: f32 = 0.10;

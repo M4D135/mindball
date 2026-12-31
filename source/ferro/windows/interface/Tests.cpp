@@ -231,9 +231,10 @@ int main(){
     namespace av=avertissement;
 #ifdef TRIP_REFERENCE_MAC
     for (bool gras:{false,true}) for (double taille:{10.,18.,22.,46.,96.}) {
-        const auto m=toile::Police(taille,gras).mesurer("Échap • PAUSE");
-        const auto ligne=toile::mesureLigne(m.largeur,taille,gras);
-        assert(ligne.largeur==m.largeur);
+        constexpr std::string_view texte="Échap • PAUSE";
+        const auto m=toile::ferro_mesure(texte.data(),texte.size(),taille,gras);
+        const auto ligne=toile::ferro_ligne(m.largeur,taille,gras);
+        assert(m.largeur>0 && ligne.largeur==m.largeur);
         assert(std::abs(m.haut-ligne.haut)<.01 && std::abs(m.bas-ligne.bas)<.01);
     }
 #endif

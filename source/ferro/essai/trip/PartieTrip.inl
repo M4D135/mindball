@@ -860,25 +860,29 @@ void Partie::apresPasTrip()
 
 // Robot parfait des essais hors écran : il prend l'objet voulu et renvoie tout.
 // Dans le scénario « ratés », il laisse passer une boule sur trois.
-bool Partie::rateTrip(int scenario) const
-{
-    const int unSur=scenario==jeutrip::RobotRates?3:Trip.rateUnSur;
-    return unSur>0&&Trip.approches%unSur==0;
-}
 namespace jeutrip {
-struct Recherche {
-    int scenario,voyages;
-    float plan,vitesse,tempsBoule;
-    bool vol,humain,rate;
+// Disposition commune à ferro_arcade::visee et progression::robot.
+struct LectureRobot {
+    FVector2D monde,balle,vitesse,vitre;
+    float demi,profondeur,vitesseZ,avance,rythme,angle,retenue;
+    bool collee,differee,abri;
 };
-struct Visee {
-    int objet,anneau;
-    float tempsObjet,tempsAnneau;
+struct PassageRobot {cordes::Ouverture trou;float distance,epaisseur;};
+struct SituationRobot {
+    LectureRobot lecture;PassageRobot passage;
+    float plan,temps,choix;
+    int scenario,voyages,phase,vitres,tentatives,venus,approches,rateUnSur;
+    bool revenait,boss,fonce,absent,fuit;
 };
-static_assert(RobotPrisme==1 && RobotDub==2 && RobotEnfer==5);
-static_assert(sizeof(Recherche)==24 && offsetof(Recherche,vol)==20 && offsetof(Recherche,rate)==22);
-static_assert(sizeof(Visee)==16 && offsetof(Visee,tempsObjet)==8);
-extern "C" Visee trip_cibles(const Recherche&,const Objet*,const Anneau*);
+struct CommandeRobot {float x,y;int approches;bool revenait,lancer,avancer,robot;};
+static_assert(RobotRates==4&&sizeof(LectureRobot)==96&&sizeof(PassageRobot)==64);
+static_assert(sizeof(SituationRobot)==216&&offsetof(SituationRobot,revenait)==204);
+static_assert(sizeof(CommandeRobot)==16&&offsetof(CommandeRobot,robot)==15);
+extern "C" CommandeRobot trip_robot(const SituationRobot&,const Objet*,const Anneau*,
+                                   const rencontre::Cible*,const rencontre::Cible*);
+static_assert(RobotPrisme==1 && RobotDub==2 && RobotEnfer==5 && kGraine==20261222ULL);
+extern "C" CommandeRobot trip_pilote_humain(const SituationRobot&,const Objet*,const Anneau*,
+    const rencontre::Cible*,const rencontre::Cible*,humain::Pilote&,int&,bool,bool,bool,unsigned);
 }
 
 FRicocheyInputFrame Partie::piloteTrip(int scenario)
@@ -898,201 +902,39 @@ FRicocheyInputFrame Partie::piloteTrip(int scenario)
     }
     // Scénario « enfer » : comme si le joueur appuyait sur 3 dès que le couloir est libre.
     if(scenario==RobotEnfer&&Trip.aucunObjet()&&trip::courant().genre==G::Aucun)appelerObjetTrip(G::Enfer);
-    if(piloteChoisi()!=Pilote::Parfait&&!Trip.absent&&!Trip.fuit)return piloteHumainTrip(scenario);
-    const auto& s=etat();
-    const auto& e=trip::courant();
-    auto& t=Trip;
-    const auto m=monde();
-    const float demi=demiRaquette();
-    const float cx=float(std::max(40.,m.X-demi)),cy=float(std::max(40.,m.Y-demi));
-    const float bx=float(s.Ball.X*std::max(40.,m.X-BallRadius)),by=float(-s.Ball.Y*std::max(40.,m.Y-BallRadius));
+    const bool main=piloteChoisi()!=Pilote::Parfait&&!Trip.absent&&!Trip.fuit;
+    const auto& s=etat();const auto& e=trip::courant();
+    const auto& lois=Simulation.loisTrip();auto& t=Trip;auto& a=t.aventure;
     const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
-    const bool enJeu=!s.bBallStuck&&!s.bServiceDiffere&&!t.abri;
-    const float relative=s.BallDepthVelocity*Simulation.loisTrip().rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
-    const bool revient=enJeu&&relative<0.f;
-    if(revient&&!t.revenait)++t.approches;
-    t.revenait=revient;
-    const float tBoule=revient?s.BallDepth/std::max(1.f,-relative):1.e9f;
-    // Un peu d'angle à chaque renvoi : la boule ne refait pas le même aller-retour.
-    float x=bx-38.f*std::sin(t.approches*1.7f),y=by-24.f*std::cos(t.approches*2.3f);
-    if(!enJeu){x=float(s.Paddle.X)*cx;y=-float(s.Paddle.Y)*cy;}
-    const Recherche recherche{scenario,e.voyages,plan,s.Speed,tBoule,enJeu,false,false};
-    const auto visee=trip_cibles(recherche,t.objets.data(),t.anneaux.data());
-    const auto* voulu=visee.objet<0?nullptr:&t.objets[size_t(visee.objet)];
-    const auto* anneau=visee.anneau<0?nullptr:&t.anneaux[size_t(visee.anneau)];
-    // En vol, un cadeau tardif du gardien ne doit pas détourner le pilote
-    // du produit qu'il vient de demander avec 1, 2 ou 3.
-    if(voulu&&e.phase==trip::Phase::Envol&&voulu->cote==0.f){x=voulu->x;y=voulu->y;}
-    else if(piloteRencontreTrip(x,y,tBoule)){}
-    else if(voulu&&(!anneau||visee.tempsObjet<=visee.tempsAnneau)){x=voulu->x;y=voulu->y;}
-    else if(anneau){x=anneau->x;y=anneau->y;}
-    if(scenario==RobotPrisme&&revient&&Simulation.loisTrip().vitres>=2&&t.approches%3==0){
-        // Une fois sur trois, c'est la jumelle qui renvoie : ma vitre se met en face.
-        x=-bx;y=by;
-    }
-    // Comme à la main, décentrer le contact pour envoyer la bille dans
-    // le jour. Le pilote ne commande que la vitre. Prévoir le déplacement
-    // du trou pendant l'aller, et les rebonds latéraux avant la réception.
-    if(t.verrou&&revient&&tBoule<.38f){
-        float distance=1.e6f,tx=0,ty=0;
+    PassageRobot passage{};
+    passage.distance=-1.f;
+    // Le moteur projette l'ouverture à la date d'arrivée. Ici, trouver
+    // sa géométrie parmi les deux sections effectivement chargées.
+    if(!main&&t.verrou){
         for(int k=0;k<2;++k){
             const auto* section=k?suivant():&stage();
             if(!section)continue;
             for(int i=0;i<section->Gates.Num();++i){
                 const auto& g=section->Gates[i];
                 const float d=(k?stage().Span:0.f)+g.Z-plan;
-                if(d<0.f||d>=distance||g.Holes.IsEmpty()||murOuvert(t,(PositionInfini+k)*64ULL+i+1))continue;
-                distance=d;
-                const float delai=tBoule+(d+g.Thickness*.5f)/std::max(100.f,-relative);
-                const auto h=FRicocheyLevelPack::EffectiveOpening(g.Holes[0],temps()+delai,m);
-                tx=h.X;ty=h.Y;
+                if(d<0.f||(passage.distance>=0.f&&d>=passage.distance)||g.Holes.IsEmpty()||
+                   murOuvert(t,(PositionInfini+k)*64ULL+i+1))continue;
+                passage={cordes::lire(g.Holes[0]).source,d,g.Thickness};
             }
         }
-        if(distance<900.f){
-            const auto& lois=Simulation.loisTrip();
-            const float gain=std::abs(s.BallDepthVelocity)/(10.f*std::max(.1f,lois.angle)*(distance+65.f));
-            const auto viser=[&](float pos,double vitesse,float largeur,float but,float ecart){
-                const float futur=pos+float(vitesse)*largeur*tBoule*lois.rythme;
-                const float contact=std::clamp(futur,-largeur,largeur)*2.f-futur;
-                // Près du bord la vitre ne peut plus se placer derrière la bille.
-                // Viser le reflet du trou pour ressortir par une bande.
-                if(t.tentatives>=2&&std::abs(contact)>.55f*largeur&&t.tentatives%3!=0)
-                    but=std::copysign(2.f*largeur,contact)-but;
-                return contact-std::clamp(gain*(but-contact)+ecart,-demi*.74f,demi*.74f);
-            };
-            // Après un échec, varier le point de contact et tenter une bande
-            // pour sortir d'un aller-retour coincé dans un angle.
-            const float amplitude=t.tentatives%5>=3?.74f*demi:11.f;
-            x=viser(bx,s.BallVelocity.X,float(m.X)-BallRadius,tx,amplitude*std::sin(t.approches*1.71f));
-            y=viser(by,-s.BallVelocity.Y,float(m.Y)-BallRadius,ty,amplitude*.81f*std::cos(t.approches*2.35f));
-        }
     }
-    if(rateTrip(scenario)&&revient){
-        // Hors de portée de la boule, jumelles comprises (elles sont symétriques).
-        const float portee=demi+BallRadius+25.f;
-        x=std::abs(bx)<=portee?cx:0.f;y=by;
-    }
-    // Personne aux commandes : la vitre reste dans un coin.
-    // Depuis les réglages « main humaine », une vitre immobile rattrape sa propre
-    // boule de service : pour voir la fin, il faut un joueur qui s'écarte vraiment.
-    const bool absent=t.absent||t.fuit;
-    if(t.absent){x=cx;y=-cy;}
-    if(t.fuit){
-        // Le pilote esquive la boule sur les deux axes. Il ne revient entre les
-        // deux produits latéraux qu'au moment où ils traversent la vitre.
-        x=bx>0.f?-cx:cx;
-        for(const auto& o:t.objets)
-            if(o.genre!=G::Aucun&&!o.passe&&o.z-plan<kRayonObjet)x=0.f;
-        y=by>0.f?-cy:cy;
-    }
+    const LectureRobot lecture{monde(),s.Ball,s.BallVelocity,s.Paddle,demiRaquette(),s.BallDepth,
+        s.BallDepthVelocity,s.Speed,lois.rythme,lois.angle,s.StuckHoldTime,s.bBallStuck,s.bServiceDiffere,t.abri};
+    const SituationRobot situation{lecture,passage,plan,temps(),a.choix,scenario,e.voyages,int(e.phase),lois.vitres,
+        t.tentatives,a.venus,t.approches,t.rateUnSur,t.revenait,a.boss.active(),t.fonce,t.absent,t.fuit};
+    const auto c=main?trip_pilote_humain(situation,t.objets.data(),t.anneaux.data(),a.boss.cibles.data(),a.butin.cibles.data(),
+        t.main,t.cibleMain,piloteChoisi()==Pilote::DebutantSouris,a.butin.active(),!t.mainPrete,t.bilan.parties)
+        :trip_robot(situation,t.objets.data(),t.anneaux.data(),a.boss.cibles.data(),a.butin.cibles.data());
+    if(main)t.mainPrete=true;
+    t.approches=c.approches;t.revenait=c.revenait;
+    if(c.robot)a.robot=true;
     FRicocheyInputFrame in{};
-    in.bPaddleAbsolute=true;
-    in.PaddleX=std::clamp(x/cx,-1.f,1.f);
-    in.PaddleY=std::clamp(-y/cy,-1.f,1.f);
-    in.bLaunch=s.bBallStuck&&s.StuckHoldTime>.35f;
-    in.bAdvance=(t.fonce||(enJeu&&!revient&&s.BallDepth>260.f))&&!absent;
-    return in;
-}
-
-// Main humaine simulée (humain/PiloteHumain.hpp) aux commandes du vrai jeu :
-// elle voit la boule en retard, réagit après un temps, vise avec une erreur et
-// bouge par gestes. Elle ne lit que ce qu'un joueur voit. Deux ajouts pour le
-// jeu, que le banc n'avait pas : elle va chercher l'objet qui arrive quand la
-// boule lui en laisse le temps, et l'habitué avance pendant que la boule s'éloigne.
-// Le débutant n'avance jamais de lui-même.
-FRicocheyInputFrame Partie::piloteHumainTrip(int scenario)
-{
-    using namespace jeutrip;
-    const auto& s=etat();
-    const auto& e=trip::courant();
-    auto& t=Trip;
-    const bool debutant=piloteChoisi()==Pilote::DebutantSouris;
-    if(!t.mainPrete){
-        t.main.reprendre(humain::profil(debutant?humain::Niveau::Debutant:humain::Niveau::Habitue,humain::Commande::Souris),
-            kGraine+7919ULL*t.bilan.parties);
-        t.mainPrete=true;
-    }
-    const auto m=monde();
-    const float d=demiRaquette(),r=BallRadius;
-    const float lx=float(std::max(40.,m.X-r)),ly=float(std::max(40.,m.Y-r)); // course du centre de la boule
-    const float rythme=Simulation.loisTrip().rythme;
-    const float relative=s.BallDepthVelocity*rythme-FRicocheySimulation::LoisTrip::portage(s.Speed);
-    const bool enJeu=!s.bServiceDiffere&&!t.abri;
-    const bool vol=enJeu&&!s.bBallStuck;
-    const bool revient=vol&&relative<0.f;
-    if(revient&&!t.revenait)++t.approches;
-    t.revenait=revient;
-
-    // Ce qu'il voit de la boule. Repère du pilote : y vers le haut, comme la simulation.
-    humain::Vue v;
-    v.murX=.92f*lx;v.murY=.78f*ly;
-    v.courseX=float(std::max(40.,m.X-d));v.courseY=float(std::max(40.,m.Y-d));
-    v.portee=d+r;
-    v.vitreX=float(s.Paddle.X)*v.courseX;v.vitreY=float(s.Paddle.Y)*v.courseY;
-    v.bouleX=float(s.Ball.X)*lx;v.bouleY=float(s.Ball.Y)*ly;
-    v.profondeur=s.BallDepth;
-    const float cote=(.52f+s.Speed*.00022f)*rythme; // échelle de côté du moteur, au temps de la boule
-    v.vitesseX=float(s.BallVelocity.X)*lx*cote;v.vitesseY=float(s.BallVelocity.Y)*ly*cote;
-    v.vitesseProfondeur=relative;
-    v.collee=s.bBallStuck;v.enJeu=enJeu;
-
-    // Scénario « ratés » : une boule sur trois, il regarde ailleurs (hors de
-    // portée, jumelles comprises : elles sont symétriques).
-    const bool rate=revient&&rateTrip(scenario);
-    if(rate){
-        const float portee=d+r+25.f;
-        v.bouleX=std::abs(v.bouleX)<=portee?v.courseX:0.f;
-        v.vitesseX=0.f;
-    }
-
-    // L'objet : il y va s'il arrive avant la boule, avec le temps de revenir.
-    const float plan=float(s.Travel)+FRicocheyOriginalArtSpec::PaddleDepth;
-    // Aucun retour prévisible avant un véritable choc.
-    const float tBoule=vol&&revient?s.BallDepth/std::max(1.f,-relative):1.e9f;
-    const Recherche recherche{scenario,e.voyages,plan,s.Speed,tBoule,vol,true,rate};
-    const auto visee=trip_cibles(recherche,t.objets.data(),t.anneaux.data());
-    int cible=0;
-    if(visee.objet>=0){
-        const auto& o=t.objets[size_t(visee.objet)];
-        cible=1;
-        v.bouleX=o.x;v.bouleY=-o.y;
-        v.profondeur=std::max(0.f,o.z-plan);
-        v.vitesseX=v.vitesseY=0.f;
-        v.vitesseProfondeur=-o.vitesse;
-        v.portee=d+kRayonObjet;
-        v.collee=false;v.enJeu=true;
-    }else if(visee.anneau>=0){
-        const auto& a=t.anneaux[size_t(visee.anneau)];
-        cible=2;
-        v.bouleX=a.x;v.bouleY=-a.y;
-        v.profondeur=std::max(0.f,a.z-plan);
-        v.vitesseX=v.vitesseY=0.f;
-        v.vitesseProfondeur=-s.Speed;
-        v.portee=kPriseAnneau;
-        v.collee=false;v.enJeu=true;
-    }
-    // Ce qu'un gardien lui lance, il le pare ; puis il va prendre un charme, ou ce qui flotte vers lui.
-    {
-        const auto& a=t.aventure;const rencontre::Cible* c=nullptr;float quand=1.3f;int quoi=0;
-        const auto regarder=[&](const rencontre::Rencontre& r2,bool danger,float avance,int sorte){
-            if(c||!r2.active())return;
-            for(const auto& k:r2.cibles)if(k.vive()&&(danger?k.danger:k.cadeau)&&k.vz<0.f&&k.z>0.f){const float u=k.z/-k.vz;if(u<quand&&u<tBoule-avance){quand=u;c=&k;quoi=sorte;}}
-        };
-        regarder(a.boss,true,.15f,3);
-        if(!c&&a.choix>1.f&&tBoule>.6f){cible=5;v.bouleX=a.venus%2?kCoteCharme:-kCoteCharme;v.bouleY=0;v.profondeur=150.f;v.vitesseX=v.vitesseY=0.f;v.vitesseProfondeur=-150.f;v.collee=false;v.enJeu=true;}
-        if(cible==0)regarder(a.butin,false,.35f,4);
-        if(c){cible=quoi;v.bouleX=c->x+c->vx*quand;v.bouleY=-(c->y+c->vy*quand);v.profondeur=c->z;v.vitesseX=v.vitesseY=0.f;v.vitesseProfondeur=c->vz;v.portee=d+.7f*c->lx;v.collee=false;v.enJeu=true;}
-    }
-    // Changer de cible, c'est une nouvelle décision : un instant sans rien
-    // suivre, puis son temps de réaction comme pour une nouvelle boule.
-    if(cible!=t.cibleMain){t.cibleMain=cible;v.enJeu=false;}
-    const auto g=t.main.pas(v);
-
-    FRicocheyInputFrame in{};
-    in.bPaddleAbsolute=true;
-    in.PaddleX=std::clamp(g.x/v.courseX,-1.f,1.f);
-    in.PaddleY=std::clamp(g.y/v.courseY,-1.f,1.f);
-    in.bLaunch=g.lancer&&cible==0;
-    in.bAdvance=t.fonce||(!debutant&&cible==0&&vol&&!revient&&s.BallDepth>260.f);
+    in.bPaddleAbsolute=true;in.PaddleX=c.x;in.PaddleY=c.y;
+    in.bLaunch=c.lancer;in.bAdvance=c.avancer;
     return in;
 }

@@ -154,8 +154,6 @@ extern "C" {
     int trip_butin_pas(rencontre::Situation*, rencontre::Cible*, const PasButin*);
     void trip_butin_avancer(rencontre::Cible*, const rencontre::Vitre*, float dt, float choix, int premier,
                             bool bouleArrive, bool plusRien, bool attire);
-    bool trip_butin_piloter(const rencontre::Cible* boss, const rencontre::Cible* butin, bool actif,
-                            float choix, int venus, float tBoule, float* position);
     int trip_butin_choisir(const int* offre, std::uint32_t prises, float x);
 }
 

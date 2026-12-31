@@ -84,21 +84,27 @@ int ferro_fx_variante_optique(uint8_t);
 float ferro_fx_lisse(float);
 }
 namespace fx {
+struct PasVisuel {
+    FVector2D monde,raquette;
+    double parcours;
+    uint32 tick;
+    int niveau;
+    float portee,vitesse,boost,demi;
+    bool confort,leger,trip;
+};
+static_assert(sizeof(PasVisuel)==72 && offsetof(PasVisuel,confort)==64);
+static_assert(sizeof(FRicocheySimEventRecord)==48 && offsetof(FRicocheySimEventRecord,bVraiRenvoi)==41);
+static_assert(int(ERicocheySimEvent::Win)==11 && int(ERicocheyPowerUpKind::Other)==12);
+extern "C" float ferro_fx_section(FxPartage&,const PasVisuel&,const V&);
+extern "C" void ferro_fx_impacts(FxPartage&,const PasVisuel&,const V&,const FRicocheySimEventRecord*,size_t,FVector2D&);
+extern "C" uint8 ferro_fx_genre(const char*,size_t);
 struct Effets : FxPartage {
     using Front=fx::Front;
     std::vector<Fissure> fissures;
     FVector2D dernierePerte{};
     int vies=-1;
     static ERicocheyPowerUpKind typeCapsule(const FString& k){
-        using B=ERicocheyPowerUpKind;
-        if(k.Equals("life",ESearchCase::IgnoreCase))return B::Life;if(k.Equals("bigger",ESearchCase::IgnoreCase))return B::Bigger;if(k.Equals("smaller",ESearchCase::IgnoreCase))return B::Smaller;
-        if(k.Equals("x2",ESearchCase::IgnoreCase))return B::X2;if(k.Equals("shield",ESearchCase::IgnoreCase))return B::Shield;if(k.Equals("fog",ESearchCase::IgnoreCase))return B::Fog;
-        if(k.Equals("glue",ESearchCase::IgnoreCase))return B::Glue;if(k.Equals("slow",ESearchCase::IgnoreCase))return B::Slow;if(k.Equals("fast",ESearchCase::IgnoreCase))return B::Fast;
-        if(k.Equals("pierce",ESearchCase::IgnoreCase))return B::Pierce;if(k.Equals("multi",ESearchCase::IgnoreCase))return B::Multi;if(k.Equals("twin",ESearchCase::IgnoreCase))return B::Twin;
-        if(k.Equals("ganja",ESearchCase::IgnoreCase))return B::Ganja;
-        if(k.Equals("realite-rouge",ESearchCase::IgnoreCase))return B::RealiteRouge;
-        if(k.Equals("realite-bleue",ESearchCase::IgnoreCase))return B::RealiteBleue;
-        return B::Other;
+        return static_cast<ERicocheyPowerUpKind>(ferro_fx_genre(k.data(),k.size()));
     }
     static Capsule profilCapsule(ERicocheyPowerUpKind k){ Capsule out{}; ferro_fx_profil_capsule(static_cast<uint8_t>(k),&out); return out; }
     static Relief reliefCapsule(ERicocheyPowerUpKind genre,bool fortunes=true){ return static_cast<Relief>(ferro_fx_relief_capsule(static_cast<uint8_t>(genre),fortunes)); }
@@ -156,91 +162,24 @@ struct Effets : FxPartage {
 #endif
         return p;
     }
-    static V impactParoi(const FRicocheySimEventRecord& e,double travel,FVector2D monde){
-        V p; ferro_impact_paroi(p,e.Ball,travel+e.Depth,monde,e.Aux); return p;
-    }
     void lancer(V p,V c,int compte,float streng,uint32 graine,bool confort){ ferro_fx_lancer(this,&p,&c,compte,streng,graine,confort); }
     bool amorcerOnde(V p){ return ferro_fx_amorcer_onde(this,&p); }
     V onde(bool confort,int indice=0) const{ V out{}; ferro_fx_onde(this,confort,indice,&out); return out; }
     void contact(V p,V c,int compte,float streng,uint32 t,bool confort){ ferro_fx_contact(this,&p,&c,compte,streng,t,confort); }
-    void balayageVitesse(const Partie& j,V neon,bool confort,bool qualiteBasse){
-        if(confort)return;
-        const auto& a=j.etat();
-        const float elan=std::clamp((a.Speed-420.f)/620.f+j.boost()*.85f,0.f,1.5f);
-        if(elan<=.18f)return;
-        const unsigned cadence=qualiteBasse?10u:(j.boost()>.15f?3u:6u);
-        if((uint32(a.Tick)%cadence)!=0u)return;
-        const auto m=j.monde();
-        uint32 s=uint32(a.Tick)*2654435761u^0x9e3779b9u;
-        s^=s>>16;s*=0x7feb352du;s^=s>>15;
-        const float cote=(s&1u)?1.f:-1.f;
-        const float fy=((s>>8)&255u)*(2.f/255.f)-1.f;
-        const float fz=((s>>16)&255u)*(1.f/255.f);
-        auto& e=elements[curseur++%Max];
-        e.p={cote*(float(m.X)-24.f),fy*(float(m.Y)-34.f),float(a.Travel)+580.f+1250.f*fz,0.f};
-        e.v={0.f,0.f,-(680.f+1150.f*elan),0.f};
-        e.duree=e.reste=.19f+.14f*(1.f-std::min(1.f,elan*.5f));
-        e.taille=2.1f+1.6f*std::min(1.f,elan);
-        e.c=neon*.58f+V{.42f,.48f,.58f,0.f};
-    }
     void pas(const Partie& j,V neon,bool confort,bool qualiteBasse=false){
-        using E=ERicocheySimEvent;
         avancer(float(FRicocheySimulation::FixedDeltaSeconds),confort);
-        balayageVitesse(j,neon,confort,qualiteBasse);
         const auto& a=j.etat();
         const auto monde=j.monde();
         const uint32 t=uint32(a.Tick);
-        const bool franchi=ancien>=0&&ancien!=a.Stage;
-        const float decalage=franchi?spanAncien:0.f;
-        if(franchi){
-            for(auto& e:elements)if(e.reste>0)e.p.z-=decalage;
-            impact.position.z-=decalage;
-            for(auto& f:fronts)f.origine.z-=decalage;
-            passage=std::max(.4f,passage); // jamais de voile blanc au passage normal
-        }
-        ancien=a.Stage;spanAncien=j.stage().Span;
+        const PasVisuel pas{monde,a.Paddle,a.Travel,t,a.Stage,j.stage().Span,a.Speed,j.boost(),
+                            j.demiRaquette(),confort,qualiteBasse,j.enTrip()};
+        const float decalage=ferro_fx_section(*this,pas,neon);
         for(const auto& c:j.contactsVisuels()){
             const bool porte=c.genre==ContactVisuel::Porte,casse=c.genre==ContactVisuel::Casse;
             contact(confort?position(c.bille,c.surface-decalage,monde):impactDecor(j,c,decalage),neon,porte?16:casse?26:10,porte||casse?1:.75f,t,confort);
         }
-        for(const auto& e:j.evenements()){
-            auto p=position(e.Ball,a.Travel+e.Depth,monde);
-            switch(e.Type){
-                case E::WallBounce:
-                    p=impactParoi(e,a.Travel,monde);
-                    if(!confort&&amorcerOnde(p))lancer(p,neon,3,.45f,t,false);
-                    break;
-                case E::FarBounce:lancer(p,neon,8,.55f,t*3u,confort);break;
-                case E::PaddleCatch:{
-#ifdef RICOCHEY_TRIP
-                    if(j.enTrip()&&!confort&&e.bVraiRenvoi){
-                        const auto demi=j.demiRaquette();
-                        vagueVitre={{p.x-float(a.Paddle.X)*std::max(40.f,float(monde.X)-demi),
-                                     p.y+float(a.Paddle.Y)*std::max(40.f,float(monde.Y)-demi),0,0},0.f};
-                    }
-#endif
-                    const bool rapprochee=prise>.55f;
-                    prise=1;
-                    qualite=e.bClutch||e.Aux==2?2:e.Aux==1?1:0;
-                    if(rapprochee)break; // Conserver la prise, éviter le cumul devant la raquette.
-                    if(qualite==2)lancer(p,{.95f,.98f,1,0},7,1,t*5u,confort);
-                    else if(qualite==1)lancer(p,{.35f,1,.74f,0},5,.76f,t*5u,confort);
-                    else lancer(p,neon,3,.58f,t*5u,confort);
-                    break;
-                }
-                case E::PaddleMiss:dernierePerte=e.Ball;danger=1;break;
-                case E::Timeout:dernierePerte={0,.12};[[fallthrough]];
-                case E::GateHit:danger=std::max(.85f,danger);break;
-                case E::GatePass:passage=std::max(.55f,passage);break;
-                case E::PowerUp:
-                    bonus(static_cast<ERicocheyPowerUpKind>(e.Aux));
-                    prise=std::max(.8f,prise);passage=std::max(.5f,passage);
-                    p.z=float(a.Travel);lancer(p,{.35f,1,.52f,0},12,.8f,t*11u,confort);break;
-                case E::ShieldSave:passage=1;break;
-                case E::Win:victoire=passage=1;break;
-                default:break;
-            }
-        }
+        const auto& evenements=j.evenements();
+        ferro_fx_impacts(*this,pas,neon,evenements.GetData(),evenements.size(),dernierePerte);
         pertes(a.Lives,t);
     }
     void pertes(int viesActuelles,uint32 graine){

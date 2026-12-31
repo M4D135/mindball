@@ -57,13 +57,6 @@ struct Image {
         auto canal=[a](float c,unsigned d){return std::uint8_t(int(c*a+.5f)+(d*(255-a)+127)/255);};
         p[0]=canal(s.B,p[0]);p[1]=canal(s.G,p[1]);p[2]=canal(s.R,p[2]);p[3]=canal(1.f,p[3]);
     }
-    // Les distances et l'anticrénelage sont évalués au centre des pixels de sortie.
-    template<class Tracer>
-    void region(Rectangle r,double marge,Tracer tracer){
-        const int x0=std::max(0,int(std::floor(r.x-marge))),x1=std::min(w,int(std::ceil(r.x+r.w+marge)));
-        const int y0=std::max(0,int(std::floor(r.y-marge))),y1=std::min(h,int(std::ceil(r.y+r.h+marge)));
-        for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x)tracer(x,y);
-    }
     void contour(Rectangle r,double rayon,double trait,FLinearColor couleur,FLinearColor fond={0,0,0,0}){
         tracer(Mode::Contour,{r,rayon,trait,couleur,fond});
     }

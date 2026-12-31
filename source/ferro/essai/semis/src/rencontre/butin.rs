@@ -7,8 +7,8 @@ use super::{Cible, NB_CIBLES, vive};
 const CYCLE_COMPLET: i32 = -2;
 const CHARME: i32 = 21;
 const ECLAT: i32 = 40;
-const COTE_CHARME: f32 = 215.0;
-const ATTENTE_CHARME: f32 = 150.0;
+pub(crate) const COTE_CHARME: f32 = 215.0;
+pub(crate) const ATTENTE_CHARME: f32 = 150.0;
 const CHOIX_TOMBE: f32 = 14.0;
 
 #[repr(C)]

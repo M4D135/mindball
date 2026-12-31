@@ -193,7 +193,6 @@ public:
         s.BallVelocity={q[0].vx,q[0].vy};s.BallDepthVelocity=q[0].vz;
         Trip.traces[0].vol=Trip.traces[1].vol=false;
     }
-    bool rateTrip(int scenario) const;
     void fuirTrip(bool fuit){Trip.fuit=fuit;}
     int vitresTrip() const {return Simulation.loisTrip().vitres;}
     FVector2D vitreJumelleTrip(int i) const {return Simulation.vitreJumelleTrip(i);}
@@ -252,6 +251,7 @@ public:
     const TArray<FRicocheySimEventRecord>& evenements() const { return Simulation.PendingEvents(); }
 
 private:
+    FRicocheyInputFrame conduire(bool presentation,bool chrono) const;
 #ifdef RICOCHEY_ESSAI
     std::shared_ptr<essai::Moteur> Essai;
     void pasEssai(const FRicocheyInputFrame& entree);
@@ -276,11 +276,9 @@ private:
     bool rateRencontreTrip();
     void trouvailleTrip(float x,float y,float z,bool sure=false);
     void bouleEnPlusTrip(int combien);
-    bool piloteRencontreTrip(float& x,float& y,float tBoule);
     void remurerTrip();          // à l'atterrissage : les murs et les obstacles reviennent devant lui
     void detourTrip(jeutrip::Objet& o) const; // un objet passe par les ouvertures, jamais au travers d'un mur
     void eclaterTrip(float x,float y,float z,float large,float haut,float profond); // les morceaux d'un obstacle
-    FRicocheyInputFrame piloteHumainTrip(int scenario); // main humaine simulée (--pilote)
 #endif
     struct Route {double libre;FVector2D axe;int solide;};
     Route navigation(double de,double a,float marge,FVector2D axe,float t,bool chercherDetour=true) const;

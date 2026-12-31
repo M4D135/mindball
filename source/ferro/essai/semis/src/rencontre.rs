@@ -7,7 +7,7 @@ pub mod programme;
 pub mod recompenses;
 pub mod sorties;
 
-const NB_CIBLES: usize = 56;
+pub(crate) const NB_CIBLES: usize = 56;
 const K_COTE_X: f32 = 520.0;
 const K_COTE_Y: f32 = 340.0;
 const K_GUIDE: f32 = 300.0;
@@ -135,7 +135,7 @@ const _: () = {
     assert!(size_of::<Contact>() == 20 && offset_of!(Contact, n) == 8);
 };
 
-fn vive(c: &Cible) -> bool {
+pub(crate) fn vive(c: &Cible) -> bool {
     c.genre != 0 && c.mort < 0.0
 }
 
@@ -388,7 +388,7 @@ pub struct Dit {
 }
 
 mod actes;
-mod butin;
+pub(crate) mod butin;
 mod cycle;
 mod denouement;
 mod defi;

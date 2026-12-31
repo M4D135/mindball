@@ -395,15 +395,3 @@ void Partie::bouleEnPlusTrip(int combien)
         Trip.aventure.boss.avant[size_t(b.ExtraBalls.Num())].la=false;
     }
 }
-
-// Le robot parfait : il pare ce qu'on lui lance, choisit un charme, ramasse ce qui passe. Rend vrai s'il a mieux à faire que suivre la boule.
-bool Partie::piloteRencontreTrip(float& x,float& y,float tBoule)
-{
-    using namespace jeutrip;
-    auto& a=Trip.aventure;a.robot=true;
-    float position[2]{};
-    if (!trip_butin_piloter(a.boss.cibles.data(), a.butin.cibles.data(), a.boss.active(), a.choix,
-                            a.venus, tBoule, position)) return false;
-    x = position[0]; y = position[1];
-    return true;
-}

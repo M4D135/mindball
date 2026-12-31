@@ -10,6 +10,8 @@ pub mod echange;
 pub mod envol;
 pub mod objets;
 pub mod perception;
+pub mod robot;
+mod main_simulee;
 
 pub(crate) const AUCUN: i32 = 0;
 pub(crate) const PRISME: i32 = 1;

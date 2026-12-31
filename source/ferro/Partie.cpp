@@ -325,56 +325,6 @@ std::pair<double,double> Partie::curseurDepuisRaquette(FVector2D paddle,double l
     return {point.X,point.Y};
 }
 
-FRicocheyInputFrame Partie::pilotePresentation90() const{
-    auto commande=pilotePresentation();
-    const auto& e=etat();
-    const auto& s=stage();
-    if(cloisonbriques::presente(s)&&!cloisonbriques::prisme(s)){
-        // Entrée strictement légale devant la cloison de 9 briques :
-        // retient l'avance devant le mur tant que la cellule centrale (#4)
-        // n'est pas brisée par la bille, puis franchit la brèche et collecte
-        // la capsule bouclier réellement dévoilée derrière le mur.
-        const int centreIdx=cloisonbriques::dependance(s,0);
-        const bool centreLibre=centreIdx>=0&&casse(centreIdx);
-        if(!centreLibre){
-            if(e.Travel>2280.0)commande.bAdvance=false;
-            commande.bBoost=false;
-            // Centrer doucement la frappe vers la brique centrale (0,0) au renvoi.
-            if(e.BallDepth<320.0&&e.BallDepthVelocity<0.0&&!e.bBallStuck){
-                constexpr float dt=static_cast<float>(FRicocheySimulation::FixedDeltaSeconds);
-                const auto m=monde();
-                const double r=demiRaquette();
-                const double rx=std::max(40.,m.X-r), ry=std::max(40.,m.Y-r);
-                const auto axe=[&](double depart,float but,double demi){
-                    const float pasMax=FRicocheyAutoPilotBrain::HumanPaddleSpeed*dt/static_cast<float>(std::max(40.,demi));
-                    return static_cast<float>(std::clamp(depart+std::clamp(double(but)-depart,-double(pasMax),double(pasMax)),-1.0,1.0));
-                };
-                // Décaler la raquette sur le bord opposé à (0,0) pour renvoyer
-                // la bille droit sur la brique centrale #4, strictement via commandes légales.
-                const double bx=e.Ball.X, by=e.Ball.Y;
-                const float cibleX=float(std::clamp(bx+(bx>0.03?0.26:bx<-0.03?-0.26:0.0),-0.95,0.95));
-                const float cibleY=float(std::clamp(by+(by>0.03?0.26:by<-0.03?-0.26:0.0),-0.95,0.95));
-                commande.PaddleX=axe(e.Paddle.X,cibleX,rx);
-                commande.PaddleY=axe(e.Paddle.Y,cibleY,ry);
-            }
-        }else if(e.Travel>2850.0&&e.Travel<3520.0&&e.BallDepth>480.0&&!e.bBallStuck){
-            // Aligner la raquette dans la brèche centrale pour ramasser la capsule dévoilée.
-            constexpr float dt=static_cast<float>(FRicocheySimulation::FixedDeltaSeconds);
-            const auto m=monde();
-            const double r=demiRaquette();
-            const double rx=std::max(40.,m.X-r), ry=std::max(40.,m.Y-r);
-            const auto axe=[&](double depart,float but,double demi){
-                const float pasMax=FRicocheyAutoPilotBrain::HumanPaddleSpeed*dt/static_cast<float>(std::max(40.,demi));
-                return static_cast<float>(std::clamp(depart+std::clamp(double(but)-depart,-double(pasMax),double(pasMax)),-1.0,1.0));
-            };
-            commande.PaddleX=axe(e.Paddle.X,0.f,rx);
-            commande.PaddleY=axe(e.Paddle.Y,0.f,ry);
-            commande.bAdvance=true;
-        }
-    }
-    return commande;
-}
-
 #if defined(RICOCHEY_QA) && RICOCHEY_QA
 bool Partie::demarrerPresentationInterne(bool capsules){
     // Six ateliers par lot, couleurs et cargos du jeu. Graine éditoriale
@@ -405,80 +355,6 @@ bool Partie::demarrerPresentationInterne(bool capsules){
 
 #endif
 
-FRicocheyInputFrame Partie::pilotePresentation() const{
-    auto commande=pilote();
-    const auto& e=etat();
-    commande.bBoost=false;
-    if(e.bBallStuck){
-        commande.bAdvance=false;
-        commande.bLaunch=true;
-        return commande;
-    }
-    if(e.bServiceDiffere){
-        // Sans bille visible à suivre, viser une ouverture réelle plutôt
-        // que poursuivre l'ancien point de renvoi pendant toute la démo.
-        const auto m=monde();
-        const double r=demiRaquette();
-        const double rx=std::max(40.,m.X-r),ry=std::max(40.,m.Y-r);
-        const FVector2D depart{e.Paddle.X*rx,-e.Paddle.Y*ry};
-        const auto z=e.Travel+1.;
-        const float t=temps()+1.f/120.f;
-        double proche=1.e30;FVector2D cible=depart;
-        auto sonder=[&](FVector2D q){
-            const double bx=std::max(40.,m.X-BallRadius),by=std::max(40.,m.Y-BallRadius);
-            if(std::abs(q.X)>std::min(rx,.92*bx)||std::abs(q.Y)>std::min(ry,.78*by))return;
-            const double distance=std::hypot(q.X-depart.X,q.Y-depart.Y);
-            if(distance>=proche||!champLibre({q.X/bx,-q.Y/by},z,{q.X/bx,-q.Y/by},z))return;
-            for(const auto& [niveau,origine]:{std::pair{&stage(),0.},std::pair{suivant(),double(stage().Span)}}){
-                if(!niveau)continue;
-                for(const auto& g:niveau->Gates){
-                    if(g.bBreakable&&g.Holes.IsEmpty())continue;
-                    const double a=origine+g.Z,b=a+std::clamp(g.Thickness,40.f,700.f);
-                    const double d=std::max({a-z,z-b,0.});
-                    if(d>=BallRadius)continue;
-                    bool libre=false;
-                    const float disque=float(std::sqrt(BallRadius*BallRadius-d*d));
-                    for(auto& h:g.Holes)
-                        libre|=FRicocheyLevelPack::OpeningAdmits(
-                            FRicocheyLevelPack::EffectiveOpening(h,t,m),q,disque);
-                    if(!libre)return;
-                }
-            }
-            proche=distance;cible=q;
-        };
-        for(const auto& g:stage().Gates){
-            if(z<g.Z-BallRadius||z>g.Z+std::clamp(g.Thickness,40.f,700.f)+BallRadius)continue;
-            for(const auto& h:g.Holes){
-                const auto f=FRicocheyLevelPack::EffectiveOpening(h,t,m);
-                sonder(FRicocheyLevelPack::OpeningPassCenter(f));
-            }
-        }
-        // Une caisse latérale peut aussi barrer le service : un axe
-        // alternatif reste une commande normale, jamais un déplacement forcé.
-        for(double x:{-.7,-.35,0.,.35,.7})for(double y:{-.7,-.35,0.,.35,.7})sonder({x*rx,y*ry});
-        if(proche<1.e29){
-            const double pas=.60*FRicocheyAutoPilotBrain::HumanPaddleSpeed*FRicocheySimulation::FixedDeltaSeconds;
-            commande.PaddleX=float((depart.X+std::clamp(cible.X-depart.X,-pas,pas))/rx);
-            commande.PaddleY=float(-(depart.Y+std::clamp(cible.Y-depart.Y,-pas,pas))/ry);
-        }
-        return commande;
-    }
-    // Une poussée courte en début d'atelier, puis décélération normale.
-    // L'espace complet est libre et pas seulement le centre d'un trou :
-    // un cadrage qui s'élargit sous poussée ne découvre aucun volume caché.
-    const double trajet=e.Travel;
-    auto libre=[&](double z,double fin){return fin<trajet-640.||z>trajet+920.;};
-    bool degage=trajet+920.<stage().Span;
-    for(const auto& g:stage().Gates)degage&=libre(g.Z,g.Z+std::clamp(g.Thickness,40.f,700.f));
-    for(const auto& o:stage().Obstacles){
-        // Sphère conservative sur l'axe du tunnel (y compris les rotations).
-        const double centre=o.Z+o.Depth*.5, rayon=.5*std::hypot(o.Width,o.Height,o.Depth);
-        degage&=libre(centre-rayon,centre+rayon);
-    }
-    commande.bBoost=commande.bAdvance&&degage&&trajet>=72.&&trajet<=460.&&!obstructionDemo();
-    return commande;
-}
-
 void Partie::rejouer()
 {
 #ifdef RICOCHEY_ESSAI
@@ -497,33 +373,6 @@ void Partie::rejouer()
     PorteTouchee = ObstacleTouche = -1;
     PoseForcee=false;
     ResetGateTraversalState();
-}
-
-FRicocheyInputFrame Partie::pilote() const
-{
-    const auto& e = etat();
-    constexpr float dt = static_cast<float>(FRicocheySimulation::FixedDeltaSeconds);
-    const auto cible = FRicocheyAutoPilotBrain::ComputeInput(e, stage(), DemiMonde, e.Paddle, dt);
-    // Le cerveau donne une cible. Le pawn limite la course de la raquette
-    // sur chaque axe, y compris avec les bonus de taille.
-    const auto axe = [rayon = demiRaquette()](double depart, float but, double demiSection)
-    {
-        const float course = static_cast<float>(std::max(40.0, demiSection - rayon));
-        const float pasMax = FRicocheyAutoPilotBrain::HumanPaddleSpeed * dt / course;
-        const double approche = depart + FMath::Clamp(but - depart, -pasMax, pasMax);
-        return static_cast<float>(std::clamp(approche, -1.0, 1.0));
-    };
-    FRicocheyInputFrame commande;
-    commande.bPaddleAbsolute = true;
-    commande.PaddleX = axe(e.Paddle.X, cible.PaddleX, DemiMonde.X);
-    commande.PaddleY = axe(e.Paddle.Y, cible.PaddleY, DemiMonde.Y);
-    commande.bAdvance = cible.bAdvance;
-    commande.bBoost = cible.bBoost;
-    // Quand la même face intercepte deux retours sans prise, avancer
-    // juste assez pour replacer la raquette devant le point de contact.
-    if(!SalleArcade && e.Mode==ERicocheyRunMode::Infinite && RetoursBloques>=2 && e.Travel<PlanRetour &&
-       !e.bBallStuck && !e.bServiceDiffere)commande.bAdvance=true;
-    return commande;
 }
 
 namespace nav {
@@ -584,6 +433,41 @@ Lecture lire(const Partie& p) {
         }};
 }
 }
+
+namespace nav {
+struct Conduite {
+    FVector2D raquette,balle;double parcours,planRetour;int64 tick;
+    float demi,profondeur,vz,vitesse,portee,focale;
+    int bloques;bool infini,arcade,collee,differe;
+};
+struct Ordre {float x,y;bool avance,turbo,lancer;};
+static_assert(sizeof(Conduite)==88 && offsetof(Conduite,bloques)==80);
+static_assert(sizeof(Ordre)==12 && offsetof(Ordre,lancer)==10);
+static_assert(FRicocheyAutoPilotBrain::HumanPaddleSpeed==2600.f);
+extern "C" Ordre ferro_conduire(const Lecture&,const balayage::Tables&,const Conduite&,Ordre,bool,bool,bool);
+}
+
+FRicocheyInputFrame Partie::conduire(bool presentation,bool chrono) const{
+    const auto& e=etat();
+    const auto& s=stage();
+    const auto cible=FRicocheyAutoPilotBrain::ComputeInput(e,s,DemiMonde,e.Paddle,float(FRicocheySimulation::FixedDeltaSeconds));
+    const bool cloison=chrono&&cloisonbriques::presente(s)&&!cloisonbriques::prisme(s);
+    const int centre=cloison?cloisonbriques::dependance(s,0):-1;
+    const bool infini=e.Mode==ERicocheyRunMode::Infinite;
+    const nav::Conduite etatPilote{e.Paddle,e.Ball,e.Travel,PlanRetour,e.Tick,
+        demiRaquette(),e.BallDepth,e.BallDepthVelocity,e.Speed,s.Span,presentation?focale(infini):0.f,
+        RetoursBloques,infini,bool(SalleArcade),e.bBallStuck,e.bServiceDiffere};
+    const auto c=nav::ferro_conduire(nav::lire(*this),balayage::tables(),etatPilote,
+        {cible.PaddleX,cible.PaddleY,cible.bAdvance,cible.bBoost,false},presentation,cloison,centre>=0&&casse(centre));
+    FRicocheyInputFrame commande;
+    commande.bPaddleAbsolute=true;
+    commande.PaddleX=c.x;commande.PaddleY=c.y;
+    commande.bAdvance=c.avance;commande.bBoost=c.turbo;commande.bLaunch=c.lancer;
+    return commande;
+}
+FRicocheyInputFrame Partie::pilote() const{return conduire(false,false);}
+FRicocheyInputFrame Partie::pilotePresentation() const{return conduire(true,false);}
+FRicocheyInputFrame Partie::pilotePresentation90() const{return conduire(true,true);}
 
 int Partie::obstructionDemo() const{
 #ifdef RICOCHEY_VOYAGE_VIRAGE

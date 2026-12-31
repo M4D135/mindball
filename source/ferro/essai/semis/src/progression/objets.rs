@@ -3,7 +3,7 @@ use super::{Etat, hors_jeu};
 
 const K_VITESSE_OBJET: f32 = 560.0;
 const K_DEPART_OBJET: f32 = 1750.0;
-const K_RAYON_OBJET: f32 = 40.0;
+pub(crate) const K_RAYON_OBJET: f32 = 40.0;
 const K_GARDE_OBJET: f32 = 420.0;
 const K_PRIORITE_BOULE: f32 = 1.8;
 const K_PAUSE_OBJETS: f32 = 2.5;

@@ -1,7 +1,7 @@
 #!/bin/bash
 # solidite.sh [dossier] [étapes] : refait les preuves de la solidité, hors écran, sans fenêtre visible, sans son.
 #   étapes (toutes par défaut) : regle touches pannes marches souple cachee lancement parties
-#   regle     : tests/Trip.cpp et tests/Souplesse.cpp
+#   regle     : tests/Trip.cpp et le banc Rust de définition adaptative de Ferro
 #   touches   : les contrôles des entrées, avec pause en envol, premier plan perdu, vue qui change de taille
 #   pannes    : une image sur deux perdue pendant 60 s par trip, photos comparées ; puis toutes perdues
 #   marches   : la même scène au plafond, à mi-chemin et au plancher, entière et en détail à 100 %
@@ -29,8 +29,10 @@ finir() { [ -n "${GUET:-}" ] && kill "$GUET" 2>/dev/null; rm -f "$STOP"; }
 trap finir EXIT
 
 if veut regle; then
-  { xcrun clang++ -std=c++20 -ffp-contract=off -O2 "$S/tests/Trip.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework AudioToolbox -o "$W/t-trip" && "$W/t-trip"
-    xcrun clang++ -std=c++20 -O2 "$S/tests/Souplesse.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework AudioToolbox -o "$W/t-souplesse" && "$W/t-souplesse"; } > "$R/regle.txt" 2>&1
+  { xcrun clang++ -std=c++20 -ffp-contract=off -O2 "$S/tests/Trip.cpp" "${SEMIS:-$T/sortie/$NOM/semis}/libsemis.a" -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO -framework AudioToolbox -o "$W/t-trip" && "$W/t-trip" &&
+    env -u CFFIXED_USER_HOME cargo test --locked --offline --manifest-path "$C/ferro-rust/arcade/Cargo.toml" \
+        --test souplesse -- --nocapture --test-threads=1 && echo "Souplesse : tout passe"
+  } > "$R/regle.txt" 2>&1 || { cat "$R/regle.txt" >&2; exit 1; }
   grep "passe\|ÉCHEC" "$R/regle.txt"
 fi
 if veut touches; then

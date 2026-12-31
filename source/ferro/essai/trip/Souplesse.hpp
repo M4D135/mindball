@@ -1,4 +1,4 @@
-// Interface avec ferro-arcade, deux règles sans dépendance graphique, essayées à part par tests/Souplesse.cpp :
+// Interface avec ferro-arcade, deux règles sans dépendance graphique, essayées à part dans ferro-arcade/tests/souplesse.rs :
 //   souplesse::Regle   l'image souple : combien de pixels dessiner pour que le jeu reste fluide ;
 //   souplesse::Pannes  la carte graphique rend des erreurs : continuer, ou s'arrêter proprement.
 #pragma once
@@ -13,7 +13,6 @@ namespace souplesse {
 
 // --- Les marches. La première est l'image plafonnée ; la dernière, environ 0,9 million de pixels. Même rapport
 // largeur sur hauteur, nombres pairs (plusieurs passes travaillent à demi-définition), 15 % de pixels au plus par marche.
-constexpr double kPlancher = .9e6, kPasDeMarche = .15;
 struct Taille {
     unsigned long largeur = 0, hauteur = 0;
     double pixels() const { return double(largeur) * double(hauteur); }
@@ -33,7 +32,7 @@ inline std::vector<Taille> marches(Taille haut) {
 }
 
 // Les transitions, seuils et mesures sont dans ferro-arcade, module souplesse.
-constexpr double kAttente = 4., kAttenteMax = 60., kSilence = 1.;
+constexpr double kSilence = 1.;
 class Regle;
 class Pannes;
 extern "C" {

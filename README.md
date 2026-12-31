@@ -9,7 +9,7 @@
 
 Jeu d’arcade en vue subjective. Un couloir, onze mondes, douze adversaires et huit salles secrètes.
 
-**[Télécharger](https://github.com/M4D135/trip/releases)**
+**[Télécharger](https://github.com/M4D135/mindball/releases)**
 
 | | |
 | --- | --- |

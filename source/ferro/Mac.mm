@@ -3,7 +3,6 @@
 #import <Cocoa/Cocoa.h>
 #import <MetalKit/MetalKit.h>
 #import <GameController/GameController.h>
-#import <ImageIO/ImageIO.h>
 #include "windows/interface/Hud.hpp"
 #include "VerreUI.hpp"
 #include "VerreConfirmation.hpp"
@@ -66,21 +65,9 @@ struct Maille {
         if(!indices)sommets=nil;
     }
 };
+extern "C" bool ferro_capture_png(void*,size_t,size_t,size_t,size_t,CFURLRef);
 static bool png(id<MTLBuffer> buffer,NSUInteger w,NSUInteger h,NSUInteger stride,NSString* nom){
-    auto espace=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    auto contexte=CGBitmapContextCreate(buffer.contents,w,h,8,stride,espace,
-        uint32_t(kCGBitmapByteOrder32Little)|kCGImageAlphaNoneSkipFirst);
-    CGColorSpaceRelease(espace);
-    if(!contexte)return false;
-    auto image=CGBitmapContextCreateImage(contexte);
-    auto sortie=CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:nom],
-        CFSTR("public.png"),1,nullptr);
-    bool ok=false;
-    if(sortie&&image){CGImageDestinationAddImage(sortie,image,nullptr);ok=CGImageDestinationFinalize(sortie);}
-    if(sortie)CFRelease(sortie);
-    if(image)CGImageRelease(image);
-    CGContextRelease(contexte);
-    return ok;
+    return ferro_capture_png(buffer.contents,buffer.length,w,h,stride,(__bridge CFURLRef)[NSURL fileURLWithPath:nom]);
 }
 static id<MTLLibrary> shader(id<MTLDevice> d,NSString* nom,MTLCompileOptions* options=nil){
     auto url=[[NSBundle mainBundle] URLForResource:nom withExtension:@"metal"];

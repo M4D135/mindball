@@ -234,10 +234,24 @@ static float tripFile(float distance,constant TripU& t){return t.choc.z*(1.f-smo
 
 // --- Outils communs, libres d'usage dans les deux fichiers. ---
 static float tripLum(float3 c){return dot(c,float3(.2126f,.7152f,.0722f));}
+// Le bruit est partagé par les lieux, les reflets et les voiles. Imposer
+// le même ordre de sommation avant fract, même si le pilote sait fusionner
+// une multiplication et une addition. Les motifs dépendent de ces derniers bits.
 static float tripHash(float2 p){
-    float3 v=fract(float3(p.xyx)*.1031f);
-    v+=dot(v,v.yzx+33.33f);
-    return fract((v.x+v.y)*v.z);
+#ifdef __METAL_VERSION__
+#pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
+#define TRIP_CALCUL
+#else
+#define TRIP_CALCUL precise
+#endif
+    TRIP_CALCUL float3 v=fract(float3(p.xyx)*.1031f);
+    TRIP_CALCUL float3 t=v*(v.yzx+33.33f);
+    TRIP_CALCUL float d=(t.x+t.y)+t.z;
+    v+=d;
+    TRIP_CALCUL float g=(v.x+v.y)*v.z;
+#undef TRIP_CALCUL
+    return fract(g);
 }
 // Quand le tirage choisit une facette, une couleur ou une silhouette, le
 // moindre écart d'arrondi change tout un motif. Les indices de la grille et

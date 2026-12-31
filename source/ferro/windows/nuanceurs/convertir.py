@@ -230,6 +230,8 @@ def syntaxe(s, calcul):
     for avant,apres in MATRICES.items():
         s=s.replace(avant,apres)
     s = re.sub(r'\b(in|out|point|line|linear|sample|matrix|vector|technique|pass|shared|register|sampler|texture|triangle|namespace|precise|centroid|groupshared|unsigned|snorm|unorm|interface|export|uniform|extern|packoffset|row_major|column_major)\b(?!\s*\()',r'dx_\1',s)
+    # Conserver le qualificateur HLSL des produits sensibles aux contractions.
+    s = re.sub(r'\bdx_precise(?=\s+float[234]?\s+\w+\s*=)', 'precise', s)
     s = re.sub(r'constexpr dx_sampler [^;]*;','',s)
     s = re.sub(r'\b(?:thread const|const thread|constant)\s+(\w+)\s*&',r'const \1 ',s)
     s = re.sub(r'\bthread\s+(\w+)\s*&',r'inout \1 ',s)

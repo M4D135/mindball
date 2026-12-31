@@ -10,7 +10,7 @@ namespace ui {
 // jusqu'au prochain dessin. BGRA8 prémultiplié, haut en premier, sans marge.
 class Hud {
 public:
-    Hud();
+    explicit Hud(bool enPoints=false); // événements en points sur macOS
     ~Hud();
     const std::uint8_t* dessiner(int largeur, int hauteur, const Etat& etat,
                                 const Partie& jeu, double echelle = 1.);
@@ -25,5 +25,6 @@ public:
 private:
     struct Dessin;
     std::unique_ptr<Dessin> dessin;
+    bool points;
 };
 }

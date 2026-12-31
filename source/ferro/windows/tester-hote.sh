@@ -23,7 +23,7 @@ if [[ "${2:-}" = --imprimer-pause || "${2:-}" = --imprimer-aventure ]]; then
     exit
 fi
 compiler_essai_trip "$f/windows/Essai.cpp" -o "$tmp/essai"
-compiler_essai_trip -DTRIP_REFERENCE_MAC=1 "$f/windows/interface/"{Hud,Tests}.cpp "$out/obj/Menu.mm.o" \
+compiler_essai_trip -DTRIP_REFERENCE_MAC=1 "$f/windows/interface/"{Hud,Tests}.cpp -fobjc-arc "$f/Menu.mm" \
     -framework Cocoa -framework CoreText -framework CoreGraphics -o "$tmp/interface"
 poses=$(python3 -B -c 'import runpy,sys; print(",".join(runpy.run_path(sys.argv[1])["POSES"]))' "$f/windows/parite.py")
 for variable in ${!TRIP_@}; do unset "$variable"; done

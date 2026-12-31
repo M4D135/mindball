@@ -92,25 +92,12 @@ class Menu {
 public:
     // Coordonnées logiques, en points, (0,0) en haut à gauche.
     void dessiner(CGContextRef ctx, double largeur, double hauteur, const Etat& etat, const Partie& jeu);
-    void tempsEffets(float dt);
-    void pas(const Partie& jeu); // après chaque pas, même si la vue affiche à 60 Hz
     Clic clic(double x, double y) const;
     Clic presser(double x,double y);
     void relacher(){appui=CGRectZero;}
     bool tabuler(Ecran courant,int direction,Vol vol);
     Clic confirmerFocus(Ecran courant) const;
     void effacerFocus(){focusIndex=-1;}
-#ifdef RICOCHEY_TRIP
-    // Ce que la souris et le clavier changent au dessin (voir l'affichage de l'essai dans Mac.mm).
-    std::array<double,6> marque() const{
-        return {double(focusIndex),double(ecranZones),appui.origin.x,appui.origin.y,appui.size.width,appui.size.height};
-    }
-#endif
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-    // Stimulus visuel isolé : ne touche ni au score ni à la simulation.
-    static void bandeauQA(CGContextRef ctx,double x,double y,double largeur,const char* libelle,const Etat& etat);
-    void signalMaxQA(){impact=danger=victoire=1.f;}
-#endif
 private:
     Clic chercher(double x,double y,CGRect* cible) const;
     void dessinerFocus(CGContextRef) const;
@@ -119,10 +106,6 @@ private:
     Ecran ecranZones=Ecran::Titre;
     int focusIndex=-1;
     CGRect appui=CGRectZero;
-    consignevoyage::Rappel rappel;
-    int dernierStage = -1, dernierScore = 0, dernierCombo = 0;
-    float impact = 0, danger = 0, victoire = 0;
-    double horloge = 0, debutStage = -2, debutScore = -1, debutCombo = -1, debutParfait = -1, score = 0;
 };
 #endif
 }

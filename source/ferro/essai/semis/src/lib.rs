@@ -18,6 +18,7 @@ pub mod image;
 pub mod image_trip;
 pub mod interface;
 pub mod journal;
+mod lancement;
 pub mod livre;
 pub use ferro_arcade::decor::loge;
 pub mod matiere;

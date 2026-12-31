@@ -27,7 +27,7 @@ outils() {
 # bancMurs (sur quoi la boule rebondit).
 banc() {
   local nom=$1 f=$C/source/ferro obj=$T/sortie/$NOM/obj l=() o; shift
-  for o in "$obj"/*.o; do case "${o##*/}" in Mac.mm.o|Menu.mm.o|Sortie.mm.o|Sauvegarde.mm.o) ;; *) l+=("$o");; esac; done
+  for o in "$obj"/*.o; do case "${o##*/}" in Mac.mm.o|Hud.cpp.o|Sortie.mm.o|Sauvegarde.mm.o) ;; *) l+=("$o");; esac; done
   xcrun clang++ -w -DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1 -arch arm64 -mmacosx-version-min=15.0 \
     -std=c++20 -O2 -ffp-contract=off -I"$f" -I"$obj" -I"$f/heritage/moteur/Public" -I"$T/sortie/$NOM/semis/include" "$S/outils/$nom.cpp" "${l[@]}" \
     "$T/sortie/$NOM/semis/libsemis.a" -framework Cocoa -framework Security -framework AudioToolbox -o "$O/$nom" && "$O/$nom" "$@"

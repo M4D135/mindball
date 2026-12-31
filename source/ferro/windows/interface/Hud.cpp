@@ -87,80 +87,60 @@ void boutonUI(FDrawCanvas& c,Hit hit,float x,float y,float w,float h,const char*
 #undef TRIP_TOILE_PORTABLE
 }
 
+// Le dessin garde son tampon. Ferro possède la géométrie des commandes,
+// les états du clavier et de la souris, et la signature du dernier dessin.
+struct ZoneHud { toile::Rectangle rect; Clic clic; };
+static_assert(sizeof(ZoneHud)==40 && offsetof(ZoneHud,clic)==32);
+struct Interaction;
+struct ClicHud {Action action;int valeur;};
+extern "C" {
+    Interaction* ferro_hud_creer();
+    void ferro_hud_liberer(Interaction*);
+    void ferro_hud_invalider(Interaction*);
+    std::uint64_t ferro_hud_revision(const Interaction*);
+    bool ferro_hud_commencer(Interaction*,Ecran,int,double,const double*,size_t);
+    void ferro_hud_zone(Interaction*,const ZoneHud&);
+    void ferro_hud_terminer(Interaction*,std::uint8_t*,size_t,unsigned,unsigned);
+    ClicHud ferro_hud_clic(Interaction*,double,double,bool,bool);
+    void ferro_hud_effacer(Interaction*,bool);
+    bool ferro_hud_tabuler(Interaction*,Ecran,int,bool,bool);
+    ClicHud ferro_hud_confirmer(const Interaction*,Ecran);
+}
 struct Hud::Dessin {
-    struct Zone { toile::Rectangle rect; Clic clic; };
     toile::Image image;
-    std::vector<Zone> zones;
-    Ecran ecran=Ecran::Titre;
-    int panneau=-1,focus=-1,appui=-1;
-    std::vector<double> marque;
-    std::uint64_t revision{};
-
-    int chercher(double x,double y) const{
-        for(int i=int(zones.size())-1;i>=0;--i)if(zones[i].rect.contient(x,y))return i;
-        return -1;
-    }
-    Clic bouton(int i) const{return i>=0&&i<int(zones.size())?zones[i].clic:Clic{};}
-    void surligner(){
-        const double k=image.dpi;
-        if(bouton(appui).action!=Action::Aucune){
-            auto r=zones[appui].rect.interieur(2*k);
-            if(r.w>=4*k&&r.h>=4*k)image.contour(r,18*k,1.8*k,{.76f,1,.98f,.93f},{.01f,.04f,.11f,.21f});
-        }
-        if(bouton(focus).action!=Action::Aucune){
-            auto r=zones[focus].rect.interieur(3*k);
-            if(r.w>=2*k&&r.h>=2*k){
-                image.contour(r,19*k,5*k,{.01f,.025f,.048f,.96f});
-                image.contour(r,19*k,2*k,{.93f,1,.95f,1});
-            }
-        }
-    }
+    Interaction* commandes=ferro_hud_creer();
+    ~Dessin(){ferro_hud_liberer(commandes);}
 };
-Hud::Hud():dessin(std::make_unique<Dessin>()){}
+Hud::Hud(bool enPoints):dessin(std::make_unique<Dessin>()),points(enPoints){}
 Hud::~Hud()=default;
-std::uint64_t Hud::revision() const{return dessin->revision;}
-Clic Hud::clic(double x,double y) const{return dessin->bouton(dessin->chercher(x,y));}
-Clic Hud::presser(double x,double y){
-    dessin->appui=dessin->chercher(x,y);
-    return dessin->bouton(dessin->appui);
-}
-void Hud::relacher(){dessin->appui=-1;}
-void Hud::effacerFocus(){dessin->focus=-1;}
+std::uint64_t Hud::revision() const{return ferro_hud_revision(dessin->commandes);}
+Clic Hud::clic(double x,double y) const{const auto c=ferro_hud_clic(dessin->commandes,x,y,points,false);return {c.action,c.valeur};}
+Clic Hud::presser(double x,double y){const auto c=ferro_hud_clic(dessin->commandes,x,y,points,true);return {c.action,c.valeur};}
+void Hud::relacher(){ferro_hud_effacer(dessin->commandes,true);}
+void Hud::effacerFocus(){ferro_hud_effacer(dessin->commandes,false);}
 bool Hud::tabuler(Ecran courant,int direction,Vol){
-    auto& d=*dessin;
-    const int n=int(d.zones.size());
-    if(!direction||courant!=d.ecran||!n||(courant==Ecran::Jeu&&!d.panneau))return false;
-    d.focus=d.focus<0?(direction>0?(courant==Ecran::Titre&&n>1?1:0):n-1):(d.focus+(direction>0?1:-1)+n)%n;
-    return true;
+    return ferro_hud_tabuler(dessin->commandes,courant,direction,courant!=Ecran::Jeu,courant==Ecran::Titre);
 }
-Clic Hud::confirmerFocus(Ecran courant) const{
-    return courant==dessin->ecran?dessin->bouton(dessin->focus):Clic{};
-}
+Clic Hud::confirmerFocus(Ecran courant) const{const auto c=ferro_hud_confirmer(dessin->commandes,courant);return {c.action,c.valeur};}
 const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const Partie& jeu,double echelle){
     auto& d=*dessin;
     if(largeur<=0||hauteur<=0){
-        d.marque.clear();d.zones.clear();effacerFocus();relacher();return nullptr;
+        ferro_hud_invalider(d.commandes);return nullptr;
     }
     if(!std::isfinite(echelle)||echelle<=0)echelle=1.;
-    if(d.ecran!=etat.ecran||d.panneau!=etat.avertissement){
-        effacerFocus();relacher();
-        d.ecran=etat.ecran;d.panneau=etat.avertissement;
-    }
     const auto& t=trip::courant();
     const auto& aventure=jeu.jeuTrip().aventure;
-    // Le même jeu de valeurs que dans Mac.mm évite de refaire une toile 4K à
-    // chaque image pour une pause ou un indicateur inchangé.
+    // Dimensions, préférences et état visibles sur les deux plateformes.
     std::vector<double> signature{double(largeur),double(hauteur),echelle,double(etat.ecran),
         double(etat.confort),double(etat.reduireTransparence),double(etat.pleineDefinition),
         double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),
-        double(t.voyages),double(trip::horsJeu(t)),double(t.matin),double(d.focus),double(d.appui)};
+        double(t.voyages),double(trip::horsJeu(t)),double(t.matin)};
     const bool cockpit=etat.ecran>=Ecran::Jeu && imagetrip::cockpit(jeu.enTrip());
     signature.push_back(double(cockpit));
     signature.push_back(double(imagetrip::astral(jeu.enTrip())));
     etat.marquerOptions(signature);
     jeutrip::marquer(signature,aventure,trip::horsJeu(t));
-    if(signature==d.marque)return d.image.pixels.data();
-    d.zones.clear();
+    if(!ferro_hud_commencer(d.commandes,etat.ecran,etat.avertissement,echelle,signature.data(),signature.size()))return d.image.pixels.data();
     d.image.ouvrir(largeur,hauteur,echelle);
     const bool portrait=hauteur>largeur;
     const float w=portrait?440:956,h=portrait?956:440;
@@ -171,11 +151,9 @@ const std::uint8_t* Hud::dessiner(int largeur,int hauteur,const Etat& etat,const
     langue=std::clamp(etat.langue,0,2);
     dessinerTrip(c,portrait,w,h,etat,jeu,[&](toile::Rectangle r,Action action,int valeur){
         if(action==Action::Confort)valeur=!valeur;
-        d.zones.push_back({r,{action,valeur}});
+        ferro_hud_zone(d.commandes,{r,{action,valeur}});
     });
-    d.surligner();
-    d.marque=std::move(signature);
-    ++d.revision;
+    ferro_hud_terminer(d.commandes,d.image.pixels.data(),d.image.pixels.size(),largeur,hauteur);
     return d.image.pixels.data();
 }
 }

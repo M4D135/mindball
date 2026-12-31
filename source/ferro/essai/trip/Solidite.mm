@@ -22,7 +22,7 @@
         mips=std::exchange(suiviTrip->mipsPerdus,false);suiviTrip->abimee=false;
     }
     if(abandon){[self arreterTrip:"La carte graphique ne répond plus."];return NO;}
-    affichageTrip=nil;marqueTrip.clear(); // perles et panneaux
+    affichageTrip=nil;revisionTrip=0; // perles et panneaux
     portesGPU.clear();                    // cloisons taillées
     if(mips||CACurrentMediaTime()-chargeeTrip<2.){ // textures lues pendant la panne : leurs versions réduites sont à refaire
         auto commande=[file commandBuffer];auto blit=[commande blitCommandEncoder];

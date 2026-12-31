@@ -4,7 +4,7 @@
 #import <MetalKit/MetalKit.h>
 #import <GameController/GameController.h>
 #import <ImageIO/ImageIO.h>
-#include "Menu.hpp"
+#include "windows/interface/Hud.hpp"
 #include "VerreUI.hpp"
 #include "VerreConfirmation.hpp"
 #include "MiseAJour.hpp"
@@ -181,6 +181,11 @@ struct PorteGPU {
     }
 };
 
+struct MenuEnPoints : ui::Hud { MenuEnPoints():Hud(true){} };
+bool ui::Etat::disponible() const {
+    return mode>=0&&mode<=4&&FRicocheyModeCatalog::CanStart(ERicocheyRunMode(mode),infini);
+}
+
 @interface Jeu : MTKView<MTKViewDelegate>
 -(instancetype)initAvecGPU:(id<MTLDevice>)gpu test:(BOOL)test;
 -(void)fermerPartie;
@@ -224,7 +229,7 @@ struct PorteGPU {
     CGPoint derniereSouris;
     bool sourisReperee;
     ui::Etat etat;
-    ui::Menu menu;
+    MenuEnPoints menu;
     bitume::Toile toile;
     dispatch_semaphore_t fileImages;
     std::shared_ptr<std::atomic_bool> erreurGPU;
@@ -271,7 +276,7 @@ struct PorteGPU {
     float fonduFinTrip; // 0..1 : il arrive en fondu de 0,3 s
     CGSize imageTrip;          // taille de la dernière image du jeu, en pixels
     id<MTLTexture> affichageTrip;      // l'affichage déjà dessiné, repris tant que rien n'y change
-    std::vector<double> marqueTrip;    // ce dont ce dessin dépend
+    std::uint64_t revisionTrip;
     std::shared_ptr<imagetrip::Suivi> suiviTrip; // ce que la carte graphique et l'écran répondent
     imagetrip::Garde gardeTrip;        // contre les éclairs, sur l'image finie
     imagetrip::Perception perceptionTrip; // transformation de perception selon le produit
@@ -728,10 +733,6 @@ struct PorteGPU {
         return;
     }
     if(naviguer){
-        // Le choix de vol déjà affiché sert de point d'ancrage au premier
-        // mouvement, pour que droite/bas avance réellement d'une case.
-        if(depart==E::Titre&&menu.confirmerFocus(depart).action==A::Aucune)
-            menu.tabuler(depart,1,etat.vol);
         menu.tabuler(depart,direction,etat.vol);
         if(depart==E::Titre){
             const auto focus=menu.confirmerFocus(depart).action;
@@ -1174,7 +1175,6 @@ struct PorteGPU {
         }
         if(e.keyCode==48||e.keyCode>=123){
             const int sens=e.keyCode==123||e.keyCode==126||(e.keyCode==48&&(mod&NSEventModifierFlagShift))?-1:1;
-            if(titre&&sens>0&&menu.confirmerFocus(E::Titre).action==A::Aucune)menu.tabuler(E::Titre,1,etat.vol);
             menu.tabuler(etat.ecran,sens,etat.vol);
         }
         return;
@@ -1440,7 +1440,7 @@ struct PorteGPU {
                 // Le son lit l'état du trip à chaque pas, puis les faits du pas.
                 if(partie.enTrip()){jeutrip::sonner(partie.jeuTrip());[self journalPas];in.bBoost=false;} // ni vaisseau ni poussée
                 etat.boost=in.bBoost&&partie.boost()>.02f&&partie.chocCoque()<=.08f&&!partie.etat().bBallStuck;
-                menu.pas(partie);son::pas(partie,etat.boost,!etat.demo||attract.presentation());
+                son::pas(partie,etat.boost,!etat.demo||attract.presentation());
                 if(partie.arcade()){
                     if(partie.ciblesArcade()!=ancienArcade)effetsVisuels.accentArcade(ERicocheyPowerUpKind::X2);
                     else if(partie.chapitreVoyage(partie.etat().Stage)!=partie.chapitreVoyage(ancienneSalle))effetsVisuels.accentArcade(ERicocheyPowerUpKind::Shield);
@@ -1485,7 +1485,6 @@ struct PorteGPU {
             if(!imagetrip::vuePose())
             {
                 effetsVisuels.avancer(float(dt),etat.confort);
-                menu.tempsEffets(float(dt));
             }
             fonduFinTrip=std::min(1.f,fonduFinTrip+float(test?1./60.:dt)/.3f);
         }
@@ -2174,38 +2173,16 @@ struct PorteGPU {
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
         }
         if(!sansTableauQA){
-        // Dans l'essai, l'affichage est dessiné à la définition de l'écran, et seulement quand il change.
-        const bool netTrip=partie.enTrip();
-        const float finesse=netTrip?float(sortieQA.width/a.width):1.f;
-        const int w=netTrip?int(sortieQA.width):int(std::max(1.,std::round(a.width))),
-                  h=netTrip?int(sortieQA.height):int(std::max(1.,std::round(a.height)));
-        std::vector<double> marque;
-        if(netTrip){
-            const auto& e=trip::courant();
-            marque={double(w),double(h),double(etat.ecran),double(etat.confort),double(etat.reduireTransparence),
-                double(etat.pleineDefinition),double(etat.langue),double(etat.avertissement),double(etat.langueAvertissement),double(e.voyages),double(trip::horsJeu(e))};
-            // Une série de photos peut alterner le témoin nu et Trip à temps arrêté.
-            // Le cadre dessiné par Menu.mm dépend aussi du mode de vue.
-            marque.push_back(double(imagetrip::astral(partie.enTrip())));
-            // « sobre » et « +nu » sont tous deux hors de l'astral. Seul « sobre » porte le cockpit.
-            marque.push_back(double(imagetrip::cockpit(netTrip)));
-            etat.marquerOptions(marque);
-            jeutrip::marquer(marque,partie.jeuTrip().aventure,trip::horsJeu(trip::courant()));
-            for(double x:menu.marque())marque.push_back(x);
-        }
+        // Même toile BGRA que sous Direct3D, y compris les écrans Retina.
+        const int w=int(sortieQA.width),h=int(sortieQA.height);
+        const double finesse=sortieQA.width/a.width;
+        const auto* pixels=menu.dessiner(w,h,etat,partie,finesse);
         auto image=affichageTrip;
-        if(!netTrip||!image||marque!=marqueTrip){
-        image=toile.ouvrir(self.device,w,h,finesse);
-        auto affichage=etat;
-        affichage.planExterieurDemo=montrerNavette;
-        menu.dessiner(toile.ctx,a.width,a.height,affichage,partie);
-        [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:CGBitmapContextGetData(toile.ctx) bytesPerRow:w*4];
-        // La marque est relue après le dessin : ouvrir un écran efface la sélection du clavier.
-        affichageTrip=netTrip?image:nil;
-        if(netTrip){
-            const auto m=menu.marque();
-            std::copy(m.begin(),m.end(),marque.end()-m.size());marqueTrip=marque;
-        }
+        if(!image||revisionTrip!=menu.revision()){
+            image=toile.ouvrir(self.device,w,h,float(finesse));
+            [image replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels bytesPerRow:w*4];
+            affichageTrip=image;
+            revisionTrip=menu.revision();
         }
         [enc setRenderPipelineState:tableau];[enc setDepthStencilState:sansProfondeur];
         [enc setVertexBytes:rect length:sizeof rect atIndex:0];
@@ -2421,75 +2398,32 @@ struct PorteGPU {
 @end
 #include "essai/trip/LancementTrip.hpp"
 
+enum class ModeMac : int {Erreur=-1,Jeu,Verification,Photos,Poses,Bande,Bilan};
+struct LancementMac {ModeMac mode;jeutrip::Pilote pilote;int argc;};
+extern "C" LancementMac trip_lancement_mac(int,char**,const char*);
+
 int main(int argc,char** argv){
     @autoreleasepool {
         try {
-            // --pilote parfait | debutant-souris | habitue-souris : qui tient la vitre
-            // dans --photos, --bande et --bilan. Se place n'importe où ; TRIP_PILOTE fait pareil.
-            if(const char* p=std::getenv("TRIP_PILOTE");p&&!jeutrip::choisirPilote(p)){
-                fprintf(stderr,"Pilote inconnu : parfait, debutant-souris ou habitue-souris.\n");return 2;
-            }
-            for(int i=1;i<argc;++i)if(!strcmp(argv[i],"--pilote")){
-                if(i+1>=argc||!jeutrip::choisirPilote(argv[i+1])){
-                    fprintf(stderr,"Pilote inconnu : parfait, debutant-souris ou habitue-souris.\n");return 2;
-                }
-                for(int j=i;j+2<=argc;++j)argv[j]=argv[j+2];
-                argc-=2;break;
-            }
-            bool essai=argc>1&&strcmp(argv[1],"--essai")==0;
-            if(essai){fprintf(stderr,"Le mode d’essai exige le candidat isolé.\n");return 2;}
-            if(argc>1&&strcmp(argv[1],"--verifier-demarrage")==0){
-                if(argc!=2)return 2;
-                essai=true;
-            }
-            // Même programme, sans fenêtre, son ni sauvegarde.
-            const bool photosEssai=argc>2&&strcmp(argv[1],"--photos")==0;
-            if(photosEssai)essai=true;
-            if(argc>2&&strcmp(argv[1],"--bande")==0)return bandeTrip(argc-2,argv+2);
-            if(argc>2&&strcmp(argv[1],"--bilan")==0)return bilanTrip(argc-2,argv+2);
-            const bool mesureEssai=std::getenv("TRIP_CACHEE")!=nullptr; // fenêtre jamais montrée (LancementTrip.hpp) : rien dans le Dock
-            // Photos des trips dans des états forcés, hors écran : essai/trip/Poses.mm.
-            const bool posesTrip=argc>3&&strcmp(argv[1],"--poses")==0;
-            if(posesTrip)essai=true;
+            const auto depart=trip_lancement_mac(argc,argv,std::getenv("TRIP_PILOTE"));
+            if(depart.mode==ModeMac::Erreur)return 2;
+            jeutrip::piloteChoisi()=depart.pilote;
+            argc=depart.argc;
+            if(depart.mode==ModeMac::Bande)return bandeTrip(argc-2,argv+2);
+            if(depart.mode==ModeMac::Bilan)return bilanTrip(argc-2,argv+2);
+
             auto app=[NSApplication sharedApplication];
             auto delegue=[MindballApp new];app.delegate=delegue;
-            [app setActivationPolicy:essai||mesureEssai?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
+            const bool discret=depart.mode!=ModeMac::Jeu||std::getenv("TRIP_CACHEE");
+            [app setActivationPolicy:discret?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
             auto gpu=MTLCreateSystemDefaultDevice();
             bitume::verifier(gpu,"Metal n’a pas trouvé de GPU");
-            // Le vrai lancement : une fenêtre noire tout de suite, le jeu dedans dès que les nuanceurs sont prêts.
-            if(!essai)return ouvrirTrip(app,delegue,gpu);
-            auto vue=[[Jeu alloc] initAvecGPU:gpu test:essai];delegue.jeu=vue;
-            if(essai){
-                if(posesTrip)return [vue photographierPoses:argc-2 choix:argv+2];
-                if(photosEssai)return [vue photographierTrip:argc-2 choix:argv+2];
-                if(![vue verifierDemarrage])return 3;
-                printf("Démarrage Metal %s, quatre images du titre, sans fenêtre, profil ni audio.\n",gpu.name.UTF8String);
-                return 0;
-            }
-            auto win=[[NSWindow alloc] initWithContentRect:vue.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-            auto barre=[NSMenu new];auto application=[NSMenuItem new];[barre addItem:application];
-            auto commandes=[NSMenu new];[commandes addItemWithTitle:@"Quitter Ricochey" action:@selector(terminate:) keyEquivalent:@"q"];application.submenu=commandes;app.mainMenu=barre;
-            win.delegate=delegue;win.releasedWhenClosed=NO;win.title=@"Ricochey · FERRO";
-            win.title=@"Ricochey Essai · Les rebonds qui construisent";
-            win.title=@TRIP_NOM;
-            win.contentMinSize=NSMakeSize(400,330);win.contentView=vue;[win center];
-            if(mesureEssai){
-                win.ignoresMouseEvents=YES;[win orderBack:nil];
-                [vue mesurerEssai:argc>2?std::atof(argv[2]):20 salle:argc>3?unsigned(std::atoi(argv[3])-1):0];
-                [app run];
-                app.delegate=nil;
-                return 0;
-            }
-            if(vue.frame.size.height>vue.frame.size.width)[vue dimensionnerFenetre:YES];
-            { [win makeKeyAndOrderFront:nil];[win makeFirstResponder:vue]; }
-            [vue lancerTrip];
-            if(!essai){
-                [app activate];
-                // Plein écran : macOS réserve alors les cœurs rapides au jeu.
-                [win toggleFullScreen:nil];
-            }
-            [app run];
-            app.delegate=nil;
+            if(depart.mode==ModeMac::Jeu)return ouvrirTrip(app,delegue,gpu);
+            auto vue=[[Jeu alloc] initAvecGPU:gpu test:YES];delegue.jeu=vue;
+            if(depart.mode==ModeMac::Poses)return [vue photographierPoses:argc-2 choix:argv+2];
+            if(depart.mode==ModeMac::Photos)return [vue photographierTrip:argc-2 choix:argv+2];
+            if(![vue verifierDemarrage])return 3;
+            printf("Démarrage Metal %s, quatre images du titre, sans fenêtre, profil ni audio.\n",gpu.name.UTF8String);
             return 0;
         }catch(const std::exception& e){fprintf(stderr,"Mindball : %s\n",e.what());return 2;}
     }

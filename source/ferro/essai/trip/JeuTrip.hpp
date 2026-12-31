@@ -143,12 +143,6 @@ inline Pilote& piloteChoisi() { static Pilote p = Pilote::Parfait; return p; }
 inline const char* nomPilote(Pilote p) {
     return p == Pilote::DebutantSouris ? "debutant-souris" : p == Pilote::HabitueSouris ? "habitue-souris" : "parfait";
 }
-inline bool choisirPilote(const char* nom) {
-    for (Pilote p : {Pilote::Parfait, Pilote::DebutantSouris, Pilote::HabitueSouris})
-        if (nom && !std::strcmp(nom, nomPilote(p))) { piloteChoisi() = p; return true; }
-    return false;
-}
-
 // TRIP_SECOUE=<f>[,<part>] : la main secoue la vitre de gauche à droite, f allers-retours par seconde, sur cette part du couloir (0,9) ;
 // pour le contrôle des éclairs, avec un robot.
 template <class Entree> void secouer(Entree& in, double temps) {

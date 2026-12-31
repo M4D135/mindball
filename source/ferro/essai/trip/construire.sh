@@ -25,7 +25,7 @@ bash "$f/ressources-ferro.sh" composition "$f/moteur/Titre.metal" > "$app/Resour
 drapeaux=(-DRICOCHEY_ESSAI=1 -DRICOCHEY_TRIP=1 -DRICOCHEY_VOYAGE_VIRAGE=1 -DRICOCHEY_VOYAGE_DIRECT=1
     -arch arm64 -mmacosx-version-min=15.0 -Werror=unguarded-availability-new
     -std=c++20 -O2 -ffp-contract=off -fobjc-arc -I"$f" -I"$obj" -I"$p/Public" -I"$semis/include")
-sources=("$f"/{Mac.mm,Menu.mm,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,ProfilMac.cpp}
+sources=("$f"/{Mac.mm,windows/interface/Hud.cpp,Simulation.cpp,Niveaux.cpp,Partie.cpp,Portes.cpp,Son.cpp,Progression.cpp,ProfilMac.cpp}
     "$f/essai/PartieEssai.cpp" "$p"/Private/{RicocheyAutoPilotBrain,RicocheyGamepadControls,RicocheyModeCatalog}.cpp)
 objets=(); lances=()
 for s in "${sources[@]}"; do
@@ -52,8 +52,6 @@ commit="$(git -C "$f" rev-parse --short=7 HEAD 2>/dev/null || echo inconnu)"
 objets+=("$obj/Version.o")
 for l in ${lances[@]+"${lances[@]}"}; do wait "$l"; done
 # -S : aucun chemin de l'ordinateur qui construit ne reste dans le programme.
-# Écarter les fonctions et données de l’hôte Windows, en particulier le
-# lettrage de pause. Le Mac utilise sa propre composition CoreText.
 xcrun clang++ -arch arm64 -mmacosx-version-min=15.0 -Wl,-S,-dead_strip "${objets[@]}" "$semis/libsemis.a" \
     -framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework AudioToolbox \
     -framework GameController -framework ImageIO -framework CoreText -framework Security -o "$app/MacOS/$nom"

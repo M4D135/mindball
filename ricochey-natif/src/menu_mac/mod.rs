@@ -4,9 +4,8 @@
 //! Les dimensions virtuelles servent au dessin et aux zones de clic, en
 //! points depuis le coin haut gauche. Mêmes appels CoreGraphics et CoreText
 //! que l'original : `controles/comparer-menu-mac.sh` compare les pixels.
-mod cockpit;
+use ferro_arcade::tableau::{cockpit, pieces};
 mod pages;
-mod pieces;
 pub use ferro_arcade::quartz;
 pub mod toile;
 pub mod verre;

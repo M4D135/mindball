@@ -223,14 +223,29 @@ static void verifierFrappesTrip(){
     assert(s.Score==score+12&&s.BallVelocity.X>1.5);
     assert(sim.PendingEvents()[0].bClutch);
     assert(sim.PendingEvents()[0].Aux==int32(ERicocheyPaddleCatchQuality::ClutchEdge));
-    retour(0.,true);
-    assert(s.bBallStuck&&s.GlueArmTime==0&&s.Volleys==3&&s.Score==score+12);
-    assert(!sim.PendingEvents()[0].bVraiRenvoi);
-    in.PaddleX=.875f;in.bLaunch=true;
-    sim.StepFixed(in);
-    assert(!s.bBallStuck&&s.BallVelocity.X<0&&s.BallDepthVelocity==800.f);
-    assert(lois.services==1&&s.Ball.X==(.875*340.)/400.);
-    assert(s.BallVelocity.Y>0&&s.BallSpin==FVector2D::ZeroVector);
+    // Après la Colle, isoler la position du service et le mouvement.
+    // Les deux gestes finissent sur le même point, près du côté droit.
+    for(const bool brosse:{false,true}){
+        in={};in.bPaddleAbsolute=true;
+        lois.services=0;
+        retour(0.,true);
+        assert(s.bBallStuck&&s.GlueArmTime==0&&s.Volleys==3&&s.Score==score+12);
+        assert(!sim.PendingEvents()[0].bVraiRenvoi);
+        in.PaddleX=.875f;in.bLaunch=true;
+        if(!brosse)s.Paddle.X=in.PaddleX;
+        sim.StepFixed(in);
+        assert(!s.bBallStuck&&s.BallDepthVelocity==800.f);
+        assert(lois.services==1&&s.Ball.X==(.875*340.)/400.);
+        assert(s.BallVelocity.Y>0&&s.BallSpin.Y==0);
+        if(brosse){
+            assert(s.BallVelocity.X>0&&s.BallSpin.X<0);
+            in.bLaunch=false;
+            for(int i=0;i<60;++i)sim.StepFixed(in);
+            assert(s.BallVelocity.X<0&&s.BallSpin.X<0&&s.BallDepthVelocity==800.f);
+        }else{
+            assert(s.BallVelocity.X<0&&s.BallSpin==FVector2D::ZeroVector);
+        }
+    }
     assert(sim.BallSpeedCap(17)==800.f&&sim.LaunchSpeed(27)==800.f);
     lois.actif=false;sim.SetDifficulty(1);
     assert(sim.BallSpeedCap(19)==2180.f&&sim.LaunchSpeed(29)==1900.f*1.03f);

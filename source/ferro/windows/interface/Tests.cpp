@@ -351,11 +351,19 @@ int main(){
             a.boss=gardien;
             a.boss.phase=rencontre::Rencontre::Arrive;
             a.boss.depuis=.75f;
-            assert(pixels()==vide);
+            // L’indicateur de l’étape annonce le duel dès l’arrivée.
+            // Le décor et le reste de la toile restent intacts.
+            const auto arrivee=pixels();
+            assert(arrivee!=vide);
+            const int droite=130*w/(h>w?440:956)+1,bas=56*h/(h>w?956:440)+1;
+            for(int y=0;y<h;++y){
+                const int debut=4*(y*w+(y<bas?droite:0));
+                assert(std::equal(vide.begin()+debut,vide.begin()+4*(y+1)*w,arrivee.begin()+debut));
+            }
             a.boss=gardien;
             voir(Ecran::Jeu);
             const auto jauge=pixels();
-            assert(jauge!=vide);
+            assert(jauge!=vide&&jauge!=arrivee);
             auto fiche=*gardien.fiche;
             for(auto& nom:fiche.nom)nom="TEST";
             a.boss.fiche=&fiche;

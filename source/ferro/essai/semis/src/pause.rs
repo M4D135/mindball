@@ -173,7 +173,7 @@ mod tests {
     fn libelles_aventure_trois_langues() {
         let c = catalogue(false).unwrap();
         let textes: BTreeSet<_> = c.textes().collect();
-        assert_eq!(textes.len(), 190);
+        assert_eq!(textes.len(), 286);
         for &(texte, gras) in &textes {
             assert!(c.masque_valide(texte, gras), "{texte}");
         }
@@ -186,6 +186,9 @@ mod tests {
             "Victoria",
             "AIMANT",
             "GÉANTE",
+            "MALUS   Bille et avance   4 s",
+            "BOOST   Glass and ball   4 s",
+            "PENALIZACIÓN   Cinco efectos   4 s",
         ] {
             assert!(textes.contains(&(mot, true)), "{mot}");
             let mut image = vec![0; 160 * 80 * 4];

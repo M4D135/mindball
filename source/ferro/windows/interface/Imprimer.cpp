@@ -58,6 +58,18 @@ int main(int argc,char** argv){
             }
         };
         message(A::Trouve,bonus::kLoots);
+        // Les légendes sont composées en jeu à partir de la famille et de l’effet.
+        // Explorer les deux signes des seize alliages dans chaque langue.
+        for(int i=0;i<bonus::kLoots;++i){
+            a.message={A::Trouve,i,.6f,true};
+            a.alliage.objet=i;
+            a.alliage.reste=4.f;
+            for(int j=0;j<16;++j){
+                a.alliage.indice=j;
+                visiter(ui::Ecran::Jeu);
+            }
+        }
+        a.alliage={};
         message(A::Secret,secret::kSecrets);
         for(int s:{A::Sauve,A::Vaincu,A::Parti,A::Souffle,A::Finie,A::Releve})message(s,1);
         a={};

@@ -13,7 +13,6 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 outils
-[ -x "$O/comparer" ] && [ ! "$S/outils/comparer.mm" -nt "$O/comparer" ] || xcrun clang++ -std=c++20 -O2 -fobjc-arc "$S/outils/comparer.mm" -framework Foundation -framework ImageIO -framework CoreGraphics -o "$O/comparer"
 R=${1:-$T/photos/revue-4/$NOM}; ETAPES=${2:-regle touches pannes marches souple cachee lancement parties}
 W=$T/tmp/$NOM-solidite; VUE=${VUE:-1710 1107}; SCENES=${SCENES:-prisme dub enfer}; STOP=$W/attendre
 mkdir -p "$R" "$W"

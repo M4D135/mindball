@@ -1,7 +1,7 @@
 // Le garde-fou contre les éclairs. Compilé à la suite de Composition.metal (NuanceursTrip.hpp) ; réglages et mémoire : Garde.hpp.
 //
 // Ce que le joueur fait de sa main change tout ce qui défile : aucun décor ne peut promettre seul de ne pas clignoter. On regarde donc
-// l'image finie comme le fait le contrôle (outils/eclairs.hpp) : des cases de 8 points sur une image de 1024, leurs changements de
+// l'image finie comme le fait le contrôle (ferro-rust/ressources/examples/mesurer/eclairs.rs) : des cases de 8 points sur une image de 1024, leurs changements de
 // lumière de 0,10 ou plus, leurs entrées et sorties d'un rouge saturé, et la surface qu'ils couvrent dans un rectangle de 341 x 256. Quand une zone approche de trois éclairs par
 // seconde, l'image y laisse une traînée au lieu de sauter, tant que dure le danger. Partout ailleurs, et le reste du temps, pas un point
 // ne change. Seules les parois filent : ce avec quoi l'on joue (obstacles, trouvailles, gardiens, boule, cadre de la vitre) reste net et ne

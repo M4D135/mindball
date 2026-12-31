@@ -13,9 +13,15 @@ mkdir -p "$CFFIXED_USER_HOME" "$O" "$T/tmp"
 construire() { ( cd "$C" && env -u CFFIXED_USER_HOME CLANG_MODULE_CACHE_PATH=$T/sortie/$NOM/clang TMPDIR=$T/tmp/ \
     bash source/ferro/essai/trip/construire.sh "$T/sortie/$NOM" ); }
 outils() {
-  [ -x "$O/mesurer" ] && [ ! "$S/outils/mesurer.mm" -nt "$O/mesurer" ] && [ ! "$S/outils/eclairs.hpp" -nt "$O/mesurer" ] || xcrun clang++ -std=c++20 -O2 -fobjc-arc "$S/outils/mesurer.mm" -framework Foundation -framework ImageIO -framework CoreGraphics -lcompression -o "$O/mesurer"
+  # Un seul répertoire Cargo pour les outils d'analyse de Ferro.
+  local cible="${CARGO_TARGET_DIR:-$C/ferro-rust/target}" nom
+  env -u CFFIXED_USER_HOME cargo build --locked --offline --release --target-dir "$cible" \
+      --manifest-path "$C/ferro-rust/Cargo.toml" -p ferro-ressources \
+      --example mesurer --example mesurer-son --example comparer || return 1
+  for nom in mesurer mesurer-son comparer; do
+      cp "$cible/release/examples/$nom" "$O/$nom" || return 1
+  done
   [ -x "$O/capture.dylib" ] && [ ! "$S/outils/capture.mm" -nt "$O/capture.dylib" ] || xcrun clang++ -std=c++20 -O2 -fobjc-arc -dynamiclib "$S/outils/capture.mm" -framework Foundation -framework CoreGraphics -framework ImageIO -lcompression -o "$O/capture.dylib"
-  [ -x "$O/mesurer-son" ] && [ ! "$S/outils/mesurer-son.cpp" -nt "$O/mesurer-son" ] || xcrun clang++ -std=c++20 -O2 "$S/outils/mesurer-son.cpp" -o "$O/mesurer-son"
 }
 # Les bancs sans image, liés aux objets de la dernière construction : bancCloisons (l'attente devant les cloisons),
 # bancMurs (sur quoi la boule rebondit).

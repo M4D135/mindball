@@ -1,6 +1,6 @@
 #!/bin/bash
 # eclairs.sh [dossier de sortie] [noms de films] : contrôle des éclairs (WCAG 2.3.1), hors écran, sans fenêtre ni haut-parleur.
-#   Filme à 60 images par seconde, mesure (outils/eclairs.hpp dit la règle), écrit <sortie>/eclairs.txt et <sortie>/moments/*.png.
+#   Filme à 60 images par seconde, mesure (ferro-rust/ressources/examples/mesurer/eclairs.rs dit la règle), écrit <sortie>/eclairs.txt et <sortie>/moments/*.png.
 #   Sans noms : les six parties avec la musique, les mêmes en Confort, puis la main rapide et la souris secouée là où elles
 #   dépassaient avant le garde-fou. Compter une demi-heure, quatre films à la fois
 #   (ENSEMBLE=n), et 20 Go de place, rendus à la fin.
@@ -60,7 +60,7 @@ un() { # un film : le tourner, le mesurer, l'effacer. 140 temps par minute ; le 
 }
 export -f un montre
 printf '%s\n' "${noms[@]}" | xargs -P "${ENSEMBLE:-4}" -I{} bash -c 'un "$1"' _ {} || exit 1
-{ echo "Contrôle des éclairs (WCAG 2.3.1), $(date '+%d/%m/%Y %H:%M'). Règle et simplifications : outils/eclairs.hpp, ECLAIRS.md."; echo
+{ echo "Contrôle des éclairs (WCAG 2.3.1), $(date '+%d/%m/%Y %H:%M'). Règle et simplifications : ferro-rust/ressources/examples/mesurer/eclairs.rs, ECLAIRS.md."; echo
   for n in "${noms[@]}"; do grep -h "VERDICT\|manqué" "$F/$n.compte"; done; echo
   for n in "${noms[@]}"; do cat "$F/$n.compte"; echo; done; } > "$R/eclairs.txt" || exit 1
 for n in "${noms[@]}"; do

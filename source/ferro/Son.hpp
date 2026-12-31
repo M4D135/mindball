@@ -2,7 +2,16 @@
 
 #include "RicocheySimulation.h"
 #include "RicocheyLevelData.h"
-#include "RicocheySynthMusic.h"
+enum class ERicocheyStinger : uint8
+{
+    StageClear,
+    GameOver,
+    LifeLost,
+    ComboMilestone,
+    UiClick,
+    UiConfirm,
+    UiBack,
+};
 
 class Partie;
 

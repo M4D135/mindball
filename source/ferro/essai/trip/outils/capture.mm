@@ -1,6 +1,6 @@
 // capture : les images d'un film de contrôle, écrites sans perte et douze fois plus vite qu'en PNG. La compression en PNG prenait
 // les neuf dixièmes du temps d'un tournage. filmer.sh la glisse devant l'application (DYLD_INSERT_LIBRARIES), qui ne change en rien ;
-// mesurer.mm relit ces images, points pour points. Elles gardent leur nom en .png et sont effacées sitôt mesurées ; pour garder un
+// mesurer relit ces images, points pour points. Elles gardent leur nom en .png et sont effacées sitôt mesurées ; pour garder un
 // film qu'on puisse ouvrir (GARDER=1), filmer.sh se passe d'elle.
 // Une image : « RICOFILM », largeur et hauteur (32 bits), puis rouge, vert, bleu de chaque point, moins le point du dessus, en LZ4.
 // Construire : xcrun clang++ -std=c++20 -O2 -fobjc-arc -dynamiclib capture.mm -framework Foundation -framework CoreGraphics -framework ImageIO -lcompression -o capture.dylib
@@ -24,7 +24,7 @@ static thread_local std::string chemin;
 static thread_local CGImageRef image;
 
 // Essais longs à 1024 x 662. Mêmes moyennes linéaires que lireFilm dans
-// eclairs.hpp, avant de faire les regroupements en 16 et en 32. À cette
+// eclairs.rs, avant de faire les regroupements en 16 et en 32. À cette
 // définition les bords des cases tombent sur des coordonnées entières.
 // Chaque fichier contient les trois valeurs float de chaque case de 8.
 static bool cases(const uint8_t* bgra,size_t pas){

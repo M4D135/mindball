@@ -117,7 +117,6 @@ if veut reperes; then
 fi
 
 if veut temoin; then
-  [ -x "$O/comparer" ] && [ ! "$S/outils/comparer.mm" -nt "$O/comparer" ] || xcrun clang++ -std=c++20 -O2 -fobjc-arc "$S/outils/comparer.mm" -framework Foundation -framework ImageIO -framework CoreGraphics -o "$O/comparer"
   C4=$R/photos/temoin; rm -rf "${C4:?}"; mkdir -p "$C4"; AVANT="$TEMOIN/Contents/MacOS/$(basename "$TEMOIN" .app)"
   LT="astral+h12,penombre+h12,sortie:0.35,sortie:0.7,fin:0.35,fin:0.55,fin:0.75"
   for g in prisme dub enfer; do for k in 1 2 3 4; do LT="$LT,$g:$k+h12"; done; for k in 0.02 0.1 0.2 0.4 0.8; do LT="$LT,$g:envol:$k+h12"; done; LT="$LT,$g:retour:0.3+h12,$g:retour:0.6+h12"; done

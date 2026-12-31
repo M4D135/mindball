@@ -25,11 +25,11 @@ required-features = ["essais"]
 
 [dependencies]
 ricochey = { path = "../ricochey" }
-ferro = { path = "../ferro" }
-ferro-rendu = { path = "../rendu" }
-ferro-nuanceurs = { path = "../nuanceurs" }
+ferro = { git = "https://github.com/M4D135/ferro.git" }
+ferro-rendu = { git = "https://github.com/M4D135/ferro.git" }
+ferro-nuanceurs = { git = "https://github.com/M4D135/ferro.git" }
 [target.'cfg(target_os = "macos")'.dependencies]
-ferro-arcade = { path = "../arcade", features = ["quartz"] }
+ferro-arcade = { git = "https://github.com/M4D135/ferro.git", features = ["quartz"] }
 block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-metal = { version = "0.3.2", default-features = false, features = [

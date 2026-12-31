@@ -10,13 +10,9 @@
 #include "ConsigneVoyage.hpp"
 #include "CloisonBriques.hpp"
 #include "RicocheyOriginalArtSpec.h"
-#ifdef RICOCHEY_ESSAI
 #include "essai/Semis.hpp"
-#endif
-#ifdef RICOCHEY_TRIP
 #include "essai/trip/ImageTrip.hpp"
 #include "essai/trip/Avertissement.hpp"
-#endif
 #include <CoreText/CoreText.h>
 #include <ImageIO/ImageIO.h>
 #import <Foundation/Foundation.h>
@@ -37,12 +33,8 @@ Clic Menu::clic(double x,double y) const {return chercher(x,y,nullptr);}
 Clic Menu::presser(double x,double y){return chercher(x,y,&appui);}
 // Navigation commune, sans conserver d'adresse de l'hôte dans Ferro.
 static_assert(sizeof(Clic)==8 && int(Action::Sensibilite)==19 && int(Action::VoyageV3)==30);
-#ifdef RICOCHEY_TRIP
 static_assert(int(Action::Quitter)==34 && int(Action::Avertissement)==35);
 constexpr bool menuTrip=true;
-#else
-constexpr bool menuTrip=false;
-#endif
 struct ClicNatif {Action action;int valeur;};
 extern "C" {
     ClicNatif ferro_menu_chercher(const void*,size_t,double,double,CGRect*);
@@ -271,13 +263,7 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     fondDuPont(c,w,h);
     c.Verre(m-12,9,w-2*m+24,50,22,aqua,false,.48f);
     c.capsule(m+6,21,25,4,aqua);c.capsule(m+35,21,6,4,ambre);
-#ifdef RICOCHEY_KIT_ISOLE
-    c.Text(m+6,31,"QA  /  PROFIL TEST",portrait?12:14,claire,true);
-#elif defined(RICOCHEY_CANDIDAT_VOYAGE)
-    c.Text(m+6,31,"VOYAGE C1",portrait?13:14,claire,true);
-#else
     c.Text(m+6,31,"FERRO   /   R-01",portrait?13:14,claire,true);
-#endif
 
     // Les deux champs sont lus dans le bundle de l'app lancée, jamais
     // de la page de téléchargement ni d'un numéro compilé dans le rendu.
@@ -417,19 +403,6 @@ void titre(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit){
     borne(dx+demoW+9,portrait?80.f:126.f,traduction("Aide","Help","Ayuda"),Action::Aide);
     borne(dx+demoW+(portrait?98.f:144.f),portrait?90.f:143.f,Str(T::FooterOptions),Action::Options);
 
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-    if(e.proposerVoyageV3){
-        const float bx=portrait?m:755.f, by=portrait?851.f:603.f;
-        const float bw=portrait?cw:445.f, bh=portrait?35.f:52.f;
-        const auto reprendre=e.repriseVoyageV3>=0;
-        const auto libelle=reprendre?FString::Printf(
-            traduction("Reprendre les capsules · sas %d","Resume capsule trial · airlock %d","Retomar cápsulas · esclusa %d"),
-            e.repriseVoyageV3+1):FString(traduction("Essai · capsules en vol","Trial · capsules in flight","Prueba · cápsulas en vuelo"));
-        c.Verre(bx,by,bw,bh,13,froid);
-        c.Centered(bx+8,by,bw-16,bh,libelle,portrait?15:16,Ink,true);
-        hit(c.Rect(bx,by,bw,bh),Action::VoyageV3,e.repriseVoyageV3);
-    }
-#endif
 
     c.Text(m,portrait?885:684,traduction("TAB / CROIX : CHOISIR   ·   ENTRÉE / A : OUVRIR",
             "TAB / D-PAD: SELECT   ·   ENTER / A: OPEN","TAB / CRUCETA: ELEGIR   ·   INTRO / A: ABRIR"),portrait?12:12,claire,true);
@@ -653,11 +626,9 @@ void options(FDrawCanvas& c,bool portrait,const Etat& e,Hit hit) {
     const float fy=portrait?1114:648;
     c.Text(gx,fy+13,traduction("TAB : PARCOURIR  ·  ENTRÉE : VALIDER",
         "TAB: BROWSE  ·  ENTER: SELECT","TAB: RECORRER  ·  INTRO: ELEGIR"),10,EtiquetteUI,true);
-#if !defined(RICOCHEY_STORE_PREFLIGHT) && !defined(RICOCHEY_CANDIDAT_VOYAGE) && !defined(RICOCHEY_KIT_ISOLE)
     const float mw=portrait?292:300;
     boutonUI(c,hit,w-gx-mw,fy,mw,44,traduction("MISE À JOUR  [U]","CHECK FOR UPDATES  [U]","ACTUALIZACIONES  [U]"),
              BaliseUI,14,Action::MiseAJour,0,true);
-#endif
 }
 
 template<class Hit>
@@ -710,23 +681,10 @@ void bilan(FDrawCanvas& c,bool portrait,const Etat& e,float w,float h,const FRic
     boutonUI(c,hit,px+34+bw,by,bw,43,traduction("MENU PRINCIPAL","MAIN MENU","MENÚ PRINCIPAL"),
              RailUI,portrait?12:14,Action::Menu);
 }
-#ifdef RICOCHEY_ESSAI
 #include "essai/Affichage.hpp"
-#endif
-#ifdef RICOCHEY_TRIP
 #include "essai/trip/AffichageTrip.hpp"
-#endif
 } // namespace
 
-#if defined(RICOCHEY_QA) && RICOCHEY_QA
-void Menu::bandeauQA(CGContextRef ctx,double x,double y,double largeur,const char* libelle,const Etat& etat){
-    if(largeur<28||!libelle)return;
-    FDrawCanvas c(ctx,1,1,1,1);
-    c.solide=etat.confort||etat.reduireTransparence;
-    c.Verre(x,y,largeur,27,13.5,BaliseUI);
-    c.Centered(x+9,y,largeur-18,27,libelle,12,Ink,true);
-}
-#endif
 
 void Menu::tempsEffets(float dt){
     impact=std::max(0.f,impact-dt/.16f);
@@ -770,14 +728,12 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     };
     FRicocheyUserSettings::LanguageIndex=std::clamp(etat.langue,0,2);
     const bool bPortrait=hauteur>largeur;
-#ifdef RICOCHEY_TRIP
     if(jeu.enTrip()&&(etat.ecran==Ecran::Titre||etat.ecran==Ecran::Options)){
         const float w=bPortrait?440:956,h=bPortrait?956:440;
         FDrawCanvas c(ctx,largeur,hauteur,w,h);
         accueilTrip(c,bPortrait,w,h,etat,AddHit);
         dessinerFocus(ctx);return;
     }
-#endif
     if(etat.ecran<=Ecran::Aide) {
         dernierStage=-1;
         if(!etat.aideEnPause)rappel={};
@@ -816,7 +772,6 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
     if(etat.demo&&etat.planExterieurDemo){badgeDemo();return;}
     // Horloge de simulation : une pause gèle les effets de présentation.
     const PorteCockpit* cadrans=nullptr;
-#ifdef RICOCHEY_ESSAI
     PorteCockpit porte{};
     if(const auto* m=jeu.essai()){
         const auto& s=m->etat();
@@ -827,12 +782,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         }
         cadrans=&porte;
     }
-#endif
     bool instruments=true;
-#ifdef RICOCHEY_TRIP
     instruments=!jeu.enTrip();
     if(imagetrip::cockpit(jeu.enTrip()))
-#endif
         ferro_cg_verriere(C,W,H,bPortrait,State.Speed,etat.boost,State.bShield,etat.confort,etat.palette,instruments,cadrans);
     auto consigne=[&](int code,const char* libelle){
         if(etat.ecran!=Ecran::Jeu||etat.demo)return;
@@ -844,14 +796,9 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         const float x=(W-w)*.5f,y=bPortrait?H-96.f:H-64.f-h;
         // La note cède devant la raquette rendue. Même projection que le
         // tunnel Metal ; ni déplacement de la visée, ni masque du verre.
-#ifdef RICOCHEY_VOYAGE_VIRAGE
         const auto focaleAide=jeu.focale(jeu.voyageLong()||etat.confort);
         const auto oeil=jeu.voyageLong()?Partie::PointVue{0,0,State.Travel-focaleAide}:
             jeu.vueSecurisee(etat.confort);
-#else
-        const auto focaleAide=jeu.focale(etat.confort);
-        const auto oeil=jeu.vueSecurisee(etat.confort);
-#endif
         const auto monde=jeu.monde();
         const double z=State.Travel+FRicocheyOriginalArtSpec::PaddleDepth-oeil.z;
         if(z>2.){
@@ -862,11 +809,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             const auto sy=f*H/std::max(1.,monde.Y);
             const viragevoyage::Rappel rappelVue{
                 oeil.x,oeil.y,oeil.z,State.Travel+FRicocheyOriginalArtSpec::PaddleDepth,
-#ifdef RICOCHEY_VOYAGE_VIRAGE
                 jeu.debutVirageVoyage(),
-#else
-                0.,
-#endif
                 monde.X,monde.Y,sx,sy,W,H,demi,x,y,w,h
             };
             const auto visible=[&](FVector2D p){
@@ -879,20 +822,16 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
         C.Verre(x,y,w,h,h*.49,BaliseUI,false,.79f,alpha);
         C.Centered(x+8,y,w-16,h,libelle,bPortrait?15:13,{Ink.R,Ink.G,Ink.B,alpha*.95f},true);
     };
-#ifdef RICOCHEY_ESSAI
     if(jeu.essai()){
         dessinerEssai(C,bPortrait,W,H,etat,jeu,consigne,AddHit);
         dessinerFocus(ctx);
         return;
     }
-#endif
-#ifdef RICOCHEY_TRIP
     if(jeu.enTrip()){
         dessinerTrip(C,bPortrait,W,H,etat,jeu,AddHit);
         dessinerFocus(ctx);
         return;
     }
-#endif
     if(jeu.arcade()){
         const float x=W*.5f-142.f,y=bPortrait?28.f:18.f;
         const FLinearColor accent(.98f,.38f,.70f);
@@ -958,9 +897,7 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
                 aide=traduction("CASSE LES BRIQUES","BREAK THE BRICKS","ROMPE LOS LADRILLOS");break;
             default:break;
         }
-#ifdef RICOCHEY_VOYAGE_VIRAGE
         if(jeu.voyageLong()&&State.bServiceDiffere)aide=traduction("Déplace la raquette pour servir","Move the paddle to serve","Mueve la pala para sacar");
-#endif
         const char* txt=!ancre?nullptr:
             chapitre==6?traduction("Vers la lumière","Into the light","Hacia la luz"):
             chapitre==5?traduction("Suis les anneaux","Thread the rings","Cruza los anillos"):
@@ -983,10 +920,8 @@ void Menu::dessiner(CGContextRef ctx,double largeur,double hauteur,const Etat& e
             C.Centered(x,y+29,284,20,statut,14,passageBoss?Green:Ink,true);
         }
         const int valeur=chapitre==2?int(State.PierceTime>0)*2+int(jeu.chargePrise()||jeu.chargeExpiree()):0;
-#ifdef RICOCHEY_VOYAGE_VIRAGE
         if(jeu.voyageLong()&&State.bServiceDiffere)consigne(90,aide);
         else
-#endif
         consigne(aide?int(phase)+1:txt?50+chapitre*4+valeur:0,aide?aide:txt);
         if(etat.ecran==Ecran::Jeu&&!etat.demo){
             const float bx=bPortrait?186.f:W-90.f,by=bPortrait?782.f:18.f;

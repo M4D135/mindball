@@ -11,6 +11,8 @@ pub use ferro_arcade::couloir;
 pub use ferro_arcade::effets;
 pub use ferro_arcade::film;
 mod fenetre_pc;
+#[cfg(windows)]
+pub use ferro_dxbc as dxbc;
 pub use ferro_arcade::frappe;
 pub use ferro_arcade::geometrie;
 pub mod grille;

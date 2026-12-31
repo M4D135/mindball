@@ -63,9 +63,42 @@ pub unsafe extern "C" fn trip_libelle(
     let Some(c) = catalogue(pause) else {
         return false;
     };
-    c.dessiner(p, s, gras, centre, unsafe {
-        std::slice::from_raw_parts_mut(pixels, taille)
-    })
+    let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, taille) };
+    if c.dessiner(p, s, gras, centre, pixels) {
+        return true;
+    }
+    if pause || !gras {
+        return false;
+    }
+    let Some(fragments) = compteur(s) else {
+        return false;
+    };
+    c.composer(p, &fragments, gras, centre, pixels)
+}
+
+// Les compteurs changent pendant la partie. Le dictionnaire des mots
+// appartient au jeu. Ferro calcule les avances et applique les masques.
+fn compteur(mut texte: &str) -> Option<Vec<&str>> {
+    let mut morceaux = Vec::new();
+    if !texte.as_bytes().first()?.is_ascii_digit() {
+        let debut = ["Carnet  ", "Notebook  ", "Cuaderno  "]
+            .into_iter()
+            .find(|&m| texte.starts_with(m))?;
+        morceaux.push(debut);
+        texte = &texte[debut.len()..];
+    }
+    while !texte.is_empty() {
+        let n = if texte.starts_with("  (+") {
+            4
+        } else if matches!(texte.as_bytes()[0], b'0'..=b'9' | b'/' | b')') {
+            1
+        } else {
+            return None;
+        };
+        morceaux.push(&texte[..n]);
+        texte = &texte[n..];
+    }
+    Some(morceaux)
 }
 
 #[cfg(test)]
@@ -170,10 +203,33 @@ mod tests {
     }
 
     #[test]
+    fn compteurs_variables_et_chiffres() {
+        let c = catalogue(false).unwrap();
+        let mut image = vec![0; 160 * 80 * 4];
+        let p = exemple();
+        for texte in [
+            "127",
+            "4821",
+            "Carnet  19/64  (+3)",
+            "Notebook  4/64  (+1)",
+            "Cuaderno  8/64  (+2)",
+        ] {
+            image.fill(0);
+            let mots = compteur(texte).unwrap();
+            assert!(c.composer(&p, &mots, true, false, &mut image));
+            assert!(image.iter().any(|&v| v != 0));
+        }
+        assert!(compteur("ÉTAPE 1").is_none());
+        let avant = image.clone();
+        assert!(!c.composer(&p, &["1", "inconnu"], true, false, &mut image));
+        assert_eq!(image, avant);
+    }
+
+    #[test]
     fn libelles_aventure_trois_langues() {
         let c = catalogue(false).unwrap();
         let textes: BTreeSet<_> = c.textes().collect();
-        assert_eq!(textes.len(), 316);
+        assert_eq!(textes.len(), 336);
         for &(texte, gras) in &textes {
             assert!(c.masque_valide(texte, gras), "{texte}");
         }
@@ -186,8 +242,15 @@ mod tests {
             "Victoria",
             "AIMANT",
             "GÉANTE",
-            "BRAISES", "EMBERS", "BRASAS", "SILLAGE", "WAKE", "ESTELA",
-            "ÉTAPE 1/8", "STAGE 4/8", "ETAPA 8/8",
+            "BRAISES",
+            "EMBERS",
+            "BRASAS",
+            "SILLAGE",
+            "WAKE",
+            "ESTELA",
+            "ÉTAPE 1/8",
+            "STAGE 4/8",
+            "ETAPA 8/8",
             "MALUS   Bille et avance   4 s",
             "BOOST   Glass and ball   4 s",
             "PENALIZACIÓN   Cinco efectos   4 s",

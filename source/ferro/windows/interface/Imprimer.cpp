@@ -91,6 +91,14 @@ int main(int argc,char** argv){
     if(!pause)for(const auto* nom:{"BRAISES","EMBERS","BRASAS","SILLAGE","WAKE","ESTELA"}){
         ui::toile::relever(nom,true,10.5);
     }
+    if(!pause){
+        // Fragments des scores et compteurs, y compris les valeurs générées en jeu.
+        for(int i=0;i<10;++i)for(double taille:{12.,13.,15.,21.})
+            ui::toile::relever(std::to_string(i),true,taille);
+        for(const auto* nom:{"TOI","YOU","TÚ","RIVAL"})ui::toile::relever(nom,true,12.);
+        for(const auto* nom:{"Carnet  ","Notebook  ","Cuaderno  ","/","  (+",")"})
+            for(double taille:{13.,15.})ui::toile::relever(nom,true,taille);
+    }
     if(textes.empty())return 1;
     std::ofstream f(argv[1],std::ios::binary);
     f.exceptions(std::ios::failbit|std::ios::badbit);

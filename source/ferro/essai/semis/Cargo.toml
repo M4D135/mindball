@@ -7,6 +7,9 @@ publish = false
 [dependencies]
 ferro-arcade = { path = "../../../../ferro-rust/arcade", features = ["quartz"] }
 
+[target."cfg(windows)".dependencies]
+ferro-dxbc = { path = "../../../../ferro-rust/dxbc" }
+
 [lib]
 crate-type = ["rlib", "staticlib"]
 

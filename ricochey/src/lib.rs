@@ -96,7 +96,7 @@ pub mod ressources;
 pub use ferro_arcade::route_voyage;
 pub mod scene;
 pub use ferro_arcade::sequenceur;
-pub mod son;
+pub use ferro_arcade::son;
 pub use ferro_arcade::sortie;
 #[cfg(target_os = "macos")]
 pub use ferro_arcade::sortie_mac;

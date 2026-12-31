@@ -9,7 +9,7 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 # Outils d'atelier et accès des bancs aux règles de partie.
-essais = []
+essais = ["ferro-arcade/essais"]
 
 [dependencies]
 ferro-arcade = { path = "../arcade" }

@@ -93,20 +93,45 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Evenement {
     Fait(Fait),
-    Lancer { p: P3, couleur: u8 },
+    Lancer {
+        p: P3,
+        couleur: u8,
+    },
     /// Renvoi, avec l'écart au centre de la vitre rapporté à la portée.
-    Renvoi { p: P3, couleur: u8, ecart: [f64; 2] },
-    Manque { p: P3 },
-    Avance { cran: i32 },
+    Renvoi {
+        p: P3,
+        couleur: u8,
+        ecart: [f64; 2],
+    },
+    Manque {
+        p: P3,
+    },
+    Avance {
+        cran: i32,
+    },
     /// La matière a touché la vitre et repousse le vaisseau.
-    Recul { cran: i32 },
+    Recul {
+        cran: i32,
+    },
     /// Plus de place pour reculer : la vitre se fend.
-    Fente { vies: u8 },
+    Fente {
+        vies: u8,
+    },
     /// La boule vient de passer la porte.
-    Porte { p: P3, couleur: u8, salle: u32 },
+    Porte {
+        p: P3,
+        couleur: u8,
+        salle: u32,
+    },
     /// En envol : une matière dépassée joue sa note, ou éclate sur la vitre.
-    Note { case: Case, couleur: u8, prise: bool },
-    Entree { salle: u32 },
+    Note {
+        case: Case,
+        couleur: u8,
+        prise: bool,
+    },
+    Entree {
+        salle: u32,
+    },
     Echange,
     Fin,
 }
@@ -246,7 +271,15 @@ impl Partie {
             envol: 0.,
             depart: 0.,
             depassee: 0,
-            naissances: vec![Naissance { tick: -10_000, axe: 2, sens: 1, rang: 0 }; CASES],
+            naissances: vec![
+                Naissance {
+                    tick: -10_000,
+                    axe: 2,
+                    sens: 1,
+                    rang: 0
+                };
+                CASES
+            ],
             notes: vec![-10_000; CASES],
             mourants: Vec::with_capacity(CASES),
             evenements: Vec::with_capacity(64),
@@ -271,14 +304,22 @@ impl Partie {
         let couleurs = (m.couleurs + tour.min(2) as u8).clamp(2, 4);
         // Au second tour, mêmes lieux retournés et couleurs permutées.
         let melange = self.graine.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(tour);
-        let decalage = if tour == 0 { 0 } else { (melange % u64::from(couleurs)) as u8 };
+        let decalage = if tour == 0 {
+            0
+        } else {
+            (melange % u64::from(couleurs)) as u8
+        };
         for (z, lignes) in &m.murs {
             for (y, ligne) in lignes.iter().enumerate() {
                 for (x, &c) in ligne.iter().enumerate() {
                     if c == 0 {
                         continue;
                     }
-                    let x = if tour % 2 == 1 { NX as usize - 1 - x } else { x };
+                    let x = if tour % 2 == 1 {
+                        NX as usize - 1 - x
+                    } else {
+                        x
+                    };
                     g.poser([x as i32, y as i32, *z], (c - 1 + decalage) % couleurs + 1);
                 }
             }
@@ -297,14 +338,21 @@ impl Partie {
         self.grille = g;
         self.suivante = self.modele(salle + 1).0;
         self.salle = salle;
-        self.regle = Regle { couleurs, ..self.reglages.regle };
+        self.regle = Regle {
+            couleurs,
+            ..self.reglages.regle
+        };
         self.cran = 0;
         self.z = 0.;
         self.mouvement = None;
         self.elan = false;
         self.mourants.clear();
-        self.naissances
-            .fill(Naissance { tick: self.tick - 10_000, axe: 2, sens: 1, rang: 0 });
+        self.naissances.fill(Naissance {
+            tick: self.tick - 10_000,
+            axe: 2,
+            sens: 1,
+            rang: 0,
+        });
         self.notes.fill(self.tick - 10_000);
         self.rang_couleur = 0;
         for i in 0..3 {
@@ -464,7 +512,11 @@ impl Partie {
         if avance {
             for k in 0..2 {
                 let pas = m.glisse[k] * PAS / m.duree * 2.5;
-                let d = if pas.abs() < m.glisse[k].abs() { pas } else { m.glisse[k] };
+                let d = if pas.abs() < m.glisse[k].abs() {
+                    pas
+                } else {
+                    m.glisse[k]
+                };
                 self.vitre[k] += d;
                 m.glisse[k] -= d;
             }
@@ -556,7 +608,10 @@ impl Partie {
     /// Tant qu'on la demande, l'avance prend un cran à chaque temps, sauf si la
     /// boule revient trop tôt ou si la matière est à portée de bras.
     fn avancer(&mut self, c: Commandes) {
-        if !c.avance || self.mouvement.is_some() || !matches!(self.phase, Phase::Service | Phase::Vol) {
+        if !c.avance
+            || self.mouvement.is_some()
+            || !matches!(self.phase, Phase::Service | Phase::Vol)
+        {
             return;
         }
         let k = self.reglages.distance;
@@ -568,7 +623,9 @@ impl Partie {
             self.elan = false;
             return;
         }
-        let Ok(glisse) = self.voie(self.cran) else { return };
+        let Ok(glisse) = self.voie(self.cran) else {
+            return;
+        };
         let duree = self.reglages.cran * DOUBLE;
         let temps = match self.phase {
             Phase::Service => f64::INFINITY,
@@ -607,7 +664,11 @@ impl Partie {
         self.depassee = self.cran;
         self.bilan.salles += 1;
         self.score += 500 * u64::from(self.salle + 1);
-        self.evenements.push(Evenement::Porte { p: vol.p, couleur: vol.couleur, salle: self.salle });
+        self.evenements.push(Evenement::Porte {
+            p: vol.p,
+            couleur: vol.couleur,
+            salle: self.salle,
+        });
         self.vol = Some(vol);
     }
 
@@ -662,7 +723,11 @@ impl Partie {
                 } else {
                     self.notes[indice(case)] = self.tick;
                 }
-                self.evenements.push(Evenement::Note { case, couleur, prise });
+                self.evenements.push(Evenement::Note {
+                    case,
+                    couleur,
+                    prise,
+                });
             }
         }
         if t >= fin {
@@ -687,7 +752,8 @@ impl Partie {
         let vol = Vol::depart(self.vitre[0], self.vitre[1], self.cran, v, couleur);
         // Une matière collée à la vitre cède sous le lancer.
         self.oter(vol.case, vol.p, 0);
-        self.evenements.push(Evenement::Lancer { p: vol.p, couleur });
+        self.evenements
+            .push(Evenement::Lancer { p: vol.p, couleur });
         self.vol = Some(vol);
         self.phase = Phase::Vol;
     }
@@ -715,7 +781,11 @@ impl Partie {
         vol.v = self.visee(e);
         vol.couleur = self.donner();
         self.bilan.renvois += 1;
-        self.evenements.push(Evenement::Renvoi { p: vol.p, couleur: vol.couleur, ecart: e });
+        self.evenements.push(Evenement::Renvoi {
+            p: vol.p,
+            couleur: vol.couleur,
+            ecart: e,
+        });
         self.vol = Some(vol);
         true
     }
@@ -730,9 +800,20 @@ impl Partie {
                     self.bilan.plus_grosse = self.bilan.plus_grosse.max(n);
                     self.score += 10 * u64::from(n) * u64::from(self.serie);
                 }
-                Fait::Pousse { case, axe, sens, rang, .. } => {
+                Fait::Pousse {
+                    case,
+                    axe,
+                    sens,
+                    rang,
+                    ..
+                } => {
                     self.bilan.pousses += 1;
-                    self.naissances[indice(case)] = Naissance { tick: self.tick, axe, sens, rang };
+                    self.naissances[indice(case)] = Naissance {
+                        tick: self.tick,
+                        axe,
+                        sens,
+                        rang,
+                    };
                 }
                 Fait::Eclat { case, couleur, d } => {
                     let origine = self.origine;
@@ -787,14 +868,18 @@ impl Partie {
         if self.phase != Phase::Vol {
             return;
         }
-        let Some(mut vol) = self.vol.take() else { return };
+        let Some(mut vol) = self.vol.take() else {
+            return;
+        };
         let mut faits = std::mem::take(&mut self.faits);
         faits.clear();
         let mut reste = PAS;
         // Entre la vitre et un cristal voisin, un aller-retour dure au moins
         // deux doubles croches : quelques tours suffisent.
         for _ in 0..8 {
-            match vol.avancer(&mut self.grille, &self.regle, self.cran, reste, &mut |f| faits.push(f)) {
+            match vol.avancer(&mut self.grille, &self.regle, self.cran, reste, &mut |f| {
+                faits.push(f)
+            }) {
                 Suite::EnVol => {
                     self.vol = Some(vol);
                     break;

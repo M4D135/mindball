@@ -45,9 +45,21 @@ fn boite(c: Case, bits: u8, rayon: P3) -> (P3, P3) {
     for k in 0..3 {
         let (i, r) = (c[k], rayon[k]);
         a[k] = f64::from(i)
-            + if bits >> (2 * k) & 1 == 0 { r } else if i == 0 && k < 2 { -r } else { 0. };
+            + if bits >> (2 * k) & 1 == 0 {
+                r
+            } else if i == 0 && k < 2 {
+                -r
+            } else {
+                0.
+            };
         b[k] = f64::from(i + 1)
-            - if bits >> (2 * k + 1) & 1 == 0 { r } else if i + 1 == n[k] { -r } else { 0. };
+            - if bits >> (2 * k + 1) & 1 == 0 {
+                r
+            } else if i + 1 == n[k] {
+                -r
+            } else {
+                0.
+            };
     }
     (a, b)
 }
@@ -81,7 +93,8 @@ impl Partie {
                         voisins: bits,
                         age: t.clamp(0., 9.),
                         eclat: 0.,
-                        note: (1. - (self.tick - self.note(case)) as f64 * PAS / DUREE_NOTE).max(0.),
+                        note: (1. - (self.tick - self.note(case)) as f64 * PAS / DUREE_NOTE)
+                            .max(0.),
                         axe: n.axe,
                         sens: n.sens,
                         origine: [0.; 3],
@@ -168,7 +181,12 @@ impl Partie {
             _ => return None,
         };
         let arrivee = vol.p;
-        vu(Etape { p: arrivee, genre: 0, couleur, n: 0 });
+        vu(Etape {
+            p: arrivee,
+            genre: 0,
+            couleur,
+            n: 0,
+        });
         let mut comptes = 0;
         // Pas courts : on s'arrête juste après le choc demandé.
         for _ in 0..3000 {
@@ -177,9 +195,24 @@ impl Partie {
                     return;
                 }
                 let e = match f {
-                    Fait::Paroi { p, .. } => Etape { p, genre: 1, couleur, n: 0 },
-                    Fait::Rebond { p, .. } => Etape { p, genre: 1, couleur, n: 0 },
-                    Fait::Casse { p, n, .. } => Etape { p, genre: 2, couleur, n },
+                    Fait::Paroi { p, .. } => Etape {
+                        p,
+                        genre: 1,
+                        couleur,
+                        n: 0,
+                    },
+                    Fait::Rebond { p, .. } => Etape {
+                        p,
+                        genre: 1,
+                        couleur,
+                        n: 0,
+                    },
+                    Fait::Casse { p, n, .. } => Etape {
+                        p,
+                        genre: 2,
+                        couleur,
+                        n,
+                    },
                     _ => return,
                 };
                 comptes += 1;
@@ -191,11 +224,21 @@ impl Partie {
             match suite {
                 Suite::EnVol => {}
                 Suite::Vitre(_) => {
-                    vu(Etape { p: vol.p, genre: 3, couleur, n: 0 });
+                    vu(Etape {
+                        p: vol.p,
+                        genre: 3,
+                        couleur,
+                        n: 0,
+                    });
                     break;
                 }
                 Suite::Sortie(_) => {
-                    vu(Etape { p: vol.p, genre: 4, couleur, n: 0 });
+                    vu(Etape {
+                        p: vol.p,
+                        genre: 4,
+                        couleur,
+                        n: 0,
+                    });
                     break;
                 }
             }

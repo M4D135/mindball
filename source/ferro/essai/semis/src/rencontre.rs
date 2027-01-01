@@ -390,8 +390,8 @@ pub struct Dit {
 mod actes;
 pub(crate) mod butin;
 mod cycle;
-mod denouement;
 mod defi;
+mod denouement;
 mod gardiens;
 mod salles;
 

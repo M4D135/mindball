@@ -11,10 +11,10 @@ pub use ferro_arcade::couloir;
 pub use ferro_arcade::effets;
 pub use ferro_arcade::film;
 mod fenetre_pc;
-#[cfg(windows)]
-pub use ferro_dxbc as dxbc;
 pub use ferro_arcade::frappe;
 pub use ferro_arcade::geometrie;
+#[cfg(windows)]
+pub use ferro_dxbc as dxbc;
 pub mod grille;
 pub mod image;
 pub mod image_trip;
@@ -34,8 +34,8 @@ pub mod pause;
 pub use ferro_arcade::physique;
 pub mod pilote;
 mod poses;
-mod profil;
 pub mod prises;
+mod profil;
 pub mod progression;
 pub mod rencontre;
 pub mod salle;

@@ -41,14 +41,19 @@ pub fn lire(texte: &str) -> Result<Reglages, String> {
             }),
             "longueur" | "teintes" | "couche" => {
                 let n: i32 = nombre(mots.next(), i)?;
-                let m = r.modeles.last_mut().ok_or(format!("ligne {i} : aucune salle"))?;
+                let m = r
+                    .modeles
+                    .last_mut()
+                    .ok_or(format!("ligne {i} : aucune salle"))?;
                 match cle {
                     "longueur" => m.longueur = n,
                     "teintes" => m.couleurs = n.clamp(2, 4) as u8,
                     _ => {
                         let mut mur = [[0u8; 6]; 3];
                         for rang in &mut mur {
-                            let (j, l) = lignes.next().ok_or(format!("ligne {i} : couche tronquée"))?;
+                            let (j, l) = lignes
+                                .next()
+                                .ok_or(format!("ligne {i} : couche tronquée"))?;
                             if l.chars().count() != 6 {
                                 return Err(format!("ligne {j} : six cases attendues"));
                             }

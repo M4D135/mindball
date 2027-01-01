@@ -22,14 +22,23 @@ fn commande(p: &Partie, h: &mut Hasard, but: &mut [f64; 2]) -> Commandes {
     if let (Phase::Vol, Some((t, false, v, _))) = (p.phase, p.avenir(p.cran)) {
         let l = p.limites();
         if t < 0.1 && h.u() < 0.6 {
-            let c = [v.p[0] - (h.u() * 2. - 1.) * 0.9, v.p[1] - (h.u() * 2. - 1.) * 0.9];
+            let c = [
+                v.p[0] - (h.u() * 2. - 1.) * 0.9,
+                v.p[1] - (h.u() * 2. - 1.) * 0.9,
+            ];
             *but = [
                 (c[0] - l[0][0]) / (l[0][1] - l[0][0]) * 2. - 1.,
                 ((f64::from(NY) - c[1]) - l[1][0]) / (l[1][1] - l[1][0]) * 2. - 1.,
             ];
         }
     }
-    Commandes { x: but[0], y: but[1], avance: h.u() < 0.9, lance: true, echange: h.u() < 0.01 }
+    Commandes {
+        x: but[0],
+        y: but[1],
+        avance: h.u() < 0.9,
+        lance: true,
+        echange: h.u() < 0.01,
+    }
 }
 
 fn reglages() -> Reglages {
@@ -55,7 +64,10 @@ fn la_boule_ne_penetre_jamais_la_matiere() {
             assert_eq!(p.grille.couleur(v.case), 0, "boule dans un cristal");
             for k in 0..3 {
                 let a = f64::from(v.case[k]);
-                assert!(v.p[k] >= a - 1e-9 && v.p[k] <= a + 1. + 1e-9, "hors de sa case");
+                assert!(
+                    v.p[k] >= a - 1e-9 && v.p[k] <= a + 1. + 1e-9,
+                    "hors de sa case"
+                );
             }
             assert!(v.case[2] >= p.cran, "boule derrière la vitre");
             assert!(v.v.iter().all(|s| s.is_finite()) && v.v[2].abs() > 9.);
@@ -125,7 +137,9 @@ fn une_partie_se_rejoue_au_bit_pres() {
                 trace = trace.rotate_left(7) ^ v.to_bits();
             }
             if let Some(v) = &p.vol {
-                trace = v.p.iter().fold(trace, |t, x| t.rotate_left(5) ^ x.to_bits());
+                trace =
+                    v.p.iter()
+                        .fold(trace, |t, x| t.rotate_left(5) ^ x.to_bits());
             }
         }
         (trace, p.score, p.salle)
@@ -162,11 +176,21 @@ fn la_prevision_dit_vrai() {
                     Evenement::Fait(Fait::Casse { p, n, .. }) => Some((*p, 2, *n)),
                     _ => None,
                 });
-                let fendue = p.evenements.iter().any(|e| matches!(e, Evenement::Fente { .. }));
+                let fendue = p
+                    .evenements
+                    .iter()
+                    .any(|e| matches!(e, Evenement::Fente { .. }));
                 if let (Some((q, genre, n)), false) = (choc, fendue) {
-                    assert_eq!((genre, n, couleur), (attendu.genre, attendu.n, attendu.couleur));
+                    assert_eq!(
+                        (genre, n, couleur),
+                        (attendu.genre, attendu.n, attendu.couleur)
+                    );
                     for k in 0..3 {
-                        assert!((q[k] - attendu.p[k]).abs() < 1e-6, "{q:?} au lieu de {:?}", attendu.p);
+                        assert!(
+                            (q[k] - attendu.p[k]).abs() < 1e-6,
+                            "{q:?} au lieu de {:?}",
+                            attendu.p
+                        );
                     }
                     juste += 1;
                     break;
@@ -195,11 +219,21 @@ fn sa_couleur_casse_les_autres_poussent() {
     let mut faits = Vec::new();
     let mut v = Vol::depart(2.5, 1.5, 0, [0., 0., r.vz], 2);
     let mut h = g.clone();
-    assert!(matches!(v.avancer(&mut h, &r, 0, 10., &mut |f| faits.push(f)), Suite::Vitre(_)));
-    assert_eq!(h.nombre(), 18 + 5, "une grappe de cinq pousse sur l'autre couleur");
+    assert!(matches!(
+        v.avancer(&mut h, &r, 0, 10., &mut |f| faits.push(f)),
+        Suite::Vitre(_)
+    ));
+    assert_eq!(
+        h.nombre(),
+        18 + 5,
+        "une grappe de cinq pousse sur l'autre couleur"
+    );
     let mut v = Vol::depart(2.5, 1.5, 0, [0., 0., r.vz], 1);
     faits.clear();
-    assert!(matches!(v.avancer(&mut g, &r, 0, 10., &mut |f| faits.push(f)), Suite::Sortie(_)));
+    assert!(matches!(
+        v.avancer(&mut g, &r, 0, 10., &mut |f| faits.push(f)),
+        Suite::Sortie(_)
+    ));
     assert_eq!(g.nombre(), 0, "tout l'amas éclate et la boule passe");
     assert!(faits.iter().any(|f| matches!(f, Fait::Casse { n: 18, .. })));
 }

@@ -59,8 +59,20 @@ fn essayer(p: &Partie, g: &Grille, arrivee: &Vol, couleur: u8, ecart: [f64; 2]) 
     vol.v = p.visee(ecart);
     vol.couleur = couleur;
     match vol.avancer(&mut grille, &p.regle, p.cran, 30., &mut |_| {}) {
-        Suite::Vitre(r) => Some(Essai { ecart, grille, vol, temps: 30. - r, sortie: false }),
-        Suite::Sortie(r) => Some(Essai { ecart, grille, vol, temps: 30. - r, sortie: true }),
+        Suite::Vitre(r) => Some(Essai {
+            ecart,
+            grille,
+            vol,
+            temps: 30. - r,
+            sortie: false,
+        }),
+        Suite::Sortie(r) => Some(Essai {
+            ecart,
+            grille,
+            vol,
+            temps: 30. - r,
+            sortie: true,
+        }),
         Suite::EnVol => None,
     }
 }
@@ -104,14 +116,24 @@ fn viser(p: &Partie, g: &Grille, arrivee: &Vol, force: Force, h: &mut Hasard) ->
     }
     let mut mieux = (f64::INFINITY, [0.; 2]);
     for e in liste {
-        let Some(a) = essayer(p, g, arrivee, p.file[0], e) else { continue };
+        let Some(a) = essayer(p, g, arrivee, p.file[0], e) else {
+            continue;
+        };
         // L'aller-retour où l'on perd la boule dehors n'existe pas : sortir gagne.
-        let mut c = if a.sortie { -100. } else { cout(&a.grille, p.cran) + a.temps * 0.5 };
+        let mut c = if a.sortie {
+            -100.
+        } else {
+            cout(&a.grille, p.cran) + a.temps * 0.5
+        };
         if force == Force::Deux && !a.sortie {
             let mut suite = f64::INFINITY;
             for f in choix(p, a.vol.p, [7, 3]) {
                 if let Some(b) = essayer(p, &a.grille, &a.vol, p.file[1], f) {
-                    let d = if b.sortie { -50. } else { cout(&b.grille, p.cran) };
+                    let d = if b.sortie {
+                        -50.
+                    } else {
+                        cout(&b.grille, p.cran)
+                    };
                     suite = suite.min(d + (a.temps + b.temps) * 0.5);
                 }
             }
@@ -172,7 +194,10 @@ impl Pilote {
             }
         } else if p.phase == Phase::Service {
             if self.douceur <= 0. || self.place.is_none() || self.decide != -2 {
-                self.but = [3. + self.hasard.autour() * 1.5, 1.5 + self.hasard.autour() * 0.6];
+                self.but = [
+                    3. + self.hasard.autour() * 1.5,
+                    1.5 + self.hasard.autour() * 0.6,
+                ];
             }
             self.decide = -2;
         }

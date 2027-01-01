@@ -8,10 +8,10 @@ pub mod conduite;
 pub mod cycle;
 pub mod echange;
 pub mod envol;
+mod main_simulee;
 pub mod objets;
 pub mod perception;
 pub mod robot;
-mod main_simulee;
 
 pub(crate) const AUCUN: i32 = 0;
 pub(crate) const PRISME: i32 = 1;
@@ -140,7 +140,7 @@ const _: () = {
     assert!(offset_of!(Etat, gardien) == 184 && offset_of!(Etat, fronts) == 188);
 };
 
-#[unsafe(export_name="trip_cycle_hors_jeu")]
+#[unsafe(export_name = "trip_cycle_hors_jeu")]
 pub extern "C" fn hors_jeu(e: &Etat) -> bool {
     e.sortie < 1.0 || e.phase == FIN_DE_NUIT
 }

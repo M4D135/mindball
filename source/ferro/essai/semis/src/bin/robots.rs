@@ -25,7 +25,10 @@ struct Mesure {
 fn jouer(reglages: &Reglages, salle: u32, graine: u64, force: Force, bruit: f64) -> Mesure {
     let mut p = Partie::nouvelle(reglages.clone(), graine);
     p.aller(salle);
-    let mut m = Mesure { salle, ..Default::default() };
+    let mut m = Mesure {
+        salle,
+        ..Default::default()
+    };
     let mut pilote = Pilote::nouveau(graine, force, bruit);
     pilote.avance = std::env::var("AVANCE").map_or(true, |v| v != "0");
     let mut dernier = 0.;
@@ -82,7 +85,9 @@ fn main() {
     let salles = reglages.modeles.len();
     let total = salles * parties;
     let suivant = AtomicUsize::new(0);
-    let fils = std::thread::available_parallelism().map_or(4, |n| n.get()).min(4);
+    let fils = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(4);
     let mut tout: Vec<Mesure> = std::thread::scope(|s| {
         let v: Vec<_> = (0..fils)
             .map(|_| {
@@ -93,7 +98,13 @@ fn main() {
                         if i >= total {
                             return r;
                         }
-                        r.push(jouer(&reglages, (i % salles) as u32, i as u64 + 1, force, bruit));
+                        r.push(jouer(
+                            &reglages,
+                            (i % salles) as u32,
+                            i as u64 + 1,
+                            force,
+                            bruit,
+                        ));
                     }
                 })
             })
@@ -101,13 +112,20 @@ fn main() {
         v.into_iter().flat_map(|f| f.join().unwrap()).collect()
     });
     tout.sort_by_key(|m| m.salle);
-    println!("salle               ouverte  temps med/90%  coups med/90%  cassées  grosse  reculs  fentes  manques  matière  cran  intervalle 10/50/90%");
+    println!(
+        "salle               ouverte  temps med/90%  coups med/90%  cassées  grosse  reculs  fentes  manques  matière  cran  intervalle 10/50/90%"
+    );
     for s in 0..salles {
         let l: Vec<&Mesure> = tout.iter().filter(|m| m.salle == s as u32).collect();
-        let col = |f: &dyn Fn(&Mesure) -> f64, q: f64| mediane(&mut l.iter().map(|m| f(m)).collect::<Vec<_>>(), q);
+        let col = |f: &dyn Fn(&Mesure) -> f64, q: f64| {
+            mediane(&mut l.iter().map(|m| f(m)).collect::<Vec<_>>(), q)
+        };
         let moy = |f: &dyn Fn(&Mesure) -> f64| l.iter().map(|m| f(m)).sum::<f64>() / l.len() as f64;
         let ouvertes = l.iter().filter(|m| m.ouverte).count();
-        let mut i: Vec<f64> = l.iter().flat_map(|m| m.intervalles.iter().copied()).collect();
+        let mut i: Vec<f64> = l
+            .iter()
+            .flat_map(|m| m.intervalles.iter().copied())
+            .collect();
         println!(
             "{:<18} {:>5.0} %  {:>5.0} /{:>4.0}    {:>4.0} /{:>4.0}   {:>6.0}  {:>6.0}  {:>6.1}  {:>6.2}  {:>7.2}  {:>7.0}  {:>4.0}   {:.2} / {:.2} / {:.2}",
             reglages.modeles[s].nom,

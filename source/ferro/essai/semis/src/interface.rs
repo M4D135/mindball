@@ -31,7 +31,7 @@ pub struct SemisCommandes {
     pub libre: u8,
 }
 
-pub use ferro_arcade::cristaux::{SemisCristal, SemisEtat, SemisEtape, SemisEvenement};
+pub use ferro_arcade::cristaux::{SemisCristal, SemisEtape, SemisEtat, SemisEvenement};
 
 pub mod genre {
     pub const PAROI: u8 = 1;
@@ -67,25 +67,82 @@ fn case16(c: Case) -> [i16; 3] {
 
 fn traduire(e: &Evenement, partie: &Partie) -> SemisEvenement {
     let vide = SemisEvenement::default();
-    let centre = |c: Case| cm([f64::from(c[0]) + 0.5, f64::from(c[1]) + 0.5, f64::from(c[2]) + 0.5]);
+    let centre = |c: Case| {
+        cm([
+            f64::from(c[0]) + 0.5,
+            f64::from(c[1]) + 0.5,
+            f64::from(c[2]) + 0.5,
+        ])
+    };
     let vitre = cm([partie.vitre[0], partie.vitre[1], partie.z]);
     match *e {
         Evenement::Fait(f) => match f {
-            Fait::Paroi { p, axe, sens } => SemisEvenement { genre: genre::PAROI, p: cm(p), axe, sens, ..vide },
-            Fait::Rebond { p, axe, sens, case, couleur } => SemisEvenement {
-                genre: genre::REBOND, p: cm(p), axe, sens, case_: case16(case), couleur, ..vide
+            Fait::Paroi { p, axe, sens } => SemisEvenement {
+                genre: genre::PAROI,
+                p: cm(p),
+                axe,
+                sens,
+                ..vide
             },
-            Fait::Casse { p, case, couleur, n } => SemisEvenement {
-                genre: genre::CASSE, p: cm(p), case_: case16(case), couleur, n, ..vide
+            Fait::Rebond {
+                p,
+                axe,
+                sens,
+                case,
+                couleur,
+            } => SemisEvenement {
+                genre: genre::REBOND,
+                p: cm(p),
+                axe,
+                sens,
+                case_: case16(case),
+                couleur,
+                ..vide
+            },
+            Fait::Casse {
+                p,
+                case,
+                couleur,
+                n,
+            } => SemisEvenement {
+                genre: genre::CASSE,
+                p: cm(p),
+                case_: case16(case),
+                couleur,
+                n,
+                ..vide
             },
             Fait::Eclat { case, couleur, d } => SemisEvenement {
-                genre: genre::ECLAT, p: centre(case), case_: case16(case), couleur, n: u32::from(d), ..vide
+                genre: genre::ECLAT,
+                p: centre(case),
+                case_: case16(case),
+                couleur,
+                n: u32::from(d),
+                ..vide
             },
-            Fait::Pousse { case, couleur, axe, sens, rang } => SemisEvenement {
-                genre: genre::POUSSE, p: centre(case), case_: case16(case), couleur, axe, sens, n: u32::from(rang), ..vide
+            Fait::Pousse {
+                case,
+                couleur,
+                axe,
+                sens,
+                rang,
+            } => SemisEvenement {
+                genre: genre::POUSSE,
+                p: centre(case),
+                case_: case16(case),
+                couleur,
+                axe,
+                sens,
+                n: u32::from(rang),
+                ..vide
             },
         },
-        Evenement::Lancer { p, couleur } => SemisEvenement { genre: genre::LANCER, p: cm(p), couleur, ..vide },
+        Evenement::Lancer { p, couleur } => SemisEvenement {
+            genre: genre::LANCER,
+            p: cm(p),
+            couleur,
+            ..vide
+        },
         // `n` : écart au centre de la vitre, de 0 à 1000.
         Evenement::Renvoi { p, couleur, ecart } => SemisEvenement {
             genre: genre::RENVOI,
@@ -94,17 +151,64 @@ fn traduire(e: &Evenement, partie: &Partie) -> SemisEvenement {
             n: (ecart[0].abs().max(ecart[1].abs()) * 1000.) as u32,
             ..vide
         },
-        Evenement::Manque { p } => SemisEvenement { genre: genre::MANQUE, p: cm(p), ..vide },
-        Evenement::Avance { cran } => SemisEvenement { genre: genre::AVANCE, p: vitre, n: cran as u32, ..vide },
-        Evenement::Recul { cran } => SemisEvenement { genre: genre::RECUL, p: vitre, n: cran as u32, ..vide },
-        Evenement::Fente { vies } => SemisEvenement { genre: genre::FENTE, p: vitre, n: u32::from(vies), ..vide },
-        Evenement::Porte { p, couleur, salle } => SemisEvenement { genre: genre::PORTE, p: cm(p), couleur, n: salle, ..vide },
-        Evenement::Note { case, couleur, prise } => SemisEvenement {
-            genre: genre::NOTE, p: centre(case), case_: case16(case), couleur, n: u32::from(prise), ..vide
+        Evenement::Manque { p } => SemisEvenement {
+            genre: genre::MANQUE,
+            p: cm(p),
+            ..vide
         },
-        Evenement::Entree { salle } => SemisEvenement { genre: genre::ENTREE, p: vitre, n: salle, ..vide },
-        Evenement::Echange => SemisEvenement { genre: genre::ECHANGE, p: vitre, ..vide },
-        Evenement::Fin => SemisEvenement { genre: genre::FIN, p: vitre, ..vide },
+        Evenement::Avance { cran } => SemisEvenement {
+            genre: genre::AVANCE,
+            p: vitre,
+            n: cran as u32,
+            ..vide
+        },
+        Evenement::Recul { cran } => SemisEvenement {
+            genre: genre::RECUL,
+            p: vitre,
+            n: cran as u32,
+            ..vide
+        },
+        Evenement::Fente { vies } => SemisEvenement {
+            genre: genre::FENTE,
+            p: vitre,
+            n: u32::from(vies),
+            ..vide
+        },
+        Evenement::Porte { p, couleur, salle } => SemisEvenement {
+            genre: genre::PORTE,
+            p: cm(p),
+            couleur,
+            n: salle,
+            ..vide
+        },
+        Evenement::Note {
+            case,
+            couleur,
+            prise,
+        } => SemisEvenement {
+            genre: genre::NOTE,
+            p: centre(case),
+            case_: case16(case),
+            couleur,
+            n: u32::from(prise),
+            ..vide
+        },
+        Evenement::Entree { salle } => SemisEvenement {
+            genre: genre::ENTREE,
+            p: vitre,
+            n: salle,
+            ..vide
+        },
+        Evenement::Echange => SemisEvenement {
+            genre: genre::ECHANGE,
+            p: vitre,
+            ..vide
+        },
+        Evenement::Fin => SemisEvenement {
+            genre: genre::FIN,
+            p: vitre,
+            ..vide
+        },
     }
 }
 
@@ -129,7 +233,8 @@ impl Semis {
     fn relever(&mut self) {
         let p = &self.partie;
         self.evenements.clear();
-        self.evenements.extend(p.evenements.iter().map(|e| traduire(e, p)));
+        self.evenements
+            .extend(p.evenements.iter().map(|e| traduire(e, p)));
     }
 }
 
@@ -139,7 +244,12 @@ impl Semis {
 /// # Safety
 /// `texte` désigne `n` octets lisibles.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn semis_nouveau(texte: *const u8, n: usize, graine: u64, salle: u32) -> *mut Semis {
+pub unsafe extern "C" fn semis_nouveau(
+    texte: *const u8,
+    n: usize,
+    graine: u64,
+    salle: u32,
+) -> *mut Semis {
     let texte = if n == 0 || texte.is_null() {
         niveaux::SALLES
     } else {
@@ -148,7 +258,9 @@ pub unsafe extern "C" fn semis_nouveau(texte: *const u8, n: usize, graine: u64, 
             Err(_) => return std::ptr::null_mut(),
         }
     };
-    let Ok(reglages) = niveaux::lire(texte) else { return std::ptr::null_mut() };
+    let Ok(reglages) = niveaux::lire(texte) else {
+        return std::ptr::null_mut();
+    };
     let mut partie = Partie::nouvelle(reglages, graine);
     if salle > 0 {
         partie.aller(salle);
@@ -178,7 +290,9 @@ pub unsafe extern "C" fn semis_liberer(s: *mut Semis) {
 /// `s` est valide et n'est utilisé par aucun autre fil.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_pas(s: *mut Semis, c: SemisCommandes) {
-    let Some(s) = (unsafe { s.as_mut() }) else { return };
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return;
+    };
     let borner = |v: f32| if v.is_finite() { f64::from(v) } else { 0. };
     s.partie.pas(Commandes {
         x: borner(c.x),
@@ -196,7 +310,9 @@ pub unsafe extern "C" fn semis_pas(s: *mut Semis, c: SemisCommandes) {
 /// `s` est valide et n'est utilisé par aucun autre fil.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_piloter(s: *mut Semis, graine: u64, bruit: f32) -> SemisCommandes {
-    let Some(s) = (unsafe { s.as_mut() }) else { return SemisCommandes::default() };
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return SemisCommandes::default();
+    };
     let pilote = s.pilote.get_or_insert_with(|| {
         let mut p = Pilote::nouveau(graine, Force::Un, f64::from(bruit));
         p.douceur = 0.055;
@@ -217,7 +333,9 @@ pub unsafe extern "C" fn semis_piloter(s: *mut Semis, graine: u64, bruit: f32) -
 /// `s` est valide.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_etat(s: *const Semis) -> SemisEtat {
-    let Some(s) = (unsafe { s.as_ref() }) else { return SemisEtat::default() };
+    let Some(s) = (unsafe { s.as_ref() }) else {
+        return SemisEtat::default();
+    };
     let p = &s.partie;
     let tenue = [p.vitre[0], p.vitre[1], p.z];
     let (boule, vitesse, couleur) = match (&p.vol, p.phase) {
@@ -242,7 +360,11 @@ pub unsafe extern "C" fn semis_etat(s: *const Semis) -> SemisEtat {
         envol: p.envol().map_or(-1., |(t, fin)| (t / fin) as f32),
         vitre: cm([p.vitre[0], p.vitre[1], p.z]),
         boule: cm(boule),
-        vitesse: [(vitesse[0] * CX) as f32, (vitesse[1] * CY) as f32, (vitesse[2] * CZ) as f32],
+        vitesse: [
+            (vitesse[0] * CX) as f32,
+            (vitesse[1] * CY) as f32,
+            (vitesse[2] * CZ) as f32,
+        ],
         renvois: p.bilan.renvois,
         casses: p.bilan.casses,
         pousses: p.bilan.pousses,
@@ -266,7 +388,10 @@ unsafe fn rendre<T>(v: &[T], sortie: *mut *const T) -> usize {
 /// # Safety
 /// `s` est valide ; `sortie` est nul ou inscriptible.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn semis_evenements(s: *const Semis, sortie: *mut *const SemisEvenement) -> usize {
+pub unsafe extern "C" fn semis_evenements(
+    s: *const Semis,
+    sortie: *mut *const SemisEvenement,
+) -> usize {
     match unsafe { s.as_ref() } {
         Some(s) => unsafe { rendre(&s.evenements, sortie) },
         None => 0,
@@ -279,7 +404,9 @@ pub unsafe extern "C" fn semis_evenements(s: *const Semis, sortie: *mut *const S
 /// `s` est valide et n'est utilisé par aucun autre fil ; `sortie` est inscriptible.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_cristaux(s: *mut Semis, sortie: *mut *const SemisCristal) -> usize {
-    let Some(s) = (unsafe { s.as_mut() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return 0;
+    };
     s.cristaux.clear();
     let v = &mut s.cristaux;
     s.partie.cristaux(|c| v.push(cristal(c)));
@@ -292,7 +419,9 @@ pub unsafe extern "C" fn semis_cristaux(s: *mut Semis, sortie: *mut *const Semis
 /// Comme `semis_cristaux`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_horizon(s: *mut Semis, sortie: *mut *const SemisCristal) -> usize {
-    let Some(s) = (unsafe { s.as_mut() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return 0;
+    };
     s.horizon.clear();
     let v = &mut s.horizon;
     s.partie.horizon(|c| v.push(cristal(c)));
@@ -312,11 +441,19 @@ pub unsafe extern "C" fn semis_prevision(
     delai: *mut f32,
     sortie: *mut *const SemisEtape,
 ) -> usize {
-    let Some(s) = (unsafe { s.as_mut() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_mut() }) else {
+        return 0;
+    };
     s.etapes.clear();
     let v = &mut s.etapes;
     let r = s.partie.prevoir(chocs.min(12) as usize, |e: Etape| {
-        v.push(SemisEtape { p: cm(e.p), genre: e.genre, couleur: e.couleur, libre: [0; 2], n: e.n });
+        v.push(SemisEtape {
+            p: cm(e.p),
+            genre: e.genre,
+            couleur: e.couleur,
+            libre: [0; 2],
+            n: e.n,
+        });
     });
     if let (Some((t, _)), false) = (r, delai.is_null()) {
         unsafe { *delai = t as f32 };
@@ -331,12 +468,16 @@ pub unsafe extern "C" fn semis_prevision(
 /// `s` est valide ; les sorties sont inscriptibles.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_arrivee(s: *const Semis, delai: *mut f32, point: *mut f32) -> u8 {
-    let Some(s) = (unsafe { s.as_ref() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_ref() }) else {
+        return 0;
+    };
     let p = &s.partie;
     if p.phase != Phase::Vol {
         return 0;
     }
-    let Some((t, false, v, _)) = p.avenir(p.cran) else { return 0 };
+    let Some((t, false, v, _)) = p.avenir(p.cran) else {
+        return 0;
+    };
     let c = cm(v.p);
     unsafe {
         *delai = t as f32;
@@ -351,13 +492,20 @@ pub unsafe extern "C" fn semis_arrivee(s: *const Semis, delai: *mut f32, point: 
 /// `s` est valide ; `sortie` est inscriptible.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn semis_nom(s: *const Semis, sortie: *mut *const u8) -> usize {
-    let Some(s) = (unsafe { s.as_ref() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_ref() }) else {
+        return 0;
+    };
     let p = &s.partie;
     let n = p.reglages.modeles.len();
     if n == 0 {
         return 0;
     }
-    unsafe { rendre(p.reglages.modeles[p.salle as usize % n].nom.as_bytes(), sortie) }
+    unsafe {
+        rendre(
+            p.reglages.modeles[p.salle as usize % n].nom.as_bytes(),
+            sortie,
+        )
+    }
 }
 
 /// Une salle de la partie, tirée comme elle le sera : longueur avec la liaison,
@@ -372,11 +520,17 @@ pub unsafe extern "C" fn semis_salle(
     mesures: *mut f32,
     nom: *mut *const u8,
 ) -> usize {
-    let Some(s) = (unsafe { s.as_ref() }) else { return 0 };
+    let Some(s) = (unsafe { s.as_ref() }) else {
+        return 0;
+    };
     let p = &s.partie;
     let (g, _) = p.modele(salle);
     let pleine = |z: i32| (0..NX * NY).all(|i| g.couleur([i % NX, i / NX, z]) != 0);
-    let debut = (0..g.longueur).rev().take_while(|&z| pleine(z)).last().unwrap_or(g.longueur);
+    let debut = (0..g.longueur)
+        .rev()
+        .take_while(|&z| pleine(z))
+        .last()
+        .unwrap_or(g.longueur);
     let m = [g.longueur + LIAISON, debut, g.longueur].map(|v| (f64::from(v) * CZ) as f32);
     unsafe { std::ptr::copy_nonoverlapping(m.as_ptr(), mesures, 3) };
     let n = p.reglages.modeles.len();

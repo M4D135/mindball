@@ -81,7 +81,10 @@ impl Grille {
     /// Retire l'amas d'une même couleur. Chaque case garde sa distance au point
     /// touché : la casse se propage de proche en proche.
     pub fn eclater(&mut self, depart: Case) -> Amas {
-        let mut amas = Amas { cases: [([0; 3], 0); CASES], nombre: 0 };
+        let mut amas = Amas {
+            cases: [([0; 3], 0); CASES],
+            nombre: 0,
+        };
         let couleur = self.couleur(depart);
         if couleur == 0 {
             return amas;
@@ -147,13 +150,30 @@ pub enum Fait {
     /// Choc contre une paroi du couloir.
     Paroi { p: P3, axe: u8, sens: i8 },
     /// Choc contre une autre couleur.
-    Rebond { p: P3, axe: u8, sens: i8, case: Case, couleur: u8 },
+    Rebond {
+        p: P3,
+        axe: u8,
+        sens: i8,
+        case: Case,
+        couleur: u8,
+    },
     /// Entrée dans le verre de sa couleur : `n` cases éclatent.
-    Casse { p: P3, case: Case, couleur: u8, n: u32 },
+    Casse {
+        p: P3,
+        case: Case,
+        couleur: u8,
+        n: u32,
+    },
     /// Une case de l'amas, à `d` cases du point touché.
     Eclat { case: Case, couleur: u8, d: u8 },
     /// Une case vient de pousser depuis la face opposée au sens indiqué.
-    Pousse { case: Case, couleur: u8, axe: u8, sens: i8, rang: u8 },
+    Pousse {
+        case: Case,
+        couleur: u8,
+        axe: u8,
+        sens: i8,
+        rang: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -275,7 +295,11 @@ impl Vol {
             let sens8 = sens as i8;
             let axe8 = axe as u8;
             if !g.dedans(suivante) {
-                faits(Fait::Paroi { p: self.p, axe: axe8, sens: sens8 });
+                faits(Fait::Paroi {
+                    p: self.p,
+                    axe: axe8,
+                    sens: sens8,
+                });
                 self.semer(axe, r.pousse_mur);
                 self.v[axe] = -self.v[axe];
                 continue;
@@ -295,7 +319,11 @@ impl Vol {
                     n: amas.cases().len() as u32,
                 });
                 for &(case, d) in amas.cases() {
-                    faits(Fait::Eclat { case, couleur: devant, d });
+                    faits(Fait::Eclat {
+                        case,
+                        couleur: devant,
+                        d,
+                    });
                 }
                 if r.traverse {
                     self.case = suivante;
@@ -305,7 +333,13 @@ impl Vol {
                 }
                 continue;
             }
-            faits(Fait::Rebond { p: self.p, axe: axe8, sens: sens8, case: suivante, couleur: devant });
+            faits(Fait::Rebond {
+                p: self.p,
+                axe: axe8,
+                sens: sens8,
+                case: suivante,
+                couleur: devant,
+            });
             self.semer(axe, r.pousse_autre);
             self.v[axe] = -self.v[axe];
         }
